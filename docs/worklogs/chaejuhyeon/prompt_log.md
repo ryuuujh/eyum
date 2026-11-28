@@ -104,3 +104,11 @@
 - **반영 파일:** `src/lib/sanitize.ts`(`maskForAI` · `restoreMasks` · `checkMasks`, 가린 표시는 남은 흔적 검사에서 제외), `src/features/products/extract.ts`(AI 지시문, 내부 칸도 칸 목록에 넣되 지금 값은 안 보여 줌, 답을 되돌리기), `save.ts`(1단계에서 가리기, 2단계에 표시표 전달), `import_request.ts`(`restored` 표시, 통화 대문자), `src/app/products/[code]/import/import_request_form.tsx`(금지 자료 안내, 되돌린 값 표시, AI를 못 불렀을 때 0개 표 대신 안내만), `src/features/products/doc_keys.ts`(신규) · `share.ts` · `src/features/accessories/document_fields.ts`(서류 탭 공통 칸 이름 `doc_key`, 부속물품 CTN 크기 한 칸), `detail_tabs.tsx`(할 일 요약에 0개 문장 빼기), `fields.ts`(보관 조건 힌트), `[code]/page.tsx`(라벨 문구 언어별), `tests/sanitize_test.mts`, 명세 · `feature_notes.md`.
 - **판단:** 가리기 대상은 "내부만" 정보(주소 · 연락처 · 단가 · 사업자번호)만. 배합비는 "받지 않음"이라 되돌리지 않고 지움. 원래 값 표(masks)는 사용자 화면 ↔ 우리 서버 사이에서만 오가고 AI로 안 감. 단가 같은 내부 칸은 가린 표시에서 되돌린 값만 받아 AI가 값을 지어내지 못하게 함. 근거 문장은 확인 메모로 저장되므로 가린 표시 그대로 둠. 부속물품 HS 찾기(`prepareForAI`)는 주소 · 단가가 필요 없어 지금처럼 지우기만.
 - **남은 점:** 실제 AI 호출은 OpenAI 결제 뒤(채주현이 먼저 결제 예정). 스캔본 · 사진은 계속 받지 않음.
+
+## 2026-11-28 / UI 1차 수정 (캔버스 제안대로)
+
+- **요청:** 화면마다 캡처한 UI 정리 캔버스의 "고치는 방향(제안)"대로 먼저 한 번 다 고치고, 그다음 채주현이 화면별로 방향을 정함.
+- **반영 파일:** `src/components/ui/ui.module.css`(신규) · `scripts/build_products_ui_css.py`(신규) · `src/components/ui/index.tsx`(`cx`, 탭 빈 칸 배지, 구역 개수 배지, 제목 정리) · `products_screen.tsx`(신규, 팀 틀 + 우리 탭 모양) · `file_pick.tsx`(신규, 한국어 파일 고르기), 제품 · 부속물품 · HS 화면 파일(`src/app/products/**`, `product_form.tsx`, `accessory_list.tsx`, `hs_data_banner.tsx`), `src/components/hs/hs_code_picker.tsx`(모양 입힘, 중복 제목 "HS코드 탐색" 뺌).
+- **판단:** 팀 저장소엔 Tailwind가 없어서 화면이 꾸밈 없는 HTML로 보였음. 패키지를 새로 넣지 않고(공통 package.json 안 건드림), 화면 코드의 클래스 이름은 그대로 두고 `cx()`가 CSS 모듈(`ui.module.css`) 클래스로 바꿈. 색은 팀 CSS 변수(`--color_primary` 진녹색 등)를 쓰고, 파란색(#2f5bd3) 이름은 `primary`로 바꿈. 새 클래스 이름을 쓰면 `python scripts/build_products_ui_css.py`로 CSS를 다시 만듦. 기본 모양 초기화는 `.scope` 안에서만 적용해 다른 탭에 영향 없음.
+- **화면별:** 모든 화면을 팀 틀(사이드바 · 국가 선택 · 제목 카드) 안으로, 탭 빈 칸 수 · 구역 개수는 동그란 배지, 단위(g · kg · 개)는 입력칸 안 오른쪽, CTN · 팔레트 크기는 가로 × 세로 × 높이 칸, "맞아요"는 노란 상자, 내려받기 메뉴는 떠 있는 상자, 파일 고르기 한국어 버튼, 글 붙여넣기 칸 넓게, 부속물품 관리 코드가 UUID면 앞 8자리만(전체는 마우스 올리면), HS 제목 하나로.
+- **남은 점:** 채주현이 화면별로 고칠 방향을 정하면 이어서. seed · sample(유정현 교체 예정)은 건드리지 않음.
