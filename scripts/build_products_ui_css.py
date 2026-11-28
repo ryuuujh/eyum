@@ -53,7 +53,7 @@ def decl(t):
     'underline':'text-decoration:underline','rounded':'border-radius:.25rem','rounded-md':'border-radius:var(--radius_control)','rounded-lg':'border-radius:.75rem','rounded-full':'border-radius:9999px',
     'shadow-lg':'box-shadow:0 10px 30px rgb(24 42 69 / 12%),0 2px 6px rgb(24 42 69 / 6%)','border':'border-width:1px','border-2':'border-width:2px','border-t':'border-top-width:1px','border-b':'border-bottom-width:1px','border-b-2':'border-bottom-width:2px','border-dashed':'border-style:dashed',
     'ring-1':'box-shadow:0 0 0 1px var(--ring_color,var(--color_border))','opacity-50':'opacity:.5','opacity-60':'opacity:.6','mx-auto':'margin-left:auto;margin-right:auto',
-    'fixed':'position:fixed','inset-0':'inset:0','z-50':'z-index:50','overflow-y-auto':'overflow-y:auto','max-h-[85vh]':'max-height:85vh','shadow-xl':'box-shadow:0 20px 50px rgb(15 23 42 / 25%)','w-[110px]':'width:110px','min-w-0':'min-width:0'}
+    'fixed':'position:fixed','inset-0':'inset:0','z-50':'z-index:50','overflow-y-auto':'overflow-y:auto','max-h-[85vh]':'max-height:85vh','shadow-xl':'box-shadow:0 20px 50px rgb(15 23 42 / 25%)','w-[110px]':'width:110px','min-w-0':'min-width:0','min-w-[560px]':'min-width:560px','min-w-[640px]':'min-width:640px'}
     if b in simple: return simple[b]
     m=re.fullmatch(r'(m|mt|mb|ml|mr|mx|my|p|pt|pb|pl|pr|px|py)-(.+)',b)
     if m and sp(m[2]):

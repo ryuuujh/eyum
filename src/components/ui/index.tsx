@@ -85,7 +85,7 @@ export function Section({ step, title, count, children }: { step?: string; title
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
     <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-      <table className={cx("w-full text-sm")}>
+      <table className={cx("w-full min-w-[560px] text-sm")}>
         <thead className={cx("bg-slate-50")}><tr>{head.map((h, i) => <th key={h + i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>

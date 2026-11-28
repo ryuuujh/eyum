@@ -34,7 +34,7 @@ export async function AccessoryList() {
         <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 보여요. (로그인 기능이 생기기 전 안전장치)</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-          <table className={cx("w-full text-sm")}>
+          <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50")}><tr>{['서류', '물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {items.flatMap((a) => {
@@ -45,7 +45,7 @@ export async function AccessoryList() {
                 const same_hs = opts.every((o) => o.hs6 === one.hs6 && o.hsk10 === one.hsk10);
                 const del = (
                   <DeleteButton title={`${a.name} 삭제`} action={delete_accessory.bind(null, a.id)}
-                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지워요.`, 'HS 확정 · 검토 기록도 같이 지워져요.', '서류 탭에서 이 물품을 더는 고를 수 없어요.']} />
+                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지워요.`, '목록과 서류 탭에서 빠져요.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나와요.']} />
                 );
                 const parent = (
                   <tr key={a.id} className={cx("border-t border-slate-100")}>
@@ -76,7 +76,7 @@ export async function AccessoryList() {
                       <div className={cx("flex items-center justify-end gap-2")}>
                         {hs_link(a.id, o)}
                         <DeleteButton title={`${a.name} · ${o.optionName || '기본'} 옵션 삭제`} action={delete_option.bind(null, a.id, o.optionId)}
-                          lines={['이 옵션과 HS 확정 · 검토 기록을 지워요.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 보여요.'] : [])]} />
+                          lines={['이 옵션을 목록과 서류 탭에서 빼요.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰여요.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 보여요.'] : [])]} />
                       </div>
                     </td>
                   </tr>

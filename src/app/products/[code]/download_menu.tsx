@@ -81,6 +81,9 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
               {all ? '내려받기' : `${sel.length}개 항목만 내려받기`}
             </a>
           )}
+          <a href={`/products/${code}/import`} className={cx("mt-3 block border-t border-slate-100 pt-3 text-center text-xs text-primary hover:underline")}>
+            제조사가 채워 돌려준 요청 목록 올리기 →
+          </a>
         </div>
       )}
     </div>

@@ -27,11 +27,11 @@ export const PRODUCT_TEXT_KEYS = [
   'caution_en', 'claims', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm',
 ] as const;
 export const EXPORT_TEXT_KEYS = [
-  'hs6', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
+  'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
   'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count',
 ] as const;
 const PRODUCT_NUM = new Set(['net_content_value', 'servings_per_pack', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm']);
-const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'currency'].includes(k)));
+const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'hsk10', 'currency'].includes(k)));
 
 export type CompForm = {
   id: string; isNew: boolean;
@@ -141,7 +141,6 @@ export function tracked_fields(f: ProductForm): Tracked[] {
     }
   }
   for (const def of EXPORT_FIELDS) {
-    if (def.key === 'hsk10') continue;   // HS 찾기로만 확정 (화면에서 적지 않음)
     const value = def.key in COMPOSITE_FIELDS ? composite_text(f.exp, def.key) : s(f.exp[def.key as keyof ProductForm['exp']]).trim();
     out.push({ entity: 'product', id: f.id, def, value, scope: f.p.name_ko });
   }
@@ -194,6 +193,8 @@ export function to_form(d: ProductDetail | null): ProductForm {
 // ---- 화면 → DB 줄 ----
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(/,/g, '')));
 const txt = (v: string) => (v.trim() === '' ? null : v.trim());
+/** HS 코드에서 숫자만 (1902.30-1000 → 1902301000) */
+export const hs_digits = (v: string) => v.replace(/\D/g, '');
 
 export type SaveRows = {
   product: Omit<Product, 'created_at' | 'updated_at'>;
@@ -219,6 +220,9 @@ export function validate(f: ProductForm): string[] {
   for (const k of PRODUCT_NUM) if (bad(k, f.p[k as keyof ProductForm['p']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
   for (const k of EXPORT_NUM) if (bad(k, f.exp[k as keyof ProductForm['exp']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
   if (f.exp.hs6.trim() && !/^\d{6}$/.test(f.exp.hs6.trim())) e.push('HS 6자리는 숫자 6개로 적어 주세요.');
+  const k10 = hs_digits(f.exp.hsk10);
+  if (k10 && k10.length !== 10) e.push('HSK 10자리는 숫자 10개로 적어 주세요. (점 · 하이픈은 빼도 돼요)');
+  else if (k10 && f.exp.hs6.trim() && !k10.startsWith(f.exp.hs6.trim())) e.push('HSK 10자리의 앞 6자리가 HS 6자리와 달라요.');
   return e;
 }
 
@@ -252,7 +256,8 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
 
   const exp_has = EXPORT_TEXT_KEYS.some((k) => f.exp[k].trim() !== '') || !!before?.exportInfo;
   const export_info = exp_has
-    ? { ...(before?.exportInfo ?? {}), product_id: f.id, ...Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, EXPORT_NUM.has(k) ? num(f.exp[k]) : txt(f.exp[k])])) }
+    ? { ...(before?.exportInfo ?? {}), product_id: f.id, ...Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, EXPORT_NUM.has(k) ? num(f.exp[k]) : txt(f.exp[k])])),
+        hsk10: txt(hs_digits(f.exp.hsk10)), hs6: txt(f.exp.hs6) ?? (hs_digits(f.exp.hsk10).length === 10 ? hs_digits(f.exp.hsk10).slice(0, 6) : null) }
     : null;
 
   return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: next_statuses(f, base, today) };

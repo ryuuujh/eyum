@@ -11,9 +11,9 @@ export const dynamic = 'force-dynamic';
 
 const TABS = ['basic', 'comps', 'nutrition', 'label', 'export'] as const;
 
-export default async function EditProductPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function EditProductPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ tab?: string; upload?: string }> }) {
   const { code } = await params;
-  const { tab } = await searchParams;
+  const { tab, upload } = await searchParams;
   const initial_tab = TABS.find((t) => t === tab) ?? 'basic';
   const d = await get_product_detail(code);
   if (!d) notFound();
@@ -21,7 +21,7 @@ export default async function EditProductPage({ params, searchParams }: { params
   return (
     <ProductsScreen searchParams={searchParams}>
       <PageHeader back={{ href: `/products/${code}`, label: d.product.name_ko }} title={`${d.product.name_ko} 수정`} />
-      <ProductForm initial={to_form(d)} hints={hints} library={await library_items()} initialTab={initial_tab} />
+      <ProductForm initial={to_form(d)} hints={hints} library={await library_items()} initialTab={initial_tab} startWithUpload={upload === '1'} />
     </ProductsScreen>
   );
 }

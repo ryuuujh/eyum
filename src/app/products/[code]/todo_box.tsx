@@ -17,7 +17,7 @@ const row_cls = 'grid gap-3 border-t border-amber-200 py-2.5 text-sm sm:grid-col
 const kind_cls = 'inline-block w-max rounded-full px-2.5 py-0.5 text-xs font-semibold';
 
 function Upload({ code }: { code: string }) {
-  return <Link href={`/products/${code}/import?mode=text`} className={cx(ui.btnSmallPrimary)}>자료 올리기</Link>;
+  return <Link href={`/products/${code}/edit?upload=1`} className={cx(ui.btnSmallPrimary)}>자료 올리기</Link>;
 }
 
 /** 바로 못 모으는 자료: 이유를 고르면 "기다리는 중"(해당 없음이면 할 일에서 빠짐)으로 옮긴다 */
@@ -54,7 +54,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
   const [more, setMore] = useState(false);
   if (view.total === 0) return null;
   const empty = view.requests.reduce((n, r) => n + r.items.length, 0);
-  const parts = ([['모아야 할 자료', empty], ['확인', view.checks.length], ['기다리는 중', view.waiting.length]] as const).filter(([, n]) => n > 0);
+  const parts = ([['모아야 할 자료', empty], ['확인 필요', view.checks.length], ['기다리는 중', view.waiting.length]] as const).filter(([, n]) => n > 0);
 
   const req_rows = view.requests.map((r) => {
         const tabs = [...new Set(r.items.map(tab_of))] as FormTab[];
@@ -80,7 +80,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
       });
   const check_rows = view.checks.map((t) => (
         <div key={t.key} className={cx(row_cls)}>
-          <span className={cx(`${kind_cls} bg-amber-200 text-amber-900`)}>확인</span>
+          <span className={cx(`${kind_cls} bg-amber-200 text-amber-900`)}>확인 필요</span>
           <div>
             <div><span className={cx("text-slate-600")}>{t.scope} · </span><b>{t.def.label}</b> <span className={cx("ml-1")}>{t.value}</span></div>
             <div className={cx("mt-0.5 text-slate-600")}>{t.row?.note ?? '값이 맞는지 확인해 주세요'} <span className={cx("ml-1 text-xs")}><Uses uses={t.def.uses} /></span></div>

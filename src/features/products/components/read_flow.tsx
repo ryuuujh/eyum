@@ -161,7 +161,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
         <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값이 없어요.</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-          <table className={cx("w-full text-sm")}>
+          <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
                 <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length === changes.length} onChange={(e) => setPicked(e.target.checked ? changes.map((c) => c.key) : [])} /></th>

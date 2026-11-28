@@ -19,7 +19,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     products.map(async (p) => {
       const d = await get_product_detail(p.code);
       const v = d ? build_detail_view(d) : null;
-      const parts = v ? ([['모아야 할 자료', v.requests.reduce((n, r) => n + r.items.length, 0)], ['확인', v.checks.length], ['기다리는 중', v.waiting.length]] as const).filter(([, n]) => n > 0) : [];
+      const parts = v ? ([['모아야 할 자료', v.requests.reduce((n, r) => n + r.items.length, 0)], ['확인 필요', v.checks.length], ['기다리는 중', v.waiting.length]] as const).filter(([, n]) => n > 0) : [];
       return { p, components: d?.components.length ?? 0, total: v?.total ?? 0, parts };
     }),
   );
@@ -37,7 +37,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
       </div>
       <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-        <table className={cx("w-full text-sm")}>
+        <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
               <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 고를 수 있어요">수출</th>

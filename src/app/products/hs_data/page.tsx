@@ -185,7 +185,7 @@ function Compare({ cmp, s, expected, candidate, notice }: { cmp: HsCompare; s: H
           </p>
         </div>
         {impacts.length > 0 && (
-          <table className={cx("w-full text-sm")}>
+          <div className={cx("overflow-x-auto")}><table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50")}><tr>{['물품', '지금 HS', '바뀐 부호', '적용하면'].map((h) => <th key={h} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {impacts.map((i) => (
@@ -197,7 +197,7 @@ function Compare({ cmp, s, expected, candidate, notice }: { cmp: HsCompare; s: H
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
         {audit.length > 0 && <p className={cx("px-5 pb-4 text-xs text-slate-500")}>표준품명이 다른 부호로 옮겨진 것 같은 물품 {audit.length}개는 직접 확인해 주세요: {audit.map((i) => i.item_label).join(', ')}</p>}
       </section>
@@ -234,7 +234,7 @@ function Applied({ s, count, items }: { s: HsDataStatus; count: number; items: H
           </p>
         </div>
         {items && items.length > 0 && (
-          <table className={cx("w-full text-sm")}>
+          <div className={cx("overflow-x-auto")}><table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50")}><tr>{['물품', '지금 HS', ''].map((h) => <th key={h} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {items.map((i) => { const to = href(i); return (
@@ -244,7 +244,7 @@ function Applied({ s, count, items }: { s: HsDataStatus; count: number; items: H
                   <td className={cx(`${ui.td} text-right`)}>{to && <Link href={to} className={cx(ui.btnSmallPrimary)}>{i.item_type === 'food' ? 'HS 확인하러 가기' : 'HS 다시 고르기'}</Link>}</td>
                 </tr>); })}
             </tbody>
-          </table>
+          </table></div>
         )}
         <div className={cx("px-5 py-4")}><Link href="/products" className={cx(ui.btnSecondary)}>제품 관리로 돌아가기</Link></div>
       </section>

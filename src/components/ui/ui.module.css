@@ -50,10 +50,9 @@
 .gap-x-9{column-gap:1.9125rem}
 .gap-y-2{row-gap:0.425rem}
 .gap-y-3{row-gap:0.6375rem}
-.gap-y-4{row-gap:0.85rem}
 .grid{display:grid}
-.grid-cols-_110px_minmax0_c1fr_96px{grid-template-columns:110px minmax(0,1fr) 96px}
-.grid-cols-_130px_minmax0_c1fr{grid-template-columns:130px minmax(0,1fr)}
+.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}
+.grid-cols-_110px_minmax0_c1fr{grid-template-columns:110px minmax(0,1fr)}
 .grid-cols-_1fr_1fr_10rem_auto{grid-template-columns:1fr 1fr 10rem auto}
 .grid-cols-_7rem_7rem_9rem_1fr_9rem_auto{grid-template-columns:7rem 7rem 9rem 1fr 9rem auto}
 .h-4{height:0.85rem}
@@ -88,6 +87,8 @@
 .mb-4{margin-bottom:0.85rem}
 .mb-6{margin-bottom:1.275rem}
 .min-w-0{min-width:0}
+.min-w-_560px{min-width:560px}
+.min-w-_640px{min-width:640px}
 .ml-1{margin-left:0.2125rem}
 .ml-2{margin-left:0.425rem}
 .mr-auto{margin-right:auto}
@@ -241,12 +242,17 @@
   .sm__block{display:block}
   .sm__col-span-2{grid-column:span 2 / span 2}
   .sm__col-span-3{grid-column:span 3 / span 3}
+  .sm__gap-3{gap:0.6375rem}
   .sm__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sm__grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
   .sm__grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sm__grid-cols-_110px_minmax0_c1fr{grid-template-columns:110px minmax(0,1fr)}
+  .sm__grid-cols-_110px_minmax0_c1fr_96px{grid-template-columns:110px minmax(0,1fr) 96px}
+  .sm__grid-cols-_130px_minmax0_c1fr{grid-template-columns:130px minmax(0,1fr)}
   .sm__grid-cols-_96px_minmax0_c1fr_auto{grid-template-columns:96px minmax(0,1fr) auto}
   .sm__grid-cols-_minmax84px_cauto_minmax0_c1fr_minmax84px_cauto_minmax0_c1fr{grid-template-columns:minmax(84px,auto) minmax(0,1fr) minmax(84px,auto) minmax(0,1fr)}
   .sm__items-center{align-items:center}
+  .sm__pt-2{padding-top:0.425rem}
 }
 @media (min-width:1024px){
   .lg__col-span-2{grid-column:span 2 / span 2}

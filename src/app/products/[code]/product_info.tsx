@@ -26,6 +26,8 @@ export function InfoSection({ title, count, edit, children }: { title: ReactNode
 
 function Value({ t }: { t: TodoItem }) {
   if (t.status === 'not_applicable') return <span className={cx("text-slate-400")}>해당 없음</span>;
+  // 선택 칸은 비어 있어도 경고하지 않는다 (회색 — 만)
+  if (t.def.optional && t.value == null) return <span className={cx("text-slate-400")}>—</span>;
   return (
     <span>
       {t.value ?? <span className={cx("text-slate-400")}>—</span>}
@@ -36,11 +38,14 @@ function Value({ t }: { t: TodoItem }) {
 
 /** wide: 넓은 칸(구성품 펼침)에서는 한 줄에 두 쌍, 반쪽 구역에서는 한 줄에 한 쌍 */
 function KeyValues({ items, wide = false }: { items: TodoItem[]; wide?: boolean }) {
+  // '소비기한' 칸 이름은 고른 기한 종류를 따른다 (안 골랐으면 '기한')
+  const date_type = items.find((t) => t.def.key === 'date_type')?.value;
+  const label = (t: TodoItem) => t.def.key === 'date_period' ? (date_type && /기한$/.test(date_type) ? date_type : '기한') : t.def.label;
   return (
-    <dl className={cx(`grid gap-x-4 gap-y-2 text-sm ${wide ? 'sm:grid-cols-[minmax(84px,auto)_minmax(0,1fr)_minmax(84px,auto)_minmax(0,1fr)]' : 'grid-cols-[130px_minmax(0,1fr)]'}`)}>
+    <dl className={cx(`grid gap-x-4 gap-y-2 text-sm ${wide ? 'grid-cols-[110px_minmax(0,1fr)] sm:grid-cols-[minmax(84px,auto)_minmax(0,1fr)_minmax(84px,auto)_minmax(0,1fr)]' : 'grid-cols-[110px_minmax(0,1fr)] sm:grid-cols-[130px_minmax(0,1fr)]'}`)}>
       {items.map((t) => (
         <Fragment key={t.key}>
-          <dt className={cx("text-slate-500")}>{t.def.label}</dt>
+          <dt className={cx("text-slate-500")}>{label(t)}</dt>
           <dd className={cx("m-0")}><Value t={t} /></dd>
         </Fragment>
       ))}
@@ -60,7 +65,7 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra }: {
       <InfoSection title="기본 정보" edit={edit('basic')}><KeyValues wide items={by_tab('basic')} /></InfoSection>
       <InfoSection title="구성품" count={components.length} edit={edit('comps')}>
         <div className={cx("overflow-x-auto")}>
-          <table className={cx("w-full text-sm")}>
+          <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50")}><tr>{['구성품', '양', '원재료 (표시 순서)', '확인 안 된 칸'].map((h) => <th key={h} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {comp_secs.map((sec, i) => {
@@ -111,17 +116,18 @@ const fmt = (v: number | null | undefined) => (v == null ? '—' : Math.round(v 
 function NutritionSection({ n, components, edit }: { n: NutritionResult; components: Comp[]; edit: string }) {
   return (
     <InfoSection title="영양성분 · 구성품 합산" edit={edit}>
-      <Table head={['성분', '제품 전체', '1회 제공량', '100g당']}>
+      {/* 100g당을 못 구하면 열을 숨기고 아래에 이유 한 줄만 */}
+      <Table head={['성분', '제품 전체', '1회 제공량', ...(n.per100g ? ['100g당'] : [])]}>
         {NUT_ROWS.map(([k, label, unit]) => (
           <tr key={k} className={cx(ui.tr)}>
             <td className={cx(`${td} text-slate-600`)}>{label} ({unit})</td>
             <td className={cx(td)}>{fmt(n.total[k])}</td>
             <td className={cx(td)}>{fmt(n.perServing[k])}</td>
-            <td className={cx(td)}>{n.per100g ? fmt(n.per100g[k]) : <span className={cx("text-amber-700")}>보류</span>}</td>
+            {n.per100g && <td className={cx(td)}>{fmt(n.per100g[k])}</td>}
           </tr>
         ))}
       </Table>
-      {n.heldReasons.length > 0 && <p className={cx("mt-2 text-xs text-amber-700")}>100g당 보류: {n.heldReasons.join(' / ')}</p>}
+      {n.heldReasons.length > 0 && <p className={cx("mt-2 text-xs text-amber-700")}>100g당 값은 아직 계산하지 못했어요: {n.heldReasons.join(' / ')}</p>}
       <p className={cx(ui.hint)}>{components.map((c) => `${c.name} ${c.amount}${c.unit}${c.quantity > 1 ? `×${c.quantity}` : ''}`).join(' + ')}</p>
     </InfoSection>
   );

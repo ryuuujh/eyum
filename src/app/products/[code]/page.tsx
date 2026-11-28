@@ -34,7 +34,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
           d.components.map((c) => c.component.name).join(' · ')].filter(Boolean).join('  |  ')}
         actions={<>
           <ExportToggle code={p.code} selected={p.export_selected} label />
-          <Link href={`/products/${p.code}/import`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
+          <Link href={`/products/${p.code}/edit?upload=1`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
           <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} requestParts={request_parts(d)} />
         </>}
       />

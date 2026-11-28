@@ -1,6 +1,7 @@
 -- 부속물품 새 흐름 + 삭제 (Claude, 11/28 캔버스 결정)
 -- 1) 물품 이름만 받고 HS 후보부터 보여 준다 (저장 전 미리보기 → 고른 후보로 등록, 또는 HS 보류로 등록)
--- 2) 보관 대신 삭제: 물품 · 옵션을 지우면 그 옵션의 HS 검토 기록도 같이 지운다
+-- 2) 화면에서는 삭제, DB에서는 보관: 지운 물품 · 옵션은 목록 · 다른 탭에서 빠지지만
+--    HS 확정 · 검토 기록은 남아 다음 검색 때 "우리가 확정한 적 있어요" 후보로 쓰인다
 -- 3) 제품 삭제: 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지운다
 -- 팀 DB에는 권한을 열지 않는다(부속물품). 로컬 확인은 supabase/local_only/accessory_screen_permissions.sql.
 begin;
@@ -28,7 +29,6 @@ declare
   version_id uuid;
   review_id uuid;
   next_default uuid;
-  removed uuid[];
 begin
   if operation='preview' then
     return public.accessory_hs_candidates(p->>'name', p->>'material', p->>'purpose', p->>'shape', extra);
@@ -65,31 +65,24 @@ begin
     return jsonb_build_object('id',parent_id,'optionId',option_id);
   end if;
 
+  -- 삭제 = 화면에서만 지움. 실제로는 보관(archived)으로 두어 HS 확정 · 검토 기록은 남기고,
+  -- 다음에 같은 물품 · 재질 · 용도 · 형태로 찾으면 "우리가 확정한 적 있어요" 후보로 바로 나온다.
   if operation='delete_item' then
-    select array_agg(id) into removed from public.accessory_options where accessory_id=parent_id;
-    delete from public.accessory_options where accessory_id=parent_id;
-    delete from public.hs_classifications where item_type='accessory' and item_id=any(coalesce(removed,array[]::uuid[]));
-    delete from public.accessories where id=parent_id;
+    perform public.change_accessory_archive(parent_id, null, false);
     return jsonb_build_object('id',parent_id);
   end if;
 
   if operation='delete_option' then
-    perform 1 from public.accessories where id=parent_id for update;
-    if (select count(*) from public.accessory_options where accessory_id=parent_id) <= 1 then
-      raise exception 'Delete the accessory to delete its last option';
-    end if;
-    select id into next_default from public.accessory_options where accessory_id=parent_id and id<>option_id
-      order by archived_at nulls first, created_at, id limit 1;
-    if (select is_default from public.accessory_options where id=option_id and accessory_id=parent_id) then
-      delete from public.accessory_options where id=option_id;
-      update public.accessory_options set is_default=true, archived_at=null where id=next_default;
-    else
-      delete from public.accessory_options where id=option_id and accessory_id=parent_id;
-    end if;
-    delete from public.hs_classifications where item_type='accessory' and item_id=option_id;
+    perform 1 from public.accessories where id=parent_id and status<>'archived' for update;
+    if not found then raise exception 'Accessory not found'; end if;
+    select id into next_default from public.accessory_options
+      where accessory_id=parent_id and id<>option_id and archived_at is null
+      order by is_default desc, created_at, id limit 1;
+    if next_default is null then raise exception 'Delete the accessory to delete its last option'; end if;
+    perform public.change_accessory_archive(parent_id, option_id, false, next_default);
     -- 옵션이 하나만 남으면 이름 없는 기본 옵션으로 돌아간다 (목록에서 옵션 줄이 사라짐)
-    if (select count(*) from public.accessory_options where accessory_id=parent_id)=1 then
-      update public.accessory_options set option_name=null where accessory_id=parent_id;
+    if (select count(*) from public.accessory_options where accessory_id=parent_id and archived_at is null)=1 then
+      update public.accessory_options set option_name=null where accessory_id=parent_id and archived_at is null;
     end if;
     return jsonb_build_object('id',parent_id);
   end if;
@@ -152,5 +145,21 @@ $$;
 
 revoke all on function public.accessory_hs_candidates(text,text,text,text,text[]), public.accessory_flow(jsonb),
   public.accessory_register_hs(uuid,uuid,jsonb,text[]) from public, anon, authenticated, service_role;
+
+
+-- 지운(보관한) 물품의 확정 HS도 다음 검색에서 다시 쓴다 (재질 · 용도 · 형태가 같을 때만)
+create or replace view public.reusable_accessory_hs as
+select o.id as item_id,a.item_name,o.material,o.intended_use,o.hs6,o.hsk10,c.id as classification_id
+from public.accessory_options o
+join public.accessories a on a.id=o.accessory_id
+join public.hs_classifications c on c.id=o.hs_classification_id and c.item_type='accessory'
+  and c.item_id=o.id and c.status='confirmed' and o.hs6=c.chosen_hs6
+  and o.hsk10 is not distinct from c.chosen_hsk10
+join public.hs_data_versions v on v.id=c.hs_data_version_id and v.is_active
+where (nullif(c.input_snapshot->'answers'->>'material','') is null or c.input_snapshot->'answers'->>'material'=o.material)
+  and (nullif(c.input_snapshot->'answers'->>'purpose','') is null or c.input_snapshot->'answers'->>'purpose'=o.intended_use)
+  and (nullif(c.input_snapshot->'answers'->>'shape','') is null
+    or c.input_snapshot->'answers'->>'shape'=coalesce(o.attributes->>'shape',o.attributes->>'form'));
+revoke all on public.reusable_accessory_hs from public, anon, authenticated, service_role;
 
 commit;

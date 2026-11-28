@@ -11,7 +11,7 @@ const ANSWER_LABEL: Record<string, string> = {
 };
 
 export function ImportRequest({ code, initialMode = 'request' }: { code: string; initialMode?: 'request' | 'text' }) {
-  const [mode, setMode] = useState<'request' | 'text'>(initialMode);
+  const mode = initialMode;   // 11/28: 탭 없이 한 가지만 (글 · 파일 읽기는 수정 화면의 자료 올리기 팝업)
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -27,7 +27,6 @@ export function ImportRequest({ code, initialMode = 'request' }: { code: string;
       setChanges(r.changes); setWarnings(r.warnings); setPicked(r.changes.map((c) => c.key)); setErrors([]);
     });
   };
-  const switch_mode = (m: 'request' | 'text') => { setMode(m); setChanges(null); setWarnings([]); };
   const apply = () => start(async () => {
     const r = await apply_imported(code, (changes ?? []).filter((c) => picked.includes(c.key)), 'company');
     if (!r.ok) { setErrors(r.errors); return; }
@@ -36,13 +35,6 @@ export function ImportRequest({ code, initialMode = 'request' }: { code: string;
 
   return (
     <div className={cx("mt-4")}>
-      <div className={cx("flex gap-6 border-b border-slate-200 text-sm")}>
-        {([['request', '채운 요청 목록'], ['text', '메일 · 자료 글 (AI가 읽기)']] as const).map(([k, l]) => (
-          <button key={k} onClick={() => switch_mode(k)}
-            className={cx(`-mb-px border-b-2 pb-2.5 font-semibold ${mode === k ? 'border-primary text-primary' : 'border-transparent text-slate-500'}`)}>{l}</button>
-        ))}
-      </div>
-
       {mode === 'request' ? (
         <label className={cx("mt-5 flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white px-6 py-8 text-center hover:border-primary")}>
           <span className={cx("font-semibold")}>{pending && !changes ? '읽는 중…' : '요청 목록 엑셀 고르기'}</span>
@@ -70,7 +62,7 @@ export function ImportRequest({ code, initialMode = 'request' }: { code: string;
             <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>채워진 칸이 없어요.</p>
           ) : (
             <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-              <table className={cx("w-full text-sm")}>
+              <table className={cx("w-full min-w-[640px] text-sm")}>
                 <thead className={cx("bg-slate-50 text-left text-slate-500")}>
                   <tr>
                     <th className={cx("w-10 px-4 py-2.5")}><input type="checkbox" checked={picked.length === changes.length} onChange={(e) => setPicked(e.target.checked ? changes.map((c) => c.key) : [])} /></th>

@@ -13,6 +13,7 @@ import { save_product } from '@/features/products/save';
 import { apply_change } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/import_request';
 import { ReadMaterialsModal } from './read_flow';
+import { useFormDraft } from './use_form_draft';
 
 type TabKey = FormTab;
 const TABS = Object.entries(FORM_TAB_LABEL) as [TabKey, string][];
@@ -69,10 +70,10 @@ function Tag({ entity, id, k, value }: { entity: Ent; id: string; k: string; val
 /** 한 줄: 이름 110px · 입력 · 표시. full = 두 열 전체 (원재료처럼 긴 칸) */
 function Row({ label, full, tag, children }: { label: string; full?: boolean; tag?: ReactNode; children: ReactNode }) {
   return (
-    <div className={cx(`grid grid-cols-[110px_minmax(0,1fr)_96px] items-start gap-3 ${full ? 'lg:col-span-2' : ''}`)}>
-      <span className={cx("pt-2 text-sm font-medium text-slate-700")}>{label}</span>
+    <div className={cx(`grid grid-cols-1 items-start gap-1.5 sm:grid-cols-[110px_minmax(0,1fr)_96px] sm:gap-3 ${full ? 'lg:col-span-2' : ''}`)}>
+      <span className={cx("text-sm font-medium text-slate-700 sm:pt-2")}>{label}</span>
       <div className={cx("min-w-0")}>{children}</div>
-      <div className={cx("pt-2")}>{tag}</div>
+      <div className={cx("sm:pt-2")}>{tag}</div>
     </div>
   );
 }
@@ -91,9 +92,13 @@ const ph = (k: string) => DEF[k]?.hint?.split(' · ')[0];
 function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; area?: boolean; full?: boolean }) {
   const { f, setP } = useCtx();
   const tone = useTone();
-  const c = DEF[k] ? tone('product', f.id, k, f.p[k]) : input;
+  // 제품명은 상태 칸이 아니지만 없으면 저장이 안 된다 → 비었을 때 노란 칸 + "꼭 필요"
+  const required = k === 'name_ko';
+  const c = DEF[k] || required ? tone('product', f.id, k, f.p[k]) : input;
+  const tag = required ? (f.p[k].trim() ? null : <span className={cx("text-xs font-semibold text-amber-800")}>꼭 필요</span>)
+    : DEF[k] && !DEF[k].optional ? <Tag entity="product" id={f.id} k={k} value={f.p[k]} /> : null;
   return (
-    <Row label={label} full={full} tag={DEF[k] && !DEF[k].optional ? <Tag entity="product" id={f.id} k={k} value={f.p[k]} /> : null}>
+    <Row label={label} full={full} tag={tag}>
       {area
         ? <textarea rows={2} className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
         : <input className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />}
@@ -160,6 +165,8 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   const [errors, setErrors] = useState<string[]>([]);
   const [pending, start] = useTransition();
   const router = useRouter();
+  const saved_draft = useFormDraft(initial.isNew ? 'new' : initial.code, initial, f, sources);
+  const saved_at = saved_draft.draft ? new Date(saved_draft.draft.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
   const tracked = useMemo(() => tracked_fields(f), [f]);
   const empty_by_tab = useMemo(() => {
@@ -202,6 +209,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
     setErrors([]);
     const r = await save_product(f);
     if (!r.ok) { setErrors(r.errors); setTab('basic'); return; }
+    saved_draft.clear();
     router.push(`/products/${r.code}`);
     router.refresh();
   });
@@ -217,6 +225,13 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
         {sources.map((s) => <span key={s} className={cx("rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600")}>{s}</span>)}
         <button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>+ 자료 {sources.length ? '더 ' : ''}올리기</button>
       </div>
+      {saved_draft.draft && (
+        <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
+          <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
+          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF(d.form); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
+          <button type="button" className={cx(ui.btnSmallSecondary)} onClick={saved_draft.discard}>지우고 새로 쓰기</button>
+        </div>
+      )}
       {upload && <ReadMaterialsModal target={{ form: f }} onPicked={fill} onClose={() => setUpload(false)} onSkip={startWithUpload && sources.length === 0 ? () => setUpload(false) : undefined} />}
 
       <TabBar className="mt-2" tabs={TABS.map(([k, label]) => ({ key: k, label, count: empty_by_tab[k] > 0 ? `빈 칸 ${empty_by_tab[k]}` : '다 채움' }))} value={tab} onChange={setTab} />
@@ -305,7 +320,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                     <Row label="한 포 실중량 (g)" tag={tag('unit_weight_g', c.unit_weight_g)}><input className={cx(ct('unit_weight_g', c.unit_weight_g))} inputMode="decimal" value={c.unit_weight_g} onChange={(e) => set_c(i, { unit_weight_g: e.target.value })} /></Row>
                   )}
                   <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
-                    <textarea rows={3} className={cx(`${ct('ingredients', c.ingredients)} font-mono`)} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n  - 하위 원료는 앞에 칸 띄우기\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
+                    <textarea rows={3} className={cx(`${ct('ingredients', c.ingredients)}`)} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n  - 하위 원료는 앞에 칸 띄우기\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
                   </Row>
                   <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>
                     <div className={cx("flex gap-2")}>
@@ -338,7 +353,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
           <div>
             <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체는 100mL)당 값을 넣으면 제품 전체 값은 자동으로 합산돼요.</p>
             <div className={cx("overflow-x-auto")}>
-              <table className={cx("w-full text-sm")}>
+              <table className={cx("w-full min-w-[640px] text-sm")}>
                 <thead>
                   <tr className={cx("text-left text-slate-500")}>
                     <th className={cx("py-2 pr-3 font-medium")}>성분</th>
@@ -438,6 +453,9 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
             <div className={cx(G2)}>
               <Row label="HS 6자리" tag={<Tag entity="product" id={f.id} k="hs6" value={f.exp.hs6} />}>
                 <input className={cx(tone('product', f.id, 'hs6', f.exp.hs6))} inputMode="numeric" maxLength={6} value={f.exp.hs6} placeholder="예: 190190" onChange={(e) => set_e('hs6', e.target.value)} />
+              </Row>
+              <Row label="HSK 10자리" tag={<Tag entity="product" id={f.id} k="hsk10" value={f.exp.hsk10} />}>
+                <input className={cx(tone('product', f.id, 'hsk10', f.exp.hsk10))} inputMode="numeric" maxLength={14} value={f.exp.hsk10} placeholder="예: 1902.30-1000" onChange={(e) => set_e('hsk10', e.target.value)} />
               </Row>
               <Row label="단가 (내부만)" tag={<Tag entity="product" id={f.id} k="unit_price" value={f.exp.unit_price} />}>
                 <div className={cx("flex gap-2")}>
