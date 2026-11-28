@@ -8,7 +8,7 @@ import styles from './ui.module.css';
 // ---- 클래스 이름 → CSS 모듈 ----
 // 팀 저장소엔 Tailwind가 없다. 화면 코드는 'text-sm text-slate-500'처럼 이름을 그대로 쓰고,
 // cx()가 ui.module.css(팀 색 변수 사용)의 클래스로 바꾼다. 새 이름을 쓰면 scripts/build_products_ui_css.py를 다시 돌린다.
-const css_key = (t: string) => t.replace(/:/g, '__').replace(/\[/g, '_').replace(/[\]#()]/g, '').replace(/\./g, '_d').replace(/\//g, '_s');
+const css_key = (t: string) => t.replace(/:/g, '__').replace(/\[/g, '_').replace(/[\]#()]/g, '').replace(/\./g, '_d').replace(/\//g, '_s').replace(/,/g, '_c');
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ').split(/\s+/).filter(Boolean).map((t) => styles[css_key(t)] ?? t).join(' ');
 }
@@ -94,9 +94,10 @@ export function Table({ head, children }: { head: string[]; children: ReactNode 
 }
 
 // ---- 입력 칸 묶음: 이름 + (선택) + 입력 + 아래 안내 ----
-export function Field({ label, children, span = 1, optional }: { label: string; children: ReactNode; span?: 1 | 2 | 3; optional?: boolean }) {
+export function Field({ label, children, span = 1, optional }: { label: string; children: ReactNode; span?: 1 | 2 | 3 | 4; optional?: boolean }) {
+  // span 4 = 4열 칸 전체 (좁은 화면 2열에서는 2칸)
   return (
-    <div className={cx(span === 3 ? 'sm:col-span-3' : span === 2 ? 'sm:col-span-2' : '')}>
+    <div className={cx(span === 4 ? 'sm:col-span-2 lg:col-span-4' : span === 3 ? 'sm:col-span-3' : span === 2 ? 'sm:col-span-2' : '')}>
       <div className={cx(ui.label)}>{label}{optional && <span className={cx("ml-1 font-normal text-slate-400")}>(선택)</span>}</div>
       {children}
     </div>

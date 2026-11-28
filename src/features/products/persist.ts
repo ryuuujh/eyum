@@ -33,3 +33,24 @@ function save_to_sample(r: SaveRows, product_id: string) {
     replace(S.sample_status, (x) => k(x) !== k(st), [{ ...st, id: `${st.entity_id}-${st.field_key}`, updated_at: now }]);
   }
 }
+
+/** 제품 삭제 (11/28). 이 제품에만 쓰인 구성품은 같이 지우고, 다른 제품과 같이 쓰는 구성품은 남긴다 */
+export async function remove_product(code: string) {
+  const client = db();
+  if (client) { const { error } = await client.rpc('delete_product', { p_code: code }); if (error) throw error; return; }
+  const p = S.sample_products.find((x) => x.code === code);
+  if (!p) return;
+  const mine = S.sample_links.filter((l) => l.product_id === p.id).map((l) => l.component_id);
+  const own = mine.filter((id) => !S.sample_links.some((l) => l.component_id === id && l.product_id !== p.id));
+  const own_ing = S.sample_ingredients.filter((i) => own.includes(i.component_id)).map((i) => i.id);
+  replace(S.sample_products, (x) => x.id !== p.id, []);
+  replace(S.sample_links, (l) => l.product_id !== p.id, []);
+  replace(S.sample_export, (e) => e.product_id !== p.id, []);
+  replace(S.sample_packaging, (x) => x.product_id !== p.id, []);
+  replace(S.sample_label_texts, (x) => x.product_id !== p.id, []);
+  replace(S.sample_components, (c) => !own.includes(c.id), []);
+  replace(S.sample_ingredients, (i) => !own.includes(i.component_id), []);
+  for (const id of own) delete S.sample_nutrition[id];
+  const gone = new Set([p.id, ...own, ...own_ing]);
+  replace(S.sample_status, (x) => !gone.has(x.entity_id), []);
+}

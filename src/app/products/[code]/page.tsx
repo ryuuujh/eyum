@@ -1,14 +1,11 @@
-// 제품 상세 (Claude): 할 일 / 제품 정보
+// 제품 상세 (Claude, 11/28 개편): 남은 할 일 상자(있을 때만) → 제품 정보 구역들 (기존 라벨 문구는 표시 정보 안에 접어 둠 (식품 HS는 혜윰이 준 값을 수출 · 물류에 직접 넣음, HS 찾기는 부속물품용)
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { db, get_product_detail } from '@/features/products/data';
-import { build_hs_picker_input } from '@/features/products/hs_picker_input';
-import { confirm_food_hs, search_food_hs } from '@/features/products/hs_actions';
-import { HsPickerClient } from '@/features/accessories/components/hs_picker_client';
-import { format_hs_code } from '@/features/products/hs_format';
+import { get_product_detail } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 import { calc_nutrition } from '@/features/products/nutrition';
-import { DetailTabs } from './detail_tabs';
+import { TodoBox } from './todo_box';
+import { ProductInfo } from './product_info';
 import { cx, PageHeader, Table, ui } from '@/components/ui';
 import { ProductsScreen } from '@/components/ui/products_screen';
 import { DownloadMenu } from './download_menu';
@@ -37,31 +34,20 @@ export default async function ProductDetailPage({ params, searchParams }: { para
           d.components.map((c) => c.component.name).join(' · ')].filter(Boolean).join('  |  ')}
         actions={<>
           <ExportToggle code={p.code} selected={p.export_selected} label />
-          <Link href={`/products/${p.code}/import`} className={cx(ui.btnSecondary)}>자료 올리기</Link>
+          <Link href={`/products/${p.code}/import`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
           <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} requestParts={request_parts(d)} />
-          <Link href={`/products/${p.code}/edit`} className={cx(ui.btnPrimary)}>수정하기</Link>
         </>}
       />
-      <DetailTabs code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity }))} />
-      <section className={cx("mt-8")} id="hs">
-        <h2 className={cx("mb-3 text-base font-bold")}>HS 코드 찾기</h2>
-        <p className={cx(ui.note)}>{d.exportInfo?.hs6
-          ? <>현재 <b>{format_hs_code(d.exportInfo.hsk10 ?? d.exportInfo.hs6)}</b>{d.exportInfo.hs_confirmed_by ? ` · ${d.exportInfo.hs_confirmed_by} · ${d.exportInfo.hs_checked_at ?? ''}` : ' · 직접 입력한 값 (검토 기록 없음)'}</>
-          : '아직 HS가 없어요. 후보를 찾아 담당자가 확정하면 수출 · 물류의 HS 칸에 들어가요.'}</p>
-        {db() ? (
-          <div className={cx("mt-3")}>
-            <HsPickerClient {...build_hs_picker_input(d)} search={search_food_hs} confirm={confirm_food_hs.bind(null, p.code, p.id)} />
-          </div>
-        ) : <p className={cx(ui.hint)}>예시 데이터 모드에서는 HS 찾기를 쓸 수 없어요 (DB 연결 필요).</p>}
-      </section>
-      {d.labelTexts.length > 0 && (
-        <section className={cx("mt-8")}>
-          <h2 className={cx("mb-3 text-base font-bold")}>기존 라벨 문구 <span className={cx("text-sm font-normal text-slate-500")}>(원문 그대로)</span></h2>
-          {/* 언어별로 묶어서 보여 준다 (같은 언어 안에서는 포장 단위 → 항목 순서 그대로) */}
-          {[...new Set(d.labelTexts.map((x) => x.language))].map((lang) => (
-            <div key={lang} className={cx("mt-4")}>
-              <h3 className={cx("mb-1 text-sm font-semibold text-slate-700")}>{LANGUAGE_LABEL[lang.toLowerCase()] ?? lang}</h3>
-              <Table head={['포장', '항목', '원문', '출처']}>
+      <TodoBox code={code} view={view} />
+      <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity }))}
+        labelExtra={d.labelTexts.length > 0 && (
+          // 기존 라벨 문구(원문 그대로, 표시 정보)는 라벨 탭이 다시 쓰거나 비교하는 용도라 접어 둔다. 언어별로 묶음.
+          <details className={cx("rounded-lg bg-white px-5 py-4 text-sm ring-1 ring-slate-200")}>
+            <summary className={cx("font-semibold text-primary")}>기존 라벨 문구 {d.labelTexts.length}개 · 원문 보기</summary>
+            {[...new Set(d.labelTexts.map((x) => x.language))].map((lang) => (
+              <div key={lang} className={cx("mt-3")}>
+                <h3 className={cx("mb-1 text-sm font-semibold text-slate-700")}>{LANGUAGE_LABEL[lang.toLowerCase()] ?? lang}</h3>
+                <Table head={['포장', '항목', '원문', '출처']}>
                   {d.labelTexts.filter((x) => x.language === lang).map((x) => (
                     <tr key={x.id} className={cx("border-t border-slate-100 align-top")}>
                       <td className={cx("px-4 py-3 w-24 whitespace-nowrap")}>{LABEL_PACK_LABEL[x.pack_level]}</td>
@@ -70,11 +56,11 @@ export default async function ProductDetailPage({ params, searchParams }: { para
                       <td className={cx("px-4 py-3 w-40 whitespace-nowrap text-slate-500")}>{x.source ?? '—'}</td>
                     </tr>
                   ))}
-              </Table>
-            </div>
-          ))}
-        </section>
-      )}
+                </Table>
+              </div>
+            ))}
+          </details>
+        )} />
     </ProductsScreen>
   );
 }

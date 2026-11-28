@@ -78,7 +78,7 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
           ) : (
             <a download href={href} onClick={() => setOpen(false)}
               className={cx("mt-4 block rounded-md bg-primary py-2.5 text-center text-sm font-semibold text-white")}>
-              {all ? '전체 내려받기' : `${sel.length}개 항목 내려받기`}
+              {all ? '내려받기' : `${sel.length}개 항목만 내려받기`}
             </a>
           )}
         </div>

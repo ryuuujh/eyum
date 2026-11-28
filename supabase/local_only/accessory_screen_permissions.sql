@@ -16,3 +16,9 @@ alter function public.accessory_action(jsonb) security definer;
 alter function public.food_hs_action(jsonb) security definer;
 grant execute on function public.accessory_action(jsonb), public.food_hs_action(jsonb) to anon;
 commit;
+
+-- 11/28: 새 부속물품 흐름 · 삭제 (20261128000200_accessory_flow.sql)
+begin;
+alter function public.accessory_flow(jsonb) security definer;
+grant execute on function public.accessory_flow(jsonb) to anon;
+commit;

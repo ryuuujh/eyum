@@ -1,89 +1,69 @@
 'use server';
-// 부속물품 화면 동작 (Claude, 11/27). 모든 저장은 DB 함수 accessory_action으로.
+// 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { accessory_action } from './data';
-import type { ConfirmedClassification, HsCandidate, HsConfirmationInput, HsPickerInput, HsQuestion, HsSearchResult } from '@/lib/hs/contracts';
+import { accessory_action, accessory_flow, get_accessory } from './data';
+import { prepareForAI } from '@/lib/sanitize';
+import type { HsHit, HsQuery } from './hs_reasons';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
-const go = (id: string, option?: string | null) => `/products/accessories/${id}${option ? `?option=${option}` : ''}`;
-const done = (id: string, option?: string | null): never => {
-  revalidatePath('/products');
-  revalidatePath(`/products/accessories/${id}`);
-  redirect(go(id, option));
-};
+const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
+// "면 · 천"처럼 고른 말은 낱말로 나눠 같이 찾는다 (이름이 코드표에 없을 때 재질 · 용도로 찾기)
+const words = (v?: string) => (v ?? '').split(/\s*·\s*|\s+/).filter(Boolean);
+const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.material)[0] ?? '', purpose: words(q.purpose)[0] ?? '', shape: q.shape ?? '',
+  extra: [...words(q.material), ...words(q.purpose)].slice(0, 5) });
 
-export async function create_accessory(f: FormData) {
-  const name = s(f, 'name');
-  if (!name) return;
-  const r = await accessory_action('create', { name, nameEn: s(f, 'nameEn'), description: s(f, 'description'),
-    material: s(f, 'material'), purpose: s(f, 'purpose'), shape: s(f, 'shape'), size: s(f, 'size') });
-  done(r.id, r.optionId);
+/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기]) */
+export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
+  if (!q.name.trim()) return [];
+  return accessory_flow<HsHit[]>('preview', query_of(q));
 }
 
-export async function rename_accessory(id: string, f: FormData) {
+export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
+const pick_of = (p: Pick) => (p ? { hs6: p.hs6, hsk10: p.hsk10, by: p.by.trim(), why: p.why.trim() } : {});
+
+/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
+export async function register_accessory(q: HsQuery, pick: Pick) {
+  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
+  refresh(r.id);
+  return r;
+}
+
+/** 이미 있는 옵션에 HS 고르기 · 보류 */
+export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
+  refresh(id);
+}
+
+/** [+ 옵션] 팝업. 처음 나눌 때는 지금 옵션 이름도 받는다. 추가하면 새 옵션의 HS 찾기로 */
+export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }) {
+  const r = await accessory_flow('add_option', { id, ...v });
+  refresh(id);
+  redirect(`/products/accessories/${id}/hs?option=${r.optionId}`);
+}
+
+export async function delete_accessory(id: string) { await accessory_flow('delete_item', { id }); refresh(); }
+export async function delete_option(id: string, option_id: string) { await accessory_flow('delete_option', { id, optionId: option_id }); refresh(id); }
+
+/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름) */
+export async function save_accessory_info(id: string, f: FormData) {
   if (!s(f, 'name')) return;
+  const a = await get_accessory(id);
+  if (!a) return;
   await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') });
-  done(id);
+  const only = a.options.length === 1 ? a.options[0] : null;
+  if (only && (only.material !== s(f, 'material') || only.purpose !== s(f, 'purpose'))) {
+    await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
+      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size });
+  }
+  refresh(id);
+  redirect(`/products/accessories/${id}?saved=1`);
 }
 
-export async function add_option(id: string, f: FormData) {
-  if (!s(f, 'optionName')) return;
-  const r = await accessory_action('add_option', { id, optionName: s(f, 'optionName'), defaultName: s(f, 'defaultName'),
-    material: s(f, 'material'), purpose: s(f, 'purpose'), shape: s(f, 'shape'), size: s(f, 'size'),
-    unitPrice: s(f, 'unitPrice'), currency: s(f, 'currency') });
-  done(id, r.optionId);
+/** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.
+ *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
+export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
+  const r = prepareForAI({ item_type: 'accessory', fields });
+  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
+  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
 }
-
-export async function edit_option(id: string, optionId: string, f: FormData) {
-  await accessory_action('edit_option', { id, optionId, optionName: s(f, 'optionName'), code: s(f, 'code'),
-    material: s(f, 'material'), purpose: s(f, 'purpose'), shape: s(f, 'shape'), size: s(f, 'size'),
-    unitPrice: s(f, 'unitPrice'), currency: s(f, 'currency') });
-  done(id, optionId);
-}
-
-export async function edit_shipping(id: string, optionId: string, f: FormData) {
-  await accessory_action('edit_shipping', { id, optionId, origin: s(f, 'origin'), unitWeightG: s(f, 'unitWeightG'),
-    unitsPerCtn: s(f, 'unitsPerCtn'), ctnNetKg: s(f, 'ctnNetKg'), ctnGrossKg: s(f, 'ctnGrossKg'),
-    ctnLcm: s(f, 'ctnLcm'), ctnWcm: s(f, 'ctnWcm'), ctnHcm: s(f, 'ctnHcm') });
-  done(id, optionId);
-}
-
-/** 보관 · 되살리기. optionId가 없으면 물품 전체. 기본 옵션을 보관하면 replacement(새 기본 옵션)가 필요 */
-export async function archive_change(id: string, optionId: string | null, restore: boolean, f?: FormData) {
-  await accessory_action(restore ? 'restore' : 'archive', { id, optionId, replacement: f ? s(f, 'replacement') : '' });
-  if (!optionId && !restore) { revalidatePath('/products'); redirect('/products#accessories'); }
-  done(id, restore ? optionId : null);
-}
-
-export async function mark_for_review(id: string, optionId: string, f: FormData) {
-  if (!s(f, 'why')) return;
-  await accessory_action('review', { id, optionId, why: s(f, 'why') });
-  done(id, optionId);
-}
-
-// ---- HS 찾기 (HsCodePicker에 넘기는 두 함수) ----
-const SOURCE_URL = { standard_name: 'https://www.data.go.kr/data/15049721/fileData.do', other: 'https://www.data.go.kr/data/15130660/fileData.do' };
-type Row = { hs6: string; hsk10: string | null; label: string; source: HsCandidate['source'] };
-const to_candidates = (rows: Row[]): HsCandidate[] => rows.map((r) => ({ hs6: r.hs6, hsk10: r.hsk10, label: r.label, source: r.source,
-  official_source_url: r.source === 'standard_name' ? SOURCE_URL.standard_name : SOURCE_URL.other }));
-
-const ATTR_QUESTIONS: HsQuestion[] = [
-  { field_key: 'material', label: '재질' }, { field_key: 'purpose', label: '용도' }, { field_key: 'shape', label: '형태' },
-];
-
-export async function search_accessory_hs(id: string, item: HsPickerInput, answers: Record<string, string>): Promise<HsSearchResult> {
-  // 검색어: 사람이 고친 검색어(answers.query)가 있으면 그것, 없으면 물품명
-  const query = (answers.query ?? '').trim() || item.item_name;
-  const r = await accessory_action<{ reviewId: string; candidates: Row[] }>('search', { id, optionId: item.item_id, query, answers });
-  const attrs = item.attributes ?? {};
-  return { classification_id: r.reviewId, candidates: to_candidates(r.candidates),
-    questions: [{ field_key: 'query', label: '검색어 (비우면 물품명으로 찾아요)' }, ...ATTR_QUESTIONS.filter((q) => !String(attrs[q.field_key] ?? '').trim())] };
-}
-
-export async function confirm_accessory_hs(id: string, optionId: string, sel: HsConfirmationInput): Promise<ConfirmedClassification> {
-  await accessory_action('confirm', { id, optionId, reviewId: sel.classification_id, hs6: sel.hs6, hsk10: sel.hsk10, by: sel.confirmed_by, why: sel.human_reason });
-  revalidatePath(`/products/accessories/${id}`);
-  return { hs6: sel.hs6, hsk10: sel.hsk10, hs_checked_at: new Date().toISOString().slice(0, 10), hs_confirmed_by: sel.confirmed_by, hs_classification_id: sel.classification_id };
-}
-

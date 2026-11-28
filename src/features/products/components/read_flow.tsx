@@ -1,0 +1,222 @@
+'use client';
+// 자료 읽기 (Claude, 11/28 캔버스 D): ① 글 붙여넣기 · 파일 → ② 원래 글 | 가린 글(직접 더 가리기) → ③ 읽은 값 고르기
+// 새 제품 등록 · 수정 화면의 [+ 자료 더 올리기] 팝업과 자료 올리기 화면(글 모드)이 같이 쓴다.
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
+import { cx, ui } from '@/components/ui';
+import { Modal } from '@/components/ui/modal';
+import { prepare_material, read_material } from '@/features/products/save';
+import type { Change } from '@/features/products/import_request';
+import type { ProductForm } from '@/features/products/form';
+
+const ANSWER_LABEL: Record<string, string> = {
+  asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
+};
+export const FILE_ACCEPT = '.pdf,.xlsx,.csv,.txt,.eml,.md';
+type Target = { code: string } | { form: ProductForm };
+
+/** 올리면 안 되는 자료 (11/27 채채 결정, 11/28 짧게) */
+export function ForbiddenNotice() {
+  return (
+    <div className={cx("rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
+      <div><b>올리지 마세요:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
+      <div className={cx("text-amber-800")}>주소 · 연락처는 AI로 보내기 전에 자동으로 가려져요.</div>
+    </div>
+  );
+}
+
+export function DropZone({ onFile, children }: { onFile: (f: File) => void; children?: ReactNode }) {
+  const [over, setOver] = useState(false);
+  return (
+    <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+      className={cx(`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center ${over ? 'border-primary bg-primary_tint' : 'border-slate-300 bg-white hover:border-primary'}`)}>
+      <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기</span>
+      <span className={cx("mt-1 text-xs text-slate-500")}>PDF · 엑셀 · 글 파일 (사진 · 스캔본 제외)</span>
+      {children}
+      <input type="file" accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
+    </label>
+  );
+}
+
+export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
+  target: Target; file?: File | null; onPicked: (changes: Change[], source: string) => Promise<void> | void; applyLabel: (n: number) => string; onBack?: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [original, setOriginal] = useState('');
+  const [clean, setClean] = useState<string | null>(null);
+  const [masks, setMasks] = useState<Record<string, string>>({});
+  const [manual, setManual] = useState<string[]>([]);   // 직접 가린 표시들
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [changes, setChanges] = useState<Change[] | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [source, setSource] = useState('메일 · 메모 글');
+  const [pending, start] = useTransition();
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  const read = (f?: File) => {
+    const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f);
+    if (f) setSource(f.name);
+    start(async () => {
+      const r = await prepare_material(fd);
+      setWarnings(r.warnings);
+      if (!r.clean) return;
+      setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null);
+    });
+  };
+  // 팝업에서 파일을 골라 들어왔으면 바로 읽는다
+  const first = useRef(file);
+  useEffect(() => { if (first.current) read(first.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mask_selection = () => {
+    const el = area.current; if (!el || clean === null) return;
+    // 화면 글(el.value) 기준으로 자른다 (줄바꿈 표기 차이로 위치가 어긋나지 않게)
+    const v = el.value;
+    const [a, b] = [el.selectionStart, el.selectionEnd];
+    const picked_text = v.slice(a, b).trim();
+    if (!picked_text) { setWarnings(['오른쪽 글에서 가릴 부분을 끌어서 먼저 골라 주세요.']); return; }
+    const n = manual.length + 1;
+    const token = `[직접 가림${n}]`;
+    setClean(v.slice(0, a) + v.slice(a, b).replace(picked_text, token) + v.slice(b));
+    setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null);
+  };
+  const unmask = (token: string) => {
+    if (clean === null) return;
+    setClean(clean.replace(token, masks[token] ?? '')); setManual(manual.filter((t) => t !== token));
+    const m = { ...masks }; delete m[token]; setMasks(m);
+  };
+  const send = () => start(async () => {
+    const r = await read_material(target, clean ?? '', masks);
+    setWarnings(r.warnings);
+    // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
+    if (r.changes.length === 0 && r.warnings.length > 0) return;
+    setChanges(r.changes); setPicked(r.changes.map((c) => c.key));
+  });
+
+  const warn = warnings.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>;
+
+  if (clean === null) {
+    return (
+      <div>
+        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처에서 받은 메일 본문이나 사양서 내용을 붙여 넣어 주세요.\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
+          className={cx("w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary")} />
+        {warn}
+        <div className={cx("mt-3 flex flex-wrap items-center justify-between gap-3")}>
+          <div className={cx("flex items-center gap-3")}>
+            {onBack && <button type="button" onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>← 처음으로</button>}
+            <label className={cx(`${ui.btnSmallSecondary} cursor-pointer`)}>파일에서 글 가져오기
+              <input type="file" accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ''; }} />
+            </label>
+          </div>
+          <button disabled={pending || !text.trim()} onClick={() => read()} className={cx(ui.btnPrimary)}>{pending ? '가리는 중…' : '다음: 주소 · 연락처 가리기 →'}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (changes === null) {
+    return (
+      <div>
+        <p className={cx("text-sm text-slate-600")}>오른쪽 글만 AI로 보내요. 더 가리고 싶은 글은 오른쪽에서 끌어서 고른 뒤 <b>[선택한 글 가리기]</b>를 눌러 주세요. 가린 값은 AI 답을 받은 뒤 원래 값으로 되돌려 보여 드려요.</p>
+        <div className={cx("mt-3 grid gap-3 lg:grid-cols-2")}>
+          <div>
+            <div className={cx("mb-1 text-xs font-semibold text-slate-500")}>원래 글 <span className={cx("font-normal")}>(이 화면에만 보여요)</span></div>
+            <pre className={cx("h-64 overflow-y-auto whitespace-pre-line rounded-md bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600 ring-1 ring-slate-200")}>{original}</pre>
+          </div>
+          <div>
+            <div className={cx("mb-1 flex items-center justify-between text-xs font-semibold text-slate-500")}>
+              <span>AI로 보낼 글 <span className={cx("font-normal")}>(고칠 수 있어요)</span></span>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={mask_selection} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
+            </div>
+            <textarea ref={area} value={clean} onChange={(e) => { setClean(e.target.value); setChanges(null); }}
+              className={cx("h-64 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-primary")} />
+          </div>
+        </div>
+        <p className={cx("mt-2 text-xs text-slate-500")}>
+          자동으로 가린 것: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}
+        </p>
+        {manual.length > 0 && (
+          <div className={cx("mt-2 flex flex-wrap gap-2")}>
+            {manual.map((t) => (
+              <span key={t} className={cx("inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-0.5 text-xs text-orange-800")}>
+                {t} = {(masks[t] ?? '').slice(0, 20)}{(masks[t] ?? '').length > 20 ? '…' : ''}
+                <button type="button" onClick={() => unmask(t)} aria-label={`${t} 되돌리기`} className={cx("ml-1 font-bold")}>×</button>
+              </span>
+            ))}
+          </div>
+        )}
+        {warn}
+        <div className={cx("mt-4 flex items-center justify-between gap-3")}>
+          <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
+          <button disabled={pending || !clean.trim()} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인했어요, AI로 보내기'}</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 넣을 것만 체크</span></h3>
+      {changes.length === 0 ? (
+        <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값이 없어요.</p>
+      ) : (
+        <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
+          <table className={cx("w-full text-sm")}>
+            <thead className={cx("bg-slate-50 text-left text-slate-500")}>
+              <tr>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length === changes.length} onChange={(e) => setPicked(e.target.checked ? changes.map((c) => c.key) : [])} /></th>
+                {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {changes.map((c) => (
+                <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
+                  <td className={cx("px-3 py-2")}><input type="checkbox" checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
+                  <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
+                  <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
+                  <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
+                  <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
+                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}</td>
+                  <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {warn}
+      <div className={cx("mt-4 flex items-center justify-between gap-3")}>
+        <button onClick={() => setChanges(null)} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
+        <div className={cx("flex items-center gap-3")}>
+          <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
+          <button disabled={pending || picked.length === 0} className={cx(ui.btnPrimary)}
+            onClick={() => start(async () => { await onPicked(changes.filter((c) => picked.includes(c.key)), source); })}>{applyLabel(picked.length)}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 파일 · 글 붙여넣기 고르기 → ReadFlow */
+export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
+  target: Target; onPicked: (changes: Change[], source: string) => void; onClose: () => void; onSkip?: () => void;
+}) {
+  const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? `자료 읽기 · ${file?.name ?? ''}` : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
+      {mode === 'start' ? (
+        <div className={cx("space-y-3")}>
+          <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
+          <DropZone onFile={(f) => { setFile(f); setMode('file'); }} />
+          <button type="button" onClick={() => setMode('paste')} className={cx(`${ui.btnSecondary} w-full`)}>메일 · 메모 글 붙여넣기</button>
+          <ForbiddenNotice />
+          {onSkip && <div className={cx("pt-1 text-center")}><button type="button" onClick={onSkip} className={cx("text-sm text-slate-500 underline")}>자료 없이 직접 입력하기</button></div>}
+        </div>
+      ) : (
+        <ReadFlow target={target} file={mode === 'file' ? file : null} onBack={() => { setMode('start'); setFile(null); }}
+          applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+      )}
+    </Modal>
+  );
+}

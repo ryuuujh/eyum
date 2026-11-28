@@ -1,5 +1,5 @@
 /* 제품 관리 탭 화면 모양 (Claude). gen_css.py로 만든 파일 — 클래스 이름은 화면 코드의 이름 그대로, 색은 팀 CSS 변수. */
-.scope{color:var(--color_text);font-size:var(--text_body)}
+.scope{color:var(--color_text);font-size:.875rem}
 :where(.scope) *,:where(.scope) ::before,:where(.scope) ::after{border:0 solid var(--color_border)}
 :where(.scope) :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure){margin:0}
 :where(.scope) :is(ul,ol){padding:0;list-style:none}
@@ -9,9 +9,11 @@
 :where(.scope) button{cursor:pointer}
 :where(.scope) :is(button,input,select,textarea):disabled{cursor:default}
 :where(.scope) summary{cursor:pointer}
+:where(.scope) input[type=number]{-moz-appearance:textfield;appearance:textfield}
+:where(.scope) input[type=number]::-webkit-inner-spin-button,:where(.scope) input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 :where(.scope) img{display:block;max-width:100%}
 .-mb-px{margin-bottom:-1px}
-.-mt-1{margin-top:-0.25rem}
+.-mt-2{margin-top:-0.425rem}
 .absolute{position:absolute}
 .align-top{vertical-align:top}
 .block{display:block}
@@ -23,7 +25,9 @@
 .border-t{border-top-width:1px}
 .bottom-0{bottom:0}
 .cursor-pointer{cursor:pointer}
+.fixed{position:fixed}
 .flex{display:flex}
+.flex-1{flex:1 1 0%}
 .flex-col{flex-direction:column}
 .flex-none{flex:none}
 .flex-wrap{flex-wrap:wrap}
@@ -32,140 +36,185 @@
 .font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .font-normal{font-weight:400}
 .font-semibold{font-weight:600}
-.gap-1{gap:0.25rem}
-.gap-1_d5{gap:0.375rem}
-.gap-2{gap:0.5rem}
-.gap-2_d5{gap:0.625rem}
-.gap-3{gap:0.75rem}
-.gap-5{gap:1.25rem}
-.gap-6{gap:1.5rem}
-.gap-x-3{column-gap:0.75rem}
-.gap-y-1{row-gap:0.25rem}
+.gap-1{gap:0.2125rem}
+.gap-1_d5{gap:0.3187rem}
+.gap-2{gap:0.425rem}
+.gap-2_d5{gap:0.5312rem}
+.gap-3{gap:0.6375rem}
+.gap-4{gap:0.85rem}
+.gap-5{gap:1.0625rem}
+.gap-6{gap:1.275rem}
+.gap-x-3{column-gap:0.6375rem}
+.gap-x-4{column-gap:0.85rem}
+.gap-x-6{column-gap:1.275rem}
+.gap-x-9{column-gap:1.9125rem}
+.gap-y-2{row-gap:0.425rem}
+.gap-y-3{row-gap:0.6375rem}
+.gap-y-4{row-gap:0.85rem}
 .grid{display:grid}
+.grid-cols-_110px_minmax0_c1fr_96px{grid-template-columns:110px minmax(0,1fr) 96px}
+.grid-cols-_130px_minmax0_c1fr{grid-template-columns:130px minmax(0,1fr)}
 .grid-cols-_1fr_1fr_10rem_auto{grid-template-columns:1fr 1fr 10rem auto}
 .grid-cols-_7rem_7rem_9rem_1fr_9rem_auto{grid-template-columns:7rem 7rem 9rem 1fr 9rem auto}
-.h-4{height:1rem}
+.h-4{height:0.85rem}
+.h-6{height:1.275rem}
+.h-64{height:13.6rem}
+.h-full{height:100%}
+.h-px{height:1px}
 .hidden{display:none}
-.inline{display:inline}
 .inline-block{display:inline-block}
 .inline-flex{display:inline-flex}
+.inset-0{inset:0}
+.items-baseline{align-items:baseline}
 .items-center{align-items:center}
 .items-end{align-items:flex-end}
 .items-start{align-items:flex-start}
-.items-stretch{align-items:stretch}
 .justify-between{justify-content:space-between}
 .justify-center{justify-content:center}
 .justify-end{justify-content:flex-end}
 .leading-none{line-height:1}
 .leading-relaxed{line-height:1.65}
 .list-disc{list-style:disc}
+.m-0{margin:0}
+.max-h-_85vh{max-height:85vh}
+.max-w-_480px{max-width:480px}
+.max-w-_720px{max-width:720px}
 .max-w-_calc100vw-2rem{max-width:calc(100vw-2rem)}
 .max-w-xs{max-width:20rem}
-.mb-1{margin-bottom:0.25rem}
-.mb-10{margin-bottom:2.5rem}
-.mb-2{margin-bottom:0.5rem}
-.mb-3{margin-bottom:0.75rem}
-.mb-4{margin-bottom:1rem}
-.mb-6{margin-bottom:1.5rem}
-.ml-1{margin-left:0.25rem}
-.ml-2{margin-left:0.5rem}
-.mt-0_d5{margin-top:0.125rem}
-.mt-1{margin-top:0.25rem}
-.mt-1_d5{margin-top:0.375rem}
-.mt-2{margin-top:0.5rem}
-.mt-3{margin-top:0.75rem}
-.mt-4{margin-top:1rem}
-.mt-5{margin-top:1.25rem}
-.mt-6{margin-top:1.5rem}
-.mt-8{margin-top:2rem}
+.mb-1{margin-bottom:0.2125rem}
+.mb-10{margin-bottom:2.125rem}
+.mb-2{margin-bottom:0.425rem}
+.mb-3{margin-bottom:0.6375rem}
+.mb-4{margin-bottom:0.85rem}
+.mb-6{margin-bottom:1.275rem}
+.min-w-0{min-width:0}
+.ml-1{margin-left:0.2125rem}
+.ml-2{margin-left:0.425rem}
+.mr-auto{margin-right:auto}
+.mt-0_d5{margin-top:0.1062rem}
+.mt-1{margin-top:0.2125rem}
+.mt-1_d5{margin-top:0.3187rem}
+.mt-2{margin-top:0.425rem}
+.mt-3{margin-top:0.6375rem}
+.mt-4{margin-top:0.85rem}
+.mt-5{margin-top:1.0625rem}
+.mt-6{margin-top:1.275rem}
+.mt-8{margin-top:1.7rem}
 .outline-none{outline:none}
+.overflow-hidden{overflow:hidden}
 .overflow-x-auto{overflow-x:auto}
-.p-3{padding:0.75rem}
-.p-4{padding:1rem}
-.p-5{padding:1.25rem}
-.pb-2_d5{padding-bottom:0.625rem}
-.pl-5{padding-left:1.25rem}
+.overflow-y-auto{overflow-y:auto}
+.p-4{padding:0.85rem}
+.p-5{padding:1.0625rem}
+.p-6{padding:1.275rem}
+.pb-2{padding-bottom:0.425rem}
+.pb-2_d5{padding-bottom:0.5312rem}
+.pb-3{padding-bottom:0.6375rem}
+.pb-4{padding-bottom:0.85rem}
+.pl-5{padding-left:1.0625rem}
+.pl-8{padding-left:1.7rem}
 .pointer-events-none{pointer-events:none}
-.pr-12{padding-right:3rem}
-.pr-3{padding-right:0.75rem}
-.pt-3{padding-top:0.75rem}
-.pt-8{padding-top:2rem}
-.px-1_d5{padding-left:0.375rem;padding-right:0.375rem}
-.px-2{padding-left:0.5rem;padding-right:0.5rem}
-.px-2_d5{padding-left:0.625rem;padding-right:0.625rem}
-.px-3{padding-left:0.75rem;padding-right:0.75rem}
-.px-4{padding-left:1rem;padding-right:1rem}
-.px-5{padding-left:1.25rem;padding-right:1.25rem}
-.px-6{padding-left:1.5rem;padding-right:1.5rem}
-.py-0_d5{padding-top:0.125rem;padding-bottom:0.125rem}
-.py-1{padding-top:0.25rem;padding-bottom:0.25rem}
-.py-1_d5{padding-top:0.375rem;padding-bottom:0.375rem}
-.py-10{padding-top:2.5rem;padding-bottom:2.5rem}
-.py-2{padding-top:0.5rem;padding-bottom:0.5rem}
-.py-2_d5{padding-top:0.625rem;padding-bottom:0.625rem}
-.py-3{padding-top:0.75rem;padding-bottom:0.75rem}
-.py-6{padding-top:1.5rem;padding-bottom:1.5rem}
+.pr-12{padding-right:2.55rem}
+.pr-3{padding-right:0.6375rem}
+.pt-1{padding-top:0.2125rem}
+.pt-2{padding-top:0.425rem}
+.pt-3{padding-top:0.6375rem}
+.pt-4{padding-top:0.85rem}
+.pt-5{padding-top:1.0625rem}
+.px-1_d5{padding-left:0.3187rem;padding-right:0.3187rem}
+.px-2{padding-left:0.425rem;padding-right:0.425rem}
+.px-2_d5{padding-left:0.5312rem;padding-right:0.5312rem}
+.px-3{padding-left:0.6375rem;padding-right:0.6375rem}
+.px-4{padding-left:0.85rem;padding-right:0.85rem}
+.px-5{padding-left:1.0625rem;padding-right:1.0625rem}
+.px-6{padding-left:1.275rem;padding-right:1.275rem}
+.py-0_d5{padding-top:0.1062rem;padding-bottom:0.1062rem}
+.py-1{padding-top:0.2125rem;padding-bottom:0.2125rem}
+.py-1_d5{padding-top:0.3187rem;padding-bottom:0.3187rem}
+.py-10{padding-top:2.125rem;padding-bottom:2.125rem}
+.py-2{padding-top:0.425rem;padding-bottom:0.425rem}
+.py-2_d5{padding-top:0.5312rem;padding-bottom:0.5312rem}
+.py-3{padding-top:0.6375rem;padding-bottom:0.6375rem}
+.py-3_d5{padding-top:0.7438rem;padding-bottom:0.7438rem}
+.py-4{padding-top:0.85rem;padding-bottom:0.85rem}
+.py-6{padding-top:1.275rem;padding-bottom:1.275rem}
+.py-8{padding-top:1.7rem;padding-bottom:1.7rem}
 .relative{position:relative}
 .right-0{right:0}
-.right-3{right:0.75rem}
+.right-3{right:0.6375rem}
 .ring-1{box-shadow:0 0 0 1px var(--ring_color,var(--color_border))}
 .rounded{border-radius:.25rem}
 .rounded-full{border-radius:9999px}
 .rounded-lg{border-radius:.75rem}
 .rounded-md{border-radius:var(--radius_control)}
 .shadow-lg{box-shadow:0 10px 30px rgb(24 42 69 / 12%),0 2px 6px rgb(24 42 69 / 6%)}
+.shadow-xl{box-shadow:0 20px 50px rgb(15 23 42 / 25%)}
 .text-_10px{font-size:10px;line-height:1rem}
-.text-base{font-size:1rem;line-height:1.55rem}
+.text-base{font-size:.9375rem;line-height:1.4rem}
 .text-center{text-align:center}
 .text-left{text-align:left}
-.text-sm{font-size:.875rem;line-height:1.35rem}
-.text-xl{font-size:1.25rem;line-height:1.75rem}
-.text-xs{font-size:.75rem;line-height:1.125rem}
+.text-right{text-align:right}
+.text-sm{font-size:.8125rem;line-height:1.25rem}
+.text-xl{font-size:1.125rem;line-height:1.6rem}
+.text-xs{font-size:.72rem;line-height:1.05rem}
 .top-0{top:0}
-.w-10{width:2.5rem}
-.w-20{width:5rem}
-.w-24{width:6rem}
-.w-28{width:7rem}
-.w-32{width:8rem}
-.w-36{width:9rem}
-.w-4{width:1rem}
-.w-40{width:10rem}
-.w-56{width:14rem}
-.w-64{width:16rem}
+.underline{text-decoration:underline}
+.w-10{width:2.125rem}
+.w-16{width:3.4rem}
+.w-24{width:5.1rem}
+.w-32{width:6.8rem}
+.w-36{width:7.65rem}
+.w-4{width:0.85rem}
+.w-40{width:8.5rem}
+.w-52{width:11.05rem}
+.w-6{width:1.275rem}
 .w-_22rem{width:22rem}
 .w-full{width:100%}
+.w-max{width:max-content}
 .whitespace-nowrap{white-space:nowrap}
 .whitespace-pre-line{white-space:pre-line}
 .z-10{z-index:10}
-.space-y-1>:not([hidden])~:not([hidden]){margin-top:0.25rem}
-.space-y-3>:not([hidden])~:not([hidden]){margin-top:0.75rem}
-.space-y-5>:not([hidden])~:not([hidden]){margin-top:1.25rem}
-.space-y-6>:not([hidden])~:not([hidden]){margin-top:1.5rem}
-.space-y-8>:not([hidden])~:not([hidden]){margin-top:2rem}
+.z-50{z-index:50}
+.space-y-1>:not([hidden])~:not([hidden]){margin-top:0.2125rem}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:0.425rem}
+.space-y-3>:not([hidden])~:not([hidden]){margin-top:0.6375rem}
+.space-y-4>:not([hidden])~:not([hidden]){margin-top:0.85rem}
+.bg-amber-200{background-color:#f6dd9c}
 .bg-amber-50{background-color:#fff8e8}
+.bg-emerald-50{background-color:#e6f4ed}
+.bg-orange-100{background-color:#fde9d6}
+.bg-overlay{background-color:rgb(15 23 42 / 45%)}
 .bg-primary{background-color:var(--color_primary)}
 .bg-primary_tint{background-color:var(--color_primary_tint)}
 .bg-rose-50{background-color:#fff1f2}
+.bg-rose-600{background-color:#d0284f}
+.bg-sky-50{background-color:#eef3fc}
 .bg-slate-100{background-color:#edf1f6}
+.bg-slate-200{background-color:var(--color_border)}
 .bg-slate-50{background-color:#f6f8fb}
 .bg-white{background-color:#fff}
 .border-amber-200{border-color:#f6dd9c}
 .border-amber-300{border-color:#efc96a}
+.border-emerald-200{border-color:#c6e3d5}
 .border-primary{border-color:var(--color_primary)}
+.border-sky-200{border-color:#c9d7f2}
 .border-slate-100{border-color:#edf1f6}
 .border-slate-200{border-color:var(--color_border)}
 .border-slate-300{border-color:#c3cedc}
 .border-slate-400{border-color:#8593a6}
 .border-transparent{border-color:transparent}
+.ring-amber-200{--ring_color:#f6dd9c}
 .ring-primary{--ring_color:var(--color_primary)}
 .ring-slate-200{--ring_color:var(--color_border)}
 .text-amber-700{color:#9a5a06}
 .text-amber-800{color:#7d4708}
 .text-amber-900{color:#653a0a}
 .text-emerald-700{color:#17704f}
+.text-orange-800{color:#9a4a0a}
 .text-primary{color:var(--color_primary)}
 .text-rose-700{color:#b4233f}
 .text-sky-700{color:var(--color_info)}
+.text-sky-900{color:#2f4f8f}
 .text-slate-400{color:#8593a6}
 .text-slate-500{color:var(--color_muted)}
 .text-slate-600{color:#3f4f66}
@@ -178,13 +227,30 @@
 .focus__ring-primary:focus{--ring_color:var(--color_primary)}
 .hover__bg-primary_dark:hover{background-color:#12463a}
 .hover__bg-primary_tint:hover{background-color:var(--color_primary_tint)}
+.hover__bg-rose-700:hover{background-color:#b4233f}
 .hover__bg-slate-50:hover{background-color:#f6f8fb}
 .hover__border-primary:hover{border-color:var(--color_primary)}
+.hover__border-rose-300:hover{border-color:#ef9fb0}
+.hover__border-slate-300:hover{border-color:#c3cedc}
+.hover__ring-primary:hover{--ring_color:var(--color_primary)}
 .hover__text-primary:hover{color:var(--color_primary)}
 .hover__text-rose-600:hover{color:#d0284f}
+.hover__text-slate-700:hover{color:#2a3a52}
 .hover__underline:hover{text-decoration:underline}
 @media (min-width:640px){
+  .sm__block{display:block}
   .sm__col-span-2{grid-column:span 2 / span 2}
   .sm__col-span-3{grid-column:span 3 / span 3}
+  .sm__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sm__grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sm__grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sm__grid-cols-_96px_minmax0_c1fr_auto{grid-template-columns:96px minmax(0,1fr) auto}
+  .sm__grid-cols-_minmax84px_cauto_minmax0_c1fr_minmax84px_cauto_minmax0_c1fr{grid-template-columns:minmax(84px,auto) minmax(0,1fr) minmax(84px,auto) minmax(0,1fr)}
+  .sm__items-center{align-items:center}
+}
+@media (min-width:1024px){
+  .lg__col-span-2{grid-column:span 2 / span 2}
+  .lg__col-span-4{grid-column:span 4 / span 4}
+  .lg__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lg__grid-cols-_minmax0_c1fr_300px{grid-template-columns:minmax(0,1fr) 300px}
 }
