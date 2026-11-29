@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
 import { ask_ai_hs, choose_option_hs, preview_accessory_hs, register_accessory, type Pick } from '../actions';
-import { EVIDENCE_LINKS, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsQuery } from '../hs_reasons';
+import { evidence_links, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
 type Step = 'name' | 'results' | 'attr' | 'ai';
@@ -163,13 +163,13 @@ export function HsFinder({ target }: { target?: Target }) {
                 <span className={cx("text-slate-600")}>{cur.cases.slice(0, 5).join(', ')}</span>
               </div>
             )}
-            {EVIDENCE_LINKS.map((l) => (
+            {evidence_links(cur.hs6, cur.hsk10).map((l) => (
               <a key={l.title} href={l.url} target="_blank" rel="noreferrer"
                 className={cx("mb-2 block rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200 hover:ring-primary")}>
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}
-            <p className={cx("text-xs text-slate-500")}>새 창에서 {format_hs_code(cur.hsk10 ?? cur.hs6)}로 검색해 보세요.</p>
+            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열려요.</p>
           </aside>
         </div>
       )}

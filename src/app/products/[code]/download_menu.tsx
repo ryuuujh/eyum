@@ -24,9 +24,10 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
   const toggle = (k: string) => setPicked((x) => ({ ...x, [kind]: x[kind].includes(k) ? x[kind].filter((y) => y !== k) : parts.map((p) => p.key).filter((y) => y === k || x[kind].includes(y)) }));
   const href = `/products/${code}/download?type=${kind}${all ? '' : `&parts=${sel.join(',')}`}${external ? '&external=1' : ''}`;
 
-  const KINDS: [Kind, string, string][] = [
-    ['summary', '제품 정보 정리본', '값만 깔끔하게 정리돼요. 보관하거나 다른 곳에 보낼 때 써요.'],
-    ['request', '자료 요청 목록', '비어 있거나 확인이 필요한 칸만 모아요. 제조사나 담당자가 노란 칸을 채워 돌려주면 다시 올려요.'],
+  // 11/29 채채: 어떤 용도인지 먼저 보이게 (쓰임 · 설명)
+  const KINDS: [Kind, string, string, string][] = [
+    ['summary', '제품 정보 정리본', '회사 보관 · 바이어 · 인증기관에 보내기', '지금까지 모은 값만 깔끔하게 정리돼요. 확인 상태 · 메모는 들어가지 않아요.'],
+    ['request', '자료 요청 목록', '제조사 · 담당자에게 빈 자료 받기', '비어 있거나 확인이 필요한 칸만 모아요. 노란 칸을 채워 돌려받으면 아래 링크로 다시 올려요.'],
   ];
 
   return (
@@ -35,10 +36,10 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
       {open && (
         <div className={cx("absolute right-0 z-10 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg")}>
           <div className={cx("space-y-1")}>
-            {KINDS.map(([k, label, desc]) => (
+            {KINDS.map(([k, label, use, desc]) => (
               <label key={k} className={cx(`flex cursor-pointer gap-2.5 rounded-md px-3 py-2.5 ${kind === k ? 'bg-primary_tint ring-1 ring-primary' : 'hover:bg-slate-50'}`)}>
                 <input type="radio" name="kind" className={cx("mt-1")} checked={kind === k} onChange={() => setKind(k)} />
-                <span><span className={cx("font-semibold")}>{label} (엑셀)</span><span className={cx("mt-0.5 block text-xs text-slate-500")}>{desc}</span></span>
+                <span><span className={cx("font-semibold")}>{label}</span><span className={cx("mt-0.5 block text-xs font-medium text-primary")}>쓰임: {use}</span><span className={cx("mt-0.5 block text-xs text-slate-500")}>{desc}</span></span>
               </label>
             ))}
           </div>
@@ -53,14 +54,19 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
             {parts.length === 0 ? (
               <p className={cx("text-xs text-slate-500")}>요청할 칸이 없어요.</p>
             ) : (
-              <div className={cx("grid gap-1.5")}>
-                {parts.map((p) => (
-                  <label key={p.key} className={cx("flex cursor-pointer items-center gap-2")}>
-                    <input type="checkbox" checked={sel.includes(p.key)} onChange={() => toggle(p.key)} />
-                    <span>{p.label}</span>
-                    {p.count != null && <span className={cx("text-xs text-slate-400")}>{p.count}칸</span>}
-                  </label>
-                ))}
+              // 11/29 채채: 체크 목록이 투박해서 → 칩(누르면 켜고 끔). 이름이 긴 요청 목록 묶음은 한 줄에 하나
+              <div className={cx(`grid gap-1.5 ${kind === 'summary' ? 'grid-cols-2' : ''}`)}>
+                {parts.map((p) => {
+                  const on = sel.includes(p.key);
+                  return (
+                    <label key={p.key} className={cx(`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${on ? 'border-primary bg-primary_tint text-primary' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`)}>
+                      <input type="checkbox" className={cx("hidden")} checked={on} onChange={() => toggle(p.key)} />
+                      <span className={cx(`flex h-4 w-4 flex-none items-center justify-center rounded text-[10px] font-bold ${on ? 'bg-primary text-white' : 'border border-slate-300'}`)}>{on ? '✓' : ''}</span>
+                      <span className={cx("min-w-0 flex-1 truncate")}>{p.label}</span>
+                      {p.count != null && <span className={cx("text-xs opacity-70")}>{p.count}칸</span>}
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>

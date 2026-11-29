@@ -1,7 +1,7 @@
 'use client';
 // 제품 상세 "남은 할 일" 상자 (Claude, 11/28). 할 일이 있을 때만 보인다.
-// 금방 끝나는 일부터 3줄만 보이고 나머지는 펼친다. 줄마다 바로 처리: 모아야 할 자료 → [자료 올리기][직접 입력], 확인 → [확정][수정], 기다리는 중 → [자료 올리기]
-import { useState, useTransition } from 'react';
+// 금방 끝나는 일부터 3줄만 보이고 나머지는 펼친다. 줄마다 바로 처리: 모아야 할 자료 → [자료 올리기][다른 방법 ▾], 확인 → [확정][수정], 기다리는 중 → [자료 올리기]
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { cx, UseTabs as Uses, ui } from '@/components/ui';
@@ -20,16 +20,33 @@ function Upload({ code }: { code: string }) {
   return <Link href={`/products/${code}/edit?upload=1`} className={cx(ui.btnSmallPrimary)}>자료 올리기</Link>;
 }
 
-/** 바로 못 모으는 자료: 이유를 고르면 "기다리는 중"(해당 없음이면 할 일에서 빠짐)으로 옮긴다 */
-function WaitPicker({ code, keys }: { code: string; keys: string[] }) {
+/** 11/29: 한 줄에 버튼이 너무 많아 [자료 올리기] 옆 메뉴 하나로 묶음 — 직접 입력(탭별) · 바로 못 모아요(이유 고르면 "기다리는 중", 해당 없음이면 할 일에서 빠짐) */
+function MoreMenu({ code, keys, tabs }: { code: string; keys: string[]; tabs: FormTab[] }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [busy, start] = useTransition();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+  const pick = (v: Exclude<Answer, '' | 'confirm'>) => start(async () => { const r = await set_wait_reason(code, keys, v); setOpen(false); if (r.ok) router.refresh(); });
   return (
-    <select value="" disabled={busy} aria-label="바로 못 모으면 이유 고르기" className={cx("rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-600")}
-      onChange={(e) => { const v = e.target.value as Exclude<Answer, '' | 'confirm'>; if (v) start(async () => { const r = await set_wait_reason(code, keys, v); if (r.ok) router.refresh(); }); }}>
-      <option value="">{busy ? '저장 중…' : '바로 못 모아요 ▾'}</option>
-      {Object.entries(ANSWER_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select>
+    <div ref={ref} className={cx("relative")}>
+      <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen((x) => !x)} className={cx(ui.btnSmallSecondary)}>{busy ? '저장 중…' : '다른 방법 ▾'}</button>
+      {open && (
+        <div className={cx("absolute right-0 z-10 mt-1 w-56 rounded-lg border border-slate-200 bg-white p-2 text-left text-sm shadow-lg")}>
+          {tabs.map((t) => (
+            <Link key={t} href={`/products/${code}/edit?tab=${t}`} className={cx("block rounded px-2.5 py-1.5 hover:bg-slate-50")}>직접 입력{tabs.length > 1 ? ` · ${FORM_TAB_LABEL[t]}` : ''}</Link>
+          ))}
+          <div className={cx("mt-1 border-t border-slate-100 px-2.5 pb-1 pt-2 text-xs text-slate-500")}>바로 못 모으면 이유 고르기</div>
+          {Object.entries(ANSWER_LABEL).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => pick(v as Exclude<Answer, '' | 'confirm'>)} className={cx("block w-full rounded px-2.5 py-1.5 text-left hover:bg-slate-50")}>{l}</button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -72,8 +89,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
             </div>
             <div className={cx("flex flex-wrap gap-1.5")}>
               <Upload code={code} />
-              <WaitPicker code={code} keys={r.items.map((t) => t.key)} />
-              {tabs.map((t) => <Link key={t} href={`/products/${code}/edit?tab=${t}`} className={cx(ui.btnSmallSecondary)}>{tabs.length > 1 ? `직접 입력 · ${FORM_TAB_LABEL[t]}` : '직접 입력'}</Link>)}
+              <MoreMenu code={code} keys={r.items.map((t) => t.key)} tabs={tabs} />
             </div>
           </div>
         );
