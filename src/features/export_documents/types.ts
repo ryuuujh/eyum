@@ -9,9 +9,11 @@ export type SourceProduct = {
   name_en: string | null;
   net_content: number | null;
   net_unit: string | null;
-  hs6: string | null;            // 숫자만
-  hsk10: string | null;          // 숫자만
-  unit_price: number | null;     // 제품 관리 기본 단가 (USD)
+  hs6: string | null;            // 숫자만. 제품 관리에서 확인됨(또는 해당 없음)일 때만 값이 있다
+  hsk10: string | null;          // 숫자만. 위와 같음
+  hs_pending: string | null;     // HS가 있지만 확인 전이면 상태 (예: "보류", "확인 필요")
+  unit_price: number | null;     // 제품 관리 기본 단가 (currency 단위)
+  currency: string | null;       // 기본 단가 통화. USD일 때만 CI 단가로 쓴다
   units_per_ctn: number | null;
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
@@ -26,7 +28,9 @@ export type SourceAccessory = {
   name_en: string | null;
   hs6: string | null;
   hsk10: string | null;
+  hs_pending: string | null;
   unit_price: number | null;
+  currency: string | null;
 };
 
 export type Buyer = {
@@ -88,10 +92,10 @@ export type Draft = {
 
 export type LogEntry = { at: string; who: string; msg: string };
 
+/** 초안 목록은 따로 저장한다 (탭 두 개가 열려 있어도 서로 덮어쓰지 않게 매번 저장소에서 다시 읽고 고침) */
 export type CiplStore = {
   doc: CiplDoc;
   view: "CI" | "PL";
   fold: { bank: boolean; shipper: boolean };
-  drafts: Draft[];
   log: LogEntry[];
 };

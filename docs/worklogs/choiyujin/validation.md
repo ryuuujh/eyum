@@ -49,3 +49,19 @@
   - 미검증 범위: 부속물품 표·박스 표의 드롭다운 모양 (로컬 DB 없음)
 - 후속 (드롭다운 표기)
   - 수행 방법 / 결과: 프랑스 선택 상태에서 세 드롭다운 목록을 읽어 나라 이름이 없음을 확인 (BUSAN…, PARIS…, LE HAVRE…). 닫힌 칸은 BUSAN, R.O.KOREA / PARIS, FRANCE / LE HAVRE, FRANCE로 표시. LYON으로 바꾸면 닫힌 칸과 CI 미리보기 Final Destination이 모두 LYON, FRANCE. `eslint` 통과
+
+## 2026-11-30 / PR #11 리뷰 반영 (CI/PL 금액·누락·확인 상태·초안·인쇄·주소 API)
+
+- 확인할 동작과 기대 결과: 리뷰에서 재현된 7가지 사례가 고쳐지고, 린트·타입 검사·빌드 통과
+- 수행 방법: `npm run dev` 후 Playwright 브라우저에서 제품 API 응답을 가상 제품 값으로 바꿔(원화 단가, HS 보류, 상세 조회 500) 실제 클릭·입력으로 확인. 실행 환경 Node v26.13.0 (팀 기준 24.x와 다름)
+- 관찰한 결과
+  - 원화 단가: 3,000 KRW 제품 단가 칸 0, CI $0.00, 누락 카드 "기본 단가가 KRW 기준이라 USD 단가 입력 필요"
+  - PI 박스 단가: 12개입 2CTN × $120 CSV → 확인 창 "$10.00 · PI 박스당 $120.00 ÷ 입수", CI 24 × $10.00 = $240.00
+  - 조회 실패: 3개 중 1개 500 → 안내에 "가상 실패 제품", 누락 카드에 같은 항목, 엑셀 버튼 비활성. 다시 불러오기 후 안내 사라지고 3개 표시, 버튼 활성
+  - HS 보류: PL HS 칸 "(미확정)", 누락 카드 "HS Code 확인 전 (제품 관리: 보류)". CI Remark의 원산지·제조사 빈 값, 누락 카드 "Country of Origin 미입력", "Manufacturer 미입력"
+  - 프랑스 초안(LYON·LE HAVRE)을 싱가포르 화면에서 불러오기 → 주소가 ?country=fr로 바뀌고 LYON·LE HAVRE 유지
+  - 탭 두 개: B를 먼저 열고 A에서 초안 저장 → B에서 선박명 수정 후 저장소 초안 2개 유지, B 버튼 "이전 작업 (2)", A 화면 선박명도 B 값으로 바뀜
+  - PDF: 인쇄 창 대신 같은 인쇄 스타일로 Chromium PDF를 만들어 쪽 수 확인. CI만 1쪽, CI·PL 묶음 2쪽. 인쇄 후 표시 해제 확인
+  - 주소 API: 스위치가 꺼진 상태에서 POST → 503 `ai_disabled`
+  - `npm run lint`, `npm run typecheck`, `npm run build` 통과 (빌드 경고 1건은 `products/hs_refresh.ts`, 이번 변경과 무관)
+- 미검증 범위: Chrome 인쇄 창에서 직접 저장한 PDF, 실제 DB의 원화·보류 제품, 로컬 DB 부속물품 통화·HS 보류, 주소 API 스위치를 켠 실제 OpenAI 호출, 팀 기준 Node 24 환경

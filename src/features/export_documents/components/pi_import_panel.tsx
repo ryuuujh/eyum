@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { split_address } from "../address";
-import { grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_ctn, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
+import { grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_ctn, pi_is_box, pi_unit_price, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import s from "../cipl.module.css";
 
@@ -21,9 +21,9 @@ export function set_path(o: object, path: string, v: string) {
 }
 
 type Row = { path: string; label: string; old_value: string; new_value: string; on: boolean };
-type ProdRow = PiItem & { code: string; ctn: number; on: boolean };
+type ProdRow = PiItem & { code: string; ctn: number; unit_price: number | null; on: boolean };
 type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; ai: "" | "ok" };
-export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number; price: number }[] };
+export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number; price: number | null }[] };
 
 type Props = {
   country: CountryCode; products: SourceProduct[]; doc: CiplDoc;
@@ -68,7 +68,8 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     }).filter((r) => r.path !== "buyer.state" || r.new_value);
     const prods = x.items.map((it) => {
       const code = match_product(it.name, products);
-      return { ...it, code, ctn: pi_ctn(it, products.find((p) => p.code === code)), on: !!code };
+      const p = products.find((x) => x.code === code);
+      return { ...it, code, ctn: pi_ctn(it, p), unit_price: pi_unit_price(it, p), on: !!code };
     });
     set_scan(null);
     if (!rows.some((r) => r.new_value) && !prods.length) {
@@ -88,13 +89,17 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     onApply({
       file: review.file,
       fields: review.rows.filter((r) => r.on).map((r) => [r.path, r.new_value]),
-      items: review.prods.filter((r) => r.on && r.code).map((r) => ({ code: r.code, ctn: r.ctn, price: r.price })),
+      items: review.prods.filter((r) => r.on && r.code).map((r) => ({ code: r.code, ctn: r.ctn, price: r.unit_price })),
     });
     set_review(null);
   }
 
   const set_prod = (i: number, code: string) => set_review((rv) => rv && {
-    ...rv, prods: rv.prods.map((r, j) => (j === i ? { ...r, code, on: !!code, ctn: pi_ctn(r, products.find((p) => p.code === code)) } : r)),
+    ...rv, prods: rv.prods.map((r, j) => {
+      if (j !== i) return r;
+      const p = products.find((x) => x.code === code);
+      return { ...r, code, on: !!code, ctn: pi_ctn(r, p), unit_price: pi_unit_price(r, p) };
+    }),
   });
   const count = review ? review.rows.filter((r) => r.on).length + review.prods.filter((r) => r.on && r.code).length : 0;
   const missing = review ? review.rows.filter((r) => !r.new_value).length : 0;
@@ -147,7 +152,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>품목</h3>
           {review.prods.length ? (
             <table className={s.dialog_table}>
-              <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "28%" }}>우리 제품</th><th>수량</th><th>박스</th><th>단가 (USD)</th></tr></thead>
+              <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "28%" }}>우리 제품</th><th>수량</th><th>박스</th><th>CI 단가 (개당 USD)</th></tr></thead>
               <tbody>
                 {review.prods.map((r, i) => (
                   <tr key={i}>
@@ -163,7 +168,14 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                     </td>
                     <td>{r.qty.toLocaleString("en-US")} {r.unit}</td>
                     <td>{r.code ? <b>{r.ctn}</b> : "—"}</td>
-                    <td>${r.price.toFixed(2)}</td>
+                    <td>
+                      {r.unit_price != null ? <b>${r.unit_price.toFixed(2)}</b> : "—"}
+                      {pi_is_box(r) && r.price > 0 && (
+                        <div className={r.unit_price != null ? s.sub_name : s.sub_name_fail}>
+                          {r.unit_price != null ? `PI 박스당 $${r.price.toFixed(2)} ÷ 입수` : `PI 박스당 $${r.price.toFixed(2)} · 입수 미등록이라 단가는 채우지 않아요`}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

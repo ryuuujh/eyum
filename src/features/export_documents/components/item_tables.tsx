@@ -1,12 +1,18 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 · 박스(Case) 표 (Claude, 11/30)
 import { BOX_LIBRARY } from "../defaults";
-import { accessory_label, case_cbm, case_gw, case_spec, hs_display, n2, type AccessoryLine, type ProductLine } from "../calc";
+import { accessory_label, case_cbm, case_gw, case_spec, default_usd_price, hs_display, n2, type AccessoryLine, type ProductLine } from "../calc";
 import type { AccessoryEntry, CiplDoc } from "../types";
 import { NumField } from "./fields";
 import s from "../cipl.module.css";
 
 type Update = (fn: (d: CiplDoc) => void, msg?: string) => void;
+
+/** 기본 단가가 USD가 아니면 원래 값과 통화를 작게 보여 준다 (CI에는 쓰지 않음) */
+function ForeignPrice({ x }: { x: { unit_price: number | null; currency: string | null } }) {
+  if (x.unit_price == null || x.currency === "USD") return null;
+  return <div className={s.sub_name_fail}>기본 {x.unit_price.toLocaleString("en-US")} {x.currency || "(통화 미등록)"} · USD로 입력</div>;
+}
 
 export function ProductTable({ lines, update }: { lines: ProductLine[]; update: Update }) {
   const sum = (k: "ctn" | "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
@@ -27,11 +33,14 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
             {lines.map((l) => (
               <tr key={l.p.code}>
                 <td>{l.p.name_ko}<div className={l.p.name_en ? s.sub_name : s.sub_name_fail}>{l.p.name_en || "영문 품명 미등록 (제품 관리)"}</div></td>
-                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>HS Code 없음</span>}</td>
+                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 없음"}</span>}</td>
                 <td className={s.num}><NumField label={`${l.p.name_ko} 박스 수`} value={l.ctn} width={70} onCommit={(v) => set(l.p.code, "ctn", v, l.p.name_ko)} /></td>
                 <td className={s.num}>{l.p.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                 <td className={s.num}>{l.qty.toLocaleString("en-US")}</td>
-                <td className={s.num}><NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} /></td>
+                <td className={s.num}>
+                  <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
+                  <ForeignPrice x={l.p} />
+                </td>
                 <td className={s.num}>$ {n2(l.amt)}</td>
                 <td className={s.num}>{n2(l.nw)} kg</td>
                 <td className={s.num}>{n2(l.gw)} kg</td>
@@ -75,7 +84,7 @@ export function AccessoryCard({ lines, doc, available, update }: AccProps) {
                 {lines.map((l) => (
                   <tr key={l.a.option_id}>
                     <td><b>{accessory_label(l.a)}</b><div className={l.en ? s.sub_name : s.sub_name_fail}>{l.en || "영문 이름 미등록 (제품 관리)"}</div></td>
-                    <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>HS 미확정</span>}</td>
+                    <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS 미확정"}</span>}</td>
                     <td>
                       <select className={s.select} style={{ width: 70 }} value={l.case_no} aria-label={`${accessory_label(l.a)} 박스 번호`}
                         onChange={(e) => set(l, { case_no: Number(e.target.value) }, "박스 번호")}>
@@ -84,7 +93,10 @@ export function AccessoryCard({ lines, doc, available, update }: AccProps) {
                     </td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 수량`} value={l.qty} width={72} onCommit={(v) => set(l, { qty: Math.round(v ?? 0) }, "수량")} /></td>
                     <td>PCS</td>
-                    <td className={s.num}><NumField label={`${accessory_label(l.a)} 단가`} prefix="$" step="0.01" value={l.entry.price ?? l.a.unit_price} onCommit={(v) => set(l, { price: v }, "단가")} /></td>
+                    <td className={s.num}>
+                      <NumField label={`${accessory_label(l.a)} 단가`} prefix="$" step="0.01" value={l.entry.price ?? default_usd_price(l.a)} onCommit={(v) => set(l, { price: v }, "단가")} />
+                      <ForeignPrice x={l.a} />
+                    </td>
                     <td className={s.num}>{l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 순중량`} suffix="kg" step="0.01" value={l.entry.nw} onCommit={(v) => set(l, { nw: v }, "N.W")} /></td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 총중량`} suffix="kg" step="0.01" value={l.entry.gw} onCommit={(v) => set(l, { gw: v }, "G.W")} /></td>

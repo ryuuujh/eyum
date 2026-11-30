@@ -13,6 +13,12 @@ const digits = (v: string | null | undefined) => String(v ?? "").replace(/\D/g, 
 export const hs_of = (x: { hs6: string | null; hsk10: string | null }) => digits(x.hsk10) || digits(x.hs6);
 export const hs_display = (v: string) => format_hs_code(v) ?? "";
 
+/** 제품 관리 기본 단가는 USD일 때만 CI 단가로 쓴다 (다른 통화는 담당자가 USD 단가를 넣어야 함, PR #11 리뷰) */
+export const default_usd_price = (x: { unit_price: number | null; currency: string | null }) =>
+  x.unit_price != null && x.currency === "USD" ? x.unit_price : null;
+const foreign_price_note = (x: { unit_price: number | null; currency: string | null }) =>
+  x.unit_price != null && x.currency !== "USD" ? `기본 단가가 ${x.currency || "통화 미등록"} 기준이라 USD 단가 입력 필요` : "";
+
 // ---------- 제품 ----------
 export type ProductLine = {
   p: SourceProduct; ctn: number; qty: number; price: number; amt: number; nw: number; gw: number; cbm: number; hs: string; desc: string;
@@ -28,7 +34,7 @@ export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductL
   return products.map((p) => {
     const entry = doc.items[p.code];
     const ctn = num(entry?.ctn);
-    const price = num(entry?.price ?? p.unit_price ?? 0);
+    const price = num(entry?.price ?? default_usd_price(p) ?? 0);
     const qty = ctn * num(p.units_per_ctn);
     const s = p.ctn_size_cm;
     const cbm = s?.l && s.w && s.h ? (s.l * s.w * s.h / 1e6) * ctn : 0;
@@ -57,7 +63,7 @@ export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): A
     const first = !seen.has(case_no);
     seen.add(case_no);
     const qty = num(entry.qty);
-    const price = num(entry.price ?? a.unit_price ?? 0);
+    const price = num(entry.price ?? default_usd_price(a) ?? 0);
     return {
       a, entry, case_no, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: qty * price,
       nw: num(entry.nw), gw: num(entry.gw), box: first ? 1 : "",
@@ -111,18 +117,23 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   if (!doc.pl_no.trim()) out.push("Packing List No. 미입력");
   if (!doc.pl_date) out.push("Packing List Date 미입력");
   if (!doc.vessel.trim()) out.push("선박/항공편 미입력 (선적 확정 후 입력)");
+  if (!doc.origin.trim()) out.push("Country of Origin 미입력");
+  if (!doc.manufacturer.trim()) out.push("Manufacturer 미입력");
   lines.forEach((l) => {
     const n = l.p.name_ko;
+    const entry_price = doc.items[l.p.code]?.price;
     if (!l.ctn) out.push(`${n}: 수량 0`);
-    if (!l.price) out.push(`${n}: 단가 없음`);
-    if (!l.hs) out.push(`${n}: HS Code 없음`);
+    if (entry_price == null && foreign_price_note(l.p)) out.push(`${n}: ${foreign_price_note(l.p)}`);
+    else if (!l.price) out.push(`${n}: 단가 없음`);
+    if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 없음`);
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 필요 (제품 관리)`);
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 없음 (제품 관리)`);
     if (l.gw && l.nw && l.gw < l.nw) out.push(`${n}: 총중량 < 순중량 (불일치)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
-    if (!l.hs) out.push(`${n}: HS Code 확정 필요`);
+    if (!l.hs) out.push(l.a.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.a.hs_pending})` : `${n}: HS Code 확정 필요`);
+    if (l.entry.price == null && foreign_price_note(l.a)) out.push(`${n}: ${foreign_price_note(l.a)}`);
     if (!l.en) out.push(`${n}: 영문 품명 필요`);
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (!l.gw) out.push(`${n}: 중량 미입력`);

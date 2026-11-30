@@ -1,9 +1,12 @@
 // CI/PL 브라우저 저장 (Claude, 11/30). 명세 1장: 서버 저장은 이번 범위 밖, 지금은 localStorage.
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
+// PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
+// (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
 import { fresh_doc, fresh_store } from "./defaults";
-import type { CiplDoc, CiplStore } from "./types";
+import type { CiplDoc, CiplStore, Draft } from "./types";
 
 export const STORE_KEY = "eyum_export_documents_v1";
+export const DRAFTS_KEY = "eyum_export_documents_drafts_v1";
 const LOG_LIMIT = 60;
 
 /** 예전 저장값·초안에 빠진 칸이 있어도 기본값으로 채운다 */
@@ -19,22 +22,25 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   return doc;
 }
 
+const read_json = <T,>(key: string): T | null => {
+  try { return JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
+};
+
 export function load_store(): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "null") as Partial<CiplStore> | null;
-    if (!saved) return base;
-    return {
-      doc: normalize_doc(saved.doc),
-      view: saved.view === "PL" ? "PL" : "CI",
-      fold: { ...base.fold, ...(saved.fold ?? {}) },
-      drafts: Array.isArray(saved.drafts) ? saved.drafts.map((d) => ({ ...d, doc: normalize_doc(d.doc) })) : [],
-      log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
-    };
-  } catch {
-    return base;
+  const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
+  if (!saved) return base;
+  // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 한 번 옮긴다
+  if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
+    write_drafts(saved.drafts);
   }
+  return {
+    doc: normalize_doc(saved.doc),
+    view: saved.view === "PL" ? "PL" : "CI",
+    fold: { ...base.fold, ...(saved.fold ?? {}) },
+    log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
+  };
 }
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */
@@ -45,4 +51,32 @@ export function save_store(store: CiplStore): boolean {
   } catch {
     return false;
   }
+}
+
+// ---------- 초안 ----------
+export function load_drafts(): Draft[] {
+  if (typeof window === "undefined") return [];
+  const list = read_json<Draft[]>(DRAFTS_KEY);
+  return Array.isArray(list) ? list.map((d) => ({ ...d, doc: normalize_doc(d.doc) })) : [];
+}
+
+function write_drafts(list: Draft[]): boolean {
+  try {
+    window.localStorage.setItem(DRAFTS_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 같은 id가 있으면 바꾸고, 없으면 맨 앞에 넣는다. 항상 저장소의 최신 목록을 기준으로 고친다 */
+export function upsert_draft(draft: Draft): { ok: boolean; drafts: Draft[] } {
+  const now = load_drafts();
+  const drafts = now.some((d) => d.id === draft.id) ? now.map((d) => (d.id === draft.id ? draft : d)) : [draft, ...now];
+  return { ok: write_drafts(drafts), drafts };
+}
+
+export function remove_draft(id: string): { ok: boolean; drafts: Draft[] } {
+  const drafts = load_drafts().filter((d) => d.id !== id);
+  return { ok: write_drafts(drafts), drafts };
 }

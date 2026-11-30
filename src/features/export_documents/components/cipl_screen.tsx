@@ -2,6 +2,7 @@
 // CI/PL 탭 화면 (Claude, 11/30). 데모 cipl_decl.html의 CI/PL 화면을 옮겼다.
 // 제품·부속물품은 제품 관리 탭 통로에서 읽고, 입력값은 이 브라우저(localStorage)에 자동 저장한다.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
@@ -12,7 +13,7 @@ import {
 import { split_address } from "../address";
 import { download_cipl_xlsx } from "../excel_export";
 import { load_source, type SourceData } from "../source";
-import { load_store, normalize_doc, save_store } from "../storage";
+import { DRAFTS_KEY, STORE_KEY, load_drafts, load_store, normalize_doc, remove_draft, save_store, upsert_draft } from "../storage";
 import type { Buyer, CiplDoc, CiplStore, CountryCode, Draft } from "../types";
 import { CiPreview, PlPreview } from "./doc_preview";
 import { TextArea, TextField } from "./fields";
@@ -30,6 +31,8 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const owner = profile?.email || "이 브라우저";
 
   const [store, set_store] = useState<CiplStore | null>(null);
+  const [drafts, set_drafts] = useState<Draft[]>([]);
+  const [seen_country, set_seen_country] = useState<CountryCode | null>(null);
   const [source, set_source] = useState<SourceData | null>(null);
   const [source_error, set_source_error] = useState("");
   const [toast, set_toast] = useState("");
@@ -37,13 +40,30 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const [works_open, set_works_open] = useState(false);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | null>(null);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const synced = useRef(false);   // 다른 탭에서 받은 값이면 다시 저장하지 않는다
 
+  const reload_source = () => {
+    set_source(null);
+    set_source_error("");
+    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
+  };
   // 저장값은 브라우저에만 있으므로 화면이 뜬 뒤 읽는다
   useEffect(() => {
-    queueMicrotask(() => set_store(load_store()));
+    queueMicrotask(() => { set_store(load_store()); set_drafts(load_drafts()); });
     load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
+    // 다른 탭에서 고친 값·초안을 받아 온다 (먼저 열어 둔 탭이 예전 값으로 덮어쓰지 않게)
+    const on_storage = (e: StorageEvent) => {
+      if (e.key === DRAFTS_KEY) set_drafts(load_drafts());
+      if (e.key === STORE_KEY) { synced.current = true; set_store(load_store()); }
+    };
+    window.addEventListener("storage", on_storage);
+    return () => window.removeEventListener("storage", on_storage);
   }, []);
-  useEffect(() => { if (store) save_store(store); }, [store]);
+  useEffect(() => {
+    if (!store) return;
+    if (synced.current) { synced.current = false; return; }
+    save_store(store);
+  }, [store]);
   useEffect(() => {
     if (!print_mode) return;
     const done = () => { delete document.body.dataset.printing; set_print_mode(null); };
@@ -57,7 +77,11 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   }, [print_mode, store?.doc.inv_no]);
 
   // 국가가 바뀌면 Final Destination·Port of Discharge를 비우고 새 국가 기본값을 쓴다 (명세 4장)
-  if (store && country && store.doc.dest_country !== country) {
+  // 헤더 국가(country)가 실제로 바뀌었을 때만 본다. 다른 국가 초안을 불러온 직후에는 초안 국가로 이동하는 중이라 지우지 않는다
+  if (store && country && seen_country !== country) {
+    set_seen_country(country);
+  }
+  if (store && country && seen_country !== country && store.doc.dest_country !== country) {
     const changed = store.doc.dest_country !== null;
     set_store({
       ...store,
@@ -91,12 +115,27 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요. CI/PL은 수출국 기준으로 주소·전화 형식과 도착지를 정해요.</section>;
   if (source_error) return <section className={`${s.card} ${s.notice}`}>{source_error} 잠시 뒤 다시 열어 주세요.</section>;
   if (!store || !source) return <section className={`${s.card} ${s.notice}`} role="status">제품 정보를 불러오는 중…</section>;
-  if (!products.length) return <section className={`${s.card} ${s.notice}`}>선택된 제품이 없습니다. 제품 관리 탭에서 수출할 제품을 선택하세요.</section>;
+  const failed = source.failed_products;
+  const failed_box = failed.length > 0 && (
+    <section className={s.alert_fail} role="alert">
+      <b>제품 {failed.length}개의 정보를 불러오지 못했어요: {failed.join(", ")}</b>
+      <div className={s.row} style={{ marginTop: 6 }}>
+        <span>이 제품은 아래 표와 서류에 들어가지 않아요. 엑셀·PDF 저장은 다시 불러올 때까지 막아 둘게요.</span>
+        <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={reload_source}>다시 불러오기</button>
+      </div>
+    </section>
+  );
+  if (!products.length) {
+    return failed.length
+      ? <div className={s.stack}>{failed_box}</div>
+      : <section className={`${s.card} ${s.notice}`}>선택된 제품이 없습니다. 제품 관리 탭에서 수출할 제품을 선택하세요.</section>;
+  }
 
   const doc = store.doc;
   const f = ADDRESS_FORMATS[country];
   const bc = buyer_check(doc.buyer, country);
-  const issues = cipl_issues(doc, country, lines, acc);
+  const issues = [...failed.map((n) => `${n}: 제품 정보를 불러오지 못함 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
+  const blocked = failed.length > 0;
   const D = form_data(doc, country, lines, acc);
 
   // ---------- 바이어 ----------
@@ -148,23 +187,22 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   };
 
   // ---------- 초안 ----------
-  const my_drafts = store.drafts.filter((w) => w.owner === owner);
+  const my_drafts = drafts.filter((w) => w.owner === owner);
   async function save_draft() {
     const fallback = `${doc.inv_no || "초안"} · ${COUNTRY_KO[country!]}`;
     const typed = await dialog({ title: "초안 이름", input: fallback, ok: "저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
-    const existing = store!.drafts.find((w) => w.title === title && w.owner === owner);
+    const existing = load_drafts().find((w) => w.title === title && w.owner === owner);
     if (existing && !(await dialog({ title: `"${title}" 초안이 이미 있어요.`, text: "덮어쓸까요?", ok: "덮어쓰기", cancel: true }))) return;
     const draft: Draft = {
       id: existing?.id ?? crypto.randomUUID(), title, country: country!, owner, saved_at: new Date().toLocaleString("ko-KR"),
       doc: structuredClone(doc), product_codes: products.map((p) => p.code), option_ids: accessories.map((a) => a.option_id),
     };
-    set_store((prev) => prev && {
-      ...prev,
-      drafts: existing ? prev.drafts.map((w) => (w.id === existing.id ? draft : w)) : [draft, ...prev.drafts],
-      log: [log_entry(`초안 저장: ${title}`), ...prev.log].slice(0, 60),
-    });
+    const saved = upsert_draft(draft);
+    set_drafts(saved.drafts);
+    if (!saved.ok) { show("초안을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요."); return; }
+    set_store((prev) => prev && { ...prev, log: [log_entry(`초안 저장: ${title}`), ...prev.log].slice(0, 60) });
     show(`"${title}" 초안을 저장했어요.`);
   }
   async function load_draft(w: Draft) {
@@ -177,13 +215,14 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   }
   async function delete_draft(w: Draft) {
     if (!(await dialog({ title: `"${w.title}" 초안을 삭제할까요?`, ok: "삭제", cancel: true }))) return;
-    set_store((prev) => prev && { ...prev, drafts: prev.drafts.filter((x) => x.id !== w.id), log: [log_entry(`초안 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
+    set_drafts(remove_draft(w.id).drafts);
+    set_store((prev) => prev && { ...prev, log: [log_entry(`초안 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
   }
 
   function apply_pi(a: PiApply) {
     update((d) => {
       a.fields.forEach(([path, v]) => set_path(d, path, path === "dest" || path === "pod" ? dest_city(v, country!) : v));
-      a.items.forEach((it) => { d.items[it.code] = { ctn: it.ctn, price: it.price || d.items[it.code]?.price || null }; });
+      a.items.forEach((it) => { d.items[it.code] = { ctn: it.ctn, price: it.price ?? d.items[it.code]?.price ?? null }; });
     }, `PI·PO 불러오기: ${a.file} · ${a.fields.length + a.items.length}개 항목`);
     show(`PI 내용으로 ${a.fields.length + a.items.length}개 항목을 채웠어요.`);
   }
@@ -202,6 +241,7 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
 
   return (
     <div className={s.stack}>
+      {failed_box}
       <PiImportPanel country={country} products={products} doc={doc} onApply={apply_pi}
         onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })} />
 
@@ -302,20 +342,22 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
             ))}
           </div>
           <div className={s.spacer} />
-          <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void export_xlsx()}>엑셀 내보내기 (CI·PL 시트)</button>
-          <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_print_mode(view)}>PDF 저장 · {view}만</button>
-          <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} onClick={() => set_print_mode("BOTH")}>PDF 저장 · CI·PL 한 파일</button>
+          <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={blocked} onClick={() => void export_xlsx()}>엑셀 내보내기 (CI·PL 시트)</button>
+          <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={blocked} onClick={() => set_print_mode(view)}>PDF 저장 · {view}만</button>
+          <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked} onClick={() => set_print_mode("BOTH")}>PDF 저장 · CI·PL 한 파일</button>
         </div>
         <p className={s.muted} style={{ margin: "6px 0 0" }}>PDF는 인쇄 창에서 &quot;PDF로 저장&quot;을 고르세요. 서류별로 따로 받으려면 CI·PL을 바꿔 가며 한 번씩 저장하면 돼요.</p>
         <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>
       </section>
 
-      {print_mode && (
+      {/* 인쇄할 서류만 body 바로 아래에 붙이고, 인쇄할 때 나머지는 display:none (빈 쪽이 생기지 않게) */}
+      {print_mode && createPortal(
         <div className={s.print_target} aria-hidden="true">
           {print_mode !== "PL" && <CiPreview d={D} />}
-          {print_mode === "BOTH" && <div style={{ breakBefore: "page" }} />}
+          {print_mode === "BOTH" && <div className={s.page_break} />}
           {print_mode !== "CI" && <PlPreview d={D} />}
-        </div>
+        </div>,
+        document.body,
       )}
 
       <div className={s.row}>

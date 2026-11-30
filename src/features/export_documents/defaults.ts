@@ -69,7 +69,8 @@ export function fresh_doc(now = new Date()): CiplDoc {
     payment: "Payment via T/T within 30 days after receipt of goods.",
     notify: "same as consignee",
     pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",
-    origin: "KOREA", manufacturer: "HYEYUM", marks: "FRONT AND BACK SIDES",
+    // 원산지·제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
+    origin: "", manufacturer: "", marks: "FRONT AND BACK SIDES",
     addr_raw: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(),
     items: {}, accessories: {},
@@ -78,5 +79,5 @@ export function fresh_doc(now = new Date()): CiplDoc {
 }
 
 export const fresh_store = (): CiplStore => ({
-  doc: fresh_doc(), view: "CI", fold: { bank: false, shipper: false }, drafts: [], log: [],
+  doc: fresh_doc(), view: "CI", fold: { bank: false, shipper: false }, log: [],
 });

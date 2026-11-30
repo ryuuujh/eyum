@@ -115,9 +115,11 @@
 .xpl tr.grid td { border: 1px solid #000; }
 
 .print_target { display: none; }
+.page_break { break-before: page; }
 @media print {
-  :global(body[data-printing="cipl"] *) { visibility: hidden; }
-  :global(body[data-printing="cipl"]) .print_target, :global(body[data-printing="cipl"]) .print_target * { visibility: visible; }
-  .print_target { display: block; position: absolute; left: 0; top: 0; width: 100%; }
+  /* 인쇄 중에는 body 바로 아래의 인쇄 영역만 남기고 나머지는 자리도 차지하지 않게 숨긴다 */
+  :global(body[data-printing="cipl"] > *) { display: none !important; }
+  :global(body[data-printing="cipl"]) > .print_target { display: block !important; }
   .xf { min-width: 0; }
 }
+@page { size: A4; margin: 10mm; }

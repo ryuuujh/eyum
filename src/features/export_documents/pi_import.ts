@@ -237,9 +237,16 @@ export function match_product(name: string, products: SourceProduct[]) {
 }
 
 const BOX_UNIT = /^(ctn|ctns|carton|cartons|box|boxes|bx|cs|case|cases)$/i;
+export const pi_is_box = (item: PiItem) => BOX_UNIT.test(item.unit);
 export function pi_ctn(item: PiItem, p: SourceProduct | undefined) {
-  if (BOX_UNIT.test(item.unit)) return item.qty;
+  if (pi_is_box(item)) return item.qty;
   return p?.units_per_ctn ? Math.ceil(item.qty / p.units_per_ctn) : 0;
+}
+/** CI 단가는 개(Ea)당이다. PI가 박스 단위면 박스당 단가 ÷ 입수로 바꾸고, 입수를 모르면 단가를 채우지 않는다 (PR #11 리뷰) */
+export function pi_unit_price(item: PiItem, p: SourceProduct | undefined): number | null {
+  if (!item.price) return null;
+  if (!pi_is_box(item)) return item.price;
+  return p?.units_per_ctn ? Math.round((item.price / p.units_per_ctn) * 10000) / 10000 : null;
 }
 
 /** 예시 PI 엑셀 (가상의 바이어). 실제 파일과 같은 방식으로 읽히는지 보여 주는 용도. 품목은 지금 고른 제품 이름으로 만든다 */
