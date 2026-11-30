@@ -2,13 +2,13 @@
 // 제품(식품) HS 찾기 동작 (Claude, 11/27). DB 함수 food_hs_action으로 후보 검색 → 담당자 확정.
 // 확정하면 product_export의 HS와 field_status가 같이 바뀐다 (confirm_hs_classification).
 import { revalidatePath } from 'next/cache';
-import { db } from './data';
+import { write_db } from './data';
 import type { ConfirmedClassification, HsCandidate, HsConfirmationInput, HsPickerInput, HsSearchResult } from '@/lib/hs/contracts';
 
 type Row = { hs6: string; hsk10: string | null; label: string; source: HsCandidate['source'] };
 
 async function call<T>(p: Record<string, unknown>): Promise<T> {
-  const client = db();
+  const client = write_db();
   if (!client) throw new Error('DB 연결이 없어요 (예시 데이터 모드에서는 HS 찾기를 쓸 수 없어요)');
   const { data, error } = await client.rpc('food_hs_action', { p });
   if (error) throw new Error(error.message);

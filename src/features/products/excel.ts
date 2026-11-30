@@ -11,7 +11,7 @@ import { build_detail_view, type TodoItem } from './view';
 import { format_hs_code } from './hs_format';
 
 const FONT = '맑은 고딕';
-const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED', INPUT = 'FFFFF8E1', SUM = 'FFF1F4F9';
+const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED', INPUT = 'FFFFF8E1';
 const DASH = '—';
 const HIDDEN = '외부 공유용이라 뺐어요';
 
@@ -19,6 +19,13 @@ type Cell = string | number | null | undefined;
 const v = (x: Cell) => (x == null || x === '' || x === '미확인' ? DASH : x);
 const today = () => new Date().toISOString().slice(0, 10);
 const r2 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 100) / 100);
+
+// 11/29 채채: 엑셀 표처럼(색 채운 머리줄) 말고 문서처럼 — 머리줄은 굵은 글자 + 아래 진한 선만, 줄은 옅은 선
+function head_cell(c: ExcelJS.Cell) {
+  c.font = { name: FONT, size: 10, bold: true, color: { argb: NAVY } };
+  c.border = { bottom: { style: 'medium', color: { argb: NAVY } } };
+  c.alignment = { vertical: 'bottom', wrapText: true };
+}
 
 function title(ws: ExcelJS.Worksheet, text: string, sub?: string) {
   ws.addRow([text]).font = { name: FONT, size: 14, bold: true };
@@ -28,7 +35,7 @@ function title(ws: ExcelJS.Worksheet, text: string, sub?: string) {
 
 function table(ws: ExcelJS.Worksheet, headers: string[], rows: Cell[][], widths: number[], opt: { group?: number; num?: number[] } = {}) {
   const h = ws.addRow(headers);
-  h.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }; });
+  h.eachCell(head_cell);
   h.height = 20;
   const header_row = h.number;
   let prev: Cell = undefined;
@@ -64,7 +71,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const wb = new ExcelJS.Workbook();
   const sub = `${today()} 기준${external ? ' · 외부 공유용' : ''}`;
   const comps = d.components;
-  const mfr = (c: (typeof comps)[number]['component']) => (external && c.manufacturer_public === false ? HIDDEN : c.manufacturer_name);
+  const mfr = (c: (typeof comps)[number]['component']) => (external && c.manufacturer_public !== true ? HIDDEN : c.manufacturer_name);
   const amt = (pc: (typeof comps)[number]) => `${pc.amount} ${pc.unit} × ${pc.quantity}`;
 
   let ws: ExcelJS.Worksheet;
@@ -119,7 +126,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
     ...(n.per100g ? [['100g당', '합산 ÷ 총중량', ...keys.map((k) => r2(n.per100g![k]))]] : []),
   ];
   table(ws, ['구분', '기준', '열량 kcal', '나트륨 mg', '탄수화물 g', '당류 g', '지방 g', '포화지방 g', '트랜스지방 g', '콜레스테롤 mg', '단백질 g'], rows, [14, 13, 10, 10, 11, 9, 9, 10, 11, 12, 10], { num });
-  ws.eachRow((row, i) => { if (i > 4 + comps.length) row.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SUM } }; c.font = { name: FONT, size: 10, bold: true }; }); });
+  ws.eachRow((row, i) => { if (i > 4 + comps.length) row.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true }; if (i === 5 + comps.length) c.border = { top: { style: 'thin', color: { argb: NAVY } }, bottom: { style: 'thin', color: { argb: LINE } } }; }); });
   ws.addRow([]);
   ws.addRow([`참고: 구성품 시험성적서 값을 합산한 값이에요. 법정 표시용 확정값은 아니에요.${n.heldReasons.length ? ` 100g당 보류: ${n.heldReasons.join(' / ')}` : ''}`]).font = { name: FONT, size: 9, color: { argb: GREY } };
 
@@ -199,7 +206,7 @@ export async function request_workbook(d: ProductDetail, external: boolean, part
 
   const h = ws.addRow(['번호', '필요한 내용', '이런 자료에 있어요 (예시)', '구성품', '항목', '지금 값', '상태', '답변', '기입란', '칸 ID']);
   const start = h.number;
-  h.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }; });
+  h.eachCell(head_cell);
   let prev_no = 0;
   for (const r of rows) {
     const first = r.no !== prev_no; prev_no = r.no;
@@ -216,7 +223,7 @@ export async function request_workbook(d: ProductDetail, external: boolean, part
       if (i === 8 || i === 9) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT } };
     });
     const sc = STATUS_COLOR[r.t.status];
-    if (sc) { const c = row.getCell(7); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: sc[0] } }; c.font = { name: FONT, size: 10, bold: true, color: { argb: sc[1] } }; }
+    if (sc) { const c = row.getCell(7); c.font = { name: FONT, size: 10, bold: true, color: { argb: sc[1] } }; }
     row.getCell(8).dataValidation = { type: 'list', allowBlank: true, formulae: [`"${ANSWER_OPTIONS.join(',')}"`] };
   }
   [7, 22, 30, 14, 34, 16, 10, 18, 32, 10].forEach((w, i) => (ws.getColumn(i + 1).width = w));

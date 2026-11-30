@@ -1,43 +1,92 @@
-// 제품 목록 화면 아래 부속물품 목록 (Claude, 11/27). 옵션마다 한 줄, "서류 포함" 체크.
+// 제품 목록 화면 아래 부속물품 목록 (Claude). 11/28 캔버스 F · G:
+// 물품 한 줄 + 옵션이 둘 이상이면 아래에 들여쓴 옵션 줄(└ 면 …). 줄마다 오른쪽에 [+ 옵션] [삭제].
 import Link from 'next/link';
-import { Empty, StatusText, ui } from '@/components/ui';
+import { cx, ui } from '@/components/ui';
+import { DeleteButton } from '@/components/ui/modal';
 import { format_hs_code } from '@/features/products/hs_format';
-import { list_accessories } from '../data';
+import { list_accessories, type AccessoryOption } from '../data';
 import { ExportSelectionCheckbox } from '../export_selection_checkbox';
+import { delete_accessory, delete_option } from '../actions';
+import { AddOptionButton } from './add_option_button';
+
+type State = AccessoryOption['state'];
+// 나쁜 순서 (물품 줄에는 옵션 중 가장 나쁜 상태를 보여 준다)
+const ORDER: State[] = ['needs_review', 'missing', 'on_hold', 'needs_check', 'confirmed', 'not_applicable'];
+const LABEL: Record<State, [string, string]> = {
+  needs_review: ['재검토 필요', 'text-amber-700'], missing: ['HS 찾기 전', 'text-amber-700'], on_hold: ['HS 보류', 'text-amber-700'],
+  needs_check: ['확인 필요', 'text-amber-700'], confirmed: ['확인됨', 'text-emerald-700'], not_applicable: ['해당 없음', 'text-slate-400'],
+};
+const StateText = ({ s }: { s: State }) => <span className={cx(`whitespace-nowrap ${LABEL[s][1]}`)}>{LABEL[s][0]}</span>;
+const hs_of = (o: AccessoryOption) => (o.hs6 ? <span className={cx("font-mono")}>{format_hs_code(o.hsk10 ?? o.hs6)}</span> : <span className={cx("text-slate-400")}>—</span>);
+const hs_link = (id: string, o: AccessoryOption) => !o.hs6 || o.state === 'needs_review'
+  ? <Link href={`/products/accessories/${id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallPrimary)}>HS 찾기</Link> : null;
 
 export async function AccessoryList() {
-  const items = await list_accessories().catch(() => null);
+  // 11/28부터 보관 기능이 없다. 그 전에 보관해 둔 물품 · 옵션은 목록에서 뺀다 (다른 탭에서도 안 보임)
+  const items = (await list_accessories().catch(() => null))?.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) ?? null;
   return (
-    <section id="accessories" className={ui.page}>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-bold">부속물품</h2>
-        {items && <Link href="/products/accessories/new" className={ui.btnPrimary}>+ 새 부속물품</Link>}
+    <section id="accessories">
+      <div className={cx("mb-3 flex items-center justify-between gap-3")}>
+        <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
+        {items && <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>}
       </div>
       {!items ? (
-        <p className={ui.note}>부속물품은 로컬 Supabase에 연결했을 때만 보여요. (로그인 기능이 생기기 전 안전장치)</p>
+        <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 보여요. (로그인 기능이 생기기 전 안전장치)</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50"><tr>{['서류', '물품', '옵션', 'HS', '확인 상태', '관리 코드'].map((h) => <th key={h} className={ui.th}>{h}</th>)}</tr></thead>
+        <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
+          <table className={cx("w-full min-w-[640px] text-sm")}>
+            <thead className={cx("bg-slate-50")}><tr>{['서류', '물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
-              {items.filter((a) => !a.archived).flatMap((a) => a.options.filter((o) => !o.archived).map((o) => (
-                <tr key={o.optionId} className={ui.tr}>
-                  <td className={ui.td}><ExportSelectionCheckbox option_id={o.optionId} selected={o.exportSelected} archived={false} label={`${a.name} ${o.optionName}`} /></td>
-                  <td className={ui.td}><Link href={`/products/accessories/${a.id}?option=${o.optionId}`} className="font-semibold text-[#2f5bd3] hover:underline">{a.name}</Link>
-                    {a.nameEn && <div className="text-xs text-slate-500">{a.nameEn}</div>}</td>
-                  <td className={ui.td}>{o.optionName || (a.options.filter((x) => !x.archived).length > 1 ? '기본' : <Empty />)}</td>
-                  <td className={ui.td}>{o.hs6 ? format_hs_code(o.hsk10 ?? o.hs6) : <Empty />}</td>
-                  <td className={ui.td}>{o.state === 'needs_review' ? <span className="text-amber-700">재검토 필요</span> : <StatusText status={o.state} />}</td>
-                  <td className={`${ui.td} text-slate-500`}>{o.code}</td>
-                </tr>
-              )))}
-              {items.filter((a) => !a.archived).length === 0 && <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">등록된 부속물품이 없어요.</td></tr>}
+              {items.flatMap((a) => {
+                const opts = a.options;
+                const many = opts.length > 1;
+                const one = opts[0];
+                const worst = ORDER.find((s) => opts.some((o) => o.state === s)) ?? 'missing';
+                const same_hs = opts.every((o) => o.hs6 === one.hs6 && o.hsk10 === one.hsk10);
+                const del = (
+                  <DeleteButton title={`${a.name} 삭제`} action={delete_accessory.bind(null, a.id)}
+                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지워요.`, '목록과 서류 탭에서 빠져요.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나와요.']} />
+                );
+                const parent = (
+                  <tr key={a.id} className={cx("border-t border-slate-100")}>
+                    <td className={cx(ui.td)}>{!many && <ExportSelectionCheckbox option_id={one.optionId} selected={one.exportSelected} archived={false} label={a.name} />}</td>
+                    <td className={cx(ui.td)}>
+                      <Link href={`/products/accessories/${a.id}`} className={cx("font-semibold text-primary hover:underline")}>{a.name}</Link>
+                      {many && <span className={cx("ml-2 text-xs text-slate-500")}>옵션 {opts.length}개</span>}
+                      {a.nameEn && <div className={cx("text-xs text-slate-500")}>{a.nameEn}</div>}
+                    </td>
+                    <td className={cx(ui.td)}>{many ? (same_hs && one.hs6 ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 달라요</span>) : hs_of(one)}</td>
+                    <td className={cx(ui.td)}><StateText s={worst} /></td>
+                    <td className={cx(`${ui.td} text-right`)}>
+                      <div className={cx("flex items-center justify-end gap-2")}>
+                        {!many && hs_link(a.id, one)}
+                        <AddOptionButton id={a.id} name={a.name} first={!many && !one.optionName} />
+                        {del}
+                      </div>
+                    </td>
+                  </tr>
+                );
+                const children = many ? opts.map((o) => (
+                  <tr key={o.optionId} className={cx("border-t border-slate-100 bg-slate-50")}>
+                    <td className={cx(ui.td)}><ExportSelectionCheckbox option_id={o.optionId} selected={o.exportSelected} archived={false} label={`${a.name} ${o.optionName}`} /></td>
+                    <td className={cx(`${ui.td} pl-8 text-slate-700`)}>└ {o.optionName || '기본'}{[o.material, o.purpose].some((x) => x && x !== o.optionName) && <span className={cx("ml-2 text-xs text-slate-500")}>{[o.material, o.purpose].filter((x) => x && x !== o.optionName).join(' · ')}</span>}</td>
+                    <td className={cx(ui.td)}>{hs_of(o)}</td>
+                    <td className={cx(ui.td)}><StateText s={o.state} /></td>
+                    <td className={cx(`${ui.td} text-right`)}>
+                      <div className={cx("flex items-center justify-end gap-2")}>
+                        {hs_link(a.id, o)}
+                        <DeleteButton title={`${a.name} · ${o.optionName || '기본'} 옵션 삭제`} action={delete_option.bind(null, a.id, o.optionId)}
+                          lines={['이 옵션을 목록과 서류 탭에서 빼요.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰여요.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 보여요.'] : [])]} />
+                      </div>
+                    </td>
+                  </tr>
+                )) : [];
+                return [parent, ...children];
+              })}
+              {items.length === 0 && <tr><td colSpan={5} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 부속물품이 없어요.</td></tr>}
             </tbody>
           </table>
         </div>
-      )}
-      {items && items.some((a) => a.archived) && (
-        <p className={ui.hint}>보관한 물품: {items.filter((a) => a.archived).map((a, i) => <span key={a.id}>{i > 0 && ' · '}<Link href={`/products/accessories/${a.id}`} className="hover:underline">{a.name}</Link></span>)}</p>
       )}
     </section>
   );

@@ -11,6 +11,7 @@ export type FieldDef = {
   request: RequestGroup;
   hint?: string;
   internal?: boolean;   // 공개 범위: 내부만
+  hide_from_ai?: boolean; // 저장된 값을 AI 요청에 싣지 않음 (자료 글에서 새 값을 찾는 건 됨)
   optional?: boolean;   // 선택 칸: 값 · 상태는 저장하지만 할 일 · 자료 요청 목록에는 넣지 않음
 };
 
@@ -50,7 +51,7 @@ export const PRODUCT_FIELDS: FieldDef[] = [
 
 export const COMPONENT_FIELDS: FieldDef[] = [
   // 구성품 제조원은 내부 관리용 (리콜 · 성분 문의). 외부 라벨 · 서류는 완제품 제조원을 쓴다
-  { key: 'manufacturer_name', label: '구성품 제조원', uses: [], request: 'component_spec', optional: true },
+  { key: 'manufacturer_name', label: '구성품 제조원', uses: [], request: 'component_spec', optional: true, hide_from_ai: true },
   { key: 'report_no', label: '품목보고번호', uses: ['규제'], request: 'component_spec' },
   { key: 'food_type_kr', label: '식품유형', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'ingredients', label: '원재료', uses: ['규제', '라벨'], request: 'component_spec' },
@@ -63,7 +64,7 @@ export const COMPONENT_FIELDS: FieldDef[] = [
 export const EXPORT_FIELDS: FieldDef[] = [
   { key: 'hs6', label: 'HS 6자리', uses: ['규제', '서류'], request: 'price_pack' },
   // HSK 10자리는 HS 찾기(HsCodePicker)로 확정할 때만 채워진다. 화면에서 직접 적지 않으므로 할 일에서는 뺌
-  { key: 'hsk10', label: 'HSK 10자리', uses: ['서류'], request: 'price_pack', optional: true },
+  { key: 'hsk10', label: 'HSK 10자리', uses: ['서류'], request: 'price_pack', hint: '예: 1902.30-1000 · 수출신고에 써요' },
   { key: 'unit_price', label: '단가', uses: ['서류'], request: 'price_pack', internal: true },
   { key: 'currency', label: '통화', uses: ['서류'], request: 'price_pack', hint: 'USD · EUR · SGD · KRW' },
   { key: 'units_per_ctn', label: '입수 · CTN', uses: ['서류'], request: 'price_pack' },

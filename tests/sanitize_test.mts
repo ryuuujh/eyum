@@ -84,3 +84,10 @@ ok(!r.ok, '너무 깊은 객체 차단');
   const cm = checkMasks({ '[주소1]': 'a', '주소1': 'b', '[배합비1]': 'c', '[금액2]': 3, '[전화1]': 'x'.repeat(400) });
   ok(Object.keys(cm).join() === '[주소1]', '화면에서 돌아온 masks 모양 검사: ' + JSON.stringify(cm));
 }
+// 담당자가 직접 가린 글 (11/28)
+{
+  const { restoreMasks, checkMasks } = await import('../src/lib/sanitize.ts');
+  const cm = checkMasks({ '[직접 가림1]': '가상상사', '[직접가림2]': 'x' });
+  ok(Object.keys(cm).join() === '[직접 가림1]', '직접 가린 표시 받음: ' + JSON.stringify(cm));
+  ok(restoreMasks('원료 공급: [직접 가림1]', cm).text === '원료 공급: 가상상사', '직접 가린 표시 되돌림');
+}

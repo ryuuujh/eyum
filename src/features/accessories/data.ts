@@ -45,3 +45,12 @@ export async function get_accessory(id: string) {
   const all = await list_accessories();
   return all?.find((a) => a.id === id) ?? null;
 }
+
+/** 11/28 새 흐름(이름만 받고 HS 후보 → 등록 · HS 보류) · 옵션 추가 · 삭제. DB 함수 accessory_flow */
+export async function accessory_flow<T = { id: string; optionId: string | null }>(action: string, values: Record<string, unknown> = {}): Promise<T> {
+  const client = accessory_db();
+  if (!client) throw new AccessoryDbMissing('local_accessory_db_required');
+  const { data, error } = await client.rpc('accessory_flow', { p: { action, ...values } });
+  if (error) throw new Error(error.message);
+  return data as T;
+}

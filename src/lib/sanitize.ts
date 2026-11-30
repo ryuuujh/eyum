@@ -61,7 +61,8 @@ export function sanitize(text: string): SanitizeResult {
 // "받지 않는" 정보(배합비)는 되돌리지 않고 그냥 지운다.
 
 const RESTORABLE = new Set(['이메일', '전화', '주소', '사업자번호', '금액']);
-const MASK_TOKEN = /\[(이메일|전화|주소|사업자번호|금액)(\d{1,3})\]/g;
+// 11/28: 담당자가 화면에서 직접 고른 글은 [직접 가림1]로 가린다 (되돌릴 때 같은 규칙)
+const MASK_TOKEN = /\[(이메일|전화|주소|사업자번호|금액|직접 가림)(\d{1,3})\]/g;
 const MAX_MASK_VALUE = 300;
 
 export type MaskResult = { text: string; masks: Record<string, string>; removed: Record<string, number> };

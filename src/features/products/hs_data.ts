@@ -23,6 +23,14 @@ export const HS_OFFICIAL_LINKS = [
   { dataset: 'standard_names', label: '표준품명', href: 'https://www.data.go.kr/data/15049721/fileData.do', cycle: '월 1회 확인' },
 ] as const;
 
+/** 버전 상자 · HS 화면에 쓰는 이름: 파일 이름에 기준일(8자리)이 있으면 "2026-01-01 기준", 없으면 적용일 */
+export function hs_version_label(v: HsDataVersion): string {
+  const m = String(v.metadata?.hsk_file ?? '').match(/(20\d{2})(\d{2})(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]} 기준`;
+  const d = v.approvedAt ?? v.createdAt;
+  return d ? `${new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })} 적용` : '—';
+}
+
 export async function hs_data_action<T = { id: string }>(action: string, values: Record<string, unknown> = {}): Promise<T> {
   const client = accessory_db();
   if (!client) throw new Error('local_db_required');
@@ -35,4 +43,15 @@ export async function hs_data_action<T = { id: string }>(action: string, values:
 export async function get_hs_data_status(): Promise<HsDataStatus | null> {
   if (!accessory_db()) return null;
   return hs_data_action<HsDataStatus>('status');
+}
+
+export type HsReviewItem = { item_type: 'food' | 'accessory'; item_id: string; item_label: string; hs6: string; hsk10: string | null; link_id: string | null };
+
+/** 지금 "다시 확인 필요"인 HS 물품 (새 코드표 적용 뒤 화면). 로컬 DB가 없으면 [] */
+export async function get_hs_review_items(): Promise<HsReviewItem[]> {
+  const client = accessory_db();
+  if (!client) return [];
+  const { data, error } = await client.rpc('hs_review_items');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as HsReviewItem[];
 }

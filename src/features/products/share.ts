@@ -79,7 +79,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       const comp = entity === 'component' ? comp_by_id.get(id) : undefined;
       const scope: SharedField['scope'] = entity === 'component' ? 'component' : export_keys.has(field) ? 'export' : 'product';
       let value = t.value;
-      if (external && comp && field === 'manufacturer_name' && comp.manufacturer_public === false) value = null;
+      if (external && comp && field === 'manufacturer_name' && comp.manufacturer_public !== true) value = null;
       const reason = (t.row?.wait_reason ?? null) as WaitReason | null;
       fields.push({
         key: comp ? `component.${comp.name}.${field}` : `${scope}.${field}`,

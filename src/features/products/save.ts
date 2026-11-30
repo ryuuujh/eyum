@@ -1,9 +1,9 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { get_component_library, get_product_detail, set_export_selected } from './data';
-import { persist } from './persist';
-import { to_form, to_rows, validate, type ProductForm } from './form';
+import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
+import { persist, remove_product } from './persist';
+import { to_form, to_rows, validate, type Answer, type ProductForm } from './form';
 import { read_request_file, type Change } from './import_request';
 import { apply_change } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
@@ -29,7 +29,10 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   } : before;
   const r = to_rows(f, before, new Date(), prev_base);
 
-  await persist(r, f.id);
+  try { await persist(r, f.id); } catch (e) {
+    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    throw e;
+  }
   revalidatePath('/products');
   revalidatePath(`/products/${f.code}`);
   return { ok: true, code: f.code };
@@ -54,21 +57,20 @@ export async function apply_imported(code: string, changes: Change[], source: 'c
   return save_product(f);
 }
 
-/** 메일 · 자료 글 → AI가 읽은 값 미리보기 (주소 · 단가 · 배합비는 보내기 전에 지움) */
-/** 1단계: 파일 · 글 → 민감정보 지운 글 (AI 안 씀). 사람이 이 글을 보고 고친 뒤 보낸다 */
-export async function prepare_text(code: string, data: FormData) {
-  const d = await get_product_detail(code);
-  if (!d) return { clean: '', masks: {} as Record<string, string>, removed: [] as string[], warnings: ['제품을 찾을 수 없어요.'] };
+/** 1단계: 파일 · 글 → 민감정보를 가린 글 (AI 안 씀). 화면은 원래 글(왼쪽)과 가린 글(오른쪽)을 나란히 보여 주고,
+ *  담당자가 더 가릴 글을 직접 골라 [직접 가림1]로 가린 뒤 보낸다. 원래 글은 이 화면에만 보이고 AI로 가지 않는다 */
+export async function prepare_material(data: FormData) {
   let text = String(data.get('text') ?? '');
   let dropped: string[] = [];
   const file = data.get('file');
+  const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[] };
   if (file instanceof File && file.size > 0) {
-    if (!/\.(txt|csv|eml|md|xlsx|pdf)$/i.test(file.name)) return { clean: '', masks: {}, removed: [], warnings: ['글 · 엑셀 · PDF 파일만 읽을 수 있어요. 사진은 내용을 글로 붙여 넣어 주세요.'] };
+    if (!/\.(txt|csv|eml|md|xlsx|pdf)$/i.test(file.name)) return { ...empty, warnings: ['글 · 엑셀 · PDF 파일만 읽을 수 있어요. 사진 · 스캔본은 내용을 글로 붙여 넣어 주세요.'] };
     try {
       const r = await file_to_text(file.name, await file.arrayBuffer());
       text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped;
     } catch (e) {
-      return { clean: '', masks: {}, removed: [], warnings: [e instanceof ScannedPdfError ? e.message : '파일을 열 수 없어요. 다른 파일로 해 주세요.'] };
+      return { ...empty, warnings: [e instanceof ScannedPdfError ? e.message : '파일을 열 수 없어요. 다른 파일로 해 주세요.'] };
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
@@ -77,14 +79,14 @@ export async function prepare_text(code: string, data: FormData) {
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const left = findLeftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글이 없어요.']
-    : left.length ? [`코드가 못 지운 것 같은 내용이 있어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 지우지 않으면 AI로 보내지 않아요.`] : [];
-  return { clean: s.text.trim(), masks: s.masks, removed, warnings };
+    : left.length ? [`코드가 못 가린 것 같은 내용이 있어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 골라 [선택한 글 가리기]를 눌러 주세요. 그대로 두면 AI로 보내지 않아요.`] : [];
+  return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings };
 }
 
-/** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다 (사람이 붙여 넣은 내용 대비).
- *  masks(가린 표시 → 원래 값)는 AI로 보내지 않고, AI 답을 되돌릴 때만 쓴다 */
-export async function send_to_ai(code: string, clean: string, masks: Record<string, string> = {}) {
-  const d = await get_product_detail(code);
+/** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
+ *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}) {
+  const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[] };
   try {
     return await extract_from_text(clean, d, [], masks);
@@ -93,9 +95,50 @@ export async function send_to_ai(code: string, clean: string, masks: Record<stri
   }
 }
 
+/** 아직 저장하지 않은 입력 화면 → 읽기용 제품 정보 (AI에게 물을 칸 목록을 만들 때만 씀) */
+async function detail_from_form(f: ProductForm): Promise<ProductDetail> {
+  const before = f.isNew ? null : await get_product_detail(f.code);
+  const r = to_rows({ ...f, p: { ...f.p, name_ko: f.p.name_ko || '새 제품' } }, before);
+  return {
+    product: { ...r.product, created_at: '', updated_at: '' } as ProductDetail['product'],
+    components: r.links.map((l) => {
+      const n = r.nutrition.find((x) => x.component_id === l.component_id);
+      const { component_id: _id, ...nutrition } = n ?? { component_id: '' };
+      void _id;
+      return { component: r.components.find((c) => c.id === l.component_id)!, nutrition: n ? (nutrition as ProductDetail['components'][number]['nutrition']) : null, amount: l.amount, unit: l.unit, quantity: l.quantity, sort_order: l.sort_order };
+    }),
+    ingredients: r.ingredients, exportInfo: r.exportInfo as ProductDetail['exportInfo'], packaging: r.packaging, labelTexts: r.labelTexts,
+    statuses: r.statuses.map((x) => ({ ...x, id: '', updated_at: '' })) as ProductDetail['statuses'],
+  };
+}
+
 /** 목록 · 상세의 "수출할 제품" 체크 */
 export async function toggle_export_selected(code: string, selected: boolean) {
   await set_export_selected(code, selected);
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
+}
+
+/** 상세 할 일 [확정]: 값은 그대로 두고 그 칸만 '확인됨'으로 (key = entity:id:field) */
+/** 할 일 "모아야 할 자료" 줄에서 비워 두는 이유를 고를 때 (값은 그대로, 그 칸들의 답변만 바꿔 저장) */
+export async function set_wait_reason(code: string, keys: string[], answer: Exclude<Answer, 'confirm'>): Promise<SaveResult> {
+  const d = await get_product_detail(code);
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  const f = to_form(d);
+  f.answers = { ...f.answers, ...Object.fromEntries(keys.map((k) => [k, answer])) };
+  return save_product(f);
+}
+
+export async function confirm_field(code: string, key: string): Promise<SaveResult> {
+  const d = await get_product_detail(code);
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  const f = to_form(d);
+  f.answers = { ...f.answers, [key]: 'confirm' };
+  return save_product(f);
+}
+
+/** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */
+export async function delete_product(code: string) {
+  await remove_product(code);
+  revalidatePath('/products');
 }

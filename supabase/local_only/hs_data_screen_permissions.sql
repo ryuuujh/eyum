@@ -14,4 +14,7 @@ $$;
 -- HS 데이터 확인 화면은 이 함수만 부른다.
 alter function public.hs_data_action(jsonb) security definer;
 grant execute on function public.hs_data_action(jsonb) to anon;
+-- 적용 후 "다시 확인할 HS" 목록 (20261128000100)
+alter function public.hs_review_items() security definer;
+grant execute on function public.hs_review_items() to anon;
 commit;
