@@ -1,0 +1,82 @@
+// CI/PL 기본값과 선택지 (Claude, 11/30). 혜윰 실제 등록번호·연락처는 코드에 넣지 않고 자리표시로 둔다.
+import type { Bank, Buyer, CiplDoc, CiplStore, CountryCode, Shipper } from "./types";
+
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** 한국 적재항 (해상 5개 + 인천공항). code는 수출신고서 적재항 코드 */
+export const POL_OPTIONS = [
+  { value: "BUSAN, R.O.KOREA", code: "KRPUS", name_ko: "부산항", air: false },
+  { value: "INCHEON, R.O.KOREA", code: "KRINC", name_ko: "인천항", air: false },
+  { value: "GWANGYANG, R.O.KOREA", code: "KRKAN", name_ko: "광양항", air: false },
+  { value: "PYEONGTAEK, R.O.KOREA", code: "KRPTK", name_ko: "평택항", air: false },
+  { value: "ULSAN, R.O.KOREA", code: "KRUSN", name_ko: "울산항", air: false },
+  { value: "INCHEON AIRPORT, R.O.KOREA", code: "ICN", name_ko: "인천공항", air: true },
+] as const;
+
+export const DEST_OPTIONS: Record<CountryCode, { dest: string[]; pod: string[] }> = {
+  sg: { dest: ["SINGAPORE"], pod: ["SINGAPORE"] },
+  fr: {
+    dest: ["PARIS", "LYON", "MARSEILLE", "LILLE", "BORDEAUX", "TOULOUSE", "NICE", "NANTES", "STRASBOURG", "LE HAVRE"],
+    pod: ["LE HAVRE", "MARSEILLE-FOS", "DUNKERQUE", "PARIS CDG AIRPORT"],
+  },
+};
+
+/** 국가별 주소·전화 형식 (우편번호 형식은 구글 주소 데이터 libaddressinput 기준) */
+export const ADDRESS_FORMATS: Record<CountryCode, {
+  country: string; postal: RegExp; postal_example: string; phone_example: string; calling_code: string;
+  line1_hint: string; line2_hint: string; city_hint: string; address_sample: string;
+}> = {
+  sg: {
+    country: "SINGAPORE", postal: /^\d{6}$/, postal_example: "546080", phone_example: "6123 4567", calling_code: "+65",
+    line1_hint: "예: 10 Anson Road", line2_hint: "예: #20-05 International Plaza", city_hint: "Singapore",
+    address_sample: "10 Anson Road, #20-05 International Plaza, Singapore 079903",
+  },
+  fr: {
+    country: "FRANCE", postal: /^\d{2} ?\d{3}$/, postal_example: "33380", phone_example: "1 23 45 67 89", calling_code: "+33",
+    line1_hint: "예: 12 Rue de la Paix", line2_hint: "예: Bâtiment B, 3e étage", city_hint: "예: Paris",
+    address_sample: "12 Rue de la Paix, Bâtiment B, 75002 Paris, France",
+  },
+};
+
+/** 박스 규격 (명세 5장: 제품 관리 탭 등록 여부 미정 → 지금은 CI/PL 안 기본값) */
+export const BOX_LIBRARY = [
+  { id: "L", name: "대박스", l: 57, w: 42, h: 30 },
+  { id: "M", name: "중박스", l: 45, w: 32, h: 15 },
+  { id: "S", name: "소박스", l: 30, w: 22, h: 15 },
+] as const;
+
+export const blank_buyer = (): Buyer => ({
+  company: "", tax_code: "", contact: "", line1: "", line2: "", city: "", state: "", postal: "", phone: "", email: "",
+});
+
+/** 혜윰 양식 기본값. 실제 값은 담당자가 화면에서 넣으면 이 브라우저에 저장된다 */
+export const default_shipper = (): Shipper => ({
+  name: "HYEYUM", reg: "[등록번호]", addr: "[주소]", attn: "[담당자]", tel: "[휴대전화]", pl_tel: "[사무실 전화]", email: "[이메일]",
+});
+
+export const blank_bank = (): Bank => ({ bank: "", branch: "", addr: "", name: "", no: "", swift: "" });
+
+const pad = (n: number) => String(n).padStart(2, "0");
+export const today_iso = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+export function fresh_doc(now = new Date()): CiplDoc {
+  return {
+    dest_country: null,
+    inv_no: `${now.getFullYear()}-${MONTHS[now.getMonth()]}-001`,
+    inv_date: today_iso(now),
+    pl_no: "", pl_date: "",
+    incoterms: "FOB",
+    payment: "Payment via T/T within 30 days after receipt of goods.",
+    notify: "same as consignee",
+    pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",
+    origin: "KOREA", manufacturer: "HYEYUM", marks: "FRONT AND BACK SIDES",
+    addr_raw: "",
+    buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(),
+    items: {}, accessories: {},
+    cases: [{ no: 1, type: "" }],
+  };
+}
+
+export const fresh_store = (): CiplStore => ({
+  doc: fresh_doc(), view: "CI", fold: { bank: false, shipper: false }, drafts: [], log: [],
+});
