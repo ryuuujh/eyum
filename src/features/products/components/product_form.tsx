@@ -7,7 +7,7 @@ import { cx, TabBar, ui } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
 import { new_comp, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
-import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, type FieldDef, type FormTab } from '@/features/products/fields';
+import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { save_product } from '@/features/products/save';
 import { apply_change } from '@/features/products/apply_changes';
@@ -330,6 +330,16 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                       {c.animal_ingredient === '있음' && <input className={cx(input)} value={c.animal_ingredient_detail} placeholder="예: 우유(유청분말)" onChange={(e) => set_c(i, { animal_ingredient_detail: e.target.value })} />}
                     </div>
                   </Row>
+                  {is_rice_cake(c.food_type_kr) && (
+                    <Row label="공장 증숙 여부" tag={tag('steamed', c.steamed)}>
+                      <div>
+                        <select className={cx(ct('steamed', c.steamed))} value={c.steamed} onChange={(e) => set_c(i, { steamed: e.target.value as CompForm['steamed'] })}>
+                          <option value="미확인">고르기</option><option value="예">예 (공장에서 쪄서 만든 떡)</option><option value="아니오">아니오</option>
+                        </select>
+                        <p className={cx("mt-1 text-xs text-slate-500")}>식품유형이 떡이라 묻는 칸이에요. 떡 제조사 사양서나 제조사 답변으로 확인해요. 상세 제조법은 필요 없어요.</p>
+                      </div>
+                    </Row>
+                  )}
                   <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}><input className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} /></Row>
                 </div>
                 <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>

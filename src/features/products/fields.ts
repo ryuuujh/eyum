@@ -56,6 +56,8 @@ export const COMPONENT_FIELDS: FieldDef[] = [
   { key: 'food_type_kr', label: '식품유형', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'ingredients', label: '원재료', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'animal_ingredient', label: '동물성 원료', uses: ['규제'], request: 'component_spec' },
+  // 떡 구성품만 묻는다 (식품유형에 '떡'이 들어갈 때). 떡이 아니면 화면 · 할 일에 안 나오고 규제 통로엔 '해당 없음'
+  { key: 'steamed', label: '공장 증숙 여부', uses: ['규제'], request: 'component_spec', hint: '떡을 공장에서 쪄서(증숙) 만들었는지 · 떡 제조사 사양서나 제조사 답변으로 확인해요 (상세 제조법은 필요 없어요)' },
   { key: 'cross_contact', label: '교차접촉 알레르기', uses: ['라벨'], request: 'component_spec', hint: '예: 같은 시설에서 대두 · 밀 사용 · 없으면 "해당 없음"' },
   { key: 'unit_weight_g', label: '한 포 실중량', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'nutrition_source', label: '영양성분 자료', uses: ['규제', '라벨'], request: 'component_spec' },
@@ -91,3 +93,8 @@ export const COMPOSITE_FIELDS: Record<string, { cols: string[]; names: string[];
   outer_label_size: { cols: ['outer_label_w_mm', 'outer_label_h_mm'], names: ['w', 'h'], unit: 'mm' },
   ctn_size: { cols: ['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm'], names: ['l', 'w', 'h'], unit: 'cm' },
 };
+
+/** 공장 증숙 여부를 물을 구성품인지: 식품유형에 '떡'이 들어갈 때만 (비어 있으면 아직 묻지 않음) */
+export function is_rice_cake(food_type_kr: string | null | undefined): boolean {
+  return /떡/.test(food_type_kr ?? '');
+}

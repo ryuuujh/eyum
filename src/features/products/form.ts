@@ -1,9 +1,9 @@
 // 등록 · 수정 화면의 입력 모델과 저장 규칙 (Claude)
 // 규칙: 사람이 새로 적거나 바꾼 값 = confirmed. 빈 칸은 답변(제조사에 확인 중 등)에 따라 상태를 정한다.
 import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type LabelPackLevel, type LabelText, type Nutrition,
-  type Product, type ProductExport, type TriState, type WaitReason } from '@/features/products/types';
+  type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
-import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, type FieldDef } from './fields';
+import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
 
 /** 묶은 칸(포장 크기 등)의 보여 줄 값: 하나라도 있으면 "150 × 90 × 60" (빈 칸은 ?) */
 export function composite_text(src: Record<string, unknown> | null | undefined, key: string): string {
@@ -38,7 +38,7 @@ export type CompForm = {
   name: string; amount: string; unit: 'g' | 'mL'; quantity: string;
   manufacturer_name: string; manufacturer_public: '' | 'yes' | 'no';
   report_no: string; food_type_kr: string;
-  animal_ingredient: TriState; animal_ingredient_detail: string; cross_contact: string;
+  animal_ingredient: TriState; animal_ingredient_detail: string; steamed: SteamState; cross_contact: string;
   unit_weight_g: string; nutrition_source: string;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
   nutrition: Record<keyof Nutrition, string>;
@@ -134,7 +134,9 @@ export function tracked_fields(f: ProductForm): Tracked[] {
   for (const c of f.comps) {
     for (const def of COMPONENT_FIELDS) {
       if (def.key === 'unit_weight_g' && c.unit === 'g') continue;
+      if (def.key === 'steamed' && !is_rice_cake(c.food_type_kr)) continue;   // 떡 구성품만
       const raw = def.key === 'animal_ingredient' ? blank_tri(c.animal_ingredient)
+        : def.key === 'steamed' ? blank_tri(c.steamed)
         : def.key === 'ingredients' ? strip_en(c.ingredients).trim()
         : s((c as unknown as Record<string, unknown>)[def.key]).trim();
       out.push({ entity: 'component', id: c.id, def, value: raw, scope: c.name });
@@ -154,7 +156,7 @@ export function new_comp(): CompForm {
   return {
     id: crypto.randomUUID(), isNew: true, name: '', amount: '', unit: 'g', quantity: '1',
     manufacturer_name: '', manufacturer_public: '', report_no: '', food_type_kr: '',
-    animal_ingredient: '미확인', animal_ingredient_detail: '', cross_contact: '', unit_weight_g: '', nutrition_source: '',
+    animal_ingredient: '미확인', animal_ingredient_detail: '', steamed: '미확인', cross_contact: '', unit_weight_g: '', nutrition_source: '',
     ingredients: '', nutrition: empty_nut(),
   };
 }
@@ -170,7 +172,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
         id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity),
         manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
         report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
-        animal_ingredient_detail: s(c.animal_ingredient_detail), cross_contact: s(c.cross_contact),
+        animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
         unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source),
         ingredients: ingredients_text((d?.ingredients ?? []).filter((i) => i.component_id === c.id)),
         nutrition: pc.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(pc.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
@@ -238,7 +240,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     id: c.id, name: c.name.trim(), manufacturer_name: txt(c.manufacturer_name),
     manufacturer_public: c.manufacturer_public === '' ? null : c.manufacturer_public === 'yes',
     report_no: txt(c.report_no), food_type_kr: txt(c.food_type_kr), animal_ingredient: c.animal_ingredient,
-    animal_ingredient_detail: txt(c.animal_ingredient_detail), cross_contact: txt(c.cross_contact),
+    animal_ingredient_detail: txt(c.animal_ingredient_detail), steamed: c.steamed || '미확인', cross_contact: txt(c.cross_contact),
     nutrition_basis: c.unit === 'mL' ? '100mL' : '100g', unit_weight_g: c.unit === 'mL' ? num(c.unit_weight_g) : null,
     nutrition_source: txt(c.nutrition_source),
   }));
@@ -305,7 +307,7 @@ export function comp_from_library(l: { component: Component; nutrition: Nutritio
     id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1',
     manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
     report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
-    animal_ingredient_detail: s(c.animal_ingredient_detail), cross_contact: s(c.cross_contact),
+    animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
     unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source),
     ingredients: ingredients_text(l.ingredients),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),

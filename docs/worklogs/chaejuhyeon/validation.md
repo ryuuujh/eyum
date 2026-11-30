@@ -185,3 +185,11 @@
 
 - **클라우드 PG 16 (팀 DB 아님, Supabase 기본 권한 흉내: public 표 · 함수 anon/authenticated에 부여 후 마이그레이션 적용, local_only 미적용):** 이전 함수로 anon `delete_product` → `permission denied for table hs_classifications` 재현. 새 마이그레이션 적용 후 anon으로 새 제품(구성품 1개 단독 + 1개 공유, product_export HS 연결, field_status) 삭제 → 제품 · 단독 구성품 · 수출 정보 · 확인 상태 0, 공유 구성품 · HS 기록 · 다른 제품은 그대로.
 - **채주현 PC 로컬 Supabase:** 20261130000100 적용(db reset 없음, anon·authenticated의 hs_classifications 삭제 권한은 원래 없음). tsc · eslint · build 통과. 화면에서 새 제품 등록 → 목록 → 삭제 → 새로고침 후 없음, 오류 0. DB 확인: 제품 · 단독 구성품 0줄, HS 기록 2줄 그대로.
+
+## 2026-11-30 / 떡 구성품 공장 증숙 여부
+
+- **채주현 PC:** `tsc --noEmit` 통과, `eslint src/features/products src/app/products` 통과.
+- **클라우드 PG 16 (팀 DB 아님, Supabase 기본 권한 흉내):** 20261130000200 적용 오류 0, 기존 구성품은 '미확인'. anon으로 save_product 저장 '예' → '아니오' 바뀜 확인, '모름'은 check 제약으로 거부.
+- **채주현 PC 로컬 Supabase (헤드리스 Edge):** 20261130000200 적용(db reset 없음). 수정 화면 조랭이떡(떡류)에만 증숙 선택칸 · 안내, 고명 · 소스엔 없음, 소스 식품유형 '소스류' 저장 후에도 없음. '예' 저장 → 상세 표시, 할 일 34 → 33. `/api/products/demo-tteokbokki?for=규제`: 조랭이떡 steamed 예 · confirmed · usable, 사과 고추 소스 '해당 없음' · not_applicable · usable, 식품유형 빈 고명은 항목 없음. 정리본 엑셀 구성품 시트 줄 확인. 시험 뒤 값 · field_status · 라벨 문구 id까지 시험 전으로 되돌림.
+- **확인 뒤 고침:** 엑셀에서 식품유형이 빈 구성품에도 "공장 증숙 여부 | —" 줄이 생기던 것 → 화면 · 통로와 같게 줄을 넣지 않음. 이 한 줄은 tsc로만 확인(엑셀 파일 다시 열어 보기는 미검증).
+- **참고:** dev 화면이 계속 새로고침(HMR hash mismatch)되면 `.next/dev` 캐시를 지우고 다시 켜면 됨.

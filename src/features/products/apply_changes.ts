@@ -20,6 +20,8 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     else if (field === 'animal_ingredient') {
       if (/^없/.test(v)) comp.animal_ingredient = '없음';
       else { comp.animal_ingredient = '있음'; comp.animal_ingredient_detail = v.replace(/^있음\s*[:(]?\s*/, '').replace(/\)$/, '') || comp.animal_ingredient_detail; }
+    } else if (field === 'steamed') {
+      comp.steamed = /아니|no|않/i.test(v) ? '아니오' : /^(예|네|yes)|증숙|쪄/i.test(v) ? '예' : comp.steamed;
     } else if (field === 'unit_weight_g') comp.unit_weight_g = first_num(v);
     else (comp as unknown as Record<string, string>)[field] = v;
     return;

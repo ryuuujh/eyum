@@ -192,3 +192,9 @@
 - **요청(리뷰, 채채 전달):** 앱과 같은 권한의 테스트 DB에서 새 제품은 저장되는데, 삭제하면 `permission denied for table hs_classifications`가 나고 제품이 남음. 고친 뒤 로컬 Supabase 제품 화면에서 새 등록 → 삭제 → 목록에서 사라짐까지 확인.
 - **원인:** `delete_product`(20261128000200)가 `hs_classifications`의 식품 HS 기록을 직접 지웠는데, 그 표는 anon · authenticated 권한을 회수해 둠. 로컬은 local_only 권한 파일 때문에 되던 것.
 - **반영:** 새 마이그레이션 `supabase/migrations/20261130000100_delete_product_keep_hs.sql` — `delete_product`를 다시 정의해 HS 기록은 지우지 않음(부속물품 삭제와 같은 원칙: 확정 이력 보존). product_export가 지워지면 연결만 끊김(on delete set null). 권한을 넓히지 않음(security definer 안 씀). 목록 삭제 확인창에 "HS 확인 기록은 지우지 않고 남겨 둬요." 추가.
+
+## 2026-11-30 / 떡 구성품 공장 증숙 여부 칸
+
+- **요청(규제 담당 회신 5번, 채채 전달):** 떡 구성품에 '공장에서 증숙했는지'를 예 · 아니오 · 미확인으로 받기. 상세 제조법은 필요 없음. 채채: 떡이 아닌 구성품에 '해당 없음'을 사용자가 고르게 하면 기준을 모를 것 → 사용자가 고르지 않게.
+- **반영:** 새 마이그레이션 `20261130000200_component_steamed.sql`(components.steamed, 미확인/예/아니오, save_product 다시 만들고 steamed 저장 추가). `fields.ts` 칸 `steamed`(용도 규제, 요청 묶음 원료 정보) + `is_rice_cake()`(식품유형에 '떡'). 수정 화면 구성품 탭은 식품유형이 떡일 때만 "공장 증숙 여부" 선택칸 + 안내 문구. 할 일 · 자료 요청 목록 · 상세도 떡 구성품만(`view.ts`, `form.ts`). 다른 탭 통로(`share.ts`)는 식품유형이 있고 떡이 아닌 구성품에 `steamed`를 '해당 없음' · not_applicable · usable로 넣음(식품유형이 비면 넣지 않음). 정리본 엑셀 구성품 시트에 한 줄. 요청 목록 다시 올리기 · AI 읽기 값 '예 · 아니오' 해석(`apply_changes.ts`). 기능 명세 칸 표에 한 줄.
+- **남은 점:** 규제 담당에게 통로 칸 이름(`component.<구성품>.steamed`)과 '해당 없음' 규칙 알리기.

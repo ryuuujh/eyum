@@ -9,6 +9,7 @@ import type { ProductDetail } from './data';
 import { calc_nutrition } from './nutrition';
 import { build_detail_view, type TodoItem } from './view';
 import { format_hs_code } from './hs_format';
+import { is_rice_cake } from './fields';
 
 const FONT = '맑은 고딕';
 const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED', INPUT = 'FFFFF8E1';
@@ -94,6 +95,8 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   table(ws, ['구성품', '항목', '내용'], comps.flatMap(({ component: c, ...pc }) => [
     [c.name, '중량 · 수량', amt({ component: c, ...pc })], [c.name, '제조원', mfr(c)], [c.name, '품목보고번호', c.report_no],
     [c.name, '식품유형', c.food_type_kr], [c.name, '동물성 가공원료', c.animal_ingredient === '있음' ? `있음 (${c.animal_ingredient_detail ?? ''})` : c.animal_ingredient],
+    // 증숙 여부: 떡이면 값, 식품유형이 있고 떡이 아니면 '해당 없음', 식품유형이 비면 줄을 넣지 않음 (화면 · 통로와 같은 기준)
+    ...(c.food_type_kr?.trim() ? [[c.name, '공장 증숙 여부', is_rice_cake(c.food_type_kr) ? c.steamed : '해당 없음']] : []),
     [c.name, '교차접촉 알레르기', c.cross_contact],
     ...(pc.unit === 'mL' ? [[c.name, '한 포 실중량', c.unit_weight_g != null ? `${c.unit_weight_g} g` : null]] : []),
     [c.name, '영양성분 자료', c.nutrition_source],
