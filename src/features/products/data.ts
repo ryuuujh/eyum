@@ -23,6 +23,26 @@ export function db() {
   return url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
 }
 
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
+
+/** 팀 공유 DB에 쓰려 할 때 (로그인 연결 전이라 막아 둠) */
+export class SharedDbWriteBlocked extends Error {}
+
+/**
+ * 쓰기용 연결 (11/30 리뷰 반영). 로그인 전 안전장치: 로컬 Supabase이고 운영 모드가 아닐 때만 쓴다.
+ * 지금 연결에는 로그인 세션이 실리지 않고, 공유 DB 권한(hs_classifications 등)으로는 저장 · 삭제가 실패하므로
+ * 팀 공유 DB 주소면 쓰기 전에 막는다. DB 주소가 없으면 null (예시 데이터 모드).
+ */
+export function write_db() {
+  const client = db();
+  if (!client) return null;
+  const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname;
+  if (process.env.NODE_ENV === 'production' || !LOCAL.includes(host)) {
+    throw new SharedDbWriteBlocked('팀 공유 DB에는 아직 제품을 저장 · 삭제할 수 없어요. 로그인이 연결된 뒤에 열려요. (지금은 로컬 DB에서만 저장돼요)');
+  }
+  return client;
+}
+
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
 export async function get_products(opt: { selected?: boolean } = {}): Promise<Product[]> {
   const client = db();
@@ -130,7 +150,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
 
 /** 수출할 제품 체크 켜기 · 끄기 */
 export async function set_export_selected(code: string, selected: boolean) {
-  const client = db();
+  const client = write_db();
   if (!client) {
     const p = S.sample_products.find((x) => x.code === code);
     if (p) p.export_selected = selected;

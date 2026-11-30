@@ -32,12 +32,12 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
 - 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).`;
 
-export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean }[];
+export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
 
 export function catalog_for(d: ProductDetail): Catalog {
   // 단가 같은 내부 칸도 묻되, 지금 값은 AI에 보여 주지 않는다. AI는 가린 표시([금액1])만 적을 수 있다
   const items = build_detail_view(d).info.flatMap((s) => s.items);
-  return items.map((t, i) => ({ id: `f${i + 1}`, key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal }));
+  return items.map((t, i) => ({ id: `f${i + 1}`, key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
 }
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
@@ -74,7 +74,7 @@ export class ScannedPdfError extends Error {
 
 async function call_model(text: string, catalog: Catalog, product_name: string): Promise<ExtractResult> {
   const client = new OpenAI();
-  const list = catalog.map((c) => `${c.id} | ${c.scope} | ${c.label}${c.internal ? ' | 가린 표시로만 적기' : c.current ? ` | 지금 값: ${c.current}` : ''}`).join('\n');
+  const list = catalog.map((c) => `${c.id} | ${c.scope} | ${c.label}${c.internal ? ' | 가린 표시로만 적기' : c.current && !c.hidden ? ` | 지금 값: ${c.current}` : ''}`).join('\n');
   const res = await client.responses.parse({
     model: process.env.OPENAI_MODEL!,
     instructions: SYSTEM,

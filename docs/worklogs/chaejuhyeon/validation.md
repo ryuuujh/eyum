@@ -174,3 +174,9 @@
 - **근거 주소 (채주현 PC 브라우저 · curl, 공개 페이지):** 0201007Q?searchVal=4911100000&opnMod=P → 품명 · 기본세율 0% 표시, 0203001S?dtrmHsSgn=4911.10-0000&srchYn=Y → 국내사례 13건, 0202002Q(tabTpcd=3, opnMod=P) → 호 해설 본문 표시. 코드 → 주소 만들기 함수 출력 확인.
 - **클라우드:** typecheck · lint 통과.
 - **미검증:** 바뀐 엑셀 모양을 엑셀 프로그램에서 열어 보기, 할 일 [다른 방법 ▾] 화면 클릭(채주현 PC에서 확인 필요).
+
+## 2026-11-30 / 리뷰 지적 3건 반영
+
+- **채주현 PC:** `tsc --noEmit` 통과, `eslint .` 통과. (`npm run typecheck`의 `next typegen`은 기기에서 npm 주소에 못 닿아 실패 → tsc만 직접 실행)
+- **코드 확인:** 지적 3건 모두 실제 코드와 맞았음(extract.ts 칸 목록에 지금 값, excel.ts `=== false`만 가림, delete_product가 security invoker로 hs_classifications 삭제 + 그 표는 anon · authenticated 권한 회수).
+- **미검증:** build, 로컬 Supabase에서 저장 · 삭제가 그대로 되는지 화면 확인, 공유 DB 주소로 바꿨을 때 막힘 문구가 뜨는지, 외부 공유 엑셀 실제 파일 확인.

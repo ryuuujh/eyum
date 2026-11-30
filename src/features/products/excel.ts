@@ -71,7 +71,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const wb = new ExcelJS.Workbook();
   const sub = `${today()} 기준${external ? ' · 외부 공유용' : ''}`;
   const comps = d.components;
-  const mfr = (c: (typeof comps)[number]['component']) => (external && c.manufacturer_public === false ? HIDDEN : c.manufacturer_name);
+  const mfr = (c: (typeof comps)[number]['component']) => (external && c.manufacturer_public !== true ? HIDDEN : c.manufacturer_name);
   const amt = (pc: (typeof comps)[number]) => `${pc.amount} ${pc.unit} × ${pc.quantity}`;
 
   let ws: ExcelJS.Worksheet;

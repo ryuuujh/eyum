@@ -1,7 +1,7 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
+import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
 import { persist, remove_product } from './persist';
 import { to_form, to_rows, validate, type Answer, type ProductForm } from './form';
 import { read_request_file, type Change } from './import_request';
@@ -29,7 +29,10 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   } : before;
   const r = to_rows(f, before, new Date(), prev_base);
 
-  await persist(r, f.id);
+  try { await persist(r, f.id); } catch (e) {
+    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    throw e;
+  }
   revalidatePath('/products');
   revalidatePath(`/products/${f.code}`);
   return { ok: true, code: f.code };

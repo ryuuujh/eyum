@@ -117,7 +117,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   if (changes === null) {
     return (
       <div>
-        <p className={cx("text-sm text-slate-600")}>오른쪽 글만 AI로 보내요. 더 가리고 싶은 글은 오른쪽에서 끌어서 고른 뒤 <b>[선택한 글 가리기]</b>를 눌러 주세요. 가린 값은 AI 답을 받은 뒤 원래 값으로 되돌려 보여 드려요.</p>
+        <p className={cx("text-sm text-slate-600")}>AI에는 오른쪽 글과, 값을 맞는 칸에 넣도록 칸 이름 · 지금 저장된 값을 같이 보내요. 구성품 제조원 · 단가 같은 내부 값은 보내지 않아요. 더 가리고 싶은 글은 오른쪽에서 끌어서 고른 뒤 <b>[선택한 글 가리기]</b>를 눌러 주세요. 가린 값은 AI 답을 받은 뒤 원래 값으로 되돌려 보여 드려요.</p>
         <div className={cx("mt-3 grid gap-3 lg:grid-cols-2")}>
           <div>
             <div className={cx("mb-1 text-xs font-semibold text-slate-500")}>원래 글 <span className={cx("font-normal")}>(이 화면에만 보여요)</span></div>
