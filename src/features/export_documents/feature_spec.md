@@ -67,7 +67,7 @@
 | Sailing on or about | 직접 입력 | 날짜 | 선적 확정 후 | 비워 둘 수 있음 |
 | Country of Origin · Manufacturer · Marks & Numbers | 직접 입력 | 문자. Manufacturer는 한 줄에 하나 | 항상 | 기본값 KOREA, HYEYUM, FRONT AND BACK SIDES |
 | 은행 정보 (Bank, Branch, Bank Address, Account Name, Account No, SWIFT) | 직접 입력 | 문자 | 미정 | 현재 검사 안 함. 비어 있으면 CI에 빈칸으로 나감 |
-| 수출자 정보 (회사명, Registration No, Attn, Tel(CI), Tel(PL), E-mail, Address) | 혜윰 양식 기본값 / 직접 수정 | 문자 | 항상 | 기본값: HYEYUM, 394-22-01527, CI Tel +82-10-2545-4461, PL Tel +82-507-1344-4461 |
+| 수출자 정보 (회사명, Registration No, Attn, Tel(CI), Tel(PL), E-mail, Address) | 혜윰 양식 기본값 / 직접 수정 | 문자 | 항상 | 기본값: HYEYUM, [등록번호], CI Tel [휴대전화], PL Tel [사무실 전화] |
 | 제품별 Box(CTN) | 직접 입력 / PI (수량 ÷ 박스당 입수, 올림) | 박스 수 | 항상 | "수량 0" |
 | 제품별 단가 | 직접 입력 / PI / 제품 관리 기본 단가 | USD | 항상 | "단가 없음" |
 | 부속물품 (물품명·영문 품명·HS) | 제품 관리 탭의 "자주 쓰는 부속물품" | 문자 / HS 10단위 | 부속물품이 있을 때 | "HS Code 확정 필요", "영문 품명 필요" |
