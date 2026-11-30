@@ -1,0 +1,69 @@
+'use server';
+// 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { accessory_action, accessory_flow, get_accessory } from './data';
+import { prepareForAI } from '@/lib/sanitize';
+import type { HsHit, HsQuery } from './hs_reasons';
+
+const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
+// "면 · 천"처럼 고른 말은 낱말로 나눠 같이 찾는다 (이름이 코드표에 없을 때 재질 · 용도로 찾기)
+const words = (v?: string) => (v ?? '').split(/\s*·\s*|\s+/).filter(Boolean);
+const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.material)[0] ?? '', purpose: words(q.purpose)[0] ?? '', shape: q.shape ?? '',
+  extra: [...words(q.material), ...words(q.purpose)].slice(0, 5) });
+
+/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기]) */
+export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
+  if (!q.name.trim()) return [];
+  return accessory_flow<HsHit[]>('preview', query_of(q));
+}
+
+export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
+const pick_of = (p: Pick) => (p ? { hs6: p.hs6, hsk10: p.hsk10, by: p.by.trim(), why: p.why.trim() } : {});
+
+/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
+export async function register_accessory(q: HsQuery, pick: Pick) {
+  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
+  refresh(r.id);
+  return r;
+}
+
+/** 이미 있는 옵션에 HS 고르기 · 보류 */
+export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
+  refresh(id);
+}
+
+/** [+ 옵션] 팝업. 처음 나눌 때는 지금 옵션 이름도 받는다. 추가하면 새 옵션의 HS 찾기로 */
+export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }) {
+  const r = await accessory_flow('add_option', { id, ...v });
+  refresh(id);
+  redirect(`/products/accessories/${id}/hs?option=${r.optionId}`);
+}
+
+export async function delete_accessory(id: string) { await accessory_flow('delete_item', { id }); refresh(); }
+export async function delete_option(id: string, option_id: string) { await accessory_flow('delete_option', { id, optionId: option_id }); refresh(id); }
+
+/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름) */
+export async function save_accessory_info(id: string, f: FormData) {
+  if (!s(f, 'name')) return;
+  const a = await get_accessory(id);
+  if (!a) return;
+  await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') });
+  const only = a.options.length === 1 ? a.options[0] : null;
+  if (only && (only.material !== s(f, 'material') || only.purpose !== s(f, 'purpose'))) {
+    await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
+      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size });
+  }
+  refresh(id);
+  redirect(`/products/accessories/${id}?saved=1`);
+}
+
+/** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.
+ *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
+export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
+  const r = prepareForAI({ item_type: 'accessory', fields });
+  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
+  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
+}

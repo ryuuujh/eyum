@@ -1,0 +1,493 @@
+'use client';
+// 제품 등록 · 수정 화면 (Claude): 가로 탭 5개 + 탭마다 빈 칸 수
+// 11/28 캔버스 D: 칸은 2열(이름 · 입력 · 표시), 보이는 칸 = 꼭 필요한 칸, 선택 칸은 점선 아래 접기,
+// 자료에서 읽은 값은 파란 칸 · 빈 칸은 노란 칸, 저장 버튼은 [저장하고 상세 보기] 하나.
+import { createContext, Fragment, useContext, useMemo, useState, useTransition, type ReactNode } from 'react';
+import { cx, TabBar, ui } from '@/components/ui';
+import { useRouter } from 'next/navigation';
+import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
+import { new_comp, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
+import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, type FieldDef, type FormTab } from '@/features/products/fields';
+import { calc_nutrition } from '@/features/products/nutrition';
+import { save_product } from '@/features/products/save';
+import { apply_change } from '@/features/products/apply_changes';
+import type { Change } from '@/features/products/import_request';
+import { ReadMaterialsModal } from './read_flow';
+import { useFormDraft } from './use_form_draft';
+
+type TabKey = FormTab;
+const TABS = Object.entries(FORM_TAB_LABEL) as [TabKey, string][];
+const tab_of = form_tab_of;
+
+// 제품 칸 정의 (구성품 칸은 이름이 겹칠 수 있어 여기서 찾지 않음)
+const DEF: Record<string, FieldDef> = Object.fromEntries([...PRODUCT_FIELDS, ...EXPORT_FIELDS].map((d) => [d.key, d]));
+const NUT_LABEL: Record<keyof Nutrition, string> = {
+  kcal: '열량 (kcal)', sodium_mg: '나트륨 (mg)', carb_g: '탄수화물 (g)', sugar_g: '당류 (g)', fat_g: '지방 (g)', sat_fat_g: '포화지방 (g)',
+  trans_fat_g: '트랜스지방 (g)', cholesterol_mg: '콜레스테롤 (mg)', protein_g: '단백질 (g)', fiber_g: '식이섬유 (g)',
+};
+
+export type StatusHint = Record<string, { status: string; note: string | null }>;
+
+// 칸 색은 테두리 · 배경을 바꿔 끼운다 (ui.input의 회색 테두리 · 흰 배경을 빼고 붙임)
+const bare = ui.input.replace('border-slate-300 bg-white ', '');
+const TONE = { read: 'border-sky-200 bg-sky-50 text-sky-900', empty: 'border-amber-300 bg-amber-50', plain: 'border-slate-300 bg-white' };
+const input = `${bare} ${TONE.plain}`;
+// 숫자 옆 단위 · 통화 선택: input의 w-full이 폭을 덮지 않게 뺀다
+const unit_sel = `${ui.input.replace('w-full ', '')} w-24 flex-none`;
+// 11/28: 2열 (넓은 화면), 한 줄 = 이름 110px · 입력 · 표시
+const G2 = 'grid gap-x-9 gap-y-3 lg:grid-cols-2';
+
+type Ctx = { f: Form; hints: StatusHint; setA: (k: string, a: Answer) => void; setP: (k: keyof Form['p'], v: string) => void; setE: (k: keyof Form['exp'], v: string) => void };
+type Ent = 'product' | 'component';
+const FormCtx = createContext<Ctx | null>(null);
+const useCtx = () => useContext(FormCtx)!;
+
+/** 칸 색: 이번에 자료에서 읽은 값 = 파랑, 빈 칸 = 노랑 */
+function useTone() {
+  const { f } = useCtx();
+  return (entity: Ent, id: string, k: string, value: string) => {
+    const t = !value.trim() || value === '미확인' ? TONE.empty : f.aiNotes?.[status_key(entity, id, k)] ? TONE.read : TONE.plain;
+    return `${bare} ${t}`;
+  };
+}
+
+/** 오른쪽 표시: 읽은 값 · 빈 칸 · 확인 필요(확정 체크) */
+function Tag({ entity, id, k, value }: { entity: Ent; id: string; k: string; value: string }) {
+  const { f, hints, setA } = useCtx();
+  const key = status_key(entity, id, k);
+  if (!value.trim() || value === '미확인') return <span className={cx("text-xs text-amber-700")}>비어 있음</span>;
+  if (f.aiNotes?.[key]) return <span className={cx("text-xs text-sky-900")}>자료에서 읽음</span>;
+  if (hints[key]?.status === 'needs_check') {
+    return (
+      <label className={cx("inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-amber-800")} title={hints[key].note ? `확인할 점: ${hints[key].note}` : undefined}>
+        <input type="checkbox" checked={f.answers[key] === 'confirm'} onChange={(e) => setA(key, e.target.checked ? 'confirm' : '')} />확인 필요 · 확정
+      </label>
+    );
+  }
+  return null;
+}
+
+/** 한 줄: 이름 110px · 입력 · 표시. full = 두 열 전체 (원재료처럼 긴 칸) */
+function Row({ label, full, tag, children }: { label: string; full?: boolean; tag?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={cx(`grid grid-cols-1 items-start gap-1.5 sm:grid-cols-[110px_minmax(0,1fr)_96px] sm:gap-3 ${full ? 'lg:col-span-2' : ''}`)}>
+      <span className={cx("text-sm font-medium text-slate-700 sm:pt-2")}>{label}</span>
+      <div className={cx("min-w-0")}>{children}</div>
+      <div className={cx("sm:pt-2")}>{tag}</div>
+    </div>
+  );
+}
+
+/** 점선 아래 접어 둔 선택 칸 */
+function Optional({ names, children }: { names: string[]; children: ReactNode }) {
+  return (
+    <details className={cx("mt-4 border-t border-dashed border-slate-200 pt-3")}>
+      <summary className={cx("text-xs text-slate-500")}>선택 칸 {names.length}개 ({names.join(' · ')}) <span className={cx("ml-1")}>없어도 돼요</span></summary>
+      <div className={cx(`mt-3 ${G2}`)}>{children}</div>
+    </details>
+  );
+}
+
+const ph = (k: string) => DEF[k]?.hint?.split(' · ')[0];
+function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; area?: boolean; full?: boolean }) {
+  const { f, setP } = useCtx();
+  const tone = useTone();
+  // 제품명은 상태 칸이 아니지만 없으면 저장이 안 된다 → 비었을 때 노란 칸 + "꼭 필요"
+  const required = k === 'name_ko';
+  const c = DEF[k] || required ? tone('product', f.id, k, f.p[k]) : input;
+  const tag = required ? (f.p[k].trim() ? null : <span className={cx("text-xs font-semibold text-amber-800")}>꼭 필요</span>)
+    : DEF[k] && !DEF[k].optional ? <Tag entity="product" id={f.id} k={k} value={f.p[k]} /> : null;
+  return (
+    <Row label={label} full={full} tag={tag}>
+      {area
+        ? <textarea rows={2} className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
+        : <input className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />}
+    </Row>
+  );
+}
+function PSelect({ k, label, options }: { k: keyof Form['p']; label: string; options: string[] }) {
+  const { f, setP } = useCtx();
+  const tone = useTone();
+  return (
+    <Row label={label} tag={<Tag entity="product" id={f.id} k={k} value={f.p[k]} />}>
+      <select className={cx(tone('product', f.id, k, f.p[k]))} value={f.p[k]} onChange={(e) => setP(k, e.target.value)}>
+        <option value="">고르기</option>{options.map((v) => <option key={v}>{v}</option>)}
+      </select>
+    </Row>
+  );
+}
+function ENum({ k, label, unit }: { k: keyof Form['exp']; label: string; unit?: string }) {
+  const { f, setE } = useCtx();
+  const tone = useTone();
+  const tracked = !!DEF[k] && !DEF[k].optional;
+  return (
+    <Row label={label} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={f.exp[k]} /> : null}>
+      <div className={cx("relative")}>
+        <input className={cx(`${tracked ? tone('product', f.id, k, f.exp[k]) : input} ${unit ? 'pr-12' : ''}`)} inputMode="decimal" value={f.exp[k]} onChange={(e) => setE(k, e.target.value)} />
+        {unit && <span className={cx("pointer-events-none absolute right-3 top-0 bottom-0 flex items-center text-sm text-slate-400")}>{unit}</span>}
+      </div>
+    </Row>
+  );
+}
+/** 숫자 여러 칸 (포장 크기 · CTN 크기 등). k = 묶은 칸 이름(상태 기준) */
+function Multi({ label, k, cols, names, value, set, sep = '×', tracked = true }: { label: string; k: string; cols: string[]; names: string[]; value: Record<string, string>; set: (col: string, v: string) => void; sep?: string; tracked?: boolean }) {
+  const { f } = useCtx();
+  const tone = useTone();
+  const joined = cols.every((c) => value[c]?.trim()) ? cols.map((c) => value[c]).join('×') : '';
+  return (
+    <Row label={label} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={joined} /> : null}>
+      <div className={cx("flex items-center gap-2")}>
+        {cols.map((c, i) => <Fragment key={c}>{i > 0 && <span className={cx("text-slate-400")}>{i === 2 && sep !== '×' ? sep : '×'}</span>}
+          <input aria-label={names[i]} placeholder={names[i]} className={cx(tracked ? tone('product', f.id, k, value[c] ?? '') : input)} inputMode="decimal" value={value[c] ?? ''} onChange={(e) => set(c, e.target.value)} /></Fragment>)}
+      </div>
+    </Row>
+  );
+}
+
+export type LibraryItem = { id: string; name: string; usedBy: { code: string; name: string }[]; form: CompForm; hints: StatusHint };
+
+export function ProductForm({ initial, hints: initialHints, library = [], initialTab = 'basic', startWithUpload = false }: { initial: Form; hints: StatusHint; library?: LibraryItem[]; initialTab?: FormTab; startWithUpload?: boolean }) {
+  const [f, setF] = useState(initial);
+  const [hints, setHints] = useState(initialHints);
+  const [pick, setPick] = useState('');
+  const others = (id: string) => library.find((l) => l.id === id)?.usedBy.filter((u) => u.code !== f.code) ?? [];
+  const available = library.filter((l) => !f.comps.some((c) => c.id === l.id));
+  const add_from_library = (id: string) => {
+    const l = library.find((x) => x.id === id); if (!l) return;
+    setF((x) => ({ ...x, comps: [...x.comps.filter((c) => c.name.trim() || c.amount.trim() || !c.isNew), { ...l.form }] }));
+    setHints((h) => ({ ...h, ...l.hints }));
+    setPick('');
+  };
+  const [tab, setTab] = useState<TabKey>(initialTab);
+  const [closed, setClosed] = useState<string[]>([]);   // 접은 구성품 (처음엔 모두 펼침)
+  const [upload, setUpload] = useState(startWithUpload);   // 새 등록은 자료 올리기 팝업부터
+  const [sources, setSources] = useState<string[]>([]);   // 읽은 자료 이름
+  const [errors, setErrors] = useState<string[]>([]);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const saved_draft = useFormDraft(initial.isNew ? 'new' : initial.code, initial, f, sources);
+  const saved_at = saved_draft.draft ? new Date(saved_draft.draft.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+
+  const tracked = useMemo(() => tracked_fields(f), [f]);
+  const empty_by_tab = useMemo(() => {
+    const m: Record<TabKey, number> = { basic: 0, comps: 0, nutrition: 0, label: 0, export: 0 };
+    for (const t of tracked) {
+      const a = f.answers[status_key(t.entity, t.id, t.def.key)];
+      if (t.value === '' && a !== 'not_applicable' && !t.def.optional) m[tab_of(t.entity, t.def.key)]++;
+    }
+    for (const c of f.comps) if (NUTRIENT_KEYS.slice(0, 6).concat('protein_g').some((k) => c.nutrition[k] === '')) m.nutrition++;
+    return m;
+  }, [tracked, f]);
+
+  const empty_of_comp = (id: string) => tracked.filter((t) => t.entity === 'component' && t.id === id && t.value === '' && !t.def.optional && f.answers[status_key('component', id, t.def.key)] !== 'not_applicable').length;
+
+  const set_p = (k: keyof Form['p'], v: string) => setF((x) => ({ ...x, p: { ...x.p, [k]: v } }));
+  const set_e = (k: keyof Form['exp'], v: string) => setF((x) => ({ ...x, exp: { ...x.exp, [k]: v } }));
+  const set_c = (i: number, patch: Partial<CompForm>) => setF((x) => ({ ...x, comps: x.comps.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
+  const set_a = (key: string, a: Answer) => setF((x) => ({ ...x, answers: { ...x.answers, [key]: a } }));
+
+  /** 자료에서 읽은 값을 지금 화면에 채운다 (저장 전). 저장하면 '확인 필요' + 근거 메모 */
+  const fill = (changes: Change[], source: string) => {
+    setF((x) => {
+      const y: Form = structuredClone(x);
+      for (const c of changes) apply_change(y, c, `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
+      return y;
+    });
+    setSources((s) => (s.includes(source) ? s : [...s, source]));
+  };
+
+  const nutrition_preview = useMemo(() => {
+    const items: ProductComponent[] = f.comps.filter((c) => Number(c.amount) > 0).map((c, i) => ({
+      component: { id: c.id, name: c.name, unit_weight_g: c.unit_weight_g ? Number(c.unit_weight_g) : null } as ProductComponent['component'],
+      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : Number(c.nutrition[k])])) as unknown as Nutrition,
+      amount: Number(c.amount), unit: c.unit, quantity: Number(c.quantity) || 1, sort_order: i,
+    }));
+    return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
+  }, [f.comps, f.p.servings_per_pack]);
+
+  const submit = () => start(async () => {
+    setErrors([]);
+    const r = await save_product(f);
+    if (!r.ok) { setErrors(r.errors); setTab('basic'); return; }
+    saved_draft.clear();
+    router.push(`/products/${r.code}`);
+    router.refresh();
+  });
+
+  const tone = (entity: Ent, id: string, k: string, value: string) =>
+    `${bare} ${!value.trim() || value === '미확인' ? TONE.empty : f.aiNotes?.[status_key(entity, id, k)] ? TONE.read : TONE.plain}`;
+  const set_pack = (i: number, patch: Partial<Form['packaging'][number]>) => setF((y) => ({ ...y, packaging: y.packaging.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
+
+  return (
+    <FormCtx.Provider value={{ f, hints, setA: set_a, setP: set_p, setE: set_e }}>
+      <div className={cx("-mt-2 mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-500")}>
+        {sources.length > 0 && <span>읽은 자료 {sources.length}개</span>}
+        {sources.map((s) => <span key={s} className={cx("rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600")}>{s}</span>)}
+        <button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>+ 자료 {sources.length ? '더 ' : ''}올리기</button>
+      </div>
+      {saved_draft.draft && (
+        <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
+          <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
+          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF(d.form); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
+          <button type="button" className={cx(ui.btnSmallSecondary)} onClick={saved_draft.discard}>지우고 새로 쓰기</button>
+        </div>
+      )}
+      {upload && <ReadMaterialsModal target={{ form: f }} onPicked={fill} onClose={() => setUpload(false)} onSkip={startWithUpload && sources.length === 0 ? () => setUpload(false) : undefined} />}
+
+      <TabBar className="mt-2" tabs={TABS.map(([k, label]) => ({ key: k, label, count: empty_by_tab[k] > 0 ? `빈 칸 ${empty_by_tab[k]}` : '다 채움' }))} value={tab} onChange={setTab} />
+
+      <div className={cx("mt-4 rounded-lg bg-white px-5 py-4 ring-1 ring-slate-200")}>
+        {tab === 'basic' && (
+          <>
+            <div className={cx(G2)}>
+              <PText k="name_ko" label="제품명" />
+              <PText k="name_en" label="영문 제품명" />
+              <Row label="총 내용량" tag={<Tag entity="product" id={f.id} k="net_content_value" value={f.p.net_content_value} />}>
+                <div className={cx("flex gap-2")}>
+                  <input className={cx(tone('product', f.id, 'net_content_value', f.p.net_content_value))} inputMode="decimal" value={f.p.net_content_value} onChange={(e) => set_p('net_content_value', e.target.value)} />
+                  <select className={cx(unit_sel)} value={f.p.net_content_unit} onChange={(e) => set_p('net_content_unit', e.target.value)}>
+                    {['g', 'kg', 'mL', 'L'].map((u) => <option key={u}>{u}</option>)}
+                  </select>
+                </div>
+              </Row>
+              <PSelect k="storage_condition" label="보관 조건" options={['상온', '냉장', '냉동']} />
+              <PSelect k="date_type" label="기한 종류" options={['소비기한', '품질유지기한']} />
+              <PText k="date_period" label="기한" />
+              <PText k="manufacturer_name" label="완제품 제조원" />
+              <PText k="finished_country" label="완제품 제조국" />
+            </div>
+            <Optional names={['내용량 비고', '1회 제공량', '한 봉 몇 회']}>
+              <PText k="net_content_note" label="내용량 비고" />
+              <PText k="serving_desc" label="1회 제공량" />
+              <PText k="servings_per_pack" label="한 봉 몇 회" />
+            </Optional>
+          </>
+        )}
+
+        {tab === 'comps' && (
+          <div>
+            <div className={cx("mb-3 flex flex-wrap items-center justify-between gap-3")}>
+              <div className={cx("flex flex-wrap items-center gap-2")}>
+                <button className={cx(ui.btnSecondary)} onClick={() => { const c = new_comp(); setF((x) => ({ ...x, comps: [...x.comps, c] })); setClosed((s) => s.filter((x) => x !== c.id)); }}>+ 새 구성품</button>
+                {available.length > 0 && (
+                  <select value={pick} onChange={(e) => add_from_library(e.target.value)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700")}>
+                    <option value="">기존 구성품 불러오기 ▾</option>
+                    {available.map((l) => <option key={l.id} value={l.id}>{l.name}{l.usedBy.length ? ` (${l.usedBy.map((u) => u.name).join(', ')})` : ''}</option>)}
+                  </select>
+                )}
+              </div>
+              {f.comps.length > 1 && (
+                <button type="button" className={cx("text-sm font-semibold text-primary")} onClick={() => setClosed(closed.length === f.comps.length ? [] : f.comps.map((c) => c.id))}>
+                  {closed.length === f.comps.length ? '모두 펼치기' : '모두 접기'}
+                </button>
+              )}
+            </div>
+            <div className={cx("space-y-3")}>
+            {f.comps.map((c, i) => {
+              const is_open = !closed.includes(c.id);
+              const left = empty_of_comp(c.id);
+              const ct = (k: string, v: string) => tone('component', c.id, k, v);
+              const tag = (k: string, v: string) => <Tag entity="component" id={c.id} k={k} value={v} />;
+              return (
+              <div key={c.id} className={cx("rounded-md ring-1 ring-slate-200")}>
+                <div className={cx(`flex items-center justify-between gap-3 px-4 py-2.5 ${is_open ? 'border-b border-slate-200 bg-slate-50' : ''}`)}>
+                  <button type="button" aria-expanded={is_open} onClick={() => setClosed((s) => (is_open ? [...s, c.id] : s.filter((x) => x !== c.id)))} className={cx("flex min-w-0 flex-1 items-center gap-3 text-left text-sm")}>
+                    <span className={cx("w-4 flex-none text-base leading-none text-slate-600")}>{is_open ? '▾' : '▸'}</span>
+                    <b>{c.name || `구성품 ${i + 1}`}</b>
+                    <span className={cx("text-slate-500")}>{c.amount ? `${c.amount} ${c.unit} × ${c.quantity || 1}` : '양 미입력'}</span>
+                    {left > 0 ? <span className={cx("text-xs text-amber-700")}>빈 칸 {left}</span> : <span className={cx("text-xs text-slate-400")}>다 채움</span>}
+                  </button>
+                  {f.comps.length > 1 && <button type="button" className={cx("text-xs text-slate-500 hover:text-rose-600")} onClick={() => setF((x) => ({ ...x, comps: x.comps.filter((_, j) => j !== i) }))}>빼기</button>}
+                </div>
+                {is_open && (
+                <div className={cx("px-4 py-4")}>
+                {others(c.id).length > 0 && (
+                  <p className={cx("mb-3 text-xs text-amber-700")}>{others(c.id).map((u) => u.name).join(', ')}에도 쓰는 구성품이에요. 여기서 고치면 같이 바뀌어요. (양 · 봉 수는 제품마다 따로)</p>
+                )}
+                <div className={cx(G2)}>
+                  <Row label="구성품 이름"><input className={cx(c.name.trim() ? input : `${bare} ${TONE.empty}`)} value={c.name} placeholder="예: 조랭이떡" onChange={(e) => set_c(i, { name: e.target.value })} /></Row>
+                  <Row label="한 봉 양 · 봉 수">
+                    <div className={cx("flex items-center gap-2")}>
+                      <input className={cx(`${(c.amount.trim() ? input : `${bare} ${TONE.empty}`).replace('w-full ', '')} min-w-0 flex-1`)} inputMode="decimal" value={c.amount} aria-label="한 봉 양" onChange={(e) => set_c(i, { amount: e.target.value })} />
+                      <select className={cx(unit_sel)} value={c.unit} onChange={(e) => set_c(i, { unit: e.target.value as 'g' | 'mL' })}><option>g</option><option>mL</option></select>
+                      <span className={cx("text-slate-400")}>×</span>
+                      <input className={cx(`${input.replace('w-full ', '')} w-16 flex-none`)} inputMode="numeric" value={c.quantity} aria-label="봉 수" onChange={(e) => set_c(i, { quantity: e.target.value })} />
+                    </div>
+                  </Row>
+                  <Row label="식품유형" tag={tag('food_type_kr', c.food_type_kr)}><input className={cx(ct('food_type_kr', c.food_type_kr))} value={c.food_type_kr} placeholder="예: 떡류" onChange={(e) => set_c(i, { food_type_kr: e.target.value })} /></Row>
+                  <Row label="품목보고번호" tag={tag('report_no', c.report_no)}><input className={cx(ct('report_no', c.report_no))} value={c.report_no} placeholder="예: 2023012345-001" onChange={(e) => set_c(i, { report_no: e.target.value })} /></Row>
+                  {c.unit === 'mL' && (
+                    <Row label="한 포 실중량 (g)" tag={tag('unit_weight_g', c.unit_weight_g)}><input className={cx(ct('unit_weight_g', c.unit_weight_g))} inputMode="decimal" value={c.unit_weight_g} onChange={(e) => set_c(i, { unit_weight_g: e.target.value })} /></Row>
+                  )}
+                  <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
+                    <textarea rows={3} className={cx(`${ct('ingredients', c.ingredients)}`)} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n  - 하위 원료는 앞에 칸 띄우기\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
+                  </Row>
+                  <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>
+                    <div className={cx("flex gap-2")}>
+                      <select className={cx(`${ct('animal_ingredient', c.animal_ingredient)} ${c.animal_ingredient === '있음' ? 'w-24 flex-none' : ''}`)} value={c.animal_ingredient} onChange={(e) => set_c(i, { animal_ingredient: e.target.value as CompForm['animal_ingredient'] })}>
+                        <option value="미확인">고르기</option><option>없음</option><option>있음</option>
+                      </select>
+                      {c.animal_ingredient === '있음' && <input className={cx(input)} value={c.animal_ingredient_detail} placeholder="예: 우유(유청분말)" onChange={(e) => set_c(i, { animal_ingredient_detail: e.target.value })} />}
+                    </div>
+                  </Row>
+                  <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}><input className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} /></Row>
+                </div>
+                <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>
+                  <Row label="구성품 제조원"><input className={cx(input)} value={c.manufacturer_name} onChange={(e) => set_c(i, { manufacturer_name: e.target.value })} /></Row>
+                  <Row label="라벨에 제조원 표시">
+                    <select className={cx(input)} value={c.manufacturer_public} onChange={(e) => set_c(i, { manufacturer_public: e.target.value as CompForm['manufacturer_public'] })}>
+                      <option value="">모름</option><option value="yes">표시함</option><option value="no">표시 안 함 (내부만)</option>
+                    </select>
+                  </Row>
+                </Optional>
+                </div>
+                )}
+              </div>
+              );
+            })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'nutrition' && (
+          <div>
+            <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체는 100mL)당 값을 넣으면 제품 전체 값은 자동으로 합산돼요.</p>
+            <div className={cx("overflow-x-auto")}>
+              <table className={cx("w-full min-w-[640px] text-sm")}>
+                <thead>
+                  <tr className={cx("text-left text-slate-500")}>
+                    <th className={cx("py-2 pr-3 font-medium")}>성분</th>
+                    {f.comps.map((c) => <th key={c.id} className={cx("px-2 py-2 font-medium")}>{c.name || '구성품'} <span className={cx("font-normal")}>({c.unit === 'mL' ? '100mL' : '100g'}당)</span></th>)}
+                    <th className={cx("whitespace-nowrap px-2 py-2 font-medium text-primary")}>제품 전체</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {NUTRIENT_KEYS.map((k) => (
+                    <tr key={k} className={cx("border-t border-slate-100")}>
+                      <td className={cx("whitespace-nowrap py-1.5 pr-3 text-slate-600")}>{NUT_LABEL[k]}</td>
+                      {f.comps.map((c, i) => (
+                        <td key={c.id} className={cx("px-2 py-1.5")}>
+                          <input className={cx(`${c.nutrition[k] === '' ? `${bare} ${TONE.empty}` : input} py-1.5`)} inputMode="decimal" value={c.nutrition[k]} onChange={(e) => set_c(i, { nutrition: { ...c.nutrition, [k]: e.target.value } })} />
+                        </td>
+                      ))}
+                      <td className={cx("px-2 py-1.5 font-semibold")}>{nutrition_preview.total[k] == null ? '—' : Math.round(nutrition_preview.total[k]! * 100) / 100}</td>
+                    </tr>
+                  ))}
+                  <tr className={cx("border-t border-slate-200")}>
+                    <td className={cx("py-3 pr-3 align-top text-slate-600")}>영양성분 자료</td>
+                    {f.comps.map((c, i) => (
+                      <td key={c.id} className={cx("px-2 py-3 align-top")}>
+                        <input className={cx(`${tone('component', c.id, 'nutrition_source', c.nutrition_source)} py-1.5`)} value={c.nutrition_source} placeholder="예: 성적서 번호 · 날짜" onChange={(e) => set_c(i, { nutrition_source: e.target.value })} />
+                        <div className={cx("mt-1")}><Tag entity="component" id={c.id} k="nutrition_source" value={c.nutrition_source} /></div>
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {nutrition_preview.heldReasons.length > 0 && <p className={cx("mt-3 text-xs text-amber-700")}>100g당 값은 보류돼요: {nutrition_preview.heldReasons.join(' / ')}</p>}
+          </div>
+        )}
+
+        {tab === 'label' && (
+          <>
+            <div className={cx(G2)}>
+              <PText k="gtin" label="바코드" />
+              <Row label="할랄 인증" tag={<Tag entity="product" id={f.id} k="halal" value={f.p.halal} />}>
+                <select className={cx(tone('product', f.id, 'halal', f.p.halal))} value={f.p.halal} onChange={(e) => set_p('halal', e.target.value)}>
+                  <option value="미확인">고르기</option><option>없음</option><option>있음</option>
+                </select>
+              </Row>
+              <PText k="storage_text" label="보관 방법" />
+              <PText k="cooking_en" label="조리방법" area />
+              <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+              <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+            </div>
+            <Optional names={['주의 문구', '강조 표시', '외박스 라벨 면적', '포장 재질', `기존 라벨 문구 ${f.labels.length}개`]}>
+              <PText k="caution_en" label="주의 문구" area />
+              <PText k="claims" label="강조 표시 · 인증 마크" />
+              <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
+              <div className={cx("lg:col-span-2")}>
+                <div className={cx("mb-1 text-sm font-medium text-slate-700")}>포장 재질</div>
+                {f.packaging.map((x, i) => (
+                  <div key={i} className={cx("mb-2 grid grid-cols-[1fr_1fr_10rem_auto] gap-2")}>
+                    <input className={cx(input)} placeholder="부위 (예: 용기)" value={x.part} onChange={(e) => set_pack(i, { part: e.target.value })} />
+                    <input className={cx(input)} placeholder="재질 (예: PP)" value={x.material} onChange={(e) => set_pack(i, { material: e.target.value })} />
+                    <select className={cx(input)} value={x.separable} onChange={(e) => set_pack(i, { separable: e.target.value as '' })}>
+                      <option value="">개봉 시 분리</option><option>분리됨</option><option>붙어 있음</option>
+                    </select>
+                    <button className={cx("px-2 text-sm text-slate-400 hover:text-rose-600")} onClick={() => setF((y) => ({ ...y, packaging: y.packaging.filter((_, j) => j !== i) }))}>빼기</button>
+                  </div>
+                ))}
+                <button className={cx("text-sm text-primary")} onClick={() => setF((y) => ({ ...y, packaging: [...y.packaging, { part: '', material: '', separable: '' }] }))}>+ 부위 추가</button>
+              </div>
+              <div className={cx("lg:col-span-2")}>
+                <div className={cx("mb-1 text-sm font-medium text-slate-700")}>기존 라벨 문구</div>
+                <p className={cx("mb-2 text-xs text-slate-500")}>이미 만든 라벨(영어 · 중국어 등)의 문구를 항목별로 그대로 붙여 넣어 주세요. 라벨 탭이 번역 · 비교에 써요. 제조원 · 수출자 · 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠져요.</p>
+                {f.labels.map((x, i) => {
+                  const set_l = (patch: Partial<Form['labels'][number]>) => setF((y) => ({ ...y, labels: y.labels.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
+                  return (
+                    <div key={i} className={cx("mb-2 grid grid-cols-[7rem_7rem_9rem_1fr_9rem_auto] gap-2")}>
+                      <input className={cx(input)} placeholder="언어 (예: 영어)" value={x.language} onChange={(e) => set_l({ language: e.target.value })} />
+                      <select className={cx(input)} value={x.pack_level} onChange={(e) => set_l({ pack_level: e.target.value as LabelPackLevel })}>
+                        {Object.entries(LABEL_PACK_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                      <select className={cx(input)} value={x.item_key} onChange={(e) => set_l({ item_key: e.target.value as LabelItemKey })}>
+                        {Object.entries(LABEL_ITEMS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                      <textarea rows={1} className={cx(input)} placeholder="라벨 원문" value={x.text} onChange={(e) => set_l({ text: e.target.value })} />
+                      <input className={cx(input)} placeholder="출처 (예: 테스트용 영문 라벨)" value={x.source} onChange={(e) => set_l({ source: e.target.value })} />
+                      <button className={cx("px-2 text-sm text-slate-400 hover:text-rose-600")} onClick={() => setF((y) => ({ ...y, labels: y.labels.filter((_, j) => j !== i) }))}>빼기</button>
+                    </div>
+                  );
+                })}
+                <button className={cx("text-sm text-primary")} onClick={() => setF((y) => ({ ...y, labels: [...y.labels, { language: y.labels.at(-1)?.language ?? '영어', pack_level: 'unit', item_key: 'product_name', text: '', source: y.labels.at(-1)?.source ?? '' }] }))}>+ 문구 추가</button>
+              </div>
+            </Optional>
+          </>
+        )}
+
+        {tab === 'export' && (
+          <>
+            <div className={cx(G2)}>
+              <Row label="HS 6자리" tag={<Tag entity="product" id={f.id} k="hs6" value={f.exp.hs6} />}>
+                <input className={cx(tone('product', f.id, 'hs6', f.exp.hs6))} inputMode="numeric" maxLength={6} value={f.exp.hs6} placeholder="예: 190190" onChange={(e) => set_e('hs6', e.target.value)} />
+              </Row>
+              <Row label="HSK 10자리" tag={<Tag entity="product" id={f.id} k="hsk10" value={f.exp.hsk10} />}>
+                <input className={cx(tone('product', f.id, 'hsk10', f.exp.hsk10))} inputMode="numeric" maxLength={14} value={f.exp.hsk10} placeholder="예: 1902.30-1000" onChange={(e) => set_e('hsk10', e.target.value)} />
+              </Row>
+              <Row label="단가 (내부만)" tag={<Tag entity="product" id={f.id} k="unit_price" value={f.exp.unit_price} />}>
+                <div className={cx("flex gap-2")}>
+                  <input className={cx(tone('product', f.id, 'unit_price', f.exp.unit_price))} inputMode="decimal" value={f.exp.unit_price} onChange={(e) => set_e('unit_price', e.target.value)} />
+                  <select className={cx(unit_sel)} value={f.exp.currency} onChange={(e) => set_e('currency', e.target.value)}>
+                    <option value="">통화</option>{['USD', 'EUR', 'SGD', 'KRW'].map((v) => <option key={v}>{v}</option>)}
+                  </select>
+                </div>
+              </Row>
+              <ENum k="units_per_ctn" label="입수 (1 CTN)" unit="개" />
+              <ENum k="unit_gross_g" label="1개당 총중량" unit="g" />
+              <ENum k="ctn_net_kg" label="CTN 순중량" unit="kg" />
+              <ENum k="ctn_gross_kg" label="CTN 총중량" unit="kg" />
+              <Multi label="CTN 크기 (cm)" k="ctn_size" cols={['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm']} names={['가로', '세로', '높이']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} />
+            </div>
+            <Optional names={['팔레트 크기 · 단수', '팔레트 적재']}>
+              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_layers']} names={['가로', '세로', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
+              <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
+            </Optional>
+          </>
+        )}
+      </div>
+
+      {errors.length > 0 && (
+        <ul className={cx("mt-4 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700")}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+      )}
+      <div className={cx("mt-4 flex items-center justify-end gap-3")}>
+        <span className={cx("text-xs text-slate-500")}>비어 있어도 저장할 수 있어요.</span>
+        <button onClick={submit} disabled={pending} className={cx("rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60")}>
+          {pending ? '저장 중…' : '저장하고 상세 보기'}
+        </button>
+      </div>
+    </FormCtx.Provider>
+  );
+}
