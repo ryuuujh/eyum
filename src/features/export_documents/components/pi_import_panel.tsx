@@ -4,8 +4,9 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { split_address } from "../address";
-import { grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_ctn, pi_is_box, pi_unit_price, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
+import { usd_price } from "../calc";
 import s from "../cipl.module.css";
 
 const PI_FIELDS: [string, string][] = [
@@ -21,9 +22,12 @@ export function set_path(o: object, path: string, v: string) {
 }
 
 type Row = { path: string; label: string; old_value: string; new_value: string; on: boolean };
-type ProdRow = PiItem & { code: string; ctn: number; unit_price: number | null; on: boolean };
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; ai: "" | "ok" };
-export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number; price: number | null }[] };
+type ProdRow = PiItem & { code: string; on: boolean };
+// currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; ask_currency: boolean; ai: "" | "ok" };
+// ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
+export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; price: number | null }[] };
+const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
 
 type Props = {
   country: CountryCode; products: SourceProduct[]; doc: CiplDoc;
@@ -66,17 +70,14 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       const new_value = get_path(read, path), old_value = get_path(doc, path);
       return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value };
     }).filter((r) => r.path !== "buyer.state" || r.new_value);
-    const prods = x.items.map((it) => {
-      const code = match_product(it.name, products);
-      const p = products.find((x) => x.code === code);
-      return { ...it, code, ctn: pi_ctn(it, p), unit_price: pi_unit_price(it, p), on: !!code };
-    });
+    const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);
     if (!rows.some((r) => r.new_value) && !prods.length) {
       onMessage("PI 내용을 찾지 못했어요.", "Buyer·Payment·Description 같은 칸 이름이 있는 PI 양식인지 확인해 주세요.");
       return;
     }
-    set_review({ file: name, doc: x.doc, rows, prods, ai });
+    // 통화를 못 찾은 줄이 있으면 확인 창에서 통화를 고르게 한다 (고른 뒤에도 다시 바꿀 수 있게 처음 상태로 정함)
+    set_review({ file: name, doc: x.doc, rows, prods, currency: x.currency, ask_currency: prods.some((r) => !r.currency) && !x.currency, ai });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -84,24 +85,24 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     onMessage("파일을 읽지 못했어요.", e instanceof Error ? e.message : String(e));
   });
 
+  // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
+  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency) : [];
+
   function apply() {
     if (!review) return;
     onApply({
       file: review.file,
       fields: review.rows.filter((r) => r.on).map((r) => [r.path, r.new_value]),
-      items: review.prods.filter((r) => r.on && r.code).map((r) => ({ code: r.code, ctn: r.ctn, price: r.unit_price })),
+      items: totals.map((x) => ({ code: x.code, ctn: x.ctn || null, price: x.price })),
     });
     set_review(null);
   }
 
   const set_prod = (i: number, code: string) => set_review((rv) => rv && {
-    ...rv, prods: rv.prods.map((r, j) => {
-      if (j !== i) return r;
-      const p = products.find((x) => x.code === code);
-      return { ...r, code, on: !!code, ctn: pi_ctn(r, p), unit_price: pi_unit_price(r, p) };
-    }),
+    ...rv, prods: rv.prods.map((r, j) => (j === i ? { ...r, code, on: !!code } : r)),
   });
-  const count = review ? review.rows.filter((r) => r.on).length + review.prods.filter((r) => r.on && r.code).length : 0;
+  const unknown_currency = review?.ask_currency ?? false;
+  const count = review ? review.rows.filter((r) => r.on).length + totals.length : 0;
   const missing = review ? review.rows.filter((r) => !r.new_value).length : 0;
 
   return (
@@ -151,37 +152,59 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
           </table>
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>품목</h3>
           {review.prods.length ? (
-            <table className={s.dialog_table}>
-              <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "28%" }}>우리 제품</th><th>수량</th><th>박스</th><th>CI 단가 (개당 USD)</th></tr></thead>
-              <tbody>
-                {review.prods.map((r, i) => (
-                  <tr key={i}>
-                    <td><input type="checkbox" aria-label={`${r.name} 채우기`} checked={r.on && !!r.code} disabled={!r.code}
-                      onChange={(e) => set_review((rv) => rv && { ...rv, prods: rv.prods.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} /></td>
-                    <td>{r.name}</td>
-                    <td>
-                      <select className={s.select} value={r.code} onChange={(e) => set_prod(i, e.target.value)} aria-label={`${r.name}에 연결할 제품`}>
-                        <option value="">- 제품 선택 -</option>
-                        {products.map((p) => <option key={p.code} value={p.code}>{p.name_ko}</option>)}
-                      </select>
-                      {!r.code && <div className={s.sub_name_fail}>고른 제품에 없으면 제품 관리 탭에서 먼저 선택하세요</div>}
-                    </td>
-                    <td>{r.qty.toLocaleString("en-US")} {r.unit}</td>
-                    <td>{r.code ? <b>{r.ctn}</b> : "—"}</td>
-                    <td>
-                      {r.unit_price != null ? <b>${r.unit_price.toFixed(2)}</b> : "—"}
-                      {pi_is_box(r) && r.price > 0 && (
-                        <div className={r.unit_price != null ? s.sub_name : s.sub_name_fail}>
-                          {r.unit_price != null ? `PI 박스당 $${r.price.toFixed(2)} ÷ 입수` : `PI 박스당 $${r.price.toFixed(2)} · 입수 미등록이라 단가는 채우지 않아요`}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <>
+              <table className={s.dialog_table}>
+                <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "30%" }}>우리 제품</th><th>PI 수량</th><th>PI 단가</th></tr></thead>
+                <tbody>
+                  {review.prods.map((r, i) => {
+                    const cur = r.currency ?? review.currency;
+                    return (
+                      <tr key={i}>
+                        <td><input type="checkbox" aria-label={`${r.name} 채우기`} checked={r.on && !!r.code} disabled={!r.code}
+                          onChange={(e) => set_review((rv) => rv && { ...rv, prods: rv.prods.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} /></td>
+                        <td>{r.name}</td>
+                        <td>
+                          <select className={s.select} value={r.code} onChange={(e) => set_prod(i, e.target.value)} aria-label={`${r.name}에 연결할 제품`}>
+                            <option value="">- 제품 선택 -</option>
+                            {products.map((p) => <option key={p.code} value={p.code}>{p.name_ko}</option>)}
+                          </select>
+                          {!r.code && <div className={s.sub_name_fail}>고른 제품에 없으면 제품 관리 탭에서 먼저 선택하세요</div>}
+                        </td>
+                        <td>{r.qty.toLocaleString("en-US")} {r.unit}</td>
+                        <td>{r.price ? `${r.price.toLocaleString("en-US")} ${cur ?? "(통화 모름)"}` : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {unknown_currency && (
+                <div className={s.field} style={{ marginTop: 10, maxWidth: 360 }}>
+                  <label htmlFor="pi_currency">PI 단가 통화 <span className={s.muted}>· 파일에서 찾지 못했어요. 고르기 전에는 단가를 채우지 않아요</span></label>
+                  <select id="pi_currency" className={s.select} value={review.currency ?? ""} onChange={(e) => set_review((rv) => rv && { ...rv, currency: e.target.value || null })}>
+                    <option value="">모름 (단가 채우지 않음)</option>
+                    {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              )}
+              <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI에 들어갈 값 <span className={s.muted}>· 고른 줄을 제품별로 합쳐요</span></h3>
+              {totals.length ? (
+                <table className={s.dialog_table}>
+                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 USD)</th><th>확인할 점</th></tr></thead>
+                  <tbody>
+                    {totals.map((x) => (
+                      <tr key={x.code}>
+                        <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
+                        <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "채우지 않음"}</td>
+                        <td>{x.price != null ? <b>{usd_price(x.price)}</b> : "채우지 않음"}</td>
+                        <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : <p className={s.muted}>고른 품목이 없어요.</p>}
+            </>
           ) : <p className={s.muted}>품목 표를 찾지 못했어요. Description·Quantity 머리글이 있는 표인지 확인해 주세요.</p>}
-          <p className={s.muted} style={{ marginTop: 10 }}>박스 수는 PI 수량 ÷ 박스당 입수(제품 관리)로 계산해요. 선박명·출항일·PL 번호는 PI에 없어서 직접 입력해 주세요.</p>
+          <p className={s.muted} style={{ marginTop: 10 }}>박스 수는 PI 수량 ÷ 박스당 입수(제품 관리)로 계산해요. &quot;채우지 않음&quot;인 값은 지금 화면 값을 그대로 둬요. 선박명·출항일·PL 번호는 PI에 없어서 직접 입력해 주세요.</p>
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>
               {review.ai === "ok"

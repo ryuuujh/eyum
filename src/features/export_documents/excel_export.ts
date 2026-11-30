@@ -1,7 +1,7 @@
 // 혜윰 양식 그대로 CI 시트 + PL 시트 엑셀 (Claude, 11/30). HYEYUM_CI_PL.xlsx 기준 병합·테두리·Verdana·열 너비.
 // 금액·합계는 엑셀 수식이라 파일에서 단가를 고쳐도 다시 계산된다. 브라우저에서 만든다 (exceljs는 필요할 때 불러옴).
 import type { Border, CellRichTextValue, CellValue, Worksheet } from "exceljs";
-import type { DocData } from "./calc";
+import { is_cents, type DocData } from "./calc";
 
 const XV = { name: "Verdana", size: 10 };
 const THIN: Partial<Border> = { style: "thin" };
@@ -77,8 +77,8 @@ function build_ci(ws: Worksheet, d: DocData) {
     put(ws, "B" + r, x.desc, { v: "middle" });
     put(ws, "C" + r, x.unit, { h: "center", v: "middle" });
     put(ws, "D" + r, x.qty, { h: "center", v: "middle", fmt: FMT_INT });
-    put(ws, "E" + r, Number(x.price.toFixed(4)), { h: "center", v: "middle", fmt: FMT_USD });
-    put(ws, "F" + r, { formula: `E${r}*D${r}`, result: Number(x.amt.toFixed(2)) }, { h: "right", v: "middle", fmt: FMT_USD });
+    put(ws, "E" + r, Number(x.price.toFixed(4)), { h: "center", v: "middle", fmt: is_cents(x.price) ? FMT_USD : FMT_USD.replaceAll("0.00", "0.0000") });
+    put(ws, "F" + r, { formula: `ROUND(E${r}*D${r},2)`, result: Number(x.amt.toFixed(2)) }, { h: "right", v: "middle", fmt: FMT_USD });
     for (let c = 1; c <= 6; c++) box(ws, r, c, r, c);
     r++;
   });
@@ -162,8 +162,8 @@ function build_pl(ws: Worksheet, d: DocData) {
     put(ws, "G" + r, x.box === "" ? "-" : x.box, { h: "center", v: "middle", fmt: FMT_INT });
     if (!x.acc) product_rows.push(r);
     put(ws, "H" + r, x.acc ? x.pack : { formula: `F${r}*G${r}`, result: x.pack }, { h: "center", v: "middle", fmt: FMT_INT });
-    put(ws, "I" + r, Number(x.nw.toFixed(3)), { h: "center", v: "middle", fmt: FMT_2 });
-    put(ws, "J" + r, Number(x.gw.toFixed(3)), { h: "center", v: "middle", fmt: FMT_2 });
+    put(ws, "I" + r, Number(x.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
+    put(ws, "J" + r, Number(x.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
     ([[1, 1], [2, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10]] as const).forEach(([c1, c2]) => box(ws, r, c1, r, c2));
     ws.getRow(r).height = 20.5;
     r++;
@@ -175,7 +175,7 @@ function build_pl(ws: Worksheet, d: DocData) {
   put(ws, "B" + r, "TOTAL", { font: { bold: true }, v: "middle" });
   const has_rows = last >= first;
   ([["G", "box", FMT_INT], ["I", "nw", FMT_2], ["J", "gw", FMT_2]] as const).forEach(([c, k, f]) =>
-    put(ws, c + r, { formula: has_rows ? `SUM(${c}${first}:${c}${last})` : "0", result: Number(sum(k).toFixed(3)) }, { font: { bold: true }, h: "center", v: "middle", fmt: f }));
+    put(ws, c + r, { formula: has_rows ? `SUM(${c}${first}:${c}${last})` : "0", result: Number(sum(k).toFixed(2)) }, { font: { bold: true }, h: "center", v: "middle", fmt: f }));
   put(ws, "H" + r, { formula: product_rows.length ? `SUM(${product_rows.map((x) => "H" + x).join(",")})` : "0", result: pack_sum },
     { font: { bold: true }, h: "center", v: "middle", fmt: FMT_INT });
   box(ws, r, 7, r, 10, "t");

@@ -38,10 +38,10 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
                 <td className={s.num}>{l.p.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                 <td className={s.num}>{l.qty.toLocaleString("en-US")}</td>
                 <td className={s.num}>
-                  <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
+                  <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price_pending ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
                   <ForeignPrice x={l.p} />
                 </td>
-                <td className={s.num}>$ {n2(l.amt)}</td>
+                <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : `$ ${n2(l.amt)}`}</td>
                 <td className={s.num}>{n2(l.nw)} kg</td>
                 <td className={s.num}>{n2(l.gw)} kg</td>
               </tr>
@@ -57,9 +57,12 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
   );
 }
 
-type AccProps = { lines: AccessoryLine[]; doc: CiplDoc; available: boolean; update: Update };
+type AccProps = {
+  lines: AccessoryLine[]; doc: CiplDoc; available: boolean; update: Update;
+  ack: boolean; onAck: (v: boolean) => void; onRetry: () => void;
+};
 
-export function AccessoryCard({ lines, doc, available, update }: AccProps) {
+export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRetry }: AccProps) {
   const set = (l: AccessoryLine, patch: Partial<AccessoryEntry>, what: string) => update((d) => {
     d.accessories[l.a.option_id] = { ...l.entry, case_no: l.case_no, ...patch };
   }, `부속물품 수정: ${accessory_label(l.a)} ${what}`);
@@ -70,7 +73,18 @@ export function AccessoryCard({ lines, doc, available, update }: AccProps) {
     <section className={s.card}>
       <h2>부속물품 (박람회 카탈로그·판촉물)</h2>
       <p className={s.desc}>부속물품 탭에서 &quot;수출 선택&quot;한 물품이 나와요. 단가를 비우거나 0으로 두면 CI에 무상(F.O.C · No Commercial Value)으로 표기됩니다.</p>
-      {!available && <p className={s.alert_fail}>부속물품 정보를 불러오지 못했어요 (로컬 DB 연결 필요). 부속물품 없이 작성할 수 있어요.</p>}
+      {!available && (
+        <div className={s.alert_fail} role="alert">
+          <b>부속물품 정보를 불러오지 못했어요.</b> 수출 선택한 부속물품이 있어도 아래 표와 서류에 들어가지 않아요.
+          <div className={s.row} style={{ marginTop: 6 }}>
+            <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onRetry}>다시 불러오기</button>
+            <label className={s.row} style={{ gap: 6 }}>
+              <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} />
+              이번 서류는 부속물품 없이 작성할게요
+            </label>
+          </div>
+        </div>
+      )}
       {available && !lines.length && <p className={s.muted}>수출 선택한 부속물품이 없어요.</p>}
       {lines.length > 0 && (
         <>
@@ -97,7 +111,7 @@ export function AccessoryCard({ lines, doc, available, update }: AccProps) {
                       <NumField label={`${accessory_label(l.a)} 단가`} prefix="$" step="0.01" value={l.entry.price ?? default_usd_price(l.a)} onCommit={(v) => set(l, { price: v }, "단가")} />
                       <ForeignPrice x={l.a} />
                     </td>
-                    <td className={s.num}>{l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
+                    <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>USD 단가 입력 필요</span> : l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 순중량`} suffix="kg" step="0.01" value={l.entry.nw} onCommit={(v) => set(l, { nw: v }, "N.W")} /></td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 총중량`} suffix="kg" step="0.01" value={l.entry.gw} onCommit={(v) => set(l, { gw: v }, "G.W")} /></td>
                   </tr>

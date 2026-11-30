@@ -1,6 +1,6 @@
 // 혜윰 양식 CI / PL 미리보기 (Claude, 11/30). 칸 배치는 HYEYUM_CI_PL.xlsx와 같고, 엑셀 내보내기와 같은 DocData를 쓴다.
 import type { ReactNode } from "react";
-import { n2, usd, type DocData } from "../calc";
+import { n2, usd, usd_price, type DocData } from "../calc";
 import s from "../cipl.module.css";
 
 const lines = (v: string): ReactNode => v.split("\n").map((t, i) => <span key={i}>{i > 0 && <br />}{t}</span>);
@@ -31,7 +31,7 @@ export function CiPreview({ d }: { d: DocData }) {
         {d.ci.map((x, i) => (
           <tr key={i} className={s.it}>
             <td className={k("c", "b")}>{i + 1}</td><td>{x.desc}</td><td className={s.c}>{x.unit}</td>
-            <td className={s.c}>{x.qty.toLocaleString("en-US")}</td><td className={s.c}>{usd(x.price)}</td><td className={s.r}>{usd(x.amt)}</td>
+            <td className={s.c}>{x.qty.toLocaleString("en-US")}</td><td className={s.c}>{usd_price(x.price)}</td><td className={s.r}>{usd(x.amt)}</td>
           </tr>
         ))}
         <tr className={s.it}><td colSpan={5} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{usd(total)}</td></tr>
