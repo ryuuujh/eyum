@@ -1,0 +1,78 @@
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space_3) var(--space_6);
+  margin-block-start: var(--space_4);
+}
+
+.context_item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space_2);
+}
+
+.context_item > span {
+  color: var(--color_muted);
+  font-size: var(--text_label);
+  font-weight: 600;
+}
+
+.context_item select {
+  min-height: 2.75rem;
+  min-width: 10rem;
+  max-width: 100%;
+  padding: var(--space_2) var(--space_3);
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background-color: var(--color_surface);
+  color: var(--color_text);
+  cursor: pointer;
+}
+
+.context_item select:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.message {
+  margin-block-start: var(--space_5);
+  padding: var(--space_4);
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+}
+
+.message h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.selected {
+  background: var(--color_primary_tint);
+  border-color: var(--color_primary_border);
+}
+
+.selected strong {
+  display: block;
+  margin-block-start: var(--space_1);
+  font-size: 1.125rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space_3);
+  margin-block-start: var(--space_3);
+}
+
+.actions button {
+  min-height: 2.5rem;
+  padding: var(--space_2) var(--space_4);
+  border: 1px solid var(--color_primary);
+  border-radius: var(--radius_control);
+  background: var(--color_primary);
+  color: var(--color_surface);
+  cursor: pointer;
+}
