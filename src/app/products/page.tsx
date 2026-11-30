@@ -66,7 +66,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
                   <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)}
-                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지워요.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지워요.`, '다른 탭(규제 · 라벨 · 서류)에서 이 제품을 더는 고를 수 없어요.']} />
+                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지워요.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지워요.`, '다른 탭(규제 · 라벨 · 서류)에서 이 제품을 더는 고를 수 없어요.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />
                 </td>
               </tr>
             ))}

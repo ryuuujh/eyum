@@ -180,3 +180,8 @@
 - **채주현 PC:** `tsc --noEmit` 통과, `eslint .` 통과. (`npm run typecheck`의 `next typegen`은 기기에서 npm 주소에 못 닿아 실패 → tsc만 직접 실행)
 - **코드 확인:** 지적 3건 모두 실제 코드와 맞았음(extract.ts 칸 목록에 지금 값, excel.ts `=== false`만 가림, delete_product가 security invoker로 hs_classifications 삭제 + 그 표는 anon · authenticated 권한 회수).
 - **미검증:** build, 로컬 Supabase에서 저장 · 삭제가 그대로 되는지 화면 확인, 공유 DB 주소로 바꿨을 때 막힘 문구가 뜨는지, 외부 공유 엑셀 실제 파일 확인.
+
+## 2026-11-30 / 제품 삭제 권한 오류
+
+- **클라우드 PG 16 (팀 DB 아님, Supabase 기본 권한 흉내: public 표 · 함수 anon/authenticated에 부여 후 마이그레이션 적용, local_only 미적용):** 이전 함수로 anon `delete_product` → `permission denied for table hs_classifications` 재현. 새 마이그레이션 적용 후 anon으로 새 제품(구성품 1개 단독 + 1개 공유, product_export HS 연결, field_status) 삭제 → 제품 · 단독 구성품 · 수출 정보 · 확인 상태 0, 공유 구성품 · HS 기록 · 다른 제품은 그대로.
+- **채주현 PC 로컬 Supabase:** 20261130000100 적용(db reset 없음, anon·authenticated의 hs_classifications 삭제 권한은 원래 없음). tsc · eslint · build 통과. 화면에서 새 제품 등록 → 목록 → 삭제 → 새로고침 후 없음, 오류 0. DB 확인: 제품 · 단독 구성품 0줄, HS 기록 2줄 그대로.

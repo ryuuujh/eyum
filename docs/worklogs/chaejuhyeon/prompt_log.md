@@ -186,3 +186,9 @@
 - **② 반영:** `excel.ts` 외부 공유본은 라벨 표시 여부가 '표시함'일 때만 구성품 제조원 이름을 넣음(모름 · 표시 안 함이면 가림). `share.ts` 다른 탭 통로 external도 같은 기준.
 - **③ 반영:** `data.ts`에 `write_db()` — 로컬 Supabase(localhost)이고 운영 모드가 아닐 때만 쓰기 연결을 주고, 팀 공유 DB 주소면 `SharedDbWriteBlocked`로 막음(부속물품 화면과 같은 안전장치). 저장(`persist`) · 삭제(`remove_product`) · 수출 체크(`set_export_selected`) · 식품 HS 찾기(`hs_actions.ts`)가 이걸 씀. 저장은 막히면 화면에 이유를 보여 줌. 읽기는 그대로 `db()`.
 - **남은 점:** 로그인이 생기면 사용자 세션을 실은 연결 + RLS로 바꾸고, 로그인 사용자 권한으로 저장 · 삭제가 되는지 격리 DB에서 확인. 그때 delete_product의 HS 기록 정리를 권한 있는 함수로 옮길지 정하기.
+
+## 2026-11-30 / 제품 삭제 권한 오류 고치기
+
+- **요청(리뷰, 채채 전달):** 앱과 같은 권한의 테스트 DB에서 새 제품은 저장되는데, 삭제하면 `permission denied for table hs_classifications`가 나고 제품이 남음. 고친 뒤 로컬 Supabase 제품 화면에서 새 등록 → 삭제 → 목록에서 사라짐까지 확인.
+- **원인:** `delete_product`(20261128000200)가 `hs_classifications`의 식품 HS 기록을 직접 지웠는데, 그 표는 anon · authenticated 권한을 회수해 둠. 로컬은 local_only 권한 파일 때문에 되던 것.
+- **반영:** 새 마이그레이션 `supabase/migrations/20261130000100_delete_product_keep_hs.sql` — `delete_product`를 다시 정의해 HS 기록은 지우지 않음(부속물품 삭제와 같은 원칙: 확정 이력 보존). product_export가 지워지면 연결만 끊김(on delete set null). 권한을 넓히지 않음(security definer 안 씀). 목록 삭제 확인창에 "HS 확인 기록은 지우지 않고 남겨 둬요." 추가.
