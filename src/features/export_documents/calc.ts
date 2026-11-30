@@ -31,6 +31,7 @@ const foreign_price_note = (x: { unit_price: number | null; currency: string | n
 export type ProductLine = {
   p: SourceProduct; ctn: number; qty: number; price: number; amt: number; nw: number; gw: number; cbm: number; hs: string; desc: string;
   price_pending: boolean;   // 담당자가 단가를 안 넣었고 쓸 수 있는 USD 기본 단가도 없음 → 금액을 정할 수 없음 (서류 저장 막음)
+  pi_price_check: boolean;  // PI로 수량만 채우고 PI 단가는 반영하지 못함 → 단가 확인 전까지 저장 막음
 };
 
 export function product_desc(p: SourceProduct) {
@@ -49,7 +50,7 @@ export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductL
     const cbm = s?.l && s.w && s.h ? (s.l * s.w * s.h / 1e6) * ctn : 0;
     // 단가를 넣지 않았고 USD 기본 단가도 없으면 $0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
     const price_pending = entry?.price == null && default_usd_price(p) == null;
-    return { p, ctn, qty, price, amt: line_amount(qty, price), nw: kg2(ctn * num(p.ctn_net_kg)), gw: kg2(ctn * num(p.ctn_gross_kg)), cbm, hs: hs_of(p), desc: product_desc(p), price_pending };
+    return { p, ctn, qty, price, amt: line_amount(qty, price), nw: kg2(ctn * num(p.ctn_net_kg)), gw: kg2(ctn * num(p.ctn_gross_kg)), cbm, hs: hs_of(p), desc: product_desc(p), price_pending, pi_price_check: !!entry?.pi_price_check };
   });
 }
 
@@ -63,7 +64,7 @@ export function accessory_entry(doc: CiplDoc, a: SourceAccessory, first_case: nu
 export type AccessoryLine = {
   a: SourceAccessory; entry: AccessoryEntry; en: string; hs: string; qty: number; price: number; amt: number;
   nw: number; gw: number; box: number | ""; case_no: number;
-  price_pending: boolean;   // 위와 같음. 이때는 금액이 0이어도 무상(F.O.C)이 아니다
+  price_pending: boolean;   // 단가를 안 넣었고 USD 기본 단가도 없음. 무상(F.O.C)은 0을 직접 넣었거나 USD 기본 단가가 0일 때만
 };
 
 export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): AccessoryLine[] {
@@ -79,7 +80,7 @@ export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): A
     return {
       a, entry, case_no, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price),
       nw: kg2(num(entry.nw)), gw: kg2(num(entry.gw)), box: first ? 1 : "",
-      price_pending: entry.price == null && !!foreign_price_note(a),
+      price_pending: entry.price == null && default_usd_price(a) == null,
     };
   });
 }
@@ -147,7 +148,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.hs) out.push(l.a.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.a.hs_pending})` : `${n}: HS Code 확정 필요`);
-    if (l.entry.price == null && foreign_price_note(l.a)) out.push(`${n}: ${foreign_price_note(l.a)}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) || "단가 입력 필요 (무상이면 0 입력)"}`);
     if (!l.en) out.push(`${n}: 영문 품명 필요`);
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (!l.nw) out.push(`${n}: 순중량 미입력`);
@@ -179,13 +180,14 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (l.ctn && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수가 없어 수량을 계산할 수 없음 (제품 관리)`);
     if (l.ctn && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량이 없어 PL 중량을 계산할 수 없음 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) ? "USD 단가 입력 필요" : "단가 입력 필요 (무상이면 0 입력)"}`);
+    if (l.pi_price_check) out.push(`${n}: PI 수량은 채웠지만 PI 단가는 반영하지 못함 → 단가를 확인해 입력하세요`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (l.qty && !l.nw) out.push(`${n}: 순중량 미입력`);
     if (l.qty && !l.gw) out.push(`${n}: 총중량 미입력`);
-    if (l.price_pending) out.push(`${n}: USD 단가 입력 필요`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) ? "USD 단가 입력 필요" : "단가 입력 필요 (무상이면 0 입력)"}`);
   });
   return out;
 }

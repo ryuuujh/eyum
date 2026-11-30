@@ -24,9 +24,10 @@ export function set_path(o: object, path: string, v: string) {
 type Row = { path: string; label: string; old_value: string; new_value: string; on: boolean };
 type ProdRow = PiItem & { code: string; on: boolean };
 // currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; ask_currency: boolean; ai: "" | "ok" };
+// currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; ai: "" | "ok" };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
-export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; price: number | null }[] };
+export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; price: number | null; price_unresolved: boolean }[] };
 const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
 
 type Props = {
@@ -76,8 +77,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       onMessage("PI 내용을 찾지 못했어요.", "Buyer·Payment·Description 같은 칸 이름이 있는 PI 양식인지 확인해 주세요.");
       return;
     }
-    // 통화를 못 찾은 줄이 있으면 확인 창에서 통화를 고르게 한다 (고른 뒤에도 다시 바꿀 수 있게 처음 상태로 정함)
-    set_review({ file: name, doc: x.doc, rows, prods, currency: x.currency, ask_currency: prods.some((r) => !r.currency) && !x.currency, ai });
+    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, ai });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -86,14 +86,16 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   });
 
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
-  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency) : [];
+  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis) : [];
+  // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
+  const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null) : [];
 
   function apply() {
     if (!review) return;
     onApply({
       file: review.file,
       fields: review.rows.filter((r) => r.on).map((r) => [r.path, r.new_value]),
-      items: totals.map((x) => ({ code: x.code, ctn: x.ctn || null, price: x.price })),
+      items: totals.filter((x) => x.ctn).map((x) => ({ code: x.code, ctn: x.ctn, price: x.price, price_unresolved: x.price_unresolved })),
     });
     set_review(null);
   }
@@ -101,8 +103,9 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   const set_prod = (i: number, code: string) => set_review((rv) => rv && {
     ...rv, prods: rv.prods.map((r, j) => (j === i ? { ...r, code, on: !!code } : r)),
   });
-  const unknown_currency = review?.ask_currency ?? false;
-  const count = review ? review.rows.filter((r) => r.on).length + totals.length : 0;
+  const unknown_currency = raw_totals.some((x) => x.need_currency);
+  const unknown_basis = raw_totals.some((x) => x.need_basis);
+  const count = review ? review.rows.filter((r) => r.on).length + totals.filter((x) => x.ctn).length : 0;
   const missing = review ? review.rows.filter((r) => !r.new_value).length : 0;
 
   return (
@@ -171,18 +174,28 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                           {!r.code && <div className={s.sub_name_fail}>고른 제품에 없으면 제품 관리 탭에서 먼저 선택하세요</div>}
                         </td>
                         <td>{r.qty.toLocaleString("en-US")} {r.unit}</td>
-                        <td>{r.price ? `${r.price.toLocaleString("en-US")} ${cur ?? "(통화 모름)"}` : "—"}</td>
+                        <td>{r.price_text ? `${r.price_text}${r.currency ? ` · ${r.currency}` : ""}${r.price_basis ? ` · ${r.price_basis === "box" ? "박스당" : "개당"}` : ""}` : "—"}{!r.currency && cur ? ` · ${cur} (선택)` : ""}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
               {unknown_currency && (
-                <div className={s.field} style={{ marginTop: 10, maxWidth: 360 }}>
-                  <label htmlFor="pi_currency">PI 단가 통화 <span className={s.muted}>· 파일에서 찾지 못했어요. 고르기 전에는 단가를 채우지 않아요</span></label>
+                <div className={s.field} style={{ marginTop: 10, maxWidth: 420 }}>
+                  <label htmlFor="pi_currency">PI 단가 통화 <span className={s.muted}>· 파일에서 확실한 통화 표시를 찾지 못했어요. 고르기 전에는 단가를 채우지 않아요</span></label>
                   <select id="pi_currency" className={s.select} value={review.currency ?? ""} onChange={(e) => set_review((rv) => rv && { ...rv, currency: e.target.value || null })}>
                     <option value="">모름 (단가 채우지 않음)</option>
                     {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              )}
+              {unknown_basis && (
+                <div className={s.field} style={{ marginTop: 10, maxWidth: 420 }}>
+                  <label htmlFor="pi_basis">PI 단가 기준 <span className={s.muted}>· 수량이 박스 단위인데 단가가 박스당인지 개당인지 파일에서 알 수 없어요</span></label>
+                  <select id="pi_basis" className={s.select} value={review.basis ?? ""} onChange={(e) => set_review((rv) => rv && { ...rv, basis: (e.target.value || null) as Review["basis"] })}>
+                    <option value="">모름 (단가 채우지 않음)</option>
+                    <option value="box">박스당 단가</option>
+                    <option value="unit">개당 단가</option>
                   </select>
                 </div>
               )}

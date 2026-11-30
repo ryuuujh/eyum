@@ -43,7 +43,6 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   // 다른 탭이 같은 CI/PL을 고치면 이 탭은 "예전 내용"이 된다. 자동으로 받아오지 않고(다른 국가 값이 섞이지 않게)
   // 자동 저장·서류 저장을 멈춘 뒤 어느 쪽을 남길지 담당자가 고른다 (PR #11 리뷰)
   const [stale, set_stale] = useState(false);
-  const [acc_ack, set_acc_ack] = useState(false);   // 부속물품 조회 실패 시 "부속물품 없이 작성" 확인
   const doc_json = useRef("");
   // 화면을 연 것만으로 생긴 정리(국가 맞춤)는 저장하지 않는다 → 다른 탭을 "예전 내용"으로 만들지 않게.
   // 담당자가 고치면 doc가 새 객체가 되므로 그때부터 저장된다
@@ -53,7 +52,6 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const reload_source = () => {
     set_source(null);
     set_source_error("");
-    set_acc_ack(false);
     load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
   };
   // 저장값은 브라우저에만 있으므로 화면이 뜬 뒤 읽는다
@@ -158,10 +156,13 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const bc = buyer_check(doc.buyer, country);
   const issues = [...failed.map((n) => `${n}: 제품 정보를 불러오지 못함 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
   // 서류(엑셀·PDF)에 틀린 값이 나가지 않게, 아래 중 하나라도 있으면 저장을 막고 이유를 보여 준다
+  const saved_acc = Object.values(doc.accessories).filter((e) => Number(e.qty) > 0).length;
   const blockers = [
     ...(stale ? ["다른 탭에서 이 CI/PL을 고쳤어요. 위 안내에서 어느 내용을 남길지 고르세요"] : []),
     ...failed.map((n) => `${n}: 제품 정보를 불러오지 못함`),
-    ...(!source.accessories_available && !acc_ack ? ["부속물품 정보를 불러오지 못함 (다시 불러오기, 또는 부속물품 없이 작성 확인)"] : []),
+    // 부속물품을 못 불러왔으면: 이 송장에 저장된 부속물품이 있으면 무조건 막고, 없으면 이 송장에서 "없이 작성"을 확인해야 풀린다
+    ...(!source.accessories_available && saved_acc > 0 ? [`이 송장에 저장된 부속물품 ${saved_acc}건을 불러오지 못함 (다시 불러오기 필요)`] : []),
+    ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보를 불러오지 못함 (다시 불러오기, 또는 이 송장은 부속물품 없이 작성 확인)"] : []),
     ...output_blockers(doc, lines, acc),
   ];
   const blocked = blockers.length > 0;
@@ -258,7 +259,8 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
       });
       a.items.forEach((it) => {
         const cur = d.items[it.code] ?? { ctn: 0, price: null };
-        d.items[it.code] = { ctn: it.ctn ?? cur.ctn, price: it.price ?? cur.price };
+        // PI 단가를 반영하지 못했으면 예전·기본 단가로 금액이 나가지 않게 담당자 확인 표시
+        d.items[it.code] = { ctn: it.ctn ?? cur.ctn, price: it.price ?? cur.price, pi_price_check: it.price == null && it.price_unresolved };
       });
     }, `PI·PO 불러오기: ${a.file} · ${a.fields.length + a.items.length}개 항목`);
     show(`PI 내용으로 ${a.fields.length + a.items.length}개 항목을 채웠어요.`);
@@ -376,7 +378,8 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
 
       <ProductTable lines={lines} update={update} />
       <AccessoryCard lines={acc} doc={doc} available={source.accessories_available} update={update}
-        ack={acc_ack} onAck={set_acc_ack} onRetry={reload_source} />
+        ack={doc.no_accessories_ok} saved_count={saved_acc} onRetry={reload_source}
+        onAck={(v) => update((d) => { d.no_accessories_ok = v; }, v ? "이 송장은 부속물품 없이 작성 확인" : "부속물품 없이 작성 확인 취소")} />
 
       <section className={s.card} aria-live="polite">
         {issues.length

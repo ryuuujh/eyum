@@ -16,6 +16,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.buyer = { ...base.buyer, ...(raw?.buyer ?? {}) };
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
+  doc.no_accessories_ok = raw?.no_accessories_ok === true;
   doc.items = { ...(raw?.items ?? {}) };
   doc.accessories = { ...(raw?.accessories ?? {}) };
   doc.cases = Array.isArray(raw?.cases) && raw.cases.length ? raw.cases.map((c) => ({ no: Number(c.no) || 1, type: String(c.type ?? "") })) : base.cases;
@@ -31,7 +32,7 @@ export function load_store(): CiplStore {
   if (typeof window === "undefined") return base;
   const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
   if (!saved) return base;
-  // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 한 번 옮긴다
+  // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
   }
@@ -46,7 +47,10 @@ export function load_store(): CiplStore {
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */
 export function save_store(store: CiplStore): boolean {
   try {
-    window.localStorage.setItem(STORE_KEY, JSON.stringify({ ...store, log: store.log.slice(0, LOG_LIMIT) }));
+    // 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
+    const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
+    const body = { ...store, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
+    window.localStorage.setItem(STORE_KEY, JSON.stringify(body));
     return true;
   } catch {
     return false;
@@ -56,7 +60,8 @@ export function save_store(store: CiplStore): boolean {
 // ---------- 초안 ----------
 export function load_drafts(): Draft[] {
   if (typeof window === "undefined") return [];
-  const list = read_json<Draft[]>(DRAFTS_KEY);
+  // 초안 저장소가 아직 없으면 예전 자리(저장값 안)의 초안을 읽는다
+  const list = read_json<Draft[]>(DRAFTS_KEY) ?? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts ?? null;
   return Array.isArray(list) ? list.map((d) => ({ ...d, doc: normalize_doc(d.doc) })) : [];
 }
 

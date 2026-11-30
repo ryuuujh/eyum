@@ -49,7 +49,8 @@ export type Buyer = {
 export type Shipper = { name: string; reg: string; addr: string; attn: string; tel: string; pl_tel: string; email: string };
 export type Bank = { bank: string; branch: string; addr: string; name: string; no: string; swift: string };
 
-export type ItemEntry = { ctn: number; price: number | null };   // price null = 제품 관리 기본 단가
+// price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
+export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean };
 export type AccessoryEntry = { qty: number; price: number | null; case_no: number; nw: number | null; gw: number | null };
 export type CaseEntry = { no: number; type: string };          // type = BOX_LIB id ('' = 선택 전)
 
@@ -74,6 +75,7 @@ export type CiplDoc = {
   buyer: Buyer;
   shipper: Shipper;
   bank: Bank;
+  no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
   cases: CaseEntry[];

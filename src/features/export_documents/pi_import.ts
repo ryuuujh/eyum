@@ -5,8 +5,15 @@ import type { Cell } from "exceljs";
 import { load_exceljs } from "./excel_export";
 import type { Buyer, CountryCode, SourceProduct } from "./types";
 
-// currency: 이 줄 단가의 통화 (모르면 null) · price_per_box: 단가 머리글이 박스당(Price/CTN 등) · amount: PI에 적힌 금액(없으면 null)
-export type PiItem = { name: string; qty: number; unit: string; price: number; currency: string | null; price_per_box: boolean; amount: number | null };
+/**
+ * PI 품목 한 줄.
+ * price: 읽은 단가 (null = 숫자 표기가 모호해 읽지 않음) · currency: 근거가 확실한 통화 (모르거나 서로 다르면 null, 이유는 currency_note)
+ * price_basis: 단가 기준 근거 (머리글 "Price/CTN" → box, "Price/EA" → unit, 근거 없으면 null) · amount: PI에 적힌 금액 (없거나 모호하면 null)
+ */
+export type PiItem = {
+  name: string; qty: number; unit: string; price: number | null; price_text: string;
+  currency: string | null; currency_note: string; price_basis: "unit" | "box" | null; amount: number | null;
+};
 export type PiResult = {
   doc: string; buyer: Partial<Buyer>; items: PiItem[]; addr_raw: string;
   currency: string | null;   // 문서 전체 통화 (Currency 칸, 금액 머리글 등에서 찾음. 모르면 null)
@@ -72,37 +79,82 @@ const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
 
-/** 글자에서 통화 찾기. "$"만 있으면 USD로 본다 (S$·HK$ 등은 따로) */
-export function detect_currency(text: string): string | null {
+/**
+ * 글자에서 통화 찾기. 통화 코드·고유 기호(KRW, ₩, S$, US$, €…)만 확실한 근거로 본다.
+ * "$"만 있으면 USD인지 SGD 등인지 알 수 없으므로 dollar_only로 따로 알린다 (PR #11 3차 리뷰: SGD PI의 "$30"이 USD로 들어감)
+ */
+export function detect_currency(text: string): { code: string | null; dollar_only: boolean } {
   const s = String(text || "");
-  if (/\bKRW\b|₩|￦|\(\s*원\s*\)|\d\s*원|\bwon\b/i.test(s)) return "KRW";
-  if (/\bSGD\b|S\$/i.test(s)) return "SGD";
-  if (/\bEUR\b|€|\beuros?\b/i.test(s)) return "EUR";
-  if (/\bJPY\b|¥|円|\byen\b/i.test(s)) return "JPY";
-  if (/\bCNY\b|\bRMB\b|元/i.test(s)) return "CNY";
-  if (/\bHKD\b|HK\$/i.test(s)) return "HKD";
-  if (/\bUSD\b|US\$|U\.S\.\s*dollars?|\$/i.test(s)) return "USD";
-  return null;
+  if (/\bKRW\b|₩|￦|\(\s*원\s*\)|\d\s*원|\bwon\b/i.test(s)) return { code: "KRW", dollar_only: false };
+  // US$·HK$ 안의 "S$"를 싱가포르달러로 잘못 보지 않게, S$는 앞에 다른 글자가 없을 때만
+  if (/\bUSD\b|(?<![a-z])US\$|U\.S\.\s*dollars?/i.test(s)) return { code: "USD", dollar_only: false };
+  if (/\bSGD\b|(?<![a-z])S\$/i.test(s)) return { code: "SGD", dollar_only: false };
+  if (/\bHKD\b|(?<![a-z])HK\$/i.test(s)) return { code: "HKD", dollar_only: false };
+  if (/\bEUR\b|€|\beuros?\b/i.test(s)) return { code: "EUR", dollar_only: false };
+  if (/\bJPY\b|¥|円|\byen\b/i.test(s)) return { code: "JPY", dollar_only: false };
+  if (/\bCNY\b|\bRMB\b|元/i.test(s)) return { code: "CNY", dollar_only: false };
+  return { code: null, dollar_only: /\$/.test(s) };
 }
 
-/** PI 금액 읽기. 1,234.56 / 1.234,56(유럽식) / 1 234,56 / 12,5 를 모두 같은 규칙으로 */
-export const parse_num = (t: string) => {
-  let x = String(t || "").replace(/[^0-9.,-]/g, "");
-  const last_dot = x.lastIndexOf("."), last_comma = x.lastIndexOf(",");
-  if (last_dot >= 0 && last_comma >= 0) {
-    // 마지막에 나온 기호가 소수점
-    x = last_comma > last_dot ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
-  } else if (last_comma >= 0) {
-    x = /^-?\d+,\d{1,2}$/.test(x) ? x.replace(",", ".") : x.replace(/,/g, "");
+/** 줄 칸·표 머리글·문서(Currency 칸)의 통화 근거를 합친다. 근거가 서로 다르거나 "$"뿐이면 정하지 않는다 */
+export function resolve_currency(sources: { code: string | null; dollar_only: boolean }[]): { code: string | null; note: string } {
+  const codes = [...new Set(sources.map((x) => x.code).filter((x): x is string => !!x))];
+  if (codes.length === 1) return { code: codes[0], note: "" };
+  if (codes.length > 1) return { code: null, note: `PI 안의 통화 표시가 서로 달라요 (${codes.join("·")})` };
+  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI에 \"$\"만 있어 USD인지 SGD 등인지 알 수 없어요" };
+  return { code: null, note: "PI에서 통화를 찾지 못했어요" };
+}
+
+/**
+ * PI 숫자 읽기 (PR #11 3차 리뷰: 프랑스식 "0,125"가 125로 읽힘).
+ * 쉼표·점이 한 번만 있고 뒤가 세 자리(1,250 / 1.250)면 천 단위인지 소수점인지 표기만으로 알 수 없다.
+ * 그런 숫자는 같은 표의 다른 숫자로 정한 표기(style)를 따르고, 그래도 모르면 null(읽지 않음)을 돌려준다.
+ */
+export type NumStyle = "dot" | "comma" | null;   // 소수점 기호
+const num_clean = (t: string) => String(t || "").replace(/[^0-9.,-]/g, "");
+
+/** 표 안 숫자들에서 소수점 기호를 정한다. 근거가 엇갈리면 null */
+export function detect_number_style(texts: string[]): NumStyle {
+  let dot = 0, comma = 0;
+  for (const raw of texts) {
+    const x = num_clean(raw);
+    const ld = x.lastIndexOf("."), lc = x.lastIndexOf(",");
+    if (ld >= 0 && lc >= 0) { if (ld > lc) dot++; else comma++; continue; }
+    const sep = ld >= 0 ? "." : lc >= 0 ? "," : "";
+    if (!sep) continue;
+    const parts = x.split(sep);
+    if (parts.length > 2) { if (sep === ".") comma++; else dot++; continue; }   // 1.234.567 → 점은 천 단위
+    if (parts[1].length !== 3 || /^-?0?$/.test(parts[0])) { if (sep === ".") dot++; else comma++; }
+  }
+  return dot && !comma ? "dot" : comma && !dot ? "comma" : null;
+}
+
+export function parse_num(t: string, style: NumStyle = null): number | null {
+  let x = num_clean(t);
+  if (!/\d/.test(x)) return null;
+  const ld = x.lastIndexOf("."), lc = x.lastIndexOf(",");
+  if (ld >= 0 && lc >= 0) {
+    x = lc > ld ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");   // 마지막에 나온 기호가 소수점
+  } else if (ld >= 0 || lc >= 0) {
+    const sep = ld >= 0 ? "." : ",";
+    const parts = x.split(sep);
+    let decimal: boolean;
+    if (parts.length > 2) decimal = false;                                       // 1.234.567
+    else if (parts[1].length !== 3 || /^-?0?$/.test(parts[0])) decimal = true;  // 12,5 · 0,125 · 1.25
+    else if (style) decimal = (style === "dot") === (sep === ".");                // 1,250 / 1.250 → 표의 표기를 따름
+    else return null;                                                             // 모호하면 읽지 않음
+    x = decimal ? x.replace(sep, ".") : x.split(sep).join("");
   }
   const n = parseFloat(x);
   return Number.isNaN(n) ? null : n;
-};
-/** PI 수량 읽기. 수량은 정수라 1.000·1.500처럼 점 뒤 세 자리는 천 단위로 본다 */
-export const parse_qty = (t: string) => {
-  const x = String(t || "").replace(/[^0-9.,-]/g, "");
-  return /^-?\d{1,3}(\.\d{3})+$/.test(x) ? Number(x.replace(/\./g, "")) : parse_num(x);
-};
+}
+
+/** PI 수량 읽기. 수량은 개·박스 수(정수)라 1.000·1,500처럼 기호 뒤 세 자리는 천 단위로 본다 */
+export function parse_qty(t: string, style: NumStyle = null): number | null {
+  const x = num_clean(t);
+  if (/^-?\d{1,3}([.,]\d{3})+$/.test(x) && !/^-?0[.,]/.test(x)) return Number(x.replace(/[.,]/g, ""));
+  return parse_num(x, style);
+}
 const kv_key = (k: string) => {
   k = k.toLowerCase();
   if (/company/.test(k)) return "company";
@@ -136,7 +188,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = (value_of(...p).match(INCOTERM) ?? [])[1] ?? "";
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
-  if ((p = find(/^(currency|curr\.?|통화)\b/i))) x.currency = detect_currency(value_of(...p));
+  let doc_currency: { code: string | null; dollar_only: boolean } = { code: null, dollar_only: false };
+  if ((p = find(/^(currency|curr\.?|통화)\b/i))) doc_currency = detect_currency(value_of(...p));
+  x.currency = doc_currency.code;
   const place = (v: string) => String(v || "").split(",")[0].replace(/\b(port|seaport)\b/gi, "").trim().toUpperCase();
   if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place(value_of(...p));
   if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place(value_of(...p));
@@ -240,24 +294,37 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
     // 금액 칸 (박스 수·중량 합계 칸은 제외)
     const am = l.findIndex((t, i) => i !== pr && i !== qi && /amount|total|금액|value/.test(t) && !/ctn|carton|box|q'?ty|quantity|weight|kg|cbm|pcs|수량|중량/.test(t));
     const BOX_WORD = /(ctn|ctns|carton|cartons|box|boxes|case|cases|박스)/i;
-    // 단가 머리글이 "Price/CTN", "Price per carton"이면 박스당 단가
-    const price_per_box = pr >= 0 && /(\/|per|당)\s*(ctn|ctns|carton|box|case|박스)/i.test(l[pr]);
+    // 단가 기준 근거: "Price/CTN"·"per carton" → 박스당, "Price/EA"·"per pc"·"개당" → 개당. 없으면 null
+    const price_basis: PiItem["price_basis"] = pr < 0 ? null
+      : /(\/|per|당)\s*(ctn|ctns|carton|box|case|박스)|박스당/i.test(l[pr]) ? "box"
+      : /(\/|per|당)\s*(ea|pc|pcs|piece|unit|pack|pk|개)\b|개당/i.test(l[pr]) ? "unit" : null;
     // 단위 칸이 없으면 수량 머리글("Quantity (CTN)")에서 단위를 찾는다
     const qty_head_unit = BOX_WORD.test(l[qi]) ? "CTN" : (l[qi].match(/\b(pcs|ea|pk|pack|bag)\b/i)?.[1] ?? "");
-    // 표 머리글(단가·금액 칸의 "(KRW)" 등)에서 통화를 찾고, 없으면 문서 전체 통화
+    // 표 머리글의 통화 근거 (단가·금액 칸 "(KRW)" 등)
     const head = g[r] ?? [];
-    const head_currency = (pr >= 0 ? detect_currency(head[pr]) : null) ?? head.map(detect_currency).find(Boolean) ?? null;
-    x.currency ??= head_currency;
+    const head_currencies = [pr, am].filter((i) => i >= 0).map((i) => detect_currency(head[i]));
+    // 같은 표의 숫자들로 소수점 기호를 정한다 (단가·금액·수량 칸)
+    const body_rows: string[][] = [];
     for (let k = r + 1; k < R; k++) {
       const d = at(k, di), row = (g[k] ?? []).join(" ");
       if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
-      const q = parse_qty(at(k, qi));
+      body_rows.push(g[k] ?? []);
+    }
+    const style = detect_number_style(body_rows.flatMap((row) => [pr, am].filter((i) => i >= 0).map((i) => String(row[i] ?? ""))));
+    for (let k = r + 1; k < R; k++) {
+      const d = at(k, di), row = (g[k] ?? []).join(" ");
+      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
+      const q = parse_qty(at(k, qi), style);
       if (!d && q == null) { if (x.items.length) break; continue; }
       if (!d || q == null) continue;
       const unit = (ui >= 0 ? at(k, ui) : (at(k, qi).match(/[a-z]+/i) ?? [""])[0] || qty_head_unit) || "EA";
       const price_text = pr >= 0 ? at(k, pr) : "";
-      x.items.push({ name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 ? parse_num(price_text) ?? 0 : 0,
-        currency: detect_currency(price_text) ?? head_currency, price_per_box, amount: am >= 0 ? parse_num(at(k, am)) : null });
+      const amount_text = am >= 0 ? at(k, am) : "";
+      const cur = resolve_currency([detect_currency(price_text), detect_currency(amount_text), ...head_currencies, doc_currency]);
+      x.items.push({
+        name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? parse_num(price_text, style) : 0, price_text,
+        currency: cur.code, currency_note: cur.note, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null,
+      });
     }
     break;
   }
@@ -265,19 +332,23 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
 }
 
 // ---------- PI 품명 → 우리 제품 (제품 관리에서 고른 제품 중에서만) ----------
-const norm = (t: string | null | undefined) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9가-힣]/g, "");
+// 악센트만 떼고 한글은 그대로 둔다. (NFD만 하면 한글 음절이 자모로 풀려 지워지고 "12입" 같은 숫자만 남아 엉뚱한 제품과 맞음)
+const norm = (t: string | null | undefined) =>
+  String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[^a-z0-9가-힣]/g, "");
+/** PI 품명과 가장 잘 맞는 제품. 영문·한글 품명이 들어 있어야 하고(2점 이상), 같은 점수 제품이 둘 이상이면 고르지 않는다 */
 export function match_product(name: string, products: SourceProduct[]) {
   const n = norm(name);
-  let best = "", score = 0;
-  products.forEach((p) => {
+  const scored = products.map((p) => {
     let sc = 0;
     const en = norm(p.name_en), ko = norm(p.name_ko);
-    if (ko && n.includes(ko)) sc += 3;
-    if (en && n.includes(en)) sc += 2;
-    if (p.net_content && new RegExp(`(^|[^0-9])${p.net_content}(g|ml)`).test(n)) sc += 1;
-    if (sc > score) { score = sc; best = p.code; }
+    if (ko.length >= 2 && n.includes(ko)) sc += 3;
+    if (en.length >= 2 && n.includes(en)) sc += 2;
+    if (sc && p.net_content && new RegExp(`(^|[^0-9])${p.net_content}(g|ml)`).test(n)) sc += 1;
+    return { code: p.code, sc };
   });
-  return score >= 2 ? best : "";
+  const best = Math.max(0, ...scored.map((x) => x.sc));
+  const top = scored.filter((x) => x.sc === best);
+  return best >= 2 && top.length === 1 ? top[0].code : "";
 }
 
 const BOX_UNIT = /^(ctn|ctns|carton|cartons|box|boxes|bx|cs|case|cases)$/i;
@@ -290,56 +361,95 @@ export function pi_units(item: PiItem, p: SourceProduct | undefined): number | n
 }
 
 /**
- * CI 단가는 개(Ea)당 USD다. 통화가 USD로 확인된 줄만 쓰고(PR #11 리뷰: 원화 PI 단가가 달러로 찍힘),
- * 박스 단위면 박스당 단가 ÷ 입수로 바꾼다. 하나라도 정할 수 없으면 null (= 채우지 않음)과 이유를 돌려준다.
+ * CI 단가는 개(Ea)당 USD다 (PR #11 1~3차 리뷰).
+ * - 통화: 근거가 확실한 USD만 쓴다. 모르면 담당자가 확인 창에서 고른 통화(chosen_currency)를 쓴다.
+ * - 단가 기준(박스당·개당): 머리글 근거 → PI 금액 칸으로 확인 → 수량이 개 단위면 개당 → 그래도 모르면 담당자가 고른 기준.
+ *   어느 것도 없으면 추측하지 않고 채우지 않는다.
+ * - 박스당 단가 ÷ 입수는 반올림하지 않는다 (반올림하면 합계가 바뀜: $10,000 → $9,999.60)
  */
-export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, currency: string | null): { price: number | null; note: string } {
-  if (!item.price) return { price: null, note: "PI에 단가 없음" };
+export type PiPrice = { price: number | null; note: string; need_basis: boolean; need_currency: boolean };
+export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null): PiPrice {
+  const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
+  if (item.price == null) return out(null, `PI 단가 "${item.price_text}"의 소수점 표기가 모호해 채우지 않아요`);
+  if (!item.price) return out(null, "PI에 단가 없음");
+  const currency = item.currency ?? chosen_currency;
   if (currency !== "USD") {
-    return { price: null, note: currency ? `PI 단가가 ${currency}라 채우지 않아요 (USD 단가 입력 필요)` : "PI에서 통화를 찾지 못해 단가는 채우지 않아요" };
+    if (currency) return out(null, `PI 단가가 ${currency}라 채우지 않아요 (USD 단가 입력 필요)`);
+    return out(null, `${item.currency_note} → 아래에서 통화를 고르기 전에는 채우지 않아요`, false, true);
   }
-  // PI 안에서 수량 × 단가 = 금액이 맞지 않으면 단가 단위를 잘못 읽었을 수 있으므로 채우지 않는다
-  if (item.amount != null && Math.abs(item.qty * item.price - item.amount) > Math.max(0.01, item.amount * 0.005)) {
-    return { price: null, note: `PI 수량 × 단가(${(item.qty * item.price).toLocaleString("en-US")})가 금액(${item.amount.toLocaleString("en-US")})과 달라 단가는 채우지 않아요` };
+  const upc = p?.units_per_ctn ?? 0;
+  const units = pi_units(item, p);
+  const per_box = upc ? item.price / upc : null;   // 단가가 박스당일 때 개당 단가 (반올림 안 함)
+  const tol = (v: number) => Math.max(0.01, Math.abs(v) * 0.001);
+  const fits = (ppu: number | null) => ppu != null && units != null && item.amount != null && Math.abs(units * ppu - item.amount) <= tol(item.amount);
+  let basis = item.price_basis;
+  let how = basis ? "머리글" : "";
+  if (item.amount != null) {
+    if (units == null) return out(null, "박스 단위인데 입수가 없어 PI 금액과 맞춰 볼 수 없어요");
+    if (basis) {
+      if (!fits(basis === "box" ? per_box : item.price)) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})이 수량 × 단가와 맞지 않아 채우지 않아요`);
+    } else {
+      const unit_ok = fits(item.price), box_ok = fits(per_box);
+      if (unit_ok === box_ok) {
+        if (!unit_ok) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})이 수량 × 단가와 맞지 않아 채우지 않아요`);
+        basis = "unit";   // 입수 1개처럼 두 기준이 같으면 개당
+      } else basis = unit_ok ? "unit" : "box";
+      how = "PI 금액으로 확인";
+    }
   }
-  // 수량이 개 단위인데 단가 머리글이 박스당이면 단가 단위가 섞여 있으므로 채우지 않는다
-  if (item.price_per_box && !pi_is_box(item)) return { price: null, note: "단가는 박스당, 수량은 개 단위라 단가는 채우지 않아요" };
-  if (!pi_is_box(item)) return { price: item.price, note: "" };
-  if (!p?.units_per_ctn) return { price: null, note: `PI 박스당 $${item.price.toFixed(2)} · 입수 미등록이라 단가는 채우지 않아요` };
-  return { price: Math.round((item.price / p.units_per_ctn) * 10000) / 10000, note: `PI 박스당 $${item.price.toFixed(2)} ÷ 입수 ${p.units_per_ctn}` };
+  if (!basis && !pi_is_box(item)) { basis = "unit"; how = "수량이 개 단위"; }
+  if (!basis && chosen_basis) { basis = chosen_basis; how = "담당자 선택"; }
+  if (!basis) return out(null, "수량이 박스 단위인데 단가가 박스당인지 개당인지 알 수 없어요 → 아래에서 고르기 전에는 채우지 않아요", true);
+  if (basis === "unit") return out(item.price, `개당 $${item.price} (${how})`);
+  if (per_box == null) return out(null, "박스당 단가인데 입수 미등록이라 채우지 않아요 (제품 관리)");
+  return out(per_box, `박스당 $${item.price} ÷ 입수 ${upc} (${how})`);
 }
 
-export type PiProductTotal = { code: string; units: number; ctn: number; price: number | null; notes: string[] };
+export type PiProductTotal = {
+  code: string; units: number; ctn: number; price: number | null; notes: string[]; need_basis: boolean; need_currency: boolean;
+  price_unresolved: boolean;   // PI에 단가가 있었지만 반영하지 못함 (수량만 채우면 다른 단가로 금액이 나가지 않게 확인 필요)
+};
 
 /**
  * 고른 PI 줄을 제품별로 합친다 (PR #11 리뷰: 같은 제품 두 줄이면 마지막 줄만 남던 문제).
  * 수량은 개 수로 더한 뒤 박스 수 = 개 수 ÷ 입수. 나누어떨어지지 않으면 올리지 않고 채우지 않는다
- * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄이 같은 USD 단가일 때만 쓴다.
+ * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 USD 단가가 같을 때만 쓴다.
  */
-export function combine_pi_rows(rows: (PiItem & { code: string })[], products: SourceProduct[], doc_currency: string | null): PiProductTotal[] {
+export function combine_pi_rows(
+  rows: (PiItem & { code: string })[], products: SourceProduct[],
+  chosen_currency: string | null, chosen_basis: "unit" | "box" | null,
+): PiProductTotal[] {
   const by = new Map<string, (PiItem & { code: string })[]>();
   rows.forEach((r) => by.set(r.code, [...(by.get(r.code) ?? []), r]));
   return [...by.entries()].map(([code, list]) => {
     const p = products.find((x) => x.code === code);
     const notes: string[] = [];
     const units_each = list.map((r) => pi_units(r, p));
-    const prices = list.map((r) => pi_unit_price(r, p, r.currency ?? doc_currency));
-    if (units_each.some((u) => u == null)) notes.push("박스 단위 줄이 있는데 입수가 없어 수량을 채우지 않아요");
+    const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis));
+    const missing_upc = units_each.some((u) => u == null);
+    if (missing_upc) notes.push("박스 단위 줄이 있는데 입수가 없어 수량을 채우지 않아요");
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);
     const upc = p?.units_per_ctn ?? 0;
     const whole = upc > 0 && units % upc === 0;
-    const ctn = units_each.some((u) => u == null) || !whole ? 0 : units / upc;
-    if (upc && !whole && !units_each.some((u) => u == null)) {
+    const ctn = missing_upc || !whole ? 0 : units / upc;
+    if (upc && !whole && !missing_upc) {
       notes.push(`PI ${units.toLocaleString("en-US")}개가 박스당 ${upc}개로 나누어떨어지지 않아 박스 수는 채우지 않아요 (CI 수량은 박스 × 입수)`);
     }
     if (!upc) notes.push("박스당 입수 미등록이라 박스 수를 계산하지 못해요 (제품 관리)");
     if (list.length > 1) notes.push(`PI ${list.length}줄을 합쳤어요 (${units.toLocaleString("en-US")}개)`);
     const known = prices.map((x) => x.price);
     let price: number | null = null;
-    if (known.every((x) => x != null) && new Set(known).size === 1) price = known[0];
-    else if (known.every((x) => x != null)) notes.push("줄마다 단가가 달라 단가는 채우지 않아요");
-    prices.forEach((x) => { if (x.price == null && x.note && !notes.includes(x.note)) notes.push(x.note); });
-    return { code, units, ctn, price, notes };
+    // 줄마다 개당 단가가 같은지는 소수 10자리까지 비교 (나눗셈 오차 무시)
+    if (known.every((x) => x != null) && new Set(known.map((x) => (x as number).toFixed(10))).size === 1) price = known[0];
+    else if (known.every((x) => x != null)) notes.push("줄마다 개당 단가가 달라 단가는 채우지 않아요");
+    prices.forEach((x) => { if (x.note && !notes.includes(x.note)) notes.push(x.note); });
+    // 수량을 채우지 못하면 단가도 채우지 않는다 (새 단가 × 예전 수량이 섞여 PI와 다른 금액이 되지 않게)
+    if (!ctn && price != null) {
+      price = null;
+      notes.push("수량을 채우지 못해 단가도 채우지 않아요 (박스 수를 확인한 뒤 단가를 직접 넣으세요)");
+    }
+    const price_unresolved = price == null && list.some((r) => r.price !== 0);
+    return { code, units, ctn, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
   });
 }
 

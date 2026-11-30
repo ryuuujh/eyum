@@ -48,9 +48,12 @@ export function TextArea({ label, value, onCommit, placeholder }: { label: React
 }
 
 type NumProps = { value: number | null; onCommit: (v: number | null) => void; step?: string; width?: number; label: string; prefix?: string; suffix?: string };
+const num_text = (v: number | null) => (v == null ? "" : String(Number(v.toFixed(6))));
 export function NumField({ value, onCommit, step = "1", width = 84, label, prefix, suffix }: NumProps) {
-  const [draft, set_draft] = useDraft(value == null ? "" : String(value));
+  const shown = num_text(value);
+  const [draft, set_draft] = useDraft(shown);
   const commit = () => {
+    if (draft === shown) return;   // 보이는 값 그대로면 원값(반올림 전)을 유지
     const next = draft.trim() === "" ? null : Math.max(0, Number(draft) || 0);
     if (next !== value) onCommit(next);
   };

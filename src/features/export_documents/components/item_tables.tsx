@@ -18,7 +18,7 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
   const sum = (k: "ctn" | "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
   const set = (code: string, key: "ctn" | "price", v: number | null, name: string) => update((d) => {
     const cur = d.items[code] ?? { ctn: 0, price: null };
-    d.items[code] = { ...cur, [key]: key === "ctn" ? Math.round(v ?? 0) : v };
+    d.items[code] = { ...cur, [key]: key === "ctn" ? Math.round(v ?? 0) : v, ...(key === "price" ? { pi_price_check: false } : {}) };
   }, `CI/PL 수정: ${name} ${key === "ctn" ? "박스 수" : "단가"} → ${v ?? "기본값"}`);
   return (
     <section className={s.card}>
@@ -38,10 +38,10 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
                 <td className={s.num}>{l.p.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                 <td className={s.num}>{l.qty.toLocaleString("en-US")}</td>
                 <td className={s.num}>
-                  <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price_pending ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
+                  <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
                   <ForeignPrice x={l.p} />
                 </td>
-                <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : `$ ${n2(l.amt)}`}</td>
+                <td className={s.num}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : `$ ${n2(l.amt)}`}</td>
                 <td className={s.num}>{n2(l.nw)} kg</td>
                 <td className={s.num}>{n2(l.gw)} kg</td>
               </tr>
@@ -60,9 +60,10 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
 type AccProps = {
   lines: AccessoryLine[]; doc: CiplDoc; available: boolean; update: Update;
   ack: boolean; onAck: (v: boolean) => void; onRetry: () => void;
+  saved_count: number;   // 이 송장에 수량이 저장된 부속물품 수 (있으면 "없이 작성"을 고를 수 없음)
 };
 
-export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRetry }: AccProps) {
+export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRetry, saved_count }: AccProps) {
   const set = (l: AccessoryLine, patch: Partial<AccessoryEntry>, what: string) => update((d) => {
     d.accessories[l.a.option_id] = { ...l.entry, case_no: l.case_no, ...patch };
   }, `부속물품 수정: ${accessory_label(l.a)} ${what}`);
@@ -72,16 +73,20 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   return (
     <section className={s.card}>
       <h2>부속물품 (박람회 카탈로그·판촉물)</h2>
-      <p className={s.desc}>부속물품 탭에서 &quot;수출 선택&quot;한 물품이 나와요. 단가를 비우거나 0으로 두면 CI에 무상(F.O.C · No Commercial Value)으로 표기됩니다.</p>
+      <p className={s.desc}>부속물품 탭에서 &quot;수출 선택&quot;한 물품이 나와요. 단가에 0을 넣으면 CI에 무상(F.O.C · No Commercial Value)으로 표기돼요. 단가를 비워 두면 서류를 저장할 수 없어요.</p>
       {!available && (
         <div className={s.alert_fail} role="alert">
           <b>부속물품 정보를 불러오지 못했어요.</b> 수출 선택한 부속물품이 있어도 아래 표와 서류에 들어가지 않아요.
           <div className={s.row} style={{ marginTop: 6 }}>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onRetry}>다시 불러오기</button>
-            <label className={s.row} style={{ gap: 6 }}>
-              <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} />
-              이번 서류는 부속물품 없이 작성할게요
-            </label>
+            {saved_count > 0 ? (
+              <span>이 송장에는 부속물품 {saved_count}건이 저장돼 있어 다시 불러와야 서류를 저장할 수 있어요.</span>
+            ) : (
+              <label className={s.row} style={{ gap: 6 }}>
+                <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} />
+                이번 송장은 부속물품 없이 작성할게요
+              </label>
+            )}
           </div>
         </div>
       )}
@@ -111,7 +116,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                       <NumField label={`${accessory_label(l.a)} 단가`} prefix="$" step="0.01" value={l.entry.price ?? default_usd_price(l.a)} onCommit={(v) => set(l, { price: v }, "단가")} />
                       <ForeignPrice x={l.a} />
                     </td>
-                    <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>USD 단가 입력 필요</span> : l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
+                    <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>{l.a.unit_price != null && l.a.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 순중량`} suffix="kg" step="0.01" value={l.entry.nw} onCommit={(v) => set(l, { nw: v }, "N.W")} /></td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 총중량`} suffix="kg" step="0.01" value={l.entry.gw} onCommit={(v) => set(l, { gw: v }, "G.W")} /></td>
                   </tr>

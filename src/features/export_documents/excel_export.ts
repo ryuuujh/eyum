@@ -77,7 +77,7 @@ function build_ci(ws: Worksheet, d: DocData) {
     put(ws, "B" + r, x.desc, { v: "middle" });
     put(ws, "C" + r, x.unit, { h: "center", v: "middle" });
     put(ws, "D" + r, x.qty, { h: "center", v: "middle", fmt: FMT_INT });
-    put(ws, "E" + r, Number(x.price.toFixed(4)), { h: "center", v: "middle", fmt: is_cents(x.price) ? FMT_USD : FMT_USD.replaceAll("0.00", "0.0000") });
+    put(ws, "E" + r, x.price, { h: "center", v: "middle", fmt: is_cents(x.price) ? FMT_USD : FMT_USD.replaceAll("0.00", "0.0000") });
     put(ws, "F" + r, { formula: `ROUND(E${r}*D${r},2)`, result: Number(x.amt.toFixed(2)) }, { h: "right", v: "middle", fmt: FMT_USD });
     for (let c = 1; c <= 6; c++) box(ws, r, c, r, c);
     r++;
