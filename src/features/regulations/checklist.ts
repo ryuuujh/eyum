@@ -1,0 +1,93 @@
+// 규제 탭 3단계 체크리스트의 시연 예시 목록. 초안(stash)에서 가져왔다.
+// 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
+import type { Country } from "@/lib/workspace_navigation";
+import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct } from "./screening";
+
+export type Source = { name: string; url: string; checked_on: string };
+function source(name: string, url: string): Source {
+  return { name, url, checked_on: "2026-11-30" };
+}
+
+const sg_customs = "https://www.customs.gov.sg/doing-business/";
+const sfa = "https://www.sfa.gov.sg/food-import-export/";
+const fr_customs = "https://www.douane.gouv.fr/services-en-ligne/";
+const eu_customs = "https://taxation-customs.ec.europa.eu/";
+const eu_food = "https://food.ec.europa.eu/horizontal-topics/";
+const eu_trade = "https://trade.ec.europa.eu/access-to-markets/en/content/";
+export const classification_sources: Record<Country["code"], Source> = {
+  sg: source("싱가포르 세관 · HS/CA 품목 분류", sg_customs + "business-resources/hs-classification-of-goods/find-my-harmonised-system-code/"),
+  fr: source("EU 집행위원회 · TARIC 품목 분류", eu_customs + "online-services/online-services-and-databases-customs/eu-customs-tariff-taric_en"),
+};
+
+const sg_permit = source("싱가포르 세관 · 수입허가", sg_customs + "import-operations/import-procedures/obtain-a-customs-import-permit/");
+const sg_food = source("싱가포르 식품청 · 식품별 수입 요건", sfa + "commercial-imports/import-requirements-for-food-food-products");
+const sg_clearance = source("싱가포르 세관 · 통관 서류", sg_customs + "import-operations/import-procedures/documents-for-clearance-of-goods/");
+const eu_clearance = source("EU Access2Markets · 수입 절차", eu_trade + "guide-import-goods");
+const eu_packing = source("EU Access2Markets · 포장명세서", eu_trade + "additional-customs-clearance-documents");
+const eu_composite = source("EU 집행위원회 · 복합식품 반입 요건", eu_food + "international-affairs/eu-entry-conditions/composite-products_en");
+const eu_controls = source("EU 집행위원회 · 비동물성 식품 공식 검사", eu_food + "official-controls-and-enforcement/imported-products/contact-details-bcps-and-cps-food-and-feed-non-animal-origin_en");
+const fr_rita = source("프랑스 세관 · RITA", fr_customs + "tarif-douanier-communautaire-et-national-rita");
+
+export type ChecklistRow = {
+  id: string; name: string; status: Applicability; owner: string; timing: string;
+  reason: string; source: Source; follow_ups?: FollowUp[];
+};
+export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
+
+const sg_required: ChecklistRow[] = [
+  { id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
+    reason: "싱가포르로 상업용 식품을 반입하기 전에 TradeNet에서 해당 화물의 수입허가를 신청합니다.", source: sg_permit },
+  { id: "uen", name: "수입자 UEN", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+    reason: "수입허가를 신청하기 전에 사업자 식별번호(UEN)를 발급받고 세관 계정을 활성화합니다.", source: sg_permit },
+  { id: "sfa", name: "SFA 수입자 등록·면허", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+    reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.",
+    source: source("싱가포르 식품청 · 수입자 등록·면허", sfa + "licence-permit-registration/requirements-for-licence-permit-registration-for-import-export") },
+];
+const fr_required: ChecklistRow[] = [
+  { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
+    reason: "프랑스 본토에서 상업 수입 통관하는 조건으로 수입신고를 준비합니다.",
+    source: source("프랑스 세관 · DELTA IE", fr_customs + "declaration-en-douane-import-et-export-delta-ie") },
+  { id: "ens", name: "EU 반입 사전신고 (ENS)", status: "필수", owner: "운송인 측", timing: "선적별",
+    reason: "프랑스 본토가 EU 최초 입국지인 운송을 기준으로 도착 전 화물 보안 정보를 신고합니다.",
+    source: source("EU 집행위원회 · ICS2", eu_customs + "customs/customs-security/import-control-system-2_en") },
+  { id: "eori", name: "수입자 측 EORI", status: "필수", owner: "현지 수입자 측", timing: "사업자 단위",
+    reason: "EU 통관에 사용하는 경제운영자 식별번호(EORI)를 확인합니다.",
+    source: source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en") },
+];
+
+export function build_checklist(country: Country, product: ReviewProduct, answers: Answers): ChecklistGroup[] {
+  const fr = country.code === "fr";
+  const clearance = fr ? eu_clearance : sg_clearance;
+  const common: ChecklistRow[] = [
+    { id: "ci", name: "상업송장 (CI)", status: "필수", owner: "수출자", timing: "선적별",
+      reason: "품명·수량과 거래 금액을 기재하는 상업 수출의 기본 서류입니다.", source: clearance },
+    { id: "pl", name: "포장명세서 (PL)", status: "필수", owner: "수출자", timing: "선적별",
+      reason: "선적 준비를 위해 포장 단위별 수량과 중량을 정리합니다.", source: fr ? eu_packing : clearance },
+    { id: "transport", name: "운송서류 (B/L 또는 AWB)", status: "필수", owner: "운송인·포워더", timing: "선적별",
+      reason: "해상 운송은 선하증권(B/L), 항공 운송은 항공화물운송장(AWB)을 준비합니다.", source: clearance },
+  ];
+  const animal = animal_finding(product, answers);
+  const additional: ChecklistRow[] = [{
+    id: "animal", name: fr ? "동물성 원료 관련 위생서류" : "동물성 원료 관련 서류·평가 자료",
+    ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
+    timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food,
+  }];
+  if (fr) additional.push({
+    id: "rita", name: "통관상 원산지·수입 예정일 기준 조치", status: "판정 대기",
+    owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: fr_rita,
+    reason: "RITA 조회에는 현지 품목코드, 통관상 원산지와 수입 예정일이 필요합니다. 완제품 제조국은 별도 정보입니다.",
+    follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "통관상 원산지와 수입 예정일을 확인해 RITA 조치를 대조하세요." }],
+  });
+  additional.push({
+    id: "inspection", name: "지정 품목의 별도 검사 요건", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인",
+    reason: "현지 품목 분류, 원료 및 원산지에 적용되는 검사 조건을 공식 자료와 대조해야 합니다.",
+    source: fr ? eu_controls : sg_food,
+    follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 품목·원료·원산지를 지정 검사 대상과 대조하세요." }],
+  });
+  // 미팅 데모와 같은 순서: 추가 확인 → 기본 선적서류 → 국가별 서류·절차
+  return [
+    { title: "추가 확인", rows: additional },
+    { title: "기본 선적서류", rows: common },
+    { title: `${country.name} 서류·절차`, rows: fr ? fr_required : sg_required },
+  ];
+}

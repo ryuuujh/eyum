@@ -1,0 +1,93 @@
+import { useState, type ReactNode } from "react";
+import type { Country } from "@/lib/workspace_navigation";
+import { build_checklist, classification_sources } from "./checklist";
+import { hs6_state_label } from "./hs6";
+import { animal_finding, classification, product_questions, type Answers, type Applicability, type ReviewProduct } from "./screening";
+import styles from "./regulations.module.css";
+
+const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
+
+export function DemoTag() {
+  return <span className={styles.demo_tag}>시연 예시</span>;
+}
+
+// 3단계: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
+export function ChecklistResult({ country, product, answers, edit, restart, children }: {
+  country: Country; product: ReviewProduct; answers: Answers;
+  edit: () => void; restart: () => void; children: ReactNode;
+}) {
+  const [filter, set_filter] = useState<Applicability | "전체">("전체");
+  const groups = build_checklist(country, product, answers);
+  const rows = groups.flatMap((group) => group.rows);
+  const code = classification(product, answers.steam);
+  const animal = animal_finding(product, answers);
+  const tasks = rows.flatMap((row) => row.follow_ups ?? []);
+  if (code.follow_up) tasks.unshift(code.follow_up);
+  const unanswered = product_questions(product).filter((question) => !answers[question.id]).length;
+  const source = classification_sources[country.code];
+
+  return <>
+    <section className="panel">
+      <div className={styles.columns}>
+        <div>
+          <p className={styles.kicker}>{country.name} 수출 검토 결과</p>
+          <h2>남은 확인 사항 <span className={styles.count}>{tasks.length}건</span></h2>
+          {unanswered > 0 && <p className={styles.note}>아직 답하지 않은 제품 질문이 {unanswered}개 있어요.</p>}
+          {tasks.length ? <ol className={styles.tasks}>{tasks.map((task) =>
+            <li key={task.action}><strong>{task.owner}</strong><span>{task.action}</span></li>
+          )}</ol> : <p className={styles.note}>현재 입력을 기준으로 추가로 확인할 사항이 없어요.</p>}
+        </div>
+        <aside className={styles.aside}>
+          <h3>검토에 사용한 정보</h3>
+          <dl className={styles.facts}>
+            <div><dt>검토 제품</dt><dd>{product.name}</dd></div>
+            <div><dt>HS 6자리</dt><dd>{product.hs6 ?? hs6_state_label(product.hs)}</dd></div>
+            <div><dt>현지 품목코드</dt><dd>{code.title}</dd></div>
+            <div><dt>동물성 원료 관련 서류</dt><dd>{animal.status}</dd></div>
+          </dl>
+          <details className={styles.evidence}><summary>판단 근거 보기</summary>
+            <p>{code.reason}</p><p>{animal.reason}</p>
+            <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
+          </details>
+          <div className={styles.actions}>
+            <button type="button" onClick={edit}>2차 답변 다시 보기</button>
+            <button type="button" onClick={restart}>새 검토 시작</button>
+          </div>
+        </aside>
+      </div>
+      {children}
+    </section>
+    <section className="panel">
+      <div className={styles.list_head}>
+        <h2>서류·절차 체크리스트 <DemoTag /></h2>
+        <div role="group" aria-label="적용 상태 필터" className={styles.filters}>
+          {filters.map((item) => <button type="button" key={item} aria-pressed={item === filter}
+            onClick={() => set_filter(item)}>
+            {item} <b>{item === "전체" ? rows.length : rows.filter((row) => row.status === item).length}</b>
+          </button>)}
+        </div>
+      </div>
+      <p className={styles.note}>서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다.</p>
+      {groups.map((group) => {
+        const visible = group.rows.filter((row) => filter === "전체" || row.status === filter);
+        if (!visible.length) return null;
+        return <div key={group.title} className={styles.group}>
+          <h3>{group.title} <span className={styles.count}>{visible.length}</span></h3>
+          {visible.map((row) => <details key={row.id} className={styles.row}>
+            <summary>
+              <span className={styles.row_name}>{row.name}<small>{row.owner} · {row.timing}</small></span>
+              <span className={styles.status} data-status={row.status}>{row.status}</span>
+            </summary>
+            <div className={styles.row_detail}>
+              <p>{row.reason}</p>
+              <a href={row.source.url} target="_blank" rel="noreferrer">{row.source.name} ↗</a>
+              <span>자료 확인일 <time dateTime={row.source.checked_on}>{row.source.checked_on}</time></span>
+            </div>
+          </details>)}
+        </div>;
+      })}
+      {filter !== "전체" && !rows.some((row) => row.status === filter)
+        && <p className={styles.note} role="status">‘{filter}’ 항목이 없어요.</p>}
+    </section>
+  </>;
+}

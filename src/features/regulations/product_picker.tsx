@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
+import { RegulationReview } from "./regulation_review";
 import styles from "./regulations.module.css";
 
 type ProductOption = { code: string; name_ko: string };
@@ -13,6 +14,8 @@ export function ProductPicker({ country }: { country?: Country }) {
   const [attempt, set_attempt] = useState(0);
   const [list, set_list] = useState<ListState>({ status: "loading" });
   const [product_code, set_product_code] = useState("");
+  // ‘새 검토 시작’을 누르면 늘려서 검토 화면을 처음 상태로 다시 연다.
+  const [review_round, set_review_round] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,11 +73,10 @@ export function ProductPicker({ country }: { country?: Country }) {
     return <div role="status" className={`${styles.message} ${styles.selected}`}>
       <h3>{country.name} 수출 검토 대상</h3>
       <p><strong>{selected.name_ko}</strong></p>
-      <p className="hint">HS 코드 검토와 서류 체크리스트는 다음 단계에서 이어집니다.</p>
     </div>;
   }
 
-  return <section className="panel" aria-labelledby="regulation_product_heading">
+  return <div className={styles.workspace}><section className="panel" aria-labelledby="regulation_product_heading">
     <h2 id="regulation_product_heading">제품 선택</h2>
     <div className={styles.context}>
       <label className={styles.context_item}>
@@ -91,5 +93,8 @@ export function ProductPicker({ country }: { country?: Country }) {
       </div>
     </div>
     {body()}
-  </section>;
+  </section>
+  {country && selected && list.status === "ready" && <RegulationReview key={`${selected.code}/${review_round}`}
+    country={country} product_code={selected.code} restart={() => set_review_round((value) => value + 1)} />}
+  </div>;
 }

@@ -106,3 +106,17 @@
 - 기능 명세에 ‘1단계 구현 범위: 제품 선택’과 1단계 검증 기준 6개를 먼저 적었다.
 - `src/app/regulations/page.tsx`는 기존 `FeatureScreen`을 유지하고 ‘기능 준비 중’ 자리에 `src/features/regulations/product_picker.tsx`를 넣었다. 미팅 데모의 ‘검토 제품’ 드롭다운(첫 항목 ‘제품 선택’)과 ‘수출 경로 한국 → ○○’ 배치·문구를 참고했다. 목록은 `GET /api/products`에서 불러오고, 제품을 고르면 ‘○○ 수출 검토 대상’과 제품명을 함께 표시한다.
 - 목록 불러오는 중, 불러오기 실패(다시 시도·제품 관리 열기), 등록 제품 없음, 수출국 미선택, 제품 미선택 상태를 구분했다. 선택값은 저장하지 않는다. 스타일은 `regulations.module.css`에 두었다.
+
+## 2026-11-30 식품 규제 탭 2단계: HS 6자리와 확인 상태 표시
+
+- 제품을 고르면 `GET /api/products/{제품코드}?for=규제&external=1`을 호출해 `fields`의 `export.hs6`를 제품 선택 결과 아래에 보여 달라는 요청을 받았다. 값이 있으면 표시값과 `status_label`을 함께 보이고, `raw`가 숫자 6자리이며 `confirmed`·`usable:true`일 때만 확인된 코드로 취급한다. 값이 비면 ‘HS 6자리가 등록되지 않았습니다’, 요청 실패는 ‘제품 정보를 불러오지 못했습니다’로 표시한다. 국가별 품목코드 후보와 서류 판정은 이후 단계다.
+- 기능 명세에 ‘2단계 구현 범위’와 2단계 검증 기준 5개를 먼저 적었다.
+- 읽기 규칙은 `src/features/regulations/hs6.ts`의 `read_hs6`에, 화면은 `hs6_status.tsx`에 두고 `product_picker.tsx`의 선택 결과 아래에 연결했다. 불러오는 중·실패(다시 시도)·미등록·확인된 코드·아직 확인되지 않은 코드를 구분하고, 제품을 바꾸면 이전 제품의 결과를 보여주지 않는다. 판정 규칙 시험 `tests/regulations_hs6_test.mts`를 추가했다.
+
+## 2026-11-30 식품 규제 탭 3단계 화면 적용 (시연 예시)
+
+- 미팅 데모의 ‘HS 코드 검토 → 제품 특성 확인 → 필수 서류 체크리스트’ 순서와 배치를 기준으로, 보관한 초안 stash에서 필요한 화면 코드와 스타일만 현재 규제 탭에 합쳐 달라는 요청을 받았다. 수출국·제품 선택, 제품 API 조회, HS 6자리 표시는 1·2단계 구현을 쓰고, HS가 비면 ‘미등록 · 미확인’을, 시연용 후보·서류 목록 영역에는 ‘시연 예시’를 표시하기로 했다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업이다.
+- 기능 명세에 ‘3단계 화면 적용’ 범위와 검증 기준 5개를 먼저 적었다.
+- stash에서 `screening.ts`, `checklist.ts`, `checklist_result.tsx`, `product_review.tsx`(→ `regulation_review.tsx`)와 스타일을 가져왔다. 초안의 HS 판단(값의 점 표기 허용)은 2단계의 `read_hs6` 규칙(`raw` 숫자 6자리·`confirmed`·`usable:true`)으로 바꿨다. 질문 문구와 결과 묶음은 데모 순서(추가 확인 → 기본 선적서류 → 국가별 서류·절차)에 맞췄다. 초안의 `regulations_workspace.tsx`(별도 제목·제품 선택)는 가져오지 않았다.
+- 상세 조회는 `use_product_detail.ts`로 옮기고 `hs6_status.tsx`는 HS 단계 안에서 표시만 하게 했다. ‘새 검토 시작’은 검토 화면을 처음 상태로 다시 연다. stash는 그대로 남겨 두었다.
+- 시험은 `tests/regulations_hs6_test.mts`에 상태 표시 1개를 더하고, 초안 시험을 `tests/regulations_screening_test.mts`로 옮겨 HS 미등록과 체크리스트 순서 시험을 추가했다. 앱 코드의 확장자 없는 import를 Node 시험에서 찾도록 `tests/ts_resolve_hook.mjs`를 추가했다(공용 tsconfig는 변경하지 않음).
