@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validate_product } from '../adapters/product_validator.ts';
+import { map_product } from '../adapters/product_mapper.ts';
+import { review_regulations } from '../services/regulatory_review.ts';
+const mapped=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
+const row=(r,id)=>r.checks.find(c=>c.id===id);
+test('국가별 근거와 검토 항목',()=>{const p=mapped(),fr=review_regulations(p,'fr','unit'),sg=review_regulations(p,'sg','unit');assert.equal(fr.checks.length,14);assert.equal(sg.checks.length,14);assert.match(row(fr,'C01').reference,/Annex II/);assert.match(row(sg,'C01').reference,/5\(4\)\(ea\)/);});
+test('등록 명칭 존재는 법적 승인 아님',()=>{const r=review_regulations(mapped(),'fr','unit');assert.equal(row(r,'A01').status,'input_present');assert.equal(r.legal_approval,false);});
+test('미확인 순량과 원재료',()=>{const r=review_regulations(mapped(),'sg','unit');assert.equal(row(r,'A03').status,'input_needed');assert.equal(row(r,'B02').status,'input_needed');});
+test('확인 순량도 표시 검토 유지',()=>{const p=mapped();p.net_content.confirmed={value:166,unit:'g'};assert.equal(row(review_regulations(p,'fr','unit'),'A03').status,'review');});
+test('외박스 개별 보관 자동 적용 금지',()=>{const p=mapped();assert.equal(row(review_regulations(p,'fr','unit'),'A11').status,'input_present');assert.equal(row(review_regulations(p,'fr','outer'),'A11').status,'input_needed');});
+test('제조국 원산지 및 사업자 분리',()=>{const r=review_regulations(mapped(),'sg','unit');assert.equal(row(r,'A08').status,'review');assert.equal(row(r,'A06').status,'input_needed');});
+test('실제 날짜 및 로트 미연동',()=>{const r=review_regulations(mapped(),'fr','unit');assert.equal(row(r,'A09').status,'input_needed');assert.equal(row(r,'A10').status,'input_needed');});
+test('소형 포장 면제 자동 확정 금지',()=>{const p=mapped();p.packs.unit.label_area_mm={l:10,w:10};assert.equal(row(review_regulations(p,'fr','unit'),'G02').status,'review');});
+test('강조 문구 자동 승인 금지',()=>{const r=review_regulations(mapped(),'sg','outer');assert.equal(row(r,'H01').status,'review');assert.equal(r.legal_approval,false);});
+test('국가 포장 4종 원자료 불변',()=>{const p=mapped(),before=structuredClone(p);for(const c of ['fr','sg'])for(const k of ['unit','outer']){const r=review_regulations(p,c,k);assert.equal(r.pack,k);assert.equal(r.country,c);assert.equal(r.legal_approval,false);}assert.deepEqual(p,before);});

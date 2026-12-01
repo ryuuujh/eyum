@@ -1,0 +1,77 @@
+import type { MappedProduct } from '../adapters/product_api';
+
+export type LabelCountry = 'fr' | 'sg';
+export type LabelPack = 'unit' | 'outer';
+export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string };
+export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
+
+// 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
+export function draft_key(product: MappedProduct, country: LabelCountry, pack: LabelPack): string {
+  return JSON.stringify([product.source.item_id, product.source.code, country, pack]);
+}
+export function source_signature(product: MappedProduct): string { return JSON.stringify(product.source); }
+const names = {
+  product_name: ['Dénomination', 'Product name', '제품명'],
+  net_weight: ['Quantité nette', 'Net quantity', '내용량'],
+  count: ['Nombre d’unités', 'Units per carton', '입수량'],
+  unit_quantity: ['Quantité par unité', 'Net quantity per unit', '개별 내용량'],
+  gross: ['Poids brut', 'Gross weight', '총중량'],
+  ingredients: ['Ingrédients', 'Ingredients', '원재료'],
+  allergens: ['Allergènes', 'Allergens', '알레르기'],
+  storage: ['Conservation', 'Storage', '보관 방법'],
+  instructions: ['Mode d’emploi', 'Directions', '조리 방법'],
+  precaution: ['Précautions', 'Precautions', '주의 문구'],
+  production_date: ['Date de fabrication', 'Production date', '제조일'],
+  expiry_date: ['Date de durabilité / limite de consommation', 'Date marking', '기한 표시'],
+  lot: ['Lot', 'Lot number', 'LOT'],
+  origin: ['Origine', 'Country of origin', '법적 원산지'],
+  manufacturer: ['Fabricant', 'Manufacturer', '제조원'],
+  exporter: ['Exportateur', 'Exporter', '수출자'],
+  importer: ['Importateur', 'Importer', '수입자'],
+  operator: ['Opérateur responsable', 'Responsible operator', '현지 책임사업자'],
+  nutrition: ['Informations nutritionnelles', 'Nutrition information', '영양성분'],
+} as const;
+type RowKey = keyof typeof names;
+
+// 검토용 제한 어휘: 등록 원문과 일치할 때만 사용. 일반 AI 번역은 아직 연결하지 않는다.
+const known_names: Record<string, { fr: string; ko: string }> = {
+  'Test Tteokbokki': { fr: 'Tteokbokki de test', ko: '테스트 떡볶이' },
+};
+export function generate_draft(product: MappedProduct, country: LabelCountry, pack: LabelPack): LabelDraft {
+  const rows: DraftRow[] = [];
+  function add(key: RowKey, value = '', meaning: string | null = null, reason = '원자료 및 국가별 적용 조건 확인 필요') {
+    const n = names[key]; rows.push({ key, title: n[country === 'fr' ? 0 : 1], label_ko: n[2], text: value, meaning, status: value ? 'candidate' : 'pending', reason });
+  }
+  const en = product.product_name.en;
+  const known = typeof en === 'string' && Object.hasOwn(known_names, en) ? known_names[en] : undefined;
+  const name = typeof en === 'string' ? (country === 'sg' ? en : known?.ko === product.product_name.ko ? known.fr : '') : '';
+  add('product_name', name, name ? product.product_name.ko : null, name ? '등록 제품명 기반 검토용 문구 · 법정 식품명 확인 필요' : '확인된 제품명 또는 현지어 번역 필요');
+  const raw = product.net_content.confirmed;
+  const amount = raw && typeof raw === 'object' && 'value' in raw && 'unit' in raw ? raw : null;
+  const valid_amount = amount && typeof amount.value === 'number' && Number.isFinite(amount.value) && amount.value > 0 && typeof amount.unit === 'string' && ['g','kg','mL','L'].includes(amount.unit) && amount.value === product.packs.unit.net_content && amount.unit === product.packs.unit.net_unit;
+  const quantity = valid_amount ? `${country === 'fr' ? String(amount.value).replace('.', ',') : amount.value} ${amount.unit}` : '';
+  if (pack === 'outer') {
+    add('count', '', null, '외박스 입수량 확인 상태 필요');
+    add('unit_quantity', quantity, quantity || null, '개별 내용량 참고 · 외박스 표시 조건 확인 필요');
+    add('net_weight', '', null, '외박스 순중량 및 입수량 확인 필요');
+    add('gross', '', null, '외박스 총중량 확인 필요');
+  } else add('net_weight', quantity, quantity || null, quantity ? '등록 내용량 후보 · 표시 기준 확인 필요' : '총 내용량 미확정 또는 등록값 불일치');
+  // 원재료 순서, 하위 구조, 첨가물 및 알레르기 법적 표기는 STEP 5에서 검증한다.
+  add('ingredients', '', null, pack === 'outer' ? '외박스 전용 문안 및 표시 조건 확인 필요' : product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length) || !product.components.length ? '원재료 확인 필요 — 전체 목록 출력 보류' : '원재료 순서·현지어·첨가물 검토 후 표시');
+  add('allergens', '', null, '등록 후보와 교차접촉 및 완전성 별도 확인');
+  const storage = product.fields.find(f => f.key === 'product.storage_condition');
+  if (pack === 'unit' && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
+    add('storage', country === 'fr' ? 'À conserver congelé.' : 'Keep frozen.', '냉동 보관', '등록 보관 조건 기반 후보 · 온도 및 상세 문구 확인 필요');
+  } else add('storage', '', null, pack === 'outer' ? '외박스 전용 보관 문구 확인 필요' : '보관 조건 또는 현지어 문구 확인 필요');
+  for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) add(key);
+  add('nutrition', '', null, pack === 'outer' ? '외박스 영양표 적용 조건 확인 필요' : '국가별 영양표 및 기준량 검증 전 출력 보류');
+  return { key: draft_key(product,country,pack), source_signature: source_signature(product), country, pack, rows, edited: false };
+}
+export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
+  if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+}
+// 기존 초안이 존재하면 사용자 승인 전에는 재생성하지 않는다.
+export function replace_draft(current: LabelDraft | undefined, next: LabelDraft, approved: boolean): LabelDraft {
+  return current && !approved ? current : next;
+}
