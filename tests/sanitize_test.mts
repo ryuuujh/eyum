@@ -110,3 +110,13 @@ for (const t of ['원재료: 쌀, 소금, 5 Spice Powder, Sweet Chili Sauce', 'S
 // 가린 주소는 AI 답에서 되돌아옴
 const m = mask_for_ai('Importer 12 Orchard Road #12-34 Singapore 238801');
 ok(restore_masks(m.text, m.masks).text.includes('Orchard Road'), '싱가포르 주소 되돌리기');
+// 해외 전화번호 (리뷰 지적: 일부가 그대로 남음)
+for (const [t, n] of [['Tel: +84 24 3123 4567', '3123'], ['Phone +65 6123 4567', '6123'], ['Tél (+33) 1 23 45 67 89', '23 45'], ['Fax 0084-24-3123-4567', '3123'], ['Call +1 (415) 555-2671', '555']] as const) {
+  { const m = mask_for_ai(t).text; ok(!m.includes(n) && /\[전화\d+\]/.test(m), '해외 전화 가림: ' + t); }
+}
+for (const t of ['HS 1902.30 100g 2026', '함량 12.5% 18개월', 'CTN 45x30x30cm 16개']) ok(mask_for_ai(t).text === t, '전화로 오인하지 않음: ' + t);
+// 단가라는 말 뒤의 숫자 (통화 표시 없이 적은 경우)
+for (const [t, n] of [['단가 3.5', '3.5'], ['단가는 1,200 입니다', '1,200'], ['단가: 2.1 달러', '2.1'], ['Unit price: 4.8 USD', '4.8'], ['공급가격은 12000원', '12000'], ['가격 = 0.95', '0.95']] as const) {
+  const m = mask_for_ai(t); ok(!m.text.includes(n) && /\[금액\d+\]/.test(m.text) && restore_masks(m.text, m.masks).text.includes(n), '단가 숫자 가림 · 복원: ' + t);
+}
+for (const t of ['원가표는 올리지 마세요', '가격 정책 안내 2026', '쌀가루 30%, 단가 안내 별도']) ok(!/\[금액/.test(mask_for_ai(t).text), '금액으로 오인하지 않음: ' + t);
