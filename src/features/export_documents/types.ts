@@ -80,11 +80,17 @@ export type CiplDoc = {
   // 은행 정보를 어디서 가져왔는지: 등록 계좌 id / "manual" = 직접 입력 / null = 아직 고르지 않음(1순위 계좌로 채울 수 있음).
   // 서류에는 bank에 복사된 값이 나간다 (계좌 목록이 나중에 바뀌어도 이 서류 값은 그대로)
   bank_id: string | null;
+  // 저장한 문서를 불러왔을 때 그 문서에 있던 제품·부속물품 중 지금 수출 선택에 없는 것 (다시 선택하거나 "제외하고 계속" 전까지 저장 막음)
+  restore_missing: RestoreMissing[] | null;
   no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
   cases: CaseEntry[];
 };
+
+import type { DocData } from "./calc";
+
+export type RestoreMissing = { kind: "product" | "accessory"; id: string; name: string };
 
 export type Draft = {
   id: string;
@@ -97,6 +103,9 @@ export type Draft = {
   doc: CiplDoc;
   product_codes: string[];
   option_ids: string[];
+  item_names?: Record<string, string>;
+  // "저장"(확인자 입력)한 송장의 서류 값 그대로 (수량·금액·중량·품명). 제품 정보가 나중에 바뀌어도 이 값으로 엑셀·PDF를 만든다 (PR #14 리뷰)
+  snapshot?: DocData;   // 제품 code·부속물품 옵션 ID → 이름 (불러올 때 빠진 품목을 이름으로 알리기 위해)
 };
 
 export type LogEntry = { at: string; who: string; msg: string };

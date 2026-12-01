@@ -132,6 +132,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   if (!doc.inv_date) out.push("Invoice Date 미입력");
   if (!doc.pl_no.trim()) out.push("Packing List No. 미입력");
   if (!doc.pl_date) out.push("Packing List Date 미입력");
+  if (!doc.incoterms.trim()) out.push("Terms of delivery 미입력");
+  if (!doc.payment.trim()) out.push("결제조건 (Method and term of payment) 미입력");
   if (!doc.vessel.trim()) out.push("Vessel / Flight 미입력");
   if (!doc.origin.trim()) out.push("Country of Origin 미입력");
   if (!doc.manufacturer.trim()) out.push("Manufacturer 미입력");
@@ -237,6 +239,10 @@ export type DocData = {
   pl: { acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number }[];
 };
 
+const FOC_NOTE = " (F.O.C · No Commercial Value)";
+/** 무상: 단가를 0으로 정한 경우만 (단가 미정·원화 단가 입력 전은 무상이 아님, PR #11 리뷰) */
+export const is_foc = (l: { price_pending: boolean; price: number }) => !l.price_pending && l.price === 0;
+
 export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): DocData {
   const b = doc.buyer, co = doc.shipper, bk = doc.bank;
   const tel = phone_info(b.phone, country).intl;
@@ -257,9 +263,10 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     marks: doc.marks,
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [
-      ...lines.map((l) => ({ desc: l.desc, unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
+      // 무상 샘플(단가 0으로 정한 제품)도 부속물품처럼 F.O.C 표기 (단가 미정은 저장이 막혀 여기 오지 않음)
+      ...lines.map((l) => ({ desc: l.desc + (is_foc(l) ? FOC_NOTE : ""), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
       // 무상 표기는 단가가 0으로 정해졌을 때만 (USD 단가 입력 전인 원화 단가 물품은 무상이 아님, PR #11 리뷰)
-      ...acc.map((l) => ({ desc: acc_desc(l) + (!l.price_pending && !l.amt ? " (F.O.C · No Commercial Value)" : ""), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
+      ...acc.map((l) => ({ desc: acc_desc(l) + (is_foc(l) ? FOC_NOTE : ""), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
     ],
     pl: [
       ...lines.map((l) => ({ acc: false, hs: hs_display(l.hs), desc: l.desc, pks: num(l.p.units_per_ctn), box: l.ctn, pack: l.qty, unit: "", nw: l.nw, gw: l.gw })),

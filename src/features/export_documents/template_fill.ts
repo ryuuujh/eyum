@@ -89,7 +89,7 @@ export type Placement = {
   id: string; sheet: string; key: FieldKey | "item"; name: string; label: string;
   target: string; value: string | number; mode: "right" | "below" | "inline"; on: boolean;
 };
-export type ItemTable = { sheet: string; header_row: number; columns: string[]; capacity: number; items: number; kind: "CI" | "PL" | "CI+PL" };
+export type ItemTable = { sheet: string; header_row: number; columns: string[]; capacity: number; items: number; kind: "CI" | "PL" | "CI+PL"; notes: string[] };
 export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[] };
 
 type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw";
@@ -106,17 +106,44 @@ const COLS: [ColKey, RegExp][] = [
   ["gw", /^(g\.?\s*w\.?|gross weight|gross wt|g\.?w\.?\s*\(kg\))$/],
 ];
 
-function find_table(ws: Worksheet): { row: number; cols: Partial<Record<ColKey, number>> } | null {
-  let best: { row: number; cols: Partial<Record<ColKey, number>> } | null = null;
+const BOX_HEAD = /\b(ctns?|cartons?|box(es)?|cases?|pkgs?|packages?)\b|박스|상자|카톤/;
+
+/** 양식의 금액 통화: 단가·금액 머리글과 "Currency" 칸 옆·아래 값에서 찾는다. "$"만 있으면 모름. 여러 개면 모두 */
+const CUR_SIGN: [RegExp, string][] = [
+  [/\bUSD\b|US\$/i, "USD"], [/\bEUR\b|€/i, "EUR"], [/\bSGD\b|S\$/i, "SGD"], [/\bKRW\b|₩/i, "KRW"],
+  [/\bJPY\b|¥/i, "JPY"], [/\bGBP\b|£/i, "GBP"], [/\bCNY\b|RMB/i, "CNY"], [/\bHKD\b|HK\$/i, "HKD"],
+];
+function sheet_currencies(ws: Worksheet, cols: number[], header_row: number): string[] {
+  const texts: string[] = header_row ? cols.map((c) => text_of(ws.getCell(header_row, c))) : [];
+  const labels: [number, number][] = [];
+  ws.eachRow({ includeEmpty: false }, (row) => row.eachCell({ includeEmpty: false }, (c, col) => {
+    if (/^(currency|curr)$/.test(norm(text_of(c)))) labels.push([Number(c.row), col]);
+  }));
+  labels.forEach(([r, col]) => { texts.push(text_of(ws.findCell(r, col + 1) ?? ({ value: null } as Cell))); texts.push(text_of(ws.findCell(r + 1, col) ?? ({ value: null } as Cell))); });
+  const out = new Set<string>();
+  texts.forEach((t) => CUR_SIGN.forEach(([re, code]) => { if (re.test(t)) out.add(code); }));
+  return [...out];
+}
+
+type Table = { row: number; cols: Partial<Record<ColKey, number>>; box_qty: boolean };
+function find_table(ws: Worksheet): Table | null {
+  let best: Table | null = null;
   ws.eachRow({ includeEmpty: false }, (row, r) => {
     const cols: Partial<Record<ColKey, number>> = {};
+    let box_qty = false;
     row.eachCell({ includeEmpty: false }, (c, col) => {
       if (c.master && c.master.address !== c.address) return;
       const t = norm(text_of(c));
-      for (const [k, re] of COLS) if (!cols[k] && re.test(t)) { cols[k] = col; break; }
+      for (const [k, re] of COLS) {
+        if (cols[k] || !re.test(t)) continue;
+        // "Quantity (CTN)"·"Q'ty (Box)"처럼 단위가 박스인 수량 칸은 박스 수 칸 (낱개 수를 넣으면 2박스가 24로 들어감, PR #14 리뷰)
+        const key: ColKey = k === "qty" && BOX_HEAD.test(t) ? "ctn" : k;
+        if (!cols[key]) { cols[key] = col; if (k === "qty" && key === "ctn" && !cols.qty) box_qty = true; }
+        break;
+      }
     });
     const n = Object.keys(cols).length;
-    if (cols.desc && n >= 3 && (!best || n > Object.keys(best.cols).length)) best = { row: r, cols };
+    if (cols.desc && n >= 3 && (!best || n > Object.keys(best.cols).length)) best = { row: r, cols, box_qty: box_qty && !cols.qty };
   });
   return best;
 }
@@ -144,6 +171,9 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData)
       if (m.model) { width = Math.max(width, m.model.right); height = Math.max(height, m.model.bottom); }
     }
     const per_sheet = new Set<FieldKey>();
+    // 양식 통화가 USD가 아니면(EUR 등) 금액을 넣지 않는다. CI 금액은 USD라 숫자만 옮기면 틀린 금액이 됨 (PR #14 리뷰)
+    const curs = sheet_currencies(ws, table ? [table.cols.price, table.cols.amount].filter((x): x is number => !!x) : [], table?.row ?? 0);
+    const money_ok = curs.every((c) => c === "USD");
 
     ws.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (c) => {
@@ -158,6 +188,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData)
         per_sheet.add(f.key);
         found.add(f.key);
         const value = v[f.key];
+        if (f.key === "currency") return;   // 통화 칸은 양식 값을 그대로 둔다
+        if (f.key === "total_amount" && !money_ok) return;
         if (!value) { empty_values.add(f.name); return; }
         const [top, left, bottom, right] = span(ws, c);
         // 후보: 오른쪽 칸(양식 안), 아래 칸(양식 안). 여러 칸에 걸친 제목형 라벨(예: Consignee 블록)은 아래를 먼저 본다
@@ -190,7 +222,12 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData)
     }
     const kind: ItemTable["kind"] = cols.price || cols.amount ? (cols.nw || cols.gw || cols.ctn ? "CI+PL" : "CI") : "PL";
     const n = Math.max(d.ci.length, d.pl.length);
-    tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind });
+    const notes: string[] = [];
+    if (kind !== "PL" && !money_ok) notes.push(`양식 금액 통화 ${curs.filter((c) => c !== "USD").join("·")}: CI 금액(USD)을 넣지 않습니다. 단가·금액은 직접 입력하세요.`);
+    // 칸이 모자라 못 넣은 품목이 있으면 합계 줄을 채우지 않는다 (표에 없는 품목이 합계에 들어가지 않게, PR #14 리뷰)
+    const complete = n <= capacity;
+    if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
+    tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     const put = (r: number, k: ColKey, val: string | number, name: string) => {
       const cc = cols[k];
       if (!cc || val === "" || val == null) return;
@@ -206,14 +243,19 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData)
       put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
       put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
-      if (kind !== "PL") { put(r, "price", ci?.price ?? "", `품목 ${i + 1} 단가`); put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`); }
+      if (kind !== "PL" && money_ok) {
+        // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 박스당을 정할 수 없는 부속물품은 단가를 비운다
+        const price = !table.box_qty ? ci?.price : pl && !pl.acc && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
+        put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty ? " (박스당)" : ""}`);
+        put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`);
+      }
       if (pl && !pl.acc) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`);
       put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
       put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
     }
-    if (total_row) {
+    if (total_row && complete) {
       const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
-      if (kind !== "PL") put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
+      if (kind !== "PL" && money_ok) put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
       put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
       put(total_row, "ctn", tot((i) => (d.pl[i] && !d.pl[i].acc ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");

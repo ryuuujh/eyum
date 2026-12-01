@@ -20,6 +20,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
+  doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;
   doc.items = { ...(raw?.items ?? {}) };
   doc.accessories = { ...(raw?.accessories ?? {}) };
   doc.cases = Array.isArray(raw?.cases) && raw.cases.length ? raw.cases.map((c) => ({ no: Number(c.no) || 1, type: String(c.type ?? "") })) : base.cases;
@@ -30,7 +31,7 @@ const read_json = <T,>(key: string): T | null => {
   try { return JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 };
 
-/** 은행 정보를 아직 고르지 않았고 칸도 비어 있으면 1순위 등록 계좌를 채운다 (읽기만, 저장은 담당자가 고칠 때) */
+/** 새 송장(저장값 없음)에만 1순위 등록 계좌를 채운다. 기존 송장은 은행 칸이 비어 있어도 채우지 않는다 (PR #14 리뷰). 읽기만, 저장은 담당자가 고칠 때 */
 function with_default_bank(doc: CiplDoc): CiplDoc {
   const first = load_banks()[0];
   if (!first || doc.bank_id !== null || Object.values(doc.bank).some((v) => v.trim())) return doc;
@@ -47,7 +48,7 @@ export function load_store(): CiplStore {
     write_drafts(saved.drafts);
   }
   return {
-    doc: with_default_bank(normalize_doc(saved.doc)),
+    doc: normalize_doc(saved.doc),
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],

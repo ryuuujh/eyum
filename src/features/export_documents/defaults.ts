@@ -72,7 +72,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     // 원산지·제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
     origin: "", manufacturer: "", marks: "FRONT AND BACK SIDES",
     addr_raw: "",
-    buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null,
+    buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
     no_accessories_ok: false,
     items: {}, accessories: {},
     cases: [{ no: 1, type: "" }],

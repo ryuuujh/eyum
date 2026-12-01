@@ -8,13 +8,13 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { ADDRESS_FORMATS, DEST_OPTIONS, POL_OPTIONS } from "../defaults";
 import {
-  accessory_lines, buyer_check, chosen_dest, cipl_issues, output_blockers, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_issues, output_blockers, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx } from "../excel_export";
 import { load_source, type SourceData } from "../source";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
-import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft } from "../types";
+import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
 import { BankFields } from "./bank_section";
 import { TemplateFillButton } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
@@ -43,6 +43,7 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const [ask, set_ask] = useState<Ask | null>(null);
   const [works_open, set_works_open] = useState(false);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | null>(null);
+  const [print_data, set_print_data] = useState<DocData | null>(null);   // 저장본(스냅숏) 인쇄 시 그 값, 아니면 지금 화면 값
   const [pdf_menu, set_pdf_menu] = useState(false);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 다른 탭이 같은 CI/PL을 고치면 이 탭은 "예전 내용"이 된다. 자동으로 받아오지 않고(다른 국가 값이 섞이지 않게)
@@ -84,15 +85,15 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   }, [store, stale, unsaved_doc]);
   useEffect(() => {
     if (!print_mode) return;
-    const done = () => { delete document.body.dataset.printing; set_print_mode(null); };
+    const done = () => { delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); };
     window.addEventListener("afterprint", done, { once: true });
     document.body.dataset.printing = "cipl";
     const title = document.title;
-    document.title = `${store?.doc.inv_no || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
+    document.title = `${print_data?.inv_no || store?.doc.inv_no || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
     window.print();
     document.title = title;
     return () => window.removeEventListener("afterprint", done);
-  }, [print_mode, store?.doc.inv_no]);
+  }, [print_mode, print_data, store?.doc.inv_no]);
 
   // 국가가 바뀌면 Final Destination·Port of Discharge를 비우고 새 국가 기본값을 쓴다 (명세 4장)
   // 헤더 국가(country)가 실제로 바뀌었을 때만 본다. 다른 국가 초안을 불러온 직후에는 초안 국가로 이동하는 중이라 지우지 않는다
@@ -110,11 +111,12 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
     });
   }
 
-  const show = (msg: string) => {
+  const show = (msg: string, ms = 2200) => {
     set_toast(msg);
     clearTimeout(toast_timer.current);
-    toast_timer.current = setTimeout(() => set_toast(""), 2200);
+    toast_timer.current = setTimeout(() => set_toast(""), ms);
   };
+  const usd_total = (v: number) => `USD ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const dialog = (a: Omit<Ask, "resolve">) => new Promise<string | boolean | null>((resolve) => set_ask({ ...a, resolve }));
   const close_ask = (v: string | boolean | null) => { ask?.resolve(v); set_ask(null); };
   const log_entry = (msg: string) => ({ at: new Date().toLocaleString("ko-KR"), who, msg });
@@ -164,12 +166,15 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const issues = [...failed.map((n) => `${n}: 제품 정보 조회 실패 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
   // 서류(엑셀·PDF)에 틀린 값이 나가지 않게, 아래 중 하나라도 있으면 저장을 막고 이유를 보여 준다
   const saved_acc = Object.values(doc.accessories).filter((e) => Number(e.qty) > 0).length;
+  // 불러온 문서에서 빠진 품목 중 아직 다시 선택되지 않은 것
+  const restore_gap = (doc.restore_missing ?? []).filter((m) => m.kind === "product" ? !products.some((p) => p.code === m.id) : source.accessories_available && !accessories.some((a) => a.option_id === m.id));
   const blockers = [
     ...(stale ? ["다른 탭에서 수정된 내용 있음 (상단에서 적용할 내용 선택)"] : []),
     ...failed.map((n) => `${n}: 제품 정보 조회 실패`),
     // 부속물품을 못 불러왔으면: 이 송장에 저장된 부속물품이 있으면 무조건 막고, 없으면 이 송장에서 "없이 작성"을 확인해야 풀린다
     ...(!source.accessories_available && saved_acc > 0 ? [`저장된 부속물품 ${saved_acc}건 조회 실패 (다시 불러오기 필요)`] : []),
     ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보 조회 실패 (다시 불러오기 또는 '부속물품 없이 작성' 체크)"] : []),
+    ...restore_gap.map((m) => `불러온 문서의 ${m.kind === "product" ? "제품" : "부속물품"} "${m.name}" 누락 (다시 선택하거나 제외)`),
     ...output_blockers(doc, lines, acc),
   ];
   const blocked = blockers.length > 0;
@@ -244,8 +249,9 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
     if (existing && !(await dialog({ title: `"${title}" 문서가 이미 존재합니다.`, text: "덮어쓰시겠습니까?", ok: "덮어쓰기", cancel: true }))) return;
     const draft: Draft = {
       id: existing?.id ?? crypto.randomUUID(), title, country: country!, owner, saved_at: new Date().toLocaleString("ko-KR"),
-      status, ...(final ? { checked_by } : {}),
+      status, ...(final ? { checked_by, snapshot: structuredClone(D) } : {}),
       doc: structuredClone(doc), product_codes: products.map((p) => p.code), option_ids: accessories.map((a) => a.option_id),
+      item_names: Object.fromEntries([...products.map((p) => [p.code, p.name_ko]), ...accessories.map((a) => [a.option_id, accessory_label(a)])]),
     };
     const saved = upsert_draft(draft);
     set_drafts(saved.drafts);
@@ -255,10 +261,25 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   }
   async function load_draft(w: Draft) {
     if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return;
-    set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country }, log: [log_entry(`문서 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
+    // 문서에 수량이 있던 제품·부속물품 중 지금 수출 선택에 없는 것은 CI에서 빠지므로 알리고 저장을 막는다
+    // (부속물품을 못 불러온 상태면 기존 "저장된 부속물품 조회 실패"가 막는다)
+    const name = (id: string) => w.item_names?.[id] ?? id;
+    const missing: RestoreMissing[] = [
+      ...Object.entries(w.doc.items).filter(([code, e]) => Number(e.ctn) > 0 && !products.some((p) => p.code === code)).map(([id]) => ({ kind: "product" as const, id, name: name(id) })),
+      ...(source?.accessories_available ? Object.entries(w.doc.accessories).filter(([id, e]) => Number(e.qty) > 0 && !accessories.some((a) => a.option_id === id)).map(([id]) => ({ kind: "accessory" as const, id, name: name(id) })) : []),
+    ];
+    set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country, restore_missing: missing.length ? missing : null }, log: [log_entry(`문서 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
     set_works_open(false);
-    const missing = w.product_codes.filter((c) => !products.some((p) => p.code === c));
-    if (missing.length) show(`불러온 문서의 제품 중 ${missing.length}건이 선택되어 있지 않습니다. 제품 관리 탭에서 선택하세요.`);
+    // 저장본을 불러와 고치는 경우: 지금 제품 정보로 다시 계산한 값이 저장 당시와 다르면 알린다 (저장본 서류는 이전 작업에서 그대로 받을 수 있음)
+    if (w.snapshot) {
+      const now = form_data(normalize_doc(w.doc), w.country, product_lines(products, normalize_doc(w.doc)), accessory_lines(accessories, normalize_doc(w.doc)));
+      const sig = (d: DocData) => JSON.stringify([d.ci.map((x) => [x.desc, x.qty, x.price, x.amt]), d.pl.map((x) => [x.box, x.pack, x.nw, x.gw])]);
+      if (sig(now) !== sig(w.snapshot)) {
+        const tot = (d: DocData) => usd_total(d.ci.reduce((a, x) => a + x.amt, 0));
+        show(`제품 정보가 저장 당시와 달라 수량·금액을 다시 계산했습니다 (저장 당시 ${tot(w.snapshot)} → 현재 ${tot(now)}). 저장 당시 서류는 이전 작업에서 받으세요.`, 6000);
+      }
+    }
+    if (missing.length) void dialog({ title: `불러온 문서의 품목 ${missing.length}건이 현재 수출 선택에 없습니다.`, text: `${missing.map((m) => `${m.kind === "product" ? "제품" : "부속물품"} ${m.name}`).join(", ")} — 제품 관리·부속물품 탭에서 다시 선택하거나, 이 서류에서 제외하세요. 처리 전까지 저장할 수 없습니다.`, ok: "확인", cancel: false });
     if (w.country !== country) router.push(`?country=${w.country}`, { scroll: false });
   }
   async function delete_draft(w: Draft) {
@@ -311,6 +332,17 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
         </section>
       )}
       {failed_box}
+      {restore_gap.length > 0 && (
+        <section className={s.alert_fail} role="alert">
+          <b>불러온 문서의 품목 {restore_gap.length}건이 현재 수출 선택에 없습니다.</b>
+          <ul>{restore_gap.map((m) => <li key={m.kind + m.id}>{m.kind === "product" ? "제품" : "부속물품"} {m.name}</li>)}</ul>
+          <div className={s.row} style={{ marginTop: 6 }}>
+            <span>제품 관리·부속물품 탭에서 다시 선택하면 자동으로 해제됩니다.</span>
+            <button type="button" className={`${s.btn} ${s.btn_small}`}
+              onClick={() => update((d) => { d.restore_missing = null; }, `불러온 문서의 누락 품목 제외: ${restore_gap.map((m) => m.name).join(", ")}`)}>이 서류에서 제외하고 계속</button>
+          </div>
+        </section>
+      )}
       <PiImportPanel country={country} products={products} doc={doc} onApply={apply_pi}
         onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })} />
 
@@ -445,9 +477,9 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
       {/* 인쇄할 서류만 body 바로 아래에 붙이고, 인쇄할 때 나머지는 display:none (빈 쪽이 생기지 않게) */}
       {print_mode && createPortal(
         <div className={s.print_target} aria-hidden="true">
-          {print_mode !== "PL" && <CiPreview d={D} />}
+          {print_mode !== "PL" && <CiPreview d={print_data ?? D} />}
           {print_mode === "BOTH" && <div className={s.page_break} />}
-          {print_mode !== "CI" && <PlPreview d={D} />}
+          {print_mode !== "CI" && <PlPreview d={print_data ?? D} />}
         </div>,
         document.body,
       )}
@@ -468,6 +500,7 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{w.title}</b> <span className={`${s.badge} ${w.status === "saved" ? s.badge_good : s.badge_warn}`}>{w.status === "saved" ? "저장" : "임시 저장"}</span>
                 <div className={s.muted}>{w.saved_at}{w.status === "saved" && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}</div>
+                {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {usd_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0))}</div>}
                 <dl>
                   <dt>국가</dt><dd>{COUNTRY_KO[w.country]}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
                   <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
@@ -476,6 +509,12 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
               </div>
               <div style={{ display: "grid", gap: 6 }}>
                 <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
+                {w.snapshot && (
+                  <>
+                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
+                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_mode("BOTH"); }}>저장본 PDF</button>
+                  </>
+                )}
                 <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
               </div>
             </div>

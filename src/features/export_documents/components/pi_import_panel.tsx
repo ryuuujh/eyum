@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { split_address } from "../address";
 import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
-import { usd_price } from "../calc";
+import { line_amount, usd_price } from "../calc";
 import s from "../cipl.module.css";
 
 const PI_FIELDS: [string, string][] = [
@@ -25,7 +25,7 @@ type Row = { path: string; label: string; old_value: string; new_value: string; 
 type ProdRow = PiItem & { code: string; on: boolean };
 // currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
 // currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; ai: "" | "ok" };
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; ai: "" | "ok"; total: PiResult["total"] };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
 export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; price: number | null; price_unresolved: boolean }[] };
 const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
@@ -77,7 +77,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       onMessage("PI 내용을 인식하지 못했습니다.", "Buyer, Payment, Description 등 항목명이 포함된 PI 양식인지 확인하세요.");
       return;
     }
-    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, ai });
+    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, ai, total: x.total });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -89,6 +89,32 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis) : [];
   // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
   const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null) : [];
+
+  // 통화·합계 확인: PI Total ↔ PI 품목 금액 합 ↔ CI 반영 후 금액 (USD일 때만 금액 비교)
+  const money = (v: number, cur: string | null) => `${cur ?? ""} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
+  const row_amount = (r: ProdRow) => (r.amount != null ? r.amount : r.free ? 0 : r.price != null && r.price_text.trim() ? line_amount(r.qty, r.price) : null);
+  const checks: { ok: boolean; text: string }[] = [];
+  if (review) {
+    const all_amounts = review.prods.map(row_amount);
+    const row_cur = [...new Set(review.prods.map((r) => r.currency ?? review.currency))];
+    const pi_cur = row_cur.length === 1 ? row_cur[0] : null;
+    const sum_all = all_amounts.every((v) => v != null) ? Math.round(all_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100 : null;
+    if (review.total?.amount != null && sum_all != null) {
+      const ok = Math.abs(review.total.amount - sum_all) < 0.005;
+      checks.push({ ok, text: ok ? `PI Total ${money(review.total.amount, review.total.currency ?? pi_cur)} = 품목 금액 합` : `PI Total(${review.total.text})과 품목 금액 합(${money(sum_all, pi_cur)})이 다릅니다. PI 원본을 확인하세요.` });
+    }
+    if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
+    else if (pi_cur && pi_cur !== "USD") checks.push({ ok: false, text: `PI 통화 ${pi_cur}: CI는 USD라 금액을 비교할 수 없습니다. 단가는 USD로 직접 입력하세요.` });
+    const sel = review.prods.filter((r) => r.on && r.code);
+    const sel_amounts = sel.map(row_amount);
+    const applied = totals.length > 0 && totals.every((x) => x.ctn && x.price != null);
+    if (sel.length && pi_cur === "USD" && applied && sel_amounts.every((v) => v != null)) {
+      const pi_sum = Math.round(sel_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100;
+      const ci_sum = Math.round(totals.reduce((a, x) => a + line_amount(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0), x.price ?? 0), 0) * 100) / 100;
+      const ok = Math.abs(pi_sum - ci_sum) < 0.005;
+      checks.push({ ok, text: ok ? `CI 반영 합계 ${money(ci_sum, "USD")} = PI 선택 품목 금액` : `CI 반영 합계 ${money(ci_sum, "USD")} ≠ PI 선택 품목 금액 ${money(pi_sum, "USD")}. 수량·단가를 확인하세요.` });
+    } else if (sel.length && !applied) checks.push({ ok: false, text: "일부 품목의 수량·단가가 미반영되어 합계를 비교하지 않았습니다. 반영 후 CI 금액을 확인하세요." });
+  }
 
   function apply() {
     if (!review) return;
@@ -207,13 +233,19 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "미반영"}</td>
-                        <td>{x.price != null ? <b>{usd_price(x.price)}</b> : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ($0.00)</b> : x.price != null ? <b>{usd_price(x.price)}</b> : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               ) : <p className={s.muted}>선택한 품목이 없습니다.</p>}
+              {checks.length > 0 && (
+                <>
+                  <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>통화·합계 확인</h3>
+                  {checks.map((c, i) => <div key={i} className={c.ok ? s.alert_good : s.alert_fail} style={{ marginBottom: 6, fontWeight: 400 }}>{c.text}</div>)}
+                </>
+              )}
             </>
           ) : <p className={s.muted}>품목 표를 인식하지 못했습니다. Description, Quantity 열이 있는지 확인하세요.</p>}
           <p className={s.muted} style={{ marginTop: 10 }}>박스 수 = PI 수량 ÷ 박스당 입수(제품 관리). &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>

@@ -1,7 +1,7 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 · 박스(Case) 표 (Claude, 11/30)
 import { BOX_LIBRARY } from "../defaults";
-import { accessory_label, case_cbm, case_gw, case_spec, default_usd_price, hs_display, n2, type AccessoryLine, type ProductLine } from "../calc";
+import { accessory_label, case_cbm, case_gw, case_spec, default_usd_price, hs_display, is_foc, n2, type AccessoryLine, type ProductLine } from "../calc";
 import type { AccessoryEntry, CiplDoc } from "../types";
 import { NumField } from "./fields";
 import s from "../cipl.module.css";
@@ -41,7 +41,7 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
                   <NumField label={`${l.p.name_ko} 단가`} prefix="$" step="0.01" width={90} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
                   <ForeignPrice x={l.p} />
                 </td>
-                <td className={s.num}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : `$ ${n2(l.amt)}`}</td>
+                <td className={s.num}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : `$ ${n2(l.amt)}`}</td>
                 <td className={s.num}>{n2(l.nw)} kg</td>
                 <td className={s.num}>{n2(l.gw)} kg</td>
               </tr>
@@ -116,7 +116,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                       <NumField label={`${accessory_label(l.a)} 단가`} prefix="$" step="0.01" value={l.entry.price ?? default_usd_price(l.a)} onCommit={(v) => set(l, { price: v }, "단가")} />
                       <ForeignPrice x={l.a} />
                     </td>
-                    <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>{l.a.unit_price != null && l.a.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : l.amt ? `$ ${n2(l.amt)}` : <span className={s.muted}>F.O.C</span>}</td>
+                    <td className={s.num}>{l.price_pending ? <span className={s.sub_name_fail}>{l.a.unit_price != null && l.a.currency !== "USD" ? "USD 단가 입력 필요" : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : `$ ${n2(l.amt)}`}</td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 순중량`} suffix="kg" step="0.01" value={l.entry.nw} onCommit={(v) => set(l, { nw: v }, "N.W")} /></td>
                     <td className={s.num}><NumField label={`${accessory_label(l.a)} 총중량`} suffix="kg" step="0.01" value={l.entry.gw} onCommit={(v) => set(l, { gw: v }, "G.W")} /></td>
                   </tr>

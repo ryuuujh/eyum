@@ -86,9 +86,10 @@ export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: P
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>품목 표</h3>
           {state.scan.tables.length ? state.scan.tables.map((t) => (
-            <div key={t.sheet} className={t.items > t.capacity ? s.alert_fail : s.alert_good} style={{ marginBottom: 6, fontWeight: 400 }}>
+            <div key={t.sheet} className={t.items > t.capacity || t.notes.length ? s.alert_fail : s.alert_good} style={{ marginBottom: 6, fontWeight: 400 }}>
               {t.sheet} · {t.header_row}행 머리글 ({t.columns.join(", ")}) · 빈 줄 {t.capacity}개 / 품목 {t.items}개
               {t.items > t.capacity && ` → ${t.items - t.capacity}개는 칸이 부족해 넣지 않습니다.`}
+              {t.notes.map((x, i) => <div key={i}>{x}</div>)}
             </div>
           )) : <p className={s.muted}>품목 표를 찾지 못했습니다. Description·Quantity 등 머리글이 있는지 확인하세요.</p>}
           {items.length > 0 && (
