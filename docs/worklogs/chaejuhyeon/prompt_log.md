@@ -205,3 +205,35 @@
 - **남은 점:** 부속물품·HS 화면도 같은 틀이라 박스가 사라짐 — 작은 제목 필요 여부 확인. `feature_screen.tsx`는 팀 공통 파일이라 PR 설명에 적기.
 - **[공용] sanitize 공개 함수 snake_case 통일(채채 승인):** `src/lib/sanitize.ts`의 prepareForAI→prepare_for_ai, maskForAI→mask_for_ai, restoreMasks→restore_masks, checkMasks→check_masks, sanitizeTable→sanitize_table, findLeftovers→find_leftovers, checkClassification→check_classification, assertSafeForAI→assert_safe_for_ai. 이름만 바꿈(동작 그대로). 쓰는 곳 6개(accessories/actions.ts, products/extract.ts · save.ts · feature_spec.md, lib/hs/ai_preview.mts, tests/sanitize_test.mts) 함께 변경. 훅(useFormDraft, useAccount)은 제외. 나라별 주소 규칙은 별도 커밋으로 이어서.
 - **build 경고 정리(`hs_refresh.ts`):** `execFile` 호출 첫 인자에 `/*turbopackIgnore: true*/` 주석 추가(동작 변화 없음, 프로젝트 전체 추적 경고 제거 목적).
+
+## 2026-12-01 증숙 칸 리뷰 반영 (PR #5 검토자 지적 4건 + db_rules)
+- **①** 요청 목록 다시 올리기 · AI 글에서 '미증숙'과 '증숙 여부 미확인'이 모두 '예'로 읽히던 것 → `apply_changes.ts`의 `steam_from_text()`로 분리(미증숙·비증숙·안 함 → 아니오, 미확인·모름·확인 중·보류 → 값 없음).
+- **②** `share.ts`: 떡이 아닌 구성품에 '해당 없음'을 넘기려면 식품유형 상태가 '확인됨'이어야 함(보류·확인 필요·미확인이면 넘기지 않음).
+- **③** `form.ts` `blank_tri`가 undefined도 빈 값으로 취급, 임시저장 불러오기(`product_form.tsx`)에서 증숙값이 없으면 '미확인'으로 채움.
+- **④** 증숙 칸이 없는 옛 DB: 읽을 때 `data.ts`가 '미확인'으로 채우고, 저장할 때 `persist.ts`가 `components.steamed` 칸 유무를 확인해 없으면 그 값 · 상태를 payload에서 뺌.
+- **docs/db_rules.md:** 확인 상태 목록을 한국어 5개(확인됨·확인 필요·미확인·보류·해당 없음)로 맞추고 영문 값과 짝지음.
+
+## 2026-12-01 요청 목록 올리기 입구 · 파일 바로 읽기
+- **요청(채채):** 요청 목록 엑셀 올리는 곳이 [자료 올리기]와 헷갈림 → 상세 화면에 [요청 목록 올리기] 버튼을 [내려받기] 옆에 둠. 파일을 올릴 때 확인 단계 없이 안내 문구만, 메일 · 메모 붙여넣기만 확인 화면.
+- **반영:** `products/[code]/page.tsx` 버튼 추가. `import_request.ts`: 답변 칸에 목록에 없는 글(예: 미증숙)을 적어도 값으로 읽음, `looks_like_request_sheet()` 추가. `save.ts` `prepare_material`: 요청 목록 엑셀이면 `request_sheet: true`. `read_flow.tsx`: 요청 목록 엑셀을 올리면 전용 화면 안내, 파일은 가린 뒤 바로 AI로 읽음(못 가린 흔적이 남으면 확인 화면으로 돌아옴), 메일 · 메모 글은 확인 화면 유지, 안내 문구와 '자동으로 가린 것 N개' 반영.
+
+## 2026-12-01 제조사 요청을 엑셀 대신 메일 초안으로 (기능 정리)
+- **채채 결정:** 기능이 많아 헷갈리니 "제품 정보 정리본 엑셀"과 "제조사 메일 초안" 두 가지만 두고, 받은 값은 처음 올릴 때와 같은 [자료 올리기]로 읽는다.
+- **반영:** 새 `app/products/[code]/mail_draft.tsx`(구성품별 번호 질문, 단가 등 내부 칸 제외, 담당자 · 날짜는 [ ] 자리, 복사). `page.tsx`에서 질문 묶음을 만들어 버튼 연결. 내려받기 메뉴는 정리본만. 제거: 자료 요청 목록 엑셀(`excel.ts` request_workbook · request_parts), 요청 목록 다시 올리기 화면(`/products/[code]/import`), `import_request.ts`(`Change` 타입만 `change.ts`로 이동), `preview_request_file`, 엑셀 알아보기(`request_sheet`). 기능 명세 해당 줄 정리.
+- **남은 점:** 질문 문구를 칸 이름 그대로 쓰는 중(쉬운 질문 문장으로 다듬기), 삭제 권한이 없어 `_to_delete/` 폴더에 옮겨 둠(채주현이 지우기).
+
+## 2026-12-01 [공용] 나라별 주소 규칙
+- **요청(채채):** 주소 거르는 방식을 더 개발. 우리 탭이 AI로 읽는 자료(영양성분표 · 포장 사양 메일 · 영문 라벨)의 수입자 · 분석기관 · 메일 서명 주소가 대상(시험성적서는 CoA 탭 몫).
+- **반영:** `src/lib/sanitize.ts`의 주소 규칙을 "나라 코드 → 지우기(remove) + 남은 흔적 검사(leftover)" 표(`ADDRESS_BY_COUNTRY`: KR · VN · SG · FR)로 옮김. 기본은 모든 나라 적용이라 호출부는 그대로. KR · VN 규칙은 그대로 이전. SG 보완(Blk/Block, Road · Street 등 + 번지, #12-34, Singapore 6자리), FR 보완(번지 + rue · avenue · boulevard · bd · chemin 등, 우편번호 5자리 + 도시, Cedex). 흔적 검사는 나라별로 분리. 새 나라는 표에 한 줄 더하면 됨. CI · PL 코드는 건드리지 않음.
+- **동작 변경:** 싱가포르 번지 + 길 주소는 예전에는 "남은 흔적이라 AI 차단"이었으나 이제 [주소]로 가려 통과(되돌리기 가능). 이 때문에 기존 시험 2개의 기대값을 "차단 → 가리고 통과"로 바꿈.
+- **메일 초안 말투 · 질문 다듬기(채채):** 딱딱한 안내를 실제 거래처 메일 말투로, 칸 이름 대신 쉬운 질문 문장으로. 새 `mail_questions.ts`(칸별 질문, 질문이 없는 칸은 메일에서 뺌), `mail_draft.tsx` 문안 교체(인사 · 부탁 · 배합비 안 적어도 된다는 말을 부드럽게).
+
+## 2026-12-01 제조사 요청 기능 모두 제거 (채채 결정)
+- **결정:** 제조사에게 보낼 메일 · 엑셀을 두지 않는다. 처음에 받는 자료를 모두 [자료 올리기]로 읽고, [내려받기]는 사내에서 제품을 관리하는 정리본 엑셀만 남긴다.
+- **반영:** `mail_draft.tsx` · `mail_questions.ts`(조사 자동 선택 포함)를 `_to_delete/`로 옮기고 `page.tsx`의 메일 버튼과 질문 묶음 제거, 내려받기 안내를 "사내 관리 · 보관용 정리본"으로. 기능 명세 정리. 앞서 제거한 요청 목록 엑셀 · 올리기 화면과 함께 남은 입구는 [자료 올리기](파일 · 메일 · 메모)와 정리본 내려받기뿐.
+- **외부 공유용 정리본(채채):** 공개하지 않는 값은 "외부 공유용이라 뺐어요" 문구 대신 줄 자체를 넣지 않음(`excel.ts`: 비공개 구성품 제조원 줄, 단가 줄).
+
+## 2026-12-01 구성품 "한 봉 양" 칸이 좁아 숫자가 안 보이는 문제 수정
+- **증상(채채):** 새 제품 등록 구성품의 "한 봉 양 · 봉 수" 첫 칸에 숫자를 쳐도 칸에 안 보임(구성품 이름 옆 g 표시에는 반영됨).
+- **원인:** 칸이 `min-w-0 flex-1`이라 폭이 거의 0으로 줄어듦.
+- **수정:** `product_form.tsx` 한 봉 양 입력 칸을 `min-w-[4.5rem] flex-1` + 줄바꿈 허용, → 최종: 한 봉 양 · 단위 · × · 봉 수를 테두리 하나인 박스 안에 함께 넣음(채채 요청)으로 변경.
