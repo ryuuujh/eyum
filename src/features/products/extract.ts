@@ -10,7 +10,7 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
 import type { ProductDetail } from './data';
-import type { Change } from './import_request';
+import type { Change } from './change';
 import { build_detail_view } from './view';
 
 const Result = z.object({

@@ -11,7 +11,7 @@ import { ProductsScreen } from '@/components/ui/products_screen';
 import { DownloadMenu } from './download_menu';
 import { ExportToggle } from '../export_toggle';
 import { LABEL_ITEMS, LABEL_PACK_LABEL } from '@/features/products/types';
-import { SUMMARY_PARTS, request_parts } from '@/features/products/excel';
+import { SUMMARY_PARTS } from '@/features/products/excel';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +35,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         actions={<>
           <ExportToggle code={p.code} selected={p.export_selected} label />
           <Link href={`/products/${p.code}/edit?upload=1`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
-          <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} requestParts={request_parts(d)} />
+          <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
         </>}
       />
       <TodoBox code={code} view={view} />

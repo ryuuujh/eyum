@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
 import { persist, remove_product } from './persist';
 import { to_form, to_rows, validate, type Answer, type ProductForm } from './form';
-import { read_request_file, type Change } from './import_request';
+import type { Change } from './change';
 import { apply_change } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
@@ -38,14 +38,6 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   return { ok: true, code: f.code };
 }
 
-
-/** 요청 목록 엑셀 → 저장 전 확인할 내용 미리보기 */
-export async function preview_request_file(code: string, data: FormData) {
-  const d = await get_product_detail(code);
-  const file = data.get('file');
-  if (!d || !(file instanceof File)) return { changes: [] as Change[], warnings: ['파일을 찾을 수 없어요.'] };
-  return read_request_file(await file.arrayBuffer(), d);
-}
 
 /** 미리보기에서 고른 내용 적용. 기업이 요청 목록에 적은 값은 확인됨 */
 export async function apply_imported(code: string, changes: Change[], source: 'company' | 'ai' = 'company'): Promise<SaveResult> {

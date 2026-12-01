@@ -1,6 +1,6 @@
-// 엑셀 내려받기 (Claude): ?type=summary|request&external=1
+// 엑셀 내려받기 (Claude): ?external=1&parts=...
 import { get_product_detail } from '@/features/products/data';
-import { request_workbook, summary_workbook } from '@/features/products/excel';
+import { summary_workbook } from '@/features/products/excel';
 
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
@@ -9,9 +9,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const url = new URL(req.url);
   const external = url.searchParams.get('external') === '1';
   const parts = url.searchParams.get('parts')?.split(',').filter(Boolean);
-  const { buffer, name } = url.searchParams.get('type') === 'request'
-    ? await request_workbook(d, external, parts)
-    : await summary_workbook(d, external, parts);
+  const { buffer, name } = await summary_workbook(d, external, parts);
   return new Response(buffer as ArrayBuffer, {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

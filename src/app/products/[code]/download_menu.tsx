@@ -4,13 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { cx } from '@/components/ui';
 
 export type Part = { key: string; label: string; count?: number };
-type Kind = 'summary' | 'request';
 
-export function DownloadMenu({ code, summaryParts, requestParts }: { code: string; summaryParts: Part[]; requestParts: Part[] }) {
+export function DownloadMenu({ code, summaryParts }: { code: string; summaryParts: Part[] }) {
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<Kind>('summary');
   const [external, setExternal] = useState(false);
-  const [picked, setPicked] = useState<Record<Kind, string[]>>({ summary: summaryParts.map((p) => p.key), request: requestParts.map((p) => p.key) });
+  const [sel, setSel] = useState<string[]>(summaryParts.map((p) => p.key));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -18,44 +16,27 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
-  const parts = kind === 'summary' ? summaryParts : requestParts;
-  const sel = picked[kind];
+  const parts = summaryParts;
   const all = sel.length === parts.length;
-  const toggle = (k: string) => setPicked((x) => ({ ...x, [kind]: x[kind].includes(k) ? x[kind].filter((y) => y !== k) : parts.map((p) => p.key).filter((y) => y === k || x[kind].includes(y)) }));
-  const href = `/products/${code}/download?type=${kind}${all ? '' : `&parts=${sel.join(',')}`}${external ? '&external=1' : ''}`;
-
-  // 11/29 채채: 어떤 용도인지 먼저 보이게 (쓰임 · 설명)
-  const KINDS: [Kind, string, string, string][] = [
-    ['summary', '제품 정보 정리본', '회사 보관 · 바이어 · 인증기관에 보내기', '지금까지 모은 값만 깔끔하게 정리돼요. 확인 상태 · 메모는 들어가지 않아요.'],
-    ['request', '자료 요청 목록', '제조사 · 담당자에게 빈 자료 받기', '비어 있거나 확인이 필요한 칸만 모아요. 노란 칸을 채워 돌려받으면 아래 링크로 다시 올려요.'],
-  ];
+  const toggle = (k: string) => setSel((x) => (x.includes(k) ? x.filter((y) => y !== k) : parts.map((p) => p.key).filter((y) => y === k || x.includes(y))));
+  const href = `/products/${code}/download?${all ? '' : `parts=${sel.join(',')}`}${external ? `${all ? '' : '&'}external=1` : ''}`;
 
   return (
     <div ref={ref} className={cx("relative")}>
       <button onClick={() => setOpen((x) => !x)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm")}>내려받기 ▾</button>
       {open && (
         <div className={cx("absolute right-0 z-10 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg")}>
-          <div className={cx("space-y-1")}>
-            {KINDS.map(([k, label, use, desc]) => (
-              <label key={k} className={cx(`flex cursor-pointer gap-2.5 rounded-md px-3 py-2.5 ${kind === k ? 'bg-primary_tint ring-1 ring-primary' : 'hover:bg-slate-50'}`)}>
-                <input type="radio" name="kind" className={cx("mt-1")} checked={kind === k} onChange={() => setKind(k)} />
-                <span><span className={cx("font-semibold")}>{label}</span><span className={cx("mt-0.5 block text-xs font-medium text-primary")}>쓰임: {use}</span><span className={cx("mt-0.5 block text-xs text-slate-500")}>{desc}</span></span>
-              </label>
-            ))}
-          </div>
+          <p className={cx("text-xs text-slate-500")}>사내에서 제품 정보를 관리 · 보관하는 정리본이에요. 지금까지 모은 값만 정리되고 확인 상태 · 메모는 들어가지 않아요.</p>
 
-          <div className={cx("mt-4 border-t border-slate-100 pt-3")}>
+          <div className={cx("mt-3 border-t border-slate-100 pt-3")}>
             <div className={cx("mb-2 flex items-center justify-between")}>
               <span className={cx("font-medium")}>넣을 항목</span>
-              <button className={cx("text-xs text-primary")} onClick={() => setPicked((x) => ({ ...x, [kind]: all ? [] : parts.map((p) => p.key) }))}>
+              <button className={cx("text-xs text-primary")} onClick={() => setSel(all ? [] : parts.map((p) => p.key))}>
                 {all ? '모두 해제' : '모두 선택'}
               </button>
             </div>
-            {parts.length === 0 ? (
-              <p className={cx("text-xs text-slate-500")}>요청할 칸이 없어요.</p>
-            ) : (
-              // 11/29 채채: 체크 목록이 투박해서 → 칩(누르면 켜고 끔). 이름이 긴 요청 목록 묶음은 한 줄에 하나
-              <div className={cx(`grid gap-1.5 ${kind === 'summary' ? 'grid-cols-2' : ''}`)}>
+            {/* 11/29 채채: 체크 목록이 투박해서 → 칩(누르면 켜고 끔) */}
+              <div className={cx("grid grid-cols-2 gap-1.5")}>
                 {parts.map((p) => {
                   const on = sel.includes(p.key);
                   return (
@@ -68,7 +49,6 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
                   );
                 })}
               </div>
-            )}
           </div>
 
           <label className={cx("mt-4 flex cursor-pointer gap-2 border-t border-slate-100 pt-3")}>
@@ -87,9 +67,6 @@ export function DownloadMenu({ code, summaryParts, requestParts }: { code: strin
               {all ? '내려받기' : `${sel.length}개 항목만 내려받기`}
             </a>
           )}
-          <a href={`/products/${code}/import`} className={cx("mt-3 block border-t border-slate-100 pt-3 text-center text-xs text-primary hover:underline")}>
-            제조사가 채워 돌려준 요청 목록 올리기 →
-          </a>
         </div>
       )}
     </div>

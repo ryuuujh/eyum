@@ -4,17 +4,15 @@
 // external = 외부 공유용: 단가 · 라벨에 안 나오는 위탁 제조사를 뺀다 (주소는 제품 칸에 저장하지 않음)
 import 'server-only';
 import ExcelJS from 'exceljs';
-import { STATUS_LABEL, WAIT_REASON_LABEL, type Nutrition } from '@/features/products/types';
+import type { Nutrition } from '@/features/products/types';
 import type { ProductDetail } from './data';
 import { calc_nutrition } from './nutrition';
-import { build_detail_view, type TodoItem } from './view';
 import { format_hs_code } from './hs_format';
 import { is_rice_cake } from './fields';
 
 const FONT = '맑은 고딕';
-const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED', INPUT = 'FFFFF8E1';
+const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED';
 const DASH = '—';
-const HIDDEN = '외부 공유용이라 뺐어요';
 
 type Cell = string | number | null | undefined;
 const v = (x: Cell) => (x == null || x === '' || x === '미확인' ? DASH : x);
@@ -72,7 +70,8 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const wb = new ExcelJS.Workbook();
   const sub = `${today()} 기준${external ? ' · 외부 공유용' : ''}`;
   const comps = d.components;
-  const mfr = (c: (typeof comps)[number]['component']) => (external && c.manufacturer_public !== true ? HIDDEN : c.manufacturer_name);
+  // 외부 공유용은 공개하지 않는 값의 줄을 아예 넣지 않는다 ("뺐어요" 같은 문구도 남기지 않음)
+  const mfr_rows = (c: (typeof comps)[number]['component']): Cell[][] => (external && c.manufacturer_public !== true ? [] : [[c.name, '제조원', c.manufacturer_name]]);
   const amt = (pc: (typeof comps)[number]) => `${pc.amount} ${pc.unit} × ${pc.quantity}`;
 
   let ws: ExcelJS.Worksheet;
@@ -93,7 +92,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   ws = wb.addWorksheet('구성품');
   title(ws, '구성품 정보', sub);
   table(ws, ['구성품', '항목', '내용'], comps.flatMap(({ component: c, ...pc }) => [
-    [c.name, '중량 · 수량', amt({ component: c, ...pc })], [c.name, '제조원', mfr(c)], [c.name, '품목보고번호', c.report_no],
+    [c.name, '중량 · 수량', amt({ component: c, ...pc })], ...mfr_rows(c), [c.name, '품목보고번호', c.report_no],
     [c.name, '식품유형', c.food_type_kr], [c.name, '동물성 가공원료', c.animal_ingredient === '있음' ? `있음 (${c.animal_ingredient_detail ?? ''})` : c.animal_ingredient],
     // 증숙 여부: 떡이면 값, 식품유형이 있고 떡이 아니면 '해당 없음', 식품유형이 비면 줄을 넣지 않음 (화면 · 통로와 같은 기준)
     ...(c.food_type_kr?.trim() ? [[c.name, '공장 증숙 여부', is_rice_cake(c.food_type_kr) ? c.steamed : '해당 없음']] : []),
@@ -152,7 +151,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
     title(ws, '수출 · 물류', sub);
     table(ws, ['항목', '내용'], [
       ['HS 6자리 / HSK 10자리', join([format_hs_code(e?.hs6), format_hs_code(e?.hsk10)], ' / ')],
-      ['단가', external ? HIDDEN : e?.unit_price != null ? `${e.unit_price} ${e.currency ?? ''}`.trim() : null],
+      ...(external ? [] : [['단가', e?.unit_price != null ? `${e.unit_price} ${e.currency ?? ''}`.trim() : null] as Cell[]]),
       ['입수 (개/CTN)', e?.units_per_ctn],
       ['CTN 순중량 / 총중량 (kg)', join([e?.ctn_net_kg, e?.ctn_gross_kg], ' / ')],
       ['CTN 규격 (cm)', join([e?.ctn_l_cm, e?.ctn_w_cm, e?.ctn_h_cm], ' × ')],
@@ -162,79 +161,4 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   }
 
   return { buffer: await wb.xlsx.writeBuffer(), name: file_name(d, external ? '제품정보_외부공유용' : '제품정보_정리본') };
-}
-
-// ---------- ② 기업 요청 목록 ----------
-const STATUS_COLOR: Partial<Record<string, [string, string]>> = { needs_check: ['FFFDEBD8', 'FF8A3D00'], missing: ['FFECEEF2', 'FF4A5263'], on_hold: ['FFECE6F7', 'FF5A3D99'] };
-
-export const ANSWER_OPTIONS = ['값 적음', '제조사에 확인 중', '아직 정하지 않음', '해당 없음', '모름'];
-
-/** 요청 목록에서 고를 수 있는 묶음: g0, g1 … (받을 자료) · wait · check */
-export function request_parts(d: ProductDetail) {
-  const view = build_detail_view(d);
-  return [
-    ...view.requests.map((r, i) => ({ key: `g${i}`, label: r.title, count: r.items.length })),
-    ...(view.waiting.length ? [{ key: 'wait', label: '답을 기다리는 칸', count: view.waiting.length }] : []),
-    ...(view.checks.length ? [{ key: 'check', label: '기존 값 확인', count: view.checks.length }] : []),
-  ];
-}
-
-export async function request_workbook(d: ProductDetail, external: boolean, parts?: string[]) {
-  const want = (k: string) => !parts?.length || parts.includes(k);
-  const view = build_detail_view(d);
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('요청 목록');
-  ws.views = [{ showGridLines: false }];
-  ws.addRow([`${d.product.name_ko} 자료 요청 목록`]).font = { name: FONT, size: 16, bold: true };
-  ws.addRow([`노란 칸에 답변을 고르고 값을 적어 주세요. 예시에 적힌 것과 비슷한 자료가 있으면 같이 보내 주셔도 돼요. 자료 이름은 달라도 괜찮아요. 배합비는 필요 없어요. (${today()} 기준)`]).font = { name: FONT, size: 10, color: { argb: GREY } };
-  ws.addRow([]);
-
-  const shown = (t: TodoItem) => (external && t.def.internal ? HIDDEN : t.value);
-  type R = { no: number; title: string; where: string; t: TodoItem; answer: string };
-  const rows: R[] = [];
-  let no = 0;
-  view.requests.forEach((r, i) => {
-    if (!want(`g${i}`)) return;
-    no++;
-    r.items.forEach((t) => rows.push({ no, title: r.title, where: r.where, t, answer: '' }));
-  });
-  if (view.waiting.length && want('wait')) {
-    no++;
-    view.waiting.forEach((t) => rows.push({ no, title: '답을 기다리는 칸', where: '', t, answer: t.row?.wait_reason ? WAIT_REASON_LABEL[t.row.wait_reason] : '' }));
-  }
-  if (view.checks.length && want('check')) {
-    no++;
-    view.checks.forEach((t) => rows.push({ no, title: '기존 값 확인', where: '', t, answer: '' }));
-  }
-
-  const h = ws.addRow(['번호', '필요한 내용', '이런 자료에 있어요 (예시)', '구성품', '항목', '지금 값', '상태', '답변', '기입란', '칸 ID']);
-  const start = h.number;
-  h.eachCell(head_cell);
-  let prev_no = 0;
-  for (const r of rows) {
-    const first = r.no !== prev_no; prev_no = r.no;
-    const note = r.t.row?.note;
-    const row = ws.addRow([
-      first ? r.no : '', first ? r.title : '', first ? (r.where ? `예: ${r.where}` : '') : '', r.t.scope,
-      r.t.def.label + (r.t.status === 'needs_check' && note ? `\n(${note})` : ''), shown(r.t) ?? DASH,
-      STATUS_LABEL[r.t.status], r.answer, '', r.t.key,
-    ]);
-    row.eachCell({ includeEmpty: true }, (c, i) => {
-      c.font = { name: FONT, size: i === 3 ? 9 : 10, bold: i === 2, color: i === 3 ? { argb: GREY } : undefined };
-      c.alignment = { vertical: 'top', wrapText: i !== 10, horizontal: i === 1 ? 'center' : undefined };
-      c.border = { bottom: { style: 'thin', color: { argb: LINE } } };
-      if (i === 8 || i === 9) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT } };
-    });
-    const sc = STATUS_COLOR[r.t.status];
-    if (sc) { const c = row.getCell(7); c.font = { name: FONT, size: 10, bold: true, color: { argb: sc[1] } }; }
-    row.getCell(8).dataValidation = { type: 'list', allowBlank: true, formulae: [`"${ANSWER_OPTIONS.join(',')}"`] };
-  }
-  [7, 22, 30, 14, 34, 16, 10, 18, 32, 10].forEach((w, i) => (ws.getColumn(i + 1).width = w));
-  ws.getColumn(10).hidden = true;     // 다시 올릴 때 어느 칸인지 찾는 용도
-  ws.views = [{ state: 'frozen', ySplit: start, showGridLines: false }];
-  ws.addRow([]);
-  ws.addRow(['', '답변: 값을 적었으면 "값 적음", 바로 모르면 나머지 중 하나를 골라 주세요. "제조사에 확인 중" · "아직 정하지 않음"도 빈 칸으로 남아 있다가 값이 오면 채워져요.']).getCell(2).font = { name: FONT, size: 9, color: { argb: GREY } };
-  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
-
-  return { buffer: await wb.xlsx.writeBuffer(), name: file_name(d, external ? '자료요청목록_외부공유용' : '자료요청목록') };
 }

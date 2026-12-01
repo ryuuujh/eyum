@@ -1,11 +1,20 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
-import type { Change } from './import_request';
+import type { Change } from './change';
 import { status_key, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 
 const first_num = (s: string) => s.replace(/,/g, '').match(/-?\d+(\.\d+)?/)?.[0] ?? '';
 
 /** key = entity_type:entity_id:field_key */
+/** '예 · 아니오'로 읽히는 글만 값으로 받는다. '미증숙' · '증숙 여부 미확인' · 빈 말은 null(그대로 둠) */
+export function steam_from_text(v: string): '예' | '아니오' | null {
+  const t = v.trim();
+  if (!t || /미확인|모름|모르|확인\s*(중|필요)|정하지|보류/.test(t)) return null;
+  if (/미\s*증숙|비\s*증숙|증숙\s*(안|아니|않|없)|아니|않|\bno\b|안\s*쪘|안\s*찐/i.test(t)) return '아니오';
+  if (/^(예|네|yes)|증숙|쪄|쪘|찐/i.test(t)) return '예';
+  return null;
+}
+
 export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   const [entity, id, field] = c.key.split(':') as ['product' | 'component', string, string];
   const sk = status_key(entity, id, field);
@@ -21,7 +30,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       if (/^없/.test(v)) comp.animal_ingredient = '없음';
       else { comp.animal_ingredient = '있음'; comp.animal_ingredient_detail = v.replace(/^있음\s*[:(]?\s*/, '').replace(/\)$/, '') || comp.animal_ingredient_detail; }
     } else if (field === 'steamed') {
-      comp.steamed = /아니|no|않/i.test(v) ? '아니오' : /^(예|네|yes)|증숙|쪄/i.test(v) ? '예' : comp.steamed;
+      comp.steamed = steam_from_text(v) ?? comp.steamed;
     } else if (field === 'unit_weight_g') comp.unit_weight_g = first_num(v);
     else (comp as unknown as Record<string, string>)[field] = v;
     return;
