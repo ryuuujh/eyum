@@ -259,7 +259,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
       help: `${hs}범위를 고르고 실제로 확인한 CN 8자리와 대조 근거를 적어 주세요. 코드나 근거가 비어 있으면 CN 확인은 미완료로 남고, 입력했던 코드를 바꾸거나 근거를 지우면 범위 선택이 비워져 다시 대조해야 해요.`,
       options: options.cn,
       inputs: [
-        { id: fr_ids.cn_code(unit), label: `${unit.name}의 CN 8자리`, placeholder: "예: 04061020",
+        { id: fr_ids.cn_code(unit), label: `${unit.name}의 CN 8자리`, placeholder: "예: 19019099",
           help: "공백·점은 지워도 돼요. 앞자리 0은 그대로 남아요." },
         { id: fr_ids.cn_basis(unit), label: "대조 근거", placeholder: "예: 위임규정 (EU) 2022/2292 제20조 CN 목록 대조, 통관 대리인 확인서(날짜)",
           help: "대조한 문서·조항이나 수입자·통관 대리인의 확인 자료를 적어 주세요." },
