@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from 'reac
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { prepare_material, read_material } from '@/features/products/save';
+import { BatchFlow } from './batch_flow';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
 
@@ -24,16 +25,16 @@ export function ForbiddenNotice() {
   );
 }
 
-export function DropZone({ onFile, children }: { onFile: (f: File) => void; children?: ReactNode }) {
+export function DropZone({ onFiles, children }: { onFiles: (f: File[]) => void; children?: ReactNode }) {
   const [over, setOver] = useState(false);
   return (
     <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const fs = Array.from(e.dataTransfer.files ?? []); if (fs.length) onFiles(fs); }}
       className={cx(`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center ${over ? 'border-primary bg-primary_tint' : 'border-slate-300 bg-white hover:border-primary'}`)}>
-      <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기</span>
+      <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기 (여러 개 가능)</span>
       <span className={cx("mt-1 text-xs text-slate-500")}>PDF · 엑셀 · 글 파일 (사진 · 스캔본 제외)</span>
       {children}
-      <input type="file" accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
+      <input type="file" multiple accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) onFiles(fs); e.target.value = ''; }} />
     </label>
   );
 }
@@ -203,20 +204,24 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   target: Target; onPicked: (changes: Change[], source: string) => void; onClose: () => void; onSkip?: () => void;
 }) {
   const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   return (
-    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? `자료 읽기 · ${file?.name ?? ''}` : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
+    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
       {mode === 'start' ? (
         <div className={cx("space-y-3")}>
           <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
-          <DropZone onFile={(f) => { setFile(f); setMode('file'); }} />
+          <DropZone onFiles={(fs) => { setFiles(fs); setMode('file'); }} />
           <button type="button" onClick={() => setMode('paste')} className={cx(`${ui.btnSecondary} w-full`)}>메일 · 메모 글 붙여넣기</button>
           <ForbiddenNotice />
           {onSkip && <div className={cx("pt-1 text-center")}><button type="button" onClick={onSkip} className={cx("text-sm text-slate-500 underline")}>자료 없이 직접 입력하기</button></div>}
         </div>
       ) : (
-        <ReadFlow target={target} file={mode === 'file' ? file : null} onBack={() => { setMode('start'); setFile(null); }}
-          applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+        files.length > 1 && mode === 'file' ? (
+          <BatchFlow target={target} files={files} onBack={() => { setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
+        ) : (
+          <ReadFlow target={target} file={mode === 'file' ? files[0] ?? null : null} onBack={() => { setMode('start'); setFiles([]); }}
+            applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+        )
       )}
     </Modal>
   );
