@@ -12,9 +12,10 @@ export type WorkspacePageProps = {
 type FeatureScreenProps = WorkspacePageProps & {
   slug: Feature["slug"];
   children: ReactNode;
+  hide_heading?: boolean; // 탭 자체 화면이 제목을 가질 때 위쪽 제목 카드를 숨김 (기본: 보임)
 };
 
-export async function FeatureScreen({ slug, searchParams, children }: FeatureScreenProps) {
+export async function FeatureScreen({ slug, searchParams, children, hide_heading }: FeatureScreenProps) {
   const feature = features.find((item) => item.slug === slug);
   if (!feature) notFound();
   const country = find_country((await searchParams).country);
@@ -22,7 +23,7 @@ export async function FeatureScreen({ slug, searchParams, children }: FeatureScr
 
   return (
     <DashboardFrame country={country} active={feature}>
-      <PageHeading title={feature.title} description={feature.country_scoped ? country_description : undefined} />
+      {!hide_heading && <PageHeading title={feature.title} description={feature.country_scoped ? country_description : undefined} />}
       {children}
     </DashboardFrame>
   );

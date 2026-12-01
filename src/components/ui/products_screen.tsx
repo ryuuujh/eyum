@@ -7,7 +7,7 @@ import { cx } from '@/components/ui';
 
 export async function ProductsScreen({ searchParams, children }: { searchParams?: Promise<unknown>; children: ReactNode }) {
   return (
-    <FeatureScreen slug="products" searchParams={(searchParams ?? Promise.resolve({})) as Promise<CountryQuery>}>
+    <FeatureScreen slug="products" hide_heading searchParams={(searchParams ?? Promise.resolve({})) as Promise<CountryQuery>}>
       <div className={cx('scope')}>{children}</div>
     </FeatureScreen>
   );
