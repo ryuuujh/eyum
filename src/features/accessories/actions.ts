@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import type { HsHit, HsQuery } from './hs_reasons';
+import { run_hs_engine } from './hs_engine';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -13,10 +14,25 @@ const words = (v?: string) => (v ?? '').split(/\s*·\s*|\s+/).filter(Boolean);
 const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.material)[0] ?? '', purpose: words(q.purpose)[0] ?? '', shape: q.shape ?? '',
   extra: [...words(q.material), ...words(q.purpose)].slice(0, 5) });
 
-/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기]) */
+/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기])
+ *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
+ *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
 export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
   if (!q.name.trim()) return [];
-  return accessory_flow<HsHit[]>('preview', query_of(q));
+  const [db, engine] = await Promise.all([
+    accessory_flow<HsHit[]>('preview', query_of(q)),
+    run_hs_engine({ name: q.name, material: q.material, use: q.purpose }),
+  ]);
+  const key = (h: { hs6: string; hsk10: string | null }) => h.hsk10 ?? h.hs6;
+  const registered = db.filter((h) => h.source === 'registered_item');
+  const taken = new Set(registered.map(key));
+  const ask = engine?.held ? engine.question : null;
+  const ranked: HsHit[] = (engine?.candidates ?? []).filter((c) => !taken.has(c.hsk10)).map((c) => ({
+    hs6: c.hs6, hsk10: c.hsk10, label: c.label, source: 'engine', score: 0, term: q.name, rank: c.rank, ask,
+    cases: db.find((h) => key(h) === c.hsk10)?.cases ?? [],
+  }));
+  ranked.forEach((h) => taken.add(key(h)));
+  return [...registered, ...ranked, ...db.filter((h) => !taken.has(key(h)))];
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;

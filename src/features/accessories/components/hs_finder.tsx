@@ -122,6 +122,11 @@ export function HsFinder({ target }: { target?: Target }) {
         <div className={cx("mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]")}>
           <div className={cx(ui.card)}>
             <h2 className={cx("text-base font-bold")}>HS 후보 {hits.length}개 <span className={cx("ml-1 text-sm font-normal text-slate-500")}>{by_attr ? `재질 · 용도(${[material, purpose].filter(Boolean).join(' · ')})로 찾았어요` : '이름으로 찾았어요'}</span></h2>
+            {hits.find((h) => h.ask)?.ask && (
+              <p className={cx("mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800")}>
+                엔진이 확신하지 못했어요. 더 알면 정확해지는 것: <b>{hits.find((h) => h.ask)?.ask}</b>. 아래 후보를 근거와 함께 확인해 주세요.
+              </p>
+            )}
             <ul className={cx("mt-3 space-y-2")}>
               {hits.slice(0, 8).map((h, i) => {
                 const r = reasons_of(h, q(by_attr), by_attr);
