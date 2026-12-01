@@ -6,11 +6,12 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
+import { find_holds } from '@/features/products/holds';
 
 type Target = { code: string } | { form: ProductForm };
 type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
-  open: boolean; state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[] }; picked: string[];
+  open: boolean; state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[] }; picked: string[]; hold: Record<string, string>;
 };
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
@@ -20,7 +21,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   target: Target; files: File[]; applyLabel: (n: number) => string;
   onPicked: (changes: Change[], source: string) => Promise<void> | void; onFinish: () => void; onBack: () => void;
 }) {
-  const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], open: false, state: 'prep', picked: [] })));
+  const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], open: false, state: 'prep', picked: [], hold: {} })));
   const [phase, setPhase] = useState<'review' | 'results'>('review');
   const [notice, setNotice] = useState<string[]>([]);
   const [pending, start] = useTransition();
@@ -57,16 +58,21 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
 
   const sendable = items.filter((it) => it.state === 'ready' && it.clean.trim());
   const send = () => start(async () => {
-    const seen = new Set<string>();
-    const next: Item[] = [];
-    for (const it of items) {
-      if (it.state !== 'ready' || !it.clean.trim()) { next.push(it); continue; }
+    const got: { i: number; changes: Change[]; warnings: string[]; others: string[] }[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.state !== 'ready' || !it.clean.trim()) continue;
       const r = await read_material(target, it.clean, it.masks);
-      // 같은 칸이 앞 파일에도 있으면 처음부터 체크하지 않는다 (나중 파일이 앞 값을 덮어쓰지 않게)
-      const picked = r.changes.filter((c) => !seen.has(c.key)).map((c) => c.key);
-      r.changes.forEach((c) => seen.add(c.key));
-      next.push({ ...it, result: { changes: r.changes, warnings: r.warnings }, picked });
+      got.push({ i, changes: r.changes, warnings: r.warnings, others: r.other_products ?? [] });
     }
+    // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
+    const holds = find_holds(got.map((g) => ({ changes: g.changes, others: g.others })));
+    const next = items.map((it) => ({ ...it, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
+    got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
+    // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
+    const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
+    next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
+    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요' }; }); });
     setItems(next);
     const ok = next.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
     if (!ok) { setNotice([...new Set(next.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
@@ -76,21 +82,49 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   if (phase === 'results') {
     const shown = items.filter((it) => it.result);
     const total = items.reduce((n, it) => n + it.picked.length, 0);
-    const key_files = new Map<string, number>();
-    shown.forEach((it) => it.result!.changes.forEach((c) => key_files.set(c.key, (key_files.get(c.key) ?? 0) + 1)));
-    const dup = [...key_files.values()].some((n) => n > 1);
+    // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
+    const by_key = new Map<string, { label: string; scope: string; files: { name: string; value: string }[] }>();
+    shown.forEach((it) => it.result!.changes.forEach((c) => {
+      const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
+      e.files.push({ name: it.name, value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
+    }));
+    const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.value)).size > 1 }));
+    // 지금 체크한 것 중 같은 칸을 두 파일에서 고른 경우 (아래 파일 값이 나중에 들어간다)
+    const conflicts = dups.filter((d) => d.differ);
+    const both = dups.filter((d) => shown.filter((it) => it.picked.includes(d.key)).length > 1);
     return (
       <div>
         <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>파일 {shown.length}개 · 넣을 것만 체크</span></h3>
-        {dup && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>같은 칸이 여러 파일에 있어요. 앞 파일 값만 미리 체크해 뒀어요. 다른 파일 값을 쓰려면 그 줄을 체크하세요. 둘 다 체크하면 아래 파일의 값이 나중에 들어가요.</p>}
+        {conflicts.length > 0 && (
+          <div className={cx("mb-3 space-y-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
+            <div className={cx("font-semibold")}>파일끼리 값이 충돌해요. 확인해 주세요.</div>
+            {conflicts.slice(0, 8).map((d) => {
+              const chosen = shown.findIndex((it) => it.picked.includes(d.key));
+              const pick = (name: string | null) => setItems((cur) => cur.map((it) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(name !== null && it.name === name ? [d.key] : []) })));
+              return (
+                <div key={d.key}>
+                  <p>{d.files.map((f) => `${f.name}의 ${d.scope} · ${d.label}(${f.value.slice(0, 20)})`).join('가 ')}가 서로 충돌해요. 어떤 값으로 할까요?</p>
+                  <div className={cx("mt-1 flex flex-wrap gap-x-4 gap-y-1")}>
+                    {d.files.map((f) => <label key={f.name} className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen >= 0 && shown[chosen].name === f.name} onChange={() => pick(f.name)} />{f.name} 값 ({f.value.slice(0, 20)})</label>)}
+                    <label className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen < 0} onChange={() => pick(null)} />넣지 않기</label>
+                  </div>
+                </div>
+              );
+            })}
+            {conflicts.length > 8 && <p>그 밖에 {conflicts.length - 8}개 칸이 더 있어요</p>}
+          </div>
+        )}
+        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>이유가 적힌 줄은 미리 체크하지 않았어요. 맞는지 확인하고 직접 체크해 주세요.</p>}
+        {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키가 없어 시연용 코드 읽기로 읽었어요. &quot;항목 이름 + 값&quot; 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.</p>}
         <div className={cx("space-y-4")}>
           {shown.map((it) => {
             const i = items.indexOf(it); const cs = it.result!.changes;
             return (
               <div key={it.name + i}>
                 <div className={cx("mb-1 text-sm font-semibold")}>{it.name} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개</span></div>
+                {it.result!.warnings.filter((w) => !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
                 {cs.length === 0 ? (
-                  <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>{it.result!.warnings[0] ?? '이 파일에서 읽은 값이 없어요.'}</p>
+                  <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
                 ) : (
                   <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
                     <table className={cx("w-full min-w-[560px] text-sm")}>
@@ -108,7 +142,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                             <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                             <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                             <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                              {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}</td>
+                              {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                              {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}</td>
                             <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                           </tr>
                         ))}
@@ -123,6 +158,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => setPhase('review')} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
           <div className={cx("flex items-center gap-3")}>
+            {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸을 두 파일에서 체크했어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 아래 파일 값이 나중에 들어가요.</span>}
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
             <button disabled={pending || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
