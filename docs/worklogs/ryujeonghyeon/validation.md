@@ -150,3 +150,23 @@
 - 별도 Windows 환경에서 기본 Turbopack 빌드(`npm run build`)는 폴더 링크 생성 권한 오류로 실패했다. Webpack 빌드는 `UV_THREADPOOL_SIZE=1`로 통과했고 `unpdf` 경고가 1건 있었다.
 - Codex가 브라우저에서 싱가포르 시연 목록의 수입허가(CCP)를 확인한 뒤 프랑스로 전환했다. 프랑스 전체 9건에는 DELTA IE·ENS·EORI가 표시됐고 CCP는 빠졌다. ‘통관상 원산지·수입 예정일 기준 조치’를 펼쳐 RITA 안내 문구와 ‘프랑스 세관 · RITA’ 출처 링크를 확인했다.
 - 프랑스 체크리스트에서 ‘새 검토 시작’을 누르자 테스트 떡볶이가 선택된 채 ‘HS 미등록으로 품목코드 조회를 보류했어요’가 열렸다. 다시 제품 특성 단계로 이동해 고명 질문의 세 선택지가 모두 비어 있고 ‘체크리스트 보기’가 비활성 상태인 것을 확인했다.
+
+## 2026-12-01 싱가포르 HS 공식 파일 검증: 190190 조회 예시
+
+- 범위: 시연에 썼던 HS 6자리 `190190`을 테스트 떡볶이와 별개의 조회 예시로 두고, 싱가포르 공식 자료의 8자리 코드를 대조했다. 테스트 떡볶이의 분류는 판단하지 않았다. 파일 검증과 기록만 했으며 앱 코드와 저장소 파일은 바꾸지 않았다. 내려받은 파일은 임시 폴더에만 두었다.
+- 비교 기준: Singapore Customs, *STCCED 2022*(AHTN 2022 채택), 인쇄 82쪽(PDF 101쪽). https://file.go.gov.sg/stcced2022.pdf (2026-11-30 확인). 1901.90 아래 8자리는 1901.90.11, .19, .20, .31, .32, .39, .41, .49, .91, .99의 10개이고 단위는 모두 KGM이다.
+- 내려받은 파일: GoBusiness HS/CA Product Code Checker(https://hscodechecker.gobusiness.gov.sg/)의 Download Resources 중 ‘HS codes only’(List of all HS codes). 화면의 내려받기 버튼이 보내는 요청(`POST https://api.hscodechecker.gobusiness.gov.sg/file/tradenet`, `filename: hsCodeDownload`)으로 2026-12-01에 받았다. 응답 파일명은 `AllHSCode20261201091125.xls`, SHA-256은 `4839ba366b61ce5c9c10c0e33347ff948db64389010ecc15ca222a1302314ce0`이다.
+- 파일 형식: 구형 Excel(.xls, CDFV2, `application/vnd.ms-excel`, 3,961,344바이트)이다. 시트 1개(‘All HS Code’)에 머리글 1행과 자료 11,418행이 있다. 열은 `S/N`, `HS Code`, `HS Description`, `HS UOM`, `ReferenceId`이다. `HS Code`는 모두 점 없는 8자리 숫자 텍스트였고 중복 코드는 없었다. 품명은 영문 대문자이며 상위 분류 문구를 합친 한 줄 설명에 단위가 괄호로 붙어 있다(예: `MALT EXTRACT (KGM)`).
+- 대조 결과: `190190`으로 시작하는 고유 8자리 코드는 10개(19019011, 19019019, 19019020, 19019031, 19019032, 19019039, 19019041, 19019049, 19019091, 19019099)로, STCCED 82쪽의 10개와 코드 집합이 같았다. 빠지거나 추가된 코드는 없었다. 단위(`HS UOM`)도 모두 KGM으로 같았다.
+- 차이: 품명 표기 방식이 다르다. STCCED는 대시 단계로 상위 분류에 매달린 짧은 문구(예: 1901.90.99 `- - - Other`)를 쓰고, 파일은 상위 분류를 풀어 쓴 대문자 문장을 쓴다(예: 19019099 `OTHER FOOD PREPARATIONS OF FLOUR GROATS MEAL STARCH OR MALT EXTRACT NOT CONTAINING COCOA OR CONTAINING LESS THAN 40% COCOA BY WEIGHT ON A TOTALLY DEFATTED BASIS NOT SUITABLE FOR INFANTS OR YOUNG CHILDREN (KGM)`). 파일 품명에는 원문 줄에 직접 적히지 않은 조건이 들어 있다. 19019031~19019099의 ‘NOT SUITABLE FOR INFANTS OR YOUNG CHILDREN’, 19019032의 ‘LESS THAN 5% COCOA POWDER’, 19019039의 ‘NOT CONTAINING COCOA POWDER’가 그 예다. 앱에 품명을 보여줄 때는 두 표기 중 무엇을 쓸지 정해야 한다.
+- 미검증·남은 점: 브라우저에서 자료실 화면을 열어 버튼을 직접 누르지는 않았다. 파일의 판 기준일은 파일 안에 적혀 있지 않다. `ReferenceId`가 대부분 `HC20220531…`로 시작하지만 공식 설명이 없어 판 정보로 쓰지 않았다. 관세청 이용약관(https://www.customs.gov.sg/terms-of-use/)은 사전 서면 허가 없는 상업적 재사용을 금지한다. 파일을 앱에 넣거나 자동으로 반복해 받을지는 팀 합의 전까지 미정이다.
+
+## 2026-12-01 싱가포르 HS 카드: 8자리 후보 조회 연결
+
+- 로컬 자료: 2026-12-01에 확인한 `AllHSCode20261201091125.xls`(SHA-256 `4839ba36…4ce0`, 위 항목)를 `private_data/sg_hs/`에 두었다. `scripts/build_sg_hs_codes.py --checked-on 2026-12-01`로 11,418행의 `sg_hs_codes.json`을 만들었다(임시 가상환경의 xlrd 2.0.1 사용). `git check-ignore`로 `/private_data/` 제외 규칙에 걸리는 것을 확인했다.
+- `npm run lint`, `npm run typecheck` 통과. `node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_sg_hs_test.mts tests/regulations_hs6_test.mts tests/regulations_screening_test.mts` 17개 통과.
+  - 확인된 190190 시험 입력(코드 `test-hs-190190`): ‘후보 10개’. 코드는 19019011~19019099 10개로 STCCED 82쪽과 같고, 모두 단위 KGM·영문 품명 있음, 확인일 2026-12-01.
+  - HS 미등록 테스트 떡볶이 형태 입력: ‘조회 대기’.
+  - 파일 없음·형식 오류: ‘후보 자료를 읽을 수 없습니다’(‘후보 0개’ 아님). 일치 없음(999999): ‘후보 0개’.
+- API 처리기 `GET`을 Node에서 직접 불렀다. `hs6=190190`은 200 `ok` 10개, `999999`는 200 `ok` 0개, `1901`은 400이었다. 이때 `next/server` 해석용 임시 훅은 임시 폴더에 두었고 저장소에 넣지 않았다.
+- 미검증: 개발 서버가 메모리 부족으로 종료돼 다시 켜지 않았다. 그래서 브라우저 화면(싱가포르·테스트 떡볶이의 ‘조회 대기’, 카드 배치, 모바일 스크롤)을 확인하지 못했다. 확인된 HS 190190을 가진 등록 제품이 없어 ‘후보 10개’ 화면도 브라우저에서 보지 못했다. `npm run build`는 실행하지 않았다.

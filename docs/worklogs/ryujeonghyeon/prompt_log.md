@@ -120,3 +120,9 @@
 - stash에서 `screening.ts`, `checklist.ts`, `checklist_result.tsx`, `product_review.tsx`(→ `regulation_review.tsx`)와 스타일을 가져왔다. 초안의 HS 판단(값의 점 표기 허용)은 2단계의 `read_hs6` 규칙(`raw` 숫자 6자리·`confirmed`·`usable:true`)으로 바꿨다. 질문 문구와 결과 묶음은 데모 순서(추가 확인 → 기본 선적서류 → 국가별 서류·절차)에 맞췄다. 초안의 `regulations_workspace.tsx`(별도 제목·제품 선택)는 가져오지 않았다.
 - 상세 조회는 `use_product_detail.ts`로 옮기고 `hs6_status.tsx`는 HS 단계 안에서 표시만 하게 했다. ‘새 검토 시작’은 검토 화면을 처음 상태로 다시 연다. stash는 그대로 남겨 두었다.
 - 시험은 `tests/regulations_hs6_test.mts`에 상태 표시 1개를 더하고, 초안 시험을 `tests/regulations_screening_test.mts`로 옮겨 HS 미등록과 체크리스트 순서 시험을 추가했다. 앱 코드의 확장자 없는 import를 Node 시험에서 찾도록 `tests/ts_resolve_hook.mjs`를 추가했다(공용 tsconfig는 변경하지 않음).
+
+## 2026-12-01 싱가포르 HS 카드: 8자리 후보 조회 연결
+
+- 싱가포르 규제 탭 HS 코드 단계에 실제 8자리 후보 조회를 연결해 달라는 요청을 받았다. `read_hs6`가 확인된 6자리를 돌려주면, Git 밖 로컬 ‘HS codes only’ 자료에서 앞 6자리가 같은 행의 8자리 코드·영문 품명·단위를 ‘후보’로 보이고 출처와 파일 확인일을 붙인다. 검증 기준은 세 가지다. 확인된 190190 시험 입력은 후보 10개, HS 미등록 테스트 떡볶이는 ‘조회 대기’, 파일을 읽을 수 없을 때는 ‘후보 0개’와 구분한다. 190190은 테스트 떡볶이와 별개의 조회 예시다.
+- Node에는 .xls를 읽는 도구가 없어 새 npm 패키지를 넣지 않았다. 기존 HS 스크립트처럼 Python 변환 스크립트 `scripts/build_sg_hs_codes.py`(xlrd)를 추가했다. 이 스크립트로 `private_data/sg_hs/sg_hs_codes.json`(Git 제외)을 만들고 서버가 이 JSON을 읽는다.
+- 서버 조회는 `src/features/regulations/sg_hs_lookup.ts`와 `GET /api/regulations/sg_hs_candidates`, 화면 상태는 `sg_hs_view.ts`, 카드는 `sg_hs_candidates.tsx`에 두었다. `regulation_review.tsx`의 싱가포르 HS 단계 오른쪽에 카드를 연결했다. 조회 대기·요청 실패·자료 없음(파일 없음/형식 오류)·후보 0개·후보 목록을 각각 다른 문구로 표시한다. 기능 명세에 범위와 검증 기준 4개를 적었다.

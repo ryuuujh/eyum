@@ -12,6 +12,7 @@ import {
   animal_finding, classification, field_note, product_questions, read_product,
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
+import { SgHsCandidates } from "./sg_hs_candidates";
 import { useProductDetail } from "./use_product_detail";
 import styles from "./regulations.module.css";
 
@@ -121,14 +122,15 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             <Hs6Status hs6={product.hs} />
           </div>
           <aside className={styles.aside}>
+            {country.code === "sg" && <SgHsCandidates hs6={product.hs6} />}
             {product.process_example ? <>
               <h3>{country.name} · 가공 상태별 후보 <DemoTag /></h3>
               <Candidates reply={answers.steam} />
               <p>{code.reason}</p>
-            </> : product.hs6 ? <>
+            </> : product.hs6 ? (country.code === "sg" ? null : <>
               <h3>현지 품목 분류 확인 필요</h3>
               <p>HS {product.hs6}에 대응하는 {country.name} 세부 분류는 현지 자료로 확인하세요.</p>
-            </> : <>
+            </>) : <>
               <h3>먼저 확인할 자료</h3>
               <p>제품 관리에서 HS 6자리를 확인·저장하면 현지 품목 검토를 시작해요. {country.code === "sg"
                 ? "싱가포르는 HS 8자리와 관할기관(CA)을 확인합니다." : "프랑스는 EU CN 8자리와 TARIC 10자리를 확인합니다."}</p>

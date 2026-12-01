@@ -1,0 +1,56 @@
+// 싱가포르 HS 8자리 후보 조회 (규제 탭 HS 코드 단계).
+// 자료: Git 밖 로컬 파일 private_data/sg_hs/sg_hs_codes.json
+//   (GoBusiness ‘HS codes only’ 엑셀을 scripts/build_sg_hs_codes.py로 변환한 것)
+// 서버에서만 읽는다. 브라우저 코드는 아래 타입만 가져다 쓴다.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+export type SgHsRow = { code: string; description: string; unit: string };
+export type SgHsSource = { source_name: string; source_url: string; file_name: string; checked_on: string };
+export type SgHsData = SgHsSource & { sha256: string; row_count: number; rows: SgHsRow[] };
+
+// 파일을 읽지 못한 경우(unavailable)와 읽었지만 후보가 없는 경우(ok + 빈 목록)를 구분한다.
+export type SgHsLookup =
+  | { status: "unavailable"; reason: "file_missing" | "file_invalid" }
+  | ({ status: "ok"; hs6: string; candidates: SgHsRow[] } & SgHsSource);
+
+export const SG_HS_FILE = path.join(process.cwd(), "private_data", "sg_hs", "sg_hs_codes.json");
+
+function is_row(value: unknown): value is SgHsRow {
+  const row = value as SgHsRow;
+  return !!row && /^\d{8}$/.test(String(row.code)) && typeof row.description === "string" && typeof row.unit === "string";
+}
+
+export function parse_sg_hs_data(value: unknown): SgHsData | null {
+  const data = value as SgHsData;
+  if (!data || !Array.isArray(data.rows) || !data.rows.every(is_row)) return null;
+  if (data.row_count !== data.rows.length) return null;
+  if (![data.source_name, data.source_url, data.file_name, data.checked_on].every((item) => typeof item === "string" && item)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data.checked_on)) return null;
+  return data;
+}
+
+export function find_sg_candidates(data: SgHsData, hs6: string): SgHsLookup {
+  const candidates = data.rows.filter((row) => row.code.startsWith(hs6)).sort((a, b) => a.code.localeCompare(b.code));
+  return {
+    status: "ok", hs6, candidates,
+    source_name: data.source_name, source_url: data.source_url, file_name: data.file_name, checked_on: data.checked_on,
+  };
+}
+
+export async function lookup_sg_hs(hs6: string, file = SG_HS_FILE): Promise<SgHsLookup> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return { status: "unavailable", reason: "file_missing" };
+  }
+  let data: SgHsData | null = null;
+  try {
+    data = parse_sg_hs_data(JSON.parse(text));
+  } catch {
+    data = null;
+  }
+  if (!data) return { status: "unavailable", reason: "file_invalid" };
+  return find_sg_candidates(data, hs6);
+}
