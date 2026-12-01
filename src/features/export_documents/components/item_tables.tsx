@@ -11,7 +11,7 @@ type Update = (fn: (d: CiplDoc) => void, msg?: string) => void;
 /** 기본 단가가 USD가 아니면 원래 값과 통화를 작게 보여 준다 (CI에는 쓰지 않음) */
 function ForeignPrice({ x }: { x: { unit_price: number | null; currency: string | null } }) {
   if (x.unit_price == null || x.currency === "USD") return null;
-  return <div className={s.sub_name_fail}>기본 {x.unit_price.toLocaleString("en-US")} {x.currency || "(통화 미등록)"} · USD로 입력</div>;
+  return <div className={s.sub_name_fail}>기본단가 {x.unit_price.toLocaleString("en-US")} {x.currency || "(통화 미등록)"} · USD 단가 입력 필요</div>;
 }
 
 export function ProductTable({ lines, update }: { lines: ProductLine[]; update: Update }) {
@@ -22,7 +22,7 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
   }, `CI/PL 수정: ${name} ${key === "ctn" ? "박스 수" : "단가"} → ${v ?? "기본값"}`);
   return (
     <section className={s.card}>
-      <h2>수출 제품 <span className={s.muted}>({lines.length}개 · 제품 관리 탭에서 고른 제품)</span></h2>
+      <h2>수출 제품 <span className={s.muted}>({lines.length}건 · 제품 관리 선택 품목)</span></h2>
       <div className={s.table_wrap}>
         <table className={s.table}>
           <thead><tr>
@@ -33,7 +33,7 @@ export function ProductTable({ lines, update }: { lines: ProductLine[]; update: 
             {lines.map((l) => (
               <tr key={l.p.code}>
                 <td>{l.p.name_ko}<div className={l.p.name_en ? s.sub_name : s.sub_name_fail}>{l.p.name_en || "영문 품명 미등록 (제품 관리)"}</div></td>
-                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 없음"}</span>}</td>
+                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 미등록"}</span>}</td>
                 <td className={s.num}><NumField label={`${l.p.name_ko} 박스 수`} value={l.ctn} width={70} onCommit={(v) => set(l.p.code, "ctn", v, l.p.name_ko)} /></td>
                 <td className={s.num}>{l.p.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                 <td className={s.num}>{l.qty.toLocaleString("en-US")}</td>
@@ -72,25 +72,25 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
 
   return (
     <section className={s.card}>
-      <h2>부속물품 (박람회 카탈로그·판촉물)</h2>
-      <p className={s.desc}>부속물품 탭에서 &quot;수출 선택&quot;한 물품이 나와요. 단가에 0을 넣으면 CI에 무상(F.O.C · No Commercial Value)으로 표기돼요. 단가를 비워 두면 서류를 저장할 수 없어요.</p>
+      <h2>부속물품</h2>
+      <p className={s.desc}>단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기되며, 단가 미입력 시 저장할 수 없습니다.</p>
       {!available && (
         <div className={s.alert_fail} role="alert">
-          <b>부속물품 정보를 불러오지 못했어요.</b> 수출 선택한 부속물품이 있어도 아래 표와 서류에 들어가지 않아요.
+          <b>부속물품 정보 조회 실패.</b> 수출 선택한 부속물품이 표와 서류에서 제외됩니다.
           <div className={s.row} style={{ marginTop: 6 }}>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onRetry}>다시 불러오기</button>
             {saved_count > 0 ? (
-              <span>이 송장에는 부속물품 {saved_count}건이 저장돼 있어 다시 불러와야 서류를 저장할 수 있어요.</span>
+              <span>이 송장에 저장된 부속물품 {saved_count}건이 있어 다시 불러온 후 저장할 수 있습니다.</span>
             ) : (
               <label className={s.row} style={{ gap: 6 }}>
                 <input type="checkbox" checked={ack} onChange={(e) => onAck(e.target.checked)} />
-                이번 송장은 부속물품 없이 작성할게요
+                부속물품 없이 작성
               </label>
             )}
           </div>
         </div>
       )}
-      {available && !lines.length && <p className={s.muted}>수출 선택한 부속물품이 없어요.</p>}
+      {available && !lines.length && <p className={s.muted}>수출 선택된 부속물품이 없습니다.</p>}
       {lines.length > 0 && (
         <>
           <div className={s.table_wrap}>
@@ -128,7 +128,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
             </table>
           </div>
 
-          <h3>박스 (Case) <span className={s.muted}>· 박스 크기는 등록된 규격에서 선택 · G.Weight는 담긴 물품의 G.W 합계</span></h3>
+          <h3>박스 (Case) <span className={s.muted}>· 크기: 등록 규격에서 선택 · G.Weight: 포장 물품 G.W 합계</span></h3>
           <div className={s.table_wrap}>
             <table className={s.table}>
               <thead><tr><th>박스 번호 (Case No.)</th><th>크기 L×W×H (cm)</th><th className={s.num}>Volume (CBM)</th><th className={s.num}>G.Weight (kg)</th><th>담긴 물품</th></tr></thead>

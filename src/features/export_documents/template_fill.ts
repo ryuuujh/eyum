@@ -1,0 +1,243 @@
+// 다른 양식(물류사 등 엑셀)에 CI/PL 값 채우기 — 시험 기능 (Claude, 12/01)
+// 방식: 양식 안의 라벨("Invoice No.", "Consignee", "Port of Loading" …)을 찾아 오른쪽 또는 아래 빈칸에 값을 넣는다.
+// 품목은 "Description / Quantity / Unit Price / Amount …" 머리글 줄을 찾아 아래 빈 줄에 채운다 (줄을 늘리지 않음).
+// 파일은 브라우저 안에서만 읽고 쓴다 (AI·외부 서버로 보내지 않음). 넣을 칸은 담당자가 확인 창에서 고른다.
+import type { Cell, Worksheet } from "exceljs";
+import type { DocData } from "./calc";
+import { load_exceljs } from "./excel_export";
+
+export type FillValues = Record<FieldKey, string>;
+type FieldKey =
+  | "shipper" | "consignee" | "notify" | "inv_no" | "inv_date" | "inv_no_date" | "pl_no" | "pl_date"
+  | "pol" | "dest" | "pod" | "vessel" | "sailing" | "terms" | "payment" | "origin" | "marks"
+  | "bank" | "account_name" | "account_no" | "swift" | "total_amount" | "total_nw" | "total_gw" | "currency";
+
+/** 화면에 보일 이름과 양식에서 찾을 라벨 (소문자·끝의 ":" "." 뺀 글자 전체가 맞아야 함) */
+const FIELDS: { key: FieldKey; name: string; re: RegExp }[] = [
+  { key: "shipper", name: "수출자 (Shipper)", re: /^(shipper|exporter|seller|shipper\s*\/\s*exporter|exporter\s*\/\s*shipper|shipper\s*\/\s*seller|consignor)$/ },
+  { key: "consignee", name: "수입자 (Consignee)", re: /^(consignee|buyer|sold to|importer|messrs|consignee\s*\/\s*buyer|buyer\s*\/\s*consignee|for account (and|&) risk of messrs)$/ },
+  { key: "notify", name: "Notify Party", re: /^notify( party)?$/ },
+  { key: "inv_no_date", name: "Invoice No. & Date", re: /^(no\.?\s*(&|and)\s*date of invoice|invoice no\.?\s*(&|and|\/)\s*date)$/ },
+  { key: "inv_no", name: "Invoice No.", re: /^((commercial )?invoice\s*(no|number|#)|inv\.?\s*no|invoice ref(erence)?)$/ },
+  { key: "pl_no", name: "Packing List No.", re: /^((packing list|p\/l)\s*(no|number|#))$/ },
+  { key: "inv_date", name: "Invoice Date", re: /^(invoice date|date of invoice)$/ },
+  { key: "pl_date", name: "Packing List Date", re: /^(packing list date|p\/l date)$/ },
+  { key: "pol", name: "Port of Loading", re: /^(port of loading|loading port|pol|port of shipment|place of loading)$/ },
+  { key: "dest", name: "Final Destination", re: /^(final destination|destination|place of delivery)$/ },
+  { key: "pod", name: "Port of Discharge", re: /^(port of discharge|discharge port|pod|port of destination|place of discharge)$/ },
+  { key: "vessel", name: "Vessel / Flight", re: /^(vessel|vessel\s*\/\s*flight|carrier|vessel name|flight|ocean vessel|vessel\s*\/\s*voyage|carrier\s*\/\s*vessel)$/ },
+  { key: "sailing", name: "Sailing on or about", re: /^(sailing on or about|sailing date|etd|on or about|departure date|date of shipment|shipment date)$/ },
+  { key: "terms", name: "Terms of delivery", re: /^(terms of delivery|incoterms?|price terms?|delivery terms?|trade terms?|terms of price)$/ },
+  { key: "payment", name: "결제조건", re: /^(terms of payment|payment terms?|method and term of payment|payment)$/ },
+  { key: "origin", name: "원산지", re: /^(country of origin|origin|made in)$/ },
+  { key: "marks", name: "Marks & Numbers", re: /^(shipping marks?|marks?\s*(&|and)\s*(numbers|nos?)|marks)$/ },
+  { key: "bank", name: "Bank", re: /^(bank|bank name|beneficiary bank|bank info(rmation)?)$/ },
+  { key: "account_name", name: "Account Name", re: /^(account name|beneficiary|beneficiary name)$/ },
+  { key: "account_no", name: "Account No", re: /^(account\s*(no|number)|a\/c\s*no)$/ },
+  { key: "swift", name: "SWIFT", re: /^(swift( code)?|bic|swift\s*\/\s*bic)$/ },
+  { key: "total_amount", name: "총 금액", re: /^(total amount|grand total|total value|total invoice value)$/ },
+  { key: "total_nw", name: "총 순중량", re: /^(total )?(net weight|n\.?\s*w\.?)$/ },
+  { key: "total_gw", name: "총 총중량", re: /^(total )?(gross weight|g\.?\s*w\.?)$/ },
+  { key: "currency", name: "통화", re: /^(currency|curr)$/ },
+];
+
+const pairs_value = (pairs: [string, string][], label: string) => pairs.find(([l]) => l.toLowerCase().startsWith(label.toLowerCase()))?.[1] ?? "";
+const kg = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KG`;
+const usd = (n: number) => `USD ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export function fill_values(d: DocData, origin: string): FillValues {
+  const block = (pairs: [string, string][]) => {
+    const [name, , addr, attn, tel, email] = pairs.map(([, v]) => v);
+    return [name, addr, attn && `Attn: ${attn}`, tel && `Tel: ${tel}`, email && `E-mail: ${email}`].filter(Boolean).join("\n");
+  };
+  const sum = (f: (x: DocData["pl"][number]) => number) => Math.round(d.pl.reduce((a, x) => a + f(x), 0) * 100) / 100;
+  return {
+    shipper: block(d.shipper), consignee: block(d.consignee), notify: d.notify,
+    inv_no: d.inv_no, inv_date: d.inv_date, inv_no_date: [d.inv_no, d.inv_date].filter(Boolean).join(" / "),
+    pl_no: d.pl_no, pl_date: d.pl_date, pol: d.pol, dest: d.dest, pod: d.pod, vessel: d.vessel, sailing: d.sailing,
+    terms: d.terms, payment: d.payment, origin, marks: d.marks,
+    bank: [pairs_value(d.bank, "Bank: "), pairs_value(d.bank, "Branch")].filter(Boolean).join(", "),
+    account_name: pairs_value(d.bank, "Account Name"), account_no: pairs_value(d.bank, "Account No"), swift: pairs_value(d.bank, "SWIFT"),
+    total_amount: usd(Math.round(d.ci.reduce((a, x) => a + x.amt, 0) * 100) / 100),
+    total_nw: kg(sum((x) => x.nw)), total_gw: kg(sum((x) => x.gw)), currency: "USD",
+  };
+}
+
+// ---------- 양식 읽기 ----------
+const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase().replace(/[\s:：.]+$/, "").replace(/^[\s*·•-]+/, "");
+function text_of(c: Cell): string {
+  const v = c.value as unknown;
+  if (v == null) return "";
+  if (typeof v === "object" && v !== null && "richText" in v) return (v as { richText: { text: string }[] }).richText.map((r) => r.text).join("");
+  if (typeof v === "object" && v !== null && "result" in v) return String((v as { result: unknown }).result ?? "");
+  return String(v);
+}
+const empty = (c: Cell) => text_of(c.master ?? c).trim() === "";
+
+/** 병합 칸이면 병합 범위 [위, 왼, 아래, 오른] (1부터) */
+function span(ws: Worksheet, c: Cell): [number, number, number, number] {
+  const m = c.master ?? c;
+  let bottom = Number(m.row), right = Number(m.col);
+  // exceljs는 병합 범위를 _merges에 둔다 (공개 API가 없음)
+  const merges = (ws as unknown as { _merges?: Record<string, { model?: { top: number; left: number; bottom: number; right: number } }> })._merges ?? {};
+  const r = merges[m.address]?.model;
+  if (r) { bottom = r.bottom; right = r.right; }
+  return [Number(m.row), Number(m.col), bottom, right];
+}
+
+export type Placement = {
+  id: string; sheet: string; key: FieldKey | "item"; name: string; label: string;
+  target: string; value: string | number; mode: "right" | "below" | "inline"; on: boolean;
+};
+export type ItemTable = { sheet: string; header_row: number; columns: string[]; capacity: number; items: number; kind: "CI" | "PL" | "CI+PL" };
+export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[] };
+
+type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw";
+const COLS: [ColKey, RegExp][] = [
+  ["no", /^(no|item no|s\/n|seq)$/],
+  ["desc", /^(description( of goods)?|goods description|commodity|item|items|product|product name|description of goods\s*\/\s*hs code)$/],
+  ["hs", /^(hs\s*code|h\.?s\.?\s*(code|no)?|hs)$/],
+  ["qty", /^(q'?ty|quantity|qty\s*\(.*\)|quantity\s*\(.*\)|pcs|ea)$/],
+  ["unit", /^(unit|uom|u\/m)$/],
+  ["price", /^(unit price|price|u\/price|unit price\s*\(.*\))$/],
+  ["amount", /^(amount|line total|total amount|value|amount\s*\(.*\)|total)$/],
+  ["ctn", /^(ctns?|cartons?|packages?|no\.? of (ctns|cartons|packages)|box(es)?|pkgs?)$/],
+  ["nw", /^(n\.?\s*w\.?|net weight|net wt|n\.?w\.?\s*\(kg\))$/],
+  ["gw", /^(g\.?\s*w\.?|gross weight|gross wt|g\.?w\.?\s*\(kg\))$/],
+];
+
+function find_table(ws: Worksheet): { row: number; cols: Partial<Record<ColKey, number>> } | null {
+  let best: { row: number; cols: Partial<Record<ColKey, number>> } | null = null;
+  ws.eachRow({ includeEmpty: false }, (row, r) => {
+    const cols: Partial<Record<ColKey, number>> = {};
+    row.eachCell({ includeEmpty: false }, (c, col) => {
+      if (c.master && c.master.address !== c.address) return;
+      const t = norm(text_of(c));
+      for (const [k, re] of COLS) if (!cols[k] && re.test(t)) { cols[k] = col; break; }
+    });
+    const n = Object.keys(cols).length;
+    if (cols.desc && n >= 3 && (!best || n > Object.keys(best.cols).length)) best = { row: r, cols };
+  });
+  return best;
+}
+
+export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData): Promise<Scan> {
+  const ExcelJS = await load_exceljs();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const placements: Placement[] = [];
+  const tables: ItemTable[] = [];
+  const found = new Set<FieldKey>();
+  const empty_values = new Set<string>();
+  let seq = 0;
+
+  wb.eachSheet((ws) => {
+    const is_pl = /packing/i.test(ws.name) || (() => { let t = false; ws.eachRow((row) => row.eachCell((c) => { if (/packing\s*list/i.test(text_of(c))) t = true; })); return t; })();
+    const table = find_table(ws);
+    const used = new Set<string>();   // 한 칸에 두 값을 넣지 않게
+    // 양식 폭·높이: 값이나 테두리가 있는 칸 기준 (칸을 살펴보기 전에 잰다. getCell은 없는 칸을 새로 만들기 때문)
+    let width = 0, height = 0;
+    ws.eachRow({ includeEmpty: false }, (row, r) => row.eachCell({ includeEmpty: false }, (c, col) => {
+      if (text_of(c).trim() || c.border) { width = Math.max(width, col); height = Math.max(height, r); }
+    }));
+    for (const m of Object.values((ws as unknown as { _merges?: Record<string, { model?: { bottom: number; right: number } }> })._merges ?? {})) {
+      if (m.model) { width = Math.max(width, m.model.right); height = Math.max(height, m.model.bottom); }
+    }
+    const per_sheet = new Set<FieldKey>();
+
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      row.eachCell({ includeEmpty: false }, (c) => {
+        if (c.master && c.master.address !== c.address) return;
+        if (table && Number(c.row) >= table.row) return;   // 품목 표 아래는 표에서 처리 (합계 줄 포함)
+        const raw = text_of(c), t = norm(raw);
+        if (!t || t.length > 60) return;
+        let f = FIELDS.find((x) => x.re.test(t));
+        // "Date" 하나만 있으면 시트가 PL이면 PL 날짜, 아니면 Invoice 날짜
+        if (!f && /^(date|dated)$/.test(t)) f = FIELDS.find((x) => x.key === (is_pl ? "pl_date" : "inv_date"));
+        if (!f || per_sheet.has(f.key)) return;
+        per_sheet.add(f.key);
+        found.add(f.key);
+        const value = v[f.key];
+        if (!value) { empty_values.add(f.name); return; }
+        const [top, left, bottom, right] = span(ws, c);
+        // 후보: 오른쪽 칸(양식 안), 아래 칸(양식 안). 여러 칸에 걸친 제목형 라벨(예: Consignee 블록)은 아래를 먼저 본다
+        const free = (r: number, col: number): Cell | null => {
+          if (col > width || r > height) return null;
+          const cell = ws.getCell(r, col), m = cell.master ?? cell;
+          return empty(m) && !used.has(m.address) ? m : null;
+        };
+        const right_t = free(top, right + 1), below_t = free(bottom + 1, left);
+        const order: [Cell | null, Placement["mode"]][] = right > left ? [[below_t, "below"], [right_t, "right"]] : [[right_t, "right"], [below_t, "below"]];
+        const hit = order.find(([cell]) => cell);
+        const target: Cell = hit?.[0] ?? c;
+        const mode: Placement["mode"] = hit ? hit[1] : "inline";
+        used.add(target.address);
+        placements.push({ id: `p${seq++}`, sheet: ws.name, key: f.key, name: f.name, label: raw.trim(), target: target.address, value, mode, on: true });
+      });
+    });
+
+    if (!table) return;
+    // 머리글 아래 빈 줄 수 (합계 줄이나 내용 있는 줄을 만나면 멈춤)
+    const cols = table.cols;
+    const col_list = Object.values(cols) as number[];
+    let capacity = 0, total_row = 0;
+    for (let r = table.row + 1; r <= ws.rowCount; r++) {
+      const row_text = col_list.map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
+      const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
+      if (any_total) { total_row = r; break; }
+      if (row_text.trim()) break;
+      capacity++;
+    }
+    const kind: ItemTable["kind"] = cols.price || cols.amount ? (cols.nw || cols.gw || cols.ctn ? "CI+PL" : "CI") : "PL";
+    const n = Math.max(d.ci.length, d.pl.length);
+    tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind });
+    const put = (r: number, k: ColKey, val: string | number, name: string) => {
+      const cc = cols[k];
+      if (!cc || val === "" || val == null) return;
+      const cell = ws.getCell(r, cc);
+      const target = cell.master ?? cell;
+      if (!empty(target)) return;
+      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
+    };
+    for (let i = 0; i < Math.min(n, capacity); i++) {
+      const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
+      put(r, "no", i + 1, `품목 ${i + 1} No.`);
+      put(r, "desc", ci?.desc ?? pl?.desc ?? "", `품목 ${i + 1} 품명`);
+      put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
+      put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
+      put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
+      if (kind !== "PL") { put(r, "price", ci?.price ?? "", `품목 ${i + 1} 단가`); put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`); }
+      if (pl && !pl.acc) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`);
+      put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
+      put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
+    }
+    if (total_row) {
+      const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
+      if (kind !== "PL") put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
+      put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
+      put(total_row, "ctn", tot((i) => (d.pl[i] && !d.pl[i].acc ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
+      put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
+      put(total_row, "gw", tot((i) => d.pl[i]?.gw ?? 0), "합계 G.W");
+    }
+  });
+
+  const missing = FIELDS.filter((f) => !found.has(f.key) && f.key !== "inv_no_date" && f.key !== "currency").map((f) => f.name);
+  return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.map((w) => w.name) };
+}
+
+/** 고른 칸만 채워 파일로 만든다 (양식의 서식·병합은 그대로). 원본을 매번 다시 읽어 두 번 채워지지 않게 */
+export async function fill_template(buf: ArrayBuffer, placements: Placement[]): Promise<ArrayBuffer> {
+  const ExcelJS = await load_exceljs();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  for (const p of placements) {
+    if (!p.on) continue;
+    const ws = wb.getWorksheet(p.sheet);
+    if (!ws) continue;
+    const cell = ws.getCell(p.target);
+    if (p.mode === "inline") cell.value = `${text_of(cell).replace(/\s+$/, "")} ${p.value}`;
+    else cell.value = p.value;
+    if (typeof p.value === "string" && p.value.includes("\n")) cell.alignment = { ...(cell.alignment ?? {}), wrapText: true, vertical: cell.alignment?.vertical ?? "top" };
+  }
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}

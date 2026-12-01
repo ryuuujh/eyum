@@ -2,8 +2,8 @@
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
 // PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
 // (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
-import { fresh_doc, fresh_store } from "./defaults";
-import type { CiplDoc, CiplStore, Draft } from "./types";
+import { blank_bank, fresh_doc, fresh_store } from "./defaults";
+import type { Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
 
 export const STORE_KEY = "eyum_export_documents_v1";
 export const DRAFTS_KEY = "eyum_export_documents_drafts_v1";
@@ -15,7 +15,10 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   const doc = { ...base, ...(raw ?? {}) } as CiplDoc;
   doc.buyer = { ...base.buyer, ...(raw?.buyer ?? {}) };
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
+  // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
+  for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
+  doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
   doc.items = { ...(raw?.items ?? {}) };
   doc.accessories = { ...(raw?.accessories ?? {}) };
@@ -27,17 +30,24 @@ const read_json = <T,>(key: string): T | null => {
   try { return JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 };
 
+/** 은행 정보를 아직 고르지 않았고 칸도 비어 있으면 1순위 등록 계좌를 채운다 (읽기만, 저장은 담당자가 고칠 때) */
+function with_default_bank(doc: CiplDoc): CiplDoc {
+  const first = load_banks()[0];
+  if (!first || doc.bank_id !== null || Object.values(doc.bank).some((v) => v.trim())) return doc;
+  return { ...doc, bank: bank_of(first), bank_id: first.id };
+}
+
 export function load_store(): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
   const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
-  if (!saved) return base;
+  if (!saved) return { ...base, doc: with_default_bank(base.doc) };
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
   }
   return {
-    doc: normalize_doc(saved.doc),
+    doc: with_default_bank(normalize_doc(saved.doc)),
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
@@ -56,6 +66,30 @@ export function save_store(store: CiplStore): boolean {
     return false;
   }
 }
+
+// ---------- 등록 계좌 ----------
+// 회사 공통 정보라 서류(STORE_KEY)와 따로 둔다. DB 연결 후 회사 정보 표로 옮긴다 (명세 4장 저장 항목).
+export const BANKS_KEY = "eyum_export_documents_banks_v1";
+
+export function load_banks(): BankAccount[] {
+  if (typeof window === "undefined") return [];
+  const list = read_json<BankAccount[]>(BANKS_KEY);
+  return Array.isArray(list)
+    ? list.filter((a) => a && typeof a.id === "string").map((a) => ({ ...blank_bank(), ...a, label: String(a.label ?? "") }))
+    : [];
+}
+
+export function save_banks(list: BankAccount[]): boolean {
+  try {
+    window.localStorage.setItem(BANKS_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 등록 계좌에서 서류에 들어갈 6칸만 복사 */
+export const bank_of = (a: BankAccount): Bank => ({ bank: a.bank, branch: a.branch, addr: a.addr, name: a.name, no: a.no, swift: a.swift });
 
 // ---------- 초안 ----------
 export function load_drafts(): Draft[] {

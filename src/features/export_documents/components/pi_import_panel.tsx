@@ -1,5 +1,5 @@
 "use client";
-// PI·PO 불러오기 카드 + "PI 내용 확인" 창 (Claude, 11/30)
+// PI 불러오기 카드 + "PI 내용 확인" 창 (Claude, 11/30)
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
@@ -50,8 +50,8 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     } else {
       name = file.name;
       const ext = (name.split(".").pop() ?? "").toLowerCase();
-      if (ext === "xls") { onMessage("예전 엑셀 형식(.xls)은 읽을 수 없어요.", '엑셀에서 "다른 이름으로 저장 → Excel 통합 문서(.xlsx)"로 저장한 뒤 다시 올려 주세요.'); return; }
-      if (ext !== "xlsx" && ext !== "csv") { onMessage("엑셀(.xlsx)·CSV만 읽을 수 있어요.", "PDF·사진은 아직 지원하지 않아요."); return; }
+      if (ext === "xls") { onMessage(".xls 형식은 지원하지 않습니다.", "Excel 통합 문서(.xlsx)로 다시 저장한 후 업로드하세요."); return; }
+      if (ext !== "xlsx" && ext !== "csv") { onMessage("지원하지 않는 파일 형식입니다.", "엑셀(.xlsx) 또는 CSV 파일을 업로드하세요."); return; }
       set_scan({ file: name, msg: "파일 읽는 중…" });
       const buf = await file.arrayBuffer();
       grid = ext === "csv" ? grid_from_csv(new TextDecoder("utf-8").decode(buf)) : await grid_from_xlsx(buf);
@@ -59,7 +59,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const x: PiResult = parse_pi(grid, country);
     let ai: Review["ai"] = "";
     if (x.addr_raw) {
-      set_scan({ file: name, msg: "주소 한 줄 나누는 중…" });
+      set_scan({ file: name, msg: "주소 분리 중…" });
       const { result, via } = await split_address(x.addr_raw, country);
       if (via === "AI") {
         (["line1", "line2", "city", "state", "postal"] as const).forEach((k) => { if (result[k] || k !== "city") x.buyer[k] = result[k]; });
@@ -74,7 +74,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);
     if (!rows.some((r) => r.new_value) && !prods.length) {
-      onMessage("PI 내용을 찾지 못했어요.", "Buyer·Payment·Description 같은 칸 이름이 있는 PI 양식인지 확인해 주세요.");
+      onMessage("PI 내용을 인식하지 못했습니다.", "Buyer, Payment, Description 등 항목명이 포함된 PI 양식인지 확인하세요.");
       return;
     }
     set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, ai });
@@ -82,7 +82,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
     set_scan(null);
-    onMessage("파일을 읽지 못했어요.", e instanceof Error ? e.message : String(e));
+    onMessage("파일을 읽지 못했습니다.", e instanceof Error ? e.message : String(e));
   });
 
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
@@ -114,11 +114,10 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
         onDragOver={(e) => { e.preventDefault(); set_over(true); }} onDragLeave={() => set_over(false)}
         onDrop={(e) => { e.preventDefault(); set_over(false); const f = e.dataTransfer.files[0]; if (f) void start(f); }}>
         <div>
-          <div className={s.pi_title}>PI·PO 불러오기</div>
-          <div className={s.muted} style={{ fontSize: 13 }}>바이어에게 받은 PI·PO 엑셀(.xlsx)·CSV를 끌어다 놓으면 바이어 정보·품목·조건을 채워 드려요. 파일은 이 컴퓨터 안에서만 읽어요.</div>
+          <div className={s.pi_title}>PI 불러오기</div>
+          <div className={s.muted} style={{ fontSize: 13 }}>바이어 PI 파일(.xlsx, CSV)을 업로드하면 바이어 정보·품목·거래 조건을 자동 입력합니다.</div>
         </div>
         <div className={s.pi_actions}>
-          <button type="button" className={s.link_btn} onClick={() => void start(null)}>예시 PI로 해보기</button>
           <label className={s.btn}>파일 선택
             <input type="file" accept=".xlsx,.csv,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void start(f); }} />
           </label>
@@ -134,10 +133,10 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
 
       {review && (
         <Modal title="PI 내용 확인" wide onClose={() => set_review(null)}>
-          <p className={s.muted}>{review.file}{review.doc ? ` · 문서번호 ${review.doc}` : ""}</p>
-          <h3 style={{ fontSize: 14, margin: "12px 0 6px" }}>바이어 · 거래 조건 {missing > 0 && <span className={s.muted}>· {missing}개 항목은 파일에서 찾지 못했어요</span>}</h3>
+          <p className={s.muted}>{review.file}{review.doc ? ` · PI No. ${review.doc}` : ""}</p>
+          <h3 style={{ fontSize: 14, margin: "12px 0 6px" }}>바이어 · 거래 조건 {missing > 0 && <span className={s.muted}>· 미확인 {missing}건</span>}</h3>
           <table className={s.dialog_table}>
-            <thead><tr><th style={{ width: 34 }} /><th style={{ width: "22%" }}>항목</th><th>지금 값</th><th>PI에서 읽은 값</th></tr></thead>
+            <thead><tr><th style={{ width: 34 }} /><th style={{ width: "22%" }}>항목</th><th>현재 값</th><th>PI 값</th></tr></thead>
             <tbody>
               {review.rows.map((r, i) => {
                 const same = r.new_value === r.old_value;
@@ -147,7 +146,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       onChange={(e) => set_review((rv) => rv && { ...rv, rows: rv.rows.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)) })} /></td>
                     <td>{r.label}</td>
                     <td>{r.old_value || "—"}</td>
-                    <td>{!r.new_value ? "못 찾음" : same ? "같음" : <span className={s.new_value}>{r.new_value}</span>}</td>
+                    <td>{!r.new_value ? "미확인" : same ? "동일" : <span className={s.new_value}>{r.new_value}</span>}</td>
                   </tr>
                 );
               })}
@@ -157,7 +156,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
           {review.prods.length ? (
             <>
               <table className={s.dialog_table}>
-                <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "30%" }}>우리 제품</th><th>PI 수량</th><th>PI 단가</th></tr></thead>
+                <thead><tr><th style={{ width: 34 }} /><th>PI 품명</th><th style={{ width: "30%" }}>연결 제품</th><th>PI 수량</th><th>PI 단가</th></tr></thead>
                 <tbody>
                   {review.prods.map((r, i) => {
                     const cur = r.currency ?? review.currency;
@@ -171,7 +170,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                             <option value="">- 제품 선택 -</option>
                             {products.map((p) => <option key={p.code} value={p.code}>{p.name_ko}</option>)}
                           </select>
-                          {!r.code && <div className={s.sub_name_fail}>고른 제품에 없으면 제품 관리 탭에서 먼저 선택하세요</div>}
+                          {!r.code && <div className={s.sub_name_fail}>목록에 없는 제품은 제품 관리 탭에서 먼저 선택하세요</div>}
                         </td>
                         <td>{r.qty.toLocaleString("en-US")} {r.unit}</td>
                         <td>{r.price_text ? `${r.price_text}${r.currency ? ` · ${r.currency}` : ""}${r.price_basis ? ` · ${r.price_basis === "box" ? "박스당" : "개당"}` : ""}` : "—"}{!r.currency && cur ? ` · ${cur} (선택)` : ""}</td>
@@ -182,50 +181,50 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
               </table>
               {unknown_currency && (
                 <div className={s.field} style={{ marginTop: 10, maxWidth: 420 }}>
-                  <label htmlFor="pi_currency">PI 단가 통화 <span className={s.muted}>· 파일에서 확실한 통화 표시를 찾지 못했어요. 고르기 전에는 단가를 채우지 않아요</span></label>
+                  <label htmlFor="pi_currency">PI 단가 통화 <span className={s.muted}>· 통화 확인 불가, 선택 전 단가 미반영</span></label>
                   <select id="pi_currency" className={s.select} value={review.currency ?? ""} onChange={(e) => set_review((rv) => rv && { ...rv, currency: e.target.value || null })}>
-                    <option value="">모름 (단가 채우지 않음)</option>
+                    <option value="">선택 안 함 (단가 미반영)</option>
                     {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               )}
               {unknown_basis && (
                 <div className={s.field} style={{ marginTop: 10, maxWidth: 420 }}>
-                  <label htmlFor="pi_basis">PI 단가 기준 <span className={s.muted}>· 수량이 박스 단위인데 단가가 박스당인지 개당인지 파일에서 알 수 없어요</span></label>
+                  <label htmlFor="pi_basis">PI 단가 기준 <span className={s.muted}>· 박스 단위 수량, 단가 기준 확인 불가</span></label>
                   <select id="pi_basis" className={s.select} value={review.basis ?? ""} onChange={(e) => set_review((rv) => rv && { ...rv, basis: (e.target.value || null) as Review["basis"] })}>
-                    <option value="">모름 (단가 채우지 않음)</option>
+                    <option value="">선택 안 함 (단가 미반영)</option>
                     <option value="box">박스당 단가</option>
                     <option value="unit">개당 단가</option>
                   </select>
                 </div>
               )}
-              <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI에 들어갈 값 <span className={s.muted}>· 고른 줄을 제품별로 합쳐요</span></h3>
+              <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI 반영 값 <span className={s.muted}>· 선택한 행을 제품별로 합산</span></h3>
               {totals.length ? (
                 <table className={s.dialog_table}>
-                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 USD)</th><th>확인할 점</th></tr></thead>
+                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 USD)</th><th>비고</th></tr></thead>
                   <tbody>
                     {totals.map((x) => (
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
-                        <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "채우지 않음"}</td>
-                        <td>{x.price != null ? <b>{usd_price(x.price)}</b> : "채우지 않음"}</td>
+                        <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "미반영"}</td>
+                        <td>{x.price != null ? <b>{usd_price(x.price)}</b> : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              ) : <p className={s.muted}>고른 품목이 없어요.</p>}
+              ) : <p className={s.muted}>선택한 품목이 없습니다.</p>}
             </>
-          ) : <p className={s.muted}>품목 표를 찾지 못했어요. Description·Quantity 머리글이 있는 표인지 확인해 주세요.</p>}
-          <p className={s.muted} style={{ marginTop: 10 }}>박스 수는 PI 수량 ÷ 박스당 입수(제품 관리)로 계산해요. &quot;채우지 않음&quot;인 값은 지금 화면 값을 그대로 둬요. 선박명·출항일·PL 번호는 PI에 없어서 직접 입력해 주세요.</p>
+          ) : <p className={s.muted}>품목 표를 인식하지 못했습니다. Description, Quantity 열이 있는지 확인하세요.</p>}
+          <p className={s.muted} style={{ marginTop: 10 }}>박스 수 = PI 수량 ÷ 박스당 입수(제품 관리). &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>
               {review.ai === "ok"
-                ? "파일은 이 컴퓨터 안에서만 읽었어요. 주소 한 줄만 AI로 보내 나눴어요 (회사명·담당자·연락처는 보내지 않음)."
-                : "파일은 이 컴퓨터 안에서만 읽었어요. 주소는 규칙으로 나눴어요 (AI 사용 안 함)."}
+                ? "주소 분리: AI (주소만 전송)"
+                : "주소 분리: 규칙 기반"}
             </span>
             <button type="button" className={s.btn} onClick={() => set_review(null)}>취소</button>
-            <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!count} onClick={apply}>{count}개 항목 채우기</button>
+            <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!count} onClick={apply}>{count}개 항목 반영</button>
           </div>
         </Modal>
       )}

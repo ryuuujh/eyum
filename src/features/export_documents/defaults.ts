@@ -28,12 +28,12 @@ export const ADDRESS_FORMATS: Record<CountryCode, {
 }> = {
   sg: {
     country: "SINGAPORE", postal: /^\d{6}$/, postal_example: "546080", phone_example: "6123 4567", calling_code: "+65",
-    line1_hint: "예: 10 Anson Road", line2_hint: "예: #20-05 International Plaza", city_hint: "Singapore",
+    line1_hint: "10 Anson Road", line2_hint: "#20-05 International Plaza", city_hint: "Singapore",
     address_sample: "10 Anson Road, #20-05 International Plaza, Singapore 079903",
   },
   fr: {
     country: "FRANCE", postal: /^\d{2} ?\d{3}$/, postal_example: "33380", phone_example: "1 23 45 67 89", calling_code: "+33",
-    line1_hint: "예: 12 Rue de la Paix", line2_hint: "예: Bâtiment B, 3e étage", city_hint: "예: Paris",
+    line1_hint: "12 Rue de la Paix", line2_hint: "Bâtiment B, 3e étage", city_hint: "Paris",
     address_sample: "12 Rue de la Paix, Bâtiment B, 75002 Paris, France",
   },
 };
@@ -49,9 +49,9 @@ export const blank_buyer = (): Buyer => ({
   company: "", tax_code: "", contact: "", line1: "", line2: "", city: "", state: "", postal: "", phone: "", email: "",
 });
 
-/** 혜윰 양식 기본값. 실제 값은 담당자가 화면에서 넣으면 이 브라우저에 저장된다 */
+/** 혜윰 양식 기본값. 회사명 외 칸은 비워 두고 화면에는 회색 예시만 보인다. 실제 값은 담당자가 넣으면 이 브라우저에 저장된다 */
 export const default_shipper = (): Shipper => ({
-  name: "HYEYUM", reg: "[등록번호]", addr: "[주소]", attn: "[담당자]", tel: "[휴대전화]", pl_tel: "[사무실 전화]", email: "[이메일]",
+  name: "HYEYUM", reg: "", addr: "", attn: "", tel: "", pl_tel: "", email: "",
 });
 
 export const blank_bank = (): Bank => ({ bank: "", branch: "", addr: "", name: "", no: "", swift: "" });
@@ -72,7 +72,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     // 원산지·제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
     origin: "", manufacturer: "", marks: "FRONT AND BACK SIDES",
     addr_raw: "",
-    buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(),
+    buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null,
     no_accessories_ok: false,
     items: {}, accessories: {},
     cases: [{ no: 1, type: "" }],

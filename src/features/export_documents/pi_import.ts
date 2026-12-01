@@ -1,4 +1,4 @@
-// 바이어 PI·PO 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
+// 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
 import type { Cell } from "exceljs";
@@ -100,9 +100,9 @@ export function detect_currency(text: string): { code: string | null; dollar_onl
 export function resolve_currency(sources: { code: string | null; dollar_only: boolean }[]): { code: string | null; note: string } {
   const codes = [...new Set(sources.map((x) => x.code).filter((x): x is string => !!x))];
   if (codes.length === 1) return { code: codes[0], note: "" };
-  if (codes.length > 1) return { code: null, note: `PI 안의 통화 표시가 서로 달라요 (${codes.join("·")})` };
-  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI에 \"$\"만 있어 USD인지 SGD 등인지 알 수 없어요" };
-  return { code: null, note: "PI에서 통화를 찾지 못했어요" };
+  if (codes.length > 1) return { code: null, note: `PI 내 통화 표기 불일치 (${codes.join("·")})` };
+  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)" };
+  return { code: null, note: "PI 통화 확인 불가" };
 }
 
 /**
@@ -184,7 +184,7 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   };
   const x: PiResult = { doc: "", buyer: {}, items: [], addr_raw: "", currency: null };
   let p: [number, number] | null;
-  if ((p = find(/^(p\.?\s?[io]\.?|proforma invoice|purchase order|order|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
+  if ((p = find(/^(p\.?\s?i\.?|proforma invoice|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
   if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = (value_of(...p).match(INCOTERM) ?? [])[1] ?? "";
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
@@ -370,12 +370,12 @@ export function pi_units(item: PiItem, p: SourceProduct | undefined): number | n
 export type PiPrice = { price: number | null; note: string; need_basis: boolean; need_currency: boolean };
 export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null): PiPrice {
   const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
-  if (item.price == null) return out(null, `PI 단가 "${item.price_text}"의 소수점 표기가 모호해 채우지 않아요`);
+  if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI에 단가 없음");
   const currency = item.currency ?? chosen_currency;
   if (currency !== "USD") {
-    if (currency) return out(null, `PI 단가가 ${currency}라 채우지 않아요 (USD 단가 입력 필요)`);
-    return out(null, `${item.currency_note} → 아래에서 통화를 고르기 전에는 채우지 않아요`, false, true);
+    if (currency) return out(null, `PI 단가 통화 ${currency}, 미반영 (USD 단가 입력 필요)`);
+    return out(null, `${item.currency_note}, 통화 선택 전 미반영`, false, true);
   }
   const upc = p?.units_per_ctn ?? 0;
   const units = pi_units(item, p);
@@ -385,13 +385,13 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   let basis = item.price_basis;
   let how = basis ? "머리글" : "";
   if (item.amount != null) {
-    if (units == null) return out(null, "박스 단위인데 입수가 없어 PI 금액과 맞춰 볼 수 없어요");
+    if (units == null) return out(null, "박스당 입수 미등록, PI 금액 대조 불가");
     if (basis) {
-      if (!fits(basis === "box" ? per_box : item.price)) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})이 수량 × 단가와 맞지 않아 채우지 않아요`);
+      if (!fits(basis === "box" ? per_box : item.price)) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})과 수량 × 단가 불일치, 미반영`);
     } else {
       const unit_ok = fits(item.price), box_ok = fits(per_box);
       if (unit_ok === box_ok) {
-        if (!unit_ok) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})이 수량 × 단가와 맞지 않아 채우지 않아요`);
+        if (!unit_ok) return out(null, `PI 금액(${item.amount.toLocaleString("en-US")})과 수량 × 단가 불일치, 미반영`);
         basis = "unit";   // 입수 1개처럼 두 기준이 같으면 개당
       } else basis = unit_ok ? "unit" : "box";
       how = "PI 금액으로 확인";
@@ -399,9 +399,9 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   }
   if (!basis && !pi_is_box(item)) { basis = "unit"; how = "수량이 개 단위"; }
   if (!basis && chosen_basis) { basis = chosen_basis; how = "담당자 선택"; }
-  if (!basis) return out(null, "수량이 박스 단위인데 단가가 박스당인지 개당인지 알 수 없어요 → 아래에서 고르기 전에는 채우지 않아요", true);
+  if (!basis) return out(null, "단가 기준(박스당/개당) 불명확, 기준 선택 전 미반영", true);
   if (basis === "unit") return out(item.price, `개당 $${item.price} (${how})`);
-  if (per_box == null) return out(null, "박스당 단가인데 입수 미등록이라 채우지 않아요 (제품 관리)");
+  if (per_box == null) return out(null, "박스당 입수 미등록, 미반영 (제품 관리)");
   return out(per_box, `박스당 $${item.price} ÷ 입수 ${upc} (${how})`);
 }
 
@@ -427,26 +427,26 @@ export function combine_pi_rows(
     const units_each = list.map((r) => pi_units(r, p));
     const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis));
     const missing_upc = units_each.some((u) => u == null);
-    if (missing_upc) notes.push("박스 단위 줄이 있는데 입수가 없어 수량을 채우지 않아요");
+    if (missing_upc) notes.push("박스당 입수 미등록, 수량 미반영");
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);
     const upc = p?.units_per_ctn ?? 0;
     const whole = upc > 0 && units % upc === 0;
     const ctn = missing_upc || !whole ? 0 : units / upc;
     if (upc && !whole && !missing_upc) {
-      notes.push(`PI ${units.toLocaleString("en-US")}개가 박스당 ${upc}개로 나누어떨어지지 않아 박스 수는 채우지 않아요 (CI 수량은 박스 × 입수)`);
+      notes.push(`PI 수량 ${units.toLocaleString("en-US")}개가 박스당 입수 ${upc}개로 나누어떨어지지 않음, 박스 수 미반영`);
     }
-    if (!upc) notes.push("박스당 입수 미등록이라 박스 수를 계산하지 못해요 (제품 관리)");
-    if (list.length > 1) notes.push(`PI ${list.length}줄을 합쳤어요 (${units.toLocaleString("en-US")}개)`);
+    if (!upc) notes.push("박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)");
+    if (list.length > 1) notes.push(`PI ${list.length}개 행 합산 (${units.toLocaleString("en-US")}개)`);
     const known = prices.map((x) => x.price);
     let price: number | null = null;
     // 줄마다 개당 단가가 같은지는 소수 10자리까지 비교 (나눗셈 오차 무시)
     if (known.every((x) => x != null) && new Set(known.map((x) => (x as number).toFixed(10))).size === 1) price = known[0];
-    else if (known.every((x) => x != null)) notes.push("줄마다 개당 단가가 달라 단가는 채우지 않아요");
+    else if (known.every((x) => x != null)) notes.push("행별 개당 단가 상이, 단가 미반영");
     prices.forEach((x) => { if (x.note && !notes.includes(x.note)) notes.push(x.note); });
     // 수량을 채우지 못하면 단가도 채우지 않는다 (새 단가 × 예전 수량이 섞여 PI와 다른 금액이 되지 않게)
     if (!ctn && price != null) {
       price = null;
-      notes.push("수량을 채우지 못해 단가도 채우지 않아요 (박스 수를 확인한 뒤 단가를 직접 넣으세요)");
+      notes.push("수량 미반영으로 단가 미반영 (박스 수 확인 후 단가 직접 입력)");
     }
     const price_unresolved = price == null && list.some((r) => r.price !== 0);
     return { code, units, ctn, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
@@ -463,7 +463,7 @@ export async function sample_pi_xlsx(country: CountryCode, products: SourceProdu
   const put = (a: string, v: string | number, bold = false) => { const c = ws.getCell(a); c.value = v; if (bold) c.font = { bold: true }; return c; };
   ws.mergeCells("A1:F1");
   put("A1", "PROFORMA INVOICE").font = { bold: true, size: 16 };
-  put("A3", "PI No.:", true); put("B3", sg ? "PI-DEMO-SG-01" : "PO-DEMO-FR-01");
+  put("A3", "PI No.:", true); put("B3", sg ? "PI-DEMO-SG-01" : "PI-DEMO-FR-01");
   put("D3", "Date:", true); put("E3", "2026-11-20");
   put("A5", "SELLER", true);
   ["HYEYUM", "(Seller address)", "Republic of Korea"].forEach((t, i) => put("A" + (6 + i), t));

@@ -5,7 +5,7 @@ import { CiplScreen } from "../../features/export_documents/components/cipl_scre
 export default async function ExportDocumentsPage({ searchParams }: WorkspacePageProps) {
   const country = find_country((await searchParams).country);
   return (
-    <FeatureScreen slug="export_documents" searchParams={searchParams}>
+    <FeatureScreen slug="export_documents" searchParams={searchParams} show_heading={false}>
       <CiplScreen country={country?.code ?? null} />
     </FeatureScreen>
   );

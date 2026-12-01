@@ -48,6 +48,8 @@ export type Buyer = {
 
 export type Shipper = { name: string; reg: string; addr: string; attn: string; tel: string; pl_tel: string; email: string };
 export type Bank = { bank: string; branch: string; addr: string; name: string; no: string; swift: string };
+/** 미리 등록한 계좌. 목록 순서 = 우선순위 (첫 번째가 새 서류 기본값). 부서·거래마다 다른 계좌를 쓸 수 있다 */
+export type BankAccount = Bank & { id: string; label: string };
 
 // price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
 export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean };
@@ -75,6 +77,9 @@ export type CiplDoc = {
   buyer: Buyer;
   shipper: Shipper;
   bank: Bank;
+  // 은행 정보를 어디서 가져왔는지: 등록 계좌 id / "manual" = 직접 입력 / null = 아직 고르지 않음(1순위 계좌로 채울 수 있음).
+  // 서류에는 bank에 복사된 값이 나간다 (계좌 목록이 나중에 바뀌어도 이 서류 값은 그대로)
+  bank_id: string | null;
   no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
@@ -87,6 +92,8 @@ export type Draft = {
   country: CountryCode;
   owner: string;
   saved_at: string;
+  status?: "temp" | "saved";   // temp = 임시 저장(검증 없이), saved = 저장(누락 없음 + 확인 담당자). 예전 초안은 없음 → 임시 저장으로 본다
+  checked_by?: string;         // 저장 시 입력한 확인 담당자 이름
   doc: CiplDoc;
   product_codes: string[];
   option_ids: string[];

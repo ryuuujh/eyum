@@ -25,7 +25,7 @@ export const hs_display = (v: string) => format_hs_code(v) ?? "";
 export const default_usd_price = (x: { unit_price: number | null; currency: string | null }) =>
   x.unit_price != null && x.currency === "USD" ? x.unit_price : null;
 const foreign_price_note = (x: { unit_price: number | null; currency: string | null }) =>
-  x.unit_price != null && x.currency !== "USD" ? `기본 단가가 ${x.currency || "통화 미등록"} 기준이라 USD 단가 입력 필요` : "";
+  x.unit_price != null && x.currency !== "USD" ? `기본단가 통화 ${x.currency || "미등록"} (USD 단가 입력 필요)` : "";
 
 // ---------- 제품 ----------
 export type ProductLine = {
@@ -114,11 +114,11 @@ export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "회사명",
 export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, string> {
   const f = ADDRESS_FORMATS[country];
   return {
-    company: b.company.trim() ? "" : "회사명 필요",
-    line1: b.line1.trim() ? "" : "도로명·번지 필요",
-    city: b.city.trim() ? "" : "도시 필요",
-    postal: !b.postal.trim() ? "우편번호 필요" : f.postal.test(b.postal.trim()) ? "" : `형식 오류 (예: ${f.postal_example})`,
-    phone: !b.phone.trim() ? "전화번호 필요" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
+    company: b.company.trim() ? "" : "미입력",
+    line1: b.line1.trim() ? "" : "미입력",
+    city: b.city.trim() ? "" : "미입력",
+    postal: !b.postal.trim() ? "미입력" : f.postal.test(b.postal.trim()) ? "" : `형식 오류 (예: ${f.postal_example})`,
+    phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
     email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "이메일 형식 오류",
   };
 }
@@ -132,24 +132,24 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   if (!doc.inv_date) out.push("Invoice Date 미입력");
   if (!doc.pl_no.trim()) out.push("Packing List No. 미입력");
   if (!doc.pl_date) out.push("Packing List Date 미입력");
-  if (!doc.vessel.trim()) out.push("선박/항공편 미입력 (선적 확정 후 입력)");
+  if (!doc.vessel.trim()) out.push("Vessel / Flight 미입력");
   if (!doc.origin.trim()) out.push("Country of Origin 미입력");
   if (!doc.manufacturer.trim()) out.push("Manufacturer 미입력");
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.ctn) out.push(`${n}: 박스 수 0`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) || "단가 입력 필요 (무상이면 0 입력)"}`);
-    if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 없음`);
-    if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 필요 (제품 관리)`);
-    if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 없음 (제품 관리)`);
-    if (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null) out.push(`${n}: 박스 순중량·총중량 없음 (제품 관리)`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) || "단가 미입력 (무상은 0 입력)"}`);
+    if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 미등록`);
+    if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
+    if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
+    if (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null) out.push(`${n}: 박스 순중량·총중량 미등록 (제품 관리)`);
     if (l.gw && l.nw && l.gw < l.nw) out.push(`${n}: 총중량 < 순중량 (불일치)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.hs) out.push(l.a.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.a.hs_pending})` : `${n}: HS Code 확정 필요`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) || "단가 입력 필요 (무상이면 0 입력)"}`);
-    if (!l.en) out.push(`${n}: 영문 품명 필요`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) || "단가 미입력 (무상은 0 입력)"}`);
+    if (!l.en) out.push(`${n}: 영문 품명 미입력`);
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (!l.nw) out.push(`${n}: 순중량 미입력`);
     if (!l.gw) out.push(`${n}: 총중량 미입력`);
@@ -163,7 +163,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
  * 그 밖의 누락(바이어 정보, PL 번호 등)은 cipl_issues로 안내만 하고 막지 않는다 (명세 6장)
  */
 export const SHIPPER_LABEL: Record<string, string> = { name: "회사명", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel (CI)", pl_tel: "Tel (PL)", email: "E-mail" };
-/** 수출자 정보에 [등록번호] 같은 자리표시가 남은 칸 */
+/** 수출자 정보에서 비어 있거나 예전 자리표시([등록번호] 등)가 남은 칸 */
 export const shipper_placeholders = (doc: CiplDoc) =>
   Object.entries(doc.shipper)
     // PL Tel은 비우면 CI Tel을 쓰므로 빈 칸은 괜찮다
@@ -173,21 +173,21 @@ export const shipper_placeholders = (doc: CiplDoc) =>
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const ph = shipper_placeholders(doc);
-  if (ph.length) out.push(`수출자 정보 실제 값 입력 필요: ${ph.join(", ")} (자리표시·빈 칸이 서류에 그대로 나감)`);
+  if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
-    if (!l.ctn) out.push(`${n}: 박스 수 0 (입력하거나, 이번에 보내지 않으면 제품 관리에서 선택 해제)`);
-    if (l.ctn && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수가 없어 수량을 계산할 수 없음 (제품 관리)`);
-    if (l.ctn && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량이 없어 PL 중량을 계산할 수 없음 (제품 관리)`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) ? "USD 단가 입력 필요" : "단가 입력 필요 (무상이면 0 입력)"}`);
-    if (l.pi_price_check) out.push(`${n}: PI 수량은 채웠지만 PI 단가는 반영하지 못함 → 단가를 확인해 입력하세요`);
+    if (!l.ctn) out.push(`${n}: 박스 수 0 (미선적 시 제품 관리에서 선택 해제)`);
+    if (l.ctn && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 수량 계산 불가 (제품 관리)`);
+    if (l.ctn && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) ? "USD 단가 입력 필요" : "단가 미입력 (무상은 0 입력)"}`);
+    if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (l.qty && !l.nw) out.push(`${n}: 순중량 미입력`);
     if (l.qty && !l.gw) out.push(`${n}: 총중량 미입력`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) ? "USD 단가 입력 필요" : "단가 입력 필요 (무상이면 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) ? "USD 단가 입력 필요" : "단가 미입력 (무상은 0 입력)"}`);
   });
   return out;
 }
