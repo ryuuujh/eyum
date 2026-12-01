@@ -12,3 +12,8 @@ export function draft_stale(draft:LabelDraft,source:string,production?:string):b
 export function edit_review(draft:LabelDraft) {
  return {empty:draft.rows.filter(r=>!r.text.trim()).map(r=>r.label_ko),edited:draft.rows.filter(r=>r.status==='edited').map(r=>r.label_ko),legal_approval:false as const};
 }
+
+// 생산분 식별자가 달라지면 이전 생산분의 확인값을 재사용하지 않는다.
+export function change_batch(input:ProductionInput,batch_id:string):ProductionInput {
+ return batch_id===input.batch_id?input:{...input,batch_id,manufactured_at:empty_entry(),expiry_at:empty_entry(),lot:empty_entry(),date_type:null};
+}

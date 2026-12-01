@@ -12,7 +12,7 @@ export function summarize_review(product: MappedProduct, country: LabelCountry, 
   const unique = (items: string[]) => [...new Set(items)];
   const groups = [
     {id:'ingredients',title:'원재료·첨가물',rows:['ingredients'],reasons:unique([...ingredients.reasons, `등록 원재료 ${ingredients.ingredient_count}개 · 첨가물 후보 ${ingredients.additive_count}건 · 최종 문구 보류`])},
-    {id:'allergens',title:'알레르기·교차접촉',rows:['allergens','precaution'],reasons:unique([`직접 함유 등록 후보 ${allergens.direct_count}건 · 국가별 지정 후보 ${allergens.listed_count}건`, ...allergens.components.filter(c=>c.cross_state==='pending_review').map(c=>`${c.name}: 교차접촉 확인 필요`),'정보 완전성 및 예외·농도·교차접촉 위험 확인 필요'])},
+    {id:'allergens',title:'알레르기·교차접촉',rows:['allergens','precaution'],reasons:unique([`직접 함유 등록 후보 ${allergens.direct_count}건 · 직접 함유 지정 후보 ${allergens.listed_count}건 · 교차접촉 후보 ${allergens.cross_count}건`, ...allergens.components.filter(c=>c.source_text).map(c=>`${c.name}: 교차접촉 등록 원문 ${c.source_text}`), ...allergens.components.filter(c=>c.cross_state==='pending_review').map(c=>`${c.name}: 교차접촉 확인 필요`),'정보 완전성 및 예외·농도·교차접촉 위험 확인 필요'])},
     {id:'nutrition',title:'영양표',rows:['nutrition'],reasons:unique(nutrition.reasons)},
     {id:'source',title:'제품 원자료',rows:['net_weight','count','unit_quantity','gross'],reasons:unique(product.review_reasons)},
     {id:'regulations',title:'국가별 표시 조건',rows:['product_name','origin','manufacturer','exporter','importer','operator','lot','production_date','expiry_date','storage','instructions'],reasons:regulations.checks.map(c=>`${c.topic}: ${c.reason} (${c.reference})`)},

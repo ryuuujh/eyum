@@ -12,6 +12,7 @@ import {review_regulations} from '../services/regulatory_review.ts';
 import {summarize_review} from '../services/draft_review.ts';
 import {regulatory_evidence} from '../services/regulatory_evidence.ts';
 import {build_output,review_production,attach_production} from '../services/label_output.ts';
+import {change_batch,draft_stale,change_entry} from '../services/workspace_state.ts';
 import {create_memory_draft_store,restore_draft} from '../services/draft_storage.ts';
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const entry=(value,confirmed=true)=>({value,confirmed});
@@ -33,3 +34,5 @@ test('출력 검토 위조 및 다른 생산분 차단',()=>{const p=product(),i
 test('임시저장 생산분 변경 검출 및 수정본 보존',()=>{const p=product(),i=input(p),a=make(p,i),store=create_memory_draft_store(),saved=store.save(a.d,a.out(edit_draft(a.d,'lot','EDIT')),new Date('2026-12-01'));const changed=make(p,{...i,batch_id:'other'});const r=restore_draft(saved,saved.key,a.d.source_signature,a.out().evidence_revision,changed.pr.signature);assert.equal(r.production_changed,true);assert.equal(r.saved.current.draft.rows.find(x=>x.key==='lot').text,'EDIT');assert.equal(r.recheck_required,true);assert.throws(()=>store.save(changed.d,changed.out(),new Date()));});
 
 test('생산분 입력과 규제 검토 표시 정합성',()=>{const p=product(),a=make(p,input(p)),o=a.out();for(const id of ['A06','A09','A10'])assert.equal(o.evidence.checks.find(x=>x.id===id).status,'review');assert.ok(o.review.groups.some(g=>g.id==='production'));assert.ok(!o.review.groups.flatMap(g=>g.reasons).some(r=>r.includes('실제 날짜 미연동')));});
+
+for(const country of ['fr','sg'])for(const pack of ['unit','outer'])test(`${country} ${pack} 변경된 생산분 출력에서 이전 날짜와 LOT 차단`,()=>{const p=product(),a=input(p,country,pack),old=make(p,a),b=change_batch(a,'B'),next=make(p,b);assert.equal(draft_stale(old.d,old.d.source_signature,next.pr.signature),true);for(const k of ['lot','production_date','expiry_date'])assert.equal(next.d.rows.find(x=>x.key===k).text,'');b.lot=change_entry(b.lot,'LOT-B');assert.equal(make(p,b).pr.values.lot,'');b.lot.confirmed=true;assert.equal(make(p,b).pr.values.lot,'LOT-B');});

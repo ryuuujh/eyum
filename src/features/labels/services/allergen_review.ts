@@ -28,10 +28,17 @@ export function review_allergens(product: ReturnType<typeof map_product>, countr
     const field = component.cross_contact;
     const raw = field?.raw;
     const valid_list = Array.isArray(raw) && raw.every(x=>typeof x==='string' && x.trim().length>0);
-    const cross = valid_list ? [...new Set(raw as string[])].map(classify) : [];
-    const cross_state = field?.status==='confirmed' && field.usable && valid_list ? (cross.length ? 'reported' : 'reported_empty') : field?.status==='not_applicable' && field.usable && (raw==null || (valid_list && !cross.length)) ? 'not_applicable' : 'pending_review';
-    return {name:component.name,direct,cross,cross_state,source_status:field?.status ?? 'missing',source_text:field?.value ?? null,ingredients_confirmed:component.ingredients_confirmed && component.ingredients.length>0};
+    // 제품 관리 API는 교차접촉을 자유 문구로도 전달한다. 원문은 보존하고
+    // 명시적인 시설 사용 문구만 분리한다. 그 밖의 문장은 미분류 후보로 남긴다.
+    const raw_text = typeof raw==='string' && raw.trim() ? raw.trim() : null;
+    const source_text = field?.value || raw_text;
+    const facility = raw_text?.match(/^같은\s*시설에서\s*(.+?)\s*사용[.]?$/u);
+    const names = facility ? facility[1].split(/[·ㆍ,、/]/u).map(x=>x.trim()).filter(Boolean) : raw_text ? [raw_text] : [];
+    const cross = (raw_text==='해당 없음' && field?.status==='not_applicable' ? [] : valid_list ? [...new Set(raw as string[])] : [...new Set(names)]).map(classify);
+    const cross_state = field?.status==='confirmed' && field.usable && (valid_list || raw_text!==null) ? (cross.length ? 'reported' : 'reported_empty') : field?.status==='not_applicable' && field.usable && (raw==null || (valid_list && !cross.length) || raw_text==='해당 없음') ? 'not_applicable' : 'pending_review';
+    return {name:component.name,direct,cross,cross_state,source_status:field?.status ?? 'missing',source_text:source_text ?? null,ingredients_confirmed:component.ingredients_confirmed && component.ingredients.length>0};
   });
   const direct = components.flatMap(c=>c.direct);
-  return {components,direct_count:direct.length,listed_count:direct.filter(a=>a.category==='listed_candidate').length,completeness:'pending_review' as const,display_ready:false as const};
+  const cross = components.flatMap(c=>c.cross);
+  return {components,cross_count:cross.length,cross_listed_count:cross.filter(a=>a.category==='listed_candidate').length,direct_count:direct.length,listed_count:direct.filter(a=>a.category==='listed_candidate').length,completeness:'pending_review' as const,display_ready:false as const};
 }

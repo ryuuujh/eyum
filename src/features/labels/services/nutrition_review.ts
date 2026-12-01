@@ -5,6 +5,8 @@ type Nutrient = typeof keys[number];
 type Values = Record<Nutrient, number | null>;
 const empty = (): Values => Object.fromEntries(keys.map(k => [k, null])) as Values;
 const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+// 제품 관리 calc_nutrition과 동일한 반올림 및 연산 순서.
+const round = (v:number,digits:number) => Math.round(v * 10 ** digits) / 10 ** digits;
 const near = (a: number,b: number,tolerance: number) => Math.abs(a-b) <= tolerance;
 
 // V3-F2 team_nutrition.py의 질량 기준 검토를 이식한다. 국가별 최종 표시값은 아니다.
@@ -38,20 +40,20 @@ export function review_nutrition(product: MappedProduct) {
     for (const c of product.components) {
       const value = c.nutrition?.values[k];
       if (!valid(value)) { complete = false; break; }
-      sum += value * c.amount * c.quantity * (c.unit === 'kg' ? 1000 : 1) / 100;
+      sum += value * ((c.amount * c.quantity * (c.unit === 'kg' ? 1000 : 1)) / 100);
     }
     if (!complete || !valid(sum) || !valid(sum * 100 / weight)) continue;
-    total[k] = sum; per100g[k] = sum * 100 / weight;
-    for (const [scope,value] of [['total',sum],['per100g',per100g[k]]] as const) {
+    total[k] = round(sum,2); per100g[k] = round((total[k] / weight) * 100,2);
+    for (const [scope,value] of [['total',total[k]],['per100g',per100g[k]]] as const) {
       const supplied = ref[scope] as Record<string,unknown> | null;
-      if (!valid(supplied?.[k]) || !near(value, supplied[k], 0.00500001)) differences.push(`${scope}.${k}`);
+      if (!valid(supplied?.[k]) || !near(value, supplied[k], 1e-8)) differences.push(`${scope}.${k}`);
     }
   }
   if (!valid(ref.totalWeightG) || !near(weight,ref.totalWeightG,0.00500001)) differences.push('totalWeightG');
   const energy_kj_estimate = per100g.kcal === null ? null : per100g.kcal * 4.184;
   const salt_g_reference = per100g.sodium_mg === null ? null : per100g.sodium_mg * 0.0025;
   const eu = ref.eu as Record<string,unknown> | null;
-  if (energy_kj_estimate !== null && (!valid(eu?.kj) || !near(energy_kj_estimate,eu.kj,0.50000001))) differences.push('eu.kj');
-  if (salt_g_reference !== null && (!valid(eu?.salt_g) || !near(salt_g_reference,eu.salt_g,0.00500001))) differences.push('eu.salt_g');
+  if (energy_kj_estimate !== null && (!valid(eu?.kj) || !near(round(energy_kj_estimate,0),eu.kj,1e-8))) differences.push('eu.kj');
+  if (salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
   return { source_signature:JSON.stringify(product.source), total, per100g, weight_g: weight, energy_kj_estimate, salt_g_reference, reasons, differences, display_ready: false as const };
 }

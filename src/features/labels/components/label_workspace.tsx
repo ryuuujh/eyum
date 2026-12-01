@@ -59,12 +59,13 @@ function AllergenReview({ product, country }: { product: MappedProduct; country:
   const cross_state = {reported:'등록 후보 확인됨 · 위험 평가 필요',reported_empty:'등록 목록 비어 있음 · 안전 확정 아님',not_applicable:'등록상 해당 없음 · 근거 확인 필요',pending_review:'교차접촉 확인 필요'};
   return <div className={styles.detail}>
     <strong>국가별 알레르기 추가 검토 ({country === 'fr' ? '프랑스' : '싱가포르'})</strong>
-    <p>직접 함유 등록 후보 {result.direct_count}건 · 지정 성분 검토 후보 {result.listed_count}건</p>
+    <p>직접 함유 등록 후보 {result.direct_count}건 · 직접 함유 지정 후보 {result.listed_count}건 · 교차접촉 후보 {result.cross_count}건 (지정 후보 {result.cross_listed_count}건)</p>
     {result.components.map((component,index) => <div className={styles.detail} key={index}><strong>{component.name}</strong>
       <p>직접 함유: {component.direct.length ? '등록 후보 있음' : '등록 후보 없음 · 완전성 미확정'}</p>
       {component.direct.map((a,i) => <p key={i}>{a.path} {a.ingredient} · {a.raw} · {category[a.category]}</p>)}
       {!component.ingredients_confirmed && <p className={styles.warn}>원재료 등록값 확인 필요</p>}
       <p>교차접촉: {Object.hasOwn(cross_state, component.cross_state) ? cross_state[component.cross_state as keyof typeof cross_state] : "확인 필요"}</p>
+      {component.source_text && <p>등록 원문: {component.source_text}</p>}
       {component.cross.map((a,i) => <p key={i}>{a.raw} · {category[a.category]}</p>)}
     </div>)}
     <p className={styles.warn}>완전성 미확정 · 예외·농도·교차접촉 위험 및 현지 표시 조건 확인 필요 · 최종 문구 자동 출력 보류</p>
@@ -220,16 +221,16 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
         {key&&saved_times[key]&&<p className={styles.muted}>마지막 임시저장: {new Date(saved_times[key]).toLocaleString('ko-KR')}</p>}
         {message&&<p role="status" className={styles.notice}>{message}</p>}
         {draft && <>
-          {stale && <p role="alert" className={styles.warn}>제품 원자료 또는 생산분 변경됨 · 기존 초안 보존 · 재생성 전 수정 내용 확인 필요</p>}
+          {stale && <p role="alert" className={styles.warn}>제품 원자료 또는 생산분 변경됨 · 기존 초안 보존 · 현재 생산분 미리보기 및 편집 중지 · 초안 재생성 필요</p>}
           <p className={styles.muted}>등록 문구 후보 {draft.rows.filter(r=>r.status==='candidate').length}개 · 보류 {draft.rows.filter(r=>r.status==='pending').length}개 · 사용자 수정 {draft.rows.filter(r=>r.status==='edited').length}개 · 모두 검토용</p>
           <p className={styles.warn}>임시저장은 현재 페이지 메모리에서만 유지됩니다. 새로고침·페이지 이동·종료 시 사라질 수 있습니다. 기업 실제 데이터는 입력하지 마세요.</p>
           {key&&<p className={styles.muted}>{rechecked[key]===check_signature&&output?"기초 재검사 완료 · 법적 승인 아님":"재검사 필요"}</p>}
-          <div className={styles.label_sheet} lang={country_code === 'fr' ? 'fr' : 'en'}>
+          {!stale && <div className={styles.label_sheet} lang={country_code === 'fr' ? 'fr' : 'en'}>
             {(output?.draft??draft).rows.map(row => <div className={styles.label_line} key={row.key}><strong>{row.title}</strong><p>{row.text || (country_code === 'fr' ? '[À vérifier]' : '[Confirmation required]')}</p></div>)}
-          </div>
-          <details><summary>초안 직접 편집 {draft.edited ? '· 수정됨' : ''}</summary>{draft.rows.map(row => <label key={row.key} className={styles.edit_field}>{row.label_ko} · {row.title}<textarea className={cx(ui.input)} value={row.text} onChange={event => { const value = event.target.value; if (key) {set_drafts(previous => ({ ...previous, [key]: edit_draft(previous[key], row.key, value) }));set_rechecked(old=>({...old,[key]:''}));report('직접 수정됨 · 재검사 필요');} }} /><span className={styles.muted}>{row.reason}</span></label>)}</details>
-          {key&&originals[key]&&<details><summary>자동 생성 원본 및 수정 내용 비교</summary>{originals[key].rows.map(row=>{const current=draft.rows.find(r=>r.key===row.key);return <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>자동 생성 원본: {row.text||'미입력'}</p>{current?.text!==row.text&&<p className={styles.warn}>수정본: {current?.text||'미입력'}</p>}</div>;})}</details>}
-          <details><summary>외국어 문구별 한국어 뜻</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p></div>)}</details>
+          </div>}
+          {!stale && <details><summary>초안 직접 편집 {draft.edited ? '· 수정됨' : ''}</summary>{draft.rows.map(row => <label key={row.key} className={styles.edit_field}>{row.label_ko} · {row.title}<textarea className={cx(ui.input)} value={row.text} onChange={event => { const value = event.target.value; if (key) {set_drafts(previous => ({ ...previous, [key]: edit_draft(previous[key], row.key, value) }));set_rechecked(old=>({...old,[key]:''}));report('직접 수정됨 · 재검사 필요');} }} /><span className={styles.muted}>{row.reason}</span></label>)}</details>}
+          {key&&originals[key]&&<details><summary>{stale?"이전 초안 기록 (현재 생산분 아님)":"자동 생성 원본 및 수정 내용 비교"}</summary>{originals[key].rows.map(row=>{const current=draft.rows.find(r=>r.key===row.key);return <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>자동 생성 원본: {row.text||'미입력'}</p>{current?.text!==row.text&&<p className={styles.warn}>수정본: {current?.text||'미입력'}</p>}</div>;})}</details>}
+          {!stale && <details><summary>외국어 문구별 한국어 뜻</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p></div>)}</details>}
         </>}
         {output&&<details><summary>공통 출력 모델 · 영양표 및 규격</summary><p>{output.dimensions?`${output.dimensions.width_mm} × ${output.dimensions.height_mm} mm`:'부착 면적 미확정 · 실제 규격 출력 보류'}</p><p>{output.nutrition.title} · {output.nutrition.basis}</p><dl className={styles.values}>{output.nutrition.rows.map(row=><div key={row.key}><dt>{row.name} ({row.ko})</dt><dd>{row.value??'미확인'}</dd></div>)}</dl><p className={styles.warn}>검토용 · PDF 다운로드는 후속 단계에서 지원</p></details>}
         {selected && <details><summary>기존 등록 라벨 원문</summary>{selected.label_texts.filter(item => item.pack_level === pack).length === 0 ? <p className={styles.muted}>해당 포장의 등록 원문 없음</p> : selected.label_texts.filter(item => item.pack_level === pack).map((item, index) => <div key={index} className={styles.detail}><strong>{String(item.item_label)} · {String(item.language)}</strong><p>{String(item.text)}</p></div>)}</details>}
