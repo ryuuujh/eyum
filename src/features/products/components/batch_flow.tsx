@@ -6,7 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
-import { enforce_product_name, find_holds } from '@/features/products/holds';
+import { CONFLICT_HOLD, enforce_product_name, find_holds, NAME_HOLD } from '@/features/products/holds';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
 type Target = { code: string } | { form: ProductForm };
@@ -79,7 +79,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
-    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요' }; }); });
+    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
     const fixed = enforce_name(next);
     setItems(fixed);
     const ok = fixed.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
@@ -92,7 +92,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const total = items.reduce((n, it) => n + it.picked.length, 0);
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
     const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string }[] }>();
-    shown.forEach((it) => it.result!.changes.forEach((c) => {
+    // 제품명이 달라 빠진 파일은 제품명 칸만 비교한다 (그 파일의 다른 값은 충돌로 보지 않는다)
+    shown.forEach((it) => it.result!.changes.filter((c) => /:name_ko$/.test(c.key) || !Object.values(it.hold).includes(NAME_HOLD)).forEach((c) => {
       const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
       e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
     }));

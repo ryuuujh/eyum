@@ -29,6 +29,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   });
 }
 
+export const CONFLICT_HOLD = '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요';
 export const NAME_HOLD = '고른 제품명과 달라요. 다른 제품 자료예요';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
@@ -36,12 +37,30 @@ const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 export function enforce_product_name<T extends { result?: { changes: Change[] }; picked: string[]; hold: Record<string, string> }>(xs: T[]): T[] {
   const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
   const chosen = pick ? compact(pick.value) : null;
-  return xs.map((it) => {
-    if (!it.result) return it;
+  const step1 = xs.map((it) => {
+    if (!it.result) return { it, named_out: false, released: false };
+    const was_out = Object.values(it.hold).includes(NAME_HOLD);
     const hold = Object.fromEntries(Object.entries(it.hold).filter(([, v]) => v !== NAME_HOLD));
     const nm = it.result.changes.find((c) => /:name_ko$/.test(c.key));
-    if (chosen === null || !nm || compact(nm.value) === chosen) return { ...it, hold };
+    if (chosen === null || !nm || compact(nm.value) === chosen) return { it: { ...it, hold }, named_out: false, released: was_out };
     for (const c of it.result.changes) hold[c.key] = NAME_HOLD;
-    return { ...it, hold, picked: [] };
+    return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
+  });
+  // 제품명이 달라 빠진 파일 때문에 생겼던 '값 충돌'은 사라진다: 남은 파일이 그 칸 하나뿐이면 충돌 표시를 지우고 미리 체크한다
+  const left = step1.filter((s) => !s.named_out && s.it.result);
+  return step1.map(({ it, named_out, released }) => {
+    if (named_out || !it.result) return it;
+    const hold = { ...it.hold }; const picked = [...it.picked];
+    // 제품명이 다시 맞아 돌아온 파일: 다른 파일과 값이 다른 칸은 충돌로 표시하고 나머지는 미리 체크한다
+    if (released) for (const c of it.result.changes) {
+      if (hold[c.key]) continue;
+      const clash = left.some((o) => o.it !== it && o.it.result?.changes.some((x) => x.key === c.key && compact(x.value ?? x.answer) !== compact(c.value ?? c.answer)));
+      if (clash && !/:name_ko$/.test(c.key)) hold[c.key] = CONFLICT_HOLD; else if (!picked.includes(c.key)) picked.push(c.key);
+    }
+    for (const c of it.result.changes) {
+      if (hold[c.key] !== CONFLICT_HOLD) continue;
+      if (left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key)).length <= 1) { delete hold[c.key]; if (!picked.includes(c.key)) picked.push(c.key); }
+    }
+    return { ...it, hold, picked };
   });
 }
