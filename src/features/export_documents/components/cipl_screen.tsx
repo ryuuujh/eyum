@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { ADDRESS_FORMATS, DEST_OPTIONS, POL_OPTIONS } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_issues, output_blockers, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines, type DocData,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx } from "../excel_export";
@@ -26,7 +26,7 @@ import s from "../cipl.module.css";
 type Ask = { title: string; text?: string; input?: string; ok: string; cancel: boolean; resolve: (v: string | boolean | null) => void };
 const COUNTRY_KO: Record<CountryCode, string> = { sg: "싱가포르", fr: "프랑스" };
 
-export function CiplScreen({ country }: { country: CountryCode | null }) {
+export function CiplScreen({ country, initial_view }: { country: CountryCode | null; initial_view?: "CI" | "PL" }) {
   const router = useRouter();
   const { profile } = useAccount();
   const who = profile?.name || "담당자";
@@ -53,6 +53,7 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   // 화면을 연 것만으로 생긴 정리(국가 맞춤)는 저장하지 않는다 → 다른 탭을 "예전 내용"으로 만들지 않게.
   // 담당자가 고치면 doc가 새 객체가 되므로 그때부터 저장된다
   const [unsaved_doc, set_unsaved_doc] = useState<CiplDoc | null>(null);
+  const [view_applied, set_view_applied] = useState(false);   // 수출신고서 탭에서 ?view=CI|PL 로 왔을 때 한 번만 적용
   useEffect(() => { doc_json.current = store ? JSON.stringify(store.doc) : ""; }, [store]);
 
   const reload_source = () => {
@@ -95,6 +96,14 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
     return () => window.removeEventListener("afterprint", done);
   }, [print_mode, print_data, store?.doc.inv_no]);
 
+  // 수출신고서 탭에서 ?view=CI|PL 로 왔으면 그 미리보기를 연다. 아래 국가 맞춤과 같은 렌더에 겹치면 한 번에 반영한다
+  const view_patch = store && initial_view && !view_applied && store.view !== initial_view ? { view: initial_view } : {};
+  if (store && initial_view && !view_applied) set_view_applied(true);
+  // 미리보기 카드로 스크롤 (제품 정보까지 불러와 카드가 생긴 뒤)
+  useEffect(() => {
+    if (view_applied && source) document.getElementById("preview")?.scrollIntoView({ block: "start" });
+  }, [view_applied, source]);
+
   // 국가가 바뀌면 Final Destination·Port of Discharge를 비우고 새 국가 기본값을 쓴다 (명세 4장)
   // 헤더 국가(country)가 실제로 바뀌었을 때만 본다. 다른 국가 초안을 불러온 직후에는 초안 국가로 이동하는 중이라 지우지 않는다
   if (store && country && seen_country !== country) {
@@ -106,9 +115,12 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
     set_unsaved_doc(doc);
     set_store({
       ...store,
+      ...view_patch,
       doc,
       log: changed ? [{ at: new Date().toLocaleString("ko-KR"), who, msg: `수출국 변경 → ${COUNTRY_KO[country]}` }, ...store.log].slice(0, 60) : store.log,
     });
+  } else if (store && "view" in view_patch) {
+    set_store({ ...store, ...view_patch });
   }
 
   const show = (msg: string, ms = 2200) => {
@@ -165,17 +177,12 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
   const bc = buyer_check(doc.buyer, country);
   const issues = [...failed.map((n) => `${n}: 제품 정보 조회 실패 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
   // 서류(엑셀·PDF)에 틀린 값이 나가지 않게, 아래 중 하나라도 있으면 저장을 막고 이유를 보여 준다
-  const saved_acc = Object.values(doc.accessories).filter((e) => Number(e.qty) > 0).length;
-  // 불러온 문서에서 빠진 품목 중 아직 다시 선택되지 않은 것
-  const restore_gap = (doc.restore_missing ?? []).filter((m) => m.kind === "product" ? !products.some((p) => p.code === m.id) : source.accessories_available && !accessories.some((a) => a.option_id === m.id));
+  const saved_acc = saved_accessory_count(doc);
+  const gap = restore_gap(doc, source);   // 불러온 문서에서 빠진 품목 (누락 안내·제외 버튼에 쓴다)
+  // 판단은 수출신고서 탭과 같은 cipl_blockers를 쓰고, 다른 탭 변경(stale)만 이 화면에서 덧붙인다
   const blockers = [
     ...(stale ? ["다른 탭에서 수정된 내용 있음 (상단에서 적용할 내용 선택)"] : []),
-    ...failed.map((n) => `${n}: 제품 정보 조회 실패`),
-    // 부속물품을 못 불러왔으면: 이 송장에 저장된 부속물품이 있으면 무조건 막고, 없으면 이 송장에서 "없이 작성"을 확인해야 풀린다
-    ...(!source.accessories_available && saved_acc > 0 ? [`저장된 부속물품 ${saved_acc}건 조회 실패 (다시 불러오기 필요)`] : []),
-    ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보 조회 실패 (다시 불러오기 또는 '부속물품 없이 작성' 체크)"] : []),
-    ...restore_gap.map((m) => `불러온 문서의 ${m.kind === "product" ? "제품" : "부속물품"} "${m.name}" 누락 (다시 선택하거나 제외)`),
-    ...output_blockers(doc, lines, acc),
+    ...cipl_blockers(doc, lines, acc, source),
   ];
   const blocked = blockers.length > 0;
   const D = form_data(doc, country, lines, acc);
@@ -332,14 +339,14 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
         </section>
       )}
       {failed_box}
-      {restore_gap.length > 0 && (
+      {gap.length > 0 && (
         <section className={s.alert_fail} role="alert">
-          <b>불러온 문서의 품목 {restore_gap.length}건이 현재 수출 선택에 없습니다.</b>
-          <ul>{restore_gap.map((m) => <li key={m.kind + m.id}>{m.kind === "product" ? "제품" : "부속물품"} {m.name}</li>)}</ul>
+          <b>불러온 문서의 품목 {gap.length}건이 현재 수출 선택에 없습니다.</b>
+          <ul>{gap.map((m) => <li key={m.kind + m.id}>{m.kind === "product" ? "제품" : "부속물품"} {m.name}</li>)}</ul>
           <div className={s.row} style={{ marginTop: 6 }}>
             <span>제품 관리·부속물품 탭에서 다시 선택하면 자동으로 해제됩니다.</span>
             <button type="button" className={`${s.btn} ${s.btn_small}`}
-              onClick={() => update((d) => { d.restore_missing = null; }, `불러온 문서의 누락 품목 제외: ${restore_gap.map((m) => m.name).join(", ")}`)}>이 서류에서 제외하고 계속</button>
+              onClick={() => update((d) => { d.restore_missing = null; }, `불러온 문서의 누락 품목 제외: ${gap.map((m) => m.name).join(", ")}`)}>이 서류에서 제외하고 계속</button>
           </div>
         </section>
       )}
@@ -439,7 +446,7 @@ export function CiplScreen({ country }: { country: CountryCode | null }) {
           : <div className={s.alert_good}>누락 항목 없음</div>}
       </section>
 
-      <section className={s.card}>
+      <section className={s.card} id="preview">
         <div className={s.row}>
           <div className={s.tabs} role="tablist">
             {(["CI", "PL"] as const).map((v) => (

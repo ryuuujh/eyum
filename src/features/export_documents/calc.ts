@@ -194,6 +194,33 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   return out;
 }
 
+/** 이 송장에 수량이 저장된 부속물품 수 */
+export const saved_accessory_count = (doc: CiplDoc) => Object.values(doc.accessories).filter((e) => Number(e.qty) > 0).length;
+
+/**
+ * CI/PL 서류 저장을 막는 문제 전체 (조회 실패 + output_blockers). CI/PL 탭과 수출신고서 탭이 같은 함수를 써서 판단이 어긋나지 않게 한다.
+ * 다른 탭 변경(stale)처럼 화면에만 있는 이유는 각 화면이 덧붙인다.
+ */
+type BlockerSource = { products: SourceProduct[]; accessories: SourceAccessory[]; failed_products: string[]; accessories_available: boolean };
+
+/** 불러온 문서에서 빠진 품목 중 아직 다시 선택되지 않은 것 (부속물품은 조회에 성공했을 때만 판단) */
+export const restore_gap = (doc: CiplDoc, source: BlockerSource) =>
+  (doc.restore_missing ?? []).filter((m) => m.kind === "product"
+    ? !source.products.some((p) => p.code === m.id)
+    : source.accessories_available && !source.accessories.some((a) => a.option_id === m.id));
+
+export function cipl_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[], source: BlockerSource): string[] {
+  const saved_acc = saved_accessory_count(doc);
+  return [
+    ...source.failed_products.map((n) => `${n}: 제품 정보를 불러오지 못함`),
+    // 부속물품을 못 불러왔으면: 이 송장에 저장된 부속물품이 있으면 무조건 막고, 없으면 이 송장에서 "없이 작성"을 확인해야 풀린다
+    ...(!source.accessories_available && saved_acc > 0 ? [`이 송장에 저장된 부속물품 ${saved_acc}건을 불러오지 못함 (다시 불러오기 필요)`] : []),
+    ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보를 불러오지 못함 (다시 불러오기, 또는 이 송장은 부속물품 없이 작성 확인)"] : []),
+    ...restore_gap(doc, source).map((m) => `불러온 문서의 ${m.kind === "product" ? "제품" : "부속물품"} "${m.name}" 누락 (다시 선택하거나 제외)`),
+    ...output_blockers(doc, lines, acc),
+  ];
+}
+
 // ---------- 서류 값 ----------
 export function format_date(iso: string, sep: "/" | "-") {
   const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
