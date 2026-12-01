@@ -2,13 +2,18 @@ import { useState, type ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
 import { build_checklist, classification_sources } from "./checklist";
 import { hs6_state_label } from "./hs6";
-import { animal_finding, classification, product_questions, type Answers, type Applicability, type ReviewProduct } from "./screening";
+import { animal_finding, classification, type Answers, type Applicability, type ReviewProduct } from "./screening";
+import { review_questions, sfa_feedback_form, sfa_meat_fat_finding } from "./sfa_meat_fat";
 import styles from "./regulations.module.css";
 
 const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
 
 export function DemoTag() {
   return <span className={styles.demo_tag}>시연 예시</span>;
+}
+
+export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string }) {
+  return <span className={styles.official_tag}>{label}</span>;
 }
 
 // 3단계: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
@@ -23,7 +28,8 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
   const animal = animal_finding(product, answers);
   const tasks = rows.flatMap((row) => row.follow_ups ?? []);
   if (code.follow_up) tasks.unshift(code.follow_up);
-  const unanswered = product_questions(product).filter((question) => !answers[question.id]).length;
+  const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
+  const unanswered = review_questions(product, country.code, answers).filter((question) => !answers[question.id]).length;
   const source = classification_sources[country.code];
 
   return <>
@@ -44,9 +50,10 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
             <div><dt>HS 6자리</dt><dd>{product.hs6 ?? hs6_state_label(product.hs)}</dd></div>
             <div><dt>현지 품목코드</dt><dd>{code.title}</dd></div>
             <div><dt>동물성 원료 관련 서류</dt><dd>{animal.status}</dd></div>
+            {sfa && <div><dt>SFA 육류·동물성 유지 평가</dt><dd>{sfa.status} · {sfa.title}</dd></div>}
           </dl>
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
-            <p>{code.reason}</p><p>{animal.reason}</p>
+            <p>{code.reason}</p><p>{animal.reason}</p>{sfa && <p>{sfa.reason}</p>}
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
           </details>
           <div className={styles.actions}>
@@ -67,19 +74,28 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
           </button>)}
         </div>
       </div>
-      <p className={styles.note}>서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다.</p>
+      <p className={styles.note}>{sfa ? "‘SFA 공식 규칙’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다."
+        : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
       {groups.map((group) => {
         const visible = group.rows.filter((row) => filter === "전체" || row.status === filter);
         if (!visible.length) return null;
         return <div key={group.title} className={styles.group}>
           <h3>{group.title} <span className={styles.count}>{visible.length}</span></h3>
-          {visible.map((row) => <details key={row.id} className={styles.row}>
+          {visible.map((row) => <details key={row.id} className={styles.row} data-row={row.id} open={row.official && row.status === "필수" ? true : undefined}>
             <summary>
-              <span className={styles.row_name}>{row.name}<small>{row.owner} · {row.timing}</small></span>
+              <span className={styles.row_name}>{row.name}{row.official && <OfficialTag />}<small>{row.owner} · {row.timing}</small></span>
               <span className={styles.status} data-status={row.status}>{row.status}</span>
             </summary>
             <div className={styles.row_detail}>
               <p>{row.reason}</p>
+              {row.documents && <div className={styles.sfa_docs}>
+                <h4>준비할 자료 · 앱에서 준비 상태만 안내</h4>
+                <ul>{row.documents.map((doc) => <li key={doc.name}>
+                  <strong>{doc.name}</strong><small>{doc.owner} · 준비 필요{doc.reference ? ` · ${doc.reference}` : ""}</small>
+                </li>)}</ul>
+                <p className={styles.sfa_approval} role="note"><b>실제 승인 여부</b> {row.approval}</p>
+                <a href={sfa_feedback_form} target="_blank" rel="noreferrer">SFA Online Feedback Form (제출 창구) ↗</a>
+              </div>}
               <a href={row.source.url} target="_blank" rel="noreferrer">{row.source.name} ↗</a>
               <span>자료 확인일 <time dateTime={row.source.checked_on}>{row.source.checked_on}</time></span>
             </div>

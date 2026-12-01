@@ -2,6 +2,7 @@
 // 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
 import type { Country } from "@/lib/workspace_navigation";
 import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct } from "./screening";
+import { sfa_meat_fat_finding, sfa_meat_fat_source, type SfaDocument } from "./sfa_meat_fat";
 
 export type Source = { name: string; url: string; checked_on: string };
 function source(name: string, url: string): Source {
@@ -31,6 +32,10 @@ const fr_rita = source("프랑스 세관 · RITA", fr_customs + "tarif-douanier-
 export type ChecklistRow = {
   id: string; name: string; status: Applicability; owner: string; timing: string;
   reason: string; source: Source; follow_ups?: FollowUp[];
+  // 공식 규칙으로 판정한 행. 시연 예시 행과 구분해 표시한다.
+  official?: boolean;
+  // 준비할 자료(체크리스트)와 실제 승인 여부는 따로 보여준다.
+  documents?: SfaDocument[]; approval?: string;
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 
@@ -72,6 +77,17 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
     timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food,
   }];
+  if (!fr) {
+    const sfa = sfa_meat_fat_finding(product, answers);
+    additional.push({
+      id: "sfa_meat_fat", name: "SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품)", official: true,
+      status: sfa.status, reason: sfa.reason, follow_ups: sfa.follow_ups, source: sfa_meat_fat_source,
+      owner: sfa.status === "해당 없음" ? "—" : "수출자·제조사·현지 수입자",
+      timing: sfa.status === "해당 없음" ? "—" : "수입 전 평가 요청",
+      documents: sfa.documents.length ? sfa.documents : undefined,
+      approval: sfa.status === "필수" ? "SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)" : undefined,
+    });
+  }
   if (fr) additional.push({
     id: "rita", name: "통관상 원산지·수입 예정일 기준 조치", status: "판정 대기",
     owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: fr_rita,

@@ -9,9 +9,13 @@ import { ChecklistResult, DemoTag } from "./checklist_result";
 import { hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, product_questions, read_product,
+  animal_finding, classification, field_note, read_product,
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
+import {
+  apply_answer, is_sfa_question, meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding, sfa_meat_fat_source, sfa_why,
+} from "./sfa_meat_fat";
+import { OfficialTag } from "./checklist_result";
 import { SgHsCandidates } from "./sg_hs_candidates";
 import { useProductDetail } from "./use_product_detail";
 import styles from "./regulations.module.css";
@@ -28,8 +32,13 @@ function recorded(field?: SharedField) {
   return [field?.value, field_note(field)].filter(Boolean).join(" · ");
 }
 
-function ProductFacts({ product, answers, href }: { product: ReviewProduct; answers: Answers; href: string }) {
+function ProductFacts({ product, answers, href, country }: {
+  product: ReviewProduct; answers: Answers; href: string; country: Country;
+}) {
   const answer_labels = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
+  const meat_fat_labels = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
+  const small_labels = { yes: "SFA 소량 함유 사례 해당", no: "소량 함유 사례 아님", unknown: "소량 함유 사례 여부 판단 전" };
+  const small = country.code === "sg" ? answers[small_amount_question_id] : undefined;
   return <details className={styles.evidence}>
     <summary>제품 관리에서 가져온 정보</summary>
     <dl className={styles.facts}>
@@ -39,13 +48,16 @@ function ProductFacts({ product, answers, href }: { product: ReviewProduct; answ
     </dl>
     {product.parts.length ? <ul className={styles.parts}>{product.parts.map((part) => {
       const reply = answers[part.question_id];
+      const meat_fat = country.code === "sg" ? answers[meat_fat_question_id(part)] : undefined;
       return <li key={part.question_id}>
         <strong>{part.name}</strong> <span>{part.amount} {part.unit} × {part.quantity}</span>
         <p>원재료 · {recorded(part.ingredients) || "미확인"}</p>
         <p>동물성 원료 · {recorded(part.animal_field) || "미확인"}</p>
         {reply && <p>이번 검토 답변 · {answer_labels[reply]}</p>}
+        {meat_fat && (part.animal ?? reply) === "yes" && <p>이번 검토 답변(SFA) · {meat_fat_labels[meat_fat]}</p>}
       </li>;
     })}</ul> : <p className={styles.note}>등록된 구성품이 없습니다.</p>}
+    {small && <p className={styles.note}>완제품 답변(SFA) · {small_labels[small]}</p>}
     <Link href={href}>제품 관리에서 원자료 보기</Link>
   </details>;
 }
@@ -80,11 +92,15 @@ function ReviewStages({ country, product, restart }: { country: Country; product
   const [answers, set_answers] = useState<Answers>({});
   const stage_ref = useRef<HTMLDivElement>(null);
   const last_position = useRef("hs/0");
-  const questions = product_questions(product);
-  const question = questions[index];
+  // 국가별 질문. 싱가포르는 동물성 원료가 있는 구성품에 SFA 육류·동물성 유지 질문을 더한다.
+  const questions = review_questions(product, country.code, answers);
+  // 국가를 바꿔 질문 수가 줄면 마지막 질문에 머문다.
+  const index_now = Math.min(index, Math.max(questions.length - 1, 0));
+  const question = questions[index_now];
   const answer = question && answers[question.id];
   const code = classification(product, answers.steam);
   const animal = animal_finding(product, answers);
+  const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
   const official = classification_sources[country.code];
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   const hs_title = product.hs6 ? "제품에 저장된 HS 코드로 1차 검토했어요"
@@ -140,17 +156,17 @@ function ReviewStages({ country, product, restart }: { country: Country; product
         </div>
         <div className={styles.actions}><Link href={href}>제품 관리 열기</Link>
           <button type="button" className={styles.primary} onClick={() => go("traits")}>2차 제품 특성 확인</button></div>
-        <ProductFacts product={product} answers={answers} href={href} />
+        <ProductFacts product={product} answers={answers} href={href} country={country} />
       </section>}
       {stage === "traits" && <section className="panel">
         {question ? <div className={styles.columns}>
           <div>
-            <p className={styles.kicker}>제품 특성 질문 {index + 1}/{questions.length} · {question.label}</p>
+            <p className={styles.kicker}>제품 특성 질문 {index_now + 1}/{questions.length} · {question.label}</p>
             <h2 id="review_question">{question.title}</h2><p className={styles.note}>{question.help}</p>
             <fieldset className={styles.options} aria-labelledby="review_question">
               {question.options.map((option) => <label key={option.value}>
                 <input type="radio" name={question.id} value={option.value} checked={answer === option.value}
-                  onChange={() => set_answers((old) => ({ ...old, [question.id]: option.value }))} />
+                  onChange={() => set_answers((old) => apply_answer(old, question.id, option.value))} />
                 {option.label}
               </label>)}
             </fieldset>
@@ -159,11 +175,18 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             {question.id === "steam" ? <>
               <h3>{country.name} · 가공 상태별 후보 <DemoTag /></h3>
               <Candidates reply={answer} /><p>{code.title}</p>
+            </> : is_sfa_question(question.id) && sfa ? <>
+              <h3>왜 이걸 묻나요? <OfficialTag /></h3>
+              <p>{sfa_why}</p>
+              <p className={styles.sfa_now}>현재 판정 · <strong>{sfa.status}</strong> · {sfa.title}</p>
+              <a href={sfa_meat_fat_source.url} target="_blank" rel="noreferrer">{sfa_meat_fat_source.name} ↗</a>
+              <p className={styles.note}><small>FAQ ‘common mistakes … when classifying their products’ · 페이지 갱신 {sfa_meat_fat_source.page_updated_on} · 확인일 <time dateTime={sfa_meat_fat_source.checked_on}>{sfa_meat_fat_source.checked_on}</time></small></p>
             </> : <>
               <h3>동물성 원료 관련 서류 <DemoTag /></h3>
               {answer ? <><strong>{animal.status}</strong><p>{animal.reason}</p></>
                 : <p>여기서 선택한 답은 동물성 원료 관련 서류에 반영돼요.</p>}
               <p>{product.hs6 ? "현지 세부 후보는 별도 확인이 필요해요." : "품목 후보는 HS 미등록으로 조회 대기예요."}</p>
+              {sfa && <p>싱가포르에서는 ‘있어요’라고 답하면 육류·동물성 유지인지 이어서 물어요. SFA 평가 대상인지 가르는 정보예요.</p>}
             </>}
           </aside>
         </div> : <>
@@ -173,17 +196,17 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             : "구성품 정보가 필요한 항목은 판정 대기로 두고 기본 서류를 확인할 수 있어요."}</p>
         </>}
         <div className={styles.actions}>
-          <button type="button" onClick={() => index > 0 ? set_index(index - 1) : go("hs")}>이전</button>
+          <button type="button" onClick={() => index_now > 0 ? set_index(index_now - 1) : go("hs")}>이전</button>
           <button type="button" className={styles.primary} disabled={!!question && !answer}
-            onClick={() => index + 1 < questions.length ? set_index(index + 1) : go("result")}>
-            {index + 1 < questions.length ? "다음 질문" : "체크리스트 보기"}
+            onClick={() => index_now + 1 < questions.length ? set_index(index_now + 1) : go("result")}>
+            {index_now + 1 < questions.length ? "다음 질문" : "체크리스트 보기"}
           </button>
         </div>
-        <ProductFacts product={product} answers={answers} href={href} />
+        <ProductFacts product={product} answers={answers} href={href} country={country} />
       </section>}
       {stage === "result" && <ChecklistResult key={country.code} country={country} product={product} answers={answers}
         edit={() => go("traits")} restart={restart}>
-        <ProductFacts product={product} answers={answers} href={href} />
+        <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>}
     </div>
   </>;

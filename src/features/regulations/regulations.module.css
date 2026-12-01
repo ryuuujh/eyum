@@ -297,3 +297,15 @@ h2 .badge_confirmed, h2 .badge_pending, h3 .badge_confirmed, h3 .badge_pending, 
 .sg_hs_tag { padding: 0 .45rem; border-radius: 999px; background: var(--color_info_tint); color: var(--color_info); font-size: .75rem; font-weight: 700; }
 .sg_hs_source { margin-top: var(--space_3); font-size: var(--text_label); color: var(--color_muted); overflow-wrap: anywhere; }
 .sg_hs_source time { white-space: nowrap; }
+
+/* 싱가포르 SFA 공식 규칙 1건: 시연 예시와 구분하는 표시, 준비 자료와 승인 여부 */
+.official_tag { display: inline-block; margin-inline-start: var(--space_2); padding: 0 .5rem; border-radius: 999px; background: var(--color_primary_tint); color: var(--color_primary); font-size: .75rem; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.row_name .official_tag { margin-inline-start: .4rem; }
+.sfa_now { padding: var(--space_2); background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_control); }
+.sfa_docs { margin: var(--space_3) 0; padding: var(--space_3); background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_control); }
+.sfa_docs h4 { margin: 0 0 var(--space_2); font-size: var(--text_label); }
+.sfa_docs ul { display: grid; gap: var(--space_2); margin: 0 0 var(--space_3); padding-inline-start: 1.1rem; }
+.sfa_docs li strong { display: block; overflow-wrap: anywhere; }
+.sfa_docs li small { color: var(--color_muted); }
+.sfa_approval { padding: var(--space_2); border-radius: var(--radius_control); background: #fff4d6; color: #6a4b00; }
+.sfa_approval b { margin-inline-end: .4rem; }
