@@ -11,6 +11,7 @@ export async function persist(r: SaveRows, product_id: string) {
   // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
   const payload = (await has_steamed_column(client)) ? r : {
     ...r,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- steamed만 빼고 나머지를 보낸다
     components: r.components.map(({ steamed: _s, ...c }) => c),
     statuses: r.statuses.filter((x) => x.field_key !== 'steamed'),
   };
