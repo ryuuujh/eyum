@@ -6,8 +6,14 @@ import 'server-only';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 
-export type EngineHit = { hsk10: string; hs6: string; rank: number; label: string };
-export type EngineResult = { candidates: EngineHit[]; primary: string | null; held: boolean; question: string | null; version_id?: string };
+export type ClipCase = { rrdc: string; name: string; hsk10: string; date: string };
+export type ItemCases = { hsk10: string; count: number; examples: ClipCase[]; label: string };
+export type EngineHit = { hsk10: string; hs6: string; rank: number; label: string; note?: string | null; cases?: ClipCase[] };
+/** 품목마다 묻는 결정 질문 (버튼 options, free면 직접 입력도 받음, required면 답해야 1위가 정해짐) */
+export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean };
+export type EngineResult = { candidates: EngineHit[]; primary: string | null; held: boolean; question: string | null; version_id?: string; material_choices?: string[] | null;
+  /** 엔진 판단 순서(후보 공통), 같은 물품의 관세청 결정 사례(코드별 건수) */
+  why?: string[]; item_cases?: ItemCases[]; item_word?: string | null; ask?: EngineAsk | null; answers?: string[] };
 
 export const hs_engine_enabled = () => Boolean(process.env.HS_REFRESH_DATABASE_URL);
 
@@ -16,7 +22,7 @@ const PASS_ENV = ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'HOME',
 const pick_env = () => Object.fromEntries(PASS_ENV.filter((k) => process.env[k]).map((k) => [k, process.env[k] as string]));
 const python = () => process.env.HS_REFRESH_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
-export function run_hs_engine(q: { name: string; material?: string; use?: string; numbers?: string }): Promise<EngineResult | null> {
+export function run_hs_engine(q: { name: string; material?: string; use?: string; numbers?: string; answers?: string[] }): Promise<EngineResult | null> {
   if (!hs_engine_enabled() || !q.name.trim()) return Promise.resolve(null);
   const script = path.join(process.cwd(), 'scripts', 'hs_engine', 'hs_engine_cli.py');
   return new Promise((resolve) => {

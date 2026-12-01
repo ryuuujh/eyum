@@ -16,7 +16,7 @@ PATHTXT={c:"|".join(v) for c,v in PATH.items()}
 RAW={c:[unicodedata.normalize("NFKC",l) for l in path_labels(c)] for c in LEAVES}
 
 MAT_WORDS=["가죽","콤퍼지션레더","페이턴트레더","플라스틱","폴리염화비닐","폴리우레탄","방직용섬유","면","합성섬유","재생섬유","견",
- "양모","종이","판지","골판지","철강선","제지용펄프","목재","대나무","유리","자기","도자","철강","스테인리스강","알루미늄","구리","귀금속","고무","편물","부직포"]
+ "양모","종이","판지","골판지","철강선","제지용펄프","목재","목제","대나무","유리","자기","도자","철강","스테인리스강","알루미늄","구리","귀금속","고무","편물","부직포"]
 
 def find_nouns(text):
     """이름에서 사전 낱말 찾기. 뒤에 나올수록(한국어 중심어) 우선."""
@@ -348,10 +348,20 @@ def search(inp, use_c=True, long=False, top=30):
         scored = alternatives + [entry for entry in scored if entry not in alternatives]
     return dict(nouns0=(nouns[0][2] if nouns else None),kind=kind,group=group,heads=heads,candidates=[c for s,c in scored[:top]],scores=dict((c,s) for s,c in scored),facts=f, question_key=question_key)
 
+POSTER={"포스터"}
+POSTER_CUE=r"홍보|광고|판촉|선전|매장|상품|제품|그림|사진|아트|일러스트|캐릭터|명화|풍경|인테리어|장식"
+PAPER_DEFAULT={"냅킨","키친타월","티슈","휴지"}   # 재질을 안 쓰면 종이로 본다 (직물 냅킨은 재질 '면' 등을 고르면 6302)
+
 def decide(inp, use_c=True, long=False):
     """3단계: 대표 추천 또는 보류+질문."""
     r=search(inp,use_c,long)
     f=r["facts"]; kind=r["kind"]
+    if use_c and r["nouns0"] in PAPER_DEFAULT and not f["mats"] and not inp.get("material"):
+        return decide({**inp,"material":"종이"},use_c,long)
+    # 12/1 짧은 이름 '포스터'만으로는 매장 홍보물(4911.10)인지 그림 인쇄물(4911.91)인지 모름 → 용도를 묻는다
+    if use_c and kind=="print" and r["nouns0"] in POSTER and not f["explicit_use"] and not re.search(POSTER_CUE,f["text"]):
+        cands=["4911100000","4911919000"]+[c for c in r["candidates"] if c not in ("4911100000","4911919000")]
+        return dict(r,candidates=cands,held=True,question="용도(매장 홍보·광고용인지 그림·사진 장식용인지)",primary=None)
     if not kind:
         return dict(r,held=not r["candidates"],question="물품 종류·용도(무엇에 쓰는 물건인지)" if not r["candidates"] else None,primary=(r["candidates"] or [None])[0])
     if use_c and not f["mats"] and kind not in ("vacuum","print","postcard","calendar"):

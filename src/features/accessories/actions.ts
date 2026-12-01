@@ -21,18 +21,37 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
   if (!q.name.trim()) return [];
   const [db, engine] = await Promise.all([
     accessory_flow<HsHit[]>('preview', query_of(q)),
-    run_hs_engine({ name: q.name, material: q.material, use: q.purpose }),
+    run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers }),
   ]);
   const key = (h: { hs6: string; hsk10: string | null }) => h.hsk10 ?? h.hs6;
-  const registered = db.filter((h) => h.source === 'registered_item');
+  // 혜윰 확정 목록(12/1)이 맨 위. 재질이 다르다고 나온 줄은 엔진 후보 뒤로
+  const library = db.filter((h) => h.source === 'hyeyum_library');
+  const lib_low = library.filter((h) => h.library?.other_material);
+  const registered = [...library.filter((h) => !h.library?.other_material), ...db.filter((h) => h.source === 'registered_item')];
   const taken = new Set(registered.map(key));
+  const question = engine?.ask ?? null;
   const ask = engine?.held ? engine.question : null;
   const ranked: HsHit[] = (engine?.candidates ?? []).filter((c) => !taken.has(c.hsk10)).map((c) => ({
-    hs6: c.hs6, hsk10: c.hsk10, label: c.label, source: 'engine', score: 0, term: q.name, rank: c.rank, ask,
+    hs6: c.hs6, hsk10: c.hsk10, label: c.label, source: 'engine', score: 0, term: q.name, rank: c.rank, ask, question, choices: engine?.material_choices ?? null,
+    clip: c.cases ?? [], note: c.note ?? null, why: engine?.why ?? [], item_cases: engine?.item_cases ?? [], item_word: engine?.item_word ?? null,
     cases: db.find((h) => key(h) === c.hsk10)?.cases ?? [],
   }));
   ranked.forEach((h) => taken.add(key(h)));
-  return [...registered, ...ranked, ...db.filter((h) => !taken.has(key(h)))];
+  // 같은 물품이 관세청에서 다른 코드로 2건 이상 결정됐으면 그 코드도 고를 수 있게 후보로 넣는다 (예: 철제 고리 달린 키링 → 7326)
+  const by_case: HsHit[] = (engine?.item_cases ?? []).filter((g) => g.count >= 2 && !taken.has(g.hsk10)).slice(0, 2).map((g) => ({
+    hs6: g.hsk10.slice(0, 6), hsk10: g.hsk10, label: g.label, source: 'clip_case', score: 0, term: q.name, clip: g.examples,
+    item_word: engine?.item_word ?? null, note: `${g.count}건`, cases: db.find((h) => key(h) === g.hsk10)?.cases ?? [],
+  }));
+  by_case.forEach((h) => taken.add(key(h)));
+  // 엔진 후보가 있으면 낱말 검색 결과는 엔진과 같은 호(앞 4자리)만 남긴다 ("면"으로 찾다 면양 · 당면이 섞이는 것 방지)
+  const heads = new Set(ranked.map((h) => h.hs6.slice(0, 4)));
+  const rest = db.filter((h) => !taken.has(key(h)) && (!heads.size || heads.has(h.hs6.slice(0, 4))));
+  const low = lib_low.filter((h) => !taken.has(key(h)));
+  low.forEach((h) => taken.add(key(h)));
+  const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
+  // 엔진 후보가 없어도 질문은 화면에 보여야 하니 첫 줄에 붙인다
+  if (question && out.length && !out.some((h) => h.question)) out[0] = { ...out[0], question };
+  return out;
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;

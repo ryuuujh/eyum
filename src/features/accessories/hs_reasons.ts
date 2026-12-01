@@ -1,11 +1,24 @@
 // HS 후보마다 화면에 보여 줄 이유 두 줄 · 근거 카드 (Claude, 11/28 캔버스 E-1 · E-2)
 // DB 함수 accessory_hs_candidates가 돌려준 값(어디서 찾았는지 · 어떤 낱말로 찾았는지 · 우리가 확정한 사례)만 쓴다.
 import { format_hs_code } from '@/features/products/hs_format';
+import type { ClipCase, EngineAsk, ItemCases } from './hs_engine';
 
-export type HsQuery = { name: string; material?: string; purpose?: string; shape?: string };
+export type HsQuery = { name: string; material?: string; purpose?: string; shape?: string;
+  /** 결정 질문에 고른 답 (차례대로) */
+  answers?: string[] };
+export type LibraryLine = { kind: string | null; item_name: string; material: string | null; purpose: string | null; size: string | null;
+  source: string; confirmed_by: string | null; confirmed_on: string | null; other_material: boolean };
 export type HsHit = { hs6: string; hsk10: string | null; label: string; source: 'hsk' | 'standard_name' | 'registered_item' | 'engine' | string; score: number; term: string; cases: string[];
   /** 규칙 엔진 후보일 때 순위(1~3)와, 엔진이 더 알고 싶은 것(보류 질문) */
-  rank?: number; ask?: string | null };
+  rank?: number; ask?: string | null; choices?: string[] | null;
+  /** 엔진 후보: 이 코드로 결정된 비슷한 관세청 사례, '기타'로 간 이유 */
+  clip?: ClipCase[]; note?: string | null;
+  /** 엔진 판단 순서 · 같은 물품 결정 사례 (후보 공통, 화면 위쪽에 한 번) */
+  why?: string[]; item_cases?: ItemCases[]; item_word?: string | null;
+  /** 엔진의 결정 질문 (후보 공통) */
+  question?: EngineAsk | null;
+  /** 혜윰 확정 목록 줄 (source 'hyeyum_library') */
+  library?: LibraryLine };
 
 const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();
 
@@ -13,16 +26,32 @@ const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();
 export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: string; lines: string[] } {
   const lines: string[] = [];
   const has = (w?: string) => !!w && norm(h.label).includes(norm(w));
-  if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했어요.`);
-  else if (h.source === 'engine') lines.push(`규칙 엔진 추천 ${h.rank ?? 1}위: 물품 종류 · 재질로 고른 관세율표 줄 "${h.label}"`);
+  if (h.source === 'hyeyum_library' && h.library) {
+    const l = h.library;
+    lines.push(`혜윰 확정 목록: "${l.item_name}"${l.material ? `(${l.material})` : ''}을(를) 이 코드로 확정했어요 · 출처 ${l.source}${l.confirmed_by ? ` · ${l.confirmed_by}` : ''}${l.confirmed_on ? ` · ${l.confirmed_on}` : ''}`);
+    if (l.other_material) lines.push(`재질이 달라요: 목록은 ${l.material}, 지금 입력은 ${q.material}. 다른 물품이면 아래 후보를 보세요.`);
+  }
+  else if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했어요.`);
+  else if (h.source === 'engine') {
+    const c = h.clip?.[0];
+    if (c) lines.push(`관세청이 이 코드로 결정한 비슷한 물품: "${c.name}"${c.date ? ` (${c.date.slice(0, 4)})` : ''}${(h.clip?.length ?? 0) > 1 ? ` 외 ${(h.clip?.length ?? 1) - 1}건` : ''}`);
+    else lines.push('이 코드로 결정된 같은 물품 사례는 아직 못 찾았어요. 관세율표 줄 이름으로 골랐어요.');
+    if (h.note) lines.push(h.note);
+  }
+  else if (h.source === 'clip_case') {
+    lines.push(`관세청이 '${h.item_word ?? h.term}'을(를) 이 코드로 결정한 사례가 ${h.note ?? '여러 건'} 있어요. 엔진 규칙과 다르니 사례 이름을 비교해 보세요.`);
+    if (h.clip?.[0]) lines.push(`예: "${h.clip[0].name}"${h.clip[0].date ? ` (${h.clip[0].date.slice(0, 4)})` : ''}`);
+  }
   else if (h.source === 'standard_name') lines.push(norm(h.label) === norm(h.term) ? `관세청 표준품명에 "${h.label}"이(가) 그대로 있어요.` : `관세청 표준품명 "${h.label}"에 "${h.term}"이(가) 들어 있어요.`);
   else lines.push(`관세율표 품명: "${h.label}"`);
-  if (has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있어요.`);
-  if (has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있어요.`);
+  if (h.source !== 'engine' && has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있어요.`);
+  if (h.source !== 'engine' && has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있어요.`);
   if (h.cases.length) lines.push(`우리가 이 코드로 확정한 물품: ${h.cases.slice(0, 3).join(', ')}`);
   if (lines.length < 2) lines.push(h.hsk10 ? `공식 코드표(${format_hs_code(h.hsk10)})에 있는 10자리 코드예요.` : '공식 코드표에 있는 6자리 코드예요. 10자리는 담당자가 정해요.');
-  const chip = h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있어요'
+  const chip = h.source === 'hyeyum_library' ? (h.library?.other_material ? '혜윰 목록 · 재질 다름' : '혜윰 확정 목록')
+    : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있어요'
     : h.source === 'engine' ? `엔진 추천 ${h.rank ?? 1}위`
+    : h.source === 'clip_case' ? `관세청 결정 사례 ${h.note ?? ''}`.trim()
     : by_attr && (has(q.material) || has(q.purpose)) ? '재질 · 용도가 맞아요'
     : norm(h.label) === norm(q.name) || norm(h.label) === norm(h.term) ? (h.source === 'standard_name' ? '표준품명과 같아요' : '품명과 같아요')
     : '이름이 품명에 있어요';
@@ -33,20 +62,18 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
  *  - 국내관세율 상세 0201007Q: searchVal=10자리 숫자 (10자리가 있을 때만)
  *  - 품목분류 국내사례 0203001S: dtrmHsSgn=0000.00-0000 또는 0000.00 (점 · 하이픈 필수), srchYn=Y면 바로 조회
  *  - HS 해설서 0202002Q: searchVal=10자리, tabTpcd=3(호 해설), opnMod=P 필수
- *  관세청 표준품명은 공공데이터 파일이라 코드별 주소가 없다 → 자료 첫 화면 */
+ *  12/1 채채: 표준품명 카드는 누르면 파일이 바로 내려받아져서 뺌. HS 해설서는 호 전체 설명이 길어 담당자 판단에 도움이 적어 뺌
+ *  (화면 안에 같은 물품 결정 사례를 직접 보여 주는 쪽이 낫다). */
 const CLIP = 'https://unipass.customs.go.kr/clip';
 export function evidence_links(hs6: string, hsk10: string | null) {
   const d10 = (hsk10 ?? '').replace(/\D/g, '');
   const d6 = hs6.replace(/\D/g, '').slice(0, 6);
   const dotted = d10.length === 10 ? `${d10.slice(0, 4)}.${d10.slice(4, 6)}-${d10.slice(6)}` : `${d6.slice(0, 4)}.${d6.slice(4, 6)}`;
-  const year = new Date().getFullYear();
   return [
     d10.length === 10
       ? { title: '관세율표 (HSK)', body: '이 코드의 품명 · 세율 · 요건', url: `${CLIP}/hsinfosrch/openULS0201007Q.do?searchVal=${d10}&opnMod=P` }
       : { title: '관세율표 (HSK)', body: '6자리 아래 10자리 목록 (검색칸에 코드가 채워져요)', url: `${CLIP}/hsinfosrch/openULS0201002Q.do?searchVal=${d6}` },
-    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
-    ...(d10.length === 10 ? [{ title: 'HS 해설서', body: '이 호에 무엇이 들어가는지 설명', url: `${CLIP}/hsinfosrch/openULS0202002Q.do?searchVal=${d10}&aplyYy=${year}&manlOrgnTpcd=01&tabTpcd=3&engl=N&euTp=N&opnMod=P` }] : []),
-    { title: '관세청 표준품명', body: '물품 이름 → 품목번호 대응표 (공공데이터 파일)', url: 'https://www.data.go.kr/data/15049721/fileData.do' },
+    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례 전체 (결정번호로 찾아볼 수 있어요)', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
   ];
 }
 
