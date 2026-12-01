@@ -247,6 +247,9 @@ def search(inp, use_c=True, long=False, top=30):
         heads_override=["3923","4202"]
         durable=re.search(r"직물|타포린|적층|다회용|장바구니|오래|에코",nu)
         choice_prefixes=("4202921","39232") if durable else ("39232","4202921")
+    # 가장자리만 붙는 플라스틱 봉인 시트는 점착 시트(3919)가 아니라 그 밖의 플라스틱 제품(3926.90)
+    if kind=="label" and group in PLASTICS and re.search(r"가장자리만|테두리만|봉인용",nu):
+        heads_override=["3926"]; kind="misc"; terms=[]; preferred_prefix="392690"
     # 유리 뚜껑·마개는 유리 용기 마개(7010.20)
     if kind=="closure" and re.search(r"유리",inp.get("material") or ""):
         heads_override=["7010"]; terms=["마개","뚜껑"]; preferred_prefix="701020"
@@ -297,6 +300,7 @@ def search(inp, use_c=True, long=False, top=30):
     if kind in ("case","tableware","tray") and re.search(r"포장|담[는아]|운반|판매용",nu) and \
        f["mats"] and f["mats"][0][2] in PLASTICS:
         kind="pack"; terms=["포장용기","상자","케이스"]+terms
+        if re.search(r"컵",name) and not preferred_prefix: preferred_prefix="392390"   # 포장용 컵은 상자·케이스(3923.10)가 아닌 그 밖의 것
     # 알루미늄 호일 식품 용기(일회용 포함)는 운반용 용기(7612)가 아니라 식탁·주방용품(7615)
     if kind=="pack" and group=="aluminium" and re.search(r"호일|포일|쿠킹",nu) and re.search(r"식품|음식|조리|요리|국|탕",nu):
         kind="kitchen"; terms=["주방용품","식탁용품"]

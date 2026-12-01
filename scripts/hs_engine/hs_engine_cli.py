@@ -200,6 +200,31 @@ LANG = [("국문(한국어)", {"name": "국문"}), ("외국어", {"name": "외�
 NO_QUESTION = {"카탈로그", "볼펜"}  # 이름만으로 코드가 정해지는 품목
 
 
+# 12/1 재질이 플라스틱으로 정해진 뒤에 갈리는 용도 질문 (관세율표 기준: 포장용 3923 / 식기 3924, 점착 시트 3919 / 그 밖의 플라스틱 제품 3926)
+PLASTIC_WORDS = ("플라스틱", "PP", "폴리프로필렌", "PE", "폴리에틸렌", "PET", "PS", "폴리스티렌", "PVC", "아크릴", "실리콘")
+USE_QUESTIONS = {
+    "cup": ("어디에 쓰는 컵인가요?", [
+        ("테이크아웃·포장용 (음료를 담아 내줌)", {"use": "음료 테이크아웃 포장용"}),
+        ("식기용 (매장·집에서 씀)", {"use": "식탁용품"}),
+    ]),
+    "label": ("어떻게 붙는 스티커인가요?", [
+        ("뒷면 전체가 붙는 스티커", {"use": "표시용 점착 라벨"}),
+        ("가장자리만 붙는 봉인용", {"name": "가장자리만 접착 봉인용"}),
+    ]),
+}
+
+
+def use_question_key(noun, kind, inp):
+    mat = inp.get("material") or ""
+    if not any(w in mat for w in PLASTIC_WORDS):
+        return None
+    if kind == "tableware" and "컵" in (noun or "") and "종이" not in inp.get("name", ""):
+        return "cup"
+    if kind == "label":
+        return "label"
+    return None
+
+
 def question_for(noun, kind):
     if noun in NO_QUESTION:
         return None
@@ -212,6 +237,8 @@ def apply_answer(inp, noun, kind, answer):
     q = question_for(noun, kind)
     out = dict(inp)
     opt = next((o for l, o in (q[1] if q else []) if l == answer), None)
+    if opt is None:
+        opt = next((o for uq in USE_QUESTIONS.values() for l, o in uq[1] if l == answer), None)
     if opt is None:  # 버튼이 아니라 직접 입력: 크기 질문이면 numbers, 아니면 이름 뒤에 붙인다
         if kind == "shopping_bag" or any(ch.isdigit() for ch in answer):
             out["numbers"] = answer if any(u in answer for u in ("cm", "mm", "ml", "L", "g")) else answer + "cm"
@@ -264,9 +291,14 @@ def main():
         inp = apply_answer(inp, noun, kind, a)
     d = hs_engine.decide(inp) if answers else d0
     kq = question_for(noun, kind)
-    if d.get("held") and "언어" in (d.get("question") or ""):
+    uk = use_question_key(noun, kind, inp)
+    uq = USE_QUESTIONS.get(uk) if uk else None
+    use_answered = bool(uq) and any(a in [l for l, _ in uq[1]] for a in answers)
+    if uq and not use_answered:
+        ask = {"text": uq[0], "options": [l for l, _ in uq[1]], "free": True, "required": bool(d.get("held"))}
+    elif d.get("held") and "언어" in (d.get("question") or ""):
         ask = {"text": "인쇄 언어가 무엇인가요?", "options": [l for l, _ in LANG], "free": False, "required": True}
-    elif kq and not answers:
+    elif kq and not answers and not uq:
         ask = {"text": kq[0], "options": [l for l, _ in kq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held"):
         mats = MATERIAL_CHOICES.get(kind) if "재질" in (d.get("question") or "") else None
