@@ -64,7 +64,7 @@ export type SourceData = {
 
 export async function load_source(): Promise<SourceData> {
   const list = await fetch("/api/products?selected=1", { cache: "no-store" });
-  if (!list.ok) throw new Error("제품 목록을 불러오지 못했어요.");
+  if (!list.ok) throw new Error("제품 목록을 불러오지 못했습니다.");
   const selected = (await list.json()) as { code: string; name_ko: string }[];
   const details = await Promise.all(selected.map(async (p) => {
     try {

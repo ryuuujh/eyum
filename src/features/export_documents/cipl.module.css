@@ -34,17 +34,29 @@
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
-.btn { border: 1px solid var(--color_border); background: #fff; border-radius: var(--radius_control); padding: 7px 14px; font: inherit; font-size: 14px; color: var(--color_text); cursor: pointer; }
-.btn:hover { background: var(--color_background); }
+/* 버튼: 입력 칸과 같은 높이(38px)·모서리. 작은 버튼은 32px */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 38px; padding: 0 14px; border: 1px solid var(--color_border); background: #fff; border-radius: var(--radius_control); font: inherit; font-size: 14px; font-weight: 500; line-height: 1; color: var(--color_text); white-space: nowrap; cursor: pointer; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.btn:hover { background: var(--color_background); border-color: #c9ced6; }
+.btn:focus-visible { outline: none; border-color: var(--color_primary); box-shadow: 0 0 0 3px var(--color_primary_tint); }
 .btn:disabled { opacity: .55; cursor: default; }
+.btn:disabled:hover { background: #fff; border-color: var(--color_border); }
 .btn_primary { background: var(--color_primary); border-color: var(--color_primary); color: #fff; }
-.btn_primary:hover { background: #124637; }
-.btn_small { padding: 4px 10px; font-size: 12px; }
-.link_btn { border: 0; background: none; color: var(--color_primary); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 2px; text-decoration: underline; text-underline-offset: 2px; }
+.btn_primary:hover { background: #124637; border-color: #124637; }
+.btn_primary:disabled:hover { background: var(--color_primary); border-color: var(--color_primary); }
+.btn_danger { background: #c62f2f; border-color: #c62f2f; color: #fff; }
+.btn_danger:hover { background: #a82626; border-color: #a82626; }
+.btn_small { height: 32px; padding: 0 12px; font-size: 13px; }
+/* 체크박스: 팀 초록 */
+.stack input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--color_primary); cursor: pointer; vertical-align: middle; }
+.menu_wrap { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 140px; background: #fff; border: 1px solid var(--color_border); border-radius: var(--radius_control); box-shadow: var(--shadow_card); padding: 4px; display: grid; }
+.menu_item { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--radius_control); font: inherit; font-size: 13px; color: var(--color_text); cursor: pointer; white-space: nowrap; }
+.menu_item:hover, .menu_item:focus-visible { background: var(--color_background); outline: none; }
 
 .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
 .badge_fail { background: #fdeaea; color: #c62f2f; }
 .badge_warn { background: #fff4dc; color: #b26a00; }
+.badge_good { background: var(--color_primary_tint); color: var(--color_primary); }
 
 .table_wrap { width: 100%; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; min-width: 640px; font-size: 14px; }
@@ -58,7 +70,10 @@
 .addr_preview { white-space: pre-line; border: 1px dashed var(--color_border); border-radius: var(--radius_control); padding: 10px 12px; background: var(--color_background); font-size: 13px; min-height: 44px; }
 .addr_split { border-top: 1px solid var(--color_border); padding-top: 12px; margin-top: 4px; }
 
-.fold summary { cursor: pointer; font-weight: 700; font-size: 16px; }
+.fold summary { cursor: pointer; font-weight: 700; font-size: 16px; list-style: none; display: flex; align-items: center; gap: 8px; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::before { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--color_muted); border-bottom: 1.5px solid var(--color_muted); transform: rotate(-45deg); transition: transform .15s; }
+.fold[open] summary::before { transform: rotate(45deg); }
 
 .alert_fail { background: #fdeaea; border-radius: var(--radius_control); padding: 10px 12px; font-size: 13px; }
 .alert_good { background: var(--color_primary_tint); color: var(--color_primary); border-radius: var(--radius_control); padding: 10px 12px; font-size: 13px; font-weight: 600; }

@@ -8,13 +8,15 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { ADDRESS_FORMATS, DEST_OPTIONS, POL_OPTIONS } from "../defaults";
 import {
-  accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, saved_accessory_count, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, form_data, phone_info, pod_default, product_lines, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx } from "../excel_export";
 import { load_source, type SourceData } from "../source";
-import { DRAFTS_KEY, STORE_KEY, load_drafts, load_store, normalize_doc, remove_draft, save_store, upsert_draft } from "../storage";
-import type { Buyer, CiplDoc, CiplStore, CountryCode, Draft } from "../types";
+import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
+import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
+import { BankFields } from "./bank_section";
+import { TemplateFillButton } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
 import { TextArea, TextField } from "./fields";
 import { AccessoryCard, ProductTable } from "./item_tables";
@@ -32,6 +34,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
 
   const [store, set_store] = useState<CiplStore | null>(null);
   const [drafts, set_drafts] = useState<Draft[]>([]);
+  const [banks, set_banks] = useState<BankAccount[]>([]);
+  const [bank_manage, set_bank_manage] = useState(false);
   const [seen_country, set_seen_country] = useState<CountryCode | null>(null);
   const [source, set_source] = useState<SourceData | null>(null);
   const [source_error, set_source_error] = useState("");
@@ -39,6 +43,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const [ask, set_ask] = useState<Ask | null>(null);
   const [works_open, set_works_open] = useState(false);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | null>(null);
+  const [print_data, set_print_data] = useState<DocData | null>(null);   // 저장본(스냅숏) 인쇄 시 그 값, 아니면 지금 화면 값
+  const [pdf_menu, set_pdf_menu] = useState(false);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 다른 탭이 같은 CI/PL을 고치면 이 탭은 "예전 내용"이 된다. 자동으로 받아오지 않고(다른 국가 값이 섞이지 않게)
   // 자동 저장·서류 저장을 멈춘 뒤 어느 쪽을 남길지 담당자가 고른다 (PR #11 리뷰)
@@ -53,15 +59,17 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const reload_source = () => {
     set_source(null);
     set_source_error("");
-    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
+    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했습니다."));
   };
   // 저장값은 브라우저에만 있으므로 화면이 뜬 뒤 읽는다
   useEffect(() => {
-    queueMicrotask(() => { set_store(load_store()); set_drafts(load_drafts()); });
-    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
+    // 연 것만으로는 저장하지 않는다 (1순위 계좌 기본값 등이 다른 탭을 "예전 내용"으로 만들지 않게). 담당자가 고치면 저장
+    queueMicrotask(() => { const st = load_store(); set_unsaved_doc(st.doc); set_store(st); set_drafts(load_drafts()); set_banks(load_banks()); });
+    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했습니다."));
     // 다른 탭에서 고친 값·초안을 받아 온다 (먼저 열어 둔 탭이 예전 값으로 덮어쓰지 않게)
     const on_storage = (e: StorageEvent) => {
       if (e.key === DRAFTS_KEY) set_drafts(load_drafts());
+      if (e.key === BANKS_KEY) set_banks(load_banks());
       if (e.key === STORE_KEY && e.newValue) {
         try {
           const other = JSON.stringify(normalize_doc((JSON.parse(e.newValue) as { doc?: CiplDoc }).doc));
@@ -78,15 +86,15 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   }, [store, stale, unsaved_doc]);
   useEffect(() => {
     if (!print_mode) return;
-    const done = () => { delete document.body.dataset.printing; set_print_mode(null); };
+    const done = () => { delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); };
     window.addEventListener("afterprint", done, { once: true });
     document.body.dataset.printing = "cipl";
     const title = document.title;
-    document.title = `${store?.doc.inv_no || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
+    document.title = `${print_data?.inv_no || store?.doc.inv_no || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
     window.print();
     document.title = title;
     return () => window.removeEventListener("afterprint", done);
-  }, [print_mode, store?.doc.inv_no]);
+  }, [print_mode, print_data, store?.doc.inv_no]);
 
   // 수출신고서 탭에서 ?view=CI|PL 로 왔으면 그 미리보기를 연다. 아래 국가 맞춤과 같은 렌더에 겹치면 한 번에 반영한다
   const view_patch = store && initial_view && !view_applied && store.view !== initial_view ? { view: initial_view } : {};
@@ -115,11 +123,12 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
     set_store({ ...store, ...view_patch });
   }
 
-  const show = (msg: string) => {
+  const show = (msg: string, ms = 2200) => {
     set_toast(msg);
     clearTimeout(toast_timer.current);
-    toast_timer.current = setTimeout(() => set_toast(""), 2200);
+    toast_timer.current = setTimeout(() => set_toast(""), ms);
   };
+  const usd_total = (v: number) => `USD ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const dialog = (a: Omit<Ask, "resolve">) => new Promise<string | boolean | null>((resolve) => set_ask({ ...a, resolve }));
   const close_ask = (v: string | boolean | null) => { ask?.resolve(v); set_ask(null); };
   const log_entry = (msg: string) => ({ at: new Date().toLocaleString("ko-KR"), who, msg });
@@ -137,7 +146,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const lines = useMemo(() => (store ? product_lines(products, store.doc) : []), [products, store]);
   const acc = useMemo(() => (store ? accessory_lines(accessories, store.doc) : []), [accessories, store]);
 
-  if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요. CI/PL은 수출국 기준으로 주소·전화 형식과 도착지를 정해요.</section>;
+  if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요.</section>;
   if (source_error) {
     return (
       <section className={`${s.card} ${s.notice}`} role="alert">
@@ -150,9 +159,9 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const failed = source.failed_products;
   const failed_box = failed.length > 0 && (
     <section className={s.alert_fail} role="alert">
-      <b>제품 {failed.length}개의 정보를 불러오지 못했어요: {failed.join(", ")}</b>
+      <b>제품 정보 조회 실패 ({failed.length}건): {failed.join(", ")}</b>
       <div className={s.row} style={{ marginTop: 6 }}>
-        <span>이 제품은 아래 표와 서류에 들어가지 않아요. 엑셀·PDF 저장은 다시 불러올 때까지 막아 둘게요.</span>
+        <span>해당 제품은 표와 서류에서 제외되며, 다시 불러오기 전까지 엑셀·PDF 저장이 제한됩니다.</span>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={reload_source}>다시 불러오기</button>
       </div>
     </section>
@@ -166,11 +175,13 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const doc = store.doc;
   const f = ADDRESS_FORMATS[country];
   const bc = buyer_check(doc.buyer, country);
-  const issues = [...failed.map((n) => `${n}: 제품 정보를 불러오지 못함 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
+  const issues = [...failed.map((n) => `${n}: 제품 정보 조회 실패 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
   // 서류(엑셀·PDF)에 틀린 값이 나가지 않게, 아래 중 하나라도 있으면 저장을 막고 이유를 보여 준다
   const saved_acc = saved_accessory_count(doc);
+  const gap = restore_gap(doc, source);   // 불러온 문서에서 빠진 품목 (누락 안내·제외 버튼에 쓴다)
+  // 판단은 수출신고서 탭과 같은 cipl_blockers를 쓰고, 다른 탭 변경(stale)만 이 화면에서 덧붙인다
   const blockers = [
-    ...(stale ? ["다른 탭에서 이 CI/PL을 고쳤어요. 위 안내에서 어느 내용을 남길지 고르세요"] : []),
+    ...(stale ? ["다른 탭에서 수정된 내용 있음 (상단에서 적용할 내용 선택)"] : []),
     ...cipl_blockers(doc, lines, acc, source),
   ];
   const blocked = blockers.length > 0;
@@ -185,13 +196,13 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   async function do_split() {
     const raw = doc.addr_raw.trim();
     if (!raw) return;
-    show("주소 나누는 중…");
+    show("주소 분리 중…");
     const { result, via } = await split_address(raw, country!);
     update((d) => {
       Object.assign(d.buyer, { line1: result.line1, line2: result.line2, state: result.state, postal: result.postal,
         city: result.city || (country === "sg" ? "Singapore" : d.buyer.city) });
     }, `바이어 주소 분리 (${via})`);
-    show(`주소를 나눴어요 (${via === "AI" ? "AI" : "규칙"})`);
+    show(`주소 분리 완료 (${via === "AI" ? "AI" : "규칙"})`);
   }
 
   // ---------- 선적 선택 칸 ----------
@@ -227,35 +238,61 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
 
   // ---------- 초안 ----------
   const my_drafts = drafts.filter((w) => w.owner === owner);
-  async function save_draft() {
-    const fallback = `${doc.inv_no || "초안"} · ${COUNTRY_KO[country!]}`;
-    const typed = await dialog({ title: "초안 이름", input: fallback, ok: "저장", cancel: true });
+  // 임시 저장: 누락이 있어도 저장. 저장: 누락·저장 불가 사유가 없을 때만, 확인 담당자 이름을 받아 저장
+  async function save_draft(status: "temp" | "saved") {
+    const final = status === "saved";
+    const fallback = `${doc.inv_no || "CI/PL"} · ${COUNTRY_KO[country!]}`;
+    const typed = await dialog({ title: "문서 이름", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
+    let checked_by = "";
+    if (final) {
+      const name = await dialog({ title: "확인 담당자", text: "서류 내용을 확인한 담당자 이름을 입력하세요.", input: profile?.name ?? "", ok: "저장", cancel: true });
+      if (name === null || name === false) return;
+      checked_by = String(name).trim();
+      if (!checked_by) { show("확인 담당자 이름을 입력하세요."); return; }
+    }
     const existing = load_drafts().find((w) => w.title === title && w.owner === owner);
-    if (existing && !(await dialog({ title: `"${title}" 초안이 이미 있어요.`, text: "덮어쓸까요?", ok: "덮어쓰기", cancel: true }))) return;
+    if (existing && !(await dialog({ title: `"${title}" 문서가 이미 존재합니다.`, text: "덮어쓰시겠습니까?", ok: "덮어쓰기", cancel: true }))) return;
     const draft: Draft = {
       id: existing?.id ?? crypto.randomUUID(), title, country: country!, owner, saved_at: new Date().toLocaleString("ko-KR"),
+      status, ...(final ? { checked_by, snapshot: structuredClone(D) } : {}),
       doc: structuredClone(doc), product_codes: products.map((p) => p.code), option_ids: accessories.map((a) => a.option_id),
+      item_names: Object.fromEntries([...products.map((p) => [p.code, p.name_ko]), ...accessories.map((a) => [a.option_id, accessory_label(a)])]),
     };
     const saved = upsert_draft(draft);
     set_drafts(saved.drafts);
-    if (!saved.ok) { show("초안을 저장하지 못했어요. 브라우저 저장 공간을 확인해 주세요."); return; }
-    set_store((prev) => prev && { ...prev, log: [log_entry(`초안 저장: ${title}`), ...prev.log].slice(0, 60) });
-    show(`"${title}" 초안을 저장했어요.`);
+    if (!saved.ok) { show("저장에 실패했습니다. 브라우저 저장 공간을 확인하세요."); return; }
+    set_store((prev) => prev && { ...prev, log: [log_entry(final ? `저장: ${title} (확인: ${checked_by})` : `임시 저장: ${title}`), ...prev.log].slice(0, 60) });
+    show(final ? `"${title}" 저장되었습니다. (확인: ${checked_by})` : `"${title}" 임시 저장되었습니다.`);
   }
   async function load_draft(w: Draft) {
-    if (!(await dialog({ title: `"${w.title}" 초안을 불러올까요?`, text: "지금 화면의 CI/PL 내용은 이 초안으로 바뀝니다.", ok: "불러오기", cancel: true }))) return;
-    set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country }, log: [log_entry(`초안 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
+    if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return;
+    // 문서에 수량이 있던 제품·부속물품 중 지금 수출 선택에 없는 것은 CI에서 빠지므로 알리고 저장을 막는다
+    // (부속물품을 못 불러온 상태면 기존 "저장된 부속물품 조회 실패"가 막는다)
+    const name = (id: string) => w.item_names?.[id] ?? id;
+    const missing: RestoreMissing[] = [
+      ...Object.entries(w.doc.items).filter(([code, e]) => Number(e.ctn) > 0 && !products.some((p) => p.code === code)).map(([id]) => ({ kind: "product" as const, id, name: name(id) })),
+      ...(source?.accessories_available ? Object.entries(w.doc.accessories).filter(([id, e]) => Number(e.qty) > 0 && !accessories.some((a) => a.option_id === id)).map(([id]) => ({ kind: "accessory" as const, id, name: name(id) })) : []),
+    ];
+    set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country, restore_missing: missing.length ? missing : null }, log: [log_entry(`문서 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
     set_works_open(false);
-    const missing = w.product_codes.filter((c) => !products.some((p) => p.code === c));
-    if (missing.length) show(`초안의 제품 ${missing.length}개가 지금 선택돼 있지 않아요. 제품 관리 탭에서 선택하세요.`);
+    // 저장본을 불러와 고치는 경우: 지금 제품 정보로 다시 계산한 값이 저장 당시와 다르면 알린다 (저장본 서류는 이전 작업에서 그대로 받을 수 있음)
+    if (w.snapshot) {
+      const now = form_data(normalize_doc(w.doc), w.country, product_lines(products, normalize_doc(w.doc)), accessory_lines(accessories, normalize_doc(w.doc)));
+      const sig = (d: DocData) => JSON.stringify([d.ci.map((x) => [x.desc, x.qty, x.price, x.amt]), d.pl.map((x) => [x.box, x.pack, x.nw, x.gw])]);
+      if (sig(now) !== sig(w.snapshot)) {
+        const tot = (d: DocData) => usd_total(d.ci.reduce((a, x) => a + x.amt, 0));
+        show(`제품 정보가 저장 당시와 달라 수량·금액을 다시 계산했습니다 (저장 당시 ${tot(w.snapshot)} → 현재 ${tot(now)}). 저장 당시 서류는 이전 작업에서 받으세요.`, 6000);
+      }
+    }
+    if (missing.length) void dialog({ title: `불러온 문서의 품목 ${missing.length}건이 현재 수출 선택에 없습니다.`, text: `${missing.map((m) => `${m.kind === "product" ? "제품" : "부속물품"} ${m.name}`).join(", ")} — 제품 관리·부속물품 탭에서 다시 선택하거나, 이 서류에서 제외하세요. 처리 전까지 저장할 수 없습니다.`, ok: "확인", cancel: false });
     if (w.country !== country) router.push(`?country=${w.country}`, { scroll: false });
   }
   async function delete_draft(w: Draft) {
-    if (!(await dialog({ title: `"${w.title}" 초안을 삭제할까요?`, ok: "삭제", cancel: true }))) return;
+    if (!(await dialog({ title: `"${w.title}" 문서를 삭제하시겠습니까?`, ok: "삭제", cancel: true }))) return;
     set_drafts(remove_draft(w.id).drafts);
-    set_store((prev) => prev && { ...prev, log: [log_entry(`초안 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
+    set_store((prev) => prev && { ...prev, log: [log_entry(`문서 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
   }
 
   function apply_pi(a: PiApply) {
@@ -270,8 +307,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         // PI 단가를 반영하지 못했으면 예전·기본 단가로 금액이 나가지 않게 담당자 확인 표시
         d.items[it.code] = { ctn: it.ctn ?? cur.ctn, price: it.price ?? cur.price, pi_price_check: it.price == null && it.price_unresolved };
       });
-    }, `PI·PO 불러오기: ${a.file} · ${a.fields.length + a.items.length}개 항목`);
-    show(`PI 내용으로 ${a.fields.length + a.items.length}개 항목을 채웠어요.`);
+    }, `PI 불러오기: ${a.file} · ${a.fields.length + a.items.length}개 항목`);
+    show(`PI에서 ${a.fields.length + a.items.length}개 항목을 반영했습니다.`);
   }
 
   async function export_xlsx() {
@@ -279,7 +316,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
       const name = await download_cipl_xlsx(D);
       set_store((prev) => prev && { ...prev, log: [log_entry(`엑셀 내보내기: ${name}`), ...prev.log].slice(0, 60) });
     } catch {
-      void dialog({ title: "엑셀 파일을 만들지 못했어요.", text: "인터넷 연결을 확인하고 다시 눌러 주세요. 입력한 내용은 그대로 남아 있어요.", ok: "확인", cancel: false });
+      void dialog({ title: "엑셀 파일 생성에 실패했습니다.", text: "네트워크 연결을 확인한 후 다시 시도하세요. 입력한 내용은 유지됩니다.", ok: "확인", cancel: false });
     }
   }
 
@@ -290,46 +327,57 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
     <div className={s.stack}>
       {stale && (
         <section className={s.alert_fail} role="alert">
-          <b>다른 탭에서 이 CI/PL을 고쳤어요.</b>
+          <b>다른 탭에서 이 CI/PL이 수정되었습니다.</b>
           <div className={s.row} style={{ marginTop: 6 }}>
-            <span>이 탭의 내용은 예전 것이라 자동 저장과 엑셀·PDF 저장을 멈췄어요. 어느 내용을 남길지 고르세요.</span>
-            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store()); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔어요."); }}>최신 내용 불러오기</button>
+            <span>현재 탭의 내용이 최신이 아니어서 자동 저장과 엑셀·PDF 저장이 중지되었습니다. 적용할 내용을 선택하세요.</span>
+            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store()); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={async () => {
-              if (!(await dialog({ title: "이 탭 내용으로 저장할까요?", text: "다른 탭에서 고친 내용은 이 탭 내용으로 바뀌어요.", ok: "이 탭 내용으로 저장", cancel: true }))) return;
+              if (!(await dialog({ title: "현재 탭 내용으로 저장하시겠습니까?", text: "다른 탭에서 수정한 내용은 현재 탭 내용으로 대체됩니다.", ok: "현재 탭 내용으로 저장", cancel: true }))) return;
               save_store(store); set_stale(false);
-            }}>이 탭 내용으로 저장</button>
+            }}>현재 탭 내용으로 저장</button>
           </div>
         </section>
       )}
       {failed_box}
+      {gap.length > 0 && (
+        <section className={s.alert_fail} role="alert">
+          <b>불러온 문서의 품목 {gap.length}건이 현재 수출 선택에 없습니다.</b>
+          <ul>{gap.map((m) => <li key={m.kind + m.id}>{m.kind === "product" ? "제품" : "부속물품"} {m.name}</li>)}</ul>
+          <div className={s.row} style={{ marginTop: 6 }}>
+            <span>제품 관리·부속물품 탭에서 다시 선택하면 자동으로 해제됩니다.</span>
+            <button type="button" className={`${s.btn} ${s.btn_small}`}
+              onClick={() => update((d) => { d.restore_missing = null; }, `불러온 문서의 누락 품목 제외: ${gap.map((m) => m.name).join(", ")}`)}>이 서류에서 제외하고 계속</button>
+          </div>
+        </section>
+      )}
       <PiImportPanel country={country} products={products} doc={doc} onApply={apply_pi}
         onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })} />
 
       <section className={s.card}>
         <h2>해외 바이어 정보 (Consignee)</h2>
         <div className={s.grid3}>
-          {buyer_input("company", "회사명 (Company)", "예: ABC Trading Pte. Ltd.")}
-          {buyer_input("tax_code", "Tax code (사업자·세금 번호)", "바이어에게 받은 번호")}
+          {buyer_input("company", "회사명 (Company)", "ABC Trading Pte. Ltd.")}
+          {buyer_input("tax_code", "Tax Code (사업자·세금 번호)", "VAT, UEN")}
           {buyer_input("contact", "담당자 (Attn.)", "직접 입력")}
           {buyer_input("email", "이메일", "직접 입력")}
           <TextField label="국가 · 전화 국가번호" value={`${f.country} · ${f.calling_code}`} onCommit={() => undefined} disabled />
-          {buyer_input("phone", "전화 · 번호", `예: ${f.phone_example}`)}
+          {buyer_input("phone", "전화번호", `${f.phone_example}`)}
           <div className={`${s.field} ${s.full} ${s.addr_split}`}>
-            <label htmlFor="cipl_addr_raw">주소 한 줄 붙여 넣기 <span className={s.muted}>· 주소만 AI로 보내 나눠요 (연결 안 되면 규칙으로)</span></label>
+            <label htmlFor="cipl_addr_raw">주소 일괄 입력 <span className={s.muted}>· 한 줄로 입력 후 [주소 분리]</span></label>
             <div className={s.row}>
               <input id="cipl_addr_raw" className={s.input} style={{ flex: 1, minWidth: 220 }} defaultValue={doc.addr_raw} key={doc.addr_raw}
-                placeholder={`예: ${f.address_sample}`} onBlur={(e) => { if (e.target.value !== doc.addr_raw) update((d) => { d.addr_raw = e.target.value; }); }} />
-              <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} onClick={() => void do_split()}>주소 분리</button>
+                placeholder={`${f.address_sample}`} onBlur={(e) => { if (e.target.value !== doc.addr_raw) update((d) => { d.addr_raw = e.target.value; }); }} />
+              <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void do_split()}>주소 분리</button>
             </div>
           </div>
           {buyer_input("line1", "주소 1 · 도로명·번지", f.line1_hint)}
           {buyer_input("line2", "주소 2 · 건물·층·호수 (선택)", f.line2_hint)}
           {buyer_input("city", "도시 (City)", f.city_hint)}
-          {buyer_input("postal", "우편번호", `예: ${f.postal_example}`)}
+          {buyer_input("postal", "우편번호", `${f.postal_example}`)}
         </div>
         <div className={s.field}>
-          <span className={s.field_label}>CI/PL CONSIGNEE 표기 (자동 조립)</span>
-          <div className={s.addr_preview}>{doc.buyer.company || doc.buyer.line1 ? consignee : <span className={s.muted}>입력하면 여기에 조립됩니다</span>}</div>
+          <span className={s.field_label}>CONSIGNEE 표기 (CI/PL)</span>
+          <div className={s.addr_preview}>{doc.buyer.company || doc.buyer.line1 ? consignee : <span className={s.muted}>바이어 정보 입력 시 자동 생성</span>}</div>
           {doc.buyer.phone && phone_info(doc.buyer.phone, country).ok && <span className={s.muted}>서류 전화 표기: {phone_info(doc.buyer.phone, country).intl}</span>}
         </div>
       </section>
@@ -337,10 +385,10 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
       <section className={s.card}>
         <h2>선적 정보 (Shipment)</h2>
         <div className={s.grid3}>
-          <TextField label="Invoice No." value={doc.inv_no} placeholder="예: 2026-Nov-001" onCommit={set_field("inv_no", "Invoice No.")} />
+          <TextField label="Invoice No." value={doc.inv_no} placeholder="2026-Nov-001" onCommit={set_field("inv_no", "Invoice No.")} />
           <TextField label="Invoice Date" type="date" value={doc.inv_date} onCommit={set_field("inv_date", "Invoice Date")} />
           <TextField label="Terms of delivery" value={doc.incoterms} placeholder="FOB" onCommit={set_field("incoterms", "Terms of delivery")} />
-          <TextField label="Packing List No." value={doc.pl_no} placeholder="예: 2026-01-001" onCommit={set_field("pl_no", "Packing List No.")} />
+          <TextField label="Packing List No." value={doc.pl_no} placeholder="2026-01-001" onCommit={set_field("pl_no", "Packing List No.")} />
           <TextField label="Packing List Date" type="date" value={doc.pl_date} onCommit={set_field("pl_date", "Packing List Date")} />
           <TextField label="Notify Party" value={doc.notify} placeholder="same as consignee" onCommit={set_field("notify", "Notify Party")} />
           {pick("pol", "Port of Loading", POL_OPTIONS.map((o) => o.value), POL_OPTIONS[0].value, false)}
@@ -359,29 +407,32 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
 
       <details className={`${s.card} ${s.fold}`} open={store.fold.bank}
         onToggle={(e) => { const open = e.currentTarget.open; if (open !== store.fold.bank) set_store((p) => p && { ...p, fold: { ...p.fold, bank: open } }); }}>
-        <summary>은행 정보 (Bank Account Info)</summary>
-        <p className={s.desc} style={{ marginTop: 8 }}>등록 계좌 목록·우선순위 방식은 아직 정하지 않았어요 (명세 7장). 지금은 직접 입력해요.</p>
-        <div className={s.grid3}>
-          {(["bank", "branch", "addr", "name", "no", "swift"] as const).map((k) => (
-            <TextField key={k} label={{ bank: "Bank", branch: "Branch", addr: "Bank Address", name: "Account Name", no: "Account No", swift: "SWIFT CODE" }[k]}
-              value={doc.bank[k]} onCommit={set_field(`bank.${k}`, `은행 ${k}`)} />
-          ))}
-        </div>
+        <summary>
+          은행 정보 (Bank Account Info)
+          <span className={s.spacer} />
+          {/* 제목 줄 버튼: 카드 접기/펼치기는 막고, 접혀 있으면 펼친 뒤 관리 창을 연다 */}
+          <button type="button" className={`${s.btn} ${s.btn_small}`} style={{ fontWeight: 500 }}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); set_store((p) => p && { ...p, fold: { ...p.fold, bank: true } }); set_bank_manage(true); }}>계좌 관리</button>
+        </summary>
+        <BankFields bank={doc.bank} bank_id={doc.bank_id} accounts={banks}
+          onPick={(a) => update((d) => { d.bank = bank_of(a); d.bank_id = a.id; }, `은행 계좌 선택: ${a.label}`)}
+          onField={(k, label, v) => update((d) => { d.bank[k] = v; d.bank_id = "manual"; }, `CI/PL 수정: 은행 ${label}`)}
+          onSaveAccounts={(list) => { const ok = save_banks(list); if (ok) set_banks(list); return ok; }}
+          managing={bank_manage} onCloseManage={() => set_bank_manage(false)} />
       </details>
 
       <details className={`${s.card} ${s.fold}`} open={store.fold.shipper}
         onToggle={(e) => { const open = e.currentTarget.open; if (open !== store.fold.shipper) set_store((p) => p && { ...p, fold: { ...p.fold, shipper: open } }); }}>
         <summary>수출자 정보 (Shipper)</summary>
-        <p className={s.desc} style={{ marginTop: 8 }}>[ ] 표시는 자리표시예요. 실제 값으로 바꾸면 이 브라우저에 저장돼요.</p>
         <div className={s.grid3}>
           <TextField label="회사명" value={doc.shipper.name} onCommit={set_field("shipper.name", "수출자 회사명")} />
-          <TextField label="Registration No" value={doc.shipper.reg} onCommit={set_field("shipper.reg", "수출자 Registration No")} />
-          <TextField label="Attn" value={doc.shipper.attn} onCommit={set_field("shipper.attn", "수출자 Attn")} />
-          <TextField label="Tel (CI · 하단 서명란)" value={doc.shipper.tel} onCommit={set_field("shipper.tel", "수출자 Tel (CI)")} />
-          <TextField label="Tel (PL SHIPPER)" value={doc.shipper.pl_tel} onCommit={set_field("shipper.pl_tel", "수출자 Tel (PL)")} />
-          <TextField label="E-mail" value={doc.shipper.email} onCommit={set_field("shipper.email", "수출자 E-mail")} />
+          <TextField label="Registration No" value={doc.shipper.reg} placeholder="123-45-67890" onCommit={set_field("shipper.reg", "수출자 Registration No")} />
+          <TextField label="Attn" value={doc.shipper.attn} placeholder="Gildong Hong" onCommit={set_field("shipper.attn", "수출자 Attn")} />
+          <TextField label="Tel (CI · 하단 서명란)" value={doc.shipper.tel} placeholder="+82 10-1234-5678" onCommit={set_field("shipper.tel", "수출자 Tel (CI)")} />
+          <TextField label="Tel (PL SHIPPER)" value={doc.shipper.pl_tel} placeholder="+82 2-123-4567 (비우면 CI Tel)" onCommit={set_field("shipper.pl_tel", "수출자 Tel (PL)")} />
+          <TextField label="E-mail" value={doc.shipper.email} placeholder="export@company.com" onCommit={set_field("shipper.email", "수출자 E-mail")} />
         </div>
-        <TextArea label="Address" value={doc.shipper.addr} onCommit={set_field("shipper.addr", "수출자 Address")} />
+        <TextArea label="Address" value={doc.shipper.addr} placeholder="123, Teheran-ro, Gangnam-gu, Seoul, Republic of Korea" onCommit={set_field("shipper.addr", "수출자 Address")} />
       </details>
 
       <ProductTable lines={lines} update={update} />
@@ -404,26 +455,38 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
             ))}
           </div>
           <div className={s.spacer} />
+          <TemplateFillButton d={D} origin={doc.origin} disabled={blocked}
+            onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })}
+            onDone={(name) => set_store((prev) => prev && { ...prev, log: [log_entry(`다른 양식에 채우기: ${name}`), ...prev.log].slice(0, 60) })} />
           <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={blocked} onClick={() => void export_xlsx()}>엑셀 내보내기 (CI·PL 시트)</button>
-          <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={blocked} onClick={() => set_print_mode(view)}>PDF 저장 · {view}만</button>
-          <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked} onClick={() => set_print_mode("BOTH")}>PDF 저장 · CI·PL 한 파일</button>
+          <div className={s.menu_wrap} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) set_pdf_menu(false); }}
+            onKeyDown={(e) => { if (e.key === "Escape") set_pdf_menu(false); }}>
+            <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked}
+              aria-haspopup="menu" aria-expanded={pdf_menu} onClick={() => set_pdf_menu((v) => !v)}>PDF 저장 ▾</button>
+            {pdf_menu && !blocked && (
+              <div className={s.menu} role="menu">
+                <button type="button" role="menuitem" className={s.menu_item} onClick={() => { set_pdf_menu(false); set_print_mode(view); }}>{view}만</button>
+                <button type="button" role="menuitem" className={s.menu_item} onClick={() => { set_pdf_menu(false); set_print_mode("BOTH"); }}>CI/PL 한 파일</button>
+              </div>
+            )}
+          </div>
         </div>
         {blocked && (
           <div className={s.alert_fail} style={{ marginTop: 8 }} role="status">
-            <b>엑셀·PDF 저장 전에 해결할 것</b>
+            <b>저장 불가 사유</b>
             <ul>{blockers.map((x, i) => <li key={i}>{x}</li>)}</ul>
           </div>
         )}
-        <p className={s.muted} style={{ margin: "6px 0 0" }}>PDF는 인쇄 창에서 &quot;PDF로 저장&quot;을 고르세요. 서류별로 따로 받으려면 CI·PL을 바꿔 가며 한 번씩 저장하면 돼요.</p>
+        <p className={s.muted} style={{ margin: "6px 0 0" }}>PDF 저장: 인쇄 창의 대상에서 &quot;PDF로 저장&quot;을 선택하세요.</p>
         <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>
       </section>
 
       {/* 인쇄할 서류만 body 바로 아래에 붙이고, 인쇄할 때 나머지는 display:none (빈 쪽이 생기지 않게) */}
       {print_mode && createPortal(
         <div className={s.print_target} aria-hidden="true">
-          {print_mode !== "PL" && <CiPreview d={D} />}
+          {print_mode !== "PL" && <CiPreview d={print_data ?? D} />}
           {print_mode === "BOTH" && <div className={s.page_break} />}
-          {print_mode !== "CI" && <PlPreview d={D} />}
+          {print_mode !== "CI" && <PlPreview d={print_data ?? D} />}
         </div>,
         document.body,
       )}
@@ -431,35 +494,38 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
       <div className={s.row}>
         <button type="button" className={s.btn} onClick={() => set_works_open(true)}>이전 작업 ({my_drafts.length})</button>
         <div className={s.spacer} />
-        <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void save_draft()}>초안 저장</button>
+        <button type="button" className={s.btn} onClick={() => void save_draft("temp")}>임시 저장</button>
+        <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={blocked || issues.length > 0}
+          title={blocked || issues.length > 0 ? "누락·불일치 항목을 해결한 후 저장할 수 있습니다." : undefined}
+          onClick={() => void save_draft("saved")}>저장</button>
       </div>
-
-      <details className={`${s.card} ${s.fold}`}>
-        <summary>수정·확인 이력 <span className={s.muted}>(최근 60건)</span></summary>
-        <div className={s.log} style={{ marginTop: 10 }}>
-          {store.log.length ? store.log.map((l, i) => <div key={i}>{l.at} · [{l.who}] {l.msg}</div>) : "아직 이력이 없습니다."}
-        </div>
-      </details>
 
       {works_open && (
         <Modal title="이전 작업" wide onClose={() => set_works_open(false)}>
           {my_drafts.length ? my_drafts.map((w) => (
             <div key={w.id} className={s.work}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{w.title}</b>
-                <div className={s.muted}>저장 {w.saved_at}</div>
+                <b>{w.title}</b> <span className={`${s.badge} ${w.status === "saved" ? s.badge_good : s.badge_warn}`}>{w.status === "saved" ? "저장" : "임시 저장"}</span>
+                <div className={s.muted}>{w.saved_at}{w.status === "saved" && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}</div>
+                {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {usd_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0))}</div>}
                 <dl>
-                  <dt>나라</dt><dd>{COUNTRY_KO[w.country]}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
+                  <dt>국가</dt><dd>{COUNTRY_KO[w.country]}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
                   <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
                   <dt>Invoice</dt><dd>{w.doc.inv_no || "-"}</dd>
                 </dl>
               </div>
               <div style={{ display: "grid", gap: 6 }}>
                 <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
+                {w.snapshot && (
+                  <>
+                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
+                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_mode("BOTH"); }}>저장본 PDF</button>
+                  </>
+                )}
                 <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
               </div>
             </div>
-          )) : <p className={s.muted}>저장한 초안이 없습니다.</p>}
+          )) : <p className={s.muted}>저장된 문서가 없습니다.</p>}
         </Modal>
       )}
 
@@ -467,7 +533,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         <Modal title={ask.title} onClose={() => close_ask(ask.input !== undefined ? null : false)}>
           {ask.text && <p className={s.muted}>{ask.text}</p>}
           {ask.input !== undefined && (
-            <input className={s.input} autoFocus defaultValue={ask.input} aria-label={ask.title}
+            <input key={ask.title} className={s.input} autoFocus defaultValue={ask.input} aria-label={ask.title}
               onKeyDown={(e) => { if (e.key === "Enter") close_ask(e.currentTarget.value); }} id="cipl_ask_input" />
           )}
           <div className={s.dialog_foot}>

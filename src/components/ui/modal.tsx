@@ -16,7 +16,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         className={cx(`max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
         <div className={cx("mb-4 flex items-start justify-between gap-3")}>
           <h2 className={cx("text-base font-bold")}>{title}</h2>
-          <button type="button" onClick={onClose} aria-label="닫기" className={cx("text-xl leading-none text-slate-400 hover:text-slate-700")}>×</button>
+          <button type="button" onClick={onClose} aria-label="닫기" className={cx("-mr-2 -mt-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700")}>×</button>
         </div>
         {children}
       </div>
