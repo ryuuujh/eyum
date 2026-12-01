@@ -309,3 +309,10 @@ h2 .badge_confirmed, h2 .badge_pending, h3 .badge_confirmed, h3 .badge_pending, 
 .sfa_docs li small { color: var(--color_muted); }
 .sfa_approval { padding: var(--space_2); border-radius: var(--radius_control); background: #fff4d6; color: #6a4b00; }
 .sfa_approval b { margin-inline-end: .4rem; }
+.source_links { display: grid; gap: .3rem; justify-items: start; }
+/* 프랑스 COMP: CN 8자리·대조 근거·최저온도 입력 */
+.text_input { display: grid; gap: .3rem; margin-top: var(--space_3); }
+.text_input span { font-weight: 700; font-size: var(--text_label); }
+.text_input input { width: 100%; min-height: 2.5rem; padding: 0 .75rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); font: inherit; }
+.text_input small { color: var(--color_muted); }
+.sfa_docs li small[data-cn] { display: block; font-variant-numeric: tabular-nums; }

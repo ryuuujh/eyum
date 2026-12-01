@@ -4,8 +4,11 @@ import { read_hs6 } from "./hs6";
 // 규제 탭 3단계 화면(HS 코드 → 제품 특성 → 체크리스트)에 쓰는 제품 읽기와 시연용 판단.
 // 초안(stash ‘식품 규제 탭 3단계 초안 보관’)에서 가져왔고, HS 판단은 2단계에서 검증한 read_hs6를 사용한다.
 
-export type Answer = "yes" | "no" | "unknown";
+// "managed": 프랑스 온도 질문의 ‘상온 보관 가능하지만 품질·기술 목적으로 온도 관리’ 선택지
+export type Answer = "yes" | "no" | "unknown" | "managed";
 export type Answers = Partial<Record<string, Answer>>;
+// 글자 입력(CN 8자리, 대조 근거, 최저온도). 선택 답과 따로 두고 review_input.ts의 변경 함수로만 바꾼다.
+export type Texts = Partial<Record<string, string>>;
 export type Applicability = "필수" | "판정 대기" | "해당 없음";
 export type FollowUp = { owner: string; action: string };
 
@@ -54,7 +57,9 @@ export function read_product(product: ProductInput) {
 
 export type ReviewProduct = ReturnType<typeof read_product>;
 type Option = { value: Answer; label: string };
-export type Question = { id: string; label: string; title: string; help: string; options: Option[] };
+// inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
+export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };
+export type Question = { id: string; label: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };
 
 const ingredient_options: Option[] = [
   { value: "yes", label: "동물성 원료가 있어요" },

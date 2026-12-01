@@ -1,8 +1,9 @@
 // 규제 탭 3단계 체크리스트의 시연 예시 목록. 초안(stash)에서 가져왔다.
 // 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
 import type { Country } from "@/lib/workspace_navigation";
-import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct } from "./screening";
-import { sfa_meat_fat_finding, sfa_meat_fat_source, type SfaDocument } from "./sfa_meat_fat";
+import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
+import { sfa_feedback_form, sfa_meat_fat_finding, sfa_meat_fat_source, type SfaDocument } from "./sfa_meat_fat";
+import { eu_composite_qna, eu_composite_source, eu_composite_table, fr_comp_finding, type CompUnitResult } from "./eu_composite";
 
 export type Source = { name: string; url: string; checked_on: string };
 function source(name: string, url: string): Source {
@@ -33,9 +34,12 @@ export type ChecklistRow = {
   id: string; name: string; status: Applicability; owner: string; timing: string;
   reason: string; source: Source; follow_ups?: FollowUp[];
   // 공식 규칙으로 판정한 행. 시연 예시 행과 구분해 표시한다.
-  official?: boolean;
-  // 준비할 자료(체크리스트)와 실제 승인 여부는 따로 보여준다.
-  documents?: SfaDocument[]; approval?: string;
+  official?: boolean; official_label?: string;
+  // 준비할 자료(체크리스트)와 실제 승인·발급 여부는 따로 보여준다.
+  documents?: SfaDocument[]; approval?: string; approval_label?: string;
+  submit?: { name: string; url: string }; more_sources?: Source[];
+  // 판정 단위(완제품 또는 봉지)별 결과와 적용 품목 범위의 근거
+  units?: CompUnitResult[]; scope_basis?: string;
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 
@@ -60,7 +64,7 @@ const fr_required: ChecklistRow[] = [
     source: source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en") },
 ];
 
-export function build_checklist(country: Country, product: ReviewProduct, answers: Answers): ChecklistGroup[] {
+export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
   const fr = country.code === "fr";
   const clearance = fr ? eu_clearance : sg_clearance;
   const common: ChecklistRow[] = [
@@ -73,10 +77,26 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   ];
   const animal = animal_finding(product, answers);
   const additional: ChecklistRow[] = [{
-    id: "animal", name: fr ? "동물성 원료 관련 위생서류" : "동물성 원료 관련 서류·평가 자료",
+    // 프랑스: 복합식품 COMP는 아래 공식 규칙 행에서만 판단한다. 이 시연 행은 그 밖의 위생 요건으로 범위를 좁혀 같은 서류에 다른 지시를 주지 않는다.
+    id: "animal", name: fr ? "동물성 원료 관련 기타 위생 요건 (COMP 외)" : "동물성 원료 관련 서류·평가 자료",
     ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
+    reason: fr ? `복합식품 공식 증명서(COMP)는 ‘EU 공식 증명서(COMP) 준비’ 항목에서 판단합니다. 이 항목은 그 밖의 동물성 원료 위생 요건(시연 예시)입니다. ${animal.reason}` : animal.reason,
     timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food,
   }];
+  if (fr) {
+    const comp = fr_comp_finding(product, answers, texts);
+    additional.push({
+      id: "eu_comp", name: "EU 공식 증명서(COMP) 준비 (상온 보관 불가 복합식품)", official: true, official_label: "EU 공식 규칙",
+      status: comp.status, reason: comp.reason, follow_ups: comp.follow_ups, source: eu_composite_source,
+      more_sources: [eu_composite_table, eu_composite_qna],
+      units: comp.units.length ? comp.units : undefined, scope_basis: comp.scope_basis,
+      owner: comp.status === "해당 없음" ? "—" : "수출자·생산국 관할 당국·현지 수입자",
+      timing: comp.status === "해당 없음" ? "—" : "선적 전 발급",
+      documents: comp.documents.length ? comp.documents : undefined,
+      approval_label: "실제 발급 여부",
+      approval: comp.status === "필수" ? "COMP · 아직 확인되지 않음 (생산국 관할 당국 발급 전)" : undefined,
+    });
+  }
   if (!fr) {
     const sfa = sfa_meat_fat_finding(product, answers);
     additional.push({
@@ -86,6 +106,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
       timing: sfa.status === "해당 없음" ? "—" : "수입 전 평가 요청",
       documents: sfa.documents.length ? sfa.documents : undefined,
       approval: sfa.status === "필수" ? "SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)" : undefined,
+      submit: { name: "SFA Online Feedback Form (제출 창구)", url: sfa_feedback_form },
     });
   }
   if (fr) additional.push({

@@ -2,8 +2,9 @@ import { useState, type ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
 import { build_checklist, classification_sources } from "./checklist";
 import { hs6_state_label } from "./hs6";
-import { animal_finding, classification, type Answers, type Applicability, type ReviewProduct } from "./screening";
-import { review_questions, sfa_feedback_form, sfa_meat_fat_finding } from "./sfa_meat_fat";
+import { animal_finding, classification, type Answers, type Applicability, type ReviewProduct, type Texts } from "./screening";
+import { review_questions, sfa_meat_fat_finding } from "./sfa_meat_fat";
+import { fr_comp_finding } from "./eu_composite";
 import styles from "./regulations.module.css";
 
 const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
@@ -17,18 +18,21 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 }
 
 // 3단계: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
-export function ChecklistResult({ country, product, answers, edit, restart, children }: {
-  country: Country; product: ReviewProduct; answers: Answers;
+export function ChecklistResult({ country, product, answers, texts, edit, restart, children }: {
+  country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   edit: () => void; restart: () => void; children: ReactNode;
 }) {
   const [filter, set_filter] = useState<Applicability | "전체">("전체");
-  const groups = build_checklist(country, product, answers);
+  const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
   const code = classification(product, answers.steam);
   const animal = animal_finding(product, answers);
   const tasks = rows.flatMap((row) => row.follow_ups ?? []);
   if (code.follow_up) tasks.unshift(code.follow_up);
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
+  const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
+  const official_row = rows.find((row) => row.official);
+  const official_label = official_row ? official_row.official_label ?? "SFA 공식 규칙" : null;
   const unanswered = review_questions(product, country.code, answers).filter((question) => !answers[question.id]).length;
   const source = classification_sources[country.code];
 
@@ -51,9 +55,10 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
             <div><dt>현지 품목코드</dt><dd>{code.title}</dd></div>
             <div><dt>동물성 원료 관련 서류</dt><dd>{animal.status}</dd></div>
             {sfa && <div><dt>SFA 육류·동물성 유지 평가</dt><dd>{sfa.status} · {sfa.title}</dd></div>}
+            {comp && <div><dt>EU 복합식품 COMP</dt><dd>{comp.status} · {comp.title}</dd></div>}
           </dl>
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
-            <p>{code.reason}</p><p>{animal.reason}</p>{sfa && <p>{sfa.reason}</p>}
+            <p>{code.reason}</p><p>{animal.reason}</p>{sfa && <p>{sfa.reason}</p>}{comp && <p>{comp.reason}</p>}
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
           </details>
           <div className={styles.actions}>
@@ -74,7 +79,8 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
           </button>)}
         </div>
       </div>
-      <p className={styles.note}>{sfa ? "‘SFA 공식 규칙’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다."
+      <p className={styles.note}>{official_label
+        ? `‘${official_label}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
         : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
       {groups.map((group) => {
         const visible = group.rows.filter((row) => filter === "전체" || row.status === filter);
@@ -83,21 +89,33 @@ export function ChecklistResult({ country, product, answers, edit, restart, chil
           <h3>{group.title} <span className={styles.count}>{visible.length}</span></h3>
           {visible.map((row) => <details key={row.id} className={styles.row} data-row={row.id} open={row.official && row.status === "필수" ? true : undefined}>
             <summary>
-              <span className={styles.row_name}>{row.name}{row.official && <OfficialTag />}<small>{row.owner} · {row.timing}</small></span>
+              <span className={styles.row_name}>{row.name}{row.official && <OfficialTag label={row.official_label} />}<small>{row.owner} · {row.timing}</small></span>
               <span className={styles.status} data-status={row.status}>{row.status}</span>
             </summary>
             <div className={styles.row_detail}>
               <p>{row.reason}</p>
+              {row.units && <div className={styles.sfa_docs}>
+                <h4>판정 단위별 결과</h4>
+                <ul>{row.units.map((unit) => <li key={unit.name} data-unit={unit.name}>
+                  <strong>{unit.name} · <span className={styles.status} data-status={unit.status}>{unit.status}</span></strong>
+                  <small>{unit.note}</small>
+                  {unit.cn && <small data-cn>{unit.cn}</small>}
+                </li>)}</ul>
+                {row.scope_basis && <p className={styles.note}><small>적용 품목 범위 근거 · {row.scope_basis}</small></p>}
+              </div>}
               {row.documents && <div className={styles.sfa_docs}>
                 <h4>준비할 자료 · 앱에서 준비 상태만 안내</h4>
                 <ul>{row.documents.map((doc) => <li key={doc.name}>
                   <strong>{doc.name}</strong><small>{doc.owner} · 준비 필요{doc.reference ? ` · ${doc.reference}` : ""}</small>
                 </li>)}</ul>
-                <p className={styles.sfa_approval} role="note"><b>실제 승인 여부</b> {row.approval}</p>
-                <a href={sfa_feedback_form} target="_blank" rel="noreferrer">SFA Online Feedback Form (제출 창구) ↗</a>
+                <p className={styles.sfa_approval} role="note"><b>{row.approval_label ?? "실제 승인 여부"}</b> {row.approval}</p>
+                {row.submit && <a href={row.submit.url} target="_blank" rel="noreferrer">{row.submit.name} ↗</a>}
               </div>}
               <a href={row.source.url} target="_blank" rel="noreferrer">{row.source.name} ↗</a>
               <span>자료 확인일 <time dateTime={row.source.checked_on}>{row.source.checked_on}</time></span>
+              {row.more_sources?.map((more) => <span key={more.url}>
+                <a href={more.url} target="_blank" rel="noreferrer">{more.name} ↗</a> · 확인일 {more.checked_on}
+              </span>)}
             </div>
           </details>)}
         </div>;

@@ -117,9 +117,12 @@ test('⑤ 프랑스로 바꾸면 SFA 질문과 항목이 사라지고 공통 답
   const product = tteokbokki_like();
   const answers = { animal_1: 'yes', sg_meat_fat_1: 'yes', sg_small_amount: 'yes' } as const;
   assert.equal(sfa_row(product, answers)?.status, '필수');
-  assert.deepEqual(review_questions(product, 'fr', answers).map((q) => q.id), ['animal_1']);
+  // 프랑스에는 SFA 질문이 없고 공통 질문(animal_1)은 남는다. 프랑스 전용 질문(fr_*)은 eu_composite 시험에서 확인한다.
+  const fr_ids_now = review_questions(product, 'fr', answers).map((q) => q.id);
+  assert.ok(fr_ids_now.includes('animal_1'));
+  assert.ok(!fr_ids_now.some((id) => id.startsWith('sg_')));
   const fr_rows = build_checklist(fr, product, answers).flatMap((group) => group.rows);
-  assert.ok(!fr_rows.some((row) => row.id === 'sfa_meat_fat' || row.official));
+  assert.ok(!fr_rows.some((row) => row.id === 'sfa_meat_fat' || (row.official && row.official_label !== 'EU 공식 규칙')));
   // 같은 답변 객체에서 공통 동물성 원료 판정은 두 나라가 같다
   assert.equal(fr_rows.find((row) => row.id === 'animal')?.status, animal_finding(product, answers).status);
   // 다시 싱가포르로 돌아오면 남아 있던 SFA 답변으로 같은 결과
@@ -280,7 +283,8 @@ test('회귀 2-국가: 원료 답을 수정하지 않은 국가 전환은 답을
   const product = tteokbokki_like();
   const done = answer_steps([['animal_1', 'yes'], ['sg_meat_fat_1', 'yes'], ['sg_small_amount', 'yes']]);
   // 싱가포르 → 프랑스 → 싱가포르: 답변 객체를 바꾸지 않으므로 그대로 필수
-  assert.deepEqual(review_questions(product, 'fr', done).map((q) => q.id), ['animal_1']);
+  const fr_now = review_questions(product, 'fr', done).map((q) => q.id);
+  assert.ok(fr_now.includes('animal_1') && !fr_now.some((id) => id.startsWith('sg_')));
   assert.equal(sfa_row(product, done)?.status, '필수');
   // 프랑스 화면에서 공통 질문(고명 동물성 원료) 답을 고침 → 싱가포르로 돌아와도 필수가 아니다
   const in_france = answer_steps([['animal_1', 'unknown']], done);

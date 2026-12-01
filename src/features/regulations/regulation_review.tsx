@@ -13,11 +13,20 @@ import {
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
 import {
-  apply_answer, is_sfa_question, meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding, sfa_meat_fat_source, sfa_why,
+  is_sfa_question, meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding, sfa_meat_fat_source, sfa_why,
 } from "./sfa_meat_fat";
 import { OfficialTag } from "./checklist_result";
+import {
+  eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
+} from "./eu_composite";
+
+function fr_why_for(id: string) {
+  const kind = fr_question_kind(id);
+  return kind === "eu_entry" ? fr_why.entry : fr_why[kind as keyof typeof fr_why] ?? fr_why.processed;
+}
 import { SgHsCandidates } from "./sg_hs_candidates";
 import { useProductDetail } from "./use_product_detail";
+import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
 import styles from "./regulations.module.css";
 
 // 규제 탭 3단계 검토 화면. 미팅 데모의 ‘HS 코드 → 제품 특성 → 체크리스트’ 순서를 따른다.
@@ -35,9 +44,9 @@ function recorded(field?: SharedField) {
 function ProductFacts({ product, answers, href, country }: {
   product: ReviewProduct; answers: Answers; href: string; country: Country;
 }) {
-  const answer_labels = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
-  const meat_fat_labels = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
-  const small_labels = { yes: "SFA 소량 함유 사례 해당", no: "소량 함유 사례 아님", unknown: "소량 함유 사례 여부 판단 전" };
+  const answer_labels: Record<string, string> = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
+  const meat_fat_labels: Record<string, string> = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
+  const small_labels: Record<string, string> = { yes: "SFA 소량 함유 사례 해당", no: "소량 함유 사례 아님", unknown: "소량 함유 사례 여부 판단 전" };
   const small = country.code === "sg" ? answers[small_amount_question_id] : undefined;
   return <details className={styles.evidence}>
     <summary>제품 관리에서 가져온 정보</summary>
@@ -89,7 +98,9 @@ export function RegulationReview({ country, product_code, restart }: {
 function ReviewStages({ country, product, restart }: { country: Country; product: ReviewProduct; restart: () => void }) {
   const [stage, set_stage] = useState<Stage>("hs");
   const [index, set_index] = useState(0);
-  const [answers, set_answers] = useState<Answers>({});
+  // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
+  const [input, set_input] = useState<ReviewInput>(empty_input);
+  const { answers, texts } = input;
   const stage_ref = useRef<HTMLDivElement>(null);
   const last_position = useRef("hs/0");
   // 국가별 질문. 싱가포르는 동물성 원료가 있는 구성품에 SFA 육류·동물성 유지 질문을 더한다.
@@ -101,6 +112,7 @@ function ReviewStages({ country, product, restart }: { country: Country; product
   const code = classification(product, answers.steam);
   const animal = animal_finding(product, answers);
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
+  const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
   const official = classification_sources[country.code];
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   const hs_title = product.hs6 ? "제품에 저장된 HS 코드로 1차 검토했어요"
@@ -166,10 +178,16 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             <fieldset className={styles.options} aria-labelledby="review_question">
               {question.options.map((option) => <label key={option.value}>
                 <input type="radio" name={question.id} value={option.value} checked={answer === option.value}
-                  onChange={() => set_answers((old) => apply_answer(old, question.id, option.value))} />
+                  onChange={() => set_input((old) => apply_choice(old, question.id, option.value))} />
                 {option.label}
               </label>)}
             </fieldset>
+            {question.inputs?.filter((item) => !item.when || (answer && item.when.includes(answer))).map((item) => <label key={item.id} className={styles.text_input}>
+              <span>{item.label}</span>
+              <input type="text" name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
+                onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value)); }} />
+              {item.help && <small>{item.help}</small>}
+            </label>)}
           </div>
           <aside className={styles.aside} aria-live="polite" aria-atomic="true">
             {question.id === "steam" ? <>
@@ -181,12 +199,26 @@ function ReviewStages({ country, product, restart }: { country: Country; product
               <p className={styles.sfa_now}>현재 판정 · <strong>{sfa.status}</strong> · {sfa.title}</p>
               <a href={sfa_meat_fat_source.url} target="_blank" rel="noreferrer">{sfa_meat_fat_source.name} ↗</a>
               <p className={styles.note}><small>FAQ ‘common mistakes … when classifying their products’ · 페이지 갱신 {sfa_meat_fat_source.page_updated_on} · 확인일 <time dateTime={sfa_meat_fat_source.checked_on}>{sfa_meat_fat_source.checked_on}</time></small></p>
+            </> : is_fr_question(question.id) && comp ? <>
+              <h3>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></h3>
+              <p>{fr_why_for(question.id)}</p>
+              <p className={styles.sfa_now}>현재 판정 · <strong>{comp.status}</strong> · {comp.title}</p>
+              <span className={styles.source_links}>
+                <a href={eu_composite_source.url} target="_blank" rel="noreferrer">{eu_composite_source.name} ↗</a>
+                <a href={eu_composite_table.url} target="_blank" rel="noreferrer">{eu_composite_table.name} ↗</a>
+                <a href={eu_composite_qna.url} target="_blank" rel="noreferrer">{eu_composite_qna.name} ↗</a>
+              </span>
+              <p className={styles.note}><small>확인일 <time dateTime={eu_composite_source.checked_on}>{eu_composite_source.checked_on}</time> · 원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
             </> : <>
               <h3>동물성 원료 관련 서류 <DemoTag /></h3>
               {answer ? <><strong>{animal.status}</strong><p>{animal.reason}</p></>
                 : <p>여기서 선택한 답은 동물성 원료 관련 서류에 반영돼요.</p>}
               <p>{product.hs6 ? "현지 세부 후보는 별도 확인이 필요해요." : "품목 후보는 HS 미등록으로 조회 대기예요."}</p>
               {sfa && <p>싱가포르에서는 ‘있어요’라고 답하면 육류·동물성 유지인지 이어서 물어요. SFA 평가 대상인지 가르는 정보예요.</p>}
+              {comp && <>
+                <p>프랑스에서는 ‘있어요’라고 답하면 가공 동물성 제품인지 이어서 물어요. EU 복합식품 공식 증명서(COMP) 필요 여부를 가르는 정보예요.</p>
+                <a href={eu_composite_source.url} target="_blank" rel="noreferrer">{eu_composite_source.name} ↗</a>
+              </>}
             </>}
           </aside>
         </div> : <>
@@ -204,7 +236,7 @@ function ReviewStages({ country, product, restart }: { country: Country; product
         </div>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </section>}
-      {stage === "result" && <ChecklistResult key={country.code} country={country} product={product} answers={answers}
+      {stage === "result" && <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
         edit={() => go("traits")} restart={restart}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>}

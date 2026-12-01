@@ -8,6 +8,7 @@
 //   2)가 확인될 때만 평가 자료 준비를 필수로 표시한다.
 // 우유·달걀처럼 육류·동물성 유지가 아닌 동물성 원료는 이 규칙의 대상이 아니다. 기존 동물성 원료 항목은 따로 판정한다.
 import type { Country } from "@/lib/workspace_navigation";
+import { fr_dependents, fr_review_questions } from "./eu_composite";
 import {
   field_note, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
@@ -44,6 +45,8 @@ export function meat_fat_parts(product: ReviewProduct, answers: Answers) {
 export function apply_answer(answers: Answers, id: string, value: Answer): Answers {
   if (answers[id] === value) return answers;
   const next: Answers = { ...answers, [id]: value };
+  // 프랑스(EU 복합식품) 규칙의 의존 답도 함께 비운다(eu_composite.ts).
+  for (const key of fr_dependents(id, answers)) delete next[key];
   const animal = /^animal_(\d+)$/.exec(id);
   if (animal) {
     delete next[`sg_meat_fat_${animal[1]}`];
@@ -93,6 +96,7 @@ export function sfa_small_amount_question(product: ReviewProduct, answers: Answe
 // 다른 나라로 바꾸면 이 질문만 빠지고 공통 질문의 답은 그대로 남는다.
 export function review_questions(product: ReviewProduct, country_code: Country["code"], answers: Answers): Question[] {
   const base = product_questions(product);
+  if (country_code === "fr") return fr_review_questions(product, base, answers);
   if (country_code !== "sg") return base;
   const by_id = new Map(base.map((question) => [question.id, question]));
   const part_ids = new Set(product.parts.map((part) => part.question_id));
