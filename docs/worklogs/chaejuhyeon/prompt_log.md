@@ -203,3 +203,5 @@
 - **요청:** (1) 자료 읽기 확인 화면의 안내 문구를 짧게, "자동으로 가린 것 N개" 요약 표시. (2) 제품 관리 탭 위쪽 큰 제목 박스를 없애고 제목·안내·HS 코드표 칸을 한 줄로.
 - **반영:** `read_flow.tsx` 문구 · 가린 개수(종류 수). `feature_screen.tsx`에 `hide_heading` 선택 속성 추가(기본 보임, 다른 탭 영향 없음), `products_screen.tsx`에서 켬, `products/page.tsx`에 작은 제목("제품 관리") 추가.
 - **남은 점:** 부속물품·HS 화면도 같은 틀이라 박스가 사라짐 — 작은 제목 필요 여부 확인. `feature_screen.tsx`는 팀 공통 파일이라 PR 설명에 적기.
+- **[공용] sanitize 공개 함수 snake_case 통일(채채 승인):** `src/lib/sanitize.ts`의 prepareForAI→prepare_for_ai, maskForAI→mask_for_ai, restoreMasks→restore_masks, checkMasks→check_masks, sanitizeTable→sanitize_table, findLeftovers→find_leftovers, checkClassification→check_classification, assertSafeForAI→assert_safe_for_ai. 이름만 바꿈(동작 그대로). 쓰는 곳 6개(accessories/actions.ts, products/extract.ts · save.ts · feature_spec.md, lib/hs/ai_preview.mts, tests/sanitize_test.mts) 함께 변경. 훅(useFormDraft, useAccount)은 제외. 나라별 주소 규칙은 별도 커밋으로 이어서.
+- **build 경고 정리(`hs_refresh.ts`):** `execFile` 호출 첫 인자에 `/*turbopackIgnore: true*/` 주석 추가(동작 변화 없음, 프로젝트 전체 추적 경고 제거 목적).

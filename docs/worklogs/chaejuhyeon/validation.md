@@ -197,3 +197,5 @@
 ## 2026-12-01
 - **tsc:** `tsc --noEmit` 오류 없음(3개 파일 수정 후).
 - **미검증:** 브라우저 화면(박스 사라짐 · 제목 한 줄 배치 · 다른 탭 제목 유지), 자료 읽기 화면의 가린 개수 표시.
+- **sanitize 이름 변경:** `tsc --noEmit` 오류 없음, `tests/sanitize_test.mts` 시험 통과(FAIL 0). 채주현 PC에서 `npm run lint` 오류 없음, `npm run build` 성공(라우트 25개 생성). build 경고 1건: `hs_refresh.ts:43` execFile 동적 경로로 프로젝트 전체 추적(이번 이름 변경과 무관, 기존 코드).
+- **hs_refresh.ts 경고 정리:** `tsc` 오류 없음. `npm run build`에서 경고가 사라졌는지는 미검증(채주현 PC에서 확인 필요).

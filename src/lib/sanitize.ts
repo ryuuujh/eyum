@@ -68,7 +68,7 @@ const MAX_MASK_VALUE = 300;
 export type MaskResult = { text: string; masks: Record<string, string>; removed: Record<string, number> };
 
 /** 글 속 민감정보를 가린다. 같은 값은 같은 표시로 가린다 (AI가 "같은 주소"임을 알 수 있게) */
-export function maskForAI(text: string): MaskResult {
+export function mask_for_ai(text: string): MaskResult {
   const removed: Record<string, number> = {};
   const masks: Record<string, string> = {};
   const by_value = new Map<string, string>();
@@ -94,7 +94,7 @@ export function maskForAI(text: string): MaskResult {
 }
 
 /** 화면에서 되돌아온 masks를 믿기 전에 모양을 확인한다 (표시 이름 · 값 길이) */
-export function checkMasks(v: unknown): Record<string, string> {
+export function check_masks(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
@@ -106,7 +106,7 @@ export function checkMasks(v: unknown): Record<string, string> {
 }
 
 /** AI 답 속 [주소1] 같은 표시를 원래 값으로 되돌린다. 모르는 표시는 그대로 둔다 */
-export function restoreMasks(text: string, masks: Record<string, string>): { text: string; restored: string[] } {
+export function restore_masks(text: string, masks: Record<string, string>): { text: string; restored: string[] } {
   const restored: string[] = [];
   const t = text.replace(MASK_TOKEN, (m) => {
     if (!(m in masks)) return m;
@@ -119,7 +119,7 @@ export function restoreMasks(text: string, masks: Record<string, string>): { tex
 /** 표 데이터(엑셀 등)는 열 이름으로 먼저 거른다. 배합비 · 단가 · 주소 열은 통째로 뺀다. */
 const BLOCKED_COLUMNS = /배합|함량\s*\(%\)|비율|단가|가격|금액|price|주소|address|전화|tel|phone|e-?mail/i;
 
-export function sanitizeTable(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; droppedColumns: string[] } {
+export function sanitize_table(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; droppedColumns: string[] } {
   const cols = new Set<string>();
   rows.forEach((r) => Object.keys(r).forEach((k) => cols.add(k)));
   const dropped = [...cols].filter((c) => BLOCKED_COLUMNS.test(c));
@@ -163,7 +163,7 @@ export type LeftoverOptions = { allowPercent?: boolean };
 // 공개 번호 (HS · HSK 코드, 품목보고번호, 바코드)는 긴 숫자로 보지 않는다
 const PUBLIC_NUMBER_CONTEXT = /(?:HSK?|HS\s?코드|세번|품목(?:제조)?보고번호|품목번호|바코드|GTIN|EAN)\s*[:：]?\s*(?:지금 값\s*[:：]\s*)?[\d.\- ]{4,20}/gi;
 
-export function findLeftovers(text: string, opt: LeftoverOptions = {}): Leftover[] {
+export function find_leftovers(text: string, opt: LeftoverOptions = {}): Leftover[] {
   const out: Leftover[] = [];
   text = text.replace(PUBLIC_NUMBER_CONTEXT, '[공개 번호]');
   text = text.replace(MASK_TOKEN, '[가림]');   // [금액1] 같은 가린 표시의 숫자는 흔적이 아님
@@ -203,7 +203,7 @@ function flatten(v: unknown, path: string, out: string[], blocked: string[], dep
  * 기존 분류 코드 검사. HS6(6자리) · HSK10(10자리)만 받는다. "1902.30" · "1902.30-9000" 처럼 점 · 하이픈 · 칸은 허용.
  * 문자열 하나, 문자열 배열, 또는 { hs6, hsk10 } 객체. isKnownCode를 주면 공식 코드표에 있는 코드만 통과.
  */
-export function checkClassification(v: unknown, isKnownCode?: (code: string) => boolean): { ok: true; text: string } | { ok: false; reason: string } {
+export function check_classification(v: unknown, isKnownCode?: (code: string) => boolean): { ok: true; text: string } | { ok: false; reason: string } {
   const codes: { kind: 'HS6' | 'HSK10'; code: string }[] = [];
   const bad: string[] = [];
   const take = (x: unknown, expect?: 'HS6' | 'HSK10') => {
@@ -242,7 +242,7 @@ export type PrepareResult =
  * 1) 허용 칸만 남김  2) 객체 · 배열은 펴서 하위 칸 이름 검사  3) 칸마다 sanitize  4) 남은 흔적 검사 → 하나라도 있으면 차단
  * existing_classification은 HS6 · HSK10 코드만 통과 (opt.isKnownCode로 코드표 확인 가능)
  */
-export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareResult {
+export function prepare_for_ai(input: AIInput, opt: PrepareOptions = {}): PrepareResult {
   const allowed = AI_ALLOWED_FIELDS[input?.item_type];
   if (!allowed) return { ok: false, reason: `알 수 없는 품목 종류예요: ${String(input?.item_type)}`, leftovers: [], droppedFields: [] };
   const droppedFields: string[] = [];
@@ -254,7 +254,7 @@ export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareR
     if (!allowed.includes(k)) { droppedFields.push(k); continue; }
     if (v == null || v === '') continue;
     if (k === 'existing_classification') {
-      const c = checkClassification(v, opt.isKnownCode);
+      const c = check_classification(v, opt.isKnownCode);
       if (c.ok) { if (c.text) fields[k] = c.text; } else reasons.push(c.reason);
       continue;
     }
@@ -273,7 +273,7 @@ export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareR
     } else raw = String(v);
     const s = sanitize(raw);
     for (const [n, c] of Object.entries(s.removed)) removed[n] = (removed[n] ?? 0) + c;
-    for (const l of findLeftovers(s.text, { allowPercent: input.item_type === 'accessory' })) leftovers.push({ name: `${k} · ${l.name}`, sample: l.sample });
+    for (const l of find_leftovers(s.text, { allowPercent: input.item_type === 'accessory' })) leftovers.push({ name: `${k} · ${l.name}`, sample: l.sample });
     fields[k] = s.text;
   }
   if (leftovers.length) reasons.unshift(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았어요 (${[...new Set(leftovers.map((l) => l.name))].join(', ')}). 해당 내용을 지우고 다시 시도해 주세요.`);
@@ -289,9 +289,9 @@ export class UnsafeForAIError extends Error {
     this.leftovers = leftovers;
   }
 }
-export function assertSafeForAI(text: string, opt: LeftoverOptions = {}): string {
+export function assert_safe_for_ai(text: string, opt: LeftoverOptions = {}): string {
   const s = sanitize(text).text;
-  const left = findLeftovers(s, opt);
+  const left = find_leftovers(s, opt);
   if (left.length) throw new UnsafeForAIError(left);
   return s;
 }

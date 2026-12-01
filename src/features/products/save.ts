@@ -7,7 +7,7 @@ import { to_form, to_rows, validate, type Answer, type ProductForm } from './for
 import { read_request_file, type Change } from './import_request';
 import { apply_change } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
-import { findLeftovers, maskForAI } from '@/lib/sanitize';
+import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
@@ -74,10 +74,10 @@ export async function prepare_material(data: FormData) {
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
-  const s = maskForAI(text);
+  const s = mask_for_ai(text);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
-  const left = findLeftovers(s.text, { allowPercent: true });
+  const left = find_leftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글이 없어요.']
     : left.length ? [`코드가 못 가린 것 같은 내용이 있어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 골라 [선택한 글 가리기]를 눌러 주세요. 그대로 두면 AI로 보내지 않아요.`] : [];
   return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings };

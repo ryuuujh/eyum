@@ -8,7 +8,7 @@ import { zodTextFormat } from 'openai/helpers/zod';
 import { extractText, getDocumentProxy } from 'unpdf';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { checkMasks, findLeftovers, restoreMasks, sanitize, sanitizeTable } from '@/lib/sanitize';
+import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
 import type { ProductDetail } from './data';
 import type { Change } from './import_request';
 import { build_detail_view } from './view';
@@ -52,7 +52,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
         if (n === 1) head = vals.map((v, i) => v || `열${i + 1}`);
         else rows.push(Object.fromEntries(head.map((h, i) => [h, vals[i] ?? ''])));
       });
-      const t = sanitizeTable(rows); dropped.push(...t.droppedColumns);
+      const t = sanitize_table(rows); dropped.push(...t.droppedColumns);
       parts.push(`# ${ws.name}\n` + t.rows.map((r) => Object.entries(r).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'));
     });
     return { text: parts.join('\n\n'), dropped };
@@ -93,7 +93,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
   for (const f of r.fields) {
     const c = by_id.get(f.id.trim());
     if (!c) continue;
-    const val = restoreMasks(f.value.trim(), masks);
+    const val = restore_masks(f.value.trim(), masks);
     const v = val.text.trim();
     // 내부 칸은 가린 표시에서 되돌린 값만 받는다 (AI가 내부 값을 지어내지 못하게)
     if (c.internal && !val.restored.length) continue;
@@ -105,14 +105,14 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
 }
 
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}) {
-  const masks = checkMasks(masks_in);
+  const masks = check_masks(masks_in);
   const s = sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const warnings: string[] = [];
   if (!s.text.trim()) return { changes: [] as Change[], warnings: ['읽을 글이 없어요.'], removed };
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
-  const left = findLeftovers(s.text, { allowPercent: true });
+  const left = find_leftovers(s.text, { allowPercent: true });
   if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않았어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지우고 다시 보내 주세요.`], removed };
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { changes: [] as Change[], warnings: ['AI 키가 아직 설정되지 않았어요. 환경 설정에 OPENAI_API_KEY와 OPENAI_MODEL(쓸 모델 이름)을 넣어 주세요.'], removed };
   const catalog = catalog_for(d);

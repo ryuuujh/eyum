@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
-import { prepareForAI } from '@/lib/sanitize';
+import { prepare_for_ai } from '@/lib/sanitize';
 import type { HsHit, HsQuery } from './hs_reasons';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -63,7 +63,7 @@ export async function save_accessory_info(id: string, f: FormData) {
 /** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.
  *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
 export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
-  const r = prepareForAI({ item_type: 'accessory', fields });
+  const r = prepare_for_ai({ item_type: 'accessory', fields });
   if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
   return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
 }
