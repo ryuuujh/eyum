@@ -1,0 +1,119 @@
+// CI/PL 탭 데이터 모양 (Claude, 11/30). 수출신고서 탭도 같은 데이터(브라우저 저장)를 읽는다.
+
+export type CountryCode = "sg" | "fr";
+
+/** 제품 관리 탭에서 "수출할 제품"으로 고른 제품 (서류용 칸만) */
+export type SourceProduct = {
+  code: string;
+  name_ko: string;
+  name_en: string | null;
+  net_content: number | null;
+  net_unit: string | null;
+  hs6: string | null;            // 숫자만. 제품 관리에서 확인됨(또는 해당 없음)일 때만 값이 있다
+  hsk10: string | null;          // 숫자만. 위와 같음
+  hs_pending: string | null;     // HS가 있지만 확인 전이면 상태 (예: "보류", "확인 필요")
+  unit_price: number | null;     // 제품 관리 기본 단가 (currency 단위)
+  currency: string | null;       // 기본 단가 통화. USD일 때만 CI 단가로 쓴다
+  units_per_ctn: number | null;
+  ctn_net_kg: number | null;
+  ctn_gross_kg: number | null;
+  ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
+};
+
+/** 부속물품 탭에서 "수출 선택"한 옵션 */
+export type SourceAccessory = {
+  option_id: string;
+  name_ko: string;
+  option_name: string;
+  name_en: string | null;
+  hs6: string | null;
+  hsk10: string | null;
+  hs_pending: string | null;
+  unit_price: number | null;
+  currency: string | null;
+};
+
+export type Buyer = {
+  company: string;
+  tax_code: string;
+  contact: string;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postal: string;
+  phone: string;
+  email: string;
+};
+
+export type Shipper = { name: string; reg: string; addr: string; attn: string; tel: string; pl_tel: string; email: string };
+export type Bank = { bank: string; branch: string; addr: string; name: string; no: string; swift: string };
+/** 미리 등록한 계좌. 목록 순서 = 우선순위 (첫 번째가 새 서류 기본값). 부서·거래마다 다른 계좌를 쓸 수 있다 */
+export type BankAccount = Bank & { id: string; label: string };
+
+// price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
+export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean };
+export type AccessoryEntry = { qty: number; price: number | null; case_no: number; nw: number | null; gw: number | null };
+export type CaseEntry = { no: number; type: string };          // type = BOX_LIB id ('' = 선택 전)
+
+export type CiplDoc = {
+  dest_country: CountryCode | null;    // dest·pod를 고른 국가 (국가가 바뀌면 비움)
+  inv_no: string;
+  inv_date: string;                    // YYYY-MM-DD
+  pl_no: string;
+  pl_date: string;
+  incoterms: string;
+  payment: string;
+  notify: string;
+  pol: string;
+  dest: string;
+  pod: string;
+  vessel: string;
+  sailing: string;
+  origin: string;
+  manufacturer: string;                // 한 줄에 하나
+  marks: string;
+  addr_raw: string;
+  buyer: Buyer;
+  shipper: Shipper;
+  bank: Bank;
+  // 은행 정보를 어디서 가져왔는지: 등록 계좌 id / "manual" = 직접 입력 / null = 아직 고르지 않음(1순위 계좌로 채울 수 있음).
+  // 서류에는 bank에 복사된 값이 나간다 (계좌 목록이 나중에 바뀌어도 이 서류 값은 그대로)
+  bank_id: string | null;
+  // 저장한 문서를 불러왔을 때 그 문서에 있던 제품·부속물품 중 지금 수출 선택에 없는 것 (다시 선택하거나 "제외하고 계속" 전까지 저장 막음)
+  restore_missing: RestoreMissing[] | null;
+  no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
+  items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
+  accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
+  cases: CaseEntry[];
+};
+
+import type { DocData } from "./calc";
+
+export type RestoreMissing = { kind: "product" | "accessory"; id: string; name: string };
+
+export type Draft = {
+  id: string;
+  title: string;
+  country: CountryCode;
+  owner: string;
+  saved_at: string;
+  status?: "temp" | "saved";   // temp = 임시 저장(검증 없이), saved = 저장(누락 없음 + 확인 담당자). 예전 초안은 없음 → 임시 저장으로 본다
+  checked_by?: string;         // 저장 시 입력한 확인 담당자 이름
+  doc: CiplDoc;
+  product_codes: string[];
+  option_ids: string[];
+  item_names?: Record<string, string>;
+  // "저장"(확인자 입력)한 송장의 서류 값 그대로 (수량·금액·중량·품명). 제품 정보가 나중에 바뀌어도 이 값으로 엑셀·PDF를 만든다 (PR #14 리뷰)
+  snapshot?: DocData;   // 제품 code·부속물품 옵션 ID → 이름 (불러올 때 빠진 품목을 이름으로 알리기 위해)
+};
+
+export type LogEntry = { at: string; who: string; msg: string };
+
+/** 초안 목록은 따로 저장한다 (탭 두 개가 열려 있어도 서로 덮어쓰지 않게 매번 저장소에서 다시 읽고 고침) */
+export type CiplStore = {
+  doc: CiplDoc;
+  view: "CI" | "PL";
+  fold: { bank: boolean; shipper: boolean };
+  log: LogEntry[];
+};

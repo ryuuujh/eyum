@@ -1,0 +1,94 @@
+// 제품 관리 탭 통로에서 CI/PL에 쓸 값 읽기 (Claude, 11/30)
+// 제품: GET /api/products?selected=1 → 제품마다 GET /api/products/{code}?for=서류
+// 부속물품: GET /api/accessories?selected=1 (로컬 DB가 없으면 503 → 부속물품 없이 진행)
+// PR #11 리뷰 반영: 통화를 함께 읽고, HS는 확인된 값만 쓰며, 상세 조회에 실패한 제품은 빼지 않고 이름을 알린다.
+import type { SourceAccessory, SourceProduct } from "./types";
+
+type Field = { doc_key: string | null; field: string; raw: unknown; usable?: boolean; status_label?: string };
+type Packs = {
+  unit: { net_content: number | null; net_unit: string | null };
+  outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null };
+};
+type SharedProduct = { code: string; name_ko: string; fields: Field[]; packs: Packs };
+type SharedAccessory = { option_id: string; name_ko: string; option_name: string | null; fields: Field[] };
+
+const field_of = (fields: Field[], key: string) => fields.find((f) => f.doc_key === key || f.field === key);
+const pick = (fields: Field[], key: string) => field_of(fields, key)?.raw ?? null;
+const text = (v: unknown) => (v == null || v === "" ? null : String(v));
+const number = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+const digits = (v: unknown) => text(v)?.replace(/\D/g, "") || null;
+
+/** 확인됨(또는 해당 없음)인 HS만 서류에 쓴다. 값은 있는데 확인 전이면 상태 이름을 남긴다 */
+function hs_of(fields: Field[]) {
+  const out = { hs6: null as string | null, hsk10: null as string | null, hs_pending: null as string | null };
+  for (const key of ["hsk10", "hs6"] as const) {
+    const f = field_of(fields, key);
+    const v = digits(f?.raw);
+    if (!v) continue;
+    if (f?.usable) out[key] = v;
+    else out.hs_pending ??= f?.status_label || "확인 전";
+  }
+  if (out.hsk10 || out.hs6) out.hs_pending = null;
+  return out;
+}
+
+export function to_source_product(p: SharedProduct): SourceProduct {
+  return {
+    code: p.code, name_ko: p.name_ko,
+    name_en: text(pick(p.fields, "name_en")),
+    net_content: p.packs.unit.net_content, net_unit: p.packs.unit.net_unit,
+    ...hs_of(p.fields),
+    unit_price: number(pick(p.fields, "unit_price")),
+    currency: text(pick(p.fields, "currency"))?.toUpperCase() ?? null,
+    units_per_ctn: p.packs.outer.units_per_ctn, ctn_net_kg: p.packs.outer.net_kg, ctn_gross_kg: p.packs.outer.gross_kg,
+    ctn_size_cm: p.packs.outer.size_cm,
+  };
+}
+
+export function to_source_accessory(a: SharedAccessory): SourceAccessory {
+  return {
+    option_id: a.option_id, name_ko: a.name_ko, option_name: a.option_name ?? "",
+    name_en: text(pick(a.fields, "name_en")),
+    ...hs_of(a.fields),
+    unit_price: number(pick(a.fields, "unit_price")),
+    currency: text(pick(a.fields, "currency"))?.toUpperCase() ?? null,
+  };
+}
+
+export type SourceData = {
+  products: SourceProduct[];
+  failed_products: string[];          // 상세 조회에 실패한 제품 이름 (서류에서 빠지면 안 되므로 화면에서 알린다)
+  accessories: SourceAccessory[];
+  accessories_available: boolean;
+};
+
+export async function load_source(): Promise<SourceData> {
+  const list = await fetch("/api/products?selected=1", { cache: "no-store" });
+  if (!list.ok) throw new Error("제품 목록을 불러오지 못했습니다.");
+  const selected = (await list.json()) as { code: string; name_ko: string }[];
+  const details = await Promise.all(selected.map(async (p) => {
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(p.code)}?for=${encodeURIComponent("서류")}`, { cache: "no-store" });
+      return res.ok ? to_source_product((await res.json()) as SharedProduct) : p.name_ko;
+    } catch {
+      return p.name_ko;
+    }
+  }));
+
+  let accessories: SourceAccessory[] = [];
+  let accessories_available = false;
+  try {
+    const res = await fetch("/api/accessories?selected=1", { cache: "no-store" });
+    if (res.ok) {
+      accessories = ((await res.json()) as SharedAccessory[]).map(to_source_accessory);
+      accessories_available = true;
+    }
+  } catch {
+    // 부속물품 통로 없음 → 빈 목록
+  }
+  return {
+    products: details.filter((p): p is SourceProduct => typeof p !== "string"),
+    failed_products: details.filter((p): p is string => typeof p === "string"),
+    accessories, accessories_available,
+  };
+}
