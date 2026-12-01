@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
 import { build_checklist, classification_sources } from "./checklist";
 import { hs6_state_label } from "./hs6";
-import { animal_finding, classification, type Answers, type Applicability, type ReviewProduct, type Texts } from "./screening";
+import { animal_finding, classification, steam_answer, type Answers, type Applicability, type ReviewProduct, type Texts } from "./screening";
 import { review_questions, sfa_meat_fat_finding } from "./sfa_meat_fat";
 import { fr_comp_finding } from "./eu_composite";
 import styles from "./regulations.module.css";
@@ -25,7 +25,7 @@ export function ChecklistResult({ country, product, answers, texts, edit, restar
   const [filter, set_filter] = useState<Applicability | "전체">("전체");
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
-  const code = classification(product, answers.steam);
+  const code = classification(product, steam_answer(product, answers));
   const animal = animal_finding(product, answers);
   const tasks = rows.flatMap((row) => row.follow_ups ?? []);
   if (code.follow_up) tasks.unshift(code.follow_up);

@@ -25,12 +25,51 @@ function confirmed(field?: SharedField) {
   return field?.status === "confirmed" && field.usable;
 }
 
+// 제품 관리 ‘공장 증숙 여부’(구성품 칸 steamed). 확인됨 + 예/아니오만 확인값으로 쓴다.
+// 해당 없음은 질문을 생략하지만 ‘증숙하지 않음’이나 ‘떡이 아닌 구성품’으로 해석하지 않는다(제품 관리가 비떡에 붙이기도 하고, 사용자가 떡에 직접 지정하기도 한다).
+// 같은 이름의 구성품이 여럿이라 응답만으로 값의 주인을 가를 수 없으면(ambiguous) 이름·배열 순서로 붙이지 않는다.
+// 확인 필요·미확인·보류·필드 없음은 확인값이 아니며, 기존 흐름이 증숙 여부를 필요로 할 때만 묻는다.
+// 이 값은 가공 상태 확인에만 쓴다(HS 8자리 후보 목록·CN 코드·서류 필수 여부를 정하지 않는다).
+export type SteamState =
+  | { kind: "confirmed"; value: "yes" | "no"; field: SharedField }
+  | { kind: "not_applicable"; field: SharedField }
+  | { kind: "pending"; field: SharedField }
+  | { kind: "ambiguous"; fields: SharedField[]; count: number }
+  | { kind: "absent" };
+
+export function read_steamed(field?: SharedField): SteamState {
+  if (!field) return { kind: "absent" };
+  if (field.status === "not_applicable") return { kind: "not_applicable", field };
+  const value = field.value ?? (typeof field.raw === "string" ? field.raw : null);
+  if (confirmed(field) && (value === "예" || value === "아니오")) return { kind: "confirmed", value: value === "예" ? "yes" : "no", field };
+  return { kind: "pending", field };
+}
+
+export function steam_label(state: SteamState) {
+  if (state.kind === "confirmed") return `${state.value === "yes" ? "예(증숙함)" : "아니오(증숙하지 않음)"} · 확인됨`;
+  if (state.kind === "not_applicable") return "해당 없음 · 제품 관리 기록(미증숙·떡 여부로 해석하지 않음)";
+  if (state.kind === "ambiguous") return `같은 이름 구성품 ${state.count}개 · 기록 ${state.fields.length}건의 주인을 응답만으로 구별할 수 없음(확인값으로 쓰지 않음)`;
+  if (state.kind === "pending") return [state.field.value, field_note(state.field)].filter(Boolean).join(" · ");
+  return "제품 관리 응답에 없음";
+}
+
 export function read_product(product: ProductInput) {
   const field = (key: string) => product.fields.find((item) => item.key === key);
   const hs = read_hs6(product.fields);
 
   // 제품 API는 구성품 칸을 이름으로 묶고 components[]와 같은 순서로 준다.
   const occurrences = new Map<string, number>();
+  // 증숙 칸은 떡 구성품에만 있어 같은 이름 구성품 사이에서 순서가 맞지 않을 수 있다.
+  // 같은 이름 구성품의 기록이 수·상태·값까지 모두 같을 때만 그대로 쓰고, 그 밖에는 주인을 구별할 수 없는 것으로 본다.
+  const name_count = (name: string) => product.components.filter((item) => item.name === name).length;
+  const read_part_steamed = (name: string, by_order?: SharedField): SteamState => {
+    const count = name_count(name);
+    if (count < 2) return read_steamed(by_order);
+    const fields = product.fields.filter((item) => item.scope === "component" && item.component === name && item.field === "steamed");
+    if (!fields.length) return { kind: "absent" };
+    const same = fields.length === count && fields.every((item) => item.status === fields[0].status && item.value === fields[0].value && item.usable === fields[0].usable);
+    return same ? read_steamed(fields[0]) : { kind: "ambiguous", fields, count };
+  };
   const parts = product.components.map((part, index) => {
     const occurrence = occurrences.get(part.name) ?? 0;
     occurrences.set(part.name, occurrence + 1);
@@ -43,15 +82,19 @@ export function read_product(product: ProductInput) {
     return {
       name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
+      steamed: read_part_steamed(part.name, component_field("steamed")),
     };
   });
+  // 시연용 가공 상태 후보는 가상 테스트 떡볶이에 확인된 HS 190190이 있을 때만 보여준다.
+  const process_example = product.code === "demo-tteokbokki" && hs.code === "190190"
+    && parts.some((part) => part.name === "조랭이떡");
+  // 기존 흐름에서 증숙 여부가 필요한 구성품(시연 가공 상태 후보의 조랭이떡)
+  const steam_part = process_example ? parts.find((part) => part.name === "조랭이떡") ?? null : null;
 
   return {
     code: product.code, name: product.name_ko, hs, hs6: hs.code, parts,
     storage: field("product.storage_condition"), made_in: field("product.finished_country"),
-    // 시연용 가공 상태 후보는 가상 테스트 떡볶이에 확인된 HS 190190이 있을 때만 보여준다.
-    process_example: product.code === "demo-tteokbokki" && hs.code === "190190"
-      && parts.some((part) => part.name === "조랭이떡"),
+    process_example, steam_part,
   };
 }
 
@@ -67,12 +110,27 @@ const ingredient_options: Option[] = [
   { value: "unknown", label: "공급처에 확인할게요" },
 ];
 
+// 증숙 여부: 제품 관리 확인값(예/아니오)이 있으면 그 값, 해당 없음이면 답 없음, 그 밖에는 이번 검토 답.
+export function steam_answer(product: ReviewProduct, answers: Answers): Answer | undefined {
+  const state = product.steam_part?.steamed;
+  if (!state) return undefined;
+  if (state.kind === "confirmed") return state.value;
+  if (state.kind === "not_applicable" || state.kind === "ambiguous") return undefined;
+  return answers.steam;
+}
+
+export function steam_question_needed(product: ReviewProduct) {
+  const kind = product.steam_part?.steamed.kind;
+  return !!kind && kind !== "confirmed" && kind !== "not_applicable" && kind !== "ambiguous";
+}
+
 export function product_questions(product: ReviewProduct): Question[] {
   const questions: Question[] = [];
-  if (product.process_example) {
+  if (steam_question_needed(product)) {
+    const record = product.steam_part!.steamed;
     questions.push({
       id: "steam", label: "떡의 제조공정", title: "조랭이떡은 공장에서 한 번 찐 떡인가요?",
-      help: "증숙은 제조 중 증기로 찌는 공정이에요. 이 답은 시연용 가공 상태 후보에 반영됩니다.",
+      help: `증숙은 제조 중 증기로 찌는 공정이에요. 제품 관리 기록은 ‘${steam_label(record)}’입니다. 이 답은 시연용 가공 상태 후보에만 반영됩니다.`,
       options: [
         { value: "yes", label: "증숙했어요" },
         { value: "no", label: "증숙하지 않았어요" },
@@ -110,10 +168,27 @@ export function classification(product: ReviewProduct, steam?: Answer): {
       follow_up: { owner: "수출 담당자·현지 수입자", action: `HS ${product.hs6}에 대응하는 현지 품목코드를 확인하세요.` },
     };
   }
+  const record = product.steam_part?.steamed;
+  const reason = "테스트 떡볶이의 가공 상태를 비교하는 시연 예시입니다. 현지 신고코드는 공식 품목 분류에서 확인하세요.";
+  if (record?.kind === "not_applicable") {
+    return {
+      title: "시연 후보 2개 · 제품 관리 증숙 여부 ‘해당 없음’",
+      reason: `${reason} 제품 관리에 조랭이떡의 공장 증숙 여부가 ‘해당 없음’으로 기록돼 있어 후보를 줄이지 않았습니다(미증숙이나 떡이 아닌 구성품으로 해석하지 않음).`,
+      follow_up: { owner: "제품 담당자", action: "제품 관리에서 조랭이떡의 공장 증숙 여부가 ‘해당 없음’인 이유를 확인하고, 가공 상태 확인에 필요하면 예/아니오로 확인하세요." },
+    };
+  }
+  if (record?.kind === "ambiguous") {
+    return {
+      title: "시연 후보 2개 · 같은 이름 구성품의 증숙 기록 구별 필요",
+      reason: `${reason} ‘조랭이떡’ 구성품이 ${record.count}개라 제품 관리 증숙 기록 ${record.fields.length}건이 어느 구성품의 것인지 응답만으로 구별할 수 없어, 이름이나 순서로 확인값을 붙이지 않았습니다.`,
+      follow_up: { owner: "제품 담당자", action: `제품 관리에서 같은 이름의 ‘조랭이떡’ 구성품 ${record.count}개 각각의 공장 증숙 여부가 어느 구성품의 기록인지 확인하세요(구성품 이름을 구별하면 다시 반영돼요).` },
+    };
+  }
   const kept = steam === "yes" ? "증숙한 떡" : steam === "no" ? "증숙하지 않은 떡" : null;
+  const from_record = record?.kind === "confirmed" && record.value === steam;
   return {
-    title: kept ? `시연 후보 1개 · ${kept}` : "시연 후보 2개 · 증숙 여부 확인 필요",
-    reason: "테스트 떡볶이의 가공 상태를 비교하는 시연 예시입니다. 현지 신고코드는 공식 품목 분류에서 확인하세요.",
+    title: kept ? `시연 후보 1개 · ${kept}${from_record ? " (제품 관리 확인값)" : ""}` : "시연 후보 2개 · 증숙 여부 확인 필요",
+    reason: from_record ? `${reason} 증숙 여부는 제품 관리의 조랭이떡 ‘공장 증숙 여부’ 확인값(${steam_label(record)})을 썼습니다.` : reason,
     follow_up: kept ? undefined : { owner: "제조사", action: "조랭이떡 제조공정표에서 증숙 단계를 확인하세요." },
   };
 }

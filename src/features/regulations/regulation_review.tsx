@@ -9,7 +9,7 @@ import { ChecklistResult, DemoTag } from "./checklist_result";
 import { hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, read_product,
+  animal_finding, classification, field_note, read_product, steam_answer, steam_label, steam_question_needed,
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
 import {
@@ -45,6 +45,7 @@ function ProductFacts({ product, answers, href, country }: {
   product: ReviewProduct; answers: Answers; href: string; country: Country;
 }) {
   const answer_labels: Record<string, string> = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
+  const steam_reply_labels: Record<string, string> = { yes: "증숙했어요", no: "증숙하지 않았어요", unknown: "제조사에 확인할 예정" };
   const meat_fat_labels: Record<string, string> = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
   const small_labels: Record<string, string> = { yes: "SFA 소량 함유 사례 해당", no: "소량 함유 사례 아님", unknown: "소량 함유 사례 여부 판단 전" };
   const small = country.code === "sg" ? answers[small_amount_question_id] : undefined;
@@ -62,6 +63,9 @@ function ProductFacts({ product, answers, href, country }: {
         <strong>{part.name}</strong> <span>{part.amount} {part.unit} × {part.quantity}</span>
         <p>원재료 · {recorded(part.ingredients) || "미확인"}</p>
         <p>동물성 원료 · {recorded(part.animal_field) || "미확인"}</p>
+        {(part.steamed.kind !== "absent" || part === product.steam_part) && <p data-steamed={part.steamed.kind}>공장 증숙 여부 · {steam_label(part.steamed)}</p>}
+        {part === product.steam_part && steam_question_needed(product) && answers.steam &&
+          <p>이번 검토 답변(증숙) · {steam_reply_labels[answers.steam]}</p>}
         {reply && <p>이번 검토 답변 · {answer_labels[reply]}</p>}
         {meat_fat && (part.animal ?? reply) === "yes" && <p>이번 검토 답변(SFA) · {meat_fat_labels[meat_fat]}</p>}
       </li>;
@@ -109,7 +113,9 @@ function ReviewStages({ country, product, restart }: { country: Country; product
   const index_now = Math.min(index, Math.max(questions.length - 1, 0));
   const question = questions[index_now];
   const answer = question && answers[question.id];
-  const code = classification(product, answers.steam);
+  // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
+  const steam = steam_answer(product, answers);
+  const code = classification(product, steam);
   const animal = animal_finding(product, answers);
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
   const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
@@ -153,7 +159,9 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             {country.code === "sg" && <SgHsCandidates hs6={product.hs6} />}
             {product.process_example ? <>
               <h3>{country.name} · 가공 상태별 후보 <DemoTag /></h3>
-              <Candidates reply={answers.steam} />
+              <Candidates reply={steam} />
+              {product.steam_part && product.steam_part.steamed.kind !== "absent" && <p data-steam-record>제품 관리 · 조랭이떡 공장 증숙 여부 · {steam_label(product.steam_part.steamed)}</p>}
+              <p>{code.title}</p>
               <p>{code.reason}</p>
             </> : product.hs6 ? (country.code === "sg" ? null : <>
               <h3>현지 품목 분류 확인 필요</h3>
