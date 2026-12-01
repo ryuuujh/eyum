@@ -117,7 +117,8 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
     const m = e?.current?.match(/\d\s*(g|mL)\b/);
     return m ? (m[1] as 'g' | 'mL') : null;
   };
-  const nutrition_ok = (name: string) => !!basis && (known_unit(name) ?? basis.unit) === basis.unit;
+  // 단위(g · mL)를 이미 정한 구성품일 때만, 자료 기준과 같으면 넣는다. 새 구성품이거나 양을 아직 안 적었으면 단위를 모르니 넣지 않는다 (12/1 리뷰 반영)
+  const nutrition_ok = (name: string) => !!basis && known_unit(name) === basis.unit;
   const by_key = (k: string) => catalog.find((c) => c.key === k);
   const product_entry = (field: string) => catalog.find((c) => c.key.startsWith('product:') && c.key.endsWith(`:${field}`));
   const add_comp = (name: string, key: string, value: string, evidence: string) => {
