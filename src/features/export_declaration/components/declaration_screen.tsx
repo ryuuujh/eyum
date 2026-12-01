@@ -7,7 +7,7 @@ import { accessory_lines, cipl_blockers, product_lines } from "@/features/export
 import { load_source, type SourceData } from "@/features/export_documents/source";
 import { STORE_KEY, load_store } from "@/features/export_documents/storage";
 import type { CiplStore, CountryCode } from "@/features/export_documents/types";
-import { build_declaration, lane_fields, price_text, type Cell, type Field, type Section } from "../rules";
+import { build_declaration, cipl_written, lane_fields, price_text, type Cell, type Field, type Section } from "../rules";
 import s from "../declaration.module.css";
 
 type Tab = "c1" | "c2" | "lan" | "att";
@@ -59,18 +59,39 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   const [toast, set_toast] = useState<{ text: string; fail: boolean } | null>(null);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const reload_source = () => {
-    set_source(null);
-    set_source_error("");
-    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
+  // 마지막으로 보낸 제품 정보 요청만 반영한다 (빠르게 여러 번 다시 읽을 때 늦게 온 예전 응답이 덮어쓰지 않게)
+  const source_req = useRef(0);
+  const fetch_source = (quiet: boolean) => {
+    const id = ++source_req.current;
+    if (!quiet) { set_source(null); set_source_error(""); }
+    load_source()
+      .then((v) => { if (id === source_req.current) { set_source(v); set_source_error(""); } })
+      .catch((e: unknown) => { if (id === source_req.current) set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."); });
   };
+  const reload_source = () => fetch_source(false);
   useEffect(() => {
-    queueMicrotask(() => { set_store(load_store()); set_ui(load_ui()); });
-    load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."));
-    // CI/PL 탭에서 고치면 바로 다시 읽는다 (이 탭은 읽기만 하므로 덮어쓸 걱정이 없음)
-    const on_storage = (e: StorageEvent) => { if (e.key === STORE_KEY) set_store(load_store()); };
+    queueMicrotask(() => { set_store(load_store()); set_ui(load_ui()); fetch_source(true); });
+    // CI/PL 탭에서 고치면 CI/PL 값과 제품 정보(입수·중량·HS)를 함께 다시 읽는다.
+    // 수량 = 박스 수 × 제품 관리 입수라서, CI/PL만 다시 읽으면 입수가 바뀐 것이 수량·금액에 반영되지 않는다 (이 탭은 읽기만 하므로 덮어쓸 걱정이 없음)
+    const on_storage = (e: StorageEvent) => {
+      if (e.key !== STORE_KEY) return;
+      set_store(load_store());
+      fetch_source(true);
+    };
+    // 제품 관리는 서버에 저장돼 저장소 알림이 오지 않으므로, 이 탭으로 돌아올 때마다 다시 읽는다
+    const on_visible = () => {
+      if (document.visibilityState !== "visible") return;
+      set_store(load_store());
+      fetch_source(true);
+    };
     window.addEventListener("storage", on_storage);
-    return () => window.removeEventListener("storage", on_storage);
+    document.addEventListener("visibilitychange", on_visible);
+    window.addEventListener("focus", on_visible);
+    return () => {
+      window.removeEventListener("storage", on_storage);
+      document.removeEventListener("visibilitychange", on_visible);
+      window.removeEventListener("focus", on_visible);
+    };
   }, []);
   useEffect(() => {
     if (!ui) return;
@@ -107,6 +128,19 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
           <div className={s.row} style={{ marginTop: 8 }}>
             <Link className={s.btn} href={`/export_declaration?country=${doc.dest_country}`}>{name[doc.dest_country]} 수출신고서 보기</Link>
             <Link className={s.btn} href={cipl_href_for(country)}>{name[country]} 기준으로 CI/PL 작성하기</Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
+  // CI/PL을 아직 작성하지 않았으면 기본값(오늘 날짜 송장번호 등)이 들어 있을 뿐이므로 어떤 값도 복사값으로 주지 않는다
+  if (!cipl_written(doc)) {
+    return (
+      <section className={s.card}>
+        <div className={s.alert} role="alert">
+          <b>CI/PL 먼저 작성하세요.</b> 수출신고서의 송장번호·금액·수량·중량은 모두 CI/PL 값으로 채워요. 아직 이 나라 CI/PL에 제품 박스 수나 부속물품 수량이 없어요.
+          <div className={s.row} style={{ marginTop: 8 }}>
+            <Link className={s.btn} href={cipl_href_for(country)}>CI/PL 작성하기</Link>
           </div>
         </div>
       </section>

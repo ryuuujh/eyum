@@ -127,3 +127,15 @@
 - 후속 (재검토)
   - 관찰한 결과: "Irrevocable L/C at sight" → [LS], "Usance L/C 90 days after B/L date" → 직접 선택(기한부라 LS 아님)·신용장번호 입력 안내, "Irrevocable L/C" → 직접 선택. 부속물품 란 수출물품명 "관세율표 품명"·거래품명 CATALOG. CI/PL 프랑스 기준 저장값으로 싱가포르 수출신고서 열기 → 안내만, 표 0개. CI/PL 저장값의 국가가 비어 있을 때 ?view=PL로 열기 → Packing List 미리보기가 열리고 그 위치. 정상 입력 재확인([11]/[TT]/[KRPUS]/10.90KG/5). CI/PL 저장 막힘·다른 탭 안내·수출신고서가 최신 값 읽기 재확인
   - `npm run lint`·`typecheck`·`build` 통과, 콘솔에 일부러 만든 503 외 오류 없음
+
+## 2026-12-01 / 수출신고서 탭 2차 리뷰 반영 (PR 13)
+
+- 확인할 동작: 리뷰 4건이 기대대로 바뀌고 린트·타입 검사 통과
+- 수행 방법: `npm run dev` 후 Playwright에서 제품·부속물품 API를 가상 값으로 바꾸고 CI/PL 저장값에 가상 송장 값을 넣어 확인. 규칙 함수는 tsx로 직접 호출
+- 관찰한 결과
+  1. 2박스·입수 12 → 모델규격 24 PK·48.00. 입수 24로 바꾸고 CI/PL 저장 알림(송장번호 변경) → 48 PK·96.00, 송장번호도 새 값. 입수 36으로 바꾸고 창 포커스 → 72 PK·144.00
+  2. CI/PL 저장값 없음 → "CI/PL 먼저 작성하세요" 안내만. 국가만 있고 수량 없는 저장값 → 같은 안내, 복사 버튼 0개, 기본 송장번호 표시 없음
+  3. 6단위 190590만 확인된 제품 2개 → 2란, 10단위 같은 제품 2개 → 1란
+  4. "L/C 일람 후 3개월 지급"·"신용장 일람 후 90일"·"L/C 90 days after sight"·"Usance L/C"·"L/C"·"L/C sight" → 직접 선택. "L/C at sight"·"Irrevocable L/C at sight"·"일람출급 L/C" → LS. T/T 문구 → TT
+  - `npm run typecheck` 통과, `eslint src/features/export_declaration` 오류 0, 브라우저 콘솔 오류 없음
+- 미검증: `npm run build`, 실제 DB·제품 관리 탭에서 직접 입수 변경, 3·4번의 화면 확인(규칙 함수로만 확인), 유니패스 붙여 넣기

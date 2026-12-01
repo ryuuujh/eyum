@@ -38,19 +38,24 @@ export function trade_type(total: number) {
   return total > 0 ? code("11", "일반형태 수출", `CI 금액 USD ${n2(total)}`) : code("92", "무상견품", "CI 금액 0 (무상 샘플)");
 }
 
+// 일람출급이라고 분명히 적은 문구만 LS로 본다 ("일람" 한 단어만으로는 판단하지 않음: "일람 후 3개월 지급"은 기한부)
+const SIGHT = /\bat\s+sight\b|\bsight\s+(L\s*\/\s*C|credit)\b|일람\s*출급|일람불/i;
+// 기한부 신호: usance·deferred·acceptance, "after sight", 기간(○○ days·months·일·개월), "일람 후", "후 지급", 기한부
+const USANCE = /usance|deferred|acceptance|after\s+(sight|b\s*\/\s*l|shipment|invoice)|\d+\s*(days?|months?|weeks?)\b|\d+\s*(일|개월|달|주)|기한부|일람\s*후|후\s*지급|\bD\s*\/\s*[AP]\b/i;
+
 /**
- * 결제방법: 금액 0 → GN, T/T 문구 → TT, 일람출급 L/C("at sight") → LS.
- * 기한부(usance·○○ days) L/C나 일람·기한부를 알 수 없는 L/C, T/T·L/C가 둘 다 있거나 둘 다 없으면 추측하지 않는다
+ * 결제방법: 금액 0 → GN, T/T 문구 → TT, 일람출급 L/C("at sight", "일람출급") → LS.
+ * 기한부(usance·after sight·○○ days·○개월 후 지급) L/C나 일람·기한부를 알 수 없는 L/C, T/T·L/C가 둘 다 있거나 둘 다 없으면 추측하지 않고 직접 선택
  */
 export function pay_method(total: number, payment: string): Cell {
   if (total === 0) return code("GN", "무상거래", "CI 금액 0");
-  const lc = /\bL\s*\/\s*C\b|letter\s+of\s+credit/i.test(payment);
+  const lc = /\bL\s*\/\s*C\b|letter\s+of\s+credit|신용장/i.test(payment);
   const tt = /\bT\s*\/\s*T\b|telegraphic|wire\s+transfer|remittance|송금/i.test(payment);
   const why = `CI 결제조건 "${payment || "-"}"`;
   if (tt && !lc) return code("TT", "단순송금방식", why);
   if (lc && !tt) {
-    const sight = /\bat\s+sight\b|\bsight\b|일람/i.test(payment);
-    const usance = /usance|\d+\s*days?|기한부/i.test(payment);
+    const sight = SIGHT.test(payment);
+    const usance = USANCE.test(payment);
     if (sight && !usance) return code("LS", "일람출급 L/C", why);
     return unipass("목록에서 직접 선택", `${why}이 ${usance ? "기한부 L/C라 LS(일람출급)가 아니에요" : "일람출급인지 기한부인지 알 수 없어요"}`);
   }
@@ -67,6 +72,14 @@ export const incoterm_of = (doc: CiplDoc) => {
   return INCOTERMS.includes(t) ? t : "";
 };
 
+/**
+ * CI/PL을 실제로 작성했는지: 국가를 정했고 제품 박스 수나 부속물품 수량을 하나 이상 넣었을 때.
+ * 저장값이 없으면 CI/PL 기본값(오늘 날짜 송장번호·FOB·T/T 등)이 들어 있으므로 신고서 값으로 쓰지 않는다
+ */
+export const cipl_written = (doc: CiplDoc) =>
+  doc.dest_country !== null &&
+  (Object.values(doc.items).some((e) => Number(e?.ctn) > 0) || Object.values(doc.accessories).some((e) => Number(e?.qty) > 0));
+
 // ---------- 란 ----------
 export type LaneRow = { desc: string; en: boolean; qty: number; unit: string; price: number; amt: number };
 export type Lane = {
@@ -79,11 +92,14 @@ export type Lane = {
   amt: number;
 };
 
-/** 제품·부속물품을 HS(확인된 값)로 묶는다. 확인된 HS가 없는 품목은 따로 한 란 (명세 3장) */
+/**
+ * 제품·부속물품을 확인된 HS 10단위로 묶는다 (명세 3장).
+ * 확인된 HS가 없거나 6단위까지만 확인된 품목은 10단위가 서로 다를 수 있으므로 합치지 않고 품목마다 따로 한 란
+ */
 export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] {
   const lanes: Lane[] = [];
   const add = (key: string, hs: string, hs_note: string, food: boolean, row: LaneRow, nw: number, boxes: number) => {
-    let lane = key ? lanes.find((l) => l.food === food && l.hs === key) : undefined;
+    let lane = key.length === 10 ? lanes.find((l) => l.food === food && l.hs === key) : undefined;
     if (!lane) { lane = { hs, hs_note, food, rows: [], nw: 0, boxes: 0, amt: 0 }; lanes.push(lane); }
     lane.rows.push(row);
     lane.nw = Math.round((lane.nw + nw) * 100) / 100;
@@ -134,7 +150,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
   if (inco && !fob) gaps.c2.push("운임·보험료 (FOB가 아님)");
   const payment = pay_method(total, doc.payment);
   // 신용장번호: L/C 결제면 (일람·기한부 상관없이) 번호 입력 안내
-  const lc = total > 0 && /\bL\s*\/\s*C\b|letter\s+of\s+credit/i.test(doc.payment);
+  const lc = total > 0 && /\bL\s*\/\s*C\b|letter\s+of\s+credit|신용장/i.test(doc.payment);
 
   const common1: Section[] = [
     { title: "", fields: [
@@ -173,7 +189,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
       { label: "신고구분", req: true, cell: code("H", "일반 P/L신고 (Paperless)", "고정값") },
       { label: "거래구분", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : trade_type(total), help: "CI 합계 금액이 0보다 크면 11, 0이면 92" },
       { label: "수출종류", req: true, cell: code("A", "일반수출", "고정값") },
-      { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T면 TT, L/C 문구가 있으면 LS, 금액 0이면 GN" },
+      { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T면 TT, 일람출급(at sight) L/C면 LS, 금액 0이면 GN. 기한부이거나 불명확한 L/C는 직접 선택" },
       { label: "목적국", req: true, cell: code(cc, cname, "공통 수출국") },
       { label: "적재항", req: true, cell: port ? code(port.code, port.name_ko, `CI Port of Loading "${doc.pol}"`) : fix("적재항 코드 확인 필요", doc.pol || "(비어 있음)") },
       { label: "운송수단", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("40", "항공기", "적재항 인천공항") : code("10", "선박", `적재항 ${port.name_ko}`), help: "인천공항이면 40 항공기, 목록에 있는 그 외 항구면 10 선박" },
