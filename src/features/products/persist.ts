@@ -8,8 +8,22 @@ import * as S from './sample';
 export async function persist(r: SaveRows, product_id: string) {
   const client = write_db();
   if (!client) { save_to_sample(r, product_id); return; }
-  const { error } = await client.rpc('save_product', { payload: r });
+  // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
+  const payload = (await has_steamed_column(client)) ? r : {
+    ...r,
+    components: r.components.map(({ steamed: _s, ...c }) => c),
+    statuses: r.statuses.filter((x) => x.field_key !== 'steamed'),
+  };
+  const { error } = await client.rpc('save_product', { payload });
   if (error) throw error;
+}
+
+let steamed_column: boolean | null = null;
+async function has_steamed_column(client: NonNullable<ReturnType<typeof write_db>>): Promise<boolean> {
+  if (steamed_column) return true;
+  const { error } = await client.from('components').select('steamed').limit(1);
+  steamed_column = !error;
+  return steamed_column;
 }
 
 function replace<T>(arr: T[], keep: (x: T) => boolean, add: T[]) {

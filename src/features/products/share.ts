@@ -70,6 +70,9 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
   const comp_by_id = new Map(d.components.map((pc) => [pc.component.id, pc.component]));
   const export_keys = new Set(EXPORT_FIELDS.map((f) => f.key));
 
+  const food_type_status = new Map<string, string>();
+  for (const sec of view.info) for (const t of sec.items) { const [e, id, fld] = t.key.split(':'); if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status); }
+
   const fields: SharedField[] = [];
   for (const sec of view.info) {
     for (const t of sec.items) {
@@ -99,6 +102,8 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     for (const pc of d.components) {
       const c = pc.component;
       if (!c.food_type_kr?.trim() || is_rice_cake(c.food_type_kr)) continue;
+      // 식품유형이 확인됨일 때만 '떡이 아니다'라고 말할 수 있다 (보류 · 확인 필요 · 미확인이면 넘기지 않음)
+      if (food_type_status.get(c.id) !== 'confirmed') continue;
       fields.push({
         key: `component.${c.name}.steamed`, scope: 'component', component: c.name, field: 'steamed', doc_key: null,
         label: steamed_def.label, value: '해당 없음', raw: null, status: 'not_applicable', status_label: STATUS_LABEL.not_applicable,

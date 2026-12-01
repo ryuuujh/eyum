@@ -11,7 +11,7 @@ import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cak
 import { calc_nutrition } from '@/features/products/nutrition';
 import { save_product } from '@/features/products/save';
 import { apply_change } from '@/features/products/apply_changes';
-import type { Change } from '@/features/products/import_request';
+import type { Change } from '@/features/products/change';
 import { ReadMaterialsModal } from './read_flow';
 import { useFormDraft } from './use_form_draft';
 
@@ -228,7 +228,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
       {saved_draft.draft && (
         <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
           <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
-          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF(d.form); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
+          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF({ ...d.form, comps: d.form.comps.map((c) => ({ ...c, steamed: c.steamed || '미확인' })) }); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
           <button type="button" className={cx(ui.btnSmallSecondary)} onClick={saved_draft.discard}>지우고 새로 쓰기</button>
         </div>
       )}
@@ -306,12 +306,13 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                 )}
                 <div className={cx(G2)}>
                   <Row label="구성품 이름"><input className={cx(c.name.trim() ? input : `${bare} ${TONE.empty}`)} value={c.name} placeholder="예: 조랭이떡" onChange={(e) => set_c(i, { name: e.target.value })} /></Row>
-                  <Row label="한 봉 양 · 봉 수">
-                    <div className={cx("flex items-center gap-2")}>
-                      <input className={cx(`${(c.amount.trim() ? input : `${bare} ${TONE.empty}`).replace('w-full ', '')} min-w-0 flex-1`)} inputMode="decimal" value={c.amount} aria-label="한 봉 양" onChange={(e) => set_c(i, { amount: e.target.value })} />
-                      <select className={cx(unit_sel)} value={c.unit} onChange={(e) => set_c(i, { unit: e.target.value as 'g' | 'mL' })}><option>g</option><option>mL</option></select>
-                      <span className={cx("text-slate-400")}>×</span>
-                      <input className={cx(`${input.replace('w-full ', '')} w-16 flex-none`)} inputMode="numeric" value={c.quantity} aria-label="봉 수" onChange={(e) => set_c(i, { quantity: e.target.value })} />
+                  <Row label="개당 양 · 개수">
+                    <div className={cx(`flex w-full items-center gap-1 rounded-md border bg-white px-3 py-1.5 text-sm focus-within:border-primary focus-within:ring-1 focus-within:ring-primary ${c.amount.trim() ? 'border-slate-300' : 'border-amber-300 bg-amber-50'}`)}>
+                      <input className={cx("min-w-0 flex-1 bg-transparent py-0.5 outline-none")} inputMode="decimal" value={c.amount} aria-label="개당 양" onChange={(e) => set_c(i, { amount: e.target.value })} />
+                      <select className={cx("flex-none bg-transparent py-0.5 text-slate-600 outline-none")} aria-label="단위" value={c.unit} onChange={(e) => set_c(i, { unit: e.target.value as 'g' | 'mL' })}><option>g</option><option>mL</option></select>
+                      <span className={cx("flex-none px-1 text-slate-400")}>×</span>
+                      <input className={cx("w-10 flex-none bg-transparent py-0.5 text-right outline-none")} inputMode="numeric" value={c.quantity} aria-label="개수" onChange={(e) => set_c(i, { quantity: e.target.value })} />
+                      <span className={cx("flex-none text-slate-500")}>개</span>
                     </div>
                   </Row>
                   <Row label="식품유형" tag={tag('food_type_kr', c.food_type_kr)}><input className={cx(ct('food_type_kr', c.food_type_kr))} value={c.food_type_kr} placeholder="예: 떡류" onChange={(e) => set_c(i, { food_type_kr: e.target.value })} /></Row>
