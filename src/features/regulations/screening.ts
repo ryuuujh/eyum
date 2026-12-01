@@ -48,7 +48,12 @@ export function read_steamed(field?: SharedField): SteamState {
 export function steam_label(state: SteamState) {
   if (state.kind === "confirmed") return `${state.value === "yes" ? "예(증숙함)" : "아니오(증숙하지 않음)"} · 확인됨`;
   if (state.kind === "not_applicable") return "해당 없음 · 제품 관리 기록(미증숙·떡 여부로 해석하지 않음)";
-  if (state.kind === "ambiguous") return `같은 이름 구성품 ${state.count}개 · 기록 ${state.fields.length}건의 주인을 응답만으로 구별할 수 없음(확인값으로 쓰지 않음)`;
+  if (state.kind === "ambiguous") {
+    if (!state.fields.length) return `같은 이름 구성품 ${state.count}개 · 증숙 기록 없음 · 어느 구성품의 답인지 구별할 수 없어 공통 질문을 하지 않음`;
+    // 기록 내용은 보이되 어느 구성품의 것인지는 붙이지 않는다. 응답 순서와 무관하게 글자 순으로 정렬한다.
+    const records = state.fields.map((item) => [item.value, field_note(item)].filter(Boolean).join(" · ")).sort();
+    return `같은 이름 구성품 ${state.count}개 · 기록 ${state.fields.length}건(${records.join(" / ")})의 주인을 응답만으로 구별할 수 없음(확인값으로 쓰지 않음)`;
+  }
   if (state.kind === "pending") return [state.field.value, field_note(state.field)].filter(Boolean).join(" · ");
   return "제품 관리 응답에 없음";
 }
@@ -60,15 +65,17 @@ export function read_product(product: ProductInput) {
   // 제품 API는 구성품 칸을 이름으로 묶고 components[]와 같은 순서로 준다.
   const occurrences = new Map<string, number>();
   // 증숙 칸은 떡 구성품에만 있어 같은 이름 구성품 사이에서 순서가 맞지 않을 수 있다.
-  // 같은 이름 구성품의 기록이 수·상태·값까지 모두 같을 때만 그대로 쓰고, 그 밖에는 주인을 구별할 수 없는 것으로 본다.
+  // 같은 이름 구성품은 기록이 구성품 수만큼 있고 모두 ‘확인됨 + 같은 예/아니오’이거나 모두 ‘해당 없음’일 때만 그대로 쓴다(주인과 무관).
+  // 그 밖(기록 없음·미확인·보류·확인 필요·값이 다름)은 주인을 구별할 수 없는 것으로 보고, 공통 증숙 질문도 만들지 않는다.
   const name_count = (name: string) => product.components.filter((item) => item.name === name).length;
   const read_part_steamed = (name: string, by_order?: SharedField): SteamState => {
     const count = name_count(name);
     if (count < 2) return read_steamed(by_order);
     const fields = product.fields.filter((item) => item.scope === "component" && item.component === name && item.field === "steamed");
-    if (!fields.length) return { kind: "absent" };
-    const same = fields.length === count && fields.every((item) => item.status === fields[0].status && item.value === fields[0].value && item.usable === fields[0].usable);
-    return same ? read_steamed(fields[0]) : { kind: "ambiguous", fields, count };
+    const states = fields.map((item) => read_steamed(item));
+    const all_confirmed = states.every((item) => item.kind === "confirmed") && new Set(states.map((item) => item.kind === "confirmed" ? item.value : "")).size === 1;
+    const all_na = states.every((item) => item.kind === "not_applicable");
+    return fields.length === count && (all_confirmed || all_na) ? states[0] : { kind: "ambiguous", fields, count };
   };
   const parts = product.components.map((part, index) => {
     const occurrence = occurrences.get(part.name) ?? 0;
@@ -180,8 +187,12 @@ export function classification(product: ReviewProduct, steam?: Answer): {
   if (record?.kind === "ambiguous") {
     return {
       title: "시연 후보 2개 · 같은 이름 구성품의 증숙 기록 구별 필요",
-      reason: `${reason} ‘조랭이떡’ 구성품이 ${record.count}개라 제품 관리 증숙 기록 ${record.fields.length}건이 어느 구성품의 것인지 응답만으로 구별할 수 없어, 이름이나 순서로 확인값을 붙이지 않았습니다.`,
-      follow_up: { owner: "제품 담당자", action: `제품 관리에서 같은 이름의 ‘조랭이떡’ 구성품 ${record.count}개 각각의 공장 증숙 여부가 어느 구성품의 기록인지 확인하세요(구성품 이름을 구별하면 다시 반영돼요).` },
+      reason: record.fields.length
+        ? `${reason} ‘조랭이떡’ 구성품이 ${record.count}개라 제품 관리 증숙 기록 ${record.fields.length}건이 어느 구성품의 것인지 응답만으로 구별할 수 없어, 이름이나 순서로 확인값을 붙이지 않았습니다.`
+        : `${reason} ‘조랭이떡’ 구성품이 ${record.count}개이고 확인된 증숙 기록이 없습니다. 하나의 답이 어느 구성품의 것인지 구별할 수 없어 공통 증숙 질문을 하지 않고 후보를 줄이지 않았습니다.`,
+      follow_up: { owner: "제품 담당자", action: record.fields.length
+        ? `제품 관리에서 같은 이름의 ‘조랭이떡’ 구성품 ${record.count}개 각각의 공장 증숙 여부가 어느 구성품의 기록인지 확인하세요(구성품 이름을 구별하면 다시 반영돼요).`
+        : `제품 관리에서 같은 이름의 ‘조랭이떡’ 구성품 ${record.count}개 각각의 공장 증숙 여부를 구성품별로 확인하세요(구성품 이름을 구별하면 다시 반영돼요).` },
     };
   }
   const kept = steam === "yes" ? "증숙한 떡" : steam === "no" ? "증숙하지 않은 떡" : null;

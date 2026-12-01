@@ -13,12 +13,12 @@ const fr = { code: 'fr', name: '프랑스' } as const;
 const hs_190190 = { value: '1901.90', status: 'confirmed', status_label: '확인됨', usable: true, raw: '190190' };
 
 // origin/feature/products share.ts 형식: key `component.<이름>.steamed`, value 예/아니오/해당 없음, raw는 값 그대로
-type Steam = { value: string | null; status: string; usable?: boolean; wait_label?: string | null };
+type Steam = { value: string | null; status: string; usable?: boolean; wait_label?: string | null; wait_reason?: string | null };
 const status_label: Record<string, string> = { confirmed: '확인됨', not_applicable: '해당 없음', needs_check: '확인 필요', missing: '미확인', on_hold: '보류' };
 const steam_field = (component: string, steam: Steam) => ({
   key: `component.${component}.steamed`, scope: 'component', component, field: 'steamed', label: '공장 증숙 여부',
   value: steam.value, raw: steam.status === 'not_applicable' ? null : steam.value, status: steam.status, status_label: status_label[steam.status],
-  usable: steam.usable ?? (steam.status === 'confirmed' || steam.status === 'not_applicable'), wait_reason: null, wait_label: steam.wait_label ?? null,
+  usable: steam.usable ?? (steam.status === 'confirmed' || steam.status === 'not_applicable'), wait_reason: steam.wait_reason ?? null, wait_label: steam.wait_label ?? null,
 });
 // parts: components[] 순서. steams: fields에 넣는 증숙 칸(이 순서대로). extra: 그 밖의 칸
 function make(parts: { name: string; animal: string }[], steams: [string, Steam][], opt: { code?: string; hs?: Record<string, unknown>; extra?: any[] } = {}) {
@@ -127,7 +127,7 @@ const not_applicable: Steam = { value: '해당 없음', status: 'not_applicable'
 const assert_ambiguous = (p: ReturnType<typeof make>, records: number) => {
   for (const part of p.parts.filter((item) => item.name === '조랭이떡')) {
     assert.equal(part.steamed.kind, 'ambiguous');
-    assert.match(steam_label(part.steamed), new RegExp(`같은 이름 구성품 2개 · 기록 ${records}건의 주인을 응답만으로 구별할 수 없음`));
+    assert.match(steam_label(part.steamed), new RegExp(`같은 이름 구성품 2개 · 기록 ${records}건\\(.+\\)의 주인을 응답만으로 구별할 수 없음`));
   }
   for (const country of ['sg', 'fr'] as const) assert.ok(!qids(p, country).includes('steam'), country);
   for (const answers of [{}, { steam: 'yes' }, { steam: 'no' }] as Answers[]) assert.equal(steam_answer(p, answers), undefined);
@@ -175,4 +175,60 @@ test('보완 ②: 실제 떡의 증숙 칸을 사용자가 ‘해당 없음’�
   assert.equal(code.title, '시연 후보 2개 · 제품 관리 증숙 여부 ‘해당 없음’');
   assert.match(label, /미증숙·떡 여부로 해석하지 않음/);
   assert.match(code.reason, /미증숙이나 떡이 아닌 구성품으로 해석하지 않음/);
+});
+
+// 2차 보완: 테스트 떡볶이(HS 190190)에 같은 이름 ‘조랭이떡’ 두 개
+const on_hold = (wait_reason: string, wait_label: string): Steam & { wait_reason: string } =>
+  ({ value: null, status: 'on_hold', usable: false, wait_label, wait_reason });
+const twin_cakes = (p: ReturnType<typeof make>) => p.parts.filter((item) => item.name === '조랭이떡');
+
+test('2차 보완 ①: 동명 떡 둘 다 기록 없음·미확인이면 공통 증숙 질문을 생략하고, 저장된 예/아니오가 있어도 후보 2개와 구성품별 확인 작업을 유지', () => {
+  const missing: Steam = { value: null, status: 'missing' };
+  for (const [label, p] of [['기록 없음', make(twins, [])], ['둘 다 미확인', make(twins, [['조랭이떡', missing], ['조랭이떡', missing]])]] as const) {
+    for (const part of twin_cakes(p)) assert.equal(part.steamed.kind, 'ambiguous', label);
+    for (const country of ['sg', 'fr'] as const) assert.ok(!qids(p, country).includes('steam'), `${label} ${country}`);
+    for (const saved of ['yes', 'no'] as const) {
+      assert.equal(steam_answer(p, { steam: saved }), undefined, label);
+      const code = classification(p, steam_answer(p, { steam: saved }));
+      assert.equal(code.title, '시연 후보 2개 · 같은 이름 구성품의 증숙 기록 구별 필요', label);
+      assert.match(code.follow_up!.action, /같은 이름의 ‘조랭이떡’ 구성품 2개 각각의 공장 증숙 여부/, label);
+    }
+  }
+  const none = make(twins, []);
+  assert.match(steam_label(none.steam_part!.steamed), /같은 이름 구성품 2개 · 증숙 기록 없음 · 어느 구성품의 답인지 구별할 수 없어 공통 질문을 하지 않음/);
+  assert.match(classification(none, undefined).follow_up!.action, /구성품별로 확인하세요/);
+});
+
+test('2차 보완 ②: 동명 떡 둘 다 보류(공급처에 확인 중 / 아직 정하지 않음)이면 첫 사유로 합치지 않고 구별 불가로 표시, 행 순서와 무관', () => {
+  const supplier = on_hold('asking_supplier', '제조사에 확인 중');
+  const undecided = on_hold('undecided', '아직 정하지 않음');
+  const ab = make(twins, [['조랭이떡', supplier], ['조랭이떡', undecided]]);
+  const ba = make(twins, [['조랭이떡', undecided], ['조랭이떡', supplier]]);
+  const expected = '같은 이름 구성품 2개 · 기록 2건(보류 · 공급처에 확인 중 / 보류 · 아직 정하지 않음)의 주인을 응답만으로 구별할 수 없음(확인값으로 쓰지 않음)';
+  for (const p of [ab, ba]) {
+    assert.deepEqual(twin_cakes(p).map((part) => steam_label(part.steamed)), [expected, expected]);
+    for (const country of ['sg', 'fr'] as const) assert.ok(!qids(p, country).includes('steam'));
+    assert.equal(classification(p, steam_answer(p, { steam: 'yes' })).title, '시연 후보 2개 · 같은 이름 구성품의 증숙 기록 구별 필요');
+  }
+  assert.deepEqual(classification(ab, undefined), classification(ba, undefined));
+  // 사유가 같은 보류 두 건도 주인을 붙이지 않는다(보류는 확인값이 아님)
+  const same = make(twins, [['조랭이떡', supplier], ['조랭이떡', supplier]]);
+  assert.equal(twin_cakes(same)[0].steamed.kind, 'ambiguous');
+});
+
+test('2차 보완 대조: 동명 떡 둘 다 ‘확인됨 + 예’는 확인값을 쓰고, 이름이 하나인 떡은 기존 동작 그대로', () => {
+  const both = make(twins, [['조랭이떡', { value: '예', status: 'confirmed' }], ['조랭이떡', { value: '예', status: 'confirmed' }]]);
+  for (const part of twin_cakes(both)) assert.equal(steam_label(part.steamed), '예(증숙함) · 확인됨');
+  for (const country of ['sg', 'fr'] as const) assert.ok(!qids(both, country).includes('steam'));
+  assert.equal(classification(both, steam_answer(both, { steam: 'no' })).title, '시연 후보 1개 · 증숙한 떡 (제품 관리 확인값)');
+  // 예와 아니오가 섞이면 구별 불가
+  const mixed = make(twins, [['조랭이떡', { value: '예', status: 'confirmed' }], ['조랭이떡', { value: '아니오', status: 'confirmed' }]]);
+  assert.equal(twin_cakes(mixed)[0].steamed.kind, 'ambiguous');
+  // 이름이 하나: 미확인이면 질문이 남고 답으로 후보를 줄이며, 보류 사유도 그대로 보인다
+  const single = make(default_parts, [['조랭이떡', { value: null, status: 'missing' }]]);
+  assert.equal(qids(single, 'sg')[0], 'steam');
+  assert.equal(classification(single, steam_answer(single, { steam: 'yes' })).title, '시연 후보 1개 · 증숙한 떡');
+  const single_hold = make(default_parts, [['조랭이떡', on_hold('undecided', '아직 정하지 않음')]]);
+  assert.equal(steam_label(single_hold.steam_part!.steamed), '보류 · 아직 정하지 않음');
+  assert.equal(steam_answer(yes, {}), 'yes');
 });
