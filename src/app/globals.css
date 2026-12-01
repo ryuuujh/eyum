@@ -461,18 +461,32 @@ h1, h2, p {
 }
 
 .country_picker select {
-  min-height: 2.75rem;
-  min-width: 7.5rem;
-  padding: var(--space_2) var(--space_3);
+  appearance: none;
+  field-sizing: content;   /* 글자 폭에 맞춤 (지원하지 않는 브라우저는 기본 폭) */
+  min-height: 2.375rem;
+  min-width: 0;
+  padding: 0 1.75rem 0 .75rem;
   border: 1px solid var(--color_border);
   border-radius: var(--radius_control);
-  background-color: var(--color_surface);
+  background: var(--color_surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .65rem center;
   color: var(--color_text);
+  font: inherit;
+  font-size: .95rem;
+  font-weight: 600;
+  text-align: center;
+  text-align-last: center;
   cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
 }
 
-.country_picker label {
-  white-space: nowrap;
+.country_picker select:hover {
+  border-color: var(--color_primary);
+}
+
+.country_picker select:focus-visible {
+  outline: none;
+  border-color: var(--color_primary);
+  box-shadow: 0 0 0 3px var(--color_primary_tint);
 }
 
 @media (max-width: 800px) {
@@ -499,9 +513,6 @@ h1, h2, p {
   }
   .country_picker {
     gap: var(--space_2);
-  }
-  .country_picker select {
-    min-width: 6rem;
   }
   .dashboard_name {
     display: none;

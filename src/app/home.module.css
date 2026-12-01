@@ -1,212 +1,2300 @@
-.hero {
-  position: relative;
-  isolation: isolate;
+/* HOME 업무 대시보드. 색·글꼴·모서리·그림자는 globals.css의 E:YUM 변수를 그대로 쓴다. */
+
+.dashboard {
+  display: grid;
+  gap: var(--space_4);
+}
+
+.sr_only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------------- 배치 ---------------- */
+
+.top_row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space_4);
+}
+
+.middle_row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
+  gap: var(--space_4);
+}
+
+/* 오른쪽 열은 캘린더 높이에 맞추고, 넘치는 목록은 카드 안에서 스크롤 */
+.side_column {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  min-height: clamp(14.5rem, 22vw, 18rem);
-  padding: clamp(1.5rem, 4vw, 3rem);
-  margin-bottom: var(--space_5);
-  border-radius: var(--radius_card);
-  background: linear-gradient(105deg, #eaf4ff, #e4f2f4 64%, #e3f4ed);
+  gap: var(--space_4);
+  height: 0;
+  min-height: 100%;
 }
 
-.hero::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 26%;
-  content: "";
-  background: url("/images/export_overview.webp") right center / cover no-repeat;
-  mask-image: linear-gradient(to right, transparent, black 34%);
+.bottom_row {
+  display: grid;
+  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+  gap: var(--space_4);
+  align-items: start;
 }
 
-.hero h1 {
-  color: var(--color_text);
-  font-size: clamp(2.1rem, 3.8vw, 3.4rem);
-  font-weight: 750;
-  line-height: 1.15;
-  letter-spacing: -.055em;
-}
+/* ---------------- 카드 공통 ---------------- */
 
-.hero p {
-  max-width: 47%;
-  margin-top: var(--space_3);
-  color: var(--color_muted);
-  font-size: 1rem;
-  word-break: keep-all;
-}
-
-.hero_action {
-  display: inline-flex;
-  align-items: center;
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: var(--space_3);
-  min-height: 2.75rem;
-  margin-top: var(--space_6);
-  padding-inline: var(--space_4);
-  border-radius: .75rem;
-  background: var(--color_primary);
-  color: var(--color_surface);
-  font-size: .875rem;
-  font-weight: 650;
-  text-decoration: none;
+  padding: var(--space_4) var(--space_5);
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_card);
+  background: var(--color_surface);
+  box-shadow: var(--shadow_card);
 }
 
-.hero_action:hover {
-  background: color-mix(in srgb, var(--color_primary) 88%, black);
+.card_head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_2) var(--space_3);
 }
 
-.arrow {
-  font-size: 1.125rem;
-  line-height: 1;
+.card_head h2 {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.4;
 }
 
-.panel_grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(15rem, 1fr);
-  gap: var(--space_5);
-}
-
-.task_grid, .product_links {
-  display: grid;
-  padding: 0;
-  margin: var(--space_4) 0 0;
-  list-style: none;
-}
-
-.task_grid {
-  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+.card_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space_2);
 }
 
-.task_link, .product_links a {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
+.count {
+  color: var(--color_muted);
+  font-size: var(--text_label);
+  font-weight: 500;
+}
+
+.card_status, .empty_text {
+  color: var(--color_muted);
+  font-size: .875rem;
+}
+
+.card_note {
+  color: var(--color_muted);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+.card_foot {
+  margin-top: auto;
+  padding-top: var(--space_2);
+  border-top: 1px solid var(--color_border);
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.state_badge {
+  padding: .125rem .5rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.state_badge[data-state="off"] {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+.state_badge[data-state="warn"] {
+  background: #fff1d6;
+  color: #8a5300;
+}
+
+/* 환율 전 영업일 대비: 한국 관례대로 오르면 빨강 ▲, 내리면 파랑 ▼ */
+.rate_change {
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_change[data-dir="up"] {
+  color: #c2261b;
+}
+
+.rate_change[data-dir="down"] {
+  color: #1d5fbf;
+}
+
+.filter_badge {
+  padding: .125rem .5rem;
+  border-radius: 999px;
+  background: var(--color_info_tint);
+  color: var(--color_info);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+/* ---------------- 버튼·입력 ---------------- */
+
+.button_primary, .button_secondary, .button_danger, .button_danger_outline {
+  min-height: 2.5rem;
+  padding: 0 var(--space_4);
+  border: 1px solid transparent;
+  border-radius: var(--radius_control);
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.button_primary {
+  background: var(--color_primary);
+  color: var(--color_surface);
+}
+
+.button_primary:hover, .button_primary_small:hover {
+  background: color-mix(in srgb, var(--color_primary) 88%, black);
+}
+
+.button_secondary {
+  border-color: var(--color_border);
+  background: var(--color_surface);
   color: var(--color_text);
+}
+
+.button_secondary:hover, .button_small:hover {
+  background: var(--color_primary_tint);
+}
+
+.button_danger {
+  background: #b42318;
+  color: var(--color_surface);
+}
+
+.button_danger_outline {
+  margin-right: auto;
+  border-color: #f2c4bf;
+  background: var(--color_surface);
+  color: #b42318;
+}
+
+.button_small, .button_primary_small {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 .75rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_text);
+  font-size: .8125rem;
+  font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button_small[aria-pressed="true"] {
+  border-color: var(--color_primary_border);
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.button_primary_small {
+  border-color: var(--color_primary);
+  background: var(--color_primary);
+  color: var(--color_surface);
+}
+
+/* 새로고침·설정 같은 작은 도구 버튼 (글자 대신 기호, 이름은 aria-label·title) */
+.tool_button {
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tool_button:hover, .tool_button[aria-pressed="true"] {
+  border-color: var(--color_primary_border);
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.tool_button:disabled {
+  cursor: progress;
+}
+
+.tool_button[data-busy] {
+  animation: home_spin 1s linear infinite;
+}
+
+@keyframes home_spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon_button {
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color_muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon_button:hover {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.link_button, .link_danger {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color_primary);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link_button:hover, .link_danger:hover {
+  text-decoration: underline;
+}
+
+.link_danger {
+  color: #b42318;
+}
+
+.select_small, .inline_select select {
+  min-height: 2rem;
+  padding: 0 .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  color: var(--color_text);
+  font-size: .8125rem;
+}
+
+.inline_select {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.chip_row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+
+.chip {
+  padding: .125rem .625rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font-size: .75rem;
+  cursor: pointer;
+}
+
+.chip:disabled {
+  cursor: default;
+  opacity: .75;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--color_primary);
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-weight: 650;
+}
+
+.segment {
+  display: inline-flex;
+  padding: .125rem;
+  border-radius: var(--radius_control);
+  background: #eef1f6;
+}
+
+.segment button {
+  padding: .125rem .5rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segment button[aria-pressed="true"] {
+  background: var(--color_surface);
+  color: var(--color_primary);
+}
+
+.alert_error, .alert_warn {
+  padding: var(--space_2) var(--space_3);
+  border-radius: var(--radius_control);
+  font-size: .8125rem;
+}
+
+.alert_error {
+  background: #fdecea;
+  color: #9f1f14;
+}
+
+.alert_warn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space_2);
+  background: #fff6e5;
+  color: #8a5300;
+}
+
+/* ---------------- 목록 공통 ---------------- */
+
+.plain_list {
+  display: grid;
+  gap: .125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scroll_list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.row_text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.list_title, .list_meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list_title {
+  color: var(--color_text);
   font-size: .875rem;
   font-weight: 600;
 }
 
-.task_link {
-  height: 100%;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space_3);
-  padding: var(--space_4) .25rem;
-  border: 1px solid var(--color_border);
-  border-radius: .875rem;
-  text-align: center;
-  word-break: keep-all;
+.list_meta {
+  color: var(--color_muted);
+  font-size: .75rem;
 }
 
-.task_link:hover, .product_links a:hover {
-  background: var(--color_primary_tint);
-  color: var(--color_primary);
-}
-
-.icon_tile {
-  display: inline-grid;
-  width: 2.5rem;
-  height: 2.5rem;
+.row_time {
   flex: none;
-  place-items: center;
-  border-radius: .75rem;
-  color: var(--color_primary);
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.list_button, .upcoming_row, .notice_row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space_2);
+  padding: .375rem .5rem;
+  border: 0;
+  border-radius: var(--radius_control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.list_button {
+  display: grid;
+}
+
+.list_button:hover, .upcoming_row:hover, a.notice_row:hover {
   background: var(--color_primary_tint);
 }
 
-.icon_tile svg {
-  width: 1.3rem;
-  height: 1.3rem;
+.source_chip, .category_chip, .resolved_chip {
+  display: inline-block;
+  padding: 0 .375rem;
+  border-radius: .375rem;
+  font-size: .6875rem;
+  font-weight: 650;
+  line-height: 1.6;
 }
 
-.icon_tile[data-icon="regulations"], .icon_tile[data-icon="accessories"] {
+.source_chip {
+  border: 1px solid var(--color_border);
+  color: var(--color_muted);
+}
+
+.category_chip {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.resolved_chip {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+/* ---------------- ③④ 환율·현지 시각 ---------------- */
+
+.strip_card {
+  gap: var(--space_2);
+}
+
+.strip_list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--space_2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strip_item {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  padding: .375rem .625rem;
+  border-radius: var(--radius_control);
+  background: var(--color_primary_tint);
+}
+
+.strip_label {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.strip_value {
+  color: var(--color_text);
+  font-size: 1.25rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.strip_empty {
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.strip_sub {
+  overflow: hidden;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip_sub strong {
+  color: var(--color_primary);
+}
+
+.dst {
+  padding: 0 .25rem;
+  border-radius: .25rem;
+  background: #fff1d6;
+  color: #8a5300;
+  font-size: .625rem;
+  text-decoration: none;
+}
+
+/* 환율·현지 시각 도구 버튼 아이콘 */
+.strip_icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.strip_card .card_head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+}
+
+/* [+N] 묶음: 버튼과 펼침 목록 */
+.strip_measure {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.more_wrap {
+  position: relative;
+  flex: none;
+}
+
+.more_chip {
+  min-width: 2.25rem;
+  height: 1.875rem;
+  padding: 0 .5rem;
+  border: 1px solid var(--color_primary_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  color: var(--color_primary);
+  font-size: .8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.more_chip:hover, .more_chip[aria-expanded="true"] {
+  background: var(--color_primary_tint);
+}
+
+.strip_popover {
+  position: absolute;
+  top: calc(100% + .375rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: .25rem;
+  min-width: 15rem;
+  max-height: 20rem;
+  margin: 0;
+  padding: .5rem;
+  overflow-y: auto;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  box-shadow: 0 10px 30px rgb(24 42 69 / 16%);
+  list-style: none;
+}
+
+.strip_popover li {
+  padding: .375rem .5rem;
+  border-radius: .5rem;
+  background: var(--color_primary_tint);
+}
+
+.popover_row {
+  display: grid;
+  gap: .125rem;
+}
+
+.popover_main {
+  display: flex;
+  align-items: baseline;
+  gap: .375rem;
+  white-space: nowrap;
+}
+
+.popover_main strong {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.popover_sub {
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+/* 환율·현지 시각 [+N] 목록: 한 줄로 작게 (이름 · 값 왼쪽, 전일 대비 · 시차 · × 오른쪽) */
+.strip_popover:has(.popover_clock), .strip_popover:has(.popover_rate) {
+  min-width: 12rem;
+  padding: .375rem;
+}
+
+.strip_popover li:has(.popover_clock), .strip_popover li:has(.popover_rate) {
+  padding: .25rem .5rem;
+}
+
+.popover_clock, .popover_rate {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  white-space: nowrap;
+}
+
+.popover_clock strong, .popover_rate strong {
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.popover_clock .strip_value, .popover_rate .strip_value {
+  font-size: .875rem;
+}
+
+.popover_rate .rate_change {
+  margin-left: auto;
+  padding-left: .5rem;
+  font-size: .625rem;
+}
+
+.popover_diff {
+  margin-left: auto;
+  padding-left: .5rem;
+  color: var(--color_muted);
+  font-size: .625rem;
+}
+
+.popover_diff + .remove_inline {
+  margin-left: 0;
+}
+
+.remove_inline {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--color_muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.remove_inline:hover {
+  color: #b42318;
+}
+
+.remove_button {
+  position: absolute;
+  top: .125rem;
+  right: .125rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  cursor: pointer;
+}
+
+.remove_button:hover {
+  color: #b42318;
+}
+
+/* ---------------- ① 캘린더 ---------------- */
+
+.month_nav {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+
+.month_nav h2 {
+  margin-right: var(--space_2);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.month_nav h2 strong {
+  color: var(--color_primary);
+}
+
+.calendar {
+  overflow: hidden;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+}
+
+.calendar_weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--color_border);
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.calendar_weekdays span {
+  padding: .1875rem 0;
+}
+
+.calendar_weekdays [data-weekday="0"] {
+  color: #c2410c;
+}
+
+.calendar_weekdays [data-weekday="6"] {
   color: var(--color_info);
-  background: var(--color_info_tint);
 }
 
-.icon_tile[data-icon="labels"] {
-  color: #80549e;
-  background: #f5edfa;
+.calendar_week {
+  position: relative;
+  display: grid;
+  height: 7rem;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
-.icon_tile[data-icon="export_declaration"] {
-  color: #a45d27;
-  background: #fff1e6;
-}
-
-.icon_tile[data-icon="certificates"] {
-  color: #555eaa;
-  background: #eef0ff;
-}
-
-.product_links li + li {
+.calendar_week + .calendar_week {
   border-top: 1px solid var(--color_border);
 }
 
-.product_links a {
+.calendar_day {
+  display: flex;
+  align-items: flex-start;
+  gap: .125rem;
+  min-width: 0;
+  padding: .125rem .25rem;
+}
+
+.calendar_day + .calendar_day {
+  border-left: 1px solid var(--color_border);
+}
+
+.calendar_day[data-outside] {
+  background: #f7f9fc;
+}
+
+.calendar_day[data-today] {
+  background: color-mix(in srgb, var(--color_primary_tint) 60%, white);
+}
+
+.day_number {
+  display: inline-grid;
+  min-width: 1.0625rem;
+  height: 1.0625rem;
+  place-items: center;
+  padding: 0 .1875rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .6875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day_number:hover {
+  background: var(--color_primary_tint);
+}
+
+.calendar_day[data-weekday="0"] .day_number {
+  color: #c2410c;
+}
+
+.calendar_day[data-weekday="6"] .day_number {
+  color: var(--color_info);
+}
+
+.calendar_day[data-outside] .day_number {
+  color: #a3afc0;
+}
+
+.calendar_day[data-today] .day_number {
+  background: var(--color_primary);
+  color: var(--color_surface);
+}
+
+.more_button {
+  margin-left: auto;
+  padding: 0 .3rem;
+  border: 0;
+  border-radius: .3rem;
+  background: #eef1f6;
+  color: var(--color_muted);
+  font-size: .625rem;
+  font-weight: 700;
+  line-height: 1.0625rem;
+  cursor: pointer;
+}
+
+.day_add {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+  color: var(--color_muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.more_button + .day_add {
+  margin-left: 0;
+}
+
+.calendar_day:hover .day_add {
+  opacity: 1;
+}
+
+.day_add:hover {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.calendar_bars {
+  position: absolute;
+  inset: 1.25rem 0 auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 1rem;
+  row-gap: .125rem;
+  pointer-events: none;
+}
+
+.event_bar, .event_dot {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  font-size: .6875rem;
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.event_bar {
+  margin: 0 .25rem;
+  padding: 0 .4rem;
+  border-radius: .375rem;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-weight: 600;
+}
+
+.event_bar:hover {
+  background: var(--color_primary_border);
+}
+
+.event_bar[data-cont-before] {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.event_bar[data-cont-after] {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.event_bar[data-deadline] {
+  background: #fdecea;
+  color: #9f1f14;
+}
+
+.event_dot {
+  margin: 0 .25rem;
+  padding: 0 .25rem;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_text);
+}
+
+.event_dot::before {
+  flex: none;
+  width: .375rem;
+  height: .375rem;
+  border-radius: 999px;
+  background: var(--color_primary);
+  content: "";
+}
+
+.event_dot:hover {
+  background: #eef1f6;
+}
+
+.event_time {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.event_title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------- ② 다가오는 일정 · ⑦ 알림 ---------------- */
+
+/* 다가오는 일정이 남는 높이를 쓰고, 알림은 내용만큼(많으면 최대 절반까지, 넘치면 스크롤) */
+.upcoming_card {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.notices_card {
+  flex: 0 0 auto;
+}
+
+.notices_card .scroll_list {
+  max-height: 12rem;
+}
+
+.d_badge {
+  flex: none;
+  width: 3.5rem;
+  padding: .125rem 0;
+  border-radius: .375rem;
+  background: #eef1f6;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 750;
+  text-align: center;
+}
+
+.d_badge[data-tone="ongoing"] {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.d_badge[data-tone="today"] {
+  background: var(--color_primary);
+  color: var(--color_surface);
+}
+
+.d_badge[data-tone="deadline"] {
+  background: #fdecea;
+  color: #9f1f14;
+}
+
+.d_badge[data-tone="urgent"] {
+  background: #b42318;
+  color: var(--color_surface);
+}
+
+.unread_dot {
+  flex: none;
+  width: .4rem;
+  height: .4rem;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.unread_dot[data-on] {
+  background: #d92d20;
+}
+
+/* ---------------- ⑤ 이어서 할 작업 · ⑥ 메모 ---------------- */
+
+.work_card, .notes_card {
+  max-height: 22rem;
+}
+
+.not_connected {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space_2);
+  padding: var(--space_3);
+  border: 1px dashed var(--color_border);
+  border-radius: var(--radius_control);
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.not_connected .state_badge {
+  flex: none;
+}
+
+.work_row {
+  display: flex;
+  align-items: center;
+  gap: var(--space_2);
+  padding: .375rem .25rem;
+}
+
+.status_chip {
+  flex: none;
+  width: 4.25rem;
+  padding: .125rem 0;
+  border-radius: .375rem;
+  background: var(--color_info_tint);
+  color: var(--color_info);
+  font-size: .6875rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.status_chip[data-status="needs_revision"] {
+  background: #fdecea;
+  color: #9f1f14;
+}
+
+.status_chip[data-status="review_pending"] {
+  background: #fff1d6;
+  color: #8a5300;
+}
+
+.status_chip[data-status="draft"] {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+.filter_row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space_2);
+}
+
+.note_item {
+  padding: .5rem .625rem;
+  border-radius: var(--radius_control);
+  background: #f7f9fc;
+}
+
+.note_item + .note_item {
+  margin-top: .25rem;
+}
+
+.note_item[data-resolved] {
+  opacity: .7;
+}
+
+.note_meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .375rem;
+}
+
+.note_actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-left: auto;
+  font-size: .75rem;
+}
+
+.note_content {
+  display: -webkit-box;
+  margin-top: .25rem;
+  overflow: hidden;
+  color: var(--color_text);
+  font-size: .875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  cursor: pointer;
+}
+
+.note_content[data-expanded] {
+  display: block;
+}
+
+.note_item[data-resolved] .note_content {
+  text-decoration: line-through;
+  text-decoration-color: #a3afc0;
+}
+
+/* ---------------- 팝업·입력 ---------------- */
+
+.dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: min(85vh, 48rem);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius_card);
+  background: var(--color_surface);
+  color: var(--color_text);
+  box-shadow: 0 20px 50px rgb(24 42 69 / 25%);
+}
+
+.dialog_wide {
+  width: min(45rem, calc(100vw - 2rem));
+}
+
+.dialog::backdrop {
+  background: rgb(24 42 69 / 45%);
+}
+
+.dialog_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space_3);
-  padding: var(--space_2) .25rem;
+  padding: var(--space_4) var(--space_5) 0;
 }
 
-.product_links .icon_tile {
-  width: 2.125rem;
-  height: 2.125rem;
-  border-radius: .625rem;
+.dialog_head h2 {
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 
-.chevron {
-  width: .45rem;
-  height: .45rem;
-  margin-inline: auto .35rem;
-  border: solid var(--color_muted);
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
+.dialog_body {
+  padding: var(--space_4) var(--space_5);
+}
+
+.dialog_foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space_2);
+  padding: var(--space_3) var(--space_5) var(--space_4);
+  border-top: 1px solid var(--color_border);
+}
+
+/* 메모 전체 보기 팝업: 필터 · 목록을 위아래로 */
+.dialog_stack {
+  display: grid;
+  gap: var(--space_3);
+}
+
+.confirm_text {
+  margin-right: auto;
+  font-size: .8125rem;
+}
+
+.form_grid {
+  display: grid;
+  gap: var(--space_3);
+}
+
+.form_row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space_3);
+}
+
+.field {
+  display: grid;
+  gap: .25rem;
+}
+
+.field label {
+  font-size: var(--text_label);
+  font-weight: 650;
+}
+
+.required {
+  color: #b42318;
+}
+
+.input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space_2) var(--space_3);
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  color: var(--color_text);
+}
+
+textarea.input {
+  resize: vertical;
+}
+
+.field_error {
+  color: #b42318;
+  font-size: .75rem;
+}
+
+.field_hint {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.check_label {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  color: var(--color_text);
+  font-size: .8125rem;
+}
+
+.check_label input {
+  accent-color: var(--color_primary);
+}
+
+.time_box {
+  display: grid;
+  gap: var(--space_3);
+  padding: var(--space_3);
+  border-radius: var(--radius_control);
+  background: #f7f9fc;
+}
+
+.type_chip {
+  display: inline-block;
+  padding: 0 .5rem;
+  border-radius: .375rem;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.detail_title {
+  margin: var(--space_2) 0 var(--space_3);
+  font-size: 1.125rem;
+}
+
+.detail_list {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: .375rem var(--space_3);
+  margin: 0;
+  font-size: .875rem;
+}
+
+.detail_list dt {
+  color: var(--color_muted);
+}
+
+.detail_list dd {
+  margin: 0;
+}
+
+.detail_sub {
+  display: block;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.detail_memo {
+  margin-top: var(--space_3);
+  padding: var(--space_2) var(--space_3);
+  border-radius: var(--radius_control);
+  background: #f7f9fc;
+  font-size: .875rem;
+  white-space: pre-wrap;
+}
+
+/* ---------------- 넓은 화면: 한 화면에 맞추기 ----------------
+   대시보드가 상단바·본문 여백을 뺀 화면 높이를 채우고, 남는 높이는 캘린더 주 행이 나눠 갖는다.
+   주 행은 최소 3.75rem(일정 1줄 + +N)까지만 줄고, 그보다 낮은 화면에서는 페이지가 스크롤된다.
+   공통 본문 여백(globals.css .main_content의 위·아래 padding)은 바꾸지 않고,
+   HOME 대시보드만 음수 margin으로 그 여백을 --space_3까지 당겨 쓴다 (다른 탭에는 영향 없음). */
+@media (min-width: 75.01rem) {
+  .dashboard {
+    margin-block: calc(var(--space_3) - clamp(1rem, 3vw, 2.5rem));
+    min-height: calc(100dvh - 4.25rem - 1px - 2 * var(--space_3));
+    grid-template-rows: auto 1fr auto;
+    gap: var(--space_3);
+  }
+
+  .top_row, .middle_row, .bottom_row, .side_column {
+    gap: var(--space_3);
+  }
+
+  .card {
+    gap: var(--space_2);
+    padding: var(--space_3) var(--space_4);
+  }
+
+  /* 환율·현지 시각: 제목 · 항목 · 버튼을 한 줄로 */
+  .strip_card {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space_2) var(--space_3);
+  }
+
+  .strip_card .card_head {
+    display: contents;
+  }
+
+  .strip_card .card_head h2 {
+    flex: none;
+  }
+
+  /* 띠 항목 영역: 들어가는 만큼 + [+N] (strip_fit.tsx) */
+  .strip_card .strip_fit {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .375rem;
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .strip_fit .strip_list {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* 폭 측정용 숨은 복사본: 띠와 같은 모양으로 그리되 보이지 않게 */
+  .strip_measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    gap: .375rem;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .strip_card .card_actions {
+    order: 2;
+  }
+
+  /* 넓은 화면에서는 안내 줄 대신 '미연동' 배지에 마우스를 올려 본다 (한 줄 유지) */
+  .strip_card .card_note, .strip_card .alert_warn {
+    display: none;
+  }
+
+  .strip_card .chip_row, .strip_card .alert_error {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  /* 환율 · 현지 시각 반반 (넘치는 항목은 [+N]) */
+  .top_row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 항목은 항상 한 줄. 넘치는 항목은 [+N]으로 묶는다 */
+  .strip_list {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: .375rem;
+  }
+
+  /* 한 줄 유지: 시차·날짜, '값 없음', 고시일은 숨기고 마우스를 올리면(title) 본다. 전일 대비 수치는 항상 보인다 */
+  .strip_sub, .strip_empty, .strip_card .count {
+    display: none;
+  }
+
+  .strip_item {
+    display: flex;
+    flex: 1 0 auto;
+    flex-wrap: nowrap;
+    align-items: baseline;
+    gap: .25rem;
+    padding: .25rem .4rem;
+    white-space: nowrap;
+  }
+
+  .strip_label {
+    font-size: .6875rem;
+  }
+
+  .strip_value {
+    font-size: 1rem;
+    overflow-wrap: normal;
+  }
+
+  .strip_card {
+    gap: var(--space_2);
+  }
+
+  .strip_card .card_head h2 {
+    font-size: .9375rem;
+  }
+
+  .strip_card .card_actions {
+    gap: .25rem;
+  }
+
+  .calendar {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  .calendar_week {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 3.75rem;
+  }
+
+  /* 아래 줄(이어서 할 작업·메모)은 글씨·여백을 조금 줄여 낮게, 남는 높이는 캘린더로 */
+  .bottom_row {
+    height: 8.75rem;
+    align-items: stretch;
+  }
+
+  .work_card, .notes_card {
+    max-height: none;
+    min-height: 0;
+  }
+
+  .bottom_row .card {
+    gap: .375rem;
+    padding: .5rem .875rem;
+  }
+
+  .bottom_row .card_head h2 {
+    font-size: .875rem;
+  }
+
+  .bottom_row .count {
+    font-size: .75rem;
+  }
+
+  .bottom_row .button_small, .bottom_row .button_primary_small {
+    min-height: 1.625rem;
+    padding: 0 .625rem;
+    font-size: .75rem;
+  }
+
+  .bottom_row .select_small {
+    min-height: 1.625rem;
+    font-size: .75rem;
+  }
+
+  .bottom_row .check_label {
+    font-size: .75rem;
+  }
+
+  .bottom_row .not_connected {
+    padding: .375rem .625rem;
+    font-size: .75rem;
+    line-height: 1.5;
+  }
+
+  .bottom_row .note_item {
+    padding: .3125rem .5rem;
+  }
+
+  .bottom_row .note_content {
+    font-size: .8125rem;
+  }
+}
+
+/* ---------------- 반응형 ---------------- */
+
+@media (max-width: 75rem) {
+  .middle_row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side_column {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: auto;
+    min-height: 0;
+  }
+
+  .upcoming_card, .notices_card {
+    max-height: 20rem;
+  }
 }
 
 @media (max-width: 62rem) {
-  .panel_grid {
-    grid-template-columns: 1fr;
+  .top_row, .bottom_row, .side_column {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 38rem) {
-  .hero {
-    min-height: 13rem;
-    padding: var(--space_5);
+  .card {
+    padding: var(--space_3);
   }
 
-  .hero::before {
-    left: 20%;
-    mask-image: linear-gradient(to right, transparent 8%, rgb(0 0 0 / 12%) 35%, black 88%);
+  .calendar_week {
+    height: 5.5rem;
   }
 
-  .hero p {
-    max-width: 65%;
-    font-size: .875rem;
+  .calendar_day {
+    padding: .125rem;
   }
 
-  .task_grid {
-    grid-template-columns: repeat(auto-fit, minmax(4.75rem, 1fr));
+  .event_bar, .event_dot {
+    margin: 0 .125rem;
+    font-size: .6875rem;
+  }
+
+  .event_time, .day_add {
+    display: none;
+  }
+
+  .form_row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .work_card, .notes_card {
+    max-height: none;
+  }
+
+  .notes_card .scroll_list {
+    max-height: 20rem;
   }
 }
 
-@media (max-width: 30rem) {
-  .hero {
-    min-height: 16rem;
+
+/* 넓은 화면: 환율·현지 시각을 얇은 띠로 (제목·항목·버튼 한 줄, 높이 약 46px) */
+@media (min-width: 75.01rem) {
+  .strip_card {
+    padding: .25rem .25rem .25rem .625rem;
+  }
+
+  /* 두 카드의 제목 폭을 맞춰 칸이 같은 위치에서 시작하게 */
+  .strip_card .card_head h2 {
+    min-width: 3.25rem;
+    font-size: .75rem;
+  }
+
+  /* 칸 안: 이름 · 값은 왼쪽, 전일 대비 · 시차는 오른쪽 끝 (글자는 작게, 여백은 최소로) */
+  .strip_item {
     justify-content: flex-start;
+    padding: .25rem .4375rem;
+    border-radius: .4375rem;
+    background: color-mix(in srgb, var(--color_primary_tint) 65%, white);
   }
 
-  .hero::before {
-    inset: 38% -5% 0 0;
-    background-position: right 58%;
-    mask-image: linear-gradient(to bottom, transparent, black 42%);
+  .strip_label {
+    font-size: .6875rem;
   }
 
-  .hero p {
-    max-width: 100%;
+  .strip_value {
+    font-size: .875rem;
+  }
+
+  .strip_item .rate_change, .strip_card .strip_sub {
+    margin-left: auto;
+    padding-left: .375rem;
+  }
+
+  .rate_change {
+    font-size: .625rem;
+  }
+
+  .strip_card .strip_sub {
+    color: var(--color_muted);
+    font-size: .625rem;
+  }
+
+  .tool_button {
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    background: transparent;
+  }
+
+  .more_chip {
+    height: 1.625rem;
+  }
+}
+
+/* 1200~1439px 노트북: 환율·현지 시각 띠의 좌우 여백만 조금 줄여 한 줄에 맞춘다 */
+@media (min-width: 75.01rem) and (max-width: 89.99rem) {
+  .strip_card {
+    padding-inline: .75rem;
+    column-gap: .375rem;
+  }
+
+  .strip_list, .strip_measure, .strip_card .strip_fit {
+    gap: .25rem;
+  }
+
+  /* 전일 대비 수치까지 한 줄에 들어가도록 글자를 살짝 줄인다 (비율은 반반 유지) */
+  .top_row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .strip_item {
+    gap: .2rem;
+    padding-inline: .3rem;
+  }
+
+  .strip_value {
+    font-size: .875rem;
+  }
+
+  .rate_change {
+    font-size: .625rem;
+  }
+
+  .strip_item .rate_change {
+    padding-left: .25rem;
+  }
+}
+
+/* 넓은 화면 띠: 보이는 칸은 폭을 똑같이 나눠 갖는다 (각 칸 폭에 따라 아래 내용이 정해짐)
+   - 칸이 넉넉하면(안쪽 폭 약 142px 이상) 도시별 '몇 시간 느림·빠름'을 오른쪽 끝에 보여 준다
+   - 고정 항목 때문에 칸이 좁아지면 전일 대비 수치 → 화살표 순으로 줄인다 (마우스를 올리면 모두 보임) */
+@media (min-width: 75.01rem) {
+  .strip_fit .strip_list > li {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  /* 시차('1시간 느림')는 칸 폭과 상관없이 항상 오른쪽 끝에 보인다 */
+  .strip_card .strip_sub {
+    display: inline;
+    flex: none;
+    padding-left: .375rem;
+    font-size: .625rem;
+    white-space: nowrap;
+  }
+
+  /* 칸이 모자라면 시각·시차 대신 긴 도시 이름(로스앤젤레스 등)을 '…'으로 줄인다 (마우스를 올리면 전체) */
+  .strip_card .strip_label {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .strip_card .strip_value {
+    flex: none;
+  }
+
+  .city_name {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* 도시 이름 + 시각 묶음 (보통은 한 줄) */
+  .clock_main {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    gap: .2rem;
+    min-width: 0;
+  }
+
+  /* 칸이 좁은 노트북(약 1440px 이하)에서는 도시 이름을 시각 위에 작게 올려 '1시간 느림'과 이름이 모두 보이게 한다 */
+  @container (max-width: 8.5rem) {
+    .clock_main {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0;
+    }
+
+    .clock_main .strip_label {
+      max-width: 100%;
+      font-size: .625rem;
+      line-height: 1.15;
+    }
+
+    .clock_main .strip_value {
+      line-height: 1.15;
+    }
+
+    .strip_card .strip_sub {
+      align-self: center;
+    }
+  }
+
+  @container (max-width: 8.25rem) {
+    .rate_amount {
+      display: none;
+    }
+  }
+
+  @container (max-width: 7rem) {
+    .rate_change {
+      display: none;
+    }
+
+    .strip_label {
+      font-size: .625rem;
+    }
+
+    .strip_value {
+      font-size: .8125rem;
+    }
+
+    /* 아주 좁은 칸(1280px 노트북 등)에서도 시차가 잘리지 않게 간격을 줄인다 */
+    .strip_card .strip_item {
+      gap: .125rem;
+      padding-inline: .25rem;
+    }
+
+    .strip_card .strip_sub {
+      padding-left: .125rem;
+    }
+  }
+}
+
+/* 넓은 화면 캘린더: 머리글(월·이동·국가·등록 버튼)을 작고 낮게 해서 남는 높이를 날짜 칸으로 */
+@media (min-width: 75.01rem) {
+  .calendar_card {
+    gap: .375rem;
+    padding-block: .625rem;
+  }
+
+  .calendar_card .card_head {
+    gap: .375rem .75rem;
+  }
+
+  .calendar_card .month_nav h2 {
+    margin-right: .25rem;
+    font-size: 1rem;
+    line-height: 1.2;
+  }
+
+  .calendar_card .icon_button {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 1rem;
+  }
+
+  .calendar_card .button_small, .calendar_card .button_primary_small {
+    min-height: 1.625rem;
+    padding: 0 .625rem;
+    font-size: .75rem;
+  }
+
+  .calendar_card .inline_select {
+    font-size: .6875rem;
+  }
+
+  .calendar_card .inline_select select {
+    min-height: 1.625rem;
+    font-size: .75rem;
+  }
+}
+
+/* 국가 선택 칸의 [+ 국가 추가] 창: 검색 + 전 세계 국가 목록 (popover, 위치는 스크립트가 정함) */
+.country_panel {
+  position: fixed;
+  inset: auto;
+  width: 16rem;
+  height: 21.25rem;
+  margin: 0;
+  padding: .5rem;
+  overflow: hidden;
+  border: 1px solid var(--color_border);
+  border-radius: .75rem;
+  background: var(--color_surface);
+  box-shadow: 0 .5rem 1.5rem rgb(15 23 42 / 16%);
+  color: var(--color_text);
+}
+
+.country_panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+}
+
+.country_search {
+  flex: none;
+  width: 100%;
+  height: 2rem;
+  padding: 0 .625rem 0 1.875rem;
+  border: 1px solid var(--color_border);
+  border-radius: .5rem;
+  background: var(--color_surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='m9.5 9.5 3 3'/%3E%3C/svg%3E") no-repeat .625rem center;
+  color: var(--color_text);
+  font-size: .8125rem;
+}
+
+.country_search:focus {
+  border-color: var(--color_primary);
+  outline: 2px solid var(--color_primary_tint);
+}
+
+.country_list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.country_option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: .4375rem .5rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.country_option:hover, .country_option:focus-visible {
+  background: var(--color_primary_tint);
+}
+
+.country_option[aria-current] {
+  color: var(--color_primary);
+  font-weight: 700;
+}
+
+.country_code {
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 600;
+}
+
+.country_none {
+  padding: .75rem .5rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.country_hint {
+  flex: none;
+  margin: 0;
+  padding: .375rem .25rem 0;
+  border-top: 1px solid var(--color_border);
+  color: var(--color_muted);
+  font-size: .6875rem;
+  line-height: 1.4;
+}
+
+/* 국가 추가 창: 작고 가벼운 목록 (글자 작게, 줄 간격 촘촘, 코드는 옅게) */
+.country_panel {
+  height: 19.5rem;
+  padding: .5rem;
+  border-radius: .625rem;
+  box-shadow: 0 .375rem 1.25rem rgb(15 23 42 / 12%);
+}
+
+.country_panel:popover-open {
+  gap: .25rem;
+}
+
+.country_search {
+  height: 1.875rem;
+  padding-left: 1.75rem;
+  border-color: var(--color_primary);
+  border-radius: .5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' fill='none' stroke='%2394a3b8' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='5.5' cy='5.5' r='4.25'/%3E%3Cpath d='m8.75 8.75 3 3'/%3E%3C/svg%3E");
+  background-position: .5625rem center;
+  font-size: .75rem;
+}
+
+.country_search::placeholder {
+  color: #94a3b8;
+}
+
+.country_search:focus {
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--color_primary_tint);
+}
+
+.country_option {
+  padding: .3125rem .5rem;
+  border-radius: .3125rem;
+  font-size: .75rem;
+  font-weight: 400;
+}
+
+.country_option:hover, .country_option:focus-visible {
+  background: #f1f5f9;
+}
+
+.country_option[aria-current] {
+  font-weight: 600;
+}
+
+.country_code {
+  color: #94a3b8;
+  font-size: .625rem;
+  font-weight: 500;
+}
+
+.country_hint {
+  padding-top: .3125rem;
+  font-size: .625rem;
+  color: #94a3b8;
+}
+
+/* 공휴일 (싱가포르·프랑스): 날짜 숫자 옆에 [국가 코드] 이름을 작게, 넘치면 '…' (마우스를 올리면 전체) */
+.calendar_day .day_number {
+  flex: none;
+  white-space: nowrap;
+}
+
+.calendar_day[data-holiday]:not([data-outside], [data-today]) .day_number {
+  color: #c2410c;
+}
+
+.holiday_label {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.0625rem;
+  align-items: center;
+  gap: .375rem;
+  overflow: hidden;
+  color: #c2410c;
+  font-size: .625rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.calendar_day[data-outside] .holiday_label {
+  opacity: .55;
+}
+
+.holiday_item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: .1875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.holiday_flag {
+  flex: none;
+  padding: 0 .1875rem;
+  border-radius: .1875rem;
+  background: #fff1ea;
+  color: #c2410c;
+  font-size: .5625rem;
+  font-weight: 700;
+  line-height: .875rem;
+}
+
+.holiday_error {
+  color: #b45309;
+  font-size: .6875rem;
+  cursor: help;
+}
+
+/* 공휴일 옆 작은 국기 (가로 3 : 세로 2, 흰 부분이 보이게 옅은 테두리) */
+.country_flag {
+  flex: none;
+  width: 1.0625rem;
+  height: .7083rem;
+  border-radius: .125rem;
+  box-shadow: 0 0 0 1px rgb(15 23 42 / 14%);
+}
+
+/* 넓은 화면: 카드 제목(다가오는 일정 · 확인할 알림 · 이어서 할 작업 · 특이사항 메모)을 환율·현지 시각 제목과 같은 크기로.
+   캘린더의 'YYYY년 M월'은 달 이동 표시라 그대로 둔다 */
+@media (min-width: 75.01rem) {
+  .card:not(.calendar_card) .card_head h2 {
+    font-size: .75rem;
+    line-height: 1.4;
+  }
+
+  .card:not(.calendar_card) .card_head .count {
+    font-size: .6875rem;
+  }
+}
+
+/* 넓은 화면: 다가오는 일정 · 확인할 알림 목록을 작고 촘촘하게 (제목 12px 카드에 맞춤) */
+@media (min-width: 75.01rem) {
+  .upcoming_card .upcoming_row, .notices_card .notice_row {
+    gap: .5rem;
+    padding: .25rem .375rem;
+  }
+
+  .upcoming_card .list_title, .notices_card .list_title {
+    font-size: .75rem;
+    line-height: 1.35;
+  }
+
+  .upcoming_card .list_meta, .notices_card .list_meta, .notices_card .row_time {
+    font-size: .6875rem;
+    line-height: 1.35;
+  }
+
+  .upcoming_card .d_badge {
+    width: 2.75rem;
+    padding: .0625rem 0;
+    border-radius: .3125rem;
+    font-size: .625rem;
+  }
+
+  .upcoming_card .empty_text, .upcoming_card .card_status, .notices_card .empty_text, .notices_card .card_status, .notices_card p {
+    font-size: .75rem;
+  }
+}
+
+/* 다가오는 일정 D-day 상자: 더 작게 (글자 높이만큼) */
+@media (min-width: 75.01rem) {
+  .upcoming_card .d_badge {
+    width: 2.25rem;
+    padding: 0;
+    border-radius: .25rem;
+    font-size: .5625rem;
+    line-height: 1rem;
+  }
+
+  .upcoming_card .upcoming_row {
+    align-items: flex-start;
+  }
+
+  .upcoming_card .upcoming_row .d_badge {
+    margin-top: .0625rem;
+  }
+}
+
+/* 다가오는 일정 D-day 상자: 한 단계 더 작게 (글씨 크기는 그대로) */
+@media (min-width: 75.01rem) {
+  .upcoming_card .d_badge {
+    width: 1.875rem;
+    line-height: .8125rem;
+  }
+
+  .upcoming_card .upcoming_row .d_badge {
+    margin-top: .125rem;
+  }
+}
+
+/* 일정 시간 고르기 (30분 단위 목록 + 직접 입력) */
+.time_input {
+  cursor: pointer;
+}
+
+.time_list {
+  position: fixed;
+  inset: auto;
+  max-height: 15rem;
+  margin: 0;
+  padding: .25rem;
+  overflow-y: auto;
+  border: 1px solid var(--color_border);
+  border-radius: .625rem;
+  background: var(--color_surface);
+  box-shadow: 0 .375rem 1.25rem rgb(15 23 42 / 12%);
+  list-style: none;
+}
+
+.time_list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .375rem .625rem;
+  border-radius: .375rem;
+  color: var(--color_text);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.time_list li[data-active] {
+  background: #f1f5f9;
+}
+
+.time_list li[aria-selected="true"] {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-weight: 700;
+}
+
+/* 팝업 창: 네 모서리를 같은 둥근 모서리로. 창 전체가 아니라 가운데 내용만 스크롤해서 스크롤바가 모서리를 덮지 않게 한다 */
+.dialog {
+  overflow: hidden;
+  border-radius: 1rem;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog_head, .dialog_foot {
+  flex: none;
+}
+
+.dialog_body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+/* ---------------- 배치 (새): 왼쪽 = 캘린더 + 아래(확인할 알림 | 이어서 할 작업), 오른쪽 = 다가오는 일정 + 특이사항 메모(맨 아래까지) ---------------- */
+.main_column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space_4);
+}
+
+.main_column .bottom_row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  align-items: stretch;
+}
+
+@media (min-width: 75.01rem) {
+  .dashboard {
+    grid-template-rows: auto 1fr;
+  }
+
+  .middle_row {
+    min-height: 0;
+  }
+
+  .main_column {
+    gap: var(--space_3);
+  }
+
+  .main_column .calendar_card {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .main_column .bottom_row {
+    flex: none;
+  }
+
+  /* 확인할 알림은 아래 칸 높이 안에서 스크롤 */
+  .main_column .notices_card {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* 오른쪽: 다가오는 일정은 내용만큼(최대 절반), 메모가 남는 높이를 모두 쓴다 */
+  .side_column .upcoming_card {
+    flex: 0 1 auto;
+    max-height: 60%;
+  }
+
+  .side_column .notes_card {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    gap: .375rem;
+    padding: .625rem .875rem;
+  }
+
+  .side_column .notes_card .scroll_list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    align-content: start;
+  }
+
+  /* 좁은 오른쪽 칸에 맞춘 메모 카드 (버튼·필터 작게, 필터는 줄바꿈 허용) */
+  .side_column .notes_card > .card_head .button_small, .side_column .notes_card > .card_head .button_primary_small {
+    min-height: 1.5rem;
+    padding: 0 .5rem;
+    font-size: .6875rem;
+  }
+
+  .side_column .notes_card > .card_head .card_actions {
+    gap: .25rem;
+  }
+
+  .side_column .notes_card > .filter_row {
+    gap: .25rem .375rem;
+  }
+
+  .side_column .notes_card > .filter_row .select_small {
+    min-height: 1.5rem;
+    padding: 0 .25rem;
+    font-size: .6875rem;
+  }
+
+  .side_column .notes_card > .filter_row .check_label {
+    font-size: .6875rem;
+  }
+
+  .side_column .notes_card .scroll_list .note_item {
+    padding: .3125rem .5rem;
+  }
+
+  .side_column .notes_card .scroll_list .note_content {
+    font-size: .75rem;
+  }
+}
+
+/* 오른쪽 메모 목록: 해결 완료·수정·삭제는 마우스를 올리거나 키보드로 들어갔을 때 오른쪽 위에 띄워 메모 한 건을 2줄로 (전체 보기 창은 그대로) */
+@media (min-width: 75.01rem) {
+  .side_column .notes_card .scroll_list .note_item {
+    position: relative;
+  }
+
+  .side_column .notes_card .scroll_list .note_actions {
+    position: absolute;
+    top: .1875rem;
+    right: .375rem;
+    padding: .125rem .5rem;
+    border-radius: .375rem;
+    background: var(--color_surface);
+    box-shadow: 0 1px 4px rgb(15 23 42 / 14%);
+    font-size: .6875rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s;
+  }
+
+  .side_column .notes_card .scroll_list .note_item:hover .note_actions,
+  .side_column .notes_card .scroll_list .note_item:focus-within .note_actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 넓은 화면: 오른쪽 칸(다가오는 일정·메모) 폭을 줄이고 캘린더를 넓게. 화면 폭의 약 18%, 240~296px */
+@media (min-width: 75.01rem) {
+  .middle_row {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 18vw, 18.5rem);
+  }
+}
+
+/* 오른쪽 메모 카드: 제목은 왼쪽, 전체 보기 · 메모 작성은 오른쪽 위 한 줄 */
+@media (min-width: 75.01rem) {
+  .side_column .notes_card > .card_head {
+    flex-wrap: nowrap;
+  }
+
+  .side_column .notes_card > .card_head h2 {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .side_column .notes_card > .card_head .card_actions {
+    flex: none;
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+}
+
+/* 오른쪽 칸 높이 비율: 다가오는 일정 30% · 특이사항 메모 70% (내용 양과 상관없이). 넘치면 각 카드 안에서 스크롤 */
+@media (min-width: 75.01rem) {
+  .side_column .upcoming_card {
+    flex: 3 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .side_column .notes_card {
+    flex: 7 1 0;
+  }
+
+  .side_column .upcoming_card .scroll_list {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-content: start;
+  }
+
+  /* 메모가 없을 때 안내 문구도 다가오는 일정과 같은 크기로 */
+  .side_column .notes_card > .empty_text {
+    font-size: .75rem;
   }
 }
