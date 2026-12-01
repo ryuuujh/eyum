@@ -1,0 +1,210 @@
+"use client";
+
+// 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
+// 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
+// 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
+import { useEffect, useMemo, useRef, useState } from "react";
+import styles from "../../app/home.module.css";
+
+const step_minutes = 30;
+const list_height = 240;
+
+const to_minutes = (value: string) => {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+};
+const from_minutes = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** "14:30" → "오후 2:30" */
+export function format_time_ko(value: string) {
+  const minutes = to_minutes(value);
+  if (minutes === null) return value;
+  const hour = Math.floor(minutes / 60);
+  const minute = String(minutes % 60).padStart(2, "0");
+  const half = hour < 12 ? "오전" : "오후";
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${half} ${hour12}:${minute}`;
+}
+
+/** 직접 입력한 글자 → "HH:MM". 못 알아들으면 null */
+export function parse_time_input(raw: string): string | null {
+  const text = raw.replace(/\s+/g, "").toLowerCase();
+  if (!text) return null;
+  const pm = /오후|pm|p\.m\./.test(text);
+  const am = /오전|am|a\.m\./.test(text);
+  const body = text.replace(/오전|오후|am|pm|a\.m\.|p\.m\./g, "").replace(/시반$/, ":30").replace(/시/, ":").replace(/분$/, "");
+  let hour: number;
+  let minute = 0;
+  const colon = /^(\d{1,2}):(\d{0,2})$/.exec(body);
+  const digits = /^(\d{1,4})$/.exec(body);
+  if (colon) {
+    hour = Number(colon[1]);
+    minute = colon[2] ? Number(colon[2]) : 0;
+  } else if (digits) {
+    const value = digits[1];
+    if (value.length <= 2) hour = Number(value);
+    else {
+      hour = Number(value.slice(0, -2));
+      minute = Number(value.slice(-2));
+    }
+  } else return null;
+  if (pm && hour < 12) hour += 12;
+  if (am && hour === 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  return from_minutes(hour * 60 + minute);
+}
+
+export function TimeSelect({
+  id,
+  value,
+  on_change,
+  start_from,
+  invalid,
+}: {
+  id: string;
+  /** "HH:MM" 또는 빈 값 */
+  value: string;
+  on_change: (value: string) => void;
+  /** 종료 시간 칸: 시작 시간. 목록을 시작 이후 시간부터 보여 준다 */
+  start_from?: string | null;
+  invalid?: boolean;
+}) {
+  const input_ref = useRef<HTMLInputElement>(null);
+  const panel_ref = useRef<HTMLUListElement>(null);
+  const [open, set_open] = useState(false);
+  const [draft, set_draft] = useState<string | null>(null);
+  const [active, set_active] = useState(-1);
+  const start_minutes = start_from ? to_minutes(start_from) : null;
+
+  const options = useMemo(() => {
+    const all = Array.from({ length: (24 * 60) / step_minutes }, (_, index) => index * step_minutes);
+    // 종료 시간은 시작 시간 다음 칸부터 (같은 날 안에서)
+    const list = start_minutes !== null ? all.filter((minutes) => minutes > start_minutes) : all;
+    return list.map((minutes) => ({
+      value: from_minutes(minutes),
+      label: format_time_ko(from_minutes(minutes)),
+    }));
+  }, [start_minutes]);
+
+  function place_panel() {
+    const panel = panel_ref.current;
+    const input = input_ref.current;
+    if (!panel || !input) return;
+    const rect = input.getBoundingClientRect();
+    const below = rect.bottom + 4;
+    const top = below + list_height > window.innerHeight - 8 ? Math.max(8, rect.top - 4 - list_height) : below;
+    panel.style.left = `${rect.left}px`;
+    panel.style.top = `${top}px`;
+    panel.style.width = `${Math.max(rect.width, 176)}px`;
+  }
+
+  function open_list() {
+    if (open || !panel_ref.current) return;
+    place_panel();
+    panel_ref.current.showPopover();
+    set_open(true);
+    // 지금 값(없으면 가장 가까운 칸)을 강조하고 목록 가운데로
+    const current = to_minutes(value);
+    const index = current === null ? 0 : options.findIndex((option) => (to_minutes(option.value) ?? 0) >= current);
+    set_active(Math.max(0, index));
+  }
+
+  function close_list() {
+    if (!open) return;
+    panel_ref.current?.hidePopover();
+    set_open(false);
+  }
+
+  function commit(next: string) {
+    on_change(next);
+    set_draft(null);
+    close_list();
+  }
+
+  // 강조한 칸이 보이게 스크롤
+  useEffect(() => {
+    if (!open || active < 0) return;
+    panel_ref.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
+
+  // 목록 바깥을 누르면 닫는다
+  useEffect(() => {
+    if (!open) return;
+    const on_down = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
+        set_draft(null);
+        close_list();
+      }
+    };
+    document.addEventListener("mousedown", on_down);
+    return () => document.removeEventListener("mousedown", on_down);
+  });
+
+  const shown = draft ?? (value ? format_time_ko(value) : "");
+
+  return (
+    <>
+      <input
+        ref={input_ref}
+        id={id}
+        type="text"
+        inputMode="text"
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={`${id}_list`}
+        aria-invalid={invalid || undefined}
+        className={`${styles.input} ${styles.time_input}`}
+        value={shown}
+        placeholder="예: 오후 2:30"
+        onFocus={open_list}
+        onClick={open_list}
+        onChange={(e) => {
+          set_draft(e.target.value);
+          open_list();
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          const parsed = parse_time_input(draft);
+          if (parsed) on_change(parsed);
+          set_draft(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            open_list();
+            set_active((index) => Math.min(options.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1))));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const parsed = draft !== null ? parse_time_input(draft) : null;
+            if (parsed) commit(parsed);
+            else if (open && options[active]) commit(options[active].value);
+          } else if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            set_draft(null);
+            close_list();
+          } else if (e.key === "Tab") {
+            close_list();
+          }
+        }}
+      />
+      <ul ref={panel_ref} id={`${id}_list`} popover="manual" role="listbox" className={styles.time_list} aria-label="시간 선택">
+        {options.map((option, index) => (
+          <li
+            key={option.value}
+            role="option"
+            aria-selected={option.value === value}
+            data-active={index === active || undefined}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => set_active(index)}
+            onClick={() => commit(option.value)}
+          >
+            <span>{option.label}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
