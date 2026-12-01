@@ -13,6 +13,8 @@
 :where(.scope) input[type=number]::-webkit-inner-spin-button,:where(.scope) input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 :where(.scope) img{display:block;max-width:100%}
 .-mb-px{margin-bottom:-1px}
+.-mr-2{margin-right:-0.425rem}
+.-mt-1{margin-top:-0.2125rem}
 .-mt-2{margin-top:-0.425rem}
 .absolute{position:absolute}
 .align-top{vertical-align:top}
@@ -59,6 +61,7 @@
 .h-4{height:0.85rem}
 .h-6{height:1.275rem}
 .h-64{height:13.6rem}
+.h-8{height:1.7rem}
 .h-full{height:100%}
 .h-px{height:1px}
 .hidden{display:none}
@@ -175,6 +178,7 @@
 .w-52{width:11.05rem}
 .w-56{width:11.9rem}
 .w-6{width:1.275rem}
+.w-8{width:1.7rem}
 .w-_22rem{width:22rem}
 .w-full{width:100%}
 .w-max{width:max-content}
@@ -199,6 +203,7 @@
 .bg-slate-100{background-color:#edf1f6}
 .bg-slate-200{background-color:var(--color_border)}
 .bg-slate-50{background-color:#f6f8fb}
+.bg-transparent{background-color:transparent}
 .bg-white{background-color:#fff}
 .border-amber-200{border-color:#f6dd9c}
 .border-amber-300{border-color:#efc96a}
@@ -235,6 +240,7 @@
 .hover__bg-primary_dark:hover{background-color:#12463a}
 .hover__bg-primary_tint:hover{background-color:var(--color_primary_tint)}
 .hover__bg-rose-700:hover{background-color:#b4233f}
+.hover__bg-slate-100:hover{background-color:#edf1f6}
 .hover__bg-slate-50:hover{background-color:#f6f8fb}
 .hover__border-primary:hover{border-color:var(--color_primary)}
 .hover__border-rose-300:hover{border-color:#ef9fb0}

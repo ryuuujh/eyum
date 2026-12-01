@@ -1,0 +1,271 @@
+// 수출신고서 작성 안내 규칙 (Claude, 12/01). 데모 cipl_decl.html의 수출신고서 화면을 옮겼다.
+// CI/PL 탭과 같은 저장값·계산(export_documents/calc)을 읽기만 한다. 이 탭은 자기 데이터를 갖지 않는다 (명세 4장).
+// CI/PL 리뷰에서 정한 원칙을 따른다: 확정된 값만 "복사할 값"으로 보여 주고, 정할 수 없으면 추측하지 않고 보완 필요·유니패스에서 처리로 둔다.
+import { POL_OPTIONS } from "@/features/export_documents/defaults";
+import { form_data, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
+import type { CiplDoc, CountryCode } from "@/features/export_documents/types";
+
+export type Cell =
+  | { kind: "copy"; value: string; why?: string; unit?: string }   // 클릭해서 복사
+  | { kind: "code"; code: string; name: string; why?: string }     // 유니패스 목록에서 선택
+  | { kind: "unipass"; text: string; why?: string }                // 유니패스에서 조회·채번·자동 계산
+  | { kind: "blank"; text?: string }                               // 비워둠
+  | { kind: "fix"; text: string; value?: string };                 // CI/PL 보완 필요 (value: 참고로 보여 줄 CI 입력값)
+
+export type Field = { label: string; cell: Cell; req?: boolean; help?: string };
+export type Section = { title: string; fields: Field[] };
+
+const copy = (value: string, why?: string, unit?: string): Cell => ({ kind: "copy", value, why, unit });
+const code = (c: string, name: string, why?: string): Cell => ({ kind: "code", code: c, name, why });
+const unipass = (text: string, why?: string): Cell => ({ kind: "unipass", text, why });
+const blank = (text?: string): Cell => ({ kind: "blank", text });
+const fix = (text: string, value?: string): Cell => ({ kind: "fix", text, value });
+
+const COUNTRY_NAME: Record<CountryCode, [string, string]> = { sg: ["SG", "SINGAPORE"], fr: ["FR", "FRANCE"] };
+const PLACEHOLDER = /^\s*\[.*\]\s*$/;
+const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
+const n2 = (v: number) => v.toFixed(2);
+const digits = (v: string) => String(v ?? "").replace(/\D/g, "");
+
+/** 단가를 유니패스에 붙여 넣을 글자. 센트로 떨어지지 않으면 소수 4자리까지 (CI와 같은 표기) */
+export const price_text = (v: number) => {
+  const cents = Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  return cents ? v.toFixed(2) : String(Number(v.toFixed(4)));
+};
+
+// ---------- 자동 판단 ----------
+export function trade_type(total: number) {
+  return total > 0 ? code("11", "일반형태 수출", `CI 금액 USD ${n2(total)}`) : code("92", "무상견품", "CI 금액 0 (무상 샘플)");
+}
+
+// 일람출급이라고 분명히 적은 문구만 LS로 본다 ("일람" 한 단어만으로는 판단하지 않음: "일람 후 3개월 지급"은 기한부)
+const SIGHT = /\bat\s+sight\b|\bsight\s+(L\s*\/\s*C|credit)\b|일람\s*출급|일람불/i;
+// 기한부 신호: usance·deferred·acceptance, "after sight", 기간(○○ days·months·일·개월), "일람 후", "후 지급", 기한부
+const USANCE = /usance|deferred|acceptance|after\s+(sight|b\s*\/\s*l|shipment|invoice)|\d+\s*(days?|months?|weeks?)\b|\d+\s*(일|개월|달|주)|기한부|일람\s*후|후\s*지급|\bD\s*\/\s*[AP]\b/i;
+
+/**
+ * 결제방법: 금액 0 → GN, T/T 문구 → TT, 일람출급 L/C("at sight", "일람출급") → LS.
+ * 기한부(usance·after sight·○○ days·○개월 후 지급) L/C나 일람·기한부를 알 수 없는 L/C, T/T·L/C가 둘 다 있거나 둘 다 없으면 추측하지 않고 직접 선택
+ */
+export function pay_method(total: number, payment: string): Cell {
+  if (total === 0) return code("GN", "무상거래", "CI 금액 0");
+  const lc = /\bL\s*\/\s*C\b|letter\s+of\s+credit|신용장/i.test(payment);
+  const tt = /\bT\s*\/\s*T\b|telegraphic|wire\s+transfer|remittance|송금/i.test(payment);
+  const why = `CI 결제조건 "${payment || "-"}"`;
+  if (tt && !lc) return code("TT", "단순송금방식", why);
+  if (lc && !tt) {
+    const sight = SIGHT.test(payment);
+    const usance = USANCE.test(payment);
+    if (sight && !usance) return code("LS", "일람출급 L/C", why);
+    return unipass("목록에서 직접 선택", `${why}이 ${usance ? "기한부 L/C라 LS(일람출급)가 아니에요" : "일람출급인지 기한부인지 알 수 없어요"}`);
+  }
+  return unipass("목록에서 직접 선택", `${why}에서 T/T·L/C를 하나로 정할 수 없어요`);
+}
+
+/** 적재항: CI/PL 목록 값일 때만 코드로 바꾼다. 목록에 없으면 코드로 바꾸지 않고 CI 값을 그대로 보여 준다 (명세 3장) */
+export function port_of(doc: CiplDoc) {
+  return POL_OPTIONS.find((o) => o.value === doc.pol) ?? null;
+}
+
+export const incoterm_of = (doc: CiplDoc) => {
+  const t = String(doc.incoterms || "").trim().split(/\s+/)[0]?.toUpperCase() ?? "";
+  return INCOTERMS.includes(t) ? t : "";
+};
+
+/**
+ * CI/PL을 실제로 작성했는지: 국가를 정했고 제품 박스 수나 부속물품 수량을 하나 이상 넣었을 때.
+ * 저장값이 없으면 CI/PL 기본값(오늘 날짜 송장번호·FOB·T/T 등)이 들어 있으므로 신고서 값으로 쓰지 않는다
+ */
+export const cipl_written = (doc: CiplDoc) =>
+  doc.dest_country !== null &&
+  (Object.values(doc.items).some((e) => Number(e?.ctn) > 0) || Object.values(doc.accessories).some((e) => Number(e?.qty) > 0));
+
+// ---------- 란 ----------
+export type LaneRow = { desc: string; en: boolean; qty: number; unit: string; price: number; amt: number };
+export type Lane = {
+  hs: string;              // 숫자만. 확인된 HS가 없으면 ""
+  hs_note: string;         // 확인 전이면 제품 관리 상태 (예: 보류)
+  food: boolean;
+  rows: LaneRow[];
+  nw: number;
+  boxes: number;
+  amt: number;
+};
+
+/**
+ * 제품·부속물품을 확인된 HS 10단위로 묶는다 (명세 3장).
+ * 확인된 HS가 없거나 6단위까지만 확인된 품목은 10단위가 서로 다를 수 있으므로 합치지 않고 품목마다 따로 한 란
+ */
+export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] {
+  const lanes: Lane[] = [];
+  const add = (key: string, hs: string, hs_note: string, food: boolean, row: LaneRow, nw: number, boxes: number) => {
+    let lane = key.length === 10 ? lanes.find((l) => l.food === food && l.hs === key) : undefined;
+    if (!lane) { lane = { hs, hs_note, food, rows: [], nw: 0, boxes: 0, amt: 0 }; lanes.push(lane); }
+    lane.rows.push(row);
+    lane.nw = Math.round((lane.nw + nw) * 100) / 100;
+    lane.boxes += boxes;
+    lane.amt = Math.round((lane.amt + row.amt) * 100) / 100;
+  };
+  lines.forEach((l) => add(l.hs, l.hs, l.p.hs_pending ?? "", true,
+    { desc: l.desc.toUpperCase(), en: !!l.p.name_en?.trim(), qty: l.qty, unit: "PK", price: l.price, amt: l.amt }, l.nw, l.ctn));
+  acc.forEach((l) => add(l.hs, l.hs, l.a.hs_pending ?? "", false,
+    { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt }, l.nw, l.box === "" ? 0 : l.box));
+  return lanes;
+}
+
+// ---------- 공통사항1 · 공통사항2 · 란사항 ----------
+export type DeclInput = {
+  doc: CiplDoc; country: CountryCode; lines: ProductLine[]; acc: AccessoryLine[];
+  cipl_blocked: boolean;   // CI/PL에 엑셀·PDF 저장을 막는 문제가 있음 → 금액·수량·중량에 기댄 값은 보여 주지 않는다
+};
+
+export type DeclData = {
+  total: number;
+  common1: Section[]; common2: Section[];
+  lanes: Lane[];
+  gaps: { c1: string[]; c2: string[]; lan: string[] };
+};
+
+const AFTER_CIPL = "CI/PL에서 저장 막힘을 먼저 해결하세요 (위 목록)";
+
+export function build_declaration({ doc, country, lines, acc, cipl_blocked }: DeclInput): DeclData {
+  const D = form_data(doc, country, lines, acc);
+  const total = Math.round(D.ci.reduce((a, x) => a + x.amt, 0) * 100) / 100;
+  const gw = Math.round(D.pl.reduce((a, x) => a + x.gw, 0) * 100) / 100;
+  const boxes = D.pl.reduce((a, x) => a + (Number(x.box) || 0), 0);
+  const gaps = { c1: [] as string[], c2: [] as string[], lan: [] as string[] };
+  if (cipl_blocked) { gaps.c1.push("CI/PL 저장 막힘 (금액·수량)"); gaps.c2.push("CI/PL 저장 막힘 (중량·포장)"); gaps.lan.push("CI/PL 저장 막힘 (란 값)"); }
+
+  const port = port_of(doc);
+  if (!port) gaps.c1.push("적재항 코드 확인 (CI/PL Port of Loading)");
+  const buyer = doc.buyer.company.trim();
+  if (!buyer) gaps.c1.push("구매자 상호 (CI/PL 바이어 회사명)");
+  const reg = doc.shipper.reg.trim();
+  const reg_ok = !!reg && !PLACEHOLDER.test(reg);
+  if (!reg_ok) gaps.c1.push("수출화주 식별번호 (CI/PL 수출자 Registration No)");
+  const [cc, cname] = COUNTRY_NAME[country];
+  const inco = incoterm_of(doc);
+  if (!inco) gaps.c2.push("인도조건 (CI/PL Terms of delivery)");
+  const fob = inco === "FOB";
+  if (inco && !fob) gaps.c2.push("운임·보험료 (FOB가 아님)");
+  const payment = pay_method(total, doc.payment);
+  // 신용장번호: L/C 결제면 (일람·기한부 상관없이) 번호 입력 안내
+  const lc = total > 0 && /\bL\s*\/\s*C\b|letter\s+of\s+credit|신용장/i.test(doc.payment);
+
+  const common1: Section[] = [
+    { title: "", fields: [
+      { label: "수출신고번호", req: true, cell: unipass("[채번] 클릭 → 자동 생성") },
+      { label: "전송구분", req: true, cell: code("9", "원본") },
+    ] },
+    { title: "신고인", fields: [
+      { label: "신고인부호", req: true, cell: unipass("목록에서 혜윰 부호 선택"), help: "유니패스 사용자등록 때 \"업체화주직접신고\"를 추가하면 부여됩니다." },
+      { label: "상호", req: true, cell: copy("혜윰", "고정값 (화주 직접 신고)"), help: "직접 신고하면 신고인·수출대행자·수출화주를 모두 같게 씁니다." },
+      { label: "대표자성명", req: true, cell: unipass("사용자 정보의 대표자명", "기업 확인 전이라 고정값을 두지 않음 (명세 7장)") },
+    ] },
+    { title: "수출대행자", fields: [
+      { label: "상호", req: true, cell: copy("혜윰", "고정값") },
+      { label: "수출자구분", req: true, cell: code("A", "수출대행자가 제조자와 동일", "혜윰이 직접 제조"), help: "A 제조자와 동일 · B 수출대행만 · C 완제품 공급받아 수출 · D 화주와 제조자가 본·지사" },
+      { label: "통관고유부호", req: true, cell: unipass("상호 조회하면 자동 입력") },
+    ] },
+    { title: "수출화주", fields: [
+      { label: "상호", cell: copy("혜윰", "고정값") },
+      { label: "식별부호구분", req: true, cell: code("사업자등록번호", "") },
+      { label: "식별번호", req: true, cell: reg_ok ? copy(reg, "CI/PL 수출자 Registration No") : fix("CI/PL 수출자 Registration No 입력 필요", reg || undefined) },
+      { label: "통관고유부호", req: true, cell: unipass("상호 조회하면 자동 입력") },
+      { label: "소재지주소", req: true, cell: unipass("돋보기로 조회 (사업자등록증 주소)") },
+    ] },
+    { title: "제조자", fields: [
+      { label: "상호", req: true, cell: copy("혜윰", "고정값") },
+      { label: "통관고유부호", req: true, cell: unipass("수출화주와 같음") },
+      { label: "우편번호", req: true, cell: unipass("수출화주 소재지 우편번호 5자리") },
+      { label: "산업단지코드", req: true, cell: code("999", "기타", "고정값") },
+    ] },
+    { title: "구매자", fields: [
+      { label: "상호", req: true, cell: buyer ? copy(buyer, "CI/PL 바이어 회사명") : fix("CI/PL에 바이어 회사명 입력 필요") },
+      { label: "구매업체부호", req: true, cell: unipass("돋보기로 조회 · 없으면 해외거래처부호 신청"), help: "업무지원 > 해외거래처부호 > 조회/신청. 국가·상호·주소가 적힌 인보이스(CI)가 필요합니다." },
+    ] },
+    { title: "기본신고사항", fields: [
+      { label: "신고세관/과", req: true, cell: unipass("물품 소재지 관할 세관 · 통관지원과"), help: "이전 혜윰 필증: 021-D9 (수원세관). 고정값으로 넣을지는 미정 (명세 7장)" },
+      { label: "신고구분", req: true, cell: code("H", "일반 P/L신고 (Paperless)", "고정값") },
+      { label: "거래구분", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : trade_type(total), help: "CI 합계 금액이 0보다 크면 11, 0이면 92" },
+      { label: "수출종류", req: true, cell: code("A", "일반수출", "고정값") },
+      { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T면 TT, 일람출급(at sight) L/C면 LS, 금액 0이면 GN. 기한부이거나 불명확한 L/C는 직접 선택" },
+      { label: "목적국", req: true, cell: code(cc, cname, "공통 수출국") },
+      { label: "적재항", req: true, cell: port ? code(port.code, port.name_ko, `CI Port of Loading "${doc.pol}"`) : fix("적재항 코드 확인 필요", doc.pol || "(비어 있음)") },
+      { label: "운송수단", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("40", "항공기", "적재항 인천공항") : code("10", "선박", `적재항 ${port.name_ko}`), help: "인천공항이면 40 항공기, 목록에 있는 그 외 항구면 10 선박" },
+      { label: "운송용기", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("ETC", "기타", "항공") : code("LC", "LCL", "해상 LCL (시연 범위)") },
+      { label: "검사희망일", req: true, cell: unipass("출항 전 날짜 선택", doc.sailing ? `출항예정 ${doc.sailing}` : undefined) },
+      { label: "물품소재지", req: true, cell: unipass("돋보기로 조회 (물품 보관 주소)") },
+      { label: "물품상태", req: true, cell: code("N", "신품", "고정값") },
+      { label: "자동간이정액환급신청", req: true, cell: code("NO", "미신청", "해당 없음") },
+      { label: "임시개청사전통보여부", req: true, cell: code("N", "아님", "해당 없음") },
+      { label: "반입지역·보세구역부호·반입번호", cell: blank() },
+      { label: "환급신청인", cell: blank("환급 신청 시만") },
+      { label: "수출반송사유", cell: blank() },
+    ] },
+  ];
+
+  const common2: Section[] = [
+    { title: "", fields: [
+      { label: "적용환율", cell: unipass("통화코드 옆 [환율조회] 누르면 자동") },
+      { label: "총중량", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : gw ? copy(n2(gw), "PL G.W 합계", "KG") : fix("CI/PL에 총중량 입력 필요"), help: "포장용기 포함, 소수점 둘째 자리까지" },
+      { label: "전체포장개수", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : boxes ? copy(String(boxes), "PL 박스 수 합계 · 단위 [CT] Carton") : fix("CI/PL에 박스 수 입력 필요"), help: "PL상 총 외포장 개수" },
+      { label: "통화코드", req: true, cell: code("USD", "US Dollar", "CI 통화") },
+      { label: "결제금액", req: true, cell: unipass("란사항 입력 후 [수출신고금액계산] → 자동", cipl_blocked ? undefined : `CI 합계 USD ${n2(total)}`) },
+      { label: "신고총액", req: true, cell: unipass("[수출신고금액계산] → 자동", cipl_blocked ? AFTER_CIPL : `CI 합계 USD ${n2(total)}와 같은지 확인`) },
+      { label: "인도조건", req: true, cell: inco ? code(inco, doc.incoterms, "CI Terms of delivery") : fix("CI/PL Terms of delivery를 인코텀즈로 입력 필요", doc.incoterms || undefined) },
+      { label: "운임", cell: !inco ? fix("인도조건 확인 후") : fob ? blank("FOB라 비워둠") : fix("운임 확인 필요") },
+      { label: "운송보험료", cell: !inco ? fix("인도조건 확인 후") : fob ? blank("FOB라 비워둠") : fix("보험료 확인 필요") },
+      { label: "신용장번호", cell: cipl_blocked ? fix(AFTER_CIPL) : lc ? unipass("L/C 번호 입력") : blank("L/C 결제가 아님") },
+      { label: "컨테이너적입여부", cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("N", "아님", "항공") : unipass("목록에서 선택", "해상 LCL은 포워더 확인") },
+      { label: "화물관리번호·UCR번호", cell: blank() },
+    ] },
+    { title: "운송", fields: [
+      { label: "보세운송신고인구분", cell: code("×", "해당 없음") },
+      { label: "선박회사(항공사)", cell: blank("정해지면") },
+      { label: "선박명(편명)", cell: doc.vessel.trim() ? copy(doc.vessel.trim(), "CI Vessel") : blank("선적 확정 후 (CI에도 입력)") },
+      { label: "출항예정일자", cell: doc.sailing ? copy(digits(doc.sailing), `CI Sailing on ${doc.sailing}`) : blank("선적 확정 후") },
+      { label: "적재예정보세구역·신고인기재란", cell: blank() },
+    ] },
+  ];
+
+  const lanes = build_lanes(lines, acc);
+  lanes.forEach((l, i) => {
+    const no = i + 1;
+    if (!l.hs) gaps.lan.push(`${no}란 HS ${l.hs_note ? `확인 전 (${l.hs_note})` : "미확정"}`);
+    else if (l.hs.length !== 10) gaps.lan.push(`${no}란 HS 10단위 확정`);
+    l.rows.filter((r) => !r.en).forEach((r) => gaps.lan.push(`${no}란 "${r.desc}" 영문 품명`));
+  });
+  if (!doc.inv_no.trim()) gaps.lan.push("송장부호 (CI/PL Invoice No.)");
+  if (!/^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(doc.origin.trim())) gaps.lan.push("원산지 (CI/PL Country of Origin)");
+
+  return { total, common1, common2, lanes, gaps };
+}
+
+/** 고른 란의 칸 */
+export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc, cipl_blocked: boolean): Field[] {
+  const single = lane.rows.length === 1 ? lane.rows[0] : null;
+  const all_en = lane.rows.every((r) => r.en);
+  const hs_cell: Cell = !lane.hs
+    ? fix(lane.hs_note ? `HS 확인 전 (제품 관리: ${lane.hs_note})` : "HS 미확정 (제품 관리에서 확정)")
+    : lane.hs.length !== 10 ? fix("제품 관리에서 HSK 10단위 확정 필요", lane.hs)
+    : copy(lane.hs, `제품 관리 HS · 란번호 ${String(no).padStart(3, "0")} / 총 ${String(count).padStart(3, "0")}`);
+  const origin = doc.origin.trim();
+  const origin_kr = /^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(origin);
+  return [
+    { label: "HS부호", req: true, cell: hs_cell, help: "10단위까지 입력. 세번부호가 다르면 란을 나눕니다." },
+    // 수출물품명은 관세율표 품명이라 CI 품명으로 채우지 않는다 (식품은 이전 필증 기준 FOOD)
+    { label: "수출물품명", req: true, cell: lane.food ? copy("FOOD", "이전 혜윰 필증 기준 (관세율표 품명으로 바꿀지 미정)")
+      : unipass("HS 조회 결과의 관세율표 품명 (영문)", "CI 품명이 아니라 관세율표 품명"), help: "관세율표상의 품명을 영문으로" },
+    { label: "거래품명", req: true, cell: single ? (single.en ? copy(single.desc, "품목이 하나인 란 → CI 품명") : fix("CI 품명을 영문으로 (제품 관리)"))
+      : lane.food ? copy("FOOD", "여러 품목 란 · 이전 혜윰 필증 기준") : !all_en ? fix("CI 품명을 영문으로 (제품 관리)") : unipass("대표 품명을 영문으로 입력"), help: "CI 등 무역서류에 적은 품명을 영문으로" },
+    { label: "상표명", cell: copy("NO", "이전 혜윰 필증 기준") },
+    { label: "순중량", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : lane.nw ? copy(n2(lane.nw), "란 품목 PL N.W 합", "KG") : fix("CI/PL에 순중량 입력 필요"), help: "포장용기를 뺀 무게" },
+    { label: "포장개수", cell: cipl_blocked ? fix(AFTER_CIPL) : lane.boxes ? copy(String(lane.boxes), "란 품목 PL 박스 수 합 · 단위 [CT]") : blank("포장개수 0") },
+    { label: "신고가격", req: true, cell: unipass("자동 입력", cipl_blocked ? undefined : `CI USD ${n2(lane.amt)}`) },
+    { label: "송장부호", cell: doc.inv_no.trim() ? copy(doc.inv_no.trim(), "CI Invoice No.") : fix("CI/PL Invoice No. 입력 필요") },
+    { label: "원산지국가", req: true, cell: origin_kr ? code("KR", "대한민국", `CI Country of Origin "${origin}"`) : fix("CI/PL Country of Origin 확인 필요", origin || undefined) },
+    { label: "원산지증명서발급구분", req: true, cell: unipass("목록에서 선택 (관세사 확인)") },
+    { label: "Attach여부", req: true, cell: code(lane.rows.length > 99 ? "Y" : "N", "", `모델·규격 ${lane.rows.length}행 (99행 초과면 Y)`) },
+  ];
+}

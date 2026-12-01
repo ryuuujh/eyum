@@ -1,13 +1,16 @@
 import { FeatureScreen, type WorkspacePageProps } from "../../components/feature_screen";
-import { Panel } from "../../components/panel";
+import { find_country } from "../../lib/workspace_navigation";
+import { CiplScreen } from "../../features/export_documents/components/cipl_screen";
 
-export default function ExportDocumentsPage({ searchParams }: WorkspacePageProps) {
+export default async function ExportDocumentsPage({ searchParams }: WorkspacePageProps) {
+  const query = (await searchParams) as Awaited<WorkspacePageProps["searchParams"]> & { view?: string | string[] };
+  const country = find_country(query.country);
+  // 수출신고서 탭 "CI/PL 탭에서 받기" → ?view=CI|PL 로 해당 미리보기를 연다
+  const view = query.view === "CI" || query.view === "PL" ? query.view : undefined;
   return (
-    <FeatureScreen slug="export_documents" searchParams={searchParams}>
-      <Panel
-        title="기능 준비 중"
-        description="제품과 부속물품을 선택해 상업송장(CI)과 포장명세서(PL)를 작성하는 화면을 준비하고 있습니다."
-      />
+    <FeatureScreen slug="export_documents" searchParams={searchParams} show_heading={false}>
+      <CiplScreen country={country?.code ?? null} initial_view={view} />
+
     </FeatureScreen>
   );
 }
