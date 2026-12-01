@@ -19,7 +19,7 @@ export function ForbiddenNotice() {
   return (
     <div className={cx("rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
       <div><b>올리지 마세요:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
-      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가려져요. 메일 · 메모 글은 보내기 전에 한 번 확인해 주세요.</div>
+      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가려져요. 파일도 메일 · 메모도 AI로 보내기 전에 가린 내용을 한 번 확인해 주세요.</div>
     </div>
   );
 }
@@ -62,13 +62,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
       setWarnings(r.warnings);
       if (!r.clean) return;
       setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null);
-      // 파일은 확인 화면 없이 바로 읽는다 (가리는 건 코드가 하고, 못 가린 흔적이 남으면 아래 확인 화면으로 돌아옴). 메일 · 메모 글만 보내기 전에 확인한다
-      if (f && r.warnings.length === 0) {
-        const m = await read_material(target, r.clean, r.masks);
-        setWarnings(m.warnings);
-        if (m.changes.length === 0 && m.warnings.length > 0) return;
-        setChanges(m.changes); setPicked(m.changes.map((c) => c.key));
-      }
+      // 파일도 메일 · 메모처럼 AI로 보내기 전에 가린 내용을 한 번 확인한다 (리뷰 반영)
     });
   };
   // 팝업에서 파일을 골라 들어왔으면 바로 읽는다
