@@ -7,29 +7,78 @@ export type SanitizeResult = { text: string; removed: Record<string, number> };
 
 type Rule = { name: string; pattern: RegExp; replace: string };
 
+// ---------------------------------------------------------------------------
+// [공용] 나라별 주소 규칙 (12/1): 나라 코드 → "지우기 규칙(remove)" + "남은 흔적 검사 규칙(leftover)".
+// 기본은 모든 나라를 적용하므로 호출하는 쪽은 바꾸지 않는다. 새 나라(예: 네덜란드)는 이 표에 한 줄 더하면 된다.
+// 지우기 규칙은 주소 전체를 [주소]로 가리고(되돌리기 가능), 흔적 검사 규칙은 지우기에서 놓친 낱말이 남았을 때 AI 호출을 막는다.
+export type AddressCountry = 'KR' | 'VN' | 'SG' | 'FR';
+type Trace = { name: string; pattern: RegExp };
+
+const SG_STREET = '(?:Road|Rd|Street|St|Avenue|Ave|Boulevard|Blvd|Drive|Lane|Ln|Crescent|Terrace|Close|Walk|Link|Place|Quay)';
+
+const ADDRESS_BY_COUNTRY: Record<AddressCountry, { remove: Rule[]; leftover: Trace[] }> = {
+  KR: {
+    remove: [
+      // 한국 주소: 시·도로 시작해서 로/길/동 + 번지까지
+      { name: '주소', pattern: /(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n,]{0,40}?(?:로|길|동|읍|면|리)\s?\d+(?:-\d+)?(?:[^\n]{0,30}?(?:층|호|동))?/g, replace: '[주소]' },
+      // 영문으로 적은 한국 주소 (11/27 추가): Samsung-ro · Gangnam-gu · Gyeonggi-do 같은 낱말부터 줄 끝까지 (바로 앞 번지 숫자 포함)
+      { name: '주소', pattern: /(?:\d[\w-]*,?\s+){0,2}[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon|ri)\b[^\n]{0,100}/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon)\b/g },
+      // 주소 낱말이 남은 줄 (시·도 없이 적은 한국 주소)
+      { name: '주소', pattern: /[가-힣\d]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?/g },
+    ],
+  },
+  VN: {
+    remove: [
+      // 해외 주소 (11/27 추가): Ward · District · Province + 번호, 또는 호찌민 · 하노이 같은 도시 이름 + City
+      { name: '주소', pattern: /(?:[\w#.'-]+,?\s+){0,4}(?:\b(?:Ward|District|Dist\.|Province|Commune|Hamlet)\s+\d+|\b(?:Ho Chi Minh|Ha Noi|Hanoi|Da Nang|Hai Phong|Binh Duong|Dong Nai)\s+City\b)[^\n]{0,100}/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b(?:Ward|District|Province)\s+\d+/g },
+    ],
+  },
+  SG: {
+    remove: [
+      // Blk 123 Ang Mo Kio Ave 3 #05-67 Singapore 560123
+      { name: '주소', pattern: new RegExp(`\\b(?:Blk|Block)\\.?\\s*\\d+[A-Z]?\\s+[A-Za-z0-9 .'-]{2,50}?${SG_STREET}\\b\\.?(?:\\s*\\d{0,2})?(?:,?\\s*#\\d{1,3}-\\d{1,4})?(?:,?\\s*(?:Singapore|S)?\\s*\\(?\\d{6}\\)?)?`, 'gi'), replace: '[주소]' },
+      // 12 Orchard Road #12-34 Singapore 238801 (번지 + 대문자로 시작하는 길 이름 + 길 종류)
+      { name: '주소', pattern: new RegExp(`\\b\\d{1,5}[A-Z]?\\s+(?:[A-Z][A-Za-z.'-]*\\s+){1,3}${SG_STREET}\\b\\.?(?:,?\\s*#\\d{1,3}-\\d{1,4})?(?:,?\\s*(?:Singapore|S)?\\s*\\(?\\d{6}\\)?)?`, 'g'), replace: '[주소]' },
+      // 호수만 따로 남은 경우, 우편번호만 남은 경우
+      { name: '주소', pattern: /#\d{1,3}-\d{1,4}\b/g, replace: '[주소]' },
+      { name: '주소', pattern: /\b(?:Singapore|S)\s*\(?\d{6}\)?/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: new RegExp(`\\b\\d{1,5}\\s+[A-Za-z .'-]{2,40}\\b${SG_STREET}\\b\\.?`, 'gi') },
+      { name: '해외 주소', pattern: /#\d{1,3}-\d{1,4}\b|\b(?:Blk|Block)\.?\s*\d+[A-Z]?\b|\bSingapore\s*\d{6}\b/gi },
+    ],
+  },
+  FR: {
+    remove: [
+      // 12 rue de Rivoli, 75001 Paris · 3 bis avenue Foch (번지 + 길 종류 + 이름 [+ 우편번호 도시])
+      { name: '주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route|cours|passage|place)\s+[A-Za-zÀ-ÿ'’ .-]{2,40}(?:,?\s*\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2})?/gi, replace: '[주소]' },
+      // 75001 Paris · 69002 Lyon Cedex 02 (우편번호 5자리 + 도시 이름)
+      { name: '주소', pattern: /(?<![\d.,-])\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2}(?:\s+(?:CEDEX|Cedex)(?:\s+\d{1,2})?)?/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route)\b/gi },
+      { name: '해외 주소', pattern: /\b(?:Paris|France)\s+\d{5}\b|(?<![\d.,-])\d{5}\s+[A-ZÀ-Ÿ][a-zà-ÿ'’-]+|\bCEDEX\b/g },
+    ],
+  },
+};
+
+/** 어느 나라 규칙을 쓸지 (기본: 전부). 지금은 모든 나라를 항상 적용한다 */
+export const ADDRESS_COUNTRIES = Object.keys(ADDRESS_BY_COUNTRY) as AddressCountry[];
+const ADDRESS_REMOVE_RULES: Rule[] = ADDRESS_COUNTRIES.flatMap((c) => ADDRESS_BY_COUNTRY[c].remove);
+const ADDRESS_LEFTOVER_RULES: Trace[] = ADDRESS_COUNTRIES.flatMap((c) => ADDRESS_BY_COUNTRY[c].leftover);
+
 const RULES: Rule[] = [
   // 연락처
   { name: '이메일', pattern: /[\w.+-]+@[\w-]+\.[\w.-]+/g, replace: '[이메일]' },
   { name: '전화', pattern: /(?:\+?82[-\s]?)?0?\d{1,2}[-.\s)]\d{3,4}[-.\s]\d{4}/g, replace: '[전화]' },
-  // 한국 주소: 시·도로 시작해서 로/길/동 + 번지까지
-  {
-    name: '주소',
-    pattern:
-      /(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n,]{0,40}?(?:로|길|동|읍|면|리)\s?\d+(?:-\d+)?(?:[^\n]{0,30}?(?:층|호|동))?/g,
-    replace: '[주소]',
-  },
-  // 영문으로 적은 한국 주소 (11/27 추가): Samsung-ro · Gangnam-gu · Gyeonggi-do 같은 낱말부터 줄 끝까지 (바로 앞 번지 숫자 포함)
-  {
-    name: '주소',
-    pattern: /(?:\d[\w-]*,?\s+){0,2}[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon|ri)\b[^\n]{0,100}/g,
-    replace: '[주소]',
-  },
-  // 해외 주소 (11/27 추가): Ward · District · Province + 번호, 또는 호찌민 · 하노이 같은 도시 이름 + City
-  {
-    name: '주소',
-    pattern: /(?:[\w#.'-]+,?\s+){0,4}(?:\b(?:Ward|District|Dist\.|Province|Commune|Hamlet)\s+\d+|\b(?:Ho Chi Minh|Ha Noi|Hanoi|Da Nang|Hai Phong|Binh Duong|Dong Nai)\s+City\b)[^\n]{0,100}/g,
-    replace: '[주소]',
-  },
+  // 주소는 아래 나라별 표(ADDRESS_BY_COUNTRY)에서 가져온다 (기본: 모든 나라)
+  ...ADDRESS_REMOVE_RULES,
   // 사업자등록번호
   { name: '사업자번호', pattern: /\b\d{3}-\d{2}-\d{5}\b/g, replace: '[사업자번호]' },
   // 단가 · 금액 (통화 기호나 단위가 붙은 숫자)
@@ -141,16 +190,12 @@ export function sanitize_table(rows: Record<string, unknown>[]): { rows: Record<
 export type Leftover = { name: string; sample: string };
 
 const LEFTOVER_RULES: { name: string; pattern: RegExp; percent?: true }[] = [
-  // 영문 · 해외 주소 (Rd, Street, #12-34, Singapore 123456 등)
-  { name: '해외 주소', pattern: /\b\d{1,5}\s+[A-Za-z .'-]{2,40}\b(?:Rd|Road|St|Street|Ave|Avenue|Blvd|Lane|Ln|Dr|Drive|Way)\b\.?|#\d{1,3}-\d{1,4}\b|\b(?:Singapore|Paris|France)\s+\d{5,6}\b/gi },
-  // 영문 주소 낱말이 남은 경우 (11/27 추가)
-  { name: '해외 주소', pattern: /\b[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon)\b|\b(?:Ward|District|Province)\s+\d+/g },
+  // 주소 낱말 · 우편번호 흔적은 나라별 표(ADDRESS_BY_COUNTRY)에서 가져온다
+  ...ADDRESS_LEFTOVER_RULES,
   // 단가 · 가격이라는 말 옆의 숫자 (통화 표시 없이 적은 경우)
   { name: '단가', pattern: /(?:단가|공급가|가격|금액|price|cost)\s*[:：]?\s*\d[\d,.]*/gi },
   // 배합비로 보이는 퍼센트 (원료 이름 + 숫자%)
   { name: '배합비(%)', pattern: /[가-힣A-Za-z)]\s*[:：]?\s*\d{1,3}(?:\.\d+)?\s?%/g, percent: true },
-  // 주소 낱말이 남은 줄 (시·도 없이 적은 한국 주소)
-  { name: '주소', pattern: /[가-힣\d]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?/g },
   // 전화 · 계좌로 보이는 숫자: 하이픈 낀 9자리 이상, 11자리 이상, 010 같은 휴대전화 (HS · HSK 코드는 아래에서 먼저 가림)
   { name: '긴 숫자', pattern: /(?<![\d.])(?:\d+-[\d-]{6,}\d|\d{11,}|01[016789]\d{7,8})(?![\d.])/g },
   // 사람 이름 표시 (담당자 · 대표 뒤의 이름)

@@ -1,6 +1,6 @@
 // 시험 파일: 결과 객체를 간단히 읽으려고 any를 쓴다.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { prepare_for_ai, assert_safe_for_ai, find_leftovers, sanitize } from '../src/lib/sanitize.ts';
+import { prepare_for_ai, assert_safe_for_ai, find_leftovers, sanitize, mask_for_ai, restore_masks } from '../src/lib/sanitize.ts';
 const ok = (c: boolean, m: string) => { console.log(c ? 'PASS' : 'FAIL', m); if (!c) process.exitCode = 1; };
 // 1 허용 칸 구분
 let r = prepare_for_ai({ item_type: 'accessory', fields: { item_name: '에코백', material: '면 100%', unit_price: '1500', supplier: '(주)굿즈' } });
@@ -14,7 +14,7 @@ r = prepare_for_ai({ item_type: 'food', fields: { item_name: '떡볶이', descri
 ok(r.ok && !/1234|kim@|테헤란|2\.5/.test(JSON.stringify((r as any).fields)), '문장 속 전화·이메일·주소·금액 지움: ' + JSON.stringify((r as any).fields));
 // 3 못 지운 흔적 → 차단
 r = prepare_for_ai({ item_type: 'food', fields: { item_name: '떡볶이', description: '해외 사무소 12 Orchard Rd, Singapore 238801' } });
-ok(!r.ok, '해외 주소 차단: ' + (r.ok ? '' : r.reason));
+ok(r.ok && !/Orchard|238801/.test(JSON.stringify((r as any).fields)), '싱가포르 주소는 이제 지우고 통과(12/1): ' + JSON.stringify((r as any).fields));
 r = prepare_for_ai({ item_type: 'food', fields: { description: '공급가 1,800 / 설탕 12.5%, 고춧가루 3%' } });
 ok(!r.ok && r.leftovers.length >= 2, '통화 표시 없는 단가 · 배합 % 차단');
 r = prepare_for_ai({ item_type: 'food', fields: { description: '담당: 홍길동' } });
@@ -52,7 +52,7 @@ ok(!r.ok, '객체 속 공급처 하위 칸 차단');
 r = prepare_for_ai({ item_type: 'food', fields: { main_ingredients: ['쌀', '고추장', '담당: 홍길동'] } });
 ok(!r.ok, '배열 값 속 담당자 이름 차단');
 r = prepare_for_ai({ item_type: 'accessory', fields: { components: [{ name: '라벨', note: '12 Orchard Rd, Singapore' }] } });
-ok(!r.ok, '객체 값 속 해외 주소 차단');
+ok(r.ok && !/Orchard/.test(JSON.stringify((r as any).fields)), '객체 값 속 싱가포르 주소는 지우고 통과(12/1)');
 r = prepare_for_ai({ item_type: 'accessory', fields: { components: [{ name: '끈', note: '문의 02-1234-5678' }] } });
 ok(r.ok && /\[전화\]/.test((r as any).fields.components) && !/1234/.test((r as any).fields.components), '객체 값 속 전화는 지우고 통과: ' + (r as any).fields?.components);
 r = prepare_for_ai({ item_type: 'accessory', fields: { components: [{ name: '끈', material: '면' }, { name: '본체', material: '캔버스', price: '' }] } });
@@ -91,3 +91,22 @@ ok(!r.ok, '너무 깊은 객체 차단');
   ok(Object.keys(cm).join() === '[직접 가림1]', '직접 가린 표시 받음: ' + JSON.stringify(cm));
   ok(restore_masks('원료 공급: [직접 가림1]', cm).text === '원료 공급: 가상상사', '직접 가린 표시 되돌림');
 }
+
+// --- 12/1 나라별 주소 규칙 (SG · FR 보완) ---
+const gone = (t: string, ...words: string[]) => { const m = mask_for_ai(t).text; return words.every((w) => !m.includes(w)) && /\[주소\d+\]/.test(m); };
+ok(gone('Importer: ABC Pte Ltd, Blk 123 Ang Mo Kio Ave 3 #05-67 Singapore 560123', 'Ang Mo Kio', '560123', '#05-67'), 'SG: Blk 번지 + 길 + 호수 + 우편번호 가림');
+ok(gone('Address: 1 Raffles Place #12-34, Singapore 048616', 'Raffles', '048616'), 'SG: Place + 호수 + 우편번호 가림');
+ok(gone('Office 80 Robinson Road, Singapore 068898', 'Robinson', '068898'), 'SG: 번지 + 길 + Singapore 우편번호 가림');
+ok(gone('Tel +65 6123 4567 / Singapore 238801', '238801'), 'SG: 우편번호만 남은 줄도 가림');
+ok(gone('Importé par : SARL Gourmet, 12 rue de Rivoli, 75001 Paris', 'Rivoli', '75001'), 'FR: 번지 + rue + 우편번호 도시 가림');
+ok(gone('Distribué par 3 bis avenue Foch 69006 Lyon Cedex 06', 'Foch', '69006'), 'FR: bis + avenue + Cedex 가림');
+ok(gone('45 boulevard Haussmann\n75009 Paris', 'Haussmann', '75009'), 'FR: boulevard 두 줄 주소 가림');
+ok(gone('Hà Nội: Ward 5, District 3, Ho Chi Minh City', 'Ward 5'), 'VN: 기존 규칙 그대로 가림');
+ok(gone('경기도 화성시 동탄대로 12 3층', '동탄대로'), 'KR: 기존 규칙 그대로 가림');
+// 지우면 안 되는 글
+for (const t of ['원재료: 쌀, 소금, 5 Spice Powder, Sweet Chili Sauce', 'Soupe Rue Verte 330 ml, riz 100 g, lot 20241 conforme', 'Rice noodle 500 g, Best before 12/2027, Block of ice 2 kg', 'Pâtes aux 3 fromages (Edam, Gouda, Brie)']) {
+  ok(mask_for_ai(t).text === t && find_leftovers(t).length === 0, '지우지 않음: ' + t);
+}
+// 가린 주소는 AI 답에서 되돌아옴
+const m = mask_for_ai('Importer 12 Orchard Road #12-34 Singapore 238801');
+ok(restore_masks(m.text, m.masks).text.includes('Orchard Road'), '싱가포르 주소 되돌리기');
