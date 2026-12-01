@@ -120,3 +120,11 @@ for (const [t, n] of [['단가 3.5', '3.5'], ['단가는 1,200 입니다', '1,20
   const m = mask_for_ai(t); ok(!m.text.includes(n) && /\[금액\d+\]/.test(m.text) && restore_masks(m.text, m.masks).text.includes(n), '단가 숫자 가림 · 복원: ' + t);
 }
 for (const t of ['원가표는 올리지 마세요', '가격 정책 안내 2026', '쌀가루 30%, 단가 안내 별도']) ok(!/\[금액/.test(mask_for_ai(t).text), '금액으로 오인하지 않음: ' + t);
+// 원료 공급처 (받지 않는 정보): 이름표가 붙은 값은 되돌리지 않고 지운다
+{
+  const t = '원료명: 설탕 | 원산지: 국산 | 공급처: 가상설탕상사\n원료명: 고춧가루 | 공급업체: 테스트농산, 비고: 없음\nSupplier: Sample Foods Co.';
+  const m = mask_for_ai(t);
+  ok(!/가상설탕상사|테스트농산|Sample Foods/.test(m.text) && m.text.includes('원산지: 국산') && m.text.includes('비고: 없음'), '공급처 값은 지우고 다른 칸은 남김');
+  ok(!Object.values(m.masks).some((v) => /상사|농산|Sample/.test(v)), '공급처는 되돌릴 값으로도 저장하지 않음');
+}
+ok(mask_for_ai('공급처가 어디인지 알려 주세요').text === '공급처가 어디인지 알려 주세요', '공급처라는 말만 있으면 그대로');

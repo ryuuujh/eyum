@@ -202,7 +202,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
-  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !n.includes(d.product.name_ko) && !d.components.some((c) => n.includes(c.component.name)));
+  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !(d.product.name_ko.trim() && n.includes(d.product.name_ko)) && !d.components.some((c) => c.component.name.trim() && n.includes(c.component.name)));
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   return { changes: to_changes(r, catalog, masks), warnings, removed, other_products: others };
 }

@@ -227,7 +227,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
           {onSkip && <div className={cx("pt-1 text-center")}><button type="button" onClick={onSkip} className={cx("text-sm text-slate-500 underline")}>자료 없이 직접 입력하기</button></div>}
         </div>
       ) : (
-        files.length > 1 && mode === 'file' ? (
+        files.length >= 1 && mode === 'file' ? (
           <BatchFlow target={target} files={files} onBack={() => { setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
         ) : (
           <ReadFlow target={target} file={mode === 'file' ? files[0] ?? null : null} onBack={() => { setMode('start'); setFiles([]); }}

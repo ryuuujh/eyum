@@ -97,6 +97,8 @@ const RULES: Rule[] = [
     pattern: /(?:US\$|\$|€|₩|USD|EUR|KRW|SGD)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?[ \t]?(?:원(?!재료|료|산)|(?:USD|EUR|KRW|SGD)\b)/g,   // 12/1: 줄바꿈 뒤 '원재료' · '원산지'는 금액 아님
     replace: '[금액]',
   },
+  // 원료 공급처 (받지 않는 정보): "공급처: ○○상사"처럼 이름표가 붙은 값. "|" · 줄바꿈 · 쉼표 앞까지 지운다 (12/2)
+  { name: '공급처', pattern: /(?:공급처|공급\s*업체|공급사|납품처|거래처|supplier|vendor)\s*[:：]\s*[^|\n;,]+/gi, replace: '[공급처 제거됨]' },
   // 배합비: "배합비", "배합비율", "배합량" 뒤의 표 줄, 또는 "원료명 12.5%" 형태
   { name: '배합비', pattern: /(?:배합비율?|배합량|배합표)[^\n]*(?:\n(?![ \t]*\n)[^\n]*){0,40}/g, replace: '[배합비 제거됨]' },
 ];
@@ -176,7 +178,7 @@ export function restore_masks(text: string, masks: Record<string, string>): { te
 }
 
 /** 표 데이터(엑셀 등)는 열 이름으로 먼저 거른다. 배합비 · 단가 · 주소 열은 통째로 뺀다. */
-const BLOCKED_COLUMNS = /배합|함량\s*\(%\)|비율|단가|가격|금액|price|주소|address|전화|tel|phone|e-?mail/i;
+const BLOCKED_COLUMNS = /배합|함량\s*\(%\)|비율|단가|가격|금액|price|주소|address|전화|tel|phone|e-?mail|공급처|공급\s*업체|공급사|납품처|거래처|supplier|vendor/i;
 
 export function sanitize_table(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; droppedColumns: string[] } {
   const cols = new Set<string>();

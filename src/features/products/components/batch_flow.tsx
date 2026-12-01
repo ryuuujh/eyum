@@ -6,7 +6,8 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
-import { CONFLICT_HOLD, enforce_product_name, find_holds, NAME_HOLD } from '@/features/products/holds';
+import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD } from '@/features/products/holds';
+import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
 type Target = { code: string } | { form: ProductForm };
@@ -25,6 +26,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], open: false, state: 'prep', picked: [], hold: {} })));
   const [phase, setPhase] = useState<'review' | 'results'>('review');
   const [notice, setNotice] = useState<string[]>([]);
+  const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
+  const [open_set, setOpenSet] = useState<Record<number, boolean>>({});
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
   // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
@@ -64,22 +67,33 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
 
   const sendable = items.filter((it) => it.state === 'ready' && it.clean.trim());
   const send = () => start(async () => {
+    // 한 파일에 제품이 둘 이상(제품명 줄이 여러 개)이면 제품별 조각으로 나눠 각각 읽는다. 돌아가기 누르면 원래 파일 목록으로 복원한다
+    const work: { base: Item; name: string; clean: string; skip: boolean }[] = [];
+    for (const it of items) {
+      if (it.state !== 'ready' || !it.clean.trim()) { work.push({ base: it, name: it.name, clean: it.clean, skip: true }); continue; }
+      const segs = split_by_product(it.clean);
+      if (segs.length >= 2) segs.forEach((sg) => work.push({ base: it, name: `${it.name} · ${sg.product}`, clean: sg.text, skip: false }));
+      else work.push({ base: it, name: it.name, clean: it.clean, skip: false });
+    }
     const got: { i: number; changes: Change[]; warnings: string[]; others: string[] }[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it.state !== 'ready' || !it.clean.trim()) continue;
+    for (let i = 0; i < work.length; i++) {
+      if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
-      try { r = await read_material(target, it.clean, it.masks); } catch { setNotice([READ_FAILED]); return; }
+      try { r = await read_material(target, work[i].clean, work[i].base.masks); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes, warnings: r.warnings, others: r.other_products ?? [] });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
     const holds = find_holds(got.map((g) => ({ changes: g.changes, others: g.others })));
-    const next = items.map((it) => ({ ...it, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
+    setBeforeSplit(items);
+    const next = work.map((w) => ({ ...w.base, name: w.name, clean: w.clean, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
     got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
     next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
+    // 파일마다 제품 이름이 다르면(2개 이상) 어느 제품인지 고를 때까지 그 파일들의 값은 모두 체크하지 않는다
+    const names = new Set(next.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key)).map((c) => String(c.value ?? '').replace(/\s+/g, '')) ?? []));
+    if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, PENDING_HOLD])); } });
     const fixed = enforce_name(next);
     setItems(fixed);
     const ok = fixed.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
@@ -93,17 +107,40 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
     const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string }[] }>();
     // 제품명이 달라 빠진 파일은 제품명 칸만 비교한다 (그 파일의 다른 값은 충돌로 보지 않는다)
-    shown.forEach((it) => it.result!.changes.filter((c) => /:name_ko$/.test(c.key) || !Object.values(it.hold).includes(NAME_HOLD)).forEach((c) => {
+    shown.forEach((it) => it.result!.changes.filter((c) => /:name_ko$/.test(c.key) || !Object.values(it.hold).some((v) => v === NAME_HOLD || v === FLAVOR_HOLD)).forEach((c) => {
       const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
       e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
     }));
     const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.value)).size > 1 }));
     // 지금 체크한 것 중 같은 칸을 두 파일에서 고른 경우 (아래 파일 값이 나중에 들어간다)
-    const conflicts = dups.filter((d) => d.differ);
-    const both = dups.filter((d) => shown.filter((it) => it.picked.includes(d.key)).length > 1);
+    const groups = (() => {
+      const m = new Map<string, { name: string; idx: number[] }>();
+      shown.forEach((it) => { const c = it.result!.changes.find((x) => /:name_ko$/.test(x.key)); if (!c) return; const k = String(c.value ?? '').replace(/\s+/g, ''); const g = m.get(k) ?? { name: String(c.value ?? ''), idx: [] }; g.idx.push(items.indexOf(it)); m.set(k, g); });
+      return [...m.values()];
+    })();
+    const name_key = (it: Item) => it.result?.changes.find((x) => /:name_ko$/.test(x.key))?.key;
+    const picked_group = groups.findIndex((g) => g.idx.some((j) => { const k = name_key(items[j]); return !!k && items[j].picked.includes(k); }));
+    const pick_group = (gi: number) => setItems((cur) => enforce_name(cur.map((it, j) => { const k = name_key(it); if (!k) return it; return groups[gi].idx.includes(j) ? { ...it, picked: [...new Set([...it.picked, k])] } : { ...it, picked: it.picked.filter((x) => x !== k) }; })));
+    const need_product = groups.length >= 2 && picked_group < 0;
+    const conflicts = need_product ? [] : dups.filter((d) => d.differ && !/:name_ko$/.test(d.key));
+    const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     return (
       <div>
         <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>파일 {shown.length}개 · 넣을 것만 체크</span></h3>
+        {groups.length >= 2 && (
+          <div className={cx("mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900")}>
+            <div className={cx("font-semibold")}>서로 다른 제품 자료가 섞여 있어요. 이 등록에 쓸 제품을 하나 골라 주세요.</div>
+            <p className={cx("mt-1 text-xs")}>고르지 않은 제품 파일의 값은 넣지 않아요. 다른 제품은 따로 등록해 주세요.</p>
+            <div className={cx("mt-2 space-y-1")}>
+              {groups.map((g, gi) => (
+                <label key={g.name} className={cx("flex items-start gap-2")}>
+                  <input type="radio" name="product_pick" className={cx("mt-1")} checked={picked_group === gi} onChange={() => pick_group(gi)} />
+                  <span><b>{g.name}</b> <span className={cx("text-xs text-amber-800")}>· 파일 {g.idx.length}개 ({g.idx.map((j) => shown_name(items, j)).join(', ')})</span></span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         {conflicts.length > 0 && (
           <div className={cx("mb-3 space-y-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
             <div className={cx("font-semibold")}>파일끼리 값이 충돌해요. 확인해 주세요.</div>
@@ -128,9 +165,16 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <div className={cx("space-y-4")}>
           {shown.map((it) => {
             const i = items.indexOf(it); const cs = it.result!.changes;
+            const out = cs.length > 0 && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD);
+            const is_open = open_set[i] ?? (shown.length <= 2 && !out);
+            const summary = out ? '제외됨 (다른 제품 자료)' : `체크 ${it.picked.length}개`;
             return (
               <div key={it.name + i}>
-                <div className={cx("mb-1 text-sm font-semibold")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개</span></div>
+                <button type="button" onClick={() => setOpenSet((x) => ({ ...x, [i]: !is_open }))} className={cx("mb-1 flex w-full items-center justify-between rounded-md bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-slate-100")}>
+                  <span className={cx("min-w-0 truncate")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개 · {summary}</span></span>
+                  <span className={cx("ml-2 flex-none text-xs font-normal text-slate-500")}>{is_open ? '접기' : '펼치기'}</span>
+                </button>
+                {is_open && <>
                 {it.result!.warnings.filter((w) => !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
                 {cs.length === 0 ? (
                   <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
@@ -160,12 +204,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                     </table>
                   </div>
                 )}
+                </>}
               </div>
             );
           })}
         </div>
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
-          <button onClick={() => setPhase('review')} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
+          <button onClick={() => { if (before_split) setItems(before_split); setOpenSet({}); setPhase('review'); }} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
           <div className={cx("flex items-center gap-3")}>
             {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸을 두 파일에서 체크했어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 아래 파일 값이 나중에 들어가요.</span>}
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
