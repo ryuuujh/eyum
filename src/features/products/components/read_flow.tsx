@@ -6,6 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow } from './batch_flow';
+import { find_holds } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
 
@@ -51,6 +52,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [hold, setHold] = useState<Record<string, string>>({});
   const [source, setSource] = useState('메일 · 메모 글');
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
@@ -92,7 +94,9 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     setWarnings(r.warnings);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;
-    setChanges(r.changes); setPicked(r.changes.map((c) => c.key));
+    // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값은 미리 체크하지 않는다
+    const h = find_holds([{ changes: r.changes, others: r.other_products ?? [] }])[0];
+    setHold(h); setChanges(r.changes); setPicked(r.changes.filter((c) => !h[c.key]).map((c) => c.key));
   });
 
   const warn = warnings.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>;
@@ -178,7 +182,8 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                   <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}</td>
+                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                    {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}</td>
                   <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                 </tr>
               ))}

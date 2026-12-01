@@ -204,5 +204,5 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
   const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !n.includes(d.product.name_ko) && !d.components.some((c) => n.includes(c.component.name)));
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
-  return { changes: to_changes(r, catalog, masks), warnings, removed };
+  return { changes: to_changes(r, catalog, masks), warnings, removed, other_products: others };
 }

@@ -56,12 +56,15 @@ const no_paren = (x: string) => x.replace(/\s*\([^)]*\)\s*$/, '').trim();
 
 type Hit = { scope: Scope; key: string; value: string; evidence: string };
 
-/** 영양성분 기준: 자료에 "100g당" · "100mL당" · "per 100 g"처럼 적힌 것만 인정한다. 25g당 · 1회 제공량당 같은 다른 기준이면 null (12/1 리뷰 반영) */
+/** 영양성분 기준: 자료에 "100g당" · "100mL당" · "per 100 g"처럼 적힌 것만 인정한다.
+ *  25g당 · 1회 제공량 같은 다른 기준이 한 자료에 같이 있으면(표에 두 열이 있는 경우 등) 어느 값이 어느 기준인지 알 수 없어 null (12/1 리뷰 반영) */
 function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | null {
-  const all = [...text.matchAll(/(?:per\s*)?(\d+(?:\.\d+)?)\s*(g|ml|㎖|mL)\s*(?:당|서빙|serving)?/gi)].filter((m) => /당|per/i.test(m[0]));
+  // 100g당이 아닌 기준을 가리키는 말: 1회 제공량 · per serving · 봉 · 포 · 팩 · 개 · 인분 당
+  if (/1\s*회\s*제공량|제공량|per\s*serving|serving\s*size|(?:1\s*)?(?:회|봉|포|팩|개|인분)\s*(?:\([^)]*\))?\s*당/i.test(text)) return null;
+  const all = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(g|ml|㎖)\s*\)?\s*당|per\s*(\d+(?:\.\d+)?)\s*(g|ml)\b/gi)];
   if (all.length === 0) return null;
-  const bases = all.map((m) => ({ n: Number(m[1]), u: /^g$/i.test(m[2]) ? 'g' as const : 'mL' as const }));
-  // 한 자료에 100g당이 아닌 기준이 하나라도 섞여 있으면 어느 것인지 알 수 없어 자동 입력하지 않는다
+  const bases = all.map((m) => ({ n: Number(m[1] ?? m[3]), u: /^g$/i.test(m[2] ?? m[4]) ? 'g' as const : 'mL' as const }));
+  // 100이 아닌 기준이 하나라도 있거나 g와 mL이 섞여 있으면 자동 입력하지 않는다
   if (!bases.every((b) => b.n === 100)) return null;
   if (!bases.every((b) => b.u === bases[0].u)) return null;
   return { unit: bases[0].u, label: `100${bases[0].u}당` };
