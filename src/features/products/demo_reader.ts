@@ -50,7 +50,10 @@ const LABELS: Label[] = [
   { re: /^팔레트(?:\s*적재)?/, key: 'pallet_ctn_count', scope: 'export' },
 ];
 // 이름 바로 뒤 "(kg)" 같은 단위 괄호와 ":" 를 떼고 값만 남긴다
-const strip_head = (line: string, re: RegExp) => line.replace(re, '').replace(/^\s*\([^)]{0,12}\)/, '').replace(/^\s*[:：]?\s*/, '').trim();
+// 읽지는 않지만 앞 칸의 값이 여기서 끝나는 줄 (알레르기는 원재료 줄마다 따로 적는 칸이라 시연용 읽기는 건너뜀)
+const STOP = /^(알레르기|원재료명|판매원|구성|작성일|디자인|분석|비고|기준량|발행|주소|전화|영양성분)/;
+// 단위 괄호만 뗀다 ('(주)가상떡공방'의 '(주)'는 남김)
+const strip_head = (line: string, re: RegExp) => line.replace(re, '').replace(/^\s*\((?:kg|g|cm|mm|mL|개|CTN|USD|KRW)[^)]{0,8}\)/i, '').replace(/^\s*[:：]?\s*/, '').trim();
 const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase();
 const no_paren = (x: string) => x.replace(/\s*\([^)]*\)\s*$/, '').trim();
 
@@ -95,11 +98,11 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
       continue;
     }
     // 줄바꿈으로 이어진 긴 값 (원재료 · 조리 방법 등). 번호 붙은 제목 · 안내문은 잇지 않는다
-    if (last && last_cont && !/^(\d+\.|※|#|\[)/.test(line)) last.value = `${last.value} ${line}`.trim();
+    if (last && last_cont && !STOP.test(line) && !/^(\d+\.|※|#|\[)/.test(line)) last.value = `${last.value} ${line}`.trim();
     else last = null;
   }
   // HS 번호 (엑셀 비고 · 메일 본문 어디든)
-  const hs = text.match(/\bHS\s*(?:코드)?\s*[:：]?\s*(\d{4}\.?\d{2})/i);
+  const hs = text.match(/\bHS\s*(?:코드)?\s*[:：]?\s*(\d{4}\.?\d{1,2})(?![\d.])/i);   // 자리가 모자라도 읽어서 저장할 때 'HS 6자리' 안내가 뜨게 함
   if (hs) hits.push({ scope: 'export', key: 'hs6', value: hs[1].replace('.', ''), evidence: hs[0] });
   // 메일 속 단가는 가린 표시([금액1])만 넘긴다. 서버가 원래 값으로 되돌린다
   const price = text.match(/단가[^\n[]{0,20}(\[금액\d+\])/);
@@ -148,7 +151,7 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
       // 이미 이름이 있는 제품에 다른 제품 자료를 올렸으면 이름을 바꾸지 않는다 (경고만)
       if (product_name && product_name !== '새 제품' && norm(value) !== norm(product_name)) continue;
     }
-    if (h.key === 'pack_size' && /가로/.test(value)) value = value.slice(value.indexOf('가로'));
+    if (h.key === 'pack_size' && /가로/.test(value)) value = value.slice(value.indexOf('가로')).replace(/\)\s*$/, '');
     if (h.key === 'manufacturer_name') value = no_paren(value);
     if (h.key === 'pallet_ctn_count') { const n = value.match(/(\d+)\s*CTN/i)?.[1]; if (!n) continue; value = n; }
     if (h.key === 'packaging') value = value.split(/,\s*(?![^()]*\))/).map((p) => p.trim()).join('\n');
