@@ -56,6 +56,17 @@ const no_paren = (x: string) => x.replace(/\s*\([^)]*\)\s*$/, '').trim();
 
 type Hit = { scope: Scope; key: string; value: string; evidence: string };
 
+/** 영양성분 기준: 자료에 "100g당" · "100mL당" · "per 100 g"처럼 적힌 것만 인정한다. 25g당 · 1회 제공량당 같은 다른 기준이면 null (12/1 리뷰 반영) */
+function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | null {
+  const all = [...text.matchAll(/(?:per\s*)?(\d+(?:\.\d+)?)\s*(g|ml|㎖|mL)\s*(?:당|서빙|serving)?/gi)].filter((m) => /당|per/i.test(m[0]));
+  if (all.length === 0) return null;
+  const bases = all.map((m) => ({ n: Number(m[1]), u: /^g$/i.test(m[2]) ? 'g' as const : 'mL' as const }));
+  // 한 자료에 100g당이 아닌 기준이 하나라도 섞여 있으면 어느 것인지 알 수 없어 자동 입력하지 않는다
+  if (!bases.every((b) => b.n === 100)) return null;
+  if (!bases.every((b) => b.u === bases[0].u)) return null;
+  return { unit: bases[0].u, label: `100${bases[0].u}당` };
+}
+
 export function demo_read(text: string, catalog: Catalog, product_name: string): ExtractResult {
   const is_comp_doc = /원료\s*제품\s*사양서|영양성분\s*분석|시료명|통화\s*메모|관련\s*답변/.test(text);
   const is_english = /export label|product name\s*:/i.test(text);
@@ -100,6 +111,13 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
   }
 
   const out: ExtractResult = { mentioned_products: [], fields: [], new_components: [] };
+  const basis = nutrition_basis(text);
+  const known_unit = (name: string): 'g' | 'mL' | null => {
+    const e = catalog.find((c) => c.key.endsWith(':amount') && c.key.startsWith('component:') && norm(c.scope) === norm(name));
+    const m = e?.current?.match(/\d\s*(g|mL)\b/);
+    return m ? (m[1] as 'g' | 'mL') : null;
+  };
+  const nutrition_ok = (name: string) => !!basis && (known_unit(name) ?? basis.unit) === basis.unit;
   const by_key = (k: string) => catalog.find((c) => c.key === k);
   const product_entry = (field: string) => catalog.find((c) => c.key.startsWith('product:') && c.key.endsWith(`:${field}`));
   const add_comp = (name: string, key: string, value: string, evidence: string) => {
@@ -115,6 +133,7 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
     if (h.scope === 'component' || (is_comp_doc && h.key === 'name_ko')) {
       if (!comp_name || h.key === 'name_ko') continue;
       if (h.key === 'steamed' && /해당\s*없음/.test(h.value)) continue;   // 떡이 아니라서 묻지 않는 칸
+      if (h.key.startsWith('nutrition.') && !nutrition_ok(comp_name)) continue;   // 100g당 · 100mL당 기준이 없거나 구성품 단위와 다르면 넣지 않는다
       add_comp(comp_name, h.key, h.value, h.evidence);
       continue;
     }
@@ -139,9 +158,9 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
   // 포장 표시 시안의 "구성" 표 → 구성품 양 (새 구성품이면 이름과 함께 만든다)
   for (const a of amounts) add_comp(a.name, 'amount', a.value, a.evidence);
   // 사양서 · 영양성분표는 그 자료 이름을 '영양성분 자료'로 남긴다
-  if (is_comp_doc && comp_name && hits.some((h) => h.key.startsWith('nutrition.'))) {
+  if (is_comp_doc && comp_name && basis && nutrition_ok(comp_name) && hits.some((h) => h.key.startsWith('nutrition.'))) {
     const title = text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '자료';
-    add_comp(comp_name, 'nutrition_source', `${title} (100g당)`, title.slice(0, 40));
+    add_comp(comp_name, 'nutrition_source', `${title} (${basis.label})`, title.slice(0, 40));
   }
   if (!product_name || product_name === '새 제품') out.mentioned_products = out.mentioned_products.slice(0, 1);
   return out;
