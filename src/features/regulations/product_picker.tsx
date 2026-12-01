@@ -42,59 +42,56 @@ export function ProductPicker({ country }: { country?: Country }) {
 
   function body() {
     if (list.status === "failed") {
-      return <div role="alert" className={styles.message}>
-        <h3>제품 목록을 불러오지 못했습니다</h3>
+      return <div role="alert" className={styles.card}>
+        <h2>제품 목록을 불러오지 못했습니다</h2>
         <div className={styles.actions}>
           <button type="button" onClick={retry}>다시 시도</button>
           <Link href={product_link}>제품 관리 열기</Link>
         </div>
       </div>;
     }
-    if (list.status === "loading") return <p role="status" className={styles.message}>제품 목록을 불러오는 중입니다.</p>;
+    if (list.status === "loading") return <p role="status" className={styles.card}>제품 목록을 불러오는 중입니다.</p>;
     if (products.length === 0) {
-      return <div className={styles.message}>
-        <h3>등록된 제품이 없습니다</h3>
-        <p className="hint">제품 관리에서 제품을 등록하면 규제 검토를 시작할 수 있어요.</p>
+      return <section className={styles.card}>
+        <h2>등록된 제품이 없습니다</h2>
+        <p className={styles.note}>제품 관리에서 제품을 등록하면 규제 검토를 시작할 수 있어요.</p>
         <div className={styles.actions}><Link href={product_link}>제품 관리 열기</Link></div>
-      </div>;
+      </section>;
     }
     if (!country) {
-      return <div className={styles.message}>
-        <h3>상단에서 수출국을 선택하세요</h3>
-        <p className="hint">수출국과 제품을 고르면 해당 국가의 규제 검토를 시작할 수 있어요.</p>
-      </div>;
+      return <section className={styles.card}>
+        <h2>상단에서 수출국을 선택하세요</h2>
+        <p className={styles.note}>수출국과 제품을 고르면 해당 국가의 규제 검토를 시작할 수 있어요.</p>
+      </section>;
     }
     if (!selected) {
-      return <div className={styles.message}>
-        <h3>검토할 제품을 선택하세요</h3>
-        <p className="hint">위에서 제품을 고르면 {country.name} 수출 검토를 시작할 수 있어요.</p>
-      </div>;
+      return <section className={styles.card}>
+        <h2>검토할 제품을 선택하세요</h2>
+        <p className={styles.note}>위에서 제품을 고르면 {country.name} 수출 검토를 시작할 수 있어요.</p>
+      </section>;
     }
-    return <div role="status" className={`${styles.message} ${styles.selected}`}>
-      <h3>{country.name} 수출 검토 대상</h3>
-      <p><strong>{selected.name_ko}</strong></p>
-    </div>;
+    return <RegulationReview key={`${selected.code}/${review_round}`} country={country}
+      product_code={selected.code} restart={() => set_review_round((value) => value + 1)} />;
   }
 
-  return <div className={styles.workspace}><section className="panel" aria-labelledby="regulation_product_heading">
-    <h2 id="regulation_product_heading">제품 선택</h2>
-    <div className={styles.context}>
-      <label className={styles.context_item}>
-        <span>검토 제품</span>
-        <select value={product_code} disabled={products.length === 0}
-          onChange={(event) => set_product_code(event.currentTarget.value)}>
-          <option value="">{list.status === "loading" ? "목록 불러오는 중" : "제품 선택"}</option>
-          {products.map((product) => <option key={product.code} value={product.code}>{product.name_ko}</option>)}
-        </select>
-      </label>
-      <div className={styles.context_item}>
-        <span>수출 경로</span>
-        <strong>한국 → {country?.name ?? "국가 선택"}</strong>
+  return <div className={styles.workspace}>
+    <header className={styles.header}>
+      <h1>식품 규제</h1>
+      <div className={styles.context}>
+        <label className={styles.context_item}>
+          <span>검토 제품</span>
+          <select value={product_code} disabled={products.length === 0}
+            onChange={(event) => set_product_code(event.currentTarget.value)}>
+            <option value="">{list.status === "loading" ? "목록 불러오는 중" : "제품 선택"}</option>
+            {products.map((product) => <option key={product.code} value={product.code}>{product.name_ko}</option>)}
+          </select>
+        </label>
+        <div className={styles.context_item}>
+          <span>수출 경로</span>
+          <strong>한국 → {country?.name ?? "국가 선택"}</strong>
+        </div>
       </div>
-    </div>
+    </header>
     {body()}
-  </section>
-  {country && selected && list.status === "ready" && <RegulationReview key={`${selected.code}/${review_round}`}
-    country={country} product_code={selected.code} restart={() => set_review_round((value) => value + 1)} />}
   </div>;
 }

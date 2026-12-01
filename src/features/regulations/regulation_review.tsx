@@ -140,13 +140,14 @@ function ReviewStages({ country, product, restart }: { country: Country; product
     <nav aria-label="규제 검토 단계"><ol className={styles.steps}>
       {stages.map((step, order) => <li key={step.id}>
         <button type="button" aria-current={stage === step.id ? "step" : undefined} onClick={() => go(step.id)}>
-          <b aria-hidden="true">{order + 1}</b><span>{step.title}<small>{step.detail}</small></span>
+          <b aria-hidden="true">{order + 1}</b>
+          <span><strong>{step.title}</strong><small>{step.detail}</small></span>
         </button>
       </li>)}
     </ol></nav>
     <div ref={stage_ref} tabIndex={-1} className={styles.stage} role="region"
       aria-label={stages.find((item) => item.id === stage)?.title}>
-      {stage === "hs" && <section className="panel">
+      {stage === "hs" && <section className={styles.card}>
         <div className={styles.columns}>
           <div>
             <p className={styles.kicker}>1차 스크리닝 결과</p>
@@ -178,17 +179,20 @@ function ReviewStages({ country, product, restart }: { country: Country; product
           <button type="button" className={styles.primary} onClick={() => go("traits")}>2차 제품 특성 확인</button></div>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </section>}
-      {stage === "traits" && <section className="panel">
+      {stage === "traits" && <section className={styles.card}>
         {question ? <div className={styles.columns}>
           <div>
             <p className={styles.kicker}>제품 특성 질문 {index_now + 1}/{questions.length} · {question.label}</p>
             <h2 id="review_question">{question.title}</h2><p className={styles.note}>{question.help}</p>
-            <fieldset className={styles.options} aria-labelledby="review_question">
-              {question.options.map((option) => <label key={option.value}>
-                <input type="radio" name={question.id} value={option.value} checked={answer === option.value}
-                  onChange={() => set_input((old) => apply_choice(old, question.id, option.value))} />
-                {option.label}
-              </label>)}
+            <fieldset className={styles.question} aria-labelledby="review_question review_answer_legend">
+              <legend id="review_answer_legend">답변 선택</legend>
+              <div className={styles.options}>
+                {question.options.map((option) => <label key={option.value}>
+                  <input type="radio" name={question.id} value={option.value} checked={answer === option.value}
+                    onChange={() => set_input((old) => apply_choice(old, question.id, option.value))} />
+                  <span>{option.label}</span>
+                </label>)}
+              </div>
             </fieldset>
             {question.inputs?.filter((item) => !item.when || (answer && item.when.includes(answer))).map((item) => <label key={item.id} className={styles.text_input}>
               <span>{item.label}</span>
@@ -197,7 +201,7 @@ function ReviewStages({ country, product, restart }: { country: Country; product
               {item.help && <small>{item.help}</small>}
             </label>)}
           </div>
-          <aside className={styles.aside} aria-live="polite" aria-atomic="true">
+          <aside className={styles.aside} aria-label="답변에 따른 검토 결과" aria-live="polite" aria-atomic="true">
             {question.id === "steam" ? <>
               <h3>{country.name} · 가공 상태별 후보 <DemoTag /></h3>
               <Candidates reply={answer} /><p>{code.title}</p>

@@ -1,0 +1,121 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(210px, 1fr);
+  align-items: start;
+  gap: clamp(16px, 2.5cqw, 28px);
+}
+
+.layout h2, .list_head h2 { font-size: 1.1rem; }
+.count { margin-left: .3rem; color: var(--reg_green); font-size: .8rem; font-weight: 650; }
+
+.tasks { display: grid; list-style: none; margin: .7rem 0 0; padding: 0; }
+.tasks li {
+  display: grid;
+  grid-template-columns: minmax(65px, 22%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: .65rem;
+  padding: .62rem 0;
+  border-top: 1px solid var(--reg_line);
+}
+.tasks li:last-child { padding-bottom: 0; }
+.owner { color: var(--reg_muted); font-size: .77rem; font-weight: 600; line-height: 1.5; }
+.tasks strong { font-size: .85rem; font-weight: 680; line-height: 1.45; }
+
+.basis {
+  min-width: 0;
+  padding: .85rem 1rem;
+  border: 1px solid var(--reg_line);
+  border-radius: 9px;
+  background: #f7f9f8;
+}
+.basis h3 { margin: 0 0 .45rem; font-size: .87rem; font-weight: 670; line-height: 1.45; }
+.basis dl { font-size: .8rem; }
+.basis .basis_actions { gap: .35rem; margin-top: .75rem; }
+.basis .basis_actions button { min-height: 34px; padding: .34rem .55rem; font-size: .78rem; }
+
+.list_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .45rem 1rem;
+}
+.filters { display: flex; flex-wrap: wrap; gap: .25rem; }
+.filters button {
+  padding: .28rem .58rem;
+  border: 1px solid #d3ded8;
+  border-radius: 99px;
+  background: #fff;
+  color: #53645b;
+  font: inherit;
+  font-size: .76rem;
+  line-height: 1.4;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filters button[aria-pressed="true"] { color: #154d34; background: #e8f3ea; border-color: #91b7a1; }
+
+.group { margin-top: .92rem; }
+.group + .group { margin-top: 1rem; }
+.group h3 { margin: 0 0 .32rem; color: var(--reg_muted); font-size: .825rem; font-weight: 650; }
+.group h3 span { margin-left: .2rem; font-size: .74rem; font-weight: 500; }
+.row { border-bottom: 1px solid #e0e6e2; }
+.group h3 + .row { border-top: 1px solid #e0e6e2; }
+.row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px minmax(7rem, 24%);
+  align-items: center;
+  gap: .6rem;
+  min-height: 40px;
+  padding: .43rem .1rem;
+  cursor: pointer;
+  list-style: none;
+}
+.row > summary::-webkit-details-marker { display: none; }
+.row_name { color: var(--reg_ink); font-size: .85rem; font-weight: 610; line-height: 1.45; }
+.arrow { display: inline-block; margin-right: 9px; color: #5c7366; font: 700 17px/1 sans-serif; }
+.row[open] > summary .arrow { transform: rotate(90deg); }
+.row_owner, .row_detail { color: var(--reg_muted); font-size: .79rem; line-height: 1.5; }
+.row_detail { padding: 0 4px 15px 23px; }
+.row_detail p { margin: .3rem 0; }
+.row_detail a { color: var(--reg_green); text-underline-offset: .2rem; }
+.sources { margin-top: .55rem; }
+.sources time { white-space: nowrap; }
+.status {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: .15rem .55rem;
+  border-radius: 99px;
+  color: #526278;
+  background: #f0f3f7;
+  font-size: .73rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.status[data-status="필수"] { color: #22654e; background: #e7f4ec; }
+.status[data-status="판정 대기"] { color: #8a5312; background: #fff1d7; }
+
+.documents { margin: .7rem 0; padding: .75rem; border: 1px solid var(--reg_line); border-radius: 7px; }
+.documents h4 { margin: 0 0 .45rem; font-size: .82rem; color: var(--reg_ink); }
+.documents ul { display: grid; gap: .45rem; margin: 0 0 .7rem; padding-inline-start: 1.1rem; }
+.documents li strong { display: block; color: var(--reg_ink); }
+.documents small { font-size: .76rem; }
+.documents small[data-cn] { display: block; font-variant-numeric: tabular-nums; }
+.approval { padding: .5rem .65rem; border-radius: 6px; background: #fff4d6; color: #6a4b00; }
+.approval b { margin-inline-end: .4rem; }
+
+@container (max-width: 700px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .list_head { align-items: flex-start; }
+}
+
+@container (max-width: 450px) {
+  .tasks li { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .basis { padding: .7rem .8rem; }
+  .basis .basis_actions button, .filters button { min-height: 40px; }
+  .row > summary { grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .4rem; padding: .5rem .1rem; }
+  .row_owner { grid-column: 1 / -1; padding-inline-start: 1rem; }
+  .row_detail { padding-inline-start: 6px; }
+}
