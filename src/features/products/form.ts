@@ -120,7 +120,7 @@ export function ingredients_display(list: Ingredient[]): string[] {
 // ---- 화면 → 칸 값 (상태 판단용) ----
 type Tracked = { entity: 'product' | 'component'; id: string; def: FieldDef; value: string; scope: string };
 
-function blank_tri(v: string) { return v === '' || v === '미확인' ? '' : v; }
+function blank_tri(v: string | null | undefined) { return !v || v === '미확인' ? '' : v; }
 
 export function tracked_fields(f: ProductForm): Tracked[] {
   const out: Tracked[] = [];
