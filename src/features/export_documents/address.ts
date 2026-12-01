@@ -1,0 +1,73 @@
+// 바이어 주소 한 줄 → 주소 1·2, 도시, 우편번호 (Claude, 11/30)
+// 기본은 서버의 AI 분리(/api/export_documents/address_split). 키가 없거나 실패하면 이 규칙으로 나눈다.
+import type { CountryCode } from "./types";
+
+export type SplitAddress = { line1: string; line2: string; city: string; state: string; postal: string };
+
+const ROAD_WORD = /(-ro|-gil|-daero|\broad|\brd\.?|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace|\bjalan|\bquai|\bchemin|\ball[ée]e|\bimpasse|\broute|\bcours|\bblk\b|\bblock\b)/i;
+
+export function rule_split_address(raw: string, country: CountryCode): SplitAddress {
+  const country_name = /\b(republic of singapore|singapore|french republic|france)\b/gi;
+  const postal_re = country === "fr" ? /\b(\d{5})\b/ : /\b(\d{6})\b/;
+  const s = String(raw || "").replace(/\bS\s*\(\s*(\d{6})\s*\)/i, "$1");
+  let parts = s.split(/\n|,|\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
+  let postal = "";
+  let city = country === "sg" ? "Singapore" : "";
+
+  const pi = parts.findIndex((x) => postal_re.test(x) && !/^#/.test(x));
+  if (pi >= 0) {
+    const x = parts[pi];
+    const m = x.match(postal_re)!;
+    postal = m[1];
+    const before = x.slice(0, m.index).replace(country_name, "").trim();
+    const after = x.slice((m.index ?? 0) + m[0].length).replace(country_name, "").trim();
+    if (country !== "sg" && after) city = after;
+    else if (country !== "sg" && !after && parts[pi + 1] && !/^(french republic|france)$/i.test(parts[pi + 1])) {
+      city = parts[pi + 1];
+      parts.splice(pi + 1, 1);
+    }
+    parts.splice(pi, 1, ...(before ? [before] : []));
+  }
+  parts = parts.map((x) => x.replace(country_name, "").trim()).filter(Boolean);
+  // 싱가포르 호수(#05-12)가 도로명과 한 조각에 붙어 있으면 떼어 낸다
+  parts = parts.flatMap((x) => {
+    const m = x.match(/\s(#\s?\d+[\w-]*.*)$/);
+    return m ? [x.slice(0, m.index).trim(), m[1].trim()] : [x];
+  });
+  // "3, place de la Bourse"처럼 번지만 떨어진 조각은 다음 조각과 붙인다
+  parts = parts.reduce<string[]>((acc, x) => {
+    const last = acc[acc.length - 1];
+    if (last && /^\d+\s?(bis|ter|[a-z])?$/i.test(last)) acc[acc.length - 1] = `${last}, ${x}`;
+    else acc.push(x);
+    return acc;
+  }, []);
+  let li = parts.findIndex((x) => ROAD_WORD.test(x));
+  if (li < 0) li = parts.findIndex((x) => /\d/.test(x) && !/^#/.test(x));
+  if (li < 0 && parts.length) li = 0;
+  return {
+    line1: li >= 0 ? parts[li] : "",
+    line2: parts.filter((_, i) => i !== li).join(", "),
+    city, state: "", postal,
+  };
+}
+
+/** 서버 AI로 나누고, 안 되면 규칙으로. AI에는 주소 문자열만 보낸다 */
+export async function split_address(raw: string, country: CountryCode): Promise<{ result: SplitAddress; via: "AI" | "규칙" }> {
+  try {
+    const res = await fetch("/api/export_documents/address_split", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: raw, country }),
+      signal: AbortSignal.timeout(16000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as Partial<SplitAddress>;
+      const keys: (keyof SplitAddress)[] = ["line1", "line2", "city", "state", "postal"];
+      const result = Object.fromEntries(keys.map((k) => [k, String(data[k] ?? "").trim()])) as SplitAddress;
+      if (result.line1 || result.postal) return { result, via: "AI" };
+    }
+  } catch {
+    // 네트워크 실패·15초 초과 → 규칙 분리
+  }
+  return { result: rule_split_address(raw, country), via: "규칙" };
+}
