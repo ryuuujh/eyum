@@ -1,0 +1,46 @@
+.workspace { display: grid; gap: var(--space_5); min-width: 0; }
+.controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto auto; align-items: end; gap: var(--space_3); margin-top: var(--space_4); }
+.field { display: grid; min-width: 0; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
+.controls :is(select,button) { min-height: 2.75rem; border-style: solid; cursor: pointer; max-width: 100%; }
+.controls button:disabled { cursor: not-allowed; opacity: .6; }
+.columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space_5); align-items: start; }
+.notice { margin-block: var(--space_3); padding: var(--space_3); background: var(--color_info_tint); color: var(--color_text); border-radius: var(--radius_control); }
+.muted { color: var(--color_muted); }
+.warn { color: #9a5a06; }
+.workspace details { margin-top: var(--space_4); border-top: 1px solid var(--color_border); padding-top: var(--space_3); }
+.workspace summary { font-weight: 650; cursor: pointer; margin-bottom: var(--space_2); }
+.table_wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--text_label); }
+.table th,.table td { padding: var(--space_2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--color_border); overflow-wrap: anywhere; }
+.table th { background: var(--color_background); }
+.detail { margin-top: var(--space_3); padding: var(--space_2); border-bottom: 1px solid var(--color_border); overflow-wrap: anywhere; }
+.ingredients { padding-inline-start: 1.25rem; margin-block: var(--space_2); }
+.values { margin-block: var(--space_2); }
+.values > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space_2); padding: var(--space_2) 0; border-bottom: 1px solid var(--color_border); }
+.values dd { margin: 0; overflow-wrap: anywhere; }
+.preview { border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_background); padding: var(--space_5); margin-top: var(--space_3); }
+@media (max-width: 1050px) { .controls { grid-template-columns: repeat(2,minmax(0,1fr)); } .columns { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 480px) { .controls { grid-template-columns: minmax(0,1fr); } }
+.controls .primary { border: 1px solid transparent; }
+.controls .secondary { border-width: 1px; }
+.table th:last-child,.table td:last-child { white-space: nowrap; width: 5.5rem; }
+.draft_actions { margin-block: var(--space_3); display: flex; gap: var(--space_2); flex-wrap: wrap; }
+.draft_actions button { min-height: 2.75rem; border: 1px solid transparent; cursor: pointer; }
+.draft_actions button:disabled { opacity: .6; cursor: not-allowed; }
+.label_sheet { margin-block: var(--space_4); background: #fff; color: #111; border: 1px solid #333; padding: var(--space_4); overflow-wrap: anywhere; }
+.label_line { padding-block: var(--space_2); border-bottom: 1px solid #ccc; }
+.label_line:last-child { border-bottom: 0; }
+.label_line p { white-space: pre-wrap; }
+.edit_field { display: grid; gap: var(--space_1); margin-block: var(--space_3); font-size: var(--text_label); }
+.edit_field textarea { min-height: 4rem; resize: vertical; width: 100%; border-style: solid; }
+.production_form { display: grid; gap: var(--space_3); }
+.production_grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space_3); }
+.production_grid input:not([type=checkbox]), .production_grid select { display: block; width: 100%; min-width: 0; }
+.confirm_line { display: flex; align-items: center; gap: var(--space_2); font-weight: 400; }
+.party { min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: var(--space_3); display: grid; gap: var(--space_2); }
+.party legend { font-weight: 650; }
+.evidence_card { border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: var(--space_3); margin-block: var(--space_3); overflow-wrap: anywhere; }
+.evidence_card h4 { margin-block: var(--space_3) var(--space_1); }
+.evidence_source { border-top: 1px solid var(--color_border); padding-block: var(--space_2); }
+.evidence_source a { text-decoration: underline; }
+@media (max-width: 650px) { .production_grid { grid-template-columns: minmax(0,1fr); } }
