@@ -200,10 +200,11 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   };
 
   const nutrition_preview = useMemo(() => {
-    const items: ProductComponent[] = f.comps.filter((c) => Number(c.amount) > 0).map((c, i) => ({
-      component: { id: c.id, name: c.name, unit_weight_g: c.unit_weight_g ? Number(c.unit_weight_g) : null } as ProductComponent['component'],
-      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : Number(c.nutrition[k])])) as unknown as Nutrition,
-      amount: Number(c.amount), unit: c.unit, quantity: Number(c.quantity) || 1, sort_order: i,
+    const N = (v: string) => Number(v.replace(/,/g, ''));
+    const items: ProductComponent[] = f.comps.filter((c) => N(c.amount) > 0).map((c, i) => ({
+      component: { id: c.id, name: c.name, unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null } as ProductComponent['component'],
+      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : N(c.nutrition[k])])) as unknown as Nutrition,
+      amount: N(c.amount), unit: c.unit, quantity: N(c.quantity) || 1, sort_order: i,
     }));
     return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
   }, [f.comps, f.p.servings_per_pack]);

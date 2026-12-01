@@ -19,6 +19,44 @@ function find_or_add_comp(f: ProductForm, id: string): CompForm | undefined {
 }
 
 const first_num = (s: string) => s.replace(/,/g, '').match(/-?\d+(\.\d+)?/)?.[0] ?? '';
+const trim_num = (n: number) => String(Math.round(n * 1000) / 1000);
+
+/** 영양 칸 하나의 값. 자료의 단위가 칸 단위와 다르면 바꿔 준다 (예: 나트륨 1.2 g → 1200 mg, 열량 1,046 kJ → 250 kcal).
+ *  "100g당 57kcal"처럼 기준 숫자가 앞에 있어도 칸 단위가 붙은 숫자를 먼저 쓴다. 단위가 없으면 첫 숫자 */
+export function nutrient_value(key: keyof Nutrition, raw: string): string {
+  const t = raw.replace(/,/g, '');
+  const target = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
+  const hit = (units: string) => t.match(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${units})(?![a-zA-Z가-힣]*당)`, 'i'));
+  if (target === 'kcal') {
+    const a = hit('kcal|㎉'); if (a) return a[1];
+    const b = hit('kJ|㎏'); if (b && /kj/i.test(b[0])) return trim_num(Number(b[1]) / 4.184);
+  } else if (target === 'mg') {
+    const a = hit('mg|㎎'); if (a) return a[1];
+    const b = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (b) return trim_num(Number(b[1]) * 1000);
+  } else {
+    const a = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (a && !/mg|㎎/i.test(t.slice((a.index ?? 0) - 1, (a.index ?? 0) + a[0].length))) return a[1];
+    const b = hit('mg|㎎'); if (b) return trim_num(Number(b[1]) / 1000);
+  }
+  return first_num(t);
+}
+
+/** "110 g × 2" · "6 mL" · "1 kg" · "0.5 L" · "2봉 × 100g" → 양 · 단위(g | mL) · 개수. kg · L는 g · mL로 바꾼다 */
+export function amount_from_text(v: string): { amount: string; unit: 'g' | 'mL' | null; quantity: string | null } {
+  const t = v.replace(/,/g, '');
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(kg|㎏|g|㎖|ml|mL|ℓ|L)(?![a-zA-Z])/);
+  let amount = '', unit: 'g' | 'mL' | null = null;
+  if (m) {
+    const u = m[2]; const n = Number(m[1]);
+    if (/^kg|㎏$/i.test(u)) { amount = trim_num(n * 1000); unit = 'g'; }
+    else if (/^g$/i.test(u)) { amount = m[1]; unit = 'g'; }
+    else if (/^(ℓ|l)$/i.test(u) && u !== 'mL') { amount = trim_num(n * 1000); unit = 'mL'; }
+    else { amount = m[1]; unit = 'mL'; }
+  }
+  const nums = t.match(/\d+(\.\d+)?/g) ?? [];
+  if (!m && nums[0]) amount = nums[0];
+  const q = t.match(/[×xX*]\s*(\d+)(?![\d.]|\s*(?:kg|㎏|g|㎖|ml|ℓ|L)(?![a-zA-Z]))/)?.[1] ?? t.match(/(\d+)\s*(?:봉|개|팩|포|ea|EA)/)?.[1] ?? (m ? null : nums[1]) ?? null;
+  return { amount, unit, quantity: q };
+}
 
 /** key = entity_type:entity_id:field_key */
 /** '예 · 아니오'로 읽히는 글만 값으로 받는다. '미증숙' · '증숙 여부 미확인' · 빈 말은 null(그대로 둠) */
@@ -45,19 +83,18 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   if (comp) {
     if (field.startsWith('nutrition.')) {
       const k = field.slice('nutrition.'.length) as keyof Nutrition;
-      if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = first_num(v);
+      if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = nutrient_value(k, v);
       return;
     }
     if (field === 'amount') {
       // "100 g × 2" · "6 mL" → 양 · 단위 · 개수
-      const nums = v.replace(/,/g, '').match(/\d+(\.\d+)?/g) ?? [];
-      if (nums[0]) comp.amount = nums[0];
+      const a = amount_from_text(v);
+      if (a.amount) comp.amount = a.amount;
       const before = comp.unit;
-      if (/m[lL]/.test(v)) comp.unit = 'mL'; else if (/g/.test(v)) comp.unit = 'g';
+      if (a.unit) comp.unit = a.unit;
       // 단위가 바뀌면 기존 영양값(100g당 · 100mL당)이 그대로 남지 않게 영양 자료 출처를 비워 다시 확인하게 한다
       if (comp.unit !== before && Object.values(comp.nutrition).some((x) => x !== '')) comp.nutrition_source = '';
-      const q = v.match(/[×xX*]\s*(\d+)/)?.[1] ?? nums[1];
-      if (q) comp.quantity = q;
+      if (a.quantity) comp.quantity = a.quantity;
       return;
     }
     if (field === 'ingredients') comp.ingredients = split_list(v).join('\n');

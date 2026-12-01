@@ -6,6 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow } from './batch_flow';
+import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 import { find_holds } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
@@ -60,8 +61,10 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const read = (f?: File) => {
     const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f);
     if (f) setSource(f.name);
+    if ((f?.size ?? text.length * 3) > MAX_UPLOAD_BYTES) { setWarnings([TOO_BIG]); return; }
     start(async () => {
-      const r = await prepare_material(fd);
+      let r: Awaited<ReturnType<typeof prepare_material>>;
+      try { r = await prepare_material(fd); } catch { setWarnings([READ_FAILED]); return; }
       setWarnings(r.warnings);
       if (!r.clean) return;
       setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null);
@@ -90,7 +93,8 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const m = { ...masks }; delete m[token]; setMasks(m);
   };
   const send = () => start(async () => {
-    const r = await read_material(target, clean ?? '', masks);
+    let r: Awaited<ReturnType<typeof read_material>>;
+    try { r = await read_material(target, clean ?? '', masks); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;

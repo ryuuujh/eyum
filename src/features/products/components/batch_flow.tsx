@@ -7,6 +7,7 @@ import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
 import { enforce_product_name, find_holds } from '@/features/products/holds';
+import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
 type Target = { code: string } | { form: ProductForm };
 type Item = {
@@ -36,8 +37,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     let stop = false;
     (async () => {
       for (let i = 0; i < files.length; i++) {
+        if (files[i].size > MAX_UPLOAD_BYTES) { patch(i, { warnings: [TOO_BIG], state: 'failed', open: true }); continue; }
         const fd = new FormData(); fd.append('text', ''); fd.append('file', files[i]);
-        const r = await prepare_material(fd);
+        let r: Awaited<ReturnType<typeof prepare_material>>;
+        try { r = await prepare_material(fd); } catch { if (!stop) patch(i, { warnings: [READ_FAILED], state: 'failed', open: true }); continue; }
         if (stop) return;
         patch(i, { original: r.original, clean: r.clean, masks: r.masks, removed: r.removed, warnings: r.warnings, state: r.clean ? 'ready' : 'failed', open: !r.clean || r.warnings.length > 0 });
       }
@@ -65,7 +68,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (it.state !== 'ready' || !it.clean.trim()) continue;
-      const r = await read_material(target, it.clean, it.masks);
+      let r: Awaited<ReturnType<typeof read_material>>;
+      try { r = await read_material(target, it.clean, it.masks); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes, warnings: r.warnings, others: r.other_products ?? [] });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다

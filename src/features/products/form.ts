@@ -216,7 +216,13 @@ export function validate(f: ProductForm): string[] {
   if (f.comps.length === 0) e.push('구성품을 하나 이상 넣어 주세요.');
   f.comps.forEach((c, i) => {
     if (!c.name.trim()) e.push(`구성품 ${i + 1}의 이름을 적어 주세요.`);
-    if (!(Number(c.amount) > 0)) e.push(`${c.name || `구성품 ${i + 1}`}의 양을 숫자로 적어 주세요.`);
+    const label = c.name || `구성품 ${i + 1}`;
+    const n = (v: string) => Number(v.replace(/,/g, ''));
+    if (!(n(c.amount) > 0)) e.push(`${label}의 양을 숫자로 적어 주세요.`);
+    if (c.quantity.trim() !== '' && !(Number.isInteger(n(c.quantity)) && n(c.quantity) > 0)) e.push(`${label}의 개수는 1 이상의 정수로 적어 주세요.`);
+    if (c.unit === 'mL' && c.unit_weight_g.trim() !== '' && !(n(c.unit_weight_g) > 0)) e.push(`${label}의 한 포 실중량은 0보다 큰 숫자로 적어 주세요.`);
+    const bad_nut = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && !(Number.isFinite(n(c.nutrition[k])) && n(c.nutrition[k]) >= 0));
+    if (bad_nut.length) e.push(`${label}의 영양성분은 0 이상의 숫자만 넣을 수 있어요 (${bad_nut.join(', ')}).`);
   });
   const bad = (k: string, v: string) => v.trim() !== '' && Number.isNaN(Number(v.replace(/,/g, ''))) && k;
   for (const k of PRODUCT_NUM) if (bad(k, f.p[k as keyof ProductForm['p']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
