@@ -130,7 +130,8 @@ export function EventFormDialog({
     }
   }
 
-  const show_kst = !form.all_day && form.timezone !== hq_timezone && form.start_time && /^\d{2}:\d{2}$/.test(form.start_time);
+  // 해외 시간대면 한국 시간 기준 시작을 보여 준다. 시작일·시간을 다 입력했을 때만 계산한다 (시작일을 지운 중에도 창이 닫히지 않게)
+  const show_kst = !form.all_day && form.timezone !== hq_timezone && /^\d{4}-\d{2}-\d{2}$/.test(form.start_date) && Boolean(form.start_time) && /^\d{2}:\d{2}$/.test(form.start_time ?? "");
 
   return (
     <HomeDialog

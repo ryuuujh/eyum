@@ -47,7 +47,9 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
     () => (country_filter ? events.value.filter((event) => event.country_code === country_filter) : events.value),
     [events.value, country_filter],
   );
-  const upcoming = useMemo(() => (today ? select_upcoming(filtered, today) : []), [filtered, today]);
+  // 다가오는 일정은 현지 종료 시각으로 끝났는지 본다. 30초마다 다시 계산해 끝난 일정이 빠지게 한다
+  const minute = useSyncExternalStore(subscribe_minute, () => Math.floor(Date.now() / 30_000), () => 0);
+  const upcoming = useMemo(() => (today && minute ? select_upcoming(filtered, today, new Date(minute * 30_000)) : []), [filtered, today, minute]);
 
   if (!today) {
     return <p className={styles.card_status}>HOME 불러오는 중…</p>;

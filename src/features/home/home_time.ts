@@ -116,7 +116,10 @@ export function zoned_wall_time_to_utc(date_key: string, time: string, time_zone
 
 /** 현지 시각 → "12월 9일 (화) 17:00" (한국 시간) */
 export function to_seoul_text(date_key: string, time: string, time_zone: string) {
+  // 날짜·시간을 아직 다 입력하지 않았으면(예: 시작일을 지운 중) 계산하지 않는다
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date_key) || !/^\d{2}:\d{2}$/.test(time) || !is_valid_time_zone(time_zone)) return "";
   const instant = zoned_wall_time_to_utc(date_key, time, time_zone);
+  if (Number.isNaN(instant.getTime())) return "";
   return `${format_date_ko(date_key_in_zone(instant, hq_timezone))} ${format_clock(instant, hq_timezone)}`;
 }
 
@@ -273,26 +276,53 @@ export type UpcomingItem<T extends SpanLike> = {
   days_until_end: number;
 };
 
+type TimedSpan = SpanLike & { all_day?: boolean; start_time?: string | null; end_time?: string | null; timezone?: string };
+
+/**
+ * 일정의 실제 시작·끝 시각과, 그 시각의 한국 날짜.
+ * - 시간 일정: 입력한 현지 시간대(예: 파리)의 시작·종료 시각
+ * - 종일 일정: 종료일 다음 날 0시(일정 시간대 기준)에 끝남
+ */
+function event_span(event: TimedSpan) {
+  const zone = event.timezone && is_valid_time_zone(event.timezone) ? event.timezone : hq_timezone;
+  if (!event.all_day && event.start_time && event.end_time && time_re.test(event.start_time) && time_re.test(event.end_time)) {
+    const start = zoned_wall_time_to_utc(event.start_date, event.start_time, zone);
+    const end = zoned_wall_time_to_utc(event.end_date, event.end_time, zone);
+    return { end, start_key: date_key_in_zone(start, hq_timezone), end_key: date_key_in_zone(end, hq_timezone) };
+  }
+  return { end: zoned_wall_time_to_utc(add_days(event.end_date, 1), "00:00", zone), start_key: event.start_date, end_key: event.end_date };
+}
+
 /**
  * 끝나지 않은 일정(진행 중 포함)을 오늘 기준 가까운 순으로.
- * 진행 중인 여러 날 일정은 오늘 시작한 것으로 보고, 같으면 먼저 끝나는 일정 우선. 지난 일정은 제외.
+ * 끝났는지는 날짜가 아니라 일정의 현지 종료 시각으로 판단한다
+ * (예: 파리 12/1 20:00 미팅은 한국 12/2 04:00이므로, 한국 날짜가 12/2로 바뀌어도 끝나기 전까지 남는다).
+ * 오늘·D-day는 시작 시각을 한국 날짜로 바꿔 센다. 진행 중인 여러 날 일정은 오늘 시작한 것으로 보고, 같으면 먼저 끝나는 일정 우선.
  */
-export function select_upcoming<T extends SpanLike>(events: T[], today: string, limit = 20): UpcomingItem<T>[] {
+export function select_upcoming<T extends TimedSpan>(events: T[], today: string, now: Date = new Date(), limit = 20): UpcomingItem<T>[] {
   return events
-    .filter((event) => event.end_date >= today)
-    .map((event) => ({
+    .flatMap((event) => {
+      if (!date_re.test(event.start_date) || !date_re.test(event.end_date)) return [];
+      const span = event_span(event);
+      if (Number.isNaN(span.end.getTime()) || span.end.getTime() <= now.getTime()) return [];
+      return [{ event, span }];
+    })
+    .map(({ event, span }) => ({
       event,
-      status: (event.start_date < today ? "ongoing" : event.start_date === today ? "today" : "upcoming") as UpcomingStatus,
-      days_until_start: Math.max(0, diff_days(today, event.start_date)),
-      days_until_end: diff_days(today, event.end_date),
+      start_key: span.start_key,
+      end_key: span.end_key,
+      status: (span.start_key < today ? "ongoing" : span.start_key === today ? "today" : "upcoming") as UpcomingStatus,
+      days_until_start: Math.max(0, diff_days(today, span.start_key)),
+      days_until_end: Math.max(0, diff_days(today, span.end_key)),
     }))
     .sort((a, b) => {
-      const ka = a.status === "ongoing" ? today : a.event.start_date;
-      const kb = b.status === "ongoing" ? today : b.event.start_date;
+      const ka = a.status === "ongoing" ? today : a.start_key;
+      const kb = b.status === "ongoing" ? today : b.start_key;
       if (ka !== kb) return ka < kb ? -1 : 1;
-      return a.event.end_date < b.event.end_date ? -1 : a.event.end_date > b.event.end_date ? 1 : 0;
+      return a.end_key < b.end_key ? -1 : a.end_key > b.end_key ? 1 : 0;
     })
-    .slice(0, limit);
+    .slice(0, limit)
+    .map(({ event, status, days_until_start, days_until_end }) => ({ event, status, days_until_start, days_until_end }));
 }
 
 export function d_day_label(days: number) {
