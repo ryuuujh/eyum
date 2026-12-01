@@ -1,7 +1,22 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { status_key, type ProductForm } from './form';
+import { new_comp, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
+import { NUTRIENT_KEYS, type Nutrition } from './types';
+
+/** 자료에서 처음 본 구성품은 key의 id 자리에 'new~이름'을 쓴다 (12/1). 이름이 같은 구성품이 있으면 그걸 쓰고, 없으면 만든다 */
+export const NEW_COMP_PREFIX = 'new~';
+const same_name = (a: string, b: string) => a.replace(/\s+/g, '').toLowerCase() === b.replace(/\s+/g, '').toLowerCase();
+function find_or_add_comp(f: ProductForm, id: string): CompForm | undefined {
+  if (!id.startsWith(NEW_COMP_PREFIX)) return f.comps.find((x) => x.id === id);
+  const name = id.slice(NEW_COMP_PREFIX.length).trim();
+  if (!name) return undefined;
+  let comp = f.comps.find((x) => same_name(x.name, name));
+  // 새 등록 화면에 처음부터 있는 빈 구성품(이름 · 양 · 원재료 모두 빈 것)이 있으면 그 자리를 쓴다
+  if (!comp) { comp = f.comps.find((x) => x.isNew && !x.name.trim() && !x.amount && !x.ingredients.trim()); if (comp) comp.name = name; }
+  if (!comp) { comp = { ...new_comp(), name }; f.comps.push(comp); }
+  return comp;
+}
 
 const first_num = (s: string) => s.replace(/,/g, '').match(/-?\d+(\.\d+)?/)?.[0] ?? '';
 
@@ -16,15 +31,32 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 }
 
 export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
-  const [entity, id, field] = c.key.split(':') as ['product' | 'component', string, string];
-  const sk = status_key(entity, id, field);
-  if (c.value == null) { f.answers[sk] = c.answer; return; }
+  const [entity, raw_id, field] = c.key.split(':') as ['product' | 'component', string, string];
+  // 새 구성품이면 먼저 만들고, 상태 · 메모는 만든 구성품 id에 붙인다
+  const comp = entity === 'component' ? find_or_add_comp(f, raw_id) : undefined;
+  if (entity === 'component' && !comp) return;
+  const id = comp?.id ?? raw_id;
+  // 영양성분 숫자 · 구성품 양은 상태 칸이 따로 없어서 영양성분 자료 칸에 메모를 붙인다
+  const sk = status_key(entity, id, field.startsWith('nutrition.') ? 'nutrition_source' : field);
+  if (c.value == null) { if (field !== 'amount' && !field.startsWith('nutrition.')) f.answers[sk] = c.answer; return; }
   const v = c.value.trim();
-  if (ai_note) (f.aiNotes ??= {})[sk] = ai_note;
+  if (ai_note && field !== 'amount') (f.aiNotes ??= {})[sk] = ai_note;
 
-  if (entity === 'component') {
-    const comp = f.comps.find((x) => x.id === id);
-    if (!comp) return;
+  if (comp) {
+    if (field.startsWith('nutrition.')) {
+      const k = field.slice('nutrition.'.length) as keyof Nutrition;
+      if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = first_num(v);
+      return;
+    }
+    if (field === 'amount') {
+      // "100 g × 2" · "6 mL" → 양 · 단위 · 개수
+      const nums = v.replace(/,/g, '').match(/\d+(\.\d+)?/g) ?? [];
+      if (nums[0]) comp.amount = nums[0];
+      if (/m[lL]/.test(v)) comp.unit = 'mL'; else if (/g/.test(v)) comp.unit = 'g';
+      const q = v.match(/[×xX*]\s*(\d+)/)?.[1] ?? nums[1];
+      if (q) comp.quantity = q;
+      return;
+    }
     if (field === 'ingredients') comp.ingredients = split_list(v).join('\n');
     else if (field === 'animal_ingredient') {
       if (/^없/.test(v)) comp.animal_ingredient = '없음';
@@ -45,7 +77,12 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   } else if (field === 'currency') {
     f.exp.currency = v.match(/USD|EUR|SGD|KRW/i)?.[0]?.toUpperCase() ?? f.exp.currency;
   } else if (field === 'packaging') {
-    f.packaging = split_list(v).map((p) => { const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const }; });
+    // "외포장: 폴리프로필렌(PP)" 처럼 ':'가 있으면 ':' 앞이 부위 (12/1), 없으면 첫 낱말이 부위
+    f.packaging = split_list(v).map((p) => {
+      const at = p.search(/[:：]/);
+      if (at > 0) return { part: p.slice(0, at).trim(), material: p.slice(at + 1).trim(), separable: (/분리\s*불가/.test(p) ? '붙어 있음' : '') as '' | '붙어 있음' };
+      const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const };
+    });
   } else if (field === 'net_content_value') {
     f.p.net_content_value = first_num(v);
     const u = v.match(/(kg|mL|ml|L|g)\b/)?.[1]; if (u) f.p.net_content_unit = u === 'ml' ? 'mL' : u;

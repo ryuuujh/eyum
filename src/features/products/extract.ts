@@ -12,6 +12,23 @@ import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } 
 import type { ProductDetail } from './data';
 import type { Change } from './change';
 import { build_detail_view } from './view';
+import { COMPONENT_FIELDS } from './fields';
+import { NUTRIENT_KEYS, type Nutrition } from './types';
+import { NEW_COMP_PREFIX } from './apply_changes';
+import { demo_read } from './demo_reader';
+
+/** 영양성분 숫자 칸 이름 (100g · 100mL당) */
+export const NUTRIENT_LABEL: Record<keyof Nutrition, string> = {
+  kcal: '열량(kcal)', sodium_mg: '나트륨(mg)', carb_g: '탄수화물(g)', sugar_g: '당류(g)', fat_g: '지방(g)', sat_fat_g: '포화지방(g)',
+  trans_fat_g: '트랜스지방(g)', cholesterol_mg: '콜레스테롤(mg)', protein_g: '단백질(g)', fiber_g: '식이섬유(g)',
+};
+/** 자료에 처음 나온 구성품에 적을 수 있는 칸 (12/1). 구성품 제조원처럼 AI에 안 보내는 칸은 뺀다 */
+export const NEW_COMP_FIELDS: Record<string, string> = {
+  amount: '구성품 양 (한 개 양 × 개수, 예: 100 g × 2)',
+  ...Object.fromEntries(COMPONENT_FIELDS.filter((d) => !d.hide_from_ai).map((d) => [d.key, d.label])),
+  ...Object.fromEntries(NUTRIENT_KEYS.map((k) => [`nutrition.${k}`, `100g당 ${NUTRIENT_LABEL[k]}`])),
+};
+const NEW_COMP_KEYS = Object.keys(NEW_COMP_FIELDS) as [string, ...string[]];
 
 const Result = z.object({
   mentioned_products: z.array(z.string()).describe('자료에 나오는 제품 이름들'),
@@ -19,6 +36,11 @@ const Result = z.object({
     id: z.string().describe('칸 번호 (예: f3)'),
     value: z.string(),
     evidence: z.string().describe('값을 찾은 자료 속 문장 그대로, 40자 이내'),
+  })),
+  // 칸 목록에 없는 구성품이 자료에 나오면 여기에 (12/1)
+  new_components: z.array(z.object({
+    name: z.string().describe('구성품 이름 (예: 쌀떡 A)'),
+    fields: z.array(z.object({ key: z.enum(NEW_COMP_KEYS), value: z.string(), evidence: z.string() })),
   })),
 });
 export type ExtractResult = z.infer<typeof Result>;
@@ -30,14 +52,29 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - [주소] [배합비 제거됨]처럼 번호 없는 표시는 지운 자리다. 그 자리의 값은 적지 않는다.
 - 구성품이 여러 개면 칸의 구성품 이름을 보고 맞는 구성품의 값만 넣는다.
 - 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
-- 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).`;
+- 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).
+- 영양성분 숫자는 자료에 100g(또는 100mL)당으로 적힌 값만 적는다. 1회 제공량 기준 값만 있으면 적지 않는다.
+- 칸 목록에 없는 구성품(자료에 처음 나온 구성품)은 new_components에 이름과 함께 적는다. 칸 목록에 이미 있는 구성품이면 fields에 적는다.
+- 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.`;
 
 export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
 
 export function catalog_for(d: ProductDetail): Catalog {
   // 단가 같은 내부 칸도 묻되, 지금 값은 AI에 보여 주지 않는다. AI는 가린 표시([금액1])만 적을 수 있다
   const items = build_detail_view(d).info.flatMap((s) => s.items);
-  return items.map((t, i) => ({ id: `f${i + 1}`, key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
+  const list: Omit<Catalog[number], 'id'>[] = items.map((t) => ({ key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
+  // 12/1: 제품명 · 구성품 양 · 영양성분 숫자도 묻는다 (새 등록을 자료 올리기부터 시작할 수 있게)
+  const pname = d.product.name_ko && d.product.name_ko !== '새 제품' ? d.product.name_ko : null;
+  list.unshift({ key: `product:${d.product.id}:name_ko`, scope: pname ?? '제품', label: '제품명 (한글)', current: pname });
+  for (const pc of d.components) {
+    const c = pc.component;
+    list.push({ key: `component:${c.id}:amount`, scope: c.name, label: NEW_COMP_FIELDS.amount, current: pc.amount ? `${pc.amount} ${pc.unit} × ${pc.quantity ?? 1}` : null });
+    for (const k of NUTRIENT_KEYS) {
+      const v = pc.nutrition?.[k];
+      list.push({ key: `component:${c.id}:nutrition.${k}`, scope: c.name, label: `${c.nutrition_basis === '100mL' ? '100mL' : '100g'}당 ${NUTRIENT_LABEL[k]}`, current: v == null ? null : String(v) });
+    }
+  }
+  return list.map((x, i) => ({ id: `f${i + 1}`, ...x }));
 }
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
@@ -64,7 +101,25 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
     if (text.replace(/\s/g, '').length < 20 * totalPages) throw new ScannedPdfError();
     return { text, dropped: [] };
   }
-  return { text: new TextDecoder('utf-8').decode(buf), dropped: [] };
+  const raw = new TextDecoder('utf-8').decode(buf);
+  return { text: /\.eml$/i.test(name) ? eml_to_text(raw) : raw, dropped: [] };
+}
+
+/** 메일 파일(.eml): 보낸 사람 · 제목 · 날짜와 본문만 남긴다. =?UTF-8?B?…?= 처럼 인코딩된 머리글은 풀어 준다 (12/1) */
+function eml_to_text(raw: string): string {
+  const decode = (v: string) => v.replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, enc: string, data: string) => {
+    try {
+      if (enc.toLowerCase() === 'b') return Buffer.from(data, 'base64').toString('utf8');
+      return Buffer.from(data.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
+    } catch { return data; }
+  });
+  const at = raw.search(/\r?\n\r?\n/);
+  if (at < 0) return raw;
+  const head = raw.slice(0, at).replace(/\r?\n[ \t]+/g, ' ');
+  const body = raw.slice(at).trim();
+  const pick = (h: string) => head.match(new RegExp(`^${h}:\\s*(.*)$`, 'im'))?.[1];
+  const lines = [['보낸 사람', pick('From')], ['제목', pick('Subject')], ['날짜', pick('Date')]].filter(([, v]) => v).map(([k, v]) => `${k}: ${decode(v!)}`);
+  return [...lines, '', body].join('\n');
 }
 
 /** 스캔본(사진으로 된 PDF)은 글자를 뽑을 수 없어 주소를 지울 수 없음 → 받지 않음 */
@@ -101,6 +156,23 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
     const ev = f.evidence;   // 근거 문장은 가린 표시 그대로 둔다 (확인 메모로 저장되므로)
     out.push({ key: c.key, scope: c.scope, label: c.label, current: c.current, value: v, answer: '', evidence: ev.slice(0, 80), restored: val.restored.length > 0 || undefined });
   }
+  // 자료에 처음 나온 구성품: 이름이 같은 구성품이 이미 있으면 그 칸으로, 없으면 'new~이름' 칸으로 (저장 전에 화면에서 구성품이 생긴다)
+  const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase();
+  for (const nc of r.new_components ?? []) {
+    const name = nc.name.trim().slice(0, 60);
+    if (!name) continue;
+    const known = catalog.find((c) => c.key.startsWith('component:') && norm(c.scope) === norm(name));
+    for (const f of nc.fields) {
+      if (!(f.key in NEW_COMP_FIELDS)) continue;
+      const v = restore_masks(f.value.trim(), masks).text.trim();
+      if (!v) continue;
+      const hit = known && catalog.find((c) => c.key === `component:${known.key.split(':')[1]}:${f.key}`);
+      if (hit && hit.hidden) continue;
+      const key = hit ? hit.key : `component:${NEW_COMP_PREFIX}${name}:${f.key}`;
+      if (out.some((x) => x.key === key) || (hit && v === hit.current)) continue;
+      out.push({ key, scope: hit ? hit.scope : known ? known.scope : `${name} (새 구성품)`, label: hit ? hit.label : NEW_COMP_FIELDS[f.key], current: hit?.current ?? null, value: v, answer: '', evidence: f.evidence.slice(0, 80) });
+    }
+  }
   return out;
 }
 
@@ -114,10 +186,13 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
   const left = find_leftovers(s.text, { allowPercent: true });
   if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않았어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지우고 다시 보내 주세요.`], removed };
-  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { changes: [] as Change[], warnings: ['AI 키가 아직 설정되지 않았어요. 환경 설정에 OPENAI_API_KEY와 OPENAI_MODEL(쓸 모델 이름)을 넣어 주세요.'], removed };
   const catalog = catalog_for(d);
   let r: ExtractResult;
-  try { r = await call_model(s.text, catalog, d.product.name_ko); }
+  // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
+    r = demo_read(s.text, catalog, d.product.name_ko);
+    warnings.push('AI 키가 없어 시연용 코드 읽기로 읽었어요. "항목 이름 + 값" 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.');
+  } else try { r = await call_model(s.text, catalog, d.product.name_ko); }
   catch (e) {
     const msg = e instanceof OpenAI.AuthenticationError ? 'AI 키가 맞지 않아요. 환경 설정의 OPENAI_API_KEY를 확인해 주세요.'
       : e instanceof OpenAI.RateLimitError ? 'AI 사용량이 잠시 꽉 찼어요. 조금 뒤에 다시 해 주세요.'
@@ -125,7 +200,9 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       : e instanceof Error && e.message.startsWith('AI 답') ? e.message : 'AI 읽기에 실패했어요. 다시 해 주세요.';
     return { changes: [] as Change[], warnings: [msg], removed };
   }
-  const others = r.mentioned_products.filter((n) => n && !n.includes(d.product.name_ko) && !d.components.some((c) => n.includes(c.component.name)));
+  // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
+  const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
+  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !n.includes(d.product.name_ko) && !d.components.some((c) => n.includes(c.component.name)));
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   return { changes: to_changes(r, catalog, masks), warnings, removed };
 }
