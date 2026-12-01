@@ -52,7 +52,10 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       // "100 g × 2" · "6 mL" → 양 · 단위 · 개수
       const nums = v.replace(/,/g, '').match(/\d+(\.\d+)?/g) ?? [];
       if (nums[0]) comp.amount = nums[0];
+      const before = comp.unit;
       if (/m[lL]/.test(v)) comp.unit = 'mL'; else if (/g/.test(v)) comp.unit = 'g';
+      // 단위가 바뀌면 기존 영양값(100g당 · 100mL당)이 그대로 남지 않게 영양 자료 출처를 비워 다시 확인하게 한다
+      if (comp.unit !== before && Object.values(comp.nutrition).some((x) => x !== '')) comp.nutrition_source = '';
       const q = v.match(/[×xX*]\s*(\d+)/)?.[1] ?? nums[1];
       if (q) comp.quantity = q;
       return;

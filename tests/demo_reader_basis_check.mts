@@ -59,3 +59,15 @@ check(Object.keys(h4).length === 0, '보류 없음: 단위가 그대로면 영�
 const h5 = holds.find_holds([{ changes: [chg('product:a:storage_condition', '냉동')], others: [] }, { changes: [chg('product:a:storage_condition', '상온')], others: [] }]);
 check(Object.keys(h5[0]).length === 0 && !!h5[1]['product:a:storage_condition'], '보류: 같은 칸이 뒤 파일에 또 있으면 뒤 파일 값은 체크하지 않음');
 console.log(fail ? `실패 ${fail}개` : '모두 통과');
+
+// 리뷰 2번: 제품명을 고르면 다른 제품명 파일은 모두 체크가 풀린다
+{
+  const { enforce_product_name } = (await import(root + '/src/features/products/holds.ts')) as { enforce_product_name: <T>(x: T[]) => T[] };
+  const ch = (key: string, value: string) => ({ key, scope: '', label: '', current: null, value, answer: 'confirm' as const });
+  const rice = { result: { changes: [ch('product:p:name_ko', '떡'), ch('product:p:storage_condition', '냉장')] }, picked: ['product:p:name_ko', 'product:p:storage_condition'], hold: {} as Record<string, string> };
+  const cookie = { result: { changes: [ch('product:p:name_ko', '쿠키'), ch('product:p:storage_condition', '상온')] }, picked: ['product:p:storage_condition'], hold: {} as Record<string, string> };
+  const r = enforce_product_name([rice, cookie]);
+  console.log(r[1].picked.length === 0 && Object.keys(r[1].hold).length === 2 && r[0].picked.length === 2 ? 'PASS 제품명 다른 파일 체크 해제' : 'FAIL 제품명 다른 파일 체크 해제');
+  const r2 = enforce_product_name([{ ...rice, picked: ['product:p:storage_condition'] }, cookie]);
+  console.log(r2[1].picked.length === 1 && Object.keys(r2[1].hold).length === 0 ? 'PASS 제품명 안 고르면 그대로' : 'FAIL 제품명 안 고르면 그대로');
+}

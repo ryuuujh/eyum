@@ -210,12 +210,14 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
 }) {
   const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
   const [files, setFiles] = useState<File[]>([]);
+  const [dup_names, setDupNames] = useState<string[]>([]);
   return (
     <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
       {mode === 'start' ? (
         <div className={cx("space-y-3")}>
           <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
-          <DropZone onFiles={(fs) => { setFiles(fs); setMode('file'); }} />
+          {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없어요: {dup_names.join(', ')}. 어느 파일의 값인지 구분할 수 없어서 올리지 않았어요. 하나만 올리거나 파일 이름을 바꿔 다시 올려 주세요.</p>}
+          <DropZone onFiles={(fs) => { const seen = new Set<string>(); const dups: string[] = []; const ok = fs.filter((f) => (seen.has(f.name) ? (dups.push(f.name), false) : (seen.add(f.name), true))); setDupNames([...new Set(dups)]); if (dups.length) return; setFiles(ok); setMode('file'); }} />
           <button type="button" onClick={() => setMode('paste')} className={cx(`${ui.btnSecondary} w-full`)}>메일 · 메모 글 붙여넣기</button>
           <ForbiddenNotice />
           {onSkip && <div className={cx("pt-1 text-center")}><button type="button" onClick={onSkip} className={cx("text-sm text-slate-500 underline")}>자료 없이 직접 입력하기</button></div>}

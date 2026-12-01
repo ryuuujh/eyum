@@ -6,7 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
-import { find_holds } from '@/features/products/holds';
+import { enforce_product_name, find_holds } from '@/features/products/holds';
 
 type Target = { code: string } | { form: ProductForm };
 type Item = {
@@ -26,7 +26,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const [notice, setNotice] = useState<string[]>([]);
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
-  const patch = (i: number, p: Partial<Item>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
+  const shown_name = (xs: { name: string }[], i: number) => (xs.filter((x) => x.name === xs[i].name).length > 1 ? `${xs[i].name} (${xs.slice(0, i + 1).filter((x) => x.name === xs[i].name).length}번째)` : xs[i].name);
+  const enforce_name = enforce_product_name<Item>;
+  const patch = (i: number, p: Partial<Item>) => setItems((xs) => { const ys = xs.map((x, j) => (j === i ? { ...x, ...p } : x)); return p.picked ? enforce_name(ys) : ys; });
 
   // 파일을 하나씩 코드로 가린다 (AI는 아직 안 부름)
   useEffect(() => {
@@ -73,9 +76,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
     next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요' }; }); });
-    setItems(next);
-    const ok = next.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
-    if (!ok) { setNotice([...new Set(next.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
+    const fixed = enforce_name(next);
+    setItems(fixed);
+    const ok = fixed.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
+    if (!ok) { setNotice([...new Set(fixed.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
     setNotice([]); setPhase('results');
   });
 
@@ -83,10 +87,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const shown = items.filter((it) => it.result);
     const total = items.reduce((n, it) => n + it.picked.length, 0);
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
-    const by_key = new Map<string, { label: string; scope: string; files: { name: string; value: string }[] }>();
+    const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string }[] }>();
     shown.forEach((it) => it.result!.changes.forEach((c) => {
       const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
-      e.files.push({ name: it.name, value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
+      e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
     }));
     const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.value)).size > 1 }));
     // 지금 체크한 것 중 같은 칸을 두 파일에서 고른 경우 (아래 파일 값이 나중에 들어간다)
@@ -99,13 +103,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
           <div className={cx("mb-3 space-y-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
             <div className={cx("font-semibold")}>파일끼리 값이 충돌해요. 확인해 주세요.</div>
             {conflicts.slice(0, 8).map((d) => {
-              const chosen = shown.findIndex((it) => it.picked.includes(d.key));
-              const pick = (name: string | null) => setItems((cur) => cur.map((it) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(name !== null && it.name === name ? [d.key] : []) })));
+              const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
+              const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
               return (
                 <div key={d.key}>
                   <p>{d.files.map((f) => `${f.name}의 ${d.scope} · ${d.label}(${f.value.slice(0, 20)})`).join('가 ')}가 서로 충돌해요. 어떤 값으로 할까요?</p>
                   <div className={cx("mt-1 flex flex-wrap gap-x-4 gap-y-1")}>
-                    {d.files.map((f) => <label key={f.name} className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen >= 0 && shown[chosen].name === f.name} onChange={() => pick(f.name)} />{f.name} 값 ({f.value.slice(0, 20)})</label>)}
+                    {d.files.map((f) => <label key={f.idx} className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen === f.idx} onChange={() => pick(f.idx)} />{f.name} 값 ({f.value.slice(0, 20)})</label>)}
                     <label className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen < 0} onChange={() => pick(null)} />넣지 않기</label>
                   </div>
                 </div>
@@ -121,7 +125,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             const i = items.indexOf(it); const cs = it.result!.changes;
             return (
               <div key={it.name + i}>
-                <div className={cx("mb-1 text-sm font-semibold")}>{it.name} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개</span></div>
+                <div className={cx("mb-1 text-sm font-semibold")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개</span></div>
                 {it.result!.warnings.filter((w) => !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
                 {cs.length === 0 ? (
                   <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
@@ -130,7 +134,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                     <table className={cx("w-full min-w-[560px] text-sm")}>
                       <thead className={cx("bg-slate-50 text-left text-slate-500")}>
                         <tr>
-                          <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label={`${it.name} 모두 선택`} checked={it.picked.length === cs.length} onChange={(e) => patch(i, { picked: e.target.checked ? cs.map((c) => c.key) : [] })} /></th>
+                          <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label={`${shown_name(items, i)} 모두 선택`} checked={it.picked.length === cs.length} onChange={(e) => patch(i, { picked: e.target.checked ? cs.map((c) => c.key) : [] })} /></th>
                           {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
                         </tr>
                       </thead>
@@ -162,7 +166,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
             <button disabled={pending || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
-                for (const it of items) { if (it.result && it.picked.length) await onPicked(it.result.changes.filter((c) => it.picked.includes(c.key)), it.name); }
+                for (const it of items) { if (it.result && it.picked.length) await onPicked(it.result.changes.filter((c) => it.picked.includes(c.key)), shown_name(items, items.indexOf(it))); }
                 onFinish();
               })}>{applyLabel(total)}</button>
           </div>

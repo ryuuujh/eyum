@@ -18,11 +18,30 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   return files.map((f) => {
     const hold: Record<string, string> = {};
     for (const c of f.changes) {
-      if (f.others.length) hold[c.key] = `다른 제품(${f.others.join(', ')}) 자료일 수 있어요`;
+      // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다
+      if (f.others.length && /^component:(?!new)[^:]+:nutrition\./.test(c.key)) { if (unit_changed.has(comp_id(c.key))) hold[c.key] = '구성품 단위가 이번에 바뀌어 영양 기준(100g당 · 100mL당)을 확인할 수 없어요'; else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있어요'; }
+      else if (f.others.length) hold[c.key] = `다른 제품(${f.others.join(', ')}) 자료일 수 있어요`;
       else if (/^component:[^:]+:nutrition\./.test(c.key) && unit_changed.has(comp_id(c.key))) hold[c.key] = '구성품 단위가 이번에 바뀌어 영양 기준(100g당 · 100mL당)을 확인할 수 없어요';
       else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있어요';
     }
     for (const c of f.changes) if (!hold[c.key]) seen.add(c.key);
     return hold;
+  });
+}
+
+export const NAME_HOLD = '고른 제품명과 달라요. 다른 제품 자료예요';
+const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
+
+/** 체크한 제품명과 다른 제품명이 적힌 파일의 값은 모두 체크를 풀고 이유를 적는다. 제품명을 고를 때마다 다시 계산한다 */
+export function enforce_product_name<T extends { result?: { changes: Change[] }; picked: string[]; hold: Record<string, string> }>(xs: T[]): T[] {
+  const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
+  const chosen = pick ? compact(pick.value) : null;
+  return xs.map((it) => {
+    if (!it.result) return it;
+    const hold = Object.fromEntries(Object.entries(it.hold).filter(([, v]) => v !== NAME_HOLD));
+    const nm = it.result.changes.find((c) => /:name_ko$/.test(c.key));
+    if (chosen === null || !nm || compact(nm.value) === chosen) return { ...it, hold };
+    for (const c of it.result.changes) hold[c.key] = NAME_HOLD;
+    return { ...it, hold, picked: [] };
   });
 }
