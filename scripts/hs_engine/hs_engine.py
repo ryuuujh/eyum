@@ -227,6 +227,26 @@ def search(inp, use_c=True, long=False, top=30):
         else:
             question_key="bag_body"
             choice_prefixes=("42022","42029")
+    # 12/1 새 사례(개발용) 반영 ─ 관세율표 원칙에 따른 일반 규칙만
+    # 방수 코팅(PVC·PU 도포) 직물 앞치마는 도포 직물 의류(6210)
+    if kind=="apron" and group not in PLASTICS and re.search(r"방수|코팅|도포|염화비닐|PVC|PU",nu+" "+(inp.get("material") or "")):
+        heads_override=["6210"]; terms=["의류"]; choice_prefixes=("62105","62104")
+    # 플라스틱·실리콘 테이블 매트는 식탁용품(3924.10)
+    if kind=="table_linen" and group in PLASTICS and re.search(r"매트",name) and not re.search(r"식탁보|테이블보",name):
+        heads_override=["3924"]; kind="kitchen"; terms=["식탁용품"]; preferred_prefix="392410"
+    # 전사·판박이 스티커(물·압력으로 옮겨 붙이는 것)는 전사지(4908)
+    if re.search(r"전사|판박이|타투|문신",name) and kind in (None,"label","print","misc","sticker"):
+        heads_override=["4908"]; kind="print"; terms=["전사지"]; preferred_prefix="4908"
+    # 부직포 가방: 오래 쓰는 가방(4202.92) / 상품 포장·운반용 포대(6305.39) 둘 다 보여 줌, 포장·홍보 단서가 있으면 6305 먼저
+    if kind in ("bag","shopping_bag") and re.search(r"부직포",name+" "+(inp.get("material") or "")) and not re.search(r"보냉|보온|단열|지갑|핸드백|파우치|필통|케이스",nu):
+        heads_override=["4202","6305"]; kind="bag"; terms=["쇼핑백"]
+        pack_cue=re.search(r"포장|운반|홍보|판촉|로고|일회용",nu) and not re.search(r"다회용|장바구니|접이식|오래",nu)
+        choice_prefixes=("630539","42029") if pack_cue else ("42029","630539")
+    # 플라스틱 쇼핑백: 일회용 비닐 봉투(3923.2) / 오래 쓰는 플라스틱 시트 가방(4202.92-1) 둘 다 보여 줌
+    elif kind=="shopping_bag" and (group in PLASTICS or group=="coated_textile") and not re.search(r"보냉|보온|단열",nu):
+        heads_override=["3923","4202"]
+        durable=re.search(r"직물|타포린|적층|다회용|장바구니|오래|에코",nu)
+        choice_prefixes=("4202921","39232") if durable else ("39232","4202921")
     # 유리 뚜껑·마개는 유리 용기 마개(7010.20)
     if kind=="closure" and re.search(r"유리",inp.get("material") or ""):
         heads_override=["7010"]; terms=["마개","뚜껑"]; preferred_prefix="701020"
