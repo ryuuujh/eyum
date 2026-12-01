@@ -41,7 +41,8 @@ export function find_sg_candidates(data: SgHsData, hs6: string): SgHsLookup {
 export async function lookup_sg_hs(hs6: string, file = SG_HS_FILE): Promise<SgHsLookup> {
   let text: string;
   try {
-    text = await readFile(file, "utf8");
+    // 경로가 인자라서 Turbopack이 프로젝트 전체(private_data 포함)를 서버 출력에 추적한다. 실행 시점에만 읽으므로 추적에서 뺀다.
+    text = await readFile(/* turbopackIgnore: true */ file, "utf8");
   } catch {
     return { status: "unavailable", reason: "file_missing" };
   }

@@ -296,3 +296,4 @@ h2 .badge_confirmed, h2 .badge_pending, h3 .badge_confirmed, h3 .badge_pending, 
 .sg_hs_list strong { font-variant-numeric: tabular-nums; }
 .sg_hs_tag { padding: 0 .45rem; border-radius: 999px; background: var(--color_info_tint); color: var(--color_info); font-size: .75rem; font-weight: 700; }
 .sg_hs_source { margin-top: var(--space_3); font-size: var(--text_label); color: var(--color_muted); overflow-wrap: anywhere; }
+.sg_hs_source time { white-space: nowrap; }
