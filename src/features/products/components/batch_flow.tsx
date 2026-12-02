@@ -105,7 +105,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
-    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
+    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { if (it.hold[k] !== UNIT_HOLD && it.hold[k] !== SRC_HOLD) it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
     // 파일마다 제품 이름이 다르면(2개 이상) 어느 제품인지 고를 때까지 그 파일들의 값은 모두 체크하지 않는다
     const names = new Set(next.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key)).map((c) => String(c.value ?? '').replace(/\s+/g, '')) ?? []));
     if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, PENDING_HOLD])); } });
@@ -137,7 +137,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const picked_group = groups.findIndex((g) => g.idx.some((j) => { const k = name_key(items[j]); return !!k && items[j].picked.includes(k); }));
     const pick_group = (gi: number) => setItems((cur) => enforce_name(cur.map((it, j) => { const k = name_key(it); if (!k) return it; return groups[gi].idx.includes(j) ? { ...it, picked: [...new Set([...it.picked, k])] } : { ...it, picked: it.picked.filter((x) => x !== k) }; })));
     const need_product = groups.length >= 2 && picked_group < 0;
-    const conflicts = need_product ? [] : dups.filter((d) => d.differ && !/:name_ko$/.test(d.key));
+    const conflicts = need_product ? [] : dups.filter((d) => d.differ && !/:name_ko$/.test(d.key) && !shown.some((it) => it.hold[d.key] === UNIT_HOLD || it.hold[d.key] === SRC_HOLD));   // 단위가 바뀐 구성품의 영양값 · 출처는 충돌 화면에서 고르지 못하게 한다 (기준 선택으로만)
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     return (
       <div>
@@ -223,7 +223,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                                   const on = b === to && (!hint || b === hint);
                                   setItems((xs) => enforce_name(xs.map((x) => {
                                     if (!x.result) return x;
-                                    const keys = [...(x === it ? [c.key] : []), ...(x.hold[src] === SRC_HOLD ? [src] : [])];
+                                    const owner = it.hold[src] === SRC_HOLD ? it : xs.find((y) => y.hold[src] === SRC_HOLD);
+                                    const keys = [...(x === it ? [c.key] : []), ...(x === owner ? [src] : [])];
+                                    // 같은 칸이 다른 파일에도 있으면 한 파일 값만 쓴다 (고른 파일이 우선)
+                                    if (on && x !== it && x.picked.includes(c.key)) return { ...x, picked: x.picked.filter((k) => k !== c.key) };
                                     if (!keys.length) return x;
                                     const rest = x.picked.filter((k) => !keys.includes(k));
                                     return { ...x, picked: on ? [...rest, ...keys] : rest };
