@@ -234,6 +234,21 @@ export function validate(f: ProductForm): string[] {
   return e;
 }
 
+/** 단위(g · mL)를 바꾼 구성품에 기존 영양값이 있으면, 영양값을 다시 확인했다는 표시로 '영양성분 자료'(출처)를 새로 적게 한다.
+ *  화면 · 자료 업로드 어느 쪽으로 단위가 바뀌어도 서버에서 한 번 더 막는다 (리뷰 12/2) */
+export function unit_move_errors(f: ProductForm, before: ProductDetail | null): string[] {
+  if (!before) return [];
+  const e: string[] = [];
+  for (const c of f.comps) {
+    const old = before.components.find((x) => x.component.id === c.id);
+    if (!old || old.unit === c.unit) continue;
+    if (!Object.values(c.nutrition).some((x) => x.trim() !== '')) continue;
+    const src = c.nutrition_source.trim();
+    if (!src || src === (old.component.nutrition_source ?? '').trim()) e.push(`${c.name || '구성품'}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌어 영양값(100${old.unit}당)을 100${c.unit}당 값으로 다시 확인해야 해요. 영양값을 확인하고 영양성분 자료를 새로 적어 주세요.`);
+  }
+  return e;
+}
+
 /** prevBase: 저장 전 상태 비교용. 다른 제품에서 불러온 구성품까지 합친 것 (없으면 before) */
 export function to_rows(f: ProductForm, before: ProductDetail | null, today = new Date(), prev_base?: ProductDetail | null): SaveRows {
   const base = prev_base ?? before;
@@ -250,7 +265,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     nutrition_basis: c.unit === 'mL' ? '100mL' : '100g', unit_weight_g: c.unit === 'mL' ? num(c.unit_weight_g) : null,
     nutrition_source: txt(c.nutrition_source),
   }));
-  const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount), unit: c.unit, quantity: Number(c.quantity) || 1, sort_order: i + 1 }));
+  const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
   const ingredients = f.comps.flatMap((c) => parse_ingredients(c.ingredients, c.id, base?.ingredients.filter((i) => i.component_id === c.id) ?? []));
   const nutrition = f.comps.map((c) => ({ component_id: c.id, ...(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, num(c.nutrition[k])])) as unknown as Nutrition) }));
   const packaging: PackagingPart[] = f.packaging.filter((x) => x.part.trim()).map((x, i) => ({

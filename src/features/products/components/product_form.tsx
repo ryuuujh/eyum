@@ -10,7 +10,7 @@ import { new_comp, status_key, tracked_fields, type Answer, type CompForm, type 
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { save_product } from '@/features/products/save';
-import { apply_change } from '@/features/products/apply_changes';
+import { amount_first, apply_change } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/change';
 import { ReadMaterialsModal } from './read_flow';
 import { useFormDraft } from './use_form_draft';
@@ -193,7 +193,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   const fill = (changes: Change[], source: string) => {
     setF((x) => {
       const y: Form = structuredClone(x);
-      for (const c of changes) apply_change(y, c, `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
+      for (const c of amount_first(changes)) apply_change(y, c, `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
       return y;
     });
     setSources((s) => (s.includes(source) ? s : [...s, source]));

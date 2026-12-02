@@ -68,6 +68,9 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
   return null;
 }
 
+/** 구성품 양(단위 포함)을 먼저 적용해야 영양 기준 비교가 맞다 */
+export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:amount$/.test(b.key)) - Number(/:amount$/.test(a.key)));
+
 export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   const [entity, raw_id, field] = c.key.split(':') as ['product' | 'component', string, string];
   // 새 구성품이면 먼저 만들고, 상태 · 메모는 만든 구성품 id에 붙인다
@@ -83,6 +86,9 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   if (comp) {
     if (field.startsWith('nutrition.')) {
       const k = field.slice('nutrition.'.length) as keyof Nutrition;
+      // 자료에 "100mL당"처럼 기준이 적혀 있고 구성품 단위(g · mL)와 다르면 넣지 않는다 (12/2 리뷰: 25g 구성품에 100mL당 57kcal이 들어가던 문제)
+      const basis = `${v} ${c.evidence ?? ''}`.match(/100\s*(ml|g)\s*당?/i)?.[1];
+      if (basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== comp.unit) return;
       if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = nutrient_value(k, v);
       return;
     }

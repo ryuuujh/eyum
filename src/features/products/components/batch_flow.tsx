@@ -6,7 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
-import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD } from '@/features/products/holds';
+import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
@@ -19,6 +19,13 @@ const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
 };
 
+/** 같은 구성품의 '양' 값에서 이번에 바뀔 단위 (g | mL) */
+function new_unit(items: { result?: { changes: Change[] } }[], key: string): 'g' | 'mL' | null {
+  const id = key.split(':')[1];
+  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === `component:${id}:amount` && typeof c.value === 'string') { const u = c.value.match(/(g|mL)\b/)?.[1]; if (u) return u as 'g' | 'mL'; }
+  return null;
+}
+
 export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack }: {
   target: Target; files: File[]; applyLabel: (n: number) => string;
   onPicked: (changes: Change[], source: string) => Promise<void> | void; onFinish: () => void; onBack: () => void;
@@ -27,6 +34,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const [phase, setPhase] = useState<'review' | 'results'>('review');
   const [notice, setNotice] = useState<string[]>([]);
   const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
+  const [basis, setBasis] = useState<Record<string, 'g' | 'mL'>>({});
   const [open_set, setOpenSet] = useState<Record<number, boolean>>({});
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
@@ -190,13 +198,31 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                       <tbody>
                         {cs.map((c) => (
                           <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                            <td className={cx("px-3 py-2")}><input type="checkbox" checked={it.picked.includes(c.key)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
+                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={it.hold[c.key] === UNIT_HOLD} checked={it.picked.includes(c.key)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
                             <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                             <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                             <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                             <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
                               {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
-                              {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}</td>
+                              {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
+                              {it.hold[c.key] === UNIT_HOLD && (() => {
+                                const to = new_unit(items, c.key);
+                                const got = basis[`${i}|${c.key}`];
+                                const pick = (b: 'g' | 'mL') => {
+                                  setBasis((x) => ({ ...x, [`${i}|${c.key}`]: b }));
+                                  patch(i, { picked: b === to ? (it.picked.includes(c.key) ? it.picked : [...it.picked, c.key]) : it.picked.filter((k) => k !== c.key) });
+                                };
+                                return (
+                                  <span className={cx("mt-1 block rounded-md bg-amber-50 px-2 py-1 text-xs text-slate-700")}>
+                                    이 영양값은 자료에서 어느 기준인가요? 영양표를 보고 골라 주세요. 구성품은 지금 {to ?? '새 단위'} 기준이에요.
+                                    <span className={cx("mt-1 flex gap-3")}>
+                                      {(['g', 'mL'] as const).map((b) => <label key={b}><input type="radio" name={`basis-${i}-${c.key}`} checked={got === b} onChange={() => pick(b)} /> 100{b}당</label>)}
+                                    </span>
+                                    {got && got !== to && <span className={cx("mt-1 block text-red-700")}>구성품이 {to} 기준이라 100{got}당 값은 넣을 수 없어요. 구성품 단위나 영양표를 다시 확인해 주세요.</span>}
+                                    {got && got === to && <span className={cx("mt-1 block text-green-700")}>구성품 단위와 같아서 넣을 수 있어요.</span>}
+                                  </span>
+                                );
+                              })()}</td>
                             <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                           </tr>
                         ))}
