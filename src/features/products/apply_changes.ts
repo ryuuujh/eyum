@@ -99,7 +99,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       const before = comp.unit;
       if (a.unit) comp.unit = a.unit;
       // 단위가 바뀌면 기존 영양값(100g당 · 100mL당)이 그대로 남지 않게 영양 자료 출처를 비워 다시 확인하게 한다
-      if (comp.unit !== before && Object.values(comp.nutrition).some((x) => x !== '')) comp.nutrition_source = '';
+      if (comp.unit !== before && Object.values(comp.nutrition).some((x) => x !== '')) { comp.nutrition_source = ''; for (const k of Object.keys(comp.nutrition) as (keyof Nutrition)[]) comp.nutrition[k] = ''; }
       if (a.quantity) comp.quantity = a.quantity;
       return;
     }
