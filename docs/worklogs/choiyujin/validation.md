@@ -262,3 +262,21 @@
   - 수출신고서 "CI/PL에서 먼저 해결할 것"에 `cipl_blockers` 결과(부속물품 조회 실패·수출자 정보·입수·중량·단가) 표시
   - #14 저장본 엑셀: 시험용 저장본(스냅숏)을 브라우저에 넣고 이전 작업 → "저장본 엑셀" → `TEST-INV-MERGE_CI_PL.xlsx` 받음. CI·PL 시트에 저장본 값(송장번호, 수량 36, 금액 90, PARIS, FRANCE) 확인
 - 미검증: 화면에서 "저장"을 눌러 저장본을 만드는 흐름(로컬 제품 정보에 입수·박스 중량이 없고 부속물품 API 503이라 저장이 막힘), 불러온 문서 누락 품목이 수출신고서 탭에서 막히는지 화면 확인
+
+## 2026-12-02 / CI/PL 다른 양식 업로드 시 미리보기도 그 양식으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`. tsx로 가상 물류사 양식(제목 병합, Shipper·Invoice No.·Consignee·Port of Loading 라벨, No/Description/Quantity/Unit Price/Amount 품목 표 3줄, Total 줄)을 만들어 `scan_template` → `filled_workbook` → `sheet_views` 실행, Port of Loading 칸은 끈 상태로
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0. 수출자→A4, Invoice No.→E3, 수입자→A7, 품목 2줄(10·11행), 합계 금액 66·수량 36이 들어가고 채운 칸 표시(filled)됨. 끈 Port of Loading(E6)은 비어 있음. 제목 병합 colspan 5·굵게·가운데, 열 너비 5개 px로 변환됨
+- 미검증: 브라우저에서 업로드·탭 전환·칸 고르기·내려받기 화면 확인, 실제 물류사 양식, `npm run build`
+
+## 2026-12-02 / 업로드 양식에서 기본 양식으로 돌아가는 버튼
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / CI/PL PDF 오른쪽 테두리 잘림
+
+- 수행 방법: `doc_preview.tsx`의 PL·CI 미리보기를 가상 값으로 정적 HTML로 그리고(cipl.module.css + 앱 공통 `* { box-sizing: border-box }`), 헤드리스 Chrome `--print-to-pdf`로 A4 PDF를 만들어 이미지로 확인. 고치기 전·후 인쇄 규칙 비교
+- 관찰한 결과: 고치기 전 + border-box → PL 오른쪽 바깥 선이 잘림(사용자 화면과 같은 현상 재현). border-box가 없으면 잘리지 않음 → 앱 공통 box-sizing과 표 폭 100%가 겹쳐 생기는 문제. 고친 뒤 + border-box → 오른쪽 선이 보임
+- 미검증: 앱 화면에서 직접 PDF 저장 (사용자 확인 필요). 정적 HTML은 인쇄 전환 규칙(:global)을 빼고 같은 값을 바로 넣어 시험

@@ -267,8 +267,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData)
   return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.map((w) => w.name) };
 }
 
-/** 고른 칸만 채워 파일로 만든다 (양식의 서식·병합은 그대로). 원본을 매번 다시 읽어 두 번 채워지지 않게 */
-export async function fill_template(buf: ArrayBuffer, placements: Placement[]): Promise<ArrayBuffer> {
+/** 원본 양식을 새로 읽어 고른 칸만 채운 통합문서 (내려받기 · 미리보기가 같이 쓴다). 원본을 매번 다시 읽어 두 번 채워지지 않게 */
+export async function filled_workbook(buf: ArrayBuffer, placements: Placement[]) {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
@@ -281,5 +281,15 @@ export async function fill_template(buf: ArrayBuffer, placements: Placement[]): 
     else cell.value = p.value;
     if (typeof p.value === "string" && p.value.includes("\n")) cell.alignment = { ...(cell.alignment ?? {}), wrapText: true, vertical: cell.alignment?.vertical ?? "top" };
   }
+  return wb;
+}
+
+/** 고른 칸만 채워 파일로 만든다 (양식의 서식·병합은 그대로) */
+export async function fill_template(buf: ArrayBuffer, placements: Placement[]): Promise<ArrayBuffer> {
+  const wb = await filled_workbook(buf, placements);
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
+
+/** 칸 켜기·끄기를 다시 읽어도 유지하는 열쇠 (시트 + 칸 주소) */
+export const placement_key = (p: Pick<Placement, "sheet" | "target">) => `${p.sheet}!${p.target}`;
+export { text_of as cell_text };

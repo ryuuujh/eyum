@@ -16,7 +16,7 @@ import { load_source, type SourceData } from "../source";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
 import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
 import { BankFields } from "./bank_section";
-import { TemplateFillButton } from "./template_fill_panel";
+import { TemplatePreview, TemplateUploadButton, type Template } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
 import { TextArea, TextField } from "./fields";
 import { AccessoryCard, ProductTable } from "./item_tables";
@@ -43,6 +43,9 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const [ask, set_ask] = useState<Ask | null>(null);
   const [works_open, set_works_open] = useState(false);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | null>(null);
+  // 업로드한 다른 양식 (이 화면에만 들고 있음 · 새로고침하면 사라짐). tpl_on = 미리보기에서 그 양식 탭을 보는 중
+  const [tpl, set_tpl] = useState<Template | null>(null);
+  const [tpl_on, set_tpl_on] = useState(false);
   const [print_data, set_print_data] = useState<DocData | null>(null);   // 저장본(스냅숏) 인쇄 시 그 값, 아니면 지금 화면 값
   const [pdf_menu, set_pdf_menu] = useState(false);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -450,14 +453,17 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         <div className={s.row}>
           <div className={s.tabs} role="tablist">
             {(["CI", "PL"] as const).map((v) => (
-              <button key={v} type="button" role="tab" aria-selected={view === v} className={`${s.tab} ${view === v ? s.tab_on : ""}`}
-                onClick={() => set_store((p) => p && { ...p, view: v })}>{v === "CI" ? "Commercial Invoice" : "Packing List"}</button>
+              <button key={v} type="button" role="tab" aria-selected={!tpl_on && view === v} className={`${s.tab} ${!tpl_on && view === v ? s.tab_on : ""}`}
+                onClick={() => { set_tpl_on(false); set_store((p) => p && { ...p, view: v }); }}>{v === "CI" ? "Commercial Invoice" : "Packing List"}</button>
             ))}
+            {tpl && (
+              <button type="button" role="tab" aria-selected={tpl_on} className={`${s.tab} ${tpl_on ? s.tab_on : ""}`} title={tpl.file}
+                onClick={() => set_tpl_on(true)}>업로드 양식</button>
+            )}
           </div>
           <div className={s.spacer} />
-          <TemplateFillButton d={D} origin={doc.origin} disabled={blocked}
-            onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })}
-            onDone={(name) => set_store((prev) => prev && { ...prev, log: [log_entry(`다른 양식에 채우기: ${name}`), ...prev.log].slice(0, 60) })} />
+          <TemplateUploadButton onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })}
+            onPick={(t) => { set_tpl(t); set_tpl_on(true); }} />
           <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={blocked} onClick={() => void export_xlsx()}>엑셀 내보내기 (CI·PL 시트)</button>
           <div className={s.menu_wrap} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) set_pdf_menu(false); }}
             onKeyDown={(e) => { if (e.key === "Escape") set_pdf_menu(false); }}>
@@ -478,7 +484,16 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
           </div>
         )}
         <p className={s.muted} style={{ margin: "6px 0 0" }}>PDF 저장: 인쇄 창의 대상에서 &quot;PDF로 저장&quot;을 선택하세요.</p>
-        <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>
+        {/* 기본 양식으로 돌아가도 업로드 양식의 칸 고르기가 남도록 숨기기만 한다 */}
+        {tpl && (
+          <div hidden={!tpl_on}>
+            <TemplatePreview key={tpl.id} d={D} origin={doc.origin} tpl={tpl} blocked={blocked}
+              onClose={() => { set_tpl(null); set_tpl_on(false); }} onBack={() => set_tpl_on(false)}
+              onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })}
+              onDone={(name) => set_store((prev) => prev && { ...prev, log: [log_entry(`다른 양식에 채우기: ${name}`), ...prev.log].slice(0, 60) })} />
+          </div>
+        )}
+        {!(tpl && tpl_on) && <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>}
       </section>
 
       {/* 인쇄할 서류만 body 바로 아래에 붙이고, 인쇄할 때 나머지는 display:none (빈 쪽이 생기지 않게) */}

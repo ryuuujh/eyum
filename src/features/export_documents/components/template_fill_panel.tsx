@@ -1,41 +1,79 @@
 "use client";
-// "다른 양식에 채우기" 버튼 + 확인 창 — 시험 기능 (Claude, 12/01). 규칙은 template_fill.ts
-import { useState } from "react";
+// 다른 양식 업로드 → 미리보기 · 내려받기 — 시험 기능 (Claude, 12/01 · 12/02 미리보기)
+// 규칙은 template_fill.ts(칸 찾기 · 채우기), template_view.ts(화면 표로 바꾸기)
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Modal } from "@/components/ui/modal";
 import type { DocData } from "../calc";
-import { fill_template, fill_values, scan_template, type Placement, type Scan } from "../template_fill";
+import { fill_template, fill_values, filled_workbook, placement_key, scan_template, type Placement, type Scan } from "../template_fill";
+import { sheet_views, type SheetView } from "../template_view";
 import s from "../cipl.module.css";
 
 const MODE_LABEL: Record<Placement["mode"], string> = { right: "오른쪽 칸", below: "아래 칸", inline: "같은 칸 뒤" };
 const show = (v: string | number) => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : v.replace(/\n/g, " / "));
 
-type Props = { d: DocData; origin: string; disabled: boolean; onMessage: (title: string, text: string) => void; onDone: (file: string) => void };
+export type Template = { id: number; file: string; buf: ArrayBuffer };   // id: 같은 파일을 다시 올려도 새로 시작
 
-export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: Props) {
+/** [다른 양식 업로드] 버튼: .xlsx만 받아 원본 내용을 넘긴다 */
+export function TemplateUploadButton({ onPick, onMessage }: { onPick: (t: Template) => void; onMessage: (title: string, text: string) => void }) {
   const [busy, set_busy] = useState(false);
-  const [state, set_state] = useState<{ file: string; buf: ArrayBuffer; scan: Scan } | null>(null);
-
   async function pick(file: File) {
     const ext = (file.name.split(".").pop() ?? "").toLowerCase();
     if (ext !== "xlsx") { onMessage("지원하지 않는 파일 형식입니다.", "엑셀(.xlsx) 양식만 채울 수 있습니다. .xls는 .xlsx로 다시 저장한 후 업로드하세요."); return; }
     set_busy(true);
-    try {
-      const buf = await file.arrayBuffer();
-      const scan = await scan_template(buf.slice(0), fill_values(d, origin), d);
-      if (!scan.placements.length) { onMessage("채울 칸을 찾지 못했습니다.", "Invoice No., Consignee, Description 등 항목명이 있는 양식인지 확인하세요."); return; }
-      set_state({ file: file.name, buf, scan });
-    } catch (e) {
-      onMessage("양식을 읽지 못했습니다.", e instanceof Error ? e.message : String(e));
-    } finally {
-      set_busy(false);
-    }
+    try { onPick({ id: Date.now(), file: file.name, buf: await file.arrayBuffer() }); }
+    catch (e) { onMessage("양식을 읽지 못했습니다.", e instanceof Error ? e.message : String(e)); }
+    finally { set_busy(false); }
   }
+  return (
+    <label className={`${s.btn} ${s.btn_small}`} aria-disabled={busy} style={busy ? { opacity: .55, pointerEvents: "none" } : undefined}>
+      {busy ? "양식 읽는 중…" : "다른 양식 업로드"}
+      <input type="file" accept=".xlsx" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void pick(f); }} />
+    </label>
+  );
+}
+
+type PanelProps = {
+  d: DocData; origin: string; tpl: Template; blocked: boolean;
+  onClose: () => void; onBack: () => void; onMessage: (title: string, text: string) => void; onDone: (file: string) => void;
+};
+
+/** 미리보기 칸: 업로드한 양식에 지금 CI/PL 값을 채운 모습. CI/PL을 고치면 다시 채운다 */
+export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMessage, onDone }: PanelProps) {
+  const [off, set_off] = useState<string[]>([]);              // 담당자가 끈 칸 (시트!주소)
+  const [scan, set_scan] = useState<Scan | null>(null);
+  const [views, set_views] = useState<SheetView[] | null>(null);
+  const [sheet, set_sheet] = useState(0);
+  const [error, set_error] = useState("");
+  const [pick_open, set_pick_open] = useState(false);
+  const latest = useRef({ d, origin });
+  useEffect(() => { latest.current = { d, origin }; });   // 아래 채우기 effect보다 먼저 돈다 (선언 순서)
+  // DocData는 화면을 그릴 때마다 새로 만들어지므로, 실제 값이 바뀌었을 때만 다시 채운다
+  const sig = JSON.stringify([fill_values(d, origin), d.ci, d.pl]);
+  const off_sig = off.join("|");
+
+  useEffect(() => {
+    let stale = false;
+    (async () => {
+      try {
+        const { d: cur, origin: org } = latest.current;
+        const sc = await scan_template(tpl.buf.slice(0), fill_values(cur, org), cur);
+        const placements = sc.placements.map((p) => ({ ...p, on: !off.includes(placement_key(p)) }));
+        const wb = await filled_workbook(tpl.buf.slice(0), placements);
+        const v = sheet_views(wb, new Set(placements.filter((p) => p.on).map(placement_key)));
+        if (stale) return;
+        set_scan({ ...sc, placements }); set_views(v); set_error("");
+      } catch (e) {
+        if (!stale) set_error(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => { stale = true; };
+  }, [tpl, sig, off_sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function download() {
-    if (!state) return;
+    if (!scan) return;
     try {
-      const out = await fill_template(state.buf.slice(0), state.scan.placements);
-      const base = state.file.replace(/\.xlsx$/i, "");
+      const out = await fill_template(tpl.buf.slice(0), scan.placements);
+      const base = tpl.file.replace(/\.xlsx$/i, "");
       const name = `${(d.inv_no || "CIPL").replace(/[\\/:*?"<>|]/g, "_")}_${base}.xlsx`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -43,27 +81,66 @@ export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: P
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       onDone(name);
-      set_state(null);
     } catch (e) {
       onMessage("파일 생성에 실패했습니다.", e instanceof Error ? e.message : String(e));
     }
   }
 
-  const toggle = (id: string) => set_state((p) => p && { ...p, scan: { ...p.scan, placements: p.scan.placements.map((x) => (x.id === id ? { ...x, on: !x.on } : x)) } });
-  const fields = state?.scan.placements.filter((p) => p.key !== "item") ?? [];
-  const items = state?.scan.placements.filter((p) => p.key === "item") ?? [];
-  const count = state?.scan.placements.filter((p) => p.on).length ?? 0;
+  const toggle = (keys: string[], on: boolean) => set_off((prev) => (on ? prev.filter((k) => !keys.includes(k)) : [...new Set([...prev, ...keys])]));
+  if (error) return <div className={s.alert_fail} role="alert">양식을 읽지 못했습니다: {error} <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onClose}>양식 닫기</button></div>;
+  if (!scan || !views) return <p className={s.muted} role="status">양식에 CI/PL 값을 채우는 중…</p>;
+
+  const fields = scan.placements.filter((p) => p.key !== "item");
+  const items = scan.placements.filter((p) => p.key === "item");
+  const count = scan.placements.filter((p) => p.on).length;
+  const view = views[Math.min(sheet, views.length - 1)];
 
   return (
-    <>
-      <label className={`${s.btn} ${s.btn_small}`} aria-disabled={disabled || busy} style={disabled || busy ? { opacity: .55, pointerEvents: "none" } : undefined}>
-        {busy ? "양식 읽는 중…" : "다른 양식에 채우기"}
-        <input type="file" accept=".xlsx" hidden disabled={disabled || busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void pick(f); }} />
-      </label>
-      {state && (
-        <Modal title="양식 채우기 확인" wide onClose={() => set_state(null)}>
-          <p className={s.muted}>{state.file} · 시트 {state.scan.sheets.join(", ")} · 시험 기능: 결과 파일을 열어 칸 위치를 꼭 확인하세요.</p>
+    <div>
+      <div className={s.row} style={{ marginTop: 6 }}>
+        <span className={s.muted}>{tpl.file} · 채운 칸 {count}/{scan.placements.length} (노란 칸) · 시험 기능: 내려받은 파일에서 칸 위치를 꼭 확인하세요.</span>
+        <div className={s.spacer} />
+        <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onBack} title="올린 양식은 그대로 두고 혜윰 CI/PL 양식 미리보기로 돌아갑니다">기본 양식으로 보기</button>
+        <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_pick_open(true)}>채울 칸 고르기</button>
+        <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count}
+          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : undefined} onClick={() => void download()}>이 양식으로 내려받기</button>
+        <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onClose}>양식 닫기</button>
+      </div>
+      {!scan.placements.length && <div className={s.alert_fail} style={{ marginTop: 8 }}>채울 칸을 찾지 못했습니다. Invoice No., Consignee, Description 등 항목명이 있는 양식인지 확인하세요.</div>}
+      {scan.tables.map((t) => (t.items > t.capacity || t.notes.length > 0) && (
+        <div key={t.sheet} className={s.alert_fail} style={{ marginTop: 8, fontWeight: 400 }}>
+          {t.sheet} · 품목 빈 줄 {t.capacity}개 / 품목 {t.items}개{t.items > t.capacity && ` → ${t.items - t.capacity}개는 칸이 부족해 넣지 않습니다.`}
+          {t.notes.map((x, i) => <div key={i}>{x}</div>)}
+        </div>
+      ))}
 
+      {views.length > 1 && (
+        <div className={s.tabs} role="tablist" style={{ marginTop: 8 }}>
+          {views.map((v, i) => (
+            <button key={v.name} type="button" role="tab" aria-selected={view === v} className={`${s.tab} ${view === v ? s.tab_on : ""}`} onClick={() => set_sheet(i)}>{v.name}</button>
+          ))}
+        </div>
+      )}
+      <div className={s.doc_wrap}>
+        <table className={s.tpl} style={{ width: view.widths.reduce((a, b) => a + b, 0) }}>
+          <colgroup>{view.widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+          <tbody>
+            {view.rows.map((r, ri) => (
+              <tr key={ri} style={{ height: r.height }}>
+                {r.cells.map((c, ci) => c && (
+                  <td key={ci} colSpan={c.col_span} rowSpan={c.row_span} style={c.style as CSSProperties} className={c.filled ? s.tpl_filled : undefined}>{c.text}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {view.cut && <p className={s.muted}>시트가 커서 앞부분(300줄 · 40열)만 보여 줍니다. 내려받은 파일에는 전체가 있습니다.</p>}
+      <p className={s.muted}>미리보기에는 그림(로고) · 테마 색 · 조건부 서식이 보이지 않을 수 있습니다. 양식 파일은 이 브라우저 안에서만 읽습니다.</p>
+
+      {pick_open && (
+        <Modal title="채울 칸 고르기" wide onClose={() => set_pick_open(false)}>
+          <p className={s.muted}>{tpl.file} · 시트 {scan.sheets.join(", ")} · 체크를 바꾸면 미리보기에 바로 반영돼요.</p>
           <h3 style={{ fontSize: 14, margin: "12px 0 6px" }}>항목 {fields.length}개</h3>
           {fields.length ? (
             <div className={s.table_wrap}>
@@ -72,7 +149,7 @@ export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: P
                 <tbody>
                   {fields.map((p) => (
                     <tr key={p.id}>
-                      <td><input type="checkbox" checked={p.on} aria-label={`${p.name} 채우기`} onChange={() => toggle(p.id)} /></td>
+                      <td><input type="checkbox" checked={p.on} aria-label={`${p.name} 채우기`} onChange={(e) => toggle([placement_key(p)], e.target.checked)} /></td>
                       <td>{p.name}</td>
                       <td className={s.muted}>{p.sheet} · {p.label}</td>
                       <td>{p.target} <span className={s.muted}>({MODE_LABEL[p.mode]})</span></td>
@@ -85,7 +162,7 @@ export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: P
           ) : <p className={s.muted}>찾은 항목이 없습니다.</p>}
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>품목 표</h3>
-          {state.scan.tables.length ? state.scan.tables.map((t) => (
+          {scan.tables.length ? scan.tables.map((t) => (
             <div key={t.sheet} className={t.items > t.capacity || t.notes.length ? s.alert_fail : s.alert_good} style={{ marginBottom: 6, fontWeight: 400 }}>
               {t.sheet} · {t.header_row}행 머리글 ({t.columns.join(", ")}) · 빈 줄 {t.capacity}개 / 품목 {t.items}개
               {t.items > t.capacity && ` → ${t.items - t.capacity}개는 칸이 부족해 넣지 않습니다.`}
@@ -94,26 +171,24 @@ export function TemplateFillButton({ d, origin, disabled, onMessage, onDone }: P
           )) : <p className={s.muted}>품목 표를 찾지 못했습니다. Description·Quantity 등 머리글이 있는지 확인하세요.</p>}
           {items.length > 0 && (
             <label className={s.row} style={{ fontSize: 13, marginTop: 6 }}>
-              <input type="checkbox" checked={items.every((p) => p.on)}
-                onChange={(e) => { const on = e.target.checked; set_state((p) => p && { ...p, scan: { ...p.scan, placements: p.scan.placements.map((x) => (x.key === "item" ? { ...x, on } : x)) } }); }} />
+              <input type="checkbox" checked={items.every((p) => p.on)} onChange={(e) => toggle(items.map(placement_key), e.target.checked)} />
               품목·합계 {items.length}칸 채우기
             </label>
           )}
 
-          {(state.scan.missing.length > 0 || state.scan.empty_values.length > 0) && (
+          {(scan.missing.length > 0 || scan.empty_values.length > 0) && (
             <p className={s.muted} style={{ marginTop: 10 }}>
-              {state.scan.missing.length > 0 && <>양식에서 찾지 못한 항목: {state.scan.missing.join(", ")}<br /></>}
-              {state.scan.empty_values.length > 0 && <>값이 없어 비워 둔 항목: {state.scan.empty_values.join(", ")}</>}
+              {scan.missing.length > 0 && <>양식에서 찾지 못한 항목: {scan.missing.join(", ")}<br /></>}
+              {scan.empty_values.length > 0 && <>값이 없어 비워 둔 항목: {scan.empty_values.join(", ")}</>}
             </p>
           )}
-
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>양식 파일은 이 브라우저 안에서만 읽습니다.</span>
-            <button type="button" className={s.btn} onClick={() => set_state(null)}>취소</button>
-            <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!count} onClick={() => void download()}>{count}칸 채워 내려받기</button>
+            <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => set_pick_open(false)}>닫기</button>
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
+
