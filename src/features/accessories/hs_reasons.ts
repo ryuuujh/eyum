@@ -86,3 +86,11 @@ export function evidence_links(hs6: string, hsk10: string | null) {
 
 export const MATERIALS = ['종이', '플라스틱', '면 · 천', '금속', '아크릴', '나무', '유리', '고무 · 실리콘'];
 export const PURPOSES = ['광고 · 홍보', '포장 · 운반', '판촉 선물', '사용 설명', '진열', '장식'];
+/** 용도 묶음 (PR #12 리뷰 3번): "식기용" · "식기용 (매장·집에서 씀)" · "식탁용품"을 같은 용도로 본다.
+ *  엔진(hs_engine_cli.py use_class) · DB(accessory_use_class)와 같은 규칙 */
+export function use_class(v?: string | null): string {
+  const t = (v ?? '').trim();
+  if (!t) return '';
+  const rules: [string, RegExp][] = [['식기용', /식기|식탁|매장|다시\s*쓰|머그/], ['포장용', /포장|운반|테이크아웃|담아/], ['봉인용', /봉인|가장자리/], ['표시용', /표시|점착/]];
+  return rules.find(([, rx]) => rx.test(t))?.[0] ?? t.replace(/\s+/g, '').toLowerCase();
+}
