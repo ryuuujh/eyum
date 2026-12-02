@@ -19,11 +19,11 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
   return <span className={styles.official_tag}>{label}</span>;
 }
 
-// 3단계: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
+// ③ 체크리스트 영역: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
 export function ChecklistResult({ country, product, answers, texts, filter, set_filter, edit, restart, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
-  edit: () => void; restart: () => void; children: ReactNode;
+  edit?: () => void; restart: () => void; children: ReactNode;
 }) {
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
@@ -64,7 +64,7 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
           </details>
           <div className={`${styles.actions} ${result.basis_actions}`}>
-            <button type="button" onClick={edit}>2차 답변 다시 보기</button>
+            {edit && <button type="button" onClick={edit}>제품 특성 답변 보기</button>}
             <button type="button" onClick={restart}>새 검토 시작</button>
           </div>
         </aside>

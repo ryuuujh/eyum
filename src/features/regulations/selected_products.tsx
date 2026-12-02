@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview } from "./regulation_review";
 import { useSelectedScreening, type ProductDetailState } from "./use_selected_screening";
@@ -11,20 +12,25 @@ import styles from "./regulations.module.css";
 type ProductOption = { code: string; name_ko: string };
 type ListState = { status: "loading" } | { status: "failed" } | { status: "ready"; products: ProductOption[] };
 
+// 제품 탭에 붙이는 짧은 상태. 조회 중·실패와 HS 미등록·확인 필요를 구분한다.
 function hs_summary(detail: ProductDetailState, country: Country, sg_view: SgHsView) {
-  if (detail.status === "loading") return "제품 정보 조회 중";
-  if (detail.status === "failed") return "제품 정보 조회 실패";
+  if (detail.status === "loading") return "조회 중";
+  if (detail.status === "failed") return "정보 조회 실패";
   const { hs, hs6 } = detail.product;
-  const record = hs.kind === "registered" ? `HS ${hs.value} · ${hs.status_label}` : "HS 미등록";
-  const result = country.code === "sg" ? sg_view.title : hs6 ? "현지 세부 분류 확인 필요" : "조회 대기";
-  return `${record} · ${result}`;
+  if (hs.kind !== "registered") return "HS 미등록";
+  if (!hs6) return `HS ${hs.value} · ${hs.status_label}`;
+  return `HS ${hs6} · ${country.code === "sg" ? sg_view.title : "세부 분류 확인"}`;
 }
 
+// 가로 제품 탭으로 제품을 바꾸고, 아래로 스크롤하며 그 제품의 HS → 제품 특성 → 체크리스트를 본다.
 function ScreeningList({ products, country }: { products: ProductOption[]; country?: Country }) {
   const [opened_code, set_opened_code] = useState(products[0].code);
   const active = products.find((item) => item.code === opened_code) ?? products[0];
   const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
   const active_detail = detail_for(active.code);
+  const bar_ref = useRef<HTMLDivElement>(null);
+  const review_ref = useRef<HTMLDivElement>(null);
+  const tab_refs = useRef(new Map<string, HTMLButtonElement>());
   const name_counts = new Map<string, number>();
   const rows = products.map((item) => {
     name_counts.set(item.name_ko, (name_counts.get(item.name_ko) ?? 0) + 1);
@@ -33,32 +39,70 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
     return { item, detail, hs6, sg_view: sg_view_for(hs6) };
   });
 
+  // 상단에 고정된 제품 탭 높이를 본문의 이동 여백(scroll-margin)으로 쓴다.
+  useEffect(() => {
+    const bar = bar_ref.current;
+    const workspace = bar?.parentElement;
+    if (!bar || !workspace) return;
+    const observer = new ResizeObserver(() => workspace.style.setProperty("--reg_bar_height", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
+  // 아래로 내려 본 상태에서 제품을 바꾸거나 새 검토를 시작하면 그 제품의 HS 영역부터 보여준다.
+  function show_start() {
+    const review = review_ref.current;
+    const bar = bar_ref.current;
+    if (review && bar && review.getBoundingClientRect().top < bar.getBoundingClientRect().bottom) {
+      review.scrollIntoView({ block: "start" });
+    }
+  }
+
+  function open(code: string) {
+    if (code === active.code) return;
+    set_opened_code(code);
+    requestAnimationFrame(show_start);
+  }
+
+  // 탭 목록의 방향키 이동(왼쪽·오른쪽·Home·End). 고른 탭은 탭 줄 안에서 보이도록 옮긴다.
+  function on_key(event: React.KeyboardEvent, index: number) {
+    const last = products.length - 1;
+    const next = { ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const code = products[next].code;
+    open(code);
+    tab_refs.current.get(code)?.focus();
+  }
+
+  useEffect(() => {
+    const tab = tab_refs.current.get(active.code);
+    const list = tab?.parentElement;
+    if (!tab || !list) return;
+    if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft;
+    else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
+  }, [active.code]);
+
   return <>
-    <section className={styles.selection} aria-label="검토 대상 제품">
-      <div className={styles.selection_head}>
-        <h2>검토 대상 <span>{products.length}개</span></h2>
-        <Link href={workspace_href("/products", country)}>제품 선택 변경</Link>
-      </div>
-      <ul className={styles.selection_list}>
-        {rows.map(({ item, detail, sg_view }) => {
+    <div ref={bar_ref} className={styles.product_bar}>
+      <div role="tablist" aria-label={`검토할 제품 ${products.length}개`} className={styles.product_tabs}>
+        {rows.map(({ item, detail, sg_view }, index) => {
           const current = item.code === active.code;
           const same_name = name_counts.get(item.name_ko)! > 1;
-          const summary = <>
+          return <button key={item.code} type="button" role="tab" id={`product_tab_${index}`}
+            ref={(node) => { if (node) tab_refs.current.set(item.code, node); else tab_refs.current.delete(item.code); }}
+            aria-selected={current} aria-controls={country ? "product_regulation_review" : undefined} tabIndex={current ? 0 : -1}
+            className={styles.product_tab} data-status={detail.status} title={item.name_ko}
+            onClick={() => open(item.code)} onKeyDown={(event) => on_key(event, index)}>
             <strong>{item.name_ko}{same_name && <small> · {item.code}</small>}</strong>
-            {country && <span className={styles.selection_status}>{hs_summary(detail, country, sg_view)}</span>}
-          </>;
-          return <li key={item.code}>
-            {!country || products.length === 1 ? <div className={styles.selection_row}>{summary}</div> :
-              <button type="button" className={styles.selection_row} aria-pressed={current}
-                aria-controls="product_regulation_review" onClick={() => set_opened_code(item.code)}>
-                {summary}<span className={styles.selection_action}>{current ? "검토 중" : "검토 열기"}</span>
-              </button>}
-          </li>;
+            {country && <span>{hs_summary(detail, country, sg_view)}</span>}
+          </button>;
         })}
-      </ul>
-    </section>
-    {country ? <div id="product_regulation_review" className={styles.product_review} role="region" aria-label={`${active.name_ko} 규제 검토`}>
-      {products.length > 1 && <h2 className={styles.review_name}>{active.name_ko}</h2>}
+      </div>
+      <Link className={styles.change_link} href={workspace_href("/products", country)}>제품 선택 변경</Link>
+    </div>
+    {country ? <div ref={review_ref} id="product_regulation_review" className={styles.product_review} role="tabpanel"
+      aria-labelledby={`product_tab_${products.indexOf(active)}`}>
       {active_detail.status === "loading" && <p role="status" className={styles.message}>제품 정보를 불러오는 중입니다.</p>}
       {active_detail.status === "failed" && <div role="alert" className={styles.message}>
         <h3>{active.name_ko} 정보를 불러오지 못했습니다</h3>
@@ -66,7 +110,8 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
       </div>}
       {rows.map(({ item, detail, sg_view, hs6 }) => detail.status === "ready" &&
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
-          reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }} />)}
+          reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
+          show_start={() => requestAnimationFrame(show_start)} />)}
     </div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>
