@@ -268,3 +268,37 @@
 - 수행 방법: `npm run dev` 상태에서 페이지 HTML을 받아 `page_heading` 박스 개수 확인
 - 관찰한 결과: `/export_declaration?country=sg` 0개(제거됨), `/labels` 1개(다른 탭 유지)
 - 미검증: 브라우저 화면 눈으로 확인, typecheck·lint·build
+
+## 2026-12-02 / 수출신고서 칸 배치를 유니패스처럼 두 칸씩, 공통사항1에 인도조건 추가
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration src/app/export_declaration`
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 화면 확인. Playwright 브라우저가 다른 작업에 쓰이고 있어(주소가 저절로 바뀜) 중단함. 그 브라우저의 CI/PL 저장값(`eyum_export_documents_v1`)에 시험값(싱가포르·박스 2·T/T·FOB BUSAN)을 덮어씀. `npm run build` 미실행
+
+## 2026-12-02 / 공통사항2에서 인도조건 빼고 유니패스 공통사항2 배치로 정리
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 화면 확인, `npm run build`
+
+## 2026-12-02 / 수출신고서 칸 이름 열 폭 줄이기
+
+- 미검증: CSS 폭 값만 바꿈. 브라우저 화면 확인 안 함
+
+## 2026-12-02 / 신고인 상호·대표자성명을 한 칸으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / 제조자 구역을 유니패스처럼 3칸 + 2칸으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / 란사항을 유니패스 배치로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`, tsx로 `lane_fields`에 가상 란(HS 1904901000, 품목 1개, KOREA)을 넣어 칸 순서 출력
+- 관찰한 결과: 통과·오류 0. 두 구역 칸 순서가 유니패스 화면과 같고 값(HS·FOOD·품명·순중량 10.50·포장 2·송장·KR·Attach N)이 기존과 같음
+- 미검증: 브라우저 화면 확인

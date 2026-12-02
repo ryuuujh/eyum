@@ -1,7 +1,7 @@
 "use client";
 // 수출신고서 작성 안내 화면 (Claude, 12/01). UNI-PASS 수출신고서 칸 순서대로 무엇을 넣을지 보여 준다.
 // CI/PL 탭의 저장값(브라우저)과 제품 관리 통로를 읽기만 하고, CI/PL 값을 바꾸지 않는다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { accessory_lines, cipl_blockers, product_lines } from "@/features/export_documents/calc";
 import { load_source, type SourceData } from "@/features/export_documents/source";
@@ -183,25 +183,43 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
       case "fix": return <><span className={s.gap}>CI/PL 보완 필요: {c.text}</span>{c.value && <span className={s.why}>CI/PL 입력값: {c.value}</span>}</>;
     }
   };
-  const field_table = (fields: Field[], key: string) => (
-    <table className={s.uf}>
-      <tbody>
-        {fields.map((f, i) => (
-          <tr key={i}>
-            <th scope="row">
-              {f.req && <i aria-label="필수">*</i>}
-              {f.help ? <span className={s.hint} title={f.help}>{f.label}</span> : f.label}
-            </th>
-            <td>{render_cell(f.cell, `${key}-${i}`)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+  // 유니패스처럼 한 줄에 [칸 이름 | 값] 두 쌍. full 칸은 새 줄에서 시작해 한 줄을 다 쓴다 (좁은 화면에서는 한 쌍씩)
+  const field_table = (fields: Field[], key: string, row_sizes?: number[]) => {
+    if (!row_sizes?.length) return field_grid(fields, key, 0);
+    // 줄마다 칸 수가 다른 구역 (예: 제조자 3칸 + 2칸)
+    let at = 0;
+    return (
+      <div className={s.rows}>
+        {row_sizes.map((n, r) => {
+          const start = at; at += n;
+          return field_grid(fields.slice(start, start + n), `${key}-r${r}`, n, start);
+        })}
+      </div>
+    );
+  };
+  const field_grid = (fields: Field[], key: string, cols: number, offset = 0) => (
+    <dl key={key} className={cols ? `${s.grid} ${s.grid_n}` : s.grid} style={cols ? ({ "--cols": cols } as CSSProperties) : undefined}>
+      {fields.map((f, n) => { const i = n + offset; return (
+        <div key={i} className={`${s.field} ${f.full ? s.full : ""}`}>
+          <dt>
+            {f.req && <i aria-label="필수">*</i>}
+            {f.help ? <span className={s.hint} title={f.help}>{f.label}</span> : f.label}
+          </dt>
+          <dd>
+            {f.more?.length ? (
+              <div className={s.multi}>
+                {[f.cell, ...f.more].map((c, j) => <div key={j}>{render_cell(c, `${key}-${i}-${j}`)}</div>)}
+              </div>
+            ) : render_cell(f.cell, `${key}-${i}`)}
+          </dd>
+        </div>
+      ); })}
+    </dl>
   );
   const sections = (list: Section[], key: string) => list.map((sec, i) => (
     <div key={i}>
       {sec.title && <h3 className={s.ufh}>{sec.title}</h3>}
-      {field_table(sec.fields, `${key}-${i}`)}
+      {field_table(sec.fields, `${key}-${i}`, sec.row_sizes)}
     </div>
   ));
 
@@ -253,7 +271,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
 
           {tab === "lan" && (!lane ? <p className={s.desc}>란으로 나눌 품목이 없어요.</p> : (
             <>
-              {field_table(lane_fields(lane, lane_no + 1, decl.lanes.length, doc, cipl_blocked), `lan-${lane_no}`)}
+              {sections(lane_fields(lane, lane_no + 1, decl.lanes.length, doc, cipl_blocked), `lan-${lane_no}`)}
               <div className={s.subtabs} role="tablist">
                 {LANE_SUBS.map(([k, label]) => (
                   <button key={k} type="button" role="tab" aria-selected={ui.lane_sub === k} className={ui.lane_sub === k ? s.subtab_on : ""} onClick={() => set({ lane_sub: k })}>{label}</button>
@@ -264,7 +282,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
               ) : (
                 <>
                   <table className={`${s.uf} ${s.spec}`}>
-                    <thead><tr><th>NO</th><th><i>*</i>모델규격내용</th><th>성분</th><th>수량</th><th>수량단위</th><th><i>*</i>단가</th><th><i>*</i>금액</th></tr></thead>
+                    <thead><tr><th>NO</th><th><i>*</i>모델규격내용</th><th>성분</th><th>수량</th><th>수량단위</th><th><i>*</i>단가</th><th><i>*</i>금액</th><th>제품번호</th></tr></thead>
                     <tbody>
                       {lane.rows.map((r, j) => (
                         <tr key={j}>
@@ -275,6 +293,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
                           <td className={s.c}>{copy_value(r.unit, `m-${lane_no}-${j}-u`)}</td>
                           <td className={s.r}>{copy_value(price_text(r.price), `m-${lane_no}-${j}-p`)}</td>
                           <td className={s.r}>{copy_value(r.amt.toFixed(2), `m-${lane_no}-${j}-a`)}</td>
+                          <td className={s.c}><span className={s.skip}>비워둠</span></td>
                         </tr>
                       ))}
                     </tbody>
