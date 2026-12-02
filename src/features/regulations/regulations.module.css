@@ -38,46 +38,39 @@
 .context_item { min-width: 0; max-width: 100%; gap: 7px; }
 .context_item > span { color: var(--reg_muted); font-size: .76rem; font-weight: 540; }
 .context_item strong { font-size: .81rem; font-weight: 610; }
-/* 가로 제품 탭. 본문을 내려도 상단에 붙어 현재 제품을 보여주고, 제품이 많으면 탭 줄만 좌우로 움직인다. */
-.product_bar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: stretch;
-  gap: 4px 14px;
-  min-width: 0;
-  margin-inline: -4px;
-  padding: 6px 4px 0;
-  background: var(--color_background);
-  border-bottom: 1px solid #cbd7d8;
-}
+.header_side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 18px; min-width: 0; }
+.change_link { flex: none; padding: 4px 2px; color: var(--reg_green); font-size: .8rem; font-weight: 620; white-space: nowrap; }
+
+/* 가로 제품 탭. 예전 단계 탭처럼 줄 전체를 제품 수만큼 같은 너비로 나눈다.
+   제품이 많아 한 탭이 최소 너비(--tab_min)보다 좁아질 때만 탭 줄 안에서 좌우로 스크롤한다. */
+.product_bar { --tab_min: 10rem; min-width: 0; }
 .product_tabs {
   position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--tab_min), 1fr);
   gap: 2px;
+  min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
 .product_tab {
   display: grid;
-  flex: none;
   align-content: center;
+  justify-items: center;
   gap: 1px;
-  max-width: 17rem;
-  min-height: 50px;
-  padding: 6px 14px 7px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 12px 8px;
   border: 0;
   border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--reg_muted);
-  text-align: start;
+  text-align: center;
   cursor: pointer;
 }
-.product_tab strong, .product_tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.product_tab strong, .product_tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .product_tab strong { font-size: .87rem; font-weight: 640; }
 .product_tab small { font-weight: 500; }
 .product_tab span { font-size: .74rem; font-weight: 520; }
@@ -89,11 +82,24 @@
 }
 .product_tab[aria-selected="true"] strong { color: var(--reg_ink); font-weight: 720; }
 .product_tab[aria-selected="true"] span { color: var(--reg_green); }
-.change_link { flex: none; align-self: center; padding: 4px 2px; color: var(--reg_green); font-size: .8rem; font-weight: 620; white-space: nowrap; }
-.product_review { display: grid; min-width: 0; gap: 22px; }
 
-/* 한 제품의 세 영역(HS 코드 → 제품 특성 → 체크리스트)을 세로로 잇는다. */
-.workspace :is(.product_review, .review_section, .question_block)[id] { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
+/* 검토 박스. 제품 탭 바로 아래에서 남은 화면 높이(selected_products.tsx에서 계산)를 쓰고,
+   ① HS 코드 → ② 제품 특성 → ③ 체크리스트가 이 박스 하나의 세로 스크롤을 공유한다. */
+.product_review {
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 16px 16px 20px;
+  background: #f6f8f8;
+  border: 1px solid #cbd7d8;
+  border-radius: 0 0 11px 11px;
+}
+.product_bar + .product_review { margin-top: -13px; }
+.workspace :is(.review_section, .question_block)[id] { scroll-margin-top: 12px; }
 .review_section { display: grid; min-width: 0; gap: 10px; }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
@@ -263,7 +269,7 @@
 .sg_hs_title { color: var(--reg_ink); font-size: .93rem; font-weight: 700; }
 .sg_hs_title[data-kind="list"] { color: var(--reg_green); }
 .sg_hs_title[data-kind="unavailable"], .sg_hs_title[data-kind="request_failed"] { color: #795614; }
-.sg_hs_list { display: grid; gap: 7px; margin: 9px 0 0; padding: 0; list-style: none; max-height: 24rem; overflow-y: auto; }
+.sg_hs_list { display: grid; gap: 7px; margin: 9px 0 0; padding: 0; list-style: none; }
 .sg_hs_list li {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
@@ -300,9 +306,13 @@
 @container (max-width: 550px) {
   .header { align-items: flex-start; flex-direction: column; gap: 6px; }
   .header h1 { font-size: 1.25rem; }
-  .product_bar { gap: 4px 8px; }
-  .product_tab { max-width: 13.5rem; min-height: 48px; padding: 6px 11px 7px; }
+  .header_side { width: 100%; justify-content: space-between; }
   .change_link { font-size: .76rem; }
+  /* 390px 폭에서 제품 3개까지는 한 줄에 같은 너비로 들어간다. 제품명은 두 줄까지 줄바꿈한다. */
+  .product_bar { --tab_min: 7.25rem; }
+  .product_tab { min-height: 52px; padding: 6px 6px 8px; }
+  .product_tab strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; font-size: .82rem; overflow-wrap: anywhere; }
+  .product_review { padding: 10px 10px 16px; gap: 18px; }
   .card, .message { padding: 15px; }
   .card :where(h2), .card .card_title, .message h3 { font-size: 1.055rem; }
   .section_head p { flex-basis: 100%; }
