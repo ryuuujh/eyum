@@ -20,7 +20,7 @@
   gap: 13px;
 }
 
-.header, .context, .context_item {
+.header, .context_item {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -35,23 +35,50 @@
   font-weight: 730;
 }
 
-.context { min-width: 0; gap: 7px 15px; }
 .context_item { min-width: 0; max-width: 100%; gap: 7px; }
 .context_item > span { color: var(--reg_muted); font-size: .76rem; font-weight: 540; }
 .context_item strong { font-size: .81rem; font-weight: 610; }
-.context_item select {
-  max-width: 100%;
+.selection {
   min-width: 0;
-  min-height: 32px;
-  padding: 3px 7px;
-  border: 1px solid #cdd8da;
-  border-radius: 6px;
+  border: 1px solid var(--reg_line);
+  border-radius: 11px;
   background: white;
-  color: var(--reg_ink);
-  font-size: .81rem;
-  font-weight: 630;
+}
+.selection_head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 16px;
+}
+.selection_head h2, .review_name { margin: 0; font-size: 1rem; font-weight: 700; }
+.selection_head h2 span { margin-left: 3px; color: var(--reg_green); }
+.selection_head a { color: var(--reg_green); font-size: .8rem; }
+.selection_list { list-style: none; padding: 0; margin: 0; }
+.selection_list li { border-top: 1px solid var(--reg_line); }
+.selection_row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 6px 14px;
+  align-items: baseline;
+  width: 100%;
+  padding: 11px 16px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.selection_list li:last-child .selection_row { border-radius: 0 0 10px 10px; }
+button.selection_row {
   cursor: pointer;
 }
+.selection_row[aria-pressed="true"] { box-shadow: inset 3px 0 var(--reg_green); background: #edf5f0; }
+.selection_row strong { font-size: .87rem; }
+.selection_status, .selection_row small { font-size: .8rem; color: var(--reg_muted); }
+.selection_action { color: var(--reg_green); font-size: .79rem; font-weight: 650; }
+.product_review { display: grid; min-width: 0; gap: 13px; }
+.review_name { overflow-wrap: anywhere; }
 
 .card, .message {
   min-width: 0;
@@ -235,6 +262,7 @@
 .text_input small { color: var(--reg_muted); font-size: .76rem; }
 
 @media (hover: hover) {
+  .selection_row[aria-pressed="false"]:hover { background: var(--reg_soft); }
   .steps button:not([aria-current="step"]):hover, .options label:not(:has(input:checked)):hover { background: #f0f5f2; }
   .actions :is(button:not(:disabled), a):hover { background: #f1f5f7; }
   .actions button.primary:not(:disabled):hover { background: #114735; }
@@ -247,8 +275,9 @@
 @container (max-width: 550px) {
   .header { align-items: flex-start; flex-direction: column; gap: 6px; }
   .header h1 { font-size: 1.25rem; }
-  .context { gap: 4px 12px; }
-  .context_item select { min-height: 36px; }
+  .selection_row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding: 9px 13px; }
+  .selection_status { grid-column: 1; }
+  .selection_action { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
   .card, .message { padding: 15px; }
   .card :where(h2), .message h3 { font-size: 1.055rem; }
   .steps button { gap: 5px; min-height: 44px; padding: 6px 2px; }

@@ -5,29 +5,29 @@ import { useEffect, useRef, useState } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { classification_sources } from "./checklist";
-import { ChecklistResult, DemoTag } from "./checklist_result";
+import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter } from "./checklist_result";
 import { hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, read_product, steam_answer, steam_label, steam_question_needed,
+  animal_finding, classification, field_note, steam_answer, steam_label, steam_question_needed,
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
 import {
   is_sfa_question, meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding, sfa_meat_fat_source, sfa_why,
 } from "./sfa_meat_fat";
-import { OfficialTag } from "./checklist_result";
 import {
   eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
 } from "./eu_composite";
+
+import { SgHsCandidates } from "./sg_hs_candidates";
+import type { SgHsView } from "./sg_hs_view";
+import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
+import styles from "./regulations.module.css";
 
 function fr_why_for(id: string) {
   const kind = fr_question_kind(id);
   return kind === "eu_entry" ? fr_why.entry : fr_why[kind as keyof typeof fr_why] ?? fr_why.processed;
 }
-import { SgHsCandidates } from "./sg_hs_candidates";
-import { useProductDetail } from "./use_product_detail";
-import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
-import styles from "./regulations.module.css";
 
 // 규제 탭 3단계 검토 화면. 미팅 데모의 ‘HS 코드 → 제품 특성 → 체크리스트’ 순서를 따른다.
 type Stage = "hs" | "traits" | "result";
@@ -85,28 +85,26 @@ function Candidates({ reply }: { reply?: Answer }) {
   })}</ul>;
 }
 
-export function RegulationReview({ country, product_code, restart }: {
-  country: Country; product_code: string; restart: () => void;
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs }: {
+  country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
 }) {
-  const { detail, retry } = useProductDetail(product_code);
-  if (!detail) return <p role="status" className={styles.message}>제품 정보를 불러오는 중입니다.</p>;
-  if (detail.status === "failed") {
-    return <div role="alert" className={styles.message}>
-      <h3>제품 정보를 불러오지 못했습니다</h3>
-      <div className={styles.actions}><button type="button" onClick={retry}>다시 시도</button></div>
-    </div>;
-  }
-  return <ReviewStages country={country} product={read_product(detail.product)} restart={restart} />;
-}
-
-function ReviewStages({ country, product, restart }: { country: Country; product: ReviewProduct; restart: () => void }) {
   const [stage, set_stage] = useState<Stage>("hs");
   const [index, set_index] = useState(0);
+  const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
   const [input, set_input] = useState<ReviewInput>(empty_input);
   const { answers, texts } = input;
   const stage_ref = useRef<HTMLDivElement>(null);
   const last_position = useRef("hs/0");
+
+  useEffect(() => {
+    const position = `${stage}/${index}`;
+    if (active && last_position.current !== position) stage_ref.current?.focus();
+    last_position.current = position;
+  }, [active, stage, index]);
+
+  // 제품 코드별로 위 상태를 유지하며 현재 열어 둔 제품만 화면에 그린다.
+  if (!active) return null;
   // 국가별 질문. 싱가포르는 동물성 원료가 있는 구성품에 SFA 육류·동물성 유지 질문을 더한다.
   const questions = review_questions(product, country.code, answers);
   // 국가를 바꿔 질문 수가 줄면 마지막 질문에 머문다.
@@ -125,15 +123,16 @@ function ReviewStages({ country, product, restart }: { country: Country; product
     : product.hs.kind === "registered" ? "HS 코드가 확인되지 않아 품목코드 조회를 보류했어요"
     : "HS 미등록으로 품목코드 조회를 보류했어요";
 
-  useEffect(() => {
-    const position = `${stage}/${index}`;
-    if (last_position.current !== position) stage_ref.current?.focus();
-    last_position.current = position;
-  }, [stage, index]);
-
   function go(next: Stage) {
+    if (next !== stage) set_filter(null);
     set_index(0);
     set_stage(next);
+  }
+
+  function restart() {
+    set_input(empty_input);
+    go("hs");
+    reload_detail();
   }
 
   return <>
@@ -157,7 +156,7 @@ function ReviewStages({ country, product, restart }: { country: Country; product
             <Hs6Status hs6={product.hs} />
           </div>
           <aside className={styles.aside}>
-            {country.code === "sg" && <SgHsCandidates hs6={product.hs6} />}
+            {country.code === "sg" && <SgHsCandidates view={sg_view} retry={retry_hs} />}
             {product.process_example ? <>
               <h3>{country.name} · 가공 상태별 후보 <DemoTag /></h3>
               <Candidates reply={steam} />
@@ -249,6 +248,7 @@ function ReviewStages({ country, product, restart }: { country: Country; product
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </section>}
       {stage === "result" && <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
+        filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
         edit={() => go("traits")} restart={restart}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>}

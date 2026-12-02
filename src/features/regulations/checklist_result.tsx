@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
 import { build_checklist, classification_sources } from "./checklist";
 import { hs6_state_label } from "./hs6";
@@ -9,6 +9,7 @@ import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
 
 const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
+export type ChecklistFilter = Applicability | "전체";
 
 export function DemoTag() {
   return <span className={styles.demo_tag}>시연 예시</span>;
@@ -19,11 +20,11 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 }
 
 // 3단계: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
-export function ChecklistResult({ country, product, answers, texts, edit, restart, children }: {
+export function ChecklistResult({ country, product, answers, texts, filter, set_filter, edit, restart, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
+  filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
   edit: () => void; restart: () => void; children: ReactNode;
 }) {
-  const [filter, set_filter] = useState<Applicability | "전체">("전체");
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
   const code = classification(product, steam_answer(product, answers));
