@@ -17,6 +17,8 @@ export type HsHit = { hs6: string; hsk10: string | null; label: string; source: 
   why?: string[]; item_cases?: ItemCases[]; item_word?: string | null;
   /** 엔진의 결정 질문 (후보 공통) */
   question?: EngineAsk | null;
+  /** 관세사 확인 권장 이유 (엔진이 자료가 갈린다고 본 품목) */
+  broker?: { reason: string } | null;
   /** 혜윰 확정 목록 줄 (source 'hyeyum_library') */
   library?: LibraryLine };
 

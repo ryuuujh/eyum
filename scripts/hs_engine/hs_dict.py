@@ -22,6 +22,11 @@ CLASSIFICATION_QUESTIONS = {
 }
 
 NOUNS = {
+ # 12/1 시식·포장 소모품 (채채 요청: 23종 밖이지만 같이 보낼 가능성 높은 것)
+ "위생모":("headwear",["모자"]), "위생캡":("headwear",["모자"]), "일회용 모자":("headwear",["모자"]), "모자":("headwear",["모자"]),
+ "캡모자":("headwear",["모자"]), "야구모자":("headwear",["모자"]), "비니":("headwear",["모자"]), "두건":("headwear",["모자"]),
+ "아이스팩":("ice_pack",[]), "보냉팩":("ice_pack",[]), "냉매팩":("ice_pack",[]), "젤팩":("ice_pack",[]), "얼음팩":("ice_pack",[]),
+ "완충재":("cushioning",[]), "에어캡":("cushioning",[]), "뽁뽁이":("cushioning",[]), "버블랩":("cushioning",[]), "에어쿠션":("cushioning",[]), "에어 쿠션":("cushioning",[]),
  # 가방
  # 관세청 결정 관행: '핸드백'이라고 부르는 것만 4202.2, 크로스백·숄더백·에코백·백팩 등은 4202.9(기타)
  "가방":("bag",[]), "백팩":("bag",[]), "배낭":("bag",[]), "보스턴백":("bag",[]), "쇼퍼백":("bag",[]),
@@ -100,6 +105,7 @@ NOUNS = {
 }
 
 MATERIALS = [  # (직원 말, 재질 그룹, 코드표에서 맞출 말)
+ ("냉매제","chemical",["조제품"]), ("냉매","chemical",["조제품"]), ("젤","chemical",["조제품"]), ("고흡수성 수지","chemical",["조제품"]),
  ("스테인리스","steel",["스테인리스강","철강","금속"]), ("스텐","steel",["스테인리스강","철강"]), ("철제","steel",["철강","금속"]),
  ("철강","steel",["철강","금속"]), ("강철","steel",["철강"]), ("스틸","steel",["철강","금속"]), ("금속","metal",["금속","철강","비금속"]),
  ("알루미늄","aluminium",["알루미늄"]), ("황동","copper",["구리"]), ("구리","copper",["구리"]), ("아연합금","zinc",["아연"]), ("아연","zinc",["아연"]),
@@ -156,6 +162,8 @@ KIND_HEADING = {
  ("pet_or_toy","*"):["9503","6307","3926"],
  ("case","plastic_any"):["3926","4202","3923"], ("case","textile_any"):["4202"], ("case","leather"):["4202"],
  ("case","paperboard"):["4819","4202"], ("case","paper"):["4819"], ("case","*"):["4202","3926"],
+ ("headwear","*"):["6505"], ("headwear","plastic_any"):["6506"], ("ice_pack","chemical"):["3824"], ("ice_pack","plastic_any"):["3926"], ("ice_pack","*"):["3824","3926"],
+ ("cushioning","*"):["3921","3923"], ("cushioning","plastic_any"):["3921","3923"],
  ("misc","plastic_any"):["3926"], ("misc","steel"):["7326"], ("misc","metal_any"):["7326","8302"], ("misc","wood"):["4421"],
  ("misc","aluminium"):["7616"], ("misc","zinc"):["7907"], ("misc","rubber"):["4016"], ("misc","textile_any"):["6307"], ("misc","paperboard"):["4823"],
  ("misc","paper"):["4823"], ("misc","glass"):["7020"], ("misc","porcelain"):["6914"], ("misc","ceramic"):["6914"],

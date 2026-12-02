@@ -51,6 +51,9 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
   const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
   // 엔진 후보가 없어도 질문은 화면에 보여야 하니 첫 줄에 붙인다
   if (question && out.length && !out.some((h) => h.question)) out[0] = { ...out[0], question };
+  // 관세사 확인 권장도 첫 줄에 붙인다 (화면은 혜윰 확정 목록 줄을 고르면 띄우지 않음)
+  const broker = engine?.broker ?? null;
+  if (broker && out.length) out[0] = { ...out[0], broker };
   return out;
 }
 

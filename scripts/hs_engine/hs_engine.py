@@ -250,6 +250,13 @@ def search(inp, use_c=True, long=False, top=30):
     # 가장자리만 붙는 플라스틱 봉인 시트는 점착 시트(3919)가 아니라 그 밖의 플라스틱 제품(3926.90)
     if kind=="label" and group in PLASTICS and re.search(r"가장자리만|테두리만|봉인용",nu):
         heads_override=["3926"]; kind="misc"; terms=[]; preferred_prefix="392690"
+    # 완충재: 롤·시트로 감긴 기포 시트(에어캡)는 3921.1, 공기를 채운 주머니형 에어 쿠션은 포장용품(3923.90)
+    if kind=="cushioning":
+        if re.search(r"주머니|쿠션|베개|필로우",nu): heads_override=["3923"]; preferred_prefix="392390"
+        else: heads_override=["3921"]; terms=["셀룰러"]; preferred_prefix="39211"
+    # 아이스팩: 젤·냉매제가 든 것은 조제품(3824.99), 물만 넣은 플라스틱 팩은 플라스틱 제품(3926.90)
+    if kind=="ice_pack" and group in PLASTICS:
+        heads_override=["3926"]; preferred_prefix="392690"
     # 유리 뚜껑·마개는 유리 용기 마개(7010.20)
     if kind=="closure" and re.search(r"유리",inp.get("material") or ""):
         heads_override=["7010"]; terms=["마개","뚜껑"]; preferred_prefix="701020"

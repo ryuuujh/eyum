@@ -73,6 +73,7 @@ export function HsFinder({ target }: { target?: Target }) {
   const engine = hits.find((h) => h.source === 'engine' && (h.why?.length || h.item_cases?.length));
   // 품목마다 결정 질문 하나 (12/1 채채): 버튼으로 고르고, 없으면 직접 입력. 고른 답은 차례로 쌓여 다시 찾는다
   const question = hits.find((h) => h.question)?.question ?? null;
+  const broker = hits.find((h) => h.broker)?.broker ?? null;
   const answer = (v: string) => { const a = [...answers, v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
   const why = cur ? reasons_of(cur, q(by_attr), by_attr) : null;
   const hold_label = target ? 'HS 보류' : 'HS 보류하고 등록';
@@ -202,6 +203,11 @@ export function HsFinder({ target }: { target?: Target }) {
               })}
             </ul>
             <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없어요 →</button>
+            {broker && cur.source !== 'hyeyum_library' && (
+              <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
+                <b>관세사 확인 권장</b> · {broker.reason} 확정하기 전에 관세사에게 이 코드가 맞는지 확인해 주세요.
+              </p>
+            )}
             <div className={cx("mt-4 flex flex-wrap items-end justify-end gap-2 border-t border-slate-100 pt-4")}>
               <label className={cx("mr-auto block")}>
                 <span className={cx(`block ${ui.label}`)}>확인한 사람</span>
@@ -210,7 +216,7 @@ export function HsFinder({ target }: { target?: Target }) {
               </label>
               <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
               <button className={cx(ui.btnPrimary)} disabled={pending || !by.trim()}
-                onClick={() => finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : [])].join(' / ') })}>
+                onClick={() => finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && cur.source !== 'hyeyum_library' ? ['관세사 확인 권장 품목'] : [])].join(' / ') })}>
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>

@@ -34,6 +34,7 @@ def codes_file():
 BAG = ["면", "폴리에스테르", "부직포", "천연가죽", "합성피혁", "PVC"]
 DRINK = ["플라스틱", "스테인리스", "유리", "도자기", "실리콘"]
 MATERIAL_CHOICES = {
+    "headwear": ["부직포", "면", "폴리에스테르", "플라스틱"], "ice_pack": ["냉매제", "플라스틱"], "cushioning": ["PE", "플라스틱"],
     "bag": BAG, "pouch": BAG, "shopping_bag": ["종이", "면", "부직포", "폴리에스테르", "PVC"],
     "tumbler": DRINK, "vacuum": ["스테인리스", "플라스틱"], "tableware": DRINK + ["목재"], "kitchen": DRINK + ["목재"],
     "bottle_pack": ["플라스틱", "유리", "알루미늄"],
@@ -128,6 +129,17 @@ def material_alternatives(hs_engine, inp, kind):
 
 # 품목마다 코드를 가르는 질문 하나와 버튼 (12/1). 버튼 = 엔진 입력에 더할 값
 KIND_QUESTIONS = {
+    "headwear": ("모자 재질이 무엇인가요?", [
+        ("부직포 (일회용 위생모)", {"material": "부직포"}), ("면 천", {"material": "면"}),
+        ("폴리에스테르 천", {"material": "폴리에스테르"}), ("비닐·플라스틱", {"material": "폴리에틸렌"}),
+    ]),
+    "ice_pack": ("안에 무엇이 들었나요?", [
+        ("젤·냉매제", {"material": "냉매제"}), ("물만 (비닐 팩에 얼림)", {"material": "폴리에틸렌"}),
+    ]),
+    "cushioning": ("어떤 완충재인가요?", [
+        ("롤·시트로 된 에어캡(뽁뽁이)", {"material": "폴리에틸렌"}),
+        ("공기를 넣은 주머니형 에어 쿠션", {"material": "폴리에틸렌", "name": "주머니형"}),
+    ]),
     "keyring": ("어떤 키링인가요? (관세청은 금속 고리가 달리면 대부분 철강 제품으로 봐요)", [
         ("금속 고리 + 아크릴·캐릭터 장식", {"material": "철강"}),
         ("아연합금 장식", {"material": "아연합금"}),
@@ -223,6 +235,14 @@ def use_question_key(noun, kind, inp):
     if kind == "label":
         return "label"
     return None
+
+
+# 관세청 결정 사례를 아직 모으지 못해 관세율표 일반 기준으로만 고르는 품목 (관세사 확인 권장)
+BROKER_KINDS = {
+    "ice_pack": "아이스팩은 내용물(젤·냉매제·물)에 따라 결정이 갈리고, 모아 둔 관세청 사례가 없어요.",
+    "cushioning": "완충재는 모아 둔 관세청 사례가 없어 관세율표 일반 기준으로만 골랐어요.",
+    "headwear": "위생모·모자는 모아 둔 관세청 사례가 없어 관세율표 일반 기준으로만 골랐어요.",
+}
 
 
 def question_for(noun, kind):
@@ -336,11 +356,28 @@ def main():
         out.append({"hsk10": code, "hs6": code[:6], "rank": i + 1, "label": label,
                     "note": note_of(code),
                     "cases": similar_cases(cases, words, code, (inp.get("material") or ""))})
+    # 12/1 채채: 자료가 갈리거나 관세청 사례가 없는 품목은 확정 전에 관세사 확인을 권한다 (확정을 막지는 않음)
+    broker = None
+    # 재질을 알 때만: 같은 물품 · 같은 재질 그룹인데 관세청이 다른 호로 결정한 사례가 각각 2건 이상이면 '갈림'
+    split_heads = []
+    my_mat = hs_engine.find_materials(inp.get("material") or "")
+    if my_mat and words:
+        grp = my_mat[0][2]
+        heads = {}
+        for c in cases:
+            cm = hs_engine.find_materials(c.get("material") or "")
+            if any(w in c["name"] for w in words) and cm and cm[0][2] == grp:
+                heads[c["hsk10"][:4]] = heads.get(c["hsk10"][:4], 0) + 1
+        split_heads = sorted(h for h, n in heads.items() if n >= 2)
+    if d.get("kind") in BROKER_KINDS:
+        broker = {"reason": BROKER_KINDS[d.get("kind")]}
+    elif len(split_heads) >= 2:
+        broker = {"reason": f"같은 물품이 관세청에서 {', '.join(h[:2] + '.' + h[2:] for h in split_heads)}호로 나뉘어 결정된 적이 있어요."}
     return {"candidates": out, "primary": d.get("primary"), "held": bool(d.get("held")),
             "question": d.get("question"), "version_id": version,
             "material_choices": MATERIAL_CHOICES.get(d.get("kind")), "item_cases": item_cases,
             "why": shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
-            "item_word": next(iter(words), None), "ask": ask, "answers": answers}
+            "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker}
 
 
 if __name__ == "__main__":
