@@ -32,6 +32,9 @@ import {
   get_original,
   update_original,
   update_translation,
+  read_rules_version,
+  strict_columns_of,
+  confirmed_pages_of,
 } from "./coa_storage";
 import styles from "./coa.module.css";
 
@@ -109,10 +112,13 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     top_country_ref.current = top_country;
   }, [top_country]);
 
-  // 예전 규칙으로 등록한 PDF는 열 때 한 번 다시 확인한다: 결과표가 그림인 쪽(확인 필요)을 찾아 기록 (서버에서 글자만 다시 읽음, AI 사용 안 함)
+  // 예전 규칙(read_rules_version보다 낮음)으로 등록한 원본은 열 때 한 번 다시 읽어 새 규칙을 적용한다 (서버에서 글자만 다시 읽음, AI 사용 안 함)
+  // - PDF: 확인 필요 쪽(그림 결과표) 다시 찾기
+  // - 프로그램이 읽은 글자(PDF 글자층·Word·엑셀·CSV/TXT)는 새 규칙으로 다시 읽은 글자로 바꾼다 (엑셀 5.0%·1904 날짜, CSV 빈칸 등)
+  // - AI 글자 인식·직접 입력한 원문은 건드리지 않는다
   const rechecked = useRef(new Set<string>());
   useEffect(() => {
-    if (!original || original.mime !== "application/pdf" || (original.read_version ?? 1) >= 2 || rechecked.current.has(original.id)) return;
+    if (!original || (original.read_version ?? 1) >= read_rules_version || rechecked.current.has(original.id)) return;
     rechecked.current.add(original.id);
     const target = original;
     (async () => {
@@ -121,10 +127,26 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
         form.append("file", new File([target.file], target.file_name, { type: target.mime }));
         const response = await fetch("/certificates/api/extract", { method: "POST", body: form });
         if (!response.ok) return;
-        const read = (await response.json()) as { missing_pages?: number[]; note?: string; pages?: number };
+        const read = (await response.json()) as { status?: CoaOriginal["read_status"]; method?: CoaOriginal["read_method"]; text?: string | null; missing_pages?: number[]; note?: string; pages?: number };
         const missing = Array.isArray(read.missing_pages) && read.missing_pages.length ? read.missing_pages : undefined;
         // 다시 읽는 사이 이름·메모를 고쳤거나 원본을 지웠을 수 있다 → 최신 기록에 이 값들만 덮어쓰고, 지워졌으면 아무것도 하지 않는다
-        await update_original(target.id, (current) => ({ missing_pages: missing, read_note: missing ? read.note ?? current.read_note : current.read_note, pages: current.pages ?? read.pages ?? null, read_version: 2 }));
+        await update_original(target.id, (current) => {
+          const changes: Partial<CoaOriginal> = { read_version: read_rules_version };
+          if (current.mime === "application/pdf") {
+            changes.missing_pages = missing;
+            changes.pages = current.pages ?? read.pages ?? null;
+          }
+          const program_read = current.read_method === "pdf_text" || current.read_method === "office_text" || current.read_method === "plain_text" || current.read_status !== "extracted";
+          const human_or_ai = current.read_method === "ai_ocr" || current.read_method === "manual";
+          if (!human_or_ai && program_read && read.status === "extracted" && read.text) {
+            changes.source_text = read.text;
+            changes.read_status = "extracted";
+            changes.read_method = read.method ?? current.read_method;
+            changes.read_note = read.note ?? current.read_note;
+            changes.lot = current.lot ?? find_lot(read.text);
+          } else if (missing) changes.read_note = read.note ?? current.read_note;
+          return changes;
+        });
       } catch {
         // 다시 확인하지 못해도 작업은 계속할 수 있다
       }
@@ -266,7 +288,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const now = new Date().toISOString();
     const entry = { at: now, by: author, action: "AI 번역 (다른 화면으로 이동한 뒤 완료) → 임시 저장" };
     const record: CoaTranslation = existing
-      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, updated_at: now, updated_by: author, history: [...existing.history, entry].slice(-50) }
+      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, pages_confirmed: undefined, updated_at: now, updated_by: author, history: [...existing.history, entry].slice(-50) }
       : {
           id: new_id(),
           original_id: job.original.id,
@@ -390,7 +412,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       country: work.country,
       label: stored?.label ?? work.label,
       note: stored?.note,
-      pages_confirmed: extra.pages_confirmed ?? stored?.pages_confirmed,
+      // 쪽 대조 확인은 검수 완료 때만 남긴다 (초안·검수 대기로 저장하면 지워져, 다음 검수 때 다시 확인)
+      pages_confirmed: next_status === "approved" ? (extra.pages_confirmed ?? confirmed_pages_of(stored)) : undefined,
       blocks: work.blocks,
       status: next_status,
       ai_model: work.ai_model,
@@ -426,7 +449,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   async function approve() {
     const summary = summarize_checks(verify_blocks(work.blocks));
-    const source = original ? check_against_source(original.source_text, work.blocks, Boolean(original.missing_pages?.length)) : null;
+    const source = original ? check_against_source(original.source_text, work.blocks, Boolean(original.missing_pages?.length), strict_columns_of(original)) : null;
     const ok = await ask({
       title: "검수 완료 저장",
       message: (
@@ -435,7 +458,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           {/* 자동 대조에서 남은 항목이 있을 때만 알려 준다 */}
           {source && source.count > 0 && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
-              업로드한 원문과 다른 곳 {source.count}개 (시험명–결과 짝 {source.pair_mismatch.length}개 · 원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
+              업로드한 원문과 다른 곳 {source.count}개 (시험명–결과 짝 {source.pair_mismatch.length}개 · 다른 칸에 있는 값 {source.column_mismatch.length}줄 · 원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
             </p>
           )}
           {source && source.pair_unverified.length > 0 && (
@@ -525,7 +548,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   const has_blocks = work.blocks.length > 0;
   // 원본의 '확인 필요' 쪽 중 지금 번역본에서 아직 대조 확인하지 않은 쪽 (검수 완료본이어도 다시 확인해 저장할 수 있게)
-  const unconfirmed_pages = original ? (original.missing_pages ?? []).filter((page) => !(saved?.pages_confirmed ?? []).includes(page)) : [];
+  const unconfirmed_pages = original ? (original.missing_pages ?? []).filter((page) => !confirmed_pages_of(saved).includes(page)) : [];
 
   return (
     <div className={styles.page}>
@@ -746,6 +769,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               missing_pages={original.missing_pages}
               on_retranslate={ai_readable_mimes.includes(original.mime) && ai?.enabled ? () => run_ai_translate(true) : undefined}
               unconfirmed_pages={unconfirmed_pages}
+              strict_columns={strict_columns_of(original)}
               on_change={(blocks) => {
                 set_work((current) => ({ ...current, blocks }));
                 set_dirty(true);

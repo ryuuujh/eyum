@@ -6,7 +6,7 @@
 // 모든 쪽 머리말에 '번역본 — 원본 아님'을 넣고, 공인 번역·공식 인증 문서가 아님을 밝힌다.
 import { check_against_source, summarize_checks, verify_blocks, type DocBlock } from "./coa_document";
 import { country_label, language_label } from "./coa_languages";
-import { status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
+import { confirmed_pages_of, strict_columns_of, status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 
 export const export_notice = "번역본 (TRANSLATION) — 원본 시험성적서가 아닙니다";
@@ -25,10 +25,10 @@ export type ExportData = { heading: string; meta: [string, string][]; warning: s
 
 export function export_data(original: CoaOriginal, translation: CoaTranslation): ExportData {
   const summary = summarize_checks(verify_blocks(translation.blocks));
-  const source = check_against_source(original.source_text, translation.blocks, Boolean(original.missing_pages?.length));
+  const source = check_against_source(original.source_text, translation.blocks, Boolean(original.missing_pages?.length), strict_columns_of(original));
   const approved = translation.status === "approved";
   // 원본의 '확인 필요' 쪽 중 담당자가 검수 완료 때 직접 대조했다고 확인하지 않은 쪽 (검수 완료본도 경고 유지)
-  const unconfirmed = (original.missing_pages ?? []).filter((page) => !(translation.pages_confirmed ?? []).includes(page));
+  const unconfirmed = (original.missing_pages ?? []).filter((page) => !confirmed_pages_of(translation).includes(page));
   const warning_parts = [
     !approved ? `검수 완료 전 번역본입니다 (${status_labels[translation.status]}).` : "",
     summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건.` : "",

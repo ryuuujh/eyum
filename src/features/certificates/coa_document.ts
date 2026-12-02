@@ -301,33 +301,53 @@ function anchors(name: string) {
 
 const plain_name = (value: string) => value.toLowerCase().replace(/[\s.,:;()\[\]\-–—_*•·|]+/g, "");
 
-type ResultRow = { name: string; line: string; key: string };
+type ResultRow = { name: string; line: string; key: string; cells: string[] | null };
 
-/** 한 줄(또는 표 한 행)을 시험명과 결과 값으로 나눈다. 결과 값이 없거나 시험명 글자가 없으면 null */
+// 순번(행 번호) 칸·머리 표시: 1 · 1. · 1) · (1) · No. 1 · #1 · N° 1 · i. · iv)
+// 순번은 시험명도 결과도 아니므로 시험명–결과 짝을 볼 때 뺀다 (값 순서 대조에는 그대로 들어가 행 순서가 바뀌면 잡힌다)
+const ordinal_cell_re = /^\s*(?:no\.?\s*|#\s*|n[°º]\.?\s*)?\(?\s*(?:\d{1,3}|[ivx]{1,5})\s*[.)]?\s*$/iu;
+const ordinal_prefix_re = /^\s*(?:(?:no\.?\s*|#\s*|n[°º]\.?\s*)?(?:\d{1,3}|[ivx]{1,5})[.)]|\(\s*(?:\d{1,3}|[ivx]{1,5})\s*\)|(?:no\.?|#|n[°º]\.?)\s*\d{1,3})\s+(?=\S)/iu;
+
+const has_letters = (value: string) => /[\p{Script=Hangul}\p{Script=Han}]|\p{L}{2,}/u.test(value);
+const is_result_token = (token: Token) => token.kind === "number" || token.kind === "detection" || token.kind === "result";
+
+/**
+ * 한 줄(또는 표 한 행)을 시험명과 결과 값으로 나눈다. 결과 값이 없거나 시험명 글자가 없으면 null.
+ * 맨 앞 순번 칸(표)이나 순번 머리(문장: '1. 수분 5%')는 빼고 본다. cells는 칸 위치 대조용으로 원래 칸 그대로 둔다.
+ */
 function result_row(cells: string[], line: string): ResultRow | null {
-  const is_result = (token: Token) => token.kind === "number" || token.kind === "detection" || token.kind === "result";
-  const first_value_cell = cells.findIndex((cell) => ordered_tokens(cell).some(is_result));
+  const table = cells.length > 1;
+  let body = cells;
+  if (table && ordinal_cell_re.test(cells[0]) && cells.slice(1).some(has_letters)) body = cells.slice(1);
+  if (!table) body = [cells[0].replace(ordinal_prefix_re, "")];
+  const first_value_cell = body.findIndex((cell) => ordered_tokens(cell).some(is_result_token));
   if (first_value_cell === -1) return null;
   let name: string;
   let values_text: string;
-  if (cells.length > 1 && first_value_cell > 0) {
-    name = cells.slice(0, first_value_cell).join(" ");
-    values_text = cells.slice(first_value_cell).join("\t");
+  if (body.length > 1 && first_value_cell > 0) {
+    name = body.slice(0, first_value_cell).join(" ");
+    values_text = body.slice(first_value_cell).join("\t");
   } else {
-    const text = cells.join("\t");
-    const first = ordered_tokens(text).find(is_result);
+    const text = body.join("\t");
+    const first = ordered_tokens(text).find(is_result_token);
     name = first ? text.slice(0, first.index) : "";
     values_text = first ? text.slice(first.index) : "";
   }
   name = name.replace(/[:：\t]+\s*$/, "").trim();
   // 시험명 글자: 한글·한자는 한 글자도 이름이 된다(납, 铅), 그 밖의 글자는 두 글자 이상
-  if (!/[\p{Script=Hangul}\p{Script=Han}]|\p{L}{2,}/u.test(name)) return null;
+  if (!has_letters(name)) return null;
   const key = ordered_tokens(values_text)
     .filter((token) => token.kind !== "code")
     .map((token) => `${token.kind}:${token.value}`)
     .join(" ");
-  return key ? { name, line: line.replace(/\t/g, " | ").replace(/\s+/g, " ").trim(), key } : null;
+  return key ? { name, line: line.replace(/\t/g, " | ").replace(/\s+/g, " ").trim(), key, cells: table ? cells : null } : null;
 }
+
+/** 칸 하나의 지켜야 할 값 (칸 위치 대조용): 수치·단위·기호·판정·날짜·코드를 순서대로 */
+const cell_values = (cell: string) =>
+  ordered_tokens(cell)
+    .map((token) => `${token.kind}:${token.value}`)
+    .join(" ");
 
 export type PairIssue = { source: string; target: string };
 
@@ -396,12 +416,21 @@ export function align_tables_to_source(blocks: DocBlock[], source_text: string |
   });
 }
 
-/** 원문 줄마다 같은 결과를 가진 번역 줄을 찾아 시험명 짝을 본다 */
-function check_pairs(source_text: string, blocks: DocBlock[]) {
-  const source_rows = source_text
-    .split("\n")
-    .map((line) => result_row(line.split("\t"), line))
-    .filter((row): row is ResultRow => row !== null);
+/**
+ * 원문 줄마다 같은 결과를 가진 번역 줄을 찾아
+ * ① 시험명 짝(같은 시험인지)과 ② 칸 위치(값이 원문과 같은 칸에 있는지)를 본다.
+ * strict_columns: 원문 칸 구조가 확실한 파일(CSV·엑셀·Word)이면 칸 수가 다를 때 '직접 확인 필요'로 돌려준다
+ */
+function check_pairs(source_text: string, blocks: DocBlock[], strict_columns: boolean) {
+  // 원문 표의 머리줄(결과 값이 없는 탭 줄)을 기억해 두었다가 칸 이름으로 쓴다
+  const source_rows: (ResultRow & { header: string[] | null })[] = [];
+  let header: string[] | null = null;
+  for (const line of source_text.split("\n")) {
+    if (!line.includes("\t")) header = null;
+    const row = result_row(line.split("\t"), line);
+    if (row) source_rows.push({ ...row, header });
+    else if (line.includes("\t")) header = line.split("\t").map((cell) => cell.trim());
+  }
   const target_rows: (ResultRow & { ai_name: string })[] = [];
   for (const block of blocks) {
     if (block.kind === "table") {
@@ -421,6 +450,7 @@ function check_pairs(source_text: string, blocks: DocBlock[]) {
   const used = new Set<number>();
   const mismatch: PairIssue[] = [];
   const unverified: PairIssue[] = [];
+  const columns: PairIssue[] = [];
   let cursor = 0;
   for (const row of source_rows) {
     // 같은 결과 값을 가진 번역 줄을 순서대로 찾는다 (못 찾으면 값 대조에서 이미 경고됨)
@@ -432,6 +462,8 @@ function check_pairs(source_text: string, blocks: DocBlock[]) {
     cursor = found + 1;
     const target = target_rows[found];
     const issue = { source: row.line, target: target.line };
+
+    // ① 시험명 짝
     const source_ids = test_ids(row.name);
     const target_ids = test_ids(target.name);
     const ai_ids = target.ai_name ? test_ids(target.ai_name) : new Set<string>();
@@ -451,7 +483,52 @@ function check_pairs(source_text: string, blocks: DocBlock[]) {
     }
     unverified.push(issue);
   }
-  return { mismatch, unverified: [...unverified, ...text_results(source_text)] };
+  const column_check = check_columns(source_text, blocks, strict_columns);
+  return { mismatch, columns: [...columns, ...column_check.moved], unverified: [...unverified, ...column_check.unverified, ...text_results(source_text)] };
+}
+
+/**
+ * 칸 위치 대조: 원문 표의 모든 줄(결과 줄뿐 아니라 LOT·날짜·코드가 있는 정보 줄도)에서
+ * 지켜야 할 값이 원문과 같은 칸(열)에 있는지 본다. 예: 결과 25가 '기준' 칸으로, LOT가 '비고' 칸으로 옮겨 감.
+ * 줄 짝은 '그 줄의 값 묶음'이 같은 번역 표 줄로 찾는다 (값이 바뀐 줄은 값 대조에서 따로 경고됨).
+ */
+function check_columns(source_text: string, blocks: DocBlock[], strict_columns: boolean) {
+  const moved: PairIssue[] = [];
+  const unverified: PairIssue[] = [];
+  const signature = (cells: string[]) => cells.flatMap((cell) => (cell_values(cell) ? cell_values(cell).split(" ") : [])).sort().join(" ");
+  const show_line = (cells: string[]) => cells.map((cell) => cell.trim() || "(빈칸)").join(" | ");
+  const target_rows = blocks.flatMap((block) => (block.kind === "table" ? block.rows.map((row) => row.cells.map((cell) => cell.target)) : []));
+  const used = new Set<number>();
+  let header: string[] | null = null;
+  let cursor = 0;
+  for (const line of source_text.split("\n")) {
+    if (!line.includes("\t")) {
+      header = null;
+      continue;
+    }
+    const cells = line.replace(/\s+$/, "").split("\t").map((cell) => cell.trim());
+    const sig = signature(cells);
+    if (!sig) {
+      header = cells;
+      continue;
+    }
+    let found = -1;
+    for (let i = cursor; i < target_rows.length && found === -1; i += 1) if (!used.has(i) && signature(target_rows[i]) === sig) found = i;
+    for (let i = 0; i < cursor && found === -1; i += 1) if (!used.has(i) && signature(target_rows[i]) === sig) found = i;
+    if (found === -1) continue;
+    used.add(found);
+    cursor = found + 1;
+    const target = target_rows[found];
+    // 칸 수가 다를 때: 칸 구조가 확실한 원문(CSV·엑셀·Word)이면 뒤를 빈칸으로 채워 같은 칸끼리 비교하고(칸이 줄거나 늘어 값이 밀리면 경고),
+    // 칸 구분이 어림인 원문(PDF 글자 간격)이면 위치를 판단하지 않는다 (값·짝 대조는 따로 함)
+    if (cells.length !== target.length && !strict_columns) continue;
+    const width = Math.max(cells.length, target.length);
+    const diff = Array.from({ length: width }, (_, j) => j).filter((j) => cell_values(cells[j] ?? "") !== cell_values(target[j] ?? ""));
+    if (!diff.length) continue;
+    const label = (j: number) => (header?.[j] ? `'${header[j]}'` : `${j + 1}번째`);
+    moved.push({ source: show_line(cells), target: `${show_line(target)} — ${diff.map((j) => `${label(j)} 칸: 원문 ${cells[j] || "(빈칸)"} → 번역 ${target[j]?.trim() || "(빈칸)"}`).join(", ")}` });
+  }
+  return { moved, unverified };
 }
 
 /** 원문 기준 대조의 한 값: 어떤 값이, 원문(또는 번역문)의 어느 줄에 있었는지 */
@@ -467,7 +544,8 @@ export type SourceItem = { kind: TokenKind; value: string; line: string };
  * partial: 원본 일부 쪽을 글자로 읽지 못했으면(스캔 쪽) 번역본에만 있는 값은 그 쪽에서 왔을 수 있어 보지 않는다
  */
 /** pair_mismatch: 시험명과 결과의 짝이 원문과 다름 / pair_unverified: 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없음 → 직접 확인 필요 */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; pair_unverified: PairIssue[]; count: number };
+/** column_mismatch: 값이 원문과 다른 칸(열)에 있음 */
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; count: number };
 
 function joined(blocks: DocBlock[], side: "source" | "target") {
   return blocks
@@ -508,8 +586,8 @@ function ordered_diff(a: Token[], b: Token[]) {
   return { only_a, only_b };
 }
 
-export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false): SourceCheck {
-  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], pair_unverified: [], count: 0 };
+export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false, strict_columns = false): SourceCheck {
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
   const target_text = joined(blocks, "target");
   const ai_text = joined(blocks, "source");
@@ -522,8 +600,18 @@ export function check_against_source(source_text: string | null, blocks: DocBloc
     ...ai.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) })),
     ...ai.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(ai_text, token.index) })),
   ];
-  const pairs = check_pairs(source_text, blocks);
-  return { available: true, partial, missing, extra, ai_source, pair_mismatch: pairs.mismatch, pair_unverified: pairs.unverified, count: missing.length + extra.length + pairs.mismatch.length };
+  const pairs = check_pairs(source_text, blocks, strict_columns);
+  return {
+    available: true,
+    partial,
+    missing,
+    extra,
+    ai_source,
+    pair_mismatch: pairs.mismatch,
+    column_mismatch: pairs.columns,
+    pair_unverified: pairs.unverified,
+    count: missing.length + extra.length + pairs.mismatch.length + pairs.columns.length,
+  };
 }
 
 /** 블록(표는 칸)별 대조 결과. 키: "b3" 또는 "b4:2:1" */

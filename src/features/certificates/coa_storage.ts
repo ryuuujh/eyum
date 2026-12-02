@@ -42,6 +42,23 @@ export type CoaOriginal = {
   updated_at: string;
 };
 
+/**
+ * 원본 읽기 규칙 버전. 글자 읽기·쪽 확인 규칙(coa_extract_server.ts)을 바꾸면 반드시 이 숫자를 올린다.
+ * 이보다 낮은 버전으로 등록된 원본은 열 때 한 번 다시 읽어(AI 사용 안 함) 새 규칙을 적용한다.
+ * 1: 처음 / 2: 쪽 번호만 있는 스캔 쪽(2차 리뷰) / 3: 큰·작은 그림 결과표 쪽, 엑셀 서식·1904 날짜, CSV 구분자·빈칸(3·4차 리뷰)
+ */
+export const read_rules_version = 3;
+
+/** 원문 칸 구조가 확실한 원본인지 (CSV·엑셀·Word·TXT는 칸이 정확, PDF는 글자 간격으로 어림) */
+export const strict_columns_of = (original: Pick<CoaOriginal, "read_method">) => original.read_method === "office_text" || original.read_method === "plain_text";
+
+/**
+ * 번역본에서 담당자가 원본 PDF와 직접 대조했다고 확인한 '확인 필요' 쪽.
+ * 검수 완료 상태일 때만 유효하다 (다시 번역하거나 고쳐 초안이 되면 다시 확인해야 함)
+ */
+export const confirmed_pages_of = (translation: Pick<CoaTranslation, "status" | "pages_confirmed"> | null | undefined) =>
+  translation?.status === "approved" ? (translation.pages_confirmed ?? []) : [];
+
 export type CoaStatus = "draft" | "review" | "needs_fix" | "approved";
 export const status_labels: Record<CoaStatus, string> = { draft: "임시 저장", review: "검수 대기", needs_fix: "보완 필요", approved: "검수 완료" };
 

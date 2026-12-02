@@ -322,9 +322,9 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
 
 // 업로드한 원문 기준 대조 결과 한 줄 + 자세히
 // 빨강: 값·단위·날짜가 다르거나 시험명–결과 짝이 바뀜 / 주황: 시험명–결과 짝을 자동으로 판정할 수 없어 직접 확인 필요 / 초록: 모두 확인됨
-function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; on_retranslate?: () => void }) {
+function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, strict_columns, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; strict_columns?: boolean; on_retranslate?: () => void }) {
   const [open, set_open] = useState(false);
-  const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length)), [source_text, blocks, missing_pages]);
+  const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
   // 값마다 어느 줄(시험 항목)에서 나왔는지 함께 보여 준다. 많으면 앞의 8개만
   const list = (items: SourceItem[]) => (
     <ul className={styles.source_items}>
@@ -372,7 +372,7 @@ function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages
   if (!red && !amber) {
     return (
       <>
-        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·판정·LOT와 시험명–결과 짝 일치</span>
+        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·판정·LOT, 칸 위치, 시험명–결과 짝 일치</span>
         {partial}
         {retranslate}
       </>
@@ -389,6 +389,11 @@ function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages
       {retranslate}
       {open && (
         <span className={styles.source_detail}>
+          {check.column_mismatch.length > 0 && (
+            <span>
+              <b>값이 원문과 다른 칸에 있음</b> (예: 결과가 기준 칸으로 옮겨 감) {pair_list(check.column_mismatch)}
+            </span>
+          )}
           {check.pair_mismatch.length > 0 && (
             <span>
               <b>시험명과 결과의 짝이 원문과 다름</b> (같은 결과가 다른 시험명에 붙음) {pair_list(check.pair_mismatch)}
@@ -426,6 +431,7 @@ export function TranslationPane({
   source_text,
   missing_pages,
   unconfirmed_pages,
+  strict_columns,
   on_retranslate,
   on_change,
   header,
@@ -438,6 +444,8 @@ export function TranslationPane({
   missing_pages?: number[];
   /** 원본의 확인 필요 쪽 중 담당자가 아직 대조 확인하지 않은 쪽 */
   unconfirmed_pages?: number[];
+  /** 원문 칸 구조가 확실한 원본(CSV·엑셀·Word)인지 — 칸 수가 달라도 같은 칸끼리 비교 */
+  strict_columns?: boolean;
   /** [원본 PDF로 다시 번역] (원본이 PDF·이미지일 때) */
   on_retranslate?: () => void;
   on_change: (blocks: DocBlock[]) => void;
@@ -495,7 +503,7 @@ export function TranslationPane({
               {summary.mismatch ? <span className={styles.check_bad}>칸별 대조 필요 {summary.mismatch}건</span> : null}
               {summary.empty > 0 && <span className={styles.check_warn}>미번역 {summary.empty}건</span>}
               {summary.unclear > 0 && <span className={styles.check_warn}>원문 확인 필요 {summary.unclear}건</span>}
-              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} on_retranslate={on_retranslate} />
+              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} strict_columns={strict_columns} on_retranslate={on_retranslate} />
             </span>
             <span>숫자·단위·날짜·부등호·LOT나 시험명–결과 짝이 원문과 다르면 빨갛게, 자동으로 판정할 수 없으면 주황으로 표시됩니다. 경고를 누르면 자세한 내용이 나옵니다.</span>
           </div>

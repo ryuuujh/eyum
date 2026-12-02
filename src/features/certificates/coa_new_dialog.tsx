@@ -8,7 +8,7 @@ import { find_lot } from "./coa_document";
 import { CoaDialog } from "./coa_dialog";
 import { base_name, check_file, format_bytes, mime_for, original_accept } from "./coa_files";
 import { detect_language } from "./coa_languages";
-import { list_originals, new_id, save_original, type CoaOriginal } from "./coa_storage";
+import { list_originals, new_id, save_original, type CoaOriginal, read_rules_version } from "./coa_storage";
 import styles from "./coa.module.css";
 
 type Product = { code: string; name_ko: string; export_selected?: boolean };
@@ -117,7 +117,7 @@ export function NewCoaDialog({
         size: file.size,
         pages: typeof read.pages === "number" ? read.pages : null,
         missing_pages: Array.isArray(read.missing_pages) && read.missing_pages.length ? read.missing_pages : undefined,
-        read_version: 2,
+        read_version: read_rules_version,
         file,
         file_hash: hash,
         source_lang,
