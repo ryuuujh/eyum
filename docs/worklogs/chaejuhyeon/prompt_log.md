@@ -315,3 +315,8 @@
 - [공용] src/lib/sanitize.ts: 원료 공급처(받지 않는 정보)가 AI로 가는 글에 남던 문제 → "공급처/공급업체/공급사/납품처/거래처/supplier/vendor: 값"을 지움(되돌리지 않음), 엑셀 열 이름에도 같은 말 추가. 시험 3개 추가(sanitize 시험 모두 통과).
 - 한 파일에 제품이 둘 이상(제품명 줄이 여러 개, 예: 포장사양 엑셀)이면 제품별 조각으로 나눠 읽음(product_split.ts). 파일 하나만 올려도 같은 화면(batch_flow)을 쓰고, 제품 고르기에서 조각 단위로 고름. 돌아가기 누르면 원래 파일 목록으로 복원.
 - 제품명이 없는 구성품 자료(원료 사양서)는 파일 이름·구성품 이름의 "○○맛"이 고른 제품의 맛과 다르면 체크하지 않음(holds.ts FLAVOR_HOLD). 맛 표시가 없는 자료는 그대로. 한계: 맛 이름으로만 추정함.
+
+### 12/2 리뷰 3차 반영 (Claude)
+- 요청: 45mL→25g 자료+100mL당 영양표가 100g당으로 저장되는 문제, 제품명 열이 둘째 열일 때 행 섞임, 개수 1,000 → 1, HS 품목표 `혜윰 PL` 5행 확인.
+- 변경: apply_changes.ts(기준 단위 비교·양 먼저 적용), form.ts(unit_move_errors·쉼표), save.ts, product_form.tsx, product_split.ts(제품명 열 위치 무관), hyeyum_items.csv·hyeyum_library.py·마이그레이션 주석(가상 예시로 교체).
+- 12/2: 단위가 바뀐 구성품 영양값에 기준(100g당/100mL당) 선택 화면 추가 (holds.ts UNIT_HOLD, batch_flow.tsx).
