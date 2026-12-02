@@ -187,6 +187,8 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   // 구성품 단위가 처음(불러온 때)과 달라졌는데 영양값이 있으면 기준(100g당 · 100mL당)을 다시 확인해야 한다
   const [orig_unit] = useState<Record<string, 'g' | 'mL'>>(() => Object.fromEntries(initial.comps.map((c) => [c.id, c.unit])));
   const unit_moved = (c: CompForm) => orig_unit[c.id] !== undefined && orig_unit[c.id] !== c.unit && Object.values(c.nutrition).some((x) => x !== '');
+  // 사람이 직접 친 영양값 표시용 (자료에서 채운 값은 표시하지 않는다)
+  const [typed, setTyped] = useState<Record<string, true>>({});
   const set_a = (key: string, a: Answer) => setF((x) => ({ ...x, answers: { ...x.answers, [key]: a } }));
 
   /** 자료에서 읽은 값을 지금 화면에 채운다 (저장 전). 저장하면 '확인 필요' + 근거 메모 */
@@ -386,7 +388,10 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                       <td className={cx("whitespace-nowrap py-1.5 pr-3 text-slate-600")}>{NUT_LABEL[k]}</td>
                       {f.comps.map((c, i) => (
                         <td key={c.id} className={cx("px-2 py-1.5")}>
-                          <input className={cx(`${c.nutrition[k] === '' || unit_moved(c) ? `${bare} ${TONE.empty}` : input} py-1.5`)} inputMode="decimal" value={c.nutrition[k]} onChange={(e) => set_c(i, { nutrition: { ...c.nutrition, [k]: e.target.value } })} />
+                          <div className={cx("relative")}>
+                            <input className={cx(`${c.nutrition[k] === '' || unit_moved(c) ? `${bare} ${TONE.empty}` : input} py-1.5 pr-16`)} inputMode="decimal" value={c.nutrition[k]} onChange={(e) => { setTyped((x) => ({ ...x, [`${c.id}:${k}`]: true })); set_c(i, { nutrition: { ...c.nutrition, [k]: e.target.value } }); }} />
+                            {typed[`${c.id}:${k}`] && c.nutrition[k] !== '' && <span className={cx("pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400")}>직접 입력</span>}
+                          </div>
                         </td>
                       ))}
                       <td className={cx("px-2 py-1.5 font-semibold")}>{nutrition_preview.total[k] == null ? '—' : Math.round(nutrition_preview.total[k]! * 100) / 100}</td>

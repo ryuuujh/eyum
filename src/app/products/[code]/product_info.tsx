@@ -9,7 +9,7 @@ import type { Nutrition } from '@/features/products/types';
 import type { DetailView, TodoItem } from '@/features/products/view';
 import type { NutritionResult } from '@/features/products/nutrition';
 
-type Comp = { name: string; amount: number; unit: string; quantity: number };
+type Comp = { name: string; amount: number; unit: string; quantity: number; no_nutrition?: boolean };
 const td = ui.td;
 
 export function InfoSection({ title, count, edit, children }: { title: ReactNode; count?: number; edit?: string; children: ReactNode }) {
@@ -117,6 +117,7 @@ function NutritionSection({ n, components, edit }: { n: NutritionResult; compone
   return (
     <InfoSection title="영양성분 · 구성품 합산" edit={edit}>
       {/* 100g당을 못 구하면 열을 숨기고 아래에 이유 한 줄만 */}
+      {components.some((c) => c.no_nutrition) && n.total.kcal == null && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{components.filter((c) => c.no_nutrition).map((c) => c.name).join(', ')}의 영양값이 비어 있어서 제품 전체 값은 아직 계산하지 못했어요. 영양성분 탭에서 입력하면 계산돼요.</p>}
       <Table head={['성분', '제품 전체', '1회 제공량', ...(n.per100g ? ['100g당'] : [])]}>
         {NUT_ROWS.map(([k, label, unit]) => (
           <tr key={k} className={cx(ui.tr)}>
