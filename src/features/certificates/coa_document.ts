@@ -87,8 +87,37 @@ const unit_re =
   /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!\p{L})/gu;
 const code_re = /\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b/g;
 
-type TokenKind = "number" | "comparator" | "detection" | "unit" | "code";
-const kind_label: Record<TokenKind, string> = { number: "수치", comparator: "비교 기호", detection: "검출 표기", unit: "단위", code: "코드·LOT" };
+type TokenKind = "number" | "comparator" | "detection" | "unit" | "code" | "date";
+const kind_label: Record<TokenKind, string> = { number: "수치", comparator: "비교 기호", detection: "검출 표기", unit: "단위", code: "코드·LOT", date: "날짜" };
+
+// 날짜는 통째로 하나의 값으로 비교한다 (12월 2일 ≠ 2월 12일). 형식이 달라도 같은 날이면 같게 본다:
+// 2026-12-02 · 2026.12.2 · 2026년 12월 2일 · December 2, 2026 · 2 décembre 2026 → 2026-12-02 / 연도 없으면 12-02
+// 숫자만 있는 일·월 순서 형식(02/12/2026)은 나라마다 뜻이 달라 바꾸지 않고 숫자 순서 그대로 비교한다 (02-12-2026)
+const month_index: Record<string, number> = {
+  jan: 1, january: 1, janv: 1, janvier: 1, feb: 2, february: 2, fev: 2, févr: 2, fevrier: 2, février: 2, mar: 3, march: 3, mars: 3, apr: 4, april: 4, avr: 4, avril: 4,
+  may: 5, mai: 5, jun: 6, june: 6, juin: 6, jul: 7, july: 7, juil: 7, juillet: 7, aug: 8, august: 8, aout: 8, août: 8, sep: 9, sept: 9, september: 9, septembre: 9,
+  oct: 10, october: 10, octobre: 10, nov: 11, november: 11, novembre: 11, dec: 12, december: 12, déc: 12, decembre: 12, décembre: 12,
+};
+const month_word = Object.keys(month_index).sort((a, b) => b.length - a.length).join("|");
+const date_patterns: { re: RegExp; value: (m: RegExpExecArray) => string | null }[] = [
+  { re: /(?<!\d)(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/gu, value: (m) => ymd(m[1], m[2], m[3]) },
+  { re: /(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/gu, value: (m) => md(m[1], m[2]) },
+  { re: /(?<![\d.\-/])(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?![\d.\-/])/gu, value: (m) => ymd(m[1], m[2], m[3]) },
+  { re: /(?<![\d.\-/])(\d{1,2})[-./](\d{1,2})[-./](\d{4}|\d{2})(?![\d.\-/])/gu, value: (m) => `${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}-${m[3]}` },
+  // 일-월-연(2 décembre 2026)을 먼저 본 뒤 월-일-연(December 2, 2026). 일은 1~2자리에서 끝나야 한다 (December 2026의 20을 일로 읽지 않게)
+  { re: new RegExp(`(?<![\\d\\p{L}])(\\d{1,2})(?:er)?\\.?\\s+(${month_word})\\.?(?:\\s+(\\d{4}))?(?![\\p{L}\\d])`, "giu"), value: (m) => (m[3] ? ymd(m[3], String(month_index[m[2].toLowerCase()]), m[1]) : md(String(month_index[m[2].toLowerCase()]), m[1])) },
+  { re: new RegExp(`(?<!\\p{L})(${month_word})\\.?\\s+(\\d{1,2})(?!\\d)(?:st|nd|rd|th)?,?(?:\\s+(\\d{4}))?(?![\\p{L}\\d])`, "giu"), value: (m) => (m[3] ? ymd(m[3], String(month_index[m[1].toLowerCase()]), m[2]) : md(String(month_index[m[1].toLowerCase()]), m[2])) },
+];
+function ymd(y: string, m: string, d: string) {
+  const month = Number(m);
+  const day = Number(d);
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : null;
+}
+function md(m: string, d: string) {
+  const month = Number(m);
+  const day = Number(d);
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : null;
+}
 
 const normalize_comparator = (value: string) => value.replace("<=", "≤").replace(">=", "≥").replace("≦", "≤").replace("≧", "≥").replace("＜", "<").replace("＞", ">");
 
@@ -96,20 +125,38 @@ const normalize_comparator = (value: string) => value.replace("<=", "≤").repla
 // '4-year', '3-month' 같은 일반 표현(숫자-소문자 낱말)은 코드로 보지 않는다.
 const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) && (/[A-Z]/.test(value) || value.split("-").some((part) => /[A-Za-z]/.test(part) && /\d/.test(part)));
 
-function protected_tokens(text: string): Record<TokenKind, string[]> {
-  const plain = text.replaceAll(unclear_mark, " ");
-  const units = (plain.match(unit_re) ?? []).map((unit) => unit.replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
-  const without_units = plain.replace(unit_re, " ");
-  // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
-  const codes = (plain.match(code_re) ?? []).filter(is_code);
-  const without_codes = codes.reduce((text, code) => text.replace(code, " "), without_units);
-  return {
-    number: (without_codes.match(number_re) ?? []).map((value) => value.replace("−", "-")),
-    comparator: (plain.match(comparator_re) ?? []).map(normalize_comparator),
-    detection: (plain.match(detection_re) ?? []).map((value) => value.toUpperCase().replace(/^N\.D$/, "N.D.")),
-    unit: units,
-    code: codes,
+type Token = { kind: TokenKind; value: string; index: number };
+
+/** 글에서 지켜야 할 값을 읽는 순서대로 뽑는다. 날짜·코드·단위로 쓴 부분은 지워 두고 숫자를 뽑아, 같은 값이 두 번 잡히지 않게 한다 */
+function ordered_tokens(text: string): Token[] {
+  let masked = text.replaceAll(unclear_mark, " ".repeat(unclear_mark.length));
+  const out: Token[] = [];
+  const take = (kind: TokenKind, re: RegExp, value: (m: RegExpExecArray) => string | null, mask = true) => {
+    re.lastIndex = 0;
+    for (let m = re.exec(masked); m; m = re.exec(masked)) {
+      if (!m[0]) {
+        re.lastIndex += 1;
+        continue;
+      }
+      const v = value(m);
+      if (v !== null) out.push({ kind, value: v, index: m.index });
+      if (mask && v !== null) masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
+    }
   };
+  for (const pattern of date_patterns) take("date", pattern.re, pattern.value);
+  take("unit", new RegExp(unit_re.source, unit_re.flags), (m) => m[0].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
+  // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
+  take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) ? m[0] : null));
+  take("comparator", new RegExp(comparator_re.source, comparator_re.flags), (m) => normalize_comparator(m[0]), false);
+  take("detection", new RegExp(detection_re.source, detection_re.flags), (m) => m[0].toUpperCase().replace(/^N\.D$/, "N.D."));
+  take("number", new RegExp(number_re.source, number_re.flags), (m) => m[0].replace("−", "-"));
+  return out.sort((a, b) => a.index - b.index);
+}
+
+function protected_tokens(text: string): Record<TokenKind, string[]> {
+  const grouped: Record<TokenKind, string[]> = { number: [], comparator: [], detection: [], unit: [], code: [], date: [] };
+  for (const token of ordered_tokens(text)) grouped[token.kind].push(token.value);
+  return grouped;
 }
 
 function multiset_diff(source: string[], target: string[]) {
@@ -153,6 +200,7 @@ export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: 
   unit: { title: "단위 불일치", why: "단위가 바뀌면 값의 크기가 달라집니다 (예: mg/kg ↔ µg/kg는 1,000배 차이).", fix: "원문의 단위를 바꾸거나 환산하지 말고 글자 그대로 쓰세요." },
   comparator: { title: "비교 기호 불일치", why: "≤·<·≥·>가 바뀌거나 빠지면 기준 충족 여부가 뒤집힐 수 있습니다.", fix: "원문의 비교 기호를 그대로 쓰세요." },
   detection: { title: "검출 표기 불일치", why: "N.D.·LOQ·LOD 같은 검출 표기는 시험 결과의 일부입니다.", fix: "원문의 검출 표기를 그대로 남기세요. 필요하면 옆에 풀이를 덧붙입니다." },
+  date: { title: "날짜 불일치", why: "시험일·제조일·유통기한의 일·월이 바뀌면 다른 날짜가 됩니다 (12월 2일 ≠ 2월 12일).", fix: "원문의 날짜를 연·월·일 순서와 숫자까지 그대로 옮기세요." },
   code: { title: "코드·LOT 불일치", why: "LOT·제품·보고서 번호는 번역하지 않습니다. 원문에 없는 코드가 생기거나 빠지면 다른 제품의 정보가 섞였을 수 있습니다.", fix: "원문의 코드를 글자 그대로 옮기고, 원문에 없는 코드는 지우세요." },
   unclear: { title: "원문 확인 필요", why: "원문이 흐리거나 잘려서 확실히 읽지 못한 부분입니다.", fix: "원본 파일을 보고 맞는 내용으로 고친 뒤 [원문 확인 필요] 표시를 지우세요." },
 };
@@ -160,44 +208,75 @@ export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: 
 export const cell_key = (block_id: string, row: number, cell: number) => `${block_id}:${row}:${cell}`;
 
 export const token_kind_label = kind_label;
-export type SourceDiff = { kind: TokenKind; values: string[] }[];
+
+/** 원문 기준 대조의 한 값: 어떤 값이, 원문(또는 번역문)의 어느 줄에 있었는지 */
+export type SourceItem = { kind: TokenKind; value: string; line: string };
 
 /**
  * 업로드한 원문 기준 대조 (AI가 돌려준 원문이 아니라, 등록할 때 원본 파일에서 읽어 낸 글자 기준).
- * - missing: 원문에 있는데 번역본 전체에 없는 값 (값이 바뀌었거나 시험 항목이 빠진 경우)
- * - extra: 번역본에만 있는 값 (값이 바뀌었거나 원문에 없는 값이 생긴 경우)
+ * 값을 '읽는 순서'대로 늘어놓고 가장 길게 같은 순서로 맞는 부분을 찾아 비교한다(LCS).
+ * 그래서 값의 개수만 같고 자리가 바뀐 경우(시험 A=5·B=2 → A=2·B=5)와 날짜의 일·월이 바뀐 경우도 잡는다.
+ * - missing: 원문에서 제자리에 맞는 값을 번역본에서 찾지 못함 (바뀌었거나, 자리가 바뀌었거나, 시험 항목이 빠짐)
+ * - extra: 번역본에서 원문과 제자리로 맞지 않는 값
  * - ai_source: AI가 돌려준 원문 칸이 업로드 원문과 다른 값
  * partial: 원본 일부 쪽을 글자로 읽지 못했으면(스캔 쪽) 번역본에만 있는 값은 그 쪽에서 왔을 수 있어 보지 않는다
  */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceDiff; extra: SourceDiff; ai_source: SourceDiff; count: number };
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; count: number };
 
 function joined(blocks: DocBlock[], side: "source" | "target") {
   return blocks
-    .flatMap((block) => (block.kind === "table" ? block.rows.flatMap((row) => row.cells.map((cell) => cell[side])) : block.kind === "signature" ? [] : [block[side]]))
+    .flatMap((block) => (block.kind === "table" ? block.rows.map((row) => row.cells.map((cell) => cell[side]).join("\t")) : block.kind === "signature" ? [] : [block[side]]))
     .join("\n");
+}
+
+const line_at = (text: string, index: number) => {
+  const start = text.lastIndexOf("\n", index - 1) + 1;
+  const end = text.indexOf("\n", index);
+  return text.slice(start, end === -1 ? undefined : end).replace(/\t/g, " | ").replace(/\s+/g, " ").trim();
+};
+
+/** 두 값 목록을 순서까지 맞춰 보고, 짝을 찾지 못한 값을 돌려준다 */
+function ordered_diff(a: Token[], b: Token[]) {
+  const key = (token: Token) => `${token.kind}:${token.value}`;
+  const n = a.length;
+  const m = b.length;
+  const table = new Uint16Array((n + 1) * (m + 1));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      table[i * (m + 1) + j] = key(a[i]) === key(b[j]) ? table[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
+    }
+  }
+  const only_a: Token[] = [];
+  const only_b: Token[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (key(a[i]) === key(b[j])) {
+      i += 1;
+      j += 1;
+    } else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) only_a.push(a[i++]);
+    else only_b.push(b[j++]);
+  }
+  while (i < n) only_a.push(a[i++]);
+  while (j < m) only_b.push(b[j++]);
+  return { only_a, only_b };
 }
 
 export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false): SourceCheck {
   const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
-  const original = protected_tokens(source_text);
-  const target = protected_tokens(joined(blocks, "target"));
-  const ai_source = protected_tokens(joined(blocks, "source"));
-  const missing: SourceDiff = [];
-  const extra: SourceDiff = [];
-  const changed: SourceDiff = [];
-  for (const kind of Object.keys(kind_label) as TokenKind[]) {
-    const diff = multiset_diff(original[kind], target[kind]);
-    if (diff.missing.length) missing.push({ kind, values: diff.missing });
-    if (!partial && diff.extra.length) extra.push({ kind, values: diff.extra });
-    if (!partial) {
-      const ai = multiset_diff(original[kind], ai_source[kind]);
-      const values = [...ai.missing, ...ai.extra];
-      if (values.length) changed.push({ kind, values });
-    }
-  }
-  const count = [...missing, ...extra].reduce((sum, item) => sum + item.values.length, 0);
-  return { available: true, partial, missing, extra, ai_source: changed, count };
+  const target_text = joined(blocks, "target");
+  const ai_text = joined(blocks, "source");
+  const original = ordered_tokens(source_text);
+  const diff = ordered_diff(original, ordered_tokens(target_text));
+  const missing = diff.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) }));
+  const extra = partial ? [] : diff.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(target_text, token.index) }));
+  const ai = partial ? { only_a: [], only_b: [] } : ordered_diff(original, ordered_tokens(ai_text));
+  const ai_source = [
+    ...ai.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) })),
+    ...ai.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(ai_text, token.index) })),
+  ];
+  return { available: true, partial, missing, extra, ai_source, count: missing.length + extra.length };
 }
 
 /** 블록(표는 칸)별 대조 결과. 키: "b3" 또는 "b4:2:1" */

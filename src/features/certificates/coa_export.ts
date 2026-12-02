@@ -17,7 +17,7 @@ export const export_disclaimer_draft =
 
 /** 검수 완료 번역본의 안내 */
 export const export_disclaimer =
-  "본 문서는 원본 시험성적서를 번역한 참고 문서입니다. AI 초안을 회사 담당자가 확인한 번역이며 공인 번역이나 공식 인증 문서가 아닙니다. '검수 완료'는 번역 내용에 대한 회사 내부 확인이며, 수출국 규제 적합성이나 시험기관의 성적서 발행·승인을 뜻하지 않습니다. 시험 결과의 효력은 원본 성적서를 따릅니다.";
+  "본 문서는 원본 시험성적서를 번역한 참고 문서이며, 담당자가 원본과 대조한 번역입니다. 공인 번역이나 공식 인증 문서가 아닙니다. '검수 완료'는 번역 내용에 대한 회사 내부 확인이며, 수출국 규제 적합성이나 시험기관의 성적서 발행·승인을 뜻하지 않습니다. 시험 결과의 효력은 원본 성적서를 따릅니다.";
 
 export const format_time = (iso: string | null) => (iso ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "-");
 

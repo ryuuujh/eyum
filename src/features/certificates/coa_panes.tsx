@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type SourceDiff, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -324,13 +324,23 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
 function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[] }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length)), [source_text, blocks, missing_pages]);
-  const list = (items: SourceDiff) => items.map((item) => `${token_kind_label[item.kind]} ${item.values.join(", ")}`).join(" · ");
+  // 값마다 어느 줄(시험 항목)에서 나왔는지 함께 보여 준다. 많으면 앞의 8개만
+  const list = (items: SourceItem[]) => (
+    <ul className={styles.source_items}>
+      {items.slice(0, 8).map((item, index) => (
+        <li key={index}>
+          <em>{token_kind_label[item.kind]}</em> <strong>{item.value}</strong> <span title={item.line}>— {item.line || "-"}</span>
+        </li>
+      ))}
+      {items.length > 8 && <li>… 외 {items.length - 8}개</li>}
+    </ul>
+  );
   if (!check.available) {
     return <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>;
   }
-  const partial_note = missing_pages?.length ? ` (원본 ${missing_pages.join(", ")}쪽은 글자를 못 읽어 그 쪽 값은 대조에서 빠집니다)` : "";
+  const partial_note = missing_pages?.length ? ` (원본 ${missing_pages.join(", ")}쪽은 확인 필요 — 그 쪽 값은 자동 대조에서 빠집니다)` : "";
   if (!check.count && !check.ai_source.length) {
-    return <span className={styles.check_ok}>업로드 원문 기준 수치·단위·기호·LOT 일치{partial_note}</span>;
+    return <span className={styles.check_ok}>업로드 원문 기준 항목별 수치·날짜·단위·기호·LOT 일치{partial_note}</span>;
   }
   return (
     <span className={styles.source_check}>
@@ -341,20 +351,20 @@ function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: 
         <span className={styles.source_detail}>
           {check.missing.length > 0 && (
             <span>
-              <b>원문에만 있음</b> (번역에서 바뀌었거나 빠짐): {list(check.missing)}
+              <b>원문 값이 번역본의 같은 자리에 없음</b> (바뀌었거나, 다른 항목과 자리가 바뀌었거나, 빠짐) {list(check.missing)}
             </span>
           )}
           {check.extra.length > 0 && (
             <span>
-              <b>번역문에만 있음</b> (원문에 없는 값): {list(check.extra)}
+              <b>번역본에서 원문과 자리가 맞지 않는 값</b> {list(check.extra)}
             </span>
           )}
           {check.ai_source.length > 0 && (
             <span>
-              <b>AI가 읽은 원문이 업로드 원문과 다름</b>: {list(check.ai_source)}
+              <b>AI가 읽은 원문이 업로드 원문과 다름</b> {list(check.ai_source)}
             </span>
           )}
-          <span>원본을 보고 번역문의 값을 원문과 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>
+          <span>원본을 보고 각 시험 항목의 결과·날짜를 원문과 같은 자리에 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>
         </span>
       )}
     </span>

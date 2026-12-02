@@ -15,6 +15,17 @@ import { read_zip, read_zip_text } from "./coa_zip";
 export type ExtractMethod = "pdf_text" | "office_text" | "plain_text";
 export type ExtractResult = { status: "extracted" | "ocr_required" | "failed"; method: ExtractMethod | null; text: string | null; note: string; pages?: number; missing_pages?: number[] };
 
+/** 쪽 번호(Page 2 of 3, 2/3, - 2 -, 2쪽, p.2)를 빼고 남은 내용 글자 수 */
+function content_length(text: string) {
+  return text
+    .replace(/\b(?:page|pg|p)\.?\s*\d+(?:\s*(?:of|\/)\s*\d+)?/gi, " ")
+    .replace(/\d+\s*(?:쪽|페이지)(?:\s*\/\s*\d+\s*(?:쪽|페이지)?)?/g, " ")
+    .replace(/\d+\s*\/\s*\d+/g, " ")
+    .replace(/[-–—]\s*\d+\s*[-–—]/g, " ")
+    .replace(/(?<![\p{L}\p{N}])\d{1,3}(?![\p{L}\p{N}])/gu, " ")
+    .replace(/\s/g, "").length;
+}
+
 async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   let result: Awaited<ReturnType<typeof extractTextItems>>;
   try {
@@ -26,8 +37,8 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   const missing_pages: number[] = [];
   for (const [index, items] of result.items.entries()) {
     const visible = items.filter((item) => item.str.trim().length > 0);
-    // 글자가 거의 없는 쪽 = 스캔(이미지)만 있는 쪽으로 보고 알린다
-    if (visible.map((item) => item.str).join("").replace(/\s/g, "").length < 5) missing_pages.push(index + 1);
+    // 쪽 번호·머리말 정도만 있고 내용 글자가 거의 없는 쪽 = 스캔(이미지) 결과표일 수 있어 '확인 필요'로 알린다
+    if (content_length(visible.map((item) => item.str).join(" ")) < 20) missing_pages.push(index + 1);
     const lines: { y: number; items: typeof visible }[] = [];
     for (const item of [...visible].sort((a, b) => b.y - a.y || a.x - b.x)) {
       const tolerance = Math.max(2, item.fontSize * 0.4);
@@ -63,7 +74,7 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
       text,
       pages: result.totalPages,
       missing_pages,
-      note: `PDF ${result.totalPages}쪽 중 ${missing_pages.join(", ")}쪽은 글자층이 없어 읽지 못했습니다(스캔으로 보임). AI 번역 때 원본 파일을 함께 읽습니다.`,
+      note: `PDF ${result.totalPages}쪽 중 ${missing_pages.join(", ")}쪽은 쪽 번호 외에 읽을 글자가 거의 없어 확인이 필요합니다(스캔 결과표로 보임). AI 번역 때 원본 파일을 함께 읽습니다.`,
     };
   }
   return { status: "extracted", method: "pdf_text", text, pages: result.totalPages, note: `PDF 글자층에서 ${result.totalPages}쪽을 읽었습니다.` };
@@ -145,9 +156,9 @@ function excel_general(raw: string) {
 
 const month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** 날짜 일련번호 → 서식의 y·m·d·h·s 모양대로 */
-function excel_date(serial: number, format: string) {
-  const date = new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86_400_000));
+/** 날짜 일련번호 → 서식의 y·m·d·h·s 모양대로. date1904: 매킨토시용 1904 날짜 체계(일련번호 0 = 1904-01-01) */
+function excel_date(serial: number, format: string, date1904 = false) {
+  const date = new Date((date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)) + Math.round(serial * 86_400_000));
   const pad = (value: number, size = 2) => String(value).padStart(size, "0");
   const has_time = /h/i.test(format);
   let out = "";
@@ -171,7 +182,7 @@ function excel_date(serial: number, format: string) {
 }
 
 /** 숫자 셀 값 + 서식 문자열 → 화면에 보이는 글자 (5.0%, 0012, 1,234.50, 0.20 mg/kg 등) */
-function excel_format(raw: string, code: string | null) {
+function excel_format(raw: string, code: string | null, date1904 = false) {
   const value = Number(raw);
   if (!code || !raw.trim() || !Number.isFinite(value)) return excel_general(raw);
   const sections = code.split(";");
@@ -189,7 +200,7 @@ function excel_format(raw: string, code: string | null) {
   }
   const bare = format.replace(/"[^"]*"/g, "").replace(/\\./g, "").replace(/\[[^\]]*\]/g, "");
   if (/^\s*(general|@)\s*$/i.test(bare)) return excel_general(raw);
-  if (/[ymdhs]/i.test(bare) && !/[0#?]/.test(bare.replace(/[ymdhs]/gi, ""))) return excel_date(value, bare.trim());
+  if (/[ymdhs]/i.test(bare) && !/[0#?]/.test(bare.replace(/[ymdhs]/gi, ""))) return excel_date(value, bare.trim(), date1904);
   if (/E[+-]/i.test(bare)) return excel_general(raw);
   if (bare.includes("%")) number *= 100;
   const placeholder = /[0#?][0#?,]*(?:\.[0#?]*)?|\.[0#?]+/.exec(bare)?.[0];
@@ -231,6 +242,9 @@ function excel_format(raw: string, code: string | null) {
 async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   if (!entries.has("xl/workbook.xml")) return null;
   const formats = await xlsx_formats(entries);
+  // 1904 날짜 체계 파일이면 날짜 일련번호의 기준일이 다르다 (그대로 읽으면 4년 1일 어긋남)
+  const workbook = (await read_zip_text(entries, "xl/workbook.xml")) ?? "";
+  const date1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/i.test(workbook);
   const shared: string[] = [];
   const strings = await read_zip_text(entries, "xl/sharedStrings.xml");
   if (strings) for (const si of strings.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push([...si[1].matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join(""));
@@ -252,7 +266,7 @@ async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
         else if (type === "inlineStr") value = [...inner.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join("");
         else if (type === "str" || type === "e") value = raw;
         else if (type === "b") value = raw === "1" ? "TRUE" : "FALSE";
-        else value = excel_format(raw, formats[style] ?? null);
+        else value = excel_format(raw, formats[style] ?? null, date1904);
         cells[ref ? column_index(ref) : cells.length] = value.replace(/\s+/g, " ").trim();
       }
       const filled = Array.from(cells, (value) => value ?? "");
@@ -264,7 +278,16 @@ async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   return lines.join("\n").trim();
 }
 
-function csv_cells(line: string) {
+/** CSV 구분자 고르기: 세미콜론(;)이 있으면 프랑스·유럽식(소수점이 쉼표, 12,35)으로 보고 ;만 칸 구분으로 쓴다. 탭이 있으면 탭 */
+function csv_delimiter(lines: string[]) {
+  const sample = lines.filter((line) => line.trim()).slice(0, 20);
+  const count = (char: string) => sample.reduce((sum, line) => sum + (line.split(char).length - 1), 0);
+  if (count("\t") > 0) return "\t";
+  if (count(";") > 0 && count(";") >= sample.length) return ";";
+  return ",";
+}
+
+function csv_cells(line: string, delimiter: string) {
   const out: string[] = [];
   let current = "";
   let quoted = false;
@@ -277,7 +300,7 @@ function csv_cells(line: string) {
       } else if (char === '"') quoted = false;
       else current += char;
     } else if (char === '"') quoted = true;
-    else if (char === "," || char === ";") {
+    else if (char === delimiter) {
       out.push(current.trim());
       current = "";
     } else current += char;
@@ -295,7 +318,8 @@ function plain_text(bytes: Uint8Array, csv: boolean): ExtractResult {
     return { status: "failed", method: null, text: null, note: "글자 인코딩을 읽을 수 없습니다. UTF-8로 저장한 파일을 올려 주세요." };
   }
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const out = clean_text((csv ? lines.map((line) => csv_cells(line).join("\t").replace(/\t+$/, "")) : lines).join("\n")).trim();
+  const delimiter = csv ? csv_delimiter(lines) : ",";
+  const out = clean_text((csv ? lines.map((line) => csv_cells(line, delimiter).join("\t").replace(/\t+$/, "")) : lines).join("\n")).trim();
   if (out.replace(/\s/g, "").length < 10) return { status: "failed", method: null, text: null, note: "파일에 글자가 거의 없습니다." };
   return { status: "extracted", method: "plain_text", text: out, note: `${csv ? "CSV" : "텍스트"} 파일에서 글자를 읽었습니다.` };
 }

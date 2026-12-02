@@ -147,7 +147,8 @@ export function CoaArchive({
             <span role="columnheader">원본 언어</span>
             <span role="columnheader">등록일</span>
             <span role="columnheader">번역본</span>
-            <span role="columnheader" className={styles.tb_right}>작업</span>
+            {/* 작업 열은 업무용 표 관례대로 제목을 비워 둔다 (화면 낭독기에는 "작업"으로 읽힘) */}
+            <span role="columnheader" aria-label="작업" />
           </div>
           {list.map((original) => {
             const items = by_original(original.id);

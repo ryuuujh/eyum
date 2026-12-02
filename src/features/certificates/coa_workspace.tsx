@@ -396,7 +396,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           {/* 자동 대조에서 남은 항목이 있을 때만 알려 준다 */}
           {source && source.count > 0 && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
-              업로드한 원문과 다른 값 {source.count}개 (원문에만 {source.missing.reduce((sum, item) => sum + item.values.length, 0)}개 · 번역문에만 {source.extra.reduce((sum, item) => sum + item.values.length, 0)}개)
+              업로드한 원문과 다른 값 {source.count}개 (원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
             </p>
           )}
           {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0) && (
@@ -584,7 +584,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </span>
                 <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
-                  {original.missing_pages?.length ? <span style={{ color: "#b45309", fontWeight: 700 }}> · {original.missing_pages.join(", ")}쪽 글자 못 읽음</span> : null}
+                  {original.missing_pages?.length ? <span style={{ color: "#b45309", fontWeight: 700 }}> · {original.missing_pages.join(", ")}쪽 확인 필요 (스캔 결과표로 보임)</span> : null}
                 </span>
               </div>
             </div>

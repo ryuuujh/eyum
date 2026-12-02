@@ -2107,3 +2107,30 @@
 .source_detail b {
   color: #b42318;
 }
+
+/* 원문 기준 대조 자세히: 값 · 종류 · 원문 줄(시험 항목) */
+.source_items {
+  display: grid;
+  gap: .125rem;
+  margin: .125rem 0 .25rem;
+  padding-left: 1rem;
+}
+
+.source_items li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source_items em {
+  color: var(--color_muted);
+  font-style: normal;
+}
+
+.source_items strong {
+  color: #b42318;
+}
+
+.source_items span {
+  color: var(--color_muted);
+}
