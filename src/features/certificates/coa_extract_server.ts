@@ -7,7 +7,7 @@ import "server-only";
 // 스캔 PDF·사진처럼 글자층이 없으면 추측하지 않고 'ocr_required'로 알린다.
 // PDF 일부 쪽만 글자층이 없으면(글자 표지 + 스캔 결과표 등) 그 쪽 번호를 missing_pages로 알린다.
 // Excel은 셀 값에 셀 서식(퍼센트·앞자리 0·소수 자릿수·날짜)을 입혀 화면에 보이는 그대로 읽는다 (5.0%, 0012).
-import { extractTextItems } from "unpdf";
+import { extractTextItems, getDocumentProxy, inspectPages } from "unpdf";
 import { clean_text } from "./coa_document";
 import { docx_mime, xlsx_mime } from "./coa_files";
 import { read_zip, read_zip_text } from "./coa_zip";
@@ -28,8 +28,16 @@ function content_length(text: string) {
 
 async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   let result: Awaited<ReturnType<typeof extractTextItems>>;
+  let pages_info: Awaited<ReturnType<typeof inspectPages>>["pages"] = [];
   try {
-    result = await extractTextItems(bytes);
+    const pdf = await getDocumentProxy(bytes.slice());
+    result = await extractTextItems(pdf);
+    // 쪽마다 그림이 덮은 넓이와 보이지 않는 글자(스캔 위 OCR 글자층)를 본다
+    try {
+      pages_info = (await inspectPages(pdf)).pages;
+    } catch {
+      pages_info = [];
+    }
   } catch (error) {
     return { status: "failed", method: null, text: null, note: `PDF를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -37,8 +45,13 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   const missing_pages: number[] = [];
   for (const [index, items] of result.items.entries()) {
     const visible = items.filter((item) => item.str.trim().length > 0);
-    // 쪽 번호·머리말 정도만 있고 내용 글자가 거의 없는 쪽 = 스캔(이미지) 결과표일 수 있어 '확인 필요'로 알린다
-    if (content_length(visible.map((item) => item.str).join(" ")) < 20) missing_pages.push(index + 1);
+    // '확인 필요' 쪽: 그림에만 담긴 내용이 글자로 읽히지 않았을 수 있는 쪽
+    // ① 쪽 번호·머리말 정도만 있고 내용 글자가 거의 없음 (전체가 스캔)
+    // ② 제목·쪽 번호는 글자인데 결과표 같은 큰 그림(쪽 넓이 20% 이상)이 있고, 그 그림에 OCR 글자층이 없음
+    const info = pages_info[index];
+    const text_only_header = content_length(visible.map((item) => item.str).join(" ")) < 20;
+    const image_without_text = Boolean(info && info.imageCoverage >= 0.2 && info.invisibleTextLength < 30);
+    if (text_only_header || image_without_text) missing_pages.push(index + 1);
     const lines: { y: number; items: typeof visible }[] = [];
     for (const item of [...visible].sort((a, b) => b.y - a.y || a.x - b.x)) {
       const tolerance = Math.max(2, item.fontSize * 0.4);
@@ -74,7 +87,7 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
       text,
       pages: result.totalPages,
       missing_pages,
-      note: `PDF ${result.totalPages}쪽 중 ${missing_pages.join(", ")}쪽은 쪽 번호 외에 읽을 글자가 거의 없어 확인이 필요합니다(스캔 결과표로 보임). AI 번역 때 원본 파일을 함께 읽습니다.`,
+      note: `PDF ${result.totalPages}쪽 중 ${missing_pages.join(", ")}쪽은 내용(결과표 등)이 그림으로 들어 있어 글자로 읽지 못했을 수 있습니다. 확인이 필요하며, AI 번역은 원본 PDF를 함께 읽습니다.`,
     };
   }
   return { status: "extracted", method: "pdf_text", text, pages: result.totalPages, note: `PDF 글자층에서 ${result.totalPages}쪽을 읽었습니다.` };

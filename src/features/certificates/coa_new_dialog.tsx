@@ -117,6 +117,7 @@ export function NewCoaDialog({
         size: file.size,
         pages: typeof read.pages === "number" ? read.pages : null,
         missing_pages: Array.isArray(read.missing_pages) && read.missing_pages.length ? read.missing_pages : undefined,
+        read_version: 2,
         file,
         file_hash: hash,
         source_lang,

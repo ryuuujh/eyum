@@ -22,6 +22,8 @@ export type CoaOriginal = {
   pages?: number | null;
   /** 글자층이 없어 읽지 못한 PDF 쪽 (글자 표지 + 스캔 결과표 등). 있으면 AI 번역 때 원본 파일을 함께 읽는다 */
   missing_pages?: number[];
+  /** 원본 읽기 규칙 버전. 2 = 그림 결과표 쪽 확인(PR #18). 낮으면 열 때 다시 확인한다 */
+  read_version?: number;
   file: Blob;
   /** 같은 파일 중복 등록을 막는 내용 지문 (SHA-256) */
   file_hash: string;

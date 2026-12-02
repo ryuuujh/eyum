@@ -83,8 +83,9 @@ const number_re = /(?:(?<![\p{L}\p{N}])[-−])?\d+(?:[.,]\d+)*/gu;
 const comparator_re = /≤|≥|<=|>=|≦|≧|<|>|±|＜|＞/g;
 const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 단위는 홀로 쓰인 것만 (앞뒤에 다른 글자가 붙으면 낱말의 일부: écologique의 log, mppm 등은 단위가 아님)
+// 복합 단위(mg/kg 등)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
 const unit_re =
-  /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!\p{L})/gu;
+  /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\p{L}\d/])/gu;
 const code_re = /\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b/g;
 
 type TokenKind = "number" | "comparator" | "detection" | "unit" | "code" | "date";
@@ -209,6 +210,154 @@ export const cell_key = (block_id: string, row: number, cell: number) => `${bloc
 
 export const token_kind_label = kind_label;
 
+
+// ---------------- 시험명 ↔ 결과 짝 확인 ----------------
+// 같은 값이 같은 순서로 있어도, 시험명과 결과의 짝이 바뀌면(납 5·카드뮴 2 → 카드뮴 5·납 2) 결과가 틀린다.
+// 원문 줄(시험명 + 결과)마다 번역본에서 같은 결과를 가진 줄을 찾아, 시험명이 같은 시험인지 본다.
+// - 자주 쓰는 시험 항목은 언어별 이름을 묶어 같은 시험인지 판정한다 (납 = Lead = Plomb = (Pb))
+// - 원소기호·약어처럼 번역해도 그대로인 표시가 있으면 그것으로 판정한다
+// - 판정할 수 없으면 '일치'로 보지 않고 '직접 확인 필요'로 돌려준다
+const test_items: { id: string; re: RegExp }[] = [
+  { id: "coliform", re: /대장균군|coliformes?|coliforms?/iu },
+  { id: "ecoli", re: /대장균|e\.?\s?coli|escherichia/iu },
+  { id: "salmonella", re: /살모넬라|salmonella/iu },
+  { id: "listeria", re: /리스테리아|listeria/iu },
+  { id: "staph", re: /황색포도상구균|staphylococcus|s\.\s?aureus/iu },
+  { id: "tpc", re: /일반세균|세균수|total (?:plate|aerobic|viable) count|aerobic plate count|\btpc\b|\bapc\b|flore (?:a[ée]robie )?(?:m[ée]sophile )?totale|germes totaux/iu },
+  { id: "yeast", re: /효모|yeasts?|levures?/iu },
+  { id: "mold", re: /곰팡이|mou?lds?|moisissures?/iu },
+  { id: "aflatoxin", re: /아플라톡신|aflatoxines?/iu },
+  { id: "satfat", re: /포화지방|saturated fat|acides gras satur[ée]s/iu },
+  { id: "transfat", re: /트랜스지방|trans fat|acides gras trans/iu },
+  { id: "pb", re: /납|\blead\b|\bplomb\b|\bpb\b|\bchì\b/iu },
+  { id: "cd", re: /카드뮴|cadmium|\bcd\b/iu },
+  { id: "hg", re: /수은|mercury|mercure|\bhg\b|thủy ngân/iu },
+  { id: "as", re: /비소|arsenic|\(as\)/iu },
+  { id: "sn", re: /주석|\(sn\)|\btin\b|[ée]tain/iu },
+  { id: "moisture", re: /수분|moisture|water content|humidit[ée]|teneur en eau|độ ẩm/iu },
+  { id: "fat", re: /지방|\bfat\b|lipides?|mati[èe]res? grasses?|chất béo/iu },
+  { id: "protein", re: /단백질|proteins?|prot[ée]ines?|chất đạm/iu },
+  { id: "carb", re: /탄수화물|carbohydrates?|glucides/iu },
+  { id: "sugar", re: /당류|sugars?|sucres?/iu },
+  { id: "fiber", re: /식이섬유|dietary fib(?:er|re)|fibres? alimentaires?/iu },
+  { id: "sodium", re: /나트륨|sodium|\bna\b|natri/iu },
+  { id: "cholesterol", re: /콜레스테롤|cholest[ée]rol/iu },
+  { id: "energy", re: /열량|에너지|energy|calories|[ée]nergie|valeur [ée]nerg[ée]tique/iu },
+  { id: "ash", re: /회분|\bash\b|cendres?/iu },
+  { id: "ph", re: /\bph\b/iu },
+];
+
+/** 시험명에서 알아본 시험 항목 (긴 이름부터 지워 가며: 대장균군을 대장균으로 다시 세지 않게) */
+function test_ids(name: string) {
+  let rest = name;
+  const ids = new Set<string>();
+  for (const item of test_items) {
+    const m = item.re.exec(rest);
+    if (m) {
+      ids.add(item.id);
+      rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length);
+    }
+  }
+  return ids;
+}
+
+/** 번역해도 그대로 남는 표시: 괄호 속 원소기호·약어(Pb, Cd, TPC), 라틴 학명(Salmonella spp., E. coli) */
+function anchors(name: string) {
+  const out = new Set<string>();
+  for (const m of name.matchAll(/\(([A-Z][a-z]?|[A-Z]{2,6})\)/g)) out.add(m[1].toLowerCase());
+  for (const m of name.matchAll(/\b([A-Z][a-z]+ spp?\.|[A-Z]\. ?[a-z]{3,})/g)) out.add(m[1].toLowerCase().replace(/\s/g, ""));
+  return out;
+}
+
+const plain_name = (value: string) => value.toLowerCase().replace(/[\s.,:;()\[\]\-–—_*•·|]+/g, "");
+
+type ResultRow = { name: string; line: string; key: string };
+
+/** 한 줄(또는 표 한 행)을 시험명과 결과 값으로 나눈다. 결과 값이 없거나 시험명 글자가 없으면 null */
+function result_row(cells: string[], line: string): ResultRow | null {
+  const first_value_cell = cells.findIndex((cell) => ordered_tokens(cell).some((token) => token.kind === "number" || token.kind === "detection"));
+  if (first_value_cell === -1) return null;
+  let name: string;
+  let values_text: string;
+  if (cells.length > 1 && first_value_cell > 0) {
+    name = cells.slice(0, first_value_cell).join(" ");
+    values_text = cells.slice(first_value_cell).join("\t");
+  } else {
+    const text = cells.join("\t");
+    const first = ordered_tokens(text).find((token) => token.kind === "number" || token.kind === "detection");
+    name = first ? text.slice(0, first.index) : "";
+    values_text = first ? text.slice(first.index) : "";
+  }
+  name = name.replace(/[:：\t]+\s*$/, "").trim();
+  // 시험명 글자: 한글·한자는 한 글자도 이름이 된다(납, 铅), 그 밖의 글자는 두 글자 이상
+  if (!/[\p{Script=Hangul}\p{Script=Han}]|\p{L}{2,}/u.test(name)) return null;
+  const key = ordered_tokens(values_text)
+    .filter((token) => token.kind !== "code")
+    .map((token) => `${token.kind}:${token.value}`)
+    .join(" ");
+  return key ? { name, line: line.replace(/\t/g, " | ").replace(/\s+/g, " ").trim(), key } : null;
+}
+
+export type PairIssue = { source: string; target: string };
+
+/** 원문 줄마다 같은 결과를 가진 번역 줄을 찾아 시험명 짝을 본다 */
+function check_pairs(source_text: string, blocks: DocBlock[]) {
+  const source_rows = source_text
+    .split("\n")
+    .map((line) => result_row(line.split("\t"), line))
+    .filter((row): row is ResultRow => row !== null);
+  const target_rows: (ResultRow & { ai_name: string })[] = [];
+  for (const block of blocks) {
+    if (block.kind === "table") {
+      for (const row of block.rows) {
+        const target = result_row(row.cells.map((cell) => cell.target), row.cells.map((cell) => cell.target).join("\t"));
+        const source = result_row(row.cells.map((cell) => cell.source), row.cells.map((cell) => cell.source).join("\t"));
+        if (target) target_rows.push({ ...target, ai_name: source?.name ?? "" });
+      }
+    } else if (block.kind !== "signature") {
+      for (const [index, line] of block.target.split("\n").entries()) {
+        const target = result_row([line], line);
+        const source = result_row([block.source.split("\n")[index] ?? ""], block.source.split("\n")[index] ?? "");
+        if (target) target_rows.push({ ...target, ai_name: source?.name ?? "" });
+      }
+    }
+  }
+  const used = new Set<number>();
+  const mismatch: PairIssue[] = [];
+  const unverified: PairIssue[] = [];
+  let cursor = 0;
+  for (const row of source_rows) {
+    // 같은 결과 값을 가진 번역 줄을 순서대로 찾는다 (못 찾으면 값 대조에서 이미 경고됨)
+    let found = -1;
+    for (let i = cursor; i < target_rows.length && found === -1; i += 1) if (!used.has(i) && target_rows[i].key === row.key) found = i;
+    for (let i = 0; i < cursor && found === -1; i += 1) if (!used.has(i) && target_rows[i].key === row.key) found = i;
+    if (found === -1) continue;
+    used.add(found);
+    cursor = found + 1;
+    const target = target_rows[found];
+    const issue = { source: row.line, target: target.line };
+    const source_ids = test_ids(row.name);
+    const target_ids = test_ids(target.name);
+    const ai_ids = target.ai_name ? test_ids(target.ai_name) : new Set<string>();
+    const shares = (a: Set<string>, b: Set<string>) => [...a].some((id) => b.has(id));
+    if (source_ids.size && target_ids.size) {
+      if (!shares(source_ids, target_ids) || (ai_ids.size > 0 && !shares(source_ids, ai_ids))) mismatch.push(issue);
+      continue;
+    }
+    if (plain_name(row.name) === plain_name(target.name)) continue;
+    const source_marks = anchors(row.name);
+    if (source_marks.size) {
+      const target_marks = anchors(target.name);
+      const target_plain = target.name.toLowerCase();
+      if ([...source_marks].every((mark) => target_marks.has(mark) || target_plain.includes(mark))) continue;
+      mismatch.push(issue);
+      continue;
+    }
+    unverified.push(issue);
+  }
+  return { mismatch, unverified };
+}
+
 /** 원문 기준 대조의 한 값: 어떤 값이, 원문(또는 번역문)의 어느 줄에 있었는지 */
 export type SourceItem = { kind: TokenKind; value: string; line: string };
 
@@ -221,7 +370,8 @@ export type SourceItem = { kind: TokenKind; value: string; line: string };
  * - ai_source: AI가 돌려준 원문 칸이 업로드 원문과 다른 값
  * partial: 원본 일부 쪽을 글자로 읽지 못했으면(스캔 쪽) 번역본에만 있는 값은 그 쪽에서 왔을 수 있어 보지 않는다
  */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; count: number };
+/** pair_mismatch: 시험명과 결과의 짝이 원문과 다름 / pair_unverified: 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없음 → 직접 확인 필요 */
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; pair_unverified: PairIssue[]; count: number };
 
 function joined(blocks: DocBlock[], side: "source" | "target") {
   return blocks
@@ -263,7 +413,7 @@ function ordered_diff(a: Token[], b: Token[]) {
 }
 
 export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false): SourceCheck {
-  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], count: 0 };
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], pair_unverified: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
   const target_text = joined(blocks, "target");
   const ai_text = joined(blocks, "source");
@@ -276,7 +426,8 @@ export function check_against_source(source_text: string | null, blocks: DocBloc
     ...ai.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) })),
     ...ai.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(ai_text, token.index) })),
   ];
-  return { available: true, partial, missing, extra, ai_source, count: missing.length + extra.length };
+  const pairs = check_pairs(source_text, blocks);
+  return { available: true, partial, missing, extra, ai_source, pair_mismatch: pairs.mismatch, pair_unverified: pairs.unverified, count: missing.length + extra.length + pairs.mismatch.length };
 }
 
 /** 블록(표는 칸)별 대조 결과. 키: "b3" 또는 "b4:2:1" */

@@ -30,7 +30,9 @@ export function export_data(original: CoaOriginal, translation: CoaTranslation):
   const warning_parts = [
     !approved ? `검수 완료 전 번역본입니다 (${status_labels[translation.status]}).` : "",
     summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건.` : "",
-    source.count ? `업로드 원문과 다른 값 ${source.count}개.` : "",
+    source.count ? `업로드 원문과 다른 곳 ${source.count}개.` : "",
+    !approved && source.pair_unverified.length ? `시험명–결과 짝 직접 확인 필요 ${source.pair_unverified.length}개.` : "",
+    !approved && original.missing_pages?.length ? `원본 ${original.missing_pages.join(", ")}쪽 확인 필요(결과표가 그림).` : "",
     summary.empty ? `미번역 ${summary.empty}건.` : "",
     summary.unclear ? `원문 확인 필요 ${summary.unclear}건.` : "",
   ].filter(Boolean);

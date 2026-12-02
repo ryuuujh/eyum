@@ -107,6 +107,27 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     top_country_ref.current = top_country;
   }, [top_country]);
 
+  // 예전 규칙으로 등록한 PDF는 열 때 한 번 다시 확인한다: 결과표가 그림인 쪽(확인 필요)을 찾아 기록 (서버에서 글자만 다시 읽음, AI 사용 안 함)
+  const rechecked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!original || original.mime !== "application/pdf" || (original.read_version ?? 1) >= 2 || rechecked.current.has(original.id)) return;
+    rechecked.current.add(original.id);
+    const target = original;
+    (async () => {
+      try {
+        const form = new FormData();
+        form.append("file", new File([target.file], target.file_name, { type: target.mime }));
+        const response = await fetch("/certificates/api/extract", { method: "POST", body: form });
+        if (!response.ok) return;
+        const read = (await response.json()) as { missing_pages?: number[]; note?: string; pages?: number };
+        const missing = Array.isArray(read.missing_pages) && read.missing_pages.length ? read.missing_pages : undefined;
+        await save_original({ ...target, missing_pages: missing, read_note: missing ? read.note ?? target.read_note : target.read_note, pages: target.pages ?? read.pages ?? null, read_version: 2 });
+      } catch {
+        // 다시 확인하지 못해도 작업은 계속할 수 있다
+      }
+    })();
+  }, [original]);
+
   // 지금 화면에 열린 성적서·번역 언어 (AI 번역이 끝났을 때 결과를 어디에 넣을지 판단)
   const view_ref = useRef({ id: current_id, lang: target_lang });
   useEffect(() => {
@@ -396,9 +417,19 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           {/* 자동 대조에서 남은 항목이 있을 때만 알려 준다 */}
           {source && source.count > 0 && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
-              업로드한 원문과 다른 값 {source.count}개 (원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
+              업로드한 원문과 다른 곳 {source.count}개 (시험명–결과 짝 {source.pair_mismatch.length}개 · 원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
             </p>
           )}
+          {source && source.pair_unverified.length > 0 && (
+            <p className={styles.alert} style={{ marginTop: ".5rem", background: "#fff7ed", color: "#b45309" }}>
+              시험명–결과 짝 직접 확인 필요 {source.pair_unverified.length}개 — 원본과 비교해 확인한 뒤 저장해 주세요.
+            </p>
+          )}
+          {original?.missing_pages?.length ? (
+            <p className={styles.alert} style={{ marginTop: ".5rem", background: "#fff7ed", color: "#b45309" }}>
+              원본 {original.missing_pages.join(", ")}쪽 확인 필요 — 결과표가 그림이라 자동 대조에서 빠졌습니다. 원본 PDF와 직접 대조해 주세요.
+            </p>
+          ) : null}
           {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0) && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
               아직 남은 항목: {summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건 ` : ""}
@@ -691,6 +722,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               blocks={work.blocks}
               source_text={original.source_text}
               missing_pages={original.missing_pages}
+              on_retranslate={original.missing_pages?.length && original.mime === "application/pdf" ? run_ai_translate : undefined}
               on_change={(blocks) => {
                 set_work((current) => ({ ...current, blocks }));
                 set_dirty(true);

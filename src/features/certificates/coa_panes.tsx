@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type SourceItem, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -320,8 +320,9 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
   return <textarea className={styles.edit_text} rows={1} value={value} aria-label={label} onChange={(event) => on_change(event.target.value)} spellCheck={false} />;
 }
 
-// 업로드한 원문 기준 대조 결과 한 줄 + 자세히 (원문에만 / 번역문에만 / AI가 읽은 원문과 다른 값)
-function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[] }) {
+// 업로드한 원문 기준 대조 결과 한 줄 + 자세히
+// 빨강: 값·단위·날짜가 다르거나 시험명–결과 짝이 바뀜 / 주황: 시험명–결과 짝을 자동으로 판정할 수 없어 직접 확인 필요 / 초록: 모두 확인됨
+function SourceCheckLine({ source_text, blocks, missing_pages, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; on_retranslate?: () => void }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length)), [source_text, blocks, missing_pages]);
   // 값마다 어느 줄(시험 항목)에서 나왔는지 함께 보여 준다. 많으면 앞의 8개만
@@ -335,23 +336,58 @@ function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: 
       {items.length > 8 && <li>… 외 {items.length - 8}개</li>}
     </ul>
   );
+  const pair_list = (items: PairIssue[]) => (
+    <ul className={styles.source_items}>
+      {items.slice(0, 8).map((item, index) => (
+        <li key={index} title={`원문: ${item.source}\n번역: ${item.target}`}>
+          <span>원문</span> <strong>{item.source}</strong> <span>→ 번역</span> <strong>{item.target}</strong>
+        </li>
+      ))}
+      {items.length > 8 && <li>… 외 {items.length - 8}개</li>}
+    </ul>
+  );
+  // 원본 일부 쪽의 결과표가 그림이라 글자로 읽지 못했으면: 그 쪽은 자동 대조에서 빠진다 → 원본 PDF로 다시 번역할 수 있게
+  const partial = missing_pages?.length ? (
+    <span className={styles.check_warn}>
+      원본 {missing_pages.join(", ")}쪽 확인 필요 — 결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다.
+      {on_retranslate && (
+        <button type="button" className={`${styles.button} ${styles.small}`} style={{ marginLeft: ".5rem" }} onClick={on_retranslate}>
+          원본 PDF로 다시 번역
+        </button>
+      )}
+    </span>
+  ) : null;
   if (!check.available) {
     return <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>;
   }
-  const partial_note = missing_pages?.length ? ` (원본 ${missing_pages.join(", ")}쪽은 확인 필요 — 그 쪽 값은 자동 대조에서 빠집니다)` : "";
-  if (!check.count && !check.ai_source.length) {
-    return <span className={styles.check_ok}>업로드 원문 기준 항목별 수치·날짜·단위·기호·LOT 일치{partial_note}</span>;
+  const red = check.count + check.ai_source.length;
+  const amber = check.pair_unverified.length;
+  if (!red && !amber) {
+    return (
+      <>
+        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·LOT와 시험명–결과 짝 일치</span>
+        {partial}
+      </>
+    );
   }
   return (
     <span className={styles.source_check}>
-      <button type="button" className={styles.issue_text} aria-expanded={open} onClick={() => set_open((value) => !value)}>
-        업로드 원문과 다른 값 {check.count}개{partial_note} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
+      <button type="button" className={styles.issue_text} data-tone={red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
+        {red ? `업로드 원문과 다른 곳 ${check.count + (check.count ? 0 : check.ai_source.length)}개` : ""}
+        {red && amber ? " · " : ""}
+        {amber ? `시험명–결과 짝 직접 확인 필요 ${amber}개` : ""} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
       </button>
+      {partial}
       {open && (
         <span className={styles.source_detail}>
+          {check.pair_mismatch.length > 0 && (
+            <span>
+              <b>시험명과 결과의 짝이 원문과 다름</b> (같은 결과가 다른 시험명에 붙음) {pair_list(check.pair_mismatch)}
+            </span>
+          )}
           {check.missing.length > 0 && (
             <span>
-              <b>원문 값이 번역본의 같은 자리에 없음</b> (바뀌었거나, 다른 항목과 자리가 바뀌었거나, 빠짐) {list(check.missing)}
+              <b>원문 값이 번역본의 같은 자리에 없음</b> (값·단위가 바뀌었거나, 다른 항목과 자리가 바뀌었거나, 빠짐) {list(check.missing)}
             </span>
           )}
           {check.extra.length > 0 && (
@@ -364,7 +400,12 @@ function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: 
               <b>AI가 읽은 원문이 업로드 원문과 다름</b> {list(check.ai_source)}
             </span>
           )}
-          <span>원본을 보고 각 시험 항목의 결과·날짜를 원문과 같은 자리에 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>
+          {amber > 0 && (
+            <span className={styles.source_amber}>
+              <b>직접 확인 필요</b> — 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없는 줄입니다. 원본과 비교해 시험명과 결과가 맞게 짝지어졌는지 확인해 주세요. {pair_list(check.pair_unverified)}
+            </span>
+          )}
+          {red > 0 && <span>원본을 보고 각 시험 항목의 결과·단위·날짜를 원문과 같은 시험명 옆에 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>}
         </span>
       )}
     </span>
@@ -375,6 +416,7 @@ export function TranslationPane({
   blocks,
   source_text,
   missing_pages,
+  on_retranslate,
   on_change,
   header,
   bar,
@@ -384,6 +426,8 @@ export function TranslationPane({
   /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
   source_text: string | null;
   missing_pages?: number[];
+  /** 원본 일부 쪽을 글자로 읽지 못했을 때 [원본 PDF로 다시 번역] */
+  on_retranslate?: () => void;
   on_change: (blocks: DocBlock[]) => void;
   header: ReactNode;
   /** 머리줄 아래 작업 줄 (사용 국가 · 임시 저장 · 검수 완료 · 내보내기) */
@@ -439,9 +483,9 @@ export function TranslationPane({
               {summary.mismatch ? <span className={styles.check_bad}>칸별 대조 필요 {summary.mismatch}건</span> : null}
               {summary.empty > 0 && <span className={styles.check_warn}>미번역 {summary.empty}건</span>}
               {summary.unclear > 0 && <span className={styles.check_warn}>원문 확인 필요 {summary.unclear}건</span>}
-              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} />
+              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} on_retranslate={on_retranslate} />
             </span>
-            <span>숫자·단위·부등호·LOT가 원문과 다르면 빨갛게 표시됩니다. 경고를 누르면 고치는 방법이 나옵니다.</span>
+            <span>숫자·단위·날짜·부등호·LOT나 시험명–결과 짝이 원문과 다르면 빨갛게, 자동으로 판정할 수 없으면 주황으로 표시됩니다. 경고를 누르면 자세한 내용이 나옵니다.</span>
           </div>
           <div className={styles.doc} style={{ ["--zoom" as string]: zoom.zoom }}>
             {blocks.map((block) => {

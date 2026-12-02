@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
 import { download_docx, download_original, export_data, format_time, open_print } from "./coa_export";
 import { format_bytes } from "./coa_files";
-import { country_label, language_label, use_countries } from "./coa_languages";
+import { language_label, use_countries } from "./coa_languages";
 import { status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import styles from "./coa.module.css";
 
@@ -211,12 +211,17 @@ export function CoaArchive({
                   items.map((translation) => (
                     <div key={translation.id} className={`${styles.tb_row} ${styles.tb_sub}`} role="row">
                       <span role="cell" />
-                      <span role="cell" className={styles.tb_name}>
+                      {/* 번역본 정보는 원본 열(제품·원본 언어·등록일)에 맞추지 않고 한 덩어리로: 언어 · 이름 → 상태 → 사용 국가 · 수정일 */}
+                      <span role="cell" className={styles.tb_sub_panel}>
+                        <span className={styles.tb_lang_code}>{translation.target_lang.toUpperCase()}</span>
                         <strong className={styles.tb_sub_name}>
-                          <span className={styles.tb_branch} aria-hidden="true">└</span>
                           {language_label(translation.target_lang)} 번역본
                           {translation.label && <span className={styles.tb_label}> · {translation.label}</span>}
                         </strong>
+                        <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
+                        <span className={styles.tb_sub_meta} title={`수정 ${format_time(translation.updated_at)}`}>
+                          수정 {short_time(translation.updated_at)}
+                        </span>
                         {translation.note && (
                           <small className={styles.tb_note} title={translation.note}>
                             <NoteIcon />
@@ -224,12 +229,6 @@ export function CoaArchive({
                           </small>
                         )}
                       </span>
-                      <span role="cell" className={styles.tb_text}>사용 국가 {country_label(translation.country)}</span>
-                      <span role="cell">
-                        <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
-                      </span>
-                      <span role="cell" className={styles.tb_date} title={`수정 ${format_time(translation.updated_at)}`}>{short_time(translation.updated_at)}</span>
-                      <span role="cell" />
                       <span role="cell" className={styles.tb_actions}>
                         <button type="button" className={styles.tb_open} onClick={() => on_open(original.id, translation.target_lang)}>열기</button>
                         <span className={styles.menu_wrap} data-download-menu="">
