@@ -280,3 +280,31 @@
 - 수행 방법: `doc_preview.tsx`의 PL·CI 미리보기를 가상 값으로 정적 HTML로 그리고(cipl.module.css + 앱 공통 `* { box-sizing: border-box }`), 헤드리스 Chrome `--print-to-pdf`로 A4 PDF를 만들어 이미지로 확인. 고치기 전·후 인쇄 규칙 비교
 - 관찰한 결과: 고치기 전 + border-box → PL 오른쪽 바깥 선이 잘림(사용자 화면과 같은 현상 재현). border-box가 없으면 잘리지 않음 → 앱 공통 box-sizing과 표 폭 100%가 겹쳐 생기는 문제. 고친 뒤 + border-box → 오른쪽 선이 보임
 - 미검증: 앱 화면에서 직접 PDF 저장 (사용자 확인 필요). 정적 HTML은 인쇄 전환 규칙(:global)을 빼고 같은 값을 바로 넣어 시험
+
+## 2026-12-02 / 수출 제품 Pack(EA) 입력으로 박스 수 계산
+
+- 수행 방법: `npx tsc --noEmit`, `eslint item_tables.tsx`, 개발 서버에서 `/export_documents` 컴파일·200 응답 확인
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0, 페이지 정상 컴파일
+- 미검증: 브라우저에서 Pack 입력 → 박스 수·중량 계산, 나누어떨어지지 않을 때 안내 문구 화면 확인
+
+## 2026-12-02 / CI/PL 표 숫자 입력 칸 오른쪽 정렬 맞춤
+
+- 수행 방법: CSS만 변경 (칸 안쪽 여백 10px + 입력 칸 테두리 1px = 입력 칸 안쪽 여백 10px + 테두리 1px로 계산)
+- 미검증: 브라우저 화면에서 정렬 확인
+
+## 2026-12-02 / CI/PL 수출 제품 표 금액·중량 칸 사이 여백
+
+- 수행 방법: typecheck, eslint
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / CI/PL 입력 칸 폭 줄이기, CI 통화 선택
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents`, 개발 서버 `/export_documents`·`/export_declaration` 200 확인. tsx로 CI 통화 KRW 가상 송장 계산 (KRW 기본 단가 2,500 제품 3박스, 직접 단가 1,234.5 2박스, USD 기본 단가 제품 1박스), 통화 없는 예전 저장값 불러오기
+- 관찰한 결과: 통과·오류 0. 금액 150,000 / 49,380(원 단위 반올림), USD 기본 단가 제품은 "KRW 단가 입력 필요"로 저장 막힘, DocData.currency KRW, 표기 "₩ 60,000", "€ 12.50", "S$ 0.8333". 예전 저장값은 USD
+- 미검증: 브라우저에서 통화 선택·확인 창·미리보기·엑셀 파일 열어 보기, PI 가져오기 화면, 다른 양식 채우기 화면
+
+## 2026-12-02 / 다른 양식 업로드 시 양식 종류(CI · PL · 통합) 선택
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents`. tsx로 가상 통합 양식(Shipper·Invoice No.·Packing List No.·Consignee·Port of Loading·Terms of Payment, 품목 머리글 No/Description/Quantity/Unit Price/Amount/CTN/N.W/G.W)을 세 종류로 각각 scan
+- 관찰한 결과: 통과·오류 0. CI → 표 CI, 결제조건·단가·금액·합계 금액 들어가고 PL No.·박스·N.W·G.W 없음. PL → 표 PL, PL No.·박스·N.W·G.W 들어가고 결제조건·단가·금액 없음. 통합 → 전부
+- 미검증: 브라우저에서 메뉴·파일 선택·종류 칩 변경 화면 확인

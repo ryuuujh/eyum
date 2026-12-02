@@ -30,7 +30,10 @@
 .pick_value { position: absolute; left: 11px; right: 30px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--color_text); }
 .textarea { min-height: 60px; resize: vertical; }
 .missing { border-color: #c62f2f !important; background: #fdeaea !important; }
-.num_input { width: 84px; text-align: right; }
+.num_input { width: 84px; text-align: right; -moz-appearance: textfield; }
+.num_input::-webkit-inner-spin-button, .num_input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* 표 숫자 칸: 입력 칸 안 숫자의 오른쪽 끝을 입력 칸 없는 칸 숫자와 같은 선에 (칸 안쪽 여백 10px + 테두리 1px만큼 바깥으로) */
+.table td.num .num_input:last-child { margin-right: -11px; }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
@@ -52,6 +55,9 @@
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 140px; background: #fff; border: 1px solid var(--color_border); border-radius: var(--radius_control); box-shadow: var(--shadow_card); padding: 4px; display: grid; }
 .menu_item { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--radius_control); font: inherit; font-size: 13px; color: var(--color_text); cursor: pointer; white-space: nowrap; }
 .menu_item:hover, .menu_item:focus-visible { background: var(--color_background); outline: none; }
+.menu_head { font-size: 11px; font-weight: 600; color: var(--color_muted); padding: 6px 10px 4px; }
+.menu_item:has(.menu_desc) { display: grid; gap: 2px; white-space: normal; }
+.menu_desc { font-size: 11px; color: var(--color_muted); }
 
 .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
 .badge_fail { background: #fdeaea; color: #c62f2f; }
@@ -63,6 +69,17 @@
 .table th, .table td { border-bottom: 1px solid var(--color_border); padding: 8px 10px; text-align: left; vertical-align: middle; }
 .table th { font-size: 12px; color: var(--color_muted); font-weight: 600; background: var(--color_background); }
 .table .num { text-align: right; }
+/* 표 머리글 안 통화 선택: 작은 알약 모양 칩 (누르면 통화 목록) */
+.th_select {
+  appearance: none; -webkit-appearance: none; vertical-align: middle; margin-left: 6px;
+  height: 22px; padding: 0 20px 0 9px; border: 1px solid transparent; border-radius: 999px;
+  background: var(--color_primary_tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23185b48' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center;
+  font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 20px; color: var(--color_primary);
+  cursor: pointer; transition: border-color .15s, background-color .15s;
+}
+.th_select:hover { border-color: var(--color_primary); }
+.th_select:focus-visible { outline: none; border-color: var(--color_primary); box-shadow: 0 0 0 3px var(--color_primary_tint); }
+.table .num_wide { padding-left: 28px; white-space: nowrap; }   /* 금액 · 중량처럼 긴 숫자 칸 사이 여백 */
 .total_row td { font-weight: 700; }
 .sub_name { font-size: 11px; color: var(--color_muted); }
 .sub_name_fail { font-size: 11px; color: #c62f2f; }

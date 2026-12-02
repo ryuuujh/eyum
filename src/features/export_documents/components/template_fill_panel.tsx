@@ -4,41 +4,67 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Modal } from "@/components/ui/modal";
 import type { DocData } from "../calc";
-import { fill_template, fill_values, filled_workbook, placement_key, scan_template, type Placement, type Scan } from "../template_fill";
+import { fill_template, fill_values, filled_workbook, placement_key, scan_template, TEMPLATE_KIND_LABEL, type Placement, type Scan, type TemplateKind } from "../template_fill";
 import { sheet_views, type SheetView } from "../template_view";
 import s from "../cipl.module.css";
 
 const MODE_LABEL: Record<Placement["mode"], string> = { right: "오른쪽 칸", below: "아래 칸", inline: "같은 칸 뒤" };
 const show = (v: string | number) => (typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : v.replace(/\n/g, " / "));
 
-export type Template = { id: number; file: string; buf: ArrayBuffer };   // id: 같은 파일을 다시 올려도 새로 시작
+export type Template = { id: number; file: string; buf: ArrayBuffer; kind: TemplateKind };   // id: 같은 파일을 다시 올려도 새로 시작
 
-/** [다른 양식 업로드] 버튼: .xlsx만 받아 원본 내용을 넘긴다 */
+const KINDS: { kind: TemplateKind; desc: string }[] = [
+  { kind: "CI", desc: "Commercial Invoice만 있는 파일" },
+  { kind: "PL", desc: "Packing List만 있는 파일" },
+  { kind: "CIPL", desc: "CI·PL을 한 시트에 쓰거나 두 시트가 같이 있는 파일" },
+];
+
+/** [다른 양식 업로드 ▾] 버튼: 양식 종류(CI · PL · 통합)를 먼저 고른 뒤 .xlsx만 받아 원본 내용을 넘긴다 */
 export function TemplateUploadButton({ onPick, onMessage }: { onPick: (t: Template) => void; onMessage: (title: string, text: string) => void }) {
   const [busy, set_busy] = useState(false);
+  const [menu, set_menu] = useState(false);
+  const kind = useRef<TemplateKind>("CIPL");
+  const input = useRef<HTMLInputElement>(null);
+  const seq = useRef(0);   // 올릴 때마다 새 id (같은 파일을 다시 올려도 새로 시작)
   async function pick(file: File) {
     const ext = (file.name.split(".").pop() ?? "").toLowerCase();
     if (ext !== "xlsx") { onMessage("지원하지 않는 파일 형식입니다.", "엑셀(.xlsx) 양식만 채울 수 있습니다. .xls는 .xlsx로 다시 저장한 후 업로드하세요."); return; }
     set_busy(true);
-    try { onPick({ id: Date.now(), file: file.name, buf: await file.arrayBuffer() }); }
+    try { onPick({ id: ++seq.current, file: file.name, buf: await file.arrayBuffer(), kind: kind.current }); }
     catch (e) { onMessage("양식을 읽지 못했습니다.", e instanceof Error ? e.message : String(e)); }
     finally { set_busy(false); }
   }
   return (
-    <label className={`${s.btn} ${s.btn_small}`} aria-disabled={busy} style={busy ? { opacity: .55, pointerEvents: "none" } : undefined}>
-      {busy ? "양식 읽는 중…" : "다른 양식 업로드"}
-      <input type="file" accept=".xlsx" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void pick(f); }} />
-    </label>
+    <div className={s.menu_wrap} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) set_menu(false); }}
+      onKeyDown={(e) => { if (e.key === "Escape") set_menu(false); }}>
+      <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={busy} aria-haspopup="menu" aria-expanded={menu} onClick={() => set_menu((v) => !v)}>
+        {busy ? "양식 읽는 중…" : "다른 양식 업로드 ▾"}
+      </button>
+      {menu && (
+        <div className={s.menu} role="menu" style={{ minWidth: 260 }}>
+          <div className={s.menu_head}>올릴 양식 종류</div>
+          {KINDS.map((k) => (
+            <button key={k.kind} type="button" role="menuitem" className={s.menu_item}
+              onClick={() => { kind.current = k.kind; set_menu(false); input.current?.click(); }}>
+              <b style={{ fontWeight: 600 }}>{TEMPLATE_KIND_LABEL[k.kind]}</b>
+              <span className={s.menu_desc}>{k.desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <input ref={input} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void pick(f); }} />
+    </div>
   );
 }
 
 type PanelProps = {
   d: DocData; origin: string; tpl: Template; blocked: boolean;
   onClose: () => void; onBack: () => void; onMessage: (title: string, text: string) => void; onDone: (file: string) => void;
+  onKind: (k: TemplateKind) => void;   // 양식 종류를 잘못 골랐을 때 다시 올리지 않고 바꾸기
 };
 
 /** 미리보기 칸: 업로드한 양식에 지금 CI/PL 값을 채운 모습. CI/PL을 고치면 다시 채운다 */
-export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMessage, onDone }: PanelProps) {
+export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMessage, onDone, onKind }: PanelProps) {
   const [off, set_off] = useState<string[]>([]);              // 담당자가 끈 칸 (시트!주소)
   const [scan, set_scan] = useState<Scan | null>(null);
   const [views, set_views] = useState<SheetView[] | null>(null);
@@ -56,7 +82,7 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
     (async () => {
       try {
         const { d: cur, origin: org } = latest.current;
-        const sc = await scan_template(tpl.buf.slice(0), fill_values(cur, org), cur);
+        const sc = await scan_template(tpl.buf.slice(0), fill_values(cur, org), cur, tpl.kind);
         const placements = sc.placements.map((p) => ({ ...p, on: !off.includes(placement_key(p)) }));
         const wb = await filled_workbook(tpl.buf.slice(0), placements);
         const v = sheet_views(wb, new Set(placements.filter((p) => p.on).map(placement_key)));
@@ -98,6 +124,10 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
   return (
     <div>
       <div className={s.row} style={{ marginTop: 6 }}>
+        <select className={s.th_select} style={{ marginLeft: 0 }} value={tpl.kind} aria-label="양식 종류" title="양식 종류 (바꾸면 다시 채웁니다)"
+          onChange={(e) => onKind(e.target.value as TemplateKind)}>
+          {(Object.keys(TEMPLATE_KIND_LABEL) as TemplateKind[]).map((k) => <option key={k} value={k}>{TEMPLATE_KIND_LABEL[k]}</option>)}
+        </select>
         <span className={s.muted}>{tpl.file} · 채운 칸 {count}/{scan.placements.length} (노란 칸) · 시험 기능: 내려받은 파일에서 칸 위치를 꼭 확인하세요.</span>
         <div className={s.spacer} />
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onBack} title="올린 양식은 그대로 두고 혜윰 CI/PL 양식 미리보기로 돌아갑니다">기본 양식으로 보기</button>

@@ -381,22 +381,22 @@ export function pi_units(item: PiItem, p: SourceProduct | undefined): number | n
 }
 
 /**
- * CI 단가는 개(Ea)당 USD다 (PR #11 1~3차 리뷰).
- * - 통화: 근거가 확실한 USD만 쓴다. 모르면 담당자가 확인 창에서 고른 통화(chosen_currency)를 쓴다.
+ * CI 단가는 개(Ea)당 CI 통화(ci_currency, 기본 USD)다 (PR #11 1~3차 리뷰).
+ * - 통화: 근거가 확실하고 CI 통화와 같을 때만 쓴다. 모르면 담당자가 확인 창에서 고른 통화(chosen_currency)를 쓴다.
  * - 단가 기준(박스당·개당): 머리글 근거 → PI 금액 칸으로 확인 → 수량이 개 단위면 개당 → 그래도 모르면 담당자가 고른 기준.
  *   어느 것도 없으면 추측하지 않고 채우지 않는다.
  * - 박스당 단가 ÷ 입수는 반올림하지 않는다 (반올림하면 합계가 바뀜: $10,000 → $9,999.60)
  */
 export type PiPrice = { price: number | null; note: string; need_basis: boolean; need_currency: boolean };
-export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null): PiPrice {
+export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD"): PiPrice {
   const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
   // 무상 샘플: 0은 통화와 관계없이 0 → F.O.C (기본 단가로 금액이 나가지 않게)
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
   if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
   const currency = item.currency ?? chosen_currency;
-  if (currency !== "USD") {
-    if (currency) return out(null, `PI 단가 통화 ${currency}, 미반영 (USD 단가 입력 필요)`);
+  if (currency !== ci_currency) {
+    if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 (CI 통화를 ${currency}로 바꾼 뒤 다시 불러오거나 ${ci_currency} 단가 직접 입력)`);
     return out(null, `${item.currency_note}, 통화 선택 전 미반영`, false, true);
   }
   const upc = p?.units_per_ctn ?? 0;
@@ -422,9 +422,9 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   if (!basis && !pi_is_box(item)) { basis = "unit"; how = "수량이 개 단위"; }
   if (!basis && chosen_basis) { basis = chosen_basis; how = "담당자 선택"; }
   if (!basis) return out(null, "단가 기준(박스당/개당) 불명확, 기준 선택 전 미반영", true);
-  if (basis === "unit") return out(item.price, `개당 $${item.price} (${how})`);
+  if (basis === "unit") return out(item.price, `개당 ${currency} ${item.price} (${how})`);
   if (per_box == null) return out(null, "박스당 입수 미등록, 미반영 (제품 관리)");
-  return out(per_box, `박스당 $${item.price} ÷ 입수 ${upc} (${how})`);
+  return out(per_box, `박스당 ${currency} ${item.price} ÷ 입수 ${upc} (${how})`);
 }
 
 export type PiProductTotal = {
@@ -435,11 +435,11 @@ export type PiProductTotal = {
 /**
  * 고른 PI 줄을 제품별로 합친다 (PR #11 리뷰: 같은 제품 두 줄이면 마지막 줄만 남던 문제).
  * 수량은 개 수로 더한 뒤 박스 수 = 개 수 ÷ 입수. 나누어떨어지지 않으면 올리지 않고 채우지 않는다
- * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 USD 단가가 같을 때만 쓴다.
+ * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 단가(CI 통화)가 같을 때만 쓴다.
  */
 export function combine_pi_rows(
   rows: (PiItem & { code: string })[], products: SourceProduct[],
-  chosen_currency: string | null, chosen_basis: "unit" | "box" | null,
+  chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD",
 ): PiProductTotal[] {
   const by = new Map<string, (PiItem & { code: string })[]>();
   rows.forEach((r) => by.set(r.code, [...(by.get(r.code) ?? []), r]));
@@ -447,7 +447,7 @@ export function combine_pi_rows(
     const p = products.find((x) => x.code === code);
     const notes: string[] = [];
     const units_each = list.map((r) => pi_units(r, p));
-    const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis));
+    const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis, ci_currency));
     const missing_upc = units_each.some((u) => u == null);
     if (missing_upc) notes.push("박스당 입수 미등록, 수량 미반영");
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);
