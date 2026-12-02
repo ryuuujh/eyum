@@ -32,8 +32,10 @@ export function nutrient_value(key: keyof Nutrition, raw: string): string {
     const b = hit('kJ|㎏'); if (b && /kj/i.test(b[0])) return trim_num(Number(b[1]) / 4.184);
   } else if (target === 'mg') {
     const a = hit('mg|㎎'); if (a) return a[1];
+    const u = t.match(/(-?\d+(?:\.\d+)?)\s*(?:µg|μg|mcg|㎍)/i); if (u) return trim_num(Number(u[1]) / 1000);
     const b = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (b) return trim_num(Number(b[1]) * 1000);
   } else {
+    const u = t.match(/(-?\d+(?:\.\d+)?)\s*(?:µg|μg|mcg|㎍)/i); if (u) return trim_num(Number(u[1]) / 1_000_000);
     const a = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (a && !/mg|㎎/i.test(t.slice((a.index ?? 0) - 1, (a.index ?? 0) + a[0].length))) return a[1];
     const b = hit('mg|㎎'); if (b) return trim_num(Number(b[1]) / 1000);
   }
@@ -62,7 +64,7 @@ export function amount_from_text(v: string): { amount: string; unit: 'g' | 'mL' 
 /** '예 · 아니오'로 읽히는 글만 값으로 받는다. '미증숙' · '증숙 여부 미확인' · 빈 말은 null(그대로 둠) */
 export function steam_from_text(v: string): '예' | '아니오' | null {
   const t = v.trim();
-  if (!t || /미확인|모름|모르|확인\s*(중|필요)|정하지|보류/.test(t)) return null;
+  if (!t || /미확인|모름|모르|확인\s*(중|필요)|정하지|보류|예정|계획|추후|나중/.test(t)) return null;
   if (/미\s*증숙|비\s*증숙|증숙\s*(안|아니|않|없)|아니|않|\bno\b|안\s*쪘|안\s*찐/i.test(t)) return '아니오';
   if (/^(예|네|yes)|증숙|쪄|쪘|찐/i.test(t)) return '예';
   return null;
@@ -89,6 +91,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       // 자료에 "100mL당"처럼 기준이 적혀 있고 구성품 단위(g · mL)와 다르면 넣지 않는다 (12/2 리뷰: 25g 구성품에 100mL당 57kcal이 들어가던 문제)
       const basis = `${v} ${c.evidence ?? ''}`.match(/100\s*(ml|g)\s*당?/i)?.[1];
       if (basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== comp.unit) return;
+      if (/미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(v)) return;   // 조건 붙은 값은 정확한 값으로 넣지 않는다
       if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = nutrient_value(k, v);
       return;
     }
@@ -105,7 +108,8 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     }
     if (field === 'ingredients') comp.ingredients = split_list(v).join('\n');
     else if (field === 'animal_ingredient') {
-      if (/^없/.test(v)) comp.animal_ingredient = '없음';
+      if (/미확인|모름|모르|확인\s*(중|필요)|보류|추후/.test(v)) comp.animal_ingredient = '미확인';
+      else if (/^없/.test(v)) comp.animal_ingredient = '없음';
       else { comp.animal_ingredient = '있음'; comp.animal_ingredient_detail = v.replace(/^있음\s*[:(]?\s*/, '').replace(/\)$/, '') || comp.animal_ingredient_detail; }
     } else if (field === 'steamed') {
       comp.steamed = steam_from_text(v) ?? comp.steamed;
@@ -132,7 +136,11 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   } else if (field === 'net_content_value') {
     f.p.net_content_value = first_num(v);
     const u = v.match(/(kg|mL|ml|L|g)\b/)?.[1]; if (u) f.p.net_content_unit = u === 'ml' ? 'mL' : u;
-  } else if (field === 'halal') f.p.halal = /없|no/i.test(v) ? '없음' : '있음';
+  } else if (field === 'halal') {
+    if (/미확인|모름|모르|확인\s*(중|필요)|보류|예정|추후/.test(v)) f.p.halal = '미확인';
+    else if (/미\s*인증|인증\s*(안|없|전|아님)|없|\bno\b|아니/i.test(v)) f.p.halal = '없음';
+    else if (/인증|있|보유|\byes\b/i.test(v)) f.p.halal = '있음';
+  }
   else if (field === 'unit_price') {
     f.exp.unit_price = first_num(v);
     const cur = v.match(/USD|EUR|SGD|KRW/i)?.[0]; if (cur) f.exp.currency = cur.toUpperCase();

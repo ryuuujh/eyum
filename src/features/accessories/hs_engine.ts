@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 
 export type ClipCase = { rrdc: string; name: string; hsk10: string; date: string };
-export type ItemCases = { hsk10: string; count: number; examples: ClipCase[]; label: string };
+export type ItemCases = { hsk10: string; count: number; examples: ClipCase[]; label: string; active?: boolean };
 export type EngineHit = { hsk10: string; hs6: string; rank: number; label: string; note?: string | null; cases?: ClipCase[] };
 /** 품목마다 묻는 결정 질문 (버튼 options, free면 직접 입력도 받음, required면 답해야 1위가 정해짐) */
 export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean };
@@ -15,7 +15,11 @@ export type EngineResult = { candidates: EngineHit[]; primary: string | null; he
   /** 엔진 판단 순서(후보 공통), 같은 물품의 관세청 결정 사례(코드별 건수) */
   why?: string[]; item_cases?: ItemCases[]; item_word?: string | null; ask?: EngineAsk | null; answers?: string[];
   /** 자료가 갈리거나 관세청 사례가 없는 품목: 확정 전에 관세사 확인을 권함 (확정을 막지는 않음) */
-  broker?: { reason: string } | null };
+  broker?: { reason: string } | null;
+  /** 결정 질문 답까지 반영한 재질 */
+  material_used?: string | null;
+  /** 결정 질문 답까지 반영한 용도 */
+  use_used?: string | null };
 
 export const hs_engine_enabled = () => Boolean(process.env.HS_REFRESH_DATABASE_URL);
 

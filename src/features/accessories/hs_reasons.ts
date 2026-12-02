@@ -3,11 +3,15 @@
 import { format_hs_code } from '@/features/products/hs_format';
 import type { ClipCase, EngineAsk, ItemCases } from './hs_engine';
 
+/** HS 찾기 결과: 후보 + 후보와 따로 오는 결정 질문 · 관세사 안내 · 답으로 정해진 재질/용도 (후보가 0개여도 질문은 보여야 함) */
+export type HsPreview = { hits: HsHit[]; question: EngineAsk | null; broker: { reason: string } | null; material_used: string | null; use_used: string | null };
 export type HsQuery = { name: string; material?: string; purpose?: string; shape?: string;
   /** 결정 질문에 고른 답 (차례대로) */
   answers?: string[] };
 export type LibraryLine = { kind: string | null; item_name: string; material: string | null; purpose: string | null; size: string | null;
-  source: string; confirmed_by: string | null; confirmed_on: string | null; other_material: boolean };
+  source: string; confirmed_by: string | null; confirmed_on: string | null; other_material: boolean;
+  /** 질문에서 고른 용도와 목록 줄의 용도가 다름 (예: 컵 식기용 ↔ 목록은 포장용) */
+  other_use?: boolean };
 export type HsHit = { hs6: string; hsk10: string | null; label: string; source: 'hsk' | 'standard_name' | 'registered_item' | 'engine' | string; score: number; term: string; cases: string[];
   /** 규칙 엔진 후보일 때 순위(1~3)와, 엔진이 더 알고 싶은 것(보류 질문) */
   rank?: number; ask?: string | null; choices?: string[] | null;
@@ -31,7 +35,8 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   if (h.source === 'hyeyum_library' && h.library) {
     const l = h.library;
     lines.push(`혜윰 확정 목록: "${l.item_name}"${l.material ? `(${l.material})` : ''}을(를) 이 코드로 확정했어요 · 출처 ${l.source}${l.confirmed_by ? ` · ${l.confirmed_by}` : ''}${l.confirmed_on ? ` · ${l.confirmed_on}` : ''}`);
-    if (l.other_material) lines.push(`재질이 달라요: 목록은 ${l.material}, 지금 입력은 ${q.material}. 다른 물품이면 아래 후보를 보세요.`);
+    if (l.other_use) lines.push(`용도가 달라요: 목록은 ${l.purpose}, 지금 고른 답은 다른 용도예요. 같은 용도면 이 줄, 아니면 아래 후보를 보세요.`);
+    if (l.other_material) lines.push(`재질이 달라요: 목록은 ${l.material}, 지금 입력은 ${q.material || '질문에 답한 재질'}. 다른 물품이면 아래 후보를 보세요.`);
   }
   else if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했어요.`);
   else if (h.source === 'engine') {
@@ -50,7 +55,7 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   if (h.source !== 'engine' && has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있어요.`);
   if (h.cases.length) lines.push(`우리가 이 코드로 확정한 물품: ${h.cases.slice(0, 3).join(', ')}`);
   if (lines.length < 2) lines.push(h.hsk10 ? `공식 코드표(${format_hs_code(h.hsk10)})에 있는 10자리 코드예요.` : '공식 코드표에 있는 6자리 코드예요. 10자리는 담당자가 정해요.');
-  const chip = h.source === 'hyeyum_library' ? (h.library?.other_material ? '혜윰 목록 · 재질 다름' : '혜윰 확정 목록')
+  const chip = h.source === 'hyeyum_library' ? (h.library?.other_material ? '혜윰 목록 · 재질 다름' : h.library?.other_use ? '혜윰 목록 · 용도 다름' : '혜윰 확정 목록')
     : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있어요'
     : h.source === 'engine' ? `엔진 추천 ${h.rank ?? 1}위`
     : h.source === 'clip_case' ? `관세청 결정 사례 ${h.note ?? ''}`.trim()

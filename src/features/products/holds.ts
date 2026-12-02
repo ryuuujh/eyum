@@ -5,6 +5,8 @@ import type { Change } from './change';
 
 const unit_of = (s?: string | null) => s?.match(/(g|mL)\b/)?.[1] ?? null;
 export const UNIT_HOLD = '구성품 단위가 이번에 바뀌어 영양 기준(100g당 · 100mL당)을 확인할 수 없어요';
+export const COND_HOLD = '‘미만·이하’처럼 조건이 붙은 값이라 정확한 값으로 넣지 않아요. 필요하면 영양성분 탭에서 직접 입력해 주세요';
+export const has_condition = (v: unknown) => typeof v === 'string' && /미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(v);
 export const SRC_HOLD = '단위가 바뀌어 위의 영양값 기준을 고르면 같이 체크돼요';
 const comp_id = (key: string) => key.split(':')[1] ?? '';
 
@@ -20,6 +22,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   return files.map((f) => {
     const hold: Record<string, string> = {};
     for (const c of f.changes) {
+      if (/^component:[^:]+:nutrition\.[a-z_]+$/.test(c.key) && has_condition(c.value)) { hold[c.key] = COND_HOLD; continue; }
       if (!f.others.length && /^component:[^:]+:nutrition_source$/.test(c.key) && unit_changed.has(comp_id(c.key))) { hold[c.key] = SRC_HOLD; continue; }
       // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다
       if (f.others.length && /^component:(?!new)[^:]+:nutrition\./.test(c.key)) { if (unit_changed.has(comp_id(c.key))) hold[c.key] = UNIT_HOLD; else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있어요'; }

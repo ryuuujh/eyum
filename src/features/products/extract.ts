@@ -102,10 +102,57 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
     return { text, dropped: [] };
   }
   const raw = new TextDecoder('utf-8').decode(buf);
+  if (/\.csv$/i.test(name)) {
+    // 첫 행=열 제목, 나머지 행=제품·구성품 한 줄. 엑셀 표와 같게 막힌 열을 먼저 빼고 "열 제목: 값 | …" 줄로 바꾼다 (12/2)
+    const grid = parse_csv(raw.replace(/^\uFEFF/, ''));
+    const head = (grid[0] ?? []).map((v, i) => v.trim() || `열${i + 1}`);
+    const rows = grid.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
+    const t = sanitize_table(rows);
+    return { text: t.rows.map((r) => Object.entries(r).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'), dropped: t.droppedColumns };
+  }
   return { text: /\.eml$/i.test(name) ? eml_to_text(raw) : raw, dropped: [] };
 }
 
+function parse_csv(src: string): string[][] {
+  const out: string[][] = []; let row: string[] = []; let cur = ''; let q = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (q) { if (ch === '"' && src[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && src[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some((v) => v.trim())) out.push(row); row = []; }
+    else cur += ch;
+  }
+  row.push(cur); if (row.some((v) => v.trim())) out.push(row);
+  return out;
+}
+
 /** 메일 파일(.eml): 보낸 사람 · 제목 · 날짜와 본문만 남긴다. =?UTF-8?B?…?= 처럼 인코딩된 머리글은 풀어 준다 (12/1) */
+/** 본문을 전송 인코딩(base64 · quoted-printable)대로 풀고, 여러 부분이면 글(text/plain) 부분만 쓴다. 글 부분이 없으면 그 이유를 글로 남긴다 */
+function eml_body(head: string, body: string): string {
+  const field = (h: string, k: string) => h.match(new RegExp(`^${k}:\\s*(.*)$`, 'im'))?.[1] ?? '';
+  const dec = (h: string, b: string) => {
+    const enc = field(h, 'Content-Transfer-Encoding').trim().toLowerCase();
+    const cs = field(h, 'Content-Type').match(/charset="?([\w-]+)/i)?.[1] ?? 'utf-8';
+    let bytes: Buffer;
+    if (enc === 'base64') bytes = Buffer.from(b.replace(/\s+/g, ''), 'base64');
+    else if (enc === 'quoted-printable') bytes = Buffer.from(b.replace(/=\r?\n/g, '').replace(/=([0-9a-f]{2})/gi, (_m, x: string) => String.fromCharCode(parseInt(x, 16))), 'latin1');
+    else return b;
+    try { return new TextDecoder(cs).decode(bytes); } catch { return bytes.toString('utf8'); }
+  };
+  const ct = field(head, 'Content-Type');
+  const bd = ct.match(/boundary="?([^";\s]+)/i)?.[1];
+  if (/multipart/i.test(ct) && bd) {
+    for (const part of body.split('--' + bd)) {
+      const at = part.search(/\r?\n\r?\n/); if (at < 0) continue;
+      const ph = part.slice(0, at).replace(/\r?\n[ \t]+/g, ' ');
+      if (/Content-Type:\s*text\/plain/i.test(ph) || !/Content-Type:/i.test(ph)) return dec(ph, part.slice(at).trim());
+    }
+    return '(이 메일에는 글 본문이 없어요. 첨부 파일은 따로 올려 주세요.)';
+  }
+  return dec(head, body);
+}
+
 function eml_to_text(raw: string): string {
   const decode = (v: string) => v.replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, enc: string, data: string) => {
     try {
@@ -116,7 +163,7 @@ function eml_to_text(raw: string): string {
   const at = raw.search(/\r?\n\r?\n/);
   if (at < 0) return raw;
   const head = raw.slice(0, at).replace(/\r?\n[ \t]+/g, ' ');
-  const body = raw.slice(at).trim();
+  const body = eml_body(head, raw.slice(at).trim());
   const pick = (h: string) => head.match(new RegExp(`^${h}:\\s*(.*)$`, 'im'))?.[1];
   const lines = [['보낸 사람', pick('From')], ['제목', pick('Subject')], ['날짜', pick('Date')]].filter(([, v]) => v).map(([k, v]) => `${k}: ${decode(v!)}`);
   return [...lines, '', body].join('\n');

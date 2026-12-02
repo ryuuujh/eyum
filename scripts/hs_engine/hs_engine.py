@@ -122,7 +122,9 @@ def leaf_score(code, terms, mat_terms, ftext, sec_terms=(), dims=None):
             vals=dims[sc[0]]
             if vals:
                 big=min(vals) if re.search(r"밑면|너비|폭이",raw) else max(vals)   # 밑면 너비는 가장 짧은 변 기준(긴 변은 길이·높이)
-                ok=(big>=sc[1]) if sc[2] in ("이상","초과") else (min(vals)<=sc[1])
+                low=min(vals)
+                # 12/2 PR #12 리뷰: 경계값을 정확히 구분 (이상 ≥, 초과 >, 이하 ≤, 미만 <)
+                ok={"이상":big>=sc[1],"초과":big>sc[1],"이하":low<=sc[1],"미만":low<sc[1]}[sc[2]]
                 s+= 4 if ok else -8
                 hit=hit or ok
         if re.search(r"남성용|남자용",lab) and not male: s-=3   # 류 주 9: 남녀 구분 안 되면 여성용

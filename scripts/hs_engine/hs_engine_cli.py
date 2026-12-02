@@ -327,7 +327,8 @@ def main():
         ask = None
     out = []
     unknown = bool(d.get("held")) and "재질" in (d.get("question") or "")
-    picked = pick_candidates(d, unknown)
+    # PR #12 리뷰 4: 지금 코드표에 없는(비활성) 코드는 고를 수 있는 후보에서 뺀다 (저장 단계에서 거절되므로)
+    picked = [c for c in pick_candidates(d, unknown) if c in hs_engine.HSK]
     alts = material_alternatives(hs_engine, inp, d.get("kind"))
     cases = load_cases()
     words = item_words(d)
@@ -341,7 +342,7 @@ def main():
         named = [l for l in labels[1:] if l and l != "기타"] or labels[:1]
         tail = named[-1][:30] if named and named[-1] != labels[0] else "기타"
         return (heading_name(hs_engine, code) + " > " + tail) if labels else code
-    item_cases = [{"hsk10": k, "count": len(v), "examples": v[:2], "label": short_label(k)}
+    item_cases = [{"hsk10": k, "count": len(v), "examples": v[:2], "label": short_label(k), "active": k in hs_engine.HSK}
                   for k, v in sorted(by_code.items(), key=lambda x: -len(x[1]))][:4]
     spread = len({c[:4] for c in picked}) > 1 and unknown
     for i, code in enumerate(picked):
@@ -377,7 +378,11 @@ def main():
             "question": d.get("question"), "version_id": version,
             "material_choices": MATERIAL_CHOICES.get(d.get("kind")), "item_cases": item_cases,
             "why": shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
-            "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker}
+            "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker,
+            # 답을 반영한 뒤의 재질 (화면이 혜윰 확정 목록 줄의 재질과 비교할 때 씀)
+            "material_used": inp.get("material") or None,
+            # 답을 반영한 뒤의 용도 (혜윰 확정 목록 줄의 용도와 비교 · 옵션에 저장)
+            "use_used": inp.get("use") or None}
 
 
 if __name__ == "__main__":

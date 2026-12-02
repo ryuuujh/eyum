@@ -33,12 +33,17 @@ begin
   -- 2. 구성품 (다른 제품과 같이 쓰는 구성품이면 그 제품에도 반영됨)
   insert into components
   select * from jsonb_populate_recordset(null::components,
-    (select coalesce(jsonb_agg(c || jsonb_build_object('created_at', now(), 'updated_at', now())), '[]') from jsonb_array_elements(payload->'components') c))
+    -- steamed를 모르는 앱(이 마이그레이션 이전 버전)이 보낸 구성품은 '미확인'으로 새로 만든다 (NOT NULL 오류 방지)
+    (select coalesce(jsonb_agg(jsonb_build_object('steamed', '미확인') || c || jsonb_build_object('created_at', now(), 'updated_at', now())), '[]') from jsonb_array_elements(payload->'components') c))
   on conflict (id) do update set
     name = excluded.name, manufacturer_name = excluded.manufacturer_name, manufacturer_public = excluded.manufacturer_public,
     report_no = excluded.report_no, food_type_kr = excluded.food_type_kr, animal_ingredient = excluded.animal_ingredient,
-    animal_ingredient_detail = excluded.animal_ingredient_detail, steamed = excluded.steamed, cross_contact = excluded.cross_contact,
+    animal_ingredient_detail = excluded.animal_ingredient_detail, cross_contact = excluded.cross_contact,
     nutrition_basis = excluded.nutrition_basis, unit_weight_g = excluded.unit_weight_g, nutrition_source = excluded.nutrition_source;
+  -- steamed는 앱이 보낸 경우에만 바꾼다 (옛 앱이 구성품 이름만 고쳐도 기존 '예'가 '미확인'으로 덮이지 않게)
+  update components set steamed = c->>'steamed'
+  from jsonb_array_elements(payload->'components') c
+  where components.id = (c->>'id')::uuid and c ? 'steamed';
   select coalesce(array_agg((c->>'id')::uuid), '{}') into comp_ids from jsonb_array_elements(payload->'components') c;
 
   -- 3. 제품 ↔ 구성품

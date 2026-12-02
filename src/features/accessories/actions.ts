@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
-import type { HsHit, HsQuery } from './hs_reasons';
+import type { HsHit, HsPreview, HsQuery } from './hs_reasons';
 import { run_hs_engine } from './hs_engine';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -17,17 +17,29 @@ const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.mater
 /** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기])
  *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
  *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
-export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
-  if (!q.name.trim()) return [];
+export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
+  if (!q.name.trim()) return { hits: [], question: null, broker: null, material_used: null, use_used: null };
   const [db, engine] = await Promise.all([
     accessory_flow<HsHit[]>('preview', query_of(q)),
     run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers }),
   ]);
   const key = (h: { hs6: string; hsk10: string | null }) => h.hsk10 ?? h.hs6;
   // 혜윰 확정 목록(12/1)이 맨 위. 재질이 다르다고 나온 줄은 엔진 후보 뒤로
-  const library = db.filter((h) => h.source === 'hyeyum_library');
-  const lib_low = library.filter((h) => h.library?.other_material);
-  const registered = [...library.filter((h) => !h.library?.other_material), ...db.filter((h) => h.source === 'registered_item')];
+  // 질문에 답해 재질이 정해졌으면(예: 에코백 → 면) 그 재질로 혜윰 확정 목록 줄을 다시 비교한다 (PR #12 리뷰 4번)
+  const norm = (s?: string | null) => (s ?? '').replace(/\s+/g, '').toLowerCase();
+  // 직원이 고른 재질이 있으면 그대로, 없을 때만 질문 답으로 정해진 재질 (엔진이 '금속'→'철강'처럼 바꾼 말은 쓰지 않음)
+  const used = norm(q.material || (q.answers?.length ? engine?.material_used : ''));
+  // 질문에서 용도를 골랐으면(예: 컵 → 식기용) 다른 용도로 확정한 목록 줄도 구별해 아래로 (PR #12 리뷰 4번)
+  const use = q.answers?.length ? norm(engine?.use_used) : '';
+  const library = db.filter((h) => h.source === 'hyeyum_library').map((h) => {
+    if (!h.library) return h;
+    const other_material = h.library.other_material || (!!used && !!norm(h.library.material) && norm(h.library.material) !== used);
+    const other_use = !!use && !!norm(h.library.purpose) && norm(h.library.purpose) !== use;
+    return { ...h, library: { ...h.library, other_material, other_use } };
+  });
+  const is_low = (h: HsHit) => !!(h.library?.other_material || h.library?.other_use);
+  const lib_low = library.filter(is_low);
+  const registered = [...library.filter((h) => !is_low(h)), ...db.filter((h) => h.source === 'registered_item')];
   const taken = new Set(registered.map(key));
   const question = engine?.ask ?? null;
   const ask = engine?.held ? engine.question : null;
@@ -38,7 +50,8 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
   }));
   ranked.forEach((h) => taken.add(key(h)));
   // 같은 물품이 관세청에서 다른 코드로 2건 이상 결정됐으면 그 코드도 고를 수 있게 후보로 넣는다 (예: 철제 고리 달린 키링 → 7326)
-  const by_case: HsHit[] = (engine?.item_cases ?? []).filter((g) => g.count >= 2 && !taken.has(g.hsk10)).slice(0, 2).map((g) => ({
+  // 지금 코드표에 없는 옛 코드는 고를 수 없게 빼고, 근거 표에만 참고로 남긴다 (PR #12 리뷰 4번)
+  const by_case: HsHit[] = (engine?.item_cases ?? []).filter((g) => g.count >= 2 && g.active !== false && !taken.has(g.hsk10)).slice(0, 2).map((g) => ({
     hs6: g.hsk10.slice(0, 6), hsk10: g.hsk10, label: g.label, source: 'clip_case', score: 0, term: q.name, clip: g.examples,
     item_word: engine?.item_word ?? null, note: `${g.count}건`, cases: db.find((h) => key(h) === g.hsk10)?.cases ?? [],
   }));
@@ -49,12 +62,8 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
   const low = lib_low.filter((h) => !taken.has(key(h)));
   low.forEach((h) => taken.add(key(h)));
   const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
-  // 엔진 후보가 없어도 질문은 화면에 보여야 하니 첫 줄에 붙인다
-  if (question && out.length && !out.some((h) => h.question)) out[0] = { ...out[0], question };
-  // 관세사 확인 권장도 첫 줄에 붙인다 (화면은 혜윰 확정 목록 줄을 고르면 띄우지 않음)
-  const broker = engine?.broker ?? null;
-  if (broker && out.length) out[0] = { ...out[0], broker };
-  return out;
+  // 질문 · 관세사 안내는 후보와 따로 돌려준다 (후보가 0개인 낯선 물품도 질문이 보이게, PR #12 리뷰 4번)
+  return { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null };
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;

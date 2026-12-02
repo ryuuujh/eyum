@@ -2,7 +2,7 @@
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
-import { persist, remove_product } from './persist';
+import { persist, remove_product, SteamedColumnMissing } from './persist';
 import { to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { amount_first, apply_change } from './apply_changes';
@@ -18,6 +18,17 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const moved = unit_move_errors(f, before);
   if (moved.length) return { ok: false, errors: moved };
+  // 다른 제품에서도 쓰는 구성품은 단위(영양 기준)를 여기서 바꾸지 못한다 — 바꾸면 그 제품의 영양값 기준이 어긋난다 (12/2 리뷰)
+  const lib = await get_component_library();
+  const shared_moved = f.comps.flatMap((c) => {
+    if (c.isNew) return [];
+    const l = lib.find((x) => x.component.id === c.id);
+    const others = (l?.usedBy ?? []).filter((u) => u.code !== f.code);
+    if (!l || !others.length) return [];
+    const base = l.component.nutrition_basis === '100mL' ? 'mL' : 'g';
+    return base === c.unit ? [] : [`${c.name || '구성품'}: 다른 제품(${others.map((u) => u.name).join(', ')})에서도 쓰는 구성품이라 단위를 ${base}에서 ${c.unit}로 바꿀 수 없어요. 단위가 다르면 새 구성품으로 따로 등록해 주세요.`];
+  });
+  if (shared_moved.length) return { ok: false, errors: shared_moved };
   if (before) { f.id = before.product.id; f.isNew = false; }
   if (f.isNew) f.code = f.code.trim() || `p-${Date.now().toString(36)}`;
   // 다른 제품에서 불러온 구성품은 원래 값 · 상태와 비교해야 손대지 않은 칸이 '확인됨'으로 바뀌지 않음
@@ -32,7 +43,7 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   const r = to_rows(f, before, new Date(), prev_base);
 
   try { await persist(r, f.id); } catch (e) {
-    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
     throw e;
   }
   revalidatePath('/products');

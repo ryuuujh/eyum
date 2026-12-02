@@ -22,7 +22,8 @@ create table public.accessory_hs_library (
   option_id uuid references public.accessory_options(id) on delete set null,  -- 화면에서 확정해 쌓인 줄이면 그 옵션
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint accessory_hs_library_one_line unique nulls not distinct (item_name, material, hsk10)
+  -- 같은 이름 · 재질에는 지금 확정한 코드 한 줄만 둔다 (정정하면 코드가 바뀌고 예전 코드는 남지 않음, PR #12 리뷰 4번)
+  constraint accessory_hs_library_one_line unique nulls not distinct (item_name, material)
 );
 revoke all on public.accessory_hs_library from public, anon, authenticated, service_role;
 
@@ -38,7 +39,8 @@ returns jsonb language sql stable set search_path = pg_catalog, public as $$
                  where public.normalize_hs_search(x) <> '') as names
     from public.accessory_hs_library l
     where exists (select 1 from public.hsk_codes h join public.hs_data_versions v on v.id = h.version_id and v.is_active
-                  where h.code = coalesce(l.hsk10, l.hs6))
+                  -- PR #12 리뷰 4: 6자리만 확정한 줄은 10자리만 있는 코드표에서도 앞 6자리로 찾는다
+                  where h.code = coalesce(l.hsk10, l.hs6) or (l.hsk10 is null and left(h.code, 6) = l.hs6))
   ), scored as (
     select l.*,
       case when q.n = any(l.names) then 300
@@ -71,7 +73,7 @@ returns jsonb language sql stable set search_path=pg_catalog,public as $$
       || array(select w from regexp_split_to_table(btrim(coalesce(p_name,'')),'\s+') w where w<>'')) s), '[]'::jsonb);
 $$;
 
--- 화면에서 확정하면 혜윰 확정 목록에도 한 줄 쌓는다 (같은 이름 · 재질 · 코드면 확인한 사람 · 날짜만 새로)
+-- 화면에서 확정하면 혜윰 확정 목록에도 한 줄 쌓는다 (같은 이름 · 재질이면 코드 · 확인한 사람 · 날짜를 새 값으로 바꿈)
 create or replace function public.accessory_register_hs(p_item uuid, p_option uuid, p jsonb, p_extra text[])
 returns void language plpgsql set search_path=pg_catalog,public as $$
 declare
@@ -83,6 +85,8 @@ begin
     insert into public.field_status(entity_type,entity_id,field_key,status,note,updated_at)
       values('accessory_option',p_option,'hs6','on_hold','HS 보류',now())
       on conflict(entity_type,entity_id,field_key) do update set status='on_hold',note='HS 보류',updated_at=now();
+    -- 보류로 바꾸면 이 옵션이 화면에서 쌓은 확정 줄도 지운다 (확정이 아닌 코드를 계속 추천하지 않게)
+    delete from public.accessory_hs_library where option_id = p_option and source = '화면 확정';
     return;
   end if;
   select id into strict version_id from public.hs_data_versions where is_active for share;
@@ -103,13 +107,16 @@ begin
     returning id into review_id;
   perform public.confirm_hs_classification(review_id,p->>'hs6',nullif(p->>'hsk10',''),p->>'by',p->>'why');
 
+  -- 정정: 이 옵션이 예전에 쌓은 줄(이름 · 재질이 바뀌었어도)을 지우고 새 코드로 한 줄만 남긴다
+  delete from public.accessory_hs_library where option_id = p_option and source = '화면 확정';
   insert into public.accessory_hs_library(kind,item_name,material,purpose,size,hs6,hsk10,source,confirmed_by,confirmed_on,note,option_id)
     select nullif(btrim(p->>'kind'),''), a.item_name, o.material, o.intended_use, o.attributes->>'size',
       p->>'hs6', nullif(p->>'hsk10',''), '화면 확정', nullif(btrim(p->>'by'),''), current_date, nullif(btrim(p->>'why'),''), o.id
     from public.accessory_options o join public.accessories a on a.id=o.accessory_id where o.id=p_option
   on conflict on constraint accessory_hs_library_one_line do update
-    set confirmed_by=excluded.confirmed_by, confirmed_on=excluded.confirmed_on, option_id=excluded.option_id,
-        note=coalesce(excluded.note, public.accessory_hs_library.note), updated_at=now();
+    set hs6=excluded.hs6, hsk10=excluded.hsk10, source=excluded.source, kind=coalesce(excluded.kind, public.accessory_hs_library.kind),
+        purpose=excluded.purpose, size=excluded.size, confirmed_by=excluded.confirmed_by, confirmed_on=excluded.confirmed_on,
+        option_id=excluded.option_id, note=excluded.note, updated_at=now();
 end;
 $$;
 

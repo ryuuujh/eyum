@@ -6,7 +6,7 @@ import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
-import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
@@ -22,14 +22,17 @@ const ANSWER_LABEL: Record<string, string> = {
 /** 같은 구성품의 영양성분 자료 줄(예: '… (100mL당)')에 적힌 기준 */
 function infer_basis(items: { result?: { changes: Change[] } }[], key: string): 'g' | 'mL' | null {
   const id = key.split(':')[1];
-  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === `component:${id}:nutrition_source` && typeof c.value === 'string') { const m = c.value.match(/100\s*(mL|ml|g)\s*당/); if (m) return m[1].toLowerCase() === 'g' ? 'g' : 'mL'; }
+  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === `component:${id}:nutrition_source` && typeof c.value === 'string') { const m = c.value.match(/(?:per\s*)?100\s*(mL|ml|g)\b(?:\s*당)?/i); if (m) return m[1].toLowerCase() === 'g' ? 'g' : 'mL'; }
   return null;
 }
 
 /** 같은 구성품의 '양' 값에서 이번에 바뀔 단위 (g | mL) */
-function new_unit(items: { result?: { changes: Change[] } }[], key: string): 'g' | 'mL' | null {
-  const id = key.split(':')[1];
-  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === `component:${id}:amount` && typeof c.value === 'string') { const u = c.value.match(/(g|mL)\b/)?.[1]; if (u) return u as 'g' | 'mL'; }
+function new_unit(items: { result?: { changes: Change[] }; picked?: string[] }[], key: string): 'g' | 'mL' | null {
+  const id = key.split(':')[1]; const amount = `component:${id}:amount`;
+  const unit = (c: Change) => (typeof c.value === 'string' ? (c.value.match(/(g|mL)\b/)?.[1] as 'g' | 'mL' | undefined) : undefined);
+  // 충돌 화면에서 고른(체크된) 구성품 양이 있으면 그 단위, 없으면 읽은 첫 값의 단위
+  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === amount && it.picked?.includes(c.key) && unit(c)) return unit(c)!;
+  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === amount && unit(c)) return unit(c)!;
   return null;
 }
 
@@ -205,7 +208,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                       <tbody>
                         {cs.map((c) => (
                           <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD} checked={it.picked.includes(c.key)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
+                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
                             <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                             <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                             <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
@@ -239,7 +242,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                                       {(['g', 'mL'] as const).map((b) => <label key={b}><input type="radio" name={`basis-${i}-${c.key}`} checked={got === b} onChange={() => pick(b)} /> 100{b}당</label>)}
                                     </span>
                                     {chosen && hint && chosen !== hint && <span className={cx("mt-1 block text-red-700")}>자료에는 100{hint}당이라고 적혀 있어서 100{chosen}당으로는 넣을 수 없어요.</span>}
-                                    {got && got !== to && <span className={cx("mt-1 block text-red-700")}>구성품이 {to} 기준이라 100{got}당 값은 넣을 수 없어요. 구성품 단위나 영양표를 다시 확인해 주세요.</span>}
+                                    {got && got !== to && <span className={cx("mt-1 block text-red-700")}>구성품이 {to} 기준이라 100{got}당 값은 넣을 수 없어요. 100{to}당 영양표를 받거나, 비중을 아는 경우 직접 계산한 값을 영양성분 탭에 입력해 주세요. 구성품 단위가 잘못됐다면 구성품 탭에서 바꿔 주세요.</span>}
                                     {!chosen && hint && <span className={cx("mt-1 block text-slate-600")}>자료의 영양성분 자료 줄에 ‘100{hint}당’이라고 적혀 있어요.</span>}
                                     {chosen && got === to && <span className={cx("mt-1 block text-green-700")}>구성품 단위와 같아서 넣을 수 있어요.</span>}
                                   </span>

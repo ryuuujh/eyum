@@ -4,10 +4,11 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
+import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow } from './batch_flow';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
-import { find_holds } from '@/features/products/holds';
+import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
 
@@ -93,6 +94,9 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const m = { ...masks }; delete m[token]; setMasks(m);
   };
   const send = () => start(async () => {
+    // 제품명 줄이 둘 이상이면 어느 값이 어느 제품 것인지 알 수 없어 읽지 않는다 (12/2 리뷰: 둘째 제품의 중량이 첫 제품에 들어가던 문제)
+    const segs = split_by_product(clean ?? '');
+    if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 적혀 있어요(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠서 붙여 넣거나, 파일로 올려 제품을 고르세요.`]); return; }
     let r: Awaited<ReturnType<typeof read_material>>;
     try { r = await read_material(target, clean ?? '', masks); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
@@ -174,20 +178,21 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
-                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length === changes.length} onChange={(e) => setPicked(e.target.checked ? changes.map((c) => c.key) : [])} /></th>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length > 0 && changes.filter((c) => !hold[c.key]).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter((c) => !hold[c.key]).map((c) => c.key) : [])} /></th>
                 {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {changes.map((c) => (
                 <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                  <td className={cx("px-3 py-2")}><input type="checkbox" checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
+                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
                   <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                   <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
                     {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
-                    {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}</td>
+                    {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}
+                    {hold[c.key] === UNIT_HOLD && <span className={cx("mt-1 block text-xs text-red-700")}>이 값은 넣을 수 없어요. 구성품 단위에 맞는 영양표(100g당 또는 100mL당)를 받아서 영양성분 탭에 입력해 주세요.</span>}</td>
                   <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                 </tr>
               ))}
