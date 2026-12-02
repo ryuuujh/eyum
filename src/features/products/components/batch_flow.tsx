@@ -36,6 +36,12 @@ function new_unit(items: { result?: { changes: Change[] }; picked?: string[] }[]
   return null;
 }
 
+/** 다음 [직접 가림N] 표식: 이미 쓴 번호(masks · 글 속)의 최댓값 + 1. 하나를 풀고 다시 가려도 번호가 겹치지 않는다 (12/2 리뷰) */
+export function next_manual_token(masks: Record<string, string>, text: string): string {
+  const nums = [...Object.keys(masks), ...(text.match(/\[직접 가림\d+\]/g) ?? [])].map((t) => Number(t.match(/직접 가림(\d+)/)?.[1] ?? 0));
+  return `[직접 가림${Math.max(0, ...nums) + 1}]`;
+}
+
 export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack }: {
   target: Target; files: File[]; applyLabel: (n: number) => string;
   onPicked: (changes: Change[], source: string) => Promise<void> | void; onFinish: () => void; onBack: () => void;
@@ -74,7 +80,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const v = el.value; const [a, b] = [el.selectionStart, el.selectionEnd];
     const text = v.slice(a, b).trim();
     if (!text) { patch(i, { warnings: ['오른쪽 글에서 가릴 부분을 끌어서 먼저 골라 주세요.'] }); return; }
-    const token = `[직접 가림${it.manual.length + 1}]`;
+    const token = next_manual_token(it.masks, it.clean);
     patch(i, { clean: v.slice(0, a) + v.slice(a, b).replace(text, token) + v.slice(b), masks: { ...it.masks, [token]: text }, manual: [...it.manual, token], warnings: [], result: undefined });
   };
   const unmask = (i: number, token: string) => {

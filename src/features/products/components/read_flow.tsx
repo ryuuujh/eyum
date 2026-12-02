@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
+import { next_manual_token } from '@/features/products/components/batch_flow';
 import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow } from './batch_flow';
@@ -83,8 +84,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const [a, b] = [el.selectionStart, el.selectionEnd];
     const picked_text = v.slice(a, b).trim();
     if (!picked_text) { setWarnings(['오른쪽 글에서 가릴 부분을 끌어서 먼저 골라 주세요.']); return; }
-    const n = manual.length + 1;
-    const token = `[직접 가림${n}]`;
+    const token = next_manual_token(masks, el.value);
     setClean(v.slice(0, a) + v.slice(a, b).replace(picked_text, token) + v.slice(b));
     setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null);
   };

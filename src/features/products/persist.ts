@@ -15,7 +15,8 @@ export async function persist(r: SaveRows, product_id: string) {
   // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
   const has_col = await has_steamed_column(client);
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
-  const lost = has_col ? [] : r.components.filter((c) => c.steamed && c.steamed !== '미확인').map((c) => c.name);
+  const steamed_status = (id: string) => r.statuses.some((x) => x.entity_id === id && x.field_key === 'steamed' && (x.status !== 'missing' || x.wait_reason));
+  const lost = has_col ? [] : r.components.filter((c) => (c.steamed && c.steamed !== '미확인') || steamed_status(c.id)).map((c) => c.name);
   if (lost.length) throw new SteamedColumnMissing(lost);
   const payload = has_col ? r : {
     ...r,

@@ -3,9 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
 import { persist, remove_product, SteamedColumnMissing } from './persist';
-import { to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
+import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
-import { amount_first, apply_change } from './apply_changes';
+import { apply_all } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 
@@ -16,7 +16,7 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   if (errors.length) return { ok: false, errors };
   const before = f.isNew ? null : await get_product_detail(f.code);
   if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
-  const moved = unit_move_errors(f, before);
+  const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
   // 다른 제품에서도 쓰는 구성품은 단위(영양 기준)를 여기서 바꾸지 못한다 — 바꾸면 그 제품의 영양값 기준이 어긋난다 (12/2 리뷰)
   const lib = await get_component_library();
@@ -58,7 +58,7 @@ export async function apply_imported(code: string, changes: Change[], source: 'c
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
   // AI가 읽은 값은 사람이 미리보기에서 골랐어도 "확인 필요" + 근거 메모로 저장
-  for (const c of amount_first(changes)) apply_change(f, c, source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined);
+  apply_all(f, changes, (c) => (source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined));
   return save_product(f);
 }
 

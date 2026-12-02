@@ -128,6 +128,8 @@ function parse_csv(src: string): string[][] {
 }
 
 /** 메일 파일(.eml): 보낸 사람 · 제목 · 날짜와 본문만 남긴다. =?UTF-8?B?…?= 처럼 인코딩된 머리글은 풀어 준다 (12/1) */
+const html_to_text = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n\s*\n+/g, '\n').trim();
+
 /** 본문을 전송 인코딩(base64 · quoted-printable)대로 풀고, 여러 부분이면 글(text/plain) 부분만 쓴다. 글 부분이 없으면 그 이유를 글로 남긴다 */
 function eml_body(head: string, body: string): string {
   const field = (h: string, k: string) => h.match(new RegExp(`^${k}:\\s*(.*)$`, 'im'))?.[1] ?? '';
@@ -143,13 +145,21 @@ function eml_body(head: string, body: string): string {
   const ct = field(head, 'Content-Type');
   const bd = ct.match(/boundary="?([^";\s]+)/i)?.[1];
   if (/multipart/i.test(ct) && bd) {
+    // 부분을 안쪽까지 훑어 글(text/plain)을 먼저, 없으면 HTML에서 태그를 뗀 글을 쓴다. 첨부(attachment)는 건너뛴다
+    let html = '';
     for (const part of body.split('--' + bd)) {
       const at = part.search(/\r?\n\r?\n/); if (at < 0) continue;
       const ph = part.slice(0, at).replace(/\r?\n[ \t]+/g, ' ');
-      if (/Content-Type:\s*text\/plain/i.test(ph) || !/Content-Type:/i.test(ph)) return dec(ph, part.slice(at).trim());
+      if (/Content-Disposition:\s*attachment/i.test(ph)) continue;
+      const inner = eml_body(ph, part.slice(at).trim());
+      if (/Content-Type:\s*multipart/i.test(ph)) { if (inner && !inner.startsWith('(이 메일에는')) return inner; continue; }
+      if (/Content-Type:\s*text\/html/i.test(ph)) { html ||= inner; continue; }
+      if (/Content-Type:\s*text\/plain/i.test(ph) || !/Content-Type:/i.test(ph)) return inner;
     }
+    if (html) return html_to_text(html);
     return '(이 메일에는 글 본문이 없어요. 첨부 파일은 따로 올려 주세요.)';
   }
+  if (/Content-Type:\s*text\/html/i.test(head)) return html_to_text(eml_body(head.replace(/text\/html/i, 'text/plain'), body));
   return dec(head, body);
 }
 
@@ -172,6 +182,16 @@ function eml_to_text(raw: string): string {
 /** 스캔본(사진으로 된 PDF)은 글자를 뽑을 수 없어 주소를 지울 수 없음 → 받지 않음 */
 export class ScannedPdfError extends Error {
   constructor() { super('이 PDF는 사진(스캔본)으로 되어 있어 글자를 읽을 수 없어요. 주소를 지울 수 없어서 AI로 보내지 않았어요. 필요한 부분을 글로 복사해 붙여 넣어 주세요.'); }
+}
+
+/** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
+export function same_product_name(found: string, mine: string): boolean {
+  const n = found.replace(/\s+/g, ''), m = mine.replace(/\s+/g, '');
+  if (!m) return false;
+  if (n === m) return true;
+  const i = n.indexOf(m);
+  if (i < 0) return false;
+  return /^[\d.,()\[\]gGkKmMlL×xX*]*$/.test(n.slice(0, i) + n.slice(i + m.length));
 }
 
 async function call_model(text: string, catalog: Catalog, product_name: string): Promise<ExtractResult> {
@@ -223,6 +243,13 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
   return out;
 }
 
+/** AI 요청에 같이 붙는 기존 값(지금 값 · 구성품 이름 · 제품명)도 올린 글과 같은 규칙으로 가린다. 주소 · 연락처 · 금액이 남으면 그 값은 보내지 않는다 (12/2 리뷰: 영양자료 출처에 적힌 연락처) */
+export function safe_for_ai(v: string | null): string | null {
+  if (!v) return v;
+  const m = sanitize(v).text;
+  return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
+}
+
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}) {
   const masks = check_masks(masks_in);
   const s = sanitize(raw);
@@ -239,7 +266,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
     r = demo_read(s.text, catalog, d.product.name_ko);
     warnings.push('AI 키가 없어 시연용 코드 읽기로 읽었어요. "항목 이름 + 값" 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.');
-  } else try { r = await call_model(s.text, catalog, d.product.name_ko); }
+  } else try { r = await call_model(s.text, catalog.map((c) => ({ ...c, scope: safe_for_ai(c.scope) ?? '', current: safe_for_ai(c.current) })), safe_for_ai(d.product.name_ko) ?? ''); }
   catch (e) {
     const msg = e instanceof OpenAI.AuthenticationError ? 'AI 키가 맞지 않아요. 환경 설정의 OPENAI_API_KEY를 확인해 주세요.'
       : e instanceof OpenAI.RateLimitError ? 'AI 사용량이 잠시 꽉 찼어요. 조금 뒤에 다시 해 주세요.'
@@ -249,7 +276,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
-  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !(d.product.name_ko.trim() && n.includes(d.product.name_ko)) && !d.components.some((c) => c.component.name.trim() && n.includes(c.component.name)));
+  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !same_product_name(n, d.product.name_ko) && !d.components.some((c) => same_product_name(n, c.component.name)));
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   return { changes: to_changes(r, catalog, masks), warnings, removed, other_products: others };
 }

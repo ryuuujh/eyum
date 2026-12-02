@@ -249,6 +249,25 @@ export function unit_move_errors(f: ProductForm, before: ProductDetail | null): 
   return e;
 }
 
+/** 저장 직전 최종 상태 검사 (어느 화면·어느 경로로 왔든 같이 막는다, 12/2 리뷰)
+ *  ① 영양 자료 출처에 '100mL당/100g당'이 적혀 있으면 구성품 단위와 같아야 한다
+ *  ② 단위가 바뀐 구성품은 예전 기준의 영양값이 그대로 남아 있으면 안 된다 */
+export function nutrition_final_errors(f: ProductForm, before: ProductDetail | null): string[] {
+  const e: string[] = [];
+  for (const c of f.comps) {
+    const nm = c.name || '구성품';
+    const has = Object.values(c.nutrition).some((x) => x.trim() !== '');
+    const basis = c.nutrition_source.match(/100\s*(ml|g)\s*당/i)?.[1];
+    if (has && basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${basis.toLowerCase() === 'ml' ? 'mL' : 'g'}당인데 구성품 단위는 ${c.unit}예요. 단위에 맞는 영양값을 다시 입력하거나 자료 출처를 고쳐 주세요.`);
+    const old = before?.components.find((x) => x.component.id === c.id);
+    if (old && old.unit !== c.unit && old.nutrition) {
+      const stale = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && old.nutrition![k] != null && Number(c.nutrition[k].replace(/,/g, '')) === Number(old.nutrition![k]));
+      if (stale.length) e.push(`${nm}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌었는데 예전 기준(100${old.unit}당) 영양값이 남아 있어요(${stale.map((k) => k.replace(/_(mg|g)$/, '')).join(', ')}). 새 기준 값으로 바꾸거나 비워 주세요.`);
+    }
+  }
+  return e;
+}
+
 /** prevBase: 저장 전 상태 비교용. 다른 제품에서 불러온 구성품까지 합친 것 (없으면 before) */
 export function to_rows(f: ProductForm, before: ProductDetail | null, today = new Date(), prev_base?: ProductDetail | null): SaveRows {
   const base = prev_base ?? before;

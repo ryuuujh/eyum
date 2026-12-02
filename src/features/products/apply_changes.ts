@@ -71,6 +71,16 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 }
 
 /** 구성품 양(단위 포함)을 먼저 적용해야 영양 기준 비교가 맞다 */
+/** 읽은 값을 한 번에 적용. 영양 수치가 하나도 안 들어간 구성품의 '영양 자료 출처'만 바뀌면 되돌린다 (12/2 리뷰: 0.5g 미만처럼 수치를 못 넣은 표가 기존 값의 출처를 바꿈) */
+export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
+  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, nut: JSON.stringify(c.nutrition) }]));
+  for (const c of amount_first(cs)) apply_change(f, c, note?.(c));
+  for (const c of f.comps) {
+    const b = snap.get(c.id);
+    if (b && c.nutrition_source !== b.src && JSON.stringify(c.nutrition) === b.nut) c.nutrition_source = b.src;
+  }
+}
+
 export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:amount$/.test(b.key)) - Number(/:amount$/.test(a.key)));
 
 export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
