@@ -37,6 +37,8 @@ export interface FieldStatus {
 export type ProductStatus = 'draft' | 'active' | 'archived';
 export type Unit = 'g' | 'kg' | 'mL' | 'L';
 export type TriState = '미확인' | '없음' | '있음';
+/** 떡 공장 증숙 여부 (규제 담당 11/30 요청) */
+export type SteamState = '미확인' | '예' | '아니오';
 
 export interface Product {
   id: string;
@@ -86,6 +88,7 @@ export interface Component {
   food_type_kr: string | null;
   animal_ingredient: TriState;
   animal_ingredient_detail: string | null;
+  steamed: SteamState;
   cross_contact: string | null;
   nutrition_basis: '100g' | '100mL';
   unit_weight_g: number | null;

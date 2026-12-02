@@ -7,37 +7,98 @@ export type SanitizeResult = { text: string; removed: Record<string, number> };
 
 type Rule = { name: string; pattern: RegExp; replace: string };
 
+// ---------------------------------------------------------------------------
+// [공용] 나라별 주소 규칙 (12/1): 나라 코드 → "지우기 규칙(remove)" + "남은 흔적 검사 규칙(leftover)".
+// 기본은 모든 나라를 적용하므로 호출하는 쪽은 바꾸지 않는다. 새 나라(예: 네덜란드)는 이 표에 한 줄 더하면 된다.
+// 지우기 규칙은 주소 전체를 [주소]로 가리고(되돌리기 가능), 흔적 검사 규칙은 지우기에서 놓친 낱말이 남았을 때 AI 호출을 막는다.
+export type AddressCountry = 'KR' | 'VN' | 'SG' | 'FR';
+type Trace = { name: string; pattern: RegExp };
+
+const SG_STREET = '(?:Road|Rd|Street|St|Avenue|Ave|Boulevard|Blvd|Drive|Lane|Ln|Crescent|Terrace|Close|Walk|Link|Place|Quay)';
+
+const ADDRESS_BY_COUNTRY: Record<AddressCountry, { remove: Rule[]; leftover: Trace[] }> = {
+  KR: {
+    remove: [
+      // 한국 주소: 시·도로 시작해서 로/길/동 + 번지까지 (12/1: '충청북도'처럼 도 이름 전체로 적은 주소 추가)
+      { name: '주소', pattern: /(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청북도|충청남도|전라북도|전라남도|경상북도|경상남도|충북|충남|전북|전남|경북|경남|제주)[^\n,]{0,40}?(?:로|길|동|읍|면|리)\s?\d+(?:-\d+)?(?:[^\n]{0,30}?(?:층|호|동))?/g, replace: '[주소]' },
+      // 영문으로 적은 한국 주소 (11/27 추가): Samsung-ro · Gangnam-gu · Gyeonggi-do 같은 낱말부터 줄 끝까지 (바로 앞 번지 숫자 포함)
+      { name: '주소', pattern: /(?:\d[\w-]*,?\s+){0,2}[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon|ri)\b[^\n]{0,100}/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon)\b/g },
+      // 주소 낱말이 남은 줄 (시·도 없이 적은 한국 주소)
+      // 12/1: '가로 180 × 세로 250'(포장 크기)은 주소가 아님
+      { name: '주소', pattern: /(?![가세]로\s?\d)[가-힣\d]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?/g },
+    ],
+  },
+  VN: {
+    remove: [
+      // 해외 주소 (11/27 추가): Ward · District · Province + 번호, 또는 호찌민 · 하노이 같은 도시 이름 + City
+      { name: '주소', pattern: /(?:[\w#.'-]+,?\s+){0,4}(?:\b(?:Ward|District|Dist\.|Province|Commune|Hamlet)\s+\d+|\b(?:Ho Chi Minh|Ha Noi|Hanoi|Da Nang|Hai Phong|Binh Duong|Dong Nai)\s+City\b)[^\n]{0,100}/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b(?:Ward|District|Province)\s+\d+/g },
+    ],
+  },
+  SG: {
+    remove: [
+      // Blk 123 Ang Mo Kio Ave 3 #05-67 Singapore 560123
+      { name: '주소', pattern: new RegExp(`\\b(?:Blk|Block)\\.?\\s*\\d+[A-Z]?\\s+[A-Za-z0-9 .'-]{2,50}?${SG_STREET}\\b\\.?(?:\\s*\\d{0,2})?(?:,?\\s*#\\d{1,3}-\\d{1,4})?(?:,?\\s*(?:Singapore|S)?\\s*\\(?\\d{6}\\)?)?`, 'gi'), replace: '[주소]' },
+      // 12 Orchard Road #12-34 Singapore 238801 (번지 + 대문자로 시작하는 길 이름 + 길 종류)
+      { name: '주소', pattern: new RegExp(`\\b\\d{1,5}[A-Z]?\\s+(?:[A-Z][A-Za-z.'-]*\\s+){1,3}${SG_STREET}\\b\\.?(?:,?\\s*#\\d{1,3}-\\d{1,4})?(?:,?\\s*(?:Singapore|S)?\\s*\\(?\\d{6}\\)?)?`, 'g'), replace: '[주소]' },
+      // 호수만 따로 남은 경우, 우편번호만 남은 경우
+      { name: '주소', pattern: /#\d{1,3}-\d{1,4}\b/g, replace: '[주소]' },
+      { name: '주소', pattern: /\b(?:Singapore|S)\s*\(?\d{6}\)?/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: new RegExp(`\\b\\d{1,5}\\s+[A-Za-z .'-]{2,40}\\b${SG_STREET}\\b\\.?`, 'gi') },
+      { name: '해외 주소', pattern: /#\d{1,3}-\d{1,4}\b|\b(?:Blk|Block)\.?\s*\d+[A-Z]?\b|\bSingapore\s*\d{6}\b/gi },
+    ],
+  },
+  FR: {
+    remove: [
+      // 12 rue de Rivoli, 75001 Paris · 3 bis avenue Foch (번지 + 길 종류 + 이름 [+ 우편번호 도시])
+      { name: '주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route|cours|passage|place)\s+[A-Za-zÀ-ÿ'’ .-]{2,40}(?:,?\s*\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2})?/gi, replace: '[주소]' },
+      // 75001 Paris · 69002 Lyon Cedex 02 (우편번호 5자리 + 도시 이름)
+      { name: '주소', pattern: /(?<![\d.,-])\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2}(?:\s+(?:CEDEX|Cedex)(?:\s+\d{1,2})?)?/g, replace: '[주소]' },
+    ],
+    leftover: [
+      { name: '해외 주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route)\b/gi },
+      { name: '해외 주소', pattern: /\b(?:Paris|France)\s+\d{5}\b|(?<![\d.,-])\d{5}\s+[A-ZÀ-Ÿ][a-zà-ÿ'’-]+|\bCEDEX\b/g },
+    ],
+  },
+};
+
+/** 어느 나라 규칙을 쓸지 (기본: 전부). 지금은 모든 나라를 항상 적용한다 */
+export const ADDRESS_COUNTRIES = Object.keys(ADDRESS_BY_COUNTRY) as AddressCountry[];
+const ADDRESS_REMOVE_RULES: Rule[] = ADDRESS_COUNTRIES.flatMap((c) => ADDRESS_BY_COUNTRY[c].remove);
+const ADDRESS_LEFTOVER_RULES: Trace[] = ADDRESS_COUNTRIES.flatMap((c) => ADDRESS_BY_COUNTRY[c].leftover);
+
 const RULES: Rule[] = [
   // 연락처
   { name: '이메일', pattern: /[\w.+-]+@[\w-]+\.[\w.-]+/g, replace: '[이메일]' },
+  // 해외 전화: +84 24 3123 4567 · +65 6123 4567 · (+33) 1 23 45 67 89 · 0084-24-3123-4567 처럼 나라 번호가 앞에 붙은 것 (한국 규칙보다 먼저)
+  // 12/1: 덩어리 사이에 구분 기호가 있어야 함 ('(100g당)' · '(700W)' · '043-000-1234'의 '000-1234'를 해외 전화로 잘못 가리던 것 수정)
+  { name: '전화', pattern: /(?:\+\d{1,3}|\(\+\d{1,3}\)|(?<![\d-])00\d{1,3})(?:[-.\s]\(?\d{1,4}\)?){2,5}(?![\d])/g, replace: '[전화]' },
   { name: '전화', pattern: /(?:\+?82[-\s]?)?0?\d{1,2}[-.\s)]\d{3,4}[-.\s]\d{4}/g, replace: '[전화]' },
-  // 한국 주소: 시·도로 시작해서 로/길/동 + 번지까지
-  {
-    name: '주소',
-    pattern:
-      /(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[^\n,]{0,40}?(?:로|길|동|읍|면|리)\s?\d+(?:-\d+)?(?:[^\n]{0,30}?(?:층|호|동))?/g,
-    replace: '[주소]',
-  },
-  // 영문으로 적은 한국 주소 (11/27 추가): Samsung-ro · Gangnam-gu · Gyeonggi-do 같은 낱말부터 줄 끝까지 (바로 앞 번지 숫자 포함)
-  {
-    name: '주소',
-    pattern: /(?:\d[\w-]*,?\s+){0,2}[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon|ri)\b[^\n]{0,100}/g,
-    replace: '[주소]',
-  },
-  // 해외 주소 (11/27 추가): Ward · District · Province + 번호, 또는 호찌민 · 하노이 같은 도시 이름 + City
-  {
-    name: '주소',
-    pattern: /(?:[\w#.'-]+,?\s+){0,4}(?:\b(?:Ward|District|Dist\.|Province|Commune|Hamlet)\s+\d+|\b(?:Ho Chi Minh|Ha Noi|Hanoi|Da Nang|Hai Phong|Binh Duong|Dong Nai)\s+City\b)[^\n]{0,100}/g,
-    replace: '[주소]',
-  },
+  // 주소는 아래 나라별 표(ADDRESS_BY_COUNTRY)에서 가져온다 (기본: 모든 나라)
+  ...ADDRESS_REMOVE_RULES,
   // 사업자등록번호
   { name: '사업자번호', pattern: /\b\d{3}-\d{2}-\d{5}\b/g, replace: '[사업자번호]' },
+  // 단가라는 말 바로 뒤의 숫자 (통화 기호 · 단위 없이 "단가 3.5", "단가는 1,200 입니다", "unit price: 2.1 달러"처럼 적은 경우). 말(단가)은 두고 숫자만 가린다
+  {
+    name: '금액',
+    pattern: /(?<=(?:단가|공급가격?|판매가격?|매입가격?|가격|원가|견적가|unit\s*price|price|cost)\s*(?:은|는|이|가|:|：|=|-)?\s*)[$€₩]?\d[\d,]*(?:\.\d+)?(?:[ \t]?(?:만원|천원|원(?!재료|료|산)|달러|불|위안|엔|유로|동|USD|EUR|KRW|SGD|VND|CNY|JPY)(?![가-힣A-Za-z]))?/gi,
+    replace: '[금액]',
+  },
   // 단가 · 금액 (통화 기호나 단위가 붙은 숫자)
   {
     name: '금액',
-    pattern: /(?:US\$|\$|€|₩|USD|EUR|KRW|SGD)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:원|(?:USD|EUR|KRW|SGD)\b)/g,
+    pattern: /(?:US\$|\$|€|₩|USD|EUR|KRW|SGD)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?[ \t]?(?:원(?!재료|료|산)|(?:USD|EUR|KRW|SGD)\b)/g,   // 12/1: 줄바꿈 뒤 '원재료' · '원산지'는 금액 아님
     replace: '[금액]',
   },
+  // 원료 공급처 (받지 않는 정보): "공급처: ○○상사"처럼 이름표가 붙은 값. "|" · 줄바꿈 · 쉼표 앞까지 지운다 (12/2)
+  { name: '공급처', pattern: /(?:공급처|공급\s*업체|공급사|납품처|거래처|supplier|vendor)\s*[:：]\s*[^|\n;,]+/gi, replace: '[공급처 제거됨]' },
   // 배합비: "배합비", "배합비율", "배합량" 뒤의 표 줄, 또는 "원료명 12.5%" 형태
   { name: '배합비', pattern: /(?:배합비율?|배합량|배합표)[^\n]*(?:\n(?![ \t]*\n)[^\n]*){0,40}/g, replace: '[배합비 제거됨]' },
 ];
@@ -68,7 +129,7 @@ const MAX_MASK_VALUE = 300;
 export type MaskResult = { text: string; masks: Record<string, string>; removed: Record<string, number> };
 
 /** 글 속 민감정보를 가린다. 같은 값은 같은 표시로 가린다 (AI가 "같은 주소"임을 알 수 있게) */
-export function maskForAI(text: string): MaskResult {
+export function mask_for_ai(text: string): MaskResult {
   const removed: Record<string, number> = {};
   const masks: Record<string, string> = {};
   const by_value = new Map<string, string>();
@@ -94,7 +155,7 @@ export function maskForAI(text: string): MaskResult {
 }
 
 /** 화면에서 되돌아온 masks를 믿기 전에 모양을 확인한다 (표시 이름 · 값 길이) */
-export function checkMasks(v: unknown): Record<string, string> {
+export function check_masks(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
@@ -106,7 +167,7 @@ export function checkMasks(v: unknown): Record<string, string> {
 }
 
 /** AI 답 속 [주소1] 같은 표시를 원래 값으로 되돌린다. 모르는 표시는 그대로 둔다 */
-export function restoreMasks(text: string, masks: Record<string, string>): { text: string; restored: string[] } {
+export function restore_masks(text: string, masks: Record<string, string>): { text: string; restored: string[] } {
   const restored: string[] = [];
   const t = text.replace(MASK_TOKEN, (m) => {
     if (!(m in masks)) return m;
@@ -117,9 +178,9 @@ export function restoreMasks(text: string, masks: Record<string, string>): { tex
 }
 
 /** 표 데이터(엑셀 등)는 열 이름으로 먼저 거른다. 배합비 · 단가 · 주소 열은 통째로 뺀다. */
-const BLOCKED_COLUMNS = /배합|함량\s*\(%\)|비율|단가|가격|금액|price|주소|address|전화|tel|phone|e-?mail/i;
+const BLOCKED_COLUMNS = /배합|함량\s*\(%\)|비율|단가|가격|금액|price|주소|address|전화|tel|phone|e-?mail|공급처|공급\s*업체|공급사|납품처|거래처|supplier|vendor/i;
 
-export function sanitizeTable(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; droppedColumns: string[] } {
+export function sanitize_table(rows: Record<string, unknown>[]): { rows: Record<string, unknown>[]; droppedColumns: string[] } {
   const cols = new Set<string>();
   rows.forEach((r) => Object.keys(r).forEach((k) => cols.add(k)));
   const dropped = [...cols].filter((c) => BLOCKED_COLUMNS.test(c));
@@ -141,16 +202,12 @@ export function sanitizeTable(rows: Record<string, unknown>[]): { rows: Record<s
 export type Leftover = { name: string; sample: string };
 
 const LEFTOVER_RULES: { name: string; pattern: RegExp; percent?: true }[] = [
-  // 영문 · 해외 주소 (Rd, Street, #12-34, Singapore 123456 등)
-  { name: '해외 주소', pattern: /\b\d{1,5}\s+[A-Za-z .'-]{2,40}\b(?:Rd|Road|St|Street|Ave|Avenue|Blvd|Lane|Ln|Dr|Drive|Way)\b\.?|#\d{1,3}-\d{1,4}\b|\b(?:Singapore|Paris|France)\s+\d{5,6}\b/gi },
-  // 영문 주소 낱말이 남은 경우 (11/27 추가)
-  { name: '해외 주소', pattern: /\b[A-Z][a-z]+-(?:ro|gil|gu|si|do|dong|eup|myeon)\b|\b(?:Ward|District|Province)\s+\d+/g },
+  // 주소 낱말 · 우편번호 흔적은 나라별 표(ADDRESS_BY_COUNTRY)에서 가져온다
+  ...ADDRESS_LEFTOVER_RULES,
   // 단가 · 가격이라는 말 옆의 숫자 (통화 표시 없이 적은 경우)
   { name: '단가', pattern: /(?:단가|공급가|가격|금액|price|cost)\s*[:：]?\s*\d[\d,.]*/gi },
   // 배합비로 보이는 퍼센트 (원료 이름 + 숫자%)
   { name: '배합비(%)', pattern: /[가-힣A-Za-z)]\s*[:：]?\s*\d{1,3}(?:\.\d+)?\s?%/g, percent: true },
-  // 주소 낱말이 남은 줄 (시·도 없이 적은 한국 주소)
-  { name: '주소', pattern: /[가-힣\d]+(?:로|길)\s?\d+(?:-\d+)?(?:번길)?/g },
   // 전화 · 계좌로 보이는 숫자: 하이픈 낀 9자리 이상, 11자리 이상, 010 같은 휴대전화 (HS · HSK 코드는 아래에서 먼저 가림)
   { name: '긴 숫자', pattern: /(?<![\d.])(?:\d+-[\d-]{6,}\d|\d{11,}|01[016789]\d{7,8})(?![\d.])/g },
   // 사람 이름 표시 (담당자 · 대표 뒤의 이름)
@@ -163,7 +220,7 @@ export type LeftoverOptions = { allowPercent?: boolean };
 // 공개 번호 (HS · HSK 코드, 품목보고번호, 바코드)는 긴 숫자로 보지 않는다
 const PUBLIC_NUMBER_CONTEXT = /(?:HSK?|HS\s?코드|세번|품목(?:제조)?보고번호|품목번호|바코드|GTIN|EAN)\s*[:：]?\s*(?:지금 값\s*[:：]\s*)?[\d.\- ]{4,20}/gi;
 
-export function findLeftovers(text: string, opt: LeftoverOptions = {}): Leftover[] {
+export function find_leftovers(text: string, opt: LeftoverOptions = {}): Leftover[] {
   const out: Leftover[] = [];
   text = text.replace(PUBLIC_NUMBER_CONTEXT, '[공개 번호]');
   text = text.replace(MASK_TOKEN, '[가림]');   // [금액1] 같은 가린 표시의 숫자는 흔적이 아님
@@ -203,7 +260,7 @@ function flatten(v: unknown, path: string, out: string[], blocked: string[], dep
  * 기존 분류 코드 검사. HS6(6자리) · HSK10(10자리)만 받는다. "1902.30" · "1902.30-9000" 처럼 점 · 하이픈 · 칸은 허용.
  * 문자열 하나, 문자열 배열, 또는 { hs6, hsk10 } 객체. isKnownCode를 주면 공식 코드표에 있는 코드만 통과.
  */
-export function checkClassification(v: unknown, isKnownCode?: (code: string) => boolean): { ok: true; text: string } | { ok: false; reason: string } {
+export function check_classification(v: unknown, isKnownCode?: (code: string) => boolean): { ok: true; text: string } | { ok: false; reason: string } {
   const codes: { kind: 'HS6' | 'HSK10'; code: string }[] = [];
   const bad: string[] = [];
   const take = (x: unknown, expect?: 'HS6' | 'HSK10') => {
@@ -242,7 +299,7 @@ export type PrepareResult =
  * 1) 허용 칸만 남김  2) 객체 · 배열은 펴서 하위 칸 이름 검사  3) 칸마다 sanitize  4) 남은 흔적 검사 → 하나라도 있으면 차단
  * existing_classification은 HS6 · HSK10 코드만 통과 (opt.isKnownCode로 코드표 확인 가능)
  */
-export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareResult {
+export function prepare_for_ai(input: AIInput, opt: PrepareOptions = {}): PrepareResult {
   const allowed = AI_ALLOWED_FIELDS[input?.item_type];
   if (!allowed) return { ok: false, reason: `알 수 없는 품목 종류예요: ${String(input?.item_type)}`, leftovers: [], droppedFields: [] };
   const droppedFields: string[] = [];
@@ -254,7 +311,7 @@ export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareR
     if (!allowed.includes(k)) { droppedFields.push(k); continue; }
     if (v == null || v === '') continue;
     if (k === 'existing_classification') {
-      const c = checkClassification(v, opt.isKnownCode);
+      const c = check_classification(v, opt.isKnownCode);
       if (c.ok) { if (c.text) fields[k] = c.text; } else reasons.push(c.reason);
       continue;
     }
@@ -273,7 +330,7 @@ export function prepareForAI(input: AIInput, opt: PrepareOptions = {}): PrepareR
     } else raw = String(v);
     const s = sanitize(raw);
     for (const [n, c] of Object.entries(s.removed)) removed[n] = (removed[n] ?? 0) + c;
-    for (const l of findLeftovers(s.text, { allowPercent: input.item_type === 'accessory' })) leftovers.push({ name: `${k} · ${l.name}`, sample: l.sample });
+    for (const l of find_leftovers(s.text, { allowPercent: input.item_type === 'accessory' })) leftovers.push({ name: `${k} · ${l.name}`, sample: l.sample });
     fields[k] = s.text;
   }
   if (leftovers.length) reasons.unshift(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았어요 (${[...new Set(leftovers.map((l) => l.name))].join(', ')}). 해당 내용을 지우고 다시 시도해 주세요.`);
@@ -289,9 +346,9 @@ export class UnsafeForAIError extends Error {
     this.leftovers = leftovers;
   }
 }
-export function assertSafeForAI(text: string, opt: LeftoverOptions = {}): string {
+export function assert_safe_for_ai(text: string, opt: LeftoverOptions = {}): string {
   const s = sanitize(text).text;
-  const left = findLeftovers(s, opt);
+  const left = find_leftovers(s, opt);
   if (left.length) throw new UnsafeForAIError(left);
   return s;
 }

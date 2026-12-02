@@ -11,7 +11,7 @@ import { ProductsScreen } from '@/components/ui/products_screen';
 import { DownloadMenu } from './download_menu';
 import { ExportToggle } from '../export_toggle';
 import { LABEL_ITEMS, LABEL_PACK_LABEL } from '@/features/products/types';
-import { SUMMARY_PARTS, request_parts } from '@/features/products/excel';
+import { SUMMARY_PARTS } from '@/features/products/excel';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,11 +35,11 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         actions={<>
           <ExportToggle code={p.code} selected={p.export_selected} label />
           <Link href={`/products/${p.code}/edit?upload=1`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
-          <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} requestParts={request_parts(d)} />
+          <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
         </>}
       />
       <TodoBox code={code} view={view} />
-      <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity }))}
+      <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, no_nutrition: c.nutrition?.kcal == null }))}
         labelExtra={d.labelTexts.length > 0 && (
           // 기존 라벨 문구(원문 그대로, 표시 정보)는 라벨 탭이 다시 쓰거나 비교하는 용도라 접어 둔다. 언어별로 묶음.
           <details className={cx("rounded-lg bg-white px-5 py-4 text-sm ring-1 ring-slate-200")}>

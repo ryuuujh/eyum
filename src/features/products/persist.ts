@@ -4,12 +4,35 @@ import { write_db } from './data';
 import type { SaveRows } from './form';
 import * as S from './sample';
 
+export class SteamedColumnMissing extends Error {
+  constructor(names: string[]) { super(`이 DB에는 공장 증숙 여부를 저장할 칸이 아직 없어서 저장하지 않았어요(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed)를 적용한 뒤 다시 저장해 주세요.`); }
+}
+
 /** 저장 한 번 = DB 함수 한 번 (중간에 실패하면 전부 취소). DB가 없으면 예시 데이터에 저장 */
 export async function persist(r: SaveRows, product_id: string) {
   const client = write_db();
   if (!client) { save_to_sample(r, product_id); return; }
-  const { error } = await client.rpc('save_product', { payload: r });
+  // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
+  const has_col = await has_steamed_column(client);
+  // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
+  const lost = has_col ? [] : r.components.filter((c) => c.steamed && c.steamed !== '미확인').map((c) => c.name);
+  if (lost.length) throw new SteamedColumnMissing(lost);
+  const payload = has_col ? r : {
+    ...r,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- steamed만 빼고 나머지를 보낸다
+    components: r.components.map(({ steamed: _s, ...c }) => c),
+    statuses: r.statuses.filter((x) => x.field_key !== 'steamed'),
+  };
+  const { error } = await client.rpc('save_product', { payload });
   if (error) throw error;
+}
+
+let steamed_column: boolean | null = null;
+async function has_steamed_column(client: NonNullable<ReturnType<typeof write_db>>): Promise<boolean> {
+  if (steamed_column) return true;
+  const { error } = await client.from('components').select('steamed').limit(1);
+  steamed_column = !error;
+  return steamed_column;
 }
 
 function replace<T>(arr: T[], keep: (x: T) => boolean, add: T[]) {

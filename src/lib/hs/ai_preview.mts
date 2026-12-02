@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { prepareForAI, type ItemType } from "@/lib/sanitize";
+import { prepare_for_ai, type ItemType } from "@/lib/sanitize";
 
 const key = process.env.HS_AI_PREVIEW_SECRET || randomBytes(32);
 const ttl = 10 * 60 * 1000;
@@ -34,10 +34,10 @@ async function prepare(type: ItemType, raw: Record<string, unknown>, lookup: Kno
     // First pass only discovers syntactically valid codes. Only the verified second pass may supply fields.
     const requested = new Set<string>();
     const request = { item_type: type, fields: input };
-    if (!prepareForAI(request, { isKnownCode: value => { requested.add(value); return true; } }).ok) return block;
+    if (!prepare_for_ai(request, { isKnownCode: value => { requested.add(value); return true; } }).ok) return block;
     const known = await lookup([...requested]);
     if (!known) return block;
-    const result = prepareForAI(request, { isKnownCode: value => known.has(value) });
+    const result = prepare_for_ai(request, { isKnownCode: value => known.has(value) });
     if (!result.ok) return block;
     const fields = Object.fromEntries(Object.entries(result.fields).filter(([, value]) => !empty.test(value)));
     const classificationFields = type === "food"

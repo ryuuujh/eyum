@@ -40,7 +40,7 @@ export function run_hs_worker<T>(request: Record<string, unknown>): Promise<T> {
   if (!hs_refresh_enabled()) return Promise.reject(new Error('갱신 작업자가 꺼져 있어요 (로컬 DB와 HS_REFRESH_DATABASE_URL 필요)'));
   const script = path.join(process.cwd(), 'scripts', 'hs_refresh_cli.py');
   return new Promise((resolve, reject) => {
-    const child = execFile(python(), [script], {
+    const child = execFile(/*turbopackIgnore: true*/ python(), [script], {
       timeout: 180_000, maxBuffer: 50 * 1024 * 1024,
       env: { ...pick_env(), HS_REFRESH_DATABASE_URL: process.env.HS_REFRESH_DATABASE_URL, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } as unknown as NodeJS.ProcessEnv,
     }, (error: Error | null, stdout: string) => {

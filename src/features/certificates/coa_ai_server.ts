@@ -1,0 +1,144 @@
+import "server-only";
+
+// CoA AI 처리 (서버 전용). cursor_test ai.ts의 지시문·결과 검사를 옮겼다.
+// - 키: 서버 환경변수 OPENAI_API_KEY (브라우저로 보내지 않음, 코드에 쓰지 않음). 모델: OPENAI_MODEL (비어 있으면 기본값)
+// - 기업의 외부 AI 사용 승인 여부는 '기업 확인 필요'(기능 명세). 담당자가 [AI 번역]을 누를 때만 호출한다 (전송 동의 창은 담당자 요청으로 뺐다).
+// - 결과는 초안이다. 숫자·단위·기호·LOT는 글자 그대로 두게 하고, 읽을 수 없는 곳은 [원문 확인 필요]로 표시하게 한다.
+import OpenAI from "openai";
+import { zodTextFormat } from "openai/helpers/zod";
+import type { ResponseInputContent } from "openai/resources/responses/responses";
+import { z } from "zod";
+import { align_tables_to_source, clean_text, signature_note, unclear_mark, type DocBlock } from "./coa_document";
+import { language_english } from "./coa_languages";
+
+export const ai_provider = "OpenAI";
+export const ai_model = process.env.OPENAI_MODEL?.trim() || "gpt-5.5";
+
+export function ai_status() {
+  const has_key = Boolean(process.env.OPENAI_API_KEY?.trim());
+  return { enabled: has_key, provider: ai_provider, model: ai_model, reason: has_key ? null : "서버에 AI 키(OPENAI_API_KEY)가 설정되지 않았습니다." };
+}
+
+export class AiUnavailableError extends Error {}
+
+function client() {
+  const status = ai_status();
+  if (!status.enabled) throw new AiUnavailableError(status.reason ?? "AI를 사용할 수 없습니다.");
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+}
+
+function file_input(bytes: Uint8Array, mime: string): ResponseInputContent {
+  const data_url = `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+  return mime === "application/pdf" ? { type: "input_file", filename: "coa.pdf", file_data: data_url } : { type: "input_image", image_url: data_url, detail: "high" };
+}
+
+function check_response(response: OpenAI.Responses.Response) {
+  if (response.output.some((item) => item.type === "message" && item.content.some((content) => content.type === "refusal"))) throw new Error("AI가 이 요청의 처리를 거절했습니다.");
+  if (response.status === "incomplete") throw new Error(response.incomplete_details?.reason === "max_output_tokens" ? "AI 응답이 길이 제한으로 잘렸습니다. 문서를 나눠서 다시 시도해 주세요." : "AI 응답이 완료되지 않았습니다.");
+}
+
+const system_prompt = `You translate food Certificates of Analysis (CoA) for an exporter's internal use, reproducing the document in the target language with the SAME layout and order. This is a translation of an existing certificate, not a new certificate.
+Accuracy of test data matters more than fluency. Rules:
+- Copy EXACTLY, character for character: all numbers (keep the decimal separator and digit grouping as written, e.g. "12.35" stays "12.35" even in French), measurement units (mg/kg, µg/kg, CFU/g, %, g ...), comparison symbols (<, >, ≤, ≥, ±), ND / N.D. / LOD / LOQ notations, batch/LOT numbers, report numbers, product codes, dates, method codes. Never convert units, formats or notations.
+- Keep proper nouns exactly as written: company names, laboratory names, addresses, brand/product names, people's names.
+- Translate only descriptive words: titles, headings, field labels, test item names, results written in words (e.g. "Not Detected", "PASS"), sentences.
+- Do not add, remove, summarize, judge or infer information. Never decide whether results meet any country's standard. If a text contains only values/codes/symbols, return it unchanged.
+- Keep the order of test items and the column structure of every table (same number of columns as the original).
+- If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing.
+- Signatures, stamps and seals are NOT text to translate: output one block of kind "signature" whose source describes the label printed next to it (e.g. "Signature & Seal") and whose target is "${signature_note}".`;
+
+const layout_guide = `Return the whole document as blocks in reading order:
+- "title": the document title.
+- "heading": section headings.
+- "paragraph": any other line, including "Label: value" lines (keep label and value in the same block).
+- "bullet": bullet list items (without the bullet symbol).
+- "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
+  In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
+- "signature": signature / seal areas.
+For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".`;
+
+const document_schema = z.object({
+  blocks: z.array(
+    z.object({
+      kind: z.enum(["title", "heading", "paragraph", "bullet", "table", "signature"]),
+      source: z.string(),
+      target: z.string(),
+      rows: z.array(z.object({ header: z.boolean(), cells: z.array(z.object({ source: z.string(), target: z.string() })) })),
+    }),
+  ),
+});
+
+/** 성적서 전체를 같은 양식으로 번역. 읽어 낸 글자가 있으면 글자만, 없으면(스캔본) 원본 파일을 보낸다 */
+export async function translate_document(input: { text: string | null; file: { bytes: Uint8Array; mime: string } | null; source: string; target: string }, signal?: AbortSignal) {
+  const ai = client();
+  const instruction = `Source language: ${input.source === "unknown" ? "auto-detect" : language_english(input.source)}\nTarget language: ${language_english(input.target)}\n\n${layout_guide}`;
+  const content: ResponseInputContent[] = input.text
+    ? [{ type: "input_text", text: `Below is the text extracted from a Certificate of Analysis (table cells are separated by tabs or " | "). Rebuild its layout and translate it.\n\n${instruction}\n\n<document>\n${input.text}\n</document>` }]
+    : input.file
+      ? [file_input(input.file.bytes, input.file.mime), { type: "input_text", text: `Translate this Certificate of Analysis.\n\n${instruction}` }]
+      : [];
+  if (!content.length) throw new Error("번역할 원문이 없습니다.");
+  const response = await ai.responses.parse({
+    model: ai_model,
+    instructions: system_prompt,
+    input: [{ role: "user", content }],
+    max_output_tokens: 32000,
+    text: { format: zodTextFormat(document_schema, "coa_document") },
+  }, { signal });
+  check_response(response);
+  const parsed = document_schema.safeParse(response.output_parsed);
+  if (!parsed.success || !parsed.data.blocks.length) throw new Error("AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.");
+  const blocks = parsed.data.blocks.map((block, index): DocBlock => {
+    const id = `b${index + 1}`;
+    if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: clean_text(cell.target) })) })) };
+    return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : clean_text(block.target) };
+  });
+  // AI가 빈칸을 빼서 값이 옆 칸으로 밀렸으면 원문 줄을 보고 빈칸을 제자리에 다시 넣는다
+  return align_tables_to_source(blocks, input.text);
+}
+
+/** 스캔 PDF·사진의 글자를 원문 그대로 받아 적는다 (원본 파일 전송) */
+export async function ocr_document(bytes: Uint8Array, mime: string) {
+  const ai = client();
+  const response = await ai.responses.create({
+    model: ai_model,
+    max_output_tokens: 16000,
+    input: [
+      {
+        role: "user",
+        content: [
+          file_input(bytes, mime),
+          {
+            type: "input_text",
+            text: `Transcribe this laboratory Certificate of Analysis exactly as written, in its original language. Do not translate.\n- One line per printed line. For table rows, separate cells with " | ".\n- Copy numbers, units, symbols, codes and dates character for character.\n- Where text is illegible or uncertain, write "${unclear_mark}" instead of guessing.\n- For signatures or stamps write only "[Signature / Seal]".\nOutput only the transcription.`,
+          },
+        ],
+      },
+    ],
+  });
+  check_response(response);
+  return clean_text(response.output_text).trim();
+}
+
+/** 원본 언어 판단 (원문 앞부분 3000자만 보냄). ISO 639-1 두 글자, 모르면 "unknown" */
+export async function detect_language_ai(text: string) {
+  const ai = client();
+  const response = await ai.responses.create({
+    model: ai_model,
+    max_output_tokens: 200,
+    input: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "input_text",
+            text: `What is the main language of this laboratory Certificate of Analysis text?\nIgnore numbers, units, codes, company names and addresses; judge by the words of headings, item names and sentences.\nReply with only the ISO 639-1 two-letter code in lowercase (e.g. en, ko, fr, vi, zh, ja, th). If you cannot tell, reply "unknown".\n\n---\n${text.slice(0, 3000)}`,
+          },
+        ],
+      },
+    ],
+  });
+  check_response(response);
+  const code = response.output_text.trim().toLowerCase().replace(/[^a-z]/g, "");
+  return /^[a-z]{2}$/.test(code) ? code : "unknown";
+}

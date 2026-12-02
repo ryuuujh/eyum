@@ -28,7 +28,10 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
   return (
     <ProductsScreen searchParams={searchParams}>
     <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
-      <p className={cx("text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 고를 수 있어요.</p>
+      <div>
+        <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
+        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 고를 수 있어요.</p>
+      </div>
       <HsVersionBox />
     </div>
     <section className={cx("mb-10")}>

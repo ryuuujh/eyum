@@ -1,7 +1,7 @@
 // 제품 상세 화면용 계산 (Claude): 할 일 묶기, 확인된 정보 목록
 import type { FieldStatus, FieldStatusValue } from '@/features/products/types';
 import type { ProductDetail } from './data';
-import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, REQUEST_GROUPS, type FieldDef, type RequestGroup, type UseTab } from './fields';
+import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, REQUEST_GROUPS, is_rice_cake, type FieldDef, type RequestGroup, type UseTab } from './fields';
 import { composite_text, ingredients_display } from './form';
 import { format_hs_code } from './hs_format';
 import { effective_status, group_todos, type FieldRef } from './todo';
@@ -73,8 +73,11 @@ export function build_detail_view(d: ProductDetail, today = new Date()): DetailV
     const c = pc.component;
     for (const def of COMPONENT_FIELDS) {
       if (def.key === 'unit_weight_g' && pc.unit === 'g') continue;   // g 구성품은 실중량이 따로 필요 없음
+      if (def.key === 'steamed' && !is_rice_cake(c.food_type_kr)) continue;   // 떡 구성품만 묻는다
       const mine = d.ingredients.filter((i) => i.component_id === c.id);
-      const val = def.key === 'ingredients' ? ingredients_display(mine) : (c as unknown as Record<string, unknown>)[def.key];
+      const val = def.key === 'ingredients' ? ingredients_display(mine)
+        : def.key === 'steamed' && c.steamed === '미확인' ? null
+        : (c as unknown as Record<string, unknown>)[def.key];
       const shown = display(val);
       // 원재료 원값은 이름 목록 (원산지 · 알레르기 등 자세한 값은 통로의 components[].ingredients)
       const raw = def.key === 'ingredients'
