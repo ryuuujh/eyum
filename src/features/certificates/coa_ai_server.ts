@@ -8,7 +8,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseInputContent } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { clean_text, signature_note, unclear_mark, type DocBlock } from "./coa_document";
+import { align_tables_to_source, clean_text, signature_note, unclear_mark, type DocBlock } from "./coa_document";
 import { language_english } from "./coa_languages";
 
 export const ai_provider = "OpenAI";
@@ -53,6 +53,7 @@ const layout_guide = `Return the whole document as blocks in reading order:
 - "paragraph": any other line, including "Label: value" lines (keep label and value in the same block).
 - "bullet": bullet list items (without the bullet symbol).
 - "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
+  In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
 - "signature": signature / seal areas.
 For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".`;
 
@@ -87,11 +88,13 @@ export async function translate_document(input: { text: string | null; file: { b
   check_response(response);
   const parsed = document_schema.safeParse(response.output_parsed);
   if (!parsed.success || !parsed.data.blocks.length) throw new Error("AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.");
-  return parsed.data.blocks.map((block, index): DocBlock => {
+  const blocks = parsed.data.blocks.map((block, index): DocBlock => {
     const id = `b${index + 1}`;
     if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: clean_text(cell.target) })) })) };
     return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : clean_text(block.target) };
   });
+  // AI가 빈칸을 빼서 값이 옆 칸으로 밀렸으면 원문 줄을 보고 빈칸을 제자리에 다시 넣는다
+  return align_tables_to_source(blocks, input.text);
 }
 
 /** 스캔 PDF·사진의 글자를 원문 그대로 받아 적는다 (원본 파일 전송) */

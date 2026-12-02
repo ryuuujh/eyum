@@ -57,6 +57,8 @@ export type CoaTranslation = {
   label: string;
   /** 담당자 메모 (보관함 '편집'에서 입력) */
   note?: string;
+  /** 검수 완료할 때 담당자가 원본 PDF와 직접 대조했다고 확인한 '확인 필요' 쪽. 원본의 확인 필요 쪽이 여기 없으면 Word·PDF에 경고가 남는다 */
+  pages_confirmed?: number[];
   blocks: DocBlock[];
   status: CoaStatus;
   ai_model: string | null;
@@ -132,6 +134,45 @@ export async function save_original(original: CoaOriginal) {
   await run("originals", "readwrite", (s) => s.put(original));
   notify();
   return original;
+}
+
+/**
+ * 저장된 최신 기록에 바꿀 부분만 덮어쓴다. 읽기와 쓰기를 한 트랜잭션에서 해서, 그사이 다른 화면·작업이 바꾼 이름·메모가 옛 값으로 돌아가지 않는다.
+ * 그사이 지워졌으면 아무것도 쓰지 않고 null (지운 원본이 다시 생기지 않게)
+ */
+function update_record<T extends { id: string }>(store: "originals" | "translations", id: string, change: (current: T) => Partial<T>): Promise<T | null> {
+  return open_db().then(
+    (db) =>
+      new Promise<T | null>((resolve, reject) => {
+        const tx = db.transaction(store, "readwrite");
+        const objects = tx.objectStore(store);
+        let next: T | null = null;
+        const request = objects.get(id);
+        request.onsuccess = () => {
+          const current = request.result as T | undefined;
+          if (!current) return;
+          next = { ...current, ...change(current) };
+          objects.put(next);
+        };
+        tx.oncomplete = () => resolve(next);
+        tx.onerror = () => reject(new CoaStoreError("저장하지 못했습니다. 다시 시도해 주세요."));
+        tx.onabort = () => reject(new CoaStoreError("저장하지 못했습니다. 다시 시도해 주세요."));
+      }),
+  );
+}
+
+/** 원본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null) */
+export async function update_original(id: string, change: (current: CoaOriginal) => Partial<CoaOriginal>) {
+  const next = await update_record<CoaOriginal>("originals", id, change);
+  if (next) notify();
+  return next;
+}
+
+/** 번역본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null) */
+export async function update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>) {
+  const next = await update_record<CoaTranslation>("translations", id, change);
+  if (next) notify();
+  return next;
 }
 
 export function list_translations() {

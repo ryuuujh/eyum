@@ -44,7 +44,10 @@ export function blocks_from_text(text: string): DocBlock[] {
       table = null;
       continue;
     }
-    const cells = line.split(/\t+| {3,}| \| /).map((cell) => cell.trim()).filter(Boolean);
+    // 탭으로 나눈 표(CSV·엑셀·Word·PDF)는 빈칸도 한 칸으로 유지한다 (기준 칸이 비어도 결과가 기준 칸으로 밀리지 않게)
+    const tab_cells = raw.includes("\t") ? raw.replace(/\s+$/, "").split("\t").map((cell) => cell.trim()) : null;
+    while (tab_cells && tab_cells.length && !tab_cells[tab_cells.length - 1]) tab_cells.pop();
+    const cells = tab_cells && tab_cells.length >= 2 ? tab_cells : line.split(/\t+| {3,}| \| /).map((cell) => cell.trim()).filter(Boolean);
     if (cells.length >= 2) {
       if (!table) {
         table = { id: `b${out.length + 1}`, kind: "table", rows: [] };
@@ -86,10 +89,26 @@ const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 복합 단위(mg/kg 등)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
 const unit_re =
   /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\p{L}\d/])/gu;
+// 칸 하나가 통째로 단위인 경우 (표의 단위 열). 줄 처음·탭 뒤에서 시작해 탭·줄 끝에서 끝나야 한다
+const unit_cell_re =
+  /(?<=^|\t)[ ]*((?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|\/\s?\d+\s?(?:g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?|mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal))[ ]*(?=\t|$)/gmu;
 const code_re = /\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b/g;
 
-type TokenKind = "number" | "comparator" | "detection" | "unit" | "code" | "date";
-const kind_label: Record<TokenKind, string> = { number: "수치", comparator: "비교 기호", detection: "검출 표기", unit: "단위", code: "코드·LOT", date: "날짜" };
+type TokenKind = "number" | "comparator" | "detection" | "unit" | "code" | "date" | "result";
+const kind_label: Record<TokenKind, string> = { number: "수치", comparator: "비교 기호", detection: "검출 표기", unit: "단위", code: "코드·LOT", date: "날짜", result: "판정" };
+
+// 판정(정성 결과): 언어가 달라도 같은 뜻이면 같은 값으로 본다 (Negative = 음성 = Négatif ≠ 양성)
+// 부정형을 먼저 찾아 지운다 (불검출 안의 '검출', 부적합 안의 '적합', non conforme 안의 'conforme'를 따로 세지 않게)
+const qualitative: { value: string; re: RegExp }[] = [
+  { value: "검출한계", re: /검출\s?한계|limit of detection|limite de d[ée]tection/giu },
+  { value: "불검출", re: /불검출|미검출|검출되지\s?않음|not\s+detected|non[-\s]?d[ée]tect[ée]e?s?|undetected|kh[ôo]ng ph[áa]t hi[ệe]n/giu },
+  { value: "부적합", re: /부적합|불합격|non[-\s]?conformes?|does\s+not\s+comply|not\s+compliant|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt/giu },
+  { value: "음성", re: /음성|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh/giu },
+  { value: "양성", re: /양성|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh/giu },
+  { value: "불검출", re: /(?<!\p{L})absent(?:e|s)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})/giu },
+  { value: "검출", re: /검출|(?<!\p{L})detected(?!\p{L})|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n/giu },
+  { value: "적합", re: /적합|합격|(?<!\p{L})conformes?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt/giu },
+];
 
 // 날짜는 통째로 하나의 값으로 비교한다 (12월 2일 ≠ 2월 12일). 형식이 달라도 같은 날이면 같게 본다:
 // 2026-12-02 · 2026.12.2 · 2026년 12월 2일 · December 2, 2026 · 2 décembre 2026 → 2026-12-02 / 연도 없으면 12-02
@@ -145,6 +164,10 @@ function ordered_tokens(text: string): Token[] {
     }
   };
   for (const pattern of date_patterns) take("date", pattern.re, pattern.value);
+  // 판정 낱말 (Negative·음성·Not detected·적합 등)
+  for (const item of qualitative) take(item.value === "검출한계" ? "detection" : "result", new RegExp(item.re.source, item.re.flags), () => (item.value === "검출한계" ? "LOD" : item.value));
+  // 단위만 따로 쓴 칸 (시험명 | 단위 | 결과 표의 g·mg·mg/kg·%·/25 g)
+  take("unit", new RegExp(unit_cell_re.source, unit_cell_re.flags), (m) => m[1].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   take("unit", new RegExp(unit_re.source, unit_re.flags), (m) => m[0].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
   take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) ? m[0] : null));
@@ -155,7 +178,7 @@ function ordered_tokens(text: string): Token[] {
 }
 
 function protected_tokens(text: string): Record<TokenKind, string[]> {
-  const grouped: Record<TokenKind, string[]> = { number: [], comparator: [], detection: [], unit: [], code: [], date: [] };
+  const grouped: Record<TokenKind, string[]> = { number: [], comparator: [], detection: [], unit: [], code: [], date: [], result: [] };
   for (const token of ordered_tokens(text)) grouped[token.kind].push(token.value);
   return grouped;
 }
@@ -201,6 +224,7 @@ export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: 
   unit: { title: "단위 불일치", why: "단위가 바뀌면 값의 크기가 달라집니다 (예: mg/kg ↔ µg/kg는 1,000배 차이).", fix: "원문의 단위를 바꾸거나 환산하지 말고 글자 그대로 쓰세요." },
   comparator: { title: "비교 기호 불일치", why: "≤·<·≥·>가 바뀌거나 빠지면 기준 충족 여부가 뒤집힐 수 있습니다.", fix: "원문의 비교 기호를 그대로 쓰세요." },
   detection: { title: "검출 표기 불일치", why: "N.D.·LOQ·LOD 같은 검출 표기는 시험 결과의 일부입니다.", fix: "원문의 검출 표기를 그대로 남기세요. 필요하면 옆에 풀이를 덧붙입니다." },
+  result: { title: "판정 불일치", why: "음성·양성, 검출·불검출, 적합·부적합 같은 판정이 바뀌면 시험 결과가 반대가 됩니다.", fix: "원문의 판정과 같은 뜻으로 번역하세요 (Negative = 음성 = Négatif)." },
   date: { title: "날짜 불일치", why: "시험일·제조일·유통기한의 일·월이 바뀌면 다른 날짜가 됩니다 (12월 2일 ≠ 2월 12일).", fix: "원문의 날짜를 연·월·일 순서와 숫자까지 그대로 옮기세요." },
   code: { title: "코드·LOT 불일치", why: "LOT·제품·보고서 번호는 번역하지 않습니다. 원문에 없는 코드가 생기거나 빠지면 다른 제품의 정보가 섞였을 수 있습니다.", fix: "원문의 코드를 글자 그대로 옮기고, 원문에 없는 코드는 지우세요." },
   unclear: { title: "원문 확인 필요", why: "원문이 흐리거나 잘려서 확실히 읽지 못한 부분입니다.", fix: "원본 파일을 보고 맞는 내용으로 고친 뒤 [원문 확인 필요] 표시를 지우세요." },
@@ -245,6 +269,12 @@ const test_items: { id: string; re: RegExp }[] = [
   { id: "energy", re: /열량|에너지|energy|calories|[ée]nergie|valeur [ée]nerg[ée]tique/iu },
   { id: "ash", re: /회분|\bash\b|cendres?/iu },
   { id: "ph", re: /\bph\b/iu },
+  { id: "appearance", re: /외관|성상|appearance|aspect/iu },
+  { id: "taste", re: /맛|taste|flavou?r|go[ûu]t|saveur/iu },
+  { id: "color", re: /색상|색깔|colou?r|couleur/iu },
+  { id: "odor", re: /냄새|향|odou?r|smell|odeur/iu },
+  { id: "foreign", re: /이물|foreign (?:matter|material|bod(?:y|ies))|corps [ée]trangers?|mati[èe]res? [ée]trang[èe]res?/iu },
+  { id: "allergen", re: /알레르기|알러지|allerg[eè]ne?s?|allergens?/iu },
 ];
 
 /** 시험명에서 알아본 시험 항목 (긴 이름부터 지워 가며: 대장균군을 대장균으로 다시 세지 않게) */
@@ -275,7 +305,8 @@ type ResultRow = { name: string; line: string; key: string };
 
 /** 한 줄(또는 표 한 행)을 시험명과 결과 값으로 나눈다. 결과 값이 없거나 시험명 글자가 없으면 null */
 function result_row(cells: string[], line: string): ResultRow | null {
-  const first_value_cell = cells.findIndex((cell) => ordered_tokens(cell).some((token) => token.kind === "number" || token.kind === "detection"));
+  const is_result = (token: Token) => token.kind === "number" || token.kind === "detection" || token.kind === "result";
+  const first_value_cell = cells.findIndex((cell) => ordered_tokens(cell).some(is_result));
   if (first_value_cell === -1) return null;
   let name: string;
   let values_text: string;
@@ -284,7 +315,7 @@ function result_row(cells: string[], line: string): ResultRow | null {
     values_text = cells.slice(first_value_cell).join("\t");
   } else {
     const text = cells.join("\t");
-    const first = ordered_tokens(text).find((token) => token.kind === "number" || token.kind === "detection");
+    const first = ordered_tokens(text).find(is_result);
     name = first ? text.slice(0, first.index) : "";
     values_text = first ? text.slice(first.index) : "";
   }
@@ -299,6 +330,71 @@ function result_row(cells: string[], line: string): ResultRow | null {
 }
 
 export type PairIssue = { source: string; target: string };
+
+/**
+ * 결과 열(머리줄이 Result·결과·Résultat)의 값이 숫자·판정 낱말이 아닌 글(예: Trace, 소량, Red sauce)이면
+ * 번역이 같은 뜻인지 기계로 판별할 수 없으므로 '직접 확인 필요'로 돌려준다
+ */
+function text_results(source_text: string): PairIssue[] {
+  const out: PairIssue[] = [];
+  let result_column = -1;
+  for (const raw of source_text.split("\n")) {
+    if (!raw.includes("\t")) {
+      result_column = -1;
+      continue;
+    }
+    const cells = raw.split("\t").map((cell) => cell.trim());
+    const header = cells.findIndex((cell) => /^(?:results?|결과|시험\s?결과|r[ée]sultats?|k[ếe]t qu[ảa])$/iu.test(cell));
+    if (header !== -1) {
+      result_column = header;
+      continue;
+    }
+    if (result_column === -1) continue;
+    const cell = cells[result_column] ?? "";
+    if (!cell || /^[-–—/]+$/.test(cell) || !/\p{L}/u.test(cell)) continue;
+    const judged = ordered_tokens(cell).some((token) => token.kind === "number" || token.kind === "detection" || token.kind === "result");
+    if (!judged) out.push({ source: raw.replace(/\t/g, " | ").replace(/\s+/g, " ").trim(), target: `결과 '${cell}'를 자동으로 판별할 수 없음` });
+  }
+  return out;
+}
+
+/**
+ * AI가 돌려준 표에서 빈칸이 빠져 값이 옆 칸으로 밀렸으면, 업로드 원문의 같은 줄(탭으로 나눈 칸)을 보고 빈칸을 제자리에 다시 넣는다.
+ * 빈칸이 아닌 칸의 원문이 순서대로 같을 때만 고친다 (확실하지 않으면 그대로 둔다).
+ */
+export function align_tables_to_source(blocks: DocBlock[], source_text: string | null): DocBlock[] {
+  if (!source_text) return blocks;
+  const norm = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+  const lines = source_text
+    .split("\n")
+    .filter((line) => line.includes("\t"))
+    .map((line) => line.replace(/\s+$/, "").split("\t").map((cell) => cell.trim()));
+  return blocks.map((block) => {
+    if (block.kind !== "table") return block;
+    return {
+      ...block,
+      rows: block.rows.map((row) => {
+        const filled = row.cells.filter((cell) => cell.source.trim() && !/^[-–—]$/.test(cell.source.trim()));
+        const line = lines.find((cells) => {
+          const non_empty = cells.filter((cell) => cell && !/^[-–—]$/.test(cell));
+          return non_empty.length === filled.length && non_empty.length > 0 && non_empty.every((cell, i) => norm(cell) === norm(filled[i].source));
+        });
+        if (!line || line.length <= row.cells.length) return row;
+        let next = 0;
+        const cells = line.map((cell) => {
+          if (!cell || /^[-–—]$/.test(cell)) {
+            // 원문이 빈칸(또는 -)이면 AI 칸 중 같은 표시가 있으면 쓰고, 없으면 빈칸
+            const same = row.cells[next] && norm(row.cells[next].source) === norm(cell) && cell ? row.cells[next++] : null;
+            return same ?? { source: cell, target: cell };
+          }
+          while (next < row.cells.length && !(row.cells[next].source.trim() && !/^[-–—]$/.test(row.cells[next].source.trim()))) next += 1;
+          return row.cells[next++] ?? { source: cell, target: "" };
+        });
+        return { ...row, cells };
+      }),
+    };
+  });
+}
 
 /** 원문 줄마다 같은 결과를 가진 번역 줄을 찾아 시험명 짝을 본다 */
 function check_pairs(source_text: string, blocks: DocBlock[]) {
@@ -355,7 +451,7 @@ function check_pairs(source_text: string, blocks: DocBlock[]) {
     }
     unverified.push(issue);
   }
-  return { mismatch, unverified };
+  return { mismatch, unverified: [...unverified, ...text_results(source_text)] };
 }
 
 /** 원문 기준 대조의 한 값: 어떤 값이, 원문(또는 번역문)의 어느 줄에 있었는지 */

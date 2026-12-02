@@ -53,7 +53,7 @@ export function CoaDialog({ title, on_close, children, footer, wide = false, fix
 }
 
 /** note: 아래쪽 ⓘ 안내 한 줄 (예: 검수 완료의 뜻) */
-type Ask = { title: string; message: ReactNode; confirm: string; danger?: boolean; check?: string; note?: ReactNode };
+type Ask = { title: string; message: ReactNode; confirm: string; danger?: boolean; check?: string; checks?: string[]; note?: ReactNode };
 
 /**
  * 확인 창을 띄우고 결과를 기다린다: const ok = await ask({...}).
@@ -61,11 +61,14 @@ type Ask = { title: string; message: ReactNode; confirm: string; danger?: boolea
  */
 export function useAsk() {
   const [state, set_state] = useState<(Ask & { resolve: (ok: boolean) => void }) | null>(null);
-  const [checked, set_checked] = useState(false);
+  // 확인 항목이 여러 개면 모두 체크해야 확인 버튼이 켜진다
+  const [checked, set_checked] = useState<boolean[]>([]);
+  const items = state ? [...(state.check ? [state.check] : []), ...(state.checks ?? [])] : [];
+  const all_checked = items.every((_, index) => checked[index]);
 
   const ask = (options: Ask) =>
     new Promise<boolean>((resolve) => {
-      set_checked(false);
+      set_checked([]);
       set_state({ ...options, resolve });
     });
 
@@ -81,7 +84,7 @@ export function useAsk() {
       footer={
         <>
           <button type="button" className={styles.button} onClick={() => finish(false)}>취소</button>
-          <button type="button" className={state.danger ? styles.button_danger : styles.button_primary} disabled={Boolean(state.check) && !checked} onClick={() => finish(true)}>
+          <button type="button" className={state.danger ? styles.button_danger : styles.button_primary} disabled={!all_checked} onClick={() => finish(true)}>
             {state.confirm}
           </button>
         </>
@@ -89,12 +92,23 @@ export function useAsk() {
     >
       <div className={styles.ask_message}>{state.message}</div>
       {/* 확인 항목: 체크해야 확인 버튼이 켜진다 */}
-      {state.check && (
-        <label className={styles.ask_check} data-checked={checked || undefined}>
-          <input type="checkbox" checked={checked} onChange={(event) => set_checked(event.target.checked)} />
-          <span>{state.check}</span>
+      {items.map((label, index) => (
+        <label key={label} className={styles.ask_check} data-checked={checked[index] || undefined}>
+          <input
+            type="checkbox"
+            checked={Boolean(checked[index])}
+            onChange={(event) => {
+              const value = event.target.checked;
+              set_checked((current) => {
+                const next = [...current];
+                next[index] = value;
+                return next;
+              });
+            }}
+          />
+          <span>{label}</span>
         </label>
-      )}
+      ))}
       {state.note && (
         <p className={styles.ask_note}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

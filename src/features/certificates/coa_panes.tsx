@@ -322,7 +322,7 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
 
 // 업로드한 원문 기준 대조 결과 한 줄 + 자세히
 // 빨강: 값·단위·날짜가 다르거나 시험명–결과 짝이 바뀜 / 주황: 시험명–결과 짝을 자동으로 판정할 수 없어 직접 확인 필요 / 초록: 모두 확인됨
-function SourceCheckLine({ source_text, blocks, missing_pages, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; on_retranslate?: () => void }) {
+function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; on_retranslate?: () => void }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length)), [source_text, blocks, missing_pages]);
   // 값마다 어느 줄(시험 항목)에서 나왔는지 함께 보여 준다. 많으면 앞의 8개만
@@ -350,23 +350,31 @@ function SourceCheckLine({ source_text, blocks, missing_pages, on_retranslate }:
   const partial = missing_pages?.length ? (
     <span className={styles.check_warn}>
       원본 {missing_pages.join(", ")}쪽 확인 필요 — 결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다.
-      {on_retranslate && (
-        <button type="button" className={`${styles.button} ${styles.small}`} style={{ marginLeft: ".5rem" }} onClick={on_retranslate}>
-          원본 PDF로 다시 번역
-        </button>
-      )}
+      {unconfirmed_pages?.length ? ` 검수 완료 때 이 쪽을 원본 PDF와 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다.` : ""}
     </span>
   ) : null;
+  // 원본이 PDF·이미지면 언제든 원본 파일을 AI가 직접 읽어 다시 번역할 수 있다 (그림 속 결과표·LOT가 빠졌을 때)
+  const retranslate = on_retranslate ? (
+    <button type="button" className={`${styles.button} ${styles.small}`} onClick={on_retranslate} title="읽어 낸 글자 대신 원본 파일을 AI가 직접 읽어 다시 번역합니다 (그림으로 된 결과표·LOT가 빠졌을 때)">
+      원본 PDF로 다시 번역
+    </button>
+  ) : null;
   if (!check.available) {
-    return <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>;
+    return (
+      <>
+        <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>
+        {retranslate}
+      </>
+    );
   }
   const red = check.count + check.ai_source.length;
   const amber = check.pair_unverified.length;
   if (!red && !amber) {
     return (
       <>
-        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·LOT와 시험명–결과 짝 일치</span>
+        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·판정·LOT와 시험명–결과 짝 일치</span>
         {partial}
+        {retranslate}
       </>
     );
   }
@@ -378,6 +386,7 @@ function SourceCheckLine({ source_text, blocks, missing_pages, on_retranslate }:
         {amber ? `시험명–결과 짝 직접 확인 필요 ${amber}개` : ""} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
       </button>
       {partial}
+      {retranslate}
       {open && (
         <span className={styles.source_detail}>
           {check.pair_mismatch.length > 0 && (
@@ -416,6 +425,7 @@ export function TranslationPane({
   blocks,
   source_text,
   missing_pages,
+  unconfirmed_pages,
   on_retranslate,
   on_change,
   header,
@@ -426,7 +436,9 @@ export function TranslationPane({
   /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
   source_text: string | null;
   missing_pages?: number[];
-  /** 원본 일부 쪽을 글자로 읽지 못했을 때 [원본 PDF로 다시 번역] */
+  /** 원본의 확인 필요 쪽 중 담당자가 아직 대조 확인하지 않은 쪽 */
+  unconfirmed_pages?: number[];
+  /** [원본 PDF로 다시 번역] (원본이 PDF·이미지일 때) */
   on_retranslate?: () => void;
   on_change: (blocks: DocBlock[]) => void;
   header: ReactNode;
@@ -483,7 +495,7 @@ export function TranslationPane({
               {summary.mismatch ? <span className={styles.check_bad}>칸별 대조 필요 {summary.mismatch}건</span> : null}
               {summary.empty > 0 && <span className={styles.check_warn}>미번역 {summary.empty}건</span>}
               {summary.unclear > 0 && <span className={styles.check_warn}>원문 확인 필요 {summary.unclear}건</span>}
-              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} on_retranslate={on_retranslate} />
+              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} on_retranslate={on_retranslate} />
             </span>
             <span>숫자·단위·날짜·부등호·LOT나 시험명–결과 짝이 원문과 다르면 빨갛게, 자동으로 판정할 수 없으면 주황으로 표시됩니다. 경고를 누르면 자세한 내용이 나옵니다.</span>
           </div>

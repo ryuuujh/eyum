@@ -48,10 +48,16 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
     // '확인 필요' 쪽: 그림에만 담긴 내용이 글자로 읽히지 않았을 수 있는 쪽
     // ① 쪽 번호·머리말 정도만 있고 내용 글자가 거의 없음 (전체가 스캔)
     // ② 제목·쪽 번호는 글자인데 결과표 같은 큰 그림(쪽 넓이 20% 이상)이 있고, 그 그림에 OCR 글자층이 없음
+    // ③ 결과표가 작은 그림인 쪽: 그림이 있고(OCR 글자층 없음) 쪽 글자에 '결과·시험·분석' 같은 말은 있는데 결과값(숫자)이 거의 없음
     const info = pages_info[index];
-    const text_only_header = content_length(visible.map((item) => item.str).join(" ")) < 20;
-    const image_without_text = Boolean(info && info.imageCoverage >= 0.2 && info.invisibleTextLength < 30);
-    if (text_only_header || image_without_text) missing_pages.push(index + 1);
+    const page_text = visible.map((item) => item.str).join(" ");
+    const no_ocr = Boolean(info && info.invisibleTextLength < 30);
+    const text_only_header = content_length(page_text) < 20;
+    const image_without_text = Boolean(info && no_ocr && info.imageCoverage >= 0.05);
+    const numbers = (page_text.replace(/\b(?:page|pg|p)\.?\s*\d+(?:\s*(?:of|\/)\s*\d+)?/gi, " ").match(/\d+(?:[.,]\d+)?/g) ?? []).length;
+    const result_words = /results?|test(?:ing)?|analys[ie]s|paramet|결과|시험|분석|항목|r[ée]sultat|analyse|param[èe]tre|k[ếe]t qu[ảa]|ph[âa]n t[íi]ch/iu.test(page_text);
+    const small_result_image = Boolean(info && no_ocr && info.imageCount > 0 && result_words && numbers < 3);
+    if (text_only_header || image_without_text || small_result_image) missing_pages.push(index + 1);
     const lines: { y: number; items: typeof visible }[] = [];
     for (const item of [...visible].sort((a, b) => b.y - a.y || a.x - b.x)) {
       const tolerance = Math.max(2, item.fontSize * 0.4);

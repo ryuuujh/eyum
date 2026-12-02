@@ -27,12 +27,14 @@ export function export_data(original: CoaOriginal, translation: CoaTranslation):
   const summary = summarize_checks(verify_blocks(translation.blocks));
   const source = check_against_source(original.source_text, translation.blocks, Boolean(original.missing_pages?.length));
   const approved = translation.status === "approved";
+  // 원본의 '확인 필요' 쪽 중 담당자가 검수 완료 때 직접 대조했다고 확인하지 않은 쪽 (검수 완료본도 경고 유지)
+  const unconfirmed = (original.missing_pages ?? []).filter((page) => !(translation.pages_confirmed ?? []).includes(page));
   const warning_parts = [
     !approved ? `검수 완료 전 번역본입니다 (${status_labels[translation.status]}).` : "",
     summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건.` : "",
     source.count ? `업로드 원문과 다른 곳 ${source.count}개.` : "",
     !approved && source.pair_unverified.length ? `시험명–결과 짝 직접 확인 필요 ${source.pair_unverified.length}개.` : "",
-    !approved && original.missing_pages?.length ? `원본 ${original.missing_pages.join(", ")}쪽 확인 필요(결과표가 그림).` : "",
+    unconfirmed.length ? `원본 ${unconfirmed.join(", ")}쪽은 결과표가 그림이라 자동으로 읽지 못했고, 담당자가 원본 PDF와 대조했다는 확인이 아직 없습니다.` : "",
     summary.empty ? `미번역 ${summary.empty}건.` : "",
     summary.unclear ? `원문 확인 필요 ${summary.unclear}건.` : "",
   ].filter(Boolean);
