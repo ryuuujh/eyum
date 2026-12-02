@@ -20,7 +20,7 @@ const _sampleProducts: Product[] = [{
 
 const component_defaults = {
   manufacturer_name: null, manufacturer_public: null, report_no: null, food_type_kr: null,
-  animal_ingredient_detail: null, cross_contact: null, unit_weight_g: null,
+  animal_ingredient_detail: null, steamed: '미확인' as const, cross_contact: null, unit_weight_g: null,
 };
 const _sampleComponents: Component[] = [
   { ...component_defaults, id: cake_id, name: '조랭이떡', manufacturer_name: '가상 떡 실습실',

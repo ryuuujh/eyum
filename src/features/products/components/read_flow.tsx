@@ -4,8 +4,12 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
+import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
-import type { Change } from '@/features/products/import_request';
+import { BatchFlow } from './batch_flow';
+import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
+import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import type { Change } from '@/features/products/change';
 import type { ProductForm } from '@/features/products/form';
 
 const ANSWER_LABEL: Record<string, string> = {
@@ -19,21 +23,21 @@ export function ForbiddenNotice() {
   return (
     <div className={cx("rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
       <div><b>올리지 마세요:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
-      <div className={cx("text-amber-800")}>주소 · 연락처는 AI로 보내기 전에 자동으로 가려져요.</div>
+      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가려져요. 파일도 메일 · 메모도 AI로 보내기 전에 가린 내용을 한 번 확인해 주세요.</div>
     </div>
   );
 }
 
-export function DropZone({ onFile, children }: { onFile: (f: File) => void; children?: ReactNode }) {
+export function DropZone({ onFiles, children }: { onFiles: (f: File[]) => void; children?: ReactNode }) {
   const [over, setOver] = useState(false);
   return (
     <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const fs = Array.from(e.dataTransfer.files ?? []); if (fs.length) onFiles(fs); }}
       className={cx(`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center ${over ? 'border-primary bg-primary_tint' : 'border-slate-300 bg-white hover:border-primary'}`)}>
-      <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기</span>
+      <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기 (여러 개 가능)</span>
       <span className={cx("mt-1 text-xs text-slate-500")}>PDF · 엑셀 · 글 파일 (사진 · 스캔본 제외)</span>
       {children}
-      <input type="file" accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
+      <input type="file" multiple accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) onFiles(fs); e.target.value = ''; }} />
     </label>
   );
 }
@@ -50,6 +54,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [hold, setHold] = useState<Record<string, string>>({});
   const [source, setSource] = useState('메일 · 메모 글');
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
@@ -57,11 +62,14 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const read = (f?: File) => {
     const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f);
     if (f) setSource(f.name);
+    if ((f?.size ?? text.length * 3) > MAX_UPLOAD_BYTES) { setWarnings([TOO_BIG]); return; }
     start(async () => {
-      const r = await prepare_material(fd);
+      let r: Awaited<ReturnType<typeof prepare_material>>;
+      try { r = await prepare_material(fd); } catch { setWarnings([READ_FAILED]); return; }
       setWarnings(r.warnings);
       if (!r.clean) return;
       setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null);
+      // 파일도 메일 · 메모처럼 AI로 보내기 전에 가린 내용을 한 번 확인한다 (리뷰 반영)
     });
   };
   // 팝업에서 파일을 골라 들어왔으면 바로 읽는다
@@ -86,11 +94,17 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const m = { ...masks }; delete m[token]; setMasks(m);
   };
   const send = () => start(async () => {
-    const r = await read_material(target, clean ?? '', masks);
+    // 제품명 줄이 둘 이상이면 어느 값이 어느 제품 것인지 알 수 없어 읽지 않는다 (12/2 리뷰: 둘째 제품의 중량이 첫 제품에 들어가던 문제)
+    const segs = split_by_product(clean ?? '');
+    if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 적혀 있어요(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠서 붙여 넣거나, 파일로 올려 제품을 고르세요.`]); return; }
+    let r: Awaited<ReturnType<typeof read_material>>;
+    try { r = await read_material(target, clean ?? '', masks); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;
-    setChanges(r.changes); setPicked(r.changes.map((c) => c.key));
+    // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값은 미리 체크하지 않는다
+    const h = find_holds([{ changes: r.changes, others: r.other_products ?? [] }])[0];
+    setHold(h); setChanges(r.changes); setPicked(r.changes.filter((c) => !h[c.key]).map((c) => c.key));
   });
 
   const warn = warnings.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>;
@@ -133,7 +147,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           </div>
         </div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
-          자동으로 가린 것: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}
+          자동으로 가린 것 {removed.length}개: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}
         </p>
         {manual.length > 0 && (
           <div className={cx("mt-2 flex flex-wrap gap-2")}>
@@ -164,19 +178,21 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
-                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length === changes.length} onChange={(e) => setPicked(e.target.checked ? changes.map((c) => c.key) : [])} /></th>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length > 0 && changes.filter((c) => !hold[c.key]).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter((c) => !hold[c.key]).map((c) => c.key) : [])} /></th>
                 {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {changes.map((c) => (
                 <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                  <td className={cx("px-3 py-2")}><input type="checkbox" checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
+                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
                   <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                   <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}</td>
+                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                    {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}
+                    {hold[c.key] === UNIT_HOLD && <span className={cx("mt-1 block text-xs text-red-700")}>이 값은 넣을 수 없어요. 구성품 단위에 맞는 영양표(100g당 또는 100mL당)를 받아서 영양성분 탭에 입력해 주세요.</span>}</td>
                   <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                 </tr>
               ))}
@@ -202,20 +218,26 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   target: Target; onPicked: (changes: Change[], source: string) => void; onClose: () => void; onSkip?: () => void;
 }) {
   const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [dup_names, setDupNames] = useState<string[]>([]);
   return (
-    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? `자료 읽기 · ${file?.name ?? ''}` : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
+    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
       {mode === 'start' ? (
         <div className={cx("space-y-3")}>
           <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
-          <DropZone onFile={(f) => { setFile(f); setMode('file'); }} />
+          {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없어요: {dup_names.join(', ')}. 어느 파일의 값인지 구분할 수 없어서 올리지 않았어요. 하나만 올리거나 파일 이름을 바꿔 다시 올려 주세요.</p>}
+          <DropZone onFiles={(fs) => { const seen = new Set<string>(); const dups: string[] = []; const ok = fs.filter((f) => (seen.has(f.name) ? (dups.push(f.name), false) : (seen.add(f.name), true))); setDupNames([...new Set(dups)]); if (dups.length) return; setFiles(ok); setMode('file'); }} />
           <button type="button" onClick={() => setMode('paste')} className={cx(`${ui.btnSecondary} w-full`)}>메일 · 메모 글 붙여넣기</button>
           <ForbiddenNotice />
           {onSkip && <div className={cx("pt-1 text-center")}><button type="button" onClick={onSkip} className={cx("text-sm text-slate-500 underline")}>자료 없이 직접 입력하기</button></div>}
         </div>
       ) : (
-        <ReadFlow target={target} file={mode === 'file' ? file : null} onBack={() => { setMode('start'); setFile(null); }}
-          applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+        files.length >= 1 && mode === 'file' ? (
+          <BatchFlow target={target} files={files} onBack={() => { setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
+        ) : (
+          <ReadFlow target={target} file={mode === 'file' ? files[0] ?? null : null} onBack={() => { setMode('start'); setFiles([]); }}
+            applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+        )
       )}
     </Modal>
   );

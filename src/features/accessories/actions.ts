@@ -3,8 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
-import { prepareForAI } from '@/lib/sanitize';
-import type { HsHit, HsQuery } from './hs_reasons';
+import { prepare_for_ai } from '@/lib/sanitize';
+import type { HsHit, HsPreview, HsQuery } from './hs_reasons';
+import { run_hs_engine } from './hs_engine';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -13,10 +14,56 @@ const words = (v?: string) => (v ?? '').split(/\s*·\s*|\s+/).filter(Boolean);
 const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.material)[0] ?? '', purpose: words(q.purpose)[0] ?? '', shape: q.shape ?? '',
   extra: [...words(q.material), ...words(q.purpose)].slice(0, 5) });
 
-/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기]) */
-export async function preview_accessory_hs(q: HsQuery): Promise<HsHit[]> {
-  if (!q.name.trim()) return [];
-  return accessory_flow<HsHit[]>('preview', query_of(q));
+/** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기])
+ *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
+ *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
+export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
+  if (!q.name.trim()) return { hits: [], question: null, broker: null, material_used: null, use_used: null };
+  const [db, engine] = await Promise.all([
+    accessory_flow<HsHit[]>('preview', query_of(q)),
+    run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers }),
+  ]);
+  const key = (h: { hs6: string; hsk10: string | null }) => h.hsk10 ?? h.hs6;
+  // 혜윰 확정 목록(12/1)이 맨 위. 재질이 다르다고 나온 줄은 엔진 후보 뒤로
+  // 질문에 답해 재질이 정해졌으면(예: 에코백 → 면) 그 재질로 혜윰 확정 목록 줄을 다시 비교한다 (PR #12 리뷰 4번)
+  const norm = (s?: string | null) => (s ?? '').replace(/\s+/g, '').toLowerCase();
+  // 직원이 고른 재질이 있으면 그대로, 없을 때만 질문 답으로 정해진 재질 (엔진이 '금속'→'철강'처럼 바꾼 말은 쓰지 않음)
+  const used = norm(q.material || (q.answers?.length ? engine?.material_used : ''));
+  // 질문에서 용도를 골랐으면(예: 컵 → 식기용) 다른 용도로 확정한 목록 줄도 구별해 아래로 (PR #12 리뷰 4번)
+  const use = q.answers?.length ? norm(engine?.use_used) : '';
+  const library = db.filter((h) => h.source === 'hyeyum_library').map((h) => {
+    if (!h.library) return h;
+    const other_material = h.library.other_material || (!!used && !!norm(h.library.material) && norm(h.library.material) !== used);
+    const other_use = !!use && !!norm(h.library.purpose) && norm(h.library.purpose) !== use;
+    return { ...h, library: { ...h.library, other_material, other_use } };
+  });
+  const is_low = (h: HsHit) => !!(h.library?.other_material || h.library?.other_use);
+  const lib_low = library.filter(is_low);
+  const registered = [...library.filter((h) => !is_low(h)), ...db.filter((h) => h.source === 'registered_item')];
+  const taken = new Set(registered.map(key));
+  const question = engine?.ask ?? null;
+  const ask = engine?.held ? engine.question : null;
+  const ranked: HsHit[] = (engine?.candidates ?? []).filter((c) => !taken.has(c.hsk10)).map((c) => ({
+    hs6: c.hs6, hsk10: c.hsk10, label: c.label, source: 'engine', score: 0, term: q.name, rank: c.rank, ask, question, choices: engine?.material_choices ?? null,
+    clip: c.cases ?? [], note: c.note ?? null, why: engine?.why ?? [], item_cases: engine?.item_cases ?? [], item_word: engine?.item_word ?? null,
+    cases: db.find((h) => key(h) === c.hsk10)?.cases ?? [],
+  }));
+  ranked.forEach((h) => taken.add(key(h)));
+  // 같은 물품이 관세청에서 다른 코드로 2건 이상 결정됐으면 그 코드도 고를 수 있게 후보로 넣는다 (예: 철제 고리 달린 키링 → 7326)
+  // 지금 코드표에 없는 옛 코드는 고를 수 없게 빼고, 근거 표에만 참고로 남긴다 (PR #12 리뷰 4번)
+  const by_case: HsHit[] = (engine?.item_cases ?? []).filter((g) => g.count >= 2 && g.active !== false && !taken.has(g.hsk10)).slice(0, 2).map((g) => ({
+    hs6: g.hsk10.slice(0, 6), hsk10: g.hsk10, label: g.label, source: 'clip_case', score: 0, term: q.name, clip: g.examples,
+    item_word: engine?.item_word ?? null, note: `${g.count}건`, cases: db.find((h) => key(h) === g.hsk10)?.cases ?? [],
+  }));
+  by_case.forEach((h) => taken.add(key(h)));
+  // 엔진 후보가 있으면 낱말 검색 결과는 엔진과 같은 호(앞 4자리)만 남긴다 ("면"으로 찾다 면양 · 당면이 섞이는 것 방지)
+  const heads = new Set(ranked.map((h) => h.hs6.slice(0, 4)));
+  const rest = db.filter((h) => !taken.has(key(h)) && (!heads.size || heads.has(h.hs6.slice(0, 4))));
+  const low = lib_low.filter((h) => !taken.has(key(h)));
+  low.forEach((h) => taken.add(key(h)));
+  const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
+  // 질문 · 관세사 안내는 후보와 따로 돌려준다 (후보가 0개인 낯선 물품도 질문이 보이게, PR #12 리뷰 4번)
+  return { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null };
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
@@ -63,7 +110,7 @@ export async function save_accessory_info(id: string, f: FormData) {
 /** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.
  *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
 export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
-  const r = prepareForAI({ item_type: 'accessory', fields });
+  const r = prepare_for_ai({ item_type: 'accessory', fields });
   if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
   return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
 }

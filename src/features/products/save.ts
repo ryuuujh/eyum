@@ -2,12 +2,12 @@
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
-import { persist, remove_product } from './persist';
-import { to_form, to_rows, validate, type Answer, type ProductForm } from './form';
-import { read_request_file, type Change } from './import_request';
-import { apply_change } from './apply_changes';
+import { persist, remove_product, SteamedColumnMissing } from './persist';
+import { to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
+import type { Change } from './change';
+import { amount_first, apply_change } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
-import { findLeftovers, maskForAI } from '@/lib/sanitize';
+import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
@@ -16,6 +16,19 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   if (errors.length) return { ok: false, errors };
   const before = f.isNew ? null : await get_product_detail(f.code);
   if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  const moved = unit_move_errors(f, before);
+  if (moved.length) return { ok: false, errors: moved };
+  // 다른 제품에서도 쓰는 구성품은 단위(영양 기준)를 여기서 바꾸지 못한다 — 바꾸면 그 제품의 영양값 기준이 어긋난다 (12/2 리뷰)
+  const lib = await get_component_library();
+  const shared_moved = f.comps.flatMap((c) => {
+    if (c.isNew) return [];
+    const l = lib.find((x) => x.component.id === c.id);
+    const others = (l?.usedBy ?? []).filter((u) => u.code !== f.code);
+    if (!l || !others.length) return [];
+    const base = l.component.nutrition_basis === '100mL' ? 'mL' : 'g';
+    return base === c.unit ? [] : [`${c.name || '구성품'}: 다른 제품(${others.map((u) => u.name).join(', ')})에서도 쓰는 구성품이라 단위를 ${base}에서 ${c.unit}로 바꿀 수 없어요. 단위가 다르면 새 구성품으로 따로 등록해 주세요.`];
+  });
+  if (shared_moved.length) return { ok: false, errors: shared_moved };
   if (before) { f.id = before.product.id; f.isNew = false; }
   if (f.isNew) f.code = f.code.trim() || `p-${Date.now().toString(36)}`;
   // 다른 제품에서 불러온 구성품은 원래 값 · 상태와 비교해야 손대지 않은 칸이 '확인됨'으로 바뀌지 않음
@@ -30,7 +43,7 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   const r = to_rows(f, before, new Date(), prev_base);
 
   try { await persist(r, f.id); } catch (e) {
-    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
     throw e;
   }
   revalidatePath('/products');
@@ -39,21 +52,13 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
 }
 
 
-/** 요청 목록 엑셀 → 저장 전 확인할 내용 미리보기 */
-export async function preview_request_file(code: string, data: FormData) {
-  const d = await get_product_detail(code);
-  const file = data.get('file');
-  if (!d || !(file instanceof File)) return { changes: [] as Change[], warnings: ['파일을 찾을 수 없어요.'] };
-  return read_request_file(await file.arrayBuffer(), d);
-}
-
 /** 미리보기에서 고른 내용 적용. 기업이 요청 목록에 적은 값은 확인됨 */
 export async function apply_imported(code: string, changes: Change[], source: 'company' | 'ai' = 'company'): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
   // AI가 읽은 값은 사람이 미리보기에서 골랐어도 "확인 필요" + 근거 메모로 저장
-  for (const c of changes) apply_change(f, c, source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined);
+  for (const c of amount_first(changes)) apply_change(f, c, source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined);
   return save_product(f);
 }
 
@@ -74,10 +79,10 @@ export async function prepare_material(data: FormData) {
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
-  const s = maskForAI(text);
+  const s = mask_for_ai(text);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
-  const left = findLeftovers(s.text, { allowPercent: true });
+  const left = find_leftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글이 없어요.']
     : left.length ? [`코드가 못 가린 것 같은 내용이 있어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 골라 [선택한 글 가리기]를 눌러 주세요. 그대로 두면 AI로 보내지 않아요.`] : [];
   return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings };
@@ -87,11 +92,11 @@ export async function prepare_material(data: FormData) {
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
 export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}) {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
-  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[] };
+  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[], other_products: [] as string[] };
   try {
-    return await extract_from_text(clean, d, [], masks);
+    return { other_products: [] as string[], ...(await extract_from_text(clean, d, [], masks)) };
   } catch (e) {
-    return { changes: [], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] };
+    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] as string[], other_products: [] as string[] };
   }
 }
 

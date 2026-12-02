@@ -60,7 +60,8 @@ export async function AccessoryList() {
                     <td className={cx(`${ui.td} text-right`)}>
                       <div className={cx("flex items-center justify-end gap-2")}>
                         {!many && hs_link(a.id, one)}
-                        <AddOptionButton id={a.id} name={a.name} first={!many && !one.optionName} />
+                        <AddOptionButton id={a.id} name={a.name} first={!many && !one.optionName}
+                          current={{ material: one.material, purpose: one.purpose, hs: one.hs6 ? format_hs_code(one.hsk10 ?? one.hs6) : null }} />
                         {del}
                       </div>
                     </td>
