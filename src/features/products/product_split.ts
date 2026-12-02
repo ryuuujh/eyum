@@ -5,7 +5,7 @@ export function split_by_product(text: string): { product: string; text: string 
   const lines = text.split('\n');
   const heads: { line: number; name: string }[] = [];
   lines.forEach((l, n) => {
-    const m = l.match(/^\s*제품명\s*[:：]\s*([^|]+?)\s*(?:\||$)/);
+    const m = l.match(/(?:^|\|)\s*제품명\s*[:：]\s*([^|]+?)\s*(?:\||$)/);
     if (m) heads.push({ line: n, name: m[1] });
   });
   if (new Set(heads.map((h) => h.name.replace(/\s+/g, ''))).size < 2) return [];
