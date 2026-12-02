@@ -1,0 +1,69 @@
+// CoA 전용: AI(OpenAI) 처리. 키는 서버 환경변수에만 있다.
+// GET  /certificates/api/ai                → { enabled, provider, model, reason }
+// POST /certificates/api/ai  (multipart)
+//   action=detect    text              → { language }
+//   action=ocr       file              → { text }
+//   action=translate text 또는 file, source, target → { blocks, model }
+// 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
+import { NextResponse } from "next/server";
+import { AiUnavailableError, ai_model, ai_status, detect_language_ai, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
+import { ai_readable_mimes, check_file, mime_for } from "../../../../features/certificates/coa_files";
+import { source_languages, target_languages } from "../../../../features/certificates/coa_languages";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export function GET() {
+  return NextResponse.json(ai_status());
+}
+
+const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
+
+async function read_file(form: FormData) {
+  const file = form.get("file");
+  if (!(file instanceof File)) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const problem = check_file(file.name, file.size, bytes.subarray(0, 16));
+  if (problem) throw new Error(problem);
+  const mime = mime_for(file.name)!;
+  if (!ai_readable_mimes.includes(mime)) throw new Error("AI가 직접 읽을 수 있는 파일은 PDF·이미지뿐입니다.");
+  return { bytes, mime };
+}
+
+export async function POST(request: Request) {
+  if (!ai_status().enabled) return fail(ai_status().reason ?? "AI를 사용할 수 없습니다.", 503);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return fail("요청을 읽지 못했습니다.");
+  }
+  const action = String(form.get("action") ?? "");
+  const text = typeof form.get("text") === "string" ? String(form.get("text")).slice(0, 200_000) : "";
+  try {
+    if (action === "detect") {
+      if (!text.trim()) return fail("판단할 원문이 없습니다.");
+      return NextResponse.json({ language: await detect_language_ai(text) });
+    }
+    if (action === "ocr") {
+      const file = await read_file(form);
+      if (!file) return fail("글자를 인식할 파일이 없습니다.");
+      return NextResponse.json({ text: await ocr_document(file.bytes, file.mime) });
+    }
+    if (action === "translate") {
+      const source = String(form.get("source") ?? "unknown");
+      const target = String(form.get("target") ?? "");
+      if (!target_languages.some((language) => language.code === target)) return fail("번역 언어를 골라 주세요.");
+      if (source !== "unknown" && !source_languages.some((language) => language.code === source)) return fail("원본 언어가 올바르지 않습니다.");
+      const file = text.trim() ? null : await read_file(form);
+      if (!text.trim() && !file) return fail("번역할 원문이 없습니다.");
+      const blocks = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);
+      return NextResponse.json({ blocks, model: ai_model });
+    }
+    return fail("알 수 없는 요청입니다.");
+  } catch (error) {
+    if (error instanceof AiUnavailableError) return fail(error.message, 503);
+    const message = error instanceof Error ? error.message : "AI 처리 중 오류가 났습니다.";
+    return fail(message.slice(0, 300), 502);
+  }
+}

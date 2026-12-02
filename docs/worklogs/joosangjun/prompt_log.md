@@ -41,3 +41,28 @@
   - `docs/worklogs/joosangjun/prompt_log.md`, `validation.md`: 이 기록.
 - **재지시·남은 질문**
   - 없음. 반영 후 PM 재확인 요청.
+
+## 2026-12-01 ~ 2026-12-02 / CoA 등록 및 번역 탭 구현
+
+- **요청 및 개선 목적**
+  - 참고 프로젝트(cursor_test)의 CoA 기능 분석(md)을 바탕으로 'CoA 등록 및 번역' 탭을 만든다: 원본 등록 → 글자 추출 → AI 번역 → 원본과 나란히 대조·편집 → 검수 → 보관함 → Word·PDF 내보내기.
+  - CoA 파일(`src/app/certificates/**`, `src/features/certificates/**`)만 수정한다. 패키지·lock·환경설정·DB·공통 UI는 바꾸지 않는다.
+  - 원본은 수정하지 않는다. AI는 시험 결과를 바꾸거나 규제 적합 여부를 판단하지 않는다. '검수 완료'는 회사 내부 확인이며 공인 번역·승인이 아님을 화면과 내보낸 파일에 표시한다. 숫자·단위·비교 기호·LOT·날짜는 그대로 옮기고, 서명·직인은 다시 만들지 않는다.
+- **반영한 파일과 주요 변경**
+  - `src/app/certificates/page.tsx`: '기능 준비 중' 화면을 CoA 작업 화면으로 교체(공통 틀은 그대로 사용).
+  - `src/app/certificates/api/extract/route.ts`, `src/features/certificates/coa_extract_server.ts`: PDF·Word·Excel·TXT/CSV에서 글자 추출(새 패키지 없이 기존 `unpdf`와 자체 ZIP 읽기 사용). 스캔본·사진은 '글자 없음'으로 표시.
+  - `src/app/certificates/api/ai/route.ts`, `src/features/certificates/coa_ai_server.ts`: OpenAI 번역(키는 서버 환경변수 `OPENAI_API_KEY`에서만 읽음). 원본 양식(제목·문단·표·서명란) 블록 단위 번역, 스캔본은 원본 파일을 AI가 직접 읽어 번역. 화면에서 [취소]하면 OpenAI 호출도 함께 중단.
+  - `src/features/certificates/coa_workspace.tsx`: 작업 화면(파일 정보 · 원본 언어 → 번역 언어 · AI 번역 · 지우기·다운로드·임시저장·저장), 초기 화면(끌어다 놓기·누르기로 등록), 번역 중 [취소].
+  - `src/features/certificates/coa_panes.tsx`: 원본·번역본 비교 칸(PDF 폭 맞춤·확대·축소, 크게 보기 창, 번역문 편집), 대조 경고를 누르면 원문·번역문·다른 값·이유·고치는 법과 [이 경고 무시] 표시.
+  - `src/features/certificates/coa_document.ts`: 번역 문서 모델과 숫자·단위·비교 기호·검출 표기·코드(LOT) 대조 규칙.
+  - `src/features/certificates/coa_archive.tsx`: 보관함(검색·제품·국가·정렬, 원본·번역본 편집(이름·비고), 번역본 개수 눌러 펼치기, 열기·다운로드·삭제 아이콘).
+  - `src/features/certificates/coa_new_dialog.tsx`, `coa_dialog.tsx`, `coa_storage.ts`, `coa_export.ts`, `coa_files.ts`, `coa_languages.ts`, `coa_zip.ts`, `coa.module.css`: 등록 창(제품 선택·중복 확인·원본 언어 자동 판별), 공용 확인 창(검수 완료 체크), 브라우저 저장(IndexedDB), Word 생성·PDF 인쇄, 파일 검사, 언어 목록, 스타일.
+  - `src/features/certificates/feature_spec.md`: 구현 현황 표와 검증 항목 추가.
+- **AI 출력에 대한 판단**
+  - 사용 모델: OpenAI `OPENAI_MODEL`(비어 있으면 기본값). 번역 결과는 초안으로 두고 담당자가 대조·검수 후 저장한다.
+  - 대조 규칙이 일반 단어를 잘못 잡은 사례(`4-year`를 LOT로, `écologique` 안의 `log`를 단위로)를 화면에서 발견해 규칙을 고쳤다. LOT 불일치가 수치 불일치로 한 번 더 잡히던 중복도 없앴다.
+  - 등록할 때는 AI를 쓰지 않는다(원본 언어는 글자 모양 규칙으로 판별). AI 호출은 [AI 번역]을 누를 때 1번뿐이다.
+- **재지시·남은 질문**
+  - 화면 배치·문구·버튼은 사용자 확인을 받으며 여러 차례 재지시했다. 되돌린 시도: 보관함 목록 압축, 보관함 전체 디자인 개편, 검색칸만 남기기, 글자 원본 A4 종이 보기, 한 장 보기 버튼, 원본 칸 페이지 전체 스크롤.
+  - 외부 AI 전송 동의 창은 담당자 요청으로 뺐다. 기업의 외부 AI 전송 승인 여부는 계속 '기업 확인 필요'.
+  - 남은 질문: 공용 DB 저장 시점(지금은 각자 브라우저에만 저장), 로그인 후 검수자 이름, '사용 국가'를 계속 둘지(현재 번역 언어로 자동 지정), PDF를 인쇄 창 없이 바로 내려받을지(PDF 도구 추가 필요).
