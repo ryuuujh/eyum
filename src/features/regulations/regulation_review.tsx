@@ -44,13 +44,12 @@ function SectionHead({ section, children }: { section: (typeof sections)[keyof t
   </div>;
 }
 
-// 화면 안의 이동은 검토 박스(`data-review-scroll`)의 scrollTop만 바꾸고, 대상의 첫 입력에 초점을 옮긴다.
-// 페이지 제목·제품 탭·박스 윗변은 움직이지 않는다.
+// 화면 안의 이동은 페이지를 스크롤해 대상을 고정된 제품 탭 줄 바로 아래(CSS scroll-margin-top)에 두고,
+// 대상의 첫 입력에 초점을 옮긴다.
 function move_to(id: string) {
   const target = document.getElementById(id);
   if (!target) return;
-  const box = target.closest<HTMLElement>("[data-review-scroll]");
-  if (box) box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  target.scrollIntoView({ block: "start" });
   const field = target.querySelector<HTMLElement>("input, button");
   (field ?? target).focus({ preventScroll: true });
 }

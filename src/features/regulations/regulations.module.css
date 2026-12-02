@@ -43,7 +43,18 @@
 
 /* 가로 제품 탭. 예전 단계 탭처럼 줄 전체를 제품 수만큼 같은 너비로 나눈다.
    제품이 많아 한 탭이 최소 너비(--tab_min)보다 좁아질 때만 탭 줄 안에서 좌우로 스크롤한다. */
-.product_bar { --tab_min: 10rem; min-width: 0; }
+/* 탭 줄 전체가 화면 상단에 닿는 순간부터 고정된다. 제목·수출 경로는 위로 사라진다. */
+.product_bar {
+  --tab_min: 10rem;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  min-width: 0;
+  margin-inline: -4px;
+  padding: 6px 4px 0;
+  background: var(--color_background);
+  border-bottom: 1px solid #cbd7d8;
+}
 .product_tabs {
   position: relative;
   display: grid;
@@ -83,23 +94,23 @@
 .product_tab[aria-selected="true"] strong { color: var(--reg_ink); font-weight: 720; }
 .product_tab[aria-selected="true"] span { color: var(--reg_green); }
 
-/* 검토 박스. 제품 탭 바로 아래에서 남은 화면 높이(selected_products.tsx에서 계산)를 쓰고,
-   ① HS 코드 → ② 제품 특성 → ③ 체크리스트가 이 박스 하나의 세로 스크롤을 공유한다. */
+/* 검토 박스. 높이를 정하지 않고 본문 흐름대로 ① HS 코드 → ② 제품 특성 → ③ 체크리스트를 잇는다(페이지 스크롤).
+   위 경계선은 고정되는 탭 줄의 하단선이 맡는다. */
 .product_review {
   display: grid;
   align-content: start;
   gap: 22px;
   min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
   padding: 16px 16px 20px;
   background: #f6f8f8;
   border: 1px solid #cbd7d8;
+  border-top: 0;
   border-radius: 0 0 11px 11px;
 }
 .product_bar + .product_review { margin-top: -13px; }
-.workspace :is(.review_section, .question_block)[id] { scroll-margin-top: 12px; }
+/* 화면 안 이동과 Tab 초점 이동 때 대상이 고정된 탭 줄에 가리지 않게 한다. */
+.workspace :is(.review_section, .question_block)[id],
+.product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
 .review_section { display: grid; min-width: 0; gap: 10px; }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
