@@ -2,7 +2,7 @@ import type { MappedProduct } from '../adapters/product_api';
 
 export type LabelCountry = 'fr' | 'sg';
 export type LabelPack = 'unit' | 'outer';
-export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string };
+export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string } };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
@@ -69,7 +69,7 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
 }
 export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
-  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
 }
 // 기존 초안이 존재하면 사용자 승인 전에는 재생성하지 않는다.
 export function replace_draft(current: LabelDraft | undefined, next: LabelDraft, approved: boolean): LabelDraft {

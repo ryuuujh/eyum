@@ -16,6 +16,9 @@ import { build_output, review_production, attach_production, type ProductionInpu
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import { create_memory_draft_store, restore_draft } from '../services/draft_storage';
 import { empty_production, draft_stale, edit_review } from '../services/workspace_state';
+import { translate_mock_draft } from '../services/mock_translation';
+import { PdfReviewPanel } from './pdf_review_panel';
+import { LayoutReviewPanel } from './layout_review_panel';
 import { ProductionForm } from './production_form';
 import styles from '../../../app/labels/labels.module.css';
 
@@ -156,17 +159,26 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const check_signature=output?JSON.stringify(output):'';
   const message=key?messages[key]:'';
   const report=(text:string)=>{if(key)set_messages(old=>({...old,[key]:text}));};
-  function create_draft() {
+  function create_draft(use_mock=false) {
     if (!selected || !country_code || !key || busy || error || list_error) return;
     if(incomplete_context){report('생산분과 수출 건 식별자를 모두 입력하세요.');return;}
-    const approved = !draft || window.confirm('기존 초안과 편집 내용이 새 초안으로 대체됩니다. 재생성할까요?');
+    const approved = !draft || window.confirm(use_mock?'기존 초안과 편집 내용이 모의 번역을 포함한 새 초안으로 대체됩니다. 재생성할까요?':'기존 초안과 편집 내용이 새 초안으로 대체됩니다. 재생성할까요?');
     if (!approved) return;
-    const generated = generate_draft(selected, country_code, pack);
+    let generated = generate_draft(selected, country_code, pack);
+    let mock_message='';
+    if(use_mock){
+      try{
+        const result=translate_mock_draft(selected,generated);
+        if(!result.translated){report('모의 번역 적용 대상 없음 · 기존 초안 보존 · 확인된 가상 문구만 지원');return;}
+        generated=result.draft;
+        mock_message=`모의 AI 번역 후보 ${result.translated}개 · 미적용 ${result.held}개 · 실제 AI 호출 없음 · 모두 검토용`;
+      }catch{report('모의 번역 실패 · 기존 초안과 임시저장 보존');return;}
+    }
     const attached=production?attach_production(generated,production):generated;
     const next = review ? attach_review(attached, review) : attached;
     set_originals(previous=>({...previous,[key]:next}));
     set_drafts(previous => ({ ...previous, [key]: replace_draft(previous[key], next, approved) }));
-    set_rechecked(previous=>({...previous,[key]:''}));report('검토용 초안을 생성했습니다.');
+    set_rechecked(previous=>({...previous,[key]:''}));report(mock_message||'검토용 초안을 생성했습니다.');
   }
   function save_draft(){
     if(!key||!output||!originals[key]||busy||error||list_error)return;
@@ -215,14 +227,14 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
           <details><summary>포장 정보</summary><p className={styles.muted}>등록 참고값 · 확인 상태 별도 검토 필요</p><dl className={styles.values}>{Object.entries(pack_data ?? {}).map(([key, value]) => <div key={key}><dt>{({net_content:'내용량',net_unit:'내용량 단위',gross_g:'총중량(g)',size_mm:'포장 크기(mm)',label_area_mm:'라벨 부착 면적(mm)',units_per_ctn:'입수',net_kg:'순중량(kg)',gross_kg:'총중량(kg)',size_cm:'외박스 크기(cm)'} as Record<string,string>)[key] ?? key}</dt><dd>{show_value(value)}</dd></div>)}</dl></details>
         </>}
       </Panel>
-      <Panel title="라벨 미리보기" description="검토용 초안입니다. 자동 번역 및 법적 적합성 판정은 아직 지원하지 않습니다.">
+      <Panel title="라벨 미리보기" description="검토용 초안입니다. 모의 AI 번역은 확인된 고정 가상 문구만 지원합니다. 실제 AI 호출 및 법적 적합성 판정은 하지 않습니다.">
         <div className={styles.preview}><strong>{country_code === 'fr' ? '프랑스' : country_code === 'sg' ? '싱가포르' : '국가 미선택'} · {pack === 'unit' ? '개별포장' : '외박스'}</strong><p className={styles.muted}>{draft ? '검토용 초안 · 확정 라벨 아님' : '아직 생성된 라벨 초안이 없습니다.'}</p></div>
-        <div className={styles.draft_actions}><button type="button" className={`${cx(ui.btnPrimary)} ${styles.primary}`} disabled={!selected || busy || Boolean(error || list_error)} onClick={create_draft}>{draft ? '초안 재생성' : '라벨 초안 생성'}</button><button type="button" className={cx(ui.btnSecondary)} disabled={!output||busy||Boolean(error||list_error)} onClick={save_draft}>임시저장</button><button type="button" className={cx(ui.btnSecondary)} disabled={!key||!saved_times[key]||busy||Boolean(error||list_error)} onClick={load_draft}>불러오기</button><button type="button" className={cx(ui.btnSecondary)} disabled={!output||busy||Boolean(error||list_error)} onClick={recheck}>재검사</button></div>
+        <div className={styles.draft_actions}><button type="button" className={`${cx(ui.btnPrimary)} ${styles.primary}`} disabled={!selected || busy || Boolean(error || list_error)} onClick={()=>create_draft()}>{draft ? '초안 재생성' : '라벨 초안 생성'}</button><button type="button" className={cx(ui.btnSecondary)} disabled={!selected||busy||Boolean(error||list_error)} onClick={()=>create_draft(true)}>모의 AI 번역 초안 생성</button><button type="button" className={cx(ui.btnSecondary)} disabled={!output||busy||Boolean(error||list_error)} onClick={save_draft}>임시저장</button><button type="button" className={cx(ui.btnSecondary)} disabled={!key||!saved_times[key]||busy||Boolean(error||list_error)} onClick={load_draft}>불러오기</button><button type="button" className={cx(ui.btnSecondary)} disabled={!output||busy||Boolean(error||list_error)} onClick={recheck}>재검사</button></div>
         {key&&saved_times[key]&&<p className={styles.muted}>마지막 임시저장: {new Date(saved_times[key]).toLocaleString('ko-KR')}</p>}
         {message&&<p role="status" className={styles.notice}>{message}</p>}
         {draft && <>
           {stale && <p role="alert" className={styles.warn}>제품 원자료 또는 생산분 변경됨 · 기존 초안 보존 · 현재 생산분 미리보기 및 편집 중지 · 초안 재생성 필요</p>}
-          <p className={styles.muted}>등록 문구 후보 {draft.rows.filter(r=>r.status==='candidate').length}개 · 보류 {draft.rows.filter(r=>r.status==='pending').length}개 · 사용자 수정 {draft.rows.filter(r=>r.status==='edited').length}개 · 모두 검토용</p>
+          <p className={styles.muted}>문구 후보 {draft.rows.filter(r=>r.status==='candidate').length}개 (모의 번역 {draft.rows.filter(r=>r.mock_translation).length}개) · 보류 {draft.rows.filter(r=>r.status==='pending').length}개 · 사용자 수정 {draft.rows.filter(r=>r.status==='edited').length}개 · 모두 검토용</p>
           <p className={styles.warn}>임시저장은 현재 페이지 메모리에서만 유지됩니다. 새로고침·페이지 이동·종료 시 사라질 수 있습니다. 기업 실제 데이터는 입력하지 마세요.</p>
           {key&&<p className={styles.muted}>{rechecked[key]===check_signature&&output?"기초 재검사 완료 · 법적 승인 아님":"재검사 필요"}</p>}
           {!stale && <div className={styles.label_sheet} lang={country_code === 'fr' ? 'fr' : 'en'}>
@@ -230,9 +242,9 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
           </div>}
           {!stale && <details><summary>초안 직접 편집 {draft.edited ? '· 수정됨' : ''}</summary>{draft.rows.map(row => <label key={row.key} className={styles.edit_field}>{row.label_ko} · {row.title}<textarea className={cx(ui.input)} value={row.text} onChange={event => { const value = event.target.value; if (key) {set_drafts(previous => ({ ...previous, [key]: edit_draft(previous[key], row.key, value) }));set_rechecked(old=>({...old,[key]:''}));report('직접 수정됨 · 재검사 필요');} }} /><span className={styles.muted}>{row.reason}</span></label>)}</details>}
           {key&&originals[key]&&<details><summary>{stale?"이전 초안 기록 (현재 생산분 아님)":"자동 생성 원본 및 수정 내용 비교"}</summary>{originals[key].rows.map(row=>{const current=draft.rows.find(r=>r.key===row.key);return <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>자동 생성 원본: {row.text||'미입력'}</p>{current?.text!==row.text&&<p className={styles.warn}>수정본: {current?.text||'미입력'}</p>}</div>;})}</details>}
-          {!stale && <details><summary>외국어 문구별 한국어 뜻</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p></div>)}</details>}
+          {!stale && <details><summary>외국어 문구별 한국어 뜻</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p>{row.mock_translation&&<p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}</div>)}</details>}
         </>}
-        {output&&<details><summary>공통 출력 모델 · 영양표 및 규격</summary><p>{output.dimensions?`${output.dimensions.width_mm} × ${output.dimensions.height_mm} mm`:'부착 면적 미확정 · 실제 규격 출력 보류'}</p><p>{output.nutrition.title} · {output.nutrition.basis}</p><dl className={styles.values}>{output.nutrition.rows.map(row=><div key={row.key}><dt>{row.name} ({row.ko})</dt><dd>{row.value??'미확인'}</dd></div>)}</dl><p className={styles.warn}>검토용 · PDF 다운로드는 후속 단계에서 지원</p></details>}
+{output&&<details><summary>공통 출력 모델 · 영양표 및 규격</summary><p>{output.dimensions?`${output.dimensions.width_mm} × ${output.dimensions.height_mm} mm`:'부착 면적 미확정 · 실제 규격 출력 보류'}</p><p>{output.nutrition.title} · {output.nutrition.basis}</p><dl className={styles.values}>{output.nutrition.rows.map(row=><div key={row.key}><dt>{row.name} ({row.ko})</dt><dd>{row.value??'미확인'}</dd></div>)}</dl><PdfReviewPanel key={'pdf-' + JSON.stringify(output)} output={output}/>{selected&&<LayoutReviewPanel key={'layout-' + JSON.stringify(output)} product={selected} output={output}/>}</details>}
         {selected && <details><summary>기존 등록 라벨 원문</summary>{selected.label_texts.filter(item => item.pack_level === pack).length === 0 ? <p className={styles.muted}>해당 포장의 등록 원문 없음</p> : selected.label_texts.filter(item => item.pack_level === pack).map((item, index) => <div key={index} className={styles.detail}><strong>{String(item.item_label)} · {String(item.language)}</strong><p>{String(item.text)}</p></div>)}</details>}
       </Panel>
     </div>
