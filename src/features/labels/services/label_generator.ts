@@ -63,7 +63,12 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
   if (pack === 'unit' && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
     add('storage', country === 'fr' ? 'À conserver congelé.' : 'Keep frozen.', '냉동 보관', '등록 보관 조건 기반 후보 · 온도 및 상세 문구 확인 필요');
   } else add('storage', '', null, pack === 'outer' ? '외박스 전용 보관 문구 확인 필요' : '보관 조건 또는 현지어 문구 확인 필요');
-  for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) add(key);
+  // 제조국은 법적 원산지와 별개이므로 원산지 행에 자동 입력하지 않고, 확인된 제조국을 사유에 참고값으로만 남긴다.
+  const country_made = typeof product.manufacturing_country === 'string' && product.manufacturing_country.trim() ? product.manufacturing_country : null;
+  const origin_reason = country_made ? `제품 관리 완제품 제조국(확인됨): ${country_made} · 제조국은 법적 원산지와 별개 · 원산지 확인 후 입력 필요` : '법적 원산지 확인 필요 · 제품 관리 제조국 미확인';
+  for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) {
+    if (key === 'origin') add(key, '', null, origin_reason); else add(key);
+  }
   add('nutrition', '', null, pack === 'outer' ? '외박스 영양표 적용 조건 확인 필요' : '국가별 영양표 및 기준량 검증 전 출력 보류');
   return { key: draft_key(product,country,pack), source_signature: source_signature(product), country, pack, rows, edited: false };
 }

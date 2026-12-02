@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Panel } from '../../../components/panel';
 import { cx, ui } from '../../../components/ui';
 import { load_options, load_product, type ProductOption, type MappedProduct } from '../adapters/product_api';
-import type { Ingredient } from '../adapters/product_validator';
 import { draft_key, source_signature, generate_draft, edit_draft, replace_draft, type LabelDraft } from '../services/label_generator';
 import { review_ingredients, type ReviewNode } from '../services/ingredient_review';
 import { review_regulations } from '../services/regulatory_review';
@@ -15,8 +14,9 @@ import { review_nutrition } from '../services/nutrition_review';
 import { build_output, review_production, attach_production, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import { create_memory_draft_store, restore_draft } from '../services/draft_storage';
-import { empty_production, draft_stale, edit_review } from '../services/workspace_state';
+import { empty_production, draft_stale, edit_review, ensure_ids, make_id, change_batch, with_product_terms, product_manufacturer_name } from '../services/workspace_state';
 import { translate_mock_draft } from '../services/mock_translation';
+import { source_references } from '../services/source_reference';
 import { PdfReviewPanel } from './pdf_review_panel';
 import { LayoutReviewPanel } from './layout_review_panel';
 import { ProductionForm } from './production_form';
@@ -24,19 +24,8 @@ import styles from '../../../app/labels/labels.module.css';
 
 // 현재 페이지 수명 내 저장만 지원한다. 영구 저장·공유 DB 쓰기는 하지 않는다.
 const status_labels = { confirmed: '확인됨', needs_check: '확인 필요', missing: '미확인', on_hold: '보류', not_applicable: '해당 없음' } as const;
-function show_value(value: unknown): string {
-  if (value == null) return '미확인';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-function IngredientList({ items }: { items: Ingredient[] }) {
-  if (!items.length) return <p className={styles.muted}>등록 원재료 없음</p>;
-  return <ul className={styles.ingredients}>{items.map((item, index) => <li key={index}>
-    {item.name}{item.name_en ? ` / ${item.name_en}` : ''}{item.origin ? ` · ${item.origin}` : ''}
-    {item.allergens.length > 0 && <span className={styles.warn}> · 알레르기 후보: {item.allergens.join(', ')}</span>}
-    {item.children.length > 0 && <IngredientList items={item.children} />}
-  </li>)}</ul>;
-}
+// S2-B: 제품 원본 값 표시(전체 필드 표, 원재료 원본 목록, 영양 원본 합계, 포장 정보)는 제품 관리 화면과 중복되어 제거했다.
+// 라벨 탭에는 라벨 검토에 필요한 미확인 항목 요약과 국가별 검토 결과만 남긴다.
 function IngredientReviewNodes({ items }: { items: ReviewNode[] }) {
   return <ul className={styles.ingredients}>{items.map(item => <li key={item.path}>
     {item.path} {item.name}{item.name_en ? ` / ${item.name_en}` : ''}
@@ -140,10 +129,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
     } finally { if (!controller.signal.aborted) set_busy(false); }
   }
   const selected = country_code && options?.some(row => row.code === code) && product?.source.code === code ? product : null;
-  const pack_data = selected?.packs[pack];
   const key = selected && country_code ? draft_key(selected, country_code, pack) : null;
   const draft = key ? drafts[key] : undefined;
-  const context=selected&&country_code&&key?(contexts[key]??empty_production(selected,country_code,pack)):null;
+  // 기한 종류와 제조원 이름은 매번 제품 관리 값으로 맞춘다. 식별자는 최초 입력 때 한 번만 발급한다.
+  const context=selected&&country_code&&key?with_product_terms(contexts[key]??empty_production(selected,country_code,pack),selected):null;
+  const master_name=selected?product_manufacturer_name(selected):null;
+  const references=selected?source_references(selected,pack):{};
   const production=context&&selected&&country_code&&context.batch_id.trim()&&context.export_id.trim()?review_production(selected,country_code,pack,context):undefined;
   const incomplete_context=Boolean(key&&contexts[key]&&!production);
   const stale=Boolean(draft&&selected&&(incomplete_context||draft_stale(draft,source_signature(selected),production?.signature)));
@@ -161,7 +152,7 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const report=(text:string)=>{if(key)set_messages(old=>({...old,[key]:text}));};
   function create_draft(use_mock=false) {
     if (!selected || !country_code || !key || busy || error || list_error) return;
-    if(incomplete_context){report('생산분과 수출 건 식별자를 모두 입력하세요.');return;}
+    if(incomplete_context){report('생산분 입력 상태를 확인할 수 없습니다. 생산분 입력을 초기화한 뒤 다시 입력하세요.');return;}
     const approved = !draft || window.confirm(use_mock?'기존 초안과 편집 내용이 모의 번역을 포함한 새 초안으로 대체됩니다. 재생성할까요?':'기존 초안과 편집 내용이 새 초안으로 대체됩니다. 재생성할까요?');
     if (!approved) return;
     let generated = generate_draft(selected, country_code, pack);
@@ -214,17 +205,18 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
       {error && <p role="alert" className={styles.warn}>{error} · 기존 조회 결과는 보존됩니다.</p>}
       {busy && <p role="status">제품 데이터를 확인하고 있습니다.</p>}
     </Panel>
-    {context&&key&&<Panel title="생산분 및 책임사업자 정보" description="제품 등록 정보와 분리하여 관리합니다. 시연용 가상 정보만 입력해 주세요."><ProductionForm value={context} onChange={value=>{set_contexts(old=>({...old,[key]:value}));set_rechecked(old=>({...old,[key]:''}));}}/>{incomplete_context&&<p className={styles.warn}>생산분·수출 건 식별자를 모두 입력하거나 입력을 초기화하세요.</p>}<button type="button" className={cx(ui.btnSecondary)} disabled={!contexts[key]} onClick={()=>{if(!window.confirm('생산분 입력을 초기화할까요? 기존 초안과 임시저장은 보존됩니다.'))return;set_contexts(old=>{const next={...old};delete next[key];return next;});set_rechecked(old=>({...old,[key]:''}));report('생산분 입력 초기화 완료 · 초안 재검토 필요');}}>생산분 입력 초기화</button>{production&&<details><summary>생산분 입력 검토 · {production.reasons.length}건</summary>{production.reasons.map(reason=><p key={reason} className={styles.warn}>{reason}</p>)}</details>}</Panel>}
+    {context&&key&&<Panel title="생산분 및 현지 사업자 정보" description="제품 등록 정보와 분리하여 관리합니다. 시연용 가상 정보만 입력해 주세요."><ProductionForm value={context} master_name={master_name}
+      onChange={value=>{try{const next=ensure_ids(value);set_contexts(old=>({...old,[key]:next}));set_rechecked(old=>({...old,[key]:''}));}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}}}
+      onSwitchBatch={()=>{if(!window.confirm('다른 생산분으로 전환하면 제조일·기한·로트 번호가 비워집니다. 사업자 정보와 기존 초안·임시저장은 보존됩니다. 전환할까요?'))return;try{const next=change_batch(ensure_ids(context),make_id('batch'));set_contexts(old=>({...old,[key]:next}));set_rechecked(old=>({...old,[key]:''}));report('다른 생산분으로 전환 · 제조일·기한·로트 번호 재입력 필요');}catch(cause){report(cause instanceof Error?cause.message:'생산분 전환 실패');}}}/>{incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}<button type="button" className={cx(ui.btnSecondary)} disabled={!contexts[key]} onClick={()=>{if(!window.confirm('생산분 입력을 초기화할까요? 기존 초안과 임시저장은 보존됩니다.'))return;set_contexts(old=>{const next={...old};delete next[key];return next;});set_rechecked(old=>({...old,[key]:''}));report('생산분 입력 초기화 완료 · 초안 재검토 필요');}}>생산분 입력 초기화</button>{production&&<details><summary>생산분 입력 검토 · {production.reasons.length}건</summary>{production.reasons.map(reason=><p key={reason} className={styles.warn}>{reason}</p>)}</details>}</Panel>}
     <div className={styles.columns}>
       <Panel title="제품 정보 및 입력 검사" description="등록 정보와 확인 상태를 분리하여 표시합니다.">
         {!selected ? <p className={styles.muted}>제품을 선택하고 조회해 주세요.</p> : <>
           <p className={styles.notice}>{error ? "이전 조회 결과 · " : ""}{selected.source.name_ko} · 전체 {selected.fields.length}개 · 확인 필요 및 미확인 {selected.missing_fields.length}개</p>
           <p className={styles.warn}>{selected.review_reasons.length}개 원자료 검토 사항 · 아래 상세 확인</p>
-          <details><summary>제품 원자료 및 확인 상태</summary><div className={styles.table_wrap}><table className={styles.table}><thead><tr><th>항목</th><th>등록값</th><th>상태</th></tr></thead><tbody>{selected.fields.map(field => <tr key={field.key}><td>{field.component ? `${field.component} · ` : ''}{field.label}</td><td>{field.value ?? '미확인'}</td><td className={field.usable ? styles.muted : styles.warn}>{status_labels[field.status]}</td></tr>)}</tbody></table></div></details>
-          <details><summary>구성품 및 원재료</summary>{selected.components.map(component => <div className={styles.detail} key={component.name}><strong>{component.name} · {component.total_amount} {component.unit}</strong><IngredientList items={component.ingredients} /></div>)}<details><summary>원재료·첨가물 추가 검토</summary><IngredientReview product={selected} /></details></details>
-          <details><summary>영양성분 참고값</summary><p className={styles.warn}>확정 표시값 아님</p><dl className={styles.values}>{selected.source.nutrition_items.map(item => { const key = String(item.key); const total = selected.nutrition.reference.total as Record<string, unknown>; return <div key={key}><dt>{String(item.label_ko)}</dt><dd>{show_value(total[key])}{total[key] == null ? '' : ` ${String(item.unit)}`}</dd></div>; })}</dl>{selected.nutrition.held_reasons.map(reason => <p key={reason} className={styles.warn}>{reason}</p>)}<NutritionReview product={selected} country={country_code === 'fr' ? 'fr' : 'sg'} pack={pack} /></details>
-          <details><summary>알레르기 및 교차접촉</summary><p>등록 후보: {selected.allergen_candidates.join(', ') || '등록 후보 없음'} · 완전성 미확정</p>{selected.components.map(c => <p key={c.name}>{c.name}: {c.cross_contact?.value ?? '미확인'} ({c.cross_contact ? status_labels[c.cross_contact.status] : '미확인'})</p>)}{country_code && <AllergenReview product={selected} country={country_code} />}</details>
-          <details><summary>포장 정보</summary><p className={styles.muted}>등록 참고값 · 확인 상태 별도 검토 필요</p><dl className={styles.values}>{Object.entries(pack_data ?? {}).map(([key, value]) => <div key={key}><dt>{({net_content:'내용량',net_unit:'내용량 단위',gross_g:'총중량(g)',size_mm:'포장 크기(mm)',label_area_mm:'라벨 부착 면적(mm)',units_per_ctn:'입수',net_kg:'순중량(kg)',gross_kg:'총중량(kg)',size_cm:'외박스 크기(cm)'} as Record<string,string>)[key] ?? key}</dt><dd>{show_value(value)}</dd></div>)}</dl></details>
+          <details><summary>라벨에 필요한 미확인 항목 {selected.missing_fields.length}개</summary><p className={styles.muted}>원본 값은 제품 관리에서 확인·수정합니다. 라벨 탭은 확인됨 값만 사용합니다.</p>{selected.missing_fields.length ? <ul className={styles.ingredients}>{selected.missing_fields.map(field => <li key={field.key}>{field.component ? `${field.component} · ` : ''}{field.label} · <span className={styles.warn}>{status_labels[field.status]}</span></li>)}</ul> : <p className={styles.muted}>미확인 항목 없음</p>}<p><a href={`/products/${encodeURIComponent(selected.source.code)}`}>제품 관리에서 수정</a></p></details>
+          <details><summary>원재료·첨가물 검토</summary><IngredientReview product={selected} /></details>
+          <details><summary>영양성분 검토</summary>{selected.nutrition.held_reasons.map(reason => <p key={reason} className={styles.warn}>{reason}</p>)}<NutritionReview product={selected} country={country_code === 'fr' ? 'fr' : 'sg'} pack={pack} /></details>
+          {country_code && <details><summary>국가별 알레르기 검토</summary><AllergenReview product={selected} country={country_code} /></details>}
         </>}
       </Panel>
       <Panel title="라벨 미리보기" description="검토용 초안입니다. 모의 AI 번역은 확인된 고정 가상 문구만 지원합니다. 실제 AI 호출 및 법적 적합성 판정은 하지 않습니다.">
@@ -242,10 +234,9 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
           </div>}
           {!stale && <details><summary>초안 직접 편집 {draft.edited ? '· 수정됨' : ''}</summary>{draft.rows.map(row => <label key={row.key} className={styles.edit_field}>{row.label_ko} · {row.title}<textarea className={cx(ui.input)} value={row.text} onChange={event => { const value = event.target.value; if (key) {set_drafts(previous => ({ ...previous, [key]: edit_draft(previous[key], row.key, value) }));set_rechecked(old=>({...old,[key]:''}));report('직접 수정됨 · 재검사 필요');} }} /><span className={styles.muted}>{row.reason}</span></label>)}</details>}
           {key&&originals[key]&&<details><summary>{stale?"이전 초안 기록 (현재 생산분 아님)":"자동 생성 원본 및 수정 내용 비교"}</summary>{originals[key].rows.map(row=>{const current=draft.rows.find(r=>r.key===row.key);return <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>자동 생성 원본: {row.text||'미입력'}</p>{current?.text!==row.text&&<p className={styles.warn}>수정본: {current?.text||'미입력'}</p>}</div>;})}</details>}
-          {!stale && <details><summary>외국어 문구별 한국어 뜻</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p>{row.mock_translation&&<p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}</div>)}</details>}
+          {!stale && <details><summary>외국어 문구별 한국어 뜻 · 등록 원문 비교</summary>{draft.rows.map(row => <div key={row.key} className={styles.detail}><strong>{row.label_ko}</strong><p>{row.text || '미입력'}</p><p className={styles.muted}>{row.meaning ?? (row.text ? '한국어 뜻 확인 필요' : '미입력 / 확인 필요')}</p>{row.mock_translation&&<p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}{(references[row.key]??[]).map((ref,index)=><p key={index} className={styles.muted}>비교 근거 · {ref.label}: {ref.text} <span>({ref.note})</span></p>)}</div>)}</details>}
         </>}
 {output&&<details><summary>공통 출력 모델 · 영양표 및 규격</summary><p>{output.dimensions?`${output.dimensions.width_mm} × ${output.dimensions.height_mm} mm`:'부착 면적 미확정 · 실제 규격 출력 보류'}</p><p>{output.nutrition.title} · {output.nutrition.basis}</p><dl className={styles.values}>{output.nutrition.rows.map(row=><div key={row.key}><dt>{row.name} ({row.ko})</dt><dd>{row.value??'미확인'}</dd></div>)}</dl><PdfReviewPanel key={'pdf-' + JSON.stringify(output)} output={output}/>{selected&&<LayoutReviewPanel key={'layout-' + JSON.stringify(output)} product={selected} output={output}/>}</details>}
-        {selected && <details><summary>기존 등록 라벨 원문</summary>{selected.label_texts.filter(item => item.pack_level === pack).length === 0 ? <p className={styles.muted}>해당 포장의 등록 원문 없음</p> : selected.label_texts.filter(item => item.pack_level === pack).map((item, index) => <div key={index} className={styles.detail}><strong>{String(item.item_label)} · {String(item.language)}</strong><p>{String(item.text)}</p></div>)}</details>}
       </Panel>
     </div>
     {selected && country_code && <Panel title="국가별 규제 검토" description="일반 표시 검토 목록입니다. 법적 적합성 판정 및 품목별 예외 검증은 아닙니다.">

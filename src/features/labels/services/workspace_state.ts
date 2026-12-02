@@ -3,9 +3,38 @@ import type { ProductionInput, Entry, Party } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
-// 가상 생산분 ID를 임의 발급하지 않고 담당자가 입력한다.
+// 입력 전 초기값에는 식별자가 없다. 사용자가 생산분 정보를 처음 입력할 때 ensure_ids로 한 번만 발급한다.
 export function empty_production(product:MappedProduct,country:LabelCountry,pack:LabelPack):ProductionInput {
- return {product_id:product.source.item_id,country,pack,batch_id:'',export_id:'',manufactured_at:empty_entry(),expiry_at:empty_entry(),date_type:null,lot:empty_entry(),manufacturer:null,exporter:null,importer:null,operator:null};
+ return {product_id:product.source.item_id,country,pack,batch_id:'',export_id:'',manufactured_at:empty_entry(),expiry_at:empty_entry(),date_type:null,lot:empty_entry(),manufacturer:null,exporter:null,importer:null,operator:null,local_parties:[]};
+}
+
+// S2-B: 내부 식별자는 화면에 입력받지 않고 자동 발급한다. 이미 있는 식별자는 절대 다시 만들지 않는다.
+export function make_id(prefix:string):string {
+ const random=typeof globalThis.crypto?.randomUUID==='function'?globalThis.crypto.randomUUID():`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`;
+ return `${prefix}-${random}`;
+}
+export function ensure_ids(input:ProductionInput,next_id:(prefix:string)=>string=make_id):ProductionInput {
+ const batch_id=input.batch_id.trim()?input.batch_id:next_id('batch');
+ const export_id=input.export_id.trim()?input.export_id:next_id('export');
+ if(!batch_id.trim()||!export_id.trim()||batch_id===export_id)throw new Error('내부 식별자 발급 실패');
+ return batch_id===input.batch_id&&export_id===input.export_id?input:{...input,batch_id,export_id};
+}
+
+// S2-B: 기한 종류와 완제품 제조원 이름은 제품 관리가 원본이다. 라벨에서 다시 고르거나 입력하지 않는다.
+export function product_date_type(product:MappedProduct):ProductionInput['date_type'] {
+ return product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
+}
+export function product_manufacturer_name(product:MappedProduct):string|null {
+ const field=product.fields.find(f=>f.key==='product.manufacturer_name');
+ return field?.status==='confirmed'&&field.usable&&typeof field.raw==='string'&&field.raw.trim()?field.raw.trim():null;
+}
+// 화면에 보여 줄 생산분 입력값에 제품 관리 값을 덮어쓴다. 제품 관리 값이 미확인이면 비워 두어 보류되게 한다.
+export function with_product_terms(input:ProductionInput,product:MappedProduct):ProductionInput {
+ const date_type=product_date_type(product);
+ const name=product_manufacturer_name(product);
+ const manufacturer=input.manufacturer?{...input.manufacturer,name:name?{value:name,confirmed:true}:empty_entry()}:null;
+ const same=date_type===input.date_type&&JSON.stringify(manufacturer)===JSON.stringify(input.manufacturer);
+ return same?input:{...input,date_type,manufacturer};
 }
 export function change_entry(entry:Entry,value:string):Entry {return value===entry.value?entry:{value,confirmed:false};}
 export function draft_stale(draft:LabelDraft,source:string,production?:string):boolean {return draft.source_signature!==source||draft.production_signature!==production;}

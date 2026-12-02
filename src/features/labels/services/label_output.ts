@@ -55,11 +55,15 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
 // 제품 마스터와 생산분/수출 건은 분리한다. 확인된 입력도 법적 승인으로 승격하지 않는다.
 export type Entry = { value: string; confirmed: boolean };
 export type Party = { name: Entry; address: Entry; country: string };
+export type LocalParty = Party & { role: string };
 export type ProductionInput = {
  batch_id: string; product_id: string; export_id: string; country: LabelCountry; pack: LabelPack;
  manufactured_at: Entry; expiry_at: Entry; date_type: 'best_before'|'use_by'|'other'|null;
  lot: Entry; manufacturer: Party|null; exporter: Party|null; importer: Party|null;
  operator: (Party & {role:string})|null;
+ // S2-B: 화면에서는 현지 사업자를 한 목록으로 입력한다. 사업자마다 역할을 구분하며 여러 명을 허용한다.
+ // 목록이 비어 있으면 기존 importer/operator 단일 입력 방식으로 처리한다.
+ local_parties?: LocalParty[];
 };
 export const operator_roles = {fr:['importer','food_business_operator'],sg:['importer','distributor','agent']} as const;
 const eu = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' '));
@@ -86,16 +90,30 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const prefix=country==='fr'?(snapshot.date_type==='use_by'?'À consommer jusqu’au : ':'À consommer de préférence avant le : '):(snapshot.date_type==='use_by'?'Use by: ':'Best before: ');
  put('expiry_date',valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'','실제 기한·유형·날짜 순서 확인 필요');
  put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');
+ // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
  const master=product.fields.find(f=>f.key==='product.manufacturer_name');
  const master_name=master?.status==='confirmed'&&master.usable&&typeof master.raw==='string'?master.raw.trim():null;
  const mf=snapshot.manufacturer;
- put('manufacturer',mf&&(!master_name||text(mf.name)===master_name)?party_text(mf):'','제조원 실제 정보 및 제품 마스터 일치 확인 필요');
+ put('manufacturer',mf&&master_name&&text(mf.name)===master_name?party_text(mf):'',master_name?'제조원 주소·소재국 확인 필요 (이름은 제품 관리 확인값)':'제품 관리의 완제품 제조원 확인 필요');
  put('exporter',party_text(snapshot.exporter),'수출자 이름·주소 확인 필요');
  const eligible=(p:Party|null)=>p&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address));
- put('importer',eligible(snapshot.importer)?party_text(snapshot.importer):'','대상 시장 수입자 정보 확인 필요');
- const op=snapshot.operator;
- put('operator',op&&eligible(op)&&(operator_roles[country] as readonly string[]).includes(op.role)?party_text(op):'','대상 시장 책임사업자 역할·소재지·주소 확인 필요');
- if(snapshot.operator?.role==='importer'&&values.importer&&values.operator&&values.importer!==values.operator){values.importer='';values.operator='';reasons.push('수입자와 책임사업자 수입자 정보 불일치');}
+ const roles=operator_roles[country] as readonly string[];
+ const locals=snapshot.local_parties??[];
+ if(locals.length){
+  // 한 목록 방식과 기존 단일 입력을 동시에 쓰면 어느 쪽이 맞는지 알 수 없으므로 거부한다.
+  if(snapshot.importer||snapshot.operator)throw new Error('현지 사업자 입력 방식 중복');
+  // 하나라도 역할·소재지·주소가 확인되지 않으면 일부만 표시하지 않고 전체를 보류한다.
+  const valid=locals.every(p=>eligible(p)&&roles.includes(p.role)&&party_text(p));
+  const unique=(list:LocalParty[])=>[...new Set(list.map(p=>party_text(p)))].join('\n\n');
+  if(!valid)reasons.push('현지 사업자 중 역할·소재지·주소 확인이 필요한 항목 있음');
+  put('importer',valid?unique(locals.filter(p=>p.role==='importer')):'','대상 시장 수입자 정보 확인 필요');
+  put('operator',valid?unique(locals):'','대상 시장 책임사업자 역할·소재지·주소 확인 필요');
+ } else {
+  put('importer',eligible(snapshot.importer)?party_text(snapshot.importer):'','대상 시장 수입자 정보 확인 필요');
+  const op=snapshot.operator;
+  put('operator',op&&eligible(op)&&roles.includes(op.role)?party_text(op):'','대상 시장 책임사업자 역할·소재지·주소 확인 필요');
+  if(snapshot.operator?.role==='importer'&&values.importer&&values.operator&&values.importer!==values.operator){values.importer='';values.operator='';reasons.push('수입자와 책임사업자 수입자 정보 불일치');}
+ }
  return {input:snapshot,source_signature:JSON.stringify(product.source),signature:JSON.stringify(snapshot),values,reasons,legal_approval:false as const};
 }
 export type ProductionReview=ReturnType<typeof review_production>;
