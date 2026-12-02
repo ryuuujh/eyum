@@ -1,6 +1,6 @@
 -- 혜윰 확정 목록 (Claude, 12/1 채채 요청)
 -- 혜윰이 실제로 쓰는 부속물품과 확정한 HS를 한 줄씩 쌓는다. 두 가지로 쌓인다.
---   1) 처음 한 번: 혜윰 PL · CI 등에서 받은 코드를 scripts/hs_engine/hyeyum_items.csv로 정리해 넣기 (hyeyum_library.py import)
+--   1) 처음 한 번: 서류에서 확인한 코드를 scripts/hs_engine/hyeyum_items.csv로 정리해 넣기 (hyeyum_library.py import)
 --   2) 그다음부터: 부속물품 HS 찾기 화면에서 [이 HS로 등록/확정]을 누를 때마다 자동으로 한 줄 추가
 -- HS 찾기는 이 목록을 가장 먼저 본다. "키링"처럼 짧게 넣어도 이름 · 다른 이름 · 품목 종류가 맞으면 맨 위에 나온다.
 begin;
@@ -15,7 +15,7 @@ create table public.accessory_hs_library (
   size text,
   hs6 text not null check (hs6 ~ '^[0-9]{6}$'),
   hsk10 text check (hsk10 is null or (hsk10 ~ '^[0-9]{10}$' and left(hsk10,6) = hs6)),
-  source text not null check (btrim(source) <> ''),  -- 어디서 온 코드인지 (혜윰 PL, 관세사 확인, 화면 확정 …)
+  source text not null check (btrim(source) <> ''),  -- 어디서 온 코드인지 (서류 확인, 관세사 확인, 화면 확정 …)
   confirmed_by text,
   confirmed_on date,
   note text,

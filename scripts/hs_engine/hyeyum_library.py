@@ -54,7 +54,7 @@ def do_import(path):
             if not conn.execute("select public.is_official_hs_candidate(%s,%s,%s)", (version[0], code[:6], code if len(code) == 10 else None)).fetchone()[0]:
                 skipped.append(f"{i}번째 줄 {name}: {code}는 지금 코드표에 없어요"); continue
             if not clean(r.get("출처")):
-                skipped.append(f"{i}번째 줄 {name}: 출처가 비었어요 (예: 혜윰 PL)"); continue
+                skipped.append(f"{i}번째 줄 {name}: 출처가 비었어요 (예: 가상 예시)"); continue
             aliases = [a.strip() for a in re.split(r"[;,/]", r.get("다른 이름") or "") if a.strip()]
             conn.execute("""
               insert into public.accessory_hs_library(kind,item_name,aliases,material,purpose,size,hs6,hsk10,source,confirmed_by,confirmed_on,note)
