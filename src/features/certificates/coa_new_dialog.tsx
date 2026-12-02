@@ -93,7 +93,7 @@ export function NewCoaDialog({
       const form = new FormData();
       form.append("file", file);
       const response = await fetch("/certificates/api/extract", { method: "POST", body: form });
-      const read = (await response.json().catch(() => ({}))) as { status?: CoaOriginal["read_status"]; method?: CoaOriginal["read_method"]; text?: string | null; note?: string; pages?: number; error?: string };
+      const read = (await response.json().catch(() => ({}))) as { status?: CoaOriginal["read_status"]; method?: CoaOriginal["read_method"]; text?: string | null; note?: string; pages?: number; missing_pages?: number[]; error?: string };
       if (!response.ok) throw new Error(read.error ?? "원본을 읽지 못했습니다.");
 
       // 등록할 때는 외부 AI로 보내지 않는다. 스캔본·사진은 작업 화면의 [AI 번역](담당자 확인 후)이 원본 파일을 직접 읽어 번역한다
@@ -116,6 +116,7 @@ export function NewCoaDialog({
         mime,
         size: file.size,
         pages: typeof read.pages === "number" ? read.pages : null,
+        missing_pages: Array.isArray(read.missing_pages) && read.missing_pages.length ? read.missing_pages : undefined,
         file,
         file_hash: hash,
         source_lang,

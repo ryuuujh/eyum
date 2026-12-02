@@ -3,7 +3,7 @@
 // CoA 보관함: 원본 아래에 언어별 번역본을 묶어 보여 준다.
 // 제품·국가 선택과 검색어(성적서 이름·파일 이름·LOT, 제품은 선택 칸으로)로 찾고 등록일로 정렬. 원본·번역본 열기, 내려받기, 고정, 삭제 (다른 언어 번역은 원본을 열고 번역 언어를 바꿔서 한다).
 // 원본은 국가와 무관하게 한 번만 등록하고, 국가는 번역본을 어디에 쓰는지 기록하는 값이다 (그 나라 기준에 맞는다는 뜻이 아님).
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
 import { download_docx, download_original, export_data, format_time, open_print } from "./coa_export";
 import { format_bytes } from "./coa_files";
@@ -16,6 +16,37 @@ export const empty_filter: ArchiveFilter = { query: "", product: "", country: ""
 
 const read_labels: Record<string, string> = { pdf_text: "PDF 글자", office_text: "문서 글자", plain_text: "글자 파일", ai_ocr: "AI 글자 인식", manual: "직접 입력" };
 export const read_label = (original: CoaOriginal) => (original.read_method ? read_labels[original.read_method] : original.read_status === "ocr_required" ? "글자 인식 필요" : "읽지 못함");
+
+// 표의 날짜: 2026.12.02 11:31 (한국 시간, 짧게)
+function short_time(iso: string | null) {
+  if (!iso) return "-";
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+function NoteIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="m13.5 6.5 4 4" />
+    </svg>
+  );
+}
+
+// 아이콘 버튼 (마우스를 올리면 이름이 보인다)
+function IconAction({ label, danger = false, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={styles.icon_action} data-danger={danger || undefined} title={label} aria-label={label} onClick={onClick}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {children}
+      </svg>
+    </button>
+  );
+}
 
 export function CoaArchive({
   originals,
@@ -107,159 +138,151 @@ export function CoaArchive({
           {filtered && <button type="button" className={styles.button} onClick={() => on_filter(empty_filter)}>필터 초기화</button>}
         </div>
       ) : (
-        <ul className={styles.archive_list}>
+        // 업무용 표: 열 제목 한 줄 + 원본 한 줄씩. 번역본은 원본 아래로 펼친다
+        <div className={styles.tb} role="table" aria-label="CoA 보관함 목록">
+          <div className={`${styles.tb_row} ${styles.tb_head}`} role="row">
+            <span role="columnheader" aria-label="고정" />
+            <span role="columnheader">성적서</span>
+            <span role="columnheader">제품</span>
+            <span role="columnheader">원본 언어</span>
+            <span role="columnheader">등록일</span>
+            <span role="columnheader">번역본</span>
+            <span role="columnheader" className={styles.tb_right}>작업</span>
+          </div>
           {list.map((original) => {
             const items = by_original(original.id);
+            const open = expanded.has(original.id);
             return (
-              <li key={original.id} className={styles.archive_item} data-current={original.id === current_id || undefined}>
-                <div className={styles.archive_main}>
-                  <div style={{ minWidth: 0 }}>
-                    <div className={styles.archive_title}>
-                      <button type="button" className={styles.pin} aria-pressed={original.pinned} title={original.pinned ? "고정 해제" : "맨 위에 고정"} aria-label={original.pinned ? "고정 해제" : "맨 위에 고정"} onClick={() => on_pin(original)}>
-                        ★
-                      </button>{" "}
+              <div key={original.id} className={styles.tb_group} data-current={original.id === current_id || undefined} data-open={open || undefined}>
+                <div className={styles.tb_row} role="row">
+                  <span role="cell">
+                    <button type="button" className={styles.tb_pin} aria-pressed={original.pinned} title={original.pinned ? "고정 해제" : "맨 위에 고정"} aria-label={original.pinned ? "고정 해제" : "맨 위에 고정"} onClick={() => on_pin(original)}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill={original.pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
+                      </svg>
+                    </button>
+                  </span>
+                  <span role="cell" className={styles.tb_name} title={`${original.file_name} (${format_bytes(original.size)})${original.lot ? ` · LOT ${original.lot}` : ""}`}>
+                    <strong>
                       {original.title}
-                    </div>
-                    {/* 제품·원본 언어는 눈에 띄게, 등록 시각은 작게. 파일 이름·크기·LOT는 마우스를 올리면 보인다 (검색은 그대로 됨) */}
-                    <div className={styles.archive_meta} title={`${original.file_name} (${format_bytes(original.size)})${original.lot ? ` · LOT ${original.lot}` : ""}`}>
-                      <span className={styles.meta_tag}>{original.product_name}</span>
-                      <span className={styles.meta_tag} data-tone="lang">원본 {language_label(original.source_lang)}</span>
-                      <span className={styles.meta_time}>
-                        등록 {format_time(original.created_at)}
-                        {original.created_by && ` · ${original.created_by}`}
-                      </span>
-                      {/* 비고: 같은 줄 오른쪽 빈 공간에 작게 (길면 … , 마우스를 올리면 전체) */}
-                      {original.note && (
-                        <span className={styles.archive_note} title={original.note}>
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M4 20h4L19 9l-4-4L4 16z" />
-                            <path d="m13.5 6.5 4 4" />
-                          </svg>
-                          <span>{original.note}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className={styles.archive_side}>
-                    {/* [원본 열기]만 글자 버튼, 나머지는 아이콘 (마우스를 올리면 이름이 보인다) */}
-                    <div className={styles.archive_actions} style={{ gap: ".125rem" }}>
-                      <button type="button" className={styles.open_pill} onClick={() => on_open(original.id)}>원본 열기</button>
-                      <button type="button" className={styles.icon_action} title="원본 다운로드" aria-label="원본 다운로드" onClick={() => download_original(original)}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
-                        </svg>
-                      </button>
-                      <button type="button" className={styles.icon_action} title="편집 (성적서 이름·비고)" aria-label="편집" onClick={() => set_editing(original)}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M4 20h4L19 9l-4-4L4 16z" />
-                          <path d="m13.5 6.5 4 4" />
-                        </svg>
-                      </button>
-                      <button type="button" className={styles.icon_action} data-danger="" title="원본 삭제 (번역본 포함)" aria-label="원본 삭제" onClick={() => on_delete_original(original)}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                        </svg>
-                      </button>
-                    </div>
-                    {/* 번역본 개수: 누르면 아래에 번역본 목록이 펼쳐진다 (처음에는 접혀 있음) */}
+                      {original.id === current_id && <em className={styles.tb_current}>작업 중</em>}
+                    </strong>
+                    {original.note && (
+                      <small className={styles.tb_note} title={original.note}>
+                        <NoteIcon />
+                        {original.note}
+                      </small>
+                    )}
+                  </span>
+                  <span role="cell" className={styles.tb_text} title={original.product_name}>{original.product_name}</span>
+                  <span role="cell">
+                    <span className={styles.tb_lang}>{language_label(original.source_lang)}</span>
+                  </span>
+                  <span role="cell" className={styles.tb_date} title={format_time(original.created_at)}>{short_time(original.created_at)}</span>
+                  <span role="cell">
                     {items.length > 0 ? (
-                      <button
-                        type="button"
-                        className={styles.count_badge}
-                        aria-expanded={expanded.has(original.id)}
-                        onClick={() => toggle(original.id)}
-                        title={expanded.has(original.id) ? "번역본 접기" : "번역본 펼치기"}
-                      >
-                        번역본 {items.length}
+                      <button type="button" className={styles.tb_count} aria-expanded={open} onClick={() => toggle(original.id)} title={open ? "번역본 접기" : "번역본 펼치기"}>
+                        {items.length}건
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="m6 9 6 6 6-6" />
                         </svg>
                       </button>
                     ) : (
-                      <span className={styles.count_badge} data-empty="">번역본 없음</span>
+                      <span className={styles.tb_none}>없음</span>
                     )}
-                  </div>
+                  </span>
+                  <span role="cell" className={styles.tb_actions}>
+                    <button type="button" className={styles.tb_open} onClick={() => on_open(original.id)}>원본 열기</button>
+                    <IconAction label="원본 다운로드" onClick={() => download_original(original)}>
+                      <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+                    </IconAction>
+                    <IconAction label="편집 (성적서 이름·비고)" onClick={() => set_editing(original)}>
+                      <path d="M4 20h4L19 9l-4-4L4 16z" />
+                      <path d="m13.5 6.5 4 4" />
+                    </IconAction>
+                    <IconAction label="원본 삭제 (번역본 포함)" danger onClick={() => on_delete_original(original)}>
+                      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                    </IconAction>
+                  </span>
                 </div>
-                {items.length > 0 && expanded.has(original.id) ? (
-                  <ul className={styles.translation_list}>
-                    {items.map((translation) => (
-                      <li key={translation.id} className={styles.translation_row}>
-                        <span className={styles.translation_name}>
+
+                {open &&
+                  items.map((translation) => (
+                    <div key={translation.id} className={`${styles.tb_row} ${styles.tb_sub}`} role="row">
+                      <span role="cell" />
+                      <span role="cell" className={styles.tb_name}>
+                        <strong className={styles.tb_sub_name}>
+                          <span className={styles.tb_branch} aria-hidden="true">└</span>
                           {language_label(translation.target_lang)} 번역본
-                          {translation.label && ` · ${translation.label}`}
-                          <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
-                          <span className={styles.field_note}>사용 국가 {country_label(translation.country)} · 수정 {format_time(translation.updated_at)}</span>
-                          {translation.note && (
-                            <span className={styles.archive_note} title={translation.note}>
-                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M4 20h4L19 9l-4-4L4 16z" />
-                                <path d="m13.5 6.5 4 4" />
-                              </svg>
-                              <span>{translation.note}</span>
+                          {translation.label && <span className={styles.tb_label}> · {translation.label}</span>}
+                        </strong>
+                        {translation.note && (
+                          <small className={styles.tb_note} title={translation.note}>
+                            <NoteIcon />
+                            {translation.note}
+                          </small>
+                        )}
+                      </span>
+                      <span role="cell" className={styles.tb_text}>사용 국가 {country_label(translation.country)}</span>
+                      <span role="cell">
+                        <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
+                      </span>
+                      <span role="cell" className={styles.tb_date} title={`수정 ${format_time(translation.updated_at)}`}>{short_time(translation.updated_at)}</span>
+                      <span role="cell" />
+                      <span role="cell" className={styles.tb_actions}>
+                        <button type="button" className={styles.tb_open} onClick={() => on_open(original.id, translation.target_lang)}>열기</button>
+                        <span className={styles.menu_wrap} data-download-menu="">
+                          <button
+                            type="button"
+                            className={styles.icon_action}
+                            title="다운로드 (Word·PDF)"
+                            aria-label="번역본 다운로드"
+                            aria-expanded={download_menu === translation.id}
+                            onClick={() => set_download_menu((current) => (current === translation.id ? null : translation.id))}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+                            </svg>
+                          </button>
+                          {download_menu === translation.id && (
+                            <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  set_download_menu(null);
+                                  open_print(export_data(original, translation));
+                                }}
+                              >
+                                PDF 내보내기
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  set_download_menu(null);
+                                  download_docx(export_data(original, translation));
+                                }}
+                              >
+                                Word(.docx) 내보내기
+                              </button>
                             </span>
                           )}
                         </span>
-                        {/* 원본 줄과 같은 모양: [열기] 알약 + 다운로드(Word·PDF 고르기)·편집·삭제 아이콘 */}
-                        <span className={styles.archive_actions} style={{ gap: ".125rem" }}>
-                          <button type="button" className={styles.open_pill} onClick={() => on_open(original.id, translation.target_lang)}>열기</button>
-                          <span className={styles.menu_wrap} data-download-menu="">
-                            <button
-                              type="button"
-                              className={styles.icon_action}
-                              title="다운로드 (Word·PDF)"
-                              aria-label="번역본 다운로드"
-                              aria-expanded={download_menu === translation.id}
-                              onClick={() => set_download_menu((current) => (current === translation.id ? null : translation.id))}
-                            >
-                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
-                              </svg>
-                            </button>
-                            {download_menu === translation.id && (
-                              <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    set_download_menu(null);
-                                    open_print(export_data(original, translation));
-                                  }}
-                                >
-                                  PDF 내보내기
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    set_download_menu(null);
-                                    download_docx(export_data(original, translation));
-                                  }}
-                                >
-                                  Word(.docx) 내보내기
-                                </button>
-                              </span>
-                            )}
-                          </span>
-                          <button type="button" className={styles.icon_action} title="편집 (번역본 이름·비고)" aria-label="번역본 편집" onClick={() => set_editing_translation({ original, translation })}>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d="M4 20h4L19 9l-4-4L4 16z" />
-                              <path d="m13.5 6.5 4 4" />
-                            </svg>
-                          </button>
-                          <button type="button" className={styles.icon_action} data-danger="" title="번역본 삭제" aria-label="번역본 삭제" onClick={() => on_delete_translation(translation)}>
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                            </svg>
-                          </button>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
+                        <IconAction label="편집 (번역본 이름·비고)" onClick={() => set_editing_translation({ original, translation })}>
+                          <path d="M4 20h4L19 9l-4-4L4 16z" />
+                          <path d="m13.5 6.5 4 4" />
+                        </IconAction>
+                        <IconAction label="번역본 삭제" danger onClick={() => on_delete_translation(translation)}>
+                          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                        </IconAction>
+                      </span>
+                    </div>
+                  ))}
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
       {editing && <EditOriginal original={editing} on_close={() => set_editing(null)} on_save={on_edit_original} />}
       {editing_translation && <EditTranslation {...editing_translation} on_close={() => set_editing_translation(null)} on_save={on_edit_translation} />}

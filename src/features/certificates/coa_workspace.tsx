@@ -7,8 +7,8 @@
 // AI 결과는 검수 전 초안이다. 검수 완료는 회사 담당자의 번역 확인이며 규제 적합성·공식 승인이 아니다.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount } from "../login_management/account_session";
-import { blocks_from_text, find_lot, has_any_target, summarize_checks, verify_blocks, type DocBlock } from "./coa_document";
-import { CoaArchive, empty_filter, read_label, type ArchiveFilter } from "./coa_archive";
+import { blocks_from_text, check_against_source, find_lot, has_any_target, summarize_checks, verify_blocks, type DocBlock } from "./coa_document";
+import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { download_docx, export_data, open_print } from "./coa_export";
 import { ai_readable_mimes, original_accept } from "./coa_files";
@@ -101,6 +101,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   const original = originals.find((item) => item.id === current_id) ?? null;
 
+  // 상단 수출국은 새 번역 언어를 추천할 때만 쓴다. 바뀌어도 열려 있는 성적서·번역문을 다시 불러오지 않는다 (미저장 번역 보호)
+  const top_country_ref = useRef(top_country);
+  useEffect(() => {
+    top_country_ref.current = top_country;
+  }, [top_country]);
+
+  // 지금 화면에 열린 성적서·번역 언어 (AI 번역이 끝났을 때 결과를 어디에 넣을지 판단)
+  const view_ref = useRef({ id: current_id, lang: target_lang });
+  useEffect(() => {
+    view_ref.current = { id: current_id, lang: target_lang };
+  }, [current_id, target_lang]);
+
   const refresh = useCallback(async () => {
     try {
       const [next_originals, next_translations] = await Promise.all([list_originals(), list_translations()]);
@@ -117,14 +129,15 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const load = useCallback(
     (item: CoaOriginal, lang: string | undefined, all: CoaTranslation[]) => {
       const mine = all.filter((translation) => translation.original_id === item.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-      const wanted = lang ?? mine[0]?.target_lang ?? default_target(item.source_lang, top_country);
+      const country = top_country_ref.current;
+      const wanted = lang ?? mine[0]?.target_lang ?? default_target(item.source_lang, country);
       // 원본과 같은 언어는 저장된 번역본이 있을 때만 연다
-      const chosen = wanted === item.source_lang && !mine.some((translation) => translation.target_lang === wanted) ? default_target(item.source_lang, top_country) : wanted;
+      const chosen = wanted === item.source_lang && !mine.some((translation) => translation.target_lang === wanted) ? default_target(item.source_lang, country) : wanted;
       const record = mine.find((translation) => translation.target_lang === chosen) ?? null;
       set_current_id(item.id);
       set_target_lang(chosen);
       set_saved(record);
-      set_work(record ? { blocks: record.blocks, country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, top_country), label: "", ai_model: null });
+      set_work(record ? { blocks: record.blocks, country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
       set_dirty(false);
       set_message(null);
       try {
@@ -133,7 +146,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
         // 마지막 작업 기억은 실패해도 괜찮다
       }
     },
-    [top_country],
+    [],
   );
 
   // 처음: 보관함 불러오고, 마지막에 작업한 CoA(없으면 최근 등록)를 연다
@@ -218,10 +231,40 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     return body;
   }
 
+  /** 화면이 바뀐 뒤 끝난 AI 번역: 요청한 성적서·언어의 번역본에만 '임시 저장'으로 넣는다 (지금 화면은 건드리지 않음) */
+  async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }) {
+    const all = await list_translations();
+    const existing = all.find((translation) => translation.original_id === job.original.id && translation.target_lang === job.lang) ?? null;
+    const now = new Date().toISOString();
+    const entry = { at: now, by: author, action: "AI 번역 (다른 화면으로 이동한 뒤 완료) → 임시 저장" };
+    const record: CoaTranslation = existing
+      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, updated_at: now, updated_by: author, history: [...existing.history, entry].slice(-50) }
+      : {
+          id: new_id(),
+          original_id: job.original.id,
+          target_lang: job.lang,
+          country: suggested_country(job.lang, top_country_ref.current),
+          label: "",
+          blocks: body.blocks,
+          status: "draft",
+          ai_model: body.model,
+          created_at: now,
+          created_by: author,
+          updated_at: now,
+          updated_by: author,
+          approved_at: null,
+          approved_by: null,
+          history: [entry],
+        };
+    await save_translation(record);
+    set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역이 끝나 그 번역본에 임시 저장했습니다. 지금 화면에는 넣지 않았습니다. 보관함에서 열어 확인해 주세요.` });
+  }
+
   async function run_ai_translate() {
     if (!original || busy) return;
     if (!ai?.enabled) return set_message({ kind: "error", text: ai?.reason ?? "AI를 사용할 수 없습니다." });
-    const use_file = !original.source_text;
+    // 글자를 못 읽었거나 일부 쪽(스캔 결과표 등)을 못 읽었으면 원본 파일을 AI가 직접 읽는다
+    const use_file = !original.source_text || Boolean(original.missing_pages?.length);
     if (use_file && !ai_readable_mimes.includes(original.mime)) return set_message({ kind: "error", text: "이 문서는 글자를 읽지 못해 번역할 수 없습니다. 원문을 직접 입력해 주세요." });
     if (has_any_target(work.blocks)) {
       const ok = await ask({
@@ -232,6 +275,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       });
       if (!ok) return;
     }
+    // 번역을 요청한 성적서·언어 (도중에 다른 성적서를 열거나 언어를 바꿔도 결과는 여기에만 저장한다)
+    const job = { original, lang: target_lang };
     set_busy("AI가 원본 양식대로 번역하는 중… (30초~2분)");
     set_cancelable(true);
     set_message(null);
@@ -239,13 +284,17 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       const form = new FormData();
       form.append("action", "translate");
       form.append("source", original.source_lang);
-      form.append("target", target_lang);
+      form.append("target", job.lang);
       if (use_file) form.append("file", new File([original.file], original.file_name, { type: original.mime }));
       else form.append("text", original.source_text ?? "");
       const body = (await post_ai(form)) as { blocks: DocBlock[]; model: string };
-      set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
-      set_dirty(true);
-      set_message({ kind: "ok", text: "AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)" });
+      if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
+        set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
+        set_dirty(true);
+        set_message({ kind: "ok", text: "AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)" });
+      } else {
+        await store_finished_translation(job, body);
+      }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError") set_message({ kind: "ok", text: "AI 번역을 취소했습니다. 기존 번역문은 그대로입니다." });
       else set_message({ kind: "error", text: `AI 번역 실패: ${failure instanceof Error ? failure.message : "다시 시도해 주세요."} 기존 번역문은 그대로입니다.` });
@@ -338,12 +387,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   async function approve() {
     const summary = summarize_checks(verify_blocks(work.blocks));
+    const source = original ? check_against_source(original.source_text, work.blocks, Boolean(original.missing_pages?.length)) : null;
     const ok = await ask({
       title: "검수 완료 저장",
       message: (
         <>
           <p>현재 번역본을 &lsquo;검수 완료&rsquo; 상태로 저장합니다.</p>
           {/* 자동 대조에서 남은 항목이 있을 때만 알려 준다 */}
+          {source && source.count > 0 && (
+            <p className={styles.alert} style={{ marginTop: ".5rem" }}>
+              업로드한 원문과 다른 값 {source.count}개 (원문에만 {source.missing.reduce((sum, item) => sum + item.values.length, 0)}개 · 번역문에만 {source.extra.reduce((sum, item) => sum + item.values.length, 0)}개)
+            </p>
+          )}
           {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0) && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
               아직 남은 항목: {summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건 ` : ""}
@@ -529,6 +584,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </span>
                 <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
+                  {original.missing_pages?.length ? <span style={{ color: "#b45309", fontWeight: 700 }}> · {original.missing_pages.join(", ")}쪽 글자 못 읽음</span> : null}
                 </span>
               </div>
             </div>
@@ -624,7 +680,6 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               mime={original.mime}
               source_text={original.source_text}
               title={original.file_name}
-              read_label={read_label(original)}
               actions={
                 <div className={styles.top_actions}>
                   <button type="button" className={styles.button} onClick={() => set_manual("")}>원문 직접 입력</button>
@@ -634,6 +689,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <TranslationPane
               key={`${original.id}:${target_lang}`}
               blocks={work.blocks}
+              source_text={original.source_text}
+              missing_pages={original.missing_pages}
               on_change={(blocks) => {
                 set_work((current) => ({ ...current, blocks }));
                 set_dirty(true);

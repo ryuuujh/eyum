@@ -20,6 +20,8 @@ export type CoaOriginal = {
   size: number;
   /** PDF 쪽수 (읽어 낸 경우만) */
   pages?: number | null;
+  /** 글자층이 없어 읽지 못한 PDF 쪽 (글자 표지 + 스캔 결과표 등). 있으면 AI 번역 때 원본 파일을 함께 읽는다 */
+  missing_pages?: number[];
   file: Blob;
   /** 같은 파일 중복 등록을 막는 내용 지문 (SHA-256) */
   file_hash: string;

@@ -77,7 +77,9 @@ export function has_any_target(blocks: DocBlock[]) {
 
 // ---------------- 숫자·단위·기호·LOT 대조 (검수 보조) ----------------
 
-const number_re = /\d+(?:[.,]\d+)*/g;
+// 숫자: 앞에 글자·숫자가 붙지 않은 마이너스(-18, −18)는 숫자에 포함한다 (-18°C ≠ 18°C).
+// 2026-11-12 같은 날짜의 '-'는 앞에 숫자가 있어 빼기로 보지 않는다.
+const number_re = /(?:(?<![\p{L}\p{N}])[-−])?\d+(?:[.,]\d+)*/gu;
 const comparator_re = /≤|≥|<=|>=|≦|≧|<|>|±|＜|＞/g;
 const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 단위는 홀로 쓰인 것만 (앞뒤에 다른 글자가 붙으면 낱말의 일부: écologique의 log, mppm 등은 단위가 아님)
@@ -102,7 +104,7 @@ function protected_tokens(text: string): Record<TokenKind, string[]> {
   const codes = (plain.match(code_re) ?? []).filter(is_code);
   const without_codes = codes.reduce((text, code) => text.replace(code, " "), without_units);
   return {
-    number: without_codes.match(number_re) ?? [],
+    number: (without_codes.match(number_re) ?? []).map((value) => value.replace("−", "-")),
     comparator: (plain.match(comparator_re) ?? []).map(normalize_comparator),
     detection: (plain.match(detection_re) ?? []).map((value) => value.toUpperCase().replace(/^N\.D$/, "N.D.")),
     unit: units,
@@ -156,6 +158,47 @@ export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: 
 };
 
 export const cell_key = (block_id: string, row: number, cell: number) => `${block_id}:${row}:${cell}`;
+
+export const token_kind_label = kind_label;
+export type SourceDiff = { kind: TokenKind; values: string[] }[];
+
+/**
+ * 업로드한 원문 기준 대조 (AI가 돌려준 원문이 아니라, 등록할 때 원본 파일에서 읽어 낸 글자 기준).
+ * - missing: 원문에 있는데 번역본 전체에 없는 값 (값이 바뀌었거나 시험 항목이 빠진 경우)
+ * - extra: 번역본에만 있는 값 (값이 바뀌었거나 원문에 없는 값이 생긴 경우)
+ * - ai_source: AI가 돌려준 원문 칸이 업로드 원문과 다른 값
+ * partial: 원본 일부 쪽을 글자로 읽지 못했으면(스캔 쪽) 번역본에만 있는 값은 그 쪽에서 왔을 수 있어 보지 않는다
+ */
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceDiff; extra: SourceDiff; ai_source: SourceDiff; count: number };
+
+function joined(blocks: DocBlock[], side: "source" | "target") {
+  return blocks
+    .flatMap((block) => (block.kind === "table" ? block.rows.flatMap((row) => row.cells.map((cell) => cell[side])) : block.kind === "signature" ? [] : [block[side]]))
+    .join("\n");
+}
+
+export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false): SourceCheck {
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], count: 0 };
+  if (!source_text?.trim() || !has_any_target(blocks)) return empty;
+  const original = protected_tokens(source_text);
+  const target = protected_tokens(joined(blocks, "target"));
+  const ai_source = protected_tokens(joined(blocks, "source"));
+  const missing: SourceDiff = [];
+  const extra: SourceDiff = [];
+  const changed: SourceDiff = [];
+  for (const kind of Object.keys(kind_label) as TokenKind[]) {
+    const diff = multiset_diff(original[kind], target[kind]);
+    if (diff.missing.length) missing.push({ kind, values: diff.missing });
+    if (!partial && diff.extra.length) extra.push({ kind, values: diff.extra });
+    if (!partial) {
+      const ai = multiset_diff(original[kind], ai_source[kind]);
+      const values = [...ai.missing, ...ai.extra];
+      if (values.length) changed.push({ kind, values });
+    }
+  }
+  const count = [...missing, ...extra].reduce((sum, item) => sum + item.values.length, 0);
+  return { available: true, partial, missing, extra, ai_source: changed, count };
+}
 
 /** 블록(표는 칸)별 대조 결과. 키: "b3" 또는 "b4:2:1" */
 export function verify_blocks(blocks: DocBlock[]) {

@@ -5,13 +5,15 @@ import "server-only";
 // - Word·Excel: ZIP 안의 XML에서 문단·표·셀을 순서대로
 // - TXT·CSV: 글자 그대로 (CSV는 칸을 탭으로)
 // 스캔 PDF·사진처럼 글자층이 없으면 추측하지 않고 'ocr_required'로 알린다.
+// PDF 일부 쪽만 글자층이 없으면(글자 표지 + 스캔 결과표 등) 그 쪽 번호를 missing_pages로 알린다.
+// Excel은 셀 값에 셀 서식(퍼센트·앞자리 0·소수 자릿수·날짜)을 입혀 화면에 보이는 그대로 읽는다 (5.0%, 0012).
 import { extractTextItems } from "unpdf";
 import { clean_text } from "./coa_document";
 import { docx_mime, xlsx_mime } from "./coa_files";
 import { read_zip, read_zip_text } from "./coa_zip";
 
 export type ExtractMethod = "pdf_text" | "office_text" | "plain_text";
-export type ExtractResult = { status: "extracted" | "ocr_required" | "failed"; method: ExtractMethod | null; text: string | null; note: string; pages?: number };
+export type ExtractResult = { status: "extracted" | "ocr_required" | "failed"; method: ExtractMethod | null; text: string | null; note: string; pages?: number; missing_pages?: number[] };
 
 async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   let result: Awaited<ReturnType<typeof extractTextItems>>;
@@ -21,8 +23,11 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
     return { status: "failed", method: null, text: null, note: `PDF를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}` };
   }
   const page_texts: string[] = [];
-  for (const items of result.items) {
+  const missing_pages: number[] = [];
+  for (const [index, items] of result.items.entries()) {
     const visible = items.filter((item) => item.str.trim().length > 0);
+    // 글자가 거의 없는 쪽 = 스캔(이미지)만 있는 쪽으로 보고 알린다
+    if (visible.map((item) => item.str).join("").replace(/\s/g, "").length < 5) missing_pages.push(index + 1);
     const lines: { y: number; items: typeof visible }[] = [];
     for (const item of [...visible].sort((a, b) => b.y - a.y || a.x - b.x)) {
       const tolerance = Math.max(2, item.fontSize * 0.4);
@@ -50,6 +55,16 @@ async function extract_pdf(bytes: Uint8Array): Promise<ExtractResult> {
   const text = page_texts.join("\n\n").trim();
   if (text.replace(/\s/g, "").length < 30) {
     return { status: "ocr_required", method: null, text: null, pages: result.totalPages, note: "글자층이 없는 스캔 PDF로 보입니다" };
+  }
+  if (missing_pages.length) {
+    return {
+      status: "extracted",
+      method: "pdf_text",
+      text,
+      pages: result.totalPages,
+      missing_pages,
+      note: `PDF ${result.totalPages}쪽 중 ${missing_pages.join(", ")}쪽은 글자층이 없어 읽지 못했습니다(스캔으로 보임). AI 번역 때 원본 파일을 함께 읽습니다.`,
+    };
   }
   return { status: "extracted", method: "pdf_text", text, pages: result.totalPages, note: `PDF 글자층에서 ${result.totalPages}쪽을 읽었습니다.` };
 }
@@ -97,8 +112,125 @@ const column_index = (ref: string) => {
   return n - 1;
 };
 
+// ---------- Excel 셀 서식 (화면에 보이는 그대로 읽기) ----------
+const builtin_formats: Record<number, string> = {
+  0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "General", 13: "General",
+  14: "yyyy-mm-dd", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "yyyy-mm-dd h:mm",
+  37: "#,##0 ;(#,##0)", 38: "#,##0 ;(#,##0)", 39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;(#,##0.00)", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss.0", 48: "##0.0E+0", 49: "@",
+};
+
+/** styles.xml의 cellXfs 순서대로 서식 문자열 (셀의 s="번호"가 이 순서를 가리킨다) */
+async function xlsx_formats(entries: NonNullable<ReturnType<typeof read_zip>>) {
+  const xml = await read_zip_text(entries, "xl/styles.xml");
+  if (!xml) return [] as (string | null)[];
+  const custom = new Map<number, string>();
+  for (const match of xml.matchAll(/<numFmt\s([^>]*?)\/?>/g)) {
+    const id = /numFmtId="(\d+)"/.exec(match[1]);
+    const code = /formatCode="([^"]*)"/.exec(match[1]);
+    if (id && code) custom.set(Number(id[1]), decode_xml(code[1]));
+  }
+  const xfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? "";
+  return [...xfs.matchAll(/<xf\s([^>]*?)\/?>/g)].map((match) => {
+    const id = Number(/numFmtId="(\d+)"/.exec(match[1])?.[1] ?? 0);
+    return custom.get(id) ?? builtin_formats[id] ?? null;
+  });
+}
+
+/** 서식 없음(General): 엑셀처럼 유효숫자 15자리로 (0.050000000000000003 → 0.05) */
+function excel_general(raw: string) {
+  const value = Number(raw);
+  if (!raw.trim() || !Number.isFinite(value)) return raw;
+  return String(Number(value.toPrecision(15)));
+}
+
+const month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** 날짜 일련번호 → 서식의 y·m·d·h·s 모양대로 */
+function excel_date(serial: number, format: string) {
+  const date = new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86_400_000));
+  const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+  const has_time = /h/i.test(format);
+  let out = "";
+  const tokens = format.match(/yyyy|yy|mmmm|mmm|mm|m|dd|d|hh|h|ss|s|AM\/PM|[^ymdhsA]+|./gi) ?? [];
+  tokens.forEach((token, index) => {
+    const lower = token.toLowerCase();
+    // m·mm는 시(h) 바로 뒤나 초(s) 바로 앞이면 '분'
+    const near_time = /h/i.test(tokens[index - 1] ?? "") || /h/i.test(tokens[index - 2] ?? "") || /^s/i.test(tokens[index + 1] ?? "") || /^s/i.test(tokens[index + 2] ?? "");
+    if (lower === "yyyy") out += date.getUTCFullYear();
+    else if (lower === "yy") out += pad(date.getUTCFullYear() % 100);
+    else if (lower === "mmmm" || lower === "mmm") out += month_names[date.getUTCMonth()];
+    else if (lower === "mm" || lower === "m") out += has_time && near_time ? pad(date.getUTCMinutes()) : lower === "mm" ? pad(date.getUTCMonth() + 1) : date.getUTCMonth() + 1;
+    else if (lower === "dd") out += pad(date.getUTCDate());
+    else if (lower === "d") out += date.getUTCDate();
+    else if (lower === "hh" || lower === "h") out += lower === "hh" ? pad(date.getUTCHours()) : date.getUTCHours();
+    else if (lower === "ss" || lower === "s") out += pad(date.getUTCSeconds());
+    else if (lower === "am/pm") out += date.getUTCHours() < 12 ? "AM" : "PM";
+    else out += token;
+  });
+  return out;
+}
+
+/** 숫자 셀 값 + 서식 문자열 → 화면에 보이는 글자 (5.0%, 0012, 1,234.50, 0.20 mg/kg 등) */
+function excel_format(raw: string, code: string | null) {
+  const value = Number(raw);
+  if (!code || !raw.trim() || !Number.isFinite(value)) return excel_general(raw);
+  const sections = code.split(";");
+  let format = sections[0];
+  let number = value;
+  let sign = "";
+  if (value < 0) {
+    if (sections[1]) {
+      format = sections[1];
+      number = -value;
+    } else {
+      number = -value;
+      sign = "-";
+    }
+  }
+  const bare = format.replace(/"[^"]*"/g, "").replace(/\\./g, "").replace(/\[[^\]]*\]/g, "");
+  if (/^\s*(general|@)\s*$/i.test(bare)) return excel_general(raw);
+  if (/[ymdhs]/i.test(bare) && !/[0#?]/.test(bare.replace(/[ymdhs]/gi, ""))) return excel_date(value, bare.trim());
+  if (/E[+-]/i.test(bare)) return excel_general(raw);
+  if (bare.includes("%")) number *= 100;
+  const placeholder = /[0#?][0#?,]*(?:\.[0#?]*)?|\.[0#?]+/.exec(bare)?.[0];
+  if (!placeholder) return excel_general(raw);
+  const [int_part, dec_part = ""] = placeholder.split(".");
+  const decimals = (dec_part.match(/[0#?]/g) ?? []).length;
+  const min_decimals = (dec_part.match(/0/g) ?? []).length;
+  let text = Number(number.toPrecision(15)).toFixed(decimals);
+  if (decimals > min_decimals) text = text.replace(new RegExp(`0{0,${decimals - min_decimals}}$`), "").replace(/\.$/, "");
+  const [int_raw, dec_text] = text.split(".");
+  let int_text = int_raw;
+  int_text = int_text.padStart((int_part.match(/0/g) ?? []).length, "0");
+  if (int_part.includes(",")) int_text = int_text.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const number_text = sign + (dec_text ? `${int_text}.${dec_text}` : int_text);
+  // 서식의 글자(따옴표 안 단위, 괄호, %)는 그대로, 숫자 자리에는 만든 숫자를 한 번만 넣는다
+  let out = "";
+  let placed = false;
+  for (let i = 0; i < format.length; i += 1) {
+    const char = format[i];
+    if (char === '"') {
+      const end = format.indexOf('"', i + 1);
+      out += format.slice(i + 1, end === -1 ? undefined : end);
+      i = end === -1 ? format.length : end;
+    } else if (char === "\\") {
+      out += format[i + 1] ?? "";
+      i += 1;
+    } else if (char === "_" || char === "*") {
+      i += 1;
+    } else if (char === "[") {
+      i = Math.max(i, format.indexOf("]", i));
+    } else if (/[0#?,.]/.test(char)) {
+      if (!placed) out += number_text;
+      placed = true;
+    } else out += char;
+  }
+  return (placed ? out : number_text).trim();
+}
+
 async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   if (!entries.has("xl/workbook.xml")) return null;
+  const formats = await xlsx_formats(entries);
   const shared: string[] = [];
   const strings = await read_zip_text(entries, "xl/sharedStrings.xml");
   if (strings) for (const si of strings.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push([...si[1].matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join(""));
@@ -113,10 +245,14 @@ async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
         const inner = cell[2] ?? "";
         const ref = /r="([A-Z]+\d+)"/.exec(attrs)?.[1];
         const type = /t="(\w+)"/.exec(attrs)?.[1];
+        const style = Number(/\ss="(\d+)"/.exec(` ${attrs}`)?.[1] ?? -1);
+        const raw = decode_xml(/<v>([^<]*)<\/v>/.exec(inner)?.[1] ?? "");
         let value = "";
-        if (type === "s") value = shared[Number(/<v>([^<]*)<\/v>/.exec(inner)?.[1] ?? -1)] ?? "";
+        if (type === "s") value = shared[Number(raw || -1)] ?? "";
         else if (type === "inlineStr") value = [...inner.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join("");
-        else value = decode_xml(/<v>([^<]*)<\/v>/.exec(inner)?.[1] ?? "");
+        else if (type === "str" || type === "e") value = raw;
+        else if (type === "b") value = raw === "1" ? "TRUE" : "FALSE";
+        else value = excel_format(raw, formats[style] ?? null);
         cells[ref ? column_index(ref) : cells.length] = value.replace(/\s+/g, " ").trim();
       }
       const filled = Array.from(cells, (value) => value ?? "");

@@ -1,6 +1,6 @@
 // CoA 전용: 원본 파일에서 글자 읽기 (외부 서비스 사용 안 함)
 // POST /certificates/api/extract  (multipart: file)
-// → { status: extracted | ocr_required | failed, method, text, note, pages }
+// → { status: extracted | ocr_required | failed, method, text, note, pages, missing_pages(글자를 못 읽은 PDF 쪽) }
 import { NextResponse } from "next/server";
 import { check_file, mime_for } from "../../../../features/certificates/coa_files";
 import { extract_original } from "../../../../features/certificates/coa_extract_server";

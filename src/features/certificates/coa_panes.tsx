@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, issue_help, summarize_checks, verify_blocks, type DocBlock, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type SourceDiff, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -186,7 +186,6 @@ export function OriginalPane({
   mime,
   source_text,
   title,
-  read_label,
   actions,
 }: {
   file: Blob | null;
@@ -194,11 +193,9 @@ export function OriginalPane({
   mime: string;
   source_text: string | null;
   title: string;
-  read_label: string;
   actions?: ReactNode;
 }) {
   const zoom = useZoom();
-  const [view, set_view] = useState<"file" | "text">("file");
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   // 미리보기 주소 해제는 잠깐 미룬다. 개발 모드처럼 효과가 정리 후 곧바로 다시 실행되면 해제를 취소해,
   // 칸 크기를 잰 뒤 늦게 열리는 PDF 미리보기가 이미 해제된 주소를 받지 않게 한다.
@@ -219,7 +216,8 @@ export function OriginalPane({
   const is_pdf = mime === "application/pdf";
   const is_image = is_image_mime(mime);
   const has_file_view = is_pdf || is_image;
-  const showing = has_file_view && view === "file" ? "file" : "text";
+  // PDF·이미지는 원본 파일 그대로, 그 밖(Word·Excel·TXT)은 읽어 낸 글자로 보여 준다 (보기 방식 선택 칸 없음)
+  const showing = has_file_view ? "file" : "text";
 
   return (
     <Pane
@@ -234,14 +232,6 @@ export function OriginalPane({
           </span>
           <span title={title}>원본</span>
         </>
-      }
-      extra={
-        has_file_view && source_text ? (
-          <select className={styles.select} style={{ width: "auto", minHeight: "1.75rem", fontSize: ".75rem" }} value={view} onChange={(event) => set_view(event.target.value as "file" | "text")} aria-label="원본 보기 방식">
-            <option value="file">원본 파일</option>
-            <option value="text">읽어 낸 글자 ({read_label})</option>
-          </select>
-        ) : null
       }
       tools={<ZoomTools zoom={zoom} />}
     >
@@ -330,14 +320,60 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
   return <textarea className={styles.edit_text} rows={1} value={value} aria-label={label} onChange={(event) => on_change(event.target.value)} spellCheck={false} />;
 }
 
+// 업로드한 원문 기준 대조 결과 한 줄 + 자세히 (원문에만 / 번역문에만 / AI가 읽은 원문과 다른 값)
+function SourceCheckLine({ source_text, blocks, missing_pages }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[] }) {
+  const [open, set_open] = useState(false);
+  const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length)), [source_text, blocks, missing_pages]);
+  const list = (items: SourceDiff) => items.map((item) => `${token_kind_label[item.kind]} ${item.values.join(", ")}`).join(" · ");
+  if (!check.available) {
+    return <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>;
+  }
+  const partial_note = missing_pages?.length ? ` (원본 ${missing_pages.join(", ")}쪽은 글자를 못 읽어 그 쪽 값은 대조에서 빠집니다)` : "";
+  if (!check.count && !check.ai_source.length) {
+    return <span className={styles.check_ok}>업로드 원문 기준 수치·단위·기호·LOT 일치{partial_note}</span>;
+  }
+  return (
+    <span className={styles.source_check}>
+      <button type="button" className={styles.issue_text} aria-expanded={open} onClick={() => set_open((value) => !value)}>
+        업로드 원문과 다른 값 {check.count}개{partial_note} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
+      </button>
+      {open && (
+        <span className={styles.source_detail}>
+          {check.missing.length > 0 && (
+            <span>
+              <b>원문에만 있음</b> (번역에서 바뀌었거나 빠짐): {list(check.missing)}
+            </span>
+          )}
+          {check.extra.length > 0 && (
+            <span>
+              <b>번역문에만 있음</b> (원문에 없는 값): {list(check.extra)}
+            </span>
+          )}
+          {check.ai_source.length > 0 && (
+            <span>
+              <b>AI가 읽은 원문이 업로드 원문과 다름</b>: {list(check.ai_source)}
+            </span>
+          )}
+          <span>원본을 보고 번역문의 값을 원문과 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function TranslationPane({
   blocks,
+  source_text,
+  missing_pages,
   on_change,
   header,
   bar,
   empty,
 }: {
   blocks: DocBlock[];
+  /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
+  source_text: string | null;
+  missing_pages?: number[];
   on_change: (blocks: DocBlock[]) => void;
   header: ReactNode;
   /** 머리줄 아래 작업 줄 (사용 국가 · 임시 저장 · 검수 완료 · 내보내기) */
@@ -390,9 +426,10 @@ export function TranslationPane({
         <>
           <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 2 }}>
             <span className={styles.check_bar}>
-              {summary.mismatch ? <span className={styles.check_bad}>원본 대조 필요 {summary.mismatch}건</span> : <span className={styles.check_ok}>수치·단위·기호·LOT 원문과 일치</span>}
+              {summary.mismatch ? <span className={styles.check_bad}>칸별 대조 필요 {summary.mismatch}건</span> : null}
               {summary.empty > 0 && <span className={styles.check_warn}>미번역 {summary.empty}건</span>}
               {summary.unclear > 0 && <span className={styles.check_warn}>원문 확인 필요 {summary.unclear}건</span>}
+              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} />
             </span>
             <span>숫자·단위·부등호·LOT가 원문과 다르면 빨갛게 표시됩니다. 경고를 누르면 고치는 방법이 나옵니다.</span>
           </div>
