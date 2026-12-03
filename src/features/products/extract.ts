@@ -250,7 +250,7 @@ export function safe_for_ai(v: string | null): string | null {
   return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
 }
 
-export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}) {
+export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
   const masks = check_masks(masks_in);
   const s = sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
@@ -260,6 +260,29 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
   const left = find_leftovers(s.text, { allowPercent: true });
   if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않았어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지우고 다시 보내 주세요.`], removed };
+  const current = d.product.name_ko;
+  const known = Boolean(current && current !== '새 제품');
+  const title = filename.replace(/^\d+[_ -]+/, '').replace(/\.[^.]+$/, '');
+  const flavor = (value: string) => value.match(/매운\s*맛|치즈\s*맛|순한\s*맛|오리지널/g)?.map((x) => x.replace(/\s/g, '')) ?? [];
+  const expected = flavor(current);
+  const title_flavors = flavor(title);
+  const reject = (reason: string) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[] });
+  if (known && expected.length && title_flavors.length && !title_flavors.some((x) => expected.includes(x))) {
+    return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+  }
+  const names = [...s.text.matchAll(/^[ \t]*(적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gm)];
+  const matches_component = (name: string) => d.components.some((c) =>
+    same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name));
+  if (known) {
+    const matches = (name: string) => same_product_name(name.trim(), current) || matches_component(name);
+    const explicit = names.filter((m) => /적용|완제품/.test(m[1]));
+    if (explicit.length && explicit.some((m) => !same_product_name(m[2].trim(), current))) {
+      return reject(`본문의 적용 제품이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+    }
+    if (names.length && !names.some((m) => matches(m[2]))) {
+      return reject(`본문의 제품명·품목명·시료명을 현재 제품(${current})이나 등록 구성품과 연결할 수 없어요.`);
+    }
+  }
   const catalog = catalog_for(d);
   let r: ExtractResult;
   // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
@@ -276,7 +299,17 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
-  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !same_product_name(n, d.product.name_ko) && !d.components.some((c) => same_product_name(n, c.component.name)));
+  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !same_product_name(n, d.product.name_ko) && !matches_component(n));
+  if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값을 적용할 수 없어요.`);
+  if (!fresh && filename && !names.length) {
+    const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const material = normalize(`${title} ${s.text}`);
+    const related = [current, ...d.components.map((c) => c.component.name)].some((name) => {
+      const candidate = normalize(name);
+      return candidate.length >= 2 && material.includes(candidate);
+    }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
+    if (!related) return reject('현재 제품이나 등록 구성품과의 관계를 확인할 수 없어 값을 적용할 수 없어요. 자료에 적힌 제품명이나 구성품명을 확인해 주세요.');
+  }
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   return { changes: to_changes(r, catalog, masks), warnings, removed, other_products: others };
 }

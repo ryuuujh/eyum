@@ -1,7 +1,7 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { SharedDbWriteBlocked, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
+import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
 import { persist, remove_product, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
@@ -11,9 +11,17 @@ import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
-export async function save_product(f: ProductForm): Promise<SaveResult> {
+export async function product_write_access(token?: string): Promise<string | null> {
+  try { await product_editor_db(token); return null; }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return e.message; throw e; }
+}
+
+export async function save_product(f: ProductForm, token?: string): Promise<SaveResult> {
   const errors = validate(f);
   if (errors.length) return { ok: false, errors };
+  let client: Awaited<ReturnType<typeof product_editor_db>>;
+  try { client = await product_editor_db(token); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
   const before = f.isNew ? null : await get_product_detail(f.code);
   if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
@@ -42,7 +50,7 @@ export async function save_product(f: ProductForm): Promise<SaveResult> {
   } : before;
   const r = to_rows(f, before, new Date(), prev_base);
 
-  try { await persist(r, f.id); } catch (e) {
+  try { await persist(r, f.id, client); } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
     throw e;
   }
@@ -90,11 +98,11 @@ export async function prepare_material(data: FormData) {
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
-export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}) {
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '') {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[], other_products: [] as string[] };
   try {
-    return { other_products: [] as string[], ...(await extract_from_text(clean, d, [], masks)) };
+    return { other_products: [] as string[], ...(await extract_from_text(clean, d, [], masks, filename)) };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] as string[], other_products: [] as string[] };
   }
@@ -118,28 +126,28 @@ async function detail_from_form(f: ProductForm): Promise<ProductDetail> {
 }
 
 /** 목록 · 상세의 "수출할 제품" 체크 */
-export async function toggle_export_selected(code: string, selected: boolean) {
-  await set_export_selected(code, selected);
+export async function toggle_export_selected(code: string, selected: boolean, token?: string) {
+  await set_export_selected(code, selected, await product_editor_db(token));
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
 }
 
 /** 상세 할 일 [확정]: 값은 그대로 두고 그 칸만 '확인됨'으로 (key = entity:id:field) */
 /** 할 일 "모아야 할 자료" 줄에서 비워 두는 이유를 고를 때 (값은 그대로, 그 칸들의 답변만 바꿔 저장) */
-export async function set_wait_reason(code: string, keys: string[], answer: Exclude<Answer, 'confirm'>): Promise<SaveResult> {
+export async function set_wait_reason(code: string, keys: string[], answer: Exclude<Answer, 'confirm'>, token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
   f.answers = { ...f.answers, ...Object.fromEntries(keys.map((k) => [k, answer])) };
-  return save_product(f);
+  return save_product(f, token);
 }
 
-export async function confirm_field(code: string, key: string): Promise<SaveResult> {
+export async function confirm_field(code: string, key: string, token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
   f.answers = { ...f.answers, [key]: 'confirm' };
-  return save_product(f);
+  return save_product(f, token);
 }
 
 /** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */

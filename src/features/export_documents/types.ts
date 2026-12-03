@@ -4,6 +4,7 @@ export type CountryCode = "sg" | "fr";
 
 /** 제품 관리 탭에서 "수출할 제품"으로 고른 제품 (서류용 칸만) */
 export type SourceProduct = {
+  pending_fields?: string[];
   code: string;
   name_ko: string;
   name_en: string | null;

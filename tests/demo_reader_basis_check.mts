@@ -27,6 +27,7 @@ const cases: [string, string, Cat[], boolean][] = [
   ['새 구성품 + 100mL당', head + '100mL당\n열량 60 kcal', [], false],
   ['양 미입력 구성품 + 100g당', head + '100g당\n열량 240 kcal', comp(null), false],
   ['g 구성품 + 100g당', head + '100g당\n열량 240 kcal', comp('100 g × 2'), true],
+  ['탄수화물 행 다음에 당류 행이 와도 100g당 유지', head + '100g당\n열량 240 kcal\n탄수화물 62.0 g\n당류 12.0 g', comp('100 g × 2'), true],
   ['mL 구성품 + 100mL당', head + '100mL당\n열량 60 kcal', comp('45 mL × 1'), true],
   ['mL 구성품 + 100g당', head + '100g당\n열량 240 kcal', comp('45 mL × 1'), false],
   ['g 구성품 + 100mL당', head + '100mL당\n열량 60 kcal', comp('100 g × 2'), false],

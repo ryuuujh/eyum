@@ -8,6 +8,7 @@ import { cx, UseTabs as Uses, ui } from '@/components/ui';
 import { FORM_TAB_LABEL, form_tab_of, type FormTab } from '@/features/products/fields';
 import { WAIT_REASON_LABEL } from '@/features/products/types';
 import type { DetailView, TodoItem } from '@/features/products/view';
+import { account_access_token } from '@/features/login_management/account_session';
 import { confirm_field, set_wait_reason } from '@/features/products/save';
 import { ANSWER_LABEL, type Answer } from '@/features/products/form';
 
@@ -25,16 +26,24 @@ function MoreMenu({ code, keys, tabs }: { code: string; keys: string[]; tabs: Fo
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, start] = useTransition();
+  const [error, set_error] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-  const pick = (v: Exclude<Answer, '' | 'confirm'>) => start(async () => { const r = await set_wait_reason(code, keys, v); setOpen(false); if (r.ok) router.refresh(); });
+  const pick = (v: Exclude<Answer, '' | 'confirm'>) => start(async () => {
+    set_error('');
+    const r = await account_access_token().then((token) => set_wait_reason(code, keys, v, token)).catch(() => null);
+    if (!r?.ok) { set_error(r?.errors.join(' ') || '변경 사항을 저장하지 못했어요.'); return; }
+    setOpen(false);
+    router.refresh();
+  });
   return (
     <div ref={ref} className={cx("relative")}>
       <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen((x) => !x)} className={cx(ui.btnSmallSecondary)}>{busy ? '저장 중…' : '다른 방법 ▾'}</button>
+      {error && <p role="alert" className={cx("text-xs text-rose-700")}>{error}</p>}
       {open && (
         <div className={cx("absolute right-0 z-10 mt-1 w-56 rounded-lg border border-slate-200 bg-white p-2 text-left text-sm shadow-lg")}>
           {tabs.map((t) => (
@@ -58,8 +67,9 @@ function ConfirmButton({ code, item }: { code: string; item: TodoItem }) {
     <>
       <button type="button" disabled={busy} className={cx(`${ui.btnSmallPrimary} disabled:opacity-60`)}
         onClick={() => start(async () => {
-          const r = await confirm_field(code, item.key);
-          if (r.ok) router.refresh(); else setErr(r.errors.join(' '));
+          setErr(null);
+          const r = await account_access_token().then((token) => confirm_field(code, item.key, token)).catch(() => null);
+          if (r?.ok) router.refresh(); else setErr(r?.errors.join(' ') || '확정 상태를 저장하지 못했어요.');
         })}>{busy ? '저장 중…' : '확정'}</button>
       {err && <span className={cx("text-xs text-rose-700")}>{err}</span>}
     </>

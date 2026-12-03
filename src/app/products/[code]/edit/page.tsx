@@ -1,6 +1,6 @@
 // 제품 수정 (Claude)
 import { notFound } from 'next/navigation';
-import { get_product_detail } from '@/features/products/data';
+import { get_product_detail, product_write_restricted } from '@/features/products/data';
 import { status_key, to_form } from '@/features/products/form';
 import { ProductForm, type StatusHint } from '@/features/products/components/product_form';
 import { library_items } from '@/features/products/library';
@@ -21,7 +21,7 @@ export default async function EditProductPage({ params, searchParams }: { params
   return (
     <ProductsScreen searchParams={searchParams}>
       <PageHeader back={{ href: `/products/${code}`, label: d.product.name_ko }} title={`${d.product.name_ko} 수정`} />
-      <ProductForm initial={to_form(d)} hints={hints} library={await library_items()} initialTab={initial_tab} startWithUpload={upload === '1'} />
+      <ProductForm requireWriter={product_write_restricted()} initial={to_form(d)} hints={hints} library={await library_items()} initialTab={initial_tab} startWithUpload={upload === '1'} />
     </ProductsScreen>
   );
 }

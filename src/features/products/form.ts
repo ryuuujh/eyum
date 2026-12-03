@@ -30,7 +30,12 @@ export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
   'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count',
 ] as const;
-const PRODUCT_NUM = new Set(['net_content_value', 'servings_per_pack', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm']);
+const PRODUCT_NUMBER_LABELS: Record<string, string> = {
+  net_content_value: '총 내용량', servings_per_pack: '포장당 제공 횟수',
+  pack_w_mm: '포장 가로', pack_d_mm: '포장 세로', pack_h_mm: '포장 높이',
+  label_w_mm: '라벨 가로', label_h_mm: '라벨 세로',
+  outer_label_w_mm: '외박스 라벨 가로', outer_label_h_mm: '외박스 라벨 세로',
+};
 const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'hsk10', 'currency'].includes(k)));
 
 export type CompForm = {
@@ -152,6 +157,27 @@ export function tracked_fields(f: ProductForm): Tracked[] {
 // ---- DB → 화면 ----
 const empty_nut = () => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as Record<keyof Nutrition, string>;
 
+export function change_component_unit(c: CompForm, unit: CompForm['unit']): CompForm {
+  if (c.unit === unit) return c;
+  return {
+    ...c, unit, amount: '', unit_weight_g: '', nutrition_source: '',
+    nutrition: Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, ''])) as CompForm['nutrition'],
+  };
+}
+
+export function content_amount_warning(f: ProductForm): string | null {
+  const scales: Record<string, number> = { g: 1, kg: 1000, mL: 1, L: 1000 };
+  const unit = f.p.net_content_unit;
+  const component_unit = unit === 'kg' ? 'g' : unit === 'L' ? 'mL' : unit;
+  const declared = decimal_value(f.p.net_content_value) * scales[unit];
+  if (!(declared > 0) || !f.comps.length || f.comps.some((c) => c.unit !== component_unit)) return null;
+  const amounts = f.comps.map((c) => decimal_value(c.amount) * (c.quantity.trim() ? decimal_value(c.quantity) : 1));
+  if (amounts.some((n) => !(n > 0))) return null;
+  const total = amounts.reduce((sum, amount) => sum + amount, 0);
+  return Math.abs(declared - total) < 0.01 ? null
+    : `총 내용량(${declared} ${component_unit})과 구성품 합계(${Number(total.toFixed(2))} ${component_unit})가 달라요. 표시 자료와 구성품 양을 확인해 주세요.`;
+}
+
 export function new_comp(): CompForm {
   return {
     id: crypto.randomUUID(), isNew: true, name: '', amount: '', unit: 'g', quantity: '1',
@@ -211,6 +237,10 @@ export type SaveRows = {
 };
 
 const DECIMAL_INPUT = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+const decimal_value = (value: string) => {
+  const parsed = num(value);
+  return parsed !== null && DECIMAL_INPUT.test(value.trim()) && Number.isFinite(parsed) ? parsed : NaN;
+};
 
 export function export_issues(exp: ProductForm['exp']): Record<string, string> {
   const issues: Record<string, string> = {};
@@ -218,8 +248,8 @@ export function export_issues(exp: ProductForm['exp']): Record<string, string> {
   for (const key of EXPORT_NUM) {
     const value = exp[key as keyof ProductForm['exp']].trim();
     if (!value) continue;
-    const n = num(value)!;
-    if (!DECIMAL_INPUT.test(value) || !Number.isFinite(n)) {
+    const n = decimal_value(value);
+    if (Number.isNaN(n)) {
       issues[key] = '숫자로 입력해 주세요. 소수점은 점(.)을 써 주세요.';
     } else if (integers.has(key) && (!Number.isInteger(n) || n < 1 || n > 2147483647)) {
       issues[key] = '1 이상 2,147,483,647 이하의 정수로 입력해 주세요.';
@@ -248,6 +278,13 @@ export function export_issues(exp: ProductForm['exp']): Record<string, string> {
   return issues;
 }
 
+export function nutrition_value_issues(c: CompForm): Partial<Record<keyof Nutrition, string>> {
+  const issues: Partial<Record<keyof Nutrition, string>> = {};
+  if (decimal_value(c.nutrition.sugar_g) > decimal_value(c.nutrition.carb_g)) issues.sugar_g = '당류는 탄수화물보다 클 수 없어요.';
+  if (decimal_value(c.nutrition.sat_fat_g) > decimal_value(c.nutrition.fat_g)) issues.sat_fat_g = '포화지방은 지방보다 클 수 없어요.';
+  return issues;
+}
+
 export function validate(f: ProductForm): string[] {
   const e: string[] = [];
   if (!f.p.name_ko.trim()) e.push('제품명을 적어 주세요.');
@@ -255,15 +292,18 @@ export function validate(f: ProductForm): string[] {
   f.comps.forEach((c, i) => {
     if (!c.name.trim()) e.push(`구성품 ${i + 1}의 이름을 적어 주세요.`);
     const label = c.name || `구성품 ${i + 1}`;
-    const n = (v: string) => Number(v.replace(/,/g, ''));
-    if (!(n(c.amount) > 0)) e.push(`${label}의 양을 숫자로 적어 주세요.`);
-    if (c.quantity.trim() !== '' && !(Number.isInteger(n(c.quantity)) && n(c.quantity) > 0)) e.push(`${label}의 개수는 1 이상의 정수로 적어 주세요.`);
-    if (c.unit === 'mL' && c.unit_weight_g.trim() !== '' && !(n(c.unit_weight_g) > 0)) e.push(`${label}의 한 포 실중량은 0보다 큰 숫자로 적어 주세요.`);
-    const bad_nut = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && !(Number.isFinite(n(c.nutrition[k])) && n(c.nutrition[k]) >= 0));
+    if (!(decimal_value(c.amount) > 0)) e.push(`${label}의 양을 0보다 큰 숫자로 적어 주세요. 소수점은 점(.)을 써 주세요.`);
+    const quantity = decimal_value(c.quantity);
+    if (c.quantity.trim() !== '' && !(Number.isSafeInteger(quantity) && quantity > 0)) e.push(`${label}의 개수는 1 이상의 정수로 적어 주세요.`);
+    if (c.unit === 'mL' && c.unit_weight_g.trim() !== '' && !(decimal_value(c.unit_weight_g) > 0)) e.push(`${label}의 한 포 실중량은 0보다 큰 숫자로 적어 주세요.`);
+    const bad_nut = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && !(decimal_value(c.nutrition[k]) >= 0));
+    for (const issue of Object.values(nutrition_value_issues(c))) e.push(`${label}: ${issue}`);
     if (bad_nut.length) e.push(`${label}의 영양성분은 0 이상의 숫자만 넣을 수 있어요 (${bad_nut.join(', ')}).`);
   });
-  const bad = (k: string, v: string) => v.trim() !== '' && Number.isNaN(Number(v.replace(/,/g, ''))) && k;
-  for (const k of PRODUCT_NUM) if (bad(k, f.p[k as keyof ProductForm['p']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
+  for (const [key, label] of Object.entries(PRODUCT_NUMBER_LABELS)) {
+    const value = f.p[key as keyof ProductForm['p']];
+    if (value.trim() && !(decimal_value(value) > 0)) e.push(`${label}을(를) 0보다 큰 숫자로 입력해 주세요. 소수점은 점(.)을 써 주세요.`);
+  }
   for (const [key, issue] of Object.entries(export_issues(f.exp))) {
     const label = EXPORT_FIELDS.find((field) => field.key === key)?.label ?? '수출 · 물류';
     e.push(`${label}: ${issue}`);
@@ -282,6 +322,7 @@ export function unit_move_errors(f: ProductForm, before: ProductDetail | null): 
     if (!Object.values(c.nutrition).some((x) => x.trim() !== '')) continue;
     const src = c.nutrition_source.trim();
     if (!src || src === (old.component.nutrition_source ?? '').trim()) e.push(`${c.name || '구성품'}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌어 영양값(100${old.unit}당)을 100${c.unit}당 값으로 다시 확인해야 해요. 영양값을 확인하고 영양성분 자료를 새로 적어 주세요.`);
+    else if (!/100\s*(?:g|ml)\s*당/i.test(src)) e.push(`${c.name || '구성품'}: 새 자료의 영양 기준(100${c.unit}당)을 영양성분 자료에 함께 적어 주세요.`);
   }
   return e;
 }
@@ -297,7 +338,7 @@ export function nutrition_final_errors(f: ProductForm, before: ProductDetail | n
     const basis = c.nutrition_source.match(/100\s*(ml|g)\s*당/i)?.[1];
     if (has && basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${basis.toLowerCase() === 'ml' ? 'mL' : 'g'}당인데 구성품 단위는 ${c.unit}예요. 단위에 맞는 영양값을 다시 입력하거나 자료 출처를 고쳐 주세요.`);
     const old = before?.components.find((x) => x.component.id === c.id);
-    if (old && old.unit !== c.unit && old.nutrition) {
+    if (old && old.unit !== c.unit && old.nutrition && (!basis || (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit || c.nutrition_source.trim() === (old.component.nutrition_source ?? '').trim())) {
       const stale = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && old.nutrition![k] != null && Number(c.nutrition[k].replace(/,/g, '')) === Number(old.nutrition![k]));
       if (stale.length) e.push(`${nm}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌었는데 예전 기준(100${old.unit}당) 영양값이 남아 있어요(${stale.map((k) => k.replace(/_(mg|g)$/, '')).join(', ')}). 새 기준 값으로 바꾸거나 비워 주세요.`);
     }
@@ -310,7 +351,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   const base = prev_base ?? before;
   // 수출할 제품 체크는 목록 · 상세에서 따로 바꾼다 (등록 · 수정 화면은 원래 값 유지)
   const p: Record<string, unknown> = { id: f.id, code: f.code, status: before?.product.status ?? 'draft', export_selected: before?.product.export_selected ?? false };
-  for (const k of PRODUCT_TEXT_KEYS) p[k] = PRODUCT_NUM.has(k) ? num(f.p[k]) : txt(f.p[k]);
+  for (const k of PRODUCT_TEXT_KEYS) p[k] = Object.hasOwn(PRODUCT_NUMBER_LABELS, k) ? num(f.p[k]) : txt(f.p[k]);
   p.halal = f.p.halal || '미확인';
 
   const components: Component[] = f.comps.map((c) => ({

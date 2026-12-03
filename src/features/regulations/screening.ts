@@ -13,7 +13,7 @@ export type Applicability = "필수" | "판정 대기" | "해당 없음";
 export type FollowUp = { owner: string; action: string };
 
 type ProductInput = Pick<SharedProduct, "code" | "name_ko" | "fields"> & {
-  components: Pick<SharedProduct["components"][number], "name" | "amount" | "unit" | "quantity">[];
+  components: Pick<SharedProduct["components"][number], "id" | "name" | "amount" | "unit" | "quantity">[];
 };
 
 export function field_note(field?: SharedField) {
@@ -80,16 +80,16 @@ export function read_product(product: ProductInput) {
   const parts = product.components.map((part, index) => {
     const occurrence = occurrences.get(part.name) ?? 0;
     occurrences.set(part.name, occurrence + 1);
-    const component_field = (name: string) => product.fields.filter((item) =>
-      item.scope === "component" && item.component === part.name && item.field === name
-    )[occurrence];
+    const component_field = (name: string) => part.id
+      ? product.fields.find((item) => item.component_id === part.id && item.field === name)
+      : product.fields.filter((item) => item.scope === "component" && item.component === part.name && item.field === name)[occurrence];
     const animal_field = component_field("animal_ingredient");
-    const value = confirmed(animal_field) ? animal_field.value : null;
+    const value = confirmed(animal_field) ? animal_field?.value ?? null : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
     return {
       name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
-      steamed: read_part_steamed(part.name, component_field("steamed")),
+      steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
   });
   // 시연용 가공 상태 후보는 가상 테스트 떡볶이에 확인된 HS 190190이 있을 때만 보여준다.

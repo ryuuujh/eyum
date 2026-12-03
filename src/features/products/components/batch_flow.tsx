@@ -103,7 +103,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
-      try { r = await read_material(target, work[i].clean, work[i].base.masks); } catch { setNotice([READ_FAILED]); return; }
+      try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes, warnings: r.warnings, others: r.other_products ?? [] });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
@@ -147,6 +147,14 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const pick_group = (gi: number) => setItems((cur) => enforce_name(cur.map((it, j) => { const k = name_key(it); if (!k) return it; return groups[gi].idx.includes(j) ? { ...it, picked: [...new Set([...it.picked, k])] } : { ...it, picked: it.picked.filter((x) => x !== k) }; })));
     const need_product = groups.length >= 2 && picked_group < 0;
     const conflicts = need_product ? [] : dups.filter((d) => d.differ && !/:name_ko$/.test(d.key) && !shown.some((it) => it.hold[d.key] === UNIT_HOLD || it.hold[d.key] === SRC_HOLD));   // 단위가 바뀐 구성품의 영양값 · 출처는 충돌 화면에서 고르지 못하게 한다 (기준 선택으로만)
+    const packaging_keys = new Set(['units_per_ctn', 'unit_gross_g', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_size', 'pallet_ctn_count']);
+    const packaging = conflicts.filter((d) => packaging_keys.has(d.key.split(':').at(-1) ?? ''));
+    const packaging_files = [...new Set(packaging.flatMap((d) => d.files.map((f) => f.idx)))];
+    const pick_packaging = (file: number) => setItems((cur) => enforce_name(cur.map((it, j) => {
+      const is_packaging = (key: string) => packaging_keys.has(key.split(':').at(-1) ?? '');
+      return { ...it, picked: [...it.picked.filter((key) => !is_packaging(key)),
+        ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key)).map((c) => c.key) ?? [] : [])] };
+    })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     return (
       <div>
@@ -168,20 +176,25 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         {conflicts.length > 0 && (
           <div className={cx("mb-3 space-y-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
             <div className={cx("font-semibold")}>파일끼리 값이 충돌해요. 확인해 주세요.</div>
-            {conflicts.slice(0, 8).map((d) => {
+            {packaging_files.length > 1 && (
+              <div>
+                <p>같은 포장 규격의 입수·중량·크기를 한 파일에서 함께 선택할 수 있어요.</p>
+                {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
+              </div>
+            )}
+            {conflicts.map((d) => {
               const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
               const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
               return (
                 <div key={d.key}>
-                  <p>{d.files.map((f) => `${f.name}의 ${d.scope} · ${d.label}(${f.value.slice(0, 20)})`).join('가 ')}가 서로 충돌해요. 어떤 값으로 할까요?</p>
+                  <p className={cx("font-semibold")}>{d.scope} · {d.label}</p>
                   <div className={cx("mt-1 flex flex-wrap gap-x-4 gap-y-1")}>
-                    {d.files.map((f) => <label key={f.idx} className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen === f.idx} onChange={() => pick(f.idx)} />{f.name} 값 ({f.value.slice(0, 20)})</label>)}
-                    <label className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen < 0} onChange={() => pick(null)} />넣지 않기</label>
+                    {d.files.map((f) => <label key={f.idx} className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen === f.idx} onChange={() => pick(f.idx)} /><span><b>{f.value}</b> · {f.name}</span></label>)}
+                    <label className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen < 0} onChange={() => pick(null)} />보류 · 현재 값 유지</label>
                   </div>
                 </div>
               );
             })}
-            {conflicts.length > 8 && <p>그 밖에 {conflicts.length - 8}개 칸이 더 있어요</p>}
           </div>
         )}
         {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>이유가 적힌 줄은 미리 체크하지 않았어요. 맞는지 확인하고 직접 체크해 주세요.</p>}

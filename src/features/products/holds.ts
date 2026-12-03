@@ -37,7 +37,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
 
 export const CONFLICT_HOLD = '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요';
 export const PENDING_HOLD = '위에서 어느 제품 자료인지 먼저 골라 주세요';
-export const FLAVOR_HOLD = '맛이 다른 제품 자료일 수 있어요. 어느 제품 구성품인지 확인해 주세요';
+export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않아요. 구성품 이름과 적용 제품을 확인해 주세요';
 export const NAME_HOLD = '고른 제품명과 달라요. 다른 제품 자료예요';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
@@ -48,6 +48,11 @@ const same_flavor = (a: string[], b: string[]) => a.some((x) => b.some((y) => x.
 export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string> }>(xs: T[]): T[] {
   const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
   const chosen = pick ? compact(pick.value) : null;
+  const declared_components = new Set(xs.flatMap((it) => {
+    const changes = it.result?.changes ?? [];
+    if (!chosen || !changes.some((c) => /:name_ko$/.test(c.key) && compact(c.value) === chosen)) return [];
+    return changes.filter((c) => /^component:[^:]+:amount$/.test(c.key)).map((c) => comp_id(c.key));
+  }));
   const step1 = xs.map((it) => {
     if (!it.result) return { it, named_out: false, released: false };
     const was_out = Object.values(it.hold).some((v) => v === NAME_HOLD || v === PENDING_HOLD || v === FLAVOR_HOLD);
@@ -57,7 +62,8 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     // 제품명이 없는 구성품 자료: 파일 이름·구성품 이름의 '○○맛'이 고른 제품의 맛과 다르면 다른 제품 구성품일 수 있어 체크하지 않는다
     if (chosen !== null && !nm && pick && it.result.changes.length > 0 && it.result.changes.every((c) => c.key.startsWith('component:'))) {
       const mine = flavors(`${it.name ?? ''} ${it.result.changes.map((c) => c.scope).join(' ')}`); const prod = flavors(String(pick.value ?? ''));
-      if (mine.length && prod.length && !same_flavor(mine, prod)) {
+      const unrelated_new_component = it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
+      if (unrelated_new_component || (mine.length && prod.length && !same_flavor(mine, prod))) {
         for (const c of it.result.changes) hold[c.key] = FLAVOR_HOLD;
         return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
       }

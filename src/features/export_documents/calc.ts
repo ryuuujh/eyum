@@ -140,6 +140,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.ctn) out.push(`${n}: 박스 수 0`);
+    if (l.p.pending_fields?.length) out.push(`${n}: 제품 관리 확인 필요 · ${l.p.pending_fields.join(', ')}`);
     if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) || "단가 미입력 (무상은 0 입력)"}`);
     if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 미등록`);
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);

@@ -1,6 +1,6 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { new_comp, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, new_comp, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 
@@ -73,11 +73,11 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 /** 구성품 양(단위 포함)을 먼저 적용해야 영양 기준 비교가 맞다 */
 /** 읽은 값을 한 번에 적용. 영양 수치가 하나도 안 들어간 구성품의 '영양 자료 출처'만 바뀌면 되돌린다 (12/2 리뷰: 0.5g 미만처럼 수치를 못 넣은 표가 기존 값의 출처를 바꿈) */
 export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
-  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, nut: JSON.stringify(c.nutrition) }]));
+  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, unit: c.unit, nut: JSON.stringify(c.nutrition) }]));
   for (const c of amount_first(cs)) apply_change(f, c, note?.(c));
   for (const c of f.comps) {
     const b = snap.get(c.id);
-    if (b && c.nutrition_source !== b.src && JSON.stringify(c.nutrition) === b.nut) c.nutrition_source = b.src;
+    if (b && b.unit === c.unit && c.nutrition_source !== b.src && JSON.stringify(c.nutrition) === b.nut) c.nutrition_source = b.src;
   }
 }
 
@@ -108,11 +108,8 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     if (field === 'amount') {
       // "100 g × 2" · "6 mL" → 양 · 단위 · 개수
       const a = amount_from_text(v);
+      if (a.unit) Object.assign(comp, change_component_unit(comp, a.unit));
       if (a.amount) comp.amount = a.amount;
-      const before = comp.unit;
-      if (a.unit) comp.unit = a.unit;
-      // 단위가 바뀌면 기존 영양값(100g당 · 100mL당)이 그대로 남지 않게 영양 자료 출처를 비워 다시 확인하게 한다
-      if (comp.unit !== before && Object.values(comp.nutrition).some((x) => x !== '')) { comp.nutrition_source = ''; for (const k of Object.keys(comp.nutrition) as (keyof Nutrition)[]) comp.nutrition[k] = ''; }
       if (a.quantity) comp.quantity = a.quantity;
       return;
     }
