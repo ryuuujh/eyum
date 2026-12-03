@@ -3,10 +3,11 @@
 // 11/28 캔버스 D: 칸은 2열(이름 · 입력 · 표시), 보이는 칸 = 꼭 필요한 칸, 선택 칸은 점선 아래 접기,
 // 자료에서 읽은 값은 파란 칸 · 빈 칸은 노란 칸, 저장 버튼은 [저장하고 상세 보기] 하나.
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
-import { cx, TabBar, ui } from '@/components/ui';
+import { cx, PageHeader, TabBar, ui } from '@/components/ui';
+import { Modal } from '@/components/ui/modal';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
-import { change_component_unit, content_amount_warning, export_issues, new_comp, nutrition_value_issues, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
+import { change_component_unit, content_amount_warning, export_issues, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
@@ -158,6 +159,12 @@ export type LibraryItem = { id: string; name: string; usedBy: { code: string; na
 
 type ProductFormProps = { initial: Form; hints: StatusHint; library?: LibraryItem[]; initialTab?: FormTab; startWithUpload?: boolean };
 
+function form_header(initial: Form) {
+  return initial.isNew
+    ? { title: '새 제품 등록', back: { href: '/products', label: '제품 목록' } }
+    : { title: `${initial.p.name_ko} 수정`, back: { href: `/products/${initial.code}`, label: initial.p.name_ko } };
+}
+
 export function ProductForm({ requireWriter = false, ...props }: ProductFormProps & { requireWriter?: boolean }) {
   const { profile, status } = useAccount();
   const [access, set_access] = useState<{ profile: typeof profile; message: string | null }>();
@@ -172,13 +179,14 @@ export function ProductForm({ requireWriter = false, ...props }: ProductFormProp
     return () => { active = false; };
   }, [requireWriter, profile, status]);
   if (requireWriter) {
-    if (status === 'loading' || !access || access.profile !== profile) return <p role="status">제품 저장 권한을 확인하는 중이에요.</p>;
-    if (access.message) return <p role="status">{access.message}</p>;
+    if (status === 'loading' || !access || access.profile !== profile) return <><PageHeader {...form_header(props.initial)} /><p role="status">제품 저장 권한을 확인하는 중이에요.</p></>;
+    if (access.message) return <><PageHeader {...form_header(props.initial)} /><p role="status">{access.message}</p></>;
   }
   return <ProductFormFields {...props} />;
 }
 
 function ProductFormFields({ initial, hints: initialHints, library = [], initialTab = 'basic', startWithUpload = false }: ProductFormProps) {
+  const header = form_header(initial);
   const [f, setF] = useState(initial);
   const [hints, setHints] = useState(initialHints);
   const [pick, setPick] = useState('');
@@ -192,6 +200,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   };
   const [tab, setTab] = useState<TabKey>(initialTab);
   const [closed, setClosed] = useState<string[]>([]);   // 접은 구성품 (처음엔 모두 펼침)
+  const [leave_open, set_leave_open] = useState(false);
   const [upload, setUpload] = useState(startWithUpload);   // 새 등록은 자료 올리기 팝업부터
   const [sources, setSources] = useState<string[]>([]);   // 읽은 자료 이름
   const [errors, setErrors] = useState<string[]>([]);
@@ -227,17 +236,17 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const fill = (changes: Change[], source: string) => {
     setF((x) => {
       const y: Form = structuredClone(x);
-      apply_all(y, changes, (c) => `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
+      apply_all(y, changes, (c) => `AI가 자료에서 읽음 (${c.material_source ?? source}): "${c.evidence ?? ''}"`);
       return y;
     });
-    setSources((s) => (s.includes(source) ? s : [...s, source]));
+    setSources((s) => [...new Set([...s, ...changes.map((c) => c.material_source ?? source)])]);
   };
 
   const nutrition_preview = useMemo(() => {
     const N = (v: string) => Number(v.replace(/,/g, ''));
     const items: ProductComponent[] = f.comps.filter((c) => N(c.amount) > 0).map((c, i) => {
       const original = initial.comps.find((item) => item.id === c.id);
-      const unchanged = original && original.unit === c.unit && original.nutrition_source.trim() === c.nutrition_source.trim()
+      const unchanged = !c.nutrition_replaced && original && original.unit === c.unit && original.nutrition_source.trim() === c.nutrition_source.trim()
         && NUTRIENT_KEYS.every((k) => original.nutrition[k] === c.nutrition[k]);
       const basis = c.unit === 'mL' ? '100mL' : '100g';
       return {
@@ -274,11 +283,21 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
 
   return (
     <FormCtx.Provider value={{ f, hints, exportIssues, setA: set_a, setP: set_p, setE: set_e }}>
-      <div className={cx("-mt-2 mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-500")}>
+      <PageHeader title={header.title} back={{ ...header.back, onNavigate: (event) => {
+        if (pending || saved_draft.dirty) event.preventDefault();
+        if (!pending && saved_draft.dirty) set_leave_open(true);
+      } }} titleAction={<button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>자료 올리기</button>} />
+      {leave_open && <Modal title="저장하지 않고 나갈까요?" onClose={() => set_leave_open(false)}>
+        <p className={cx("text-sm text-slate-700")}>입력한 내용은 제품에 저장되지 않아요. 임시 저장본이 있으면 이 브라우저에서 이어서 쓸 수 있어요.</p>
+        <div className={cx("mt-5 flex justify-end gap-2")}>
+          <button type="button" autoFocus onClick={() => set_leave_open(false)} className={cx(ui.btnSecondary)}>계속 작성</button>
+          <button type="button" onClick={() => { set_leave_open(false); router.push(header.back.href); }} className={cx(ui.btnPrimary)}>저장 없이 나가기</button>
+        </div>
+      </Modal>}
+      {sources.length > 0 && <div className={cx("-mt-2 mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-500")}>
         {sources.length > 0 && <span>읽은 자료 {sources.length}개</span>}
         {sources.map((s) => <span key={s} className={cx("rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600")}>{s}</span>)}
-        <button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>+ 자료 {sources.length ? '더 ' : ''}올리기</button>
-      </div>
+      </div>}
       {saved_draft.draft && (
         <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
           <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
@@ -462,6 +481,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                       <td key={c.id} className={cx("px-2 py-3 align-top")}>
                         <input className={cx(`${tone('component', c.id, 'nutrition_source', c.nutrition_source)} py-1.5`)} value={c.nutrition_source} placeholder={`예: 성적서 번호 · 날짜 (100${c.unit}당)`} onChange={(e) => set_c(i, { nutrition_source: e.target.value })} />
                         <div className={cx("mt-1")}><Tag entity="component" id={c.id} k="nutrition_source" value={c.nutrition_source} /></div>
+                        {!c.nutrition_replaced && c.stored_nutrition_basis && c.stored_nutrition_basis !== `100${c.unit}` && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => set_c(i, start_new_nutrition(c))}>이전 기준을 비우고 100{c.unit}당으로 입력</button>}
                         {unit_moved(c) && <p className={cx("mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800")}>단위가 {orig_unit[c.id]}에서 {c.unit}로 바뀌었어요. 100{c.unit}당 값이 맞는지 확인하고 자료를 적어 주세요.</p>}
                       </td>
                     ))}

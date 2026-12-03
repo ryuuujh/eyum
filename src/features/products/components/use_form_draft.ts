@@ -64,6 +64,7 @@ export function useFormDraft<T>(key: string, initial: T, form: T, sources: strin
   }, [flush, key]);
 
   return {
+    dirty: JSON.stringify(form) !== initial_json,
     draft: active ? null : found,
     restore: () => { setChoice('restored'); return found; },
     discard: () => { remove(key); setChoice('discarded'); },

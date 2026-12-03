@@ -112,13 +112,15 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
   const comp_scopes = [...new Set(catalog.filter((c) => c.key.startsWith('component:')).map((c) => c.scope))];
   let comp_name: string | null = null;
   if (is_comp_doc) {
-    const named = hits.find((h) => h.key === 'name_ko');
+    const named = hits.find((h) => h.key === 'name_ko' && h.scope === 'component') ?? hits.find((h) => h.key === 'name_ko');
     comp_name = named ? no_paren(named.value) : comp_scopes.find((s) => text.includes(s)) ?? text.match(/^(.+?)\s*관련\s*답변/m)?.[1]?.trim() ?? null;
   }
 
   const out: ExtractResult = { mentioned_products: [], fields: [], new_components: [] };
   const basis = nutrition_basis(text);
   const known_unit = (name: string): 'g' | 'mL' | null => {
+    const given = amounts.find((amount) => norm(amount.name) === norm(name))?.value.match(/\d\s*(g|mL)\b/)?.[1];
+    if (given === 'g' || given === 'mL') return given;
     const e = catalog.find((c) => c.key.endsWith(':amount') && c.key.startsWith('component:') && norm(c.scope) === norm(name));
     const m = e?.current?.match(/\d\s*(g|mL)\b/);
     return m ? (m[1] as 'g' | 'mL') : null;

@@ -46,6 +46,7 @@ export type CompForm = {
   animal_ingredient: TriState; animal_ingredient_detail: string; steamed: SteamState; cross_contact: string;
   unit_weight_g: string; nutrition_source: string;
   stored_nutrition_basis?: Component['nutrition_basis'];
+  nutrition_replaced?: boolean;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
   nutrition: Record<keyof Nutrition, string>;
 };
@@ -161,9 +162,17 @@ const empty_nut = () => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as
 export function change_component_unit(c: CompForm, unit: CompForm['unit']): CompForm {
   if (c.unit === unit) return c;
   return {
-    ...c, unit, amount: '', unit_weight_g: '', nutrition_source: '',
-    nutrition: Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, ''])) as CompForm['nutrition'],
+    ...start_new_nutrition(c), unit, amount: '', unit_weight_g: '',
   };
+}
+
+export function start_new_nutrition(c: CompForm): CompForm {
+  return { ...c, nutrition_source: '', nutrition: empty_nut(), nutrition_replaced: true };
+}
+
+export function nutrition_basis_units(source: string): Set<'g' | 'mL'> {
+  return new Set([...source.matchAll(/100[ \t]*(ml|g)[ \t]*당|per[ \t]*100[ \t]*(ml|g)\b/gi)]
+    .map((m) => (m[1] ?? m[2]).toLowerCase() === 'g' ? 'g' : 'mL'));
 }
 
 export function content_amount_warning(f: ProductForm): string | null {
@@ -323,7 +332,7 @@ export function unit_move_errors(f: ProductForm, before: ProductDetail | null): 
     if (!Object.values(c.nutrition).some((x) => x.trim() !== '')) continue;
     const src = c.nutrition_source.trim();
     if (!src || src === (old.component.nutrition_source ?? '').trim()) e.push(`${c.name || '구성품'}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌어 영양값(100${old.unit}당)을 100${c.unit}당 값으로 다시 확인해야 해요. 영양값을 확인하고 영양성분 자료를 새로 적어 주세요.`);
-    else if (!/100\s*(?:g|ml)\s*당/i.test(src)) e.push(`${c.name || '구성품'}: 새 자료의 영양 기준(100${c.unit}당)을 영양성분 자료에 함께 적어 주세요.`);
+    else if (!nutrition_basis_units(src).size) e.push(`${c.name || '구성품'}: 새 자료의 영양 기준(100${c.unit}당)을 영양성분 자료에 함께 적어 주세요.`);
   }
   return e;
 }
@@ -332,7 +341,7 @@ export function unit_move_errors(f: ProductForm, before: ProductDetail | null): 
  *  ① 영양 자료 출처에 '100mL당/100g당'이 적혀 있으면 구성품 단위와 같아야 한다
  *  ② 단위가 바뀐 구성품은 예전 기준의 영양값이 그대로 남아 있으면 안 된다 */
 function same_stored_nutrition(c: CompForm, old: ProductDetail['components'][number]) {
-  return c.unit === old.unit && txt(c.nutrition_source) === txt(old.component.nutrition_source ?? '')
+  return !c.nutrition_replaced && c.unit === old.unit && txt(c.nutrition_source) === txt(old.component.nutrition_source ?? '')
     && NUTRIENT_KEYS.every((k) => num(c.nutrition[k]) === (old.nutrition?.[k] ?? null));
 }
 
@@ -343,13 +352,17 @@ export function nutrition_final_errors(f: ProductForm, before: ProductDetail | n
     const old = before?.components.find((x) => x.component.id === c.id);
     if (old && same_stored_nutrition(c, old)) continue;
     const has = Object.values(c.nutrition).some((x) => x.trim() !== '');
-    const basis = c.nutrition_source.match(/100\s*(ml|g)\s*당/i)?.[1];
-    const source_unit = basis ? (basis.toLowerCase() === 'ml' ? 'mL' : 'g') : null;
+    const bases = nutrition_basis_units(c.nutrition_source);
+    if (has && bases.size > 1) e.push(`${nm}: 영양 기준이 두 가지예요. 적용할 자료의 기준을 하나로 확인해 주세요.`);
+    const source_unit = bases.size === 1 ? [...bases][0] : null;
     if (has && source_unit && source_unit !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${source_unit}당인데 구성품 단위는 ${c.unit}예요. 단위에 맞는 영양값을 다시 입력하거나 자료 출처를 고쳐 주세요.`);
     if (has && !source_unit && old && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g')) {
       e.push(`${nm}: 기존 영양 기준이 구성품 단위와 달라요. ${c.unit === 'mL' ? '100mL' : '100g'}당 값을 확인하고 자료에 기준을 적어 주세요.`);
     }
-    if (old && old.unit !== c.unit && old.nutrition && (!basis || (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit || c.nutrition_source.trim() === (old.component.nutrition_source ?? '').trim())) {
+    if (has && old && old.unit === c.unit && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g') && !c.nutrition_replaced) {
+      e.push(`${nm}: 이전 기준 수치가 섞이지 않도록 영양성분 탭에서 새 기준으로 다시 입력해 주세요.`);
+    }
+    if (old && old.unit !== c.unit && old.nutrition && (source_unit !== c.unit || c.nutrition_source.trim() === (old.component.nutrition_source ?? '').trim())) {
       const stale = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && old.nutrition![k] != null && Number(c.nutrition[k].replace(/,/g, '')) === Number(old.nutrition![k]));
       if (stale.length) e.push(`${nm}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌었는데 예전 기준(100${old.unit}당) 영양값이 남아 있어요(${stale.map((k) => k.replace(/_(mg|g)$/, '')).join(', ')}). 새 기준 값으로 바꾸거나 비워 주세요.`);
     }

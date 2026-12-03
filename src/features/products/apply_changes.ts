@@ -1,6 +1,6 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, new_comp, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, new_comp, nutrition_basis_units, nutrition_value_issues, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 
@@ -71,21 +71,90 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 }
 
 /** 구성품 양(단위 포함)을 먼저 적용해야 영양 기준 비교가 맞다 */
-/** 읽은 값을 한 번에 적용. 영양 수치가 하나도 안 들어간 구성품의 '영양 자료 출처'만 바뀌면 되돌린다 (12/2 리뷰: 0.5g 미만처럼 수치를 못 넣은 표가 기존 값의 출처를 바꿈) */
+/** 구성품의 양을 먼저 반영하고 한 자료의 영양값·출처를 함께 적용한다. */
 export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
-  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, unit: c.unit }]));
-  const applied_nutrition = new Set<string>();
+  const nutrition = new Map<CompForm, Map<string | number, Change[]>>();
+  const blocked = new Map<Change, string>();
   for (const c of amount_first(cs)) {
-    const id = apply_change(f, c, note?.(c));
-    if (id) applied_nutrition.add(id);
+    const [entity, id, field] = c.key.split(':');
+    if (entity !== 'component' || c.value === null || (field !== 'nutrition_source' && !field.startsWith('nutrition.'))) {
+      apply_change(f, c, note?.(c));
+      continue;
+    }
+    const comp = id.startsWith(NEW_COMP_PREFIX)
+      ? f.comps.find((item) => same_name(item.name, id.slice(NEW_COMP_PREFIX.length)))
+      : f.comps.find((item) => item.id === id);
+    if (!comp || !(Number(comp.amount.replace(/,/g, '')) > 0)) {
+      blocked.set(c, '구성품 목록에서 양과 단위(g 또는 mL)를 먼저 정해 주세요.');
+      continue;
+    }
+    const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
+    const file = c.material_group ?? c.material_source ?? '';
+    groups.set(file, [...(groups.get(file) ?? []), c]);
+    nutrition.set(comp, groups);
   }
-  for (const c of f.comps) {
-    const b = snap.get(c.id);
-    if (b && b.unit === c.unit && c.nutrition_source !== b.src && !applied_nutrition.has(c.id)) c.nutrition_source = b.src;
+  for (const [comp, groups] of nutrition) {
+    const accepted: { changes: Change[]; values: Change[]; source?: Change }[] = [];
+    for (const changes of groups.values()) {
+      const source = changes.find((c) => c.key.endsWith(':nutrition_source'));
+      const declared = changes.flatMap((c) => c.material_nutrition_bases ?? []);
+      const bases = nutrition_basis_units(changes.map((c) => `${c.value ?? ''} ${c.evidence ?? ''}`).join('\n'));
+      for (const basis of declared) bases.add(basis);
+      const unknown_basis = changes.some((c) => c.material_nutrition_bases?.length === 0);
+      const incompatible = bases.size > 1 || (bases.size === 1 && !bases.has(comp.unit));
+      const replacing_basis = !comp.nutrition_replaced && comp.stored_nutrition_basis !== undefined && comp.stored_nutrition_basis !== `100${comp.unit}`;
+      const needs_source = replacing_basis || (comp.nutrition_replaced && !comp.nutrition_source.trim());
+      const values = changes.filter((c) => {
+        const key = c.key.split(':')[2].slice('nutrition.'.length) as keyof Nutrition;
+        return !incompatible && c.key.includes(':nutrition.') && read_nutrient(key, c.value!) !== null;
+      });
+      if (incompatible || unknown_basis || !values.length || (needs_source && (!source || bases.size !== 1))) {
+        const reason = bases.size > 1 ? '자료에 100g당과 100mL당 기준이 함께 있어 수치를 적용할 수 없어요.'
+          : unknown_basis ? '자료 원문에서 100g당 또는 100mL당 기준을 확인할 수 없어요.'
+          : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 달라요.`
+          : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택해 주세요.`
+          : '적용할 영양 수치가 없어 자료 출처를 유지해요.';
+        changes.forEach((c) => blocked.set(c, reason));
+      } else accepted.push({ changes, values, source });
+    }
+    if (accepted.length > 1) {
+      for (const { changes } of accepted) changes.forEach((c) => blocked.set(c, '한 구성품의 영양값은 같은 자료에서 선택해 주세요.'));
+      continue;
+    }
+    for (const { changes, values, source } of accepted) {
+      const next = source && (source.value?.trim() !== comp.nutrition_source.trim() || (!comp.nutrition_replaced && comp.stored_nutrition_basis && comp.stored_nutrition_basis !== `100${comp.unit}`))
+        ? start_new_nutrition(comp) : { ...comp, nutrition: { ...comp.nutrition } };
+      const fields = new Set<keyof Nutrition>();
+      for (const change of values) {
+        const key = change.key.split(':')[2].slice('nutrition.'.length) as keyof Nutrition;
+        next.nutrition[key] = read_nutrient(key, change.value!)!;
+        fields.add(key);
+      }
+      const issues = nutrition_value_issues(next);
+      const problems = [
+        fields.has('sugar_g') || fields.has('carb_g') ? issues.sugar_g : undefined,
+        fields.has('sat_fat_g') || fields.has('fat_g') ? issues.sat_fat_g : undefined,
+      ].filter(Boolean);
+      if (problems.length) {
+        changes.forEach((change) => blocked.set(change, `이 자료의 영양값을 적용하지 않았어요. ${problems.join(' ')}`));
+        continue;
+      }
+      Object.assign(comp, next);
+      for (const c of values) apply_change(f, c, note?.(c));
+      if (source) apply_change(f, source, note?.(source));
+      for (const c of changes) if (c !== source && !values.includes(c)) blocked.set(c, '정확한 영양 수치로 읽을 수 없어요.');
+    }
   }
+  return blocked;
 }
 
 export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:amount$/.test(b.key)) - Number(/:amount$/.test(a.key)));
+
+function read_nutrient(key: keyof Nutrition, raw: string) {
+  if (!NUTRIENT_KEYS.includes(key) || /미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(raw)) return null;
+  const value = nutrient_value(key, raw);
+  return value && Number.isFinite(Number(value)) && Number(value) >= 0 ? value : null;
+}
 
 export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   const [entity, raw_id, field] = c.key.split(':') as ['product' | 'component', string, string];
@@ -103,12 +172,10 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     if (field.startsWith('nutrition.')) {
       const k = field.slice('nutrition.'.length) as keyof Nutrition;
       // 자료에 "100mL당"처럼 기준이 적혀 있고 구성품 단위(g · mL)와 다르면 넣지 않는다 (12/2 리뷰: 25g 구성품에 100mL당 57kcal이 들어가던 문제)
-      const basis = `${v} ${c.evidence ?? ''}`.match(/100\s*(ml|g)\s*당?/i)?.[1];
-      if (basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== comp.unit) return;
-      if (/미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(v)) return;   // 조건 붙은 값은 정확한 값으로 넣지 않는다
-      if (!NUTRIENT_KEYS.includes(k)) return;
-      const value = nutrient_value(k, v);
-      if (!value || !Number.isFinite(Number(value)) || Number(value) < 0) return;
+      const bases = nutrition_basis_units(`${v} ${c.evidence ?? ''}`);
+      if (bases.size > 1 || (bases.size && !bases.has(comp.unit))) return;
+      const value = read_nutrient(k, v);
+      if (value === null) return;
       comp.nutrition[k] = value;
       return comp.id;
     }

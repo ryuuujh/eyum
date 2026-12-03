@@ -12,6 +12,8 @@ const numeric_units: Record<string, string> = {
 };
 
 export function import_value_issue(change: Change): string | undefined {
+  if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 또는 100mL당 기준을 확인할 수 없어요.';
+  if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 함께 있어 수치를 적용할 수 없어요.';
   if (change.value === null || !change.key.startsWith('product:')) return;
   const raw = change.value.trim();
   const field = field_of(change);
@@ -35,10 +37,11 @@ export function validate_import_selection(form: ProductForm, groups: Change[][])
   // 한 값을 제외하면 기존 값으로 돌아가므로 남은 값도 다시 검사한다.
   while (true) {
     const draft = structuredClone(form);
-    for (const group of accepted) apply_all(draft, group);
+    const nutrition_issues = apply_all(draft, accepted.flat());
     const issues = export_issues(draft.exp);
     const candidates = accepted.flat().filter((change) => change.value !== null && change.key.startsWith('product:'));
-    let removed = false;
+    let removed = nutrition_issues.size > 0;
+    for (const [change, issue] of nutrition_issues) blocked.set(change, issue);
     for (const change of candidates) {
       const field = field_of(change);
       const issue = issues[field]

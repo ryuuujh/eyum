@@ -1,7 +1,7 @@
 // [공용] 화면 기본 부품 (Claude). 제품 관리 · 부속물품 · HS 화면이 같이 쓴다.
 // 새 모양이 필요하면 여기에 더하고 [공용] PR로 알린다. 화면 파일 안에서 같은 모양을 다시 만들지 않는다.
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { STATUS_LABEL, type FieldStatusValue } from '@/features/products/types';
 import styles from './ui.module.css';
 
@@ -39,13 +39,19 @@ export const ui = {
 } as const;
 
 // ---- 화면 머리 ----
-export function PageHeader({ back, title, sub, actions }: { back?: { href: string; label: string }; title: string; sub?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ back, title, sub, actions, titleAction }: {
+  back?: { href: string; label: string; onNavigate?: ComponentProps<typeof Link>['onNavigate'] };
+  title: string; sub?: ReactNode; actions?: ReactNode; titleAction?: ReactNode;
+}) {
   return (
     <div className={cx('mb-6')}>
-      {back && <Link href={back.href} className={cx(ui.back)}>← {back.label}</Link>}
+      {back && <Link href={back.href} onNavigate={back.onNavigate} className={cx(ui.back)}>← {back.label}</Link>}
       <div className={cx(`${back ? 'mt-2' : ''} flex flex-wrap items-end justify-between gap-3`)}>
         <div>
-          <h1 className={cx(ui.h1)}>{title}</h1>
+          <div className={cx('flex flex-wrap items-center gap-3')}>
+            <h1 className={cx(ui.h1)}>{title}</h1>
+            {titleAction}
+          </div>
           {sub && <p className={cx(ui.sub)}>{sub}</p>}
         </div>
         {actions && <div className={cx("flex gap-2")}>{actions}</div>}
