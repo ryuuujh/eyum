@@ -25,12 +25,20 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
     const cur = d.items[code] ?? { ctn: 0, price: null };
     d.items[code] = { ...cur, [key]: key === "ctn" ? Math.round(v ?? 0) : v, ...(key === "price" ? { pi_price_check: false } : {}) };
   }, `CI/PL 수정: ${name} ${key === "ctn" ? "박스 수" : "단가"} → ${v ?? "기본값"}`);
+  // 수량 입력 검사: 소수는 반올림하지 않고 이전 값을 유지한 채 안내 (#20 리뷰: 23.6개가 24개·2박스로 저장됨)
   // Pack(EA)으로 넣으면 박스 수 = Pack ÷ 박스당 입수. 나누어떨어질 때만 반영 (덜 찬 박스는 중량이 박스 기준과 달라짐)
-  const [pack_err, set_pack_err] = useState<Record<string, { msg: string; n: number }>>({});
-  const clear_err = (code: string) => set_pack_err((e) => { const next = { ...e }; delete next[code]; return next; });
+  const [qty_err, set_qty_err] = useState<Record<string, { field: "ctn" | "pack"; msg: string; n: number }>>({});
+  const clear_err = (code: string) => set_qty_err((e) => { const next = { ...e }; delete next[code]; return next; });
+  const fail = (code: string, field: "ctn" | "pack", msg: string) => set_qty_err((e) => ({ ...e, [code]: { field, msg, n: (e[code]?.n ?? 0) + 1 } }));
+  const set_box = (l: ProductLine, v: number | null) => {
+    if (v != null && !Number.isInteger(v)) return fail(l.p.code, "ctn", `박스 수는 정수로 입력하세요 (${v} 미반영)`);
+    clear_err(l.p.code);
+    set(l.p.code, "ctn", v, l.p.name_ko);
+  };
   const set_pack = (l: ProductLine, v: number | null) => {
+    if (v != null && !Number.isInteger(v)) return fail(l.p.code, "pack", `Pack 수는 정수로 입력하세요 (${v} 미반영)`);
     const upc = Number(l.p.units_per_ctn);
-    const pack = Math.round(v ?? 0);
+    const pack = v ?? 0;
     if (pack % upc === 0) {
       clear_err(l.p.code);
       set(l.p.code, "ctn", pack / upc, l.p.name_ko);
@@ -38,8 +46,9 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
     }
     const lo = Math.floor(pack / upc) * upc, hi = lo + upc;
     const near = lo > 0 ? `${lo.toLocaleString("en-US")} 또는 ${hi.toLocaleString("en-US")}` : hi.toLocaleString("en-US");
-    set_pack_err((e) => ({ ...e, [l.p.code]: { msg: `${pack.toLocaleString("en-US")}개는 ${upc}개씩 나누어떨어지지 않아 반영 안 함 (${near}개 가능)`, n: (e[l.p.code]?.n ?? 0) + 1 } }));
+    fail(l.p.code, "pack", `${pack.toLocaleString("en-US")}개는 ${upc}개씩 나누어떨어지지 않아 반영 안 함 (${near}개 가능)`);
   };
+  const err_of = (code: string, field: "ctn" | "pack") => (qty_err[code]?.field === field ? qty_err[code] : undefined);
   return (
     <section className={s.card}>
       <h2>수출 제품 <span className={s.muted}>({lines.length}건 · 제품 관리 선택 품목)</span></h2>
@@ -54,13 +63,16 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
               <tr key={l.p.code}>
                 <td>{l.p.name_ko}<div className={l.p.name_en ? s.sub_name : s.sub_name_fail}>{l.p.name_en || "영문 품명 미등록 (제품 관리)"}</div></td>
                 <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 미등록"}</span>}</td>
-                <td className={s.num}><NumField label={`${l.p.name_ko} 박스 수`} value={l.ctn} width={64} onCommit={(v) => { clear_err(l.p.code); set(l.p.code, "ctn", v, l.p.name_ko); }} /></td>
+                <td className={s.num}>
+                  <NumField key={qty_err[l.p.code]?.n ?? 0} label={`${l.p.name_ko} 박스 수`} value={l.ctn} width={64} onCommit={(v) => set_box(l, v)} />
+                  {err_of(l.p.code, "ctn") && <div className={s.sub_name_fail} role="alert">{err_of(l.p.code, "ctn")?.msg}</div>}
+                </td>
                 <td className={s.num}>{l.p.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                 <td className={s.num}>
                   {Number(l.p.units_per_ctn) > 0
-                    ? <NumField key={pack_err[l.p.code]?.n ?? 0} label={`${l.p.name_ko} Pack 수`} value={l.qty} width={80} onCommit={(v) => set_pack(l, v)} />
+                    ? <NumField key={qty_err[l.p.code]?.n ?? 0} label={`${l.p.name_ko} Pack 수`} value={l.qty} width={80} onCommit={(v) => set_pack(l, v)} />
                     : <span title="박스당 입수가 없어 Pack으로 입력할 수 없음 (제품 관리)">{l.qty.toLocaleString("en-US")}</span>}
-                  {pack_err[l.p.code] && <div className={s.sub_name_fail} role="alert">{pack_err[l.p.code].msg}</div>}
+                  {err_of(l.p.code, "pack") && <div className={s.sub_name_fail} role="alert">{err_of(l.p.code, "pack")?.msg}</div>}
                 </td>
                 <td className={`${s.num} ${s.num_wide}`}>
                   <NumField label={`${l.p.name_ko} 단가`} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
@@ -92,6 +104,14 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
     d.accessories[l.a.option_id] = { ...l.entry, case_no: l.case_no, ...patch };
   }, `부속물품 수정: ${accessory_label(l.a)} ${what}`);
   const c = currency_info(doc_currency(doc));
+  // 수량은 정수만 (소수는 이전 값 유지 + 안내)
+  const [qty_err, set_qty_err] = useState<Record<string, { msg: string; n: number }>>({});
+  const set_qty = (l: AccessoryLine, v: number | null) => {
+    const id = l.a.option_id;
+    if (v != null && !Number.isInteger(v)) { set_qty_err((e) => ({ ...e, [id]: { msg: `수량은 정수로 입력하세요 (${v} 미반영)`, n: (e[id]?.n ?? 0) + 1 } })); return; }
+    set_qty_err((e) => { const next = { ...e }; delete next[id]; return next; });
+    set(l, { qty: v ?? 0 }, "수량");
+  };
   const tot = { amt: lines.reduce((a, l) => a + l.amt, 0), nw: lines.reduce((a, l) => a + l.nw, 0), gw: lines.reduce((a, l) => a + l.gw, 0) };
   const cbm = doc.cases.reduce((a, c) => a + case_cbm(c), 0);
 
@@ -135,7 +155,10 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                         {doc.cases.map((c) => <option key={c.no} value={c.no}>{c.no}</option>)}
                       </select>
                     </td>
-                    <td className={s.num}><NumField label={`${accessory_label(l.a)} 수량`} value={l.qty} width={64} onCommit={(v) => set(l, { qty: Math.round(v ?? 0) }, "수량")} /></td>
+                    <td className={s.num}>
+                      <NumField key={qty_err[l.a.option_id]?.n ?? 0} label={`${accessory_label(l.a)} 수량`} value={l.qty} width={64} onCommit={(v) => set_qty(l, v)} />
+                      {qty_err[l.a.option_id] && <div className={s.sub_name_fail} role="alert">{qty_err[l.a.option_id].msg}</div>}
+                    </td>
                     <td>PCS</td>
                     <td className={`${s.num} ${s.num_wide}`}>
                       <NumField label={`${accessory_label(l.a)} 단가`} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.entry.price ?? default_price(l.a, c.code)} onCommit={(v) => set(l, { price: v }, "단가")} />

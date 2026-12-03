@@ -4,6 +4,7 @@
 // 파일은 브라우저 안에서만 읽고 쓴다 (AI·외부 서버로 보내지 않음). 넣을 칸은 담당자가 확인 창에서 고른다.
 import type { Cell, Worksheet } from "exceljs";
 import { currency_info, round_money, type DocData } from "./calc";
+import { currency_mark, detect_currency, fmt_currency, mark_fits } from "./currency_detect";
 import { load_exceljs } from "./excel_export";
 
 export type FillValues = Record<FieldKey, string>;
@@ -118,12 +119,11 @@ const COLS: [ColKey, RegExp][] = [
 
 const BOX_HEAD = /\b(ctns?|cartons?|box(es)?|cases?|pkgs?|packages?)\b|박스|상자|카톤/;
 
-/** 양식의 금액 통화: 단가·금액 머리글과 "Currency" 칸 옆·아래 값에서 찾는다. "$"만 있으면 모름. 여러 개면 모두 */
-const CUR_SIGN: [RegExp, string][] = [
-  [/\bUSD\b|US\$/i, "USD"], [/\bEUR\b|€/i, "EUR"], [/\bSGD\b|S\$/i, "SGD"], [/\bKRW\b|₩/i, "KRW"],
-  [/\bJPY\b|¥/i, "JPY"], [/\bGBP\b|£/i, "GBP"], [/\bCNY\b|RMB/i, "CNY"], [/\bHKD\b|HK\$/i, "HKD"],
-];
-function sheet_currencies(ws: Worksheet, cols: number[], header_row: number): string[] {
+/**
+ * 양식의 금액 통화 표지: 단가·금액 머리글, "Currency" 칸 옆·아래 값, 품목·합계 줄 단가·금액 칸의 셀 서식에서 찾는다.
+ * 코드("USD") 또는 "$"·"¥"(기호만이라 구분 불가). 여러 개면 모두 (#20 리뷰: USD 서식 칸에 EUR 금액이 USD로 보임)
+ */
+function sheet_currencies(ws: Worksheet, cols: number[], header_row: number, money_rows: number[]): string[] {
   const texts: string[] = header_row ? cols.map((c) => text_of(ws.getCell(header_row, c))) : [];
   const labels: [number, number][] = [];
   ws.eachRow({ includeEmpty: false }, (row) => row.eachCell({ includeEmpty: false }, (c, col) => {
@@ -131,7 +131,13 @@ function sheet_currencies(ws: Worksheet, cols: number[], header_row: number): st
   }));
   labels.forEach(([r, col]) => { texts.push(text_of(ws.findCell(r, col + 1) ?? ({ value: null } as Cell))); texts.push(text_of(ws.findCell(r + 1, col) ?? ({ value: null } as Cell))); });
   const out = new Set<string>();
-  texts.forEach((t) => CUR_SIGN.forEach(([re, code]) => { if (re.test(t)) out.add(code); }));
+  texts.forEach((t) => { const m = currency_mark(detect_currency(t)); if (m) out.add(m); });
+  // 값을 넣을 칸의 숫자 서식 (값은 숫자로 넣으므로 서식의 통화 기호가 그대로 보인다)
+  money_rows.forEach((r) => cols.forEach((c) => {
+    const cell = ws.findCell(r, c);
+    const m = currency_mark(fmt_currency((cell?.master ?? cell)?.numFmt));
+    if (m) out.add(m);
+  }));
   return [...out];
 }
 
@@ -170,7 +176,13 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
   let seq = 0;
 
   wb.eachSheet((ws) => {
-    const is_pl = doc_kind === "PL" ? true : doc_kind === "CI" ? false : /packing/i.test(ws.name) || (() => { let t = false; ws.eachRow((row) => row.eachCell((c) => { if (/packing\s*list/i.test(text_of(c))) t = true; })); return t; })();
+    const has_text = (re: RegExp) => { let t = false; ws.eachRow((row) => row.eachCell((c) => { if (re.test(text_of(c))) t = true; })); return t; };
+    const pl_text = /packing|\bp\/?l\b/i.test(ws.name) || has_text(/packing\s*list/i);
+    // "Commercial Invoice No."처럼 번호 칸 라벨이 아닌 제목·시트 이름만 CI 근거로 본다 (PL에도 송장 번호 칸은 흔함)
+    const ci_text = /invoice|\bci\b/i.test(ws.name) || has_text(/commercial\s*invoice(?!\s*(no|number|date|#|ref))/i);
+    // 통합 양식에서도 PL만 있는 시트는 PL로 다룬다 → 은행·계좌·금액을 넣지 않음 (#20 리뷰: PL 시트에 계좌번호가 들어감)
+    const sheet_kind: TemplateKind = doc_kind === "CIPL" && pl_text && !ci_text ? "PL" : doc_kind;
+    const is_pl = sheet_kind === "PL" ? true : sheet_kind === "CI" ? false : pl_text;
     const table = find_table(ws);
     const used = new Set<string>();   // 한 칸에 두 값을 넣지 않게
     // 양식 폭·높이: 값이나 테두리가 있는 칸 기준 (칸을 살펴보기 전에 잰다. getCell은 없는 칸을 새로 만들기 때문)
@@ -182,9 +194,23 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       if (m.model) { width = Math.max(width, m.model.right); height = Math.max(height, m.model.bottom); }
     }
     const per_sheet = new Set<FieldKey>();
-    // 양식 통화가 CI 통화와 다르면(CI는 USD인데 양식은 EUR 등) 금액을 넣지 않는다. 숫자만 옮기면 틀린 금액이 됨 (PR #14 리뷰)
-    const curs = sheet_currencies(ws, table ? [table.cols.price, table.cols.amount].filter((x): x is number => !!x) : [], table?.row ?? 0);
-    const money_ok = curs.every((c) => c === ci_cur);
+    // 품목 표 머리글 아래 빈 줄 수 (합계 줄이나 내용 있는 줄을 만나면 멈춤)
+    let capacity = 0, total_row = 0;
+    if (table) {
+      const col_list = Object.values(table.cols) as number[];
+      for (let r = table.row + 1; r <= ws.rowCount; r++) {
+        const row_text = col_list.map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
+        const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
+        if (any_total) { total_row = r; break; }
+        if (row_text.trim()) break;
+        capacity++;
+      }
+    }
+    // 양식 통화가 CI 통화와 다르면(CI는 USD인데 양식은 EUR, 칸 서식이 $인데 CI는 KRW 등) 금액을 넣지 않는다.
+    // 숫자만 옮기면 틀린 금액이 됨 (PR #14 · #20 리뷰). "$"만 → USD·SGD, "¥"만 → JPY·CNY일 때만 넣는다
+    const money_rows = table ? [...Array.from({ length: capacity }, (_, i) => table.row + 1 + i), ...(total_row ? [total_row] : [])] : [];
+    const curs = sheet_currencies(ws, table ? [table.cols.price, table.cols.amount].filter((x): x is number => !!x) : [], table?.row ?? 0, money_rows);
+    const money_ok = curs.every((c) => mark_fits(c, ci_cur));
 
     ws.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (c) => {
@@ -195,7 +221,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
         let f = FIELDS.find((x) => x.re.test(t));
         // "Date" 하나만 있으면 시트가 PL이면 PL 날짜, 아니면 Invoice 날짜
         if (!f && /^(date|dated)$/.test(t)) f = FIELDS.find((x) => x.key === (is_pl ? "pl_date" : "inv_date"));
-        if (!f || per_sheet.has(f.key) || skip_field(doc_kind, f.key)) return;
+        if (!f || per_sheet.has(f.key) || skip_field(sheet_kind, f.key)) return;
         per_sheet.add(f.key);
         found.add(f.key);
         const value = v[f.key];
@@ -220,23 +246,13 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     });
 
     if (!table) return;
-    // 머리글 아래 빈 줄 수 (합계 줄이나 내용 있는 줄을 만나면 멈춤)
     const cols = table.cols;
-    const col_list = Object.values(cols) as number[];
-    let capacity = 0, total_row = 0;
-    for (let r = table.row + 1; r <= ws.rowCount; r++) {
-      const row_text = col_list.map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
-      const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
-      if (any_total) { total_row = r; break; }
-      if (row_text.trim()) break;
-      capacity++;
-    }
-    const kind: ItemTable["kind"] = doc_kind === "CI" ? "CI" : doc_kind === "PL" ? "PL"
+    const kind: ItemTable["kind"] = sheet_kind === "CI" ? "CI" : sheet_kind === "PL" ? "PL"
       : cols.price || cols.amount ? (cols.nw || cols.gw || cols.ctn ? "CI+PL" : "CI") : "PL";
     const n = Math.max(d.ci.length, d.pl.length);
     const notes: string[] = [];
     if (kind !== "PL" && money_ok && !curs.length && ci_cur !== "USD") notes.push(`양식에 통화 표시가 없습니다. CI 금액(${ci_cur})을 그대로 넣으니 양식 통화를 확인하세요.`);
-    if (kind !== "PL" && !money_ok) notes.push(`양식 금액 통화 ${curs.filter((c) => c !== ci_cur).join("·")}: CI 금액(${ci_cur})을 넣지 않습니다. 단가·금액은 직접 입력하세요.`);
+    if (kind !== "PL" && !money_ok) notes.push(`양식 금액 통화(머리글·칸 서식) ${curs.filter((c) => !mark_fits(c, ci_cur)).join("·")} ≠ CI 통화 ${ci_cur}: 단가·금액·합계 금액을 넣지 않습니다. 양식 통화를 바꾸거나 직접 입력하세요.`);
     // 칸이 모자라 못 넣은 품목이 있으면 합계 줄을 채우지 않는다 (표에 없는 품목이 합계에 들어가지 않게, PR #14 리뷰)
     const complete = n <= capacity;
     if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
@@ -262,8 +278,9 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
         put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty ? " (박스당)" : ""}`);
         put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`);
       }
+      // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
+      if (kind !== "CI" || table.box_qty) { if (pl && !pl.acc) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
-        if (pl && !pl.acc) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`);
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
         put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
       }
@@ -272,8 +289,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
       if (kind !== "PL" && money_ok) put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
       put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
+      if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (d.pl[i] && !d.pl[i].acc ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       if (kind !== "CI") {
-        put(total_row, "ctn", tot((i) => (d.pl[i] && !d.pl[i].acc ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
         put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
         put(total_row, "gw", tot((i) => d.pl[i]?.gw ?? 0), "합계 G.W");
       }

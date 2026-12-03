@@ -93,7 +93,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
 
   // 통화·합계 확인: PI Total ↔ PI 품목 금액 합 ↔ CI 반영 후 금액 (PI 통화 = CI 통화일 때만 금액 비교)
   const money = (v: number, cur: string | null) => `${cur ?? ""} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
-  const row_amount = (r: ProdRow) => (r.amount != null ? r.amount : r.free ? 0 : r.price != null && r.price_text.trim() ? line_amount(r.qty, r.price) : null);
+  const row_amount = (r: ProdRow) => (r.amount != null ? r.amount : r.free ? 0 : r.price != null && r.price_text.trim() ? line_amount(r.qty, r.price, r.currency ?? review?.currency ?? undefined) : null);
   const checks: { ok: boolean; text: string }[] = [];
   if (review) {
     const all_amounts = review.prods.map(row_amount);

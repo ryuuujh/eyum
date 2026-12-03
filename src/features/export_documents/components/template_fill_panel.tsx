@@ -76,27 +76,32 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
   // DocData는 화면을 그릴 때마다 새로 만들어지므로, 실제 값이 바뀌었을 때만 다시 채운다
   const sig = JSON.stringify([fill_values(d, origin), d.ci, d.pl]);
   const off_sig = off.join("|");
+  // 지금 화면 값 · 양식 종류 · 칸 선택으로 다시 채우기가 끝났는지. 끝나기 전에는 내려받지 않는다 (#20 리뷰: CI → PL로 바꾼 직후 내려받으면 이전 계좌번호가 남음)
+  const want = JSON.stringify([tpl.id, tpl.kind, sig, off_sig]);
+  const [done, set_done] = useState("");
+  const pending = done !== want;
 
   useEffect(() => {
     let stale = false;
     (async () => {
       try {
         const { d: cur, origin: org } = latest.current;
+        const key = want;
         const sc = await scan_template(tpl.buf.slice(0), fill_values(cur, org), cur, tpl.kind);
         const placements = sc.placements.map((p) => ({ ...p, on: !off.includes(placement_key(p)) }));
         const wb = await filled_workbook(tpl.buf.slice(0), placements);
         const v = sheet_views(wb, new Set(placements.filter((p) => p.on).map(placement_key)));
         if (stale) return;
-        set_scan({ ...sc, placements }); set_views(v); set_error("");
+        set_scan({ ...sc, placements }); set_views(v); set_error(""); set_done(key);
       } catch (e) {
         if (!stale) set_error(e instanceof Error ? e.message : String(e));
       }
     })();
     return () => { stale = true; };
-  }, [tpl, sig, off_sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tpl, sig, off_sig, want]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function download() {
-    if (!scan) return;
+    if (!scan || pending) return;
     try {
       const out = await fill_template(tpl.buf.slice(0), scan.placements);
       const base = tpl.file.replace(/\.xlsx$/i, "");
@@ -132,8 +137,8 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
         <div className={s.spacer} />
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onBack} title="올린 양식은 그대로 두고 혜윰 CI/PL 양식 미리보기로 돌아갑니다">기본 양식으로 보기</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_pick_open(true)}>채울 칸 고르기</button>
-        <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count}
-          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : undefined} onClick={() => void download()}>이 양식으로 내려받기</button>
+        <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count || pending}
+          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : pending ? "양식을 다시 채우는 중입니다." : undefined} onClick={() => void download()}>{pending ? "다시 채우는 중…" : "이 양식으로 내려받기"}</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onClose}>양식 닫기</button>
       </div>
       {!scan.placements.length && <div className={s.alert_fail} style={{ marginTop: 8 }}>채울 칸을 찾지 못했습니다. Invoice No., Consignee, Description 등 항목명이 있는 양식인지 확인하세요.</div>}

@@ -308,3 +308,15 @@
 - 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents`. tsx로 가상 통합 양식(Shipper·Invoice No.·Packing List No.·Consignee·Port of Loading·Terms of Payment, 품목 머리글 No/Description/Quantity/Unit Price/Amount/CTN/N.W/G.W)을 세 종류로 각각 scan
 - 관찰한 결과: 통과·오류 0. CI → 표 CI, 결제조건·단가·금액·합계 금액 들어가고 PL No.·박스·N.W·G.W 없음. PL → 표 PL, PL No.·박스·N.W·G.W 들어가고 결제조건·단가·금액 없음. 통합 → 전부
 - 미검증: 브라우저에서 메뉴·파일 선택·종류 칩 변경 화면 확인
+
+## 2026-12-03 / PR #20 리뷰 반영
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. tsx로 리뷰 예시 재현
+- 관찰한 결과 (모두 통과·오류 0)
+  - 통화 판정: CN¥120 → CNY, ¥120 → 미정, JP¥ → JPY, [$¥-804] → CNY, [$¥-411] → JPY, _("$"* …) → "$"만, [$$-409] → USD, "€" → EUR
+  - EUR 송장(24개 × €3 = €72) → 단가·금액 칸 서식 $인 CI 양식: 단가·금액·합계 금액 안 넣음, 안내 "양식 금액 통화(머리글·칸 서식) $ ≠ CI 통화 EUR"
+  - CI 양식 "Quantity (CTN)", 12개입 2박스: 박스 수 2, 박스당 단가 36, 금액 72, 합계 박스 2·합계 금액 72
+  - 통합 양식 CI 시트 + PL 시트(둘 다 Bank·Account No 라벨): CI 시트만 은행·계좌번호, PL 시트는 Invoice No.만
+  - PI KRW 9.5 × 3개, 금액 29: 단가 9.5 반영
+  - 수출신고서 KRW 2박스 × 12 × 1,000원: 통화코드 KRW, 거래구분·결제금액·신고총액 "CI 합계 KRW 24,000"
+- 미검증: 브라우저에서 수량 소수 안내, 양식 종류 변경 직후 내려받기 버튼 꺼짐, 실제 엑셀 파일을 열어 확인 (리뷰어 재확인 필요)
