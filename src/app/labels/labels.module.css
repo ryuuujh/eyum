@@ -27,6 +27,31 @@
 .reg_title { margin: 0; font-size: var(--text_body); font-weight: 750; }
 .reg_list { display: grid; gap: 2px; margin: var(--space_1) 0 0; padding: 0; list-style: none; }
 .reg_meta { margin-top: var(--space_1); color: var(--color_muted); font-size: var(--text_label); }
+/* 12/3 박진혁: 라벨 검토 결과(조치 필요 → 검토 필요 → 자료 확인됨 접힘). 노란 상자(reg_box)는 최유진 PM 디자인 그대로. */
+.reg_box > .section_head { margin-bottom: var(--space_2); }
+.result_group { margin-top: var(--space_3); }
+.action_head, .review_head { display: flex; align-items: center; gap: var(--space_2); margin: 0 0 var(--space_1); font-size: var(--text_label); font-weight: 750; }
+.action_head { color: #b42318; }
+.review_head { color: #8a5a00; }
+.alert_icon { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: #d92d20; color: #fff; font-size: .75rem; font-weight: 800; line-height: 1; }
+.action_list, .review_list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.action_list > li { color: #b42318; overflow-wrap: anywhere; }
+.action_list > li a { color: inherit; text-decoration: underline; }
+.action_lines, .action_list .check_body, .action_list .detail { color: var(--color_text); }
+.action_list .check_body a { color: var(--color_primary); }
+/* 12/3 박진혁(최유진 PM 의견): 공통 법령 근거 줄과 토글 안 본문. 테두리 상자 대신 들여쓰기만. */
+.law_head { margin-top: var(--space_1); color: var(--color_muted); font-size: var(--text_label); }
+.law_head p { margin: 0; }
+.law_head a { color: var(--color_text); text-decoration: underline; }
+.check_body { margin: var(--space_1) 0 var(--space_2) 1.1rem; font-size: var(--text_label); }
+.check_body_head { margin: 0 0 2px; color: var(--color_muted); font-weight: 650; }
+.check_sources { display: grid; gap: 2px; margin: 0; padding-inline-start: 1.1rem; }
+.check_sources a { text-decoration: underline; }
+.workspace .reg_box .check_item > .detail { margin: var(--space_1) 0 var(--space_2) 1.1rem; padding: 0; border: 0; font-size: var(--text_label); }
+.workspace .reg_box .check_item { margin: 0; padding: 0; border: 0; }
+.workspace .reg_box .check_item > summary { margin: 0; font-size: var(--text_body); cursor: pointer; }
+.workspace .reg_box .checked_fold { margin-top: var(--space_3); padding-top: var(--space_2); border-top: 1px solid #f0dfb4; }
+.workspace .reg_box .checked_fold > summary { font-weight: 700; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space_4); align-items: start; }
 .left { display: grid; gap: var(--space_4); min-width: 0; }
 .right { position: sticky; top: var(--space_4); min-width: 0; max-height: calc(100vh - 2 * var(--space_4)); overflow-y: auto; overscroll-behavior: contain; }
@@ -72,8 +97,25 @@
 .sheet_pending { color: #8a5a00; }
 .term { position: relative; border-bottom: 1px dotted #555; cursor: help; }
 .term:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
-.tip { display: none; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: normal; }
-.term:hover .tip, .term:focus .tip { display: block; }
+.tip { visibility: hidden; opacity: 0; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: normal; }
+/* 12/3 박진혁: 툴팁은 마우스를 올린 뒤 약 400ms 후 표시(키보드 초점도 같음). 편집 팝업이 열린 문구(data-editing)는 툴팁을 바로 숨긴다. */
+.term:hover .tip, .term:focus-visible .tip { visibility: visible; opacity: 1; transition: opacity .12s ease 400ms, visibility 0s linear 400ms; }
+.term[data-editing] .tip { visibility: hidden; opacity: 0; transition: none; }
+.term_editable { cursor: pointer; border-radius: 2px; }
+.term_editable:hover, .term_editable[aria-expanded="true"] { background: rgb(31 41 55 / .07); }
+/* 12/3 박진혁: 미리보기 직접 수정 팝업. 시트 위에 겹쳐 띄워 라벨 배치·크기를 바꾸지 않는다. */
+.sheet_wrap { position: relative; }
+.edit_popup { position: absolute; z-index: 20; display: grid; gap: var(--space_2); width: min(360px, 100%); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 10px 28px rgb(0 0 0 / .18); color: var(--color_text); font-size: var(--text_label); line-height: 1.45; }
+.edit_popup p { margin: 0; }
+.edit_popup_title { font-size: var(--text_body); }
+.edit_popup_ref { padding: var(--space_2); border-radius: 4px; background: var(--color_background); overflow-wrap: anywhere; white-space: pre-wrap; }
+.edit_popup_label { display: grid; gap: var(--space_1); font-weight: 600; }
+.edit_popup_input { width: 100%; min-height: 4.5rem; padding: .4rem .55rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); font: inherit; font-weight: 400; resize: vertical; }
+.edit_popup_input:focus { border-color: var(--color_primary); outline: 1px solid var(--color_primary); }
+.edit_popup_more > summary { cursor: pointer; color: var(--color_muted); }
+.edit_popup_more ul { margin: var(--space_1) 0 0; padding-inline-start: 1.1rem; overflow-wrap: anywhere; }
+.edit_popup_actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space_2); }
+.edit_popup_actions .btn_fill { min-height: 2rem; padding: .3rem .9rem; }
 .sheet_actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space_2); margin-block: var(--space_3); }
 .sheet_actions [role="status"] { margin-right: auto; font-size: var(--text_label); }
 /* 12/3 PM: 저장 확인 담당자 입력과 [이전 작업] 목록 */

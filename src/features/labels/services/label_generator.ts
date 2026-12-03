@@ -78,6 +78,14 @@ export function edit_draft(draft: LabelDraft, key: string, text: string): LabelD
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
   return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
 }
+// 12/3 박진혁: 직접 고친 줄을 자동 생성 원본 줄로 되돌린다(문구·한국어 뜻·상태·사유 모두 원본 그대로).
+// 원본과 같은 문구를 "직접 수정"으로 남기지 않기 위해 edit_draft 대신 쓴다. 다른 제품·원자료의 원본이면 바꾸지 않는다.
+export function restore_row(draft: LabelDraft, original: LabelDraft, key: string): LabelDraft {
+  const base = original.rows.find(row => row.key === key);
+  if (!base || draft.key !== original.key || draft.source_signature !== original.source_signature || !draft.rows.some(row => row.key === key)) return draft;
+  const rows = draft.rows.map(row => row.key === key ? { ...base } : row);
+  return { ...draft, rows, edited: rows.some(row => row.status === 'edited') };
+}
 // 12/3 PM 결정: 포장을 바꿀 때 다른 포장 초안에서 직접 고친 문구를 이어받는다.
 // 두 포장에 같은 뜻으로 쓰이는 줄만 옮긴다. 내용량·보관·조리·영양처럼 포장마다 기준이 다른 줄과 생산분 입력에서 오는 줄은 옮기지 않는다.
 export const shared_row_keys = ['product_name', 'ingredients', 'allergens', 'precaution', 'origin', 'manufacturer'] as const;
