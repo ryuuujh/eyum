@@ -262,3 +262,61 @@
   - 수출신고서 "CI/PL에서 먼저 해결할 것"에 `cipl_blockers` 결과(부속물품 조회 실패·수출자 정보·입수·중량·단가) 표시
   - #14 저장본 엑셀: 시험용 저장본(스냅숏)을 브라우저에 넣고 이전 작업 → "저장본 엑셀" → `TEST-INV-MERGE_CI_PL.xlsx` 받음. CI·PL 시트에 저장본 값(송장번호, 수량 36, 금액 90, PARIS, FRANCE) 확인
 - 미검증: 화면에서 "저장"을 눌러 저장본을 만드는 흐름(로컬 제품 정보에 입수·박스 중량이 없고 부속물품 API 503이라 저장이 막힘), 불러온 문서 누락 품목이 수출신고서 탭에서 막히는지 화면 확인
+
+## 2026-12-02 / CI/PL 다른 양식 업로드 시 미리보기도 그 양식으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`. tsx로 가상 물류사 양식(제목 병합, Shipper·Invoice No.·Consignee·Port of Loading 라벨, No/Description/Quantity/Unit Price/Amount 품목 표 3줄, Total 줄)을 만들어 `scan_template` → `filled_workbook` → `sheet_views` 실행, Port of Loading 칸은 끈 상태로
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0. 수출자→A4, Invoice No.→E3, 수입자→A7, 품목 2줄(10·11행), 합계 금액 66·수량 36이 들어가고 채운 칸 표시(filled)됨. 끈 Port of Loading(E6)은 비어 있음. 제목 병합 colspan 5·굵게·가운데, 열 너비 5개 px로 변환됨
+- 미검증: 브라우저에서 업로드·탭 전환·칸 고르기·내려받기 화면 확인, 실제 물류사 양식, `npm run build`
+
+## 2026-12-02 / 업로드 양식에서 기본 양식으로 돌아가는 버튼
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / CI/PL PDF 오른쪽 테두리 잘림
+
+- 수행 방법: `doc_preview.tsx`의 PL·CI 미리보기를 가상 값으로 정적 HTML로 그리고(cipl.module.css + 앱 공통 `* { box-sizing: border-box }`), 헤드리스 Chrome `--print-to-pdf`로 A4 PDF를 만들어 이미지로 확인. 고치기 전·후 인쇄 규칙 비교
+- 관찰한 결과: 고치기 전 + border-box → PL 오른쪽 바깥 선이 잘림(사용자 화면과 같은 현상 재현). border-box가 없으면 잘리지 않음 → 앱 공통 box-sizing과 표 폭 100%가 겹쳐 생기는 문제. 고친 뒤 + border-box → 오른쪽 선이 보임
+- 미검증: 앱 화면에서 직접 PDF 저장 (사용자 확인 필요). 정적 HTML은 인쇄 전환 규칙(:global)을 빼고 같은 값을 바로 넣어 시험
+
+## 2026-12-02 / 수출 제품 Pack(EA) 입력으로 박스 수 계산
+
+- 수행 방법: `npx tsc --noEmit`, `eslint item_tables.tsx`, 개발 서버에서 `/export_documents` 컴파일·200 응답 확인
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0, 페이지 정상 컴파일
+- 미검증: 브라우저에서 Pack 입력 → 박스 수·중량 계산, 나누어떨어지지 않을 때 안내 문구 화면 확인
+
+## 2026-12-02 / CI/PL 표 숫자 입력 칸 오른쪽 정렬 맞춤
+
+- 수행 방법: CSS만 변경 (칸 안쪽 여백 10px + 입력 칸 테두리 1px = 입력 칸 안쪽 여백 10px + 테두리 1px로 계산)
+- 미검증: 브라우저 화면에서 정렬 확인
+
+## 2026-12-02 / CI/PL 수출 제품 표 금액·중량 칸 사이 여백
+
+- 수행 방법: typecheck, eslint
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / CI/PL 입력 칸 폭 줄이기, CI 통화 선택
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents`, 개발 서버 `/export_documents`·`/export_declaration` 200 확인. tsx로 CI 통화 KRW 가상 송장 계산 (KRW 기본 단가 2,500 제품 3박스, 직접 단가 1,234.5 2박스, USD 기본 단가 제품 1박스), 통화 없는 예전 저장값 불러오기
+- 관찰한 결과: 통과·오류 0. 금액 150,000 / 49,380(원 단위 반올림), USD 기본 단가 제품은 "KRW 단가 입력 필요"로 저장 막힘, DocData.currency KRW, 표기 "₩ 60,000", "€ 12.50", "S$ 0.8333". 예전 저장값은 USD
+- 미검증: 브라우저에서 통화 선택·확인 창·미리보기·엑셀 파일 열어 보기, PI 가져오기 화면, 다른 양식 채우기 화면
+
+## 2026-12-02 / 다른 양식 업로드 시 양식 종류(CI · PL · 통합) 선택
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents`. tsx로 가상 통합 양식(Shipper·Invoice No.·Packing List No.·Consignee·Port of Loading·Terms of Payment, 품목 머리글 No/Description/Quantity/Unit Price/Amount/CTN/N.W/G.W)을 세 종류로 각각 scan
+- 관찰한 결과: 통과·오류 0. CI → 표 CI, 결제조건·단가·금액·합계 금액 들어가고 PL No.·박스·N.W·G.W 없음. PL → 표 PL, PL No.·박스·N.W·G.W 들어가고 결제조건·단가·금액 없음. 통합 → 전부
+- 미검증: 브라우저에서 메뉴·파일 선택·종류 칩 변경 화면 확인
+
+## 2026-12-03 / PR #20 리뷰 반영
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. tsx로 리뷰 예시 재현
+- 관찰한 결과 (모두 통과·오류 0)
+  - 통화 판정: CN¥120 → CNY, ¥120 → 미정, JP¥ → JPY, [$¥-804] → CNY, [$¥-411] → JPY, _("$"* …) → "$"만, [$$-409] → USD, "€" → EUR
+  - EUR 송장(24개 × €3 = €72) → 단가·금액 칸 서식 $인 CI 양식: 단가·금액·합계 금액 안 넣음, 안내 "양식 금액 통화(머리글·칸 서식) $ ≠ CI 통화 EUR"
+  - CI 양식 "Quantity (CTN)", 12개입 2박스: 박스 수 2, 박스당 단가 36, 금액 72, 합계 박스 2·합계 금액 72
+  - 통합 양식 CI 시트 + PL 시트(둘 다 Bank·Account No 라벨): CI 시트만 은행·계좌번호, PL 시트는 Invoice No.만
+  - PI KRW 9.5 × 3개, 금액 29: 단가 9.5 반영
+  - 수출신고서 KRW 2박스 × 12 × 1,000원: 통화코드 KRW, 거래구분·결제금액·신고총액 "CI 합계 KRW 24,000"
+- 미검증: 브라우저에서 수량 소수 안내, 양식 종류 변경 직후 내려받기 버튼 꺼짐, 실제 엑셀 파일을 열어 확인 (리뷰어 재확인 필요)
