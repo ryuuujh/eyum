@@ -320,3 +320,7 @@
 - 요청: 45mL→25g 자료+100mL당 영양표가 100g당으로 저장되는 문제, 제품명 열이 둘째 열일 때 행 섞임, 개수 1,000 → 1, HS 품목표 `혜윰 PL` 5행 확인.
 - 변경: apply_changes.ts(기준 단위 비교·양 먼저 적용), form.ts(unit_move_errors·쉼표), save.ts, product_form.tsx, product_split.ts(제품명 열 위치 무관), hyeyum_items.csv·hyeyum_library.py·마이그레이션 주석(가상 예시로 교체).
 - 12/2: 단위가 바뀐 구성품 영양값에 기준(100g당/100mL당) 선택 화면 추가 (holds.ts UNIT_HOLD, batch_flow.tsx).
+
+## 2026-12-03 제품 등록 자료 적용 직후 오류 표시
+
+자료를 채운 뒤 HS 5자리, 숫자 칸의 문자, 외박스 치수 누락이 일반 입력처럼 표시되는 문제를 수정했다. 수출 · 물류 입력 검사를 화면과 서버에 공유하고 등록·수정 화면에서 오류 위치와 수정 방법을 표시한다.

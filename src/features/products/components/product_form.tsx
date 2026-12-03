@@ -6,7 +6,7 @@ import { createContext, Fragment, useContext, useMemo, useState, useTransition, 
 import { cx, TabBar, ui } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
-import { new_comp, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
+import { export_issues, new_comp, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { save_product } from '@/features/products/save';
@@ -37,7 +37,7 @@ const unit_sel = `${ui.input.replace('w-full ', '')} w-24 flex-none`;
 // 11/28: 2열 (넓은 화면), 한 줄 = 이름 110px · 입력 · 표시
 const G2 = 'grid gap-x-9 gap-y-3 lg:grid-cols-2';
 
-type Ctx = { f: Form; hints: StatusHint; setA: (k: string, a: Answer) => void; setP: (k: keyof Form['p'], v: string) => void; setE: (k: keyof Form['exp'], v: string) => void };
+type Ctx = { f: Form; hints: StatusHint; exportIssues: Record<string, string>; setA: (k: string, a: Answer) => void; setP: (k: keyof Form['p'], v: string) => void; setE: (k: keyof Form['exp'], v: string) => void };
 type Ent = 'product' | 'component';
 const FormCtx = createContext<Ctx | null>(null);
 const useCtx = () => useContext(FormCtx)!;
@@ -68,14 +68,23 @@ function Tag({ entity, id, k, value }: { entity: Ent; id: string; k: string; val
 }
 
 /** 한 줄: 이름 110px · 입력 · 표시. full = 두 열 전체 (원재료처럼 긴 칸) */
-function Row({ label, full, tag, children }: { label: string; full?: boolean; tag?: ReactNode; children: ReactNode }) {
+function Row({ label, full, tag, invalidKeys = [], children }: { label: string; full?: boolean; tag?: ReactNode; invalidKeys?: string[]; children: ReactNode }) {
+  const { exportIssues } = useCtx();
+  const invalid = invalidKeys.filter((key) => exportIssues[key]);
   return (
     <div className={cx(`grid grid-cols-1 items-start gap-1.5 sm:grid-cols-[110px_minmax(0,1fr)_96px] sm:gap-3 ${full ? 'lg:col-span-2' : ''}`)}>
       <span className={cx("text-sm font-medium text-slate-700 sm:pt-2")}>{label}</span>
-      <div className={cx("min-w-0")}>{children}</div>
-      <div className={cx("sm:pt-2")}>{tag}</div>
+      <div className={cx("min-w-0")}>
+        {children}
+        {invalid.map((key) => <p key={key} id={`export-error-${key}`} className={cx("mt-1 text-sm text-rose-700")}>{exportIssues[key]}</p>)}
+      </div>
+      <div className={cx("sm:pt-2")}>{invalid.length ? <span className={cx("text-xs font-semibold text-rose-700")}>수정 필요</span> : tag}</div>
     </div>
   );
+}
+
+function export_input_error(issues: Record<string, string>, key: string) {
+  return issues[key] ? { 'aria-invalid': true as const, 'aria-describedby': `export-error-${key}` } : {};
 }
 
 /** 점선 아래 접어 둔 선택 칸 */
@@ -117,13 +126,13 @@ function PSelect({ k, label, options }: { k: keyof Form['p']; label: string; opt
   );
 }
 function ENum({ k, label, unit }: { k: keyof Form['exp']; label: string; unit?: string }) {
-  const { f, setE } = useCtx();
+  const { f, setE, exportIssues } = useCtx();
   const tone = useTone();
   const tracked = !!DEF[k] && !DEF[k].optional;
   return (
-    <Row label={label} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={f.exp[k]} /> : null}>
+    <Row label={label} invalidKeys={[k]} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={f.exp[k]} /> : null}>
       <div className={cx("relative")}>
-        <input className={cx(`${tracked ? tone('product', f.id, k, f.exp[k]) : input} ${unit ? 'pr-12' : ''}`)} inputMode="decimal" value={f.exp[k]} onChange={(e) => setE(k, e.target.value)} />
+        <input {...export_input_error(exportIssues, k)} className={cx(`${tracked ? tone('product', f.id, k, f.exp[k]) : input} ${unit ? 'pr-12' : ''}`)} inputMode="decimal" value={f.exp[k]} onChange={(e) => setE(k, e.target.value)} />
         {unit && <span className={cx("pointer-events-none absolute right-3 top-0 bottom-0 flex items-center text-sm text-slate-400")}>{unit}</span>}
       </div>
     </Row>
@@ -131,14 +140,14 @@ function ENum({ k, label, unit }: { k: keyof Form['exp']; label: string; unit?: 
 }
 /** 숫자 여러 칸 (포장 크기 · CTN 크기 등). k = 묶은 칸 이름(상태 기준) */
 function Multi({ label, k, cols, names, value, set, sep = '×', tracked = true }: { label: string; k: string; cols: string[]; names: string[]; value: Record<string, string>; set: (col: string, v: string) => void; sep?: string; tracked?: boolean }) {
-  const { f } = useCtx();
+  const { f, exportIssues } = useCtx();
   const tone = useTone();
   const joined = cols.every((c) => value[c]?.trim()) ? cols.map((c) => value[c]).join('×') : '';
   return (
-    <Row label={label} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={joined} /> : null}>
+    <Row label={label} invalidKeys={cols} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={joined} /> : null}>
       <div className={cx("flex items-center gap-2")}>
         {cols.map((c, i) => <Fragment key={c}>{i > 0 && <span className={cx("text-slate-400")}>{i === 2 && sep !== '×' ? sep : '×'}</span>}
-          <input aria-label={names[i]} placeholder={names[i]} className={cx(tracked ? tone('product', f.id, k, value[c] ?? '') : input)} inputMode="decimal" value={value[c] ?? ''} onChange={(e) => set(c, e.target.value)} /></Fragment>)}
+          <input {...export_input_error(exportIssues, c)} aria-label={names[i]} placeholder={names[i]} className={cx(tracked ? tone('product', f.id, k, value[c] ?? '') : input)} inputMode="decimal" value={value[c] ?? ''} onChange={(e) => set(c, e.target.value)} /></Fragment>)}
       </div>
     </Row>
   );
@@ -211,8 +220,11 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
     return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
   }, [f.comps, f.p.servings_per_pack]);
 
+  const exportIssues = export_issues(f.exp);
+  const export_issue_count = Object.keys(exportIssues).length;
   const submit = () => start(async () => {
     setErrors([]);
+    if (export_issue_count) { setTab('export'); return; }
     const moved = f.comps.filter((c) => unit_moved(c) && !c.nutrition_source.trim());
     if (moved.length) { setErrors([`${moved.map((c) => c.name || '구성품').join(', ')}: 단위가 바뀌어 영양값 기준을 다시 확인해야 해요. 영양성분 탭에서 값과 영양성분 자료를 확인해 주세요.`]); return; }
     const r = await save_product(f);
@@ -227,7 +239,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   const set_pack = (i: number, patch: Partial<Form['packaging'][number]>) => setF((y) => ({ ...y, packaging: y.packaging.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
 
   return (
-    <FormCtx.Provider value={{ f, hints, setA: set_a, setP: set_p, setE: set_e }}>
+    <FormCtx.Provider value={{ f, hints, exportIssues, setA: set_a, setP: set_p, setE: set_e }}>
       <div className={cx("-mt-2 mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-500")}>
         {sources.length > 0 && <span>읽은 자료 {sources.length}개</span>}
         {sources.map((s) => <span key={s} className={cx("rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600")}>{s}</span>)}
@@ -241,6 +253,12 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
         </div>
       )}
       {upload && <ReadMaterialsModal target={{ form: f }} onPicked={fill} onClose={() => setUpload(false)} onSkip={startWithUpload && sources.length === 0 ? () => setUpload(false) : undefined} />}
+      {export_issue_count > 0 && (
+        <div className={cx("my-2 flex flex-wrap items-center gap-2 rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700")}>
+          <span role="status">수출 · 물류에서 수정할 항목 {export_issue_count}개가 있어요.</span>
+          {tab !== 'export' && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setTab('export')}>오류 확인</button>}
+        </div>
+      )}
 
       <TabBar className="mt-2" tabs={TABS.map(([k, label]) => ({ key: k, label, count: empty_by_tab[k] > 0 ? `빈 칸 ${empty_by_tab[k]}` : '다 채움' }))} value={tab} onChange={setTab} />
 
@@ -476,15 +494,15 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
         {tab === 'export' && (
           <>
             <div className={cx(G2)}>
-              <Row label="HS 6자리" tag={<Tag entity="product" id={f.id} k="hs6" value={f.exp.hs6} />}>
-                <input className={cx(tone('product', f.id, 'hs6', f.exp.hs6))} inputMode="numeric" maxLength={6} value={f.exp.hs6} placeholder="예: 190190" onChange={(e) => set_e('hs6', e.target.value)} />
+              <Row label="HS 6자리" invalidKeys={['hs6']} tag={<Tag entity="product" id={f.id} k="hs6" value={f.exp.hs6} />}>
+                <input {...export_input_error(exportIssues, 'hs6')} className={cx(tone('product', f.id, 'hs6', f.exp.hs6))} inputMode="numeric" value={f.exp.hs6} placeholder="예: 190190" onChange={(e) => set_e('hs6', e.target.value)} />
               </Row>
-              <Row label="HSK 10자리" tag={<Tag entity="product" id={f.id} k="hsk10" value={f.exp.hsk10} />}>
-                <input className={cx(tone('product', f.id, 'hsk10', f.exp.hsk10))} inputMode="numeric" maxLength={14} value={f.exp.hsk10} placeholder="예: 1902.30-1000" onChange={(e) => set_e('hsk10', e.target.value)} />
+              <Row label="HSK 10자리" invalidKeys={['hsk10']} tag={<Tag entity="product" id={f.id} k="hsk10" value={f.exp.hsk10} />}>
+                <input {...export_input_error(exportIssues, 'hsk10')} className={cx(tone('product', f.id, 'hsk10', f.exp.hsk10))} inputMode="numeric" value={f.exp.hsk10} placeholder="예: 1902.30-1000" onChange={(e) => set_e('hsk10', e.target.value)} />
               </Row>
-              <Row label="단가 (내부만)" tag={<Tag entity="product" id={f.id} k="unit_price" value={f.exp.unit_price} />}>
+              <Row label="단가 (내부만)" invalidKeys={['unit_price']} tag={<Tag entity="product" id={f.id} k="unit_price" value={f.exp.unit_price} />}>
                 <div className={cx("flex gap-2")}>
-                  <input className={cx(tone('product', f.id, 'unit_price', f.exp.unit_price))} inputMode="decimal" value={f.exp.unit_price} onChange={(e) => set_e('unit_price', e.target.value)} />
+                  <input {...export_input_error(exportIssues, 'unit_price')} className={cx(tone('product', f.id, 'unit_price', f.exp.unit_price))} inputMode="decimal" value={f.exp.unit_price} onChange={(e) => set_e('unit_price', e.target.value)} />
                   <select className={cx(unit_sel)} value={f.exp.currency} onChange={(e) => set_e('currency', e.target.value)}>
                     <option value="">통화</option>{['USD', 'EUR', 'SGD', 'KRW'].map((v) => <option key={v}>{v}</option>)}
                   </select>
@@ -508,7 +526,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
         <ul className={cx("mt-4 rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700")}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
       )}
       <div className={cx("mt-4 flex items-center justify-end gap-3")}>
-        <span className={cx("text-xs text-slate-500")}>비어 있어도 저장할 수 있어요.</span>
+        <span className={cx("text-xs text-slate-500")}>필수 항목과 입력한 값을 확인하면 나머지는 비워 두고 저장할 수 있어요.</span>
         <button onClick={submit} disabled={pending} className={cx("rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60")}>
           {pending ? '저장 중…' : '저장하고 상세 보기'}
         </button>

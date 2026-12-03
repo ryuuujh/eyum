@@ -210,6 +210,44 @@ export type SaveRows = {
   statuses: Omit<FieldStatus, 'id' | 'updated_at'>[];
 };
 
+const DECIMAL_INPUT = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+
+export function export_issues(exp: ProductForm['exp']): Record<string, string> {
+  const issues: Record<string, string> = {};
+  const integers = new Set(['units_per_ctn', 'pallet_layers', 'pallet_ctn_count']);
+  for (const key of EXPORT_NUM) {
+    const value = exp[key as keyof ProductForm['exp']].trim();
+    if (!value) continue;
+    const n = num(value)!;
+    if (!DECIMAL_INPUT.test(value) || !Number.isFinite(n)) {
+      issues[key] = '숫자로 입력해 주세요. 소수점은 점(.)을 써 주세요.';
+    } else if (integers.has(key) && (!Number.isInteger(n) || n < 1 || n > 2147483647)) {
+      issues[key] = '1 이상 2,147,483,647 이하의 정수로 입력해 주세요.';
+    } else if (key === 'unit_price' ? n < 0 : n <= 0) {
+      issues[key] = key === 'unit_price' ? '단가는 0 이상이어야 해요.' : '0보다 큰 값을 입력해 주세요.';
+    }
+  }
+  const hs6 = exp.hs6.trim();
+  const hsk = exp.hsk10.trim();
+  if (hs6 && !/^\d{6}$/.test(hs6)) issues.hs6 = '숫자 6자리로 입력해 주세요. 예: 190190';
+  if (hsk && (!/^\d+(?:[.-]\d+)*$/.test(hsk) || hs_digits(hsk).length !== 10)) {
+    issues.hsk10 = '숫자 10자리로 입력해 주세요. 예: 1902.30-1000';
+  } else if (hsk && hs6 && !issues.hs6 && !hs_digits(hsk).startsWith(hs6)) {
+    issues.hsk10 = '앞 6자리가 HS 6자리와 일치해야 해요.';
+  }
+  const dimensions = [['ctn_l_cm', '가로'], ['ctn_w_cm', '세로'], ['ctn_h_cm', '높이']] as const;
+  if (dimensions.some(([key]) => exp[key].trim())) {
+    for (const [key, label] of dimensions) {
+      if (!exp[key].trim()) issues[key] = `외박스 ${label}를 입력해 주세요. 외박스 크기를 모르면 세 칸을 모두 비워 주세요.`;
+    }
+  }
+  if (exp.ctn_net_kg.trim() && exp.ctn_gross_kg.trim() && !issues.ctn_net_kg && !issues.ctn_gross_kg
+    && num(exp.ctn_gross_kg)! < num(exp.ctn_net_kg)!) {
+    issues.ctn_gross_kg = '총중량은 순중량 이상이어야 해요.';
+  }
+  return issues;
+}
+
 export function validate(f: ProductForm): string[] {
   const e: string[] = [];
   if (!f.p.name_ko.trim()) e.push('제품명을 적어 주세요.');
@@ -226,11 +264,10 @@ export function validate(f: ProductForm): string[] {
   });
   const bad = (k: string, v: string) => v.trim() !== '' && Number.isNaN(Number(v.replace(/,/g, ''))) && k;
   for (const k of PRODUCT_NUM) if (bad(k, f.p[k as keyof ProductForm['p']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
-  for (const k of EXPORT_NUM) if (bad(k, f.exp[k as keyof ProductForm['exp']])) e.push(`숫자만 넣을 수 있는 칸이 있어요 (${k}).`);
-  if (f.exp.hs6.trim() && !/^\d{6}$/.test(f.exp.hs6.trim())) e.push('HS 6자리는 숫자 6개로 적어 주세요.');
-  const k10 = hs_digits(f.exp.hsk10);
-  if (k10 && k10.length !== 10) e.push('HSK 10자리는 숫자 10개로 적어 주세요. (점 · 하이픈은 빼도 돼요)');
-  else if (k10 && f.exp.hs6.trim() && !k10.startsWith(f.exp.hs6.trim())) e.push('HSK 10자리의 앞 6자리가 HS 6자리와 달라요.');
+  for (const [key, issue] of Object.entries(export_issues(f.exp))) {
+    const label = EXPORT_FIELDS.find((field) => field.key === key)?.label ?? '수출 · 물류';
+    e.push(`${label}: ${issue}`);
+  }
   return e;
 }
 
