@@ -1,19 +1,26 @@
 "use client";
 
-// 캘린더 공휴일 (싱가포르·프랑스).
+// 캘린더 공휴일 (대한민국·싱가포르·프랑스).
 // 브라우저가 공개 공휴일 서비스(Nager.Date, 키 없음)에서 연도·국가별 공휴일을 직접 받아 온다. 보내는 정보는 연도와 국가 코드뿐이다.
 //  - 프랑스 날짜는 프랑스 정부 공휴일 서비스(calendrier.api.gouv.fr)와 같음을 확인했다 (2026·2027년).
-//  - 싱가포르는 일요일 공휴일이면 실제로 쉬는 다음 날(대체 휴일) 날짜로 온다.
+//  - 싱가포르·대한민국은 공휴일이 주말이면 원래 날짜 대신 실제로 쉬는 날(대체공휴일) 날짜로 온다 (예: 2026년 3·1절 → 3/2).
+//  - 대한민국은 이름이 한국어(localName)로 온다. 여러 나라에 같은 날이 있으면 같은 한국어 이름으로 묶이도록 영어 이름 표를 먼저 쓴다.
 //  - 받은 목록은 이 브라우저에 하루 동안 보관해 매번 다시 받지 않는다. 못 받으면 지어내지 않고 '불러오지 못함'으로 둔다.
 import { useEffect, useSyncExternalStore } from "react";
 
-export const holiday_countries = ["SG", "FR"] as const;
+/** KR(본사)은 국가 필터와 상관없이 늘 보인다 (calendar_card.tsx) */
+export const holiday_countries = ["KR", "SG", "FR"] as const;
 export type HolidayCountry = (typeof holiday_countries)[number];
 
-export type Holiday = { date: string; country: HolidayCountry; name: string };
+/**
+ * name: 화면에 보이는 한국어 이름 (대한민국은 받은 한국어 이름 그대로, 그 외는 아래 표 → 없으면 현지 이름)
+ * english: 서비스의 영어 이름 (여러 나라의 같은 공휴일을 한 묶음으로 보는 기준)
+ * original: 현지 이름 (마우스를 올리면 괄호로 함께 보여 준다. 예: 성탄절 (Noël))
+ */
+export type Holiday = { date: string; country: HolidayCountry; name: string; english: string; original: string };
 
 const source = "https://date.nager.at/api/v3/PublicHolidays";
-const cache_key = "eyum_home:holidays:v1";
+const cache_key = "eyum_home:holidays:v2"; // v2: 영어·현지 이름을 함께 보관
 const cache_ms = 24 * 60 * 60 * 1000;
 
 /** 공휴일 영어 이름 → 한국어. 표에 없는 이름은 현지 이름 그대로 보여 준다 */
@@ -80,7 +87,7 @@ function parse(country: HolidayCountry, raw: unknown): Holiday[] {
     if (!date || row.global !== true || !types.includes("Public")) return [];
     const english = typeof row.name === "string" ? row.name : "";
     const local = typeof row.localName === "string" ? row.localName : english;
-    return [{ date, country, name: korean_names[english] ?? local }];
+    return [{ date, country, name: country === "KR" ? local : (korean_names[english] ?? local), english, original: local }];
   });
 }
 
@@ -119,7 +126,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** 화면에 보이는 연도들의 싱가포르·프랑스 공휴일. 날짜(YYYY-MM-DD)별 목록과 불러오기 실패 여부 */
+/** 화면에 보이는 연도들의 대한민국·싱가포르·프랑스 공휴일. 날짜(YYYY-MM-DD)별 목록과 불러오기 실패 여부 */
 export function useHolidays(years: number[]) {
   const year_key = [...new Set(years)].sort().join(",");
   useEffect(() => {
