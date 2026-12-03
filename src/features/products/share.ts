@@ -6,7 +6,7 @@ import { LABEL_ADDRESS_ITEMS, LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, STAT
 import { get_product_detail, get_products, type ProductDetail } from './data';
 import { build_detail_view } from './view';
 import { calc_nutrition, type NutritionResult } from './nutrition';
-import { EXPORT_FIELDS, type UseTab } from './fields';
+import { COMPONENT_FIELDS, EXPORT_FIELDS, is_rice_cake, type UseTab } from './fields';
 import { FOOD_DOC_KEYS, type DocKey } from './doc_keys';
 
 export type SharedField = {
@@ -70,6 +70,9 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
   const comp_by_id = new Map(d.components.map((pc) => [pc.component.id, pc.component]));
   const export_keys = new Set(EXPORT_FIELDS.map((f) => f.key));
 
+  const food_type_status = new Map<string, string>();
+  for (const sec of view.info) for (const t of sec.items) { const [e, id, fld] = t.key.split(':'); if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status); }
+
   const fields: SharedField[] = [];
   for (const sec of view.info) {
     for (const t of sec.items) {
@@ -89,6 +92,22 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
         usable: t.status === 'confirmed' || t.status === 'not_applicable',
         wait_reason: reason, wait_label: reason ? WAIT_REASON_LABEL[reason] : null,
         note: t.row?.note ?? null, uses: t.def.uses,
+      });
+    }
+  }
+  // 떡이 아닌 구성품은 증숙 여부를 묻지 않으므로 규제 탭에는 '해당 없음'(바로 쓸 수 있는 값)으로 넘긴다.
+  // 식품유형이 비어 있는 구성품은 아직 떡인지 모르므로 넘기지 않는다 (식품유형 할 일이 먼저)
+  const steamed_def = COMPONENT_FIELDS.find((x) => x.key === 'steamed')!;
+  if (!tab || steamed_def.uses.includes(tab)) {
+    for (const pc of d.components) {
+      const c = pc.component;
+      if (!c.food_type_kr?.trim() || is_rice_cake(c.food_type_kr)) continue;
+      // 식품유형이 확인됨일 때만 '떡이 아니다'라고 말할 수 있다 (보류 · 확인 필요 · 미확인이면 넘기지 않음)
+      if (food_type_status.get(c.id) !== 'confirmed') continue;
+      fields.push({
+        key: `component.${c.name}.steamed`, scope: 'component', component: c.name, field: 'steamed', doc_key: null,
+        label: steamed_def.label, value: '해당 없음', raw: null, status: 'not_applicable', status_label: STATUS_LABEL.not_applicable,
+        usable: true, wait_reason: null, wait_label: null, note: '떡이 아닌 구성품이라 묻지 않음', uses: steamed_def.uses,
       });
     }
   }

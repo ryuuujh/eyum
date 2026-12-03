@@ -72,7 +72,7 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
   type Row = { amount: number; unit: 'g' | 'mL'; quantity: number; sort_order: number; component: Component & { nutrition: Nutrition | Nutrition[] | null } };
   const components: ProductComponent[] = ((links ?? []) as unknown as Row[]).map((r) => {
     const { nutrition, ...component } = r.component;
-    return { component, nutrition: Array.isArray(nutrition) ? nutrition[0] ?? null : nutrition, amount: r.amount, unit: r.unit, quantity: r.quantity, sort_order: r.sort_order };
+    return { component: { ...component, steamed: component.steamed ?? '미확인' }, nutrition: Array.isArray(nutrition) ? nutrition[0] ?? null : nutrition, amount: r.amount, unit: r.unit, quantity: r.quantity, sort_order: r.sort_order };
   });
   const component_ids = components.map((c) => c.component.id);
 

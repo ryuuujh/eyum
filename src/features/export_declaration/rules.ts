@@ -2,7 +2,7 @@
 // CI/PL 탭과 같은 저장값·계산(export_documents/calc)을 읽기만 한다. 이 탭은 자기 데이터를 갖지 않는다 (명세 4장).
 // CI/PL 리뷰에서 정한 원칙을 따른다: 확정된 값만 "복사할 값"으로 보여 주고, 정할 수 없으면 추측하지 않고 보완 필요·유니패스에서 처리로 둔다.
 import { POL_OPTIONS } from "@/features/export_documents/defaults";
-import { form_data, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
+import { currency_info, form_data, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
 import type { CiplDoc, CountryCode } from "@/features/export_documents/types";
 
 export type Cell =
@@ -39,8 +39,14 @@ export const price_text = (v: number) => {
 };
 
 // ---------- 자동 판단 ----------
-export function trade_type(total: number) {
-  return total > 0 ? code("11", "일반형태 수출", `CI 금액 USD ${n2(total)}`) : code("92", "무상견품", "CI 금액 0 (무상 샘플)");
+/** CI 통화 금액 글자 (KRW·JPY는 소수 없이) */
+const cur_amt = (v: number, cur: string | undefined) => {
+  const c = currency_info(cur);
+  return `${c.code} ${v.toLocaleString("en-US", { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp })}`;
+};
+
+export function trade_type(total: number, cur = "USD") {
+  return total > 0 ? code("11", "일반형태 수출", `CI 금액 ${cur_amt(total, cur)}`) : code("92", "무상견품", "CI 금액 0 (무상 샘플)");
 }
 
 // 일람출급이라고 분명히 적은 문구만 LS로 본다 ("일람" 한 단어만으로는 판단하지 않음: "일람 후 3개월 지급"은 기한부)
@@ -136,6 +142,7 @@ const AFTER_CIPL = "CI/PL에서 저장 막힘을 먼저 해결하세요 (위 목
 export function build_declaration({ doc, country, lines, acc, cipl_blocked }: DeclInput): DeclData {
   const D = form_data(doc, country, lines, acc);
   const total = Math.round(D.ci.reduce((a, x) => a + x.amt, 0) * 100) / 100;
+  const cur = currency_info(D.currency);   // CI 통화 (CI/PL 단가 머리글에서 고름, #20 리뷰: KRW 송장이 USD로 나옴)
   const gw = Math.round(D.pl.reduce((a, x) => a + x.gw, 0) * 100) / 100;
   const boxes = D.pl.reduce((a, x) => a + (Number(x.box) || 0), 0);
   const gaps = { c1: [] as string[], c2: [] as string[], lan: [] as string[] };
@@ -201,7 +208,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
     { title: "기본신고사항", fields: [
       { label: "신고세관/과", req: true, cell: unipass("물품 소재지 관할 세관 · 통관지원과"), help: "이전 혜윰 필증: 021-D9 (수원세관). 고정값으로 넣을지는 미정 (명세 7장)" },
       { label: "신고구분", req: true, cell: code("H", "일반 P/L신고 (Paperless)", "고정값") },
-      { label: "거래구분", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : trade_type(total), help: "CI 합계 금액이 0보다 크면 11, 0이면 92" },
+      { label: "거래구분", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : trade_type(total, cur.code), help: "CI 합계 금액이 0보다 크면 11, 0이면 92" },
       { label: "수출종류", req: true, cell: code("A", "일반수출", "고정값") },
       { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T면 TT, 일람출급(at sight) L/C면 LS, 금액 0이면 GN. 기한부이거나 불명확한 L/C는 직접 선택" },
       { label: "인도조건", req: true, cell: incoterm_cell, help: "CI Terms of delivery의 인코텀즈 (예: FOB BUSAN → FOB)" },
@@ -230,8 +237,8 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
       { label: "남북교역여부", cell: blank("남북교역이 아님") },
       { label: "총중량", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : gw ? copy(n2(gw), "PL G.W 합계", "KG") : fix("CI/PL에 총중량 입력 필요"), help: "포장용기 포함, 소수점 둘째 자리까지" },
       { label: "전체포장개수", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : boxes ? copy(String(boxes), "PL 박스 수 합계 · 단위 [CT] Carton") : fix("CI/PL에 박스 수 입력 필요"), help: "PL상 총 외포장 개수" },
-      { label: "통화코드 · 결제금액", req: true, cell: code("USD", "US Dollar", `CI 통화 · 결제금액은 란사항 입력 후 [수출신고금액계산] → 자동${cipl_blocked ? "" : ` (CI 합계 USD ${n2(total)})`}`) },
-      { label: "신고총액", req: true, cell: unipass("[수출신고금액계산] → 자동", cipl_blocked ? AFTER_CIPL : `CI 합계 USD ${n2(total)}와 같은지 확인`) },
+      { label: "통화코드 · 결제금액", req: true, cell: code(cur.code, cur.name, `CI 통화 · 결제금액은 란사항 입력 후 [수출신고금액계산] → 자동${cipl_blocked ? "" : ` (CI 합계 ${cur_amt(total, cur.code)})`}`) },
+      { label: "신고총액", req: true, cell: unipass("[수출신고금액계산] → 자동", cipl_blocked ? AFTER_CIPL : `CI 합계 ${cur_amt(total, cur.code)}와 같은지 확인`) },
       { label: "운임", cell: !inco ? fix("인도조건 확인 후 (공통사항1)") : fob ? blank("FOB라 비워둠") : fix("운임 확인 필요") },
       { label: "운송보험료", cell: !inco ? fix("인도조건 확인 후 (공통사항1)") : fob ? blank("FOB라 비워둠") : fix("보험료 확인 필요") },
       { label: "컨테이너적입여부", cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("N", "아님", "항공") : unipass("목록에서 선택", "해상 LCL은 포워더 확인") },
@@ -286,7 +293,7 @@ export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc,
         : lane.food ? copy("FOOD", "여러 품목 란 · 이전 혜윰 필증 기준") : !all_en ? fix("CI 품명을 영문으로 (제품 관리)") : unipass("대표 품명을 영문으로 입력"), help: "CI 등 무역서류에 적은 품명을 영문으로" },
       { label: "상표명", full: true, cell: copy("NO", "이전 혜윰 필증 기준") },
       { label: "순중량/단위", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : lane.nw ? copy(n2(lane.nw), "란 품목 PL N.W 합 · 단위 KG", "KG") : fix("CI/PL에 순중량 입력 필요"), help: "포장용기를 뺀 무게" },
-      { label: "신고가격", req: true, cell: unipass("자동 입력", cipl_blocked ? undefined : `CI USD ${n2(lane.amt)}`) },
+      { label: "신고가격", req: true, cell: unipass("자동 입력", cipl_blocked ? undefined : `CI ${cur_amt(lane.amt, doc.currency)}`) },
       { label: "포장개수", cell: cipl_blocked ? fix(AFTER_CIPL) : lane.boxes ? copy(String(lane.boxes), "란 품목 PL 박스 수 합 · 단위 [CT]") : blank("포장개수 0") },
       { label: "신고수량", cell: check("유니패스에서 해당 HS의 수량단위를 확인하고, 지정돼 있으면 그 단위로 입력하세요.") },
     ] },

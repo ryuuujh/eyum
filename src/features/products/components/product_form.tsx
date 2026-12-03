@@ -7,11 +7,11 @@ import { cx, TabBar, ui } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
 import { new_comp, status_key, tracked_fields, type Answer, type CompForm, type ProductForm as Form } from '@/features/products/form';
-import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, type FieldDef, type FormTab } from '@/features/products/fields';
+import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { save_product } from '@/features/products/save';
-import { apply_change } from '@/features/products/apply_changes';
-import type { Change } from '@/features/products/import_request';
+import { amount_first, apply_change } from '@/features/products/apply_changes';
+import type { Change } from '@/features/products/change';
 import { ReadMaterialsModal } from './read_flow';
 import { useFormDraft } from './use_form_draft';
 
@@ -184,29 +184,37 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
   const set_p = (k: keyof Form['p'], v: string) => setF((x) => ({ ...x, p: { ...x.p, [k]: v } }));
   const set_e = (k: keyof Form['exp'], v: string) => setF((x) => ({ ...x, exp: { ...x.exp, [k]: v } }));
   const set_c = (i: number, patch: Partial<CompForm>) => setF((x) => ({ ...x, comps: x.comps.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
+  // 구성품 단위가 처음(불러온 때)과 달라졌는데 영양값이 있으면 기준(100g당 · 100mL당)을 다시 확인해야 한다
+  const [orig_unit] = useState<Record<string, 'g' | 'mL'>>(() => Object.fromEntries(initial.comps.map((c) => [c.id, c.unit])));
+  const unit_moved = (c: CompForm) => orig_unit[c.id] !== undefined && orig_unit[c.id] !== c.unit && Object.values(c.nutrition).some((x) => x !== '');
+  // 사람이 직접 친 영양값 표시용 (자료에서 채운 값은 표시하지 않는다)
+  const [typed, setTyped] = useState<Record<string, true>>({});
   const set_a = (key: string, a: Answer) => setF((x) => ({ ...x, answers: { ...x.answers, [key]: a } }));
 
   /** 자료에서 읽은 값을 지금 화면에 채운다 (저장 전). 저장하면 '확인 필요' + 근거 메모 */
   const fill = (changes: Change[], source: string) => {
     setF((x) => {
       const y: Form = structuredClone(x);
-      for (const c of changes) apply_change(y, c, `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
+      for (const c of amount_first(changes)) apply_change(y, c, `AI가 자료에서 읽음 (${source}): "${c.evidence ?? ''}"`);
       return y;
     });
     setSources((s) => (s.includes(source) ? s : [...s, source]));
   };
 
   const nutrition_preview = useMemo(() => {
-    const items: ProductComponent[] = f.comps.filter((c) => Number(c.amount) > 0).map((c, i) => ({
-      component: { id: c.id, name: c.name, unit_weight_g: c.unit_weight_g ? Number(c.unit_weight_g) : null } as ProductComponent['component'],
-      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : Number(c.nutrition[k])])) as unknown as Nutrition,
-      amount: Number(c.amount), unit: c.unit, quantity: Number(c.quantity) || 1, sort_order: i,
+    const N = (v: string) => Number(v.replace(/,/g, ''));
+    const items: ProductComponent[] = f.comps.filter((c) => N(c.amount) > 0).map((c, i) => ({
+      component: { id: c.id, name: c.name, unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null } as ProductComponent['component'],
+      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : N(c.nutrition[k])])) as unknown as Nutrition,
+      amount: N(c.amount), unit: c.unit, quantity: N(c.quantity) || 1, sort_order: i,
     }));
     return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
   }, [f.comps, f.p.servings_per_pack]);
 
   const submit = () => start(async () => {
     setErrors([]);
+    const moved = f.comps.filter((c) => unit_moved(c) && !c.nutrition_source.trim());
+    if (moved.length) { setErrors([`${moved.map((c) => c.name || '구성품').join(', ')}: 단위가 바뀌어 영양값 기준을 다시 확인해야 해요. 영양성분 탭에서 값과 영양성분 자료를 확인해 주세요.`]); return; }
     const r = await save_product(f);
     if (!r.ok) { setErrors(r.errors); setTab('basic'); return; }
     saved_draft.clear();
@@ -228,7 +236,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
       {saved_draft.draft && (
         <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
           <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
-          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF(d.form); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
+          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF({ ...d.form, comps: d.form.comps.map((c) => ({ ...c, steamed: c.steamed || '미확인' })) }); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
           <button type="button" className={cx(ui.btnSmallSecondary)} onClick={saved_draft.discard}>지우고 새로 쓰기</button>
         </div>
       )}
@@ -306,16 +314,18 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                 )}
                 <div className={cx(G2)}>
                   <Row label="구성품 이름"><input className={cx(c.name.trim() ? input : `${bare} ${TONE.empty}`)} value={c.name} placeholder="예: 조랭이떡" onChange={(e) => set_c(i, { name: e.target.value })} /></Row>
-                  <Row label="한 봉 양 · 봉 수">
-                    <div className={cx("flex items-center gap-2")}>
-                      <input className={cx(`${(c.amount.trim() ? input : `${bare} ${TONE.empty}`).replace('w-full ', '')} min-w-0 flex-1`)} inputMode="decimal" value={c.amount} aria-label="한 봉 양" onChange={(e) => set_c(i, { amount: e.target.value })} />
-                      <select className={cx(unit_sel)} value={c.unit} onChange={(e) => set_c(i, { unit: e.target.value as 'g' | 'mL' })}><option>g</option><option>mL</option></select>
-                      <span className={cx("text-slate-400")}>×</span>
-                      <input className={cx(`${input.replace('w-full ', '')} w-16 flex-none`)} inputMode="numeric" value={c.quantity} aria-label="봉 수" onChange={(e) => set_c(i, { quantity: e.target.value })} />
+                  <Row label="개당 양 · 개수">
+                    <div className={cx(`flex w-full items-center gap-1 rounded-md border bg-white px-3 py-1.5 text-sm focus-within:border-primary focus-within:ring-1 focus-within:ring-primary ${c.amount.trim() ? 'border-slate-300' : 'border-amber-300 bg-amber-50'}`)}>
+                      <input className={cx("min-w-0 flex-1 bg-transparent py-0.5 outline-none")} inputMode="decimal" value={c.amount} aria-label="개당 양" onChange={(e) => set_c(i, { amount: e.target.value })} />
+                      <select className={cx("flex-none bg-transparent py-0.5 text-slate-600 outline-none")} aria-label="단위" disabled={!c.isNew && others(c.id).length > 0} title={!c.isNew && others(c.id).length > 0 ? "다른 제품에서도 쓰는 구성품이라 단위를 바꿀 수 없어요" : undefined} value={c.unit} onChange={(e) => set_c(i, { unit: e.target.value as 'g' | 'mL', ...(Object.values(c.nutrition).some((x) => x !== '') ? { nutrition_source: '' } : {}) })}><option>g</option><option>mL</option></select>
+                      <span className={cx("flex-none px-1 text-slate-400")}>×</span>
+                      <input className={cx("w-10 flex-none bg-transparent py-0.5 text-right outline-none")} inputMode="numeric" value={c.quantity} aria-label="개수" onChange={(e) => set_c(i, { quantity: e.target.value })} />
+                      <span className={cx("flex-none text-slate-500")}>개</span>
                     </div>
                   </Row>
                   <Row label="식품유형" tag={tag('food_type_kr', c.food_type_kr)}><input className={cx(ct('food_type_kr', c.food_type_kr))} value={c.food_type_kr} placeholder="예: 떡류" onChange={(e) => set_c(i, { food_type_kr: e.target.value })} /></Row>
                   <Row label="품목보고번호" tag={tag('report_no', c.report_no)}><input className={cx(ct('report_no', c.report_no))} value={c.report_no} placeholder="예: 2023012345-001" onChange={(e) => set_c(i, { report_no: e.target.value })} /></Row>
+                  {unit_moved(c) && <p className={cx("col-span-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위를 {orig_unit[c.id]}에서 {c.unit}로 바꿨어요. 기존 영양값은 100{orig_unit[c.id]}당 기준이었어요. 영양성분 탭에서 100{c.unit}당 값으로 다시 확인하고 영양성분 자료를 적어 주세요.</p>}
                   {c.unit === 'mL' && (
                     <Row label="한 포 실중량 (g)" tag={tag('unit_weight_g', c.unit_weight_g)}><input className={cx(ct('unit_weight_g', c.unit_weight_g))} inputMode="decimal" value={c.unit_weight_g} onChange={(e) => set_c(i, { unit_weight_g: e.target.value })} /></Row>
                   )}
@@ -330,6 +340,16 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                       {c.animal_ingredient === '있음' && <input className={cx(input)} value={c.animal_ingredient_detail} placeholder="예: 우유(유청분말)" onChange={(e) => set_c(i, { animal_ingredient_detail: e.target.value })} />}
                     </div>
                   </Row>
+                  {is_rice_cake(c.food_type_kr) && (
+                    <Row label="공장 증숙 여부" tag={tag('steamed', c.steamed)}>
+                      <div>
+                        <select className={cx(ct('steamed', c.steamed))} value={c.steamed} onChange={(e) => set_c(i, { steamed: e.target.value as CompForm['steamed'] })}>
+                          <option value="미확인">고르기</option><option value="예">예 (공장에서 쪄서 만든 떡)</option><option value="아니오">아니오</option>
+                        </select>
+                        <p className={cx("mt-1 text-xs text-slate-500")}>식품유형이 떡이라 묻는 칸이에요. 떡 제조사 사양서나 제조사 답변으로 확인해요. 상세 제조법은 필요 없어요.</p>
+                      </div>
+                    </Row>
+                  )}
                   <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}><input className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} /></Row>
                 </div>
                 <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>
@@ -351,6 +371,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
 
         {tab === 'nutrition' && (
           <div>
+            {f.comps.some(unit_moved) && <p className={cx("mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위가 바뀐 구성품({f.comps.filter(unit_moved).map((c) => c.name || '구성품').join(', ')})의 영양값은 이전 기준 값이에요. 노란 칸의 값을 새 기준으로 다시 확인하고, 아래 영양성분 자료를 적어 주세요.</p>}
             <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체는 100mL)당 값을 넣으면 제품 전체 값은 자동으로 합산돼요.</p>
             <div className={cx("overflow-x-auto")}>
               <table className={cx("w-full min-w-[640px] text-sm")}>
@@ -367,7 +388,10 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                       <td className={cx("whitespace-nowrap py-1.5 pr-3 text-slate-600")}>{NUT_LABEL[k]}</td>
                       {f.comps.map((c, i) => (
                         <td key={c.id} className={cx("px-2 py-1.5")}>
-                          <input className={cx(`${c.nutrition[k] === '' ? `${bare} ${TONE.empty}` : input} py-1.5`)} inputMode="decimal" value={c.nutrition[k]} onChange={(e) => set_c(i, { nutrition: { ...c.nutrition, [k]: e.target.value } })} />
+                          <div className={cx("relative")}>
+                            <input className={cx(`${c.nutrition[k] === '' || unit_moved(c) ? `${bare} ${TONE.empty}` : input} py-1.5 pr-16`)} inputMode="decimal" value={c.nutrition[k]} onChange={(e) => { setTyped((x) => ({ ...x, [`${c.id}:${k}`]: true })); set_c(i, { nutrition: { ...c.nutrition, [k]: e.target.value } }); }} />
+                            {typed[`${c.id}:${k}`] && c.nutrition[k] !== '' && <span className={cx("pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400")}>직접 입력</span>}
+                          </div>
                         </td>
                       ))}
                       <td className={cx("px-2 py-1.5 font-semibold")}>{nutrition_preview.total[k] == null ? '—' : Math.round(nutrition_preview.total[k]! * 100) / 100}</td>
@@ -379,6 +403,7 @@ export function ProductForm({ initial, hints: initialHints, library = [], initia
                       <td key={c.id} className={cx("px-2 py-3 align-top")}>
                         <input className={cx(`${tone('component', c.id, 'nutrition_source', c.nutrition_source)} py-1.5`)} value={c.nutrition_source} placeholder="예: 성적서 번호 · 날짜" onChange={(e) => set_c(i, { nutrition_source: e.target.value })} />
                         <div className={cx("mt-1")}><Tag entity="component" id={c.id} k="nutrition_source" value={c.nutrition_source} /></div>
+                        {unit_moved(c) && <p className={cx("mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800")}>단위가 {orig_unit[c.id]}에서 {c.unit}로 바뀌었어요. 100{c.unit}당 값이 맞는지 확인하고 자료를 적어 주세요.</p>}
                       </td>
                     ))}
                     <td />

@@ -1,7 +1,9 @@
 // 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
+import { detect_currency, fmt_currency, type CurrencyHit } from "./currency_detect";
 import type { Cell } from "exceljs";
+import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
 import type { Buyer, CountryCode, SourceProduct } from "./types";
 
@@ -33,6 +35,13 @@ function cell_text(c: Cell): string {
     if (o.richText) v = o.richText.map((x) => x.text).join("");
     else if ("result" in o) v = o.result;
     else if (o.text != null) v = o.text;
+  }
+  // 숫자 칸의 통화는 값이 아니라 셀 서식에 있다 ([$¥-804]120 → "CNY 120"). 글자 칸은 이미 기호가 들어 있음
+  if (typeof v === "number") {
+    const hit = fmt_currency(c.numFmt);
+    if (hit.code) return `${hit.code} ${v}`;
+    if (hit.dollar_only) return `$${v}`;
+    if (hit.yen_only) return `¥${v}`;
   }
   return String(v ?? "").replace(/\r/g, "").trim();
 }
@@ -81,29 +90,13 @@ const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
 
-/**
- * 글자에서 통화 찾기. 통화 코드·고유 기호(KRW, ₩, S$, US$, €…)만 확실한 근거로 본다.
- * "$"만 있으면 USD인지 SGD 등인지 알 수 없으므로 dollar_only로 따로 알린다 (PR #11 3차 리뷰: SGD PI의 "$30"이 USD로 들어감)
- */
-export function detect_currency(text: string): { code: string | null; dollar_only: boolean } {
-  const s = String(text || "");
-  if (/\bKRW\b|₩|￦|\(\s*원\s*\)|\d\s*원|\bwon\b/i.test(s)) return { code: "KRW", dollar_only: false };
-  // US$·HK$ 안의 "S$"를 싱가포르달러로 잘못 보지 않게, S$는 앞에 다른 글자가 없을 때만
-  if (/\bUSD\b|(?<![a-z])US\$|U\.S\.\s*dollars?/i.test(s)) return { code: "USD", dollar_only: false };
-  if (/\bSGD\b|(?<![a-z])S\$/i.test(s)) return { code: "SGD", dollar_only: false };
-  if (/\bHKD\b|(?<![a-z])HK\$/i.test(s)) return { code: "HKD", dollar_only: false };
-  if (/\bEUR\b|€|\beuros?\b/i.test(s)) return { code: "EUR", dollar_only: false };
-  if (/\bJPY\b|¥|円|\byen\b/i.test(s)) return { code: "JPY", dollar_only: false };
-  if (/\bCNY\b|\bRMB\b|元/i.test(s)) return { code: "CNY", dollar_only: false };
-  return { code: null, dollar_only: /\$/.test(s) };
-}
-
 /** 줄 칸·표 머리글·문서(Currency 칸)의 통화 근거를 합친다. 근거가 서로 다르거나 "$"뿐이면 정하지 않는다 */
-export function resolve_currency(sources: { code: string | null; dollar_only: boolean }[]): { code: string | null; note: string } {
+export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string } {
   const codes = [...new Set(sources.map((x) => x.code).filter((x): x is string => !!x))];
   if (codes.length === 1) return { code: codes[0], note: "" };
   if (codes.length > 1) return { code: null, note: `PI 내 통화 표기 불일치 (${codes.join("·")})` };
   if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)" };
+  if (sources.some((x) => x.yen_only)) return { code: null, note: "PI 통화 불명확 (\"¥\" 표기만 있음, 엔·위안 구분 불가)" };
   return { code: null, note: "PI 통화 확인 불가" };
 }
 
@@ -190,7 +183,7 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = (value_of(...p).match(INCOTERM) ?? [])[1] ?? "";
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
-  let doc_currency: { code: string | null; dollar_only: boolean } = { code: null, dollar_only: false };
+  let doc_currency: CurrencyHit = { code: null, dollar_only: false };
   if ((p = find(/^(currency|curr\.?|통화)\b/i))) doc_currency = detect_currency(value_of(...p));
   x.currency = doc_currency.code;
   const place = (v: string) => String(v || "").split(",")[0].replace(/\b(port|seaport)\b/gi, "").trim().toUpperCase();
@@ -381,29 +374,31 @@ export function pi_units(item: PiItem, p: SourceProduct | undefined): number | n
 }
 
 /**
- * CI 단가는 개(Ea)당 USD다 (PR #11 1~3차 리뷰).
- * - 통화: 근거가 확실한 USD만 쓴다. 모르면 담당자가 확인 창에서 고른 통화(chosen_currency)를 쓴다.
+ * CI 단가는 개(Ea)당 CI 통화(ci_currency, 기본 USD)다 (PR #11 1~3차 리뷰).
+ * - 통화: 근거가 확실하고 CI 통화와 같을 때만 쓴다. 모르면 담당자가 확인 창에서 고른 통화(chosen_currency)를 쓴다.
  * - 단가 기준(박스당·개당): 머리글 근거 → PI 금액 칸으로 확인 → 수량이 개 단위면 개당 → 그래도 모르면 담당자가 고른 기준.
  *   어느 것도 없으면 추측하지 않고 채우지 않는다.
  * - 박스당 단가 ÷ 입수는 반올림하지 않는다 (반올림하면 합계가 바뀜: $10,000 → $9,999.60)
  */
 export type PiPrice = { price: number | null; note: string; need_basis: boolean; need_currency: boolean };
-export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null): PiPrice {
+export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD"): PiPrice {
   const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
   // 무상 샘플: 0은 통화와 관계없이 0 → F.O.C (기본 단가로 금액이 나가지 않게)
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
   if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
   const currency = item.currency ?? chosen_currency;
-  if (currency !== "USD") {
-    if (currency) return out(null, `PI 단가 통화 ${currency}, 미반영 (USD 단가 입력 필요)`);
+  if (currency !== ci_currency) {
+    if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 (CI 통화를 ${currency}로 바꾼 뒤 다시 불러오거나 ${ci_currency} 단가 직접 입력)`);
     return out(null, `${item.currency_note}, 통화 선택 전 미반영`, false, true);
   }
   const upc = p?.units_per_ctn ?? 0;
   const units = pi_units(item, p);
   const per_box = upc ? item.price / upc : null;   // 단가가 박스당일 때 개당 단가 (반올림 안 함)
   const tol = (v: number) => Math.max(0.01, Math.abs(v) * 0.001);
-  const fits = (ppu: number | null) => ppu != null && units != null && item.amount != null && Math.abs(units * ppu - item.amount) <= tol(item.amount);
+  // PI 금액은 통화 최소 단위로 반올림돼 있다 (9.5원 × 3개 = 28.5 → 29원). 같은 규칙으로 반올림한 값도 맞는 것으로 본다 (#20 리뷰)
+  const fits = (ppu: number | null) => ppu != null && units != null && item.amount != null
+    && (Math.abs(units * ppu - item.amount) <= tol(item.amount) || Math.abs(line_amount(units, ppu, ci_currency) - item.amount) < 1e-6);
   let basis = item.price_basis;
   let how = basis ? "머리글" : "";
   if (item.amount != null) {
@@ -422,9 +417,9 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   if (!basis && !pi_is_box(item)) { basis = "unit"; how = "수량이 개 단위"; }
   if (!basis && chosen_basis) { basis = chosen_basis; how = "담당자 선택"; }
   if (!basis) return out(null, "단가 기준(박스당/개당) 불명확, 기준 선택 전 미반영", true);
-  if (basis === "unit") return out(item.price, `개당 $${item.price} (${how})`);
+  if (basis === "unit") return out(item.price, `개당 ${currency} ${item.price} (${how})`);
   if (per_box == null) return out(null, "박스당 입수 미등록, 미반영 (제품 관리)");
-  return out(per_box, `박스당 $${item.price} ÷ 입수 ${upc} (${how})`);
+  return out(per_box, `박스당 ${currency} ${item.price} ÷ 입수 ${upc} (${how})`);
 }
 
 export type PiProductTotal = {
@@ -435,11 +430,11 @@ export type PiProductTotal = {
 /**
  * 고른 PI 줄을 제품별로 합친다 (PR #11 리뷰: 같은 제품 두 줄이면 마지막 줄만 남던 문제).
  * 수량은 개 수로 더한 뒤 박스 수 = 개 수 ÷ 입수. 나누어떨어지지 않으면 올리지 않고 채우지 않는다
- * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 USD 단가가 같을 때만 쓴다.
+ * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 단가(CI 통화)가 같을 때만 쓴다.
  */
 export function combine_pi_rows(
   rows: (PiItem & { code: string })[], products: SourceProduct[],
-  chosen_currency: string | null, chosen_basis: "unit" | "box" | null,
+  chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD",
 ): PiProductTotal[] {
   const by = new Map<string, (PiItem & { code: string })[]>();
   rows.forEach((r) => by.set(r.code, [...(by.get(r.code) ?? []), r]));
@@ -447,7 +442,7 @@ export function combine_pi_rows(
     const p = products.find((x) => x.code === code);
     const notes: string[] = [];
     const units_each = list.map((r) => pi_units(r, p));
-    const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis));
+    const prices = list.map((r) => pi_unit_price(r, p, chosen_currency, chosen_basis, ci_currency));
     const missing_upc = units_each.some((u) => u == null);
     if (missing_upc) notes.push("박스당 입수 미등록, 수량 미반영");
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);

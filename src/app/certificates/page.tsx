@@ -1,13 +1,14 @@
-import { FeatureScreen, type WorkspacePageProps } from "../../components/feature_screen";
-import { Panel } from "../../components/panel";
+import { DashboardFrame } from "../../components/dashboard_frame";
+import { CoaWorkspace } from "../../features/certificates/coa_workspace";
+import { features, find_country, type CountryQuery } from "../../lib/workspace_navigation";
 
-export default function CertificatesPage({ searchParams }: WorkspacePageProps) {
+// CoA 등록 및 번역 탭. 공통 틀(사이드바·상단 수출국)은 그대로 쓰고, 제목·버튼은 문서 비교 공간을 넓히려고 CoA 화면 안에서 작게 그린다.
+export default async function CertificatesPage({ searchParams }: { searchParams: Promise<CountryQuery> }) {
+  const country = find_country((await searchParams).country);
+  const feature = features.find((item) => item.slug === "certificates");
   return (
-    <FeatureScreen slug="certificates" searchParams={searchParams}>
-      <Panel
-        title="기능 준비 중"
-        description="제품에 첨부된 시험성적서(CoA)와 추가로 받은 성적서를 번역하는 화면을 준비하고 있습니다."
-      />
-    </FeatureScreen>
+    <DashboardFrame country={country} active={feature}>
+      <CoaWorkspace top_country={country ? country.code.toUpperCase() : null} />
+    </DashboardFrame>
   );
 }
