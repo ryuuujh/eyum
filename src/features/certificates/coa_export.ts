@@ -156,11 +156,16 @@ export function blocks_html(blocks: DocBlock[]) {
 }
 
 export function open_print(data: ExportData) {
-  // 본문 = 번역본 블록만. 모든 쪽 맨 아래 한 줄(번역본 표시)은 인쇄할 때 쪽마다 반복되는 고정 줄로 넣는다
+  // 본문 = 번역본 블록만. 모든 쪽 맨 아래 한 줄(번역본 표시·검수 전 초안)은 인쇄할 때 쪽마다 반복되는 고정 줄로 넣는다.
+  // 고정 줄은 쪽 안(아래 여백 밖이 아님)에 두어야 브라우저가 쪽마다 반복한다 — 여백 쪽으로 내리면 마지막 쪽에 한 번만 찍히고,
+  // 본문이 짧으면 그 줄만 2쪽으로 넘어간다. 본문은 바깥 표의 tfoot(쪽마다 반복되는 빈 칸)로 그 자리를 비워 두어 겹치지 않게 한다
   const html = `<!doctype html><html lang="${data.target_lang}"><head><meta charset="utf-8"><title>${html_escape(data.file_base)}</title><style>
-@page { size: A4; margin: 15mm 15mm 18mm; }
-body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: 10.5pt; line-height: 1.5; }
-.footer { position: fixed; bottom: -11mm; left: 0; right: 0; text-align: center; color: #7a8aa0; font-size: 7.5pt; }
+@page { size: A4; margin: 15mm 15mm 8mm; }
+body { margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: 10.5pt; line-height: 1.5; }
+.footer { position: fixed; bottom: 0; left: 0; right: 0; max-height: 12mm; overflow: hidden; padding-top: 1.5mm; background: #fff; text-align: center; color: #7a8aa0; font-size: 7.5pt; line-height: 1.35; }
+table.page { width: 100%; margin: 0; border-collapse: collapse; }
+table.page > tbody > tr > td, table.page > tfoot > tr > td { padding: 0; border: 0; }
+.footer_space { height: 14mm; }
 table { width: 100%; border-collapse: collapse; margin: 4pt 0 10pt; page-break-inside: auto; }
 tr { page-break-inside: avoid; }
 th, td { border: 0.6pt solid #a3afc0; padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: 9.5pt; }
@@ -172,7 +177,9 @@ p { margin: 0 0 4pt; white-space: normal; }
 .signature { color: #53647a; }
 </style></head><body>
 <div class="footer">${html_escape(data.footer)}</div>
+<table class="page"><tfoot><tr><td><div class="footer_space"></div></td></tr></tfoot><tbody><tr><td>
 ${blocks_html(data.blocks)}
+</td></tr></tbody></table>
 <script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 200); });</script>
 </body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));

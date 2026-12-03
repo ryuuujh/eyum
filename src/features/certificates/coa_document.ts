@@ -109,12 +109,14 @@ const comparator_phrases = (side: "prefix" | "postfix") =>
 const prefix_phrases = comparator_phrases("prefix");
 const postfix_phrases = comparator_phrases("postfix");
 const prefix_word_re = new RegExp(`(?<![\\p{L}\\p{N}])(${prefix_phrases.map((phrase) => phrase.pattern).join("|")})(?!\\p{L})(?=\\s*[-−]?\\d)`, "giu");
-const postfix_word_re = new RegExp(`(?<!\\p{L})(${postfix_phrases.map((phrase) => phrase.pattern).join("|")})(?!\\p{L})`, "giu");
+// 뒤에 붙은 한글은 조사로 본다 (0.2 mg/kg 이하이어야, 5 미만인, 10 초과로)
+const postfix_word_re = new RegExp(`(?<!\\p{L})(${postfix_phrases.map((phrase) => phrase.pattern).join("|")})(?!(?!\\p{Script=Hangul})\\p{L})`, "giu");
 const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 단위는 홀로 쓰인 것만 (앞뒤에 다른 글자가 붙으면 낱말의 일부: écologique의 log, mppm 등은 단위가 아님)
+// 단, 뒤에 붙은 한글은 조사로 보고 단위로 센다 (25 g에서, 10 °C의, 5 %를)
 // 복합 단위(mg/kg 등)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
 const unit_re =
-  /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\p{L}\d/])/gu;
+  /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!(?!\p{Script=Hangul})\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\d/]|(?!\p{Script=Hangul})\p{L})/gu;
 // 칸 하나가 통째로 단위인 경우 (표의 단위 열). 줄 처음·탭 뒤에서 시작해 탭·줄 끝에서 끝나야 한다
 const unit_cell_re =
   /(?<=^|\t)[ ]*((?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|\/\s?\d+\s?(?:g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?|mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal))[ ]*(?=\t|$)/gmu;
@@ -127,14 +129,27 @@ const kind_label: Record<TokenKind, string> = { number: "수치", comparator: "�
 // 부정형을 먼저 찾아 지운다 (불검출 안의 '검출', 부적합 안의 '적합', non conforme 안의 'conforme'를 따로 세지 않게)
 const qualitative: { value: string; re: RegExp }[] = [
   { value: "검출한계", re: /검출\s?한계|limit of detection|limite de d[ée]tection/giu },
-  { value: "불검출", re: /불검출|미검출|검출되지\s?않음|not\s+detected|non[-\s]?d[ée]tect[ée]e?s?|undetected|kh[ôo]ng ph[áa]t hi[ệe]n/giu },
-  { value: "부적합", re: /부적합|불합격|non[-\s]?conformes?|does\s+not\s+comply|not\s+compliant|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt/giu },
+  // 부정형: 검출되지 않았다·검출 안 됨·검출된 바 없음 / not (been) detected·No Salmonella was detected·none detected /
+  // pas (été) détecté·aucune … n'a été détectée / không (được) phát hiện
+  {
+    value: "불검출",
+    re: /불검출|미검출|검출되지\s?(?:않|아니)\p{L}*|검출\s?안\s?(?:됨|되\p{L}*)|검출된\s?(?:바|것이|것은)\s?없\p{L}*|검출\s?없\p{L}*|not\s+(?:been\s+)?detected|non[-\s]?d[ée]tect[ée]e?s?|undetected|(?<!\p{L})(?:none|nothing)\s+(?:was\s+|were\s+)?detected|(?<!\p{L})no\s+[\p{L}\p{N}.,() -]{1,40}?\s+(?:was|were|is|are|has\s+been|have\s+been)\s+(?:detected|found)(?!\p{L})|(?<!\p{L})pas\s+(?:été\s+)?d[ée]tect[ée]e?s?|(?<!\p{L})aucune?\s+[\p{L} -]{1,30}?\s?(?:n['’]\s?)?(?:a\s+été\s+|est\s+)?d[ée]tect[ée]e?s?|kh[ôo]ng\s+(?:đ[ưu][ợo]c\s+)?ph[áa]t hi[ệe]n/giu,
+  },
+  // 부정형: 적합하지 않다 / does·did not comply(conform)·fails to comply·not (in) compliance / n'est pas conforme
+  {
+    value: "부적합",
+    re: /부적합|불합격|적합하지\s?(?:않|아니)\p{L}*|non[-\s]?conformes?|(?<!\p{L})pas\s+conformes?|(?:does|do|did)\s+not\s+(?:comply|conform)|fails?\s+to\s+(?:comply|conform)|not\s+(?:in\s+)?compli(?:ant|ance)|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt/giu,
+  },
   { value: "음성", re: /음성|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh/giu },
   { value: "양성", re: /양성|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh/giu },
   { value: "불검출", re: /(?<!\p{L})absent(?:e|s)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})/giu },
   { value: "검출", re: /검출|(?<!\p{L})detected(?!\p{L})|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n/giu },
   { value: "적합", re: /적합|합격|(?<!\p{L})conformes?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt/giu },
 ];
+// 판정 낱말이 들어 있지만 판정이 아닌 말 (적합성·적합 여부·적합하게, 검출 여부·검출 방법): 판정 낱말을 찾기 전에 지운다
+const not_judgment_re = /부적합\s?여부|적합\s?(?:성|도|여부)|적합하게|적합하도록|검출\s?(?:여부|방법)|검출법/gu;
+// 긴 문장에서는 판정이 아닌 뜻으로 흔히 쓰는 낱말 (the present report, pass through, in the absence of)
+const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pass(?:ed)?|pos|neg)$/iu;
 
 // 날짜는 통째로 하나의 값으로 비교한다 (12월 2일 ≠ 2월 12일). 형식이 달라도 같은 날이면 같게 본다:
 // 2026-12-02 · 2026.12.2 · 2026년 12월 2일 · December 2, 2026 · 2 décembre 2026 → 2026-12-02 / 연도 없으면 12-02
@@ -171,7 +186,8 @@ const normalize_comparator = (value: string) => value.replace("<=", "≤").repla
 // '4-year', '3-month' 같은 일반 표현(숫자-소문자 낱말)은 코드로 보지 않는다.
 const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) && (/[A-Z]/.test(value) || value.split("-").some((part) => /[A-Za-z]/.test(part) && /\d/.test(part)));
 
-type Token = { kind: TokenKind; value: string; index: number };
+/** prose: 긴 문장 속 판정·비교 낱말 (번역에서 표현이 바뀌기 쉬워, 판정이 뒤바뀐 경우만 경고한다 — settle_prose) */
+type Token = { kind: TokenKind; value: string; index: number; prose?: boolean };
 
 /**
  * 판정을 세지 않을 긴 문장 구간 [시작, 끝). 줄·표 칸(탭, " | ")·'항목: 값'으로 나눈 조각 중
@@ -193,9 +209,12 @@ function prose_ranges(text: string): [number, number][] {
   return out;
 }
 
-/** 글에서 지켜야 할 값을 읽는 순서대로 뽑는다. 날짜·코드·단위로 쓴 부분은 지워 두고 숫자를 뽑아, 같은 값이 두 번 잡히지 않게 한다 */
-function ordered_tokens(text: string): Token[] {
-  let masked = text.replaceAll(unclear_mark, " ".repeat(unclear_mark.length));
+/**
+ * 글에서 지켜야 할 값을 읽는 순서대로 뽑는다. 날짜·코드·단위로 쓴 부분은 지워 두고 숫자를 뽑아, 같은 값이 두 번 잡히지 않게 한다.
+ * with_prose: 긴 문장 속 판정·비교 낱말도 prose 표시를 달아 함께 돌려준다 (값 대조에서 판정이 뒤바뀐 것을 잡을 때만 쓴다)
+ */
+function ordered_tokens(text: string, with_prose = false): Token[] {
+  let masked = text.replaceAll(unclear_mark, " ".repeat(unclear_mark.length)).replace(not_judgment_re, (word) => " ".repeat(word.length));
   const out: Token[] = [];
   const take = (kind: TokenKind, re: RegExp, value: (m: RegExpExecArray) => string | null, mask = true) => {
     re.lastIndex = 0;
@@ -210,21 +229,40 @@ function ordered_tokens(text: string): Token[] {
     }
   };
   for (const pattern of date_patterns) take("date", pattern.re, pattern.value);
-  // 판정 낱말 (Negative·음성·Not detected·적합 등) — 판정은 표 칸이나 '결과: 음성'처럼 짧은 값으로 쓴다.
-  // 긴 문장 속 낱말(안내문의 '적합성', 'voice'의 음성 등)은 판정이 아니므로 세지 않는다 (원문·번역 양쪽 같은 규칙)
+  // 판정 낱말 (Negative·음성·Not detected·적합 등) — 판정은 보통 표 칸이나 '결과: 음성'처럼 짧은 값으로 쓴다.
+  // 긴 문장 속 낱말은 prose 표시를 단다: 번역에서 표현이 바뀌기 쉬워 개수로 엄격히 맞추지 않고, 판정이 뒤바뀐 경우(음성 → 양성)만 경고한다
   const long_parts = prose_ranges(masked);
   const in_prose = (index: number) => long_parts.some(([start, end]) => index >= start && index < end);
-  for (const item of qualitative) take(item.value === "검출한계" ? "detection" : "result", new RegExp(item.re.source, item.re.flags), (m) => (in_prose(m.index) ? null : item.value === "검출한계" ? "LOD" : item.value));
+  for (const item of qualitative) {
+    const kind: TokenKind = item.value === "검출한계" ? "detection" : "result";
+    const value = item.value === "검출한계" ? "LOD" : item.value;
+    const re = new RegExp(item.re.source, item.re.flags);
+    for (let m = re.exec(masked); m; m = re.exec(masked)) {
+      if (!m[0]) {
+        re.lastIndex += 1;
+        continue;
+      }
+      const prose = in_prose(m.index);
+      if (prose && ambiguous_in_prose.test(m[0].trim())) continue;
+      out.push({ kind, value, index: m.index, ...(prose ? { prose: true } : {}) });
+      masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
+    }
+  }
   // 단위만 따로 쓴 칸 (시험명 | 단위 | 결과 표의 g·mg·mg/kg·%·/25 g)
   take("unit", new RegExp(unit_cell_re.source, unit_cell_re.flags), (m) => m[1].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   take("unit", new RegExp(unit_re.source, unit_re.flags), (m) => m[0].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
   take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) ? m[0] : null));
   take("comparator", new RegExp(comparator_re.source, comparator_re.flags), (m) => normalize_comparator(m[0]), false);
-  // 낱말 비교 표현 (긴 문장 속 낱말은 판정과 같이 세지 않는다)
-  take("comparator", new RegExp(prefix_word_re.source, prefix_word_re.flags), (m) => (in_prose(m.index) ? null : (prefix_phrases.find((phrase) => phrase.re.test(m[1]))?.value ?? null)));
+  // 낱말 비교 표현 (긴 문장 속 낱말은 판정과 같이 prose 표시)
+  for (let re = new RegExp(prefix_word_re.source, prefix_word_re.flags), m = re.exec(masked); m; m = re.exec(masked)) {
+    const value = prefix_phrases.find((phrase) => phrase.re.test(m[1]))?.value;
+    if (!value) continue;
+    out.push({ kind: "comparator", value, index: m.index, ...(in_prose(m.index) ? { prose: true } : {}) });
+    masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
+  }
   postfix_re_loop: for (let re = new RegExp(postfix_word_re.source, postfix_word_re.flags), m = re.exec(masked); m; m = re.exec(masked)) {
-    if (in_prose(m.index)) continue;
+    const prose = in_prose(m.index);
     // 바로 앞(사이에 단위·빈칸만)에 숫자가 있어야 비교 표현이다. 그 숫자 앞에 둔 것으로 쳐서 '≤ 0.2'와 '0.2 이하'의 순서가 같아지게 한다
     let at = m.index - 1;
     while (at >= 0 && (masked.charCodeAt(at) === 32 || masked.charCodeAt(at) === 160)) at -= 1; // 빈칸만 건너뜀 (줄·칸은 넘지 않음)
@@ -233,32 +271,68 @@ function ordered_tokens(text: string): Token[] {
     if (at > 0 && /[-−]/.test(masked[at - 1])) at -= 1;
     const value = postfix_phrases.find((phrase) => phrase.re.test(m[1]))?.value;
     if (!value) continue;
-    out.push({ kind: "comparator", value, index: at });
+    out.push({ kind: "comparator", value, index: at, ...(prose ? { prose: true } : {}) });
     masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
   }
   take("detection", new RegExp(detection_re.source, detection_re.flags), (m) => m[0].toUpperCase().replace(/^N\.D$/, "N.D."));
   take("number", new RegExp(number_re.source, number_re.flags), (m) => m[0].replace("−", "-"));
-  return out.sort((a, b) => a.index - b.index);
+  return out.filter((token) => with_prose || !token.prose).sort((a, b) => a.index - b.index);
 }
 
-function protected_tokens(text: string): Record<TokenKind, string[]> {
-  const grouped: Record<TokenKind, string[]> = { number: [], comparator: [], detection: [], unit: [], code: [], date: [], result: [] };
-  for (const token of ordered_tokens(text)) grouped[token.kind].push(token.value);
-  return grouped;
-}
-
-function multiset_diff(source: string[], target: string[]) {
-  const counts = new Map<string, number>();
-  for (const item of source) counts.set(item, (counts.get(item) ?? 0) + 1);
-  const extra: string[] = [];
-  for (const item of target) {
-    const left = counts.get(item) ?? 0;
-    if (left > 0) counts.set(item, left - 1);
-    else extra.push(item);
+/**
+ * 긴 문장 속 판정·비교 낱말(prose)을 짧은 값 대조 결과에 더한다.
+ * missing·extra: 짧은 값끼리 비교해 남은 값(원문에만·번역에만), source_prose·target_prose: 양쪽 긴 문장 속 낱말.
+ * ① 한쪽은 짧은 값('결과: 음성'), 다른 쪽은 긴 문장 속 같은 값이면 같은 것으로 본다 (번역에서 문장 길이가 달라진 경우)
+ * ② 남은 긴 문장 낱말은 '뒤바뀐' 경우만 경고한다: 같은 종류에서 원문에만 있는 값과 번역에만 있는 값이 함께 있을 때 (음성 → 양성, 이하 → 초과).
+ *    한쪽에만 있는 낱말(번역에서 표현을 바꿔 낱말이 사라짐, '적합한 조건'처럼 판정이 아닌 낱말)만으로는 경고하지 않는다
+ * with_prose_diff: false면 ②를 하지 않는다 (원본 일부 쪽을 글자로 읽지 못해 번역에만 있는 값을 볼 수 없을 때)
+ */
+function settle_prose<T extends { kind: TokenKind; value: string }>(missing: T[], extra: T[], source_prose: T[], target_prose: T[], with_prose_diff = true) {
+  const out_missing = [...missing];
+  const out_extra = [...extra];
+  const left_source = [...source_prose];
+  const left_target = [...target_prose];
+  const cancel = (list: T[], pool: T[]) => {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const j = pool.findIndex((item) => item.kind === list[i].kind && item.value === list[i].value);
+      if (j === -1) continue;
+      list.splice(i, 1);
+      pool.splice(j, 1);
+    }
+  };
+  cancel(out_extra, left_source);
+  cancel(out_missing, left_target);
+  if (!with_prose_diff) return { missing: out_missing, extra: out_extra };
+  const { only_a, only_b } = bag_diff(left_source, left_target);
+  for (const kind of new Set([...only_a, ...only_b].map((item) => item.kind))) {
+    const prose_missing = only_a.filter((item) => item.kind === kind);
+    const prose_extra = only_b.filter((item) => item.kind === kind);
+    const any_missing = prose_missing.length > 0 || out_missing.some((item) => item.kind === kind);
+    const any_extra = prose_extra.length > 0 || out_extra.some((item) => item.kind === kind);
+    if (prose_missing.length && any_extra) out_missing.push(...prose_missing);
+    if (prose_extra.length && any_missing) out_extra.push(...prose_extra);
   }
-  const missing: string[] = [];
-  for (const [item, left] of counts) for (let i = 0; i < left; i += 1) missing.push(item);
-  return { missing, extra };
+  return { missing: out_missing, extra: out_extra };
+}
+
+/**
+ * 두 값 목록을 개수로 맞춰 보고(순서 무관) 짝을 찾지 못한 값을 원래 순서대로 돌려준다.
+ * same_place가 있으면 같은 자리(같은 줄)끼리 먼저 짝짓는다: 남은 값이 어느 줄의 것인지 맞게 남도록
+ */
+function bag_diff<T extends { kind: TokenKind; value: string }>(a: T[], b: T[], same_place?: (x: T, y: T) => boolean) {
+  const used_a = new Set<number>();
+  const used_b = new Set<number>();
+  const match = (strict: boolean) =>
+    a.forEach((x, i) => {
+      if (used_a.has(i)) return;
+      const j = b.findIndex((y, k) => !used_b.has(k) && y.kind === x.kind && y.value === x.value && (!strict || same_place!(x, y)));
+      if (j === -1) return;
+      used_a.add(i);
+      used_b.add(j);
+    });
+  if (same_place) match(true);
+  match(false);
+  return { only_a: a.filter((_, i) => !used_a.has(i)), only_b: b.filter((_, i) => !used_b.has(i)) };
 }
 
 /** key: 같은 불일치인지 가리는 값 ('이 경고 무시'에 쓴다). missing: 원문에만 있음, extra: 번역문에만 있음 */
@@ -274,31 +348,58 @@ export function guess_from_source(value: string, source: string) {
   return hits.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
-/** 고칠 곳 목록: 바뀐 값은 짝지어 '번역 → 원문', 원문에 없는 값은 원문의 비슷한 낱말로(없으면 지우기), 빠진 값은 '(빠짐) → 원문' */
-function fixes_of(missing: string[], extra: string[], source: string) {
-  const out: string[] = [];
-  const pairs = Math.min(missing.length, extra.length);
-  for (let i = 0; i < pairs; i += 1) out.push(`${extra[i]} → ${missing[i]}`);
-  for (const value of extra.slice(pairs)) out.push(`${value} → ${guess_from_source(value, source) ?? "(지우기)"}`);
-  for (const value of missing.slice(pairs)) out.push(`(빠짐) → ${value}`);
+/**
+ * 고칠 곳 목록: 같은 자리(place가 같은 값)에서 바뀐 값만 짝지어 '번역 → 원문'으로 쓴다.
+ * 자리가 다르면 짝짓지 않는다 — 포장 수량의 24가 빠지고 보관 방법에 241이 생기면 '241 → 24'(한 곳)가 아니라
+ * '(빠짐) → 24'(포장 수량)와 '241 → (지우기)'(보관 방법) 두 곳. 원문에 없는 값은 원문의 비슷한 낱말로(없으면 지우기)
+ */
+function fixes_of<T extends { value: string }>(missing: T[], extra: T[], source: string, place: (item: T, side: "source" | "target") => string | null) {
+  const out: { text: string; item: T; side: "source" | "target" }[] = [];
+  const used = new Set<number>();
+  for (const item of extra) {
+    const at = place(item, "target");
+    const i = at === null ? -1 : missing.findIndex((other, k) => !used.has(k) && place(other, "source") === at);
+    if (i !== -1) {
+      used.add(i);
+      out.push({ text: `${item.value} → ${missing[i].value}`, item, side: "target" });
+    } else out.push({ text: `${item.value} → ${guess_from_source(item.value, source) ?? "(지우기)"}`, item, side: "target" });
+  }
+  missing.forEach((item, k) => {
+    if (!used.has(k)) out.push({ text: `(빠짐) → ${item.value}`, item, side: "source" });
+  });
   return out;
 }
 
-/** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT가 같은지 */
+const line_no = (text: string, index: number) => (text.slice(0, index).match(/\n/g) ?? []).length;
+
+/** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT·판정이 같은지 */
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {
   if (!source.trim()) return [];
   if (!target.trim()) return [{ kind: "empty", message: "번역 미입력", key: "empty" }];
   const issues: VerifyIssue[] = [];
   if (target.includes(unclear_mark) || source.includes(unclear_mark)) issues.push({ kind: "unclear", message: "원문 확인 필요 표시가 있습니다", key: "unclear" });
-  const s = protected_tokens(source);
-  const t = protected_tokens(target);
+  const s_all = ordered_tokens(source, true);
+  const t_all = ordered_tokens(target, true);
+  // 여러 줄 문단: 원문·번역의 줄 수가 같으면 n번째 줄끼리 같은 자리로 본다 (다르면 문단 전체를 한 자리로)
+  const by_line = source.split("\n").length === target.split("\n").length && source.includes("\n");
+  const place = (token: Token, side: "source" | "target") => (by_line ? String(line_no(side === "source" ? source : target, token.index)) : "all");
   for (const kind of Object.keys(kind_label) as TokenKind[]) {
-    const { missing, extra } = multiset_diff(s[kind], t[kind]);
-    if (missing.length || extra.length) {
-      // 이용자에게는 '고칠 글자 → 고친 글자'로 보여 준다 (241 → 24, Sauce1 → Sauce, (빠짐) → ≤)
-      const fixes = fixes_of(missing, extra, source);
-      issues.push({ kind, message: `원문과 다름 — ${fixes.join(", ")}`, key: `${kind}:${missing.join(",")}|${extra.join(",")}`, missing, extra, fixes });
-    }
+    const s = s_all.filter((token) => token.kind === kind);
+    const t = t_all.filter((token) => token.kind === kind);
+    const short = bag_diff(
+      s.filter((token) => !token.prose),
+      t.filter((token) => !token.prose),
+      by_line ? (x, y) => place(x, "source") === place(y, "target") : undefined,
+    );
+    const settled = settle_prose(short.only_a, short.only_b, s.filter((token) => token.prose), t.filter((token) => token.prose));
+    if (!settled.missing.length && !settled.extra.length) continue;
+    // 빠진 값은 원문에 처음 나온 순서로 묶어 둔다 (같은 경고인지 가리는 key가 이전과 같게)
+    const first = (value: string) => s.findIndex((token) => token.value === value);
+    const missing = [...settled.missing].sort((a, b) => first(a.value) - first(b.value)).map((token) => token.value);
+    const extra = settled.extra.map((token) => token.value);
+    // 이용자에게는 '고칠 글자 → 고친 글자'로 보여 준다 (241 → 24, Sauce1 → Sauce, (빠짐) → ≤, 양성 → 음성)
+    const fixes = fixes_of(settled.missing, settled.extra, source, place).map((fix) => fix.text);
+    issues.push({ kind, message: `원문과 다름 — ${fixes.join(", ")}`, key: `${kind}:${missing.join(",")}|${extra.join(",")}`, missing, extra, fixes });
   }
   return issues.filter((issue) => !ignored.includes(issue.key));
 }
@@ -631,6 +732,8 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
 
 /** 원문 기준 대조의 한 값: 어떤 값이, 원문(또는 번역문)의 어느 줄에 있었는지 */
 export type SourceItem = { kind: TokenKind; value: string; line: string };
+/** 고칠 곳 한 줄: '번역의 글자 → 원문대로 고친 글자', 그 값이 있던 줄, 번역본에서 그 칸(문단)의 위치(바로 가기) */
+export type SourceFix = { text: string; line: string; at: string | null };
 
 /**
  * 업로드한 원문 기준 대조 (AI가 돌려준 원문이 아니라, 등록할 때 원본 파일에서 읽어 낸 글자 기준).
@@ -644,7 +747,157 @@ export type SourceItem = { kind: TokenKind; value: string; line: string };
 /** pair_mismatch: 시험명과 결과의 짝이 원문과 다름 / pair_unverified: 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없음 → 직접 확인 필요 */
 /** column_mismatch: 값이 원문과 다른 칸(열)에 있음 */
 /** missing_lines: 원본 파일에는 있는데 번역본(AI가 옮긴 원문 칸)에서 찾을 수 없는 줄 → 통째로 빠졌을 수 있어 직접 확인 */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; missing_lines: string[]; count: number };
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; fixes: SourceFix[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; missing_lines: string[]; count: number };
+
+const norm_text = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * 번역본에서 값이 있는 칸(문단)을 찾는다: [바로 가기]로 그 칸으로 이동하기 위해.
+ * value가 들어 있는 칸 중 그 줄(line)과 같은 줄을 먼저, 없으면 value가 처음 나오는 칸. value 없이 줄로만 찾을 수도 있다.
+ */
+export function locate(blocks: DocBlock[], value: string, side: "source" | "target", line = "") {
+  const want = norm_text(line);
+  const same_line = (text: string) => Boolean(want) && (norm_text(text) === want || norm_text(text).includes(want) || want.includes(norm_text(text)));
+  let first: string | null = null;
+  let best: string | null = null;
+  for (const block of blocks) {
+    if (block.kind === "table") {
+      block.rows.forEach((row, r) => {
+        const row_text = row.cells.map((cell) => cell[side]).join(" | ");
+        row.cells.forEach((cell, c) => {
+          const key = cell_key(block.id, r, c);
+          if (value && cell[side].includes(value)) {
+            first ??= key;
+            if (same_line(row_text)) best ??= key;
+          }
+        });
+        if (!value && same_line(row_text)) best ??= cell_key(block.id, r, Math.max(0, row.cells.findIndex((cell) => cell[side].trim())));
+      });
+    } else if (block.kind !== "signature") {
+      const text = block[side];
+      if (value && text.includes(value)) {
+        first ??= block.id;
+        if (same_line(text)) best ??= block.id;
+      } else if (!value && same_line(text)) best ??= block.id;
+    }
+  }
+  return best ?? first;
+}
+
+/** 줄의 항목 이름: 표 줄은 첫 칸, 문단 줄은 ':' 앞 (예: 'Fat | 0.12%' → fat, '분석일: 2026년 12월 2일' → 분석일) */
+const label_of = (line: string) => norm_text(line.split(" | ")[0].split(/[:：]/)[0]);
+
+/**
+ * 고칠 곳을 짝지을 '자리'와 [바로 가기] 위치: 표는 같은 행, 문단은 같은 문단(원문·번역 줄 수가 같으면 같은 줄).
+ * 값이 빠진 쪽은 원문 칸에서, 새로 생긴 쪽은 번역 칸에서 찾는다. 아래 순서로 찾고, 못 찾으면 null(짝짓지 않음):
+ * ① 그 줄과 같은 줄에 값이 있는 칸 ② 그 줄과 같은 줄 ③ 항목 이름이 같은 줄(AI가 원문 값을 다르게 옮겼거나 날짜·판정처럼 글자가 바뀐 값)
+ * ④ 값이 문서에 한 번만 나오면 그 칸
+ */
+function place_of_value(blocks: DocBlock[], item: SourceItem, side: "source" | "target") {
+  const want = norm_text(item.line);
+  const label = label_of(item.line);
+  // 빈 줄·아주 짧은 줄(빈칸만 있는 행 등)은 어느 줄에나 '들어 있다'고 나오므로 같은 줄로 보지 않는다
+  const same_line = (text: string) => {
+    const mine = norm_text(text);
+    if (!want || mine.replace(/[\s|]/g, "").length < 2) return false;
+    return mine === want || mine.includes(want) || (mine.length >= 4 && want.includes(mine));
+  };
+  const same_label = (text: string) => Boolean(label) && label_of(text.replace(/\t/g, " | ")) === label;
+  type Spot = { at: string; place: string; text: string; has_value: boolean };
+  const spots: Spot[] = [];
+  for (const block of blocks) {
+    if (block.kind === "table") {
+      block.rows.forEach((row, r) => {
+        const text = row.cells.map((cell) => cell[side]).join(" | ");
+        const with_value = row.cells.findIndex((cell) => cell[side].includes(item.value));
+        const first = Math.max(0, row.cells.findIndex((cell) => cell[side].trim()));
+        spots.push({ at: cell_key(block.id, r, with_value === -1 ? first : with_value), place: `${block.id}:${r}`, text, has_value: with_value !== -1 });
+      });
+    } else if (block.kind !== "signature") {
+      // 여러 줄 문단은 원문·번역 줄 수가 같을 때만 줄 단위로 나눈다 (다르면 n번째 줄끼리 같은 자리라고 볼 수 없음)
+      const lines = block[side].split("\n");
+      const split = lines.length > 1 && block.source.split("\n").length === block.target.split("\n").length;
+      if (!split) spots.push({ at: block.id, place: block.id, text: block[side], has_value: block[side].includes(item.value) });
+      else lines.forEach((text, i) => spots.push({ at: block.id, place: `${block.id}#${i}`, text, has_value: text.includes(item.value) }));
+    }
+  }
+  const with_value = spots.filter((spot) => spot.has_value);
+  const found =
+    spots.find((spot) => spot.has_value && same_line(spot.text)) ??
+    spots.find((spot) => same_line(spot.text)) ??
+    spots.find((spot) => same_label(spot.text)) ??
+    (with_value.length === 1 ? with_value[0] : undefined);
+  return found ? { at: found.at, place: found.place } : { at: null, place: null };
+}
+
+/** 자리(place_of_value)의 글: 표 행은 칸을 탭으로 이어서, 여러 줄 문단은 그 줄, 문단은 전체 */
+function text_of_place(blocks: DocBlock[], place: string, side: "source" | "target") {
+  const [head, line] = place.split("#");
+  const [id, row] = head.split(":");
+  const block = blocks.find((item) => item.id === id);
+  if (!block) return "";
+  if (block.kind === "table") return row === undefined ? "" : (block.rows[Number(row)]?.cells.map((cell) => cell[side]).join("\t") ?? "");
+  if (block.kind === "signature") return "";
+  return line === undefined ? block[side] : (block[side].split("\n")[Number(line)] ?? "");
+}
+
+/**
+ * 원본 대조의 고칠 곳. 문서 전체를 읽는 순서로 맞춘 결과(missing·extra)를 자리(표 행·문단 줄)별로 모은 뒤,
+ * 그 자리의 원본 줄과 번역 줄을 다시 비교해 '번역 → 원문'으로 쓴다:
+ * - 같은 자리에서 바뀐 값은 한 줄(0.1 → 0.01), 자리가 다르면 따로(포장 수량 '(빠짐) → 24', 보관 방법 '241 → (지우기)')
+ * - 두 행의 값이 서로 바뀐 경우(A=5·B=2 → A=2·B=5)도 행마다 '2 → 5', '5 → 2'로 (순서 맞춤에서 생긴 '% → %' 같은 줄은 남기지 않는다)
+ * 자리를 찾지 못한 값은 따로 한 줄씩 둔다
+ */
+function source_fixes(missing: SourceItem[], extra: SourceItem[], blocks: DocBlock[], source_text: string): SourceFix[] {
+  const out: SourceFix[] = [];
+  const source_lines = source_text.split("\n");
+  const groups = new Map<string | null, { missing: (SourceItem & { at: string | null })[]; extra: (SourceItem & { at: string | null })[] }>();
+  const add = (item: SourceItem, side: "source" | "target") => {
+    const { at, place } = place_of_value(blocks, item, side);
+    // 자리를 못 찾은 값은 한 줄씩 (짝짓지 않음)
+    const key = place ?? `?${groups.size}`;
+    if (!groups.has(key)) groups.set(key, { missing: [], extra: [] });
+    groups.get(key)![side === "source" ? "missing" : "extra"].push({ ...item, at });
+  };
+  missing.forEach((item) => add(item, "source"));
+  extra.forEach((item) => add(item, "target"));
+  for (const [place, group] of groups) {
+    const items = [...group.extra, ...group.missing];
+    const kinds = new Set(items.map((item) => item.kind));
+    const at = group.extra[0]?.at ?? group.missing[0]?.at ?? null;
+    if (place && !place.startsWith("?")) {
+      // 그 자리의 원본 줄: 빠진 값이 있던 업로드 원본 줄, 없으면 AI 원문 칸과 항목 이름이 같은 업로드 원본 줄(없으면 AI 원문 칸)
+      const ai_source = text_of_place(blocks, place, "source");
+      const label = label_of(ai_source.replace(/\t/g, " | "));
+      const source_line =
+        group.missing[0]?.line.replace(/ \| /g, "\t") ??
+        source_lines.find((line) => label && label_of(line.replace(/\t/g, " | ")) === label) ??
+        ai_source;
+      const row = verify_pair(source_line, text_of_place(blocks, place, "target")).filter((issue) => kinds.has(issue.kind as TokenKind));
+      const fixes = row.flatMap((issue) => issue.fixes ?? []);
+      if (fixes.length) {
+        const line = group.extra[0]?.line ?? group.missing[0]?.line ?? "";
+        for (const text of fixes) out.push({ text, line, at });
+        continue;
+      }
+    }
+    // 그 자리만 다시 봐서는 다른 점이 없으면(행 순서가 바뀐 경우 등) 문서 순서로 찾은 값을 그대로 쓴다
+    for (const kind of kinds) {
+      const fixes = fixes_of(
+        group.missing.filter((item) => item.kind === kind),
+        group.extra.filter((item) => item.kind === kind),
+        source_text,
+        () => "same",
+      );
+      // 같은 값끼리 짝지어지면(5 → 5) 값은 맞고 자리(순서)만 원본과 다른 것
+      for (const fix of fixes) {
+        const [from, to] = fix.text.split(" → ");
+        out.push({ text: from === to ? `${to} (원본과 순서가 다름)` : fix.text, line: fix.item.line, at: fix.item.at });
+      }
+    }
+  }
+  return out;
+}
 
 /** 글자·숫자만 남긴 비교용 문자열 (띄어쓰기·줄바꿈·문장부호·대소문자 차이는 무시) */
 const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -711,32 +964,38 @@ function ordered_diff(a: Token[], b: Token[]) {
 }
 
 export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false, strict_columns = false): SourceCheck {
-  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], missing_lines: [], count: 0 };
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], fixes: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], missing_lines: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
   const target_text = joined(blocks, "target");
   const ai_text = joined(blocks, "source");
-  const original = ordered_tokens(source_text);
-  const diff = ordered_diff(original, ordered_tokens(target_text));
-  const missing = diff.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) }));
-  const extra = partial ? [] : diff.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(target_text, token.index) }));
+  const original_all = ordered_tokens(source_text, true);
+  const target_all = ordered_tokens(target_text, true);
+  const original = original_all.filter((token) => !token.prose);
+  const diff = ordered_diff(original, target_all.filter((token) => !token.prose));
+  // 긴 문장 속 판정·비교 낱말: 뒤바뀐 경우(음성 → 양성)만 더한다. 원본 일부 쪽을 읽지 못했으면 번역에만 있는 값을 볼 수 없어 더하지 않는다
+  const settled = settle_prose(diff.only_a, diff.only_b, original_all.filter((token) => token.prose), target_all.filter((token) => token.prose), !partial);
+  const missing = [...settled.missing].sort((a, b) => a.index - b.index).map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) }));
+  const extra = partial ? [] : [...settled.extra].sort((a, b) => a.index - b.index).map((token) => ({ kind: token.kind, value: token.value, line: line_at(target_text, token.index) }));
   const ai = partial ? { only_a: [], only_b: [] } : ordered_diff(original, ordered_tokens(ai_text));
   const ai_source = [
     ...ai.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index) })),
     ...ai.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(ai_text, token.index) })),
   ];
   const pairs = check_pairs(source_text, blocks, strict_columns);
+  const fixes = source_fixes(missing, extra, blocks, source_text);
   return {
     available: true,
     partial,
     missing,
     extra,
+    fixes,
     ai_source,
     pair_mismatch: pairs.mismatch,
     column_mismatch: pairs.columns,
     pair_unverified: pairs.unverified,
     missing_lines: partial ? [] : find_missing_lines(source_text, blocks),
-    // 값이 바뀌면 원문 쪽(빠진 값)과 번역 쪽(새로 생긴 값)에 하나씩 잡히므로, 둘 중 많은 쪽만 센다 (0.01 → 0.1 = 1곳)
-    count: Math.max(missing.length, extra.length) + pairs.mismatch.length + pairs.columns.length,
+    // 고칠 곳 한 줄 = 한 곳: 같은 자리에서 바뀐 값은 한 줄(0.01 → 0.1 = 1곳), 자리가 다르면 따로(24 빠짐 + 241 생김 = 2곳)
+    count: fixes.length + pairs.mismatch.length + pairs.columns.length,
   };
 }
 

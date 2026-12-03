@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, guess_from_source, issue_help, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, issue_help, locate, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -318,40 +318,6 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
   return <textarea className={styles.edit_text} rows={1} value={value} aria-label={label} onChange={(event) => on_change(event.target.value)} spellCheck={false} />;
 }
 
-/**
- * 번역본에서 값이 있는 칸(문단)을 찾는다: [바로 가기]로 그 칸으로 이동하기 위해.
- * value가 들어 있는 칸 중 그 줄(line)과 같은 줄을 먼저, 없으면 value가 처음 나오는 칸. value 없이 줄로만 찾을 수도 있다.
- */
-function locate(blocks: DocBlock[], value: string, side: "source" | "target", line = "") {
-  const norm = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
-  const want = norm(line);
-  const same_line = (text: string) => Boolean(want) && (norm(text) === want || norm(text).includes(want) || want.includes(norm(text)));
-  let first: string | null = null;
-  let best: string | null = null;
-  for (const block of blocks) {
-    if (block.kind === "table") {
-      block.rows.forEach((row, r) => {
-        const row_text = row.cells.map((cell) => cell[side]).join(" | ");
-        row.cells.forEach((cell, c) => {
-          const key = cell_key(block.id, r, c);
-          if (value && cell[side].includes(value)) {
-            first ??= key;
-            if (same_line(row_text)) best ??= key;
-          }
-        });
-        if (!value && same_line(row_text)) best ??= cell_key(block.id, r, Math.max(0, row.cells.findIndex((cell) => cell[side].trim())));
-      });
-    } else if (block.kind !== "signature") {
-      const text = block[side];
-      if (value && text.includes(value)) {
-        first ??= block.id;
-        if (same_line(text)) best ??= block.id;
-      } else if (!value && same_line(text)) best ??= block.id;
-    }
-  }
-  return best ?? first;
-}
-
 /** 번역본의 그 칸으로 스크롤하고 잠깐 강조한다 (크게 보기 창이 열려 있으면 보이는 쪽) */
 function jump_to(key: string) {
   const found = [...document.querySelectorAll<HTMLElement>(`[data-loc="${CSS.escape(key)}"]`)].filter((element) => element.offsetParent !== null);
@@ -391,20 +357,8 @@ function place_of(blocks: DocBlock[], at: string | null, line: string) {
 function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, strict_columns }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; strict_columns?: boolean }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
-  // 고칠 곳: 같은 종류끼리 순서대로 짝지어 '번역의 글자 → 원문대로 고친 글자'로 (칸별 경고와 같은 모양)
-  const fix_items = useMemo(() => {
-    const out: FixItem[] = [];
-    const kinds = [...new Set([...check.missing, ...check.extra].map((item) => item.kind))];
-    for (const kind of kinds) {
-      const missing = check.missing.filter((item) => item.kind === kind);
-      const extra = check.extra.filter((item) => item.kind === kind);
-      const pairs = Math.min(missing.length, extra.length);
-      for (let i = 0; i < pairs; i += 1) out.push({ text: `${extra[i].value} → ${missing[i].value}`, line: extra[i].line, at: locate(blocks, extra[i].value, "target", extra[i].line) ?? locate(blocks, "", "target", extra[i].line) });
-      for (const item of extra.slice(pairs)) out.push({ text: `${item.value} → ${guess_from_source(item.value, source_text ?? "") ?? "(지우기)"}`, line: item.line, at: locate(blocks, item.value, "target", item.line) ?? locate(blocks, "", "target", item.line) });
-      for (const item of missing.slice(pairs)) out.push({ text: `(빠짐) → ${item.value}`, line: item.line, at: locate(blocks, item.value, "source", item.line) ?? locate(blocks, "", "source", item.line) });
-    }
-    return out;
-  }, [check, blocks, source_text]);
+  // 고칠 곳: '번역의 글자 → 원문대로 고친 글자'. 같은 자리(표 행·문단 줄)에서 바뀐 값만 짝짓는다 (coa_document의 source_fixes)
+  const fix_items: FixItem[] = check.fixes;
   const go = (at: string | null) =>
     at ? (
       <button type="button" className={styles.jump_link} onClick={() => jump_to(at)}>
