@@ -2,7 +2,9 @@ import type { MappedProduct } from '../adapters/product_api';
 
 export type LabelCountry = 'fr' | 'sg';
 export type LabelPack = 'unit' | 'outer';
-export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string } };
+export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string };
+  // 12/3: 제품 관리 원문으로 미리 채운 줄(source_fill.ts). translate=true면 번역 필요.
+  source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean } };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
@@ -74,7 +76,15 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
 }
 export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
-  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+}
+// 12/3 PM 결정: 포장을 바꿀 때 다른 포장 초안에서 직접 고친 문구를 이어받는다.
+// 두 포장에 같은 뜻으로 쓰이는 줄만 옮긴다. 내용량·보관·조리·영양처럼 포장마다 기준이 다른 줄과 생산분 입력에서 오는 줄은 옮기지 않는다.
+export const shared_row_keys = ['product_name', 'ingredients', 'allergens', 'precaution', 'origin', 'manufacturer'] as const;
+export function carry_edits(from: LabelDraft, to: LabelDraft): LabelDraft {
+  if (from.key === to.key || from.country !== to.country || from.source_signature !== to.source_signature) return to;
+  const keys = new Set<string>(shared_row_keys);
+  return from.rows.reduce((draft, row) => row.status === 'edited' && keys.has(row.key) ? edit_draft(draft, row.key, row.text) : draft, to);
 }
 // 기존 초안이 존재하면 사용자 승인 전에는 재생성하지 않는다.
 export function replace_draft(current: LabelDraft | undefined, next: LabelDraft, approved: boolean): LabelDraft {

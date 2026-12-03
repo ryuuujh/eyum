@@ -12,8 +12,19 @@ export type OutputModel = {
   production?: ProductionReview;
   dimension_state: 'confirmed' | 'unconfirmed'; legal_approval: false; print_ready: false;
 };
+export type LabelArea = { width_mm: number; height_mm: number };
+const positive_mm=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=5080;
+// 제품 관리에서 확인된 부착 면적(가로·세로 mm). 확인 상태·단위·두 값이 모두 맞을 때만 쓴다.
+export function product_label_area(product: MappedProduct, pack: LabelPack): LabelArea | null {
+ const area=product.packs[pack].label_area_mm;
+ const size=area && typeof area==='object' && 'w' in area && 'h' in area ? area : null;
+ const field=product.fields.find(f=>f.key===`product.${pack==='unit'?'label_size':'outer_label_size'}`);
+ const raw=field?.raw;
+ return size && positive_mm(size.w) && positive_mm(size.h) && field?.status==='confirmed' && field.usable && raw && typeof raw==='object' && 'w' in raw && 'h' in raw && 'unit' in raw && raw.w===size.w && raw.h===size.h && raw.unit==='mm' ? {width_mm:size.w,height_mm:size.h}:null;
+}
+// 12/3 PM 결정: 부착 면적은 라벨에만 필요하므로 라벨 탭에서 입력한다. label_area(라벨 탭 입력값)가 올바르면 먼저 쓰고, 없으면 제품 관리 확인값을 쓴다.
 export function build_output(product: MappedProduct, draft: LabelDraft, review: DraftReview,
- nutrition: OutputModel['nutrition'], evidence: OutputModel['evidence'], production?: ProductionReview): OutputModel {
+ nutrition: OutputModel['nutrition'], evidence: OutputModel['evidence'], production?: ProductionReview, label_area?: LabelArea | null): OutputModel {
  const signature=JSON.stringify(product.source);
  const key=JSON.stringify([product.source.item_id,product.source.code,draft.country,draft.pack]);
  if (draft.key!==key || draft.source_signature!==signature || review.source_signature!==signature || draft.country!==review.country || draft.pack!==review.pack) throw new Error('출력 원자료·국가·포장 불일치');
@@ -22,7 +33,8 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
  if(production) {
   const checked=review_production(product,draft.country,draft.pack,production.input);
   if(JSON.stringify(checked)!==JSON.stringify(production)) throw new Error('생산분 검토 결과 불일치');
-  for(const row of draft.rows) if(Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key]) throw new Error('생산분 표시 문구 불일치');
+  // 12/3: 제품 관리 값으로 미리 채운 줄(source_fill, 예: 제조원 이름)은 생산분 값이 비어 있을 때 그대로 둔다(apply_production과 같은 규칙).
+ for(const row of draft.rows) if(Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key] && !(row.source_fill && !checked.values[row.key])) throw new Error('생산분 표시 문구 불일치');
  }
  // 제품 API 기반 검토와 생산분 입력 검토를 동일 출력 스냅샷에 연결한다.
  const output_review=structuredClone(review), output_evidence=structuredClone(evidence);
@@ -43,12 +55,8 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
  }
  const evidence_revision=evidence.revision;
  if (!evidence_revision.trim()) throw new Error('근거 버전 누락');
- const area=product.packs[draft.pack].label_area_mm;
- const size=area && typeof area==='object' && 'w' in area && 'h' in area ? area : null;
- const field=product.fields.find(f=>f.key===`product.${draft.pack==='unit'?'label_size':'outer_label_size'}`);
- const raw=field?.raw;
- const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>0;
- const dimensions=size && positive(size.w) && positive(size.h) && field?.status==='confirmed' && field.usable && raw && typeof raw==='object' && 'w' in raw && 'h' in raw && 'unit' in raw && raw.w===size.w && raw.h===size.h && raw.unit==='mm' ? {width_mm:size.w,height_mm:size.h}:null;
+ const entered=label_area && positive_mm(label_area.width_mm) && positive_mm(label_area.height_mm) ? {width_mm:label_area.width_mm,height_mm:label_area.height_mm} : null;
+ const dimensions=entered ?? product_label_area(product,draft.pack);
  return structuredClone({schema_version:1,draft,review:output_review,nutrition,evidence:output_evidence,evidence_revision,...(production?{production}:{}),dimensions,dimension_state:dimensions?'confirmed':'unconfirmed',legal_approval:false,print_ready:false});
 }
 
@@ -117,6 +125,23 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  return {input:snapshot,source_signature:JSON.stringify(product.source),signature:JSON.stringify(snapshot),values,reasons,legal_approval:false as const};
 }
 export type ProductionReview=ReturnType<typeof review_production>;
+// 12/3 PM 결정: 라벨 필수 사항(생산분·사업자) 입력을 초안 재생성 없이 미리보기에 바로 반영한다.
+// 직접 수정한 줄은 건드리지 않는다. 생산분 값이 비어 있고 제품 관리 값으로 미리 채운 줄(source_fill)은 그대로 둔다.
+// 입력이 없으면(production 없음) 해당 줄을 비운다.
+export const production_row_keys=['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'] as const;
+export function apply_production(draft:LabelDraft, production?:ProductionReview):LabelDraft {
+ if(production&&(draft.source_signature!==production.source_signature||draft.country!==production.input.country||draft.pack!==production.input.pack||JSON.parse(draft.key)[0]!==production.input.product_id))throw new Error('생산분 초안 불일치');
+ const keys=new Set<string>(production_row_keys);
+ const rows=draft.rows.map(row=>{
+  if(!keys.has(row.key)||row.status==='edited')return row;
+  const value=production?.values[row.key]??'';
+  if(!value&&row.source_fill)return row;
+  return {...row,text:value,meaning:null,status:value?'candidate' as const:'pending' as const,reason:production?'생산분·사업자 입력 기반 검토 후보 · 현지 표시 형식 및 법적 책임 확인 필요':'라벨 필수 사항 입력 필요'};
+ });
+ const next:LabelDraft={...draft,rows};
+ if(production)next.production_signature=production.signature;else delete next.production_signature;
+ return next;
+}
 export function attach_production(draft:LabelDraft, production:ProductionReview):LabelDraft {
  if(draft.edited||draft.source_signature!==production.source_signature||draft.country!==production.input.country||draft.pack!==production.input.pack||JSON.parse(draft.key)[0]!==production.input.product_id)throw new Error('생산분 초안 불일치 또는 수정본 덮어쓰기 금지');
  return {...draft,production_signature:production.signature,rows:draft.rows.map(row=>Object.hasOwn(production.values,row.key)?{...row,text:production.values[row.key],meaning:null,status:production.values[row.key]?'candidate':'pending',reason:'생산분·사업자 입력 기반 검토 후보 · 현지 표시 형식 및 법적 책임 확인 필요'}:row)};
