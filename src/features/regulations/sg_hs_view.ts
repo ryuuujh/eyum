@@ -1,3 +1,4 @@
+import { hs_country_notice } from "./hs6";
 import type { SgHsLookup, SgHsRow } from "./sg_hs_lookup";
 
 // 싱가포르 HS 카드에 보여줄 상태. 조회 대기 · 자료 없음 · 요청 실패 · 후보 0개 · 후보 목록을 서로 다른 문구로 구분한다.
@@ -15,8 +16,7 @@ export function format_sg_code(code: string) {
 
 export function sg_hs_view(hs6: string | null, lookup: SgHsLookup | "loading" | "request_failed"): SgHsView {
   if (!hs6) {
-    return { kind: "waiting", title: "조회 대기",
-      note: "확인된 HS 6자리가 있어야 싱가포르 8자리 후보를 조회합니다. 제품 관리에서 HS 6자리를 확인·저장하세요." };
+    return { kind: "waiting", title: "조회 대기", note: hs_country_notice.sg };
   }
   if (lookup === "loading") return { kind: "loading", title: "싱가포르 8자리 후보를 찾는 중입니다." };
   if (lookup === "request_failed") {

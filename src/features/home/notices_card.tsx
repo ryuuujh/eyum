@@ -152,12 +152,6 @@ export function NoticesCard() {
           <button type="button" className={styles.link_button} onClick={() => { set_results(null); load(); }}>다시 시도</button>
         </p>
       ))}
-      {results !== null && (connected.length > 0 || waiting.length > 0) && (
-        <p className={styles.card_foot}>
-          받는 곳: {sources.map((source) => source.label).join(" · ")}
-          {waiting.length > 0 && connected.length > 0 && ` (연결 전: ${waiting.join(" · ")})`} · 읽음·처리는 각 탭에서 합니다.
-        </p>
-      )}
     </section>
   );
 }
