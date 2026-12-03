@@ -1,0 +1,55 @@
+import { apply_all } from './apply_changes';
+import type { Change } from './change';
+import { export_issues, type ProductForm } from './form';
+
+const field_of = (change: Change) => change.key.split(':')[2];
+const decimal = '[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?';
+const dimension = new RegExp(`^${decimal}\\s*[×xX*]\\s*${decimal}\\s*[×xX*]\\s*${decimal}(?:\\s*cm)?$`, 'i');
+const numeric_units: Record<string, string> = {
+  units_per_ctn: '(?:개(?:\\s*/\\s*CTN)?)?',
+  unit_gross_g: 'g?', ctn_net_kg: '(?:kg)?', ctn_gross_kg: '(?:kg)?',
+  pallet_ctn_count: '(?:CTN|상자)?', unit_price: '(?:USD|EUR|SGD|KRW)?',
+};
+
+export function import_value_issue(change: Change): string | undefined {
+  if (change.value === null || !change.key.startsWith('product:')) return;
+  const raw = change.value.trim();
+  const field = field_of(change);
+  if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값을 모두 확인해 주세요.';
+  if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 해요.';
+  if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리여야 해요.';
+  if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리여야 해요.';
+  if (Object.hasOwn(numeric_units, field) && !new RegExp(`^(?:USD\\s+|EUR\\s+|SGD\\s+|KRW\\s+)?${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {
+    return '숫자로 읽을 수 없어요. 소수점에는 점(.)을 써 주세요.';
+  }
+}
+
+/** 검사할 때만 복사본에 채워 선택한 값 사이의 관계와 현재 값과의 관계를 함께 확인한다. */
+export function validate_import_selection(form: ProductForm, groups: Change[][]) {
+  const blocked = new Map<Change, string>();
+  for (const change of groups.flat()) {
+    const issue = import_value_issue(change);
+    if (issue) blocked.set(change, issue);
+  }
+  let accepted = groups.map((group) => group.filter((change) => !blocked.has(change)));
+  // 한 값을 제외하면 기존 값으로 돌아가므로 남은 값도 다시 검사한다.
+  while (true) {
+    const draft = structuredClone(form);
+    for (const group of accepted) apply_all(draft, group);
+    const issues = export_issues(draft.exp);
+    const candidates = accepted.flat().filter((change) => change.value !== null && change.key.startsWith('product:'));
+    let removed = false;
+    for (const change of candidates) {
+      const field = field_of(change);
+      const issue = issues[field]
+        ?? (field === 'ctn_size' ? issues.ctn_l_cm ?? issues.ctn_w_cm ?? issues.ctn_h_cm : undefined)
+        ?? (field === 'ctn_net_kg' && !candidates.some((item) => field_of(item) === 'ctn_gross_kg')
+          && draft.exp.ctn_gross_kg === form.exp.ctn_gross_kg && !export_issues({ ...draft.exp, ctn_net_kg: '' }).ctn_gross_kg
+          ? issues.ctn_gross_kg : undefined)
+        ?? (field === 'hs6' && !candidates.some((item) => field_of(item) === 'hsk10') && !issues.hs6 && !export_issues(form.exp).hsk10 ? issues.hsk10 : undefined);
+      if (issue) { blocked.set(change, issue); removed = true; }
+    }
+    if (!removed) return { accepted, blocked };
+    accepted = accepted.map((group) => group.filter((change) => !blocked.has(change)));
+  }
+}

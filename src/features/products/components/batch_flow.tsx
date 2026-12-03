@@ -5,12 +5,13 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
+import { import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
 import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
-type Target = { code: string } | { form: ProductForm };
+type Target = { form: ProductForm };
 type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
   open: boolean; state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[] }; picked: string[]; hold: Record<string, string>;
@@ -127,7 +128,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
 
   if (phase === 'results') {
     const shown = items.filter((it) => it.result);
-    const total = items.reduce((n, it) => n + it.picked.length, 0);
+    const { accepted, blocked } = validate_import_selection(target.form, items.map((it) => it.result?.changes.filter((c) => it.picked.includes(c.key)) ?? []));
+    const total = accepted.reduce((n, changes) => n + changes.length, 0);
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
     const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string }[] }>();
     // 제품명이 달라 빠진 파일은 제품명 칸만 비교한다 (그 파일의 다른 값은 충돌로 보지 않는다)
@@ -203,8 +205,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
           {shown.map((it) => {
             const i = items.indexOf(it); const cs = it.result!.changes;
             const out = cs.length > 0 && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD);
-            const is_open = open_set[i] ?? (shown.length <= 2 && !out);
-            const summary = out ? '제외됨 (다른 제품 자료)' : `체크 ${it.picked.length}개`;
+            const is_open = open_set[i] ?? (!out && (shown.length <= 2 || cs.some((c) => blocked.has(c) || import_value_issue(c))));
+            const summary = out ? '제외됨 (다른 제품 자료)' : `적용 ${accepted[i].length}개`;
             return (
               <div key={it.name + i}>
                 <button type="button" onClick={() => setOpenSet((x) => ({ ...x, [i]: !is_open }))} className={cx("mb-1 flex w-full items-center justify-between rounded-md bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-slate-100")}>
@@ -227,12 +229,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                       <tbody>
                         {cs.map((c) => (
                           <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
+                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(import_value_issue(c)) || it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key) && !import_value_issue(c)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
                             <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                             <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                             <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                             <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
                               {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                              {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값은 유지돼요.</span>}
                               {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
                               {it.hold[c.key] === UNIT_HOLD && (() => {
                                 const to = new_unit(items, c.key);
@@ -286,7 +289,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
             <button disabled={pending || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
-                for (const it of items) { if (it.result && it.picked.length) await onPicked(it.result.changes.filter((c) => it.picked.includes(c.key)), shown_name(items, items.indexOf(it))); }
+                for (const [i, changes] of accepted.entries()) { if (changes.length) await onPicked(changes, shown_name(items, i)); }
                 onFinish();
               })}>{applyLabel(total)}</button>
           </div>

@@ -152,7 +152,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     f.exp.unit_price = first_num(v);
     const cur = v.match(/USD|EUR|SGD|KRW/i)?.[0]; if (cur) f.exp.currency = cur.toUpperCase();
   } else if (field in f.exp) {
-    (f.exp as Record<string, string>)[field] = ['hs6'].includes(field) ? v.replace(/\D/g, '').slice(0, 6) : first_num(v) || v;
+    (f.exp as Record<string, string>)[field] = field === 'hsk10' ? v : field === 'hs6' ? v.replace(/\D/g, '').slice(0, 6) : first_num(v) || v;
   } else if (field in f.p) (f.p as Record<string, string>)[field] = v;
 }
 

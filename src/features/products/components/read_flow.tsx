@@ -11,13 +11,14 @@ import { BatchFlow } from './batch_flow';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
+import { import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
 
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
 };
 export const FILE_ACCEPT = '.pdf,.xlsx,.csv,.txt,.eml,.md';
-type Target = { code: string } | { form: ProductForm };
+type Target = { form: ProductForm };
 
 /** 올리면 안 되는 자료 (11/27 채채 결정, 11/28 짧게) */
 export function ForbiddenNotice() {
@@ -98,7 +99,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const segs = split_by_product(clean ?? '');
     if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 적혀 있어요(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠서 붙여 넣거나, 파일로 올려 제품을 고르세요.`]); return; }
     let r: Awaited<ReturnType<typeof read_material>>;
-    try { r = await read_material(target, clean ?? '', masks); } catch { setWarnings([READ_FAILED]); return; }
+    try { r = await read_material(target, clean ?? '', masks, file?.name ?? ''); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;
@@ -168,6 +169,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     );
   }
 
+  const { accepted: [applicable], blocked } = validate_import_selection(target.form, [changes.filter((c) => picked.includes(c.key))]);
   return (
     <div>
       <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 넣을 것만 체크</span></h3>
@@ -178,19 +180,20 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
-                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length > 0 && changes.filter((c) => !hold[c.key]).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter((c) => !hold[c.key]).map((c) => c.key) : [])} /></th>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length > 0 && changes.filter((c) => !hold[c.key] && !import_value_issue(c)).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter((c) => !hold[c.key] && !import_value_issue(c)).map((c) => c.key) : [])} /></th>
                 {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {changes.map((c) => (
                 <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
+                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(import_value_issue(c)) || hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key) && !import_value_issue(c)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
                   <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                   <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
                     {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                    {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값은 유지돼요.</span>}
                     {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}
                     {hold[c.key] === UNIT_HOLD && <span className={cx("mt-1 block text-xs text-red-700")}>이 값은 넣을 수 없어요. 구성품 단위에 맞는 영양표(100g당 또는 100mL당)를 받아서 영양성분 탭에 입력해 주세요.</span>}</td>
                   <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
@@ -205,8 +208,8 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
         <button onClick={() => setChanges(null)} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
         <div className={cx("flex items-center gap-3")}>
           <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
-          <button disabled={pending || picked.length === 0} className={cx(ui.btnPrimary)}
-            onClick={() => start(async () => { await onPicked(changes.filter((c) => picked.includes(c.key)), source); })}>{applyLabel(picked.length)}</button>
+          <button disabled={pending || applicable.length === 0} className={cx(ui.btnPrimary)}
+            onClick={() => start(async () => { await onPicked(applicable, source); })}>{applyLabel(applicable.length)}</button>
         </div>
       </div>
     </div>
