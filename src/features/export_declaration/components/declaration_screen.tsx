@@ -180,6 +180,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
       case "code": return <><span className={s.pick}>[{c.code}]{c.name ? ` ${c.name}` : ""}</span>{c.why && <span className={s.why}>{c.why}</span>}</>;
       case "unipass": return <><span className={s.act}>유니패스에서 처리 · {c.text}</span>{c.why && <span className={s.why}>{c.why}</span>}</>;
       case "blank": return <span className={s.skip}>비워둠{c.text ? ` — ${c.text}` : ""}</span>;
+      case "check": return <span className={s.act}>{c.text}</span>;
       case "fix": return <><span className={s.gap}>CI/PL 보완 필요: {c.text}</span>{c.value && <span className={s.why}>CI/PL 입력값: {c.value}</span>}</>;
     }
   };

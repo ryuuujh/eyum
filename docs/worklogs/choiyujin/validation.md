@@ -302,3 +302,9 @@
 - 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`, tsx로 `lane_fields`에 가상 란(HS 1904901000, 품목 1개, KOREA)을 넣어 칸 순서 출력
 - 관찰한 결과: 통과·오류 0. 두 구역 칸 순서가 유니패스 화면과 같고 값(HS·FOOD·품명·순중량 10.50·포장 2·송장·KR·Attach N)이 기존과 같음
 - 미검증: 브라우저 화면 확인
+
+## 2026-12-03 / PR #19 리뷰 반영 (란사항 문구)
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저에서 란사항 화면 문구 확인

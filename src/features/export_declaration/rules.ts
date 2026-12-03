@@ -10,6 +10,7 @@ export type Cell =
   | { kind: "code"; code: string; name: string; why?: string }     // 유니패스 목록에서 선택
   | { kind: "unipass"; text: string; why?: string }                // 유니패스에서 조회·채번·자동 계산
   | { kind: "blank"; text?: string }                               // 비워둠
+  | { kind: "check"; text: string }                                // 품목마다 유니패스에서 해당 여부를 확인하고 입력 (건너뛰지 않게 안내만)
   | { kind: "fix"; text: string; value?: string };                 // CI/PL 보완 필요 (value: 참고로 보여 줄 CI 입력값)
 
 // 화면은 유니패스처럼 한 줄에 두 칸씩 놓는다. full = 한 줄을 혼자 쓰는 칸 (새 줄에서 시작)
@@ -22,6 +23,7 @@ const copy = (value: string, why?: string, unit?: string): Cell => ({ kind: "cop
 const code = (c: string, name: string, why?: string): Cell => ({ kind: "code", code: c, name, why });
 const unipass = (text: string, why?: string): Cell => ({ kind: "unipass", text, why });
 const blank = (text?: string): Cell => ({ kind: "blank", text });
+const check = (text: string): Cell => ({ kind: "check", text });
 const fix = (text: string, value?: string): Cell => ({ kind: "fix", text, value });
 
 const COUNTRY_NAME: Record<CountryCode, [string, string]> = { sg: ["SG", "SINGAPORE"], fr: ["FR", "FRANCE"] };
@@ -286,15 +288,15 @@ export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc,
       { label: "순중량/단위", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : lane.nw ? copy(n2(lane.nw), "란 품목 PL N.W 합 · 단위 KG", "KG") : fix("CI/PL에 순중량 입력 필요"), help: "포장용기를 뺀 무게" },
       { label: "신고가격", req: true, cell: unipass("자동 입력", cipl_blocked ? undefined : `CI USD ${n2(lane.amt)}`) },
       { label: "포장개수", cell: cipl_blocked ? fix(AFTER_CIPL) : lane.boxes ? copy(String(lane.boxes), "란 품목 PL 박스 수 합 · 단위 [CT]") : blank("포장개수 0") },
-      { label: "신고수량", cell: blank("HS에 수량단위가 지정된 경우만") },
+      { label: "신고수량", cell: check("유니패스에서 해당 HS의 수량단위를 확인하고, 지정돼 있으면 그 단위로 입력하세요.") },
     ] },
     { title: "", fields: [
       { label: "재수출면세물품", full: true, cell: blank("해당 없음") },
       { label: "송장부호", cell: doc.inv_no.trim() ? copy(doc.inv_no.trim(), "CI Invoice No.") : fix("CI/PL Invoice No. 입력 필요") },
       { label: "Attach여부", req: true, cell: code(lane.rows.length > 99 ? "Y" : "N", "", `모델·규격 ${lane.rows.length}행 (99행 초과면 Y)`) },
       { label: "원산지국가", req: true, cell: origin_kr ? code("KR", "대한민국", `CI Country of Origin "${origin}"`) : fix("CI/PL Country of Origin 확인 필요", origin || undefined) },
-      { label: "원산지결정기준", cell: blank() },
-      { label: "원산지표시여부", cell: blank() },
+      { label: "원산지결정기준", cell: check("유니패스에서 기재 대상인지 확인하고, 해당하면 선택하세요.") },
+      { label: "원산지표시여부", cell: check("유니패스에서 기재 대상인지 확인하고, 해당하면 선택하세요.") },
       { label: "원산지증명서발급구분", req: true, cell: unipass("목록에서 선택 (관세사 확인)") },
     ] },
   ];
