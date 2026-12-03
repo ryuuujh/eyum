@@ -377,3 +377,78 @@ for (const item of cases) {
     assert.equal(ok.result.unanswered, 0);
   });
 }
+
+// PR #21 재검토: 같은 공통 문구를 제품·구성품·전환마다 다시 요청하던 문제
+import { sfa_wording_store } from '../src/features/regulations/sfa_wording_store.ts';
+
+test('공통 문구 공유: 열린 화면에서 요청 1건, 진행 중 요청을 공유하고 성공 문구를 제품·구성품마다 이름만 바꿔 쓴다', async () => {
+  const calls: { resolve: (text: string) => void; signal: AbortSignal }[] = [];
+  const store = sfa_wording_store((signal) => new Promise((resolve) => { calls.push({ resolve, signal }); }));
+  let notified = 0;
+  store.subscribe(() => { notified++; });
+  assert.deepEqual(store.snapshot(), { status: 'waiting' });
+  store.need(); // 제품 A의 대상 질문이 처음 보임
+  for (let i = 0; i < 7; i++) store.need(); // 진행 중 A ↔ B 전환 7번
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].signal.aborted, false); // 전환해도 공유 요청은 취소하지 않음
+  calls[0].resolve(review_ok);
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(store.snapshot(), { status: 'ready', wording: review_ok });
+  const snap = store.snapshot();
+  for (let i = 0; i < 7; i++) store.need(); // 성공 후 전환 7번
+  assert.equal(calls.length, 1);
+  assert.equal(store.snapshot(), snap); // 같은 스냅샷(다시 그릴 필요 없음)
+  assert.ok(notified >= 2);
+  // 두 제품, 구성품 3개씩: 같은 문구에 각자의 구성품 이름
+  const a = fixture([{ name: 'A 소고기 고명', animal: '있음' }, { name: 'A 닭 육수', animal: '있음' }, { name: 'R$&D 소스', animal: '있음' }]);
+  const b = fixture([{ name: 'B 소고기 고명', animal: '있음' }, { name: 'B 닭 육수', animal: '있음' }, { name: 'B 버터 소스', animal: '있음' }]);
+  const titles = (p: ReturnType<typeof fixture>) => review_questions(p, 'sg', {}).filter((q) => q.id.startsWith('sg_meat_fat_'))
+    .map((q) => wording_view(q, p, store.snapshot())).map((v) => `${v.source}:${v.notice}:${v.title}`);
+  assert.deepEqual(titles(a), ['ai:ai:A 소고기 고명에 고기나 동물성 기름이 들어가나요?', 'ai:ai:A 닭 육수에 고기나 동물성 기름이 들어가나요?', 'ai:ai:R$&D 소스에 고기나 동물성 기름이 들어가나요?']);
+  assert.deepEqual(titles(b), ['ai:ai:B 소고기 고명에 고기나 동물성 기름이 들어가나요?', 'ai:ai:B 닭 육수에 고기나 동물성 기름이 들어가나요?', 'ai:ai:B 버터 소스에 고기나 동물성 기름이 들어가나요?']);
+  // 프랑스·대상 질문 없음: 공유 문구가 있어도 안내 없음
+  for (const q of review_questions(a, 'fr', {})) assert.equal(wording_view(q, a, store.snapshot()).notice, null, q.id);
+});
+
+test('공통 문구 공유: 실패는 이 화면에서 다시 요청하지 않고 기본 질문, 화면을 닫으면 진행 중 요청만 취소(실패로 남기지 않음)', async () => {
+  let calls = 0;
+  const failing = sfa_wording_store(async () => { calls++; throw new Error('wording_unavailable'); });
+  failing.need();
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(failing.snapshot(), { status: 'failed' });
+  failing.need(); failing.need();
+  assert.equal(calls, 1);
+  const product = two_parts();
+  const meat = review_questions(product, 'sg', {}).find((q) => q.id === 'sg_meat_fat_1')!;
+  assert.deepEqual(wording_view(meat, product, failing.snapshot()),
+    { title: '육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', source: 'base', notice: 'failed' });
+
+  type Pending = { resolve: (t: string) => void; reject: (e: Error) => void; signal: AbortSignal };
+  const settle = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
+
+  // 닫을 때 취소된 요청이 늦게 실패해도 실패로 남기지 않는다
+  const aborted: Pending[] = [];
+  const closed = sfa_wording_store((signal) => new Promise((resolve, reject) => { aborted.push({ resolve, reject, signal }); }));
+  closed.need();
+  closed.close(); // 규제 화면을 떠남
+  assert.equal(aborted[0].signal.aborted, true);
+  aborted[0].reject(new Error('AbortError'));
+  await settle();
+  assert.deepEqual(closed.snapshot(), { status: 'waiting' }); // 실패 안내 없음
+
+  // 취소된 이전 요청이 아직 대기 중일 때 새 요청을 시작하고, 이전 응답이 먼저 성공해도 반영하지 않는다
+  const pending: Pending[] = [];
+  const closing = sfa_wording_store((signal) => new Promise((resolve, reject) => { pending.push({ resolve, reject, signal }); }));
+  closing.need();
+  closing.close(); // 이전 요청 취소(응답은 아직 오지 않음)
+  closing.need(); // 다시 열어 새 요청
+  assert.equal(pending.length, 2);
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(pending[1].signal.aborted, false);
+  pending[0].resolve(good); // 이전 요청의 늦은 성공이 먼저 도착
+  await settle();
+  assert.deepEqual(closing.snapshot(), { status: 'waiting' });
+  pending[1].resolve(review_ok); // 새 응답만 반영
+  await settle();
+  assert.deepEqual(closing.snapshot(), { status: 'ready', wording: review_ok });
+});

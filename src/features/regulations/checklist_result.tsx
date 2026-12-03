@@ -27,7 +27,7 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
 }) {
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
-  const code = classification(product, steam_answer(product, answers));
+  const code = classification(product, steam_answer(product, answers), country.code);
   const animal = animal_finding(product, answers);
   const tasks = rows.flatMap((row) => row.follow_ups ?? []);
   if (code.follow_up) tasks.unshift(code.follow_up);
@@ -53,7 +53,7 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
           <h3>검토에 사용한 정보</h3>
           <dl className={styles.facts}>
             <div><dt>검토 제품</dt><dd>{product.name}</dd></div>
-            <div><dt>HS 6자리</dt><dd>{product.hs6 ?? hs6_state_label(product.hs)}</dd></div>
+            <div><dt>HS 6자리</dt><dd>{product.hs6 ?? (product.hs.kind === "registered" ? `${product.hs.value} · ${hs6_state_label(product.hs)}` : hs6_state_label(product.hs))}</dd></div>
             <div><dt>현지 품목코드</dt><dd>{code.title}</dd></div>
             <div><dt>동물성 원료 관련 서류</dt><dd>{animal.status}</dd></div>
             {sfa && <div><dt>SFA 육류·동물성 유지 평가</dt><dd>{sfa.status} · {sfa.title}</dd></div>}

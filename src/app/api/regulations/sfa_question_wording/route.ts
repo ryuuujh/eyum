@@ -4,6 +4,7 @@
 // 요청에는 제품 정보가 없다. 화면은 실패 응답이면 기존 질문 문구를 그대로 쓴다.
 // 로그인 확인 연동 전이라 주소 분리 API(export_documents/address_split)처럼 같은 사이트 요청만 받고 호출 횟수를 제한한다.
 // TODO(로그인 연동 후): 공통 세션 확인 코드가 생기면 여기서도 확인한다. 공개 배포 전 필수.
+import { is_same_origin } from "@/features/regulations/request_origin";
 import { sfa_question_wording } from "@/features/regulations/sfa_wording_server";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,8 @@ function too_many(ip: string) {
 }
 
 export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
+  // localhost·127.0.0.1 각각의 같은 출처 요청을 받는다. 다른 출처·Origin 누락은 거부(request_origin.ts).
+  if (!is_same_origin(request)) {
     return Response.json({ status: "failed", reason: "invalid_origin" }, { status: 403, headers });
   }
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";

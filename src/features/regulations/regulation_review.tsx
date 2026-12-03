@@ -6,10 +6,10 @@ import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { classification_sources } from "./checklist";
 import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter } from "./checklist_result";
-import { hs6_state_label } from "./hs6";
+import { hs_country_notice, hs_missing_notice, hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, steam_answer, steam_label, steam_question_needed,
+  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_needed,
   type Answer, type Answers, type ReviewProduct,
 } from "./screening";
 import {
@@ -24,6 +24,7 @@ import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
 import { wording_notice_text, wording_question_ids, wording_view } from "./sfa_wording";
 import { useSfaWording } from "./use_sfa_wording";
+import type { SfaWordingStore } from "./sfa_wording_store";
 import styles from "./regulations.module.css";
 
 function fr_why_for(id: string) {
@@ -135,7 +136,7 @@ function QuestionAside({ question, answer, country, product, code, animal, sfa, 
       <h4>동물성 원료 관련 서류 <DemoTag /></h4>
       {answer ? <><strong>{animal.status}</strong><p>{animal.reason}</p></>
         : <p>여기서 선택한 답은 동물성 원료 관련 서류에 반영돼요.</p>}
-      <p>{product.hs6 ? "현지 세부 후보는 별도 확인이 필요해요." : "품목 후보는 HS 확인 전이라 조회 대기예요."}</p>
+      <p>{product.hs6 ? "현지 세부 후보는 별도 확인이 필요해요." : hs_country_notice[country.code]}</p>
       {sfa && <p>싱가포르에서는 ‘있어요’라고 답하면 육류·동물성 유지인지 이어서 물어요. SFA 평가 대상인지 가르는 정보예요.</p>}
       {comp && <>
         <p>프랑스에서는 ‘있어요’라고 답하면 가공 동물성 제품인지 이어서 물어요. EU 복합식품 공식 증명서(COMP) 필요 여부를 가르는 정보예요.</p>
@@ -146,44 +147,49 @@ function QuestionAside({ question, answer, country, product, code, animal, sfa, 
 }
 
 // 제품 코드별로 마운트를 유지해 답변·필터를 보관하고, 현재 열어 둔 제품만 화면에 그린다.
-export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start }: {
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, wording }: {
   country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
-  show_start: () => void;
+  show_start: () => void; wording: SfaWordingStore;
 }) {
   const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
   const [input, set_input] = useState<ReviewInput>(empty_input);
   const { answers, texts } = input;
-  // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 열린 제품이 아니면 요청하지 않는다.
-  const wording_for = useSfaWording(active ? wording_question_ids(product, country.code, answers) : []);
+  // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 공통 문구 하나를 화면 전체가 공유하고(wording),
+  // 열린 제품에 대상 질문이 처음 보일 때 요청을 시작한다.
+  const wording_state = useSfaWording(wording, active && wording_question_ids(product, country.code, answers).length > 0);
 
   if (!active) return null;
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 그린다.
   const questions = review_questions(product, country.code, answers);
   const unanswered = questions.filter((question) => !answers[question.id]);
   // 제목과 그 아래 AI 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
-  const title_of = (question: Question) => wording_view(question, product, wording_for(question.id));
+  const title_of = (question: Question) => wording_view(question, product, wording_state);
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   const steam = steam_answer(product, answers);
-  const code = classification(product, steam);
+  const code = classification(product, steam, country.code);
   const animal = animal_finding(product, answers);
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
   const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
   const official = classification_sources[country.code];
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   // HS 미등록과 ‘코드가 있지만 확인 필요’를 구분한다. 어느 쪽이든 아래 제품 특성 질문은 바로 답할 수 있다.
-  const hs_state = product.hs6 ? "confirmed" : product.hs.kind === "registered" ? "needs_check" : "missing";
+  const hs_state = hs_stage(product);
   const hs_badge = { confirmed: "확인된 코드", needs_check: "코드 있음 · 확인 필요", missing: "HS 미등록" }[hs_state];
   const hs_title = {
     confirmed: "제품에 저장된 HS 코드로 1차 검토했어요",
-    needs_check: "HS 코드가 확인되지 않아 품목코드 조회를 보류했어요",
-    missing: "HS 미등록으로 품목코드 조회를 보류했어요",
+    // 국가 공통 제목. 자동 조회 보류는 싱가포르 HS 카드(조회 대기)에서만 말한다.
+    needs_check: "등록된 HS 코드가 아직 확인되지 않았어요",
+    missing: "HS 6자리 미등록",
   }[hs_state];
   const hs_note = product.hs.kind === "registered"
     ? (product.hs6 ? `${product.name} · 한국 → ${country.name}`
-      : `${product.name}에 HS ${product.hs.value}가 등록돼 있지만 아직 확인된 코드가 아니에요. 제품 관리에서 확인하면 현지 품목 검토를 시작해요.`)
-    : `${product.name}에 등록된 HS 6자리가 없어요. 제품 관리에서 HS 6자리를 확인·저장하면 현지 품목 검토를 시작해요.`;
+      : `${product.name}에 HS ${product.hs.value}가 등록돼 있지만 아직 확인된 코드가 아니에요. 제품 관리에서 확인해 주세요.`)
+    : hs_missing_notice;
+  // HS가 확인되지 않은 동안의 국가별 안내: 싱가포르는 후보 조회 조건, 프랑스는 CN 직접 입력(HS가 선행 조건이 아님).
+  const hs_hint = hs_state === "missing" ? hs_country_notice[country.code]
+    : "HS 확인과 별개로 아래 ‘제품 특성’ 질문은 지금 답할 수 있어요. 기본 서류와 원료 검토를 먼저 진행해요.";
   const finding = { country, product, code, animal, sfa, comp };
 
   function restart() {
@@ -205,7 +211,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             <h3 className={styles.card_title}>{hs_title}</h3>
             <p className={styles.note}>{hs_note}</p>
             <Hs6Status hs6={product.hs} />
-            {hs_state !== "confirmed" && <p className={styles.next_hint}>HS 확인과 별개로 아래 ‘제품 특성’ 질문은 지금 답할 수 있어요. 기본 서류와 원료 검토를 먼저 진행해요.</p>}
+            {hs_state !== "confirmed" && <p className={styles.next_hint} data-hs-hint>{hs_hint}</p>}
           </div>
           <aside className={styles.aside}>
             {country.code === "sg" && <SgHsCandidates view={sg_view} retry={retry_hs} />}
@@ -220,8 +226,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
               <p>HS {product.hs6}에 대응하는 {country.name} 세부 분류는 현지 자료로 확인하세요.</p>
             </>) : <>
               <h4>먼저 확인할 자료</h4>
-              <p>제품 관리에서 HS 6자리를 확인·저장하면 현지 품목 검토를 시작해요. {country.code === "sg"
-                ? "싱가포르는 HS 8자리와 관할기관(CA)을 확인합니다." : "프랑스는 EU CN 8자리와 TARIC 10자리를 확인합니다."}</p>
+              <p>{country.code === "sg" ? "싱가포르는 HS 8자리와 관할기관(CA)을 확인합니다."
+                : `프랑스는 EU CN 8자리와 TARIC 10자리를 확인합니다. ${hs_country_notice.fr}`}</p>
             </>}
             <a href={official.url} target="_blank" rel="noreferrer">{official.name} ↗</a>
           </aside>

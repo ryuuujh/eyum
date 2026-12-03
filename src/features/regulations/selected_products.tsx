@@ -6,6 +6,7 @@ import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview } from "./regulation_review";
 import { useSelectedScreening, type ProductDetailState } from "./use_selected_screening";
+import { useSfaWordingStore } from "./use_sfa_wording";
 import type { SgHsView } from "./sg_hs_view";
 import styles from "./regulations.module.css";
 
@@ -28,6 +29,8 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
   const active = products.find((item) => item.code === opened_code) ?? products[0];
   const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
   const active_detail = detail_for(active.code);
+  // SFA 질문의 AI 공통 문구: 이 화면의 모든 제품·구성품이 요청 하나를 공유한다.
+  const wording = useSfaWordingStore();
   const bar_ref = useRef<HTMLDivElement>(null);
   const review_ref = useRef<HTMLDivElement>(null);
   const tab_refs = useRef(new Map<string, HTMLButtonElement>());
@@ -90,13 +93,16 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
       <div role="tablist" aria-label={`검토할 제품 ${products.length}개`} className={styles.product_tabs}>
         {rows.map(({ item, detail, sg_view }, index) => {
           const current = item.code === active.code;
+          // 같은 이름 제품은 제품코드를 이름과 다른 줄에 전체로 보여준다(이름만 줄임표). 툴팁과 접근 가능한 이름에도 코드가 들어간다.
           const same_name = name_counts.get(item.name_ko)! > 1;
+          const tab_title = same_name ? `${item.name_ko} · 제품코드 ${item.code}` : item.name_ko;
           return <button key={item.code} type="button" role="tab" id={`product_tab_${index}`}
             ref={(node) => { if (node) tab_refs.current.set(item.code, node); else tab_refs.current.delete(item.code); }}
             aria-selected={current} aria-controls={country ? "product_regulation_review" : undefined} tabIndex={current ? 0 : -1}
-            className={styles.product_tab} data-status={detail.status} title={item.name_ko}
+            className={styles.product_tab} data-status={detail.status} title={tab_title}
             onClick={() => open(item.code)} onKeyDown={(event) => on_key(event, index)}>
-            <strong>{item.name_ko}{same_name && <small> · {item.code}</small>}</strong>
+            <strong>{item.name_ko}</strong>
+            {same_name && <small className={styles.product_code}>제품코드 {item.code}</small>}
             {country && <span>{hs_summary(detail, country, sg_view)}</span>}
           </button>;
         })}
@@ -112,7 +118,7 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
       {rows.map(({ item, detail, sg_view, hs6 }) => detail.status === "ready" &&
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
-          show_start={() => requestAnimationFrame(show_start)} />)}
+          show_start={() => requestAnimationFrame(show_start)} wording={wording} />)}
     </div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>

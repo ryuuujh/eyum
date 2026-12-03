@@ -229,7 +229,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     });
   }
   const storage = product.storage?.value ? `제품 관리 보관 조건은 ‘${product.storage.value}’(${field_note(product.storage)})이고 참고값이에요. ` : "";
-  const hs = product.hs6 ? `참고값: 제품 관리 HS 6자리 ${product.hs6}(확인됨). CN 8자리 판단 근거로는 쓰지 않아요. ` : `참고값: 제품 관리 HS 6자리 ${hs6_state_label(product.hs)}. `;
+  const hs = product.hs6 ? `참고값: 제품 관리 HS 6자리 ${product.hs6}(확인됨). CN 8자리 판단 근거로는 쓰지 않아요. ` : `참고값: 제품 관리 HS 6자리 ${hs6_state_label(product.hs)}. HS 등록·확인 여부와 관계없이 CN 8자리와 대조 근거를 직접 입력할 수 있어요. `;
   for (const { unit, kind } of state.units) {
     const where = unit.key === "whole" ? "한 제품 안에" : `${unit.name} 안에`;
     questions.push({

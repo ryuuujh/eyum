@@ -83,7 +83,9 @@
 }
 .product_tab strong, .product_tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .product_tab strong { font-size: .87rem; font-weight: 640; }
-.product_tab small { font-weight: 500; }
+/* 같은 이름 제품의 제품코드: 이름과 따로 한 줄을 쓰고, 탭보다 길면 줄바꿈한다(잘라내지 않음). */
+.product_tab .product_code { max-width: 100%; color: var(--reg_muted); font-size: .72rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.product_tab[aria-selected="true"] .product_code { color: var(--reg_green); }
 .product_tab span { font-size: .74rem; font-weight: 520; }
 .product_tab[data-status="failed"] span { color: #8a5312; }
 .product_tab[aria-selected="true"] {

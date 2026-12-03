@@ -15,7 +15,9 @@ export function SgHsCandidates({ view, retry }: { view: SgHsView; retry: () => v
     <h4>싱가포르 HS 8자리 후보</h4>
     <p className={styles.sg_hs_title} data-kind={view.kind}>{view.title}</p>
     {"note" in view && <p className={styles.note}>{view.note}</p>}
-    {view.kind === "request_failed" && <div className={styles.actions}>
+    {/* 요청 실패와 자료를 읽을 수 없음(파일 없음·형식 오류)은 같은 다시 시도로 이 HS를 다시 조회한다.
+        같은 HS를 쓰는 제품은 결과를 공유하므로 한 번에 모두 갱신된다. 정상 조회의 ‘후보 0개’에는 버튼이 없다. */}
+    {(view.kind === "request_failed" || view.kind === "unavailable") && <div className={styles.actions}>
       <button type="button" onClick={retry}>다시 시도</button>
     </div>}
     {many && view.kind === "list" && <button type="button" className={styles.disclosure} aria-expanded={open} aria-controls={list_id}

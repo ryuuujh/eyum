@@ -512,3 +512,59 @@
 
 - PR #21 재검토 요청을 반영해 AI 질문의 자리표시자에 구성품 이름을 넣을 때 이름 속 기호를 원문 그대로 표시했다.
 - `R$&D 소스` 등 가상 구성품 이름 네 가지로 기본 질문과 AI 질문 제목을 비교하는 회귀 시험을 추가했다.
+
+## 2026-12-03 PR #21 재검토 반영 (기준 커밋 c8eceee)
+
+- 요청: 중간보고 화면용으로 기존 제품별 답변·체크리스트를 유지하면서 다섯 가지를 고친다. 각 문제는 수정 전에 재현하고 같은 조건으로 다시 확인한다. 환경 파일은 읽거나 로드하지 않고, 실제 OpenAI는 호출하지 않는다. Next typecheck·build·start는 환경 파일 없는 격리 복사본에서만 실행한다. HS 8자리 선택, 로그인·사용량 한도 개편은 보류.
+  1. localhost·127.0.0.1에서 AI 문구 요청이 다르게 처리됨(127.0.0.1은 403 invalid_origin)
+  2. 이름이 긴 동명 제품의 제품코드가 탭에서 잘림
+  3. HS 등록·미확인 제품이 체크리스트에서 ‘미등록’으로 나옴
+  4. 같은 공통 문구를 질문·제품·전환마다 다시 요청함
+  5. 싱가포르 HS ‘자료를 읽을 수 없음’에 재시도가 없음
+- 원인과 반영
+  1. Next 로컬 서버는 `request.url`을 Host 헤더가 아니라 실행 hostname(`localhost`)으로 만든다(`resolve-routes.js`의 initUrl). curl로 확인하니 Origin localhost는 Host와 무관하게 통과(교차 출처 허용), Origin 127.0.0.1은 항상 403이었다.
+     - 새 파일 `request_origin.ts`의 `is_same_origin`: Origin 필수·형식 확인, Origin 호스트 = Host 헤더, 그다음 기존 `request.url` 비교 또는 `Sec-Fetch-Site: same-origin` + 프로토콜 일치. 전달 헤더는 쓰지 않는다. `sfa_question_wording/route.ts`가 이 함수를 쓴다.
+     - 처음에는 기존 비교를 그대로 두고 대체 조건만 더했는데, 단위 시험의 교차 출처 사례(Origin localhost → Host 127.0.0.1)가 통과해 버렸다. 그래서 Host 일치를 앞에 두도록 고쳤다.
+     - 같은 비교를 쓰는 `export_documents/address_split/route.ts`는 다른 담당자 기능이라 바꾸지 않았다(담당자 공유 필요).
+  2. `selected_products.tsx`: 동명 제품이면 제품코드를 이름(`strong`, 줄임표) 밖 별도 줄 `small.product_code`로 옮기고, 툴팁을 ‘{이름} · 제품코드 {code}’로 했다. `regulations.module.css`: `.product_code`는 잘라내지 않고 줄바꿈(`overflow-wrap: anywhere`). 접근 가능한 이름은 탭 내용이라 따로 aria-label을 두지 않았다.
+  3. `screening.ts`: `hs_stage`(missing·needs_check·confirmed)를 추가하고, `classification`에 ② 확인 전 분기(제목·이유·할 일)를 넣었다. `regulation_review.tsx`의 1단계 상태가 같은 함수를 쓴다. `checklist_result.tsx`의 ‘HS 6자리’ 칸은 ②에서 등록값을 함께 보인다. 후보 요청 키는 기존대로 확인된 6자리뿐이다.
+  4. 새 파일 `sfa_wording_store.ts`: 화면 하나의 공통 문구 요청(idle→pending→ready/failed). 처음 `need()`에서만 요청하고, 전환으로 취소하지 않으며, `close()`(화면 닫힘) 때만 진행 중 요청을 취소하고 처음 상태로 돌린다. `use_sfa_wording.ts`: `useSfaWordingStore`(ScreeningList에 하나)와 `useSfaWording(store, needed)`. `regulation_review.tsx`는 공유 상태로 `wording_view`를 그린다. 실패는 그 화면에서 다시 요청하지 않는다. 판단: 실패마다 전환 시 재요청하면 분당 20건 제한에 다시 닿을 수 있다. 화면을 다시 열면 재요청한다.
+  5. `sg_hs_candidates.tsx`: `unavailable`에도 기존 ‘다시 시도’(같은 HS 키 reload)를 붙였다. ‘후보 0개’에는 버튼이 없다.
+- 시험: `tests/regulations_request_origin_test.mts`(새 파일, 2개), `tests/regulations_screening_test.mts`(HS 세 상태 1개), `tests/regulations_sfa_wording_test.mts`(공유 저장소 2개, R$&D 소스 이름 포함). 부정형 거부·‘조금이라도’·R$&D 이름 표시 기존 시험은 그대로 통과한다. `늦게 도착한 문구`·`요청 상태` 기존 시험은 `screening_requests`(제품 상세·HS 후보가 계속 사용)를 시험하므로 남겼다.
+- 문서: `feature_spec.md`에 ‘PR #21 재검토 반영’ 절, 요청 관리·출처·HS 카드 설명 수정, 검증 표 5행.
+- 진행 중 메모: 격리 복사본 동기화의 `rm -rf "$ISO/$d"` 명령이 안전 검사에 막혀, `${ISO:?}/${d:?}` 형태로 다시 실행했다.
+- 남은 질문
+  - `address_split` 라우트의 같은 문제를 담당자(최유진)에게 알릴지
+  - 공통 문구 실패 후 같은 화면에서 재시도 버튼을 둘지(지금은 화면을 다시 열어야 함)
+  - 실제 OpenAI 호출 미검증
+
+## 2026-12-03 PR #21 재검토 보완 (미커밋 변경 위에 이어서)
+
+- 요청: 현재 미커밋 변경은 유지하고 재검토에서 남은 세 곳만 보완한다. 환경 파일과 실제 OpenAI는 쓰지 않는다.
+  1. `request_origin.ts`의 주소 불일치 예외를 localhost ↔ 127.0.0.1 로컬 호환으로 한정한다. 프로토콜·유효 포트 일치, 실제 요청 호스트와 Origin 일치가 조건이다. 일반 운영 호스트 불일치와 요청 URL 포트 불일치를 거부하는 회귀 시험을 추가한다.
+  2. HS 등록·미확인 체크리스트의 ‘확인되면 현지 품목코드 후보를 조회합니다’를 국가 공통 문구로 바꾸고, 프랑스 체크리스트에 자동 조회 예고가 없는지 확인한다.
+  3. 취소된 요청의 늦은 성공 시험을 고친다. 이전 요청이 대기 중일 때 취소 → 새 요청 → 이전 응답 먼저 성공 → waiting → 새 응답만 ready.
+- 반영
+  1. `request_origin.ts`: 예외 분기에 ‘request.url·Origin 호스트 이름이 모두 localhost 또는 127.0.0.1’과 ‘유효 포트 일치(생략 시 http 80·https 443)’를 더했다. 기존 Host = Origin 확인, Sec-Fetch-Site same-origin, 프로토콜 일치는 그대로다. 직전 버전은 Host = Origin이고 프로토콜만 같으면 운영 호스트 불일치(request.url이 내부 주소인 경우)와 request.url 포트 불일치도 받았다.
+  2. `screening.ts` classification ② 확인 전: 이유를 ‘…이 코드로 세부 품목 분류를 검토하지 않았습니다…’로, 할 일을 ‘제품 관리에서 등록된 HS 6자리({등록값})를 확인한 뒤, 수출국의 세부 품목 분류를 검토하세요.’로 바꿨다. 등록값은 동명·다수 제품 구분을 위해 괄호로 남겼다.
+  3. `tests/regulations_sfa_wording_test.mts`: 이전 사례는 첫 요청을 reject한 뒤 다시 resolve해서(이미 끝난 Promise라 효과 없음) 늦은 성공을 실제로 검증하지 못했다. 닫기 후 늦은 실패 사례와, 요청 대기 중 취소 → 새 요청 → 이전 응답 먼저 성공(waiting) → 새 응답만 ready 사례로 나눴다.
+- 시험 추가: `tests/regulations_request_origin_test.mts` 로컬 예외 범위 1개(허용 3·거부 11), `tests/regulations_screening_test.mts` ② 할 일 문구·조회 예고 없음 단언.
+- 판단: ① 값 없음 상태의 이유 ‘확인된 HS 6자리가 있어야 현지 품목코드 후보를 조회할 수 있습니다’도 프랑스에서 같은 성격의 문구다. 요청 범위(등록·미확인)가 아니라서 바꾸지 않고 남은 질문으로 둔다.
+- 남은 질문: ① 문구도 국가 공통으로 바꿀지. `address_split` 라우트 공유 여부. 실제 OpenAI 호출 미검증.
+
+## 2026-12-03 HS 미등록 안내 정리
+
+- 요청: 조회·판정 로직은 그대로 두고 HS 미등록 안내 문구와 회귀 시험만 보완한다. 환경 파일과 실제 OpenAI는 쓰지 않는다.
+  - 국가 공통 ‘제품 관리에 등록된 HS 6자리가 없습니다. 기본 서류와 원료 검토는 계속할 수 있어요.’
+  - 싱가포르 HS 카드 ‘확인된 HS 6자리가 있어야 싱가포르 8자리 후보를 조회할 수 있어요.’
+  - 프랑스 ‘필요한 경우 제품 특성 단계에서 CN 8자리와 대조 근거를 직접 입력할 수 있어요.’
+  - 체크리스트 제목·이유, 1단계 제목, ‘먼저 확인할 자료’, 질문 옆 안내까지 확인한다. ‘조회 대기’는 싱가포르 후보 조회 설명에만 쓴다. 같은 시험 제품을 두 나라에서 비교한다.
+- 반영
+  - `hs6.ts`: `hs_missing_notice`, `hs_country_notice`(sg·fr)를 두고 아래가 함께 쓴다.
+  - `screening.ts`: `classification(product, steam, country?)`. 값 없음 제목 ‘HS 6자리 미등록’, 이유는 공통 + 국가별 안내. 확인 전 제목에서 ‘· 조회 대기’를 뺐다. 할 일·판정은 그대로다.
+  - `sg_hs_view.ts`: 조회 대기 설명을 싱가포르 문장으로 바꿨다(‘…조회합니다. 제품 관리에서 HS 6자리를 확인·저장하세요.’ → ‘…조회할 수 있어요.’).
+  - `regulation_review.tsx`: ① 제목·설명·제목 아래 안내·먼저 확인할 자료, 질문 옆 안내(이전 ‘품목 후보는 HS 확인 전이라 조회 대기예요’)를 국가별로 바꿨다. `checklist_result.tsx`는 국가를 넘긴다.
+  - `eu_composite.ts`: CN 질문 도움말의 HS 참고값 뒤에 ‘HS 등록·확인 여부와 관계없이 CN 8자리와 대조 근거를 직접 입력할 수 있어요.’
+- 판단: 같은 오해(조회 보류·확인하면 검토 시작)가 확인 전 상태의 ① 제목·설명과 ‘먼저 확인할 자료’에도 있었다. 원칙이 같아서 함께 국가 공통 문구로 바꿨다(요청 범위보다 조금 넓음).
+- 시험: `tests/regulations_screening_test.mts` 기존 제목 단언 3곳 갱신, 두 나라 비교 시험 1개 추가.
+- 남은 질문: 확인 전 상태 제목 변경을 유지할지. 제품 탭의 짧은 상태 ‘HS 미등록’은 그대로 뒀다. 실제 OpenAI 호출 미검증.

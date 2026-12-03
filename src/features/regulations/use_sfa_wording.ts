@@ -1,16 +1,16 @@
 "use client";
 
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { check_wording, type WordingState } from "./sfa_wording";
-import { useRequests } from "./use_selected_screening";
+import { sfa_wording_store, type SfaWordingStore } from "./sfa_wording_store";
 
-// 싱가포르 SFA 구성품별 질문 제목의 AI 문구를 서버에 요청한다.
-// - keys: 지금 화면에 보이는 sg_meat_fat_* 질문 ID(열린 제품, 싱가포르일 때만). 다시 그려도 같은 키는 한 번만 요청한다.
-// - 제품을 바꾸거나 프랑스로 가거나 원료 답을 바꿔 질문이 사라지면 그 키의 요청을 취소하고, 늦게 온 응답은 버린다.
-//   취소한 요청은 결과를 남기지 않으므로 실패로 보이지 않는다(screening_requests).
+// 싱가포르 SFA 구성품별 질문 제목의 AI 공통 문구를 서버에 요청한다.
+// - useSfaWordingStore: 열린 규제 화면(제품 탭 목록)에 하나. 진행 중 요청과 성공한 문구를 제품·구성품 간에 공유한다(sfa_wording_store.ts).
+// - useSfaWording: 각 제품 검토가 쓴다. needed(지금 보이는 대상 질문이 있음)가 처음 참이 될 때 공통 요청을 시작한다.
 // - 돌려주는 상태: 응답 전 waiting, 유효한 문구 ready, 서버 오류·시간 초과·검사 실패 failed.
 export const wording_request_ms = 12_000;
 
-async function get_wording(_key: string, signal: AbortSignal) {
+async function get_wording(signal: AbortSignal) {
   const response = await fetch("/api/regulations/sfa_question_wording", {
     method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question_kind: "sg_meat_fat" }),
@@ -23,11 +23,14 @@ async function get_wording(_key: string, signal: AbortSignal) {
   return checked.text;
 }
 
-export function useSfaWording(question_ids: readonly string[]) {
-  const { results } = useRequests(question_ids, get_wording);
-  return (question_id: string): WordingState => {
-    const result = results.get(question_id);
-    if (!result) return { status: "waiting" };
-    return result.status === "ready" ? { status: "ready", wording: result.value } : { status: "failed" };
-  };
+export function useSfaWordingStore() {
+  const [store] = useState(() => sfa_wording_store(get_wording));
+  useEffect(() => () => store.close(), [store]);
+  return store;
+}
+
+export function useSfaWording(store: SfaWordingStore, needed: boolean): WordingState {
+  const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  useEffect(() => { if (needed) store.need(); }, [store, needed]);
+  return state;
 }
