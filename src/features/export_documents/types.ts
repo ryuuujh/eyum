@@ -84,6 +84,7 @@ export type CiplDoc = {
   // 저장한 문서를 불러왔을 때 그 문서에 있던 제품·부속물품 중 지금 수출 선택에 없는 것 (다시 선택하거나 "제외하고 계속" 전까지 저장 막음)
   restore_missing: RestoreMissing[] | null;
   no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
+  currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
   cases: CaseEntry[];

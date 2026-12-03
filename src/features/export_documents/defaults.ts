@@ -74,6 +74,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     addr_raw: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
     no_accessories_ok: false,
+    currency: "USD",
     items: {}, accessories: {},
     cases: [{ no: 1, type: "" }],
   };

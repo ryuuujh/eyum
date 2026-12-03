@@ -1,6 +1,6 @@
 // 혜윰 양식 CI / PL 미리보기 (Claude, 11/30). 칸 배치는 HYEYUM_CI_PL.xlsx와 같고, 엑셀 내보내기와 같은 DocData를 쓴다.
 import type { ReactNode } from "react";
-import { n2, usd, usd_price, type DocData } from "../calc";
+import { money, money_price, n2, type DocData } from "../calc";
 import s from "../cipl.module.css";
 
 const lines = (v: string): ReactNode => v.split("\n").map((t, i) => <span key={i}>{i > 0 && <br />}{t}</span>);
@@ -27,14 +27,14 @@ export function CiPreview({ d }: { d: DocData }) {
         <tr><td colSpan={2}>{block("Vessel", d.vessel)}</td><td colSpan={4}>{block("Sailing on or about", d.sailing)}</td></tr>
         <tr><td colSpan={2} /><td colSpan={4}>{block("Remark", d.remark)}</td></tr>
         <tr><td colSpan={6} className={s.gap} /></tr>
-        <tr className={s.th}><td>No.</td><td>Description of goods</td><td>Unit</td><td>Qty</td><td>Unit Price</td><td>Line Total</td></tr>
+        <tr className={s.th}><td>No.</td><td>Description of goods</td><td>Unit</td><td>Qty</td><td>Unit Price{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td><td>Line Total{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td></tr>
         {d.ci.map((x, i) => (
           <tr key={i} className={s.it}>
             <td className={k("c", "b")}>{i + 1}</td><td>{x.desc}</td><td className={s.c}>{x.unit}</td>
-            <td className={s.c}>{x.qty.toLocaleString("en-US")}</td><td className={s.c}>{usd_price(x.price)}</td><td className={s.r}>{usd(x.amt)}</td>
+            <td className={s.c}>{x.qty.toLocaleString("en-US")}</td><td className={s.c}>{money_price(x.price, d.currency)}</td><td className={s.r}>{money(x.amt, d.currency)}</td>
           </tr>
         ))}
-        <tr className={s.it}><td colSpan={5} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{usd(total)}</td></tr>
+        <tr className={s.it}><td colSpan={5} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{money(total, d.currency)}</td></tr>
         <tr><td colSpan={6} className={s.gap} /></tr>
         <tr><td colSpan={2} className={k("r", "mid", "sign")}>SIGNED BY</td><td colSpan={4} className={s.sign} /></tr>
         <tr><td colSpan={6} className={k("c", "mid")}>{lines(d.footer)}</td></tr>

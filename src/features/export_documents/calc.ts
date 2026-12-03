@@ -6,14 +6,38 @@ import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAcce
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 export const n2 = (v: number) => num(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const usd = (v: number) => `$ ${n2(v)}`;
-/** 단가가 센트 단위로 떨어지지 않으면(예: 박스당 $10 ÷ 12 = 0.8333) 소수 4자리까지 보여 줘 단가 × 수량 = 금액이 맞게 */
+/** CI 통화 (송장 하나에 하나). 단가·금액·합계가 모두 이 통화다. KRW·JPY는 소수 없이 */
+export const CURRENCIES = [
+  { code: "USD", symbol: "$", name: "US Dollar", dp: 2 },
+  { code: "KRW", symbol: "₩", name: "Korean Won", dp: 0 },
+  { code: "EUR", symbol: "€", name: "Euro", dp: 2 },
+  { code: "SGD", symbol: "S$", name: "Singapore Dollar", dp: 2 },
+  { code: "JPY", symbol: "¥", name: "Japanese Yen", dp: 0 },
+  { code: "CNY", symbol: "CN¥", name: "Chinese Yuan", dp: 2 },
+] as const;
+export const DEFAULT_CURRENCY = "USD";
+export const currency_info = (code: string | null | undefined) => CURRENCIES.find((c) => c.code === code) ?? CURRENCIES[0];
+export const doc_currency = (doc: { currency?: string | null }) => currency_info(doc.currency).code;
+/** 금액 표기: "$ 1,234.50", "₩ 12,000" */
+export const money = (v: number, cur: string = DEFAULT_CURRENCY) => {
+  const c = currency_info(cur);
+  return `${c.symbol} ${num(v).toLocaleString("en-US", { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp })}`;
+};
+/** 단가가 통화 최소 단위로 떨어지지 않으면(예: 박스당 $10 ÷ 12 = 0.8333) 소수 4자리까지 보여 줘 단가 × 수량 = 금액이 맞게 */
 export const is_cents = (v: number) => Math.abs(num(v) * 100 - Math.round(num(v) * 100)) < 1e-6;
-export const usd_price = (v: number) =>
-  `$ ${num(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: is_cents(v) ? 2 : 4 })}`;
+const is_whole = (v: number, dp: number) => Math.abs(num(v) * 10 ** dp - Math.round(num(v) * 10 ** dp)) < 1e-6;
+export const money_price = (v: number, cur: string = DEFAULT_CURRENCY) => {
+  const c = currency_info(cur);
+  return `${c.symbol} ${num(v).toLocaleString("en-US", { minimumFractionDigits: c.dp, maximumFractionDigits: is_whole(v, c.dp) ? c.dp : 4 })}`;
+};
+/** 줄 금액은 통화 최소 단위(센트, 원)로 반올림해 두고 합계는 반올림한 줄 금액을 더한다 (줄 금액 합 = Total, 엑셀은 ROUND 수식) */
+export const line_amount = (qty: number, price: number, cur: string = DEFAULT_CURRENCY) => {
+  const f = 10 ** currency_info(cur).dp;
+  return Math.round(num(qty) * num(price) * f) / f;
+};
+/** 합계도 같은 자리로 (부동소수 오차 제거) */
+export const round_money = (v: number, cur: string = DEFAULT_CURRENCY) => line_amount(v, 1, cur);
 const digits = (v: string | null | undefined) => String(v ?? "").replace(/\D/g, "");
-/** 줄 금액은 센트로 반올림해 두고 합계는 반올림한 줄 금액을 더한다 (줄 금액 합 = Total, 엑셀은 ROUND 수식) */
-export const line_amount = (qty: number, price: number) => Math.round(num(qty) * num(price) * 100) / 100;
 /** 줄 중량도 소수 둘째 자리로 맞춰 두고 합계는 그 값을 더한다 (PL 줄 중량 합 = TOTAL) */
 const kg2 = (v: number) => Math.round(num(v) * 100) / 100;
 
@@ -21,16 +45,16 @@ const kg2 = (v: number) => Math.round(num(v) * 100) / 100;
 export const hs_of = (x: { hs6: string | null; hsk10: string | null }) => digits(x.hsk10) || digits(x.hs6);
 export const hs_display = (v: string) => format_hs_code(v) ?? "";
 
-/** 제품 관리 기본 단가는 USD일 때만 CI 단가로 쓴다 (다른 통화는 담당자가 USD 단가를 넣어야 함, PR #11 리뷰) */
-export const default_usd_price = (x: { unit_price: number | null; currency: string | null }) =>
-  x.unit_price != null && x.currency === "USD" ? x.unit_price : null;
-const foreign_price_note = (x: { unit_price: number | null; currency: string | null }) =>
-  x.unit_price != null && x.currency !== "USD" ? `기본단가 통화 ${x.currency || "미등록"} (USD 단가 입력 필요)` : "";
+/** 제품 관리 기본 단가는 통화가 CI 통화와 같을 때만 CI 단가로 쓴다 (다른 통화는 담당자가 CI 통화 단가를 넣어야 함, PR #11 리뷰) */
+export const default_price = (x: { unit_price: number | null; currency: string | null }, cur: string) =>
+  x.unit_price != null && x.currency === cur ? x.unit_price : null;
+const foreign_price_note = (x: { unit_price: number | null; currency: string | null }, cur: string) =>
+  x.unit_price != null && x.currency !== cur ? `기본단가 통화 ${x.currency || "미등록"} (${cur} 단가 입력 필요)` : "";
 
 // ---------- 제품 ----------
 export type ProductLine = {
   p: SourceProduct; ctn: number; qty: number; price: number; amt: number; nw: number; gw: number; cbm: number; hs: string; desc: string;
-  price_pending: boolean;   // 담당자가 단가를 안 넣었고 쓸 수 있는 USD 기본 단가도 없음 → 금액을 정할 수 없음 (서류 저장 막음)
+  price_pending: boolean;   // 담당자가 단가를 안 넣었고 쓸 수 있는 CI 통화 기본 단가도 없음 → 금액을 정할 수 없음 (서류 저장 막음)
   pi_price_check: boolean;  // PI로 수량만 채우고 PI 단가는 반영하지 못함 → 단가 확인 전까지 저장 막음
 };
 
@@ -41,16 +65,17 @@ export function product_desc(p: SourceProduct) {
 }
 
 export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductLine[] {
+  const cur = doc_currency(doc);
   return products.map((p) => {
     const entry = doc.items[p.code];
     const ctn = num(entry?.ctn);
-    const price = num(entry?.price ?? default_usd_price(p) ?? 0);
+    const price = num(entry?.price ?? default_price(p, cur) ?? 0);
     const qty = ctn * num(p.units_per_ctn);
     const s = p.ctn_size_cm;
     const cbm = s?.l && s.w && s.h ? (s.l * s.w * s.h / 1e6) * ctn : 0;
-    // 단가를 넣지 않았고 USD 기본 단가도 없으면 $0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
-    const price_pending = entry?.price == null && default_usd_price(p) == null;
-    return { p, ctn, qty, price, amt: line_amount(qty, price), nw: kg2(ctn * num(p.ctn_net_kg)), gw: kg2(ctn * num(p.ctn_gross_kg)), cbm, hs: hs_of(p), desc: product_desc(p), price_pending, pi_price_check: !!entry?.pi_price_check };
+    // 단가를 넣지 않았고 CI 통화 기본 단가도 없으면 0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
+    const price_pending = entry?.price == null && default_price(p, cur) == null;
+    return { p, ctn, qty, price, amt: line_amount(qty, price, cur), nw: kg2(ctn * num(p.ctn_net_kg)), gw: kg2(ctn * num(p.ctn_gross_kg)), cbm, hs: hs_of(p), desc: product_desc(p), price_pending, pi_price_check: !!entry?.pi_price_check };
   });
 }
 
@@ -64,23 +89,24 @@ export function accessory_entry(doc: CiplDoc, a: SourceAccessory, first_case: nu
 export type AccessoryLine = {
   a: SourceAccessory; entry: AccessoryEntry; en: string; hs: string; qty: number; price: number; amt: number;
   nw: number; gw: number; box: number | ""; case_no: number;
-  price_pending: boolean;   // 단가를 안 넣었고 USD 기본 단가도 없음. 무상(F.O.C)은 0을 직접 넣었거나 USD 기본 단가가 0일 때만
+  price_pending: boolean;   // 단가를 안 넣었고 CI 통화 기본 단가도 없음. 무상(F.O.C)은 0을 직접 넣었거나 기본 단가가 0일 때만
 };
 
 export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): AccessoryLine[] {
   const seen = new Set<number>();
   const first_case = doc.cases[0]?.no ?? 1;
+  const cur = doc_currency(doc);
   return accessories.map((a) => {
     const entry = accessory_entry(doc, a, first_case);
     const case_no = doc.cases.some((c) => c.no === entry.case_no) ? entry.case_no : first_case;
     const first = !seen.has(case_no);
     seen.add(case_no);
     const qty = num(entry.qty);
-    const price = num(entry.price ?? default_usd_price(a) ?? 0);
+    const price = num(entry.price ?? default_price(a, cur) ?? 0);
     return {
-      a, entry, case_no, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price),
+      a, entry, case_no, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price, cur),
       nw: kg2(num(entry.nw)), gw: kg2(num(entry.gw)), box: first ? 1 : "",
-      price_pending: entry.price == null && default_usd_price(a) == null,
+      price_pending: entry.price == null && default_price(a, cur) == null,
     };
   });
 }
@@ -126,6 +152,7 @@ export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, st
 // ---------- 누락·불일치 ----------
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
+  const cur = doc_currency(doc);
   const bc = buyer_check(doc.buyer, country);
   (Object.keys(bc) as BuyerKey[]).forEach((k) => { if (bc[k]) out.push(`바이어 ${BUYER_KEY_LABEL[k]}: ${bc[k]}`); });
   if (!doc.inv_no.trim()) out.push("Invoice No. 미입력");
@@ -141,7 +168,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     const n = l.p.name_ko;
     if (!l.ctn) out.push(`${n}: 박스 수 0`);
     if (l.p.pending_fields?.length) out.push(`${n}: 제품 관리 확인 필요 · ${l.p.pending_fields.join(', ')}`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) || "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) || "단가 미입력 (무상은 0 입력)"}`);
     if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 미등록`);
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
@@ -151,7 +178,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.hs) out.push(l.a.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.a.hs_pending})` : `${n}: HS Code 확정 필요`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) || "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a, cur) || "단가 미입력 (무상은 0 입력)"}`);
     if (!l.en) out.push(`${n}: 영문 품명 미입력`);
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (!l.nw) out.push(`${n}: 순중량 미입력`);
@@ -175,6 +202,7 @@ export const shipper_placeholders = (doc: CiplDoc) =>
 
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
+  const cur = doc_currency(doc);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
@@ -182,7 +210,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (!l.ctn) out.push(`${n}: 박스 수 0 (미선적 시 제품 관리에서 선택 해제)`);
     if (l.ctn && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 수량 계산 불가 (제품 관리)`);
     if (l.ctn && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p) ? "USD 단가 입력 필요" : "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) ? `${cur} 단가 입력 필요` : "단가 미입력 (무상은 0 입력)"}`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
   });
   acc.forEach((l) => {
@@ -190,7 +218,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (!l.qty) out.push(`${n}: 수량 0`);
     if (l.qty && !l.nw) out.push(`${n}: 순중량 미입력`);
     if (l.qty && !l.gw) out.push(`${n}: 총중량 미입력`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a) ? "USD 단가 입력 필요" : "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.a, cur) ? `${cur} 단가 입력 필요` : "단가 미입력 (무상은 0 입력)"}`);
   });
   return out;
 }
@@ -263,6 +291,7 @@ export type DocData = {
   inv_no: string; inv_date: string; pl_no: string; pl_date: string;
   payment: string; terms: string; notify: string; pol: string; dest: string; pod: string; vessel: string; sailing: string;
   remark: string; pl_remark: string; marks: string; footer: string;
+  currency?: string;   // CI 통화. 예전 저장본(스냅숏)에는 없음 → USD
   ci: { desc: string; unit: string; qty: number; price: number; amt: number }[];
   pl: { acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number }[];
 };
@@ -281,6 +310,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.pl_tel || co.tel], ["E-mail: ", co.email]],
     consignee: [["CONSIGNEE: ", b.company], ["Tax code: ", b.tax_code], ["Address: ", consignee_address(b, country)], ["Attn: ", b.contact], ["Tel: ", tel], ["E-mail: ", b.email]],
     bank: [["Bank Account Info:", ""], ["Bank: ", bk.bank], ["Branch: ", bk.branch], ["Bank Address: ", bk.addr], ["Account Name: ", bk.name], ["Account No: ", bk.no], ["SWIFT CODE: ", bk.swift]],
+    currency: doc_currency(doc),
     inv_no: doc.inv_no, inv_date: format_date(doc.inv_date, "/"), pl_no: doc.pl_no, pl_date: format_date(doc.pl_date, "-"),
     payment: doc.payment, terms: doc.incoterms, notify: doc.notify, pol: doc.pol,
     dest: dest_full(chosen_dest(doc, country).dest || dest_default(doc, country), country),
@@ -293,7 +323,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     ci: [
       // 무상 샘플(단가 0으로 정한 제품)도 부속물품처럼 F.O.C 표기 (단가 미정은 저장이 막혀 여기 오지 않음)
       ...lines.map((l) => ({ desc: l.desc + (is_foc(l) ? FOC_NOTE : ""), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
-      // 무상 표기는 단가가 0으로 정해졌을 때만 (USD 단가 입력 전인 원화 단가 물품은 무상이 아님, PR #11 리뷰)
+      // 무상 표기는 단가가 0으로 정해졌을 때만 (CI 통화 단가 입력 전인 다른 통화 단가 물품은 무상이 아님, PR #11 리뷰)
       ...acc.map((l) => ({ desc: acc_desc(l) + (is_foc(l) ? FOC_NOTE : ""), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
     ],
     pl: [
