@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { split_address } from "../address";
 import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
-import { line_amount, usd_price } from "../calc";
+import { doc_currency, line_amount, money_price, round_money } from "../calc";
 import s from "../cipl.module.css";
 
 const PI_FIELDS: [string, string][] = [
@@ -86,13 +86,14 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   });
 
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
-  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis) : [];
+  const ci_cur = doc_currency(doc);
+  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis, ci_cur) : [];
   // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
-  const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null) : [];
+  const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null, ci_cur) : [];
 
-  // 통화·합계 확인: PI Total ↔ PI 품목 금액 합 ↔ CI 반영 후 금액 (USD일 때만 금액 비교)
+  // 통화·합계 확인: PI Total ↔ PI 품목 금액 합 ↔ CI 반영 후 금액 (PI 통화 = CI 통화일 때만 금액 비교)
   const money = (v: number, cur: string | null) => `${cur ?? ""} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
-  const row_amount = (r: ProdRow) => (r.amount != null ? r.amount : r.free ? 0 : r.price != null && r.price_text.trim() ? line_amount(r.qty, r.price) : null);
+  const row_amount = (r: ProdRow) => (r.amount != null ? r.amount : r.free ? 0 : r.price != null && r.price_text.trim() ? line_amount(r.qty, r.price, r.currency ?? review?.currency ?? undefined) : null);
   const checks: { ok: boolean; text: string }[] = [];
   if (review) {
     const all_amounts = review.prods.map(row_amount);
@@ -104,15 +105,15 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       checks.push({ ok, text: ok ? `PI Total ${money(review.total.amount, review.total.currency ?? pi_cur)} = 품목 금액 합` : `PI Total(${review.total.text})과 품목 금액 합(${money(sum_all, pi_cur)})이 다릅니다. PI 원본을 확인하세요.` });
     }
     if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
-    else if (pi_cur && pi_cur !== "USD") checks.push({ ok: false, text: `PI 통화 ${pi_cur}: CI는 USD라 금액을 비교할 수 없습니다. 단가는 USD로 직접 입력하세요.` });
+    else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 수출 제품 표에서 통화를 ${pi_cur}로 바꾼 뒤 PI를 다시 불러오거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
     const applied = totals.length > 0 && totals.every((x) => x.ctn && x.price != null);
-    if (sel.length && pi_cur === "USD" && applied && sel_amounts.every((v) => v != null)) {
+    if (sel.length && pi_cur === ci_cur && applied && sel_amounts.every((v) => v != null)) {
       const pi_sum = Math.round(sel_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100;
-      const ci_sum = Math.round(totals.reduce((a, x) => a + line_amount(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0), x.price ?? 0), 0) * 100) / 100;
+      const ci_sum = round_money(totals.reduce((a, x) => a + line_amount(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0), x.price ?? 0, ci_cur), 0), ci_cur);
       const ok = Math.abs(pi_sum - ci_sum) < 0.005;
-      checks.push({ ok, text: ok ? `CI 반영 합계 ${money(ci_sum, "USD")} = PI 선택 품목 금액` : `CI 반영 합계 ${money(ci_sum, "USD")} ≠ PI 선택 품목 금액 ${money(pi_sum, "USD")}. 수량·단가를 확인하세요.` });
+      checks.push({ ok, text: ok ? `CI 반영 합계 ${money(ci_sum, ci_cur)} = PI 선택 품목 금액` : `CI 반영 합계 ${money(ci_sum, ci_cur)} ≠ PI 선택 품목 금액 ${money(pi_sum, ci_cur)}. 수량·단가를 확인하세요.` });
     } else if (sel.length && !applied) checks.push({ ok: false, text: "일부 품목의 수량·단가가 미반영되어 합계를 비교하지 않았습니다. 반영 후 CI 금액을 확인하세요." });
   }
 
@@ -227,13 +228,13 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
               <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI 반영 값 <span className={s.muted}>· 선택한 행을 제품별로 합산</span></h3>
               {totals.length ? (
                 <table className={s.dialog_table}>
-                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 USD)</th><th>비고</th></tr></thead>
+                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 {ci_cur})</th><th>비고</th></tr></thead>
                   <tbody>
                     {totals.map((x) => (
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "미반영"}</td>
-                        <td>{x.price === 0 ? <b>F.O.C ($0.00)</b> : x.price != null ? <b>{usd_price(x.price)}</b> : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}
