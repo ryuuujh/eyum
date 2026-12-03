@@ -27,60 +27,99 @@ export function display_review_groups(review: DraftReview, evidence: Evidence | 
   return { groups, moved: review.groups.length - groups.length };
 }
 
-// 12/3 박진혁: "검토 사항"과 "식품 규제 점검 결과"를 하나의 "라벨 검토 결과"로 합친 화면 분류.
-// 검토 로직·법령 근거·출력 모델은 읽기만 한다. 분류 기준:
-// - action(조치 필요, 맨 위·빨간색): 사용자가 입력·확인·수정해야 하는 것 — 라벨 필수 사항 미입력, 제품 관리 미확인 항목,
-//   필수 문구 번역 필요·확인 필요(보류), 규제 점검 "입력 확인 필요", 제품 관리 영양 계산 보류.
-// - review(검토 필요): 자료는 있으나 조건·법적 판단이 남은 것 — 규제 점검 "조건 검토 필요", 영역별 검토 사유.
-// - checked(자료 확인됨, 맨 아래 접힘): 규제 점검 "등록 자료 있음"만. 필요한 자료가 확인됐다는 뜻이며 법적 적합성 확정이 아니다.
-//   미검증 항목은 여기에 넣지 않는다.
-// 같은 문장은 한 번만 보여 준다(위에서 보인 규제 점검 문장·사유는 아래 영역별 사유에서 뺀다).
+// 12/3 박진혁: "라벨 검토 결과" 화면 분류(최유진 PM 2차 의견 반영). 검토 로직·법령 근거·출력 모델은 읽기만 하고 바꾸지 않는다.
+// - action(조치 필요, 기본 화면·빨간색): 이 제품에서 실제로 찾은 누락·미확인·불일치·오류 중 사용자가 고칠 수 있는 구체적 원인만.
+//   제품 관리 미확인 항목, 제품 관리 영양 계산 보류, 현지어 번역 필요, 필수 문구 확인 필요(주의 문구 제외), 제품 수치 확인 필요,
+//   라벨 필수 사항 입력 오류(빨간 칸으로 드러나지 않는 날짜 순서·사업자 소재지 등), 직접 수정한 문구 재확인.
+//   왼쪽 라벨 필수 사항의 빨간 칸(빈 필수 칸)과 같은 원인은 여기서 반복하지 않는다.
+// - detail("상세 검토 및 법령 근거" 접힘 하나): 규제 점검 전 항목(상태 그대로), 영역별 검토 사유, 국가별 알레르기 상세, 공통 법령·조항 요약.
+//   "자료 확인됨"은 기본 화면에 따로 두지 않는다. 숨긴 항목을 검증 완료로 바꾸지 않으며 상태 이름은 그대로 보인다.
+// - 주의 문구는 국가·품목별 의무가 확인되지 않아 조치 필요로 강제하지 않는다(라벨 필수 사항 아래 선택 입력). 출력 보류 조건은 그대로.
 export type ReviewField = { key: string; label: string; component?: string | null; status_label: string };
-export type ActionItem = { id: string; title: string; lines: string[]; check?: Check; link?: 'products' };
-export function label_review_result(input: {
-  evidence: Evidence | null; review: DraftReview | null; missing_inputs: string[]; missing_fields: ReviewField[];
-  rows: DraftRow[]; held_reasons: string[];
-}) {
-  const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
-  const action: ActionItem[] = [];
-  if (input.missing_inputs.length) action.push({ id: 'inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
-  if (input.missing_fields.length) action.push({ id: 'product_fields', title: `제품 관리 미확인 항목 ${input.missing_fields.length}개`, lines: input.missing_fields.map(f => `${f.component ? `${f.component} · ` : ''}${f.label} · ${f.status_label}`), link: 'products' });
-  const translate = input.rows.filter(r => r.status === 'pending' && r.source_fill?.translate);
-  // 12/3 박진혁: 필수 문구 카드 제거 후 — 수치 줄(내용량·입수량·개별 내용량·총중량)은 미리보기에서 고치지 않고 제품 관리에서 고친다.
-  // 그래서 보류된 수치 줄은 사유와 함께 따로 묶고 제품 관리 링크를 붙인다(카드의 i 설명에 있던 사유를 잃지 않게).
-  const pending = input.rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && !product_value_keys.includes(r.key));
-  const values = input.rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && product_value_keys.includes(r.key));
-  if (translate.length) action.push({ id: 'translate', title: `필수 문구 번역 필요 ${translate.length}개`, lines: translate.map(r => r.label_ko) });
-  if (pending.length) action.push({ id: 'pending', title: `필수 문구 확인 필요 ${pending.length}개`, lines: pending.map(r => `${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`) });
-  if (values.length) action.push({ id: 'product_values', title: `제품 수치 확인 필요 ${values.length}개`, lines: values.map(r => `${r.label_ko}${r.text.trim() ? '' : ' (미입력)'} — ${r.reason}`), link: 'products' });
-  for (const c of checks.filter(c => c.status === 'input_needed')) action.push({ id: `check_${c.id}`, title: `${c.topic} — ${c.reason}`, lines: [], check: c });
-  if (input.held_reasons.length) action.push({ id: 'nutrition_held', title: `제품 관리 영양 계산 보류 ${input.held_reasons.length}건`, lines: input.held_reasons });
-  const review_checks = checks.filter(c => c.status === 'review');
-  const checked = checks.filter(c => c.status === 'input_present');
-  // 위 규제 점검(전체 문장과 사유)과 조치 필요 줄에 이미 나온 문장은 영역별 사유에서 뺀다. 영역 사이에서도 같은 문장은 처음 한 번만.
-  const seen = new Set<string>([...checks.flatMap(c => [`${c.topic}: ${c.reason} (${c.reference})`, c.reason]), ...action.flatMap(a => a.lines)]);
-  const groups = (input.review?.groups ?? []).map(g => ({ id: g.id, title: g.title, reasons: g.reasons.filter(r => { if (seen.has(r)) return false; seen.add(r); return true; }) })).filter(g => g.reasons.length);
-  // 12/3 박진혁(최유진 PM 의견): 같은 주제의 토글은 하나로. 검토 묶음이 "검토 필요"에 있는 같은 주제 규제 점검과 짝이면 그 점검 안에 사유를 넣는다.
-  // 짝이 "조치 필요"·"자료 확인됨"에 있으면 분류를 옮기지 않기 위해 합치지 않는다. 국가별 알레르기 상세는 알레르기 토글 안에 둔다.
-  const merged_ids = Object.entries(same_topic).filter(([group_id, check_id]) => groups.some(g => g.id === group_id) && review_checks.some(c => c.id === check_id));
-  // 직접 고친 문구(카드의 "직접 수정" 배지 대신): 한국어 뜻·법적 표시 재검토가 필요하므로 검토 필요 맨 앞에 둔다.
-  const edited = input.rows.filter(r => r.status === 'edited');
-  const review_items: ReviewItem[] = [
-    ...(edited.length ? [{ id: 'edited', title: `직접 수정한 문구 ${edited.length}개`, reasons: edited.map(r => `${r.label_ko}: ${r.text || '(비움)'} — ${r.reason}`), allergen_detail: false }] : []),
-    ...review_checks.map(check => {
-      const joined = merged_ids.filter(([, check_id]) => check_id === check.id).map(([group_id]) => groups.find(g => g.id === group_id)!);
-      return { id: check.id, check, reasons: joined.flatMap(g => g.reasons), allergen_detail: check.id === same_topic.allergens || joined.some(g => g.id === 'allergens') };
-    }),
-    ...groups.filter(g => !merged_ids.some(([group_id]) => group_id === g.id)).map(g => ({ id: g.id, title: g.title, reasons: g.reasons, allergen_detail: g.id === 'allergens' && !review_checks.some(c => c.id === same_topic.allergens) })),
-  ];
-  if (!review_items.some(item => item.allergen_detail)) review_items.push({ id: 'allergen_detail', title: '국가별 알레르기 상세', reasons: [], allergen_detail: true });
-  return { action, review_checks, groups, review_items, checked, total_checks: checks.length, header: evidence_header(checks) };
-}
+export type ActionItem = { id: string; title: string; lines: string[]; link?: 'products' };
 // 제품 자체의 수치·단위 줄. 제품 관리에서 고치는 것이 원칙이라 미리보기 직접 수정 대상에서 뺀다.
 export const product_value_keys = ['net_weight', 'count', 'unit_quantity', 'gross'];
-// 검토 묶음 id → 같은 주제의 규제 점검 id(알레르기·교차접촉 = C01 알레르기 및 교차접촉, 영양표 = E01 영양표).
-const same_topic: Record<string, string> = { allergens: 'C01', nutrition: 'E01' };
-export type ReviewItem = { id: string; check?: Check; title?: string; reasons: string[]; allergen_detail: boolean };
+// 라벨 필수 사항(생산분·사업자)·제품 관리에서 채우는 줄. 빨간 칸·제품 관리 항목으로 드러나므로 문구 확인 목록에서 뺀다.
+export const form_row_keys = ['production_date', 'expiry_date', 'lot', 'origin', 'manufacturer', 'exporter', 'importer', 'operator', 'nutrition'];
+// 국가·품목별 표시 의무가 확인되지 않아 모든 제품에 강제하지 않는 선택 문구.
+export const optional_row_keys = ['precaution'];
+// 생산분 검토 사유가 가리키는 라벨 필수 사항 영역. 그 영역에 빨간 칸이 있으면 같은 원인이라 반복하지 않는다.
+type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
+export function production_area(reason: string): Area {
+  if (/수출자/.test(reason)) return 'exporter';
+  if (/제조일|기한/.test(reason)) return 'date';
+  if (/로트/.test(reason)) return 'lot';
+  if (/수입자|책임사업자|현지 사업자/.test(reason)) return 'party';
+  return 'other';
+}
+// 12/3 박진혁: 라벨 필수 사항의 명확한 입력 오류(빈칸 말고 값이 틀린 것). 라벨 검토 결과 "라벨 필수 사항 확인 필요"와 [저장] 제한이 같은 기준을 쓴다.
+// 빨간 칸(빈 필수 칸)이 있는 영역의 사유는 같은 원인이라 빼고, 선택 항목인 수출자는 입력했을 때만, 일반 안내·제조원 주소 사유(other)는 오류로 보지 않는다.
+export function production_input_errors(missing_inputs: string[], production_reasons: string[], exporter_entered = false): string[] {
+  const red = { date: missing_inputs.some(m => m === '제조일' || m === '기한'), lot: missing_inputs.includes('로트 번호'), party: missing_inputs.some(m => m.startsWith('현지 사업자')), exporter: missing_inputs.some(m => m.startsWith('수출자')) };
+  return production_reasons.filter(r => { const a = production_area(r); return !(a === 'other' || red[a] || (a === 'exporter' && !exporter_entered)); });
+}
+export function label_review_result(input: {
+  evidence: Evidence | null; review: DraftReview | null; missing_inputs: string[]; missing_fields: ReviewField[];
+  rows: DraftRow[]; held_reasons: string[]; exporter_entered?: boolean;
+}) {
+  const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
+  const rows = input.rows.filter(r => !form_row_keys.includes(r.key));
+  const action: ActionItem[] = [];
+  if (input.missing_fields.length) action.push({ id: 'product_fields', title: `제품 관리 미확인 항목 ${input.missing_fields.length}개`, lines: input.missing_fields.map(f => `${f.component ? `${f.component} · ` : ''}${f.label} · ${f.status_label}`), link: 'products' });
+  if (input.held_reasons.length) action.push({ id: 'nutrition_held', title: `제품 관리 영양 계산 보류 ${input.held_reasons.length}건`, lines: input.held_reasons, link: 'products' });
+  // 현지어 번역: 제품 관리는 현지어 번역을 제공하지 않는다(제품 관리 명세 "범위 밖"). 제품 관리 원문(한국어·영문)을 라벨 언어로 옮겨야 하는 줄.
+  const translate = rows.filter(r => r.status === 'pending' && r.source_fill?.translate);
+  if (translate.length) action.push({ id: 'translate', title: `현지어 번역 필요 ${translate.length}개`, lines: translate.map(r => `${r.label_ko} (제품 관리 ${r.source_fill?.language === 'ko' ? '한국어' : '영문'} 원문)`) });
+  const pending = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && !product_value_keys.includes(r.key) && !optional_row_keys.includes(r.key));
+  if (pending.length) action.push({ id: 'pending', title: `라벨 문구 확인 필요 ${pending.length}개`, lines: pending.map(r => `${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`) });
+  const values = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && product_value_keys.includes(r.key));
+  // 사유가 같은 수치 줄은 이름을 모아 한 번만 적는다(검토 묶음 안내 꼬리 " · … 참조"는 화면에서만 뺀다).
+  if (values.length) action.push({ id: 'product_values', title: `제품 수치 확인 필요 ${values.length}개`, lines: condense(values.map(r => [`${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`, r.reason.replace(/ · [^·]*검토 사항 참조$/, '')])).map(([names, reason]) => `${names} — ${reason}`), link: 'products' });
+  // 라벨 필수 사항 입력 오류: 생산분 검토 사유 중 빨간 칸으로 드러나지 않는 것만(예: 날짜 순서 오류, 대상국이 아닌 사업자 소재국).
+  const input_errors = production_input_errors(input.missing_inputs, input.review?.groups.find(g => g.id === 'production')?.reasons ?? [], input.exporter_entered);
+  if (input_errors.length) action.push({ id: 'input_errors', title: `라벨 필수 사항 확인 필요 ${input_errors.length}건`, lines: input_errors });
+  const edited = rows.filter(r => r.status === 'edited');
+  if (edited.length) action.push({ id: 'edited', title: `직접 수정한 문구 ${edited.length}개 · 한국어 뜻·표시 내용 재확인`, lines: edited.map(r => r.label_ko) });
+
+  // 상세 검토: 영역별 사유. 규제 점검 문장과 같은 문장, 조치 필요에 나온 문장, 빨간 칸·선택 수출자와 같은 생산분 사유는 빼고,
+  // 알레르기 묶음(후보 건수·구성품 원문·교차접촉)은 국가별 알레르기 상세와 같은 내용이라 상세 하나로 보인다.
+  const seen = new Set<string>([...checks.flatMap(c => [`${c.topic}: ${c.reason} (${c.reference})`, c.reason]), ...action.flatMap(a => a.lines)]);
+  const groups = (input.review?.groups ?? []).filter(g => g.id !== 'allergens').map(g => ({ id: g.id, title: g.title,
+    reasons: g.reasons.filter(r => !(g.id === 'production' && production_area(r) !== 'other')).filter(r => { if (seen.has(r)) return false; seen.add(r); return true; }) })).filter(g => g.reasons.length);
+  // "대상: 사유" 꼴의 같은 사유(예: "1.1 쌀: 등록 영문 명칭 없음" × 9)는 "사유: 대상1, 대상2 …" 한 줄로 묶는다. 문장은 빠뜨리지 않는다.
+  const compact = groups.map(g => ({ ...g, reasons: condense_reasons(g.reasons) }));
+  return { action, checks, groups: compact, clauses: clause_summaries(checks), header: evidence_header(checks), total_checks: checks.length };
+}
+// [이름, 사유] 목록에서 같은 사유끼리 이름을 모은다(처음 나온 순서 유지).
+function condense(pairs: [string, string][]): [string, string][] {
+  const map = new Map<string, string[]>();
+  for (const [name, reason] of pairs) map.set(reason, [...(map.get(reason) ?? []), name]);
+  return [...map.entries()].map(([reason, names]) => [names.join(', '), reason]);
+}
+export function condense_reasons(reasons: string[]): string[] {
+  const out: string[] = [], index = new Map<string, number>(), names = new Map<string, string[]>();
+  for (const reason of reasons) {
+    const m = /^(.+?): (.+)$/.exec(reason);
+    if (!m) { out.push(reason); continue; }
+    const [, target, cause] = m;
+    if (!index.has(cause)) { index.set(cause, out.length); out.push(''); names.set(cause, []); }
+    names.get(cause)!.push(target);
+  }
+  for (const [cause, i] of index) { const list = names.get(cause)!; out[i] = list.length > 1 ? `${cause} ${list.length}개: ${list.join(', ')}` : `${list[0]}: ${cause}`; }
+  return out;
+}
+// 12/3 박진혁(최유진 PM 2차 의견): 같은 조항 요약(예: Regulation 5)은 상세 검토 안에 한 번만 두고, 점검 항목에는 근거 조항 이름만 연결한다.
+// 법령·출처·판본·조항·요약이 모두 같을 때만 하나로 보고, 하나라도 다르면 따로 둔다.
+export function clause_summaries(checks: Check[]) {
+  const map = new Map<string, { key: string; ref: string; summary: string; source: string; used_by: string[] }>();
+  for (const check of checks) for (const s of check.sources) {
+    const key = JSON.stringify([source_key(s), s.ref, s.summary_ko]);
+    const entry = map.get(key) ?? { key, ref: s.ref, summary: s.summary_ko, source: source_key(s), used_by: [] };
+    if (!entry.used_by.includes(check.id)) entry.used_by.push(check.id);
+    map.set(key, entry);
+  }
+  return [...map.values()];
+}
 
 // 12/3 박진혁(최유진 PM 의견): 법령명·출처·보유 판본·최신성 상태·재확인 안내를 항목마다 반복하지 않고 위에 한 번만 보인다.
 // 법령·출처·기본 주소(# 앞)·판본·열람일·최신성 확인이 모두 같은 근거만 한 묶음으로 본다. 하나라도 다르면 따로 둔다(임의로 합치지 않음).

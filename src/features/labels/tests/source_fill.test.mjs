@@ -71,3 +71,57 @@ test('라벨 필수 사항 바로 반영: 입력하면 채우고, 비우면 비�
  const edited=apply_production(edit_draft(base,'lot','MY-LOT'),pr);assert.equal(row(edited,'lot').text,'MY-LOT');
  assert.throws(()=>apply_production(generate_draft(p,'fr','unit'),pr));
 });
+
+// 12/3 박진혁(채주현 답변): 외박스 입수량·순중량·총중량 연동 준비. fields[] export.* + packs.outer 일치, usable·확인됨만 사용.
+import {outer_values} from '../services/source_fill.ts';
+const with_outer=(fields,packs={units_per_ctn:12,net_kg:1.992,gross_kg:2.5},unit_confirmed=true)=>{
+ const r=raw();Object.assign(r.packs.outer,packs);
+ if(unit_confirmed){const f=r.fields.find(x=>x.key==='product.net_content_value');if(f.status==='needs_check'){r.summary.needs_check--;r.summary.usable++;}Object.assign(f,{raw:{value:166,unit:'g'},value:'166 g',status:'confirmed',status_label:'확인됨',usable:true});}
+ for(const [key,f] of Object.entries(fields)){
+  const status=f.status??'confirmed',usable=status==='confirmed'||status==='not_applicable';
+  r.fields.push({key,scope:'export',component:null,field:key.split('.')[1],label:key,value:f.raw==null||Number.isNaN(f.raw)?null:String(f.raw),raw:f.raw??null,status,status_label:f.label??'확인됨',usable});
+  r.summary.total++;if(usable)r.summary.usable++;if(status==='needs_check')r.summary.needs_check++;if(status==='missing'||status==='on_hold')r.summary.missing++;
+ }
+ return map_product(validate_product(r));
+};
+const ok3={'export.units_per_ctn':{raw:12},'export.ctn_net_kg':{raw:1.992},'export.ctn_gross_kg':{raw:2.5}};
+test('외박스 수치: 라벨 응답에 export 필드가 없으면(현재 상태) 채우지 않고 반영 대기 사유',()=>{
+ const p=map_product(validate_product(raw()));const d=fill_from_product(p,generate_draft(p,'sg','outer'));
+ for(const k of ['count','net_weight','gross']){assert.equal(row(d,k).text,'');assert.equal(row(d,k).status,'pending');assert.match(row(d,k).reason,/라벨 응답에 외박스 수치 미제공\(export\.units_per_ctn·ctn_net_kg·ctn_gross_kg\) · 제품 관리 반영 대기/);}
+});
+test('외박스 수치: 확인됨·사용 가능·포장 정보와 일치하면 자동 반영(SG 점, FR 쉼표), 개별포장에는 쓰지 않음',()=>{
+ const p=with_outer(ok3);
+ const sg=fill_from_product(p,generate_draft(p,'sg','outer'));
+ assert.deepEqual(['count','net_weight','gross'].map(k=>[row(sg,k).text,row(sg,k).status]),[['12','candidate'],['1.992 kg','candidate'],['2.5 kg','candidate']]);
+ assert.equal(row(sg,'count').source_fill.field,'export.units_per_ctn');
+ const fr=fill_from_product(p,generate_draft(p,'fr','outer'));assert.equal(row(fr,'net_weight').text,'1,992 kg');assert.equal(row(fr,'gross').text,'2,5 kg');
+ const unit=fill_from_product(p,generate_draft(p,'sg','unit'));assert.equal(row(unit,'count'),undefined);
+});
+test('외박스 수치: 해당 없음·미확인·사용 불가는 숫자로 바꾸지 않음',()=>{
+ const na=outer_values(with_outer({...ok3,'export.units_per_ctn':{raw:null,status:'not_applicable',label:'해당 없음',usable:false}}),'sg');
+ assert.equal(na.count.text,null);assert.match(na.count.reason,/해당 없음/);assert.notEqual(na.count.text,'0');
+ const nc=outer_values(with_outer({...ok3,'export.ctn_gross_kg':{raw:2.5,status:'needs_check',label:'확인 필요',usable:false}}),'sg');
+ assert.equal(nc.gross.text,null);assert.match(nc.gross.reason,/확인 필요/);
+ const ms=outer_values(with_outer({...ok3,'export.ctn_net_kg':{raw:null,status:'missing',label:'미확인'}}),'sg');
+ assert.equal(ms.net_weight.text,null);assert.match(ms.net_weight.reason,/미확인/);
+ // 해당 없음은 usable=true로 오지만(검증기 규칙) 숫자가 아니므로 채우지 않는다. 확인됨인데 usable=false 같은 모순 응답은 검증기가 거부한다.
+});
+test('외박스 수치: 비정상 값·포장 정보 불일치·총중량<순중량·순중량 계산 불일치는 채우지 않음',()=>{
+ // 0·음수: 포장 정보에 오면 검증기가 거부하고, 필드에만 오면(포장 정보와 불일치) 채우지 않음
+ assert.equal(outer_values(with_outer({...ok3,'export.units_per_ctn':{raw:0}},{units_per_ctn:0,net_kg:1.992,gross_kg:2.5}),'sg').count.text,null,'0은 쓰지 않음');
+ assert.throws(()=>with_outer({...ok3,'export.units_per_ctn':{raw:-1}},{units_per_ctn:-1,net_kg:1.992,gross_kg:2.5}),'음수 포장 정보는 검증기가 거부');
+ assert.equal(outer_values(with_outer({...ok3,'export.units_per_ctn':{raw:-1}}),'sg').count.text,null,'필드만 음수면 채우지 않음');
+ assert.equal(outer_values(with_outer({...ok3,'export.units_per_ctn':{raw:'12'}}),'sg').count.text,null,'문자 숫자는 쓰지 않음');
+ assert.throws(()=>with_outer(ok3,{units_per_ctn:'12',net_kg:1.992,gross_kg:2.5}),/outer.units_per_ctn/,'포장 정보의 숫자 아님은 검증기가 거부');
+ assert.equal(outer_values(with_outer({...ok3,'export.units_per_ctn':{raw:12.5}},{units_per_ctn:12.5,net_kg:1.992,gross_kg:2.5}),'sg').count.text,null,'입수량은 정수');
+ const mis=outer_values(with_outer(ok3,{units_per_ctn:24,net_kg:1.992,gross_kg:2.5}),'sg');assert.equal(mis.count.text,null);assert.match(mis.count.reason,/포장 정보.*불일치/);
+ const g=outer_values(with_outer({...ok3,'export.ctn_gross_kg':{raw:1.5}},{units_per_ctn:12,net_kg:1.992,gross_kg:1.5}),'sg');
+ for(const k of ['count','net_weight','gross']){assert.equal(g[k].text,null,k);assert.match(g[k].reason,/총중량이 순중량보다 작음 · 외박스 수치 전체 보류/);}
+ // 데모 응답과 같은 값(12개 × 166 g ≈ 1.992 kg인데 순중량 122 kg) → 순중량 불일치
+ const demo=outer_values(with_outer({'export.units_per_ctn':{raw:12},'export.ctn_net_kg':{raw:122},'export.ctn_gross_kg':{raw:1222}},{units_per_ctn:12,net_kg:122,gross_kg:1222}),'sg');
+ // 교차 검사가 하나라도 맞지 않으면 어느 값이 틀렸는지 모르므로 세 값 모두 보류(일부만 검증된 것처럼 보이지 않게), 허용 범위는 자체 기준임을 사유에 표시
+ for(const k of ['count','net_weight','gross']){assert.equal(demo[k].text,null,k);assert.match(demo[k].reason,/입수량 × 개별 내용량.*불일치\(자체 검토 허용 범위 1% 또는 0\.01 kg 초과 · 법적 허용 기준 아님\) · 외박스 수치 전체 보류/);}
+ // 반올림 범위(1% 또는 0.01 kg) 안은 일치로 봄, 개별 내용량이 확인되지 않으면 계산 비교 없이 필드값 사용
+ assert.equal(outer_values(with_outer({...ok3,'export.ctn_net_kg':{raw:2}},{units_per_ctn:12,net_kg:2,gross_kg:2.5}),'sg').net_weight.text,'2 kg');
+ assert.equal(outer_values(with_outer({...ok3,'export.ctn_net_kg':{raw:122}},{units_per_ctn:12,net_kg:122,gross_kg:1222},false),'sg').net_weight.text,'122 kg');
+});

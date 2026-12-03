@@ -41,6 +41,51 @@ const country_names: Record<string, { fr: string; sg: string }> = {
   '일본': { fr: 'Japon', sg: 'Japan' }, '미국': { fr: 'États-Unis', sg: 'United States' },
 };
 const hangul = /[ㄱ-ㆎ가-힣]/;
+
+// 12/3 박진혁(제품 관리 담당 채주현 답변 반영): 외박스 입수량·순중량·총중량 자동 연동 준비.
+// fields[]의 export.units_per_ctn·export.ctn_net_kg·export.ctn_gross_kg(usable·status 포함)가 packs.outer의 같은 값과 일치할 때만 쓴다.
+// - 필드가 응답에 없으면(현재 ?for=라벨 응답) 채우지 않고 "제품 관리 반영 대기"로 둔다. 전체 응답을 따로 읽는 우회는 하지 않는다.
+// - "해당 없음"은 숫자와 구분해 0이나 임의 값으로 바꾸지 않는다. 미확인·확인 필요·비정상 값·불일치는 채우지 않고 사유만 남긴다.
+// - 순중량은 입수량 × 확인된 개별 내용량(g·kg)과 비교해 차이가 1%와 0.01 kg 중 큰 값을 넘으면 불일치로 본다.
+//   이 허용 범위는 반올림을 감안한 자체 검토 기준이며 법적 허용 기준(표시 오차 규정)이 아니다.
+// - 세 값 사이 교차 검사(총중량 ≥ 순중량, 순중량 ≈ 입수량 × 개별 내용량)가 하나라도 맞지 않으면 어느 값이 틀렸는지 알 수 없으므로
+//   세 값 모두 채우지 않는다(일부만 검증된 것처럼 보이지 않게).
+export type OuterKey = 'count' | 'net_weight' | 'gross';
+export type OuterValue = { text: string | null; reason: string; field: string };
+const outer_defs: Record<OuterKey, { field: string; pack: 'units_per_ctn' | 'net_kg' | 'gross_kg'; label: string }> = {
+  count: { field: 'export.units_per_ctn', pack: 'units_per_ctn', label: '입수량' },
+  net_weight: { field: 'export.ctn_net_kg', pack: 'net_kg', label: '외박스 순중량' },
+  gross: { field: 'export.ctn_gross_kg', pack: 'gross_kg', label: '외박스 총중량' },
+};
+export function outer_values(product: MappedProduct, country: 'fr' | 'sg'): Record<OuterKey, OuterValue> {
+  const kg = (n: number) => { const s = String(Math.round(n * 1000) / 1000); return `${country === 'fr' ? s.replace('.', ',') : s} kg`; };
+  const read = (key: OuterKey): { value: number | null; reason: string } => {
+    const def = outer_defs[key];
+    const field = product.source.fields.find(f => f.key === def.field);
+    if (!field) return { value: null, reason: '제품 관리 라벨 응답에 외박스 수치 미제공(export.units_per_ctn·ctn_net_kg·ctn_gross_kg) · 제품 관리 반영 대기' };
+    if (field.status === 'not_applicable') return { value: null, reason: `제품 관리에서 ${def.label} 해당 없음으로 등록 · 외박스 표시 여부 확인 필요` };
+    if (field.status !== 'confirmed' || !field.usable) return { value: null, reason: `제품 관리 ${def.label} ${field.status_label ?? '미확인'} · 제품 관리에서 확인 필요` };
+    const raw = field.raw, packed = (product.packs.outer as Record<string, unknown>)[def.pack];
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0 || (key === 'count' && !Number.isInteger(raw))) return { value: null, reason: `제품 관리 ${def.label} 값이 올바른 숫자가 아님 · 제품 관리에서 확인 필요` };
+    if (packed !== raw) return { value: null, reason: `제품 관리 ${def.label} 필드값과 포장 정보(packs.outer.${def.pack}) 불일치 · 제품 관리에서 확인 필요` };
+    return { value: raw, reason: '' };
+  };
+  const count = read('count'), net = read('net_weight'), gross = read('gross');
+  let conflict = '';
+  if (net.value !== null && gross.value !== null && gross.value < net.value) conflict = '제품 관리 외박스 총중량이 순중량보다 작음';
+  const unit = product.net_content.confirmed as { value?: unknown; unit?: unknown } | null;
+  if (!conflict && net.value !== null && count.value !== null && unit && typeof unit.value === 'number' && (unit.unit === 'g' || unit.unit === 'kg')) {
+    const expected = count.value * unit.value / (unit.unit === 'g' ? 1000 : 1);
+    if (Math.abs(net.value - expected) > Math.max(0.01, expected * 0.01)) conflict = `제품 관리 외박스 순중량 ${kg(net.value)}이 입수량 × 개별 내용량(${kg(expected)})과 불일치(자체 검토 허용 범위 1% 또는 0.01 kg 초과 · 법적 허용 기준 아님)`;
+  }
+  if (conflict) for (const v of [count, net, gross]) { v.value = null; v.reason = `${conflict} · 외박스 수치 전체 보류 · 제품 관리에서 확인 필요`; }
+  const ok = '제품 관리 확인값 · 외박스 표시 기준 확인 필요';
+  return {
+    count: { field: outer_defs.count.field, text: count.value === null ? null : String(count.value), reason: count.value === null ? count.reason : ok },
+    net_weight: { field: outer_defs.net_weight.field, text: net.value === null ? null : kg(net.value), reason: net.value === null ? net.reason : ok },
+    gross: { field: outer_defs.gross.field, text: gross.value === null ? null : kg(gross.value), reason: gross.value === null ? gross.reason : ok },
+  };
+}
 export function fill_from_product(product: MappedProduct, draft: LabelDraft): LabelDraft {
   const sg = draft.country === 'sg';
   const unit = draft.pack === 'unit';
@@ -62,7 +107,13 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
       instructions: { text: cooking_en, field: 'product.cooking_en', language: 'en' as const },
     } : {}),
   };
+  const outer = unit ? null : outer_values(product, draft.country);
   const rows = draft.rows.map((row): DraftRow => {
+    // 외박스 수치: 검증된 값만 채우고(자동 생성), 아니면 비운 채 보류하되 이유를 구체적으로 남긴다.
+    if (outer && Object.hasOwn(outer, row.key) && row.status === 'pending' && !row.text.trim()) {
+      const v = outer[row.key as OuterKey];
+      return v.text ? { ...row, text: v.text, meaning: v.text, status: 'candidate', reason: v.reason, source_fill: { field: v.field, language: 'en', translate: false } } : { ...row, reason: v.reason };
+    }
     const source = sources[row.key];
     if (!source?.text || row.text.trim() || row.status !== 'pending') return row;
     const ready = (sg && source.language === 'en') || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');

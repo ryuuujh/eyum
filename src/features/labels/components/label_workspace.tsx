@@ -16,7 +16,7 @@ import { empty_production, ensure_ids, with_product_terms, with_auto_expiry, car
 import { fill_from_product } from '../services/source_fill';
 import { download_label_xlsx, print_label, type ExportMeta } from '../services/label_export';
 import { source_references } from '../services/source_reference';
-import { label_review_result, product_value_keys } from '../services/review_display';
+import { label_review_result, product_value_keys, form_row_keys, production_input_errors } from '../services/review_display';
 import { ProductionForm } from './production_form';
 import { LabelHeader, ProductTabs } from './label_header';
 import { LabelSheet } from './label_sheet';
@@ -142,11 +142,16 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const mark_dirty=(k:string|null=key)=>{if(k)set_dirty(old=>old[k]?old:{...old,[k]:true});};
   // 12/3 PM 결정: [저장]은 라벨 필수 사항의 빨간 칸이 없을 때만 누를 수 있다.
   const missing=context?required_missing(context,selected?.date_period,Boolean(label_area)):[];
+  // 12/3 박진혁: [저장]은 빈 필수 칸(missing)뿐 아니라 명확한 입력 오류(날짜 순서·사업자 소재국 등)가 있어도 막는다. 임시저장은 그대로 허용.
+  // 저장은 확인 담당자 기록일 뿐 법적 승인·실제 부착용 출력 허용이 아니다(출력 모델 legal_approval·print_ready는 계속 false).
+  const exporter_entered=Boolean(context?.exporter&&(context.exporter.name.value.trim()||context.exporter.address.value.trim()||context.exporter.country.trim()));
+  const input_errors=production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered);
+  const save_blocked=missing.length>0||input_errors.length>0;
   const product_name=options?.find(o=>o.code===code)?.name_ko??code;
   // 12/3 PM 결정: [임시저장]·[저장]·[이전 작업]. 저장 위치는 이 브라우저(localStorage, label_storage.ts).
   function save_work(state:'temp'|'final'){
     if(!key||!selected||!output||!original||blocked||stale)return;
-    if(state==='final'&&(missing.length||!reviewer.trim()))return;
+    if(state==='final'&&(save_blocked||!reviewer.trim()))return;
     try{
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
@@ -248,11 +253,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   // 수출 대상 제품이 1개면 제품 탭을 보여 주지 않는다(자동 조회).
   const single_product=options?.length===1&&!list_error;
   // 12/3 PM: 라벨 필수 사항·제품 관리에서 채우는 줄은 문구 수정 대상에서 뺀다(미리보기에는 그대로 나온다).
-  const form_row_keys=new Set(['production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition']);
-  const phrase_rows=draft?draft.rows.filter(r=>!form_row_keys.has(r.key)):[];
+  const form_rows=new Set(form_row_keys);
+  const phrase_rows=draft?draft.rows.filter(r=>!form_rows.has(r.key)):[];
   // 라벨 검토 결과 분류(화면 표시만). 필수 문구는 지금 미리보기와 같은 줄(라벨 필수 사항에서 채우는 줄은 빼고 "라벨 필수 사항 미입력"으로 묶음).
-  const review_rows=(output?.draft??live_draft??draft)?.rows.filter(r=>!form_row_keys.has(r.key))??[];
-  const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,
+  const review_rows=(output?.draft??live_draft??draft)?.rows.filter(r=>!form_rows.has(r.key))??[];
+  const precaution_row=(output?.draft??live_draft??draft)?.rows.find(r=>r.key==='precaution');
+  const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,
     missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,held_reasons:selected.nutrition.held_reasons}):null;
   // 미리보기에서 고칠 수 있는 줄: 필수 문구 카드와 같은 줄 중 수치 줄(내용량·입수량·개별 내용량·총중량)은 뺀다.
   // 수치·단위는 제품 관리 검증값이라 미리보기에서 바꾸지 않는다. 생산분·사업자·원산지·제조원·영양 줄도 라벨 필수 사항·제품 관리 경로만 쓴다.
@@ -284,6 +290,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
             {(area_input.w||area_input.h)&&!label_area&&<span className={styles.warn}>0보다 큰 숫자(mm)</span>}
           </div>}
           onChange={value=>{try{const next=ensure_ids(value);set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}}}/>
+          {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
+              국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. */}
+          {precaution_row&&<label className={`${styles.field} ${styles.precaution_field}`}>주의 문구 (선택)
+            <textarea className={styles.phrase_input} lang={country_code==='fr'?'fr':'en'} value={precaution_row.text} disabled={blocked||stale}
+              placeholder={country_code==='fr'?'Précautions (facultatif)':'Precautions (optional)'} onChange={e=>apply_preview_edit('precaution',e.target.value)}/>
+          </label>}
         </section>}
         {/* 12/3 박진혁: "필수 문구" 카드 제거. 문구 수정은 라벨 미리보기 직접 수정(편집 팝업)으로, 수치·단위는 제품 관리에서 고친다.
             카드의 상태 배지·i 설명(검토 사유·자동 생성 원본·한국어 뜻·비교 근거·모의 번역 원문)은 편집 팝업·툴팁·라벨 검토 결과로 옮겼다. */}
@@ -297,12 +309,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
           :<div id="label_print_source"><LabelSheet key={key??''} rows={(output?.draft??live_draft??draft).rows} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:apply_preview_edit,on_restore:restore_row_text}}/></div>}
         {country_code&&<div className={styles.sheet_actions}>
-          <span role="status" className={styles.muted}>{[message,selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
+          <span role="status" className={styles.muted}>{[message,selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
           <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" onClick={toggle_works}>이전 작업</button>
           <button type="button" className={styles.btn_outline} disabled={!output||blocked||stale} onClick={()=>save_work('temp')}>임시저장</button>
-          <button type="button" className={styles.btn_fill} disabled={!output||blocked||stale||missing.length>0} title={missing.length?`필수 입력: ${missing.join(', ')}`:undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
+          <button type="button" className={styles.btn_fill} disabled={!output||blocked||stale||save_blocked} title={missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
-        {reviewer_open&&output&&!stale&&!missing.length&&<form className={styles.reviewer_form} onSubmit={e=>{e.preventDefault();save_work('final');}}>
+        {reviewer_open&&output&&!stale&&!save_blocked&&<form className={styles.reviewer_form} onSubmit={e=>{e.preventDefault();save_work('final');}}>
           <label>확인 담당자<input className={styles.reviewer_input} autoFocus value={reviewer} placeholder="이름" onChange={e=>set_reviewer(e.target.value)}/></label>
           <button type="submit" className={styles.btn_fill} disabled={!reviewer.trim()}>저장</button>
           <button type="button" className={styles.btn_small} onClick={()=>set_reviewer_open(false)}>취소</button>
