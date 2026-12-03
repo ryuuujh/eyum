@@ -31,15 +31,17 @@ export const money_price = (v: number, cur: string = DEFAULT_CURRENCY) => {
   return `${c.symbol} ${num(v).toLocaleString("en-US", { minimumFractionDigits: c.dp, maximumFractionDigits: is_whole(v, c.dp) ? c.dp : 4 })}`;
 };
 /** 줄 금액은 통화 최소 단위(센트, 원)로 반올림해 두고 합계는 반올림한 줄 금액을 더한다 (줄 금액 합 = Total, 엑셀은 ROUND 수식) */
-export const line_amount = (qty: number, price: number, cur: string = DEFAULT_CURRENCY) => {
-  const f = 10 ** currency_info(cur).dp;
-  return Math.round(num(qty) * num(price) * f) / f;
+/** 소수 곱셈 오차를 걷어낸 뒤 반올림한다 (25 × 2.3 = 57.49999… → 57이 아니라 57.5 → 58원, #20 후속 리뷰) */
+export const round_to = (v: number, dp: number) => {
+  const f = 10 ** dp;
+  return Math.round(Number((num(v) * f).toPrecision(12))) / f;
 };
+export const line_amount = (qty: number, price: number, cur: string = DEFAULT_CURRENCY) => round_to(num(qty) * num(price), currency_info(cur).dp);
 /** 합계도 같은 자리로 (부동소수 오차 제거) */
 export const round_money = (v: number, cur: string = DEFAULT_CURRENCY) => line_amount(v, 1, cur);
 const digits = (v: string | null | undefined) => String(v ?? "").replace(/\D/g, "");
 /** 줄 중량도 소수 둘째 자리로 맞춰 두고 합계는 그 값을 더한다 (PL 줄 중량 합 = TOTAL) */
-const kg2 = (v: number) => Math.round(num(v) * 100) / 100;
+const kg2 = (v: number) => round_to(v, 2);
 
 /** 서류에 쓰는 HS: 10단위가 있으면 10단위, 없으면 6단위 (숫자만) */
 export const hs_of = (x: { hs6: string | null; hsk10: string | null }) => digits(x.hsk10) || digits(x.hs6);

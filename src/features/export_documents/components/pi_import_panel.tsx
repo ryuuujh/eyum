@@ -104,6 +104,8 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       const ok = Math.abs(review.total.amount - sum_all) < 0.005;
       checks.push({ ok, text: ok ? `PI Total ${money(review.total.amount, review.total.currency ?? pi_cur)} = 품목 금액 합` : `PI Total(${review.total.text})과 품목 금액 합(${money(sum_all, pi_cur)})이 다릅니다. PI 원본을 확인하세요.` });
     }
+    const conflicts = review.prods.filter((r) => r.currency_conflict);
+    if (conflicts.length) checks.push({ ok: false, text: `통화 표시가 서로 다른 품목 ${conflicts.length}개 (${conflicts.map((r) => r.name).join(", ")}): 단가를 넣지 않습니다. PI 원본에서 통화를 확인한 뒤 단가를 직접 입력하세요.` });
     if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
     else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 수출 제품 표에서 통화를 ${pi_cur}로 바꾼 뒤 PI를 다시 불러오거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);

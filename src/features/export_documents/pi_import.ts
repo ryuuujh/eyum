@@ -1,7 +1,7 @@
 // 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
-import { detect_currency, fmt_currency, type CurrencyHit } from "./currency_detect";
+import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyHit } from "./currency_detect";
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
@@ -15,6 +15,7 @@ import type { Buyer, CountryCode, SourceProduct } from "./types";
 export type PiItem = {
   name: string; qty: number; unit: string; price: number | null; price_text: string;
   currency: string | null; currency_note: string; price_basis: "unit" | "box" | null; amount: number | null;
+  currency_conflict?: boolean;   // 통화 표시가 서로 다름 (머리글 USD + 칸 ¥120 등) → 담당자가 통화를 골라도 단가를 넣지 않음
   free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님)
 };
 export type PiResult = {
@@ -91,13 +92,20 @@ const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
 
 /** 줄 칸·표 머리글·문서(Currency 칸)의 통화 근거를 합친다. 근거가 서로 다르거나 "$"뿐이면 정하지 않는다 */
-export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string } {
+export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string; conflict: boolean } {
   const codes = [...new Set(sources.map((x) => x.code).filter((x): x is string => !!x))];
-  if (codes.length === 1) return { code: codes[0], note: "" };
-  if (codes.length > 1) return { code: null, note: `PI 내 통화 표기 불일치 (${codes.join("·")})` };
-  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)" };
-  if (sources.some((x) => x.yen_only)) return { code: null, note: "PI 통화 불명확 (\"¥\" 표기만 있음, 엔·위안 구분 불가)" };
-  return { code: null, note: "PI 통화 확인 불가" };
+  // "$"·"¥" 기호만 있는 근거도 코드와 맞는지 본다 (#20 후속 리뷰: 머리글 USD + 칸 ¥120이 USD 240으로 들어감)
+  const signs = [...new Set(sources.map(currency_mark).filter((m): m is string => m === "$" || m === "¥"))];
+  if (codes.length === 1) {
+    const bad = signs.filter((m) => !mark_fits(m, codes[0]));
+    if (bad.length) return { code: null, note: `PI 통화 표시 불일치 (${codes[0]} · ${bad.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+    return { code: codes[0], note: "", conflict: false };
+  }
+  if (codes.length > 1) return { code: null, note: `PI 통화 표시 불일치 (${codes.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+  if (signs.length > 1) return { code: null, note: `PI 통화 표시 불일치 (${signs.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)", conflict: false };
+  if (sources.some((x) => x.yen_only)) return { code: null, note: "PI 통화 불명확 (\"¥\" 표기만 있음, 엔·위안 구분 불가)", conflict: false };
+  return { code: null, note: "PI 통화 확인 불가", conflict: false };
 }
 
 /**
@@ -327,7 +335,7 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
       const cur = resolve_currency([detect_currency(price_text), detect_currency(amount_text), ...head_currencies, doc_currency]);
       x.items.push({
         name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? parse_num(price_text, style) : 0, price_text,
-        currency: cur.code, currency_note: cur.note, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null,
+        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null,
         free: is_free_price(price_text, style),
       });
     }
@@ -387,6 +395,8 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
   if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
+  // 통화 표시가 서로 다르면 담당자가 고른 통화로도 넣지 않는다 (어느 쪽이 맞는지는 PI 원본을 봐야 앎)
+  if (item.currency_conflict) return out(null, item.currency_note);
   const currency = item.currency ?? chosen_currency;
   if (currency !== ci_currency) {
     if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 (CI 통화를 ${currency}로 바꾼 뒤 다시 불러오거나 ${ci_currency} 단가 직접 입력)`);

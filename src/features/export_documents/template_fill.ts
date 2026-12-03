@@ -176,6 +176,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
   let seq = 0;
 
   wb.eachSheet((ws) => {
+    // 숨김 시트는 미리보기에 보이지 않으므로 자동 입력하지 않는다 (#20 후속 리뷰: 숨김 시트에 계좌번호·금액이 들어감)
+    if (ws.state === "hidden" || ws.state === "veryHidden") return;
     const has_text = (re: RegExp) => { let t = false; ws.eachRow((row) => row.eachCell((c) => { if (re.test(text_of(c))) t = true; })); return t; };
     const pl_text = /packing|\bp\/?l\b/i.test(ws.name) || has_text(/packing\s*list/i);
     // "Commercial Invoice No."처럼 번호 칸 라벨이 아닌 제목·시트 이름만 CI 근거로 본다 (PL에도 송장 번호 칸은 흔함)
@@ -298,7 +300,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
   });
 
   const missing = FIELDS.filter((f) => !found.has(f.key) && f.key !== "inv_no_date" && f.key !== "currency" && !skip_field(doc_kind, f.key)).map((f) => f.name);
-  return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.map((w) => w.name) };
+  return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.filter((w) => w.state !== "hidden" && w.state !== "veryHidden").map((w) => w.name) };
 }
 
 /** 원본 양식을 새로 읽어 고른 칸만 채운 통합문서 (내려받기 · 미리보기가 같이 쓴다). 원본을 매번 다시 읽어 두 번 채워지지 않게 */

@@ -406,3 +406,12 @@
   - 예시 B: PI 금액이 통화 최소 단위로 반올림된 경우(9.5원 × 3 = 29원)도 일치로 보고 단가 반영
   - 파일: `currency_detect.ts`(새), `pi_import.ts`, `pi_import_panel.tsx`, `template_fill.ts`, `template_fill_panel.tsx`, `item_tables.tsx`, `export_declaration/rules.ts`, 명세 2개
 - 남은 점: 수출신고서 란사항 모델·규격 표의 금액 붙여넣기 값은 KRW도 소수 2자리(24000.00) — #19의 같은 화면과 충돌을 피하려고 그대로 둠
+
+## 2026-12-03 / #20 후속 리뷰 반영 (CI/PL)
+
+- 요청: #20 머지 후 후속 PR로 3건 수정
+- 바뀐 점
+  1. PI 통화 표시 불일치: `resolve_currency`가 "$"·"¥" 기호만 있는 근거도 코드와 맞는지 확인 (머리글 USD + 칸 ¥120 → 불일치). 불일치 줄은 `currency_conflict` 표시 → 담당자가 통화를 골라도 단가를 넣지 않고(수량만, 단가 확인 전까지 저장 막힘) 확인 창에 "통화 표시가 서로 다른 품목 N개" 안내 (`pi_import.ts`, `pi_import_panel.tsx`)
+  2. 다른 양식의 숨김 시트(hidden·veryHidden)는 자동 입력 제외 (`template_fill.ts`)
+  3. 금액 반올림: 소수 곱셈 오차를 걷어낸 뒤 반올림(`round_to`, toPrecision 12) → 25 × 2.3원 = 58원, PI 합계 58원 정상 판정 (`calc.ts` line_amount·중량)
+  - 명세 갱신
