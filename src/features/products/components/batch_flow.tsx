@@ -5,35 +5,38 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
+import { amount_from_text } from '@/features/products/apply_changes';
+import { nutrition_basis_units } from '@/features/products/form';
 import { import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
-import { CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 
 type Target = { form: ProductForm };
 type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
-  open: boolean; state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[] }; picked: string[]; hold: Record<string, string>;
+  open: boolean; state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[]; excluded_reason?: string }; picked: string[]; hold: Record<string, string>;
 };
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
 };
 
 /** 같은 구성품의 영양성분 자료 줄(예: '… (100mL당)')에 적힌 기준 */
-function infer_basis(items: { result?: { changes: Change[] } }[], key: string): 'g' | 'mL' | null {
-  const id = key.split(':')[1];
-  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === `component:${id}:nutrition_source` && typeof c.value === 'string') { const m = c.value.match(/(?:per\s*)?100\s*(mL|ml|g)\b(?:\s*당)?/i); if (m) return m[1].toLowerCase() === 'g' ? 'g' : 'mL'; }
-  return null;
+function infer_basis(item: Item, change: Change) {
+  const id = change.key.split(':')[1];
+  const source = item.result?.changes.find((c) => c.key === `component:${id}:nutrition_source`);
+  const bases = nutrition_basis_units(`${source?.value ?? ''} ${change.value ?? ''} ${change.evidence ?? ''}`);
+  for (const unit of change.material_nutrition_bases ?? []) bases.add(unit);
+  return bases;
 }
 
 /** 같은 구성품의 '양' 값에서 이번에 바뀔 단위 (g | mL) */
 function new_unit(items: { result?: { changes: Change[] }; picked?: string[] }[], key: string): 'g' | 'mL' | null {
   const id = key.split(':')[1]; const amount = `component:${id}:amount`;
-  const unit = (c: Change) => (typeof c.value === 'string' ? (c.value.match(/(g|mL)\b/)?.[1] as 'g' | 'mL' | undefined) : undefined);
+  const unit = (c: Change) => (c.value ? amount_from_text(c.value).unit : null);
   // 충돌 화면에서 고른(체크된) 구성품 양이 있으면 그 단위, 없으면 읽은 첫 값의 단위
   for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === amount && it.picked?.includes(c.key) && unit(c)) return unit(c)!;
-  for (const it of items) for (const c of it.result?.changes ?? []) if (c.key === amount && unit(c)) return unit(c)!;
   return null;
 }
 
@@ -100,28 +103,28 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
       if (segs.length >= 2) segs.forEach((sg) => work.push({ base: it, name: `${it.name} · ${sg.product}`, clean: sg.text, skip: false }));
       else work.push({ base: it, name: it.name, clean: it.clean, skip: false });
     }
-    const got: { i: number; changes: Change[]; warnings: string[]; others: string[] }[] = [];
+    const got: { i: number; changes: Change[]; warnings: string[]; others: string[]; excluded_reason?: string }[] = [];
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
       try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name); } catch { setNotice([READ_FAILED]); return; }
-      got.push({ i, changes: r.changes, warnings: r.warnings, others: r.other_products ?? [] });
+      got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
     const holds = find_holds(got.map((g) => ({ changes: g.changes, others: g.others })));
     setBeforeSplit(items);
     const next = work.map((w) => ({ ...w.base, name: w.name, clean: w.clean, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
-    got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
+    got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings, excluded_reason: g.excluded_reason }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
-    next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(String(c.value ?? c.answer ?? ''))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
+    next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(comparable_change_value(c))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
     next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { if (it.hold[k] !== UNIT_HOLD && it.hold[k] !== SRC_HOLD) it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
     // 파일마다 제품 이름이 다르면(2개 이상) 어느 제품인지 고를 때까지 그 파일들의 값은 모두 체크하지 않는다
     const names = new Set(next.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key)).map((c) => String(c.value ?? '').replace(/\s+/g, '')) ?? []));
     if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, PENDING_HOLD])); } });
     const fixed = enforce_name(next);
     setItems(fixed);
-    const ok = fixed.some((it) => it.result && !(it.result.changes.length === 0 && it.result.warnings.length > 0));
+    const ok = fixed.some((it) => it.result && (it.result.excluded_reason || it.result.changes.length > 0 || !it.result.warnings.length));
     if (!ok) { setNotice([...new Set(fixed.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
     setNotice([]); setPhase('results');
   });
@@ -131,13 +134,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const { accepted, blocked } = validate_import_selection(target.form, items.map((it) => it.result?.changes.filter((c) => it.picked.includes(c.key)) ?? []));
     const total = accepted.reduce((n, changes) => n + changes.length, 0);
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
-    const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string }[] }>();
+    const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string; comparable: string }[] }>();
     // 제품명이 달라 빠진 파일은 제품명 칸만 비교한다 (그 파일의 다른 값은 충돌로 보지 않는다)
     shown.forEach((it) => it.result!.changes.filter((c) => /:name_ko$/.test(c.key) || !Object.values(it.hold).some((v) => v === NAME_HOLD || v === FLAVOR_HOLD)).forEach((c) => {
       const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
-      e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? '') }); by_key.set(c.key, e);
+      e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? ''), comparable: comparable_change_value(c) }); by_key.set(c.key, e);
     }));
-    const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.value)).size > 1 }));
+    const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.comparable)).size > 1 }));
     // 지금 체크한 것 중 같은 칸을 두 파일에서 고른 경우 (아래 파일 값이 나중에 들어간다)
     const groups = (() => {
       const m = new Map<string, { name: string; idx: number[] }>();
@@ -177,10 +180,10 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         )}
         {conflicts.length > 0 && (
           <div className={cx("mb-3 space-y-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
-            <div className={cx("font-semibold")}>파일끼리 값이 충돌해요. 확인해 주세요.</div>
+            <div className={cx("font-semibold")}>같은 제품 자료의 값이 달라요</div>
             {packaging_files.length > 1 && (
               <div>
-                <p>같은 포장 규격의 입수·중량·크기를 한 파일에서 함께 선택할 수 있어요.</p>
+                <p>입수·중량·크기가 같은 포장 규격인지 확인하고, 사용할 파일 하나를 선택해 주세요. 아래에서 항목별 선택도 할 수 있어요.</p>
                 {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
               </div>
             )}
@@ -204,17 +207,19 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <div className={cx("space-y-4")}>
           {shown.map((it) => {
             const i = items.indexOf(it); const cs = it.result!.changes;
-            const out = cs.length > 0 && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD);
+            const visible_reason = it.result!.excluded_reason ?? (cs.length && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD) ? it.hold[cs[0].key] : undefined);
+            const out = Boolean(visible_reason);
             const is_open = open_set[i] ?? (!out && (shown.length <= 2 || cs.some((c) => blocked.has(c) || import_value_issue(c))));
-            const summary = out ? '제외됨 (다른 제품 자료)' : `적용 ${accepted[i].length}개`;
+            const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개`;
             return (
               <div key={it.name + i}>
                 <button type="button" onClick={() => setOpenSet((x) => ({ ...x, [i]: !is_open }))} className={cx("mb-1 flex w-full items-center justify-between rounded-md bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-slate-100")}>
                   <span className={cx("min-w-0 truncate")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개 · {summary}</span></span>
                   <span className={cx("ml-2 flex-none text-xs font-normal text-slate-500")}>{is_open ? '접기' : '펼치기'}</span>
                 </button>
+                {visible_reason && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900")}>{visible_reason}</p>}
                 {is_open && <>
-                {it.result!.warnings.filter((w) => !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
+                {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
                 {cs.length === 0 ? (
                   <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
                 ) : (
@@ -238,17 +243,18 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                               {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값은 유지돼요.</span>}
                               {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
                               {it.hold[c.key] === UNIT_HOLD && (() => {
-                                const to = new_unit(items, c.key);
+                                const to = new_unit(items, c.key) ?? target.form.comps.find((comp) => comp.id === c.key.split(':')[1])?.unit;
                                 const chosen = basis[`${i}|${c.key}`];
-                                const hint = infer_basis(items, c.key);
+                                const bases = infer_basis(it, c);
+                                const hint = bases.size === 1 ? [...bases][0] : undefined;
                                 const got = chosen ?? hint;
                                 const pick = (b: 'g' | 'mL') => {
                                   setBasis((x) => ({ ...x, [`${i}|${c.key}`]: b }));
                                   const src = `component:${c.key.split(':')[1]}:nutrition_source`;
-                                  const on = b === to && (!hint || b === hint);
+                                  const on = b === to && bases.size < 2 && (!hint || b === hint);
                                   setItems((xs) => enforce_name(xs.map((x) => {
                                     if (!x.result) return x;
-                                    const owner = it.hold[src] === SRC_HOLD ? it : xs.find((y) => y.hold[src] === SRC_HOLD);
+                                    const owner = it.hold[src] === SRC_HOLD ? it : undefined;
                                     const keys = [...(x === it ? [c.key] : []), ...(x === owner ? [src] : [])];
                                     // 같은 칸이 다른 파일에도 있으면 한 파일 값만 쓴다 (고른 파일이 우선)
                                     if (on && x !== it && x.picked.includes(c.key)) return { ...x, picked: x.picked.filter((k) => k !== c.key) };
@@ -261,12 +267,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                                   <span className={cx("mt-1 block rounded-md bg-amber-50 px-2 py-1 text-xs text-slate-700")}>
                                     이 영양값은 자료에서 어느 기준인가요? 영양표 제목의 ‘당’ 앞 단위를 보고 골라 주세요 (예: ‘100mL당’이면 100mL당). 구성품은 지금 {to ?? '새 단위'} 기준이에요.
                                     <span className={cx("mt-1 flex gap-3")}>
-                                      {(['g', 'mL'] as const).map((b) => <label key={b}><input type="radio" name={`basis-${i}-${c.key}`} checked={got === b} onChange={() => pick(b)} /> 100{b}당</label>)}
+                                      {(['g', 'mL'] as const).map((b) => <label key={b}><input type="radio" name={`basis-${i}-${c.key}`} checked={chosen === b} onChange={() => pick(b)} /> 100{b}당</label>)}
                                     </span>
                                     {chosen && hint && chosen !== hint && <span className={cx("mt-1 block text-red-700")}>자료에는 100{hint}당이라고 적혀 있어서 100{chosen}당으로는 넣을 수 없어요.</span>}
                                     {got && got !== to && <span className={cx("mt-1 block text-red-700")}>구성품이 {to} 기준이라 100{got}당 값은 넣을 수 없어요. 100{to}당 영양표를 받거나, 비중을 아는 경우 직접 계산한 값을 영양성분 탭에 입력해 주세요. 구성품 단위가 잘못됐다면 구성품 탭에서 바꿔 주세요.</span>}
                                     {!chosen && hint && <span className={cx("mt-1 block text-slate-600")}>자료의 영양성분 자료 줄에 ‘100{hint}당’이라고 적혀 있어요.</span>}
-                                    {chosen && got === to && <span className={cx("mt-1 block text-green-700")}>구성품 단위와 같아서 넣을 수 있어요.</span>}
+                                    {bases.size > 1 && <span className={cx("mt-1 block text-red-700")}>이 자료에는 기준이 둘 이상 있어 영양값을 적용할 수 없어요.</span>}
+                                    {chosen && got === to && bases.size < 2 && <span className={cx("mt-1 block text-green-700")}>구성품 단위와 같아서 넣을 수 있어요.</span>}
                                   </span>
                                 );
                               })()}</td>
@@ -287,9 +294,9 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
           <div className={cx("flex items-center gap-3")}>
             {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸을 두 파일에서 체크했어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 아래 파일 값이 나중에 들어가요.</span>}
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
-            <button disabled={pending || total === 0} className={cx(ui.btnPrimary)}
+            <button disabled={pending || need_product || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
-                for (const [i, changes] of accepted.entries()) { if (changes.length) await onPicked(changes, shown_name(items, i)); }
+                await onPicked(accepted.flat(), '여러 자료');
                 onFinish();
               })}>{applyLabel(total)}</button>
           </div>

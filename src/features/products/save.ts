@@ -100,11 +100,11 @@ export async function prepare_material(data: FormData) {
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
 export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '') {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
-  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[], other_products: [] as string[] };
+  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   try {
-    return { other_products: [] as string[], ...(await extract_from_text(clean, d, [], masks, filename)) };
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...(await extract_from_text(clean, d, [], masks, filename)) };
   } catch (e) {
-    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] as string[], other_products: [] as string[] };
+    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   }
 }
 

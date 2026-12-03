@@ -41,6 +41,18 @@ export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않아요
 export const NAME_HOLD = '고른 제품명과 달라요. 다른 제품 자료예요';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
+export function comparable_change_value(c: Change): string {
+  const raw = compact(c.value ?? c.answer);
+  const field = c.key.split(':').at(-1);
+  if (field === 'ctn_size' && /^\d+(?:\.\d+)?(?:[×xX*]\d+(?:\.\d+)?){2}(?:cm)?$/i.test(raw)) {
+    return raw.replace(/cm$/i, '').split(/[×xX*]/).map(Number).join('×');
+  }
+  const suffix = field === 'units_per_ctn' ? '(?:개(?:/CTN)?)?' : field === 'pallet_ctn_count' ? '(?:CTN|상자)?'
+    : field === 'ctn_net_kg' || field === 'ctn_gross_kg' ? '(?:kg)?' : field === 'unit_gross_g' ? 'g?' : null;
+  const value = suffix && raw.match(new RegExp(`^(\\d+(?:\\.\\d+)?)${suffix}$`, 'i'))?.[1];
+  return value ? String(Number(value)) : raw;
+}
+
 /** 체크한 제품명과 다른 제품명이 적힌 파일의 값은 모두 체크를 풀고 이유를 적는다. 제품명을 고를 때마다 다시 계산한다 */
 const flavors = (s: string) => [...s.matchAll(/([가-힣]{1,6})맛/g)].map((m) => m[0]);
 const same_flavor = (a: string[], b: string[]) => a.some((x) => b.some((y) => x.endsWith(y) || y.endsWith(x)));
@@ -80,12 +92,19 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     // 제품명이 다시 맞아 돌아온 파일: 다른 파일과 값이 다른 칸은 충돌로 표시하고 나머지는 미리 체크한다
     if (released) for (const c of it.result.changes) {
       if (hold[c.key]) continue;
-      const clash = left.some((o) => o.it !== it && o.it.result?.changes.some((x) => x.key === c.key && compact(x.value ?? x.answer) !== compact(c.value ?? c.answer)));
-      if (clash && !/:name_ko$/.test(c.key)) hold[c.key] = CONFLICT_HOLD; else if (!picked.includes(c.key)) picked.push(c.key);
+      const clash = left.some((o) => o.it !== it && o.it.result?.changes.some((x) => x.key === c.key && comparable_change_value(x) !== comparable_change_value(c)));
+      const first = left.find((o) => o.it.result?.changes.some((x) => x.key === c.key));
+      if (clash && !/:name_ko$/.test(c.key)) hold[c.key] = CONFLICT_HOLD;
+      else if (first?.it === it && !picked.includes(c.key)) picked.push(c.key);
     }
     for (const c of it.result.changes) {
       if (hold[c.key] !== CONFLICT_HOLD) continue;
-      if (left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key)).length <= 1) { delete hold[c.key]; if (!picked.includes(c.key)) picked.push(c.key); }
+      const sources = left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key));
+      const values = new Set(sources.flatMap((o) => o.it.result!.changes.filter((x) => x.key === c.key).map(comparable_change_value)));
+      if (values.size <= 1) {
+        delete hold[c.key];
+        if (sources[0]?.it === it && !picked.includes(c.key)) picked.push(c.key);
+      }
     }
     return { ...it, hold, picked };
   });

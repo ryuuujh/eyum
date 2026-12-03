@@ -15,7 +15,9 @@ import { build_detail_view } from './view';
 import { COMPONENT_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { NEW_COMP_PREFIX } from './apply_changes';
+import { packaging_subject_product } from './product_split';
 import { demo_read } from './demo_reader';
+import { nutrition_basis_units } from './form';
 
 /** 영양성분 숫자 칸 이름 (100g · 100mL당) */
 export const NUTRIENT_LABEL: Record<keyof Nutrition, string> = {
@@ -209,7 +211,7 @@ async function call_model(text: string, catalog: Catalog, product_name: string):
 }
 
 /** AI 답 → 미리보기용 변경 목록 (없는 칸 번호 · 같은 값은 버림). 가린 표시는 여기서 원래 값으로 되돌린다 */
-export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<string, string> = {}): Change[] {
+export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<string, string> = {}, material?: string, filename = ''): Change[] {
   const by_id = new Map(catalog.map((c) => [c.id, c]));
   const out: Change[] = [];
   for (const f of r.fields) {
@@ -219,7 +221,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
     const v = val.text.trim();
     // 내부 칸은 가린 표시에서 되돌린 값만 받는다 (AI가 내부 값을 지어내지 못하게)
     if (c.internal && !val.restored.length) continue;
-    if (!v || v === c.current || out.some((x) => x.key === c.key)) continue;
+    if (!v || (v === c.current && !c.key.endsWith(':amount')) || out.some((x) => x.key === c.key)) continue;
     const ev = f.evidence;   // 근거 문장은 가린 표시 그대로 둔다 (확인 메모로 저장되므로)
     out.push({ key: c.key, scope: c.scope, label: c.label, current: c.current, value: v, answer: '', evidence: ev.slice(0, 80), restored: val.restored.length > 0 || undefined });
   }
@@ -236,9 +238,24 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
       const hit = known && catalog.find((c) => c.key === `component:${known.key.split(':')[1]}:${f.key}`);
       if (hit && hit.hidden) continue;
       const key = hit ? hit.key : `component:${NEW_COMP_PREFIX}${name}:${f.key}`;
-      if (out.some((x) => x.key === key) || (hit && v === hit.current)) continue;
+      if (out.some((x) => x.key === key) || (hit && v === hit.current && !key.endsWith(':amount'))) continue;
       out.push({ key, scope: hit ? hit.scope : known ? known.scope : `${name} (새 구성품)`, label: hit ? hit.label : NEW_COMP_FIELDS[f.key], current: hit?.current ?? null, value: v, answer: '', evidence: f.evidence.slice(0, 80) });
     }
+  }
+  if (material !== undefined) {
+    const bases = [...nutrition_basis_units(material)];
+    if (bases.length === 1) {
+      for (const change of out.filter((item) => /^component:[^:]+:nutrition\./.test(item.key))) {
+        const key = change.key.replace(/:nutrition\..+$/, ':nutrition_source');
+        if (out.some((item) => item.key === key)) continue;
+        out.push({
+          key, scope: change.scope, label: '영양성분 자료', current: catalog.find((item) => item.key === key)?.current ?? null,
+          value: `${filename || '올린 영양성분 자료'} (100${bases[0]}당)`, answer: '', evidence: `자료 원문 기준: 100${bases[0]}당`,
+        });
+      }
+    }
+    return out.map((change) => /^component:[^:]+:nutrition(?:\.|_source$)/.test(change.key)
+      ? { ...change, material_nutrition_bases: bases } : change);
   }
   return out;
 }
@@ -266,11 +283,21 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   const flavor = (value: string) => value.match(/매운\s*맛|치즈\s*맛|순한\s*맛|오리지널/g)?.map((x) => x.replace(/\s/g, '')) ?? [];
   const expected = flavor(current);
   const title_flavors = flavor(title);
-  const reject = (reason: string) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[] });
+  const reject = (reason: string) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[], excluded_reason: reason });
+  const subject_product = packaging_subject_product(s.text);
+  if (known && subject_product && !same_product_name(subject_product, current)) {
+    return reject(`메일 제목의 제품(${subject_product})이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+  }
   if (known && expected.length && title_flavors.length && !title_flavors.some((x) => expected.includes(x))) {
     return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
   }
   const names = [...s.text.matchAll(/^[ \t]*(적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gm)];
+  const english_name = s.text.match(/^[ \t]*(?:product[ \t]+name|영문[ \t]*제품명)[ \t]*[:：][ \t]*([^\r\n|]+)/im)?.[1]?.trim();
+  const matching_english_name = Boolean(english_name && d.product.name_en
+    && same_product_name(english_name.toLowerCase(), d.product.name_en.toLowerCase()));
+  if (known && english_name && d.product.name_en && !matching_english_name && !names.length) {
+    return reject(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외했어요.`);
+  }
   const matches_component = (name: string) => d.components.some((c) =>
     same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name));
   if (known) {
@@ -280,7 +307,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       return reject(`본문의 적용 제품이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
     }
     if (names.length && !names.some((m) => matches(m[2]))) {
-      return reject(`본문의 제품명·품목명·시료명을 현재 제품(${current})이나 등록 구성품과 연결할 수 없어요.`);
+      return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외했어요. 다른 제품 자료라면 해당 제품에서 올려 주세요.`);
     }
   }
   const catalog = catalog_for(d);
@@ -299,17 +326,40 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
-  const others = r.mentioned_products.filter((n, i) => n && !(fresh && i === 0) && !same_product_name(n, d.product.name_ko) && !matches_component(n));
+  const declared_parts = s.text.split(/\r?\n/).flatMap((line) => {
+    const match = line.trim().match(/^(.+?)[ \t]+\d+(?:\.\d+)?[ \t]*(?:mL|g)[ \t]+\d+$/i);
+    return match ? [match[1]] : [];
+  });
+  const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
+    && !same_product_name(n, d.product.name_ko) && !matches_component(n)
+    && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
+    && !declared_parts.some((part) => same_product_name(n, part)));
   if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값을 적용할 수 없어요.`);
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const material = normalize(`${title} ${s.text}`);
-    const related = [current, ...d.components.map((c) => c.component.name)].some((name) => {
+    const related = matching_english_name || [current, ...d.components.map((c) => c.component.name)].some((name) => {
       const candidate = normalize(name);
       return candidate.length >= 2 && material.includes(candidate);
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
-    if (!related) return reject('현재 제품이나 등록 구성품과의 관계를 확인할 수 없어 값을 적용할 수 없어요. 자료에 적힌 제품명이나 구성품명을 확인해 주세요.');
+    if (!related) return reject(`현재 제품이나 등록 구성품과의 관계를 확인할 수 없어 값을 적용할 수 없어요. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽어 주세요.`);
   }
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
-  return { changes: to_changes(r, catalog, masks), warnings, removed, other_products: others };
+  const bases = nutrition_basis_units(s.text);
+  const changes = to_changes(r, catalog, masks, s.text, filename);
+  if (!changes.length && matching_english_name) warnings.push('영문 제품명이 현재 제품과 일치해요. 새로 채울 값은 없어요.');
+  if (!changes.length && bases.size && !matching_english_name) {
+    return reject(bases.size > 1
+      ? '자료에 100g당과 100mL당 기준이 함께 있어 영양값을 적용할 수 없어요.'
+      : `자료의 기준은 100${[...bases][0]}당이에요. 단위가 맞는 구성품의 양을 먼저 채워 주세요.`);
+  }
+  if (subject_product) {
+    const title_field = catalog.find((field) => field.key.endsWith(':name_ko'));
+    if (title_field) {
+      const index = changes.findIndex((change) => change.key === title_field.key);
+      if (index >= 0) changes.splice(index, 1);
+      if (fresh && changes.length) changes.unshift({ ...title_field, value: subject_product, answer: '', evidence: '메일 제목의 포장 사양' });
+    }
+  }
+  return { changes, warnings, removed, other_products: others };
 }
