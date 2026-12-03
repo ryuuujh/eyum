@@ -112,6 +112,20 @@ test('대상 질문: 싱가포르에서 기존 규칙이 띄울 때만, 구성�
   assert.equal(question_title(by_id('animal_2'), product, good).source, 'base');
 });
 
+test('기본 질문과 AI 질문 제목은 치환 기호가 있는 구성품 이름도 그대로 표시한다', () => {
+  for (const name of ['R$&D 소스', 'A$$ 소스', "A$'B 소스", 'A$`B 소스']) {
+    const product = fixture([{ name, animal: '있음' }]);
+    const question = review_questions(product, 'sg', {}).find((q) => q.id === 'sg_meat_fat_0');
+    assert.ok(question);
+    assert.deepEqual(question_title(question, product), {
+      title: `${name}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`, source: 'base',
+    });
+    assert.deepEqual(question_title(question, product, good), {
+      title: `${name}에 육류나 동물성 유지가 하나라도 들어가나요?`, source: 'ai',
+    });
+  }
+});
+
 test('늦게 도착한 문구: 질문이 사라지거나 다른 제품으로 넘어가 키가 빠지면 응답을 버린다', async () => {
   const pending: { key: string; resolve: (value: string) => void; signal: AbortSignal }[] = [];
   const store = screening_requests<string>((key, signal) => new Promise((resolve) => { pending.push({ key, resolve, signal }); }));

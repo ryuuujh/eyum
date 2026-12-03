@@ -117,7 +117,7 @@ export function question_title(question: Question, product: ReviewProduct, wordi
   const part = product.parts.find((item) => meat_fat_question_id(item) === question.id);
   const checked = check_wording(wording);
   if (!part || !checked.ok) return { title: question.title, source: "base" as const };
-  return { title: checked.text.replace(wording_placeholder, part.name), source: "ai" as const };
+  return { title: checked.text.replace(wording_placeholder, () => part.name), source: "ai" as const };
 }
 
 // 화면이 받은 문구 요청 상태. 대기(응답 전)와 실패(오류·시간 초과·검사 실패)를 나눈다.
