@@ -1,4 +1,4 @@
-import { to_form, nutrition_final_errors } from '@/features/products/form';
+import { to_form, to_rows, nutrition_final_errors } from '@/features/products/form';
 import * as S from '@/features/products/sample';
 const pc = S.sample_links.filter((l) => l.product_id === S.sample_products[0].id).sort((a, b) => a.sort_order - b.sort_order);
 const before = {
@@ -20,4 +20,25 @@ import { apply_all } from '@/features/products/apply_changes';
   const y = f(); const s2 = sauce(y);
   apply_all(y, [{ key: `component:${s2.id}:nutrition_source`, scope: '', label: '', current: '', value: '새 표', answer: '' }, { key: `component:${s2.id}:nutrition.kcal`, scope: '', label: '', current: '', value: '70 kcal', answer: '' }]);
   t('수치가 들어가면 출처도 바뀜', sauce(y).nutrition_source === '새 표' && sauce(y).nutrition.kcal === '70'); }
+{
+  const legacy = structuredClone(before) as Parameters<typeof to_rows>[1];
+  const part = legacy!.components.find((item) => item.component.name.includes('소스'))!;
+  part.component.nutrition_basis = '100g';
+  part.component.nutrition_source = '이전 분석표 (100g당)';
+  part.nutrition!.kcal = 57;
+  const x = to_form(legacy);
+  x.p.name_en = 'Updated name';
+  t('45mL 구성품과 다른 제품 정보만 수정하면 저장 가능', nutrition_final_errors(x, legacy).length === 0);
+  t('기존 100g당 기준 유지', to_rows(x, legacy).components.find((c) => c.id === part.component.id)?.nutrition_basis === '100g');
+}
+{
+  const x = f();
+  const s = sauce(x);
+  const kcal = s.nutrition.kcal;
+  apply_all(x, [
+    { key: `component:${s.id}:nutrition_source`, scope: '', label: '', current: s.nutrition_source, value: '새 성적서 (100mL당)', answer: '' },
+    { key: `component:${s.id}:nutrition.kcal`, scope: '', label: '', current: kcal, value: `${kcal} kcal`, answer: '' },
+  ]);
+  t('같은 수치도 적용된 새 성적서 출처는 저장', to_rows(x, before).components.find((c) => c.id === s.id)?.nutrition_source === '새 성적서 (100mL당)');
+}
 process.exit(ok ? 0 : 1);

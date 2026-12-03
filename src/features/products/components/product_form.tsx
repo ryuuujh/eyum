@@ -235,13 +235,19 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
 
   const nutrition_preview = useMemo(() => {
     const N = (v: string) => Number(v.replace(/,/g, ''));
-    const items: ProductComponent[] = f.comps.filter((c) => N(c.amount) > 0).map((c, i) => ({
-      component: { id: c.id, name: c.name, nutrition_basis: c.unit === 'mL' ? '100mL' : '100g', unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null } as ProductComponent['component'],
-      nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : N(c.nutrition[k])])) as unknown as Nutrition,
-      amount: N(c.amount), unit: c.unit, quantity: N(c.quantity) || 1, sort_order: i,
-    }));
+    const items: ProductComponent[] = f.comps.filter((c) => N(c.amount) > 0).map((c, i) => {
+      const original = initial.comps.find((item) => item.id === c.id);
+      const unchanged = original && original.unit === c.unit && original.nutrition_source.trim() === c.nutrition_source.trim()
+        && NUTRIENT_KEYS.every((k) => original.nutrition[k] === c.nutrition[k]);
+      const basis = c.unit === 'mL' ? '100mL' : '100g';
+      return {
+        component: { id: c.id, name: c.name, nutrition_basis: unchanged ? original.stored_nutrition_basis ?? basis : basis, unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null } as ProductComponent['component'],
+        nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : N(c.nutrition[k])])) as unknown as Nutrition,
+        amount: N(c.amount), unit: c.unit, quantity: N(c.quantity) || 1, sort_order: i,
+      };
+    });
     return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
-  }, [f.comps, f.p.servings_per_pack]);
+  }, [f.comps, f.p.servings_per_pack, initial.comps]);
 
   const exportIssues = export_issues(f.exp);
   const amount_warning = content_amount_warning(f);

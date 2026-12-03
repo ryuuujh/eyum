@@ -33,7 +33,7 @@ export async function save_product(f: ProductForm, token?: string): Promise<Save
     const l = lib.find((x) => x.component.id === c.id);
     const others = (l?.usedBy ?? []).filter((u) => u.code !== f.code);
     if (!l || !others.length) return [];
-    const base = l.component.nutrition_basis === '100mL' ? 'mL' : 'g';
+    const base = before?.components.find((item) => item.component.id === c.id)?.unit ?? (l.component.nutrition_basis === '100mL' ? 'mL' : 'g');
     return base === c.unit ? [] : [`${c.name || '구성품'}: 다른 제품(${others.map((u) => u.name).join(', ')})에서도 쓰는 구성품이라 단위를 ${base}에서 ${c.unit}로 바꿀 수 없어요. 단위가 다르면 새 구성품으로 따로 등록해 주세요.`];
   });
   if (shared_moved.length) return { ok: false, errors: shared_moved };

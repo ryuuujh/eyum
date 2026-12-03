@@ -45,6 +45,7 @@ export type CompForm = {
   report_no: string; food_type_kr: string;
   animal_ingredient: TriState; animal_ingredient_detail: string; steamed: SteamState; cross_contact: string;
   unit_weight_g: string; nutrition_source: string;
+  stored_nutrition_basis?: Component['nutrition_basis'];
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
   nutrition: Record<keyof Nutrition, string>;
 };
@@ -199,7 +200,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
         manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
         report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
-        unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source),
+        unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
         ingredients: ingredients_text((d?.ingredients ?? []).filter((i) => i.component_id === c.id)),
         nutrition: pc.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(pc.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
       };
@@ -330,14 +331,24 @@ export function unit_move_errors(f: ProductForm, before: ProductDetail | null): 
 /** 저장 직전 최종 상태 검사 (어느 화면·어느 경로로 왔든 같이 막는다, 12/2 리뷰)
  *  ① 영양 자료 출처에 '100mL당/100g당'이 적혀 있으면 구성품 단위와 같아야 한다
  *  ② 단위가 바뀐 구성품은 예전 기준의 영양값이 그대로 남아 있으면 안 된다 */
+function same_stored_nutrition(c: CompForm, old: ProductDetail['components'][number]) {
+  return c.unit === old.unit && txt(c.nutrition_source) === txt(old.component.nutrition_source ?? '')
+    && NUTRIENT_KEYS.every((k) => num(c.nutrition[k]) === (old.nutrition?.[k] ?? null));
+}
+
 export function nutrition_final_errors(f: ProductForm, before: ProductDetail | null): string[] {
   const e: string[] = [];
   for (const c of f.comps) {
     const nm = c.name || '구성품';
+    const old = before?.components.find((x) => x.component.id === c.id);
+    if (old && same_stored_nutrition(c, old)) continue;
     const has = Object.values(c.nutrition).some((x) => x.trim() !== '');
     const basis = c.nutrition_source.match(/100\s*(ml|g)\s*당/i)?.[1];
-    if (has && basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${basis.toLowerCase() === 'ml' ? 'mL' : 'g'}당인데 구성품 단위는 ${c.unit}예요. 단위에 맞는 영양값을 다시 입력하거나 자료 출처를 고쳐 주세요.`);
-    const old = before?.components.find((x) => x.component.id === c.id);
+    const source_unit = basis ? (basis.toLowerCase() === 'ml' ? 'mL' : 'g') : null;
+    if (has && source_unit && source_unit !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${source_unit}당인데 구성품 단위는 ${c.unit}예요. 단위에 맞는 영양값을 다시 입력하거나 자료 출처를 고쳐 주세요.`);
+    if (has && !source_unit && old && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g')) {
+      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 달라요. ${c.unit === 'mL' ? '100mL' : '100g'}당 값을 확인하고 자료에 기준을 적어 주세요.`);
+    }
     if (old && old.unit !== c.unit && old.nutrition && (!basis || (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== c.unit || c.nutrition_source.trim() === (old.component.nutrition_source ?? '').trim())) {
       const stale = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && old.nutrition![k] != null && Number(c.nutrition[k].replace(/,/g, '')) === Number(old.nutrition![k]));
       if (stale.length) e.push(`${nm}: 단위가 ${old.unit}에서 ${c.unit}로 바뀌었는데 예전 기준(100${old.unit}당) 영양값이 남아 있어요(${stale.map((k) => k.replace(/_(mg|g)$/, '')).join(', ')}). 새 기준 값으로 바꾸거나 비워 주세요.`);
@@ -354,14 +365,18 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   for (const k of PRODUCT_TEXT_KEYS) p[k] = Object.hasOwn(PRODUCT_NUMBER_LABELS, k) ? num(f.p[k]) : txt(f.p[k]);
   p.halal = f.p.halal || '미확인';
 
-  const components: Component[] = f.comps.map((c) => ({
-    id: c.id, name: c.name.trim(), manufacturer_name: txt(c.manufacturer_name),
-    manufacturer_public: c.manufacturer_public === '' ? null : c.manufacturer_public === 'yes',
-    report_no: txt(c.report_no), food_type_kr: txt(c.food_type_kr), animal_ingredient: c.animal_ingredient,
-    animal_ingredient_detail: txt(c.animal_ingredient_detail), steamed: c.steamed || '미확인', cross_contact: txt(c.cross_contact),
-    nutrition_basis: c.unit === 'mL' ? '100mL' : '100g', unit_weight_g: c.unit === 'mL' ? num(c.unit_weight_g) : null,
-    nutrition_source: txt(c.nutrition_source),
-  }));
+  const components: Component[] = f.comps.map((c) => {
+    const old = base?.components.find((x) => x.component.id === c.id);
+    return {
+      id: c.id, name: c.name.trim(), manufacturer_name: txt(c.manufacturer_name),
+      manufacturer_public: c.manufacturer_public === '' ? null : c.manufacturer_public === 'yes',
+      report_no: txt(c.report_no), food_type_kr: txt(c.food_type_kr), animal_ingredient: c.animal_ingredient,
+      animal_ingredient_detail: txt(c.animal_ingredient_detail), steamed: c.steamed || '미확인', cross_contact: txt(c.cross_contact),
+      nutrition_basis: old && same_stored_nutrition(c, old) ? old.component.nutrition_basis : c.unit === 'mL' ? '100mL' : '100g',
+      unit_weight_g: c.unit === 'mL' ? num(c.unit_weight_g) : null,
+      nutrition_source: txt(c.nutrition_source),
+    };
+  });
   const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
   const ingredients = f.comps.flatMap((c) => parse_ingredients(c.ingredients, c.id, base?.ingredients.filter((i) => i.component_id === c.id) ?? []));
   const nutrition = f.comps.map((c) => ({ component_id: c.id, ...(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, num(c.nutrition[k])])) as unknown as Nutrition) }));

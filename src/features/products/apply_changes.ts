@@ -73,11 +73,15 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 /** 구성품 양(단위 포함)을 먼저 적용해야 영양 기준 비교가 맞다 */
 /** 읽은 값을 한 번에 적용. 영양 수치가 하나도 안 들어간 구성품의 '영양 자료 출처'만 바뀌면 되돌린다 (12/2 리뷰: 0.5g 미만처럼 수치를 못 넣은 표가 기존 값의 출처를 바꿈) */
 export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
-  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, unit: c.unit, nut: JSON.stringify(c.nutrition) }]));
-  for (const c of amount_first(cs)) apply_change(f, c, note?.(c));
+  const snap = new Map(f.comps.map((c) => [c.id, { src: c.nutrition_source, unit: c.unit }]));
+  const applied_nutrition = new Set<string>();
+  for (const c of amount_first(cs)) {
+    const id = apply_change(f, c, note?.(c));
+    if (id) applied_nutrition.add(id);
+  }
   for (const c of f.comps) {
     const b = snap.get(c.id);
-    if (b && b.unit === c.unit && c.nutrition_source !== b.src && JSON.stringify(c.nutrition) === b.nut) c.nutrition_source = b.src;
+    if (b && b.unit === c.unit && c.nutrition_source !== b.src && !applied_nutrition.has(c.id)) c.nutrition_source = b.src;
   }
 }
 
@@ -102,8 +106,11 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       const basis = `${v} ${c.evidence ?? ''}`.match(/100\s*(ml|g)\s*당?/i)?.[1];
       if (basis && (basis.toLowerCase() === 'ml' ? 'mL' : 'g') !== comp.unit) return;
       if (/미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(v)) return;   // 조건 붙은 값은 정확한 값으로 넣지 않는다
-      if (NUTRIENT_KEYS.includes(k)) comp.nutrition[k] = nutrient_value(k, v);
-      return;
+      if (!NUTRIENT_KEYS.includes(k)) return;
+      const value = nutrient_value(k, v);
+      if (!value || !Number.isFinite(Number(value)) || Number(value) < 0) return;
+      comp.nutrition[k] = value;
+      return comp.id;
     }
     if (field === 'amount') {
       // "100 g × 2" · "6 mL" → 양 · 단위 · 개수
