@@ -42,11 +42,14 @@ export function PdfReviewPanel({output}:{output:OutputModel}) {
    setMessage('검토용 PDF 생성 요청 완료 · 다운로드 파일의 문자와 치수를 확인하세요.');
   }catch(error){setMessage(error instanceof Error?error.message:'PDF 생성 실패');}finally{setBusy(false);}
  };
- return <section><h3>PDF 검토본 생성</h3><p>검토용 A4는 한국어 설명과 보류 사유를 포함합니다. 실규격 검토본은 확인된 부착 치수에서만 생성하며 실제 부착용이 아닙니다.</p>
+ return <section><h3>PDF 검토본 생성</h3>
  <button type="button" onClick={print_review}>A4 검토용 인쇄 / PDF 저장</button>
+ {/* 최종 정리(12/3): 직접 다운로드 기능은 유지하고, TTF 선택과 두 버튼을 한 접힘 영역으로 묶었다. */}
+ <details><summary>PDF 직접 다운로드 (TTF 글꼴 파일 필요)</summary>
  <p><label>직접 다운로드용 TTF (사용 및 PDF 내장 권한 확인) <input type="file" accept=".ttf" disabled={busy} onChange={e=>{setFont(e.target.files?.[0]??null);setMessage('');}}/></label></p>
  <button type="button" disabled={busy||!font} onClick={()=>void download('review')}>A4 검토용 PDF 다운로드</button>{' '}
  <button type="button" disabled={busy||!font||output.dimension_state!=='confirmed'||!output.dimensions} onClick={()=>void download('proof')}>실규격 검토용 PDF 다운로드</button>
+ </details>
  <p>실제 부착용 PDF: 출력 보류</p><ul>{print_blockers(output).map(r=><li key={r}>{r}</li>)}</ul>
  {message&&<p role="status">{message}</p>}</section>;
 }
