@@ -12,7 +12,7 @@ import { build_month_grid, format_date_ko, hidden_count_by_day, layout_week, par
 
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 const number_row = 20; // 날짜 숫자 줄 (막대는 그 아래부터, CSS .calendar_bars 위치와 같게)
-const lane_height = 18; // 막대 16px + 간격 2px (CSS .calendar_bars와 같게). 최소 칸 3.75rem(60px)에서도 2줄
+const lane_height = 15; // 막대 14px + 간격 1px (CSS .calendar_bars와 같게). 최소 칸 4.125rem(66px)에서도 3줄
 
 /**
  * 주 행의 실제 높이를 재서 들어가는 만큼 일정 줄을 보여 준다. 넘치면 +N.
@@ -60,11 +60,11 @@ export function CalendarCard({
 }) {
   const weeks = useMemo(() => build_month_grid(month), [month]);
   const { ref: calendar_ref, lanes } = useLaneCount();
-  // 화면에 보이는 연도(12월·1월이 섞이면 두 해)의 싱가포르·프랑스 공휴일
+  // 화면에 보이는 연도(12월·1월이 섞이면 두 해)의 대한민국·싱가포르·프랑스 공휴일
   const years = [...new Set([weeks[0][0], weeks[weeks.length - 1][6]].map((day) => parse_date_key(day).y))];
   const holidays = useHolidays(years);
-  // 일정 국가를 고르면 그 나라 공휴일만 (싱가포르·프랑스 외 국가를 고르면 공휴일 없음)
-  const shown_countries = country_filter ? holiday_countries.filter((code) => code === country_filter) : holiday_countries;
+  // 일정 국가를 고르면 그 나라 공휴일만. 대한민국(본사) 공휴일은 필터와 상관없이 늘 보인다
+  const shown_countries = country_filter ? holiday_countries.filter((code) => code === "KR" || code === country_filter) : holiday_countries;
   const holidays_on = (day: string) => (holidays.by_date.get(day) ?? []).filter((holiday) => (shown_countries as readonly string[]).includes(holiday.country));
 
   return (
@@ -173,21 +173,32 @@ export function CalendarCard({
   );
 }
 
-const country_label: Record<string, string> = { SG: "싱가포르", FR: "프랑스" };
+/** 마우스를 올렸을 때 보이는 국가 이름 */
+const country_label: Record<string, string> = { KR: "한국", SG: "싱가포르", FR: "프랑스" };
+/** 같은 공휴일인데 나라마다 영어 이름이 다른 경우 한 묶음으로 */
+const same_holiday: Record<string, string> = { "Chinese New Year": "Lunar New Year" };
 
-/** 날짜 옆 공휴일 표시: (국기) 하리라야 푸아사 — 같은 이름이면 (국기)(국기) 성탄절처럼 묶는다 */
+/**
+ * 날짜 옆 공휴일 표시: 같은 공휴일은 (국기)(국기)(국기) 이름 하나로 묶는다. 이름은 한국 공휴일이 있으면 한국 이름(예: 크리스마스).
+ * 마우스를 올리면 나라별로 한 줄씩: "싱가포르 공휴일: 성탄절 (Christmas Day)"
+ */
 function HolidayLabel({ holidays }: { holidays: Holiday[] }) {
-  const groups = new Map<string, string[]>();
-  holidays.forEach((holiday) => groups.set(holiday.name, [...(groups.get(holiday.name) ?? []), holiday.country]));
-  const full = [...groups].map(([name, codes]) => `${codes.map((code) => country_label[code]).join("·")} 공휴일: ${name}`).join("\n");
+  const groups = new Map<string, Holiday[]>();
+  holidays.forEach((holiday) => {
+    const key = same_holiday[holiday.english] ?? (holiday.english || holiday.name);
+    groups.set(key, [...(groups.get(key) ?? []), holiday]);
+  });
+  const full = holidays
+    .map((holiday) => `${country_label[holiday.country] ?? holiday.country} 공휴일: ${holiday.name}${holiday.original && holiday.original !== holiday.name ? ` (${holiday.original})` : ""}`)
+    .join("\n");
   return (
     <span className={styles.holiday_label} title={full}>
-      {[...groups].map(([name, codes]) => (
-        <span key={name} className={styles.holiday_item}>
-          {codes.map((code) => (
-            <CountryFlag key={code} code={code} />
+      {[...groups].map(([key, members]) => (
+        <span key={key} className={styles.holiday_item}>
+          {members.map((holiday) => (
+            <CountryFlag key={holiday.country} code={holiday.country} />
           ))}
-          {name}
+          {(members.find((holiday) => holiday.country === "KR") ?? members[0]).name}
         </span>
       ))}
       <span className={styles.sr_only}>{full}</span>

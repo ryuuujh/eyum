@@ -229,7 +229,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     });
   }
   const storage = product.storage?.value ? `제품 관리 보관 조건은 ‘${product.storage.value}’(${field_note(product.storage)})이고 참고값이에요. ` : "";
-  const hs = product.hs6 ? `참고값: 제품 관리 HS 6자리 ${product.hs6}(확인됨). CN 8자리 판단 근거로는 쓰지 않아요. ` : `참고값: 제품 관리 HS 6자리 ${hs6_state_label(product.hs)}. `;
+  const hs = product.hs6 ? `참고값: 제품 관리 HS 6자리 ${product.hs6}(확인됨). CN 8자리 판단 근거로는 쓰지 않아요. ` : `참고값: 제품 관리 HS 6자리 ${hs6_state_label(product.hs)}. HS 등록·확인 여부와 관계없이 CN 8자리와 대조 근거를 직접 입력할 수 있어요. `;
   for (const { unit, kind } of state.units) {
     const where = unit.key === "whole" ? "한 제품 안에" : `${unit.name} 안에`;
     questions.push({
@@ -279,7 +279,9 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
 
 export type CompDocument = { name: string; owner: string; reference?: string };
 // cn: 이 단위에 사용한 CN 코드·범위·대조 근거 한 줄(입력 전이면 미입력 표시)
-export type CompUnitResult = { name: string; status: Applicability; note: string; cn?: string };
+// check: "certificate_type"은 상온 보관 가능 + 제20조 CN 목록 해당 단위. 증명서 종류(공식/사적)는 자동으로 정하지 않고 판정 대기로 둔다.
+export type CompUnitResult = { name: string; status: Applicability; note: string; cn?: string; check?: "certificate_type" | "cn_first" };
+export const certificate_type_note = "증명서 유형 별도 확인";
 
 // 단위별 CN 확인: 범위 선택 + 유효한 CN 8자리 + 대조 근거가 모두 있어야 완료다.
 function cn_check(unit: Unit, answers: Answers, texts: Texts) {
@@ -324,10 +326,21 @@ function temp_check(unit: Unit, answers: Answers, texts: Texts):
   return { kind: "pending", note: "상온 보관 가능 여부 확인 필요",
     task: "보관 조건과 공정 자료로 제조 방식상 상온 운송·보관이 불가능한지 확인하세요. 제품 관리의 보관 조건은 참고값입니다." };
 }
+// needs: 이 판정에 실제로 부족한 입력(비어 있거나 형식이 틀린 선택 답·글자 입력 ID). 체크리스트 COMP 행의 ‘답이 필요한 질문’ 버튼이 이 입력으로 이동한다.
+// owner·timing: 체크리스트 행의 담당자·준비 시점. 판정에 맞춰 정한다(관할 당국 발급은 COMP 필수 단위가 있을 때만).
 export type CompFinding = {
   status: Applicability; title: string; reason: string; follow_ups: FollowUp[];
   composite: string[]; documents: CompDocument[]; units: CompUnitResult[]; scope_basis: string;
+  needs: string[]; owner: string; timing: string;
 };
+const issue_owner = "수출자·생산국 관할 당국·현지 수입자";
+export const comp_timing = {
+  issue: "선적 전 발급", certificate_type: "선적 전 증명서 유형 확인", cn: "선적 전 CN 코드·근거 확인", other: "선적 전 확인",
+} as const;
+// 남은 확인 사항의 담당자를 한 줄로(‘현지 수입자·통관 대리인’ + ‘현지 수입자·수출자’ → ‘현지 수입자·통관 대리인·수출자’)
+function owners_of(tasks: FollowUp[]) {
+  return [...new Set(tasks.flatMap((task) => task.owner.split("·")))].join("·") || "—";
+}
 
 function documents(product: ReviewProduct, targets: string[]): CompDocument[] {
   const made_in = product.made_in?.status === "confirmed" && product.made_in.usable && product.made_in.value
@@ -343,15 +356,22 @@ function documents(product: ReviewProduct, targets: string[]): CompDocument[] {
 export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts: Texts = {}): CompFinding {
   // 제품 관리 HS 6자리는 참고값으로만 쓴다. CN 판단 근거는 단위별 입력(코드·대조 근거)이다.
   const scope_basis = product.hs6 ? `HS 6자리 참고값 ${product.hs6}(제품 관리 확인됨)` : `HS 6자리 참고값 없음(제품 관리 ${hs6_state_label(product.hs)})`;
-  const none = { composite: [], documents: [], units: [], scope_basis };
+  const needs: string[] = [];
+  // 비어 있는 선택 답만 부족한 입력으로 본다(‘모름’처럼 답한 질문은 남은 확인 사항으로 안내한다).
+  const need_answer = (id: string) => { if (!answers[id] && !needs.includes(id)) needs.push(id); };
+  const need_text = (id: string) => { if (!needs.includes(id)) needs.push(id); };
+  const none = { composite: [], documents: [], units: [], scope_basis, needs, owner: "—", timing: "—" };
   if (!product.parts.length) {
     return { ...none, status: "판정 대기", title: "구성품 정보 필요", reason: "등록된 구성품이 없어 복합식품 여부를 판단할 수 없습니다.",
+      owner: "제품 담당자", timing: comp_timing.other,
       follow_ups: [{ owner: "제품 담당자", action: "제품 관리에 구성품과 원료 확인 상태를 등록하세요." }] };
   }
   const state = state_of(product, answers);
   const scope_note = "이 결과는 COMP 규칙 한 건에 대한 것이며, 다른 위생·검사 요건은 각 항목에서 따로 판단합니다.";
   const part_reasons: string[] = [];
   const part_tasks: FollowUp[] = [];
+  for (const part of state.animal_unknown) need_answer(part.question_id);
+  for (const part of state.processed_unknown) need_answer(fr_ids.processed(part));
   if (state.animal_unknown.length) {
     part_reasons.push(`${state.animal_unknown.map((part) => `${part.name}(동물성 원료 ${field_note(part.animal_field)})`).join(", ")}은(는) 동물성 원료 유무가 확인되지 않았습니다.`);
     part_tasks.push({ owner: "원료 공급처", action: `${state.animal_unknown.map((part) => part.name).join(", ")}에 동물성 원료가 있다면 가공 동물성 제품(유제품·난가공품·육가공품 등)인지도 원료 명세서로 확인하세요.` });
@@ -365,6 +385,7 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
   if (!state.processed_yes.length) {
     if (part_tasks.length) {
       return { ...none, status: "판정 대기", title: "가공 동물성 원료 사용 여부 확인 필요", follow_ups: part_tasks,
+        owner: owners_of(part_tasks), timing: comp_timing.other,
         reason: `${part_reasons.join(" ")} 가공 동물성 원료가 있으면 수입 시점의 포장 형태, 분류(주된 특성 변경), 상온 보관 가능 여부, 적용 품목 범위(CN), EU 최초 입국지·판매 목적도 확인해야 COMP 필요 여부가 정해집니다.` };
     }
     return { ...none, status: "해당 없음", title: "가공 동물성 원료 없음 · 이 규칙 범위 밖", follow_ups: [],
@@ -373,7 +394,12 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
 
   const tasks: FollowUp[] = [];
   const pending: string[] = [];
+  // 준비 시점에 쓸 대기 종류: CN 코드·근거, 그 밖의 확인(포장·식물성·분류·온도·입국지·원료)
+  const waits = new Set<"cn" | "other">();
+  if (part_tasks.length) waits.add("other");
   if (state.multi && !known(state.packaging)) {
+    need_answer(fr_ids.packaging);
+    waits.add("other");
     pending.push("포장 형태");
     tasks.push({ owner: "제조사·수출자", action: "제품 사양서·포장 도면에서 수입 시점의 구성품 포장 형태(한 제품으로 섞임/구성품별 별도 포장)를 확인하세요." });
   }
@@ -383,11 +409,15 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
   const outs: string[] = [];
   for (const { unit, kind } of state.units) {
     if (kind === "pending_plant") {
+      need_answer(fr_ids.plant(unit));
+      waits.add("other");
       units.push({ name: unit.name, status: "판정 대기", note: "식물성 원료 동반 여부 확인 필요" });
       tasks.push({ owner: "제조사", action: `${unit.name}의 원재료 표시에서 식물성 원료가 가공 동물성 원료와 함께 들어 있는지 확인하세요.` });
       continue;
     }
     if (kind === "pending_character") {
+      need_answer(fr_ids.character(unit));
+      waits.add("other");
       units.push({ name: unit.name, status: "판정 대기", note: "분류 근거 부족 · 식물성 원료가 주된 특성을 바꾸는지 확인 필요" });
       tasks.push({ owner: "제조사·현지 수입자", action: `${unit.name}의 제품 사양서·배합표·제조공정으로 식물성 원료가 가공 동물성 제품의 주된 특성을 바꾸는지 확인하세요. 의심되면 BCP에 제출할 제품 자료를 준비하세요(Q&A 1.16).` });
       continue;
@@ -401,6 +431,13 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
     const cn = cn_check(unit, answers, texts);
     const temp = temp_check(unit, answers, texts);
     const cn_line = cn.line;
+    // CN 확인에 부족한 입력: 범위 선택(비어 있을 때), 유효한 CN 8자리, 대조 근거
+    const need_cn = () => {
+      waits.add("cn");
+      need_answer(fr_ids.cn(unit));
+      if (!cn.code) need_text(fr_ids.cn_code(unit));
+      if (!cn.basis) need_text(fr_ids.cn_basis(unit));
+    };
     // CN 목록 밖이 유효한 코드·근거로 확인되면 온도와 관계없이 2022/2292 밖: 853/2004 제6조(4) 원료 요건만 남긴다(Q&A 1.12).
     if (cn.scope === "out") {
       outs.push("cn");
@@ -408,12 +445,18 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
       tasks.push({ owner: "현지 수입자", action: `${unit.name}은(는) CN ${format_cn(cn.code!)}로 제20조 목록 밖임을 확인했습니다(근거: ${cn.basis}). 포함된 가공 동물성 원료가 규정 (EC) 853/2004 제6조(4)의 요건을 충족하는지 확인하세요(Q&A 1.12).` });
       continue;
     }
+    // 상온 보관 가능 단위: 이 COMP(상온 보관 불가) 규칙은 아니지만 ‘준비할 증명서 없음’으로 보이지 않게 판정 대기로 둔다.
+    //   CN 목록 해당 → 증명서 유형 별도 확인(공식/사적 증명서를 자동 확정하지 않음) · CN 미확인 → 코드·대조 근거 확인 먼저
     if (temp.kind === "shelf") {
-      outs.push("shelf");
-      units.push({ name: unit.name, status: "해당 없음", note: `${temp.note} · 다른 복합식품 요건 확인`, cn: cn_line });
-      tasks.push({ owner: "현지 수입자·수출자", action: cn.scope === "in"
-        ? `${unit.name}은(는) 상온 보관 가능 복합식품이고 CN ${format_cn(cn.code!)}가 제20조 목록에 해당합니다. 육제품·초유 제품 포함 여부로 공식 증명서 또는 사적 증명서(이행규정 (EU) 2020/2235 부속서 V) 요건을 따로 확인하세요.`
-        : `${unit.name}은(는) 상온 보관 가능으로 답했습니다. CN 8자리와 대조 근거로 제20조 목록 해당 여부를 먼저 확인하세요. 목록에 해당하면 상온 복합식품 증명서 요건을, 목록 밖이면 가공 동물성 원료의 853/2004 제6조(4) 요건을 확인합니다.` });
+      if (cn.scope === "in") {
+        units.push({ name: unit.name, status: "판정 대기", check: "certificate_type", cn: cn_line,
+          note: `${temp.note} · 제20조 CN 목록 해당 · ${certificate_type_note}(공식 증명서 또는 사적 증명서)` });
+        tasks.push({ owner: "현지 수입자·수출자", action: `${unit.name}은(는) 상온 보관 가능 복합식품이고 CN ${format_cn(cn.code!)}가 제20조 목록에 해당합니다. 육제품·초유 제품 포함 여부로 공식 증명서 또는 사적 증명서(이행규정 (EU) 2020/2235 부속서 V) 요건을 따로 확인하세요.` });
+      } else {
+        need_cn();
+        units.push({ name: unit.name, status: "판정 대기", check: "cn_first", cn: cn_line, note: `${temp.note} · ${cn.problem}` });
+        tasks.push({ owner: "현지 수입자·통관 대리인", action: `${unit.name}은(는) 상온 보관 가능으로 답했습니다. CN 8자리와 대조 근거로 제20조 목록 해당 여부를 먼저 확인하세요. 목록에 해당하면 상온 복합식품 증명서 요건을, 목록 밖이면 가공 동물성 원료의 853/2004 제6조(4) 요건을 확인합니다.` });
+      }
       continue;
     }
     if (entry === "no") {
@@ -423,14 +466,23 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
     }
     const missing: string[] = [];
     if (temp.kind === "pending") {
+      // 온도 선택이 비었거나, 품질 목적 관리인데 최저온도가 비었거나 형식이 틀리면 그 입력이 부족하다(영하로 입력한 경우는 판단 문제라 입력 부족이 아니다).
+      waits.add("other");
+      need_answer(fr_ids.temp(unit));
+      if (answers[fr_ids.temp(unit)] === "managed" && parse_min_temp(texts[fr_ids.min_temp(unit)]?.trim() ?? "") === null) need_text(fr_ids.min_temp(unit));
       missing.push(temp.note);
       tasks.push({ owner: "제조사·포워더", action: `${unit.name}: ${temp.task}` });
     }
     if (!cn.complete) {
+      need_cn();
       missing.push(cn.problem!);
       tasks.push({ owner: "현지 수입자·통관 대리인", action: `${unit.name}의 CN 8자리를 확정해 위임규정 (EU) 2022/2292 제20조 CN 목록과 대조하고, 확인한 코드와 대조 근거를 입력하세요. 제품 관리 HS 6자리는 참고값입니다(${scope_basis}).` });
     }
-    if (!known(entry)) missing.push("EU 최초 입국지·판매 목적 확인 필요");
+    if (!known(entry)) {
+      waits.add("other");
+      need_answer(fr_ids.entry);
+      missing.push("EU 최초 입국지·판매 목적 확인 필요");
+    }
     if (missing.length) {
       units.push({ name: unit.name, status: "판정 대기", note: missing.join(" · "), cn: cn_line });
       continue;
@@ -445,11 +497,22 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
   }
   tasks.push(...part_tasks);
   const unit_pending = units.some((unit) => unit.status === "판정 대기");
+  const cert_units = units.filter((unit) => unit.check === "certificate_type").map((unit) => unit.name);
+  const cert_reason = cert_units.length
+    ? ` ${cert_units.join(", ")}은(는) 상온 보관 가능 복합식품이고 제20조 CN 목록에 해당해 이 COMP 규칙 대신 상온 복합식품의 증명서 유형(공식 증명서 또는 사적 증명서, 이행규정 (EU) 2020/2235 부속서 V)을 별도로 확인해야 합니다. 이 화면은 증명서 종류를 확정하지 않습니다.` : "";
+
+  // 준비 시점: 발급(COMP 필수 단위가 있을 때만) → 증명서 유형 확인 → CN 코드·근거 → 그 밖의 확인 순으로 이어 쓴다.
+  const timing = [
+    required.length ? comp_timing.issue : null,
+    cert_units.length ? comp_timing.certificate_type : null,
+    waits.has("cn") ? comp_timing.cn : null,
+    waits.has("other") ? comp_timing.other : null,
+  ].filter(Boolean).join(" · ");
 
   if (required.length) {
-    return {
-      status: "필수", title: "EU 공식 증명서(COMP) 준비", composite: required, documents: documents(product, required), units, scope_basis,
-      reason: `${required.join(", ")}은(는) 가공 동물성 원료와 식물성 원료가 함께 들어 주된 특성이 바뀐 복합식품이고, 제조 방식상 상온 보관이 불가능하며, 입력한 CN 코드와 대조 근거로 제20조 CN 목록에 해당함을 확인했고(${units.filter((unit) => unit.status === "필수").map((unit) => `${unit.name}: ${unit.cn}`).join("; ")}, ${scope_basis}), 프랑스로 EU에 처음 들어와 판매한다고 확인했습니다. EU 요건표와 Q&A 4.7은 이런 복합식품에 생산국 관할 당국이 서명한 공식 증명서(COMP)를 요구합니다. 준비 자료 확인은 발급이 아닙니다. 발급 여부는 생산국 관할 당국의 증명서로만 확인합니다.${units.length > required.length ? " 다른 판정 단위의 결과는 아래 단위별 판정을 보세요." : ""}${part_reasons.length ? ` ${part_reasons.join(" ")}` : ""}`,
+    return { needs, timing, owner: owners_of([{ owner: issue_owner, action: "" }, ...tasks]),
+      status: "필수", title: cert_units.length ? `EU 공식 증명서(COMP) 준비 · ${cert_units.join(", ")} ${certificate_type_note}` : "EU 공식 증명서(COMP) 준비", composite: required, documents: documents(product, required), units, scope_basis,
+      reason: `${required.join(", ")}은(는) 가공 동물성 원료와 식물성 원료가 함께 들어 주된 특성이 바뀐 복합식품이고, 제조 방식상 상온 보관이 불가능하며, 입력한 CN 코드와 대조 근거로 제20조 CN 목록에 해당함을 확인했고(${units.filter((unit) => unit.status === "필수").map((unit) => `${unit.name}: ${unit.cn}`).join("; ")}, ${scope_basis}), 프랑스로 EU에 처음 들어와 판매한다고 확인했습니다. EU 요건표와 Q&A 4.7은 이런 복합식품에 생산국 관할 당국이 서명한 공식 증명서(COMP)를 요구합니다. 준비 자료 확인은 발급이 아닙니다. 발급 여부는 생산국 관할 당국의 증명서로만 확인합니다.${units.length > required.length ? " 다른 판정 단위의 결과는 아래 단위별 판정을 보세요." : ""}${part_reasons.length ? ` ${part_reasons.join(" ")}` : ""}${cert_reason}`,
       follow_ups: [
         { owner: "수출자", action: `${required.join(", ")}에 대해 생산국 관할 당국에 EU 공식 증명서(COMP) 발급을 신청하고, 가공 동물성 원료의 EU 승인 시설·허용 국가 자료를 준비하세요.` },
         { owner: "현지 수입자", action: "프랑스 EU 국경검사소(BCP) 검사 절차를 확인하세요." },
@@ -458,14 +521,18 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
     };
   }
   if (pending.length || unit_pending || part_tasks.length) {
-    const missing = [...pending, ...units.filter((unit) => unit.status === "판정 대기").map((unit) => `${unit.name}: ${unit.note}`)];
-    return { ...none, units, status: "판정 대기",
-      title: pending.length ? `${pending.join("·")} 확인 필요` : units.find((unit) => unit.status === "판정 대기")?.note ?? "구성품 확인 필요",
-      reason: `${[...part_reasons, ...missing.map((item) => `${item}.`)].join(" ")} 확인되면 COMP 필요 여부가 정해집니다.`, follow_ups: tasks };
+    const missing = [...pending, ...units.filter((unit) => unit.status === "판정 대기" && unit.check !== "certificate_type").map((unit) => `${unit.name}: ${unit.note}`)];
+    const only_cert = !missing.length && !part_reasons.length;
+    // 관할 당국 발급 지시가 없으므로 담당자에 관할 당국을 넣지 않는다(남은 확인 사항의 담당자만).
+    return { ...none, units, status: "판정 대기", owner: owners_of(tasks), timing,
+      title: pending.length ? `${pending.join("·")} 확인 필요`
+        : only_cert ? `상온 보관 가능 · 제20조 CN 목록 해당 · ${certificate_type_note}`
+        : units.find((unit) => unit.status === "판정 대기")?.note ?? "구성품 확인 필요",
+      reason: only_cert ? cert_reason.trim()
+        : `${[...part_reasons, ...missing.map((item) => `${item}.`)].join(" ")} 확인되면 COMP 필요 여부가 정해집니다.${cert_reason}`, follow_ups: tasks };
   }
   const kinds = new Set(outs);
-  const title = kinds.size === 1 && kinds.has("shelf") ? "상온 보관 가능 · 다른 복합식품 요건 확인"
-    : kinds.size === 1 && kinds.has("cn") ? "CN 목록 밖 · 가공 동물성 원료 요건(853/2004 제6조(4)) 확인"
+  const title = kinds.size === 1 && kinds.has("cn") ? "CN 목록 밖 · 가공 동물성 원료 요건(853/2004 제6조(4)) 확인"
     : kinds.size === 1 && kinds.has("animal") ? "복합식품 아님 · 동물성 제품 요건 별도 확인"
     : kinds.size === 1 && kinds.has("entry") ? "프랑스 최초 입국·EU 판매 조건 아님 · 다른 요건 확인"
     : "이 규칙 범위 밖 · 단위별 별도 요건 확인";

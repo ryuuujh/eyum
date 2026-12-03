@@ -27,6 +27,23 @@
 .uf th { background: var(--color_background); text-align: right; font-weight: 500; color: #3b4250; white-space: nowrap; width: 200px; }
 .uf th i { color: #c62f2f; font-style: normal; margin-right: 2px; }
 .spec th { text-align: center; width: auto; }
+
+/* 칸 안내: 유니패스처럼 한 줄에 [칸 이름 | 값] 두 쌍. full은 한 줄 전체 */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 2px solid #9aa1ad; margin: 4px 0 0; font-size: 13px; }
+.field { display: grid; grid-template-columns: 135px minmax(0, 1fr); border-bottom: 1px solid var(--color_border); min-width: 0; }
+.full { grid-column: 1 / -1; }
+/* 줄마다 칸 수가 다른 구역: 첫 줄만 위 굵은 선 */
+.rows { border-top: 2px solid #9aa1ad; margin-top: 4px; }
+.rows > .grid { border-top: 0; margin-top: 0; }
+.grid_n { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+.multi { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-start; }
+.field dt { display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 7px 10px; background: var(--color_background); color: #3b4250; font-weight: 500; text-align: right; }
+.field dt i { color: #c62f2f; font-style: normal; }
+.field dd { margin: 0; padding: 7px 10px; background: #fff; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .grid, .grid_n { grid-template-columns: minmax(0, 1fr); }
+  .field { grid-template-columns: 110px minmax(0, 1fr); }
+}
 .c { text-align: center; }
 .r { text-align: right; }
 .hint { cursor: help; border-bottom: 1px dotted #9aa1ad; }

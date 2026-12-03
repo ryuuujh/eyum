@@ -1,5 +1,5 @@
 import type { SharedField, SharedProduct } from "@/features/products/share";
-import { read_hs6 } from "./hs6";
+import { hs_country_notice, hs_missing_notice, read_hs6, type HsNoticeCountry } from "./hs6";
 
 // 규제 탭 3단계 화면(HS 코드 → 제품 특성 → 체크리스트)에 쓰는 제품 읽기와 시연용 판단.
 // 초안(stash ‘식품 규제 탭 3단계 초안 보관’)에서 가져왔고, HS 판단은 2단계에서 검증한 read_hs6를 사용한다.
@@ -158,13 +158,31 @@ export function product_questions(product: ReviewProduct): Question[] {
   return questions;
 }
 
-export function classification(product: ReviewProduct, steam?: Answer): {
+// 제품 관리 HS 6자리의 세 상태. ① HS 단계 화면, 제품 탭, ③ 체크리스트의 현지 품목코드가 모두 이 값을 쓴다.
+//   missing: 값 없음 · needs_check: 값은 있으나 확인 전 · confirmed: 확인된 6자리(후보 조회 대상)
+export type HsStage = "missing" | "needs_check" | "confirmed";
+export function hs_stage(product: Pick<ReviewProduct, "hs" | "hs6">): HsStage {
+  return product.hs6 ? "confirmed" : product.hs.kind === "registered" ? "needs_check" : "missing";
+}
+
+// country를 주면 HS 미등록 이유에 국가별 안내를 붙인다(싱가포르 후보 조회 조건 / 프랑스 CN 직접 입력). 판정은 국가와 무관하다.
+export function classification(product: ReviewProduct, steam?: Answer, country?: HsNoticeCountry): {
   title: string; reason: string; follow_up?: FollowUp;
 } {
-  if (!product.hs6) {
+  const { hs } = product;
+  if (hs_stage(product) === "needs_check" && hs.kind === "registered") {
     return {
-      title: "HS 미등록 · 조회 대기",
-      reason: "확인된 HS 6자리가 있어야 현지 품목코드 후보를 조회할 수 있습니다. 기본 선적서류와 원료 검토는 계속할 수 있습니다.",
+      title: `HS ${hs.value} 등록 · 확인 필요`,
+      // 국가 공통 문구. 프랑스에는 자동 후보 조회가 없으므로 조회를 예고하지 않는다.
+      reason: `제품 관리에 HS ${hs.value}가 등록돼 있지만 아직 확인된 코드가 아니어서(${hs.status_label}) 이 코드로 세부 품목 분류를 검토하지 않았습니다. 기본 선적서류와 원료 검토는 계속할 수 있습니다.`,
+      follow_up: { owner: "수출 담당자", action: `제품 관리에서 등록된 HS 6자리(${hs.value})를 확인한 뒤, 수출국의 세부 품목 분류를 검토하세요.` },
+    };
+  }
+  if (hs_stage(product) === "missing") {
+    return {
+      // ‘조회 대기’는 싱가포르 HS 카드에만 쓴다. 공통 문구 뒤에 국가별 안내를 붙인다.
+      title: "HS 6자리 미등록",
+      reason: country ? `${hs_missing_notice} ${hs_country_notice[country]}` : hs_missing_notice,
       follow_up: { owner: "수출 담당자", action: "제품 자료나 과거 신고 이력에서 HS 6자리를 확인하세요." },
     };
   }

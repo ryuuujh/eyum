@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { animal_finding, classification, product_questions, read_product } from '../src/features/regulations/screening.ts';
+import { animal_finding, classification, hs_stage, product_questions, read_product } from '../src/features/regulations/screening.ts';
 import { build_checklist } from '../src/features/regulations/checklist.ts';
 
 type Animal = { name: string; value: string | null; status?: string; usable?: boolean };
@@ -17,11 +17,11 @@ function fixture(animals: Animal[], hs: Record<string, unknown> = {}, code = 'de
   return read_product({ code, name_ko: '가상 검토 제품', components, fields });
 }
 
-test('테스트 떡볶이처럼 HS가 비어 있으면 미등록 · 조회 대기', () => {
+test('테스트 떡볶이처럼 HS가 비어 있으면 HS 6자리 미등록', () => {
   const product = fixture([{ name: '조랭이떡', value: '없음' }]);
   assert.equal(product.hs6, null);
   assert.equal(product.hs.kind, 'not_registered');
-  assert.equal(classification(product).title, 'HS 미등록 · 조회 대기');
+  assert.equal(classification(product).title, 'HS 6자리 미등록');
   assert.equal(product.process_example, false);
 });
 
@@ -80,4 +80,50 @@ test('체크리스트는 데모 순서(추가 확인 → 기본 선적서류 →
   const fr_ids = fr.flatMap((group) => group.rows.map((row) => row.id));
   assert.ok(['delta', 'ens', 'eori', 'rita'].every((id) => fr_ids.includes(id)));
   assert.ok(!fr_ids.includes('ccp'));
+});
+
+// PR #21 재검토: HS 값은 있으나 확인 전인 제품이 체크리스트에서 ‘미등록’으로 나오던 문제
+test('HS 세 상태: ① 값 없음 → HS 6자리 미등록, ② 확인 전 → 등록값·확인 필요, ③ 확인됨 → 기존 후보 조회', () => {
+  const make = (hs: { value: string | null; status: string }) => read_product({ code: 'hs-state-test', name_ko: '시험용 HS 상태 제품',
+    components: [{ name: '쌀떡', amount: 1, unit: 'g', quantity: 1 }],
+    fields: [{ key: 'export.hs6', value: hs.value, raw: hs.value, status: hs.status, status_label: hs.status === 'confirmed' ? '확인됨' : hs.status === 'needs_check' ? '확인 필요' : '미확인',
+      usable: hs.status === 'confirmed', wait_label: null } as any] });
+  const missing = make({ value: null, status: 'missing' });
+  const pending = make({ value: '190190', status: 'needs_check' });
+  const done = make({ value: '190190', status: 'confirmed' });
+  assert.deepEqual([hs_stage(missing), hs_stage(pending), hs_stage(done)], ['missing', 'needs_check', 'confirmed']);
+  assert.equal(pending.hs6, null); // 후보 조회 키 없음 → 싱가포르 후보 요청 0건
+  const a = classification(missing), b = classification(pending), c = classification(done);
+  assert.equal(a.title, 'HS 6자리 미등록');
+  assert.match(a.follow_up!.action, /HS 6자리를 확인/);
+  assert.equal(b.title, 'HS 190190 등록 · 확인 필요');
+  assert.match(b.reason, /HS 190190가 등록돼 있지만 아직 확인된 코드가 아니어서\(확인 필요\)/);
+  assert.doesNotMatch(`${b.title} ${b.reason} ${b.follow_up!.action}`, /미등록|등록되지/);
+  assert.equal(b.follow_up!.action, '제품 관리에서 등록된 HS 6자리(190190)를 확인한 뒤, 수출국의 세부 품목 분류를 검토하세요.');
+  // 국가 공통 문구: 자동 후보 조회를 예고하지 않는다(프랑스에는 자동 조회가 없음)
+  assert.doesNotMatch(`${b.reason} ${b.follow_up!.action}`, /후보를 조회|조회합니다|조회할 수 있/);
+  assert.equal(c.title, '현지 세부 분류 확인 필요');
+  assert.match(c.reason, /HS 190190/);
+});
+
+// HS 미등록 안내 정리: 같은 HS 없는 제품을 두 나라에서 비교. 판정·조회 키는 같고 안내만 국가별로 다르다.
+test('HS 미등록 안내: 공통 문구 + 싱가포르 후보 조회 조건 / 프랑스 CN 직접 입력, 조회 대기는 싱가포르 카드에만', async () => {
+  const { hs_missing_notice, hs_country_notice } = await import('../src/features/regulations/hs6.ts');
+  const { sg_hs_view } = await import('../src/features/regulations/sg_hs_view.ts');
+  const product = fixture([{ name: '조랭이떡', value: '없음' }]);
+  assert.equal(product.hs6, null); // 후보 조회 키 없음 → 두 나라 모두 싱가포르 후보 요청 0건
+  assert.equal(hs_missing_notice, '제품 관리에 등록된 HS 6자리가 없습니다. 기본 서류와 원료 검토는 계속할 수 있어요.');
+  const sg = classification(product, undefined, 'sg'), fr = classification(product, undefined, 'fr');
+  assert.equal(sg.title, 'HS 6자리 미등록');
+  assert.equal(fr.title, 'HS 6자리 미등록');
+  assert.equal(sg.reason, `${hs_missing_notice} 확인된 HS 6자리가 있어야 싱가포르 8자리 후보를 조회할 수 있어요.`);
+  assert.equal(fr.reason, `${hs_missing_notice} 필요한 경우 제품 특성 단계에서 CN 8자리와 대조 근거를 직접 입력할 수 있어요.`);
+  assert.deepEqual(sg.follow_up, fr.follow_up); // 할 일·판정은 국가와 무관
+  for (const text of [fr.title, fr.reason, fr.follow_up!.action]) {
+    // 프랑스: 자동 조회를 예고하거나 HS 등록을 CN 검토의 선행 조건처럼 말하지 않는다
+    assert.doesNotMatch(text, /조회|싱가포르|HS 6자리가 있어야|확인되면|확인·저장하면/, text);
+  }
+  for (const text of [sg.title, fr.title, sg.reason, fr.reason]) assert.doesNotMatch(text, /조회 대기/);
+  // 싱가포르 HS 카드는 ‘조회 대기’와 후보 조회 조건을 유지한다
+  assert.deepEqual(sg_hs_view(null, 'loading'), { kind: 'waiting', title: '조회 대기', note: hs_country_notice.sg });
 });

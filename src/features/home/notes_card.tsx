@@ -10,7 +10,21 @@ import { HomeDialog } from "./home_dialog";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
-const common = "__common__";
+/** 메모 줄 동작 아이콘 (해결 완료·되돌리기·수정·삭제). 글자 대신 아이콘, 이름은 마우스를 올리면 보임 */
+const icon_paths = {
+  resolve: "M5 12.5l4.5 4.5L19 7.5",
+  reopen: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5",
+  edit: "M4 20h4L18.5 9.5l-4-4L4 16v4zM13.5 6.5l4 4",
+  remove: "M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5",
+};
+function NoteIcon({ name }: { name: keyof typeof icon_paths }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={icon_paths[name]} />
+    </svg>
+  );
+}
+
 const mmdd = (iso: string) => (iso ? date_key_in_zone(new Date(iso), hq_timezone).slice(5).replace("-", "/") : "");
 
 function NoteFormDialog({
@@ -105,7 +119,7 @@ export function NotesCard({ default_country, author }: { default_country: string
   // 카드: 필터 없이 미해결 메모만 최신순. 전체 보기 창: 국가·업무 필터와 해결된 메모 보기 적용
   const card_list = notes.value.filter((note) => note.status === "open").sort(by_order);
   const full_list = notes.value
-    .filter((note) => !filter_country || (filter_country === common ? !note.country_code : note.country_code === filter_country))
+    .filter((note) => !filter_country || note.country_code === filter_country)
     .filter((note) => !filter_category || note.work_category === filter_category)
     .filter((note) => show_resolved || note.status === "open")
     .sort(by_order);
@@ -124,7 +138,7 @@ export function NotesCard({ default_country, author }: { default_country: string
 
   const filters = (
     <div className={styles.filter_row}>
-      <CountrySelect aria_label="메모 국가 필터" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="모든 국가" extra_options={[{ value: common, label: "공통" }]} />
+      <CountrySelect aria_label="메모 국가 필터" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="전체" />
       <select aria-label="메모 업무 필터" className={styles.select_small} value={filter_category} onChange={(e) => set_filter_category(e.target.value as NoteCategory | "")}>
         <option value="">모든 업무</option>
         {note_category_keys.map((key) => (
@@ -155,11 +169,11 @@ export function NotesCard({ default_country, author }: { default_country: string
           {(full ? full_list : card_list).map((note) => {
             const resolved = note.status === "resolved";
             return (
-              <li key={note.id} className={styles.note_item} data-resolved={resolved || undefined}>
+              <li key={note.id} className={styles.note_item} data-resolved={resolved || undefined} data-confirming={confirm_id === note.id || undefined}>
                 <div className={styles.note_meta}>
                   <span className={styles.source_chip}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
                   <span className={styles.category_chip}>{note_categories[note.work_category]}</span>
-                  <span className={styles.row_time} title={note.created_at ? format_date_time_ko(note.created_at) : undefined}>
+                  <span className={styles.row_time} title={[note.created_at ? format_date_time_ko(note.created_at) : "", note.created_by].filter(Boolean).join(" · ") || undefined}>
                     {mmdd(note.created_at)}
                     {note.created_by && ` · ${note.created_by}`}
                   </span>
@@ -170,18 +184,22 @@ export function NotesCard({ default_country, author }: { default_country: string
                   )}
                   <span className={styles.note_actions}>
                     {confirm_id === note.id ? (
-                      <>
-                        <span>삭제할까요?</span>
-                        <button type="button" className={styles.link_danger} onClick={() => run(() => delete_note(note.id))}>삭제</button>
-                        <button type="button" className={styles.link_button} onClick={() => set_confirm_id(null)}>취소</button>
-                      </>
+                      // 질문 글자 없이 버튼 두 개만 (좁은 메모 칸에서 날짜 글자와 겹치지 않게). 화면 낭독기에는 묶음 이름으로 알린다
+                      <span className={styles.note_confirm} role="group" aria-label="이 메모를 삭제할까요?">
+                        <button type="button" className={styles.note_confirm_delete} onClick={() => run(() => delete_note(note.id))}>삭제</button>
+                        <button type="button" className={styles.note_confirm_cancel} onClick={() => set_confirm_id(null)}>취소</button>
+                      </span>
                     ) : (
                       <>
-                        <button type="button" className={styles.link_button} onClick={() => run(() => set_note_resolved(note.id, !resolved, author))}>
-                          {resolved ? "미해결로 되돌리기" : "해결 완료"}
+                        <button type="button" className={styles.note_icon} data-tone="resolve" onClick={() => run(() => set_note_resolved(note.id, !resolved, author))} aria-label={resolved ? "미해결로 되돌리기" : "해결 완료"} title={resolved ? "미해결로 되돌리기" : "해결 완료"}>
+                          <NoteIcon name={resolved ? "reopen" : "resolve"} />
                         </button>
-                        <button type="button" className={styles.link_button} onClick={() => set_form({ note })}>수정</button>
-                        <button type="button" className={styles.link_button} onClick={() => set_confirm_id(note.id)}>삭제</button>
+                        <button type="button" className={styles.note_icon} onClick={() => set_form({ note })} aria-label="수정" title="수정">
+                          <NoteIcon name="edit" />
+                        </button>
+                        <button type="button" className={styles.note_icon} data-tone="danger" onClick={() => set_confirm_id(note.id)} aria-label="삭제" title="삭제">
+                          <NoteIcon name="remove" />
+                        </button>
                       </>
                     )}
                   </span>

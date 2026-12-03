@@ -7,6 +7,8 @@ import type { StoredEvent } from "./home_store";
 import { d_day_label, format_range, type UpcomingItem } from "./home_time";
 
 function badge_of({ event, status, days_until_start, days_until_end }: UpcomingItem<StoredEvent>) {
+  // 오늘 이미 끝난 시간 일정 (오늘 밤까지 남김)
+  if (status === "ended") return { text: "종료", tone: "ended" };
   // 서류 제출기한은 마감일(종료일) 기준 D-day
   if (event.event_type === "doc_deadline") return { text: d_day_label(days_until_end), tone: days_until_end <= 3 ? "urgent" : "deadline" };
   if (status === "ongoing") return { text: "진행 중", tone: "ongoing" };
@@ -48,7 +50,7 @@ export function UpcomingCard({
             const event = item.event;
             return (
               <li key={event.id}>
-                <button type="button" className={styles.upcoming_row} onClick={() => on_open(event)}>
+                <button type="button" className={styles.upcoming_row} data-ended={item.status === "ended" || undefined} onClick={() => on_open(event)}>
                   <span className={styles.d_badge} data-tone={badge.tone}>{badge.text}</span>
                   <span className={styles.row_text}>
                     <span className={styles.list_title}>{event.title}</span>
