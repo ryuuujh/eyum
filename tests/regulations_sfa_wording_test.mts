@@ -263,6 +263,8 @@ const positives = [
 ];
 const rejected = [
   negative,
+  '{구성품}에 고기나 동물성 기름이 조금이라도 들어가지 않나요?',
+  '{구성품}에 고기나 동물성 기름이 조금이라도 없나요?',
   '{구성품}에 육류나 동물성 유지가 없나요?',
   '{구성품}에 육류나 동물성 유지가 안 들어가나요?',
   '{구성품}에 육류나 동물성 유지가 들어가지는 않나요?',
@@ -328,6 +330,22 @@ function run_view(wording: string, steps: Step[]) {
     rows: rows.map((row) => ({ id: row.id, status: row.status, documents: row.documents ?? null, follow_ups: row.follow_ups ?? [] })),
   } };
 }
+
+test('시연 문구의 ‘조금이라도’는 구성품의 포함 여부만 묻고 완제품 소량 판정은 답을 기다린다', async () => {
+  const wording = '{구성품}에 고기나 동물성 기름이 조금이라도 들어가나요?';
+  const reply = await resolve_wording({ key: 'k', model: 'm' }, async () => wording);
+  assert.deepEqual(reply, { status: 'ok', wording });
+
+  const steps: Step[] = [['sg_meat_fat_1', '육류 또는 동물성 유지가 들어가요']];
+  const { views, result } = run_view(wording, steps);
+  assert.equal(views[0].title, '육수 분말에 고기나 동물성 기름이 조금이라도 들어가나요?');
+  assert.equal(views[0].notice, 'ai');
+  assert.deepEqual(result, run_view(negative, steps).result);
+  assert.deepEqual(result.small_shown, [false, true]);
+  assert.equal(result.answers.sg_small_amount, undefined);
+  assert.equal(result.sfa.status, '판정 대기');
+  assert.equal(result.sfa.documents.length, 0);
+});
 
 for (const item of cases) {
   test(`리뷰 회귀: 정상 AI 문구와 부정형 거부(기본 질문)에서 같은 답 → 같은 결과: ${item.name}`, () => {
