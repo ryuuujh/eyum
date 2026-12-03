@@ -164,8 +164,9 @@ export function CoaArchive({
                     </button>
                   </span>
                   <span role="cell" className={styles.tb_name} title={`${original.file_name} (${format_bytes(original.size)})${original.lot ? ` · LOT ${original.lot}` : ""}`}>
+                    {/* 이름이 길면 이름만 … 로 줄이고 '작업 중'은 늘 보이게 */}
                     <strong>
-                      {original.title}
+                      <span className={styles.tb_title_text}>{original.title}</span>
                       {original.id === current_id && <em className={styles.tb_current}>작업 중</em>}
                     </strong>
                     {original.note && (

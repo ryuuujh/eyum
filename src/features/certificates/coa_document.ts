@@ -84,6 +84,32 @@ export function has_any_target(blocks: DocBlock[]) {
 // 2026-11-12 같은 날짜의 '-'는 앞에 숫자가 있어 빼기로 보지 않는다.
 const number_re = /(?:(?<![\p{L}\p{N}])[-−])?\d+(?:[.,]\d+)*/gu;
 const comparator_re = /≤|≥|<=|>=|≦|≧|<|>|±|＜|＞/g;
+
+// 낱말로 쓴 비교 표현도 부등호와 같게 본다 (0.2 이하 = ≤ 0.2 = not more than 0.2 = 0.2 or less = au plus 0.2)
+// prefix: 숫자 앞에 오는 말(바로 뒤에 숫자가 있어야 함) / postfix: 숫자(·단위) 뒤에 오는 말(바로 앞에 숫자가 있어야 함)
+// 숫자와 붙어 있을 때만 세므로 '이상 없음'(이상 = 문제), 'over the weekend' 같은 낱말은 비교 기호로 보지 않는다
+const comparator_words: { value: string; prefix: string[]; postfix: string[] }[] = [
+  {
+    value: "≤",
+    prefix: ["less than or equal to", "not more than", "no more than", "not exceeding", "not to exceed", "at most", "up to", "maximum", "max\.?", "inf[ée]rieure? ou [ée]gale? [àa]", "au plus", "au maximum", "kh[ôo]ng v[ưu][ợo]t qu[áa]", "kh[ôo]ng qu[áa]", "t[ốo]i [đd]a"],
+    postfix: ["or less", "or lower", "or below", "이하", "maximum", "max\.?"],
+  },
+  {
+    value: "≥",
+    prefix: ["greater than or equal to", "more than or equal to", "not less than", "no less than", "at least", "minimum", "min\.?", "sup[ée]rieure? ou [ée]gale? [àa]", "au moins", "au minimum", "kh[ôo]ng [íi]t h[ơo]n", "kh[ôo]ng d[ưu][ớo]i", "t[ốo]i thi[ểe]u"],
+    postfix: ["or more", "or higher", "or above", "or greater", "이상", "minimum", "min\.?"],
+  },
+  { value: "<", prefix: ["less than", "lower than", "below", "under", "inf[ée]rieure? [àa]", "moins de", "nh[ỏo] h[ơo]n", "d[ưu][ớo]i"], postfix: ["미만"] },
+  { value: ">", prefix: ["more than", "greater than", "higher than", "above", "over", "exceeding", "sup[ée]rieure? [àa]", "plus de", "l[ớo]n h[ơo]n", "v[ưu][ợo]t qu[áa]", "tr[êe]n"], postfix: ["초과"] },
+];
+const comparator_phrases = (side: "prefix" | "postfix") =>
+  comparator_words
+    .flatMap((group) => group[side].map((pattern) => ({ pattern, value: group.value, re: new RegExp(`^(?:${pattern})$`, "iu") })))
+    .sort((a, b) => b.pattern.length - a.pattern.length);
+const prefix_phrases = comparator_phrases("prefix");
+const postfix_phrases = comparator_phrases("postfix");
+const prefix_word_re = new RegExp(`(?<![\\p{L}\\p{N}])(${prefix_phrases.map((phrase) => phrase.pattern).join("|")})(?!\\p{L})(?=\\s*[-−]?\\d)`, "giu");
+const postfix_word_re = new RegExp(`(?<!\\p{L})(${postfix_phrases.map((phrase) => phrase.pattern).join("|")})(?!\\p{L})`, "giu");
 const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 단위는 홀로 쓰인 것만 (앞뒤에 다른 글자가 붙으면 낱말의 일부: écologique의 log, mppm 등은 단위가 아님)
 // 복합 단위(mg/kg 등)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
@@ -147,6 +173,26 @@ const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) &&
 
 type Token = { kind: TokenKind; value: string; index: number };
 
+/**
+ * 판정을 세지 않을 긴 문장 구간 [시작, 끝). 줄·표 칸(탭, " | ")·'항목: 값'으로 나눈 조각 중
+ * 글자가 60자를 넘거나 낱말이 9개 이상인 조각 (한국어는 글자가 적어도 긴 문장일 수 있어 낱말 수도 본다)
+ */
+const prose_limit = 60;
+const prose_words = 9;
+function prose_ranges(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  const part_re = /[^\n\t|]+?(?=\n|\t|\s\|\s|:\s|$)/g;
+  for (let m = part_re.exec(text); m; m = part_re.exec(text)) {
+    if (!m[0]) {
+      part_re.lastIndex += 1;
+      continue;
+    }
+    const part = m[0].trim();
+    if (part.length > prose_limit || part.split(/\s+/).length >= prose_words) out.push([m.index, m.index + m[0].length]);
+  }
+  return out;
+}
+
 /** 글에서 지켜야 할 값을 읽는 순서대로 뽑는다. 날짜·코드·단위로 쓴 부분은 지워 두고 숫자를 뽑아, 같은 값이 두 번 잡히지 않게 한다 */
 function ordered_tokens(text: string): Token[] {
   let masked = text.replaceAll(unclear_mark, " ".repeat(unclear_mark.length));
@@ -164,14 +210,32 @@ function ordered_tokens(text: string): Token[] {
     }
   };
   for (const pattern of date_patterns) take("date", pattern.re, pattern.value);
-  // 판정 낱말 (Negative·음성·Not detected·적합 등)
-  for (const item of qualitative) take(item.value === "검출한계" ? "detection" : "result", new RegExp(item.re.source, item.re.flags), () => (item.value === "검출한계" ? "LOD" : item.value));
+  // 판정 낱말 (Negative·음성·Not detected·적합 등) — 판정은 표 칸이나 '결과: 음성'처럼 짧은 값으로 쓴다.
+  // 긴 문장 속 낱말(안내문의 '적합성', 'voice'의 음성 등)은 판정이 아니므로 세지 않는다 (원문·번역 양쪽 같은 규칙)
+  const long_parts = prose_ranges(masked);
+  const in_prose = (index: number) => long_parts.some(([start, end]) => index >= start && index < end);
+  for (const item of qualitative) take(item.value === "검출한계" ? "detection" : "result", new RegExp(item.re.source, item.re.flags), (m) => (in_prose(m.index) ? null : item.value === "검출한계" ? "LOD" : item.value));
   // 단위만 따로 쓴 칸 (시험명 | 단위 | 결과 표의 g·mg·mg/kg·%·/25 g)
   take("unit", new RegExp(unit_cell_re.source, unit_cell_re.flags), (m) => m[1].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   take("unit", new RegExp(unit_re.source, unit_re.flags), (m) => m[0].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
   take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) ? m[0] : null));
   take("comparator", new RegExp(comparator_re.source, comparator_re.flags), (m) => normalize_comparator(m[0]), false);
+  // 낱말 비교 표현 (긴 문장 속 낱말은 판정과 같이 세지 않는다)
+  take("comparator", new RegExp(prefix_word_re.source, prefix_word_re.flags), (m) => (in_prose(m.index) ? null : (prefix_phrases.find((phrase) => phrase.re.test(m[1]))?.value ?? null)));
+  postfix_re_loop: for (let re = new RegExp(postfix_word_re.source, postfix_word_re.flags), m = re.exec(masked); m; m = re.exec(masked)) {
+    if (in_prose(m.index)) continue;
+    // 바로 앞(사이에 단위·빈칸만)에 숫자가 있어야 비교 표현이다. 그 숫자 앞에 둔 것으로 쳐서 '≤ 0.2'와 '0.2 이하'의 순서가 같아지게 한다
+    let at = m.index - 1;
+    while (at >= 0 && (masked.charCodeAt(at) === 32 || masked.charCodeAt(at) === 160)) at -= 1; // 빈칸만 건너뜀 (줄·칸은 넘지 않음)
+    if (at < 0 || !/\d/.test(masked[at])) continue postfix_re_loop;
+    while (at > 0 && /[\d.,]/.test(masked[at - 1])) at -= 1;
+    if (at > 0 && /[-−]/.test(masked[at - 1])) at -= 1;
+    const value = postfix_phrases.find((phrase) => phrase.re.test(m[1]))?.value;
+    if (!value) continue;
+    out.push({ kind: "comparator", value, index: at });
+    masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
+  }
   take("detection", new RegExp(detection_re.source, detection_re.flags), (m) => m[0].toUpperCase().replace(/^N\.D$/, "N.D."));
   take("number", new RegExp(number_re.source, number_re.flags), (m) => m[0].replace("−", "-"));
   return out.sort((a, b) => a.index - b.index);
@@ -198,7 +262,27 @@ function multiset_diff(source: string[], target: string[]) {
 }
 
 /** key: 같은 불일치인지 가리는 값 ('이 경고 무시'에 쓴다). missing: 원문에만 있음, extra: 번역문에만 있음 */
-export type VerifyIssue = { kind: TokenKind | "unclear" | "empty"; message: string; key: string; missing?: string[]; extra?: string[] };
+/** fixes: 고칠 곳을 "번역의 글자 → 원문대로 고친 글자"로 (예: "241 → 24", "Sauce1 → Sauce", "(빠짐) → ≤") */
+export type VerifyIssue = { kind: TokenKind | "unclear" | "empty"; message: string; key: string; missing?: string[]; extra?: string[]; fixes?: string[] };
+
+/** 번역에만 있는 값(예: 오타로 붙은 Sauce1)을 원문의 비슷한 낱말(Sauce)로 짐작한다. 숫자를 뗀 모양이 같거나 앞부분이 겹치는 가장 긴 낱말 */
+export function guess_from_source(value: string, source: string) {
+  const bare = value.toLowerCase().replace(/\d+/g, "");
+  if (bare.length < 2) return null;
+  const words = source.match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu) ?? [];
+  const hits = words.filter((word) => word.length >= 2 && word.toLowerCase() !== value.toLowerCase() && (word.toLowerCase().replace(/\d+/g, "") === bare || value.toLowerCase().startsWith(word.toLowerCase())));
+  return hits.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+/** 고칠 곳 목록: 바뀐 값은 짝지어 '번역 → 원문', 원문에 없는 값은 원문의 비슷한 낱말로(없으면 지우기), 빠진 값은 '(빠짐) → 원문' */
+function fixes_of(missing: string[], extra: string[], source: string) {
+  const out: string[] = [];
+  const pairs = Math.min(missing.length, extra.length);
+  for (let i = 0; i < pairs; i += 1) out.push(`${extra[i]} → ${missing[i]}`);
+  for (const value of extra.slice(pairs)) out.push(`${value} → ${guess_from_source(value, source) ?? "(지우기)"}`);
+  for (const value of missing.slice(pairs)) out.push(`(빠짐) → ${value}`);
+  return out;
+}
 
 /** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT가 같은지 */
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {
@@ -211,23 +295,24 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
   for (const kind of Object.keys(kind_label) as TokenKind[]) {
     const { missing, extra } = multiset_diff(s[kind], t[kind]);
     if (missing.length || extra.length) {
-      const parts = [missing.length ? `원문에만 ${missing.join(", ")}` : "", extra.length ? `번역문에만 ${extra.join(", ")}` : ""].filter(Boolean);
-      issues.push({ kind, message: `${kind_label[kind]} 불일치 — ${parts.join(" / ")}`, key: `${kind}:${missing.join(",")}|${extra.join(",")}`, missing, extra });
+      // 이용자에게는 '고칠 글자 → 고친 글자'로 보여 준다 (241 → 24, Sauce1 → Sauce, (빠짐) → ≤)
+      const fixes = fixes_of(missing, extra, source);
+      issues.push({ kind, message: `원문과 다름 — ${fixes.join(", ")}`, key: `${kind}:${missing.join(",")}|${extra.join(",")}`, missing, extra, fixes });
     }
   }
   return issues.filter((issue) => !ignored.includes(issue.key));
 }
 
-/** 경고 종류별: 왜 문제인지 · 어떻게 고치는지 (경고를 누르면 보여 준다) */
-export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: string; why: string; fix: string }> = {
-  number: { title: "수치 불일치", why: "측정값·기준값의 숫자가 하나라도 다르면 시험 결과가 달라집니다.", fix: "원문의 숫자를 소수점·자릿수까지 그대로 옮기세요. 숫자를 바꾸거나 반올림하지 않습니다." },
-  unit: { title: "단위 불일치", why: "단위가 바뀌면 값의 크기가 달라집니다 (예: mg/kg ↔ µg/kg는 1,000배 차이).", fix: "원문의 단위를 바꾸거나 환산하지 말고 글자 그대로 쓰세요." },
-  comparator: { title: "비교 기호 불일치", why: "≤·<·≥·>가 바뀌거나 빠지면 기준 충족 여부가 뒤집힐 수 있습니다.", fix: "원문의 비교 기호를 그대로 쓰세요." },
-  detection: { title: "검출 표기 불일치", why: "N.D.·LOQ·LOD 같은 검출 표기는 시험 결과의 일부입니다.", fix: "원문의 검출 표기를 그대로 남기세요. 필요하면 옆에 풀이를 덧붙입니다." },
-  result: { title: "판정 불일치", why: "음성·양성, 검출·불검출, 적합·부적합 같은 판정이 바뀌면 시험 결과가 반대가 됩니다.", fix: "원문의 판정과 같은 뜻으로 번역하세요 (Negative = 음성 = Négatif)." },
-  date: { title: "날짜 불일치", why: "시험일·제조일·유통기한의 일·월이 바뀌면 다른 날짜가 됩니다 (12월 2일 ≠ 2월 12일).", fix: "원문의 날짜를 연·월·일 순서와 숫자까지 그대로 옮기세요." },
-  code: { title: "코드·LOT 불일치", why: "LOT·제품·보고서 번호는 번역하지 않습니다. 원문에 없는 코드가 생기거나 빠지면 다른 제품의 정보가 섞였을 수 있습니다.", fix: "원문의 코드를 글자 그대로 옮기고, 원문에 없는 코드는 지우세요." },
-  unclear: { title: "원문 확인 필요", why: "원문이 흐리거나 잘려서 확실히 읽지 못한 부분입니다.", fix: "원본 파일을 보고 맞는 내용으로 고친 뒤 [원문 확인 필요] 표시를 지우세요." },
+/** 경고 종류별 제목 ([자세히]의 제목). 무엇이 다른지는 원문·번역문·빠진 값·없는 값으로 보여 주므로 긴 설명은 두지 않는다 */
+export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: string }> = {
+  number: { title: "숫자가 원문과 다름" },
+  unit: { title: "단위가 원문과 다름" },
+  comparator: { title: "비교 기호(≤·이하 등)가 원문과 다름" },
+  detection: { title: "검출 표기(N.D. 등)가 원문과 다름" },
+  result: { title: "판정(음성·적합 등)이 원문과 다름" },
+  date: { title: "날짜가 원문과 다름" },
+  code: { title: "코드·번호(LOT 등)가 원문과 다름" },
+  unclear: { title: "원문 확인 필요" },
 };
 
 export const cell_key = (block_id: string, row: number, cell: number) => `${block_id}:${row}:${cell}`;
@@ -259,7 +344,7 @@ const test_items: { id: string; re: RegExp }[] = [
   { id: "as", re: /비소|arsenic|\(as\)/iu },
   { id: "sn", re: /주석|\(sn\)|\btin\b|[ée]tain/iu },
   { id: "moisture", re: /수분|moisture|water content|humidit[ée]|teneur en eau|độ ẩm/iu },
-  { id: "fat", re: /지방|\bfat\b|lipides?|mati[èe]res? grasses?|chất béo/iu },
+  { id: "fat", re: /지방|\bfats?\b|lipides?|mati[èe]res? grasses?|chất béo/iu },
   { id: "protein", re: /단백질|proteins?|prot[ée]ines?|chất đạm/iu },
   { id: "carb", re: /탄수화물|carbohydrates?|glucides/iu },
   { id: "sugar", re: /당류|sugars?|sucres?/iu },
@@ -343,6 +428,9 @@ function result_row(cells: string[], line: string): ResultRow | null {
   return key ? { name, line: line.replace(/\t/g, " | ").replace(/\s+/g, " ").trim(), key, cells: table ? cells : null } : null;
 }
 
+/** 시험 결과 줄로 볼 만한가: 아는 시험명이거나, 값에 단위·비교 기호·검출 표기·판정이 있다 */
+const looks_like_test = (row: ResultRow) => test_ids(row.name).size > 0 || /(?:^| )(?:unit|comparator|detection|result):/.test(row.key);
+
 /** 칸 하나의 지켜야 할 값 (칸 위치 대조용): 수치·단위·기호·판정·날짜·코드를 순서대로 */
 const cell_values = (cell: string) =>
   ordered_tokens(cell)
@@ -421,6 +509,13 @@ export function align_tables_to_source(blocks: DocBlock[], source_text: string |
  * ① 시험명 짝(같은 시험인지)과 ② 칸 위치(값이 원문과 같은 칸에 있는지)를 본다.
  * strict_columns: 원문 칸 구조가 확실한 파일(CSV·엑셀·Word)이면 칸 수가 다를 때 '직접 확인 필요'로 돌려준다
  */
+/**
+ * '시험명 확인 필요'(주황: 시험명을 판단할 수 없음·결과가 글로 된 칸) 표시는 기준을 정할 때까지 보류한다 (2026-12-03 담당자 요청).
+ * 시험명이 확실히 바뀐 경우(사전으로 다른 시험임이 확인됨)의 빨간 '다른 시험명에 붙은 결과'와 칸 위치 대조는 그대로 한다.
+ * 다시 켜려면 true로 바꾼다.
+ */
+export const pair_unverified_enabled = false;
+
 function check_pairs(source_text: string, blocks: DocBlock[], strict_columns: boolean) {
   // 원문 표의 머리줄(결과 값이 없는 탭 줄)을 기억해 두었다가 칸 이름으로 쓴다
   const source_rows: (ResultRow & { header: string[] | null })[] = [];
@@ -481,10 +576,13 @@ function check_pairs(source_text: string, blocks: DocBlock[], strict_columns: bo
       mismatch.push(issue);
       continue;
     }
+    // 시험 결과 줄처럼 보이지 않으면(주소 번지 160, 파일 이름의 (1), 저장 시각처럼 단위·기호·판정 없이 숫자만 있는 줄) 짝을 묻지 않는다.
+    // 이런 줄의 숫자도 값·순서 대조에서는 그대로 확인된다
+    if (!looks_like_test(row)) continue;
     unverified.push(issue);
   }
   const column_check = check_columns(source_text, blocks, strict_columns);
-  return { mismatch, columns: [...columns, ...column_check.moved], unverified: [...unverified, ...column_check.unverified, ...text_results(source_text)] };
+  return { mismatch, columns: [...columns, ...column_check.moved], unverified: pair_unverified_enabled ? [...unverified, ...column_check.unverified, ...text_results(source_text)] : [] };
 }
 
 /**
@@ -545,7 +643,33 @@ export type SourceItem = { kind: TokenKind; value: string; line: string };
  */
 /** pair_mismatch: 시험명과 결과의 짝이 원문과 다름 / pair_unverified: 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없음 → 직접 확인 필요 */
 /** column_mismatch: 값이 원문과 다른 칸(열)에 있음 */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; count: number };
+/** missing_lines: 원본 파일에는 있는데 번역본(AI가 옮긴 원문 칸)에서 찾을 수 없는 줄 → 통째로 빠졌을 수 있어 직접 확인 */
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; missing_lines: string[]; count: number };
+
+/** 글자·숫자만 남긴 비교용 문자열 (띄어쓰기·줄바꿈·문장부호·대소문자 차이는 무시) */
+const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const page_line_re = /^(?:page|p\.|페이지|trang)\s*\d+|^\d+\s*(?:\/|of|de)\s*\d+$/iu;
+
+/**
+ * 숫자가 없는 문장(주의 문구·설명·결론)이 번역에서 통째로 빠졌는지: 원본 파일의 줄마다 번역본 원문 칸들(서명 칸 포함)에서 찾는다.
+ * 낱말 2개 이상·글자 6자 이상인 줄만 보고, 쪽 번호 줄은 뺀다. 원본 일부 쪽을 글자로 읽지 못했으면(AI가 파일을 직접 읽음) 보지 않는다.
+ */
+function find_missing_lines(source_text: string, blocks: DocBlock[]) {
+  // 숫자는 빼고 글자로만 찾는다: 숫자가 다른 줄(0.01 → 0.1)은 값 대조가 이미 잡으므로 '줄이 빠짐'으로 한 번 더 세지 않는다
+  const letters = (value: string) => plain(value).replace(/\p{N}/gu, "");
+  const ai_plain = letters(
+    blocks.flatMap((block) => (block.kind === "table" ? block.rows.flatMap((row) => row.cells.map((cell) => cell.source)) : [block.source])).join(" "),
+  );
+  const out: string[] = [];
+  for (const raw of source_text.split("\n")) {
+    const line = raw.replace(/\t/g, " | ").replace(/\s+/g, " ").trim();
+    if ((line.match(/\p{L}{2,}/gu) ?? []).length < 2 || page_line_re.test(line)) continue;
+    const key = letters(line);
+    if (key.length < 6 || ai_plain.includes(key) || out.includes(line)) continue;
+    out.push(line);
+  }
+  return out;
+}
 
 function joined(blocks: DocBlock[], side: "source" | "target") {
   return blocks
@@ -587,7 +711,7 @@ function ordered_diff(a: Token[], b: Token[]) {
 }
 
 export function check_against_source(source_text: string | null, blocks: DocBlock[], partial = false, strict_columns = false): SourceCheck {
-  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], count: 0 };
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], missing_lines: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
   const target_text = joined(blocks, "target");
   const ai_text = joined(blocks, "source");
@@ -610,7 +734,9 @@ export function check_against_source(source_text: string | null, blocks: DocBloc
     pair_mismatch: pairs.mismatch,
     column_mismatch: pairs.columns,
     pair_unverified: pairs.unverified,
-    count: missing.length + extra.length + pairs.mismatch.length + pairs.columns.length,
+    missing_lines: partial ? [] : find_missing_lines(source_text, blocks),
+    // 값이 바뀌면 원문 쪽(빠진 값)과 번역 쪽(새로 생긴 값)에 하나씩 잡히므로, 둘 중 많은 쪽만 센다 (0.01 → 0.1 = 1곳)
+    count: Math.max(missing.length, extra.length) + pairs.mismatch.length + pairs.columns.length,
   };
 }
 

@@ -9,7 +9,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseInputContent } from "openai/resources/responses/responses";
 import { z } from "zod";
 import { align_tables_to_source, clean_text, signature_note, unclear_mark, type DocBlock } from "./coa_document";
-import { language_english } from "./coa_languages";
+import { language_english, source_languages } from "./coa_languages";
 
 export const ai_provider = "OpenAI";
 export const ai_model = process.env.OPENAI_MODEL?.trim() || "gpt-5.5";
@@ -55,9 +55,11 @@ const layout_guide = `Return the whole document as blocks in reading order:
 - "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
   In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
 - "signature": signature / seal areas.
-For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".`;
+For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".
+Also set "source_language" to the ISO 639-1 two-letter lowercase code of the document's main language (e.g. en, ko, fr, vi, zh, ja, th), judged by the words of headings, item names and sentences, not by numbers, units, codes, company names or addresses. If you cannot tell, set "unknown".`;
 
 const document_schema = z.object({
+  source_language: z.string(),
   blocks: z.array(
     z.object({
       kind: z.enum(["title", "heading", "paragraph", "bullet", "table", "signature"]),
@@ -68,7 +70,8 @@ const document_schema = z.object({
   ),
 });
 
-/** 성적서 전체를 같은 양식으로 번역. 읽어 낸 글자가 있으면 글자만, 없으면(스캔본) 원본 파일을 보낸다 */
+/** 성적서 전체를 같은 양식으로 번역. 읽어 낸 글자가 있으면 글자만, 없으면(스캔본) 원본 파일을 보낸다.
+ *  원문 언어(source_language)도 함께 받는다 — 사진 PDF처럼 등록 때 언어를 못 정한 원본을 채우는 데 쓴다 (추가 호출 없음) */
 export async function translate_document(input: { text: string | null; file: { bytes: Uint8Array; mime: string } | null; source: string; target: string }, signal?: AbortSignal) {
   const ai = client();
   const instruction = `Source language: ${input.source === "unknown" ? "auto-detect" : language_english(input.source)}\nTarget language: ${language_english(input.target)}\n\n${layout_guide}`;
@@ -93,8 +96,11 @@ export async function translate_document(input: { text: string | null; file: { b
     if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: clean_text(cell.target) })) })) };
     return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : clean_text(block.target) };
   });
+  // AI가 판단한 원문 언어: 화면에서 고를 수 있는 언어 코드일 때만 쓰고, 아니면 "unknown"
+  const code = parsed.data.source_language.trim().toLowerCase();
+  const source_language = source_languages.some((language) => language.code === code) ? code : "unknown";
   // AI가 빈칸을 빼서 값이 옆 칸으로 밀렸으면 원문 줄을 보고 빈칸을 제자리에 다시 넣는다
-  return align_tables_to_source(blocks, input.text);
+  return { blocks: align_tables_to_source(blocks, input.text), source_language };
 }
 
 /** 스캔 PDF·사진의 글자를 원문 그대로 받아 적는다 (원본 파일 전송) */

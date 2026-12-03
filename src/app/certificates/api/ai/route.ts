@@ -3,7 +3,7 @@
 // POST /certificates/api/ai  (multipart)
 //   action=detect    text              → { language }
 //   action=ocr       file              → { text }
-//   action=translate text 또는 file, source, target → { blocks, model }
+//   action=translate text 또는 file, source, target → { blocks, model, source_language } (source_language: AI가 판단한 원문 언어, 모르면 "unknown")
 // 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
 import { NextResponse } from "next/server";
 import { AiUnavailableError, ai_model, ai_status, detect_language_ai, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
@@ -57,8 +57,8 @@ export async function POST(request: Request) {
       if (source !== "unknown" && !source_languages.some((language) => language.code === source)) return fail("원본 언어가 올바르지 않습니다.");
       const file = text.trim() ? null : await read_file(form);
       if (!text.trim() && !file) return fail("번역할 원문이 없습니다.");
-      const blocks = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);
-      return NextResponse.json({ blocks, model: ai_model });
+      const { blocks, source_language } = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);
+      return NextResponse.json({ blocks, model: ai_model, source_language });
     }
     return fail("알 수 없는 요청입니다.");
   } catch (error) {

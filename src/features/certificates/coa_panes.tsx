@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, issue_help, summarize_checks, token_kind_label, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, guess_from_source, issue_help, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -257,43 +257,41 @@ export function OriginalPane({
 
 const shown_issues = (issues: VerifyIssue[] | undefined) => (issues ?? []).filter((issue) => issue.kind !== "empty");
 
-// 대조 경고: 누르면 원문·번역문, 어디가 다른지, 왜 문제인지, 어떻게 고치는지를 보여 주고 '이 경고 무시'를 고를 수 있다
-function IssueNotes({ issues, source, target, on_ignore }: { issues: VerifyIssue[]; source: string; target: string; on_ignore: (key: string) => void }) {
+// 대조 경고: 칸에는 '원문과 다름 [자세히]'(또는 '원문 확인 필요 표시가 있습니다') 한 줄만 보이고,
+// [자세히]를 누르면 원문·번역문·고칠 곳(번역의 글자 → 원문대로)을 보여 주고 '이 경고 무시'를 고를 수 있다.
+// 한 칸에 다른 곳이 여러 종류(숫자·단위 등)여도 '원문과 다름' 한 줄로 묶는다
+function IssueNotes({ issues, source, target, on_ignore }: { issues: VerifyIssue[]; source: string; target: string; on_ignore: (keys: string[]) => void }) {
   const [open, set_open] = useState<string | null>(null);
+  const value_issues = issues.filter((issue) => issue.kind !== "empty" && issue.kind !== "unclear");
+  const groups = [
+    ...(value_issues.length ? [{ id: "diff", label: "원문과 다름", title: "원문과 다름", keys: value_issues.map((issue) => issue.key), fixes: value_issues.flatMap((issue) => issue.fixes ?? []) }] : []),
+    ...issues.filter((issue) => issue.kind === "unclear").map((issue) => ({ id: issue.key, label: issue.message, title: issue_help.unclear.title, keys: [issue.key], fixes: [] as string[] })),
+  ];
   return (
     <div className={styles.issue_list}>
-      {issues.map((issue) => {
-        if (issue.kind === "empty") return null;
-        const help = issue_help[issue.kind];
-        const is_open = open === issue.key;
+      {groups.map((group) => {
+        const is_open = open === group.id;
         return (
-          <div key={issue.key} className={styles.issue_wrap}>
-            <button type="button" className={styles.issue_text} aria-expanded={is_open} onClick={() => set_open(is_open ? null : issue.key)} title="눌러서 자세히 보기">
-              {issue.message} <span className={styles.issue_more}>{is_open ? "닫기" : "자세히"}</span>
+          <div key={group.id} className={styles.issue_wrap}>
+            <button type="button" className={styles.issue_text} aria-expanded={is_open} onClick={() => set_open(is_open ? null : group.id)} title="눌러서 자세히 보기">
+              {group.label} <span className={styles.issue_more}>{is_open ? "닫기" : "자세히"}</span>
             </button>
             {is_open && (
-              <div className={styles.issue_detail} role="dialog" aria-label={help.title}>
-                <strong>{help.title}</strong>
+              <div className={styles.issue_detail} role="dialog" aria-label={group.title}>
+                <strong>{group.title}</strong>
                 <dl>
                   <dt>원문</dt>
                   <dd>{source || "-"}</dd>
                   <dt>번역문</dt>
                   <dd>{target || "-"}</dd>
-                  {issue.missing && issue.missing.length > 0 && (
+                  {group.fixes.length > 0 && (
                     <>
-                      <dt>원문에만 있음</dt>
-                      <dd className={styles.issue_values}>{issue.missing.join(", ")}</dd>
-                    </>
-                  )}
-                  {issue.extra && issue.extra.length > 0 && (
-                    <>
-                      <dt>번역문에만 있음</dt>
-                      <dd className={styles.issue_values}>{issue.extra.join(", ")}</dd>
+                      <dt>고칠 곳</dt>
+                      <dd className={styles.issue_values}>{group.fixes.join(", ")}</dd>
                     </>
                   )}
                 </dl>
-                <p><b>왜 문제인가요?</b> {help.why}</p>
-                <p><b>이렇게 고치세요.</b> {help.fix} 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.</p>
+                <p><b>원문과 같게 고치세요.</b> 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.</p>
                 <div className={styles.issue_actions}>
                   <button type="button" className={`${styles.button} ${styles.small}`} onClick={() => set_open(null)}>닫기</button>
                   <button
@@ -301,7 +299,7 @@ function IssueNotes({ issues, source, target, on_ignore }: { issues: VerifyIssue
                     className={`${styles.button_primary} ${styles.small}`}
                     onClick={() => {
                       set_open(null);
-                      on_ignore(issue.key);
+                      on_ignore(group.keys);
                     }}
                   >
                     이 경고 무시
@@ -320,106 +318,203 @@ function EditText({ value, on_change, label }: { value: string; on_change: (valu
   return <textarea className={styles.edit_text} rows={1} value={value} aria-label={label} onChange={(event) => on_change(event.target.value)} spellCheck={false} />;
 }
 
+/**
+ * 번역본에서 값이 있는 칸(문단)을 찾는다: [바로 가기]로 그 칸으로 이동하기 위해.
+ * value가 들어 있는 칸 중 그 줄(line)과 같은 줄을 먼저, 없으면 value가 처음 나오는 칸. value 없이 줄로만 찾을 수도 있다.
+ */
+function locate(blocks: DocBlock[], value: string, side: "source" | "target", line = "") {
+  const norm = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const want = norm(line);
+  const same_line = (text: string) => Boolean(want) && (norm(text) === want || norm(text).includes(want) || want.includes(norm(text)));
+  let first: string | null = null;
+  let best: string | null = null;
+  for (const block of blocks) {
+    if (block.kind === "table") {
+      block.rows.forEach((row, r) => {
+        const row_text = row.cells.map((cell) => cell[side]).join(" | ");
+        row.cells.forEach((cell, c) => {
+          const key = cell_key(block.id, r, c);
+          if (value && cell[side].includes(value)) {
+            first ??= key;
+            if (same_line(row_text)) best ??= key;
+          }
+        });
+        if (!value && same_line(row_text)) best ??= cell_key(block.id, r, Math.max(0, row.cells.findIndex((cell) => cell[side].trim())));
+      });
+    } else if (block.kind !== "signature") {
+      const text = block[side];
+      if (value && text.includes(value)) {
+        first ??= block.id;
+        if (same_line(text)) best ??= block.id;
+      } else if (!value && same_line(text)) best ??= block.id;
+    }
+  }
+  return best ?? first;
+}
+
+/** 번역본의 그 칸으로 스크롤하고 잠깐 강조한다 (크게 보기 창이 열려 있으면 보이는 쪽) */
+function jump_to(key: string) {
+  const found = [...document.querySelectorAll<HTMLElement>(`[data-loc="${CSS.escape(key)}"]`)].filter((element) => element.offsetParent !== null);
+  const element = found.at(-1);
+  if (!element) return;
+  element.scrollIntoView({ behavior: "smooth", block: "center" });
+  element.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+  element.setAttribute("data-flash", "");
+  window.setTimeout(() => element.removeAttribute("data-flash"), 1800);
+}
+
+type FixItem = { text: string; line: string; at: string | null };
+
+const short_text = (value: string, size = 24) => {
+  const text = value.replace(/\s+/g, " ").trim();
+  return text.length > size ? `${text.slice(0, size - 1)}…` : text;
+};
+
+/** 어디인지: 그 칸이 속한 표 줄의 첫 원문 칸(항목 이름), 문단이면 '항목:' 앞부분 (원본 언어 그대로) */
+function place_of(blocks: DocBlock[], at: string | null, line: string) {
+  if (at) {
+    const [id, row] = at.split(":");
+    const block = blocks.find((item) => item.id === id);
+    if (block?.kind === "table" && row !== undefined) {
+      const name = block.rows[Number(row)]?.cells.find((cell) => cell.source.trim())?.source;
+      if (name) return short_text(name, 18);
+    }
+    if (block && block.kind !== "table" && block.kind !== "signature") return short_text(block.source.split(/[:：]/)[0], 18);
+  }
+  const first = line.split(" | ")[0];
+  return short_text(first.split(/[:：]/)[0], 18);
+}
+
+
 // 업로드한 원문 기준 대조 결과 한 줄 + 자세히
 // 빨강: 값·단위·날짜가 다르거나 시험명–결과 짝이 바뀜 / 주황: 시험명–결과 짝을 자동으로 판정할 수 없어 직접 확인 필요 / 초록: 모두 확인됨
-function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, strict_columns, on_retranslate }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; strict_columns?: boolean; on_retranslate?: () => void }) {
+function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages, strict_columns }: { source_text: string | null; blocks: DocBlock[]; missing_pages?: number[]; unconfirmed_pages?: number[]; strict_columns?: boolean }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
-  // 값마다 어느 줄(시험 항목)에서 나왔는지 함께 보여 준다. 많으면 앞의 8개만
-  const list = (items: SourceItem[]) => (
-    <ul className={styles.source_items}>
-      {items.slice(0, 8).map((item, index) => (
+  // 고칠 곳: 같은 종류끼리 순서대로 짝지어 '번역의 글자 → 원문대로 고친 글자'로 (칸별 경고와 같은 모양)
+  const fix_items = useMemo(() => {
+    const out: FixItem[] = [];
+    const kinds = [...new Set([...check.missing, ...check.extra].map((item) => item.kind))];
+    for (const kind of kinds) {
+      const missing = check.missing.filter((item) => item.kind === kind);
+      const extra = check.extra.filter((item) => item.kind === kind);
+      const pairs = Math.min(missing.length, extra.length);
+      for (let i = 0; i < pairs; i += 1) out.push({ text: `${extra[i].value} → ${missing[i].value}`, line: extra[i].line, at: locate(blocks, extra[i].value, "target", extra[i].line) ?? locate(blocks, "", "target", extra[i].line) });
+      for (const item of extra.slice(pairs)) out.push({ text: `${item.value} → ${guess_from_source(item.value, source_text ?? "") ?? "(지우기)"}`, line: item.line, at: locate(blocks, item.value, "target", item.line) ?? locate(blocks, "", "target", item.line) });
+      for (const item of missing.slice(pairs)) out.push({ text: `(빠짐) → ${item.value}`, line: item.line, at: locate(blocks, item.value, "source", item.line) ?? locate(blocks, "", "source", item.line) });
+    }
+    return out;
+  }, [check, blocks, source_text]);
+  const go = (at: string | null) =>
+    at ? (
+      <button type="button" className={styles.jump_link} onClick={() => jump_to(at)}>
+        바로 가기
+      </button>
+    ) : null;
+  // 한 줄 = [어디] [무엇을 어떻게 고칠지] [바로 가기]. 줄 전체 내용은 마우스를 올리면 보인다
+  type Row = { where: string; what: string; full: string; at: string | null };
+  const rows = (items: Row[], unit = "곳") => (
+    <ul className={styles.fix_rows}>
+      {items.slice(0, 10).map((item, index) => (
         <li key={index}>
-          <em>{token_kind_label[item.kind]}</em> <strong>{item.value}</strong> <span title={item.line}>— {item.line || "-"}</span>
+          <span className={styles.fix_where} title={item.full}>{item.where || "-"}</span>
+          <strong className={styles.fix_what} title={item.full}>{item.what}</strong>
+          <span className={styles.fix_go}>{go(item.at)}</span>
         </li>
       ))}
-      {items.length > 8 && <li>… 외 {items.length - 8}개</li>}
+      {items.length > 10 && <li className={styles.fix_more}>… 외 {items.length - 10}{unit}</li>}
     </ul>
   );
-  const pair_list = (items: PairIssue[]) => (
-    <ul className={styles.source_items}>
-      {items.slice(0, 8).map((item, index) => (
-        <li key={index} title={`원문: ${item.source}\n번역: ${item.target}`}>
-          <span>원문</span> <strong>{item.source}</strong> <span>→ 번역</span> <strong>{item.target}</strong>
-        </li>
-      ))}
-      {items.length > 8 && <li>… 외 {items.length - 8}개</li>}
-    </ul>
-  );
-  // 원본 일부 쪽의 결과표가 그림이라 글자로 읽지 못했으면: 그 쪽은 자동 대조에서 빠진다 → 원본 PDF로 다시 번역할 수 있게
+  const fix_rows = (items: FixItem[]) => rows(items.map((item) => ({ where: place_of(blocks, item.at, item.line), what: item.text, full: item.line, at: item.at })));
+  const value_rows = (items: SourceItem[], side: "source" | "target") =>
+    rows(
+      items.map((item) => {
+        const at = locate(blocks, item.value, side, item.line) ?? locate(blocks, "", side, item.line);
+        return { where: place_of(blocks, at, item.line), what: item.value, full: item.line, at };
+      }),
+      "개",
+    );
+  const pair_rows = (items: PairIssue[]) =>
+    rows(
+      items.map((item) => {
+        const at = locate(blocks, "", "target", item.target);
+        return { where: place_of(blocks, at, item.source), what: item.target, full: `원문: ${item.source}\n번역: ${item.target}`, at };
+      }),
+      "개",
+    );
+  // 원본 일부 쪽의 결과표가 그림이라 글자로 읽지 못했으면: 그 쪽은 자동 대조에서 빠진다. 짧게 쓰고 자세한 뜻은 마우스를 올리면 보인다
+  // ([AI 번역]은 이런 원본이면 자동으로 원본 파일을 AI에게 보낸다 — 별도 '원본 PDF로 다시 번역' 버튼은 겹쳐서 뺐다)
   const partial = missing_pages?.length ? (
-    <span className={styles.check_warn}>
-      원본 {missing_pages.join(", ")}쪽 확인 필요 — 결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다.
-      {unconfirmed_pages?.length ? ` 검수 완료 때 이 쪽을 원본 PDF와 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다.` : ""}
+    <span
+      className={styles.check_warn}
+      title={`원본 ${missing_pages.join(", ")}쪽은 결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`}
+    >
+      {missing_pages.join(", ")}쪽 직접 확인
     </span>
   ) : null;
-  // 원본이 PDF·이미지면 언제든 원본 파일을 AI가 직접 읽어 다시 번역할 수 있다 (그림 속 결과표·LOT가 빠졌을 때)
-  const retranslate = on_retranslate ? (
-    <button type="button" className={`${styles.button} ${styles.small}`} onClick={on_retranslate} title="읽어 낸 글자 대신 원본 파일을 AI가 직접 읽어 다시 번역합니다 (그림으로 된 결과표·LOT가 빠졌을 때)">
-      원본 PDF로 다시 번역
-    </button>
-  ) : null;
-  if (!check.available) {
-    return (
-      <>
-        <span className={styles.check_warn}>원문 글자가 없어(스캔본) 업로드 원문 기준 자동 대조를 할 수 없습니다. 원본 파일과 직접 대조해 주세요.</span>
-        {retranslate}
-      </>
-    );
-  }
+  // 원본 글자를 읽지 못한 원본(사진·스캔 PDF, 보안 설정 PDF)은 자동 비교를 하지 않는다.
+  // 고칠 곳이 없는데 문구가 늘 떠 있어 오류처럼 보인다는 요청으로 줄에는 표시하지 않고, ⓘ 설명에만 남긴다 (TranslationPane)
+  if (!check.available) return null;
   const red = check.count + check.ai_source.length;
-  const amber = check.pair_unverified.length;
+  const unverified = check.pair_unverified.length;
+  const lost = check.missing_lines.length;
+  const amber = unverified + lost;
   if (!red && !amber) {
     return (
       <>
-        <span className={styles.check_ok}>업로드 원문 기준 수치·날짜·단위·기호·판정·LOT, 칸 위치, 시험명–결과 짝 일치</span>
+        <span className={styles.check_ok} title="숫자·단위·날짜·부등호·판정·LOT, 칸 위치, 시험명–결과 짝이 모두 업로드한 원본 파일과 같습니다.">원본 파일과 모두 일치</span>
         {partial}
-        {retranslate}
       </>
     );
   }
   return (
     <span className={styles.source_check}>
       <button type="button" className={styles.issue_text} data-tone={red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
-        {red ? `업로드 원문과 다른 곳 ${check.count + (check.count ? 0 : check.ai_source.length)}개` : ""}
+        {red ? `원본 파일과 다른 값 ${check.count + (check.count ? 0 : check.ai_source.length)}` : ""}
         {red && amber ? " · " : ""}
-        {amber ? `시험명–결과 짝 직접 확인 필요 ${amber}개` : ""} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
+        {unverified ? `시험명 확인 필요 ${unverified}` : ""}
+        {unverified && lost ? " · " : ""}
+        {lost ? `번역에 없는 원본 줄 ${lost}` : ""} <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
       </button>
       {partial}
-      {retranslate}
       {open && (
         <span className={styles.source_detail}>
+          {fix_items.length > 0 && (
+            <span>
+              <b>고칠 곳</b>
+              {fix_rows(fix_items)}
+            </span>
+          )}
           {check.column_mismatch.length > 0 && (
             <span>
-              <b>값이 원문과 다른 칸에 있음</b> (예: 결과가 기준 칸으로 옮겨 감) {pair_list(check.column_mismatch)}
+              <b>다른 칸에 들어간 값</b>
+              {pair_rows(check.column_mismatch)}
             </span>
           )}
           {check.pair_mismatch.length > 0 && (
             <span>
-              <b>시험명과 결과의 짝이 원문과 다름</b> (같은 결과가 다른 시험명에 붙음) {pair_list(check.pair_mismatch)}
-            </span>
-          )}
-          {check.missing.length > 0 && (
-            <span>
-              <b>원문 값이 번역본의 같은 자리에 없음</b> (값·단위가 바뀌었거나, 다른 항목과 자리가 바뀌었거나, 빠짐) {list(check.missing)}
-            </span>
-          )}
-          {check.extra.length > 0 && (
-            <span>
-              <b>번역본에서 원문과 자리가 맞지 않는 값</b> {list(check.extra)}
+              <b>다른 시험명에 붙은 결과</b>
+              {pair_rows(check.pair_mismatch)}
             </span>
           )}
           {check.ai_source.length > 0 && (
             <span>
-              <b>AI가 읽은 원문이 업로드 원문과 다름</b> {list(check.ai_source)}
+              <b>AI가 원문을 다르게 옮겨 적은 값</b>
+              {value_rows(check.ai_source, "source")}
             </span>
           )}
-          {amber > 0 && (
+          {lost > 0 && (
             <span className={styles.source_amber}>
-              <b>직접 확인 필요</b> — 시험명이 번역돼 같은 시험인지 자동으로 판정할 수 없는 줄입니다. 원본과 비교해 시험명과 결과가 맞게 짝지어졌는지 확인해 주세요. {pair_list(check.pair_unverified)}
+              <b>번역에 없는 원본 줄</b>
+              {rows(check.missing_lines.map((line) => ({ where: "", what: line, full: line, at: null })), "줄")}
             </span>
           )}
-          {red > 0 && <span>원본을 보고 각 시험 항목의 결과·단위·날짜를 원문과 같은 시험명 옆에 똑같이 고쳐 주세요. 시험 항목이 빠졌다면 해당 줄을 추가해야 합니다.</span>}
+          {unverified > 0 && (
+            <span className={styles.source_amber}>
+              <b>시험명 확인 필요</b>
+              {pair_rows(check.pair_unverified)}
+            </span>
+          )}
         </span>
       )}
     </span>
@@ -432,7 +527,6 @@ export function TranslationPane({
   missing_pages,
   unconfirmed_pages,
   strict_columns,
-  on_retranslate,
   on_change,
   header,
   bar,
@@ -446,8 +540,6 @@ export function TranslationPane({
   unconfirmed_pages?: number[];
   /** 원문 칸 구조가 확실한 원본(CSV·엑셀·Word)인지 — 칸 수가 달라도 같은 칸끼리 비교 */
   strict_columns?: boolean;
-  /** [원본 PDF로 다시 번역] (원본이 PDF·이미지일 때) */
-  on_retranslate?: () => void;
   on_change: (blocks: DocBlock[]) => void;
   header: ReactNode;
   /** 머리줄 아래 작업 줄 (사용 국가 · 임시 저장 · 검수 완료 · 내보내기) */
@@ -461,13 +553,13 @@ export function TranslationPane({
 
   const set_text = (id: string, value: string) => on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, target: value } : block)));
   // '이 경고 무시': 그 칸(문단)에 경고 키를 기록한다. 같은 불일치일 때만 숨고, 내용이 바뀌어 다른 불일치가 생기면 다시 보인다
-  const ignore_text = (id: string, key: string) =>
-    on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, ignored: [...(block.ignored ?? []), key] } : block)));
-  const ignore_cell = (id: string, r: number, c: number, key: string) =>
+  const ignore_text = (id: string, keys: string[]) =>
+    on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, ignored: [...(block.ignored ?? []), ...keys] } : block)));
+  const ignore_cell = (id: string, r: number, c: number, keys: string[]) =>
     on_change(
       blocks.map((block) =>
         block.id === id && block.kind === "table"
-          ? { ...block, rows: block.rows.map((row, ri) => (ri === r ? { ...row, cells: row.cells.map((cell, ci) => (ci === c ? { ...cell, ignored: [...(cell.ignored ?? []), key] } : cell)) } : row)) }
+          ? { ...block, rows: block.rows.map((row, ri) => (ri === r ? { ...row, cells: row.cells.map((cell, ci) => (ci === c ? { ...cell, ignored: [...(cell.ignored ?? []), ...keys] } : cell)) } : row)) }
           : block,
       ),
     );
@@ -480,9 +572,38 @@ export function TranslationPane({
       ),
     );
 
+  // 원본 파일과 비교해 다른 곳이 있는지 (있으면 칸 단위 '숫자가 바뀐 칸' 표시는 겹치므로 줄에 따로 세지 않는다)
+  const source_check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
+  const source_red = source_check.available && source_check.count + source_check.ai_source.length > 0;
+
+  // 색 뜻(원본 글자를 읽지 못했으면 자동 비교를 하지 않은 이유)은 '번역본' 제목 오른쪽 ⓘ에 마우스를 올리면 보인다
+  const info = (
+    <span
+      className={styles.check_help}
+      tabIndex={0}
+      title={
+        source_text?.trim()
+          ? "빨강: 원본 파일과 다름 (숫자·단위·날짜·부등호·비교 표현(이하·이상·max 등)·LOT·시험명–결과 짝)\n주황: 프로그램이 판단할 수 없어 사람이 확인\n초록: 원본 파일과 일치\n빨강·주황 글자의 [자세히]를 누르면 어디가 다른지 나옵니다."
+          : "이 원본은 사진·스캔 PDF이거나 보안 설정이 걸린 PDF라 프로그램이 원본 글자를 읽지 못해, 번역 값을 자동으로 비교하지 않았습니다.\n틀린 곳이 있다는 뜻은 아닙니다. 숫자·단위·LOT는 원본을 보고 직접 비교해 주세요."
+      }
+      aria-label={source_text?.trim() ? "표시 색의 뜻" : "자동 비교를 하지 않은 이유"}
+    >
+      ⓘ
+    </span>
+  );
+
   return (
     <Pane
-      title={header}
+      title={
+        blocks.length ? (
+          <span className={styles.title_with_info}>
+            {header}
+            {info}
+          </span>
+        ) : (
+          header
+        )
+      }
       bar={bar}
       extra={
         blocks.length ? (
@@ -498,15 +619,19 @@ export function TranslationPane({
         <div className={styles.empty_pane}>{empty}</div>
       ) : (
         <>
+          {/* 대조 줄: 보여 줄 표시가 있을 때만 (원본 글자를 읽지 못했고 칸 경고도 없으면 줄을 비워 두지 않는다) */}
+          {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0 || Boolean(source_text?.trim())) && (
           <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 2 }}>
             <span className={styles.check_bar}>
-              {summary.mismatch ? <span className={styles.check_bad}>칸별 대조 필요 {summary.mismatch}건</span> : null}
-              {summary.empty > 0 && <span className={styles.check_warn}>미번역 {summary.empty}건</span>}
-              {summary.unclear > 0 && <span className={styles.check_warn}>원문 확인 필요 {summary.unclear}건</span>}
-              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} strict_columns={strict_columns} on_retranslate={on_retranslate} />
+              {/* 같은 실수를 두 번 세지 않게: 원본 파일과 비교한 결과에 다른 곳이 있으면 그 표시('원본 파일과 다른 값')만 보여 주고,
+                  원본 파일 비교가 불가능하거나(사진 원본) 거기서 다른 곳이 없을 때만 칸 단위 표시를 보여 준다. 표 안의 빨간 칸 표시는 그대로 */}
+              {summary.mismatch && !source_red ? <span className={styles.check_bad} title="같은 칸의 원문과 번역문에서 숫자·단위·기호가 다른 칸 수입니다. 표에서 빨간 칸을 확인해 주세요.">숫자가 바뀐 칸 {summary.mismatch}</span> : null}
+              {summary.empty > 0 && <span className={styles.check_warn} title="번역문이 비어 있는 칸 수입니다.">번역 안 된 칸 {summary.empty}</span>}
+              {summary.unclear > 0 && <span className={styles.check_warn} title="AI가 원문을 읽기 어려워 [원문 확인 필요]로 표시한 곳 수입니다.">AI가 못 읽은 곳 {summary.unclear}</span>}
+              <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} strict_columns={strict_columns} />
             </span>
-            <span>숫자·단위·날짜·부등호·LOT나 시험명–결과 짝이 원문과 다르면 빨갛게, 자동으로 판정할 수 없으면 주황으로 표시됩니다. 경고를 누르면 자세한 내용이 나옵니다.</span>
           </div>
+          )}
           <div className={styles.doc} style={{ ["--zoom" as string]: zoom.zoom }}>
             {blocks.map((block) => {
               if (block.kind === "table") {
@@ -522,10 +647,10 @@ export function TranslationPane({
                             if (!cell) return <Cell key={c} />;
                             const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
                             return (
-                              <Cell key={c} data-issue={issues.length ? "" : undefined}>
+                              <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? "" : undefined}>
                                 {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
                                 <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
-                                {issues.length > 0 && <IssueNotes issues={issues} source={cell.source} target={cell.target} on_ignore={(key) => ignore_cell(block.id, r, c, key)} />}
+                                {issues.length > 0 && <IssueNotes issues={issues} source={cell.source} target={cell.target} on_ignore={(keys) => ignore_cell(block.id, r, c, keys)} />}
                               </Cell>
                             );
                           })}
@@ -538,14 +663,14 @@ export function TranslationPane({
               const issues = block.kind === "signature" ? [] : shown_issues(checks.get(block.id));
               const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
               return (
-                <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-issue={issues.length ? "" : undefined}>
+                <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? "" : undefined}>
                   {show_source && block.source && <div className={styles.source_hint}>{block.kind === "bullet" ? `• ${block.source}` : block.source}</div>}
                   {block.kind === "signature" ? (
                     <p className={styles.doc_signature}>{block.target}</p>
                   ) : (
                     <EditText value={block.target} on_change={(value) => set_text(block.id, value)} label="번역문" />
                   )}
-                  {issues.length > 0 && <IssueNotes issues={issues} source={block.source} target={block.target} on_ignore={(key) => ignore_text(block.id, key)} />}
+                  {issues.length > 0 && <IssueNotes issues={issues} source={block.source} target={block.target} on_ignore={(keys) => ignore_text(block.id, keys)} />}
                 </div>
               );
             })}

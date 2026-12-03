@@ -310,12 +310,28 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역이 끝나 그 번역본에 임시 저장했습니다. 지금 화면에는 넣지 않았습니다. 보관함에서 열어 확인해 주세요.` });
   }
 
-  /** force_file: [원본 PDF로 다시 번역] — 읽어 낸 글자 대신 원본 파일(PDF·이미지)을 AI가 직접 읽게 한다 */
-  async function run_ai_translate(force_file = false) {
+  /**
+   * AI가 번역하며 알려 준 원문 언어로 '미확인' 원본 언어를 채운다 (사진 PDF처럼 등록 때 글자가 없어 못 정한 경우).
+   * 담당자가 고른 언어나 이미 정해진 언어는 바꾸지 않는다 (최신 기록 기준으로 확인). 화면 안내에 붙일 문구를 돌려준다.
+   */
+  async function fill_source_lang(job: { original: CoaOriginal; lang: string }, code: string | undefined) {
+    if (!code || code === "unknown" || !source_languages.some((language) => language.code === code)) return "";
+    let filled = false;
+    const next = await update_original(job.original.id, (current) => {
+      if (current.source_lang !== "unknown" || current.lang_by === "person") return {};
+      filled = true;
+      return { source_lang: code, lang_by: "ai", updated_at: new Date().toISOString() };
+    });
+    if (!next || !filled) return "";
+    const same = code === job.lang ? ` 원문이 번역 언어와 같은 ${language_label(code)}입니다. 번역 언어를 확인해 주세요.` : "";
+    return ` 원본 언어는 AI가 '${language_label(code)}'로 판단해 채웠습니다. 틀리면 원본 언어 칸에서 바꾸세요.${same}`;
+  }
+
+  async function run_ai_translate() {
     if (!original || busy) return;
     if (!ai?.enabled) return set_message({ kind: "error", text: ai?.reason ?? "AI를 사용할 수 없습니다." });
     // 글자를 못 읽었거나 일부 쪽(그림 결과표 등)이 확인 필요면, 또는 담당자가 원하면 원본 파일을 AI가 직접 읽는다
-    const use_file = force_file || !original.source_text || Boolean(original.missing_pages?.length);
+    const use_file = !original.source_text || Boolean(original.missing_pages?.length);
     if (use_file && !ai_readable_mimes.includes(original.mime)) return set_message({ kind: "error", text: "이 문서는 글자를 읽지 못해 번역할 수 없습니다. 원문을 직접 입력해 주세요." });
     if (has_any_target(work.blocks)) {
       const ok = await ask({
@@ -338,13 +354,14 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       form.append("target", job.lang);
       if (use_file) form.append("file", new File([original.file], original.file_name, { type: original.mime }));
       else form.append("text", original.source_text ?? "");
-      const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string };
+      const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string; source_language?: string };
+      const lang_note = await fill_source_lang(job, reply.source_language);
       // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
-      const body = { ...reply, blocks: align_tables_to_source(reply.blocks, job.original.source_text) };
+      const body = { blocks: align_tables_to_source(reply.blocks, job.original.source_text), model: reply.model };
       if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
         set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
         set_dirty(true);
-        set_message({ kind: "ok", text: "AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)" });
+        set_message({ kind: "ok", text: `AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)${lang_note}` });
       } else {
         await store_finished_translation(job, body);
       }
@@ -464,6 +481,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           {source && source.pair_unverified.length > 0 && (
             <p className={styles.alert} style={{ marginTop: ".5rem", background: "#fff7ed", color: "#b45309" }}>
               시험명–결과 짝 직접 확인 필요 {source.pair_unverified.length}개 — 원본과 비교해 확인한 뒤 저장해 주세요.
+            </p>
+          )}
+          {source && source.missing_lines.length > 0 && (
+            <p className={styles.alert} style={{ marginTop: ".5rem", background: "#fff7ed", color: "#b45309" }}>
+              번역본에서 찾을 수 없는 원본 줄 {source.missing_lines.length}개 — 설명·주의 문구가 빠지지 않았는지 원본과 비교해 확인해 주세요.
             </p>
           )}
           {original?.missing_pages?.length ? (
@@ -668,15 +690,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <span className={styles.top_sep} aria-hidden="true" />
 
             <div className={styles.top_langs}>
-              <label className={styles.lang_field} title={`원본 언어 — ${original.lang_by === "person" ? "담당자가 지정한 언어입니다." : "등록할 때 자동으로 판단한 언어입니다. 틀리면 바꾸세요."}`}>
+              <label className={styles.lang_field} title={`원본 언어 — ${original.lang_by === "person" ? "담당자가 지정한 언어입니다." : original.lang_by === "ai" ? "AI 번역 때 AI가 판단한 언어입니다. 틀리면 바꾸세요." : "등록할 때 자동으로 판단한 언어입니다. 틀리면 바꾸세요."}`}>
                 <span className={styles.select_with_badge}>
                   <select className={styles.select} aria-label="원본 언어" value={original.source_lang} onChange={(event) => change_source_lang(event.target.value)}>
                     {original.source_lang === "unknown" && <option value="unknown">미확인 — 골라 주세요</option>}
-                    {source_languages.map((language) => (
-                      <option key={language.code} value={language.code}>{language.label}</option>
-                    ))}
+                    {/* 번역 언어 목록과 같은 언어·순서로 보여 준다. 자동 판단으로 그 밖의 언어(태국어 등)가 정해졌으면 그 언어만 함께 둔다 */}
+                    {source_languages
+                      .filter((language) => target_languages.some((target) => target.code === language.code) || language.code === original.source_lang)
+                      .map((language) => (
+                        <option key={language.code} value={language.code}>{language.label}</option>
+                      ))}
                   </select>
-                  {original.source_lang !== "unknown" && original.lang_by !== "person" && <span className={styles.auto_badge}>자동 감지</span>}
+                  {original.source_lang !== "unknown" && original.lang_by !== "person" && <span className={styles.auto_badge}>{original.lang_by === "ai" ? "AI 판단" : "자동 감지"}</span>}
                 </span>
               </label>
               <span className={styles.lang_arrow} aria-hidden="true">→</span>
@@ -767,7 +792,6 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               blocks={work.blocks}
               source_text={original.source_text}
               missing_pages={original.missing_pages}
-              on_retranslate={ai_readable_mimes.includes(original.mime) && ai?.enabled ? () => run_ai_translate(true) : undefined}
               unconfirmed_pages={unconfirmed_pages}
               strict_columns={strict_columns_of(original)}
               on_change={(blocks) => {
