@@ -1,11 +1,18 @@
 // 혜윰 양식 그대로 CI 시트 + PL 시트 엑셀 (Claude, 11/30). HYEYUM_CI_PL.xlsx 기준 병합·테두리·Verdana·열 너비.
 // 금액·합계는 엑셀 수식이라 파일에서 단가를 고쳐도 다시 계산된다. 브라우저에서 만든다 (exceljs는 필요할 때 불러옴).
 import type { Border, CellRichTextValue, CellValue, Worksheet } from "exceljs";
-import { is_cents, type DocData } from "./calc";
+import { currency_info, type DocData } from "./calc";
 
 const XV = { name: "Verdana", size: 10 };
 const THIN: Partial<Border> = { style: "thin" };
-const FMT_USD = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)';
+/** 회계 서식: 통화 기호 왼쪽 · 숫자 오른쪽 (KRW·JPY는 소수 없음, 단가가 최소 단위로 안 떨어지면 소수 4자리) */
+const fmt_money = (cur: string | undefined, dp?: number) => {
+  const c = currency_info(cur);
+  const d = dp ?? c.dp;
+  const n = d ? `#,##0.${"0".repeat(d)}` : "#,##0";
+  return `_("${c.symbol}"* ${n}_);_("${c.symbol}"* \\(${n}\\);_("${c.symbol}"* "-"??_);_(@_)`;
+};
+const whole = (v: number, dp: number) => Math.abs(v * 10 ** dp - Math.round(v * 10 ** dp)) < 1e-6;
 const FMT_INT = "#,##0";
 const FMT_2 = "#,##0.00";
 
@@ -67,7 +74,9 @@ function build_ci(ws: Worksheet, d: DocData) {
   merge(ws, "A9:F9", "");
   ([[2, 28.75], [3, 63.5], [4, 97.25], [5, 29.5], [6, 27.5], [7, 41.5], [8, Math.max(55.25, 14 * (d.remark.split("\n").length + 1))]] as const)
     .forEach(([r, h]) => (ws.getRow(r).height = h));
-  ["No.", "Description of goods", "Unit", "Qty", "Unit Price", "Line Total"].forEach((t, i) => {
+  const c = currency_info(d.currency), tag = c.code !== "USD" ? ` (${c.code})` : "";
+  const FMT_MONEY = fmt_money(c.code);
+  ["No.", "Description of goods", "Unit", "Qty", `Unit Price${tag}`, `Line Total${tag}`].forEach((t, i) => {
     put(ws, ws.getCell(10, i + 1).address, t, { font: { bold: true }, h: "center", v: "middle" });
     box(ws, 10, i + 1, 10, i + 1);
   });
@@ -77,14 +86,14 @@ function build_ci(ws: Worksheet, d: DocData) {
     put(ws, "B" + r, x.desc, { v: "middle" });
     put(ws, "C" + r, x.unit, { h: "center", v: "middle" });
     put(ws, "D" + r, x.qty, { h: "center", v: "middle", fmt: FMT_INT });
-    put(ws, "E" + r, x.price, { h: "center", v: "middle", fmt: is_cents(x.price) ? FMT_USD : FMT_USD.replaceAll("0.00", "0.0000") });
-    put(ws, "F" + r, { formula: `ROUND(E${r}*D${r},2)`, result: Number(x.amt.toFixed(2)) }, { h: "right", v: "middle", fmt: FMT_USD });
+    put(ws, "E" + r, x.price, { h: "center", v: "middle", fmt: whole(x.price, c.dp) ? FMT_MONEY : fmt_money(c.code, 4) });
+    put(ws, "F" + r, { formula: `ROUND(E${r}*D${r},${c.dp})`, result: Number(x.amt.toFixed(c.dp)) }, { h: "right", v: "middle", fmt: FMT_MONEY });
     for (let c = 1; c <= 6; c++) box(ws, r, c, r, c);
     r++;
   });
   const total = d.ci.reduce((a, x) => a + x.amt, 0);
   merge(ws, `A${r}:E${r}`, "Total Amount", { font: { bold: true }, h: "center", v: "middle" });
-  put(ws, "F" + r, { formula: d.ci.length ? `SUM(F11:F${r - 1})` : "0", result: Number(total.toFixed(2)) }, { font: { bold: true }, h: "right", v: "middle", fmt: FMT_USD });
+  put(ws, "F" + r, { formula: d.ci.length ? `SUM(F11:F${r - 1})` : "0", result: Number(total.toFixed(c.dp)) }, { font: { bold: true }, h: "right", v: "middle", fmt: FMT_MONEY });
   box(ws, r, 6, r, 6);
   r++;
   merge(ws, `A${r}:F${r}`, "", {}, "lrt");
