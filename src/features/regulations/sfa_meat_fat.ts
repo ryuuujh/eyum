@@ -67,13 +67,16 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
     id: meat_fat_question_id(part), label: `${part.name}의 동물성 원료 종류 · 싱가포르 SFA`,
     title: `${part.name}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
     help: `${known}원료 명세서나 원재료 표시에서 확인하세요. 닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.`,
-    options: [
-      { value: "yes", label: "육류 또는 동물성 유지가 들어가요" },
-      { value: "no", label: "들어가지 않아요 (우유·달걀 등만)" },
-      { value: "unknown", label: "공급처에 확인할게요" },
-    ],
+    options: meat_fat_options,
   };
 }
+
+// 질문 ①의 선택지. AI 문구 요청(sfa_wording.ts)도 같은 문구를 참고용으로 보낸다(값과 판정은 바꾸지 않는다).
+export const meat_fat_options: Question["options"] = [
+  { value: "yes", label: "육류 또는 동물성 유지가 들어가요" },
+  { value: "no", label: "들어가지 않아요 (우유·달걀 등만)" },
+  { value: "unknown", label: "공급처에 확인할게요" },
+];
 
 // 싱가포르 전용 질문 ②(완제품 전체, 한 번): 육류·유지 포함이 하나 이상 확인되면 묻는다.
 export function sfa_small_amount_question(product: ReviewProduct, answers: Answers): Question | null {
@@ -177,8 +180,10 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
       status: "필수", title: "SFA 평가·승인용 자료 준비", present, documents: documents(product, present),
       reason: `${names}에 육류·동물성 유지가 들어가고, 완제품이 SFA FAQ의 소량 함유 사례에 해당한다고 확인했습니다. SFA는 이런 제품이 SFA의 평가·승인을 받아야 한다고 안내합니다. 아래 자료를 근거 서류와 함께 SFA Online Feedback Form으로 제출합니다. 자료 준비는 승인이 아닙니다. 승인 여부는 SFA 회신으로만 확인합니다.${later ? `${later} 확인 결과에 따라 자료 범위가 늘어날 수 있습니다.` : ""}`,
       follow_ups: [
-        { owner: "수출자·제조사", action: `SFA 평가용 자료 5종(완제품 원산지, ${names} 원료 원산지, 열처리 공정도, 육류·유지 비율 배합)을 준비하세요.` },
-        { owner: "현지 수입자", action: "UEN·SFA 면허번호와 함께 SFA Online Feedback Form으로 평가를 요청하고 승인 회신을 받으세요." },
+        // 준비 자료는 5종(documents)이고, 담당자별로 나눠 지시한다: 수출자·제조사 4종 + 현지 수입자 UEN·SFA 면허번호와 제출.
+        // 자료 준비와 실제 승인 여부(체크리스트 행의 approval)는 계속 따로 표시한다.
+        { owner: "수출자·제조사", action: `완제품 원산지, ${names} 원료 원산지, 열처리 공정도, 육류·유지 비율 배합 자료 4종을 준비하세요.` },
+        { owner: "현지 수입자", action: "수입자 UEN과 SFA 면허번호를 준비하고, 자료 5종(위 4종 + UEN·SFA 면허번호)을 SFA Online Feedback Form으로 제출해 평가를 요청하세요. SFA 승인 회신 전까지 실제 승인 여부는 확인되지 않은 상태예요." },
         ...pending,
       ],
     };

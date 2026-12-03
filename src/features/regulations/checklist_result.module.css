@@ -103,6 +103,13 @@
 .documents li strong { display: block; color: var(--reg_ink); }
 .documents small { font-size: .76rem; }
 .documents small[data-cn] { display: block; font-variant-numeric: tabular-nums; }
+/* 접힌 행에서도 보이는 단위별 상태(예: 상온 봉지 판정 대기 · 증명서 유형 별도 확인)와 답이 필요한 질문 수 */
+.row_marks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem .7rem; padding-inline-start: 23px; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
+.row_marks .status { padding: .05rem .45rem; font-size: .7rem; }
+.question_link { display: grid; gap: .1rem; width: 100%; padding: .4rem .55rem; border: 1px solid var(--reg_line); border-radius: 6px; background: #fff; color: var(--reg_ink); font: inherit; text-align: left; cursor: pointer; }
+.question_link small { color: var(--reg_muted); }
+.question_link span { color: var(--reg_green); font-weight: 600; text-decoration: underline; text-underline-offset: .2rem; }
+.overlap_note { margin: -.2rem 0 .4rem; }
 .approval { padding: .5rem .65rem; border-radius: 6px; background: #fff4d6; color: #6a4b00; }
 .approval b { margin-inline-end: .4rem; }
 
@@ -117,5 +124,6 @@
   .basis .basis_actions button, .filters button { min-height: 40px; }
   .row > summary { grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .4rem; padding: .5rem .1rem; }
   .row_owner { grid-column: 1 / -1; padding-inline-start: 1rem; }
+  .row_marks { padding-inline-start: 1rem; }
   .row_detail { padding-inline-start: 6px; }
 }

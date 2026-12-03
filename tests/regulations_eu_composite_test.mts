@@ -134,10 +134,11 @@ test('회귀 ③: 품질 목적 온도 관리의 최저온도 +4°C·0°C·-1°C
     ...(min === undefined ? [] : [['fr_min_temp', min, 'text'] as Step]),
     ...cn('', '19019099', BASIS, 'yes'),
   ]);
-  // +4°C, 정확히 0°C → 상온 제품 경로(이 COMP 규칙 해당 없음, 상온 복합식품 증명서 확인)
+  // +4°C, 정확히 0°C → 상온 제품 경로. CN 목록 해당이라 ‘준비할 증명서 없음’이 아니라 판정 대기 · 증명서 유형 별도 확인(2026-12-03 변경)
   for (const min of ['+4', '4°C', '0']) {
     const f = finding(product, managed(min));
-    assert.equal(f.status, '해당 없음', min);
+    assert.equal(f.status, '판정 대기', min);
+    assert.equal(f.units[0].check, 'certificate_type', min);
     assert.match(f.units[0].note, /품질·기술 목적 온도 관리 · 최저 \d+°C\(0°C 이상\)/);
     assert.ok(f.follow_ups.some((t) => /공식 증명서 또는 사적 증명서/.test(t.action)));
   }
@@ -152,11 +153,15 @@ test('회귀 ③: 품질 목적 온도 관리의 최저온도 +4°C·0°C·-1°C
     assert.match(f.units[0].note, /최저 운송·보관 온도 미확인/);
     assert.ok(f.follow_ups.some((t) => /실제 최저 운송·보관 온도\(°C\)를 확인해 입력/.test(t.action)));
   }
-  // 0°C에서 -1°C·미확인으로 수정 → 이전 상온 예외(해당 없음)가 남지 않음
+  // 0°C에서 -1°C·미확인으로 수정 → 이전 상온 예외(증명서 유형 확인)가 남지 않고 온도 확인으로 바뀐다
   const zero = managed('0');
-  assert.equal(finding(product, zero).status, '해당 없음');
-  assert.equal(finding(product, run([['fr_min_temp', '-1', 'text']], zero)).status, '판정 대기');
-  assert.equal(finding(product, run([['fr_min_temp', '', 'text']], zero)).status, '판정 대기');
+  assert.equal(finding(product, zero).units[0].check, 'certificate_type');
+  for (const min of ['-1', '']) {
+    const edited = finding(product, run([['fr_min_temp', min, 'text']], zero));
+    assert.equal(edited.status, '판정 대기', min);
+    assert.equal(edited.units[0].check, undefined, min);
+    assert.match(edited.units[0].note, /영하|최저 운송·보관 온도 미확인/, min);
+  }
   // 온도 선택을 바꾸면 최저온도 입력도 비워져, 다시 ‘품질 목적’으로 돌아와도 이전 0°C가 되살아나지 않음
   const toggled = run([['fr_temp', 'yes'], ['fr_temp', 'managed']], zero);
   assert.equal(toggled.texts.fr_min_temp, undefined);
@@ -170,9 +175,10 @@ test('회귀 ③: 품질 목적 온도 관리의 최저온도 +4°C·0°C·-1°C
     ...cn('_1', '19012000', BASIS, 'yes'), ...cn('_2', '19019099', BASIS, 'yes')]);
   const f = finding(set, pouches);
   assert.equal(f.status, '필수');
-  assert.deepEqual(f.units.map((u) => u.status), ['필수', '해당 없음']);
+  // 분말 봉지(상온 제품 경로 · CN 목록 해당)는 판정 대기 · 증명서 유형 별도 확인(2026-12-03 변경)
+  assert.deepEqual(f.units.map((u) => [u.status, u.check]), [['필수', undefined], ['판정 대기', 'certificate_type']]);
   const pouch_below = run([['fr_min_temp_2', '-1', 'text']], pouches);
-  assert.deepEqual(finding(set, pouch_below).units.map((u) => u.status), ['필수', '판정 대기']);
+  assert.deepEqual(finding(set, pouch_below).units.map((u) => [u.status, u.check]), [['필수', undefined], ['판정 대기', undefined]]);
   assert.equal(pouch_below.answers.fr_temp_1, 'yes');
 });
 
@@ -198,12 +204,13 @@ test('리뷰(이전) ③: 냉장·상온 두 봉지는 각자의 판정을 유�
   const f = finding(set, input);
   assert.equal(f.status, '필수');
   assert.deepEqual(f.composite, ['냉장 크림 소스 봉지']);
-  assert.deepEqual(f.units.map((u) => [u.name, u.status]), [['냉장 크림 소스 봉지', '필수'], ['상온 치즈 분말 봉지', '해당 없음']]);
+  // 상온 봉지는 CN을 입력하지 않아 ‘해당 없음’이 아니라 판정 대기 · CN 확인 먼저(2026-12-03 변경)
+  assert.deepEqual(f.units.map((u) => [u.name, u.status, u.check]), [['냉장 크림 소스 봉지', '필수', undefined], ['상온 치즈 분말 봉지', '판정 대기', 'cn_first']]);
   assert.match(f.documents[0].name, /· 냉장 크림 소스 봉지$/);
   const powder = run([['fr_temp_2', 'unknown']], input);
   assert.deepEqual(finding(set, powder).units.map((u) => u.status), ['필수', '판정 대기']);
   const sauce = run([['fr_cn_code_1', '19019099', 'text']], input);
-  assert.deepEqual(finding(set, sauce).units.map((u) => u.status), ['판정 대기', '해당 없음']);
+  assert.deepEqual(finding(set, sauce).units.map((u) => u.status), ['판정 대기', '판정 대기']);
   assert.equal(sauce.answers.fr_temp_2, 'no');
   assert.deepEqual(ids(cheese_sauce(), run(mixed_all)).filter((id) => id.startsWith('fr_temp')), ['fr_temp']);
 });
@@ -253,4 +260,148 @@ test('⑤ 프랑스 → 싱가포르 전환: 프랑스 전용 질문·서류가 
   assert.equal(sfa_meat_fat_finding(product, sg_done.answers).status, '필수');
   assert.equal(comp_row(product, sg_done)?.status, '필수');
   assert.equal(sg_done.texts.fr_cn_code, '19019099');
+});
+
+// 2026-12-03: 상온 보관 가능 복합식품이 ‘준비할 증명서 없음’으로 보이지 않게 한다. 증명서 종류는 자동 확정하지 않는다.
+test('상온 복합식품: CN 목록 해당 → 판정 대기·증명서 유형 별도 확인, CN 미확인 → CN 먼저, CN 목록 밖 → 기존 원료 요건', async () => {
+  const { row_matches } = await import('../src/features/regulations/checklist.ts');
+  const product = cheese_sauce();
+  const shelf = (extra: Step[]) => run([...mixed_base.filter(([id]) => id !== 'fr_temp'), ['fr_temp', 'no'], ...extra]);
+  // CN 목록 해당
+  const inside = shelf(cn('', '1901 90 99', BASIS, 'yes'));
+  const row = comp_row(product, inside)!;
+  assert.equal(row.status, '판정 대기');
+  assert.equal(finding(product, inside).title, '상온 보관 가능 · 제20조 CN 목록 해당 · 증명서 유형 별도 확인');
+  assert.equal(row.units![0].check, 'certificate_type');
+  assert.match(row.units![0].note, /증명서 유형 별도 확인\(공식 증명서 또는 사적 증명서\)/);
+  assert.match(row.reason, /증명서 유형\(공식 증명서 또는 사적 증명서.*별도로 확인해야 합니다\. 이 화면은 증명서 종류를 확정하지 않습니다/);
+  assert.equal(row.documents, undefined); // 증명서 종류·자료 목록을 자동으로 정하지 않음
+  assert.equal(row.approval, undefined);
+  assert.ok(row.follow_ups!.some((t) => /공식 증명서 또는 사적 증명서\(이행규정 \(EU\) 2020\/2235 부속서 V\) 요건을 따로 확인/.test(t.action)));
+  // 필터: 판정 대기에 나오고 해당 없음에는 나오지 않는다
+  assert.equal(row_matches(row, '판정 대기'), true);
+  assert.equal(row_matches(row, '해당 없음'), false);
+  assert.doesNotMatch(`${row.reason} ${row.units![0].note}`, /필요 없|불필요|해당 없음/);
+  // CN 미확인(코드·근거 없음): 코드와 대조 근거 확인을 먼저 안내
+  const unproven = finding(product, shelf([['fr_cn', 'yes']]));
+  assert.equal(unproven.status, '판정 대기');
+  assert.equal(unproven.units[0].check, 'cn_first');
+  assert.match(unproven.units[0].note, /상온 보관 가능 · 적용 품목 범위\(CN\) 확인 미완료 · CN 8자리·대조 근거 입력 필요/);
+  assert.match(unproven.follow_ups[0].action, /CN 8자리와 대조 근거로 제20조 목록 해당 여부를 먼저 확인하세요/);
+  assert.doesNotMatch(unproven.title, /증명서 유형/);
+  // 유효한 근거로 CN 목록 밖: 기존 원료 요건 안내 유지
+  const outside = comp_row(product, shelf(cn('', '0406 10 30', BASIS, 'no')))!;
+  assert.equal(outside.status, '해당 없음');
+  assert.ok(outside.follow_ups!.some((t) => /853\/2004 제6조\(4\)의 요건을 충족하는지 확인/.test(t.action)));
+  assert.ok(!outside.units!.some((u) => u.check));
+});
+
+test('한 제품 안의 비상온 봉지 COMP 필수 + 상온 봉지 증명서 유형 별도 확인: 둘 다 보이고 두 필터에 모두 나온다', async () => {
+  const { row_matches } = await import('../src/features/regulations/checklist.ts');
+  const set = two_pouch();
+  const input = run([...two_pouch_base, ...cn('_1', '19012000', BASIS, 'yes'), ...cn('_2', '19019099', BASIS, 'yes')]);
+  const row = comp_row(set, input)!;
+  assert.equal(row.status, '필수');
+  assert.deepEqual(row.units!.map((u) => [u.name, u.status, u.check]), [
+    ['냉장 크림 소스 봉지', '필수', undefined], ['상온 치즈 분말 봉지', '판정 대기', 'certificate_type']]);
+  assert.equal(finding(set, input).title, 'EU 공식 증명서(COMP) 준비 · 상온 치즈 분말 봉지 증명서 유형 별도 확인');
+  assert.match(row.reason, /상온 치즈 분말 봉지은\(는\) 상온 보관 가능 복합식품이고 제20조 CN 목록에 해당해/);
+  // COMP 자료는 비상온 봉지에만, 상온 봉지 증명서는 자동으로 정하지 않음
+  assert.match(row.documents![0].name, /· 냉장 크림 소스 봉지$/);
+  assert.ok(row.follow_ups!.some((t) => /^상온 치즈 분말 봉지은\(는\) 상온 보관 가능 복합식품/.test(t.action)));
+  assert.equal(row_matches(row, '필수'), true);
+  assert.equal(row_matches(row, '판정 대기'), true);
+  assert.equal(row_matches(row, '해당 없음'), false);
+});
+
+// 2026-12-03 보완: COMP 행의 ‘답이 필요한 질문’은 판정에 실제로 부족한 입력만, 담당자·준비 시점은 판정에 맞춘다.
+const comp_needs = async (product: P, input: ReviewInput) => {
+  const { row_waiting_questions } = await import('../src/features/regulations/checklist.ts');
+  const questions = review_questions(product, 'fr', input.answers);
+  const row = comp_row(product, input)!;
+  return { row, unanswered: questions.filter((q) => !input.answers[q.id]).map((q) => q.id),
+    targets: row_waiting_questions(row, questions.filter((q) => !input.answers[q.id]), questions).map((need) => need.target) };
+};
+const no_issue = (row: any) => !/관할 당국/.test(row.owner) && !row.follow_ups.some((t: any) => /관할 당국에 EU 공식 증명서\(COMP\) 발급/.test(t.action));
+
+test('부족한 입력 ①: CN 목록 밖(유효한 코드·근거) 단일 제품 → 해당 없음, 온도·EU 입국은 COMP 행의 필요한 질문이 아님, 원료 요건 업무 유지', async () => {
+  const product = cheese_sauce();
+  const input = run([['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ...cn('', '0406 10 30', BASIS, 'no')]);
+  const { row, unanswered, targets } = await comp_needs(product, input);
+  assert.equal(row.status, '해당 없음');
+  assert.ok(unanswered.includes('fr_temp') && unanswered.includes('fr_eu_entry')); // 질문 목록에는 남아 있지만
+  assert.deepEqual(row.needs, []);
+  assert.deepEqual(targets, []); // COMP 행은 묻지 않는다
+  assert.ok(row.follow_ups!.some((t) => /CN 0406 10 30로 제20조 목록 밖임을 확인.*853\/2004 제6조\(4\)의 요건을 충족하는지 확인/.test(t.action)));
+  assert.ok(no_issue(row));
+});
+
+test('부족한 입력 ②: CN 목록 해당 + 유효한 8자리, 대조 근거 비어 있음 → 판정 대기, 그 제품·봉지의 근거 입력란으로 이동', async () => {
+  const product = cheese_sauce();
+  const input = run([...mixed_base, ['fr_cn', 'yes'], ['fr_cn_code', '1901 90 99', 'text']]);
+  const { row, targets } = await comp_needs(product, input);
+  assert.equal(row.status, '판정 대기');
+  assert.deepEqual(row.needs, ['fr_cn_basis']);
+  assert.deepEqual(targets, ['input_fr_cn_basis']);
+  assert.equal(row.timing, '선적 전 CN 코드·근거 확인');
+  assert.ok(no_issue(row));
+  // 별도 포장: 근거가 빈 봉지(분말)의 입력란만
+  const set = two_pouch();
+  const pouches = run([...two_pouch_base.filter(([id]) => id !== 'fr_temp_2'), ['fr_temp_2', 'yes'], ...cn('_1', '19012000', BASIS, 'yes'), ['fr_cn_2', 'yes'], ['fr_cn_code_2', '19019099', 'text']]);
+  const pouch = await comp_needs(set, pouches);
+  assert.equal(pouch.row.status, '필수'); // 소스 봉지는 필수 확정
+  assert.deepEqual(pouch.targets, ['input_fr_cn_basis_2']);
+  assert.match(pouch.row.units![1].note, /대조 근거 입력 필요/);
+  // 근거를 넣으면 부족한 입력이 사라지고 두 봉지 모두 필수
+  const filled = await comp_needs(set, run([['fr_cn_basis_2', BASIS, 'text']], pouches));
+  assert.deepEqual(filled.targets, []);
+  assert.deepEqual(filled.row.units!.map((u) => u.status), ['필수', '필수']);
+});
+
+test('부족한 입력 ③: 품질 목적 냉장 + 최저온도 비어 있음 → 판정 대기, 온도 입력란으로 이동, 0°C 입력 시 기존 온도 판정대로 갱신', async () => {
+  const product = cheese_sauce();
+  const input = run([...mixed_base.filter(([id]) => id !== 'fr_temp'), ['fr_temp', 'managed'], ...cn('', '19019099', BASIS, 'yes')]);
+  const { row, targets } = await comp_needs(product, input);
+  assert.equal(row.status, '판정 대기');
+  assert.deepEqual(targets, ['input_fr_min_temp']);
+  assert.match(row.units![0].note, /최저 운송·보관 온도 미확인/);
+  // 형식 오류도 부족한 입력, 영하는 입력은 있으므로 이동 대상이 아님(판단 문제)
+  assert.deepEqual((await comp_needs(product, run([['fr_min_temp', '영상', 'text']], input))).targets, ['input_fr_min_temp']);
+  assert.deepEqual((await comp_needs(product, run([['fr_min_temp', '-1', 'text']], input))).targets, []);
+  // 0°C → 상온 제품 경로(Q&A 1.11) · CN 목록 해당 → 증명서 유형 별도 확인
+  const zero = await comp_needs(product, run([['fr_min_temp', '0', 'text']], input));
+  assert.equal(zero.row.status, '판정 대기');
+  assert.equal(zero.row.units![0].check, 'certificate_type');
+  assert.deepEqual(zero.targets, []);
+  assert.equal(zero.row.timing, '선적 전 증명서 유형 확인');
+});
+
+test('담당자·준비 시점: 상온 증명서 유형 미정 / CN 미확인 / 혼합(비상온 필수 + 상온 별도 확인), 관할 당국 발급은 필수 단위에만', () => {
+  const product = cheese_sauce();
+  const shelf = (extra: Step[]) => run([...mixed_base.filter(([id]) => id !== 'fr_temp'), ['fr_temp', 'no'], ...extra]);
+  const cert = comp_row(product, shelf(cn('', '19019099', BASIS, 'yes')))!;
+  assert.equal(cert.timing, '선적 전 증명서 유형 확인');
+  assert.equal(cert.owner, '현지 수입자·수출자');
+  assert.ok(no_issue(cert));
+  const cn_missing = comp_row(product, shelf([['fr_cn', 'yes']]))!;
+  assert.equal(cn_missing.timing, '선적 전 CN 코드·근거 확인');
+  assert.equal(cn_missing.owner, '현지 수입자·통관 대리인');
+  assert.ok(no_issue(cn_missing));
+  // 비상온 단일 제품 필수: 기존 발급 안내
+  const required = comp_row(product, run(mixed_all))!;
+  assert.equal(required.timing, '선적 전 발급');
+  assert.match(required.owner, /^수출자·생산국 관할 당국·현지 수입자/);
+  // 혼합: 소스 봉지 필수(발급) + 분말 봉지 증명서 유형 확인 → 두 업무 모두
+  const set = two_pouch();
+  const mixed = comp_row(set, run([...two_pouch_base, ...cn('_1', '19012000', BASIS, 'yes'), ...cn('_2', '19019099', BASIS, 'yes')]))!;
+  assert.equal(mixed.status, '필수');
+  assert.equal(mixed.timing, '선적 전 발급 · 선적 전 증명서 유형 확인');
+  const actions = mixed.follow_ups!.map((t) => t.action);
+  const issue = actions.filter((a) => /관할 당국에 EU 공식 증명서\(COMP\) 발급/.test(a));
+  assert.equal(issue.length, 1);
+  assert.match(issue[0], /^냉장 크림 소스 봉지에 대해 생산국 관할 당국에/);
+  assert.doesNotMatch(issue[0], /상온 치즈 분말/);
+  assert.ok(actions.some((a) => /^상온 치즈 분말 봉지은\(는\) 상온 보관 가능 복합식품.*공식 증명서 또는 사적 증명서/.test(a)));
+  // 판정 대기·해당 없음에는 관할 당국 발급 지시가 없다
+  for (const row of [cert, cn_missing]) assert.equal(row.approval, undefined);
 });
