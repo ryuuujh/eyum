@@ -22,6 +22,8 @@ import {
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
+import { question_title, wording_question_ids } from "./sfa_wording";
+import { useSfaWording } from "./use_sfa_wording";
 import styles from "./regulations.module.css";
 
 function fr_why_for(id: string) {
@@ -152,11 +154,14 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
   const [input, set_input] = useState<ReviewInput>(empty_input);
   const { answers, texts } = input;
+  // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 열린 제품이 아니면 요청하지 않는다.
+  const wording_for = useSfaWording(active ? wording_question_ids(product, country.code, answers) : []);
 
   if (!active) return null;
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 그린다.
   const questions = review_questions(product, country.code, answers);
   const unanswered = questions.filter((question) => !answers[question.id]);
+  const title_of = (question: Question) => question_title(question, product, wording_for(question.id));
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   const steam = steam_answer(product, answers);
@@ -237,7 +242,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             <div className={styles.columns}>
               <div>
                 <p className={styles.kicker}>질문 {order + 1}/{questions.length} · {question.label}{!answer && <span className={styles.unanswered_tag}>미답</span>}</p>
-                <h3 id={title_id} className={styles.card_title}>{question.title}</h3>
+                <h3 id={title_id} className={styles.card_title} data-wording={title_of(question).source}>{title_of(question).title}</h3>
                 <p className={styles.note}>{question.help}</p>
                 <fieldset className={styles.question} aria-labelledby={`${title_id} q_${question.id}_legend`}>
                   <legend id={`q_${question.id}_legend`}>답변 선택</legend>
@@ -276,7 +281,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         <p className={styles.note}>바로 확인할 수 없는 항목은 ‘확인할게요’나 ‘모름’을 골라도 돼요. 그 항목은 체크리스트에서 판정 대기와 남은 확인 사항으로 남아요.</p>
         <ul className={styles.pending_list}>{unanswered.map((question) => <li key={question.id}>
           <button type="button" onClick={() => move_to(`q_${question.id}`)}>
-            <small>{question.label}</small><span>{question.title}</span>
+            <small>{question.label}</small><span>{title_of(question).title}</span>
           </button>
         </li>)}</ul>
       </div> : <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}

@@ -441,3 +441,25 @@
   - `feature_spec.md`: ‘페이지 스크롤과 제품 탭 줄 고정’ 절과 검증 표를 추가하고, 2차의 박스 스크롤 항목은 ‘3차에서 대체’로 표시했다.
 - 판단: 공통 레이아웃을 바꾸지 않았다. 고정 대상은 선택 탭 하나가 아니라 탭 줄 전체라서 `tablist`를 감싼 `product_bar`를 sticky로 두었다. Tab 키로 탭 줄 아래에 가려진 요소에 초점이 가도 탭 줄에 가리지 않도록 입력·버튼 등에도 scroll-margin을 주었다.
 - 남은 질문: 최종 화면은 담당자가 로컬에서 직접 확인한다. 전체 lint 실패(`private_data/demo_registration/register.cjs`, Git 제외)는 이전과 같고 이번 변경과 무관하다.
+
+## 2026-12-02 SFA 구성품별 질문 제목에 생성형 AI 문구 연결
+
+- 요청: 싱가포르 SFA 제품 특성 질문 한 종류(`sfa_meat_fat_question`, `sg_meat_fat_*`)에 생성형 AI를 연결해 달라는 지시. 기존 규칙이 정한 질문을 쉽게 표현하는 것이 목표다.
+  - AI는 화면의 질문 제목 한 문장만 바꾼다. 조건·ID·선택지·답변값·도움말·출처·후속 질문·판정은 기존 코드를 쓴다. `sg_small_amount`와 프랑스 COMP는 대상이 아니다.
+  - 기존 서버 OpenAI 방식과 `OPENAI_API_KEY`·`OPENAI_MODEL`을 재사용하고, 최소 정보만 보낸다.
+  - 실패하면 기존 문구로 끝까지 진행한다. 다시 그릴 때 재호출하지 않고, 늦은 응답은 표시하지 않는다.
+- 확인한 기존 방식: `products/extract.ts`·`certificates/coa_ai_server.ts`는 `openai` SDK `responses.parse` + zod 형식이다. `export_documents/address_split`는 같은 사이트 확인, 호출 제한, 키·모델 없으면 503이다. 공통 OpenAI 서버 코드는 아직 없어 규제 기능 안에 두었다.
+- 반영 파일
+  - `sfa_wording.ts`(새 파일): 자리표시자 기본 문장, 모델 지시문·입력, 응답 검사 `check_wording`, 키·모델 확인과 시간 제한을 묶은 `resolve_wording`(호출 함수 주입), 대상 질문 ID `wording_question_ids`, 화면 제목 `question_title`.
+  - `sfa_wording_server.ts`(새 파일): SDK 호출(`store: false`, 재시도 0). 검사를 통과한 문구를 1시간 메모리에 보관하고, 동시 요청은 한 호출로 합친다.
+  - `src/app/api/regulations/sfa_question_wording/route.ts`(새 파일): POST. 같은 사이트 요청만 받고 IP별 1분 20회로 제한한다. 결과에 따라 200·503·502를 돌려준다.
+  - `use_sfa_wording.ts`(새 파일): 기존 `screening_requests` 보관소로 지금 보이는 질문 ID만 요청하고, 빠진 키는 취소한다. 응답은 화면에서도 같은 검사를 거친다.
+  - `use_selected_screening.ts`: `useRequests`를 내보낸다.
+  - `regulation_review.tsx`: 질문 카드와 ③ 미답 목록의 제목만 `question_title`로 표시한다(`data-wording="ai"|"base"`).
+  - `sfa_meat_fat.ts`: 선택지를 `meat_fat_options` 상수로 꺼냈다. 값·문구는 그대로다.
+  - `tests/regulations_sfa_wording_test.mts`(새 시험 8개), `feature_spec.md`.
+- 판단
+  - 구성품 이름을 자리표시자로 두어 입력이 제품과 무관해졌다. 그래서 서버 보관 문구를 모든 제품에 쓸 수 있다.
+  - 자리표시자 뒤 조사는 받침과 무관한 ‘의/에’만 허용했다. 실제 이름을 넣었을 때 문법이 깨지지 않게 하기 위해서다.
+  - 새 환경변수와 공통 파일 변경은 없다.
+- 남은 질문: 로컬에 키가 없어 실제 모델이 검사를 통과하는 문구를 내는지는 미검증이다. 사용할 모델 ID, 로그인 세션 확인, 사용량 한도는 미정 사항에 추가했다.

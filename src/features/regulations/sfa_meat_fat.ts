@@ -67,13 +67,16 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
     id: meat_fat_question_id(part), label: `${part.name}의 동물성 원료 종류 · 싱가포르 SFA`,
     title: `${part.name}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
     help: `${known}원료 명세서나 원재료 표시에서 확인하세요. 닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.`,
-    options: [
-      { value: "yes", label: "육류 또는 동물성 유지가 들어가요" },
-      { value: "no", label: "들어가지 않아요 (우유·달걀 등만)" },
-      { value: "unknown", label: "공급처에 확인할게요" },
-    ],
+    options: meat_fat_options,
   };
 }
+
+// 질문 ①의 선택지. AI 문구 요청(sfa_wording.ts)도 같은 문구를 참고용으로 보낸다(값과 판정은 바꾸지 않는다).
+export const meat_fat_options: Question["options"] = [
+  { value: "yes", label: "육류 또는 동물성 유지가 들어가요" },
+  { value: "no", label: "들어가지 않아요 (우유·달걀 등만)" },
+  { value: "unknown", label: "공급처에 확인할게요" },
+];
 
 // 싱가포르 전용 질문 ②(완제품 전체, 한 번): 육류·유지 포함이 하나 이상 확인되면 묻는다.
 export function sfa_small_amount_question(product: ReviewProduct, answers: Answers): Question | null {

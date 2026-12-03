@@ -1,0 +1,205 @@
+// 싱가포르 SFA 구성품별 질문 제목의 AI 문구 시험. 실제 API 키 없이 반복 실행한다(호출 함수는 시험 응답으로 대체).
+// node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_sfa_wording_test.mts
+// 제품은 모두 가상 시험 입력이며 등록된 시연 제품·seed 값은 쓰지 않는다.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { build_checklist } from '../src/features/regulations/checklist.ts';
+import { apply_choice, empty_input, type ReviewInput } from '../src/features/regulations/review_input.ts';
+import { read_product } from '../src/features/regulations/screening.ts';
+import { review_questions, sfa_meat_fat_finding } from '../src/features/regulations/sfa_meat_fat.ts';
+import {
+  check_wording, question_title, resolve_wording, wording_base, wording_input, wording_question_ids, type WordingCaller,
+} from '../src/features/regulations/sfa_wording.ts';
+import { screening_requests } from '../src/features/regulations/screening_requests.ts';
+
+const sg = { code: 'sg', name: '싱가포르' } as const;
+const fr = { code: 'fr', name: '프랑스' } as const;
+const good = '{구성품}에 육류나 동물성 유지가 하나라도 들어가나요?';
+
+type Part = { name: string; animal: '있음' | '없음' | null };
+function fixture(parts: Part[]) {
+  const components = parts.map(({ name }) => ({ name, amount: 1, unit: 'g', quantity: 1 }));
+  const fields: any[] = parts.map(({ name, animal }) => ({
+    key: `component.${name}.animal_ingredient`, scope: 'component', component: name, field: 'animal_ingredient', value: animal,
+    status: animal ? 'confirmed' : 'missing', status_label: animal ? '확인됨' : '미확인', usable: !!animal, wait_label: null,
+  }));
+  fields.push({ key: 'product.finished_country', scope: 'product', component: null, field: 'finished_country',
+    value: '한국', status: 'confirmed', status_label: '확인됨', usable: true, wait_label: null });
+  fields.push({ key: 'export.hs6', value: null, raw: null, status: 'missing', status_label: '미확인', usable: false, wait_label: null });
+  return read_product({ code: 'test-sfa-wording', name_ko: '시험용 국물 소스 떡', components, fields });
+}
+// 두 구성품이 대상이 되는 시험 제품: 육수 분말은 제품 관리에서 ‘있음’ 확인, 크림 토핑은 미확인(화면에서 ‘있어요’로 답함)
+const two_parts = () => fixture([
+  { name: '쌀떡', animal: '없음' },
+  { name: '육수 분말', animal: '있음' },
+  { name: '크림 토핑', animal: null },
+]);
+
+test('응답 검사: 뜻을 지킨 한 문장만 받고, 둘 다·단정·수치·결론·조사 문제는 기존 문구로 돌린다', () => {
+  for (const text of [good, '{구성품}의 원료 중 육류나 동물성 지방이 들어가나요?', '{구성품}에 고기 또는 동물성 기름이 들어가나요?']) {
+    assert.deepEqual(check_wording(text), { ok: true, text }, text);
+  }
+  const bad: [unknown, string][] = [
+    [undefined, 'not_text'], [null, 'not_text'], ['', 'empty'], ['   ', 'empty'],
+    ['{구성품}에 육류와 동물성 유지가 모두 들어가나요?', 'both_required'],
+    ['{구성품}에 육류와 동물성 유지가 들어가나요?', 'both_required'],
+    ['{구성품}에 들어간 육류나 동물성 유지는 어느 정도인가요?', 'assertive'],
+    ['{구성품}에는 육류나 동물성 유지가 들어 있습니다.', 'not_one_question'],
+    ['{구성품}에 육류나 동물성 유지가 1% 이상 들어가나요?', 'threshold'],
+    ['{구성품}에 육류나 동물성 유지가 소량이라도 들어가나요?', 'threshold'],
+    ['{구성품}에 육류나 동물성 유지가 들어가 승인이 필요한가요?', 'conclusion'],
+    ['이 구성품에 육류나 동물성 유지가 들어가나요?', 'placeholder'],
+    ['{구성품}에 육류나 {구성품}의 동물성 유지가 들어가나요?', 'placeholder'],
+    ['{구성품}은 육류나 동물성 유지가 들어가나요?', 'particle'],
+    ['{구성품}에 동물성 원료가 들어가나요?', 'meaning_missing'],
+    ['Does {구성품} contain meat or animal fat?', 'not_korean'],
+    ['{구성품}에 육류가 들어가나요? 동물성 유지도 들어가나요?', 'not_one_question'],
+    ['{구성품}에 육류나 동물성 유지가 들어가나요?\n확인하세요', 'multi_line'],
+    [`{구성품}에 ${'아주 '.repeat(30)}육류나 동물성 유지가 들어가나요?`, 'length'],
+  ];
+  for (const [text, reason] of bad) assert.deepEqual(check_wording(text), { ok: false, reason }, String(text));
+  // 기존 기본 문장도 검사를 통과한다(기준 문장의 표현 범위 안)
+  assert.equal(check_wording(wording_base).ok, true);
+});
+
+test('서버 호출 순서: 키·모델 없음은 호출 0건, 오류·시간 초과·빈 응답·부적절한 응답은 실패, 유효 응답만 문구로 쓴다', async () => {
+  const calls: any[] = [];
+  const reply = (value: unknown): WordingCaller => async (request) => { calls.push(request); return value; };
+  assert.deepEqual(await resolve_wording({ key: '', model: 'm' }, reply(good)), { status: 'unavailable', reason: 'key_missing' });
+  assert.deepEqual(await resolve_wording({ key: 'k', model: ' ' }, reply(good)), { status: 'unavailable', reason: 'model_missing' });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, async () => { throw new Error('500 server error'); }), { status: 'failed', reason: 'api_error' });
+  const started = Date.now();
+  let aborted = false;
+  const hang: WordingCaller = (_request, signal) => new Promise(() => { signal.addEventListener('abort', () => { aborted = true; }); });
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, hang, 30), { status: 'failed', reason: 'timeout' });
+  assert.ok(Date.now() - started < 1000 && aborted);
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, reply('')), { status: 'failed', reason: 'invalid_empty' });
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, reply('{구성품}에 육류와 동물성 유지가 모두 들어가나요?')),
+    { status: 'failed', reason: 'invalid_both_required' });
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, reply(`  ${good} `)), { status: 'ok', wording: good });
+  // 모델에 보내는 내용: 자리표시자가 든 고정 문장과 선택지뿐, 제품·구성품 정보 없음
+  const sent = JSON.stringify(calls.at(-1));
+  assert.equal(calls.at(-1).input, wording_input());
+  assert.match(sent, /\{구성품\}의 동물성 원료에 육류나 동물성 유지가 들어가나요/);
+  for (const secret of ['육수 분말', '크림 토핑', '쌀떡', 'test-sfa-wording', '시험용 국물 소스 떡']) assert.doesNotMatch(sent, new RegExp(secret));
+});
+
+test('대상 질문: 싱가포르에서 기존 규칙이 띄울 때만, 구성품마다 자기 이름을 가리킨다. 프랑스·원료 없음은 요청 0건', () => {
+  const product = two_parts();
+  assert.deepEqual(wording_question_ids(product, 'sg', {}), ['sg_meat_fat_1']);
+  assert.deepEqual(wording_question_ids(product, 'sg', { animal_2: 'yes' }), ['sg_meat_fat_1', 'sg_meat_fat_2']);
+  assert.deepEqual(wording_question_ids(product, 'sg', { animal_2: 'no' }), ['sg_meat_fat_1']);
+  assert.deepEqual(wording_question_ids(product, 'fr', { animal_2: 'yes' }), []);
+  const none = fixture([{ name: '쌀떡', animal: '없음' }, { name: '채소 고명', animal: null }]);
+  assert.deepEqual(wording_question_ids(none, 'sg', {}), []);
+  assert.deepEqual(wording_question_ids(none, 'sg', { animal_1: 'no' }), []);
+  // 완제품 소량 질문(sg_small_amount)은 대상이 아니다
+  const answers = { animal_2: 'yes', sg_meat_fat_1: 'yes' } as const;
+  assert.ok(review_questions(product, 'sg', answers).some((q) => q.id === 'sg_small_amount'));
+  assert.ok(!wording_question_ids(product, 'sg', answers).includes('sg_small_amount'));
+
+  const questions = review_questions(product, 'sg', { animal_2: 'yes' });
+  const by_id = (id: string) => questions.find((q) => q.id === id)!;
+  assert.deepEqual(question_title(by_id('sg_meat_fat_1'), product, good), { title: '육수 분말에 육류나 동물성 유지가 하나라도 들어가나요?', source: 'ai' });
+  assert.deepEqual(question_title(by_id('sg_meat_fat_2'), product, good), { title: '크림 토핑에 육류나 동물성 유지가 하나라도 들어가나요?', source: 'ai' });
+  // 실패(null)·부적절한 문구·대상 밖 질문은 기존 제목
+  for (const wording of [null, undefined, '{구성품}에 육류와 동물성 유지가 모두 들어가나요?']) {
+    assert.deepEqual(question_title(by_id('sg_meat_fat_1'), product, wording), { title: '육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', source: 'base' });
+  }
+  assert.equal(question_title(by_id('animal_2'), product, good).source, 'base');
+});
+
+test('늦게 도착한 문구: 질문이 사라지거나 다른 제품으로 넘어가 키가 빠지면 응답을 버린다', async () => {
+  const pending: { key: string; resolve: (value: string) => void; signal: AbortSignal }[] = [];
+  const store = screening_requests<string>((key, signal) => new Promise((resolve) => { pending.push({ key, resolve, signal }); }));
+  store.select(['sg_meat_fat_1', 'sg_meat_fat_1']);
+  store.select(['sg_meat_fat_1']);
+  assert.equal(pending.length, 1); // 다시 그려도 같은 키는 한 번만 요청
+  store.select([]); // 원료 답 변경·제품 전환·프랑스 전환
+  assert.equal(pending[0].signal.aborted, true);
+  pending[0].resolve(good);
+  await Promise.resolve();
+  assert.equal(store.snapshot().size, 0);
+});
+
+// 화면과 같은 순서로 답한다: 지금 보이는 질문 목록에서 ID와 선택지 문구로 고르고 apply_choice를 거친다.
+type Mode = 'base' | 'ai_ok' | 'ai_failed';
+type Step = [id: string, option_label: string];
+function run(product: ReturnType<typeof fixture>, mode: Mode, steps: Step[]) {
+  let input: ReviewInput = empty_input;
+  const shown: string[] = [];
+  for (const [id, label] of steps) {
+    const question = review_questions(product, 'sg', input.answers).find((q) => q.id === id);
+    assert.ok(question, `${mode}: ${id} 질문이 보여야 함`);
+    const wording = mode === 'ai_ok' ? good : null; // ai_failed: 요청 실패 → 문구 없음
+    const title = question_title(question, product, wording);
+    if (id.startsWith('sg_meat_fat_')) {
+      assert.equal(title.source, mode === 'ai_ok' ? 'ai' : 'base');
+      shown.push(title.title);
+    }
+    const option = question.options.find((item) => item.label === label);
+    assert.ok(option, `${mode}: ${label}`);
+    input = apply_choice(input, id, option.value);
+  }
+  const groups = build_checklist(sg, product, input.answers, input.texts);
+  const rows = groups.flatMap((group) => group.rows);
+  const sfa = sfa_meat_fat_finding(product, input.answers);
+  return {
+    shown,
+    result: {
+      answers: input.answers,
+      sfa: { status: sfa.status, title: sfa.title, documents: sfa.documents, follow_ups: sfa.follow_ups },
+      rows: rows.map((row) => ({ id: row.id, status: row.status, documents: row.documents ?? null })),
+      tasks: rows.flatMap((row) => row.follow_ups ?? []),
+      unanswered: review_questions(product, 'sg', input.answers).filter((q) => !input.answers[q.id]).length,
+      groups,
+    },
+  };
+}
+
+const cases: { name: string; steps: Step[]; sfa: string; documents: number }[] = [
+  { name: '육류·유지 있음 + 완제품 소량 사례 해당', sfa: '필수', documents: 5, steps: [
+    ['animal_2', '동물성 원료가 있어요'],
+    ['sg_meat_fat_1', '육류 또는 동물성 유지가 들어가요'],
+    ['sg_meat_fat_2', '들어가지 않아요 (우유·달걀 등만)'],
+    ['sg_small_amount', '소량 함유 사례에 해당해요'],
+  ] },
+  { name: '우유만 포함해 육류·유지 없음', sfa: '해당 없음', documents: 0, steps: [
+    ['animal_2', '동물성 원료가 있어요'],
+    ['sg_meat_fat_1', '들어가지 않아요 (우유·달걀 등만)'],
+    ['sg_meat_fat_2', '들어가지 않아요 (우유·달걀 등만)'],
+  ] },
+  { name: '공급처 확인 필요', sfa: '판정 대기', documents: 0, steps: [
+    ['animal_2', '동물성 원료가 있어요'],
+    ['sg_meat_fat_1', '공급처에 확인할게요'],
+    ['sg_meat_fat_2', '들어가지 않아요 (우유·달걀 등만)'],
+  ] },
+];
+
+for (const item of cases) {
+  test(`같은 답변 → 같은 체크리스트: ${item.name} (기존 문구 · AI 문구 성공 · AI 실패 후 기본 문구)`, () => {
+    const product = two_parts();
+    const base = run(product, 'base', item.steps);
+    const ai_ok = run(product, 'ai_ok', item.steps);
+    const ai_failed = run(product, 'ai_failed', item.steps);
+    // 제목만 다르다
+    assert.deepEqual(base.shown, ['육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', '크림 토핑의 동물성 원료에 육류나 동물성 유지가 들어가나요?']);
+    assert.deepEqual(ai_ok.shown, ['육수 분말에 육류나 동물성 유지가 하나라도 들어가나요?', '크림 토핑에 육류나 동물성 유지가 하나라도 들어가나요?']);
+    assert.deepEqual(ai_failed.shown, base.shown);
+    // 판정·자료·남은 확인 사항·다른 행 상태는 세 경로가 같다
+    assert.deepEqual(ai_ok.result, base.result);
+    assert.deepEqual(ai_failed.result, base.result);
+    assert.equal(base.result.sfa.status, item.sfa);
+    assert.equal(base.result.sfa.documents.length, item.documents);
+    assert.equal(base.result.rows.find((row) => row.id === 'sfa_meat_fat')?.status, item.sfa);
+    assert.equal(base.result.unanswered, 0);
+  });
+}
+
+test('프랑스에서는 같은 제품이라도 SFA 질문과 문구 대상이 없다', () => {
+  const product = two_parts();
+  assert.ok(!review_questions(product, 'fr', { animal_2: 'yes' }).some((q) => q.id.startsWith('sg_meat_fat_')));
+  assert.deepEqual(wording_question_ids(product, fr.code, { animal_2: 'yes' }), []);
+});

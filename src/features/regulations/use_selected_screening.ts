@@ -25,7 +25,8 @@ async function get_hs(hs6: string, signal: AbortSignal): Promise<SgHsLookup> {
   return response.json();
 }
 
-function useRequests<T>(keys: readonly string[], load: (key: string, signal: AbortSignal) => Promise<T>) {
+// 화면이 지금 쓰는 키만 요청을 유지한다. 빠진 키는 취소하고 늦게 도착한 응답은 버린다(screening_requests).
+export function useRequests<T>(keys: readonly string[], load: (key: string, signal: AbortSignal) => Promise<T>) {
   const [requests] = useState(() => screening_requests(load));
   const results = useSyncExternalStore(requests.subscribe, requests.snapshot, requests.snapshot);
   useEffect(() => { requests.select(keys); }, [requests, keys]);
