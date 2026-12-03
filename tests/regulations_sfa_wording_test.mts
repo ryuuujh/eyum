@@ -248,3 +248,100 @@ test('요청 상태: 실패는 failed로 남고, 취소한 요청은 늦게 실�
   store.select([]); // 제품·국가 전환
   assert.equal(store.snapshot().size, 0);
 });
+
+// PR #21 리뷰: 부정형 질문(‘들어가지 않나요?’)은 선택지 ‘들어가요 / 들어가지 않아요’와 뜻이 뒤집힌다.
+// 문장 전체가 ‘이 구성품에 육류 또는 동물성 유지 중 하나라도 들어가는가’를 긍정형으로 묻는 형식일 때만 통과해야 한다.
+const review_ok = '{구성품}에 고기나 동물성 기름이 들어가나요?';
+const negative = '{구성품}에 육류나 동물성 유지가 들어가지 않나요?';
+const positives = [
+  review_ok, good, wording_base,
+  '{구성품}의 원료 중 육류나 동물성 지방이 들어가나요?',
+  '{구성품}에 고기 또는 동물성 기름이 들어가나요?',
+  '{구성품}에 육류나 동물성 유지가 들어 있나요?',
+  '{구성품}에 육류나 동물성 지방이 포함되나요?',
+  '{구성품}에 육류나 동물성 유지 중 하나라도 들어가나요?',
+];
+const rejected = [
+  negative,
+  '{구성품}에 육류나 동물성 유지가 없나요?',
+  '{구성품}에 육류나 동물성 유지가 안 들어가나요?',
+  '{구성품}에 육류나 동물성 유지가 들어가지는 않나요?',
+  '{구성품}에 육류나 동물성 유지가 빠져 있나요?',
+  '{구성품}에 육류나 동물성 유지가 들어가면 안 되나요?',
+  '{구성품}에서 육류나 동물성 유지를 빼야 하나요?',
+  '{구성품}에 육류나 동물성 유지가 없는지 확인했나요?',
+  // ‘둘 다’로 뜻이 바뀐 문장
+  '{구성품}에 육류도 동물성 유지도 들어가나요?',
+  '{구성품}에 육류와 동물성 유지가 둘 다 들어가나요?',
+  '{구성품}에 육류나 동물성 유지가 모두 들어가나요?',
+  // 하나만 묻거나 다른 것을 묻는 문장
+  '{구성품}에 육류만 들어가나요? 동물성 유지는요',
+  '{구성품}에 육류는 없고 동물성 유지만 들어가나요?',
+];
+
+test('리뷰 회귀: 긍정형 ‘하나라도 들어가는가’ 문장만 통과하고, 부정형·둘 다·뜻이 바뀐 문장은 기존 문구로 돌린다', () => {
+  for (const text of positives) assert.deepEqual(check_wording(text), { ok: true, text }, text);
+  for (const text of rejected) assert.equal(check_wording(text).ok, false, text);
+});
+
+test('리뷰 회귀: 부정형 응답은 서버에서 실패, 화면은 기본 제목과 실패 안내', async () => {
+  const reply = (value: unknown): WordingCaller => async () => value;
+  assert.deepEqual(await resolve_wording({ key: 'k', model: 'm' }, reply(review_ok)), { status: 'ok', wording: review_ok });
+  for (const text of [negative, '{구성품}에 육류나 동물성 유지가 없나요?', '{구성품}에 육류도 동물성 유지도 들어가나요?']) {
+    const result = await resolve_wording({ key: 'k', model: 'm' }, reply(text));
+    assert.equal(result.status, 'failed', text);
+  }
+  const product = two_parts();
+  const meat = review_questions(product, 'sg', {}).find((q) => q.id === 'sg_meat_fat_1')!;
+  const base_view = { title: '육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', source: 'base', notice: 'failed' };
+  assert.deepEqual(wording_view(meat, product, { status: 'failed' }), base_view);
+  // 서버 검사를 거치지 않은 응답이 화면에 와도 같은 검사로 막힌다
+  assert.deepEqual(wording_view(meat, product, { status: 'ready', wording: negative }), base_view);
+  assert.deepEqual(wording_view(meat, product, { status: 'ready', wording: review_ok }),
+    { title: '육수 분말에 고기나 동물성 기름이 들어가나요?', source: 'ai', notice: 'ai' });
+  assert.deepEqual(meat.options.map((o) => o.label), ['육류 또는 동물성 유지가 들어가요', '들어가지 않아요 (우유·달걀 등만)', '공급처에 확인할게요']);
+});
+
+// 화면과 같은 순서로 답하며 제목·안내·소량 질문 노출을 단계마다 기록한다.
+function run_view(wording: string, steps: Step[]) {
+  const product = two_parts();
+  let input: ReviewInput = empty_input;
+  const views: { id: string; title: string; source: string; notice: string | null }[] = [];
+  const small_shown: boolean[] = [];
+  for (const [id, label] of steps) {
+    const questions = review_questions(product, 'sg', input.answers);
+    small_shown.push(questions.some((q) => q.id === 'sg_small_amount'));
+    const question = questions.find((q) => q.id === id)!;
+    assert.ok(question, id);
+    // 화면이 받는 상태: 검사를 통과하면 ready, 아니면 실패(get_wording이 던져 failed)
+    const state = check_wording(wording).ok ? { status: 'ready', wording } as const : { status: 'failed' } as const;
+    if (id.startsWith('sg_meat_fat_')) views.push({ id, ...wording_view(question, product, state) });
+    input = apply_choice(input, id, question.options.find((o) => o.label === label)!.value);
+  }
+  const finish = review_questions(product, 'sg', input.answers);
+  small_shown.push(finish.some((q) => q.id === 'sg_small_amount'));
+  const sfa = sfa_meat_fat_finding(product, input.answers);
+  const rows = build_checklist(sg, product, input.answers, input.texts).flatMap((group) => group.rows);
+  return { views, result: {
+    small_shown, answers: input.answers, unanswered: finish.filter((q) => !input.answers[q.id]).length,
+    sfa: { status: sfa.status, title: sfa.title, documents: sfa.documents, follow_ups: sfa.follow_ups },
+    rows: rows.map((row) => ({ id: row.id, status: row.status, documents: row.documents ?? null, follow_ups: row.follow_ups ?? [] })),
+  } };
+}
+
+for (const item of cases) {
+  test(`리뷰 회귀: 정상 AI 문구와 부정형 거부(기본 질문)에서 같은 답 → 같은 결과: ${item.name}`, () => {
+    const ok = run_view(review_ok, item.steps);
+    const fallback = run_view(negative, item.steps);
+    assert.deepEqual(ok.views.map((v) => [v.source, v.notice]), [['ai', 'ai'], ['ai', 'ai']]);
+    assert.deepEqual(ok.views.map((v) => v.title), ['육수 분말에 고기나 동물성 기름이 들어가나요?', '크림 토핑에 고기나 동물성 기름이 들어가나요?']);
+    assert.deepEqual(fallback.views.map((v) => [v.source, v.notice]), [['base', 'failed'], ['base', 'failed']]);
+    assert.deepEqual(fallback.views.map((v) => v.title), ['육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', '크림 토핑의 동물성 원료에 육류나 동물성 유지가 들어가나요?']);
+    // 소량 질문 노출 여부(단계별), 답, SFA 판정·준비자료·남은 확인 사항, 체크리스트 행이 같다
+    assert.deepEqual(fallback.result, ok.result);
+    assert.equal(ok.result.sfa.status, item.sfa);
+    assert.equal(ok.result.sfa.documents.length, item.documents);
+    assert.equal(ok.result.small_shown.at(-1), item.sfa === '필수');
+    assert.equal(ok.result.unanswered, 0);
+  });
+}

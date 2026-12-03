@@ -25,6 +25,7 @@ export const wording_instructions = [
   "기준 문장의 뜻을 그대로 지킨다: 해당 구성품에 '육류' 또는 '동물성 유지(동물성 지방·기름)' 중 하나라도 들어가는지 묻는 예/아니오 질문이다.",
   `구성품 이름은 쓰지 말고 자리표시자 ${wording_placeholder}를 정확히 한 번 쓴다. 자리표시자 바로 뒤에는 조사 '의' 또는 '에'만 붙인다.`,
   "두 가지가 모두 들어가야 한다는 표현, 원료가 이미 들어 있다고 단정하는 표현, 숫자·퍼센트 기준, 승인·허가·필수 같은 결론, 기관명은 쓰지 않는다.",
+  `긍정형 예/아니오 질문으로 쓴다. 예: '${wording_placeholder}에 육류나 동물성 유지가 들어가나요?' '않나요', '없나요' 같은 부정형이나 뜻이 다른 질문은 쓰지 않는다.`,
   "물음표로 끝나는 한 문장, 80자 이내로 쓴다.",
 ].join("\n");
 
@@ -38,7 +39,22 @@ export function wording_input() {
 
 export type WordingCheck = { ok: true; text: string } | { ok: false; reason: string };
 
+// 허용하는 문장 형식(문장 전체). 선택지 ‘들어가요 / 들어가지 않아요’와 뜻이 맞도록
+// ‘이 구성품에 육류 또는 동물성 유지 중 하나라도 들어가는가’를 긍정형으로 묻는 문장만 받는다.
+//   {구성품}<범위> <육류|고기><나| 또는> 동물성 <유지가|지방이|기름이>[ 하나라도] <긍정 서술>?
+//   범위: 에 · 에는 · 의 원료에 · 의 원료 중(에) · 의 동물성 원료에 · 의 동물성 원료 중(에)
+//   ‘하나라도’ 대신 ‘동물성 유지 중 하나라도’도 받는다.
+//   긍정 서술: 들어가나요 · 들어 있나요 · 포함되나요 · 포함되어(돼) 있나요 · 쓰이나요 · 사용되나요 · 있나요
+// 여기에 없는 표현(부정형 ‘않나요·없나요·안 …’, ‘둘 다’ ‘도…도’, 하나만 묻기, 빼야 하나요 등)은 모두 실패다.
+const allowed_question = new RegExp(
+  /^\{구성품\}(?:에|에는|의 (?:동물성 )?원료(?:에| 중에?)) /.source
+  + /(?:육류|고기)(?:나| 또는) 동물성 ?/.source
+  + /(?:(?:유지가|지방이|기름이)(?: 하나라도)?|(?:유지|지방|기름) 중 하나라도) /.source
+  + /(?:들어가나요|들어 ?있나요|포함되나요|포함(?:되어|돼) 있나요|쓰이나요|사용되나요|있나요)\?$/.source,
+);
+
 // 응답 문장 검사. 하나라도 어긋나면 기존 문장을 쓴다.
+// 앞쪽 검사는 흔한 실패에 이유를 붙이는 용도이고, 통과 여부는 마지막의 문장 형식 검사(allowed_question)가 정한다.
 export function check_wording(value: unknown): WordingCheck {
   if (typeof value !== "string") return { ok: false, reason: "not_text" };
   const text = value.trim();
@@ -63,6 +79,7 @@ export function check_wording(value: unknown): WordingCheck {
   }
   if (/[0-9０-９%％]|퍼센트|프로|소량|미량/.test(text)) return { ok: false, reason: "threshold" };
   if (/(승인|허가|면제|필수|대상입니다|해당합니다|SFA|평가)/.test(text)) return { ok: false, reason: "conclusion" };
+  if (!allowed_question.test(text)) return { ok: false, reason: "not_allowed_form" };
   return { ok: true, text };
 }
 
