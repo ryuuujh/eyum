@@ -263,6 +263,52 @@
   - #14 저장본 엑셀: 시험용 저장본(스냅숏)을 브라우저에 넣고 이전 작업 → "저장본 엑셀" → `TEST-INV-MERGE_CI_PL.xlsx` 받음. CI·PL 시트에 저장본 값(송장번호, 수량 36, 금액 90, PARIS, FRANCE) 확인
 - 미검증: 화면에서 "저장"을 눌러 저장본을 만드는 흐름(로컬 제품 정보에 입수·박스 중량이 없고 부속물품 API 503이라 저장이 막힘), 불러온 문서 누락 품목이 수출신고서 탭에서 막히는지 화면 확인
 
+## 2026-12-02 / 수출신고서 탭 상단 제목 박스 제거
+
+- 수행 방법: `npm run dev` 상태에서 페이지 HTML을 받아 `page_heading` 박스 개수 확인
+- 관찰한 결과: `/export_declaration?country=sg` 0개(제거됨), `/labels` 1개(다른 탭 유지)
+- 미검증: 브라우저 화면 눈으로 확인, typecheck·lint·build
+
+## 2026-12-02 / 수출신고서 칸 배치를 유니패스처럼 두 칸씩, 공통사항1에 인도조건 추가
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration src/app/export_declaration`
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 화면 확인. Playwright 브라우저가 다른 작업에 쓰이고 있어(주소가 저절로 바뀜) 중단함. 그 브라우저의 CI/PL 저장값(`eyum_export_documents_v1`)에 시험값(싱가포르·박스 2·T/T·FOB BUSAN)을 덮어씀. `npm run build` 미실행
+
+## 2026-12-02 / 공통사항2에서 인도조건 빼고 유니패스 공통사항2 배치로 정리
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 화면 확인, `npm run build`
+
+## 2026-12-02 / 수출신고서 칸 이름 열 폭 줄이기
+
+- 미검증: CSS 폭 값만 바꿈. 브라우저 화면 확인 안 함
+
+## 2026-12-02 / 신고인 상호·대표자성명을 한 칸으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / 제조자 구역을 유니패스처럼 3칸 + 2칸으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-02 / 란사항을 유니패스 배치로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`, tsx로 `lane_fields`에 가상 란(HS 1904901000, 품목 1개, KOREA)을 넣어 칸 순서 출력
+- 관찰한 결과: 통과·오류 0. 두 구역 칸 순서가 유니패스 화면과 같고 값(HS·FOOD·품명·순중량 10.50·포장 2·송장·KR·Attach N)이 기존과 같음
+- 미검증: 브라우저 화면 확인
+
+## 2026-12-03 / PR #19 리뷰 반영 (란사항 문구)
+
+- 수행 방법: `tsc --noEmit`, `eslint src/features/export_declaration`
+- 관찰한 결과: 통과, 오류 0
+- 미검증: 브라우저에서 란사항 화면 문구 확인
+
 ## 2026-12-02 / CI/PL 다른 양식 업로드 시 미리보기도 그 양식으로
 
 - 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`. tsx로 가상 물류사 양식(제목 병합, Shipper·Invoice No.·Consignee·Port of Loading 라벨, No/Description/Quantity/Unit Price/Amount 품목 표 3줄, Total 줄)을 만들어 `scan_template` → `filled_workbook` → `sheet_views` 실행, Port of Loading 칸은 끈 상태로
@@ -320,12 +366,3 @@
   - PI KRW 9.5 × 3개, 금액 29: 단가 9.5 반영
   - 수출신고서 KRW 2박스 × 12 × 1,000원: 통화코드 KRW, 거래구분·결제금액·신고총액 "CI 합계 KRW 24,000"
 - 미검증: 브라우저에서 수량 소수 안내, 양식 종류 변경 직후 내려받기 버튼 꺼짐, 실제 엑셀 파일을 열어 확인 (리뷰어 재확인 필요)
-
-## 2026-12-03 / #20 후속 리뷰 반영 (CI/PL)
-
-- 수행 방법: `npm run typecheck`(next typegen + tsc), `eslint src/features/export_documents`. tsx로 리뷰 예시 재현
-- 관찰한 결과: 통과·오류 0
-  - 머리글 USD + 칸 ¥120, 2개, 담당자가 USD 선택: 단가 null, "PI 통화 표시 불일치 (USD · ¥), 단가 보류", 수량 2 반영·단가 확인 필요 표시. "$30"+USD → USD, "¥120"+JPY → JPY는 그대로 반영
-  - line_amount: 25 × 2.3원 = 58, 3 × 9.5원 = 29, 3 × $0.8333 = 2.5. PI 25개 × 2.3원 금액 58 → 단가 2.3 반영
-  - 보이는 CI 시트 + 숨김 시트(둘 다 Bank·Account No): CI 시트만 채움, 시트 목록에도 숨김 시트 없음
-- 미검증: 브라우저 화면 확인

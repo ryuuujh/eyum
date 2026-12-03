@@ -268,7 +268,8 @@ export function validate_event(input: EventInput): EventErrors {
 
 // ---------------- 다가오는 일정 ----------------
 
-export type UpcomingStatus = "ongoing" | "today" | "upcoming";
+/** ended: 오늘(한국 날짜) 끝난 시간 일정. 오늘 밤 12시까지 "종료"로 남긴다 */
+export type UpcomingStatus = "ongoing" | "today" | "upcoming" | "ended";
 export type UpcomingItem<T extends SpanLike> = {
   event: T;
   status: UpcomingStatus;
@@ -298,27 +299,33 @@ function event_span(event: TimedSpan) {
  * 끝났는지는 날짜가 아니라 일정의 현지 종료 시각으로 판단한다
  * (예: 파리 12/1 20:00 미팅은 한국 12/2 04:00이므로, 한국 날짜가 12/2로 바뀌어도 끝나기 전까지 남는다).
  * 오늘·D-day는 시작 시각을 한국 날짜로 바꿔 센다. 진행 중인 여러 날 일정은 오늘 시작한 것으로 보고, 같으면 먼저 끝나는 일정 우선.
+ * 오늘 끝난 시간 일정(예: 10:00~11:00 미팅)은 바로 빼지 않고 오늘 밤까지 "종료"로 남겨, 오늘 무엇이 있었는지 보이게 한다(오늘 일정 중 맨 뒤).
  */
 export function select_upcoming<T extends TimedSpan>(events: T[], today: string, now: Date = new Date(), limit = 20): UpcomingItem<T>[] {
   return events
     .flatMap((event) => {
       if (!date_re.test(event.start_date) || !date_re.test(event.end_date)) return [];
       const span = event_span(event);
-      if (Number.isNaN(span.end.getTime()) || span.end.getTime() <= now.getTime()) return [];
-      return [{ event, span }];
+      if (Number.isNaN(span.end.getTime())) return [];
+      const ended = span.end.getTime() <= now.getTime();
+      // 끝난 일정은 끝난 날(한국 날짜)이 오늘일 때만 남긴다
+      if (ended && span.end_key !== today) return [];
+      return [{ event, span, ended }];
     })
-    .map(({ event, span }) => ({
+    .map(({ event, span, ended }) => ({
       event,
       start_key: span.start_key,
       end_key: span.end_key,
-      status: (span.start_key < today ? "ongoing" : span.start_key === today ? "today" : "upcoming") as UpcomingStatus,
+      status: (ended ? "ended" : span.start_key < today ? "ongoing" : span.start_key === today ? "today" : "upcoming") as UpcomingStatus,
       days_until_start: Math.max(0, diff_days(today, span.start_key)),
       days_until_end: Math.max(0, diff_days(today, span.end_key)),
     }))
     .sort((a, b) => {
-      const ka = a.status === "ongoing" ? today : a.start_key;
-      const kb = b.status === "ongoing" ? today : b.start_key;
+      const ka = a.status === "ongoing" || a.status === "ended" ? today : a.start_key;
+      const kb = b.status === "ongoing" || b.status === "ended" ? today : b.start_key;
       if (ka !== kb) return ka < kb ? -1 : 1;
+      // 같은 날이면 끝난 일정은 아직 남은 일정 뒤로
+      if ((a.status === "ended") !== (b.status === "ended")) return a.status === "ended" ? 1 : -1;
       return a.end_key < b.end_key ? -1 : a.end_key > b.end_key ? 1 : 0;
     })
     .slice(0, limit)

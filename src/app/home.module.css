@@ -97,14 +97,6 @@
   line-height: 1.5;
 }
 
-.card_foot {
-  margin-top: auto;
-  padding-top: var(--space_2);
-  border-top: 1px solid var(--color_border);
-  color: var(--color_muted);
-  font-size: .75rem;
-}
-
 .state_badge {
   padding: .125rem .5rem;
   border-radius: 999px;
@@ -830,10 +822,15 @@
 }
 
 .day_add {
-  width: 1.0625rem;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: .875rem;
   height: 1.0625rem;
   margin-left: auto;
+  padding: 0;
   border: 0;
+  line-height: 1;
   border-radius: .3rem;
   background: transparent;
   color: var(--color_muted);
@@ -859,8 +856,8 @@
   inset: 1.25rem 0 auto;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-auto-rows: 1rem;
-  row-gap: .125rem;
+  grid-auto-rows: .875rem; /* 막대 14px + 간격 1px = 한 줄 15px (calendar_card.tsx lane_height와 같게) */
+  row-gap: 1px;
   pointer-events: none;
 }
 
@@ -989,6 +986,11 @@
   color: var(--color_surface);
 }
 
+/* 오늘 이미 끝난 일정: 흐리게 (오늘 밤까지 남김) */
+.upcoming_row[data-ended] .row_text {
+  opacity: .55;
+}
+
 .unread_dot {
   flex: none;
   width: .4rem;
@@ -1041,21 +1043,6 @@
   text-align: center;
 }
 
-.status_chip[data-status="needs_revision"] {
-  background: #fdecea;
-  color: #9f1f14;
-}
-
-.status_chip[data-status="review_pending"] {
-  background: #fff1d6;
-  color: #8a5300;
-}
-
-.status_chip[data-status="draft"] {
-  background: #eef1f6;
-  color: var(--color_muted);
-}
-
 .filter_row {
   display: flex;
   flex-wrap: wrap;
@@ -1087,9 +1074,78 @@
 .note_actions {
   display: flex;
   align-items: center;
-  gap: .5rem;
+  gap: .25rem;
   margin-left: auto;
   font-size: .75rem;
+}
+
+/* 메모 동작 아이콘 버튼 (해결 완료·수정·삭제) */
+.note_icon {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_muted);
+  cursor: pointer;
+}
+
+.note_icon:hover, .note_icon:focus-visible {
+  background: #eef1f6;
+  color: var(--color_text);
+}
+
+.note_icon[data-tone="resolve"]:hover, .note_icon[data-tone="resolve"]:focus-visible {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.note_icon[data-tone="danger"]:hover, .note_icon[data-tone="danger"]:focus-visible {
+  background: #fdecea;
+  color: #b42318;
+}
+
+/* 메모 삭제 확인: 질문 글자 + 작은 버튼 두 개 (삭제는 옅은 빨강, 취소는 옅은 회색) */
+.note_confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  white-space: nowrap;
+}
+
+.note_confirm_delete, .note_confirm_cancel {
+  height: 1.25rem;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: .375rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.note_confirm_delete {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.note_confirm_delete:hover, .note_confirm_delete:focus-visible {
+  background: #b42318;
+  color: var(--color_surface);
+}
+
+.note_confirm_cancel {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+.note_confirm_cancel:hover, .note_confirm_cancel:focus-visible {
+  background: #e2e7ef;
+  color: var(--color_text);
 }
 
 .note_content {
@@ -1425,7 +1481,7 @@ textarea.input {
   .calendar_week {
     flex: 1 1 0;
     height: auto;
-    min-height: 3.75rem;
+    min-height: 4.125rem; /* 날짜 줄 20px + 일정 3줄(15px씩) */
   }
 
   /* 아래 줄(이어서 할 작업·메모)은 글씨·여백을 조금 줄여 낮게, 남는 높이는 캘린더로 */
@@ -1954,9 +2010,14 @@ textarea.input {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: .1875rem;
+  gap: .125rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 여러 나라가 같은 공휴일이면 국기를 겹치지 않고 1px 간격으로 바짝 붙여 이름 자리를 남긴다 (예: 성탄절 = 대한민국·싱가포르·프랑스) */
+.holiday_item .country_flag + .country_flag {
+  margin-left: calc(1px - .125rem);
 }
 
 .holiday_flag {
@@ -1979,8 +2040,8 @@ textarea.input {
 /* 공휴일 옆 작은 국기 (가로 3 : 세로 2, 흰 부분이 보이게 옅은 테두리) */
 .country_flag {
   flex: none;
-  width: 1.0625rem;
-  height: .7083rem;
+  width: .75rem; /* 12px (가로 3 : 세로 2). 공휴일 표시를 작게, 국기 3개 + 이름이 좁은 날짜 칸에 들어가게 */
+  height: .5rem;
   border-radius: .125rem;
   box-shadow: 0 0 0 1px rgb(15 23 42 / 14%);
 }
@@ -2219,30 +2280,71 @@ textarea.input {
   }
 }
 
-/* 오른쪽 메모 목록: 해결 완료·수정·삭제는 마우스를 올리거나 키보드로 들어갔을 때 오른쪽 위에 띄워 메모 한 건을 2줄로 (전체 보기 창은 그대로) */
+/* 오른쪽 메모 목록: 해결 완료·수정·삭제 아이콘을 메모 오른쪽 위에 늘 고정 (그림자 상자 없이 옅은 아이콘만, 올리면 진하게).
+   아이콘 자리만큼 윗줄(국가·업무·날짜) 오른쪽을 비워 겹치지 않게 한다. 전체 보기 창은 그대로 */
 @media (min-width: 75.01rem) {
   .side_column .notes_card .scroll_list .note_item {
     position: relative;
   }
 
-  .side_column .notes_card .scroll_list .note_actions {
-    position: absolute;
-    top: .1875rem;
-    right: .375rem;
-    padding: .125rem .5rem;
-    border-radius: .375rem;
-    background: var(--color_surface);
-    box-shadow: 0 1px 4px rgb(15 23 42 / 14%);
-    font-size: .6875rem;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .12s;
+  /* 윗줄은 한 줄로: 국가·업무는 그대로, 날짜·작성자가 길면 … 로 줄인다 (메모 한 건 2줄 유지) */
+  .side_column .notes_card .scroll_list .note_meta {
+    flex-wrap: nowrap;
+    padding-right: 3.875rem;
   }
 
-  .side_column .notes_card .scroll_list .note_item:hover .note_actions,
-  .side_column .notes_card .scroll_list .note_item:focus-within .note_actions {
-    opacity: 1;
-    pointer-events: auto;
+  /* 삭제 확인 중에는 [삭제][취소] 버튼 폭만큼 비우고, 좁은 칸이 넘치지 않게 날짜·작성자는 잠깐 숨긴다 */
+  .side_column .notes_card .scroll_list .note_item[data-confirming] .note_meta {
+    padding-right: 4.875rem;
+  }
+
+  .side_column .notes_card .scroll_list .note_item[data-confirming] .note_meta > .row_time {
+    display: none;
+  }
+
+  .side_column .notes_card .scroll_list .note_meta > * {
+    flex: none;
+  }
+
+  .side_column .notes_card .scroll_list .note_meta > .row_time {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .side_column .notes_card .scroll_list .note_actions {
+    position: absolute;
+    top: .25rem;
+    right: .25rem;
+    gap: 0;
+    border-radius: .375rem;
+    background: #f7f9fc; /* 메모 배경과 같게 (삭제 확인 글자가 길어져도 아래 글자와 섞이지 않게) */
+    font-size: .6875rem;
+  }
+
+  .side_column .notes_card .scroll_list .note_icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    color: #a3afc0;
+  }
+
+  .side_column .notes_card .scroll_list .note_icon svg {
+    width: .8125rem;
+    height: .8125rem;
+  }
+
+  .side_column .notes_card .scroll_list .note_icon:hover, .side_column .notes_card .scroll_list .note_icon:focus-visible {
+    color: var(--color_text);
+  }
+
+  .side_column .notes_card .scroll_list .note_icon[data-tone="resolve"]:hover, .side_column .notes_card .scroll_list .note_icon[data-tone="resolve"]:focus-visible {
+    color: var(--color_primary);
+  }
+
+  .side_column .notes_card .scroll_list .note_icon[data-tone="danger"]:hover, .side_column .notes_card .scroll_list .note_icon[data-tone="danger"]:focus-visible {
+    color: #b42318;
   }
 }
 

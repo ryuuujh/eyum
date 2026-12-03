@@ -13,7 +13,36 @@ function stars() {
   });
 }
 
+/** 태극기의 괘 하나 (막대 3개, 작은 크기라 끊긴 막대는 생략) — 대각선에 수직으로 */
+function trigram(cx: number, cy: number, angle: number) {
+  return (
+    <g transform={`rotate(${angle} ${cx} ${cy})`} fill="#000">
+      <rect x={cx - 1.2} y={cy - 0.95} width={2.4} height={0.42} />
+      <rect x={cx - 1.2} y={cy - 0.21} width={2.4} height={0.42} />
+      <rect x={cx - 1.2} y={cy + 0.53} width={2.4} height={0.42} />
+    </g>
+  );
+}
+
 export function CountryFlag({ code }: { code: string }) {
+  if (code === "KR") {
+    // 태극기: 흰 바탕, 가운데 태극(위 빨강·아래 파랑, 대각선으로 기울임), 네 모서리 괘
+    return (
+      <svg className={styles.country_flag} viewBox="0 0 18 12" aria-hidden="true">
+        <rect width="18" height="12" fill="#fff" />
+        <g transform="rotate(33.69 9 6)">
+          <path d="M6 6a3 3 0 0 1 6 0z" fill="#cd2e3a" />
+          <path d="M6 6a3 3 0 0 0 6 0z" fill="#0047a0" />
+          <circle cx="7.5" cy="6" r="1.5" fill="#cd2e3a" />
+          <circle cx="10.5" cy="6" r="1.5" fill="#0047a0" />
+        </g>
+        {trigram(3.9, 2.6, -56.31)}
+        {trigram(14.1, 9.4, -56.31)}
+        {trigram(14.1, 2.6, 56.31)}
+        {trigram(3.9, 9.4, 56.31)}
+      </svg>
+    );
+  }
   if (code === "FR") {
     return (
       <svg className={styles.country_flag} viewBox="0 0 18 12" aria-hidden="true">
