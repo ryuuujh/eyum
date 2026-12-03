@@ -9,7 +9,8 @@ import { apply_choice, empty_input, type ReviewInput } from '../src/features/reg
 import { read_product } from '../src/features/regulations/screening.ts';
 import { review_questions, sfa_meat_fat_finding } from '../src/features/regulations/sfa_meat_fat.ts';
 import {
-  check_wording, question_title, resolve_wording, wording_base, wording_input, wording_question_ids, type WordingCaller,
+  check_wording, question_title, resolve_wording, wording_base, wording_input, wording_notice_text, wording_question_ids, wording_view,
+  type WordingCaller,
 } from '../src/features/regulations/sfa_wording.ts';
 import { screening_requests } from '../src/features/regulations/screening_requests.ts';
 
@@ -202,4 +203,48 @@ test('프랑스에서는 같은 제품이라도 SFA 질문과 문구 대상이 �
   const product = two_parts();
   assert.ok(!review_questions(product, 'fr', { animal_2: 'yes' }).some((q) => q.id.startsWith('sg_meat_fat_')));
   assert.deepEqual(wording_question_ids(product, fr.code, { animal_2: 'yes' }), []);
+});
+
+test('제목 아래 안내: AI 문구일 때만 ai(data-wording=ai와 같은 조건), 실패가 확인되면 failed, 대기·대상 밖 질문은 없음', () => {
+  const product = two_parts();
+  const questions = review_questions(product, 'sg', { animal_2: 'yes', sg_meat_fat_1: 'yes' });
+  const by_id = (id: string) => questions.find((q) => q.id === id)!;
+  const meat = by_id('sg_meat_fat_1');
+  assert.deepEqual(wording_view(meat, product, { status: 'waiting' }),
+    { title: '육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', source: 'base', notice: null });
+  assert.deepEqual(wording_view(meat, product, { status: 'ready', wording: good }),
+    { title: '육수 분말에 육류나 동물성 유지가 하나라도 들어가나요?', source: 'ai', notice: 'ai' });
+  assert.deepEqual(wording_view(meat, product, { status: 'failed' }),
+    { title: '육수 분말의 동물성 원료에 육류나 동물성 유지가 들어가나요?', source: 'base', notice: 'failed' });
+  // 화면 검사를 통과하지 못한 문구가 ready로 와도 제목은 기본, 안내는 실패
+  assert.equal(wording_view(meat, product, { status: 'ready', wording: '{구성품}에 육류와 동물성 유지가 모두 들어가나요?' }).notice, 'failed');
+  // 공통 동물성 원료 질문·완제품 소량 질문은 어떤 상태여도 안내 없음
+  for (const id of ['animal_2', 'sg_small_amount']) {
+    for (const state of [{ status: 'waiting' }, { status: 'ready', wording: good }, { status: 'failed' }] as const) {
+      assert.deepEqual(wording_view(by_id(id), product, state), { title: by_id(id).title, source: 'base', notice: null }, id);
+    }
+  }
+  // 프랑스 질문도 안내 없음
+  for (const q of review_questions(product, 'fr', { animal_2: 'yes' })) {
+    assert.equal(wording_view(q, product, { status: 'failed' }).notice, null, q.id);
+  }
+  assert.equal(wording_notice_text.ai_link + wording_notice_text.ai_rest, 'SFA 공식 근거를 바탕으로 AI가 생성한 질문입니다.');
+  assert.equal(wording_notice_text.failed, 'AI 문구를 적용하지 못해 기본 질문을 표시했어요. 그대로 답할 수 있어요.');
+});
+
+test('요청 상태: 실패는 failed로 남고, 취소한 요청은 늦게 실패해도 결과를 남기지 않는다(실패 안내 없음)', async () => {
+  const pending: { key: string; reject: (error: Error) => void; signal: AbortSignal }[] = [];
+  const store = screening_requests<string>((key, signal) => new Promise((_resolve, reject) => { pending.push({ key, reject, signal }); }));
+  store.select(['sg_meat_fat_1', 'sg_meat_fat_2']);
+  assert.equal(store.snapshot().size, 0); // 대기
+  pending[0].reject(new Error('wording_unavailable'));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(store.snapshot().get('sg_meat_fat_1'), { status: 'failed' });
+  store.select(['sg_meat_fat_1']); // 크림 토핑 답 변경으로 질문 2가 사라짐
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].reject(new Error('AbortError'));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(store.snapshot().has('sg_meat_fat_2'), false);
+  store.select([]); // 제품·국가 전환
+  assert.equal(store.snapshot().size, 0);
 });

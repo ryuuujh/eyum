@@ -102,3 +102,22 @@ export function question_title(question: Question, product: ReviewProduct, wordi
   if (!part || !checked.ok) return { title: question.title, source: "base" as const };
   return { title: checked.text.replace(wording_placeholder, part.name), source: "ai" as const };
 }
+
+// 화면이 받은 문구 요청 상태. 대기(응답 전)와 실패(오류·시간 초과·검사 실패)를 나눈다.
+// 제품·국가 전환이나 답변 변경으로 취소한 요청은 결과가 남지 않아 대기로 보이고, 그 질문은 화면에 없다.
+export type WordingState = { status: "waiting" } | { status: "ready"; wording: string } | { status: "failed" };
+
+// ai_link만 공식 출처(sfa_meat_fat_source.url) 링크로 표시한다. 화면 문장은 ai_link + ai_rest.
+export const wording_notice_text = {
+  ai_link: "SFA 공식 근거", ai_rest: "를 바탕으로 AI가 생성한 질문입니다.",
+  failed: "AI 문구를 적용하지 못해 기본 질문을 표시했어요. 그대로 답할 수 있어요.",
+} as const;
+
+// 질문 본문의 제목과 그 아래 안내. 안내 ‘ai’는 제목이 AI 문구일 때(data-wording="ai")와 정확히 같은 조건이다.
+// 대상 질문이 아니면(공통 동물성 원료·완제품 소량·프랑스 질문) 안내가 없다. 대기 중에도 안내 없이 기본 제목만 쓴다.
+export function wording_view(question: Question, product: ReviewProduct, state: WordingState) {
+  const shown = question_title(question, product, state.status === "ready" ? state.wording : null);
+  const notice = shown.source === "ai" ? "ai" as const
+    : is_wording_question(question.id) && state.status !== "waiting" ? "failed" as const : null;
+  return { ...shown, notice };
+}

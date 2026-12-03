@@ -22,7 +22,7 @@ import {
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
-import { question_title, wording_question_ids } from "./sfa_wording";
+import { wording_notice_text, wording_question_ids, wording_view } from "./sfa_wording";
 import { useSfaWording } from "./use_sfa_wording";
 import styles from "./regulations.module.css";
 
@@ -161,7 +161,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 그린다.
   const questions = review_questions(product, country.code, answers);
   const unanswered = questions.filter((question) => !answers[question.id]);
-  const title_of = (question: Question) => question_title(question, product, wording_for(question.id));
+  // 제목과 그 아래 AI 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
+  const title_of = (question: Question) => wording_view(question, product, wording_for(question.id));
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   const steam = steam_answer(product, answers);
@@ -238,11 +239,16 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         {questions.map((question, order) => {
           const answer = answers[question.id];
           const title_id = `q_${question.id}_title`;
+          const view = title_of(question);
           return <li key={question.id} id={`q_${question.id}`} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
             <div className={styles.columns}>
               <div>
                 <p className={styles.kicker}>질문 {order + 1}/{questions.length} · {question.label}{!answer && <span className={styles.unanswered_tag}>미답</span>}</p>
-                <h3 id={title_id} className={styles.card_title} data-wording={title_of(question).source}>{title_of(question).title}</h3>
+                <h3 id={title_id} className={styles.card_title} data-wording={view.source}>{view.title}</h3>
+                {view.notice === "ai" && <p className={styles.wording_notice} data-wording-notice="ai">
+                  <a href={sfa_meat_fat_source.url} target="_blank" rel="noreferrer">{wording_notice_text.ai_link}</a>{wording_notice_text.ai_rest}
+                </p>}
+                {view.notice === "failed" && <p className={styles.wording_notice} data-wording-notice="failed">{wording_notice_text.failed}</p>}
                 <p className={styles.note}>{question.help}</p>
                 <fieldset className={styles.question} aria-labelledby={`${title_id} q_${question.id}_legend`}>
                   <legend id={`q_${question.id}_legend`}>답변 선택</legend>

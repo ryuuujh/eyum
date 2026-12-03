@@ -191,6 +191,9 @@
 .columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .columns > * { min-width: 0; }
 .kicker { margin: 0 0 6px; color: var(--reg_green); font-size: .75rem; font-weight: 650; }
+/* SFA 질문 제목 아래 AI 문구 안내(AI 문구 표시 · 적용 실패) */
+.wording_notice { max-width: 62ch; margin: 5px 0 0; color: var(--reg_muted); font-size: .79rem; line-height: 1.5; }
+.wording_notice a { color: var(--reg_green); font-weight: 600; }
 .note { max-width: 62ch; margin: 6px 0 15px; color: var(--reg_muted); font-size: .835rem; line-height: 1.55; }
 .aside { padding: 15px 16px; background: var(--reg_soft); border: 1px solid var(--reg_line); border-radius: 8px; }
 .aside :is(h3, h4) { margin-bottom: 9px; }
