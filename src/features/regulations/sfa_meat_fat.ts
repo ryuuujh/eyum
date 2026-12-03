@@ -180,8 +180,10 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
       status: "필수", title: "SFA 평가·승인용 자료 준비", present, documents: documents(product, present),
       reason: `${names}에 육류·동물성 유지가 들어가고, 완제품이 SFA FAQ의 소량 함유 사례에 해당한다고 확인했습니다. SFA는 이런 제품이 SFA의 평가·승인을 받아야 한다고 안내합니다. 아래 자료를 근거 서류와 함께 SFA Online Feedback Form으로 제출합니다. 자료 준비는 승인이 아닙니다. 승인 여부는 SFA 회신으로만 확인합니다.${later ? `${later} 확인 결과에 따라 자료 범위가 늘어날 수 있습니다.` : ""}`,
       follow_ups: [
-        { owner: "수출자·제조사", action: `SFA 평가용 자료 5종(완제품 원산지, ${names} 원료 원산지, 열처리 공정도, 육류·유지 비율 배합)을 준비하세요.` },
-        { owner: "현지 수입자", action: "UEN·SFA 면허번호와 함께 SFA Online Feedback Form으로 평가를 요청하고 승인 회신을 받으세요." },
+        // 준비 자료는 5종(documents)이고, 담당자별로 나눠 지시한다: 수출자·제조사 4종 + 현지 수입자 UEN·SFA 면허번호와 제출.
+        // 자료 준비와 실제 승인 여부(체크리스트 행의 approval)는 계속 따로 표시한다.
+        { owner: "수출자·제조사", action: `완제품 원산지, ${names} 원료 원산지, 열처리 공정도, 육류·유지 비율 배합 자료 4종을 준비하세요.` },
+        { owner: "현지 수입자", action: "수입자 UEN과 SFA 면허번호를 준비하고, 자료 5종(위 4종 + UEN·SFA 면허번호)을 SFA Online Feedback Form으로 제출해 평가를 요청하세요. SFA 승인 회신 전까지 실제 승인 여부는 확인되지 않은 상태예요." },
         ...pending,
       ],
     };

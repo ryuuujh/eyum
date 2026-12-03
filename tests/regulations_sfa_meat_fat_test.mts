@@ -180,13 +180,13 @@ test('보완 3: A는 적용 확인, B는 원료 종류 미확인이면 자료 �
   assert.equal(finding.status, '필수');
   assert.deepEqual(finding.present, ['닭기름 유성스프']);
   const actions = finding.follow_ups.map((item) => `${item.owner}: ${item.action}`);
-  assert.ok(actions.some((a) => /SFA 평가용 자료 5종/.test(a)));
+  assert.ok(actions.some((a) => /^수출자·제조사: 완제품 원산지, 닭기름 유성스프 원료 원산지, 열처리 공정도, 육류·유지 비율 배합 자료 4종을 준비하세요\.$/.test(a)));
   assert.ok(actions.some((a) => /^원료 공급처: 분말스프의 동물성 원료가 육류·동물성 유지인지/.test(a)));
   assert.match(finding.reason, /분말스프은\(는\) 동물성 원료가 있지만 육류·동물성 유지인지 확인되지 않았습니다/);
   // 체크리스트 행의 남은 확인 사항에도 둘 다 들어간다
   const row = sfa_row(product, answers);
   const row_actions = row!.follow_ups!.map((item) => item.action).join(' | ');
-  assert.match(row_actions, /SFA 평가용 자료 5종/);
+  assert.match(row_actions, /배합 자료 4종을 준비하세요/);
   assert.match(row_actions, /분말스프의 동물성 원료가 육류·동물성 유지인지/);
 });
 
@@ -294,4 +294,24 @@ test('회귀 2-국가: 원료 답을 수정하지 않은 국가 전환은 답을
   const back_to_yes = answer_steps([['animal_1', 'yes']], in_france);
   assert.equal(sfa_row(product, back_to_yes)?.status, '판정 대기');
   assert.equal(sfa_row(product, back_to_yes)?.documents, undefined);
+});
+
+// 2026-12-03: 준비 지시의 개수·담당자를 담당자별로 맞춘다. 전체 준비 자료는 5종 그대로, 승인 여부는 따로.
+test('SFA 준비 지시: 수출자·제조사 4종(해당 원료 구성품 이름 포함) + 현지 수입자 UEN·SFA 면허번호와 제출, 전체 자료 5종·승인 별도', () => {
+  const product = fixture([{ name: '닭기름 유성스프', animal: '있음' }, { name: '라드 양념', animal: '있음' }]);
+  const answers = { sg_meat_fat_0: 'yes', sg_meat_fat_1: 'yes', sg_small_amount: 'yes' } as const;
+  const finding = sfa_meat_fat_finding(product, answers);
+  assert.equal(finding.status, '필수');
+  const by_owner = Object.fromEntries(finding.follow_ups.map((item) => [item.owner, item.action]));
+  assert.equal(by_owner['수출자·제조사'], '완제품 원산지, 닭기름 유성스프, 라드 양념 원료 원산지, 열처리 공정도, 육류·유지 비율 배합 자료 4종을 준비하세요.');
+  assert.match(by_owner['현지 수입자'], /^수입자 UEN과 SFA 면허번호를 준비하고, 자료 5종\(위 4종 \+ UEN·SFA 면허번호\)을 SFA Online Feedback Form으로 제출해 평가를 요청하세요\./);
+  assert.match(by_owner['현지 수입자'], /실제 승인 여부는 확인되지 않은 상태/);
+  // 수출자·제조사 지시에 수입자 몫(UEN·면허번호)이 섞이지 않고, ‘5종’이라고 세지 않는다
+  assert.doesNotMatch(by_owner['수출자·제조사'], /UEN|면허|5종/);
+  // 체크리스트 행: 자료는 5종(마지막이 현지 수입자의 UEN·SFA 면허번호), 승인 여부는 별도 표시
+  const row = sfa_row(product, answers)!;
+  assert.equal(row.documents!.length, 5);
+  assert.deepEqual(row.documents!.map((doc) => doc.owner), ['수출자', '원료 공급처·수출자', '제조사', '제조사', '현지 수입자']);
+  assert.match(row.documents![1].name, /\(닭기름 유성스프, 라드 양념\)$/);
+  assert.equal(row.approval, 'SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)');
 });

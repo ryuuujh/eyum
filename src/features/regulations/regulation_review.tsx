@@ -53,7 +53,8 @@ function move_to(id: string) {
   const target = document.getElementById(id);
   if (!target) return;
   target.scrollIntoView({ block: "start" });
-  const field = target.querySelector<HTMLElement>("input, button");
+  // 대상이 입력란이면 그 입력란에, 질문 카드면 카드 안 첫 입력에 초점을 둔다.
+  const field = target.matches("input, button") ? target : target.querySelector<HTMLElement>("input, button");
   (field ?? target).focus({ preventScroll: true });
 }
 
@@ -268,7 +269,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
                 </fieldset>
                 {question.inputs?.filter((item) => !item.when || (answer && item.when.includes(answer))).map((item) => <label key={item.id} className={styles.text_input}>
                   <span>{item.label}</span>
-                  <input type="text" name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
+                  <input type="text" id={`input_${item.id}`} name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
                     onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value)); }} />
                   {item.help && <small>{item.help}</small>}
                 </label>)}
@@ -286,21 +287,24 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
 
     <section id={sections.result.id} className={styles.review_section} aria-labelledby={`${sections.result.id}_title`}>
       <SectionHead section={sections.result}>
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>{unanswered.length ? `답변 ${unanswered.length}개 필요` : "체크리스트 표시 중"}</span>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
       </SectionHead>
-      {unanswered.length ? <div className={styles.card} data-checklist="waiting" role="status">
-        <h3 className={styles.card_title}>제품 특성 질문 {unanswered.length}개에 답하면 이 자리에 체크리스트가 표시돼요</h3>
-        <p className={styles.note}>바로 확인할 수 없는 항목은 ‘확인할게요’나 ‘모름’을 골라도 돼요. 그 항목은 체크리스트에서 판정 대기와 남은 확인 사항으로 남아요.</p>
+      {/* 미답 질문이 있어도 체크리스트를 그린다. 답에 의존하는 행만 판정 대기와 답이 필요한 질문으로 남고, 기본 서류는 바로 확인할 수 있다. */}
+      {unanswered.length > 0 && <div className={styles.card} data-checklist="partial" role="status">
+        <h3 className={styles.card_title}>아직 답하지 않은 질문 {unanswered.length}개 · 아래 체크리스트는 지금 답으로 판단한 결과예요</h3>
+        <p className={styles.note}>답에 의존하는 항목은 ‘판정 대기’로 두고, 답하면 그 항목이 갱신돼요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
         <ul className={styles.pending_list}>{unanswered.map((question) => <li key={question.id}>
           <button type="button" onClick={() => move_to(`q_${question.id}`)}>
             <small>{question.label}</small><span>{title_of(question).title}</span>
           </button>
         </li>)}</ul>
-      </div> : <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
+      </div>}
+      <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
-        edit={questions.length ? () => move_to(sections.traits.id) : undefined} restart={restart}>
+        edit={questions.length ? () => move_to(sections.traits.id) : undefined} restart={restart}
+        go_question={move_to} question_title={(question) => title_of(question).title}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
-      </ChecklistResult>}
+      </ChecklistResult>
     </section>
   </>;
 }
