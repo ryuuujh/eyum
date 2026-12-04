@@ -47,7 +47,7 @@ export function apply_answer(answers: Answers, id: string, value: Answer): Answe
   const next: Answers = { ...answers, [id]: value };
   // 프랑스(EU 복합식품) 규칙의 의존 답도 함께 비운다(eu_composite.ts).
   for (const key of fr_dependents(id, answers)) delete next[key];
-  const animal = /^animal_(\d+)$/.exec(id);
+  const animal = /^animal_([\da-z-]+)$/i.exec(id);
   if (animal) {
     delete next[`sg_meat_fat_${animal[1]}`];
     delete next[small_amount_question_id];
@@ -64,8 +64,8 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
   if (animal_answer(part, answers) !== "yes") return null;
   const known = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. ` : "";
   return {
-    id: meat_fat_question_id(part), label: `${part.name}의 동물성 원료 종류 · 싱가포르 SFA`,
-    title: `${part.name}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
+    id: meat_fat_question_id(part), label: `${part.label}의 동물성 원료 종류 · 싱가포르 SFA`,
+    title: `${part.label}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
     help: `${known}원료 명세서나 원재료 표시에서 확인하세요. 닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.`,
     options: meat_fat_options,
   };

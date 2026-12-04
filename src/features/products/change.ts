@@ -2,6 +2,9 @@
 import type { Answer } from './form';
 
 export type Change = {
+  material_source?: string;
+  material_group?: number;
+  material_nutrition_bases?: ('g' | 'mL')[];
   key: string; scope: string; label: string;
   current: string | null;     // 지금 값
   value: string | null;       // 기업이 적은 값 (없으면 null)

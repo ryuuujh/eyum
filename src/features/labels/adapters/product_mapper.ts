@@ -8,7 +8,7 @@ export function map_product(product: ProductResponse) {
   const source = structuredClone(product);
   const fields = new Map(source.fields.map(f => [f.key, f]));
   const get = (key: string) => fields.get(key);
-  const component_field = (c: Component, field: string) => get(`component.${c.name}.${field}`);
+  const component_field = (c: Component, field: string) => get(`component.${c.id ?? c.name}.${field}`);
   const candidates = new Set<string>();
   function collect(i: Ingredient) { for (const a of i.allergens) candidates.add(a); for (const child of i.children) collect(child); }
   const components = source.components.map(c => {

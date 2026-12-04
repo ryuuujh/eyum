@@ -9,7 +9,7 @@ import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter } from "./c
 import { hs_country_notice, hs_missing_notice, hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_needed,
+  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_part_label, steam_question_id, steam_question_needed,
   type Answer, type Answers, type ReviewProduct, type Texts,
 } from "./screening";
 import {
@@ -23,7 +23,7 @@ import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
 import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
-import { build_snapshot, type ReviewSnapshot } from "./review_snapshot";
+import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import type { SaveState } from "./draft_saver";
 import { account_notice, type ReviewAccount } from "./use_review_account";
@@ -218,14 +218,16 @@ function ProductFacts({ product, answers, href, country }: {
     </dl>
     {product.parts.length ? <ul className={styles.parts}>{product.parts.map((part) => {
       const reply = answers[part.question_id];
+      const steam_reply = answers[steam_question_id(product, part)];
       const meat_fat = country.code === "sg" ? answers[meat_fat_question_id(part)] : undefined;
       return <li key={part.question_id}>
-        <strong>{part.name}</strong> <span>{part.amount} {part.unit} × {part.quantity}</span>
+        {/* 같은 이름 구성품은 제품 화면 순서의 번호(label, #23)로 구별한다. */}
+        <strong>{numbered_name(part)}</strong> <span>{part.amount} {part.unit} × {part.quantity}</span>
         <p>원재료 · {recorded(part.ingredients) || "미확인"}</p>
         <p>동물성 원료 · {recorded(part.animal_field) || "미확인"}</p>
-        {(part.steamed.kind !== "absent" || part === product.steam_part) && <p data-steamed={part.steamed.kind}>공장 증숙 여부 · {steam_label(part.steamed)}</p>}
-        {part === product.steam_part && steam_question_needed(product) && answers.steam &&
-          <p>이번 검토 답변(증숙) · {steam_reply_labels[answers.steam]}</p>}
+        {(part.steamed.kind !== "absent" || product.steam_parts.includes(part)) && <p data-steamed={part.steamed.kind}>공장 증숙 여부 · {steam_label(part.steamed)}</p>}
+        {steam_question_needed(product, part) && steam_reply &&
+          <p>이번 검토 답변(증숙) · {steam_reply_labels[steam_reply]}</p>}
         {reply && <p>이번 검토 답변 · {answer_labels[reply]}</p>}
         {meat_fat && (part.animal ?? reply) === "yes" && <p>이번 검토 답변(SFA) · {meat_fat_labels[meat_fat]}</p>}
       </li>;
@@ -247,15 +249,15 @@ function Candidates({ reply }: { reply?: Answer }) {
 
 type Question = ReturnType<typeof review_questions>[number];
 
-function QuestionAside({ question, answer, country, product, code, animal, sfa, comp }: {
-  question: Question; answer?: Answer; country: Country; product: ReviewProduct;
+function QuestionAside({ question, answer, steam, country, product, code, animal, sfa, comp }: {
+  question: Question; answer?: Answer; steam?: Answer; country: Country; product: ReviewProduct;
   code: ReturnType<typeof classification>; animal: ReturnType<typeof animal_finding>;
   sfa: ReturnType<typeof sfa_meat_fat_finding> | null; comp: ReturnType<typeof fr_comp_finding> | null;
 }) {
   return <aside className={styles.aside} aria-label="답변에 따른 검토 결과" aria-live="polite" aria-atomic="true">
-    {question.id === "steam" ? <>
+    {product.steam_parts.some((part) => steam_question_id(product, part) === question.id) ? <>
       <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
-      <Candidates reply={answer} /><p>{code.title}</p>
+      <Candidates reply={steam} /><p>{code.title}</p>
     </> : is_sfa_question(question.id) && sfa ? <>
       <h4>왜 이걸 묻나요? <OfficialTag /></h4>
       <p>{sfa_why}</p>
@@ -527,7 +529,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // HS가 확인되지 않은 동안의 국가별 안내: 싱가포르는 후보 조회 조건, 프랑스는 CN 직접 입력(HS가 선행 조건이 아님).
   const hs_hint = hs_state === "missing" ? hs_country_notice[country.code]
     : "HS 확인과 별개로 ‘다음’을 눌러 제품 특성 질문에 바로 답할 수 있어요. 기본 서류는 ‘기본 서류 먼저 보기’에서 먼저 확인할 수 있어요.";
-  const finding = { country, product, code, animal, sfa, comp };
+  // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
+  const finding = { country, product, code, animal, sfa, comp, steam };
 
   function go(move: FlowMove | null) {
     if (!move) return;
@@ -651,7 +654,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             {product.process_example ? <>
               <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
               <Candidates reply={steam} />
-              {product.steam_part && product.steam_part.steamed.kind !== "absent" && <p data-steam-record>제품 관리 · 조랭이떡 공장 증숙 여부 · {steam_label(product.steam_part.steamed)}</p>}
+              {product.steam_parts.map((part) => <p key={part.question_id} data-steam-record>제품 관리 · {steam_part_label(product, part)} 공장 증숙 여부 · {steam_label(part.steamed)}</p>)}
               <p>{code.title}</p>
               <p>{code.reason}</p>
             </> : product.hs6 ? (country.code === "sg" ? null : <>

@@ -61,6 +61,10 @@ export function HsFinder({ target }: { target?: Target }) {
 
   const finish = (pick: Pick) => start(async () => {
     setMessage('');
+    if (pick && meta.question?.required) {
+      setMessage('필수 질문에 답한 뒤 HS를 확정해 주세요. 답을 모르면 HS를 보류할 수 있어요.');
+      return;
+    }
     if (pick) { try { localStorage.setItem(BY_KEY, pick.by); } catch { /* 무시 */ } }
     try {
       // 질문에 답해서 정해진 재질 · 용도도 옵션에 남긴다 (PR #12 리뷰 4)
@@ -146,6 +150,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 )}
                 {question && (<>
                   <p><b>{question.required ? '먼저 답해 주세요' : '더 정확하게'}</b> · {question.text}</p>
+                  {question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있어요. 답을 모르면 HS를 보류해 주세요.</p>}
                   {question.options.length > 0 && (
                     <div className={cx("mt-2 flex flex-wrap gap-2")}>
                       {question.options.map((o) => (
@@ -223,7 +228,7 @@ export function HsFinder({ target }: { target?: Target }) {
                   onFocus={() => { if (!by) { try { setBy(localStorage.getItem(BY_KEY) ?? ''); } catch { /* 저장소를 못 쓰면 비워 둔다 */ } } }} />
               </label>
               <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
-              <button className={cx(ui.btnPrimary)} disabled={pending || !by.trim() || !cur || !why}
+              <button className={cx(ui.btnPrimary)} disabled={pending || question?.required || !by.trim() || !cur || !why}
                 onClick={() => cur && why && finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && cur.source !== 'hyeyum_library' ? ['관세사 확인 권장 품목'] : [])].join(' / ') })}>
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>

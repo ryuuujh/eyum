@@ -216,14 +216,27 @@ NO_QUESTION = {"카탈로그", "볼펜"}  # 이름만으로 코드가 정해지�
 PLASTIC_WORDS = ("플라스틱", "PP", "폴리프로필렌", "PE", "폴리에틸렌", "PET", "PS", "폴리스티렌", "PVC", "아크릴", "실리콘")
 USE_QUESTIONS = {
     "cup": ("어디에 쓰는 컵인가요?", [
-        ("테이크아웃·포장용 (음료를 담아 내줌)", {"use": "음료 테이크아웃 포장용"}),
-        ("식기용 (매장·집에서 씀)", {"use": "식탁용품"}),
+        ("테이크아웃·포장용 (음료를 담아 내줌)", {"use": "음료 테이크아웃 포장용", "class": "포장용"}),
+        ("식기용 (매장·집에서 씀)", {"use": "식탁용품", "class": "식기용"}),
     ]),
     "label": ("어떻게 붙는 스티커인가요?", [
-        ("뒷면 전체가 붙는 스티커", {"use": "표시용 점착 라벨"}),
-        ("가장자리만 붙는 봉인용", {"name": "가장자리만 접착 봉인용"}),
+        ("뒷면 전체가 붙는 스티커", {"use": "표시용 점착 라벨", "class": "표시용"}),
+        ("가장자리만 붙는 봉인용", {"name": "가장자리만 접착 봉인용", "class": "봉인용"}),
     ]),
 }
+
+# 12/2 PR #12 리뷰 3: 용도를 직접 적었을 때와 질문에서 골랐을 때를 같은 '용도 묶음'으로 본다.
+# 화면(hs_reasons.ts use_class)과 DB(accessory_use_class)도 같은 규칙을 쓴다.
+USE_CLASSES = [("식기용", r"식기|식탁|매장|다시\s*쓰|머그"), ("포장용", r"포장|운반|테이크아웃|담아"),
+               ("봉인용", r"봉인|가장자리"), ("표시용", r"표시|점착")]
+
+
+def use_class(text):
+    import re
+    t = (text or "").strip()
+    if not t:
+        return None
+    return next((c for c, rx in USE_CLASSES if re.search(rx, t)), t)
 
 
 def use_question_key(noun, kind, inp):
@@ -304,21 +317,31 @@ def main():
         drink = any(w in inp["name"] for w in ("텀블러", "물병", "보틀", "보온", "컵", "머그"))
         inp["material"] = "스테인리스" if drink else "철강"
     # 품목마다 결정 질문 하나 (12/1 채채): 화면에서 고른 답(answers)을 차례로 엔진 입력에 더한다
-    d0 = hs_engine.decide(inp)
+    # 물품 종류 · 질문은 용도 없이 이름 · 재질로 정한다 (용도 '포장'을 직접 적으면 컵이 포장 용기로 바뀌어
+    # 질문에서 고른 경로와 질문 · 후보가 달라지던 것, PR #12 리뷰 3번). 용도는 아래에서 같은 방식으로 더한다
+    d0 = hs_engine.decide({k: v for k, v in inp.items() if k != "use"})
     noun, kind = d0.get("nouns0"), d0.get("kind")
     answers = [str(a).strip() for a in (req.get("answers") or []) if str(a).strip()]
-    for a in answers:
+    # 용도를 직접 적었으면(예: 식기용) 용도 질문의 같은 묶음 버튼을 고른 것과 똑같이 처리한다 (PR #12 리뷰 3)
+    steps = list(answers)
+    uk0 = use_question_key(noun, kind, inp)
+    if uk0 and inp.get("use") and not any(a in [l for l, _ in USE_QUESTIONS[uk0][1]] for a in answers):
+        same = next((l for l, o in USE_QUESTIONS[uk0][1] if o.get("class") == use_class(inp["use"])), None)
+        if same:
+            steps = [same] + steps
+    for a in steps:
         inp = apply_answer(inp, noun, kind, a)
-    d = hs_engine.decide(inp) if answers else d0
+    d = hs_engine.decide(inp) if (steps or inp.get("use")) else d0
     kq = question_for(noun, kind)
     uk = use_question_key(noun, kind, inp)
     uq = USE_QUESTIONS.get(uk) if uk else None
-    use_answered = bool(uq) and any(a in [l for l, _ in uq[1]] for a in answers)
+    chosen = next((o for a in steps for l, o in (uq[1] if uq else []) if l == a), None)
+    use_answered = chosen is not None
     if uq and not use_answered:
         ask = {"text": uq[0], "options": [l for l, _ in uq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held") and "언어" in (d.get("question") or ""):
         ask = {"text": "인쇄 언어가 무엇인가요?", "options": [l for l, _ in LANG], "free": False, "required": True}
-    elif kq and not answers and not uq:
+    elif kq and not steps and not uq:
         ask = {"text": kq[0], "options": [l for l, _ in kq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held"):
         mats = MATERIAL_CHOICES.get(kind) if "재질" in (d.get("question") or "") else None
@@ -382,7 +405,7 @@ def main():
             # 답을 반영한 뒤의 재질 (화면이 혜윰 확정 목록 줄의 재질과 비교할 때 씀)
             "material_used": inp.get("material") or None,
             # 답을 반영한 뒤의 용도 (혜윰 확정 목록 줄의 용도와 비교 · 옵션에 저장)
-            "use_used": inp.get("use") or None}
+            "use_used": (chosen or {}).get("class") or use_class(inp.get("use"))}
 
 
 if __name__ == "__main__":

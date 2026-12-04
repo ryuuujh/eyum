@@ -1,0 +1,81 @@
+import { apply_all } from './apply_changes';
+import type { Change } from './change';
+import { export_issues, type ProductForm } from './form';
+import { comparable_change_value } from './holds';
+
+const field_of = (change: Change) => change.key.split(':')[2];
+export type ImportExclusion = { key: string; reason: string };
+
+export function import_exclusions(changes: Change[], blocked: ReadonlyMap<Change, string>) {
+  return changes.flatMap((change) => {
+    const reason = blocked.get(change) ?? import_value_issue(change);
+    return reason ? [{ key: change.key, reason }] : [];
+  });
+}
+const decimal = '[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?';
+const dimension = new RegExp(`^${decimal}\\s*[×xX*]\\s*${decimal}\\s*[×xX*]\\s*${decimal}(?:\\s*cm)?$`, 'i');
+const numeric_units: Record<string, string> = {
+  units_per_ctn: '(?:개(?:\\s*/\\s*CTN)?)?',
+  unit_gross_g: 'g?', ctn_net_kg: '(?:kg)?', ctn_gross_kg: '(?:kg)?',
+  pallet_ctn_count: '(?:CTN|상자)?', unit_price: '(?:USD|EUR|SGD|KRW)?',
+};
+
+export function import_value_issue(change: Change): string | undefined {
+  if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 · 100mL당 기준 확인 불가.';
+  if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.';
+  if (change.value === null || !change.key.startsWith('product:')) return;
+  const raw = change.value.trim();
+  const field = field_of(change);
+  if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값 모두 확인 필요.';
+  if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 함.';
+  if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리';
+  if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리';
+  const currency_prefix = field === 'unit_price' ? '(?:(?:USD|EUR|SGD|KRW)\\s+)?' : '';
+  if (Object.hasOwn(numeric_units, field) && !new RegExp(`^${currency_prefix}${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {
+    return '숫자로 읽을 수 없음. 소수점은 점(.) 사용';
+  }
+}
+
+/** 검사할 때만 복사본에 채워 선택한 값 사이의 관계와 현재 값과의 관계를 함께 확인한다. */
+export function validate_import_selection(form: ProductForm, groups: Change[][]) {
+  const blocked = new Map<Change, string>();
+  for (const change of groups.flat()) {
+    const issue = import_value_issue(change);
+    if (issue) blocked.set(change, issue);
+  }
+  const selected_by_key = new Map<string, Change[]>();
+  for (const group of groups) {
+    for (const change of group) {
+      if (blocked.has(change)) continue;
+      const same_field = selected_by_key.get(change.key) ?? [];
+      same_field.push(change);
+      selected_by_key.set(change.key, same_field);
+    }
+  }
+  for (const changes of selected_by_key.values()) {
+    if (new Set(changes.map(comparable_change_value)).size <= 1) continue;
+    for (const change of changes) blocked.set(change, '서로 다른 값이 함께 선택됨. 적용할 자료 하나만 선택');
+  }
+  let accepted = groups.map((group) => group.filter((change) => !blocked.has(change)));
+  // 한 값을 제외하면 기존 값으로 돌아가므로 남은 값도 다시 검사한다.
+  while (true) {
+    const draft = structuredClone(form);
+    const nutrition_issues = apply_all(draft, accepted.flat());
+    const issues = export_issues(draft.exp);
+    const candidates = accepted.flat().filter((change) => change.value !== null && change.key.startsWith('product:'));
+    let removed = nutrition_issues.size > 0;
+    for (const [change, issue] of nutrition_issues) blocked.set(change, issue);
+    for (const change of candidates) {
+      const field = field_of(change);
+      const issue = issues[field]
+        ?? (field === 'ctn_size' ? issues.ctn_l_cm ?? issues.ctn_w_cm ?? issues.ctn_h_cm : undefined)
+        ?? (field === 'ctn_net_kg' && !candidates.some((item) => field_of(item) === 'ctn_gross_kg')
+          && draft.exp.ctn_gross_kg === form.exp.ctn_gross_kg && !export_issues({ ...draft.exp, ctn_net_kg: '' }).ctn_gross_kg
+          ? issues.ctn_gross_kg : undefined)
+        ?? (field === 'hs6' && !candidates.some((item) => field_of(item) === 'hsk10') && !issues.hs6 && !export_issues(form.exp).hsk10 ? issues.hsk10 : undefined);
+      if (issue) { blocked.set(change, issue); removed = true; }
+    }
+    if (!removed) return { accepted, blocked };
+    accepted = accepted.map((group) => group.filter((change) => !blocked.has(change)));
+  }
+}

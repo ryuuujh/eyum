@@ -50,6 +50,13 @@ function account_profile(user: User): AccountProfile {
   return { name, team, email };
 }
 
+export async function account_access_token() {
+  if (!configured) return undefined;
+  const { data, error } = await get_client().auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token;
+}
+
 async function sign_in(email: string, password: string) {
   const { error } = await get_client().auth.signInWithPassword({ email: email.trim(), password });
   if (error) throw error;

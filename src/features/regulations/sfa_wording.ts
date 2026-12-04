@@ -11,7 +11,7 @@ export const wording_base = `${wording_placeholder}의 동물성 원료에 육�
 export const wording_timeout_ms = 10_000;
 
 export function is_wording_question(id: string) {
-  return /^sg_meat_fat_\d+$/.test(id);
+  return /^sg_meat_fat_[\da-z-]+$/i.test(id);
 }
 
 // 화면에 지금 보이는 대상 질문의 ID. 싱가포르이고, 기존 규칙이 그 구성품의 질문을 띄울 때만 생긴다.
@@ -117,7 +117,7 @@ export function question_title(question: Question, product: ReviewProduct, wordi
   const part = product.parts.find((item) => meat_fat_question_id(item) === question.id);
   const checked = check_wording(wording);
   if (!part || !checked.ok) return { title: question.title, source: "base" as const };
-  return { title: checked.text.replace(wording_placeholder, () => part.name), source: "ai" as const };
+  return { title: checked.text.replace(wording_placeholder, () => part.label), source: "ai" as const };
 }
 
 // 화면이 받은 문구 요청 상태. 대기(응답 전)와 실패(오류·시간 초과·검사 실패)를 나눈다.

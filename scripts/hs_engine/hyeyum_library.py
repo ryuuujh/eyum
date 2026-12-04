@@ -60,7 +60,7 @@ def do_import(path):
               insert into public.accessory_hs_library(kind,item_name,aliases,material,purpose,size,hs6,hsk10,source,confirmed_by,confirmed_on,note)
               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
               on conflict on constraint accessory_hs_library_one_line do update set
-                hs6=excluded.hs6, hsk10=excluded.hsk10, option_id=null, kind=excluded.kind, aliases=excluded.aliases, purpose=excluded.purpose, size=excluded.size, source=excluded.source,
+                hs6=excluded.hs6, hsk10=excluded.hsk10, kind=excluded.kind, aliases=excluded.aliases, size=excluded.size, source=excluded.source,
                 confirmed_by=excluded.confirmed_by, confirmed_on=excluded.confirmed_on, note=excluded.note, updated_at=now()""",
               (clean(r.get("품목 종류")), name, aliases, clean(r.get("재질")), clean(r.get("용도")), clean(r.get("크기")),
                code[:6], code if len(code) == 10 else None, clean(r.get("출처")), clean(r.get("확인한 사람")),
@@ -72,22 +72,16 @@ def do_import(path):
 
 
 def do_setup():
-    sql_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "supabase", "migrations", "20261201000100_accessory_hs_library.sql")
+    mig = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "supabase", "migrations")
+    first = os.path.join(mig, "20261201000100_accessory_hs_library.sql")
+    # 12/2 용도별로 따로 남기기 (PR #12 리뷰 3번). 이미 표가 있는 DB에도 여러 번 돌려도 같은 결과
+    purpose = os.path.join(mig, "20261202000200_accessory_hs_library_purpose.sql")
     with connect() as conn:
-        if conn.execute("select to_regclass('public.accessory_hs_library')").fetchone()[0]:
-            # 12/2 한 줄 기준을 (이름 · 재질 · 코드) → (이름 · 재질)로 바꿨다. 예전 판으로 만든 표면 함수와 기준만 새로 맞춘다
-            body = open(sql_path, encoding="utf-8").read()
-            fn = body[body.index("-- 짧은 이름 · 다른 이름"):body.rindex("commit;")]
-            conn.execute("""
-              delete from public.accessory_hs_library a using public.accessory_hs_library b
-                where a.item_name = b.item_name and a.material is not distinct from b.material
-                  and (coalesce(a.confirmed_on, date '1900-01-01'), a.updated_at, a.id::text) < (coalesce(b.confirmed_on, date '1900-01-01'), b.updated_at, b.id::text);
-              alter table public.accessory_hs_library drop constraint if exists accessory_hs_library_one_line;
-              alter table public.accessory_hs_library add constraint accessory_hs_library_one_line unique nulls not distinct (item_name, material);""")
-            conn.execute(fn.replace("create function public.accessory_library_hits", "create or replace function public.accessory_library_hits"))
-            print("이미 만들어져 있어 한 줄 기준과 함수만 새로 맞췄어요"); return
-        conn.execute(open(sql_path, encoding="utf-8").read())
-    print("혜윰 확정 목록 표를 만들었어요")
+        made = not conn.execute("select to_regclass('public.accessory_hs_library')").fetchone()[0]
+        if made:
+            conn.execute(open(first, encoding="utf-8").read())
+        conn.execute(open(purpose, encoding="utf-8").read())
+    print("혜윰 확정 목록 표를 만들었어요" if made else "이미 만들어져 있어 한 줄 기준과 함수만 새로 맞췄어요")
 
 
 def do_list():

@@ -1,4 +1,6 @@
 import type { MappedProduct } from '../adapters/product_api';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { component_refs } from './component_ref.ts';
 
 const keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
 type Nutrient = typeof keys[number];
@@ -17,14 +19,17 @@ export function review_nutrition(product: MappedProduct) {
   const per100g = empty();
   let weight = 0;
   if (!product.components.length) reasons.push('구성품 없음');
-  for (const c of product.components) {
+  // 12/4: 같은 이름 구성품은 검토 사유에서 "소스 (1)"처럼 순번으로 구분한다(component_ref.ts).
+  const labels = component_refs(product.components);
+  for (const [index, c] of product.components.entries()) {
+    const name = labels[index].label;
     if (!['g','kg'].includes(c.unit) || c.nutrition?.basis !== '100g') {
-      reasons.push(`${c.name}: 질량 기준 환산 보류`); continue;
+      reasons.push(`${name}: 질량 기준 환산 보류`); continue;
     }
     const mass = c.amount * c.quantity * (c.unit === 'kg' ? 1000 : 1);
-    if (!valid(mass) || mass === 0) { reasons.push(`${c.name}: 질량 확인 필요`); continue; }
+    if (!valid(mass) || mass === 0) { reasons.push(`${name}: 질량 확인 필요`); continue; }
     weight += mass;
-    if (!c.nutrition_source_confirmed) reasons.push(`${c.name}: 영양자료 확인 필요`);
+    if (!c.nutrition_source_confirmed) reasons.push(`${name}: 영양자료 확인 필요`);
   }
   const net = product.net_content.confirmed;
   if (!net || typeof net !== 'object' || !('value' in net) || !('unit' in net) || !valid(net.value) || net.value === 0 || !['g','kg'].includes(String(net.unit))) {

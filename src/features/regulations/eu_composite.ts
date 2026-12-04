@@ -68,7 +68,7 @@ export function parse_min_temp(value?: string) {
 }
 // 단위 접미사: 완제품이면 "", 봉지면 "_{n}", 해당 id가 아니면 null
 const suffix_of = (id: string, base: string) => {
-  const match = new RegExp(`^fr_${base}(_\\d+)?$`).exec(id);
+  const match = new RegExp(`^fr_${base}(_[\\da-z-]+)?$`, "i").exec(id);
   return match ? match[1] ?? "" : null;
 };
 
@@ -100,13 +100,13 @@ export function fr_question_kind(id: string) {
 //   - 식물성 동반 답 → 같은 단위의 주된 특성 답
 //   온도(fr_temp*)·CN 범위(fr_cn*)·최초 입국(fr_eu_entry)은 단위·화물 자체의 사실이라 지우지 않는다. 바꾸면 판정이 바로 다시 계산된다.
 export function fr_dependents(id: string, answers: Answers): string[] {
-  const part = /^(?:animal|fr_processed)_(\d+)$/.exec(id);
+  const part = /^(?:animal|fr_processed)_([\da-z-]+)$/i.exec(id);
   if (part) {
     return [...(id.startsWith("animal_") ? [`fr_processed_${part[1]}`] : []),
       `fr_plant_${part[1]}`, `fr_character_${part[1]}`, "fr_plant", "fr_character"];
   }
-  if (id === fr_ids.packaging) return Object.keys(answers).filter((key) => /^fr_(plant|character)(_\d+)?$/.test(key));
-  const plant = /^fr_plant(_\d+)?$/.exec(id);
+  if (id === fr_ids.packaging) return Object.keys(answers).filter((key) => /^fr_(plant|character)(_[\da-z-]+)?$/i.test(key));
+  const plant = /^fr_plant(_[\da-z-]+)?$/i.exec(id);
   if (plant) return [`fr_character${plant[1] ?? ""}`];
   return [];
 }
@@ -211,8 +211,8 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     if (animal_answer(part, answers) === "yes") {
       const recorded = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. ` : "";
       questions.push({
-        id: fr_ids.processed(part), label: `${part.name}의 가공 동물성 원료 · 프랑스(EU)`,
-        title: `${part.name}의 동물성 원료가 가공 동물성 제품(유제품·난가공품·육가공품·수산가공품 등)인가요?`,
+        id: fr_ids.processed(part), label: `${part.label}의 가공 동물성 원료 · 프랑스(EU)`,
+        title: `${part.label}의 동물성 원료가 가공 동물성 제품(유제품·난가공품·육가공품·수산가공품 등)인가요?`,
         help: `${recorded}원료 명세서에서 우유·치즈·버터·분유, 계란 가공품, 햄·육수·고기 분말, 어묵·젓갈 같은 가공 동물성 원료가 있는지 확인하세요.`,
         options: options.processed,
       });

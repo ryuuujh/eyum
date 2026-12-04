@@ -4,8 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
-import type { HsHit, HsPreview, HsQuery } from './hs_reasons';
-import { run_hs_engine } from './hs_engine';
+import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
+import { hs_engine_enabled, run_hs_engine } from './hs_engine';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -19,10 +19,11 @@ const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.mater
  *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
 export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
   if (!q.name.trim()) return { hits: [], question: null, broker: null, material_used: null, use_used: null };
-  const [db, engine] = await Promise.all([
-    accessory_flow<HsHit[]>('preview', query_of(q)),
-    run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers }),
-  ]);
+  // 엔진이 정한 용도 묶음(예: 질문에서 고른 식기용)으로 DB도 찾는다. 용도를 직접 적었을 때와 질문에서 골랐을 때 후보가 같게 (PR #12 리뷰 3번)
+  const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
+  // 재질도 같다: 질문에 답해 정해진 재질(예: 플라스틱)이 있으면 직접 고른 것처럼 DB에서도 그 재질로 찾는다
+  const answered_material = q.answers?.length ? engine?.material_used ?? '' : '';
+  const db = await accessory_flow<HsHit[]>('preview', query_of({ ...q, material: q.material || answered_material, purpose: engine?.use_used || q.purpose }));
   const key = (h: { hs6: string; hsk10: string | null }) => h.hsk10 ?? h.hs6;
   // 혜윰 확정 목록(12/1)이 맨 위. 재질이 다르다고 나온 줄은 엔진 후보 뒤로
   // 질문에 답해 재질이 정해졌으면(예: 에코백 → 면) 그 재질로 혜윰 확정 목록 줄을 다시 비교한다 (PR #12 리뷰 4번)
@@ -30,11 +31,12 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
   // 직원이 고른 재질이 있으면 그대로, 없을 때만 질문 답으로 정해진 재질 (엔진이 '금속'→'철강'처럼 바꾼 말은 쓰지 않음)
   const used = norm(q.material || (q.answers?.length ? engine?.material_used : ''));
   // 질문에서 용도를 골랐으면(예: 컵 → 식기용) 다른 용도로 확정한 목록 줄도 구별해 아래로 (PR #12 리뷰 4번)
-  const use = q.answers?.length ? norm(engine?.use_used) : '';
+  // 직접 적은 용도든 질문에서 고른 용도든 같은 묶음으로 비교한다 (PR #12 리뷰 3번)
+  const use = use_class(engine?.use_used || q.purpose);
   const library = db.filter((h) => h.source === 'hyeyum_library').map((h) => {
     if (!h.library) return h;
     const other_material = h.library.other_material || (!!used && !!norm(h.library.material) && norm(h.library.material) !== used);
-    const other_use = !!use && !!norm(h.library.purpose) && norm(h.library.purpose) !== use;
+    const other_use = !!use && !!use_class(h.library.purpose) && use_class(h.library.purpose) !== use;
     return { ...h, library: { ...h.library, other_material, other_use } };
   });
   const is_low = (h: HsHit) => !!(h.library?.other_material || h.library?.other_use);
@@ -69,8 +71,17 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
 const pick_of = (p: Pick) => (p ? { hs6: p.hs6, hsk10: p.hsk10, by: p.by.trim(), why: p.why.trim() } : {});
 
+async function require_hs_answers(q: HsQuery) {
+  if (!q.name.trim()) throw new Error('부속물품 이름을 입력해 주세요.');
+  if (!hs_engine_enabled()) return;
+  const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
+  if (!engine) throw new Error('필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.');
+  if (engine.ask?.required) throw new Error('필수 질문에 답한 뒤 HS를 확정해 주세요.');
+}
+
 /** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
 export async function register_accessory(q: HsQuery, pick: Pick) {
+  if (pick) await require_hs_answers(q);
   const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
   refresh(r.id);
   return r;
@@ -78,6 +89,13 @@ export async function register_accessory(q: HsQuery, pick: Pick) {
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
 export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
+  if (pick) {
+    const accessory = await get_accessory(id);
+    if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
+      throw new Error('부속물품 옵션을 찾을 수 없어요.');
+    }
+    await require_hs_answers({ ...q, name: accessory.name });
+  }
   await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
   refresh(id);
 }
