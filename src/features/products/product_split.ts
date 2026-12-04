@@ -8,17 +8,52 @@ export function packaging_subject_product(text: string): string | null {
   return name || null;
 }
 
-export function split_by_product(text: string): { product: string; text: string }[] {
-  const lines = text.split('\n');
-  const heads: { line: number; name: string }[] = [];
-  lines.forEach((l, n) => {
-    const m = l.match(/(?:^|\|)\s*제품명\s*[:：]\s*([^|]+?)\s*(?:\||$)/);
-    if (m) heads.push({ line: n, name: m[1] });
+const product_heading = /^[ \t]*(제품명|영문[ \t]*제품명|product[ _-]*name)[ \t]*[:：][ \t]*(.+?)[ \t]*$/i;
+const sample_name = /^[ \t]*(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]*)/gim;
+const sample_number = /^[ \t]*(?:시료[ \t]*번호|검체[ \t]*번호|시험[ \t]*번호|sample[ \t]*(?:id|no\.?))(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gim;
+
+export function has_unmapped_sample_numbers(text: string): boolean {
+  const numbers = [...text.matchAll(sample_number)];
+  if (new Set(numbers.map((match) => match[1].trim())).size < 2) return false;
+  return numbers.some((match, index) => {
+    const section = text.slice(match.index + match[0].length, numbers[index + 1]?.index);
+    const names = [...section.matchAll(sample_name)];
+    return names.length !== 1 || !names[0][1].trim() || Boolean(section.slice(0, names[0].index).trim());
   });
+}
+
+export function split_by_product(text: string, rows_only = false): { product: string; text: string; aliases?: string[] }[] {
+  const lines = text.split('\n');
+  const heads: { line: number; name: string; korean: boolean; aliases: string[] }[] = [];
+  lines.forEach((l, n) => {
+    const names = l.split('|').map((cell) => cell.match(product_heading)).filter((match) => match !== null);
+    const name = names.find((match) => match[1] === '제품명') ?? names[0];
+    if (!name) return;
+    const previous = heads.at(-1);
+    const bilingual = /^영문/.test(name[1]) || (previous && lines.slice(previous.line + 1, n).every((line) => !line.trim()));
+    if (!rows_only && !l.includes('|') && name[1] !== '제품명' && previous?.korean && !previous.aliases.length && bilingual) {
+      previous.aliases.push(name[2].trim());
+      return;
+    }
+    heads.push({ line: n, name: name[2].trim(), korean: name[1] === '제품명', aliases: names.filter((match) => match !== name).map((match) => match[2].trim()) });
+  });
+  if (rows_only) return heads.map((head) => ({ product: head.name, aliases: head.aliases, text: lines[head.line] }));
   if (new Set(heads.map((h) => h.name.replace(/\s+/g, ''))).size < 2) return [];
   const pre = lines.slice(0, heads[0].line).join('\n').trim();
   return heads.map((h, k) => ({
     product: h.name,
+    aliases: h.aliases,
     text: [pre, lines.slice(h.line, k + 1 < heads.length ? heads[k + 1].line : lines.length).join('\n').trim()].filter(Boolean).join('\n'),
+  }));
+}
+
+export function split_nutrition_samples(text: string) {
+  const matches = [...text.matchAll(sample_name)];
+  if (!matches.length || (matches.length === 1 && matches[0][1].trim())) return [];
+  const header = text.slice(0, matches[0].index).split(/\r?\n/).filter((line) =>
+    /^(?:영양성분 (?:분석|시험)(?: 결과)?|(?:기준\s*[:：]\s*)?100\s*(?:g|mL)\s*당)\s*$/i.test(line.trim())).join('\n');
+  return matches.map((match, index) => ({
+    sample: match[1].trim(),
+    text: [header, `시료명: ${match[1].trim()}`, text.slice(match.index + match[0].length, matches[index + 1]?.index).trim()].filter(Boolean).join('\n'),
   }));
 }

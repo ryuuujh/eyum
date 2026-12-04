@@ -75,7 +75,8 @@ function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | nu
 
 export function demo_read(text: string, catalog: Catalog, product_name: string): ExtractResult {
   const is_comp_doc = /원료\s*제품\s*사양서|영양성분\s*분석|시료명|통화\s*메모|관련\s*답변/.test(text);
-  const is_english = /export label|product name\s*:/i.test(text);
+  const is_english = /export label/i.test(text)
+    || (/product name[ \t]*[:：]/i.test(text) && !/^[ \t]*제품명[ \t]*[:：]/m.test(text));
   // "- CTN 순중량: 3.0 kg, CTN 총중량: 4.2 kg" · 엑셀 "입수: 20 | CTN 순중량: 4.6" 처럼 한 줄에 여러 칸이 있으면 나눈다
   const lines = text.split(/\r?\n/).flatMap((l) => l.split(/\s\|\s|,\s*(?=CTN|입수|1개당|팔레트)/)).map((l) => l.replace(/^\s*[-•·*]\s*/, '').trim());
 

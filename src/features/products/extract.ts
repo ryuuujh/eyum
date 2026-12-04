@@ -15,7 +15,7 @@ import { build_detail_view } from './view';
 import { COMPONENT_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { NEW_COMP_PREFIX } from './apply_changes';
-import { packaging_subject_product } from './product_split';
+import { has_unmapped_sample_numbers, packaging_subject_product, split_by_product, split_nutrition_samples } from './product_split';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
 
@@ -107,7 +107,8 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
   if (/\.csv$/i.test(name)) {
     // 첫 행=열 제목, 나머지 행=제품·구성품 한 줄. 엑셀 표와 같게 막힌 열을 먼저 빼고 "열 제목: 값 | …" 줄로 바꾼다 (12/2)
     const grid = parse_csv(raw.replace(/^\uFEFF/, ''));
-    const head = (grid[0] ?? []).map((v, i) => v.trim() || `열${i + 1}`);
+    const head = (grid[0] ?? []).map((v, i) =>
+      /^product[ _-]*name$/i.test(v.trim()) ? 'Product Name' : v.trim() || `열${i + 1}`);
     const rows = grid.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
     const t = sanitize_table(rows);
     return { text: t.rows.map((r) => Object.entries(r).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'), dropped: t.droppedColumns };
@@ -210,10 +211,13 @@ async function call_model(text: string, catalog: Catalog, product_name: string):
   return res.output_parsed;
 }
 
-/** AI 답 → 미리보기용 변경 목록 (없는 칸 번호 · 같은 값은 버림). 가린 표시는 여기서 원래 값으로 되돌린다 */
+/** AI 답 → 미리보기용 변경 목록. 가린 표시는 여기서 원래 값으로 되돌린다. */
 export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<string, string> = {}, material?: string, filename = ''): Change[] {
   const by_id = new Map(catalog.map((c) => [c.id, c]));
   const out: Change[] = [];
+  // 새 출처 적용 시 기존 영양표를 비우므로, 새 자료에서 다시 읽은 동일 수치도 선택 목록에 남긴다.
+  const keep_same_value = (key: string) => key.endsWith(':amount')
+    || (material !== undefined && /^component:[^:]+:nutrition\./.test(key));
   for (const f of r.fields) {
     const c = by_id.get(f.id.trim());
     if (!c) continue;
@@ -221,7 +225,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
     const v = val.text.trim();
     // 내부 칸은 가린 표시에서 되돌린 값만 받는다 (AI가 내부 값을 지어내지 못하게)
     if (c.internal && !val.restored.length) continue;
-    if (!v || (v === c.current && !c.key.endsWith(':amount')) || out.some((x) => x.key === c.key)) continue;
+    if (!v || (v === c.current && !keep_same_value(c.key)) || out.some((x) => x.key === c.key)) continue;
     const ev = f.evidence;   // 근거 문장은 가린 표시 그대로 둔다 (확인 메모로 저장되므로)
     out.push({ key: c.key, scope: c.scope, label: c.label, current: c.current, value: v, answer: '', evidence: ev.slice(0, 80), restored: val.restored.length > 0 || undefined });
   }
@@ -238,7 +242,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
       const hit = known && catalog.find((c) => c.key === `component:${known.key.split(':')[1]}:${f.key}`);
       if (hit && hit.hidden) continue;
       const key = hit ? hit.key : `component:${NEW_COMP_PREFIX}${name}:${f.key}`;
-      if (out.some((x) => x.key === key) || (hit && v === hit.current && !key.endsWith(':amount'))) continue;
+      if (out.some((x) => x.key === key) || (hit && v === hit.current && !keep_same_value(key))) continue;
       out.push({ key, scope: hit ? hit.scope : known ? known.scope : `${name} (새 구성품)`, label: hit ? hit.label : NEW_COMP_FIELDS[f.key], current: hit?.current ?? null, value: v, answer: '', evidence: f.evidence.slice(0, 80) });
     }
   }
@@ -268,6 +272,47 @@ export function safe_for_ai(v: string | null): string | null {
 }
 
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
+  const csv = /\.csv$/i.test(filename);
+  const product_rows = split_by_product(raw, csv);
+  if (product_rows.length > 1 || (!csv && product_rows.length)) {
+    const matching = product_rows.filter(({ product, aliases = [] }) => [product, ...aliases].some((candidate) =>
+      [d.product.name_ko, d.product.name_en].some((name) => name && same_product_name(candidate.toLowerCase(), name.toLowerCase()))));
+    if (matching.length !== 1) {
+      const warning = '현재 제품의 행을 하나로 확인할 수 없어요. 해당 제품의 행만 골라 다시 읽어 주세요.';
+      return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
+    }
+    raw = matching[0].text;
+  }
+  if (has_unmapped_sample_numbers(raw)) {
+    const warning = '여러 시료 번호를 구성품과 연결할 수 없어요. 시료별 이름과 결과를 함께 적어 다시 읽어 주세요.';
+    return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
+  }
+  const samples = split_nutrition_samples(raw);
+  if (!samples.length) return extract_single_material(raw, d, dropped, masks_in, filename);
+
+  const results: Awaited<ReturnType<typeof extract_single_material>>[] = [];
+  let unresolved = 0;
+  for (const { sample, text } of samples) {
+    const matches = d.components.filter(({ component }) => same_product_name(sample, component.name));
+    if (matches.length !== 1 || samples.filter((item) => same_product_name(item.sample, matches[0].component.name)).length !== 1) {
+      unresolved++;
+      continue;
+    }
+    const [part] = matches;
+    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id);
+    results.push(result);
+  }
+  const warnings = results.flatMap((result) => result.warnings);
+  if (unresolved) warnings.push(`등록 구성품과 하나로 연결할 수 없는 시료 ${unresolved}개는 자동으로 적용하지 않았어요. 시료명과 성적서의 값을 확인해 주세요.`);
+  return {
+    changes: results.flatMap((result) => result.changes),
+    warnings: [...new Set(warnings)],
+    removed: [...new Set(results.flatMap((result) => result.removed))],
+    other_products: [],
+  };
+}
+
+async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string) {
   const masks = check_masks(masks_in);
   const s = sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
@@ -326,6 +371,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
+  const korean_heading = s.text.match(/^[ \t]*제품명[ \t]*[:：][ \t]*([^\r\n|]+)/m)?.[1]?.trim();
   const declared_parts = s.text.split(/\r?\n/).flatMap((line) => {
     const match = line.trim().match(/^(.+?)[ \t]+\d+(?:\.\d+)?[ \t]*(?:mL|g)[ \t]+\d+$/i);
     return match ? [match[1]] : [];
@@ -333,6 +379,8 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
     && !same_product_name(n, d.product.name_ko) && !matches_component(n)
     && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
+    && !(korean_heading && (fresh || same_product_name(korean_heading, current)) && english_name
+      && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
     && !declared_parts.some((part) => same_product_name(n, part)));
   if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값을 적용할 수 없어요.`);
   if (!fresh && filename && !names.length) {
@@ -346,7 +394,20 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   const bases = nutrition_basis_units(s.text);
-  const changes = to_changes(r, catalog, masks, s.text, filename);
+  let changes = to_changes(r, catalog, masks, s.text, filename);
+  if (sample_id) changes = changes.filter((change) => change.key.startsWith(`component:${sample_id}:nutrition`));
+  if (/\.csv$/i.test(filename)) {
+    const [row] = split_by_product(s.text, true);
+    const hs = [...(row?.text ?? '').matchAll(/(?:^|\|)[ \t]*HS(?:[ _-]*code|\s*코드)?[ \t]*[:：][ \t]*(\d{4}\.?\d{1,2})[ \t]*(?=\||$)/gi)];
+    changes = changes.filter((change) => !change.key.endsWith(':hs6'));
+    const field = catalog.find((item) => item.key.endsWith(':hs6'));
+    const value = hs.length === 1 ? hs[0][1].replace('.', '') : null;
+    const verified_row = row && (!known || [row.product, ...(row.aliases ?? [])].some((candidate) =>
+      [current, d.product.name_en].some((name) => name && same_product_name(candidate.toLowerCase(), name.toLowerCase()))));
+    if (field && value && verified_row && value !== field.current) {
+      changes.push({ ...field, value, answer: '', evidence: hs[0][0].trim() });
+    }
+  }
   if (!changes.length && matching_english_name) warnings.push('영문 제품명이 현재 제품과 일치해요. 새로 채울 값은 없어요.');
   if (!changes.length && bases.size && !matching_english_name) {
     return reject(bases.size > 1

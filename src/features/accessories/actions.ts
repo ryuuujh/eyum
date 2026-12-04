@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { accessory_action, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
-import { run_hs_engine } from './hs_engine';
+import { hs_engine_enabled, run_hs_engine } from './hs_engine';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -71,8 +71,17 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
 const pick_of = (p: Pick) => (p ? { hs6: p.hs6, hsk10: p.hsk10, by: p.by.trim(), why: p.why.trim() } : {});
 
+async function require_hs_answers(q: HsQuery) {
+  if (!q.name.trim()) throw new Error('부속물품 이름을 입력해 주세요.');
+  if (!hs_engine_enabled()) return;
+  const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
+  if (!engine) throw new Error('필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.');
+  if (engine.ask?.required) throw new Error('필수 질문에 답한 뒤 HS를 확정해 주세요.');
+}
+
 /** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
 export async function register_accessory(q: HsQuery, pick: Pick) {
+  if (pick) await require_hs_answers(q);
   const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
   refresh(r.id);
   return r;
@@ -80,6 +89,13 @@ export async function register_accessory(q: HsQuery, pick: Pick) {
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
 export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
+  if (pick) {
+    const accessory = await get_accessory(id);
+    if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
+      throw new Error('부속물품 옵션을 찾을 수 없어요.');
+    }
+    await require_hs_answers({ ...q, name: accessory.name });
+  }
   await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
   refresh(id);
 }
