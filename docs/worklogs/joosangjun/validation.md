@@ -417,3 +417,17 @@
 - 이전 시험 묶음 결과 그대로(시간 측정 줄 제외 차이 없음). 무작위 성적서 시험: 기존 씨앗과 새 씨앗(fuzz2 6161, fuzz 8080, 40장씩) 모두 바른 920장 오탐 0, 틀린 9천~1만 6천여 건 놓침 0.
 - tsc·eslint 통과. 개발 서버 /certificates 200.
 - 미검증: 화면에서 '부정 범위 직접 확인' 표시를 직접 눌러 본 확인, 실제 OpenAI 번역 결과. 영어·프랑스어 밖 원본 언어(독일어·스페인어 등)의 두 절 문장은 동사 목록이 적어 직접 확인으로 빠지지 않을 수 있음.
+
+## 2026-12-04 / CoA PR #22 4차 리뷰 반영 (이유 절 because 뒤의 검출)
+- 고치기 전 코드로 PM 문장 재현: '검출'로 옮기면 '검출 → 불검출', '검출되지 않았다'로 옮기면 경고 없음(새 시험 27건 중 21건 실패).
+- 새 시험 `pr22d_test.ts` 27건 통과(가짜 번역만, API 호출 없음): PM 문장을 '검출돼서·검출되어·검출되었기 때문에'로 옮김 → 일치, '검출되지 않아·불검출'로 옮김 → '불검출 → 검출'. since·as·because of·not … because·if, 프랑스어 car·parce que, 베트남어 vì, 한국어 → 영어, 영어 → 프랑스어. 뒤 절 자체가 부정(because no Salmonella was detected)이면 불검출 그대로. 이유를 부정(rejected not because Salmonella was detected, but …)하면 직접 확인.
+- 새 시험 `neg_scope_test.ts` 32건 통과: There was no growth, and … / The control showed no growth, but … / due to Salmonella being detected / given that / although / 프랑스어 'Il n'y a eu aucune croissance, et …' → 검출. Neither … nor / No Salmonella was isolated or detected / No pathogens, including Salmonella, were detected / There was no Salmonella or Listeria detected / No Salmonella spp. was detected in 25 g → 불검출. 'following the detection of Salmonella' → 검출. 시험명 'Detection of Salmonella spp. | Negative' → 'Recherche de Salmonella spp. | Négatif'는 경고 없음, 'limit of detection'은 검출한계 그대로.
+- 3차 시험 `pr22c_test.ts` 35건, `pr22b_test.ts` 66건 통과. 이전 시험 묶음 결과 3차 뒤와 같음(시간 측정 줄 제외). 무작위 성적서 시험: 기존 씨앗과 새 씨앗(fuzz2 7373, fuzz 5151, 40장씩) 모두 바른 920장 오탐 0, 틀린 9천~1만 6천여 건 놓침 0.
+- tsc·eslint 통과. 개발 서버 /certificates 200.
+- 미검증: 화면에서 직접 PM 문장을 넣어 본 확인, 실제 OpenAI 번역 결과. 부정 범위는 문법을 낱말 규칙으로 가리는 것이라, 시험하지 않은 새 문장 꼴(관계절 'in which', 독일어·스페인어 등 원본 언어의 긴 두 절 문장)은 틀릴 수 있음.
+- 화면 확인(시험용 Edge 창, 개발 서버 3001, 가짜 AI 응답 1회, 실제 AI 호출 없음):
+  - PM 문장 두 개(4차 because, 3차 대조 배지)만 넣은 원본 + 한국어 '검출' 번역 → 대조 줄 '원본 파일과 모두 일치', 칸 표시 없음.
+  - 두 칸을 '검출되지 않아'·'불검출되었다'로 바꿈 → '원본 파일과 다른 값 2', 두 칸 모두 '원문과 다름'.
+  - 애매한 문장(rejected not because …)을 함께 넣으면 그 칸만 '부정 범위 직접 확인', 대조 줄 '판정 직접 확인 1'. 고치기 전에는 이때 다른 값이 1로만 나와 한 칸의 오류가 가려졌음 → 고친 뒤 2.
+  - 새 시험 `doc_unsure_test.ts` 2건 통과(애매한 문장이 있어도 다른 문단 오류 2곳). 전체 회귀 결과 직전과 같음, 무작위 성적서 시험 새 씨앗(fuzz2 2468, fuzz 1357) 포함 오탐 0·놓침 0. tsc·eslint 통과.
+  - 시험 중 Edge 시험 탭이 저장 안 한 편집이 남은 채 다시 불러오다 멈춰, 탭을 닫고 새로 열어 진행함(앱 코드 문제인지는 확인하지 않음 — 미검증).

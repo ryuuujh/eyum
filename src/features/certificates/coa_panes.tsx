@@ -576,7 +576,7 @@ function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages
         {[
           unread ? `AI가 못 읽은 곳 ${unread}` : "",
           red ? `원본 파일과 다른 값 ${split.count + (split.count ? 0 : check.ai_source.length)}` : "",
-          manual ? `판정 짝 직접 확인 ${manual}` : "",
+          manual ? `판정 직접 확인 ${manual}` : "",
           unverified ? `시험명 확인 필요 ${unverified}` : "",
           lost ? `번역에 없는 원본 줄 ${lost}` : "",
         ]
@@ -619,7 +619,7 @@ function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages
           )}
           {manual > 0 && (
             <span className={styles.source_amber} title="한 칸(문단)에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지, 또는 원문의 부정어(No·not 등)가 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다. 원본과 같은 판정(검출·불검출·음성·양성 등)이 붙었는지 직접 확인해 주세요.">
-              <b>판정 짝 직접 확인</b>
+              <b>판정 직접 확인</b>
               {pair_rows(check.result_unverified)}
             </span>
           )}
@@ -759,10 +759,10 @@ export function TranslationPane({
                   저장된 번역과 다른 칸 {summary.saved_edited}
                 </span>
               )}
-              {/* 원본 파일과 비교할 수 있으면 같은 내용이 '원본 파일과 …' 줄에 '판정 짝 직접 확인'으로 나오므로 겹쳐 세지 않는다 */}
+              {/* 원본 파일과 비교할 수 있으면 같은 내용이 '원본 파일과 …' 줄에 '판정 직접 확인'으로 나오므로 겹쳐 세지 않는다 */}
               {summary.manual > 0 && !source_check.available && (
                 <span className={styles.check_warn} title="한 칸에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없는 칸 수입니다. 표시된 칸의 [자세히]를 눌러 확인해 주세요.">
-                  판정 짝 직접 확인 {summary.manual}
+                  판정 직접 확인 {summary.manual}
                 </span>
               )}
               <SourceCheckLine source_text={source_text} blocks={blocks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} strict_columns={strict_columns} />

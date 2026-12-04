@@ -503,3 +503,16 @@
   - 판정 토큰에 `unsure` 표시. `set_aside_unsure`: unsure 판정과 맞은편 검출·불검출 하나를 값 대조에서 빼고, 칸에는 '부정 범위 직접 확인'(pair_check, key `neg_check:`), 원본 대조에는 '판정 짝 직접 확인' 목록에 그 자리를 더함.
   - `coa_panes.tsx`: 칸 경고 이름 '부정 범위 직접 확인'과 자세히 설명, 원본 대조 줄 직접 확인 설명에 부정어 경우 추가.
   - `feature_spec.md`에 '부정어 범위' 행 추가.
+
+## 2026-12-04 / CoA PR #22 4차 리뷰 반영 (이유 절 because 뒤의 검출)
+- **요청**: PM 반려. 'No further testing was performed because Salmonella was detected in the sample.'(살모넬라가 검출돼 추가 검사를 하지 않음)을 '검출'로 옮기면 고치라고 뜨고, '검출되지 않았다'로 옮기면 모두 일치로 나옴. 부정 범위가 애매하면 직접 확인으로 표시해 달라고 함. 담당자가 '못 고치는 건지, 안 고친 건지' 물으며 제대로 해결해 달라고 함.
+- **원인**: 3차 때 쉼표·and·or로 나뉜 문장만 고치고, because·since 같은 이유·조건 접속사는 부정 범위를 끊는 곳으로 보지 않음(그 꼴을 시험하지 않음). 그래서 No가 because 뒤 절의 detected까지 닿음. 추가로 찾은 것: 문장 끝 규칙(마침표 + 대문자)이 대소문자 무시 때문에 'spp. was'에도 걸림, 짧은 문장의 'No … was detected' 정규식은 but·although를 넘음, 'There was no growth, and …'·'due to … being detected' 꼴도 불검출로 읽음.
+- **변경** (`coa_document.ts`):
+  - `subordinate_source`: 이유·조건·시간 접속사(because·since·therefore·after·when·if·unless·until·as(뒤에 주어+동사일 때만, as well as·such as 제외)·parce que·puisque·car·lorsque·quand·donc·vì·nên·khi·nếu·weil·wenn·porque·perché·karena 등)를 절 끊는 곳(`clause_cut_re`)에 더함. 이유 자체를 부정하면(not because …) unsure.
+  - 문장 끝 규칙을 `sentence_cut_re`로 떼어 대소문자를 가림, `clause_cuts()`로 두 규칙을 함께 씀.
+  - `negation_reaches`: 사이에 절 끊는 말이 있으면 닿지 않음. '없음' 낱말은 판정 낱말 앞 조동사(was·could be·n'a été)를 뗀 나머지에 동사가 있으면 닿지 않음. 부정어 앞에 동사가 있고(There was no …) and로 이어지면 뒤에 새 주어·동사가 있을 때 닿지 않고 없으면 unsure. that·que 뒤부터를 부정어의 절로 봄.
+  - 검출 낱말에 명사꼴 'the/upon/following detection of' 추가(시험명 'Detection of …'는 판정으로 안 읽음).
+  - `feature_spec.md` '부정어 범위' 행 보강.
+- **추가 요청 (같은 날)**: '반려당할 일 없는지' 물음에 화면 확인은 안 했다고 답하자 직접 다시 확인해 달라고 함. → 시험용 Edge 창에서 가짜 AI 번역으로 화면 확인 중 오류 2개를 찾아 고침.
+  - `coa_document.ts` `set_aside_unsure`: 애매한 판정(직접 확인)을 대조에서 뺄 때 맞은편 짝을 다른 문단에서 골라, 다른 문단의 실제 오류가 가려짐('원본 파일과 다른 값'이 2가 아니라 1). → 원본 대조에서는 같은 자리(문단·표 행)의 판정만 짝으로 뺌.
+  - `coa_panes.tsx`: 원본 대조 줄의 '판정 짝 직접 확인'이 부정 범위 경우까지 담게 되어 이름을 '판정 직접 확인'으로 바꿈(설명 글은 3차 때 두 경우 모두 적어 둠).
