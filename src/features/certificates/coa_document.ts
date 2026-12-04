@@ -151,15 +151,15 @@ const qualitative: { value: string; re: RegExp }[] = [
   // 여기에 없는 부정(could not be detected, n'a pu être détectée, 검출되지 못했다 등)은 ordered_tokens의 negated()가 앞뒤 낱말로 가린다
   {
     value: "불검출",
-    re: /未检出|未檢出|不得检出|没有检出|沒有檢出|未検出|不検出|検出されず|検出され(?:ませんでした|ない|なかった)|検出せず|불검출|미검출|비검출|검출되지\s?(?:않|아니)\p{L}*|검출\s?안\s?(?:됨|되\p{L}*)|검출된\s?(?:바|것이|것은)\s?없\p{L}*|검출\s?없\p{L}*|not\s+(?:been\s+)?detected|(?:not|non)[-\s]?detectable|undetectable|non[-\s]?d[ée]tect[ée]e?s?|undetected|(?<!\p{L})(?:none|nothing)\s+(?:was\s+|were\s+|could\s+be\s+|can\s+be\s+)?detected|(?<!\p{L})no\s+(?![.\d])[\p{L}\p{N}.,() -]{1,40}?\s+(?:was|were|is|are|be|been|has\s+been|have\s+been|had\s+been|(?:could|can|may|might|would|will|shall|should|must)\s+(?:have\s+)?been|(?:could|can|may|might|would|will|shall|should|must)\s+be)\s+(?:detected|found|detectable)(?!\p{L})|(?<!\p{L})no\s+(?![.\d])[\p{L}\p{N}.() -]{1,40}?\s+(?:detected|found|detectable)(?!\p{L})|(?<!\p{L})pas\s+(?:été\s+)?d[ée]tect[ée]e?s?|(?<!\p{L})aucune?\s+[\p{L} -]{1,30}?\s?(?:n['’]\s?)?(?:a\s+été\s+|est\s+|a\s+pu\s+être\s+)?d[ée]tect[ée]e?s?|kh[ôo]ng\s+(?:đ[ưu][ợo]c\s+|th[ểe]\s+)?ph[áa]t hi[ệe]n|nicht\s+(?:nachweisbar|nachgewiesen)|(?<!\p{L})no\s+(?:se\s+)?detectad[oa]s?|no\s+se\s+detect[óo]|non\s+rilevat[oaie]|non\s+rilevabile|tidak\s+(?:terdeteksi|dikesan|ditemukan|dijumpai)|ไม่พบ|ไม่ตรวจพบ/giu,
+    re: /未检出|未檢出|不得检出|没有检出|沒有檢出|未検出|不検出|検出されず|検出され(?:ませんでした|ない|なかった)|検出せず|불검출|미검출|비검출|검출되지\s?(?:않|아니)\p{L}*|검출\s?안\s?(?:됨|되\p{L}*)|검출된\s?(?:바|것이|것은)\s?없\p{L}*|검출\s?없\p{L}*|not\s+(?:been\s+)?detected|(?:not|non)[-\s]?detectable|undetectable|non[-\s]?d[ée]tect[ée]e?s?|undetected|(?<!\p{L})(?:none|nothing)\s+(?:was\s+|were\s+|could\s+be\s+|can\s+be\s+)?detected|(?<!\p{L})no\s+(?![.\d])(?!(?:fewer|less|more|later|earlier|greater|lower|higher|other)\s+than(?!\p{L}))[\p{L}\p{N}.,() -]{1,40}?\s+(?:was|were|is|are|be|been|has\s+been|have\s+been|had\s+been|(?:could|can|may|might|would|will|shall|should|must)\s+(?:have\s+)?been|(?:could|can|may|might|would|will|shall|should|must)\s+be)\s+(?:detected|found|detectable)(?!\p{L})|(?<!\p{L})no\s+(?![.\d])(?!(?:fewer|less|more|later|earlier|greater|lower|higher|other)\s+than(?!\p{L}))[\p{L}\p{N}.() -]{1,40}?\s+(?:detected|found|detectable)(?!\p{L})|(?<!\p{L})pas\s+(?:été\s+)?d[ée]tect[ée]e?s?|(?<!\p{L})aucune?\s+[\p{L} -]{1,30}?\s?(?:n['’]\s?)?(?:a\s+été\s+|est\s+|a\s+pu\s+être\s+)?d[ée]tect[ée]e?s?|kh[ôo]ng\s+(?:đ[ưu][ợo]c\s+|th[ểe]\s+)?ph[áa]t hi[ệe]n|nicht\s+(?:nachweisbar|nachgewiesen)|(?<!\p{L})no\s+(?:se\s+)?detectad[oa]s?|no\s+se\s+detect[óo]|non\s+rilevat[oaie]|non\s+rilevabile|tidak\s+(?:terdeteksi|dikesan|ditemukan|dijumpai)|ไม่พบ|ไม่ตรวจพบ/giu,
   },
   // 부정형: 적합하지 않다 / does·did not comply(conform)·fails to comply·not (in) compliance / n'est pas conforme
   {
     value: "부적합",
     re: /不合格|不符合|不適合|不适合|부적합|불합격|적합하지\s?(?:않|아니)\p{L}*|non[-\s]?conformes?|(?<!\p{L})pas\s+conformes?|(?:does|do|did)\s+not\s+(?:comply|conform)|fails?\s+to\s+(?:comply|conform)|not\s+(?:in\s+)?compli(?:ant|ance)|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt|kh[ôo]ng ph[ùu] h[ợo]p|nicht\s+konform|entspricht\s+nicht|no\s+conforme|no\s+cumple|tidak\s+(?:memenuhi\s+syarat|lulus)|(?<!\p{L})gagal(?!\p{L})|ไม่ผ่าน/giu,
   },
-  { value: "음성", re: /음성|阴性|陰性|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh|เป็นลบ/giu },
-  { value: "양성", re: /양성|阳性|陽性|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh|เป็นบวก/giu },
+  { value: "음성", re: /음성|阴性|陰性|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh|เป็นลบ|ผลลบ/giu },
+  { value: "양성", re: /양성|阳性|陽性|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh|เป็นบวก|ผลบวก/giu },
   { value: "불검출", re: /(?<!\p{L})absent(?:e|s|es)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})|(?<!\p{L})(?:ausente|assente)s?(?!\p{L})|(?<!\p{L})ausencia(?!\p{L})/giu },
   { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
   { value: "적합", re: /적합|합격|合格|符合|適合|适合|(?<!\p{L})conform(?:e|es|s|ed|ing)?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt|ph[ùu] h[ợo]p|(?<!\p{L})(?:konform|cumple|memenuhi\s+syarat|lulus)(?!\p{L})|ผ่าน/giu },
@@ -192,9 +192,12 @@ const sentence_cut_re = /\.\s+(?=[\p{Lu}\p{Script=Hangul}])/gu;
 function clause_cuts(text: string) {
   return [...text.matchAll(clause_cut_re), ...text.matchAll(sentence_cut_re)].sort((a, b) => a.index - b.index);
 }
+// 비교 표현의 no·not은 부정이 아니다: no fewer than three samples(적어도 세 시료), not less than, no later than, none other than,
+// pas moins de·pas plus de, no menos de, non meno di, nicht weniger als → 그 뒤의 검출은 검출 그대로
+const comparison_after = String.raw`(?!\s+(?:fewer|less|more|later|earlier|sooner|greater|lower|higher|longer|shorter|other|smaller|larger|fewer|below|above)\s+(?:than|th[ae]n)(?!\p{L})|\s+(?:moins|plus)\s+(?:de|d['’]|que|qu['’])|\s+(?:menos|m[áa]s)\s+(?:de|que)(?!\p{L})|\s+(?:meno|pi[ùu])\s+(?:di|de|che)(?!\p{L})|\s+(?:weniger|mehr)\s+als(?!\p{L})|\s+(?:kurang|lebih)\s+dari(?!\p{L}))`;
 // 원본 언어의 부정어도 본다: 이탈리아어 non(non è stata rilevata), 독일어 nicht(wurde nicht nachgewiesen), 인도네시아어·말레이어 tidak
-const verb_negation_re = /(?<!\p{L})(?:not|never|cannot|ne|pas|jamais|plus\s+jamais|kh[ôo]ng|ch[ưu]a|non|nicht|tidak)(?!\p{L})|n['’]t(?!\p{L})|(?<!\p{L})n['’](?=\s?\p{L})/iu;
-const list_negation_re = /(?<!\p{L})(?:no(?!\s*[.\d])|none|nothing|neither|nor|without|aucune?|ni|sans)(?!\p{L})/iu;
+const verb_negation_re = new RegExp(String.raw`(?<!\p{L})(?:not|never|cannot|ne|pas|jamais|plus\s+jamais|kh[ôo]ng|ch[ưu]a|non|nicht|tidak)(?!\p{L})${comparison_after}|n['’]t(?!\p{L})|(?<!\p{L})n['’](?=\s?\p{L})`, "iu");
+const list_negation_re = new RegExp(String.raw`(?<!\p{L})(?:no(?!\s*[.\d])|none|nothing|neither|nor|without|aucune?|ni|sans)(?!\p{L})${comparison_after}`, "iu");
 const korean_negated_after = {
   검출: /^(?:이|가|은|는|도)?\s?(?:(?:되|하)(?:지|진|질)?\s?(?:는|도|를|은)?\s?(?:않|아니|못)|(?:되|하|될|할)?\s?수\s?(?:가|는|도)?\s?없|안\s?(?:됨|되|된|돼)|(?:되|된|한)?\s?(?:바|것|사실)?\s?(?:이|가|은|는|도)?\s?없)/u,
   적합: /^(?:(?:하|한)?\s?(?:지|치)\s?(?:는|도)?\s?(?:않|아니|아님|못)|(?:이|가|은|는)?\s?아(?:니|님)|(?:한|된)\s?것이?\s?아(?:니|님))/u,
@@ -268,7 +271,8 @@ function negated(text: string, start: number, end: number, value: "검출" | "�
   if (/\p{Script=Hangul}/u.test(word)) return korean_negated_after[value].test(text.slice(end, end + 16));
   // 판정 뒤의 부정 (Salmonella was detected in none of the samples, We detected Salmonella in no sample)
   // No. 1·No 2·no.3은 번호다 (Salmonella was detected in No. 1 sample → 검출)
-  if (/^\s+(?:[\p{L}.-]+\s+){0,3}(?:in|on|at|from)\s+(?:none|no(?!\s*\.?\s*\d))(?!\p{L})/iu.test(text.slice(end, end + 50))) return true;
+  // no fewer than·no more than 같은 비교 표현은 부정이 아니다 (Listeria was detected in no fewer than three samples → 검출)
+  if (new RegExp(String.raw`^\s+(?:[\p{L}.-]+\s+){0,3}(?:in|on|at|from)\s+(?:none|no(?!\s*\.?\s*\d))(?!\p{L})${comparison_after}`, "iu").test(text.slice(end, end + 50))) return true;
   const before = text.slice(Math.max(0, start - 100), start);
   let cut = 0;
   let cut_at = -1;
@@ -342,10 +346,23 @@ const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) &&
 /** prose: 긴 문장 속 판정·비교 낱말 (번역에서 표현이 바뀌기 쉬워, 판정이 뒤바뀐 경우만 경고한다 — settle_prose) */
 // unsure: 부정어가 이 판정 낱말까지 닿는지 가릴 수 없음 (No growth on the control plate and Salmonella was detected) → 값으로 대조하지 않고 직접 확인
 // optional: 시험명 'Detection of Salmonella'처럼 판정은 아니지만 번역에 '검출'이 나와도 되는 말 → 맞은편 같은 자리의 '검출' 하나를 함께 뺀다
-// asserted: '검출됐다·검출되었다·검출됨'처럼 결과를 단정한 한국어 '검출' (시험명의 '살모넬라 검출'과 달리 판정이다)
+// asserted: '검출됐다·Salmonella was detected·a été détectée'처럼 결과를 단정한 '검출' (시험명의 '살모넬라 검출'과 달리 판정이다)
 type Token = { kind: TokenKind; value: string; index: number; end?: number; prose?: boolean; unsure?: true; optional?: true; asserted?: true };
 // 한국어 '검출' 뒤가 결과를 단정하는 꼴인지 (검출됐다·검출되었다·검출됨·검출된·검출돼·검출했다·검출이 되었다)
 const korean_asserted_after = /^\s?(?:이|가)?\s?(?:되|됐|됨|된|돼|하였|했|함)/u;
+// 다른 언어의 단정: 판정 낱말 앞의 조동사·주어 (Salmonella was detected, a été détectée, wurde nachgewiesen, fue detectada, è stata rilevata,
+// đã được phát hiện, We detected Salmonella), 한자 문장 (被检出·已检出·检出了·検出された). 'Salmonella detected'·'Salmonella détectée'처럼
+// 이름 뒤에 판정만 붙인 꼴은 시험명과 비슷해 단정으로 보지 않는다 ('살모넬라 검출'과 같음)
+const asserted_before = /(?<!\p{L})(?:was|were|is|are|be|been|has\s+been|have\s+been|had\s+been|being|got|we|they|i|lab|laboratory|a\s+été|ont\s+été|été|est|sont|était|étaient|fut|furent|a|ont|avons|avez|nous|on|wurde|wurden|ist|sind|wurde\s+eindeutig|fue|fueron|es|son|ha\s+sido|han\s+sido|fu|furono|è|sono|è\s+stat[ao]|sono\s+stat[ie]|stat[aoie]|telah|sudah|đã|được|đã\s+được|bị)(?:\s+(?:also|then|subsequently|clearly|indeed|positively|actually|ensuite|bien|clairement|également|aussi|auch|también|anche|juga|cũng))?\s+$/iu;
+const cjk_asserted = { before: /(?:被|已|已经|已經|有)\s*$/u, after: /^\s*(?:了|された|されました|されて|した|しました|されている|されています)/u };
+function asserts_detection(text: string, start: number, end: number) {
+  const word = text.slice(start, end);
+  if (/^\p{Script=Hangul}+$/u.test(word)) return korean_asserted_after.test(text.slice(end, end + 8));
+  if (/\p{Script=Han}/u.test(word)) return cjk_asserted.before.test(text.slice(Math.max(0, start - 4), start)) || cjk_asserted.after.test(text.slice(end, end + 8));
+  // 같은 구절(줄·칸·문장 끝 앞) 안에서 판정 낱말 바로 앞
+  const before = text.slice(Math.max(0, start - 40), start).split(/[\n\t|;:.!?]/u).pop() ?? "";
+  return asserted_before.test(before);
+}
 
 /**
  * 판정을 세지 않을 긴 문장 구간 [시작, 끝). 줄·표 칸(탭, " | ")·'항목: 값'으로 나눈 조각 중
@@ -488,7 +505,7 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
         if (neg) value = value === "검출" ? "불검출" : "부적합";
         unsure = neg === "unsure";
       }
-      const asserted = value === "검출" && /^\p{Script=Hangul}+$/u.test(m[0]) && korean_asserted_after.test(masked.slice(m.index + m[0].length, m.index + m[0].length + 8));
+      const asserted = value === "검출" && asserts_detection(masked, m.index, m.index + m[0].length);
       out.push({ kind, value, index: m.index, end: m.index + m[0].length, ...(prose ? { prose: true } : {}), ...(unsure ? { unsure: true as const } : {}), ...(asserted ? { asserted: true as const } : {}) });
       masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
     }
@@ -710,7 +727,7 @@ function name_fixes(source: string, target: string) {
 }
 
 /** pair_check: 한 칸에 여러 시험의 판정이 있는데 어느 판정이 어느 시험의 것인지 자동으로 정할 수 없음 → 직접 확인 */
-export type VerifyIssue = { kind: TokenKind | "unclear" | "empty" | "pair_check" | "bracket" | "name" | "repeat" | "edited"; message: string; key: string; missing?: string[]; extra?: string[]; fixes?: string[]; base?: "ai" | "saved" };
+export type VerifyIssue = { kind: TokenKind | "unclear" | "empty" | "pair_check" | "bracket" | "name" | "repeat" | "edited"; message: string; key: string; missing?: string[]; extra?: string[]; fixes?: string[]; base?: "ai" | "saved"; /** 기준 글(처음·저장된 번역)이 원문과 값이 맞는지 — 맞으면 낱말 고침으로 값 고침을 대신 보일 수 있다 */ base_ok?: boolean };
 
 /** 번역에만 있는 값(예: 오타로 붙은 Sauce1)을 원문의 비슷한 낱말(Sauce)로 짐작한다. 숫자를 뗀 모양이 같거나 앞부분이 겹치는 가장 긴 낱말 */
 export function guess_from_source(value: string, source: string) {
@@ -751,7 +768,8 @@ const line_no = (text: string, index: number) => (text.slice(0, index).match(/\n
  */
 function set_aside_unsure(source: Token[], target: Token[], same_place?: (source_token: Token, target_token: Token) => boolean) {
   const dropped = new Set<Token>();
-  const unsure: { token: Token; side: "source" | "target" }[] = [];
+  // reason test_name: 시험명(Detection of …)을 결과로 단정한 번역 / 그 밖은 부정어 범위
+  const unsure: { token: Token; side: "source" | "target"; reason?: "test_name" }[] = [];
   const detection_values = new Set(["검출", "불검출"]);
   // 맞은편 짝은 같은 자리(문단·표 행)에서만 고른다: 다른 자리의 판정을 빼면 그 자리의 오류가 가려진다
   const pair = (token: Token, other: Token[], side: "source" | "target") => {
@@ -772,7 +790,7 @@ function set_aside_unsure(source: Token[], target: Token[], same_place?: (source
       const match = other.find((one) => !dropped.has(one) && one.kind === "result" && one.value === "검출" && !one.optional && near(one));
       if (!match) continue;
       dropped.add(match);
-      if (match.asserted) unsure.push({ token: match, side: side === "source" ? "target" : "source" });
+      if (match.asserted) unsure.push({ token: match, side: side === "source" ? "target" : "source", reason: "test_name" });
     }
   }
   for (const token of source) if (token.unsure && !dropped.has(token)) pair(token, target, "source");
@@ -789,7 +807,9 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
   const aside = set_aside_unsure(ordered_tokens(source, true), ordered_tokens(target, true));
   const s_all = aside.source;
   const t_all = aside.target;
-  if (aside.unsure.length) issues.push({ kind: "pair_check", message: "부정 범위 직접 확인", key: `neg_check:${aside.unsure.map((item) => `${item.side}:${item.token.value}`).join(",")}` });
+  // 시험명을 결과로 옮긴 것만이면 '시험명 직접 확인', 그 밖은 '부정 범위 직접 확인'
+  const name_only = aside.unsure.length > 0 && aside.unsure.every((item) => item.reason === "test_name");
+  if (aside.unsure.length) issues.push({ kind: "pair_check", message: name_only ? "시험명 직접 확인" : "부정 범위 직접 확인", key: `${name_only ? "name_check" : "neg_check"}:${aside.unsure.map((item) => `${item.side}:${item.token.value}`).join(",")}` });
   // 여러 줄 문단: 원문·번역의 줄 수가 같으면 n번째 줄끼리 같은 자리로 본다 (다르면 문단 전체를 한 자리로)
   const by_line = source.split("\n").length === target.split("\n").length && source.includes("\n");
   const place = (token: Token, side: "source" | "target") => (by_line ? String(line_no(side === "source" ? source : target, token.index)) : "all");
@@ -1938,11 +1958,88 @@ function verify_unit(source: string, target: string, ignored: string[] | undefin
   const issues = verify_pair(source, target, ignored);
   const base = ai_target ?? saved_target;
   if (base === undefined || !target.trim()) return issues;
-  const fixes = edited_fixes(base, target);
+  // AI가 [원문 확인 필요]로 남긴 자리를 원본을 보고 채운 것은 해야 할 일을 한 것이므로 '처음 번역과 다름'으로 세지 않는다
+  // (채운 값은 원본 파일 대조에서 그대로 확인한다). 같은 칸의 다른 낱말 고침은 그대로 경고
+  const unclear_units: string[] = unclear_mark.match(edit_unit_re) ?? [];
+  // 표시를 채운 자리와 붙어 바뀐 다른 낱말은 표시 낱말만 빼고 남긴다 (예: 'Sodum 471mg → Sodium')
+  const fixes = edited_fixes(base, target).flatMap((fix) => {
+    const cut = fix.lastIndexOf(" → ");
+    const was_units: string[] = fix.slice(cut + 3).match(edit_unit_re) ?? [];
+    if (!was_units.some((unit) => unclear_units.includes(unit))) return [fix];
+    const rest = was_units.filter((unit) => !unclear_units.includes(unit));
+    return rest.length ? [`${fix.slice(0, cut)} → ${join_units(rest)}`] : [];
+  });
   const key = `edited:${target.trim()}`;
   const from = ai_target !== undefined ? "ai" : "saved";
-  if (fixes.length && !(ignored ?? []).includes(key)) issues.push({ kind: "edited", message: `${from === "ai" ? "처음 번역과 다름" : "저장된 번역과 다름"} — ${fixes.join(", ")}`, key, fixes, base: from });
+  if (fixes.length && !(ignored ?? []).includes(key)) {
+    const base_ok = !verify_pair(source, base).some((issue) => is_value_issue(issue));
+    issues.push({ kind: "edited", message: `${from === "ai" ? "처음 번역과 다름" : "저장된 번역과 다름"} — ${fixes.join(", ")}`, key, fixes, base: from, base_ok });
+  }
   return issues;
+}
+
+const is_value_issue = (issue: VerifyIssue) => issue.kind !== "empty" && issue.kind !== "unclear" && issue.kind !== "pair_check" && issue.kind !== "edited";
+
+/**
+ * 원문에서 붙어 있는 값의 고침을 하나로 묶는다: '(빠짐) → 471, (빠짐) → mg' → '(빠짐) → 471mg',
+ * '417 → 471, g → mg' → '417g → 471mg' (번역에서도 붙어 있을 때). 원문(번역)에 실제로 붙어 있을 때만 묶는다
+ */
+export function join_adjacent_fixes(fixes: string[], source: string, target = ""): string[] {
+  const sides = (fix: string) => {
+    const cut = fix.lastIndexOf(" → ");
+    return cut < 0 ? null : { now: fix.slice(0, cut), was: fix.slice(cut + 3) };
+  };
+  const adjacent = (text: string, x: string, y: string) => (text.includes(x + y) ? x + y : text.includes(`${x} ${y}`) ? `${x} ${y}` : null);
+  const out: string[] = [];
+  for (const fix of fixes) {
+    const a = out.length ? sides(out[out.length - 1]) : null;
+    const b = sides(fix);
+    if (a && b && a.was !== "(지우기)" && b.was !== "(지우기)" && !/[()]/.test(a.was + b.was)) {
+      const was = adjacent(source, a.was, b.was);
+      const now = a.now === "(빠짐)" && b.now === "(빠짐)" ? "(빠짐)" : a.now !== "(빠짐)" && b.now !== "(빠짐)" && target ? adjacent(target, a.now, b.now) : null;
+      if (was && now) {
+        out[out.length - 1] = `${now} → ${was}`;
+        continue;
+      }
+    }
+    out.push(fix);
+  }
+  return out;
+}
+
+/**
+ * 한 칸의 고칠 곳: 원본과 다른 값 고침 + 처음(저장된) 번역에서 바뀐 낱말 고침.
+ * 한 글자 오타('[2026-06-09]' → '[20d26-06-09]')를 값 대조는 '20d → (지우기)', '26-06-09 → 2026-06-09'처럼 조각내 잡으므로,
+ * 기준 글이 원문과 값이 맞고(되돌리면 원문과 같아짐) 값 고침의 조각이 모두 낱말 고침 안에 들어 있으면 낱말 고침만 보인다
+ * ('[20d26-06-09] → [2026-06-09]' 한 곳). 아니면 둘을 합치되 같은 고침은 한 번만
+ */
+export function fold_fixes(value_fixes: string[], edited: VerifyIssue[]): string[] {
+  // 끝의 설명 괄호만 뗀다 ('→ (지우기)'·'→ (빠짐)'은 고침 자체라 남김)
+  const clean = (fix: string) => fix.replace(/(?<!→)\s+\((?!지우기\)|빠짐\))[^()]*\)$/, "");
+  const key = (fix: string) => clean(fix).replace(/[^\p{L}\p{N}→]/gu, "").toLowerCase();
+  const sides = (fix: string) => {
+    const text = clean(fix);
+    const cut = text.lastIndexOf(" → ");
+    return cut < 0 ? null : { now: text.slice(0, cut), was: text.slice(cut + 3) };
+  };
+  const words = edited.flatMap((issue) => issue.fixes ?? []);
+  const unique = (list: string[]) => list.filter((fix, index) => list.findIndex((other) => key(other) === key(fix)) === index);
+  const word_sides = words.map(sides).filter((side): side is { now: string; was: string } => side !== null);
+  const covered = (fix: string) => {
+    const side = sides(fix);
+    if (!side) return false;
+    if (side.now === "(빠짐)") return word_sides.some((word) => word.was.includes(side.was));
+    return word_sides.some((word) => word.now.includes(side.now));
+  };
+  const base_ok = edited.every((issue) => issue.base_ok);
+  if (words.length && base_ok && value_fixes.length && value_fixes.every(covered)) return unique(words);
+  // 기준 글이 원문과 값부터 다르면(AI가 처음부터 틀림) 같은 자리의 낱말 고침은 틀린 기준으로 되돌리라는 뜻이 되므로 값 고침만 남긴다
+  const value_sides = value_fixes.map(sides).filter((side): side is { now: string; was: string } => side !== null && side.now !== "(빠짐)");
+  const kept = base_ok ? words : words.filter((word) => {
+    const side = sides(word);
+    return !side || !value_sides.some((value) => side.now.includes(value.now));
+  });
+  return unique([...value_fixes, ...kept]);
 }
 
 export function verify_blocks(blocks: DocBlock[]) {

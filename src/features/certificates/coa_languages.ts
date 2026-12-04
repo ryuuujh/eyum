@@ -1,5 +1,6 @@
 // CoA 언어·사용 국가 설정 (브라우저·서버 공용).
 // 번역 언어를 늘리려면 target_languages에 한 줄 추가한다.
+// target_languages는 번역 언어 칸에 늘 보이는 기본 언어이고, source_languages의 나머지 언어는 [+ 언어 추가]로 번역 언어에 넣을 수 있다 (coa_target_select.tsx).
 
 export type LanguageOption = { code: string; label: string; english: string };
 
@@ -24,13 +25,90 @@ export const source_languages: LanguageOption[] = [
   { code: "it", label: "이탈리아어", english: "Italian" },
 ];
 
+/**
+ * [+ 언어 추가]에서 검색해 넣을 수 있는 그 밖의 언어. 자동 대조(판정 낱말·날짜 읽기)는 source_languages만 언어별 규칙이 있고,
+ * 이 언어들은 숫자·단위·기호·LOT 위주로 대조된다.
+ */
+export const more_languages: LanguageOption[] = [
+  { code: "zh-Hant", label: "중국어(번체)", english: "Chinese (Traditional)" },
+  { code: "ar", label: "아랍어", english: "Arabic" },
+  { code: "ru", label: "러시아어", english: "Russian" },
+  { code: "pt", label: "포르투갈어", english: "Portuguese" },
+  { code: "hi", label: "힌디어", english: "Hindi" },
+  { code: "fil", label: "필리핀어(타갈로그어)", english: "Filipino (Tagalog)" },
+  { code: "nl", label: "네덜란드어", english: "Dutch" },
+  { code: "pl", label: "폴란드어", english: "Polish" },
+  { code: "tr", label: "튀르키예어", english: "Turkish" },
+  { code: "sv", label: "스웨덴어", english: "Swedish" },
+  { code: "da", label: "덴마크어", english: "Danish" },
+  { code: "no", label: "노르웨이어", english: "Norwegian" },
+  { code: "fi", label: "핀란드어", english: "Finnish" },
+  { code: "cs", label: "체코어", english: "Czech" },
+  { code: "sk", label: "슬로바키아어", english: "Slovak" },
+  { code: "hu", label: "헝가리어", english: "Hungarian" },
+  { code: "ro", label: "루마니아어", english: "Romanian" },
+  { code: "bg", label: "불가리아어", english: "Bulgarian" },
+  { code: "el", label: "그리스어", english: "Greek" },
+  { code: "uk", label: "우크라이나어", english: "Ukrainian" },
+  { code: "hr", label: "크로아티아어", english: "Croatian" },
+  { code: "sr", label: "세르비아어", english: "Serbian" },
+  { code: "sl", label: "슬로베니아어", english: "Slovenian" },
+  { code: "lt", label: "리투아니아어", english: "Lithuanian" },
+  { code: "lv", label: "라트비아어", english: "Latvian" },
+  { code: "et", label: "에스토니아어", english: "Estonian" },
+  { code: "ca", label: "카탈루냐어", english: "Catalan" },
+  { code: "is", label: "아이슬란드어", english: "Icelandic" },
+  { code: "ga", label: "아일랜드어", english: "Irish" },
+  { code: "he", label: "히브리어", english: "Hebrew" },
+  { code: "fa", label: "페르시아어", english: "Persian" },
+  { code: "ur", label: "우르두어", english: "Urdu" },
+  { code: "bn", label: "벵골어", english: "Bengali" },
+  { code: "ta", label: "타밀어", english: "Tamil" },
+  { code: "te", label: "텔루구어", english: "Telugu" },
+  { code: "mr", label: "마라티어", english: "Marathi" },
+  { code: "gu", label: "구자라트어", english: "Gujarati" },
+  { code: "pa", label: "펀자브어", english: "Punjabi" },
+  { code: "ne", label: "네팔어", english: "Nepali" },
+  { code: "si", label: "싱할라어", english: "Sinhala" },
+  { code: "my", label: "미얀마어", english: "Burmese" },
+  { code: "km", label: "크메르어", english: "Khmer" },
+  { code: "lo", label: "라오어", english: "Lao" },
+  { code: "mn", label: "몽골어", english: "Mongolian" },
+  { code: "kk", label: "카자흐어", english: "Kazakh" },
+  { code: "uz", label: "우즈베크어", english: "Uzbek" },
+  { code: "ka", label: "조지아어", english: "Georgian" },
+  { code: "hy", label: "아르메니아어", english: "Armenian" },
+  { code: "az", label: "아제르바이잔어", english: "Azerbaijani" },
+  { code: "sw", label: "스와힐리어", english: "Swahili" },
+  { code: "am", label: "암하라어", english: "Amharic" },
+  { code: "af", label: "아프리칸스어", english: "Afrikaans" },
+];
+
+/** 고를 수 있는 모든 언어 (목록에 없는 언어는 이름을 직접 적어 'x:이름'으로 넣는다) */
+export const all_languages: LanguageOption[] = [...source_languages, ...more_languages];
+
+/** 직접 적어 넣은 언어: 'x:스와힐리어'처럼 이름을 그대로 코드로 쓴다 (AI에는 그 이름을 그대로 전한다) */
+export const custom_language_prefix = "x:";
+export const custom_language_name_max = 30;
+export function custom_language_code(name: string) {
+  return `${custom_language_prefix}${name.trim().replace(/\s+/g, " ").slice(0, custom_language_name_max)}`;
+}
+/** 화면·서버에서 받아들이는 언어 코드인지 (목록의 언어 또는 글자로 된 직접 입력 이름) */
+export function is_known_language(code: string) {
+  if (all_languages.some((language) => language.code === code)) return true;
+  const name = code.startsWith(custom_language_prefix) ? code.slice(custom_language_prefix.length) : "";
+  return name.length > 0 && name.length <= custom_language_name_max && /^[\p{L}\p{M}][\p{L}\p{M} ()'-]*$/u.test(name);
+}
+
 export function language_label(code: string | null | undefined) {
   if (!code || code === "unknown") return "미확인";
-  return source_languages.find((language) => language.code === code)?.label ?? code;
+  if (code.startsWith(custom_language_prefix)) return code.slice(custom_language_prefix.length);
+  return all_languages.find((language) => language.code === code)?.label ?? code;
 }
 
 export function language_english(code: string) {
-  return source_languages.find((language) => language.code === code)?.english ?? code;
+  if (code.startsWith(custom_language_prefix)) return code.slice(custom_language_prefix.length);
+  return all_languages.find((language) => language.code === code)?.english ?? code;
 }
 
 /**

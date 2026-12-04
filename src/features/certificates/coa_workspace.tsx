@@ -15,6 +15,7 @@ import { ai_readable_mimes, original_accept } from "./coa_files";
 import { detect_language, language_label, source_languages, suggested_country, target_languages } from "./coa_languages";
 import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
+import { LanguageSelect } from "./coa_target_select";
 import {
   CoaStoreError,
   delete_original,
@@ -289,7 +290,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const now = new Date().toISOString();
     const entry = { at: now, by: author, action: "AI 번역 (다른 화면으로 이동한 뒤 완료) → 임시 저장" };
     const record: CoaTranslation = existing
-      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, pages_confirmed: undefined, updated_at: now, updated_by: author, history: [...existing.history, entry].slice(-50) }
+      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, pages_confirmed: undefined, updated_at: now, updated_by: author, edited_at: now, history: [...existing.history, entry].slice(-50) }
       : {
           id: new_id(),
           original_id: job.original.id,
@@ -424,6 +425,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const stored = saved ? ((await list_translations()).find((translation) => translation.id === saved.id) ?? saved) : null;
     const now = new Date().toISOString();
     const next_status: CoaStatus = status ?? (!saved || saved.status === "approved" ? "draft" : saved.status);
+    const blocks = strip_saved_baseline(work.blocks);
+    // 이미 저장된 번역본의 내용을 바꿔 저장할 때만 '수정' 시각을 남긴다 (처음 저장·상태만 바꾼 저장은 그대로)
+    const edited_at = stored && JSON.stringify(stored.blocks) !== JSON.stringify(blocks) ? now : stored?.edited_at;
     const record: CoaTranslation = {
       id: saved?.id ?? new_id(),
       original_id: original.id,
@@ -433,13 +437,14 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       note: stored?.note,
       // 쪽 대조 확인은 검수 완료 때만 남긴다 (초안·검수 대기로 저장하면 지워져, 다음 검수 때 다시 확인)
       pages_confirmed: next_status === "approved" ? (extra.pages_confirmed ?? confirmed_pages_of(stored)) : undefined,
-      blocks: strip_saved_baseline(work.blocks),
+      blocks,
       status: next_status,
       ai_model: work.ai_model,
       created_at: stored?.created_at ?? now,
       created_by: stored?.created_by ?? author,
       updated_at: now,
       updated_by: author,
+      edited_at,
       approved_at: next_status === "approved" ? now : null,
       approved_by: next_status === "approved" ? author : null,
       history: [...(stored?.history ?? []), { at: now, by: author, action: `${action} → ${status_labels[next_status]}` }].slice(-50),
@@ -696,29 +701,21 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <div className={styles.top_langs}>
               <label className={styles.lang_field} title={`원본 언어 — ${original.lang_by === "person" ? "담당자가 지정한 언어입니다." : original.lang_by === "ai" ? "AI 번역 때 AI가 판단한 언어입니다. 틀리면 바꾸세요." : "등록할 때 자동으로 판단한 언어입니다. 틀리면 바꾸세요."}`}>
                 <span className={styles.select_with_badge}>
-                  <select className={styles.select} aria-label="원본 언어" value={original.source_lang} onChange={(event) => change_source_lang(event.target.value)}>
-                    {original.source_lang === "unknown" && <option value="unknown">미확인 — 골라 주세요</option>}
-                    {/* 번역 언어 목록과 같은 언어·순서로 보여 준다. 자동 판단으로 그 밖의 언어(태국어 등)가 정해졌으면 그 언어만 함께 둔다 */}
-                    {source_languages
-                      .filter((language) => target_languages.some((target) => target.code === language.code) || language.code === original.source_lang)
-                      .map((language) => (
-                        <option key={language.code} value={language.code}>{language.label}</option>
-                      ))}
-                  </select>
+                  {/* 번역 언어 칸과 같은 목록·[+ 언어 추가]·[✎ 목록 편집]. 자동 판단으로 목록 밖 언어가 정해졌으면 그 언어도 함께 둔다 */}
+                  <LanguageSelect className={styles.select} aria_label="원본 언어" value={original.source_lang} on_change={(code) => change_source_lang(code)} unknown_label="미확인 — 골라 주세요" />
                   {original.source_lang !== "unknown" && original.lang_by !== "person" && <span className={styles.auto_badge}>{original.lang_by === "ai" ? "AI 판단" : "자동 감지"}</span>}
                 </span>
               </label>
               <span className={styles.lang_arrow} aria-hidden="true">→</span>
               <label className={styles.lang_field} title="번역 언어 — 언어마다 번역본이 따로 저장됩니다">
-                <select className={styles.select} aria-label="번역 언어" value={target_lang} onChange={(event) => change_target(event.target.value)}>
-                  {target_languages
-                    .filter((language) => language.code !== original.source_lang || language.code === target_lang)
-                    .map((language) => (
-                      <option key={language.code} value={language.code}>
-                        {language.label}
-                      </option>
-                    ))}
-                </select>
+                <LanguageSelect
+                  className={styles.select}
+                  aria_label="번역 언어"
+                  value={target_lang}
+                  exclude={original.source_lang}
+                  keep={translations.filter((translation) => translation.original_id === original.id).map((translation) => translation.target_lang)}
+                  on_change={(code) => change_target(code)}
+                />
               </label>
               <button type="button" className={`${styles.button_ai} ${styles.top_ai}`} onClick={() => run_ai_translate()} disabled={Boolean(busy) || !ai?.enabled || (!original.source_text && !ai_readable_mimes.includes(original.mime))} title={ai?.enabled ? `${language_label(original.source_lang)} → ${language_label(target_lang)}${original.source_text ? "" : " · 스캔본이라 AI가 원본 파일을 직접 읽어 번역합니다"} · AI 모델: ${ai.model}` : ai?.reason ?? "AI 상태 확인 중"}>
                 <span aria-hidden="true">✦</span> {has_any_target(work.blocks) ? "AI 다시 번역" : "AI 번역"}
@@ -886,6 +883,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           originals={originals}
           translations={translations}
           current_id={current_id}
+          current_langs={original ? [original.source_lang, target_lang] : []}
           filter={filter}
           on_filter={set_filter}
           on_close={() => set_show_archive(false)}

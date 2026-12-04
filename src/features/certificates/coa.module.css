@@ -852,6 +852,12 @@
   color: var(--color_primary);
 }
 
+/* 같은 줄에 다른 경고가 있을 때 원본 대조 범위만 알리는 회색 글자 ('모두 일치'로 오해하지 않게) */
+.check_scope {
+  color: var(--color_text_muted, #8a94a6);
+  font-weight: 600;
+}
+
 /* 대조 줄 안의 경고 글자는 다른 표시와 같은 크기 */
 .check_bar .issue_text {
   font-size: inherit;
@@ -949,11 +955,12 @@
   width: 2rem;
   height: 2rem;
   place-items: center;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--color_muted);
-  font-size: 1.25rem;
+  line-height: 0;
   cursor: pointer;
 }
 
@@ -2321,4 +2328,125 @@
 
 .source_amber b {
   color: #b45309 !important;
+}
+
+/* 번역 언어 [+ 언어 추가] 창 (coa_target_select.tsx). 브라우저 popover(맨 위 층) */
+.lang_add_panel {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  min-width: 11rem;
+  max-width: calc(100vw - 1rem);
+  margin: 0;
+  padding: .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: .5rem;
+  background: var(--color_surface);
+  box-shadow: 0 .375rem 1.25rem rgb(15 23 42 / 12%);
+  color: var(--color_text);
+}
+
+.lang_add_panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+}
+
+.lang_add_title {
+  margin: 0 .25rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 700;
+}
+
+.lang_search {
+  min-height: 1.875rem;
+  padding: 0 .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: .375rem;
+  background: var(--color_surface);
+  color: var(--color_text);
+  font-size: .8125rem;
+}
+
+/* 검색 결과: 2열, 길면 안에서 스크롤 */
+.lang_results {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: .0625rem .25rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.lang_add_typed {
+  grid-column: 1 / -1;
+  color: var(--color_primary);
+  font-weight: 650;
+}
+
+.lang_add_option {
+  padding: .25rem .5rem;
+  border: 0;
+  border-radius: .3125rem;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .8125rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lang_add_option:hover, .lang_add_option:focus-visible {
+  background: #f1f5f9;
+}
+
+.lang_add_empty {
+  grid-column: 1 / -1;
+  margin: .25rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.lang_edit_rows {
+  display: grid;
+  gap: .0625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lang_edit_row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .125rem .25rem .125rem .5rem;
+  border-radius: .3125rem;
+  font-size: .8125rem;
+}
+
+.lang_edit_row[data-current] {
+  background: var(--color_primary_tint, #e6f4ed);
+  font-weight: 650;
+}
+
+.lang_added_remove {
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color_muted);
+  cursor: pointer;
+}
+
+.lang_added_remove:disabled {
+  cursor: not-allowed;
+  opacity: .35;
+}
+
+.lang_added_remove:hover:not(:disabled) {
+  background: #e2e8f0;
+  color: var(--color_text);
 }

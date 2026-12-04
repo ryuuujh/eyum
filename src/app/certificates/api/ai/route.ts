@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { AiUnavailableError, ai_model, ai_status, detect_language_ai, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
 import { ai_readable_mimes, check_file, mime_for } from "../../../../features/certificates/coa_files";
-import { source_languages, target_languages } from "../../../../features/certificates/coa_languages";
+import { is_known_language } from "../../../../features/certificates/coa_languages";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -53,8 +53,9 @@ export async function POST(request: Request) {
     if (action === "translate") {
       const source = String(form.get("source") ?? "unknown");
       const target = String(form.get("target") ?? "");
-      if (!target_languages.some((language) => language.code === target)) return fail("번역 언어를 골라 주세요.");
-      if (source !== "unknown" && !source_languages.some((language) => language.code === source)) return fail("원본 언어가 올바르지 않습니다.");
+      // 언어: 목록의 언어 또는 [+ 언어 추가]에서 이름을 직접 적은 언어(x:이름, 글자만)
+      if (!is_known_language(target)) return fail("번역 언어를 골라 주세요.");
+      if (source !== "unknown" && !is_known_language(source)) return fail("원본 언어가 올바르지 않습니다.");
       const file = text.trim() ? null : await read_file(form);
       if (!text.trim() && !file) return fail("번역할 원문이 없습니다.");
       const { blocks, source_language } = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);

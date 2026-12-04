@@ -84,6 +84,8 @@ export type CoaTranslation = {
   created_by: string;
   updated_at: string;
   updated_by: string;
+  /** 처음 저장한 뒤 번역 내용을 고쳐 저장한 마지막 시각 (보관함 '수정' 표시). 처음 저장·상태만 바꾼 저장·이름·메모 편집에는 생기지 않음 */
+  edited_at?: string;
   approved_at: string | null;
   approved_by: string | null;
   history: HistoryEntry[];
