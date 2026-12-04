@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { classification, product_questions, read_product, steam_answer, steam_label, type Answers } from '../src/features/regulations/screening.ts';
-import { review_questions } from '../src/features/regulations/sfa_meat_fat.ts';
+import { apply_answer, review_questions } from '../src/features/regulations/sfa_meat_fat.ts';
 import { build_checklist } from '../src/features/regulations/checklist.ts';
 import { fr_comp_finding } from '../src/features/regulations/eu_composite.ts';
 
@@ -74,6 +74,15 @@ test('동명 떡을 역순으로 보내도 미확인 떡의 ID별 질문과 후�
     assert.equal(steam_answer(p, { steam_b: 'no' }), undefined);
     const both = product_questions(read(components, true)).filter(({ id }) => id.startsWith('steam_'));
     assert.equal(new Set(both.map(({ title }) => title)).size, 2);
+    const answers = { animal_a: 'no', animal_b: 'yes', sg_meat_fat_b: 'yes', fr_processed_b: 'yes', fr_plant_b: 'yes' } as const;
+    assert.deepEqual(p.parts.filter((part) => answers[part.question_id as keyof typeof answers] === 'yes').map(({ id }) => id), ['b']);
+    assert.ok(review_questions(p, 'sg', answers).some(({ id }) => id === 'sg_meat_fat_b'));
+    assert.ok(review_questions(p, 'fr', answers).some(({ id }) => id === 'fr_processed_b'));
+    const updated = apply_answer(answers, 'animal_b', 'no');
+    assert.equal(updated.animal_a, 'no');
+    assert.equal(updated.sg_meat_fat_b, undefined);
+    assert.equal(updated.fr_processed_b, undefined);
+    assert.equal(updated.fr_plant_b, undefined);
   }
 });
 

@@ -86,9 +86,13 @@ export function read_product(product: ProductInput) {
     const animal_field = component_field("animal_ingredient");
     const value = confirmed(animal_field) ? animal_field?.value ?? null : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
+    const same_name = product.components.filter((item) => item.name === part.name);
+    const ordinal = same_name.every((item) => item.id)
+      ? same_name.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? "")).indexOf(part) + 1 : occurrence + 1;
+    const label = same_name.length > 1 ? `${part.name} ${ordinal}번 (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     return {
-      id: part.id, name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
-      question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
+      id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
+      question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients: component_field("ingredients"),
       steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
   });
@@ -165,7 +169,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
     questions.push({
-      id: part.question_id, label: `${part.name}의 원재료`, title: `${part.name}에 동물성 원료가 들어가나요?`,
+      id: part.question_id, label: `${part.label}의 원재료`, title: `${part.label}에 동물성 원료가 들어가나요?`,
       help: `${known}제품 관리 기록은 ‘${field_note(part.animal_field)}’입니다. 원료 명세서나 공급처 회신에서 확인한 내용을 선택하세요.`,
       options: ingredient_options,
     });
