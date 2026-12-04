@@ -1,7 +1,7 @@
 // 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
-import { detect_currency, fmt_currency, type CurrencyHit } from "./currency_detect";
+import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyHit } from "./currency_detect";
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
@@ -15,7 +15,9 @@ import type { Buyer, CountryCode, SourceProduct } from "./types";
 export type PiItem = {
   name: string; qty: number; unit: string; price: number | null; price_text: string;
   currency: string | null; currency_note: string; price_basis: "unit" | "box" | null; amount: number | null;
-  free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님)
+  amount_text?: string;   // PI 금액 칸 원문 (숫자 표기가 모호해 amount를 못 읽었을 때 무상으로 넘기지 않으려고 남김)
+  currency_conflict?: boolean;   // 통화 표시가 서로 다름 (머리글 USD + 칸 ¥120 등) → 담당자가 통화를 골라도 단가를 넣지 않음
+  free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님. 줄 금액이 양수면 단가 보류)
 };
 export type PiResult = {
   doc: string; buyer: Partial<Buyer>; items: PiItem[]; addr_raw: string;
@@ -31,8 +33,10 @@ function cell_text(c: Cell): string {
   if (v == null) return "";
   if (v instanceof Date) v = v.toISOString().slice(0, 10);
   else if (typeof v === "object") {
-    const o = v as { richText?: { text: string }[]; result?: unknown; text?: unknown };
+    const o = v as { richText?: { text: string }[]; result?: unknown; text?: unknown; formula?: string; sharedFormula?: string };
     if (o.richText) v = o.richText.map((x) => x.text).join("");
+    // 수식: 저장된 계산값을 쓴다. 계산값이 없으면 수식을 그대로 글자로 남긴다 ("[object Object]"로 읽혀 금액이 없는 것처럼 보이던 문제, #25 리뷰)
+    else if (o.formula != null || o.sharedFormula != null) v = o.result != null && typeof o.result !== "object" ? o.result : `=${o.formula ?? (c as unknown as { formula?: string }).formula ?? ""}`;
     else if ("result" in o) v = o.result;
     else if (o.text != null) v = o.text;
   }
@@ -50,7 +54,9 @@ export async function grid_from_xlsx(buf: ArrayBuffer): Promise<string[][]> {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
-  const ws = wb.worksheets.find((w) => w.state !== "hidden" && w.actualRowCount) ?? wb.worksheets[0];
+  // 숨김 시트(hidden·veryHidden)는 읽지 않는다. 보이는 시트가 비어 있어도 숨김 시트로 돌아가지 않음 (#25 리뷰: 숨김 시트 금액 640을 읽음)
+  const visible = wb.worksheets.filter((w) => w.state !== "hidden" && w.state !== "veryHidden");
+  const ws = visible.find((w) => w.actualRowCount) ?? visible[0];
   if (!ws) return [];
   const grid: string[][] = [];
   ws.eachRow({ includeEmpty: true }, (row, r) => {
@@ -85,19 +91,32 @@ export function grid_from_csv(t: string): string[][] {
 const SECTION = /^(seller|shipper|exporter|beneficiary|buyer|consignee|importer|bill to|sold to|ship to|notify|payment|terms? of|price terms?|incoterms?|delivery terms?|port of|final destination|destination|description|remarks?|bank)\b/i;
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
+/** 인코텀즈부터 그 줄 끝까지 (대문자, 60자까지). 인코텀즈가 없으면 "" */
+export const incoterm_text = (v: string) => {
+  const m = String(v ?? "").match(INCOTERM);
+  if (!m || m.index == null) return "";
+  return String(v).slice(m.index).split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 60).toUpperCase();
+};
 const ROAD = /(-ro|-gil|-daero|\broad|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace)\b/i;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
 
 /** 줄 칸·표 머리글·문서(Currency 칸)의 통화 근거를 합친다. 근거가 서로 다르거나 "$"뿐이면 정하지 않는다 */
-export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string } {
+export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string; conflict: boolean } {
   const codes = [...new Set(sources.map((x) => x.code).filter((x): x is string => !!x))];
-  if (codes.length === 1) return { code: codes[0], note: "" };
-  if (codes.length > 1) return { code: null, note: `PI 내 통화 표기 불일치 (${codes.join("·")})` };
-  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)" };
-  if (sources.some((x) => x.yen_only)) return { code: null, note: "PI 통화 불명확 (\"¥\" 표기만 있음, 엔·위안 구분 불가)" };
-  return { code: null, note: "PI 통화 확인 불가" };
+  // "$"·"¥" 기호만 있는 근거도 코드와 맞는지 본다 (#20 후속 리뷰: 머리글 USD + 칸 ¥120이 USD 240으로 들어감)
+  const signs = [...new Set(sources.map(currency_mark).filter((m): m is string => m === "$" || m === "¥"))];
+  if (codes.length === 1) {
+    const bad = signs.filter((m) => !mark_fits(m, codes[0]));
+    if (bad.length) return { code: null, note: `PI 통화 표시 불일치 (${codes[0]} · ${bad.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+    return { code: codes[0], note: "", conflict: false };
+  }
+  if (codes.length > 1) return { code: null, note: `PI 통화 표시 불일치 (${codes.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+  if (signs.length > 1) return { code: null, note: `PI 통화 표시 불일치 (${signs.join("·")}), 단가 보류 — PI 원본 확인`, conflict: true };
+  if (sources.some((x) => x.dollar_only)) return { code: null, note: "PI 통화 불명확 (\"$\" 표기만 있음)", conflict: false };
+  if (sources.some((x) => x.yen_only)) return { code: null, note: "PI 통화 불명확 (\"¥\" 표기만 있음, 엔·위안 구분 불가)", conflict: false };
+  return { code: null, note: "PI 통화 확인 불가", conflict: false };
 }
 
 /**
@@ -180,7 +199,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   const x: PiResult = { doc: "", buyer: {}, items: [], addr_raw: "", currency: null, total: null };
   let p: [number, number] | null;
   if ((p = find(/^(p\.?\s?i\.?|proforma invoice|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
-  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = (value_of(...p).match(INCOTERM) ?? [])[1] ?? "";
+  // 인도조건 칸은 인코텀즈 + 지정 장소까지 읽는다 ("FOB Busan" → "FOB BUSAN"). 코드만 읽으면 CI Terms of delivery에서 항구가 빠짐
+  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = incoterm_text(value_of(...p));
+  // 칸 이름 없이 다른 글 속에 있는 인코텀즈는 장소를 잘라낼 근거가 없어 코드만
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
   let doc_currency: CurrencyHit = { code: null, dollar_only: false };
@@ -317,7 +338,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
         if (text) x.total = { amount: parse_num(text, style), text: text.trim(), currency: resolve_currency([detect_currency(text), ...head_currencies, doc_currency]).code };
         break;
       }
-      const q = parse_qty(at(k, qi), style);
+      // 계산값 없는 수식("=B2*600")은 숫자로 읽지 않는다 (수식 글자에서 숫자만 뽑으면 2600 같은 틀린 값이 됨)
+      const is_formula_text = (s: string) => s.trim().startsWith("=");
+      const q = is_formula_text(at(k, qi)) ? null : parse_qty(at(k, qi), style);
       if (!d && q == null) { if (x.items.length) break; continue; }
       if (!d || q == null) continue;
       // 단위: 단위 칸 → 수량 칸의 글자("30 CTN", "30박스", "30개") → 수량 머리글. 한글 단위도 읽는다
@@ -326,8 +349,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
       const amount_text = am >= 0 ? at(k, am) : "";
       const cur = resolve_currency([detect_currency(price_text), detect_currency(amount_text), ...head_currencies, doc_currency]);
       x.items.push({
-        name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? parse_num(price_text, style) : 0, price_text,
-        currency: cur.code, currency_note: cur.note, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null,
+        name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? (is_formula_text(price_text) ? null : parse_num(price_text, style)) : 0, price_text,
+        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis,
+        amount: am >= 0 && amount_text && !is_formula_text(amount_text) ? parse_num(amount_text, style) : null, amount_text,
         free: is_free_price(price_text, style),
       });
     }
@@ -384,9 +408,23 @@ export type PiPrice = { price: number | null; note: string; need_basis: boolean;
 export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD"): PiPrice {
   const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
   // 무상 샘플: 0은 통화와 관계없이 0 → F.O.C (기본 단가로 금액이 나가지 않게)
+  // 단, 줄 금액이 양수면 무상이 아닐 수 있으므로 단가를 넣지 않고 확인 (#25 리뷰: 단가 ¥0·금액 240이 무상 처리돼 CI 합계 0)
+  if (item.free && item.amount != null && item.amount > 0) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 ${item.amount.toLocaleString("en-US")}, 단가 보류 — PI 원본 확인`);
+  }
+  // 금액 칸이 계산값 없는 수식이면(예: =B2*600) 금액을 확인할 수 없으므로 무상으로 보지 않는다 (#25 리뷰)
+  if (item.free && item.amount == null && (item.amount_text ?? "").trim().startsWith("=")) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액이 계산값 없는 수식("${item.amount_text}")이라 확인 불가, 단가 보류 — PI 원본을 엑셀에서 열어 저장한 뒤 다시 불러오기`);
+  }
+  // 금액 칸에 0이 아닌 숫자가 있는데 표기가 모호해 읽지 못했으면(예: "1,200" — 1.2인지 1200인지) 무상으로 보지 않는다 (#25 리뷰)
+  if (item.free && item.amount == null && /[1-9]/.test(item.amount_text ?? "")) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 "${item.amount_text}"을 읽지 못함, 단가 보류 — PI 원본 확인`);
+  }
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
-  if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
+  if (item.price == null) return out(null, item.price_text.trim().startsWith("=") ? `PI 단가가 계산값 없는 수식("${item.price_text}"), 미반영 — PI 원본을 엑셀에서 열어 저장한 뒤 다시 불러오기` : `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
+  // 통화 표시가 서로 다르면 담당자가 고른 통화로도 넣지 않는다 (어느 쪽이 맞는지는 PI 원본을 봐야 앎)
+  if (item.currency_conflict) return out(null, item.currency_note);
   const currency = item.currency ?? chosen_currency;
   if (currency !== ci_currency) {
     if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 (CI 통화를 ${currency}로 바꾼 뒤 다시 불러오거나 ${ci_currency} 단가 직접 입력)`);
@@ -424,6 +462,7 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
 
 export type PiProductTotal = {
   code: string; units: number; ctn: number; price: number | null; notes: string[]; need_basis: boolean; need_currency: boolean;
+  pack: number | null;   // 반영할 개 수(EA). 박스 단위 줄인데 입수를 몰라 개 수로 바꿀 수 없으면 null (ctn = 올림한 박스 수, 입수가 없으면 0)
   price_unresolved: boolean;   // PI에 단가가 있었지만 반영하지 못함 (수량만 채우면 다른 단가로 금액이 나가지 않게 확인 필요)
 };
 
@@ -448,9 +487,12 @@ export function combine_pi_rows(
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);
     const upc = p?.units_per_ctn ?? 0;
     const whole = upc > 0 && units % upc === 0;
-    const ctn = missing_upc || !whole ? 0 : units / upc;
-    if (upc && !whole && !missing_upc) {
-      notes.push(`PI 수량 ${units.toLocaleString("en-US")}개가 박스당 입수 ${upc}개로 나누어떨어지지 않음, 박스 수 미반영`);
+    // 개 수 기준으로 반영: 나누어떨어지지 않으면 가득 찬 박스 + 덜 찬 박스 1개 (12/04 요청: 예전에는 박스 수 미반영)
+    const ctn = missing_upc || !upc ? 0 : Math.ceil(units / upc);
+    const pack = missing_upc ? null : units;
+    if (pack != null && upc && !whole) {
+      const full = Math.floor(units / upc);
+      notes.push(`PI 수량 ${units.toLocaleString("en-US")}개 → ${full ? `${upc}개 든 박스 ${full}개 + ` : ""}${units - full * upc}개 든 박스 1개`);
     }
     if (!upc) notes.push("박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)");
     if (list.length > 1) notes.push(`PI ${list.length}개 행 합산 (${units.toLocaleString("en-US")}개)`);
@@ -461,13 +503,13 @@ export function combine_pi_rows(
     else if (known.every((x) => x != null)) notes.push("행별 개당 단가 상이, 단가 미반영");
     prices.forEach((x) => { if (x.note && !notes.includes(x.note)) notes.push(x.note); });
     // 수량을 채우지 못하면 단가도 채우지 않는다 (새 단가 × 예전 수량이 섞여 PI와 다른 금액이 되지 않게)
-    if (!ctn && price != null) {
+    if (pack == null && price != null) {
       price = null;
       notes.push("수량 미반영으로 단가 미반영 (박스 수 확인 후 단가 직접 입력)");
     }
     // 단가 칸이 비지 않았는데(무상 포함) 반영하지 못했으면 확인 필요
     const price_unresolved = price == null && list.some((r) => r.free || r.price !== 0 || !!r.price_text.trim());
-    return { code, units, ctn, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
+    return { code, units, ctn, pack, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
   });
 }
 

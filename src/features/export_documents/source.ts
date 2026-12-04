@@ -6,7 +6,7 @@ import type { SourceAccessory, SourceProduct } from "./types";
 
 type Field = { doc_key: string | null; field: string; raw: unknown; usable?: boolean; status_label?: string };
 type Packs = {
-  unit: { net_content: number | null; net_unit: string | null };
+  unit: { net_content: number | null; net_unit: string | null; gross_g?: number | null };
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null };
 };
 type SharedProduct = { code: string; name_ko: string; fields: Field[]; packs: Packs };
@@ -67,6 +67,12 @@ export type SourceData = {
   accessories_available: boolean;
 };
 
+/** 팩당 포장 포함 중량(g): 덜 찬 박스 총중량 계산용 (회사 계산: 팩 180g × 16 + 빈 상자 700g = 3.58kg). 확인 필요로 표시된 값은 쓰지 않음 */
+function with_unit_gross(p: SharedProduct): SourceProduct {
+  const f = field_of(p.fields, "unit_gross_g");
+  return { ...to_source_product(p), unit_gross_g: f?.usable === false ? null : number(p.packs.unit.gross_g) };
+}
+
 export async function load_source(): Promise<SourceData> {
   const list = await fetch("/api/products?selected=1", { cache: "no-store" });
   if (!list.ok) throw new Error("제품 목록을 불러오지 못했습니다.");
@@ -74,7 +80,7 @@ export async function load_source(): Promise<SourceData> {
   const details = await Promise.all(selected.map(async (p) => {
     try {
       const res = await fetch(`/api/products/${encodeURIComponent(p.code)}?for=${encodeURIComponent("서류")}`, { cache: "no-store" });
-      return res.ok ? to_source_product((await res.json()) as SharedProduct) : p.name_ko;
+      return res.ok ? with_unit_gross((await res.json()) as SharedProduct) : p.name_ko;
     } catch {
       return p.name_ko;
     }

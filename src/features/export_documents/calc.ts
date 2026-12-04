@@ -1,7 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
-import { ADDRESS_FORMATS, BOX_LIBRARY, DEST_OPTIONS, MONTHS } from "./defaults";
+import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS } from "./defaults";
 import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -31,15 +31,17 @@ export const money_price = (v: number, cur: string = DEFAULT_CURRENCY) => {
   return `${c.symbol} ${num(v).toLocaleString("en-US", { minimumFractionDigits: c.dp, maximumFractionDigits: is_whole(v, c.dp) ? c.dp : 4 })}`;
 };
 /** 줄 금액은 통화 최소 단위(센트, 원)로 반올림해 두고 합계는 반올림한 줄 금액을 더한다 (줄 금액 합 = Total, 엑셀은 ROUND 수식) */
-export const line_amount = (qty: number, price: number, cur: string = DEFAULT_CURRENCY) => {
-  const f = 10 ** currency_info(cur).dp;
-  return Math.round(num(qty) * num(price) * f) / f;
+/** 소수 곱셈 오차를 걷어낸 뒤 반올림한다 (25 × 2.3 = 57.49999… → 57이 아니라 57.5 → 58원, #20 후속 리뷰) */
+export const round_to = (v: number, dp: number) => {
+  const f = 10 ** dp;
+  return Math.round(Number((num(v) * f).toPrecision(12))) / f;
 };
+export const line_amount = (qty: number, price: number, cur: string = DEFAULT_CURRENCY) => round_to(num(qty) * num(price), currency_info(cur).dp);
 /** 합계도 같은 자리로 (부동소수 오차 제거) */
 export const round_money = (v: number, cur: string = DEFAULT_CURRENCY) => line_amount(v, 1, cur);
 const digits = (v: string | null | undefined) => String(v ?? "").replace(/\D/g, "");
 /** 줄 중량도 소수 둘째 자리로 맞춰 두고 합계는 그 값을 더한다 (PL 줄 중량 합 = TOTAL) */
-const kg2 = (v: number) => Math.round(num(v) * 100) / 100;
+const kg2 = (v: number) => round_to(v, 2);
 
 /** 서류에 쓰는 HS: 10단위가 있으면 10단위, 없으면 6단위 (숫자만) */
 export const hs_of = (x: { hs6: string | null; hsk10: string | null }) => digits(x.hsk10) || digits(x.hs6);
@@ -54,6 +56,8 @@ const foreign_price_note = (x: { unit_price: number | null; currency: string | n
 // ---------- 제품 ----------
 export type ProductLine = {
   p: SourceProduct; ctn: number; qty: number; price: number; amt: number; nw: number; gw: number; cbm: number; hs: string; desc: string;
+  // 덜 찬 박스: full = 가득 찬 박스 수, part = 마지막 박스에 든 개 수(없으면 0). 중량은 박스 중량을 개 수 비율로 나누고 빈 박스 무게를 더한 값
+  full: number; part: number; part_nw: number; part_gw: number;
   price_pending: boolean;   // 담당자가 단가를 안 넣었고 쓸 수 있는 CI 통화 기본 단가도 없음 → 금액을 정할 수 없음 (서류 저장 막음)
   pi_price_check: boolean;  // PI로 수량만 채우고 PI 단가는 반영하지 못함 → 단가 확인 전까지 저장 막음
 };
@@ -68,14 +72,31 @@ export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductL
   const cur = doc_currency(doc);
   return products.map((p) => {
     const entry = doc.items[p.code];
-    const ctn = num(entry?.ctn);
+    const upc = num(p.units_per_ctn);
+    // 수량은 개 수(EA)가 기준: 박스 수 = 개 수 ÷ 입수, 나누어떨어지지 않으면 가득 찬 박스 + 덜 찬 박스 1개 (1050개 · 입수 100 → 10박스 + 50개 든 1박스, 12/04 요청)
+    // 입수가 없으면 개 수만 쓰고 박스 수는 0(계산 불가 → 저장 막힘). 예전 저장값(박스 수만 있음)은 박스 × 입수
+    const pack = entry?.pack != null ? Math.max(0, Math.round(num(entry.pack))) : null;
+    const full = pack != null ? (upc > 0 ? Math.floor(pack / upc) : 0) : num(entry?.ctn);
+    const part = pack != null && upc > 0 ? pack - full * upc : 0;
+    const ctn = full + (part ? 1 : 0);
     const price = num(entry?.price ?? default_price(p, cur) ?? 0);
-    const qty = ctn * num(p.units_per_ctn);
+    const qty = pack ?? ctn * upc;
     const s = p.ctn_size_cm;
     const cbm = s?.l && s.w && s.h ? (s.l * s.w * s.h / 1e6) * ctn : 0;
+    const box_nw = num(p.ctn_net_kg), box_gw = num(p.ctn_gross_kg);
+    const part_nw = part ? kg2(box_nw * part / upc) : 0;
+    // 덜 찬 박스 총중량: 팩당 포장 포함 중량이 있으면 회사 계산 방식(팩 수 × 팩 중량 + 빈 상자 무게, 빈 상자 = 박스 G.W − 입수 × 팩 중량),
+    // 없으면 순중량 + (박스 G.W − 박스 N.W). 뒤의 방식은 팩 포장재 무게까지 빈 상자로 봐서 조금 무겁게 나온다
+    const unit_g = num(p.unit_gross_g);
+    const empty_box = unit_g > 0 && box_gw > 0 ? Math.max(0, box_gw - (upc * unit_g) / 1000) : null;
+    const part_gw = part ? kg2(empty_box != null ? (part * unit_g) / 1000 + empty_box : part_nw + Math.max(0, box_gw - box_nw)) : 0;
     // 단가를 넣지 않았고 CI 통화 기본 단가도 없으면 0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
     const price_pending = entry?.price == null && default_price(p, cur) == null;
-    return { p, ctn, qty, price, amt: line_amount(qty, price, cur), nw: kg2(ctn * num(p.ctn_net_kg)), gw: kg2(ctn * num(p.ctn_gross_kg)), cbm, hs: hs_of(p), desc: product_desc(p), price_pending, pi_price_check: !!entry?.pi_price_check };
+    return {
+      p, ctn, qty, price, amt: line_amount(qty, price, cur),
+      nw: kg2(kg2(full * box_nw) + part_nw), gw: kg2(kg2(full * box_gw) + part_gw), cbm, hs: hs_of(p), desc: product_desc(p),
+      full, part, part_nw, part_gw, price_pending, pi_price_check: !!entry?.pi_price_check,
+    };
   });
 }
 
@@ -166,7 +187,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   if (!doc.manufacturer.trim()) out.push("Manufacturer 미입력");
   lines.forEach((l) => {
     const n = l.p.name_ko;
-    if (!l.ctn) out.push(`${n}: 박스 수 0`);
+    if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
     const pending = l.p.pending_fields?.filter((field) => l.price_pending || (field !== '단가' && field !== '통화'));
     if (pending?.length) out.push(`${n}: 제품 관리 확인 필요 · ${pending.join(', ')}`);
     if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) || "단가 미입력 (무상은 0 입력)"}`);
@@ -204,13 +225,15 @@ export const shipper_placeholders = (doc: CiplDoc) =>
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const cur = doc_currency(doc);
+  // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
+  if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
-    if (!l.ctn) out.push(`${n}: 박스 수 0 (미선적 시 제품 관리에서 선택 해제)`);
-    if (l.ctn && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 수량 계산 불가 (제품 관리)`);
-    if (l.ctn && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
+    if (!l.qty && !l.ctn) out.push(`${n}: 수량 0 (미선적 시 제품 관리에서 선택 해제)`);
+    if ((l.qty || l.ctn) && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)`);
+    if ((l.qty || l.ctn) && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) ? `${cur} 단가 입력 필요` : "단가 미입력 (무상은 0 입력)"}`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
   });
@@ -287,14 +310,20 @@ export function consignee_address(b: Buyer, country: CountryCode) {
 }
 
 type Pair = [string, string];
+// dim: 박스 크기 "L×W×H"(cm, 모르면 "") · cbm: 이 줄 박스들의 부피 합 (소수 셋째 자리)
+export type PlPart = { pks: number; box: number; pack: number; nw: number; gw: number; dim: string; cbm: number };
 export type DocData = {
   shipper: Pair[]; pl_shipper: Pair[]; consignee: Pair[]; bank: Pair[];
   inv_no: string; inv_date: string; pl_no: string; pl_date: string;
   payment: string; terms: string; notify: string; pol: string; dest: string; pod: string; vessel: string; sailing: string;
   remark: string; pl_remark: string; marks: string; footer: string;
   currency?: string;   // CI 통화. 예전 저장본(스냅숏)에는 없음 → USD
-  ci: { desc: string; unit: string; qty: number; price: number; amt: number }[];
-  pl: { acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number }[];
+  ci: { desc: string; hs?: string; unit: string; qty: number; price: number; amt: number }[];   // hs: 예전 저장본(스냅숏)에는 없음
+  pl: {
+    acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number;
+    dim?: string; cbm?: number;   // 박스 크기·부피 (12/04 요청: PL에 Dimension·CBM). 예전 저장본에는 없음
+    parts?: PlPart[];   // 덜 찬 박스가 있으면 PL에 나눠 적을 줄 (가득 찬 박스 줄 + 덜 찬 박스 줄). 위 값은 그 합계
+  }[];
 };
 
 const FOC_NOTE = " (F.O.C · No Commercial Value)";
@@ -323,13 +352,32 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [
       // 무상 샘플(단가 0으로 정한 제품)도 부속물품처럼 F.O.C 표기 (단가 미정은 저장이 막혀 여기 오지 않음)
-      ...lines.map((l) => ({ desc: l.desc + (is_foc(l) ? FOC_NOTE : ""), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
+      ...lines.map((l) => ({ desc: l.desc + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
       // 무상 표기는 단가가 0으로 정해졌을 때만 (CI 통화 단가 입력 전인 다른 통화 단가 물품은 무상이 아님, PR #11 리뷰)
-      ...acc.map((l) => ({ desc: acc_desc(l) + (is_foc(l) ? FOC_NOTE : ""), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
+      ...acc.map((l) => ({ desc: acc_desc(l) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
     ],
     pl: [
-      ...lines.map((l) => ({ acc: false, hs: hs_display(l.hs), desc: l.desc, pks: num(l.p.units_per_ctn), box: l.ctn, pack: l.qty, unit: "", nw: l.nw, gw: l.gw })),
-      ...acc.map((l) => ({ acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "" as const, box: l.box, pack: l.qty, unit: "PCS", nw: l.nw, gw: l.gw })),
+      ...lines.map((l) => {
+        const upc = num(l.p.units_per_ctn);
+        const sz = l.p.ctn_size_cm;
+        const dim = sz?.l && sz.w && sz.h ? `${sz.l}×${sz.w}×${sz.h}` : "";
+        const box_cbm = sz?.l && sz.w && sz.h ? (sz.l * sz.w * sz.h) / 1e6 : 0;
+        const cbm3 = (boxes: number) => round_to(box_cbm * boxes, 3);
+        // 덜 찬 박스가 있으면 PL에 "입수 × 가득 찬 박스"와 "남은 개 수 × 1박스" 두 줄로 (CI는 제품당 한 줄 그대로)
+        const parts: PlPart[] | undefined = l.part ? [
+          ...(l.full ? [{ pks: upc, box: l.full, pack: l.full * upc, nw: kg2(l.full * num(l.p.ctn_net_kg)), gw: kg2(l.full * num(l.p.ctn_gross_kg)), dim, cbm: cbm3(l.full) }] : []),
+          { pks: l.part, box: 1, pack: l.part, nw: l.part_nw, gw: l.part_gw, dim, cbm: cbm3(1) },
+        ] : undefined;
+        const cbm = parts ? round_to(parts.reduce((a, x) => a + x.cbm, 0), 3) : cbm3(l.ctn);
+        return { acc: false, hs: hs_display(l.hs), desc: l.desc, pks: upc, box: l.ctn, pack: l.qty, unit: "", nw: l.nw, gw: l.gw, dim, cbm, ...(parts ? { parts } : {}) };
+      }),
+      // 부속물품: 박스의 첫 물품 줄에만 그 박스 크기·부피 (같은 박스의 다른 물품 줄은 빈칸)
+      ...acc.map((l) => {
+        const c = l.box === 1 ? doc.cases.find((x) => x.no === l.case_no) : undefined;
+        const spec = c ? case_spec(c) : null;
+        return { acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "" as const, box: l.box, pack: l.qty, unit: "PCS", nw: l.nw, gw: l.gw,
+          dim: spec ? `${spec.l}×${spec.w}×${spec.h}` : "", cbm: c ? round_to(case_cbm(c), 3) : 0 };
+      }),
     ],
   };
 }
