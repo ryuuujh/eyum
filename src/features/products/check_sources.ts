@@ -4,7 +4,9 @@ export function review_source(item: TodoItem) {
   const match = /^AI가 자료에서 읽음 \((.+)\): "([\s\S]*)"$/.exec(item.row?.note ?? '');
   if (!match || !match[1].trim() || !match[2].trim() || item.row?.status !== 'needs_check' || !item.value?.trim()
     || ['hs6', 'hsk10'].includes(item.def.key)) return null;
-  return { file: match[1], evidence: match[2] };
+  // 같은 이름(예: 성적서.pdf)을 다른 날 다시 올렸을 수 있어, 파일 이름에 읽은 시각(분)을 붙여 한 묶음으로 본다 (12/4 리뷰)
+  const when = (item.row?.updated_at ?? '').slice(0, 16).replace('T', ' ');
+  return { file: match[1], evidence: match[2], group: when ? `${match[1]} · ${when}` : match[1] };
 }
 
 export function review_snapshot(item: TodoItem) {

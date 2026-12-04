@@ -107,14 +107,14 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
 
 
 /** 미리보기에서 고른 내용 적용. 기업이 요청 목록에 적은 값은 확인됨 */
-export async function apply_imported(code: string, changes: Change[], source: 'company' | 'ai' = 'company'): Promise<SaveResult> {
+export async function apply_imported(code: string, changes: Change[], source: 'company' | 'ai' = 'company', token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const f = to_form(d);
   const baseline = structuredClone(f);
   // AI가 읽은 값은 사람이 미리보기에서 골랐어도 "확인 필요" + 근거 메모로 저장
   apply_all(f, changes, (c) => (source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined));
-  return save_product(f, undefined, baseline);
+  return save_product(f, token, baseline);
 }
 
 /** 1단계: 파일 · 글 → 민감정보를 가린 글 (AI 안 씀). 화면은 원래 글(왼쪽)과 가린 글(오른쪽)을 나란히 보여 주고,
@@ -219,13 +219,14 @@ async function save_confirmation(d: ProductDetail, items: TodoItem[], token?: st
   return { ok: true, code: d.product.code };
 }
 
+/** group: review_source().group (파일 이름 + 읽은 시각) */
 export async function confirm_source_fields(code: string, file: string, reviewed: ReviewSnapshot[], token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const candidates = new Map(build_detail_view(d).checks.map((item) => [item.key, item]));
   if (!reviewed.length || new Set(reviewed.map(({ key }) => key)).size !== reviewed.length || reviewed.some((expected) => {
     const item = candidates.get(expected.key);
-    if (!item || !can_confirm_with_source(item) || review_source(item)?.file !== file) return true;
+    if (!item || !can_confirm_with_source(item) || review_source(item)?.group !== file) return true;
     const current = review_snapshot(item);
     return current.value !== expected.value || current.note !== expected.note || current.updated_at !== expected.updated_at;
   })) return stale_confirmation();
@@ -233,7 +234,10 @@ export async function confirm_source_fields(code: string, file: string, reviewed
 }
 
 /** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */
-export async function delete_product(code: string) {
-  await remove_product(code);
+export async function delete_product(code: string, token?: string): Promise<SaveResult> {
+  // 저장과 같은 권한 확인을 거친다. 팀 공유 DB에서는 담당자 로그인이 없으면 안내만 하고 지우지 않는다 (12/4 리뷰)
+  try { await remove_product(code, await product_editor_db(token)); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
   revalidatePath('/products');
+  return { ok: true, code };
 }

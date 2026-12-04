@@ -45,7 +45,13 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
             <button type="button" disabled={pending}
               className={cx("rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
               onClick={() => start(async () => {
-                try { await action(); setOpen(false); if (after) router.push(after); router.refresh(); }
+                try {
+                  const result = await action();
+                  if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+                    const errors = (result as { errors?: unknown }).errors;
+                    setError(Array.isArray(errors) ? errors.join(' ') : '삭제 실패. 다시 시도'); return;
+                  }
+                  setOpen(false); if (after) router.push(after); router.refresh(); }
                 catch { setError('삭제 실패. 다시 시도'); }
               })}>{pending ? '지우는 중…' : '삭제'}</button>
           </div>

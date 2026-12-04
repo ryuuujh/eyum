@@ -162,9 +162,11 @@ test('입수·중량 앞 통화 표기는 제외하고 단가 앞 통화 표기�
 test('출처와 근거가 남은 확인 필요 값만 파일별 확정 대상으로 삼는다', () => {
   const item = {
     def: { key: 'name_en' }, value: 'Demo Tteokbokki',
-    row: { status: 'needs_check', note: 'AI가 자료에서 읽음 (제품 사양 (새판).pdf): "English name: Demo Tteokbokki"' },
+    row: { status: 'needs_check', updated_at: '2026-12-04T10:31:20.123Z', note: 'AI가 자료에서 읽음 (제품 사양 (새판).pdf): "English name: Demo Tteokbokki"' },
   } as TodoItem;
-  assert.deepEqual(review_source(item), { file: '제품 사양 (새판).pdf', evidence: 'English name: Demo Tteokbokki' });
+  assert.deepEqual(review_source(item), { file: '제품 사양 (새판).pdf', evidence: 'English name: Demo Tteokbokki', group: '제품 사양 (새판).pdf · 2026-12-04 10:31' });
+  // 같은 파일 이름이라도 다른 시각에 읽은 값은 다른 묶음
+  assert.notEqual(review_source(item)!.group, review_source({ ...item, row: { ...item.row!, updated_at: '2026-12-05T09:00:00Z' } })!.group);
   assert.equal(review_source({ ...item, def: { ...item.def, key: 'hs6' } }), null);
   assert.equal(review_source({ ...item, row: { ...item.row!, note: 'AI가 자료에서 읽음 (제품 사양.pdf): ""' } }), null);
   assert.equal(review_source({ ...item, row: { ...item.row!, status: 'on_hold' } }), null);
@@ -378,4 +380,68 @@ test('같은 구성품의 확인 상태를 서로 다르게 저장하면 충돌�
   const merged = merge_product_edits(base, edited, latest);
   assert.equal(merged.conflicts.length, 1);
   assert.match(merged.conflict_details[0], /항목 확인 상태/);
+});
+
+// 12/4 리뷰: 구성품 목록을 통째로 충돌로 막지 않고 구성품(id)별로 합친다
+function with_two_components() {
+  const base = to_form(fixture(''));
+  const first = { ...new_comp(), name: '가상 떡', amount: '100' };
+  const second = { ...new_comp(), name: '가상 소스', amount: '20' };
+  base.comps = [first, second];
+  return { base, first, second };
+}
+
+test('한 명이 구성품을 추가해도 다른 구성품의 값 수정은 그대로 합쳐진다', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps[0].amount = '120';
+  const latest = structuredClone(base);
+  latest.comps.push({ ...new_comp(), name: '가상 고명', amount: '5' });
+  const merged = merge_product_edits(base, edited, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.form.comps.map((c) => c.name), ['가상 떡', '가상 소스', '가상 고명']);
+  assert.equal(merged.form.comps[0].amount, '120');
+});
+
+test('내가 구성품을 추가하는 사이 다른 사람이 다른 구성품 값을 고쳐도 둘 다 반영된다', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps.push({ ...new_comp(), name: '가상 고명', amount: '5' });
+  const latest = structuredClone(base);
+  latest.comps[1].amount = '25';
+  const merged = merge_product_edits(base, edited, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.form.comps.length, 3);
+  assert.equal(merged.form.comps[1].amount, '25');
+});
+
+test('다른 사람이 삭제한 구성품을 내가 고쳤거나 같은 이름을 동시에 추가하면 충돌', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps[1].amount = '30';
+  const latest = structuredClone(base);
+  latest.comps.splice(1, 1);
+  const removed = merge_product_edits(base, edited, latest);
+  assert.match(removed.conflict_details.join(' '), /가상 소스.*삭제한 구성품을 내가 수정/);
+  // 고치지 않은 구성품을 다른 사람이 삭제한 것은 그대로 삭제
+  const untouched = merge_product_edits(base, structuredClone(base), latest);
+  assert.deepEqual(untouched.conflicts, []);
+  assert.deepEqual(untouched.form.comps.map((c) => c.name), ['가상 떡']);
+  const a = structuredClone(base), b = structuredClone(base);
+  a.comps.push({ ...new_comp(), name: '가상 고명' });
+  b.comps.push({ ...new_comp(), name: '가상 고명' });
+  assert.match(merge_product_edits(base, a, b).conflict_details.join(' '), /같은 이름의 구성품을 다른 담당자도 추가/);
+});
+
+test('다른 사람이 바꾼 칸에는 내가 붙인 AI 근거 메모를 붙이지 않는다', () => {
+  const base = to_form(fixture(''));
+  base.p.net_content_value = '166';
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  latest.p.net_content_value = '200';
+  const key = `product:${base.id}:net_content_value`;
+  edited.aiNotes = { [key]: 'AI가 자료에서 읽음: "166g"', [`product:${base.id}:name_en`]: 'AI가 자료에서 읽음: "x"' };
+  const merged = merge_product_edits(base, edited, latest);
+  assert.equal(merged.form.aiNotes?.[key], undefined);
+  assert.ok(merged.form.aiNotes?.[`product:${base.id}:name_en`]);
 });

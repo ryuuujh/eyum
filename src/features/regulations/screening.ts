@@ -87,8 +87,8 @@ export function read_product(product: ProductInput) {
     const value = confirmed(animal_field) ? animal_field?.value ?? null : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
     const same_name = product.components.filter((item) => item.name === part.name);
-    const ordinal = same_name.every((item) => item.id)
-      ? same_name.sort((a, b) => (a.id ?? "").localeCompare(b.id ?? "")).indexOf(part) + 1 : occurrence + 1;
+    // 번호는 제품 화면의 구성품 순서(components[] 순서) 그대로다. ID(랜덤) 순으로 매기면 제품 화면과 번호가 달라진다 (12/4 리뷰)
+    const ordinal = occurrence + 1;
     const label = same_name.length > 1 ? `${part.name} ${ordinal}번 (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     return {
       id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
@@ -100,8 +100,7 @@ export function read_product(product: ProductInput) {
   const process_example = product.code === "demo-tteokbokki" && hs.code === "190190"
     && parts.some((part) => part.name === "조랭이떡");
   // 기존 흐름에서 증숙 여부가 필요한 구성품(시연 가공 상태 후보의 조랭이떡)
-  const steam_parts = process_example ? parts.filter((part) => part.name === "조랭이떡")
-    .sort((a, b) => (a.id ?? "").localeCompare(b.id ?? "")) : [];
+  const steam_parts = process_example ? parts.filter((part) => part.name === "조랭이떡") : [];
   const steam_part = steam_parts[0] ?? null;
 
   return {
@@ -112,6 +111,13 @@ export function read_product(product: ProductInput) {
 }
 
 export type ReviewProduct = ReturnType<typeof read_product>;
+
+/** 질문 ID 형식: 동물성 원료 `animal_<구성품ID>`, 증숙 `steam`(1개) · `steam_<구성품ID>`(2개 이상). 옛 형식 `animal_0`(순번)은 같은 이름 구성품에서 다른 구성품에 붙을 수 있어 자동으로 옮기지 않고, 저장된 답 중 현재 질문에 없는 ID를 이 함수로 찾아 안내한다 (12/4 리뷰) */
+export function stale_answer_ids(product: ReviewProduct, answers: Answers): string[] {
+  const current = new Set([...product.parts.map((part) => part.question_id), ...product.steam_parts.map((part) => steam_question_id(product, part))]);
+  return Object.keys(answers).filter((id) => !current.has(id)
+    && (/^animal_\d+$/.test(id) || id.startsWith("steam_") || (id === "steam" && product.steam_parts.length > 1)));
+}
 type Option = { value: Answer; label: string };
 // inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
 export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };

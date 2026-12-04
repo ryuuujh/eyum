@@ -68,7 +68,8 @@ test('동명 떡을 역순으로 보내도 미확인 떡의 ID별 질문과 후�
     const p = read(components);
     const questions = product_questions(p).filter(({ id }) => id.startsWith('steam_'));
     assert.deepEqual(questions.map(({ id }) => id), ['steam_b']);
-    assert.match(questions[0].title, /2번 \(150 g/);
+    // 번호는 제품 화면 순서(보낸 순서)를 따른다. 질문 ID는 구성품 ID라 순서가 바뀌어도 그대로다 (12/4)
+    assert.match(questions[0].title, new RegExp(`${components.indexOf(second) + 1}번 \\(150 g`));
     assert.match(classification(p, steam_answer(p, {})).title, /후보 2개/);
     assert.equal(steam_answer(p, { steam_b: 'yes' }), 'yes');
     assert.equal(steam_answer(p, { steam_b: 'no' }), undefined);

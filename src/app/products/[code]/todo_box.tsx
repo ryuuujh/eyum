@@ -183,9 +183,9 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
   const individual = view.checks.filter((item) => {
     const source = review_source(item);
     if (!source) return true;
-    const items = by_file.get(source.file) ?? [];
+    const items = by_file.get(source.group) ?? [];
     items.push(item);
-    by_file.set(source.file, items);
+    by_file.set(source.group, items);
     return false;
   });
   const check_rows = individual.map((t) => (

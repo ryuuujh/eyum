@@ -205,9 +205,11 @@ export function same_product_name(found: string, mine: string): boolean {
   const n = found.replace(/\s+/g, ''), m = mine.replace(/\s+/g, '');
   if (!m) return false;
   if (n === m) return true;
-  const i = n.indexOf(m);
-  if (i < 0) return false;
-  return /^[\d.,()\[\]gGkKmMlL×xX*]*$/.test(n.slice(0, i) + n.slice(i + m.length));
+  // 이름 앞에는 아무것도 못 붙고, 뒤에는 '160g' · '(160g)' · '160g×2'처럼 숫자+단위 규격만 허용한다.
+  // '컵떡볶이2' · '1kg컵떡볶이' · 'cup topokki l'처럼 숫자만 · 단위 글자만 · 앞에 붙는 말은 다른 제품 (12/4 리뷰)
+  if (!n.startsWith(m)) return false;
+  const spec = '\\d+(?:[.,]\\d+)?(?:kg|g|ml|l)(?:[x×*]\\d+)?';
+  return new RegExp(`^(?:${spec}|\\(${spec}\\)|\\[${spec}\\])*$`, 'i').test(n.slice(m.length));
 }
 
 async function call_model(text: string, catalog: Catalog, product_name: string): Promise<ExtractResult> {

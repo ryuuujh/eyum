@@ -10,7 +10,7 @@ import { COMPONENT_FIELDS, EXPORT_FIELDS, is_rice_cake, type UseTab } from './fi
 import { FOOD_DOC_KEYS, type DocKey } from './doc_keys';
 
 export type SharedField = {
-  key: string;                 // 'product.name_en' · 'component.<구성품 이름>.ingredients' · 'export.hs6'
+  key: string;                 // 'product.name_en' · 'component.<구성품 ID>.ingredients' · 'export.hs6' (구성품 칸 key는 이름이 아니라 구성품 ID. 같은 이름 구성품을 구별하려고 12/4부터 ID 사용)
   scope: 'product' | 'component' | 'export';
   component_id?: string;
   component: string | null;    // 구성품 칸이면 구성품 이름
