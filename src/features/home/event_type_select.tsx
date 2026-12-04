@@ -53,29 +53,25 @@ export function NoteCategorySelect<V extends NoteCategoryId | "" = NoteCategoryI
   empty_label?: string;
   aria_label?: string;
 }) {
+  return <EditableListSelect id={id} className={className} value={value} on_change={(next) => on_change(next as V)} {...useNoteCategoryList()} empty_label={empty_label} aria_label={aria_label} />;
+}
+
+/** 메모 관련 업무 목록과 편집 창 설정 (메모 작성 칸·전체 보기 필터가 같이 쓴다) */
+export function useNoteCategoryList() {
   const prefs = useHomePrefs().value;
   const list: EditableList = { hidden: prefs.hidden_note_categories, deleted: prefs.deleted_note_categories, custom: prefs.custom_note_categories };
-  return (
-    <EditableListSelect
-      id={id}
-      className={className}
-      value={value}
-      on_change={(next) => on_change(next as V)}
-      builtins={note_builtins}
-      other_key="other"
-      list={list}
-      save_list={(patch) =>
-        save_prefs({
-          ...(patch.hidden ? { hidden_note_categories: patch.hidden as NoteCategory[] } : {}),
-          ...(patch.deleted ? { deleted_note_categories: patch.deleted as NoteCategory[] } : {}),
-          ...(patch.custom ? { custom_note_categories: patch.custom } : {}),
-        })
-      }
-      title="관련 업무 편집"
-      noun="업무"
-      placeholder="새 업무 (예: 샘플 요청)"
-      empty_label={empty_label}
-      aria_label={aria_label}
-    />
-  );
+  return {
+    builtins: note_builtins,
+    other_key: "other",
+    list,
+    save_list: (patch: Partial<EditableList>) =>
+      save_prefs({
+        ...(patch.hidden ? { hidden_note_categories: patch.hidden as NoteCategory[] } : {}),
+        ...(patch.deleted ? { deleted_note_categories: patch.deleted as NoteCategory[] } : {}),
+        ...(patch.custom ? { custom_note_categories: patch.custom } : {}),
+      }),
+    title: "관련 업무 편집",
+    noun: "업무",
+    placeholder: "새 업무 (예: 샘플 요청)",
+  };
 }

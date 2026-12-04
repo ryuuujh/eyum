@@ -22,6 +22,8 @@ export type StoredNote = NoteInput & {
   id: string;
   /** 메모를 쓴 탭 (note_tabs.ts의 키). HOME에서 쓴 메모는 null */
   source_tab: string | null;
+  /** 메모를 쓸 때 그 탭 화면 위에서 고른 수출국(?country=, 예: fr). HOME에서 탭 칩을 누르면 이 국가로 연다. 없으면 null */
+  source_country: string | null;
   status: "open" | "resolved";
   resolved_by: string | null;
   resolved_at: string | null;
@@ -46,6 +48,7 @@ function parse_notes(raw: unknown): StoredNote[] {
         country_code: nullable_text(row.country_code),
         work_category,
         source_tab: is_note_tab(row.source_tab) ? row.source_tab : null,
+        source_country: nullable_text(row.source_country),
         status: resolved ? "resolved" : "open",
         resolved_by: resolved ? author_text(row.resolved_by) || null : null,
         resolved_at: resolved ? nullable_text(row.resolved_at) : null,
@@ -66,14 +69,15 @@ export function useHomeNotes() {
   return useStored(keys.notes, parse_notes);
 }
 
-/** source_tab: 각 탭의 메모 아이콘으로 쓸 때 그 탭 (HOME에서 쓰면 생략) */
-export function create_note(input: NoteInput, author: string, source_tab: string | null = null) {
+/** source_tab: 각 탭의 메모 아이콘으로 쓸 때 그 탭, source_country: 그때 화면의 수출국 (HOME에서 쓰면 생략) */
+export function create_note(input: NoteInput, author: string, source_tab: string | null = null, source_country: string | null = null) {
   const now = new Date().toISOString();
   const note: StoredNote = {
     content: input.content.trim(),
     country_code: input.country_code || null,
     work_category: source_tab ? "other" : input.work_category,
     source_tab,
+    source_country: source_tab ? source_country : null,
     id: new_id(),
     status: "open",
     resolved_by: null,

@@ -2966,3 +2966,84 @@ textarea.input {
     font-size: .75rem;
   }
 }
+
+/* 특이사항 메모 전체 보기의 관련 업무 필터 (note_scope_filter.tsx): 상자 하나, 펼치면 2열 */
+.scope_button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-width: 8.5rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.scope_panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: .5rem;
+  overflow: auto;
+  border: 1px solid var(--color_border);
+  border-radius: .625rem;
+  background: var(--color_surface);
+  box-shadow: 0 .375rem 1.25rem rgb(15 23 42 / 12%);
+  color: var(--color_text);
+}
+
+.scope_panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+
+.scope_columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .5rem;
+  padding-top: .25rem;
+  border-top: 1px solid var(--color_border);
+}
+
+.scope_column {
+  display: flex;
+  flex-direction: column;
+  gap: .125rem;
+  min-width: 0;
+}
+
+.scope_head {
+  margin: .25rem .5rem .125rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 700;
+}
+
+.scope_option {
+  overflow: hidden;
+  padding: .3125rem .5rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .8125rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scope_option:hover, .scope_option:focus-visible {
+  background: #f1f5f9;
+}
+
+.scope_option[aria-pressed="true"] {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font-weight: 650;
+}
+
+.scope_edit {
+  margin-top: .125rem;
+  color: var(--color_muted);
+}

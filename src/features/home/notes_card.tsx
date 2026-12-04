@@ -8,10 +8,11 @@ import { useState, type FormEvent } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
 import { NoteCategorySelect } from "./event_type_select";
-import { country_name, hq_timezone, note_category_label, type NoteCategoryId } from "./home_constants";
+import { country_name, hq_timezone, note_category_label } from "./home_constants";
 import { useHomePrefs } from "./home_store";
 import { HomeDialog } from "./home_dialog";
-import { note_tabs } from "./note_tabs";
+import { note_tab_href, note_tabs } from "./note_tabs";
+import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
@@ -105,7 +106,6 @@ function NoteFormDialog({
             )}
           </div>
         </div>
-        <p className={styles.field_hint}>작성자와 작성 시각은 저장할 때 자동으로 기록됩니다.</p>
         {error && <p className={styles.alert_error} role="alert">{error}</p>}
       </form>
     </HomeDialog>
@@ -115,9 +115,7 @@ function NoteFormDialog({
 export function NotesCard({ default_country, author }: { default_country: string | null; author: string }) {
   const notes = useHomeNotes();
   const [filter_country, set_filter_country] = useState("");
-  const [filter_category, set_filter_category] = useState<NoteCategoryId | "">("");
-  /** 작성한 곳: '' 전체, 'home' HOME에서 쓴 메모, 그 밖은 탭 키 */
-  const [filter_source, set_filter_source] = useState("");
+  const [filter_scope, set_filter_scope] = useState<NoteScope>("");
   const prefs = useHomePrefs().value;
   const custom_categories = prefs.custom_note_categories;
   const [show_resolved, set_show_resolved] = useState(false);
@@ -132,9 +130,8 @@ export function NotesCard({ default_country, author }: { default_country: string
   const card_list = notes.value.filter((note) => note.status === "open").sort(by_order);
   const full_list = notes.value
     .filter((note) => !filter_country || note.country_code === filter_country)
-    .filter((note) => !filter_source || (filter_source === "home" ? !note.source_tab : note.source_tab === filter_source))
-    // 업무 필터는 HOME에서 쓴 메모의 관련 업무 (탭에서 쓴 메모는 '작성한 곳'으로 거른다)
-    .filter((note) => !filter_category || (!note.source_tab && note.work_category === filter_category))
+    // 관련 업무 필터 하나: HOME에서 쓴 메모의 업무 또는 메모를 쓴 탭 (칩에 보이는 이름과 같음)
+    .filter((note) => note_in_scope(note, filter_scope))
     .filter((note) => show_resolved || note.status === "open")
     .sort(by_order);
   const open_count = notes.value.filter((note) => note.status === "open").length;
@@ -153,14 +150,7 @@ export function NotesCard({ default_country, author }: { default_country: string
   const filters = (
     <div className={styles.filter_row}>
       <CountrySelect aria_label="메모 국가 필터" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="전체" />
-      <select aria-label="메모 작성한 곳 필터" className={styles.select_small} value={filter_source} onChange={(e) => set_filter_source(e.target.value)}>
-        <option value="">모든 곳</option>
-        <option value="home">HOME에서 작성</option>
-        {Object.entries(note_tabs).map(([key, name]) => (
-          <option key={key} value={key}>{name}</option>
-        ))}
-      </select>
-      <NoteCategorySelect<NoteCategoryId | ""> aria_label="메모 업무 필터" className={styles.select_small} value={filter_category} on_change={set_filter_category} empty_label="모든 업무" />
+      <NoteScopeFilter value={filter_scope} on_change={set_filter_scope} />
       <label className={styles.check_label}>
         <input type="checkbox" checked={show_resolved} onChange={(e) => set_show_resolved(e.target.checked)} />
         해결된 메모 보기{resolved_count > 0 && ` (${resolved_count})`}
@@ -189,7 +179,7 @@ export function NotesCard({ default_country, author }: { default_country: string
                 <div className={styles.note_meta}>
                   <span className={styles.source_chip}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
                   {note.source_tab ? (
-                    <Link href={`/${note.source_tab}`} prefetch={false} className={styles.category_chip} title={`${note_tabs[note.source_tab]} 탭에서 작성 — 눌러서 이동`}>
+                    <Link href={note_tab_href(note.source_tab, note.source_country, note.country_code)} prefetch={false} className={styles.category_chip} title={`${note_tabs[note.source_tab]} 탭에서 작성 — 눌러서 이동`}>
                       {note_tabs[note.source_tab]}
                     </Link>
                   ) : (

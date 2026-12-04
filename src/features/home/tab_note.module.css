@@ -66,6 +66,14 @@
   opacity: .75;
 }
 
+/* 탭의 다른 팝업이 열려 있으면 흐리게, 누를 수 없음 */
+.root[data-blocked] .fab,
+.root[data-blocked] .fab:hover {
+  cursor: not-allowed;
+  opacity: .35;
+  box-shadow: none;
+}
+
 .fab:focus-visible {
   outline: 3px solid var(--color_primary_tint, #e6f4ed);
   outline-offset: 2px;
@@ -156,26 +164,10 @@
   padding: 0 .5rem;
 }
 
-.hint, .error {
+.error {
   margin: 0;
   font-size: .75rem;
   line-height: 1.5;
-}
-
-.hint {
-  color: var(--color_muted);
-}
-
-.chip {
-  display: inline-block;
-  padding: 0 .375rem;
-  border-radius: .375rem;
-  background: var(--color_primary_tint, #e6f4ed);
-  color: var(--color_primary);
-  font-weight: 650;
-}
-
-.error {
   color: #b42318;
 }
 
