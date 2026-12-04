@@ -15,6 +15,14 @@ import {
   fixed_currencies,
   fixed_timezones,
   event_type_keys,
+  custom_label_max,
+  custom_type_max,
+  is_custom_type,
+  is_event_type,
+  type CustomEventType,
+  note_category_keys,
+  type CustomListItem,
+  type NoteCategory,
   hq_timezone,
   max_cities,
   type EventType,
@@ -26,6 +34,11 @@ export const keys = {
   events: "eyum_home:events:v1",
   notes: "eyum_home:notes:v1",
   prefs: "eyum_home:prefs:v1",
+  notices_done: "eyum_home:notices_done:v1",
+  notices_read: "eyum_home:notices_read:v1",
+  notices_purged: "eyum_home:notices_purged:v1",
+  /** 각 탭 메모 아이콘을 끌어 옮긴 자리 (화면 오른쪽·아래에서 떨어진 거리 px) */
+  note_button: "eyum_home:note_button:v1",
 } as const;
 type StoreKey = (typeof keys)[keyof typeof keys];
 
@@ -41,8 +54,24 @@ export type StoredEvent = EventInput & {
   updated_at: string;
 };
 
-/** countries: 국가 선택 목록에 보이는 국가 (기본 싱가포르·프랑스 + 사용자가 추가한 국가) */
-export type HomePrefs = { timezones: string[]; currencies: string[]; countries: string[] };
+/**
+ * countries: 국가 선택 목록에 보이는 국가 (기본 싱가포르·프랑스 + 사용자가 추가한 국가)
+ * removed_default_countries: 목록에서 뺀 기본 국가 (다시 [+ 국가 추가]로 넣으면 지워진다)
+ */
+/** hidden_event_types: 목록에서 뺀 기본 일정 유형(기타 제외) / deleted_event_types: 그중 삭제한 것(편집 창에도 안 보임) / custom_event_types: 직접 만든 일정 유형 */
+export type HomePrefs = {
+  timezones: string[];
+  currencies: string[];
+  countries: string[];
+  removed_default_countries: string[];
+  hidden_event_types: EventType[];
+  deleted_event_types: EventType[];
+  custom_event_types: CustomEventType[];
+  /** 메모의 관련 업무 목록 (일정 유형과 같은 방식) */
+  hidden_note_categories: NoteCategory[];
+  deleted_note_categories: NoteCategory[];
+  custom_note_categories: CustomListItem[];
+};
 
 export type StoreState<T> = { status: "loading" | "ready" | "unavailable"; value: T };
 
@@ -110,7 +139,8 @@ function parse_events(raw: unknown): StoredEvent[] {
     if (!item || typeof item !== "object") return [];
     const row = item as Record<string, unknown>;
     if (!text(row.id) || !text(row.title) || !is_date(row.start_date) || !is_date(row.end_date)) return [];
-    const event_type = event_type_keys.includes(row.event_type as EventType) ? (row.event_type as EventType) : "other";
+    // 기본 유형이거나 직접 만든 유형(custom:…)이면 그대로, 모르는 값이면 '기타'
+    const event_type = is_event_type(row.event_type) ? row.event_type : "other";
     const all_day = row.all_day !== false;
     return [
       {
@@ -178,6 +208,24 @@ export function delete_event(id: string) {
 const currency_codes: string[] = currencies.map((currency) => currency.code);
 
 
+/** 고칠 수 있는 목록 하나(뺀 기본 항목·삭제한 기본 항목·직접 만든 항목)를 저장값에서 읽는다. 삭제한 항목은 늘 뺀 상태 */
+function parse_editable<K extends string>(row: Record<string, unknown>, names: { hidden: string; deleted: string; custom: string }, keys: readonly K[]) {
+  const keys_of = (value: unknown) =>
+    Array.isArray(value) ? [...new Set(value.filter((key): key is K => typeof key === "string" && key !== "other" && (keys as readonly string[]).includes(key)))] : [];
+  const deleted = keys_of(row[names.deleted]);
+  const hidden = [...new Set([...keys_of(row[names.hidden]), ...deleted])];
+  const custom: CustomListItem[] = [];
+  for (const item of Array.isArray(row[names.custom]) ? (row[names.custom] as unknown[]) : []) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const label = typeof entry.label === "string" ? entry.label.trim().slice(0, custom_label_max) : "";
+    if (!is_custom_type(entry.id) || !label || custom.some((saved) => saved.id === entry.id)) continue;
+    const is_deleted = entry.deleted === true;
+    custom.push({ id: entry.id, label, hidden: is_deleted || entry.hidden === true, deleted: is_deleted });
+  }
+  return { hidden, deleted, custom: custom.slice(0, custom_type_max) };
+}
+
 function parse_prefs(raw: unknown): HomePrefs {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const zones = Array.isArray(row.timezones) ? [...new Set(row.timezones.filter((zone): zone is string => typeof zone === "string" && is_valid_time_zone(zone)))] : [];
@@ -187,12 +235,23 @@ function parse_prefs(raw: unknown): HomePrefs {
     ...fixed.filter((item) => picked_list.includes(item)),
     ...picked_list.filter((item) => !fixed.includes(item)),
   ];
+  const removed_default_countries = Array.isArray(row.removed_default_countries) ? [...new Set(row.removed_default_countries.filter((code): code is string => typeof code === "string" && default_countries.includes(code)))] : [];
   const countries = Array.isArray(row.countries) ? [...new Set(row.countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [];
   const timezones = zones.length ? front_first(zones.includes(hq_timezone) ? zones : [hq_timezone, ...zones], fixed_timezones) : default_timezones;
+  const event_list = parse_editable(row, { hidden: "hidden_event_types", deleted: "deleted_event_types", custom: "custom_event_types" }, event_type_keys);
+  const note_list = parse_editable(row, { hidden: "hidden_note_categories", deleted: "deleted_note_categories", custom: "custom_note_categories" }, note_category_keys);
   return {
     timezones: timezones.slice(0, max_cities),
     currencies: picked.length ? front_first(picked, fixed_currencies) : default_currencies,
-    countries: front_first([...new Set([...default_countries, ...countries])], default_countries),
+    // 기본 국가(싱가포르·프랑스)는 뺀 것만 빼고 늘 맨 앞에
+    countries: front_first([...new Set([...default_countries.filter((code) => !removed_default_countries.includes(code)), ...countries.filter((code) => !removed_default_countries.includes(code))])], default_countries),
+    removed_default_countries,
+    hidden_event_types: event_list.hidden,
+    deleted_event_types: event_list.deleted,
+    custom_event_types: event_list.custom,
+    hidden_note_categories: note_list.hidden,
+    deleted_note_categories: note_list.deleted,
+    custom_note_categories: note_list.custom,
   };
 }
 
@@ -202,4 +261,38 @@ export function useHomePrefs() {
 
 export function save_prefs(patch: Partial<HomePrefs>) {
   write(keys.prefs, { ...parse_prefs(parse_json(read_raw(keys.prefs))), ...patch });
+}
+
+// ---------------- 확인할 알림: HOME에서 [확인](읽음)·[지우기](숨김)한 알림 ----------------
+// HOME에서만 적용한다. 각 탭의 읽음·처리 완료 상태는 바꾸지 않는다 (탭 알림 주소는 조회만).
+// 같은 알림이 다시 감지되면(감지 시각이 바뀌면) 다시 안 읽음·보임이 되도록 '탭:알림 id:감지 시각'으로 기억한다.
+const notice_keys_max = 300;
+type NoticeListKey = typeof keys.notices_done | typeof keys.notices_read | typeof keys.notices_purged;
+
+const parse_notice_keys = (raw: unknown): string[] =>
+  Array.isArray(raw) ? raw.filter((value): value is string => typeof value === "string" && value.length > 0).slice(-notice_keys_max) : [];
+
+function add_notice_keys(key: NoticeListKey, added: string[]) {
+  const before = parse_notice_keys(parse_json(read_raw(key)));
+  write(key, [...before.filter((value) => !added.includes(value)), ...added].slice(-notice_keys_max));
+}
+
+function remove_notice_keys(key: NoticeListKey, removed: string[]) {
+  write(key, parse_notice_keys(parse_json(read_raw(key))).filter((value) => !removed.includes(value)));
+}
+
+/** [지우기]한 알림 (HOME 목록에서 숨김, 최근 300건) */
+export const useNoticesDone = () => useStored(keys.notices_done, parse_notice_keys);
+export const mark_notices_done = (notice_keys: string[]) => add_notice_keys(keys.notices_done, notice_keys);
+export const unmark_notices_done = (notice_keys: string[]) => remove_notice_keys(keys.notices_done, notice_keys);
+
+/** [확인]한 알림 (HOME에서 빨간 점만 끔, 최근 300건) */
+export const useNoticesRead = () => useStored(keys.notices_read, parse_notice_keys);
+export const mark_notices_read = (notice_keys: string[]) => add_notice_keys(keys.notices_read, notice_keys);
+
+/** [완전 삭제]한 알림 (지운 알림 목록에서도 빼고 되돌릴 수 없음, 최근 300건). 다시 감지되면 새 알림으로 보인다 */
+export const useNoticesPurged = () => useStored(keys.notices_purged, parse_notice_keys);
+export function purge_notices(notice_keys: string[]) {
+  add_notice_keys(keys.notices_purged, notice_keys);
+  remove_notice_keys(keys.notices_done, notice_keys);
 }

@@ -10,14 +10,18 @@
 //   useHomeNotes · create_note · update_note · set_note_resolved · delete_note
 //
 // 메모의 관련 업무(work_category)는 메모 성격 분류다 (바이어 요청·클레임·이슈 등, home_constants.ts note_categories).
-// 각 탭에서 쓴 메모의 작성 탭은 공용 테이블의 source_tab으로 따로 둔다.
-import { note_category_keys, type NoteCategory } from "./home_constants";
+// 각 탭의 메모 아이콘(tab_note_button.tsx)으로 쓴 메모는 작성 탭(source_tab, 예: products)을 함께 저장하고,
+// HOME은 관련 업무 자리에 탭 이름을 보여 준다 (그 메모의 관련 업무는 'other'로 두고 쓰지 않음). HOME에서 쓴 메모는 source_tab = null.
+import { is_note_category, type NoteCategoryId } from "./home_constants";
+import { is_note_tab } from "./note_tabs";
 import { author_text, HomeStoreError, keys, new_id, nullable_text, parse_json, read_raw, text, useStored, write } from "./home_store";
 
-export type NoteInput = { content: string; country_code: string | null; work_category: NoteCategory };
+export type NoteInput = { content: string; country_code: string | null; work_category: NoteCategoryId };
 
 export type StoredNote = NoteInput & {
   id: string;
+  /** 메모를 쓴 탭 (note_tabs.ts의 키). HOME에서 쓴 메모는 null */
+  source_tab: string | null;
   status: "open" | "resolved";
   resolved_by: string | null;
   resolved_at: string | null;
@@ -32,7 +36,8 @@ function parse_notes(raw: unknown): StoredNote[] {
     if (!item || typeof item !== "object") return [];
     const row = item as Record<string, unknown>;
     if (!text(row.id) || !text(row.content)) return [];
-    const work_category = note_category_keys.includes(row.work_category as NoteCategory) ? (row.work_category as NoteCategory) : "other";
+    // 기본 업무이거나 직접 만든 업무(custom:…)면 그대로, 모르는 값이면 '기타'
+    const work_category = is_note_category(row.work_category) ? row.work_category : "other";
     const resolved = row.status === "resolved";
     return [
       {
@@ -40,6 +45,7 @@ function parse_notes(raw: unknown): StoredNote[] {
         content: text(row.content),
         country_code: nullable_text(row.country_code),
         work_category,
+        source_tab: is_note_tab(row.source_tab) ? row.source_tab : null,
         status: resolved ? "resolved" : "open",
         resolved_by: resolved ? author_text(row.resolved_by) || null : null,
         resolved_at: resolved ? nullable_text(row.resolved_at) : null,
@@ -60,12 +66,14 @@ export function useHomeNotes() {
   return useStored(keys.notes, parse_notes);
 }
 
-export function create_note(input: NoteInput, author: string) {
+/** source_tab: 각 탭의 메모 아이콘으로 쓸 때 그 탭 (HOME에서 쓰면 생략) */
+export function create_note(input: NoteInput, author: string, source_tab: string | null = null) {
   const now = new Date().toISOString();
   const note: StoredNote = {
     content: input.content.trim(),
     country_code: input.country_code || null,
-    work_category: input.work_category,
+    work_category: source_tab ? "other" : input.work_category,
+    source_tab,
     id: new_id(),
     status: "open",
     resolved_by: null,
@@ -84,7 +92,8 @@ function change_note(id: string, change: (note: StoredNote) => StoredNote) {
 }
 
 export function update_note(id: string, input: NoteInput) {
-  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null, work_category: input.work_category }));
+  // 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
+  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null, work_category: note.source_tab ? note.work_category : input.work_category }));
 }
 
 export function set_note_resolved(id: string, resolved: boolean, by: string) {

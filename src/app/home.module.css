@@ -460,6 +460,33 @@
   color: var(--color_primary);
 }
 
+/* 확인할 알림의 탭 이름은 메모의 업무 칩(바이어 요청)과 같은 초록 (메모의 국가 칩은 그대로) */
+.notices_card .source_chip {
+  border-color: transparent;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+/* 탭에서 쓴 메모의 초록 칩은 그 탭으로 가는 링크 */
+a.category_chip {
+  text-decoration: none;
+}
+
+a.category_chip:hover {
+  text-decoration: underline;
+}
+
+/* 메모 수정 창: 탭에서 쓴 메모의 관련 업무(고정) */
+.fixed_value {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2.5rem;
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
 .resolved_chip {
   background: #eef1f6;
   color: var(--color_muted);
@@ -954,6 +981,166 @@
   max-height: 12rem;
 }
 
+/* 확인할 알림 한 줄: [안 읽음 점][탭][제목…][날짜]. 제목만 말줄임, 탭·날짜는 줄지 않음 */
+.notice_row .source_chip {
+  flex: none;
+  white-space: nowrap;
+}
+
+.notice_title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color_text);
+  font-size: .8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice_row .row_time {
+  flex: none;
+}
+
+/* 카드는 한 줄 요약만 (버튼 없음). 가로 스크롤이 생기지 않게 */
+.notices_card .scroll_list {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
+}
+
+/*
+ * 전체 보기 한 줄: 모든 줄이 같은 칸 너비를 쓰도록 격자로 맞춘다.
+ * [안 읽음 점][탭(고정 너비)][요약 · 제목 / 설명][날짜(고정)][확인·되돌리기(고정)]
+ */
+.notice_dialog_item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .25rem;
+  border-bottom: 1px solid var(--color_border);
+}
+
+.notice_dialog_item:last-child {
+  border-bottom: 0;
+}
+
+.notice_dialog_item[data-done] {
+  opacity: .6;
+}
+
+.notice_dialog_row {
+  display: grid;
+  grid-template-columns: .4rem 4.75rem minmax(0, 1fr) 2.75rem;
+  align-items: center;
+  column-gap: .625rem;
+  min-height: 2.75rem;
+  padding: .25rem .375rem;
+  border-radius: var(--radius_control);
+  color: inherit;
+  text-decoration: none;
+}
+
+/* 안 읽은 알림이 하나도 없으면 점 칸을 빼서 탭을 왼쪽에 붙인다 */
+.notice_dialog_row[data-no_dot] {
+  grid-template-columns: 4.75rem minmax(0, 1fr) 2.75rem;
+}
+
+a.notice_dialog_row:hover {
+  background: var(--color_primary_tint);
+}
+
+.notice_dialog_row .source_chip {
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.notice_dialog_row .row_time {
+  text-align: right;
+}
+
+.notice_detail_text {
+  display: grid;
+  min-width: 0;
+  gap: .125rem;
+}
+
+.notice_kind {
+  color: var(--color_primary);
+  font-size: .6875rem;
+  font-weight: 700;
+}
+
+.notice_detail_text .notice_title {
+  white-space: normal;
+}
+
+.notice_message {
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+
+.notice_message[data-empty] {
+  font-style: italic;
+  opacity: .7;
+}
+
+/* 버튼 칸: [확인][지우기] 두 칸 고정 (읽은 줄은 [확인] 자리를 비워 [지우기] 위치를 맞춤), 지운 알림은 [되돌리기][완전 삭제] */
+.notice_actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .25rem;
+}
+
+.notice_dialog_item .button_small.notice_action {
+  justify-content: center;
+  width: 100%;
+  min-height: 1.625rem;
+  padding: 0;
+  font-size: .75rem;
+}
+
+.notice_dialog_item .button_small.notice_action[data-danger] {
+  color: #b42318;
+  font-weight: 500;
+}
+
+.notice_dialog_item .button_small.notice_action[data-muted] {
+  color: var(--color_muted);
+  font-weight: 500;
+}
+
+.notice_dialog_list {
+  display: grid;
+  max-height: 22rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 확인한 알림 (HOME에서만 숨김) — 펼쳐서 하나씩 또는 모두 되돌린다 */
+.notice_done_section {
+  display: grid;
+  gap: var(--space_2);
+  margin-top: var(--space_3);
+  padding-top: var(--space_3);
+  border-top: 1px dashed var(--color_border);
+}
+
+.notice_done_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_2);
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.notice_done_list {
+  max-height: 12rem;
+}
+
 .d_badge {
   flex: none;
   width: 3.5rem;
@@ -1031,13 +1218,63 @@
   padding: .375rem .25rem;
 }
 
+/* 이어서 할 작업: 카드 안 목록에 3줄이 다 보이게 줄을 낮춘다 (글씨·칩·버튼·위아래 여백을 줄임) */
+.work_row {
+  padding: .1875rem .25rem;
+}
+
+.work_row .list_title {
+  font-size: .8125rem;
+}
+
+.work_row .status_chip {
+  width: 3.75rem;
+  padding: .0625rem 0;
+  font-size: .6875rem;
+}
+
+.work_row .row_time {
+  font-size: .75rem;
+}
+
+.work_card .work_row .button_small {
+  min-height: 1.375rem;
+  padding: 0 .625rem;
+  font-size: .75rem;
+}
+
+/* 이어서 할 작업 전체 보기: 8줄(줄 28px + 사이 2px)이 넘으면 목록 안에서 스크롤 */
+.work_dialog_list {
+  display: grid;
+  gap: 2px;
+  max-height: 15rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 이어서 할 작업: 제목 오른쪽에 나라 (한 줄) */
+.work_title_line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space_2);
+  min-width: 0;
+}
+
+.work_country {
+  flex: none;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  white-space: nowrap;
+}
+
 .status_chip {
   flex: none;
   width: 4.25rem;
   padding: .125rem 0;
   border-radius: .375rem;
-  background: var(--color_info_tint);
-  color: var(--color_info);
+  /* 캘린더 일정 막대와 같은 초록 (담당자 요청) */
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
   font-size: .6875rem;
   font-weight: 700;
   text-align: center;
@@ -1826,6 +2063,308 @@ textarea.input {
   }
 }
 
+/* 일정 유형 선택 칸의 [유형 편집] 창: 유형마다 ✕, 새 유형 추가, 뺀 유형 되돌리기 (popover, 위치는 스크립트가 정함) */
+.type_panel {
+  position: fixed;
+  inset: auto;
+  width: 16.25rem;
+  max-height: 21.25rem;
+  margin: 0;
+  padding: .625rem;
+  overflow: auto;
+  border: 1px solid var(--color_border);
+  border-radius: .625rem;
+  background: var(--color_surface);
+  box-shadow: 0 .375rem 1.25rem rgb(15 23 42 / 12%);
+  color: var(--color_text);
+}
+
+.type_panel:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+}
+
+.type_panel_title {
+  margin: 0 0 .125rem;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.type_rows {
+  display: grid;
+  gap: .125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.type_row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 1.875rem;
+  padding: 0 .25rem 0 .5rem;
+  border-radius: .375rem;
+  font-size: .8125rem;
+}
+
+.type_row:hover {
+  background: #f7f9fc;
+}
+
+.type_remove {
+  display: inline-grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.type_remove:hover, .type_remove:focus-visible {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.type_fixed {
+  padding: 0 .375rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.type_add {
+  display: flex;
+  gap: .375rem;
+  padding-top: .375rem;
+  border-top: 1px solid var(--color_border);
+}
+
+.type_input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.875rem;
+  padding: 0 .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: .5rem;
+  color: var(--color_text);
+  font-size: .8125rem;
+}
+
+.type_input:focus {
+  border-color: var(--color_primary);
+  outline: 2px solid var(--color_primary_tint);
+}
+
+.type_add_button {
+  flex: none;
+  height: 1.875rem;
+  padding: 0 .75rem;
+  border: 0;
+  border-radius: .5rem;
+  background: var(--color_primary);
+  color: var(--color_surface);
+  font-size: .8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.type_hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+/* 뺀 유형 한 개: [↺ 이름][×] 를 한 알약으로 묶는다 */
+.type_chip_group {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+}
+
+.type_restore {
+  padding: .0625rem .375rem .0625rem .5rem;
+  border: 0;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .6875rem;
+  cursor: pointer;
+}
+
+.type_delete {
+  display: inline-grid;
+  width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--color_border);
+  background: transparent;
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.type_delete:hover, .type_delete:focus-visible {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.type_restore:hover, .type_restore:focus-visible {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+/* 일정 유형·관련 업무·국가 목록 편집 창: 등록 창의 입력 칸과 같은 글자·둥근 모서리·초록 강조로 맞춘다 (폭은 선택 칸과 같게) */
+.type_panel {
+  padding: .3125rem;
+  border-color: var(--color_border);
+  border-radius: .5rem;
+  box-shadow: 0 .5rem 1.5rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 6%);
+}
+
+.type_panel:popover-open {
+  gap: .25rem;
+}
+
+.type_panel_title {
+  margin: 0;
+  padding: .25rem .5rem .125rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 600;
+}
+
+.type_rows {
+  gap: .0625rem;
+}
+
+.type_row {
+  min-height: 1.75rem;
+  padding: 0 .1875rem 0 .5rem;
+  border-radius: .375rem;
+  font-size: .8125rem;
+}
+
+.type_row:hover {
+  background: #f4f7fb;
+}
+
+/* 지금 고른 항목: 초록 글자와 연한 초록 배경 */
+.type_row[data-current] {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-weight: 600;
+}
+
+.type_remove {
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: .3125rem;
+  color: #8a99ad;
+  font-size: .6875rem;
+}
+
+.type_fixed {
+  margin-right: .25rem;
+  padding: 0 .375rem;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: var(--color_muted);
+  font-size: .625rem;
+  font-weight: 600;
+}
+
+.type_row[data-current] .type_fixed {
+  background: var(--color_surface);
+  color: var(--color_primary);
+}
+
+.type_add {
+  gap: .25rem;
+  margin: 0 -.3125rem;
+  padding: .3125rem .3125rem 0;
+}
+
+.type_input {
+  height: 1.75rem;
+  padding: 0 .5rem;
+  border-radius: .375rem;
+  font-size: .75rem;
+}
+
+.type_input::placeholder {
+  color: #9aa8b9;
+}
+
+.type_input:focus {
+  outline: 2px solid var(--color_primary_tint);
+  outline-offset: 0;
+}
+
+.type_add_button {
+  height: 1.75rem;
+  padding: 0 .625rem;
+  border-radius: .375rem;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.type_add_button:hover, .type_add_button:focus-visible {
+  background: color-mix(in srgb, var(--color_primary) 88%, black);
+}
+
+/* 뺀 항목: 연한 회색 알약 [↺ 이름 | ×] */
+.type_hidden {
+  gap: .25rem;
+  padding: 0 .0625rem .125rem;
+}
+
+.type_chip_group {
+  border-color: var(--color_border);
+  background: #f7f9fc;
+}
+
+.type_restore {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  height: 1.375rem;
+  padding: 0 .375rem 0 .5rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.type_delete {
+  width: 1.375rem;
+  height: 1.375rem;
+  font-size: .6875rem;
+}
+
+.country_edit_add {
+  align-self: stretch;
+  margin-top: 0;
+  padding: .3125rem .5rem;
+  border-top: 1px solid var(--color_border);
+  border-radius: 0 0 .375rem .375rem;
+  text-align: left;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
 /* 국가 선택 칸의 [+ 국가 추가] 창: 검색 + 전 세계 국가 목록 (popover, 위치는 스크립트가 정함) */
 .country_panel {
   position: fixed;
@@ -1918,6 +2457,33 @@ textarea.input {
   color: var(--color_muted);
   font-size: .6875rem;
   line-height: 1.4;
+}
+
+/* 국가 목록 편집 창: 내용 높이만큼 (일정 유형 편집 창과 같은 줄 모양) */
+.country_panel.country_panel_edit {
+  height: auto;
+  max-height: 21.25rem;
+  padding: .3125rem;
+  overflow-y: auto;
+  border-radius: .5rem;
+  box-shadow: 0 .5rem 1.5rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 6%);
+}
+
+.country_edit_add {
+  align-self: flex-start;
+  margin-top: .125rem;
+  padding: .25rem .5rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_primary);
+  font-size: .8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.country_edit_add:hover, .country_edit_add:focus-visible {
+  background: var(--color_primary_tint);
 }
 
 /* 국가 추가 창: 작고 가벼운 목록 (글자 작게, 줄 간격 촘촘, 코드는 옅게) */
@@ -2066,7 +2632,7 @@ textarea.input {
     padding: .25rem .375rem;
   }
 
-  .upcoming_card .list_title, .notices_card .list_title {
+  .upcoming_card .list_title, .notices_card .list_title, .notices_card .notice_title {
     font-size: .75rem;
     line-height: 1.35;
   }
