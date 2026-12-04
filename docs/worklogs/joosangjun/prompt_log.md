@@ -483,3 +483,11 @@
   - `editable_list_select.tsx`: 편집 창을 `EditableListEditor`로 떼어 내고 `open_list_editor`·`visible_items`를 내보냄(일정 유형·관련 업무 선택 칸은 그대로 이것을 씀).
   - `event_type_select.tsx`: 관련 업무 목록 설정을 `useNoteCategoryList`로 묶어 선택 칸과 필터가 같이 씀.
   - `note_scope_filter.tsx`: 왼쪽 열 맨 아래 [✎ 목록 편집] → 같은 관련 업무 편집 창. `home.module.css` scope_edit 추가. `feature_spec.md` 갱신.
+
+## 2026-12-04 / HOME 메모 필터 창 크기 줄이기
+- **요청**: 관련 업무 필터의 펼친 창이 차지하는 공간을 최대한 줄여 달라고 함.
+- **변경**: `note_scope_filter.tsx` — 'HOME 메모 전체' 줄을 없애고 열 제목을 누르면 그 열 전체(HOME에서 쓴 메모 → HOME 메모 전체, 각 탭에서 쓴 메모 → 탭 메모 전체, 값 'tabs' 추가). 창 폭 360px 고정 → 내용에 맞춤. `home.module.css` — 줄 여백·간격·모서리를 줄임. `feature_spec.md` 갱신.
+
+## 2026-12-04 / HOME 메모 필터 열 제목 줄이기
+- **요청**: 'HOME에서 쓴 메모'·'각 탭에서 쓴 메모'를 더 보기 좋고 간단하게.
+- **변경**: `note_scope_filter.tsx` 열 제목을 'HOME 메모'·'탭 메모'로(마우스를 올리면 'HOME에서 쓴 메모 전체 보기' 등 설명). `feature_spec.md` 갱신.
