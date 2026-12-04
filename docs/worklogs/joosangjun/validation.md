@@ -438,3 +438,11 @@
 - 이전 시험(2~4차 PR 시험, 부정 범위 시험, 문서 단위 시험 포함) 결과 직전과 같음. 무작위 성적서 시험 새 씨앗(fuzz2 3141, fuzz 2718) 포함 오탐 0·놓침 0. tsc·eslint 통과.
 - 화면 확인(시험용 Edge 새 탭, 가짜 AI 응답 1회, 실제 AI 호출 없음): PM 두 문장 원본 + 한국어 바른 번역('확인된 살모넬라 집락은 검출되지 않았다', '이 방법은 살모넬라 검출에 사용된다') → '원본 파일과 모두 일치'. '집락이 검출됐다', '이 방법으로 살모넬라가 검출됐다'로 바꿈 → '원본 파일과 다른 값 2', 두 칸 모두 '원문과 다름'.
 - 미검증: 실제 OpenAI 번역 결과. 낱말 규칙이라 시험하지 않은 새 문장 꼴(detecting·to detect 같은 동사 용도, 중국어·일본어 용도 문장의 다른 표현)은 틀릴 수 있음.
+
+## 2026-12-04 / CoA PR #22 6차 리뷰 반영 (제 동사를 가진 No 절, 동사의 목적어인 detection of)
+- 고치기 전 코드로 PM 두 문장 재현: ① 리스테리아 '불검출' 번역이 일치, '검출' 번역에 '검출 → 불검출'. ② '살모넬라 검출을 확인했다'에 '검출 → (지우기)'.
+- 새 시험 `pr22f_test.ts` 29건 통과(가짜 번역만): PM 두 문장의 바른·틀린 번역, 쉼표 없는 and, 현재형 contain, required, None of … but, free of …, and, 프랑스어 ne contenait / a confirmé la détection de, reported the detection of, Detection of … was confirmed by PCR, did not confirm the detection of·was not confirmed → 직접 확인, 시험명 'Detection of Salmonella spp. | Negative' ↔ '살모넬라 검출 | 음성' 경고 없음, allows the detection of ↔ '검출할 수 있다' 일치·'검출되었다' 경고, not confirmed whether·no indication that → 직접 확인, confirmed that no … → 불검출.
+- 문장 꼴 묶음 `scope_battery_test.ts` 37건(맞음 35, 다른 판정 짝 때문에 바른 번역이 직접 확인 2 — 틀린 번역은 경고), `scope_battery2_test.ts` 25건(맞음 24, 직접 확인 1: 'The detection of Salmonella in lot 3 led to a recall'), 틀림 0. 이 묶음에서 찾아 함께 고친 것: We detected Salmonella in no sample, despite the detection of, given that.
+- 이전 시험(2~5차 PR 시험, 부정 범위·문서 단위 시험 포함) 결과 직전과 같음. 무작위 성적서 시험 새 씨앗(fuzz2 8642·1111, fuzz 9753·2222) 포함 오탐 0·놓침 0. tsc·eslint 통과.
+- 화면 확인(시험용 Edge 새 탭, 가짜 AI 응답 1회, 실제 AI 호출 없음): PM 두 문장 원본 + 한국어 바른 번역('… 한 시료에서 리스테리아가 검출되었다', '실험실에서 살모넬라 검출을 확인했다') → '원본 파일과 모두 일치'. 리스테리아 '불검출되었다', '살모넬라 불검출을 확인했다'로 바꿈 → '원본 파일과 다른 값 2', 두 칸 모두 '원문과 다름'.
+- 미검증: 실제 OpenAI 번역 결과. 낱말 규칙이라 시험하지 않은 새 문장 꼴은 여전히 틀릴 수 있음(시험한 62개 꼴 밖).

@@ -525,3 +525,15 @@
   - 검출의 명사꼴은 following·upon·after·on·due to·because of·owing to (the) detection of일 때만 검출로 읽음.
   - `purpose_re` 추가: 검출의 용도·방법을 말하는 말(검출에 사용·검출하는 데·검출을 위한·검출하기 위해·검출용·検出に用いる·检出方法·để phát hiện·pour la détection·for the detection·detection method)은 판정을 찾기 전에 지움.
   - `feature_spec.md` '부정어 범위' 행 보강.
+
+## 2026-12-04 / CoA PR #22 6차 리뷰 반영 (제 동사를 가진 No 절, 동사의 목적어인 detection of)
+- **요청**: PM 반려. ① 'No samples contained Salmonella, and Listeria was detected in one sample.'에서 리스테리아를 '불검출'로 바꾸면 일치로 나옴. ② 'The laboratory confirmed the detection of Salmonella.'를 '살모넬라 검출을 확인했다'로 옮기면 검출을 빼야 일치로 나옴. 구분이 어려우면 수정값 없이 직접 확인도 충분하다고 함. 담당자가 이런 반려가 다시 나오지 않게 완벽하게 고쳐 달라고 함.
+- **원인**: ① 5차에 넣은 '-ed 뒤에 이름이 오면 꾸밈말' 규칙이 contained Salmonella(동사 + 목적어)까지 꾸밈말로 봐서 No가 리스테리아까지 닿음. ② 5차에 'the detection of'를 일이 일어난 뒤(following 등)에서만 검출로 읽게 줄여, confirmed the detection of는 판정이 없는 것으로 읽음.
+- **변경** (`coa_document.ts`):
+  - `finite_verb_re`: -ed 낱말은 부정어·관사 바로 뒤이고 뒤에 이름이 올 때만 꾸밈말(No confirmed Salmonella), 이름 뒤에 오면 동사(samples contained). contain·show·exceed·gave·meet·yield·indicate·reveal·remain·appear·occur, 프랑스어 -ait·-aient도 동사로 봄.
+  - 검출의 명사꼴을 따로 읽는 단계 추가(`noun_detection_re`): following·upon·after·due to·despite (the) detection of, confirmed·reported·revealed·showed·verified … the detection of, 'Detection of … was confirmed' → 검출. 여기에 부정이 걸리면·그 밖의 'the detection of'는 직접 확인(unsure). allows·enables·for (the) detection of는 판정 아님. 관사 없는 칸·줄 첫머리(시험명)는 번역의 '검출' 하나와 짝지어 빼는 optional 표시(경고 없음).
+  - 판정 뒤의 부정(detected in none of the samples, detected Salmonella in no sample) → 불검출.
+  - 부정과 판정 사이에 that·whether가 있으면(not confirmed whether, no indication that) 직접 확인. given that·now that·provided that·so that은 이유·조건 접속사로 절을 끊음.
+  - `purpose_re`에 한국어 능력 표현(검출할 수 있다·검출 가능) 추가.
+  - `feature_spec.md` '부정어 범위' 행 보강.
+- 같은 꼴 반려를 줄이려고 PM이 시도할 만한 문장 62개(2묶음)를 미리 만들어 시험하고 틀린 것을 함께 고침.

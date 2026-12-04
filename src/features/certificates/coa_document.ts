@@ -161,15 +161,15 @@ const qualitative: { value: string; re: RegExp }[] = [
   { value: "음성", re: /음성|阴性|陰性|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh|เป็นลบ/giu },
   { value: "양성", re: /양성|阳性|陽性|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh|เป็นบวก/giu },
   { value: "불검출", re: /(?<!\p{L})absent(?:e|s|es)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})|(?<!\p{L})(?:ausente|assente)s?(?!\p{L})|(?<!\p{L})ausencia(?!\p{L})/giu },
-  { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<=(?<!\p{L})(?:upon|following|after|on|due\s+to|because\s+of|owing\s+to)\s+(?:the\s+)?)detection(?=\s+of(?!\p{L}))|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
+  { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
   { value: "적합", re: /적합|합격|合格|符合|適合|适合|(?<!\p{L})conform(?:e|es|s|ed|ing)?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt|ph[ùu] h[ợo]p|(?<!\p{L})(?:konform|cumple|memenuhi\s+syarat|lulus)(?!\p{L})|ผ่าน/giu },
 ];
-// 검출의 명사꼴은 일이 일어난 뒤를 말할 때만 (following·upon·after·due to (the) detection of Salmonella → 검출).
-// 시험명 'Detection of Salmonella'와 용도 'used for the detection of'는 판정이 아니다
 // 판정 낱말이 들어 있지만 판정이 아닌 말 (적합성·적합 여부·적합하게, 검출 여부·검출 방법): 판정 낱말을 찾기 전에 지운다
 const not_judgment_re = /부적합\s?여부|적합\s?(?:성|도|여부)|적합하게|적합하도록|검출\s?(?:여부|방법)|검출법/gu;
-// 검출의 용도·방법을 말하는 말 (이 방법은 살모넬라 검출에 사용된다, 검출하는 데, 검출을 위한, 検出に用いる, để phát hiện, pour la détection de)
-const purpose_re = /검출\s?(?:에\s?(?:사용|쓰|이용|적용)|을\s?위|하기\s?위|하는\s?데|하는\s?(?:방법|시험|목적)|용(?![\p{Script=Hangul}])|\s?목적)|検出(?:に(?:用い|使用|使)|するため|用|方法|法)|检出(?:方法|用)|(?<!\p{L})(?:để|dùng\s+để)\s+ph[áa]t\s+hi[ệe]n|ph[ưu][ơo]ng\s+ph[áa]p\s+ph[áa]t\s+hi[ệe]n|(?<!\p{L})pour\s+(?:la\s+)?d[ée]tection|m[ée]thode\s+de\s+d[ée]tection|(?<!\p{L})for\s+(?:the\s+)?detection(?!\p{L})|(?<!\p{L})detection\s+methods?(?!\p{L})/giu;
+// 검출의 용도·방법·능력을 말하는 말 (검출할 수 있다·검출 가능, 이 방법은 살모넬라 검출에 사용된다, 검출하는 데, 검출을 위한, 検出に用いる, để phát hiện, pour la détection de)
+// 검출의 명사꼴 (뜻은 read_tokens에서 앞뒤 말로 정한다)
+const noun_detection_re = /(?<!\p{L})(detection|d[ée]tection)(?=\s+(?:of|de|d['’])(?!\p{L}))/giu;
+const purpose_re = /검출\s?(?:할\s?수\s?있|(?:이|이\s)?\s?가능|에\s?(?:사용|쓰|이용|적용)|을\s?위|하기\s?위|하는\s?데|하는\s?(?:방법|시험|목적)|용(?![\p{Script=Hangul}])|\s?목적)|検出(?:に(?:用い|使用|使)|するため|用|方法|法)|检出(?:方法|用)|(?<!\p{L})(?:để|dùng\s+để)\s+ph[áa]t\s+hi[ệe]n|ph[ưu][ơo]ng\s+ph[áa]p\s+ph[áa]t\s+hi[ệe]n|(?<!\p{L})pour\s+(?:la\s+)?d[ée]tection|m[ée]thode\s+de\s+d[ée]tection|(?<!\p{L})for\s+(?:the\s+)?detection(?!\p{L})|(?<!\p{L})detection\s+methods?(?!\p{L})/giu;
 // 긴 문장에서는 판정이 아닌 뜻으로 흔히 쓰는 낱말 (the present report, pass through, in the absence of)
 const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pass(?:ed)?|pos|neg)$/iu;
 
@@ -183,7 +183,7 @@ const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pas
 // 이유·조건·시간을 잇는 말: 앞 절의 부정(No·not)은 이 뒤의 절까지 닿지 않는다
 // (No further testing was performed because Salmonella was detected → 검출. 이유 절의 내용은 앞 절이 부정이어도 참이다)
 // as는 뒤에 주어와 동사가 올 때만 (as well as·such as는 목록)
-const subordinate_source = String.raw`(?<!\p{L})(?:because|since|therefore|thus|hence|consequently|after|once|when|whenever|if|unless|until|(?<!(?:well|such)\s)as(?!\s+well)(?=\s+(?:[\p{L}.-]+\s+){0,4}(?:was|were|is|are|has|had|have|could|did|may)(?!\p{L}))|parce\s+que|puisque|car|lorsque|quand|donc|b[ởo]i\s+v[ìi]|v[ìi]|n[êe]n|khi|n[ếe]u|weil|wenn|porque|perch[ée]|poich[ée]|karena|kerana|sebab)(?!\p{L})`;
+const subordinate_source = String.raw`(?<!\p{L})(?:because|since|given\s+that|now\s+that|provided\s+that|so\s+that|seeing\s+that|therefore|thus|hence|consequently|after|once|when|whenever|if|unless|until|(?<!(?:well|such)\s)as(?!\s+well)(?=\s+(?:[\p{L}.-]+\s+){0,4}(?:was|were|is|are|has|had|have|could|did|may)(?!\p{L}))|parce\s+que|puisque|car|lorsque|quand|donc|b[ởo]i\s+v[ìi]|v[ìi]|n[êe]n|khi|n[ếe]u|weil|wenn|porque|perch[ée]|poich[ée]|karena|kerana|sebab)(?!\p{L})`;
 const subordinate_re = new RegExp(subordinate_source, "iu");
 const clause_cut_re = new RegExp(String.raw`[;:!?\n\t|]|(?<!\p{L})(?:but|however|whereas|although|though|while|yet|except|mais|cependant|tandis|sauf|nh[ưu]ng)(?!\p{L})|${subordinate_source}`, "giu");
 // 문장 끝(마침표 뒤 대문자)은 대소문자를 가려야 하므로 따로 찾는다 (i 플래그에서는 \p{Lu}가 소문자에도 맞아 'spp. was'를 문장 끝으로 봄)
@@ -202,8 +202,9 @@ const korean_negated_after = {
 // 부정어와 판정 낱말 사이를 나누는 곳 (쉼표·and·or 등)과, 나뉜 조각에 따로 있는 동사(was observed, a été observée)
 const clause_join_re = /,|(?<!\p{L})(?:and|or|nor|et|ou|ni|và|hoặc|und|oder|dan|atau)(?!\p{L})/giu;
 const and_join_re = /(?<!\p{L})(?:and|et|và|und|dan)(?!\p{L})/iu;
-// -ed 낱말 뒤에 바로 이름이 오면 꾸밈말이다 (No confirmed Salmonella colonies were detected: confirmed는 동사가 아님)
-const finite_verb_re = /(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|grew|grown|ont|est|sont|été|était|étaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|eu|avait|avaient|đã|được|telah)(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})(?!\s+(?!(?:on|in|at|from|with|by|for|to|under|during|after|before|within|and|or|but|nor|the|a|an|this|that|these|those|its|their|was|were|is|are|been|be|has|have|had|could|can|may|might|would|will|should|must|not)(?!\p{L}))\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és)(?!\p{L})/iu;
+// 다른 절의 동사인지 보는 낱말. -ed 낱말은 부정어·관사 바로 뒤에 있고 뒤에 이름이 오면 꾸밈말이다
+// (No confirmed Salmonella colonies were detected: confirmed는 꾸밈말 / No samples contained Salmonella, and …: contained는 동사)
+const finite_verb_re = new RegExp(String.raw`(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|shows|show|grew|grown|contains?|exceeds?|gave|gives?|meets?|met|yields?|indicates?|reveals?|remains?|became|appears?|occurs?|ont|est|sont|été|était|étaient|eu|avait|avaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|đã|được|telah)(?!\p{L})|(?<!\p{L})(?<!(?:^|(?<!\p{L})(?:no|none|any|the|a|an|or|and|nor|all|some|of|other|further|non|not)|[,(])\s*)[a-z]{3,}ed(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})(?!\s+(?!(?:on|in|at|from|with|by|for|to|under|during|after|before|within|and|or|but|nor|the|a|an|this|that|these|those|its|their|was|were|is|are|been|be|has|have|had|could|can|may|might|would|will|should|must|not)(?!\p{L}))\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és|ait|aient)(?!\p{L})`, "iu");
 // 대상이 아니라 자리를 말하는 구절 (on the control plate, in the blank): 목록의 시험명인지 따로 된 절인지 가리기 어렵게 만든다
 const place_phrase_re = /(?<!\p{L})(?:on|in|at|from|within|sur|dans|trên|trong|auf|im|en|di|pada)\s+(?:the|a|an|la|le|les|l['’]|un|une|der|die|dem|el|il|lo)(?!\p{L})/iu;
 /**
@@ -239,7 +240,10 @@ function strip_trailing_aux(text: string) {
  *   새 주어만 있으면 가릴 수 없다 (was not tested and Listeria detected → unsure). 그 밖(not found or detected)은 부정
  */
 function negation_reaches(middle: string, kind: "list" | "verb", lead = ""): boolean | "unsure" {
+  // 부정이 위 절(확인하지 않았다·근거가 없다)에 걸리고 판정은 that·whether 뒤 절에 있으면 검출인지 단정할 수 없다
+  // (It was not confirmed whether Salmonella was detected, There is no indication that Salmonella was detected)
   if (clause_cuts(middle).length) return false;
+  if (/(?<!\p{L})(?:that|whether|que|qu['’]|ob|dass)(?!\p{L})/iu.test(middle)) return "unsure";
   if (kind === "list") {
     const core = strip_trailing_aux(middle);
     if (finite_verb_re.test(core)) return false;
@@ -261,6 +265,8 @@ function negation_reaches(middle: string, kind: "list" | "verb", lead = ""): boo
 function negated(text: string, start: number, end: number, value: "검출" | "적합"): boolean | "unsure" {
   const word = text.slice(start, end);
   if (/\p{Script=Hangul}/u.test(word)) return korean_negated_after[value].test(text.slice(end, end + 16));
+  // 판정 뒤의 부정 (Salmonella was detected in none of the samples, We detected Salmonella in no sample)
+  if (/^\s+(?:[\p{L}.-]+\s+){0,3}(?:in|on|at|from)\s+(?:none|no)(?!\p{L})/iu.test(text.slice(end, end + 50))) return true;
   const before = text.slice(Math.max(0, start - 100), start);
   let cut = 0;
   let cut_at = -1;
@@ -333,7 +339,8 @@ const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) &&
 
 /** prose: 긴 문장 속 판정·비교 낱말 (번역에서 표현이 바뀌기 쉬워, 판정이 뒤바뀐 경우만 경고한다 — settle_prose) */
 // unsure: 부정어가 이 판정 낱말까지 닿는지 가릴 수 없음 (No growth on the control plate and Salmonella was detected) → 값으로 대조하지 않고 직접 확인
-type Token = { kind: TokenKind; value: string; index: number; end?: number; prose?: boolean; unsure?: true };
+// optional: 시험명 'Detection of Salmonella'처럼 판정은 아니지만 번역에 '검출'이 나와도 되는 말 → 맞은편 같은 자리의 '검출' 하나를 함께 뺀다
+type Token = { kind: TokenKind; value: string; index: number; end?: number; prose?: boolean; unsure?: true; optional?: true };
 
 /**
  * 판정을 세지 않을 긴 문장 구간 [시작, 끝). 줄·표 칸(탭, " | ")·'항목: 값'으로 나눈 조각 중
@@ -403,6 +410,39 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
   // 판정 낱말을 지우기 전 글 (판정을 지워서 'Négatif / 25 g' 칸이 '/ 25 g'만 남은 것을 단위 칸으로 잘못 보지 않게)
   const before_judgment = masked;
   const in_prose = (index: number) => long_parts.some(([start, end]) => index >= start && index < end);
+  // 검출의 명사꼴 (detection of, la détection de). 용도(for the detection of)는 purpose_re로 이미 지웠다. 뜻은 앞뒤 말로 정한다:
+  // - 일이 일어난 뒤를 말하면 검출: following·upon·after·on·due to (the) detection of / confirmed·reported·revealed the detection of /
+  //   Detection of Salmonella was confirmed. 부정이 걸리면(did not confirm the detection of, … was not confirmed) 단정할 수 없어 직접 확인
+  // - 능력·가능을 말하면(allows·enables·permits the detection of) 판정이 아님
+  // - 관사 없이 칸·문장 첫머리(시험명 'Detection of Salmonella spp.')는 판정이 아님
+  // - 그 밖의 'the detection of'는 단정할 수 없어 직접 확인
+  for (const m of masked.matchAll(noun_detection_re)) {
+    const at = m.index;
+    const word_end = at + m[1].length + (m[0].length - m[0].trimStart().length);
+    const start = at + (m[0].length - m[0].trimStart().length);
+    const pre = masked.slice(Math.max(0, start - 60), start);
+    const post = masked.slice(start, start + 90);
+    let state: "detected" | "unsure" | "skip" = "skip";
+    let negative_hint = false;
+    if (/(?<!\p{L})(?:upon|following|after|on|due\s+to|because\s+of|owing\s+to|despite|in\s+spite\s+of|suite\s+à|après|lors\s+de|malgré)\s+(?:the\s+|la\s+|l['’]\s*)?$/iu.test(pre)) state = "detected";
+    else if (/(?<!\p{L})(?:confirm(?:s|ed)?|report(?:s|ed)?|reveal(?:s|ed)?|show(?:s|ed|n)?|indicat(?:es|ed)|demonstrat(?:es|ed)|verif(?:y|ies|ied)|record(?:s|ed)?|not(?:es|ed)|observ(?:es|ed)|identif(?:y|ies|ied)|confirmé|rapporté|signalé|observé|constaté|révélé|montré)\s+(?:the\s+|la\s+|l['’]\s*)?$/iu.test(pre)) {
+      state = "detected";
+      negative_hint = /(?<!\p{L})(?:not|never|n['’]|pas|non)(?!\p{L})/iu.test(pre.split(/[.;:,]/u).pop() ?? "");
+    } else if (/^\S+\s+(?:of|de)\s+[^.;:\n\t]{1,40}?\s+(?:was|were|has\s+been|had\s+been|a\s+été|ont\s+été)\s+(?:not\s+|pas\s+)?(?:confirm|report|verif|observ|record|not|identif|confirmé|rapporté|observé|constaté)/iu.test(post)) {
+      state = "detected";
+      negative_hint = /^\S+\s+(?:of|de)\s+[^.;:\n\t]{1,40}?\s+(?:was|were|has\s+been|had\s+been|a\s+été|ont\s+été)\s+(?:not|pas)(?!\p{L})/iu.test(post) || /n['’]\s*(?:a|ont)\s+pas/iu.test(post);
+    } else if (/(?<!\p{L})(?:allows?|enables?|permits?|provides?|improves?|facilitates?|for|in|of|permet|permettent|pour)\s+(?:the\s+|la\s+|l['’]\s*)?$/iu.test(pre)) state = "skip";
+    else if (/(?<!\p{L})(?:the|la|l['’])\s*$/iu.test(pre)) state = "unsure";
+    if (state === "skip") {
+      // 시험명(관사 없이 칸·줄 첫머리): 판정은 아니지만 번역 '살모넬라 검출'의 '검출'과 짝지을 수 있게 남긴다
+      if (/(?:^|[\n\t|])\s*$/u.test(pre)) out.push({ kind: "result", value: "검출", index: start, end: word_end, optional: true });
+      continue;
+    }
+    const neg = negated(masked, start, word_end, "검출");
+    const unsure = state === "unsure" || negative_hint || neg !== false;
+    out.push({ kind: "result", value: "검출", index: start, end: word_end, ...(in_prose(start) ? { prose: true } : {}), ...(unsure ? { unsure: true as const } : {}) });
+    masked = masked.slice(0, start) + " ".repeat(word_end - start) + masked.slice(word_end);
+  }
   for (const item of qualitative) {
     const kind: TokenKind = item.value === "검출한계" ? "detection" : "result";
     const re = new RegExp(item.re.source, item.re.flags);
@@ -716,6 +756,16 @@ function set_aside_unsure(source: Token[], target: Token[], same_place?: (source
     const match = free.find((one) => one.value === token.value) ?? free.find((one) => detection_values.has(one.value));
     if (match) dropped.add(match);
   };
+  // 시험명 속 '검출'(optional): 맞은편 같은 자리에 '검출'이 있으면 함께 빼고, 없어도 경고하지 않는다
+  for (const [list, other, side] of [[source, target, "source"], [target, source, "target"]] as const) {
+    for (const token of list) {
+      if (!token.optional || dropped.has(token)) continue;
+      dropped.add(token);
+      const near = (one: Token) => !same_place || (side === "source" ? same_place(token, one) : same_place(one, token));
+      const match = other.find((one) => !dropped.has(one) && one.kind === "result" && one.value === "검출" && !one.optional && near(one));
+      if (match) dropped.add(match);
+    }
+  }
   for (const token of source) if (token.unsure && !dropped.has(token)) pair(token, target, "source");
   for (const token of target) if (token.unsure && !dropped.has(token)) pair(token, source, "target");
   return { source: source.filter((token) => !dropped.has(token)), target: target.filter((token) => !dropped.has(token)), unsure };
