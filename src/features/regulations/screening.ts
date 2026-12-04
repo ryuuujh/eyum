@@ -12,8 +12,11 @@ export type Texts = Partial<Record<string, string>>;
 export type Applicability = "필수" | "판정 대기" | "해당 없음";
 export type FollowUp = { owner: string; action: string };
 
+// 구성품 ID(components[].id, fields[].component_id)는 제품 관리 PR #23의 계약이다. ID가 있으면 구성품 칸을 ID로 찾고,
+// 질문 ID(animal_<ID> …)와 규제 검토 초안의 답(review_draft.ts)을 그 ID에 연결한다. ID가 없는 예전 응답은 이름·순서로 찾는다.
+// ingredients(원재료 트리)는 검토 초안이 저장 당시와 원재료가 바뀌었는지 비교하는 데만 쓴다(해시로만 저장).
 type ProductInput = Pick<SharedProduct, "code" | "name_ko" | "fields"> & {
-  components: Pick<SharedProduct["components"][number], "id" | "name" | "amount" | "unit" | "quantity">[];
+  components: (Pick<SharedProduct["components"][number], "id" | "name" | "amount" | "unit" | "quantity"> & { ingredients?: unknown })[];
 };
 
 export function field_note(field?: SharedField) {
@@ -93,6 +96,8 @@ export function read_product(product: ProductInput) {
     return {
       id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients: component_field("ingredients"),
+      // 원재료 구성(제품 관리 원재료 트리). 검토 초안이 구성품의 검토 근거가 바뀌었는지 비교할 때만 쓴다(review_draft.ts, 해시로만 저장).
+      ingredient_tree: part.ingredients ?? null,
       steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
   });

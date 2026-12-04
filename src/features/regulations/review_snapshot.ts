@@ -1,0 +1,142 @@
+// ③ 체크리스트를 화면에 그릴 값(스냅샷)으로 만든다. 지금 화면(ChecklistResult)과 저장한 검토 결과(내 검토 이력)가 같은 값을 그린다.
+//   - 저장 결과는 이 값을 그대로 DB에 남긴다(regulation_review_results.snapshot). 나중에 제품명·원료·규칙·답이 바뀌어도 저장한 값은 바뀌지 않는다.
+//   - 규제 검토에 필요한 값만 담는다: 제품명·코드, 수출국, HS 상태, 검토에 쓴 제품 관리 확인값과 답·입력, 체크리스트 행(판정·사유·담당자·
+//     남은 확인 사항·공식/시연 표시·출처와 확인일). 제품 API 응답 전체(영양·라벨·제조사 등)나 기업 원본 자료는 넣지 않는다.
+//   - 필터와 무관하게 모든 행을 담는다(필터는 보는 방법일 뿐).
+import type { Country } from "@/lib/workspace_navigation";
+import type { SharedField } from "@/features/products/share";
+import { build_checklist, classification_sources, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
+import { hs6_state_label } from "./hs6";
+import {
+  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
+  type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
+} from "./screening";
+import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amount_question_id } from "./sfa_meat_fat";
+import { fr_comp_finding } from "./eu_composite";
+
+export const snapshot_version = 1;
+export type SnapshotNeed = { label: string; text: string; target: string };
+export type SnapshotRow = Omit<ChecklistRow, "needs"> & { waiting?: SnapshotNeed[] };
+export type SnapshotFact = { label: string; value: string };
+export type ReviewSnapshot = {
+  v: 1;
+  product: { code: string; name: string };
+  country: { code: Country["code"]; name: string };
+  hs: { stage: HsStage; text: string };
+  // 검토에 사용한 정보(현지 품목코드·동물성 원료·SFA·COMP 요약)와 판단 근거
+  basis: SnapshotFact[];
+  reasons: string[];
+  classification_source: Source;
+  // 남은 확인 사항(담당자·조치)
+  tasks: FollowUp[];
+  // 제품 관리에서 가져온 확인값(검토에 쓴 칸만)과 이번 검토의 답·입력
+  facts: SnapshotFact[];
+  parts: { name: string; amount: string; lines: string[] }[];
+  answers: { label: string; question: string; answer: string; inputs: SnapshotFact[] }[];
+  unanswered: { label: string; question: string }[];
+  groups: { title: string; rows: SnapshotRow[] }[];
+  official_label: string | null;
+  pending_count: number;
+};
+
+const answer_labels: Record<string, string> = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
+const steam_reply_labels: Record<string, string> = { yes: "증숙했어요", no: "증숙하지 않았어요", unknown: "제조사에 확인할 예정" };
+const meat_fat_labels: Record<string, string> = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
+
+function recorded(field?: SharedField) {
+  return [field?.value, field_note(field)].filter(Boolean).join(" · ");
+}
+
+export function hs_text(product: ReviewProduct) {
+  return product.hs6 ?? (product.hs.kind === "registered" ? `${product.hs.value} · ${hs6_state_label(product.hs)}` : hs6_state_label(product.hs));
+}
+
+// 같은 이름 구성품의 번호 붙은 이름(제품 화면 순서, #23 label에서 양 표기를 뺀 것). 이름이 하나뿐이면 이름 그대로.
+export const numbered_name = (part: ReviewProduct["parts"][number]) => part.label === part.name ? part.name : part.label.replace(/ \(.*\)$/, "");
+
+// 저장·표시할 체크리스트 값. title_of: 질문 제목(싱가포르 SFA 질문은 AI 문구일 수 있다. 화면에 보인 제목을 그대로 남긴다).
+export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,
+  title_of: (question: Question) => string = (question) => question.title): ReviewSnapshot {
+  const groups = build_checklist(country, product, answers, texts);
+  const rows = groups.flatMap((group) => group.rows);
+  const code = classification(product, steam_answer(product, answers), country.code);
+  const animal = animal_finding(product, answers);
+  const tasks = rows.flatMap((row) => row.follow_ups ?? []);
+  if (code.follow_up) tasks.unshift(code.follow_up);
+  const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
+  const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
+  const official_row = rows.find((row) => row.official);
+  const questions = review_questions(product, country.code, answers);
+  const waiting = questions.filter((question) => !answers[question.id]);
+
+  const basis: SnapshotFact[] = [
+    { label: "검토 제품", value: product.name },
+    { label: "HS 6자리", value: hs_text(product) },
+    { label: "현지 품목코드", value: code.title },
+    { label: "동물성 원료 관련 서류", value: animal.status },
+  ];
+  if (sfa) basis.push({ label: "SFA 육류·동물성 유지 평가", value: `${sfa.status} · ${sfa.title}` });
+  if (comp) basis.push({ label: "EU 복합식품 COMP", value: `${comp.status} · ${comp.title}` });
+
+  const parts = product.parts.map((part) => {
+    const reply = answers[part.question_id];
+    const meat_fat = country.code === "sg" ? answers[meat_fat_question_id(part)] : undefined;
+    const lines = [`원재료 · ${recorded(part.ingredients) || "미확인"}`, `동물성 원료 · ${recorded(part.animal_field) || "미확인"}`];
+    // 증숙: 대상 떡마다 그 떡의 질문 ID(대상 1개 steam · 여러 개 구성품별, #23)의 답을 적는다.
+    const steam_reply = answers[steam_question_id(product, part)];
+    if (part.steamed.kind !== "absent" || product.steam_parts.includes(part)) lines.push(`공장 증숙 여부 · ${steam_label(part.steamed)}`);
+    if (steam_question_needed(product, part) && steam_reply) lines.push(`이번 검토 답변(증숙) · ${steam_reply_labels[steam_reply]}`);
+    if (reply) lines.push(`이번 검토 답변 · ${answer_labels[reply]}`);
+    if (meat_fat && (part.animal ?? reply) === "yes") lines.push(`이번 검토 답변(SFA) · ${meat_fat_labels[meat_fat]}`);
+    // 같은 이름 구성품은 제품 화면 순서의 번호를 붙인 이름(label, #23)으로 남겨 이력에서도 구별한다.
+    return { name: numbered_name(part), amount: `${part.amount} ${part.unit} × ${part.quantity}`, lines };
+  });
+
+  const answered = questions.filter((question) => answers[question.id]).map((question) => {
+    const value = answers[question.id]!;
+    const inputs = (question.inputs ?? [])
+      .filter((item) => (!item.when || item.when.includes(value)) && (texts[item.id] ?? "").trim())
+      .map((item) => ({ label: item.label, value: texts[item.id]!.trim() }));
+    return { label: question.label, question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs };
+  });
+
+  const snapshot_rows = (list: ChecklistRow[]): SnapshotRow[] => list.map(({ needs, ...row }) => {
+    const need = row_waiting_questions({ id: row.id, needs }, waiting, questions);
+    return need.length
+      ? { ...row, waiting: need.map(({ question, input, target }) => ({ label: question.label, text: input ? `${input.label} 입력` : title_of(question), target })) }
+      : row;
+  });
+
+  return {
+    v: 1,
+    product: { code: product.code, name: product.name },
+    country: { code: country.code, name: country.name },
+    hs: { stage: hs_stage(product), text: hs_text(product) },
+    basis,
+    reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(comp ? [comp.reason] : [])],
+    classification_source: classification_sources[country.code],
+    tasks,
+    facts: [
+      { label: "HS 6자리", value: product.hs.kind === "registered" ? `${product.hs.value} · ${product.hs.status_label}` : hs6_state_label(product.hs) },
+      { label: "보관 조건", value: recorded(product.storage) || "미확인" },
+      { label: "완제품 제조국", value: recorded(product.made_in) || "미확인" },
+      ...(country.code === "sg" && answers[small_amount_question_id]
+        ? [{ label: "완제품 답변(SFA)", value: questions.find((item) => item.id === small_amount_question_id)?.options.find((option) => option.value === answers[small_amount_question_id])?.label ?? "" }]
+        : []),
+    ],
+    parts,
+    answers: answered,
+    unanswered: waiting.map((question) => ({ label: question.label, question: title_of(question) })),
+    groups: groups.map((group) => ({ title: group.title, rows: snapshot_rows(group.rows) })),
+    official_label: official_row ? official_row.official_label ?? "SFA 공식 규칙" : null,
+    pending_count: rows.filter((row) => row_matches(row, "판정 대기")).length,
+  };
+}
+
+// DB에서 읽은 스냅샷 확인. 화면이 그릴 수 있는 형식이 아니면 null.
+export function parse_snapshot(value: unknown): ReviewSnapshot | null {
+  const item = value as ReviewSnapshot;
+  if (!item || typeof item !== "object" || item.v !== 1 || !item.product || !item.country || !Array.isArray(item.groups)) return null;
+  if (!item.groups.every((group) => group && typeof group.title === "string" && Array.isArray(group.rows))) return null;
+  return item;
+}
