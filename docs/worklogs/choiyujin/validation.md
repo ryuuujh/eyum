@@ -398,3 +398,13 @@
   - 타입 검사·린트 오류 0. 콘솔 오류는 의도된 주소 분리 503뿐
   - 표 최소 폭 840px 재측정: 폭 820·1111px에서 표 840px·머리글 한 줄(39px)·표 안 스크롤, 1280px에서 922px로 스크롤 없음. 세 폭 모두 페이지 전체 넘침 없음
 - 미검증: 실제 PDF 인쇄 결과물(인쇄 창 호출까지만), 실제 제품 관리 데이터(박스 입수·중량 등록된 제품)로 확인
+
+## 2026-12-04 / CI/PL 파일 내려받기 점검·수정
+
+- 수행 방법: 수식이 든 바이어 양식(금액 =C*D, TOTAL =SUM)을 만들어 Node로 scan·fill 재현(수정 전·후). 개발 서버 + Playwright로 화면에서 양식 업로드·내려받기, CI/PL 엑셀 내려받기, PDF 메뉴(인쇄 함수 가로채기), print 매체 흉내. 내려받은 파일은 ExcelJS·압축 해제(workbook.xml calcPr)로 확인. 시험용 제품·부속물품 값은 브라우저 안에서만 API 응답을 바꿔 넣음. `npm run typecheck`, `eslint src/features/export_documents`
+- 관찰한 결과 (수정 전 → 수정 후)
+  1. 수식 양식: 빈 줄 0개·품목 미입력(결과 없는 수식도 "[object Object]") → 빈 줄 3개, 1행 Test Tteokbokki 166g·36·2.5·=C6*D6→90, 2행 Promo Pen F.O.C·10·0, TOTAL =SUM(C)→46·=SUM(E)→90. 파일에 수식 유지, `<calcPr … fullCalcOnLoad="1"/>`
+  2. HS 없는 부속물품: 엑셀 PL E24 "(미확정)" → 빈칸. 미리보기 화면 "(미확정)", print 매체에서 display:none. H24 값 10·서식 `#,##0 "PCS"`. CI 무상 줄 F12 결과 미기록 확인 → CI/PL 엑셀에도 fullCalcOnLoad 추가
+  3. PDF 제목: print() 시점 "2026-Dec-001_CI_PL", print() 반환 뒤에도 유지, afterprint 뒤 "E:YUM | 혜윰 수출 대시보드"
+  - 타입 검사·린트 오류 0
+- 미검증: 파이어폭스·사파리에서 실제 내려받기·PDF 파일 이름, 실제 PDF 결과물, 엑셀 프로그램에서 열었을 때 재계산 화면(설정 값만 확인)

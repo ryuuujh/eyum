@@ -166,11 +166,13 @@ function build_pl(ws: Worksheet, d: DocData) {
   d.pl.forEach((x, i) => {
     put(ws, "A" + r, i + 1, { h: "center", v: "middle" });
     merge(ws, `B${r}:D${r}`, x.desc, { v: "middle" }, "");
-    put(ws, "E" + r, x.hs || "(미확정)", { h: "center", v: "middle" });
+    // HS가 아직 없으면 비워 둔다 (바이어·세관에 가는 서류에 한글 "(미확정)"이 찍히지 않게. 화면 미리보기에만 표시)
+    put(ws, "E" + r, x.hs || "", { h: "center", v: "middle" });
     put(ws, "F" + r, x.pks === "" ? "-" : x.pks, { h: "center", v: "middle" });
     put(ws, "G" + r, x.box === "" ? "-" : x.box, { h: "center", v: "middle", fmt: FMT_INT });
     if (!x.acc) product_rows.push(r);
-    put(ws, "H" + r, x.acc ? x.pack : { formula: `F${r}*G${r}`, result: x.pack }, { h: "center", v: "middle", fmt: FMT_INT });
+    // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
+    put(ws, "H" + r, x.acc ? x.pack : { formula: `F${r}*G${r}`, result: x.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
     put(ws, "I" + r, Number(x.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
     put(ws, "J" + r, Number(x.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
     ([[1, 1], [2, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10]] as const).forEach(([c1, c2]) => box(ws, r, c1, r, c2));
@@ -205,18 +207,35 @@ export async function load_exceljs() {
   return (await import("exceljs")).default;
 }
 
+/** 파일 이름에 쓸 수 없는 글자를 바꾼다 */
+export const safe_name = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
+
+/**
+ * 엑셀 파일 내려받기. 링크를 문서에 붙였다가 떼고, 주소는 넉넉히 뒤에 해제한다
+ * (바로 해제하면 큰 파일·사파리에서 내려받기가 끊길 수 있음)
+ */
+export function save_xlsx(buf: ArrayBuffer | Uint8Array, name: string) {
+  const url = URL.createObjectURL(new Blob([buf as BlobPart], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** {Invoice No.}_CI_PL.xlsx 를 내려받는다 */
 export async function download_cipl_xlsx(d: DocData) {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
+  // 열 때 수식을 다시 계산한다. exceljs는 결과 0(무상 줄 금액 등)을 파일에 적지 않아, 재계산하지 않는 뷰어에서 빈칸으로 보일 수 있음
+  wb.calcProperties = { ...(wb.calcProperties ?? {}), fullCalcOnLoad: true };
   build_ci(wb.addWorksheet("CI"), d);
   build_pl(wb.addWorksheet("PL"), d);
   const buf = await wb.xlsx.writeBuffer();
-  const name = `${(d.inv_no || "HYEYUM").replace(/[\\/:*?"<>|]/g, "_")}_CI_PL.xlsx`;
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const name = `${safe_name(d.inv_no) || "HYEYUM"}_CI_PL.xlsx`;
+  save_xlsx(buf, name);
   return name;
 }

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Modal } from "@/components/ui/modal";
 import type { DocData } from "../calc";
+import { safe_name, save_xlsx } from "../excel_export";
 import { fill_template, fill_values, filled_workbook, placement_key, scan_template, TEMPLATE_KIND_LABEL, type Placement, type Scan, type TemplateKind } from "../template_fill";
 import { sheet_views, type SheetView } from "../template_view";
 import s from "../cipl.module.css";
@@ -104,13 +105,9 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
     if (!scan || pending) return;
     try {
       const out = await fill_template(tpl.buf.slice(0), scan.placements);
-      const base = tpl.file.replace(/\.xlsx$/i, "");
-      const name = `${(d.inv_no || "CIPL").replace(/[\\/:*?"<>|]/g, "_")}_${base}.xlsx`;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      const base = safe_name(tpl.file.replace(/\.xlsx$/i, ""));
+      const name = `${safe_name(d.inv_no) || "CIPL"}_${base}.xlsx`;
+      save_xlsx(out, name);
       onDone(name);
     } catch (e) {
       onMessage("파일 생성에 실패했습니다.", e instanceof Error ? e.message : String(e));

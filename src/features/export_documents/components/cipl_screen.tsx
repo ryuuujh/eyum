@@ -11,7 +11,7 @@ import {
   accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, type DocData,
 } from "../calc";
 import { split_address } from "../address";
-import { download_cipl_xlsx } from "../excel_export";
+import { download_cipl_xlsx, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
 import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
@@ -88,14 +88,14 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   }, [store, stale, unsaved_doc]);
   useEffect(() => {
     if (!print_mode) return;
-    const done = () => { delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); };
+    // PDF 파일 이름 = 문서 제목. 인쇄 창이 바로 돌아오지 않는 브라우저(파이어폭스 등)도 있어 제목은 인쇄가 끝난 뒤(afterprint) 되돌린다
+    const title = document.title;
+    const done = () => { document.title = title; delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); };
     window.addEventListener("afterprint", done, { once: true });
     document.body.dataset.printing = "cipl";
-    const title = document.title;
-    document.title = `${print_data?.inv_no || store?.doc.inv_no || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
+    document.title = `${safe_name(print_data?.inv_no || store?.doc.inv_no || "") || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode}`;
     window.print();
-    document.title = title;
-    return () => window.removeEventListener("afterprint", done);
+    return () => { window.removeEventListener("afterprint", done); document.title = title; };
   }, [print_mode, print_data, store?.doc.inv_no]);
 
   // 수출신고서 탭에서 ?view=CI|PL 로 왔으면 그 미리보기를 연다. 아래 국가 맞춤과 같은 렌더에 겹치면 한 번에 반영한다

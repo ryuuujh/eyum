@@ -73,7 +73,7 @@ export function PlPreview({ d }: { d: DocData }) {
         </tr>
         {d.pl.map((x, i) => (
           <tr key={i} className={k("it", "grid")}>
-            <td className={s.c}>{i + 1}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || "(미확정)"}</td>
+            <td className={s.c}>{i + 1}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
             <td className={s.c}>{x.pks === "" ? "-" : x.pks}</td><td className={s.c}>{x.box === "" ? "-" : x.box}</td>
             <td className={s.c}>{x.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
             <td className={s.c}>{n2(x.nw)}</td><td className={s.c}>{n2(x.gw)}</td>
