@@ -11,7 +11,7 @@ import { BatchFlow } from './batch_flow';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
 import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
-import { import_value_issue, validate_import_selection } from '@/features/products/import_validation';
+import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
 
 const ANSWER_LABEL: Record<string, string> = {
@@ -45,7 +45,7 @@ export function DropZone({ onFiles, children }: { onFiles: (f: File[]) => void; 
 }
 
 export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
-  target: Target; file?: File | null; onPicked: (changes: Change[], source: string) => Promise<void> | void; applyLabel: (n: number) => string; onBack?: () => void;
+  target: Target; file?: File | null; onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; applyLabel: (n: number) => string; onBack?: () => void;
 }) {
   const [text, setText] = useState('');
   const [original, setOriginal] = useState('');
@@ -170,9 +170,10 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   }
 
   const { accepted: [applicable], blocked } = validate_import_selection(target.form, [changes.filter((c) => picked.includes(c.key))]);
+  const exclusions = import_exclusions(changes, blocked);
   return (
     <div>
-      <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 넣을 것만 체크</span></h3>
+      <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
       {changes.length === 0 ? (
         <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값이 없어요.</p>
       ) : (
@@ -207,9 +208,9 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
         <button onClick={() => setChanges(null)} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
         <div className={cx("flex items-center gap-3")}>
-          <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
+          <span className={cx("text-xs text-slate-500")}>선택한 {applicable.length}개 중 새로 채우거나 바뀐 값은 저장 후 확인이 필요해요.</span>
           <button disabled={pending || applicable.length === 0} className={cx(ui.btnPrimary)}
-            onClick={() => start(async () => { await onPicked(applicable, source); })}>{applyLabel(applicable.length)}</button>
+            onClick={() => start(async () => { await onPicked(applicable, source, exclusions); })}>{applyLabel(applicable.length)}</button>
         </div>
       </div>
     </div>
@@ -218,7 +219,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
 
 /** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 파일 · 글 붙여넣기 고르기 → ReadFlow */
 export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
-  target: Target; onPicked: (changes: Change[], source: string) => void; onClose: () => void; onSkip?: () => void;
+  target: Target; onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => void; onClose: () => void; onSkip?: () => void;
 }) {
   const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
   const [files, setFiles] = useState<File[]>([]);
@@ -240,7 +241,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
           <BatchFlow target={target} files={files} onExpanded={setExpanded} onBack={() => { setExpanded(false); setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
         ) : (
           <ReadFlow target={target} file={mode === 'file' ? files[0] ?? null : null} onBack={() => { setMode('start'); setFiles([]); }}
-            applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />
+            applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s, exclusions) => { onPicked(c, s, exclusions); onClose(); }} />
         )
       )}
     </Modal>

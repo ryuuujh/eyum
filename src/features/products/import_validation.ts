@@ -1,8 +1,17 @@
 import { apply_all } from './apply_changes';
 import type { Change } from './change';
 import { export_issues, type ProductForm } from './form';
+import { comparable_change_value } from './holds';
 
 const field_of = (change: Change) => change.key.split(':')[2];
+export type ImportExclusion = { key: string; reason: string };
+
+export function import_exclusions(changes: Change[], blocked: ReadonlyMap<Change, string>) {
+  return changes.flatMap((change) => {
+    const reason = blocked.get(change) ?? import_value_issue(change);
+    return reason ? [{ key: change.key, reason }] : [];
+  });
+}
 const decimal = '[+-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?';
 const dimension = new RegExp(`^${decimal}\\s*[×xX*]\\s*${decimal}\\s*[×xX*]\\s*${decimal}(?:\\s*cm)?$`, 'i');
 const numeric_units: Record<string, string> = {
@@ -33,6 +42,19 @@ export function validate_import_selection(form: ProductForm, groups: Change[][])
   for (const change of groups.flat()) {
     const issue = import_value_issue(change);
     if (issue) blocked.set(change, issue);
+  }
+  const selected_by_key = new Map<string, Change[]>();
+  for (const group of groups) {
+    for (const change of group) {
+      if (blocked.has(change)) continue;
+      const same_field = selected_by_key.get(change.key) ?? [];
+      same_field.push(change);
+      selected_by_key.set(change.key, same_field);
+    }
+  }
+  for (const changes of selected_by_key.values()) {
+    if (new Set(changes.map(comparable_change_value)).size <= 1) continue;
+    for (const change of changes) blocked.set(change, '서로 다른 값이 함께 선택됐어요. 적용할 자료를 하나만 골라 주세요.');
   }
   let accepted = groups.map((group) => group.filter((change) => !blocked.has(change)));
   // 한 값을 제외하면 기존 값으로 돌아가므로 남은 값도 다시 검사한다.

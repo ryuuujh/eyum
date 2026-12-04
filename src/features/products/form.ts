@@ -60,6 +60,7 @@ export type ProductForm = {
   labels: { language: string; pack_level: LabelPackLevel; item_key: LabelItemKey; text: string; source: string }[];   // 기존 라벨 문구
   answers: Record<string, Answer>;              // key: statusKey()
   aiNotes?: Record<string, string>;            // AI가 채운 칸 → 확인 필요 + 근거 메모
+  import_exclusions?: Record<string, string>;
 };
 
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
@@ -295,30 +296,37 @@ export function nutrition_value_issues(c: CompForm): Partial<Record<keyof Nutrit
   return issues;
 }
 
-export function validate(f: ProductForm): string[] {
-  const e: string[] = [];
-  if (!f.p.name_ko.trim()) e.push('제품명을 적어 주세요.');
-  if (f.comps.length === 0) e.push('구성품을 하나 이상 넣어 주세요.');
+export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition' | 'export'; field?: string; component_id?: string };
+
+export function form_issues(f: ProductForm): FormIssue[] {
+  const e: FormIssue[] = [];
+  if (!f.p.name_ko.trim()) e.push({ message: '제품명을 적어 주세요.', tab: 'basic', field: 'name_ko' });
+  if (f.comps.length === 0) e.push({ message: '구성품을 하나 이상 넣어 주세요.', tab: 'comps' });
   f.comps.forEach((c, i) => {
-    if (!c.name.trim()) e.push(`구성품 ${i + 1}의 이름을 적어 주세요.`);
+    const issue = (field: string, message: string) => e.push({ message, tab: 'comps', field, component_id: c.id });
+    if (!c.name.trim()) issue('name', `구성품 ${i + 1}의 이름을 적어 주세요.`);
     const label = c.name || `구성품 ${i + 1}`;
-    if (!(decimal_value(c.amount) > 0)) e.push(`${label}의 양을 0보다 큰 숫자로 적어 주세요. 소수점은 점(.)을 써 주세요.`);
+    if (!(decimal_value(c.amount) > 0)) issue('amount', `${label}의 양을 0보다 큰 숫자로 적어 주세요. 소수점은 점(.)을 써 주세요.`);
     const quantity = decimal_value(c.quantity);
-    if (c.quantity.trim() !== '' && !(Number.isSafeInteger(quantity) && quantity > 0)) e.push(`${label}의 개수는 1 이상의 정수로 적어 주세요.`);
-    if (c.unit === 'mL' && c.unit_weight_g.trim() !== '' && !(decimal_value(c.unit_weight_g) > 0)) e.push(`${label}의 한 포 실중량은 0보다 큰 숫자로 적어 주세요.`);
+    if (c.quantity.trim() !== '' && !(Number.isSafeInteger(quantity) && quantity > 0)) issue('quantity', `${label}의 개수는 1 이상의 정수로 적어 주세요.`);
+    if (c.unit === 'mL' && c.unit_weight_g.trim() !== '' && !(decimal_value(c.unit_weight_g) > 0)) issue('unit_weight_g', `${label}의 한 포 실중량은 0보다 큰 숫자로 적어 주세요.`);
     const bad_nut = NUTRIENT_KEYS.filter((k) => c.nutrition[k].trim() !== '' && !(decimal_value(c.nutrition[k]) >= 0));
-    for (const issue of Object.values(nutrition_value_issues(c))) e.push(`${label}: ${issue}`);
-    if (bad_nut.length) e.push(`${label}의 영양성분은 0 이상의 숫자만 넣을 수 있어요 (${bad_nut.join(', ')}).`);
+    for (const msg of Object.values(nutrition_value_issues(c))) e.push({ message: `${label}: ${msg}`, tab: 'nutrition' });
+    if (bad_nut.length) e.push({ message: `${label}의 영양성분은 0 이상의 숫자만 넣을 수 있어요 (${bad_nut.join(', ')}).`, tab: 'nutrition' });
   });
   for (const [key, label] of Object.entries(PRODUCT_NUMBER_LABELS)) {
     const value = f.p[key as keyof ProductForm['p']];
-    if (value.trim() && !(decimal_value(value) > 0)) e.push(`${label}을(를) 0보다 큰 숫자로 입력해 주세요. 소수점은 점(.)을 써 주세요.`);
+    if (value.trim() && !(decimal_value(value) > 0)) e.push({ message: `${label}을(를) 0보다 큰 숫자로 입력해 주세요. 소수점은 점(.)을 써 주세요.`, tab: 'basic', field: key });
   }
   for (const [key, issue] of Object.entries(export_issues(f.exp))) {
     const label = EXPORT_FIELDS.find((field) => field.key === key)?.label ?? '수출 · 물류';
-    e.push(`${label}: ${issue}`);
+    e.push({ message: `${label}: ${issue}`, tab: 'export' });
   }
   return e;
+}
+
+export function validate(f: ProductForm): string[] {
+  return form_issues(f).map(({ message }) => message);
 }
 
 /** 단위(g · mL)를 바꾼 구성품에 기존 영양값이 있으면, 영양값을 다시 확인했다는 표시로 '영양성분 자료'(출처)를 새로 적게 한다.
@@ -438,6 +446,9 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
       base.wait_reason = answer;
       base.wait_who = row?.wait_reason === answer ? row.wait_who : answer === 'asking_supplier' ? `${t.scope} 제조사` : answer === 'undecided' ? '혜윰' : null;
       base.requested_at = row?.wait_reason === answer ? row.requested_at : answer === 'unknown' ? null : day;
+    } else if (f.import_exclusions?.[key] && !row?.wait_reason) {
+      status = 'missing';
+      base.note = `자료에 있었으나 제외 · ${f.import_exclusions[key].slice(0, 200)}`;
     } else if (row && (row.status !== 'missing' || row.wait_reason)) {
       status = 'missing';                      // 값을 지웠거나 답변을 풀었으면 다시 비어 있음
     } else if ((prev.get(key) ?? '') !== '') {

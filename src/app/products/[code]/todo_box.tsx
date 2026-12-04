@@ -166,7 +166,10 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
                 <button type="button" aria-label="어떤 자료에 있는지 보기" aria-expanded={open === r.title} onClick={() => setOpen(open === r.title ? null : r.title)}
                   className={cx(`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full border text-[10px] font-bold leading-none ${open === r.title ? 'border-primary bg-primary text-white' : 'border-slate-400 text-slate-500 hover:border-primary hover:text-primary'}`)}>i</button>
               </div>
-              <div className={cx("mt-0.5 text-slate-600")}>{r.fields.join(', ')} <span className={cx("ml-1 text-xs")}><Uses uses={r.uses} /></span></div>
+              <ul className={cx("mt-0.5 text-xs text-slate-600")}>
+                {r.items.map((item) => <li key={item.key}>{item.def.label} · {item.row?.note?.startsWith('자료에 있었으나 제외 · ') ? item.row.note : '자료 미확인'}</li>)}
+              </ul>
+              <span className={cx("text-xs")}><Uses uses={r.uses} /></span>
               {open === r.title && <p className={cx("mt-1.5 rounded bg-white px-2 py-1.5 text-xs leading-relaxed text-slate-600")}>이런 자료에 있어요 (예시): {r.where}</p>}
             </div>
             <div className={cx("flex flex-wrap gap-1.5")}>

@@ -7,7 +7,7 @@ import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import { amount_from_text } from '@/features/products/apply_changes';
 import { nutrition_basis_units } from '@/features/products/form';
-import { import_value_issue, validate_import_selection } from '@/features/products/import_validation';
+import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
 import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
@@ -51,7 +51,7 @@ export function next_manual_token(masks: Record<string, string>, text: string): 
 
 export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack, onExpanded }: {
   target: Target; files: File[]; applyLabel: (n: number) => string;
-  onPicked: (changes: Change[], source: string) => Promise<void> | void; onFinish: () => void; onBack: () => void;
+  onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; onFinish: () => void; onBack: () => void;
   onExpanded: (expanded: boolean) => void;
 }) {
   const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], open: false, state: 'prep', picked: [], hold: {} })));
@@ -59,7 +59,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const [notice, setNotice] = useState<string[]>([]);
   const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
   const [active_file, setActiveFile] = useState<number | null>(null);
-  const show_file = (index: number | null) => { setActiveFile(index); onExpanded(index !== null); };
+  const [only_issues, setOnlyIssues] = useState(false);
+  const show_file = (index: number | null, issues = false) => { setActiveFile(index); setOnlyIssues(issues); onExpanded(index !== null); };
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
   // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
@@ -145,7 +146,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
       e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? ''), comparable: comparable_change_value(c) }); by_key.set(c.key, e);
     }));
     const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.comparable)).size > 1 }));
-    // 지금 체크한 것 중 같은 칸을 두 파일에서 고른 경우 (아래 파일 값이 나중에 들어간다)
+    // 같은 칸에 서로 다른 값이 골라졌으면 적용 전에 하나를 고른다.
     const groups = (() => {
       const m = new Map<string, { name: string; idx: number[] }>();
       shown.forEach((it) => { const c = it.result!.changes.find((x) => /:name_ko$/.test(x.key)); if (!c) return; const k = String(c.value ?? '').replace(/\s+/g, ''); const g = m.get(k) ?? { name: String(c.value ?? ''), idx: [] }; g.idx.push(items.indexOf(it)); m.set(k, g); });
@@ -174,7 +175,12 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
       const general_keys = cs.filter((c) => !it.hold[c.key] && !import_value_issue(c)
         && !nutrition_ids.includes(nutrition_component(c.key) ?? '')).map((c) => c.key);
       const is_open = active_file === i;
-      const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개`;
+      const issues = cs.flatMap((change) => {
+        const reason = blocked.get(change) ?? import_value_issue(change);
+        return reason ? [{ change, reason }] : [];
+      });
+      const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개 · 제외 ${issues.length}개`;
+      const visible_rows = only_issues ? issues.map(({ change }) => change) : cs;
       const nutrition_cards = (out ? [] : nutrition_ids).map((id) => {
         const rows = cs.filter((c) => nutrition_component(c.key) === id);
         const bases = new Set(rows.flatMap((c) => [...infer_basis(it, c)]));
@@ -231,18 +237,23 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <span className={cx("ml-2 flex-none text-xs font-normal text-slate-500")}>{is_open ? '닫기' : '상세 보기'}</span>
           </button>
           {visible_reason && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900")}>{visible_reason}</p>}
+          {!out && issues.length > 0 && <div className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900")}>
+            <ul>{issues.slice(0, 3).map(({ change, reason }) => <li key={change.key}><b>{change.label}</b> · {reason}</li>)}</ul>
+            <button type="button" className={cx("mt-1 font-semibold underline")} onClick={() => show_file(i, true)}>문제 항목 보기</button>
+          </div>}
           {nutrition_cards.map(({ note }) => note)}
         </div>), details: is_open ? <>
           <div className={styles.details_header}>
             <h4 className={cx("text-sm font-bold")}>{shown_name(items, i)}</h4>
             <div className={cx("flex flex-wrap justify-end gap-2")}>
               {nutrition_cards.map(({ id, action }) => action && <span key={id}>{action}</span>)}
+              {only_issues && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setOnlyIssues(false)}>전체 항목 보기</button>}
               <button type="button" aria-label="파일 상세 닫기" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(null)}>닫기</button>
             </div>
           </div>
           {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
-          {cs.length === 0 ? (
-            <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
+          {visible_rows.length === 0 ? (
+            <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>{only_issues ? '현재 제외된 항목이 없어요.' : '이 파일에서 읽은 값이 없어요.'}</p>
           ) : (
             <div className={cx("rounded-lg border border-slate-200 bg-white")}>
               <table className={cx(styles.details_table, "text-sm")}>
@@ -261,7 +272,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                   </tr>
                 </thead>
                 <tbody>
-                  {cs.map((c) => {
+                  {visible_rows.map((c) => {
                     const grouped = nutrition_ids.includes(nutrition_component(c.key) ?? '');
                     const issue = blocked.get(c) ?? import_value_issue(c);
                     const selected = accepted[i].includes(c);
@@ -275,7 +286,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                       <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                       <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
                         {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
-                        {issue && <span title={grouped ? issue : undefined} className={cx("mt-1 block text-xs font-semibold text-rose-700")}>{grouped ? '적용 제외' : `적용 제외 · ${issue} 기존 값은 유지돼요.`}</span>}
+                        {issue && <span title={grouped && !only_issues ? issue : undefined} className={cx("mt-1 block text-xs font-semibold text-rose-700")}>{grouped && !only_issues ? '적용 제외' : `적용 제외 · ${issue}`}</span>}
                         {!grouped && it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
                       </td>
                       <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
@@ -343,11 +354,12 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { if (before_split) setItems(before_split); show_file(null); setPhase('review'); }} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
           <div className={cx("flex items-center gap-3")}>
-            {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸을 두 파일에서 체크했어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 아래 파일 값이 나중에 들어가요.</span>}
-            <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>
+            {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸에 서로 다른 값이 선택됐어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 한 값을 고를 때까지 해당 칸은 제외해요.</span>}
+            <span className={cx("text-xs text-slate-500")}>선택한 {total}개 중 새로 채우거나 바뀐 값은 저장 후 확인이 필요해요.</span>
             <button disabled={pending || need_product || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
-                await onPicked(accepted.flat(), '여러 자료');
+                const exclusions = items.flatMap((it) => it.result?.excluded_reason ? [] : import_exclusions(it.result?.changes ?? [], blocked));
+                await onPicked(accepted.flat(), '여러 자료', exclusions);
                 onFinish();
               })}>{applyLabel(total)}</button>
           </div>

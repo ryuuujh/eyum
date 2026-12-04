@@ -7,9 +7,10 @@ import { extract_from_text, file_to_text, to_changes, type Catalog } from '@/fea
 import type { ProductDetail } from '@/features/products/data';
 import * as sample from '@/features/products/sample';
 import { new_comp, type ProductForm } from '@/features/products/form';
-import { import_value_issue } from '@/features/products/import_validation';
+import { import_exclusions, import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import { can_confirm_with_source, review_evidence_display, review_source, review_value } from '@/features/products/check_sources';
 import type { TodoItem } from '@/features/products/view';
+import { form_issues, next_statuses, to_form } from '@/features/products/form';
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
@@ -183,4 +184,59 @@ test('내부 단가의 원문 표기는 가림 토큰 원값에서만 가져온�
   const [change] = to_changes(result, catalog, { '[금액1]': '2.40 USD', '[주소1]': '비공개 주소' });
   assert.equal(change.evidence, '자료 원문 단가: 2.40 USD');
   assert.deepEqual(to_changes(result, catalog, {}), []);
+});
+
+test('잘못된 TXT 수출 항목은 미리보기에 남고 빈 칸에는 제외 사유를 저장한다', async () => {
+  const detail = fixture('');
+  const form = to_form(detail);
+  const text = '제품명: 가상 떡볶이\nHS 코드: 19023\nCTN 순중량: 미정\nCTN 크기: 52 × 38';
+  const result = await extract_from_text(text, detail, [], {}, '오류.txt');
+  const plan = validate_import_selection(form, [result.changes]);
+  const excluded = import_exclusions(result.changes, plan.blocked);
+  assert.deepEqual(excluded.map(({ key }) => key.split(':').at(-1)).sort(), ['ctn_net_kg', 'ctn_size', 'hs6']);
+  assert.equal(plan.accepted[0].length, 0);
+  form.import_exclusions = Object.fromEntries(excluded.map(({ key, reason }) => [key, reason]));
+  form.exp.hs6 = '190230';
+  const statuses = next_statuses(form, detail);
+  assert.match(statuses.find(({ field_key }) => field_key === 'ctn_net_kg')?.note ?? '', /자료에 있었으나 제외/);
+  assert.equal(statuses.find(({ field_key }) => field_key === 'hs6')?.note, null);
+});
+
+test('동명 구성품의 개당 양 오류는 이름과 순서가 아닌 구성품 ID로 연결한다', () => {
+  const form = to_form(null);
+  form.p.name_ko = '가상 떡볶이';
+  const first = { ...new_comp(), name: '분말소스 치즈맛', amount: '20' };
+  const second = { ...new_comp(), name: first.name, amount: '0' };
+  for (const components of [[first, second], [second, first]]) {
+    form.comps = components;
+    assert.deepEqual(form_issues(form).map(({ tab, field, component_id }) => [tab, field, component_id]), [['comps', 'amount', second.id]]);
+  }
+});
+
+test('같은 포장 항목의 값이 충돌하면 올린 순서와 관계없이 둘 다 보류한다', () => {
+  const form = to_form(null);
+  const base = { key: `product:${form.id}:units_per_ctn`, scope: '제품', label: '입수', current: null, answer: '' as const };
+  const a = { ...base, value: '20개', material_source: 'A.txt' };
+  const b = { ...base, value: '24개', material_source: 'B.txt' };
+  for (const groups of [[[a], [b]], [[b], [a]]]) {
+    const { accepted, blocked } = validate_import_selection(form, groups);
+    assert.deepEqual(accepted, [[], []]);
+    assert.equal(blocked.size, 2);
+  }
+  assert.deepEqual(validate_import_selection(form, [[a]]).accepted, [[a]]);
+});
+
+test('이름만 적힌 성적서는 동명 구성품의 순서를 바꿔도 어느 쪽에도 넣지 않는다', async () => {
+  const detail = fixture('');
+  const original = detail.components[0];
+  const first = { ...original, component: { ...original.component, id: 'component-a', name: '시험용 소스' }, amount: 25 };
+  const second = { ...first, component: { ...first.component, id: 'component-b' }, amount: 30 };
+  const report = '시료명: 시험용 소스\n영양성분 분석 결과\n100g당\n열량 57 kcal';
+  for (const components of [[first, second], [second, first]]) {
+    const result = await extract_from_text(report, { ...detail, components }, [], {}, '가상 성적서.txt');
+    assert.deepEqual(result.changes, []);
+    assert.match(result.excluded_reason ?? '', /이름이 같은 구성품/);
+  }
+  const result = await extract_from_text(report, { ...detail, components: [first] }, [], {}, '가상 성적서.txt');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':nutrition.kcal'))?.key, 'component:component-a:nutrition.kcal');
 });

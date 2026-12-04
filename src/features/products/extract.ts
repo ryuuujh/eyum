@@ -16,6 +16,7 @@ import { COMPONENT_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { NEW_COMP_PREFIX } from './apply_changes';
 import { has_unmapped_sample_numbers, is_sample_name_column, packaging_subject_product, product_names_in, split_by_product, split_nutrition_samples } from './product_split';
+import { import_value_issue } from './import_validation';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
 
@@ -403,7 +404,41 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
+  const group_by_name = new Map<string, typeof d.components>();
+  for (const part of d.components) {
+    const name = part.component.name.replace(/\s+/g, '').toLowerCase();
+    const group = group_by_name.get(name) ?? [];
+    group.push(part);
+    group_by_name.set(name, group);
+  }
+  const ambiguous_ids = new Map([...group_by_name.values()].filter((group) => group.length > 1)
+    .flatMap((group) => group.map(({ component }) => [component.id, component.name] as const)));
+  const ambiguous_names = new Set<string>();
+  changes = changes.filter((change) => {
+    if (!change.key.startsWith('component:')) return true;
+    const name = ambiguous_ids.get(change.key.split(':')[1]);
+    if (!name) return true;
+    ambiguous_names.add(name);
+    return false;
+  });
+  if (ambiguous_names.size) {
+    const warning = `이름이 같은 구성품(${[...ambiguous_names].join(', ')})이 있어 어느 구성품의 값인지 확인할 수 없어요. 제품 관리에서 구성품 이름을 구분한 뒤, 자료에도 같은 이름을 적어 주세요.`;
+    if (!changes.length) return reject(warning);
+    warnings.push(warning);
+  }
   if (sample_id) changes = changes.filter((change) => change.key.startsWith(`component:${sample_id}:nutrition`));
+  else if (!/\.csv$/i.test(filename)) {
+    const labels: Record<string, string> = { hs6: 'HS(?:[ _-]*code|[ \\t]*코드)?', ctn_net_kg: 'CTN[ \\t]*순중량', ctn_gross_kg: 'CTN[ \\t]*총중량', ctn_size: 'CTN[ \\t]*크기' };
+    for (const [key, label] of Object.entries(labels)) {
+      const field = catalog.find((item) => item.key === `product:${d.product.id}:${key}`);
+      const lines = [...s.text.matchAll(new RegExp(`(?:^|\\|)[ \\t]*(?:[-•][ \\t]*)?${label}[ \\t]*[:：][ \\t]*([^\\r\\n|]+)`, 'gim'))];
+      if (!field || lines.length !== 1) continue;
+      const raw_value = lines[0][1].split(/,\s*(?=CTN\s*순중량|CTN\s*총중량|CTN\s*크기|입수|1개당|팔레트)/i)[0].trim();
+      const value = key === 'hs6' && /^\d{4}\.\d{2}$/.test(raw_value) ? raw_value.replace('.', '') : raw_value;
+      const change: Change = { ...field, value, answer: '', evidence: lines[0][0].trim().slice(0, 80) };
+      if (import_value_issue(change)) changes = [...changes.filter((item) => item.key !== field.key), change];
+    }
+  }
   if (/\.csv$/i.test(filename)) {
     const [row] = split_by_product(s.text, true);
     const hs = [...(row?.text ?? '').matchAll(/(?:^|\|)[ \t]*HS(?:[ _-]*code|\s*코드)?[ \t]*[:：][ \t]*(\d{4}\.?\d{1,2})[ \t]*(?=\||$)/gi)];
