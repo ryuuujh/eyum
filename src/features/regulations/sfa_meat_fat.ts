@@ -85,7 +85,7 @@ export function sfa_small_amount_question(product: ReviewProduct, answers: Answe
   return {
     id: small_amount_question_id, label: "완제품의 SFA 소량 함유 사례 여부 · 싱가포르 SFA",
     title: `이 완제품(${product.name})이 SFA FAQ의 ‘소량 함유’ 사례에 해당하나요?`,
-    help: `육류·유지가 들어간 구성품은 ${parts.map((part) => part.name).join(", ")}이에요. 완제품 배합표에서 이 원료들이 완제품에서 차지하는 비율을 확인하고, 공식 FAQ의 예시(닭기름이 든 즉석면)와 비교해 답하세요. 원문에는 수치 기준이 없습니다. 판단이 어려우면 ‘아직 판단하지 못했어요’를 고르고 현지 수입자를 통해 SFA에 확인하세요.`,
+    help: `육류·유지가 들어간 구성품은 ${parts.map((part) => part.display_name).join(", ")}이에요. 완제품 배합표에서 이 원료들이 완제품에서 차지하는 비율을 확인하고, 공식 FAQ의 예시(닭기름이 든 즉석면)와 비교해 답하세요. 원문에는 수치 기준이 없습니다. 판단이 어려우면 ‘아직 판단하지 못했어요’를 고르고 현지 수입자를 통해 SFA에 확인하세요.`,
     options: [
       { value: "yes", label: "소량 함유 사례에 해당해요" },
       { value: "no", label: "해당하지 않아요 (육류·유지가 주원료)" },
@@ -140,14 +140,14 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
       reason: "등록된 구성품이 없어 육류·동물성 유지 포함 여부를 판단할 수 없습니다.",
       follow_ups: [{ owner: "제품 담당자", action: "제품 관리에 구성품을 등록해 육류·동물성 유지 포함 여부를 확인할 수 있게 하세요." }] };
   }
-  const present = meat_fat_parts(product, answers).map((part) => part.name);
+  const present = meat_fat_parts(product, answers).map((part) => part.display_name);
   const animal_unknown: string[] = []; // 동물성 원료 유무 미확인
   const kind_unknown: string[] = [];   // 동물성 원료는 있지만 육류·유지인지 미확인
   for (const part of product.parts) {
     const animal = animal_answer(part, answers);
     if (animal === "no") continue;
-    if (animal !== "yes") animal_unknown.push(part.name);
-    else if (!["yes", "no"].includes(answers[meat_fat_question_id(part)] ?? "")) kind_unknown.push(part.name);
+    if (animal !== "yes") animal_unknown.push(part.display_name);
+    else if (!["yes", "no"].includes(answers[meat_fat_question_id(part)] ?? "")) kind_unknown.push(part.display_name);
   }
 
   // 아직 확인할 구성품. 완제품 판정이 나와도 함께 남긴다.

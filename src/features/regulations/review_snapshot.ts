@@ -51,8 +51,8 @@ export function hs_text(product: ReviewProduct) {
   return product.hs6 ?? (product.hs.kind === "registered" ? `${product.hs.value} · ${hs6_state_label(product.hs)}` : hs6_state_label(product.hs));
 }
 
-// 같은 이름 구성품의 번호 붙은 이름(제품 화면 순서, #23 label에서 양 표기를 뺀 것). 이름이 하나뿐이면 이름 그대로.
-export const numbered_name = (part: ReviewProduct["parts"][number]) => part.label === part.name ? part.name : part.label.replace(/ \(.*\)$/, "");
+// 같은 이름 구성품의 번호 붙은 이름(제품 화면 순서). 이름이 하나뿐이면 이름 그대로. 사용자 이름의 괄호는 그대로 둔다(screening.ts display_name).
+export const numbered_name = (part: ReviewProduct["parts"][number]) => part.display_name;
 
 // 저장·표시할 체크리스트 값. title_of: 질문 제목(싱가포르 SFA 질문은 AI 문구일 수 있다. 화면에 보인 제목을 그대로 남긴다).
 export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,

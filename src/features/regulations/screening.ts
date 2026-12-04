@@ -92,9 +92,12 @@ export function read_product(product: ProductInput) {
     const same_name = product.components.filter((item) => item.name === part.name);
     // 번호는 제품 화면의 구성품 순서(components[] 순서) 그대로다. ID(랜덤) 순으로 매기면 제품 화면과 번호가 달라진다 (12/4 리뷰)
     const ordinal = occurrence + 1;
-    const label = same_name.length > 1 ? `${part.name} ${ordinal}번 (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
+    // display_name: 화면·저장 이력에 보이는 이름. 사용자가 입력한 이름(괄호 포함)을 그대로 두고 동명이면 번호만 붙인다(‘소스 (매운맛) 1번’).
+    // label: 질문 제목용으로 display_name에 양을 덧붙인 것. 답의 주인은 이름이 아니라 구성품 ID(question_id)로 가린다.
+    const display_name = same_name.length > 1 ? `${part.name} ${ordinal}번` : part.name;
+    const label = same_name.length > 1 ? `${display_name} (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     return {
-      id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
+      id: part.id, name: part.name, display_name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients: component_field("ingredients"),
       // 원재료 구성(제품 관리 원재료 트리). 검토 초안이 구성품의 검토 근거가 바뀌었는지 비교할 때만 쓴다(review_draft.ts, 해시로만 저장).
       ingredient_tree: part.ingredients ?? null,
@@ -175,7 +178,7 @@ export function product_questions(product: ReviewProduct): Question[] {
       ],
     });
   }
-  const settled = product.parts.filter((part) => part.animal === "no").map((part) => part.name);
+  const settled = product.parts.filter((part) => part.animal === "no").map((part) => part.display_name);
   for (const part of product.parts) {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
@@ -267,7 +270,7 @@ export function animal_finding(product: ReviewProduct, answers: Answers): {
   const present: string[] = [];
   for (const part of product.parts) {
     const answer = part.animal ?? answers[part.question_id];
-    if (answer === "yes") present.push(part.name);
+    if (answer === "yes") present.push(part.display_name);
     else if (answer !== "no") unknown.push(part);
   }
   if (!present.length && !unknown.length) {
@@ -276,9 +279,9 @@ export function animal_finding(product: ReviewProduct, answers: Answers): {
   const reasons: string[] = [];
   const follow_ups: FollowUp[] = [];
   if (unknown.length) {
-    const evidence = unknown.map((part) => `${part.name} (${field_note(part.animal_field)})`).join(", ");
+    const evidence = unknown.map((part) => `${part.display_name} (${field_note(part.animal_field)})`).join(", ");
     reasons.push(`동물성 원료 유무를 더 확인해야 하는 구성품은 ${evidence}입니다.`);
-    follow_ups.push({ owner: "원료 공급처", action: `${unknown.map((part) => part.name).join(", ")}의 동물성 원료 유무를 확인하세요.` });
+    follow_ups.push({ owner: "원료 공급처", action: `${unknown.map((part) => part.display_name).join(", ")}의 동물성 원료 유무를 확인하세요.` });
   }
   if (present.length) {
     reasons.push(`${present.join(", ")}에 동물성 원료가 있습니다. 필요한 서류는 원료 종류와 가공·보관 조건에 따라 달라집니다.`);

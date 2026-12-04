@@ -42,6 +42,8 @@ export type DraftPayload = {
   steam: string | null;
   steams?: Record<string, string>;
   composition: string;
+  // 구성품 참조 → ‘양|단위|수량’(2026-12-04 보완). 같은 근거의 동명 구성품끼리 양을 맞바꿔도 배합 변화를 잡는다. 없으면 예전 v2 초안.
+  amounts?: Record<string, string>;
   flow: { reached: FlowStage; view: FlowStage; current: DraftKey | null; index: number };
   // 구성품을 구별할 수 없어 저장하지 못한 답의 수(같은 이름 구성품 · ID 없음)
   skipped: number;
@@ -115,9 +117,22 @@ export function steam_basis(part: Part) {
     field: "field" in state ? field_basis(state.field) : null }));
 }
 // 배합: 구성품 근거와 양의 묶음(순서 무관). 완제품 소량 함유처럼 구성품 전체에 기대는 답의 근거.
+//   근거만으로 묶으므로 근거가 같은 구성품(이름·원재료·확인값이 같은 동명 구성품)끼리 양을 맞바꾸면 같은 값이 된다. 그래서 구성품별 양(amounts)을 따로 둔다.
 export function composition_basis(product: Pick<ReviewProduct, "parts">) {
   return hash(canonical(product.parts.map((part) => `${part_basis(part)}|${part.amount}|${part.unit}|${part.quantity}`).sort()));
 }
+const amount_of = (part: Part) => `${part.amount}|${part.unit}|${part.quantity}`;
+// 근거가 같은 구성품끼리 양·단위·수량이 서로 다른지(예전 배합 해시로는 어느 쪽이 몇 g인지 가를 수 없다).
+// 근거가 같아도 양·단위·수량까지 모두 같으면 누가 어느 양이든 배합이 같으므로, 예전 배합 해시가 일치하면 확인된 것으로 본다.
+const twins_differ = (product: ReviewProduct) => {
+  const seen = new Map<string, string>();
+  return product.parts.some((part) => {
+    const basis = part_basis(part);
+    const amount = seen.get(basis);
+    if (amount === undefined) { seen.set(basis, amount_of(part)); return false; }
+    return amount !== amount_of(part);
+  });
+};
 
 // 구성품 한 개의 질문 종류 → 지금 화면의 질문 ID. 모두 #23의 ID 생성 함수로 만든다. 증숙은 지금 증숙 대상인 떡만 있다.
 function part_question_ids(product: ReviewProduct, part: Part): Record<string, string> {
@@ -165,14 +180,16 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
   });
   const parts: Record<string, string> = {};
   const steams: Record<string, string> = {};
+  const amounts: Record<string, string> = {};
   product.parts.forEach((part, index) => {
     if (!refs[index]) return;
     parts[refs[index]!] = part_basis(part);
+    amounts[refs[index]!] = amount_of(part);
     if (product.steam_parts.includes(part)) steams[refs[index]!] = steam_basis(part);
   });
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), parts,
-    steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product),
+    steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product), amounts,
     flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, table, refs) ?? null : null, index: flow.index },
     skipped,
   };
@@ -199,6 +216,7 @@ export function parse_draft(value: unknown): DraftPayload | null {
     steam: typeof draft.steam === "string" ? draft.steam : null,
     ...(draft.steams && typeof draft.steams === "object" ? { steams: Object.fromEntries(Object.entries(draft.steams).filter(([, v]) => typeof v === "string")) } : {}),
     composition: draft.composition,
+    ...(draft.amounts && typeof draft.amounts === "object" ? { amounts: Object.fromEntries(Object.entries(draft.amounts).filter(([, v]) => typeof v === "string")) } : {}),
     flow: { reached: flow.reached, view: flow.view, current: is_key(flow.current) ? flow.current : null, index: Math.max(0, Math.floor(flow.index)) },
     skipped: typeof draft.skipped === "number" ? draft.skipped : 0,
   };
@@ -249,6 +267,7 @@ type DraftRead = {
   composition_changed: boolean;
   dropped: Set<string>;       // 다시 확인할 답(중복 없이): 지금 질문 ID, 찾지 못한 구성품은 q|참조
   unmatched: Set<string>;
+  fresh: number[];            // 저장 뒤 새로 생긴 구성품(지금 순번). 같은 이름의 새 ID로 교체된 구성품도 여기에 든다.
 };
 
 function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftPayload): DraftRead {
@@ -269,8 +288,23 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
   };
   // 저장된 모든 구성품 참조의 근거를 먼저 본다(답이 없는 구성품이라도 근거가 바뀌었으면 그 구성품에 의존하는 답을 다시 확인한다).
   for (const ref of Object.keys(draft.parts)) look(ref);
-  // 배합: 구성품 근거·양의 묶음이 다르거나, 저장 때의 구성품이 지금 없으면(삭제·같은 이름의 새 ID로 교체) 바뀐 것으로 본다.
-  const composition_changed = draft.composition !== composition_basis(product) || gone;
+  // 배합이 바뀐 것으로 보는 경우(완제품 의존 답을 다시 묻는다):
+  //   - 구성품 근거·양의 묶음(예전 해시)이 다르다.
+  //   - 저장 때의 구성품이 지금 없다(삭제·같은 이름의 새 ID로 교체).
+  //   - 구성품 참조별 양·단위·수량(amounts)이 다르다(동명 구성품끼리 양을 맞바꾼 경우 포함). 앱이 양으로 소량 여부를 정하지는 않는다.
+  //   - 예전 v2 초안(amounts 없음)인데 근거가 같은 구성품끼리 양·단위·수량이 달라 예전 해시로 어느 구성품이 어느 양인지 확인할 수 없다.
+  //     (근거가 같은 구성품의 양까지 모두 같으면 예전 해시 일치로 배합을 확인한 것으로 본다.)
+  let amounts_changed = false;
+  for (const [ref, saved] of Object.entries(draft.amounts ?? {})) {
+    const found = look(ref);
+    if ("index" in found && saved !== amount_of(product.parts[found.index])) amounts_changed = true;
+  }
+  const unverifiable = !draft.amounts && twins_differ(product);
+  const composition_changed = draft.composition !== composition_basis(product) || gone || amounts_changed || unverifiable;
+  // 저장 뒤 새로 생긴 구성품: 저장된 어느 참조로도 찾지 못한 구성품. 이름 참조를 확신할 수 없게 된 이름(같은 이름이 새로 생김)은 뺀다(그쪽은 unmatched로 센다).
+  const known = new Set([...status.values()].flatMap((item) => "index" in item ? [item.index] : []));
+  const blurred = new Set([...status.entries()].flatMap(([ref, item]) => ref.startsWith("name:") && "lost" in item && item.lost === "uncertain" ? [ref.slice(5)] : []));
+  const fresh = product.parts.flatMap((part, index) => refs[index] && !known.has(index) && !blurred.has(part.name) ? [index] : []);
   const dropped = new Set<string>();
   const unmatched = new Set<string>();
   let uncertain = false;
@@ -322,7 +356,7 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
       current = "index" in found ? part_question_ids(product, product.parts[found.index])[current_key.q] ?? null : null;
     }
   }
-  return { decode, current, changed: [...changed], get uncertain() { return uncertain; }, composition_changed, dropped, unmatched };
+  return { decode, current, changed: [...changed], get uncertain() { return uncertain; }, composition_changed, dropped, unmatched, fresh };
 }
 
 // 같은 제품의 국가별 초안을 지금 제품 정보에 맞춰 화면 입력과 진행 위치로 되돌린다.
@@ -370,6 +404,14 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
       const kept = { ...local.answers };
       local = without_answers(local, composition_dependents);
       for (const id of Object.keys(kept)) if (local.answers[id] === undefined && !dropped.has(dedupe_key(id))) unmatched.add(dedupe_key(id));
+    }
+    // 저장 뒤 새로 생긴 구성품(예: 증숙 답을 끝낸 떡을 삭제하고 같은 이름의 새 ID 떡을 추가)의 미답 질문은 제품 정보가 바뀌어 새로 확인할 답으로 센다.
+    // 그래서 ③까지 갔던 초안도 재확인 안내와 함께 ②의 첫 미답 질문에서 이어진다. 옛 구성품의 답은 새 구성품에 붙이지 않는다(위 to_id).
+    if (has_progress(draft) && read.fresh.length) {
+      const asked = new Set(review_questions(product, country, local.answers).map((question) => question.id));
+      for (const index of read.fresh) {
+        for (const id of Object.values(part_question_ids(product, product.parts[index]))) if (asked.has(id) && local.answers[id] === undefined) dropped.add(id);
+      }
     }
     for (const id of unmatched) dropped.delete(id);
     for (const [id, value] of Object.entries(local.answers)) if (id_country(id) === country) answers[id] = value;
