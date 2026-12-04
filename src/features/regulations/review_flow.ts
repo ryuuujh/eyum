@@ -47,7 +47,7 @@ export function next_from_hs(flow: ReviewFlow, questions: FlowQuestion[]): FlowM
   return { flow: at(flow, questions, index, later(flow.reached, "traits")), to: "traits" };
 }
 
-// 질문 카드의 ‘다음’(마지막 질문은 ‘결과 보기’). 지금 질문에 답이 없으면 움직이지 않는다(null).
+// 질문 카드의 ‘다음’(마지막 질문은 ‘체크리스트 보기’). 지금 질문에 답이 없으면 움직이지 않는다(null).
 // ‘모름’·‘확인할게요’도 답이다. 글자 입력(CN·근거·최저온도)은 비어 있어도 넘어가고, 그 판정은 ‘판정 대기’로 남는다.
 // 그 국가의 ③을 처음 열 때 선택하지 않은 질문이 남아 있으면 ③ 대신 첫 미답 질문으로 안내한다(guide). 이미 연 ③은 그대로 연다.
 export function next_question(flow: ReviewFlow, questions: FlowQuestion[], answers: Record<string, unknown>): FlowMove | null {

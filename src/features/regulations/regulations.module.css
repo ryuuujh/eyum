@@ -109,14 +109,17 @@
   border-top: 0;
   border-radius: 0 0 11px 11px;
 }
-.product_bar + .product_review { margin-top: -13px; }
+.product_bar + .review_space { margin-top: -13px; }
+/* 회색 검토 박스를 감싸는 페이지 배경 영역. ②가 마지막으로 연 단계일 때만(data-tail) 최소 높이를 둬,
+   질문 카드가 짧아도 ② 제목이 ③과 같은 위치(고정 탭 줄 + 12px)까지 스크롤될 공간을 박스 바깥 아래에 만든다.
+   --reg_traits_offset = 이 영역 위쪽에서 ② 영역 위쪽까지의 거리. 카드 높이와 무관해 질문을 바꿔도 페이지 길이가 줄지 않는다.
+   카드가 충분히 길면 최소 높이보다 내용이 커서 빈 공간이 생기지 않는다. */
+.review_space { display: grid; align-content: start; min-width: 0; }
+.review_space[data-tail] { min-height: calc(var(--reg_traits_offset, 0px) + 100dvh - var(--reg_bar_height, 58px) - 12px); }
 /* 화면 안 이동과 Tab 초점 이동 때 대상이 고정된 탭 줄에 가리지 않게 한다. */
 .workspace :is(.review_section, .question_block)[id],
 .product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
 .review_section { display: grid; min-width: 0; gap: 10px; }
-/* 마지막으로 연 단계는 최소 한 화면 높이를 둔다. 페이지 끝이 가까워도 자동 이동한 단계 제목이 고정 탭 줄 바로 아래에 오고,
-   질문 카드의 내용이 줄어도 페이지 길이가 줄지 않아 스크롤 위치가 그대로다. */
-.review_section:last-child { align-content: start; min-height: calc(100svh - var(--reg_bar_height, 58px) - 40px); }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
   display: grid;
@@ -344,6 +347,9 @@
 .flow_actions .docs_toggle { margin-inline-end: auto; }
 .flow_actions .docs_toggle[aria-expanded="true"] { background: #eaf2ed; border-color: var(--color_primary_border, #b9d3c4); color: var(--reg_green); }
 .flow_need { margin: 6px 0 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
+.flow_need[data-hidden="true"] { visibility: hidden; }
+/* 질문 카드는 내용이 바뀌는 자리라 스크롤 고정(scroll anchoring)의 기준에서 뺀다. 질문을 바꿔도 브라우저가 페이지를 움직이지 않는다. */
+.question_block { overflow-anchor: none; }
 /* 기본 선적서류 미리보기. 높이를 제한하지 않고 페이지 스크롤로 읽는다. */
 .basic_docs { margin-top: 12px; padding: 13px 15px; border: 1px solid var(--reg_line); border-radius: 8px; background: var(--reg_soft); }
 .basic_docs h4 { margin: 0 0 8px; }

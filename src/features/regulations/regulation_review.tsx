@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { basic_documents, classification_sources } from "./checklist";
@@ -62,14 +62,17 @@ function bar_bottom() {
   return document.querySelector("[role=tablist]")?.parentElement?.getBoundingClientRect().bottom ?? 0;
 }
 
-// 이동 결과(review_flow.ts의 to)를 화면에 반영한다. 단계 사이는 페이지를 스크롤해 대상을 고정 탭 줄 바로 아래
-// (CSS scroll-margin-top)에 두고, 질문 사이(card)는 스크롤 없이 카드의 질문 제목에 초점만 옮긴다.
+// 이동 결과(review_flow.ts의 to)를 화면에 반영한다. 단계 사이(hs·traits·result)는 새 단계를 그린 뒤 페이지를 부드럽게 스크롤해
+// 대상을 고정 탭 줄 바로 아래(CSS scroll-margin-top)에 두고, 질문 사이(card)는 스크롤 없이 카드의 질문 제목에 초점만 옮긴다.
+// 페이지 끝이 가까워 단계 제목이 탭 줄까지 올라가지 못하면 갈 수 있는 데까지만 간다(빈 여백을 덧붙이지 않는다).
+// 초점은 preventScroll로 옮겨 즉시 스크롤이 애니메이션을 끊지 않게 한다. ‘동작 줄이기’를 켠 사용자는 즉시 이동한다.
 // 카드 윗부분이 탭 줄에 가렸거나 화면 밖이면(긴 카드 아래에서 ‘다음’을 누른 경우) 카드 윗변만 다시 보이게 한다.
 function reveal(to: FlowTarget) {
   const by_id = (id: string) => document.getElementById(id);
   const focus = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
   if (to === "hs" || to === "traits" || to === "result") {
-    by_id(sections[to].id)?.scrollIntoView({ block: "start" });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    by_id(sections[to].id)?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
     focus(by_id(to === "hs" ? ids.hs_next : to === "traits" ? ids.card_title : ids.result_title));
     return;
   }
@@ -92,7 +95,7 @@ function reveal(to: FlowTarget) {
 }
 
 // 제품·국가를 바꿔 이 검토가 다시 보일 때 보던 단계(view)를 복원한다. 스크롤만 하고 초점은 옮기지 않는다(방향키로 탭을 옮기는 중일 수 있다).
-// ②는 질문 카드, ③은 체크리스트 제목을 고정 탭 줄 바로 아래에 둔다. ①은 검토 영역 위쪽이 이미 보이면 스크롤하지 않는다.
+// ②·③은 단계 제목을 고정 탭 줄 바로 아래(단계 이동과 같은 위치)에 두고 그 아래 질문 카드·체크리스트가 이어진다. ①은 검토 영역 위쪽이 이미 보이면 스크롤하지 않는다.
 function restore(view: FlowStage) {
   if (view === "hs") {
     const review = document.getElementById("product_regulation_review");
@@ -100,7 +103,7 @@ function restore(view: FlowStage) {
     if (gap < -1) window.scrollBy(0, gap);
     return;
   }
-  document.getElementById(view === "traits" ? ids.card : sections.result.id)?.scrollIntoView({ block: "start" });
+  document.getElementById(sections[view].id)?.scrollIntoView({ block: "start" });
 }
 
 function recorded(field?: SharedField) {
@@ -208,7 +211,7 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 }
 
 // 제품 특성 카드. 한 카드에 한 질문만 보이고 ‘이전’·‘다음’으로 카드 내용만 바뀐다(카드 id는 그대로).
-// 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘결과 보기’)으로만 간다.
+// 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
 function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, docs_toggle, docs_panel }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: ReturnType<typeof wording_view>; last: boolean; guide: boolean;
   finding: Omit<Parameters<typeof QuestionAside>[0], "question" | "answer">;
@@ -249,9 +252,10 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
       {docs_toggle}
       <button type="button" data-flow="previous" onClick={previous}>이전</button>
       <button type="button" className={styles.primary} data-flow="next" disabled={!answer}
-        aria-describedby={answer ? undefined : `${ids.card}_need`} onClick={next}>{last ? "결과 보기" : "다음"}</button>
+        aria-describedby={answer ? undefined : `${ids.card}_need`} onClick={next}>{last ? "체크리스트 보기" : "다음"}</button>
     </div>
-    {!answer && <p id={`${ids.card}_need`} className={styles.flow_need}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>}
+    {/* 답을 고르면 안내는 숨기되 자리는 남겨 카드 높이(페이지 끝의 스크롤 위치)가 바뀌지 않게 한다. */}
+    <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
     {docs_panel}
   </div>;
 }
@@ -291,6 +295,25 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   });
   // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 공통 문구 하나를 화면 전체가 공유하고(wording),
   // 열린 제품에서 제품 특성 단계를 처음 열었을 때 대상 질문이 있으면 요청을 시작한다.
+  // ②가 마지막으로 연 단계면, 회색 박스 바깥(review_space) 아래에 ② 제목이 탭 줄 바로 아래까지 올라올 스크롤 공간을 둔다.
+  // ① 영역 높이(후보 목록·미리보기·제품 정보 펼침)가 바뀌면 거리를 다시 잰다. 단계 이동 스크롤(useEffect)보다 먼저 적용된다.
+  const tail_on = active && shown_stage(flow, review_questions(product, country.code, input.answers)) === "traits";
+  useLayoutEffect(() => {
+    const space = document.getElementById("review_space");
+    const hs = document.getElementById(sections.hs.id);
+    const traits = document.getElementById(sections.traits.id);
+    if (!tail_on || !space || !hs || !traits) return;
+    const fit = () => space.style.setProperty("--reg_traits_offset", `${Math.round(traits.getBoundingClientRect().top - space.getBoundingClientRect().top)}px`);
+    fit();
+    space.dataset.tail = "";
+    const observer = new ResizeObserver(fit);
+    observer.observe(hs);
+    return () => {
+      observer.disconnect();
+      delete space.dataset.tail;
+      space.style.removeProperty("--reg_traits_offset");
+    };
+  }, [tail_on]);
   const wording_state = useSfaWording(wording,
     active && flow.reached !== "hs" && wording_question_ids(product, country.code, answers).length > 0);
 
@@ -399,7 +422,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           {docs_in_hs && docs_toggle}
           <Link href={href}>제품 관리 열기</Link>
           <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next"
-            onClick={() => go(next_from_hs(flow, questions))}>다음</button>
+            onClick={() => go(next_from_hs(flow, questions))}>{questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
         </div>
         {docs_in_hs && docs_panel}
         <ProductFacts product={product} answers={answers} href={href} country={country} />
