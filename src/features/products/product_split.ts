@@ -8,15 +8,25 @@ export function packaging_subject_product(text: string): string | null {
   return name || null;
 }
 
-const product_heading = /^[ \t]*(제품명|영문[ \t]*제품명|product[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\s:：|][^\r\n|]*)$/i;
+const product_heading = /^[ \t]*(제품명|완제품[ \t]*명|영문[ \t]*제품명|product[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\s:：|][^\r\n|]*)$/i;
+const korean_product_heading = (label: string) => /^(?:제품명|완제품[ \t]*명)$/.test(label);
 const sample_name = /^[ \t]*(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+|(?=\r?$))([^\r\n|]*)/gim;
 const sample_number = /^[ \t]*(?:시료[ \t]*번호|검체[ \t]*번호|시험[ \t]*번호|sample[ \t]*(?:id|no\.?))(?:[ \t]*[:：][ \t]*|[ \t]+|(?=\r?$))([^\r\n|]*)/gim;
 export const is_sample_name_column = (label: string) => /^(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)$/i.test(label.trim());
+export const is_product_name_column = (label: string) => /^(?:제품명|영문[ \t]*제품명|완제품[ \t]*명|product[ _-]*name)$/i.test(label.trim());
+export const orphan_row_marker = '# 제품명 없는 행 적용 제외';
+
+export function finished_product_names(text: string): string[] {
+  return text.split(/[\r\n|]/).flatMap((line) => {
+    const match = line.match(/^[ \t]*(?:완제품[ \t]*명|적용[ \t]*제품(?:명)?|finished[ _-]*product[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)(.+)$/i);
+    return match?.[1]?.trim() ? [match[1].trim()] : [];
+  });
+}
 
 export function product_names_in(text: string) {
   return text.split(/[\r\n|]/).flatMap((cell) => {
     const heading = cell.match(product_heading);
-    return heading ? [{ korean: heading[1] === '제품명', name: heading[2].trim() }] : [];
+    return heading ? [{ korean: korean_product_heading(heading[1]), name: heading[2].trim() }] : [];
   });
 }
 
@@ -50,19 +60,19 @@ export function split_by_product(text: string, rows_only = false): { product: st
   const heads: { line: number; name: string; korean: boolean; aliases: string[] }[] = [];
   lines.forEach((l, n) => {
     const names = l.split('|').map((cell) => cell.match(product_heading)).filter((match) => match !== null);
-    const name = names.find((match) => match[1] === '제품명') ?? names[0];
+    const name = names.find((match) => korean_product_heading(match[1])) ?? names[0];
     if (!name) return;
     const previous = heads.at(-1);
     const bilingual = /^영문/.test(name[1]) || (previous && lines.slice(previous.line + 1, n).every((line) => !line.trim()));
-    if (!rows_only && !l.includes('|') && name[1] !== '제품명' && previous?.korean && !previous.aliases.length && bilingual) {
+    if (!rows_only && !l.includes('|') && !korean_product_heading(name[1]) && previous?.korean && !previous.aliases.length && bilingual) {
       previous.aliases.push(name[2].trim());
       return;
     }
-    heads.push({ line: n, name: name[2].trim(), korean: name[1] === '제품명', aliases: names.filter((match) => match !== name).map((match) => match[2].trim()) });
+    heads.push({ line: n, name: name[2].trim(), korean: korean_product_heading(name[1]), aliases: names.filter((match) => match !== name).map((match) => match[2].trim()) });
   });
   if (rows_only) return heads.map((head) => ({ product: head.name, aliases: head.aliases, text: lines[head.line] }));
   if (new Set(heads.map((h) => h.name.replace(/\s+/g, ''))).size < 2) return [];
-  const pre = lines.slice(0, heads[0].line).join('\n').trim();
+  const pre = [...new Set([...lines.slice(0, heads[0].line), ...lines.filter((line) => line.trim() === orphan_row_marker)])].join('\n').trim();
   return heads.map((h, k) => ({
     product: h.name,
     aliases: h.aliases,

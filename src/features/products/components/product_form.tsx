@@ -203,6 +203,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const [leave_open, set_leave_open] = useState(false);
   const [upload, setUpload] = useState(startWithUpload);   // 새 등록은 자료 올리기 팝업부터
   const [sources, setSources] = useState<string[]>([]);   // 읽은 자료 이름
+  const [baseline, setBaseline] = useState<Form | null>(initial);
   const [errors, setErrors] = useState<FormIssue[]>([]);
   const [focus_issue, setFocusIssue] = useState<FormIssue | null>(null);
   const go_to_issue = (issue: FormIssue) => {
@@ -223,7 +224,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   }, [focus_issue]);
   const [pending, start] = useTransition();
   const router = useRouter();
-  const saved_draft = useFormDraft(initial.isNew ? 'new' : initial.code, initial, f, sources);
+  const saved_draft = useFormDraft(initial.isNew ? 'new' : initial.code, initial, f, sources, baseline);
   const saved_at = saved_draft.draft ? new Date(saved_draft.draft.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
   const tracked = useMemo(() => tracked_fields(f), [f]);
@@ -289,7 +290,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
     if (validation.length) { setErrors(validation); return; }
     const moved = f.comps.filter((c) => unit_moved(c) && Object.values(c.nutrition).some(Boolean) && !c.nutrition_source.trim());
     if (moved.length) { setErrors([{ tab: 'nutrition', message: `${moved.map((c) => c.name || '구성품').join(', ')}: 단위가 바뀌어 영양값 기준을 다시 확인해야 해요. 영양성분 탭에서 값과 영양성분 자료를 확인해 주세요.` }]); return; }
-    const r = await account_access_token().then((token) => save_product(f, token)).catch(() => null);
+    const r = await account_access_token().then((token) => save_product(f, token, baseline)).catch(() => null);
     if (!r) { setErrors([{ message: '저장 결과를 확인하지 못했어요. 입력값은 남아 있어요. 제품 목록에서 저장 여부를 확인해 주세요.' }]); return; }
     if (!r.ok) { setErrors(r.errors.map((message) => ({ message }))); return; }
     saved_draft.clear();
@@ -321,7 +322,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
       {saved_draft.draft && (
         <div className={cx("mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900")}>
           <span>저장하지 않고 나간 내용이 있어요 ({saved_at} 임시 저장).</span>
-          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF({ ...d.form, comps: d.form.comps.map((c) => ({ ...c, steamed: c.steamed || '미확인' })) }); setSources(d.sources ?? []); } }}>이어서 쓰기</button>
+          <button type="button" className={cx(ui.btnSmallPrimary)} onClick={() => { const d = saved_draft.restore(); if (d) { setF({ ...d.form, comps: d.form.comps.map((c) => ({ ...c, steamed: c.steamed || '미확인' })) }); setSources(d.sources ?? []); setBaseline(d.baseline ?? null); } }}>이어서 쓰기</button>
           <button type="button" className={cx(ui.btnSmallSecondary)} onClick={saved_draft.discard}>지우고 새로 쓰기</button>
         </div>
       )}

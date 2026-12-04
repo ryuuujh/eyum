@@ -4,7 +4,7 @@
 // 입력이 멈추면 잠시 뒤, 그리고 화면을 나갈 때(다른 화면 이동 · 탭 닫기) 저장한다. 저장에 성공하면 지운다.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-export type Draft<T> = { savedAt: string; form: T; sources: string[] };
+export type Draft<T> = { savedAt: string; form: T; sources: string[]; baseline?: T | null };
 
 const PREFIX = 'heyum_product_draft:';
 // 화면을 연 순간의 임시 저장본 (그 뒤에 이 화면이 쓴 것은 안내하지 않으려고 한 번만 읽어 둔다)
@@ -21,7 +21,7 @@ const remove = (key: string) => {
 };
 const noop_subscribe = () => () => {};
 
-export function useFormDraft<T>(key: string, initial: T, form: T, sources: string[]) {
+export function useFormDraft<T>(key: string, initial: T, form: T, sources: string[], baseline: T | null) {
   const raw = useSyncExternalStore(
     noop_subscribe,
     () => { if (!opened.has(key)) opened.set(key, read(key)); return opened.get(key) ?? null; },
@@ -40,14 +40,14 @@ export function useFormDraft<T>(key: string, initial: T, form: T, sources: strin
   // 안내에 답하기 전에는 덮어쓰지 않는다 (옛 임시 저장본을 지키려고)
   const active = !found || choice !== null;
 
-  const latest = useRef({ form, sources, active, done: false });
-  useEffect(() => { latest.current = { ...latest.current, form, sources, active }; });
+  const latest = useRef({ form, sources, baseline, active, done: false });
+  useEffect(() => { latest.current = { ...latest.current, form, sources, baseline, active }; });
 
   const flush = useCallback(() => {
-    const { form: f, sources: s, active: on, done } = latest.current;
+    const { form: f, sources: s, baseline: b, active: on, done } = latest.current;
     if (!on || done) return;
     if (JSON.stringify(f) === initial_json) { remove(key); return; }
-    write(key, JSON.stringify({ savedAt: new Date().toISOString(), form: f, sources: s } satisfies Draft<T>));
+    write(key, JSON.stringify({ savedAt: new Date().toISOString(), form: f, sources: s, baseline: b } satisfies Draft<T>));
   }, [key, initial_json]);
 
   // 입력이 멈추고 0.8초 뒤 저장
@@ -55,7 +55,7 @@ export function useFormDraft<T>(key: string, initial: T, form: T, sources: strin
     if (!active) return;
     const t = window.setTimeout(flush, 800);
     return () => window.clearTimeout(t);
-  }, [form, sources, active, flush]);
+  }, [form, sources, baseline, active, flush]);
 
   // 화면을 나갈 때 저장 (탭 닫기 · 새로 고침 · 다른 화면으로 이동)
   useEffect(() => {

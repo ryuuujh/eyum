@@ -15,7 +15,7 @@ import { build_detail_view } from './view';
 import { COMPONENT_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { NEW_COMP_PREFIX } from './apply_changes';
-import { has_unmapped_sample_numbers, is_sample_name_column, packaging_subject_product, product_names_in, split_by_product, split_nutrition_samples } from './product_split';
+import { finished_product_names, has_unmapped_sample_numbers, is_product_name_column, is_sample_name_column, orphan_row_marker, packaging_subject_product, product_names_in, split_by_product, split_nutrition_samples } from './product_split';
 import { import_value_issue } from './import_validation';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
@@ -93,8 +93,14 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
         else rows.push(Object.fromEntries(head.map((h, i) => [h, vals[i] ?? ''])));
       });
       const t = sanitize_table(rows); dropped.push(...t.droppedColumns);
-      parts.push(`# ${ws.name}\n` + t.rows.map((r) => Object.entries(r)
-        .filter(([k, v]) => v !== '' || is_sample_name_column(k)).map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'));
+      const name_columns = head.filter(is_product_name_column);
+      const table_rows = t.rows.flatMap((r) => {
+        const entries = Object.entries(r).filter(([k, v]) => String(v ?? '').trim() || is_sample_name_column(k));
+        if (!entries.some(([, v]) => String(v ?? '').trim())) return [];
+        if (name_columns.length && !name_columns.some((key) => String(r[key] ?? '').trim())) return [orphan_row_marker];
+        return [entries.map(([k, v]) => `${k}: ${v}`).join(' | ')];
+      });
+      parts.push(`# ${ws.name}\n${table_rows.join('\n')}`);
     });
     return { text: parts.join('\n\n'), dropped };
   }
@@ -280,6 +286,9 @@ export function safe_for_ai(v: string | null): string | null {
 }
 
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
+  const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
+  const orphan_warning = '엑셀에서 제품명이 비어 있는 행은 어느 제품 자료인지 확인할 수 없어 제외했어요.';
+  if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
   const csv = /\.csv$/i.test(filename);
   const product_rows = split_by_product(raw, csv);
   if (product_rows.length > 1 || (!csv && product_rows.length)) {
@@ -291,12 +300,23 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
     }
     raw = matching[0].text;
   }
+  const recorded_names = [d.product.name_ko, d.product.name_en].filter((name): name is string => !!name && name !== '새 제품');
+  const finished_names = finished_product_names(raw);
+  if (recorded_names.length && finished_names.some((name) => !recorded_names.some((current) => same_product_name(name.toLowerCase(), current.toLowerCase())))) {
+    const warning = '성적서에 적힌 완제품명이 현재 제품과 달라요. 시료명이 같아도 영양값을 적용할 수 없어요.';
+    return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
+  }
   if (has_unmapped_sample_numbers(raw)) {
     const warning = '여러 시료 번호를 구성품과 연결할 수 없어요. 시료별 이름과 결과를 함께 적어 다시 읽어 주세요.';
     return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
   }
   const samples = split_nutrition_samples(raw);
-  if (!samples.length) return extract_single_material(raw, d, dropped, masks_in, filename);
+  if (!samples.length) {
+    const result = await extract_single_material(raw, d, dropped, masks_in, filename);
+    return orphan_rows.length ? { ...result, warnings: [orphan_warning, ...result.warnings],
+      excluded_reason: ('excluded_reason' in result ? result.excluded_reason : undefined)
+        ?? (result.changes.length ? undefined : orphan_warning) } : result;
+  }
 
   const results: Awaited<ReturnType<typeof extract_single_material>>[] = [];
   let unresolved = 0;
@@ -311,6 +331,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
     results.push(result);
   }
   const warnings = results.flatMap((result) => result.warnings);
+  if (orphan_rows.length) warnings.unshift(orphan_warning);
   if (unresolved) warnings.push(`등록 구성품과 하나로 연결할 수 없는 시료 ${unresolved}개는 자동으로 적용하지 않았어요. 시료명과 성적서의 값을 확인해 주세요.`);
   return {
     changes: results.flatMap((result) => result.changes),

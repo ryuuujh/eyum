@@ -30,13 +30,13 @@ export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
   'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count',
 ] as const;
-const PRODUCT_NUMBER_LABELS: Record<string, string> = {
+export const PRODUCT_NUMBER_LABELS: Record<string, string> = {
   net_content_value: '총 내용량', servings_per_pack: '포장당 제공 횟수',
   pack_w_mm: '포장 가로', pack_d_mm: '포장 세로', pack_h_mm: '포장 높이',
   label_w_mm: '라벨 가로', label_h_mm: '라벨 세로',
   outer_label_w_mm: '외박스 라벨 가로', outer_label_h_mm: '외박스 라벨 세로',
 };
-const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'hsk10', 'currency'].includes(k)));
+export const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'hsk10', 'currency'].includes(k)));
 
 export type CompForm = {
   id: string; isNew: boolean;
@@ -47,6 +47,7 @@ export type CompForm = {
   unit_weight_g: string; nutrition_source: string;
   stored_nutrition_basis?: Component['nutrition_basis'];
   nutrition_replaced?: boolean;
+  library_revision?: string;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
   nutrition: Record<keyof Nutrition, string>;
 };
@@ -248,7 +249,7 @@ export type SaveRows = {
 };
 
 const DECIMAL_INPUT = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
-const decimal_value = (value: string) => {
+export const decimal_value = (value: string) => {
   const parsed = num(value);
   return parsed !== null && DECIMAL_INPUT.test(value.trim()) && Number.isFinite(parsed) ? parsed : NaN;
 };
@@ -463,11 +464,11 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
 export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[] }): CompForm {
   const c = l.component;
   return {
-    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1',
+    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at,
     manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
     report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
-    unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source),
+    unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
     ingredients: ingredients_text(l.ingredients),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
   };

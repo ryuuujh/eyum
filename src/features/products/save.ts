@@ -2,14 +2,16 @@
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
-import { persist, remove_product, SteamedColumnMissing } from './persist';
+import { persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
-import { build_detail_view } from './view';
+import { build_detail_view, type TodoItem } from './view';
+import { merge_product_edits } from './merge_product_edits';
+import { keep_changed_components } from './component_edit_payload';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
@@ -18,14 +20,33 @@ export async function product_write_access(token?: string): Promise<string | nul
   catch (e) { if (e instanceof SharedDbWriteBlocked) return e.message; throw e; }
 }
 
-export async function save_product(f: ProductForm, token?: string): Promise<SaveResult> {
-  const errors = validate(f);
-  if (errors.length) return { ok: false, errors };
+export async function save_product(edited: ProductForm, token?: string, baseline?: ProductForm | null): Promise<SaveResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await save_product_attempt(structuredClone(edited), token, baseline); }
+    catch (error) {
+      if (!(typeof error === 'object' && error !== null && 'message' in error && error.message === 'stale_product_edit')) throw error;
+    }
+  }
+  return { ok: false, errors: ['다른 저장이 계속 진행 중이에요. 입력은 남아 있으니 잠시 뒤 다시 저장해 주세요.'] };
+}
+
+async function save_product_attempt(f: ProductForm, token?: string, baseline?: ProductForm | null): Promise<SaveResult> {
   let client: Awaited<ReturnType<typeof product_editor_db>>;
   try { client = await product_editor_db(token); }
   catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
   const before = f.isNew ? null : await get_product_detail(f.code);
   if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (before) {
+    if (!baseline || baseline.id !== before.product.id || baseline.code !== before.product.code || baseline.isNew) {
+      return { ok: false, errors: ['이 편집의 시작 정보를 확인할 수 없어요. 입력 내용을 확인한 뒤 최신 제품을 다시 열어 수정해 주세요.'] };
+    }
+    const { form, conflict_details } = merge_product_edits(baseline, f, to_form(before));
+    if (conflict_details.length) return { ok: false, errors: conflict_details.map((detail) =>
+      `${detail}. 다른 담당자가 같은 항목을 바꿨어요. 입력은 남아 있으니 최신 값을 확인해 주세요.`) };
+    f = form;
+  }
+  const errors = validate(f);
+  if (errors.length) return { ok: false, errors };
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
   // 다른 제품에서도 쓰는 구성품은 단위(영양 기준)를 여기서 바꾸지 못한다 — 바꾸면 그 제품의 영양값 기준이 어긋난다 (12/2 리뷰)
@@ -43,16 +64,34 @@ export async function save_product(f: ProductForm, token?: string): Promise<Save
   if (f.isNew) f.code = f.code.trim() || `p-${Date.now().toString(36)}`;
   // 다른 제품에서 불러온 구성품은 원래 값 · 상태와 비교해야 손대지 않은 칸이 '확인됨'으로 바뀌지 않음
   const known = new Set(before?.components.map((c) => c.component.id) ?? []);
-  const shared = (await get_component_library()).filter((l) => f.comps.some((c) => c.id === l.component.id) && !known.has(l.component.id));
+  const shared = lib.filter((l) => f.comps.some((c) => c.id === l.component.id) && !known.has(l.component.id));
   const prev_base = shared.length ? {
     ...(before ?? { product: { id: f.id } as never, exportInfo: null, packaging: [], labelTexts: [] }),
     components: [...(before?.components ?? []), ...shared.map((l) => ({ component: l.component, nutrition: l.nutrition, amount: 1, unit: (l.component.nutrition_basis === '100mL' ? 'mL' : 'g') as 'g' | 'mL', quantity: 1, sort_order: 0 }))],
     ingredients: [...(before?.ingredients ?? []), ...shared.flatMap((l) => l.ingredients)],
     statuses: [...(before?.statuses ?? []), ...shared.flatMap((l) => l.statuses)],
   } : before;
-  const r = to_rows(f, before, new Date(), prev_base);
+  const r = keep_changed_components(to_rows(f, before, new Date(), prev_base), f, prev_base ? to_form(prev_base) : null);
+  const field_key = ({ entity_type, entity_id, field_key }: Pick<ProductDetail['statuses'][number], 'entity_type' | 'entity_id' | 'field_key'>) =>
+    `${entity_type}:${entity_id}:${field_key}`;
+  const prior_statuses = new Map(prev_base?.statuses.map((row) => [field_key(row), row]));
+  r.statuses = r.statuses.filter((row) => {
+    const prior = prior_statuses.get(field_key(row));
+    return !prior || (['status', 'wait_reason', 'wait_who', 'requested_at', 'note', 'source_doc_id'] as const)
+      .some((key) => prior[key] !== row[key]);
+  });
+  const changed_ids = new Set(r.components.map(({ id }) => id));
+  const changed_library = shared.filter(({ component }) => changed_ids.has(component.id) && component.updated_at
+    && f.comps.find(({ id }) => id === component.id)?.library_revision !== component.updated_at);
+  if (changed_library.length) return { ok: false, errors: changed_library.map(({ component }) =>
+    `${component.name}의 저장 정보가 불러온 뒤 바뀌었어요. 이 구성품을 목록에서 다시 불러와 최신 값을 확인해 주세요.`) };
+  const revisions = new Map(prev_base?.components.map(({ component }) => [component.id, component.updated_at]));
+  const component_revisions = r.components.flatMap(({ id }) => {
+    const updated_at = revisions.get(id);
+    return updated_at ? [{ id, updated_at }] : [];
+  });
 
-  try { await persist(r, f.id, client); } catch (e) {
+  try { await persist(r, f.id, client, before?.product.updated_at, component_revisions); } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
     throw e;
   }
@@ -67,9 +106,10 @@ export async function apply_imported(code: string, changes: Change[], source: 'c
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
+  const baseline = structuredClone(f);
   // AI가 읽은 값은 사람이 미리보기에서 골랐어도 "확인 필요" + 근거 메모로 저장
   apply_all(f, changes, (c) => (source === 'ai' ? `AI가 자료에서 읽음: "${c.evidence ?? ''}"` : undefined));
-  return save_product(f);
+  return save_product(f, undefined, baseline);
 }
 
 /** 1단계: 파일 · 글 → 민감정보를 가린 글 (AI 안 씀). 화면은 원래 글(왼쪽)과 가린 글(오른쪽)을 나란히 보여 주고,
@@ -140,31 +180,48 @@ export async function set_wait_reason(code: string, keys: string[], answer: Excl
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
+  const baseline = structuredClone(f);
   f.answers = { ...f.answers, ...Object.fromEntries(keys.map((k) => [k, answer])) };
-  return save_product(f, token);
+  return save_product(f, token, baseline);
 }
 
 export async function confirm_field(code: string, key: string, token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
-  const f = to_form(d);
-  f.answers = { ...f.answers, [key]: 'confirm' };
-  return save_product(f, token);
+  const item = build_detail_view(d).checks.find((check) => check.key === key);
+  if (!item) return stale_confirmation();
+  return save_confirmation(d, [item], token);
+}
+
+function stale_confirmation(): SaveResult {
+  return { ok: false, errors: ['확인 항목이 바뀌었어요. 목록을 새로고침한 뒤 다시 확인해 주세요.'] };
+}
+
+async function save_confirmation(d: ProductDetail, items: TodoItem[], token?: string): Promise<SaveResult> {
+  try {
+    const client = await product_editor_db(token);
+    await persist_confirmed_fields(d.product.id, items, client);
+  } catch (error) {
+    if (error instanceof SharedDbWriteBlocked) return { ok: false, errors: [error.message] };
+    if (typeof error === 'object' && error !== null && 'message' in error && error.message === 'stale_product_confirmation') return stale_confirmation();
+    throw error;
+  }
+  revalidatePath('/products');
+  revalidatePath(`/products/${d.product.code}`);
+  return { ok: true, code: d.product.code };
 }
 
 export async function confirm_source_fields(code: string, file: string, reviewed: ReviewSnapshot[], token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const candidates = new Map(build_detail_view(d).checks.map((item) => [item.key, item]));
-  if (!reviewed.length || reviewed.some((expected) => {
+  if (!reviewed.length || new Set(reviewed.map(({ key }) => key)).size !== reviewed.length || reviewed.some((expected) => {
     const item = candidates.get(expected.key);
     if (!item || !can_confirm_with_source(item) || review_source(item)?.file !== file) return true;
     const current = review_snapshot(item);
     return current.value !== expected.value || current.note !== expected.note || current.updated_at !== expected.updated_at;
-  })) return { ok: false, errors: ['확인 항목이 바뀌었어요. 목록을 새로고침한 뒤 다시 확인해 주세요.'] };
-  const f = to_form(d);
-  for (const { key } of reviewed) f.answers[key] = 'confirm';
-  return save_product(f, token);
+  })) return stale_confirmation();
+  return save_confirmation(d, reviewed.map(({ key }) => candidates.get(key)!), token);
 }
 
 /** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */

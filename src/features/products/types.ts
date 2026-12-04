@@ -93,6 +93,7 @@ export interface Component {
   nutrition_basis: '100g' | '100mL';
   unit_weight_g: number | null;
   nutrition_source: string | null;
+  updated_at?: string;
 }
 
 export interface ProductComponent {

@@ -2,15 +2,44 @@
 import 'server-only';
 import { write_db } from './data';
 import type { SaveRows } from './form';
+import type { TodoItem } from './view';
 import * as S from './sample';
 
 export class SteamedColumnMissing extends Error {
   constructor(names: string[]) { super(`이 DB에는 공장 증숙 여부를 저장할 칸이 아직 없어서 저장하지 않았어요(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed)를 적용한 뒤 다시 저장해 주세요.`); }
 }
 
+export async function persist_confirmed_fields(product_id: string, items: TodoItem[], client: ReturnType<typeof write_db>) {
+  const fields = items.map(({ key, row }) => {
+    const [entity_type, entity_id, field_key] = key.split(':');
+    return { entity_type, entity_id, field_key, updated_at: row?.updated_at ?? null };
+  });
+  if (client) {
+    const { error } = await client.rpc('confirm_product_fields', { p_product_id: product_id, p_fields: fields });
+    if (error) throw error;
+    return;
+  }
+  const now = new Date().toISOString();
+  fields.forEach(({ entity_type, entity_id, field_key }, index) => {
+    const previous = items[index].row;
+    const status = { ...previous, id: previous?.id ?? crypto.randomUUID(), entity_type: entity_type as 'product' | 'component',
+      entity_id, field_key, status: 'confirmed' as const, note: null, updated_at: now,
+      wait_reason: null, wait_who: null, requested_at: null, source_doc_id: previous?.source_doc_id ?? null, updated_by: previous?.updated_by ?? null };
+    replace(S.sample_status, (row) => row.entity_type !== entity_type || row.entity_id !== entity_id || row.field_key !== field_key, [status]);
+  });
+}
+
 /** 저장 한 번 = DB 함수 한 번 (중간에 실패하면 전부 취소). DB가 없으면 예시 데이터에 저장 */
-export async function persist(r: SaveRows, product_id: string, client = write_db()) {
-  if (!client) { save_to_sample(r, product_id); return; }
+export async function persist(r: SaveRows, product_id: string, client = write_db(), expected_updated_at?: string,
+  component_revisions: { id: string; updated_at: string }[] = []) {
+  if (!client) {
+    if ((expected_updated_at && S.sample_products.find((p) => p.id === product_id)?.updated_at !== expected_updated_at)
+      || component_revisions.some((entry) => S.sample_components.find((c) => c.id === entry.id)?.updated_at !== entry.updated_at)) {
+      throw new Error('stale_product_edit');
+    }
+    save_to_sample(r, product_id);
+    return;
+  }
   // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
   const has_col = await has_steamed_column(client);
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
@@ -23,7 +52,9 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     components: r.components.map(({ steamed: _s, ...c }) => c),
     statuses: r.statuses.filter((x) => x.field_key !== 'steamed'),
   };
-  const { error } = await client.rpc('save_product', { payload });
+  const { error } = expected_updated_at || component_revisions.length
+    ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions })
+    : await client.rpc('save_product', { payload });
   if (error) throw error;
 }
 
@@ -44,7 +75,7 @@ function save_to_sample(r: SaveRows, product_id: string) {
   const old = S.sample_products.find((p) => p.id === product_id);
   replace(S.sample_products, (p) => p.id !== product_id, [{ ...r.product, created_at: old?.created_at ?? now, updated_at: now }]);
   const ids = r.components.map((c) => c.id);
-  replace(S.sample_components, (c) => !ids.includes(c.id), r.components);
+  replace(S.sample_components, (c) => !ids.includes(c.id), r.components.map((component) => ({ ...component, updated_at: now })));
   replace(S.sample_links, (l) => l.product_id !== product_id, r.links);
   replace(S.sample_ingredients, (i) => !ids.includes(i.component_id), r.ingredients);
   for (const n of r.nutrition) { const { component_id, ...v } = n; S.sample_nutrition[component_id] = v; }
