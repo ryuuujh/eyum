@@ -66,7 +66,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     if (!quiet) { set_source(null); set_source_error(""); }
     load_source()
       .then((v) => { if (id === source_req.current) { set_source(v); set_source_error(""); } })
-      .catch((e: unknown) => { if (id === source_req.current) set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했어요."); });
+      .catch((e: unknown) => { if (id === source_req.current) set_source_error(e instanceof Error ? e.message : "제품 정보 불러오기 실패"); });
   };
   const reload_source = () => fetch_source(false);
   useEffect(() => {
@@ -103,7 +103,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   const lines = useMemo(() => (store ? product_lines(products, store.doc) : []), [products, store]);
   const acc = useMemo(() => (store ? accessory_lines(accessories, store.doc) : []), [accessories, store]);
 
-  if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요.</section>;
+  if (!country) return <section className={`${s.card} ${s.notice}`}>수출국 미선택 — 상단에서 선택</section>;
   if (source_error) {
     return (
       <section className={`${s.card} ${s.notice}`} role="alert">
@@ -114,7 +114,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   }
   if (!store || !source || !ui) return <section className={`${s.card} ${s.notice}`} role="status">CI/PL 내용을 불러오는 중…</section>;
   if (!products.length && !source.failed_products.length) {
-    return <section className={`${s.card} ${s.notice}`}>선택된 제품이 없습니다. 제품 관리 탭에서 수출할 제품을 선택하세요.</section>;
+    return <section className={`${s.card} ${s.notice}`}>선택된 제품 없음 — 제품 관리 탭에서 선택</section>;
   }
 
   const doc = store.doc;
@@ -124,7 +124,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     return (
       <section className={s.card}>
         <div className={s.alert} role="alert">
-          <b>지금 CI/PL은 {name[doc.dest_country]} 기준으로 작성돼 있어요.</b> {name[country]} 수출신고서에 그 값을 쓰면 목적국과 송장 내용이 맞지 않아요.
+          <b>CI/PL 수출국 불일치</b> — CI/PL {name[doc.dest_country]} 기준 / 신고서 {name[country]}
           <div className={s.row} style={{ marginTop: 8 }}>
             <Link className={s.btn} href={`/export_declaration?country=${doc.dest_country}`}>{name[doc.dest_country]} 수출신고서 보기</Link>
             <Link className={s.btn} href={cipl_href_for(country)}>{name[country]} 기준으로 CI/PL 작성하기</Link>
@@ -138,7 +138,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     return (
       <section className={s.card}>
         <div className={s.alert} role="alert">
-          <b>CI/PL 먼저 작성하세요.</b> 수출신고서의 송장번호·금액·수량·중량은 모두 CI/PL 값으로 채워요. 아직 이 나라 CI/PL에 제품 박스 수나 부속물품 수량이 없어요.
+          <b>CI/PL 미작성</b> — 제품 박스 수·부속물품 수량 없음 (송장번호·금액·수량·중량은 CI/PL 기준)
           <div className={s.row} style={{ marginTop: 8 }}>
             <Link className={s.btn} href={cipl_href_for(country)}>CI/PL 작성하기</Link>
           </div>
@@ -164,13 +164,13 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     if (await write_clipboard(value)) {
       set_copied(key);
       setTimeout(() => set_copied((k) => (k === key ? "" : k)), 800);
-      show(`복사했어요: ${value}`);
-    } else show("복사하지 못했어요", true);
+      show(`복사됨: ${value}`);
+    } else show("복사 실패", true);
   };
 
   const copy_value = (value: string, id: string, unit?: string) => (
     <>
-      <button type="button" className={`${s.copy} ${copied === id ? s.copied : ""}`} title="클릭해서 복사" onClick={() => void do_copy(value, id)}>{value}</button>
+      <button type="button" className={`${s.copy} ${copied === id ? s.copied : ""}`} title="클릭 시 복사" onClick={() => void do_copy(value, id)}>{value}</button>
       {unit && <span className={s.unit}>{unit}</span>}
     </>
   );
@@ -233,7 +233,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
         <div className={s.row}>
           <div>
             <h2>UNI-PASS 수출신고서 작성 안내</h2>
-            <p className={s.desc}>유니패스 화면과 같은 순서로, 칸마다 무엇을 넣을지 CI/PL에서 가져와 보여 줘요. 이 탭에서는 아무것도 바꾸지 않아요.</p>
+            <p className={s.desc}>유니패스 칸 순서 · CI/PL 값 기준 · 조회 전용</p>
           </div>
           <div className={s.spacer} />
           <Link className={s.btn} href={cipl_href()}>CI/PL 수정</Link>
@@ -241,14 +241,14 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
 
         {cipl_blocked && (
           <div className={s.alert} role="alert">
-            <b>CI/PL에서 먼저 해결할 것 {blockers.length}건</b> — 금액·수량·중량에 기대는 칸은 해결 전까지 값을 보여 주지 않아요.
+            <b>CI/PL 보완 필요 {blockers.length}건</b> — 해결 전 금액·수량·중량 칸 미표시
             <ul>{blockers.map((x, i) => <li key={i}>{x}</li>)}</ul>
             <Link className={s.btn} href={cipl_href()}>CI/PL 탭으로</Link>
           </div>
         )}
 
         <div className={s.legend}>
-          <span><span className={s.copy} aria-hidden="true">값</span> 클릭하면 복사</span>
+          <span><span className={s.copy} aria-hidden="true">값</span> 클릭 시 복사</span>
           <span><span className={s.pick}>[코드]</span> 목록에서 선택</span>
           <span className={s.act}>유니패스에서 처리</span>
           <span className={s.skip}>비워둠</span>
@@ -270,7 +270,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
           {tab === "c1" && sections(decl.common1, "c1")}
           {tab === "c2" && sections(decl.common2, "c2")}
 
-          {tab === "lan" && (!lane ? <p className={s.desc}>란으로 나눌 품목이 없어요.</p> : (
+          {tab === "lan" && (!lane ? <p className={s.desc}>란 대상 품목 없음</p> : (
             <>
               {sections(lane_fields(lane, lane_no + 1, decl.lanes.length, doc, cipl_blocked), `lan-${lane_no}`)}
               <div className={s.subtabs} role="tablist">
@@ -278,8 +278,8 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
                   <button key={k} type="button" role="tab" aria-selected={ui.lane_sub === k} className={ui.lane_sub === k ? s.subtab_on : ""} onClick={() => set({ lane_sub: k })}>{label}</button>
                 ))}
               </div>
-              {ui.lane_sub !== "model" ? <p className={s.note}>해당하는 경우에만 유니패스에서 등록합니다.</p> : cipl_blocked ? (
-                <p className={s.note}><span className={s.gap}>CI/PL 보완 필요: CI/PL에서 저장 막힘을 먼저 해결하세요 (위 목록)</span></p>
+              {ui.lane_sub !== "model" ? <p className={s.note}>해당 시에만 유니패스에서 등록</p> : cipl_blocked ? (
+                <p className={s.note}><span className={s.gap}>CI/PL 보완 필요: 저장 막힘 해결 후 표시 (상단 목록)</span></p>
               ) : (
                 <>
                   <table className={`${s.uf} ${s.spec}`}>
@@ -288,7 +288,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
                       {lane.rows.map((r, j) => (
                         <tr key={j}>
                           <td className={s.c}>{j + 1}</td>
-                          <td>{r.en ? copy_value(r.desc, `m-${lane_no}-${j}-d`) : <span className={s.gap}>영문으로: {r.desc}</span>}</td>
+                          <td>{r.en ? copy_value(r.desc, `m-${lane_no}-${j}-d`) : <span className={s.gap}>영문 품명 필요: {r.desc}</span>}</td>
                           <td className={s.c}><span className={s.skip}>비워둠</span></td>
                           <td className={s.r}>{copy_value(String(r.qty), `m-${lane_no}-${j}-q`)}</td>
                           <td className={s.c}>{copy_value(r.unit, `m-${lane_no}-${j}-u`)}</td>
@@ -299,12 +299,16 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
                       ))}
                     </tbody>
                   </table>
-                  <p className={s.note}>[행추가] 후 위 순서대로 붙여 넣으세요. 모델규격은 CI Description, 수량·단가·금액은 CI 값이에요. 한 란에 99행까지 넣을 수 있어요.
-                    {lane.rows.some((r) => price_text(r.price).split(".")[1]?.length > 2) && " 단가가 소수 4자리인 행은 금액을 CI 값 그대로 넣으세요 (단가 × 수량을 다시 계산하면 센트가 달라질 수 있어요)."}</p>
+                  <ul className={s.note}>
+                    <li>[행추가] 후 표 순서대로 붙여넣기</li>
+                    <li>모델규격 = CI Description · 수량·단가·금액 = CI 값</li>
+                    <li>란당 최대 99행</li>
+                    {lane.rows.some((r) => price_text(r.price).split(".")[1]?.length > 2) && <li>단가 소수 4자리 행: 금액은 CI 값 그대로 입력 (재계산 시 센트 오차)</li>}
+                  </ul>
                 </>
               )}
 
-              <h3 className={s.ufh}>란 목록 <span className={s.why}>· 세번부호가 다르면 란을 나눕니다. 란을 고친 뒤 유니패스에서 [수정]을 눌러야 저장돼요.</span></h3>
+              <h3 className={s.ufh}>란 목록 <span className={s.why}>· 세번부호별 란 구분 · 란 변경 후 유니패스 [수정] 클릭 시 저장</span></h3>
               <table className={`${s.uf} ${s.spec} ${s.lanes}`}>
                 <thead><tr><th>NO</th><th>세번부호</th><th>품명</th><th>모델규격</th></tr></thead>
                 <tbody>
@@ -327,7 +331,10 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
 
           {tab === "att" && (
             <>
-              <p className={s.note}>인보이스(CI)가 있으면 첨부하고, 없으면 첨부 없이 전송해도 됩니다. CI·PL 파일은 CI/PL 탭에서 받아 유니패스 첨부파일 칸에 올리세요.</p>
+              <ul className={s.note}>
+                <li>CI 있으면 첨부, 없으면 첨부 없이 전송 가능</li>
+                <li>CI·PL 파일: CI/PL 탭에서 다운로드 → 유니패스 첨부파일 칸에 업로드</li>
+              </ul>
               <table className={s.uf}>
                 <tbody>
                   <tr><th scope="row">상업송장 (CI)</th><td><Link className={s.btn} href={cipl_href("CI")}>CI/PL 탭에서 받기</Link></td></tr>
@@ -337,10 +344,10 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
               <h3 className={s.ufh}>전송 후 순서</h3>
               <ol className={s.steps}>
                 <li>유니패스에서 신고서 <b>[전송]</b></li>
-                <li>전자신고 &gt; <b>처리현황</b>에서 결과 확인 (오류통보가 오면 고쳐서 재전송)</li>
-                <li>수리되면 통관서식출력 &gt; <b>수출신고필증</b> 출력</li>
+                <li>전자신고 &gt; <b>처리현황</b>에서 결과 확인 (오류통보 시 수정 후 재전송)</li>
+                <li>수리 후 통관서식출력 &gt; <b>수출신고필증</b> 출력</li>
               </ol>
-              <p className={s.why}>신고번호·수리일·필증은 이 탭에 저장하지 않아요 (저장 여부 미정).</p>
+              <p className={s.why}>신고번호·수리일·필증 미저장 (저장 여부 미정)</p>
             </>
           )}
         </div>
