@@ -1,6 +1,6 @@
 // HOME 날짜·시간 계산. cursor_test HOME(datetime.ts · calendar.ts · events.ts)의 검증된 로직을 옮겨 왔다.
 // 외부 API 없이 Intl + IANA 시간대만 쓴다. 날짜 키(YYYY-MM-DD)는 시간대와 무관한 달력 날짜로 다룬다.
-import { event_type_keys, hq_timezone, type EventType } from "./home_constants";
+import { hq_timezone, is_event_type, type EventTypeId } from "./home_constants";
 
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -225,7 +225,7 @@ export function events_on<T extends SpanLike & { start_time: string | null }>(ev
 
 export type EventInput = {
   title: string;
-  event_type: EventType;
+  event_type: EventTypeId;
   start_date: string;
   end_date: string;
   all_day: boolean;
@@ -246,7 +246,7 @@ export function validate_event(input: EventInput): EventErrors {
   const title = input.title.trim();
   if (!title) errors.title = "일정 제목을 입력해 주세요.";
   else if (title.length > 200) errors.title = "제목은 200자 이내로 입력해 주세요.";
-  if (!event_type_keys.includes(input.event_type)) errors.event_type = "일정 유형을 선택해 주세요.";
+  if (!is_event_type(input.event_type)) errors.event_type = "일정 유형을 선택해 주세요.";
   if (!date_re.test(input.start_date)) errors.start_date = "시작 날짜를 입력해 주세요.";
   if (!date_re.test(input.end_date)) errors.end_date = "종료 날짜를 입력해 주세요.";
   if (!errors.start_date && !errors.end_date && input.end_date < input.start_date) {
@@ -299,10 +299,12 @@ function event_span(event: TimedSpan) {
  * 끝났는지는 날짜가 아니라 일정의 현지 종료 시각으로 판단한다
  * (예: 파리 12/1 20:00 미팅은 한국 12/2 04:00이므로, 한국 날짜가 12/2로 바뀌어도 끝나기 전까지 남는다).
  * 오늘·D-day는 시작 시각을 한국 날짜로 바꿔 센다. 진행 중인 여러 날 일정은 오늘 시작한 것으로 보고, 같으면 먼저 끝나는 일정 우선.
- * 오늘 끝난 시간 일정(예: 10:00~11:00 미팅)은 바로 빼지 않고 오늘 밤까지 "종료"로 남겨, 오늘 무엇이 있었는지 보이게 한다(오늘 일정 중 맨 뒤).
+ * 오늘 끝난 시간 일정(예: 10:00~11:00 미팅)은 바로 빼지 않고 오늘 밤까지 "종료"로 남겨, 오늘 무엇이 있었는지 보이게 한다.
+ * 끝난 일정은 개수 한도(limit)를 쓰지 않고 목록 맨 끝에 따로 붙인다(최근에 끝난 것부터, 최대 limit건).
+ * 그래서 오늘 끝난 일정이 많아도 아직 남은 일정(내일 일정 등)이 밀려나지 않는다 (PR #24 리뷰).
  */
 export function select_upcoming<T extends TimedSpan>(events: T[], today: string, now: Date = new Date(), limit = 20): UpcomingItem<T>[] {
-  return events
+  const rows = events
     .flatMap((event) => {
       if (!date_re.test(event.start_date) || !date_re.test(event.end_date)) return [];
       const span = event_span(event);
@@ -316,20 +318,27 @@ export function select_upcoming<T extends TimedSpan>(events: T[], today: string,
       event,
       start_key: span.start_key,
       end_key: span.end_key,
+      end_at: span.end.getTime(),
       status: (ended ? "ended" : span.start_key < today ? "ongoing" : span.start_key === today ? "today" : "upcoming") as UpcomingStatus,
       days_until_start: Math.max(0, diff_days(today, span.start_key)),
       days_until_end: Math.max(0, diff_days(today, span.end_key)),
-    }))
+    }));
+  // 아직 남은 일정: 진행 중은 오늘 시작한 것으로 보고 가까운 순, 같은 날이면 먼저 끝나는 일정 우선. 한도(limit)는 이 일정들만 쓴다
+  const active = rows
+    .filter((row) => row.status !== "ended")
     .sort((a, b) => {
-      const ka = a.status === "ongoing" || a.status === "ended" ? today : a.start_key;
-      const kb = b.status === "ongoing" || b.status === "ended" ? today : b.start_key;
+      const ka = a.status === "ongoing" ? today : a.start_key;
+      const kb = b.status === "ongoing" ? today : b.start_key;
       if (ka !== kb) return ka < kb ? -1 : 1;
-      // 같은 날이면 끝난 일정은 아직 남은 일정 뒤로
-      if ((a.status === "ended") !== (b.status === "ended")) return a.status === "ended" ? 1 : -1;
       return a.end_key < b.end_key ? -1 : a.end_key > b.end_key ? 1 : 0;
     })
-    .slice(0, limit)
-    .map(({ event, status, days_until_start, days_until_end }) => ({ event, status, days_until_start, days_until_end }));
+    .slice(0, limit);
+  // 오늘 끝난 일정: 한도와 따로, 목록 맨 끝에 최근에 끝난 것부터
+  const ended = rows
+    .filter((row) => row.status === "ended")
+    .sort((a, b) => b.end_at - a.end_at)
+    .slice(0, limit);
+  return [...active, ...ended].map(({ event, status, days_until_start, days_until_end }) => ({ event, status, days_until_start, days_until_end }));
 }
 
 export function d_day_label(days: number) {

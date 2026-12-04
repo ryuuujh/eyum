@@ -23,6 +23,7 @@ const in_progress_label = "작성 중";
 export type WorkItem = {
   work_id: string;
   work_type: WorkType;
+  /** 탭이 붙인 문서 이름. 화면 제목은 쓰지 않고 '제품명 + 서류 종류'로 만든다 (제품명이 없을 때만 대신 씀) */
   title: string | null;
   product_name: string | null;
   country_code: string | null;
@@ -57,14 +58,31 @@ function stamp(iso: string) {
   return `${date_key_in_zone(at, hq_timezone).slice(5).replace("-", "/")} ${format_clock(at, hq_timezone)}`;
 }
 
+/**
+ * 화면 제목 규칙 (팀 결정): 제품명 + 서류 종류 (예: 떡볶이 소스 CoA 번역).
+ * 임시 저장 때 이름을 따로 받지 않으므로 탭마다 다르게 짓지 않고 HOME이 같은 규칙으로 만든다.
+ * 제품명이 없으면 탭이 보낸 제목, 그것도 없으면 서류 종류만
+ */
+export function work_display_title(item: Pick<WorkItem, "work_type" | "title" | "product_name">) {
+  const type = work_types[item.work_type];
+  const product = item.product_name?.trim();
+  if (product) return `${product} ${type}`;
+  return item.title?.trim() || type;
+}
+
 function WorkRow({ item }: { item: WorkItem }) {
-  const meta = [work_types[item.work_type], country_name(item.country_code), item.product_name, item.last_action].filter(Boolean).join(" · ");
+  // 제품명·서류 종류는 제목에 있으므로 제목 오른쪽에 나라만 (제품명이 없으면 서류 종류도).
+  // 마지막 작업 내용(last_action)은 탭마다 적는 방식이 달라 작업을 구분하는 데 도움이 안 돼 보이지 않는다 (담당자 결정)
+  const meta = [item.product_name?.trim() ? null : work_types[item.work_type], country_name(item.country_code)].filter(Boolean).join(" · ");
   return (
     <li className={styles.work_row}>
       <span className={styles.status_chip}>{in_progress_label}</span>
       <span className={styles.row_text}>
-        <span className={styles.list_title}>{item.title || work_types[item.work_type]}</span>
-        <span className={styles.list_meta}>{meta}</span>
+        {/* 제목 오른쪽에 나라 (한 줄). 제목이 길면 제목만 말줄임 */}
+        <span className={styles.work_title_line}>
+          <span className={styles.list_title}>{work_display_title(item)}</span>
+          {meta && <span className={styles.work_country}>{meta}</span>}
+        </span>
       </span>
       <span className={styles.row_time} title={`마지막 저장 ${format_date_time_ko(item.last_saved_at)}`}>{stamp(item.last_saved_at)}</span>
       <Link href={item.resume_url} prefetch={false} className={styles.button_small}>이어서</Link>
@@ -109,7 +127,8 @@ export function WorkItemsCard() {
       )}
       {show_all && (
         <HomeDialog title={`이어서 할 작업 전체 (${items.length})`} on_close={() => set_show_all(false)} wide>
-          <ul className={styles.plain_list}>
+          {/* 8건이 넘으면 목록 안에서 스크롤 (팝업이 화면 밖으로 길어지지 않게) */}
+          <ul className={`${styles.plain_list} ${styles.work_dialog_list}`}>
             {items.map((item) => (
               <WorkRow key={`${item.work_type}:${item.work_id}`} item={item} />
             ))}
