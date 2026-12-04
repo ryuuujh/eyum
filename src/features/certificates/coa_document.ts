@@ -161,12 +161,15 @@ const qualitative: { value: string; re: RegExp }[] = [
   { value: "음성", re: /음성|阴性|陰性|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh|เป็นลบ/giu },
   { value: "양성", re: /양성|阳性|陽性|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh|เป็นบวก/giu },
   { value: "불검출", re: /(?<!\p{L})absent(?:e|s|es)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})|(?<!\p{L})(?:ausente|assente)s?(?!\p{L})|(?<!\p{L})ausencia(?!\p{L})/giu },
-  { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<=(?<!\p{L})(?:the|upon|following|after|on)\s+)detection(?=\s+of(?!\p{L}))|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
+  { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<=(?<!\p{L})(?:upon|following|after|on|due\s+to|because\s+of|owing\s+to)\s+(?:the\s+)?)detection(?=\s+of(?!\p{L}))|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
   { value: "적합", re: /적합|합격|合格|符合|適合|适合|(?<!\p{L})conform(?:e|es|s|ed|ing)?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt|ph[ùu] h[ợo]p|(?<!\p{L})(?:konform|cumple|memenuhi\s+syarat|lulus)(?!\p{L})|ผ่าน/giu },
 ];
-// 검출의 명사꼴은 앞에 the·upon·following이 붙을 때만 (following the detection of Salmonella → 검출). 시험명 'Detection of Salmonella'는 판정이 아니다
+// 검출의 명사꼴은 일이 일어난 뒤를 말할 때만 (following·upon·after·due to (the) detection of Salmonella → 검출).
+// 시험명 'Detection of Salmonella'와 용도 'used for the detection of'는 판정이 아니다
 // 판정 낱말이 들어 있지만 판정이 아닌 말 (적합성·적합 여부·적합하게, 검출 여부·검출 방법): 판정 낱말을 찾기 전에 지운다
 const not_judgment_re = /부적합\s?여부|적합\s?(?:성|도|여부)|적합하게|적합하도록|검출\s?(?:여부|방법)|검출법/gu;
+// 검출의 용도·방법을 말하는 말 (이 방법은 살모넬라 검출에 사용된다, 검출하는 데, 검출을 위한, 検出に用いる, để phát hiện, pour la détection de)
+const purpose_re = /검출\s?(?:에\s?(?:사용|쓰|이용|적용)|을\s?위|하기\s?위|하는\s?데|하는\s?(?:방법|시험|목적)|용(?![\p{Script=Hangul}])|\s?목적)|検出(?:に(?:用い|使用|使)|するため|用|方法|法)|检出(?:方法|用)|(?<!\p{L})(?:để|dùng\s+để)\s+ph[áa]t\s+hi[ệe]n|ph[ưu][ơo]ng\s+ph[áa]p\s+ph[áa]t\s+hi[ệe]n|(?<!\p{L})pour\s+(?:la\s+)?d[ée]tection|m[ée]thode\s+de\s+d[ée]tection|(?<!\p{L})for\s+(?:the\s+)?detection(?!\p{L})|(?<!\p{L})detection\s+methods?(?!\p{L})/giu;
 // 긴 문장에서는 판정이 아닌 뜻으로 흔히 쓰는 낱말 (the present report, pass through, in the absence of)
 const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pass(?:ed)?|pos|neg)$/iu;
 
@@ -199,7 +202,8 @@ const korean_negated_after = {
 // 부정어와 판정 낱말 사이를 나누는 곳 (쉼표·and·or 등)과, 나뉜 조각에 따로 있는 동사(was observed, a été observée)
 const clause_join_re = /,|(?<!\p{L})(?:and|or|nor|et|ou|ni|và|hoặc|und|oder|dan|atau)(?!\p{L})/giu;
 const and_join_re = /(?<!\p{L})(?:and|et|và|und|dan)(?!\p{L})/iu;
-const finite_verb_re = /(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|grew|grown|ont|est|sont|été|était|étaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|eu|avait|avaient|đã|được|telah)(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és)(?!\p{L})/iu;
+// -ed 낱말 뒤에 바로 이름이 오면 꾸밈말이다 (No confirmed Salmonella colonies were detected: confirmed는 동사가 아님)
+const finite_verb_re = /(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|grew|grown|ont|est|sont|été|était|étaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|eu|avait|avaient|đã|được|telah)(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})(?!\s+(?!(?:on|in|at|from|with|by|for|to|under|during|after|before|within|and|or|but|nor|the|a|an|this|that|these|those|its|their|was|were|is|are|been|be|has|have|had|could|can|may|might|would|will|should|must|not)(?!\p{L}))\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és)(?!\p{L})/iu;
 // 대상이 아니라 자리를 말하는 구절 (on the control plate, in the blank): 목록의 시험명인지 따로 된 절인지 가리기 어렵게 만든다
 const place_phrase_re = /(?<!\p{L})(?:on|in|at|from|within|sur|dans|trên|trong|auf|im|en|di|pada)\s+(?:the|a|an|la|le|les|l['’]|un|une|der|die|dem|el|il|lo)(?!\p{L})/iu;
 /**
@@ -372,6 +376,7 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
   let masked = text
     .replaceAll(unclear_mark, " ".repeat(unclear_mark.length))
     .replace(not_judgment_re, (word) => " ".repeat(word.length))
+    .replace(purpose_re, (word) => " ".repeat(word.length))
     // 전각 숫자·기호(중국어·일본어 문서)는 반각과 같은 값으로 본다: ５.０％ = 5.0%
     .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0))
     .replace(/[Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))

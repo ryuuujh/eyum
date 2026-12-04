@@ -516,3 +516,12 @@
 - **추가 요청 (같은 날)**: '반려당할 일 없는지' 물음에 화면 확인은 안 했다고 답하자 직접 다시 확인해 달라고 함. → 시험용 Edge 창에서 가짜 AI 번역으로 화면 확인 중 오류 2개를 찾아 고침.
   - `coa_document.ts` `set_aside_unsure`: 애매한 판정(직접 확인)을 대조에서 뺄 때 맞은편 짝을 다른 문단에서 골라, 다른 문단의 실제 오류가 가려짐('원본 파일과 다른 값'이 2가 아니라 1). → 원본 대조에서는 같은 자리(문단·표 행)의 판정만 짝으로 뺌.
   - `coa_panes.tsx`: 원본 대조 줄의 '판정 짝 직접 확인'이 부정 범위 경우까지 담게 되어 이름을 '판정 직접 확인'으로 바꿈(설명 글은 3차 때 두 경우 모두 적어 둠).
+
+## 2026-12-04 / CoA PR #22 5차 리뷰 반영 (꾸밈말 confirmed, 검출 용도 문장)
+- **요청**: PM 반려. ① 'No confirmed Salmonella colonies were detected in the sample.'은 불검출인데 '검출됐다'로 옮겨야 일치로 나옴. ② 'This method is used for the detection of Salmonella.'(시험방법 설명)을 '살모넬라가 검출됐다'로 옮겨도 일치로 나옴. 애매하면 직접 확인도 괜찮다고 함.
+- **원인**: 4차에 넣은 규칙이 지나쳤음. ① -ed 낱말을 모두 동사로 봐서 confirmed를 '부정어의 절이 이미 끝난 표시'로 읽음 → 검출. ② 검출의 명사꼴을 the 뒤에서 검출로 읽게 해 'for the detection of'(용도)도 검출 판정이 됨.
+- **변경** (`coa_document.ts`):
+  - `finite_verb_re`: -ed 낱말 바로 뒤에 이름(전치사·관사·조동사·접속사가 아닌 낱말)이 오면 꾸밈말로 보고 동사에서 뺌(confirmed·isolated·suspected Salmonella).
+  - 검출의 명사꼴은 following·upon·after·on·due to·because of·owing to (the) detection of일 때만 검출로 읽음.
+  - `purpose_re` 추가: 검출의 용도·방법을 말하는 말(검출에 사용·검출하는 데·검출을 위한·검출하기 위해·검출용·検出に用いる·检出方法·để phát hiện·pour la détection·for the detection·detection method)은 판정을 찾기 전에 지움.
+  - `feature_spec.md` '부정어 범위' 행 보강.
