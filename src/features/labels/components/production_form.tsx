@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cx, ui } from '../../../components/ui';
 import type { Entry, LocalParty, Party, ProductionInput } from '../services/label_output';
 import { operator_roles } from '../services/label_output';
-import { empty_party, exporter_missing, parse_period } from '../services/workspace_state';
+import { empty_party, exporter_missing, parse_period, period_note } from '../services/workspace_state';
 import styles from '../../../app/labels/labels.module.css';
 const role_names:Record<string,string>={importer:'수입자',food_business_operator:'식품사업자',distributor:'유통업자',agent:'대리인'};
 const date_type_names:Record<string,string>={best_before:'품질유지기한',use_by:'소비기한'};
@@ -48,8 +48,10 @@ export function ProductionForm({value,date_period,extra,onChange}:{value:Product
  return <div className={styles.production_form}><div className={styles.row_fields}>
  {/* 12/3 PM: 기한은 제품 관리 기한(기간)으로 자동 계산하고 따로 표시하지 않는다(계산 결과는 라벨 미리보기에 나온다). 기간을 못 읽을 때만 직접 입력 칸을 보인다. */}
  <EntryInput title="제조일" width="w_date" date required entry={value.manufactured_at} onChange={manufactured_at=>set({manufactured_at})}/>
- {!auto&&<EntryInput title={`${expiry_title} · 직접 입력`} width="w_date" date required entry={value.expiry_at} onChange={expiry_at=>set({expiry_at})}/>}
+ {!auto&&<EntryInput title={value.date_type?`${expiry_title} (직접 입력)`:'기한 (직접 입력)'} width="w_date" date required entry={value.expiry_at} onChange={expiry_at=>set({expiry_at})}/>}
  <EntryInput title="로트 번호" width="w_mid" required entry={value.lot} onChange={lot=>set({lot})}/>{extra}</div>
+ {/* 12/4(PR #26 의견): 직접 입력 사유는 칸 제목에 길게 넣지 않고(칸 정렬 깨짐) 한 줄 안내로 따로 둔다. 기한 종류가 비어 있으면 제품 관리에서 확인 필요. */}
+ {!auto&&<p className={styles.expiry_hint}>{period_note(date_period)}{value.date_type?'':' 기한 종류도 제품 관리에서 확인이 필요해요.'}</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
  {/* 12/3 PM: 수출자는 선택 항목이라 접어 둔다. */}
  <details><summary>수출자 (선택){value.exporter&&(value.exporter.name.value||value.exporter.address.value)?` · ${value.exporter.name.value||'입력됨'}`:''}{exporter_gap.length>0&&<span className={styles.warn}> · {exporter_gap.map(g=>g.replace('수출자 ','')).join('·')} 필요</span>}</summary><PartyInput title="수출자" party={value.exporter} required={exporter_gap.length>0} onChange={exporter=>set({exporter})}/></details></div>;

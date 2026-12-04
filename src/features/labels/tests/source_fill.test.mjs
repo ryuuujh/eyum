@@ -16,7 +16,8 @@ const row=(d,k)=>d.rows.find(r=>r.key===k);
 test('싱가포르 개별포장: 영어 원문은 자동 생성, 한국어 원문은 번역 필요',()=>{
  const p=ready(),d=fill_from_product(p,generate_draft(p,'sg','unit'));
  assert.equal(row(d,'instructions').text,'Add hot water and stir.');assert.equal(row(d,'instructions').status,'candidate');assert.equal(row(d,'instructions').source_fill.translate,false);
- assert.equal(row(d,'storage').text,'Keep frozen.');assert.equal(row(d,'storage').source_fill,undefined,'이미 문구가 있는 줄은 그대로');
+ // 12/4 PR #26 의견 3: 냉동 + 상세 보관 문구가 확인돼 있으면 'Keep frozen.'으로 덮지 않고 상세 원문을 번역 필요로 둔다
+ assert.equal(row(d,'storage').text,'서늘한 곳에 보관');assert.equal(row(d,'storage').status,'pending');assert.equal(row(d,'storage').source_fill.translate,true);
  const ing=row(d,'ingredients');assert.equal(ing.status,'pending');assert.equal(ing.source_fill.translate,true);
  assert.equal(ing.text,'조랭이떡: 쌀가루(태국산), 기장가루(프랑스산) / 대파 참깨 고명: 건대파(대만산), 볶은 참깨(인도산) / 사과 고추 소스: 사과 퓌레(폴란드산), 물(태국산), 고춧가루(튀르키예산)');
  assert.equal(row(d,'allergens').text,'함유: 참깨');assert.equal(row(d,'allergens').status,'pending');
@@ -42,6 +43,7 @@ test('직접 수정하면 원문 표시가 사라지고 직접 수정 상태',()
 });
 test('교차접촉 "해당 없음"은 알레르기 문구에 넣지 않음',()=>{
  const r=raw();confirm(r,'component.조랭이떡.cross_contact','해당 없음');confirm(r,'component.사과 고추 소스.cross_contact','밀을 사용한 시설에서 제조');
+ for(const c of ['조랭이떡','대파 참깨 고명','사과 고추 소스']){const f=r.fields.find(x=>x.key===`component.${c}.ingredients`);if(f.status!=='confirmed'){if(f.status==='needs_check')r.summary.needs_check--;else r.summary.missing--;r.summary.usable++;Object.assign(f,{status:'confirmed',status_label:'확인됨',usable:true});}}
  const p=map_product(validate_product(r)),d=fill_from_product(p,generate_draft(p,'sg','unit'));
  assert.equal(row(d,'allergens').text,['함유: 참깨','교차접촉: 밀을 사용한 시설에서 제조'].join('\n'));
 });
@@ -124,4 +126,17 @@ test('외박스 수치: 비정상 값·포장 정보 불일치·총중량<순중
  // 반올림 범위(1% 또는 0.01 kg) 안은 일치로 봄, 개별 내용량이 확인되지 않으면 계산 비교 없이 필드값 사용
  assert.equal(outer_values(with_outer({...ok3,'export.ctn_net_kg':{raw:2}},{units_per_ctn:12,net_kg:2,gross_kg:2.5}),'sg').net_weight.text,'2 kg');
  assert.equal(outer_values(with_outer({...ok3,'export.ctn_net_kg':{raw:122}},{units_per_ctn:12,net_kg:122,gross_kg:1222},false),'sg').net_weight.text,'122 kg');
+});
+
+test('보관: 상세 문구가 없을 때만 냉동 정형 문구(Keep frozen / À conserver congelé) 유지, 있으면 상세 원문(FR·SG 공통)',()=>{
+ const r=raw();confirm(r,'product.cooking_en','Add hot water and stir.');const p=map_product(validate_product(r));
+ assert.equal(row(fill_from_product(p,generate_draft(p,'sg','unit')),'storage').text,'Keep frozen.');
+ assert.equal(row(fill_from_product(p,generate_draft(p,'fr','unit')),'storage').text,'À conserver congelé.');
+ const r2=raw();confirm(r2,'product.storage_text','영하 18도 이하 보관, 해동 후 재냉동 금지');const q=map_product(validate_product(r2));
+ for(const c of ['sg','fr']){const s=row(fill_from_product(q,generate_draft(q,c,'unit')),'storage');assert.equal(s.text,'영하 18도 이하 보관, 해동 후 재냉동 금지');assert.equal(s.source_fill.translate,true);}
+});
+
+test('미확인 원재료 구성품의 알레르기 후보는 "함유"로 단정하지 않음(라벨 줄은 보류)',()=>{
+ const p=map_product(validate_product(raw()));const d=fill_from_product(p,generate_draft(p,'sg','unit'));
+ assert.equal(row(d,'allergens').text,'');assert.equal(row(d,'allergens').status,'pending');
 });

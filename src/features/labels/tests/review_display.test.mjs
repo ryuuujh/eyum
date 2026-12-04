@@ -91,8 +91,10 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k} 라�
  const pending=rows.filter(x=>x.status==='pending'&&x.key!=='precaution'&&!form.has(x.key));
  // 제품 수치는 같은 사유끼리 이름을 묶으므로 줄 안의 이름 수로 센다(빠짐·중복 없이 정확히 같은 수).
  const names=a=>a.id==='product_values'?a.lines.flatMap(l=>l.split(' — ')[0].split(', ')):a.lines;
+ // 12/4: 조건부 항목(비어 있는 외박스 보관·조리, 조리)은 참고로, 제품 관리 API 미연동 수치는 연동 대기로 분리 — 합치면 이전과 같은 수
  const listed=r.action.filter(a=>['translate','pending','product_values'].includes(a.id)).reduce((n,a)=>n+names(a).length,0);
- assert.equal(listed,pending.length);
+ const side=(r.notes.find(n=>n.id==='conditional')?.lines.length??0)+(r.linkage[0]?.lines.length??0);
+ assert.equal(listed+side,pending.length);
  assert.ok(!(r.action.find(a=>a.id==='pending')?.lines??[]).some(l=>l.startsWith('주의 문구')),'주의 문구는 강제하지 않음');
  const tr=r.action.find(a=>a.id==='translate');if(tr)assert.ok(tr.lines.every(l=>/\(제품 관리 (한국어|영문) 원문\)$/.test(l)),'번역 필요는 원문 종류와 함께');
  // 상세 영역별 사유: 규제 점검 문장·조치 필요 문장과 겹치지 않고 서로 중복 없음, 알레르기 묶음은 알레르기 상세로 대신
@@ -138,11 +140,12 @@ test('라벨 필수 사항: 빨간 칸과 같은 원인은 숨기고, 빨간 칸
  const r4=label_review_result(base_input(o3.evidence,o3.review,{exporter_entered:true}));
  assert.ok(r4.action.find(a=>a.id==='input_errors').lines.some(l=>/수출자/.test(l)));
 });
-test('직접 수정한 문구는 조치 필요에 재확인 항목으로, 없으면 표시 안 함',()=>{
+test('직접 수정한 문구는 참고(조치 아님)로, 없으면 표시 안 함',()=>{
  const p=product(),{evidence,review}=ctx(p,'sg','unit');
  const r=label_review_result(base_input(evidence,review,{rows:edit_draft_rows(p)}));
- assert.deepEqual(r.action.find(a=>a.id==='edited').lines,['주의 문구']);
- assert.ok(!label_review_result(base_input(evidence,review,{rows:generate_draft(p,'sg','unit').rows})).action.some(a=>a.id==='edited'));
+ assert.deepEqual(r.notes.find(a=>a.id==='edited').lines,['주의 문구']);
+ assert.ok(!r.action.some(a=>a.id==='edited'),'일반 확인 권고는 조치 필요가 아님');
+ assert.ok(!label_review_result(base_input(evidence,review,{rows:generate_draft(p,'sg','unit').rows})).notes.some(a=>a.id==='edited'));
 });
 test('조치할 것이 없으면 조치 필요가 비고, 근거가 없으면 점검 0개',()=>{
  const r=label_review_result(base_input(null,null));
@@ -175,4 +178,43 @@ test('저장 제한 기준: 빈칸과 같은 원인은 제외, 날짜 순서·�
  const o=reasons({manufactured_at:entry('2026-11-01'),expiry_at:entry('2026-10-01'),lot:entry('L1'),local_parties:[party('SG')]});
  const r=label_review_result(base_input(evidence,{...review,groups:[...review.groups,{id:'production',title:'생산분·책임사업자',rows:[],reasons:o}]}));
  assert.deepEqual(r.action.find(a=>a.id==='input_errors').lines,production_input_errors([],o));
+});
+
+// ───── 12/4 최유진 PM 요청: 검토 결과 간소화 ─────
+test('조치 필요 집계는 경고 종류 수가 아니라 실제 조치 항목 수의 합',()=>{
+ const p=product(),{evidence,review}=ctx(p,'fr','unit');
+ const rows=fill_from_product(p,generate_draft(p,'fr','unit')).rows;
+ const r=label_review_result(base_input(evidence,review,{rows,missing_fields:[{key:'a',label:'영문명',component:null,status_label:'미확인'},{key:'b',label:'보관',component:null,status_label:'미확인'}],held_reasons:['영양 보류 사유'],pack:'unit'}));
+ assert.equal(r.action_count,r.action.reduce((n,a)=>n+a.count,0));
+ assert.ok(r.action_count>r.action.length,'항목이 여러 개인 종류가 있으면 종류 수보다 큼');
+ assert.equal(r.action.find(a=>a.id==='product_fields').count,2);
+ assert.ok(r.action.every(a=>Number.isInteger(a.count)&&a.count>0));
+});
+test('외박스: 개별포장 기준 보관·조리 미입력은 조건부 참고, 제품 관리 API 미연동 수치는 연동 대기(사용자 조치 아님)',()=>{
+ const p=product(),{evidence,review}=ctx(p,'sg','outer');
+ const rows=fill_from_product(p,generate_draft(p,'sg','outer')).rows;
+ const r=label_review_result(base_input(evidence,review,{rows,pack:'outer'}));
+ const cond=r.notes.find(n=>n.id==='conditional');
+ assert.ok(cond&&cond.lines.includes('보관 방법')&&cond.lines.includes('조리 방법'));
+ assert.ok(!r.action.flatMap(a=>a.lines).some(l=>/^(보관 방법|조리 방법)/.test(l)),'조건 미확인 항목은 필수 조치가 아님');
+ // 수치: 이 가상 제품 응답에는 export 필드가 없으므로 연동 대기로만 보이고 제품 수치 확인 필요(사용자 조치)에는 없다
+ assert.ok(r.linkage.length===1&&/연동 대기/.test(r.linkage[0].title));
+ assert.ok(r.linkage[0].lines.length>0);
+ assert.ok(!r.action.some(a=>a.id==='product_values'&&a.lines.some(l=>l.includes('반영 대기'))));
+ // 개별포장에서는 조리만 조건부(보관은 그대로 조치)
+ const u=fill_from_product(p,generate_draft(p,'sg','unit')).rows.map(x=>x.key==='storage'?{...x,status:'pending',text:''}:x);
+ const ru=label_review_result(base_input(ctx(p,'sg','unit').evidence,ctx(p,'sg','unit').review,{rows:u,pack:'unit'}));
+ assert.ok(ru.action.find(a=>a.id==='pending')?.lines.some(l=>l.startsWith('보관 방법')));
+});
+test('직접 입력한 제조원 외국어 명칭은 참고로만 남고 공식 명칭 확인 전임을 밝힘, 번역 필요에서는 빠짐',()=>{
+ const p=product(),{evidence,review}=ctx(p,'fr','unit');
+ const base=fill_from_product(p,generate_draft(p,'fr','unit'));
+ const before=label_review_result(base_input(evidence,review,{rows:[],all_rows:base.rows,pack:'unit'}));
+ const had=before.action.find(a=>a.id==='translate');
+ const edited=edit_draft(base,'manufacturer','Fabricant Démo SARL');
+ const after=label_review_result(base_input(evidence,review,{rows:[],all_rows:edited.rows,pack:'unit'}));
+ assert.ok(!(after.action.find(a=>a.id==='translate')?.lines??[]).some(l=>l.startsWith('제조원')));
+ if(had&&had.lines.some(l=>l.startsWith('제조원')))assert.ok(true);
+ assert.ok(after.notes.find(n=>n.id==='edited').lines.some(l=>/제조원.*공식 명칭 확인 전/.test(l)));
+ assert.ok(!after.action.some(a=>/공식 명칭 확인 완료|검증 완료/.test(a.title)));
 });

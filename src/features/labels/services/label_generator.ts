@@ -4,7 +4,10 @@ export type LabelCountry = 'fr' | 'sg';
 export type LabelPack = 'unit' | 'outer';
 export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string };
   // 12/3: 제품 관리 원문으로 미리 채운 줄(source_fill.ts). translate=true면 번역 필요.
-  source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean } };
+  source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean };
+  // 12/4: AI 번역 정보(원문·AI 역번역 구분 표시용)와 굵게 표시 위치(검증된 알레르기 분류로 화면 코드가 계산, AI 서식 아님).
+  ai?: { source_text: string; source_lang: 'ko' | 'en'; back_ko: string; model: string; uncertain: boolean; note: string };
+  emphasis?: { start: number; end: number }[] };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
@@ -62,7 +65,11 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
   add('ingredients', '', null, pack === 'outer' ? '외박스 전용 문안 및 표시 조건 확인 필요' : product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length) || !product.components.length ? '원재료 확인 필요 — 전체 목록 출력 보류' : '원재료 순서·현지어·첨가물 검토 후 표시');
   add('allergens', '', null, '등록 후보와 교차접촉 및 완전성 별도 확인');
   const storage = product.fields.find(f => f.key === 'product.storage_condition');
-  if (pack === 'unit' && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
+  // 12/4 박진혁(PR #26 의견 3): 상세 보관 문구(storage_text)가 확인돼 있으면 "냉동" 정형 문구로 덮지 않는다.
+  // 상세 원문은 source_fill이 채우고(번역 필요), AI 번역이 실패해도 정형 문구로 바꾸지 않는다. 보관 조건은 편집 팝업 비교 근거로 남는다.
+  const storage_text = product.fields.find(f => f.key === 'product.storage_text');
+  const has_storage_text = storage_text?.status === 'confirmed' && storage_text.usable && typeof storage_text.raw === 'string' && storage_text.raw.trim() !== '';
+  if (pack === 'unit' && !has_storage_text && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
     add('storage', country === 'fr' ? 'À conserver congelé.' : 'Keep frozen.', '냉동 보관', '등록 보관 조건 기반 후보 · 온도 및 상세 문구 확인 필요');
   } else add('storage', '', null, pack === 'outer' ? '외박스 전용 보관 문구 확인 필요' : '보관 조건 또는 현지어 문구 확인 필요');
   // 제조국은 법적 원산지와 별개이므로 원산지 행에 자동 입력하지 않고, 확인된 제조국을 사유에 참고값으로만 남긴다.
@@ -76,7 +83,7 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
 }
 export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
-  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, ai: undefined, emphasis: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
 }
 // 12/3 박진혁: 직접 고친 줄을 자동 생성 원본 줄로 되돌린다(문구·한국어 뜻·상태·사유 모두 원본 그대로).
 // 원본과 같은 문구를 "직접 수정"으로 남기지 않기 위해 edit_draft 대신 쓴다. 다른 제품·원자료의 원본이면 바꾸지 않는다.

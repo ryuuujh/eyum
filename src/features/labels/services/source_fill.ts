@@ -27,8 +27,10 @@ function ingredient_text(product: MappedProduct): string | null {
 // 알레르기: 등록된 직접 함유 후보와 교차접촉 등록 원문. 아무것도 없으면 "없음"으로 단정하지 않고 비워 둔다.
 function allergen_text(product: MappedProduct, country: 'fr' | 'sg'): string | null {
   const review = review_allergens(product, country);
+  // 12/4(PR #26 의견): 원재료가 확인되지 않은 구성품에서 나온 후보는 "함유"로 단정하지 않는다(라벨 검토 결과에서 '확인 필요').
+  if (review.components.some(c => c.direct.some(a => !a.source_confirmed))) return null;
   const direct = [...new Set(review.components.flatMap(c => c.direct.map(a => a.raw)))];
-  const cross = [...new Set(review.components.filter(c => c.cross_state === 'reported' && c.source_text && c.source_text.trim() !== '해당 없음').map(c => c.source_text as string))];
+  const cross = [...new Set(review.components.filter(c => c.cross_state === 'reported' && c.source_text).map(c => c.source_text as string))];
   const lines = [direct.length ? `함유: ${direct.join(', ')}` : '', cross.length ? `교차접촉: ${cross.join(' / ')}` : ''].filter(Boolean);
   return lines.length ? lines.join('\n') : null;
 }

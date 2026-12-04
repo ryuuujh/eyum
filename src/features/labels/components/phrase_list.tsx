@@ -8,7 +8,7 @@ import { status_name } from '../services/label_export';
 import styles from '../../../app/labels/labels.module.css';
 
 // 상태 이름은 엑셀 내보내기와 같게 status_name 하나로 정한다.
-const badge_classes: Record<string, string> = { '직접 수정': styles.badge_edited, '번역 필요': styles.badge_translate, '확인 필요': styles.badge_pending, '모의 번역': styles.badge_mock, '자동 생성': styles.badge_auto };
+const badge_classes: Record<string, string> = { '직접 수정': styles.badge_edited, '번역 필요': styles.badge_translate, '확인 필요': styles.badge_pending, '모의 번역': styles.badge_mock, '자동 생성': styles.badge_auto, 'AI 번역': styles.badge_auto };
 function row_badge(row: DraftRow): [string, string] {
   const name = status_name(row);
   return [name, badge_classes[name]];

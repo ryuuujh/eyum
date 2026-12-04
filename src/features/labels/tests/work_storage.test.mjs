@@ -85,3 +85,27 @@ test('수출자(선택): 비어 있으면 요구하지 않고, 한 칸이라도 
  const base={...empty_production(p(),'sg','unit'),manufactured_at:e('2026-11-01'),lot:e('L1'),local_parties:[{role:'importer',name:e('SG'),address:e('1 Road'),country:'SG'}]};
  assert.deepEqual(required_missing({...base,exporter:party('Hyeum Co., Ltd.','','')},'12개월',true),['수출자 주소','수출자 소재국']);
 });
+
+// ───── 12/4 PR #26 의견 2: 저장본 복원 ─────
+test('저장본에 부착 면적 입력칸 값(빈칸 포함)을 담고 다시 열어도 그대로, 값 없이 저장한 예전 형식도 열림',()=>{
+ const store=create_work_store(memory(),ids),a=ctx();
+ store.save_temp(info,a.original,a.output(),new Date('2026-12-04T01:00:00Z'),{w:'',h:''});
+ const w=store.list()[0];assert.deepEqual(w.saved.area_input,{w:'',h:''});
+ assert.equal(store.open(w.id).saved.area_input.w,'');
+ const old=create_work_store(memory(),ids),b=ctx(p(),'fr','unit');
+ old.save_temp(info,b.original,b.output(),new Date('2026-12-04T02:00:00Z'));
+ assert.equal(old.list()[0].saved.area_input,undefined,'예전 형식: 없는 정보를 만들어 넣지 않음');
+ assert.equal(old.open(old.list()[0].id).saved.key,b.original.key);
+});
+test('빈 개별포장 저장본을 열 때 외박스 입력(LOT·주의 문구)은 따라오지 않음: 이어받기는 불러온 초안(pinned)에는 적용하지 않는 규칙의 데이터 부분',()=>{
+ // 포장 전환 이어받기 함수는 그대로 쓰이지만 불러온 저장본은 저장된 초안·입력을 그대로 쓴다(workspace의 pinned 규칙).
+ const product=p(),unit=ctx(product,'fr','unit'),outer=ctx(product,'fr','outer');
+ const outer_edit=edit_draft(outer.original,'precaution','Outer only');
+ const store=create_work_store(memory(),ids);
+ store.save_temp(info,unit.original,unit.output(),new Date('2026-12-04T01:00:00Z'));
+ const saved=store.open(store.list()[0].id).saved;
+ assert.equal(saved.current.draft.rows.find(r=>r.key==='precaution').text,'','저장된 개별포장 주의 문구는 빈 값 그대로');
+ assert.equal(saved.current.production,undefined,'빈 상태 저장 = 생산분 입력 없음(외박스 LOT가 섞이지 않음)');
+ // 일반 전환 이어받기(불러온 저장본이 아닌 경우)는 기존대로 공통 문구만 이어받음
+ assert.equal(carry_edits(outer_edit,unit.original).rows.find(r=>r.key==='precaution').text,'Outer only');
+});

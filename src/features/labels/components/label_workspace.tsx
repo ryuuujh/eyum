@@ -12,8 +12,9 @@ import { review_nutrition } from '../services/nutrition_review';
 import { build_output, review_production, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import { create_work_store, type SavedWork, type WorkBackend } from '../services/label_storage';
-import { empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, required_missing } from '../services/workspace_state';
+import { restored_area, empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, required_missing } from '../services/workspace_state';
 import { fill_from_product } from '../services/source_fill';
+import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, ai_issues, ai_result_for, ai_entry_key, ai_should_request, type AiResult, type AiEntry } from '../services/ai_translation';
 import { download_label_xlsx, print_label, type ExportMeta } from '../services/label_export';
 import { source_references } from '../services/source_reference';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors } from '../services/review_display';
@@ -53,6 +54,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const [reviewer,set_reviewer]=useState('');
   const [exporting,set_exporting]=useState(false);
   const [messages,set_messages]=useState<Record<string,string>>({});
+  // 12/4 박진혁: AI 번역 결과(제품·수출국별). asked = 이 화면이 요청할 때의 원문, got = 서버가 실제로 번역한 원문. 둘이 같을 때만 적용한다.
+  const [ai_store,set_ai_store]=useState<Record<string,AiEntry>>({});
+  const [ai_disabled,set_ai_disabled]=useState(false);
+  const ai_inflight=useRef(new Set<string>());
+  // 12/4: [이전 작업]으로 불러온 초안은 저장 당시 그대로 둔다(다른 포장 이어받기·늦게 온 AI 결과로 바꾸지 않음).
+  const [pinned,set_pinned]=useState<Record<string,boolean>>({});
   // 12/3 PM 결정: 부착 면적은 라벨 탭에서 입력한다(제품·포장별, 현재 페이지 메모리). 처음 값은 제품 관리 확인값.
   const [areas,set_areas]=useState<Record<string,{w:string;h:string}>>({});
   const request = useRef<AbortController | null>(null);
@@ -101,10 +108,12 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   // 12/3 PM 결정: 같은 제품·수출국의 다른 포장(개별포장↔외박스) 자료를 이어받는다(바꾼 포장에 아직 입력이 없을 때만).
   const other_pack = pack === 'unit' ? 'outer' : 'unit';
   const other_key = selected && country_code ? draft_key(selected, country_code, other_pack) : null;
-  const carried_context = key && !contexts[key] && other_key && contexts[other_key] ? carry_production(contexts[other_key], pack) : null;
+  const carried_context = key && !contexts[key] && !pinned[key] && other_key && contexts[other_key] ? carry_production(contexts[other_key], pack) : null;
   // 기한 종류와 제조원 이름은 매번 제품 관리 값으로 맞춘다. 식별자는 최초 입력 때 한 번만 발급한다.
   // 12/3 PM 결정: 기한은 제조일 + 제품 관리 기한(기간)으로 자동 계산한다(기간을 못 읽으면 직접 입력값 유지).
-  const context=selected&&country_code&&key?with_auto_expiry(with_product_terms(contexts[key]??carried_context??empty_production(selected,country_code,pack),selected),selected.date_period):null;
+  // 12/4(PR #26 의견 2): 불러온 저장본(pinned)은 저장 당시 기한 값을 그대로 둔다(최신 제품 기간으로 다시 계산해 덮지 않음).
+  const with_term=(v:ProductionInput,period:unknown)=>key&&pinned[key]?v:with_auto_expiry(v,period);
+  const context=selected&&country_code&&key?with_term(with_product_terms(contexts[key]??carried_context??empty_production(selected,country_code,pack),selected),selected.date_period):null;
   const references=selected?source_references(selected,pack):{};
   const production=context&&selected&&country_code&&context.batch_id.trim()&&context.export_id.trim()?review_production(selected,country_code,pack,context):undefined;
   const incomplete_context=Boolean(key&&contexts[key]&&!production);
@@ -116,11 +125,40 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   }) : null;
   // 12/3 PM 결정: [라벨 초안 생성] 버튼 없이 제품·포장을 고르면 자동 초안을 만든다(제품 관리 확인값 원문을 미리 채움).
   // 사용자가 고치지 않은 동안은 제품 관리 값이 바뀌면 자동으로 새 값이 반영된다.
-  const auto_draft=selected&&country_code&&key?(()=>{const filled=fill_from_product(selected,generate_draft(selected,country_code,pack));return review?attach_review(filled,review):filled;})():undefined;
-  // 다른 포장에서 직접 고친 공통 문구(제품명·원재료·알레르기 등)는 자동 초안에 이어받는다.
-  const carried_draft=key&&!drafts[key]&&other_key&&drafts[other_key]&&auto_draft?carry_edits(drafts[other_key],auto_draft):undefined;
-  const draft = key ? drafts[key] ?? carried_draft ?? auto_draft : undefined;
-  const original = key ? originals[key] ?? auto_draft : undefined;
+  // 12/4 박진혁: AI 번역·알레르기 후보. 서버가 같은 원문을 번역한 결과(asked===got)일 때만 쓴다. 제품·국가가 바뀌면 키가 달라져 이전 결과가 섞이지 않는다.
+  const ai_key=selected&&country_code?`${selected.source.code}|${country_code}`:null;
+  const ai_request=selected&&country_code?build_ai_request(selected,country_code):null;
+  const ai_request_json=ai_request?JSON.stringify(ai_request):'';
+  const ai_entry=ai_key?ai_store[ai_entry_key(ai_key,ai_request_json)]:undefined;
+  const ai_result=ai_result_for(ai_entry,ai_request_json,country_code);
+  const ai_has_work=Boolean(ai_request&&ai_request_has_work(ai_request));
+  // 12/4 결정: 제품 선택 시 자동 초안 + AI 결과(있으면). AI는 원문(제품 관리 값)만 보고, 제조일·LOT·면적·사업자·직접 수정은 요청 키에 없어 재호출을 일으키지 않는다.
+  const auto_draft=selected&&country_code&&key?(()=>{const filled=apply_ai_result(selected,fill_from_product(selected,generate_draft(selected,country_code,pack)),ai_result);return review?attach_review(filled,review):filled;})():undefined;
+  // 다른 포장에서 직접 고친 공통 문구(제품명·원재료·알레르기 등)는 자동 초안에 이어받는다(불러온 초안 제외).
+  const carried_draft=key&&!drafts[key]&&!pinned[key]&&other_key&&drafts[other_key]&&auto_draft?carry_edits(drafts[other_key],auto_draft):undefined;
+  // 직접 고친 초안에도 AI 결과를 "고치지 않은 줄"에만 적용한다(사용자 수정 보호). 불러온 초안은 그대로.
+  const with_ai=(d:LabelDraft|undefined)=>d&&selected&&key&&!pinned[key]?apply_ai_result(selected,d,ai_result):d;
+  const draft = key ? with_ai(drafts[key]) ?? carried_draft ?? auto_draft : undefined;
+  const original = key ? with_ai(originals[key]) ?? auto_draft : undefined;
+  // 12/4 박진혁: AI 자동 요청. 번역할 원문이 있고, 같은 원문으로 요청한 적이 없을 때만 한 번(서버도 같은 원문 결과를 재사용).
+  // 실패·꺼짐도 기록해 같은 원문으로 다시 부르지 않는다(새로고침 전까지). 응답은 제품·수출국 키에만 저장돼 다른 제품 화면에 섞이지 않는다.
+  const product_code=selected?.source.code;
+  useEffect(()=>{
+    if(!ai_key||!product_code||!country_code)return;
+    const entry_key=ai_entry_key(ai_key,ai_request_json);
+    if(!ai_should_request({has_work:ai_has_work,disabled:ai_disabled,pinned:Boolean(key&&pinned[key]),entry:ai_store[entry_key],inflight:ai_inflight.current.has(entry_key)}))return;
+    const flight=entry_key;
+    ai_inflight.current.add(flight);
+    const asked=ai_request_json;
+    void fetch('/api/labels/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:product_code,country:country_code})})
+      .then(r=>r.json())
+      .then((body:{status?:string;message?:string;result?:AiResult;request?:unknown})=>{
+        if(body.status==='disabled')set_ai_disabled(true);
+        set_ai_store(old=>({...old,[flight]:{status:body.status??'failed',message:body.message,result:body.status==='ok'?body.result:undefined,asked,got:body.request?JSON.stringify(body.request):null}}));
+      })
+      .catch(()=>set_ai_store(old=>({...old,[flight]:{status:'failed',message:'AI 번역 요청에 실패했어요.',asked,got:null}})))
+      .finally(()=>ai_inflight.current.delete(flight));
+  },[ai_key,ai_request_json,ai_disabled,ai_has_work,ai_store,product_code,country_code,key,pinned]);
   const carried = Boolean(carried_context || (carried_draft && carried_draft !== auto_draft));
   // 직접 고친(또는 불러온) 초안이 만든 뒤 제품 관리 원자료가 바뀌면 미리보기를 멈추고 [새 값으로 다시 채우기]를 안내한다.
   const source_changed=Boolean(draft&&selected&&draft.source_signature!==source_signature(selected));
@@ -155,7 +193,7 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
     try{
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
-      const result=state==='final'?work_store.save_final({...info,reviewer},base,output,now):work_store.save_temp(info,base,output,now);
+      const result=state==='final'?work_store.save_final({...info,reviewer},base,output,now,area_input??undefined):work_store.save_temp(info,base,output,now,area_input??undefined);
       if(!result.ok){report('브라우저 저장 공간에 쓰지 못했습니다. 입력한 내용은 화면에 그대로 있습니다.');return;}
       set_dirty(old=>({...old,[key]:false}));set_reviewer_open(false);
       if(works)set_works(work_store.list());
@@ -189,13 +227,13 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
       const work=work_store.open(id),saved_draft=work.saved.current.draft,k=work.saved.key;
       if(saved_draft.country!==country_code)return;
       if(dirty[k]&&!window.confirm('저장하지 않은 현재 작업을 이 저장본으로 바꿀까요?'))return;
-      // 고친 줄이 없는 저장본은 자동 초안을 쓰게 두어, 제품 관리 값이 바뀌면 자동으로 다시 채워지게 한다.
-      if(saved_draft.edited){set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));}
-      else{set_drafts(old=>{const next={...old};delete next[k];return next;});set_originals(old=>{const next={...old};delete next[k];return next;});}
+      // 12/4: 불러온 초안은 고친 줄이 없어도 저장 당시 그대로 둔다(pinned) — 다른 포장 값 이어받기·최신 원자료·늦게 온 AI 결과로 바꾸지 않음.
+      set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));set_pinned(old=>({...old,[k]:true}));
       const input=work.saved.current.production?.input;
       set_contexts(old=>{const next={...old};if(input)next[k]=input;else delete next[k];return next;});
       const dim=work.saved.current.dimensions;
-      if(dim)set_areas(old=>({...old,[JSON.stringify([work.product_code,saved_draft.pack])]:{w:String(dim.width_mm),h:String(dim.height_mm)}}));
+      // 부착 면적도 저장 당시 값 그대로: 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음).
+      set_areas(old=>({...old,[JSON.stringify([work.product_code,saved_draft.pack])]:restored_area(dim,work.saved.area_input)}));
       set_dirty(old=>({...old,[k]:false}));
       set_messages(old=>({...old,[k]:`${work.state==='final'?`저장본(확인 ${work.reviewer})`:'임시저장'} 불러옴 · ${saved_time(work.saved.saved_at)}`}));
       set_pack(saved_draft.pack);set_works(null);set_reviewer_open(false);
@@ -259,10 +297,14 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const review_rows=(output?.draft??live_draft??draft)?.rows.filter(r=>!form_rows.has(r.key))??[];
   const precaution_row=(output?.draft??live_draft??draft)?.rows.find(r=>r.key==='precaution');
   const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,
-    missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,held_reasons:selected.nutrition.held_reasons}):null;
+    missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,all_rows:(output?.draft??live_draft??draft)?.rows,held_reasons:selected.nutrition.held_reasons,
+    allergen_issues:country_code?allergen_summary(selected,country_code,ai_result).issues:[],ai_issues:ai_issues(ai_result),pack}):null;
   // 미리보기에서 고칠 수 있는 줄: 필수 문구 카드와 같은 줄 중 수치 줄(내용량·입수량·개별 내용량·총중량)은 뺀다.
   // 수치·단위는 제품 관리 검증값이라 미리보기에서 바꾸지 않는다. 생산분·사업자·원산지·제조원·영양 줄도 라벨 필수 사항·제품 관리 경로만 쓴다.
-  const preview_edit_keys=new Set(phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)));
+  // 12/4: AI 상태 안내(기존 상태 줄 한 곳). 키·모델 값은 보여 주지 않는다.
+  const ai_note=!selected||!ai_has_work?'':ai_result?'AI 번역 적용 · 법령 적합성 미확인':ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):key&&pinned[key]?'':'AI 번역 중…';
+  // 12/4: 제조원은 제품 관리 원본(읽기 전용)을 건드리지 않고 라벨용 외국어 명칭만 미리보기에서 직접 입력·수정·복원할 수 있게 한다(AI는 제조원을 만들지 않음).
+  const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer']);
   return <div className={styles.workspace}>
     {!single_product&&<ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
       on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>}
@@ -309,7 +351,7 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
           :<div id="label_print_source"><LabelSheet key={key??''} rows={(output?.draft??live_draft??draft).rows} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:apply_preview_edit,on_restore:restore_row_text}}/></div>}
         {country_code&&<div className={styles.sheet_actions}>
-          <span role="status" className={styles.muted}>{[message,selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
+          <span role="status" className={styles.muted}>{[message,ai_note,selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
           <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" onClick={toggle_works}>이전 작업</button>
           <button type="button" className={styles.btn_outline} disabled={!output||blocked||stale} onClick={()=>save_work('temp')}>임시저장</button>
           <button type="button" className={styles.btn_fill} disabled={!output||blocked||stale||save_blocked} title={missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
@@ -332,6 +374,6 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
       </div>
     </div>
     {/* 12/3 박진혁: 검토 사항 + 식품 규제 점검 결과 → 라벨 검토 결과 하나(조치 필요 → 검토 필요 → 자료 확인됨 접힘). 최유진 PM의 아래 노란 상자 자리·모양 유지. */}
-    {selected&&country_code&&review_result&&<ReviewResult result={review_result} product={selected} country={country_code} regulations_source={regulations?.source}/>}
+    {selected&&country_code&&review_result&&<ReviewResult result={review_result} product={selected} country={country_code} allergen={allergen_summary(selected,country_code,ai_result)}/>}
   </div>;
 }

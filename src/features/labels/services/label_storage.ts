@@ -1,7 +1,7 @@
 import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
-import { make_saved_draft, restore_draft, type SavedDraft } from './draft_storage.ts';
+import { make_saved_draft, restore_draft, type AreaInput, type SavedDraft } from './draft_storage.ts';
 
 // 12/3 PM 결정(저장 위치 1번): 라벨 작업을 이 브라우저(localStorage)에 저장한다. CI/PL 탭과 같은 방식이다.
 // 기존 "현재 페이지 메모리에만 저장" 규칙을 바꾼 것이다. 다른 기기·다른 팀원과 공유되지 않으며, 공용 DB가 생기면 그쪽으로 옮긴다.
@@ -36,10 +36,10 @@ export function create_work_store(backend: WorkBackend | null, next_id: () => st
     if (!backend) return false;
     try { backend.setItem(works_key, JSON.stringify(works.sort(newest).slice(0, works_limit))); return true; } catch { return false; }
   }
-  function save(state: WorkState, info: { product_code: string; product_name: string; reviewer?: string }, original: LabelDraft, current: OutputModel, now: Date) {
+  function save(state: WorkState, info: { product_code: string; product_name: string; reviewer?: string }, original: LabelDraft, current: OutputModel, now: Date, area_input?: AreaInput) {
     const reviewer = info.reviewer?.trim() ?? '';
     if (state === 'final' && !reviewer) throw new Error('확인 담당자 이름을 입력하세요.');
-    const saved = make_saved_draft(original, current, now);
+    const saved = make_saved_draft(original, current, now, area_input);
     const work: SavedWork = { id: next_id(), state, reviewer: state === 'final' ? reviewer : null, product_code: info.product_code, product_name: info.product_name, saved };
     // 같은 제품·수출국·포장의 임시저장은 새 기록 하나로 바꾼다(임시저장은 덮어쓰기, 저장은 임시저장을 정리).
     const works = [work, ...list().filter(w => !(w.state === 'temp' && w.saved.key === saved.key))];
@@ -47,8 +47,8 @@ export function create_work_store(backend: WorkBackend | null, next_id: () => st
   }
   return {
     list,
-    save_temp: (info: { product_code: string; product_name: string }, original: LabelDraft, current: OutputModel, now: Date) => save('temp', info, original, current, now),
-    save_final: (info: { product_code: string; product_name: string; reviewer: string }, original: LabelDraft, current: OutputModel, now: Date) => save('final', info, original, current, now),
+    save_temp: (info: { product_code: string; product_name: string }, original: LabelDraft, current: OutputModel, now: Date, area_input?: AreaInput) => save('temp', info, original, current, now, area_input),
+    save_final: (info: { product_code: string; product_name: string; reviewer: string }, original: LabelDraft, current: OutputModel, now: Date, area_input?: AreaInput) => save('final', info, original, current, now, area_input),
     remove(id: string) { return write(list().filter(w => w.id !== id)); },
     // 불러오기: 저장본 자체의 원본·수정본 짝을 다시 검사한다(위조·손상 차단). 원자료 변경 여부는 화면이 최신 제품과 비교한다.
     open(id: string): SavedWork {

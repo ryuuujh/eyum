@@ -38,14 +38,17 @@ export function with_product_terms(input:ProductionInput,product:MappedProduct):
 }
 // 12/3 PM 결정: 실제 기한은 제조일 + 제품 관리 기한(기간, 예: "12개월")으로 자동 계산한다.
 // 계산 규칙(기업 확인 필요): 제조일을 첫날로 세어 제조일 + 기간 − 1일 (2026-11-01 + 12개월 → 2027-10-31). 더한 달에 같은 날이 없으면 그 달 말일 기준.
-// 기간 문구에서 숫자+단위(개월·달·년·일, month·year·day)를 정확히 하나만 찾을 때만 계산하고, 못 읽으면 null(직접 입력).
+// 12/4(PR #26 의견 1): 기간 문구 전체가 "양의 정수 + 단위"(개월·달·년·일, month·year·day)일 때만 계산한다. 앞에 "제조일로부터"·뒤에 "간·이내" 정도만 허용.
+// 부분 일치로 읽지 않는다 — "1.5년"을 "5년"으로, "6~12개월"을 "12개월"로, "개봉 후 3개월"을 "3개월"로 읽던 오류. 소수·범위·복합("1년 6개월")·개봉 후 등 기준이 모호하면 null(원문 보존, 직접 입력).
+// 계산 정책(제조일 + 기간 − 1일)은 그대로이며 법령상 검증 완료가 아니다.
+const period_pattern=/^\s*(?:제조일(?:로부터|부터)?\s*)?(\d+)\s*(개월|달|months?|년|years?|일|days?)\s*(?:간|이내)?\s*$/i;
 export function parse_period(text:unknown):{n:number;unit:'day'|'month'|'year'}|null {
  if(typeof text!=='string')return null;
- const found=[...text.matchAll(/(\d+)\s*(개월|달|months?|년|years?|일|days?)/gi)];
- if(found.length!==1)return null;
- const n=Number(found[0][1]);
+ const found=period_pattern.exec(text);
+ if(!found)return null;
+ const n=Number(found[1]);
  if(!Number.isInteger(n)||n<=0||n>3650)return null;
- const unit=found[0][2].toLowerCase();
+ const unit=found[2].toLowerCase();
  return {n,unit:/^(개월|달|month)/.test(unit)?'month':/^(년|year)/.test(unit)?'year':'day'};
 }
 export function auto_expiry(manufactured:string,period:unknown):string|null {
@@ -65,6 +68,19 @@ export function auto_expiry(manufactured:string,period:unknown):string|null {
  }
  end.setUTCDate(end.getUTCDate()-1);
  return end.toISOString().slice(0,10);
+}
+// 12/4: 저장본의 부착 면적을 입력칸 값으로 되돌린다. 저장 때 비어 있었으면(dimensions 없음) 빈칸 그대로 — 기본값으로 채우지 않는다.
+// saved_input(저장 당시 입력칸 값)이 있으면 그대로(빈칸 포함). 예전 저장본처럼 없으면 출력 치수로만 복원하고, 그것도 없으면 빈칸.
+export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefined,saved_input?:{w:string;h:string}|null):{w:string;h:string} {
+ if(saved_input)return {w:String(saved_input.w),h:String(saved_input.h)};
+ return dim?{w:String(dim.width_mm),h:String(dim.height_mm)}:{w:'',h:''};
+}
+// 직접 기한 입력 안내: 제품 관리 기한을 자동 계산하지 못하는 이유(원문 보존). 계산할 수 있으면 null.
+export function period_note(period:unknown):string|null {
+ if(parse_period(period))return null;
+ const text=typeof period==='string'?period.trim():'';
+ if(!text)return '제품 관리에 기한(기간)이 없어 직접 입력해요.';
+ return `제품 관리 기한 “${text.length>30?`${text.slice(0,30)}…`:text}”은 기준이 모호해 자동 계산하지 않아요. 날짜를 직접 입력하세요.`;
 }
 // 기간을 읽을 수 있으면 기한 입력값을 자동 계산값으로 맞춘다(제조일 미입력이면 비움). 못 읽으면 직접 입력값을 그대로 둔다.
 export function with_auto_expiry(input:ProductionInput,period:unknown):ProductionInput {

@@ -1,9 +1,9 @@
 // 제품 공유 API의 런타임 계약. 원자료를 수정하거나 누락값을 보충하지 않는다.
 export type JsonObject = Record<string, unknown>;
 export type FieldStatus = 'confirmed' | 'needs_check' | 'missing' | 'on_hold' | 'not_applicable';
-export type SharedField = JsonObject & { key: string; scope: 'product' | 'component' | 'export'; component: string | null; field: string; label: string; value: string | null; raw: unknown; status: FieldStatus; usable: boolean };
+export type SharedField = JsonObject & { key: string; scope: 'product' | 'component' | 'export'; component: string | null; component_id?: string; field: string; label: string; value: string | null; raw: unknown; status: FieldStatus; usable: boolean };
 export type Ingredient = JsonObject & { name: string; name_en: string | null; origin: string | null; allergens: string[]; children: Ingredient[]; labeled_pct: number | null; pct_basis: string | null; is_additive: boolean; is_organic: boolean; additive_function: string | null; ins_no: string | null };
-export type Component = JsonObject & { name: string; amount: number; unit: 'g' | 'kg' | 'mL' | 'L'; quantity: number; ingredients: Ingredient[]; nutrition: (JsonObject & { basis: '100g' | '100mL'; values: Record<string, number | null>; source: string | null }) | null };
+export type Component = JsonObject & { id?: string; name: string; amount: number; unit: 'g' | 'kg' | 'mL' | 'L'; quantity: number; ingredients: Ingredient[]; nutrition: (JsonObject & { basis: '100g' | '100mL'; values: Record<string, number | null>; source: string | null }) | null };
 export type ProductResponse = JsonObject & { item_type: 'food'; item_id: string; code: string; name_ko: string; for: '라벨'; external: boolean; fields: SharedField[]; components: Component[]; summary: JsonObject; nutrition: JsonObject; nutrition_items: JsonObject[]; packs: JsonObject & { unit: JsonObject; outer: JsonObject; pallet: JsonObject }; label_texts: JsonObject[] };
 const states = new Set(['confirmed', 'needs_check', 'missing', 'on_hold', 'not_applicable']);
 export const nutrient_keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
@@ -32,16 +32,16 @@ export function validate_product(input: unknown): ProductResponse {
   const keys=new Set<string>(); const counts={total:0,usable:0,needs_check:0,missing:0};
   for(const x of array(p.fields,'fields')) { const f=object(x,'field'); const k=text(f.key,'field.key'); if(keys.has(k))fail('중복 필드 '+k); keys.add(k);
     const s=text(f.status,k+'.status'); if(!states.has(s)||f.usable!==(s==='confirmed'||s==='not_applicable'))fail(k+'.status/usable');
-    if(!['product','component','export'].includes(String(f.scope)))fail(k+'.scope'); nullable_text(f.component,k+'.component'); text(f.field,k+'.field'); text(f.label,k+'.label'); nullable_text(f.value,k+'.value'); if(!Object.hasOwn(f,'raw'))fail(k+'.raw');
-    const expected_key=f.scope==='component'?`component.${text(f.component,k+'.component')}.${f.field}`:`${f.scope}.${f.field}`; if(k!==expected_key)fail(k+' 필드 연결');
+    if(!['product','component','export'].includes(String(f.scope)))fail(k+'.scope'); nullable_text(f.component,k+'.component'); if(f.component_id !== undefined)text(f.component_id,k+'.component_id'); text(f.field,k+'.field'); text(f.label,k+'.label'); nullable_text(f.value,k+'.value'); if(!Object.hasOwn(f,'raw'))fail(k+'.raw');
+    const expected_key=f.scope==='component'?`component.${text(f.component_id ?? f.component,k+'.component')}.${f.field}`:`${f.scope}.${f.field}`; if(k!==expected_key)fail(k+' 필드 연결');
     counts.total++; if(f.usable)counts.usable++; if(s==='needs_check')counts.needs_check++; if(s==='missing'||s==='on_hold')counts.missing++;
   }
   const summary=object(p.summary,'summary'); for(const [k,v] of Object.entries(counts))if(summary[k]!==v)fail('summary.'+k);
-  const names=new Set<string>(); for(const x of array(p.components,'components')) { const c=object(x,'component'); const n=text(c.name,'component.name'); if(names.has(n))fail('중복 구성품 '+n); names.add(n);
+  const identities=new Map<string,string>(); for(const x of array(p.components,'components')) { const c=object(x,'component'); const n=text(c.name,'component.name'); const id = c.id === undefined ? 'name:' + n : 'id:' + text(c.id,'component.id'); if(identities.has(id))fail('중복 구성품 '+n); identities.set(id,n);
     if(number(c.amount,n+'.amount')<=0||!Number.isSafeInteger(number(c.quantity,n+'.quantity'))||Number(c.quantity)<1||!['g','kg','mL','L'].includes(String(c.unit))||!Number.isFinite(Number(c.amount)*Number(c.quantity)))fail(n+' 양/수량/단위');
     ingredients(c.ingredients,n+'.ingredients'); if(c.nutrition!==null){const a=object(c.nutrition,n+'.nutrition'); if(a.basis!=='100g'&&a.basis!=='100mL')fail(n+'.basis'); nutrients(a.values,n+'.values'); nullable_text(a.source,n+'.source');}
   }
-  for(const f of p.fields as SharedField[])if(f.scope==='component'&&!names.has(f.component??''))fail('연결되지 않은 구성품 '+f.key);
+  for(const f of p.fields as SharedField[])if(f.scope==='component'&&identities.get(f.component_id ? 'id:'+f.component_id : 'name:'+f.component)!==f.component)fail('연결되지 않은 구성품 '+f.key);
   const n=object(p.nutrition,'nutrition'); nutrients(n.total,'nutrition.total'); nutrients(n.perServing,'nutrition.perServing'); if(n.per100g!==null)nutrients(n.per100g,'nutrition.per100g'); nullable_number(n.totalWeightG,'nutrition.totalWeightG'); for(const r of array(n.heldReasons,'heldReasons'))text(r,'heldReasons'); if(n.eu!==null){const e=object(n.eu,'eu');nullable_number(e.kj,'eu.kj');nullable_number(e.salt_g,'eu.salt_g');}
   const ni=new Set<string>(); for(const x of array(p.nutrition_items,'nutrition_items')){const a=object(x,'nutrition_item');const k=text(a.key,'nutrition_item.key');if(ni.has(k))fail('중복 영양 항목 '+k);ni.add(k);for(const f of ['label_ko','label_en','unit'])text(a[f],f);}
   for(const k of nutrient_keys)if(!ni.has(k))fail('누락 영양 항목 '+k);
