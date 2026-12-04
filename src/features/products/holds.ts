@@ -4,10 +4,10 @@
 import type { Change } from './change';
 
 const unit_of = (s?: string | null) => s?.match(/(g|mL)\b/)?.[1] ?? null;
-export const UNIT_HOLD = '구성품 단위가 이번에 바뀌어 영양 기준(100g당 · 100mL당)을 확인할 수 없어요';
-export const COND_HOLD = '‘미만·이하’처럼 조건이 붙은 값이라 정확한 값으로 넣지 않아요. 필요하면 영양성분 탭에서 직접 입력해 주세요';
+export const UNIT_HOLD = '구성품 단위가 변경되어 영양 기준(100g당 · 100mL당) 확인 불가';
+export const COND_HOLD = '‘미만·이하’ 조건이 붙은 값이라 정확한 값으로 넣지 않음. 필요 시 영양성분 탭에서 직접 입력';
 export const has_condition = (v: unknown) => typeof v === 'string' && /미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(v);
-export const SRC_HOLD = '단위가 바뀌어 위의 영양값 기준을 고르면 같이 체크돼요';
+export const SRC_HOLD = '단위가 변경됨: 위의 영양값 기준을 고르면 함께 체크';
 const comp_id = (key: string) => key.split(':')[1] ?? '';
 
 /** 파일마다 { 칸 키: 체크하지 않는 이유 }를 돌려준다 */
@@ -25,20 +25,20 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
       if (/^component:[^:]+:nutrition\.[a-z_]+$/.test(c.key) && has_condition(c.value)) { hold[c.key] = COND_HOLD; continue; }
       if (!f.others.length && /^component:[^:]+:nutrition_source$/.test(c.key) && unit_changed.has(comp_id(c.key))) { hold[c.key] = SRC_HOLD; continue; }
       // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다
-      if (f.others.length && /^component:(?!new)[^:]+:nutrition\./.test(c.key)) { if (unit_changed.has(comp_id(c.key))) hold[c.key] = UNIT_HOLD; else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있어요'; }
-      else if (f.others.length) hold[c.key] = `다른 제품(${f.others.join(', ')}) 자료일 수 있어요`;
+      if (f.others.length && /^component:(?!new)[^:]+:nutrition\./.test(c.key)) { if (unit_changed.has(comp_id(c.key))) hold[c.key] = UNIT_HOLD; else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있음'; }
+      else if (f.others.length) hold[c.key] = `다른 제품(${f.others.join(', ')}) 자료일 가능성`;
       else if (/^component:[^:]+:nutrition\./.test(c.key) && unit_changed.has(comp_id(c.key))) hold[c.key] = UNIT_HOLD;
-      else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있어요';
+      else if (seen.has(c.key)) hold[c.key] = '같은 칸이 앞 파일에도 있음';
     }
     for (const c of f.changes) if (!hold[c.key]) seen.add(c.key);
     return hold;
   });
 }
 
-export const CONFLICT_HOLD = '다른 파일과 값이 달라요. 위에서 어떤 값으로 할지 골라 주세요';
-export const PENDING_HOLD = '위에서 어느 제품 자료인지 먼저 골라 주세요';
-export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않아요. 구성품 이름과 적용 제품을 확인해 주세요';
-export const NAME_HOLD = '고른 제품명과 달라요. 다른 제품 자료예요';
+export const CONFLICT_HOLD = '다른 파일과 값이 다름: 위에서 값 선택';
+export const PENDING_HOLD = '위에서 제품 먼저 선택';
+export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름 · 적용 제품 확인 필요';
+export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 export function comparable_change_value(c: Change): string {

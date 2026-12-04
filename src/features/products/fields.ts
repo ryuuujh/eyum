@@ -31,19 +31,19 @@ export const REQUEST_GROUPS: Record<RequestGroup, { title: (scope: string) => st
 };
 
 export const PRODUCT_FIELDS: FieldDef[] = [
-  { key: 'name_en', label: '영문 제품명', uses: ['라벨', '서류'], request: 'package_label', hint: '예: Test Tteokbokki · 포장 뒷면 · 수출용 라벨에 있어요' },
+  { key: 'name_en', label: '영문 제품명', uses: ['라벨', '서류'], request: 'package_label', hint: '예: Test Tteokbokki · 포장 뒷면 · 수출용 라벨' },
   { key: 'net_content_value', label: '총 내용량', uses: ['라벨', '서류'], request: 'package_label' },
-  { key: 'storage_condition', label: '보관 조건', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 상온 · 상온 / 냉장 / 냉동 중 하나, 포장의 보관 방법에 있어요' },
+  { key: 'storage_condition', label: '보관 조건', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 상온 · 상온 / 냉장 / 냉동 중 하나, 포장의 보관 방법' },
   { key: 'date_type', label: '기한 종류', uses: ['라벨'], request: 'package_label', hint: '소비기한 / 품질유지기한 중 하나' },
-  { key: 'date_period', label: '소비기한', uses: ['라벨'], request: 'package_label', hint: '예: 12개월 · 포장 표시면 · 제품 규격서에 있어요' },
-  { key: 'manufacturer_name', label: '완제품 제조원', uses: ['라벨', '서류'], request: 'package_label', hint: '예: ○○식품(주) · 포장 뒷면 "제조원"에 있어요 (최종으로 만들거나 포장한 곳)' },
+  { key: 'date_period', label: '소비기한', uses: ['라벨'], request: 'package_label', hint: '예: 12개월 · 포장 표시면 · 제품 규격서' },
+  { key: 'manufacturer_name', label: '완제품 제조원', uses: ['라벨', '서류'], request: 'package_label', hint: '예: ○○식품(주) · 포장 뒷면 "제조원"에서 확인 (최종으로 만들거나 포장한 곳)' },
   { key: 'finished_country', label: '완제품 제조국', uses: ['규제', '라벨', '서류'], request: 'package_label', hint: '예: 대한민국' },
   { key: 'gtin', label: '바코드', uses: ['라벨'], request: 'package_label', hint: '포장의 바코드 아래 13자리 숫자' },
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
   { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
-  { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에 있어요' },
+  { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },
   // 외박스 라벨은 나라 · 바이어마다 필요 여부가 달라 선택 칸 (할 일에는 넣지 않음)
   { key: 'outer_label_size', label: '외박스 라벨 부착 면적', uses: ['라벨'], request: 'package_label', optional: true },
@@ -57,7 +57,7 @@ export const COMPONENT_FIELDS: FieldDef[] = [
   { key: 'ingredients', label: '원재료', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'animal_ingredient', label: '동물성 원료', uses: ['규제'], request: 'component_spec' },
   // 떡 구성품만 묻는다 (식품유형에 '떡'이 들어갈 때). 떡이 아니면 화면 · 할 일에 안 나오고 규제 통로엔 '해당 없음'
-  { key: 'steamed', label: '공장 증숙 여부', uses: ['규제'], request: 'component_spec', hint: '떡을 공장에서 쪄서(증숙) 만들었는지 · 떡 제조사 사양서나 제조사 답변으로 확인해요 (상세 제조법은 필요 없어요)' },
+  { key: 'steamed', label: '공장 증숙 여부', uses: ['규제'], request: 'component_spec', hint: '떡을 공장에서 쪄서(증숙) 만들었는지 · 떡 제조사 사양서 · 답변으로 확인 (상세 제조법 불필요)' },
   { key: 'cross_contact', label: '교차접촉 알레르기', uses: ['라벨'], request: 'component_spec', hint: '예: 같은 시설에서 대두 · 밀 사용 · 없으면 "해당 없음"' },
   { key: 'unit_weight_g', label: '한 포 실중량', uses: ['규제', '라벨'], request: 'component_spec' },
   { key: 'nutrition_source', label: '영양성분 자료', uses: ['규제', '라벨'], request: 'component_spec' },

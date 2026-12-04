@@ -80,6 +80,17 @@ export function catalog_for(d: ProductDetail): Catalog {
   return list.map((x, i) => ({ id: `f${i + 1}`, ...x }));
 }
 
+/** 표의 행 → "열 제목: 값 | …" 줄. 제품명 열이 있는데 값이 빈 행은 어느 제품 것인지 알 수 없어 표식만 남긴다 (엑셀 · CSV 공통, 12/4 리뷰) */
+function table_lines(head: string[], rows: Record<string, unknown>[]): string[] {
+  const name_columns = head.filter(is_product_name_column);
+  return rows.flatMap((r) => {
+    const entries = Object.entries(r).filter(([k, v]) => String(v ?? '').trim() || is_sample_name_column(k));
+    if (!entries.some(([, v]) => String(v ?? '').trim())) return [];
+    if (name_columns.length && !name_columns.some((key) => String(r[key] ?? '').trim())) return [orphan_row_marker];
+    return [entries.map(([k, v]) => `${k}: ${v}`).join(' | ')];
+  });
+}
+
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
 export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[] }> {
   if (/\.xlsx$/i.test(name)) {
@@ -93,13 +104,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
         else rows.push(Object.fromEntries(head.map((h, i) => [h, vals[i] ?? ''])));
       });
       const t = sanitize_table(rows); dropped.push(...t.droppedColumns);
-      const name_columns = head.filter(is_product_name_column);
-      const table_rows = t.rows.flatMap((r) => {
-        const entries = Object.entries(r).filter(([k, v]) => String(v ?? '').trim() || is_sample_name_column(k));
-        if (!entries.some(([, v]) => String(v ?? '').trim())) return [];
-        if (name_columns.length && !name_columns.some((key) => String(r[key] ?? '').trim())) return [orphan_row_marker];
-        return [entries.map(([k, v]) => `${k}: ${v}`).join(' | ')];
-      });
+      const table_rows = table_lines(head, t.rows);
       parts.push(`# ${ws.name}\n${table_rows.join('\n')}`);
     });
     return { text: parts.join('\n\n'), dropped };
@@ -119,8 +124,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       /^product[ _-]*name$/i.test(v.trim()) ? 'Product Name' : v.trim() || `열${i + 1}`);
     const rows = grid.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
     const t = sanitize_table(rows);
-    return { text: t.rows.map((r) => Object.entries(r)
-      .filter(([k, v]) => v !== '' || is_sample_name_column(k)).map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'), dropped: t.droppedColumns };
+    return { text: table_lines(head, t.rows).join('\n'), dropped: t.droppedColumns };
   }
   return { text: /\.eml$/i.test(name) ? eml_to_text(raw) : raw, dropped: [] };
 }
@@ -169,7 +173,7 @@ function eml_body(head: string, body: string): string {
       if (/Content-Type:\s*text\/plain/i.test(ph) || !/Content-Type:/i.test(ph)) return inner;
     }
     if (html) return html_to_text(html);
-    return '(이 메일에는 글 본문이 없어요. 첨부 파일은 따로 올려 주세요.)';
+    return '(이 메일에는 글 본문 없음. 첨부 파일은 따로 업로드)';
   }
   if (/Content-Type:\s*text\/html/i.test(head)) return html_to_text(eml_body(head.replace(/text\/html/i, 'text/plain'), body));
   return dec(head, body);
@@ -193,7 +197,7 @@ function eml_to_text(raw: string): string {
 
 /** 스캔본(사진으로 된 PDF)은 글자를 뽑을 수 없어 주소를 지울 수 없음 → 받지 않음 */
 export class ScannedPdfError extends Error {
-  constructor() { super('이 PDF는 사진(스캔본)으로 되어 있어 글자를 읽을 수 없어요. 주소를 지울 수 없어서 AI로 보내지 않았어요. 필요한 부분을 글로 복사해 붙여 넣어 주세요.'); }
+  constructor() { super('이 PDF는 사진(스캔본)이라 글자를 읽을 수 없음. 주소를 지울 수 없어 AI로 보내지 않음. 필요한 부분을 글로 복사해 붙여 넣기'); }
 }
 
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
@@ -216,7 +220,7 @@ async function call_model(text: string, catalog: Catalog, product_name: string):
     text: { format: zodTextFormat(Result, 'product_fields') },
     store: false,                       // 보낸 자료를 OpenAI 쪽에 저장하지 않음
   });
-  if (!res.output_parsed) throw new Error('AI 답을 읽지 못했어요. 다시 해 주세요.');
+  if (!res.output_parsed) throw new Error('AI 답 읽기 실패. 다시 시도');
   return res.output_parsed;
 }
 
@@ -287,7 +291,7 @@ export function safe_for_ai(v: string | null): string | null {
 
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
-  const orphan_warning = '엑셀에서 제품명이 비어 있는 행은 어느 제품 자료인지 확인할 수 없어 제외했어요.';
+  const orphan_warning = '엑셀에서 제품명이 비어 있는 행은 제품 확인 불가로 제외.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
   const csv = /\.csv$/i.test(filename);
   const product_rows = split_by_product(raw, csv);
@@ -295,19 +299,23 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
     const matching = product_rows.filter(({ product, aliases = [] }) => [product, ...aliases].some((candidate) =>
       [d.product.name_ko, d.product.name_en].some((name) => name && same_product_name(candidate.toLowerCase(), name.toLowerCase()))));
     if (matching.length !== 1) {
-      const warning = '현재 제품의 행을 하나로 확인할 수 없어요. 해당 제품의 행만 골라 다시 읽어 주세요.';
+      const warning = '현재 제품의 행을 하나로 확인 불가. 해당 제품의 행만 선택해 다시 읽기';
       return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
     }
     raw = matching[0].text;
   }
   const recorded_names = [d.product.name_ko, d.product.name_en].filter((name): name is string => !!name && name !== '새 제품');
-  const finished_names = finished_product_names(raw);
+  // 시료명이 있는 성적서의 '제품명:'은 시료가 아니라 완제품 이름이다 (12/4 리뷰: 제품명이 다른 수출과자여도 구성품 이름이 같으면 영양값이 선택됨)
+  const has_sample = /^[ \t]*(?:시료[ \t]*명|검체[ \t]*명)/m.test(raw);
+  const heading_names = has_sample ? product_names_in(raw).filter((entry) => entry.korean).map((entry) => entry.name)
+    .filter((name) => !d.components.some((c) => same_product_name(name, c.component.name))) : [];
+  const finished_names = [...finished_product_names(raw), ...heading_names];
   if (recorded_names.length && finished_names.some((name) => !recorded_names.some((current) => same_product_name(name.toLowerCase(), current.toLowerCase())))) {
-    const warning = '성적서에 적힌 완제품명이 현재 제품과 달라요. 시료명이 같아도 영양값을 적용할 수 없어요.';
+    const warning = '성적서의 완제품명이 현재 제품과 다름. 시료명이 같아도 영양값 적용 불가.';
     return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
   }
   if (has_unmapped_sample_numbers(raw)) {
-    const warning = '여러 시료 번호를 구성품과 연결할 수 없어요. 시료별 이름과 결과를 함께 적어 다시 읽어 주세요.';
+    const warning = '여러 시료 번호를 구성품과 연결 불가. 시료별 이름 · 결과를 함께 적어 다시 읽기';
     return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
   }
   const samples = split_nutrition_samples(raw);
@@ -332,7 +340,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   const warnings = results.flatMap((result) => result.warnings);
   if (orphan_rows.length) warnings.unshift(orphan_warning);
-  if (unresolved) warnings.push(`등록 구성품과 하나로 연결할 수 없는 시료 ${unresolved}개는 자동으로 적용하지 않았어요. 시료명과 성적서의 값을 확인해 주세요.`);
+  if (unresolved) warnings.push(`등록 구성품과 하나로 연결할 수 없는 시료 ${unresolved}개는 자동 적용하지 않음. 시료명과 성적서 값 확인 필요`);
   return {
     changes: results.flatMap((result) => result.changes),
     warnings: [...new Set(warnings)],
@@ -347,10 +355,10 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const warnings: string[] = [];
-  if (!s.text.trim()) return { changes: [] as Change[], warnings: ['읽을 글이 없어요.'], removed };
+  if (!s.text.trim()) return { changes: [] as Change[], warnings: ['읽을 글 없음'], removed };
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
   const left = find_leftovers(s.text, { allowPercent: true });
-  if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않았어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지우고 다시 보내 주세요.`], removed };
+  if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지운 뒤 다시 전송`], removed };
   const current = d.product.name_ko;
   const known = Boolean(current && current !== '새 제품');
   const title = filename.replace(/^\d+[_ -]+/, '').replace(/\.[^.]+$/, '');
@@ -360,10 +368,10 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const reject = (reason: string) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[], excluded_reason: reason });
   const subject_product = packaging_subject_product(s.text);
   if (known && subject_product && !same_product_name(subject_product, current)) {
-    return reject(`메일 제목의 제품(${subject_product})이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+    return reject(`메일 제목의 제품(${subject_product})이 현재 제품(${current})과 달라 값 적용 불가.`);
   }
   if (known && expected.length && title_flavors.length && !title_flavors.some((x) => expected.includes(x))) {
-    return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+    return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값 적용 불가.`);
   }
   const names = [...s.text.matchAll(/^[ \t]*(적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gm)];
   const product_names = product_names_in(s.text);
@@ -371,7 +379,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const matching_english_name = Boolean(english_name && d.product.name_en
     && same_product_name(english_name.toLowerCase(), d.product.name_en.toLowerCase()));
   if (known && english_name && d.product.name_en && !matching_english_name && !names.length) {
-    return reject(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외했어요.`);
+    return reject(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외.`);
   }
   const matches_component = (name: string) => d.components.some((c) =>
     same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name));
@@ -379,10 +387,10 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     const matches = (name: string) => same_product_name(name.trim(), current) || matches_component(name);
     const explicit = names.filter((m) => /적용|완제품/.test(m[1]));
     if (explicit.length && explicit.some((m) => !same_product_name(m[2].trim(), current))) {
-      return reject(`본문의 적용 제품이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
+      return reject(`본문의 적용 제품이 현재 제품(${current})과 달라 값 적용 불가.`);
     }
     if (names.length && !names.some((m) => matches(m[2]))) {
-      return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외했어요. 다른 제품 자료라면 해당 제품에서 올려 주세요.`);
+      return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외. 다른 제품 자료는 해당 제품에서 업로드`);
     }
   }
   const catalog = catalog_for(d);
@@ -390,13 +398,13 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
     r = demo_read(s.text, catalog, d.product.name_ko);
-    warnings.push('AI 키가 없어 시연용 코드 읽기로 읽었어요. "항목 이름 + 값" 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.');
+    warnings.push('AI 키 없음: 시연용 코드 읽기. "항목 이름 + 값" 형식만 읽어 실제 AI보다 누락 가능.');
   } else try { r = await call_model(s.text, catalog.map((c) => ({ ...c, scope: safe_for_ai(c.scope) ?? '', current: safe_for_ai(c.current) })), safe_for_ai(d.product.name_ko) ?? ''); }
   catch (e) {
-    const msg = e instanceof OpenAI.AuthenticationError ? 'AI 키가 맞지 않아요. 환경 설정의 OPENAI_API_KEY를 확인해 주세요.'
-      : e instanceof OpenAI.RateLimitError ? 'AI 사용량이 잠시 꽉 찼어요. 조금 뒤에 다시 해 주세요.'
-      : e instanceof OpenAI.APIConnectionError ? 'AI에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.'
-      : e instanceof Error && e.message.startsWith('AI 답') ? e.message : 'AI 읽기에 실패했어요. 다시 해 주세요.';
+    const msg = e instanceof OpenAI.AuthenticationError ? 'AI 키 불일치. 환경 설정의 OPENAI_API_KEY 확인 필요'
+      : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도'
+      : e instanceof OpenAI.APIConnectionError ? 'AI 연결 실패. 잠시 후 다시 시도'
+      : e instanceof Error && e.message.startsWith('AI 답') ? e.message : 'AI 읽기 실패. 다시 시도';
     return { changes: [] as Change[], warnings: [msg], removed };
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
@@ -412,7 +420,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     && !(korean_heading && (fresh || same_product_name(korean_heading, current)) && english_name
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
     && !declared_parts.some((part) => same_product_name(n, part)));
-  if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값을 적용할 수 없어요.`);
+  if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`);
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const material = normalize(`${title} ${s.text}`);
@@ -420,9 +428,9 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       const candidate = normalize(name);
       return candidate.length >= 2 && material.includes(candidate);
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
-    if (!related) return reject(`현재 제품이나 등록 구성품과의 관계를 확인할 수 없어 값을 적용할 수 없어요. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽어 주세요.`);
+    if (!related) return reject(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`);
   }
-  if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나와요. 이 제품 값이 맞는지 꼭 확인해 주세요.`);
+  if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나옴. 이 제품 값인지 확인 필요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
   const group_by_name = new Map<string, typeof d.components>();
@@ -443,7 +451,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     return false;
   });
   if (ambiguous_names.size) {
-    const warning = `이름이 같은 구성품(${[...ambiguous_names].join(', ')})이 있어 어느 구성품의 값인지 확인할 수 없어요. 제품 관리에서 구성품 이름을 구분한 뒤, 자료에도 같은 이름을 적어 주세요.`;
+    const warning = `이름이 같은 구성품(${[...ambiguous_names].join(', ')})이 있어 어느 구성품의 값인지 확인 불가. 제품 관리에서 구성품 이름을 구분하고 자료에도 같은 이름 기재`;
     if (!changes.length) return reject(warning);
     warnings.push(warning);
   }
@@ -472,11 +480,11 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       changes.push({ ...field, value, answer: '', evidence: hs[0][0].trim() });
     }
   }
-  if (!changes.length && matching_english_name) warnings.push('영문 제품명이 현재 제품과 일치해요. 새로 채울 값은 없어요.');
+  if (!changes.length && matching_english_name) warnings.push('영문 제품명이 현재 제품과 일치. 새로 채울 값 없음.');
   if (!changes.length && bases.size && !matching_english_name) {
     return reject(bases.size > 1
-      ? '자료에 100g당과 100mL당 기준이 함께 있어 영양값을 적용할 수 없어요.'
-      : `자료의 기준은 100${[...bases][0]}당이에요. 단위가 맞는 구성품의 양을 먼저 채워 주세요.`);
+      ? '자료에 100g당과 100mL당 기준이 섞여 영양값 적용 불가.'
+      : `자료의 기준은 100${[...bases][0]}당. 단위가 맞는 구성품의 양 먼저 입력`);
   }
   if (subject_product) {
     const title_field = catalog.find((field) => field.key.endsWith(':name_ko'));

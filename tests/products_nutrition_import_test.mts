@@ -117,7 +117,7 @@ test('각각 한글·영문명이 있는 다른 제품의 값은 섞지 않는�
   fresh.product.name_ko = '새 제품';
   const unselected = await extract_from_text(report, fresh);
   assert.deepEqual(unselected.changes, []);
-  assert.match(unselected.excluded_reason ?? '', /행을 하나로 확인할 수 없어요/);
+  assert.match(unselected.excluded_reason ?? '', /행을 하나로 확인 불가/);
 });
 
 test('구분자나 값이 없는 시료명 줄의 뒤쪽 수치를 이전 시료에 연결하지 않는다', async () => {
@@ -331,4 +331,51 @@ test('구성품 단위와 양을 서로 다른 편집에서 변경하면 기준�
   b.comps[0].amount = '20';
   const { conflicts } = merge_product_edits(base, a, b);
   assert.ok(conflicts.some((label) => label.endsWith('양·영양 기준')));
+});
+
+test('시료명이 있는 성적서의 제품명이 현재 제품과 다르면 구성품 이름이 같아도 영양값을 적용하지 않는다', async () => {
+  const report = '영양성분 분석 결과\n제품명: 다른 수출과자\n100g당\n시료명: 조랭이떡\n열량 280 kcal';
+  const detail = fixture('');
+  const rejected = await extract_from_text(report, detail, [], {}, '가상 성적서.txt');
+  assert.deepEqual(rejected.changes, []);
+  assert.match(rejected.excluded_reason ?? '', /완제품명/);
+  const accepted = await extract_from_text(report.replace('다른 수출과자', '가상 떡볶이'), detail, [], {}, '가상 성적서.txt');
+  assert.ok(accepted.changes.some(({ key }) => key.endsWith(':nutrition.kcal')));
+});
+
+test('같은 표를 CSV로 올려도 제품명이 빈 행은 앞 제품에 섞이지 않는다', async () => {
+  const csv = '제품명,HS 코드,입수,CTN 순중량\n가상 떡볶이,,,3.0 kg\n,190230,24,\n다른 떡볶이,190190,30,3.5 kg\n';
+  const filename = '가상 포장사양.csv';
+  const { text } = await file_to_text(filename, new TextEncoder().encode(csv).buffer as ArrayBuffer);
+  const result = await extract_from_text(text, fixture(''), [], {}, filename);
+  assert.ok(result.changes.some(({ key }) => key.endsWith(':ctn_net_kg')));
+  assert.ok(!result.changes.some(({ key }) => /:(hs6|units_per_ctn)$/.test(key)));
+  assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
+});
+
+test('확인하는 사이 다른 사람이 값을 바꿨으면 바뀐 값을 확정하지 않는다', () => {
+  const base = to_form(fixture(''));
+  base.p.net_content_value = '166';
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  latest.p.net_content_value = '200';
+  const key = `product:${base.id}:net_content_value`;
+  edited.answers[key] = 'confirm';
+  const stale = merge_product_edits(base, edited, latest);
+  assert.equal(stale.conflicts.length, 1);
+  assert.match(stale.conflict_details[0], /166.*200/);
+  const fresh = merge_product_edits(base, edited, structuredClone(base));
+  assert.deepEqual(fresh.conflicts, []);
+});
+
+test('같은 구성품의 확인 상태를 서로 다르게 저장하면 충돌로 안내한다', () => {
+  const base = to_form(fixture(''));
+  const key = `component:${base.comps[0].id}:manufacturer_name`;
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  edited.answers[key] = 'undecided';
+  latest.answers[key] = 'asking_supplier';
+  const merged = merge_product_edits(base, edited, latest);
+  assert.equal(merged.conflicts.length, 1);
+  assert.match(merged.conflict_details[0], /항목 확인 상태/);
 });

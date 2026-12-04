@@ -43,7 +43,7 @@ export function write_db() {
   const client = db();
   if (!client) return null;
   if (product_write_restricted()) {
-    throw new SharedDbWriteBlocked('팀 공유 DB에는 아직 제품을 저장 · 삭제할 수 없어요. 로그인이 연결된 뒤에 열려요. (지금은 로컬 DB에서만 저장돼요)');
+    throw new SharedDbWriteBlocked('팀 공유 DB는 아직 제품 저장 · 삭제 불가. 로그인 연결 후 사용 가능. (현재는 로컬 DB에서만 저장)');
   }
   const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
   if (service_key) return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -55,11 +55,11 @@ export async function product_editor_db(token?: string) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
   const client = db();
-  if (!url || !service_key || !client) throw new SharedDbWriteBlocked('팀 공유 DB의 제품 저장 연결이 아직 설정되지 않았어요.');
-  if (!token) throw new SharedDbWriteBlocked('제품을 등록하거나 수정하려면 담당자 계정으로 로그인해 주세요.');
+  if (!url || !service_key || !client) throw new SharedDbWriteBlocked('팀 공유 DB의 제품 저장 연결 미설정.');
+  if (!token) throw new SharedDbWriteBlocked('제품 등록 · 수정은 담당자 계정으로 로그인 필요.');
   const { data, error } = await client.auth.getUser(token);
   if (error || data.user?.app_metadata?.product_writer !== true) {
-    throw new SharedDbWriteBlocked('지정된 제품 담당자만 제품을 등록하거나 수정할 수 있어요.');
+    throw new SharedDbWriteBlocked('지정된 제품 담당자만 등록 · 수정 가능.');
   }
   return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
 }

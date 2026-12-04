@@ -24,8 +24,8 @@ type Target = { form: ProductForm };
 export function ForbiddenNotice() {
   return (
     <div className={cx("rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
-      <div><b>올리지 마세요:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
-      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가려져요. 파일도 메일 · 메모도 AI로 보내기 전에 가린 내용을 한 번 확인해 주세요.</div>
+      <div><b>업로드 금지:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
+      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가림. AI로 보내기 전에 가린 내용 확인 필요.</div>
     </div>
   );
 }
@@ -84,7 +84,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const v = el.value;
     const [a, b] = [el.selectionStart, el.selectionEnd];
     const picked_text = v.slice(a, b).trim();
-    if (!picked_text) { setWarnings(['오른쪽 글에서 가릴 부분을 끌어서 먼저 골라 주세요.']); return; }
+    if (!picked_text) { setWarnings(['오른쪽 글에서 가릴 부분을 먼저 선택']); return; }
     const token = next_manual_token(masks, el.value);
     setClean(v.slice(0, a) + v.slice(a, b).replace(picked_text, token) + v.slice(b));
     setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null);
@@ -97,7 +97,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const send = () => start(async () => {
     // 제품명 줄이 둘 이상이면 어느 값이 어느 제품 것인지 알 수 없어 읽지 않는다 (12/2 리뷰: 둘째 제품의 중량이 첫 제품에 들어가던 문제)
     const segs = split_by_product(clean ?? '');
-    if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 적혀 있어요(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠서 붙여 넣거나, 파일로 올려 제품을 고르세요.`]); return; }
+    if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 확인됨(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠 붙여 넣거나 파일로 올려 제품 선택.`]); return; }
     let r: Awaited<ReturnType<typeof read_material>>;
     try { r = await read_material(target, clean ?? '', masks, file?.name ?? ''); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
@@ -113,7 +113,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   if (clean === null) {
     return (
       <div>
-        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처에서 받은 메일 본문이나 사양서 내용을 붙여 넣어 주세요.\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
+        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처 메일 본문 · 사양서 내용 붙여 넣기\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
           className={cx("w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary")} />
         {warn}
         <div className={cx("mt-3 flex flex-wrap items-center justify-between gap-3")}>
@@ -132,7 +132,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   if (changes === null) {
     return (
       <div>
-        <p className={cx("text-sm text-slate-600")}>AI에는 오른쪽 글과, 값을 맞는 칸에 넣도록 칸 이름 · 지금 저장된 값을 같이 보내요. 구성품 제조원 · 단가 같은 내부 값은 보내지 않아요. 더 가리고 싶은 글은 오른쪽에서 끌어서 고른 뒤 <b>[선택한 글 가리기]</b>를 눌러 주세요. 가린 값은 AI 답을 받은 뒤 원래 값으로 되돌려 보여 드려요.</p>
+        <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
         <div className={cx("mt-3 grid gap-3 lg:grid-cols-2")}>
           <div>
             <div className={cx("mb-1 text-xs font-semibold text-slate-500")}>원래 글 <span className={cx("font-normal")}>(이 화면에만 보여요)</span></div>
@@ -140,7 +140,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           </div>
           <div>
             <div className={cx("mb-1 flex items-center justify-between text-xs font-semibold text-slate-500")}>
-              <span>AI로 보낼 글 <span className={cx("font-normal")}>(고칠 수 있어요)</span></span>
+              <span>AI로 보낼 글 <span className={cx("font-normal")}>(수정 가능)</span></span>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={mask_selection} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
             </div>
             <textarea ref={area} value={clean} onChange={(e) => { setClean(e.target.value); setChanges(null); }}
@@ -163,7 +163,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
         {warn}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
-          <button disabled={pending || !clean.trim()} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인했어요, AI로 보내기'}</button>
+          <button disabled={pending || !clean.trim()} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인, AI로 보내기'}</button>
         </div>
       </div>
     );
@@ -175,7 +175,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     <div>
       <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
       {changes.length === 0 ? (
-        <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값이 없어요.</p>
+        <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값 없음</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
@@ -193,10 +193,10 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                   <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
-                    {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값은 유지돼요.</span>}
+                    {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가린 값 복원</span>}
+                    {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값 유지.</span>}
                     {hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{hold[c.key]}</span>}
-                    {hold[c.key] === UNIT_HOLD && <span className={cx("mt-1 block text-xs text-red-700")}>이 값은 넣을 수 없어요. 구성품 단위에 맞는 영양표(100g당 또는 100mL당)를 받아서 영양성분 탭에 입력해 주세요.</span>}</td>
+                    {hold[c.key] === UNIT_HOLD && <span className={cx("mt-1 block text-xs text-red-700")}>이 값은 입력 불가. 구성품 단위에 맞는 영양표(100g당 또는 100mL당)를 영양성분 탭에 입력</span>}</td>
                   <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
                 </tr>
               ))}
@@ -208,7 +208,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
         <button onClick={() => setChanges(null)} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
         <div className={cx("flex items-center gap-3")}>
-          <span className={cx("text-xs text-slate-500")}>선택한 {applicable.length}개 중 새로 채우거나 바뀐 값은 저장 후 확인이 필요해요.</span>
+          <span className={cx("text-xs text-slate-500")}>선택한 {applicable.length}개 중 새로 채우거나 바뀐 값은 저장 후 확인 필요.</span>
           <button disabled={pending || applicable.length === 0} className={cx(ui.btnPrimary)}
             onClick={() => start(async () => { await onPicked(applicable, source, exclusions); })}>{applyLabel(applicable.length)}</button>
         </div>
@@ -229,8 +229,8 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
     <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'} expanded={mode === 'file' && expanded}>
       {mode === 'start' ? (
         <div className={cx("space-y-3")}>
-          <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
-          {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없어요: {dup_names.join(', ')}. 어느 파일의 값인지 구분할 수 없어서 올리지 않았어요. 하나만 올리거나 파일 이름을 바꿔 다시 올려 주세요.</p>}
+          <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일을 올리면 칸을 먼저 채움. 채운 값은 저장 전 확인.</p>
+          {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없음: {dup_names.join(', ')}. 파일 구분 불가로 제외. 하나만 올리거나 파일 이름 변경 후 다시 업로드</p>}
           <DropZone onFiles={(fs) => { const seen = new Set<string>(); const dups: string[] = []; const ok = fs.filter((f) => (seen.has(f.name) ? (dups.push(f.name), false) : (seen.add(f.name), true))); setDupNames([...new Set(dups)]); if (dups.length) return; setFiles(ok); setMode('file'); }} />
           <button type="button" onClick={() => setMode('paste')} className={cx(`${ui.btnSecondary} w-full`)}>메일 · 메모 글 붙여넣기</button>
           <ForbiddenNotice />

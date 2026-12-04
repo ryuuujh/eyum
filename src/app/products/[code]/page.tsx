@@ -38,7 +38,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
           <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
         </>}
       />
-      <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링·CI/PL에서 이 제품을 선택할 수 있어요.' : '식품 규제에서 조회할 수 있어요. 라벨링·CI/PL을 쓰려면 수출 대상으로 선택해 주세요.'} 수출신고서는 같은 국가의 CI/PL과 확정된 HSK 10자리가 필요해요.</p>
+      <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링·CI/PL 선택 가능.' : '식품 규제 조회 가능. 라벨링·CI/PL 사용 시 수출 대상 선택 필요.'} 수출신고서는 같은 국가의 CI/PL과 확정 HSK 10자리 필요.</p>
       <TodoBox code={code} view={view} />
       <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
         labelExtra={d.labelTexts.length > 0 && (

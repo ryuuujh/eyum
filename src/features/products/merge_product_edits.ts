@@ -79,6 +79,28 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
   const packaging = same_packaging
     ? latest.packaging.map((current, i) => fields(base.packaging[i], edited.packaging[i], current, `포장 구성 · ${current.part || '이름 없는 행'}`))
     : pick(base.packaging, edited.packaging, latest.packaging, '포장 구성');
+  // '맞아요'(확정)를 새로 누른 칸의 값이 내가 열어 본 뒤 다른 사람 저장으로 바뀌었으면, 바뀐 값을 확정하지 않고 다시 확인하게 한다 (12/4 리뷰)
+  const confirmed_label = (key: string) => field_labels.get(key.split(':')[2]) ?? key.split(':')[2];
+  for (const key of Object.keys(edited.answers)) {
+    if (edited.answers[key] !== 'confirm' || base.answers[key] === 'confirm') continue;
+    const [entity, id, field] = key.split(':');
+    const view = (form: ProductForm): unknown => {
+      if (entity === 'component') {
+        const part = form.comps.find((c) => c.id === id) as unknown as Record<string, unknown> | undefined;
+        if (!part) return undefined;
+        return field in part ? part[field] : [part.amount, part.unit, part.quantity, part.nutrition, part.nutrition_source];
+      }
+      const rec = (form.p as unknown as Record<string, unknown>), exp = (form.exp as unknown as Record<string, unknown>);
+      return field in rec ? rec[field] : field in exp ? exp[field] : [form.p, form.exp, form.packaging];
+    };
+    const seen = view(base), now = view(latest);
+    const numeric = Object.hasOwn(PRODUCT_NUMBER_LABELS, field) || EXPORT_NUM.has(field as keyof ProductForm['exp']);
+    if (!(numeric ? same_number(seen, now) : equal(seen, now))) {
+      const label = confirmed_label(key);
+      conflicts.push(`${label} 확인`);
+      conflict_details.push(`${label} · 확인하려던 값 ‘${describe(seen)}’ · 최신 저장값 ‘${describe(now)}’ (확인하는 사이 값이 바뀜)`);
+    }
+  }
   return {
     form: {
       ...latest,

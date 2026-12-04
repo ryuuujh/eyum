@@ -6,7 +6,7 @@ import type { TodoItem } from './view';
 import * as S from './sample';
 
 export class SteamedColumnMissing extends Error {
-  constructor(names: string[]) { super(`이 DB에는 공장 증숙 여부를 저장할 칸이 아직 없어서 저장하지 않았어요(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed)를 적용한 뒤 다시 저장해 주세요.`); }
+  constructor(names: string[]) { super(`이 DB에 공장 증숙 여부 칸이 없어 저장하지 않음(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed) 적용 후 다시 저장`); }
 }
 
 export async function persist_confirmed_fields(product_id: string, items: TodoItem[], client: ReturnType<typeof write_db>) {
@@ -31,10 +31,12 @@ export async function persist_confirmed_fields(product_id: string, items: TodoIt
 
 /** 저장 한 번 = DB 함수 한 번 (중간에 실패하면 전부 취소). DB가 없으면 예시 데이터에 저장 */
 export async function persist(r: SaveRows, product_id: string, client = write_db(), expected_updated_at?: string,
-  component_revisions: { id: string; updated_at: string }[] = []) {
+  component_revisions: { id: string; updated_at: string }[] = [],
+  status_revisions: { entity_type: string; entity_id: string; field_key: string; updated_at: string | null }[] = []) {
   if (!client) {
     if ((expected_updated_at && S.sample_products.find((p) => p.id === product_id)?.updated_at !== expected_updated_at)
-      || component_revisions.some((entry) => S.sample_components.find((c) => c.id === entry.id)?.updated_at !== entry.updated_at)) {
+      || component_revisions.some((entry) => S.sample_components.find((c) => c.id === entry.id)?.updated_at !== entry.updated_at)
+      || status_revisions.some((entry) => (S.sample_status.find((x) => x.entity_type === entry.entity_type && x.entity_id === entry.entity_id && x.field_key === entry.field_key)?.updated_at ?? null) !== entry.updated_at)) {
       throw new Error('stale_product_edit');
     }
     save_to_sample(r, product_id);
@@ -52,7 +54,9 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     components: r.components.map(({ steamed: _s, ...c }) => c),
     statuses: r.statuses.filter((x) => x.field_key !== 'steamed'),
   };
-  const { error } = expected_updated_at || component_revisions.length
+  const { error } = status_revisions.length
+    ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions, status_revisions })
+    : expected_updated_at || component_revisions.length
     ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions })
     : await client.rpc('save_product', { payload });
   if (error) throw error;

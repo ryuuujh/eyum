@@ -85,7 +85,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       ? f.comps.find((item) => same_name(item.name, id.slice(NEW_COMP_PREFIX.length)))
       : f.comps.find((item) => item.id === id);
     if (!comp || !(Number(comp.amount.replace(/,/g, '')) > 0)) {
-      blocked.set(c, '구성품 목록에서 양과 단위(g 또는 mL)를 먼저 정해 주세요.');
+      blocked.set(c, '구성품 목록에서 양 · 단위(g 또는 mL) 먼저 지정');
       continue;
     }
     const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
@@ -109,16 +109,16 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
         return !incompatible && c.key.includes(':nutrition.') && read_nutrient(key, c.value!) !== null;
       });
       if (incompatible || unknown_basis || !values.length || (needs_source && (!source || bases.size !== 1))) {
-        const reason = bases.size > 1 ? '자료에 100g당과 100mL당 기준이 함께 있어 수치를 적용할 수 없어요.'
-          : unknown_basis ? '자료 원문에서 100g당 또는 100mL당 기준을 확인할 수 없어요.'
+        const reason = bases.size > 1 ? '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.'
+          : unknown_basis ? '자료 원문에서 100g당 · 100mL당 기준 확인 불가.'
           : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 달라요.`
-          : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택해 주세요.`
-          : '적용할 영양 수치가 없어 자료 출처를 유지해요.';
+          : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택`
+          : '적용할 영양 수치가 없어 자료 출처 유지.';
         changes.forEach((c) => blocked.set(c, reason));
       } else accepted.push({ changes, values, source });
     }
     if (accepted.length > 1) {
-      for (const { changes } of accepted) changes.forEach((c) => blocked.set(c, '한 구성품의 영양값은 같은 자료에서 선택해 주세요.'));
+      for (const { changes } of accepted) changes.forEach((c) => blocked.set(c, '한 구성품의 영양값은 같은 자료에서 선택'));
       continue;
     }
     for (const { changes, values, source } of accepted) {
@@ -136,13 +136,13 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
         fields.has('sat_fat_g') || fields.has('fat_g') ? issues.sat_fat_g : undefined,
       ].filter(Boolean);
       if (problems.length) {
-        changes.forEach((change) => blocked.set(change, `이 자료의 영양값을 적용하지 않았어요. ${problems.join(' ')}`));
+        changes.forEach((change) => blocked.set(change, `이 자료의 영양값 미적용. ${problems.join(' ')}`));
         continue;
       }
       Object.assign(comp, next);
       for (const c of values) apply_change(f, c, note?.(c));
       if (source) apply_change(f, source, note?.(source));
-      for (const c of changes) if (c !== source && !values.includes(c)) blocked.set(c, '정확한 영양 수치로 읽을 수 없어요.');
+      for (const c of changes) if (c !== source && !values.includes(c)) blocked.set(c, '정확한 영양 수치로 읽을 수 없음.');
     }
   }
   return blocked;

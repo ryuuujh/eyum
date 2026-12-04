@@ -88,7 +88,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const el = areas.current[i]; const it = items[i]; if (!el || !it) return;
     const v = el.value; const [a, b] = [el.selectionStart, el.selectionEnd];
     const text = v.slice(a, b).trim();
-    if (!text) { patch(i, { warnings: ['오른쪽 글에서 가릴 부분을 끌어서 먼저 골라 주세요.'] }); return; }
+    if (!text) { patch(i, { warnings: ['오른쪽 글에서 가릴 부분을 먼저 선택'] }); return; }
     const token = next_manual_token(it.masks, it.clean);
     patch(i, { clean: v.slice(0, a) + v.slice(a, b).replace(text, token) + v.slice(b), masks: { ...it.masks, [token]: text }, manual: [...it.manual, token], warnings: [], result: undefined });
   };
@@ -186,11 +186,11 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         const bases = new Set(rows.flatMap((c) => [...infer_basis(it, c)]));
         const to = new_unit(items, rows[0].key) ?? target.form.comps.find((comp) => comp.id === id)?.unit;
         const [basis] = bases;
-        const reason = bases.size > 1 ? '100g당과 100mL당이 함께 있어 적용할 수 없어요.'
-          : !basis || rows.some((c) => c.material_nutrition_bases?.length === 0) ? '자료의 영양 기준을 확인할 수 없어요.'
-          : !to ? '먼저 구성품의 양과 단위를 선택해 주세요.'
-          : basis !== to ? `자료는 100${basis}당이에요. 100${to}당 영양표를 올려 주세요.`
-          : !rows.some((c) => c.key.endsWith(':nutrition_source') && c.value?.trim()) ? '영양표 출처를 확인할 수 없어요.' : null;
+        const reason = bases.size > 1 ? '100g당과 100mL당이 섞여 적용 불가'
+          : !basis || rows.some((c) => c.material_nutrition_bases?.length === 0) ? '자료의 영양 기준 확인 불가'
+          : !to ? '구성품의 양 · 단위 먼저 선택'
+          : basis !== to ? `자료는 100${basis}당. 100${to}당 영양표 필요`
+          : !rows.some((c) => c.key.endsWith(':nutrition_source') && c.value?.trim()) ? '영양표 출처 확인 불가' : null;
         const proposed = items.map((file, index) => [
           ...(file.result?.changes.filter((c) => file.picked.includes(c.key) && nutrition_component(c.key) !== id) ?? []),
           ...(index === i ? rows : []),
@@ -201,8 +201,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         const selected = accepted[i].filter((c) => nutrition_component(c.key) === id).length;
         const already_registered = target.form.comps.some((comp) => comp.id === id);
         const confirmation_note = already_registered
-          ? '자료에 구성품 단위 변경 후보가 있어요. 적용할 영양표를 확인한 뒤 선택해 주세요.'
-          : '새 구성품이라 양의 단위와 영양표 기준을 확인한 뒤 선택해 주세요.';
+          ? '구성품 단위 변경 후보 있음. 적용할 영양표 확인 후 선택'
+          : '새 구성품: 양의 단위 · 영양표 기준 확인 후 선택';
         const choose = (keys: string[]) => setItems((current) => enforce_name(current.map((file, index) => ({
           ...file,
           picked: keys.length || index === i
@@ -219,7 +219,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <div className={cx("min-w-0")}>
               <p className={cx("font-semibold")}>{rows[0].scope.trim() || target.form.comps.find((comp) => comp.id === id)?.name || '구성품'} · 영양표{basis && bases.size === 1 ? ` (100${basis}당)` : ''}</p>
               {reason || !eligible.length
-                ? <p className={cx("text-xs text-amber-800")}>{exclusion ?? '적용할 수 있는 영양값이 없어요.'}</p>
+                ? <p className={cx("text-xs text-amber-800")}>{exclusion ?? '적용할 영양값 없음'}</p>
                 : <>
                   <p aria-live="polite" className={cx(`text-xs ${selected ? 'font-semibold text-primary' : 'text-slate-600'}`)}>{selected ? `✓ ${selected}개 적용 예정` : `미선택 · ${eligible.length}개 선택 가능`} · 출처 포함</p>
                   {!selected && <p className={cx("mt-1 text-xs text-amber-800")}>{confirmation_note}</p>}
@@ -253,7 +253,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
           </div>
           {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
           {visible_rows.length === 0 ? (
-            <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>{only_issues ? '현재 제외된 항목이 없어요.' : '이 파일에서 읽은 값이 없어요.'}</p>
+            <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>{only_issues ? '제외된 항목 없음' : '이 파일에서 읽은 값 없음'}</p>
           ) : (
             <div className={cx("rounded-lg border border-slate-200 bg-white")}>
               <table className={cx(styles.details_table, "text-sm")}>
@@ -285,7 +285,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                       <td className={cx("break-words px-3 py-2 font-semibold")}>{c.label}</td>
                       <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
                       <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                        {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                        {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가린 값 복원</span>}
                         {issue && <span title={grouped && !only_issues ? issue : undefined} className={cx("mt-1 block text-xs font-semibold text-rose-700")}>{grouped && !only_issues ? '적용 제외' : `적용 제외 · ${issue}`}</span>}
                         {!grouped && it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
                       </td>
@@ -304,8 +304,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>파일 {shown.length}개 · 넣을 것만 체크</span></h3>
         {groups.length >= 2 && (
           <div className={cx("mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900")}>
-            <div className={cx("font-semibold")}>서로 다른 제품 자료가 섞여 있어요. 이 등록에 쓸 제품을 하나 골라 주세요.</div>
-            <p className={cx("mt-1 text-xs")}>고르지 않은 제품 파일의 값은 넣지 않아요. 다른 제품은 따로 등록해 주세요.</p>
+            <div className={cx("font-semibold")}>서로 다른 제품 자료가 섞임. 등록할 제품 하나 선택</div>
+            <p className={cx("mt-1 text-xs")}>선택하지 않은 제품의 값은 제외. 다른 제품은 따로 등록</p>
             <div className={cx("mt-2 space-y-1")}>
               {groups.map((g, gi) => (
                 <label key={g.name} className={cx("flex items-start gap-2")}>
@@ -321,7 +321,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <div className={cx("font-semibold")}>같은 제품 자료의 값이 달라요</div>
             {packaging_files.length > 1 && (
               <div>
-                <p>입수·중량·크기가 같은 포장 규격인지 확인하고, 사용할 파일 하나를 선택해 주세요. 아래에서 항목별 선택도 할 수 있어요.</p>
+                <p>입수 · 중량 · 크기가 같은 포장 규격인지 확인 후 파일 하나 선택. 항목별 선택은 아래에서 가능.</p>
                 {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
               </div>
             )}
@@ -340,8 +340,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             })}
           </div>
         )}
-        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>이유가 적힌 줄은 미리 체크하지 않았어요. 맞는지 확인하고 직접 체크해 주세요.</p>}
-        {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키가 없어 시연용 코드 읽기로 읽었어요. &quot;항목 이름 + 값&quot; 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.</p>}
+        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>이유가 적힌 줄은 체크하지 않음. 확인 후 직접 체크</p>}
+        {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키 없음: 시연용 코드 읽기. &quot;항목 이름 + 값&quot; 형식만 읽어 실제 AI보다 누락 가능.</p>}
         <div className={active_file === null ? undefined : styles.preview}>
           <div className={cx("min-w-0 space-y-3")}>{file_previews.map(({ summary }) => summary)}</div>
           {active_file !== null && (
@@ -354,8 +354,8 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { if (before_split) setItems(before_split); show_file(null); setPhase('review'); }} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
           <div className={cx("flex items-center gap-3")}>
-            {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸에 서로 다른 값이 선택됐어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 한 값을 고를 때까지 해당 칸은 제외해요.</span>}
-            <span className={cx("text-xs text-slate-500")}>선택한 {total}개 중 새로 채우거나 바뀐 값은 저장 후 확인이 필요해요.</span>
+            {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸에 다른 값이 선택됨({both.map((d) => d.label).slice(0, 3).join(', ')}). 하나를 고를 때까지 해당 칸 제외.</span>}
+            <span className={cx("text-xs text-slate-500")}>선택한 {total}개 중 새로 채우거나 바뀐 값은 저장 후 확인 필요.</span>
             <button disabled={pending || need_product || total === 0} className={cx(ui.btnPrimary)}
               onClick={() => start(async () => {
                 const exclusions = items.flatMap((it) => it.result?.excluded_reason ? [] : import_exclusions(it.result?.changes ?? [], blocked));
@@ -372,7 +372,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const flagged = items.filter((it) => it.warnings.length > 0 && it.state === 'ready').length;
   return (
     <div>
-      <p className={cx("text-sm text-slate-600")}>파일마다 주소 · 연락처 · 단가를 가린 결과예요. 코드가 못 가린 것 같은 내용이 있는 파일은 펼쳐 두었어요. 문제가 없어 보여도 <b>파일 이름을 눌러 가린 글을 확인</b>할 수 있어요. 구성품 제조원 · 단가 같은 내부 값은 AI에 보내지 않아요.</p>
+      <p className={cx("text-sm text-slate-600")}>파일별 주소 · 연락처 · 단가 가림 결과. 가리지 못한 내용이 있는 파일은 펼침. 문제가 없어 보여도 <b>파일 이름을 눌러 가린 글 확인</b>. 구성품 제조원 · 단가 등 내부 값은 AI에 보내지 않음.</p>
       <ul className={cx("mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white")}>
         {items.map((it, i) => (
           <li key={it.name + i} className={cx("px-3 py-2")}>
@@ -380,7 +380,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
               <span className={cx("min-w-0 flex-1 truncate text-sm font-semibold")}>{it.name}</span>
               <span className={cx("flex-none text-xs")}>
                 {it.state === 'prep' ? <span className={cx("text-slate-500")}>가리는 중…</span>
-                  : it.state === 'failed' ? <span className={cx("text-rose-700")}>읽을 수 없어요</span>
+                  : it.state === 'failed' ? <span className={cx("text-rose-700")}>읽기 불가</span>
                   : it.warnings.length > 0 ? <span className={cx("text-amber-700")}>남은 흔적 확인 필요</span>
                   : <span className={cx("text-emerald-700")}>자동으로 가린 것 {it.removed.length + it.manual.length}개 · 남은 흔적 없음</span>}
                 <span className={cx("ml-2 text-slate-400")}>{it.open ? '접기 ▲' : '펼치기 ▼'}</span>
@@ -397,7 +397,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                   </div>
                   <div>
                     <div className={cx("mb-1 flex items-center justify-between text-xs font-semibold text-slate-500")}>
-                      <span>AI로 보낼 글 <span className={cx("font-normal")}>(고칠 수 있어요)</span></span>
+                      <span>AI로 보낼 글 <span className={cx("font-normal")}>(수정 가능)</span></span>
                       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mask_selection(i)} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
                     </div>
                     <textarea ref={(el) => { areas.current[i] = el; }} value={it.clean} onChange={(e) => patch(i, { clean: e.target.value, result: undefined })}
@@ -425,9 +425,9 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
         <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
         <div className={cx("flex items-center gap-3")}>
-          {flagged > 0 && <span className={cx("text-xs text-amber-700")}>흔적이 남은 파일 {flagged}개를 확인해 주세요</span>}
+          {flagged > 0 && <span className={cx("text-xs text-amber-700")}>흔적이 남은 파일 {flagged}개 확인 필요</span>}
           <button disabled={pending || preparing || sendable.length === 0} onClick={send} className={cx(ui.btnPrimary)}>
-            {pending ? 'AI가 읽는 중…' : preparing ? '가리는 중…' : `모두 확인했어요, AI로 보내기 (${sendable.length}개 파일)`}
+            {pending ? 'AI가 읽는 중…' : preparing ? '가리는 중…' : `모두 확인, AI로 보내기 (${sendable.length}개 파일)`}
           </button>
         </div>
       </div>

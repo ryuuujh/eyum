@@ -27,7 +27,7 @@ export async function save_product(edited: ProductForm, token?: string, baseline
       if (!(typeof error === 'object' && error !== null && 'message' in error && error.message === 'stale_product_edit')) throw error;
     }
   }
-  return { ok: false, errors: ['다른 저장이 계속 진행 중이에요. 입력은 남아 있으니 잠시 뒤 다시 저장해 주세요.'] };
+  return { ok: false, errors: ['다른 저장이 계속 진행 중. 입력은 유지됨. 잠시 후 다시 저장'] };
 }
 
 async function save_product_attempt(f: ProductForm, token?: string, baseline?: ProductForm | null): Promise<SaveResult> {
@@ -35,14 +35,14 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   try { client = await product_editor_db(token); }
   catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
   const before = f.isNew ? null : await get_product_detail(f.code);
-  if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (!f.isNew && !before) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   if (before) {
     if (!baseline || baseline.id !== before.product.id || baseline.code !== before.product.code || baseline.isNew) {
-      return { ok: false, errors: ['이 편집의 시작 정보를 확인할 수 없어요. 입력 내용을 확인한 뒤 최신 제품을 다시 열어 수정해 주세요.'] };
+      return { ok: false, errors: ['이 편집의 시작 정보 확인 불가. 입력 내용 확인 후 최신 제품을 다시 열어 수정'] };
     }
     const { form, conflict_details } = merge_product_edits(baseline, f, to_form(before));
     if (conflict_details.length) return { ok: false, errors: conflict_details.map((detail) =>
-      `${detail}. 다른 담당자가 같은 항목을 바꿨어요. 입력은 남아 있으니 최신 값을 확인해 주세요.`) };
+      `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요`) };
     f = form;
   }
   const errors = validate(f);
@@ -57,7 +57,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     const others = (l?.usedBy ?? []).filter((u) => u.code !== f.code);
     if (!l || !others.length) return [];
     const base = before?.components.find((item) => item.component.id === c.id)?.unit ?? (l.component.nutrition_basis === '100mL' ? 'mL' : 'g');
-    return base === c.unit ? [] : [`${c.name || '구성품'}: 다른 제품(${others.map((u) => u.name).join(', ')})에서도 쓰는 구성품이라 단위를 ${base}에서 ${c.unit}로 바꿀 수 없어요. 단위가 다르면 새 구성품으로 따로 등록해 주세요.`];
+    return base === c.unit ? [] : [`${c.name || '구성품'}: 다른 제품(${others.map((u) => u.name).join(', ')})에서도 쓰는 구성품이라 단위를 ${base}에서 ${c.unit}로 변경 불가. 단위가 다르면 새 구성품으로 따로 등록`];
   });
   if (shared_moved.length) return { ok: false, errors: shared_moved };
   if (before) { f.id = before.product.id; f.isNew = false; }
@@ -84,14 +84,19 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   const changed_library = shared.filter(({ component }) => changed_ids.has(component.id) && component.updated_at
     && f.comps.find(({ id }) => id === component.id)?.library_revision !== component.updated_at);
   if (changed_library.length) return { ok: false, errors: changed_library.map(({ component }) =>
-    `${component.name}의 저장 정보가 불러온 뒤 바뀌었어요. 이 구성품을 목록에서 다시 불러와 최신 값을 확인해 주세요.`) };
+    `${component.name}의 저장 정보가 불러온 뒤 변경됨. 이 구성품을 목록에서 다시 불러와 최신 값 확인`) };
   const revisions = new Map(prev_base?.components.map(({ component }) => [component.id, component.updated_at]));
   const component_revisions = r.components.flatMap(({ id }) => {
     const updated_at = revisions.get(id);
     return updated_at ? [{ id, updated_at }] : [];
   });
 
-  try { await persist(r, f.id, client, before?.product.updated_at, component_revisions); } catch (e) {
+  // 구성품 상태(제조사 확인 등)는 같은 구성품을 쓰는 다른 제품도 바꿀 수 있어, 내가 열어 본 때의 상태 시각과 같을 때만 저장한다 (12/4 리뷰)
+  const status_revisions = r.statuses.filter((row) => row.entity_type === 'component').map((row) => ({
+    entity_type: row.entity_type, entity_id: row.entity_id, field_key: row.field_key,
+    updated_at: prior_statuses.get(field_key(row))?.updated_at || null,
+  }));
+  try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
     throw e;
   }
@@ -104,7 +109,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
 /** 미리보기에서 고른 내용 적용. 기업이 요청 목록에 적은 값은 확인됨 */
 export async function apply_imported(code: string, changes: Change[], source: 'company' | 'ai' = 'company'): Promise<SaveResult> {
   const d = await get_product_detail(code);
-  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const f = to_form(d);
   const baseline = structuredClone(f);
   // AI가 읽은 값은 사람이 미리보기에서 골랐어도 "확인 필요" + 근거 메모로 저장
@@ -120,12 +125,12 @@ export async function prepare_material(data: FormData) {
   const file = data.get('file');
   const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[] };
   if (file instanceof File && file.size > 0) {
-    if (!/\.(txt|csv|eml|md|xlsx|pdf)$/i.test(file.name)) return { ...empty, warnings: ['글 · 엑셀 · PDF 파일만 읽을 수 있어요. 사진 · 스캔본은 내용을 글로 붙여 넣어 주세요.'] };
+    if (!/\.(txt|csv|eml|md|xlsx|pdf)$/i.test(file.name)) return { ...empty, warnings: ['글 · 엑셀 · PDF 파일만 읽기 가능. 사진 · 스캔본은 내용을 글로 붙여 넣기'] };
     try {
       const r = await file_to_text(file.name, await file.arrayBuffer());
       text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped;
     } catch (e) {
-      return { ...empty, warnings: [e instanceof ScannedPdfError ? e.message : '파일을 열 수 없어요. 다른 파일로 해 주세요.'] };
+      return { ...empty, warnings: [e instanceof ScannedPdfError ? e.message : '파일 열기 실패. 다른 파일로 시도'] };
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
@@ -133,8 +138,8 @@ export async function prepare_material(data: FormData) {
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const left = find_leftovers(s.text, { allowPercent: true });
-  const warnings = !s.text.trim() ? ['읽을 글이 없어요.']
-    : left.length ? [`코드가 못 가린 것 같은 내용이 있어요: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 골라 [선택한 글 가리기]를 눌러 주세요. 그대로 두면 AI로 보내지 않아요.`] : [];
+  const warnings = !s.text.trim() ? ['읽을 글 없음']
+    : left.length ? [`가리지 못한 내용 있음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 선택해 [선택한 글 가리기] 실행. 그대로 두면 AI로 보내지 않음.`] : [];
   return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings };
 }
 
@@ -142,11 +147,11 @@ export async function prepare_material(data: FormData) {
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
 export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '') {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
-  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없어요.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   try {
     return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...(await extract_from_text(clean, d, [], masks, filename)) };
   } catch (e) {
-    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기에 실패했어요.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   }
 }
 
@@ -178,23 +183,26 @@ export async function toggle_export_selected(code: string, selected: boolean, to
 /** 할 일 "모아야 할 자료" 줄에서 비워 두는 이유를 고를 때 (값은 그대로, 그 칸들의 답변만 바꿔 저장) */
 export async function set_wait_reason(code: string, keys: string[], answer: Exclude<Answer, 'confirm'>, token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
-  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const f = to_form(d);
   const baseline = structuredClone(f);
   f.answers = { ...f.answers, ...Object.fromEntries(keys.map((k) => [k, answer])) };
   return save_product(f, token, baseline);
 }
 
-export async function confirm_field(code: string, key: string, token?: string): Promise<SaveResult> {
+export async function confirm_field(code: string, key: string, expected: ReviewSnapshot, token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
-  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const item = build_detail_view(d).checks.find((check) => check.key === key);
-  if (!item) return stale_confirmation();
+  // 화면에서 본 값·근거·상태 시각과 지금 저장된 것이 다르면 확정하지 않는다 (12/4 리뷰: 166g을 보는 사이 200g이 저장되면 200g이 확정됨)
+  if (!item || expected.key !== key) return stale_confirmation();
+  const current = review_snapshot(item);
+  if (current.value !== expected.value || current.note !== expected.note || current.updated_at !== expected.updated_at) return stale_confirmation();
   return save_confirmation(d, [item], token);
 }
 
 function stale_confirmation(): SaveResult {
-  return { ok: false, errors: ['확인 항목이 바뀌었어요. 목록을 새로고침한 뒤 다시 확인해 주세요.'] };
+  return { ok: false, errors: ['확인 항목이 변경됨. 목록 새로고침 후 다시 확인'] };
 }
 
 async function save_confirmation(d: ProductDetail, items: TodoItem[], token?: string): Promise<SaveResult> {
@@ -213,7 +221,7 @@ async function save_confirmation(d: ProductDetail, items: TodoItem[], token?: st
 
 export async function confirm_source_fields(code: string, file: string, reviewed: ReviewSnapshot[], token?: string): Promise<SaveResult> {
   const d = await get_product_detail(code);
-  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const candidates = new Map(build_detail_view(d).checks.map((item) => [item.key, item]));
   if (!reviewed.length || new Set(reviewed.map(({ key }) => key)).size !== reviewed.length || reviewed.some((expected) => {
     const item = candidates.get(expected.key);

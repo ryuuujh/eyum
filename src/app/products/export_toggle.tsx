@@ -10,7 +10,7 @@ export function ExportToggle({ code, selected, label = false }: { code: string; 
   const [pending, start] = useTransition();
   const [failed, set_failed] = useState(false);
   return (
-    <label className={cx("inline-flex cursor-pointer items-center gap-2 text-sm")} title="체크하면 서류 탭 등 다른 탭에서 이 제품을 고를 수 있어요">
+    <label className={cx("inline-flex cursor-pointer items-center gap-2 text-sm")} title="체크 시 서류 탭 등에서 선택 가능">
       <input
         type="checkbox" checked={on} disabled={pending}
         onChange={(e) => {
@@ -23,7 +23,7 @@ export function ExportToggle({ code, selected, label = false }: { code: string; 
         }}
       />
       {label && <span>{on ? '수출 대상 선택됨' : '수출 대상으로 선택'}</span>}
-      {failed && <span role="alert" className={cx("text-xs text-rose-700")}>수출 대상 변경을 저장하지 못했어요.</span>}
+      {failed && <span role="alert" className={cx("text-xs text-rose-700")}>수출 대상 변경 저장 실패</span>}
     </label>
   );
 }

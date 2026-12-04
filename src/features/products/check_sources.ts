@@ -21,7 +21,7 @@ export function review_evidence_display(item: TodoItem) {
   const is_price = item.def.key === 'unit_price';
   const original_price = is_price ? /^자료 원문 단가: (.+)$/.exec(evidence)?.[1] : undefined;
   return {
-    evidence: original_price ?? (is_price ? '비교할 원문 금액이 저장되어 있지 않아요.' : evidence),
+    evidence: original_price ?? (is_price ? '비교할 원문 금액 미저장' : evidence),
     needs_original: is_price ? !original_price : !can_confirm_with_source(item),
   };
 }

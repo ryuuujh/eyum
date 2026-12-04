@@ -50,13 +50,13 @@ export function calc_nutrition(items: ProductComponent[], servings_per_pack: num
     per_serving[key] = v != null && servings_per_pack ? round(v / servings_per_pack, 2) : null;
   }
 
-  for (const pc of items) if (basis_mismatch(pc)) held_reasons.push(`${pc.component.name}: 단위(${pc.unit})와 저장된 영양 기준(${pc.component.nutrition_basis}당)이 달라 합산에서 뺐어요. 영양성분 탭에서 새 기준 값으로 다시 입력해 주세요.`);
+  for (const pc of items) if (basis_mismatch(pc)) held_reasons.push(`${pc.component.name}: 단위(${pc.unit})와 저장된 영양 기준(${pc.component.nutrition_basis}당)이 달라 합산에서 제외. 영양성분 탭에서 새 기준 값으로 재입력`);
   let total_weight_g: number | null = 0;
   for (const pc of items) {
     const w = weight_g(pc);
     if (w == null) {
       total_weight_g = null;
-      held_reasons.push(`${pc.component.name} 한 포 실중량이 없어 100g당 계산을 보류해요.`);
+      held_reasons.push(`${pc.component.name} 한 포 실중량이 없어 100g당 계산 보류.`);
     } else if (total_weight_g != null) {
       total_weight_g += w;
     }

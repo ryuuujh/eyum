@@ -21,18 +21,18 @@ const numeric_units: Record<string, string> = {
 };
 
 export function import_value_issue(change: Change): string | undefined {
-  if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 또는 100mL당 기준을 확인할 수 없어요.';
-  if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 함께 있어 수치를 적용할 수 없어요.';
+  if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 · 100mL당 기준 확인 불가.';
+  if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.';
   if (change.value === null || !change.key.startsWith('product:')) return;
   const raw = change.value.trim();
   const field = field_of(change);
-  if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값을 모두 확인해 주세요.';
-  if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 해요.';
-  if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리여야 해요.';
-  if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리여야 해요.';
+  if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값 모두 확인 필요.';
+  if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 함.';
+  if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리';
+  if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리';
   const currency_prefix = field === 'unit_price' ? '(?:(?:USD|EUR|SGD|KRW)\\s+)?' : '';
   if (Object.hasOwn(numeric_units, field) && !new RegExp(`^${currency_prefix}${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {
-    return '숫자로 읽을 수 없어요. 소수점에는 점(.)을 써 주세요.';
+    return '숫자로 읽을 수 없음. 소수점은 점(.) 사용';
   }
 }
 
@@ -54,7 +54,7 @@ export function validate_import_selection(form: ProductForm, groups: Change[][])
   }
   for (const changes of selected_by_key.values()) {
     if (new Set(changes.map(comparable_change_value)).size <= 1) continue;
-    for (const change of changes) blocked.set(change, '서로 다른 값이 함께 선택됐어요. 적용할 자료를 하나만 골라 주세요.');
+    for (const change of changes) blocked.set(change, '서로 다른 값이 함께 선택됨. 적용할 자료 하나만 선택');
   }
   let accepted = groups.map((group) => group.filter((change) => !blocked.has(change)));
   // 한 값을 제외하면 기존 값으로 돌아가므로 남은 값도 다시 검사한다.

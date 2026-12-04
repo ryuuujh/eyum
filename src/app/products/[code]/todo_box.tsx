@@ -38,7 +38,7 @@ function MoreMenu({ code, keys, tabs }: { code: string; keys: string[]; tabs: Fo
   const pick = (v: Exclude<Answer, '' | 'confirm'>) => start(async () => {
     set_error('');
     const r = await account_access_token().then((token) => set_wait_reason(code, keys, v, token)).catch(() => null);
-    if (!r?.ok) { set_error(r?.errors.join(' ') || '변경 사항을 저장하지 못했어요.'); return; }
+    if (!r?.ok) { set_error(r?.errors.join(' ') || '변경 사항 저장 실패'); return; }
     setOpen(false);
     router.refresh();
   });
@@ -70,8 +70,8 @@ function ConfirmButton({ code, item }: { code: string; item: TodoItem }) {
       <button type="button" disabled={busy} className={cx(`${ui.btnSmallPrimary} disabled:opacity-60`)}
         onClick={() => start(async () => {
           setErr(null);
-          const r = await account_access_token().then((token) => confirm_field(code, item.key, token)).catch(() => null);
-          if (r?.ok) router.refresh(); else setErr(r?.errors.join(' ') || '확정 상태를 저장하지 못했어요.');
+          const r = await account_access_token().then((token) => confirm_field(code, item.key, review_snapshot(item), token)).catch(() => null);
+          if (r?.ok) router.refresh(); else setErr(r?.errors.join(' ') || '확정 상태 저장 실패');
         })}>{busy ? '저장 중…' : '확정'}</button>
       {err && <span className={cx("text-xs text-rose-700")}>{err}</span>}
     </>
@@ -91,7 +91,7 @@ function SourceReview({ code, file, items }: { code: string; file: string; items
     setError('');
     const result = await account_access_token()
       .then((token) => confirm_source_fields(code, file, selected.map(review_snapshot), token)).catch(() => null);
-    if (!result?.ok) { setError(result?.errors.join(' ') || '확정 상태를 저장하지 못했어요.'); return; }
+    if (!result?.ok) { setError(result?.errors.join(' ') || '확정 상태 저장 실패'); return; }
     setChecked([]);
     router.refresh();
   });
@@ -131,14 +131,14 @@ function SourceReview({ code, file, items }: { code: string; file: string; items
                 </dl>
                 {needs_original && <p className={cx("mt-1 text-xs text-amber-800")}>
                   {item.def.key === 'unit_price'
-                    ? <>등록 단가만 남아 있어요. <Link href={`/products/${code}/edit?upload=1`} className={cx("font-semibold underline")}>원본 파일 다시 올리기</Link>에서 단가를 선택하고 저장하면 원문 금액도 볼 수 있어요.</>
-                    : '원본 파일에서 값을 대조한 뒤 개별 확정해 주세요.'}
+                    ? <>등록 단가만 있음. <Link href={`/products/${code}/edit?upload=1`} className={cx("font-semibold underline")}>원본 파일 다시 올리기</Link>에서 단가를 선택해 저장하면 원문 금액 표시.</>
+                    : '원본 파일과 대조 후 개별 확정'}
                 </p>}
               </div>
             );
           })}
           <div className={cx("mt-2 flex flex-wrap items-center justify-between gap-2")}>
-            <p aria-live="polite" className={cx("text-xs text-slate-600")}>{selected.length ? `${selected.length}개 선택됨` : '근거를 확인한 항목을 선택해 주세요.'}</p>
+            <p aria-live="polite" className={cx("text-xs text-slate-600")}>{selected.length ? `${selected.length}개 선택됨` : '근거 확인한 항목 선택'}</p>
             <button type="button" disabled={busy || !selected.length} onClick={confirm} className={cx(ui.btnSmallPrimary, "disabled:opacity-60")}>{busy ? '저장 중…' : selected.length ? `선택한 ${selected.length}개 확정` : '선택 항목 확정'}</button>
           </div>
           {error && <p role="alert" className={cx("mt-1 text-xs text-rose-700")}>{error}</p>}
@@ -170,7 +170,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
                 {r.items.map((item) => <li key={item.key}>{item.def.label} · {item.row?.note?.startsWith('자료에 있었으나 제외 · ') ? item.row.note : '자료 미확인'}</li>)}
               </ul>
               <span className={cx("text-xs")}><Uses uses={r.uses} /></span>
-              {open === r.title && <p className={cx("mt-1.5 rounded bg-white px-2 py-1.5 text-xs leading-relaxed text-slate-600")}>이런 자료에 있어요 (예시): {r.where}</p>}
+              {open === r.title && <p className={cx("mt-1.5 rounded bg-white px-2 py-1.5 text-xs leading-relaxed text-slate-600")}>해당 자료 (예시): {r.where}</p>}
             </div>
             <div className={cx("flex flex-wrap gap-1.5")}>
               <Upload code={code} />
@@ -193,9 +193,9 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
           <span className={cx(`${kind_cls} bg-amber-200 text-amber-900`)}>확인 필요</span>
           <div>
             <div><span className={cx("text-slate-600")}>{t.scope} · </span><b>{t.def.label}</b> <span className={cx("ml-1")}>{t.value}</span></div>
-            <div className={cx("mt-0.5 text-slate-600")}>{t.row?.note ?? '값이 맞는지 확인해 주세요'} <span className={cx("ml-1 text-xs")}><Uses uses={t.def.uses} /></span></div>
+            <div className={cx("mt-0.5 text-slate-600")}>{t.row?.note ?? '값 확인 필요'} <span className={cx("ml-1 text-xs")}><Uses uses={t.def.uses} /></span></div>
             {t.row?.status === 'needs_check' && <p className={cx("mt-0.5 text-xs text-amber-800")}>{['hs6', 'hsk10'].includes(t.def.key)
-              ? 'HS 코드는 개별 확인이 필요해요.' : '자료 이름과 근거를 확인할 수 없어 개별 확인이 필요해요.'}</p>}
+              ? 'HS 코드는 개별 확인 필요' : '자료 이름 · 근거 확인 불가, 개별 확인 필요'}</p>}
           </div>
           <div className={cx("flex flex-wrap items-center gap-1.5")}>
             <ConfirmButton code={code} item={t} />

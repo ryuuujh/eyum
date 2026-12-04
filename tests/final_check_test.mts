@@ -13,7 +13,7 @@ const f = () => to_form(before);
 let ok = true; const t = (n: string, c: boolean) => { console.log(c ? 'PASS' : 'FAIL', n); if (!c) ok = false; };
 const sauce = (x: ReturnType<typeof f>) => x.comps.find((c) => c.name.includes('소스'))!;
 { const x = f(); t('변경 없음 → 통과', nutrition_final_errors(x, before).length === 0); }
-{ const x = f(); const s = sauce(x); s.unit = 'g'; s.nutrition.kcal = '60'; s.nutrition_source = '영양성분 분석표 (100mL당)'; const e = nutrition_final_errors(x, before); t('g로 바꿨는데 출처 100mL당 → 막힘', e.some((m) => m.includes('100mL당'))); t('남은 나트륨 → 막힘', e.some((m) => m.includes('남아 있어요'))); }
+{ const x = f(); const s = sauce(x); s.unit = 'g'; s.nutrition.kcal = '60'; s.nutrition_source = '영양성분 분석표 (100mL당)'; const e = nutrition_final_errors(x, before); t('g로 바꿨는데 출처 100mL당 → 막힘', e.some((m) => m.includes('100mL당'))); t('남은 나트륨 → 막힘', e.some((m) => m.includes('잔존'))); }
 { const x = f(); const s = sauce(x); s.unit = 'g'; for (const k of Object.keys(s.nutrition)) (s.nutrition as Record<string, string>)[k] = ''; s.nutrition.kcal = '60'; s.nutrition_source = '영양성분 분석표 (100g당)'; t('g + 100g당 + 값 모두 새로 → 통과', nutrition_final_errors(x, before).length === 0); }
 { const x = f(); const s = sauce(x); s.nutrition_source = '표 (100g당)'; t('mL 구성품에 100g당 출처 → 막힘', nutrition_final_errors(x, before).length === 1); }
 import { apply_all } from '@/features/products/apply_changes';

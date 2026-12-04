@@ -38,7 +38,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
       {open && (
         <Modal title={title} onClose={() => !pending && setOpen(false)}>
           <ul className={cx("list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>지우면 되돌릴 수 없어요.</p>
+          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>삭제하면 되돌릴 수 없음.</p>
           {error && <p className={cx("mt-2 text-sm text-rose-700")}>{error}</p>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
@@ -46,7 +46,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
               className={cx("rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
               onClick={() => start(async () => {
                 try { await action(); setOpen(false); if (after) router.push(after); router.refresh(); }
-                catch { setError('지우지 못했어요. 다시 해 주세요.'); }
+                catch { setError('삭제 실패. 다시 시도'); }
               })}>{pending ? '지우는 중…' : '삭제'}</button>
           </div>
         </Modal>
