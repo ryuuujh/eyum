@@ -33,8 +33,10 @@ function cell_text(c: Cell): string {
   if (v == null) return "";
   if (v instanceof Date) v = v.toISOString().slice(0, 10);
   else if (typeof v === "object") {
-    const o = v as { richText?: { text: string }[]; result?: unknown; text?: unknown };
+    const o = v as { richText?: { text: string }[]; result?: unknown; text?: unknown; formula?: string; sharedFormula?: string };
     if (o.richText) v = o.richText.map((x) => x.text).join("");
+    // 수식: 저장된 계산값을 쓴다. 계산값이 없으면 수식을 그대로 글자로 남긴다 ("[object Object]"로 읽혀 금액이 없는 것처럼 보이던 문제, #25 리뷰)
+    else if (o.formula != null || o.sharedFormula != null) v = o.result != null && typeof o.result !== "object" ? o.result : `=${o.formula ?? (c as unknown as { formula?: string }).formula ?? ""}`;
     else if ("result" in o) v = o.result;
     else if (o.text != null) v = o.text;
   }
@@ -336,7 +338,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
         if (text) x.total = { amount: parse_num(text, style), text: text.trim(), currency: resolve_currency([detect_currency(text), ...head_currencies, doc_currency]).code };
         break;
       }
-      const q = parse_qty(at(k, qi), style);
+      // 계산값 없는 수식("=B2*600")은 숫자로 읽지 않는다 (수식 글자에서 숫자만 뽑으면 2600 같은 틀린 값이 됨)
+      const is_formula_text = (s: string) => s.trim().startsWith("=");
+      const q = is_formula_text(at(k, qi)) ? null : parse_qty(at(k, qi), style);
       if (!d && q == null) { if (x.items.length) break; continue; }
       if (!d || q == null) continue;
       // 단위: 단위 칸 → 수량 칸의 글자("30 CTN", "30박스", "30개") → 수량 머리글. 한글 단위도 읽는다
@@ -345,8 +349,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
       const amount_text = am >= 0 ? at(k, am) : "";
       const cur = resolve_currency([detect_currency(price_text), detect_currency(amount_text), ...head_currencies, doc_currency]);
       x.items.push({
-        name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? parse_num(price_text, style) : 0, price_text,
-        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null, amount_text,
+        name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? (is_formula_text(price_text) ? null : parse_num(price_text, style)) : 0, price_text,
+        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis,
+        amount: am >= 0 && amount_text && !is_formula_text(amount_text) ? parse_num(amount_text, style) : null, amount_text,
         free: is_free_price(price_text, style),
       });
     }
@@ -407,12 +412,16 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   if (item.free && item.amount != null && item.amount > 0) {
     return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 ${item.amount.toLocaleString("en-US")}, 단가 보류 — PI 원본 확인`);
   }
+  // 금액 칸이 계산값 없는 수식이면(예: =B2*600) 금액을 확인할 수 없으므로 무상으로 보지 않는다 (#25 리뷰)
+  if (item.free && item.amount == null && (item.amount_text ?? "").trim().startsWith("=")) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액이 계산값 없는 수식("${item.amount_text}")이라 확인 불가, 단가 보류 — PI 원본을 엑셀에서 열어 저장한 뒤 다시 불러오기`);
+  }
   // 금액 칸에 0이 아닌 숫자가 있는데 표기가 모호해 읽지 못했으면(예: "1,200" — 1.2인지 1200인지) 무상으로 보지 않는다 (#25 리뷰)
   if (item.free && item.amount == null && /[1-9]/.test(item.amount_text ?? "")) {
     return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 "${item.amount_text}"을 읽지 못함, 단가 보류 — PI 원본 확인`);
   }
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
-  if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
+  if (item.price == null) return out(null, item.price_text.trim().startsWith("=") ? `PI 단가가 계산값 없는 수식("${item.price_text}"), 미반영 — PI 원본을 엑셀에서 열어 저장한 뒤 다시 불러오기` : `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
   // 통화 표시가 서로 다르면 담당자가 고른 통화로도 넣지 않는다 (어느 쪽이 맞는지는 PI 원본을 봐야 앎)
   if (item.currency_conflict) return out(null, item.currency_note);

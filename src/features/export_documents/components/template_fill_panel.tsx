@@ -137,12 +137,12 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onBack} title="올린 양식은 그대로 두고 혜윰 CI/PL 양식 미리보기로 돌아갑니다">기본 양식으로 보기</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_pick_open(true)}>채울 칸 고르기</button>
         <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count || pending || formula_bad}
-          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : pending ? "양식을 다시 채우는 중입니다." : formula_bad ? "양식 수식 결과가 CI와 다르거나 확인할 수 없습니다 (아래 안내)." : undefined} onClick={() => void download()}>{pending ? "다시 채우는 중…" : "이 양식으로 내려받기"}</button>
+          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : pending ? "양식을 다시 채우는 중입니다." : formula_bad ? "양식의 금액·수식이 CI와 다르거나 확인할 수 없습니다 (아래 안내)." : undefined} onClick={() => void download()}>{pending ? "다시 채우는 중…" : "이 양식으로 내려받기"}</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onClose}>양식 닫기</button>
       </div>
       {formula_bad && (
         <div className={s.alert_fail} style={{ marginTop: 8, fontWeight: 400 }} role="alert">
-          <b>양식 수식 확인 필요 {scan.formula_issues.length}건 — 내려받기 불가</b> (엑셀에서 열면 아래 칸이 CI와 다른 값이 됨)
+          <b>양식 금액·수식 확인 필요 {scan.formula_issues.length}건 — 내려받기 불가</b> (내려받은 엑셀에서 아래 칸이 CI와 다른 값이 됨)
           <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{scan.formula_issues.map((x, i) => <li key={i}>{x}</li>)}</ul>
         </div>
       )}
