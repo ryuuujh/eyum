@@ -96,11 +96,14 @@ test('동명 구성품(ID 없음)은 그 답만 저장·복원하지 않고 재�
 test('구성품 ID(PR #23 계약)가 있으면 동명 구성품의 순서가 바뀌어도 ID로 정확히 복원한다', () => {
   const before = fixture([{ name: '고명', animal: null, id: 'c-1' }, { name: '고명', animal: null, id: 'c-2' }], 'dup-id');
   assert.deepEqual(part_refs(before), ['id:c-1', 'id:c-2']);
-  const input = apply_choice(apply_choice(empty_input, 'animal_0', 'yes'), 'animal_1', 'no');
+  // #23부터 질문 ID는 구성품 ID(animal_<ID>)다. 화면이 만든 ID(parts[].question_id)로 답한다.
+  assert.deepEqual(before.parts.map((part) => part.question_id), ['animal_c-1', 'animal_c-2']);
+  const input = apply_choice(apply_choice(empty_input, before.parts[0].question_id, 'yes'), before.parts[1].question_id, 'no');
   const draft = encode_draft(before, 'sg', input, start_flow);
   const after = fixture([{ name: '고명', animal: null, id: 'c-2' }, { name: '고명', animal: null, id: 'c-1' }], 'dup-id');
   const restored = restore_drafts(after, [row('sg', draft)]);
-  assert.deepEqual(restored.input.answers, { animal_0: 'no', animal_1: 'yes' });
+  assert.deepEqual(restored.input.answers, { 'animal_c-1': 'yes', 'animal_c-2': 'no' });
+  assert.deepEqual(after.parts.map((part) => part.label.split(' (')[0]), ['고명 1번', '고명 2번'], '표시 번호는 지금 순서(c-2가 1번)');
   assert.equal(restored.recheck.sg, undefined);
   // ID로 구성품 칸을 찾는다(같은 이름이라도 다른 구성품의 확인값을 쓰지 않는다).
   const confirmed = fixture([{ name: '고명', animal: null, id: 'c-1' }, { name: '고명', animal: '없음', id: 'c-2' }], 'dup-id');

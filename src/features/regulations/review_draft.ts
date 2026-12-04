@@ -1,7 +1,10 @@
 // 규제 검토 진행 초안(계정 × 제품코드 × 수출국)의 저장 형식과 복원. 화면·저장 모듈·시험이 같은 함수를 거친다.
-//   - 화면 안의 질문 ID는 구성품 배열 순서(animal_0, sg_meat_fat_1, fr_processed_0 …)로 만든다. 순서는 제품 관리에서 바뀔 수 있으므로
-//     저장할 때는 구성품을 안정적인 참조(part)로 바꾼다: 구성품 ID가 있으면 id:{ID}(제품 관리 PR #23 계약), 없으면 제품 안에서 이름이
-//     하나뿐일 때만 name:{이름}. 같은 이름 구성품이 여럿이고 ID가 없으면 어느 구성품의 답인지 가를 수 없어 그 답은 저장하지 않는다(skipped).
+//   - 화면 질문 ID는 제품 관리 PR #23의 생성 함수가 만든다: 구성품 ID가 있으면 animal_<ID>·sg_meat_fat_<ID>·fr_cn_code_<ID> …, 없으면 끝이
+//     구성품 순번이다. 증숙은 대상 떡이 하나면 steam, 여럿이면 steam_question_id()의 구성품별 ID다.
+//     저장할 때는 ‘질문 종류(q) + 구성품 참조(part)’로 바꾼다. 변환은 양방향 모두 지금 제품의 구성품마다 그 생성 함수로 만든 표를 쓴다
+//     (part_question_ids). 질문 ID의 끝 글자·표시 번호(1번/2번)·지금 배열 위치로 답의 주인을 추정하지 않는다.
+//     구성품 참조: 구성품 ID가 있으면 id:{ID}, 없으면 제품 안에서 이름이 하나뿐일 때만 name:{이름}. 같은 이름 구성품이 여럿이고 ID가 없으면
+//     어느 구성품의 답인지 가를 수 없어 그 답은 저장하지 않는다(skipped).
 //   - 국가 공통 답(구성품 원료 animal_*, 증숙 steam)과 국가별 답(sg_*, fr_*)을 나눈다. 초안은 국가마다 1개이고, 공통 답은 모든 초안에 같이 넣는다.
 //     복원할 때 공통 답은 가장 최근에 저장된 초안의 것을, 국가별 답·진행 위치는 그 국가 초안의 것을 쓴다(국가 전환 시 공통 답 유지와 같은 동작).
 //   - 복원할 때 지금의 제품 관리 정보와 질문 의존성을 다시 적용한다(2026-12-04 보완, 초안 판본 2).
@@ -9,13 +12,18 @@
 //       원재료가 닭기름 → 탈지분유 단독, 동물성 원료 값은 둘 다 ‘있음’) 그 구성품의 답과 그 답에 의존하는 완제품 답(소량 함유, 프랑스 식물성·주된 특성)을 비운다.
 //       앱이 원재료 글자를 보고 답을 정하지 않는다. 비운 질문은 최신 제품 정보로 다시 묻고, 답하기 전에는 해당 판정이 ‘판정 대기’다.
 //     · 배합(구성품 근거 + 양, 순서 무관)이 바뀌면(구성품 추가·삭제·양 변경) 구성품 답에 의존하는 완제품 답만 다시 묻는다. 순서만 바뀌면 그대로다.
-//     · 증숙 답은 그 답을 한 떡 구성품의 참조와 증숙 기록 해시를 함께 저장한다. 지금 질문하는 떡이 같은 구성품이 아니면 다시 묻는다.
+//     · 증숙 답은 그 답을 한 떡 구성품의 참조로 저장하고, 대상 떡마다 증숙 기록 해시(steams)를 둔다. 복원할 때 그 구성품이 지금도 증숙
+//       대상이고 기록이 같을 때만 지금의 증숙 질문 ID(대상 1개 steam · 여러 개 구성품별)로 잇는다(대상이 1개↔2개로 바뀌어도 같은 규칙).
+//     · 구성품 참조 없이 질문 종류·순번만 남은 답, ID 없는 동명 구성품의 답, 지금 없는 ID의 답(삭제·같은 이름의 새 ID로 교체)은 잇지 않는다.
+//       삭제·교체된 구성품이 있으면 배합이 바뀐 것으로 보고 완제품 답도 다시 묻는다. stale_answer_ids(screening.ts)는 이 변환에 쓰지 않는다.
 //     · 구형 응답에서 이름(name:)으로 저장한 답은 지금 그 이름이 하나뿐이고 근거가 같을 때만 같은 구성품(ID)으로 잇는다.
 //     · 저장할 때 비운 답은 초안에 없으므로 되살아나지 않는다. 저장한 결과 이력(review_snapshot.ts)은 이 복원과 무관하게 저장 당시 그대로다.
 import type { Country } from "@/lib/workspace_navigation";
 import type { Answer, Answers, ReviewProduct, Texts } from "./screening";
 import { apply_choice, type ReviewInput } from "./review_input";
-import { review_questions, small_amount_question_id } from "./sfa_meat_fat";
+import { meat_fat_question_id, review_questions, small_amount_question_id } from "./sfa_meat_fat";
+import { fr_part_question_ids, fr_product_question_ids } from "./eu_composite";
+import { steam_question_id } from "./screening";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
 
 export type CountryCode = Country["code"];
@@ -30,8 +38,9 @@ export type DraftPayload = {
   texts: (DraftKey & { value: string })[];
   // 저장 당시 구성품별 검토 근거 해시(구성품 참조 → 해시). 복원 때 지금 근거와 비교한다. 원문은 저장하지 않는다.
   parts: Record<string, string>;
-  // 증숙 질문을 한 떡 구성품의 증숙 기록 해시(없으면 null)와 배합 해시
+  // 증숙 기록 해시. steam: 첫 증숙 대상 떡(5c6b1e8 형식, 대상이 하나라고 가정하던 때), steams: 증숙 대상 떡의 참조 → 해시(대상이 여럿일 수 있음)
   steam: string | null;
+  steams?: Record<string, string>;
   composition: string;
   flow: { reached: FlowStage; view: FlowStage; current: DraftKey | null; index: number };
   // 구성품을 구별할 수 없어 저장하지 못한 답의 수(같은 이름 구성품 · ID 없음)
@@ -59,12 +68,12 @@ export function part_refs(product: Pick<ReviewProduct, "parts">): (string | null
   const ids = new Map<string, number>();
   const names = new Map<string, number>();
   for (const part of product.parts) {
-    if (part.component_id) ids.set(part.component_id, (ids.get(part.component_id) ?? 0) + 1);
+    if (part.id) ids.set(part.id, (ids.get(part.id) ?? 0) + 1);
     names.set(part.name, (names.get(part.name) ?? 0) + 1);
   }
   return product.parts.map((part) => {
-    if (part.component_id && ids.get(part.component_id) === 1) return `id:${part.component_id}`;
-    if (!part.component_id && names.get(part.name) === 1) return `name:${part.name}`;
+    if (part.id && ids.get(part.id) === 1) return `id:${part.id}`;
+    if (!part.id && names.get(part.name) === 1) return `name:${part.name}`;
     return null;
   });
 }
@@ -72,12 +81,6 @@ export function part_refs(product: Pick<ReviewProduct, "parts">): (string | null
 // 질문 ID가 속한 국가. 공통 답이면 null.
 export function id_country(id: string): CountryCode | null {
   return id.startsWith("sg_") ? "sg" : id.startsWith("fr_") ? "fr" : null;
-}
-
-// 구성품 질문 ID는 끝이 _{구성품 순번}이다(animal_0, sg_meat_fat_0, fr_processed_0, fr_cn_code_0 …). 완제품·공통 질문 ID는 숫자로 끝나지 않는다.
-function split_id(id: string) {
-  const match = /^(.+)_(\d+)$/.exec(id);
-  return match ? { q: match[1], index: Number(match[2]) } : { q: id, index: null };
 }
 
 // 검토 근거 해시(53비트 FNV 계열 cyrb53). 같은 근거면 같은 값, 원문은 남기지 않는다. 키 순서를 정렬해 응답 형식(필드 순서)에 흔들리지 않게 한다.
@@ -116,36 +119,61 @@ export function composition_basis(product: Pick<ReviewProduct, "parts">) {
   return hash(canonical(product.parts.map((part) => `${part_basis(part)}|${part.amount}|${part.unit}|${part.quantity}`).sort()));
 }
 
-function to_key(id: string, refs: (string | null)[], steam_index = -1): DraftKey | null {
-  if (id === "steam") {
-    const part = steam_index >= 0 ? refs[steam_index] : null;
-    return part ? { q: id, part } : null;
-  }
-  const { q, index } = split_id(id);
-  if (index === null) return { q };
-  const part = refs[index];
-  return part ? { q, part } : null;
+// 구성품 한 개의 질문 종류 → 지금 화면의 질문 ID. 모두 #23의 ID 생성 함수로 만든다. 증숙은 지금 증숙 대상인 떡만 있다.
+function part_question_ids(product: ReviewProduct, part: Part): Record<string, string> {
+  const ids: Record<string, string> = { animal: part.question_id, sg_meat_fat: meat_fat_question_id(part), ...fr_part_question_ids(part) };
+  if (product.steam_parts.includes(part)) ids.steam = steam_question_id(product, part);
+  return ids;
+}
+// 완제품·제품 전체 질문(구성품 참조 없이 저장)
+const product_question_ids = new Set<string>([small_amount_question_id, ...fr_product_question_ids]);
+// 구성품별 질문 종류. 참조 없이 이 종류(또는 종류_순번)만 남은 답은 주인을 알 수 없다.
+const part_kinds = ["animal", "sg_meat_fat", "steam", ...Object.keys(fr_part_question_ids({ question_id: "animal_x", name: "" } as Part))];
+const looks_part = (q: string) => part_kinds.some((kind) => q === kind || q.startsWith(`${kind}_`));
+
+// 지금 제품의 질문 ID → 질문 종류·구성품 위치
+function id_table(product: ReviewProduct) {
+  const table = new Map<string, { q: string; index: number }>();
+  product.parts.forEach((part, index) => {
+    for (const [q, id] of Object.entries(part_question_ids(product, part))) table.set(id, { q, index });
+  });
+  return table;
+}
+
+// 화면 질문 ID → 저장 키. null: 구성품을 구별할 수 없어 저장하지 않음(skipped). undefined: 지금 질문에 없는 ID라 저장하지 않음.
+function to_key(id: string, table: ReturnType<typeof id_table>, refs: (string | null)[]): DraftKey | null | undefined {
+  if (product_question_ids.has(id)) return { q: id };
+  const hit = table.get(id);
+  if (!hit) return undefined;
+  const part = refs[hit.index];
+  return part ? { q: hit.q, part } : null;
 }
 
 // 지금 화면의 입력에서 한 국가의 초안을 만든다. 공통 답 + 그 국가의 답·글자 입력 + 그 국가의 진행 위치.
 export function encode_draft(product: ReviewProduct, country: CountryCode, input: ReviewInput, flow: ReviewFlow = start_flow): DraftPayload {
   const refs = part_refs(product);
-  const steam_index = product.steam_part ? product.parts.indexOf(product.steam_part) : -1;
+  const table = id_table(product);
   let skipped = 0;
   const pick = <T>(record: Partial<Record<string, T>>) => Object.entries(record).flatMap(([id, value]) => {
     if (value === undefined || value === "") return [];
     const owner = id_country(id);
     if (owner && owner !== country) return [];
-    const key = to_key(id, refs, steam_index);
+    const key = to_key(id, table, refs);
+    if (key === undefined) return [];
     if (!key) { skipped += 1; return []; }
     return [{ ...key, value: value as T }];
   });
   const parts: Record<string, string> = {};
-  product.parts.forEach((part, index) => { if (refs[index]) parts[refs[index]!] = part_basis(part); });
+  const steams: Record<string, string> = {};
+  product.parts.forEach((part, index) => {
+    if (!refs[index]) return;
+    parts[refs[index]!] = part_basis(part);
+    if (product.steam_parts.includes(part)) steams[refs[index]!] = steam_basis(part);
+  });
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), parts,
-    steam: product.steam_part ? steam_basis(product.steam_part) : null, composition: composition_basis(product),
-    flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, refs, steam_index) : null, index: flow.index },
+    steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product),
+    flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, table, refs) ?? null : null, index: flow.index },
     skipped,
   };
 }
@@ -168,7 +196,9 @@ export function parse_draft(value: unknown): DraftPayload | null {
     answers: draft.answers.filter((item) => is_key(item) && answer_values.includes(item.value)),
     texts: draft.texts.filter((item) => is_key(item) && typeof item.value === "string"),
     parts: Object.fromEntries(Object.entries(draft.parts).filter(([, v]) => typeof v === "string")),
-    steam: typeof draft.steam === "string" ? draft.steam : null, composition: draft.composition,
+    steam: typeof draft.steam === "string" ? draft.steam : null,
+    ...(draft.steams && typeof draft.steams === "object" ? { steams: Object.fromEntries(Object.entries(draft.steams).filter(([, v]) => typeof v === "string")) } : {}),
+    composition: draft.composition,
     flow: { reached: flow.reached, view: flow.view, current: is_key(flow.current) ? flow.current : null, index: Math.max(0, Math.floor(flow.index)) },
     skipped: typeof draft.skipped === "number" ? draft.skipped : 0,
   };
@@ -204,7 +234,7 @@ function resolver(product: ReviewProduct, refs: (string | null)[]) {
       if (same.length === 1) return { index: same[0] };
       return { lost: same.length ? "uncertain" : "gone" };
     }
-    return { lost: product.parts.some((part) => !part.component_id) ? "uncertain" : "gone" };
+    return { lost: product.parts.some((part) => !part.id) ? "uncertain" : "gone" };
   };
 }
 
@@ -217,49 +247,63 @@ type DraftRead = {
   changed: number[];          // 검토 근거가 바뀐 구성품(지금 순번)
   uncertain: boolean;         // 어느 구성품인지 확신할 수 없는 답이 있었는지
   composition_changed: boolean;
-  dropped: Set<string>;       // 다시 확인할 답(중복 없이): 지금 구성품 순번 기준 q#순번, 찾지 못한 구성품은 q|참조, 완제품 답은 q
+  dropped: Set<string>;       // 다시 확인할 답(중복 없이): 지금 질문 ID, 찾지 못한 구성품은 q|참조
   unmatched: Set<string>;
 };
 
 function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftPayload): DraftRead {
   const resolve = resolver(product, refs);
-  const now_composition = composition_basis(product);
-  const composition_changed = draft.composition !== now_composition;
   const changed = new Set<number>();
   const status = new Map<string, Resolved & { changed?: boolean }>();
+  let gone = false;
   const look = (ref: string) => {
     let found = status.get(ref);
     if (!found) {
       const resolved = resolve(ref);
       found = "index" in resolved ? { ...resolved, changed: draft.parts[ref] !== part_basis(product.parts[resolved.index]) } : resolved;
       if ("index" in found && found.changed) changed.add(found.index);
+      if ("lost" in found && found.lost === "gone") gone = true;
       status.set(ref, found);
     }
     return found;
   };
+  // 저장된 모든 구성품 참조의 근거를 먼저 본다(답이 없는 구성품이라도 근거가 바뀌었으면 그 구성품에 의존하는 답을 다시 확인한다).
+  for (const ref of Object.keys(draft.parts)) look(ref);
+  // 배합: 구성품 근거·양의 묶음이 다르거나, 저장 때의 구성품이 지금 없으면(삭제·같은 이름의 새 ID로 교체) 바뀐 것으로 본다.
+  const composition_changed = draft.composition !== composition_basis(product) || gone;
   const dropped = new Set<string>();
   const unmatched = new Set<string>();
   let uncertain = false;
-  const steam_index = product.steam_part ? product.parts.indexOf(product.steam_part) : -1;
   const to_id = (item: DraftKey): string | null => {
     if (!item.part) {
-      if (item.q === "steam") { unmatched.add("steam"); return null; }   // 구성품이 없는 증숙 답(이전 형식): 주인을 알 수 없다
-      if (composition_changed && composition_dependents.has(item.q)) { dropped.add(item.q); return null; }
-      return item.q;
+      if (product_question_ids.has(item.q)) {
+        if (composition_changed && composition_dependents.has(item.q)) { dropped.add(item.q); return null; }
+        return item.q;
+      }
+      // 구성품 참조 없이 질문 종류·순번만 남은 답(예: steam, animal_0): 주인을 알 수 없어 잇지 않고 다시 묻는다.
+      if (looks_part(item.q)) { uncertain = true; unmatched.add(item.q); }
+      return null;
     }
     const found = look(item.part);
     if ("lost" in found) {
       if (found.lost === "uncertain") { uncertain = true; unmatched.add(`${item.q}|${item.part}`); }
       return null;
     }
-    if (item.q === "steam") {
-      // 증숙 답은 그 답을 한 떡 구성품의 것이다. 지금 질문하는 떡이 그 구성품이고 증숙 기록이 그대로일 때만 되돌린다.
-      if (found.index !== steam_index) { unmatched.add("steam"); return null; }
-      if (found.changed || draft.steam !== steam_basis(product.parts[found.index])) { dropped.add("steam"); return null; }
-      return "steam";
+    const part = product.parts[found.index];
+    const id = part_question_ids(product, part)[item.q];
+    if (!id) {
+      // 그 떡이 지금은 증숙 대상이 아니다(대상 조건이 바뀜). 다른 질문 종류는 지금 화면에 없는 질문이라 무시한다.
+      if (item.q === "steam") unmatched.add(`steam|${item.part}`);
+      return null;
     }
-    if (found.changed) { dropped.add(`${item.q}#${found.index}`); return null; }
-    return `${item.q}_${found.index}`;
+    if (item.q === "steam") {
+      // 대상이 여럿인 초안은 떡마다, 5c6b1e8 형식(대상 하나)은 steam 하나에 증숙 기록 해시가 있다.
+      const saved = draft.steams ? draft.steams[item.part] : draft.steam;
+      if (found.changed || saved !== steam_basis(part)) { dropped.add(id); return null; }
+      return id;
+    }
+    if (found.changed) { dropped.add(id); return null; }
+    return id;
   };
   const decode = <T>(items: (DraftKey & { value: T })[], keep: (id: string) => boolean) => {
     const record: Record<string, T> = {};
@@ -272,14 +316,12 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
   const current_key = draft.flow.current;
   let current: string | null = null;
   if (current_key) {
-    if (!current_key.part) current = current_key.q;
+    if (!current_key.part) current = product_question_ids.has(current_key.q) ? current_key.q : null;
     else {
       const found = look(current_key.part);
-      current = "index" in found ? `${current_key.q}_${found.index}` : null;
+      current = "index" in found ? part_question_ids(product, product.parts[found.index])[current_key.q] ?? null : null;
     }
   }
-  // 저장된 모든 구성품 참조의 근거를 본다(답이 없는 구성품이라도 근거가 바뀌었으면 그 구성품에 의존하는 답을 다시 확인한다).
-  for (const ref of Object.keys(draft.parts)) look(ref);
   return { decode, current, changed: [...changed], get uncertain() { return uncertain; }, composition_changed, dropped, unmatched };
 }
 
@@ -361,11 +403,8 @@ function without_answers(input: ReviewInput, ids: Set<string>): ReviewInput {
   return { answers, texts: input.texts };
 }
 
-// 재확인 건수의 중복 없는 키: 구성품 질문은 q#지금 순번, 완제품 질문은 질문 ID
-function dedupe_key(id: string) {
-  const { q, index } = split_id(id);
-  return index === null ? q : `${q}#${index}`;
-}
+// 재확인 건수의 중복 없는 키: 지금 질문 ID(구성품마다 다르다)
+const dedupe_key = (id: string) => id;
 
 // ‘새 검토 시작’(현재 국가): 그 국가의 답·글자 입력과 진행 위치를 비운다. 공통 답(구성품 원료·증숙)은 다른 국가 검토가 진행 중이면
 // 그 검토가 쓰므로 남기고, 다른 국가 검토가 없으면 함께 비운다. 저장해 둔 결과 이력은 바꾸지 않는다.

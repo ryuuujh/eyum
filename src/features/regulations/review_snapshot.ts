@@ -8,7 +8,7 @@ import type { SharedField } from "@/features/products/share";
 import { build_checklist, classification_sources, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
 import {
-  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_needed,
+  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
   type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
 } from "./screening";
 import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amount_question_id } from "./sfa_meat_fat";
@@ -51,6 +51,9 @@ export function hs_text(product: ReviewProduct) {
   return product.hs6 ?? (product.hs.kind === "registered" ? `${product.hs.value} · ${hs6_state_label(product.hs)}` : hs6_state_label(product.hs));
 }
 
+// 같은 이름 구성품의 번호 붙은 이름(제품 화면 순서, #23 label에서 양 표기를 뺀 것). 이름이 하나뿐이면 이름 그대로.
+export const numbered_name = (part: ReviewProduct["parts"][number]) => part.label === part.name ? part.name : part.label.replace(/ \(.*\)$/, "");
+
 // 저장·표시할 체크리스트 값. title_of: 질문 제목(싱가포르 SFA 질문은 AI 문구일 수 있다. 화면에 보인 제목을 그대로 남긴다).
 export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,
   title_of: (question: Question) => string = (question) => question.title): ReviewSnapshot {
@@ -79,11 +82,14 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     const reply = answers[part.question_id];
     const meat_fat = country.code === "sg" ? answers[meat_fat_question_id(part)] : undefined;
     const lines = [`원재료 · ${recorded(part.ingredients) || "미확인"}`, `동물성 원료 · ${recorded(part.animal_field) || "미확인"}`];
-    if (part.steamed.kind !== "absent" || part === product.steam_part) lines.push(`공장 증숙 여부 · ${steam_label(part.steamed)}`);
-    if (part === product.steam_part && steam_question_needed(product) && answers.steam) lines.push(`이번 검토 답변(증숙) · ${steam_reply_labels[answers.steam]}`);
+    // 증숙: 대상 떡마다 그 떡의 질문 ID(대상 1개 steam · 여러 개 구성품별, #23)의 답을 적는다.
+    const steam_reply = answers[steam_question_id(product, part)];
+    if (part.steamed.kind !== "absent" || product.steam_parts.includes(part)) lines.push(`공장 증숙 여부 · ${steam_label(part.steamed)}`);
+    if (steam_question_needed(product, part) && steam_reply) lines.push(`이번 검토 답변(증숙) · ${steam_reply_labels[steam_reply]}`);
     if (reply) lines.push(`이번 검토 답변 · ${answer_labels[reply]}`);
     if (meat_fat && (part.animal ?? reply) === "yes") lines.push(`이번 검토 답변(SFA) · ${meat_fat_labels[meat_fat]}`);
-    return { name: part.name, amount: `${part.amount} ${part.unit} × ${part.quantity}`, lines };
+    // 같은 이름 구성품은 제품 화면 순서의 번호를 붙인 이름(label, #23)으로 남겨 이력에서도 구별한다.
+    return { name: numbered_name(part), amount: `${part.amount} ${part.unit} × ${part.quantity}`, lines };
   });
 
   const answered = questions.filter((question) => answers[question.id]).map((question) => {

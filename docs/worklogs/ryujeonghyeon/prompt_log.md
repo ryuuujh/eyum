@@ -855,3 +855,40 @@
 
 - 요청한 배치에 맞춰 ‘식품 규제’ 오른쪽에는 ‘내 검토 이력’ 버튼 하나만 둔다. 중복 수출 경로와 ‘제품 선택 변경’ 링크를 제거했다.
 - 국가 확인은 공통 상단, 제품 선택은 제품 관리에서 한다. 선택한 제품이 없을 때는 본문의 ‘제품 관리에서 선택하기’로 이동할 수 있다.
+
+## 2026-12-04 PR #29에 제품 관리 PR #23 통합 (병합 중: HEAD 5c6b1e8 + develop 3f89bd6)
+
+- 요청
+  - 진행 중인 develop 병합(MERGE_HEAD 3f89bd6)의 충돌 두 파일(`regulation_review.tsx`, `screening.ts`)을 해결한다.
+  - 구성품 ID 기준으로 검토 답이 안전하게 저장·복원되도록 코드와 회귀 시험을 고친다.
+  - 병합을 새로 시작하거나 취소하지 않는다. 다른 팀원의 변경과 스테이징 상태를 보존한다. 스테이징·커밋·푸시는 담당자가 한다.
+  - 공유 DB에 SQL을 적용하지 않는다. 원본 `.env*`, 실제 계정, 팀 Supabase, 실제 OpenAI는 쓰지 않는다.
+- 충돌 해결
+  - `screening.ts`
+    - 입력 타입: #23의 `components[].id`·`fields`와 #29의 `ingredients`(원재료 트리)를 함께 받는다.
+    - 구성품 칸: #23의 ID 우선 조회를 쓴다(ID가 없으면 이름·순서).
+    - 반환: #23의 `id`·`label`·`animal_<ID>`·`steam_parts`·증숙 읽기와 #29의 `ingredient_tree`를 함께 둔다. #29의 `component_id`는 `id`로 합쳤다.
+  - `regulation_review.tsx`
+    - import: 양쪽 합집합(#23의 `steam_part_label`·`steam_question_id`, #29의 `Texts`).
+    - 질문 영역: #29의 한 질문씩 카드(`QuestionCard`)를 유지했다. #23의 질문 목록 렌더링은 들이지 않았다.
+    - #23의 증숙 후보 답(`steam`)은 `finding`으로 넘겨 `QuestionAside`에서 그대로 쓴다.
+- 추가 수정
+  - `review_draft.ts`
+    - 질문 ID의 마지막 숫자를 배열 순번으로 읽던 `split_id`와 증숙 대상 하나 가정(`steam_index`)을 없앴다.
+    - 구성품마다 #23의 생성 함수로 질문 ID 표를 만들어 양방향 변환한다. 쓰는 함수는 `part.question_id`, `meat_fat_question_id`, `fr_part_question_ids`, `steam_question_id`다.
+    - 증숙 해시를 떡마다 저장한다(`steams`).
+    - 삭제·교체된 구성품은 배합 변경으로 본다. 참조 없는 구성품 질문은 다시 묻는다.
+  - `eu_composite.ts`: `fr_part_question_ids`, `fr_product_question_ids`를 내보낸다(`fr_ids`·단위 key 그대로).
+  - `review_snapshot.ts`: 증숙 답을 떡마다 그 떡의 질문 ID로 읽는다. 구성품 이름에 번호를 붙인다(`numbered_name`).
+  - `regulation_review.tsx` 제품 정보: 동명 구성품에 번호 붙은 이름을 쓴다.
+  - 시험
+    - 새 파일 `tests/regulations_review_component_id_test.mts`(8개). 구형 초안은 5c6b1e8 코드로 만든 저장 JSON을 그대로 붙인 고정 fixture다.
+    - 기존 시험 8개는 질문 ID를 순번으로 직접 쓰던 입력을 생성 함수로 바꿨다(시험마다 의도 유지, 일괄 기대값 변경 아님).
+    - 그중 ‘재현 ④’(동명 조랭이떡 증숙)는 #23 이후 떡마다 질문이 생겨 ‘다시 묻기’ 대신 ‘A의 답은 A에, B에는 붙지 않음’으로 기대를 바꿨다.
+  - 명세: ‘제품 관리 PR #23 통합’ 절, 검증 표 ‘통합 #23’ 행.
+- 판단
+  - 같은 이름의 새 ID로 교체돼 원재료·양이 같으면 배합 해시도 같다. 그래도 옛 구성품이 없어졌으므로 완제품 답을 다시 묻게 했다.
+  - ID 없는 동명 조랭이떡은 #23이 증숙 기록을 ‘구별 불가’로 보고 질문하지 않는다. 그 동작은 바꾸지 않았다.
+- 남은 점
+  - 구성품 ID가 `code`처럼 제품 전체 질문 접미사와 같은 문자열이면 질문 ID가 겹칠 수 있다(예: `fr_cn_code`). 실제 ID는 UUID라 미검증.
+  - `demo_reader_basis_check.mts`의 안내 명령(`EYUM_ROOT=$PWD`)은 Windows에서 경로 형식 오류가 난다. 다른 담당 시험이라 고치지 않았다.

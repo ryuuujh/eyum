@@ -55,6 +55,20 @@ export const fr_ids = {
   min_temp: (unit: Unit) => unit_id(unit, "min_temp"),
 };
 
+// 구성품 한 개의 프랑스 질문·글자 입력 ID(질문 종류 → ID). 구성품별 포장이면 봉지 판정 단위의 key가 part_no(구성품)이다(fr_units와 같다).
+// 검토 초안(review_draft.ts)이 화면 질문 ID와 ‘질문 종류 + 구성품 참조’를 서로 바꿀 때 쓴다.
+export function fr_part_question_ids(part: Part): Record<string, string> {
+  const unit: Unit = { key: part_no(part), name: part.name, part };
+  return {
+    fr_processed: fr_ids.processed(part), fr_plant: fr_ids.plant(unit), fr_character: fr_ids.character(unit), fr_temp: fr_ids.temp(unit),
+    fr_cn: fr_ids.cn(unit), fr_cn_code: fr_ids.cn_code(unit), fr_cn_basis: fr_ids.cn_basis(unit), fr_min_temp: fr_ids.min_temp(unit),
+  };
+}
+// 완제품(한 제품으로 섞인 경우) 판정 단위와 제품 전체 질문의 ID
+const whole_unit: Unit = { key: "whole", name: "" };
+export const fr_product_question_ids = [fr_ids.packaging, fr_ids.entry, fr_ids.plant(whole_unit), fr_ids.character(whole_unit), fr_ids.temp(whole_unit),
+  fr_ids.cn(whole_unit), fr_ids.cn_code(whole_unit), fr_ids.cn_basis(whole_unit), fr_ids.min_temp(whole_unit)];
+
 // CN 8자리: 공백·점·하이픈만 지우고 문자열로 둔다(선행 0 보존). 숫자 8자리가 아니면 null.
 export function normalize_cn(value?: string) {
   const code = (value ?? "").replace(/[\s.\-]/g, "");
