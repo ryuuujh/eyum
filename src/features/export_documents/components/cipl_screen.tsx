@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
-import { ADDRESS_FORMATS, DEST_OPTIONS, POL_OPTIONS } from "../defaults";
+import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, POL_OPTIONS, blank_buyer } from "../defaults";
 import {
   accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, type DocData,
 } from "../calc";
@@ -24,7 +24,6 @@ import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
 import s from "../cipl.module.css";
 
 type Ask = { title: string; text?: string; input?: string; ok: string; cancel: boolean; resolve: (v: string | boolean | null) => void };
-const COUNTRY_KO: Record<CountryCode, string> = { sg: "싱가포르", fr: "프랑스" };
 
 export function CiplScreen({ country, initial_view }: { country: CountryCode | null; initial_view?: "CI" | "PL" }) {
   const router = useRouter();
@@ -114,7 +113,10 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   }
   if (store && country && seen_country !== country && store.doc.dest_country !== country) {
     const changed = store.doc.dest_country !== null;
-    const doc = { ...store.doc, dest_country: country, dest: changed ? "" : store.doc.dest, pod: changed ? "" : store.doc.pod };
+    // 이전 국가 기준 바이어 정보가 남아 있으면 확인 전까지 저장을 막는다. 원래 국가로 돌아오면 해제
+    const has_buyer = Object.values(store.doc.buyer).some((v) => String(v).trim()) || !!store.doc.addr_raw.trim();
+    const from = changed && has_buyer ? store.doc.buyer_from ?? store.doc.dest_country : store.doc.buyer_from;
+    const doc = { ...store.doc, dest_country: country, dest: changed ? "" : store.doc.dest, pod: changed ? "" : store.doc.pod, buyer_from: from === country ? null : from };
     set_unsaved_doc(doc);
     set_store({
       ...store,
@@ -380,6 +382,17 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
 
       <section className={s.card}>
         <h2>해외 바이어 정보 (Consignee)</h2>
+        {doc.buyer_from && (
+          <div className={s.alert_fail} role="alert" style={{ marginBottom: 12 }}>
+            <b>바이어 정보가 {COUNTRY_KO[doc.buyer_from]} 기준</b> — 수출국 {COUNTRY_KO[country]}로 변경됨. 확인 전 엑셀·PDF 저장 불가
+            <div className={s.row} style={{ marginTop: 6 }}>
+              <button type="button" className={`${s.btn} ${s.btn_small}`}
+                onClick={() => update((d) => { d.buyer_from = null; }, `바이어 확인: ${COUNTRY_KO[country]} 수출에 기존 바이어 유지`)}>이 바이어로 계속</button>
+              <button type="button" className={`${s.btn} ${s.btn_small}`}
+                onClick={() => update((d) => { d.buyer = blank_buyer(); d.addr_raw = ""; d.buyer_from = null; }, "바이어 정보 비움 (수출국 변경)")}>바이어 정보 비우기</button>
+            </div>
+          </div>
+        )}
         <div className={s.grid3}>
           {buyer_input("company", "회사명 (Company)", "ABC Trading Pte. Ltd.")}
           {buyer_input("tax_code", "Tax Code (사업자·세금 번호)", "VAT, UEN")}

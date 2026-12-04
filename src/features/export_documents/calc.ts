@@ -1,7 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
-import { ADDRESS_FORMATS, BOX_LIBRARY, DEST_OPTIONS, MONTHS } from "./defaults";
+import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS } from "./defaults";
 import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -204,6 +204,8 @@ export const shipper_placeholders = (doc: CiplDoc) =>
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const cur = doc_currency(doc);
+  // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
+  if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {

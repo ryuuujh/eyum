@@ -200,8 +200,10 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     let capacity = 0, total_row = 0;
     if (table) {
       const col_list = Object.values(table.cols) as number[];
+      // No. 칸에 줄 번호(1, 2, 3.)만 미리 적어 둔 양식이 많다 → 번호만 있는 줄은 빈 줄로 센다 (번호는 그대로 두고 나머지 칸을 채움)
+      const numbered = (r: number, cc: number) => cc === table.cols.no && /^\d{1,3}$/.test(norm(text_of(ws.getCell(r, cc))));
       for (let r = table.row + 1; r <= ws.rowCount; r++) {
-        const row_text = col_list.map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
+        const row_text = col_list.filter((cc) => !numbered(r, cc)).map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
         const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
         if (any_total) { total_row = r; break; }
         if (row_text.trim()) break;

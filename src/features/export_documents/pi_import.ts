@@ -88,6 +88,12 @@ export function grid_from_csv(t: string): string[][] {
 const SECTION = /^(seller|shipper|exporter|beneficiary|buyer|consignee|importer|bill to|sold to|ship to|notify|payment|terms? of|price terms?|incoterms?|delivery terms?|port of|final destination|destination|description|remarks?|bank)\b/i;
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
+/** 인코텀즈부터 그 줄 끝까지 (대문자, 60자까지). 인코텀즈가 없으면 "" */
+export const incoterm_text = (v: string) => {
+  const m = String(v ?? "").match(INCOTERM);
+  if (!m || m.index == null) return "";
+  return String(v).slice(m.index).split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 60).toUpperCase();
+};
 const ROAD = /(-ro|-gil|-daero|\broad|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace)\b/i;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
@@ -190,7 +196,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   const x: PiResult = { doc: "", buyer: {}, items: [], addr_raw: "", currency: null, total: null };
   let p: [number, number] | null;
   if ((p = find(/^(p\.?\s?i\.?|proforma invoice|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
-  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = (value_of(...p).match(INCOTERM) ?? [])[1] ?? "";
+  // 인도조건 칸은 인코텀즈 + 지정 장소까지 읽는다 ("FOB Busan" → "FOB BUSAN"). 코드만 읽으면 CI Terms of delivery에서 항구가 빠짐
+  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = incoterm_text(value_of(...p));
+  // 칸 이름 없이 다른 글 속에 있는 인코텀즈는 장소를 잘라낼 근거가 없어 코드만
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
   let doc_currency: CurrencyHit = { code: null, dollar_only: false };

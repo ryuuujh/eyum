@@ -69,7 +69,9 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const read = x as unknown as Record<string, unknown>;
     const rows = PI_FIELDS.map(([path, label]) => {
       const new_value = get_path(read, path), old_value = get_path(doc, path);
-      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value };
+      // PI가 인코텀즈 코드만 줬고 지금 값이 같은 코드 + 장소("FOB" ↔ "FOB BUSAN")면 기본으로 덮어쓰지 않는다 (장소가 지워지지 않게)
+      const shorter = path === "incoterms" && !!new_value && String(old_value ?? "").toUpperCase().startsWith(`${String(new_value).toUpperCase()} `);
+      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value && !shorter };
     }).filter((r) => r.path !== "buyer.state" || r.new_value);
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);

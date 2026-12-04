@@ -481,3 +481,17 @@
   2. `grid_from_xlsx`: 숨김 시트를 `hidden`만 빼던 것을 `veryHidden`까지 제외. 보이는 시트가 비어 있을 때 첫 시트(숨김일 수 있음)로 돌아가던 동작 제거
   - 명세(`export_documents/feature_spec.md`): 무상 샘플 규칙, PI 읽기 "시트" 규칙, 검증 표 2줄
 - 남은 점: 브라우저에서 PI 확인 창·저장 막힘 화면 확인은 미검증
+
+## 2026-12-04 / CI/PL 탭 실행 점검 후 수정 6건
+
+- 요청: CI/PL 탭을 실제로 실행해 오류를 찾고, 찾은 것 모두 수정
+- 바뀐 점
+  1. 수출국 변경 시 이전 국가 바이어: `CiplDoc.buyer_from` 추가. 국가를 바꿀 때 바이어 정보가 남아 있으면 바이어 카드에 안내 + [이 바이어로 계속]·[바이어 정보 비우기], 고르기 전까지 저장 불가 사유(`output_blockers`)로 엑셀·PDF 막음. 원래 국가로 돌아오면 해제. 수출신고서 탭도 같은 판단(`cipl_blockers`)이라 함께 막힘 (`types.ts`, `defaults.ts`(COUNTRY_KO 공용), `storage.ts`, `calc.ts`, `cipl_screen.tsx`)
+  2. 다른 양식 채우기: 품목 표 No. 칸에 줄 번호만 미리 적힌 줄을 빈 줄로 셈 (`template_fill.ts`)
+  3. PI 인도조건: 인코텀즈 코드만 읽던 것을 지정 장소까지 읽음("FOB Busan" → "FOB BUSAN"). PI가 코드만 주고 지금 값이 같은 코드 + 장소면 확인 창 기본 체크 해제 (`pi_import.ts` `incoterm_text`, `pi_import_panel.tsx`)
+  4. 숫자 칸 음수: 0으로 바꾸던 것을 이전 값 유지 + "0 이상으로 입력 (… 미반영)" (`fields.tsx` NumField)
+  5. 좁은 화면 제품·부속물품 표: 머리글 줄바꿈 없음, 제품명 칸 최소 140px, 표 최소 폭 840px (넘치면 표 안에서 가로 스크롤) (`cipl.module.css` `table_wide`, `item_tables.tsx`)
+  6. 단가 직접 입력 소수 4자리까지 (넘으면 이전 값 유지 + 안내). PI 박스당 단가 ÷ 입수는 그대로 반올림 없이 둠 (`fields.tsx` max_dp, `item_tables.tsx`)
+  - 명세(`export_documents/feature_spec.md`): Terms of delivery·수량·단가 입력 규칙, 다른 양식 빈 줄, 국가 변경 규칙, 검증 표 5줄
+- 실행 점검에서 문제 아님으로 본 것: 부속물품 API 503(로컬 DB 없음 → 부속물품 없이 진행), 주소 분리 API 503(AI 분리 기본 꺼짐 → 규칙 분리), 저장 버튼은 누락 항목이 있으면 꺼짐(의도)
+- 남은 점: 양식 품목 줄에 금액 수식(=C10*D10)이 미리 들어 있는 경우는 이번에 다루지 않음. 수출국 변경 확인은 기존 바이어 정보 전체 기준(일부 칸만 고쳐도 확인 버튼을 눌러야 풀림)

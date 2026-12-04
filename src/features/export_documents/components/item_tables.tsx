@@ -53,7 +53,7 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
     <section className={s.card}>
       <h2>수출 제품 <span className={s.muted}>({lines.length}건 · 제품 관리 선택 품목)</span></h2>
       <div className={s.table_wrap}>
-        <table className={s.table}>
+        <table className={`${s.table} ${s.table_wide}`}>
           <thead><tr>
             <th>제품</th><th>HS Code</th><th className={s.num}>Box (CTN)</th><th className={s.num}>Pks/box</th><th className={s.num}>Pack (EA)</th>
             <th className={`${s.num} ${s.num_wide}`}><span style={{ whiteSpace: "nowrap" }}>단가<CurrencySelect value={c.code} onChange={onCurrency} /></span></th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>N.W (kg)</th><th className={`${s.num} ${s.num_wide}`}>G.W (kg)</th>
@@ -75,7 +75,7 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
                   {err_of(l.p.code, "pack") && <div className={s.sub_name_fail} role="alert">{err_of(l.p.code, "pack")?.msg}</div>}
                 </td>
                 <td className={`${s.num} ${s.num_wide}`}>
-                  <NumField label={`${l.p.name_ko} 단가`} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
+                  <NumField label={`${l.p.name_ko} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set(l.p.code, "price", v, l.p.name_ko)} />
                 </td>
                 <td className={`${s.num} ${s.num_wide}`}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== c.code ? `${c.code} 단가 입력 필요` : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
                 <td className={`${s.num} ${s.num_wide}`}>{n2(l.nw)} kg</td>
@@ -139,7 +139,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
       {lines.length > 0 && (
         <>
           <div className={s.table_wrap}>
-            <table className={s.table}>
+            <table className={`${s.table} ${s.table_wide}`}>
               <thead><tr>
                 <th>물품명</th><th>HS Code</th><th title="이 물품이 들어 있는 박스 번호 (아래 박스 표)">박스 번호</th><th className={s.num}>수량</th><th>단위</th>
                 <th className={`${s.num} ${s.num_wide}`}>단가 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>N.W (kg)</th><th className={`${s.num} ${s.num_wide}`}>G.W (kg)</th>
@@ -161,7 +161,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                     </td>
                     <td>PCS</td>
                     <td className={`${s.num} ${s.num_wide}`}>
-                      <NumField label={`${accessory_label(l.a)} 단가`} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.entry.price ?? default_price(l.a, c.code)} onCommit={(v) => set(l, { price: v }, "단가")} />
+                      <NumField label={`${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.entry.price ?? default_price(l.a, c.code)} onCommit={(v) => set(l, { price: v }, "단가")} />
                     </td>
                     <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={s.sub_name_fail}>{l.a.unit_price != null && l.a.currency !== c.code ? `${c.code} 단가 입력 필요` : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
                     <td className={`${s.num} ${s.num_wide}`}><NumField label={`${accessory_label(l.a)} 순중량`} suffix="kg" step="0.01" value={l.entry.nw} onCommit={(v) => set(l, { nw: v }, "N.W")} /></td>
