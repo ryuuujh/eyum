@@ -14,17 +14,18 @@ import { useHomePrefs } from "./home_store";
 import { note_tabs } from "./note_tabs";
 import type { StoredNote } from "./notes_store";
 
-/** '' 모든 업무 / 'home' HOME에서 쓴 메모 전체 / 'cat:<업무>' / 'tab:<탭>' */
-export type NoteScope = "" | "home" | `cat:${string}` | `tab:${string}`;
+/** '' 모든 업무 / 'home' HOME에서 쓴 메모 전체 / 'tabs' 탭에서 쓴 메모 전체 / 'cat:<업무>' / 'tab:<탭>' */
+export type NoteScope = "" | "home" | "tabs" | `cat:${string}` | `tab:${string}`;
 
 export function note_in_scope(note: StoredNote, scope: NoteScope) {
   if (!scope) return true;
   if (scope === "home") return !note.source_tab;
+  if (scope === "tabs") return !!note.source_tab;
   if (scope.startsWith("tab:")) return note.source_tab === scope.slice(4);
   return !note.source_tab && note.work_category === scope.slice(4);
 }
 
-const panel_height = 280;
+const panel_height = 240;
 
 export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_change: (value: NoteScope) => void }) {
   const prefs = useHomePrefs().value;
@@ -40,6 +41,7 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
   const label_of = (scope: NoteScope) => {
     if (!scope) return "모든 업무";
     if (scope === "home") return "HOME 메모 전체";
+    if (scope === "tabs") return "탭 메모 전체";
     if (scope.startsWith("tab:")) return note_tabs[scope.slice(4)] ?? "모든 업무";
     return note_category_label(scope.slice(4), prefs.custom_note_categories);
   };
@@ -61,12 +63,13 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
     const anchor = button.current;
     if (!element || !anchor) return;
     if (open) return element.hidePopover();
+    // 폭은 내용에 맞춘다 (연 뒤에 재서 화면 안으로)
     const rect = anchor.getBoundingClientRect();
-    const width = Math.min(360, window.innerWidth - 16);
-    element.style.width = `${width}px`;
-    element.style.left = `${Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)}px`;
+    element.style.left = `${Math.max(8, rect.left)}px`;
     place_panel(element, rect, panel_height);
     element.showPopover();
+    const width = element.getBoundingClientRect().width;
+    element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
   }
 
   function pick(next: NoteScope) {
@@ -75,8 +78,8 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
     button.current?.focus();
   }
 
-  const option = (scope: NoteScope, label: string) => (
-    <button key={scope || "all"} type="button" className={styles.scope_option} aria-pressed={value === scope} onClick={() => pick(scope)}>
+  const option = (scope: NoteScope, label: string, className = styles.scope_option, title?: string) => (
+    <button key={scope || "all"} type="button" className={className} aria-pressed={value === scope} onClick={() => pick(scope)} title={title}>
       {label}
     </button>
   );
@@ -100,8 +103,8 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
         {option("", "모든 업무")}
         <div className={styles.scope_columns}>
           <div className={styles.scope_column} role="group" aria-label="HOME에서 쓴 메모">
-            <p className={styles.scope_head}>HOME에서 쓴 메모</p>
-            {option("home", "HOME 메모 전체")}
+            {/* 열 제목을 누르면 그 열 전체 (HOME 메모 전체) */}
+            {option("home", "HOME 메모", styles.scope_head, "HOME에서 쓴 메모 전체 보기")}
             {categories.map((key) => option(`cat:${key}`, note_category_label(key, prefs.custom_note_categories)))}
             <button
               type="button"
@@ -115,7 +118,7 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
             </button>
           </div>
           <div className={styles.scope_column} role="group" aria-label="각 탭에서 쓴 메모">
-            <p className={styles.scope_head}>각 탭에서 쓴 메모</p>
+            {option("tabs", "탭 메모", styles.scope_head, "각 탭에서 쓴 메모 전체 보기")}
             {Object.entries(note_tabs).map(([key, name]) => option(`tab:${key}`, name))}
           </div>
         </div>
