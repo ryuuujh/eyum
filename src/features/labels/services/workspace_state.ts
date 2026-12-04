@@ -89,6 +89,15 @@ export function with_auto_expiry(input:ProductionInput,period:unknown):Productio
  const expiry_at:Entry=value?{value,confirmed:true}:{value:'',confirmed:false};
  return input.expiry_at.value===expiry_at.value&&input.expiry_at.confirmed===expiry_at.confirmed?input:{...input,expiry_at};
 }
+// 12/4(PR #26 추가 수정 J): 불러온 저장본은 저장 당시 제조일·기한을 그대로 둔다(화면이 자동 재계산하지 않음).
+// 사용자가 제조일을 바꾼 순간에만 기한을 맞춘다: 기간을 읽을 수 있으면 새 제조일 + 기간 − 1일로 다시 계산하고,
+// 읽을 수 없으면(1.5년·범위·복합·미등록 등) 이전 기한을 그대로 확정하지 않고 비운 뒤 직접 입력을 안내한다. 제조일 외 입력(로트·사업자 등)만 바뀌면 기한은 건드리지 않는다.
+export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,period:unknown,loaded:boolean):{input:ProductionInput;note:string|null} {
+ if(!loaded||prev.manufactured_at.value===next.manufactured_at.value)return {input:next,note:null};
+ if(parse_period(period)){const input=with_auto_expiry(next,period);return {input,note:input.expiry_at.value?'제조일이 바뀌어 기한을 다시 계산했어요.':null};}
+ if(!next.expiry_at.value&&!prev.expiry_at.value)return {input:next,note:null};
+ return {input:{...next,expiry_at:empty_entry()},note:'제조일이 바뀌었지만 제품 관리 기한을 자동 계산할 수 없어 이전 기한을 비웠어요. 기한을 직접 입력하세요.'};
+}
 // 12/3 PM 결정: 같은 제품·수출국에서 포장(개별포장↔외박스)을 바꾸면, 바꾼 포장에 아직 입력이 없을 때 다른 포장의 생산분 입력을 이어받는다.
 // 외박스는 같은 생산분의 개별포장을 담으므로 제조일·기한·로트·현지 사업자·수출자를 그대로 쓴다. 바꾼 포장에서 고쳐 쓰면 그때부터 따로 저장된다.
 export function carry_production(from:ProductionInput,pack:LabelPack):ProductionInput {

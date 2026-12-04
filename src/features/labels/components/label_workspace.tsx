@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { load_options, load_product, type ProductOption, type MappedProduct } from '../adapters/product_api';
-import { draft_key, source_signature, generate_draft, edit_draft, carry_edits, restore_row, type LabelDraft } from '../services/label_generator';
+import { draft_key, source_signature, generate_draft, edit_draft, carry_edits, restored_entry, type LabelDraft } from '../services/label_generator';
 import { review_ingredients } from '../services/ingredient_review';
 import { review_regulations } from '../services/regulatory_review';
 import { review_allergens } from '../services/allergen_review';
@@ -12,9 +12,9 @@ import { review_nutrition } from '../services/nutrition_review';
 import { build_output, review_production, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import { create_work_store, type SavedWork, type WorkBackend } from '../services/label_storage';
-import { restored_area, empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, required_missing } from '../services/workspace_state';
+import { restored_area, empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, required_missing, expiry_on_date_change } from '../services/workspace_state';
 import { fill_from_product } from '../services/source_fill';
-import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, ai_issues, ai_result_for, ai_entry_key, ai_should_request, type AiResult, type AiEntry } from '../services/ai_translation';
+import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, ai_issues, saved_ai_issues, ai_result_for, ai_entry_key, ai_should_request, type AiResult, type AiEntry } from '../services/ai_translation';
 import { download_label_xlsx, print_label, type ExportMeta } from '../services/label_export';
 import { source_references } from '../services/source_reference';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors } from '../services/review_display';
@@ -269,9 +269,9 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
     if(!key||!draft||!original)return;
     const base=draft,first=original,carry_source=other_key?drafts[other_key]:undefined;
     set_drafts(previous=>{
-      const next=restore_row(previous[key]??base,first,row_key),copy={...previous};
-      // 고친 줄이 하나도 남지 않으면 자동 초안으로 돌아간다(다른 포장에서 이어받은 수정이 있으면 이 포장 값으로 남김).
-      if(next.edited||carry_source?.edited)copy[key]=next;else delete copy[key];
+      const next=restored_entry(previous[key]??base,first,row_key,{pinned:Boolean(pinned[key]),carry_edited:Boolean(carry_source?.edited)}),copy={...previous};
+      // 고친 줄이 하나도 남지 않으면 자동 초안으로 돌아간다(다른 포장에서 이어받은 수정이 있으면, 불러온 저장본이면 이 초안 값으로 남김 — 다른 줄 번역 보존).
+      if(next)copy[key]=next;else delete copy[key];
       return copy;
     });
     mark_dirty();report('자동 생성 문구로 복원');
@@ -298,11 +298,11 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const precaution_row=(output?.draft??live_draft??draft)?.rows.find(r=>r.key==='precaution');
   const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,
     missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,all_rows:(output?.draft??live_draft??draft)?.rows,held_reasons:selected.nutrition.held_reasons,
-    allergen_issues:country_code?allergen_summary(selected,country_code,ai_result).issues:[],ai_issues:ai_issues(ai_result),pack}):null;
+    allergen_issues:country_code?allergen_summary(selected,country_code,ai_result).issues:[],ai_issues:[...ai_issues(ai_result),...(key&&pinned[key]&&draft?saved_ai_issues(draft):[])],pack}):null;
   // 미리보기에서 고칠 수 있는 줄: 필수 문구 카드와 같은 줄 중 수치 줄(내용량·입수량·개별 내용량·총중량)은 뺀다.
   // 수치·단위는 제품 관리 검증값이라 미리보기에서 바꾸지 않는다. 생산분·사업자·원산지·제조원·영양 줄도 라벨 필수 사항·제품 관리 경로만 쓴다.
   // 12/4: AI 상태 안내(기존 상태 줄 한 곳). 키·모델 값은 보여 주지 않는다.
-  const ai_note=!selected||!ai_has_work?'':ai_result?'AI 번역 적용 · 법령 적합성 미확인':ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):key&&pinned[key]?'':'AI 번역 중…';
+  const ai_note=!selected||!ai_has_work?'':ai_result?(ai_result.problems.length?`AI 번역 일부 확인 필요 ${ai_result.problems.length}건 · 법령 적합성 미확인`:'AI 번역 적용 · 법령 적합성 미확인'):ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):key&&pinned[key]?'':'AI 번역 중…';
   // 12/4: 제조원은 제품 관리 원본(읽기 전용)을 건드리지 않고 라벨용 외국어 명칭만 미리보기에서 직접 입력·수정·복원할 수 있게 한다(AI는 제조원을 만들지 않음).
   const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer']);
   return <div className={styles.workspace}>
@@ -331,7 +331,7 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
             </span>
             {(area_input.w||area_input.h)&&!label_area&&<span className={styles.warn}>0보다 큰 숫자(mm)</span>}
           </div>}
-          onChange={value=>{try{const next=ensure_ids(value);set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}}}/>
+          onChange={value=>{try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=changed.input;set_contexts(old=>({...old,[key]:next}));mark_dirty();if(changed.note)report(changed.note);}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}}}/>
           {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
               국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. */}
           {precaution_row&&<label className={`${styles.field} ${styles.precaution_field}`}>주의 문구 (선택)

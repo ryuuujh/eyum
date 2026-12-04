@@ -416,3 +416,16 @@
 - **반영한 파일과 주요 변경**: 기능 명세 23절. `services/workspace_state.ts`(`parse_period` 전체 일치, `period_note`, `restored_area`), `components/production_form.tsx`(직접 기한 입력 제목·안내), `components/label_workspace.tsx`(저장본 기한 재계산 제외·면적 복원), `services/draft_storage.ts`·`label_storage.ts`(저장본 `area_input` 선택 필드), `app/labels/labels.module.css`, 테스트 `auto_expiry`·`work_storage`.
 - **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출 0회. 시작 전 브랜치(feature/labels)·HEAD(f6e6462, origin과 같음)·변경 파일을 확인했고 예상 밖 변경 없음. 부분 일치 정규식을 전체 일치로 바꾸되 기존 허용 표현("제조일로부터 18개월")은 유지. 저장본 면적은 저장 형식을 깨지 않도록 선택 필드로만 추가했고 예전 저장본의 없는 정보는 만들지 않았다. 기존 테스트 기대값은 바꾸지 않았다.
 - **재지시·남은 질문**: 사용자 확인 후 PR #26에 Push. 이후 최신 develop 통합, 채주현 API(PR #23) 검증, 실규격 PDF 출력. 외박스 보관·조리·영양표·입수량 결정은 이전 승인 대기 유지.
+
+## 2026-12-04 / PR #26 추가 수정 J~P (유정현 재검토 요청)
+
+- **요청**: ① 저장본 제조일 변경 시 예전 기한 재저장·한 줄 복원 시 다른 줄 번역 소실, ② 모의 AI 응답의 영하→영상·밀 사용 시설 누락·원재료 원산지 누락/추가가 경고 없이 통과, 주의 문구 수정 후 한국어 원문이 프랑스어로 바뀜, 한글 제품명만 있을 때 번역 빈칸.
+- **바뀐 점**: `services/ai_checks.ts`(신규: 온도·교차접촉·원산지 대조), `ai_translation.ts`(충돌 항목은 번역을 적용하지 않고 원문 보존·확인 필요, 한국어 원문 재적용 오류 수정), `source_fill.ts`(한글 제품명 원문 채움), `label_generator.ts`(`restored_entry`), `workspace_state.ts`(`expiry_on_date_change`), `allergen_review.ts`(이름 목록 export), `label_workspace.tsx`(두 함수 연결), 테스트 `pr26_followup.test.mjs`.
+- **AI 판단**: Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출 0회. 시작 전 경로·브랜치(fix/labels-pr26)·HEAD(21f847b)·Git 깨끗함 확인. 커밋·푸시 안 함.
+- **남은 점**: 제안 커밋 제목 — "fix: 라벨 저장본 기한 갱신·복원·AI 응답 대조(온도·교차접촉·원산지)·한글 제품명 번역 보완". 실제 AI 응답 품질·법령 적합성은 미검증.
+
+## 2026-12-04 / PR #26 추가 수정 J~P 최종 검증·보완
+
+- **요청**: 실제 화면(격리 컨텍스트·mock)으로 J~P 검증, 교차검증 지적(교차접촉 null·구성품 누락, 글루텐 곡물 구분, 원산지 이름 삽입, uncertain 확정 금지, 저장본의 예전 AI 결과) 확인·최소 수정.
+- **추가 수정**: `allergen_summary` 교차접촉 응답 누락 시 원문 보존·확인 필요, `ai_checks.ts` 글루텐 곡물(밀≠보리·호밀) 구분·원재료명 원산지 삽입 검사, AI uncertain 문구·원재료는 원문 보존, `saved_ai_issues`(불러온 저장본의 예전 AI 결과를 지우지 않고 재확인 필요로 표시, 검증 표식 `ai.checks`), 상태 줄에 AI 일부 확인 필요 건수 표시. 테스트 7개 추가(360).
+- **AI 판단**: Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출 0회. 커밋·푸시 안 함.

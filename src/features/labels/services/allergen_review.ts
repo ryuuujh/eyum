@@ -18,6 +18,8 @@ const aliases = new Map(groups.flatMap(([key,...names]) => [key,...names].map(na
 const fr_only = new Set(['celery','mustard','sesame','lupin','mollusc']);
 // 12/4: AI 알레르기 후보 재검토에 쓰는 분류 목록(기존 조사 자료 기준 잠정 분류, 최신성·법적 적용은 후속 법령 연동에서 검증).
 export const allergen_groups = groups.map(([key]) => key);
+// 12/4: 원문(교차접촉 등) 안에서 알레르기 이름을 찾을 때 쓰는 이름 목록(ai_checks.ts). 분류 기준은 위 목록 그대로.
+export const allergen_alias_list: [string, string][] = [...aliases.entries()];
 export function allergen_group_of(raw: string): string | null { return aliases.get(raw.trim().toLowerCase()) ?? null; }
 export function allergen_listed(group: string, country: 'fr' | 'sg'): boolean { return allergen_groups.includes(group) && !(country === 'sg' && fr_only.has(group)); }
 // 12/4 박진혁(PR #26 추가 확인): 교차접촉 원문이 정확히 "해당 없음"(·"없음"·"해당없음")일 때만 '해당 없음'으로 본다. 다른 부정·복합 문장은 그대로 미분류 후보.

@@ -6,7 +6,7 @@ export type DraftRow = { key: string; title: string; label_ko: string; text: str
   // 12/3: 제품 관리 원문으로 미리 채운 줄(source_fill.ts). translate=true면 번역 필요.
   source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean };
   // 12/4: AI 번역 정보(원문·AI 역번역 구분 표시용)와 굵게 표시 위치(검증된 알레르기 분류로 화면 코드가 계산, AI 서식 아님).
-  ai?: { source_text: string; source_lang: 'ko' | 'en'; back_ko: string; model: string; uncertain: boolean; note: string };
+  ai?: { source_text: string; source_lang: 'ko' | 'en'; back_ko: string; model: string; uncertain: boolean; note: string; checks?: number };
   emphasis?: { start: number; end: number }[] };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
@@ -92,6 +92,12 @@ export function restore_row(draft: LabelDraft, original: LabelDraft, key: string
   if (!base || draft.key !== original.key || draft.source_signature !== original.source_signature || !draft.rows.some(row => row.key === key)) return draft;
   const rows = draft.rows.map(row => row.key === key ? { ...base } : row);
   return { ...draft, rows, edited: rows.some(row => row.status === 'edited') };
+}
+// 12/4(PR #26 추가 수정 K): 한 줄 복원 뒤 화면에 둘 초안. null이면 "직접 고친 초안 없음"(자동 초안으로 돌아감).
+// 고친 줄이 하나도 남지 않아도 불러온 저장본(pinned)은 자동 초안으로 바꾸지 않는다 — 다른 줄의 AI 번역·역번역·강조·확인 상태가 사라지기 때문(AI 재호출도 하지 않음).
+export function restored_entry(current: LabelDraft, original: LabelDraft, key: string, o: { pinned: boolean; carry_edited: boolean }): LabelDraft | null {
+  const next = restore_row(current, original, key);
+  return next.edited || o.carry_edited || o.pinned ? next : null;
 }
 // 12/3 PM 결정: 포장을 바꿀 때 다른 포장 초안에서 직접 고친 문구를 이어받는다.
 // 두 포장에 같은 뜻으로 쓰이는 줄만 옮긴다. 내용량·보관·조리·영양처럼 포장마다 기준이 다른 줄과 생산분 입력에서 오는 줄은 옮기지 않는다.

@@ -98,7 +98,8 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
   const origin = confirmed_text(product, 'product.finished_country');
   const origin_mapped = origin && Object.hasOwn(country_names, origin) ? country_names[origin][draft.country] : null;
   const sources: Record<string, { text: string | null; field: string; language: 'ko' | 'en' }> = {
-    product_name: { text: name_en, field: 'product.name_en', language: 'en' },
+    // 12/4(P): 등록 영문명이 있으면 그것을 우선(제품 관리 원본). 없으면 한글 제품명을 원문으로 두고 번역 필요로 표시한다(빈칸·임의 생성 금지).
+    product_name: name_en ? { text: name_en, field: 'product.name_en', language: 'en' } : { text: typeof product.source.name_ko === 'string' && product.source.name_ko.trim() ? product.source.name_ko.trim() : null, field: 'product.name_ko', language: 'ko' },
     ingredients: { text: ingredient_text(product), field: 'components.ingredients', language: 'ko' },
     allergens: { text: allergen_text(product, draft.country), field: 'components.allergens·cross_contact', language: 'ko' },
     // 제조원은 이름만(주소는 회사 정보 저장 위치 미정). 한글이 있으면 번역 필요.
