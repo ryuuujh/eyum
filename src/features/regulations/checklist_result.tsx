@@ -71,7 +71,7 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
           </details>
           <div className={`${styles.actions} ${result.basis_actions}`}>
-            {edit && <button type="button" onClick={edit}>제품 특성 답변 보기</button>}
+            {edit && <button type="button" data-flow="edit" onClick={edit}>답변 수정</button>}
             <button type="button" onClick={restart}>새 검토 시작</button>
           </div>
         </aside>

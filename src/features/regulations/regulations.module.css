@@ -114,6 +114,9 @@
 .workspace :is(.review_section, .question_block)[id],
 .product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
 .review_section { display: grid; min-width: 0; gap: 10px; }
+/* 마지막으로 연 단계는 최소 한 화면 높이를 둔다. 페이지 끝이 가까워도 자동 이동한 단계 제목이 고정 탭 줄 바로 아래에 오고,
+   질문 카드의 내용이 줄어도 페이지 길이가 줄지 않아 스크롤 위치가 그대로다. */
+.review_section:last-child { align-content: start; min-height: calc(100svh - var(--reg_bar_height, 58px) - 40px); }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
   display: grid;
@@ -336,3 +339,26 @@
   .aside { padding: 12px; }
   .options label, .actions :is(a, button), .disclosure { min-height: 44px; }
 }
+
+/* 단계 진행 버튼 줄: ‘기본 서류 먼저 보기’는 왼쪽, 진행 버튼(이전·다음·결과 보기)은 오른쪽 */
+.flow_actions .docs_toggle { margin-inline-end: auto; }
+.flow_actions .docs_toggle[aria-expanded="true"] { background: #eaf2ed; border-color: var(--color_primary_border, #b9d3c4); color: var(--reg_green); }
+.flow_need { margin: 6px 0 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
+/* 기본 선적서류 미리보기. 높이를 제한하지 않고 페이지 스크롤로 읽는다. */
+.basic_docs { margin-top: 12px; padding: 13px 15px; border: 1px solid var(--reg_line); border-radius: 8px; background: var(--reg_soft); }
+.basic_docs h4 { margin: 0 0 8px; }
+.basic_docs ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.basic_docs li { display: grid; gap: 2px; padding: 9px 11px; border: 1px solid var(--reg_line); border-radius: 7px; background: white; }
+.basic_docs li p { margin: 0; color: var(--reg_muted); font-size: .8rem; }
+.basic_docs li a { justify-self: start; font-size: .77rem; }
+.basic_docs_meta { color: var(--reg_muted); font-size: .76rem; }
+.basic_docs_meta .badge_pending { margin: 0 4px 0 0; background: #e7f4ec; color: #22654e; }
+.basic_docs .note { margin-bottom: 0; }
+.basic_docs .actions { margin-top: 8px; }
+
+@container (max-width: 550px) {
+  .flow_actions .docs_toggle { flex-basis: 100%; margin-inline-end: 0; }
+  .flow_need { text-align: start; }
+}
+/* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
+.flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }

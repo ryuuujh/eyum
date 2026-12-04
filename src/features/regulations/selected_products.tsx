@@ -53,7 +53,7 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
     return () => observer.disconnect();
   }, []);
 
-  // 아래로 내려 읽던 중 다른 제품을 열거나 새 검토를 시작하면, 고정된 탭 줄 바로 아래에서 그 제품의 HS 코드부터 보이게 한다.
+  // 아래로 내려 읽던 중 새 검토를 시작하거나 상세가 아직 없는 제품을 열면, 고정된 탭 줄 바로 아래에서 그 제품의 HS 코드부터 보이게 한다.
   // 아직 위쪽(제목이 보이는 위치)에 있으면 스크롤하지 않는다.
   function show_start() {
     const review = review_ref.current;
@@ -63,10 +63,12 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
     if (gap < -1) window.scrollBy(0, gap);
   }
 
+  // 상세를 읽은 제품은 그 검토가 보던 단계(① HS·② 질문 카드·③ 체크리스트)로 스스로 복원한다(regulation_review.tsx).
+  // 아직 읽는 중이거나 실패한 제품만 여기서 검토 영역 위쪽을 보여준다.
   function open(code: string) {
     if (code === active.code) return;
     set_opened_code(code);
-    requestAnimationFrame(show_start);
+    if (detail_for(code).status !== "ready") requestAnimationFrame(show_start);
   }
 
   // 탭 목록의 방향키 이동(왼쪽·오른쪽·Home·End). 고른 탭은 탭 줄 안에서 보이도록 옮긴다.

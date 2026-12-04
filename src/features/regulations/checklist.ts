@@ -95,10 +95,12 @@ const fr_required: ChecklistRow[] = [
     source: source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en") },
 ];
 
-export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
+// 기본 선적서류(CI·PL·B/L 또는 AWB). 제품 특성 답에 의존하지 않아 답하기 전에도 같은 결과다.
+// 체크리스트의 ‘기본 선적서류’ 묶음과 검토 중의 ‘기본 서류 먼저 보기’가 같은 행을 쓴다.
+export function basic_documents(country: Country): ChecklistRow[] {
   const fr = country.code === "fr";
   const clearance = fr ? eu_clearance : sg_clearance;
-  const common: ChecklistRow[] = [
+  return [
     { id: "ci", name: "상업송장 (CI)", status: "필수", owner: "수출자", timing: "선적별",
       reason: "품명·수량과 거래 금액을 기재하는 상업 수출의 기본 서류입니다.", source: clearance },
     { id: "pl", name: "포장명세서 (PL)", status: "필수", owner: "수출자", timing: "선적별",
@@ -106,6 +108,11 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     { id: "transport", name: "운송서류 (B/L 또는 AWB)", status: "필수", owner: "운송인·포워더", timing: "선적별",
       reason: "해상 운송은 선하증권(B/L), 항공 운송은 항공화물운송장(AWB)을 준비합니다.", source: clearance },
   ];
+}
+
+export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
+  const fr = country.code === "fr";
+  const common = basic_documents(country);
   const animal = animal_finding(product, answers);
   const additional: ChecklistRow[] = [{
     // 프랑스: 복합식품 COMP는 아래 공식 규칙 행에서만 판단한다. 이 시연 행은 그 밖의 위생 요건으로 범위를 좁혀 같은 서류에 다른 지시를 주지 않는다.
