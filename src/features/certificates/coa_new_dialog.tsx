@@ -3,7 +3,7 @@
 // 신규 CoA 등록: 필수는 제품 선택과 원본 파일 두 가지. 성적서 이름은 선택(비우면 파일 이름).
 // 발행기관·LOT·시험일 같은 수동 입력은 받지 않는다 (CoA 양식이 제각각이라 입력을 최소화).
 // 등록하면 원본을 보관함(이 브라우저)에 저장하고 제품과 연결한 뒤, 작업 화면에 바로 연다.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { find_lot } from "./coa_document";
 import { CoaDialog } from "./coa_dialog";
 import { base_name, check_file, format_bytes, mime_for, original_accept } from "./coa_files";
@@ -65,11 +65,15 @@ export function NewCoaDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 창이 열릴 때 한 번만
   }, []);
 
+  // 파일을 빠르게 두 번 고르면 먼저 고른 파일의 검사가 늦게 끝나 그 파일로 바뀌지 않게, 마지막으로 고른 파일만 반영한다
+  const pick_seq = useRef(0);
   async function pick(next: File | null) {
+    const seq = ++pick_seq.current;
     set_file(null);
     set_file_error("");
     if (!next) return;
     const head = new Uint8Array(await next.slice(0, 16).arrayBuffer());
+    if (seq !== pick_seq.current) return;
     const problem = check_file(next.name, next.size, head);
     if (problem) set_file_error(problem);
     else set_file(next);

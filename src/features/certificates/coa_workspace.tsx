@@ -7,7 +7,7 @@
 // AI 결과는 검수 전 초안이다. 검수 완료는 회사 담당자의 번역 확인이며 규제 적합성·공식 승인이 아니다.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount } from "../login_management/account_session";
-import { align_tables_to_source, blocks_from_text, check_against_source, find_lot, has_any_target, summarize_checks, verify_blocks, type DocBlock } from "./coa_document";
+import { align_tables_to_source, blocks_from_text, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_saved_baseline, verify_blocks, with_ai_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { download_docx, export_data, open_print } from "./coa_export";
@@ -183,7 +183,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_current_id(item.id);
       set_target_lang(chosen);
       set_saved(record);
-      set_work(record ? { blocks: record.blocks, country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
+      set_work(record ? { blocks: with_saved_baseline(record.blocks), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
       set_dirty(false);
       set_message(null);
       try {
@@ -357,7 +358,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string; source_language?: string };
       const lang_note = await fill_source_lang(job, reply.source_language);
       // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
-      const body = { blocks: align_tables_to_source(reply.blocks, job.original.source_text), model: reply.model };
+      // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
+      const body = { blocks: with_ai_baseline(align_tables_to_source(reply.blocks, job.original.source_text)), model: reply.model };
       if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
         set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
         set_dirty(true);
@@ -431,7 +433,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       note: stored?.note,
       // 쪽 대조 확인은 검수 완료 때만 남긴다 (초안·검수 대기로 저장하면 지워져, 다음 검수 때 다시 확인)
       pages_confirmed: next_status === "approved" ? (extra.pages_confirmed ?? confirmed_pages_of(stored)) : undefined,
-      blocks: work.blocks,
+      blocks: strip_saved_baseline(work.blocks),
       status: next_status,
       ai_model: work.ai_model,
       created_at: stored?.created_at ?? now,
@@ -467,15 +469,17 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   async function approve() {
     const summary = summarize_checks(verify_blocks(work.blocks));
     const source = original ? check_against_source(original.source_text, work.blocks, Boolean(original.missing_pages?.length), strict_columns_of(original)) : null;
+    // AI가 못 읽은 칸의 빠진 값은 아래 '원문 확인 필요'로 세므로 '업로드한 원문과 다른 곳'에서는 뺀다
+    const source_left = source ? split_unread(source, work.blocks).count : 0;
     const ok = await ask({
       title: "검수 완료 저장",
       message: (
         <>
           <p>현재 번역본을 &lsquo;검수 완료&rsquo; 상태로 저장합니다.</p>
           {/* 자동 대조에서 남은 항목이 있을 때만 알려 준다 */}
-          {source && source.count > 0 && (
+          {source && source_left > 0 && (
             <p className={styles.alert} style={{ marginTop: ".5rem" }}>
-              업로드한 원문과 다른 곳 {source.count}개 (시험명–결과 짝 {source.pair_mismatch.length}개 · 다른 칸에 있는 값 {source.column_mismatch.length}줄 · 원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
+              업로드한 원문과 다른 곳 {source_left}개 (시험명–결과 짝 {source.pair_mismatch.length}개 · 다른 칸에 있는 값 {source.column_mismatch.length}줄 · 원문 값이 같은 자리에 없음 {source.missing.length}개 · 번역본에서 자리가 맞지 않음 {source.extra.length}개)
             </p>
           )}
           {source && source.pair_unverified.length > 0 && (
@@ -525,7 +529,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     }
     const data = export_data(original, record);
     if (kind === "docx") download_docx(data);
-    else if (!open_print(data)) set_message({ kind: "error", text: "인쇄 창이 차단됐습니다. 브라우저의 팝업 허용 후 다시 시도해 주세요." });
+    else open_print(data);
   }
 
   /** 지금 작업 중인 CoA를 닫고 초기 화면으로 (원본·번역본은 보관함에 그대로 남는다) */

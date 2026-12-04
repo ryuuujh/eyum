@@ -684,12 +684,12 @@
 }
 
 .issue_detail {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + .25rem);
-  left: 0;
+  position: fixed;
+  z-index: 50;
   display: grid;
-  width: min(22rem, 80vw);
+  width: min(22rem, calc(100vw - 2.5rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
   gap: .5rem;
   padding: .75rem .875rem;
   border: 1px solid #f5c2bd;

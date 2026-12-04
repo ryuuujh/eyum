@@ -70,9 +70,25 @@ export function detect_language(text: string): string {
   if (count(/[฀-๿]/g) / total > 0.2) return "th";
   if (count(/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) / total > 0.03) return "vi";
   if (count(/[A-Za-zÀ-ÿ]/g) / total > 0.6) {
-    const lower = ` ${text.toLowerCase()} `;
-    const french = [" le ", " la ", " les ", " des ", " du ", "résultat", "échantillon", "méthode", " analyse ", "é", "è"].filter((word) => lower.includes(word)).length;
-    return french >= 3 ? "fr" : "en";
+    // 라틴 문자 언어: 언어마다 흔한 낱말이 몇 개 들어 있는지 세어 가장 많은 언어 (전에는 프랑스어가 아니면 모두 영어로 보아
+    // 독일어·스페인어·이탈리아어·인도네시아어·말레이어 원본이 '영어'가 되고 번역 언어에서 영어가 빠졌다)
+    const lower = ` ${text.toLowerCase().replace(/[\s\p{P}]+/gu, " ")} `;
+    const score = (words: string[]) => words.filter((word) => lower.includes(word)).length;
+    const scores: [string, number][] = [
+      ["fr", score([" le ", " la ", " les ", " des ", " du ", "résultat", "échantillon", "méthode", " analyse ", "è", " et "])],
+      ["es", score([" el ", " los ", " las ", " del ", "resultado", "muestra", "método", "análisis", " y ", "fecha", "ñ"])],
+      ["it", score([" il ", " gli ", " della ", " dei ", "risultat", "campione", "metodo", "analisi", " di ", "data di"])],
+      ["de", score([" der ", " die ", " das ", " und ", "ergebnis", "probe", "methode", "datum", "ß", "ä", "ö", "ü"])],
+      ["id", score([" dan ", " yang ", "hasil", "sampel", "metode", "tanggal", "pengujian", "tidak "])],
+      ["ms", score([" dan ", " yang ", "keputusan", "sampel", "kaedah", "tarikh", "ujian", "tidak "])],
+    ];
+    const english = score([" the ", " of ", " and ", "result", "analysis", "sample", " date ", "method", " batch ", " test"]);
+    const [best, best_score] = scores.reduce((a, b) => (b[1] > a[1] ? b : a));
+    const runner_up = Math.max(...scores.filter(([code]) => code !== best).map(([, value]) => value));
+    if (best_score >= 3 && best_score > english && best_score > runner_up) return best;
+    // 어느 쪽도 뚜렷하지 않으면 영어가 아닌 언어일 수 있어 담당자·AI가 정하게 둔다
+    if (best_score >= 3 && best_score >= english) return "unknown";
+    return "en";
   }
   return "unknown";
 }
