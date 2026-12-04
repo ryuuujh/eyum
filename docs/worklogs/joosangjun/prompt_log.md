@@ -718,3 +718,21 @@
   - `coa_languages.ts` `unjudged_languages`, `coa_workspace.tsx`(원본·번역 언어 전달), `coa_panes.tsx`(`SourceCheckLine` — '직접 확인 — 판정 (자동 대조가 안 되는 언어)' 한 줄, 표시만 지운 칸을 'AI가 못 읽음'에 함께, 대조 줄 표시 조건).
   - `feature_spec.md` 'PR #22 9차 리뷰' 행 추가.
 - **남은 점**: develop 충돌은 담당자가 커밋한 뒤 `git merge origin/develop`을 하면 작업기록 두 파일을 HOME 기록 → CoA 기록 순으로 정리.
+
+## 2026-12-04 / CoA 판정 낱말 '통과' 추가
+- **요청**: 표의 결과 칸 'PASS → 통과'가 왜 '고칠 곳 1'로 나오는지.
+- **원인**: PASS는 적합으로 읽지만 한국어 '통과'는 판정 낱말 목록에 없어 '(빠짐) → 적합'으로 잡힘.
+- **변경**: `coa_document.ts` 판정 낱말 — 적합에 '통과'(앞에 한글이 붙지 않은 것), 부적합에 '불통과·미통과·통과하지 못함(않음)·통과 못 함' 추가. `feature_spec.md` 행 추가.
+
+## 2026-12-04 / CoA 판정 낱말 더 넣기
+- **요청**: 목록에 없어 맞는 번역에 경고가 뜰 수 있는 판정 말을 일단 넣기.
+- **변경**: `coa_document.ts` 판정 낱말 — 적합: 적격·만족·양호, Satisfactory·Acceptable·Meets specification(s)/requirements/standards·Within specification, Satisfaisant, 通过·通過, 基準内, Bestanden, Entspricht. 부적합: 부적격·불만족·불량, Not satisfactory·Unsatisfactory·Not acceptable·Unacceptable·Does not meet·Out of specification, Non satisfaisant, 未通过, Nicht bestanden. `feature_spec.md` 행 추가(넣지 않은 말과 이유 포함).
+- **넣지 않은 말**: Approved·Accepted·Aprobado(서명 칸), Rejected·Refusé·Rechazado(로트 반려 문장), OK, 이상 없음·이상 있음, Within limits, Sesuai — 기존 시험에서 잘못 경고가 생기거나 다른 뜻으로 흔히 쓰여 뺌.
+
+## 2026-12-04 / CoA 번역본 ⓘ 설명 쉽게 고치기
+- **요청**: 번역본 제목 옆 ⓘ에 마우스를 올리면 나오는 색 설명을 이용자가 알기 쉽게.
+- **변경**: `coa_panes.tsx` — 글자 원본: 빨강 '고칠 곳'(원본과 다른 숫자·단위·날짜·LOT·이하/이상·결과, AI 번역에서 바뀐 글자 → 원본과 같게 고치기), 주황 '직접 확인'(프로그램이 정할 수 없음, 틀렸다는 뜻 아님), 초록 '원본 파일과 모두 일치', [자세히]·[바로 가기]·[이 경고 무시] 쓰는 법. 그림 PDF: 원본 파일과 비교하지 않아 초록이 안 나오는 이유, 빨강·주황은 AI가 읽은 원문과의 비교, 표시가 없어도 원본과 맞다는 뜻은 아님.
+
+## 2026-12-04 / CoA 그림 원본 회색 상태 줄
+- **요청**: 글자 원본은 '원본 파일과 모두 일치'가 나오는데 그림 PDF는 아무 표시가 없어 헷갈림 → 회색 한 줄로 알리기.
+- **변경**: `coa_panes.tsx` `SourceCheckLine` — 원본 글자를 못 읽는 원본은 회색 '그림 원본이라 원본 파일과 비교하지 못함 — 숫자·결과는 직접 확인'을 늘 보임(경고가 있으면 그 옆에). 대조 줄을 늘 보이게 하고 쓰지 않게 된 `summarize_checks` 가져오기 삭제. `feature_spec.md` 행 추가.

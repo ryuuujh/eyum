@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, split_unread, split_fixes, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, split_unread, split_fixes, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -695,7 +695,13 @@ function SourceCheckLine({
     // 글자 원본과 같은 모양('고칠 곳 N [자세히]' → 칸마다 한 줄 + [바로 가기])으로 보인다
     const cell_red = cell_rows.reduce((sum, row) => sum + row.diff.length + row.words.length, 0);
     const cell_amber = check_cells.reduce((sum, cell) => sum + cell.count, 0) + lang_note;
-    if (!cell_red && !cell_amber) return null;
+    // 원본 파일과 비교하지 못했다는 것을 회색 한 줄로 늘 알린다: 표시가 없으면 '문제 없음'으로 오해할 수 있어서 (빨강·주황이 아니라 오류로 보이지 않게)
+    const scope = (
+      <span className={styles.check_scope} title="사진·스캔 PDF(또는 보안이 걸린 PDF)라 원본 글자를 읽지 못해 원본 파일과는 비교하지 않았습니다. 숫자·단위·LOT·결과는 원본을 보고 직접 확인해 주세요.">
+        그림 원본이라 원본 파일과 비교하지 못함 — 숫자·결과는 직접 확인
+      </span>
+    );
+    if (!cell_red && !cell_amber) return scope;
     const red_rows = cell_rows.filter((row) => row.diff.length + row.words.length > 0);
     return (
       <span className={styles.source_check}>
@@ -704,7 +710,8 @@ function SourceCheckLine({
           {cell_red > 0 && cell_amber > 0 && " · "}
           {cell_amber > 0 && <span className={styles.check_warn}>직접 확인 {cell_amber}</span>}{" "}
           <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
-        </button>
+        </button>{" "}
+        {scope}
         {open && (
           <span className={styles.source_detail}>
             {red_rows.length > 0 && (
@@ -927,7 +934,6 @@ export function TranslationPane({
     }
     return out;
   }, [blocks, checks]);
-  const summary = summarize_checks(checks);
 
   const set_text = (id: string, value: string) => on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, target: value } : block)));
   // '이 경고 무시': 그 칸(문단)에 경고 키를 기록한다. 같은 불일치일 때만 숨고, 내용이 바뀌어 다른 불일치가 생기면 다시 보인다
@@ -963,8 +969,24 @@ export function TranslationPane({
       tabIndex={0}
       title={
         source_text?.trim()
-          ? "빨강: 원본 파일과 다름 (숫자·단위·날짜·부등호·비교 표현(이하·이상·max 등)·LOT·시험명–결과 짝)\n주황: 프로그램이 판단할 수 없어 사람이 확인\n초록: 원본 파일과 일치\n빨강·주황 글자의 [자세히]를 누르면 어디가 다른지 나옵니다."
-          : "이 원본은 사진·스캔 PDF이거나 보안 설정이 걸린 PDF라 프로그램이 원본 글자를 읽지 못해, 번역 값을 자동으로 비교하지 않았습니다.\n틀린 곳이 있다는 뜻은 아닙니다. 숫자·단위·LOT는 원본을 보고 직접 비교해 주세요."
+          ? [
+              "빨강 '고칠 곳' — 원본과 다르게 옮긴 곳입니다.",
+              "   숫자·단위·날짜·LOT·이하/이상·결과(합격·음성·불검출 등)가 원본과 다르거나,",
+              "   AI 번역의 글자가 바뀐 곳입니다. 원본과 같게 고쳐 주세요.",
+              "주황 '직접 확인' — 프로그램이 맞는지 정할 수 없는 곳입니다.",
+              "   원본을 보고 맞는지 확인해 주세요. 틀렸다는 뜻은 아닙니다.",
+              "초록 '원본 파일과 모두 일치' — 숫자·결과 등이 원본과 모두 같습니다.",
+              "",
+              "[자세히]: 어디를 어떻게 고칠지 보기 · [바로 가기]: 그 칸으로 이동",
+              "문제가 없으면 칸의 [이 경고 무시]를 누르세요.",
+            ].join("\n")
+          : [
+              "이 원본은 사진·스캔 PDF(또는 보안이 걸린 PDF)라 원본 글자를 읽지 못해, 원본 파일과는 비교하지 않았습니다.",
+              "그래서 초록 '모두 일치'는 나오지 않습니다.",
+              "",
+              "빨강 '고칠 곳'·주황 '직접 확인'은 AI가 읽은 원문과 번역을 비교한 결과입니다.",
+              "표시가 없어도 원본과 맞다는 뜻은 아닙니다. 숫자·단위·LOT·결과는 원본을 보고 직접 확인해 주세요.",
+            ].join("\n")
       }
       aria-label={source_text?.trim() ? "표시 색의 뜻" : "자동 비교를 하지 않은 이유"}
     >
@@ -1000,7 +1022,9 @@ export function TranslationPane({
       ) : (
         <>
           {/* 대조 줄: 보여 줄 표시가 있을 때만 (원본 글자를 읽지 못했고 칸 경고도 없으면 줄을 비워 두지 않는다) */}
-          {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.edited > 0 || summary.saved_edited > 0 || Boolean(source_text?.trim()) || Boolean(unjudged_langs?.length)) && (
+          {/* 대조 줄은 늘 보인다: 글자 원본은 초록·빨강·주황, 그림 원본은 회색 '원본 파일과 비교하지 못함' */}
+          {(
+
           <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 2 }}>
             <span className={styles.check_bar}>
               {/* 같은 실수를 두 번 세지 않게: 원본 파일과 비교한 결과에 다른 곳이 있으면 그 표시('원본 파일과 다른 값')만 보여 주고,
