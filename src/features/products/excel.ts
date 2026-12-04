@@ -130,7 +130,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   table(ws, ['구분', '기준', '열량 kcal', '나트륨 mg', '탄수화물 g', '당류 g', '지방 g', '포화지방 g', '트랜스지방 g', '콜레스테롤 mg', '단백질 g'], rows, [14, 13, 10, 10, 11, 9, 9, 10, 11, 12, 10], { num });
   ws.eachRow((row, i) => { if (i > 4 + comps.length) row.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true }; if (i === 5 + comps.length) c.border = { top: { style: 'thin', color: { argb: NAVY } }, bottom: { style: 'thin', color: { argb: LINE } } }; }); });
   ws.addRow([]);
-  ws.addRow([`참고: 구성품 시험성적서 값을 합산한 값이에요. 법정 표시용 확정값은 아니에요.${n.heldReasons.length ? ` 100g당 보류: ${n.heldReasons.join(' / ')}` : ''}`]).font = { name: FONT, size: 9, color: { argb: GREY } };
+  ws.addRow([`참고: 구성품 시험성적서 값을 합산한 값. 법정 표시용 확정값 아님.${n.heldReasons.length ? ` 100g당 보류: ${n.heldReasons.join(' / ')}` : ''}`]).font = { name: FONT, size: 9, color: { argb: GREY } };
 
 
   }

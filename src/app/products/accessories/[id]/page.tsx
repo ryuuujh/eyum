@@ -67,7 +67,7 @@ export default async function AccessoryDetailPage({ params, searchParams }: { pa
             {a.options.map((o) => (
               <tr key={o.optionId} className={cx(ui.tr)}>
                 {a.options.length > 1 && <td className={cx(ui.td)}>{o.optionName || '기본'}</td>}
-                <td className={cx(`${ui.td} font-mono`)}>{o.hs6 ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
+                <td className={cx(`${ui.td} font-mono`)}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
                 <td className={cx(ui.td)}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>재검토 필요</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}</td>
                 <td className={cx(`${ui.td} text-slate-500`)}>{o.hsConfirmedBy ? `${o.hsConfirmedBy} · ${o.hsCheckedAt}` : ''}</td>
                 <td className={cx(`${ui.td} text-right`)}><Link href={`/products/accessories/${a.id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallSecondary)}>{o.hs6 ? 'HS 다시 찾기' : 'HS 찾기'}</Link></td>

@@ -14,6 +14,7 @@ type SharedAccessory = { option_id: string; name_ko: string; option_name: string
 
 const field_of = (fields: Field[], key: string) => fields.find((f) => f.doc_key === key || f.field === key);
 const pick = (fields: Field[], key: string) => field_of(fields, key)?.raw ?? null;
+const confirmed = (fields: Field[], key: string) => field_of(fields, key)?.usable === true;
 const text = (v: unknown) => (v == null || v === "" ? null : String(v));
 const number = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const digits = (v: unknown) => text(v)?.replace(/\D/g, "") || null;
@@ -35,13 +36,17 @@ function hs_of(fields: Field[]) {
 export function to_source_product(p: SharedProduct): SourceProduct {
   return {
     code: p.code, name_ko: p.name_ko,
+    pending_fields: Object.entries({ unit_price: "단가", currency: "통화", units_per_ctn: "외박스 입수", ctn_net_kg: "외박스 순중량", ctn_gross_kg: "외박스 총중량", ctn_size: "외박스 크기" })
+      .filter(([key]) => pick(p.fields, key) != null && !confirmed(p.fields, key)).map(([, label]) => label),
     name_en: text(pick(p.fields, "name_en")),
     net_content: p.packs.unit.net_content, net_unit: p.packs.unit.net_unit,
     ...hs_of(p.fields),
-    unit_price: number(pick(p.fields, "unit_price")),
+    unit_price: confirmed(p.fields, "unit_price") && confirmed(p.fields, "currency") ? number(pick(p.fields, "unit_price")) : null,
     currency: text(pick(p.fields, "currency"))?.toUpperCase() ?? null,
-    units_per_ctn: p.packs.outer.units_per_ctn, ctn_net_kg: p.packs.outer.net_kg, ctn_gross_kg: p.packs.outer.gross_kg,
-    ctn_size_cm: p.packs.outer.size_cm,
+    units_per_ctn: confirmed(p.fields, "units_per_ctn") ? p.packs.outer.units_per_ctn : null,
+    ctn_net_kg: confirmed(p.fields, "ctn_net_kg") ? p.packs.outer.net_kg : null,
+    ctn_gross_kg: confirmed(p.fields, "ctn_gross_kg") ? p.packs.outer.gross_kg : null,
+    ctn_size_cm: confirmed(p.fields, "ctn_size") ? p.packs.outer.size_cm : null,
   };
 }
 

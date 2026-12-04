@@ -17,8 +17,9 @@ const LABEL: Record<State, [string, string]> = {
   needs_check: ['확인 필요', 'text-amber-700'], confirmed: ['확인됨', 'text-emerald-700'], not_applicable: ['해당 없음', 'text-slate-400'],
 };
 const StateText = ({ s }: { s: State }) => <span className={cx(`whitespace-nowrap ${LABEL[s][1]}`)}>{LABEL[s][0]}</span>;
-const hs_of = (o: AccessoryOption) => (o.hs6 ? <span className={cx("font-mono")}>{format_hs_code(o.hsk10 ?? o.hs6)}</span> : <span className={cx("text-slate-400")}>—</span>);
-const hs_link = (id: string, o: AccessoryOption) => !o.hs6 || o.state === 'needs_review'
+const current_hs = (o: AccessoryOption) => o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : null;
+const hs_of = (o: AccessoryOption) => <span className={cx("font-mono")}>{current_hs(o) ?? '—'}</span>;
+const hs_link = (id: string, o: AccessoryOption) => !current_hs(o) || o.state === 'needs_review'
   ? <Link href={`/products/accessories/${id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallPrimary)}>HS 찾기</Link> : null;
 
 export async function AccessoryList() {
@@ -42,7 +43,7 @@ export async function AccessoryList() {
                 const many = opts.length > 1;
                 const one = opts[0];
                 const worst = ORDER.find((s) => opts.some((o) => o.state === s)) ?? 'missing';
-                const same_hs = opts.every((o) => o.hs6 === one.hs6 && o.hsk10 === one.hsk10);
+                const same_hs = opts.every((o) => current_hs(o) === current_hs(one));
                 const del = (
                   <DeleteButton title={`${a.name} 삭제`} action={delete_accessory.bind(null, a.id)}
                     lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지워요.`, '목록과 서류 탭에서 빠져요.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나와요.']} />
@@ -55,13 +56,13 @@ export async function AccessoryList() {
                       {many && <span className={cx("ml-2 text-xs text-slate-500")}>옵션 {opts.length}개</span>}
                       {a.nameEn && <div className={cx("text-xs text-slate-500")}>{a.nameEn}</div>}
                     </td>
-                    <td className={cx(ui.td)}>{many ? (same_hs && one.hs6 ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 달라요</span>) : hs_of(one)}</td>
+                    <td className={cx(ui.td)}>{!many || same_hs ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 달라요</span>}</td>
                     <td className={cx(ui.td)}><StateText s={worst} /></td>
                     <td className={cx(`${ui.td} text-right`)}>
                       <div className={cx("flex items-center justify-end gap-2")}>
                         {!many && hs_link(a.id, one)}
                         <AddOptionButton id={a.id} name={a.name} first={!many && !one.optionName}
-                          current={{ material: one.material, purpose: one.purpose, hs: one.hs6 ? format_hs_code(one.hsk10 ?? one.hs6) : null }} />
+                          current={{ material: one.material, purpose: one.purpose, hs: current_hs(one) }} />
                         {del}
                       </div>
                     </td>
