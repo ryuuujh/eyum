@@ -158,6 +158,8 @@ const catalog = {
     }
   ]
 } as const;
+// 12/4: 라벨 항목명 팝업(label_clauses.ts)이 같은 조항 요약을 재사용하도록 보유 조항 목록을 공개한다(내용 변경 없음).
+export const clause_catalog = catalog;
 // 일부 조항만 보유하므로 기존 관련 조항 전체를 대체하지 않는다.
 const mapping: Record<string, [string[],string[]]> = {
  A01:[['Article 9','Article 15'],['Regulation 5']], A03:[['Article 9'],['Regulation 5']],

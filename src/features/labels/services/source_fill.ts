@@ -1,0 +1,128 @@
+import type { MappedProduct } from '../adapters/product_api';
+import type { Ingredient } from '../adapters/product_validator';
+import type { DraftRow, LabelDraft } from './label_generator';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { review_allergens } from './allergen_review.ts';
+
+// 12/3 PM 결정(기존 "제품 관리 값은 초안에 자동 입력하지 않음" 규칙 변경):
+// 빈 칸 대신 제품 관리 확인값 원문을 미리 채운다.
+// - 대상 언어로 바로 쓸 수 있는 값(싱가포르 = 영어 원문)은 "자동 생성"(candidate)으로 넣는다.
+// - 번역이 필요한 값(한국어 원문, 프랑스 라벨의 영어 원문)은 원문을 넣고 상태는 보류(pending) + source_fill.translate=true로 둔다.
+//   보류 상태라 PDF 실제 부착용 출력은 계속 막힌다. 사용자가 고쳐 쓰면 "직접 수정"이 된다.
+// - 확인됨 값만 쓴다. 이미 문구가 있는 줄(생산분·모의 번역 등)은 건드리지 않는다.
+// - 보관·조리 방법은 개별포장 기준 값이라 외박스에는 채우지 않는다.
+export type SourceFill = { field: string; language: 'ko' | 'en'; translate: boolean };
+
+function confirmed_text(product: MappedProduct, key: string): string | null {
+  const field = product.source.fields.find(f => f.key === key);
+  return field?.status === 'confirmed' && field.usable && typeof field.raw === 'string' && field.raw.trim() ? field.raw.trim() : null;
+}
+// 원재료: 구성품별 "구성품: 원재료(원산지), 원재료[하위 원재료]" 형태. 구성품 하나라도 원재료가 확인되지 않으면 채우지 않는다.
+function ingredient_text(product: MappedProduct): string | null {
+  if (!product.components.length || product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length)) return null;
+  const item = (i: Ingredient): string => `${i.name}${i.origin ? `(${i.origin})` : ''}${i.children.length ? `[${i.children.map(item).join(', ')}]` : ''}`;
+  const parts = product.components.map(c => `${c.name}: ${c.ingredients.map(item).join(', ')}`);
+  return parts.join(' / ');
+}
+// 알레르기: 등록된 직접 함유 후보와 교차접촉 등록 원문. 아무것도 없으면 "없음"으로 단정하지 않고 비워 둔다.
+function allergen_text(product: MappedProduct, country: 'fr' | 'sg'): string | null {
+  const review = review_allergens(product, country);
+  // 12/4(PR #26 의견): 원재료가 확인되지 않은 구성품에서 나온 후보는 "함유"로 단정하지 않는다(라벨 검토 결과에서 '확인 필요').
+  if (review.components.some(c => c.direct.some(a => !a.source_confirmed))) return null;
+  const direct = [...new Set(review.components.flatMap(c => c.direct.map(a => a.raw)))];
+  const cross = [...new Set(review.components.filter(c => c.cross_state === 'reported' && c.source_text).map(c => c.source_text as string))];
+  const lines = [direct.length ? `함유: ${direct.join(', ')}` : '', cross.length ? `교차접촉: ${cross.join(' / ')}` : ''].filter(Boolean);
+  return lines.length ? lines.join('\n') : null;
+}
+
+// 12/3 PM 결정: 원산지는 제품 관리 완제품 제조국으로 표기한다(법적 원산지와 같은지는 기업 확인 필요).
+// 아래 목록에 있는 나라만 현지어로 바꾸고, 없으면 한국어 원문 + 번역 필요로 둔다.
+const country_names: Record<string, { fr: string; sg: string }> = {
+  '대한민국': { fr: 'Corée du Sud', sg: 'Republic of Korea' }, '한국': { fr: 'Corée du Sud', sg: 'Republic of Korea' },
+  '태국': { fr: 'Thaïlande', sg: 'Thailand' }, '베트남': { fr: 'Viêt Nam', sg: 'Vietnam' }, '중국': { fr: 'Chine', sg: 'China' },
+  '일본': { fr: 'Japon', sg: 'Japan' }, '미국': { fr: 'États-Unis', sg: 'United States' },
+};
+const hangul = /[ㄱ-ㆎ가-힣]/;
+
+// 12/3 박진혁(제품 관리 담당 채주현 답변 반영): 외박스 입수량·순중량·총중량 자동 연동 준비.
+// fields[]의 export.units_per_ctn·export.ctn_net_kg·export.ctn_gross_kg(usable·status 포함)가 packs.outer의 같은 값과 일치할 때만 쓴다.
+// - 필드가 응답에 없으면(현재 ?for=라벨 응답) 채우지 않고 "제품 관리 반영 대기"로 둔다. 전체 응답을 따로 읽는 우회는 하지 않는다.
+// - "해당 없음"은 숫자와 구분해 0이나 임의 값으로 바꾸지 않는다. 미확인·확인 필요·비정상 값·불일치는 채우지 않고 사유만 남긴다.
+// - 순중량은 입수량 × 확인된 개별 내용량(g·kg)과 비교해 차이가 1%와 0.01 kg 중 큰 값을 넘으면 불일치로 본다.
+//   이 허용 범위는 반올림을 감안한 자체 검토 기준이며 법적 허용 기준(표시 오차 규정)이 아니다.
+// - 세 값 사이 교차 검사(총중량 ≥ 순중량, 순중량 ≈ 입수량 × 개별 내용량)가 하나라도 맞지 않으면 어느 값이 틀렸는지 알 수 없으므로
+//   세 값 모두 채우지 않는다(일부만 검증된 것처럼 보이지 않게).
+export type OuterKey = 'count' | 'net_weight' | 'gross';
+export type OuterValue = { text: string | null; reason: string; field: string };
+const outer_defs: Record<OuterKey, { field: string; pack: 'units_per_ctn' | 'net_kg' | 'gross_kg'; label: string }> = {
+  count: { field: 'export.units_per_ctn', pack: 'units_per_ctn', label: '입수량' },
+  net_weight: { field: 'export.ctn_net_kg', pack: 'net_kg', label: '외박스 순중량' },
+  gross: { field: 'export.ctn_gross_kg', pack: 'gross_kg', label: '외박스 총중량' },
+};
+export function outer_values(product: MappedProduct, country: 'fr' | 'sg'): Record<OuterKey, OuterValue> {
+  const kg = (n: number) => { const s = String(Math.round(n * 1000) / 1000); return `${country === 'fr' ? s.replace('.', ',') : s} kg`; };
+  const read = (key: OuterKey): { value: number | null; reason: string } => {
+    const def = outer_defs[key];
+    const field = product.source.fields.find(f => f.key === def.field);
+    if (!field) return { value: null, reason: '제품 관리 라벨 응답에 외박스 수치 미제공(export.units_per_ctn·ctn_net_kg·ctn_gross_kg) · 제품 관리 반영 대기' };
+    if (field.status === 'not_applicable') return { value: null, reason: `제품 관리에서 ${def.label} 해당 없음으로 등록 · 외박스 표시 여부 확인 필요` };
+    if (field.status !== 'confirmed' || !field.usable) return { value: null, reason: `제품 관리 ${def.label} ${field.status_label ?? '미확인'} · 제품 관리에서 확인 필요` };
+    const raw = field.raw, packed = (product.packs.outer as Record<string, unknown>)[def.pack];
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0 || (key === 'count' && !Number.isInteger(raw))) return { value: null, reason: `제품 관리 ${def.label} 값이 올바른 숫자가 아님 · 제품 관리에서 확인 필요` };
+    if (packed !== raw) return { value: null, reason: `제품 관리 ${def.label} 필드값과 포장 정보(packs.outer.${def.pack}) 불일치 · 제품 관리에서 확인 필요` };
+    return { value: raw, reason: '' };
+  };
+  const count = read('count'), net = read('net_weight'), gross = read('gross');
+  let conflict = '';
+  if (net.value !== null && gross.value !== null && gross.value < net.value) conflict = '제품 관리 외박스 총중량이 순중량보다 작음';
+  const unit = product.net_content.confirmed as { value?: unknown; unit?: unknown } | null;
+  if (!conflict && net.value !== null && count.value !== null && unit && typeof unit.value === 'number' && (unit.unit === 'g' || unit.unit === 'kg')) {
+    const expected = count.value * unit.value / (unit.unit === 'g' ? 1000 : 1);
+    if (Math.abs(net.value - expected) > Math.max(0.01, expected * 0.01)) conflict = `제품 관리 외박스 순중량 ${kg(net.value)}이 입수량 × 개별 내용량(${kg(expected)})과 불일치(자체 검토 허용 범위 1% 또는 0.01 kg 초과 · 법적 허용 기준 아님)`;
+  }
+  if (conflict) for (const v of [count, net, gross]) { v.value = null; v.reason = `${conflict} · 외박스 수치 전체 보류 · 제품 관리에서 확인 필요`; }
+  const ok = '제품 관리 확인값 · 외박스 표시 기준 확인 필요';
+  return {
+    count: { field: outer_defs.count.field, text: count.value === null ? null : String(count.value), reason: count.value === null ? count.reason : ok },
+    net_weight: { field: outer_defs.net_weight.field, text: net.value === null ? null : kg(net.value), reason: net.value === null ? net.reason : ok },
+    gross: { field: outer_defs.gross.field, text: gross.value === null ? null : kg(gross.value), reason: gross.value === null ? gross.reason : ok },
+  };
+}
+export function fill_from_product(product: MappedProduct, draft: LabelDraft): LabelDraft {
+  const sg = draft.country === 'sg';
+  const unit = draft.pack === 'unit';
+  const name_en = confirmed_text(product, 'product.name_en');
+  const cooking_en = confirmed_text(product, 'product.cooking_en');
+  const storage_text = confirmed_text(product, 'product.storage_text');
+  const manufacturer = confirmed_text(product, 'product.manufacturer_name');
+  const origin = confirmed_text(product, 'product.finished_country');
+  const origin_mapped = origin && Object.hasOwn(country_names, origin) ? country_names[origin][draft.country] : null;
+  const sources: Record<string, { text: string | null; field: string; language: 'ko' | 'en' }> = {
+    // 12/4(P): 등록 영문명이 있으면 그것을 우선(제품 관리 원본). 없으면 한글 제품명을 원문으로 두고 번역 필요로 표시한다(빈칸·임의 생성 금지).
+    product_name: name_en ? { text: name_en, field: 'product.name_en', language: 'en' } : { text: typeof product.source.name_ko === 'string' && product.source.name_ko.trim() ? product.source.name_ko.trim() : null, field: 'product.name_ko', language: 'ko' },
+    ingredients: { text: ingredient_text(product), field: 'components.ingredients', language: 'ko' },
+    allergens: { text: allergen_text(product, draft.country), field: 'components.allergens·cross_contact', language: 'ko' },
+    // 제조원은 이름만(주소는 회사 정보 저장 위치 미정). 한글이 있으면 번역 필요.
+    manufacturer: { text: manufacturer, field: 'product.manufacturer_name', language: manufacturer && !hangul.test(manufacturer) ? 'en' : 'ko' },
+    origin: origin_mapped ? { text: origin_mapped, field: 'product.finished_country', language: 'en' } : { text: origin, field: 'product.finished_country', language: 'ko' },
+    ...(unit ? {
+      storage: { text: storage_text, field: 'product.storage_text', language: 'ko' as const },
+      instructions: { text: cooking_en, field: 'product.cooking_en', language: 'en' as const },
+    } : {}),
+  };
+  const outer = unit ? null : outer_values(product, draft.country);
+  const rows = draft.rows.map((row): DraftRow => {
+    // 외박스 수치: 검증된 값만 채우고(자동 생성), 아니면 비운 채 보류하되 이유를 구체적으로 남긴다.
+    if (outer && Object.hasOwn(outer, row.key) && row.status === 'pending' && !row.text.trim()) {
+      const v = outer[row.key as OuterKey];
+      return v.text ? { ...row, text: v.text, meaning: v.text, status: 'candidate', reason: v.reason, source_fill: { field: v.field, language: 'en', translate: false } } : { ...row, reason: v.reason };
+    }
+    const source = sources[row.key];
+    if (!source?.text || row.text.trim() || row.status !== 'pending') return row;
+    const ready = (sg && source.language === 'en') || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');
+    return ready
+      ? { ...row, text: source.text, meaning: null, status: 'candidate', reason: `제품 관리 확인값(${source.field}) ${row.key === 'origin' ? '완제품 제조국 기준 · 법적 원산지 기업 확인 필요' : '원문 · 표시 기준 확인 필요'}`, source_fill: { field: source.field, language: source.language, translate: false } }
+      : { ...row, text: source.text, meaning: source.language === 'ko' ? source.text : null, status: 'pending', reason: `제품 관리 확인값(${source.field}) ${source.language === 'ko' ? '한국어' : '영어'} 원문 · ${sg ? '영어' : '프랑스어'} 번역 필요`, source_fill: { field: source.field, language: source.language, translate: true } };
+  });
+  return { ...draft, rows };
+}
