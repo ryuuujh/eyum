@@ -1,11 +1,13 @@
 // node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/products_nutrition_import_test.mts
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ExcelJS from 'exceljs';
 import { apply_all } from '@/features/products/apply_changes';
 import { extract_from_text, file_to_text, to_changes, type Catalog } from '@/features/products/extract';
 import type { ProductDetail } from '@/features/products/data';
 import * as sample from '@/features/products/sample';
 import { new_comp, type ProductForm } from '@/features/products/form';
+import { import_value_issue } from '@/features/products/import_validation';
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
@@ -111,4 +113,43 @@ test('각각 한글·영문명이 있는 다른 제품의 값은 섞지 않는�
   const unselected = await extract_from_text(report, fresh);
   assert.deepEqual(unselected.changes, []);
   assert.match(unselected.excluded_reason ?? '', /행을 하나로 확인할 수 없어요/);
+});
+
+test('구분자나 값이 없는 시료명 줄의 뒤쪽 수치를 이전 시료에 연결하지 않는다', async () => {
+  const prefix = '영양성분 분석 결과\n100g당\n시료명 조랭이떡\n열량 280 kcal';
+  for (const heading of ['시료명', '시료 명 ', '검체명', 'Sample name']) {
+    const result = await extract_from_text(`${prefix}\r\n${heading}\r\n나트륨 700 mg`, fixture(''));
+    assert.ok(result.changes.some(({ key }) => key.endsWith(':nutrition.kcal')));
+    assert.ok(!result.changes.some(({ key }) => key.endsWith(':nutrition.sodium_mg')));
+    assert.ok(result.warnings.some((warning) => warning.includes('시료 1개')));
+  }
+});
+
+test('제품명 뒤에 공백만 있는 문서에서 현재 제품 HS를 골라 읽는다', async () => {
+  const text = '제품명 다른 떡볶이\nHS 코드: 190190\n제품명 가상 떡볶이\nHS 코드: 190230';
+  const result = await extract_from_text(text, fixture(''), [], {}, '두 제품.txt');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':hs6'))?.value, '190230');
+});
+
+test('엑셀에서 시료명 열이 맨 앞이 아니거나 비어 있어도 행별 영양값이 섞이지 않는다', async () => {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('영양성분 분석');
+  sheet.addRows([
+    ['열량', '시료명', '기준', '나트륨'],
+    ['280 kcal', '조랭이떡', '100g당', ''],
+    ['', '', '100g당', '700 mg'],
+    ['', '대파 참깨 고명', '100g당', '400 mg'],
+  ]);
+  const buffer = await book.xlsx.writeBuffer();
+  const { text } = await file_to_text('가상 성적서.xlsx', Uint8Array.from(new Uint8Array(buffer)).buffer);
+  const result = await extract_from_text(text, fixture(''), [], {}, '가상 성적서.xlsx');
+  assert.deepEqual(result.changes.filter(({ key }) => /nutrition\.(kcal|sodium_mg)$/.test(key))
+    .map(({ scope, value }) => [scope, value]), [['조랭이떡', '280 kcal'], ['대파 참깨 고명', '400 mg']]);
+});
+
+test('입수·중량 앞 통화 표기는 제외하고 단가 앞 통화 표기는 허용한다', () => {
+  const base = { scope: '제품', label: '', current: null, answer: '', evidence: '' };
+  assert.ok(import_value_issue({ ...base, key: 'product:id:units_per_ctn', value: 'USD 20' }));
+  assert.ok(import_value_issue({ ...base, key: 'product:id:ctn_net_kg', value: 'USD 3.5 kg' }));
+  assert.equal(import_value_issue({ ...base, key: 'product:id:unit_price', value: 'USD 3.5' }), undefined);
 });

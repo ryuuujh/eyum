@@ -8,13 +8,36 @@ export function packaging_subject_product(text: string): string | null {
   return name || null;
 }
 
-const product_heading = /^[ \t]*(제품명|영문[ \t]*제품명|product[ _-]*name)[ \t]*[:：][ \t]*(.+?)[ \t]*$/i;
-const sample_name = /^[ \t]*(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]*)/gim;
-const sample_number = /^[ \t]*(?:시료[ \t]*번호|검체[ \t]*번호|시험[ \t]*번호|sample[ \t]*(?:id|no\.?))(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gim;
+const product_heading = /^[ \t]*(제품명|영문[ \t]*제품명|product[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\s:：|][^\r\n|]*)$/i;
+const sample_name = /^[ \t]*(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)(?:[ \t]*[:：][ \t]*|[ \t]+|(?=\r?$))([^\r\n|]*)/gim;
+const sample_number = /^[ \t]*(?:시료[ \t]*번호|검체[ \t]*번호|시험[ \t]*번호|sample[ \t]*(?:id|no\.?))(?:[ \t]*[:：][ \t]*|[ \t]+|(?=\r?$))([^\r\n|]*)/gim;
+export const is_sample_name_column = (label: string) => /^(?:시료[ \t]*명|검체[ \t]*명|sample[ _-]*name)$/i.test(label.trim());
+
+export function product_names_in(text: string) {
+  return text.split(/[\r\n|]/).flatMap((cell) => {
+    const heading = cell.match(product_heading);
+    return heading ? [{ korean: heading[1] === '제품명', name: heading[2].trim() }] : [];
+  });
+}
+
+function expand_sample_rows(text: string): string {
+  return text.split(/\r?\n/).map((line) => {
+    const cells = line.split('|');
+    const first = cells.findIndex((cell) => cell.search(sample_name) >= 0);
+    if (cells.length === 1 || first < 0) return line;
+    const number = cells.findIndex((cell) => cell.search(sample_number) >= 0);
+    const ordered = number < 0 ? [first] : [number, first];
+    return [...ordered.map((index) => cells[index]), ...cells.filter((_, index) => !ordered.includes(index))]
+      .map((cell) => cell.trim()).join('\n');
+  }).join('\n');
+}
 
 export function has_unmapped_sample_numbers(text: string): boolean {
+  text = expand_sample_rows(text);
   const numbers = [...text.matchAll(sample_number)];
-  if (new Set(numbers.map((match) => match[1].trim())).size < 2) return false;
+  if (numbers.length < 2) return false;
+  const ids = numbers.map((match) => match[1].trim());
+  if (ids.some((id) => !id) || new Set(ids).size !== ids.length) return true;
   return numbers.some((match, index) => {
     const section = text.slice(match.index + match[0].length, numbers[index + 1]?.index);
     const names = [...section.matchAll(sample_name)];
@@ -48,6 +71,7 @@ export function split_by_product(text: string, rows_only = false): { product: st
 }
 
 export function split_nutrition_samples(text: string) {
+  text = expand_sample_rows(text);
   const matches = [...text.matchAll(sample_name)];
   if (!matches.length || (matches.length === 1 && matches[0][1].trim())) return [];
   const header = text.slice(0, matches[0].index).split(/\r?\n/).filter((line) =>

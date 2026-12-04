@@ -15,7 +15,7 @@ import { build_detail_view } from './view';
 import { COMPONENT_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { NEW_COMP_PREFIX } from './apply_changes';
-import { has_unmapped_sample_numbers, packaging_subject_product, split_by_product, split_nutrition_samples } from './product_split';
+import { has_unmapped_sample_numbers, is_sample_name_column, packaging_subject_product, product_names_in, split_by_product, split_nutrition_samples } from './product_split';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
 
@@ -92,7 +92,8 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
         else rows.push(Object.fromEntries(head.map((h, i) => [h, vals[i] ?? ''])));
       });
       const t = sanitize_table(rows); dropped.push(...t.droppedColumns);
-      parts.push(`# ${ws.name}\n` + t.rows.map((r) => Object.entries(r).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'));
+      parts.push(`# ${ws.name}\n` + t.rows.map((r) => Object.entries(r)
+        .filter(([k, v]) => v !== '' || is_sample_name_column(k)).map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'));
     });
     return { text: parts.join('\n\n'), dropped };
   }
@@ -111,7 +112,8 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       /^product[ _-]*name$/i.test(v.trim()) ? 'Product Name' : v.trim() || `열${i + 1}`);
     const rows = grid.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
     const t = sanitize_table(rows);
-    return { text: t.rows.map((r) => Object.entries(r).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'), dropped: t.droppedColumns };
+    return { text: t.rows.map((r) => Object.entries(r)
+      .filter(([k, v]) => v !== '' || is_sample_name_column(k)).map(([k, v]) => `${k}: ${v}`).join(' | ')).join('\n'), dropped: t.droppedColumns };
   }
   return { text: /\.eml$/i.test(name) ? eml_to_text(raw) : raw, dropped: [] };
 }
@@ -337,7 +339,8 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값을 적용할 수 없어요.`);
   }
   const names = [...s.text.matchAll(/^[ \t]*(적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gm)];
-  const english_name = s.text.match(/^[ \t]*(?:product[ \t]+name|영문[ \t]*제품명)[ \t]*[:：][ \t]*([^\r\n|]+)/im)?.[1]?.trim();
+  const product_names = product_names_in(s.text);
+  const english_name = product_names.find((entry) => !entry.korean)?.name;
   const matching_english_name = Boolean(english_name && d.product.name_en
     && same_product_name(english_name.toLowerCase(), d.product.name_en.toLowerCase()));
   if (known && english_name && d.product.name_en && !matching_english_name && !names.length) {
@@ -371,7 +374,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   }
   // 새 등록(제품명이 아직 없음)이면 자료 속 첫 제품을 이 제품으로 보고, 두 번째부터 다른 제품으로 본다
   const fresh = !d.product.name_ko || d.product.name_ko === '새 제품';
-  const korean_heading = s.text.match(/^[ \t]*제품명[ \t]*[:：][ \t]*([^\r\n|]+)/m)?.[1]?.trim();
+  const korean_heading = product_names.find((entry) => entry.korean)?.name;
   const declared_parts = s.text.split(/\r?\n/).flatMap((line) => {
     const match = line.trim().match(/^(.+?)[ \t]+\d+(?:\.\d+)?[ \t]*(?:mL|g)[ \t]+\d+$/i);
     return match ? [match[1]] : [];

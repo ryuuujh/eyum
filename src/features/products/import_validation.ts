@@ -21,7 +21,8 @@ export function import_value_issue(change: Change): string | undefined {
   if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 해요.';
   if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리여야 해요.';
   if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리여야 해요.';
-  if (Object.hasOwn(numeric_units, field) && !new RegExp(`^(?:USD\\s+|EUR\\s+|SGD\\s+|KRW\\s+)?${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {
+  const currency_prefix = field === 'unit_price' ? '(?:(?:USD|EUR|SGD|KRW)\\s+)?' : '';
+  if (Object.hasOwn(numeric_units, field) && !new RegExp(`^${currency_prefix}${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {
     return '숫자로 읽을 수 없어요. 소수점에는 점(.)을 써 주세요.';
   }
 }

@@ -2,6 +2,7 @@
 // 사양서 · 영양성분표 · 포장 표시 시안 · 포장 사양(엑셀 · 메일)처럼 "항목 이름 + 값"으로 적힌 자료만 읽는다.
 // 받는 글은 이미 주소 · 연락처를 가린 글이고, 답 모양은 AI 답(ExtractResult)과 같다. 그래서 미리보기 · 저장 · 가린 값 되돌리기는 AI 때와 똑같이 움직인다.
 import type { Catalog, ExtractResult } from './extract';
+import { product_names_in } from './product_split';
 
 type Scope = 'product' | 'component' | 'export';
 type Label = { re: RegExp; key: string; scope: Scope; cont?: true };
@@ -76,7 +77,7 @@ function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | nu
 export function demo_read(text: string, catalog: Catalog, product_name: string): ExtractResult {
   const is_comp_doc = /원료\s*제품\s*사양서|영양성분\s*분석|시료명|통화\s*메모|관련\s*답변/.test(text);
   const is_english = /export label/i.test(text)
-    || (/product name[ \t]*[:：]/i.test(text) && !/^[ \t]*제품명[ \t]*[:：]/m.test(text));
+    || (/product name(?:[ \t]*[:：]|[ \t]+)/i.test(text) && !product_names_in(text).some(({ korean }) => korean));
   // "- CTN 순중량: 3.0 kg, CTN 총중량: 4.2 kg" · 엑셀 "입수: 20 | CTN 순중량: 4.6" 처럼 한 줄에 여러 칸이 있으면 나눈다
   const lines = text.split(/\r?\n/).flatMap((l) => l.split(/\s\|\s|,\s*(?=CTN|입수|1개당|팔레트)/)).map((l) => l.replace(/^\s*[-•·*]\s*/, '').trim());
 
