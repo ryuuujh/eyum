@@ -139,6 +139,9 @@ export function create_draft_saver<P>({ choice_delay = 0, text_delay = 800 } = {
       // 아직 보내지 않은 값을 한 번 보낸다(응답은 반영하지 않는다). 계정이 바뀌었으면 저장 모듈·DB가 거절한다.
       for (const entry of entries.values()) {
         if (entry.timer) clearTimeout(entry.timer);
+        // 이미 보내는 중인 요청은 추가 대기값이 없어도 추적한다. 같은 초안을 다시 열 때 settle이 이 응답을 기다려,
+        // DB의 예전 값(응답 전)을 화면에 복원하지 않는다. 다시 보내지는 않는다(요청 한 번).
+        if (entry.sending && entry.request) track(entry.request);
         if (entry.payload === undefined || entry.state.status === "failed") continue;
         const { write, payload } = entry;
         // 보내는 중이면 그 응답(성공·실패) 뒤에 마지막 값을 보낸다. 늦게 도착한 예전 값이 마지막 값을 덮지 않게 한다.

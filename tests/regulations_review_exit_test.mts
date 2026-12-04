@@ -23,11 +23,12 @@ function fake_db() {
   const sent: string[] = [];
   const held: (() => void)[] = [];
   let hold = false;
+  const reads = { count: 0 };
   const client: any = {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'user-a' }, access_token: 'token-a' } } }) },
     from: () => {
       const q: any = {};
-      let run: () => Promise<any> = async () => ({ data: [...rows.values()], error: null });
+      let run: () => Promise<any> = async () => { reads.count += 1; return { data: [...rows.values()], error: null }; };
       Object.assign(q, {
         select: () => q, eq: () => q,
         upsert: (payload: any) => {
@@ -45,7 +46,7 @@ function fake_db() {
       return q;
     },
   };
-  return { client, rows, sent, held, set_hold: (value: boolean) => { hold = value; } };
+  return { client, rows, sent, held, reads, set_hold: (value: boolean) => { hold = value; } };
 }
 const restored_text = async (store: ReturnType<typeof supabase_review_store>) =>
   restore_drafts(product, await store.load_drafts('demo-tteokbokki')).input.texts.fr_cn_basis;
@@ -73,6 +74,37 @@ test('사례 1: ‘근거 A’ 저장 요청이 진행 중일 때 ‘근거 AB�
   await again.settle('demo-tteokbokki:');
   assert.deepEqual(db.sent, ['근거 A', '근거 AB'], '‘근거 A’ 응답 뒤 마지막 입력을 보낸다(순서 유지)');
   assert.equal(await restored_text(store), '근거 AB');
+});
+
+test('DB에 ‘근거 A’, 최신 입력 ‘근거 AB’가 이미 전송 중(추가 입력 없음)일 때 다른 메뉴로 갔다가 응답 전에 돌아오면, 응답 전에는 초안을 조회하지 않고 응답 뒤 ‘근거 AB’를 복원한다. AB는 한 번만 보낸다', async () => {
+  const db = fake_db();
+  const store = supabase_review_store(db.client, 'user-a');
+  const key = 'demo-tteokbokki:fr';
+  const write = (draft: any) => store.save_draft('demo-tteokbokki', 'fr', draft);
+  await write(draft_of('근거 A'));   // DB에 ‘근거 A’
+  const saver = create_draft_saver<any>({ text_delay: 10 });
+  saver.start();
+  db.set_hold(true);
+  saver.schedule(key, write, draft_of('근거 AB'), 'text');
+  await tick(30);
+  assert.equal(saver.state(key).status, 'saving', '‘근거 AB’ 전송 중, 대기값 없음');
+  // 다른 메뉴로 이동(flush → dispose)
+  saver.flush(key);
+  saver.dispose();
+  // 응답을 보류한 채 규제 탭 재진입: 화면처럼 settle 뒤에 초안을 조회한다.
+  const reads_before = db.reads.count;
+  const again = create_draft_saver<any>();
+  again.start();
+  let text: string | undefined;
+  const loading = again.settle('demo-tteokbokki:').then(() => restored_text(store)).then((value) => { text = value; });
+  await tick(30);
+  assert.equal(db.reads.count, reads_before, '응답 전에는 초안 조회를 시작하지 않는다');
+  assert.equal(text, undefined);
+  db.held.shift()!();   // ‘근거 AB’ 응답 도착
+  await loading;
+  assert.equal(db.reads.count, reads_before + 1);
+  assert.equal(text, '근거 AB');
+  assert.deepEqual(db.sent, ['근거 A', '근거 AB'], 'AB는 기존 요청 한 번으로 끝난다(중복 전송 없음)');
 });
 
 test('사례 1 보조: 보내는 중이 아니면 dispose가 모아 두던 마지막 입력을 바로 보낸다', async () => {
