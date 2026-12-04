@@ -18,9 +18,6 @@
 /* 선적 정보 12칸을 6칸 × 2줄로. 1·3번째 칸(Port of Loading·Port of Discharge 드롭다운)은 값이 길어 넓게, 날짜 칸은 날짜가 들어갈 만큼 */
 .grid6 { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 1.12fr); gap: 0 10px; align-items: end; }
 @media (max-width: 1100px) { .grid6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-/* 날짜 칸: 좁은 칸에서도 "2026. 12. 16."이 달력 아이콘에 가리지 않게 오른쪽 여백을 줄인다 */
-.grid6 input[type="date"] { padding-right: 4px; }
-.grid6 input[type="date"]::-webkit-calendar-picker-indicator { margin-left: 2px; }
 @media (max-width: 860px) { .grid6 { grid-template-columns: minmax(0, 1fr); } }
 /* 바이어 주소 1·2 · 도시 · 우편번호 한 줄 (주소 2 건물·층·호수가 가장 길어 가장 넓게, 도시·우편번호는 좁게) */
 .addr_grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 2.9fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 0 14px; align-items: end; }
@@ -196,3 +193,26 @@
   .print_target .tpl td.tpl_filled { background: none !important; box-shadow: none !important; }
 }
 @page { size: A4; margin: 10mm; }
+
+/* ---------- 날짜 칸 달력 (브라우저 기본 달력 대신, 12/04) ---------- */
+.date_wrap { position: relative; }
+.input.date_input { padding-right: 30px; }
+.date_icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color_muted); cursor: pointer; }
+.date_icon:hover { background: var(--color_background); color: var(--color_text); }
+.cal { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 272px; padding: 12px; background: #fff; border: 1px solid var(--color_border); border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 24, 40, 0.14); }
+.cal_right { left: auto; right: 0; }
+.cal_head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 15px; color: var(--color_text); }
+.cal_nav { width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; font-size: 20px; line-height: 1; color: var(--color_muted); cursor: pointer; }
+.cal_nav:hover { background: var(--color_background); color: var(--color_text); }
+.cal_grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal_week { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--color_muted); padding: 4px 0 6px; }
+.cal_day { height: 34px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; color: var(--color_text); cursor: pointer; }
+.cal_day:hover { background: var(--color_primary_tint); }
+.cal_week.cal_sun, .cal_day.cal_sun { color: #d14343; }
+.cal_week.cal_sat, .cal_day.cal_sat { color: #2f6bd1; }
+.cal_day.cal_out { opacity: 0.35; }
+.cal_day.cal_today { box-shadow: inset 0 0 0 1.5px var(--color_primary); font-weight: 700; }
+.cal_day.cal_on, .cal_day.cal_on:hover { background: var(--color_primary); color: #fff; font-weight: 700; box-shadow: none; }
+.cal_foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color_border); }
+.cal_link { border: 0; background: none; font: inherit; font-size: 13px; color: var(--color_primary); font-weight: 600; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.cal_link:hover { background: var(--color_primary_tint); }

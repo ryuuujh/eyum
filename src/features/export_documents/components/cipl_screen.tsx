@@ -18,7 +18,7 @@ import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, Restor
 import { BankFields } from "./bank_section";
 import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
-import { TextArea, TextField } from "./fields";
+import { DateField, TextArea, TextField } from "./fields";
 import { AccessoryCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
 import s from "../cipl.module.css";
@@ -446,16 +446,16 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         {/* 두 줄: 서류 번호·날짜·조건 / 운송·원산지. 드롭다운이 들어가는 앞 세 칸을 조금 넓게 */}
         <div className={s.grid6}>
           <TextField label="Invoice No." value={doc.inv_no} placeholder="2026-Nov-001" onCommit={set_field("inv_no", "Invoice No.")} />
-          <TextField label="Invoice Date" type="date" value={doc.inv_date} onCommit={set_field("inv_date", "Invoice Date")} />
+          <DateField label="Invoice Date" value={doc.inv_date} onCommit={set_field("inv_date", "Invoice Date")} />
           <TextField label="Packing List No." value={doc.pl_no} placeholder="2026-01-001" onCommit={set_field("pl_no", "Packing List No.")} />
-          <TextField label="Packing List Date" type="date" value={doc.pl_date} onCommit={set_field("pl_date", "Packing List Date")} />
+          <DateField label="Packing List Date" value={doc.pl_date} onCommit={set_field("pl_date", "Packing List Date")} />
           <TextField label="Terms of delivery" value={doc.incoterms} placeholder="FOB" onCommit={set_field("incoterms", "Terms of delivery")} />
           <TextField label="Notify Party" value={doc.notify} placeholder="same as consignee" onCommit={set_field("notify", "Notify Party")} />
           {pick("pol", "Port of Loading", POL_OPTIONS.map((o) => o.value), POL_OPTIONS[0].value, false)}
           {pick("dest", "Final Destination", DEST_OPTIONS[country].dest, dest_default(doc, country), true)}
           {pick("pod", "Port of Discharge", DEST_OPTIONS[country].pod, pod_default(country), true)}
           <TextField label="Vessel / Flight" value={doc.vessel} placeholder="선적 확정 후 입력" onCommit={set_field("vessel", "Vessel / Flight")} />
-          <TextField label="Sailing on or about" type="date" value={doc.sailing} onCommit={set_field("sailing", "Sailing on or about")} />
+          <DateField label="Sailing on or about" value={doc.sailing} onCommit={set_field("sailing", "Sailing on or about")} />
           <TextField label="Country of Origin" value={doc.origin} placeholder="KOREA" onCommit={set_field("origin", "Country of Origin")} />
         </div>
         {/* 결제조건 · 제조사 · 화인을 같은 폭으로 한 줄에 */}
