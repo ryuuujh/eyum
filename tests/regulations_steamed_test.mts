@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classification, read_product, steam_answer, steam_label, type Answers } from '../src/features/regulations/screening.ts';
+import { classification, product_questions, read_product, steam_answer, steam_label, type Answers } from '../src/features/regulations/screening.ts';
 import { review_questions } from '../src/features/regulations/sfa_meat_fat.ts';
 import { build_checklist } from '../src/features/regulations/checklist.ts';
 import { fr_comp_finding } from '../src/features/regulations/eu_composite.ts';
@@ -51,6 +51,31 @@ const pending = {
 const qids = (p: ReturnType<typeof product>, country: 'sg' | 'fr', answers: Answers = {}) => review_questions(p, country, answers).map((q) => q.id);
 const rows = (p: ReturnType<typeof product>, country: typeof sg | typeof fr, answers: Answers = {}) =>
   build_checklist(country, p, answers).flatMap((g) => g.rows).map((r) => [r.id, r.status, r.documents?.length ?? 0]);
+
+test('동명 떡을 역순으로 보내도 미확인 떡의 ID별 질문과 후보가 유지된다', () => {
+  const first = { id: 'a', name: '조랭이떡', amount: 100, unit: 'g' as const, quantity: 1 };
+  const second = { ...first, id: 'b', amount: 150 };
+  const read = (components: (typeof first)[], both_pending = false) => read_product({
+    code: 'demo-tteokbokki', name_ko: '가상 증숙 시험',
+    components,
+    fields: [
+      { key: 'export.hs6', scope: 'export', field: 'hs6', ...hs_190190 },
+      { ...steam_field(first.name, { value: '예', status: both_pending ? 'needs_check' : 'confirmed' }), component_id: 'a' },
+      { ...steam_field(second.name, { value: '예', status: 'needs_check' }), component_id: 'b' },
+    ] as Parameters<typeof read_product>[0]['fields'],
+  });
+  for (const components of [[first, second], [second, first]]) {
+    const p = read(components);
+    const questions = product_questions(p).filter(({ id }) => id.startsWith('steam_'));
+    assert.deepEqual(questions.map(({ id }) => id), ['steam_b']);
+    assert.match(questions[0].title, /2번 \(150 g/);
+    assert.match(classification(p, steam_answer(p, {})).title, /후보 2개/);
+    assert.equal(steam_answer(p, { steam_b: 'yes' }), 'yes');
+    assert.equal(steam_answer(p, { steam_b: 'no' }), undefined);
+    const both = product_questions(read(components, true)).filter(({ id }) => id.startsWith('steam_'));
+    assert.equal(new Set(both.map(({ title }) => title)).size, 2);
+  }
+});
 
 test('확인된 예: 증숙 질문을 생략하고 가공 상태 후보·체크리스트에 같은 확인값을 쓴다', () => {
   for (const country of ['sg', 'fr'] as const) assert.ok(!qids(yes, country).includes('steam'), country);

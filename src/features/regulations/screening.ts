@@ -87,7 +87,7 @@ export function read_product(product: ProductInput) {
     const value = confirmed(animal_field) ? animal_field?.value ?? null : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
     return {
-      name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
+      id: part.id, name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
       steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
@@ -96,12 +96,14 @@ export function read_product(product: ProductInput) {
   const process_example = product.code === "demo-tteokbokki" && hs.code === "190190"
     && parts.some((part) => part.name === "조랭이떡");
   // 기존 흐름에서 증숙 여부가 필요한 구성품(시연 가공 상태 후보의 조랭이떡)
-  const steam_part = process_example ? parts.find((part) => part.name === "조랭이떡") ?? null : null;
+  const steam_parts = process_example ? parts.filter((part) => part.name === "조랭이떡")
+    .sort((a, b) => (a.id ?? "").localeCompare(b.id ?? "")) : [];
+  const steam_part = steam_parts[0] ?? null;
 
   return {
     code: product.code, name: product.name_ko, hs, hs6: hs.code, parts,
     storage: field("product.storage_condition"), made_in: field("product.finished_country"),
-    process_example, steam_part,
+    process_example, steam_part, steam_parts,
   };
 }
 
@@ -119,24 +121,37 @@ const ingredient_options: Option[] = [
 
 // 증숙 여부: 제품 관리 확인값(예/아니오)이 있으면 그 값, 해당 없음이면 답 없음, 그 밖에는 이번 검토 답.
 export function steam_answer(product: ReviewProduct, answers: Answers): Answer | undefined {
-  const state = product.steam_part?.steamed;
-  if (!state) return undefined;
-  if (state.kind === "confirmed") return state.value;
-  if (state.kind === "not_applicable" || state.kind === "ambiguous") return undefined;
-  return answers.steam;
+  const resolved = product.steam_parts.map((part) => part.steamed.kind === "confirmed"
+    ? part.steamed.value : steam_question_needed(product, part) ? answers[steam_question_id(product, part)] : undefined);
+  return (resolved[0] === "yes" || resolved[0] === "no") && resolved.every((value) => value === resolved[0])
+    ? resolved[0] : undefined;
 }
 
-export function steam_question_needed(product: ReviewProduct) {
-  const kind = product.steam_part?.steamed.kind;
-  return !!kind && kind !== "confirmed" && kind !== "not_applicable" && kind !== "ambiguous";
+type SteamPart = ReviewProduct["parts"][number];
+export function steam_question_id(product: ReviewProduct, part: SteamPart) {
+  return product.steam_parts.length === 1 ? "steam" : `steam_${part.id ?? part.question_id}`;
+}
+
+export function steam_part_label(product: ReviewProduct, part: SteamPart) {
+  if (product.steam_parts.length === 1) return part.name;
+  const number = product.steam_parts.indexOf(part) + 1;
+  return `${part.name} ${number}번 (${part.amount} ${part.unit} × ${part.quantity})`;
+}
+
+export function steam_question_needed(product: ReviewProduct, part?: SteamPart): boolean {
+  if (!part) return product.steam_parts.some((item) => steam_question_needed(product, item));
+  const kind = part.steamed.kind;
+  return product.steam_parts.includes(part) && kind !== "confirmed" && kind !== "not_applicable" && kind !== "ambiguous";
 }
 
 export function product_questions(product: ReviewProduct): Question[] {
   const questions: Question[] = [];
-  if (steam_question_needed(product)) {
-    const record = product.steam_part!.steamed;
+  for (const part of product.steam_parts.filter((item) => steam_question_needed(product, item))) {
+    const record = part.steamed;
+    const label = steam_part_label(product, part);
     questions.push({
-      id: "steam", label: "떡의 제조공정", title: "조랭이떡은 공장에서 한 번 찐 떡인가요?",
+      id: steam_question_id(product, part), label: product.steam_parts.length === 1 ? "떡의 제조공정" : `${label} 제조공정`,
+      title: `${label}은 공장에서 한 번 찐 떡인가요?`,
       help: `증숙은 제조 중 증기로 찌는 공정이에요. 제품 관리 기록은 ‘${steam_label(record)}’입니다. 이 답은 시연용 가공 상태 후보에만 반영됩니다.`,
       options: [
         { value: "yes", label: "증숙했어요" },
@@ -193,7 +208,9 @@ export function classification(product: ReviewProduct, steam?: Answer, country?:
       follow_up: { owner: "수출 담당자·현지 수입자", action: `HS ${product.hs6}에 대응하는 현지 품목코드를 확인하세요.` },
     };
   }
-  const record = product.steam_part?.steamed;
+  const records = product.steam_parts.map((part) => part.steamed);
+  const ambiguous = records.find((record) => record.kind === "ambiguous");
+  const record = ambiguous ?? (records.every((item) => item.kind === "not_applicable") ? records[0] : undefined);
   const reason = "테스트 떡볶이의 가공 상태를 비교하는 시연 예시입니다. 현지 신고코드는 공식 품목 분류에서 확인하세요.";
   if (record?.kind === "not_applicable") {
     return {
@@ -214,11 +231,13 @@ export function classification(product: ReviewProduct, steam?: Answer, country?:
     };
   }
   const kept = steam === "yes" ? "증숙한 떡" : steam === "no" ? "증숙하지 않은 떡" : null;
-  const from_record = record?.kind === "confirmed" && record.value === steam;
+  const from_record = records.length > 0 && records.every((item) => item.kind === "confirmed" && item.value === steam);
+  const mixed = records.some((item) => item.kind === "confirmed" && item.value === "yes")
+    && records.some((item) => item.kind === "confirmed" && item.value === "no");
   return {
-    title: kept ? `시연 후보 1개 · ${kept}${from_record ? " (제품 관리 확인값)" : ""}` : "시연 후보 2개 · 증숙 여부 확인 필요",
-    reason: from_record ? `${reason} 증숙 여부는 제품 관리의 조랭이떡 ‘공장 증숙 여부’ 확인값(${steam_label(record)})을 썼습니다.` : reason,
-    follow_up: kept ? undefined : { owner: "제조사", action: "조랭이떡 제조공정표에서 증숙 단계를 확인하세요." },
+    title: kept ? `시연 후보 1개 · ${kept}${from_record ? " (제품 관리 확인값)" : ""}` : mixed ? "시연 후보 2개 · 구성품별 증숙 상태가 다름" : "시연 후보 2개 · 증숙 여부 확인 필요",
+    reason: from_record ? `${reason} 증숙 여부는 제품 관리의 조랭이떡 ‘공장 증숙 여부’ 확인값(${steam_label(records[0])})을 썼습니다.` : reason,
+    follow_up: kept ? undefined : { owner: "제조사", action: "조랭이떡 구성품별 제조공정표에서 증숙 단계를 확인하세요." },
   };
 }
 
