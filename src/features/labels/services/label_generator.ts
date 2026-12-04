@@ -2,7 +2,12 @@ import type { MappedProduct } from '../adapters/product_api';
 
 export type LabelCountry = 'fr' | 'sg';
 export type LabelPack = 'unit' | 'outer';
-export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string };
+export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string };
+  // 12/3: 제품 관리 원문으로 미리 채운 줄(source_fill.ts). translate=true면 번역 필요.
+  source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean };
+  // 12/4: AI 번역 정보(원문·AI 역번역 구분 표시용)와 굵게 표시 위치(검증된 알레르기 분류로 화면 코드가 계산, AI 서식 아님).
+  ai?: { source_text: string; source_lang: 'ko' | 'en'; back_ko: string; model: string; uncertain: boolean; note: string; checks?: number };
+  emphasis?: { start: number; end: number }[] };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
@@ -60,16 +65,47 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
   add('ingredients', '', null, pack === 'outer' ? '외박스 전용 문안 및 표시 조건 확인 필요' : product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length) || !product.components.length ? '원재료 확인 필요 — 전체 목록 출력 보류' : '원재료 순서·현지어·첨가물 검토 후 표시');
   add('allergens', '', null, '등록 후보와 교차접촉 및 완전성 별도 확인');
   const storage = product.fields.find(f => f.key === 'product.storage_condition');
-  if (pack === 'unit' && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
+  // 12/4 박진혁(PR #26 의견 3): 상세 보관 문구(storage_text)가 확인돼 있으면 "냉동" 정형 문구로 덮지 않는다.
+  // 상세 원문은 source_fill이 채우고(번역 필요), AI 번역이 실패해도 정형 문구로 바꾸지 않는다. 보관 조건은 편집 팝업 비교 근거로 남는다.
+  const storage_text = product.fields.find(f => f.key === 'product.storage_text');
+  const has_storage_text = storage_text?.status === 'confirmed' && storage_text.usable && typeof storage_text.raw === 'string' && storage_text.raw.trim() !== '';
+  if (pack === 'unit' && !has_storage_text && storage?.status === 'confirmed' && storage.usable && storage.raw === '냉동') {
     add('storage', country === 'fr' ? 'À conserver congelé.' : 'Keep frozen.', '냉동 보관', '등록 보관 조건 기반 후보 · 온도 및 상세 문구 확인 필요');
   } else add('storage', '', null, pack === 'outer' ? '외박스 전용 보관 문구 확인 필요' : '보관 조건 또는 현지어 문구 확인 필요');
-  for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) add(key);
+  // 제조국은 법적 원산지와 별개이므로 원산지 행에 자동 입력하지 않고, 확인된 제조국을 사유에 참고값으로만 남긴다.
+  const country_made = typeof product.manufacturing_country === 'string' && product.manufacturing_country.trim() ? product.manufacturing_country : null;
+  const origin_reason = country_made ? `제품 관리 완제품 제조국(확인됨): ${country_made} · 제조국은 법적 원산지와 별개 · 원산지 확인 후 입력 필요` : '법적 원산지 확인 필요 · 제품 관리 제조국 미확인';
+  for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) {
+    if (key === 'origin') add(key, '', null, origin_reason); else add(key);
+  }
   add('nutrition', '', null, pack === 'outer' ? '외박스 영양표 적용 조건 확인 필요' : '국가별 영양표 및 기준량 검증 전 출력 보류');
   return { key: draft_key(product,country,pack), source_signature: source_signature(product), country, pack, rows, edited: false };
 }
 export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
-  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, ai: undefined, emphasis: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+}
+// 12/3 박진혁: 직접 고친 줄을 자동 생성 원본 줄로 되돌린다(문구·한국어 뜻·상태·사유 모두 원본 그대로).
+// 원본과 같은 문구를 "직접 수정"으로 남기지 않기 위해 edit_draft 대신 쓴다. 다른 제품·원자료의 원본이면 바꾸지 않는다.
+export function restore_row(draft: LabelDraft, original: LabelDraft, key: string): LabelDraft {
+  const base = original.rows.find(row => row.key === key);
+  if (!base || draft.key !== original.key || draft.source_signature !== original.source_signature || !draft.rows.some(row => row.key === key)) return draft;
+  const rows = draft.rows.map(row => row.key === key ? { ...base } : row);
+  return { ...draft, rows, edited: rows.some(row => row.status === 'edited') };
+}
+// 12/4(PR #26 추가 수정 K): 한 줄 복원 뒤 화면에 둘 초안. null이면 "직접 고친 초안 없음"(자동 초안으로 돌아감).
+// 고친 줄이 하나도 남지 않아도 불러온 저장본(pinned)은 자동 초안으로 바꾸지 않는다 — 다른 줄의 AI 번역·역번역·강조·확인 상태가 사라지기 때문(AI 재호출도 하지 않음).
+export function restored_entry(current: LabelDraft, original: LabelDraft, key: string, o: { pinned: boolean; carry_edited: boolean }): LabelDraft | null {
+  const next = restore_row(current, original, key);
+  return next.edited || o.carry_edited || o.pinned ? next : null;
+}
+// 12/3 PM 결정: 포장을 바꿀 때 다른 포장 초안에서 직접 고친 문구를 이어받는다.
+// 두 포장에 같은 뜻으로 쓰이는 줄만 옮긴다. 내용량·보관·조리·영양처럼 포장마다 기준이 다른 줄과 생산분 입력에서 오는 줄은 옮기지 않는다.
+export const shared_row_keys = ['product_name', 'ingredients', 'allergens', 'precaution', 'origin', 'manufacturer'] as const;
+export function carry_edits(from: LabelDraft, to: LabelDraft): LabelDraft {
+  if (from.key === to.key || from.country !== to.country || from.source_signature !== to.source_signature) return to;
+  const keys = new Set<string>(shared_row_keys);
+  return from.rows.reduce((draft, row) => row.status === 'edited' && keys.has(row.key) ? edit_draft(draft, row.key, row.text) : draft, to);
 }
 // 기존 초안이 존재하면 사용자 승인 전에는 재생성하지 않는다.
 export function replace_draft(current: LabelDraft | undefined, next: LabelDraft, approved: boolean): LabelDraft {

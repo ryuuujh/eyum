@@ -1,0 +1,47 @@
+// 12/4 박진혁: 라벨 AI 번역 서버 연결. OPENAI_API_KEY·OPENAI_MODEL은 서버에서만 읽고 브라우저·로그로 보내지 않는다.
+// 12/4: SDK 자동 재시도 0회(앱 재시도도 없음, 실패는 core가 2분 기억). 팀 공통 방식(제품 관리 extract.ts, CoA coa_ai_server.ts)과 같이 openai 패키지 responses.parse + zod 응답 형식 + store:false.
+import 'server-only';
+import OpenAI from 'openai';
+import { zodTextFormat } from 'openai/helpers/zod';
+import { find_leftovers } from '@/lib/sanitize';
+import { ai_response_schema, type AiRequest } from '../services/ai_translation';
+import { create_translate_core, default_limits } from './ai_translate_core';
+
+const instructions = `You translate food label source texts into the target label language and classify allergens. Return only the JSON format.
+Rules:
+- Translate faithfully. Keep the meaning, order and structure. Never add, drop, merge or reorder ingredients. Keep every number and unit exactly (localized decimal separator is allowed). Keep negations ("do not", "금지", "않") as negations.
+- Do not invent facts, brand names, manufacturers, addresses, origins, quantities, dates or claims. Translate origin words (e.g. 국산, 태국산) only as the origin of that ingredient.
+- Use plain text only. No HTML, no Markdown, no bold markers.
+- For each ingredient path, translate the ingredient name (name_text) and its origin text (origin_text, or null). Give a short Korean back-translation (back_ko).
+- For each ingredient, list allergen groups it directly contains using only the given group keys (gluten, crustacean, egg, fish, peanut, soy, milk, tree_nut, celery, mustard, sesame, sulphite, lupin, mollusc). If unsure, mark uncertain=true. An empty list does not mean the ingredient is allergen-free.
+- For cross_contact text: translate it, set kind (none = the text says there is none, facility = processed in a facility that also handles X, may_contain = may contain X, unclear) and list the groups mentioned.
+- Mark uncertain=true and explain in note when the source is ambiguous or you are not sure of the translation.`;
+
+export const ai_model = process.env.OPENAI_MODEL?.trim() || null;
+// 12/4: 라벨 전용 키 변수(선택). 시연 서버는 공용 OPENAI_API_KEY를 빈 값으로 띄워 다른 기능(제품 자료 읽기·CoA 등)의 AI 호출을 막고,
+// 라벨에만 실행 시 이 변수로 키를 넘긴다(환경 파일 변경 없음). 없으면 공용 키를 쓴다.
+const api_key = process.env.LABELS_OPENAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
+const enabled = Boolean(api_key && ai_model);
+const client = enabled ? new OpenAI({ apiKey: api_key, timeout: default_limits.timeout_ms, maxRetries: 0 }) : null;
+
+async function call_model(req: AiRequest, model: string, signal: AbortSignal): Promise<unknown> {
+  if (!client) throw new Error('AI 번역이 꺼져 있어요.');
+  const res = await client.responses.parse({
+    model,
+    instructions,
+    input: JSON.stringify({ target_language: req.target_lang === 'fr' ? 'French (France)' : 'English (Singapore)', texts: req.texts, components: req.components }),
+    text: { format: zodTextFormat(ai_response_schema, 'label_translation') },
+    max_output_tokens: 6000,
+    store: false,                         // 보낸 원문을 OpenAI 쪽에 저장하지 않음
+  }, { signal });
+  if (!res.output_parsed) throw new Error('AI 답을 읽지 못했어요.');
+  return res.output_parsed;
+}
+
+// 서버 한 대 안의 메모리 캐시·제한(개발 서버 재시작 시 초기화).
+const G = globalThis as unknown as { __labels_ai_core?: ReturnType<typeof create_translate_core> };
+export const translate_core = G.__labels_ai_core ??= create_translate_core({
+  model: enabled ? ai_model : null,
+  call_model,
+  check_safe: (text) => find_leftovers(text, { allowPercent: true }).map(l => l.name),
+});

@@ -1,12 +1,18 @@
 "use client";
 
 // ⑥ 특이사항 메모. cursor_test NotesCard 흐름(작성·수정·삭제, 해결 처리, 국가·업무 필터, 미해결 우선)을 옮겼다.
-// 앞으로 각 탭에서 쓴 메모도 여기 모아 보여 준다 (저장소: notes_store.ts).
+// 각 탭의 메모 아이콘(tab_note_button.tsx)으로 쓴 메모도 여기 모아 보여 준다 (저장소: notes_store.ts).
+// 탭에서 쓴 메모는 초록 칩(관련 업무 자리)에 탭 이름이 보이고, 누르면 그 탭으로 이동한다.
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
-import { country_name, hq_timezone, note_categories, note_category_keys, type NoteCategory } from "./home_constants";
+import { NoteCategorySelect } from "./event_type_select";
+import { country_name, hq_timezone, note_category_label } from "./home_constants";
+import { useHomePrefs } from "./home_store";
 import { HomeDialog } from "./home_dialog";
+import { note_tab_href, note_tabs } from "./note_tabs";
+import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
@@ -90,14 +96,16 @@ function NoteFormDialog({
           </div>
           <div className={styles.field}>
             <label htmlFor="note_category">관련 업무</label>
-            <select id="note_category" className={styles.input} value={form.work_category} onChange={(e) => set_form((current) => ({ ...current, work_category: e.target.value as NoteCategory }))}>
-              {note_category_keys.map((key) => (
-                <option key={key} value={key}>{note_categories[key]}</option>
-              ))}
-            </select>
+            {note?.source_tab ? (
+              // 탭에서 쓴 메모는 관련 업무가 그 탭 이름으로 고정
+              <p id="note_category" className={styles.fixed_value}>
+                <span className={styles.category_chip}>{note_tabs[note.source_tab]}</span> 탭에서 작성
+              </p>
+            ) : (
+              <NoteCategorySelect id="note_category" className={styles.input} value={form.work_category} on_change={(next) => set_form((current) => ({ ...current, work_category: next }))} />
+            )}
           </div>
         </div>
-        <p className={styles.field_hint}>작성자와 작성 시각은 저장할 때 자동으로 기록됩니다.</p>
         {error && <p className={styles.alert_error} role="alert">{error}</p>}
       </form>
     </HomeDialog>
@@ -107,7 +115,9 @@ function NoteFormDialog({
 export function NotesCard({ default_country, author }: { default_country: string | null; author: string }) {
   const notes = useHomeNotes();
   const [filter_country, set_filter_country] = useState("");
-  const [filter_category, set_filter_category] = useState<NoteCategory | "">("");
+  const [filter_scope, set_filter_scope] = useState<NoteScope>("");
+  const prefs = useHomePrefs().value;
+  const custom_categories = prefs.custom_note_categories;
   const [show_resolved, set_show_resolved] = useState(false);
   const [form, set_form] = useState<{ note: StoredNote | null } | null>(null);
   const [confirm_id, set_confirm_id] = useState<string | null>(null);
@@ -120,7 +130,8 @@ export function NotesCard({ default_country, author }: { default_country: string
   const card_list = notes.value.filter((note) => note.status === "open").sort(by_order);
   const full_list = notes.value
     .filter((note) => !filter_country || note.country_code === filter_country)
-    .filter((note) => !filter_category || note.work_category === filter_category)
+    // 관련 업무 필터 하나: HOME에서 쓴 메모의 업무 또는 메모를 쓴 탭 (칩에 보이는 이름과 같음)
+    .filter((note) => note_in_scope(note, filter_scope))
     .filter((note) => show_resolved || note.status === "open")
     .sort(by_order);
   const open_count = notes.value.filter((note) => note.status === "open").length;
@@ -139,12 +150,7 @@ export function NotesCard({ default_country, author }: { default_country: string
   const filters = (
     <div className={styles.filter_row}>
       <CountrySelect aria_label="메모 국가 필터" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="전체" />
-      <select aria-label="메모 업무 필터" className={styles.select_small} value={filter_category} onChange={(e) => set_filter_category(e.target.value as NoteCategory | "")}>
-        <option value="">모든 업무</option>
-        {note_category_keys.map((key) => (
-          <option key={key} value={key}>{note_categories[key]}</option>
-        ))}
-      </select>
+      <NoteScopeFilter value={filter_scope} on_change={set_filter_scope} />
       <label className={styles.check_label}>
         <input type="checkbox" checked={show_resolved} onChange={(e) => set_show_resolved(e.target.checked)} />
         해결된 메모 보기{resolved_count > 0 && ` (${resolved_count})`}
@@ -172,7 +178,13 @@ export function NotesCard({ default_country, author }: { default_country: string
               <li key={note.id} className={styles.note_item} data-resolved={resolved || undefined} data-confirming={confirm_id === note.id || undefined}>
                 <div className={styles.note_meta}>
                   <span className={styles.source_chip}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
-                  <span className={styles.category_chip}>{note_categories[note.work_category]}</span>
+                  {note.source_tab ? (
+                    <Link href={note_tab_href(note.source_tab, note.source_country, note.country_code)} prefetch={false} className={styles.category_chip} title={`${note_tabs[note.source_tab]} 탭에서 작성 — 눌러서 이동`}>
+                      {note_tabs[note.source_tab]}
+                    </Link>
+                  ) : (
+                    <span className={styles.category_chip}>{note_category_label(note.work_category, custom_categories)}</span>
+                  )}
                   <span className={styles.row_time} title={[note.created_at ? format_date_time_ko(note.created_at) : "", note.created_by].filter(Boolean).join(" · ") || undefined}>
                     {mmdd(note.created_at)}
                     {note.created_by && ` · ${note.created_by}`}
