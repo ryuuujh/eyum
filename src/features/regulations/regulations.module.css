@@ -110,15 +110,22 @@
   border-radius: 0 0 11px 11px;
 }
 .product_bar + .review_space { margin-top: -13px; }
-/* 회색 검토 박스를 감싸는 페이지 배경 영역. ②가 마지막으로 연 단계일 때만(data-tail) 최소 높이를 둬,
-   질문 카드가 짧아도 ② 제목이 ③과 같은 위치(고정 탭 줄 + 12px)까지 스크롤될 공간을 박스 바깥 아래에 만든다.
-   --reg_traits_offset = 이 영역 위쪽에서 ② 영역 위쪽까지의 거리. 카드 높이와 무관해 질문을 바꿔도 페이지 길이가 줄지 않는다.
-   카드가 충분히 길면 최소 높이보다 내용이 커서 빈 공간이 생기지 않는다. */
+/* 회색 검토 박스를 감싸는 페이지 배경 영역(review_space)과 그 안의 트랙(review_track).
+   - ①·②를 보는 동안(data-inner): 높이를 ‘페이지 맨 위에서 볼 때 화면 아래 16px 전까지’(--reg_inner_h, 최소 320px)로 제한하고 안에서 스크롤한다.
+     국가 선택·제목·수출 경로·제품 탭은 그대로 두고 박스 안만 움직인다. 내용이 짧으면 내용 높이 그대로다.
+   - ②를 열었으면(data-tail) 트랙에 최소 높이(--reg_track_min = ② 영역 위치 − 탭 줄 아래 여백 + 내부 높이)를 둬,
+     질문 카드가 짧아도 ② 제목이 탭 줄 바로 아래까지 올라온다. 이 공간은 회색 박스 바깥(페이지 배경)이고, 카드 높이와 무관해 질문을 바꿔도 줄지 않는다.
+   - ③을 보는 동안에는 제한이 없고 페이지 스크롤 하나로 끝까지 읽는다. */
 .review_space { display: grid; align-content: start; min-width: 0; }
-.review_space[data-tail] { min-height: calc(var(--reg_traits_offset, 0px) + 100dvh - var(--reg_bar_height, 58px) - 12px); }
+.review_track { display: grid; align-content: start; min-width: 0; }
+.review_space[data-inner] { max-height: var(--reg_inner_h, 70vh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.review_space[data-inner][data-tail] > .review_track { min-height: var(--reg_track_min, 0px); }
 /* 화면 안 이동과 Tab 초점 이동 때 대상이 고정된 탭 줄에 가리지 않게 한다. */
 .workspace :is(.review_section, .question_block)[id],
 .product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
+/* 박스 안 스크롤에서는 탭 줄이 스크롤 영역 밖에 있으므로 작은 여백만 둔다. */
+.review_space[data-inner] :is(.review_section, .question_block)[id],
+.review_space[data-inner] .product_review :is(input, button, a, summary) { scroll-margin-top: 12px; }
 .review_section { display: grid; min-width: 0; gap: 10px; }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {

@@ -62,48 +62,99 @@ function bar_bottom() {
   return document.querySelector("[role=tablist]")?.parentElement?.getBoundingClientRect().bottom ?? 0;
 }
 
-// 이동 결과(review_flow.ts의 to)를 화면에 반영한다. 단계 사이(hs·traits·result)는 새 단계를 그린 뒤 페이지를 부드럽게 스크롤해
-// 대상을 고정 탭 줄 바로 아래(CSS scroll-margin-top)에 두고, 질문 사이(card)는 스크롤 없이 카드의 질문 제목에 초점만 옮긴다.
-// 페이지 끝이 가까워 단계 제목이 탭 줄까지 올라가지 못하면 갈 수 있는 데까지만 간다(빈 여백을 덧붙이지 않는다).
-// 초점은 preventScroll로 옮겨 즉시 스크롤이 애니메이션을 끊지 않게 한다. ‘동작 줄이기’를 켠 사용자는 즉시 이동한다.
-// 카드 윗부분이 탭 줄에 가렸거나 화면 밖이면(긴 카드 아래에서 ‘다음’을 누른 경우) 카드 윗변만 다시 보이게 한다.
+// 스크롤 방식은 보고 있는 단계(view)로 정한다.
+//   - ①·②: 검토 박스(review_space)만 안에서 스크롤한다. 국가 선택·제목·수출 경로·제품 탭은 그대로다(바깥 페이지 scrollY 변화 없음).
+//   - ③: 박스 제한을 풀고 페이지 스크롤 하나로 읽는다.
+// 모드 전환(data-inner)과 높이 계산은 RegulationReview의 useLayoutEffect가, 이동 스크롤은 아래 reveal·restore가 한다.
+const space_id = "review_space";
+const title_gap = 12; // 단계 제목 영역을 탭 줄 아래 12px에 둔다(③의 scroll-margin-top과 같은 기준).
+const reduce_motion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const inner_space = () => {
+  const space = document.getElementById(space_id);
+  return space && space.dataset.inner !== undefined ? space : null;
+};
+// 박스 안 스크롤에서 element 윗변을 탭 줄 아래 gap(px)에 둘 scrollTop.
+function inner_top(space: HTMLElement, element: HTMLElement, gap = title_gap) {
+  return Math.max(0, Math.round(space.scrollTop + element.getBoundingClientRect().top - (bar_bottom() + gap)));
+}
+
+// 이동 결과(review_flow.ts의 to)를 화면에 반영한다. 초점은 preventScroll로 옮겨 즉시 스크롤이 애니메이션을 끊지 않게 한다.
+//   - ①↔②(hs·traits): 박스 안에서만 부드럽게 스크롤해 단계 제목을 탭 줄 바로 아래에 둔다(①은 박스 맨 위).
+//   - ③(result): 모드 전환 효과가 박스 제한을 먼저 풀고 같은 화면을 유지하도록 페이지 위치를 맞춘다. 레이아웃이 반영된 다음 프레임에
+//     페이지 전체를 부드럽게 스크롤해 ③ 제목을 탭 줄 바로 아래(CSS scroll-margin-top)에 둔다.
+//   - 질문 사이(card): 스크롤하지 않고 초점만 옮긴다. 카드 윗부분이 탭 줄 위로 지나갔거나 박스 아래에 있으면 박스 안에서 윗변만 다시 보이게 한다.
+//   - 체크리스트 버튼(target): ② 상단이 보이게(② 제목을 탭 줄 아래에) 박스 안 위치를 맞추고, 대상이 박스 밖이면 그 대상까지 옮긴다.
+// ‘동작 줄이기’를 켠 사용자는 같은 위치로 즉시 이동한다.
 function reveal(to: FlowTarget) {
   const by_id = (id: string) => document.getElementById(id);
   const focus = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
-  if (to === "hs" || to === "traits" || to === "result") {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    by_id(sections[to].id)?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
-    focus(by_id(to === "hs" ? ids.hs_next : to === "traits" ? ids.card_title : ids.result_title));
+  const behavior: ScrollBehavior = reduce_motion() ? "auto" : "smooth";
+  const space = inner_space();
+  if (to === "result") {
+    focus(by_id(ids.result_title));
+    requestAnimationFrame(() => by_id(sections.result.id)?.scrollIntoView({ block: "start", behavior }));
+    return;
+  }
+  if (to === "hs" || to === "traits") {
+    const section = by_id(sections[to].id);
+    if (space && section) space.scrollTo({ top: to === "hs" ? 0 : inner_top(space, section), behavior });
+    else section?.scrollIntoView({ block: "start", behavior });
+    focus(by_id(to === "hs" ? ids.hs_next : ids.card_title));
     return;
   }
   const card = by_id(ids.card);
   if (to === "card") {
-    const top = card?.getBoundingClientRect().top ?? 0;
-    if (card && (top < bar_bottom() || top > window.innerHeight - 80)) card.scrollIntoView({ block: "start" });
+    if (card && space) {
+      const top = card.getBoundingClientRect().top;
+      const bottom = space.getBoundingClientRect().bottom;
+      if (top < bar_bottom() || top > bottom - 80) space.scrollTop = inner_top(space, card);
+    }
     focus(by_id(ids.card_title));
     return;
   }
-  // 체크리스트의 버튼: 질문이면 카드로 가서 고른 답(없으면 첫 선택지)에, 글자 입력이면 그 입력란에 초점을 둔다.
+  const traits = by_id(sections.traits.id);
+  if (space && traits) space.scrollTop = inner_top(space, traits);
   const field = by_id(to.target);
-  if (field && field.matches("input")) {
-    field.scrollIntoView({ block: "center" });
-    focus(field);
-    return;
+  const target = field && field.matches("input") ? field
+    : card?.querySelector<HTMLElement>("input[type=radio]:checked") ?? card?.querySelector<HTMLElement>("input") ?? null;
+  if (space && target) {
+    const box = target.getBoundingClientRect();
+    if (box.bottom > space.getBoundingClientRect().bottom - 16) space.scrollTop = inner_top(space, target, 120);
   }
-  card?.scrollIntoView({ block: "start" });
-  focus(card?.querySelector<HTMLElement>("input[type=radio]:checked") ?? card?.querySelector<HTMLElement>("input") ?? null);
+  focus(target);
 }
 
-// 제품·국가를 바꿔 이 검토가 다시 보일 때 보던 단계(view)를 복원한다. 스크롤만 하고 초점은 옮기지 않는다(방향키로 탭을 옮기는 중일 수 있다).
-// ②·③은 단계 제목을 고정 탭 줄 바로 아래(단계 이동과 같은 위치)에 두고 그 아래 질문 카드·체크리스트가 이어진다. ①은 검토 영역 위쪽이 이미 보이면 스크롤하지 않는다.
+// 제품·국가를 바꿔 이 검토가 다시 보일 때 보던 단계(view)를 복원한다. 즉시 이동하고 초점은 옮기지 않는다(방향키로 탭을 옮기는 중일 수 있다).
+//   - ①·②: 페이지 맨 위(국가 선택~제품 탭이 보임)로 두고, 박스 안에서 ①은 맨 위, ②는 ② 제목을 탭 줄 바로 아래에 둔다.
+//   - ③: ③ 제목을 탭 줄 바로 아래에 둔다(페이지 스크롤).
 function restore(view: FlowStage) {
-  if (view === "hs") {
-    const review = document.getElementById("product_regulation_review");
-    const gap = review ? review.getBoundingClientRect().top - bar_bottom() : 0;
-    if (gap < -1) window.scrollBy(0, gap);
+  const space = inner_space();
+  const section = document.getElementById(sections[view].id);
+  if (view === "result" || !space) {
+    section?.scrollIntoView({ block: "start" });
     return;
   }
-  document.getElementById(sections[view].id)?.scrollIntoView({ block: "start" });
+  window.scrollTo(0, 0);
+  space.scrollTop = view === "hs" || !section ? 0 : inner_top(space, section);
+}
+
+// 박스 안 모드의 높이(--reg_inner_h)와 ② 도착용 트랙 최소 높이(--reg_track_min, ②를 열었을 때만).
+//   - 내부 높이: 페이지 맨 위에서 볼 때 박스가 화면 아래 16px 전에서 끝나는 높이(최소 320px). 페이지 스크롤과 무관하게 문서 위치로 잰다.
+//   - 트랙 최소 높이: ② 영역 위치 − (탭 줄 아래 여백 + 12px) + 내부 높이. ① 영역 높이에만 달려 있어 질문 카드가 바뀌어도 그대로다.
+function fit_space(space: HTMLElement) {
+  const box = space.getBoundingClientRect();
+  const height = Math.max(320, Math.floor(window.innerHeight - (box.top + window.scrollY) - 16));
+  space.style.setProperty("--reg_inner_h", `${height}px`);
+  const track = space.firstElementChild as HTMLElement | null;
+  const traits = document.getElementById(sections.traits.id);
+  if (!track || !traits) {
+    delete space.dataset.tail;
+    return;
+  }
+  const offset = traits.getBoundingClientRect().top - track.getBoundingClientRect().top;
+  const gap = bar_bottom() - box.top + title_gap;
+  space.style.setProperty("--reg_track_min", `${Math.ceil(offset - gap + height) + 1}px`);
+  space.dataset.tail = "";
 }
 
 function recorded(field?: SharedField) {
@@ -295,25 +346,44 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   });
   // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 공통 문구 하나를 화면 전체가 공유하고(wording),
   // 열린 제품에서 제품 특성 단계를 처음 열었을 때 대상 질문이 있으면 요청을 시작한다.
-  // ②가 마지막으로 연 단계면, 회색 박스 바깥(review_space) 아래에 ② 제목이 탭 줄 바로 아래까지 올라올 스크롤 공간을 둔다.
-  // ① 영역 높이(후보 목록·미리보기·제품 정보 펼침)가 바뀌면 거리를 다시 잰다. 단계 이동 스크롤(useEffect)보다 먼저 적용된다.
-  const tail_on = active && shown_stage(flow, review_questions(product, country.code, input.answers)) === "traits";
+  // 박스 안 스크롤 모드(①·②를 보는 동안). 렌더 직후·그리기 전에 적용해, 이어지는 이동 스크롤(useEffect)이 바뀐 레이아웃을 쓴다.
+  // review_space는 제품들이 함께 쓰므로 지금 보이는 검토만 바꾼다. applied는 이 검토가 마지막으로 적용한 국가·모드다.
+  //   - 같은 국가에서 ②→③(박스 → 페이지): 박스 안 스크롤만큼 페이지를 내려 같은 화면을 유지한 뒤 제한을 푼다. 그다음 reveal이 페이지를 부드럽게 내린다.
+  //   - 같은 국가에서 ③→②(‘답변 수정’ 등, 페이지 → 박스): 페이지를 맨 위로 올린다. 박스 안 위치는 reveal이 정한다.
+  //   - 제품·국가 전환: 모드만 맞추고 위치는 restore가 정한다.
+  const inner = active && view_stage(flow, review_questions(product, country.code, input.answers)) !== "result";
+  const applied = useRef<{ key: string; inner: boolean } | null>(null);
   useLayoutEffect(() => {
-    const space = document.getElementById("review_space");
+    const space = document.getElementById(space_id);
+    if (!active || !space) return;
+    const last = applied.current;
+    const moved = last !== null && last.key === country.code && last.inner !== inner;
+    applied.current = { key: country.code, inner };
+    if (inner) {
+      space.dataset.inner = "";
+      fit_space(space);
+      if (moved) window.scrollTo(0, 0);
+    } else if (space.dataset.inner !== undefined) {
+      const kept = space.scrollTop;
+      delete space.dataset.inner;
+      delete space.dataset.tail;
+      if (moved && kept) window.scrollBy(0, kept);
+    }
+  });
+  // 박스 안 모드에서는 ① 영역(후보 목록·미리보기·제품 정보 펼침)이나 창 크기가 바뀌면 높이를 다시 잰다.
+  useLayoutEffect(() => {
+    const space = document.getElementById(space_id);
     const hs = document.getElementById(sections.hs.id);
-    const traits = document.getElementById(sections.traits.id);
-    if (!tail_on || !space || !hs || !traits) return;
-    const fit = () => space.style.setProperty("--reg_traits_offset", `${Math.round(traits.getBoundingClientRect().top - space.getBoundingClientRect().top)}px`);
-    fit();
-    space.dataset.tail = "";
+    if (!inner || !space || !hs) return;
+    const fit = () => { if (space.dataset.inner !== undefined) fit_space(space); };
     const observer = new ResizeObserver(fit);
     observer.observe(hs);
+    window.addEventListener("resize", fit);
     return () => {
       observer.disconnect();
-      delete space.dataset.tail;
-      space.style.removeProperty("--reg_traits_offset");
+      window.removeEventListener("resize", fit);
     };
-  }, [tail_on]);
+  }, [inner]);
   const wording_state = useSfaWording(wording,
     active && flow.reached !== "hs" && wording_question_ids(product, country.code, answers).length > 0);
 
@@ -369,6 +439,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     set_guide(null);
     set_docs_open(false);
     pending.current = null;
+    document.getElementById(space_id)?.scrollTo({ top: 0 });
     reload_detail();
     show_start();
   }

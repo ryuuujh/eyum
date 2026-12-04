@@ -110,8 +110,9 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
         })}
       </div>
     </div>
-    {/* review_space: 회색 검토 박스를 감싸는 페이지 배경 영역. ②가 마지막 단계일 때만 아래 스크롤 공간을 둔다(regulation_review.tsx). */}
-    {country ? <div id="review_space" className={styles.review_space}><div ref={review_ref} id="product_regulation_review" className={styles.product_review} role="tabpanel"
+    {/* review_space: 회색 검토 박스를 감싸는 페이지 배경 영역. ①·②를 보는 동안 이 영역이 화면 아래까지의 높이로 제한되고 안에서 스크롤한다.
+        review_track은 ② 제목이 탭 줄 바로 아래까지 올라올 내부 스크롤 공간을 회색 박스 바깥에 둔다(regulation_review.tsx). */}
+    {country ? <div id="review_space" className={styles.review_space}><div className={styles.review_track}><div ref={review_ref} id="product_regulation_review" className={styles.product_review} role="tabpanel"
       aria-labelledby={`product_tab_${products.indexOf(active)}`}>
       {active_detail.status === "loading" && <p role="status" className={styles.message}>제품 정보를 불러오는 중입니다.</p>}
       {active_detail.status === "failed" && <div role="alert" className={styles.message}>
@@ -122,7 +123,7 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
           show_start={() => requestAnimationFrame(show_start)} wording={wording} />)}
-    </div></div> : <section className={styles.card}>
+    </div></div></div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>
     </section>}
