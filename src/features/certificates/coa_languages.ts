@@ -100,6 +100,23 @@ export function is_known_language(code: string) {
   return name.length > 0 && name.length <= custom_language_name_max && /^[\p{L}\p{M}][\p{L}\p{M} ()'-]*$/u.test(name);
 }
 
+/**
+ * 검출·불검출·적합·음성 같은 판정 낱말을 자동으로 대조할 수 있는 언어 (coa_document에 낱말이 들어 있는 언어).
+ * 그 밖의 언어(러시아어·우크라이나어·아랍어 등)는 판정을 대조하지 못하므로 화면에 '판정 직접 확인'을 띄운다 (PR #22 9차 리뷰)
+ */
+const judged_languages = new Set([...source_languages.map((language) => language.code), "zh-Hant"]);
+
+/** 원본·번역 언어 중 판정을 자동 대조하지 못하는 언어의 이름 (미확인 언어는 뺀다) */
+export function unjudged_languages(codes: (string | null | undefined)[]) {
+  const out: string[] = [];
+  for (const code of codes) {
+    if (!code || code === "unknown" || judged_languages.has(code)) continue;
+    const label = language_label(code);
+    if (!out.includes(label)) out.push(label);
+  }
+  return out;
+}
+
 export function language_label(code: string | null | undefined) {
   if (!code || code === "unknown") return "미확인";
   if (code.startsWith(custom_language_prefix)) return code.slice(custom_language_prefix.length);

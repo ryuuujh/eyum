@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, fold_fixes, issue_help, join_adjacent_fixes, locate, split_unread, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, split_unread, split_fixes, summarize_checks, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
@@ -274,6 +274,23 @@ function unique_fixes(fixes: string[]) {
   });
 }
 
+/** 칸 테두리 색: 고칠 것(원문과 다른 값·처음 번역에서 바뀐 낱말)이 있으면 빨강(""), 사람이 확인할 것만 있으면 주황 */
+function issue_tone(issues: VerifyIssue[]) {
+  const unread = issues.some((issue) => issue.kind === "unclear");
+  const red = issues.some((issue) => issue.kind === "edited" || (!unread && issue.kind !== "empty" && issue.kind !== "unclear" && issue.kind !== "pair_check"));
+  return red ? "" : "amber";
+}
+
+/** 칸의 '원문과 다름' 고칠 곳 (칸 [자세히]와 위 대조 줄 수가 같은 계산을 쓴다) */
+function cell_fixes(issues: VerifyIssue[], source: string, target: string) {
+  const values = issues.filter((issue) => issue.kind !== "empty" && issue.kind !== "unclear" && issue.kind !== "pair_check" && issue.kind !== "edited").flatMap((issue) => issue.fixes ?? []);
+  const edited = issues.filter((issue) => issue.kind === "edited");
+  // 원문과 다른 값(diff)과 그 밖의 바뀐 낱말(words)을 나눠, 고침을 더 해도 앞 표시 이름이 바뀌지 않게 한다.
+  // 같은 오타를 값 조각과 낱말로 두 번 세지 않고(split_fixes), 원문에서 붙어 있는 숫자·단위(471 + mg)는 한 고침으로
+  const { diff, words } = edited.length ? split_fixes(values, edited) : { diff: unique_fixes(values), words: [] as string[] };
+  return { diff: join_adjacent_fixes(diff, source, target), words };
+}
+
 function IssueNotes({
   issues,
   source,
@@ -325,9 +342,8 @@ function IssueNotes({
   }, [open]);
   const value_issues = issues.filter((issue) => issue.kind !== "empty" && issue.kind !== "unclear" && issue.kind !== "pair_check" && issue.kind !== "edited");
   const edited_issues = issues.filter((issue) => issue.kind === "edited");
-  // 같은 칸에 '원문과 다름'과 '처음 번역과 다름'이 함께 있으면(대개 같은 수정 하나) '원문과 다름' 한 줄로 합치고,
-  // 자세히 안에 처음 번역과 [처음 번역으로]를 같이 보여 준다. [이 경고 무시]는 둘 다 숨긴다
-  const merged = value_issues.length > 0 && edited_issues.length > 0;
+  // 원문과 다른 값(diff)과 그 밖의 바뀐 낱말(words)로 나눈 고칠 곳 (같은 고침은 한쪽에만)
+  const fixes = cell_fixes(issues, source, target);
   // 기준이 AI 처음 번역인지, 예전 번역본을 열 때의 글인지에 따라 이름을 바꾼다
   const from_saved = edited_issues[0]?.base === "saved";
   const base_name = from_saved ? "저장된 번역" : "처음 번역";
@@ -335,31 +351,48 @@ function IssueNotes({
   // 둘 다 있으면 '원문 확인 필요' 한 줄로 합치고, 자세히에 채울 값(고칠 곳)을 함께 보여 준다
   const unclear_issues = issues.filter((issue) => issue.kind === "unclear");
   const with_unclear = unclear_issues.length > 0 && value_issues.length > 0;
+  // 빨강은 '고칠 곳' 하나로: 원문과 다른 값과 처음(저장된) 번역에서 바뀐 낱말을 한 표시에 모으고, 줄마다 잡힌 이유를 붙인다.
+  // 고침을 하나 더 해도 이름은 그대로 '고칠 곳 N'이고 수만 바뀐다
+  type Fix = { text: string; why?: string };
+  const base_why = `${base_name}과 다름`;
+  const diff_items: Fix[] = fixes.diff.map((text) => ({ text, why: fixes.words.length ? "원문과 다름" : undefined }));
+  const word_items: Fix[] = fixes.words.map((text) => ({ text, why: fixes.diff.length || value_issues.length ? base_why : undefined }));
+  const fix_items: Fix[] = with_unclear ? word_items : [...diff_items, ...word_items];
+  const fix_count = with_unclear ? word_items.length : Math.max(fixes.diff.length, value_issues.length ? 1 : 0) + word_items.length;
+  // 직접 확인 줄: [무엇을 확인할지] (이유)
+  const pair_checks = issues.filter((issue) => issue.kind === "pair_check");
+  const check_items: Fix[] = [
+    ...unclear_issues.map(() => ({ text: with_unclear && fixes.diff.length ? `채울 값 ${fixes.diff.join(", ")}` : "원본을 보고 값 채우기", why: "AI가 못 읽음" })),
+    ...pair_checks.map((issue) =>
+      issue.key.startsWith("name_check:")
+        ? { text: "시험명을 결과(검출되었다 등)로 옮기지 않았는지", why: "시험명" }
+        : issue.key.startsWith("neg_check:")
+          ? { text: "No·not이 뒤의 판정까지 걸리는지", why: "부정 범위" }
+          : { text: "시험마다 원문과 같은 판정이 붙었는지", why: "판정 짝" },
+    ),
+  ];
+  const check_keys = [...unclear_issues, ...(with_unclear ? value_issues : []), ...pair_checks].map((issue) => issue.key);
   const groups = [
-    ...(value_issues.length
+    ...(fix_count > 0
       ? [
           {
-            id: "diff",
-            // 위 대조 줄 'AI가 못 읽은 곳 N'과 같은 이름으로 보인다
-            label: with_unclear ? "AI가 못 읽은 곳" : "원문과 다름",
-            title: with_unclear ? issue_help.unclear.title : "원문과 다름",
-            keys: [...(with_unclear ? unclear_issues : []), ...value_issues, ...(merged ? edited_issues : [])].map((issue) => issue.key),
-            // 같은 오타를 값 조각과 낱말로 두 번 세지 않게 (fold_fixes)
-            // 원문에서 붙어 있는 값(471 + mg)은 한 고침으로 묶어 보인다
-            fixes: join_adjacent_fixes(merged ? fold_fixes(value_issues.flatMap((issue) => issue.fixes ?? []), edited_issues) : unique_fixes(value_issues.flatMap((issue) => issue.fixes ?? [])), source, target),
+            id: "fix",
+            label: `고칠 곳 ${fix_count}`,
+            title: "고칠 곳",
+            keys: [...(with_unclear ? [] : value_issues), ...edited_issues].map((issue) => issue.key),
+            fixes: fix_items,
             manual: false,
-            edited: false,
-            with_ai: merged,
-            unclear: with_unclear,
+            // 바뀐 낱말만 있으면 [이 변경 맞음], 원문과 다른 값이 있으면 [이 경고 무시]
+            edited: !fixes.diff.length && !(value_issues.length && !with_unclear) && word_items.length > 0,
+            with_ai: edited_issues.length > 0,
+            unclear: false,
           },
         ]
       : []),
-    ...(with_unclear ? [] : unclear_issues).map((issue) => ({ id: issue.key, label: "AI가 못 읽은 곳", title: issue_help.unclear.title, keys: [issue.key], fixes: [] as string[], manual: false, edited: false, with_ai: false, unclear: true })),
-    // 한 칸에 여러 시험의 판정이 있는데 어느 판정이 어느 시험의 것인지 자동으로 정할 수 없을 때 (예: '살모넬라, 리스테리아: 각각 음성, 양성')
-    // 또는 부정어(No·not)가 어느 판정까지 닿는지 가릴 수 없을 때 (예: 'No growth on the control plate and Salmonella was detected')
-    ...issues.filter((issue) => issue.kind === "pair_check").map((issue) => ({ id: issue.key, label: issue.key.startsWith("name_check:") ? "시험명 직접 확인" : issue.key.startsWith("neg_check:") ? "부정 범위 직접 확인" : "판정 짝 직접 확인", title: issue.key.startsWith("name_check:") ? "시험명 직접 확인" : issue.key.startsWith("neg_check:") ? "부정 범위 직접 확인" : issue_help.pair_check.title, keys: [issue.key], fixes: [] as string[], manual: true, edited: false, with_ai: false, unclear: false })),
-    // AI가 처음 번역한 낱말을 담당자가 바꾼 칸 (riz → rizk 같은 실수를 바로 보이게)
-    ...(merged ? [] : edited_issues).map((issue) => ({ id: issue.key, label: `${base_name}과 다름`, title: `${base_name}과 다름`, keys: [issue.key], fixes: issue.fixes ?? [], manual: false, edited: true, with_ai: true, unclear: false })),
+    // 주황은 '직접 확인' 하나로: 프로그램이 맞는지 가릴 수 없어 사람이 볼 곳. 줄마다 무엇을 확인할지와 이유를 붙인다
+    ...(check_items.length
+      ? [{ id: "check", label: `직접 확인 ${check_items.length}`, title: "직접 확인", keys: check_keys, fixes: check_items, manual: true, edited: false, with_ai: false, unclear: unclear_issues.length > 0 }]
+      : []),
   ];
   return (
     <div className={styles.issue_list}>
@@ -370,6 +403,8 @@ function IssueNotes({
             <button
               type="button"
               className={styles.issue_text}
+              // 빨강은 고칠 것(원문과 다름·처음 번역과 다름)만, 사람이 확인할 것(AI가 못 읽은 곳·○○ 직접 확인)은 주황
+              data-tone={group.unclear || group.manual ? "amber" : undefined}
               aria-expanded={is_open}
               onClick={(event) => {
                 set_anchor(event.currentTarget.getBoundingClientRect());
@@ -383,6 +418,7 @@ function IssueNotes({
               <div
                 ref={detail_ref}
                 className={styles.issue_detail}
+                data-tone={group.unclear || group.manual ? "amber" : undefined}
                 role="dialog"
                 aria-label={group.title}
                 style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }}
@@ -401,8 +437,22 @@ function IssueNotes({
                   <dd>{target || "-"}</dd>
                   {group.fixes.length > 0 && (
                     <>
-                      <dt>고칠 곳</dt>
-                      <dd className={styles.issue_values}>{group.fixes.join(", ")}</dd>
+                      <dt>{group.manual ? "확인할 것" : "고칠 곳"}</dt>
+                      <dd className={styles.issue_values}>
+                        {group.fixes.some((fix) => fix.why) ? (
+                          // 줄마다 한 고침. 빨강(고칠 곳)은 이유(원문과 다름 / 처음 번역과 다름)를 붙이지 않는다: 어느 쪽이든 할 일은 원문과 같게 고치기라
+                          // 이유 이름이 늘수록 헷갈려서. 주황(직접 확인)은 확인하는 법이 이유마다 달라 이유를 붙인다
+                          <ul className={styles.issue_fix_list}>
+                            {group.fixes.map((fix) => (
+                              <li key={fix.text}>
+                                {fix.text} {group.manual && fix.why && <small className={styles.issue_why}>({fix.why})</small>}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          group.fixes.map((fix) => fix.text).join(", ")
+                        )}
+                      </dd>
                     </>
                   )}
                 </dl>
@@ -410,16 +460,35 @@ function IssueNotes({
                   <p>
                     <b>{from_saved ? "번역본을 열 때의 낱말이 바뀌었습니다." : "AI가 처음 번역한 낱말이 바뀌었습니다."}</b> 실수로 바뀌었다면 [{base_name}으로]를, 일부러 고쳤다면 [이 변경 맞음]을 누르세요.
                   </p>
-                ) : group.unclear ? (
-                  <p>
-                    <b>AI가 원문의 이 부분을 읽지 못해 [원문 확인 필요]로 남겼습니다.</b> 원본 파일을 보고 맞는 값을 적어 넣으세요{group.fixes.length ? " (채울 값은 '고칠 곳')" : ""}. 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.
-                  </p>
-                ) : group.manual && group.id.startsWith("name_check:") ? (
-                  <p><b>원문은 시험명(예: Detection of Salmonella)인데 번역은 ‘검출되었다·a été détectée·was detected’처럼 결과를 단정합니다.</b> 시험명이면 시험명으로 옮기세요(살모넬라 검출 시험·Détection de Salmonella). 원문이 실제로 결과를 말한다면 [이 경고 무시]를 누르세요.</p>
-                ) : group.manual && group.id.startsWith("neg_check:") ? (
-                  <p><b>검출·불검출이 원문과 같은지 직접 확인하세요.</b> 원문의 부정어(No·not 등)가 앞 구절에만 해당하는지 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다. 맞다면 [이 경고 무시]를 누르세요.</p>
                 ) : group.manual ? (
-                  <p><b>시험마다 원문과 같은 판정(음성·양성 등)이 붙었는지 직접 확인하세요.</b> 한 칸에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없습니다. 맞다면 [이 경고 무시]를 누르세요.</p>
+                  // 직접 확인: 들어 있는 이유마다 확인하는 법
+                  <>
+                    {group.fixes.some((fix) => fix.why === "AI가 못 읽음") && (
+                      <p>
+                        <b>AI가 원문의 이 부분을 읽지 못해 [원문 확인 필요]로 남겼습니다.</b> 원본 파일을 보고 맞는 값을 적어 넣으세요.
+                      </p>
+                    )}
+                    {group.fixes.some((fix) => fix.why === "시험명") && (
+                      <p>
+                        <b>원문은 시험명(예: Detection of Salmonella)인데 번역은 ‘검출되었다·a été détectée·was detected’처럼 결과를 단정합니다.</b> 시험명이면 시험명으로 옮기세요(살모넬라 검출 시험·Détection de Salmonella).
+                      </p>
+                    )}
+                    {group.fixes.some((fix) => fix.why === "부정 범위") && (
+                      <p>
+                        <b>검출·불검출이 원문과 같은지 확인하세요.</b> 원문의 부정어(No·not 등)가 앞 구절에만 해당하는지 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다.
+                      </p>
+                    )}
+                    {group.fixes.some((fix) => fix.why === "판정 짝") && (
+                      <p>
+                        <b>시험마다 원문과 같은 판정(음성·양성 등)이 붙었는지 확인하세요.</b> 한 칸에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없습니다.
+                      </p>
+                    )}
+                    <p>확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.</p>
+                  </>
+                ) : group.with_ai && group.fixes.some((fix) => fix.why === base_why) ? (
+                  <p>
+                    <b>원문과 같게 고치세요.</b> 이 중 몇 곳은 {from_saved ? "번역본을 열 때의" : "AI가 처음 번역한"} 낱말이 바뀐 곳입니다. 실수라면 [{base_name}으로]를 누르세요. 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.
+                  </p>
                 ) : (
                   <p><b>원문과 같게 고치세요.</b> 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.</p>
                 )}
@@ -472,7 +541,9 @@ function jump_to(key: string) {
   window.setTimeout(() => element.removeAttribute("data-flash"), 1800);
 }
 
-type FixItem = { text: string; line: string; at: string | null; /** 같은 칸에서 함께 적은 바뀐 낱말 수 */ extra?: number; /** 처음(저장된) 번역에서 바뀐 낱말 고침이 들어 있음 */ words?: boolean };
+type FixItem = { text: string; line: string; at: string | null; /** 원본 대조 값 조각을 합치며 줄어든·늘어난 수 */ extra?: number; /** 원본 대조 밖에서 더한 고칠 곳 수 (바뀐 낱말 등) */ words?: number };
+/** 칸 하나의 고칠 곳 중 원본 파일 대조 밖의 것 */
+type CellRow = { at: string; line: string; diff: string[]; words: string[] };
 
 const short_text = (value: string, size = 24) => {
   const text = value.replace(/\s+/g, " ").trim();
@@ -505,6 +576,11 @@ function SourceCheckLine({
   unconfirmed_pages,
   strict_columns,
   other_issues = 0,
+  cell_rows = [],
+  empty_cells = [],
+  check_cells = [],
+  cleared_cells = [],
+  unjudged_langs = [],
 }: {
   source_text: string | null;
   blocks: DocBlock[];
@@ -513,8 +589,18 @@ function SourceCheckLine({
   missing_pages?: number[];
   unconfirmed_pages?: number[];
   strict_columns?: boolean;
-  /** 같은 줄의 다른 빨강·주황 표시 수 (처음 번역과 다름 등) */
+  /** 같은 줄의 다른 빨강·주황 표시 수 (번역 안 된 칸 등) */
   other_issues?: number;
+  /** 칸 [자세히]의 고칠 곳 중 원본 파일 대조 밖의 것: 바뀐 낱말(words), 원본 대조에 안 걸린 칸 단위 값(diff) — 위 '고칠 곳'에 함께 적고 센다 */
+  cell_rows?: CellRow[];
+  /** 번역이 빈 칸 (위 '직접 확인'에 함께 세고 [자세히]에 칸마다) */
+  empty_cells?: { at: string; line: string }[];
+  /** 칸별 직접 확인 (원본 글자를 읽지 못한 원본에서 위 '직접 확인 [자세히]'에 칸마다 보인다) */
+  check_cells?: { at: string; line: string; count: number; what: string[] }[];
+  /** [원문 확인 필요]만 지우고 값을 채우지 않은 칸 (위 '직접 확인 — AI가 못 읽음'에 함께) */
+  cleared_cells?: { at: string; line: string }[];
+  /** 판정 낱말을 자동 대조하지 못하는 원본·번역 언어 이름 (있으면 '직접 확인 — 판정' 한 줄) */
+  unjudged_langs?: string[];
 }) {
   const [open, set_open] = useState(false);
   const check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
@@ -523,7 +609,8 @@ function SourceCheckLine({
   const split = useMemo(() => split_unread(check, blocks), [check, blocks]);
   // 같은 칸에 처음 번역(또는 저장된 번역)에서 바뀐 낱말(예: prokduit → produit)도 있으면, 칸의 '원문과 다름 [자세히]'처럼
   // 그 칸의 고칠 곳 줄에 함께 적고 위 수에도 센다 (칸에는 2곳인데 위에는 1이라 헷갈리지 않게)
-  // 한 글자 오타를 값 조각 여럿으로 잡았으면 칸과 같이 낱말 고침 하나로 합친다 (fold_fixes). 한 칸 = 한 줄, 수는 그 줄의 고침 수
+  // 칸 [자세히]의 '원문과 다름'과 같은 고칠 곳 (split_fixes의 diff: 한 글자 오타는 낱말 고침 하나로). 한 칸 = 한 줄, 수는 그 줄의 고침 수.
+  // 그 밖의 바뀐 낱말은 '처음 번역과 다른 곳'으로 따로 센다
   const fix_items: FixItem[] = useMemo(() => {
     const done = new Set<string>();
     return split.fixes.flatMap((item) => {
@@ -532,15 +619,21 @@ function SourceCheckLine({
       if (done.has(at)) return [];
       done.add(at);
       const edited = (checks.get(at) ?? []).filter((issue) => issue.kind === "edited");
-      const words = new Set(edited.flatMap((issue) => issue.fixes ?? []));
       const values = split.fixes.filter((fix) => fix.at === at).map((fix) => fix.text);
-      const folded = join_adjacent_fixes(fold_fixes(values, edited), item.line);
-      return [{ ...item, text: folded.join(", "), extra: folded.length - values.length, words: folded.some((fix) => words.has(fix)) }];
+      const folded = join_adjacent_fixes(edited.length ? split_fixes(values, edited).diff : unique_fixes(values), item.line);
+      const words = cell_rows.find((row) => row.at === at)?.words ?? [];
+      return [{ ...item, text: [...folded, ...words].join(", "), extra: folded.length - values.length, words: words.length }];
     });
-  }, [split, checks]);
-  const word_count = fix_items.reduce((sum, item) => sum + (item.extra ?? 0), 0);
-  // 낱말 고침이 더해졌으면 '값'이 아니므로 이름을 '원문과 다른 곳'으로
-  const words_added = fix_items.some((item) => item.words);
+  }, [split, checks, cell_rows]);
+  // 원본 대조에 걸린 줄이 없는 칸의 고칠 곳(바뀐 낱말 등)도 한 칸 한 줄로 더한다
+  const all_items: FixItem[] = [
+    ...fix_items,
+    ...cell_rows
+      .filter((row) => !fix_items.some((item) => item.at === row.at) && row.diff.length + row.words.length > 0)
+      .map((row) => ({ text: [...row.diff, ...row.words].join(", "), line: row.line, at: row.at, extra: 0, words: row.diff.length + row.words.length })),
+  ];
+  const word_count = all_items.reduce((sum, item) => sum + (item.extra ?? 0), 0);
+  const added = all_items.reduce((sum, item) => sum + (item.words ?? 0), 0);
   const go = (at: string | null) =>
     at ? (
       <button type="button" className={styles.jump_link} onClick={() => jump_to(at)}>
@@ -581,23 +674,67 @@ function SourceCheckLine({
     );
   // 원본 일부 쪽의 결과표가 그림이라 글자로 읽지 못했으면: 그 쪽은 자동 대조에서 빠진다. 짧게 쓰고 자세한 뜻은 마우스를 올리면 보인다
   // ([AI 번역]은 이런 원본이면 자동으로 원본 파일을 AI에게 보낸다 — 별도 '원본 PDF로 다시 번역' 버튼은 겹쳐서 뺐다)
-  const partial = missing_pages?.length ? (
-    <span
-      className={styles.check_warn}
-      title={`원본 ${missing_pages.join(", ")}쪽은 결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`}
-    >
-      {missing_pages.join(", ")}쪽 직접 확인
-    </span>
-  ) : null;
+  // (주황은 '직접 확인' 하나로 합쳐, 이 쪽들도 '직접 확인' 수에 세고 [자세히]에 이유와 함께 보인다)
+  const pages = missing_pages ?? [];
+  const pages_note = `결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`;
+  const partial = null;
   // 원본 글자를 읽지 못한 원본(사진·스캔 PDF, 보안 설정 PDF)은 자동 비교를 하지 않는다.
   // 고칠 곳이 없는데 문구가 늘 떠 있어 오류처럼 보인다는 요청으로 줄에는 표시하지 않고, ⓘ 설명에만 남긴다 (TranslationPane)
-  if (!check.available) return null;
-  const red = split.count + word_count + check.ai_source.length;
+  // 판정 낱말을 대조하지 못하는 언어: 검출·불검출이 바뀌어도 잡지 못하므로 '모두 일치' 대신 직접 확인 한 줄
+  const lang_note = unjudged_langs.length ? 1 : 0;
+  const lang_full = `${unjudged_langs.join("·")}는 검출·불검출·적합·음성 같은 판정 낱말을 프로그램이 읽지 못해, 판정이 원문과 바뀌어도 자동으로 잡지 못합니다. 결과 칸마다 원본과 같은 판정인지 직접 확인해 주세요.`;
+  const lang_section =
+    lang_note > 0 ? (
+      <span className={styles.source_amber} title={lang_full}>
+        <b>직접 확인 — 판정 (자동 대조가 안 되는 언어)</b>
+        {rows([{ where: unjudged_langs.join("·"), what: "검출·불검출·적합 등 결과가 원본과 같은지 확인", full: lang_full, at: null }], "줄")}
+      </span>
+    ) : null;
+  if (!check.available) {
+    // 원본 글자를 읽지 못한 원본(그림·스캔 PDF): 원본 파일과는 비교하지 못하므로 칸 [자세히]의 고칠 곳·직접 확인을 모아
+    // 글자 원본과 같은 모양('고칠 곳 N [자세히]' → 칸마다 한 줄 + [바로 가기])으로 보인다
+    const cell_red = cell_rows.reduce((sum, row) => sum + row.diff.length + row.words.length, 0);
+    const cell_amber = check_cells.reduce((sum, cell) => sum + cell.count, 0) + lang_note;
+    if (!cell_red && !cell_amber) return null;
+    const red_rows = cell_rows.filter((row) => row.diff.length + row.words.length > 0);
+    return (
+      <span className={styles.source_check}>
+        <button type="button" className={styles.issue_text} data-tone={cell_red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
+          {cell_red > 0 && <span className={styles.check_bad}>고칠 곳 {cell_red}</span>}
+          {cell_red > 0 && cell_amber > 0 && " · "}
+          {cell_amber > 0 && <span className={styles.check_warn}>직접 확인 {cell_amber}</span>}{" "}
+          <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
+        </button>
+        {open && (
+          <span className={styles.source_detail}>
+            {red_rows.length > 0 && (
+              <span>
+                <b>고칠 곳</b>
+                {rows(red_rows.map((row) => ({ where: place_of(blocks, row.at, row.line), what: [...row.diff, ...row.words].join(", "), full: row.line, at: row.at })))}
+              </span>
+            )}
+            {check_cells.length > 0 && (
+              <span className={styles.source_amber}>
+                <b>직접 확인</b>
+                {rows(check_cells.map((cell) => ({ where: place_of(blocks, cell.at, cell.line), what: cell.what.join(", "), full: cell.line, at: cell.at })), "칸")}
+              </span>
+            )}
+            {lang_section}
+          </span>
+        )}
+      </span>
+    );
+  }
+  // 원본 대조로 걸린 값(core)과, 그 밖의 고칠 곳(바뀐 낱말 등)을 모두 '고칠 곳'으로 센다
+  const core_red = split.count + word_count + check.ai_source.length;
+  const red = core_red + added;
   const unverified = check.pair_unverified.length;
   const lost = check.missing_lines.length;
   const manual = check.result_unverified.length;
   const unread = split.places.length;
-  const amber = unverified + lost + manual + unread;
+  const empty = empty_cells.length;
+  const cleared = cleared_cells.filter((cell) => !split.places.includes(cell.at));
+  const amber = unverified + lost + manual + unread + cleared.length + pages.length + empty + lang_note;
   // AI가 못 읽은 곳 한 줄 = 한 칸: [어디] [채울 값(원본 대조의 빠진 값), 없으면 원본을 보고 적기] [바로 가기]
   const unread_rows = rows(
     split.places.map((at) => {
@@ -627,31 +764,38 @@ function SourceCheckLine({
   return (
     <span className={styles.source_check}>
       <button type="button" className={styles.issue_text} data-tone={red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
+        {/* 한 줄에 묶여도 문구마다 제 색: 빨강은 '원문과 다른 곳'만, 나머지는 주황 */}
         {[
-          unread ? `AI가 못 읽은 곳 ${unread}` : "",
-          // 바뀐 낱말까지 적으면 '값'이 아니므로 '원문과 다른 곳'으로 (칸의 '원문과 다름'과 같은 말)
-          red ? `${words_added ? "원문과 다른 곳" : "원본 파일과 다른 값"} ${split.count + word_count + (split.count ? 0 : check.ai_source.length)}` : "",
-          manual ? `판정 직접 확인 ${manual}` : "",
-          unverified ? `시험명 확인 필요 ${unverified}` : "",
-          lost ? `번역에 없는 원본 줄 ${lost}` : "",
+          // 빨강은 '고칠 곳' 하나 (원문과 다른 값 + 처음 번역에서 바뀐 낱말). 칸 아래 '고칠 곳 N'과 같은 말
+          red ? { text: `고칠 곳 ${split.count + word_count + added + (split.count ? 0 : check.ai_source.length)}`, red: true } : null,
+          // 주황은 '직접 확인' 하나 (AI가 못 읽음·판정·빠진 줄·빈 칸·그림 쪽). 무엇을 볼지는 [자세히]에 이유별로
+          amber ? { text: `직접 확인 ${amber}`, red: false } : null,
         ]
-          .filter(Boolean)
-          .join(" · ")}{" "}
+          .filter((part): part is { text: string; red: boolean } => part !== null)
+          .map((part, index) => (
+            <span key={part.text}>
+              {index > 0 && " · "}
+              <span className={part.red ? styles.check_bad : styles.check_warn}>{part.text}</span>
+            </span>
+          ))}{" "}
         <span className={styles.issue_more}>{open ? "닫기" : "자세히"}</span>
       </button>
+      {/* 원본 대조 값은 맞고 바뀐 낱말만 있을 때 붙이던 회색 '숫자·결과(검출·적합 등)는 원본과 일치'는 뺐다(2026-12-04 담당자 요청):
+          '고칠 곳 N'과 함께 보이면 줄이 둘이라 복잡하고, 무엇을 고칠지는 [자세히]에 나온다 */}
       {partial}
       {open && (
         <span className={styles.source_detail}>
-          {unread > 0 && (
+          {unread + cleared.length > 0 && (
             <span className={styles.source_amber} title="AI가 원본의 이 부분을 읽지 못해 [원문 확인 필요]로 남긴 곳입니다. 원본 파일을 보고 채울 값을 적어 넣으세요.">
-              <b>AI가 못 읽은 곳 (채울 값)</b>
+              <b>직접 확인 — AI가 못 읽음 (채울 값)</b>
               {unread_rows}
+              {cleared.length > 0 && rows(cleared.map((cell) => ({ where: place_of(blocks, cell.at, cell.line), what: "[원문 확인 필요]만 지움 — 원본을 보고 값 채우기", full: cell.line, at: cell.at })), "칸")}
             </span>
           )}
-          {fix_items.length > 0 && (
+          {all_items.length > 0 && (
             <span>
               <b>고칠 곳</b>
-              {fix_rows(fix_items)}
+              {fix_rows(all_items)}
             </span>
           )}
           {check.column_mismatch.length > 0 && (
@@ -674,20 +818,33 @@ function SourceCheckLine({
           )}
           {manual > 0 && (
             <span className={styles.source_amber} title="한 칸(문단)에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지, 또는 원문의 부정어(No·not 등)가 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다. 원본과 같은 판정(검출·불검출·음성·양성 등)이 붙었는지 직접 확인해 주세요.">
-              <b>판정 직접 확인</b>
+              <b>직접 확인 — 판정</b>
               {pair_rows(check.result_unverified)}
             </span>
           )}
           {lost > 0 && (
             <span className={styles.source_amber}>
-              <b>번역에 없는 원본 줄</b>
+              <b>직접 확인 — 번역에 없는 원본 줄</b>
               {rows(check.missing_lines.map((line) => ({ where: "", what: line, full: line, at: null })), "줄")}
             </span>
           )}
           {unverified > 0 && (
             <span className={styles.source_amber}>
-              <b>시험명 확인 필요</b>
+              <b>직접 확인 — 시험명</b>
               {pair_rows(check.pair_unverified)}
+            </span>
+          )}
+          {empty > 0 && (
+            <span className={styles.source_amber}>
+              <b>직접 확인 — 번역이 빈 칸</b>
+              {rows(empty_cells.map((cell) => ({ where: place_of(blocks, cell.at, cell.line), what: "번역을 적어 넣기", full: cell.line, at: cell.at })), "칸")}
+            </span>
+          )}
+          {lang_section}
+          {pages.length > 0 && (
+            <span className={styles.source_amber} title={pages_note}>
+              <b>직접 확인 — 그림이라 읽지 못한 쪽</b>
+              {rows([{ where: `${pages.join(", ")}쪽`, what: "원본과 눈으로 비교하기", full: pages_note, at: null }], "쪽")}
             </span>
           )}
         </span>
@@ -702,6 +859,7 @@ export function TranslationPane({
   missing_pages,
   unconfirmed_pages,
   strict_columns,
+  unjudged_langs,
   on_change,
   header,
   bar,
@@ -715,6 +873,8 @@ export function TranslationPane({
   unconfirmed_pages?: number[];
   /** 원문 칸 구조가 확실한 원본(CSV·엑셀·Word)인지 — 칸 수가 달라도 같은 칸끼리 비교 */
   strict_columns?: boolean;
+  /** 판정 낱말을 자동 대조하지 못하는 원본·번역 언어 이름 */
+  unjudged_langs?: string[];
   on_change: (blocks: DocBlock[]) => void;
   header: ReactNode;
   /** 머리줄 아래 작업 줄 (사용 국가 · 임시 저장 · 검수 완료 · 내보내기) */
@@ -724,6 +884,49 @@ export function TranslationPane({
   const zoom = useZoom();
   const [show_source, set_show_source] = useState(true);
   const checks = useMemo(() => verify_blocks(blocks), [blocks]);
+  // 위 대조 줄 수: 칸 수가 아니라 칸 [자세히]의 고칠 곳 수를 더한다
+  // '원문과 다른 곳 N' = 칸의 '원문과 다름' 고칠 곳 (AI가 못 읽은 칸은 'AI가 못 읽은 곳'으로 따로), '처음 번역과 다른 곳 N' = 칸의 '처음 번역과 다름' 고칠 곳
+  const cell_list = useMemo(() => {
+    const out: (CellRow & { has_value: boolean })[] = [];
+    const add = (key: string, source: string, target: string) => {
+      const issues = checks.get(key) ?? [];
+      const fixes = cell_fixes(issues, source, target);
+      // AI가 못 읽은 칸의 값은 'AI가 못 읽은 곳'(주황)으로 따로 센다
+      const unread = issues.some((issue) => issue.kind === "unclear");
+      const has_value = !unread && issues.some((issue) => issue.kind !== "empty" && issue.kind !== "unclear" && issue.kind !== "pair_check" && issue.kind !== "edited");
+      const diff = has_value ? (fixes.diff.length ? fixes.diff : ["원문과 다른 값 — 칸에서 확인"]) : [];
+      if (diff.length || fixes.words.length) out.push({ at: key, line: source, diff, words: fixes.words, has_value });
+    };
+    for (const block of blocks) {
+      if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => add(cell_key(block.id, r, c), cell.source, cell.target)));
+      else if (block.kind !== "signature") add(block.id, block.source, block.target);
+    }
+    return out;
+  }, [blocks, checks]);
+  // 칸별 '직접 확인' 수 (칸 아래 '직접 확인 N'과 같은 셈: AI가 못 읽음 + 시험명·부정 범위·판정 짝) + 번역이 빈 칸
+  const check_list = useMemo(() => {
+    const out: { at: string; line: string; count: number; empty: boolean; cleared: boolean; what: string[] }[] = [];
+    const add = (key: string, source: string) => {
+      const issues = checks.get(key) ?? [];
+      const count = issues.filter((issue) => issue.kind === "unclear" || issue.kind === "pair_check").length;
+      const empty = issues.some((issue) => issue.kind === "empty");
+      // 칸 [자세히] '직접 확인'의 이유와 같은 말
+      const what = [
+        ...issues.filter((issue) => issue.kind === "unclear").map(() => "AI가 못 읽음 — 원본을 보고 값 채우기"),
+        ...issues
+          .filter((issue) => issue.kind === "pair_check")
+          .map((issue) => (issue.key.startsWith("name_check:") ? "시험명" : issue.key.startsWith("neg_check:") ? "부정 범위" : "판정 짝")),
+        ...(empty ? ["번역을 적어 넣기"] : []),
+      ];
+      const cleared = issues.some((issue) => issue.key === "unclear_cleared");
+      if (count || empty) out.push({ at: key, line: source, count: count + (empty ? 1 : 0), empty, cleared, what });
+    };
+    for (const block of blocks) {
+      if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => add(cell_key(block.id, r, c), cell.source)));
+      else if (block.kind !== "signature") add(block.id, block.source);
+    }
+    return out;
+  }, [blocks, checks]);
   const summary = summarize_checks(checks);
 
   const set_text = (id: string, value: string) => on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, target: value } : block)));
@@ -750,6 +953,8 @@ export function TranslationPane({
   // 원본 파일과 비교해 다른 곳이 있는지 (있으면 칸 단위 '숫자가 바뀐 칸' 표시는 겹치므로 줄에 따로 세지 않는다)
   const source_check = useMemo(() => check_against_source(source_text, blocks, Boolean(missing_pages?.length), strict_columns), [source_text, blocks, missing_pages, strict_columns]);
   const source_red = source_check.available && split_unread(source_check, blocks).count + source_check.ai_source.length > 0;
+  // 위 '고칠 곳 N' = 칸 [자세히] '고칠 곳'의 합. 원본 파일 대조에 걸린 값이 있으면 칸 단위 값은 그쪽과 겹치므로 빼고, 바뀐 낱말은 늘 센다
+  const cell_rows: CellRow[] = cell_list.map((row) => ({ ...row, diff: source_red ? [] : row.diff }));
 
   // 색 뜻(원본 글자를 읽지 못했으면 자동 비교를 하지 않은 이유)은 '번역본' 제목 오른쪽 ⓘ에 마우스를 올리면 보인다
   const info = (
@@ -795,33 +1000,21 @@ export function TranslationPane({
       ) : (
         <>
           {/* 대조 줄: 보여 줄 표시가 있을 때만 (원본 글자를 읽지 못했고 칸 경고도 없으면 줄을 비워 두지 않는다) */}
-          {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.edited > 0 || summary.saved_edited > 0 || Boolean(source_text?.trim())) && (
+          {(summary.mismatch > 0 || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.edited > 0 || summary.saved_edited > 0 || Boolean(source_text?.trim()) || Boolean(unjudged_langs?.length)) && (
           <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 2 }}>
             <span className={styles.check_bar}>
               {/* 같은 실수를 두 번 세지 않게: 원본 파일과 비교한 결과에 다른 곳이 있으면 그 표시('원본 파일과 다른 값')만 보여 주고,
                   원본 파일 비교가 불가능하거나(사진 원본) 거기서 다른 곳이 없을 때만 칸 단위 표시를 보여 준다. 표 안의 빨간 칸 표시는 그대로 */}
-              {summary.mismatch && !source_red ? <span className={styles.check_bad} title="같은 칸의 원문과 번역문에서 숫자·단위·기호가 다른 칸 수입니다. 표에서 빨간 칸을 확인해 주세요.">숫자가 바뀐 칸 {summary.mismatch}</span> : null}
-              {summary.empty > 0 && <span className={styles.check_warn} title="번역문이 비어 있는 칸 수입니다.">번역 안 된 칸 {summary.empty}</span>}
-              {/* 원본 파일과 비교할 수 있으면 'AI가 못 읽은 곳'은 '원본 파일과 …' 줄에 채울 값과 함께 나오므로 여기서는 세지 않는다 */}
-              {summary.unclear > 0 && !source_check.available && <span className={styles.check_warn} title="AI가 원문을 읽기 어려워 [원문 확인 필요]로 표시한 곳 수입니다.">AI가 못 읽은 곳 {summary.unclear}</span>}
-              {summary.edited > 0 && (
-                <span className={styles.check_bad} title="AI가 처음 번역한 낱말을 고친 칸 수입니다. 칸의 '처음 번역과 다름 [자세히]'에서 바뀐 낱말을 보고 [처음 번역으로] 되돌리거나 [이 변경 맞음]을 누르세요.">
-                  처음 번역과 다른 칸 {summary.edited}
-                </span>
-              )}
-              {summary.saved_edited > 0 && (
-                <span className={styles.check_bad} title="예전에 저장한 번역본을 연 뒤 낱말을 고친 칸 수입니다. 칸의 '저장된 번역과 다름 [자세히]'에서 바뀐 낱말을 보고 [저장된 번역으로] 되돌리거나 [이 변경 맞음]을 누르세요.">
-                  저장된 번역과 다른 칸 {summary.saved_edited}
-                </span>
-              )}
-              {/* 원본 파일과 비교할 수 있으면 같은 내용이 '원본 파일과 …' 줄에 '판정 직접 확인'으로 나오므로 겹쳐 세지 않는다 */}
-              {summary.manual > 0 && !source_check.available && (
-                <span className={styles.check_warn} title="한 칸에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없는 칸 수입니다. 표시된 칸의 [자세히]를 눌러 확인해 주세요.">
-                  판정 직접 확인 {summary.manual}
-                </span>
-              )}
+              {/* 같은 실수가 상황마다 '숫자가 바뀐 칸'·'원본 파일과 다른 값'으로 이름이 달라 헷갈려서, 칸의 '원문과 다름'에 맞춰 '원문과 다른 곳'으로 통일 */}
+              {/* 빨강은 '고칠 곳' 하나 (원문과 다른 값 + 처음 번역에서 바뀐 낱말). 원본 파일과 대조할 수 있으면 그 줄(SourceCheckLine)이 고칠 곳 목록과 함께 보인다 */}
+              {/* 빨강 '고칠 곳'·주황 '직접 확인'은 원본 글자를 읽을 수 있든 없든 SourceCheckLine 한 줄로 ([자세히]에 칸마다 [바로 가기]) */}
               <SourceCheckLine source_text={source_text} blocks={blocks} checks={checks} missing_pages={missing_pages} unconfirmed_pages={unconfirmed_pages} strict_columns={strict_columns}
-                other_issues={(summary.mismatch && !source_red ? summary.mismatch : 0) + summary.empty + summary.edited + summary.saved_edited + (!source_check.available ? summary.unclear + summary.manual : 0)}
+                other_issues={0}
+                cell_rows={cell_rows}
+                empty_cells={check_list.filter((item) => item.empty)}
+                check_cells={check_list}
+                cleared_cells={check_list.filter((item) => item.cleared)}
+                unjudged_langs={unjudged_langs}
               />
             </span>
           </div>
@@ -841,7 +1034,7 @@ export function TranslationPane({
                             if (!cell) return <Cell key={c} />;
                             const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
                             return (
-                              <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? "" : undefined}>
+                              <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
                                 {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
                                 <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
                                 {issues.length > 0 && (
@@ -866,7 +1059,7 @@ export function TranslationPane({
               const issues = block.kind === "signature" ? [] : shown_issues(checks.get(block.id));
               const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
               return (
-                <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? "" : undefined}>
+                <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
                   {show_source && block.source && <div className={styles.source_hint}>{block.kind === "bullet" ? `• ${block.source}` : block.source}</div>}
                   {block.kind === "signature" ? (
                     <p className={styles.doc_signature}>{block.target}</p>

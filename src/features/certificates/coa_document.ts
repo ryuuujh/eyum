@@ -96,12 +96,12 @@ const comparator_re = /≤|≥|<=|>=|≦|≧|<|>|±|＜|＞/g;
 const comparator_words: { value: string; prefix: string[]; postfix: string[] }[] = [
   {
     value: "≤",
-    prefix: ["less than or equal to", "not more than", "no more than", "not exceeding", "not to exceed", "at most", "up to", "maximum", "max\.?", "inf[ée]rieure? ou [ée]gale? [àa]", "au plus", "au maximum", "kh[ôo]ng v[ưu][ợo]t qu[áa]", "kh[ôo]ng qu[áa]", "t[ốo]i [đd]a", "m[áa]ximo", "no m[áa]s de", "massimo", "non pi[ùu] di", "h[öo]chstens", "maximal", "maks\.?", "maksimum", "tidak lebih dari"],
+    prefix: ["less than or equal to", "not more than", "no more than", "not exceeding", "not to exceed", "at most", "up to", "maximum", "max\.?", "inf[ée]rieure? ou [ée]gale? [àa]", "au plus", "au maximum", "kh[ôo]ng v[ưu][ợo]t qu[áa]", "kh[ôo]ng qu[áa]", "t[ốo]i [đd]a", "m[áa]ximo", "no m[áa]s de", "massimo", "non pi[ùu] di", "h[öo]chstens", "maximal", "maks\.?", "maksimum", "tidak lebih dari", "최대"],
     postfix: ["or less", "or lower", "or below", "이하", "maximum", "max\.?"],
   },
   {
     value: "≥",
-    prefix: ["greater than or equal to", "more than or equal to", "not less than", "no less than", "at least", "minimum", "min\.?", "sup[ée]rieure? ou [ée]gale? [àa]", "au moins", "au minimum", "kh[ôo]ng [íi]t h[ơo]n", "kh[ôo]ng d[ưu][ớo]i", "t[ốo]i thi[ểe]u", "m[íi]nimo", "mindestens", "tidak kurang dari"],
+    prefix: ["greater than or equal to", "more than or equal to", "not less than", "no less than", "at least", "minimum", "min\.?", "sup[ée]rieure? ou [ée]gale? [àa]", "au moins", "au minimum", "kh[ôo]ng [íi]t h[ơo]n", "kh[ôo]ng d[ưu][ớo]i", "t[ốo]i thi[ểe]u", "m[íi]nimo", "mindestens", "tidak kurang dari", "최소"],
     postfix: ["or more", "or higher", "or above", "or greater", "이상", "minimum", "min\.?"],
   },
   { value: "<", prefix: ["less than", "lower than", "below", "under", "inf[ée]rieure? [àa]", "moins de", "en dessous de", "nh[ỏo] h[ơo]n", "d[ưu][ớo]i", "menos de", "menor (?:que|de)", "inferiore a", "minore di", "kleiner als", "unter", "kurang dari"], postfix: ["미만"] },
@@ -798,6 +798,43 @@ function set_aside_unsure(source: Token[], target: Token[], same_place?: (source
   return { source: source.filter((token) => !dropped.has(token)), target: target.filter((token) => !dropped.has(token)), unsure };
 }
 
+/**
+ * 비교 기호(≤·≥·<·>·±, 이하·이상·max·min·최대·최소 등)마다 그 기호가 걸린 숫자(바로 뒤 숫자, '0.2 이하'는 앞 숫자)를 짝지어 원문과 번역을 비교한다.
+ * 기호 목록과 숫자 목록이 같은데 짝이 다를 때만 돌려준다: ≥ 3 / ≤ 9 → ≤ 3 / ≥ 9 = ['≤ 3 → ≥ 3', '≥ 9 → ≤ 9'].
+ * (목록부터 다르면 기호·숫자 대조가 이미 잡는다)
+ */
+function comparator_bind_fixes(source: string, target: string) {
+  const bound = (text: string) => {
+    const tokens = ordered_tokens(text, true);
+    const out: string[] = [];
+    tokens.forEach((token, k) => {
+      if (token.kind !== "comparator") return;
+      // 낱말 비교 표현 '0.2 이하'는 숫자 앞 자리에 놓여 있어, 어느 쪽이든 다음 숫자가 그 기호의 숫자다 (사이에 다른 기호가 오면 짝 없음)
+      const next = tokens.slice(k + 1).find((item) => item.kind === "number" || item.kind === "comparator");
+      if (next?.kind === "number") out.push(`${token.value} ${next.value}`);
+    });
+    return out;
+  };
+  const s = bound(source);
+  const t = bound(target);
+  const bag = (list: string[], part: 0 | 1 | null) => list.map((item) => (part === null ? item : item.split(" ")[part])).sort().join("|");
+  if (bag(s, null) === bag(t, null) || bag(s, 0) !== bag(t, 0) || bag(s, 1) !== bag(t, 1)) return [];
+  const left = [...s];
+  const extra: string[] = [];
+  for (const item of t) {
+    const at = left.indexOf(item);
+    if (at >= 0) left.splice(at, 1);
+    else extra.push(item);
+  }
+  // 번역의 짝마다 같은 숫자의 원문 짝으로 고친다 (≤ 3 → ≥ 3)
+  return extra.map((item) => {
+    const number = item.split(" ")[1];
+    const at = left.findIndex((was) => was.split(" ")[1] === number);
+    const fix = at >= 0 ? left.splice(at, 1)[0] : left.shift() ?? "";
+    return `${item} → ${fix}`;
+  });
+}
+
 /** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT·판정이 같은지 */
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {
   if (!source.trim()) return [];
@@ -838,6 +875,11 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
     const judged = (text: string) => ordered_tokens(text, true).filter((token) => token.kind === "result").map((token) => token.value).join(",");
     if (pair.state === "mismatch") issues.push({ kind: "result", message: `시험별 판정이 원문과 다름 — ${pair.fixes.join(", ")}`, key: `pair:${pair.fixes.join(",")}`, fixes: pair.fixes });
     else if (pair.state === "check") issues.push({ kind: "pair_check", message: "시험별 판정 직접 확인", key: `pair_check:${judged(source)}|${judged(target)}` });
+  }
+  // 비교 기호가 붙은 숫자가 바뀜 (≥ 3 / ≤ 9 → ≤ 3 / ≥ 9, 최소 3 → 최대 3): 기호·숫자 목록은 같아도 범위가 뒤집힘 (PR #22 9차 리뷰)
+  if (!issues.some((issue) => issue.kind === "comparator" || issue.kind === "number")) {
+    const bound = comparator_bind_fixes(source, target);
+    if (bound.length) issues.push({ kind: "comparator", message: `원문과 다름 — ${bound.join(", ")}`, key: `comparator_bind:${bound.join(",")}`, fixes: bound });
   }
   // 괄호 짝 ([2026-06-09] → [2026-06-09: 닫는 ']'가 빠짐)
   const brackets = bracket_fixes(source, target);
@@ -1651,6 +1693,13 @@ function source_fixes(missing: SourceItem[], extra: SourceItem[], blocks: DocBlo
   extra.forEach((item) => add(item, "target"));
   const show = (text: string) => text.replace(/\t/g, " | ").replace(/\s+/g, " ").trim();
   const order = [...target_places, ...[...groups.keys()].filter((key) => !target_places.includes(key))];
+  // 비교 기호 짝 고침(≤ 3 → ≥ 3)은 그 자리를 다시 비교할 때(recheck_place) 또 나오므로 한 번만 센다
+  const bound = new Set<string>();
+  const bind = (text: string, line: string, at: string) => {
+    if (bound.has(`${at}|${text}`)) return;
+    bound.add(`${at}|${text}`);
+    fixes.push({ text, line, at });
+  };
   for (const place of order) {
     const group = groups.get(place);
     const real = !place.startsWith("?");
@@ -1674,8 +1723,12 @@ function source_fixes(missing: SourceItem[], extra: SourceItem[], blocks: DocBlo
         row.cells.forEach((cell, c) => {
           const cell_source = upload_cells && upload_cells.length === row.cells.length ? upload_cells[c] : cell.source;
           for (const text of [...bracket_fixes(cell_source, cell.target), ...name_fixes(cell_source, cell.target), ...repeat_fixes(cell_source, cell.target)]) fixes.push({ text, line: show(target), at: cell_key(id, Number(r), c) });
+          for (const text of comparator_bind_fixes(cell_source, cell.target)) bind(text, show(target), cell_key(id, Number(r), c));
         });
-      } else for (const text of [...bracket_fixes(source, target), ...name_fixes(source, target), ...repeat_fixes(source, target)]) fixes.push({ text, line: show(target), at: id });
+      } else {
+        for (const text of [...bracket_fixes(source, target), ...name_fixes(source, target), ...repeat_fixes(source, target)]) fixes.push({ text, line: show(target), at: id });
+        for (const text of comparator_bind_fixes(source, target)) bind(text, show(target), id);
+      }
     }
     if (!group) {
       add_pair();
@@ -1684,7 +1737,7 @@ function source_fixes(missing: SourceItem[], extra: SourceItem[], blocks: DocBlo
     const kinds = new Set<string>([...group.missing, ...group.extra].map((item) => item.kind));
     const line = group.extra[0]?.line ?? group.missing[0]?.line ?? "";
     const found = real ? recheck_place(blocks, place, source, target, uploaded !== undefined, kinds) : [];
-    for (const fix of found) fixes.push({ text: fix.text, line, at: fix.at });
+    for (const fix of found) if (!bound.has(`${fix.at}|${fix.text}`)) fixes.push({ text: fix.text, line, at: fix.at });
     // 판정 개수는 같고 순서만 다르면 시험별 짝으로 판단한다 (서로 바뀜 → 고칠 곳, 짝 불명 → 직접 확인, 시험별로 같음 → 경고 없음)
     const by_pair = !found.some((fix) => fix.kind === "result") && pair.state !== "none";
     if (by_pair) add_pair();
@@ -1920,6 +1973,40 @@ const unspaced_char = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{S
 const edit_unit_re = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]|[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]+/gu;
 const join_units = (units: string[]) => units.reduce((out, unit, index) => (index && !(unspaced_char.test(unit) && unspaced_char.test(units[index - 1])) ? `${out} ${unit}` : out + unit), "");
 
+/** [원문 확인 필요] 표시를 비교할 때 쓰는 한 덩어리 (낱말 단위 비교에서 표시 전체가 한 낱말이 되게) */
+const mark_unit = "\u2047";
+
+/** 기준 글의 표시(mark_unit) 자리를 지우기만 하고 다른 것을 넣지 않았는지 (낱말 단위 LCS) */
+function cleared_marks(base: string, target: string) {
+  if (!base.includes(mark_unit)) return false;
+  const a = base.match(edit_unit_re) ?? [];
+  const b = target.match(edit_unit_re) ?? [];
+  const n = a.length;
+  const m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let i = 0;
+  let j = 0;
+  let was: string[] = [];
+  let now: string[] = [];
+  let cleared = false;
+  const flush = () => {
+    if (was.includes(mark_unit) && !now.length) cleared = true;
+    was = [];
+    now = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      flush();
+      i++;
+      j++;
+    } else if (j < m && (i >= n || dp[i][j + 1] >= dp[i + 1][j])) now.push(b[j++]);
+    else was.push(a[i++]);
+  }
+  flush();
+  return cleared;
+}
+
 export function edited_fixes(ai_target: string, target: string) {
   const a = ai_target.match(edit_unit_re) ?? [];
   const b = target.match(edit_unit_re) ?? [];
@@ -1934,7 +2021,9 @@ export function edited_fixes(ai_target: string, target: string) {
   let was: string[] = [];
   let now: string[] = [];
   const flush = () => {
-    if (was.length || now.length) out.push(`${now.length ? join_units(now) : "(빠짐)"} → ${was.length ? join_units(was) : "(지우기)"}`);
+    // 바뀐 낱말 수가 같으면 낱말마다 따로 ('… :f [202f5-06-09] → : [2025-06-09]'보다 ':f → :', '[202f5-06-09] → [2025-06-09]'가 알아보기 쉽다)
+    if (was.length > 1 && was.length === now.length && !was.some((unit) => unspaced_char.test(unit))) was.forEach((unit, index) => out.push(`${now[index]} → ${unit}`));
+    else if (was.length || now.length) out.push(`${now.length ? join_units(now) : "(빠짐)"} → ${was.length ? join_units(was) : "(지우기)"}`);
     was = [];
     now = [];
   };
@@ -1959,16 +2048,20 @@ function verify_unit(source: string, target: string, ignored: string[] | undefin
   const base = ai_target ?? saved_target;
   if (base === undefined || !target.trim()) return issues;
   // AI가 [원문 확인 필요]로 남긴 자리를 원본을 보고 채운 것은 해야 할 일을 한 것이므로 '처음 번역과 다름'으로 세지 않는다
-  // (채운 값은 원본 파일 대조에서 그대로 확인한다). 같은 칸의 다른 낱말 고침은 그대로 경고
-  const unclear_units: string[] = unclear_mark.match(edit_unit_re) ?? [];
-  // 표시를 채운 자리와 붙어 바뀐 다른 낱말은 표시 낱말만 빼고 남긴다 (예: 'Sodum 471mg → Sodium')
-  const fixes = edited_fixes(base, target).flatMap((fix) => {
+  // (채운 값은 원본 파일 대조에서 그대로 확인한다). 같은 칸의 다른 낱말 고침은 그대로 경고.
+  // 표시는 한 덩어리(mark_unit)로 바꿔 비교한다: 낱말 '확인'·'필요'를 표시의 일부로 오해해 일반 문장의 '확인 → 취소'를 놓치지 않게 (PR #22 9차 리뷰)
+  const marked = (text: string) => text.replaceAll(unclear_mark, ` ${mark_unit} `);
+  // 표시를 채운 자리와 붙어 바뀐 다른 낱말은 표시만 빼고 남긴다 (예: 'Sodum 471mg → Sodium')
+  const fixes = edited_fixes(marked(base), marked(target)).flatMap((fix) => {
     const cut = fix.lastIndexOf(" → ");
     const was_units: string[] = fix.slice(cut + 3).match(edit_unit_re) ?? [];
-    if (!was_units.some((unit) => unclear_units.includes(unit))) return [fix];
-    const rest = was_units.filter((unit) => !unclear_units.includes(unit));
-    return rest.length ? [`${fix.slice(0, cut)} → ${join_units(rest)}`] : [];
+    if (!was_units.includes(mark_unit)) return [fix.replaceAll(mark_unit, unclear_mark)];
+    const rest = was_units.filter((unit) => unit !== mark_unit);
+    return rest.length ? [`${fix.slice(0, cut).replaceAll(mark_unit, unclear_mark)} → ${join_units(rest)}`] : [];
   });
+  // 표시만 지우고 그 자리에 아무것도 채우지 않았으면, 아직 원본을 보고 채울 곳이다 (AI가 못 읽음 그대로: 직접 확인)
+  if (cleared_marks(marked(base), marked(target)) && !issues.some((issue) => issue.kind === "unclear") && !(ignored ?? []).includes("unclear_cleared"))
+    issues.push({ kind: "unclear", message: "원문 확인 필요 표시를 지우고 값을 채우지 않았습니다", key: "unclear_cleared" });
   const key = `edited:${target.trim()}`;
   const from = ai_target !== undefined ? "ai" : "saved";
   if (fixes.length && !(ignored ?? []).includes(key)) {
@@ -1994,7 +2087,9 @@ export function join_adjacent_fixes(fixes: string[], source: string, target = ""
   for (const fix of fixes) {
     const a = out.length ? sides(out[out.length - 1]) : null;
     const b = sides(fix);
-    if (a && b && a.was !== "(지우기)" && b.was !== "(지우기)" && !/[()]/.test(a.was + b.was)) {
+    // 숫자 뒤에 단위가 붙은 경우만 묶는다 (471 + mg). ':'·'[2025-06-09]'처럼 다른 낱말끼리는 따로 둬야 어디를 고칠지 보인다
+    const number_unit = (x: string, y: string) => /\d$/.test(x) && !/\d/.test(y) && y.length <= 10;
+    if (a && b && a.was !== "(지우기)" && b.was !== "(지우기)" && !/[()]/.test(a.was + b.was) && number_unit(a.was, b.was)) {
       const was = adjacent(source, a.was, b.was);
       const now = a.now === "(빠짐)" && b.now === "(빠짐)" ? "(빠짐)" : a.now !== "(빠짐)" && b.now !== "(빠짐)" && target ? adjacent(target, a.now, b.now) : null;
       if (was && now) {
@@ -2008,38 +2103,69 @@ export function join_adjacent_fixes(fixes: string[], source: string, target = ""
 }
 
 /**
- * 한 칸의 고칠 곳: 원본과 다른 값 고침 + 처음(저장된) 번역에서 바뀐 낱말 고침.
- * 한 글자 오타('[2026-06-09]' → '[20d26-06-09]')를 값 대조는 '20d → (지우기)', '26-06-09 → 2026-06-09'처럼 조각내 잡으므로,
- * 기준 글이 원문과 값이 맞고(되돌리면 원문과 같아짐) 값 고침의 조각이 모두 낱말 고침 안에 들어 있으면 낱말 고침만 보인다
- * ('[20d26-06-09] → [2026-06-09]' 한 곳). 아니면 둘을 합치되 같은 고침은 한 번만
+ * 한 칸의 고칠 곳을 두 가지로 나눈다: diff = 원문과 다른 값('원문과 다름'), words = 그 밖에 처음(저장된) 번역에서 바뀐 낱말('처음 번역과 다름').
+ * 고침을 하나 더 해도 앞 표시의 이름이 바뀌지 않게 둘을 합치지 않고, 같은 고침은 한쪽에만 센다.
+ * - 한 글자 오타('[2026-06-09]' → '[20d26-06-09]')를 값 대조는 '20d → (지우기)', '26-06-09 → 2026-06-09'처럼 조각내 잡으므로,
+ *   기준 글이 원문과 값이 맞으면(되돌리면 원문과 같아짐) 조각을 담은 낱말 고침('[20d26-06-09] → [2026-06-09]')을 diff로 보인다.
+ * - 기준 글이 원문과 값부터 다르면(AI가 처음부터 틀림) 같은 자리의 낱말 고침은 틀린 기준으로 되돌리라는 뜻이 되므로 빼고 값 고침만 남긴다.
  */
-export function fold_fixes(value_fixes: string[], edited: VerifyIssue[]): string[] {
+export function split_fixes(value_fixes: string[], edited: VerifyIssue[]): { diff: string[]; words: string[] } {
   // 끝의 설명 괄호만 뗀다 ('→ (지우기)'·'→ (빠짐)'은 고침 자체라 남김)
   const clean = (fix: string) => fix.replace(/(?<!→)\s+\((?!지우기\)|빠짐\))[^()]*\)$/, "");
-  const key = (fix: string) => clean(fix).replace(/[^\p{L}\p{N}→]/gu, "").toLowerCase();
+  // 기호(≤·≥·<·> 등)도 남긴다: '≤ → ≥'와 '≥ → ≤'는 다른 고침
+  const key = (fix: string) => clean(fix).replace(/[^\p{L}\p{N}\p{S}]/gu, "").toLowerCase();
   const sides = (fix: string) => {
     const text = clean(fix);
     const cut = text.lastIndexOf(" → ");
     return cut < 0 ? null : { now: text.slice(0, cut), was: text.slice(cut + 3) };
   };
-  const words = edited.flatMap((issue) => issue.fixes ?? []);
   const unique = (list: string[]) => list.filter((fix, index) => list.findIndex((other) => key(other) === key(fix)) === index);
-  const word_sides = words.map(sides).filter((side): side is { now: string; was: string } => side !== null);
-  const covered = (fix: string) => {
-    const side = sides(fix);
-    if (!side) return false;
-    if (side.now === "(빠짐)") return word_sides.some((word) => word.was.includes(side.was));
-    return word_sides.some((word) => word.now.includes(side.now));
+  const words = unique(edited.flatMap((issue) => issue.fixes ?? []));
+  // 값 조각이 낱말 고침 안에 들었는지: 글자·숫자만 보고 같은 순서로 들어 있으면 든 것으로 본다
+  // (값 대조는 '202f5-06-09'를 '202f'·'05-06-09'처럼 겹쳐 자르기도 해 글자 그대로는 안 들어 있을 수 있다)
+  const chars = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  const inside = (part: string, whole: string) => {
+    const a = chars(part);
+    const b = chars(whole);
+    if (!a) return whole.includes(part);
+    let at = 0;
+    for (const ch of b) if (ch === a[at]) at += 1;
+    return at === a.length;
   };
-  const base_ok = edited.every((issue) => issue.base_ok);
-  if (words.length && base_ok && value_fixes.length && value_fixes.every(covered)) return unique(words);
-  // 기준 글이 원문과 값부터 다르면(AI가 처음부터 틀림) 같은 자리의 낱말 고침은 틀린 기준으로 되돌리라는 뜻이 되므로 값 고침만 남긴다
-  const value_sides = value_fixes.map(sides).filter((side): side is { now: string; was: string } => side !== null && side.now !== "(빠짐)");
-  const kept = base_ok ? words : words.filter((word) => {
-    const side = sides(word);
-    return !side || !value_sides.some((value) => side.now.includes(value.now));
-  });
-  return unique([...value_fixes, ...kept]);
+  const covers = (word: string, value: string) => {
+    const w = sides(word);
+    const v = sides(value);
+    if (!w || !v) return key(word) === key(value);
+    if (v.now === "(빠짐)") return w.was !== "(지우기)" && inside(v.was, w.was);
+    return w.now !== "(빠짐)" && inside(v.now, w.now);
+  };
+  const values = unique(value_fixes);
+  if (!values.length) return { diff: [], words };
+  // 낱말 고침이 값 고침의 일부이면(≤ → ≥ 가 '≤ 3 → ≥ 3'의 일부) 숫자까지 보이는 값 고침만 남긴다
+  const symbols = (text: string) => text.replace(/[^\p{L}\p{N}\p{S}]/gu, "").toLowerCase();
+  const part_of = (word: string, value: string) => {
+    const w = sides(word);
+    const v = sides(value);
+    return Boolean(w && v && symbols(w.now) && symbols(w.was) && symbols(w.now) !== symbols(v.now) && symbols(v.now).includes(symbols(w.now)) && symbols(v.was).includes(symbols(w.was)));
+  };
+  const inner = words.filter((word) => values.some((value) => part_of(word, value)));
+  if (inner.length) return split_fixes(value_fixes, edited.map((issue) => ({ ...issue, fixes: (issue.fixes ?? []).filter((fix) => !inner.some((word) => key(word) === key(fix))) })).filter((issue) => issue.fixes.length));
+  const base_ok = edited.length > 0 && edited.every((issue) => issue.base_ok);
+  if (base_ok) {
+    const covering = words.filter((word) => values.some((value) => covers(word, value)));
+    const left = values.filter((value) => !covering.some((word) => covers(word, value)));
+    // 기준 글이 원문과 값이 맞으면, 값이 달라진 까닭은 이 칸에서 바뀐 낱말뿐이다. 글자로 짝지을 수 없는 값 고침
+    // ('CONFO4RME'를 판정으로 못 알아봐 생긴 '(빠짐) → 적합')은 남은 낱말 고침이 원인이므로 그 낱말 고침으로 대신 보인다 (같은 오타를 두 번 세지 않게)
+    if (left.length && words.length) return { diff: words, words: [] };
+    return { diff: unique([...left, ...covering]), words: words.filter((word) => !covering.includes(word)) };
+  }
+  return { diff: values, words: words.filter((word) => !values.some((value) => covers(word, value))) };
+}
+
+/** 한 칸의 고칠 곳 전체 (원문과 다름 + 처음 번역과 다름) */
+export function fold_fixes(value_fixes: string[], edited: VerifyIssue[]): string[] {
+  const { diff, words } = split_fixes(value_fixes, edited);
+  return [...diff, ...words];
 }
 
 export function verify_blocks(blocks: DocBlock[]) {

@@ -7,12 +7,12 @@
 // AI 결과는 검수 전 초안이다. 검수 완료는 회사 담당자의 번역 확인이며 규제 적합성·공식 승인이 아니다.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount } from "../login_management/account_session";
-import { align_tables_to_source, blocks_from_text, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_saved_baseline, verify_blocks, with_ai_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
+import { align_tables_to_source, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_saved_baseline, verify_blocks, with_ai_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { download_docx, export_data, open_print } from "./coa_export";
 import { ai_readable_mimes, original_accept } from "./coa_files";
-import { detect_language, language_label, source_languages, suggested_country, target_languages } from "./coa_languages";
+import { detect_language, language_label, source_languages, suggested_country, target_languages, unjudged_languages } from "./coa_languages";
 import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
 import { LanguageSelect } from "./coa_target_select";
@@ -378,11 +378,6 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     }
   }
 
-  function start_manual_translation() {
-    if (!original?.source_text) return;
-    set_work((current) => ({ ...current, blocks: blocks_from_text(original.source_text ?? ""), ai_model: null }));
-    set_dirty(true);
-  }
 
   async function update_source(text: string, method: CoaOriginal["read_method"], note: string) {
     if (!original) return;
@@ -795,6 +790,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               missing_pages={original.missing_pages}
               unconfirmed_pages={unconfirmed_pages}
               strict_columns={strict_columns_of(original)}
+              unjudged_langs={unjudged_languages([original.source_lang, target_lang])}
               on_change={(blocks) => {
                 set_work((current) => ({ ...current, blocks }));
                 set_dirty(true);
@@ -822,12 +818,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                       <strong>아직 번역본이 없습니다.</strong>
                       <span>상단의 &lsquo;AI 번역&rsquo;을 눌러 번역을 시작해 주세요.</span>
                     </div>
-                    {/* AI를 쓸 수 없을 때만 직접 번역하는 길을 남긴다 */}
-                    {!ai?.enabled && (
-                      <div className={styles.top_actions} style={{ marginTop: ".75rem" }}>
-                        <button type="button" className={styles.button} onClick={start_manual_translation}>직접 번역 시작</button>
-                      </div>
-                    )}
+                    {/* 번역본은 AI 번역으로만 만든다 (AI 처음 번역 기록이 없는 번역본이 보관함에 들어가지 않게 — 담당자 요청으로 [직접 번역 시작] 삭제) */}
                     {!ai?.enabled && ai && <p className={styles.hint}>{ai.reason}</p>}
                   </>
                 ) : (
