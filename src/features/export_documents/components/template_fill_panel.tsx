@@ -102,7 +102,7 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
   }, [tpl, sig, off_sig, want]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function download() {
-    if (!scan || pending) return;
+    if (!scan || pending || scan.formula_issues.length) return;
     try {
       const out = await fill_template(tpl.buf.slice(0), scan.placements);
       const base = safe_name(tpl.file.replace(/\.xlsx$/i, ""));
@@ -122,6 +122,8 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
   const items = scan.placements.filter((p) => p.key === "item");
   const count = scan.placements.filter((p) => p.on).length;
   const view = views[Math.min(sheet, views.length - 1)];
+  // 양식 수식이 엑셀에서 CI와 다른 값을 내거나 계산할 수 없으면 내려받지 않는다 (#25 리뷰: 화면 2개·$20, 엑셀 10개·$100)
+  const formula_bad = scan.formula_issues.length > 0;
 
   return (
     <div>
@@ -134,10 +136,19 @@ export function TemplatePreview({ d, origin, tpl, blocked, onClose, onBack, onMe
         <div className={s.spacer} />
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onBack} title="올린 양식은 그대로 두고 혜윰 CI/PL 양식 미리보기로 돌아갑니다">기본 양식으로 보기</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_pick_open(true)}>채울 칸 고르기</button>
-        <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count || pending}
-          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : pending ? "양식을 다시 채우는 중입니다." : undefined} onClick={() => void download()}>{pending ? "다시 채우는 중…" : "이 양식으로 내려받기"}</button>
+        <button type="button" className={`${s.btn} ${s.btn_primary} ${s.btn_small}`} disabled={blocked || !count || pending || formula_bad}
+          title={blocked ? "저장 불가 사유를 해결한 후 내려받을 수 있습니다." : pending ? "양식을 다시 채우는 중입니다." : formula_bad ? "양식 수식 결과가 CI와 다르거나 확인할 수 없습니다 (아래 안내)." : undefined} onClick={() => void download()}>{pending ? "다시 채우는 중…" : "이 양식으로 내려받기"}</button>
         <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={onClose}>양식 닫기</button>
       </div>
+      {formula_bad && (
+        <div className={s.alert_fail} style={{ marginTop: 8, fontWeight: 400 }} role="alert">
+          <b>양식 수식 확인 필요 {scan.formula_issues.length}건 — 내려받기 불가</b> (엑셀에서 열면 아래 칸이 CI와 다른 값이 됨)
+          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{scan.formula_issues.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        </div>
+      )}
+      {scan.formula_kept.length > 0 && (
+        <div className={s.muted} style={{ marginTop: 6 }}>양식 수식 칸이라 값을 넣지 않고 그대로 둔 항목: {scan.formula_kept.join(", ")} — 내려받은 파일에서 값 확인</div>
+      )}
       {!scan.placements.length && <div className={s.alert_fail} style={{ marginTop: 8 }}>채울 칸을 찾지 못했습니다. Invoice No., Consignee, Description 등 항목명이 있는 양식인지 확인하세요.</div>}
       {scan.tables.map((t) => (t.items > t.capacity || t.notes.length > 0) && (
         <div key={t.sheet} className={s.alert_fail} style={{ marginTop: 8, fontWeight: 400 }}>

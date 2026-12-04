@@ -151,7 +151,10 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
   const port = port_of(doc);
   if (!port) gaps.c1.push("적재항 코드 확인 (CI/PL Port of Loading)");
   const buyer = doc.buyer.company.trim();
-  if (!buyer) gaps.c1.push("구매자 상호 (CI/PL 바이어 회사명)");
+  // 수출국을 바꾼 뒤 CI/PL에서 바이어를 확인하지 않았으면 이전 나라 회사명이라 복사값으로 주지 않는다 (#25 리뷰)
+  const buyer_unconfirmed = !!doc.buyer_from;
+  if (buyer_unconfirmed) gaps.c1.push("구매자 상호 (CI/PL 바이어 확인 필요 · 수출국 변경)");
+  else if (!buyer) gaps.c1.push("구매자 상호 (CI/PL 바이어 회사명)");
   const reg = doc.shipper.reg.trim();
   const reg_ok = !!reg && !PLACEHOLDER.test(reg);
   if (!reg_ok) gaps.c1.push("수출화주 식별번호 (CI/PL 수출자 Registration No)");
@@ -202,7 +205,8 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
       { label: "산업단지코드", req: true, cell: code("999", "기타", "고정값") },
     ] },
     { title: "구매자", fields: [
-      { label: "상호", req: true, cell: buyer ? copy(buyer, "CI/PL 바이어 회사명") : fix("CI/PL에 바이어 회사명 입력 필요") },
+      { label: "상호", req: true, cell: buyer_unconfirmed ? fix("수출국 변경 후 CI/PL에서 바이어 확인 필요")
+        : buyer ? copy(buyer, "CI/PL 바이어 회사명") : fix("CI/PL에 바이어 회사명 입력 필요") },
       { label: "구매업체부호", req: true, cell: unipass("돋보기로 조회 · 없으면 해외거래처부호 신청"), help: "업무지원 > 해외거래처부호 > 조회/신청 · 국가·상호·주소 기재된 CI 필요" },
     ] },
     { title: "기본신고사항", fields: [

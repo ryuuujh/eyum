@@ -15,6 +15,7 @@ import type { Buyer, CountryCode, SourceProduct } from "./types";
 export type PiItem = {
   name: string; qty: number; unit: string; price: number | null; price_text: string;
   currency: string | null; currency_note: string; price_basis: "unit" | "box" | null; amount: number | null;
+  amount_text?: string;   // PI 금액 칸 원문 (숫자 표기가 모호해 amount를 못 읽었을 때 무상으로 넘기지 않으려고 남김)
   currency_conflict?: boolean;   // 통화 표시가 서로 다름 (머리글 USD + 칸 ¥120 등) → 담당자가 통화를 골라도 단가를 넣지 않음
   free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님. 줄 금액이 양수면 단가 보류)
 };
@@ -345,7 +346,7 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
       const cur = resolve_currency([detect_currency(price_text), detect_currency(amount_text), ...head_currencies, doc_currency]);
       x.items.push({
         name: d, qty: q, unit: unit.toUpperCase(), price: pr >= 0 && price_text ? parse_num(price_text, style) : 0, price_text,
-        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null,
+        currency: cur.code, currency_note: cur.note, currency_conflict: cur.conflict, price_basis, amount: am >= 0 && amount_text ? parse_num(amount_text, style) : null, amount_text,
         free: is_free_price(price_text, style),
       });
     }
@@ -405,6 +406,10 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   // 단, 줄 금액이 양수면 무상이 아닐 수 있으므로 단가를 넣지 않고 확인 (#25 리뷰: 단가 ¥0·금액 240이 무상 처리돼 CI 합계 0)
   if (item.free && item.amount != null && item.amount > 0) {
     return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 ${item.amount.toLocaleString("en-US")}, 단가 보류 — PI 원본 확인`);
+  }
+  // 금액 칸에 0이 아닌 숫자가 있는데 표기가 모호해 읽지 못했으면(예: "1,200" — 1.2인지 1200인지) 무상으로 보지 않는다 (#25 리뷰)
+  if (item.free && item.amount == null && /[1-9]/.test(item.amount_text ?? "")) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 "${item.amount_text}"을 읽지 못함, 단가 보류 — PI 원본 확인`);
   }
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
   if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);

@@ -93,6 +93,129 @@ const empty = (c: Cell) => text_of(c.master ?? c).trim() === "";
 /** 수식이 들어 있는 칸 (=C10*D10, =SUM(...) 등) */
 const is_formula = (c: Cell) => { const v = (c.master ?? c).value as { formula?: unknown; sharedFormula?: unknown } | null; return !!v && typeof v === "object" && (v.formula != null || v.sharedFormula != null); };
 
+// ---------- 양식 수식 확인 (#25 리뷰: 수량이 다른 시트를 참조하면 화면은 2개·$20인데 엑셀에서는 10개·$100) ----------
+// 양식에 있던 수식은 지우지 않는다. 대신 엑셀이 열 때 계산할 값을 여기서 직접 계산해 CI 값과 같은지 본다.
+// 사칙연산 · 같은 시트 칸 · SUM · PRODUCT · ROUND만 계산한다. 다른 시트·외부 파일·그 밖의 함수는 "확인할 수 없음"
+const col_num = (s: string) => s.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+const formula_of = (c: Cell): string | null => {
+  const v = c.value as { formula?: string; sharedFormula?: string } | null;
+  if (!v || typeof v !== "object") return null;
+  if (typeof v.formula === "string") return v.formula;
+  const f = (c as unknown as { formula?: unknown }).formula;   // 공유 수식은 exceljs가 칸 위치에 맞게 옮긴 식을 준다
+  return typeof f === "string" ? f : null;
+};
+type Planned = Map<string, string | number>;   // 이 시트에 넣을 값 (칸 주소 → 값)
+// 계산 값: 숫자 · 글자 · 참거짓 · 빈 칸(undefined). 범위(A1:B3)는 배열. null = 계산할 수 없음
+type EV = number | string | boolean | undefined;
+
+function cell_value(ws: Worksheet, addr: string, planned: Planned, depth: number): EV | null {
+  if (planned.has(addr)) return planned.get(addr);
+  const cell = ws.getCell(addr), m = cell.master ?? cell;
+  if (is_formula(m)) { const f = formula_of(m); return f && depth < 30 ? eval_expr(ws, f, planned, depth + 1) : null; }
+  const v = m.value as unknown;
+  if (v == null || v === "") return undefined;
+  if (typeof v === "number" || typeof v === "boolean") return v;
+  if (v instanceof Date) return null;
+  return text_of(m);
+}
+
+/** 수식이 엑셀에서 낼 값. 계산할 수 없으면 null (사칙연산 · 비교 · 같은 시트 칸 · SUM · PRODUCT · ROUND · IF · IFERROR) */
+function eval_expr(ws: Worksheet, formula: string, planned: Planned, depth = 0): EV | null {
+  if (/[!\[\]]/.test(formula)) return null;   // 다른 시트·외부 파일
+  const src = formula.replace(/^=/, "");
+  const re = /\s*("(?:[^"]|"")*"|\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z][A-Za-z0-9.]*(?=\s*\()|<>|<=|>=|[-+*/(),=<>&])\s*/y;
+  const toks: string[] = [];
+  for (let i = 0; i < src.length;) { re.lastIndex = i; const m = re.exec(src); if (!m) return null; toks.push(m[1]); i = re.lastIndex; }
+  let p = 0, bad = false;
+  type V = EV | EV[];
+  const fail = (): EV => { bad = true; return 0; };
+  const num = (v: V | null): number => {
+    if (v === undefined) return 0;
+    if (typeof v === "number") return v;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (typeof v === "string") { const s = v.trim().replace(/,/g, ""); return s && /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : (fail() as number); }
+    return fail() as number;
+  };
+  const scalar = (v: V | null): EV => (v === null || Array.isArray(v) ? fail() : v);
+  const ref = (t: string): V | null => {
+    const parts = t.toUpperCase().replace(/\$/g, "").split(":").map((x) => x.match(/^([A-Z]+)(\d+)$/)!);
+    if (parts.length === 1) return cell_value(ws, `${parts[0][1]}${parts[0][2]}`, planned, depth);
+    const [c1, r1, c2, r2] = [col_num(parts[0][1]), Number(parts[0][2]), col_num(parts[1][1]), Number(parts[1][2])];
+    if ((Math.abs(r2 - r1) + 1) * (Math.abs(c2 - c1) + 1) > 2000) return null;
+    const out: EV[] = [];
+    for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
+      const x = cell_value(ws, ws.getCell(r, c).address, planned, depth); if (x === null) return null; out.push(x);
+    }
+    return out;
+  };
+  // SUM·PRODUCT는 범위 안의 글자·빈 칸을 건너뛴다 (엑셀과 같음)
+  const numbers = (vs: (V | null)[]) => vs.flatMap((v) => (v === null ? [fail() as number] : Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [num(v)]));
+  const same = (a: EV, b: EV) => {
+    const blank = (x: EV) => x === undefined || x === "";
+    if (blank(a) || blank(b)) return blank(a) && blank(b) || (blank(a) ? num(b) === 0 && typeof b === "number" : num(a) === 0 && typeof a === "number");
+    if (typeof a === "string" && typeof b === "string") return a.toLowerCase() === b.toLowerCase();
+    return num(a) === num(b);
+  };
+  function primary(): V | null {
+    const t = toks[p++];
+    if (t == null) return fail();
+    if (t === "(") { const v = compare(); if (toks[p++] !== ")") fail(); return v; }
+    if (t === "-") return -num(primary());
+    if (t === "+") return num(primary());
+    if (t.startsWith('"')) return t.slice(1, -1).replace(/""/g, '"');
+    if (/^\d/.test(t)) return Number(t);
+    if (/^\$?[A-Za-z]{1,3}\$?\d/.test(t) && toks[p] !== "(") return ref(t);
+    const fn = t.toUpperCase();
+    if (toks[p] === "(") {
+      p++;
+      const args: (V | null)[] = [];
+      if (toks[p] !== ")") { do { args.push(compare()); } while (toks[p] === "," && ++p); }
+      if (toks[p++] !== ")") return fail();
+      if (fn === "SUM") return numbers(args).reduce((a, x) => a + x, 0);
+      if (fn === "PRODUCT") return numbers(args).reduce((a, x) => a * x, 1);
+      if (fn === "ROUND" && args.length === 2) { const f = 10 ** num(args[1]); return Math.round((num(args[0]) + Number.EPSILON) * f) / f; }
+      if (fn === "IF" && args.length >= 2) { const c = scalar(args[0]); const yes = typeof c === "boolean" ? c : num(c) !== 0; return yes ? args[1] ?? null : args.length > 2 ? args[2] ?? null : false; }
+      if (fn === "IFERROR" && args.length === 2) return args[0];
+    }
+    return fail();
+  }
+  function term(): V | null {
+    let v = primary();
+    while (toks[p] === "*" || toks[p] === "/") { const op = toks[p++], r = num(primary()); v = op === "*" ? num(v) * r : num(v) / r; }
+    return v;
+  }
+  function sum(): V | null {
+    let v = term();
+    while (toks[p] === "+" || toks[p] === "-") { const op = toks[p++], r = num(term()); v = op === "+" ? num(v) + r : num(v) - r; }
+    return v;
+  }
+  function concat(): V | null {
+    let v = sum();
+    while (toks[p] === "&") { p++; const r = scalar(sum()); v = `${scalar(v) ?? ""}${r ?? ""}`; }
+    return v;
+  }
+  function compare(): V | null {
+    const v = concat();
+    const op = toks[p];
+    if (!["=", "<>", "<", ">", "<=", ">="].includes(op)) return v;
+    p++;
+    const a = scalar(v), b = scalar(concat());
+    if (op === "=") return same(a, b);
+    if (op === "<>") return !same(a, b);
+    const x = num(a), y = num(b);
+    return op === "<" ? x < y : op === ">" ? x > y : op === "<=" ? x <= y : x >= y;
+  }
+  const v = compare();
+  if (bad || p !== toks.length || v === null || Array.isArray(v)) return null;
+  if (typeof v === "number" && !Number.isFinite(v)) return null;
+  return v;
+}
+/** 수식이 엑셀에서 낼 숫자 (빈 결과·글자·계산 불가면 null) */
+function eval_formula(ws: Worksheet, formula: string, planned: Planned): number | null {
+  const v = eval_expr(ws, formula, planned);
+  return typeof v === "number" ? Number(v.toFixed(10)) : null;
+}
+
 /** 병합 칸이면 병합 범위 [위, 왼, 아래, 오른] (1부터) */
 function span(ws: Worksheet, c: Cell): [number, number, number, number] {
   const m = c.master ?? c;
@@ -110,7 +233,11 @@ export type Placement = {
   formula?: boolean;   // 양식 칸에 수식이 있음 → 수식은 두고 계산 결과만 이 값으로 (엑셀에서 열면 다시 계산)
 };
 export type ItemTable = { sheet: string; header_row: number; columns: string[]; capacity: number; items: number; kind: "CI" | "PL" | "CI+PL"; notes: string[] };
-export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[] };
+/**
+ * formula_issues: 양식 수식이 엑셀에서 CI와 다른 값을 내거나 계산할 수 없는 칸 → 내려받기를 막는다
+ * formula_kept: 값 칸이 양식 수식이라 넣지 않고 그대로 둔 항목 (예: 송장번호가 다른 시트 참조)
+ */
+export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[]; formula_issues: string[]; formula_kept: string[] };
 
 type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw";
 const COLS: [ColKey, RegExp][] = [
@@ -182,6 +309,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
   const found = new Set<FieldKey>();
   const empty_values = new Set<string>();
   const ci_cur = currency_info(d.currency).code;
+  const formula_issues: string[] = [];
+  const formula_kept = new Set<string>();
   let seq = 0;
 
   wb.eachSheet((ws) => {
@@ -205,6 +334,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       if (m.model) { width = Math.max(width, m.model.right); height = Math.max(height, m.model.bottom); }
     }
     const per_sheet = new Set<FieldKey>();
+    const total_cells: string[] = [];   // 양식 수식으로 남긴 "Total Amount" 값 칸 (품목을 넣은 뒤 결과를 확인)
     // 품목 표 머리글 아래 빈 줄 수 (합계 줄이나 내용 있는 줄을 만나면 멈춤)
     let capacity = 0, total_row = 0;
     if (table) {
@@ -244,14 +374,21 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
         if (!value) { empty_values.add(f.name); return; }
         const [top, left, bottom, right] = span(ws, c);
         // 후보: 오른쪽 칸(양식 안), 아래 칸(양식 안). 여러 칸에 걸친 제목형 라벨(예: Consignee 블록)은 아래를 먼저 본다
-        const free = (r: number, col: number): Cell | null => {
+        const at_cell = (r: number, col: number): Cell | null => {
           if (col > width || r > height) return null;
-          const cell = ws.getCell(r, col), m = cell.master ?? cell;
-          return empty(m) && !used.has(m.address) ? m : null;
+          const cell = ws.getCell(r, col);
+          return cell.master ?? cell;
         };
-        const right_t = free(top, right + 1), below_t = free(bottom + 1, left);
-        const order: [Cell | null, Placement["mode"]][] = right > left ? [[below_t, "below"], [right_t, "right"]] : [[right_t, "right"], [below_t, "below"]];
-        const hit = order.find(([cell]) => cell);
+        const order: [number, number, Placement["mode"]][] = right > left ? [[bottom + 1, left, "below"], [top, right + 1, "right"]] : [[top, right + 1, "right"], [bottom + 1, left, "below"]];
+        let hit: [Cell, Placement["mode"]] | null = null;
+        for (const [r, col, mode] of order) {
+          const m = at_cell(r, col);
+          if (!m) continue;
+          // 값 칸이 양식 수식이면(송장번호 = 다른 시트 참조 등) 덮어쓰지 않고 그대로 둔다 (#25 리뷰: 송장번호 수식이 덮임)
+          if (is_formula(m)) { formula_kept.add(f.name); if (f.key === "total_amount") total_cells.push(m.address); return; }
+          if (empty(m) && !used.has(m.address)) { hit = [m, mode]; break; }
+        }
+        if (!hit && is_formula(c)) { formula_kept.add(f.name); return; }   // 라벨 칸 자체가 수식이면 뒤에 붙이지 않음
         const target: Cell = hit?.[0] ?? c;
         const mode: Placement["mode"] = hit ? hit[1] : "inline";
         used.add(target.address);
@@ -271,14 +408,16 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     const complete = n <= capacity;
     if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
+    // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
+    const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
     const put = (r: number, k: ColKey, val: string | number, name: string) => {
       const cc = cols[k];
       if (!cc || val === "" || val == null) return;
       const cell = ws.getCell(r, cc);
       const target = cell.master ?? cell;
-      const formula = is_formula(target);
-      if (!empty(target) && !formula) return;
-      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true, ...(formula ? { formula: true } : {}) });
+      if (is_formula(target)) { if (k !== "no") expects.push({ addr: target.address, k, want: val, name }); return; }
+      if (!empty(target)) return;
+      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
     };
     for (let i = 0; i < Math.min(n, capacity); i++) {
       const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
@@ -310,10 +449,26 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
         put(total_row, "gw", tot((i) => d.pl[i]?.gw ?? 0), "합계 G.W");
       }
     }
+
+    // 넣을 값을 반영한 상태에서 양식 수식을 계산해 CI 값과 비교한다. 같으면 수식은 두고 결과만 그 값으로(미리보기·재계산 안 하는 뷰어용)
+    const planned: Planned = new Map(placements.filter((x) => x.sheet === ws.name && !x.formula && x.mode !== "inline").map((x) => [x.target, x.value]));
+    const dp = currency_info(ci_cur).dp;
+    const tol = (k: ColKey) => (k === "amount" ? 0.5 / 10 ** dp : k === "price" ? 0.00005 : k === "nw" || k === "gw" ? 0.005 : 1e-9);
+    const check = (addr: string, k: ColKey, want: string | number, name: string) => {
+      const f = formula_of(ws.getCell(addr)) ?? "?";
+      if (typeof want !== "number") { formula_issues.push(`${ws.name}!${addr} ${name}: 양식 수식(=${f})이 있어 넣을 수 없음 — 양식에서 확인`); return; }
+      const got = eval_formula(ws, f, planned);
+      if (got == null) { formula_issues.push(`${ws.name}!${addr} ${name}: 양식 수식(=${f}) 결과를 확인할 수 없음 (다른 시트 참조·지원하지 않는 함수) — CI ${want}`); return; }
+      if (Math.abs(got - want) > tol(k)) { formula_issues.push(`${ws.name}!${addr} ${name}: 양식 수식(=${f}) 결과 ${Number(got.toFixed(4))} ≠ CI ${want}`); return; }
+      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${addr} 수식 유지`, target: addr, value: got, mode: "below", on: true, formula: true });
+    };
+    expects.forEach((e) => check(e.addr, e.k, e.want, e.name));
+    if (kind !== "PL" && money_ok) total_cells.forEach((addr) => check(addr, "amount", round_money(d.ci.reduce((a, x) => a + x.amt, 0), ci_cur), "총 금액"));
   });
 
   const missing = FIELDS.filter((f) => !found.has(f.key) && f.key !== "inv_no_date" && f.key !== "currency" && !skip_field(doc_kind, f.key)).map((f) => f.name);
-  return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.filter((w) => w.state !== "hidden" && w.state !== "veryHidden").map((w) => w.name) };
+  return { placements, tables, missing, empty_values: [...empty_values], sheets: wb.worksheets.filter((w) => w.state !== "hidden" && w.state !== "veryHidden").map((w) => w.name),
+    formula_issues, formula_kept: [...formula_kept] };
 }
 
 /** 원본 양식을 새로 읽어 고른 칸만 채운 통합문서 (내려받기 · 미리보기가 같이 쓴다). 원본을 매번 다시 읽어 두 번 채워지지 않게 */
