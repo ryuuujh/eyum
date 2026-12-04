@@ -493,3 +493,13 @@
     - 일본어 엑셀의 읽는 법(후리가나, rPh)이 셀 글에 붙음(大腸菌群ダイチョウキングン) → 뺌(`cell_string`).
     - 읽기 규칙이 바뀌어 `coa_storage.ts` `read_rules_version` 3 → 4(예전에 등록한 원본은 열 때 한 번 새 규칙으로 다시 읽음, AI 사용 안 함).
   - 개발 서버 화면이 'ChunkLoadError'로 500이 나 서버를 다시 켬(코드 오류 아님, 빌드 캐시 문제).
+
+## 2026-12-04 / CoA PR #22 3차 리뷰 반영 (부정어가 앞 구절에만 해당하는 문장)
+- **요청**: PM 반려. 'No growth was observed on the control plate, and Salmonella was detected in the sample.'에서 No는 대조 배지에만 해당하는데, '검출'로 옮기면 '불검출'로 고치라고 하고 '불검출'로 옮기면 모두 일치로 나옴. 두 절을 가리기 어려우면 '직접 확인'도 괜찮다고 함. 관련 경우까지 고쳐 달라고 함.
+- **원인**: `negated()`가 '없음' 낱말(No)을 찾을 때, 뒤에 and·or가 있으면 목록(No Salmonella, Listeria or E. coli)으로 보고 쉼표를 넘어 뒤 절의 detected까지 부정으로 읽었음. 앞 구절에 동사(was observed)가 따로 있어 절이 끝났는지는 보지 않았음. 'No … was detected'꼴 정규식도 짧은 문장에서는 쉼표를 넘어 같은 잘못을 함.
+- **변경** (`coa_document.ts`):
+  - `negation_reaches` 추가: 부정어 뒤~판정 낱말 앞을 쉼표·and·or로 나눠, 앞 조각에 동사가 있으면 부정이 닿지 않음(검출). 앞 조각이 시험명뿐이면 목록(불검출). 앞 조각에 자리 구절(on the …)이 있고 and로 이어지면 가릴 수 없음(unsure). not·pas 뒤 and·or 다음에 새 주어+동사가 오면 닿지 않음, 새 주어만 있으면 unsure.
+  - `negated()`가 참·거짓·unsure를 돌려줌. 'No … detected/found' 정규식 결과도 같은 기준으로 다시 봄(닿지 않으면 뒤 detected를 '검출'로 다시 읽고, found는 검출로 남김).
+  - 판정 토큰에 `unsure` 표시. `set_aside_unsure`: unsure 판정과 맞은편 검출·불검출 하나를 값 대조에서 빼고, 칸에는 '부정 범위 직접 확인'(pair_check, key `neg_check:`), 원본 대조에는 '판정 짝 직접 확인' 목록에 그 자리를 더함.
+  - `coa_panes.tsx`: 칸 경고 이름 '부정 범위 직접 확인'과 자세히 설명, 원본 대조 줄 직접 확인 설명에 부정어 경우 추가.
+  - `feature_spec.md`에 '부정어 범위' 행 추가.

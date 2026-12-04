@@ -406,3 +406,14 @@
     - 기존 시험 파일(서식 엑셀·1904 날짜 엑셀·앱이 내보낸 Word 2개) 읽은 결과 그대로(5.0%·0012·1,234.50·2026-12-02, 표는 탭으로 나뉨).
   - 개발 서버를 다시 켠 뒤 /certificates 200.
   - 미검증: 실제 Word·Excel 프로그램이 만든 중첩 표·후리가나 파일(XML을 손으로 만들어 시험), 실제 OpenAI 번역 결과, 화면에서 결과 칸을 비운 번역본의 [바로 가기] 동작, 읽기 규칙 버전 4로 올린 뒤 예전 원본을 열 때 다시 읽기(같은 코드 경로를 쓰지만 화면에서 보지 않음).
+
+## 2026-12-04 / CoA PR #22 3차 리뷰 반영 (부정어가 앞 구절에만 해당하는 문장)
+- 새 시험 `pr22c_test.ts` 35건 통과(칸 대조와 원본 대조 둘 다 확인, 가짜 번역만 사용, API 호출 없음):
+  - PM 문장: '검출'로 옮김 → 경고 없음. '불검출'·'검출되지 않았다'로 옮김 → '불검출 → 검출' 경고. 고치기 전에는 반대로 나옴.
+  - 같은 꼴: 쉼표 없는 and, 40자 안 짧은 문장, but … was found, 프랑스어 원문(Aucune croissance n'a été observée …, et Salmonella a été détectée), 한국어 → 영어, 영어 → 프랑스어, 'was not tested and Listeria was detected'.
+  - 가릴 수 없는 문장(No growth on the control plate and Salmonella was detected, Salmonella not tested and Listeria detected): 빨간 경고 없이 '직접 확인'.
+  - 예전처럼 부정이 닿는 문장 그대로 불검출: No Salmonella, Listeria or E. coli could be detected / No Salmonella or Listeria was detected / 옥스퍼드 쉼표 목록 / not found or detected / No Salmonella spp. detected in 25 g / could not be detected / n'a pas été détectée. 'No deviation from the method, Salmonella detected'는 그대로 검출.
+  - 표: '대조 배지 | No growth', '살모넬라 | Detected' → 일치.
+- 이전 시험 묶음 결과 그대로(시간 측정 줄 제외 차이 없음). 무작위 성적서 시험: 기존 씨앗과 새 씨앗(fuzz2 6161, fuzz 8080, 40장씩) 모두 바른 920장 오탐 0, 틀린 9천~1만 6천여 건 놓침 0.
+- tsc·eslint 통과. 개발 서버 /certificates 200.
+- 미검증: 화면에서 '부정 범위 직접 확인' 표시를 직접 눌러 본 확인, 실제 OpenAI 번역 결과. 영어·프랑스어 밖 원본 언어(독일어·스페인어 등)의 두 절 문장은 동사 목록이 적어 직접 확인으로 빠지지 않을 수 있음.

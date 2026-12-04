@@ -351,7 +351,8 @@ function IssueNotes({
       : []),
     ...(with_unclear ? [] : unclear_issues).map((issue) => ({ id: issue.key, label: "AI가 못 읽은 곳", title: issue_help.unclear.title, keys: [issue.key], fixes: [] as string[], manual: false, edited: false, with_ai: false, unclear: true })),
     // 한 칸에 여러 시험의 판정이 있는데 어느 판정이 어느 시험의 것인지 자동으로 정할 수 없을 때 (예: '살모넬라, 리스테리아: 각각 음성, 양성')
-    ...issues.filter((issue) => issue.kind === "pair_check").map((issue) => ({ id: issue.key, label: "판정 짝 직접 확인", title: issue_help.pair_check.title, keys: [issue.key], fixes: [] as string[], manual: true, edited: false, with_ai: false, unclear: false })),
+    // 또는 부정어(No·not)가 어느 판정까지 닿는지 가릴 수 없을 때 (예: 'No growth on the control plate and Salmonella was detected')
+    ...issues.filter((issue) => issue.kind === "pair_check").map((issue) => ({ id: issue.key, label: issue.key.startsWith("neg_check:") ? "부정 범위 직접 확인" : "판정 짝 직접 확인", title: issue.key.startsWith("neg_check:") ? "부정 범위 직접 확인" : issue_help.pair_check.title, keys: [issue.key], fixes: [] as string[], manual: true, edited: false, with_ai: false, unclear: false })),
     // AI가 처음 번역한 낱말을 담당자가 바꾼 칸 (riz → rizk 같은 실수를 바로 보이게)
     ...(merged ? [] : edited_issues).map((issue) => ({ id: issue.key, label: `${base_name}과 다름`, title: `${base_name}과 다름`, keys: [issue.key], fixes: issue.fixes ?? [], manual: false, edited: true, with_ai: true, unclear: false })),
   ];
@@ -408,6 +409,8 @@ function IssueNotes({
                   <p>
                     <b>AI가 원문의 이 부분을 읽지 못해 [원문 확인 필요]로 남겼습니다.</b> 원본 파일을 보고 맞는 값을 적어 넣으세요{group.fixes.length ? " (채울 값은 '고칠 곳')" : ""}. 확인해 보니 문제가 없다면 [이 경고 무시]를 누르세요.
                   </p>
+                ) : group.manual && group.id.startsWith("neg_check:") ? (
+                  <p><b>검출·불검출이 원문과 같은지 직접 확인하세요.</b> 원문의 부정어(No·not 등)가 앞 구절에만 해당하는지 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다. 맞다면 [이 경고 무시]를 누르세요.</p>
                 ) : group.manual ? (
                   <p><b>시험마다 원문과 같은 판정(음성·양성 등)이 붙었는지 직접 확인하세요.</b> 한 칸에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없습니다. 맞다면 [이 경고 무시]를 누르세요.</p>
                 ) : (
@@ -615,7 +618,7 @@ function SourceCheckLine({ source_text, blocks, missing_pages, unconfirmed_pages
             </span>
           )}
           {manual > 0 && (
-            <span className={styles.source_amber} title="한 칸(문단)에 여러 시험의 판정이 있는데, 어느 판정이 어느 시험의 것인지 자동으로 가릴 수 없습니다. 시험마다 원본과 같은 판정이 붙었는지 직접 확인해 주세요.">
+            <span className={styles.source_amber} title="한 칸(문단)에 여러 시험의 판정이 있어 어느 판정이 어느 시험의 것인지, 또는 원문의 부정어(No·not 등)가 뒤의 판정까지 해당하는지 자동으로 가릴 수 없습니다. 원본과 같은 판정(검출·불검출·음성·양성 등)이 붙었는지 직접 확인해 주세요.">
               <b>판정 짝 직접 확인</b>
               {pair_rows(check.result_unverified)}
             </span>
