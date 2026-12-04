@@ -204,7 +204,8 @@ const clause_join_re = /,|(?<!\p{L})(?:and|or|nor|et|ou|ni|và|hoặc|und|oder|d
 const and_join_re = /(?<!\p{L})(?:and|et|và|und|dan)(?!\p{L})/iu;
 // 다른 절의 동사인지 보는 낱말. -ed 낱말은 부정어·관사 바로 뒤에 있고 뒤에 이름이 오면 꾸밈말이다
 // (No confirmed Salmonella colonies were detected: confirmed는 꾸밈말 / No samples contained Salmonella, and …: contained는 동사)
-const finite_verb_re = new RegExp(String.raw`(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|shows|show|grew|grown|contains?|exceeds?|gave|gives?|meets?|met|yields?|indicates?|reveals?|remains?|became|appears?|occurs?|ont|est|sont|été|était|étaient|eu|avait|avaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|đã|được|telah)(?!\p{L})|(?<!\p{L})(?<!(?:^|(?<!\p{L})(?:no|none|any|the|a|an|or|and|nor|all|some|of|other|further|non|not)|[,(])\s*)[a-z]{3,}ed(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})(?!\s+(?!(?:on|in|at|from|with|by|for|to|under|during|after|before|within|and|or|but|nor|the|a|an|this|that|these|those|its|their|was|were|is|are|been|be|has|have|had|could|can|may|might|would|will|should|must|not)(?!\p{L}))\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és|ait|aient)(?!\p{L})`, "iu");
+// 사이에 -ly 부사나 붙임표 낱말이 있어도 꾸밈말이다 (No genetically modified material was detected, No heat-treated samples …)
+const finite_verb_re = new RegExp(String.raw`(?<!\p{L})(?:was|were|is|are|been|being|has|have|had|did|does|showed|shown|shows|show|grew|grown|contains?|exceeds?|gave|gives?|meets?|met|yields?|indicates?|reveals?|remains?|became|appears?|occurs?|ont|est|sont|été|était|étaient|eu|avait|avaient|wurde|wurden|ist|sind|fue|fueron|è|stata|stato|sono|đã|được|telah)(?!\p{L})|(?<!\p{L})(?<!(?:^|(?<!\p{L})(?:no|none|any|the|a|an|or|and|nor|all|some|of|other|further|non|not)|[,(])\s*(?:\p{L}+ly\s+|\p{L}+-)*)[a-z]{3,}ed(?!\p{L})|(?<!\p{L})[a-z]{3,}ed(?!\p{L})(?!\s+(?!(?:on|in|at|from|with|by|for|to|under|during|after|before|within|and|or|but|nor|the|a|an|this|that|these|those|its|their|was|were|is|are|been|be|has|have|had|could|can|may|might|would|will|should|must|not)(?!\p{L}))\p{L})|(?<!\p{L})\p{L}{3,}(?:ée|ées|és|ait|aient)(?!\p{L})`, "iu");
 // 대상이 아니라 자리를 말하는 구절 (on the control plate, in the blank): 목록의 시험명인지 따로 된 절인지 가리기 어렵게 만든다
 const place_phrase_re = /(?<!\p{L})(?:on|in|at|from|within|sur|dans|trên|trong|auf|im|en|di|pada)\s+(?:the|a|an|la|le|les|l['’]|un|une|der|die|dem|el|il|lo)(?!\p{L})/iu;
 /**
@@ -266,7 +267,8 @@ function negated(text: string, start: number, end: number, value: "검출" | "�
   const word = text.slice(start, end);
   if (/\p{Script=Hangul}/u.test(word)) return korean_negated_after[value].test(text.slice(end, end + 16));
   // 판정 뒤의 부정 (Salmonella was detected in none of the samples, We detected Salmonella in no sample)
-  if (/^\s+(?:[\p{L}.-]+\s+){0,3}(?:in|on|at|from)\s+(?:none|no)(?!\p{L})/iu.test(text.slice(end, end + 50))) return true;
+  // No. 1·No 2·no.3은 번호다 (Salmonella was detected in No. 1 sample → 검출)
+  if (/^\s+(?:[\p{L}.-]+\s+){0,3}(?:in|on|at|from)\s+(?:none|no(?!\s*\.?\s*\d))(?!\p{L})/iu.test(text.slice(end, end + 50))) return true;
   const before = text.slice(Math.max(0, start - 100), start);
   let cut = 0;
   let cut_at = -1;
@@ -340,7 +342,10 @@ const is_code = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value) &&
 /** prose: 긴 문장 속 판정·비교 낱말 (번역에서 표현이 바뀌기 쉬워, 판정이 뒤바뀐 경우만 경고한다 — settle_prose) */
 // unsure: 부정어가 이 판정 낱말까지 닿는지 가릴 수 없음 (No growth on the control plate and Salmonella was detected) → 값으로 대조하지 않고 직접 확인
 // optional: 시험명 'Detection of Salmonella'처럼 판정은 아니지만 번역에 '검출'이 나와도 되는 말 → 맞은편 같은 자리의 '검출' 하나를 함께 뺀다
-type Token = { kind: TokenKind; value: string; index: number; end?: number; prose?: boolean; unsure?: true; optional?: true };
+// asserted: '검출됐다·검출되었다·검출됨'처럼 결과를 단정한 한국어 '검출' (시험명의 '살모넬라 검출'과 달리 판정이다)
+type Token = { kind: TokenKind; value: string; index: number; end?: number; prose?: boolean; unsure?: true; optional?: true; asserted?: true };
+// 한국어 '검출' 뒤가 결과를 단정하는 꼴인지 (검출됐다·검출되었다·검출됨·검출된·검출돼·검출했다·검출이 되었다)
+const korean_asserted_after = /^\s?(?:이|가)?\s?(?:되|됐|됨|된|돼|하였|했|함)/u;
 
 /**
  * 판정을 세지 않을 긴 문장 구간 [시작, 끝). 줄·표 칸(탭, " | ")·'항목: 값'으로 나눈 조각 중
@@ -483,7 +488,8 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
         if (neg) value = value === "검출" ? "불검출" : "부적합";
         unsure = neg === "unsure";
       }
-      out.push({ kind, value, index: m.index, end: m.index + m[0].length, ...(prose ? { prose: true } : {}), ...(unsure ? { unsure: true as const } : {}) });
+      const asserted = value === "검출" && /^\p{Script=Hangul}+$/u.test(m[0]) && korean_asserted_after.test(masked.slice(m.index + m[0].length, m.index + m[0].length + 8));
+      out.push({ kind, value, index: m.index, end: m.index + m[0].length, ...(prose ? { prose: true } : {}), ...(unsure ? { unsure: true as const } : {}), ...(asserted ? { asserted: true as const } : {}) });
       masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
     }
   }
@@ -756,14 +762,17 @@ function set_aside_unsure(source: Token[], target: Token[], same_place?: (source
     const match = free.find((one) => one.value === token.value) ?? free.find((one) => detection_values.has(one.value));
     if (match) dropped.add(match);
   };
-  // 시험명 속 '검출'(optional): 맞은편 같은 자리에 '검출'이 있으면 함께 빼고, 없어도 경고하지 않는다
+  // 시험명 속 '검출'(optional): 맞은편 같은 자리에 '검출'이 있으면 함께 빼고, 없어도 경고하지 않는다.
+  // 단, 맞은편 '검출'이 결과를 단정하면(살모넬라가 검출됐다) 시험명을 판정으로 옮긴 것일 수 있어 직접 확인으로 돌린다
   for (const [list, other, side] of [[source, target, "source"], [target, source, "target"]] as const) {
     for (const token of list) {
       if (!token.optional || dropped.has(token)) continue;
       dropped.add(token);
       const near = (one: Token) => !same_place || (side === "source" ? same_place(token, one) : same_place(one, token));
       const match = other.find((one) => !dropped.has(one) && one.kind === "result" && one.value === "검출" && !one.optional && near(one));
-      if (match) dropped.add(match);
+      if (!match) continue;
+      dropped.add(match);
+      if (match.asserted) unsure.push({ token: match, side: side === "source" ? "target" : "source" });
     }
   }
   for (const token of source) if (token.unsure && !dropped.has(token)) pair(token, target, "source");
@@ -1840,7 +1849,8 @@ export function check_against_source(source_text: string | null, blocks: DocBloc
     blocks,
   );
   const extra = partial ? [] : [...settled.extra].sort((a, b) => a.index - b.index).map((token) => ({ kind: token.kind, value: token.value, line: line_at(target_text, token.index), ...spot_of(token, target) }));
-  const ai = partial ? { only_a: [], only_b: [] } : ordered_diff(original, ordered_tokens(ai_text));
+  // AI 원문 칸은 업로드 원문과 같은 언어라, 양쪽 모두 맞은편(번역)에 맞춰 덜어내기 전의 값끼리 비교한다 (시험명 Detection of의 '검출'이 한쪽에만 남지 않게)
+  const ai = partial ? { only_a: [], only_b: [] } : ordered_diff(ordered_tokens(source_text), ordered_tokens(ai_text));
   const ai_source = [
     ...ai.only_a.map((token) => ({ kind: token.kind, value: token.value, line: line_at(source_text, token.index), ...source_spot(token) })),
     ...ai.only_b.map((token) => ({ kind: token.kind, value: token.value, line: line_at(ai_text, token.index), ...spot_of(token, ai_layout) })),
