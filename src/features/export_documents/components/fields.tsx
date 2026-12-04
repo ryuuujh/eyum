@@ -1,7 +1,7 @@
 "use client";
 // CI/PL 입력 칸 (Claude, 11/30). 입력 중에는 칸 안에만 두고, 칸을 벗어나거나 Enter를 누르면 반영한다 (데모의 onchange와 같음).
 // 바깥 값이 바뀌면(PI 채우기·초안 불러오기) 칸도 새 값을 따른다.
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import s from "../cipl.module.css";
 
 function useDraft<T>(value: T) {
@@ -14,9 +14,10 @@ function useDraft<T>(value: T) {
 type TextProps = {
   label: ReactNode; value: string; onCommit: (v: string) => void;
   placeholder?: string; type?: "text" | "date" | "email" | "tel"; error?: string; showErrorBadge?: boolean; disabled?: boolean;
+  prefix?: string; prefix_title?: string;   // 칸 안 왼쪽에 고정으로 보이는 회색 글자 (예: 전화 국가번호 +33). 값에는 들어가지 않음
 };
 
-export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled }: TextProps) {
+export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title }: TextProps) {
   const [draft, set_draft] = useDraft(value);
   const id = useId();
   const commit = () => { if (draft !== value) onCommit(draft); };
@@ -26,11 +27,16 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
         {label}
         {error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
       </label>
-      <input
-        id={id} className={`${s.input} ${error ? s.missing : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
-        title={error || undefined} aria-invalid={error ? true : undefined}
-        onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
-      />
+      {(() => {
+        const input = (
+          <input
+            id={id} className={`${s.input} ${error ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
+            title={error || undefined} aria-invalid={error ? true : undefined}
+            onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+          />
+        );
+        return prefix ? <div className={s.affix}><label htmlFor={id} className={s.affix_pre} title={prefix_title}>{prefix}</label>{input}</div> : input;
+      })()}
     </div>
   );
 }
@@ -47,23 +53,152 @@ export function TextArea({ label, value, onCommit, placeholder }: { label: React
   );
 }
 
-type NumProps = { value: number | null; onCommit: (v: number | null) => void; step?: string; width?: number; label: string; prefix?: string; suffix?: string };
+type NumProps = {
+  value: number | null; onCommit: (v: number | null) => void; step?: string; width?: number; label: string; prefix?: string; suffix?: string;
+  max_dp?: number;   // 소수 자릿수 상한 (단가 4: 서류에 보이는 단가 × 수량 = 금액이 되게). 넘으면 반영하지 않고 안내
+};
 const num_text = (v: number | null) => (v == null ? "" : String(Number(v.toFixed(6))));
-export function NumField({ value, onCommit, step = "1", width = 84, label, prefix, suffix }: NumProps) {
+/** 숫자 칸: 음수·자릿수 초과는 0이나 반올림으로 바꾸지 않고 이전 값을 유지한 채 칸 아래에 안내 (예: 단가 -1이 0 = 무상으로 바뀌던 문제) */
+export function NumField({ value, onCommit, step = "1", width = 84, label, prefix, suffix, max_dp }: NumProps) {
   const shown = num_text(value);
   const [draft, set_draft] = useDraft(shown);
+  const [err, set_err] = useState("");
+  const reject = (msg: string) => { set_err(`${msg} (${draft} 미반영)`); set_draft(shown); };
   const commit = () => {
-    if (draft === shown) return;   // 보이는 값 그대로면 원값(반올림 전)을 유지
-    const next = draft.trim() === "" ? null : Math.max(0, Number(draft) || 0);
+    if (draft === shown) { set_err(""); return; }   // 보이는 값 그대로면 원값(반올림 전)을 유지
+    if (draft.trim() === "") { set_err(""); if (value !== null) onCommit(null); return; }
+    const next = Number(draft);
+    if (!Number.isFinite(next)) return reject("숫자로 입력");
+    if (next < 0) return reject("0 이상으로 입력");
+    if (max_dp != null && Math.abs(next * 10 ** max_dp - Math.round(next * 10 ** max_dp)) > 1e-6) return reject(`소수 ${max_dp}자리까지 입력`);
+    set_err("");
     if (next !== value) onCommit(next);
   };
   return (
-    <span className={s.row} style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 4 }}>
-      {prefix && <span className={s.muted}>{prefix}</span>}
-      <input className={`${s.input} ${s.num_input}`} style={{ width }} type="number" min="0" step={step} inputMode="decimal"
-        aria-label={label} value={draft} onChange={(e) => set_draft(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
-      {suffix && <span className={s.muted}>{suffix}</span>}
-    </span>
+    <>
+      <span className={s.row} style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 4 }}>
+        {prefix && <span className={s.muted}>{prefix}</span>}
+        <input className={`${s.input} ${s.num_input} ${err ? s.missing : ""}`} style={{ width }} type="number" min="0" step={step} inputMode="decimal"
+          aria-label={label} aria-invalid={err ? true : undefined} value={draft} onChange={(e) => set_draft(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+        {suffix && <span className={s.muted}>{suffix}</span>}
+      </span>
+      {err && <div className={s.sub_name_fail} role="alert">{err}</div>}
+    </>
+  );
+}
+
+// ---------- 날짜 칸 (12/04: 브라우저 기본 달력 대신 앱 모양 달력) ----------
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const to_iso = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+/** "2026-12-04" → Date (없거나 틀리면 null) */
+function from_iso(v: string): Date | null {
+  const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getMonth() === Number(m[2]) - 1 ? d : null;
+}
+/** 직접 입력: 2026-12-04 · 2026.12.4 · 2026/12/04 · 2026년 12월 4일 · 20261204 */
+function parse_typed(s: string): Date | null {
+  const t = s.trim().replace(/\([^)]*\)/g, "").trim();
+  const m = t.match(/^(\d{4})\s*[-./년]?\s*(\d{1,2})\s*[-./월]?\s*(\d{1,2})\s*일?\.?$/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d : null;
+}
+// 칸 표시는 요일 없이 "2026. 12. 05" (12/04 요청)
+const show_date = (d: Date | null) => (d ? `${d.getFullYear()}. ${pad2(d.getMonth() + 1)}. ${pad2(d.getDate())}` : "");
+
+/** 날짜 칸: 값은 "YYYY-MM-DD". 칸·달력 아이콘을 누르면 달력, 직접 입력도 받는다 */
+export function DateField({ label, value, onCommit }: { label: ReactNode; value: string; onCommit: (v: string) => void }) {
+  const id = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const picked = from_iso(value);
+  const shown = show_date(picked);
+  const [draft, set_draft] = useDraft(shown);
+  const [err, set_err] = useState("");
+  const [open, set_open] = useState(false);
+  const [right, set_right] = useState(false);   // 화면 오른쪽 끝 칸이면 달력을 오른쪽에 맞춰 연다
+  const [month, set_month] = useState(() => { const d = picked ?? new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+
+  const show_at = (d: Date | null) => { const x = d ?? new Date(); set_month(new Date(x.getFullYear(), x.getMonth(), 1)); };
+  const open_cal = () => {
+    if (open) return;
+    const r = wrap.current?.getBoundingClientRect();
+    set_right(!!r && r.left + 280 > window.innerWidth - 8);
+    show_at(picked);
+    set_open(true);
+  };
+  const pick = (d: Date | null) => {
+    set_err(""); set_open(false);
+    const v = d ? to_iso(d) : "";
+    set_draft(show_date(d));
+    if (v !== value) onCommit(v);
+    input.current?.focus();
+  };
+  const commit_typed = () => {
+    if (draft === shown) { set_err(""); return; }
+    if (!draft.trim()) { pick(null); return; }
+    const d = parse_typed(draft);
+    if (!d) { set_err(`날짜 형식 확인 (예: 2026-12-04, ${draft} 미반영)`); set_draft(shown); return; }
+    set_err(""); set_draft(show_date(d));
+    if (to_iso(d) !== value) onCommit(to_iso(d));
+  };
+
+  // 달력 바깥을 누르면 닫기
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) set_open(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const today = new Date();
+  const same = (a: Date | null, b: Date) => !!a && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const first = new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay());   // 달력 첫 칸 (그 주 일요일)
+  const days = Array.from({ length: 42 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
+  const move = (n: number) => set_month((m) => new Date(m.getFullYear(), m.getMonth() + n, 1));
+
+  return (
+    <div className={s.field}>
+      <label htmlFor={id}>{label}{err && <span className={`${s.badge} ${s.badge_fail}`}>형식 확인</span>}</label>
+      <div className={s.date_wrap} ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); set_open(false); input.current?.focus(); } }}>
+        <input id={id} ref={input} className={`${s.input} ${s.date_input} ${err ? s.missing : ""}`} value={draft} placeholder="YYYY-MM-DD" autoComplete="off"
+          title={err || undefined} aria-invalid={err ? true : undefined} role="combobox" aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}_cal`}
+          onChange={(e) => set_draft(e.target.value)} onClick={open_cal} onBlur={commit_typed}
+          onKeyDown={(e) => { if (e.key === "Enter") { commit_typed(); set_open(false); } if (e.key === "ArrowDown" && !open) { e.preventDefault(); open_cal(); } }} />
+        <button type="button" className={s.date_icon} aria-label={`${typeof label === "string" ? label : "날짜"} 달력 열기`} tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => (open ? set_open(false) : open_cal())}>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+        </button>
+        {open && (
+          <div id={`${id}_cal`} className={`${s.cal} ${right ? s.cal_right : ""}`} role="dialog" aria-label="날짜 선택" onMouseDown={(e) => e.preventDefault()}>
+            <div className={s.cal_head}>
+              <button type="button" className={s.cal_nav} aria-label="이전 달" onClick={() => move(-1)}>‹</button>
+              <b>{month.getFullYear()}년 {month.getMonth() + 1}월</b>
+              <button type="button" className={s.cal_nav} aria-label="다음 달" onClick={() => move(1)}>›</button>
+            </div>
+            <div className={s.cal_grid}>
+              {WEEK.map((w, i) => <span key={w} className={`${s.cal_week} ${i === 0 ? s.cal_sun : i === 6 ? s.cal_sat : ""}`}>{w}</span>)}
+              {days.map((d) => {
+                const out = d.getMonth() !== month.getMonth();
+                const cls = [s.cal_day, out ? s.cal_out : "", d.getDay() === 0 ? s.cal_sun : d.getDay() === 6 ? s.cal_sat : "", same(today, d) ? s.cal_today : "", same(picked, d) ? s.cal_on : ""].filter(Boolean).join(" ");
+                return (
+                  <button key={to_iso(d)} type="button" className={cls} aria-pressed={same(picked, d)}
+                    aria-label={`${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`} onClick={() => pick(d)}>{d.getDate()}</button>
+                );
+              })}
+            </div>
+            <div className={s.cal_foot}>
+              <button type="button" className={s.cal_link} onClick={() => pick(today)}>오늘</button>
+              <button type="button" className={s.cal_link} onClick={() => pick(null)}>지우기</button>
+            </div>
+          </div>
+        )}
+      </div>
+      {err && <div className={s.sub_name_fail} role="alert">{err}</div>}
+    </div>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '.';
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, expanded }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; expanded?: boolean }) {
   useEffect(() => {
     const on_key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', on_key);
@@ -13,6 +13,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div className={cx("fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4")} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={title}
+        style={expanded ? { width: 'min(1040px, calc(100vw - 32px))', maxWidth: 'none' } : undefined}
         className={cx(`max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
         <div className={cx("mb-4 flex items-start justify-between gap-3")}>
           <h2 className={cx("text-base font-bold")}>{title}</h2>
@@ -37,15 +38,21 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
       {open && (
         <Modal title={title} onClose={() => !pending && setOpen(false)}>
           <ul className={cx("list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>지우면 되돌릴 수 없어요.</p>
+          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>삭제하면 되돌릴 수 없음.</p>
           {error && <p className={cx("mt-2 text-sm text-rose-700")}>{error}</p>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
             <button type="button" disabled={pending}
               className={cx("rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
               onClick={() => start(async () => {
-                try { await action(); setOpen(false); if (after) router.push(after); router.refresh(); }
-                catch { setError('지우지 못했어요. 다시 해 주세요.'); }
+                try {
+                  const result = await action();
+                  if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
+                    const errors = (result as { errors?: unknown }).errors;
+                    setError(Array.isArray(errors) ? errors.join(' ') : '삭제 실패. 다시 시도'); return;
+                  }
+                  setOpen(false); if (after) router.push(after); router.refresh(); }
+                catch { setError('삭제 실패. 다시 시도'); }
               })}>{pending ? '지우는 중…' : '삭제'}</button>
           </div>
         </Modal>

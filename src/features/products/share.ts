@@ -10,8 +10,9 @@ import { COMPONENT_FIELDS, EXPORT_FIELDS, is_rice_cake, type UseTab } from './fi
 import { FOOD_DOC_KEYS, type DocKey } from './doc_keys';
 
 export type SharedField = {
-  key: string;                 // 'product.name_en' · 'component.<구성품 이름>.ingredients' · 'export.hs6'
+  key: string;                 // 'product.name_en' · 'component.<구성품 ID>.ingredients' · 'export.hs6' (구성품 칸 key는 이름이 아니라 구성품 ID. 같은 이름 구성품을 구별하려고 12/4부터 ID 사용)
   scope: 'product' | 'component' | 'export';
+  component_id?: string;
   component: string | null;    // 구성품 칸이면 구성품 이름
   field: string;               // DB 칸 이름 (field_status.field_key)
   doc_key: DocKey | null;      // 서류 탭 공통 이름 (제품 · 부속물품이 같음, doc_keys.ts). 서류에 안 쓰는 칸은 null
@@ -40,7 +41,7 @@ export type SharedProduct = {
   summary: { total: number; usable: number; needs_check: number; missing: number };
   fields: SharedField[];
   // amount × quantity = 제품에 들어가는 양 (예: 떡 100 g × 2봉). nutrition = 성적서 · 라벨에 적힌 원본 값 그대로 (basis 기준)
-  components: { name: string; amount: number; unit: string; quantity: number; ingredients: SharedIngredient[];
+  components: { id?: string; name: string; amount: number; unit: string; quantity: number; ingredients: SharedIngredient[];
     nutrition: { basis: '100g' | '100mL'; values: Partial<Record<keyof Nutrition, number | null>>; source: string | null } | null }[];
   nutrition: NutritionResult;  // 계산값: 구성품 원본 × 양을 더한 값 (소수 둘째 자리 · kJ 정수까지만 정리, 국가별 반올림 전). 100g당은 실중량을 모르면 null = 보류
   nutrition_items: { key: keyof Nutrition; label_ko: string; label_en: string; unit: string }[];   // 영양성분 항목명 · 단위 (원본과 계산값이 같은 키를 씀)
@@ -85,13 +86,13 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       if (external && comp && field === 'manufacturer_name' && comp.manufacturer_public !== true) value = null;
       const reason = (t.row?.wait_reason ?? null) as WaitReason | null;
       fields.push({
-        key: comp ? `component.${comp.name}.${field}` : `${scope}.${field}`,
-        scope, component: comp?.name ?? null, field, doc_key: comp ? null : FOOD_DOC_KEYS[field] ?? null, label: t.def.label, value,
+        key: comp ? `component.${id}.${field}` : `${scope}.${field}`,
+        scope, ...(comp ? { component_id: id } : {}), component: comp?.name ?? null, field, doc_key: comp ? null : FOOD_DOC_KEYS[field] ?? null, label: t.def.label, value,
         raw: value == null ? null : t.raw,
         status: t.status, status_label: STATUS_LABEL[t.status],
         usable: t.status === 'confirmed' || t.status === 'not_applicable',
         wait_reason: reason, wait_label: reason ? WAIT_REASON_LABEL[reason] : null,
-        note: t.row?.note ?? null, uses: t.def.uses,
+        note: field === 'unit_price' ? null : t.row?.note ?? null, uses: t.def.uses,
       });
     }
   }
@@ -105,7 +106,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       // 식품유형이 확인됨일 때만 '떡이 아니다'라고 말할 수 있다 (보류 · 확인 필요 · 미확인이면 넘기지 않음)
       if (food_type_status.get(c.id) !== 'confirmed') continue;
       fields.push({
-        key: `component.${c.name}.steamed`, scope: 'component', component: c.name, field: 'steamed', doc_key: null,
+        key: `component.${c.id}.steamed`, scope: 'component', component_id: c.id, component: c.name, field: 'steamed', doc_key: null,
         label: steamed_def.label, value: '해당 없음', raw: null, status: 'not_applicable', status_label: STATUS_LABEL.not_applicable,
         usable: true, wait_reason: null, wait_label: null, note: '떡이 아닌 구성품이라 묻지 않음', uses: steamed_def.uses,
       });
@@ -123,7 +124,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     },
     fields,
     components: d.components.map((pc) => ({
-      name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
+      id: pc.component.id, name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
       ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id)),
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] ?? null])), source: pc.component.nutrition_source } : null,
     })),

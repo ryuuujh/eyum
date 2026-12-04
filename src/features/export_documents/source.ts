@@ -6,7 +6,7 @@ import type { SourceAccessory, SourceProduct } from "./types";
 
 type Field = { doc_key: string | null; field: string; raw: unknown; usable?: boolean; status_label?: string };
 type Packs = {
-  unit: { net_content: number | null; net_unit: string | null };
+  unit: { net_content: number | null; net_unit: string | null; gross_g?: number | null };
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null };
 };
 type SharedProduct = { code: string; name_ko: string; fields: Field[]; packs: Packs };
@@ -14,6 +14,7 @@ type SharedAccessory = { option_id: string; name_ko: string; option_name: string
 
 const field_of = (fields: Field[], key: string) => fields.find((f) => f.doc_key === key || f.field === key);
 const pick = (fields: Field[], key: string) => field_of(fields, key)?.raw ?? null;
+const confirmed = (fields: Field[], key: string) => field_of(fields, key)?.usable === true;
 const text = (v: unknown) => (v == null || v === "" ? null : String(v));
 const number = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const digits = (v: unknown) => text(v)?.replace(/\D/g, "") || null;
@@ -35,13 +36,17 @@ function hs_of(fields: Field[]) {
 export function to_source_product(p: SharedProduct): SourceProduct {
   return {
     code: p.code, name_ko: p.name_ko,
+    pending_fields: Object.entries({ unit_price: "단가", currency: "통화", units_per_ctn: "외박스 입수", ctn_net_kg: "외박스 순중량", ctn_gross_kg: "외박스 총중량", ctn_size: "외박스 크기" })
+      .filter(([key]) => pick(p.fields, key) != null && !confirmed(p.fields, key)).map(([, label]) => label),
     name_en: text(pick(p.fields, "name_en")),
     net_content: p.packs.unit.net_content, net_unit: p.packs.unit.net_unit,
     ...hs_of(p.fields),
-    unit_price: number(pick(p.fields, "unit_price")),
+    unit_price: confirmed(p.fields, "unit_price") && confirmed(p.fields, "currency") ? number(pick(p.fields, "unit_price")) : null,
     currency: text(pick(p.fields, "currency"))?.toUpperCase() ?? null,
-    units_per_ctn: p.packs.outer.units_per_ctn, ctn_net_kg: p.packs.outer.net_kg, ctn_gross_kg: p.packs.outer.gross_kg,
-    ctn_size_cm: p.packs.outer.size_cm,
+    units_per_ctn: confirmed(p.fields, "units_per_ctn") ? p.packs.outer.units_per_ctn : null,
+    ctn_net_kg: confirmed(p.fields, "ctn_net_kg") ? p.packs.outer.net_kg : null,
+    ctn_gross_kg: confirmed(p.fields, "ctn_gross_kg") ? p.packs.outer.gross_kg : null,
+    ctn_size_cm: confirmed(p.fields, "ctn_size") ? p.packs.outer.size_cm : null,
   };
 }
 
@@ -62,6 +67,12 @@ export type SourceData = {
   accessories_available: boolean;
 };
 
+/** 팩당 포장 포함 중량(g): 덜 찬 박스 총중량 계산용 (회사 계산: 팩 180g × 16 + 빈 상자 700g = 3.58kg). 확인 필요로 표시된 값은 쓰지 않음 */
+function with_unit_gross(p: SharedProduct): SourceProduct {
+  const f = field_of(p.fields, "unit_gross_g");
+  return { ...to_source_product(p), unit_gross_g: f?.usable === false ? null : number(p.packs.unit.gross_g) };
+}
+
 export async function load_source(): Promise<SourceData> {
   const list = await fetch("/api/products?selected=1", { cache: "no-store" });
   if (!list.ok) throw new Error("제품 목록을 불러오지 못했습니다.");
@@ -69,7 +80,7 @@ export async function load_source(): Promise<SourceData> {
   const details = await Promise.all(selected.map(async (p) => {
     try {
       const res = await fetch(`/api/products/${encodeURIComponent(p.code)}?for=${encodeURIComponent("서류")}`, { cache: "no-store" });
-      return res.ok ? to_source_product((await res.json()) as SharedProduct) : p.name_ko;
+      return res.ok ? with_unit_gross((await res.json()) as SharedProduct) : p.name_ko;
     } catch {
       return p.name_ko;
     }

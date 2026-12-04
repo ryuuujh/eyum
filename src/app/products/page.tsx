@@ -8,13 +8,14 @@ import { ExportToggle } from './export_toggle';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
-import { get_product_detail, get_products } from '@/features/products/data';
+import { get_product_detail, get_products, product_write_restricted } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProductsPage({ searchParams }: WorkspacePageProps) {
   const products = await get_products();
+  const can_delete = !product_write_restricted();
   const rows = await Promise.all(
     products.map(async (p) => {
       const d = await get_product_detail(p.code);
@@ -30,7 +31,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
       <div>
         <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
-        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 고를 수 있어요.</p>
+        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 선택 가능.</p>
       </div>
       <HsVersionBox />
     </div>
@@ -43,7 +44,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
-              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 고를 수 있어요">수출</th>
+              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능">수출</th>
               <th className={cx("px-4 py-3 font-medium")}>제품</th>
               <th className={cx("px-4 py-3 font-medium")}>내용량</th>
               <th className={cx("px-4 py-3 font-medium")}>구성품</th>
@@ -68,13 +69,13 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 </td>
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
-                  <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)}
-                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지워요.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지워요.`, '다른 탭(규제 · 라벨 · 서류)에서 이 제품을 더는 고를 수 없어요.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />
+                  {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)}
+                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지워요.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지워요.`, '다른 탭(규제 · 라벨 · 서류)에서 선택 불가.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
                 </td>
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={7} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 제품이 없어요.</td></tr>
+              <tr><td colSpan={7} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 제품 없음</td></tr>
             )}
           </tbody>
         </table>

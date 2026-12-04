@@ -21,6 +21,8 @@ export const DEST_OPTIONS: Record<CountryCode, { dest: string[]; pod: string[] }
   },
 };
 
+export const COUNTRY_KO: Record<CountryCode, string> = { sg: "싱가포르", fr: "프랑스" };
+
 /** 국가별 주소·전화 형식 (우편번호 형식은 구글 주소 데이터 libaddressinput 기준) */
 export const ADDRESS_FORMATS: Record<CountryCode, {
   country: string; postal: RegExp; postal_example: string; phone_example: string; calling_code: string;
@@ -73,6 +75,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     origin: "", manufacturer: "", marks: "FRONT AND BACK SIDES",
     addr_raw: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
+    buyer_from: null,
     no_accessories_ok: false,
     currency: "USD",
     items: {}, accessories: {},

@@ -4,6 +4,7 @@ export type CountryCode = "sg" | "fr";
 
 /** 제품 관리 탭에서 "수출할 제품"으로 고른 제품 (서류용 칸만) */
 export type SourceProduct = {
+  pending_fields?: string[];
   code: string;
   name_ko: string;
   name_en: string | null;
@@ -18,6 +19,7 @@ export type SourceProduct = {
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
   ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
+  unit_gross_g?: number | null;   // 팩당 포장 포함 중량(g). 덜 찬 박스 총중량 = 팩 수 × 이 값 + 빈 상자 무게
 };
 
 /** 부속물품 탭에서 "수출 선택"한 옵션 */
@@ -52,7 +54,8 @@ export type Bank = { bank: string; branch: string; addr: string; name: string; n
 export type BankAccount = Bank & { id: string; label: string };
 
 // price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
-export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean };
+// pack: 개 수(EA)로 넣었고 박스당 입수로 나누어떨어지지 않을 때만 둔다 → 가득 찬 박스 + 덜 찬 박스 1개 (ctn = 올림한 박스 수, 12/04 요청)
+export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean; pack?: number };
 export type AccessoryEntry = { qty: number; price: number | null; case_no: number; nw: number | null; gw: number | null };
 export type CaseEntry = { no: number; type: string };          // type = BOX_LIB id ('' = 선택 전)
 
@@ -82,6 +85,8 @@ export type CiplDoc = {
   bank_id: string | null;
   // 저장한 문서를 불러왔을 때 그 문서에 있던 제품·부속물품 중 지금 수출 선택에 없는 것 (다시 선택하거나 "제외하고 계속" 전까지 저장 막음)
   restore_missing: RestoreMissing[] | null;
+  // 수출국을 바꿨는데 이전 국가 기준 바이어 정보가 남아 있음 → 담당자가 "이 바이어로 계속"·비우기를 고를 때까지 저장 막음
+  buyer_from: CountryCode | null;
   no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가

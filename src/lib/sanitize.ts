@@ -60,7 +60,7 @@ const ADDRESS_BY_COUNTRY: Record<AddressCountry, { remove: Rule[]; leftover: Tra
       // 12 rue de Rivoli, 75001 Paris · 3 bis avenue Foch (번지 + 길 종류 + 이름 [+ 우편번호 도시])
       { name: '주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route|cours|passage|place)\s+[A-Za-zÀ-ÿ'’ .-]{2,40}(?:,?\s*\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2})?/gi, replace: '[주소]' },
       // 75001 Paris · 69002 Lyon Cedex 02 (우편번호 5자리 + 도시 이름)
-      { name: '주소', pattern: /(?<![\d.,-])\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2}(?:\s+(?:CEDEX|Cedex)(?:\s+\d{1,2})?)?/g, replace: '[주소]' },
+      { name: '주소', pattern: /(?<![\d.,-])(?!(?<=[Hh][Ss](?:[ _-]*[Cc][Oo][Dd][Ee]|[ \t]*코드)?[ \t]*[:：][ \t]*)\d{5}[ \t]*\r?\n[ \t]*CTN\b)\d{5}\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+(?:[ -][A-ZÀ-Ÿ][A-Za-zÀ-ÿ'’-]+){0,2}(?:\s+(?:CEDEX|Cedex)(?:\s+\d{1,2})?)?/g, replace: '[주소]' },
     ],
     leftover: [
       { name: '해외 주소', pattern: /\b\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd\.?|chemin|impasse|allée|allee|quai|route)\b/gi },

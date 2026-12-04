@@ -33,14 +33,35 @@ export class SharedDbWriteBlocked extends Error {}
  * 지금 연결에는 로그인 세션이 실리지 않고, 공유 DB 권한(hs_classifications 등)으로는 저장 · 삭제가 실패하므로
  * 팀 공유 DB 주소면 쓰기 전에 막는다. DB 주소가 없으면 null (예시 데이터 모드).
  */
+export function product_write_restricted() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  return Boolean(url && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    && (process.env.NODE_ENV === 'production' || !LOCAL.includes(new URL(url).hostname)));
+}
+
 export function write_db() {
   const client = db();
   if (!client) return null;
-  const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname;
-  if (process.env.NODE_ENV === 'production' || !LOCAL.includes(host)) {
-    throw new SharedDbWriteBlocked('팀 공유 DB에는 아직 제품을 저장 · 삭제할 수 없어요. 로그인이 연결된 뒤에 열려요. (지금은 로컬 DB에서만 저장돼요)');
+  if (product_write_restricted()) {
+    throw new SharedDbWriteBlocked('팀 공유 DB는 아직 제품 저장 · 삭제 불가. 로그인 연결 후 사용 가능. (현재는 로컬 DB에서만 저장)');
   }
+  const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
+  if (service_key) return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
   return client;
+}
+
+export async function product_editor_db(token?: string) {
+  if (!product_write_restricted()) return write_db();
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
+  const client = db();
+  if (!url || !service_key || !client) throw new SharedDbWriteBlocked('팀 공유 DB의 제품 저장 연결 미설정.');
+  if (!token) throw new SharedDbWriteBlocked('제품 등록 · 수정은 담당자 계정으로 로그인 필요.');
+  const { data, error } = await client.auth.getUser(token);
+  if (error || data.user?.app_metadata?.product_writer !== true) {
+    throw new SharedDbWriteBlocked('지정된 제품 담당자만 등록 · 수정 가능.');
+  }
+  return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
@@ -149,8 +170,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
 }
 
 /** 수출할 제품 체크 켜기 · 끄기 */
-export async function set_export_selected(code: string, selected: boolean) {
-  const client = write_db();
+export async function set_export_selected(code: string, selected: boolean, client = write_db()) {
   if (!client) {
     const p = S.sample_products.find((x) => x.code === code);
     if (p) p.export_selected = selected;

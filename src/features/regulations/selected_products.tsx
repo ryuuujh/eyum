@@ -7,6 +7,8 @@ import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview } from "./regulation_review";
 import { useSelectedScreening, type ProductDetailState } from "./use_selected_screening";
 import { useSfaWordingStore } from "./use_sfa_wording";
+import { ReviewHistory } from "./review_history";
+import { useReviewAccount, type ReviewAccount } from "./use_review_account";
 import type { SgHsView } from "./sg_hs_view";
 import styles from "./regulations.module.css";
 
@@ -24,7 +26,7 @@ function hs_summary(detail: ProductDetailState, country: Country, sg_view: SgHsV
 }
 
 // 가로 제품 탭으로 제품을 바꾸고, 아래로 스크롤하며 그 제품의 HS → 제품 특성 → 체크리스트를 본다.
-function ScreeningList({ products, country }: { products: ProductOption[]; country?: Country }) {
+function ScreeningList({ products, country, account }: { products: ProductOption[]; country?: Country; account: ReviewAccount }) {
   const [opened_code, set_opened_code] = useState(products[0].code);
   const active = products.find((item) => item.code === opened_code) ?? products[0];
   const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
@@ -53,7 +55,7 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
     return () => observer.disconnect();
   }, []);
 
-  // 아래로 내려 읽던 중 다른 제품을 열거나 새 검토를 시작하면, 고정된 탭 줄 바로 아래에서 그 제품의 HS 코드부터 보이게 한다.
+  // 아래로 내려 읽던 중 새 검토를 시작하거나 상세가 아직 없는 제품을 열면, 고정된 탭 줄 바로 아래에서 그 제품의 HS 코드부터 보이게 한다.
   // 아직 위쪽(제목이 보이는 위치)에 있으면 스크롤하지 않는다.
   function show_start() {
     const review = review_ref.current;
@@ -63,10 +65,12 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
     if (gap < -1) window.scrollBy(0, gap);
   }
 
+  // 상세를 읽은 제품은 그 검토가 보던 단계(① HS·② 질문 카드·③ 체크리스트)로 스스로 복원한다(regulation_review.tsx).
+  // 아직 읽는 중이거나 실패한 제품만 여기서 검토 영역 위쪽을 보여준다.
   function open(code: string) {
     if (code === active.code) return;
     set_opened_code(code);
-    requestAnimationFrame(show_start);
+    if (detail_for(code).status !== "ready") requestAnimationFrame(show_start);
   }
 
   // 탭 목록의 방향키 이동(왼쪽·오른쪽·Home·End). 고른 탭은 탭 줄 안에서 보이도록 옮긴다.
@@ -108,7 +112,9 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
         })}
       </div>
     </div>
-    {country ? <div ref={review_ref} id="product_regulation_review" className={styles.product_review} role="tabpanel"
+    {/* review_space: 회색 검토 박스를 감싸는 페이지 배경 영역. ①·②를 보는 동안 이 영역이 화면 아래까지의 높이로 제한되고 안에서 스크롤한다.
+        review_track은 ② 제목이 탭 줄 바로 아래까지 올라올 내부 스크롤 공간을 회색 박스 바깥에 둔다(regulation_review.tsx). */}
+    {country ? <div id="review_space" className={styles.review_space}><div className={styles.review_track}><div ref={review_ref} id="product_regulation_review" className={styles.product_review} role="tabpanel"
       aria-labelledby={`product_tab_${products.indexOf(active)}`}>
       {active_detail.status === "loading" && <p role="status" className={styles.message}>제품 정보를 불러오는 중입니다.</p>}
       {active_detail.status === "failed" && <div role="alert" className={styles.message}>
@@ -118,8 +124,8 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
       {rows.map(({ item, detail, sg_view, hs6 }) => detail.status === "ready" &&
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
-          show_start={() => requestAnimationFrame(show_start)} wording={wording} />)}
-    </div> : <section className={styles.card}>
+          show_start={() => requestAnimationFrame(show_start)} wording={wording} account={account} />)}
+    </div></div></div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>
     </section>}
@@ -127,6 +133,8 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
 }
 
 export function SelectedProducts({ country }: { country?: Country }) {
+  // 계정 저장(진행 초안·내 검토 이력). 사용자가 바뀌면 key가 달라져 검토 목록과 이력 창을 새로 만든다(이전 사용자의 답·이력이 남지 않게).
+  const account = useReviewAccount();
   const [attempt, set_attempt] = useState(0);
   const [list, set_list] = useState<ListState>({ status: "loading" });
   const product_link = workspace_href("/products", country);
@@ -157,17 +165,13 @@ export function SelectedProducts({ country }: { country?: Country }) {
       <p className={styles.note}>제품 관리에서 ‘수출할 제품’을 체크하면 이곳에서 검토를 시작해요.</p>
       <div className={styles.actions}><Link href={product_link}>제품 관리에서 선택하기</Link></div>
     </section>;
-    return <ScreeningList products={list.products} country={country} />;
+    return <ScreeningList key={account.key} products={list.products} country={country} account={account} />;
   }
 
-  const has_products = list.status === "ready" && list.products.length > 0;
   return <div className={styles.workspace}>
     <header className={styles.header}>
       <h1>식품 규제</h1>
-      <div className={styles.header_side}>
-        <div className={styles.context_item}><span>수출 경로</span><strong>한국 → {country?.name ?? "국가 선택"}</strong></div>
-        {has_products && <Link className={styles.change_link} href={product_link}>제품 선택 변경</Link>}
-      </div>
+      <ReviewHistory key={account.key} account={account} country={country} />
     </header>
     {body()}
   </div>;

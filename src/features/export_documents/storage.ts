@@ -19,6 +19,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
+  doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
   doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;
   doc.currency = typeof raw?.currency === "string" && raw.currency ? raw.currency : base.currency;   // 예전 저장값은 USD

@@ -2,8 +2,8 @@
 
 // ② 다가오는 일정. 캘린더와 같은 저장 데이터를 쓰고(중복 저장 없음), 보고 있는 달과 상관없이 오늘(한국 시간) 기준으로 계산한다.
 import styles from "../../app/home.module.css";
-import { country_name, event_types } from "./home_constants";
-import type { StoredEvent } from "./home_store";
+import { country_name, event_type_label } from "./home_constants";
+import { useHomePrefs, type StoredEvent } from "./home_store";
 import { d_day_label, format_range, type UpcomingItem } from "./home_time";
 
 function badge_of({ event, status, days_until_start, days_until_end }: UpcomingItem<StoredEvent>) {
@@ -28,12 +28,15 @@ export function UpcomingCard({
   country_label: string | null;
   on_open: (event: StoredEvent) => void;
 }) {
+  const remaining = items.filter((item) => item.status !== "ended").length;
+  const custom_types = useHomePrefs().value.custom_event_types;
   return (
     <section className={`${styles.card} ${styles.upcoming_card}`} aria-labelledby="home_upcoming_heading">
       <div className={styles.card_head}>
         <h2 id="home_upcoming_heading">
           다가오는 일정
-          {items.length > 0 && <span className={styles.count}> {items.length}건</span>}
+          {/* 건수는 아직 남은 일정만 센다 (오늘 끝난 일정은 목록 맨 끝에 '종료'로만 보인다) */}
+          {remaining > 0 && <span className={styles.count}> {remaining}건</span>}
         </h2>
         {country_label && <span className={styles.filter_badge}>{country_label}만</span>}
       </div>
@@ -57,7 +60,7 @@ export function UpcomingCard({
                     <span className={styles.list_meta}>
                       {format_range(event.start_date, event.end_date)}
                       {!event.all_day && event.start_time && ` ${event.start_time}`}
-                      {event.event_type === "doc_deadline" ? " · 마감" : ` · ${event_types[event.event_type]}`}
+                      {event.event_type === "doc_deadline" ? " · 마감" : ` · ${event_type_label(event.event_type, custom_types)}`}
                       {event.country_code && ` · ${country_name(event.country_code)}`}
                     </span>
                   </span>

@@ -26,7 +26,7 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
       <button onClick={() => setOpen((x) => !x)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm")}>내려받기 ▾</button>
       {open && (
         <div className={cx("absolute right-0 z-10 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg")}>
-          <p className={cx("text-xs text-slate-500")}>사내에서 제품 정보를 관리 · 보관하는 정리본이에요. 지금까지 모은 값만 정리되고 확인 상태 · 메모는 들어가지 않아요.</p>
+          <p className={cx("text-xs text-slate-500")}>사내 관리 · 보관용 정리본. 모은 값만 정리, 확인 상태 · 메모 제외.</p>
 
           <div className={cx("mt-3 border-t border-slate-100 pt-3")}>
             <div className={cx("mb-2 flex items-center justify-between")}>
@@ -55,12 +55,12 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
             <input type="checkbox" className={cx("mt-0.5")} checked={external} onChange={(e) => setExternal(e.target.checked)} />
             <span>
               <span className={cx("font-medium")}>외부 공유용으로 내려받기</span>
-              <span className={cx("mt-0.5 block text-xs text-slate-500")}>단가와 라벨에 나오지 않는 위탁 제조사 이름을 빼고 내려받아요. 바이어 · 인증기관 등 회사 밖으로 보낼 때 켜 주세요.</span>
+              <span className={cx("mt-0.5 block text-xs text-slate-500")}>단가 · 라벨에 없는 위탁 제조사 이름 제외. 바이어 · 인증기관 등 외부 전달용.</span>
             </span>
           </label>
 
           {sel.length === 0 ? (
-            <div className={cx("mt-4 rounded-md bg-slate-100 py-2.5 text-center text-sm text-slate-400")}>항목을 하나 이상 골라 주세요</div>
+            <div className={cx("mt-4 rounded-md bg-slate-100 py-2.5 text-center text-sm text-slate-400")}>항목을 하나 이상 선택</div>
           ) : (
             <a download href={href} onClick={() => setOpen(false)}
               className={cx("mt-4 block rounded-md bg-primary py-2.5 text-center text-sm font-semibold text-white")}>

@@ -1,0 +1,67 @@
+// 12/4 박진혁: AI 외부 전송 허용 판정(서버 전용 로직). 공용 로그인·권한 구조가 아직 없으므로 기본은 "모두 차단".
+// - 허용: 로컬 전용 승인 목록(private_data/labels_ai_allowlist.json, Git 제외)에 제품 코드와 "서버에 저장된" 제품명,
+//   그리고 그 국가로 보낼 요청 원자료의 해시(sha256)가 모두 일치할 때만. 승인 이후 원자료가 바뀌면 해시가 달라져 차단된다.
+//   브라우저가 보낸 제품 코드·같은 사이트 여부·제품명만으로는 허용하지 않는다(판정은 서버가 읽은 제품 데이터로).
+// - 공용 DB(Supabase)가 연결된 환경이면 실제 기업 데이터일 수 있으므로 목록과 관계없이 차단한다.
+// - 실제 호출 횟수: 승인 항목의 국가별 상한(max_calls)을 넘지 않도록 호출 "직전"에 로컬 장부
+//   (private_data/labels_ai_call_ledger.json, Git 제외)에 기록한다. 새로고침·서버 재시작으로 초기화되지 않는다. 장부를 읽거나 쓸 수 없으면 차단.
+// - 승인 목록에는 가상 시연 제품만 넣는다. 원재료 산지(origin)도 요청에 들어가므로 실제 기업 원재료 산지의 외부 전송은 승인되지 않았다(별도 승인 전 금지).
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { AiRequest } from '../services/ai_translation';
+
+type Country = 'fr' | 'sg';
+export type AiApproval = { code: string; name_ko: string; requests?: Partial<Record<Country, string>>; max_calls?: Partial<Record<Country, number>>; note?: string };
+export type AccessResult = { ok: true } | { ok: false; reason: string };
+export type LedgerEntry = { code: string; country: Country; at: string };
+
+export function ai_request_hash(req: AiRequest): string { return createHash('sha256').update(JSON.stringify(req)).digest('hex'); }
+
+export function check_ai_access(product: { code: string; name_ko: string }, approved: AiApproval[], shared_db: boolean, req: AiRequest): AccessResult {
+  if (shared_db) return { ok: false, reason: '공용 DB 연결 환경에서는 AI 전송을 막아 둡니다(권한 구조 완성 전).' };
+  const hit = approved.find(a => a.code === product.code);
+  if (!hit) return { ok: false, reason: '승인된 가상 시연 제품이 아니라 AI로 보내지 않았어요.' };
+  if (hit.name_ko !== product.name_ko) return { ok: false, reason: '승인 목록과 제품명이 달라 AI로 보내지 않았어요.' };
+  const approved_hash = hit.requests?.[req.country];
+  if (!approved_hash) return { ok: false, reason: '이 수출국의 승인된 원자료가 없어 AI로 보내지 않았어요.' };
+  if (approved_hash !== ai_request_hash(req)) return { ok: false, reason: '승인 이후 제품 원자료가 바뀌어 AI로 보내지 않았어요.' };
+  return { ok: true };
+}
+
+const private_path = (root: string, file: string) => join(root, 'private_data', file);
+
+// 승인 목록 읽기. 파일이 없거나 형식이 틀리면 빈 목록(= 모두 차단).
+export function load_ai_allowlist(root = process.cwd()): AiApproval[] {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(private_path(root, 'labels_ai_allowlist.json'), 'utf8'));
+    return Array.isArray(raw) ? raw.filter((x): x is AiApproval => !!x && typeof x === 'object' && typeof (x as AiApproval).code === 'string' && typeof (x as AiApproval).name_ko === 'string') : [];
+  } catch { return []; }
+}
+// 같은 사이트 요청 확인: 브라우저 Origin의 호스트와 요청 Host가 같아야 한다.
+// (request.url은 서버 설정 주소(localhost)로 바뀔 수 있어 127.0.0.1로 연 화면을 막던 문제 수정, 12/4)
+export function is_same_origin(origin: string | null, host: string | null): boolean {
+  if (!origin || !host) return false;
+  try { return new URL(origin).host === host; } catch { return false; }
+}
+export function shared_db_configured(): boolean { return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()); }
+
+// 실제 호출 직전 1회 예약: 국가별 상한 안이면 장부에 먼저 적고 허용. 상한 미설정·초과·장부 오류는 차단(호출 안 함).
+export function reserve_ai_call(code: string, country: Country, approved: AiApproval[], root = process.cwd(), now = () => new Date().toISOString()): AccessResult {
+  const max = approved.find(a => a.code === code)?.max_calls?.[country] ?? 0;
+  if (!(Number.isInteger(max) && max > 0)) return { ok: false, reason: '승인된 호출 횟수가 없어 AI로 보내지 않았어요.' };
+  const path = private_path(root, 'labels_ai_call_ledger.json');
+  let calls: LedgerEntry[] = [];
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { calls?: unknown };
+    if (!Array.isArray(raw.calls)) return { ok: false, reason: '호출 기록을 읽을 수 없어 AI로 보내지 않았어요.' };
+    calls = raw.calls as LedgerEntry[];
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') return { ok: false, reason: '호출 기록을 읽을 수 없어 AI로 보내지 않았어요.' };
+  }
+  const used = calls.filter(c => c.code === code && c.country === country).length;
+  if (used >= max) return { ok: false, reason: `승인된 실제 호출 횟수(${max}회)를 모두 사용해 AI로 보내지 않았어요.` };
+  try { writeFileSync(path, JSON.stringify({ calls: [...calls, { code, country, at: now() }] }, null, 1)); }
+  catch { return { ok: false, reason: '호출 기록을 남길 수 없어 AI로 보내지 않았어요.' }; }
+  return { ok: true };
+}
