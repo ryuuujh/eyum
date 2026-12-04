@@ -12,6 +12,7 @@ import type { ProductForm } from '@/features/products/form';
 import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
+import styles from './batch_flow.module.css';
 
 type Target = { form: ProductForm };
 type Item = {
@@ -31,6 +32,8 @@ function infer_basis(item: Item, change: Change) {
   return bases;
 }
 
+const nutrition_component = (key: string) => /^component:([^:]+):nutrition(?:\.|_source$)/.exec(key)?.[1];
+
 /** 같은 구성품의 '양' 값에서 이번에 바뀔 단위 (g | mL) */
 function new_unit(items: { result?: { changes: Change[] }; picked?: string[] }[], key: string): 'g' | 'mL' | null {
   const id = key.split(':')[1]; const amount = `component:${id}:amount`;
@@ -46,16 +49,17 @@ export function next_manual_token(masks: Record<string, string>, text: string): 
   return `[직접 가림${Math.max(0, ...nums) + 1}]`;
 }
 
-export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack }: {
+export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack, onExpanded }: {
   target: Target; files: File[]; applyLabel: (n: number) => string;
   onPicked: (changes: Change[], source: string) => Promise<void> | void; onFinish: () => void; onBack: () => void;
+  onExpanded: (expanded: boolean) => void;
 }) {
   const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], open: false, state: 'prep', picked: [], hold: {} })));
   const [phase, setPhase] = useState<'review' | 'results'>('review');
   const [notice, setNotice] = useState<string[]>([]);
   const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
-  const [basis, setBasis] = useState<Record<string, 'g' | 'mL'>>({});
-  const [open_set, setOpenSet] = useState<Record<number, boolean>>({});
+  const [active_file, setActiveFile] = useState<number | null>(null);
+  const show_file = (index: number | null) => { setActiveFile(index); onExpanded(index !== null); };
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
   // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
@@ -161,6 +165,129 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key)).map((c) => c.key) ?? [] : [])] };
     })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
+    const file_previews = shown.map((it) => {
+      const i = items.indexOf(it); const cs = it.result!.changes;
+      const visible_reason = it.result!.excluded_reason ?? (cs.length && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD) ? it.hold[cs[0].key] : undefined);
+      const out = Boolean(visible_reason);
+      const nutrition_ids = [...new Set(cs.filter((c) => it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD)
+        .map((c) => nutrition_component(c.key)).filter((id) => id !== undefined))];
+      const general_keys = cs.filter((c) => !it.hold[c.key] && !import_value_issue(c)
+        && !nutrition_ids.includes(nutrition_component(c.key) ?? '')).map((c) => c.key);
+      const is_open = active_file === i;
+      const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개`;
+      const nutrition_cards = (out ? [] : nutrition_ids).map((id) => {
+        const rows = cs.filter((c) => nutrition_component(c.key) === id);
+        const bases = new Set(rows.flatMap((c) => [...infer_basis(it, c)]));
+        const to = new_unit(items, rows[0].key) ?? target.form.comps.find((comp) => comp.id === id)?.unit;
+        const [basis] = bases;
+        const reason = bases.size > 1 ? '100g당과 100mL당이 함께 있어 적용할 수 없어요.'
+          : !basis || rows.some((c) => c.material_nutrition_bases?.length === 0) ? '자료의 영양 기준을 확인할 수 없어요.'
+          : !to ? '먼저 구성품의 양과 단위를 선택해 주세요.'
+          : basis !== to ? `자료는 100${basis}당이에요. 100${to}당 영양표를 올려 주세요.`
+          : !rows.some((c) => c.key.endsWith(':nutrition_source') && c.value?.trim()) ? '영양표 출처를 확인할 수 없어요.' : null;
+        const proposed = items.map((file, index) => [
+          ...(file.result?.changes.filter((c) => file.picked.includes(c.key) && nutrition_component(c.key) !== id) ?? []),
+          ...(index === i ? rows : []),
+        ]);
+        const checked = reason ? null : validate_import_selection(target.form, proposed);
+        const eligible = checked?.accepted[i].filter((c) => nutrition_component(c.key) === id) ?? [];
+        const exclusion = reason ?? rows.map((c) => checked?.blocked.get(c)).find(Boolean);
+        const selected = accepted[i].filter((c) => nutrition_component(c.key) === id).length;
+        const already_registered = target.form.comps.some((comp) => comp.id === id);
+        const confirmation_note = already_registered
+          ? '자료에 구성품 단위 변경 후보가 있어요. 적용할 영양표를 확인한 뒤 선택해 주세요.'
+          : '새 구성품이라 양의 단위와 영양표 기준을 확인한 뒤 선택해 주세요.';
+        const choose = (keys: string[]) => setItems((current) => enforce_name(current.map((file, index) => ({
+          ...file,
+          picked: keys.length || index === i
+            ? file.picked.filter((key) => nutrition_component(key) !== id).concat(index === i ? keys : [])
+            : file.picked,
+        }))));
+        const action = eligible.length > 0 ? (
+            <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => choose(selected === eligible.length ? [] : eligible.map((c) => c.key))}>
+              {selected === eligible.length ? '영양표 선택 해제' : `영양표 ${eligible.length}개 선택`}
+            </button>
+        ) : null;
+        return { id, action, note: (
+          <div key={id} className={cx(`mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border px-3 py-2 text-sm ${selected ? 'border-primary bg-primary_tint' : 'border-slate-200 bg-slate-50'}`)}>
+            <div className={cx("min-w-0")}>
+              <p className={cx("font-semibold")}>{rows[0].scope.trim() || target.form.comps.find((comp) => comp.id === id)?.name || '구성품'} · 영양표{basis && bases.size === 1 ? ` (100${basis}당)` : ''}</p>
+              {reason || !eligible.length
+                ? <p className={cx("text-xs text-amber-800")}>{exclusion ?? '적용할 수 있는 영양값이 없어요.'}</p>
+                : <>
+                  <p aria-live="polite" className={cx(`text-xs ${selected ? 'font-semibold text-primary' : 'text-slate-600'}`)}>{selected ? `✓ ${selected}개 적용 예정` : `미선택 · ${eligible.length}개 선택 가능`} · 출처 포함</p>
+                  {!selected && <p className={cx("mt-1 text-xs text-amber-800")}>{confirmation_note}</p>}
+                </>}
+            </div>
+            {!is_open && action}
+          </div>
+        ) };
+      });
+
+      return { summary: (
+        <div key={it.name + i}>
+          <button type="button" aria-expanded={is_open} aria-controls={is_open ? "material-file-details" : undefined} onClick={() => show_file(is_open ? null : i)} className={cx(`mb-1 flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-semibold ${is_open ? 'bg-primary_tint ring-1 ring-primary' : 'bg-slate-50 hover:bg-slate-100'}`)}>
+            <span className={cx("min-w-0 break-words")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개 · {summary}</span></span>
+            <span className={cx("ml-2 flex-none text-xs font-normal text-slate-500")}>{is_open ? '닫기' : '상세 보기'}</span>
+          </button>
+          {visible_reason && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900")}>{visible_reason}</p>}
+          {nutrition_cards.map(({ note }) => note)}
+        </div>), details: is_open ? <>
+          <div className={styles.details_header}>
+            <h4 className={cx("text-sm font-bold")}>{shown_name(items, i)}</h4>
+            <div className={cx("flex flex-wrap justify-end gap-2")}>
+              {nutrition_cards.map(({ id, action }) => action && <span key={id}>{action}</span>)}
+              <button type="button" aria-label="파일 상세 닫기" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(null)}>닫기</button>
+            </div>
+          </div>
+          {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
+          {cs.length === 0 ? (
+            <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
+          ) : (
+            <div className={cx("rounded-lg border border-slate-200 bg-white")}>
+              <table className={cx(styles.details_table, "text-sm")}>
+                <colgroup>
+                  <col className={styles.table_status} />
+                  <col className={styles.table_component} />
+                  <col className={styles.table_field} />
+                  <col className={styles.table_current} />
+                  <col className={styles.table_proposed} />
+                  <col />
+                </colgroup>
+                <thead className={cx("bg-slate-50 text-left text-slate-500")}>
+                  <tr>
+                    <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="일반 항목 모두 선택" disabled={general_keys.length === 0} checked={general_keys.length > 0 && general_keys.every((key) => it.picked.includes(key))} onChange={(e) => patch(i, { picked: [...it.picked.filter((key) => !general_keys.includes(key)), ...(e.target.checked ? general_keys : [])] })} /></th>
+                    {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {cs.map((c) => {
+                    const grouped = nutrition_ids.includes(nutrition_component(c.key) ?? '');
+                    const issue = blocked.get(c) ?? import_value_issue(c);
+                    const selected = accepted[i].includes(c);
+                    return (
+                    <tr key={c.key} className={cx(`border-t border-slate-100 align-top ${grouped && selected ? 'bg-primary_tint' : ''}`)}>
+                      <td className={cx("px-3 py-2")}>{grouped
+                        ? <span className={cx(`whitespace-nowrap text-xs ${selected ? 'font-semibold text-primary' : 'text-slate-500'}`)}>{selected ? '✓ 적용' : '미선택'}</span>
+                        : <input type="checkbox" aria-label={c.label} disabled={Boolean(import_value_issue(c)) || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key) && !import_value_issue(c)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} />}</td>
+                      <td className={cx("break-words px-3 py-2 text-slate-600")}>{c.scope}</td>
+                      <td className={cx("break-words px-3 py-2 font-semibold")}>{c.label}</td>
+                      <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
+                      <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
+                        {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
+                        {issue && <span title={grouped ? issue : undefined} className={cx("mt-1 block text-xs font-semibold text-rose-700")}>{grouped ? '적용 제외' : `적용 제외 · ${issue} 기존 값은 유지돼요.`}</span>}
+                        {!grouped && it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
+                      </td>
+                      <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
+                    </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          </> : null };
+    });
     return (
       <div>
         <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>파일 {shown.length}개 · 넣을 것만 체크</span></h3>
@@ -204,93 +331,17 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
         )}
         {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>이유가 적힌 줄은 미리 체크하지 않았어요. 맞는지 확인하고 직접 체크해 주세요.</p>}
         {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키가 없어 시연용 코드 읽기로 읽었어요. &quot;항목 이름 + 값&quot; 형식만 읽어서 실제 AI보다 놓치는 값이 있을 수 있어요.</p>}
-        <div className={cx("space-y-4")}>
-          {shown.map((it) => {
-            const i = items.indexOf(it); const cs = it.result!.changes;
-            const visible_reason = it.result!.excluded_reason ?? (cs.length && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD) ? it.hold[cs[0].key] : undefined);
-            const out = Boolean(visible_reason);
-            const is_open = open_set[i] ?? (!out && (shown.length <= 2 || cs.some((c) => blocked.has(c) || import_value_issue(c))));
-            const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개`;
-            return (
-              <div key={it.name + i}>
-                <button type="button" onClick={() => setOpenSet((x) => ({ ...x, [i]: !is_open }))} className={cx("mb-1 flex w-full items-center justify-between rounded-md bg-slate-50 px-3 py-2 text-left text-sm font-semibold hover:bg-slate-100")}>
-                  <span className={cx("min-w-0 truncate")}>{shown_name(items, i)} <span className={cx("font-normal text-slate-500")}>· 읽은 값 {cs.length}개 · {summary}</span></span>
-                  <span className={cx("ml-2 flex-none text-xs font-normal text-slate-500")}>{is_open ? '접기' : '펼치기'}</span>
-                </button>
-                {visible_reason && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900")}>{visible_reason}</p>}
-                {is_open && <>
-                {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키가 없어')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{w}</p>)}
-                {cs.length === 0 ? (
-                  <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>이 파일에서 읽은 값이 없어요.</p>
-                ) : (
-                  <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-                    <table className={cx("w-full min-w-[560px] text-sm")}>
-                      <thead className={cx("bg-slate-50 text-left text-slate-500")}>
-                        <tr>
-                          <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label={`${shown_name(items, i)} 모두 선택`} checked={cs.filter((c) => !it.hold[c.key]).every((c) => it.picked.includes(c.key)) && it.picked.length > 0} onChange={(e) => patch(i, { picked: e.target.checked ? cs.filter((c) => !it.hold[c.key] || it.picked.includes(c.key)).map((c) => c.key) : cs.filter((c) => it.hold[c.key] === UNIT_HOLD && it.picked.includes(c.key)).map((c) => c.key) })} /></th>
-                          {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cs.map((c) => (
-                          <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                            <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(import_value_issue(c)) || it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key) && !import_value_issue(c)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} /></td>
-                            <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
-                            <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
-                            <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
-                            <td className={cx("whitespace-pre-line px-3 py-2")}>{c.value ?? <span className={cx("text-slate-600")}>{ANSWER_LABEL[c.answer]}</span>}
-                              {c.restored && <span className={cx("mt-1 block text-xs text-slate-500")}>가렸던 값을 되돌렸어요</span>}
-                              {(blocked.get(c) ?? import_value_issue(c)) && <span className={cx("mt-1 block text-xs font-semibold text-rose-700")}>적용 제외 · {blocked.get(c) ?? import_value_issue(c)} 기존 값은 유지돼요.</span>}
-                              {it.hold[c.key] && <span className={cx("mt-1 block text-xs text-amber-700")}>{it.hold[c.key]}</span>}
-                              {it.hold[c.key] === UNIT_HOLD && (() => {
-                                const to = new_unit(items, c.key) ?? target.form.comps.find((comp) => comp.id === c.key.split(':')[1])?.unit;
-                                const chosen = basis[`${i}|${c.key}`];
-                                const bases = infer_basis(it, c);
-                                const hint = bases.size === 1 ? [...bases][0] : undefined;
-                                const got = chosen ?? hint;
-                                const pick = (b: 'g' | 'mL') => {
-                                  setBasis((x) => ({ ...x, [`${i}|${c.key}`]: b }));
-                                  const src = `component:${c.key.split(':')[1]}:nutrition_source`;
-                                  const on = b === to && bases.size < 2 && (!hint || b === hint);
-                                  setItems((xs) => enforce_name(xs.map((x) => {
-                                    if (!x.result) return x;
-                                    const owner = it.hold[src] === SRC_HOLD ? it : undefined;
-                                    const keys = [...(x === it ? [c.key] : []), ...(x === owner ? [src] : [])];
-                                    // 같은 칸이 다른 파일에도 있으면 한 파일 값만 쓴다 (고른 파일이 우선)
-                                    if (on && x !== it && x.picked.includes(c.key)) return { ...x, picked: x.picked.filter((k) => k !== c.key) };
-                                    if (!keys.length) return x;
-                                    const rest = x.picked.filter((k) => !keys.includes(k));
-                                    return { ...x, picked: on ? [...rest, ...keys] : rest };
-                                  })));
-                                };
-                                return (
-                                  <span className={cx("mt-1 block rounded-md bg-amber-50 px-2 py-1 text-xs text-slate-700")}>
-                                    이 영양값은 자료에서 어느 기준인가요? 영양표 제목의 ‘당’ 앞 단위를 보고 골라 주세요 (예: ‘100mL당’이면 100mL당). 구성품은 지금 {to ?? '새 단위'} 기준이에요.
-                                    <span className={cx("mt-1 flex gap-3")}>
-                                      {(['g', 'mL'] as const).map((b) => <label key={b}><input type="radio" name={`basis-${i}-${c.key}`} checked={chosen === b} onChange={() => pick(b)} /> 100{b}당</label>)}
-                                    </span>
-                                    {chosen && hint && chosen !== hint && <span className={cx("mt-1 block text-red-700")}>자료에는 100{hint}당이라고 적혀 있어서 100{chosen}당으로는 넣을 수 없어요.</span>}
-                                    {got && got !== to && <span className={cx("mt-1 block text-red-700")}>구성품이 {to} 기준이라 100{got}당 값은 넣을 수 없어요. 100{to}당 영양표를 받거나, 비중을 아는 경우 직접 계산한 값을 영양성분 탭에 입력해 주세요. 구성품 단위가 잘못됐다면 구성품 탭에서 바꿔 주세요.</span>}
-                                    {!chosen && hint && <span className={cx("mt-1 block text-slate-600")}>자료의 영양성분 자료 줄에 ‘100{hint}당’이라고 적혀 있어요.</span>}
-                                    {bases.size > 1 && <span className={cx("mt-1 block text-red-700")}>이 자료에는 기준이 둘 이상 있어 영양값을 적용할 수 없어요.</span>}
-                                    {chosen && got === to && bases.size < 2 && <span className={cx("mt-1 block text-green-700")}>구성품 단위와 같아서 넣을 수 있어요.</span>}
-                                  </span>
-                                );
-                              })()}</td>
-                            <td className={cx("px-3 py-2 text-xs text-slate-500")}>{c.evidence}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                </>}
-              </div>
-            );
-          })}
+        <div className={active_file === null ? undefined : styles.preview}>
+          <div className={cx("min-w-0 space-y-3")}>{file_previews.map(({ summary }) => summary)}</div>
+          {active_file !== null && (
+            <section id="material-file-details" aria-label="선택한 파일 상세" className={cx(styles.details, "mt-2 rounded-lg border border-slate-200 p-2")}>
+
+              {file_previews.find(({ details }) => details)?.details}
+            </section>
+          )}
         </div>
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
-          <button onClick={() => { if (before_split) setItems(before_split); setOpenSet({}); setPhase('review'); }} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
+          <button onClick={() => { if (before_split) setItems(before_split); show_file(null); setPhase('review'); }} className={cx("text-sm text-slate-500 hover:underline")}>← 가린 글로 돌아가기</button>
           <div className={cx("flex items-center gap-3")}>
             {both.length > 0 && <span className={cx("text-xs text-amber-700")}>같은 칸을 두 파일에서 체크했어요({both.map((d) => d.label).slice(0, 3).join(', ')}). 아래 파일 값이 나중에 들어가요.</span>}
             <span className={cx("text-xs text-slate-500")}>AI가 읽은 값은 &lsquo;확인 필요&rsquo;로 저장돼요.</span>

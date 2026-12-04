@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '.';
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, wide, expanded }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; expanded?: boolean }) {
   useEffect(() => {
     const on_key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', on_key);
@@ -13,6 +13,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div className={cx("fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4")} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={title}
+        style={expanded ? { width: 'min(1040px, calc(100vw - 32px))', maxWidth: 'none' } : undefined}
         className={cx(`max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
         <div className={cx("mb-4 flex items-start justify-between gap-3")}>
           <h2 className={cx("text-base font-bold")}>{title}</h2>

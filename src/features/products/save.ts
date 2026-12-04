@@ -8,6 +8,8 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
+import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
+import { build_detail_view } from './view';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
@@ -147,6 +149,21 @@ export async function confirm_field(code: string, key: string, token?: string): 
   if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
   const f = to_form(d);
   f.answers = { ...f.answers, [key]: 'confirm' };
+  return save_product(f, token);
+}
+
+export async function confirm_source_fields(code: string, file: string, reviewed: ReviewSnapshot[], token?: string): Promise<SaveResult> {
+  const d = await get_product_detail(code);
+  if (!d) return { ok: false, errors: ['제품을 찾을 수 없어요.'] };
+  const candidates = new Map(build_detail_view(d).checks.map((item) => [item.key, item]));
+  if (!reviewed.length || reviewed.some((expected) => {
+    const item = candidates.get(expected.key);
+    if (!item || !can_confirm_with_source(item) || review_source(item)?.file !== file) return true;
+    const current = review_snapshot(item);
+    return current.value !== expected.value || current.note !== expected.note || current.updated_at !== expected.updated_at;
+  })) return { ok: false, errors: ['확인 항목이 바뀌었어요. 목록을 새로고침한 뒤 다시 확인해 주세요.'] };
+  const f = to_form(d);
+  for (const { key } of reviewed) f.answers[key] = 'confirm';
   return save_product(f, token);
 }
 

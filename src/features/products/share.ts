@@ -92,7 +92,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
         status: t.status, status_label: STATUS_LABEL[t.status],
         usable: t.status === 'confirmed' || t.status === 'not_applicable',
         wait_reason: reason, wait_label: reason ? WAIT_REASON_LABEL[reason] : null,
-        note: t.row?.note ?? null, uses: t.def.uses,
+        note: field === 'unit_price' ? null : t.row?.note ?? null, uses: t.def.uses,
       });
     }
   }

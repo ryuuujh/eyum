@@ -427,7 +427,9 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
     if (t.value !== '') {
       const changed = t.value !== (prev.get(key) ?? '');
       const ai = f.aiNotes?.[key];
-      if (changed && ai) { status = 'needs_check'; base.note = ai; }
+      const refreshed_price_evidence = t.def.key === 'unit_price' && row?.status === 'needs_check'
+        && ai?.includes('"자료 원문 단가: ');
+      if (ai && (changed || refreshed_price_evidence)) { status = 'needs_check'; base.note = ai; }
       else if (changed || answer === 'confirm') { status = 'confirmed'; base.note = null; }
     } else if (answer === 'not_applicable') {
       status = 'not_applicable';

@@ -227,8 +227,13 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
     const v = val.text.trim();
     // 내부 칸은 가린 표시에서 되돌린 값만 받는다 (AI가 내부 값을 지어내지 못하게)
     if (c.internal && !val.restored.length) continue;
-    if (!v || (v === c.current && !keep_same_value(c.key)) || out.some((x) => x.key === c.key)) continue;
-    const ev = f.evidence;   // 근거 문장은 가린 표시 그대로 둔다 (확인 메모로 저장되므로)
+    const token = /^\[금액\d{1,3}\]$/.test(f.value.trim()) ? f.value.trim() : '';
+    const amount = token && c.key.endsWith(':unit_price') ? masks[token]?.trim() : undefined;
+    const original_price = amount && /^\s*(?:USD|EUR|KRW|SGD|US\$|[$€₩])?\s*\d[\d,.]*\s*(?:USD|EUR|KRW|SGD|원|달러|유로)?\s*$/i.test(amount)
+      ? amount : undefined;
+    if (!v || (v === c.current && !keep_same_value(c.key) && !original_price) || out.some((x) => x.key === c.key)) continue;
+    // 단가만 확인 화면에서 실제 자료 값과 비교할 수 있도록 원본 금액 토큰의 값만 남긴다.
+    const ev = original_price ? `자료 원문 단가: ${original_price}` : f.evidence;
     out.push({ key: c.key, scope: c.scope, label: c.label, current: c.current, value: v, answer: '', evidence: ev.slice(0, 80), restored: val.restored.length > 0 || undefined });
   }
   // 자료에 처음 나온 구성품: 이름이 같은 구성품이 이미 있으면 그 칸으로, 없으면 'new~이름' 칸으로 (저장 전에 화면에서 구성품이 생긴다)

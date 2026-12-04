@@ -8,6 +8,8 @@ import type { ProductDetail } from '@/features/products/data';
 import * as sample from '@/features/products/sample';
 import { new_comp, type ProductForm } from '@/features/products/form';
 import { import_value_issue } from '@/features/products/import_validation';
+import { can_confirm_with_source, review_evidence_display, review_source, review_value } from '@/features/products/check_sources';
+import type { TodoItem } from '@/features/products/view';
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
@@ -152,4 +154,33 @@ test('입수·중량 앞 통화 표기는 제외하고 단가 앞 통화 표기�
   assert.ok(import_value_issue({ ...base, key: 'product:id:units_per_ctn', value: 'USD 20' }));
   assert.ok(import_value_issue({ ...base, key: 'product:id:ctn_net_kg', value: 'USD 3.5 kg' }));
   assert.equal(import_value_issue({ ...base, key: 'product:id:unit_price', value: 'USD 3.5' }), undefined);
+});
+
+test('출처와 근거가 남은 확인 필요 값만 파일별 확정 대상으로 삼는다', () => {
+  const item = {
+    def: { key: 'name_en' }, value: 'Demo Tteokbokki',
+    row: { status: 'needs_check', note: 'AI가 자료에서 읽음 (제품 사양 (새판).pdf): "English name: Demo Tteokbokki"' },
+  } as TodoItem;
+  assert.deepEqual(review_source(item), { file: '제품 사양 (새판).pdf', evidence: 'English name: Demo Tteokbokki' });
+  assert.equal(review_source({ ...item, def: { ...item.def, key: 'hs6' } }), null);
+  assert.equal(review_source({ ...item, row: { ...item.row!, note: 'AI가 자료에서 읽음 (제품 사양.pdf): ""' } }), null);
+  assert.equal(review_source({ ...item, row: { ...item.row!, status: 'on_hold' } }), null);
+  assert.equal(can_confirm_with_source(item), true);
+  assert.equal(can_confirm_with_source({ ...item, row: { ...item.row!, note: 'AI가 자료에서 읽음 (포장.eml): "단가: [금액1]"' } }), false);
+  assert.equal(review_value({ ...item, def: { ...item.def, key: 'ctn_net_kg' }, value: '3.6', raw: 3.6 }), '3.6 kg');
+  const price = { ...item, def: { ...item.def, key: 'unit_price' }, value: '2.4', raw: 2.4,
+    row: { ...item.row!, note: 'AI가 자료에서 읽음 (포장.eml): "단가: [금액1]"' } };
+  assert.equal(review_evidence_display(price).needs_original, true);
+  assert.deepEqual(review_evidence_display({ ...price, row: { ...price.row, note: 'AI가 자료에서 읽음 (포장.eml): "자료 원문 단가: 2.40 USD"' } }),
+    { evidence: '2.40 USD', needs_original: false });
+});
+
+test('내부 단가의 원문 표기는 가림 토큰 원값에서만 가져온다', () => {
+  const catalog: Catalog = [{ id: 'price', key: 'product:id:unit_price', scope: '제품', label: '단가', current: '2.4', internal: true }];
+  const result = { mentioned_products: [], new_components: [], fields: [
+    { id: 'price', value: '[금액1]', evidence: '단가: [금액1] / 주소 [주소1]' },
+  ] };
+  const [change] = to_changes(result, catalog, { '[금액1]': '2.40 USD', '[주소1]': '비공개 주소' });
+  assert.equal(change.evidence, '자료 원문 단가: 2.40 USD');
+  assert.deepEqual(to_changes(result, catalog, {}), []);
 });

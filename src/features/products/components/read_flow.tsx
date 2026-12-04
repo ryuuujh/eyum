@@ -223,8 +223,9 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const [mode, setMode] = useState<'start' | 'paste' | 'file'>('start');
   const [files, setFiles] = useState<File[]>([]);
   const [dup_names, setDupNames] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'}>
+    <Modal title={mode === 'start' ? '자료 올리기' : mode === 'file' ? (files.length > 1 ? `자료 읽기 · 파일 ${files.length}개` : `자료 읽기 · ${files[0]?.name ?? ''}`) : '메일 · 메모 글 붙여넣기'} onClose={onClose} wide={mode !== 'start'} expanded={mode === 'file' && expanded}>
       {mode === 'start' ? (
         <div className={cx("space-y-3")}>
           <p className={cx("text-sm text-slate-600")}>라벨 · 사양서 · 메일 같은 자료를 올리면 칸을 먼저 채워 드려요. 채운 값은 저장 전에 확인해요.</p>
@@ -236,7 +237,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
         </div>
       ) : (
         files.length >= 1 && mode === 'file' ? (
-          <BatchFlow target={target} files={files} onBack={() => { setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
+          <BatchFlow target={target} files={files} onExpanded={setExpanded} onBack={() => { setExpanded(false); setMode('start'); setFiles([]); }} applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={onPicked} onFinish={onClose} />
         ) : (
           <ReadFlow target={target} file={mode === 'file' ? files[0] ?? null : null} onBack={() => { setMode('start'); setFiles([]); }}
             applyLabel={(n) => `${n}개 칸에 채우기`} onPicked={(c, s) => { onPicked(c, s); onClose(); }} />

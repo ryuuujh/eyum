@@ -9,7 +9,9 @@ import { FORM_TAB_LABEL, form_tab_of, type FormTab } from '@/features/products/f
 import { WAIT_REASON_LABEL } from '@/features/products/types';
 import type { DetailView, TodoItem } from '@/features/products/view';
 import { account_access_token } from '@/features/login_management/account_session';
-import { confirm_field, set_wait_reason } from '@/features/products/save';
+import { confirm_field, confirm_source_fields, set_wait_reason } from '@/features/products/save';
+import { can_confirm_with_source, review_evidence_display, review_snapshot, review_source, review_value } from '@/features/products/check_sources';
+import styles from './todo_box.module.css';
 import { ANSWER_LABEL, type Answer } from '@/features/products/form';
 
 const SHOWN = 3;
@@ -76,6 +78,76 @@ function ConfirmButton({ code, item }: { code: string; item: TodoItem }) {
   );
 }
 
+function SourceReview({ code, file, items }: { code: string; file: string; items: TodoItem[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, start] = useTransition();
+  const eligible = items.filter(can_confirm_with_source);
+  const selected = eligible.filter((item) => checked.includes(item.key));
+  const all = eligible.length > 0 && selected.length === eligible.length;
+  const confirm = () => start(async () => {
+    setError('');
+    const result = await account_access_token()
+      .then((token) => confirm_source_fields(code, file, selected.map(review_snapshot), token)).catch(() => null);
+    if (!result?.ok) { setError(result?.errors.join(' ') || '확정 상태를 저장하지 못했어요.'); return; }
+    setChecked([]);
+    router.refresh();
+  });
+
+  return (
+    <div className={cx("border-t border-amber-200 py-2.5 text-sm")}>
+      <div className={cx("flex flex-wrap items-center justify-between gap-2")}>
+        <div><b>{file}</b> <span className={cx("ml-1 text-slate-600")}>· 확인 필요 {items.length}개</span></div>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx(ui.btnSmallSecondary)}>{open ? '접기' : '값과 근거 비교'}</button>
+      </div>
+      {open && (
+        <div className={cx("mt-2 rounded-lg border border-amber-200 bg-white p-2")}>
+          {eligible.length > 0 && <label className={cx("flex items-center gap-2 px-2 py-2 text-xs")}>
+            <input type="checkbox" disabled={busy} checked={all} onChange={() => setChecked(all ? [] : eligible.map((item) => item.key))} />
+            일괄 확정 가능 {eligible.length}개 모두 선택
+          </label>}
+          {items.map((item, index) => {
+            const { evidence, needs_original } = review_evidence_display(item);
+            const available = can_confirm_with_source(item);
+            const value = review_value(item);
+            return (
+              <div key={item.key} className={cx("border-t border-slate-200 px-2 py-2.5")}>
+                {(index === 0 || items[index - 1].scope !== item.scope) && <p className={cx("mb-1 text-xs text-slate-600")}>{item.scope}</p>}
+                <div className={cx("flex flex-wrap items-center justify-between gap-2")}>
+                  <label className={cx("flex items-center gap-2 font-semibold")}>
+                    {available && <input type="checkbox" aria-label={`${item.scope} ${item.def.label} 선택`} disabled={busy} checked={checked.includes(item.key)} onChange={() => setChecked((keys) => keys.includes(item.key) ? keys.filter((key) => key !== item.key) : [...keys, item.key])} />}
+                    {item.def.label}
+                  </label>
+                  <div className={cx("flex items-center gap-1.5")}>
+                    {!available && <ConfirmButton code={code} item={item} />}
+                    <Link href={`/products/${code}/edit?tab=${tab_of(item)}`} className={cx(ui.btnSmallSecondary)}>수정</Link>
+                  </div>
+                </div>
+                <dl className={styles.comparison}>
+                  <div className={styles.registered_value}><dt>등록한 값</dt><dd>{value}</dd></div>
+                  <div className={styles.source_evidence}><dt>자료에서 읽은 부분</dt><dd>{evidence}</dd></div>
+                </dl>
+                {needs_original && <p className={cx("mt-1 text-xs text-amber-800")}>
+                  {item.def.key === 'unit_price'
+                    ? <>등록 단가만 남아 있어요. <Link href={`/products/${code}/edit?upload=1`} className={cx("font-semibold underline")}>원본 파일 다시 올리기</Link>에서 단가를 선택하고 저장하면 원문 금액도 볼 수 있어요.</>
+                    : '원본 파일에서 값을 대조한 뒤 개별 확정해 주세요.'}
+                </p>}
+              </div>
+            );
+          })}
+          <div className={cx("mt-2 flex flex-wrap items-center justify-between gap-2")}>
+            <p aria-live="polite" className={cx("text-xs text-slate-600")}>{selected.length ? `${selected.length}개 선택됨` : '근거를 확인한 항목을 선택해 주세요.'}</p>
+            <button type="button" disabled={busy || !selected.length} onClick={confirm} className={cx(ui.btnSmallPrimary, "disabled:opacity-60")}>{busy ? '저장 중…' : selected.length ? `선택한 ${selected.length}개 확정` : '선택 항목 확정'}</button>
+          </div>
+          {error && <p role="alert" className={cx("mt-1 text-xs text-rose-700")}>{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TodoBox({ code, view }: { code: string; view: DetailView }) {
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
@@ -104,12 +176,23 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
           </div>
         );
       });
-  const check_rows = view.checks.map((t) => (
+  const by_file = new Map<string, TodoItem[]>();
+  const individual = view.checks.filter((item) => {
+    const source = review_source(item);
+    if (!source) return true;
+    const items = by_file.get(source.file) ?? [];
+    items.push(item);
+    by_file.set(source.file, items);
+    return false;
+  });
+  const check_rows = individual.map((t) => (
         <div key={t.key} className={cx(row_cls)}>
           <span className={cx(`${kind_cls} bg-amber-200 text-amber-900`)}>확인 필요</span>
           <div>
             <div><span className={cx("text-slate-600")}>{t.scope} · </span><b>{t.def.label}</b> <span className={cx("ml-1")}>{t.value}</span></div>
             <div className={cx("mt-0.5 text-slate-600")}>{t.row?.note ?? '값이 맞는지 확인해 주세요'} <span className={cx("ml-1 text-xs")}><Uses uses={t.def.uses} /></span></div>
+            {t.row?.status === 'needs_check' && <p className={cx("mt-0.5 text-xs text-amber-800")}>{['hs6', 'hsk10'].includes(t.def.key)
+              ? 'HS 코드는 개별 확인이 필요해요.' : '자료 이름과 근거를 확인할 수 없어 개별 확인이 필요해요.'}</p>}
           </div>
           <div className={cx("flex flex-wrap items-center gap-1.5")}>
             <ConfirmButton code={code} item={t} />
@@ -130,7 +213,8 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
         </div>
       ));
   // 금방 끝나는 일부터: 확인(누르면 끝) → 모아야 할 자료 → 기다리는 중. 처음엔 SHOWN줄만 보이고 나머지는 펼친다.
-  const rows = [...check_rows, ...req_rows, ...wait_rows];
+  const rows = [...[...by_file].map(([file, items]) => <SourceReview key={`source:${file}`} code={code} file={file} items={items} />),
+    ...check_rows, ...req_rows, ...wait_rows];
   const hidden = rows.length - SHOWN;
 
   return (
