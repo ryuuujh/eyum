@@ -16,7 +16,7 @@ export type PiItem = {
   name: string; qty: number; unit: string; price: number | null; price_text: string;
   currency: string | null; currency_note: string; price_basis: "unit" | "box" | null; amount: number | null;
   currency_conflict?: boolean;   // 통화 표시가 서로 다름 (머리글 USD + 칸 ¥120 등) → 담당자가 통화를 골라도 단가를 넣지 않음
-  free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님)
+  free: boolean;   // 단가 칸에 0 또는 FOC·Free·N.C.V·무상이 적힘 → 무상 샘플 (빈 칸은 무상이 아님. 줄 금액이 양수면 단가 보류)
 };
 export type PiResult = {
   doc: string; buyer: Partial<Buyer>; items: PiItem[]; addr_raw: string;
@@ -51,7 +51,9 @@ export async function grid_from_xlsx(buf: ArrayBuffer): Promise<string[][]> {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
-  const ws = wb.worksheets.find((w) => w.state !== "hidden" && w.actualRowCount) ?? wb.worksheets[0];
+  // 숨김 시트(hidden·veryHidden)는 읽지 않는다. 보이는 시트가 비어 있어도 숨김 시트로 돌아가지 않음 (#25 리뷰: 숨김 시트 금액 640을 읽음)
+  const visible = wb.worksheets.filter((w) => w.state !== "hidden" && w.state !== "veryHidden");
+  const ws = visible.find((w) => w.actualRowCount) ?? visible[0];
   if (!ws) return [];
   const grid: string[][] = [];
   ws.eachRow({ includeEmpty: true }, (row, r) => {
@@ -392,6 +394,10 @@ export type PiPrice = { price: number | null; note: string; need_basis: boolean;
 export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD"): PiPrice {
   const out = (price: number | null, note: string, need_basis = false, need_currency = false): PiPrice => ({ price, note, need_basis, need_currency });
   // 무상 샘플: 0은 통화와 관계없이 0 → F.O.C (기본 단가로 금액이 나가지 않게)
+  // 단, 줄 금액이 양수면 무상이 아닐 수 있으므로 단가를 넣지 않고 확인 (#25 리뷰: 단가 ¥0·금액 240이 무상 처리돼 CI 합계 0)
+  if (item.free && item.amount != null && item.amount > 0) {
+    return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 ${item.amount.toLocaleString("en-US")}, 단가 보류 — PI 원본 확인`);
+  }
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
   if (item.price == null) return out(null, `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");

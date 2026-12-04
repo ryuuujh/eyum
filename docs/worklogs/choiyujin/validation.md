@@ -372,3 +372,14 @@
 - 수행 방법: `npm run typecheck`, `eslint src/features/export_declaration`, 개발 서버에서 `/export_declaration?country=sg` 요청. 두 파일에서 "~요/~니다/~세요" 문장 끝맺음이 남았는지 검색
 - 관찰한 결과: 타입 검사·린트 오류 0, 페이지 200 응답, 화면 문구에 남은 설명형 끝맺음 없음 (주석 제외)
 - 미검증: 브라우저에서 CI/PL 저장값이 있는 상태로 각 하위 탭 문구·목록 여백을 눈으로 확인 (담당자 확인 필요)
+
+## 2026-12-04 / PR #25 리뷰 반영 (PI 무상 표기·숨김 시트)
+
+- 수행 방법: ExcelJS로 리뷰 상황 PI를 만들어 `grid_from_xlsx` → `parse_pi` → `pi_unit_price`·`combine_pi_rows`를 Node(`tests/ts_resolve_hook.mjs`)로 실행. 수정 전·후 비교. `npm run typecheck`, `eslint src/features/export_documents`
+- 관찰한 결과
+  - 단가 머리글 USD·칸 ¥0·금액 240: 수정 전 단가 0("무상"), PI 단가 확인 필요 없음 → 수정 후 단가 미반영, "PI 단가 무상 표기("¥0")인데 줄 금액 240, 단가 보류 — PI 원본 확인", PI 단가 확인 필요(저장 막힘 대상)
+  - 단가 0·금액 0: 수정 전·후 모두 단가 0(무상)
+  - 앞쪽 숨김 시트 640 + 보이는 시트 6: hidden은 수정 전·후 6, veryHidden은 수정 전 640 → 수정 후 6
+  - 숨김 시트에만 내용, 보이는 시트 빈 경우: 수정 전 숨김 시트 품목 1개 읽음 → 수정 후 품목 0개
+  - 타입 검사·린트 오류 0
+- 미검증: 브라우저에서 PI 파일 올려 확인 창 안내 문구·CI/PL 저장 막힘 화면 확인, 실제 리뷰어 파일로 재확인
