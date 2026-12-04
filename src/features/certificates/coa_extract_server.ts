@@ -109,6 +109,37 @@ const decode_xml = (value: string) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&amp;/g, "&");
 
+/**
+ * xml 안에서 바깥쪽(다른 요소 안에 들어 있지 않은) 요소만 순서대로 꺼낸다.
+ * 표 안의 표, 글상자 안의 문단처럼 같은 요소가 안에 또 있으면 짧은 일치(.*?)로는 바깥 요소가 안쪽 닫는 태그에서 일찍 끝난다
+ */
+function top_elements(xml: string, tags: string[]) {
+  const out: string[] = [];
+  const re = new RegExp(`<(/?)(${tags.join("|")})(?=[\\s>/])[^>]*?(/?)>`, "g");
+  let depth = 0;
+  let start = -1;
+  for (const match of xml.matchAll(re)) {
+    const closing = match[1] === "/";
+    const self_closing = match[3] === "/";
+    if (closing) {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0 && start !== -1) {
+        out.push(xml.slice(start, match.index + match[0].length));
+        start = -1;
+      }
+    } else if (self_closing) {
+      if (depth === 0) out.push(match[0]);
+    } else {
+      if (depth === 0) start = match.index;
+      depth += 1;
+    }
+  }
+  return out;
+}
+
+/** 요소의 여는·닫는 태그를 뺀 안쪽 */
+const inner_of = (element: string) => element.slice(element.indexOf(">") + 1, element.lastIndexOf("</"));
+
 function word_paragraph(xml: string) {
   let out = "";
   for (const match of xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>/g)) out += match[0].startsWith("<w:t") && match[1] !== undefined ? decode_xml(match[1]) : " ";
@@ -118,13 +149,14 @@ function word_paragraph(xml: string) {
 async function docx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   const xml = await read_zip_text(entries, "word/document.xml");
   if (!xml) return null;
-  const body = xml.slice(xml.indexOf("<w:body"), xml.lastIndexOf("</w:body>"));
+  // 글상자·도형은 새 형식(mc:Choice)과 옛 형식(mc:Fallback)에 같은 글이 두 번 들어 있으므로 옛 형식을 뺀다
+  const body = xml.slice(xml.indexOf("<w:body"), xml.lastIndexOf("</w:body>")).replace(/<mc:Fallback[\s>][\s\S]*?<\/mc:Fallback>/g, "");
   const lines: string[] = [];
-  for (const match of body.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>|<w:p[\s>][\s\S]*?<\/w:p>|<w:p\/>/g)) {
-    const block = match[0];
+  for (const block of top_elements(body, ["w:tbl", "w:p"])) {
     if (block.startsWith("<w:tbl")) {
-      for (const row of block.matchAll(/<w:tr[\s>][\s\S]*?<\/w:tr>/g)) {
-        const cells = [...row[0].matchAll(/<w:tc[\s>][\s\S]*?<\/w:tc>/g)].map((cell) => [...cell[0].matchAll(/<w:p[\s>][\s\S]*?<\/w:p>/g)].map((p) => word_paragraph(p[0])).filter(Boolean).join(" "));
+      // 표 안의 표는 그 칸의 글로 함께 읽는다 (바깥 표의 행·칸 구조를 지킨다)
+      for (const row of top_elements(inner_of(block), ["w:tbl", "w:tr"]).filter((item) => item.startsWith("<w:tr"))) {
+        const cells = top_elements(inner_of(row), ["w:tc"]).map((cell) => top_elements(cell, ["w:p"]).map(word_paragraph).filter(Boolean).join(" "));
         if (cells.some(Boolean)) lines.push(cells.map((cell) => cell || "-").join("\t"));
       }
       lines.push("");
@@ -258,6 +290,10 @@ function excel_format(raw: string, code: string | null, date1904 = false) {
   return (placed ? out : number_text).trim();
 }
 
+/** 엑셀 글자 셀: 글자 조각(<t>)을 잇는다. 일본어 엑셀의 읽는 법(후리가나, <rPh>)은 화면에 보이지 않는 글이므로 뺀다 (大腸菌群ダイチョウキングン이 되지 않게) */
+const cell_string = (xml: string) =>
+  [...xml.replace(/<rPh[\s>][\s\S]*?<\/rPh>/g, "").matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join("");
+
 async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   if (!entries.has("xl/workbook.xml")) return null;
   const formats = await xlsx_formats(entries);
@@ -266,7 +302,7 @@ async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   const date1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/i.test(workbook);
   const shared: string[] = [];
   const strings = await read_zip_text(entries, "xl/sharedStrings.xml");
-  if (strings) for (const si of strings.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push([...si[1].matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join(""));
+  if (strings) for (const si of strings.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push(cell_string(si[1]));
   const sheets = [...entries.keys()].filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name)).sort((a, b) => Number(a.match(/\d+/)![0]) - Number(b.match(/\d+/)![0]));
   const lines: string[] = [];
   for (const sheet of sheets) {
@@ -282,7 +318,7 @@ async function xlsx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
         const raw = decode_xml(/<v>([^<]*)<\/v>/.exec(inner)?.[1] ?? "");
         let value = "";
         if (type === "s") value = shared[Number(raw || -1)] ?? "";
-        else if (type === "inlineStr") value = [...inner.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => decode_xml(t[1])).join("");
+        else if (type === "inlineStr") value = cell_string(inner);
         else if (type === "str" || type === "e") value = raw;
         else if (type === "b") value = raw === "1" ? "TRUE" : "FALSE";
         else value = excel_format(raw, formats[style] ?? null, date1904);

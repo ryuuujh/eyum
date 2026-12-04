@@ -3,58 +3,24 @@
 // CoA 번역본 내보내기 (브라우저). 새 패키지 없이 같은 데이터로 두 형식을 만든다.
 // - Word(.docx): 문서 XML을 직접 만들어 ZIP으로 묶는다 (수정 가능한 Word 문서, 표 유지)
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
-// 모든 쪽 머리말에 '번역본 — 원본 아님'을 넣고, 공인 번역·공식 인증 문서가 아님을 밝힌다.
-import { check_against_source, summarize_checks, verify_blocks, type DocBlock } from "./coa_document";
-import { country_label, language_label } from "./coa_languages";
-import { confirmed_pages_of, strict_columns_of, status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
+// 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
+// 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
+import type { DocBlock } from "./coa_document";
+import type { CoaOriginal, CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
-
-export const export_notice = "번역본 (TRANSLATION) — 원본 시험성적서가 아닙니다";
-export const export_notice_en = "This document is a translation of the original Certificate of Analysis. It is not the original certificate.";
-/** 검수 전(임시 저장·검수 대기·보완 필요) 번역본의 안내: 담당자가 확인했다고 쓰지 않는다 */
-export const export_disclaimer_draft =
-  "본 문서는 원본 시험성적서를 번역한 참고 문서이며, 아직 회사 담당자의 검수를 마치지 않은 번역 초안입니다. 원본과 다른 내용이 있을 수 있으며, 공인 번역이나 공식 인증 문서가 아닙니다. 시험 결과의 효력은 원본 성적서를 따릅니다.";
-
-/** 검수 완료 번역본의 안내 */
-export const export_disclaimer =
-  "본 문서는 원본 시험성적서를 번역한 참고 문서이며, 담당자가 원본과 대조한 번역입니다. 공인 번역이나 공식 인증 문서가 아닙니다. '검수 완료'는 번역 내용에 대한 회사 내부 확인이며, 수출국 규제 적합성이나 시험기관의 성적서 발행·승인을 뜻하지 않습니다. 시험 결과의 효력은 원본 성적서를 따릅니다.";
 
 export const format_time = (iso: string | null) => (iso ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "-");
 
-export type ExportData = { heading: string; meta: [string, string][]; warning: string | null; disclaimer: string; blocks: DocBlock[]; file_base: string; target_lang: string };
+export type ExportData = { blocks: DocBlock[]; file_base: string; target_lang: string };
 
 export function export_data(original: CoaOriginal, translation: CoaTranslation): ExportData {
-  const summary = summarize_checks(verify_blocks(translation.blocks));
-  const source = check_against_source(original.source_text, translation.blocks, Boolean(original.missing_pages?.length), strict_columns_of(original));
-  const approved = translation.status === "approved";
-  // 원본의 '확인 필요' 쪽 중 담당자가 검수 완료 때 직접 대조했다고 확인하지 않은 쪽 (검수 완료본도 경고 유지)
-  const unconfirmed = (original.missing_pages ?? []).filter((page) => !confirmed_pages_of(translation).includes(page));
-  const warning_parts = [
-    !approved ? `검수 완료 전 번역본입니다 (${status_labels[translation.status]}).` : "",
-    summary.mismatch ? `원본 대조 필요 ${summary.mismatch}건.` : "",
-    source.count ? `업로드 원문과 다른 곳 ${source.count}개.` : "",
-    !approved && source.pair_unverified.length ? `시험명–결과 짝 직접 확인 필요 ${source.pair_unverified.length}개.` : "",
-    unconfirmed.length ? `원본 ${unconfirmed.join(", ")}쪽은 결과표가 그림이라 자동으로 읽지 못했고, 담당자가 원본 PDF와 대조했다는 확인이 아직 없습니다.` : "",
-    summary.empty ? `미번역 ${summary.empty}건.` : "",
-    summary.unclear ? `원문 확인 필요 ${summary.unclear}건.` : "",
-  ].filter(Boolean);
   return {
-    // 보관함에서 바꾼 성적서 이름·번역본 이름이 Word·PDF 제목과 파일 이름에 그대로 들어간다
-    heading: `${original.title} — ${language_label(translation.target_lang)} 번역본${translation.label ? ` (${translation.label})` : ""}`,
-    meta: [
-      ["제품", original.product_name],
-      ["원본 성적서", `${original.title} (${original.file_name})`],
-      ["원본 LOT", original.lot ?? "-"],
-      ["번역", `${language_label(original.source_lang)} → ${language_label(translation.target_lang)}`],
-      ["사용 국가", country_label(translation.country)],
-      ["번역본 상태", status_labels[translation.status]],
-      ["검수", approved ? `${translation.approved_by || "검수자 이름 없음 (로그인 전)"} · ${format_time(translation.approved_at)}` : "검수 전"],
-      ["AI 번역 모델", translation.ai_model ?? "사용 안 함 (직접 번역)"],
-    ],
-    warning: warning_parts.length ? `주의: ${warning_parts.join(" ")}` : null,
-    disclaimer: approved ? export_disclaimer : export_disclaimer_draft,
     blocks: translation.blocks,
-    file_base: `${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`.replace(/[\\/:*?"<>|]/g, "_"),
+    // 보관함에서 바꾼 성적서 이름·번역본 이름이 파일 이름에 그대로 들어간다
+    file_base: `${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`.replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_")
+      // Windows는 이름 끝의 점·빈칸을 허용하지 않고, 너무 긴 이름은 저장되지 않는다
+      .slice(0, 150)
+      .replace(/[. ]+$/, ""),
     target_lang: translation.target_lang,
   };
 }
@@ -76,7 +42,11 @@ export function download_original(original: CoaOriginal) {
 
 // ---------------- Word (.docx) ----------------
 
-const xml_escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// Word가 열지 못하는 글자(제어문자·짝 없는 서로게이트)는 뺀다. 담당자가 칸에 붙여 넣은 글에 섞여 있으면 문서가 깨진다
+const xml_escape = (value: string) =>
+  value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function run_xml(text: string, options: { bold?: boolean; size?: number; color?: string } = {}) {
   const props = `${options.bold ? "<w:b/>" : ""}${options.color ? `<w:color w:val="${options.color}"/>` : ""}${options.size ? `<w:sz w:val="${options.size}"/>` : ""}`;
@@ -120,23 +90,23 @@ function blocks_xml(blocks: DocBlock[]) {
     .join("");
 }
 
+// 번역 언어별 글꼴·언어 표시: 중국어·일본어 글자를 한국어 글꼴(맑은 고딕)로 찍으면 한자 모양이 그 나라 글자와 달라진다
+const east_asia: Record<string, { font: string; lang: string; css: string }> = {
+  zh: { font: "Microsoft YaHei", lang: "zh-CN", css: `"Microsoft YaHei", "PingFang SC", "Noto Sans SC", ` },
+  ja: { font: "Yu Gothic", lang: "ja-JP", css: `"Yu Gothic", "Meiryo", "Hiragino Sans", "Noto Sans JP", ` },
+};
+const east_of = (lang: string) => east_asia[lang] ?? { font: "Malgun Gothic", lang: "ko-KR", css: "" };
+
 export function download_docx(data: ExportData) {
+  const east = east_of(data.target_lang);
   const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-  const font = '<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="Malgun Gothic" w:cs="Arial"/>';
-  const body = [
-    paragraph_xml(data.heading, { bold: true, size: 26, space: 120 }),
-    table_xml(data.meta.map(([label, value]) => ({ cells: [label, value] })), [2400, 7200]),
-    data.warning ? paragraph_xml(data.warning, { bold: true, color: "B42318", size: 18 }) : "",
-    paragraph_xml("─".repeat(40), { color: "A3AFC0", space: 120 }),
-    blocks_xml(data.blocks),
-    paragraph_xml("─".repeat(40), { color: "A3AFC0", space: 80 }),
-    paragraph_xml(data.disclaimer, { size: 16, color: "53647A" }),
-    paragraph_xml(export_notice_en, { size: 16, color: "53647A" }),
-  ].join("");
+  const font = `<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="${east.font}" w:cs="Arial"/>`;
+  // 본문 = 번역본 블록만 (번역본 화면과 같은 순서·양식)
+  const body = blocks_xml(data.blocks);
   const files = [
     {
       name: "[Content_Types].xml",
-      text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>',
+      text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
     },
     {
       name: "_rels/.rels",
@@ -144,19 +114,15 @@ export function download_docx(data: ExportData) {
     },
     {
       name: "word/_rels/document.xml.rels",
-      text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>',
+      text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
     },
     {
       name: "word/styles.xml",
-      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="20"/><w:lang w:val="${data.target_lang}"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
-    },
-    {
-      name: "word/header1.xml",
-      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${ns}>${paragraph_xml(export_notice, { bold: true, size: 16, color: "B42318", align: "center", space: 0 })}</w:hdr>`,
+      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="20"/><w:lang w:val="${data.target_lang}" w:eastAsia="${east.lang}"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
     },
     {
       name: "word/document.xml",
-      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ns}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ns}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`,
     },
   ];
   download(new Blob([write_zip(files)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), `${data.file_base}.docx`);
@@ -185,36 +151,66 @@ export function blocks_html(blocks: DocBlock[]) {
     .join("");
 }
 
-export function open_print(data: ExportData) {
+/** PDF로 저장할 인쇄용 문서 (번역본 블록만) */
+export function print_html(data: ExportData) {
+  // 본문 = 번역본 블록만. 쪽 여백을 0으로 두면 브라우저가 날짜·파일 이름·주소·쪽 번호(머리글·바닥글)를 찍을 자리가 없어 빠진다.
+  // 대신 위·아래 여백은 바깥 표의 thead·tfoot(쪽마다 반복되는 빈 칸)으로, 좌우 여백은 본문 안쪽 여백으로 만든다
   const html = `<!doctype html><html lang="${data.target_lang}"><head><meta charset="utf-8"><title>${html_escape(data.file_base)}</title><style>
-@page { size: A4; margin: 18mm 15mm 16mm; }
-body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: 10.5pt; line-height: 1.5; }
-.notice { position: fixed; top: -12mm; left: 0; right: 0; text-align: center; color: #b42318; font-weight: 700; font-size: 8.5pt; }
-.heading { font-size: 13pt; font-weight: 700; margin: 0 0 6pt; }
+@page { size: A4; margin: 0; }
+body { margin: 0; padding: 0 15mm; font-family: ${east_of(data.target_lang).css}"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: 10.5pt; line-height: 1.5; }
+table.page { width: 100%; margin: 0; border-collapse: collapse; }
+table.page > thead > tr > td, table.page > tbody > tr > td, table.page > tfoot > tr > td { padding: 0; border: 0; }
+.page_space { height: 15mm; }
 table { width: 100%; border-collapse: collapse; margin: 4pt 0 10pt; page-break-inside: auto; }
 tr { page-break-inside: avoid; }
 th, td { border: 0.6pt solid #a3afc0; padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: 9.5pt; }
 th { background: #eef2f7; }
-.meta td:first-child { width: 28%; color: #53647a; }
-.warning { color: #b42318; font-weight: 700; font-size: 9pt; }
-hr { border: 0; border-top: 0.6pt solid #a3afc0; margin: 8pt 0; }
 h1 { text-align: center; font-size: 15pt; margin: 6pt 0 8pt; }
 h2 { font-size: 11.5pt; margin: 8pt 0 4pt; }
 p { margin: 0 0 4pt; white-space: normal; }
 .bullet { padding-left: 10pt; }
 .signature { color: #53647a; }
-.disclaimer { color: #53647a; font-size: 8pt; }
 </style></head><body>
-<div class="notice">${html_escape(export_notice)}</div>
-<p class="heading">${html_escape(data.heading)}</p>
-<table class="meta">${data.meta.map(([label, value]) => `<tr><td>${html_escape(label)}</td><td>${html_escape(value)}</td></tr>`).join("")}</table>
-${data.warning ? `<p class="warning">${html_escape(data.warning)}</p>` : ""}
-<hr>${blocks_html(data.blocks)}<hr>
-<p class="disclaimer">${html_escape(data.disclaimer)}</p><p class="disclaimer">${html_escape(export_notice_en)}</p>
-<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 200); });</script>
+<table class="page"><thead><tr><td><div class="page_space"></div></td></tr></thead><tfoot><tr><td><div class="page_space"></div></td></tr></tfoot><tbody><tr><td>
+${blocks_html(data.blocks)}
+</td></tr></tbody></table>
 </body></html>`;
-  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  const opened = window.open(url, "_blank");
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return Boolean(opened);
+  return html;
+}
+
+/**
+ * PDF 내보내기: 지금 화면 안의 보이지 않는 틀(iframe)에 인쇄용 문서를 넣고 그 틀만 인쇄한다.
+ * - 새 탭을 열지 않으므로 인쇄 창이 뜨기 전 빈 탭·문서가 잠깐 보였다 사라지지 않는다.
+ * - 인쇄 창은 지금 탭 위에 뜨고, [저장]·[취소]로 닫으면 대시보드는 바로 다시 움직인다
+ *   (전에는 새 탭의 인쇄 창이 떠 있는 동안 이어진 대시보드 탭이 멈췄다).
+ * - 'PDF로 저장' 파일 이름이 번역본 이름이 되도록 인쇄하는 동안만 탭 제목을 바꿨다가 되돌린다.
+ */
+export function open_print(data: ExportData) {
+  document.getElementById("coa_print_frame")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "coa_print_frame";
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  // display:none이면 인쇄되지 않는 브라우저가 있어 크기 0으로 화면 밖에 둔다
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+  frame.srcdoc = print_html(data);
+  const old_title = document.title;
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    document.title = old_title;
+    window.setTimeout(() => frame.remove(), 1000);
+  };
+  frame.addEventListener("load", () => {
+    const view = frame.contentWindow;
+    if (!view) return cleanup();
+    view.addEventListener("afterprint", cleanup, { once: true });
+    document.title = data.file_base;
+    view.focus();
+    view.print();
+    // Chrome·Edge는 인쇄 창을 닫을 때까지 print()가 돌아오지 않는다. 인쇄 창이 없는 환경에서도 제목을 되돌리도록 한 번 더
+    cleanup();
+  }, { once: true });
+  document.body.appendChild(frame);
 }

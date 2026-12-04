@@ -46,8 +46,9 @@ export type CoaOriginal = {
  * 원본 읽기 규칙 버전. 글자 읽기·쪽 확인 규칙(coa_extract_server.ts)을 바꾸면 반드시 이 숫자를 올린다.
  * 이보다 낮은 버전으로 등록된 원본은 열 때 한 번 다시 읽어(AI 사용 안 함) 새 규칙을 적용한다.
  * 1: 처음 / 2: 쪽 번호만 있는 스캔 쪽(2차 리뷰) / 3: 큰·작은 그림 결과표 쪽, 엑셀 서식·1904 날짜, CSV 구분자·빈칸(3·4차 리뷰)
+ * 4: Word 표 안의 표·글상자 중복, 일본어 엑셀 후리가나(2026-12-04)
  */
-export const read_rules_version = 3;
+export const read_rules_version = 4;
 
 /** 원문 칸 구조가 확실한 원본인지 (CSV·엑셀·Word·TXT는 칸이 정확, PDF는 글자 간격으로 어림) */
 export const strict_columns_of = (original: Pick<CoaOriginal, "read_method">) => original.read_method === "office_text" || original.read_method === "plain_text";
@@ -83,6 +84,8 @@ export type CoaTranslation = {
   created_by: string;
   updated_at: string;
   updated_by: string;
+  /** 처음 저장한 뒤 번역 내용을 고쳐 저장한 마지막 시각 (보관함 '수정' 표시). 처음 저장·상태만 바꾼 저장·이름·메모 편집에는 생기지 않음 */
+  edited_at?: string;
   approved_at: string | null;
   approved_by: string | null;
   history: HistoryEntry[];

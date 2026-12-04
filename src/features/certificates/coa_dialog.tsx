@@ -20,6 +20,9 @@ export function CoaDialog({ title, on_close, children, footer, wide = false, fix
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog.open) dialog.showModal();
     const on_cancel = (event: Event) => {
+      // 파일 고르기 창에서 [취소]를 누르면 파일 칸(input)도 'cancel'을 보내고, 그 신호가 이 창까지 올라온다.
+      // 창 자신에게 온 취소(Esc)만 창을 닫고, 안쪽 칸에서 올라온 취소는 무시한다.
+      if (event.target !== dialog) return;
       event.preventDefault();
       close_ref.current();
     };
@@ -43,7 +46,10 @@ export function CoaDialog({ title, on_close, children, footer, wide = false, fix
       <div className={styles.dialog_head}>
         <h2 id={heading_id}>{title}</h2>
         <button type="button" className={styles.close} onClick={() => close_ref.current()} aria-label="닫기">
-          ×
+          {/* 글자 ×는 글꼴 기준선 때문에 원 가운데서 어긋나므로 선으로 그린다 */}
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M1 1 11 11M11 1 1 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
         </button>
       </div>
       <div className={styles.dialog_body}>{children}</div>

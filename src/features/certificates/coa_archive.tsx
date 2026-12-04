@@ -7,12 +7,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
 import { download_docx, download_original, export_data, format_time, open_print } from "./coa_export";
 import { format_bytes } from "./coa_files";
-import { language_label, use_countries } from "./coa_languages";
+import { language_label } from "./coa_languages";
+import { useLanguageList } from "./coa_target_select";
 import { status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import styles from "./coa.module.css";
 
-export type ArchiveFilter = { query: string; product: string; country: string; sort: "new" | "old" };
-export const empty_filter: ArchiveFilter = { query: "", product: "", country: "", sort: "new" };
+/** lang: 이 언어의 번역본이 있는 원본만 ('' 모든 언어) */
+export type ArchiveFilter = { query: string; product: string; lang: string; sort: "new" | "old" };
+export const empty_filter: ArchiveFilter = { query: "", product: "", lang: "", sort: "new" };
 
 const read_labels: Record<string, string> = { pdf_text: "PDF 글자", office_text: "문서 글자", plain_text: "글자 파일", ai_ocr: "AI 글자 인식", manual: "직접 입력" };
 export const read_label = (original: CoaOriginal) => (original.read_method ? read_labels[original.read_method] : original.read_status === "ocr_required" ? "글자 인식 필요" : "읽지 못함");
@@ -61,7 +63,10 @@ export function CoaArchive({
   on_edit_translation,
   on_delete_original,
   on_delete_translation,
+  current_langs = [],
 }: {
+  /** 작업 화면의 원본·번역 언어 칸에 지금 보이는 언어 (목록에서 뺐어도 칸에 남은 지금 언어까지 필터에 보이게) */
+  current_langs?: string[];
   originals: CoaOriginal[];
   translations: CoaTranslation[];
   current_id: string | null;
@@ -98,17 +103,22 @@ export function CoaArchive({
     return () => document.removeEventListener("mousedown", close);
   }, [download_menu]);
   const [editing_translation, set_editing_translation] = useState<{ original: CoaOriginal; translation: CoaTranslation } | null>(null);
+  const shown_langs = useLanguageList();
   const products = [...new Map(originals.map((original) => [original.product_code, original.product_name])).entries()];
   const query = filter.query.trim().toLowerCase();
   const by_original = (id: string) => translations.filter((translation) => translation.original_id === id).sort((a, b) => a.target_lang.localeCompare(b.target_lang));
 
   const list = originals
     .filter((original) => !filter.product || original.product_code === filter.product)
-    .filter((original) => !filter.country || by_original(original.id).some((translation) => translation.country === filter.country))
+    .filter((original) => !filter.lang || by_original(original.id).some((translation) => translation.target_lang === filter.lang))
     .filter((original) => !query || [original.title, original.file_name, original.lot ?? ""].some((value) => value.toLowerCase().includes(query)))
     .sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : filter.sort === "new" ? b.created_at.localeCompare(a.created_at) : a.created_at.localeCompare(b.created_at)));
 
-  const filtered = Boolean(filter.query || filter.product || filter.country);
+  const filtered = Boolean(filter.query || filter.product || filter.lang);
+  // 언어 필터 목록: 원본·번역 언어 칸의 [+ 언어 추가] 위에 보이는 언어를 목록을 고쳐도 늘 모두 보인다
+  // (같은 목록 + 지금 작업의 언어 + 목록에서 뺐어도 번역본이 있는 언어)
+  const lang_codes = [...shown_langs.map((language) => language.code), ...current_langs, ...translations.map((translation) => translation.target_lang)];
+  const lang_options = [...new Set(lang_codes)].filter((code) => code && code !== "unknown");
 
   return (
     <CoaDialog title="CoA 보관함" on_close={on_close} wide fixed_height>
@@ -120,10 +130,10 @@ export function CoaArchive({
             <option key={code} value={code}>{name}</option>
           ))}
         </select>
-        <select className={styles.select} value={filter.country} aria-label="사용 국가로 찾기" onChange={(event) => on_filter({ ...filter, country: event.target.value })}>
-          <option value="">모든 국가</option>
-          {use_countries.map((country) => (
-            <option key={country.code} value={country.code}>{country.name}</option>
+        <select className={styles.select} value={filter.lang} aria-label="번역 언어로 찾기" onChange={(event) => on_filter({ ...filter, lang: event.target.value })}>
+          <option value="">모든 언어</option>
+          {lang_options.map((code) => (
+            <option key={code} value={code}>{language_label(code)}</option>
           ))}
         </select>
         <select className={styles.select} value={filter.sort} aria-label="정렬" onChange={(event) => on_filter({ ...filter, sort: event.target.value as ArchiveFilter["sort"] })}>
@@ -164,8 +174,9 @@ export function CoaArchive({
                     </button>
                   </span>
                   <span role="cell" className={styles.tb_name} title={`${original.file_name} (${format_bytes(original.size)})${original.lot ? ` · LOT ${original.lot}` : ""}`}>
+                    {/* 이름이 길면 이름만 … 로 줄이고 '작업 중'은 늘 보이게 */}
                     <strong>
-                      {original.title}
+                      <span className={styles.tb_title_text}>{original.title}</span>
                       {original.id === current_id && <em className={styles.tb_current}>작업 중</em>}
                     </strong>
                     {original.note && (
@@ -219,9 +230,12 @@ export function CoaArchive({
                           {translation.label && <span className={styles.tb_label}> · {translation.label}</span>}
                         </strong>
                         <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
-                        <span className={styles.tb_sub_meta} title={`수정 ${format_time(translation.updated_at)}`}>
-                          수정 {short_time(translation.updated_at)}
-                        </span>
+                        {/* 처음 저장한 그대로면 '수정'을 보이지 않고, 저장 뒤 내용을 고쳐 저장했을 때만 마지막 수정 시각 */}
+                        {translation.edited_at && (
+                          <span className={styles.tb_sub_meta} title={`수정 ${format_time(translation.edited_at)}`}>
+                            수정 {short_time(translation.edited_at)}
+                          </span>
+                        )}
                         {translation.note && (
                           <small className={styles.tb_note} title={translation.note}>
                             <NoteIcon />
