@@ -95,6 +95,7 @@
 .fold summary::-webkit-details-marker { display: none; }
 .fold summary::before { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--color_muted); border-bottom: 1.5px solid var(--color_muted); transform: rotate(-45deg); transition: transform .15s; }
 .fold[open] summary::before { transform: rotate(45deg); }
+.fold_body { margin-top: 12px; }   /* 접는 카드 제목과 본문 사이 (은행 정보 카드와 같은 간격) */
 
 .alert_fail { background: #fdeaea; border-radius: var(--radius_control); padding: 10px 12px; font-size: 13px; }
 .alert_good { background: var(--color_primary_tint); color: var(--color_primary); border-radius: var(--radius_control); padding: 10px 12px; font-size: 13px; font-weight: 600; }

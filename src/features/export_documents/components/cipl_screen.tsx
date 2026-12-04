@@ -461,7 +461,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
       <details className={`${s.card} ${s.fold}`} open={store.fold.shipper}
         onToggle={(e) => { const open = e.currentTarget.open; if (open !== store.fold.shipper) set_store((p) => p && { ...p, fold: { ...p.fold, shipper: open } }); }}>
         <summary>수출자 정보 (Shipper)</summary>
-        <div className={s.grid3}>
+        <div className={`${s.grid3} ${s.fold_body}`}>
           <TextField label="회사명" value={doc.shipper.name} onCommit={set_field("shipper.name", "수출자 회사명")} />
           <TextField label="Registration No" value={doc.shipper.reg} placeholder="123-45-67890" onCommit={set_field("shipper.reg", "수출자 Registration No")} />
           <TextField label="Attn" value={doc.shipper.attn} placeholder="Gildong Hong" onCommit={set_field("shipper.attn", "수출자 Attn")} />

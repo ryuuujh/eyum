@@ -521,3 +521,8 @@
   3. `export_declaration/rules.ts`: `buyer_from`이 있으면 구매자 상호를 복사값으로 주지 않고 회사명도 보이지 않음("수출국 변경 후 CI/PL에서 바이어 확인 필요"), 공통사항1 보완
   - 명세: `export_documents/feature_spec.md`(무상 규칙, 다른 양식 수식 규칙, 검증 표 2줄), `export_declaration/feature_spec.md`(구매자 상호, 검증 표 1줄)
 - 남은 점: 계산기가 다루지 않는 함수(VLOOKUP 등)를 쓰는 양식은 내려받기가 막힘(안내로 칸·수식 표시). 같은 줄 =C*D처럼 반올림 없는 수식은 반 센트 안 차이면 같다고 봄
+
+## 2026-12-04 / 수출자 정보 제목·본문 간격
+
+- 요청: 수출자 정보 (Shipper) 제목과 아래 입력 칸 사이 여백
+- 바뀐 점: 접는 카드 본문 여백 `.fold_body`(12px, 은행 정보 카드와 같은 간격)를 수출자 정보 입력 칸에 적용 (`cipl_screen.tsx`, `cipl.module.css`)
