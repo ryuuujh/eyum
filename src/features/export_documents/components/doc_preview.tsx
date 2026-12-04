@@ -16,48 +16,54 @@ export function CiPreview({ d }: { d: DocData }) {
   const total = d.ci.reduce((a, x) => a + x.amt, 0);
   return (
     <table className={k("xf", "xci")}>
-      {cols([9.2, 81.2, 10.7, 11.8, 17.7, 19.2])}
+      {/* 품명 오른쪽에 HS Code (품명 칸 폭을 나눠 전체 폭은 그대로) */}
+      {cols([9.2, 63, 18.2, 10.7, 11.8, 17.7, 19.2])}
       <tbody>
-        <tr><td colSpan={6} className={s.ttl}>COMMERCIAL INVOICE</td></tr>
-        <tr><td colSpan={2} rowSpan={2}>{pairs(d.shipper)}</td><td colSpan={4}>{pairs([["Invoice No: ", d.inv_no], ["Invoice Date: ", d.inv_date]])}</td></tr>
+        <tr><td colSpan={7} className={s.ttl}>COMMERCIAL INVOICE</td></tr>
+        <tr><td colSpan={3} rowSpan={2}>{pairs(d.shipper)}</td><td colSpan={4}>{pairs([["Invoice No: ", d.inv_no], ["Invoice Date: ", d.inv_date]])}</td></tr>
         <tr><td colSpan={4}>{block("Method and term of payment", d.payment)}</td></tr>
-        <tr><td colSpan={2} className={s.mid}>{pairs(d.consignee)}</td><td colSpan={4} className={k("mid", "b")}>{pairs(d.bank)}</td></tr>
-        <tr><td colSpan={2}>{block("Notify Party", d.notify)}</td><td colSpan={4}>{block("Terms of delivery", d.terms)}</td></tr>
-        <tr><td colSpan={2}>{block("Port of Loading", d.pol)}</td><td colSpan={4}>{block("Final Destination", d.dest)}</td></tr>
-        <tr><td colSpan={2}>{block("Vessel", d.vessel)}</td><td colSpan={4}>{block("Sailing on or about", d.sailing)}</td></tr>
-        <tr><td colSpan={2} /><td colSpan={4}>{block("Remark", d.remark)}</td></tr>
-        <tr><td colSpan={6} className={s.gap} /></tr>
-        <tr className={s.th}><td>No.</td><td>Description of goods</td><td>Unit</td><td>Qty</td><td>Unit Price{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td><td>Line Total{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td></tr>
+        <tr><td colSpan={3} className={s.mid}>{pairs(d.consignee)}</td><td colSpan={4} className={k("mid", "b")}>{pairs(d.bank)}</td></tr>
+        <tr><td colSpan={3}>{block("Notify Party", d.notify)}</td><td colSpan={4}>{block("Terms of delivery", d.terms)}</td></tr>
+        <tr><td colSpan={3}>{block("Port of Loading", d.pol)}</td><td colSpan={4}>{block("Final Destination", d.dest)}</td></tr>
+        <tr><td colSpan={3}>{block("Vessel", d.vessel)}</td><td colSpan={4}>{block("Sailing on or about", d.sailing)}</td></tr>
+        <tr><td colSpan={3} /><td colSpan={4}>{block("Remark", d.remark)}</td></tr>
+        <tr><td colSpan={7} className={s.gap} /></tr>
+        <tr className={s.th}><td>No.</td><td>Description of goods</td><td>HS Code</td><td>Unit</td><td>Qty</td><td>Unit Price{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td><td>Line Total{d.currency && d.currency !== "USD" ? ` (${d.currency})` : ""}</td></tr>
         {d.ci.map((x, i) => (
           <tr key={i} className={s.it}>
-            <td className={k("c", "b")}>{i + 1}</td><td>{x.desc}</td><td className={s.c}>{x.unit}</td>
+            <td className={k("c", "b")}>{i + 1}</td><td>{x.desc}</td>
+            {/* HS가 아직 없으면 화면에만 "(미확정)" — 인쇄·PDF·엑셀에는 빈칸 (PL과 같음) */}
+            <td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
+            <td className={s.c}>{x.unit}</td>
             <td className={s.c}>{x.qty.toLocaleString("en-US")}</td><td className={s.c}>{money_price(x.price, d.currency)}</td><td className={s.r}>{money(x.amt, d.currency)}</td>
           </tr>
         ))}
-        <tr className={s.it}><td colSpan={5} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{money(total, d.currency)}</td></tr>
-        <tr><td colSpan={6} className={s.gap} /></tr>
-        <tr><td colSpan={2} className={k("r", "mid", "sign")}>SIGNED BY</td><td colSpan={4} className={s.sign} /></tr>
-        <tr><td colSpan={6} className={k("c", "mid")}>{lines(d.footer)}</td></tr>
+        <tr className={s.it}><td colSpan={6} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{money(total, d.currency)}</td></tr>
+        <tr><td colSpan={7} className={s.gap} /></tr>
+        <tr><td colSpan={3} className={k("r", "mid", "sign")}>SIGNED BY</td><td colSpan={4} className={s.sign} /></tr>
+        <tr><td colSpan={7} className={k("c", "mid")}>{lines(d.footer)}</td></tr>
       </tbody>
     </table>
   );
 }
 
 export function PlPreview({ d }: { d: DocData }) {
-  const sum = (key: "box" | "nw" | "gw") => d.pl.reduce((a, x) => a + (Number(x[key]) || 0), 0);
+  const sum = (key: "box" | "nw" | "gw" | "cbm") => d.pl.reduce((a, x) => a + (Number(x[key]) || 0), 0);
   const pack = d.pl.filter((x) => !x.acc).reduce((a, x) => a + x.pack, 0);
+  const cbm3 = (v: number | undefined) => (v ? v.toFixed(3) : "");
   return (
     <table className={k("xf", "xpl")}>
-      {cols([9, 16, 14, 13.7, 13, 19.2, 14.2, 15.8, 17.2, 14.3])}
+      {/* 오른쪽 7칸: Pks/box · Box · Pack · Dimension · CBM · N/kgs · G/Kgs (12/04: 박스 크기·부피 추가) */}
+      {cols([9, 16, 14, 13.7, 13, 10.5, 9, 11, 16.5, 11, 13, 13])}
       <tbody>
-        <tr><td colSpan={10} className={k("ttl", "box")}>PACKING LIST</td></tr>
-        <tr><td colSpan={5} rowSpan={5} className={k("box", "mid")}>{pairs(d.pl_shipper)}</td><td colSpan={5} className={k("bl", "br", "bt", "b", "c", "cp")}>Packing List No. &amp; Date ;</td></tr>
-        <tr><td colSpan={5} className={k("bl", "br", "c", "cp")}>{d.pl_no}&nbsp;</td></tr>
-        <tr><td colSpan={5} className={k("bl", "br", "bb", "c", "cp")}>{d.pl_date}&nbsp;</td></tr>
-        <tr><td colSpan={5} className={k("bl", "br", "b", "c", "cp")}>Terms of Payment ;</td></tr>
-        <tr><td colSpan={5} className={k("bl", "br", "bb", "cp")}>{lines(d.payment)}</td></tr>
-        <tr><td colSpan={5} rowSpan={6} className={k("box", "mid")}>{pairs(d.consignee)}</td><td colSpan={5} className={k("bl", "br", "bt", "b", "c")}>Remarks ;</td></tr>
-        <tr><td colSpan={5} rowSpan={13} className={k("bl", "br", "bb")}>{lines(d.pl_remark)}</td></tr>
+        <tr><td colSpan={12} className={k("ttl", "box")}>PACKING LIST</td></tr>
+        <tr><td colSpan={5} rowSpan={5} className={k("box", "mid")}>{pairs(d.pl_shipper)}</td><td colSpan={7} className={k("bl", "br", "bt", "b", "c", "cp")}>Packing List No. &amp; Date ;</td></tr>
+        <tr><td colSpan={7} className={k("bl", "br", "c", "cp")}>{d.pl_no}&nbsp;</td></tr>
+        <tr><td colSpan={7} className={k("bl", "br", "bb", "c", "cp")}>{d.pl_date}&nbsp;</td></tr>
+        <tr><td colSpan={7} className={k("bl", "br", "b", "c", "cp")}>Terms of Payment ;</td></tr>
+        <tr><td colSpan={7} className={k("bl", "br", "bb", "cp")}>{lines(d.payment)}</td></tr>
+        <tr><td colSpan={5} rowSpan={6} className={k("box", "mid")}>{pairs(d.consignee)}</td><td colSpan={7} className={k("bl", "br", "bt", "b", "c")}>Remarks ;</td></tr>
+        <tr><td colSpan={7} rowSpan={13} className={k("bl", "br", "bb")}>{lines(d.pl_remark)}</td></tr>
         <tr /><tr /><tr /><tr />
         <tr><td colSpan={5} className={k("bl", "br", "bt", "b")}>Notify Party ;</td></tr>
         <tr><td colSpan={5} className={k("bl", "br", "bb")}>{d.notify}</td></tr>
@@ -69,25 +75,28 @@ export function PlPreview({ d }: { d: DocData }) {
         <tr><td colSpan={2} className={k("bl", "br", "bb")}>{d.pod}</td><td colSpan={3} className={k("br", "bb")}>{lines(d.marks)}</td></tr>
         <tr className={s.th2}>
           <td className={k("c", "bl", "bt")}>No.</td><td colSpan={3} className={k("bt", "bl")}>Description of Goods</td>
-          {["HS Code", "Pks/box", "Box", "Pack", "N/kgs", "G/Kgs"].map((t) => <td key={t} className={k("c", "bt", "bl", "br")}>{t}</td>)}
+          {["HS Code", "Pks/box", "Box", "Pack", "Dimension (cm)", "CBM", "N/kgs", "G/Kgs"].map((t) => <td key={t} className={k("c", "bt", "bl", "br")}>{t}</td>)}
         </tr>
-        {d.pl.map((x, i) => (
-          <tr key={i} className={k("it", "grid")}>
-            <td className={s.c}>{i + 1}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
-            <td className={s.c}>{x.pks === "" ? "-" : x.pks}</td><td className={s.c}>{x.box === "" ? "-" : x.box}</td>
-            <td className={s.c}>{x.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
-            <td className={s.c}>{n2(x.nw)}</td><td className={s.c}>{n2(x.gw)}</td>
+        {d.pl.flatMap((x, i) => (x.parts ?? [x]).map((r, j) => (
+          // 덜 찬 박스가 있는 제품은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적는다 (No.는 첫 줄에만)
+          <tr key={`${i}-${j}`} className={k("it", "grid")}>
+            <td className={s.c}>{j === 0 ? i + 1 : ""}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
+            <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td><td className={s.c}>{r.box === "" ? "-" : r.box}</td>
+            <td className={s.c}>{r.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
+            <td className={s.c}>{r.dim ?? x.dim ?? ""}</td><td className={s.c}>{cbm3(r.cbm ?? x.cbm)}</td>
+            <td className={s.c}>{n2(r.nw)}</td><td className={s.c}>{n2(r.gw)}</td>
           </tr>
-        ))}
-        <tr><td colSpan={10} className={k("bl", "br")}>&nbsp;</td></tr>
+        )))}
+        <tr><td colSpan={12} className={k("bl", "br")}>&nbsp;</td></tr>
         <tr className={s.it}>
           <td className={s.bl} /><td colSpan={4} className={s.b}>TOTAL</td><td />
-          <td className={k("c", "b")}>{sum("box")}</td><td className={k("c", "b")}>{pack.toLocaleString("en-US")}</td>
+          <td className={k("c", "b")}>{sum("box")}</td><td className={k("c", "b")}>{pack.toLocaleString("en-US")}</td><td />
+          <td className={k("c", "b")}>{sum("cbm").toFixed(3)}</td>
           <td className={k("c", "b")}>{n2(sum("nw"))}</td><td className={k("c", "b", "br")}>{n2(sum("gw"))}</td>
         </tr>
-        <tr><td colSpan={8} className={s.bl} /><td className={s.c}>KGS</td><td className={k("c", "br")}>KGS</td></tr>
-        <tr><td colSpan={4} className={s.bl} /><td className={k("c", "mid")}>SIGNED BY</td><td colSpan={5} className={k("br", "sign")} /></tr>
-        <tr><td colSpan={10} className={k("box", "c", "mid")}>{lines(d.footer)}</td></tr>
+        <tr><td colSpan={9} className={s.bl} /><td className={s.c}>CBM</td><td className={s.c}>KGS</td><td className={k("c", "br")}>KGS</td></tr>
+        <tr><td colSpan={4} className={s.bl} /><td className={k("c", "mid")}>SIGNED BY</td><td colSpan={7} className={k("br", "sign")} /></tr>
+        <tr><td colSpan={12} className={k("box", "c", "mid")}>{lines(d.footer)}</td></tr>
       </tbody>
     </table>
   );

@@ -14,9 +14,10 @@ function useDraft<T>(value: T) {
 type TextProps = {
   label: ReactNode; value: string; onCommit: (v: string) => void;
   placeholder?: string; type?: "text" | "date" | "email" | "tel"; error?: string; showErrorBadge?: boolean; disabled?: boolean;
+  prefix?: string; prefix_title?: string;   // 칸 안 왼쪽에 고정으로 보이는 회색 글자 (예: 전화 국가번호 +33). 값에는 들어가지 않음
 };
 
-export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled }: TextProps) {
+export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title }: TextProps) {
   const [draft, set_draft] = useDraft(value);
   const id = useId();
   const commit = () => { if (draft !== value) onCommit(draft); };
@@ -26,11 +27,16 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
         {label}
         {error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
       </label>
-      <input
-        id={id} className={`${s.input} ${error ? s.missing : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
-        title={error || undefined} aria-invalid={error ? true : undefined}
-        onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
-      />
+      {(() => {
+        const input = (
+          <input
+            id={id} className={`${s.input} ${error ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
+            title={error || undefined} aria-invalid={error ? true : undefined}
+            onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+          />
+        );
+        return prefix ? <div className={s.affix}><label htmlFor={id} className={s.affix_pre} title={prefix_title}>{prefix}</label>{input}</div> : input;
+      })()}
     </div>
   );
 }

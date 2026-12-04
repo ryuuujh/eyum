@@ -84,12 +84,12 @@ export const incoterm_of = (doc: CiplDoc) => {
 };
 
 /**
- * CI/PL을 실제로 작성했는지: 국가를 정했고 제품 박스 수나 부속물품 수량을 하나 이상 넣었을 때.
+ * CI/PL을 실제로 작성했는지: 국가를 정했고 제품 수량(개 수·예전 박스 수)이나 부속물품 수량을 하나 이상 넣었을 때.
  * 저장값이 없으면 CI/PL 기본값(오늘 날짜 송장번호·FOB·T/T 등)이 들어 있으므로 신고서 값으로 쓰지 않는다
  */
 export const cipl_written = (doc: CiplDoc) =>
   doc.dest_country !== null &&
-  (Object.values(doc.items).some((e) => Number(e?.ctn) > 0) || Object.values(doc.accessories).some((e) => Number(e?.qty) > 0));
+  (Object.values(doc.items).some((e) => Number(e?.ctn) > 0 || Number(e?.pack) > 0) || Object.values(doc.accessories).some((e) => Number(e?.qty) > 0));   // 제품 수량은 개 수(pack) 또는 예전 박스 수
 
 // ---------- 란 ----------
 export type LaneRow = { desc: string; en: boolean; qty: number; unit: string; price: number; amt: number };

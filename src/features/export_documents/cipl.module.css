@@ -10,6 +10,26 @@
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
 .full { grid-column: 1 / -1; }
 @media (max-width: 860px) { .grid3 { grid-template-columns: minmax(0, 1fr); } }
+/* 바이어 기본 정보 5칸 한 줄. 칸 이름 옆 오류 표시로 이름이 두 줄이 돼도 입력 칸 줄은 맞춘다 */
+/* 회사명 · Tax Code · 담당자 · 이메일 · 전화번호. 담당자는 이름이라 좁게, 회사명·이메일은 넓게 */
+.grid5 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, 0.75fr) minmax(0, 1.3fr) minmax(0, 1.2fr); gap: 0 14px; align-items: end; }
+@media (max-width: 1100px) { .grid5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .grid5 { grid-template-columns: minmax(0, 1fr); } }
+/* 선적 정보 12칸을 6칸 × 2줄로. 1·3번째 칸(Port of Loading·Port of Discharge 드롭다운)은 값이 길어 넓게, 날짜 칸은 날짜가 들어갈 만큼 */
+.grid6 { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 1.12fr); gap: 0 10px; align-items: end; }
+@media (max-width: 1100px) { .grid6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* 날짜 칸: 좁은 칸에서도 "2026. 12. 16."이 달력 아이콘에 가리지 않게 오른쪽 여백을 줄인다 */
+.grid6 input[type="date"] { padding-right: 4px; }
+.grid6 input[type="date"]::-webkit-calendar-picker-indicator { margin-left: 2px; }
+@media (max-width: 860px) { .grid6 { grid-template-columns: minmax(0, 1fr); } }
+/* 바이어 주소 1·2 · 도시 · 우편번호 한 줄 (주소 2 건물·층·호수가 가장 길어 가장 넓게, 도시·우편번호는 좁게) */
+.addr_grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 2.9fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 0 14px; align-items: end; }
+@media (max-width: 1100px) { .addr_grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .addr_grid { grid-template-columns: minmax(0, 1fr); } }
+/* 칸 안 왼쪽 고정 글자 (전화 국가번호) */
+.affix { position: relative; }
+.field .affix_pre { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); margin: 0; display: block; color: var(--color_muted); font-size: 14px; cursor: text; }
+.input.affix_input { padding-left: 44px; }
 
 .field { margin-bottom: 10px; min-width: 0; }
 .field label, .field_label { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--color_muted); margin-bottom: 3px; }
@@ -72,6 +92,9 @@
 .table_wide { min-width: 840px; }
 .table_wide th { white-space: nowrap; }
 .table_wide td:first-child { min-width: 140px; }
+/* 제품 아래 박스 종류별 줄 (100개 든 박스 10개 / 50개 든 박스 1개) */
+.table .sub_row td { font-size: 12.5px; color: var(--color_muted); padding-top: 3px; padding-bottom: 3px; border-bottom-style: dashed; }
+.table .sub_row td:first-child { padding-left: 18px; }
 .table .num { text-align: right; }
 /* 표 머리글 안 통화 선택: 작은 알약 모양 칩 (누르면 통화 목록) */
 .th_select {
@@ -166,5 +189,10 @@
   .xf { min-width: 0; width: 100%; box-sizing: border-box; }
   /* 화면 미리보기에만 보이는 안내 (예: HS "(미확정)") — 인쇄·PDF에는 찍지 않는다 */
   .screen_only { display: none !important; }
+  /* 업로드 양식 PDF: 화면 미리보기의 최소 폭(엑셀 폭)을 풀어 쪽 폭에 맞춘다 */
+  /* 엑셀 칸마다 글자 크기가 달라 한꺼번에 80%로 줄인다 (표 폭은 쪽 폭 그대로) */
+  .print_target .tpl { min-width: 0 !important; width: 100% !important; zoom: 0.8; }
+  /* 채운 칸 노란 표시는 화면 확인용 — PDF에는 찍지 않는다 */
+  .print_target .tpl td.tpl_filled { background: none !important; box-shadow: none !important; }
 }
 @page { size: A4; margin: 10mm; }

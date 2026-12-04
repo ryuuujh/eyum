@@ -462,6 +462,7 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
 
 export type PiProductTotal = {
   code: string; units: number; ctn: number; price: number | null; notes: string[]; need_basis: boolean; need_currency: boolean;
+  pack: number | null;   // 반영할 개 수(EA). 박스 단위 줄인데 입수를 몰라 개 수로 바꿀 수 없으면 null (ctn = 올림한 박스 수, 입수가 없으면 0)
   price_unresolved: boolean;   // PI에 단가가 있었지만 반영하지 못함 (수량만 채우면 다른 단가로 금액이 나가지 않게 확인 필요)
 };
 
@@ -486,9 +487,12 @@ export function combine_pi_rows(
     const units = units_each.reduce<number>((a, u) => a + (u ?? 0), 0);
     const upc = p?.units_per_ctn ?? 0;
     const whole = upc > 0 && units % upc === 0;
-    const ctn = missing_upc || !whole ? 0 : units / upc;
-    if (upc && !whole && !missing_upc) {
-      notes.push(`PI 수량 ${units.toLocaleString("en-US")}개가 박스당 입수 ${upc}개로 나누어떨어지지 않음, 박스 수 미반영`);
+    // 개 수 기준으로 반영: 나누어떨어지지 않으면 가득 찬 박스 + 덜 찬 박스 1개 (12/04 요청: 예전에는 박스 수 미반영)
+    const ctn = missing_upc || !upc ? 0 : Math.ceil(units / upc);
+    const pack = missing_upc ? null : units;
+    if (pack != null && upc && !whole) {
+      const full = Math.floor(units / upc);
+      notes.push(`PI 수량 ${units.toLocaleString("en-US")}개 → ${full ? `${upc}개 든 박스 ${full}개 + ` : ""}${units - full * upc}개 든 박스 1개`);
     }
     if (!upc) notes.push("박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)");
     if (list.length > 1) notes.push(`PI ${list.length}개 행 합산 (${units.toLocaleString("en-US")}개)`);
@@ -499,13 +503,13 @@ export function combine_pi_rows(
     else if (known.every((x) => x != null)) notes.push("행별 개당 단가 상이, 단가 미반영");
     prices.forEach((x) => { if (x.note && !notes.includes(x.note)) notes.push(x.note); });
     // 수량을 채우지 못하면 단가도 채우지 않는다 (새 단가 × 예전 수량이 섞여 PI와 다른 금액이 되지 않게)
-    if (!ctn && price != null) {
+    if (pack == null && price != null) {
       price = null;
       notes.push("수량 미반영으로 단가 미반영 (박스 수 확인 후 단가 직접 입력)");
     }
     // 단가 칸이 비지 않았는데(무상 포함) 반영하지 못했으면 확인 필요
     const price_unresolved = price == null && list.some((r) => r.free || r.price !== 0 || !!r.price_text.trim());
-    return { code, units, ctn, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
+    return { code, units, ctn, pack, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
   });
 }
 

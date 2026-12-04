@@ -18,6 +18,7 @@ export type SourceProduct = {
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
   ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
+  unit_gross_g?: number | null;   // 팩당 포장 포함 중량(g). 덜 찬 박스 총중량 = 팩 수 × 이 값 + 빈 상자 무게
 };
 
 /** 부속물품 탭에서 "수출 선택"한 옵션 */
@@ -52,7 +53,8 @@ export type Bank = { bank: string; branch: string; addr: string; name: string; n
 export type BankAccount = Bank & { id: string; label: string };
 
 // price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
-export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean };
+// pack: 개 수(EA)로 넣었고 박스당 입수로 나누어떨어지지 않을 때만 둔다 → 가득 찬 박스 + 덜 찬 박스 1개 (ctn = 올림한 박스 수, 12/04 요청)
+export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean; pack?: number };
 export type AccessoryEntry = { qty: number; price: number | null; case_no: number; nw: number | null; gw: number | null };
 export type CaseEntry = { no: number; type: string };          // type = BOX_LIB id ('' = 선택 전)
 

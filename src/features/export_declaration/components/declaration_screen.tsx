@@ -138,7 +138,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     return (
       <section className={s.card}>
         <div className={s.alert} role="alert">
-          <b>CI/PL 미작성</b> — 제품 박스 수·부속물품 수량 없음 (송장번호·금액·수량·중량은 CI/PL 기준)
+          <b>CI/PL 미작성</b> — 제품·부속물품 수량 없음 (송장번호·금액·수량·중량은 CI/PL 기준)
           <div className={s.row} style={{ marginTop: 8 }}>
             <Link className={s.btn} href={cipl_href_for(country)}>CI/PL 작성하기</Link>
           </div>

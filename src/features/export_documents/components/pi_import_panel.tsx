@@ -27,7 +27,7 @@ type ProdRow = PiItem & { code: string; on: boolean };
 // currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
 type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; ai: "" | "ok"; total: PiResult["total"] };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
-export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; price: number | null; price_unresolved: boolean }[] };
+export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; pack: number | null; price: number | null; price_unresolved: boolean }[] };
 const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
 
 type Props = {
@@ -112,10 +112,10 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 수출 제품 표에서 통화를 ${pi_cur}로 바꾼 뒤 PI를 다시 불러오거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
-    const applied = totals.length > 0 && totals.every((x) => x.ctn && x.price != null);
+    const applied = totals.length > 0 && totals.every((x) => x.pack != null && x.price != null);
     if (sel.length && pi_cur === ci_cur && applied && sel_amounts.every((v) => v != null)) {
       const pi_sum = Math.round(sel_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100;
-      const ci_sum = round_money(totals.reduce((a, x) => a + line_amount(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0), x.price ?? 0, ci_cur), 0), ci_cur);
+      const ci_sum = round_money(totals.reduce((a, x) => a + line_amount(x.pack ?? 0, x.price ?? 0, ci_cur), 0), ci_cur);
       const ok = Math.abs(pi_sum - ci_sum) < 0.005;
       checks.push({ ok, text: ok ? `CI 반영 합계 ${money(ci_sum, ci_cur)} = PI 선택 품목 금액` : `CI 반영 합계 ${money(ci_sum, ci_cur)} ≠ PI 선택 품목 금액 ${money(pi_sum, ci_cur)}. 수량·단가를 확인하세요.` });
     } else if (sel.length && !applied) checks.push({ ok: false, text: "일부 품목의 수량·단가가 미반영되어 합계를 비교하지 않았습니다. 반영 후 CI 금액을 확인하세요." });
@@ -126,7 +126,8 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     onApply({
       file: review.file,
       fields: review.rows.filter((r) => r.on).map((r) => [r.path, r.new_value]),
-      items: totals.filter((x) => x.ctn).map((x) => ({ code: x.code, ctn: x.ctn, price: x.price, price_unresolved: x.price_unresolved })),
+      // 개 수를 정할 수 있는 제품만 반영 (입수가 없어도 개 수는 반영, 박스 수는 계산 불가로 남음)
+      items: totals.filter((x) => x.pack != null).map((x) => ({ code: x.code, ctn: x.ctn, pack: x.pack, price: x.price, price_unresolved: x.price_unresolved })),
     });
     set_review(null);
   }
@@ -136,7 +137,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   });
   const unknown_currency = raw_totals.some((x) => x.need_currency);
   const unknown_basis = raw_totals.some((x) => x.need_basis);
-  const count = review ? review.rows.filter((r) => r.on).length + totals.filter((x) => x.ctn).length : 0;
+  const count = review ? review.rows.filter((r) => r.on).length + totals.filter((x) => x.pack != null).length : 0;
   const missing = review ? review.rows.filter((r) => !r.new_value).length : 0;
 
   return (
@@ -232,12 +233,12 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
               <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI 반영 값 <span className={s.muted}>· 선택한 행을 제품별로 합산</span></h3>
               {totals.length ? (
                 <table className={s.dialog_table}>
-                  <thead><tr><th>제품</th><th>박스 (개 수)</th><th>CI 단가 (개당 {ci_cur})</th><th>비고</th></tr></thead>
+                  <thead><tr><th>제품</th><th>수량 (박스)</th><th>CI 단가 (개당 {ci_cur})</th><th>비고</th></tr></thead>
                   <tbody>
                     {totals.map((x) => (
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
-                        <td>{x.ctn ? <b>{x.ctn}박스 ({(x.ctn * (products.find((p) => p.code === x.code)?.units_per_ctn ?? 0)).toLocaleString("en-US")}개)</b> : "미반영"}</td>
+                        <td>{x.pack != null ? <b>{x.pack.toLocaleString("en-US")}개{x.ctn ? ` (${x.ctn}박스)` : " (박스당 입수 미등록, 박스 수 계산 불가)"}</b> : "미반영"}</td>
                         <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
@@ -253,7 +254,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
               )}
             </>
           ) : <p className={s.muted}>품목 표를 인식하지 못했습니다. Description, Quantity 열이 있는지 확인하세요.</p>}
-          <p className={s.muted} style={{ marginTop: 10 }}>박스 수 = PI 수량 ÷ 박스당 입수(제품 관리). &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>
+          <p className={s.muted} style={{ marginTop: 10 }}>수량은 PI 개 수 그대로, 박스 수 = 개 수 ÷ 박스당 입수(제품 관리). 나누어떨어지지 않으면 남은 개 수를 담은 박스 1개를 따로 적습니다. &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>
               {review.ai === "ok"
