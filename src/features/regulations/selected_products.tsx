@@ -7,6 +7,8 @@ import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview } from "./regulation_review";
 import { useSelectedScreening, type ProductDetailState } from "./use_selected_screening";
 import { useSfaWordingStore } from "./use_sfa_wording";
+import { ReviewHistory } from "./review_history";
+import { useReviewAccount, type ReviewAccount } from "./use_review_account";
 import type { SgHsView } from "./sg_hs_view";
 import styles from "./regulations.module.css";
 
@@ -24,7 +26,7 @@ function hs_summary(detail: ProductDetailState, country: Country, sg_view: SgHsV
 }
 
 // 가로 제품 탭으로 제품을 바꾸고, 아래로 스크롤하며 그 제품의 HS → 제품 특성 → 체크리스트를 본다.
-function ScreeningList({ products, country }: { products: ProductOption[]; country?: Country }) {
+function ScreeningList({ products, country, account }: { products: ProductOption[]; country?: Country; account: ReviewAccount }) {
   const [opened_code, set_opened_code] = useState(products[0].code);
   const active = products.find((item) => item.code === opened_code) ?? products[0];
   const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
@@ -122,7 +124,7 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
       {rows.map(({ item, detail, sg_view, hs6 }) => detail.status === "ready" &&
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
-          show_start={() => requestAnimationFrame(show_start)} wording={wording} />)}
+          show_start={() => requestAnimationFrame(show_start)} wording={wording} account={account} />)}
     </div></div></div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>
@@ -131,6 +133,8 @@ function ScreeningList({ products, country }: { products: ProductOption[]; count
 }
 
 export function SelectedProducts({ country }: { country?: Country }) {
+  // 계정 저장(진행 초안·내 검토 이력). 사용자가 바뀌면 key가 달라져 검토 목록과 이력 창을 새로 만든다(이전 사용자의 답·이력이 남지 않게).
+  const account = useReviewAccount();
   const [attempt, set_attempt] = useState(0);
   const [list, set_list] = useState<ListState>({ status: "loading" });
   const product_link = workspace_href("/products", country);
@@ -161,7 +165,7 @@ export function SelectedProducts({ country }: { country?: Country }) {
       <p className={styles.note}>제품 관리에서 ‘수출할 제품’을 체크하면 이곳에서 검토를 시작해요.</p>
       <div className={styles.actions}><Link href={product_link}>제품 관리에서 선택하기</Link></div>
     </section>;
-    return <ScreeningList products={list.products} country={country} />;
+    return <ScreeningList key={account.key} products={list.products} country={country} account={account} />;
   }
 
   const has_products = list.status === "ready" && list.products.length > 0;
@@ -170,6 +174,7 @@ export function SelectedProducts({ country }: { country?: Country }) {
       <h1>식품 규제</h1>
       <div className={styles.header_side}>
         <div className={styles.context_item}><span>수출 경로</span><strong>한국 → {country?.name ?? "국가 선택"}</strong></div>
+        <ReviewHistory key={account.key} account={account} country={country} />
         {has_products && <Link className={styles.change_link} href={product_link}>제품 선택 변경</Link>}
       </div>
     </header>

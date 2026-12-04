@@ -375,3 +375,46 @@
 }
 /* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
 .flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }
+
+/* 계정 저장: 검토 박스 맨 위의 저장 상태 한 줄(이어서 검토·임시 저장됨·실패 시 다시 시도·로그인 안내) */
+.save_line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; margin: 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; }
+.save_line b { color: var(--reg_green); }
+.save_line a { color: var(--reg_green); font-weight: 620; }
+.save_line [data-recheck] { padding: 1px 7px; border-radius: 5px; background: #fff1d7; color: #6f4310; }
+.save_line[data-save-state="failed"] { color: #8a2f1c; }
+.link_button { padding: 0; border: 0; background: none; color: var(--reg_green); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+/* ③의 ‘검토 결과 저장’ 안내: 버튼 줄 아래 한 줄 전체 */
+.save_note { flex-basis: 100%; margin: 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
+.save_note:empty { display: none; }
+
+/* 내 검토 이력: 제목 옆 버튼과 화면 위에 뜨는 창(dialog). 열어도 아래 검토 화면은 그대로다. */
+.history_button { flex: none; min-height: 32px; padding: 4px 11px; border: 1px solid var(--color_primary_border, #b9d3c4); border-radius: 6px;
+  background: #f1f8f4; color: var(--reg_green); font-size: .8rem; font-weight: 650; cursor: pointer; }
+.history { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid #cbd7d8; border-radius: 12px;
+  background: #f6f8f8; color: var(--reg_ink); overflow: auto; overscroll-behavior: contain; }
+.history::backdrop { background: rgb(20 35 45 / .38); }
+.history_head { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  padding: 12px 16px; border-bottom: 1px solid #dbe4e6; background: white; }
+.history_head h2 { margin: 0; font-size: 1.05rem; }
+.history_head .actions { margin: 0; }
+.history_body { display: grid; gap: 14px; padding: 14px 16px 18px; }
+.history_body > p { margin: 0; }
+.history_meta { margin: 0; font-size: .85rem; line-height: 1.55; }
+.history_meta small { color: var(--reg_muted); }
+.history_list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.history_list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 13px; border: 1px solid #d6e0e3;
+  border-radius: 8px; background: white; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.history_list button strong { grid-column: 1; }
+.history_list button span:not([class]) { grid-column: 1; color: var(--reg_muted); font-size: .8rem; }
+.history_list button [class] { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+@media (max-width: 550px) {
+  .history { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
+  .history_body { padding: 12px 10px 16px; }
+  .history_button, .history_head .actions button { min-height: 44px; }
+}
+/* 저장 상태 줄은 단계 카드의 버튼 줄 아래(오른쪽 정렬). ③에서는 결과 버튼 줄 안에서 한 줄 전체 */
+.save_line { justify-content: flex-end; margin-top: 6px; text-align: end; }
+.actions .save_line { flex-basis: 100%; margin-top: 0; }
+@container (max-width: 550px) {
+  .save_line { justify-content: flex-start; text-align: start; }
+}

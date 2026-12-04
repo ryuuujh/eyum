@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { basic_documents, classification_sources } from "./checklist";
@@ -22,6 +22,11 @@ import {
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
+import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
+import { build_snapshot, type ReviewSnapshot } from "./review_snapshot";
+import { AccountChangedError, type ResultSummary } from "./storage";
+import type { SaveState } from "./draft_saver";
+import { account_notice, type ReviewAccount } from "./use_review_account";
 import {
   current_index, edit_target, is_last_question, next_from_hs, next_question, open_target, previous_question, shown_stage, start_flow, view_stage,
   type FlowMove, type FlowStage, type FlowTarget, type ReviewFlow,
@@ -55,6 +60,7 @@ function SectionHead({ section, children }: { section: (typeof sections)[keyof t
 const ids = {
   hs_next: "review_hs_next", card: "review_question", card_title: "review_question_title",
   result_title: `${sections.result.id}_title`, docs_toggle: "basic_docs_toggle", docs_panel: "basic_docs_preview",
+  save_line: "review_save_line", save_result: "review_save_result",
 } as const;
 
 // 고정된 제품 탭 줄의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
@@ -155,6 +161,40 @@ function fit_space(space: HTMLElement) {
   const gap = bar_bottom() - box.top + title_gap;
   space.style.setProperty("--reg_track_min", `${Math.ceil(offset - gap + height) + 1}px`);
   space.dataset.tail = "";
+}
+
+type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
+  | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
+type ResultSave = { status: "idle" }
+  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; input: ReviewInput; country: CountryCode }
+  | { status: "saved"; summary: ResultSummary; input: ReviewInput; country: CountryCode };
+const idle_save: SaveState = { status: "idle" };
+// 이 페이지에서 만든 초안의 순번. 같은 페이지(client)의 초안끼리만 비교하므로 기기 시계 차이와 무관하다.
+const page_id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
+let last_seq = 0;
+function next_seq() { last_seq = Math.max(Date.now(), last_seq + 1); return last_seq; }
+const no_subscribe = () => () => {};
+const time_format = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+export function format_time(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : time_format.format(date);
+}
+
+// 검토 박스 맨 위의 저장 상태 한 줄. 계정에 저장하지 않는 경우(로그인 전·연결 없음)는 그렇다고 말하고, 저장 성공으로 표시하지 않는다.
+function SaveLine({ account, load, state, country, retry }: {
+  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void;
+}) {
+  if (account.mode !== "ready") return <span role="status" data-account-notice={account.mode}>
+    {account_notice[account.mode]}
+    {account.mode === "signed_out" && <> <Link href={workspace_href("/login_management", country)}>로그인</Link></>}
+  </span>;
+  if (load.status === "skipped") return <span role="status">진행 상태를 불러오지 못해 이 제품은 이번에 계정에 저장하지 않아요. 새로고침하면 다시 불러와요.</span>;
+  if (state.status === "failed") return <span role="alert" data-save-failed>
+    임시 저장하지 못했어요. 입력은 이 화면에 그대로 있어요. <button type="button" className={styles.link_button} onClick={retry}>다시 시도</button>
+  </span>;
+  if (state.status === "waiting" || state.status === "saving") return <span role="status">임시 저장 중…</span>;
+  if (state.status === "saved" && state.saved_at) return <span role="status" data-saved>임시 저장됨 · {format_time(state.saved_at)}</span>;
+  return <span role="status">답하거나 단계를 넘기면 계정에 자동으로 임시 저장돼요.</span>;
 }
 
 function recorded(field?: SharedField) {
@@ -263,11 +303,11 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 
 // 제품 특성 카드. 한 카드에 한 질문만 보이고 ‘이전’·‘다음’으로 카드 내용만 바뀐다(카드 id는 그대로).
 // 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
-function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, docs_toggle, docs_panel }: {
+function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, docs_toggle, docs_panel, status }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: ReturnType<typeof wording_view>; last: boolean; guide: boolean;
   finding: Omit<Parameters<typeof QuestionAside>[0], "question" | "answer">;
-  set_input: (update: (old: ReviewInput) => ReviewInput) => void; previous: () => void; next: () => void;
-  docs_toggle: ReactNode; docs_panel: ReactNode;
+  set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
+  docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode;
 }) {
   return <div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
     <div className={styles.columns}>
@@ -293,7 +333,7 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
         {question.inputs?.filter((item) => !item.when || (answer && item.when.includes(answer))).map((item) => <label key={item.id} className={styles.text_input}>
           <span>{item.label}</span>
           <input type="text" id={`input_${item.id}`} name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
-            onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value)); }} />
+            onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value), "text"); }} />
           {item.help && <small>{item.help}</small>}
         </label>)}
       </div>
@@ -307,14 +347,15 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
     </div>
     {/* 답을 고르면 안내는 숨기되 자리는 남겨 카드 높이(페이지 끝의 스크롤 위치)가 바뀌지 않게 한다. */}
     <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
+    {status}
     {docs_panel}
   </div>;
 }
 
 // 제품 코드별로 마운트를 유지해 답변·진행 단계·보던 질문·필터를 보관하고, 현재 열어 둔 제품만 화면에 그린다.
-export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, wording }: {
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, wording, account }: {
   country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
-  show_start: () => void; wording: SfaWordingStore;
+  show_start: () => void; wording: SfaWordingStore; account: ReviewAccount;
 }) {
   const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
@@ -384,6 +425,71 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       window.removeEventListener("resize", fit);
     };
   }, [inner]);
+  // 계정 저장(진행 초안). 로그인한 사용자만. 이 제품의 국가별 초안을 처음 한 번 불러오고, 불러오는 동안에는 검토를 그리지 않아
+  // 빈 첫 화면이 기존 초안을 덮어쓰지 않게 한다. 불러온 뒤에는 답·진행 위치가 바뀔 때마다 그 국가 초안을 자동 저장한다(draft_saver.ts).
+  const store = account.mode === "ready" ? account : null;
+  const [load, set_load] = useState<DraftLoad>(() => (store ? { status: "loading" } : { status: "off" }));
+  // 국가별로 마지막에 불러오거나 저장을 맡긴 초안(JSON). 같으면 다시 보내지 않는다.
+  const known = useRef(new Map<CountryCode, string>());
+  const change_kind = useRef<"choice" | "text">("choice");
+  useEffect(() => {
+    if (!store || load.status !== "loading") return;
+    let live = true;
+    store.saver.settle(`${product.code}:`).then(() => (live ? store.store.load_drafts(product.code) : [])).then((loaded) => {
+      if (!live) return;
+      // 저장에 실패해 아직 DB에 없는 값(예: ‘새 검토 시작’ 저장 실패 뒤 제품 정보를 다시 불러옴)이 있으면 그 값이 DB보다 새 값이다.
+      // DB의 예전 답을 화면에 되살리지 않고, ‘다시 시도’가 같은 값을 보내 화면과 DB가 같아지게 한다.
+      const rows = [...loaded];
+      for (const code of draft_countries) {
+        const unsent = store.saver.unsent(`${product.code}:${code}`);
+        if (!unsent) continue;
+        const at = rows.findIndex((row) => row.country === code);
+        const row = { country: code, draft: unsent, updated_at: new Date().toISOString() };
+        if (at >= 0) rows[at] = row; else rows.push(row);
+      }
+      const restored = restore_drafts(product, rows);
+      for (const row of rows) known.current.set(row.country, JSON.stringify(encode_draft(product, row.country, restored.input, restored.flows[row.country])));
+      set_input(restored.input);
+      set_flows(restored.flows);
+      shown.current = null;
+      set_load({ status: "ready", resumed: restored.resumed, recheck: restored.recheck });
+    }, (error) => {
+      if (live && !(error instanceof AccountChangedError)) set_load({ status: "failed" });
+    });
+    return () => { live = false; };
+  }, [store, load.status, product]);
+  // 지금 답·진행 위치를 국가별 초안으로 저장 대기열에 넣는다(바뀐 국가만).
+  function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, kind: "choice" | "text") {
+    if (!store) return;
+    for (const code of draft_countries) {
+      if (!next_flows[code] && !known.current.has(code)) continue;
+      const payload = encode_draft(product, code, next_input, next_flows[code]);
+      const json = JSON.stringify(payload);
+      if (known.current.get(code) === json) continue;
+      known.current.set(code, json);
+      // 순번(seq)과 이 페이지의 ID(client): 페이지를 떠날 때의 요청과 보내던 요청이 뒤바뀌어 도착해도 DB가 예전 값으로 덮지 않는다(마이그레이션 트리거).
+      const ordered = { ...payload, seq: next_seq(), client: page_id };
+      store.saver.schedule(`${product.code}:${code}`, (draft) => store.store.save_draft(product.code, code, draft), ordered, kind,
+        (draft) => store.store.save_draft_on_exit(product.code, code, draft));
+    }
+  }
+  useEffect(() => {
+    if (!store || load.status !== "ready") return;
+    persist(input, flows, change_kind.current);
+    change_kind.current = "choice";
+  });
+  // 제품·국가를 바꾸면 모아 두던 글자 입력을 바로 보낸다(마지막 입력이 그 초안에 남게).
+  useEffect(() => {
+    if (!store || !active) return;
+    const key = `${product.code}:${country.code}`;
+    return () => store.saver.flush(key);
+  }, [store, active, product.code, country.code]);
+  const save_key = `${product.code}:${country.code}`;
+  const save_state = useSyncExternalStore(store ? store.saver.subscribe : no_subscribe,
+    () => (store ? store.saver.state(save_key) : idle_save), () => idle_save);
+  // ‘검토 결과 저장’. 같은 클릭의 중복 전송은 같은 요청 ID(한 건), 실패 후 ‘다시 시도’도 같은 요청 ID로 보낸다.
+  const [result_save, set_result_save] = useState<ResultSave>({ status: "idle" });
+  const result_busy = useRef(false);
   const wording_state = useSfaWording(wording,
     active && flow.reached !== "hs" && wording_question_ids(product, country.code, answers).length > 0);
 
@@ -432,10 +538,20 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 체크리스트·미답 목록의 질문 버튼(q_{질문})과 입력란 버튼(input_{입력}). 그 질문을 카드에 열고 대상으로 이동한다.
   const go_target = (target: string) => go(open_target(flow, questions, target));
 
+  // ‘새 검토 시작’: 지금 제품·국가의 진행 초안만 처음부터(review_draft.ts restart_country). 저장한 결과 이력은 그대로다.
   function restart() {
-    set_input(empty_input);
+    const other = draft_countries.filter((code) => code !== country.code);
+    const other_active = other.some((code) => !!flows[code] || known.current.has(code)
+      || [...Object.keys(input.answers), ...Object.keys(input.texts)].some((id) => id_country(id) === code));
+    const next_input = restart_country(input, country.code, other_active);
+    const next_flows = { ...flows, [country.code]: start_flow };
+    set_input(next_input);
     set_filter(null);
-    set_flows({});
+    set_flows(next_flows);
+    // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
+    if (load.status === "ready") persist(next_input, next_flows, "choice");
+    set_result_save({ status: "idle" });
+    if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
     set_guide(null);
     set_docs_open(false);
     pending.current = null;
@@ -455,6 +571,66 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     {docs_open ? "기본 서류 미리보기 닫기" : "기본 서류 먼저 보기"}
   </button>;
   const docs_panel = stage !== "result" && docs_open && <BasicDocsPreview country={country} close={close_docs} />;
+
+  if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;
+  if (load.status === "loading") return <p role="status" className={styles.message}>이어서 검토할 진행 상태를 불러오는 중이에요.</p>;
+  if (load.status === "failed") return <div role="alert" className={styles.message}>
+    <h3>저장해 둔 진행 상태를 불러오지 못했어요</h3>
+    <p className={styles.note}>다시 불러오거나, 이번에는 계정에 저장하지 않고 검토할 수 있어요(기존 초안은 바뀌지 않아요).</p>
+    <div className={styles.actions}>
+      <button type="button" className={styles.primary} onClick={() => set_load({ status: "loading" })}>다시 불러오기</button>
+      <button type="button" onClick={() => set_load({ status: "skipped" })}>저장하지 않고 검토</button>
+    </div>
+  </div>;
+
+  function save_result(retry: boolean) {
+    if (!store || result_busy.current) return;
+    const again = retry && result_save.status === "failed" && result_save.input === input ? result_save : null;
+    const request_id = again?.request_id ?? crypto.randomUUID();
+    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => title_of(item).title);
+    result_busy.current = true;
+    set_result_save({ status: "saving", request_id, snapshot, input, country: country.code });
+    store.store.save_result(request_id, snapshot).then((summary) => {
+      result_busy.current = false;
+      set_result_save({ status: "saved", summary, input, country: country.code });
+    }, (error) => {
+      result_busy.current = false;
+      if (error instanceof AccountChangedError) return;
+      set_result_save({ status: "failed", request_id, snapshot, input, country: country.code });
+    });
+  }
+  const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
+  const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
+  // 저장 상태 한 줄은 지금 보고 있는 단계의 카드 버튼 아래에 하나만 둔다(① ‘다음’ 아래, ② 질문 버튼 아래, ③ 결과 버튼 아래).
+  // 단계 위치(탭 줄 아래 도착 위치)를 밀지 않고, 답하는 동안 바로 보인다.
+  const view_now = view_stage(flow, questions);
+  const save_line = <div id={ids.save_line} className={styles.save_line} data-save-state={store && load.status === "ready" ? save_state.status : load.status === "skipped" ? "skipped" : account.mode}>
+    {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
+    {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
+    {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
+    <SaveLine account={account} load={load} state={save_state} country={country}
+      retry={() => store?.saver.retry(save_key)} />
+  </div>;
+  // 지금 답·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답을 바꾸면 다음 저장은 새 이력이다.
+  const result_now = result_save.status !== "idle" && result_save.country === country.code && (result_save.status === "saving" || result_save.input === input)
+    ? result_save : null;
+  const result_actions = <>
+    {questions.length > 0 && <button type="button" data-flow="edit" onClick={() => { const target = edit_target(questions, answers); if (target) go_target(target); }}>답변 수정</button>}
+    <button type="button" onClick={restart}>새 검토 시작</button>
+    <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
+      disabled={!store || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
+      onClick={() => save_result(result_now?.status === "failed")}>
+      {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
+    </button>
+    <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note>
+      {!store ? (account.mode === "signed_out" ? "검토 결과 저장은 로그인이 필요해요." : "계정 연결 설정이 없어 검토 결과를 저장할 수 없어요.")
+        : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
+        : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
+        : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
+        : "지금 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 남겨요."}
+    </p>
+    {view_now === "result" && save_line}
+  </>;
 
   return <>
     <section id={sections.hs.id} className={styles.review_section} aria-labelledby={`${sections.hs.id}_title`}>
@@ -495,6 +671,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next"
             onClick={() => go(next_from_hs(flow, questions))}>{questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
         </div>
+        {view_now === "hs" && save_line}
         {docs_in_hs && docs_panel}
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </div>
@@ -505,10 +682,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         {questions.length > 0 && <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>답변 {answered}/{questions.length}</span>}
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${index + 1}/${questions.length}`} answer={answers[question.id]} texts={texts}
-        view={title_of(question)} last={is_last_question(flow, questions)} finding={finding} set_input={set_input}
+        view={title_of(question)} last={is_last_question(flow, questions)} finding={finding}
+        set_input={(update, kind) => { change_kind.current = kind ?? "choice"; set_input(update); }}
         guide={guide?.country === country.code && guide.id === question.id}
         previous={() => go(previous_question(flow, questions))} next={() => go(next_question(flow, questions, answers))}
-        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} /> : <div className={styles.card}>
+        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={view_now === "traits" ? save_line : null} /> : <div className={styles.card}>
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>{product.parts.length ? "제품의 확인값을 반영했어요" : "등록된 구성품이 없습니다"}</h3>
         <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 아래 체크리스트를 볼 수 있어요."
           : "구성품 정보가 필요한 항목은 판정 대기로 두고 기본 서류를 확인할 수 있어요."}</p>
@@ -531,8 +709,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       </div>}
       <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
-        edit={questions.length ? () => { const target = edit_target(questions, answers); if (target) go_target(target); } : undefined}
-        restart={restart} go_question={go_target} question_title={(item) => title_of(item).title}>
+        actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>
     </section>}

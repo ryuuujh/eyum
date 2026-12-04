@@ -12,8 +12,11 @@ export type Texts = Partial<Record<string, string>>;
 export type Applicability = "필수" | "판정 대기" | "해당 없음";
 export type FollowUp = { owner: string; action: string };
 
-type ProductInput = Pick<SharedProduct, "code" | "name_ko" | "fields"> & {
-  components: Pick<SharedProduct["components"][number], "name" | "amount" | "unit" | "quantity">[];
+// 구성품 ID(components[].id, fields[].component_id)는 제품 관리 PR #23의 계약이다. 현재 응답에는 없을 수 있어 선택 값으로 읽는다.
+// ID가 있으면 구성품 칸을 ID로 찾고 규제 검토 초안의 답을 그 ID에 연결한다(review_draft.ts). 없으면 지금처럼 이름·순서로 찾는다.
+type ProductInput = Pick<SharedProduct, "code" | "name_ko"> & {
+  fields: (SharedField & { component_id?: string })[];
+  components: (Pick<SharedProduct["components"][number], "name" | "amount" | "unit" | "quantity"> & { id?: string; ingredients?: unknown })[];
 };
 
 export function field_note(field?: SharedField) {
@@ -80,16 +83,20 @@ export function read_product(product: ProductInput) {
   const parts = product.components.map((part, index) => {
     const occurrence = occurrences.get(part.name) ?? 0;
     occurrences.set(part.name, occurrence + 1);
-    const component_field = (name: string) => product.fields.filter((item) =>
-      item.scope === "component" && item.component === part.name && item.field === name
+    const by_id = (name: string) => part.id ? product.fields.find((item) => item.scope === "component" && item.component_id === part.id && item.field === name) : undefined;
+    const component_field = (name: string) => by_id(name) ?? product.fields.filter((item) =>
+      item.scope === "component" && item.component === part.name && item.field === name && !(part.id && item.component_id)
     )[occurrence];
     const animal_field = component_field("animal_ingredient");
     const value = confirmed(animal_field) ? animal_field.value : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
     return {
+      component_id: part.id ?? null,
       name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
-      steamed: read_part_steamed(part.name, component_field("steamed")),
+      // 원재료 구성(제품 관리 원재료 트리). 검토 초안이 구성품의 검토 근거가 바뀌었는지 비교할 때만 쓴다(review_draft.ts, 해시로만 저장).
+      ingredient_tree: part.ingredients ?? null,
+      steamed: part.id && by_id("steamed") ? read_steamed(by_id("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
   });
   // 시연용 가공 상태 후보는 가상 테스트 떡볶이에 확인된 HS 190190이 있을 때만 보여준다.

@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
-import { build_checklist, classification_sources, row_matches, row_waiting_questions } from "./checklist";
-import { hs6_state_label } from "./hs6";
-import { animal_finding, classification, steam_answer, type Answers, type Applicability, type ReviewProduct, type Texts } from "./screening";
-import { review_questions, sfa_meat_fat_finding } from "./sfa_meat_fat";
-import { certificate_type_note, fr_comp_finding } from "./eu_composite";
-import type { Question } from "./screening";
+import { row_matches } from "./checklist";
+import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
+import { certificate_type_note } from "./eu_composite";
+import { build_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
 
@@ -20,36 +18,35 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
   return <span className={styles.official_tag}>{label}</span>;
 }
 
-// ③ 체크리스트 영역: 남은 확인 사항과 서류·절차 체크리스트. 목록과 적용 상태는 시연 예시다.
+// ③ 체크리스트 영역(지금 검토): 지금 답으로 스냅샷(review_snapshot.ts)을 만들어 ChecklistView로 그린다.
 // 답하기 전에도 그린다. 미답 질문에 의존하는 행은 ‘답이 필요한 질문’과 그 질문으로 가는 버튼을 보인다(go_question, question_title).
-export function ChecklistResult({ country, product, answers, texts, filter, set_filter, edit, restart, go_question, question_title, children }: {
+export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
-  edit?: () => void; restart: () => void;
-  go_question?: (id: string) => void; question_title?: (question: Question) => string; children: ReactNode;
+  actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string; children: ReactNode;
 }) {
-  const groups = build_checklist(country, product, answers, texts);
+  const snapshot = build_snapshot(country, product, answers, texts, question_title);
+  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question}>{children}</ChecklistView>;
+}
+
+// 체크리스트 스냅샷을 그린다. 지금 검토와 저장한 검토 결과(내 검토 이력)가 같은 화면을 쓴다.
+// go_question이 없으면(저장한 결과) ‘답이 필요한 질문’은 버튼 대신 글로만 보인다.
+export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, children }: {
+  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
+  actions?: ReactNode; go_question?: (id: string) => void; children?: ReactNode;
+}) {
+  const { groups, tasks, basis, reasons, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
-  const code = classification(product, steam_answer(product, answers), country.code);
-  const animal = animal_finding(product, answers);
-  const tasks = rows.flatMap((row) => row.follow_ups ?? []);
-  if (code.follow_up) tasks.unshift(code.follow_up);
-  const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
-  const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
-  const official_row = rows.find((row) => row.official);
-  const official_label = official_row ? official_row.official_label ?? "SFA 공식 규칙" : null;
-  const all_questions = review_questions(product, country.code, answers);
-  const waiting = all_questions.filter((question) => !answers[question.id]);
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
   const overlaps = rows.filter((row) => filters.filter((item) => item !== "전체" && row_matches(row, item)).length > 1);
-  const unanswered = waiting.length;
-  const source = classification_sources[country.code];
+  const unanswered = snapshot.unanswered.length;
+  const source = snapshot.classification_source;
 
   return <>
     <section className={styles.card}>
       <div className={result.layout}>
         <div>
-          <p className={styles.kicker}>{country.name} 수출 검토 결과</p>
+          <p className={styles.kicker}>{snapshot.country.name} 수출 검토 결과</p>
           <h2>남은 확인 사항 <span className={result.count}>{tasks.length}건</span></h2>
           {unanswered > 0 && <p className={styles.note}>아직 답하지 않은 제품 질문이 {unanswered}개 있어요.</p>}
           {tasks.length ? <ol className={result.tasks}>{tasks.map((task) =>
@@ -59,21 +56,13 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
         <aside className={result.basis}>
           <h3>검토에 사용한 정보</h3>
           <dl className={styles.facts}>
-            <div><dt>검토 제품</dt><dd>{product.name}</dd></div>
-            <div><dt>HS 6자리</dt><dd>{product.hs6 ?? (product.hs.kind === "registered" ? `${product.hs.value} · ${hs6_state_label(product.hs)}` : hs6_state_label(product.hs))}</dd></div>
-            <div><dt>현지 품목코드</dt><dd>{code.title}</dd></div>
-            <div><dt>동물성 원료 관련 서류</dt><dd>{animal.status}</dd></div>
-            {sfa && <div><dt>SFA 육류·동물성 유지 평가</dt><dd>{sfa.status} · {sfa.title}</dd></div>}
-            {comp && <div><dt>EU 복합식품 COMP</dt><dd>{comp.status} · {comp.title}</dd></div>}
+            {basis.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
           </dl>
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
-            <p>{code.reason}</p><p>{animal.reason}</p>{sfa && <p>{sfa.reason}</p>}{comp && <p>{comp.reason}</p>}
+            {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
           </details>
-          <div className={`${styles.actions} ${result.basis_actions}`}>
-            {edit && <button type="button" data-flow="edit" onClick={edit}>답변 수정</button>}
-            <button type="button" onClick={restart}>새 검토 시작</button>
-          </div>
+          {actions && <div className={`${styles.actions} ${result.basis_actions}`}>{actions}</div>}
         </aside>
       </div>
       {children}
@@ -101,7 +90,7 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
         return <div key={group.title} className={result.group}>
           <h3>{group.title} <span>{visible.length}</span></h3>
           {visible.map((row) => {
-            const need = row_waiting_questions(row, waiting, all_questions);
+            const need = row.waiting ?? [];
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
             return <details key={row.id} className={result.row} data-row={row.id}
@@ -120,10 +109,10 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
             <div className={result.row_detail}>
               {need.length > 0 && <div className={result.documents} data-waiting-questions>
                 <h4>답이 필요한 질문 · 답하면 이 항목이 갱신돼요</h4>
-                <ul>{need.map(({ question, input, target }) => <li key={target}>
-                  <button type="button" className={result.question_link} data-target={target} onClick={() => go_question?.(target)}>
-                    <small>{question.label}</small><span>{input ? `${input.label} 입력` : question_title ? question_title(question) : question.title}</span>
-                  </button>
+                <ul>{need.map(({ label, text, target }) => <li key={target}>
+                  {go_question ? <button type="button" className={result.question_link} data-target={target} onClick={() => go_question(target)}>
+                    <small>{label}</small><span>{text}</span>
+                  </button> : <span className={result.question_link} data-saved-need><small>{label}</small><span>{text}</span></span>}
                 </li>)}</ul>
               </div>}
               <p><b>준비 시점</b> {row.timing}</p>
