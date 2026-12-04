@@ -65,6 +65,15 @@ export function visible_items(builtins: { key: string }[], other_key: string, li
   ];
 }
 
+/**
+ * 선택 칸에서 '✎ 목록 편집'·'+ 국가 추가'를 고른 뒤 창을 연다.
+ * 고르는 순간(change)에 바로 열면, 일부 브라우저는 드롭다운을 닫는 그 클릭을 '창 바깥 클릭'으로 보고 방금 연 창을 곧바로 닫는다
+ * (오류 없이 아무 창도 안 뜨고 선택 칸만 원래 값으로 돌아감). 클릭 처리가 끝난 다음 화면을 그릴 때 연다
+ */
+export function open_after_pick(open: () => void) {
+  window.setTimeout(() => window.requestAnimationFrame(open), 0);
+}
+
 /** 편집 창을 anchor(선택 칸·버튼) 아래에 같은 폭으로 띄운다 (좁으면 최소 폭) */
 export function open_list_editor(panel: HTMLElement | null, anchor: HTMLElement | null) {
   if (!panel || !anchor) return;
@@ -240,7 +249,7 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
         value={value}
         aria-label={aria_label}
         onChange={(e) => {
-          if (e.target.value === edit_value) open_list_editor(panel_ref.current, select_ref.current);
+          if (e.target.value === edit_value) open_after_pick(() => open_list_editor(panel_ref.current, select_ref.current));
           else on_change(e.target.value);
         }}
       >
