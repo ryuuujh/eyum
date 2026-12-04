@@ -168,15 +168,10 @@ export function SelectedProducts({ country }: { country?: Country }) {
     return <ScreeningList key={account.key} products={list.products} country={country} account={account} />;
   }
 
-  const has_products = list.status === "ready" && list.products.length > 0;
   return <div className={styles.workspace}>
     <header className={styles.header}>
       <h1>식품 규제</h1>
-      <div className={styles.header_side}>
-        <div className={styles.context_item}><span>수출 경로</span><strong>한국 → {country?.name ?? "국가 선택"}</strong></div>
-        <ReviewHistory key={account.key} account={account} country={country} />
-        {has_products && <Link className={styles.change_link} href={product_link}>제품 선택 변경</Link>}
-      </div>
+      <ReviewHistory key={account.key} account={account} country={country} />
     </header>
     {body()}
   </div>;

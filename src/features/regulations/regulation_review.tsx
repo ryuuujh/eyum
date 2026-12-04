@@ -69,7 +69,7 @@ function bar_bottom() {
 }
 
 // 스크롤 방식은 보고 있는 단계(view)로 정한다.
-//   - ①·②: 검토 박스(review_space)만 안에서 스크롤한다. 국가 선택·제목·수출 경로·제품 탭은 그대로다(바깥 페이지 scrollY 변화 없음).
+//   - ①·②: 검토 박스(review_space)만 안에서 스크롤한다. 국가 선택·제목·제품 탭은 그대로다(바깥 페이지 scrollY 변화 없음).
 //   - ③: 박스 제한을 풀고 페이지 스크롤 하나로 읽는다.
 // 모드 전환(data-inner)과 높이 계산은 RegulationReview의 useLayoutEffect가, 이동 스크롤은 아래 reveal·restore가 한다.
 const space_id = "review_space";

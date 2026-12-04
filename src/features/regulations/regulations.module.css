@@ -20,13 +20,14 @@
   gap: 13px;
 }
 
-.header, .context_item {
+.header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
 }
 
-.header { justify-content: space-between; gap: 10px 24px; }
 .header h1 {
   margin: 0;
   font-size: 1.395rem;
@@ -35,15 +36,9 @@
   font-weight: 730;
 }
 
-.context_item { min-width: 0; max-width: 100%; gap: 7px; }
-.context_item > span { color: var(--reg_muted); font-size: .76rem; font-weight: 540; }
-.context_item strong { font-size: .81rem; font-weight: 610; }
-.header_side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 18px; min-width: 0; }
-.change_link { flex: none; padding: 4px 2px; color: var(--reg_green); font-size: .8rem; font-weight: 620; white-space: nowrap; }
-
 /* 가로 제품 탭. 예전 단계 탭처럼 줄 전체를 제품 수만큼 같은 너비로 나눈다.
    제품이 많아 한 탭이 최소 너비(--tab_min)보다 좁아질 때만 탭 줄 안에서 좌우로 스크롤한다. */
-/* 탭 줄 전체가 화면 상단에 닿는 순간부터 고정된다. 제목·수출 경로는 위로 사라진다. */
+/* 탭 줄 전체가 화면 상단에 닿는 순간부터 고정된다. 제목 줄은 위로 사라진다. */
 .product_bar {
   --tab_min: 10rem;
   position: sticky;
@@ -112,7 +107,7 @@
 .product_bar + .review_space { margin-top: -13px; }
 /* 회색 검토 박스를 감싸는 페이지 배경 영역(review_space)과 그 안의 트랙(review_track).
    - ①·②를 보는 동안(data-inner): 높이를 ‘페이지 맨 위에서 볼 때 화면 아래 16px 전까지’(--reg_inner_h, 최소 320px)로 제한하고 안에서 스크롤한다.
-     국가 선택·제목·수출 경로·제품 탭은 그대로 두고 박스 안만 움직인다. 내용이 짧으면 내용 높이 그대로다.
+     국가 선택·제목·제품 탭은 그대로 두고 박스 안만 움직인다. 내용이 짧으면 내용 높이 그대로다.
    - ②를 열었으면(data-tail) 트랙에 최소 높이(--reg_track_min = ② 영역 위치 − 탭 줄 아래 여백 + 내부 높이)를 둬,
      질문 카드가 짧아도 ② 제목이 탭 줄 바로 아래까지 올라온다. 이 공간은 회색 박스 바깥(페이지 배경)이고, 카드 높이와 무관해 질문을 바꿔도 줄지 않는다.
    - ③을 보는 동안에는 제한이 없고 페이지 스크롤 하나로 끝까지 읽는다. */
@@ -333,10 +328,8 @@
 }
 
 @container (max-width: 550px) {
-  .header { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .header { gap: 6px 12px; }
   .header h1 { font-size: 1.25rem; }
-  .header_side { width: 100%; justify-content: space-between; }
-  .change_link { font-size: .76rem; }
   /* 390px 폭에서 제품 3개까지는 한 줄에 같은 너비로 들어간다. 제품명은 두 줄까지 줄바꿈한다. */
   .product_bar { --tab_min: 7.25rem; }
   .product_tab { min-height: 52px; padding: 6px 6px 8px; }
