@@ -2,7 +2,7 @@
 // 읽기 · 새 등록 · 수정 · 공용 통로가 실제 DB에서 도는지 순서대로 확인하고, 만든 점검용 제품은 지운다.
 // 배포(production)에서는 열리지 않는다. DB가 없으면 예시 데이터로 같은 순서를 돌린다.
 import { NextResponse } from 'next/server';
-import { db, get_component_library, get_product_detail, get_products } from '@/features/products/data';
+import { db, write_db, get_component_library, get_product_detail, get_products } from '@/features/products/data';
 import { new_comp, to_form, to_rows, validate } from '@/features/products/form';
 import { persist } from '@/features/products/persist';
 import { to_shared } from '@/features/products/share';
@@ -97,13 +97,15 @@ export async function GET() {
   // 점검용 제품 지우기 (구성품은 이 제품만 쓰므로 같이 지움)
   await run('점검용 제품 지우기', async () => {
     if (!client) { remove_from_sample(f.id, f.comps.map((c) => c.id)); return; }
-    const { data: p } = await client.from('products').select('id').eq('code', code).maybeSingle();
+    // 제품 쓰기 권한은 service_role뿐이라 정리도 저장과 같은 연결로 한다 (12/4 리뷰)
+    const writer = write_db() ?? client;
+    const { data: p } = await writer.from('products').select('id').eq('code', code).maybeSingle();
     if (!p) return '저장된 것이 없어요';
     const comp_ids = f.comps.map((c) => c.id);
     for (const r of [
-      await client.from('field_status').delete().in('entity_id', [p.id, ...comp_ids]),
-      await client.from('products').delete().eq('id', p.id),
-      await client.from('components').delete().in('id', comp_ids),
+      await writer.from('field_status').delete().in('entity_id', [p.id, ...comp_ids]),
+      await writer.from('products').delete().eq('id', p.id),
+      await writer.from('components').delete().in('id', comp_ids),
     ]) if (r.error) throw r.error;
   });
 

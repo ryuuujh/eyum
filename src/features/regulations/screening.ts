@@ -1,5 +1,5 @@
 import type { SharedField, SharedProduct } from "@/features/products/share";
-import { read_hs6 } from "./hs6";
+import { hs_country_notice, hs_missing_notice, read_hs6, type HsNoticeCountry } from "./hs6";
 
 // 규제 탭 3단계 화면(HS 코드 → 제품 특성 → 체크리스트)에 쓰는 제품 읽기와 시연용 판단.
 // 초안(stash ‘식품 규제 탭 3단계 초안 보관’)에서 가져왔고, HS 판단은 2단계에서 검증한 read_hs6를 사용한다.
@@ -13,7 +13,7 @@ export type Applicability = "필수" | "판정 대기" | "해당 없음";
 export type FollowUp = { owner: string; action: string };
 
 type ProductInput = Pick<SharedProduct, "code" | "name_ko" | "fields"> & {
-  components: Pick<SharedProduct["components"][number], "name" | "amount" | "unit" | "quantity">[];
+  components: Pick<SharedProduct["components"][number], "id" | "name" | "amount" | "unit" | "quantity">[];
 };
 
 export function field_note(field?: SharedField) {
@@ -80,32 +80,44 @@ export function read_product(product: ProductInput) {
   const parts = product.components.map((part, index) => {
     const occurrence = occurrences.get(part.name) ?? 0;
     occurrences.set(part.name, occurrence + 1);
-    const component_field = (name: string) => product.fields.filter((item) =>
-      item.scope === "component" && item.component === part.name && item.field === name
-    )[occurrence];
+    const component_field = (name: string) => part.id
+      ? product.fields.find((item) => item.component_id === part.id && item.field === name)
+      : product.fields.filter((item) => item.scope === "component" && item.component === part.name && item.field === name)[occurrence];
     const animal_field = component_field("animal_ingredient");
-    const value = confirmed(animal_field) ? animal_field.value : null;
+    const value = confirmed(animal_field) ? animal_field?.value ?? null : null;
     const animal: Answer | undefined = value === "없음" ? "no" : value === "있음" ? "yes" : undefined;
+    const same_name = product.components.filter((item) => item.name === part.name);
+    // 번호는 제품 화면의 구성품 순서(components[] 순서) 그대로다. ID(랜덤) 순으로 매기면 제품 화면과 번호가 달라진다 (12/4 리뷰)
+    const ordinal = occurrence + 1;
+    const label = same_name.length > 1 ? `${part.name} ${ordinal}번 (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     return {
-      name: part.name, amount: part.amount, unit: part.unit, quantity: part.quantity,
-      question_id: `animal_${index}`, animal, animal_field, ingredients: component_field("ingredients"),
-      steamed: read_part_steamed(part.name, component_field("steamed")),
+      id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
+      question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients: component_field("ingredients"),
+      steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
     };
   });
   // 시연용 가공 상태 후보는 가상 테스트 떡볶이에 확인된 HS 190190이 있을 때만 보여준다.
   const process_example = product.code === "demo-tteokbokki" && hs.code === "190190"
     && parts.some((part) => part.name === "조랭이떡");
   // 기존 흐름에서 증숙 여부가 필요한 구성품(시연 가공 상태 후보의 조랭이떡)
-  const steam_part = process_example ? parts.find((part) => part.name === "조랭이떡") ?? null : null;
+  const steam_parts = process_example ? parts.filter((part) => part.name === "조랭이떡") : [];
+  const steam_part = steam_parts[0] ?? null;
 
   return {
     code: product.code, name: product.name_ko, hs, hs6: hs.code, parts,
     storage: field("product.storage_condition"), made_in: field("product.finished_country"),
-    process_example, steam_part,
+    process_example, steam_part, steam_parts,
   };
 }
 
 export type ReviewProduct = ReturnType<typeof read_product>;
+
+/** 질문 ID 형식: 동물성 원료 `animal_<구성품ID>`, 증숙 `steam`(1개) · `steam_<구성품ID>`(2개 이상). 옛 형식 `animal_0`(순번)은 같은 이름 구성품에서 다른 구성품에 붙을 수 있어 자동으로 옮기지 않고, 저장된 답 중 현재 질문에 없는 ID를 이 함수로 찾아 안내한다 (12/4 리뷰) */
+export function stale_answer_ids(product: ReviewProduct, answers: Answers): string[] {
+  const current = new Set([...product.parts.map((part) => part.question_id), ...product.steam_parts.map((part) => steam_question_id(product, part))]);
+  return Object.keys(answers).filter((id) => !current.has(id)
+    && (/^animal_\d+$/.test(id) || id.startsWith("steam_") || (id === "steam" && product.steam_parts.length > 1)));
+}
 type Option = { value: Answer; label: string };
 // inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
 export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };
@@ -119,24 +131,37 @@ const ingredient_options: Option[] = [
 
 // 증숙 여부: 제품 관리 확인값(예/아니오)이 있으면 그 값, 해당 없음이면 답 없음, 그 밖에는 이번 검토 답.
 export function steam_answer(product: ReviewProduct, answers: Answers): Answer | undefined {
-  const state = product.steam_part?.steamed;
-  if (!state) return undefined;
-  if (state.kind === "confirmed") return state.value;
-  if (state.kind === "not_applicable" || state.kind === "ambiguous") return undefined;
-  return answers.steam;
+  const resolved = product.steam_parts.map((part) => part.steamed.kind === "confirmed"
+    ? part.steamed.value : steam_question_needed(product, part) ? answers[steam_question_id(product, part)] : undefined);
+  return (resolved[0] === "yes" || resolved[0] === "no") && resolved.every((value) => value === resolved[0])
+    ? resolved[0] : undefined;
 }
 
-export function steam_question_needed(product: ReviewProduct) {
-  const kind = product.steam_part?.steamed.kind;
-  return !!kind && kind !== "confirmed" && kind !== "not_applicable" && kind !== "ambiguous";
+type SteamPart = ReviewProduct["parts"][number];
+export function steam_question_id(product: ReviewProduct, part: SteamPart) {
+  return product.steam_parts.length === 1 ? "steam" : `steam_${part.id ?? part.question_id}`;
+}
+
+export function steam_part_label(product: ReviewProduct, part: SteamPart) {
+  if (product.steam_parts.length === 1) return part.name;
+  const number = product.steam_parts.indexOf(part) + 1;
+  return `${part.name} ${number}번 (${part.amount} ${part.unit} × ${part.quantity})`;
+}
+
+export function steam_question_needed(product: ReviewProduct, part?: SteamPart): boolean {
+  if (!part) return product.steam_parts.some((item) => steam_question_needed(product, item));
+  const kind = part.steamed.kind;
+  return product.steam_parts.includes(part) && kind !== "confirmed" && kind !== "not_applicable" && kind !== "ambiguous";
 }
 
 export function product_questions(product: ReviewProduct): Question[] {
   const questions: Question[] = [];
-  if (steam_question_needed(product)) {
-    const record = product.steam_part!.steamed;
+  for (const part of product.steam_parts.filter((item) => steam_question_needed(product, item))) {
+    const record = part.steamed;
+    const label = steam_part_label(product, part);
     questions.push({
-      id: "steam", label: "떡의 제조공정", title: "조랭이떡은 공장에서 한 번 찐 떡인가요?",
+      id: steam_question_id(product, part), label: product.steam_parts.length === 1 ? "떡의 제조공정" : `${label} 제조공정`,
+      title: `${label}은 공장에서 한 번 찐 떡인가요?`,
       help: `증숙은 제조 중 증기로 찌는 공정이에요. 제품 관리 기록은 ‘${steam_label(record)}’입니다. 이 답은 시연용 가공 상태 후보에만 반영됩니다.`,
       options: [
         { value: "yes", label: "증숙했어요" },
@@ -150,7 +175,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
     questions.push({
-      id: part.question_id, label: `${part.name}의 원재료`, title: `${part.name}에 동물성 원료가 들어가나요?`,
+      id: part.question_id, label: `${part.label}의 원재료`, title: `${part.label}에 동물성 원료가 들어가나요?`,
       help: `${known}제품 관리 기록은 ‘${field_note(part.animal_field)}’입니다. 원료 명세서나 공급처 회신에서 확인한 내용을 선택하세요.`,
       options: ingredient_options,
     });
@@ -158,13 +183,31 @@ export function product_questions(product: ReviewProduct): Question[] {
   return questions;
 }
 
-export function classification(product: ReviewProduct, steam?: Answer): {
+// 제품 관리 HS 6자리의 세 상태. ① HS 단계 화면, 제품 탭, ③ 체크리스트의 현지 품목코드가 모두 이 값을 쓴다.
+//   missing: 값 없음 · needs_check: 값은 있으나 확인 전 · confirmed: 확인된 6자리(후보 조회 대상)
+export type HsStage = "missing" | "needs_check" | "confirmed";
+export function hs_stage(product: Pick<ReviewProduct, "hs" | "hs6">): HsStage {
+  return product.hs6 ? "confirmed" : product.hs.kind === "registered" ? "needs_check" : "missing";
+}
+
+// country를 주면 HS 미등록 이유에 국가별 안내를 붙인다(싱가포르 후보 조회 조건 / 프랑스 CN 직접 입력). 판정은 국가와 무관하다.
+export function classification(product: ReviewProduct, steam?: Answer, country?: HsNoticeCountry): {
   title: string; reason: string; follow_up?: FollowUp;
 } {
-  if (!product.hs6) {
+  const { hs } = product;
+  if (hs_stage(product) === "needs_check" && hs.kind === "registered") {
     return {
-      title: "HS 미등록 · 조회 대기",
-      reason: "확인된 HS 6자리가 있어야 현지 품목코드 후보를 조회할 수 있습니다. 기본 선적서류와 원료 검토는 계속할 수 있습니다.",
+      title: `HS ${hs.value} 등록 · 확인 필요`,
+      // 국가 공통 문구. 프랑스에는 자동 후보 조회가 없으므로 조회를 예고하지 않는다.
+      reason: `제품 관리에 HS ${hs.value}가 등록돼 있지만 아직 확인된 코드가 아니어서(${hs.status_label}) 이 코드로 세부 품목 분류를 검토하지 않았습니다. 기본 선적서류와 원료 검토는 계속할 수 있습니다.`,
+      follow_up: { owner: "수출 담당자", action: `제품 관리에서 등록된 HS 6자리(${hs.value})를 확인한 뒤, 수출국의 세부 품목 분류를 검토하세요.` },
+    };
+  }
+  if (hs_stage(product) === "missing") {
+    return {
+      // ‘조회 대기’는 싱가포르 HS 카드에만 쓴다. 공통 문구 뒤에 국가별 안내를 붙인다.
+      title: "HS 6자리 미등록",
+      reason: country ? `${hs_missing_notice} ${hs_country_notice[country]}` : hs_missing_notice,
       follow_up: { owner: "수출 담당자", action: "제품 자료나 과거 신고 이력에서 HS 6자리를 확인하세요." },
     };
   }
@@ -175,7 +218,9 @@ export function classification(product: ReviewProduct, steam?: Answer): {
       follow_up: { owner: "수출 담당자·현지 수입자", action: `HS ${product.hs6}에 대응하는 현지 품목코드를 확인하세요.` },
     };
   }
-  const record = product.steam_part?.steamed;
+  const records = product.steam_parts.map((part) => part.steamed);
+  const ambiguous = records.find((record) => record.kind === "ambiguous");
+  const record = ambiguous ?? (records.every((item) => item.kind === "not_applicable") ? records[0] : undefined);
   const reason = "테스트 떡볶이의 가공 상태를 비교하는 시연 예시입니다. 현지 신고코드는 공식 품목 분류에서 확인하세요.";
   if (record?.kind === "not_applicable") {
     return {
@@ -196,11 +241,13 @@ export function classification(product: ReviewProduct, steam?: Answer): {
     };
   }
   const kept = steam === "yes" ? "증숙한 떡" : steam === "no" ? "증숙하지 않은 떡" : null;
-  const from_record = record?.kind === "confirmed" && record.value === steam;
+  const from_record = records.length > 0 && records.every((item) => item.kind === "confirmed" && item.value === steam);
+  const mixed = records.some((item) => item.kind === "confirmed" && item.value === "yes")
+    && records.some((item) => item.kind === "confirmed" && item.value === "no");
   return {
-    title: kept ? `시연 후보 1개 · ${kept}${from_record ? " (제품 관리 확인값)" : ""}` : "시연 후보 2개 · 증숙 여부 확인 필요",
-    reason: from_record ? `${reason} 증숙 여부는 제품 관리의 조랭이떡 ‘공장 증숙 여부’ 확인값(${steam_label(record)})을 썼습니다.` : reason,
-    follow_up: kept ? undefined : { owner: "제조사", action: "조랭이떡 제조공정표에서 증숙 단계를 확인하세요." },
+    title: kept ? `시연 후보 1개 · ${kept}${from_record ? " (제품 관리 확인값)" : ""}` : mixed ? "시연 후보 2개 · 구성품별 증숙 상태가 다름" : "시연 후보 2개 · 증숙 여부 확인 필요",
+    reason: from_record ? `${reason} 증숙 여부는 제품 관리의 조랭이떡 ‘공장 증숙 여부’ 확인값(${steam_label(records[0])})을 썼습니다.` : reason,
+    follow_up: kept ? undefined : { owner: "제조사", action: "조랭이떡 구성품별 제조공정표에서 증숙 단계를 확인하세요." },
   };
 }
 

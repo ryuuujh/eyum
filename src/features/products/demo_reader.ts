@@ -2,6 +2,7 @@
 // 사양서 · 영양성분표 · 포장 표시 시안 · 포장 사양(엑셀 · 메일)처럼 "항목 이름 + 값"으로 적힌 자료만 읽는다.
 // 받는 글은 이미 주소 · 연락처를 가린 글이고, 답 모양은 AI 답(ExtractResult)과 같다. 그래서 미리보기 · 저장 · 가린 값 되돌리기는 AI 때와 똑같이 움직인다.
 import type { Catalog, ExtractResult } from './extract';
+import { product_names_in } from './product_split';
 
 type Scope = 'product' | 'component' | 'export';
 type Label = { re: RegExp; key: string; scope: Scope; cont?: true };
@@ -64,7 +65,7 @@ type Hit = { scope: Scope; key: string; value: string; evidence: string };
 function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | null {
   // 100g당이 아닌 기준을 가리키는 말: 1회 제공량 · per serving · 봉 · 포 · 팩 · 개 · 인분 당
   if (/1\s*회\s*제공량|제공량|per\s*serving|serving\s*size|(?:1\s*)?(?:회|봉|포|팩|개|인분)\s*(?:\([^)]*\))?\s*당/i.test(text)) return null;
-  const all = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(g|ml|㎖)\s*\)?\s*당|per\s*(\d+(?:\.\d+)?)\s*(g|ml)\b/gi)];
+  const all = [...text.matchAll(/(\d+(?:\.\d+)?)[ \t]*(g|ml|㎖)[ \t]*\)?[ \t]*당|per[ \t]*(\d+(?:\.\d+)?)[ \t]*(g|ml)\b/gi)];
   if (all.length === 0) return null;
   const bases = all.map((m) => ({ n: Number(m[1] ?? m[3]), u: /^g$/i.test(m[2] ?? m[4]) ? 'g' as const : 'mL' as const }));
   // 100이 아닌 기준이 하나라도 있거나 g와 mL이 섞여 있으면 자동 입력하지 않는다
@@ -75,7 +76,8 @@ function nutrition_basis(text: string): { unit: 'g' | 'mL'; label: string } | nu
 
 export function demo_read(text: string, catalog: Catalog, product_name: string): ExtractResult {
   const is_comp_doc = /원료\s*제품\s*사양서|영양성분\s*분석|시료명|통화\s*메모|관련\s*답변/.test(text);
-  const is_english = /export label|product name\s*:/i.test(text);
+  const is_english = /export label/i.test(text)
+    || (/product name(?:[ \t]*[:：]|[ \t]+)/i.test(text) && !product_names_in(text).some(({ korean }) => korean));
   // "- CTN 순중량: 3.0 kg, CTN 총중량: 4.2 kg" · 엑셀 "입수: 20 | CTN 순중량: 4.6" 처럼 한 줄에 여러 칸이 있으면 나눈다
   const lines = text.split(/\r?\n/).flatMap((l) => l.split(/\s\|\s|,\s*(?=CTN|입수|1개당|팔레트)/)).map((l) => l.replace(/^\s*[-•·*]\s*/, '').trim());
 
@@ -112,13 +114,15 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
   const comp_scopes = [...new Set(catalog.filter((c) => c.key.startsWith('component:')).map((c) => c.scope))];
   let comp_name: string | null = null;
   if (is_comp_doc) {
-    const named = hits.find((h) => h.key === 'name_ko');
+    const named = hits.find((h) => h.key === 'name_ko' && h.scope === 'component') ?? hits.find((h) => h.key === 'name_ko');
     comp_name = named ? no_paren(named.value) : comp_scopes.find((s) => text.includes(s)) ?? text.match(/^(.+?)\s*관련\s*답변/m)?.[1]?.trim() ?? null;
   }
 
   const out: ExtractResult = { mentioned_products: [], fields: [], new_components: [] };
   const basis = nutrition_basis(text);
   const known_unit = (name: string): 'g' | 'mL' | null => {
+    const given = amounts.find((amount) => norm(amount.name) === norm(name))?.value.match(/\d\s*(g|mL)\b/)?.[1];
+    if (given === 'g' || given === 'mL') return given;
     const e = catalog.find((c) => c.key.endsWith(':amount') && c.key.startsWith('component:') && norm(c.scope) === norm(name));
     const m = e?.current?.match(/\d\s*(g|mL)\b/);
     return m ? (m[1] as 'g' | 'mL') : null;

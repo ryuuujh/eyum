@@ -14,7 +14,8 @@ $$;
 -- 화면은 이 두 함수만 부른다. 표 자체 권한은 열지 않는다.
 alter function public.accessory_action(jsonb) security definer;
 alter function public.food_hs_action(jsonb) security definer;
-grant execute on function public.accessory_action(jsonb), public.food_hs_action(jsonb) to anon;
+-- 제품 저장은 service_role로만 열려 있어(20261203000100), 제품 저장용 서비스 키를 쓰는 로컬에서도 HS 찾기가 되게 같이 연다
+grant execute on function public.accessory_action(jsonb), public.food_hs_action(jsonb) to anon, service_role;
 commit;
 
 -- 11/28: 새 부속물품 흐름 · 삭제 (20261128000200_accessory_flow.sql)

@@ -1,0 +1,447 @@
+// node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/products_nutrition_import_test.mts
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ExcelJS from 'exceljs';
+import { apply_all } from '@/features/products/apply_changes';
+import { extract_from_text, file_to_text, to_changes, type Catalog } from '@/features/products/extract';
+import type { ProductDetail } from '@/features/products/data';
+import * as sample from '@/features/products/sample';
+import { new_comp, type ProductForm } from '@/features/products/form';
+import { import_exclusions, import_value_issue, validate_import_selection } from '@/features/products/import_validation';
+import { can_confirm_with_source, review_evidence_display, review_source, review_value } from '@/features/products/check_sources';
+import type { TodoItem } from '@/features/products/view';
+import { form_issues, next_statuses, to_form, to_rows } from '@/features/products/form';
+import { keep_changed_components } from '@/features/products/component_edit_payload';
+import { merge_product_edits } from '@/features/products/merge_product_edits';
+
+test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
+  const component = new_comp();
+  component.name = '쌀떡';
+  component.amount = '100';
+  component.nutrition_source = '기존 성적서 (100g당)';
+  component.nutrition.kcal = '260';
+  component.nutrition.carb_g = '44.5';
+  component.nutrition.sodium_mg = '100';
+  const form = { comps: [component], answers: {} } as ProductForm;
+  const catalog: Catalog = [
+    { id: 'kcal', key: `component:${component.id}:nutrition.kcal`, scope: '쌀떡', label: '열량', current: '260' },
+    { id: 'carb', key: `component:${component.id}:nutrition.carb_g`, scope: '쌀떡', label: '탄수화물', current: '44.5' },
+  ];
+  const changes = to_changes({
+    mentioned_products: [], new_components: [],
+    fields: [
+      { id: 'kcal', value: '280', evidence: '열량 280 kcal' },
+      { id: 'carb', value: '44.5', evidence: '탄수화물 44.5 g' },
+    ],
+  }, catalog, {}, '100g당\n열량 280 kcal\n탄수화물 44.5 g', '새 성적서');
+
+  apply_all(form, changes);
+
+  assert.equal(form.comps[0].nutrition.kcal, '280');
+  assert.equal(form.comps[0].nutrition.carb_g, '44.5');
+  assert.equal(form.comps[0].nutrition.sodium_mg, '');
+  assert.equal(form.comps[0].nutrition_source, '새 성적서 (100g당)');
+});
+
+function fixture(name_en: string): ProductDetail {
+  const product = { ...sample.sample_products[0], name_ko: '가상 떡볶이', name_en };
+  return {
+    product, ingredients: [], exportInfo: null, packaging: [], labelTexts: [], statuses: [],
+    components: sample.sample_components.map((component) => ({
+      component, nutrition: null, amount: 100, unit: 'g', quantity: 1, sort_order: 1,
+    })),
+  };
+}
+
+test('영문 CSV에서 선택한 행의 HS만 읽고 빈 HS를 다른 맛으로 채우지 않는다', async () => {
+  const filename = 'products.csv';
+  const bytes = new TextEncoder().encode('Product Name,HS Code\nOriginal Tteokbokki,\nSpicy Tteokbokki,190190').buffer;
+  const { text } = await file_to_text(filename, bytes);
+  const original = await extract_from_text(text, fixture('Original Tteokbokki'), [], {}, filename);
+  const spicy = await extract_from_text(text, fixture('Spicy Tteokbokki'), [], {}, filename);
+  assert.equal(original.changes.some((change) => change.key.endsWith(':hs6')), false);
+  assert.equal(spicy.changes.find((change) => change.key.endsWith(':hs6'))?.value, '190190');
+});
+
+test('여러 시료의 결과를 해당 구성품에만 연결하고 미등록 시료는 건너뛴다', async () => {
+  const detail = fixture('Original Tteokbokki');
+  const report = '영양성분 분석 결과\n100g당\n시료명: 조랭이떡\n열량 280 kcal\n시료명: 대파 참깨 고명\n나트륨 400 mg\n시료명: 미등록 시료\n나트륨 900 mg';
+  const result = await extract_from_text(report, detail, [], {}, '가상 성적서.txt');
+  const sodium = result.changes.filter((change) => change.key.endsWith(':nutrition.sodium_mg'));
+  assert.deepEqual(sodium.map(({ scope, value }) => [scope, value]), [['대파 참깨 고명', '400 mg']]);
+  assert.ok(result.changes.some(({ scope, key }) => scope === '조랭이떡' && key.endsWith(':nutrition.kcal')));
+  assert.ok(result.warnings.some((warning) => warning.includes('시료 1개')));
+});
+
+test('이름 없이 시료 번호만 여러 개 있으면 영양값을 자동 적용하지 않는다', async () => {
+  const report = '영양성분 분석 결과\n100g당\n시료번호: A\n열량 280 kcal\n시료번호: B\n나트륨 400 mg';
+  const result = await extract_from_text(report, fixture('Original Tteokbokki'));
+  assert.deepEqual(result.changes, []);
+  assert.ok(result.warnings.some((warning) => warning.includes('여러 시료 번호')));
+});
+
+test('공백으로 구분한 시료명도 구성품별로 나누고 빈 시료명에는 값을 적용하지 않는다', async () => {
+  const report = '영양성분 분석 결과\n100g당\n시료명 조랭이떡\n열량 280 kcal\n검체 명 대파 참깨 고명\n나트륨 400 mg\n시료명:\n열량 900 kcal';
+  const result = await extract_from_text(report, fixture('Original Tteokbokki'));
+  const values = result.changes.filter(({ key }) => /nutrition\.(kcal|sodium_mg)$/.test(key));
+  assert.deepEqual(values.map(({ scope, value }) => [scope, value]), [['조랭이떡', '280 kcal'], ['대파 참깨 고명', '400 mg']]);
+  assert.ok(result.warnings.some((warning) => warning.includes('시료 1개')));
+});
+
+test('시료 번호를 공백으로 구분하고 하나에 이름이 빠졌으면 자료를 보류한다', async () => {
+  const report = '영양성분 분석 결과\n100g당\n시료번호 A\n시료명 조랭이떡\n열량 280 kcal\n시료번호 B\n나트륨 400 mg';
+  const result = await extract_from_text(report, fixture('Original Tteokbokki'));
+  assert.deepEqual(result.changes, []);
+  assert.match(result.excluded_reason ?? '', /여러 시료 번호/);
+});
+
+test('한글명과 영문명이 한 자료에 있으면 새 제품의 두 이름을 함께 읽는다', async () => {
+  const detail = fixture('');
+  detail.product.name_ko = '새 제품';
+  detail.components = [];
+  for (const english_label of ['영문 제품명', 'Product name']) {
+    const filename = '가상 새 제품.txt';
+    const bytes = new TextEncoder().encode(`제품명: 가상 떡볶이\n${english_label}: Test Tteokbokki\n구성품 양 개수\n떡 100 g 1`).buffer;
+    const { text } = await file_to_text(filename, bytes);
+    const result = await extract_from_text(text, detail, [], {}, filename);
+    assert.equal(result.changes.find(({ key }) => key.endsWith(':name_ko'))?.value, '가상 떡볶이');
+    assert.equal(result.changes.find(({ key }) => key.endsWith(':name_en'))?.value, 'Test Tteokbokki');
+  }
+});
+
+test('각각 한글·영문명이 있는 다른 제품의 값은 섞지 않는다', async () => {
+  const report = '제품명: 다른 떡볶이\n영문 제품명: Other Tteokbokki\nHS 코드: 190190\n제품명: 가상 떡볶이\n영문 제품명: Test Tteokbokki\nHS 코드: 190230';
+  const current = await extract_from_text(report, fixture('Test Tteokbokki'));
+  assert.equal(current.changes.find(({ key }) => key.endsWith(':hs6'))?.value, '190230');
+  const fresh = fixture('');
+  fresh.product.name_ko = '새 제품';
+  const unselected = await extract_from_text(report, fresh);
+  assert.deepEqual(unselected.changes, []);
+  assert.match(unselected.excluded_reason ?? '', /행을 하나로 확인 불가/);
+});
+
+test('구분자나 값이 없는 시료명 줄의 뒤쪽 수치를 이전 시료에 연결하지 않는다', async () => {
+  const prefix = '영양성분 분석 결과\n100g당\n시료명 조랭이떡\n열량 280 kcal';
+  for (const heading of ['시료명', '시료 명 ', '검체명', 'Sample name']) {
+    const result = await extract_from_text(`${prefix}\r\n${heading}\r\n나트륨 700 mg`, fixture(''));
+    assert.ok(result.changes.some(({ key }) => key.endsWith(':nutrition.kcal')));
+    assert.ok(!result.changes.some(({ key }) => key.endsWith(':nutrition.sodium_mg')));
+    assert.ok(result.warnings.some((warning) => warning.includes('시료 1개')));
+  }
+});
+
+test('제품명 뒤에 공백만 있는 문서에서 현재 제품 HS를 골라 읽는다', async () => {
+  const text = '제품명 다른 떡볶이\nHS 코드: 190190\n제품명 가상 떡볶이\nHS 코드: 190230';
+  const result = await extract_from_text(text, fixture(''), [], {}, '두 제품.txt');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':hs6'))?.value, '190230');
+});
+
+test('엑셀에서 시료명 열이 맨 앞이 아니거나 비어 있어도 행별 영양값이 섞이지 않는다', async () => {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('영양성분 분석');
+  sheet.addRows([
+    ['열량', '시료명', '기준', '나트륨'],
+    ['280 kcal', '조랭이떡', '100g당', ''],
+    ['', '', '100g당', '700 mg'],
+    ['', '대파 참깨 고명', '100g당', '400 mg'],
+  ]);
+  const buffer = await book.xlsx.writeBuffer();
+  const { text } = await file_to_text('가상 성적서.xlsx', Uint8Array.from(new Uint8Array(buffer)).buffer);
+  const result = await extract_from_text(text, fixture(''), [], {}, '가상 성적서.xlsx');
+  assert.deepEqual(result.changes.filter(({ key }) => /nutrition\.(kcal|sodium_mg)$/.test(key))
+    .map(({ scope, value }) => [scope, value]), [['조랭이떡', '280 kcal'], ['대파 참깨 고명', '400 mg']]);
+});
+
+test('입수·중량 앞 통화 표기는 제외하고 단가 앞 통화 표기는 허용한다', () => {
+  const base = { scope: '제품', label: '', current: null, answer: '', evidence: '' };
+  assert.ok(import_value_issue({ ...base, key: 'product:id:units_per_ctn', value: 'USD 20' }));
+  assert.ok(import_value_issue({ ...base, key: 'product:id:ctn_net_kg', value: 'USD 3.5 kg' }));
+  assert.equal(import_value_issue({ ...base, key: 'product:id:unit_price', value: 'USD 3.5' }), undefined);
+});
+
+test('출처와 근거가 남은 확인 필요 값만 파일별 확정 대상으로 삼는다', () => {
+  const item = {
+    def: { key: 'name_en' }, value: 'Demo Tteokbokki',
+    row: { status: 'needs_check', updated_at: '2026-12-04T10:31:20.123Z', note: 'AI가 자료에서 읽음 (제품 사양 (새판).pdf): "English name: Demo Tteokbokki"' },
+  } as TodoItem;
+  assert.deepEqual(review_source(item), { file: '제품 사양 (새판).pdf', evidence: 'English name: Demo Tteokbokki', group: '제품 사양 (새판).pdf · 2026-12-04 10:31' });
+  // 같은 파일 이름이라도 다른 시각에 읽은 값은 다른 묶음
+  assert.notEqual(review_source(item)!.group, review_source({ ...item, row: { ...item.row!, updated_at: '2026-12-05T09:00:00Z' } })!.group);
+  assert.equal(review_source({ ...item, def: { ...item.def, key: 'hs6' } }), null);
+  assert.equal(review_source({ ...item, row: { ...item.row!, note: 'AI가 자료에서 읽음 (제품 사양.pdf): ""' } }), null);
+  assert.equal(review_source({ ...item, row: { ...item.row!, status: 'on_hold' } }), null);
+  assert.equal(can_confirm_with_source(item), true);
+  assert.equal(can_confirm_with_source({ ...item, row: { ...item.row!, note: 'AI가 자료에서 읽음 (포장.eml): "단가: [금액1]"' } }), false);
+  assert.equal(review_value({ ...item, def: { ...item.def, key: 'ctn_net_kg' }, value: '3.6', raw: 3.6 }), '3.6 kg');
+  const price = { ...item, def: { ...item.def, key: 'unit_price' }, value: '2.4', raw: 2.4,
+    row: { ...item.row!, note: 'AI가 자료에서 읽음 (포장.eml): "단가: [금액1]"' } };
+  assert.equal(review_evidence_display(price).needs_original, true);
+  assert.deepEqual(review_evidence_display({ ...price, row: { ...price.row, note: 'AI가 자료에서 읽음 (포장.eml): "자료 원문 단가: 2.40 USD"' } }),
+    { evidence: '2.40 USD', needs_original: false });
+});
+
+test('내부 단가의 원문 표기는 가림 토큰 원값에서만 가져온다', () => {
+  const catalog: Catalog = [{ id: 'price', key: 'product:id:unit_price', scope: '제품', label: '단가', current: '2.4', internal: true }];
+  const result = { mentioned_products: [], new_components: [], fields: [
+    { id: 'price', value: '[금액1]', evidence: '단가: [금액1] / 주소 [주소1]' },
+  ] };
+  const [change] = to_changes(result, catalog, { '[금액1]': '2.40 USD', '[주소1]': '비공개 주소' });
+  assert.equal(change.evidence, '자료 원문 단가: 2.40 USD');
+  assert.deepEqual(to_changes(result, catalog, {}), []);
+});
+
+test('잘못된 TXT 수출 항목은 미리보기에 남고 빈 칸에는 제외 사유를 저장한다', async () => {
+  const detail = fixture('');
+  const form = to_form(detail);
+  const text = '제품명: 가상 떡볶이\nHS 코드: 19023\nCTN 순중량: 미정\nCTN 크기: 52 × 38';
+  const result = await extract_from_text(text, detail, [], {}, '오류.txt');
+  const plan = validate_import_selection(form, [result.changes]);
+  const excluded = import_exclusions(result.changes, plan.blocked);
+  assert.deepEqual(excluded.map(({ key }) => key.split(':').at(-1)).sort(), ['ctn_net_kg', 'ctn_size', 'hs6']);
+  assert.equal(plan.accepted[0].length, 0);
+  form.import_exclusions = Object.fromEntries(excluded.map(({ key, reason }) => [key, reason]));
+  form.exp.hs6 = '190230';
+  const statuses = next_statuses(form, detail);
+  assert.match(statuses.find(({ field_key }) => field_key === 'ctn_net_kg')?.note ?? '', /자료에 있었으나 제외/);
+  assert.equal(statuses.find(({ field_key }) => field_key === 'hs6')?.note, null);
+});
+
+test('동명 구성품의 개당 양 오류는 이름과 순서가 아닌 구성품 ID로 연결한다', () => {
+  const form = to_form(null);
+  form.p.name_ko = '가상 떡볶이';
+  const first = { ...new_comp(), name: '분말소스 치즈맛', amount: '20' };
+  const second = { ...new_comp(), name: first.name, amount: '0' };
+  for (const components of [[first, second], [second, first]]) {
+    form.comps = components;
+    assert.deepEqual(form_issues(form).map(({ tab, field, component_id }) => [tab, field, component_id]), [['comps', 'amount', second.id]]);
+  }
+});
+
+test('같은 포장 항목의 값이 충돌하면 올린 순서와 관계없이 둘 다 보류한다', () => {
+  const form = to_form(null);
+  const base = { key: `product:${form.id}:units_per_ctn`, scope: '제품', label: '입수', current: null, answer: '' as const };
+  const a = { ...base, value: '20개', material_source: 'A.txt' };
+  const b = { ...base, value: '24개', material_source: 'B.txt' };
+  for (const groups of [[[a], [b]], [[b], [a]]]) {
+    const { accepted, blocked } = validate_import_selection(form, groups);
+    assert.deepEqual(accepted, [[], []]);
+    assert.equal(blocked.size, 2);
+  }
+  assert.deepEqual(validate_import_selection(form, [[a]]).accepted, [[a]]);
+});
+
+test('이름만 적힌 성적서는 동명 구성품의 순서를 바꿔도 어느 쪽에도 넣지 않는다', async () => {
+  const detail = fixture('');
+  const original = detail.components[0];
+  const first = { ...original, component: { ...original.component, id: 'component-a', name: '시험용 소스' }, amount: 25 };
+  const second = { ...first, component: { ...first.component, id: 'component-b' }, amount: 30 };
+  const report = '시료명: 시험용 소스\n영양성분 분석 결과\n100g당\n열량 57 kcal';
+  for (const components of [[first, second], [second, first]]) {
+    const result = await extract_from_text(report, { ...detail, components }, [], {}, '가상 성적서.txt');
+    assert.deepEqual(result.changes, []);
+    assert.match(result.excluded_reason ?? '', /이름이 같은 구성품/);
+  }
+  const result = await extract_from_text(report, { ...detail, components: [first] }, [], {}, '가상 성적서.txt');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':nutrition.kcal'))?.key, 'component:component-a:nutrition.kcal');
+});
+
+test('시료를 나누기 전에 현재 제품과 성적서의 완제품명을 대조한다', async () => {
+  const report = '영양성분 분석 결과\n완제품명: 다른 떡볶이\n100g당\n시료명: 조랭이떡\n열량 280 kcal\n시료명: 대파 참깨 고명\n나트륨 400 mg';
+  const detail = fixture('');
+  const rejected = await extract_from_text(report, detail, [], {}, '가상 성적서.txt');
+  assert.deepEqual(rejected.changes, []);
+  assert.match(rejected.excluded_reason ?? '', /완제품명/);
+  const accepted = await extract_from_text(report.replace('다른 떡볶이', '가상 떡볶이'), detail, [], {}, '가상 성적서.txt');
+  assert.ok(accepted.changes.some(({ key }) => key.endsWith(':nutrition.kcal')));
+  assert.ok(accepted.changes.some(({ key }) => key.endsWith(':nutrition.sodium_mg')));
+});
+
+test('엑셀에서 제품명이 빈 행은 앞 제품의 HS나 입수에 섞이지 않는다', async () => {
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet('포장 사양').addRows([
+    ['제품명', 'HS 코드', '입수', 'CTN 순중량'],
+    ['가상 떡볶이', '', '', '3.0 kg'],
+    ['', '190230', '24', ''],
+    ['다른 떡볶이', '190190', '30', '3.5 kg'],
+  ]);
+  const bytes = Uint8Array.from(new Uint8Array(await book.xlsx.writeBuffer())).buffer;
+  const filename = '가상 포장사양.xlsx';
+  const { text } = await file_to_text(filename, bytes);
+  const result = await extract_from_text(text, fixture(''), [], {}, filename);
+  assert.ok(result.changes.some(({ key }) => key.endsWith(':ctn_net_kg')));
+  assert.ok(!result.changes.some(({ key }) => /:(hs6|units_per_ctn)$/.test(key)));
+  assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
+});
+
+test('독립적인 편집은 병합하고 같은 칸의 서로 다른 편집은 충돌로 본다', () => {
+  const base = to_form(fixture(''));
+  base.p.net_content_value = '180';
+  base.exp.units_per_ctn = '24';
+  const a = structuredClone(base);
+  const b = structuredClone(base);
+  a.p.net_content_value = '200';
+  b.exp.units_per_ctn = '30';
+  for (const [edited, latest] of [[a, b], [b, a]]) {
+    const { form, conflicts } = merge_product_edits(base, edited, latest);
+    assert.deepEqual(conflicts, []);
+    assert.equal(form.p.net_content_value, '200');
+    assert.equal(form.exp.units_per_ctn, '30');
+  }
+  b.p.net_content_value = '220';
+  const conflict = merge_product_edits(base, a, b);
+  assert.equal(conflict.conflicts.length, 1);
+  assert.match(conflict.conflict_details[0], /내용량.*200.*220/);
+});
+
+test('입수와 연결 수량만 저장하면 기존 공유 구성품 데이터를 다시 쓰지 않는다', () => {
+  const detail = fixture('');
+  const base = to_form(detail);
+  const edited = structuredClone(base);
+  edited.exp.units_per_ctn = '15';
+  edited.comps[0].amount = '45';
+  const rows = keep_changed_components(to_rows(edited, detail), edited, base);
+  assert.equal(rows.exportInfo?.units_per_ctn, 15);
+  assert.equal(rows.links[0].amount, 45);
+  assert.deepEqual([rows.components, rows.ingredients, rows.nutrition], [[], [], []]);
+  edited.comps[0].nutrition_source = '새 성적서';
+  const changed = keep_changed_components(to_rows(edited, detail), edited, base);
+  assert.equal(changed.components[0].nutrition_source, '새 성적서');
+});
+
+test('서로 다른 포장 행은 병합하고 같은 숫자의 소수점 표기는 충돌하지 않는다', () => {
+  const base = to_form(fixture(''));
+  base.packaging = [{ part: '봉지', material: 'PP', separable: '' }, { part: '외박스', material: '종이', separable: '' }];
+  const a = structuredClone(base);
+  const b = structuredClone(base);
+  a.packaging[0].material = 'PE';
+  b.packaging[1].separable = '분리됨';
+  a.exp.ctn_net_kg = '200';
+  b.exp.ctn_net_kg = '200.0';
+  const merged = merge_product_edits(base, a, b);
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.form.packaging[0].material, 'PE');
+  assert.equal(merged.form.packaging[1].separable, '분리됨');
+  b.packaging[0].material = 'PET';
+  assert.match(merge_product_edits(base, a, b).conflict_details[0], /봉지.*재질.*PE.*PET/);
+});
+
+test('구성품 단위와 양을 서로 다른 편집에서 변경하면 기준을 뒤섞지 않는다', () => {
+  const base = to_form(fixture(''));
+  const a = structuredClone(base);
+  const b = structuredClone(base);
+  a.comps[0].unit = 'mL';
+  b.comps[0].amount = '20';
+  const { conflicts } = merge_product_edits(base, a, b);
+  assert.ok(conflicts.some((label) => label.endsWith('양·영양 기준')));
+});
+
+test('시료명이 있는 성적서의 제품명이 현재 제품과 다르면 구성품 이름이 같아도 영양값을 적용하지 않는다', async () => {
+  const report = '영양성분 분석 결과\n제품명: 다른 수출과자\n100g당\n시료명: 조랭이떡\n열량 280 kcal';
+  const detail = fixture('');
+  const rejected = await extract_from_text(report, detail, [], {}, '가상 성적서.txt');
+  assert.deepEqual(rejected.changes, []);
+  assert.match(rejected.excluded_reason ?? '', /완제품명/);
+  const accepted = await extract_from_text(report.replace('다른 수출과자', '가상 떡볶이'), detail, [], {}, '가상 성적서.txt');
+  assert.ok(accepted.changes.some(({ key }) => key.endsWith(':nutrition.kcal')));
+});
+
+test('같은 표를 CSV로 올려도 제품명이 빈 행은 앞 제품에 섞이지 않는다', async () => {
+  const csv = '제품명,HS 코드,입수,CTN 순중량\n가상 떡볶이,,,3.0 kg\n,190230,24,\n다른 떡볶이,190190,30,3.5 kg\n';
+  const filename = '가상 포장사양.csv';
+  const { text } = await file_to_text(filename, new TextEncoder().encode(csv).buffer as ArrayBuffer);
+  const result = await extract_from_text(text, fixture(''), [], {}, filename);
+  assert.ok(result.changes.some(({ key }) => key.endsWith(':ctn_net_kg')));
+  assert.ok(!result.changes.some(({ key }) => /:(hs6|units_per_ctn)$/.test(key)));
+  assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
+});
+
+test('확인하는 사이 다른 사람이 값을 바꿨으면 바뀐 값을 확정하지 않는다', () => {
+  const base = to_form(fixture(''));
+  base.p.net_content_value = '166';
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  latest.p.net_content_value = '200';
+  const key = `product:${base.id}:net_content_value`;
+  edited.answers[key] = 'confirm';
+  const stale = merge_product_edits(base, edited, latest);
+  assert.equal(stale.conflicts.length, 1);
+  assert.match(stale.conflict_details[0], /166.*200/);
+  const fresh = merge_product_edits(base, edited, structuredClone(base));
+  assert.deepEqual(fresh.conflicts, []);
+});
+
+test('같은 구성품의 확인 상태를 서로 다르게 저장하면 충돌로 안내한다', () => {
+  const base = to_form(fixture(''));
+  const key = `component:${base.comps[0].id}:manufacturer_name`;
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  edited.answers[key] = 'undecided';
+  latest.answers[key] = 'asking_supplier';
+  const merged = merge_product_edits(base, edited, latest);
+  assert.equal(merged.conflicts.length, 1);
+  assert.match(merged.conflict_details[0], /항목 확인 상태/);
+});
+
+// 12/4 리뷰: 구성품 목록을 통째로 충돌로 막지 않고 구성품(id)별로 합친다
+function with_two_components() {
+  const base = to_form(fixture(''));
+  const first = { ...new_comp(), name: '가상 떡', amount: '100' };
+  const second = { ...new_comp(), name: '가상 소스', amount: '20' };
+  base.comps = [first, second];
+  return { base, first, second };
+}
+
+test('한 명이 구성품을 추가해도 다른 구성품의 값 수정은 그대로 합쳐진다', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps[0].amount = '120';
+  const latest = structuredClone(base);
+  latest.comps.push({ ...new_comp(), name: '가상 고명', amount: '5' });
+  const merged = merge_product_edits(base, edited, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.form.comps.map((c) => c.name), ['가상 떡', '가상 소스', '가상 고명']);
+  assert.equal(merged.form.comps[0].amount, '120');
+});
+
+test('내가 구성품을 추가하는 사이 다른 사람이 다른 구성품 값을 고쳐도 둘 다 반영된다', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps.push({ ...new_comp(), name: '가상 고명', amount: '5' });
+  const latest = structuredClone(base);
+  latest.comps[1].amount = '25';
+  const merged = merge_product_edits(base, edited, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.form.comps.length, 3);
+  assert.equal(merged.form.comps[1].amount, '25');
+});
+
+test('다른 사람이 삭제한 구성품을 내가 고쳤거나 같은 이름을 동시에 추가하면 충돌', () => {
+  const { base } = with_two_components();
+  const edited = structuredClone(base);
+  edited.comps[1].amount = '30';
+  const latest = structuredClone(base);
+  latest.comps.splice(1, 1);
+  const removed = merge_product_edits(base, edited, latest);
+  assert.match(removed.conflict_details.join(' '), /가상 소스.*삭제한 구성품을 내가 수정/);
+  // 고치지 않은 구성품을 다른 사람이 삭제한 것은 그대로 삭제
+  const untouched = merge_product_edits(base, structuredClone(base), latest);
+  assert.deepEqual(untouched.conflicts, []);
+  assert.deepEqual(untouched.form.comps.map((c) => c.name), ['가상 떡']);
+  const a = structuredClone(base), b = structuredClone(base);
+  a.comps.push({ ...new_comp(), name: '가상 고명' });
+  b.comps.push({ ...new_comp(), name: '가상 고명' });
+  assert.match(merge_product_edits(base, a, b).conflict_details.join(' '), /같은 이름의 구성품을 다른 담당자도 추가/);
+});
+
+test('다른 사람이 바꾼 칸에는 내가 붙인 AI 근거 메모를 붙이지 않는다', () => {
+  const base = to_form(fixture(''));
+  base.p.net_content_value = '166';
+  const edited = structuredClone(base);
+  const latest = structuredClone(base);
+  latest.p.net_content_value = '200';
+  const key = `product:${base.id}:net_content_value`;
+  edited.aiNotes = { [key]: 'AI가 자료에서 읽음: "166g"', [`product:${base.id}:name_en`]: 'AI가 자료에서 읽음: "x"' };
+  const merged = merge_product_edits(base, edited, latest);
+  assert.equal(merged.form.aiNotes?.[key], undefined);
+  assert.ok(merged.form.aiNotes?.[`product:${base.id}:name_en`]);
+});

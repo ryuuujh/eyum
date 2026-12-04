@@ -40,8 +40,39 @@ export type ChecklistRow = {
   submit?: { name: string; url: string }; more_sources?: Source[];
   // 판정 단위(완제품 또는 봉지)별 결과와 적용 품목 범위의 근거
   units?: CompUnitResult[]; scope_basis?: string;
+  // 판정에 실제로 부족한 입력 ID(선택 답 또는 글자 입력). 있으면 질문 ID 규칙 대신 이것으로 ‘답이 필요한 질문’을 만든다.
+  needs?: string[];
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
+
+// 행이 의존하는 제품 특성 질문(질문 ID 규칙). 아직 답하지 않은 질문이 있으면 체크리스트 행에 ‘답이 필요한 질문’으로 보이고 그 질문으로 이동할 수 있다.
+// 기본 선적서류와 국가별 고정 절차는 질문에 의존하지 않아 답하기 전에도 그대로 판단한다.
+// 프랑스 COMP 행은 질문 ID 규칙 대신 판정이 돌려준 부족한 입력(needs)을 쓴다(CN 목록 밖이면 온도·입국지를 묻지 않는 등).
+const row_question_pattern: Partial<Record<string, RegExp>> = {
+  animal: /^animal_/,
+  sfa_meat_fat: /^(animal_|sg_meat_fat_|sg_small_amount$)/,
+};
+type NeedQuestion = { id: string; inputs?: { id: string; label: string }[] };
+// target: 이동할 화면 요소 ID. 선택 답이면 질문 카드(q_{질문}), 글자 입력이면 그 입력란(input_{입력}).
+export type RowNeed<Q> = { question: Q; input?: { id: string; label: string }; target: string };
+export function row_waiting_questions<Q extends NeedQuestion>(row: Pick<ChecklistRow, "id" | "needs">, unanswered: Q[], questions: Q[] = unanswered): RowNeed<Q>[] {
+  if (row.needs) {
+    return row.needs.flatMap((id): RowNeed<Q>[] => {
+      const question = questions.find((item) => item.id === id);
+      if (question) return [{ question, target: `q_${question.id}` }];
+      const owner = questions.find((item) => item.inputs?.some((input) => input.id === id));
+      const input = owner?.inputs?.find((item) => item.id === id);
+      return owner && input ? [{ question: owner, input, target: `input_${input.id}` }] : [];
+    });
+  }
+  const pattern = row_question_pattern[row.id];
+  return pattern ? unanswered.filter((question) => pattern.test(question.id)).map((question) => ({ question, target: `q_${question.id}` })) : [];
+}
+
+// 필터: 행 상태 또는 판정 단위(봉지) 상태가 같으면 보인다. 예: COMP 필수 행 안의 상온 봉지 ‘판정 대기’도 판정 대기 필터에 나온다.
+export function row_matches(row: Pick<ChecklistRow, "status" | "units">, filter: Applicability | "전체") {
+  return filter === "전체" || row.status === filter || !!row.units?.some((unit) => unit.status === filter);
+}
 
 const sg_required: ChecklistRow[] = [
   { id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
@@ -90,8 +121,8 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
       status: comp.status, reason: comp.reason, follow_ups: comp.follow_ups, source: eu_composite_source,
       more_sources: [eu_composite_table, eu_composite_qna],
       units: comp.units.length ? comp.units : undefined, scope_basis: comp.scope_basis,
-      owner: comp.status === "해당 없음" ? "—" : "수출자·생산국 관할 당국·현지 수입자",
-      timing: comp.status === "해당 없음" ? "—" : "선적 전 발급",
+      // 담당자·준비 시점·부족한 입력은 판정이 정한다(eu_composite.ts). 관할 당국 발급은 COMP 필수 단위가 있을 때만.
+      owner: comp.owner, timing: comp.timing, needs: comp.needs,
       documents: comp.documents.length ? comp.documents : undefined,
       approval_label: "실제 발급 여부",
       approval: comp.status === "필수" ? "COMP · 아직 확인되지 않음 (생산국 관할 당국 발급 전)" : undefined,

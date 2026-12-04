@@ -188,6 +188,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
+    const pending = l.p.pending_fields?.filter((field) => l.price_pending || (field !== '단가' && field !== '통화'));
+    if (pending?.length) out.push(`${n}: 제품 관리 확인 필요 · ${pending.join(', ')}`);
     if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) || "단가 미입력 (무상은 0 입력)"}`);
     if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 미등록`);
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);

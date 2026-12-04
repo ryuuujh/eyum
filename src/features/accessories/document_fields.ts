@@ -36,13 +36,16 @@ export type StatusRow = {
 
 export function build_document_option(option: DocumentOption, statuses: StatusRow[], external: boolean) {
   const keys = [...parent_fields, ...option_fields.filter(k => !(ctn_cols as readonly string[]).includes(k)), ...(external ? [] : internal_fields)];
+  const hs6 = statuses.find(row => row.entity_type === "accessory_option" && row.entity_id === option.option_id && row.field_key === "hs6");
+  const hold = hs6?.status === "on_hold" ? hs6 : null;
   const fields = keys.map(key => {
     const parent = key === "item_name" || key === "item_name_en";
     const scope = parent ? "accessory" : "option";
-    const record = statuses.find(row => row.entity_type === (parent ? "accessory" : "accessory_option")
+    const record = (key === "hsk10" ? hold : null) ?? statuses.find(row => row.entity_type === (parent ? "accessory" : "accessory_option")
       && row.entity_id === (parent ? option.accessory_id : option.option_id) && row.field_key === key);
-    const raw = option[key] === "" ? null : option[key] ?? null;
-    const status = record?.status ?? (raw === null ? "missing" : "needs_check");
+    const stored = option[key] === "" ? null : option[key] ?? null;
+    const status = record?.status ?? (stored === null ? "missing" : "needs_check");
+    const raw = (key === "hs6" || key === "hsk10") && status === "on_hold" ? null : stored;
     const wait_reason = record?.wait_reason ?? null;
     return {
       key: `${scope}.${key}`, scope, component: null, field: key as string, doc_key: ACCESSORY_DOC_KEYS[key] ?? null, label: labels[key],

@@ -464,6 +464,106 @@
 
 ## 2026-12-03 / 수출신고서 탭 안내 문구 개조식 정리
 
+- 요청: #20 머지 후 develop을 반영하면서 유니패스 화면 배치와 CI 통화 수정이 둘 다 유지되게
+- 바뀐 점: develop 머지. `rules.ts` 충돌은 #19 배치(통화코드 · 결제금액 한 칸, 란사항 두 구역, 확인 안내 칸)를 두고 #20의 CI 통화(통화코드 KRW 등, CI 합계·신고가격 "KRW 24,000")를 다시 넣어 정리. 작업 기록 충돌은 양쪽 항목 모두 남김
+
+## 2026-12-03 / 라벨링 탭 제목 카드(그라데이션 박스) 삭제
+
+- 요청 및 목적: 탭 맨 위의 큰 그라데이션 박스(제목 카드) 삭제
+- 반영한 내용: `src/app/labels/page.tsx`에서 `FeatureScreen`에 `show_heading={false}`를 넘겨 라벨링 탭에서만 숨김 (CI/PL 탭과 같은 방식). 탭 이름은 상단 바 경로, 수출국은 상단 선택 칸·사이드바에 계속 표시
+- 후속 지시: 처음에는 공용 틀 기본값을 false로 바꿔 모든 탭에서 뺐으나, "라벨링에서만 빼고 다른 탭은 손대지 말 것" → 공용 틀 `feature_screen.tsx`는 원래대로 되돌림(변경 없음). 수출신고서·로그인 관리 탭은 카드 유지
+
+## 2026-12-03 / 라벨링 탭 화면 좌우 2칸 배치, 라벨 제작 설정 간소화
+
+- 요청 및 목적: 가독성이 낮고 입력 내용에 비해 칸 폭이 길어 첫 화면에 많이 보이도록 정리. 기능은 바꾸지 않고 화면을 가로 절반으로 나눠 오른쪽에 라벨 초안, 왼쪽에서 필요 내용 작성. 라벨 제작 설정은 포장 구분 외 삭제
+- 사전 확인: 제품 칸까지 지우면 제품을 고를 수 없어 초안을 만들 수 없음 → "등록 제품 칸은 남김"으로 결정
+- 반영한 파일
+  - `src/features/labels/components/label_workspace.tsx`: 왼쪽(라벨 제작 설정·생산분·국가별 규제 검토·검토 사항) / 오른쪽(라벨 미리보기) 두 묶음으로 배치. 라벨 제작 설정의 설명 문구와 "제품 정보 조회"·"목록 새로고침" 버튼 삭제, 제품을 고르면 바로 조회. 조회 실패 때만 "목록 다시 불러오기"·"다시 조회" 버튼 표시. 미리보기 안내 "제품을 선택하고 조회해 주세요." → "왼쪽에서 제품을 선택해 주세요."
+  - `src/app/labels/labels.module.css`: 2칸 배치, 오른쪽 칸 스크롤 따라오기(sticky, 화면 높이 안에서 따로 스크롤), 1100px 이하 한 칸. 제품·포장 칸 2칸
+  - `src/features/labels/feature_spec.md`: 14절 추가
+- 남은 점: 정상 상태에서는 목록 새로고침 버튼이 없어 제품 관리의 새 선택은 페이지 새로고침으로 반영. 라벨링 담당(박진혁) 확인 필요
+- 후속 지시: "검토용 초안입니다. 모의 AI 번역은… 이런 문구도 다 지워"
+  - 지운 문구: 패널 설명 4개(생산분 및 현지 사업자 정보, 국가별 규제 검토, 검토 사항, 라벨 미리보기), 미확인 항목 펼침의 "원본 값은 제품 관리에서 확인·수정합니다…", 규제 탭 링크 옆 "(라벨 탭은 라벨 표시 규칙만 검토)", 검토 사항의 "관련 검토 사항을 주제별로 묶었습니다. 법적 적합성 미확정.", 생산분 입력 안내 문단(`production_form.tsx`), PDF 검토본 안내 문단(`pdf_review_panel.tsx`)
+  - 남긴 문구: 상태·경고(초안 변경 경고, 임시저장 메모리 경고, "검토용 초안 · 확정 라벨 아님"·재검사 상태 줄, 알레르기·영양 보류 사유, 가독성 측정 조건). 지울지 PM 확인 필요
+- 후속 지시: 참고 화면(머리줄에 국가 라벨 제목·포장 토글·초안 다시 생성, 제품 탭과 확인 수 배지, 노란 규제 점검 결과 상자, 왼쪽 i·번호·자동 생성 배지·입력칸 목록, 오른쪽 점선 밑줄 한국어 뜻 미리보기)처럼 최대한 깔끔하게. 계획을 먼저 보여 주고 승인받아 진행
+  - 새 파일: `src/features/labels/components/label_header.tsx`(제목·포장 전환·초안 생성 버튼, 제품 탭·미확인 배지), `phrase_list.tsx`(필수 문구 목록, i 설명에 검토 사유·한국어 뜻·모의 번역 원문·비교 근거), `label_sheet.tsx`(라벨 시트, 점선 밑줄 + 마우스/초점 시 한국어 뜻)
+  - `label_workspace.tsx`: 화면 부분만 새 배치로 교체(상태·계산·생성·저장 함수는 그대로). 제품 드롭다운 → 탭, 포장 드롭다운 → 전환 버튼. 생산분 입력 초기화 버튼은 입력 접힘 안으로(입력 상태 오류 때는 경고 옆에도). 공용 Panel·ui 버튼 대신 라벨 전용 CSS 버튼 사용
+  - `labels.module.css`: 새 배치·배지·탭·노란 상자·시트·툴팁 스타일 추가, 이번 개편으로 쓰지 않게 된 규칙(controls·preview·draft_actions·label_sheet·label_line·edit_field) 삭제
+  - 참고 화면과 다른 점: 한국어 뜻은 단어가 아니라 줄 단위. "라벨에서 Organic 빼기" 같은 자동 수정 버튼은 없는 기능이라 넣지 않음. 참고 화면의 "필수 문구" 세로 글자 깨짐은 따르지 않음
+  - 명세 14절에 배치 기록
+- 후속 지시: 생산분·현지 사업자 카드에서 표시한 것(요약 줄, "입력 열기" 접힘, 제조일·기한 "자료 확인", 기한 유형 줄, "(제품 관리의 기한 종류 사용)", "다른 생산분으로 전환") 삭제, 접힘 최소화, 필수 아닌 것·중복 정리, 현지 사업자 안내 문구 삭제
+  - 확인 질문 결과: 자료 확인은 표시한 곳(제조일·기한)만 삭제 → 값 입력 = 확인. 제조원·현지 사업자·수출자 접힘은 펼쳐서 표시
+  - 기한 칸: PM 답변 "유통기한은 제품 등록 칸에서 입력되잖아" → 제품 관리에는 기한 종류·기간(예: 12개월)만 있고 라벨에 찍는 실제 날짜는 생산분마다 다름. 기존 규칙·테스트가 기간으로 날짜를 계산하지 않도록 되어 있어 칸은 유지하고 이름만 기한 종류로 통일. 자동 계산 여부는 PM 확인 필요
+  - `production_form.tsx`: 위 삭제, EntryInput에 auto_confirm 추가, onSwitchBatch 속성 제거, 소재국 코드 예시를 placeholder로, 제조원 미확인 문구 축약
+  - `label_workspace.tsx`: 생산분 카드 단순화(제목 줄 [입력 초기화]), 생산분 전환 처리·생산분 요약 import 제거
+- 후속 지시: 제품이 1개면 밑줄 탭 대신 다른 버튼과 같은 줄에 / "싱가포르 라벨 · 영어" 제목 삭제
+  - `label_header.tsx`: 제목 삭제, product_slot(제품 1개일 때 같은 줄 왼쪽), ProductTabs inline 모드. CSS product_chip·product_inline 추가, label_title 삭제
+- 후속 지시(진행 전): "외박스 라벨 부착 면적은 라벨에만 필요하니 라벨 탭에서 직접 입력" → 출력 모델(build_output)·제품 관리 항목에 걸친 변경이라 계획 승인 후 진행
+- 후속 지시: "식품 규제 점검 결과"를 밑으로, 포장·초안 생성 버튼은 흰 칸 밖으로 빼서 라벨 미리보기 바로 위에, 제품 이름은 적지 말 것
+  - `label_workspace.tsx`: 맨 위 카드 삭제, 규제 점검 상자를 두 칸 아래로, 버튼 줄을 오른쪽 칸 미리보기 위로, 제품 1개면 목록 수신 직후 자동 조회(조회 처리는 read_product와 같은 순서), 여러 개면 탭만 표시. 미확인 목록 펼치기(show_missing) 대신 "검토 사항" 맨 위에 "제품 관리 미확인 항목" 바로 표시
+  - `label_header.tsx`: LabelHeader를 버튼 줄(toolbar)로, ProductTabs의 inline·펼치기 제거. CSS toolbar 추가, header_row·header_actions·product_chip·tabs_status 삭제. 현지 사업자 추가 버튼이 세로로 늘어나던 문제 수정(.party align-content, 버튼 justify-self)
+- 후속 지시: "소비기한(=유통기한)은 제품 등록 칸에 입력된 걸로 자동 계산", 카드 제목을 "라벨 필수 사항"처럼 간단히
+  - `workspace_state.ts`: parse_period·auto_expiry·with_auto_expiry 추가 (제조일 + 기간 − 1일, 기간을 못 읽으면 직접 입력 유지). 기존 테스트의 "기간 역산 금지"(서비스가 빈 날짜를 채우지 않음)는 그대로 통과
+  - `production_form.tsx`: 기간을 읽으면 기한을 읽기 전용(값 + "제조일 + 12개월"), 못 읽으면 "○○ · 직접 입력" 날짜 칸
+  - 새 테스트 `tests/auto_expiry.test.mjs` 5개
+  - 남은 점: −1일 계산 방식은 기업 확인 필요. 부착 면적 라벨 탭 입력은 계획 승인 대기
+- 후속 지시: 완제품 제조원은 혜윰이라 적을 필요 없음, 현지 사업자·수출자(선택)만, 가로폭이 과하게 길지 않게
+  - `production_form.tsx`: ManufacturerInput·master_name 속성 삭제. 칸마다 폭 클래스(w_date·w_short·w_mid·w_name·w_addr)를 주고 row_fields(flex) 한 줄 배치. 현지 사업자 한 명 = 역할·사업자명·주소·소재국·[빼기] 한 줄. 소재국 라벨 "소재국", placeholder "코드"
+  - `label_workspace.tsx`: master_name 계산·import 제거. CSS row_fields·w_* 추가
+  - 영향: 라벨 Manufacturer 줄은 확인 필요로 남음 → 필수 문구에서 직접 입력. 회사 고정 정보(혜윰 주소)로 자동 채우려면 회사 정보 저장 위치 결정 필요
+- 후속 지시: 부착 면적 계획 승인("그렇게 해"), 미리보기 카드의 안내·재검사·모의 AI 번역·임시저장 접힘·경고·상태 상자 삭제, 라벨은 흰 카드 없이 바로 사각형, 임시저장은 라벨 아래 오른쪽 버튼
+  - `label_output.ts`: product_label_area(제품 관리 확인값 추출) 분리, build_output에 label_area 인자 추가(입력값 우선). 새 테스트 `tests/label_area.test.mjs` 4개
+  - `label_workspace.tsx`: areas 상태(제품·포장별), 부착 면적 입력칸(ProductionForm extra), 미확인 목록에서 부착 면적 제외, 미리보기 카드 → 라벨 시트 + 아래 오른쪽 [불러오기(저장본 있을 때)][임시저장], 원본 비교·영양표·출력은 아래 카드. 재검사 상태(rechecked)·recheck·모의 번역 버튼 제거, 초안 생성 성공 문구 제거
+  - `production_form.tsx`: extra 속성(첫 줄 끝). CSS sheet_actions·visually_hidden·area_input 추가
+  - 판단: 불러오기는 임시저장한 것이 있을 때만 보이게 남김(없애면 저장본을 되돌릴 수 없음). 개별포장 부착 면적도 같은 방식으로 입력(현재 포장 기준)
+- 후속 질문: "제품 등록 때 입력된 값이 있는데 왜 다 미입력이냐" → 라벨링 담당 규칙(제품 관리 값은 비교 근거로만, 번역 미연결) 설명, 원문 미리 채우기(1)+영어 원문 자동 생성(2) 제안 → "진행"
+  - 새 서비스 `services/source_fill.ts`(fill_from_product), `label_generator.ts` DraftRow에 source_fill 추가·직접 수정 시 제거, `label_workspace.tsx` 초안 생성에 연결, `phrase_list.tsx` "번역 필요" 배지. 새 테스트 `tests/source_fill.test.mjs` 6개. .ts 확장자 import는 pdf_review_document.ts와 같은 @ts-expect-error 방식
+- 후속 지시: 로트 번호 자료 확인 삭제, 소비기한은 따로 칸 없이 제조일 아래 "+12개월" 자동 계산 작게 → `production_form.tsx` 반영(auto_note)
+- 후속 지시: "영양표·출력 (PDF 검토본·부착 면적 검토) … 출력 보류" 부분 삭제 → `label_workspace.tsx`에서 해당 접힘과 PdfReviewPanel·LayoutReviewPanel 연결 삭제, 아래 카드는 원본 비교만
+  - 영향: 화면에서 PDF 검토본 인쇄·다운로드, 가독성 검토, 영양표 값 확인을 할 수 없음(서비스·컴포넌트 파일은 남김)
+- 후속 지시: "제조일·기한 표시·Lot·원산지·제조원·수출자·수입자·책임사업자·영양성분은 제품 등록이나 라벨 필수 사항에서 넣는 내용 아니냐, 따로 빼지 말고 라벨 필수 사항에서 미입력이면 빨간 외곽선"
+  - `label_workspace.tsx`: form_row_keys 9개를 필수 문구 목록에서 제외(phrase_rows), 건수도 목록 기준. 부착 면적 빈 칸 빨간 테두리
+  - `production_form.tsx`: EntryInput·CountryInput에 required(빈 값이면 missing_input·aria-invalid), 제조일·기한 직접 입력·로트 번호·현지 사업자 역할/이름/주소/소재국 필수, 현지 사업자 0명이면 fieldset missing_group. CSS missing_input·missing_group 추가
+  - 남은 질문: 원산지·제조원·영양성분 줄의 입력 위치, 초안 생성 뒤 필수 사항을 바꿀 때 자동 반영 여부
+- 후속 질문·지시: "자동 생성 원본 및 수정 내용 비교" 기능 설명 → i 설명 안에 넣기로 결정
+  - `label_workspace.tsx`: 오른쪽 아래 비교 카드 삭제, PhraseList에 originals(줄별 원본 문구) 전달
+  - `phrase_list.tsx`: 원본과 현재 문구가 다르면 i 설명에 "자동 생성 원본: …"(주황) 표시
+- 후속 질문: 주의 문구·제조일·기한·Lot·원산지·제조원·수출자·수입자·책임사업자·영양성분이 왜 자동으로 안 채워지나 → 줄별 이유 설명, 1~4 제안 → "다 진행"
+  - `label_output.ts`: production_row_keys·apply_production 추가, build_output 생산분 일치 검사에 source_fill 예외
+  - `source_fill.ts`: 원산지(국가명 7개 현지어 표), 제조원 이름 추가
+  - `label_workspace.tsx`: stale 판단을 제품 원자료 변경만으로, live_draft(apply_production)로 출력·미리보기, 초안 생성·임시저장에도 apply_production, attach_production·draft_stale import 제거, 멈춤 안내 문구 수정
+  - `label_sheet.tsx`: 영양성분 줄에 영양표 표시(검토용)
+  - 테스트 `source_fill.test.mjs`에 3개 추가(원산지, 제조원, 바로 반영)
+  - 확인 중 발견: 라벨 필수 사항을 먼저 입력하고 초안을 만들면 attach_production이 미리 채운 제조원 이름을 지움 → 초안 생성도 apply_production으로 바꿔 해결
+- 후속 지시: 수출자(선택)는 토글로 → `production_form.tsx` details로 감쌈
+- 후속 지시: 필수 문구도 토글로(추천은 펼침 유지였으나 "일단 토글로") → `label_workspace.tsx` 필수 문구 카드를 details(기본 닫힘, 제목 줄 ▸ 필수 문구 + 건수)로, CSS section_toggle 추가. 검토 사항 안내의 "위 아래" 오타를 "아래"로 수정
+- 후속 질문: [초안 다시 생성]이 왜 필요한지, [임시저장]·[저장]·[이전 작업]만 있으면 되지 않는지 → 자동 생성 + 세 버튼 구조 제안, 저장 위치 선택지(1 브라우저 / 2 페이지 메모리 / 3 공용 DB) → "1번으로"
+  - 새 서비스 `services/label_storage.ts`(create_work_store: 임시저장·저장·목록·불러오기·지우기, localStorage 키 eyum_labels_works_v1)
+  - `workspace_state.ts`: required_missing(저장 가능 판정 = 빨간 칸 기준), carry_production
+  - `label_generator.ts`: shared_row_keys·carry_edits
+  - `label_header.tsx`: 초안 생성 버튼 삭제
+  - `label_workspace.tsx`: 자동 초안(auto_draft), 고친 초안만 drafts에 보관, 제품 값 변경 시 [새 값으로 다시 채우기], [이전 작업]·[임시저장]·[저장](확인 담당자 입력), 저장 안 한 변경만 종료 경고, 기존 메모리 임시저장·불러오기·모의 번역 생성 코드 제거
+  - CSS reviewer_form·works_panel 등 추가, 새 테스트 `tests/work_storage.test.mjs`
+- 작업 중 추가 지시: 같은 제품·나라에서 개별포장 → 외박스로 바꾸면 초기화되는데, 기존 개별포장 자료를 바탕으로 외박스 라벨이 자동 생성되게
+  - 바꾼 포장에 입력이 없으면 다른 포장의 라벨 필수 사항과 직접 고친 공통 문구를 이어받음(부착 면적·포장별 문구 제외), 카드에 "개별포장 입력값을 이어받았습니다" 안내
+- 후속 지시: "자료 확인 다 빼" → `production_form.tsx` EntryInput에서 체크박스와 auto_confirm 구분 삭제(모든 칸 입력 = 확인), 소재국 변경 시 주소 확인 해제 삭제, CSS confirm_line 삭제
+- 후속 지시: 수출자 이름만 넣으면 라벨에 안 나오는 문제, 수입자·책임사업자 같은 사업자 두 줄 중복 → "손봐"
+  - `workspace_state.ts`: exporter_missing 추가, required_missing에 포함
+  - `production_form.tsx`: 수출자 한 칸이라도 입력하면 세 칸 required(빨간 테두리), 접힘 제목에 빠진 칸 표시
+  - `label_sheet.tsx`: 수입자·책임사업자 문구가 같으면 한 줄로 합쳐 표시(데이터 무변경)
+  - 테스트 work_storage.test.mjs에 1개 추가
+- 후속 지시: "소비기한 = 제조일 + 12개월"도 제품 등록에서 적는 내용이니 빼기 → `production_form.tsx` 제조일 아래 안내 줄 삭제(자동 계산은 유지), CSS auto_note 삭제
+- 후속 지시: 상단 우측에 내보내기(엑셀, PDF) 버튼 → 작업 중 추가 지시 "내보내기 버튼 하나, 누르면 엑셀·PDF 고르게"
+  - 새 서비스 `services/label_export.ts`: status_name, label_sheet_rows(엑셀 내용), export_file_name, download_label_xlsx(exceljs 동적 불러오기), print_label(인쇄 창 PDF)
+  - `label_header.tsx`: 버튼 줄 오른쪽 [내보내기 ▾] 메뉴(엑셀·PDF, Esc·바깥 클릭 시 닫힘)
+  - `label_workspace.tsx`: export_excel·export_pdf 연결, 라벨 시트를 #label_print_source로 감쌈
+  - `phrase_list.tsx`: 상태 배지 이름을 status_name으로 통일
+  - CSS menu_wrap·menu·menu_item, 인쇄 시 점선 밑줄 제외
+  - 판단: jsPDF 직접 생성은 한글 TTF 파일 선택이 필요해 CI/PL과 같은 인쇄 창 방식 사용. 새 패키지 설치 없음
+  - 확인 중 발견: 인쇄용 CSS가 파일 앞쪽에 있어 화면용 규칙에 덮임 → 파일 끝으로 이동
+  - 테스트 `tests/label_export.test.mjs` 4개
+- 작업 중 추가 지시: 제조일 칸 폭 줄이고, 라벨 부착 면적에서 "개별포장" 빼고 입력칸도 줄여 제조일·로트 번호·라벨 부착 면적 한 줄로 → CSS w_date·w_mid·area_input 축소, area_field(nowrap), 제목 "라벨 부착 면적 (mm)"
+
 - 요청: 수출신고서 탭의 설명형 문구("~보여 줘요", "~바꾸지 않아요" 등)를 최대한 지우거나 개조식 보고체로 수정
 - 바뀐 점
   - 화면(`declaration_screen.tsx`): 상단 설명 → "유니패스 칸 순서 · CI/PL 값 기준 · 조회 전용", 저장 막힘 알림 → "CI/PL 보완 필요 N건 — 해결 전 금액·수량·중량 칸 미표시", 수출국 불일치·CI/PL 미작성·제품 없음 안내, 복사 알림("복사됨"·"복사 실패"), 란 목록·모델규격·첨부파일 안내를 짧은 항목으로. 모델규격·첨부파일 안내는 목록(ul)으로 바꾸고 `declaration.module.css`에 목록 여백 추가
@@ -642,3 +742,12 @@
 
 - 요청: 날짜 입력 달력(브라우저 기본)을 예쁘고 깔끔하게. 이어서 "(토)" 같은 요일 표시는 빼기
 - 바뀐 점: CI/PL의 Invoice Date · Packing List Date · Sailing on or about을 `DateField`(`fields.tsx`)로. 칸 표시 "2026. 12. 04"(요일 없음), 직접 입력(2026-12-04 · 2026.12.4 · 2026/12/04 · 2026년 12월 4일 · 20261204), 칸·달력 아이콘으로 달력(이전·다음 달, 일·토 색, 오늘 테두리, 선택 초록, 오늘·지우기), Esc·바깥 클릭 닫힘, 오른쪽 끝 칸은 달력을 오른쪽에 맞춰 엶, 잘못된 입력은 이전 값 유지 + 안내. 저장값은 YYYY-MM-DD 그대로(서류 날짜 형식 변화 없음). CSS `cal_*`(`cipl.module.css`), 이전 date 칸 보정 CSS 제거. 홈 탭 일정 날짜 칸은 다른 담당 기능이라 그대로
+
+## 2026-12-04 / develop 반영 (#23 제품 관리, #26 라벨링, #27 HOME) 충돌 정리
+
+- 요청: PR #25가 develop과 충돌 → 제품 관리 PR(#23) 머지 뒤 충돌 정리하고 푸시
+- 충돌과 정리
+  - `export_documents/calc.ts` `cipl_issues`: 이 브랜치의 "수량 0" 검사(개 수 기준)와 #23의 "제품 관리 확인 필요 · …" 검사를 둘 다 유지
+  - 내 작업 기록 두 파일: develop 쪽 12/03 라벨링 탭 항목과 이 브랜치의 CI/PL·수출신고서 항목을 모두 유지
+  - `source.ts`·`types.ts`는 자동 병합(#23의 확인된 값만 쓰는 규칙 + 이 브랜치의 팩당 포장 포함 중량)
+- 남은 점: #23 merge 뒤 정리하기로 한 세 가지(부속물품 기본 단가 확인 규칙, "확인 필요"·"미등록" 중복 문구, HS 보류 부속물품 문구)는 아직
