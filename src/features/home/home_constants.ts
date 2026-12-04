@@ -106,6 +106,26 @@ export type EventType = keyof typeof event_types;
 export const event_type_keys = Object.keys(event_types) as EventType[];
 
 /**
+ * 일정 유형 목록은 회사마다 다르게 쓴다: 기본 유형 중 안 쓰는 것은 숨기고(기타는 숨길 수 없음), 필요한 유형은 직접 만든다.
+ * 직접 만든 유형의 값은 'custom:<id>'. 목록에서 지워도(hidden) 이름은 남아, 그 유형으로 저장된 예전 일정에 이름이 그대로 보인다.
+ */
+export type CustomTypeId = `custom:${string}`;
+export type EventTypeId = EventType | CustomTypeId;
+/** hidden: 목록에서 뺌(되돌리기 가능) / deleted: 삭제(편집 창에서도 사라짐, 같은 이름으로 다시 추가하면 되살아남). 이름은 예전 일정 표시에 계속 쓴다 */
+export type CustomListItem = { id: CustomTypeId; label: string; hidden: boolean; deleted: boolean };
+export type CustomEventType = CustomListItem;
+export const custom_type_max = 30;
+export const custom_label_max = 20;
+export const is_custom_type = (value: unknown): value is CustomTypeId => typeof value === "string" && /^custom:[a-z0-9-]{1,40}$/.test(value);
+export const is_event_type = (value: unknown): value is EventTypeId => (typeof value === "string" && (event_type_keys as string[]).includes(value)) || is_custom_type(value);
+
+/** 일정 유형 이름 (직접 만든 유형은 이름을, 찾을 수 없으면 '기타') */
+export function event_type_label(type: string, custom: CustomEventType[]) {
+  if ((event_type_keys as string[]).includes(type)) return event_types[type as EventType];
+  return custom.find((item) => item.id === type)?.label ?? event_types.other;
+}
+
+/**
  * 메모의 관련 업무 (메모 성격으로 나눈 분류. 탭 이름이 아니다).
  * 예전 분류(제품 관리·라벨링·C/I·P/L·수출신고서·CoA)로 저장된 메모는 '기타'로 보이고, '식품규제'는 '규제·인증'으로 이어진다.
  */
@@ -119,3 +139,12 @@ export const note_categories = {
 } as const;
 export type NoteCategory = keyof typeof note_categories;
 export const note_category_keys = Object.keys(note_categories) as NoteCategory[];
+/** 관련 업무도 일정 유형처럼 목록을 고칠 수 있다: 직접 만든 업무는 'custom:<id>' */
+export type NoteCategoryId = NoteCategory | CustomTypeId;
+export const is_note_category = (value: unknown): value is NoteCategoryId => (typeof value === "string" && (note_category_keys as string[]).includes(value)) || is_custom_type(value);
+
+/** 관련 업무 이름 (직접 만든 업무는 이름을, 찾을 수 없으면 '기타') */
+export function note_category_label(type: string, custom: CustomListItem[]) {
+  if ((note_category_keys as string[]).includes(type)) return note_categories[type as NoteCategory];
+  return custom.find((item) => item.id === type)?.label ?? note_categories.other;
+}

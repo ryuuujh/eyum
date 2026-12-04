@@ -5,13 +5,13 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
 import { TimeSelect } from "./time_select";
-import { cities, city_of, country_name, event_type_keys, event_types, hq_timezone, type EventType } from "./home_constants";
+import { cities, city_of, country_name, event_type_keys, event_type_label, hq_timezone, type EventType, type EventTypeId } from "./home_constants";
+import { EventTypeSelect } from "./event_type_select";
 import { HomeDialog } from "./home_dialog";
-import { create_event, delete_event, update_event, type StoredEvent } from "./home_store";
+import { create_event, delete_event, update_event, useHomePrefs, type StoredEvent } from "./home_store";
 import {
   events_on,
   format_date_ko,
-  format_date_time_ko,
   format_range,
   to_seoul_text,
   validate_event,
@@ -20,8 +20,10 @@ import {
 } from "./home_time";
 
 const all_day_default: Record<EventType, boolean> = { fair: true, trip: true, buyer_meeting: false, doc_deadline: true, payment: true, other: true };
+/** 직접 만든 유형은 종일 일정으로 시작한다 */
+const all_day_of = (type: EventTypeId) => ((event_type_keys as string[]).includes(type) ? all_day_default[type as EventType] : true);
 
-function initial_input(event: StoredEvent | null, date: string, country_code: string | null): EventInput {
+function initial_input(event: StoredEvent | null, date: string, country_code: string | null, default_type: EventTypeId): EventInput {
   if (event) {
     return {
       title: event.title,
@@ -38,10 +40,10 @@ function initial_input(event: StoredEvent | null, date: string, country_code: st
   }
   return {
     title: "",
-    event_type: "fair",
+    event_type: default_type,
     start_date: date,
     end_date: date,
-    all_day: true,
+    all_day: all_day_of(default_type),
     start_time: "10:00",
     end_time: "11:00",
     timezone: hq_timezone,
@@ -83,7 +85,10 @@ export function EventFormDialog({
   on_close: () => void;
   on_saved: (saved: StoredEvent) => void;
 }) {
-  const [form, set_form] = useState<EventInput>(() => initial_input(event, default_date, default_country));
+  const prefs = useHomePrefs().value;
+  // 새 일정의 기본 유형: 목록에 보이는 첫 유형 (전시회·상담회를 숨겼으면 그다음 유형)
+  const default_type: EventTypeId = event_type_keys.find((key) => !prefs.hidden_event_types.includes(key)) ?? "other";
+  const [form, set_form] = useState<EventInput>(() => initial_input(event, default_date, default_country, default_type));
   const [errors, set_errors] = useState<EventErrors>({});
   const [submit_error, set_submit_error] = useState("");
 
@@ -112,8 +117,8 @@ export function EventFormDialog({
     });
   }
 
-  function change_type(type: EventType) {
-    set_form((current) => ({ ...current, event_type: type, all_day: event ? current.all_day : all_day_default[type] }));
+  function change_type(type: EventTypeId) {
+    set_form((current) => ({ ...current, event_type: type, all_day: event ? current.all_day : all_day_of(type) }));
   }
 
   function submit(submit_event: FormEvent) {
@@ -150,11 +155,7 @@ export function EventFormDialog({
         </Field>
         <div className={styles.form_row}>
           <Field label="일정 유형" html_for="event_type" error={errors.event_type}>
-            <select id="event_type" className={styles.input} value={form.event_type} onChange={(e) => change_type(e.target.value as EventType)}>
-              {event_type_keys.map((key) => (
-                <option key={key} value={key}>{event_types[key]}</option>
-              ))}
-            </select>
+            <EventTypeSelect id="event_type" className={styles.input} value={form.event_type} on_change={change_type} />
           </Field>
           <Field label="관련 국가" html_for="event_country">
             <CountrySelect id="event_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => set("country_code", code || null)} empty_label="선택 안 함" />
@@ -232,6 +233,7 @@ export function EventDetailDialog({
 }) {
   const [confirming, set_confirming] = useState(false);
   const [error, set_error] = useState("");
+  const custom_types = useHomePrefs().value.custom_event_types;
   const foreign = !event.all_day && event.timezone !== hq_timezone && event.start_time && event.end_time;
 
   function remove() {
@@ -263,7 +265,7 @@ export function EventDetailDialog({
         )
       }
     >
-      <p className={styles.type_chip}>{event_types[event.event_type]}</p>
+      <p className={styles.type_chip}>{event_type_label(event.event_type, custom_types)}</p>
       <h3 className={styles.detail_title}>{event.title}</h3>
       <dl className={styles.detail_list}>
         <dt>날짜</dt>
@@ -283,12 +285,6 @@ export function EventDetailDialog({
             <dd>{country_name(event.country_code)}</dd>
           </>
         )}
-        <dt>기록</dt>
-        <dd>
-          {event.created_at ? format_date_time_ko(event.created_at) : "시각 없음"}
-          {event.created_by && ` · ${event.created_by}`}
-          {event.updated_at && event.updated_at !== event.created_at && ` · 수정 ${format_date_time_ko(event.updated_at)}`}
-        </dd>
       </dl>
       {event.memo && <p className={styles.detail_memo}>{event.memo}</p>}
       {error && <p className={styles.alert_error} role="alert">{error}</p>}
@@ -311,6 +307,7 @@ export function DayDialog({
   on_create: (day: string) => void;
 }) {
   const list = events_on(events, day);
+  const custom_types = useHomePrefs().value.custom_event_types;
   return (
     <HomeDialog
       title={format_date_ko(day, true)}
@@ -326,7 +323,7 @@ export function DayDialog({
               <button type="button" className={styles.list_button} onClick={() => on_open(event)}>
                 <span className={styles.list_title}>{event.title}</span>
                 <span className={styles.list_meta}>
-                  {event_types[event.event_type]} · {event_time_text(event)}
+                  {event_type_label(event.event_type, custom_types)} · {event_time_text(event)}
                   {event.start_date !== event.end_date && ` · ${format_range(event.start_date, event.end_date)}`}
                   {event.country_code && ` · ${country_name(event.country_code)}`}
                 </span>

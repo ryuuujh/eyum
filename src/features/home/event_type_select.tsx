@@ -1,0 +1,77 @@
+"use client";
+
+// HOME 선택 칸 중 목록을 직접 고칠 수 있는 것: 일정 유형, 메모의 관련 업무.
+// 편집 창 동작은 editable_list_select.tsx 하나를 같이 쓰고, 여기서는 각 목록의 기본 항목과 저장 위치만 정한다.
+import { EditableListSelect, type EditableList } from "./editable_list_select";
+import { event_type_keys, event_types, note_categories, note_category_keys, type EventType, type EventTypeId, type NoteCategory, type NoteCategoryId } from "./home_constants";
+import { save_prefs, useHomePrefs } from "./home_store";
+
+const event_builtins = event_type_keys.map((key) => ({ key, label: event_types[key] as string }));
+const note_builtins = note_category_keys.map((key) => ({ key, label: note_categories[key] as string }));
+
+/** 일정 유형 (HOME 화면 설정의 hidden_event_types·deleted_event_types·custom_event_types) */
+export function EventTypeSelect({ id, value, on_change, className }: { id?: string; value: EventTypeId; on_change: (value: EventTypeId) => void; className?: string }) {
+  const prefs = useHomePrefs().value;
+  const list: EditableList = { hidden: prefs.hidden_event_types, deleted: prefs.deleted_event_types, custom: prefs.custom_event_types };
+  return (
+    <EditableListSelect
+      id={id}
+      className={className}
+      value={value}
+      on_change={(next) => on_change(next as EventTypeId)}
+      builtins={event_builtins}
+      other_key="other"
+      list={list}
+      save_list={(patch) =>
+        save_prefs({
+          ...(patch.hidden ? { hidden_event_types: patch.hidden as EventType[] } : {}),
+          ...(patch.deleted ? { deleted_event_types: patch.deleted as EventType[] } : {}),
+          ...(patch.custom ? { custom_event_types: patch.custom } : {}),
+        })
+      }
+      title="일정 유형 편집"
+      noun="유형"
+      placeholder="새 유형 (예: 샘플 발송)"
+    />
+  );
+}
+
+/** 메모의 관련 업무 (HOME 화면 설정의 hidden_note_categories·deleted_note_categories·custom_note_categories) */
+/** empty_label을 주면 필터로 쓴다 (맨 위 '모든 업무' = 값 '') */
+export function NoteCategorySelect<V extends NoteCategoryId | "" = NoteCategoryId>({
+  id,
+  value,
+  on_change,
+  className,
+  empty_label,
+  aria_label,
+}: {
+  id?: string;
+  value: V;
+  on_change: (value: V) => void;
+  className?: string;
+  empty_label?: string;
+  aria_label?: string;
+}) {
+  return <EditableListSelect id={id} className={className} value={value} on_change={(next) => on_change(next as V)} {...useNoteCategoryList()} empty_label={empty_label} aria_label={aria_label} />;
+}
+
+/** 메모 관련 업무 목록과 편집 창 설정 (메모 작성 칸·전체 보기 필터가 같이 쓴다) */
+export function useNoteCategoryList() {
+  const prefs = useHomePrefs().value;
+  const list: EditableList = { hidden: prefs.hidden_note_categories, deleted: prefs.deleted_note_categories, custom: prefs.custom_note_categories };
+  return {
+    builtins: note_builtins,
+    other_key: "other",
+    list,
+    save_list: (patch: Partial<EditableList>) =>
+      save_prefs({
+        ...(patch.hidden ? { hidden_note_categories: patch.hidden as NoteCategory[] } : {}),
+        ...(patch.deleted ? { deleted_note_categories: patch.deleted as NoteCategory[] } : {}),
+        ...(patch.custom ? { custom_note_categories: patch.custom } : {}),
+      }),
+    title: "관련 업무 편집",
+    noun: "업무",
+    placeholder: "새 업무 (예: 샘플 요청)",
+  };
+}
