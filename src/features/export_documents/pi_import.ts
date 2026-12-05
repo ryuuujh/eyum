@@ -1,4 +1,6 @@
-// 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
+// 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV 파일은 브라우저 안에서만 읽고 규칙으로 분류한다 (파일은 서버로 보내지 않음).
+// 예외: 바이어 주소 한 줄(addr_raw, 회사명·담당자·전화·이메일·세금번호 제외)은 확인 창을 열기 전에 split_address(address.ts)가
+// 서버 /api/export_documents/address_split로 보내고, 서버 설정(ENABLE_ADDRESS_AI·OpenAI 키)이 켜져 있으면 OpenAI로 나눈다. 꺼져 있거나 실패하면 규칙으로 나눈다.
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
 import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyHit } from "./currency_detect";
