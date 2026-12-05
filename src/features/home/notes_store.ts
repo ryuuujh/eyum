@@ -7,7 +7,7 @@
 // 이 브라우저 localStorage에 저장한다 (다른 기기·다른 팀원과 공유되지 않음).
 //
 // 공용 테이블로 바꿀 때는 이 파일의 아래 다섯 가지만 바꾸면 된다. 화면(notes_card.tsx)은 그대로 쓴다.
-//   useHomeNotes · create_note · update_note · update_note_text · set_note_resolved · delete_note
+//   useHomeNotes · create_note · update_note · set_note_resolved · delete_note
 //
 // 메모의 관련 업무(work_category)는 메모 성격 분류다 (바이어 요청·클레임·이슈 등, home_constants.ts note_categories).
 // 각 탭의 메모 아이콘(tab_note_button.tsx)으로 쓴 메모는 작성 탭(source_tab, 예: products)을 함께 저장하고,
@@ -95,17 +95,23 @@ function change_note(id: string, change: (note: StoredNote) => StoredNote) {
   write(keys.notes, list.map((note) => (note.id === id ? { ...change(note), updated_at: new Date().toISOString() } : note)));
 }
 
-export function update_note(id: string, input: NoteInput) {
-  // 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
-  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null, work_category: note.source_tab ? note.work_category : input.work_category }));
-}
-
 /**
- * 탭 메모 창의 ✎ 수정 (2026-12-05 PM 검토): 본문·관련 국가만 바꾸고 관련 업무는 저장소에 있는 지금 값을 그대로 둔다.
- * 탭에서 수정 창을 열어 둔 사이 HOME에서 업무를 바꿔도, 탭에서 본문만 고쳐 저장하면 HOME에서 바꾼 업무가 남는다
+ * 메모 수정: 수정 창을 연 때의 값(before)과 비교해 그 창에서 실제로 바꾼 항목만 저장한다 (2026-12-05 PR #31 PM 검토).
+ * HOME과 탭에서 같은 메모를 따로 열어 둔 채 한쪽은 본문, 다른 쪽은 국가만 고쳐 저장해도 서로의 변경을 되돌리지 않는다.
+ * 바꾸지 않은 항목은 저장소에 있는 지금 값을 그대로 둔다. 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
  */
-export function update_note_text(id: string, input: { content: string; country_code: string | null }) {
-  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null }));
+export function update_note(id: string, before: NoteInput, after: NoteInput) {
+  const changed = {
+    content: after.content.trim() !== before.content.trim(),
+    country_code: (after.country_code || null) !== (before.country_code || null),
+    work_category: after.work_category !== before.work_category,
+  };
+  change_note(id, (note) => ({
+    ...note,
+    ...(changed.content ? { content: after.content.trim() } : {}),
+    ...(changed.country_code ? { country_code: after.country_code || null } : {}),
+    ...(changed.work_category && !note.source_tab ? { work_category: after.work_category } : {}),
+  }));
 }
 
 export function set_note_resolved(id: string, resolved: boolean, by: string) {

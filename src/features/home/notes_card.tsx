@@ -35,6 +35,8 @@ function NoteFormDialog({
     country_code: note ? note.country_code : default_country,
     work_category: note?.work_category ?? "other",
   });
+  // 수정 창을 연 때의 값: 저장할 때 이 창에서 실제로 바꾼 항목만 저장하는 데 쓴다 (탭에서 같은 메모를 따로 고쳤을 때 되돌리지 않게)
+  const [before] = useState<NoteInput>(form);
   const [error, set_error] = useState("");
 
   function submit(event: FormEvent) {
@@ -42,7 +44,7 @@ function NoteFormDialog({
     if (!form.content.trim()) return set_error("메모 내용을 입력해 주세요.");
     if (form.content.trim().length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
     try {
-      if (note) update_note(note.id, form);
+      if (note) update_note(note.id, before, form);
       else create_note(form, author);
       on_close();
     } catch (failure) {

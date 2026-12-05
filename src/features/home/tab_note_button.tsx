@@ -23,7 +23,7 @@ import { country_name, export_country_code, note_category_label } from "./home_c
 import { keys, parse_json, read_raw, useHomePrefs, write } from "./home_store";
 import { note_tab_of, note_tabs } from "./note_tabs";
 import { NoteIcon as ActionIcon } from "./note_icons";
-import { create_note, delete_note, set_note_resolved, update_note_text, useHomeNotes, type StoredNote } from "./notes_store";
+import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
 import styles from "./tab_note.module.css";
 
 const base_gap = 16; // 원래 자리: 화면 오른쪽·아래에서 16px
@@ -236,8 +236,9 @@ function TabNoteWidget({ tab }: { tab: string }) {
     if (text.length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
     if (editing) {
       try {
-        // 본문·국가만 바꾸고 관련 업무는 저장소의 지금 값 그대로 (수정 창을 연 뒤 HOME에서 바꾼 업무도 유지)
-        update_note_text(editing.id, { content: text, country_code: form.country || null });
+        // 수정 창을 연 때와 비교해 이 창에서 바꾼 항목(본문·국가)만 저장. 관련 업무는 이 창에서 고치지 않으므로 그대로
+        // (수정 창을 연 뒤 HOME에서 바꾼 본문·국가·업무는, 이 창에서 같은 항목을 고치지 않았으면 유지)
+        update_note(editing.id, editing, { content: text, country_code: form.country || null, work_category: editing.work_category });
         set_editing(null);
         set_error("");
         set_pane("list");
