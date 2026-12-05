@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { country_name, default_countries } from "./home_constants";
 import { HomeStoreError, save_prefs, useHomePrefs } from "./home_store";
-import { place_panel } from "./editable_list_select";
+import { open_after_pick, place_panel } from "./editable_list_select";
 import { world_countries } from "./world_countries";
 
 const add_value = "__add_country__";
@@ -128,8 +128,9 @@ export function CountrySelect({
         title={title}
         aria-label={aria_label}
         onChange={(e) => {
-          if (e.target.value === add_value) open_panel("add");
-          else if (e.target.value === edit_value) open_panel("edit");
+          // 드롭다운을 닫는 클릭이 끝난 다음에 연다 (바로 열면 일부 브라우저에서 창이 열리자마자 닫힘)
+          if (e.target.value === add_value) open_after_pick(() => open_panel("add"));
+          else if (e.target.value === edit_value) open_after_pick(() => open_panel("edit"));
           else on_change(e.target.value);
         }}
       >

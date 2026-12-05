@@ -95,9 +95,23 @@ function change_note(id: string, change: (note: StoredNote) => StoredNote) {
   write(keys.notes, list.map((note) => (note.id === id ? { ...change(note), updated_at: new Date().toISOString() } : note)));
 }
 
-export function update_note(id: string, input: NoteInput) {
-  // 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
-  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null, work_category: note.source_tab ? note.work_category : input.work_category }));
+/**
+ * 메모 수정: 수정 창을 연 때의 값(before)과 비교해 그 창에서 실제로 바꾼 항목만 저장한다 (2026-12-05 PR #31 PM 검토).
+ * HOME과 탭에서 같은 메모를 따로 열어 둔 채 한쪽은 본문, 다른 쪽은 국가만 고쳐 저장해도 서로의 변경을 되돌리지 않는다.
+ * 바꾸지 않은 항목은 저장소에 있는 지금 값을 그대로 둔다. 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
+ */
+export function update_note(id: string, before: NoteInput, after: NoteInput) {
+  const changed = {
+    content: after.content.trim() !== before.content.trim(),
+    country_code: (after.country_code || null) !== (before.country_code || null),
+    work_category: after.work_category !== before.work_category,
+  };
+  change_note(id, (note) => ({
+    ...note,
+    ...(changed.content ? { content: after.content.trim() } : {}),
+    ...(changed.country_code ? { country_code: after.country_code || null } : {}),
+    ...(changed.work_category && !note.source_tab ? { work_category: after.work_category } : {}),
+  }));
 }
 
 export function set_note_resolved(id: string, resolved: boolean, by: string) {
