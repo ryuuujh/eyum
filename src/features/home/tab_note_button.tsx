@@ -13,6 +13,8 @@
 // 옮긴 뒤에는 사용자가 고른 자리이므로 접지 않는다.
 // 탭의 다른 팝업(이전 작업 창·확인창 등)이 열려 있으면 아이콘을 누를 수 없고, 열려 있던 메모 창은 닫는다 (Esc 한 번에 둘 다 닫히지 않게).
 // 저장할 때 그 화면의 수출국(?country=)을 함께 남겨, HOME에서 탭 칩을 누르면 같은 수출국으로 연다.
+// 새 메모 초안(본문·국가)과 ✎ 수정 중인 메모의 입력은 따로 보관한다 (2026-12-05 PM 검토):
+// 쓰던 중에 다른 메모를 수정·취소하고 [메모 쓰기]로 돌아와도 쓰던 본문과 국가가 그대로 남는다.
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { find_country } from "../../lib/workspace_navigation";
@@ -21,7 +23,7 @@ import { country_name, export_country_code, note_category_label } from "./home_c
 import { keys, parse_json, read_raw, useHomePrefs, write } from "./home_store";
 import { note_tab_of, note_tabs } from "./note_tabs";
 import { NoteIcon as ActionIcon } from "./note_icons";
-import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
+import { create_note, delete_note, set_note_resolved, update_note_text, useHomeNotes, type StoredNote } from "./notes_store";
 import styles from "./tab_note.module.css";
 
 const base_gap = 16; // 원래 자리: 화면 오른쪽·아래에서 16px
@@ -111,15 +113,16 @@ function TabNoteWidget({ tab }: { tab: string }) {
   const prefs = useHomePrefs().value;
   const countries = prefs.countries;
   const [open, set_open] = useState(false);
-  const [content, set_content] = useState("");
-  const [country, set_country] = useState("");
+  // 새 메모 초안 (창을 닫았다 열어도 남음. 본문이 비어 있으면 열 때 국가를 화면의 수출국으로)
+  const [draft, set_draft] = useState({ content: "", country: "" });
   const [error, set_error] = useState("");
   /** 창 안의 화면: 메모 쓰기 / 특이사항 메모 목록 */
   const [pane, set_pane] = useState<"write" | "list">("write");
   // 저장하면 창을 닫고 아이콘 옆에 작게 [✓ 저장됨]을 띄우는 동안 true
   const [just_saved, set_just_saved] = useState(false);
-  // 목록에서 ✎로 고치는 메모 (쓰기 화면을 그 내용으로 채움), 🗑로 삭제를 확인 중인 메모, 목록 동작 오류
+  // 목록에서 ✎로 고치는 메모와 그 입력 (초안과 따로), 🗑로 삭제를 확인 중인 메모, 목록 동작 오류
   const [editing, set_editing] = useState<StoredNote | null>(null);
+  const [edit_form, set_edit_form] = useState({ content: "", country: "" });
   const [confirm_id, set_confirm_id] = useState<string | null>(null);
   const [list_error, set_list_error] = useState("");
   const notes = useHomeNotes().value;
@@ -188,15 +191,20 @@ function TabNoteWidget({ tab }: { tab: string }) {
     };
   }, [place]);
 
+  // 쓰기 화면에 보이는 입력: 수정 중이면 그 메모, 아니면 새 메모 초안
+  const form = editing ? edit_form : draft;
+  const set_form = (change: Partial<typeof draft>) => (editing ? set_edit_form((value) => ({ ...value, ...change })) : set_draft((value) => ({ ...value, ...change })));
+
+  /** 화면 위쪽 수출국(?country=sg) — 새 메모의 기본 관련 국가 */
+  const tab_country = () => export_country_code(find_country(new URLSearchParams(window.location.search).get("country") ?? undefined)) ?? "";
+
   function show() {
-    // 화면 위쪽 수출국(?country=sg)을 기본 관련 국가로
-    const query = new URLSearchParams(window.location.search).get("country") ?? undefined;
-    set_country(export_country_code(find_country(query)) ?? "");
+    // 쓰던 초안이 없으면 국가를 지금 화면의 수출국으로 (쓰던 초안은 본문·국가 그대로)
+    if (!draft.content.trim()) set_draft({ content: "", country: tab_country() });
     set_error("");
     set_pane("write");
     set_just_saved(false);
-    // 수정하다 창을 닫았으면 그 내용을 새 메모로 저장하지 않게 비움
-    if (editing) set_content("");
+    // 수정하다 창을 닫았으면 수정은 버림 (초안은 그대로)
     set_editing(null);
     set_confirm_id(null);
     set_list_error("");
@@ -223,15 +231,14 @@ function TabNoteWidget({ tab }: { tab: string }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const text = content.trim();
+    const text = form.content.trim();
     if (!text) return set_error("메모 내용을 입력해 주세요.");
     if (text.length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
     if (editing) {
       try {
-        // 관련 업무는 그대로 (탭 메모는 탭 이름, HOME 메모는 HOME에서 고른 업무)
-        update_note(editing.id, { content: text, country_code: country || null, work_category: editing.work_category });
+        // 본문·국가만 바꾸고 관련 업무는 저장소의 지금 값 그대로 (수정 창을 연 뒤 HOME에서 바꾼 업무도 유지)
+        update_note_text(editing.id, { content: text, country_code: form.country || null });
         set_editing(null);
-        set_content("");
         set_error("");
         set_pane("list");
       } catch (failure) {
@@ -241,8 +248,9 @@ function TabNoteWidget({ tab }: { tab: string }) {
     }
     try {
       const export_country = find_country(new URLSearchParams(window.location.search).get("country") ?? undefined)?.code ?? null;
-      create_note({ content: text, country_code: country || null, work_category: "other" }, account.profile?.name ?? "", tab, export_country);
-      set_content("");
+      create_note({ content: text, country_code: form.country || null, work_category: "other" }, account.profile?.name ?? "", tab, export_country);
+      // 다음 새 메모는 지금 화면의 수출국에서 시작
+      set_draft({ content: "", country: tab_country() });
       set_error("");
       // 창을 닫고 아이콘 옆에 작게 [✓ 저장됨]. 목록은 최신순이라 방금 쓴 메모가 맨 위(시각 표시)
       set_open(false);
@@ -265,15 +273,13 @@ function TabNoteWidget({ tab }: { tab: string }) {
   function start_edit(note: StoredNote) {
     set_confirm_id(null);
     set_editing(note);
-    set_content(note.content);
-    set_country(note.country_code ?? "");
+    set_edit_form({ content: note.content, country: note.country_code ?? "" });
     set_error("");
     set_pane("write");
   }
 
   function cancel_edit() {
     set_editing(null);
-    set_content("");
     set_error("");
     set_pane("list");
   }
@@ -365,7 +371,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
   }, [open, spot, panel_shift, pane]);
 
   // 국가 목록: HOME에서 고른 국가 + 지금 기본값(목록에 없을 수도 있음)
-  const country_options = country && !countries.includes(country) ? [country, ...countries] : countries;
+  const country_options = form.country && !countries.includes(form.country) ? [form.country, ...countries] : countries;
 
   return (
     <div
@@ -438,7 +444,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
                 <p className={styles.empty}>{all_notes.length === 0 ? "등록된 메모가 없습니다." : "해결 안 된 메모가 없습니다."}</p>
               )}
               <div className={styles.actions}>
-                <button type="button" className={styles.primary} onClick={() => { set_confirm_id(null); set_pane("write"); }}>메모 쓰기</button>
+                <button type="button" className={styles.primary} onClick={() => { set_confirm_id(null); set_editing(null); set_error(""); set_pane("write"); }}>메모 쓰기</button>
               </div>
             </div>
           ) : (
@@ -450,12 +456,12 @@ function TabNoteWidget({ tab }: { tab: string }) {
               className={styles.input}
               aria-label="메모 내용"
               placeholder="예: 바이어가 라벨에 할랄 인증번호 추가 요청"
-              value={content}
-              onChange={(event) => set_content(event.target.value)}
+              value={form.content}
+              onChange={(event) => set_form({ content: event.target.value })}
             />
             <div className={styles.row}>
               <label className={styles.label} htmlFor={`${id}_country`}>관련 국가</label>
-              <select id={`${id}_country`} className={styles.select} value={country} onChange={(event) => set_country(event.target.value)}>
+              <select id={`${id}_country`} className={styles.select} value={form.country} onChange={(event) => set_form({ country: event.target.value })}>
                 <option value="">공통</option>
                 {country_options.map((code) => (
                   <option key={code} value={code}>{country_name(code)}</option>

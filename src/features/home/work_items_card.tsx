@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import styles from "../../app/home.module.css";
 import { country_name, hq_timezone } from "./home_constants";
+import { demo_work_items } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
 import { date_key_in_zone, format_clock, format_date_time_ko } from "./home_time";
 
@@ -91,8 +92,11 @@ function WorkRow({ item }: { item: WorkItem }) {
 }
 
 export function WorkItemsCard() {
+  // 작업을 저장하는 탭이 아직 없으면 시연용 예시 작업을 보인다 (home_demo.ts, 제목 옆 '예시')
+  const demo = providers.length === 0;
   const [show_all, set_show_all] = useState(false);
-  const items = prepare_work_items(providers.flatMap((provider) => provider.list_incomplete()));
+  const [demo_items] = useState(() => (demo ? demo_work_items() : []));
+  const items = prepare_work_items(demo ? demo_items : providers.flatMap((provider) => provider.list_incomplete()));
 
   return (
     <section className={`${styles.card} ${styles.work_card}`} aria-labelledby="home_work_heading">
@@ -100,22 +104,16 @@ export function WorkItemsCard() {
         <h2 id="home_work_heading">
           이어서 할 작업
           {items.length > 0 && <span className={styles.count}> {items.length}건</span>}
+          {demo && <span className={styles.demo_chip} title={`시연용 예시 데이터입니다. ${waiting_tabs} 탭이 임시 저장을 시작하면 실제 작업으로 바뀝니다.`}>예시</span>}
         </h2>
         {/* 작업이 있으면 항상 오른쪽 위에 [전체 보기] (카드에는 일부만 보일 수 있어서) */}
-        {providers.length > 0 && items.length > 0 && (
+        {items.length > 0 && (
           <div className={styles.card_actions}>
             <button type="button" className={styles.link_button} onClick={() => set_show_all(true)}>전체 보기</button>
           </div>
         )}
       </div>
-      {providers.length === 0 ? (
-        <div className={styles.not_connected}>
-          <span className={styles.state_badge} data-state="off">미연동</span>
-          <p>
-            작업을 저장하는 서류 탭이 아직 없습니다. {waiting_tabs} 탭이 임시 저장을 시작하면 이곳에 표시되고, 누르면 그 문서로 바로 이동합니다.
-          </p>
-        </div>
-      ) : items.length === 0 ? (
+      {items.length === 0 ? (
         <p className={styles.empty_text}>이어서 할 작업이 없습니다.</p>
       ) : (
         // 카드 높이에 다 안 들어가면 목록 안에서 스크롤 (넓은 화면에서 카드가 낮아 2건 넘게는 잘려 보이지 않던 문제)

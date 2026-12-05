@@ -7,7 +7,7 @@
 // 이 브라우저 localStorage에 저장한다 (다른 기기·다른 팀원과 공유되지 않음).
 //
 // 공용 테이블로 바꿀 때는 이 파일의 아래 다섯 가지만 바꾸면 된다. 화면(notes_card.tsx)은 그대로 쓴다.
-//   useHomeNotes · create_note · update_note · set_note_resolved · delete_note
+//   useHomeNotes · create_note · update_note · update_note_text · set_note_resolved · delete_note
 //
 // 메모의 관련 업무(work_category)는 메모 성격 분류다 (바이어 요청·클레임·이슈 등, home_constants.ts note_categories).
 // 각 탭의 메모 아이콘(tab_note_button.tsx)으로 쓴 메모는 작성 탭(source_tab, 예: products)을 함께 저장하고,
@@ -98,6 +98,14 @@ function change_note(id: string, change: (note: StoredNote) => StoredNote) {
 export function update_note(id: string, input: NoteInput) {
   // 탭에서 쓴 메모는 관련 업무가 탭 이름으로 고정이라 바꾸지 않는다
   change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null, work_category: note.source_tab ? note.work_category : input.work_category }));
+}
+
+/**
+ * 탭 메모 창의 ✎ 수정 (2026-12-05 PM 검토): 본문·관련 국가만 바꾸고 관련 업무는 저장소에 있는 지금 값을 그대로 둔다.
+ * 탭에서 수정 창을 열어 둔 사이 HOME에서 업무를 바꿔도, 탭에서 본문만 고쳐 저장하면 HOME에서 바꾼 업무가 남는다
+ */
+export function update_note_text(id: string, input: { content: string; country_code: string | null }) {
+  change_note(id, (note) => ({ ...note, content: input.content.trim(), country_code: input.country_code || null }));
 }
 
 export function set_note_resolved(id: string, resolved: boolean, by: string) {

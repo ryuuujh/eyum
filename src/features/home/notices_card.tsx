@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import styles from "../../app/home.module.css";
 import { hq_timezone } from "./home_constants";
+import { demo_notices } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
 import { mark_notices_done, mark_notices_read, purge_notices, unmark_notices_done, useNoticesDone, useNoticesPurged, useNoticesRead } from "./home_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
@@ -188,6 +189,28 @@ function NoticeDialogRow({ notice, done, show_dot }: { notice: Notice; done: boo
   );
 }
 
+/** 시연용 예시 알림 (home_demo.ts). 탭마다 '연결됨' 결과로 묶는다. 키 앞에 demo: 를 붙여 실제 알림의 확인·지우기 기록과 섞이지 않게 한다 */
+function demo_results(): SourceResult[] {
+  const list = demo_notices();
+  return sources.map((source) => ({
+    source,
+    status: "ok",
+    notices: list
+      .filter((notice) => notice.tab === source.tab)
+      .map((notice) => ({
+        key: `demo:${source.tab}:${notice.id}`,
+        done_key: `demo:${source.tab}:${notice.id}:${notice.detected_at}`,
+        source: notice.label,
+        kind_label: notice.category,
+        title: notice.title,
+        message: notice.message,
+        detected_at: notice.detected_at,
+        state: notice.state,
+        link: notice.link,
+      })),
+  }));
+}
+
 export function NoticesCard() {
   const [results, set_results] = useState<SourceResult[] | null>(null);
   const [show_all, set_show_all] = useState(false);
@@ -196,12 +219,19 @@ export function NoticesCard() {
   const read_store = useNoticesRead();
   const purged_store = useNoticesPurged();
 
-  const load = useCallback(() => Promise.all(sources.map(fetch_source)).then(set_results), []);
+  // 알림 주소가 모두 '연결 전'이면 시연용 예시 알림을 보인다 (home_demo.ts, 제목 옆 '예시'). 한 탭이라도 연결되면 실제 알림만.
+  // 예시는 처음 한 번만 만든다 (시각이 바뀌면 [확인]·[지우기] 기록이 풀리므로). 새로고침하면 처음 상태로
+  const [demo_list] = useState(demo_results);
+  const fetch_all = useCallback(
+    () => Promise.all(sources.map(fetch_source)).then((next) => (next.every((result) => result.status === "not_connected") ? demo_list : next)),
+    [demo_list],
+  );
+  const load = useCallback(() => fetch_all().then(set_results), [fetch_all]);
 
   useEffect(() => {
     let active = true;
     const run = () => {
-      Promise.all(sources.map(fetch_source)).then((next) => {
+      fetch_all().then((next) => {
         if (active) set_results(next);
       });
     };
@@ -211,7 +241,7 @@ export function NoticesCard() {
       active = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [fetch_all]);
 
   // HOME에서 [확인]한 알림은 읽음으로 본다 (빨간 점·새 알림 수에서 빠짐)
   const read_keys = new Set(read_store.value);
@@ -231,6 +261,7 @@ export function NoticesCard() {
   const connected = (results ?? []).filter((result) => result.status === "ok").map((result) => result.source.label);
   const waiting = (results ?? []).filter((result) => result.status === "not_connected").map((result) => result.source.label);
   const unread = notices.filter((notice) => notice.state === "unread").length;
+  const demo = results !== null && results === demo_list;
 
   return (
     <section className={`${styles.card} ${styles.notices_card}`} aria-labelledby="home_notices_heading">
@@ -238,6 +269,7 @@ export function NoticesCard() {
         <h2 id="home_notices_heading">
           확인할 알림
           {notices.length > 0 && <span className={styles.count}> {notices.length}건{unread > 0 && ` · 새 알림 ${unread}`}</span>}
+          {demo && <span className={styles.demo_chip} title="시연용 예시 데이터입니다. 각 탭의 알림이 연결되면 실제 알림으로 바뀝니다.">예시</span>}
         </h2>
         {/* 알림이 있으면(확인해 숨긴 것만 있어도 되돌릴 수 있게) 오른쪽 위에 [전체 보기] */}
         {all_notices.length > 0 && !loading && (

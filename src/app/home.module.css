@@ -86,6 +86,18 @@
   font-weight: 500;
 }
 
+/* 시연용 예시 데이터 표시 (주소 ?demo=1, home_demo.ts). 작게·흐리게 */
+.demo_chip {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px dashed var(--color_border);
+  border-radius: 999px;
+  color: var(--color_muted);
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
 .card_status, .empty_text {
   color: var(--color_muted);
   font-size: .875rem;
