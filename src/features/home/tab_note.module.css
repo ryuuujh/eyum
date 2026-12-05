@@ -87,7 +87,8 @@
 
 .panel {
   width: min(20rem, calc(100vw - 2rem));
-  padding: .875rem;
+  /* 위쪽만 조금 줄여 제목 줄(제목·[메모 보기]·×)이 창 위 끝과 아래 내용 사이 가운데에 오게 (위·아래 각 11px) */
+  padding: .625rem .875rem .875rem;
   border: 1px solid var(--color_border);
   border-radius: .875rem;
   background: var(--color_surface, #fff);
@@ -95,17 +96,29 @@
   color: var(--color_text);
 }
 
+/* 메모 목록 화면은 조금 넓게: 칩·시각·국가·작성자·'해결'과 아이콘 세 개가 한 줄에 들어가게 */
+.panel[data-pane="list"] {
+  width: min(23rem, calc(100vw - 2rem));
+}
+
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: .5rem;
+  margin-bottom: .6875rem;
 }
 
 .head h2 {
   margin: 0;
   font-size: .9375rem;
   font-weight: 700;
+}
+
+/* 오른쪽 위: [메모 보기 N] · × (잘못 누르지 않게 사이를 띄움) */
+.head_tools {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
 }
 
 .close {
@@ -171,39 +184,106 @@
   color: #b42318;
 }
 
-/* 저장 안내: 아이콘 옆(왼쪽, 아이콘이 왼쪽에 있으면 오른쪽)에 잠깐 */
-.toast {
-  position: absolute;
-  right: calc(100% + .5rem);
-  bottom: .5rem;
-  margin: 0;
-  padding: .375rem .75rem;
-  border-radius: 999px;
-  background: var(--color_text);
-  color: #fff;
-  font-size: .75rem;
-  font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 4px 14px rgb(15 23 42 / 22%);
-}
-
-.root[data-left] .toast {
-  right: auto;
-  left: calc(100% + .5rem);
-}
-
-.root[data-below] .toast {
-  top: .5rem;
-  bottom: auto;
-}
-
 .actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: .375rem;
 }
 
-.primary, .secondary {
+/* 쓰기 화면 왼쪽 아래 [메모 보기 N]: 글자 버튼(테두리 없음)으로 [닫기]·[메모 남기기]와 구분 */
+.view_button {
+  display: inline-flex;
+  align-items: center;
+  gap: .3125rem;
+  min-height: 1.75rem;
+  padding: 0 .5rem 0 .375rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 평소에도 연한 초록 알약이라 누르는 곳임이 보이고, 올리면 테두리로 한 번 더 */
+.view_button:hover, .view_button:focus-visible {
+  border-color: var(--color_primary);
+}
+
+/* 목록 화면 */
+.list {
+  display: grid;
+  gap: .375rem;
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.item {
+  padding: .5rem .625rem;
+  border: 1px solid var(--color_border);
+  border-radius: .625rem;
+}
+
+/* 한 줄 고정: 칩·표시·아이콘은 줄이지 않고, 시각·국가·작성자 글자만 '…'로 줄인다 */
+.meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .25rem;
+  margin: 0 0 .25rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.meta > * {
+  flex: none;
+}
+
+.meta > .meta_info {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge_src {
+  padding: 0 .375rem;
+  border-radius: 999px;
+  font-size: .625rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+
+/* 어디서 쓴 메모인지 (HOME의 초록 칩과 같은 느낌) */
+.badge_src {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font-weight: 600;
+}
+
+.text {
+  margin: 0;
+  font-size: .8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: .5rem 0;
+  color: var(--color_muted);
+  font-size: .8125rem;
+  text-align: center;
+}
+
+.primary {
   min-height: 2rem;
   padding: 0 .875rem;
   border-radius: 999px;
@@ -211,16 +291,127 @@
   font-size: .8125rem;
   font-weight: 600;
   cursor: pointer;
-}
-
-.primary {
   border: 1px solid var(--color_primary);
   background: var(--color_primary);
   color: #fff;
 }
 
+/* 저장하면 창을 닫고 아이콘 옆에 작게 [✓ 저장됨] (1.5초) */
+.toast {
+  position: absolute;
+  right: calc(100% + .5rem);
+  /* 아이콘(높이 2.75rem, 띠의 맨 아래) 세로 가운데에 맞춤 */
+  bottom: 1.375rem;
+  translate: 0 50%;
+  margin: 0;
+  padding: .25rem .625rem;
+  /* [메모 보기]와 같은 색: 연한 초록 바탕 + 초록 글자·테두리 */
+  border: 1px solid var(--color_primary);
+  border-radius: 999px;
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 18%);
+  pointer-events: none;
+  animation: toast_in .15s ease-out;
+}
+
+.root[data-left] .toast {
+  right: auto;
+  left: calc(100% + .5rem);
+}
+
+/* 아이콘이 위쪽이면 띠의 맨 위에 아이콘이 있으므로 위에서 잰다 */
+.root[data-below] .toast {
+  top: 1.375rem;
+  bottom: auto;
+  translate: 0 -50%;
+}
+
+@keyframes toast_in {
+  from { opacity: 0; transform: translateY(.25rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+
+/* 목록 줄 오른쪽 위: ✓ 해결 · ✎ 수정 · 🗑 삭제 (HOME 특이사항 메모와 같은 아이콘·색) */
+.item_actions {
+  display: inline-flex;
+  align-items: center;
+  gap: .125rem;
+  margin-left: auto;
+}
+
+.icon {
+  display: inline-grid;
+  width: 1.375rem;
+  height: 1.375rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_muted);
+  cursor: pointer;
+}
+
+.icon:hover, .icon:focus-visible {
+  background: #eef1f6;
+  color: var(--color_text);
+}
+
+.icon[data-tone="resolve"]:hover, .icon[data-tone="resolve"]:focus-visible {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+}
+
+.icon[data-tone="danger"]:hover, .icon[data-tone="danger"]:focus-visible {
+  background: #fdecea;
+  color: #b42318;
+}
+
+/* 삭제 확인: 작은 [삭제](옅은 빨강) [취소](옅은 회색) */
+.confirm {
+  display: inline-flex;
+  gap: .25rem;
+}
+
+.confirm_delete, .confirm_cancel {
+  height: 1.25rem;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: .375rem;
+  font: inherit;
+  font-size: .6875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm_delete {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.confirm_cancel {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+/* 수정 화면의 [취소] */
 .secondary {
+  min-height: 2rem;
+  padding: 0 .875rem;
   border: 1px solid var(--color_border);
+  border-radius: 999px;
   background: var(--color_surface, #fff);
   color: var(--color_text);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
 }

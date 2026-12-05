@@ -86,6 +86,18 @@
   font-weight: 500;
 }
 
+/* 시연용 예시 데이터 표시 (주소 ?demo=1, home_demo.ts). 작게·흐리게 */
+.demo_chip {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px dashed var(--color_border);
+  border-radius: 999px;
+  color: var(--color_muted);
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
 .card_status, .empty_text {
   color: var(--color_muted);
   font-size: .875rem;
@@ -1961,6 +1973,25 @@ textarea.input {
     white-space: nowrap;
   }
 
+  /* 현지 시각 칸: 이름·시각·시차를 한데 모아 모든 칸이 같은 자리(왼쪽)에서 시작. 남는 공간은 오른쪽 끝으로
+     (시차를 오른쪽 끝으로 밀면 가운데가 비고, 가운데 정렬은 글이 짧은 서울 칸만 달라 보임) */
+  .strip_card .clock_item {
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  /* 시차는 시각 오른쪽에 남는 공간의 가운데 (모든 칸 같은 규칙). 양옆 안쪽 여백 3px씩 (시각과 최소 6px, 예전 간격과 같은 폭) */
+  .strip_card .clock_item .strip_sub {
+    margin-inline: auto;
+    padding-inline: .1875rem;
+  }
+
+  /* 한 칸이라도 시차까지 들어갈 자리가 없으면(도시를 더 넣어 [+N]이 생기거나 좁은 노트북) 모든 칸의 시차를 함께 숨겨
+     한 줄·같은 모양을 유지한다 (info_cards.tsx가 잰 결과 data-tight. 마우스를 올리면 title, [+N] 목록에는 그대로) */
+  .strip_card[data-tight] .strip_list .clock_item .strip_sub {
+    display: none;
+  }
+
   /* 도시 이름 + 시각 묶음 (보통은 한 줄) */
   .clock_main {
     display: flex;
@@ -1968,29 +1999,6 @@ textarea.input {
     align-items: baseline;
     gap: .2rem;
     min-width: 0;
-  }
-
-  /* 칸이 좁은 노트북(약 1440px 이하)에서는 도시 이름을 시각 위에 작게 올려 '1시간 느림'과 이름이 모두 보이게 한다 */
-  @container (max-width: 8.5rem) {
-    .clock_main {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0;
-    }
-
-    .clock_main .strip_label {
-      max-width: 100%;
-      font-size: .625rem;
-      line-height: 1.15;
-    }
-
-    .clock_main .strip_value {
-      line-height: 1.15;
-    }
-
-    .strip_card .strip_sub {
-      align-self: center;
-    }
   }
 
   @container (max-width: 8.25rem) {
