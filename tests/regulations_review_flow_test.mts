@@ -71,17 +71,20 @@ test('흐름 ①: HS 미등록 → 첫 화면은 ①만 → 다음 → 질문 �
   assert.equal(s.next(), false, '답이 없으면 다음으로 가지 않는다');
   assert.equal(s.last(), true, '질문이 하나뿐이면 ‘결과 보기’');
   s.choose('animal_1', 'yes');
-  assert.deepEqual(s.questions(), ['animal_1', 'sg_meat_fat_1'], '답에 따라 후속 질문이 더해진다');
-  assert.equal(s.card()!.position, '1/2', '선택만으로 다음 질문으로 넘어가지 않는다');
+  // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
+  assert.deepEqual(s.questions(), ['animal_1', 'sg_meat_fat_1', 'sg_egg_1'], '답에 따라 후속 질문이 더해진다');
+  assert.equal(s.card()!.position, '1/3', '선택만으로 다음 질문으로 넘어가지 않는다');
   assert.equal(s.last(), false, '후속 질문이 생기면 ‘다음’');
   assert.ok(s.next()); assert.equal(s.to, 'card', '질문 사이는 같은 카드의 내용만 바뀐다');
-  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/2', answer: undefined });
+  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/3', answer: undefined });
   s.choose('sg_meat_fat_1', 'yes');
-  assert.deepEqual(s.questions(), ['animal_1', 'sg_meat_fat_1', 'sg_small_amount']);
-  assert.ok(s.previous()); assert.deepEqual(s.card(), { id: 'animal_1', position: '1/3', answer: 'yes' }, '이전 → 앞 질문과 고른 답');
+  assert.deepEqual(s.questions(), ['animal_1', 'sg_meat_fat_1', 'sg_egg_1', 'sg_small_amount']);
+  assert.ok(s.previous()); assert.deepEqual(s.card(), { id: 'animal_1', position: '1/4', answer: 'yes' }, '이전 → 앞 질문과 고른 답');
   assert.ok(s.previous()); assert.equal(s.to, 'hs', '첫 질문의 이전은 ①로'); assert.equal(s.stage(), 'traits', '연 단계는 남는다');
-  assert.ok(s.hs_next()); assert.deepEqual(s.card(), { id: 'animal_1', position: '1/3', answer: 'yes' }, '①의 다음은 보던 질문으로');
-  assert.ok(s.next()); assert.ok(s.next()); assert.deepEqual(s.card(), { id: 'sg_small_amount', position: '3/3', answer: undefined });
+  assert.ok(s.hs_next()); assert.deepEqual(s.card(), { id: 'animal_1', position: '1/4', answer: 'yes' }, '①의 다음은 보던 질문으로');
+  assert.ok(s.next()); assert.ok(s.next()); assert.deepEqual(s.card(), { id: 'sg_egg_1', position: '3/4', answer: undefined });
+  s.choose('sg_egg_1', 'no');
+  assert.ok(s.next()); assert.deepEqual(s.card(), { id: 'sg_small_amount', position: '4/4', answer: undefined });
   assert.equal(s.last(), true);
   s.choose('sg_small_amount', 'unknown');
   assert.ok(s.next(), '‘모름’도 답이다'); assert.equal(s.to, 'result'); assert.equal(s.stage(), 'result');
@@ -112,9 +115,10 @@ test('흐름 ③: A 답변 → B 전환 → A 복귀(두 번째 질문·답 유�
   // 제품마다 화면 상태를 따로 둔다(화면은 제품 코드별 컴포넌트를 마운트한 채 둔다).
   const a = screen(garnish('a')); const b = screen(garnish('b'));
   a.hs_next(); a.choose('animal_1', 'yes'); a.next(); a.choose('sg_meat_fat_1', 'yes');
-  assert.deepEqual(a.card(), { id: 'sg_meat_fat_1', position: '2/3', answer: 'yes' });
+  // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
+  assert.deepEqual(a.card(), { id: 'sg_meat_fat_1', position: '2/4', answer: 'yes' });
   assert.equal(b.stage(), 'hs', 'B는 자기 진행 상태(처음)'); b.hs_next(); b.choose('animal_1', 'no');
-  assert.deepEqual(a.card(), { id: 'sg_meat_fat_1', position: '2/3', answer: 'yes' }, 'A 복귀: 두 번째 질문과 답');
+  assert.deepEqual(a.card(), { id: 'sg_meat_fat_1', position: '2/4', answer: 'yes' }, 'A 복귀: 두 번째 질문과 답');
   assert.equal(a.rows().find((row) => row.id === 'sfa_meat_fat')!.status, '판정 대기');
   a.previous(); a.choose('animal_1', 'no');
   assert.deepEqual(a.questions(), ['animal_1'], '사라진 후속 질문');
@@ -125,17 +129,18 @@ test('흐름 ③: A 답변 → B 전환 → A 복귀(두 번째 질문·답 유�
   assert.deepEqual(b.input.answers, { animal_1: 'no' }, 'B의 답은 A 변경과 무관');
 });
 
-test('국가 전환: 국가별 진행 상태 — 싱가포르 2/2 → 프랑스 첫 방문은 ①·첫 질문부터 → 싱가포르 복귀는 2/2, 공통 답 유지', () => {
+test('국가 전환: 국가별 진행 상태 — 싱가포르 2/3 → 프랑스 첫 방문은 ①·첫 질문부터 → 싱가포르 복귀는 2/3, 공통 답 유지', () => {
   const s = screen(garnish());
   s.hs_next(); s.choose('animal_1', 'yes'); s.next();
-  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/2', answer: undefined });
+  // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
+  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/3', answer: undefined });
   s.country = fr;
   assert.equal(s.stage(), 'hs', '처음 방문한 프랑스는 ①부터'); assert.equal(s.view(), 'hs');
   s.hs_next();
   assert.equal(s.card()!.id, 'animal_1', '프랑스 첫 질문'); assert.equal(s.card()!.answer, 'yes', '공통 원료 답은 국가 간에 유지');
   s.next(); assert.ok(s.card()!.id.startsWith('fr_'), '프랑스 후속 질문');
   s.country = sg;
-  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/2', answer: undefined }, '싱가포르 복귀: 보던 2/2');
+  assert.deepEqual(s.card(), { id: 'sg_meat_fat_1', position: '2/3', answer: undefined }, '싱가포르 복귀: 보던 2/3');
   assert.equal(s.view(), 'traits');
 });
 
@@ -157,7 +162,7 @@ test('보던 단계(view)와 가장 멀리 연 단계(reached)의 구분: 제품
   assert.equal(a.view(), 'traits', '두 번째 질문을 보던 제품 → 질문 카드로 복원');
   a.previous(); a.previous();
   assert.deepEqual([a.flow.reached, a.view()], ['traits', 'hs'], '첫 질문의 이전 → ①로 복원(연 단계는 그대로)');
-  a.hs_next(); a.next(); a.choose('sg_meat_fat_1', 'no'); a.next();
+  a.hs_next(); a.next(); a.choose('sg_meat_fat_1', 'no'); a.next(); a.choose('sg_egg_1', 'no'); a.next(); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
   assert.deepEqual([a.flow.reached, a.view()], ['result', 'result'], '체크리스트를 보던 제품 → ③으로 복원');
   a.edit(); assert.deepEqual([a.flow.reached, a.view()], ['result', 'traits'], '답변 수정 → 질문 카드를 보는 중');
 });
@@ -166,9 +171,10 @@ test('③을 처음 열 때 선택하지 않은 질문이 있으면 첫 미답 �
   const s = screen(garnish());
   s.hs_next(); s.choose('animal_1', 'yes'); s.next(); s.choose('sg_meat_fat_1', 'yes');
   // 마지막 질문(완제품 소량)에 먼저 답한 상태에서 앞 질문이 비어 있는 경우(국가 전환·버튼 이동으로 생길 수 있음)
+  s.choose('sg_egg_1', 'no'); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
   const list = review_questions(garnish(), 'sg', s.input.answers);
   s.choose('sg_small_amount', 'unknown');
-  s.set_flow({ reached: 'traits', view: 'traits', current: 'sg_small_amount', index: 2 });
+  s.set_flow({ reached: 'traits', view: 'traits', current: 'sg_small_amount', index: 3 });
   const other = { ...s.input.answers }; delete other.sg_meat_fat_1;
   const move = next_question(s.flow, list, other)!;
   assert.equal(move.guide, true); assert.equal(move.to, 'card'); assert.equal(move.flow.current, 'sg_meat_fat_1'); assert.equal(move.flow.reached, 'traits', '③은 열리지 않음');
@@ -215,11 +221,11 @@ test('흐름 ④: 프랑스 체크리스트의 CN 근거 입력 버튼 → 그 �
 
 test('답변 수정: 답하지 않은 첫 질문, 모두 답했으면 첫 질문을 연다', () => {
   const s = screen(garnish());
-  s.hs_next(); s.choose('animal_1', 'yes'); s.next(); s.choose('sg_meat_fat_1', 'no'); s.next();
+  s.hs_next(); s.choose('animal_1', 'yes'); s.next(); s.choose('sg_meat_fat_1', 'no'); s.next(); s.choose('sg_egg_1', 'no'); s.next(); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’이면 달걀 원료 질문(sg_egg_1)이 더해져 순번이 하나씩 늘었다.
   assert.equal(s.stage(), 'result');
   assert.ok(s.edit()); assert.deepEqual(s.to, { target: 'q_animal_1' }); assert.equal(s.card()!.id, 'animal_1');
   const t = screen(garnish());
-  t.hs_next(); t.choose('animal_1', 'yes'); t.next(); t.choose('sg_meat_fat_1', 'no'); t.next();
+  t.hs_next(); t.choose('animal_1', 'yes'); t.next(); t.choose('sg_meat_fat_1', 'no'); t.next(); t.choose('sg_egg_1', 'no'); t.next();
   t.previous(); t.previous(); t.choose('animal_1', 'unknown'); // 후속 질문이 사라졌다가
   t.choose('animal_1', 'yes'); // 다시 생기면 그 답은 비어 있다
   assert.equal(edit_target(review_questions(garnish(), 'sg', t.input.answers), t.input.answers), 'q_sg_meat_fat_1');
