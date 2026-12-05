@@ -762,8 +762,32 @@
 - 남은 점: 다른 브라우저 탭에서 작업 중인 CI/PL이 있을 때 새 탭을 열면 저장값이 비워져 기존 탭에 "다른 탭에서 수정됨" 안내가 뜸(기존 탭에서 "현재 탭 내용으로 저장"으로 되살릴 수 있음)
 - 후속 지시: 위 동작은 그대로 두기로 함 (12/05 담당자 확인)
 
+## 2026-12-05 / CI/PL 수출자 Tel 통일과 수출자 칸 한 줄 배치
+
+- 요청: 수출자 정보의 Tel(CI·하단 서명란 / PL SHIPPER)을 하나로 통일하고, 칸 폭을 줄여(특히 담당자) 주소 외 다섯 칸을 한 줄로
+- 바뀐 점
+  - `export_documents/types.ts`·`defaults.ts`: 수출자 `pl_tel` 삭제
+  - `export_documents/calc.ts`: PL SHIPPER Tel도 `tel` 사용, 빈 칸 검사의 PL Tel 예외 삭제, 칸 이름 "Tel"
+  - `export_documents/storage.ts` `normalize_doc`: 예전 저장값·초안의 `pl_tel`은 버림
+  - `components/cipl_screen.tsx`: PL Tel 칸 삭제, 칸 이름 "Tel", 수출자 칸 묶음을 `shipper_grid`로
+  - `cipl.module.css` `shipper_grid`: 회사명 1.1 · Registration No 1 · Attn 0.8 · Tel 1.05 · E-mail 1.35 비율 한 줄. 1100px 이하 3칸, 860px 이하 1칸
+  - `feature_spec.md`: 3장 입력 행, 4장 출력·저장 문구, DB 위치 표, 6장 검증표 갱신
+- 남은 점: 예전에 CI와 다른 PL Tel을 넣어 둔 송장(초안 포함)은 이제 PL에도 CI Tel이 나감. 이미 "저장"한 송장의 저장본 엑셀·PDF는 당시 값 그대로
+
 ## 2026-12-05 / PI 읽기 주석의 AI 전송 설명 정정
 
 - 요청: PI 불러오기 로직 설명 중 발견한 주석 불일치 수정
 - 바뀐 점: `export_documents/pi_import.ts` 첫 주석 "AI·외부 서버로 보내지 않음" → 파일은 브라우저에서만 읽고, 바이어 주소 한 줄만 서버 주소 분리로 보내며 서버 설정이 켜져 있으면 OpenAI로 나눈다고 정정. 명세 4장 미정 사항(바이어 주소 AI 전송)에는 이미 같은 내용이 있어 변경 없음
 - 남은 점: 바이어 주소 AI 전송을 유지할지는 명세 미정 사항대로 팀 결정 필요
+
+## 2026-12-05 / CI/PL 바이어·수출자 칸 이름 영어 통일
+
+- 요청: 해외 바이어 정보(Consignee)와 수출자 정보의 이메일·전화번호 같은 칸 표기가 서로 다름 → 모두 영어로 통일
+- 바뀐 점
+  - `components/cipl_screen.tsx`: 바이어 칸 Company · Tax Code · Attn · E-mail · Tel · Address (one line) · Address 1 · Address 2 (optional) · City · Postal Code, 수출자 회사명 → Company. 바이어 Attn·E-mail 예시를 "직접 입력"에서 Jane Doe · buyer@company.com으로
+  - `calc.ts`: 누락 안내 칸 이름(BUYER_KEY_LABEL)과 수출자 빈 칸 이름(SHIPPER_LABEL)을 같은 영어로, 바이어 E-mail 오류를 "형식 오류 (예: name@company.com)"로 (다른 칸 오류와 같은 모양)
+  - `components/pi_import_panel.tsx`: PI 확인 창의 바이어 칸 이름도 같은 영어로 (State 포함)
+  - `feature_spec.md`: 3장 입력 표 바이어·수출자 행, 6장 검증표 행
+- 그대로 둔 것: 안내 문구·버튼([주소 분리] 등)과 "CONSIGNEE 표기 (CI/PL)"는 한국어 유지. 서류 출력의 "Tax code:" 등 혜윰 양식 표기는 그대로. 수출신고서 탭의 "CI/PL 바이어 회사명" 안내 문구는 바꾸지 않음
+- 남은 점: 바이어 칸 순서(… E-mail · Tel)와 수출자 칸 순서(… Tel · E-mail)가 다름. 맞출지 확인 필요
+- 후속 지시: Address 1·2는 무엇을 넣는 칸인지 한국어로, City·Postal Code는 도시·우편번호로 → 바이어 칸 "Address 1 (도로명·번지)", "Address 2 (건물·층·호수, 선택)", "도시", "우편번호". 누락 안내(calc.ts)와 PI 확인 창(pi_import_panel.tsx)도 같은 이름, 명세 3장·6장 갱신

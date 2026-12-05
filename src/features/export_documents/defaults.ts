@@ -53,7 +53,7 @@ export const blank_buyer = (): Buyer => ({
 
 /** 혜윰 양식 기본값. 회사명 외 칸은 비워 두고 화면에는 회색 예시만 보인다. 실제 값은 담당자가 넣으면 이 브라우저에 저장된다 */
 export const default_shipper = (): Shipper => ({
-  name: "HYEYUM", reg: "", addr: "", attn: "", tel: "", pl_tel: "", email: "",
+  name: "HYEYUM", reg: "", addr: "", attn: "", tel: "", email: "",
 });
 
 export const blank_bank = (): Bank => ({ bank: "", branch: "", addr: "", name: "", no: "", swift: "" });

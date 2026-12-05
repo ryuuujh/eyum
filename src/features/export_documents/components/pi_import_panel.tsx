@@ -10,8 +10,9 @@ import { doc_currency, line_amount, money_price, round_money } from "../calc";
 import s from "../cipl.module.css";
 
 const PI_FIELDS: [string, string][] = [
-  ["buyer.company", "바이어 회사명"], ["buyer.tax_code", "Tax code"], ["buyer.contact", "담당자"], ["buyer.email", "이메일"], ["buyer.phone", "전화"],
-  ["buyer.line1", "주소 1"], ["buyer.line2", "주소 2"], ["buyer.city", "도시"], ["buyer.state", "주·지역"], ["buyer.postal", "우편번호"],
+  // 바이어 칸 이름은 CI/PL 화면과 같은 표기 (12/05 요청)
+  ["buyer.company", "Company"], ["buyer.tax_code", "Tax Code"], ["buyer.contact", "Attn"], ["buyer.email", "E-mail"], ["buyer.phone", "Tel"],
+  ["buyer.line1", "Address 1 (도로명·번지)"], ["buyer.line2", "Address 2 (건물·층·호수)"], ["buyer.city", "도시"], ["buyer.state", "State"], ["buyer.postal", "우편번호"],
   ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
 ];
 

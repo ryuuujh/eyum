@@ -410,17 +410,17 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
             </div>
           </div>
         )}
-        {/* 회사명 · Tax Code · 담당자 · 이메일 · 전화번호를 한 줄에 (전화 국가번호는 전화번호 칸 앞에 고정) */}
+        {/* Company · Tax Code · Attn · E-mail · Tel 한 줄 (Tel 국가번호는 칸 앞에 고정). 칸 이름은 수출자 정보와 같은 영어 표기 (12/05 요청) */}
         <div className={s.grid5}>
-          {buyer_input("company", "회사명 (Company)", "ABC Trading Pte. Ltd.")}
-          {buyer_input("tax_code", "Tax Code (사업자·세금 번호)", "VAT, UEN")}
-          {buyer_input("contact", "담당자 (Attn.)", "직접 입력")}
-          {buyer_input("email", "이메일", "직접 입력")}
-          {buyer_input("phone", "전화번호", `${f.phone_example}`)}
+          {buyer_input("company", "Company", "ABC Trading Pte. Ltd.")}
+          {buyer_input("tax_code", "Tax Code", "VAT, UEN")}
+          {buyer_input("contact", "Attn", "Jane Doe")}
+          {buyer_input("email", "E-mail", "buyer@company.com")}
+          {buyer_input("phone", "Tel", `${f.phone_example}`)}
         </div>
         <div className={s.grid3}>
           <div className={`${s.field} ${s.full} ${s.addr_split}`}>
-            <label htmlFor="cipl_addr_raw">주소 일괄 입력 <span className={s.muted}>· 한 줄로 입력 후 [주소 분리]</span></label>
+            <label htmlFor="cipl_addr_raw">Address (one line) <span className={s.muted}>· 한 줄로 입력 후 [주소 분리]</span></label>
             <div className={s.row}>
               <input id="cipl_addr_raw" className={s.input} style={{ flex: 1, minWidth: 220 }} defaultValue={doc.addr_raw} key={doc.addr_raw}
                 placeholder={`${f.address_sample}`} onBlur={(e) => { if (e.target.value !== doc.addr_raw) update((d) => { d.addr_raw = e.target.value; }); }} />
@@ -429,9 +429,9 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
           </div>
           {/* 주소 1·2 · 도시 · 우편번호 한 줄. 도시·우편번호는 내용이 짧아 좁게 */}
           <div className={`${s.full} ${s.addr_grid}`}>
-            {buyer_input("line1", "주소 1 · 도로명·번지", f.line1_hint)}
-            {buyer_input("line2", "주소 2 · 건물·층·호수 (선택)", f.line2_hint)}
-            {buyer_input("city", "도시 (City)", f.city_hint)}
+            {buyer_input("line1", "Address 1 (도로명·번지)", f.line1_hint)}
+            {buyer_input("line2", "Address 2 (건물·층·호수, 선택)", f.line2_hint)}
+            {buyer_input("city", "도시", f.city_hint)}
             {buyer_input("postal", "우편번호", `${f.postal_example}`)}
           </div>
         </div>
@@ -485,12 +485,11 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
       <details className={`${s.card} ${s.fold}`} open={store.fold.shipper}
         onToggle={(e) => { const open = e.currentTarget.open; if (open !== store.fold.shipper) set_store((p) => p && { ...p, fold: { ...p.fold, shipper: open } }); }}>
         <summary>수출자 정보 (Shipper)</summary>
-        <div className={`${s.grid3} ${s.fold_body}`}>
-          <TextField label="회사명" value={doc.shipper.name} onCommit={set_field("shipper.name", "수출자 회사명")} />
+        <div className={`${s.shipper_grid} ${s.fold_body}`}>
+          <TextField label="Company" value={doc.shipper.name} onCommit={set_field("shipper.name", "수출자 Company")} />
           <TextField label="Registration No" value={doc.shipper.reg} placeholder="123-45-67890" onCommit={set_field("shipper.reg", "수출자 Registration No")} />
           <TextField label="Attn" value={doc.shipper.attn} placeholder="Gildong Hong" onCommit={set_field("shipper.attn", "수출자 Attn")} />
-          <TextField label="Tel (CI · 하단 서명란)" value={doc.shipper.tel} placeholder="+82 10-1234-5678" onCommit={set_field("shipper.tel", "수출자 Tel (CI)")} />
-          <TextField label="Tel (PL SHIPPER)" value={doc.shipper.pl_tel} placeholder="+82 2-123-4567 (비우면 CI Tel)" onCommit={set_field("shipper.pl_tel", "수출자 Tel (PL)")} />
+          <TextField label="Tel" value={doc.shipper.tel} placeholder="+82 10-1234-5678" onCommit={set_field("shipper.tel", "수출자 Tel")} />
           <TextField label="E-mail" value={doc.shipper.email} placeholder="export@company.com" onCommit={set_field("shipper.email", "수출자 E-mail")} />
         </div>
         <TextArea label="Address" value={doc.shipper.addr} placeholder="123, Teheran-ro, Gangnam-gu, Seoul, Republic of Korea" onCommit={set_field("shipper.addr", "수출자 Address")} />

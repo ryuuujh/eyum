@@ -632,8 +632,23 @@
 - 관찰한 결과: 타입 검사·린트 오류 0. 새로 열었을 때 저장값의 바이어 10칸 빈 칸, 선박 빈 칸, 품목 없음, 송장번호 2026-Dec-001, 화면에 예전 바이어명 없음. 수출자 등록번호와 은행 "TEST BANK"는 화면 입력 칸에 남음. 같은 탭 이동 후 저장값과 CI/PL 화면에 넣었던 바이어 회사명·선박 그대로
 - 미검증: 실제 두 브라우저 탭을 동시에 연 경우의 "다른 탭에서 수정됨" 안내, PI 업로드 후 반영(이번 변경과 무관해 다시 보지 않음), 크롬 외 브라우저
 
+## 2026-12-05 / CI/PL 수출자 Tel 통일과 수출자 칸 한 줄 배치
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`. Playwright 브라우저(1440×900)에서 PL Tel "OLD-PL-TEL"이 든 저장값으로 `/export_documents?country=fr`를 열고 수출자 정보 칸 위치·폭을 재고 화면을 캡처. Node(`tests/ts_resolve_hook.mjs`)로 `normalize_doc`·`shipper_placeholders` 확인
+- 관찰한 결과: 타입 검사·린트 오류 0. 회사명·Registration No·Attn·Tel·E-mail 칸 이름이 모두 같은 높이(58px)이고 입력 칸 폭 212·193·154·203·261px(Attn 가장 좁음), Address는 다음 줄. "Tel (PL SHIPPER)" 칸 없음, 화면에 "OLD-PL-TEL" 없음. Node: 불러온 수출자 정보에 pl_tel 없음, 모두 빈 수출자 정보의 빈 칸 목록 Registration No·Address·Attn·Tel·E-mail
+- 미검증: 1100px 이하·860px 이하 줄바꿈, PL 미리보기·엑셀의 SHIPPER Tel 실제 출력(코드상 CI와 같은 값을 씀, 제품 수량이 없어 미리보기를 보지 않음)
+
 ## 2026-12-05 / PI 읽기 주석의 AI 전송 설명 정정
 
 - 수행 방법: `pi_import_panel.tsx`(parse_pi 뒤 `split_address` 호출), `address.ts`(서버 POST), `app/api/export_documents/address_split/route.ts`(ENABLE_ADDRESS_AI·OPENAI_API_KEY·OPENAI_MODEL 확인 후 OpenAI 호출)를 읽어 새 주석과 대조
 - 관찰한 결과: 주석 내용과 코드 흐름이 일치. 주석만 바뀌어 동작 변화 없음
 - 미검증: 실행 확인 안 함(주석만 변경)
+
+## 2026-12-05 / CI/PL 바이어·수출자 칸 이름 영어 통일
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`. Playwright 브라우저에서 `/export_documents?country=fr`를 열어 바이어·수출자 카드의 칸 이름과 누락 카드의 바이어 안내를 읽음
+- 관찰한 결과: 타입 검사·린트 오류 0. 바이어 칸 Company · Tax Code · Attn · E-mail · Tel(+33) · Address (one line) · Address 1 · Address 2 (optional) · City · Postal Code, 수출자 칸 Company · Registration No · Attn · Tel · E-mail · Address. 누락 카드 "바이어 Address 1/City/Postal Code/Tel: 미입력"
+- 미검증: PI 확인 창의 칸 이름(PI 파일을 올려 보지 않음, 코드만 확인), E-mail 형식 오류 배지 표시
+- 후속 (Address 1·2 한국어 설명, 도시·우편번호)
+  - 수행 방법 / 결과: 타입 검사·린트 오류 0. Playwright(1440px)에서 바이어 칸 "Address 1 (도로명·번지)" · "Address 2 (건물·층·호수, 선택)" · "도시" · "우편번호", 네 칸 이름 모두 한 줄(높이 19px), 입력 칸 같은 줄(폭 299·456·157·126px). 누락 카드 "바이어 도시: 미입력" · "바이어 우편번호: 미입력"
+  - 미검증: 좁은 화면에서 칸 이름 줄바꿈, PI 확인 창 칸 이름(코드만 확인)

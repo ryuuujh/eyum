@@ -15,6 +15,8 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   const doc = { ...base, ...(raw ?? {}) } as CiplDoc;
   doc.buyer = { ...base.buyer, ...(raw?.buyer ?? {}) };
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
+  // 12/05: CI·PL Tel을 하나로 합침. 예전 저장값의 PL Tel은 버리고 Tel 하나를 CI·PL 모두에 쓴다
+  delete (doc.shipper as Partial<Record<string, string>>).pl_tel;
   // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
