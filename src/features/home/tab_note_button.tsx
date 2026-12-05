@@ -5,7 +5,8 @@
 // 관련 업무는 고르지 않는다: HOME에서 메모를 쓴 탭 이름(예: 제품 관리)이 관련 업무 자리에 보인다.
 // 공통 layout.tsx에 한 줄로 연결되고, 나머지는 모두 HOME 폴더에서 관리한다 (각 탭 코드는 건드리지 않음).
 //
-// [메모 남기기]를 누르면 저장하고 창을 닫은 뒤, 아이콘 옆에 '저장했습니다'를 잠깐 보여 준다.
+// [메모 남기기]를 누르면 저장하고 창을 닫은 뒤 아이콘 옆에 작게 '✓ 저장됨'(1.5초)을 띄운다.
+// 쓰는 화면 오른쪽 위 [메모 보기]로 HOME 특이사항 메모 중 해결 안 된 것(최신순, 어디서 쓴 메모인지 표시)을 연다. 목록 줄마다 HOME과 같은 ✓ 해결·✎ 수정(쓰기 화면을 그 내용으로 채움)·🗑 삭제(한 번 더 확인)가 있고, HOME과 같은 저장소라 바로 반영된다.
 // 아이콘은 마우스·손가락으로 끌어 옮길 수 있고, 옮긴 자리는 이 브라우저에 기억한다(모든 탭 공통). 옮긴 아이콘을 빠르게 두 번 누르면 원래 자리로.
 // 아이콘이 탭 화면의 버튼·입력 칸(예: 식품 규제의 '다음 질문'·'체크리스트 보기')을 가리지 않도록,
 // 원래 자리(오른쪽 아래)에 있을 때 그 자리에 누를 수 있는 요소가 오면 오른쪽 가장자리로 접혀 끝만 조금 보인다 (누르면 메모 창이 열림).
@@ -16,10 +17,11 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { find_country } from "../../lib/workspace_navigation";
 import { useAccount } from "../login_management/account_session";
-import { country_name, export_country_code } from "./home_constants";
+import { country_name, export_country_code, note_category_label } from "./home_constants";
 import { keys, parse_json, read_raw, useHomePrefs, write } from "./home_store";
 import { note_tab_of, note_tabs } from "./note_tabs";
-import { create_note } from "./notes_store";
+import { NoteIcon as ActionIcon } from "./note_icons";
+import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
 import styles from "./tab_note.module.css";
 
 const base_gap = 16; // 원래 자리: 화면 오른쪽·아래에서 16px
@@ -79,6 +81,14 @@ function other_popup_open(own: HTMLElement | null) {
   return [...document.querySelectorAll<HTMLElement>(popup)].some((element) => !own?.contains(element) && element.getClientRects().length > 0);
 }
 
+/** 메모 목록의 날짜 (12/05 14:20) */
+function short_time(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function NoteIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -98,12 +108,21 @@ export function TabNoteButton() {
 
 function TabNoteWidget({ tab }: { tab: string }) {
   const account = useAccount();
-  const countries = useHomePrefs().value.countries;
+  const prefs = useHomePrefs().value;
+  const countries = prefs.countries;
   const [open, set_open] = useState(false);
   const [content, set_content] = useState("");
   const [country, set_country] = useState("");
   const [error, set_error] = useState("");
-  const [toast, set_toast] = useState(false);
+  /** 창 안의 화면: 메모 쓰기 / 특이사항 메모 목록 */
+  const [pane, set_pane] = useState<"write" | "list">("write");
+  // 저장하면 창을 닫고 아이콘 옆에 작게 [✓ 저장됨]을 띄우는 동안 true
+  const [just_saved, set_just_saved] = useState(false);
+  // 목록에서 ✎로 고치는 메모 (쓰기 화면을 그 내용으로 채움), 🗑로 삭제를 확인 중인 메모, 목록 동작 오류
+  const [editing, set_editing] = useState<StoredNote | null>(null);
+  const [confirm_id, set_confirm_id] = useState<string | null>(null);
+  const [list_error, set_list_error] = useState("");
+  const notes = useHomeNotes().value;
   const [tucked, set_tucked] = useState(false);
   /** 탭의 다른 팝업이 열려 있음 → 아이콘을 누를 수 없음 */
   const [blocked, set_blocked] = useState(false);
@@ -121,6 +140,10 @@ function TabNoteWidget({ tab }: { tab: string }) {
   const [panel_shift, set_panel_shift] = useState(0);
   const id = useId();
   const tab_name = note_tabs[tab];
+  // HOME 특이사항 메모 전체 (HOME 목록과 같은 순서: 해결 안 된 것 먼저, 그 안에서 새것부터)
+  const all_notes = [...notes].sort((a, b) => (a.status !== b.status ? (a.status === "open" ? -1 : 1) : b.created_at.localeCompare(a.created_at)));
+  // HOME 카드처럼 해결 안 된 메모만 (해결된 메모·되돌리기는 HOME 전체 보기에서)
+  const shown_notes = all_notes.filter((note) => note.status === "open");
 
   // 기억한 자리 불러오기 (화면 크기가 바뀌면 화면 안으로 맞춤)
   useEffect(() => {
@@ -170,44 +193,90 @@ function TabNoteWidget({ tab }: { tab: string }) {
     const query = new URLSearchParams(window.location.search).get("country") ?? undefined;
     set_country(export_country_code(find_country(query)) ?? "");
     set_error("");
-    set_toast(false);
+    set_pane("write");
+    set_just_saved(false);
+    // 수정하다 창을 닫았으면 그 내용을 새 메모로 저장하지 않게 비움
+    if (editing) set_content("");
+    set_editing(null);
+    set_confirm_id(null);
+    set_list_error("");
     set_open(true);
   }
 
-  // 창이 열리면 입력 칸에 커서, Esc로 닫기
+  // [✓ 저장됨]은 1.5초 뒤 사라짐
+  useEffect(() => {
+    if (!just_saved) return;
+    const timer = window.setTimeout(() => set_just_saved(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [just_saved]);
+
+  // 창이 열리면(쓰기 화면이면) 입력 칸에 커서, Esc로 닫기
   useEffect(() => {
     if (!open) return;
-    textarea.current?.focus();
+    if (pane === "write") textarea.current?.focus();
     const on_key = (event: KeyboardEvent) => {
       if (event.key === "Escape") set_open(false);
     };
     window.addEventListener("keydown", on_key);
     return () => window.removeEventListener("keydown", on_key);
-  }, [open]);
+  }, [open, pane]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const text = content.trim();
     if (!text) return set_error("메모 내용을 입력해 주세요.");
     if (text.length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
+    if (editing) {
+      try {
+        // 관련 업무는 그대로 (탭 메모는 탭 이름, HOME 메모는 HOME에서 고른 업무)
+        update_note(editing.id, { content: text, country_code: country || null, work_category: editing.work_category });
+        set_editing(null);
+        set_content("");
+        set_error("");
+        set_pane("list");
+      } catch (failure) {
+        set_error(failure instanceof Error ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+      }
+      return;
+    }
     try {
       const export_country = find_country(new URLSearchParams(window.location.search).get("country") ?? undefined)?.code ?? null;
       create_note({ content: text, country_code: country || null, work_category: "other" }, account.profile?.name ?? "", tab, export_country);
       set_content("");
       set_error("");
+      // 창을 닫고 아이콘 옆에 작게 [✓ 저장됨]. 목록은 최신순이라 방금 쓴 메모가 맨 위(시각 표시)
       set_open(false);
-      set_toast(true);
+      set_just_saved(true);
     } catch (failure) {
       set_error(failure instanceof Error ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
     }
   }
 
-  // 저장 안내는 2.5초 뒤 사라짐
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => set_toast(false), 2500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  // 목록의 ✓ 해결 / ✎ 수정 / 🗑 삭제 (HOME 특이사항 메모와 같은 저장소라 HOME에도 바로 반영)
+  function run(action: () => void) {
+    set_list_error("");
+    try {
+      action();
+    } catch (failure) {
+      set_list_error(failure instanceof Error ? failure.message : "처리하지 못했습니다.");
+    }
+  }
+
+  function start_edit(note: StoredNote) {
+    set_confirm_id(null);
+    set_editing(note);
+    set_content(note.content);
+    set_country(note.country_code ?? "");
+    set_error("");
+    set_pane("write");
+  }
+
+  function cancel_edit() {
+    set_editing(null);
+    set_content("");
+    set_error("");
+    set_pane("list");
+  }
 
   // 끌어 옮기기 (마우스·손가락 공통). 조금만 움직였으면 클릭으로 본다
   function on_pointer_down(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -293,7 +362,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
     const width = view().width;
     const next = right > width - edge_min ? width - edge_min - right : left < edge_min ? edge_min - left : 0;
     if (next !== panel_shift) set_panel_shift(next);
-  }, [open, spot, panel_shift]);
+  }, [open, spot, panel_shift, pane]);
 
   // 국가 목록: HOME에서 고른 국가 + 지금 기본값(목록에 없을 수도 있음)
   const country_options = country && !countries.includes(country) ? [country, ...countries] : countries;
@@ -309,11 +378,70 @@ function TabNoteWidget({ tab }: { tab: string }) {
       data-blocked={blocked || undefined}
     >
       {open && (
-        <section ref={panel} className={styles.panel} role="dialog" aria-labelledby={`${id}_title`} style={panel_shift ? { transform: `translateX(${panel_shift}px)` } : undefined}>
+        <section ref={panel} className={styles.panel} data-pane={pane} role="dialog" aria-labelledby={`${id}_title`} style={panel_shift ? { transform: `translateX(${panel_shift}px)` } : undefined}>
           <div className={styles.head}>
-            <h2 id={`${id}_title`}>메모 남기기</h2>
-            <button type="button" className={styles.close} onClick={() => set_open(false)} aria-label="메모 창 닫기">×</button>
+            <h2 id={`${id}_title`}>{pane === "list" ? "특이사항 메모" : editing ? "메모 수정" : "메모 남기기"}</h2>
+            <div className={styles.head_tools}>
+              {/* 오른쪽 위 ×옆: 이 탭에서 남긴 메모 보기, 쓰기 화면에서만 */}
+              {pane === "write" && !editing && (
+                <button type="button" className={styles.view_button} onClick={() => set_pane("list")} title="HOME 특이사항 메모 전체 보기">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+                  </svg>
+                  메모 보기
+                </button>
+              )}
+              <button type="button" className={styles.close} onClick={() => set_open(false)} aria-label="메모 창 닫기">×</button>
+            </div>
           </div>
+          {pane === "list" ? (
+            <div className={styles.form}>
+              {list_error && <p className={styles.error} role="alert">{list_error}</p>}
+              {shown_notes.length > 0 ? (
+                <ul className={styles.list} aria-label="특이사항 메모 전체">
+                  {shown_notes.map((note) => (
+                    <li key={note.id} className={styles.item}>
+                      <p className={styles.meta}>
+                        {/* HOME처럼 어디서 쓴 메모인지: 탭 이름, HOME에서 쓴 메모는 관련 업무 */}
+                        <span className={styles.badge_src}>{note.source_tab ? note_tabs[note.source_tab] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
+                        {/* 자리가 모자라면 이 글자만 '…'로 줄여 아이콘이 다음 줄로 밀리지 않게 (전체는 마우스를 올리면) */}
+                        {(() => {
+                          const info = `${short_time(note.created_at)} · ${note.country_code ? country_name(note.country_code) : "공통"}${note.created_by ? ` · ${note.created_by}` : ""}`;
+                          return <span className={styles.meta_info} title={info}>{info}</span>;
+                        })()}
+                        <span className={styles.item_actions}>
+                          {confirm_id === note.id ? (
+                            <span className={styles.confirm} role="group" aria-label="이 메모를 삭제할까요?">
+                              <button type="button" className={styles.confirm_delete} onClick={() => run(() => delete_note(note.id))}>삭제</button>
+                              <button type="button" className={styles.confirm_cancel} onClick={() => set_confirm_id(null)}>취소</button>
+                            </span>
+                          ) : (
+                            <>
+                              <button type="button" className={styles.icon} data-tone="resolve" onClick={() => run(() => set_note_resolved(note.id, true, account.profile?.name ?? ""))} aria-label="해결 완료" title="해결 완료 (목록에서 빠짐, 되돌리기는 HOME 전체 보기)">
+                                <ActionIcon name="resolve" size={14} />
+                              </button>
+                              <button type="button" className={styles.icon} onClick={() => start_edit(note)} aria-label="수정" title="수정">
+                                <ActionIcon name="edit" size={14} />
+                              </button>
+                              <button type="button" className={styles.icon} data-tone="danger" onClick={() => { set_list_error(""); set_confirm_id(note.id); }} aria-label="삭제" title="삭제">
+                                <ActionIcon name="remove" size={14} />
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      </p>
+                      <p className={styles.text}>{note.content}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={styles.empty}>{all_notes.length === 0 ? "등록된 메모가 없습니다." : "해결 안 된 메모가 없습니다."}</p>
+              )}
+              <div className={styles.actions}>
+                <button type="button" className={styles.primary} onClick={() => { set_confirm_id(null); set_pane("write"); }}>메모 쓰기</button>
+              </div>
+            </div>
+          ) : (
           <form className={styles.form} onSubmit={submit} noValidate>
             <textarea
               ref={textarea}
@@ -336,11 +464,17 @@ function TabNoteWidget({ tab }: { tab: string }) {
             </div>
             {error && <p className={styles.error} role="alert">{error}</p>}
             <div className={styles.actions}>
-              <button type="button" className={styles.secondary} onClick={() => set_open(false)}>닫기</button>
-              <button type="submit" className={styles.primary}>메모 남기기</button>
+              {editing && <button type="button" className={styles.secondary} onClick={cancel_edit}>취소</button>}
+              <button type="submit" className={styles.primary}>{editing ? "수정 저장" : "메모 남기기"}</button>
             </div>
           </form>
+          )}
         </section>
+      )}
+      {just_saved && (
+        <p className={styles.toast} role="status" aria-label="메모를 저장했습니다">
+          ✓ 저장됨
+        </p>
       )}
       <button
         ref={fab}
@@ -361,11 +495,6 @@ function TabNoteWidget({ tab }: { tab: string }) {
       >
         <NoteIcon />
       </button>
-      {toast && (
-        <p className={styles.toast} role="status">
-          HOME 메모에 저장했습니다
-        </p>
-      )}
     </div>
   );
 }

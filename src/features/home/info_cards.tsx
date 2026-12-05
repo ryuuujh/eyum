@@ -1,7 +1,7 @@
 "use client";
 
 // ③ 환율, ④ 현지 시각.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import styles from "../../app/home.module.css";
 import { always_visible, cities, city_of, currencies, hq_timezone, max_cities } from "./home_constants";
 import { date_key_in_zone, diff_from_seoul, format_clock, format_date_ko, format_date_time_ko, is_dst } from "./home_time";
@@ -255,13 +255,36 @@ function RemoveCity({ zone, name, timezones, on_change, inline = false }: { zone
   );
 }
 
+/** 띠에 보이는 칸 중 하나라도 '도시 시각 시차'가 한 줄에 안 들어가면 true.
+ *  숨은 측정용 복사본(strip_fit.tsx, 늘 시차까지 그린 원래 폭)과 실제 칸 폭을 비교한다 */
+function useClockTight(ref: RefObject<HTMLElement | null>, signature: string, editing: boolean) {
+  const [value, set_value] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box || editing) return set_value(false);
+    const check = () => {
+      const shown = [...box.querySelectorAll<HTMLElement>(`.${styles.strip_list} > .${styles.clock_item}`)];
+      const natural = [...box.querySelectorAll<HTMLElement>(`.${styles.strip_measure} > .${styles.clock_item}`)];
+      set_value(shown.some((item, index) => (natural[index]?.getBoundingClientRect().width ?? 0) > item.getBoundingClientRect().width + 0.5));
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(box);
+    box.querySelectorAll(`.${styles.strip_measure}, .${styles.strip_list}`).forEach((element) => observer.observe(element));
+    check();
+    return () => observer.disconnect();
+  }, [ref, signature, editing]);
+  return value;
+}
+
 export function ClockCard({ timezones, on_change, save_error }: { timezones: string[]; on_change: (next: string[]) => void; save_error: string }) {
   const now = useNow();
   const [editing, set_editing] = useState(false);
   const available = cities.filter((city) => !timezones.includes(city.timezone));
+  const card_ref = useRef<HTMLElement>(null);
+  const tight = useClockTight(card_ref, timezones.join("|"), editing);
 
   return (
-    <section className={`${styles.card} ${styles.strip_card}`} aria-labelledby="home_clock_heading">
+    <section ref={card_ref} className={`${styles.card} ${styles.strip_card}`} data-tight={tight || undefined} aria-labelledby="home_clock_heading">
       <div className={styles.card_head}>
         <h2 id="home_clock_heading">
           현지 시각
@@ -305,7 +328,7 @@ export function ClockCard({ timezones, on_change, save_error }: { timezones: str
           const local_day = now ? date_key_in_zone(now, zone) : "";
           const diff = now && !is_seoul ? diff_from_seoul(zone, now).replace("서울보다 ", "") : "";
           return (
-            <li key={zone} className={styles.strip_item} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}` : undefined}>
+            <li key={zone} className={`${styles.strip_item} ${styles.clock_item}`} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}` : undefined}>
               <span className={styles.clock_main}>
                 <span className={styles.strip_label}>
                   <span className={styles.city_name}>{city?.city ?? zone}</span>
@@ -327,13 +350,14 @@ export function ClockCard({ timezones, on_change, save_error }: { timezones: str
           const city = city_of(zone);
           const local_day = now ? date_key_in_zone(now, zone) : "";
           // 한 줄: 도시 · 시각 (왼쪽) / 몇 시간 느림 · × (오른쪽). 날짜는 마우스를 올리면(title) 본다
+          // ×는 편집 모드가 아니어도 늘 보여 [+N] 목록에서 바로 지운다 (서울은 늘 띠에 있어 이 목록에 오지 않음)
           return (
             <span className={styles.popover_clock} title={now ? format_date_ko(local_day) : undefined}>
               <strong>{city?.city ?? zone}</strong>
               <span className={styles.strip_value}>{now ? format_clock(now, zone) : "--:--"}</span>
               {now && is_dst(zone, now) && <abbr className={styles.dst} title="서머타임 적용 중">DST</abbr>}
               <span className={styles.popover_diff}>{now ? diff_from_seoul(zone, now).replace("서울보다 ", "") : ""}</span>
-              {editing && zone !== hq_timezone && <RemoveCity zone={zone} name={city?.city ?? zone} timezones={timezones} on_change={on_change} inline />}
+              {zone !== hq_timezone && <RemoveCity zone={zone} name={city?.city ?? zone} timezones={timezones} on_change={on_change} inline />}
             </span>
           );
         }}
