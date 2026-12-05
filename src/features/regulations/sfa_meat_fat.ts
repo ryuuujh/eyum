@@ -12,7 +12,7 @@
 import type { Country } from "@/lib/workspace_navigation";
 import { fr_dependents, fr_review_questions } from "./eu_composite";
 import {
-  field_note, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
+  conflict_follow_up, conflict_note, field_note, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
 import { build_fact_sheet, fact_question_id, is_askable, product_fact, product_target, target_of } from "./sg_rule_engine";
 import { sg_fact_order, sg_facts, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
@@ -90,8 +90,9 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
     : !part.animal && part.egg === "yes" ? "제품 관리의 원재료(확인됨)에 알류 표시가 있어 동물성 원료가 있는 구성품이에요. " : "";
   return {
     id: meat_fat_question_id(part), label: `${part.label}의 동물성 원료 종류 · 싱가포르 SFA`,
-    title: `${part.label}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
-    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. 닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.`,
+    // 제목·도움말은 규칙 데이터의 검토된 기본 질문 그대로(AI가 이 사실을 골라도 문장은 이것이다, sg_rules.ts wording reviewed)
+    title: sg_facts.meat_or_animal_fat.default_question.replace("{대상}", part.label),
+    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. ${sg_facts.meat_or_animal_fat.help}`,
     options: meat_fat_options,
   };
 }
@@ -186,7 +187,9 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
   const present = meat_fat_parts(product, answers).map((part) => part.display_name);
   const animal_unknown: string[] = []; // 동물성 원료 유무 미확인
   const kind_unknown: string[] = [];   // 동물성 원료는 있지만 육류·유지인지 미확인
+  const conflict: Part[] = [];         // 제품 관리 확인값끼리 충돌(동물성 원료 없음 + 확인된 원재료의 알류)
   for (const part of product.parts) {
+    if (part.animal_egg_conflict) { conflict.push(part); continue; }
     const animal = animal_answer(part, answers);
     if (animal === "no") continue;
     if (animal !== "yes") animal_unknown.push(part.display_name);
@@ -194,8 +197,8 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
   }
 
   // 아직 확인할 구성품. 완제품 판정이 나와도 함께 남긴다.
-  const reasons: string[] = [];
-  const pending: FollowUp[] = [];
+  const reasons: string[] = conflict.map(conflict_note);
+  const pending: FollowUp[] = conflict.length ? [conflict_follow_up(conflict)] : [];
   if (animal_unknown.length) {
     reasons.push(`${animal_unknown.join(", ")}은(는) 동물성 원료 유무가 확인되지 않았습니다.`);
     pending.push({ owner: "원료 공급처", action: `${animal_unknown.join(", ")}에 동물성 원료가 있다면 육류·동물성 유지(예: 닭기름)인지도 함께 확인하세요.` });
@@ -208,7 +211,7 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
 
   if (!present.length) {
     if (pending.length) {
-      return { present, documents: [], status: "판정 대기", title: "육류·동물성 유지 포함 여부 확인 필요",
+      return { present, documents: [], status: "판정 대기", title: conflict.length ? "제품 정보 불일치 · 판정 대기" : "육류·동물성 유지 포함 여부 확인 필요",
         reason: `${reasons.join(" ")} 확인되면 이 SFA 평가 규칙의 적용 여부가 정해집니다.`, follow_ups: pending };
     }
     return { present, documents: [], status: "해당 없음", title: "육류·동물성 유지 없음",

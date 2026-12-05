@@ -9,13 +9,13 @@ import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter } from "./c
 import { hs_country_notice, hs_missing_notice, hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
-  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_part_label, steam_question_id, steam_question_needed,
+  animal_finding, classification, conflict_note, field_note, hs_stage, steam_answer, steam_label, steam_part_label, steam_question_id, steam_question_needed,
   type Answer, type Answers, type ReviewProduct, type Texts,
 } from "./screening";
 import { meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding } from "./sfa_meat_fat";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import {
-  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, open_facts, question_fact, sheet_signature, target_of, type QuestionPick,
+  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, open_facts, question_fact, sheet_signature, target_of,
 } from "./sg_rule_engine";
 import { sg_facts, sg_rules, sg_sources } from "./sg_rules";
 import { useSgPick } from "./use_sg_pick";
@@ -27,6 +27,7 @@ import {
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
+import { question_title, type TitleView } from "./question_title";
 import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
 import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
@@ -234,6 +235,7 @@ function ProductFacts({ product, answers, href, country }: {
         {reply && <p>이번 검토 답변 · {answer_labels[reply]}</p>}
         {meat_fat && (part.animal ?? reply) === "yes" && <p>이번 검토 답변(SFA) · {meat_fat_labels[meat_fat]}</p>}
         {part.egg === "yes" && <p data-egg-known>달걀 원료 · 원재료 알류 표시(확인됨)</p>}
+        {country.code === "sg" && part.animal_egg_conflict && <p data-conflict role="note">{conflict_note(part)} 이 구성품은 질문 없이 ‘판정 대기 · 제품 정보 불일치’로 남아요.</p>}
         {country.code === "sg" && ["egg_ingredient", "egg_item_form", "egg_salted_preserved"].map((fact_id) => {
           const value = answers[fact_question_id(product, fact_id, target_of(product.parts.indexOf(part))) ?? ""];
           const label = value && sg_facts[fact_id].options.find((option) => option.value === value)?.label;
@@ -335,12 +337,7 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 
 // 제품 특성 카드. 한 카드에 한 질문만 보이고 ‘이전’·‘다음’으로 카드 내용만 바뀐다(카드 id는 그대로).
 // 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
-// 질문 제목과 그 아래 안내. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
-//   - 제목(2026-12-05 보완): 답한 질문은 답할 때 보인 문구(input.shown)를 그대로 보인다. 다시 열어도 같은 문장이고, 저장 이력도 이 문장이다.
-//     기록이 없는 답(예전 초안)은 기본 제목이며 AI 문구를 추정하지 않는다. 미답 질문은 지금 고른 다음 질문이면 AI 문장(의미 검증 통과분), 아니면 기본 제목.
-//   - reviewed: AI가 고른 사실이지만 자유 문장의 뜻을 확실히 검증하기 어려워 검토된 기본 질문을 쓴 경우.
-//   - 안내(notice)는 지금 ‘다음 질문’으로 고른 미답 질문에만 붙는다.
-type TitleView = { title: string; source: "ai" | "base"; notice: "ai" | "default" | null; pick?: QuestionPick; reviewed?: boolean; recorded?: boolean };
+// 질문 제목과 그 아래 안내(TitleView)는 question_title.ts가 정한다. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
 function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, docs_toggle, docs_panel, status }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: TitleView; last: boolean; guide: boolean; waiting_next: boolean;
   finding: Omit<Parameters<typeof QuestionAside>[0], "question" | "answer">;
@@ -563,18 +560,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 방문 기록에 이미 연 다음 질문이 있으면(‘이전’으로 돌아온 경우) AI 응답을 기다리지 않는다.
   const waiting_next = !!pick_waiting && !other_open && needs_pick(flow, questions, answers);
   // 제목과 그 아래 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
-  const title_of = (item: Question): TitleView => {
-    const recorded = shown_wording(input, item.id);
-    if (recorded) return { title: recorded.text, source: recorded.by, notice: null, recorded: true };
-    if (answers[item.id] !== undefined || !chosen || item.id !== chosen_id) return { title: item.title, source: "base", notice: null };
-    const index = product.parts.findIndex((_, at) => target_of(at) === chosen.pick.target);
-    const name = index >= 0 ? product.parts[index].label : product.name;
-    if (chosen.by !== "ai") return { title: item.title, source: "base", notice: "default", pick: chosen.pick };
-    // 검토된 문구를 쓰는 사실이면 제목은 화면의 기본 제목(완제품 이름 포함)이다.
-    return chosen.pick.wording === "reviewed"
-      ? { title: item.title, source: "base", notice: "ai", pick: chosen.pick, reviewed: true }
-      : { title: chosen.pick.question.replace("{대상}", () => name), source: "ai", notice: "ai", pick: chosen.pick };
-  };
+  const title_of = (item: Question): TitleView => question_title(item, input, chosen, chosen_id, product);
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   const steam = steam_answer(product, answers);

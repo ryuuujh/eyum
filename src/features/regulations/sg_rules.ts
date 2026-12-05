@@ -22,14 +22,13 @@ export type RuleSource = {
 
 export type FactOption = { value: FactValue; label: string };
 // AI 질문 문장의 의미 검증(2026-12-05 보완). 선택지 ‘예’가 곧 이 사실의 yes가 되도록 사실마다 정한다.
-//   - reviewed: 자유 문장의 뜻을 기계로 확실히 가를 수 없는 사실(판단형·양자택일). AI는 이 사실을 고를 수 있지만 화면 문장은 검토된 기본 질문이다.
+//   - reviewed: 자유 문장의 뜻을 기계로 확실히 가를 수 없는 사실(판단형·양자택일·‘하나라도’). AI는 이 사실과 대상을 고를 수 있지만 화면 문장은 검토된 기본 질문이다.
 //   - checked: AI 문장을 쓰되 아래를 모두 지켜야 한다(sg_rule_engine.ts check_question).
 //       topic: 묶음마다 한 단어 이상(질문 대상 사실의 핵심어). exclude: 다른 사실의 핵심어(들어 있으면 다른 사실을 묻는 문장).
-//       any_of: 두 대상 중 ‘하나라도’를 묻는 사실. pairs의 두 묶음이 ‘나·또는·혹은·하나라도·중 하나’로 이어져야 하고 ‘모두·둘 다·와/과’ 결합은 거부.
 //       ask_verbs: ‘예’가 yes(포함·해당)를 뜻하는 긍정 술어로 끝나야 한다. 부정어(없·않·아니·빼·제외·무첨가)는 어디에도 쓰지 않는다.
 export type FactWording =
   | { mode: "reviewed" }
-  | { mode: "checked"; topic: string[][]; exclude: string[]; any_of?: { pairs: [string[], string[]] }; ask_verbs: string[] };
+  | { mode: "checked"; topic: string[][]; exclude: string[]; ask_verbs: string[] };
 export type RuleFact = {
   id: string;
   scope: FactScope;
@@ -70,7 +69,7 @@ export type SgRule = {
   expected: { questions: string; documents: string; exceptions: string };
 };
 
-export const sg_rules_version = "2026-12-05.2";
+export const sg_rules_version = "2026-12-05.3";
 const checked_on = "2026-12-05";
 
 export const sg_sources: Record<string, RuleSource> = {
@@ -195,14 +194,16 @@ export const sg_facts: Record<string, RuleFact> = {
     ask: "동물성 원료가 있는 구성품에 육류나 동물성 유지(지방·기름)가 들어가는지(우유·달걀·꿀만 있으면 아님)",
     evidence: "원료 명세서·원재료 표시",
     requires: { fact: "animal_ingredient", value: "yes" },
-    question_kind: "sg_meat_fat", default_question: "{대상}의 동물성 원료에 육류나 동물성 유지가 들어가나요?",
-    help: "닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.",
+    question_kind: "sg_meat_fat", default_question: "{대상}의 동물성 원료에 육류나 동물성 지방·기름 중 하나라도 들어가나요?",
+    help: "닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 하나라도 있으면 양이 적어도 ‘들어가요’입니다. 식물성 기름(대두유·참기름 등)과 우유·달걀·꿀은 육류·동물성 유지가 아니에요. 주원료인지, 완제품이 소량 함유 사례인지는 이 질문에서 정하지 않고 마지막에 완제품 기준으로 한 번 확인해요.",
     options: [
-      { value: "yes", label: "육류 또는 동물성 유지가 들어가요" },
-      { value: "no", label: "들어가지 않아요 (우유·달걀 등만)" },
+      { value: "yes", label: "육류나 동물성 지방·기름 중 하나라도 들어가요" },
+      { value: "no", label: "둘 다 들어가지 않아요 (식물성 기름·우유·달걀 등만)" },
       { value: "unknown", label: "공급처에 확인할게요" },
     ],
-    wording: { mode: "checked", topic: [meat_words, fat_words], exclude: [...egg_words, "우유", "꿀", "소량", ...salted_words], any_of: { pairs: [meat_words, fat_words] }, ask_verbs: contain_verbs },
+    // 2026-12-05 PR #35 후속: ‘하나라도’ 사실은 자유 문장에서 대상(식물성·동물성)·양(주원료·소량)·양화(하나라도·모두)가 쉽게 바뀐다
+    // (‘육류나 식물성 기름’, ‘육류나 기름’, ‘…주원료로 들어가나요’가 금칙어 검사를 통과했다). AI는 사실·대상만 고르고 문장은 검토된 기본 질문을 쓴다.
+    wording: { mode: "reviewed" },
     source_ids: ["sfa_classification_faq", "sfa_classification_table"],
     affects: ["meat_fat_origin_final", "meat_fat_origin_raw", "meat_fat_flow_chart", "meat_fat_composition", "meat_fat_importer"],
   },

@@ -981,3 +981,50 @@
   - 판단형·양자택일 사실(소량 함유·수입 단위)은 AI 문장을 쓰지 않고 검토된 문구만 쓴다.
   - 모두 답한 뒤에는 어느 질문에서든 버튼이 ‘체크리스트 보기’다(앞으로 넘겨 보기 대신 ③으로 간다).
   - 커밋 제목 제안: `fix: 싱가포르 가공란을 수입 품목 기준으로 판정하고 AI 질문 의미 검증·방문 순서·답변 문구 저장 보완`
+
+## 2026-12-05 PR #35 병합 후속: 육류·유지 AI 질문 의미와 확인값 충돌 시 가공란 검토 (기준 8e5a9ff)
+
+- 요청: feature/regulations에서 두 건을 고치고 각각 회귀 시험을 더한다.
+  - ① AI 질문이 ‘육류 또는 동물성 유지가 하나라도 들어가는지’와 다른 뜻으로 채택되는 문제. 대상 문장: ‘육류나 식물성 기름’, ‘육류나 기름’, ‘…주원료로’.
+  - ② 제품 관리의 동물성 원료 ‘없음 · 확인됨’과 확인된 원재료의 알류 표시가 충돌할 때 가공란 검토가 빠지는 문제.
+  - AI가 사실·대상을 고르는 기능은 유지한다. 검토된 문구 방식을 쓰고 금칙어 추가는 피한다.
+  - 동명 구성품 재정렬 후 번호 표시와 HS 8자리 선택은 후속이다.
+  - 원본 `.env*`, 실제 OpenAI, 팀 Supabase, 시연 계정은 쓰지 않는다. 스테이징·커밋·푸시는 담당자가 한다.
+- 시작 상태: 브랜치 feature/regulations, HEAD 8e5a9ff(PR #35 병합). 작업 트리는 깨끗해 보존할 미커밋 변경이 없었다.
+- 바뀐 점
+  - ① `sg_rules.ts`
+    - `meat_or_animal_fat`를 `wording: reviewed`로 바꿨다.
+    - 검토된 질문을 ‘…육류나 동물성 지방·기름 중 하나라도 들어가나요?’로 바꾸고, 선택지와 도움말도 맞췄다.
+    - `any_of`를 지우고 데이터 판본을 .3으로 올렸다.
+  - ① `sg_rule_engine.ts`
+    - `joined_any`를 지웠다.
+    - `check_pick`: 사실·대상·근거가 맞고 문장만 틀리면 같은 사실·대상의 검토된 질문으로 바꾼다(`wording_reason`).
+    - 모델 지시에서 ‘하나라도’ 문장을 쓰라는 줄을 뺐다.
+  - ① `sg_next_question.ts`: 위 경우를 `by: ai`, `fallback: wording_<이유>`로 돌려준다.
+  - ① `sfa_meat_fat.ts`: 질문 제목·도움말을 규칙 데이터에서 가져온다.
+  - ① 새 `question_title.ts`: 화면 제목·문구 출처 규칙을 컴포넌트에서 뺐다. `regulation_review.tsx`가 이 함수를 쓴다.
+  - ② `screening.ts`
+    - `animal_egg_conflict`, `conflict_parts`, `conflict_note`, `conflict_follow_up`을 추가했다.
+    - 싱가포르 `animal_finding`은 충돌을 따로 센다.
+  - ② `sg_rule_engine.ts` `product_fact`: 충돌한 구성품은 동물성 원료를 unknown(제품 관리 출처)으로 두고 질문을 만들지 않는다.
+  - ② 판정과 표시
+    - `sfa_meat_fat.ts`, `sg_processed_egg.ts`: 충돌 안내와 할 일을 넣었다. 가공란은 `wait_kind: conflict`다.
+    - `checklist.ts`: `conflicts` 필드를 더하고, 관련 세 행에 붙인다.
+    - `checklist_result.tsx`: ‘판정 대기 · 제품 정보 불일치’ 상자와 표시를 넣고, 충돌 행은 펼쳐서 보인다.
+    - `regulation_review.tsx`: 제품 정보 요약에 충돌 안내를 보인다.
+  - 시험
+    - 새 `tests/regulations_sg_pr35_followup_test.mts` 8개: ① 4개, ② 4개.
+    - 기존 기대값을 고친 곳과 이유는 줄마다 주석으로 남겼다.
+      - `regulations_sg_followup_test.mts`: ②의 시험 3개. 문장만 틀릴 때 `by default` → `by ai · reviewed`, 선택지 문구가 바뀌었다. ④의 저장 시험 2개는 AI 문구 질문을 달걀 원료로 옮겼다(육류·유지는 AI 문장을 쓰지 않으므로).
+      - `regulations_sg_rules_test.mts`: 문장 검사 실패 5종을 같은 사실의 검토된 질문으로 바꿨다.
+      - `regulations_sfa_meat_fat_test.mts`: 제목 정규식.
+  - 명세: `feature_spec.md`에 ‘PR #35 병합 후속 2건’ 절을 추가하고, 판본·미정 사항을 갱신했다.
+- AI 출력 판단
+  - 처음 검사에서 `regulation_review.tsx`에 쓰지 않는 import가 남아 lint 경고가 1건 나와 지웠다.
+  - 390px 브라우저 첫 실행은 모의 모델 서버가 앞 셸과 함께 종료돼 연결 오류가 났다. 다시 띄워 재실행했다.
+- 남은 점
+  - 실제 모델 품질과 실제 Supabase는 미검증이다.
+  - 프랑스 흐름에는 충돌 감지를 넣지 않았다.
+  - 충돌 정정 뒤 배합 근거가 바뀌어 완제품 질문(수입 단위)을 한 번 다시 묻는다. 기존 규칙 그대로다.
+  - 동명 구성품 재정렬 후 번호 표시와 HS 8자리 선택은 후속이다.
+  - 커밋 제목 제안: `fix: 싱가포르 육류·유지 질문을 검토된 문구로 고정하고 제품 관리 확인값 충돌 시 가공란 판정 대기 표시`

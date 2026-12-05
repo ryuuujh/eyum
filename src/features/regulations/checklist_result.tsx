@@ -101,7 +101,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
             return <details key={row.id} className={result.row} data-row={row.id}
-              open={(row.official && row.status === "필수") || need.length ? true : undefined}>
+              open={(row.official && row.status === "필수") || need.length || row.conflicts?.length ? true : undefined}>
             <summary>
               <b className={result.row_name}><span className={result.arrow} aria-hidden="true">›</span>{row.name}{row.official && <OfficialTag label={row.official_label} />}</b>
               <span className={result.status} data-status={row.status}>{row.status}</span>
@@ -112,8 +112,14 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                 </small>)}
                 {need.length > 0 && <small data-need-count>답이 필요한 질문 {need.length}개</small>}
               </span>}
+              {row.conflicts?.length ? <span className={result.row_marks}><small data-conflict-mark>제품 정보 불일치 {row.conflicts.length}건</small></span> : null}
             </summary>
             <div className={result.row_detail}>
+              {/* 제품 관리 확인값 충돌: 검토 답으로 덮어쓰지 않고 제품 관리에서 고친다(질문 없음). */}
+              {row.conflicts?.length ? <div className={result.documents} data-conflicts role="note">
+                <h4>판정 대기 · 제품 정보 불일치</h4>
+                <ul>{row.conflicts.map((text) => <li key={text} data-conflict>{text}</li>)}</ul>
+              </div> : null}
               {need.length > 0 && <div className={result.documents} data-waiting-questions>
                 <h4>답이 필요한 질문 · 답하면 이 항목이 갱신돼요</h4>
                 <ul>{need.map(({ label, text, target }) => <li key={target}>
@@ -170,7 +176,7 @@ function SplitList({ kind, title, rows, empty }: { kind: string; title: string; 
   return <div data-split={kind}>
     <h3>{title} <span>{rows.length}</span></h3>
     {rows.length ? <ul>{rows.map((row) => <li key={row.id} data-split-row={row.id}>
-      {row.name}{row.wait_kind === "official" ? " · 현지 수입자/SFA 확인 필요" : ""}
+      {row.name}{row.wait_kind === "official" ? " · 현지 수입자/SFA 확인 필요" : row.wait_kind === "conflict" ? " · 제품 정보 불일치" : ""}
       {row.documents?.length ? <small> — {row.documents.map((doc) => doc.name).join(", ")}</small> : null}
     </li>)}</ul> : <p className={styles.note}>{empty}</p>}
   </div>;

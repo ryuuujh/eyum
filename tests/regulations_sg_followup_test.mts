@@ -114,24 +114,23 @@ const model_says = (question: string, fact_id = 'meat_or_animal_fat', target = '
   return { ...fact.choices[0], fact_id, target, question };
 };
 
-test('② ‘모두 들어가나요’·‘없는 제품인가요’는 거부되고 기본 질문이 표시된다. ‘둘 중 하나라도 포함’ 질문은 통과한다', async () => {
+// PR #35 후속(2026-12-05): 육류·유지 사실은 검토된 문구만 쓴다(wording reviewed). 예전 기대값 ‘하나라도 문장은 AI 문구로 통과’,
+// ‘문장만 틀리면 기본 선택(by default)’은 ‘AI가 고른 사실·대상 + 검토된 기본 질문(by ai · wording reviewed)’으로 바꿨다.
+// 새 회귀 시험은 tests/regulations_sg_pr35_followup_test.mts.
+test('② ‘모두 들어가나요’·‘없는 제품인가요’·‘하나라도’ 문장 모두 화면에 쓰지 않고, 같은 사실·대상의 검토된 질문을 쓴다', async () => {
   const p = chicken();
   const sheet = build_fact_sheet(p, {});
   const base = default_pick(sheet)!;
   assert.equal(base.fact_id, 'meat_or_animal_fat');
-  for (const [text, reason] of [['{대상}에 육류와 동물성 지방이 모두 들어가나요?', 'invalid_question_quantifier'],
-    ['{대상}에 육류나 동물성 기름이 없는 제품인가요?', 'invalid_question_negative']]) {
+  for (const text of ['{대상}에 육류와 동물성 지방이 모두 들어가나요?', '{대상}에 육류나 동물성 기름이 없는 제품인가요?', '{대상}에 육류나 동물성 유지 중 하나라도 들어가나요?']) {
     const result = await resolve_pick(sheet, env, model_says(text));
     assert.equal(result.status, 'ok');
     if (result.status !== 'ok') continue;
-    assert.deepEqual([result.by, result.fallback], ['default', reason], text);
-    assert.deepEqual(result.pick, base, `${text}: 사실의 기본 질문`);
+    assert.equal(result.by, 'ai', text);
+    assert.deepEqual(result.pick, base, `${text}: 같은 사실·대상의 검토된 기본 질문`);
   }
-  const good = await resolve_pick(sheet, env, model_says('{대상}에 육류나 동물성 유지 중 하나라도 들어가나요?'));
-  assert.equal(good.status === 'ok' && good.by, 'ai');
-  assert.equal(good.status === 'ok' && good.pick.wording, 'ai');
-  // 와/과 결합(‘둘 다’로 읽힘)도 거부
-  assert.equal(check_question(sg_facts.meat_or_animal_fat, 'c2', '{대상}에 육류와 동물성 유지가 들어가나요?').ok, false);
+  // 다른 사실의 ‘와/과’ 결합(‘둘 다’로 읽힘)은 계속 거부
+  assert.equal(check_question(sg_facts.egg_item_form, 'c2', '{대상}에 달걀과 지단이 모두 들어가나요?').ok, false);
 });
 
 test('② 달걀 원료 유무를 물어야 할 때 염장 여부 등 다른 사실을 묻는 문장은 ‘달걀’이 들어 있어도 거부된다', async () => {
@@ -139,7 +138,8 @@ test('② 달걀 원료 유무를 물어야 할 때 염장 여부 등 다른 사
   const sheet = build_fact_sheet(p, { sg_meat_fat_n2: 'no' });
   for (const text of ['{대상}의 달걀이 소금에 절인 달걀인가요?', '{대상}에 달걀이 지단 형태로 들어가나요?', '{대상}에 달걀이 다른 원료에 섞여 들어가나요?']) {
     const result = await resolve_pick(sheet, env, model_says(text, 'egg_ingredient'));
-    assert.equal(result.status === 'ok' && result.by, 'default', text);
+    // PR #35 후속: 사실·대상이 맞고 문장만 틀리면 by ai · wording reviewed(예전 기대값 by default)
+    assert.deepEqual(result.status === 'ok' && [result.by, result.pick.wording, result.fallback?.startsWith('wording_')], ['ai', 'reviewed', true], text);
     assert.equal(result.status === 'ok' && result.pick.fact_id, 'egg_ingredient', 'AI가 고른 사실은 그대로, 문장만 기본 질문');
   }
   assert.equal(check_question(sg_facts.egg_ingredient, 'c2', '{대상}에 계란이 원료로 쓰이나요?').ok, true);
@@ -165,11 +165,13 @@ test('② 닭기름만 든 제품: AI 성공·질문 검증 실패 두 경로 �
   };
   const ai = await shown(model_says('{대상}에 육류나 동물성 유지 중 하나라도 들어가나요?'));
   const failed = await shown(model_says('{대상}에 육류와 동물성 지방이 모두 들어가나요?'));
-  assert.deepEqual([ai.result.by, failed.result.by], ['ai', 'default']);
+  // PR #35 후속: 두 경로 모두 AI가 고른 사실 + 검토된 질문(예전 기대값 ['ai', 'default'])
+  assert.deepEqual([ai.result.by, failed.result.by, ai.result.pick.wording, failed.result.pick.wording], ['ai', 'ai', 'reviewed', 'reviewed']);
+  assert.equal(ai.title, failed.title);
   assert.equal(ai.question.id, failed.question.id);
   for (const view of [ai, failed]) assert.doesNotMatch(view.title, /모두|없/, view.title);
   // 닭기름만 있으면 두 화면 질문 모두 뜻이 ‘하나라도 들어감’ → 정직한 답은 ‘예(들어가요)’. 선택지의 yes 문구도 같은 뜻이다.
-  assert.match(ai.question.options.find((o) => o.value === 'yes')!.label, /육류 또는 동물성 유지가 들어가요/);
+  assert.match(ai.question.options.find((o) => o.value === 'yes')!.label, /육류나 동물성 지방·기름 중 하나라도 들어가요/);
   const answer = (view: typeof ai) => apply_choice(empty_input, view.question.id, 'yes', { text: view.title, by: view.result.pick.wording === 'ai' ? 'ai' : 'base' });
   const a = answer(ai), b = answer(failed);
   assert.deepEqual(a.answers, b.answers);
@@ -270,31 +272,35 @@ const roundtrip = (p: P, input: ReviewInput, flow: ReviewFlow) => {
   return restore_drafts(p, [{ country: 'sg', draft, updated_at: '2026-12-05T03:00:00Z' }]);
 };
 
+// PR #35 후속: 육류·유지 질문은 AI 문장을 쓰지 않으므로, AI 문구로 답하는 질문을 달걀 원료(checked 사실)로 옮겼다.
 test('④ AI 문구로 답 → 다음 질문 → 임시저장 → 새로고침·이어서 검토 → 결과 저장 → 이력: 처음 답한 문구와 답이 끝까지 남는다', () => {
   const p = chicken();
-  const ai_text = '닭기름 소스에 육류나 동물성 유지 중 하나라도 들어가나요?';
-  const base_title = review_questions(p, 'sg', {}).find((q) => q.id === 'sg_meat_fat_k-oil')!.title;
-  assert.notEqual(ai_text, base_title, '기본 제목과 확실히 다른 AI 문구');
-  let input = apply_choice(empty_input, 'sg_meat_fat_k-oil', 'yes', { text: ai_text, by: 'ai' });
-  let qs = review_questions(p, 'sg', input.answers);
+  const ai_text = '닭기름 소스에 계란이 원료로 쓰이나요?';
+  const meat_title = review_questions(p, 'sg', {}).find((q) => q.id === 'sg_meat_fat_k-oil')!.title;
+  const egg_title = review_questions(p, 'sg', {}).find((q) => q.id === 'sg_egg_k-oil')!.title;
+  assert.notEqual(ai_text, egg_title, '기본 제목과 확실히 다른 AI 문구');
+  assert.equal(check_question(sg_facts.egg_ingredient, 'c2', '{대상}에 계란이 원료로 쓰이나요?').ok, true, '의미 검증을 통과하는 AI 문구');
+  let input = apply_choice(empty_input, 'sg_meat_fat_k-oil', 'yes', { text: meat_title, by: 'base' });
   let flow = next_from_hs(start_flow, review_questions(p, 'sg', {}), 'sg_meat_fat_k-oil', {}).flow;
-  flow = next_question(flow, qs, input.answers, 'sg_egg_k-oil')!.flow;   // 다음 질문(달걀 원료)
-  assert.equal(shown_wording(input, 'sg_meat_fat_k-oil')!.text, ai_text, '답한 뒤에도 기본 제목으로 돌아가지 않음');
+  flow = next_question(flow, review_questions(p, 'sg', input.answers), input.answers, 'sg_egg_k-oil')!.flow;   // 다음 질문(달걀 원료)
+  input = apply_choice(input, 'sg_egg_k-oil', 'no', { text: ai_text, by: 'ai' });
+  assert.equal(shown_wording(input, 'sg_egg_k-oil')!.text, ai_text, '답한 뒤에도 기본 제목으로 돌아가지 않음');
   // 같은 질문을 다시 열어 같은 답을 고르면 기록 유지
-  assert.equal(apply_choice(input, 'sg_meat_fat_k-oil', 'yes', { text: base_title, by: 'base' }), input);
+  assert.equal(apply_choice(input, 'sg_egg_k-oil', 'no', { text: egg_title, by: 'base' }), input);
   // 새로고침·이어서 검토
   const restored = roundtrip(p, input, flow);
   input = restored.input;
-  assert.deepEqual(input.shown!['sg_meat_fat_k-oil'], { text: ai_text, by: 'ai' });
+  assert.deepEqual(input.shown!['sg_egg_k-oil'], { text: ai_text, by: 'ai' });
+  assert.deepEqual(input.shown!['sg_meat_fat_k-oil'], { text: meat_title, by: 'base' });
   assert.equal(restored.flows.sg!.current, 'sg_egg_k-oil');
-  input = apply_choice(input, 'sg_egg_k-oil', 'no', { text: '닭기름 소스에 계란이 원료로 쓰이나요?', by: 'ai' });
   input = apply_choice(input, 'sg_small_amount', 'yes', { text: review_questions(p, 'sg', input.answers).find((q) => q.id === 'sg_small_amount')!.title, by: 'base' });
-  qs = review_questions(p, 'sg', input.answers);
+  const qs = review_questions(p, 'sg', input.answers);
   // 결과 저장(스냅샷은 DB에 JSON으로 들어갔다 나온다) → 내 검토 이력
   const saved = parse_snapshot(JSON.parse(JSON.stringify(snapshot_of(p, input))))!;
-  const entry = saved.answers.find((item) => item.label.includes('동물성 원료 종류'))!;
-  assert.deepEqual([entry.question, entry.answer, entry.wording], [ai_text, '육류 또는 동물성 유지가 들어가요', 'ai']);
-  assert.equal(saved.answers.find((item) => item.question.includes('계란이 원료로'))!.wording, 'ai');
+  const egg = saved.answers.find((item) => item.label.includes(sg_facts.egg_ingredient.label))!;
+  assert.deepEqual([egg.question, egg.answer, egg.wording], [ai_text, '달걀이 들어가지 않아요', 'ai']);
+  const meat = saved.answers.find((item) => item.label.includes('동물성 원료 종류'))!;
+  assert.deepEqual([meat.question, meat.answer, meat.wording], [meat_title, '육류나 동물성 지방·기름 중 하나라도 들어가요', 'base']);
   assert.equal(qs.every((q) => input.answers[q.id]), true);
 });
 
@@ -314,13 +320,14 @@ test('④ 답을 실제로 바꾸면 그때 문구로 갱신, 선행 답 변경�
 test('④ 같은 이름 구성품 둘에 서로 다른 문구·답 → 구성품 ID로 따로 저장·복원·이력', () => {
   const p = product([{ id: 'tw1', name: '고명', animal: '있음' }, { id: 'tw2', name: '고명', animal: '있음' }], 'test-twin-wording', '시험 동명 고명');
   assert.notEqual(p.parts[0].label, p.parts[1].label, '화면 이름은 번호로 구별');
-  let input = apply_choice(empty_input, 'sg_meat_fat_tw1', 'yes', { text: `${p.parts[0].label}에 육류나 동물성 유지 중 하나라도 들어가나요?`, by: 'ai' });
-  input = apply_choice(input, 'sg_meat_fat_tw2', 'no', { text: review_questions(p, 'sg', input.answers).find((q) => q.id === 'sg_meat_fat_tw2')!.title, by: 'base' });
-  const restored = roundtrip(p, input, { reached: 'traits', view: 'traits', current: 'sg_meat_fat_tw2', index: 1 }).input;
+  // PR #35 후속: AI 문구를 쓸 수 있는 달걀 원료 질문으로 옮겼다(육류·유지는 검토된 문구만)
+  let input = apply_choice(empty_input, 'sg_egg_tw1', 'yes', { text: `${p.parts[0].label}에 계란이 원료로 쓰이나요?`, by: 'ai' });
+  input = apply_choice(input, 'sg_egg_tw2', 'no', { text: review_questions(p, 'sg', input.answers).find((q) => q.id === 'sg_egg_tw2')!.title, by: 'base' });
+  const restored = roundtrip(p, input, { reached: 'traits', view: 'traits', current: 'sg_egg_tw2', index: 1 }).input;
   assert.deepEqual(restored.shown, input.shown);
-  const saved = snapshot_of(p, restored).answers.filter((item) => item.label.includes('동물성 원료 종류'));
-  assert.deepEqual(saved.map((item) => [item.question.startsWith(p.parts[0].label) || item.question.includes(p.parts[0].label), item.answer, item.wording]),
-    [[true, '육류 또는 동물성 유지가 들어가요', 'ai'], [false, '들어가지 않아요 (우유·달걀 등만)', 'base']]);
+  const saved = snapshot_of(p, restored).answers.filter((item) => item.label.includes(sg_facts.egg_ingredient.label));
+  assert.deepEqual(saved.map((item) => [item.question.startsWith(p.parts[0].label), item.answer, item.wording]),
+    [[true, '달걀이 들어가요', 'ai'], [false, '달걀이 들어가지 않아요', 'base']]);
 });
 
 test('④ 새 필드가 없는 예전 v2 초안·예전 저장 이력도 열리고, 기록되지 않은 AI 문구를 추정해 채우지 않는다', () => {
