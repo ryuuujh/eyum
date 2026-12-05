@@ -40,21 +40,47 @@ function with_default_bank(doc: CiplDoc): CiplDoc {
   return { ...doc, bank: bank_of(first), bank_id: first.id };
 }
 
+// 12/05 요청: PI를 올리기 전에는 바이어·품목 등 서류 칸이 비어 있어야 한다. 수출자 정보·은행 정보만 이어 쓴다.
+// 브라우저 탭을 새로 열 때 한 번 비운다. 같은 탭 안의 새로고침·탭 이동(CI/PL ↔ 수출신고서)에서는 작업 중인 값을 유지한다.
+const SESSION_KEY = "eyum_export_documents_session_v1";
+
+/** 이 브라우저 탭에서 CI/PL 저장값을 처음 읽는가. 처음이면 표시를 남긴다. sessionStorage를 못 쓰면 비우지 않는다 */
+function first_open_in_tab(): boolean {
+  try {
+    if (window.sessionStorage.getItem(SESSION_KEY)) return false;
+    window.sessionStorage.setItem(SESSION_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 새 서류: 수출자 정보와 은행 정보(선택한 등록 계좌)만 남기고 나머지는 기본값 */
+function keep_company_only(doc: CiplDoc): CiplDoc {
+  return { ...fresh_doc(), shipper: { ...doc.shipper }, bank: { ...doc.bank }, bank_id: doc.bank_id };
+}
+
 export function load_store(): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
   const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
+  const first = first_open_in_tab();
   if (!saved) return { ...base, doc: with_default_bank(base.doc) };
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
   }
-  return {
+  const store: CiplStore = {
     doc: normalize_doc(saved.doc),
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
   };
+  if (!first) return store;
+  // 비운 값을 바로 저장해 둔다. 같은 탭에서 수출신고서 탭으로 가도 예전 바이어·품목이 다시 보이지 않게
+  const cleared = { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
+  save_store(cleared);
+  return cleared;
 }
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */

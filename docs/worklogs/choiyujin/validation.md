@@ -625,3 +625,9 @@
 - 수행 방법: `git merge origin/develop` 후 충돌 3파일 정리, `npm run typecheck`, `eslint src/features/export_documents src/features/export_declaration`, `tests/accessory_document_hs_test.mts`·`final_check_test.mts`·`products_nutrition_import_test.mts`, 개 수 입력 계산 시험(Node)
 - 관찰한 결과: 타입 검사·린트 오류 0. accessory_document_hs 2/2, final_check 1/1 통과. products_nutrition_import는 기본 실행에서 `server-only` 오류로 실패하는데 develop 그대로도 같은 실패, `--conditions=react-server`로 실행하면 32/32 통과(합치기와 무관). 개 수 입력 계산 결과 합치기 전과 같음(1050개 → 11박스 등)
 - 미검증: 합친 뒤 브라우저 화면 확인
+
+## 2026-12-05 / CI/PL 새 탭에서 예전 바이어·품목 비우기
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents/storage.ts`. `npm run dev`(부속물품 API 503은 DB 미연결로 이전과 같음) 후 Playwright 브라우저에서 바이어·수출자·은행·선박·품목이 든 예전 형식 저장값을 넣고 sessionStorage를 비운 뒤 `/export_documents?country=fr` 열기. 이어 저장값에 바이어 회사명·선박을 넣고 같은 탭에서 `/export_declaration` → `/export_documents` 이동
+- 관찰한 결과: 타입 검사·린트 오류 0. 새로 열었을 때 저장값의 바이어 10칸 빈 칸, 선박 빈 칸, 품목 없음, 송장번호 2026-Dec-001, 화면에 예전 바이어명 없음. 수출자 등록번호와 은행 "TEST BANK"는 화면 입력 칸에 남음. 같은 탭 이동 후 저장값과 CI/PL 화면에 넣었던 바이어 회사명·선박 그대로
+- 미검증: 실제 두 브라우저 탭을 동시에 연 경우의 "다른 탭에서 수정됨" 안내, PI 업로드 후 반영(이번 변경과 무관해 다시 보지 않음), 크롬 외 브라우저
