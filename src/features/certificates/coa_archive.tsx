@@ -5,7 +5,8 @@
 // 원본은 국가와 무관하게 한 번만 등록하고, 국가는 번역본을 어디에 쓰는지 기록하는 값이다 (그 나라 기준에 맞는다는 뜻이 아님).
 import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
-import { download_docx, download_original, export_data, format_time, open_print } from "./coa_export";
+import { download_original, export_data, format_time } from "./coa_export";
+import { useExportName } from "./coa_export_dialog";
 import { format_bytes } from "./coa_files";
 import { language_label } from "./coa_languages";
 import { useLanguageList } from "./coa_target_select";
@@ -94,6 +95,7 @@ export function CoaArchive({
     });
   // 번역본 다운로드 메뉴가 열린 번역본 (바깥을 누르면 닫힌다)
   const [download_menu, set_download_menu] = useState<string | null>(null);
+  const { export_as, node: export_node } = useExportName();
   useEffect(() => {
     if (!download_menu) return;
     const close = (event: MouseEvent) => {
@@ -225,9 +227,16 @@ export function CoaArchive({
                       {/* 번역본 정보는 원본 열(제품·원본 언어·등록일)에 맞추지 않고 한 덩어리로: 언어 · 이름 → 상태 → 사용 국가 · 수정일 */}
                       <span role="cell" className={styles.tb_sub_panel}>
                         <span className={styles.tb_lang_code}>{translation.target_lang.toUpperCase()}</span>
-                        <strong className={styles.tb_sub_name}>
-                          {language_label(translation.target_lang)} 번역본
-                          {translation.label && <span className={styles.tb_label}> · {translation.label}</span>}
+                        {/* 담당자가 정한 번역본 이름이 있으면 그 이름을 제목으로(원본 줄의 성적서 이름과 같은 규칙), 언어 이름은 뒤에 흐리게 (2026-12-05 담당자 요청) */}
+                        <strong className={styles.tb_sub_name} title={`${language_label(translation.target_lang)} 번역본${translation.label ? ` · ${translation.label}` : ""}`}>
+                          {translation.label ? (
+                            <>
+                              {translation.label}
+                              <span className={styles.tb_label}> · {language_label(translation.target_lang)}</span>
+                            </>
+                          ) : (
+                            `${language_label(translation.target_lang)} 번역본`
+                          )}
                         </strong>
                         <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
                         {/* 처음 저장한 그대로면 '수정'을 보이지 않고, 저장 뒤 내용을 고쳐 저장했을 때만 마지막 수정 시각 */}
@@ -265,7 +274,7 @@ export function CoaArchive({
                                 role="menuitem"
                                 onClick={() => {
                                   set_download_menu(null);
-                                  open_print(export_data(original, translation));
+                                  export_as("pdf", export_data(original, translation));
                                 }}
                               >
                                 PDF 내보내기
@@ -275,7 +284,7 @@ export function CoaArchive({
                                 role="menuitem"
                                 onClick={() => {
                                   set_download_menu(null);
-                                  download_docx(export_data(original, translation));
+                                  export_as("docx", export_data(original, translation));
                                 }}
                               >
                                 Word(.docx) 내보내기
@@ -300,6 +309,7 @@ export function CoaArchive({
       )}
       {editing && <EditOriginal original={editing} on_close={() => set_editing(null)} on_save={on_edit_original} />}
       {editing_translation && <EditTranslation {...editing_translation} on_close={() => set_editing_translation(null)} on_save={on_edit_translation} />}
+      {export_node}
     </CoaDialog>
   );
 }

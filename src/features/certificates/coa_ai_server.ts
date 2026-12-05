@@ -44,7 +44,8 @@ Accuracy of test data matters more than fluency. Rules:
 - Translate only descriptive words: titles, headings, field labels, test item names, results written in words (e.g. "Not Detected", "PASS"), sentences.
 - Do not add, remove, summarize, judge or infer information. Never decide whether results meet any country's standard. If a text contains only values/codes/symbols, return it unchanged.
 - Keep the order of test items and the column structure of every table (same number of columns as the original).
-- If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing.
+- If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing. This marker is a fixed Korean code: copy it exactly as "${unclear_mark}" in every language and never translate it.
+- Write each translation only in the target language and its normal script. Never leave source-language words or Chinese characters (Hanja/Kanji) in it (e.g. Korean "판정" must not become "判定" in English); only proper nouns copied exactly from the original may keep their script.
 - Signatures, stamps and seals are NOT text to translate: output one block of kind "signature" whose source describes the label printed next to it (e.g. "Signature & Seal") and whose target is "${signature_note}".`;
 
 const layout_guide = `Return the whole document as blocks in reading order:
@@ -55,6 +56,7 @@ const layout_guide = `Return the whole document as blocks in reading order:
 - "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
   In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
 - "signature": signature / seal areas.
+Set "page" of every block to the 1-based page number of the original file where the block is printed (if the input is extracted text or a single image, use 1).
 For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".
 Also set "source_language" to the ISO 639-1 two-letter lowercase code of the document's main language (e.g. en, ko, fr, vi, zh, ja, th), judged by the words of headings, item names and sentences, not by numbers, units, codes, company names or addresses. If you cannot tell, set "unknown".`;
 
@@ -63,12 +65,18 @@ const document_schema = z.object({
   blocks: z.array(
     z.object({
       kind: z.enum(["title", "heading", "paragraph", "bullet", "table", "signature"]),
+      page: z.number().int(),
       source: z.string(),
       target: z.string(),
       rows: z.array(z.object({ header: z.boolean(), cells: z.array(z.object({ source: z.string(), target: z.string() })) })),
     }),
   ),
 });
+
+/** 원문이 [원문 확인 필요] 표시뿐인데 AI가 표시를 번역해 버렸으면('[Original text needs verification]') 표시로 되돌린다 (2026-12-05 담당자 요청) */
+function keep_mark(source: string, target: string) {
+  return source.trim() === unclear_mark && !target.includes(unclear_mark) ? unclear_mark : target;
+}
 
 /** 성적서 전체를 같은 양식으로 번역. 읽어 낸 글자가 있으면 글자만, 없으면(스캔본) 원본 파일을 보낸다.
  *  원문 언어(source_language)도 함께 받는다 — 사진 PDF처럼 등록 때 언어를 못 정한 원본을 채우는 데 쓴다 (추가 호출 없음) */
@@ -91,10 +99,14 @@ export async function translate_document(input: { text: string | null; file: { b
   check_response(response);
   const parsed = document_schema.safeParse(response.output_parsed);
   if (!parsed.success || !parsed.data.blocks.length) throw new Error("AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.");
+  // 쪽 번호는 AI가 원본 PDF를 직접 읽었을 때만 믿을 수 있다 (읽어 낸 글자로 번역하면 쪽 경계를 모름). 쪽이 하나뿐이면 넣지 않는다
+  const pages = input.file?.mime === "application/pdf" ? parsed.data.blocks.map((block) => (Number.isInteger(block.page) && block.page >= 1 ? block.page : null)) : [];
+  const use_pages = pages.length > 0 && pages.every((page) => page !== null) && new Set(pages).size > 1;
   const blocks = parsed.data.blocks.map((block, index): DocBlock => {
     const id = `b${index + 1}`;
-    if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: clean_text(cell.target) })) })) };
-    return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : clean_text(block.target) };
+    const page = use_pages ? { page: pages[index]! } : {};
+    if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: keep_mark(cell.source, clean_text(cell.target)) })) })), ...page };
+    return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : keep_mark(block.source, clean_text(block.target)), ...page };
   });
   // AI가 판단한 원문 언어: 화면에서 고를 수 있는 언어 코드일 때만 쓰고, 아니면 "unknown"
   const code = parsed.data.source_language.trim().toLowerCase();
