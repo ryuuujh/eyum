@@ -1274,3 +1274,24 @@
   - 규제 자동 시험 151개 전부 통과(실패 0, 건너뜀 0).
   - `npx eslint src/features/regulations tests/regulations_review_same_name_test.mts`, 격리 복사본 `npx tsc --noEmit` 통과.
 - 미검증: 이번 보완 뒤 격리 `next build`와 브라우저 회귀는 다시 돌리지 않았다(복원 조건 한 곳만 바뀌어 자동 시험으로 확인). 초안 바이트 검사는 후속 작업이다.
+
+## 2026-12-05 이탈 초안 본문 크기를 UTF-8 바이트로 검사
+
+- 환경: 원본 `.env`·`.env.local`은 읽거나 로드하지 않았다. 팀 Supabase·팀 계정·실제 OpenAI는 쓰지 않았다(모의 세션·모의 fetch). `next typegen`은 환경 파일을 읽을 수 있어 돌리지 않았다.
+
+| 사례(최종 JSON 본문 기준) | 문자열 길이 | UTF-8 바이트 | 수정 전 | 수정 후 |
+|---|---|---|---|---|
+| 1 한글 포함 짧은 근거 | 한도 이내 | 한도 이내(바이트 > 길이 확인) | true, keepalive 1건 | true, keepalive 1건(본문 일치) |
+| 2 한글 23,900자 + 영문 채움 | 24,405 | 72,269 | true(전송 시도) | false, fetch 0건 |
+| 3-a 경계 | 60,000 미만 | 60,000 | true | true, 보낸 본문 60,000바이트 |
+| 3-b 경계 | 60,000 미만 | 60,001 | true | false, fetch 0건 |
+
+- 결과
+  - 새 시험: 수정 전 코드에서 실패(사례 2의 `false` 기대에서 true 반환), 수정 후 통과.
+  - 규제 자동 시험 `node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_*_test.mts`: 152개 전부 통과(실패 0, 건너뜀 0).
+  - `npx eslint src/features/regulations tests`: 통과.
+  - `npx tsc --noEmit`: 규제 탭·시험에는 오류 없음. 라벨 탭 `pdf_review_panel.tsx`의 `jspdf` 모듈 없음 오류 1건(로컬 node_modules에 jspdf 미설치, 이번 변경과 무관).
+- 미검증
+  - 실제 브라우저에서 keepalive 요청 전송과 64KiB 한도 동작.
+  - 실제 Supabase에 이탈 초안이 기록되는지.
+  - `next build`, 브라우저 회귀(저장 모듈 한 줄 변경이라 자동 시험으로 확인).

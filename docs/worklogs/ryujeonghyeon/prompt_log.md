@@ -928,3 +928,15 @@
   - 시험: `tests/regulations_review_same_name_test.mts`에 짝 시험 1-④를 추가했다. ① A 20g·B 20g(둘 다 1개, 변경 없음)과 ② A 1g·B 100g. ① fixture는 수정 전 코드(a7b0ad8) 인코더로 만든 JSON이다. 기존 기대값은 바꾸지 않았다.
   - 명세: `feature_spec.md`의 예전 v2 초안 문장을 고쳤다.
 - 남은 점: `save_draft_on_exit` 바이트 검사(`storage.ts:92`의 `body.length`)는 후속 작업이다.
+
+## 2026-12-05 이탈 초안 본문 크기를 UTF-8 바이트로 검사 (기준 58db22d)
+
+- 요청: 앞선 동명 구성품·초안 복원 작업에 이은 별도 수정. `save_draft_on_exit`가 최종 JSON 본문을 `body.length`(문자열 길이)로 60,000과 비교해, 한글 본문(길이 24,269·72,269바이트)이 한도를 통과한 문제를 고친다. 한도 60,000바이트와 경계(60,000 전송, 60,001부터 fetch 전 false)를 유지하고, 한글 재현·경계 회귀 시험을 추가한다. 스테이징·커밋·푸시는 담당자가 한다.
+- 시작 상태: 브랜치 feature/regulations, HEAD 58db22d, 작업 트리 깨끗.
+- 바뀐 점
+  - `storage.ts`: `save_draft_on_exit`가 fetch에 넘기는 최종 본문 문자열 전체를 `new TextEncoder().encode(body).byteLength`로 재서 `exit_body_limit(60_000)`과 비교한다. `owner_id`·제품코드·국가 코드·초안·판본이 모두 포함된다. 토큰 확인, keepalive 요청, 반환값 의미(true = 전송 시도)는 그대로다.
+  - 시험: `tests/regulations_review_storage_test.mts`에 ‘save_draft_on_exit 본문 한도’ 시험 1개를 추가했다. 기존 시험처럼 모의 세션·fetch를 쓰고, 세션 확인(`list_results`)을 먼저 마친 뒤 실제 `save_draft_on_exit`를 부른다. 한글 텍스트(3바이트)와 영문(1바이트)으로 최종 본문을 목표 바이트에 정확히 맞춘다. 기존 시험의 기대값은 바꾸지 않았다.
+  - 명세: `feature_spec.md` ‘마지막 입력과 이탈’에 본문 크기 한도와 반환값 의미를 적었다.
+- 남은 점
+  - 자동 임시저장(`save_draft`, Supabase SDK 경유)에는 이 한도를 두지 않는다(keepalive가 아니므로). 바뀌지 않았다.
+  - 브라우저 keepalive 64KiB 한도에서의 실제 동작은 미검증이다.

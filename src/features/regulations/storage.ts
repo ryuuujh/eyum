@@ -43,7 +43,7 @@ function to_summary(row: ResultRow): ResultSummary | null {
   return country ? { id: row.id, product_code: row.product_code, product_name: row.product_name, country, pending_count: row.pending_count, saved_at: row.saved_at } : null;
 }
 
-// 페이지를 떠날 때의 요청 한도(브라우저 keepalive 본문 합계 64KiB)보다 작게 둔다.
+// 페이지를 떠날 때의 요청 한도(브라우저 keepalive 본문 합계 64KiB)보다 작게 둔다. 단위는 최종 JSON 본문의 UTF-8 바이트.
 const exit_body_limit = 60_000;
 
 export function supabase_review_store(client: SupabaseClient, user_id: string, endpoint?: { url: string; key: string }): ReviewStore {
@@ -89,7 +89,8 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
     save_draft_on_exit(product_code, country, draft) {
       if (!endpoint || !verified_token || typeof fetch !== "function") return false;
       const body = JSON.stringify({ owner_id: user_id, product_code, country_code: db_country(country), draft, draft_version });
-      if (body.length > exit_body_limit) return false;
+      // 문자열 길이(UTF-16 단위)가 아니라 실제로 보내는 UTF-8 바이트로 잰다(한글은 한 글자 3바이트).
+      if (new TextEncoder().encode(body).byteLength > exit_body_limit) return false;
       try {
         void fetch(`${endpoint.url}/rest/v1/regulation_review_drafts?on_conflict=owner_id,product_code,country_code`, {
           method: "POST", keepalive: true, body,
