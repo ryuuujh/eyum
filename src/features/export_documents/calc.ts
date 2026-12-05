@@ -156,7 +156,7 @@ export function phone_info(raw: string, country: CountryCode): { ok: boolean; in
 }
 
 export type BuyerKey = "company" | "line1" | "city" | "postal" | "phone" | "email";
-export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "회사명", line1: "주소", city: "도시", postal: "우편번호", phone: "전화번호", email: "이메일" };
+export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "Company", line1: "Address 1", city: "도시", postal: "우편번호", phone: "Tel", email: "E-mail" };
 
 export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, string> {
   const f = ADDRESS_FORMATS[country];
@@ -166,7 +166,7 @@ export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, st
     city: b.city.trim() ? "" : "미입력",
     postal: !b.postal.trim() ? "미입력" : f.postal.test(b.postal.trim()) ? "" : `형식 오류 (예: ${f.postal_example})`,
     phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
-    email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "이메일 형식 오류",
+    email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "형식 오류 (예: name@company.com)",
   };
 }
 
@@ -214,12 +214,11 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
  * 서류(엑셀·PDF)에 틀린 숫자가 나가는 경우. 하나라도 있으면 저장을 막는다 (PR #11 리뷰 원칙: 확정된 값만 서류에).
  * 그 밖의 누락(바이어 정보, PL 번호 등)은 cipl_issues로 안내만 하고 막지 않는다 (명세 6장)
  */
-export const SHIPPER_LABEL: Record<string, string> = { name: "회사명", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel (CI)", pl_tel: "Tel (PL)", email: "E-mail" };
+export const SHIPPER_LABEL: Record<string, string> = { name: "Company", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel", email: "E-mail" };
 /** 수출자 정보에서 비어 있거나 예전 자리표시([등록번호] 등)가 남은 칸 */
 export const shipper_placeholders = (doc: CiplDoc) =>
   Object.entries(doc.shipper)
-    // PL Tel은 비우면 CI Tel을 쓰므로 빈 칸은 괜찮다
-    .filter(([k, v]) => /^\s*\[.*\]\s*$/.test(String(v)) || (!String(v).trim() && k !== "pl_tel"))
+    .filter(([, v]) => /^\s*\[.*\]\s*$/.test(String(v)) || !String(v).trim())
     .map(([k]) => SHIPPER_LABEL[k] ?? k);
 
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
@@ -337,7 +336,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
   const acc_desc = (l: AccessoryLine) => l.en || l.a.name_ko;
   return {
     shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
-    pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.pl_tel || co.tel], ["E-mail: ", co.email]],
+    pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
     consignee: [["CONSIGNEE: ", b.company], ["Tax code: ", b.tax_code], ["Address: ", consignee_address(b, country)], ["Attn: ", b.contact], ["Tel: ", tel], ["E-mail: ", b.email]],
     bank: [["Bank Account Info:", ""], ["Bank: ", bk.bank], ["Branch: ", bk.branch], ["Bank Address: ", bk.addr], ["Account Name: ", bk.name], ["Account No: ", bk.no], ["SWIFT CODE: ", bk.swift]],
     currency: doc_currency(doc),

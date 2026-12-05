@@ -48,7 +48,7 @@ export type Buyer = {
   email: string;
 };
 
-export type Shipper = { name: string; reg: string; addr: string; attn: string; tel: string; pl_tel: string; email: string };
+export type Shipper = { name: string; reg: string; addr: string; attn: string; tel: string; email: string };
 export type Bank = { bank: string; branch: string; addr: string; name: string; no: string; swift: string };
 /** 미리 등록한 계좌. 목록 순서 = 우선순위 (첫 번째가 새 서류 기본값). 부서·거래마다 다른 계좌를 쓸 수 있다 */
 export type BankAccount = Bank & { id: string; label: string };
