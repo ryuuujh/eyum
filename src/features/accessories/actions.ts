@@ -2,7 +2,7 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { accessory_action, accessory_flow, get_accessory } from './data';
+import { AccessoryDbMissing, accessory_action, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
@@ -98,6 +98,23 @@ export async function choose_option_hs(id: string, option_id: string, q: HsQuery
   }
   await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
   refresh(id);
+}
+
+export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }) {
+  try {
+    if (target) await choose_option_hs(target.id, target.option_id, q, pick);
+    else await register_accessory(q, pick);
+    return { ok: true } as const;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const message = error instanceof AccessoryDbMissing ? '부속물품 저장은 로컬 Supabase에 연결한 뒤 사용할 수 있어요.'
+      : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없어요. 다시 찾거나 HS를 보류하고 저장해 주세요.'
+      : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지돼요.'
+      : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.',
+        '필수 질문에 답한 뒤 HS를 확정해 주세요.', '부속물품 옵션을 찾을 수 없어요.'].includes(reason) ? reason
+      : '부속물품을 저장하지 못했어요. 입력은 유지돼요. 연결을 확인한 뒤 다시 저장해 주세요.';
+    return { ok: false, message } as const;
+  }
 }
 
 /** [+ 옵션] 팝업. 처음 나눌 때는 지금 옵션 이름도 받는다. 추가하면 새 옵션의 HS 찾기로 */

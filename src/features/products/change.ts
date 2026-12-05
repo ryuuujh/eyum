@@ -2,6 +2,7 @@
 import type { Answer } from './form';
 
 export type Change = {
+  extra_nutrient?: import('./extra_nutrition').ExtraNutrient;
   material_source?: string;
   material_group?: number;
   material_nutrition_bases?: ('g' | 'mL')[];

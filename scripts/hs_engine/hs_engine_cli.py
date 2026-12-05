@@ -140,8 +140,9 @@ KIND_QUESTIONS = {
         ("롤·시트로 된 에어캡(뽁뽁이)", {"material": "폴리에틸렌"}),
         ("공기를 넣은 주머니형 에어 쿠션", {"material": "폴리에틸렌", "name": "주머니형"}),
     ]),
-    "keyring": ("어떤 키링인가요? (관세청은 금속 고리가 달리면 대부분 철강 제품으로 봐요)", [
-        ("금속 고리 + 아크릴·캐릭터 장식", {"material": "철강"}),
+    "keyring": ("키링의 주된 부분과 재질을 확인해 주세요.", [
+        ("열쇠를 거는 철강 고리가 주된 부분", {"material": "철강"}),
+        ("아크릴 캐릭터가 주된 부분", {"material": "아크릴"}),
         ("아연합금 장식", {"material": "아연합금"}),
         ("플라스틱 네임택", {"name": "네임택", "material": "플라스틱"}),
         ("파우치·동전지갑형", {"name": "파우치", "material": "폴리에스테르"}),
@@ -313,7 +314,8 @@ def main():
     sys.path.insert(0, HERE)
     import hs_engine
     # 화면의 넓은 묶음 '금속'은 엔진이 모르는 말이라 대표 금속으로 바꾼다 (텀블러·물병은 스테인리스)
-    if inp.get("material") == "금속":
+    keyring_name = any(word in inp["name"] for word in ("키링", "열쇠고리"))
+    if inp.get("material") == "금속" and not keyring_name:
         drink = any(w in inp["name"] for w in ("텀블러", "물병", "보틀", "보온", "컵", "머그"))
         inp["material"] = "스테인리스" if drink else "철강"
     # 품목마다 결정 질문 하나 (12/1 채채): 화면에서 고른 답(answers)을 차례로 엔진 입력에 더한다
@@ -333,11 +335,25 @@ def main():
         inp = apply_answer(inp, noun, kind, a)
     d = hs_engine.decide(inp) if (steps or inp.get("use")) else d0
     kq = question_for(noun, kind)
+    keyring_answered = kind == "keyring" and kq and any(
+        answer in {label for label, _ in kq[1]} for answer in answers
+    )
+    original_name = str(req.get("name") or "")
+    keyring_mixed = kind == "keyring" and any(word in original_name for word in ("고리", "금속", "철강", "철제", "스테인리스")) and any(
+        word in original_name for word in ("아크릴", "캐릭터", "피규어")
+    )
+    keyring_check = kind == "keyring" and not keyring_answered and (
+        keyring_mixed or inp.get("material") == "금속"
+    )
+    if keyring_check:
+        d = dict(d, held=True, primary=None, question="키링의 주된 부분과 재질")
     uk = use_question_key(noun, kind, inp)
     uq = USE_QUESTIONS.get(uk) if uk else None
     chosen = next((o for a in steps for l, o in (uq[1] if uq else []) if l == a), None)
     use_answered = chosen is not None
-    if uq and not use_answered:
+    if keyring_check and kq:
+        ask = {"text": kq[0], "options": [label for label, _ in kq[1]], "free": False, "required": True}
+    elif uq and not use_answered:
         ask = {"text": uq[0], "options": [l for l, _ in uq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held") and "언어" in (d.get("question") or ""):
         ask = {"text": "인쇄 언어가 무엇인가요?", "options": [l for l, _ in LANG], "free": False, "required": True}
@@ -400,7 +416,8 @@ def main():
     return {"candidates": out, "primary": d.get("primary"), "held": bool(d.get("held")),
             "question": d.get("question"), "version_id": version,
             "material_choices": MATERIAL_CHOICES.get(d.get("kind")), "item_cases": item_cases,
-            "why": shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
+            "why": ["고리와 장식의 재질이 다를 수 있어, 어떤 부분이 물품의 주된 기능을 하는지 먼저 확인해요."] if keyring_check
+                else shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
             "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker,
             # 답을 반영한 뒤의 재질 (화면이 혜윰 확정 목록 줄의 재질과 비교할 때 씀)
             "material_used": inp.get("material") or None,

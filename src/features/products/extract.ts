@@ -9,6 +9,11 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
+import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
+import { normalize_hs6 } from './hs_format';
+import { docx_text } from '@/features/certificates/coa_extract_server';
+import { read_zip } from '@/features/certificates/coa_zip';
+import { IMAGE_GUIDANCE } from './components/upload_limits';
 import type { ProductDetail } from './data';
 import type { Change } from './change';
 import { build_detail_view } from './view';
@@ -45,8 +50,12 @@ const Result = z.object({
     name: z.string().describe('구성품 이름 (예: 쌀떡 A)'),
     fields: z.array(z.object({ key: z.enum(NEW_COMP_KEYS), value: z.string(), evidence: z.string() })),
   })),
+  extra_nutrients: z.array(z.object({
+    component: z.string(), name: z.string(), value: z.number(), unit: z.enum(['g', 'mg', 'µg']),
+    evidence: z.string().describe('성분명, 수치, 단위가 함께 적힌 원문 한 줄'),
+  })),
 });
-export type ExtractResult = z.infer<typeof Result>;
+export type ExtractResult = Omit<z.infer<typeof Result>, 'extra_nutrients'> & Partial<Pick<z.infer<typeof Result>, 'extra_nutrients'>>;
 
 const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 등에서 받은 메일 · 사양서 글에서 제품 정보 칸에 들어갈 값을 찾아 준다.
 규칙:
@@ -57,6 +66,7 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
 - 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).
 - 영양성분 숫자는 자료에 100g(또는 100mL)당으로 적힌 값만 적는다. 1회 제공량 기준 값만 있으면 적지 않는다.
+- 칼슘, 비타민 등 기존 칸에 없는 영양소는 extra_nutrients로 보낸다. 구성품을 문서에서 확인하고, 성분명은 원문 그대로 적으며 성분명·수치·단위가 함께 적힌 원문을 근거로 보낸다. IU나 퍼센트는 제외한다. µg, μg, mcg는 µg로 적는다.
 - 칸 목록에 없는 구성품(자료에 처음 나온 구성품)은 new_components에 이름과 함께 적는다. 칸 목록에 이미 있는 구성품이면 fields에 적는다.
 - 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.`;
 
@@ -93,6 +103,29 @@ function table_lines(head: string[], rows: Record<string, unknown>[]): string[] 
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
 export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[] }> {
+  if (/\.docx$/i.test(name)) {
+    const entries = read_zip(new Uint8Array(buf), 8_000_000);
+    const dropped: string[] = [];
+    const text = entries && await docx_text(entries, ([head, ...rows]) => {
+      if (!head) return [];
+      const named = head.some((cell) => is_product_name_column(cell) || is_sample_name_column(cell));
+      const column_table = named && (head.length > 2 || head.some((cell) =>
+        /^(?:HS(?:K)?(?:\s*(?:코드|code))?|입수|CTN\s*(?:순중량|총중량|크기)|열량|나트륨|제품코드)$/i.test(cell))
+        || head.filter((cell) => is_product_name_column(cell) || is_sample_name_column(cell)).length > 1);
+      const columns = head.map((column, i) => column || `열${i + 1}`);
+      const unique_columns = new Set(columns).size === columns.length;
+      const valid = column_table && unique_columns ? rows.filter((row) => row.length === columns.length) : [];
+      const records = column_table ? valid.map((row) => Object.fromEntries(columns.map((column, i) => [column, row[i]])))
+        : [head, ...rows].map((row) => row.length === 2 ? { [row[0]]: row[1] } : {});
+      const clean = sanitize_table(records);
+      dropped.push(...clean.droppedColumns);
+      if (column_table) return [...table_lines(columns, clean.rows), ...(valid.length < rows.length ? [orphan_row_marker] : [])];
+      return [head, ...rows].flatMap((row, i) => row.length === 2 ? table_lines([], [clean.rows[i]]) : [row.filter(Boolean).join(' | ')]);
+    });
+    if (text == null) throw new MaterialReadError('Word 파일을 열 수 없어요. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
+    if (!text.trim()) throw new MaterialReadError(`Word 본문에서 읽을 수 있는 글자를 찾지 못했어요. ${IMAGE_GUIDANCE}`);
+    return { text: text.trim(), dropped };
+  }
   if (/\.xlsx$/i.test(name)) {
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
     const parts: string[] = []; const dropped: string[] = [];
@@ -117,6 +150,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
     return { text, dropped: [] };
   }
   const raw = new TextDecoder('utf-8').decode(buf);
+  if (/\.html?$/i.test(name)) return html_material(raw);
   if (/\.csv$/i.test(name)) {
     // 첫 행=열 제목, 나머지 행=제품·구성품 한 줄. 엑셀 표와 같게 막힌 열을 먼저 빼고 "열 제목: 값 | …" 줄로 바꾼다 (12/2)
     const grid = parse_csv(raw.replace(/^\uFEFF/, ''));
@@ -144,7 +178,58 @@ function parse_csv(src: string): string[][] {
 }
 
 /** 메일 파일(.eml): 보낸 사람 · 제목 · 날짜와 본문만 남긴다. =?UTF-8?B?…?= 처럼 인코딩된 머리글은 풀어 준다 (12/1) */
-const html_to_text = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n\s*\n+/g, '\n').trim();
+const strip_html_metadata = (html: string) => html
+  .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+  .replace(/<(head|style|script|template|iframe|noscript|svg)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+
+const html_entities: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", times: '×', ndash: '–' };
+const html_to_text = (html: string) => strip_html_metadata(html)
+  .replace(/<br\b[^>]*>|<\/(?:p|div|tr|li|h[1-6]|section|article)\s*>/gi, '\n')
+  .replace(/<[^>]+>/g, '')
+  .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (entity, key: string) => {
+    if (!key.startsWith('#')) return html_entities[key.toLowerCase()] ?? entity;
+    const hex = key[1].toLowerCase() === 'x';
+    const point = Number.parseInt(key.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return point > 0 && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff) ? String.fromCodePoint(point) : entity;
+  })
+  .replace(/\n\s*\n+/g, '\n').trim();
+
+function html_material(raw: string): { text: string; dropped: string[] } {
+  const dropped: string[] = [];
+  const table_texts: string[] = [];
+  // 표를 문단과 따로 변환해 행과 열의 소속을 유지한다.
+  const markup = strip_html_metadata(raw.replaceAll('\u0000', '')).replace(/<table\b[^>]*>[\s\S]*?<\/table\s*>/gi, (table) => {
+    const grid = Array.from(table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi), ([, row]) =>
+      Array.from(row.matchAll(/<(th|td)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi), ([, tag, attributes, cell]) => ({
+        tag: tag.toLowerCase(), attributes, value: html_to_text(cell).replace(/\s+/g, ' '),
+      }))).filter((row) => row.length);
+    const first = grid[0] ?? [];
+    const named = first.some(({ value }) => is_product_name_column(value) || is_sample_name_column(value));
+    const key_value = grid.every((row) => row.length === 2 && row[0].tag === 'th' && row[1].tag === 'td');
+    let lines: string[];
+    if (!key_value && (named || first.length > 2 || first.every(({ tag }) => tag === 'th'))) {
+      const head = first.map(({ value }, i) => value || `열${i + 1}`);
+      const merged_header = first.some(({ attributes }) => /\b(?:rowspan|colspan)\s*=/i.test(attributes));
+      const rows = grid.slice(1).map((row) => {
+        const ambiguous = merged_header || new Set(head).size !== head.length || row.length !== head.length
+          || row.some(({ attributes }) => /\b(?:rowspan|colspan)\s*=/i.test(attributes));
+        return ambiguous ? null : Object.fromEntries(head.map((key, i) => [key, row[i].value]));
+      });
+      const safe_table = sanitize_table(rows.filter((row) => row !== null));
+      dropped.push(...safe_table.droppedColumns);
+      lines = table_lines(head, safe_table.rows);
+      if (rows.includes(null)) lines.push(orphan_row_marker);
+    } else {
+      const rows = grid.filter((row) => row.length === 2 && row.every(({ attributes }) => !/\b(?:rowspan|colspan)\s*=/i.test(attributes)))
+        .map(([label, value]) => ({ [label.value]: value.value }));
+      const safe_table = sanitize_table(rows);
+      dropped.push(...safe_table.droppedColumns);
+      lines = table_lines([], safe_table.rows);
+    }
+    return `<p>\u0000${table_texts.push(lines.join('\n')) - 1}\u0000</p>`;
+  });
+  return { text: html_to_text(markup).replace(/\u0000(\d+)\u0000/g, (_, index: string) => table_texts[Number(index)] ?? ''), dropped };
+}
 
 /** 본문을 전송 인코딩(base64 · quoted-printable)대로 풀고, 여러 부분이면 글(text/plain) 부분만 쓴다. 글 부분이 없으면 그 이유를 글로 남긴다 */
 function eml_body(head: string, body: string): string {
@@ -196,8 +281,10 @@ function eml_to_text(raw: string): string {
 }
 
 /** 스캔본(사진으로 된 PDF)은 글자를 뽑을 수 없어 주소를 지울 수 없음 → 받지 않음 */
-export class ScannedPdfError extends Error {
-  constructor() { super('이 PDF는 사진(스캔본)이라 글자를 읽을 수 없음. 주소를 지울 수 없어 AI로 보내지 않음. 필요한 부분을 글로 복사해 붙여 넣기'); }
+export class MaterialReadError extends Error {}
+
+export class ScannedPdfError extends MaterialReadError {
+  constructor() { super('이 PDF는 스캔본이라 글자를 읽거나 민감정보를 가릴 수 없어요. 필요한 내용을 붙여 넣거나 글자를 선택할 수 있는 PDF를 올려 주세요.'); }
 }
 
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
@@ -269,6 +356,26 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
   if (material !== undefined) {
     const bases = [...nutrition_basis_units(material)];
     if (bases.length === 1) {
+      const extra_entries = /(?:\bper\s+serving\b|1\s*회\s*제공량\s*당|\d+(?:\.\d+)?\s*(?:g|mL)\s*당)/i.test(material
+        .replace(/\b100\s*(?:g|mL)\s*당/gi, '')) ? [] : r.extra_nutrients ?? [];
+      for (const entry of extra_entries.slice(0, 50)) {
+        const scope = entry.component.trim();
+        const ids = [...new Set(catalog.filter((item) => item.key.startsWith('component:') && norm(item.scope) === norm(scope)).map((item) => item.key.split(':')[1]))];
+        const created = r.new_components.some(({ name }) => norm(name) === norm(scope));
+        const id = ids.length === 1 ? ids[0] : ids.length === 0 && created && !scope.includes(':') ? `${NEW_COMP_PREFIX}${scope}` : null;
+        const row: ExtraNutrient = { name: entry.name.trim(), value: entry.value, unit: entry.unit, basis: `100${bases[0]}`, source: filename || '올린 영양성분 자료' };
+        const evidence = entry.evidence.trim();
+        const amount_evidence = evidence.replace(/\b100\s*(?:g|mL)\s*당|\bper\s*100\s*(?:g|mL)\b/gi, '');
+        const numbers = [...amount_evidence.matchAll(/(?<![\d.,+-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(mg|[µμ]g|mcg|g)\b/gi)];
+        if (!id || !extra_nutrient_valid(row) || !evidence || !material.includes(evidence) || /[<>≤≥]|미만|이하|초과|이상|less than|below|over/i.test(evidence)
+          || !evidence.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').includes(row.name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+          || numbers.length !== 1 || Number(numbers[0][1].replaceAll(',', '')) !== row.value
+          || numbers[0][2].toLowerCase().replace(/^(?:μg|mcg)$/, 'µg') !== row.unit) continue;
+        const key = `component:${id}:additional_nutrition.${nutrient_name_key(row.name)}`;
+        if (out.some((item) => item.key === key)) continue;
+        out.push({ key, scope, label: `${row.name} (추가 영양성분)`, current: null, value: `${row.value} ${row.unit} (${row.basis}당)`,
+          evidence: evidence.slice(0, 140), answer: '', extra_nutrient: row });
+      }
       for (const change of out.filter((item) => /^component:[^:]+:nutrition\./.test(item.key))) {
         const key = change.key.replace(/:nutrition\..+$/, ':nutrition_source');
         if (out.some((item) => item.key === key)) continue;
@@ -293,7 +400,7 @@ export function safe_for_ai(v: string | null): string | null {
 
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
-  const orphan_warning = '엑셀에서 제품명이 비어 있는 행은 제품 확인 불가로 제외.';
+  const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했어요.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
   const csv = /\.csv$/i.test(filename);
   const product_rows = split_by_product(raw, csv);
@@ -400,6 +507,17 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
     r = demo_read(s.text, catalog, d.product.name_ko);
+    const sample = s.text.match(/^(?:시료명|검체명|sample[ _-]*name)\s*[:：]\s*([^\r\n|]+)/im)?.[1]?.trim();
+    const known_component = sample_id ? d.components.find(({ component }) => component.id === sample_id)
+      : sample ? d.components.find(({ component }) => same_product_name(component.name, sample)) : undefined;
+    const component = known_component?.component.name;
+    if (component) r.extra_nutrients = s.text.split(/[\r\n|]/).flatMap((line) => {
+      const evidence = line.trim();
+      const match = /^(칼슘|철분?|칼륨|마그네슘|아연|비타민\s*[A-Z]\d*|calcium|iron|potassium|magnesium|zinc|vitamin\s+[A-Z]\d*)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(mg|[µμ]g|mcg|g)$/i.exec(evidence);
+      if (!match) return [];
+      const unit = match[3].toLowerCase().replace(/^(?:μg|mcg)$/, 'µg') as ExtraNutrient['unit'];
+      return [{ component, name: match[1], value: Number(match[2]), unit, evidence }];
+    });
     warnings.push('AI 키 없음: 시연용 코드 읽기. "항목 이름 + 값" 형식만 읽어 실제 AI보다 누락 가능.');
   } else try { r = await call_model(s.text, catalog.map((c) => ({ ...c, scope: safe_for_ai(c.scope) ?? '', current: safe_for_ai(c.current) })), safe_for_ai(d.product.name_ko) ?? ''); }
   catch (e) {
@@ -432,7 +550,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
     if (!related) return reject(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`);
   }
-  if (others.length) warnings.push(`자료에 다른 제품(${others.join(', ')})도 나옴. 이 제품 값인지 확인 필요.`);
+  if (others.length) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없어요. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
   const group_by_name = new Map<string, typeof d.components>();
@@ -457,25 +575,28 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     if (!changes.length) return reject(warning);
     warnings.push(warning);
   }
-  if (sample_id) changes = changes.filter((change) => change.key.startsWith(`component:${sample_id}:nutrition`));
+  if (sample_id) changes = changes.filter((change) => change.key.startsWith(`component:${sample_id}:nutrition`) || change.key.startsWith(`component:${sample_id}:additional_nutrition.`));
   else if (!/\.csv$/i.test(filename)) {
-    const labels: Record<string, string> = { hs6: 'HS(?:[ _-]*code|[ \\t]*코드)?', ctn_net_kg: 'CTN[ \\t]*순중량', ctn_gross_kg: 'CTN[ \\t]*총중량', ctn_size: 'CTN[ \\t]*크기' };
+    const labels: Record<string, string> = { hs6: 'HS(?:[ _-]*code|[ \\t]*코드)?', ctn_net_kg: 'CTN[ \\t]*순중량', ctn_gross_kg: 'CTN[ \\t]*총중량', ctn_size: 'CTN[ \\t]*크기', pallet_ctn_count: '팔레트[ \\t]*적재' };
     for (const [key, label] of Object.entries(labels)) {
       const field = catalog.find((item) => item.key === `product:${d.product.id}:${key}`);
       const lines = [...s.text.matchAll(new RegExp(`(?:^|\\|)[ \\t]*(?:[-•][ \\t]*)?${label}[ \\t]*[:：][ \\t]*([^\\r\\n|]+)`, 'gim'))];
       if (!field || lines.length !== 1) continue;
       const raw_value = lines[0][1].split(/,\s*(?=CTN\s*순중량|CTN\s*총중량|CTN\s*크기|입수|1개당|팔레트)/i)[0].trim();
-      const value = key === 'hs6' && /^\d{4}\.\d{2}$/.test(raw_value) ? raw_value.replace('.', '') : raw_value;
+      if (!raw_value) continue;
+      const value = key === 'hs6' ? normalize_hs6(raw_value) ?? raw_value : raw_value;
       const change: Change = { ...field, value, answer: '', evidence: lines[0][0].trim().slice(0, 80) };
-      if (import_value_issue(change)) changes = [...changes.filter((item) => item.key !== field.key), change];
+      if (key === 'pallet_ctn_count' || key === 'hs6' || import_value_issue(change)) {
+        changes = [...changes.filter((item) => item.key !== field.key), change];
+      }
     }
   }
   if (/\.csv$/i.test(filename)) {
     const [row] = split_by_product(s.text, true);
-    const hs = [...(row?.text ?? '').matchAll(/(?:^|\|)[ \t]*HS(?:[ _-]*code|\s*코드)?[ \t]*[:：][ \t]*(\d{4}\.?\d{1,2})[ \t]*(?=\||$)/gi)];
+    const hs = [...(row?.text ?? '').matchAll(/(?:^|\|)[ \t]*HS(?:[ _-]*code|\s*코드)?[ \t]*[:：][ \t]*(\d{4}\.?\d{1,2}(?:[ \t]*\(확인[ \t]*필요\))?)[ \t]*(?=\||$)/gi)];
     changes = changes.filter((change) => !change.key.endsWith(':hs6'));
     const field = catalog.find((item) => item.key.endsWith(':hs6'));
-    const value = hs.length === 1 ? hs[0][1].replace('.', '') : null;
+    const value = hs.length === 1 ? normalize_hs6(hs[0][1]) ?? hs[0][1] : null;
     const verified_row = row && (!known || [row.product, ...(row.aliases ?? [])].some((candidate) =>
       [current, d.product.name_en].some((name) => name && same_product_name(candidate.toLowerCase(), name.toLowerCase()))));
     if (field && value && verified_row && value !== field.current) {

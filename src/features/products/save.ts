@@ -1,12 +1,13 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, set_export_selected, type ProductDetail } from './data';
-import { persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
+import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
+import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
-import { ScannedPdfError, extract_from_text, file_to_text } from './extract';
+import { MaterialReadError, extract_from_text, file_to_text } from './extract';
+import { MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
 import { build_detail_view, type TodoItem } from './view';
@@ -97,7 +98,11 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     updated_at: prior_statuses.get(field_key(row))?.updated_at || null,
   }));
   try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); } catch (e) {
-    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
+    const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없어요. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지돼요.'] };
+    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없어요. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지돼요.'] };
+    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없어요. 제품 목록과 입력값을 확인해 주세요.'] };
     throw e;
   }
   revalidatePath('/products');
@@ -124,13 +129,15 @@ export async function prepare_material(data: FormData) {
   let dropped: string[] = [];
   const file = data.get('file');
   const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[] };
-  if (file instanceof File && file.size > 0) {
-    if (!/\.(txt|csv|eml|md|xlsx|pdf)$/i.test(file.name)) return { ...empty, warnings: ['글 · 엑셀 · PDF 파일만 읽기 가능. 사진 · 스캔본은 내용을 글로 붙여 넣기'] };
+  if (new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES) return { ...empty, warnings: [TOO_BIG] };
+  if (file instanceof File) {
+    const issue = material_file_issue(file);
+    if (issue) return { ...empty, warnings: [issue] };
     try {
       const r = await file_to_text(file.name, await file.arrayBuffer());
       text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped;
     } catch (e) {
-      return { ...empty, warnings: [e instanceof ScannedPdfError ? e.message : '파일 열기 실패. 다른 파일로 시도'] };
+      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '파일 열기 실패. 다른 파일로 시도'] };
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
@@ -177,6 +184,12 @@ export async function toggle_export_selected(code: string, selected: boolean, to
   await set_export_selected(code, selected, await product_editor_db(token));
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
+}
+
+export async function toggle_products_export_selected(codes: string[], selected: boolean, token?: string) {
+  const ids = [...new Set(codes)].filter((code) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code));
+  await set_products_export_selected(ids, selected, await product_editor_db(token));
+  revalidatePath('/products');
 }
 
 /** 상세 할 일 [확정]: 값은 그대로 두고 그 칸만 '확인됨'으로 (key = entity:id:field) */

@@ -2,6 +2,8 @@
 // ① 자료에 다른 제품이 나온 파일 → 그 파일의 값을 모두 체크하지 않음 ② 구성품 단위(g ↔ mL)가 이번에 바뀌면 그 구성품의 영양값은 기준을 확인할 수 없어 체크하지 않음
 // ③ 같은 칸이 앞 파일에도 있으면 뒤 파일 값은 체크하지 않음
 import type { Change } from './change';
+import { normalize_hs6 } from './hs_format';
+import { pallet_carton_count } from './packaging_values';
 
 const unit_of = (s?: string | null) => s?.match(/(g|mL)\b/)?.[1] ?? null;
 export const UNIT_HOLD = '구성품 단위가 변경되어 영양 기준(100g당 · 100mL당) 확인 불가';
@@ -44,10 +46,12 @@ const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 export function comparable_change_value(c: Change): string {
   const raw = compact(c.value ?? c.answer);
   const field = c.key.split(':').at(-1);
+  if (field === 'hs6') return normalize_hs6(c.value ?? '') ?? raw;
+  if (field === 'pallet_ctn_count') return String(pallet_carton_count(c.value ?? '') ?? raw);
   if (field === 'ctn_size' && /^\d+(?:\.\d+)?(?:[×xX*]\d+(?:\.\d+)?){2}(?:cm)?$/i.test(raw)) {
     return raw.replace(/cm$/i, '').split(/[×xX*]/).map(Number).join('×');
   }
-  const suffix = field === 'units_per_ctn' ? '(?:개(?:/CTN)?)?' : field === 'pallet_ctn_count' ? '(?:CTN|상자)?'
+  const suffix = field === 'units_per_ctn' ? '(?:개(?:/CTN)?)?'
     : field === 'ctn_net_kg' || field === 'ctn_gross_kg' ? '(?:kg)?' : field === 'unit_gross_g' ? 'g?' : null;
   const value = suffix && raw.match(new RegExp(`^(\\d+(?:\\.\\d+)?)${suffix}$`, 'i'))?.[1];
   return value ? String(Number(value)) : raw;

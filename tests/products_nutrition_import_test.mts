@@ -13,6 +13,10 @@ import type { TodoItem } from '@/features/products/view';
 import { form_issues, next_statuses, to_form, to_rows } from '@/features/products/form';
 import { keep_changed_components } from '@/features/products/component_edit_payload';
 import { merge_product_edits } from '@/features/products/merge_product_edits';
+import { IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from '@/features/products/components/upload_limits';
+import { write_zip } from '@/features/certificates/coa_zip';
+import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
+import { split_by_product } from '@/features/products/product_split';
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
@@ -52,6 +56,96 @@ function fixture(name_en: string): ProductDetail {
     })),
   };
 }
+
+test('추가 영양성분은 원문이 일치할 때 미리보기, 적용, 저장 데이터에 수치·단위·기준·출처가 남는다', () => {
+  const detail = fixture('');
+  const form = to_form(detail);
+  const catalog: Catalog = [{ key: `component:${form.comps[0].id}:amount`, id: 'f1', scope: form.comps[0].name, label: '양', current: '100 g' }];
+  const material = '100g당\n칼슘 120 mg\n비타민 C 35 mg';
+  const response = { fields: [], mentioned_products: [], new_components: [], extra_nutrients: [
+    { component: form.comps[0].name, name: '칼슘', value: 120, unit: 'mg' as const, evidence: '칼슘 120 mg' },
+    { component: form.comps[0].name, name: '비타민 C', value: 350, unit: 'mg' as const, evidence: '비타민 C 35 mg' },
+  ] };
+  const result = to_changes(response, catalog, {}, material, '성적서.txt');
+  assert.equal(result.length, 1);
+  const plan = validate_import_selection(form, [result]);
+  assert.equal(plan.accepted[0].length, 1);
+  apply_all(form, plan.accepted[0]);
+  const stored = to_rows(form, detail).components[0].extra_nutrition;
+  assert.deepEqual(stored, [{ name: '칼슘', value: 120, unit: 'mg', basis: '100g', source: '성적서.txt' }]);
+  assert.deepEqual(to_changes(response, catalog, {}, `${material}\n100mL당`, '성적서.txt'), []);
+});
+
+test('추가 성분 합산은 단위를 환산하고 미측정 구성품 또는 실중량이 없으면 보류한다', () => {
+  const items = fixture('').components.slice(0, 2);
+  const calcium: ExtraNutrient = { name: '칼슘', value: 120, unit: 'mg', basis: '100g', source: '성적서' };
+  items[0] = { ...items[0], amount: 50, component: { ...items[0].component, extra_nutrition: [calcium] } };
+  items[1] = { ...items[1], amount: 25, unit: 'mL', component: { ...items[1].component, extra_nutrition: [{ ...calcium, name: 'Calcium', value: 0.2, unit: 'g' }] } };
+  assert.equal(extra_nutrition_totals(items, 1, null)[0].total, null);
+  items[1].component.unit_weight_g = 20;
+  assert.deepEqual(extra_nutrition_totals(items, 1, 70)[0], { name: '칼슘', unit: 'mg', total: 100, per_serving: 100, per_100g: 142.8571429 });
+  items[1].component.extra_nutrition = [];
+  assert.equal(extra_nutrition_totals(items, 1, 70)[0].total, null);
+});
+
+test('다중 제품 자료에서 선택한 영문 제품의 구간만 읽는다', async () => {
+  const text = 'Net weight: 999 g\nProduct name: CUP TOTTEOK\nNet weight: 110 g\nProduct name: Kool TobiS\nNet weight: 240 g';
+  const sections = split_by_product(text, false, false);
+  assert.deepEqual(sections.map(({ product }) => product), ['CUP TOTTEOK', 'Kool TobiS']);
+  assert.doesNotMatch(sections[1].text, /CUP TOTTEOK|110|999/);
+  assert.match(sections[1].text, /Net weight: 240 g/);
+  const detail = fixture('');
+  detail.product.name_ko = '새 제품';
+  const result = await extract_from_text(sections[1].text, detail, [], {}, 'labels.docx');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':name_en'))?.value, 'Kool TobiS');
+});
+
+test('HTML 표의 행 소속과 빈 제품명을 구분하고 스크립트와 배합비 열은 읽지 않는다', async () => {
+  const raw = `<html><head><title>다른 제품</title></head><body>
+    <script>HS 코드: 999999</script>
+    <table><tr><th>제품명</th><th>HS 코드</th><th>CTN 순중량</th><th>배합비</th></tr>
+    <tr><td>가상 떡볶이</td><td></td><td>3.0&nbsp;kg</td><td>75%</td></tr>
+    <tr><td></td><td>190230</td><td></td><td></td></tr>
+    <tr><td>다른 떡볶이</td><td>190190</td><td>3.5 kg</td><td></td></tr></table></body></html>`;
+  const { text, dropped } = await file_to_text('포장.HTML', new TextEncoder().encode(raw).buffer);
+  assert.ok(dropped.includes('배합비'));
+  assert.doesNotMatch(text, /75%|999999|<table>/);
+  const result = await extract_from_text(text, fixture(''), [], {}, '포장.HTML');
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':ctn_net_kg'))?.value, '3.0 kg');
+  assert.ok(!result.changes.some(({ key }) => key.endsWith(':hs6')));
+  assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
+});
+
+test('파일당 4MB·HTML 허용과 이미지 안내를 같은 기준으로 확인한다', () => {
+  assert.equal(material_file_issue({ name: '사양.HTM', size: MAX_UPLOAD_BYTES, type: '' }), undefined);
+  assert.equal(material_file_issue({ name: '사양.html', size: MAX_UPLOAD_BYTES + 1, type: 'text/html' }), TOO_BIG);
+  assert.equal(material_file_issue({ name: '사진.heic', size: 4, type: '' }), IMAGE_GUIDANCE);
+  assert.equal(material_file_issue({ name: '사진.txt', size: 4, type: 'image/png' }), IMAGE_GUIDANCE);
+});
+
+test('HTML 사양서의 항목·값 표를 읽고 가릴 열은 뺀다', async () => {
+  const html = '<table><tr><th>제품명</th><td>가상 떡볶이</td></tr><tr><th>입수</th><td>24개</td></tr><tr><th>배합비</th><td>75%</td></tr></table>';
+  const { text, dropped } = await file_to_text('사양.htm', new TextEncoder().encode(html).buffer);
+  assert.equal(text, '제품명: 가상 떡볶이\n입수: 24개');
+  assert.deepEqual(dropped, ['배합비']);
+});
+
+test('Word 파일을 읽고 제품명이 빈 표의 행을 섞지 않는다', async () => {
+  const name = 'LABEL_HYEYUM ENG 10.14 (1).docx';
+  const rows = [['제품명', 'HS 코드', 'CTN 순중량', '배합비'], ['가상 떡볶이', '', '3.0 kg', '75%'], ['', '190230', '', '']];
+  const paragraph = (value: string) => `<w:p><w:r><w:t>${value}</w:t></w:r></w:p>`;
+  const table = rows.map((row) => `<w:tr>${row.map((value) => `<w:tc>${paragraph(value)}</w:tc>`).join('')}</w:tr>`).join('');
+  const bytes = await write_zip([{ name: 'word/document.xml', text: `<w:document><w:body>${paragraph('포장 사양')}<w:tbl>${table}</w:tbl></w:body></w:document>` }]).arrayBuffer();
+  assert.equal(material_file_issue({ name, size: bytes.byteLength, type: '' }), undefined);
+  const { text, dropped } = await file_to_text(name, bytes);
+  assert.match(text, /포장 사양/);
+  assert.equal(dropped[0], '배합비');
+  assert.doesNotMatch(text, /190230|75%/);
+  const result = await extract_from_text(text, fixture(''), [], {}, name);
+  assert.equal(result.changes.find(({ key }) => key.endsWith(':ctn_net_kg'))?.value, '3.0 kg');
+  assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
+  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없어요/);
+});
 
 test('영문 CSV에서 선택한 행의 HS만 읽고 빈 HS를 다른 맛으로 채우지 않는다', async () => {
   const filename = 'products.csv';
@@ -204,6 +298,36 @@ test('잘못된 TXT 수출 항목은 미리보기에 남고 빈 칸에는 제외
   const statuses = next_statuses(form, detail);
   assert.match(statuses.find(({ field_key }) => field_key === 'ctn_net_kg')?.note ?? '', /자료에 있었으나 제외/);
   assert.equal(statuses.find(({ field_key }) => field_key === 'hs6')?.note, null);
+});
+
+test('점이 있는 HS와 복합 팔레트 문구에서 올바른 값을 읽고 저장한다', async () => {
+  const detail = fixture('');
+  const form = to_form(detail);
+  const original_dimensions = form.exp.pallet_l_cm;
+  const source = '제품명: 가상 떡볶이\nHS 코드: 1902.30 (확인 필요)\n팔레트 적재: 1100×1100 팔레트 5단, 40 CTN';
+  const { changes } = await extract_from_text(source, detail, [], {}, '포장사양.txt');
+  const plan = validate_import_selection(form, [changes]);
+  assert.equal(plan.accepted[0].filter(({ key }) => /:(hs6|pallet_ctn_count)$/.test(key)).length, 2);
+  apply_all(form, plan.accepted[0]);
+  const applied = form;
+  assert.equal(applied.exp.hs6, '190230');
+  assert.equal(applied.exp.pallet_ctn_count, '40');
+  assert.equal(applied.exp.pallet_l_cm, original_dimensions);
+
+  applied.exp.hs6 = '1902.30';
+  applied.exp.hsk10 = '1902.30-9000';
+  assert.equal(form_issues(applied).some(({ field }) => field === 'hs6' || field === 'hsk10'), false);
+  assert.equal(to_rows(applied, detail).exportInfo?.hs6, '190230');
+  for (const [key, value] of [
+    ['hs6', '1902.3000'],
+    ['hs6', '19023'],
+    ['pallet_ctn_count', '20~40 CTN'],
+    ['pallet_ctn_count', '1100×1100 팔레트 5단'],
+  ]) {
+    const change = changes.find((item) => item.key.endsWith(`:${key}`));
+    assert.ok(change);
+    assert.ok(import_value_issue({ ...change, value }));
+  }
 });
 
 test('동명 구성품의 개당 양 오류는 이름과 순서가 아닌 구성품 ID로 연결한다', () => {

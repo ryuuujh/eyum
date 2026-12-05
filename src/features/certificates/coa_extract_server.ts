@@ -146,7 +146,7 @@ function word_paragraph(xml: string) {
   return out.replace(/\s+/g, " ").trim();
 }
 
-async function docx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
+export async function docx_text(entries: NonNullable<ReturnType<typeof read_zip>>, table_to_lines?: (rows: string[][]) => string[]) {
   const xml = await read_zip_text(entries, "word/document.xml");
   if (!xml) return null;
   // 글상자·도형은 새 형식(mc:Choice)과 옛 형식(mc:Fallback)에 같은 글이 두 번 들어 있으므로 옛 형식을 뺀다
@@ -155,9 +155,11 @@ async function docx_text(entries: NonNullable<ReturnType<typeof read_zip>>) {
   for (const block of top_elements(body, ["w:tbl", "w:p"])) {
     if (block.startsWith("<w:tbl")) {
       // 표 안의 표는 그 칸의 글로 함께 읽는다 (바깥 표의 행·칸 구조를 지킨다)
-      for (const row of top_elements(inner_of(block), ["w:tbl", "w:tr"]).filter((item) => item.startsWith("<w:tr"))) {
-        const cells = top_elements(inner_of(row), ["w:tc"]).map((cell) => top_elements(cell, ["w:p"]).map(word_paragraph).filter(Boolean).join(" "));
-        if (cells.some(Boolean)) lines.push(cells.map((cell) => cell || "-").join("\t"));
+      const rows = top_elements(inner_of(block), ["w:tbl", "w:tr"]).filter((item) => item.startsWith("<w:tr"))
+        .map((row) => top_elements(inner_of(row), ["w:tc"]).map((cell) => top_elements(cell, ["w:p"]).map(word_paragraph).filter(Boolean).join(" ")))
+        .filter((cells) => cells.some(Boolean));
+      for (const line of table_to_lines ? table_to_lines(rows) : rows.map((cells) => cells.map((cell) => cell || "-").join("\t"))) {
+        lines.push(line);
       }
       lines.push("");
     } else {
