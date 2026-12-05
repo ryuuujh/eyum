@@ -80,6 +80,7 @@ export const NUTRIENT_KEYS: (keyof Nutrition)[] = [
 ];
 
 export interface Component {
+  extra_nutrition?: import('./extra_nutrition').ExtraNutrient[];
   id: string;
   name: string;
   manufacturer_name: string | null;

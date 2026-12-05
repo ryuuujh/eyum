@@ -2,6 +2,8 @@ import { apply_all } from './apply_changes';
 import type { Change } from './change';
 import { export_issues, type ProductForm } from './form';
 import { comparable_change_value } from './holds';
+import { normalize_hs6 } from './hs_format';
+import { pallet_carton_count } from './packaging_values';
 
 const field_of = (change: Change) => change.key.split(':')[2];
 export type ImportExclusion = { key: string; reason: string };
@@ -17,7 +19,7 @@ const dimension = new RegExp(`^${decimal}\\s*[×xX*]\\s*${decimal}\\s*[×xX*]\\s
 const numeric_units: Record<string, string> = {
   units_per_ctn: '(?:개(?:\\s*/\\s*CTN)?)?',
   unit_gross_g: 'g?', ctn_net_kg: '(?:kg)?', ctn_gross_kg: '(?:kg)?',
-  pallet_ctn_count: '(?:CTN|상자)?', unit_price: '(?:USD|EUR|SGD|KRW)?',
+  unit_price: '(?:USD|EUR|SGD|KRW)?',
 };
 
 export function import_value_issue(change: Change): string | undefined {
@@ -28,7 +30,8 @@ export function import_value_issue(change: Change): string | undefined {
   const field = field_of(change);
   if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값 모두 확인 필요.';
   if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 함.';
-  if (field === 'hs6' && !/^\d{6}$/.test(raw)) return 'HS는 숫자 6자리';
+  if (field === 'hs6' && !normalize_hs6(raw)) return 'HS는 숫자 6자리로 입력해 주세요. 예: 190230 또는 1902.30';
+  if (field === 'pallet_ctn_count' && pallet_carton_count(raw) === null) return '팔레트에 적재하는 상자 수를 확인해 주세요. 예: 40 CTN';
   if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리';
   const currency_prefix = field === 'unit_price' ? '(?:(?:USD|EUR|SGD|KRW)\\s+)?' : '';
   if (Object.hasOwn(numeric_units, field) && !new RegExp(`^${currency_prefix}${decimal}\\s*${numeric_units[field]}$`, 'i').test(raw)) {

@@ -4,8 +4,10 @@ import { useState, useTransition } from 'react';
 import { account_access_token } from '@/features/login_management/account_session';
 import { toggle_export_selected } from '@/features/products/save';
 import { cx } from '@/components/ui';
+import { useRouter } from 'next/navigation';
 
 export function ExportToggle({ code, selected, label = false }: { code: string; selected: boolean; label?: boolean }) {
+  const router = useRouter();
   const [on, set_on] = useState(selected);
   const [pending, start] = useTransition();
   const [failed, set_failed] = useState(false);
@@ -17,7 +19,7 @@ export function ExportToggle({ code, selected, label = false }: { code: string; 
           const v = e.target.checked;
           set_on(v); set_failed(false);
           start(async () => {
-            try { await toggle_export_selected(code, v, await account_access_token()); }
+            try { await toggle_export_selected(code, v, await account_access_token()); router.refresh(); }
             catch { set_on(!v); set_failed(true); }
           });
         }}

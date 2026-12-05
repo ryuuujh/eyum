@@ -6,6 +6,33 @@
   overflow-wrap: anywhere;
 }
 
+.file_list {
+  max-height: 52dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.file_button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25rem 0.5rem;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+.file_name,
+.file_meta {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.file_meta { grid-column: 1 / -1; }
+.file_action { white-space: nowrap; }
+
 .details_header {
   display: flex;
   align-items: center;
@@ -36,13 +63,18 @@
   .preview {
     display: grid;
     grid-template-columns: clamp(240px, 24%, 360px) minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
     gap: 1rem;
   }
 
-  .details {
-    max-height: 62dvh;
+  .preview > .file_list,
+  .preview > .details {
+    box-sizing: border-box;
+    height: min(54dvh, 34rem);
+    max-height: none;
+    overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .details_header {

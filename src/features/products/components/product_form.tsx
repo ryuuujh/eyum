@@ -10,6 +10,7 @@ import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type L
 import { change_component_unit, content_amount_warning, export_issues, form_issues, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
+import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
 import { product_write_access, save_product } from '@/features/products/save';
 import { apply_all } from '@/features/products/apply_changes';
@@ -111,7 +112,7 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
   return (
     <Row label={label} full={full} tag={tag}>
       {area
-        ? <textarea rows={2} className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
+        ? <textarea id={`product-field-${k}`} aria-label={label} className={cx(c)} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
         : <input id={`product-field-${k}`} className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />}
     </Row>
   );
@@ -269,12 +270,14 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         && NUTRIENT_KEYS.every((k) => original.nutrition[k] === c.nutrition[k]);
       const basis = c.unit === 'mL' ? '100mL' : '100g';
       return {
-        component: { id: c.id, name: c.name, nutrition_basis: unchanged ? original.stored_nutrition_basis ?? basis : basis, unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null } as ProductComponent['component'],
+        component: { id: c.id, name: c.name, nutrition_basis: unchanged ? original.stored_nutrition_basis ?? basis : basis, unit_weight_g: c.unit_weight_g ? N(c.unit_weight_g) : null, extra_nutrition: c.extra_nutrition } as ProductComponent['component'],
         nutrition: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, c.nutrition[k] === '' ? null : N(c.nutrition[k])])) as unknown as Nutrition,
         amount: N(c.amount), unit: c.unit, quantity: N(c.quantity) || 1, sort_order: i,
       };
     });
-    return calc_nutrition(items, f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null);
+    const servings = f.p.servings_per_pack ? Number(f.p.servings_per_pack) : null;
+    const nutrition = calc_nutrition(items, servings);
+    return { ...nutrition, extra: extra_nutrition_totals(items, servings, nutrition.totalWeightG) };
   }, [f.comps, f.p.servings_per_pack, initial.comps]);
 
   const exportIssues = export_issues(f.exp);
@@ -428,14 +431,16 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                     <Row label="한 포 실중량 (g)" tag={tag('unit_weight_g', c.unit_weight_g)}><input id={`component-field-${c.id}-unit_weight_g`} className={cx(ct('unit_weight_g', c.unit_weight_g))} inputMode="decimal" value={c.unit_weight_g} onChange={(e) => set_c(i, { unit_weight_g: e.target.value })} /></Row>
                   )}
                   <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
-                    <textarea rows={3} className={cx(`${ct('ingredients', c.ingredients)}`)} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n  - 하위 원료는 앞에 칸 띄우기\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
+                    <textarea className={cx(ct('ingredients', c.ingredients))} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n  - 하위 원료는 앞에 칸 띄우기\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
                   </Row>
                   <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>
-                    <div className={cx("flex gap-2")}>
-                      <select className={cx(`${ct('animal_ingredient', c.animal_ingredient)} ${c.animal_ingredient === '있음' ? 'w-24 flex-none' : ''}`)} value={c.animal_ingredient} onChange={(e) => set_c(i, { animal_ingredient: e.target.value as CompForm['animal_ingredient'] })}>
+                    <div className={cx("space-y-2")}>
+                      <select aria-label="동물성 원료 여부" className={cx(ct('animal_ingredient', c.animal_ingredient))} value={c.animal_ingredient} onChange={(e) => set_c(i, { animal_ingredient: e.target.value as CompForm['animal_ingredient'] })}>
                         <option value="미확인">고르기</option><option>없음</option><option>있음</option>
                       </select>
-                      {c.animal_ingredient === '있음' && <input className={cx(input)} value={c.animal_ingredient_detail} placeholder="예: 우유(유청분말)" onChange={(e) => set_c(i, { animal_ingredient_detail: e.target.value })} />}
+                      {c.animal_ingredient === '있음' && <label className={cx("block text-xs font-medium text-slate-600")}>포함된 동물성 원료
+                        <input className={cx(`${input} mt-1`)} value={c.animal_ingredient_detail} placeholder="예: 닭기름, 우유(유청분말)" onChange={(e) => set_c(i, { animal_ingredient_detail: e.target.value })} />
+                      </label>}
                     </div>
                   </Row>
                   {is_rice_cake(c.food_type_kr) && (
@@ -448,7 +453,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                       </div>
                     </Row>
                   )}
-                  <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}><input className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} /></Row>
+                  <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}>
+                    <input aria-label="교차접촉 알레르기" className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} />
+                    {/^(?:공급사|공급처|제조사)\s*미확인$/.test(c.cross_contact.trim()) && <p className={cx("mt-1 text-xs text-amber-800")}>공급사 답변이 필요한 상태예요. 교차접촉이 없다는 뜻으로 사용하지 마세요.</p>}
+                  </Row>
                 </div>
                 <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>
                   <Row label="구성품 제조원"><input className={cx(input)} value={c.manufacturer_name} onChange={(e) => set_c(i, { manufacturer_name: e.target.value })} /></Row>
@@ -512,6 +520,35 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               </table>
             </div>
             {nutrition_preview.heldReasons.length > 0 && <p className={cx("mt-3 text-xs text-amber-700")}>100g당 값 보류: {nutrition_preview.heldReasons.join(' / ')}</p>}
+            <section className={cx("mt-5 space-y-3")} aria-label="추가 영양성분">
+              <h3 className={cx("font-semibold")}>추가 영양성분</h3>
+              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산해요.</p>
+              {f.comps.map((component, i) => (
+                <fieldset key={component.id} className={cx("space-y-2 rounded-md border border-slate-200 p-3")}>
+                  <legend className={cx("px-1 text-sm font-medium")}>{component.name || `구성품 ${i + 1}`}</legend>
+                  {(component.extra_nutrition ?? []).map((row, index) => {
+                    const update = (patch: Partial<ExtraNutrient>) => set_c(i, {
+                      extra_nutrition: component.extra_nutrition!.map((item, position) => position === index ? { ...item, ...patch } : item),
+                    });
+                    return <div key={index} className={cx("grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr_1fr_2fr_auto]")}>
+                      <input className={cx(input)} aria-label="추가 성분명" placeholder="예: 칼슘" value={row.name} maxLength={60} onChange={(event) => update({ name: event.target.value })} />
+                      <input className={cx(input)} aria-label="추가 성분 수치" placeholder="수치" type="number" min="0" step="any" value={row.value ?? ''} onChange={(event) => update({ value: event.target.value === '' ? null : event.target.valueAsNumber })} />
+                      <select className={cx(input)} aria-label="추가 성분 단위" value={row.unit} onChange={(event) => update({ unit: event.target.value as ExtraNutrient['unit'] })}>
+                        <option>g</option><option>mg</option><option>µg</option>
+                      </select>
+                      <select className={cx(input)} aria-label="추가 성분 자료 기준" value={row.basis} onChange={(event) => update({ basis: event.target.value as ExtraNutrient['basis'] })}>
+                        <option value="100g">100g당</option><option value="100mL">100mL당</option>
+                      </select>
+                      <input className={cx(input)} aria-label="추가 성분 출처" placeholder="성적서명 또는 근거 자료" maxLength={240} value={row.source} onChange={(event) => update({ source: event.target.value })} />
+                      <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => set_c(i, { extra_nutrition: component.extra_nutrition!.filter((_, position) => position !== index) })}>삭제</button>
+                    </div>;
+                  })}
+                  <button type="button" className={cx(ui.btnSmallSecondary)} disabled={(component.extra_nutrition?.length ?? 0) >= 50}
+                    onClick={() => set_c(i, { extra_nutrition: [...(component.extra_nutrition ?? []), { name: '', value: null, unit: 'mg', basis: `100${component.unit}`, source: '' }] })}>성분 추가</button>
+                </fieldset>
+              ))}
+              {nutrition_preview.extra.map((row) => <div key={row.name} className={cx("text-sm")}>{row.name} · 제품 전체 {row.total == null ? '합산 보류' : `${row.total} ${row.unit}`}</div>)}
+            </section>
           </div>
         )}
 
@@ -524,17 +561,14 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   <option value="미확인">고르기</option><option>없음</option><option>있음</option>
                 </select>
               </Row>
-              <PText k="storage_text" label="보관 방법" />
+              <PText k="storage_text" label="보관 방법" area />
               <PText k="cooking_en" label="조리방법" area />
               <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
               <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
-            </div>
-            <Optional names={['주의 문구', '강조 표시', '외박스 라벨 면적', '포장 재질', `기존 라벨 문구 ${f.labels.length}개`]}>
-              <PText k="caution_en" label="주의 문구" area />
-              <PText k="claims" label="강조 표시 · 인증 마크" />
-              <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>
-                <div className={cx("mb-1 text-sm font-medium text-slate-700")}>포장 재질</div>
+                <div className={cx("mb-1 flex items-center gap-2 text-sm font-medium text-slate-700")}>포장 재질
+                  <Tag entity="product" id={f.id} k="packaging" value={tracked.find((field) => field.def.key === 'packaging')?.value ?? ''} />
+                </div>
                 {f.packaging.map((x, i) => (
                   <div key={i} className={cx("mb-2 grid grid-cols-[1fr_1fr_10rem_auto] gap-2")}>
                     <input className={cx(input)} placeholder="부위 (예: 용기)" value={x.part} onChange={(e) => set_pack(i, { part: e.target.value })} />
@@ -547,6 +581,11 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                 ))}
                 <button className={cx("text-sm text-primary")} onClick={() => setF((y) => ({ ...y, packaging: [...y.packaging, { part: '', material: '', separable: '' }] }))}>+ 부위 추가</button>
               </div>
+            </div>
+            <Optional names={['주의 문구', '강조 표시', '외박스 라벨 면적', `기존 라벨 문구 ${f.labels.length}개`]}>
+              <PText k="caution_en" label="주의 문구" area />
+              <PText k="claims" label="강조 표시 · 인증 마크" />
+              <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 text-sm font-medium text-slate-700")}>기존 라벨 문구</div>
                 <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어 · 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역 · 비교에 써요. 제조원 · 수출자 · 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠져요.</p>
@@ -561,7 +600,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                       <select className={cx(input)} value={x.item_key} onChange={(e) => set_l({ item_key: e.target.value as LabelItemKey })}>
                         {Object.entries(LABEL_ITEMS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
-                      <textarea rows={1} className={cx(input)} placeholder="라벨 원문" value={x.text} onChange={(e) => set_l({ text: e.target.value })} />
+                      <textarea className={cx(input)} style={{ height: '6rem', minWidth: 0, resize: 'none' }} placeholder="라벨 원문" value={x.text} onChange={(e) => set_l({ text: e.target.value })} />
                       <input className={cx(input)} placeholder="출처 (예: 테스트용 영문 라벨)" value={x.source} onChange={(e) => set_l({ source: e.target.value })} />
                       <button className={cx("px-2 text-sm text-slate-400 hover:text-rose-600")} onClick={() => setF((y) => ({ ...y, labels: y.labels.filter((_, j) => j !== i) }))}>빼기</button>
                     </div>
@@ -595,10 +634,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <ENum k="ctn_net_kg" label="CTN 순중량" unit="kg" />
               <ENum k="ctn_gross_kg" label="CTN 총중량" unit="kg" />
               <Multi label="CTN 크기 (cm)" k="ctn_size" cols={['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm']} names={['가로', '세로', '높이']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} />
-            </div>
-            <Optional names={['팔레트 크기 · 단수', '팔레트 적재']}>
-              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_layers']} names={['가로', '세로', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
               <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
+            </div>
+            <Optional names={['팔레트 크기 · 단수']}>
+              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_layers']} names={['가로', '세로', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
             </Optional>
           </>
         )}

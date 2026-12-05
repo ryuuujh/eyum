@@ -8,8 +8,10 @@ import { form_tab_of, type FormTab } from '@/features/products/fields';
 import type { Nutrition } from '@/features/products/types';
 import type { DetailView, TodoItem } from '@/features/products/view';
 import type { NutritionResult } from '@/features/products/nutrition';
+import type { ExtraNutrient, extra_nutrition_totals } from '@/features/products/extra_nutrition';
 
-type Comp = { name: string; amount: number; unit: string; quantity: number; no_nutrition?: boolean };
+type Comp = { name: string; amount: number; unit: string; quantity: number; no_nutrition?: boolean; extra_nutrition?: ExtraNutrient[] };
+type ProductNutrition = NutritionResult & { extra: ReturnType<typeof extra_nutrition_totals> };
 const td = ui.td;
 
 export function InfoSection({ title, count, edit, children }: { title: ReactNode; count?: number; edit?: string; children: ReactNode }) {
@@ -53,7 +55,7 @@ function KeyValues({ items, wide = false }: { items: TodoItem[]; wide?: boolean 
   );
 }
 
-export function ProductInfo({ code, view, nutrition, components, labelExtra }: { code: string; view: DetailView; nutrition: NutritionResult; components: Comp[]; labelExtra?: ReactNode }) {
+export function ProductInfo({ code, view, nutrition, components, labelExtra }: { code: string; view: DetailView; nutrition: ProductNutrition; components: Comp[]; labelExtra?: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const [product, ...comp_secs] = view.info;
   const by_tab = (tab: FormTab) => (product?.items ?? []).filter((t) => { const [entity, , key] = t.key.split(':'); return form_tab_of(entity, key) === tab; });
@@ -113,7 +115,7 @@ const NUT_ROWS: [keyof Nutrition, string, string][] = [
 ];
 const fmt = (v: number | null | undefined) => (v == null ? '—' : Math.round(v * 100) / 100);
 
-function NutritionSection({ n, components, edit }: { n: NutritionResult; components: Comp[]; edit: string }) {
+function NutritionSection({ n, components, edit }: { n: ProductNutrition; components: Comp[]; edit: string }) {
   return (
     <InfoSection title="영양성분 · 구성품 합산" edit={edit}>
       {/* 100g당을 못 구하면 열을 숨기고 아래에 이유 한 줄만 */}
@@ -127,7 +129,20 @@ function NutritionSection({ n, components, edit }: { n: NutritionResult; compone
             {n.per100g && <td className={cx(td)}>{fmt(n.per100g[k])}</td>}
           </tr>
         ))}
+        {n.extra.map((row) => (
+          <tr key={row.name} className={cx(ui.tr)}>
+            <td className={cx(`${td} text-slate-600`)}>{row.name} ({row.unit})</td>
+            <td className={cx(td)}>{row.total ?? '합산 보류'}</td>
+            <td className={cx(td)}>{row.per_serving ?? '—'}</td>
+            {n.per100g && <td className={cx(td)}>{row.per_100g ?? '—'}</td>}
+          </tr>
+        ))}
       </Table>
+      {n.extra.length > 0 && <details className={cx("mt-2 text-sm")}>
+        <summary>추가 영양성분의 구성품별 근거</summary>
+        <ul className={cx("mt-1 space-y-1 text-slate-600")}>{components.flatMap((component, index) => (component.extra_nutrition ?? []).map((row) =>
+          <li key={`${index}:${row.name}`}>{component.name} · {row.name} {row.value} {row.unit} / {row.basis}당 · {row.source}</li>))}</ul>
+      </details>}
       {n.heldReasons.length > 0 && <p className={cx("mt-2 text-xs text-amber-700")}>100g당 값 계산 불가: {n.heldReasons.join(' / ')}</p>}
       <p className={cx(ui.hint)}>{components.map((c) => `${c.name} ${c.amount}${c.unit}${c.quantity > 1 ? `×${c.quantity}` : ''}`).join(' + ')}</p>
     </InfoSection>

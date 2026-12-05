@@ -211,7 +211,7 @@ def search(inp, use_c=True, long=False, top=30):
                               kind=="cutlery" and re.search(r"스푼|숟가락",name) and re.search(r"떠먹|식사|시식|음식|아이스크림",use)):
         kind="kitchen"; terms=["식탁용품","주방용품"]
         preferred_prefix="392410"
-    if kind=="keyring":
+    if kind=="keyring" and not inp.get("material"):
         ring_material=re.search(r"(철강|철제|스테인리스|강철|아연|알루미늄)\s*(?:키링|열쇠고리)", name)
         if ring_material and re.search(r"장식|피규어|참\s*부착", name):
             ring_mats=find_materials(ring_material.group(1))

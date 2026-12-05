@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
-import { ask_ai_hs, choose_option_hs, preview_accessory_hs, register_accessory, type Pick } from '../actions';
+import { ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
 import { evidence_links, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
@@ -70,10 +70,10 @@ export function HsFinder({ target }: { target?: Target }) {
       // 질문에 답해서 정해진 재질 · 용도도 옵션에 남긴다 (PR #12 리뷰 4)
       const base = q(by_attr || step === 'ai');
       const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
-      if (target) await choose_option_hs(target.id, target.optionId, qq, pick);
-      else await register_accessory(qq, pick);
+      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId } : undefined);
+      if (!result.ok) { setMessage(result.message); return; }
       router.push('/products#accessories'); router.refresh();
-    } catch { setMessage('저장하지 못했어요. 다시 찾은 뒤 골라 주세요.'); }
+    } catch { setMessage('저장 결과를 확인하지 못했어요. 입력은 유지돼요. 부속물품 목록에서 저장 여부를 확인해 주세요.'); }
   });
 
   const cur: HsHit | undefined = sel >= 0 ? hits[sel] : undefined;
@@ -182,7 +182,7 @@ export function HsFinder({ target }: { target?: Target }) {
                         return (
                           <tr key={g.hsk10} className={cx("border-t border-slate-200 align-top")}>
                             <td className={cx("whitespace-nowrap py-1 pr-2 font-mono")}>{at >= 0
-                              ? <button type="button" className={cx("text-primary hover:underline")} onClick={() => setSel(at)}>{format_hs_code(g.hsk10)}</button>
+                              ? <button type="button" disabled={question?.required} className={cx("text-primary hover:underline")} onClick={() => setSel(at)}>{format_hs_code(g.hsk10)}</button>
                               : format_hs_code(g.hsk10)}</td>
                             <td className={cx("whitespace-nowrap py-1 pr-2 text-slate-500")}>{g.count}건</td>
                             <td className={cx("py-1 text-slate-600")}>{g.examples.map((e) => e.name).join(' · ')}{at < 0 && <span className={cx("ml-1 text-slate-400")}>{g.active === false ? '(지금 코드표에 없는 옛 코드)' : '(후보에 없음)'}</span>}</td>
@@ -200,11 +200,11 @@ export function HsFinder({ target }: { target?: Target }) {
                 return (
                   <li key={`${h.hs6}-${h.hsk10}`}>
                     <label className={cx(`flex cursor-pointer gap-3 rounded-md border px-4 py-3 ${i === sel ? 'border-primary bg-primary_tint' : 'border-slate-200 hover:border-slate-300'}`)}>
-                      <input type="radio" name="hs" checked={i === sel} onChange={() => setSel(i)} className={cx("mt-1")} />
+                      <input type="radio" name="hs" checked={i === sel} disabled={question?.required} onChange={() => setSel(i)} className={cx("mt-1")} />
                       <span className={cx("min-w-0 flex-1")}>
                         <span className={cx("flex flex-wrap items-center gap-2")}>
                           <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><span>{h.label}</span>
-                          <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-emerald-700 ring-1 ring-emerald-300")}>{r.chip}</span>
+                          <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200")}>{question?.required ? '비교 후보' : r.chip}</span>
                         </span>
                         <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed text-slate-600")}>{r.lines.map((l) => <li key={l}>{l}</li>)}</ul>
                       </span>
@@ -214,7 +214,7 @@ export function HsFinder({ target }: { target?: Target }) {
               })}
             </ul>
             {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없어요. 위 질문에 답하면 다시 찾아볼게요.</p>}
-            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>위 질문에 답하거나 후보 하나를 골라 주세요.</p>}
+            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있어요.' : '후보 하나를 골라 주세요.'}</p>}
             <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없어요 →</button>
             {broker && cur?.source !== 'hyeyum_library' && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>

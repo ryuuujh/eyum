@@ -3,6 +3,7 @@
 // 받는 글은 이미 주소 · 연락처를 가린 글이고, 답 모양은 AI 답(ExtractResult)과 같다. 그래서 미리보기 · 저장 · 가린 값 되돌리기는 AI 때와 똑같이 움직인다.
 import type { Catalog, ExtractResult } from './extract';
 import { product_names_in } from './product_split';
+import { pallet_carton_count } from './packaging_values';
 
 type Scope = 'product' | 'component' | 'export';
 type Label = { re: RegExp; key: string; scope: Scope; cont?: true };
@@ -157,7 +158,7 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
     }
     if (h.key === 'pack_size' && /가로/.test(value)) value = value.slice(value.indexOf('가로')).replace(/\)\s*$/, '');
     if (h.key === 'manufacturer_name') value = no_paren(value);
-    if (h.key === 'pallet_ctn_count') { const n = value.match(/(\d+)\s*CTN/i)?.[1]; if (!n) continue; value = n; }
+    if (h.key === 'pallet_ctn_count') { const n = pallet_carton_count(value); if (n === null) continue; value = String(n); }
     if (h.key === 'packaging') value = value.split(/,\s*(?![^()]*\))/).map((p) => p.trim()).join('\n');
     const entry = product_entry(h.key);
     if (entry && !out.fields.some((f) => f.id === entry.id)) out.fields.push({ id: entry.id, value, evidence: h.evidence });

@@ -8,6 +8,9 @@ import * as S from './sample';
 export class SteamedColumnMissing extends Error {
   constructor(names: string[]) { super(`이 DB에 공장 증숙 여부 칸이 없어 저장하지 않음(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed) 적용 후 다시 저장`); }
 }
+export class ExtraNutritionColumnMissing extends Error {
+  constructor() { super('이 DB에는 추가 영양성분을 저장할 칸이 없어요. DB 업데이트(20261205000100_product_extra_nutrition)를 적용한 뒤 다시 저장해 주세요.'); }
+}
 
 export async function persist_confirmed_fields(product_id: string, items: TodoItem[], client: ReturnType<typeof write_db>) {
   const fields = items.map(({ key, row }) => {
@@ -44,6 +47,11 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
   }
   // 증숙 칸(components.steamed)이 아직 없는 옛 DB면 그 칸의 값 · 상태는 저장하지 않는다 (값 없이 '확인됨'만 남지 않게)
   const has_col = await has_steamed_column(client);
+  if (r.components.some((component) => component.extra_nutrition?.length)) {
+    const { error } = await client.from('components').select('extra_nutrition').limit(0);
+    if (error?.code === '42703' || error?.code === 'PGRST204') throw new ExtraNutritionColumnMissing();
+    if (error) throw error;
+  }
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
   const steamed_status = (id: string) => r.statuses.some((x) => x.entity_id === id && x.field_key === 'steamed' && (x.status !== 'missing' || x.wait_reason));
   const lost = has_col ? [] : r.components.filter((c) => (c.steamed && c.steamed !== '미확인') || steamed_status(c.id)).map((c) => c.name);

@@ -4,6 +4,8 @@ import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
+import { extra_nutrient_valid, nutrient_name_key } from './extra_nutrition';
+import { normalize_hs6 } from './hs_format';
 
 /** 묶은 칸(포장 크기 등)의 보여 줄 값: 하나라도 있으면 "150 × 90 × 60" (빈 칸은 ?) */
 export function composite_text(src: Record<string, unknown> | null | undefined, key: string): string {
@@ -39,6 +41,7 @@ export const PRODUCT_NUMBER_LABELS: Record<string, string> = {
 export const EXPORT_NUM = new Set(EXPORT_TEXT_KEYS.filter((k) => !['hs6', 'hsk10', 'currency'].includes(k)));
 
 export type CompForm = {
+  extra_nutrition?: Component['extra_nutrition'];
   id: string; isNew: boolean;
   name: string; amount: string; unit: 'g' | 'mL'; quantity: string;
   manufacturer_name: string; manufacturer_public: '' | 'yes' | 'no';
@@ -207,7 +210,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
     comps: (d?.components ?? []).map((pc) => {
       const c = pc.component;
       return {
-        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity),
+        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity), extra_nutrition: c.extra_nutrition ?? [],
         manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
         report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
@@ -270,11 +273,12 @@ export function export_issues(exp: ProductForm['exp']): Record<string, string> {
     }
   }
   const hs6 = exp.hs6.trim();
+  const normalized_hs6 = normalize_hs6(hs6);
   const hsk = exp.hsk10.trim();
-  if (hs6 && !/^\d{6}$/.test(hs6)) issues.hs6 = '숫자 6자리로 입력 예: 190190';
+  if (hs6 && !normalized_hs6) issues.hs6 = '숫자 6자리로 입력 예: 190230 또는 1902.30';
   if (hsk && (!/^\d+(?:[.-]\d+)*$/.test(hsk) || hs_digits(hsk).length !== 10)) {
     issues.hsk10 = '숫자 10자리로 입력 예: 1902.30-1000';
-  } else if (hsk && hs6 && !issues.hs6 && !hs_digits(hsk).startsWith(hs6)) {
+  } else if (hsk && normalized_hs6 && !hs_digits(hsk).startsWith(normalized_hs6)) {
     issues.hsk10 = '앞 6자리가 HS 6자리와 일치해야 함.';
   }
   const dimensions = [['ctn_l_cm', '가로'], ['ctn_w_cm', '세로'], ['ctn_h_cm', '높이']] as const;
@@ -307,6 +311,11 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const issue = (field: string, message: string) => e.push({ message, tab: 'comps', field, component_id: c.id });
     if (!c.name.trim()) issue('name', `구성품 ${i + 1}의 이름 입력`);
     const label = c.name || `구성품 ${i + 1}`;
+    const extras = c.extra_nutrition ?? [];
+    if (extras.length > 50 || extras.some((row) => !extra_nutrient_valid(row))
+      || new Set(extras.map(({ name }) => nutrient_name_key(name))).size !== extras.length) {
+      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인해 주세요. 같은 성분은 한 번만 입력할 수 있어요.`, tab: 'nutrition' });
+    }
     if (!(decimal_value(c.amount) > 0)) issue('amount', `${label}의 양은 0보다 큰 숫자 소수점은 점(.) 사용`);
     const quantity = decimal_value(c.quantity);
     if (c.quantity.trim() !== '' && !(Number.isSafeInteger(quantity) && quantity > 0)) issue('quantity', `${label}의 개수는 1 이상의 정수`);
@@ -397,6 +406,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
       nutrition_basis: old && same_stored_nutrition(c, old) ? old.component.nutrition_basis : c.unit === 'mL' ? '100mL' : '100g',
       unit_weight_g: c.unit === 'mL' ? num(c.unit_weight_g) : null,
       nutrition_source: txt(c.nutrition_source),
+      extra_nutrition: c.extra_nutrition ?? [],
     };
   });
   const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
@@ -414,7 +424,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   const exp_has = EXPORT_TEXT_KEYS.some((k) => f.exp[k].trim() !== '') || !!before?.exportInfo;
   const export_info = exp_has
     ? { ...(before?.exportInfo ?? {}), product_id: f.id, ...Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, EXPORT_NUM.has(k) ? num(f.exp[k]) : txt(f.exp[k])])),
-        hsk10: txt(hs_digits(f.exp.hsk10)), hs6: txt(f.exp.hs6) ?? (hs_digits(f.exp.hsk10).length === 10 ? hs_digits(f.exp.hsk10).slice(0, 6) : null) }
+        hsk10: txt(hs_digits(f.exp.hsk10)), hs6: normalize_hs6(f.exp.hs6) ?? (hs_digits(f.exp.hsk10).length === 10 ? hs_digits(f.exp.hsk10).slice(0, 6) : null) }
     : null;
 
   return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: next_statuses(f, base, today) };
@@ -464,7 +474,7 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
 export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[] }): CompForm {
   const c = l.component;
   return {
-    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at,
+    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: c.extra_nutrition ?? [],
     manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
     report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),

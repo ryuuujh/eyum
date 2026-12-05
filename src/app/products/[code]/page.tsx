@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { get_product_detail } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 import { basis_mismatch, calc_nutrition } from '@/features/products/nutrition';
+import { extra_nutrition_totals } from '@/features/products/extra_nutrition';
 import { TodoBox } from './todo_box';
 import { ProductInfo } from './product_info';
 import { cx, PageHeader, Table, ui } from '@/components/ui';
@@ -22,7 +23,8 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   const d = await get_product_detail(code);
   if (!d) notFound();
   const view = build_detail_view(d);
-  const nutrition = calc_nutrition(d.components, d.product.servings_per_pack);
+  const summary = calc_nutrition(d.components, d.product.servings_per_pack);
+  const nutrition = { ...summary, extra: extra_nutrition_totals(d.components, d.product.servings_per_pack, summary.totalWeightG) };
   const p = d.product;
 
   return (
@@ -40,7 +42,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
       />
       <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링·CI/PL 선택 가능.' : '식품 규제 조회 가능. 라벨링·CI/PL 사용 시 수출 대상 선택 필요.'} 수출신고서는 같은 국가의 CI/PL과 확정 HSK 10자리 필요.</p>
       <TodoBox code={code} view={view} />
-      <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
+      <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, extra_nutrition: c.component.extra_nutrition, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
         labelExtra={d.labelTexts.length > 0 && (
           // 기존 라벨 문구(원문 그대로, 표시 정보)는 라벨 탭이 다시 쓰거나 비교하는 용도라 접어 둔다. 언어별로 묶음.
           <details className={cx("rounded-lg bg-white px-5 py-4 text-sm ring-1 ring-slate-200")}>

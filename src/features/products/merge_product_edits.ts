@@ -42,19 +42,21 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
   const merge_comp = (before: CompForm, after: CompForm, current: CompForm): CompForm => {
     const label = before.name || '구성품';
     const unit_changed = before.unit !== after.unit || before.unit !== current.unit;
-    const basis = (part: CompForm) => [part.unit, part.stored_nutrition_basis, part.nutrition_source, part.nutrition, unit_changed ? part.amount : undefined] as const;
+    const basis = (part: CompForm) => [part.unit, part.stored_nutrition_basis, part.nutrition_source, part.nutrition, unit_changed ? part.amount : undefined,
+      unit_changed ? part.extra_nutrition : undefined] as const;
     const basis_changed = unit_changed
       || before.nutrition_source !== after.nutrition_source || before.nutrition_source !== current.nutrition_source;
     const independent = (part: CompForm) => ({
       ...part, nutrition: undefined,
       ...(basis_changed && { unit: undefined, stored_nutrition_basis: undefined, nutrition_source: undefined }),
-      ...(unit_changed && { amount: undefined }),
+      ...(unit_changed && { amount: undefined, extra_nutrition: undefined }),
     });
     const merged = { ...current, ...fields(independent(before), independent(after), independent(current), label,
       (key) => ['amount', 'quantity', 'unit_weight_g'].includes(key)) };
     if (basis_changed) {
-      const [unit, stored_nutrition_basis, nutrition_source, nutrition, amount] = pick(basis(before), basis(after), basis(current), `${label} 양·영양 기준`);
-      return { ...merged, unit, stored_nutrition_basis, nutrition_source, nutrition, amount: amount ?? merged.amount };
+      const [unit, stored_nutrition_basis, nutrition_source, nutrition, amount, extra_nutrition] = pick(basis(before), basis(after), basis(current), `${label} 양·영양 기준`);
+      return { ...merged, unit, stored_nutrition_basis, nutrition_source, nutrition, amount: amount ?? merged.amount,
+        extra_nutrition: unit_changed ? extra_nutrition : merged.extra_nutrition };
     }
     return { ...merged, nutrition: fields(before.nutrition, after.nutrition, current.nutrition, `${label} 영양성분`, () => true) };
   };

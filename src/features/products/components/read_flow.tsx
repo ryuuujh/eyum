@@ -1,6 +1,7 @@
 'use client';
 // 자료 읽기 (Claude, 11/28 캔버스 D): ① 글 붙여넣기 · 파일 → ② 원래 글 | 가린 글(직접 더 가리기) → ③ 읽은 값 고르기
 // 새 제품 등록 · 수정 화면의 [+ 자료 더 올리기] 팝업과 자료 올리기 화면(글 모드)이 같이 쓴다.
+import { MaterialReviewText } from './material_review_text';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
@@ -8,7 +9,7 @@ import { next_manual_token } from '@/features/products/components/batch_flow';
 import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow } from './batch_flow';
-import { MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG } from './upload_limits';
+import { FILE_ACCEPT, IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, material_file_issue } from './upload_limits';
 import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
@@ -17,7 +18,6 @@ import type { ProductForm } from '@/features/products/form';
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
 };
-export const FILE_ACCEPT = '.pdf,.xlsx,.csv,.txt,.eml,.md';
 type Target = { form: ProductForm };
 
 /** 올리면 안 되는 자료 (11/27 채채 결정, 11/28 짧게) */
@@ -37,7 +37,8 @@ export function DropZone({ onFiles, children }: { onFiles: (f: File[]) => void; 
       onDrop={(e) => { e.preventDefault(); setOver(false); const fs = Array.from(e.dataTransfer.files ?? []); if (fs.length) onFiles(fs); }}
       className={cx(`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center ${over ? 'border-primary bg-primary_tint' : 'border-slate-300 bg-white hover:border-primary'}`)}>
       <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기 (여러 개 가능)</span>
-      <span className={cx("mt-1 text-xs text-slate-500")}>PDF · 엑셀 · 글 파일 (사진 · 스캔본 제외)</span>
+      <span className={cx("mt-1 text-xs text-slate-500")}>PDF · Word(.docx) · 엑셀 · HTML · 글 파일 · 파일당 4MB</span>
+      <span className={cx("mt-1 text-xs text-slate-500")}>{IMAGE_GUIDANCE}</span>
       {children}
       <input type="file" multiple accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) onFiles(fs); e.target.value = ''; }} />
     </label>
@@ -58,19 +59,21 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [hold, setHold] = useState<Record<string, string>>({});
   const [source, setSource] = useState('메일 · 메모 글');
+  const [selected_product, setSelectedProduct] = useState<number>();
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
 
   const read = (f?: File) => {
     const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f);
-    if (f) setSource(f.name);
-    if ((f?.size ?? text.length * 3) > MAX_UPLOAD_BYTES) { setWarnings([TOO_BIG]); return; }
+    const issue = f ? material_file_issue(f) : new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES ? TOO_BIG : undefined;
+    if (issue) { setWarnings([issue]); return; }
     start(async () => {
       let r: Awaited<ReturnType<typeof prepare_material>>;
       try { r = await prepare_material(fd); } catch { setWarnings([READ_FAILED]); return; }
       setWarnings(r.warnings);
       if (!r.clean) return;
-      setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null);
+      setSource(f?.name ?? '메일 · 메모 글');
+      setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null); setSelectedProduct(undefined);
       // 파일도 메일 · 메모처럼 AI로 보내기 전에 가린 내용을 한 번 확인한다 (리뷰 반영)
     });
   };
@@ -86,20 +89,22 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     const picked_text = v.slice(a, b).trim();
     if (!picked_text) { setWarnings(['오른쪽 글에서 가릴 부분을 먼저 선택']); return; }
     const token = next_manual_token(masks, el.value);
+    setSelectedProduct(undefined);
     setClean(v.slice(0, a) + v.slice(a, b).replace(picked_text, token) + v.slice(b));
     setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null);
   };
   const unmask = (token: string) => {
     if (clean === null) return;
+    setSelectedProduct(undefined);
     setClean(clean.replace(token, masks[token] ?? '')); setManual(manual.filter((t) => t !== token));
     const m = { ...masks }; delete m[token]; setMasks(m);
   };
+  const sections = split_by_product(clean ?? '', false, false);
+  const selected_section = sections[selected_product ?? -1];
   const send = () => start(async () => {
-    // 제품명 줄이 둘 이상이면 어느 값이 어느 제품 것인지 알 수 없어 읽지 않는다 (12/2 리뷰: 둘째 제품의 중량이 첫 제품에 들어가던 문제)
-    const segs = split_by_product(clean ?? '');
-    if (segs.length >= 2) { setWarnings([`제품이 ${segs.length}개 확인됨(${segs.map((x) => x.product).join(', ')}). 한 제품씩 나눠 붙여 넣거나 파일로 올려 제품 선택.`]); return; }
+    if (sections.length >= 2 && !selected_section) return;
     let r: Awaited<ReturnType<typeof read_material>>;
-    try { r = await read_material(target, clean ?? '', masks, file?.name ?? ''); } catch { setWarnings([READ_FAILED]); return; }
+    try { r = await read_material(target, selected_section?.text ?? clean ?? '', masks, source === '메일 · 메모 글' ? '' : source); } catch { setWarnings([READ_FAILED]); return; }
     setWarnings(r.warnings);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;
@@ -114,6 +119,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     return (
       <div>
         <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처 메일 본문 · 사양서 내용 붙여 넣기\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
+          style={{ maxWidth: '100%', resize: 'vertical' }}
           className={cx("w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary")} />
         {warn}
         <div className={cx("mt-3 flex flex-wrap items-center justify-between gap-3")}>
@@ -125,6 +131,7 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           </div>
           <button disabled={pending || !text.trim()} onClick={() => read()} className={cx(ui.btnPrimary)}>{pending ? '가리는 중…' : '다음: 주소 · 연락처 가리기 →'}</button>
         </div>
+        <p className={cx("mt-2 text-xs text-slate-500")}>{IMAGE_GUIDANCE}</p>
       </div>
     );
   }
@@ -133,20 +140,8 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
     return (
       <div>
         <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
-        <div className={cx("mt-3 grid gap-3 lg:grid-cols-2")}>
-          <div>
-            <div className={cx("mb-1 text-xs font-semibold text-slate-500")}>원래 글 <span className={cx("font-normal")}>(이 화면에만 보여요)</span></div>
-            <pre className={cx("h-64 overflow-y-auto whitespace-pre-line rounded-md bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600 ring-1 ring-slate-200")}>{original}</pre>
-          </div>
-          <div>
-            <div className={cx("mb-1 flex items-center justify-between text-xs font-semibold text-slate-500")}>
-              <span>AI로 보낼 글 <span className={cx("font-normal")}>(수정 가능)</span></span>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={mask_selection} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
-            </div>
-            <textarea ref={area} value={clean} onChange={(e) => { setClean(e.target.value); setChanges(null); }}
-              className={cx("h-64 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-primary")} />
-          </div>
-        </div>
+        <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection}
+          onEdit={(value) => { setClean(value); setChanges(null); setSelectedProduct(undefined); }} /></div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
           자동으로 가린 것 {removed.length}개: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}
         </p>
@@ -161,9 +156,18 @@ export function ReadFlow({ target, file, onPicked, applyLabel, onBack }: {
           </div>
         )}
         {warn}
+        {sections.length >= 2 && <label className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm")}>
+          가져올 제품
+          <select className={cx("max-w-full rounded-md border border-slate-300 bg-white px-2 py-1")} value={selected_product ?? ''}
+            onChange={(event) => setSelectedProduct(event.target.value === '' ? undefined : Number(event.target.value))}>
+            <option value="">제품 선택</option>
+            {sections.map(({ product }, index) => <option key={index} value={index}>{product}</option>)}
+          </select>
+          <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽어요.</span>
+        </label>}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
-          <button disabled={pending || !clean.trim()} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인, AI로 보내기'}</button>
+          <button disabled={pending || !clean.trim() || (sections.length >= 2 && !selected_section)} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인, AI로 보내기'}</button>
         </div>
       </div>
     );
