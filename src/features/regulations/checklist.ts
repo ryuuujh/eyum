@@ -2,10 +2,18 @@
 // 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
 import type { Country } from "@/lib/workspace_navigation";
 import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
-import { sfa_feedback_form, sfa_meat_fat_finding, sfa_meat_fat_source, type SfaDocument } from "./sfa_meat_fat";
+import { sfa_feedback_form, sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
+import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
+import { sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
 import { eu_composite_qna, eu_composite_source, eu_composite_table, fr_comp_finding, type CompUnitResult } from "./eu_composite";
 
-export type Source = { name: string; url: string; checked_on: string };
+// section·note: 규칙 데이터의 출처(절·표 이름, 읽을 때의 한계). 사람이 공식 자료와 대조할 수 있게 함께 보인다.
+export type Source = { name: string; url: string; checked_on: string; section?: string; note?: string };
+// 규칙 데이터(sg_rules.ts)의 출처 → 체크리스트 출처
+export function rule_source(id: string): Source {
+  const item = sg_sources[id];
+  return { name: item.title, url: item.url, checked_on: item.checked_on, section: item.section, ...(item.note ? { note: item.note } : {}) };
+}
 function source(name: string, url: string): Source {
   return { name, url, checked_on: "2026-11-30" };
 }
@@ -42,6 +50,11 @@ export type ChecklistRow = {
   units?: CompUnitResult[]; scope_basis?: string;
   // 판정에 실제로 부족한 입력 ID(선택 답 또는 글자 입력). 있으면 질문 ID 규칙 대신 이것으로 ‘답이 필요한 질문’을 만든다.
   needs?: string[];
+  // 판정 대기의 종류(2026-12-05). info: 제품 정보 부족 / official: 현지 수입자·SFA 확인 필요 / research: 수록 규정 범위 밖이라 추가 조사 필요.
+  // 없으면 info로 본다(예전 저장 이력 포함).
+  wait_kind?: WaitKind;
+  // 공식 규칙 행의 규칙 ID·판본(규칙 데이터)
+  rule?: { id: string; version: string; data_version: string };
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 
@@ -51,6 +64,7 @@ export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 const row_question_pattern: Partial<Record<string, RegExp>> = {
   animal: /^animal_/,
   sfa_meat_fat: /^(animal_|sg_meat_fat_|sg_small_amount$)/,
+  sfa_processed_egg: /^(animal_|sg_egg_)/,
 };
 type NeedQuestion = { id: string; inputs?: { id: string; label: string }[] };
 // target: 이동할 화면 요소 ID. 선택 답이면 질문 카드(q_{질문}), 글자 입력이면 그 입력란(input_{입력}).
@@ -72,6 +86,19 @@ export function row_waiting_questions<Q extends NeedQuestion>(row: Pick<Checklis
 // 필터: 행 상태 또는 판정 단위(봉지) 상태가 같으면 보인다. 예: COMP 필수 행 안의 상온 봉지 ‘판정 대기’도 판정 대기 필터에 나온다.
 export function row_matches(row: Pick<ChecklistRow, "status" | "units">, filter: Applicability | "전체") {
   return filter === "전체" || row.status === filter || !!row.units?.some((unit) => unit.status === filter);
+}
+
+// 체크리스트 3구분(2026-12-05, 판정 대기 종류가 있는 국가에서 쓴다): 지금 준비할 서류(필수) / 제품 정보가 부족해 판정 대기
+// (info · official은 ‘현지 수입자/SFA 확인 필요’ 표시) / 수록 규정 범위 밖이라 추가 조사 필요(research). 해당 없음은 넣지 않는다.
+// 결과를 찾지 못한 것을 ‘필요한 서류 없음’으로 보이지 않게, 추가 조사 행은 항상 따로 보인다.
+export type ChecklistSplit = { ready: ChecklistRow[]; waiting: ChecklistRow[]; research: ChecklistRow[] };
+export function checklist_split(rows: ChecklistRow[]): ChecklistSplit | null {
+  if (!rows.some((row) => row.wait_kind)) return null;
+  return {
+    ready: rows.filter((row) => row.status === "필수"),
+    waiting: rows.filter((row) => row.status === "판정 대기" && row.wait_kind !== "research"),
+    research: rows.filter((row) => row.status === "판정 대기" && row.wait_kind === "research"),
+  };
 }
 
 const sg_required: ChecklistRow[] = [
@@ -113,13 +140,16 @@ export function basic_documents(country: Country): ChecklistRow[] {
 export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
   const fr = country.code === "fr";
   const common = basic_documents(country);
-  const animal = animal_finding(product, answers);
+  const sg = country.code === "sg";
+  const { unknown: animal_unknown, ...animal } = animal_finding(product, answers, sg);
+  // 싱가포르 판정 대기 종류: 유무를 모르는 구성품이 있으면 정보 부족(info), 모두 알면 원료 종류별 서류를 현지 수입자가 확인(official).
+  const animal_wait = sg && animal.status === "판정 대기" ? { wait_kind: (animal_unknown === 0 ? "official" : "info") as WaitKind } : {};
   const additional: ChecklistRow[] = [{
     // 프랑스: 복합식품 COMP는 아래 공식 규칙 행에서만 판단한다. 이 시연 행은 그 밖의 위생 요건으로 범위를 좁혀 같은 서류에 다른 지시를 주지 않는다.
     id: "animal", name: fr ? "동물성 원료 관련 기타 위생 요건 (COMP 외)" : "동물성 원료 관련 서류·평가 자료",
     ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
     reason: fr ? `복합식품 공식 증명서(COMP)는 ‘EU 공식 증명서(COMP) 준비’ 항목에서 판단합니다. 이 항목은 그 밖의 동물성 원료 위생 요건(시연 예시)입니다. ${animal.reason}` : animal.reason,
-    timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food,
+    timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food, ...animal_wait,
   }];
   if (fr) {
     const comp = fr_comp_finding(product, answers, texts);
@@ -137,14 +167,37 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   }
   if (!fr) {
     const sfa = sfa_meat_fat_finding(product, answers);
+    const meat_rule = sg_rule("sg_meat_fat_small_amount")!;
     additional.push({
       id: "sfa_meat_fat", name: "SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품)", official: true,
-      status: sfa.status, reason: sfa.reason, follow_ups: sfa.follow_ups, source: sfa_meat_fat_source,
+      status: sfa.status, reason: sfa.reason, follow_ups: sfa.follow_ups, source: rule_source("sfa_classification_faq"),
+      more_sources: [rule_source("sfa_classification_table")],
       owner: sfa.status === "해당 없음" ? "—" : "수출자·제조사·현지 수입자",
       timing: sfa.status === "해당 없음" ? "—" : "수입 전 평가 요청",
       documents: sfa.documents.length ? sfa.documents : undefined,
       approval: sfa.status === "필수" ? "SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)" : undefined,
       submit: { name: "SFA Online Feedback Form (제출 창구)", url: sfa_feedback_form },
+      ...(sfa.status === "판정 대기" ? { wait_kind: "info" as const } : {}),
+      rule: { id: meat_rule.id, version: meat_rule.version, data_version: sg_rules_version },
+    });
+    const egg = sg_processed_egg_finding(product, answers);
+    const egg_rule = sg_rule("sg_processed_egg")!;
+    additional.push({
+      id: "sfa_processed_egg", name: "가공란 승인 출처·위생증명서 (달걀 자체 형태가 든 식품)", official: true,
+      status: egg.status, reason: egg.reason, follow_ups: egg.follow_ups, source: rule_source("sfa_import_eggs"),
+      more_sources: ["sfa_classification_table", "sfa_overseas_accreditation", "sfa_approved_countries", "sfa_import_overview"].map(rule_source),
+      owner: egg.status === "해당 없음" ? "—" : "제조사·수출국 관할 당국·현지 수입자",
+      timing: egg.status === "해당 없음" ? "—" : egg.status === "필수" ? "첫 수입 전·선적별" : "선적 전 확인",
+      documents: egg.documents.length ? egg.documents : undefined, approval: egg.approval, approval_label: "실제 승인·발급 여부",
+      ...(egg.wait_kind ? { wait_kind: egg.wait_kind } : {}),
+      rule: { id: egg_rule.id, version: egg_rule.version, data_version: sg_rules_version },
+    });
+    const uncovered = sg_uncovered_animal(product, answers);
+    if (uncovered.length) additional.push({
+      id: "sg_uncovered_animal", name: "수록 규칙 밖 동물성 원료 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
+      owner: "수출 담당자·현지 수입자", timing: "선적 전 확인", source: sg_food,
+      reason: `${uncovered.join(", ")}에 동물성 원료가 있지만 육류·동물성 유지도, 달걀도 아니라고 답했습니다. 지금 수록한 SFA 규칙 2건(소량 육류·유지 평가, 가공란)으로는 이 원료의 서류를 판단할 수 없습니다. ‘필요한 서류 없음’이 아니라 추가 조사가 필요합니다(예: 수산물이면 Fish & Fish Products 요건, 유제품이면 가공식품 요건).`,
+      follow_ups: [{ owner: "수출 담당자·현지 수입자", action: `${uncovered.join(", ")}의 동물성 원료 종류(수산물·유제품 등)를 확인하고 SFA 품목별 수입 요건에서 해당 품목을 대조하세요.` }],
     });
   }
   if (fr) additional.push({
@@ -153,11 +206,17 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     reason: "RITA 조회에는 현지 품목코드, 통관상 원산지와 수입 예정일이 필요합니다. 완제품 제조국은 별도 정보입니다.",
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "통관상 원산지와 수입 예정일을 확인해 RITA 조치를 대조하세요." }],
   });
-  additional.push({
+  // 싱가포르: 수록한 규칙 2건 밖의 품목 요건은 ‘추가 조사 필요’(research)로 남긴다. 규칙을 찾지 못한 것을 ‘필요한 서류 없음’으로 보이지 않게 한다.
+  additional.push(fr ? {
     id: "inspection", name: "지정 품목의 별도 검사 요건", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인",
     reason: "현지 품목 분류, 원료 및 원산지에 적용되는 검사 조건을 공식 자료와 대조해야 합니다.",
-    source: fr ? eu_controls : sg_food,
+    source: eu_controls,
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 품목·원료·원산지를 지정 검사 대상과 대조하세요." }],
+  } : {
+    id: "inspection", name: "수록 범위 밖 SFA 품목 요건 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
+    owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: sg_food,
+    reason: "이 체크리스트가 판정하는 SFA 규칙은 2건(소량 육류·동물성 유지 평가, 가공란)입니다. 수산물(Fish & Fish Products), 신선 과일·채소, 쌀, 곤충, 신규 식품, 식품첨가물, 유전자변형 식품 등의 품목 요건은 아직 수록하지 않아 판단하지 않았습니다. 이 항목이 비어 보여도 ‘필요한 서류 없음’이 아닙니다.",
+    follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 원료·품목을 SFA 품목별 수입 요건(수록 범위 밖 품목)과 대조하세요." }],
   });
   // 미팅 데모와 같은 순서: 추가 확인 → 기본 선적서류 → 국가별 서류·절차
   return [

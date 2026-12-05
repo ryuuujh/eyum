@@ -940,3 +940,44 @@
 - 남은 점
   - 자동 임시저장(`save_draft`, Supabase SDK 경유)에는 이 한도를 두지 않는다(keepalive가 아니므로). 바뀌지 않았다.
   - 브라우저 keepalive 64KiB 한도에서의 실제 동작은 미검증이다.
+
+## 2026-12-05 싱가포르 2차 제품 특성 질문: 규칙 데이터 2건과 AI 다음 질문 선택 (기준 741d3c5)
+
+- 요청: 고정 질문의 제목만 바꾸지 말고, 제품 정보와 SFA 공식 규칙을 비교해 서류 판정에 필요한 미확인 사실 하나를 AI가 골라 묻게 한다. 싱가포르 공식 규칙 2건 이상(기존 소량 육류·유지 규칙 + 다른 제품 특성·다른 서류의 독립 규칙), 버전 있는 구조화 규칙 파일, 서버 검증, 실패 시 기본 질문, 3구분 체크리스트, 저장·복원·제품 전환 유지, 모의 모델 시험과 격리 브라우저 확인. 원본 `.env`·팀 DB·실제 기업 자료·유료 OpenAI 호출은 쓰지 않는다. 스테이징·커밋·푸시는 담당자가 한다.
+- 시작 상태: 브랜치 feature/regulations, HEAD 741d3c5, 작업 트리 깨끗.
+- 공식 근거 확인: SFA 분류 FAQ·분류표, 품목별 수입 요건(Eggs & Egg Products), 상업용 수입 절차, 해외 시설 승인, 승인 수출국 목록 PDF(2026-07-14판)를 읽었다. 규칙 2로 가공란(Processed Eggs)을 골랐다(묻는 사실: 달걀 원료·형태·염장 / 서류: 위생증명서·SFA 승인 시설·표시 요건).
+- 바뀐 점
+  - 새 파일: `sg_rules.ts`(규칙 데이터·출처·기대 결과), `sg_rule_engine.ts`(사실표·열린 사실·모델 입력·검증), `sg_next_question.ts`(호출 순서·시간 초과·기본 질문), `sg_next_question_server.ts`(OpenAI 서버 호출), `src/app/api/regulations/sg_next_question/route.ts`, `sg_pick_store.ts`·`use_sg_pick.ts`(제품별 요청 보관), `sg_processed_egg.ts`(가공란 판정), `tests/regulations_sg_rules_test.mts`(17개).
+  - 수정: `screening.ts`(알류 표시 → 달걀, 싱가포르 동물성 원료 판정에 반영), `sfa_meat_fat.ts`(질문 목록·서류·의존 답 초기화를 규칙 데이터에서), `checklist.ts`(가공란·범위 밖 행, 판정 대기 종류, 3구분 `checklist_split`), `checklist_result.tsx`(3구분 요약), `review_flow.ts`(`next_id`로 다음 질문 이동, AI 순서로 모두 답하면 ③), `review_draft.ts`(달걀 질문 저장, 복원 시 다시 확인할 질문 우선), `review_snapshot.ts`, `regulation_review.tsx`, `selected_products.tsx`.
+  - 삭제(작업 트리): 예전 문구 API `src/app/api/regulations/sfa_question_wording/route.ts`, `sfa_wording.ts`·`sfa_wording_server.ts`·`sfa_wording_store.ts`·`use_sfa_wording.ts`, `tests/regulations_sfa_wording_test.mts`. 새 호출과 중복 실행이 없게 했다. `tests/regulations_request_origin_test.mts`의 예시 주소를 새 라우트로 바꿨다.
+  - 기존 시험 기대값: 동물성 원료 ‘있음’ 구성품에 달걀 질문이 더해져 질문 목록·순번(예: 2/2 → 2/3)이 바뀐 곳과 FAQ 확인일(12-01 → 12-05)을 고쳤다. 각 줄에 이유 주석을 달았다.
+  - 격리 브라우저에서 찾아 고친 점 3가지: ① AI 순서로 답하면 마지막 답 뒤 ‘다음’이 이미 답한 질문으로 감 → ③으로 이동, ② 모델이 규칙과 출처를 따로 맞추다 어긋나면 기본 질문으로 떨어짐 → 입력에 검증 통과 쌍 `choices` 제공, ③ 알류로 아는 구성품의 ‘동물성 원료’ 행이 묻지 않는 질문을 기다림 → 싱가포르는 알류 기준 반영·판정 대기 종류 지정.
+  - 명세: `feature_spec.md`에 새 절, 기대 결과 표, 사례 표, 연결 표·미정 사항을 적고 예전 문구 절을 ‘대체’로 표시했다.
+- 남은 점
+  - 실제 모델(유료 OpenAI)의 질문 선택·문장 품질은 미검증이다.
+  - 승인 수출국 PDF 한국 행의 열 정렬(가공란 A1·염장 o)은 텍스트 추출로 읽어 사람 확인이 필요하다. 화면에는 참고로만 쓴다. 품목별 수입 요건 페이지의 가공란 Step 1 문장 일부가 읽은 본문에서 잘려 있었다.
+  - 다른 SFA 품목(수산물·유제품 등)은 ‘추가 조사 필요’로만 남긴다.
+  - 커밋 제목 제안: `feat: 싱가포르 제품 특성 질문을 규칙 데이터와 AI 다음 질문 선택으로 전환하고 가공란 규칙 추가`
+
+## 2026-12-05 싱가포르 AI 다음 질문 커밋 전 검토 4건 보완 (같은 미커밋 작업 위, 기준 741d3c5)
+
+- 요청: 커밋 전 검토에서 나온 네 가지를 고친다. ① 가공란 판정을 실제 수입 품목 기준으로, ② AI 질문 문장과 사실·선택지의 의미 일치, ③ 질문 번호·이전·다음·체크리스트 버튼을 실제 진행 순서로, ④ 답할 때 보인 질문 문구를 저장 이력까지. 항목마다 회귀 시험, ③·④는 환경 파일 없는 격리 브라우저 + 모의 모델·모의 계정 저장소로 직접 확인. 예전 문구 API는 복구하지 않고, AI가 제품별로 남은 사실 중 다음 질문을 고르는 기능은 유지한다. 원본 `.env*`·실제 기업 자료·팀 Supabase·유료 OpenAI는 쓰지 않는다. 스테이징·커밋·푸시는 담당자가 한다.
+- 시작 상태: 브랜치 feature/regulations, HEAD 741d3c5, 미커밋 SG 규칙 데이터·AI 다음 질문 작업이 그대로 있음. AGENTS.md·README·개발/Git/기록 규칙을 읽었다.
+- 공식 근거 대조
+  - 품목별 수입 요건 페이지를 HTML로 직접 받아 Eggs 절 Step 1~3을 끝까지 읽었다(지난 회차에 잘렸던 Step 1 문장 포함). 적용 대상은 ‘Eggs & Egg Products’로 분류되는 수입 품목이고 분류는 SFA 분류 도구로 확인하라고 한다. 위생증명서 문장은 Eggs 절 Step 2에 있고 ‘SFA 수의 조건을 충족하는 제품’ 조건이 붙는다.
+  - 웹 읽기 도구(서브 에이전트)는 위생증명서 문장을 육류 절 문장으로 잘못 보고했다. 직접 받은 HTML로 Eggs 절에 있음을 확인해 그 보고를 채택하지 않았다.
+  - 가공식품 코드표 PDF(32쪽 1224)는 404라 직접 대조하지 못했다. 담당자 제시 행으로 출처에 기록하고 판정 근거로 쓰지 않았다.
+- 바뀐 점
+  - ① `sg_rules.ts`: 출처 인용을 원문대로 고침(`sfa_import_eggs` 적용 범위·Step 1~3, 시설 승인 신청 자격), `sfa_product_codes` 출처(대조 전 표시) 추가, 완제품 사실 `egg_import_unit`(질문 `sg_egg_unit`) 추가, 서류 `kind`(submit/prep), 규칙 2 v2·데이터 판본 .2. `sg_processed_egg.ts`: 독립 품목일 때만 필수, 조리된 식사의 구성품·미정 → 판정 대기(official), 생산국(대한민국/제3국/미확인)에 따라 한국 승인표 안내를 붙이거나 빼기. `checklist_result.tsx`: 제출 서류와 준비 업무를 나눠 표시. `review_draft.ts`: 싱가포르 완제품 질문을 저장·배합 의존 답으로 등록. 스냅샷·제품 정보에 수입 단위 답 표시.
+  - ② `sg_rules.ts` `wording`(사실별 checked/reviewed), `sg_rule_engine.ts` `check_question` 재작성(부정어·하나라도/모두·다른 사실 핵심어·긍정 술어·대상), 기본 질문 그대로면 통과, `QuestionPick.wording`, 모델 지시 3줄 추가. 화면은 reviewed 사실이면 AI가 고른 사실이라고 안내하되 기본 문구를 쓴다.
+  - ③ `review_flow.ts`: `trail`(방문 순서), `visit_trail`·`prune_trail`·`question_position`·`needs_pick`, 싱가포르 `previous_question(…, ordered)`·`next_question`·`is_last_question` 방문 순서 규칙. `regulation_review.tsx`: 번호·이전·다음·대기 표시를 방문 순서로, 답 변경 시 국가별 기록 정리. `review_draft.ts`: `flow.trail` 저장·복원(선택 필드).
+  - ④ `review_input.ts`: `shown`(답할 때의 문구·출처), `apply_choice(…, wording)`, `keep_shown`, `shown_wording`. 화면 제목은 답한 질문이면 기록 문구. `review_draft.ts`: `shown` 저장·복원(답과 같은 키, 복원된 답만). `review_snapshot.ts`: `answers[].wording`(ai/base/unrecorded). `review_history.tsx`: 문구 출처 표시.
+  - 시험: 새 `tests/regulations_sg_followup_test.mts` 13개(①4·②3·③2·④4). `tests/regulations_sg_rules_test.mts`의 기존 기대값 8곳을 고쳤다. 비빔 도시락의 ‘지단 형태·염장 아님 → 가공란 서류 3종 필수’를 ‘수입 단위 미답 → 판정 대기(info), 조리된 식사의 구성품 → 판정 대기(official)’로 바꿨고, 그 줄에 새 공식 근거(분류된 수입 품목에 적용·분류 도구로 확인)와 변경 이유를 주석으로 남겼다. 나머지는 수입 단위 답(`sg_egg_unit`)을 입력에 더한 것이다.
+  - 명세: `feature_spec.md`에 ‘커밋 전 검토 4건 보완’ 절, 기대 결과·사례 표 갱신.
+- AI 출력 판단: 서브 에이전트의 SFA 페이지 요약 중 ‘위생증명서 문장은 육류 절’이라는 판단은 원문 HTML과 달라 버렸다. 격리 브라우저 첫 실행의 실패 6건은 앱이 아니라 시나리오 기대값(모두 답한 뒤 버튼 이름, 이력의 답 표기) 문제였다. 두 번째 실패는 모의 DB에 앞 실행의 초안이 남아서 생겼다. 기대값을 고치고 미답 중 새로고침 단계를 더한 뒤, 폭마다 새 DB로 다시 돌렸다.
+- 남은 점
+  - 실제 모델(유료 OpenAI)의 사실 선택·문장 품질과 의미 검증 통과율, 실제 Supabase는 미검증.
+  - 코드표 PDF 1224 행, 승인 수출국 PDF 한국 행 열 정렬은 사람이 원본으로 확인해야 한다.
+  - 판단형·양자택일 사실(소량 함유·수입 단위)은 AI 문장을 쓰지 않고 검토된 문구만 쓴다.
+  - 모두 답한 뒤에는 어느 질문에서든 버튼이 ‘체크리스트 보기’다(앞으로 넘겨 보기 대신 ③으로 간다).
+  - 커밋 제목 제안: `fix: 싱가포르 가공란을 수입 품목 기준으로 판정하고 AI 질문 의미 검증·방문 순서·답변 문구 저장 보완`

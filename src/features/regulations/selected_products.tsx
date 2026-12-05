@@ -6,7 +6,7 @@ import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview } from "./regulation_review";
 import { useSelectedScreening, type ProductDetailState } from "./use_selected_screening";
-import { useSfaWordingStore } from "./use_sfa_wording";
+import { useSgPickStore } from "./use_sg_pick";
 import { ReviewHistory } from "./review_history";
 import { useReviewAccount, type ReviewAccount } from "./use_review_account";
 import type { SgHsView } from "./sg_hs_view";
@@ -31,8 +31,8 @@ function ScreeningList({ products, country, account }: { products: ProductOption
   const active = products.find((item) => item.code === opened_code) ?? products[0];
   const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
   const active_detail = detail_for(active.code);
-  // SFA 질문의 AI 공통 문구: 이 화면의 모든 제품·구성품이 요청 하나를 공유한다.
-  const wording = useSfaWordingStore();
+  // 싱가포르 ‘다음 질문’ 요청 보관소: 제품코드 + 사실표가 키라 제품끼리 결과를 섞지 않는다(sg_pick_store.ts).
+  const picks = useSgPickStore();
   const bar_ref = useRef<HTMLDivElement>(null);
   const review_ref = useRef<HTMLDivElement>(null);
   const tab_refs = useRef(new Map<string, HTMLButtonElement>());
@@ -124,7 +124,7 @@ function ScreeningList({ products, country, account }: { products: ProductOption
       {rows.map(({ item, detail, sg_view, hs6 }) => detail.status === "ready" &&
         <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view} retry_hs={() => { if (hs6) retry_hs(hs6); }}
-          show_start={() => requestAnimationFrame(show_start)} wording={wording} account={account} />)}
+          show_start={() => requestAnimationFrame(show_start)} picks={picks} account={account} />)}
     </div></div></div> : <section className={styles.card}>
       <h2>상단에서 수출국을 선택하세요</h2>
       <p className={styles.note}>수출국을 선택하면 체크한 제품의 HS 검토를 시작해요.</p>

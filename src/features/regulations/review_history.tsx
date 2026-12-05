@@ -109,7 +109,9 @@ function SavedResult({ snapshot, filter, set_filter }: { snapshot: ReviewSnapsho
     <details className={styles.evidence} open>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>
-        <strong>{item.question}</strong> <span>{item.label}</span>
+        <strong data-saved-question>{item.question}</strong> <span>{item.label}</span>
+        {item.wording === "ai" && <small data-saved-wording="ai"> · 답할 때 보인 AI 질문 문구</small>}
+        {item.wording === "unrecorded" && <small data-saved-wording="unrecorded"> · 답한 시점의 질문 문구 기록이 없어 기본 질문을 적었어요</small>}
         <p>답 · {item.answer}</p>
         {item.inputs.map((input) => <p key={input.label}>{input.label} · {input.value}</p>)}
       </li>)}</ul> : <p className={styles.note}>이 검토에서 답한 질문이 없어요.</p>}
