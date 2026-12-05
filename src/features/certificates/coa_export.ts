@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import type { DocBlock } from "./coa_document";
+import { signature_text, type DocBlock } from "./coa_document";
 import type { CoaOriginal, CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 
@@ -13,14 +13,21 @@ export const format_time = (iso: string | null) => (iso ? new Intl.DateTimeForma
 
 export type ExportData = { blocks: DocBlock[]; file_base: string; target_lang: string };
 
+/** 파일 이름에 쓸 수 없는 글자를 '_'로 바꾼다. 내보내기 창에서 담당자가 고친 이름에도 같은 규칙을 쓴다 */
+export function clean_file_base(name: string) {
+  return name
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_")
+    // Windows는 이름 끝의 점·빈칸을 허용하지 않고, 너무 긴 이름은 저장되지 않는다
+    .slice(0, 150)
+    .replace(/[. ]+$/, "");
+}
+
 export function export_data(original: CoaOriginal, translation: CoaTranslation): ExportData {
   return {
     blocks: translation.blocks,
-    // 보관함에서 바꾼 성적서 이름·번역본 이름이 파일 이름에 그대로 들어간다
-    file_base: `${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`.replace(/[\\/:*?"<>|\u0000-\u001F]/g, "_")
-      // Windows는 이름 끝의 점·빈칸을 허용하지 않고, 너무 긴 이름은 저장되지 않는다
-      .slice(0, 150)
-      .replace(/[. ]+$/, ""),
+    // 기본 이름: 보관함에서 바꾼 성적서 이름·번역본 이름이 들어간다. 내보내기 창에서 그때그때 바꿀 수 있다
+    file_base: clean_file_base(`${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`),
     target_lang: translation.target_lang,
   };
 }
@@ -77,14 +84,15 @@ function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: numbe
   return `<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/>${border}<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${body}</w:tbl>${paragraph_xml("", { space: 80 })}`;
 }
 
-function blocks_xml(blocks: DocBlock[]) {
+function blocks_xml(blocks: DocBlock[], lang: string) {
   return blocks
     .map((block) => {
       if (block.kind === "table") return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })));
       if (block.kind === "title") return paragraph_xml(block.target, { bold: true, size: 32, align: "center", space: 160 });
       if (block.kind === "heading") return paragraph_xml(block.target, { bold: true, size: 24, space: 100 });
       if (block.kind === "bullet") return paragraph_xml(block.target, { bullet: true });
-      if (block.kind === "signature") return paragraph_xml(`${block.source ? `${block.source}: ` : ""}${block.target}`, { color: "53647A" });
+      // 서명 칸: 담당자가 고친 글, 아니면 번역 언어의 빈 자리 '서명·직인: ____'. 원문 이름표(원본 언어)는 넣지 않는다
+      if (block.kind === "signature") return paragraph_xml(signature_text(block.target, lang), { color: "53647A", space: 240 });
       return paragraph_xml(block.target);
     })
     .join("");
@@ -102,7 +110,7 @@ export function download_docx(data: ExportData) {
   const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   const font = `<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="${east.font}" w:cs="Arial"/>`;
   // 본문 = 번역본 블록만 (번역본 화면과 같은 순서·양식)
-  const body = blocks_xml(data.blocks);
+  const body = blocks_xml(data.blocks, data.target_lang);
   const files = [
     {
       name: "[Content_Types].xml",
@@ -133,7 +141,7 @@ export function download_docx(data: ExportData) {
 const html_escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br>");
 
 /** 번역 문서 블록 → HTML (인쇄용, 화면 미리보기와 같은 순서·구조) */
-export function blocks_html(blocks: DocBlock[]) {
+export function blocks_html(blocks: DocBlock[], lang: string) {
   return blocks
     .map((block) => {
       if (block.kind === "table") {
@@ -145,7 +153,7 @@ export function blocks_html(blocks: DocBlock[]) {
       if (block.kind === "title") return `<h1>${html_escape(block.target)}</h1>`;
       if (block.kind === "heading") return `<h2>${html_escape(block.target)}</h2>`;
       if (block.kind === "bullet") return `<p class="bullet">• ${html_escape(block.target)}</p>`;
-      if (block.kind === "signature") return `<p class="signature">${block.source ? `${html_escape(block.source)}: ` : ""}${html_escape(block.target)}</p>`;
+      if (block.kind === "signature") return `<p class="signature">${html_escape(signature_text(block.target, lang))}</p>`;
       return `<p>${html_escape(block.target)}</p>`;
     })
     .join("");
@@ -172,7 +180,7 @@ p { margin: 0 0 4pt; white-space: normal; }
 .signature { color: #53647a; }
 </style></head><body>
 <table class="page"><thead><tr><td><div class="page_space"></div></td></tr></thead><tfoot><tr><td><div class="page_space"></div></td></tr></tfoot><tbody><tr><td>
-${blocks_html(data.blocks)}
+${blocks_html(data.blocks, data.target_lang)}
 </td></tr></tbody></table>
 </body></html>`;
   return html;

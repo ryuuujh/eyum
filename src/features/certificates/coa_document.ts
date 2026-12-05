@@ -7,17 +7,32 @@
  * ignored: 담당자가 '이 경고 무시'를 누른 대조 경고의 키 (같은 불일치일 때만 숨긴다)
  * ai_target: AI가 처음 번역한 글 (AI 번역을 받을 때만 채움). 담당자가 고쳐 이 글과 낱말이 달라지면 '처음 번역과 다름'으로 표시한다
  * saved_target: 처음 번역이 없는 예전 번역본을 열 때의 글 (화면에서만 쓰고 저장하지 않음). 달라지면 '저장된 번역과 다름'
+ * approved_target: 검수 완료로 저장할 때의 글. 지금 글이 이와 같으면 그 칸의 경고는 담당자가 검수 때 보고 넘긴 것으로 보고 숨긴다
+ *   (2026-12-05 담당자 결정: 검수 완료 = 검수가 끝남. 그 뒤 고친 칸은 다시 경고)
  */
-export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string };
+export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string };
 export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signature";
+/** page: 원본 PDF의 몇 쪽에 있던 블록인지 (AI가 원본 파일을 직접 읽어 번역할 때만 채움). 번역본 화면에 '2쪽' 구분선을 그리는 데 쓴다
+ *  (2026-12-05 담당자 요청: 그림으로 된 쪽이 번역본 어디서부터인지 보이게). 내보낸 Word·PDF에는 넣지 않는다 */
 export type DocBlock =
-  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string }
-  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[] }[] };
+  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number }
+  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[] }[]; page?: number };
 
 /** 원문을 읽을 수 없는 부분 표시 (OCR·AI·담당자 공통) */
 export const unclear_mark = "[원문 확인 필요]";
-/** 서명·직인은 번역하거나 다시 만들지 않는다 */
+/** 서명·직인은 번역하거나 다시 만들지 않는다: AI·글자 읽기가 서명 칸에 넣는 표시 (보일 때는 아래 signature_text로 번역 언어의 빈 자리 글) */
 export const signature_note = "[서명·직인 — 원본 참조]";
+
+/**
+ * 서명 칸 (2026-12-05 담당자 요청): 처음에는 번역 언어로 '서명·직인: ____' 빈 자리를 채우고, 담당자가 다른 문단처럼 고칠 수 있다
+ * (예: 'Translated and verified by: ____'). 내보낸 파일의 그 자리에 담당자(우리 회사)가 서명·직인을 넣는다.
+ * AI·글자 읽기가 넣은 표시(signature_note)는 저장된 그대로 두고, 보일 때 번역 언어의 빈 자리 글로 바꾼다 (영어 번역본에 한국어가 섞이지 않게)
+ */
+const signature_labels: Record<string, string> = { ko: "서명·직인", en: "Signature/Seal", fr: "Signature/Cachet", zh: "签名/印章", ja: "署名・印", vi: "Chữ ký/Con dấu" };
+export const signature_blank = "____________________";
+export function signature_text(target: string, lang: string) {
+  return target === signature_note ? `${signature_labels[lang] ?? signature_labels.en}: ${signature_blank}` : target;
+}
 
 /** 저장·표시할 수 없는 제어문자 제거 (탭·줄바꿈은 유지) */
 export function clean_text(text: string) {
@@ -156,13 +171,13 @@ const qualitative: { value: string; re: RegExp }[] = [
   // 부정형: 적합하지 않다 / does·did not comply(conform)·fails to comply·not (in) compliance / n'est pas conforme
   {
     value: "부적합",
-    re: /不合格|不符合|不適合|不适合|부적합|불합격|불통과|미통과|통과하지\s?(?:못|않)\p{L}*|통과\s?못\s?(?:함|했\p{L}*)|적합하지\s?(?:않|아니)\p{L}*|non[-\s]?conformes?|(?<!\p{L})pas\s+conformes?|(?:does|do|did)\s+not\s+(?:comply|conform)|fails?\s+to\s+(?:comply|conform)|not\s+(?:in\s+)?compli(?:ant|ance)|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt|kh[ôo]ng ph[ùu] h[ợo]p|nicht\s+konform|entspricht\s+nicht|no\s+conforme|no\s+cumple|tidak\s+(?:memenuhi\s+syarat|lulus)|(?<!\p{L})gagal(?!\p{L})|ไม่ผ่าน|부적격|불만족|불량(?!률)|未通过|未通過|(?:does|do|did)\s+not\s+meet|(?<!\p{L})(?:not\s+satisfactory|unsatisfactory|not\s+acceptable|unacceptable|out\s+of\s+(?:specifications?|spec))(?!\p{L})|(?<!\p{L})non\s+satisfaisante?s?(?!\p{L})|nicht\s+bestanden/giu,
+    re: /不合格|不符合|不適合|不适合|부적합|불합격|불통과|미통과|통과하지\s?(?:못|않)\p{L}*|통과\s?못\s?(?:함|했\p{L}*)|적합하지\s?(?:않|아니)\p{L}*|non[-\s]?conformes?|(?<!\p{L})pas\s+conformes?|(?:does|do|did)\s+not\s+(?:comply|conform)|fails?\s+to\s+(?:comply|conform)|not\s+(?:in\s+)?compli(?:ant|ance)|non[-\s]?compliant|failed|(?<!\p{L})fail(?!\p{L})|kh[ôo]ng đạt|kh[ôo]ng ph[ùu] h[ợo]p|nicht\s+konform|entspricht\s+nicht|no\s+conforme|no\s+cumple|tidak\s+(?:memenuhi\s+syarat|lulus)|(?<!\p{L})gagal(?!\p{L})|ไม่ผ่าน|부적격|불만족|불량(?!률)|未通过|未通過|(?:does|do|did)\s+not\s+meet|(?<!\p{L})(?:not\s+satisfactory|unsatisfactory|not\s+acceptable|unacceptable|out\s+of\s+(?:specifications?|spec))(?!\p{L})|(?<!\p{L})non\s+satisfaisante?s?(?!\p{L})|(?<!\p{L})(?:non|pas)[-\s]r[ée]ussie?s?(?!\p{L})|(?<!\p{L})(?:[ée]chou[ée]e?s?|[ée]chec)(?!\p{L})|nicht\s+bestanden/giu,
   },
   { value: "음성", re: /음성|阴性|陰性|(?<!\p{L})negative(?!\p{L})|(?<!\p{L})n[ée]gati(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})neg(?!\p{L})|[âa]m t[íi]nh|เป็นลบ|ผลลบ/giu },
   { value: "양성", re: /양성|阳性|陽性|(?<!\p{L})positive(?!\p{L})|(?<!\p{L})positi(?:f|ve|vo|va|v)s?(?!\p{L})|(?<!\p{L})pos(?!\p{L})|d[ưu]ơng t[íi]nh|เป็นบวก|ผลบวก/giu },
   { value: "불검출", re: /(?<!\p{L})absent(?:e|s|es)?(?!\p{L})|(?<!\p{L})absence(?!\p{L})|(?<!\p{L})(?:ausente|assente)s?(?!\p{L})|(?<!\p{L})ausencia(?!\p{L})/giu },
   { value: "검출", re: /검출|检出|檢出|検出|(?<!\p{L})detected(?!\p{L})|(?<!\p{L})d[ée]tect[ée]e?s?(?!\p{L})|(?<!\p{L})present(?!\p{L})|(?<!\p{L})pr[ée]sence(?!\p{L})|ph[áa]t hi[ệe]n|(?<!\p{L})(?:nachweisbar|nachgewiesen|detectad[oa]s?|rilevat[oaie]|terdeteksi|dikesan)(?!\p{L})|ตรวจพบ|(?<!ไม่)พบ/giu },
-  { value: "적합", re: /적합|합격|(?<!\p{Script=Hangul})통과|合格|符合|適合|适合|(?<!\p{L})conform(?:e|es|s|ed|ing)?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt|ph[ùu] h[ợo]p|(?<!\p{L})(?:konform|cumple|memenuhi\s+syarat|lulus)(?!\p{L})|ผ่าน|(?<!\p{Script=Hangul})적격|(?<!불)만족|(?<!\p{Script=Hangul})양호|通过(?!\p{L})|通過(?!\p{L})|基準内|(?<!\p{L})(?:satisfactory|acceptable|meets?\s+(?:the\s+)?(?:specifications?|spec|requirements?|standards?)|within\s+(?:the\s+)?(?:specifications?|spec))(?!\p{L})|(?<!\p{L})satisfaisante?s?(?!\p{L})|(?<!\p{L})bestanden(?!\p{L})|(?<!\p{L})entspricht(?!\p{L})/giu },
+  { value: "적합", re: /적합|합격|(?<!\p{Script=Hangul})통과|合格|符合|適合|适合|(?<!\p{L})conform(?:e|es|s|ed|ing)?(?!\p{L})|(?<!\p{L})compl(?:ies|iant|y)(?!\p{L})|(?<!\p{L})pass(?:ed)?(?!\p{L})|đạt|ph[ùu] h[ợo]p|(?<!\p{L})(?:konform|cumple|memenuhi\s+syarat|lulus)(?!\p{L})|ผ่าน|(?<!\p{Script=Hangul})적격|(?<!불)만족|(?<!\p{Script=Hangul})양호|通过(?!\p{L})|通過(?!\p{L})|基準内|(?<!\p{L})(?:satisfactory|acceptable|meets?\s+(?:the\s+)?(?:specifications?|spec|requirements?|standards?)|within\s+(?:the\s+)?(?:specifications?|spec))(?!\p{L})|(?<!\p{L})satisfaisante?s?(?!\p{L})|(?<!\p{L})r[ée]ussie?s?(?!\p{L})(?!\s+[àa](?!\p{L}))|(?<!\p{L})bestanden(?!\p{L})|(?<!\p{L})entspricht(?!\p{L})/giu },
 ];
 // 판정 낱말이 들어 있지만 판정이 아닌 말 (적합성·적합 여부·적합하게, 검출 여부·검출 방법): 판정 낱말을 찾기 전에 지운다
 const not_judgment_re = /부적합\s?여부|적합\s?(?:성|도|여부)|적합하게|적합하도록|검출\s?(?:여부|방법)|검출법/gu;
@@ -171,7 +186,7 @@ const not_judgment_re = /부적합\s?여부|적합\s?(?:성|도|여부)|적합�
 const noun_detection_re = /(?<!\p{L})(detection|d[ée]tection)(?=\s+(?:of|de|d['’])(?!\p{L}))/giu;
 const purpose_re = /검출\s?(?:할\s?수\s?있|(?:이|이\s)?\s?가능|에\s?(?:사용|쓰|이용|적용)|을\s?위|하기\s?위|하는\s?데|하는\s?(?:방법|시험|목적)|용(?![\p{Script=Hangul}])|\s?목적)|検出(?:に(?:用い|使用|使)|するため|用|方法|法)|检出(?:方法|用)|(?<!\p{L})(?:để|dùng\s+để)\s+ph[áa]t\s+hi[ệe]n|ph[ưu][ơo]ng\s+ph[áa]p\s+ph[áa]t\s+hi[ệe]n|(?<!\p{L})pour\s+(?:la\s+)?d[ée]tection|m[ée]thode\s+de\s+d[ée]tection|(?<!\p{L})for\s+(?:the\s+)?detection(?!\p{L})|(?<!\p{L})detection\s+methods?(?!\p{L})/giu;
 // 긴 문장에서는 판정이 아닌 뜻으로 흔히 쓰는 낱말 (the present report, pass through, in the absence of)
-const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pass(?:ed)?|pos|neg)$/iu;
+const ambiguous_in_prose = /^(?:present|pr[ée]sence|absen(?:t|ts|te|tes|ce)|pass(?:ed)?|r[ée]ussie?s?|pos|neg)$/iu;
 
 /**
  * 긍정 판정 낱말(검출·적합)이 부정문 안에 있는지. 목록(qualitative)에 없는 부정 표현도 잡기 위해 앞뒤 낱말을 본다.
@@ -727,7 +742,7 @@ function name_fixes(source: string, target: string) {
 }
 
 /** pair_check: 한 칸에 여러 시험의 판정이 있는데 어느 판정이 어느 시험의 것인지 자동으로 정할 수 없음 → 직접 확인 */
-export type VerifyIssue = { kind: TokenKind | "unclear" | "empty" | "pair_check" | "bracket" | "name" | "repeat" | "edited"; message: string; key: string; missing?: string[]; extra?: string[]; fixes?: string[]; base?: "ai" | "saved"; /** 기준 글(처음·저장된 번역)이 원문과 값이 맞는지 — 맞으면 낱말 고침으로 값 고침을 대신 보일 수 있다 */ base_ok?: boolean };
+export type VerifyIssue = { kind: TokenKind | "unclear" | "empty" | "pair_check" | "bracket" | "name" | "repeat" | "edited" | "script"; message: string; key: string; missing?: string[]; extra?: string[]; fixes?: string[]; base?: "ai" | "saved"; /** 기준 글(처음·저장된 번역)이 원문과 값이 맞는지 — 맞으면 낱말 고침으로 값 고침을 대신 보일 수 있다 */ base_ok?: boolean };
 
 /** 번역에만 있는 값(예: 오타로 붙은 Sauce1)을 원문의 비슷한 낱말(Sauce)로 짐작한다. 숫자를 뗀 모양이 같거나 앞부분이 겹치는 가장 긴 낱말 */
 export function guess_from_source(value: string, source: string) {
@@ -908,6 +923,7 @@ export const issue_help: Record<Exclude<VerifyIssue["kind"], "empty">, { title: 
   name: { title: "원문 그대로 둘 이름·주소가 다름" },
   repeat: { title: "같은 글자가 잘못 반복됨" },
   edited: { title: "처음 번역과 다름" },
+  script: { title: "번역 언어가 아닌 글자 (한자·한글 등)" },
 };
 
 export const cell_key = (block_id: string, row: number, cell: number) => `${block_id}:${row}:${cell}`;
@@ -1946,20 +1962,23 @@ export function check_against_source(source_text: string | null, blocks: DocBloc
     const target_line = place ? text_of_place(blocks, place, "target") : from_source ? "" : line_at(target_text, token.index);
     if (!manual.some((item) => item.at === (spot.at ?? null) && item.source === show(source_line))) manual.push({ source: show(source_line), target: show(target_line), at: spot.at ?? null });
   }
+  // 검수 완료 때와 같은 칸의 경고는 담당자가 검수 때 확인한 것이므로 뺀다 (자리를 모르는 경고는 번역본 전체가 같을 때만)
+  const fresh = <T extends { at?: string | null }>(items: T[]) => items.filter((item) => !is_approved_at(blocks, item.at));
+  const kept = { missing: fresh(missing), extra: fresh(extra), fixes: fresh(fixes), ai_source: fresh(ai_source), mismatch: fresh(pairs.mismatch), columns: fresh(pairs.columns), unverified: fresh(pairs.unverified), manual: fresh(manual) };
   return {
     available: true,
     partial,
-    missing,
-    extra,
-    fixes,
-    ai_source,
-    pair_mismatch: pairs.mismatch,
-    column_mismatch: pairs.columns,
-    pair_unverified: pairs.unverified,
-    result_unverified: manual,
-    missing_lines: partial ? [] : find_missing_lines(source_text, blocks),
+    missing: kept.missing,
+    extra: kept.extra,
+    fixes: kept.fixes,
+    ai_source: kept.ai_source,
+    pair_mismatch: kept.mismatch,
+    column_mismatch: kept.columns,
+    pair_unverified: kept.unverified,
+    result_unverified: kept.manual,
+    missing_lines: partial || all_approved(blocks) ? [] : find_missing_lines(source_text, blocks),
     // 고칠 곳 한 줄 = 한 곳: 같은 자리에서 바뀐 값은 한 줄(0.01 → 0.1 = 1곳), 자리가 다르면 따로(24 빠짐 + 241 생김 = 2곳)
-    count: fixes.length + pairs.mismatch.length + pairs.columns.length,
+    count: kept.fixes.length + kept.mismatch.length + kept.columns.length,
   };
 }
 
@@ -2043,7 +2062,9 @@ export function edited_fixes(ai_target: string, target: string) {
  * 칸(문단)의 대조 경고 + 기준 글과 낱말이 달라졌으면 경고 (키에 지금 글을 넣어, 무시한 뒤 다시 고치면 다시 보인다).
  * 기준은 AI 처음 번역('처음 번역과 다름'), 없으면 예전 번역본을 열 때의 글('저장된 번역과 다름')
  */
-function verify_unit(source: string, target: string, ignored: string[] | undefined, ai_target: string | undefined, saved_target: string | undefined) {
+function verify_unit(source: string, target: string, ignored: string[] | undefined, ai_target: string | undefined, saved_target: string | undefined, approved_target?: string) {
+  // 검수 완료 때와 같은 글이면 경고하지 않는다 (검수 때 담당자가 확인함)
+  if (approved_target !== undefined && approved_target === target) return [];
   const issues = verify_pair(source, target, ignored);
   const base = ai_target ?? saved_target;
   if (base === undefined || !target.trim()) return issues;
@@ -2168,11 +2189,103 @@ export function fold_fixes(value_fixes: string[], edited: VerifyIssue[]): string
   return [...diff, ...words];
 }
 
-export function verify_blocks(blocks: DocBlock[]) {
-  const out = new Map<string, VerifyIssue[]>();
+const same_as_approved = (unit: { target: string; approved_target?: string }) => unit.approved_target !== undefined && unit.approved_target === unit.target;
+
+/** 번역본의 모든 칸(문단)이 검수 완료 때와 같은지 (서명 칸은 대조하지 않으므로 뺀다) */
+export function all_approved(blocks: DocBlock[]) {
+  let any = false;
   for (const block of blocks) {
-    if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => out.set(cell_key(block.id, r, c), verify_unit(cell.source, cell.target, cell.ignored, cell.ai_target, cell.saved_target))));
-    else if (block.kind !== "signature") out.set(block.id, verify_unit(block.source, block.target, block.ignored, block.ai_target, block.saved_target));
+    if (block.kind === "signature") continue;
+    const units = block.kind === "table" ? block.rows.flatMap((row) => row.cells) : [block];
+    for (const unit of units) {
+      if (!same_as_approved(unit)) return false;
+      any = true;
+    }
+  }
+  return any;
+}
+
+/**
+ * 그 자리(칸 'b2:3:1'·표 행 'b2:3'·문단 'b5', 줄 '#1'은 문단 전체로)가 검수 완료 때와 같은지.
+ * 자리를 모르는 경고는 번역본 전체가 검수 완료 때와 같을 때만 같은 것으로 본다
+ */
+export function is_approved_at(blocks: DocBlock[], at: string | null | undefined) {
+  if (!at) return all_approved(blocks);
+  const [id, r, c] = at.split("#")[0].split(":");
+  const block = blocks.find((item) => item.id === id);
+  if (!block) return false;
+  if (block.kind !== "table") return same_as_approved(block);
+  const row = r === undefined ? undefined : block.rows[Number(r)];
+  if (!row) return false;
+  if (c === undefined) return row.cells.every(same_as_approved);
+  const cell = row.cells[Number(c)];
+  return Boolean(cell) && same_as_approved(cell);
+}
+
+/** 검수 완료로 저장할 때: 칸(문단)마다 지금 글을 검수 완료 글로 적어 둔다 */
+export function with_approved_baseline(blocks: DocBlock[]): DocBlock[] {
+  return blocks.map((block) =>
+    block.kind === "table"
+      ? { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, approved_target: cell.target })) })) }
+      : { ...block, approved_target: block.target },
+  );
+}
+
+/**
+ * 서명 칸: 원문 값이 없어 숫자 대조는 하지 않고, 처음 글(번역 언어의 '서명·직인: ____')에서 낱말이 바뀌면 다른 칸처럼 '고칠 곳'
+ * (2026-12-05 담당자 요청). [이 변경 맞음]·[처음 번역으로]·검수 완료 숨김도 다른 칸과 같다. 다 지운 칸은 빈 줄로 두는 것이라 경고하지 않는다
+ */
+function verify_signature(block: { target: string; ignored?: string[]; approved_target?: string }, lang: string): VerifyIssue[] {
+  if (block.approved_target !== undefined && block.approved_target === block.target) return [];
+  // 서명할 자리의 밑줄(____)은 길이를 바꾸거나 지워도 고칠 곳으로 보지 않는다 (2026-12-05 담당자 요청)
+  const words = (text: string) => text.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  const base = words(signature_text(signature_note, lang));
+  const target = words(signature_text(block.target, lang));
+  if (!target) return [];
+  const fixes = edited_fixes(base, target);
+  const key = `edited:${target}`;
+  if (!fixes.length || (block.ignored ?? []).includes(key)) return [];
+  return [{ kind: "edited", message: `처음 번역과 다름 — ${fixes.join(", ")}`, key, fixes, base: "ai", base_ok: true }];
+}
+
+/** lang: 번역 언어 (주면 서명 칸도 처음 글과 비교한다) */
+/**
+ * 번역 언어가 아닌 글자 (2026-12-05 담당자 요청: 한국어 → 영어 번역에 '判定: Conforms'처럼 한자가 섞여 나옴).
+ * 번역 언어에서 쓰지 않는 문자(한글·한자·가나·태국 문자)가 번역에 있고, 그 글이 원문에 그대로 있지 않으면(회사·제품 이름을 옮긴 것이 아니면) 고칠 곳.
+ * [원문 확인 필요] 표시는 정해진 표시라 뺀다
+ */
+const script_runs: { re: RegExp; langs: string[] }[] = [
+  { re: /\p{Script=Hangul}+(?:\s+\p{Script=Hangul}+)*/gu, langs: ["ko"] },
+  { re: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu, langs: ["zh", "ja"] },
+  { re: /\p{Script=Thai}+/gu, langs: ["th"] },
+];
+function verify_script(source: string, target: string, lang: string | undefined, ignored: string[] | undefined): VerifyIssue[] {
+  if (!lang || !target.trim()) return [];
+  const text = target.replaceAll(unclear_mark, " ");
+  const foreign = script_runs
+    .filter((script) => !script.langs.includes(lang))
+    .flatMap((script) => text.match(script.re) ?? [])
+    .filter((run) => !source.includes(run));
+  // 한자는 일본어 번역에서 가나와 함께 쓰므로 위에서 함께 허용. 한국어 번역의 한자는 원문에 없으면 고칠 곳
+  const runs = [...new Set(foreign)];
+  if (!runs.length) return [];
+  const key = `script:${runs.join(",")}`;
+  if ((ignored ?? []).includes(key)) return [];
+  const fixes = runs.map((run) => `${run} → (번역 언어로)`);
+  return [{ kind: "script", message: `번역 언어가 아닌 글자 — ${runs.join(", ")}`, key, fixes, extra: runs }];
+}
+
+export function verify_blocks(blocks: DocBlock[], lang?: string) {
+  const out = new Map<string, VerifyIssue[]>();
+  // 칸 대조 + 번역 언어가 아닌 글자 (검수 완료 때와 같은 글이면 둘 다 숨김)
+  const unit = (item: { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string }) =>
+    item.approved_target !== undefined && item.approved_target === item.target
+      ? []
+      : [...verify_unit(item.source, item.target, item.ignored, item.ai_target, item.saved_target, item.approved_target), ...verify_script(item.source, item.target, lang, item.ignored)];
+  for (const block of blocks) {
+    if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => out.set(cell_key(block.id, r, c), unit(cell))));
+    else if (block.kind !== "signature") out.set(block.id, unit(block));
+    else if (lang) out.set(block.id, verify_signature(block, lang));
   }
   return out;
 }
