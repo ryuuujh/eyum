@@ -38,7 +38,9 @@ export type ReviewSnapshot = {
   parts: { name: string; amount: string; lines: string[] }[];
   // question: 답할 때 화면에 보인 질문 문구(2026-12-05 보완). wording: 그 문구의 출처(ai·base), unrecorded = 답한 시점 문구 기록이 없는 답(예전 초안)이라
   // 지금 기본 제목을 적었다는 뜻. 예전 저장 이력에는 wording이 없다(그대로 연다).
-  answers: { label: string; question: string; answer: string; inputs: SnapshotFact[]; wording?: SnapshotWording }[];
+  // part·topic(2026-12-06): 구성품 질문이면 결과를 저장한 시점의 구성품 표시(번호 붙은 이름)와 질문 분류. label = part + topic.
+  //   이력 화면은 ‘결과 저장 시점 구성품 · {part}’로 보인다(답변 당시 질문 원문 question과 번호가 다를 수 있음). 완제품 질문·예전 이력에는 없다(label 그대로).
+  answers: { label: string; part?: string; topic?: string; question: string; answer: string; inputs: SnapshotFact[]; wording?: SnapshotWording }[];
   unanswered: { label: string; question: string }[];
   groups: { title: string; rows: SnapshotRow[] }[];
   official_label: string | null;
@@ -120,7 +122,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
       .filter((item) => (!item.when || item.when.includes(value)) && (texts[item.id] ?? "").trim())
       .map((item) => ({ label: item.label, value: texts[item.id]!.trim() }));
     const wording = wording_of?.(question);
-    return { label: question.label, question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs,
+    return { label: question.label, ...(question.part && question.topic ? { part: question.part, topic: question.topic } : {}), question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs,
       ...(wording ? { wording } : {}) };
   });
 

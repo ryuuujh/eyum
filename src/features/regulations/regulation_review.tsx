@@ -27,7 +27,7 @@ import {
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
-import { question_title, type TitleView } from "./question_title";
+import { history_title, question_title, type TitleView } from "./question_title";
 import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
 import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
@@ -344,8 +344,8 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
   set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
   docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode;
 }) {
-  // 답하는 순간 화면에 보인 제목. 답이 실제로 바뀔 때만 저장된다(review_input.ts apply_choice).
-  const wording: ShownWording = { text: view.title, by: view.source };
+  // 답하는 순간 화면에 보인 제목(AI 문장이면 대상 자리 템플릿도). 답이 실제로 바뀔 때만 저장된다(review_input.ts apply_choice).
+  const wording: ShownWording = { text: view.title, by: view.source, ...(view.template ? { template: view.template } : {}) };
   return <div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
     <div className={styles.columns}>
       <div>
@@ -668,7 +668,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (!store || result_busy.current) return;
     const again = retry && result_save.status === "failed" && result_save.input === input ? result_save : null;
     const request_id = again?.request_id ?? crypto.randomUUID();
-    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => title_of(item).title,
+    // 이력의 답한 질문 문장은 답한 순간의 기록(history_title), 미답 질문은 지금 제목.
+    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
       (item) => shown_wording(input, item.id)?.by ?? "unrecorded");
     result_busy.current = true;
     set_result_save({ status: "saving", request_id, snapshot, input, country: country.code });

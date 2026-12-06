@@ -12,7 +12,7 @@
 import type { Country } from "@/lib/workspace_navigation";
 import { fr_dependents, fr_review_questions } from "./eu_composite";
 import {
-  conflict_follow_up, conflict_note, field_note, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
+  conflict_follow_up, conflict_note, field_note, part_label, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
 import { build_fact_sheet, fact_question_id, is_askable, product_fact, product_target, target_of } from "./sg_rule_engine";
 import { sg_fact_order, sg_facts, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
@@ -89,7 +89,7 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
   const known = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. `
     : !part.animal && part.egg === "yes" ? "제품 관리의 원재료(확인됨)에 알류 표시가 있어 동물성 원료가 있는 구성품이에요. " : "";
   return {
-    id: meat_fat_question_id(part), label: `${part.label}의 동물성 원료 종류 · 싱가포르 SFA`,
+    id: meat_fat_question_id(part), ...part_label(part.label, "동물성 원료 종류 · 싱가포르 SFA"),
     // 제목·도움말은 규칙 데이터의 검토된 기본 질문 그대로(AI가 이 사실을 골라도 문장은 이것이다, sg_rules.ts wording reviewed)
     title: sg_facts.meat_or_animal_fat.default_question.replace("{대상}", part.label),
     help: `${known}원료 명세서나 원재료 표시에서 확인하세요. ${sg_facts.meat_or_animal_fat.help}`,
@@ -117,7 +117,7 @@ function data_question(product: ReviewProduct, fact: RuleFact, part: Part | null
   const name = part ? part.label : product.name;
   return {
     id: part ? fact_question_id(product, fact.id, target_of(product.parts.indexOf(part)))! : fact.question_kind,
-    label: `${part ? `${part.label} · ` : ""}${fact.label} · 싱가포르 SFA`,
+    ...(part ? part_label(part.label, `${fact.label} · 싱가포르 SFA`, " · ") : { label: `${fact.label} · 싱가포르 SFA` }),
     title: fact.default_question.replace("{대상}", name).replace("{제품}", product.name),
     help: fact.help, options: fact.options,
   };

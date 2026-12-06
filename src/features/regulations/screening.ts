@@ -149,7 +149,11 @@ export function stale_answer_ids(product: ReviewProduct, answers: Answers): stri
 type Option = { value: Answer; label: string };
 // inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
 export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };
-export type Question = { id: string; label: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };
+// part·topic(2026-12-06): 구성품(또는 구성품 봉지) 질문의 라벨을 이루는 구성품 표시와 질문 분류(label = part + 연결어 + topic).
+//   저장 이력이 답변 당시 질문 원문과 별개로 ‘결과 저장 시점 구성품’을 따로 보이도록 결과에 함께 남긴다. 완제품 질문에는 없다.
+export type Question = { id: string; label: string; part?: string; topic?: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };
+// 구성품 질문의 라벨 묶음(라벨 문자열은 예전과 같다)
+export const part_label = (part: string, topic: string, joiner = "의 ") => ({ label: `${part}${joiner}${topic}`, part, topic });
 
 const ingredient_options: Option[] = [
   { value: "yes", label: "동물성 원료가 있어요" },
@@ -188,7 +192,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     const record = part.steamed;
     const label = steam_part_label(product, part);
     questions.push({
-      id: steam_question_id(product, part), label: product.steam_parts.length === 1 ? "떡의 제조공정" : `${label} 제조공정`,
+      id: steam_question_id(product, part), ...(product.steam_parts.length === 1 ? { label: "떡의 제조공정" } : part_label(label, "제조공정", " ")),
       title: `${label}은 공장에서 한 번 찐 떡인가요?`,
       help: `증숙은 제조 중 증기로 찌는 공정이에요. 제품 관리 기록은 ‘${steam_label(record)}’입니다. 이 답은 시연용 가공 상태 후보에만 반영됩니다.`,
       options: [
@@ -203,7 +207,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
     questions.push({
-      id: part.question_id, label: `${part.label}의 원재료`, title: `${part.label}에 동물성 원료가 들어가나요?`,
+      id: part.question_id, ...part_label(part.label, "원재료"), title: `${part.label}에 동물성 원료가 들어가나요?`,
       help: `${known}제품 관리 기록은 ‘${field_note(part.animal_field)}’입니다. 원료 명세서나 공급처 회신에서 확인한 내용을 선택하세요.`,
       options: ingredient_options,
     });

@@ -104,15 +104,18 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
 }
 
 // 저장한 결과: 스냅샷의 체크리스트와 검토에 쓴 답·제품 관리 확인값. ‘답이 필요한 질문’은 버튼 없이 글로만 보인다.
-function SavedResult({ snapshot, filter, set_filter }: { snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void }) {
+// 검토에 사용한 답변(2026-12-06): 질문 원문(답변 당시)·질문 분류·문구 출처·‘결과 저장 시점 구성품’·답을 한 행에 둔다. 구성품 표시는 저장한 스냅샷 값이라
+// 이후 제품 순서가 바뀌어도 그대로다. 구성품 표시가 없는 행(완제품 질문, 예전 이력)은 라벨을 예전처럼 보인다.
+export function SavedResult({ snapshot, filter, set_filter }: { snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void }) {
   return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter}>
     <details className={styles.evidence} open>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>
-        <strong data-saved-question>{item.question}</strong> <span>{item.label}</span>
+        <strong data-saved-question>{item.question}</strong> <span data-saved-label>{item.part && item.topic ? item.topic : item.label}</span>
         {item.wording === "ai" && <small data-saved-wording="ai"> · 답할 때 보인 AI 질문 문구</small>}
         {item.wording === "unrecorded" && <small data-saved-wording="unrecorded"> · 답한 시점의 질문 문구 기록이 없어 기본 질문을 적었어요</small>}
-        <p>답 · {item.answer}</p>
+        {item.part && item.topic && <p data-saved-part>결과 저장 시점 구성품 · {item.part}</p>}
+        <p data-saved-reply>답 · {item.answer}</p>
         {item.inputs.map((input) => <p key={input.label}>{input.label} · {input.value}</p>)}
       </li>)}</ul> : <p className={styles.note}>이 검토에서 답한 질문이 없어요.</p>}
       {snapshot.unanswered.length > 0 && <p className={styles.note}>답하지 않은 질문 {snapshot.unanswered.length}개: {snapshot.unanswered.map((item) => item.label).join(", ")}</p>}

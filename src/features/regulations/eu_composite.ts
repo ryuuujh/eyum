@@ -15,7 +15,7 @@
 //   이행규정 (EU) 2020/2235 제28조·부속서 III 제50장 본문, 지침 C/2026/3013 3.2절.
 //   그래서 앱은 CN 목록·shelf-stable 법적 정의를 자체 판정하지 않고, 사용자 확인 답과 그 근거를 따로 표시한다.
 import type { Answer, Answers, Applicability, FollowUp, Question, ReviewProduct, Texts } from "./screening";
-import { field_note } from "./screening";
+import { field_note, part_label } from "./screening";
 import { hs6_state_label } from "./hs6";
 
 const eu_food = "https://food.ec.europa.eu/";
@@ -41,6 +41,8 @@ type Part = ReviewProduct["parts"][number];
 const part_no = (part: Part) => part.question_id.replace(/^animal_/, "");
 // 판정 단위: 한 제품으로 섞였으면 완제품 하나, 구성품별로 따로 포장됐으면 가공 동물성 원료가 든 봉지마다 하나(Q&A 1.20, 4.27)
 type Unit = { key: string; name: string; part?: Part };
+// 판정 단위 질문의 라벨: 구성품 봉지면 구성품 표시(봉지 이름)와 분류를 함께 둔다. 완제품 단위(whole)는 구성품 표시 없이 라벨만.
+const unit_label = (unit: Unit, topic: string) => unit.part ? part_label(unit.name, topic) : { label: `${unit.name}의 ${topic}` };
 const unit_id = (unit: Unit, base: string) => unit.key === "whole" ? `fr_${base}` : `fr_${base}_${unit.key}`;
 export const fr_ids = {
   processed: (part: Part) => `fr_processed_${part_no(part)}`,
@@ -226,7 +228,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     if (animal_answer(part, answers) === "yes") {
       const recorded = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. ` : "";
       questions.push({
-        id: fr_ids.processed(part), label: `${part.label}의 가공 동물성 원료 · 프랑스(EU)`,
+        id: fr_ids.processed(part), ...part_label(part.label, "가공 동물성 원료 · 프랑스(EU)"),
         title: `${part.label}의 동물성 원료가 가공 동물성 제품(유제품·난가공품·육가공품·수산가공품 등)인가요?`,
         help: `${recorded}원료 명세서에서 우유·치즈·버터·분유, 계란 가공품, 햄·육수·고기 분말, 어묵·젓갈 같은 가공 동물성 원료가 있는지 확인하세요.`,
         options: options.processed,
@@ -248,20 +250,20 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
   for (const { unit, kind } of state.units) {
     const where = unit.key === "whole" ? "한 제품 안에" : `${unit.name} 안에`;
     questions.push({
-      id: fr_ids.plant(unit), label: `${unit.name}의 식물성 원료 동반 · 프랑스(EU)`,
+      id: fr_ids.plant(unit), ...unit_label(unit, "식물성 원료 동반 · 프랑스(EU)"),
       title: `${where} 가공 동물성 원료와 함께 식물성 원료(곡류·채소·과일·식물성 유지 등)도 들어 있나요?`,
       help: "원재료 표시나 배합표에서 확인하세요.", options: options.plant,
     });
     if (kind === "pending_plant" || kind === "animal_only") continue;
     questions.push({
-      id: fr_ids.character(unit), label: `${unit.name}의 분류(주된 특성 변경) · 프랑스(EU)`,
+      id: fr_ids.character(unit), ...unit_label(unit, "분류(주된 특성 변경) · 프랑스(EU)"),
       title: `${unit.name}에서 식물성 원료가 가공 동물성 제품의 주된 특성을 바꾸나요?`,
       help: "제품 사양서·배합표·제조공정에서 확인하세요. 식물성 원료가 동물성 제품에 맛·특성을 더하거나 제조에 필요한 정도면 그 동물성 제품(예: 유제품)으로 분류돼요. 근거가 부족하면 ‘모름’을 고르세요.",
       options: options.character,
     });
     if (kind !== "composite") continue;
     questions.push({
-      id: fr_ids.temp(unit), label: `${unit.name}의 보관·온도 관리 · 프랑스(EU)`,
+      id: fr_ids.temp(unit), ...unit_label(unit, "보관·온도 관리 · 프랑스(EU)"),
       title: `${unit.name}은(는) 제조 방식상 상온에서 운송·보관할 수 없나요?`,
       help: `${storage}제조사의 보관 조건과 공정 자료로 답하세요. 상온 보관이 가능한데 품질·기술 목적으로만 냉장 등 온도 관리를 한다면 세 번째 선택지를 고르고 실제 최저 운송·보관 온도를 적어 주세요(Q&A 1.11: 0°C 미만으로 내려가지 않을 때만 상온 제품 요건).`,
       options: options.temp,
@@ -269,7 +271,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
         help: "운송 계약·보관 지침에 적힌 가장 낮은 온도를 숫자로 적어 주세요. 확인되지 않았으면 비워 두세요." }],
     });
     questions.push({
-      id: fr_ids.cn(unit), label: `${unit.name}의 적용 품목 범위(CN) · 프랑스(EU)`,
+      id: fr_ids.cn(unit), ...unit_label(unit, "적용 품목 범위(CN) · 프랑스(EU)"),
       title: `${unit.name}의 CN 코드가 위임규정 (EU) 2022/2292 제20조의 CN 목록에 해당하나요?`,
       help: `${hs}범위를 고르고 실제로 확인한 CN 8자리와 대조 근거를 적어 주세요. 코드나 근거가 비어 있으면 CN 확인은 미완료로 남고, 입력했던 코드를 바꾸거나 근거를 지우면 범위 선택이 비워져 다시 대조해야 해요.`,
       options: options.cn,

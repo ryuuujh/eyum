@@ -21,9 +21,11 @@
 //   - 2026-12-05 보완(선택 필드, 판본 2 그대로): shown = 답할 때 화면에 보인 질문 문구(답과 같은 키), flow.trail = ②에서 질문을 연 순서.
 //     복원할 때 문구는 복원된 답이 있는 질문에만 잇는다(비운 답의 문구는 버린다). 두 필드가 없는 예전 초안은 문구 기록 없음·방문 기록 없음으로 연다
 //     (기록되지 않은 AI 문구를 추정해 채우지 않는다).
+//   - 2026-12-06 보완(선택 필드): shown[].template = 대상 자리를 비운 AI 문장. text(답한 순간의 문장)는 순서가 바뀌어도 그대로 저장·복원하고,
+//     편집 화면 제목만 template + 지금 구성품 번호로 다시 만든다. template이 없는 기록은 그대로 열린다.
 import type { Country } from "@/lib/workspace_navigation";
 import type { Answer, Answers, ReviewProduct, Texts } from "./screening";
-import { apply_choice, keep_shown, type ReviewInput, type Shown, type ShownWording } from "./review_input";
+import { apply_choice, keep_shown, recorded_wording, type ReviewInput, type Shown, type ShownWording } from "./review_input";
 import { meat_fat_question_id, review_questions, small_amount_question_id } from "./sfa_meat_fat";
 import { fr_part_question_ids, fr_product_question_ids } from "./eu_composite";
 import { steam_question_id } from "./screening";
@@ -209,7 +211,7 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
     const owner = id_country(id);
     if (owner && owner !== country) return [];
     const key = to_key(id, table, refs);
-    return key ? [{ ...key, text: wording.text, by: wording.by }] : [];
+    return key ? [{ ...key, ...recorded_wording(wording) }] : [];
   });
   const trail = (flow.trail ?? []).flatMap((id) => { const key = to_key(id, table, refs); return key ? [key] : []; });
   return {
@@ -239,7 +241,8 @@ export function parse_draft(value: unknown): DraftPayload | null {
     answers: draft.answers.filter((item) => is_key(item) && answer_values.includes(item.value)),
     texts: draft.texts.filter((item) => is_key(item) && typeof item.value === "string"),
     ...(Array.isArray(draft.shown) ? { shown: draft.shown.filter((item) => is_key(item) && typeof item.text === "string" && item.text.length <= 300
-      && (item.by === "ai" || item.by === "base")).map(({ q, part, text, by }) => ({ q, ...(part !== undefined ? { part } : {}), text, by })) } : {}),
+      && (item.by === "ai" || item.by === "base") && (item.template === undefined || (typeof item.template === "string" && item.template.length <= 300)))
+      .map(({ q, part, text, by, template }) => ({ q, ...(part !== undefined ? { part } : {}), ...recorded_wording({ text, by, template }) })) } : {}),
     parts: Object.fromEntries(Object.entries(draft.parts).filter(([, v]) => typeof v === "string")),
     steam: typeof draft.steam === "string" ? draft.steam : null,
     ...(draft.steams && typeof draft.steams === "object" ? { steams: Object.fromEntries(Object.entries(draft.steams).filter(([, v]) => typeof v === "string")) } : {}),
@@ -412,7 +415,7 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   const texts: Texts = {};
   // 문구: 공통 답의 문구는 가장 최근 초안에서, 국가별 답의 문구는 그 국가 초안에서. 마지막에 복원된 답이 있는 질문만 남긴다.
   const shown: Shown = {};
-  for (const [id, wording] of Object.entries(latest_read.decode(shown_items(latest), (id) => id_country(id) === null))) shown[id] = { text: wording.text, by: wording.by };
+  for (const [id, wording] of Object.entries(latest_read.decode(shown_items(latest), (id) => id_country(id) === null))) shown[id] = recorded_wording(wording);
   const reviews: { country: CountryCode; draft: DraftPayload; current: string | null; dropped: Set<string>; unmatched: Set<string> }[] = [];
   for (const { country, updated_at, draft } of drafts) {
     const read = draft === latest ? latest_read : read_one(product, refs, draft);
@@ -448,7 +451,7 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
     for (const id of unmatched) dropped.delete(id);
     for (const [id, value] of Object.entries(local.answers)) if (id_country(id) === country) answers[id] = value;
     for (const [id, value] of Object.entries(local.texts)) if (id_country(id) === country) texts[id] = value;
-    for (const [id, wording] of Object.entries(read.decode(shown_items(draft), (id) => id_country(id) === country))) shown[id] = { text: wording.text, by: wording.by };
+    for (const [id, wording] of Object.entries(read.decode(shown_items(draft), (id) => id_country(id) === country))) shown[id] = recorded_wording(wording);
     restored.flows[country] = { reached: draft.flow.reached, view: draft.flow.view, current: read.current, index: draft.flow.index,
       ...(read.trail.length ? { trail: read.trail } : {}) };
     if (has_progress(draft)) restored.resumed[country] = updated_at;
@@ -476,7 +479,7 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
 }
 
 // 문구 기록을 답과 같은 디코더로 읽는 형태로(키는 답과 같다)
-const shown_items = (draft: DraftPayload) => (draft.shown ?? []).map(({ text, by, ...key }) => ({ ...key, value: { text, by } as ShownWording }));
+const shown_items = (draft: DraftPayload) => (draft.shown ?? []).map(({ text, by, template, ...key }) => ({ ...key, value: recorded_wording({ text, by, template }) }));
 
 function without_answers(input: ReviewInput, ids: Set<string>): ReviewInput {
   if (![...ids].some((id) => id in input.answers)) return input;
