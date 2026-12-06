@@ -24,6 +24,8 @@ import { finished_product_names, has_unmapped_sample_numbers, is_product_name_co
 import { import_value_issue } from './import_validation';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
+import { change_tab } from './scope';
+import type { FormTab } from './fields';
 
 /** 영양성분 숫자 칸 이름 (100g · 100mL당) */
 export const NUTRIENT_LABEL: Record<keyof Nutrition, string> = {
@@ -72,7 +74,7 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 
 export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
 
-export function catalog_for(d: ProductDetail): Catalog {
+export function catalog_for(d: ProductDetail, scope?: FormTab): Catalog {
   // 단가 같은 내부 칸도 묻되, 지금 값은 AI에 보여 주지 않는다. AI는 가린 표시([금액1])만 적을 수 있다
   const items = build_detail_view(d).info.flatMap((s) => s.items);
   const list: Omit<Catalog[number], 'id'>[] = items.map((t) => ({ key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
@@ -87,7 +89,8 @@ export function catalog_for(d: ProductDetail): Catalog {
       list.push({ key: `component:${c.id}:nutrition.${k}`, scope: c.name, label: `${c.nutrition_basis === '100mL' ? '100mL' : '100g'}당 ${NUTRIENT_LABEL[k]}`, current: v == null ? null : String(v) });
     }
   }
-  return list.map((x, i) => ({ id: `f${i + 1}`, ...x }));
+  // 팝업 탭 안에서 올린 자료는 그 탭 칸만 AI에게 묻는다
+  return list.filter((x) => !scope || change_tab(x.key) === scope).map((x, i) => ({ id: `f${i + 1}`, ...x }));
 }
 
 /** 표의 행 → "열 제목: 값 | …" 줄. 제품명 열이 있는데 값이 빈 행은 어느 제품 것인지 알 수 없어 표식만 남긴다 (엑셀 · CSV 공통, 12/4 리뷰) */
@@ -398,7 +401,7 @@ export function safe_for_ai(v: string | null): string | null {
   return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
 }
 
-export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
+export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab) {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
   const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했어요.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
@@ -429,7 +432,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   const samples = split_nutrition_samples(raw);
   if (!samples.length) {
-    const result = await extract_single_material(raw, d, dropped, masks_in, filename);
+    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope);
     return orphan_rows.length ? { ...result, warnings: [orphan_warning, ...result.warnings],
       excluded_reason: ('excluded_reason' in result ? result.excluded_reason : undefined)
         ?? (result.changes.length ? undefined : orphan_warning) } : result;
@@ -444,7 +447,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       continue;
     }
     const [part] = matches;
-    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id);
+    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope);
     results.push(result);
   }
   const warnings = results.flatMap((result) => result.warnings);
@@ -458,7 +461,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   };
 }
 
-async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string) {
+async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab) {
   const masks = check_masks(masks_in);
   const s = sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
@@ -502,7 +505,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외. 다른 제품 자료는 해당 제품에서 업로드`);
     }
   }
-  const catalog = catalog_for(d);
+  const catalog = catalog_for(d, scope);
   let r: ExtractResult;
   // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {

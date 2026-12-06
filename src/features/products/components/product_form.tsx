@@ -530,7 +530,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                     const update = (patch: Partial<ExtraNutrient>) => set_c(i, {
                       extra_nutrition: component.extra_nutrition!.map((item, position) => position === index ? { ...item, ...patch } : item),
                     });
-                    return <div key={index} className={cx("grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr_1fr_2fr_auto]")}>
+                    return <div key={index} className={cx("grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1fr_1fr_2fr]")}>
                       <input className={cx(input)} aria-label="추가 성분명" placeholder="예: 칼슘" value={row.name} maxLength={60} onChange={(event) => update({ name: event.target.value })} />
                       <input className={cx(input)} aria-label="추가 성분 수치" placeholder="수치" type="number" min="0" step="any" value={row.value ?? ''} onChange={(event) => update({ value: event.target.value === '' ? null : event.target.valueAsNumber })} />
                       <select className={cx(input)} aria-label="추가 성분 단위" value={row.unit} onChange={(event) => update({ unit: event.target.value as ExtraNutrient['unit'] })}>
@@ -540,11 +540,15 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                         <option value="100g">100g당</option><option value="100mL">100mL당</option>
                       </select>
                       <input className={cx(input)} aria-label="추가 성분 출처" placeholder="성적서명 또는 근거 자료" maxLength={240} value={row.source} onChange={(event) => update({ source: event.target.value })} />
-                      <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => set_c(i, { extra_nutrition: component.extra_nutrition!.filter((_, position) => position !== index) })}>삭제</button>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => set_c(i, { extra_nutrition: component.extra_nutrition!.filter((_, position) => position !== index) })}>삭제</button>
+                      </div>
                     </div>;
                   })}
-                  <button type="button" className={cx(ui.btnSmallSecondary)} disabled={(component.extra_nutrition?.length ?? 0) >= 50}
-                    onClick={() => set_c(i, { extra_nutrition: [...(component.extra_nutrition ?? []), { name: '', value: null, unit: 'mg', basis: `100${component.unit}`, source: '' }] })}>성분 추가</button>
+                  <div className={cx("flex flex-wrap gap-2")}>
+                    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={(component.extra_nutrition?.length ?? 0) >= 50}
+                      onClick={() => set_c(i, { extra_nutrition: [...(component.extra_nutrition ?? []), { name: '', value: null, unit: 'mg', basis: `100${component.unit}`, source: '' }] })}>성분 추가</button>
+                  </div>
                 </fieldset>
               ))}
               {nutrition_preview.extra.map((row) => <div key={row.name} className={cx("text-sm")}>{row.name} · 제품 전체 {row.total == null ? '합산 보류' : `${row.total} ${row.unit}`}</div>)}

@@ -13,6 +13,8 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
+import { scope_changes } from './scope';
+import type { FormTab } from './fields';
 
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
 
@@ -152,11 +154,13 @@ export async function prepare_material(data: FormData) {
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
-export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '') {
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab) {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   try {
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...(await extract_from_text(clean, d, [], masks, filename)) };
+    const r = await extract_from_text(clean, d, [], masks, filename, scope);
+    // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...r, changes: scope_changes(r.changes, scope) };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   }

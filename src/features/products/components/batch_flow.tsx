@@ -10,17 +10,22 @@ import { amount_from_text } from '@/features/products/apply_changes';
 import { nutrition_basis_units } from '@/features/products/form';
 import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
+import type { FormTab } from '@/features/products/fields';
 import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { READ_FAILED, material_file_issue } from './upload_limits';
 import styles from './batch_flow.module.css';
+import popup from './upload_popup.module.css';
 
 type Target = { form: ProductForm };
 type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
   state: 'prep' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[]; excluded_reason?: string }; picked: string[]; hold: Record<string, string>;
   selected_product?: number;
+  confirmed: boolean;   // 가린 글을 사람이 확인함 (가림 0곳이면 확인 없이 읽음)
 };
+/** 읽을 수 있는 파일: 가림 0곳이면 바로, 아니면 확인 체크 필요. 남은 흔적이 있으면 고치기 전까지 읽지 않음 */
+const is_sendable = (it: Item) => it.state === 'ready' && Boolean(it.clean.trim()) && it.warnings.length === 0 && (it.confirmed || it.removed.length + it.manual.length === 0);
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
 };
@@ -51,12 +56,21 @@ export function next_manual_token(masks: Record<string, string>, text: string): 
   return `[직접 가림${Math.max(0, ...nums) + 1}]`;
 }
 
-export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBack, onExpanded }: {
-  target: Target; files: File[]; applyLabel: (n: number) => string;
+export type Prepared = { original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[] };
+
+export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLabel, onPicked, onFinish, onBack, onExpanded, onDirty }: {
+  target: Target; files: File[]; scope?: FormTab; applyLabel: (n: number) => string; onDirty?: (dirty: boolean) => void;
+  /** 이미 가림을 확인한 파일(이름 → 가린 결과). 있으면 가림 확인을 건너뛰고 바로 읽는다 */
+  prepared?: Record<string, Prepared>; onPrepared?: (done: Record<string, Prepared>) => void;
   onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; onFinish: () => void; onBack: () => void;
   onExpanded: (expanded: boolean) => void;
 }) {
-  const [items, setItems] = useState<Item[]>(() => files.map((f) => ({ name: f.name, original: '', clean: '', masks: {}, removed: [], manual: [], warnings: [], state: 'prep', picked: [], hold: {} })));
+  const [items, setItems] = useState<Item[]>(() => files.map((f) => {
+    const done = prepared?.[f.name];
+    return { name: f.name, original: done?.original ?? '', clean: done?.clean ?? '', masks: done?.masks ?? {}, removed: done?.removed ?? [], manual: done?.manual ?? [], warnings: [], state: done ? 'ready' : 'prep', picked: [], hold: {}, confirmed: Boolean(done) };
+  }));
+  // 팝업이 '적용하지 않은 자료가 있는지' 알 수 있게 알린다
+  useEffect(() => { onDirty?.(true); return () => onDirty?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [phase, setPhase] = useState<'review' | 'results'>('review');
   const [notice, setNotice] = useState<string[]>([]);
   const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
@@ -76,6 +90,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     let stop = false;
     (async () => {
       for (let i = 0; i < files.length; i++) {
+        if (prepared?.[files[i].name]) continue;
         const issue = material_file_issue(files[i]);
         if (issue) { patch(i, { warnings: [issue], state: 'failed' }); continue; }
         const fd = new FormData(); fd.append('text', ''); fd.append('file', files[i]);
@@ -94,22 +109,23 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     const text = v.slice(a, b).trim();
     if (!text) { patch(i, { warnings: ['오른쪽 글에서 가릴 부분을 먼저 선택'] }); return; }
     const token = next_manual_token(it.masks, it.clean);
-    patch(i, { clean: v.slice(0, a) + v.slice(a, b).replace(text, token) + v.slice(b), masks: { ...it.masks, [token]: text }, manual: [...it.manual, token], warnings: [], selected_product: undefined, result: undefined });
+    patch(i, { clean: v.slice(0, a) + v.slice(a, b).replace(text, token) + v.slice(b), masks: { ...it.masks, [token]: text }, manual: [...it.manual, token], warnings: [], confirmed: false, selected_product: undefined, result: undefined });
   };
   const unmask = (i: number, token: string) => {
     const it = items[i]; if (!it) return;
     const m = { ...it.masks }; const original = m[token] ?? ''; delete m[token];
-    patch(i, { clean: it.clean.replace(token, original), masks: m, manual: it.manual.filter((t) => t !== token), selected_product: undefined, result: undefined });
+    patch(i, { clean: it.clean.replace(token, original), masks: m, manual: it.manual.filter((t) => t !== token), confirmed: false, selected_product: undefined, result: undefined });
   };
 
-  const sendable = items.filter((it) => it.state === 'ready' && it.clean.trim());
+  const sendable = items.filter(is_sendable);
   const product_sections = items.map(({ clean }) => split_by_product(clean, false, false));
-  const needs_product = items.some((it, i) => it.state === 'ready' && product_sections[i].length >= 2 && !product_sections[i][it.selected_product ?? -1]);
+  const needs_product = items.some((it, i) => is_sendable(it) && product_sections[i].length >= 2 && !product_sections[i][it.selected_product ?? -1]);
   const send = () => start(async () => {
     if (needs_product) return;
+    onPrepared?.(Object.fromEntries(items.filter(is_sendable).map((it) => [it.name, { original: it.original, clean: it.clean, masks: it.masks, removed: it.removed, manual: it.manual }])));
     const work: { base: Item; name: string; clean: string; skip: boolean }[] = [];
     for (const [index, it] of items.entries()) {
-      if (it.state !== 'ready' || !it.clean.trim()) { work.push({ base: it, name: it.name, clean: it.clean, skip: true }); continue; }
+      if (!is_sendable(it)) { work.push({ base: it, name: it.name, clean: it.clean, skip: true }); continue; }
       const selected = product_sections[index][it.selected_product ?? -1];
       work.push({ base: it, name: selected ? `${it.name} · ${selected.product}` : it.name, clean: selected?.text ?? it.clean, skip: false });
     }
@@ -117,7 +133,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
-      try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name); } catch { setNotice([READ_FAILED]); return; }
+      try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name, scope); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
@@ -139,6 +155,13 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
     show_file(null);
     setNotice([]); setPhase('results');
   });
+
+  // 이미 가림을 확인한 자료는 확인 화면 없이 바로 읽는다
+  const auto_sent = useRef(false);
+  useEffect(() => {
+    if (auto_sent.current || !prepared || !files.every((f) => prepared[f.name])) return;
+    auto_sent.current = true; send();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (phase === 'results') {
     const shown = items.filter((it) => it.result);
@@ -383,7 +406,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
   const review_index = active_file;
   return (
     <div>
-      <p className={cx("text-sm text-slate-600")}>파일별 주소 · 연락처 · 단가 가림 결과입니다. <b>상세 보기</b>에서 원래 글과 AI로 보낼 글을 확인해 주세요.</p>
+      <p className={cx("text-sm text-slate-600")}>파일별 가림 결과. <b>상세 보기</b>에서 원문과 AI 전송 글 비교. 확인한 파일만 읽음.</p>
       <div className={cx(review_index !== null && styles.preview, "mt-3")}>
       <ul className={cx(styles.file_list, "divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white")}>
         {items.map((it, i) => (
@@ -391,13 +414,19 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             <button type="button" disabled={it.state === 'prep'} aria-expanded={review_index === i} onClick={() => show_file(review_index === i ? null : i)} className={cx(styles.file_button, review_index === i && "text-primary")}>
               <span className={cx(styles.file_name, "text-sm font-semibold")}>{it.name}</span>
               <span className={cx(styles.file_action, "text-xs text-slate-600")}>{review_index === i ? '닫기' : '상세 보기'}</span>
-              <span className={cx(styles.file_meta, "text-xs")}>
+              {!(it.state === 'ready' && it.warnings.length === 0 && it.removed.length + it.manual.length > 0) && <span className={cx(styles.file_meta, "text-xs")}>
                 {it.state === 'prep' ? <span className={cx("text-slate-500")}>가리는 중…</span>
                   : it.state === 'failed' ? <span className={cx("text-rose-700")}>읽기 불가</span>
-                  : it.warnings.length > 0 ? <span className={cx("text-amber-700")}>남은 흔적 확인 필요</span>
-                  : <span className={cx("text-emerald-700")}>자동으로 가린 것 {it.removed.length + it.manual.length}개 · 남은 흔적 없음</span>}
-              </span>
+                  : it.warnings.length > 0 ? <span className={cx("text-amber-700")}>확인 필요</span>
+                  : <span className={cx("text-slate-600")}>가림 0곳</span>}
+              </span>}
             </button>
+            {it.state === 'ready' && it.warnings.length === 0 && it.removed.length + it.manual.length > 0 && (
+              <div className={popup.check_row}>
+                <span className={cx("text-slate-600")}>가림 {it.removed.length + it.manual.length}곳</span>
+                <span className={it.confirmed ? popup.ok : popup.todo}>{it.confirmed ? '확인함' : '확인 전 · 상세 보기에서 확인'}</span>
+              </div>
+            )}
             {it.state === 'ready' && product_sections[i].length >= 2 && <label className={cx("my-2 flex flex-wrap items-center gap-2 text-sm")}>
               가져올 제품
               <select className={cx("max-w-full rounded-md border border-slate-300 bg-white px-2 py-1")} value={it.selected_product ?? ''}
@@ -420,7 +449,7 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
             {it.state === 'ready' && (
               <div className={cx("mt-2")}>
                 <MaterialReviewText original={it.original} clean={it.clean} area={(el) => { areas.current[i] = el; }} onMask={() => mask_selection(i)}
-                  onEdit={(value) => patch(i, { clean: value, selected_product: undefined, result: undefined })} />
+                  onEdit={(value) => patch(i, { clean: value, warnings: [], confirmed: false, selected_product: undefined, result: undefined })} />
                 <p className={cx("mt-1 text-xs text-slate-500")}>자동으로 가린 것 {it.removed.length}개: {it.removed.length ? it.removed.join(' · ') : '없음'}{it.manual.length > 0 && ` · 직접 가린 것 ${it.manual.length}곳`}</p>
                 {it.manual.length > 0 && (
                   <div className={cx("mt-1 flex flex-wrap gap-2")}>
@@ -433,6 +462,12 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
                   </div>
                 )}
                 {it.warnings.length > 0 && <ul className={cx("mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{it.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+                {it.warnings.length === 0 && it.removed.length + it.manual.length > 0 && (
+                  <label className={popup.confirm_box}>
+                    <input type="checkbox" checked={it.confirmed} onChange={(e) => patch(i, { confirmed: e.target.checked })} />
+                    가린 글을 확인했어요. 이 글만 AI로 보냄
+                  </label>
+                )}
               </div>
             )}
         </div> : null)}
@@ -440,11 +475,11 @@ export function BatchFlow({ target, files, applyLabel, onPicked, onFinish, onBac
       </div>
       {notice.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{notice.map((w) => <li key={w}>{w}</li>)}</ul>}
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
-        <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
+        <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>{scope ? '← 자료 다시 고르기' : '← 탭별로 올리기'}</button>
         <div className={cx("flex items-center gap-3")}>
-          {flagged > 0 && <span className={cx("text-xs text-amber-700")}>흔적이 남은 파일 {flagged}개 확인 필요</span>}
+          {flagged > 0 && <span className={cx("text-xs text-amber-700")}>확인 필요 {flagged}개</span>}
           <button disabled={pending || preparing || needs_product || sendable.length === 0} onClick={send} className={cx(ui.btnPrimary)}>
-            {pending ? 'AI가 읽는 중…' : preparing ? '가리는 중…' : `모두 확인, AI로 보내기 (${sendable.length}개 파일)`}
+            {pending ? 'AI가 읽는 중…' : preparing ? '가리는 중…' : `확인한 ${sendable.length}개 읽기`}
           </button>
         </div>
       </div>

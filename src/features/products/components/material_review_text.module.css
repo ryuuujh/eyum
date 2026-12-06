@@ -1,7 +1,7 @@
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem 0.875rem;
+  gap: 0.5rem 2rem;
 }
 
 .original_heading,
@@ -23,7 +23,8 @@
   box-sizing: border-box;
   display: block;
   width: 100%;
-  height: 23rem;
+  height: auto;
+  min-height: 14rem;
   margin: 0;
   padding: 0.75rem;
   border: 1px solid #cbd5e1;
@@ -33,16 +34,16 @@
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
+  overflow: hidden;
   color: #1e293b;
 }
 
 .original { background: #f8fafc; }
-.edit { position: relative; min-width: 0; }
+.edit { position: relative; min-width: 0; display: flex; flex-direction: column; }
+.edit > .highlight { flex: 1 1 auto; }
 .highlight { pointer-events: none; scrollbar-color: transparent transparent; }
 .highlight mark { color: #1d4ed8; background: #dbeafe; border-radius: 0.15rem; }
-.input { position: absolute; inset: 0; background: transparent; color: transparent; caret-color: #0f172a; resize: none; }
+.input { position: absolute; inset: 0; background: transparent; color: transparent; caret-color: #0f172a; resize: none; height: 100%; overflow: hidden; }
 .input::selection { color: #0f172a; background: #bfdbfe; }
 .input:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
 
