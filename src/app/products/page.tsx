@@ -38,9 +38,11 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     </div>
     <section className={cx("mb-10")}>
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
-        <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
-        <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
+        <div className={cx("flex flex-wrap items-center gap-3")}>
+          <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
           <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
+        </div>
+        <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
       </div>

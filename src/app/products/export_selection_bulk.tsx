@@ -28,9 +28,10 @@ export function ExportSelectionBulk({ kind, rows }: { kind: 'product' | 'accesso
     router.refresh();
   });
   if (!rows.length) return null;
+  const all_selected = rows.every((row) => row.selected);
   return <div className={cx("flex flex-wrap items-center gap-2")}>
-    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={pending || rows.every((row) => row.selected)} onClick={() => apply(true)}>전체 선택</button>
-    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={pending || rows.every((row) => !row.selected)} onClick={() => apply(false)}>전체 해제</button>
+    <button type="button" aria-pressed={all_selected} disabled={pending} onClick={() => apply(!all_selected)}
+      className={cx(ui.btnSmallSecondary)} style={all_selected ? { background: 'var(--color_primary)', borderColor: 'var(--color_primary)', color: '#fff' } : undefined}>{all_selected ? '✓ 전체 선택' : '전체 선택'}</button>
     {message && <span role="alert" className={cx("text-xs text-rose-700")}>{message}</span>}
   </div>;
 }
