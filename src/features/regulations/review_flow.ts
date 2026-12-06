@@ -91,9 +91,10 @@ function next_target(questions: FlowQuestion[], answers: Record<string, unknown>
 }
 
 // ①의 ‘다음’: HS 미등록·확인 전이어도 진행한다. 처음이면 첫 질문(next_id가 있으면 그 질문), 이미 연 적이 있으면 보던 질문으로 간다. 질문이 없으면 ③으로 간다.
+// 처음: ②를 연 적이 없거나, 열었어도 질문 카드를 본 적이 없을 때(2026-12-06 보완: ③을 먼저 미리 봤거나 첫 질문을 고르는 중에 ②를 연 경우).
 export function next_from_hs(flow: ReviewFlow, questions: FlowQuestion[], next_id?: string | null, answers: Record<string, unknown> = {}): FlowMove {
   if (!questions.length) return { flow: { ...flow, reached: "result", view: "result" }, to: "result" };
-  const first = flow.reached === "hs";
+  const first = flow.reached === "hs" || (!flow.current && !flow.trail?.length);
   const picked = first ? next_target(questions, answers, next_id) : -1;
   const index = first ? Math.max(picked, 0) : current_index(flow, questions);
   // 처음 여는 ②: 방문 기록을 그 질문 하나로 시작한다(예전 ①의 기록이 남지 않게).

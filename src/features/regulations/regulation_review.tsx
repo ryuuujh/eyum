@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { basic_documents, classification_sources } from "./checklist";
@@ -28,16 +28,17 @@ import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
-import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
+import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
 import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import type { SaveState } from "./draft_saver";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import {
   current_index, edit_target, is_last_question, needs_pick, next_from_hs, next_question, open_target, previous_question, prune_trail, question_position,
-  shown_stage, start_flow, view_stage,
+  start_flow,
   type FlowMove, type FlowStage, type FlowTarget, type ReviewFlow,
 } from "./review_flow";
+import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, shown_to_record } from "./review_nav";
 import styles from "./regulations.module.css";
 
 function fr_why_for(id: string) {
@@ -45,8 +46,8 @@ function fr_why_for(id: string) {
   return kind === "eu_entry" ? fr_why.entry : fr_why[kind as keyof typeof fr_why] ?? fr_why.processed;
 }
 
-// 규제 탭 검토 화면. 한 제품의 ‘HS 코드 → 제품 특성 → 체크리스트’를 순서대로 연다(review_flow.ts).
-// 연 단계는 위에 남고 다음 단계가 아래에 열리며 그 위치로 스크롤한다. 제품 특성은 한 카드에 한 질문씩 바뀐다.
+// 규제 탭 검토 화면(2안, review_nav.ts). 한 제품의 ① HS 코드 · ② 제품 특성 · ③ 체크리스트 가운데 고른 단계 하나만 그린다.
+// 단계는 위의 단계 탭(selected_products.tsx)이나 카드 버튼(‘다음’·‘이전’·체크리스트의 질문 버튼)으로 바꾼다. 제품 특성은 한 카드에 한 질문씩 바뀐다.
 const sections = {
   hs: { no: 1, id: "review_hs", title: "HS 코드", detail: "1차 스크리닝 · HS 상태와 품목코드 검토 결과" },
   traits: { no: 2, id: "review_traits", title: "제품 특성", detail: "2차 스크리닝 · 이 제품과 수출국에 필요한 질문" },
@@ -64,108 +65,55 @@ function SectionHead({ section, children }: { section: (typeof sections)[keyof t
 const ids = {
   hs_next: "review_hs_next", card: "review_question", card_title: "review_question_title",
   result_title: `${sections.result.id}_title`, docs_toggle: "basic_docs_toggle", docs_panel: "basic_docs_preview",
-  save_line: "review_save_line", save_result: "review_save_result",
+  save_line: "review_save_line", save_result: "review_save_result", panel: "product_regulation_review", bar: "review_step_bar",
 } as const;
 
-// 고정된 제품 탭 줄의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
+// 단계 탭 줄(화면 상단에 고정)의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
 function bar_bottom() {
-  return document.querySelector("[role=tablist]")?.parentElement?.getBoundingClientRect().bottom ?? 0;
+  return document.getElementById(ids.bar)?.getBoundingClientRect().bottom ?? 0;
+}
+// element 윗변이 탭 줄 아래로 가려졌으면 탭 줄 바로 아래(8px)로 올린다. 이미 보이면 움직이지 않는다.
+function keep_top(element: HTMLElement | null) {
+  if (!element) return;
+  const gap = element.getBoundingClientRect().top - (bar_bottom() + 8);
+  if (gap < 0) window.scrollBy(0, gap);
 }
 
-// 스크롤 방식은 보고 있는 단계(view)로 정한다.
-//   - ①·②: 검토 박스(review_space)만 안에서 스크롤한다. 국가 선택·제목·제품 탭은 그대로다(바깥 페이지 scrollY 변화 없음).
-//   - ③: 박스 제한을 풀고 페이지 스크롤 하나로 읽는다.
-// 모드 전환(data-inner)과 높이 계산은 RegulationReview의 useLayoutEffect가, 이동 스크롤은 아래 reveal·restore가 한다.
-const space_id = "review_space";
-const title_gap = 12; // 단계 제목 영역을 탭 줄 아래 12px에 둔다(③의 scroll-margin-top과 같은 기준).
-const reduce_motion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const inner_space = () => {
-  const space = document.getElementById(space_id);
-  return space && space.dataset.inner !== undefined ? space : null;
-};
-// 박스 안 스크롤에서 element 윗변을 탭 줄 아래 gap(px)에 둘 scrollTop.
-function inner_top(space: HTMLElement, element: HTMLElement, gap = title_gap) {
-  return Math.max(0, Math.round(space.scrollTop + element.getBoundingClientRect().top - (bar_bottom() + gap)));
-}
-
-// 이동 결과(review_flow.ts의 to)를 화면에 반영한다. 초점은 preventScroll로 옮겨 즉시 스크롤이 애니메이션을 끊지 않게 한다.
-//   - ①↔②(hs·traits): 박스 안에서만 부드럽게 스크롤해 단계 제목을 탭 줄 바로 아래에 둔다(①은 박스 맨 위).
-//   - ③(result): 모드 전환 효과가 박스 제한을 먼저 풀고 같은 화면을 유지하도록 페이지 위치를 맞춘다. 레이아웃이 반영된 다음 프레임에
-//     페이지 전체를 부드럽게 스크롤해 ③ 제목을 탭 줄 바로 아래(CSS scroll-margin-top)에 둔다.
-//   - 질문 사이(card): 스크롤하지 않고 초점만 옮긴다. 카드 윗부분이 탭 줄 위로 지나갔거나 박스 아래에 있으면 박스 안에서 윗변만 다시 보이게 한다.
-//   - 체크리스트 버튼(target): ② 상단이 보이게(② 제목을 탭 줄 아래에) 박스 안 위치를 맞추고, 대상이 박스 밖이면 그 대상까지 옮긴다.
-// ‘동작 줄이기’를 켠 사용자는 같은 위치로 즉시 이동한다.
-function reveal(to: FlowTarget) {
+// 이동 결과(review_flow.ts·review_nav.ts의 to)를 화면에 반영한다. 본문에는 한 단계만 있으므로 단계가 바뀌면 그 단계의 맨 위를 보이고,
+// 초점은 preventScroll로 옮긴다. view: 제품 전환·국가 전환처럼 초점을 옮기지 않고 위치만 맞출 때(드롭다운·국가 선택에 초점이 남는다).
+//   - hs·traits·result: 단계 제목에 초점. 질문 사이(card): 카드 제목에 초점.
+//   - 체크리스트의 질문·입력란 버튼(target): ②를 열고 그 질문의 선택지(또는 입력란)에 초점을 둔다.
+export type RevealTarget = FlowTarget | "view";
+function reveal(to: RevealTarget) {
   const by_id = (id: string) => document.getElementById(id);
   const focus = (element: HTMLElement | null) => element?.focus({ preventScroll: true });
-  const behavior: ScrollBehavior = reduce_motion() ? "auto" : "smooth";
-  const space = inner_space();
-  if (to === "result") {
-    focus(by_id(ids.result_title));
-    requestAnimationFrame(() => by_id(sections.result.id)?.scrollIntoView({ block: "start", behavior }));
-    return;
-  }
-  if (to === "hs" || to === "traits") {
-    const section = by_id(sections[to].id);
-    if (space && section) space.scrollTo({ top: to === "hs" ? 0 : inner_top(space, section), behavior });
-    else section?.scrollIntoView({ block: "start", behavior });
-    focus(by_id(to === "hs" ? ids.hs_next : ids.card_title));
+  const panel = by_id(ids.panel);
+  if (to === "view") { keep_top(panel); return; }
+  if (to === "hs" || to === "traits" || to === "result") {
+    keep_top(panel);
+    focus(by_id(to === "traits" ? ids.card_title : `${sections[to].id}_title`) ?? by_id(`${sections[to].id}_title`));
     return;
   }
   const card = by_id(ids.card);
   if (to === "card") {
-    if (card && space) {
-      const top = card.getBoundingClientRect().top;
-      const bottom = space.getBoundingClientRect().bottom;
-      if (top < bar_bottom() || top > bottom - 80) space.scrollTop = inner_top(space, card);
-    }
+    keep_top(card);
     focus(by_id(ids.card_title));
     return;
   }
-  const traits = by_id(sections.traits.id);
-  if (space && traits) space.scrollTop = inner_top(space, traits);
+  keep_top(panel);
   const field = by_id(to.target);
   const target = field && field.matches("input") ? field
     : card?.querySelector<HTMLElement>("input[type=radio]:checked") ?? card?.querySelector<HTMLElement>("input") ?? null;
-  if (space && target) {
-    const box = target.getBoundingClientRect();
-    if (box.bottom > space.getBoundingClientRect().bottom - 16) space.scrollTop = inner_top(space, target, 120);
-  }
+  if (target && target.getBoundingClientRect().bottom > window.innerHeight - 16) target.scrollIntoView({ block: "center" });
   focus(target);
 }
 
-// 제품·국가를 바꿔 이 검토가 다시 보일 때 보던 단계(view)를 복원한다. 즉시 이동하고 초점은 옮기지 않는다(방향키로 탭을 옮기는 중일 수 있다).
-//   - ①·②: 페이지 맨 위(국가 선택~제품 탭이 보임)로 두고, 박스 안에서 ①은 맨 위, ②는 ② 제목을 탭 줄 바로 아래에 둔다.
-//   - ③: ③ 제목을 탭 줄 바로 아래에 둔다(페이지 스크롤).
-function restore(view: FlowStage) {
-  const space = inner_space();
-  const section = document.getElementById(sections[view].id);
-  if (view === "result" || !space) {
-    section?.scrollIntoView({ block: "start" });
-    return;
-  }
-  window.scrollTo(0, 0);
-  space.scrollTop = view === "hs" || !section ? 0 : inner_top(space, section);
-}
-
-// 박스 안 모드의 높이(--reg_inner_h)와 ② 도착용 트랙 최소 높이(--reg_track_min, ②를 열었을 때만).
-//   - 내부 높이: 페이지 맨 위에서 볼 때 박스가 화면 아래 16px 전에서 끝나는 높이(최소 320px). 페이지 스크롤과 무관하게 문서 위치로 잰다.
-//   - 트랙 최소 높이: ② 영역 위치 − (탭 줄 아래 여백 + 12px) + 내부 높이. ① 영역 높이에만 달려 있어 질문 카드가 바뀌어도 그대로다.
-function fit_space(space: HTMLElement) {
-  const box = space.getBoundingClientRect();
-  const height = Math.max(320, Math.floor(window.innerHeight - (box.top + window.scrollY) - 16));
-  space.style.setProperty("--reg_inner_h", `${height}px`);
-  const track = space.firstElementChild as HTMLElement | null;
-  const traits = document.getElementById(sections.traits.id);
-  if (!track || !traits) {
-    delete space.dataset.tail;
-    return;
-  }
-  const offset = traits.getBoundingClientRect().top - track.getBoundingClientRect().top;
-  const gap = bar_bottom() - box.top + title_gap;
-  space.style.setProperty("--reg_track_min", `${Math.ceil(offset - gap + height) + 1}px`);
-  space.dataset.tail = "";
-}
+// 단계 탭과 검토 사이의 주고받기(selected_products.tsx).
+//   - StepCommand: 화면이 열린 제품의 검토에 넘기는 명령. enter = 제품 전환(stage는 기준 단계, null이면 저장된 단계 복원), step = 단계 탭.
+//     country: 명령이 생길 때의 수출국. 다른 국가에서 온 명령은 적용하지 않는다(진행 초안을 기다리는 동안 국가가 바뀐 경우).
+//   - StepReport: 검토가 알려 주는 지금 단계와 탭 아래 요약. ready는 진행 초안까지 불러와 단계를 그리고 있는지.
+export type StepCommand = { seq: number; code: string; kind: "enter" | "step"; country: string | null; stage: FlowStage | null };
+export type StepReport = { stage: FlowStage; ready: boolean; summary: Record<FlowStage, string>; blocked: FlowStage[] };
 
 type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
   | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
@@ -330,7 +278,7 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
       <p>{row.reason}</p>
       <a href={row.source.url} target="_blank" rel="noreferrer">{row.source.name} ↗</a>
     </li>)}</ul>
-    <p className={styles.note}>미리보기만 보여줘요. 동물성 원료·국가별 서류를 포함한 전체 체크리스트는 제품 특성 질문을 마치면 열려요.</p>
+    <p className={styles.note}>미리보기만 보여줘요. 동물성 원료·국가별 서류를 포함한 전체 체크리스트는 위의 ③ 체크리스트 탭에서 언제든 볼 수 있어요.</p>
     <div className={styles.actions}><button type="button" onClick={close}>미리보기 닫기</button></div>
   </div>;
 }
@@ -392,15 +340,21 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
 }
 
 // 제품 코드별로 마운트를 유지해 답변·진행 단계·보던 질문·필터를 보관하고, 현재 열어 둔 제품만 화면에 그린다.
-export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, picks, account }: {
+// register: 단계 탭 클릭·제품 전환 명령을 받을 함수를 화면에 등록한다(화면의 이벤트 처리 안에서 바로 부른다).
+// entry: 이 제품으로 전환한 마지막 명령. 검토가 아직 없을 때(제품 정보를 불러오는 중) 전환됐으면, 진행 초안을 불러온 뒤 이 명령으로 진입 단계를 정한다.
+// report: 지금 단계와 탭 요약을 화면에 알린다. user_step: 카드 버튼(‘다음’·‘이전’ 등)으로 사용자가 단계를 옮겼음을 알린다.
+// user_edit: 사용자가 답·글자 입력을 바꿨음을 알린다(이후 제품 전환은 보던 단계 기준).
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, picks, account, entry, register, report, user_step, user_edit }: {
   country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
-  show_start: () => void; picks: SgPickStore; account: ReviewAccount;
+  picks: SgPickStore; account: ReviewAccount; entry: StepCommand | null;
+  register: (code: string, handler: (command: StepCommand) => void) => () => void; report: (value: StepReport) => void; user_step: () => void;
+  user_edit: () => void;
 }) {
   const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
   const [input, set_input] = useState<ReviewInput>(empty_input);
   const { answers, texts } = input;
-  // 진행 단계와 카드에 보이는 질문. 국가마다 따로 두고(처음 방문한 국가는 ①부터), 변경은 review_flow.ts의 함수로만 한다.
+  // 진행 단계와 카드에 보이는 질문. 국가마다 따로 두고(처음 방문한 국가는 ①부터), 변경은 review_flow.ts·review_nav.ts의 함수로만 한다.
   // 답(input)은 국가 간에 공유한다.
   const [flows, set_flows] = useState<Partial<Record<Country["code"], ReviewFlow>>>({});
   const flow = flows[country.code] ?? start_flow;
@@ -408,60 +362,27 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
   const [guide, set_guide] = useState<{ country: Country["code"]; id: string | null } | null>(null);
   // 이동 직후 한 번만 할 스크롤·초점. 렌더가 끝난 뒤 실행한다(AI 문구 도착 등 다른 렌더에는 아무것도 하지 않는다).
-  const pending = useRef<FlowTarget | null>(null);
-  // 지금 화면에 보이는 국가(안 보이면 null). 제품 탭이나 국가를 바꿔 이 값이 바뀌면 보던 단계로 복원한다.
+  const pending = useRef<RevealTarget | null>(null);
+  // 단계 탭·제품 전환 명령을 처리하는 함수(렌더마다 effect에서 최신으로 바꾼다)와, 진행 초안을 불러오는 동안 온 제품 전환 명령.
+  const handle = useRef<(command: StepCommand) => void>(() => {});
+  const waiting_entry = useRef<StepCommand | null>(null);
+  const latest = useRef<{ active: boolean; country: CountryCode; entry: StepCommand | null }>({ active, country: country.code, entry });
+  // 지금 화면에 보이는 국가(안 보이면 null). 제품이나 국가를 바꿔 이 값이 바뀌면 그 단계의 맨 위를 보인다(초점은 옮기지 않음).
   const shown = useRef<string | null>(null);
   useEffect(() => {
     const key = active ? country.code : null;
     if (key !== shown.current) {
       shown.current = key;
       pending.current = null;
-      if (key) restore(view_stage(flow, review_questions(product, country.code, input.answers)));
-      return;
-    }
-    const to = pending.current;
-    if (!to || !active) return;
-    pending.current = null;
-    reveal(to);
-  });
-  // 박스 안 스크롤 모드(①·②를 보는 동안). 렌더 직후·그리기 전에 적용해, 이어지는 이동 스크롤(useEffect)이 바뀐 레이아웃을 쓴다.
-  // review_space는 제품들이 함께 쓰므로 지금 보이는 검토만 바꾼다. applied는 이 검토가 마지막으로 적용한 국가·모드다.
-  //   - 같은 국가에서 ②→③(박스 → 페이지): 박스 안 스크롤만큼 페이지를 내려 같은 화면을 유지한 뒤 제한을 푼다. 그다음 reveal이 페이지를 부드럽게 내린다.
-  //   - 같은 국가에서 ③→②(‘답변 수정’ 등, 페이지 → 박스): 페이지를 맨 위로 올린다. 박스 안 위치는 reveal이 정한다.
-  //   - 제품·국가 전환: 모드만 맞추고 위치는 restore가 정한다.
-  const inner = active && view_stage(flow, review_questions(product, country.code, input.answers)) !== "result";
-  const applied = useRef<{ key: string; inner: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const space = document.getElementById(space_id);
-    if (!active || !space) return;
-    const last = applied.current;
-    const moved = last !== null && last.key === country.code && last.inner !== inner;
-    applied.current = { key: country.code, inner };
-    if (inner) {
-      space.dataset.inner = "";
-      fit_space(space);
-      if (moved) window.scrollTo(0, 0);
-    } else if (space.dataset.inner !== undefined) {
-      const kept = space.scrollTop;
-      delete space.dataset.inner;
-      delete space.dataset.tail;
-      if (moved && kept) window.scrollBy(0, kept);
+      if (key) reveal("view");
+    } else {
+      const to = pending.current;
+      if (to && active) {
+        pending.current = null;
+        reveal(to);
+      }
     }
   });
-  // 박스 안 모드에서는 ① 영역(후보 목록·미리보기·제품 정보 펼침)이나 창 크기가 바뀌면 높이를 다시 잰다.
-  useLayoutEffect(() => {
-    const space = document.getElementById(space_id);
-    const hs = document.getElementById(sections.hs.id);
-    if (!inner || !space || !hs) return;
-    const fit = () => { if (space.dataset.inner !== undefined) fit_space(space); };
-    const observer = new ResizeObserver(fit);
-    observer.observe(hs);
-    window.addEventListener("resize", fit);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", fit);
-    };
-  }, [inner]);
   // 계정 저장(진행 초안). 로그인한 사용자만. 이 제품의 국가별 초안을 처음 한 번 불러오고, 불러오는 동안에는 검토를 그리지 않아
   // 빈 첫 화면이 기존 초안을 덮어쓰지 않게 한다. 불러온 뒤에는 답·진행 위치가 바뀔 때마다 그 국가 초안을 자동 저장한다(draft_saver.ts).
   const store = account.mode === "ready" ? account : null;
@@ -485,9 +406,17 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         if (at >= 0) rows[at] = row; else rows.push(row);
       }
       const restored = restore_drafts(product, rows);
-      for (const row of rows) known.current.set(row.country, JSON.stringify(encode_draft(product, row.country, restored.input, restored.flows[row.country])));
+      remember_loaded(product, rows, restored, known.current);
+      // 불러오는 동안 이 제품으로 전환했으면 불러온 진행 상태 위에서 진입 단계를 정한다(빈 ① 상태로 정하지 않는다).
+      // 단, 그 명령이 생긴 제품·국가가 지금도 열려 있고 그 뒤 새 전환이 없을 때만(review_nav.ts entry_applies). 그사이 국가나 제품을 바꿨으면
+      // 명령을 버리고 불러온 진행 상태를 그대로 보인다(다른 국가 초안을 ③ 등으로 바꿔 저장하지 않는다).
+      const now = latest.current;
+      const pending_entry = waiting_entry.current ?? (now.active ? now.entry : null);
+      waiting_entry.current = null;
       set_input(restored.input);
-      set_flows(restored.flows);
+      set_flows(pending_entry?.kind === "enter"
+        ? loaded_flows(restored.flows, pending_entry, { code: product.code, country: now.country, active: now.active, latest: now.entry })
+        : restored.flows);
       shown.current = null;
       set_load({ status: "ready", resumed: restored.resumed, recheck: restored.recheck });
     }, (error) => {
@@ -498,12 +427,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 지금 답·진행 위치를 국가별 초안으로 저장 대기열에 넣는다(바뀐 국가만).
   function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, kind: "choice" | "text") {
     if (!store) return;
-    for (const code of draft_countries) {
-      if (!next_flows[code] && !known.current.has(code)) continue;
-      const payload = encode_draft(product, code, next_input, next_flows[code]);
-      const json = JSON.stringify(payload);
-      if (known.current.get(code) === json) continue;
-      known.current.set(code, json);
+    for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current)) {
       // 순번(seq)과 이 페이지의 ID(client): 페이지를 떠날 때의 요청과 보내던 요청이 뒤바뀌어 도착해도 DB가 예전 값으로 덮지 않는다(마이그레이션 트리거).
       const ordered = { ...payload, seq: next_seq(), client: page_id };
       store.saver.schedule(`${product.code}:${code}`, (draft) => store.store.save_draft(product.code, code, draft), ordered, kind,
@@ -537,13 +461,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const pick_state = useSgPick(picks, pick_key, sheet,
     active && sg && open.length > 0 && account.mode !== "checking" && load.status !== "loading");
 
-  if (!active) return null;
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 계산한다.
   const questions = review_questions(product, country.code, answers);
   const unanswered = questions.filter((question) => !answers[question.id]);
-  const stage = shown_stage(flow, questions);
-  const index = current_index(flow, questions);
-  const question = index >= 0 ? questions[index] : undefined;
+  // 지금 본문에 그리는 단계(2안: 한 단계만). ② 탭을 눌러 첫 질문을 기다리는 중이어도 ②.
+  const stage: FlowStage = flow.view;
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
   const local_default = (reason: string) => {
     const pick = default_pick(sheet);
@@ -557,8 +479,16 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 다음으로 열 질문: 규칙 밖 미답 질문(시연 증숙 질문)이 있으면 그 질문, 아니면 고른 다음 질문. 프랑스는 목록 순서(undefined).
   const other_open = questions.find((item) => !answers[item.id] && !is_sg_rule_question(product, item.id));
   const next_id = !sg ? undefined : other_open ? other_open.id : chosen_id ?? null;
+  // ②에 보이는 진행 상태(review_nav.ts shown_flow). 질문을 본 적 없이 ②를 열었으면(③을 먼저 미리 본 경우 포함) ①의 ‘다음’과 같은 첫 질문,
+  // 싱가포르 AI가 첫 질문을 고르는 중이면 null(‘질문을 고르는 중’ 카드). 응답(실패 시 기본 질문)이 오면 다시 누르지 않아도 그 질문을 보인다.
+  // 이 상태는 답하거나 카드 버튼을 누를 때 진행 상태로 확정한다(change_input·go).
+  const waiting_first = pick_waiting && !other_open;
+  const view_flow = shown_flow(flow, questions, answers, next_id, waiting_first);
+  const card_flow = view_flow ?? flow;
+  const index = view_flow ? current_index(view_flow, questions) : -1;
+  const question = index >= 0 ? questions[index] : undefined;
   // 방문 기록에 이미 연 다음 질문이 있으면(‘이전’으로 돌아온 경우) AI 응답을 기다리지 않는다.
-  const waiting_next = !!pick_waiting && !other_open && needs_pick(flow, questions, answers);
+  const waiting_next = !!pick_waiting && !other_open && needs_pick(card_flow, questions, answers);
   // 제목과 그 아래 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
   const title_of = (item: Question): TitleView => question_title(item, input, chosen, chosen_id, product);
   const answered = questions.length - unanswered.length;
@@ -586,23 +516,27 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     : hs_missing_notice;
   // HS가 확인되지 않은 동안의 국가별 안내: 싱가포르는 후보 조회 조건, 프랑스는 CN 직접 입력(HS가 선행 조건이 아님).
   const hs_hint = hs_state === "missing" ? hs_country_notice[country.code]
-    : "HS 확인과 별개로 ‘다음’을 눌러 제품 특성 질문에 바로 답할 수 있어요. 기본 서류는 ‘기본 서류 먼저 보기’에서 먼저 확인할 수 있어요.";
+    : "HS 확인과 별개로 ‘다음’을 눌러 제품 특성 질문에 바로 답할 수 있어요. 체크리스트는 위의 ③ 탭에서 언제든 볼 수 있어요.";
   // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
   const finding = { country, product, code, animal, sfa, egg, comp, steam };
 
   // 카드 위 질문 번호: 싱가포르는 실제로 연 순서(방문 기록), 프랑스는 목록 순번.
-  const position = question_position(flow, questions, sg);
+  const position = question_position(card_flow, questions, sg);
   // 답 변경: 입력을 바꾸고, 답 변경으로 사라진 질문을 국가별 방문 기록에서 뺀다(review_flow.ts prune_trail).
   function change_input(update: (old: ReviewInput) => ReviewInput, kind?: "text") {
     change_kind.current = kind ?? "choice";
     const next = update(input);
     if (next === input) return;
     set_input(next);
+    user_edit();
+    // ②에 고른 첫 질문을 보이던 중이면(아직 진행 상태에 없음) 답하는 순간 그 질문을 진행 상태로 확정한다(답으로 다음 선택이 바뀌어도 카드가 그대로).
+    const commit = stage === "traits" && view_flow && view_flow !== flow ? view_flow : null;
     set_flows((old) => {
-      let changed = false;
-      const pruned: Partial<Record<Country["code"], ReviewFlow>> = { ...old };
-      for (const code of Object.keys(old) as Country["code"][]) {
-        const flow_now = old[code];
+      let changed = !!commit;
+      const base = commit ? { ...old, [country.code]: commit } : old;
+      const pruned: Partial<Record<Country["code"], ReviewFlow>> = { ...base };
+      for (const code of Object.keys(base) as Country["code"][]) {
+        const flow_now = base[code];
         if (!flow_now) continue;
         const after = prune_trail(flow_now, review_questions(product, code, next.answers));
         if (after !== flow_now) { pruned[code] = after; changed = true; }
@@ -610,11 +544,18 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       return changed ? pruned : old;
     });
   }
-  function go(move: FlowMove | null) {
+  // by_user: 사용자가 단계를 옮겼음(이후 제품 전환의 기준). focus: 끝나면 그 단계·질문에 초점(제품 전환은 위치만 맞춘다).
+  function go(move: FlowMove | null, by_user = true, focus = true) {
     if (!move) return;
-    pending.current = move.to;
+    pending.current = focus ? move.to : "view";
     set_flows((old) => ({ ...old, [country.code]: move.flow }));
     set_guide(move.guide ? { country: country.code, id: move.flow.current } : null);
+    if (by_user) user_step();
+  }
+  // 단계 탭·제품 전환으로 그 단계를 연다(review_nav.ts open_step). ③은 보기만 바꾸고 답·결과 이력은 그대로다.
+  // ②의 첫 질문을 고르는 중이면 질문 없이 ②를 바로 연다(본문은 ‘질문을 고르는 중’, 응답이 오면 shown_flow가 그 질문을 보인다).
+  function choose_step(target: FlowStage, by_user: boolean, focus: boolean) {
+    go(open_step(flow, questions, target, answers, next_id, !seen_question(flow) && waiting_first), by_user, focus);
   }
   // 체크리스트·미답 목록의 질문 버튼(q_{질문})과 입력란 버튼(input_{입력}). 그 질문을 카드에 열고 대상으로 이동한다.
   const go_target = (target: string) => go(open_target(flow, questions, target));
@@ -636,9 +577,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     set_guide(null);
     set_docs_open(false);
     pending.current = null;
-    document.getElementById(space_id)?.scrollTo({ top: 0 });
+    user_step();
     reload_detail();
-    show_start();
+    requestAnimationFrame(() => keep_top(document.getElementById(ids.panel)));
   }
 
   function close_docs() {
@@ -646,13 +587,52 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     document.getElementById(ids.docs_toggle)?.focus({ preventScroll: true });
   }
   // ‘기본 서류 먼저 보기’: ③을 열기 전, 보고 있는 단계(①이면 HS 카드, ②면 질문 카드)에 하나만 둔다. ③을 열면 전체 체크리스트에 같은 행이 있다.
-  const docs_in_hs = view_stage(flow, questions) === "hs";
+  const docs_in_hs = stage === "hs";
   const docs_toggle = stage !== "result" && <button type="button" id={ids.docs_toggle} className={styles.docs_toggle}
     aria-expanded={docs_open} aria-controls={docs_open ? ids.docs_panel : undefined} onClick={() => set_docs_open((open) => !open)}>
     {docs_open ? "기본 서류 미리보기 닫기" : "기본 서류 먼저 보기"}
   </button>;
   const docs_panel = stage !== "result" && docs_open && <BasicDocsPreview country={country} close={close_docs} />;
 
+  // 단계 탭·제품 전환 명령 처리(화면의 이벤트 처리 안에서 불린다). 진행 초안을 다 불러온 뒤(loaded)에만 바로 적용하고,
+  // 불러오는 중에 온 제품 전환은 불러온 뒤 그 진행 상태 위에서 적용한다(위 불러오기 effect). 단계 탭은 불러오는 동안 화면이 막는다.
+  //   - step(단계 탭) → 그 단계(review_nav.ts open_step). enter(제품 전환) → 처음 검토하는 제품은 ①, 검토한 제품은 기준 단계 또는 저장된 단계.
+  // 그리고 지금 단계·탭 요약·누를 수 없는 탭(② 첫 질문을 고르는 중)을 화면에 알린다.
+  const loaded = account.mode !== "checking" && load.status !== "loading" && load.status !== "failed";
+  // ②에 고른 첫 질문 카드가 실제로 보이면(열린 제품·국가, 초안을 다 불러옴) 그 질문 ID·방문 위치를 진행 상태에 기록한다(review_nav.ts shown_to_record).
+  // 그러면 자동 임시 저장이 그 질문을 보내 답하기 전에 새로고침해도 같은 질문이 열린다. ‘고르는 중’만 보이거나 화면에 없는 제품·국가는 기록하지 않는다.
+  // 렌더 중 바로 갱신한다(React의 ‘렌더 중 상태 조정’ 방식). 기록한 뒤에는 shown_flow가 같은 값을 돌려주므로 한 번만 일어난다.
+  const record = shown_to_record(flow, view_flow, active && loaded);
+  if (record) set_flows((old) => ({ ...old, [country.code]: record }));
+  const summary: Record<FlowStage, string> = {
+    hs: hs_badge,
+    traits: questions.length && !seen_question(flow) && waiting_first ? "질문을 고르는 중…" : questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음",
+    result: unanswered.length ? `미답 ${unanswered.length}개 · 판정 대기 포함` : "답변 반영됨",
+  };
+  // 단계 탭은 모두 누를 수 있다(2026-12-06 보완: AI가 첫 질문을 고르는 중에도 ②는 바로 열린다).
+  const blocked: FlowStage[] = [];
+  useEffect(() => {
+    latest.current = { active, country: country.code, entry };
+    handle.current = (command) => {
+      if (!loaded) {
+        if (command.kind === "enter") waiting_entry.current = command;
+        return;
+      }
+      if (command.kind === "step") {
+        if (command.stage) choose_step(command.stage, true, true);
+        return;
+      }
+      if (command.country !== country.code) return;
+      const next = entered_flows(flows, country.code, command.stage);
+      if (next === flows) return;
+      pending.current = "view";
+      set_flows(next);
+    };
+    if (active && loaded) report({ stage, ready: true, summary, blocked });
+  });
+  useEffect(() => register(product.code, (command) => handle.current(command)), [register, product.code]);
+
+  if (!active) return null;
   if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;
   if (load.status === "loading") return <p role="status" className={styles.message}>이어서 검토할 진행 상태를 불러오는 중이에요.</p>;
   if (load.status === "failed") return <div role="alert" className={styles.message}>
@@ -684,9 +664,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   }
   const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
-  // 저장 상태 한 줄은 지금 보고 있는 단계의 카드 버튼 아래에 하나만 둔다(① ‘다음’ 아래, ② 질문 버튼 아래, ③ 결과 버튼 아래).
-  // 단계 위치(탭 줄 아래 도착 위치)를 밀지 않고, 답하는 동안 바로 보인다.
-  const view_now = view_stage(flow, questions);
+  // 저장 상태 한 줄은 단계 탭 바로 아래(본문 맨 위)에 하나만 둔다. 어느 단계에서든 임시 저장 여부를 같은 자리에서 본다.
   const save_line = <div id={ids.save_line} className={styles.save_line} data-save-state={store && load.status === "ready" ? save_state.status : load.status === "skipped" ? "skipped" : account.mode}>
     {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
     {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
@@ -712,11 +690,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
         : "지금 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 남겨요."}
     </p>
-    {view_now === "result" && save_line}
   </>;
 
   return <>
-    <section id={sections.hs.id} className={styles.review_section} aria-labelledby={`${sections.hs.id}_title`}>
+    {save_line}
+    {stage === "hs" && <section id={sections.hs.id} className={styles.review_section} aria-labelledby={`${sections.hs.id}_title`}>
       <SectionHead section={sections.hs}>
         <span className={hs_state === "confirmed" ? styles.badge_confirmed : styles.badge_pending} data-hs-state={hs_state}>{hs_badge}</span>
       </SectionHead>
@@ -751,27 +729,32 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         <div className={`${styles.actions} ${styles.flow_actions}`}>
           {docs_in_hs && docs_toggle}
           <Link href={href}>제품 관리 열기</Link>
-          <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next" disabled={flow.reached === "hs" && waiting_next}
-            onClick={() => go(next_from_hs(flow, questions, next_id, answers))}>{flow.reached === "hs" && waiting_next ? "질문을 고르는 중…" : questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
+          {/* 질문이 있으면 ② 탭과 같다(첫 질문을 고르는 중이면 ②를 바로 열고 ‘질문을 고르는 중’). 질문이 없으면 ③으로. */}
+          <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next"
+            onClick={() => (questions.length ? choose_step("traits", true, true) : go(next_from_hs(flow, questions, next_id, answers)))}>{questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
         </div>
-        {view_now === "hs" && save_line}
         {docs_in_hs && docs_panel}
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </div>
-    </section>
+    </section>}
 
-    {stage !== "hs" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
+    {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
       <SectionHead section={sections.traits}>
         {questions.length > 0 && <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>답변 {answered}/{questions.length}</span>}
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
-        view={title_of(question)} last={is_last_question(flow, questions, answers, next_id)} finding={finding}
+        view={title_of(question)} last={is_last_question(card_flow, questions, answers, next_id)} finding={finding}
         set_input={change_input}
         guide={guide?.country === country.code && guide.id === question.id}
-        previous={() => go(previous_question(flow, questions, sg))} next={() => go(next_question(flow, questions, answers, next_id))} waiting_next={waiting_next}
-        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={view_now === "traits" ? save_line : null} /> : <div className={styles.card}>
+        previous={() => go(previous_question(card_flow, questions, sg))} next={() => go(next_question(card_flow, questions, answers, next_id))} waiting_next={waiting_next}
+        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={null} /> : !view_flow ? <div id={ids.card} className={styles.card} data-question-waiting role="status">
+        <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중이에요</h3>
+        <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
+        <div className={`${styles.actions} ${styles.flow_actions}`}>{!docs_in_hs && docs_toggle}</div>
+        {!docs_in_hs && docs_panel}
+      </div> : <div className={styles.card}>
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>{product.parts.length ? "제품의 확인값을 반영했어요" : "등록된 구성품이 없습니다"}</h3>
-        <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 아래 체크리스트를 볼 수 있어요."
+        <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 ③ 체크리스트에서 결과를 볼 수 있어요."
           : "구성품 정보가 필요한 항목은 판정 대기로 두고 기본 서류를 확인할 수 있어요."}</p>
       </div>}
     </section>}

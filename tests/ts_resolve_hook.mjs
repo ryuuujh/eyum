@@ -1,5 +1,6 @@
 // 시험 전용: node --test에서 앱 코드의 확장자 없는 상대 import("./hs6")와 "@/..."를 .ts 파일로 찾는다.
 // 사용: node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_screening_test.mts
+// server-only는 빈 모듈로 대신한다(2026-12-06, 제품 목록 시험).
 // 화면 컴포넌트 렌더링 시험(2026-12-06): .tsx는 설치된 TypeScript로 JSX만 바꿔 읽고(타입 검사 없음), CSS 모듈은 클래스 이름을 키 그대로 돌려주는 빈 모듈로 대신한다.
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
@@ -9,6 +10,8 @@ const src_root = new URL('../src/', import.meta.url);
 
 registerHooks({
   resolve(specifier, context, next_resolve) {
+    // 서버 전용 표시(server-only)는 시험에서 빈 모듈로 대신한다(제품 목록 함수 등 서버 코드를 그대로 불러 시험한다).
+    if (specifier === 'server-only') return { url: 'data:text/javascript,export {};', shortCircuit: true };
     let target = null;
     if (specifier.startsWith('@/')) target = new URL(specifier.slice(2), src_root);
     else if ((specifier.startsWith('./') || specifier.startsWith('../')) && context.parentURL?.includes('/src/')) {

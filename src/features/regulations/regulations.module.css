@@ -36,11 +36,27 @@
   font-weight: 730;
 }
 
-/* 가로 제품 탭. 예전 단계 탭처럼 줄 전체를 제품 수만큼 같은 너비로 나눈다.
-   제품이 많아 한 탭이 최소 너비(--tab_min)보다 좁아질 때만 탭 줄 안에서 좌우로 스크롤한다. */
-/* 탭 줄 전체가 화면 상단에 닿는 순간부터 고정된다. 제목 줄은 위로 사라진다. */
-.product_bar {
-  --tab_min: 10rem;
+/* 2안(2026-12-06): 제목 오른쪽의 ‘검토 제품’ 드롭다운과 ‘내 검토 이력’ 버튼 */
+.context { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; min-width: 0; }
+.context_item { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--reg_muted); font-size: .78rem; font-weight: 620; }
+.context_item select {
+  min-width: 12rem;
+  max-width: min(26rem, 100%);
+  min-height: 34px;
+  padding: 4px 30px 4px 10px;
+  border: 1px solid #c4d3d6;
+  border-radius: 6px;
+  background-color: white;
+  color: var(--reg_ink);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 640;
+  text-overflow: ellipsis;
+}
+
+/* 단계 탭 세 개(① HS 코드 · ② 제품 특성 · ③ 체크리스트). 예전 제품 탭 자리에서 줄 전체를 같은 너비로 나눈다.
+   탭 줄 전체가 화면 상단에 닿는 순간부터 고정된다. 제목 줄은 위로 사라진다. */
+.step_bar {
   position: sticky;
   top: 0;
   z-index: 5;
@@ -50,25 +66,15 @@
   background: var(--color_background);
   border-bottom: 1px solid #cbd7d8;
 }
-.product_tabs {
-  position: relative;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(var(--tab_min), 1fr);
-  gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-}
-.product_tab {
+.step_tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; min-width: 0; }
+.step_tab {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 1px;
   min-width: 0;
   min-height: 52px;
-  padding: 6px 12px 8px;
+  padding: 6px 10px 8px;
   border: 0;
   border-radius: 7px 7px 0 0;
   background: transparent;
@@ -76,51 +82,33 @@
   text-align: center;
   cursor: pointer;
 }
-.product_tab strong, .product_tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.product_tab strong { font-size: .87rem; font-weight: 640; }
-/* 같은 이름 제품의 제품코드: 이름과 따로 한 줄을 쓰고, 탭보다 길면 줄바꿈한다(잘라내지 않음). */
-.product_tab .product_code { max-width: 100%; color: var(--reg_muted); font-size: .72rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.product_tab[aria-selected="true"] .product_code { color: var(--reg_green); }
-.product_tab span { font-size: .74rem; font-weight: 520; }
-.product_tab[data-status="failed"] span { color: #8a5312; }
-.product_tab[aria-selected="true"] {
+.step_tab strong, .step_tab span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.step_tab strong { font-size: .87rem; font-weight: 640; }
+.step_tab span { font-size: .74rem; font-weight: 520; }
+.step_tab[aria-selected="true"] {
   background: #eaf2ed;
   color: var(--reg_green);
   box-shadow: inset 0 -3px var(--reg_green);
 }
-.product_tab[aria-selected="true"] strong { color: var(--reg_ink); font-weight: 720; }
-.product_tab[aria-selected="true"] span { color: var(--reg_green); }
+.step_tab[aria-selected="true"] strong { color: var(--reg_ink); font-weight: 720; }
+.step_tab[aria-selected="true"] span { color: var(--reg_green); }
 
-/* 검토 박스. 높이를 정하지 않고 본문 흐름대로 ① HS 코드 → ② 제품 특성 → ③ 체크리스트를 잇는다(페이지 스크롤).
-   위 경계선은 고정되는 탭 줄의 하단선이 맡는다. */
+/* 검토 박스. 고른 단계 하나만 담고 높이를 정하지 않는다(페이지 스크롤). 위 경계선은 고정되는 탭 줄의 하단선이 맡는다. */
 .product_review {
   display: grid;
   align-content: start;
-  gap: 22px;
+  gap: 14px;
   min-width: 0;
-  padding: 16px 16px 20px;
+  padding: 12px 16px 20px;
   background: #f6f8f8;
   border: 1px solid #cbd7d8;
   border-top: 0;
   border-radius: 0 0 11px 11px;
 }
-.product_bar + .review_space { margin-top: -13px; }
-/* 회색 검토 박스를 감싸는 페이지 배경 영역(review_space)과 그 안의 트랙(review_track).
-   - ①·②를 보는 동안(data-inner): 높이를 ‘페이지 맨 위에서 볼 때 화면 아래 16px 전까지’(--reg_inner_h, 최소 320px)로 제한하고 안에서 스크롤한다.
-     국가 선택·제목·제품 탭은 그대로 두고 박스 안만 움직인다. 내용이 짧으면 내용 높이 그대로다.
-   - ②를 열었으면(data-tail) 트랙에 최소 높이(--reg_track_min = ② 영역 위치 − 탭 줄 아래 여백 + 내부 높이)를 둬,
-     질문 카드가 짧아도 ② 제목이 탭 줄 바로 아래까지 올라온다. 이 공간은 회색 박스 바깥(페이지 배경)이고, 카드 높이와 무관해 질문을 바꿔도 줄지 않는다.
-   - ③을 보는 동안에는 제한이 없고 페이지 스크롤 하나로 끝까지 읽는다. */
-.review_space { display: grid; align-content: start; min-width: 0; }
-.review_track { display: grid; align-content: start; min-width: 0; }
-.review_space[data-inner] { max-height: var(--reg_inner_h, 70vh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
-.review_space[data-inner][data-tail] > .review_track { min-height: var(--reg_track_min, 0px); }
+.step_bar + .product_review { margin-top: -13px; }
 /* 화면 안 이동과 Tab 초점 이동 때 대상이 고정된 탭 줄에 가리지 않게 한다. */
 .workspace :is(.review_section, .question_block)[id],
 .product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
-/* 박스 안 스크롤에서는 탭 줄이 스크롤 영역 밖에 있으므로 작은 여백만 둔다. */
-.review_space[data-inner] :is(.review_section, .question_block)[id],
-.review_space[data-inner] .product_review :is(input, button, a, summary) { scroll-margin-top: 12px; }
 .review_section { display: grid; min-width: 0; gap: 10px; }
 .section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
@@ -318,7 +306,7 @@
 .text_input small { color: var(--reg_muted); font-size: .76rem; }
 
 @media (hover: hover) {
-  .product_tab[aria-selected="false"]:hover, .options label:not(:has(input:checked)):hover, .pending_list button:hover { background: #f0f5f2; }
+  .step_tab[aria-selected="false"]:hover, .options label:not(:has(input:checked)):hover, .pending_list button:hover { background: #f0f5f2; }
   .actions :is(button:not(:disabled), a):hover { background: #f1f5f7; }
   .actions button.primary:not(:disabled):hover { background: #114735; }
 }
@@ -330,10 +318,14 @@
 @container (max-width: 550px) {
   .header { gap: 6px 12px; }
   .header h1 { font-size: 1.25rem; }
-  /* 390px 폭에서 제품 3개까지는 한 줄에 같은 너비로 들어간다. 제품명은 두 줄까지 줄바꿈한다. */
-  .product_bar { --tab_min: 7.25rem; }
-  .product_tab { min-height: 52px; padding: 6px 6px 8px; }
-  .product_tab strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; font-size: .82rem; overflow-wrap: anywhere; }
+  /* 390px 폭: 드롭다운은 한 줄 전체, 단계 탭 세 개는 한 줄에 같은 너비로 들어가고 이름은 두 줄까지 줄바꿈한다. */
+  .header { align-items: stretch; }
+  .context { flex: 1 1 100%; justify-content: stretch; }
+  .context_item { flex: 1 1 100%; }
+  .context_item select { flex: 1; min-width: 0; max-width: none; min-height: 44px; }
+  .context > button { flex: 1 1 100%; }
+  .step_tab { min-height: 52px; padding: 6px 4px 8px; }
+  .step_tab strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; font-size: .82rem; overflow-wrap: anywhere; }
   .product_review { padding: 10px 10px 16px; gap: 18px; }
   .card, .message { padding: 15px; }
   .card :where(h2), .card .card_title, .message h3 { font-size: 1.055rem; }
@@ -405,9 +397,8 @@
   .history_body { padding: 12px 10px 16px; }
   .history_button, .history_head .actions button { min-height: 44px; }
 }
-/* 저장 상태 줄은 단계 카드의 버튼 줄 아래(오른쪽 정렬). ③에서는 결과 버튼 줄 안에서 한 줄 전체 */
-.save_line { justify-content: flex-end; margin-top: 6px; text-align: end; }
-.actions .save_line { flex-basis: 100%; margin-top: 0; }
+/* 저장 상태 줄은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 어느 단계에서든 같은 자리다. */
+.save_line { justify-content: flex-end; margin-top: 0; text-align: end; }
 @container (max-width: 550px) {
   .save_line { justify-content: flex-start; text-align: start; }
 }

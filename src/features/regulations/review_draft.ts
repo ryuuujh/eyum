@@ -502,3 +502,23 @@ export function restart_country(input: ReviewInput, country: CountryCode, other_
   const shown = keep_shown(input.shown, answers);
   return shown && Object.keys(shown).length ? { answers, texts, shown } : { answers, texts };
 }
+
+// 자동 임시 저장(화면의 persist)이 보낼 국가별 초안. 진행 상태가 있거나 이미 알고 있는(불러오거나 맡긴) 국가 가운데, 마지막으로 알고 있는 값(known)과
+// 다른 초안만 고르고 known을 그 값으로 바꾼다. 같은 값이면 보내지 않는다. 화면과 시험이 같은 함수를 거친다(2026-12-06 분리).
+export function changed_drafts(product: ReviewProduct, input: ReviewInput, flows: Partial<Record<CountryCode, ReviewFlow>>,
+  known: Map<CountryCode, string>): { country: CountryCode; payload: DraftPayload }[] {
+  const out: { country: CountryCode; payload: DraftPayload }[] = [];
+  for (const country of draft_countries) {
+    if (!flows[country] && !known.has(country)) continue;
+    const payload = encode_draft(product, country, input, flows[country]);
+    const json = JSON.stringify(payload);
+    if (known.get(country) === json) continue;
+    known.set(country, json);
+    out.push({ country, payload });
+  }
+  return out;
+}
+// 불러온 초안을 known에 기록한다(불러온 값 그대로면 다시 보내지 않게). 복원한 답·진행 상태로 다시 만든 값을 쓴다.
+export function remember_loaded(product: ReviewProduct, rows: StoredDraft[], restored: RestoredReview, known: Map<CountryCode, string>) {
+  for (const row of rows) known.set(row.country, JSON.stringify(encode_draft(product, row.country, restored.input, restored.flows[row.country])));
+}
