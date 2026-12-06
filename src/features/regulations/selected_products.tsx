@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview, type StepCommand, type StepReport } from "./regulation_review";
@@ -23,6 +23,9 @@ const step_names: Record<FlowStage, { no: string; title: string }> = {
   result: { no: "③", title: "체크리스트" },
 };
 export const step_tab_id = (stage: FlowStage) => `step_tab_${stage}`;
+// 단계 탭의 상태 문구(검토가 계산한 값 그대로)를 가운데점 단위 덩어리로 나눈다. 덩어리는 통째로 줄을 바꾸고(좁으면 덩어리 안에서만),
+// 가운데점은 앞 덩어리 끝에 줄바꿈 없는 공백으로 붙어 줄 앞에 홀로 남지 않는다. 예: ‘미답 2개 ·’ / ‘판정 대기 포함’.
+export const tab_status_parts = (text: string) => text.split(" · ").map((part, index, all) => index < all.length - 1 ? `${part}\u00a0·` : part);
 
 // 같은 이름 제품은 드롭다운 항목에 제품코드를 붙여 구별한다.
 function option_label(item: ProductOption, same_name: boolean) {
@@ -88,8 +91,13 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
             ref={(node) => { if (node) tab_refs.current.set(stage, node); else tab_refs.current.delete(stage); }}
             aria-selected={current} aria-controls="product_regulation_review" tabIndex={current ? 0 : -1} disabled={!usable(stage)}
             className={styles.step_tab} onClick={() => nav.step(stage)} onKeyDown={(event) => on_key(event, index)}>
-            <strong><span aria-hidden="true">{step_names[stage].no}</span> {step_names[stage].title}</strong>
-            <span data-step-summary>{sub ?? " "}</span>
+            <span className={styles.step_line}>
+              <strong><span aria-hidden="true">{step_names[stage].no}</span> {step_names[stage].title}</strong>
+              {sub && <span className={styles.step_sep} aria-hidden="true">·</span>}
+              <span data-step-summary className={styles.step_status}>{sub
+                ? tab_status_parts(sub).map((part, i) => <Fragment key={i}>{i ? " " : ""}<span className={styles.step_part}>{part}</span></Fragment>)
+                : " "}</span>
+            </span>
           </button>;
         })}
       </div>
