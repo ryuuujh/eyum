@@ -1,7 +1,7 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
+import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
 import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
@@ -16,7 +16,10 @@ import { keep_changed_components } from './component_edit_payload';
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
-export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[] };
+export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string } };
+
+/** 제품명 비교용: 띄어쓰기 · 대소문자 차이는 같은 이름으로 본다 */
+const name_key = (name: string | null | undefined) => (name ?? '').replace(/\s+/g, '').toLowerCase();
 
 export async function product_write_access(token?: string): Promise<string | null> {
   try { await product_editor_db(token); return null; }
@@ -50,6 +53,11 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   }
   const errors = validate(f);
   if (errors.length) return { ok: false, errors };
+  // 같은 한글 제품명이 이미 있으면 저장하지 않는다 (새 제품이거나 이름을 바꿀 때만 비교)
+  if (f.isNew || name_key(before?.product.name_ko) !== name_key(f.p.name_ko)) {
+    const same = (await get_products()).find((p) => p.code !== f.code && name_key(p.name_ko) === name_key(f.p.name_ko));
+    if (same) return { ok: false, errors: [`같은 이름의 제품이 있어요: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
+  }
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
   // 다른 제품에서도 쓰는 구성품은 단위(영양 기준)를 여기서 바꾸지 못한다 — 바꾸면 그 제품의 영양값 기준이 어긋난다 (12/2 리뷰)

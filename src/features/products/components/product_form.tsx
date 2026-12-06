@@ -206,6 +206,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const [sources, setSources] = useState<string[]>([]);   // 읽은 자료 이름
   const [baseline, setBaseline] = useState<Form | null>(initial);
   const [errors, setErrors] = useState<FormIssue[]>([]);
+  const [duplicate, setDuplicate] = useState<{ code: string; name: string } | null>(null);   // 같은 제품명이 이미 있을 때 그 제품으로 가는 링크
   const [focus_issue, setFocusIssue] = useState<FormIssue | null>(null);
   const go_to_issue = (issue: FormIssue) => {
     if (!issue.tab) return;
@@ -295,7 +296,8 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
     if (moved.length) { setErrors([{ tab: 'nutrition', message: `${moved.map((c) => c.name || '구성품').join(', ')}: 단위 변경으로 영양값 기준 재확인 필요. 영양성분 탭에서 값 · 영양성분 자료 확인` }]); return; }
     const r = await account_access_token().then((token) => save_product(f, token, baseline)).catch(() => null);
     if (!r) { setErrors([{ message: '저장 결과 확인 실패. 입력값은 유지됨. 제품 목록에서 저장 여부 확인' }]); return; }
-    if (!r.ok) { setErrors(r.errors.map((message) => ({ message }))); return; }
+    setDuplicate(null);
+    if (!r.ok) { setErrors(r.errors.map((message) => ({ message }))); setDuplicate(r.duplicate ?? null); return; }
     saved_draft.clear();
     router.push(`/products/${r.code}`);
     router.refresh();
@@ -652,7 +654,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
           <li key={`${issue.component_id ?? ''}:${issue.message}`}>{issue.tab
             ? <button type="button" className={cx("w-full py-1 text-left underline")} onClick={() => go_to_issue(issue)}>{issue.message} · 입력칸으로 이동</button>
             : issue.message}</li>
-        ))}</ul>
+        ))}{duplicate && <li><a className={cx("font-semibold underline")} href={`/products/${duplicate.code}`}>{duplicate.name} 열기</a></li>}</ul>
       )}
       <div className={cx("mt-4 flex items-center justify-end gap-3")}>
         <span className={cx("text-xs text-slate-500")}>필수 항목 확인 후 저장</span>
