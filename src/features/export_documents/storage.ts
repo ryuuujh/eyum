@@ -22,7 +22,9 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
   doc.incoterms = incoterm_code(doc.incoterms);
-  doc.origin = ORIGIN;   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
+  doc.origin = ORIGIN;
+  // 예전 저장값은 나눈 기록이 없다 → 이미 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다 (불러오자마자 막히지 않게)
+  doc.addr_split_from = typeof raw?.addr_split_from === "string" ? raw.addr_split_from : doc.buyer.line1.trim() ? doc.addr_raw.trim() : "";   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;

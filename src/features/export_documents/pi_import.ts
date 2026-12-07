@@ -7,7 +7,22 @@ import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyH
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
-import { incoterm_code } from "./defaults";
+import { POL_OPTIONS, incoterm_code } from "./defaults";
+
+// 장소 칸: 끝의 국가명만 떼고 나머지는 쉼표가 있어도 그대로 둔다 ("Fos-sur-Mer, Marseille, France" → "FOS-SUR-MER, MARSEILLE", #36 리뷰)
+const COUNTRY_TAIL = /,\s*(france|french republic|republic of singapore|singapore|republic of korea|r\.?\s?o\.?\s?korea|south korea|korea)\.?$/i;
+function place(v: string) {
+  let s = String(v || "").split("\n")[0].replace(/\b(sea)?port( of)?\b/gi, " ").replace(/\s+/g, " ").trim();
+  while (COUNTRY_TAIL.test(s)) s = s.replace(COUNTRY_TAIL, "").trim();
+  return s.replace(/[\s,]+$/, "").toUpperCase();
+}
+/** 적재항 → 선택 목록 값 ("Incheon, Korea" → "INCHEON, R.O.KOREA", "ICN" → 인천공항). 목록에 없으면 "도시, R.O.KOREA" */
+function pol_value(v: string) {
+  const city = place(String(v || "").replace(/\b(r\.?\s?o\.?\s?korea|republic of korea|south korea|korea)\.?$/i, ""));
+  if (!city) return "";
+  const hit = POL_OPTIONS.find((o) => o.value.split(",")[0] === city || o.code === city);
+  return hit ? hit.value : `${city}, R.O.KOREA`;
+}
 import type { Buyer, CountryCode, SourceProduct } from "./types";
 
 /**
@@ -26,7 +41,7 @@ export type PiResult = {
   doc: string; buyer: Partial<Buyer>; items: PiItem[]; addr_raw: string;
   currency: string | null;   // 문서 전체 통화 (Currency 칸, 금액 머리글 등에서 찾음. 모르면 null)
   total: { amount: number | null; text: string; currency: string | null } | null;   // 품목 표 Total 줄의 금액 (합계 확인용)
-  incoterms?: string; payment?: string; dest?: string; pod?: string;
+  incoterms?: string; payment?: string; dest?: string; pod?: string; pol?: string;
 };
 
 // ---------- 파일 → 칸 문자열 표 ----------
@@ -53,8 +68,8 @@ function cell_text(c: Cell): string {
   return String(v ?? "").replace(/\r/g, "").trim();
 }
 
-/** 표 읽기 결과. 엑셀은 병합 칸 위치(merged)도 함께 준다 (CSV는 없음) */
-export type PiGrid = string[][] & { merged?: Set<string> };
+/** 표 읽기 결과. 엑셀은 병합 칸(첫 칸이 아닌 칸 "행,열" → 첫 칸 [행, 열], 0부터)도 함께 준다 (CSV는 없음) */
+export type PiGrid = string[][] & { merged?: Map<string, [number, number]> };
 
 export async function grid_from_xlsx(buf: ArrayBuffer): Promise<PiGrid> {
   const ExcelJS = await load_exceljs();
@@ -65,10 +80,10 @@ export async function grid_from_xlsx(buf: ArrayBuffer): Promise<PiGrid> {
   const ws = visible.find((w) => w.actualRowCount) ?? visible[0];
   if (!ws) return [];
   const grid: string[][] = [];
-  const merged = new Set<string>();   // 병합 칸 중 첫 칸이 아닌 칸 ("행,열", 0부터). 값은 빈 칸으로 읽힌다
+  const merged = new Map<string, [number, number]>();   // 병합 칸 중 첫 칸이 아닌 칸 → 그 병합의 첫 칸. 값은 빈 칸으로 읽힌다
   ws.eachRow({ includeEmpty: true }, (row, r) => {
     const line: string[] = [];
-    row.eachCell({ includeEmpty: true }, (c, col) => { line[col - 1] = cell_text(c); if (c.isMerged && c.master !== c) merged.add(`${r - 1},${col - 1}`); });
+    row.eachCell({ includeEmpty: true }, (c, col) => { line[col - 1] = cell_text(c); if (c.isMerged && c.master !== c) merged.set(`${r - 1},${col - 1}`, [Number(c.master.row) - 1, Number(c.master.col) - 1]); });
     grid[r - 1] = Array.from(line, (x) => x || "");
   });
   return Object.assign(Array.from(grid, (l) => l ?? []), { merged });
@@ -200,15 +215,18 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   let p: [number, number] | null;
   if ((p = find(/^(p\.?\s?i\.?|proforma invoice|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
   // 인도조건은 인코텀즈 코드만 읽는다 ("FOB Busan" → "FOB", 12/07). 장소는 CI/PL에서 Port of Loading 등으로 붙인다 (calc.ts terms_text)
-  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = incoterm_code(value_of(...p));
+  let terms_raw = "";
+  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) { terms_raw = value_of(...p); x.incoterms = incoterm_code(terms_raw); }
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
   let doc_currency: CurrencyHit = { code: null, dollar_only: false };
   if ((p = find(/^(currency|curr\.?|통화)\b/i))) doc_currency = detect_currency(value_of(...p));
   x.currency = doc_currency.code;
-  const place = (v: string) => String(v || "").split(",")[0].replace(/\b(port|seaport)\b/gi, "").trim().toUpperCase();
   if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place(value_of(...p));
   if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place(value_of(...p));
+  // 적재항 (#36 리뷰: 읽지 않아 FOB INCHEON PI도 서류에 FOB BUSAN으로 나가던 문제). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로
+  if ((p = find(/^(port of (loading|shipment|departure|export)|loading port|place of (loading|shipment)|pol)\b/i))) x.pol = pol_value(value_of(...p));
+  if (!x.pol && ["EXW", "FCA", "FAS", "FOB"].includes(x.incoterms ?? "")) x.pol = pol_value(terms_raw.toUpperCase().split(x.incoterms!)[1] ?? "");
 
   // 바이어 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
   let bp: [number, number] | null = null;
@@ -217,11 +235,14 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     const [r0, c0] = bp, t0 = at(r0, c0), i0 = t0.search(/[:：]/), lines: string[] = [];
     if (i0 >= 0 && t0.slice(i0 + 1).trim()) lines.push(t0.slice(i0 + 1).trim());
     let col = c0, r = r0 + 1;
-    if (!lines.length && at(r0, c0 + 1)) { col = c0 + 1; r = r0; }
+    // "Buyer | 회사명"처럼 오른쪽 칸에 값이 있으면 그 열을 읽는다. 오른쪽 칸이 다른 구역 제목(Seller 등)이면 아래로 읽는다 (#36 리뷰)
+    if (!lines.length && at(r0, c0 + 1) && !SECTION.test(at(r0, c0 + 1))) { col = c0 + 1; r = r0; }
     for (; r < R && lines.length < 12; r++) {
       const t = at(r, col);
-      // 여러 줄 병합 칸의 아래 줄은 빈 칸으로 읽힌다 → 끝으로 보지 않고 건너뛴다 (12/07: 주소가 C7~C10 병합이면 그 아래 Attn·Tel·Email·VAT를 못 읽던 문제)
-      if (!t && g.merged?.has(`${r},${col}`)) continue;
+      // 같은 열 위쪽에서 이어진 세로 병합 칸의 아래 줄은 빈 칸으로 읽힌다 → 끝으로 보지 않고 건너뛴다 (12/07: 주소가 C7~C10 병합이면 그 아래 Attn·Tel·Email·VAT를 못 읽던 문제)
+      // 가로 병합(다른 열에서 시작한 Seller 제목 등)은 건너뛰지 않고 바이어 묶음의 끝으로 본다 (#36 리뷰: 판매자 연락처·세금번호가 바이어로 들어가던 문제)
+      const master = g.merged?.get(`${r},${col}`);
+      if (!t && master && master[1] === col && master[0] < r) continue;
       if (!t || (r > r0 && SECTION.test(t))) break;
       // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency 등)이 나오면 그 줄은 바이어 정보가 아니다
       if (r > r0 && col !== c0 && at(r, c0)) break;

@@ -692,3 +692,20 @@
 - 수행 방법: `git stash` → `git switch feature/export_declaration` → `git stash apply`, 충돌 5개 파일 정리. `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. 개발 서버 + Playwright로 프랑스 CI/PL 화면 확인, "PI 더미 FR.xlsx"(가짜 데이터, 주소 병합 칸) 업로드 후 확인 창 읽기(반영 안 함)
 - 관찰한 결과: 타입 검사·린트 오류 0. 한 줄 주소 칸 "Address · 한 줄로 입력 후 [주소 분리]", Tel 칸은 바이어·수출자 하나씩(PL Tel 칸 없음), Terms of delivery "서류 FOB BUSAN"·미리보기 "FOB BUSAN", Country of Origin KOREA, 빈 칸과 빨간 테두리 불일치 0개. PI 확인 창 Company Le Marché Gourmand SAS · Tax Code FR42 853 912 470 · Attn Camille Laurent · E-mail · Tel 143551234 · Address 한 줄 · Terms FOB, 아래 문구 "… Address 1·2·도시·우편번호를 나누세요"
 - 미검증: PI 주소 반영 시 Address 1·2·도시·우편번호 비우기 화면 확인, 엑셀 내보내기 파일
+
+## 2026-12-07 / PR #36 리뷰 반영 (판매자 정보 섞임, 적재항·장소, 주소 분리 전 저장)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트, ExcelJS로 PI 엑셀을 만들어 `grid_from_xlsx`·`parse_pi`·`terms_text`·`form_data`·`output_blockers` 실행). 개발 서버 + Playwright로 "PI 더미 FR.xlsx"(가짜 데이터) 업로드 → 반영 → [주소 분리]
+- 관찰한 결과
+  - 고치기 전 재현: Seller 가로 병합 → 바이어 Tax Code "KR999", 주소에 "HYEYUM" / Buyer 오른쪽이 Seller 제목 → 바이어 회사명 "Seller" / 적재항 미읽음 / 도착지 "FOS-SUR-MER"로 잘림
+  - 고친 뒤 Node 15개 통과: 위 4건 해결, 세로 병합 주소 아래 Attn·VAT 계속 읽음, "FOB Incheon"만 있어도 적재항 INCHEON, FOB+인천 → "FOB INCHEON"(엑셀 terms·PL 비고 포함), DAP → "DAP FOS-SUR-MER, MARSEILLE", CIF → "CIF LE HAVRE", 한 줄 주소만 있으면 "바이어 주소 분리 필요" 막힘 / 분리 후 없음, 더미 PI 3개 Tax·Attn·주소 한 줄·FOB 정상(적재항 칸 없음 → 부산)
+  - 화면: 확인 창에 Port of Loading 줄, 반영 직후 Address 1·도시·우편번호 빈 칸 + "바이어 주소 분리 필요 … 저장 막힘" + 엑셀 버튼 꺼짐 → [주소 분리](AI 꺼짐 → 규칙) 후 Address 1 "27 bis Rue de la Roquette"·도시 Paris·우편번호 75011, 막힘 사라짐, CONSIGNEE Address 채워짐. 엑셀 버튼은 DB 미연결로 생긴 다른 막힘 3건(부속물품·박스 정보) 때문에 계속 꺼져 있음
+- 참고: 시험 중 이 브라우저 CI/PL 바이어 칸에 더미 PI 값(Le Marché Gourmand SAS)을 반영함(브라우저 저장값, 가짜 데이터)
+- 후속 확인 (미검증이던 항목)
+  - 방법: Playwright에서 브라우저 요청만 가로채 확인(코드·DB 변경 없음). 제품 상세 응답에 박스 입수 20·N.W 3.32·G.W 3.8·크기·단가 USD 2.35를 "확인됨"으로 채우고 부속물품은 빈 목록 → 저장 막힘 0건. [주소 분리] 응답은 5초·15초 늦추고 예전 주소("OLD STREET 1", OLDCITY)를 돌려줌
+  - 늦은 분리 ① 기다리는 사이 Address 한 줄 직접 수정: 요청 5,082ms 뒤 완료, Address 1·도시 빈 칸 유지, 안내 "주소가 바뀌어 이전 분리 결과는 반영하지 않았습니다. [주소 분리]를 다시 누르세요.", 저장 막힘
+  - 늦은 분리 ② 기다리는 사이 새 PI 반영: 늦춘 요청 3건 모두 200으로 완료됐지만 화면 어디에도 OLD STREET·OLDCITY 없음, Address 1 빈 칸 + 저장 막힘
+  - 나눈 뒤 한 줄만 고침(이번에 고친 것): 고치기 전 막힘 없음 → 고친 뒤 "바이어 주소 분리 필요" 막힘·엑셀 꺼짐 → [주소 분리](규칙) 후 Address 1 "8 Avenue Jean Jaures"·Lyon·69007, 엑셀 켜짐
+  - 엑셀 내려받기: Port of Loading 인천 → 칸 옆 "서류 FOB INCHEON", 받은 파일 CI Terms of delivery "FOB INCHEON", Port of Loading "INCHEON, R.O.KOREA", CONSIGNEE Address "27 bis Rue de la Roquette, … 75011 Paris, FRANCE", PL 비고 "* Terms of delivery : FOB INCHEON". 확인 후 적재항 부산·원래 주소로 되돌리고 가로채기 해제
+  - Node 시험 20개 통과(나눈 뒤 한 줄만 고침 → 막힘, 예전 저장값 → 막지 않음 추가). 타입 검사·린트 오류 0
+- 미검증: 실제 AI 응답(서버 AI 꺼짐, 늦은 응답은 가짜 응답으로 확인), 실제 DB 제품 정보로 엑셀 받기

@@ -50,13 +50,13 @@
 | 바이어 E-mail | 직접 입력 / PI | 이메일 | 선택 (입력하면 형식 검사) | "형식 오류 (예: name@company.com)" |
 | 바이어 Tel | 직접 입력 / PI | 국가별 번호. 서류에는 국제 형식(+65…)으로 출력 | 항상 | "미입력" / "형식 오류 (예: 6123 4567)". 국가번호(+65·+33)는 수출국으로 정해져 따로 고르는 칸 없이 Tel 칸 안 왼쪽에 회색으로 고정 표시(값에는 넣지 않음). 화면에서 Company·Tax Code·Attn·E-mail·Tel은 한 줄 (12/04 요청) |
 | 바이어 Address (한 줄) | 직접 입력 / PI | 문자 | 선택 (주소 분리용) | 비어 있으면 분리 안 함. PI는 주소를 나누지 않고 이 칸에만 한 줄로 넣는다 (2026-12-07). 칸 이름은 "Address" (12/07, 이전 "Address (one line)") |
-| 바이어 Address 1 (도로명·번지) · Address 2 (건물·층·호수, 선택) · 도시 · 우편번호 | 주소 분리 결과 / 직접 입력 | SG 우편번호 6자리, FR 5자리 | Address 2는 선택, 나머지 항상 | "미입력" / "형식 오류". PI에서는 채우지 않는다 (12/07) |
+| 바이어 Address 1 (도로명·번지) · Address 2 (건물·층·호수, 선택) · 도시 · 우편번호 | 주소 분리 결과 / 직접 입력 | SG 우편번호 6자리, FR 5자리 | Address 2는 선택, 나머지 항상 | "미입력" / "형식 오류". PI에서는 채우지 않는다 (12/07). Address 한 줄이 있는데 Address 1이 비어 있거나, 마지막으로 [주소 분리]한 한 줄(`addr_split_from`)과 지금 한 줄이 다르면 저장 막힘 "바이어 주소 분리 필요" (#36 리뷰: 나누기 전에 엑셀을 받으면 CONSIGNEE 주소가 비던 문제, 한 줄만 고치면 예전 주소가 나가던 문제). 예전 저장값은 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다. [주소 분리] 응답을 기다리는 사이 주소가 바뀌거나(PI 반영·직접 수정) 다시 누르면 이전 결과는 버린다 (#36 리뷰: 옛 주소가 늦게 들어가던 문제) |
 | Invoice No. · Invoice Date | 직접 입력 | 문자 / 날짜 | 항상 | 기본값 있음 (2026-Nov-001, 2026-11-24) |
 | Packing List No. · Date | 직접 입력 | 문자 / 날짜 | 항상 | "Packing List No. 미입력", "Packing List Date 미입력" |
-| Terms of delivery | 선택 / PI | 인코텀즈 2020 코드만 (EXW·FCA·FAS·FOB·CFR·CIF·CPT·CIP·DAP·DPU·DDP) | 항상 | 기본값 FOB. 저장값은 코드만이고, 서류(CI·PL)에는 코드 + 지정 장소로 찍는다: EXW·FCA·FAS·FOB → Port of Loading ("FOB" + "BUSAN, R.O.KOREA" → "FOB BUSAN"), CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination (2026-12-07). PI의 "FOB Busan"도 코드 "FOB"만 읽는다. 예전 저장값 "FOB BUSAN"은 불러올 때 "FOB"로 바뀐다 |
+| Terms of delivery | 선택 / PI | 인코텀즈 2020 코드만 (EXW·FCA·FAS·FOB·CFR·CIF·CPT·CIP·DAP·DPU·DDP) | 항상 | 기본값 FOB. 저장값은 코드만이고, 서류(CI·PL)에는 코드 + 지정 장소로 찍는다: EXW·FCA·FAS·FOB → Port of Loading ("FOB" + "BUSAN, R.O.KOREA" → "FOB BUSAN"), CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination (2026-12-07). PI의 "FOB Busan"도 코드 "FOB"만 읽는다. 예전 저장값 "FOB BUSAN"은 불러올 때 "FOB"로 바뀐다. 장소는 끝의 국가명만 떼고 쉼표가 있어도 자르지 않는다 ("DAP FOS-SUR-MER, MARSEILLE", #36 리뷰). PI의 Final Destination·Port of Discharge도 같은 규칙 |
 | Method and term of payment | 직접 입력 / PI | 문장 | 항상 | 기본값 "Payment via T/T within 30 days after receipt of goods." |
 | Notify Party | 직접 입력 | 문자 | 항상 | 기본값 "same as consignee" |
-| Port of Loading | 목록 선택 (부산·인천·광양·평택·울산·인천공항) | 영문 대문자 | 항상 | 기본값 BUSAN, R.O.KOREA |
+| Port of Loading | 목록 선택 (부산·인천·광양·평택·울산·인천공항) / PI | 영문 대문자 | 항상 | 기본값 BUSAN, R.O.KOREA. PI의 Port of Loading(Port of Shipment·Loading Port 등) 칸을 목록 값으로 읽는다 ("Incheon, Korea" → INCHEON, R.O.KOREA, 목록에 없으면 "도시, R.O.KOREA"). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로 (#36 리뷰) |
 | Final Destination · Port of Discharge | 국가별 목록 선택 / 직접 입력 / PI | 영문 대문자 | 항상 | 기본값: 바이어 도시 또는 국가 첫 항구. SG는 SINGAPORE 고정 |
 | Vessel / Flight | 직접 입력 | 문자 | 선적 확정 후 | "선박/항공편 미입력 (선적 확정 후 입력)" |
 | Sailing on or about | 직접 입력 | 날짜 | 선적 확정 후 | 비워 둘 수 있음 |
@@ -73,6 +73,8 @@
 | 박스(Case) 크기 | 등록된 박스 규격에서 선택 | cm (L×W×H) | 부속물품이 있을 때 | 선택 전에는 "- 선택 -" |
 
 빈 칸 표시 (2026-12-07): 텍스트·날짜·숫자 입력 칸이 비어 있으면 필수·선택 구분 없이 모두 빨간 테두리로 보인다 (주소 2, Tax code, Notify Party 같은 선택 칸 포함). 표시만 하며, 저장·내보내기를 막는 기준은 위 표의 필수 항목 그대로다. "Address"(한 줄) 칸은 분리용 보조 칸이라 제외한다.
+
+PI 바이어 읽기 (#36 리뷰): Buyer·Consignee 라벨 아래(또는 오른쪽) 칸을 빈 칸이나 다른 구역 제목(Seller·Shipper·Payment 등)까지 읽는다. 같은 열 위에서 이어진 세로 병합 칸(여러 줄 주소)은 건너뛰고 계속 읽고, 다른 열에서 시작한 가로 병합 칸(가로로 합친 Seller 제목 등)은 바이어 묶음의 끝으로 본다. 라벨 바로 오른쪽 칸이 다른 구역 제목이면 그 열을 바이어 값으로 보지 않는다.
 
 PI 단가·수량 읽기 (PR #11 1~3차 리뷰)
 - 통화: 통화 코드·고유 기호(USD, US$, SGD, S$, KRW, ₩, €…)만 근거로 본다. 줄 칸·표 머리글·Currency 칸의 근거가 서로 다르거나 "$"만 있으면(USD·SGD 구분 불가) 정하지 않고, 확인 창에서 담당자가 통화를 고르기 전에는 단가를 채우지 않는다. CI 통화와 다르면 채우지 않고 "CI 통화를 바꾼 뒤 다시 불러오기"를 안내한다.

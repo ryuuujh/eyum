@@ -82,7 +82,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     // 제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
     // 원산지는 혜윰 제품이 모두 한국산이라 KOREA로 고정한다 (12/07 담당자 결정, 화면에서 고칠 수 없음)
     origin: ORIGIN, manufacturer: "", marks: "FRONT AND BACK SIDES",
-    addr_raw: "",
+    addr_raw: "", addr_split_from: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
     buyer_from: null,
     no_accessories_ok: false,

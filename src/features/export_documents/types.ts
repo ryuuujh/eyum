@@ -77,6 +77,7 @@ export type CiplDoc = {
   manufacturer: string;                // 한 줄에 하나
   marks: string;
   addr_raw: string;
+  addr_split_from: string;   // 마지막으로 [주소 분리]한 Address 한 줄. 지금 한 줄과 다르면 아직 안 나눈 것 (#36 리뷰)
   buyer: Buyer;
   shipper: Shipper;
   bank: Bank;

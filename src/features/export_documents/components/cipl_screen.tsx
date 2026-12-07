@@ -53,11 +53,14 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   // 자동 저장·서류 저장을 멈춘 뒤 어느 쪽을 남길지 담당자가 고른다 (PR #11 리뷰)
   const [stale, set_stale] = useState(false);
   const doc_json = useRef("");
+  // [주소 분리] 응답을 기다리는 동안 주소가 바뀌면 그 결과를 버리기 위한 번호와 지금 주소 (#36 리뷰)
+  const split_seq = useRef(0);
+  const addr_now = useRef("");
   // 화면을 연 것만으로 생긴 정리(국가 맞춤)는 저장하지 않는다 → 다른 탭을 "예전 내용"으로 만들지 않게.
   // 담당자가 고치면 doc가 새 객체가 되므로 그때부터 저장된다
   const [unsaved_doc, set_unsaved_doc] = useState<CiplDoc | null>(null);
   const [view_applied, set_view_applied] = useState(false);   // 수출신고서 탭에서 ?view=CI|PL 로 왔을 때 한 번만 적용
-  useEffect(() => { doc_json.current = store ? JSON.stringify(store.doc) : ""; }, [store]);
+  useEffect(() => { doc_json.current = store ? JSON.stringify(store.doc) : ""; addr_now.current = store?.doc.addr_raw.trim() ?? ""; }, [store]);
 
   const reload_source = () => {
     set_source(null);
@@ -236,9 +239,17 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   async function do_split() {
     const raw = doc.addr_raw.trim();
     if (!raw) return;
+    const seq = ++split_seq.current;
     show("주소 분리 중…");
     const { result, via } = await split_address(raw, country!);
+    // 기다리는 사이 PI 반영·직접 수정으로 주소가 바뀌었거나 더 나중에 [주소 분리]를 눌렀으면 이 결과는 버린다 (옛 주소가 들어가지 않게, #36 리뷰)
+    if (seq !== split_seq.current || addr_now.current !== raw) {
+      if (seq === split_seq.current) show("주소가 바뀌어 이전 분리 결과는 반영하지 않았습니다. [주소 분리]를 다시 누르세요.");
+      return;
+    }
     update((d) => {
+      if (d.addr_raw.trim() !== raw) return;
+      d.addr_split_from = raw;
       Object.assign(d.buyer, { line1: result.line1, line2: result.line2, state: result.state, postal: result.postal,
         city: result.city || (country === "sg" ? "Singapore" : d.buyer.city) });
     }, `바이어 주소 분리 (${via})`);
@@ -336,6 +347,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   }
 
   function apply_pi(a: PiApply) {
+    if (a.fields.some(([path]) => path === "addr_raw")) split_seq.current++;   // 진행 중인 [주소 분리] 결과는 버린다
     update((d) => {
       a.fields.forEach(([path, v]) => {
         const city = path === "dest" || path === "pod";

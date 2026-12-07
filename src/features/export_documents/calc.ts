@@ -226,6 +226,9 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
   if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
+  // Address 한 줄을 아직 나누지 않았으면 CONSIGNEE 주소가 비거나(PI 반영 직후) 예전 주소로 나간다(한 줄만 고친 뒤) (#36 리뷰)
+  const raw_addr = doc.addr_raw.trim();
+  if (raw_addr && (!doc.buyer.line1.trim() || doc.addr_split_from !== raw_addr)) out.push("바이어 주소 분리 필요 (Address 한 줄을 [주소 분리]로 나누기)");
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
@@ -308,8 +311,10 @@ export function chosen_dest(doc: CiplDoc, country: CountryCode) {
 export function terms_text(doc: CiplDoc, country: CountryCode) {
   const code = incoterm_code(doc.incoterms);
   if (!code) return doc.incoterms.trim();
-  const city = (v: string) => dest_city(v, country).split(",")[0].trim().toUpperCase();
-  const place = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? city(doc.pol)
+  // 끝의 국가명만 뗀다. 쉼표가 있는 장소도 자르지 않는다 (#36 리뷰)
+  const city = (v: string) => dest_city(v, country).trim().toUpperCase();
+  const pol_city = doc.pol.replace(/,\s*(R\.?\s?O\.?\s?KOREA|REPUBLIC OF KOREA|SOUTH KOREA|KOREA)$/i, "").trim().toUpperCase();
+  const place = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? pol_city
     : ["CFR", "CIF"].includes(code) ? city(chosen_dest(doc, country).pod || pod_default(country))
     : city(chosen_dest(doc, country).dest || dest_default(doc, country));
   return place ? `${code} ${place}` : code;

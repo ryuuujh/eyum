@@ -13,7 +13,7 @@ const PI_FIELDS: [string, string][] = [
   // 바이어 칸 이름은 CI/PL 화면과 같은 표기 (12/05 요청). 주소는 나누지 않고 한 줄(Address)만 (12/07)
   ["buyer.company", "Company"], ["buyer.tax_code", "Tax Code"], ["buyer.contact", "Attn"], ["buyer.email", "E-mail"], ["buyer.phone", "Tel"],
   ["addr_raw", "Address"],
-  ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
+  ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["pol", "Port of Loading"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
 ];
 
 export const get_path = (o: unknown, path: string) => String(path.split(".").reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], o) ?? "");
