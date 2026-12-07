@@ -127,7 +127,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       <span>AI로 보낼 글 <span>(수정 가능)</span></span>
       <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
     </div>
-    <div className={styles.find_bar}>
+    {(leftovers.length > 0 || unclear_count > 0) && <div className={styles.find_bar}>
       {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
         {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아가 선택 · [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
       </div>}
@@ -135,8 +135,8 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(unclear_at === 0 && unclear_count ? 0 : 1)}>{unclear_count > 1 ? `다음 (${unclear_at + 1}/${unclear_count})` : '찾아가기'}</button>
       </div>}
-    </div>
-    <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''}`}>
+    </div>}
+    <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${leftovers.length || unclear_count || has_pieces ? '' : styles.edit_full}`}>
       <pre aria-hidden="true" className={`${styles.text} ${styles.highlight}`}>
         {clean.split(token).map((part, index) => {
           if (!(index % 2)) return part;

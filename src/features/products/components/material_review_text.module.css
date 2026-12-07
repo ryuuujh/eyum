@@ -90,7 +90,9 @@
 .highlight mark.left_mark { color: #991b1b; background: #fecaca; }
 
 @media (min-width: 850px) {
-  .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 12/7: 왼쪽 원래 글이 2~3줄에 걸쳐 길면 늘어난 높이가 2줄(찾기 줄)로 가서 오른쪽 상자가 밀렸다 → 남는 높이는 3줄이 받게 */
+  .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; }
+  .edit_full { grid-area: 2 / 2 / 4 / 3; }
   .original_heading { grid-area: 1 / 1; }
   .edit_heading { grid-area: 1 / 2; }
   .original, .original_box { grid-area: 2 / 1 / 4 / 2; }
