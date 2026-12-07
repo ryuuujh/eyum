@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, INCOTERM_CODES, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, terms_text, type DocData,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
@@ -25,7 +25,7 @@ import s from "../cipl.module.css";
 
 type Ask = { title: string; text?: string; input?: string; ok: string; cancel: boolean; resolve: (v: string | boolean | null) => void };
 
-export function CiplScreen({ country, initial_view }: { country: CountryCode | null; initial_view?: "CI" | "PL" }) {
+export function CiplScreen({ country, initial_view, initial_draft }: { country: CountryCode | null; initial_view?: "CI" | "PL"; initial_draft?: string }) {
   const router = useRouter();
   const { profile } = useAccount();
   const who = profile?.name || "담당자";
@@ -60,6 +60,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   // 담당자가 고치면 doc가 새 객체가 되므로 그때부터 저장된다
   const [unsaved_doc, set_unsaved_doc] = useState<CiplDoc | null>(null);
   const [view_applied, set_view_applied] = useState(false);   // 수출신고서 탭에서 ?view=CI|PL 로 왔을 때 한 번만 적용
+  const draft_opened = useRef(false);   // HOME에서 ?draft=<id> 로 왔을 때 한 번만 불러오기
   useEffect(() => { doc_json.current = store ? JSON.stringify(store.doc) : ""; addr_now.current = store?.doc.addr_raw.trim() ?? ""; }, [store]);
 
   const reload_source = () => {
@@ -176,6 +177,19 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
   const accessories = useMemo(() => source?.accessories ?? [], [source]);
   const lines = useMemo(() => (store ? product_lines(products, store.doc) : []), [products, store]);
   const acc = useMemo(() => (store ? accessory_lines(accessories, store.doc) : []), [accessories, store]);
+
+  // HOME '이어서 할 작업'에서 ?draft=<id> 로 왔으면 그 초안을 불러온다 (home_work_items.ts). 빠진 품목 확인에 제품 정보가 필요해 불러온 뒤에 연다.
+  // 불러오기 확인 창은 그대로 띄운다(지금 작성 중인 내용이 바뀌므로). 끝나면 주소에서 draft를 지워 새로 고침해도 다시 묻지 않게 한다
+  useEffect(() => {
+    if (!initial_draft || draft_opened.current || !store || !source || !country) return;
+    draft_opened.current = true;
+    const w = load_drafts().find((d) => d.id === initial_draft);
+    void (async () => {
+      const ok = w ? await load_draft(w) : false;
+      if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 브라우저에서 저장한 문서일 수 있습니다.", 5000);
+      router.replace(`/export_documents?country=${ok && w ? w.country : country}`, { scroll: false });
+    })();
+  }, [initial_draft, store, source, country]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요.</section>;
   if (source_error) {
@@ -319,8 +333,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
     set_store((prev) => prev && { ...prev, log: [log_entry(final ? `저장: ${title} (확인: ${checked_by})` : `임시 저장: ${title}`), ...prev.log].slice(0, 60) });
     show(final ? `"${title}" 저장되었습니다. (확인: ${checked_by})` : `"${title}" 임시 저장되었습니다.`);
   }
-  async function load_draft(w: Draft) {
-    if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return;
+  async function load_draft(w: Draft): Promise<boolean> {
+    if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return false;
     // 문서에 수량이 있던 제품·부속물품 중 지금 수출 선택에 없는 것은 CI에서 빠지므로 알리고 저장을 막는다
     // (부속물품을 못 불러온 상태면 기존 "저장된 부속물품 조회 실패"가 막는다)
     const name = (id: string) => w.item_names?.[id] ?? id;
@@ -341,6 +355,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
     }
     if (missing.length) void dialog({ title: `불러온 문서의 품목 ${missing.length}건이 현재 수출 선택에 없습니다.`, text: `${missing.map((m) => `${m.kind === "product" ? "제품" : "부속물품"} ${m.name}`).join(", ")} — 제품 관리·부속물품 탭에서 다시 선택하거나, 이 서류에서 제외하세요. 처리 전까지 저장할 수 없습니다.`, ok: "확인", cancel: false });
     if (w.country !== country) router.push(`?country=${w.country}`, { scroll: false });
+    return true;
   }
   async function delete_draft(w: Draft) {
     if (!(await dialog({ title: `"${w.title}" 문서를 삭제하시겠습니까?`, ok: "삭제", cancel: true }))) return;
@@ -467,7 +482,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
           <DateField label="Packing List Date" value={doc.pl_date} onCommit={set_field("pl_date", "Packing List Date")} />
           {/* Terms of delivery는 인코텀즈 코드만 고른다. 서류에는 코드 + 장소(FOB → Port of Loading)로 찍힌다 (12/07) */}
           <div className={s.field}>
-            <label htmlFor="cipl_incoterms" title="서류 표기">Terms of delivery {doc.incoterms && <span className={s.muted}>· 서류 {terms_text(doc, country)}</span>}</label>
+            <label htmlFor="cipl_incoterms">Terms of delivery</label>
             <select id="cipl_incoterms" className={`${s.select} ${!doc.incoterms || terms_check ? s.missing : ""}`} value={doc.incoterms}
               onChange={(e) => update((d) => { d.incoterms = e.target.value; }, "CI/PL 수정: Terms of delivery")}>
               <option value="">- 선택 -</option>

@@ -78,9 +78,13 @@ export function PlPreview({ d }: { d: DocData }) {
           {["HS Code", "Pks/box", "Box", "Pack", "Dimension (cm)", "CBM", "N/kgs", "G/Kgs"].map((t) => <td key={t} className={k("c", "bt", "bl", "br")}>{t}</td>)}
         </tr>
         {d.pl.flatMap((x, i) => (x.parts ?? [x]).map((r, j) => (
-          // 덜 찬 박스가 있는 제품은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적는다 (No.는 첫 줄에만)
+          // 덜 찬 박스가 있는 품목은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적고, No. · Description · HS Code는 세로로 병합 (12/07 요청)
           <tr key={`${i}-${j}`} className={k("it", "grid")}>
-            <td className={s.c}>{j === 0 ? i + 1 : ""}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
+            {j === 0 && (<>
+              <td rowSpan={x.parts?.length} className={k("c", "mid")}>{i + 1}</td>
+              <td rowSpan={x.parts?.length} colSpan={3} className={s.mid}>{x.desc}</td>
+              <td rowSpan={x.parts?.length} className={k("c", "mid")}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
+            </>)}
             <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td><td className={s.c}>{r.box === "" ? "-" : r.box}</td>
             <td className={s.c}>{r.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
             <td className={s.c}>{r.dim ?? x.dim ?? ""}</td><td className={s.c}>{cbm3(r.cbm ?? x.cbm)}</td>

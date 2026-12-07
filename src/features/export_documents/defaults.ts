@@ -78,13 +78,6 @@ export const ADDRESS_FORMATS: Record<CountryCode, {
   },
 };
 
-/** 박스 규격 (명세 5장: 제품 관리 탭 등록 여부 미정 → 지금은 CI/PL 안 기본값) */
-export const BOX_LIBRARY = [
-  { id: "L", name: "대박스", l: 57, w: 42, h: 30 },
-  { id: "M", name: "중박스", l: 45, w: 32, h: 15 },
-  { id: "S", name: "소박스", l: 30, w: 22, h: 15 },
-] as const;
-
 export const blank_buyer = (): Buyer => ({
   company: "", tax_code: "", contact: "", line1: "", line2: "", city: "", state: "", postal: "", phone: "", email: "",
 });
@@ -118,7 +111,6 @@ export function fresh_doc(now = new Date()): CiplDoc {
     no_accessories_ok: false,
     currency: "USD",
     items: {}, accessories: {},
-    cases: [{ no: 1, type: "" }],
   };
 }
 

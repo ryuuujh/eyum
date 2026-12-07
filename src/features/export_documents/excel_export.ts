@@ -166,26 +166,35 @@ function build_pl(ws: Worksheet, d: DocData) {
   let r = 23;
   const first = r;
   const product_rows: number[] = [];
-  // 덜 찬 박스가 있는 제품은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적는다 (No.는 첫 줄에만, 12/04 요청)
-  d.pl.forEach((x, i) => (x.parts ?? [x]).forEach((p, j) => {
-    put(ws, "A" + r, j === 0 ? i + 1 : "", { h: "center", v: "middle" });
-    merge(ws, `B${r}:D${r}`, x.desc, { v: "middle" }, "");
+  // 덜 찬 박스가 있는 품목은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적고 (12/04 요청),
+  // 같은 품목의 No. · Description of Goods · HS Code는 세로로 병합한다 (12/07 요청)
+  d.pl.forEach((x, i) => {
+    const rows = x.parts ?? [x];
+    const r0 = r, r1 = r + rows.length - 1;
+    const span = (c1: number, c2: number, val: CellValue, o: Opt) => {
+      if (r1 === r0 && c1 === c2) { put(ws, ws.getCell(r0, c1).address, val, o); box(ws, r0, c1, r0, c1); }
+      else merge(ws, `${ws.getCell(r0, c1).address}:${ws.getCell(r1, c2).address}`, val, o);
+    };
+    span(1, 1, i + 1, { h: "center", v: "middle" });
+    span(2, 4, x.desc, { v: "middle" });
     // HS가 아직 없으면 비워 둔다 (바이어·세관에 가는 서류에 한글 "(미확정)"이 찍히지 않게. 화면 미리보기에만 표시)
-    put(ws, "E" + r, x.hs || "", { h: "center", v: "middle" });
-    put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
-    put(ws, "G" + r, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
-    if (!x.acc) product_rows.push(r);
-    // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
-    put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
-    const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
-    put(ws, "I" + r, dim, { h: "center", v: "middle" });
-    put(ws, "J" + r, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
-    put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-    put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-    ([[1, 1], [2, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, 11], [12, 12]] as const).forEach(([c1, c2]) => box(ws, r, c1, r, c2));
-    ws.getRow(r).height = 20.5;
-    r++;
-  }));
+    span(5, 5, x.hs || "", { h: "center", v: "middle" });
+    rows.forEach((p) => {
+      put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
+      put(ws, "G" + r, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
+      if (!x.acc) product_rows.push(r);
+      // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
+      put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
+      const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
+      put(ws, "I" + r, dim, { h: "center", v: "middle" });
+      put(ws, "J" + r, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
+      put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
+      put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
+      for (let c = 6; c <= 12; c++) box(ws, r, c, r, c);
+      ws.getRow(r).height = 20.5;
+      r++;
+    });
+  });
   const last = r - 1;
   r++;
   const sum = (k: "box" | "nw" | "gw" | "cbm") => d.pl.reduce((a, x) => a + (Number(x[k]) || 0), 0);

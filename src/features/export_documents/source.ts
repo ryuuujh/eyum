@@ -10,7 +10,7 @@ type Packs = {
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null };
 };
 type SharedProduct = { code: string; name_ko: string; fields: Field[]; packs: Packs };
-type SharedAccessory = { option_id: string; name_ko: string; option_name: string | null; fields: Field[] };
+type SharedAccessory = { option_id: string; name_ko: string; option_name: string | null; fields: Field[]; packs?: Packs };
 
 const field_of = (fields: Field[], key: string) => fields.find((f) => f.doc_key === key || f.field === key);
 const pick = (fields: Field[], key: string) => field_of(fields, key)?.raw ?? null;
@@ -50,13 +50,24 @@ export function to_source_product(p: SharedProduct): SourceProduct {
   };
 }
 
+/**
+ * 부속물품 (12/07 제품 관리 담당 합의): 영문 품명·HS·CTN 입수·CTN 순중량·총중량(박스 1개 kg)·CTN 크기를 제품 관리에서 가져오고,
+ * 확인된 값(usable)만 쓴다. 단가·통화는 서류 탭에서 직접 입력하므로 제품 관리 값은 읽지 않는다
+ */
 export function to_source_accessory(a: SharedAccessory): SourceAccessory {
+  const outer = a.packs?.outer;
+  const unit_g = field_of(a.fields, "unit_gross_g");
   return {
     option_id: a.option_id, name_ko: a.name_ko, option_name: a.option_name ?? "",
-    name_en: text(pick(a.fields, "name_en")),
+    pending_fields: Object.entries({ name_en: "영문 품명", units_per_ctn: "CTN 입수", ctn_net_kg: "CTN 순중량", ctn_gross_kg: "CTN 총중량", ctn_size: "CTN 크기" })
+      .filter(([key]) => pick(a.fields, key) != null && !confirmed(a.fields, key)).map(([, label]) => label),
+    name_en: confirmed(a.fields, "name_en") ? text(pick(a.fields, "name_en")) : null,
     ...hs_of(a.fields),
-    unit_price: number(pick(a.fields, "unit_price")),
-    currency: text(pick(a.fields, "currency"))?.toUpperCase() ?? null,
+    units_per_ctn: confirmed(a.fields, "units_per_ctn") ? number(outer?.units_per_ctn ?? pick(a.fields, "units_per_ctn")) : null,
+    ctn_net_kg: confirmed(a.fields, "ctn_net_kg") ? number(outer?.net_kg ?? pick(a.fields, "ctn_net_kg")) : null,
+    ctn_gross_kg: confirmed(a.fields, "ctn_gross_kg") ? number(outer?.gross_kg ?? pick(a.fields, "ctn_gross_kg")) : null,
+    ctn_size_cm: confirmed(a.fields, "ctn_size") ? outer?.size_cm ?? null : null,
+    unit_gross_g: unit_g?.usable === true ? number(a.packs?.unit.gross_g ?? unit_g.raw) : null,
   };
 }
 

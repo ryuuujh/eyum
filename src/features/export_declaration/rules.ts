@@ -120,7 +120,7 @@ export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] 
   lines.forEach((l) => add(l.hs, l.hs, l.p.hs_pending ?? "", true,
     { desc: l.desc.toUpperCase(), en: !!l.p.name_en?.trim(), qty: l.qty, unit: "PK", price: l.price, amt: l.amt }, l.nw, l.ctn));
   acc.forEach((l) => add(l.hs, l.hs, l.a.hs_pending ?? "", false,
-    { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt }, l.nw, l.box === "" ? 0 : l.box));
+    { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt }, l.nw, l.ctn));
   return lanes;
 }
 

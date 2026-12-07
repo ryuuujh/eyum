@@ -910,3 +910,52 @@
 - 원인: 칸 이름 판별(`is_label`)이 칸 이름만 있거나 ":"로 끝나는 글만 봄 → "Port of Discharge: Singapore"는 값으로 보고 4차에서 넣은 "아래 칸 읽기"로 결제조건에 들어감
 - 바뀐 점: `pi_import.ts` `is_other_field` — 칸 이름만 있거나, ":" 앞이 알려진 칸 이름이면 다른 항목의 칸. `value_of`가 오른쪽·아래 칸 모두 이 기준으로 거름. 명세 Terms of delivery 행·시험 표 1줄
 - 남은 점: 결제조건 값이 "Bank: …"처럼 칸 이름으로 시작하고 ":"가 붙으면 다른 항목으로 보아 미확인이 됨(직접 입력)
+
+## 2026-12-07 / PI 읽기 맨 위 주석 정정 (주소 AI 전송 설명)
+
+- 요청: PR #36 머지 뒤 `feature/export_documents`에 develop을 받아 PI 읽기부터 주소 흐름을 확인 → 어긋난 주석 고치기
+- 바뀐 점: `pi_import.ts` 맨 위 주석이 "주소 한 줄은 확인 창을 열기 전에 서버로 보내 AI로 나눈다"는 예전 설명이었음 → "PI 읽기에서는 AI를 부르지 않고 주소는 한 줄로만, 나누기는 반영 뒤 [주소 분리] 버튼"으로 고침. 코드 동작 변경 없음
+- 남은 점: [주소 분리]의 AI 전송과 팀 DB 규칙("바이어 주소·연락처 AI 전송 금지") 충돌은 팀 결정 필요(명세 179행)
+
+## 2026-12-07 / Terms of delivery 칸 옆 "· 서류 FOB BUSAN" 표시 삭제
+
+- 요청: "· 서류 FOB BUSAN" 표기는 빼기
+- 바뀐 점: `cipl_screen.tsx` Terms of delivery 칸 이름 옆 서류 표기(`terms_text`)와 마우스 올림 설명 삭제, 칸 이름은 "Terms of delivery"만. 서류(미리보기·엑셀·PDF)의 "FOB BUSAN" 표기와 예전 장소 경고는 그대로. 명세 Terms of delivery 행에 한 줄 추가
+
+## 2026-12-07 / HOME '이어서 할 작업' 연결 함수 (CI/PL 초안)
+
+- 요청(HOME 담당 주상준 전달): `src/features/export_documents/home_work_items.ts`에 `list_incomplete_work(): WorkItem[]`. `load_drafts()`를 읽어 work_id·work_type "ci_pl"·title·product_name·country_code·status(saved → completed, temp·없음 → in_progress)·last_action null·last_saved_at(ISO)·resume_url(초안이 바로 열리는 주소)로. 그 주소로 들어오면 초안 불러오기
+- 바뀐 점
+  - `home_work_items.ts` 새 파일: `list_incomplete_work`, `saved_at_iso`(ko-KR 저장 시각 → ISO, 못 읽으면 null → 그 초안은 뺌). 대표 제품명은 수량을 넣은 첫 제품
+  - 요청서와 다르게 맞춘 점: resume_url 국가는 소문자(`?country=sg&draft=<id>`) — 앱의 `find_country`가 소문자만 찾음(HOME 데모도 소문자). country_code는 요청대로 대문자
+  - `app/export_documents/page.tsx`: `?draft=` 읽어 `initial_draft`로 넘김. `cipl_screen.tsx`: 제품 정보를 불러온 뒤 한 번만 그 초안의 [불러오기] 확인 창, 끝나면 주소에서 draft 제거, 없는 id면 안내. `load_draft`가 불러왔는지(true/false)를 돌려줌
+  - 명세: 4장 HOME 연결 표(입력·출력·이어서 열기·권한 미정·검증), 5장 연결 표 한 줄
+- 남은 점: HOME 쪽 공급자 등록은 HOME 담당. 수출신고서 탭은 임시 저장이 생기면 같은 방식(work_type "export_declaration"). 권한(만든 사람별로 보일지)은 로그인 연동 후 미정
+
+## 2026-12-07 / HOME 연결: 깨진 초안이 있어도 나머지 돌려주기
+
+- 요청(HOME 담당 주상준 전달): 저장된 초안 중 하나가 깨져 있어도 나머지는 오류 없이 돌려주는지 확인 (오류가 나면 HOME에서 C/I·P/L 작업이 통째로 빠짐)
+- 확인한 점: `list_incomplete_work`가 쓰던 `load_drafts()`는 초안 하나라도 null이거나 칸 형식이 다르면(예: buyer.line1 숫자) 목록 전체가 오류. 같은 함수를 쓰는 CI/PL 화면의 초안 목록·[임시 저장]·삭제도 같이 멈춤
+- 바뀐 점
+  - `storage.ts`: `raw_drafts`(저장소 목록 그대로)·`parse_draft`(1건 정리, 열 수 없으면 null) 추가. `load_drafts`는 열 수 없는 초안만 뺌. `upsert_draft`·`remove_draft`는 저장소 원래 목록에서 해당 id만 바꿔 깨진 초안을 지우지 않음
+  - `home_work_items.ts`: 같은 `raw_drafts`·`parse_draft`로 1건씩 따로 처리(try/catch), 함수 전체는 오류를 던지지 않음. CI/PL에서 열 수 없는 초안·국가가 sg·fr가 아닌 초안은 HOME에도 안 띄움
+  - 명세: 4장 HOME 연결 표 검증 줄, 초안 저장소 줄
+- 남은 점: 깨진 초안은 화면 목록에 안 보이고 지울 방법도 없음(저장소에는 남음). 필요하면 정리 기능을 따로 정하기
+
+## 2026-12-07 / 부속물품도 제품처럼 CTN 단위로 PL 계산 (제품 관리 담당 요청)
+
+- 요청(제품 관리 담당 전달): ① 부속물품은 제품 관리에서 확인된 값(usable)만 쓰기 — 영문 품명, HS 6·10, CTN 입수, CTN N.W, CTN G.W(박스 1개 kg) ② 부속물품 읽기에 입수·순중량·총중량 추가 ③ PL 중량 계산 방식 정하기 ④ 부속물품 단가·통화는 서류 탭에서 입력하니 제품 관리 기본값은 읽지 않아도 됨. 담당자 결정: ③ "제품처럼 CTN 단위로 계산"
+- 바뀐 점
+  - `types.ts`·`source.ts`: 부속물품에 CTN 입수·CTN N.W·G.W·CTN 크기·개당 중량 추가(확인된 값만, 확인 전이면 칸 이름을 "제품 관리 확인 필요"로), 영문 품명도 확인된 값만, 제품 관리 단가·통화는 읽지 않음. 부속물품 입력값은 수량(PCS)·단가만
+  - `calc.ts`: 제품이 쓰던 박스 나누기(가득 찬 박스 + 덜 찬 박스 1개, 덜 찬 박스 중량)를 `split_boxes`로 빼서 부속물품도 같이 씀. PL 줄도 제품과 같은 `pl_line`(입수·박스 수·CTN 크기·CBM, 덜 찬 박스 따로 한 줄, 단위 PCS). 부속물품 안내·저장 막힘을 제품과 같은 기준으로(CTN 입수 없음 → 박스 수 계산 불가, CTN 중량 없음 → PL 중량 계산 불가, 단가 미입력, 수량 0). 박스(Case) 계산 함수 삭제
+  - `item_tables.tsx`: 부속물품 표를 제품 표와 같은 칸으로(Box (CTN) · Pks/box · 수량 (PCS) · 단가 · 금액 · N.W · G.W, 덜 찬 박스 줄). 박스 번호 선택·N.W/G.W 입력·박스(Case) 표 삭제
+  - `defaults.ts`·`storage.ts`: 박스 규격표(BOX_LIBRARY)·박스 목록 삭제. 예전 저장값의 박스 번호·직접 넣은 중량·박스 목록은 읽을 때 버리고 수량·단가만 남김
+  - `template_fill.ts`: 외부 양식 박스 단위 수량 칸에 부속물품 박스 수·박스당 단가도 넣음(예전 저장본 부속물품 줄은 제외). `export_declaration/rules.ts`: 란 포장개수에 부속물품 박스 수
+  - 명세: CI/PL 1·2·3·4·5·6·7장 부속물품 줄, 수출신고서 명세 5장 한 줄
+- 남은 점: 엑셀·미리보기의 부속물품 Pack은 "PCS"를 붙이고 TOTAL Pack에서 빼는 기존 방식 유지. 12/07 전에 부속물품 중량을 직접 넣어 저장한 초안은 열면 제품 관리 CTN 값으로 다시 계산됨
+
+## 2026-12-07 / PL 덜 찬 박스 줄의 No.·품명·HS Code 세로 병합
+
+- 요청: PL에서 같은 품목이 가득 찬 박스 줄·덜 찬 박스 줄로 나뉘면 No.·Description of Goods·HS Code 셀을 병합
+- 바뀐 점: `doc_preview.tsx` PL 품목 줄 첫 줄에 세 칸을 rowSpan(가운데 세로 정렬), 다음 줄은 그 칸 없음. `excel_export.ts` PL 시트도 같은 품목 줄 범위로 A·B:D·E 세로 병합(한 줄짜리 품목은 예전과 같음). 명세 3·4장 PL 설명과 6장 검증 줄
+- 남은 점: 외부 양식 채우기는 품목당 한 줄이라 해당 없음
