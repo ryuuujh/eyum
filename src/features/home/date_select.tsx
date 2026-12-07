@@ -4,8 +4,9 @@
 // 칸에는 '2026년 12월 7일 (월)'로 보이고, 누르면 아래에 달력이 열린다. 직접 입력도 된다 ("2026-12-07", "20261207", "12/7", "12월 7일").
 // 오늘은 초록 테두리, 고른 날은 초록 동그라미, 일요일은 주황·토요일은 파랑(업무 캘린더와 같은 색).
 // 종료 날짜 칸은 시작 날짜(min)보다 앞날을 고를 수 없고, 시작 ~ 고른 날을 옅게 이어 보여 준다.
-// 키보드: ←→↑↓ 하루·한 주, PageUp/PageDown 한 달, Enter 고르기, Esc 닫기(친 글자 버림). 값은 그대로 "YYYY-MM-DD"로 저장한다.
-// 직접 친 글자는 Enter가 없어도 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 반영한다(PR #37 리뷰). 못 알아들은 글자는 칸에 남기고
+// 키보드: ←→↑↓ 하루·한 주, PageUp/PageDown 한 달, Enter 고르기, Esc 닫기(친 글자 버리고 치기 전 값으로). 값은 그대로 "YYYY-MM-DD"로 저장한다.
+// 직접 친 글자는 Enter를 누르거나 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 같은 규칙으로 반영한다(PR #37 리뷰). Enter도 못 알아들은 글자 대신
+// 달력에서 강조한 날을 고르지 않는다(2027-02-30 → 2월 3일로 바뀌던 문제). 못 알아들으면 on_bad_input(true)로 알려 칸 아래 오류를 띄운다. 못 알아들은 글자는 칸에 남기고
 // 값을 비워 저장할 때 날짜 오류로 막는다(예전 값이 몰래 저장되지 않게). 종료일이 시작일보다 앞이면 그대로 넘겨 저장 때 안내한다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
@@ -48,6 +49,7 @@ export function DateSelect({
   on_change,
   min,
   invalid,
+  on_bad_input,
 }: {
   id: string;
   /** "YYYY-MM-DD" 또는 빈 값 */
@@ -56,6 +58,8 @@ export function DateSelect({
   /** 이 날보다 앞날은 고를 수 없음 (종료 날짜 칸: 시작 날짜). 시작 ~ 고른 날을 옅게 이어 보여 준다 */
   min?: string;
   invalid?: boolean;
+  /** 친 글자를 날짜로 알아듣지 못했으면 true, 그 뒤 올바른 값(또는 빈 칸)이 되면 false */
+  on_bad_input?: (bad: boolean) => void;
 }) {
   const input_ref = useRef<HTMLInputElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
@@ -63,7 +67,11 @@ export function DateSelect({
   const [draft, set_draft_state] = useState<string | null>(null);
   // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
   const draft_ref = useRef<string | null>(null);
+  // 치기 시작하기 전 값 (Esc로 친 글자를 버리면 이 값으로 되돌린다. 못 알아들은 글자로 값이 비워진 뒤에도)
+  const before_ref = useRef<string | null>(null);
   const set_draft = (next: string | null) => {
+    if (next !== null && draft_ref.current === null) before_ref.current = value;
+    if (next === null) before_ref.current = null;
     draft_ref.current = next;
     set_draft_state(next);
   };
@@ -116,16 +124,22 @@ export function DateSelect({
     if (parsed) {
       on_change(parsed);
       set_draft(null);
+      on_bad_input?.(false);
     } else if (!text.trim()) {
       on_change("");
       set_draft(null);
-    } else on_change("");
+      on_bad_input?.(false);
+    } else {
+      on_change("");
+      on_bad_input?.(true);
+    }
   }
 
   function commit(day: string) {
     if (blocked(day)) return;
     on_change(day);
     set_draft(null);
+    on_bad_input?.(false);
     close_list();
   }
 
@@ -194,13 +208,18 @@ export function DateSelect({
             move(to_date_key(next.year, next.month, Math.min(d, last)));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            const parsed = draft !== null ? parse_date_input(draft, base) : null;
-            if (parsed) commit(parsed);
-            else if (open && active) commit(active);
+            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 강조한 날로 바꾸지 않고 오류)
+            if (draft_ref.current !== null) {
+              settle();
+              close_list();
+            } else if (open && active) commit(active);
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();
+            const before = before_ref.current;
             set_draft(null);
+            if (before !== null && before !== value) on_change(before);
+            on_bad_input?.(false);
             close_list();
           } else if (e.key === "Tab") {
             settle();

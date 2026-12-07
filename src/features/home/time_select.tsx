@@ -3,8 +3,9 @@
 // 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고(고른 시간이 가운데) 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
 // 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
 // 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
-// 직접 친 글자는 Enter가 없어도 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 반영한다(PR #37 리뷰). 못 알아들은 글자는 칸에 남기고
-// 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버린다.
+// 직접 친 글자는 Enter를 누르거나 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 같은 규칙으로 반영한다(PR #37 리뷰). Enter도 못 알아들은 글자 대신
+// 목록에서 강조한 시간을 고르지 않는다(25:61 → 10:00으로 바뀌던 문제). 못 알아들으면 on_bad_input(true)로 알려 칸 아래 오류를 띄운다. 못 알아들은 글자는 칸에 남기고
+// 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버리고 치기 전 값으로 되돌린다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 
@@ -65,6 +66,7 @@ export function TimeSelect({
   on_change,
   start_from,
   invalid,
+  on_bad_input,
 }: {
   id: string;
   /** "HH:MM" 또는 빈 값 */
@@ -73,6 +75,8 @@ export function TimeSelect({
   /** 종료 시간 칸: 시작 시간. 목록을 시작 이후 시간부터 보여 준다 */
   start_from?: string | null;
   invalid?: boolean;
+  /** 친 글자를 시간으로 알아듣지 못했으면 true, 그 뒤 올바른 값(또는 빈 칸)이 되면 false */
+  on_bad_input?: (bad: boolean) => void;
 }) {
   const input_ref = useRef<HTMLInputElement>(null);
   const panel_ref = useRef<HTMLUListElement>(null);
@@ -80,7 +84,11 @@ export function TimeSelect({
   const [draft, set_draft_state] = useState<string | null>(null);
   // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
   const draft_ref = useRef<string | null>(null);
+  // 치기 시작하기 전 값 (Esc로 친 글자를 버리면 이 값으로 되돌린다. 못 알아들은 글자로 값이 비워진 뒤에도)
+  const before_ref = useRef<string | null>(null);
   const set_draft = (next: string | null) => {
+    if (next !== null && draft_ref.current === null) before_ref.current = value;
+    if (next === null) before_ref.current = null;
     draft_ref.current = next;
     set_draft_state(next);
   };
@@ -143,15 +151,21 @@ export function TimeSelect({
     if (parsed) {
       on_change(parsed);
       set_draft(null);
+      on_bad_input?.(false);
     } else if (!text.trim()) {
       on_change("");
       set_draft(null);
-    } else on_change("");
+      on_bad_input?.(false);
+    } else {
+      on_change("");
+      on_bad_input?.(true);
+    }
   }
 
   function commit(next: string) {
     on_change(next);
     set_draft(null);
+    on_bad_input?.(false);
     close_list();
   }
 
@@ -222,13 +236,18 @@ export function TimeSelect({
             set_active((index) => Math.min(options.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1))));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            const parsed = draft !== null ? parse_time_input(draft) : null;
-            if (parsed) commit(parsed);
-            else if (open && options[active]) commit(options[active].value);
+            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 강조한 시간으로 바꾸지 않고 오류)
+            if (draft_ref.current !== null) {
+              settle();
+              close_list();
+            } else if (open && options[active]) commit(options[active].value);
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();
+            const before = before_ref.current;
             set_draft(null);
+            if (before !== null && before !== value) on_change(before);
+            on_bad_input?.(false);
             close_list();
           } else if (e.key === "Tab") {
             settle();

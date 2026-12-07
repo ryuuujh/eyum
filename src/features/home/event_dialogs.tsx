@@ -57,6 +57,16 @@ function initial_input(event: StoredEvent | null, date: string, country_code: st
 }
 
 /** 현지 시간으로 넣을 수 있는 관련 국가 (한국·선택 안 함이면 null) */
+/** 직접 친 글자를 알아듣지 못할 수 있는 칸과 그때 보이는 안내 */
+const bad_fields = ["start_date", "end_date", "start_time", "end_time"] as const;
+type BadField = (typeof bad_fields)[number];
+const bad_input_message: Record<BadField, string> = {
+  start_date: "없는 날짜입니다. 예: 2026-12-07",
+  end_date: "없는 날짜입니다. 예: 2026-12-07",
+  start_time: "알 수 없는 시간입니다. 예: 오후 2:30",
+  end_time: "알 수 없는 시간입니다. 예: 오후 2:30",
+};
+
 const local_country_of = (code: string | null) => (code && code !== "KR" ? code : null);
 
 /** '싱가포르' / '미국(텍사스)' — 일정의 현지 시간 이름 */
@@ -130,6 +140,17 @@ export function EventFormDialog({
   const local_country = local_country_of(form.country_code);
   const local_single = local_country ? single_zone_of(local_country) : null;
   const [submit_error, set_submit_error] = useState("");
+  // 직접 친 날짜·시간을 알아듣지 못한 칸 (Enter를 눌러도 강조한 값으로 바꾸지 않고, 고칠 때까지 오류를 띄우고 저장을 막는다)
+  const [bad_inputs, set_bad_inputs] = useState<Partial<Record<BadField, boolean>>>({});
+
+  function mark_bad(field: BadField, bad: boolean) {
+    set_bad_inputs((current) => (Boolean(current[field]) === bad ? current : { ...current, [field]: bad }));
+    set_errors((current) => {
+      if (bad) return { ...current, [field]: bad_input_message[field] };
+      // 올바른 값이 되면 이 오류만 지운다 (다른 오류는 저장할 때 다시 확인)
+      return current[field] === bad_input_message[field] ? { ...current, [field]: undefined } : current;
+    });
+  }
 
   function set<K extends keyof EventInput>(key: K, value: EventInput[K]) {
     set_form((current) => {
@@ -189,6 +210,10 @@ export function EventFormDialog({
   function submit(submit_event: FormEvent) {
     submit_event.preventDefault();
     const found = validate_event(form);
+    // 못 알아들은 날짜·시간은 '입력해 주세요' 대신 그 칸의 안내 (시간은 종일이 아닐 때만)
+    for (const field of bad_fields) {
+      if (bad_inputs[field] && (field.endsWith("_date") || !form.all_day)) found[field] = bad_input_message[field];
+    }
     if (basis === "local" && !form.timezone) found.timezone = `${country_name(form.country_code)} 안에서도 지역마다 시각 다름 · 일정 장소의 지역 선택 필요`;
     set_errors(found);
     if (Object.keys(found).length) return;
@@ -242,10 +267,10 @@ export function EventFormDialog({
         </div>
         <div className={styles.form_row}>
           <Field label="시작 날짜" html_for="event_start" required error={errors.start_date}>
-            <DateSelect id="event_start" value={form.start_date} on_change={(value) => set("start_date", value)} invalid={Boolean(errors.start_date)} />
+            <DateSelect id="event_start" value={form.start_date} on_change={(value) => set("start_date", value)} invalid={Boolean(errors.start_date)} on_bad_input={(bad) => mark_bad("start_date", bad)} />
           </Field>
           <Field label="종료 날짜" html_for="event_end" required error={errors.end_date}>
-            <DateSelect id="event_end" value={form.end_date} min={form.start_date} on_change={(value) => set("end_date", value)} invalid={Boolean(errors.end_date)} />
+            <DateSelect id="event_end" value={form.end_date} min={form.start_date} on_change={(value) => set("end_date", value)} invalid={Boolean(errors.end_date)} on_bad_input={(bad) => mark_bad("end_date", bad)} />
           </Field>
         </div>
         {/* 기본은 한국 시간. 현지 시간은 관련 국가를 골랐을 때만 옆에 따로 켜는 선택 (종일·시간 일정 모두).
@@ -286,7 +311,7 @@ export function EventFormDialog({
           <div className={styles.time_box}>
             <div className={styles.form_row}>
               <Field label={basis === "local" && local_name ? `시작 시간 · ${local_name}` : "시작 시간"} html_for="event_start_time" required error={errors.start_time}>
-                <TimeSelect id="event_start_time" value={form.start_time ?? ""} on_change={change_start_time} invalid={Boolean(errors.start_time)} />
+                <TimeSelect id="event_start_time" value={form.start_time ?? ""} on_change={change_start_time} invalid={Boolean(errors.start_time)} on_bad_input={(bad) => mark_bad("start_time", bad)} />
               </Field>
               <Field label={basis === "local" && local_name ? `종료 시간 · ${local_name}` : "종료 시간"} html_for="event_end_time" required error={errors.end_time}>
                 <TimeSelect
@@ -295,6 +320,7 @@ export function EventFormDialog({
                   on_change={(value) => set("end_time", value)}
                   start_from={form.start_date === form.end_date ? form.start_time : null}
                   invalid={Boolean(errors.end_time)}
+                  on_bad_input={(bad) => mark_bad("end_time", bad)}
                 />
               </Field>
             </div>
