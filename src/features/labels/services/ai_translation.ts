@@ -14,14 +14,15 @@ import { component_refs } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { temperature_problems, cross_problems, origin_problems } from './ai_checks.ts';
+import { temperature_problems, cross_problems, origin_problems, negation_added, negation_clause_problems, precaution_problems, language_guess } from './ai_checks.ts';
 
-export const ai_prompt_version = 'labels-ai-prompt-v1';
+// v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
+export const ai_prompt_version = 'labels-ai-prompt-v2';
 export const ai_schema_version = 'labels-ai-schema-v1';
 export const ai_max_request_chars = 8000;
 
 // ───── 요청 ─────
-export type AiText = { id: 'product_name' | 'storage' | 'instructions'; source: string; source_lang: 'ko' | 'en' };
+export type AiText = { id: 'product_name' | 'storage' | 'instructions' | 'precaution'; source: string; source_lang: 'ko' | 'en' };
 export type AiIngredient = { path: string; name: string; origin: string | null };
 export type AiComponent = { ref: string; name: string; ingredients: AiIngredient[]; cross_contact: string | null };
 export type AiRequest = { country: 'fr' | 'sg'; target_lang: 'fr' | 'en'; texts: AiText[]; components: AiComponent[] };
@@ -47,6 +48,10 @@ export function build_ai_request(product: MappedProduct, country: 'fr' | 'sg'): 
   if (storage) texts.push({ id: 'storage', source: storage, source_lang: 'ko' });
   const cooking = confirmed_text(product, 'product.cooking_en');
   if (cooking && country === 'fr') texts.push({ id: 'instructions', source: cooking, source_lang: 'en' });
+  // 12/7: 제품 관리 "주의 문구"(product.caution_en, 확인됨 값만). 입력 언어는 강제하지 않으므로 SG에서 이미 영어로 보이는 값은 번역 없이 쓰고 보내지 않는다(제품명 영문과 같은 최소 전송).
+  // 이 필드가 응답에 없거나 확인 전이면 요청이 이전과 완전히 같아 기존 승인 해시도 그대로다. 확인된 값이 생기면 요청 내용이 달라져 해시가 달라지므로 다시 승인해야 전송된다.
+  const caution = confirmed_text(product, 'product.caution_en');
+  if (caution && !(country === 'sg' && language_guess(caution) === 'en')) texts.push({ id: 'precaution', source: caution, source_lang: has_hangul(caution) ? 'ko' : 'en' });
   const refs = component_refs(product.components);
   const components = product.components.map((c, i) => {
     const ingredients: AiIngredient[] = [];
@@ -56,6 +61,23 @@ export function build_ai_request(product: MappedProduct, country: 'fr' | 'sg'): 
     return { ref: refs[i].ref, name: c.name, ingredients, cross_contact: cross_text };
   });
   return { country, target_lang: country === 'fr' ? 'fr' : 'en', texts, components };
+}
+// 12/7: 라벨 탭에서 사용자가 직접 입력한 주의 문구 번역 요청. 제품 관리 원문이 아니라 사용자가 쓴 글이라 별도 요청(별도 경로·별도 승인)으로 만든다.
+// 같은 글·같은 국가면 요청 내용이 같아 서버 캐시와 승인 해시가 그대로 맞는다. 한글이 있으면 한국어, 없으면 영어로 "추정"만 하고 AI에는 대상 언어일 수도 있다고 알린다.
+export const note_max_chars = 500;
+export const has_hangul = (text: string): boolean => /[가-힣]/.test(text);
+export const normalize_note = (text: string): string => text.normalize('NFC').replace(/\r\n?/g, '\n').trim();
+export function build_note_request(country: 'fr' | 'sg', text: string): AiRequest {
+  const source = normalize_note(text);
+  return { country, target_lang: country === 'fr' ? 'fr' : 'en', texts: [{ id: 'precaution', source, source_lang: has_hangul(source) ? 'ko' : 'en' }], components: [] };
+}
+export function prepare_note_request(body: unknown): { ok: true; code: string; req: AiRequest } | { ok: false; status: 'bad_request' | 'too_large'; message: string } {
+  const { code, country, text } = (body ?? {}) as { code?: unknown; country?: unknown; text?: unknown };
+  if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg') || typeof text !== 'string') return { ok: false, status: 'bad_request', message: '제품 코드·수출국(fr·sg)·주의 문구가 필요해요.' };
+  const source = normalize_note(text);
+  if (!source) return { ok: false, status: 'bad_request', message: '번역할 주의 문구가 없어요.' };
+  if (source.length > note_max_chars) return { ok: false, status: 'too_large', message: `주의 문구가 ${note_max_chars}자를 넘어 AI로 보내지 않았어요.` };
+  return { ok: true, code, req: build_note_request(country, source) };
 }
 export function ai_request_has_work(req: AiRequest): boolean {
   return req.texts.length > 0 || req.components.some(c => c.ingredients.length > 0 || c.cross_contact);
@@ -68,7 +90,7 @@ export function ai_request_text(req: AiRequest): string {
 // ───── 응답 형식(OpenAI 구조화 응답과 서버 재검증에 같이 씀) ─────
 const group_enum = z.enum(allergen_groups as [string, ...string[]]);
 export const ai_response_schema = z.object({
-  texts: z.array(z.object({ id: z.enum(['product_name', 'storage', 'instructions']), text: z.string(), back_ko: z.string(), uncertain: z.boolean(), note: z.string() })),
+  texts: z.array(z.object({ id: z.enum(['product_name', 'storage', 'instructions', 'precaution']), text: z.string(), back_ko: z.string(), uncertain: z.boolean(), note: z.string() })),
   components: z.array(z.object({
     ref: z.string(), name_text: z.string(), name_back_ko: z.string(),
     ingredients: z.array(z.object({ path: z.string(), name_text: z.string(), origin_text: z.string().nullable(), back_ko: z.string(), allergens: z.array(z.object({ group: group_enum, basis: z.string() })), uncertain: z.boolean() })),
@@ -95,6 +117,9 @@ export function meaning_problems(source: string, target: string, lang: 'fr' | 'e
   const su = units(source);
   if (su.length && JSON.stringify(su) !== JSON.stringify(units(target))) out.push('단위 변경');
   if (neg_src.test(source) && !(lang === 'fr' ? neg_fr : neg_en).test(target)) out.push('부정 의미 누락');
+  // 12/7(R): 반대 방향 — 원문에 없는 부정 의미가 번역문에 생기면(사용하는 시설 → 사용하지 않는 시설) 의미가 뒤집힌다.
+  if (negation_added(source, target)) out.push('원문에 없는 부정 의미 추가');
+  out.push(...negation_clause_problems(source, target)); // 12/7: 여러 절의 부정이 절마다 대응하는지
   // 12/4(PR #26 추가 수정 L): 영하↔영상 부호·온도 단위·이상/이하 의미(ai_checks.ts). 숫자만 같은 번역을 통과시키지 않는다.
   out.push(...temperature_problems(source, target));
   return out;
@@ -119,6 +144,8 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
     if (hits.length !== 1) { problems.push(`${t.id}: 응답 ${hits.length ? '중복' : '누락'}`); continue; }
     const h = hits[0];
     const p = meaning_problems(t.source, h.text, lang);
+    // 12/7: 직접 입력한 주의 문구는 알레르기 누락·추가, 직접 함유↔교차접촉, 안전 표현 누락도 따로 본다(자동 검사는 안전성 보증이 아님).
+    if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang));
     if (p.length) problems.push(`${t.id}: ${p.join(', ')}`);
     texts.push({ id: t.id, source: t.source, source_lang: t.source_lang, text: h.text.trim(), back_ko: h.back_ko.trim(), uncertain: h.uncertain || p.length > 0, conflict: p.length > 0, note: [h.note.trim(), ...p].filter(Boolean).join(' · ') });
   }
@@ -279,6 +306,8 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
     if (row.key === 'product_name' && (row.source_fill?.translate || !row.text.trim())) return from_text('product_name');
     if (row.key === 'storage' && unit && (row.source_fill?.translate || !row.text.trim())) return from_text('storage');
     if (row.key === 'instructions' && unit && row.source_fill?.translate) return from_text('instructions');
+    // 12/7: 제품 관리 주의 문구(번역 필요로 채워진 줄)만. 라벨 탭에서 직접 입력·수정한 줄(edited)은 위에서 이미 건드리지 않고 돌려준다.
+    if (row.key === 'precaution' && row.source_fill?.field === 'product.caution_en' && row.source_fill.translate) return from_text('precaution');
     if (row.key === 'ingredients' && all_confirmed) {
       const built = build_ingredients(product, ai, summary);
       if (!built) return row;
@@ -327,6 +356,12 @@ export function ai_issues(ai: AiResult | null): string[] { return ai ? ai.proble
 export function saved_ai_issues(draft: LabelDraft): string[] {
   const out: string[] = [];
   for (const row of draft.rows) {
+    // 12/7: 직접 입력한 주의 문구는 status가 edited지만 번역 결과(ai)를 갖고 있으면 저장 당시 번역을 지금 기준으로 다시 대조한다.
+    if (row.key === 'precaution' && row.ai && !row.ai.uncertain && row.text.trim() !== row.ai.source_text.trim()) {
+      const p = [...meaning_problems(row.ai.source_text, row.text, draft.country === 'fr' ? 'fr' : 'en'), ...precaution_problems(row.ai.source_text, row.text, g => allergen_ko[g] ?? g, draft.country === 'fr' ? 'fr' : 'en')];
+      if (p.length) out.push(`${row.label_ko}: 저장본 AI 번역이 현재 검증을 통과하지 못함 · ${p.join(', ')}`);
+      continue;
+    }
     if (!row.ai || row.status === 'edited') continue;
     if (row.key === 'product_name' || row.key === 'storage' || row.key === 'instructions') {
       if (row.text.trim() === row.ai.source_text.trim()) continue; // 원문 보존 줄

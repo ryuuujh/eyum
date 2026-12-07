@@ -3,6 +3,8 @@ import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
 import type { DraftReview } from './draft_review';
 import type { review_nutrition_label } from './nutrition_label';
 import type { regulatory_evidence } from './regulatory_evidence';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { is_iso_country } from './country_codes.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
 export type OutputModel = {
   schema_version: 1; draft: LabelDraft; review: DraftReview;
@@ -42,7 +44,7 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
   const {values,reasons}=production;
   const updates:Record<string,{status:'review'|'input_needed';reason:string}>={
    A06:{status:values.operator?'review':'input_needed',reason:values.operator?'책임사업자 정보 입력됨 · 실제 소재지 및 법적 역할 확인 필요':'대상 시장 책임사업자 정보 확인 필요'},
-   A09:{status:values.lot?'review':'input_needed',reason:values.lot?'실제 로트 입력됨 · 생산분 식별 및 포장별 표시 조건 확인 필요':'실제 로트 및 생산분 정보 확인 필요'},
+   A09:production.input.lot_enabled===false?{status:'review',reason:'로트 번호를 표시하지 않기로 선택 · 국가·품목별 표시 의무 확인 필요'}:{status:values.lot?'review':'input_needed',reason:values.lot?'실제 로트 입력됨 · 생산분 식별 및 포장별 표시 조건 확인 필요':'실제 로트 및 생산분 정보 확인 필요'},
    A10:{status:values.expiry_date?'review':'input_needed',reason:values.expiry_date?'실제 기한 입력됨 · 날짜 형식·품목별 의무 및 예외 검토':'실제 기한·유형·날짜 순서 확인 필요'},
   };
   for(const check of output_evidence.checks){
@@ -62,12 +64,22 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
 
 // 제품 마스터와 생산분/수출 건은 분리한다. 확인된 입력도 법적 승인으로 승격하지 않는다.
 export type Entry = { value: string; confirmed: boolean };
-export type Party = { name: Entry; address: Entry; country: string };
-export type LocalParty = Party & { role: string };
+// contact: 선택 연락처(전화·이메일 등 자유 입력). 지금은 수출자에만 쓴다(12/7). 없으면 라벨에 넣지 않는다.
+export type Party = { name: Entry; address: Entry; country: string; contact?: string };
+// 12/7: saved_id·saved_fp = "저장된 사업자(재사용 목록)에서 불러온 사업자"의 표시(저장 목록 id와 불러올 때의 지문). 이 라벨에서 고쳐도 저장된 사업자는 바뀌지 않는다.
+export type LocalParty = Party & { role: string; saved_id?: string; saved_fp?: string; saved_role?: string };   // saved_role = 불러올 때의 저장된 역할(역할만 바꾼 경우를 구분)
 export type ProductionInput = {
  batch_id: string; product_id: string; export_id: string; country: LabelCountry; pack: LabelPack;
- manufactured_at: Entry; expiry_at: Entry; date_type: 'best_before'|'use_by'|'other'|null;
- lot: Entry; manufacturer: Party|null; exporter: Party|null; importer: Party|null;
+ manufactured_at: Entry;
+ // 12/7(E06): 제조일 표시 여부. 없거나 true면 지금처럼 제조일을 입력·표시(기본), false면 제조일을 입력하지 않고 라벨에도 넣지 않는다(입력해 둔 값은 남기되 쓰지 않음). 예전 저장본에는 이 값이 없어 기본(표시)으로 읽는다.
+ manufactured_enabled?: boolean;
+ expiry_at: Entry;
+ // 12/7: 기한 수동 정정. true면 자동 계산(제조일 + 기간 − 1일) 대신 직접 입력한 기한을 쓴다. 없거나 false면 제품 관리 기간으로 자동 계산(기본). 기간을 못 읽거나 제조일을 입력하지 않으면 어차피 직접 입력이다.
+ expiry_manual?: boolean; date_type: 'best_before'|'use_by'|'other'|null;
+ lot: Entry;
+ // 12/7: 로트 번호 표시 여부. 없거나 true면 입력·표시(기본), false면 입력하지 않고 라벨에도 넣지 않는다(국가·품목별 표시 의무 확인은 별도).
+ lot_enabled?: boolean;
+ manufacturer: Party|null; exporter: Party|null; importer: Party|null;
  operator: (Party & {role:string})|null;
  // S2-B: 화면에서는 현지 사업자를 한 목록으로 입력한다. 사업자마다 역할을 구분하며 여러 명을 허용한다.
  // 목록이 비어 있으면 기존 importer/operator 단일 입력 방식으로 처리한다.
@@ -80,31 +92,40 @@ function valid_date(v:string) {
  if(!/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith('0000'))return false;
  const d=new Date(`${v}T00:00:00Z`);return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;
 }
-const party_text=(p:Party|null)=>p&&text(p.name)&&text(p.address)&&/^[A-Z]{2}$/.test(p.country)?`${text(p.name)}\n${text(p.address)}`:'';
+// 12/6(E14): 소재국은 ISO 3166-1 목록에 있는 코드만 정상값(형식만 맞는 XX·ZZ 등은 거부).
+// 12/7: 현지 사업자로 쓸 수 있는 소재국·주소인지(프랑스=EU 국가, 싱가포르=SG, 한국 주소 제외). 검토(review_production)와 사업자 저장 목록이 같은 기준을 쓴다.
+export function eligible_local_party(country:LabelCountry,p:Party|null):boolean {
+ return Boolean(p&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address)));
+}
+const party_text=(p:Party|null)=>p&&text(p.name)&&text(p.address)&&is_iso_country(p.country)?`${text(p.name)}\n${text(p.address)}`:'';
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
  const reasons:string[]=[];
  const values:Record<string,string>={};
  const put=(key:string,value:string,reason:string)=>{values[key]=value;if(!value)reasons.push(reason);};
- const m=text(snapshot.manufactured_at),e=text(snapshot.expiry_at);
+ const date_on=snapshot.manufactured_enabled!==false;
+ const m=date_on?text(snapshot.manufactured_at):'',e=text(snapshot.expiry_at);
  const order_ok=!(valid_date(m)&&valid_date(e)&&e<m);
  const type_ok= snapshot.date_type==='best_before'||snapshot.date_type==='use_by';
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===snapshot.date_type;
- put('production_date',valid_date(m)&&order_ok?m:'','실제 제조일 확인 필요 또는 날짜 순서 오류');
+ // 제조일을 입력하지 않기로 했으면 값도 사유도 만들지 않는다(라벨에서 제조일 줄을 뺌). 이 선택이 법령상 표시 의무 면제를 뜻하지는 않는다.
+ if(date_on)put('production_date',valid_date(m)&&order_ok?m:'','실제 제조일 확인 필요 또는 날짜 순서 오류');else values.production_date='';
  // 기간에서 날짜를 계산하거나 미확정 기한 유형을 추정하지 않는다.
  const format=(v:string)=>v.split('-').reverse().join('/');
  const prefix=country==='fr'?(snapshot.date_type==='use_by'?'À consommer jusqu’au : ':'À consommer de préférence avant le : '):(snapshot.date_type==='use_by'?'Use by: ':'Best before: ');
  put('expiry_date',valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'','실제 기한·유형·날짜 순서 확인 필요');
- put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');
+ if(snapshot.lot_enabled!==false)put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');else values.lot='';
  // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
  const master=product.fields.find(f=>f.key==='product.manufacturer_name');
  const master_name=master?.status==='confirmed'&&master.usable&&typeof master.raw==='string'?master.raw.trim():null;
  const mf=snapshot.manufacturer;
  put('manufacturer',mf&&master_name&&text(mf.name)===master_name?party_text(mf):'',master_name?'제조원 주소·소재국 확인 필요 (이름은 제품 관리 확인값)':'제품 관리의 완제품 제조원 확인 필요');
- put('exporter',party_text(snapshot.exporter),'수출자 이름·주소 확인 필요');
- const eligible=(p:Party|null)=>p&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address));
+ // 12/7: 수출자 연락처(선택)는 이름·주소가 라벨에 쓰일 때만 한 줄 덧붙인다(연락처만으로 수출자 줄을 만들지 않음).
+ const exporter_base=party_text(snapshot.exporter),contact=snapshot.exporter?.contact?.trim()??'';
+ put('exporter',exporter_base&&contact?`${exporter_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:exporter_base,'수출자 이름·주소 확인 필요');
+ const eligible=(p:Party|null)=>eligible_local_party(country,p);
  const roles=operator_roles[country] as readonly string[];
  const locals=snapshot.local_parties??[];
  if(locals.length){

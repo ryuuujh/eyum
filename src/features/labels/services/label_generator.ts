@@ -105,7 +105,12 @@ export const shared_row_keys = ['product_name', 'ingredients', 'allergens', 'pre
 export function carry_edits(from: LabelDraft, to: LabelDraft): LabelDraft {
   if (from.key === to.key || from.country !== to.country || from.source_signature !== to.source_signature) return to;
   const keys = new Set<string>(shared_row_keys);
-  return from.rows.reduce((draft, row) => row.status === 'edited' && keys.has(row.key) ? edit_draft(draft, row.key, row.text) : draft, to);
+  // 12/7: 주의 문구는 번역 결과(ai)·확정 표시(source_fill)도 함께 이어받는다. 그렇지 않으면 번역문이 "원문 없는 직접 입력"으로 보인다.
+  return from.rows.reduce((draft, row) => {
+    if (row.status !== 'edited' || !keys.has(row.key)) return draft;
+    const next = edit_draft(draft, row.key, row.text);
+    return row.key === 'precaution' && (row.ai || row.source_fill) ? { ...next, rows: next.rows.map(r => r.key === row.key ? { ...r, ai: row.ai, source_fill: row.source_fill, meaning: row.meaning, reason: row.reason } : r) } : next;
+  }, to);
 }
 // 기존 초안이 존재하면 사용자 승인 전에는 재생성하지 않는다.
 export function replace_draft(current: LabelDraft | undefined, next: LabelDraft, approved: boolean): LabelDraft {

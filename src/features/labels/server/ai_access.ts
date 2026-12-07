@@ -12,9 +12,11 @@ import { join } from 'node:path';
 import type { AiRequest } from '../services/ai_translation';
 
 type Country = 'fr' | 'sg';
-export type AiApproval = { code: string; name_ko: string; requests?: Partial<Record<Country, string>>; max_calls?: Partial<Record<Country, number>>; note?: string };
+// 12/7: notes = 사용자가 직접 입력한 주의 문구 "정확한 전송 내용"의 승인 해시 목록(국가별, build_note_request 요청의 sha256). 문구가 한 글자라도 다르면 해시가 달라져 차단된다.
+// note_max_calls = 주의 문구 번역의 추가 호출 상한일 뿐 전송 승인이 아니다(notes 해시가 맞지 않으면 상한이 남아 있어도 차단).
+export type AiApproval = { code: string; name_ko: string; requests?: Partial<Record<Country, string>>; max_calls?: Partial<Record<Country, number>>; notes?: Partial<Record<Country, string[]>>; note_max_calls?: Partial<Record<Country, number>>; note?: string };
 export type AccessResult = { ok: true } | { ok: false; reason: string };
-export type LedgerEntry = { code: string; country: Country; at: string };
+export type LedgerEntry = { code: string; country: Country; at: string; kind?: 'note' };   // kind가 없으면 제품 원자료 번역 호출(기존 기록)
 
 export function ai_request_hash(req: AiRequest): string { return createHash('sha256').update(JSON.stringify(req)).digest('hex'); }
 
@@ -26,6 +28,17 @@ export function check_ai_access(product: { code: string; name_ko: string }, appr
   const approved_hash = hit.requests?.[req.country];
   if (!approved_hash) return { ok: false, reason: '이 수출국의 승인된 원자료가 없어 AI로 보내지 않았어요.' };
   if (approved_hash !== ai_request_hash(req)) return { ok: false, reason: '승인 이후 제품 원자료가 바뀌어 AI로 보내지 않았어요.' };
+  return { ok: true };
+}
+
+// 12/7: 직접 입력한 주의 문구 전송 허용 판정. 제품 원자료 승인(check_ai_access)과 같은 기본 차단 원칙에 "정확한 전송 내용(문구 해시) 승인"을 더한다.
+export function check_note_access(product: { code: string; name_ko: string }, approved: AiApproval[], shared_db: boolean, req: AiRequest): AccessResult {
+  if (shared_db) return { ok: false, reason: '공용 DB 연결 환경에서는 AI 전송을 막아 둡니다(권한 구조 완성 전).' };
+  const hit = approved.find(a => a.code === product.code);
+  if (!hit) return { ok: false, reason: '승인된 가상 시연 제품이 아니라 주의 문구를 AI로 보내지 않았어요.' };
+  if (hit.name_ko !== product.name_ko) return { ok: false, reason: '승인 목록과 제품명이 달라 주의 문구를 AI로 보내지 않았어요.' };
+  const list = hit.notes?.[req.country];
+  if (!Array.isArray(list) || !list.includes(ai_request_hash(req))) return { ok: false, reason: '이 주의 문구는 전송이 승인되지 않아 AI로 보내지 않았어요(정확한 전송 내용 승인 필요).' };
   return { ok: true };
 }
 
@@ -47,8 +60,9 @@ export function is_same_origin(origin: string | null, host: string | null): bool
 export function shared_db_configured(): boolean { return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()); }
 
 // 실제 호출 직전 1회 예약: 국가별 상한 안이면 장부에 먼저 적고 허용. 상한 미설정·초과·장부 오류는 차단(호출 안 함).
-export function reserve_ai_call(code: string, country: Country, approved: AiApproval[], root = process.cwd(), now = () => new Date().toISOString()): AccessResult {
-  const max = approved.find(a => a.code === code)?.max_calls?.[country] ?? 0;
+export function reserve_ai_call(code: string, country: Country, approved: AiApproval[], root = process.cwd(), now = () => new Date().toISOString(), kind?: 'note'): AccessResult {
+  const hit = approved.find(a => a.code === code);
+  const max = (kind === 'note' ? hit?.note_max_calls?.[country] : hit?.max_calls?.[country]) ?? 0;
   if (!(Number.isInteger(max) && max > 0)) return { ok: false, reason: '승인된 호출 횟수가 없어 AI로 보내지 않았어요.' };
   const path = private_path(root, 'labels_ai_call_ledger.json');
   let calls: LedgerEntry[] = [];
@@ -59,9 +73,9 @@ export function reserve_ai_call(code: string, country: Country, approved: AiAppr
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') return { ok: false, reason: '호출 기록을 읽을 수 없어 AI로 보내지 않았어요.' };
   }
-  const used = calls.filter(c => c.code === code && c.country === country).length;
+  const used = calls.filter(c => c.code === code && c.country === country && (c.kind === 'note') === (kind === 'note')).length;
   if (used >= max) return { ok: false, reason: `승인된 실제 호출 횟수(${max}회)를 모두 사용해 AI로 보내지 않았어요.` };
-  try { writeFileSync(path, JSON.stringify({ calls: [...calls, { code, country, at: now() }] }, null, 1)); }
+  try { writeFileSync(path, JSON.stringify({ calls: [...calls, { code, country, at: now(), ...(kind === 'note' ? { kind } : {}) }] }, null, 1)); }
   catch { return { ok: false, reason: '호출 기록을 남길 수 없어 AI로 보내지 않았어요.' }; }
   return { ok: true };
 }

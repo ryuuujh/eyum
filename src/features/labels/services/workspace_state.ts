@@ -1,8 +1,16 @@
 import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
-import type { ProductionInput, Entry, Party } from './label_output';
+import type { ProductionInput, Entry, Party, LocalParty } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { is_iso_country } from './country_codes.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
+// 12/6 개발 묶음 A(E12·E13): 새로 추가하는 사업자의 소재국 기본값. 수입자·책임사업자는 수출국(FR·SG), 수출자는 한국(KR).
+// 기본값은 "새 입력칸"에만 채운다. 이미 있는 사업자·저장본·직접 고친 값은 바꾸지 않고, 수출국을 바꿔도 다른 국가의 입력을 건드리지 않는다.
+export const local_party_default_country:Record<LabelCountry,string>={fr:'FR',sg:'SG'};
+export const exporter_default_country='KR';
+export const empty_local_party=(country:LabelCountry):LocalParty=>({...empty_party(),country:local_party_default_country[country],role:''});
+export const empty_exporter=():Party=>({...empty_party(),country:exporter_default_country});
 // 입력 전 초기값에는 식별자가 없다. 사용자가 생산분 정보를 처음 입력할 때 ensure_ids로 한 번만 발급한다.
 export function empty_production(product:MappedProduct,country:LabelCountry,pack:LabelPack):ProductionInput {
  return {product_id:product.source.item_id,country,pack,batch_id:'',export_id:'',manufactured_at:empty_entry(),expiry_at:empty_entry(),date_type:null,lot:empty_entry(),manufacturer:null,exporter:null,importer:null,operator:null,local_parties:[]};
@@ -71,8 +79,12 @@ export function auto_expiry(manufactured:string,period:unknown):string|null {
 }
 // 12/4: 저장본의 부착 면적을 입력칸 값으로 되돌린다. 저장 때 비어 있었으면(dimensions 없음) 빈칸 그대로 — 기본값으로 채우지 않는다.
 // saved_input(저장 당시 입력칸 값)이 있으면 그대로(빈칸 포함). 예전 저장본처럼 없으면 출력 치수로만 복원하고, 그것도 없으면 빈칸.
-export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefined,saved_input?:{w:string;h:string}|null):{w:string;h:string} {
- if(saved_input)return {w:String(saved_input.w),h:String(saved_input.h)};
+// 12/8(STEP 4): 부착 면적 입력(합본 A+B·A·B)은 제품·수출국·포장별로 독립 관리한다. 이전에는 키에 수출국이 없어 한 화면에서 프랑스↔싱가포르를 바꾸면 같은 제품·포장의 면적이 서로 따라 보였다.
+export const area_key_of=(product_code:string,country:string,pack:string):string=>JSON.stringify([product_code,country.toLowerCase(),pack]);
+export type AreaParts={info:{w:string;h:string};nutrition:{w:string;h:string}};
+export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefined,saved_input?:{w:string;h:string;parts?:AreaParts}|null):{w:string;h:string;parts?:AreaParts} {
+ // 12/7: A·B 분리 출력 면적(parts)이 저장돼 있으면 저장 당시 입력칸 값 그대로 복원한다(없으면 빈 칸).
+ if(saved_input)return {w:String(saved_input.w),h:String(saved_input.h),...(saved_input.parts?{parts:{info:{w:String(saved_input.parts.info.w),h:String(saved_input.parts.info.h)},nutrition:{w:String(saved_input.parts.nutrition.w),h:String(saved_input.parts.nutrition.h)}}}:{})};
  return dim?{w:String(dim.width_mm),h:String(dim.height_mm)}:{w:'',h:''};
 }
 // 직접 기한 입력 안내: 제품 관리 기한을 자동 계산하지 못하는 이유(원문 보존). 계산할 수 있으면 null.
@@ -83,8 +95,12 @@ export function period_note(period:unknown):string|null {
  return `제품 관리 기한 “${text.length>30?`${text.slice(0,30)}…`:text}”은 기준이 모호해 자동 계산하지 않아요. 날짜를 직접 입력하세요.`;
 }
 // 기간을 읽을 수 있으면 기한 입력값을 자동 계산값으로 맞춘다(제조일 미입력이면 비움). 못 읽으면 직접 입력값을 그대로 둔다.
+// 12/7: 기한을 사용자가 직접 입력해야 하는 경우. 수동 정정을 켰거나, 제조일을 입력하지 않거나, 제품 관리 기간을 읽을 수 없을 때.
+export function expiry_is_manual(input:ProductionInput,period:unknown):boolean {
+ return input.expiry_manual===true||input.manufactured_enabled===false||!parse_period(period);
+}
 export function with_auto_expiry(input:ProductionInput,period:unknown):ProductionInput {
- if(!parse_period(period))return input;
+ if(!parse_period(period)||input.manufactured_enabled===false||input.expiry_manual===true)return input; // 직접 입력(수동 정정·제조일 미입력)한 기한은 자동 계산이 덮지 않는다. // 제조일을 입력하지 않기로 했으면 자동 계산하지 않고 직접 입력한 기한을 둔다(12/7 E06).
  const value=input.manufactured_at.confirmed?auto_expiry(input.manufactured_at.value,period):null;
  const expiry_at:Entry=value?{value,confirmed:true}:{value:'',confirmed:false};
  return input.expiry_at.value===expiry_at.value&&input.expiry_at.confirmed===expiry_at.confirmed?input:{...input,expiry_at};
@@ -93,31 +109,58 @@ export function with_auto_expiry(input:ProductionInput,period:unknown):Productio
 // 사용자가 제조일을 바꾼 순간에만 기한을 맞춘다: 기간을 읽을 수 있으면 새 제조일 + 기간 − 1일로 다시 계산하고,
 // 읽을 수 없으면(1.5년·범위·복합·미등록 등) 이전 기한을 그대로 확정하지 않고 비운 뒤 직접 입력을 안내한다. 제조일 외 입력(로트·사업자 등)만 바뀌면 기한은 건드리지 않는다.
 export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,period:unknown,loaded:boolean):{input:ProductionInput;note:string|null} {
- if(!loaded||prev.manufactured_at.value===next.manufactured_at.value)return {input:next,note:null};
+ // 수동 정정 체크를 끈 순간에도 제조일이 바뀐 때와 같이 자동 계산으로 되돌린다.
+ const unlocked=prev.expiry_manual===true&&next.expiry_manual!==true;
+ if(!loaded||(prev.manufactured_at.value===next.manufactured_at.value&&!unlocked))return {input:next,note:null};
  if(parse_period(period)){const input=with_auto_expiry(next,period);return {input,note:input.expiry_at.value?'제조일이 바뀌어 기한을 다시 계산했어요.':null};}
  if(!next.expiry_at.value&&!prev.expiry_at.value)return {input:next,note:null};
  return {input:{...next,expiry_at:empty_entry()},note:'제조일이 바뀌었지만 제품 관리 기한을 자동 계산할 수 없어 이전 기한을 비웠어요. 기한을 직접 입력하세요.'};
+}
+// 12/6 개발 묶음 A(Q): [새 값으로 다시 채우기]를 명시적으로 눌렀을 때의 기한 처리. 제품 관리의 최신 기간을 읽을 수 있으면 제조일 + 기간 − 1일로 다시 계산한다.
+// 읽을 수 없으면(소수·범위·개봉 후 등) 새 기한을 만들지 않고 입력값을 그대로 두며, 직접 입력·확인이 필요하다고 안내한다. 제조일·로트·사업자 등 다른 입력은 건드리지 않는다.
+// (불러온 저장본을 그냥 열 때는 이 함수를 쓰지 않는다 — 저장 당시 기한 유지.)
+export function refill_expiry(input:ProductionInput,period:unknown):{input:ProductionInput;note:string|null} {
+ if(input.manufactured_enabled===false||input.expiry_manual===true)return {input,note:null};
+ if(!parse_period(period))return {input,note:`${period_note(period)} 저장된 기한은 그대로 두었으니 확인하세요.`};
+ const next=with_auto_expiry(input,period);
+ if(next.expiry_at.value===input.expiry_at.value)return {input:next,note:null};
+ return {input:next,note:next.expiry_at.value?'제품 관리 새 기한(기간)으로 기한을 다시 계산했어요.':'제조일이 없어 기한을 계산하지 못했어요. 제조일을 입력하세요.'};
 }
 // 12/3 PM 결정: 같은 제품·수출국에서 포장(개별포장↔외박스)을 바꾸면, 바꾼 포장에 아직 입력이 없을 때 다른 포장의 생산분 입력을 이어받는다.
 // 외박스는 같은 생산분의 개별포장을 담으므로 제조일·기한·로트·현지 사업자·수출자를 그대로 쓴다. 바꾼 포장에서 고쳐 쓰면 그때부터 따로 저장된다.
 export function carry_production(from:ProductionInput,pack:LabelPack):ProductionInput {
  return {...structuredClone(from),pack};
 }
+// 12/7(채주현 피드백 7·8, 기업·PM 최종 확인 대상): 포장(개별포장↔외박스)을 처음 바꿀 때 한 번만 지금 포장의 생산분·현지 사업자를 새 포장으로 복사한다(최초 이어받기).
+// 이후에는 포장별로 따로 관리한다: 한 포장에서 추가·수정·삭제해도 다른 포장은 바뀌지 않는다. 새 포장에 이미 입력이나 저장본(pinned)이 있으면 절대 덮어쓰지 않는다.
+// 복사는 깊은 복사(structuredClone)라 복수 사업자의 역할·사업자명·주소·소재국 코드가 그대로 옮겨지고 서로 참조를 공유하지 않는다. 식별자가 아직 없는 불완전한 입력은 복사하지 않는다.
+export function snapshot_on_switch(contexts:Record<string,ProductionInput>,pinned:Record<string,boolean>,from_key:string|null,to_key:string|null,to_pack:LabelPack):Record<string,ProductionInput> {
+ if(!from_key||!to_key||from_key===to_key||contexts[to_key]||pinned[to_key])return contexts;
+ const from=contexts[from_key];
+ if(!from||!from.batch_id.trim()||!from.export_id.trim())return contexts;
+ return {...contexts,[to_key]:carry_production(from,to_pack)};
+}
 // 12/3 PM: 수출자는 선택 항목이지만, 한 칸이라도 입력하면 라벨에 쓰이도록 사업자명·주소·소재국을 모두 요구한다(라벨 표시 조건과 같음).
+// 12/6(E12): 소재국 기본값 KR만 남아 있는 것은 "입력한 것"으로 보지 않는다(기본값만으로 수출자가 등록된 것이 아님). 사업자명·주소를 쓰거나 소재국을 KR 아닌 값으로 고치면 입력으로 본다.
+export function exporter_entered(p:Party|null):boolean {
+ if(!p)return false;
+ const country=p.country.trim();
+ return p.name.value.trim()!==''||p.address.value.trim()!==''||(p.contact??'').trim()!==''||(country!==''&&country!==exporter_default_country);
+}
 export function exporter_missing(p:Party|null):string[] {
- if(!p)return [];
+ if(!p||!exporter_entered(p))return [];
  const filled={name:p.name.value.trim()!=='',address:p.address.value.trim()!=='',country:p.country.trim()!==''};
- if(!filled.name&&!filled.address&&!filled.country)return [];
- return [...(filled.name?[]:['수출자 사업자명']),...(filled.address?[]:['수출자 주소']),...(filled.country?[]:['수출자 소재국'])];
+ return [...(filled.name?[]:['수출자 사업자명']),...(filled.address?[]:['수출자 주소']),...(filled.country?(is_iso_country(p.country.trim())?[]:['수출자 소재국 코드 확인']):['수출자 소재국'])];
 }
 // 12/3 PM 결정: [저장]은 라벨 필수 사항의 빨간 칸(필수 입력 빈칸)이 없을 때만 누를 수 있다.
 // 화면의 빨간 표시(production_form·부착 면적)와 같은 기준으로 빈 칸 이름 목록을 돌려준다. 기한은 자동 계산이면 제조일로 판단한다.
 export function required_missing(input:ProductionInput|null,period:unknown,area_ok:boolean):string[] {
  const out:string[]=[];
  const empty=(e:Entry)=>!e.value.trim();
- if(!input||empty(input.manufactured_at))out.push('제조일');
- if(!parse_period(period)&&(!input||empty(input.expiry_at)))out.push('기한');
- if(!input||empty(input.lot))out.push('로트 번호');
+ const date_on=!input||input.manufactured_enabled!==false; // 12/7(E06): 제조일을 입력하지 않기로 했으면 제조일은 필수가 아니고, 기한은 직접 입력해야 한다.
+ if(date_on&&(!input||empty(input.manufactured_at)))out.push('제조일');
+ if((input?expiry_is_manual(input,period):!parse_period(period))&&(!input||empty(input.expiry_at)))out.push('기한');
+ if((!input||input.lot_enabled!==false)&&(!input||empty(input.lot)))out.push('로트 번호'); // 12/7: 로트를 넣지 않기로 했으면 필수가 아니다.
  if(!area_ok)out.push('라벨 부착 면적');
  const parties=input?.local_parties??[];
  if(!parties.length)out.push('현지 사업자');
@@ -127,6 +170,7 @@ export function required_missing(input:ProductionInput|null,period:unknown,area_
   if(empty(p.name))out.push(`현지 사업자${n} 사업자명`);
   if(empty(p.address))out.push(`현지 사업자${n} 주소`);
   if(!p.country.trim())out.push(`현지 사업자${n} 소재국`);
+  else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자${n} 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
  });
  out.push(...exporter_missing(input?.exporter??null));
  return out;

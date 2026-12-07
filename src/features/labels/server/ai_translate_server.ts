@@ -15,7 +15,8 @@ Rules:
 - For each ingredient path, translate the ingredient name (name_text) and its origin text (origin_text, or null). Give a short Korean back-translation (back_ko).
 - For each ingredient, list allergen groups it directly contains using only the given group keys (gluten, crustacean, egg, fish, peanut, soy, milk, tree_nut, celery, mustard, sesame, sulphite, lupin, mollusc). If unsure, mark uncertain=true. An empty list does not mean the ingredient is allergen-free.
 - For cross_contact text: translate it, set kind (none = the text says there is none, facility = processed in a facility that also handles X, may_contain = may contain X, unclear) and list the groups mentioned.
-- Mark uncertain=true and explain in note when the source is ambiguous or you are not sure of the translation.`;
+- Mark uncertain=true and explain in note when the source is ambiguous or you are not sure of the translation.
+- Text id "precaution" is a caution text written by a person (any language). Translate it into the target language. If it is already in the target language, return it unchanged and say so in note. Never soften, drop or add warnings, negations, allergens, numbers, units, temperatures or storage conditions (keep each storage condition paired with its own temperature). Do not add any facts or advice.`;
 
 export const ai_model = process.env.OPENAI_MODEL?.trim() || null;
 // 12/4: 라벨 전용 키 변수(선택). 시연 서버는 공용 OPENAI_API_KEY를 빈 값으로 띄워 다른 기능(제품 자료 읽기·CoA 등)의 AI 호출을 막고,

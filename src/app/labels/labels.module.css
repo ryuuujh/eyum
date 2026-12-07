@@ -162,6 +162,21 @@
 .w_date { width: 9rem; }
 .expiry_hint { margin: 0; font-size: var(--text_label); color: var(--color_muted); overflow-wrap: anywhere; }
 .w_short { width: 4.5rem; }
+/* 12/6 개발 묶음 A: 소재국 코드 아래 국가 이름(작게), 복수 현지 사업자 사이 구분선 */
+.country_hint { overflow: hidden; font-weight: 400; font-size: var(--text_label); color: var(--color_muted); text-overflow: ellipsis; white-space: nowrap; }
+.country_hint.warn { color: #b42318; }
+.date_title { display: flex; flex-wrap: nowrap; align-items: center; gap: .1rem .5rem; min-height: 1.5rem; white-space: nowrap; }
+/* 12/7: 제조일·기한·로트 번호 세 칸의 제목 줄·체크박스·입력칸 위치와 높이를 같게 한다. */
+.checked_field { width: 9.5rem; align-content: start; }
+.checked_field input[type="text"], .checked_field input[type="date"] { height: 2.75rem; min-height: 2.75rem; box-sizing: border-box; }
+.date_toggle { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; cursor: pointer; white-space: nowrap; }
+.area_parts { grid-column: 1 / -1; margin-top: var(--space_1); }
+.area_parts summary { cursor: pointer; font-size: var(--text_label); font-weight: 600; }
+.area_part_row { display: flex; align-items: center; gap: .4rem; margin-top: var(--space_1); font-weight: 400; font-size: var(--text_label); }
+.area_part_row > span { min-width: 6rem; }
+.party_origin { flex-basis: 100%; margin: 0; font-size: var(--text_label); color: var(--color_muted); }
+.party_sep { margin-top: var(--space_1); padding-top: var(--space_3); border-top: 1px solid var(--color_border); }
+.tab_hint { margin: var(--space_1) 0 0; font-size: var(--text_label); color: var(--color_muted); }
 .w_mid { width: 7.5rem; }
 .w_name { flex: 1 1 9rem; max-width: 14rem; }
 .w_addr { flex: 2 1 12rem; max-width: 20rem; }

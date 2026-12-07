@@ -2,6 +2,10 @@ import type { regulatory_evidence } from './regulatory_evidence';
 import type { DraftReview } from './draft_review';
 import type { ProductionInput, ProductionReview } from './label_output';
 import type { DraftRow } from './label_generator';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { note_needs_translation, note_source_text } from './precaution_note.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { allergen_groups_in } from './ai_checks.ts';
 
 // R1~R3: 화면 표시용 요약만 계산한다. 검토 데이터·법령 근거·출력 모델은 읽기만 하며 변경하지 않는다.
 type Evidence = ReturnType<typeof regulatory_evidence>;
@@ -68,6 +72,10 @@ export function label_review_result(input: {
   rows: DraftRow[]; held_reasons: string[]; exporter_entered?: boolean;
   // 12/4: all_rows = 생산분 줄까지 포함한 전체 줄(한글로 남은 제조원·제조국의 번역 필요 표시용), allergen_issues·ai_issues = 알레르기·AI 확인 필요 사유.
   all_rows?: DraftRow[]; allergen_issues?: string[]; ai_issues?: string[]; pack?: 'unit' | 'outer';
+  // 12/7: 직접 입력한 주의 문구의 번역 상태 사유(번역 중·미적용·미승인·검증 실패 등). 번역이 필요한 줄이 아니면 null.
+  note_issue?: string | null;
+  // 12/7: 제품 관리 "주의 문구"가 있으나 확인 전이라 라벨에 넣지 않은 경우의 확인 상태 문구(없으면 null).
+  caution_unconfirmed?: string | null;
 }) {
   const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
   const rows = input.rows.filter(r => !form_row_keys.includes(r.key));
@@ -77,7 +85,10 @@ export function label_review_result(input: {
   // 현지어 번역: 제품 관리는 현지어 번역을 제공하지 않는다(제품 관리 명세 "범위 밖"). 제품 관리 원문(한국어·영문)을 라벨 언어로 옮겨야 하는 줄.
   // 12/4(PR #26 의견): 한글로 남은 제조원·제조국(원산지)도 번역 필요 목록에 보인다. 영양 줄은 제외.
   const translate = (input.all_rows ?? input.rows).filter(r => r.status === 'pending' && r.source_fill?.translate && !r.ai && r.key !== 'nutrition' && (!form_row_keys.includes(r.key) || r.key === 'manufacturer' || r.key === 'origin'));
-  if (translate.length) action.push({ id: 'translate', title: `현지어 번역 필요 ${translate.length}개`, lines: translate.map(r => `${r.label_ko} (제품 관리 ${r.source_fill?.language === 'ko' ? '한국어' : '영문'} 원문)`), count: translate.length });
+  // 12/7: 직접 입력한 주의 문구가 아직 번역되지 않았으면 같은 "현지어 번역 필요"에 넣는다(원문은 삭제하지 않고 라벨에는 번역 전 표시로 남는다).
+  const note_pending = (input.all_rows ?? input.rows).filter((r: DraftRow) => note_needs_translation(r));
+  const translate_lines = [...translate.map(r => `${r.label_ko} (제품 관리 ${r.source_fill?.language === 'ko' ? '한국어' : '영문'} 원문)`), ...note_pending.map((r: DraftRow) => `${r.label_ko} (직접 입력한 원문 · ${input.note_issue ?? '번역 필요'})`)];
+  if (translate_lines.length) action.push({ id: 'translate', title: `현지어 번역 필요 ${translate_lines.length}개`, lines: translate_lines, count: translate_lines.length });
   const conditional = conditional_row_keys(input.pack);
   const pending_all = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && !product_value_keys.includes(r.key) && !optional_row_keys.includes(r.key));
   const pending = pending_all.filter(r => !(conditional.includes(r.key) && !r.text.trim()));
@@ -103,6 +114,10 @@ export function label_review_result(input: {
   const notes: NoteItem[] = [];
   const edited = (input.all_rows ?? input.rows).filter(r => r.status === 'edited');
   if (edited.length) notes.push({ id: 'edited', title: `직접 수정한 문구 ${edited.length}개 · 한국어 뜻·표시 내용 재확인 권장`, lines: edited.map(r => r.key === 'manufacturer' ? `${r.label_ko} (입력한 외국어 명칭 · 공식 명칭 확인 전)` : r.label_ko) });
+  // 12/7: 주의 문구에 알레르기 표현이 있으면 알레르기 줄과 중복·불일치할 수 있다. 자동으로 지우거나 고치지 않고 확인만 권한다.
+  const precaution_row = (input.all_rows ?? input.rows).find((r: DraftRow) => r.key === 'precaution');
+  if (precaution_row && precaution_row.status === 'edited' && allergen_groups_in(note_source_text(precaution_row)).length) notes.push({ id: 'precaution_allergen', title: '주의 문구에 알레르기 표현이 있어요 · 알레르기 줄과 중복되거나 어긋나지 않는지 확인 권장(자동으로 바꾸지 않음)', lines: ['주의 문구'] });
+  if (input.caution_unconfirmed) notes.push({ id: 'caution_unconfirmed', title: `제품 관리 주의 문구가 아직 확인되지 않아 라벨에 넣지 않았어요 (${input.caution_unconfirmed}) · 필요하면 제품 관리에서 확인하거나 이 화면에 직접 입력하세요`, lines: ['주의 문구'] });
   if (conditional_empty.length) notes.push({ id: 'conditional', title: `조건부 항목 ${conditional_empty.length}개 · 필요 조건이 확인될 때만 입력`, lines: conditional_empty.map(r => r.label_ko) });
   const linkage: NoteItem[] = linkage_rows.length ? [{ id: 'linkage', title: `제품 관리 연동 대기 ${linkage_rows.length}개 · 사용자가 입력할 항목 아님`, lines: linkage_rows.map(r => r.label_ko) }] : [];
 
@@ -167,7 +182,7 @@ export function production_summary(input: ProductionInput, review?: ProductionRe
   const state = (entry: { value: string; confirmed: boolean }) => !entry.value.trim() ? '미입력' : entry.confirmed ? '확인됨' : '확인 전';
   const parties = (input.local_parties ?? []).length + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
   const address = input.manufacturer ? state(input.manufacturer.address) : '미입력';
-  const items = [`제조일 ${state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
+  const items = [`제조일 ${input.manufactured_enabled===false?'표시 안 함':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
   if (input.exporter) items.push('수출자 입력됨');
   if (review) items.push(`검토 사항 ${review.reasons.length}건`);
   return items;

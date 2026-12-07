@@ -1,0 +1,126 @@
+// 12/7: 기한 수동 정정 체크, 로트 번호 표시 선택 체크, 수출자 연락처(선택). 프랑스·싱가포르 모두 검증. AI·공유 DB 접근 없음.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {validate_product} from '../adapters/product_validator.ts';
+import {map_product} from '../adapters/product_mapper.ts';
+import {empty_production,empty_local_party,product_date_type,required_missing,with_auto_expiry,refill_expiry,expiry_is_manual,expiry_on_date_change,exporter_entered,exporter_missing} from '../services/workspace_state.ts';
+import {review_production,apply_production} from '../services/label_output.ts';
+import {generate_draft} from '../services/label_generator.ts';
+const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
+const src=file=>readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
+const entry=(value,confirmed=true)=>({value,confirmed});
+const countries=['fr','sg'];
+const base=(country,over={})=>{const p=product();return {...empty_production(p,country,'unit'),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
+  local_parties:[{...empty_local_party(country),role:'importer',name:entry('Importer'),address:entry('1 Road, City')}],...over};};
+const exporter=(over={})=>({name:entry('Hyeum'),address:entry('1 Seoul-ro, Korea'),country:'KR',...over});
+
+// ───── 1. 소비기한 수동 정정 ─────
+test('기한 수동 정정: 켜면 자동 계산·다시 채우기가 직접 정정한 기한을 덮지 않는다(FR·SG)',()=>{
+ for(const c of countries){
+  const manual=base(c,{expiry_manual:true,expiry_at:entry('2027-03-15')});
+  assert.equal(with_auto_expiry(manual,'12개월'),manual,c);
+  const r=refill_expiry(manual,'6개월');assert.equal(r.input,manual);assert.equal(r.note,null);
+  // 끄면(기본) 자동 계산
+  assert.deepEqual(with_auto_expiry({...manual,expiry_manual:false},'12개월').expiry_at,{value:'2026-12-31',confirmed:true},c);
+  assert.deepEqual(with_auto_expiry(base(c,{expiry_at:entry('2000-01-01')}),'12개월').expiry_at,{value:'2026-12-31',confirmed:true},'기본은 자동');
+ }
+});
+test('기한 직접 입력이 필요한 경우 판정: 수동 체크·제조일 미입력·기간 못 읽음',()=>{
+ const i=base('fr');
+ assert.equal(expiry_is_manual(i,'12개월'),false);
+ assert.equal(expiry_is_manual({...i,expiry_manual:true},'12개월'),true);
+ assert.equal(expiry_is_manual({...i,manufactured_enabled:false},'12개월'),true);
+ assert.equal(expiry_is_manual(i,'6~12개월'),true);
+});
+test('기한 수동 정정: 필수 빈칸(비어 있으면 기한 요구)·체크를 끄는 순간 자동 계산 복귀(불러온 저장본 포함)',()=>{
+ for(const c of countries){
+  const m=base(c,{expiry_manual:true,expiry_at:entry('')});
+  assert.ok(required_missing(m,'12개월',true).includes('기한'),c);
+  assert.ok(!required_missing(base(c,{expiry_manual:true}),'12개월',true).includes('기한'));
+  assert.ok(!required_missing(base(c,{expiry_at:entry('')}),'12개월',true).includes('기한'),'자동이면 요구 안 함');
+  const prev=base(c,{expiry_manual:true,expiry_at:entry('2027-03-15')});
+  const out=expiry_on_date_change(prev,{...prev,expiry_manual:false},'12개월',true);
+  assert.deepEqual(out.input.expiry_at,{value:'2026-12-31',confirmed:true},'저장본에서도 끄면 자동 값');
+  assert.equal(expiry_on_date_change(prev,{...prev,lot:entry('Z')},'12개월',true).input.expiry_at.value,'2027-03-15','다른 입력 변경은 수동 기한 유지');
+ }
+});
+test('수동 정정한 기한이 라벨 문구가 된다: FR "À consommer jusqu’au", SG "Use by"',()=>{
+ const p=product();
+ const fr=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')}));
+ assert.equal(fr.values.expiry_date,'À consommer jusqu’au : 15/03/2027');
+ const sg=review_production(p,'sg','unit',base('sg',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')}));
+ assert.equal(sg.values.expiry_date,'Use by: 15/03/2027');
+});
+
+// ───── 2. 로트 번호 표시 선택 ─────
+test('로트 선택: 기본·예전 저장본은 필수, 끄면 필수 아님·값 없음·사유 없음(FR·SG)',()=>{
+ const p=product();
+ for(const c of countries){
+  const legacy=base(c,{lot:entry('')});
+  assert.equal('lot_enabled' in legacy,false);
+  assert.ok(required_missing(legacy,'12개월',true).includes('로트 번호'),c);
+  assert.ok(!required_missing({...legacy,lot_enabled:false},'12개월',true).includes('로트 번호'),c);
+  const off=review_production(p,c,'unit',base(c,{lot_enabled:false,lot:entry('SHOULD-NOT-SHOW')}));
+  assert.equal(off.values.lot,'');assert.ok(!off.reasons.some(r=>r.includes('로트')),off.reasons.join());
+  const on=review_production(p,c,'unit',base(c));
+  assert.equal(on.values.lot,'L1');
+  const on_empty=review_production(p,c,'unit',base(c,{lot:entry('')}));
+  assert.ok(on_empty.reasons.some(r=>r.includes('로트')));
+ }
+});
+test('로트 선택: 초안 적용 시 줄 문구가 비고, 켜면 로트가 들어간다(FR·SG)',()=>{
+ const p=product();
+ for(const c of countries){
+  const draft=generate_draft(p,c,'unit');
+  assert.equal(apply_production(draft,review_production(p,c,'unit',base(c,{lot_enabled:false}))).rows.find(r=>r.key==='lot').text,'');
+  assert.equal(apply_production(draft,review_production(p,c,'unit',base(c))).rows.find(r=>r.key==='lot').text,'L1');
+ }
+});
+
+// ───── 3. 수출자 연락처 ─────
+test('수출자 연락처(선택): 있으면 수출자 줄 아래에 Contact 한 줄(FR "Contact : ", SG "Contact: "), 없으면 기존 그대로',()=>{
+ const p=product();
+ const fr=review_production(p,'fr','unit',base('fr',{exporter:exporter({contact:' +82-2-0000-0000 '})}));
+ assert.equal(fr.values.exporter,'Hyeum\n1 Seoul-ro, Korea\nContact : +82-2-0000-0000');
+ const sg=review_production(p,'sg','unit',base('sg',{exporter:exporter({contact:'export@example.com'})}));
+ assert.equal(sg.values.exporter,'Hyeum\n1 Seoul-ro, Korea\nContact: export@example.com');
+ for(const c of countries){
+  assert.equal(review_production(p,c,'unit',base(c,{exporter:exporter()})).values.exporter,'Hyeum\n1 Seoul-ro, Korea','연락처 없으면 기존과 같음');
+  assert.equal(review_production(p,c,'unit',base(c,{exporter:exporter({contact:'   '})})).values.exporter,'Hyeum\n1 Seoul-ro, Korea','공백만이면 없음');
+ }
+});
+test('수출자 연락처: 필수가 아니고, 연락처만으로 수출자 줄을 만들지 않으며, 한 칸이라도 쓰면 이름·주소를 요구',()=>{
+ const p=product();
+ assert.deepEqual(exporter_missing(exporter()),[],'연락처 없이도 완료');
+ const only={name:entry(''),address:entry(''),country:'KR',contact:'010-0000-0000'};
+ assert.equal(exporter_entered(only),true);
+ assert.deepEqual(exporter_missing(only),['수출자 사업자명','수출자 주소']);
+ for(const c of countries)assert.equal(review_production(p,c,'unit',base(c,{exporter:only})).values.exporter,'','이름·주소 없으면 연락처도 쓰지 않음');
+ assert.equal(exporter_entered({name:entry(''),address:entry(''),country:'KR'}),false,'KR만 남은 것은 여전히 미입력');
+});
+
+// ───── 화면 연결 ─────
+test('화면 연결: 제조일·기한·로트 공통 체크 입력칸, 수출자 연락처 칸, 숨김 줄(제조일·로트)',()=>{
+ const form=src('components/production_form.tsx');
+ assert.ok(form.includes('function CheckedField')&&form.includes('<CheckedField title="제조일"')&&form.includes('<CheckedField title="로트 번호"')&&form.includes('<CheckedField title="기한"'));
+ assert.ok(form.includes('set({expiry_manual:on})')&&form.includes('set({lot_enabled:on})')&&form.includes('set({manufactured_enabled:on})'));
+ assert.ok(form.includes('with_contact')&&form.includes('연락처 (선택)'));
+ const ws=src('components/label_workspace.tsx');
+ assert.ok(ws.includes("context?.lot_enabled===false?['lot']:[]")&&ws.includes('hidden_rows.has(r.key)'));
+});
+test('UI(12/7): 기한 칸 제목은 기한 종류와 무관하게 항상 "기한", 세 칸 같은 폭·높이 클래스, 종류 확인 안내는 하단 문구로, 소비기한·품질유지기한 구분 로직은 그대로',()=>{
+ const form=src('components/production_form.tsx');
+ assert.ok(!form.includes('date_type_names')&&!form.includes('expiry_title'),'종류별 제목 제거');
+ assert.equal((form.match(/<CheckedField /g)||[]).length,3);
+ assert.ok(form.includes('(!auto||!value.date_type)&&<p className={styles.expiry_hint}>')&&form.includes('기한 종류도 제품 관리에서 확인이 필요해요.'));
+ const css=src('../../app/labels/labels.module.css');
+ assert.ok(/\.checked_field\s*\{[^}]*width:\s*9\.5rem/.test(css)&&/\.checked_field input\[type="date"\][^{]*\{[^}]*height:\s*2\.75rem/.test(css)&&/\.date_title\s*\{[^}]*nowrap/.test(css));
+ // 구분 로직(기한 종류 검증)은 그대로: 종류가 제품 관리와 다르면 기한 문구를 만들지 않는다(FR·SG)
+ const p=product();
+ for(const c of countries){
+  const wrong=base(c,{date_type:product_date_type(p)==='use_by'?'best_before':'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')});
+  if(product_date_type(p))assert.equal(review_production(p,c,'unit',wrong).values.expiry_date,'');
+  assert.equal(review_production(p,c,'unit',base(c,{date_type:null,expiry_manual:true,expiry_at:entry('2027-03-15')})).values.expiry_date,'','종류 미확인이면 기한 문구 보류');
+ }
+});

@@ -11,12 +11,18 @@ import { summarize_review, attach_review } from '../services/draft_review';
 import { review_nutrition } from '../services/nutrition_review';
 import { build_output, review_production, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
-import { create_work_store, type SavedWork, type WorkBackend } from '../services/label_storage';
-import { restored_area, empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, required_missing, expiry_on_date_change } from '../services/workspace_state';
+import type { SavedWork } from '../services/label_storage';
+import { failure_messages, AccountChangedError, summary_of, type WorkSummary } from '../services/work_repository';
+import { is_work_key, home_work_saved, home_work_removed } from '../home_work_items';
+import { useLabelAccount, account_notice, type LabelAccount } from './use_label_account';
+import { restored_area, empty_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, snapshot_on_switch, area_key_of, required_missing, expiry_on_date_change, exporter_entered as is_exporter_entered, refill_expiry } from '../services/workspace_state';
 import { fill_from_product } from '../services/source_fill';
-import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, ai_issues, saved_ai_issues, ai_result_for, ai_entry_key, ai_should_request, type AiResult, type AiEntry } from '../services/ai_translation';
-import { download_label_xlsx, print_label, type ExportMeta } from '../services/label_export';
+import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, ai_issues, saved_ai_issues, ai_result_for, ai_entry_key, ai_should_request, build_note_request, type AiResult, type AiEntry } from '../services/ai_translation';
+import { note_needs_translation, note_source_text, note_entry_key, note_issue_text, note_can_retry, apply_note_to_drafts, edit_note_final, type NoteEntry } from '../services/precaution_note';
+import { print_label, export_file_name, type ExportMeta, type LabelPart } from '../services/label_export';
+import { print_label_exact, validate_exact_area } from '../services/label_exact_pdf';
 import { source_references } from '../services/source_reference';
+import { party_save_message, type SavedParty } from '../services/local_party_store';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors } from '../services/review_display';
 import { ProductionForm } from './production_form';
 import { LabelHeader, ProductTabs } from './label_header';
@@ -24,17 +30,19 @@ import { LabelSheet } from './label_sheet';
 import { ReviewResult } from './review_result';
 import styles from '../../../app/labels/labels.module.css';
 
-// 12/3 PM 결정(저장 위치 1번): 임시저장·저장은 이 브라우저(localStorage)에 남긴다(label_storage.ts). 공유 DB 쓰기는 하지 않는다.
-function browser_backend(): WorkBackend | null {
-  if (typeof window === 'undefined') return null;
-  try { return window.localStorage; } catch { return null; }
-}
 const pack_names = { unit: '개별포장', outer: '외박스' } as const;
+const now_ms=()=>Date.now(); // 번역 재시도 시간 비교용(이벤트 처리에서만 호출)
 const saved_time = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const status_labels = { confirmed: '확인됨', needs_check: '확인 필요', missing: '미확인', on_hold: '보류', not_applicable: '해당 없음' } as const;
 // S2-B: 제품 원본 값 표시는 제품 관리 화면과 중복되어 제거했다. 라벨 탭에는 라벨 검토에 필요한 미확인 항목 요약과 국가별 검토 결과만 남긴다.
 // 12/3 박진혁: 검토 사항·식품 규제 점검 결과·국가별 알레르기 상세는 맨 아래 "라벨 검토 결과"(review_result.tsx) 하나로 합쳤다.
-export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' }) {
+// 12/8: 저장 모드(모의 localStorage · 로그인 계정 DB · 저장 안 함)를 정하고, 계정 범위(scope)가 바뀌면 작업 데이터를 모두 새로 만든다(key) — 이전 계정의 목록·초안·입력이 다음 계정에 남지 않는다.
+export function LabelWorkspace({ country_code, work_key }: { country_code?: 'fr' | 'sg'; work_key?: string }) {
+  const account = useLabelAccount();
+  return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} />;
+}
+function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount }) {
+  const work_repo = account.works, party_repo = account.parties;
   const [options, set_options] = useState<ProductOption[] | null>(null);
   const [list_error, set_list_error] = useState('');
   const [list_version, set_list_version] = useState(0);
@@ -47,21 +55,33 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const [drafts, set_drafts] = useState<Record<string, LabelDraft>>({});
   const [originals,set_originals]=useState<Record<string,LabelDraft>>({});
   const [contexts,set_contexts]=useState<Record<string,ProductionInput>>({});
-  const [work_store]=useState(()=>create_work_store(browser_backend()));
-  const [works,set_works]=useState<SavedWork[]|null>(null); // null이면 [이전 작업] 목록 닫힘
+  // 12/8: 현지 사업자 재사용 목록. 운영(db) = 기업 공용 DB 목록, 모의(mock) = 이 브라우저. 수출국별로 불러와 사업자명 칸 목록에 보여 주고, [저장]한 라벨의 사업자를 중복 없이 남긴다.
+  // 저장소가 없으면(로그아웃·확인 중·오류) 사업자 재사용 목록을 쓰지 않는다.
+  // 같은 계정의 여러 PC·탭이 서로의 최신 임시저장을 덮지 않게, 이 화면이 마지막으로 불러오거나 저장한 작업 순번(revision)을 키별로 기억한다(DB 모드).
+  const [revisions,set_revisions]=useState<Record<string,number|null>>({});
+  // 작업 재개(HOME 링크) 결과 안내와 한 번만 처리하기 위한 표시.
+  const [resume_notice,set_resume_notice]=useState('');
+  const resumed=useRef(false);
+  // 수출국별로 따로 기억한다: 늦게 도착한 이전 국가의 응답은 그 국가 칸에만 쓰여 지금 국가의 목록을 덮지 않는다.
+  const [saved_by,set_saved_by]=useState<Record<string,SavedParty[]>>({});
+  // 최초 이어받기(포장 처음 전환)로 입력을 복사해 온 포장 키. 이후 포장별로 따로 관리된다는 안내에 쓴다.
+  const [inherited,set_inherited]=useState<Record<string,boolean>>({});
+  const [works,set_works]=useState<WorkSummary[]|null>(null); // null이면 [이전 작업] 목록 닫힘
   const [dirty,set_dirty]=useState<Record<string,boolean>>({}); // 저장 후 바뀐 내용이 있는 초안 키
   const [reviewer_open,set_reviewer_open]=useState(false);
   const [reviewer,set_reviewer]=useState('');
-  const [exporting,set_exporting]=useState(false);
   const [messages,set_messages]=useState<Record<string,string>>({});
   // 12/4 박진혁: AI 번역 결과(제품·수출국별). asked = 이 화면이 요청할 때의 원문, got = 서버가 실제로 번역한 원문. 둘이 같을 때만 적용한다.
   const [ai_store,set_ai_store]=useState<Record<string,AiEntry>>({});
   const [ai_disabled,set_ai_disabled]=useState(false);
   const ai_inflight=useRef(new Set<string>());
+  // 12/7: 직접 입력한 주의 문구 번역 상태(제품·수출국·원문별). 입력창을 벗어날 때 한 번 요청하고, 같은 원문은 다시 요청하지 않는다(실패·미승인도 기억).
+  const [note_store,set_note_store]=useState<Record<string,NoteEntry>>({});
+  const note_inflight=useRef(new Set<string>());
   // 12/4: [이전 작업]으로 불러온 초안은 저장 당시 그대로 둔다(다른 포장 이어받기·늦게 온 AI 결과로 바꾸지 않음).
   const [pinned,set_pinned]=useState<Record<string,boolean>>({});
   // 12/3 PM 결정: 부착 면적은 라벨 탭에서 입력한다(제품·포장별, 현재 페이지 메모리). 처음 값은 제품 관리 확인값.
-  const [areas,set_areas]=useState<Record<string,{w:string;h:string}>>({});
+  const [areas,set_areas]=useState<Record<string,{w:string;h:string;parts?:{info:{w:string;h:string};nutrition:{w:string;h:string}}}>>({});
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -82,6 +102,13 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
     return () => controller.abort();
   }, [list_version]);
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(()=>{
+    if(!country_code||!party_repo){return;}
+    let live=true;
+    const cc=country_code;
+    void party_repo.list(cc).then(list=>{if(live)set_saved_by(old=>({...old,[cc]:list}));}).catch(()=>{});
+    return ()=>{live=false;};
+  },[country_code,party_repo]);
   // 저장(임시저장 포함)하지 않은 변경이 있으면 새로고침·종료 때 알린다.
   const has_work=Object.values(dirty).some(Boolean);
   useEffect(()=>{
@@ -164,7 +191,7 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const source_changed=Boolean(draft&&selected&&draft.source_signature!==source_signature(selected));
   const stale=incomplete_context||source_changed;
   const live_draft=draft&&!stale?apply_production(draft,production):undefined;
-  const area_key=selected?JSON.stringify([selected.source.code,pack]):null;
+  const area_key=selected&&country_code?area_key_of(selected.source.code,country_code,pack):null;
   const product_area=selected?product_label_area(selected,pack):null;
   const area_input=area_key?areas[area_key]??{w:product_area?String(product_area.width_mm):'',h:product_area?String(product_area.height_mm):''}:null;
   const area_mm=(v:string)=>{const n=Number(v);return v.trim()&&Number.isFinite(n)&&n>0&&n<=5080?n:null;};
@@ -182,85 +209,160 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   const missing=context?required_missing(context,selected?.date_period,Boolean(label_area)):[];
   // 12/3 박진혁: [저장]은 빈 필수 칸(missing)뿐 아니라 명확한 입력 오류(날짜 순서·사업자 소재국 등)가 있어도 막는다. 임시저장은 그대로 허용.
   // 저장은 확인 담당자 기록일 뿐 법적 승인·실제 부착용 출력 허용이 아니다(출력 모델 legal_approval·print_ready는 계속 false).
-  const exporter_entered=Boolean(context?.exporter&&(context.exporter.name.value.trim()||context.exporter.address.value.trim()||context.exporter.country.trim()));
+  // 12/6(E12): 소재국 기본값 KR만 남은 수출자는 입력한 것으로 보지 않는다(workspace_state의 exporter_entered).
+  const exporter_entered=is_exporter_entered(context?.exporter??null);
   const input_errors=production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered);
   const save_blocked=missing.length>0||input_errors.length>0;
   const product_name=options?.find(o=>o.code===code)?.name_ko??code;
-  // 12/3 PM 결정: [임시저장]·[저장]·[이전 작업]. 저장 위치는 이 브라우저(localStorage, label_storage.ts).
-  function save_work(state:'temp'|'final'){
-    if(!key||!selected||!output||!original||blocked||stale)return;
+  // 12/3 PM 결정: [임시저장]·[저장]·[이전 작업]. 12/8: 저장 위치는 모드에 따라 다르다 — 모의(mock) = 이 브라우저(개발용), 운영(db) = 로그인 계정의 DB. 저장소가 없으면 저장하지 않는다.
+  const mode_note=account.mode==='db'?'계정에 저장':'이 브라우저(개발용 모의 저장소)';
+  async function save_work(state:'temp'|'final'){
+    if(!work_repo||!key||!selected||!output||!original||blocked||stale)return;
     if(state==='final'&&(save_blocked||!reviewer.trim()))return;
+    const k=key,cc=country_code;
     try{
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
-      const result=state==='final'?work_store.save_final({...info,reviewer},base,output,now,area_input??undefined):work_store.save_temp(info,base,output,now,area_input??undefined);
-      if(!result.ok){report('브라우저 저장 공간에 쓰지 못했습니다. 입력한 내용은 화면에 그대로 있습니다.');return;}
-      set_dirty(old=>({...old,[key]:false}));set_reviewer_open(false);
-      if(works)set_works(work_store.list());
-      report(state==='final'?`저장 완료 · 확인 ${result.work.reviewer} · ${saved_time(result.work.saved.saved_at)}`:`임시저장 · ${saved_time(result.work.saved.saved_at)}`);
-    }catch(cause){report(cause instanceof Error?cause.message:'저장 실패');}
+      const result=await work_repo.save(state,state==='final'?{...info,reviewer}:info,base,output,now,area_input??undefined,revisions[k]??null);
+      if(!result.ok){report(failure_messages[result.reason]);return;}   // 실패를 성공으로 표시하지 않는다(DB 저장 실패를 브라우저 저장으로 대신하지도 않는다)
+      set_revisions(old=>({...old,[k]:state==='final'?null:result.work.revision??null}));
+      // 12/8: DB 저장이 성공한 뒤에만 HOME 이어서 하기 목록(같은 계정의 메모리 목록)을 갱신한다. 목록 갱신이 실패해도 저장 결과·안내는 바뀌지 않는다.
+      if(account.mode==='db'){try{home_work_saved(account.user_id,summary_of(result.work));}catch{/* 목록 갱신 실패는 저장 성공과 별개 */}}
+      set_dirty(old=>({...old,[k]:false}));set_reviewer_open(false);
+      if(works)void work_repo.list().then(set_works).catch(()=>{});
+      const text=state==='final'?`저장 완료 · 확인 ${result.work.reviewer} · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`:`임시저장 · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`;
+      set_messages(old=>({...old,[k]:text}));
+      if(state==='final'&&cc&&party_repo&&production?.input.local_parties?.length){
+        // 확인 담당자가 [저장]한 라벨의 현지 사업자를 재사용 목록에 남긴다(같은 사업자는 중복 저장 안 함). 임시저장은 저장하지 않는다.
+        // 실제 저장 결과(성공·건너뜀·한도·실패)를 받은 뒤에만 기존 상태 메시지에 붙인다 — 결과 전에는 성공이라고 표시하지 않는다. 그 사이 다른 안내로 바뀌었으면 덮지 않는다.
+        const sent=production.input.local_parties,mode=party_repo.mode??'mock';
+        const tell=(note:string)=>{if(note)set_messages(old=>old[k]===text?{...old,[k]:`${text} · ${note}`}:old);};
+        void party_repo.save_used(cc,sent,now)
+          .then(async r=>{tell(party_save_message(r,mode));const list=await party_repo.list(cc);set_saved_by(old=>({...old,[cc]:list}));})
+          .catch(e=>{if(!(e instanceof AccountChangedError))tell(`${mode==='db'?'기업 공용 사업자 목록':'재사용 목록'} 저장 실패 · 입력한 사업자는 이 라벨에 그대로 있어요`);});
+      }
+    }catch(cause){if(cause instanceof AccountChangedError)return;report(cause instanceof Error?cause.message:'저장 실패');}
   }
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
-  const export_rows=(output?.draft??live_draft)?.rows;
+  // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
+  const hidden_rows=new Set<string>([...(context?.manufactured_enabled===false?['production_date']:[]),...(context?.lot_enabled===false?['lot']:[])]);
+  const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
+  const export_rows=without_date((output?.draft??live_draft)?.rows);
   const export_meta=():ExportMeta|null=>country_code?{product_name,country:country_code,pack,area:label_area??output?.dimensions??null,now:new Date()}:null;
-  async function export_excel(){
-    const meta=export_meta();
-    if(!export_rows||!meta||exporting)return;
-    set_exporting(true);
-    try{report(`엑셀 내려받음 · ${await download_label_xlsx(export_rows,nutrition,meta)}`);}
-    catch{report('엑셀 파일을 만들지 못했습니다.');}
-    finally{set_exporting(false);}
-  }
+  // 12/7: 엑셀(.xlsx) 내보내기는 기업 의견으로 출력 기능에서 뺐다(내보내기 메뉴는 PDF만). label_export.ts의 엑셀 서비스 코드는 지우지 않고 화면에서만 연결을 끊었다.
   // PDF: CI/PL 탭처럼 브라우저 인쇄 창(대상 "PDF로 저장")을 쓴다. 라벨 시트만 인쇄한다(print_label).
-  function export_pdf(){
+  // 12/7(기업 답변): A(제품 정보)·B(영양정보)·A+B 선택. 지금 미리보기 내용을 영양정보 기준으로 나눌 뿐 문구는 바꾸지 않는다.
+  const part_notes:Record<LabelPart,string>={all:'A+B(전체)',info:'A(제품 정보)',nutrition:'B(영양정보)'};
+  function export_pdf(part:LabelPart){
     const meta=export_meta();
     const source=document.getElementById('label_print_source')?.querySelector('[data-label-sheet]');
     if(!meta||!source||!export_rows)return;
-    print_label(source,meta);
-    report('인쇄 창에서 대상을 "PDF로 저장"으로 고르세요.');
+    const result=print_label(source,{...meta,part});
+    report(result.ok?`${part_notes[part]} · 인쇄 창에서 대상을 "PDF로 저장"으로 고르세요.`:result.reason);
   }
-  function toggle_works(){set_works(works?null:work_store.list());}
+  // 12/7(채주현 피드백 7·8): 포장을 처음 바꿀 때만 지금 포장의 입력을 새 포장으로 복사한다(최초 이어받기). 이후에는 포장별로 따로 관리하며, 새 포장에 이미 입력·저장본이 있으면 덮어쓰지 않는다.
+  function switch_pack(next:'unit'|'outer'){
+    if(next===pack)return;
+    if(selected&&country_code&&key){
+      const to_key=draft_key(selected,country_code,next);
+      const copied=snapshot_on_switch(contexts,pinned,key,to_key,next);
+      if(copied!==contexts){set_contexts(copied);set_inherited(old=>({...old,[to_key]:true}));}
+    }
+    set_pack(next);set_reviewer_open(false);
+  }
+  // 12/7 실규격 PDF 통합(STEP 2): 입력한 부착 면적과 같은 크기의 한 페이지 검토본. A(제품 정보)·B(영양정보)는 각각의 면적, A+B는 합본 면적을 쓴다.
+  // 면적은 입력칸 값만 쓰고(비어 있거나 잘못되면 제품 기본값으로 대신하지 않고 차단), 안 들어가면 자동 축소·잘림·추가 페이지·A4 전환 없이 기존 상태 메시지로 사유를 알린다.
+  const part_titles:Record<LabelPart,string>={all:'A+B(합본)',info:'A(제품 정보)',nutrition:'B(영양정보)'};
+  async function export_pdf_exact(part:LabelPart){
+    const meta=export_meta();
+    const source=document.getElementById('label_print_source')?.querySelector('[data-label-sheet]');
+    if(!meta||!source||!export_rows||!area_input)return;
+    const input=part==='all'?area_input:area_input.parts?.[part]??{w:'',h:''};
+    const checked=validate_exact_area(input.w,input.h);
+    if(!checked.ok){report(`실규격 PDF 출력 차단 · ${part_titles[part]} 부착 면적: ${checked.reason}`);return;}
+    try{
+      const result=await print_label_exact(source,checked.area,export_file_name({...meta,part},'pdf').replace(/\.pdf$/,'_실규격'),part);
+      report(result.ok?`실규격 PDF ${part_titles[part]} 검토본 준비 · 입력 면적 ${checked.area.width_mm}×${checked.area.height_mm}mm · 인쇄 창에서 "PDF로 저장", 배율 100%·여백 없음인지 확인하세요(브라우저별 설정 차이로 크기·페이지 수는 저장 후 확인 필요 · 실제 부착용 아님)`:result.reason.replace('실규격 PDF 출력 차단 ·',`실규격 PDF 출력 차단 · ${part_titles[part]}:`));
+    }catch{report('실규격 PDF 출력 차단 · 출력 준비 중 오류가 발생했습니다.');}
+  }
+  function toggle_works(){
+    if(works){set_works(null);return;}
+    if(!work_repo)return;
+    work_repo.list().then(set_works).catch(e=>{if(!(e instanceof AccountChangedError))report('이전 작업 목록을 불러오지 못했습니다(저장소 연결 오류). 잠시 뒤 다시 시도하세요.');});
+  }
+  // 저장본(원본·수정본)을 화면 상태로 옮긴다. 이전 작업 불러오기와 HOME 작업 재개가 같은 코드를 쓴다. 다른 수출국 저장본이면 아무것도 바꾸지 않고 false.
+  function apply_saved_work(work:SavedWork):boolean{
+    const saved_draft=work.saved.current.draft,k=work.saved.key;
+    if(!country_code||saved_draft.country!==country_code)return false;
+    // 12/4: 불러온 초안은 고친 줄이 없어도 저장 당시 그대로 둔다(pinned) — 다른 포장 값 이어받기·최신 원자료·늦게 온 AI 결과로 바꾸지 않음.
+    set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));set_pinned(old=>({...old,[k]:true}));
+    const input=work.saved.current.production?.input;
+    set_contexts(old=>{const next={...old};if(input)next[k]=input;else delete next[k];return next;});
+    const dim=work.saved.current.dimensions;
+    // 부착 면적도 저장 당시 값 그대로(제품·수출국·포장별): 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음). A·B 분리 면적도 함께 복원.
+    set_areas(old=>({...old,[area_key_of(work.product_code,saved_draft.country,saved_draft.pack)]:restored_area(dim,work.saved.area_input)}));
+    set_revisions(old=>({...old,[k]:work.state==='temp'?work.revision??null:old[k]??null}));
+    set_dirty(old=>({...old,[k]:false}));
+    set_messages(old=>({...old,[k]:`${work.state==='final'?`저장본(확인 ${work.reviewer})`:'임시저장'} 불러옴 · ${saved_time(work.saved.saved_at)}`}));
+    set_pack(saved_draft.pack);set_works(null);set_reviewer_open(false);
+    if(work.product_code!==code||!selected)select_product(work.product_code);
+    return true;
+  }
   // 이전 작업 불러오기: 같은 수출국의 저장본만 보여 준다. 다른 제품·포장 저장본이면 그 제품·포장으로 바꾼다.
   function open_work(id:string){
-    if(!country_code||blocked)return;
-    try{
-      const work=work_store.open(id),saved_draft=work.saved.current.draft,k=work.saved.key;
-      if(saved_draft.country!==country_code)return;
-      if(dirty[k]&&!window.confirm('저장하지 않은 현재 작업을 이 저장본으로 바꿀까요?'))return;
-      // 12/4: 불러온 초안은 고친 줄이 없어도 저장 당시 그대로 둔다(pinned) — 다른 포장 값 이어받기·최신 원자료·늦게 온 AI 결과로 바꾸지 않음.
-      set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));set_pinned(old=>({...old,[k]:true}));
-      const input=work.saved.current.production?.input;
-      set_contexts(old=>{const next={...old};if(input)next[k]=input;else delete next[k];return next;});
-      const dim=work.saved.current.dimensions;
-      // 부착 면적도 저장 당시 값 그대로: 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음).
-      set_areas(old=>({...old,[JSON.stringify([work.product_code,saved_draft.pack])]:restored_area(dim,work.saved.area_input)}));
-      set_dirty(old=>({...old,[k]:false}));
-      set_messages(old=>({...old,[k]:`${work.state==='final'?`저장본(확인 ${work.reviewer})`:'임시저장'} 불러옴 · ${saved_time(work.saved.saved_at)}`}));
-      set_pack(saved_draft.pack);set_works(null);set_reviewer_open(false);
-      if(work.product_code!==code||!selected)select_product(work.product_code);
-    }catch(cause){report(cause instanceof Error?cause.message:'불러오기 실패');}
+    if(!country_code||blocked||!work_repo)return;
+    work_repo.open(id).then(work=>{
+      if(work.saved.current.draft.country!==country_code)return;
+      if(dirty[work.saved.key]&&!window.confirm('저장하지 않은 현재 작업을 이 저장본으로 바꿀까요?'))return;
+      apply_saved_work(work);
+    }).catch(cause=>{if(!(cause instanceof AccountChangedError))report(cause instanceof Error?cause.message:'불러오기 실패');});
   }
   function delete_work(id:string){
-    if(!window.confirm('이 저장 기록을 브라우저에서 지울까요?'))return;
-    if(!work_store.remove(id)){report('저장 기록을 지우지 못했습니다.');return;}
-    set_works(work_store.list());
+    if(!work_repo||!window.confirm(work_repo.mode==='db'?'이 저장 기록을 계정에서 지울까요?':'이 저장 기록을 브라우저에서 지울까요?'))return;
+    const target=works?.find(w=>w.id===id);
+    work_repo.remove(id).then(ok=>{
+      if(!ok){report('저장 기록을 지우지 못했습니다.');return;}
+      if(account.mode==='db'&&target){try{home_work_removed(account.user_id,target);}catch{/* 목록 갱신 실패는 삭제 성공과 별개 */}}
+      return work_repo.list().then(set_works);
+    }).catch(e=>{if(!(e instanceof AccountChangedError))report('저장 기록을 지우지 못했습니다.');});
   }
   // 직접 고친 문구를 버리고 제품 관리 새 값으로 자동 초안을 다시 만든다.
   function refill(){
     if(!key||!window.confirm('직접 고친 문구를 버리고 제품 관리의 새 값으로 다시 채울까요?'))return;
     set_drafts(old=>{const next={...old};delete next[key];return next;});
     set_originals(old=>{const next={...old};delete next[key];return next;});
-    mark_dirty();report('제품 관리 새 값으로 다시 채웠습니다.');
+    // 12/6(Q): 다시 채우기를 명시적으로 눌렀으므로 불러온 저장본 고정(pinned)을 풀고 기한을 제품 관리의 최신 기간으로 다시 계산한다.
+    // 이전에는 pinned가 남아 저장 당시 기한(예: 12개월 기준 12/31)이 그대로였다. 기간을 못 읽으면 기한을 만들지 않고 안내만 한다. 제조일·로트·사업자 등 다른 입력은 그대로 둔다.
+    set_pinned(old=>{if(!old[key])return old;const next={...old};delete next[key];return next;});
+    const refreshed=context?refill_expiry(context,selected?.date_period):null;
+    if(refreshed&&context){const input=refreshed.input;if(input!==context)set_contexts(old=>({...old,[key]:input}));}
+    mark_dirty();report(refreshed?.note?`제품 관리 새 값으로 다시 채웠습니다. ${refreshed.note}`:'제품 관리 새 값으로 다시 채웠습니다.');
   }
   // 12/3 화면 개편: (제품이 여러 개면) 제품 탭 → 왼쪽(라벨 필수 사항·필수 문구·검토 사항) / 오른쪽(포장 + 미리보기 + 저장 버튼) → 식품 규제 점검 결과.
   function select_product(next:string){
     if(next===code&&selected)return;
     set_code(next);set_error('');void read_product(next);
   }
-  function edit_row(row_key:string,value:string){
+  // 12/8 HOME [이어서] 링크(/labels?country=SG&work=<키>): 이 키의 임시저장본을 한 번 불러온다. 키 모양이 틀렸거나 국가가 다르거나 없는·손상된 작업이면 아무것도 바꾸지 않고 안내만 한다.
+  useEffect(()=>{
+    if(resumed.current||!work_key||!country_code||!work_repo||!options)return;
+    resumed.current=true;
+    const fail=(text:string)=>set_resume_notice(text);
+    let parsed:unknown;try{parsed=JSON.parse(work_key);}catch{fail('작업 링크가 올바르지 않아 불러오지 않았어요.');return;}
+    if(!is_work_key(work_key)||!Array.isArray(parsed)||String(parsed[2]).toLowerCase()!==country_code){fail('작업 링크가 이 수출국의 작업이 아니어서 불러오지 않았어요.');return;}
+    if(!options.some(o=>o.code===parsed[1])){fail('이 작업의 제품이 수출 대상 목록에 없어 불러오지 않았어요.');return;}
+    work_repo.open_temp_by_key(work_key).then(work=>{
+      if(!work){fail('이 임시저장 작업을 찾을 수 없어요(이미 최종 저장됐거나 삭제됐을 수 있어요). [이전 작업]에서 확인하세요.');return;}
+      if(work.saved.key!==work_key||work.saved.current.draft.country!==country_code||work.product_code!==parsed[1]){fail('저장된 작업이 링크와 맞지 않아 불러오지 않았어요.');return;}
+      if(!apply_saved_work(work))fail('이 작업을 불러오지 못했어요.');
+    }).catch(e=>{if(!(e instanceof AccountChangedError))fail('작업을 불러오지 못했어요(저장본이 손상되었거나 저장소 연결 오류). 다른 작업은 바뀌지 않았어요.');});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[work_key,country_code,work_repo,options]);
+  function edit_row(row_key:string,value:string,final=false){
     if(!key||!draft||!original)return;
     const base=draft,first=original;
-    set_drafts(previous=>({...previous,[key]:edit_draft(previous[key]??base,row_key,value)}));
+    // final: 미리보기 팝업에서 주의 문구를 현지어로 직접 확정한 경우(번역 대상이 아님).
+    set_drafts(previous=>({...previous,[key]:final&&row_key==='precaution'?edit_note_final(previous[key]??base,value):edit_draft(previous[key]??base,row_key,value)}));
     set_originals(previous=>previous[key]?previous:{...previous,[key]:first});
     mark_dirty();report('직접 수정됨 · 재검사 필요');
   }
@@ -276,10 +378,10 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
     });
     mark_dirty();report('자동 생성 문구로 복원');
   }
-  function apply_preview_edit(row_key:string,text:string){
+  function apply_preview_edit(row_key:string,text:string,final=false){
     const base=original?.rows.find(r=>r.key===row_key);
     if(base&&text===base.text){restore_row_text(row_key);return;}
-    edit_row(row_key,text);
+    edit_row(row_key,text,final);
   }
   function reset_production(){
     if(!key||!selected||!country_code)return;
@@ -296,9 +398,44 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
   // 라벨 검토 결과 분류(화면 표시만). 필수 문구는 지금 미리보기와 같은 줄(라벨 필수 사항에서 채우는 줄은 빼고 "라벨 필수 사항 미입력"으로 묶음).
   const review_rows=(output?.draft??live_draft??draft)?.rows.filter(r=>!form_rows.has(r.key))??[];
   const precaution_row=(output?.draft??live_draft??draft)?.rows.find(r=>r.key==='precaution');
+  // 12/7: 직접 입력한 주의 문구 번역. 입력창에는 원문, 미리보기에는 검증된 번역문. 입력할 때마다가 아니라 입력창을 벗어날 때(onBlur) 한 번만 요청한다.
+  const note_text=note_source_text(precaution_row);
+  // 12/7: 제품 관리 주의 문구(product.caution_en)가 있는데 확인 전이면 라벨에 넣지 않고 검토 결과 참고로만 알린다(필드가 없는 제품 관리 응답이면 null).
+  const caution_field=selected?.source.fields.find(f=>f.key==='product.caution_en');
+  const caution_unconfirmed:string|null=Boolean(caution_field&&typeof caution_field.raw==='string'&&caution_field.raw.trim()&&!(caution_field.status==='confirmed'&&caution_field.usable))?String(caution_field?.status_label??'미확인'):null;
+  const note_entry=selected&&country_code&&note_needs_translation(precaution_row)?note_store[note_entry_key(selected.source.code,country_code,precaution_row?.text.trim()??'')]:undefined;
+  const note_issue=note_issue_text(precaution_row,note_entry);
+  // 번역 응답 적용(이벤트·응답 처리 안에서만 호출): 그 키의 초안이 지금도 있고 줄 원문이 요청한 원문과 같을 때만 붙는다(apply_note_to_drafts).
+  // 새 값으로 다시 채우기·초기화로 지워진 초안, 원문이 바뀐 줄, 다른 제품·국가·포장의 초안은 늦게 온 응답이 다시 만들거나 덮어쓰지 않는다.
+  function apply_note(k:string,entry:NoteEntry){
+    if(!entry.text)return;
+    set_drafts(previous=>apply_note_to_drafts(previous,k,entry.text,entry.model??''));
+  }
+  function request_note(){
+    // 이 포장에 직접 입력한(또는 불러온) 초안이 있을 때만 요청한다. 다른 포장에서 이어받아 보이기만 하는 문구는 그 포장의 번역 결과가 붙은 뒤 따라온다.
+    if(!key||!selected||!country_code||!draft||!drafts[key]||blocked||stale||!note_needs_translation(precaution_row))return;
+    const source=precaution_row!.text.trim(),entry_key=note_entry_key(selected.source.code,country_code,source);
+    const asked=JSON.stringify(build_note_request(country_code,source)),code=selected.source.code,k=key;
+    const known=note_store[entry_key];
+    // 같은 원문은 다시 요청하지 않는다(실패·미승인도 기억). 이미 받아 둔 정상 번역이면 AI 호출 없이 다시 붙인다(캐시 재사용).
+    // 일시적 실패(실패·형식 오류·호출 제한)는 일정 시간 뒤 사용자가 다시 입력창을 벗어날 때에 한해 같은 원문을 다시 요청할 수 있다(자동 반복 없음).
+    if(known&&!note_can_retry(known,now_ms())){if(known.status==='ok'&&known.asked===asked&&known.got===asked)apply_note(k,known);return;}
+    if(note_inflight.current.has(entry_key))return;
+    note_inflight.current.add(entry_key);
+    set_note_store(old=>({...old,[entry_key]:{status:'pending',asked,got:null}}));
+    void fetch('/api/labels/translate_note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,country:country_code,text:source})})
+      .then(r=>r.json())
+      .then((body:{status?:string;message?:string;result?:AiResult;request?:unknown})=>{
+        const entry:NoteEntry={status:body.status??'failed',message:body.message,text:body.status==='ok'?body.result?.texts.find(x=>x.id==='precaution'):undefined,model:body.result?.model,asked,got:body.request?JSON.stringify(body.request):null,at:now_ms()};
+        set_note_store(old=>({...old,[entry_key]:entry}));
+        if(entry.status==='ok'&&entry.got===asked)apply_note(k,entry);
+      })
+      .catch(()=>set_note_store(old=>({...old,[entry_key]:{status:'failed',message:'AI 번역 요청에 실패했어요.',asked,got:null,at:now_ms()}})))
+      .finally(()=>note_inflight.current.delete(entry_key));
+  }
   const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,
     missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,all_rows:(output?.draft??live_draft??draft)?.rows,held_reasons:selected.nutrition.held_reasons,
-    allergen_issues:country_code?allergen_summary(selected,country_code,ai_result).issues:[],ai_issues:[...ai_issues(ai_result),...(key&&pinned[key]&&draft?saved_ai_issues(draft):[])],pack}):null;
+    allergen_issues:country_code?allergen_summary(selected,country_code,ai_result).issues:[],ai_issues:[...ai_issues(ai_result),...(key&&pinned[key]&&draft?saved_ai_issues(draft):[])],note_issue,caution_unconfirmed,pack}):null;
   // 미리보기에서 고칠 수 있는 줄: 필수 문구 카드와 같은 줄 중 수치 줄(내용량·입수량·개별 내용량·총중량)은 뺀다.
   // 수치·단위는 제품 관리 검증값이라 미리보기에서 바꾸지 않는다. 생산분·사업자·원산지·제조원·영양 줄도 라벨 필수 사항·제품 관리 경로만 쓴다.
   // 12/4: AI 상태 안내(기존 상태 줄 한 곳). 키·모델 값은 보여 주지 않는다.
@@ -320,8 +457,8 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
             <button type="button" className={styles.btn_small} disabled={!contexts[key]} onClick={reset_production}>입력 초기화</button>
           </div>
           {incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}
-          {carried&&<p className={styles.muted}>{pack_names[other_pack]} 입력값을 이어받았습니다. 이 포장에서 고치면 따로 저장됩니다.</p>}
-          <ProductionForm value={context} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={`${styles.field} ${styles.area_field}`}>
+          {(carried||inherited[key])&&<p className={styles.muted}>{pack_names[other_pack]} 입력값을 이어받았습니다. 이후 이 포장의 입력은 따로 관리되어 고쳐도 {pack_names[other_pack]}에는 영향이 없습니다.</p>}
+          <ProductionForm value={context} date_period={selected?.date_period} saved_parties={country_code&&party_repo?saved_by[country_code]??[]:[]} saved_mode={party_repo?.mode??'mock'} extra={area_input&&area_key&&<div className={`${styles.field} ${styles.area_field}`}>
             {/* 12/3 PM: 포장 이름은 위 포장 버튼으로 알 수 있어 빼고, 제조일·로트 번호와 한 줄에 들어가게 칸을 줄였다. */}
             <span>라벨 부착 면적 (mm)</span>
             <span className={styles.area_inputs}>
@@ -330,44 +467,56 @@ export function LabelWorkspace({ country_code }: { country_code?: 'fr' | 'sg' })
               <input className={`${styles.area_input} ${area_input.h.trim()?'':styles.missing_input}`} inputMode="decimal" aria-label="부착 면적 세로 mm" placeholder="세로" value={area_input.h} onChange={e=>{const h=e.target.value;set_areas(old=>({...old,[area_key]:{...area_input,h}}));mark_dirty();}}/>
             </span>
             {(area_input.w||area_input.h)&&!label_area&&<span className={styles.warn}>0보다 큰 숫자(mm)</span>}
+            {/* 12/7: 실규격 PDF의 A·B 분리 출력은 부분마다 따로 면적을 받는다(접어 둠). 위 가로×세로는 A+B 합본 면적. */}
+            <details className={styles.area_parts}><summary>분리 출력 면적 (A·B, 실규격 PDF)</summary>
+              {(['info','nutrition'] as const).map(part=>{
+                const v=area_input.parts?.[part]??{w:'',h:''},name=part==='info'?'A 제품 정보':'B 영양정보',tag=part==='info'?'A':'B';
+                const change=(field:'w'|'h',value:string)=>{set_areas(old=>({...old,[area_key]:{...area_input,parts:{info:area_input.parts?.info??{w:'',h:''},nutrition:area_input.parts?.nutrition??{w:'',h:''},[part]:{...v,[field]:value}}}}));mark_dirty();};
+                return <div key={part} className={styles.area_part_row}><span>{name}</span>
+                  <input className={styles.area_input} inputMode="decimal" aria-label={`${tag} 부착 면적 가로 mm`} placeholder="가로" value={v.w} onChange={e=>change('w',e.target.value)}/>×
+                  <input className={styles.area_input} inputMode="decimal" aria-label={`${tag} 부착 면적 세로 mm`} placeholder="세로" value={v.h} onChange={e=>change('h',e.target.value)}/>
+                </div>;
+              })}
+            </details>
           </div>}
           onChange={value=>{try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=changed.input;set_contexts(old=>({...old,[key]:next}));mark_dirty();if(changed.note)report(changed.note);}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}}}/>
           {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
-              국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. */}
+              국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. 
+              12/7(채주현 피드백 6번): 입력 안내(placeholder)를 한국어 예시로 바꿨다. 안내용 글자일 뿐 라벨 내용으로 자동 입력하지 않는다(두 나라 동일). */}
           {precaution_row&&<label className={`${styles.field} ${styles.precaution_field}`}>주의 문구 (선택)
-            <textarea className={styles.phrase_input} lang={country_code==='fr'?'fr':'en'} value={precaution_row.text} disabled={blocked||stale}
-              placeholder={country_code==='fr'?'Précautions (facultatif)':'Precautions (optional)'} onChange={e=>apply_preview_edit('precaution',e.target.value)}/>
+            <textarea className={styles.phrase_input} lang={country_code==='fr'?'fr':'en'} value={note_text} disabled={blocked||stale} onBlur={request_note}
+              placeholder="예: 개봉 후 즉시 섭취, 가열 시 화상 주의 등" onChange={e=>apply_preview_edit('precaution',e.target.value)}/>
           </label>}
         </section>}
         {/* 12/3 박진혁: "필수 문구" 카드 제거. 문구 수정은 라벨 미리보기 직접 수정(편집 팝업)으로, 수치·단위는 제품 관리에서 고친다.
             카드의 상태 배지·i 설명(검토 사유·자동 생성 원본·한국어 뜻·비교 근거·모의 번역 원문)은 편집 팝업·툴팁·라벨 검토 결과로 옮겼다. */}
       </div>
       <div className={styles.right}>
-        <LabelHeader pack={pack} on_pack={next=>{set_pack(next);set_reviewer_open(false);}} can_export={Boolean(export_rows)&&!stale&&!blocked} exporting={exporting} on_excel={()=>void export_excel()} on_pdf={export_pdf}/>
+        <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked} on_pdf={export_pdf} on_pdf_exact={part=>void export_pdf_exact(part)}/>
         {/* 12/3 화면 정리(PM): 라벨은 흰 카드 없이 바로 배치. 라벨 아래 오른쪽에 [이전 작업]·[임시저장]·[저장]. */}
         <h2 className={styles.visually_hidden}>라벨 미리보기 ({pack==='unit'?'개별포장':'외박스'})</h2>
         {!draft?<div className={styles.empty_sheet}>{country_code?'제품을 선택해 주세요.':'상단에서 수출국을 선택해 주세요.'}</div>
           :stale?<p role="alert" className={styles.warn}>{source_changed?<>제품 관리 값이 바뀌었습니다. 직접 고친 문구가 있어 자동으로 바꾸지 않았습니다. <button type="button" className={styles.btn_small} onClick={refill}>새 값으로 다시 채우기</button></>:'라벨 필수 사항 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.'}</p>
-          :<div id="label_print_source"><LabelSheet key={key??''} rows={(output?.draft??live_draft??draft).rows} country_code={country_code} nutrition={nutrition}
-            edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:apply_preview_edit,on_restore:restore_row_text}}/></div>}
+          :<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
+            edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:(k,v)=>apply_preview_edit(k,v,true),on_restore:restore_row_text}}/></div>}
         {country_code&&<div className={styles.sheet_actions}>
-          <span role="status" className={styles.muted}>{[message,ai_note,selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
-          <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" onClick={toggle_works}>이전 작업</button>
-          <button type="button" className={styles.btn_outline} disabled={!output||blocked||stale} onClick={()=>save_work('temp')}>임시저장</button>
-          <button type="button" className={styles.btn_fill} disabled={!output||blocked||stale||save_blocked} title={missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
+          <span role="status" className={styles.muted}>{[message,resume_notice,account.mode==='checking'||account.mode==='signed_out'||account.mode==='error'?account_notice[account.mode]:'',ai_note,note_issue?`주의 문구: ${note_issue}`:'',selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:''].filter(Boolean).join(' · ')}</span>
+          <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:'로그인하면 이전 작업을 볼 수 있어요'} onClick={toggle_works}>이전 작업</button>
+          <button type="button" className={styles.btn_outline} disabled={!work_repo||!output||blocked||stale} title={work_repo?undefined:'로그인하면 계정에 임시저장할 수 있어요'} onClick={()=>void save_work('temp')}>임시저장</button>
+          <button type="button" className={styles.btn_fill} disabled={!work_repo||!output||blocked||stale||save_blocked} title={!work_repo?'로그인하면 계정에 저장할 수 있어요':missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
-        {reviewer_open&&output&&!stale&&!save_blocked&&<form className={styles.reviewer_form} onSubmit={e=>{e.preventDefault();save_work('final');}}>
+        {reviewer_open&&output&&!stale&&!save_blocked&&<form className={styles.reviewer_form} onSubmit={e=>{e.preventDefault();void save_work('final');}}>
           <label>확인 담당자<input className={styles.reviewer_input} autoFocus value={reviewer} placeholder="이름" onChange={e=>set_reviewer(e.target.value)}/></label>
           <button type="submit" className={styles.btn_fill} disabled={!reviewer.trim()}>저장</button>
           <button type="button" className={styles.btn_small} onClick={()=>set_reviewer_open(false)}>취소</button>
         </form>}
         {works&&country_code&&<div id="label_works" className={styles.works_panel}>
-          {(()=>{const list=works.filter(w=>w.saved.current.draft.country===country_code);
+          {(()=>{const list=works.filter(w=>w.country===country_code);
             return list.length?<ul className={styles.works_list}>{list.map(w=><li key={w.id}>
               <button type="button" className={styles.works_open} disabled={blocked} onClick={()=>open_work(w.id)}>
-                <strong>{w.product_name}</strong> · {pack_names[w.saved.current.draft.pack]} · <span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span> · {saved_time(w.saved.saved_at)}
+                <strong>{w.product_name}</strong> · {pack_names[w.pack]} · <span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span> · {saved_time(w.saved_at)}
               </button>
-              <button type="button" className={styles.btn_small} aria-label={`${w.product_name} ${saved_time(w.saved.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
+              <button type="button" className={styles.btn_small} aria-label={`${w.product_name} ${saved_time(w.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
             </li>)}</ul>:<p className={styles.muted}>이 수출국으로 저장한 작업이 없습니다.</p>;})()}
         </div>}
         {/* 12/3 PM: 영양표·출력 영역과 "자동 생성 원본 및 수정 내용 비교" 카드 삭제. 원본은 필수 문구 i 설명에 표시. 출력 모델·PDF 서비스 코드는 그대로. */}

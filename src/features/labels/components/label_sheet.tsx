@@ -10,6 +10,7 @@ import type { SourceReference } from '../services/source_reference';
 import { optional_row_keys } from '../services/review_display';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
+import { note_untranslated } from '../services/precaution_note';
 import styles from '../../../app/labels/labels.module.css';
 
 type Nutrition = ReturnType<typeof review_nutrition_label>;
@@ -36,9 +37,11 @@ function Term({ row, editing, on_open }: { row: DraftRow; editing: boolean; on_o
     {!editing && <span id={tip_id} role="tooltip" lang="ko" className={styles.tip}>{tip_text(row)}</span>}
   </span>;
 }
-function Pending({ text, editing, on_open }: { text: string; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void }) {
-  if (!on_open) return <span className={styles.sheet_pending}>{text}</span>;
-  return <span className={`${styles.sheet_pending} ${styles.term_editable}`} role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={editing}
+// untranslated: 번역되지 않은 주의 문구 원문. 인쇄·PDF 복사본에서 "[번역 필요 · 미번역 원문]" 표시를 붙이는 데 쓰는 표식이다(label_export.print_label).
+function Pending({ text, editing, on_open, untranslated = false }: { text: string; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
+  const mark = untranslated ? { 'data-label-untranslated': '' } : {};
+  if (!on_open) return <span className={styles.sheet_pending} {...mark}>{text}</span>;
+  return <span className={`${styles.sheet_pending} ${styles.term_editable}`} {...mark} role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={editing}
     onClick={on_open} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); on_open(event); } }}>{text}</span>;
 }
 
@@ -48,7 +51,7 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
 }) {
   // 12/4: AI 번역 줄이면 한국어(또는 영문) 원문과 AI 역번역을 따로 보여 준다.
   const ai = (row.ai ?? original?.ai) || null;
-  const ref_label = ai ? (ai.source_lang === 'ko' ? '한국어 원문 (제품 관리)' : '영문 원문 (제품 관리)') : original?.source_fill?.language === 'ko' ? '한국어 원문 (제품 관리)' : '자동 생성 문구의 한국어 뜻';
+  const ref_label = ai ? (row.key === 'precaution' && row.status === 'edited' ? (ai.source_lang === 'ko' ? '한국어 원문 (직접 입력)' : '원문 (직접 입력)') : ai.source_lang === 'ko' ? '한국어 원문 (제품 관리)' : '영문 원문 (제품 관리)') : original?.source_fill?.language === 'ko' ? '한국어 원문 (제품 관리)' : '자동 생성 문구의 한국어 뜻';
   const ref_text = ai ? ai.source_text : original?.meaning ?? null;
   const can_restore = Boolean(original && original.text.trim() && original.text !== row.text);
   return <div role="dialog" aria-label={`${row.label_ko} 문구 수정`} className={styles.edit_popup} style={{ top: open.top, left: open.left }}
@@ -137,15 +140,16 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
   };
   const heading = (id: string, title: string, keys: string[], colon = true) => <Heading id={id} title={title} colon={colon} clauses={country_code ? clauses_for_rows(country_code, keys) : []} active={law?.id === id} on_open={open_law} />;
   const open_row = open ? rows.find(row => row.key === open.key) : undefined;
+  // 12/7: 번역 전 주의 문구(사용자가 쓴 원문)는 정상 번역문처럼 보이지 않게 보류 색으로 보인다(원문은 그대로 유지).
   const view = (row: DraftRow) => row.text
-    ? <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} />
+    ? (note_untranslated(row) ? <Pending text={row.text} editing={open?.key === row.key} on_open={opener_for(row)} untranslated /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} />)
     : <Pending text={placeholder} editing={open?.key === row.key} on_open={opener_for(row)} />;
   return <div ref={wrap} className={styles.sheet_wrap}>
     <div className={styles.sheet} data-label-sheet="" lang={country_code === 'fr' ? 'fr' : 'en'}>
       {name && <p className={styles.sheet_name}>{view(name)}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
-    {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition}>
+    {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading('nutrition',nutrition.title,['nutrition'],false)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
         <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row">{n.name}</th><td>{n.value ?? placeholder}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>

@@ -3,6 +3,8 @@ import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { review_allergens } from './allergen_review.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { language_guess } from './ai_checks.ts';
 
 // 12/3 PM 결정(기존 "제품 관리 값은 초안에 자동 입력하지 않음" 규칙 변경):
 // 빈 칸 대신 제품 관리 확인값 원문을 미리 채운다.
@@ -94,6 +96,9 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
   const name_en = confirmed_text(product, 'product.name_en');
   const cooking_en = confirmed_text(product, 'product.cooking_en');
   const storage_text = confirmed_text(product, 'product.storage_text');
+  // 12/7: 제품 관리 "주의 문구"(product.caution_en). 확인됨 값만 쓰고(필드가 없거나 확인 전이면 채우지 않음), 라벨 탭에서 직접 입력·수정한 문구가 항상 우선한다(직접 수정 줄은 아래에서 건드리지 않음).
+  // 입력 언어는 강제하지 않는다: 한글이 있으면 한국어, SG는 영어로 확실히 보일 때만 그대로 쓰고, 그 밖에는 번역 필요로 둔다.
+  const caution = confirmed_text(product, 'product.caution_en');
   const manufacturer = confirmed_text(product, 'product.manufacturer_name');
   const origin = confirmed_text(product, 'product.finished_country');
   const origin_mapped = origin && Object.hasOwn(country_names, origin) ? country_names[origin][draft.country] : null;
@@ -103,6 +108,7 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     ingredients: { text: ingredient_text(product), field: 'components.ingredients', language: 'ko' },
     allergens: { text: allergen_text(product, draft.country), field: 'components.allergens·cross_contact', language: 'ko' },
     // 제조원은 이름만(주소는 회사 정보 저장 위치 미정). 한글이 있으면 번역 필요.
+    precaution: { text: caution, field: 'product.caution_en', language: caution && !hangul.test(caution) ? 'en' : 'ko' },
     manufacturer: { text: manufacturer, field: 'product.manufacturer_name', language: manufacturer && !hangul.test(manufacturer) ? 'en' : 'ko' },
     origin: origin_mapped ? { text: origin_mapped, field: 'product.finished_country', language: 'en' } : { text: origin, field: 'product.finished_country', language: 'ko' },
     ...(unit ? {
@@ -119,7 +125,7 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     }
     const source = sources[row.key];
     if (!source?.text || row.text.trim() || row.status !== 'pending') return row;
-    const ready = (sg && source.language === 'en') || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');
+    const ready = (sg && source.language === 'en' && (row.key !== 'precaution' || language_guess(source.text) === 'en')) || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');
     return ready
       ? { ...row, text: source.text, meaning: null, status: 'candidate', reason: `제품 관리 확인값(${source.field}) ${row.key === 'origin' ? '완제품 제조국 기준 · 법적 원산지 기업 확인 필요' : '원문 · 표시 기준 확인 필요'}`, source_fill: { field: source.field, language: source.language, translate: false } }
       : { ...row, text: source.text, meaning: source.language === 'ko' ? source.text : null, status: 'pending', reason: `제품 관리 확인값(${source.field}) ${source.language === 'ko' ? '한국어' : '영어'} 원문 · ${sg ? '영어' : '프랑스어'} 번역 필요`, source_fill: { field: source.field, language: source.language, translate: true } };
