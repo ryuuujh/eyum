@@ -42,6 +42,8 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
   { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
+  // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 모든 제품에 있는 문구가 아니라 선택 칸 (할 일에는 넣지 않음)
+  { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', optional: true, hint: '예: 영문 라벨에 들어가는 주의 문구 (영문으로 입력)' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
   { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },
@@ -79,7 +81,7 @@ export const EXPORT_FIELDS: FieldDef[] = [
 
 /** 등록 · 수정 화면에서 이 칸이 있는 탭 (할 일 → "직접 입력"으로 바로 가기) */
 export type FormTab = 'basic' | 'comps' | 'nutrition' | 'label' | 'export';
-const LABEL_KEYS = new Set(['gtin', 'halal', 'storage_text', 'cooking_en', 'packaging', 'pack_size', 'label_size', 'outer_label_size']);
+const LABEL_KEYS = new Set(['gtin', 'halal', 'storage_text', 'cooking_en', 'caution_en', 'packaging', 'pack_size', 'label_size', 'outer_label_size']);
 export const FORM_TAB_LABEL: Record<FormTab, string> = { basic: '기본 정보', comps: '구성품', nutrition: '영양성분', label: '표시 정보', export: '수출 · 물류' };
 
 export const form_tab_of = (entity: string, key: string): FormTab =>
