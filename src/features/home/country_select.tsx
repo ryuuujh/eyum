@@ -11,12 +11,16 @@ import styles from "../../app/home.module.css";
 import { country_name, default_countries } from "./home_constants";
 import { HomeStoreError, save_prefs, useHomePrefs } from "./home_store";
 import { open_after_pick, place_panel } from "./editable_list_select";
-import { world_countries } from "./world_countries";
+import { focus_first_option, PickList } from "./pick_list";
+import { search_countries } from "./world_countries";
 
 const add_value = "__add_country__";
 const edit_value = "__edit_countries__";
-const panel_width = 240; // 최소 폭 (선택 칸이 이보다 넓으면 칸 폭)
+const panel_width = 140; // 최소 폭. 창은 선택 칸 폭에 딱 맞춘다 (일정 국가 칸 140px, 관련 국가 칸 209px 등, 2026-12-07)
 const panel_height = 312;
+const narrow_panel_height = 216;
+// 등록·작성 창(일정·메모) 안의 국가 추가 창: 짧게(약 5줄) 해서 칸 아래로 열리게 (2026-12-07)
+const dialog_panel_height = 240;
 
 export function CountrySelect({
   id,
@@ -43,20 +47,19 @@ export function CountrySelect({
   const select_ref = useRef<HTMLSelectElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
   const search_ref = useRef<HTMLInputElement>(null);
+  const list_ref = useRef<HTMLUListElement>(null);
   const [open, set_open] = useState(false);
   // 창 종류: 국가 추가(검색) / 목록 편집(✕로 빼기)
   const [mode, set_mode] = useState<"add" | "edit">("add");
   const [query, set_query] = useState("");
+  // 창이 좁으면(일정 국가 칸 140px) 검색 칸 안내를 '국가 검색'만
+  const [wide, set_wide] = useState(true);
   const [error, set_error] = useState("");
   const listed = prefs.value.countries;
   // 지금 고른 국가가 목록에 없으면(예전에 저장된 일정 등) 그 국가도 보여 준다
   const shown = value && !listed.includes(value) && !extra_options.some((option) => option.value === value) ? [...listed, value] : listed;
 
-  const matches = useMemo(() => {
-    const text = query.trim().toLowerCase();
-    if (!text) return world_countries;
-    return world_countries.filter((country) => country.name.toLowerCase().includes(text) || country.code.toLowerCase() === text);
-  }, [query]);
+  const matches = useMemo(() => search_countries(query), [query]);
 
   // 창이 열리고 닫히는 것(바깥 클릭·Esc 포함)을 따라간다
   useEffect(() => {
@@ -77,12 +80,32 @@ export function CountrySelect({
     const anchor = select_ref.current;
     if (!panel || !anchor) return;
     const rect = anchor.getBoundingClientRect();
-    // 선택 칸 바로 아래, 오른쪽 끝을 칸에 맞춰 붙인다 (칸이 넓으면 칸 폭만큼, 좁으면 최소 폭: 국가 추가 240px, 목록 편집 180px)
-    const width = Math.max(rect.width, next_mode === "edit" ? 180 : panel_width);
+    // 선택 칸 바로 아래에 칸과 같은 폭으로 붙인다 (칸이 140px보다 좁을 때만 140px로 하고 오른쪽 끝을 칸에 맞춤)
+    const width = Math.max(rect.width, panel_width);
     const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
     panel.style.width = `${width}px`;
+    set_wide(width >= 200);
+    // 좁은 창(일정 국가 칸 140px)은 글자·배지를 줄여 이름이 잘리지 않고 더 많은 줄이 보이게 (home.module.css)
+    if (width < 200) panel.dataset.narrow = "";
+    else delete panel.dataset.narrow;
     panel.style.left = `${left}px`;
-    place_panel(panel, rect, panel_height);
+    // 좁은 창은 세로도 짧게(216px, 약 6줄) 열어 아래 화면을 덜 가린다
+    const dialog = anchor.closest("dialog");
+    const short = dialog && next_mode === "add";
+    if (short) panel.style.height = `${dialog_panel_height}px`;
+    else panel.style.removeProperty("height");
+    place_panel(panel, rect, width < 200 ? narrow_panel_height : short ? dialog_panel_height : panel_height);
+    // 등록 창 안에서 아래로 열면 창 아래 버튼([저장] 등)을 덮지 않게 그 위 8px에서 끝낸다 (2026-12-07).
+    // 창이 버튼과 가로로 겹치지 않으면(메모 작성 창의 왼쪽 국가 칸) 버튼 줄 위로 내려와도 된다
+    const foot = dialog?.querySelector<HTMLElement>(`.${styles.dialog_foot}`);
+    const covers_button = [...(foot?.querySelectorAll("button") ?? [])].some((button) => {
+      const box = button.getBoundingClientRect();
+      return box.left < left + width && box.right > left;
+    });
+    if (foot && covers_button && panel.style.top !== "auto") {
+      const room = foot.getBoundingClientRect().top - (rect.bottom + 4) - 8;
+      if (room >= 160) panel.style.maxHeight = `${Math.min(parseFloat(panel.style.maxHeight) || room, room)}px`;
+    }
     set_query("");
     set_mode(next_mode);
     set_error("");
@@ -173,26 +196,27 @@ export function CountrySelect({
               value={query}
               onChange={(e) => set_query(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && matches[0]) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  focus_first_option(list_ref.current);
+                } else if (e.key === "Enter" && matches[0]) {
                   e.preventDefault();
                   choose(matches[0].code);
                 }
               }}
-              placeholder="국가 검색 (예: 말레이시아)"
+              placeholder={wide ? "국가 검색 (예: 말레이시아)" : "국가 검색"}
               aria-label="국가 이름 검색"
             />
-            <ul className={styles.country_list}>
-              {matches.map((country) => (
-                <li key={country.code}>
-                  <button type="button" className={styles.country_option} aria-current={country.code === value || undefined} onClick={() => choose(country.code)}>
-                    <span>{country.name}</span>
-                    <span className={styles.country_code}>{country.code}</span>
-                  </button>
-                </li>
-              ))}
-              {matches.length === 0 && <li className={styles.country_none}>검색 결과가 없습니다.</li>}
-            </ul>
-            <p className={styles.country_hint}>고른 국가는 목록에 저장돼 다음부터 바로 선택할 수 있어요.</p>
+            {/* 현지 시각·통화 [추가] 창과 같은 목록 모양(코드 배지 + 이름), 이 작은 창 크기에 맞춤 (안내 줄은 두지 않음, 2026-12-07) */}
+            <PickList
+              compact
+              list_ref={list_ref}
+              input_ref={search_ref}
+              label="국가 검색 결과"
+              current={value}
+              on_pick={choose}
+              items={matches.map((country) => ({ key: country.code, code: country.code, name: country.name }))}
+            />
           </>
         )}
       </div>

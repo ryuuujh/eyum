@@ -1,15 +1,18 @@
 "use client";
 
 // ⑤ 이어서 할 작업. 각 서류 탭이 저장한 작업 상태를 HOME은 조회만 한다 (cursor_test work-items 계약).
-// 현재 E:YUM의 라벨링·CI/PL·수출신고서·CoA 탭은 '기능 준비 중'이라 작업을 저장하지 않는다.
-// 그래서 공급자(providers)가 비어 있고, 없는 작업을 만들어 보여 주지 않는다. 탭이 작업 저장을 시작하면 공급자를 한 줄 추가한다.
+// 탭마다 home_work_items.ts의 list_incomplete_work()(필요하면 refresh_incomplete_work())를 공급자(providers)에 한 줄씩 넣는다.
+// 공급자가 하나도 없으면 시연용 예시 작업을 보인다. 목록은 화면이 뜬 뒤 브라우저에서 읽는다
+// (탭이 브라우저 저장을 읽으므로 서버가 그린 화면과 어긋나지 않게). 계정이 바뀔 때·다른 창에서 저장할 때·HOME 창으로 돌아올 때(바로) 다시 받는다.
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { country_name, hq_timezone } from "./home_constants";
 import { demo_work_items } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
 import { date_key_in_zone, format_clock, format_date_time_ko } from "./home_time";
+import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
+import { useAccount } from "../login_management/account_session";
 
 export const work_types = { labeling: "라벨링", ci_pl: "C/I·P/L", export_declaration: "수출신고서", coa: "CoA 번역" } as const;
 type WorkType = keyof typeof work_types;
@@ -35,10 +38,16 @@ export type WorkItem = {
   resume_url: string;
 };
 
-type Provider = { label: string; list_incomplete: () => WorkItem[] };
-const providers: Provider[] = [];
+// 연결 예 (탭 코드가 저장소에 올라오면):
+//   import * as labels_work from "../labels/home_work_items";
+//   import * as cipl_work from "../export_documents/home_work_items";
+//   { label: "라벨링", list_incomplete: labels_work.list_incomplete_work, refresh: labels_work.refresh_incomplete_work },
+//   { label: "C/I·P/L", list_incomplete: cipl_work.list_incomplete_work },
+const providers: WorkProvider[] = [];
 const waiting_tabs = Object.values(work_types).join(" · ");
 const preview_count = 4;
+/** HOME 창으로 돌아오면 바로 다시 받는다. 창을 바꿀 때 신호(focus·visibilitychange)가 연달아 오는 것만 거르는 간격 */
+const return_refresh_ms = 1_500;
 
 const safe_url = (url: string) => url.startsWith("/") && !url.startsWith("//");
 
@@ -96,7 +105,43 @@ export function WorkItemsCard() {
   const demo = providers.length === 0;
   const [show_all, set_show_all] = useState(false);
   const [demo_items] = useState(() => (demo ? demo_work_items() : []));
-  const items = prepare_work_items(demo ? demo_items : providers.flatMap((provider) => provider.list_incomplete()));
+  // 실제 공급자 목록: 화면이 뜬 뒤 읽는다 (null = 확인 중)
+  const [loaded, set_loaded] = useState<WorkLoad | null>(null);
+  const [retry, set_retry] = useState(0);
+  const sequence = useRef(0);
+  // 로그인 계정이 바뀌면(로그인·로그아웃·다른 계정) DB에서 다시 받는다
+  const account = useAccount();
+  const account_key = account.status === "loading" ? null : (account.user_id ?? "guest");
+
+  useEffect(() => {
+    if (demo || account_key === null) return;
+    let last_run = 0;
+    const run = () => {
+      const id = ++sequence.current;
+      last_run = Date.now();
+      void load_work_items(providers).then((result) => {
+        if (id === sequence.current) set_loaded(result);
+      });
+    };
+    run();
+    // 다른 창(같은 브라우저)에서 임시 저장하면 새로 받는다. DB에 저장하는 탭(라벨링)은 다시 읽기만으로는 최신 목록이 안 오므로 refresh부터 (2026-12-07 박진혁 답장)
+    const on_storage = () => run();
+    // DB에 저장하면 브라우저 저장이 바뀌지 않아 위 신호가 없다 → HOME 창으로 돌아오면 바로 새로 받는다 (2026-12-07 담당자 요청, 겹친 신호만 1.5초 안에서 거름)
+    const on_return = () => {
+      if (document.visibilityState === "visible" && Date.now() - last_run >= return_refresh_ms) run();
+    };
+    window.addEventListener("storage", on_storage);
+    window.addEventListener("focus", on_return);
+    document.addEventListener("visibilitychange", on_return);
+    return () => {
+      window.removeEventListener("storage", on_storage);
+      window.removeEventListener("focus", on_return);
+      document.removeEventListener("visibilitychange", on_return);
+    };
+  }, [demo, account_key, retry]);
+
+  const items = prepare_work_items(demo ? demo_items : (loaded?.items ?? []));
+  const failed = demo ? [] : (loaded?.failed ?? []);
 
   return (
     <section className={`${styles.card} ${styles.work_card}`} aria-labelledby="home_work_heading">
@@ -113,8 +158,10 @@ export function WorkItemsCard() {
           </div>
         )}
       </div>
-      {items.length === 0 ? (
-        <p className={styles.empty_text}>이어서 할 작업이 없습니다.</p>
+      {!demo && loaded === null ? (
+        <p className={styles.card_status}>작업 확인 중…</p>
+      ) : items.length === 0 ? (
+        failed.length === 0 && <p className={styles.empty_text}>이어서 할 작업이 없습니다.</p>
       ) : (
         // 카드 높이에 다 안 들어가면 목록 안에서 스크롤 (넓은 화면에서 카드가 낮아 2건 넘게는 잘려 보이지 않던 문제)
         <ul className={`${styles.plain_list} ${styles.scroll_list}`}>
@@ -123,8 +170,16 @@ export function WorkItemsCard() {
           ))}
         </ul>
       )}
+      {/* 한 탭이 실패해도 다른 탭 작업은 보이고, 실패한 탭만 알린다 */}
+      {failed.length > 0 && (
+        <p className={styles.alert_warn}>
+          {failed.join(" · ")} 작업을 불러오지 못했습니다.
+          <button type="button" className={styles.link_button} onClick={() => { set_loaded(null); set_retry((count) => count + 1); }}>다시 시도</button>
+        </p>
+      )}
       {show_all && (
-        <HomeDialog title={`이어서 할 작업 전체 (${items.length})`} on_close={() => set_show_all(false)} wide>
+        <HomeDialog title={`이어서 할 작업 전체 (${items.length})`} on_close={() => set_show_all(false)}>
+          {/* 다가오는 일정 전체 창과 같은 기본 폭(480px) 창 (2026-12-07 담당자 요청) */}
           {/* 8건이 넘으면 목록 안에서 스크롤 (팝업이 화면 밖으로 길어지지 않게) */}
           <ul className={`${styles.plain_list} ${styles.work_dialog_list}`}>
             {items.map((item) => (
