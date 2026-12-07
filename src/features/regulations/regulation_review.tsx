@@ -229,9 +229,12 @@ function Candidates({ reply }: { reply?: Answer }) {
 
 type Question = ReturnType<typeof review_questions>[number];
 
-// 질문 카드의 안내. 오른쪽 열(aside)에는 질문 이유·답할 자료·근거 열기 버튼만 두고,
-// 규칙별 판정·서류·공식 출처는 카드 아래의 별도 패널(EvidencePanel)에 둔다. 패널을 열어도 카드 높이와 이전·다음 위치는 그대로다.
-type QuestionGuide = { title: ReactNode; reason: string; evidence: string; panel_title: ReactNode; details: ReactNode };
+// 질문 카드의 안내. 오른쪽 열(aside)에는 확인 목적·답변 참고 자료·공식 출처 링크를 늘 보이고(내부 스크롤 없음),
+// 규칙별 판정·관련 서류·전체 출처와 확인일은 카드 아래의 별도 패널(EvidencePanel)에 둔다. 패널을 열어도 카드 높이와 이전·다음 위치는 그대로다.
+type GuideSource = { name: string; url: string };
+type QuestionGuide = { title: ReactNode; reason: string; evidence: string; sources: GuideSource[]; panel_title: ReactNode; details: ReactNode };
+const sg_source_link = (id: string): GuideSource => ({ name: sg_sources[id].title, url: sg_sources[id].url });
+const eu_source_links: GuideSource[] = [eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => ({ name: source.name, url: source.url }));
 
 function SourceLine({ id }: { id: string }) {
   const source = sg_sources[id];
@@ -264,7 +267,7 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
   });
   const rest = fact.source_ids.filter((id) => !shown.has(id));
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence,
+    title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
     panel_title: <>근거 · {fact.label} <OfficialTag /></>,
     details: <>
       <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
@@ -278,7 +281,7 @@ function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): Qu
   const kind = fr_question_kind(id);
   const key = kind === "eu_entry" ? "entry" : kind as keyof typeof fr_why;
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key],
+    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key], sources: eu_source_links,
     panel_title: <>근거 · EU 복합식품 규칙 <OfficialTag label="EU 공식 규칙" /></>,
     details: <>
       <p>{fr_why[key]}</p>
@@ -286,7 +289,7 @@ function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): Qu
         <h5>EU 복합식품 공식 증명서(COMP)</h5>
         <p className={styles.evidence_status} aria-live="polite">현재 판정 <strong>{comp.status}</strong> · {comp.title}</p>
         <h6>공식 출처</h6>
-        <ul className={styles.evidence_sources}>{[eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => <li key={source.url} className={styles.evidence_source}>
+        <ul className={styles.evidence_sources}>{eu_source_links.map((source) => <li key={source.url} className={styles.evidence_source}>
           <a href={source.url} target="_blank" rel="noreferrer" data-why-source={source.url}>{source.name} ↗</a>
         </li>)}</ul>
         <p className={styles.note}><small>확인일 <time dateTime={eu_composite_source.checked_on}>{eu_composite_source.checked_on}</time> · 원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
@@ -304,6 +307,7 @@ function question_guide({ question, answer, picked_rule, steam, country, product
   if (product.steam_parts.some((part) => steam_question_id(product, part) === question.id)) return {
     title: <>{country.name} · 가공 상태별 후보 <DemoTag /></>,
     reason: "떡의 증숙 여부로 가공 상태별 시연 후보를 좁혀요.", evidence: "해당 떡의 공장 증숙 기록·제조사 회신",
+    sources: [classification_sources[country.code]],
     panel_title: <>근거 · {country.name} 가공 상태별 후보 <DemoTag /></>,
     details: <><Candidates reply={steam} /><p>{code.title}</p></>,
   };
@@ -314,6 +318,7 @@ function question_guide({ question, answer, picked_rule, steam, country, product
   return {
     title: <>동물성 원료 관련 서류 <DemoTag /></>,
     reason: "동물성 원료가 있는지에 따라 이어서 확인할 원료와 서류가 달라져요.", evidence: "원료 명세서·원재료 표시·공급처 회신",
+    sources: country.code === "sg" ? [sg_source_link("sfa_classification_faq")] : [eu_source_links[0]],
     panel_title: <>근거 · 동물성 원료 관련 서류 <DemoTag /></>,
     details: <>
       {answer && <p className={styles.evidence_status} aria-live="polite"><strong>{animal.status}</strong> · {animal.reason}</p>}
@@ -330,13 +335,22 @@ function question_guide({ question, answer, picked_rule, steam, country, product
 function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: boolean; toggle: () => void }) {
   return <aside className={styles.aside} aria-label="질문 이유와 답변 근거">
     <h4>{guide.title}</h4>
-    <p>{guide.reason}</p>
     <div className={styles.answer_evidence}>
-      <strong>무엇을 보고 답하나요?</strong>
+      <strong>확인 목적</strong>
+      <p>{guide.reason}</p>
+    </div>
+    <div className={styles.answer_evidence}>
+      <strong>답변 참고 자료</strong>
       <p>{guide.evidence}</p>
     </div>
+    <div className={styles.answer_evidence}>
+      <strong>공식 출처</strong>
+      <ul className={styles.aside_sources}>{guide.sources.map((source) => <li key={source.url}>
+        <a href={source.url} target="_blank" rel="noreferrer" data-aside-source>{source.name} ↗</a>
+      </li>)}</ul>
+    </div>
     <button type="button" id={ids.evidence_toggle} className={styles.evidence_toggle} aria-expanded={open} aria-controls={ids.evidence_panel}
-      onClick={toggle}>{open ? "근거 닫기" : "근거 열기"}<span aria-hidden="true">{open ? "▲" : "▼"}</span></button>
+      onClick={toggle}>{open ? "관련 서류와 판정 근거 접기" : "관련 서류와 판정 근거 펼치기"}<span aria-hidden="true">{open ? "▲" : "▼"}</span></button>
   </aside>;
 }
 

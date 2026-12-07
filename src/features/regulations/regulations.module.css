@@ -220,11 +220,17 @@
 .aside p { margin: .3rem 0; line-height: 1.55; }
 .aside > strong { color: var(--reg_green); }
 .question_block .aside { align-self: start; }
-.answer_evidence { margin-top: 12px; }
+/* 오른쪽 칸(확인 목적·답변 참고 자료·공식 출처·펼치기)은 내부 스크롤 없이 왼쪽 질문 높이 안에 들도록 간격을 줄인다. */
+.question_block .aside { padding-block: 12px; }
+.question_block .aside h4 { margin-bottom: 6px; }
+.answer_evidence { margin-top: 7px; }
+.answer_evidence:first-of-type { margin-top: 0; }
+.answer_evidence > p { margin: 0; }
+.aside_sources { display: grid; gap: 1px; margin: 1px 0 0; padding: 0; list-style: none; }
 .answer_evidence > strong { font-size: .82rem; }
 .answer_evidence > p { color: var(--reg_muted); }
 /* 오른쪽 열의 ‘근거 열기’. 내용은 카드 아래 근거 패널에 펼친다(카드 높이·이전·다음 위치는 그대로). */
-.evidence_toggle { display: inline-flex; align-items: center; gap: .45rem; min-height: 34px; margin-top: 12px; padding: 5px 12px;
+.evidence_toggle { display: inline-flex; align-items: center; gap: .45rem; min-height: 34px; margin-top: 9px; padding: 5px 12px;
   border: 1px solid var(--color_primary_border, #b9d3c4); border-radius: 6px; background: white; color: var(--reg_green);
   font-size: .8rem; font-weight: 650; cursor: pointer; }
 .evidence_toggle span { font-size: .62rem; }
