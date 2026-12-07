@@ -36,7 +36,7 @@ export async function AccessoryList() {
         </div>}
       </div>
       {!items ? (
-        <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 보여요. (로그인 기능이 생기기 전 안전장치)</p>
+        <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 표시됩니다. (로그인 기능이 생기기 전 안전장치)</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
@@ -50,7 +50,7 @@ export async function AccessoryList() {
                 const same_hs = opts.every((o) => current_hs(o) === current_hs(one));
                 const del = (
                   <DeleteButton title={`${a.name} 삭제`} action={delete_accessory.bind(null, a.id)}
-                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지워요.`, '목록과 서류 탭에서 빠져요.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나와요.']} />
+                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지웁니다.`, '목록과 서류 탭에서 빠집니다.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나옵니다.']} />
                 );
                 const parent = (
                   <tr key={a.id} className={cx("border-t border-slate-100")}>
@@ -60,7 +60,7 @@ export async function AccessoryList() {
                       {many && <span className={cx("ml-2 text-xs text-slate-500")}>옵션 {opts.length}개</span>}
                       {a.nameEn && <div className={cx("text-xs text-slate-500")}>{a.nameEn}</div>}
                     </td>
-                    <td className={cx(ui.td)}>{!many || same_hs ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 달라요</span>}</td>
+                    <td className={cx(ui.td)}>{!many || same_hs ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 다릅니다</span>}</td>
                     <td className={cx(ui.td)}><StateText s={worst} /></td>
                     <td className={cx(`${ui.td} text-right`)}>
                       <div className={cx("flex items-center justify-end gap-2")}>
@@ -82,14 +82,14 @@ export async function AccessoryList() {
                       <div className={cx("flex items-center justify-end gap-2")}>
                         {hs_link(a.id, o)}
                         <DeleteButton title={`${a.name} · ${o.optionName || '기본'} 옵션 삭제`} action={delete_option.bind(null, a.id, o.optionId)}
-                          lines={['이 옵션을 목록과 서류 탭에서 빼요.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰여요.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 보여요.'] : [])]} />
+                          lines={['이 옵션을 목록과 서류 탭에서 뺍니다.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰입니다.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 표시됩니다.'] : [])]} />
                       </div>
                     </td>
                   </tr>
                 )) : [];
                 return [parent, ...children];
               })}
-              {items.length === 0 && <tr><td colSpan={5} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 부속물품이 없어요.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={5} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 부속물품이 없습니다.</td></tr>}
             </tbody>
           </table>
         </div>

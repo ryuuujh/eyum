@@ -119,7 +119,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     const rec = (form.p as unknown as Record<string, unknown>), exp = (form.exp as unknown as Record<string, unknown>);
     return field in rec ? rec[field] : field in exp ? exp[field] : [form.p, form.exp, form.packaging];
   };
-  // '맞아요'(확정)를 새로 누른 칸의 값이 내가 열어 본 뒤 다른 사람 저장으로 바뀌었으면, 바뀐 값을 확정하지 않고 다시 확인하게 한다 (12/4 리뷰)
+  // '맞습니다'(확정)를 새로 누른 칸의 값이 내가 열어 본 뒤 다른 사람 저장으로 바뀌었으면, 바뀐 값을 확정하지 않고 다시 확인하게 한다 (12/4 리뷰)
   const confirmed_label = (key: string) => field_labels.get(key.split(':')[2]) ?? key.split(':')[2];
   for (const key of Object.keys(edited.answers)) {
     if (edited.answers[key] !== 'confirm' || base.answers[key] === 'confirm') continue;

@@ -34,34 +34,34 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   const has = (w?: string) => !!w && norm(h.label).includes(norm(w));
   if (h.source === 'hyeyum_library' && h.library) {
     const l = h.library;
-    lines.push(`혜윰 확정 목록: "${l.item_name}"${l.material ? `(${l.material})` : ''}을(를) 이 코드로 확정했어요 · 출처 ${l.source}${l.confirmed_by ? ` · ${l.confirmed_by}` : ''}${l.confirmed_on ? ` · ${l.confirmed_on}` : ''}`);
-    if (l.other_use) lines.push(`용도가 달라요: 목록은 ${l.purpose}, 지금 고른 답은 다른 용도예요. 같은 용도면 이 줄, 아니면 아래 후보를 보세요.`);
-    if (l.other_material) lines.push(`재질이 달라요: 목록은 ${l.material}, 지금 입력은 ${q.material || '질문에 답한 재질'}. 다른 물품이면 아래 후보를 보세요.`);
+    lines.push(`혜윰 확정 목록: "${l.item_name}"${l.material ? `(${l.material})` : ''}을(를) 이 코드로 확정했습니다 · 출처 ${l.source}${l.confirmed_by ? ` · ${l.confirmed_by}` : ''}${l.confirmed_on ? ` · ${l.confirmed_on}` : ''}`);
+    if (l.other_use) lines.push(`용도가 다릅니다: 목록은 ${l.purpose}, 지금 고른 답은 다른 용도입니다. 같은 용도면 이 줄, 아니면 아래 후보를 보세요.`);
+    if (l.other_material) lines.push(`재질이 다릅니다: 목록은 ${l.material}, 지금 입력은 ${q.material || '질문에 답한 재질'}. 다른 물품이면 아래 후보를 보세요.`);
   }
-  else if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했어요.`);
+  else if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했습니다.`);
   else if (h.source === 'engine') {
     const c = h.clip?.[0];
     if (c) lines.push(`관세청이 이 코드로 결정한 비슷한 물품: "${c.name}"${c.date ? ` (${c.date.slice(0, 4)})` : ''}${(h.clip?.length ?? 0) > 1 ? ` 외 ${(h.clip?.length ?? 1) - 1}건` : ''}`);
-    else lines.push('이 코드로 결정된 같은 물품 사례는 아직 못 찾았어요. 관세율표 줄 이름으로 골랐어요.');
+    else lines.push('이 코드로 결정된 같은 물품 사례는 아직 못 찾았습니다. 관세율표 줄 이름으로 골랐습니다.');
     if (h.note) lines.push(h.note);
   }
   else if (h.source === 'clip_case') {
-    lines.push(`관세청이 '${h.item_word ?? h.term}'을(를) 이 코드로 결정한 사례가 ${h.note ?? '여러 건'} 있어요. 엔진 규칙과 다르니 사례 이름을 비교해 보세요.`);
+    lines.push(`관세청이 '${h.item_word ?? h.term}'을(를) 이 코드로 결정한 사례가 ${h.note ?? '여러 건'} 있습니다. 엔진 규칙과 다르니 사례 이름을 비교해 보세요.`);
     if (h.clip?.[0]) lines.push(`예: "${h.clip[0].name}"${h.clip[0].date ? ` (${h.clip[0].date.slice(0, 4)})` : ''}`);
   }
-  else if (h.source === 'standard_name') lines.push(norm(h.label) === norm(h.term) ? `관세청 표준품명에 "${h.label}"이(가) 그대로 있어요.` : `관세청 표준품명 "${h.label}"에 "${h.term}"이(가) 들어 있어요.`);
+  else if (h.source === 'standard_name') lines.push(norm(h.label) === norm(h.term) ? `관세청 표준품명에 "${h.label}"이(가) 그대로 있습니다.` : `관세청 표준품명 "${h.label}"에 "${h.term}"이(가) 들어 있습니다.`);
   else lines.push(`관세율표 품명: "${h.label}"`);
-  if (h.source !== 'engine' && has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있어요.`);
-  if (h.source !== 'engine' && has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있어요.`);
+  if (h.source !== 'engine' && has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있습니다.`);
+  if (h.source !== 'engine' && has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있습니다.`);
   if (h.cases.length) lines.push(`우리가 이 코드로 확정한 물품: ${h.cases.slice(0, 3).join(', ')}`);
-  if (lines.length < 2) lines.push(h.hsk10 ? `공식 코드표(${format_hs_code(h.hsk10)})에 있는 10자리 코드예요.` : '공식 코드표에 있는 6자리 코드예요. 10자리는 담당자가 정해요.');
+  if (lines.length < 2) lines.push(h.hsk10 ? `공식 코드표(${format_hs_code(h.hsk10)})에 있는 10자리 코드입니다.` : '공식 코드표에 있는 6자리 코드입니다. 10자리는 담당자가 정합니다.');
   const chip = h.source === 'hyeyum_library' ? (h.library?.other_material ? '혜윰 목록 · 재질 다름' : h.library?.other_use ? '혜윰 목록 · 용도 다름' : '혜윰 확정 목록')
-    : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있어요'
+    : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있습니다'
     : h.source === 'engine' ? `엔진 추천 ${h.rank ?? 1}위`
     : h.source === 'clip_case' ? `관세청 결정 사례 ${h.note ?? ''}`.trim()
-    : by_attr && (has(q.material) || has(q.purpose)) ? '재질 · 용도가 맞아요'
-    : norm(h.label) === norm(q.name) || norm(h.label) === norm(h.term) ? (h.source === 'standard_name' ? '표준품명과 같아요' : '품명과 같아요')
-    : '이름이 품명에 있어요';
+    : by_attr && (has(q.material) || has(q.purpose)) ? '재질 · 용도가 맞습니다'
+    : norm(h.label) === norm(q.name) || norm(h.label) === norm(h.term) ? (h.source === 'standard_name' ? '표준품명과 같습니다' : '품명과 같습니다')
+    : '이름이 품명에 있습니다';
   return { chip, lines: lines.slice(0, 2) };
 }
 
@@ -79,8 +79,8 @@ export function evidence_links(hs6: string, hsk10: string | null) {
   return [
     d10.length === 10
       ? { title: '관세율표 (HSK)', body: '이 코드의 품명 · 세율 · 요건', url: `${CLIP}/hsinfosrch/openULS0201007Q.do?searchVal=${d10}&opnMod=P` }
-      : { title: '관세율표 (HSK)', body: '6자리 아래 10자리 목록 (검색칸에 코드가 채워져요)', url: `${CLIP}/hsinfosrch/openULS0201002Q.do?searchVal=${d6}` },
-    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례 전체 (결정번호로 찾아볼 수 있어요)', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
+      : { title: '관세율표 (HSK)', body: '6자리 아래 10자리 목록 (검색칸에 코드가 채워집니다)', url: `${CLIP}/hsinfosrch/openULS0201002Q.do?searchVal=${d6}` },
+    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례 전체 (결정번호로 찾아볼 수 있습니다)', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
   ];
 }
 

@@ -1,5 +1,5 @@
 'use client';
-// "수출할 제품" 체크 (Claude): 체크한 제품만 서류 탭 등에서 고를 수 있어요 (GET /api/products?selected=1)
+// "수출할 제품" 체크 (Claude): 체크한 제품만 서류 탭 등에서 고를 수 있습니다 (GET /api/products?selected=1)
 import { useState, useTransition } from 'react';
 import { account_access_token } from '@/features/login_management/account_session';
 import { toggle_export_selected } from '@/features/products/save';

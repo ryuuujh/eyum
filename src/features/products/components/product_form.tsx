@@ -313,7 +313,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         if (pending || saved_draft.dirty) event.preventDefault();
         if (!pending && saved_draft.dirty) set_leave_open(true);
       } }} titleAction={<button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>자료 올리기</button>} />
-      {leave_open && <Modal title="저장하지 않고 나갈까요?" onClose={() => set_leave_open(false)}>
+      {leave_open && <Modal title="저장하지 않고 나가시겠습니까?" onClose={() => set_leave_open(false)}>
         <p className={cx("text-sm text-slate-700")}>입력 내용은 제품에 저장되지 않음. 임시 저장본은 이 브라우저에서 이어서 사용 가능.</p>
         <div className={cx("mt-5 flex justify-end gap-2")}>
           <button type="button" autoFocus onClick={() => set_leave_open(false)} className={cx(ui.btnSecondary)}>계속 작성</button>
@@ -457,7 +457,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   )}
                   <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}>
                     <input aria-label="교차접촉 알레르기" className={cx(ct('cross_contact', c.cross_contact))} value={c.cross_contact} placeholder="예: 같은 시설에서 대두 · 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} />
-                    {/^(?:공급사|공급처|제조사)\s*미확인$/.test(c.cross_contact.trim()) && <p className={cx("mt-1 text-xs text-amber-800")}>공급사 답변이 필요한 상태예요. 교차접촉이 없다는 뜻으로 사용하지 마세요.</p>}
+                    {/^(?:공급사|공급처|제조사)\s*미확인$/.test(c.cross_contact.trim()) && <p className={cx("mt-1 text-xs text-amber-800")}>공급사 답변이 필요한 상태입니다. 교차접촉이 없다는 뜻으로 사용하지 마세요.</p>}
                   </Row>
                 </div>
                 <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>
@@ -524,7 +524,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
             {nutrition_preview.heldReasons.length > 0 && <p className={cx("mt-3 text-xs text-amber-700")}>100g당 값 보류: {nutrition_preview.heldReasons.join(' / ')}</p>}
             <section className={cx("mt-5 space-y-3")} aria-label="추가 영양성분">
               <h3 className={cx("font-semibold")}>추가 영양성분</h3>
-              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산해요.</p>
+              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산합니다.</p>
               {f.comps.map((component, i) => (
                 <fieldset key={component.id} className={cx("space-y-2 rounded-md border border-slate-200 p-3")}>
                   <legend className={cx("px-1 text-sm font-medium")}>{component.name || `구성품 ${i + 1}`}</legend>
@@ -594,7 +594,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 text-sm font-medium text-slate-700")}>기존 라벨 문구</div>
-                <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어 · 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역 · 비교에 써요. 제조원 · 수출자 · 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠져요.</p>
+                <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어 · 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역 · 비교에 씁니다. 제조원 · 수출자 · 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠집니다.</p>
                 {f.labels.map((x, i) => {
                   const set_l = (patch: Partial<Form['labels'][number]>) => setF((y) => ({ ...y, labels: y.labels.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
                   return (

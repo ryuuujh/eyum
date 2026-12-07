@@ -144,7 +144,7 @@ test('Word 파일을 읽고 제품명이 빈 표의 행을 섞지 않는다', as
   const result = await extract_from_text(text, fixture(''), [], {}, name);
   assert.equal(result.changes.find(({ key }) => key.endsWith(':ctn_net_kg'))?.value, '3.0 kg');
   assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
-  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없어요/);
+  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없습니다/);
 });
 
 test('영문 CSV에서 선택한 행의 HS만 읽고 빈 HS를 다른 맛으로 채우지 않는다', async () => {

@@ -20,7 +20,7 @@ export type RequestRow = { title: string; where: string; fields: string[]; uses:
 
 export type DetailView = {
   requests: RequestRow[];     // 모아야 할 자료 (지금 할 일 중 비어 있는 칸)
-  checks: TodoItem[];         // 값은 있지만 확인이 필요해요
+  checks: TodoItem[];         // 값은 있지만 확인이 필요합니다
   waiting: TodoItem[];        // 기다리는 중
   doNowCount: number;
   total: number;

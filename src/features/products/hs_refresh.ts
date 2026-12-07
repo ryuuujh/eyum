@@ -37,7 +37,7 @@ const pick_env = () => Object.fromEntries(PASS_ENV.filter((k) => process.env[k])
 const python = () => process.env.HS_REFRESH_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 export function run_hs_worker<T>(request: Record<string, unknown>): Promise<T> {
-  if (!hs_refresh_enabled()) return Promise.reject(new Error('갱신 작업자가 꺼져 있어요 (로컬 DB와 HS_REFRESH_DATABASE_URL 필요)'));
+  if (!hs_refresh_enabled()) return Promise.reject(new Error('갱신 작업자가 꺼져 있습니다 (로컬 DB와 HS_REFRESH_DATABASE_URL 필요)'));
   const script = path.join(process.cwd(), 'scripts', 'hs_refresh_cli.py');
   return new Promise((resolve, reject) => {
     const child = execFile(/*turbopackIgnore: true*/ python(), [script], {
@@ -50,7 +50,7 @@ export function run_hs_worker<T>(request: Record<string, unknown>): Promise<T> {
         if (out.ok) resolve(out.result as T);
         else reject(new Error(out.error ?? 'worker_failed'));
       } catch {
-        reject(new Error(error ? `작업자 실행 실패: ${error.message.split('\n')[0]}` : '작업자 응답을 읽지 못했어요'));
+        reject(new Error(error ? `작업자 실행 실패: ${error.message.split('\n')[0]}` : '작업자 응답을 읽지 못했습니다'));
       }
     });
     child.stdin?.end(JSON.stringify(request));
@@ -62,19 +62,19 @@ export const hs_diff_hash = (d: HsDifferences) => createHash('sha256').update(JS
 
 // 작업자 · DB 오류를 화면용 한국어로 (모르는 오류는 원문 그대로)
 const ERROR_TEXT: [RegExp, string][] = [
-  [/Notice missing or already resolved/, '알림이 이미 처리되었어요. 새로고침 후 다시 해 주세요'],
-  [/Active version changed|Active or staged version changed/, '그사이 지금 쓰는 데이터가 바뀌었어요. 다시 올려 비교해 주세요'],
-  [/Comparison changed/, '그사이 비교 결과가 바뀌었어요. 다시 확인해 주세요'],
-  [/Candidate is not staged/, '이미 적용했거나 없는 파일이에요'],
-  [/Candidate dataset incomplete/, '새 데이터가 비어 있어요. 파일을 다시 올려 주세요'],
+  [/Notice missing or already resolved/, '알림이 이미 처리되었습니다. 새로고침 후 다시 해 주세요'],
+  [/Active version changed|Active or staged version changed/, '그사이 지금 쓰는 데이터가 바뀌었습니다. 다시 올려 비교해 주세요'],
+  [/Comparison changed/, '그사이 비교 결과가 바뀌었습니다. 다시 확인해 주세요'],
+  [/Candidate is not staged/, '이미 적용했거나 없는 파일입니다'],
+  [/Candidate dataset incomplete/, '새 데이터가 비어 있습니다. 파일을 다시 올려 주세요'],
   [/Approver and reason required/, '승인한 사람과 사유를 적어 주세요'],
-  [/Uploaded file differs from active version/, '올린 파일이 지금 쓰는 파일과 달라요. 변경 없음으로 처리할 수 없어요'],
-  [/Unexpected HSK (sheets|headers)|HSK sheets missing/, 'HS부호 단위별 품목명 파일 형식이 아니에요'],
-  [/Unexpected standard-name headers/, '표준품명 파일 형식이 아니에요'],
-  [/Invalid HS code|Ambiguous numeric HS code|Nonliteral HS code/, '파일 안에 HS 부호 형식이 맞지 않는 줄이 있어요'],
-  [/ForeignKeyViolation|foreign key/i, '표준품명에 HS 코드표에 없는 부호가 있어요. 두 파일 기준일이 같은지 확인해 주세요'],
-  [/Oversized workbook|exceeds 20 MB/, '파일이 너무 커요'],
-  [/OperationalError|connection failed/, 'DB에 연결하지 못했어요'],
-  [/ModuleNotFoundError/, '작업자 준비가 안 됐어요 (psycopg · openpyxl 설치 필요)'],
+  [/Uploaded file differs from active version/, '올린 파일이 지금 쓰는 파일과 다릅니다. 변경 없음으로 처리할 수 없습니다'],
+  [/Unexpected HSK (sheets|headers)|HSK sheets missing/, 'HS부호 단위별 품목명 파일 형식이 아닙니다'],
+  [/Unexpected standard-name headers/, '표준품명 파일 형식이 아닙니다'],
+  [/Invalid HS code|Ambiguous numeric HS code|Nonliteral HS code/, '파일 안에 HS 부호 형식이 맞지 않는 줄이 있습니다'],
+  [/ForeignKeyViolation|foreign key/i, '표준품명에 HS 코드표에 없는 부호가 있습니다. 두 파일 기준일이 같은지 확인해 주세요'],
+  [/Oversized workbook|exceeds 20 MB/, '파일이 너무 큽니다'],
+  [/OperationalError|connection failed/, 'DB에 연결하지 못했습니다'],
+  [/ModuleNotFoundError/, '작업자 준비가 안 됐습니다 (psycopg · openpyxl 설치 필요)'],
 ];
 export const hs_error_text = (m: string) => ERROR_TEXT.find(([re]) => re.test(m))?.[1] ?? m;

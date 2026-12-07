@@ -56,7 +56,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   // 같은 한글 제품명이 이미 있으면 저장하지 않는다 (새 제품이거나 이름을 바꿀 때만 비교)
   if (f.isNew || name_key(before?.product.name_ko) !== name_key(f.p.name_ko)) {
     const same = (await get_products()).find((p) => p.code !== f.code && name_key(p.name_ko) === name_key(f.p.name_ko));
-    if (same) return { ok: false, errors: [`같은 이름의 제품이 있어요: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
+    if (same) return { ok: false, errors: [`같은 이름의 제품이 있습니다: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
   }
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
@@ -110,9 +110,9 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
-    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없어요. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지돼요.'] };
-    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없어요. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지돼요.'] };
-    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없어요. 제품 목록과 입력값을 확인해 주세요.'] };
+    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
+    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없습니다. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지됩니다.'] };
+    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없습니다. 제품 목록과 입력값을 확인해 주세요.'] };
     throw e;
   }
   revalidatePath('/products');

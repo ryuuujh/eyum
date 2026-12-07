@@ -41,10 +41,10 @@ export async function approve_hs_update(f: FormData) {
   let count: number;
   try {
     const now = await run_hs_worker<HsCompare>({ action: 'compare', expected, candidate });
-    if (hs_diff_hash(now.differences) !== v('diff_hash')) throw new Error('화면을 연 뒤 비교 결과가 바뀌었어요. 다시 확인해 주세요');
+    if (hs_diff_hash(now.differences) !== v('diff_hash')) throw new Error('화면을 연 뒤 비교 결과가 바뀌었습니다. 다시 확인해 주세요');
     count = (await run_hs_worker<{ count: number }>({ action: 'approve', expected, candidate, notice: v('notice') || null, by, reason, differences: now.differences })).count;
   } catch (e) {
-    return go({ candidate, error: `승인하지 못했어요. 지금 데이터를 그대로 써요. (${hs_error_text((e as Error).message)})` });
+    return go({ candidate, error: `승인하지 못했습니다. 지금 데이터를 그대로 씁니다. (${hs_error_text((e as Error).message)})` });
   }
   go({ msg: 'approved', count: String(count) });
 }

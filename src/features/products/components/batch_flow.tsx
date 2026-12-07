@@ -348,7 +348,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         {conflicts.length > 0 && (
           <details className={cx("mb-3 space-y-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800")}>
             <summary className={cx("cursor-pointer font-semibold")}>자료 간 값 비교 · {conflicts.length}개 항목</summary>
-            <p className={cx("text-xs text-slate-600")}>항목을 고르고 사용할 값을 선택해 주세요. 보류하면 현재 값이 유지돼요.</p>
+            <p className={cx("text-xs text-slate-600")}>항목을 고르고 사용할 값을 선택해 주세요. 보류하면 현재 값이 유지됩니다.</p>
             <select aria-label="비교할 항목" className={cx(ui.input)} value={conflicts.some(({ key }) => key === active_conflict) ? active_conflict : conflicts[0].key} onChange={(event) => setActiveConflict(event.target.value)}>
               {conflicts.map((d) => <option key={d.key} value={d.key}>{items.some((item) => item.picked.includes(d.key)) ? '선택됨' : '보류'} · {d.scope} · {d.label}</option>)}
             </select>
@@ -373,7 +373,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             })}
           </details>
         )}
-        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있어요.</p>}
+        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있습니다.</p>}
         {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키 없음: 시연용 코드 읽기. &quot;항목 이름 + 값&quot; 형식만 읽어 실제 AI보다 누락 가능.</p>}
         <div className={active_file === null ? undefined : styles.preview}>
           <div className={cx(styles.file_list, "min-w-0 space-y-3")}>{file_previews.map(({ summary }) => summary)}</div>
@@ -434,7 +434,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 <option value="">제품 선택</option>
                 {product_sections[i].map(({ product }, index) => <option key={index} value={index}>{product}</option>)}
               </select>
-              <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽어요.</span>
+              <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽습니다.</span>
             </label>}
           </li>
         ))}
@@ -465,7 +465,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 {it.warnings.length === 0 && it.removed.length + it.manual.length > 0 && (
                   <label className={popup.confirm_box}>
                     <input type="checkbox" checked={it.confirmed} onChange={(e) => patch(i, { confirmed: e.target.checked })} />
-                    가린 글을 확인했어요. 이 글만 AI로 보냄
+                    가린 글을 확인했습니다. 이 글만 AI로 보냄
                   </label>
                 )}
               </div>

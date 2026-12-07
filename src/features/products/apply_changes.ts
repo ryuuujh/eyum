@@ -115,7 +115,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       if (incompatible || unknown_basis || !values.length || (needs_source && (!source || bases.size !== 1))) {
         const reason = bases.size > 1 ? '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.'
           : unknown_basis ? '자료 원문에서 100g당 · 100mL당 기준 확인 불가.'
-          : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 달라요.`
+          : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 다릅니다.`
           : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택`
           : '적용할 영양 수치가 없어 자료 출처 유지.';
         changes.forEach((c) => blocked.set(c, reason));

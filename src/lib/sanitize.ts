@@ -280,11 +280,11 @@ export function check_classification(v: unknown, isKnownCode?: (code: string) =>
       else if (x != null && x !== '') bad.push(`${k} 칸`);
     }
   } else take(v);
-  if (bad.length) return { ok: false, reason: `기존 분류 코드에는 HS 6자리 · HSK 10자리 코드만 넣을 수 있어요 (받지 않은 값: ${bad.join(', ')}).` };
+  if (bad.length) return { ok: false, reason: `기존 분류 코드에는 HS 6자리 · HSK 10자리 코드만 넣을 수 있습니다 (받지 않은 값: ${bad.join(', ')}).` };
   // HS6와 HSK10을 같이 주면 앞 6자리가 같아야 한다
   const h6 = codes.filter((c) => c.kind === 'HS6').map((c) => c.code);
   const h10 = codes.filter((c) => c.kind === 'HSK10').map((c) => c.code);
-  if (h6.length && h10.length && h10.some((c) => !h6.includes(c.slice(0, 6)))) return { ok: false, reason: 'HS 6자리와 HSK 10자리의 앞 6자리가 서로 달라요.' };
+  if (h6.length && h10.length && h10.some((c) => !h6.includes(c.slice(0, 6)))) return { ok: false, reason: 'HS 6자리와 HSK 10자리의 앞 6자리가 서로 다릅니다.' };
   return { ok: true, text: codes.map((c) => `${c.kind} ${c.code}`).join(', ') };
 }
 
@@ -301,7 +301,7 @@ export type PrepareResult =
  */
 export function prepare_for_ai(input: AIInput, opt: PrepareOptions = {}): PrepareResult {
   const allowed = AI_ALLOWED_FIELDS[input?.item_type];
-  if (!allowed) return { ok: false, reason: `알 수 없는 품목 종류예요: ${String(input?.item_type)}`, leftovers: [], droppedFields: [] };
+  if (!allowed) return { ok: false, reason: `알 수 없는 품목 종류입니다: ${String(input?.item_type)}`, leftovers: [], droppedFields: [] };
   const droppedFields: string[] = [];
   const fields: Record<string, string> = {};
   const removed: Record<string, number> = {};
@@ -333,7 +333,7 @@ export function prepare_for_ai(input: AIInput, opt: PrepareOptions = {}): Prepar
     for (const l of find_leftovers(s.text, { allowPercent: input.item_type === 'accessory' })) leftovers.push({ name: `${k} · ${l.name}`, sample: l.sample });
     fields[k] = s.text;
   }
-  if (leftovers.length) reasons.unshift(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았어요 (${[...new Set(leftovers.map((l) => l.name))].join(', ')}). 해당 내용을 지우고 다시 시도해 주세요.`);
+  if (leftovers.length) reasons.unshift(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았습니다 (${[...new Set(leftovers.map((l) => l.name))].join(', ')}). 해당 내용을 지우고 다시 시도해 주세요.`);
   if (reasons.length) return { ok: false, reason: reasons.join(' '), leftovers, droppedFields };
   return { ok: true, fields, removed, droppedFields };
 }
@@ -342,7 +342,7 @@ export function prepare_for_ai(input: AIInput, opt: PrepareOptions = {}): Prepar
 export class UnsafeForAIError extends Error {
   leftovers: Leftover[];
   constructor(leftovers: Leftover[]) {
-    super(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았어요: ${[...new Set(leftovers.map((l) => `${l.name}(${l.sample})`))].join(', ')}`);
+    super(`지우지 못한 민감정보가 남아 있어 AI로 보내지 않았습니다: ${[...new Set(leftovers.map((l) => `${l.name}(${l.sample})`))].join(', ')}`);
     this.leftovers = leftovers;
   }
 }
