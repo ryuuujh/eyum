@@ -54,7 +54,7 @@ export function HsFinder({ target }: { target?: Target }) {
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
       setSel(r.question?.required ? -1 : 0); setByAttr(attrs);
       setStep(found.length || r.question ? 'results' : attrs ? 'ai' : 'attr');
-    } catch { setMessage('후보를 찾지 못했어요. 공식 HS 코드표가 들어 있는지 확인해 주세요.'); }
+    } catch { setMessage('후보를 찾지 못했습니다. 공식 HS 코드표가 들어 있는지 확인해 주세요.'); }
   });
   // 처음 [HS 찾기]로 들어온 옵션은 바로 찾는다
   useEffect(() => { if (target) search(!!(target.material || target.purpose)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -62,7 +62,7 @@ export function HsFinder({ target }: { target?: Target }) {
   const finish = (pick: Pick) => start(async () => {
     setMessage('');
     if (pick && meta.question?.required) {
-      setMessage('필수 질문에 답한 뒤 HS를 확정해 주세요. 답을 모르면 HS를 보류할 수 있어요.');
+      setMessage('필수 질문에 답한 뒤 HS를 확정해 주세요. 답을 모르면 HS를 보류할 수 있습니다.');
       return;
     }
     if (pick) { try { localStorage.setItem(BY_KEY, pick.by); } catch { /* 무시 */ } }
@@ -72,8 +72,9 @@ export function HsFinder({ target }: { target?: Target }) {
       const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
       const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId } : undefined);
       if (!result.ok) { setMessage(result.message); return; }
-      router.push('/products#accessories'); router.refresh();
-    } catch { setMessage('저장 결과를 확인하지 못했어요. 입력은 유지돼요. 부속물품 목록에서 저장 여부를 확인해 주세요.'); }
+      // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
+      router.push(`/products/accessories/${result.id}?weights=1#weights`);
+    } catch { setMessage('저장 결과를 확인하지 못했습니다. 입력은 유지됩니다. 부속물품 목록에서 저장 여부를 확인해 주세요.'); }
   });
 
   const cur: HsHit | undefined = sel >= 0 ? hits[sel] : undefined;
@@ -100,13 +101,13 @@ export function HsFinder({ target }: { target?: Target }) {
           </label>
           {!target && <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()} onClick={() => search(false)}>{pending && step === 'name' ? '찾는 중…' : 'HS 찾기'}</button>}
         </div>
-        {!target && step === 'name' && <p className={cx(ui.hint)}>이름만 넣으면 공식 코드표에서 HS 후보를 찾아요. 영문 이름 · 설명은 등록한 뒤 상세에서 넣어도 돼요.</p>}
+        {!target && step === 'name' && <p className={cx(ui.hint)}>이름만 넣으면 공식 코드표에서 HS 후보를 찾습니다. 영문 이름 · 설명은 등록한 뒤 상세에서 넣어도 됩니다.</p>}
       </div>
 
       {step === 'attr' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
-          <h2 className={cx("text-base font-bold")}>코드표에서 &ldquo;{name}&rdquo;을(를) 못 찾았어요</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표에는 다른 말로 적혀 있을 수 있어요. 재질 · 용도를 고르면 그걸로 다시 찾아볼게요.</p>
+          <h2 className={cx("text-base font-bold")}>코드표에서 &ldquo;{name}&rdquo;을(를) 못 찾았습니다</h2>
+          <p className={cx("mt-1 text-sm text-slate-600")}>코드표에는 다른 말로 적혀 있을 수 있습니다. 재질 · 용도를 고르면 그걸로 다시 찾아볼게요.</p>
           <Pills label="재질" items={material_items} value={material} onChange={setMaterial} />
           <Pills label="용도" items={PURPOSES} value={purpose} onChange={setPurpose} />
           <div className={cx("mt-4 flex justify-end gap-2")}>
@@ -118,8 +119,8 @@ export function HsFinder({ target }: { target?: Target }) {
 
       {step === 'ai' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
-          <h2 className={cx("text-base font-bold")}>재질 · 용도로도 맞는 후보가 없어요</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품이에요. 아래 내용을 AI에게 보내 후보를 받을 수 있어요. 보내기 전에 고쳐도 돼요.</p>
+          <h2 className={cx("text-base font-bold")}>재질 · 용도로도 맞는 후보가 없습니다</h2>
+          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품입니다. 아래 내용을 AI에게 보내 후보를 받을 수 있습니다. 보내기 전에 고쳐도 됩니다.</p>
           <div className={cx("mt-4 grid gap-x-6 gap-y-3 lg:grid-cols-2")}>
             {([['물품 이름', name, setName], ['재질', material, setMaterial], ['용도', purpose, setPurpose]] as const).map(([l, v, set]) => (
               <label key={l} className={cx("block")}><span className={cx(`block ${ui.label}`)}>{l}</span><input className={cx(ui.input)} value={v} onChange={(e) => set(e.target.value)} /></label>
@@ -129,7 +130,7 @@ export function HsFinder({ target }: { target?: Target }) {
             <label className={cx("block lg:col-span-2")}><span className={cx(`block ${ui.label}`)}>더 알릴 것 <span className={cx("font-normal text-slate-400")}>(선택)</span></span>
               <textarea rows={2} className={cx(ui.input)} value={ai.description} placeholder="예: 제품 로고 인쇄, 판매하지 않고 무료로 나눠 줌" onChange={(e) => setAi({ ...ai, description: e.target.value })} /></label>
           </div>
-          <p className={cx(ui.hint)}>단가 · 공급처 · 주소는 적어도 보내지 않고 막아요.</p>
+          <p className={cx(ui.hint)}>단가 · 공급처 · 주소는 적어도 보내지 않고 막습니다.</p>
           <div className={cx("mt-4 flex justify-end gap-2")}>
             <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
             <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()}
@@ -141,7 +142,7 @@ export function HsFinder({ target }: { target?: Target }) {
       {step === 'results' && (
         <div className={cx("mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]")}>
           <div className={cx(ui.card)}>
-            <h2 className={cx("text-base font-bold")}>HS 후보 {hits.length}개 <span className={cx("ml-1 text-sm font-normal text-slate-500")}>{by_attr ? `재질 · 용도(${[material, purpose].filter(Boolean).join(' · ')})로 찾았어요` : '이름으로 찾았어요'}</span></h2>
+            <h2 className={cx("text-base font-bold")}>HS 후보 {hits.length}개 <span className={cx("ml-1 text-sm font-normal text-slate-500")}>{by_attr ? `재질 · 용도(${[material, purpose].filter(Boolean).join(' · ')})로 찾았습니다` : '이름으로 찾았습니다'}</span></h2>
             {(question || answers.length > 0) && (
               <div className={cx(`mt-2 rounded-md px-3 py-2 text-sm ${question?.required ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200'}`)}>
                 {answers.length > 0 && (
@@ -150,7 +151,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 )}
                 {question && (<>
                   <p><b>{question.required ? '먼저 답해 주세요' : '더 정확하게'}</b> · {question.text}</p>
-                  {question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있어요. 답을 모르면 HS를 보류해 주세요.</p>}
+                  {question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있습니다. 답을 모르면 HS를 보류해 주세요.</p>}
                   {question.options.length > 0 && (
                     <div className={cx("mt-2 flex flex-wrap gap-2")}>
                       {question.options.map((o) => (
@@ -171,7 +172,7 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             {engine && (
               <div className={cx("mt-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200")}>
-                <b className={cx("block text-slate-800")}>엔진이 이렇게 골랐어요</b>
+                <b className={cx("block text-slate-800")}>엔진이 이렇게 골랐습니다</b>
                 <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed")}>{(engine.why ?? []).map((l) => <li key={l} className={cx(l.startsWith('주의') ? 'font-semibold text-amber-700' : '')}>{l}</li>)}</ul>
                 {!!engine.item_cases?.length && (
                   <div className={cx("mt-2")}>
@@ -213,9 +214,9 @@ export function HsFinder({ target }: { target?: Target }) {
                 );
               })}
             </ul>
-            {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없어요. 위 질문에 답하면 다시 찾아볼게요.</p>}
-            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있어요.' : '후보 하나를 골라 주세요.'}</p>}
-            <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없어요 →</button>
+            {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없습니다. 위 질문에 답하면 다시 찾아볼게요.</p>}
+            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있습니다.' : '후보 하나를 골라 주세요.'}</p>}
+            <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없습니다 →</button>
             {broker && cur?.source !== 'hyeyum_library' && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
                 <b>관세사 확인 권장</b> · {broker.reason} 확정하기 전에 관세사에게 이 코드가 맞는지 확인해 주세요.
@@ -254,7 +255,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}
-            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열려요.</p>
+            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열립니다.</p>
           </aside>}
         </div>
       )}

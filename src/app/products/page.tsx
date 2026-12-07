@@ -40,9 +40,9 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <div className={cx("flex flex-wrap items-center gap-3")}>
           <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
-          <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
         </div>
         <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
+          <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
       </div>
@@ -76,7 +76,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
                   {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)}
-                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지워요.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지워요.`, '다른 탭(규제 · 라벨 · 서류)에서 선택 불가.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
+                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지웁니다.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지웁니다.`, '다른 탭(규제 · 라벨 · 서류)에서 선택 불가.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
                 </td>
               </tr>
             ))}

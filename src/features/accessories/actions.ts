@@ -2,7 +2,7 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { AccessoryDbMissing, accessory_action, accessory_flow, get_accessory } from './data';
+import { AccessoryDbMissing, accessory_action, accessory_db, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
@@ -75,7 +75,7 @@ async function require_hs_answers(q: HsQuery) {
   if (!q.name.trim()) throw new Error('부속물품 이름을 입력해 주세요.');
   if (!hs_engine_enabled()) return;
   const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
-  if (!engine) throw new Error('필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.');
+  if (!engine) throw new Error('필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.');
   if (engine.ask?.required) throw new Error('필수 질문에 답한 뒤 HS를 확정해 주세요.');
 }
 
@@ -92,7 +92,7 @@ export async function choose_option_hs(id: string, option_id: string, q: HsQuery
   if (pick) {
     const accessory = await get_accessory(id);
     if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
-      throw new Error('부속물품 옵션을 찾을 수 없어요.');
+      throw new Error('부속물품 옵션을 찾을 수 없습니다.');
     }
     await require_hs_answers({ ...q, name: accessory.name });
   }
@@ -101,18 +101,19 @@ export async function choose_option_hs(id: string, option_id: string, q: HsQuery
 }
 
 export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }) {
+  let created_id = '';
   try {
     if (target) await choose_option_hs(target.id, target.option_id, q, pick);
-    else await register_accessory(q, pick);
-    return { ok: true } as const;
+    else created_id = (await register_accessory(q, pick)).id;
+    return { ok: true, id: target?.id ?? created_id } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
-    const message = error instanceof AccessoryDbMissing ? '부속물품 저장은 로컬 Supabase에 연결한 뒤 사용할 수 있어요.'
-      : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없어요. 다시 찾거나 HS를 보류하고 저장해 주세요.'
-      : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지돼요.'
-      : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.',
-        '필수 질문에 답한 뒤 HS를 확정해 주세요.', '부속물품 옵션을 찾을 수 없어요.'].includes(reason) ? reason
-      : '부속물품을 저장하지 못했어요. 입력은 유지돼요. 연결을 확인한 뒤 다시 저장해 주세요.';
+    const message = error instanceof AccessoryDbMissing ? '부속물품 저장은 로컬 Supabase에 연결한 뒤 사용할 수 있습니다.'
+      : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없습니다. 다시 찾거나 HS를 보류하고 저장해 주세요.'
+      : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지됩니다.'
+      : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.',
+        '필수 질문에 답한 뒤 HS를 확정해 주세요.', '부속물품 옵션을 찾을 수 없습니다.'].includes(reason) ? reason
+      : '부속물품을 저장하지 못했습니다. 입력은 유지됩니다. 연결을 확인한 뒤 다시 저장해 주세요.';
     return { ok: false, message } as const;
   }
 }
@@ -122,6 +123,12 @@ export async function add_option(id: string, v: { optionName: string; defaultNam
   const r = await accessory_flow('add_option', { id, ...v });
   refresh(id);
   redirect(`/products/accessories/${id}/hs?option=${r.optionId}`);
+}
+
+/** 옵션을 추가할 때 이 물품에 쓰이는 재질 목록 (예: 에코백 → 면 · 폴리에스테르 · 부직포). 엔진이 꺼져 있거나 물품 종류를 모르면 null → 화면이 기본 목록을 쓴다 */
+export async function option_material_choices(name: string): Promise<string[] | null> {
+  const r = await run_hs_engine({ name });
+  return r?.material_choices?.length ? r.material_choices : null;
 }
 
 export async function delete_accessory(id: string) { await accessory_flow('delete_item', { id }); refresh(); }
@@ -138,6 +145,20 @@ export async function save_accessory_info(id: string, f: FormData) {
     await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
       material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size });
   }
+  // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
+  const num = (v: number | null) => (v == null ? '' : String(v));
+  const client = accessory_db();
+  for (const o of a.options) {
+    if (!f.has(`units_${o.optionId}`)) continue;
+    const next = { unitsPerCtn: s(f, `units_${o.optionId}`), ctnNetKg: s(f, `net_${o.optionId}`), ctnGrossKg: s(f, `gross_${o.optionId}`) };
+    if (next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg)) continue;
+    if (!client) throw new AccessoryDbMissing('local_accessory_db_required');
+    const { error } = await client.rpc('accessory_weights', { p: { optionId: o.optionId, ...next } });
+    if (error) {
+      refresh(id);
+      redirect(`/products/accessories/${id}?weights_error=${encodeURIComponent(error.message.length < 80 ? error.message : '박스 정보를 저장하지 못했습니다. 값을 확인해 주세요.')}#weights`);
+    }
+  }
   refresh(id);
   redirect(`/products/accessories/${id}?saved=1`);
 }
@@ -146,6 +167,6 @@ export async function save_accessory_info(id: string, f: FormData) {
  *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
 export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
   const r = prepare_for_ai({ item_type: 'accessory', fields });
-  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
-  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
+  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았습니다. 그 부분을 지우고 다시 눌러 주세요.' };
+  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙입니다. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있습니다.' };
 }

@@ -1,10 +1,10 @@
 'use client';
 // [+ 옵션] → 가운데 팝업 (Claude, 11/28 캔버스 F, 12/1 채채 "지금 옵션 / 새 옵션 헷갈림" → 두 칸으로 나눠 보여 줌).
 // 처음 나눌 때는 이미 등록한 것(지금 옵션)에도 이름을 붙여야 목록에서 두 줄이 구분된다.
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
-import { add_option } from '../actions';
+import { add_option, option_material_choices } from '../actions';
 import { MATERIALS, PURPOSES } from '../hs_reasons';
 
 type Current = { material: string; purpose: string; hs: string | null };
@@ -14,7 +14,15 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
   const blank = { defaultName: '', optionName: '', material: '', purpose: '' };
   const [v, setV] = useState(blank);
   const [pending, start] = useTransition();
-  const show = () => { setV({ ...blank, defaultName: current?.material ?? '' }); setOpen(true); };
+  const [choices, setChoices] = useState<string[] | null>(null);   // 이 물품에 쓰이는 재질(엔진이 알려 줄 때)
+  const [custom, setCustom] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    let stop = false;
+    option_material_choices(name).then((r) => { if (!stop) setChoices(r); }).catch(() => undefined);
+    return () => { stop = true; };
+  }, [open, name]);
+  const show = () => { setV({ ...blank, defaultName: current?.material ?? '' }); setCustom(''); setChoices(null); setOpen(true); };
   // 재질을 고르면 새 옵션 이름이 비어 있을 때 그 재질로 채워 준다 (이름은 고칠 수 있음)
   const pick = (k: 'material' | 'purpose', x: string) => {
     const val = v[k] === x ? '' : x;
@@ -27,12 +35,15 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
   );
   const about = current ? [current.material && `재질 ${current.material}`, current.purpose && `용도 ${current.purpose}`, `HS ${current.hs ?? '아직 없음'}`].filter(Boolean).join(' · ') : '';
   const box = "rounded-lg border border-slate-200 p-4";
+  // 이 물품에 쓰이는 재질만 보여 준다. 엔진이 모르는 물품이면 기본 목록. 고른 재질이 목록에 없으면 덧붙인다
+  const base = choices ?? MATERIALS;
+  const materials = v.material && !custom && !base.includes(v.material) ? [...base, v.material] : base;
   return (
     <>
       <button type="button" onClick={show} className={cx("whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-primary hover:text-primary")}>+ 옵션</button>
       {open && (
         <Modal title={`${name}에 옵션 추가`} onClose={() => !pending && setOpen(false)}>
-          <p className={cx("mb-4 text-sm text-slate-600")}>재질 · 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눠요. 옵션마다 HS를 따로 정해요.</p>
+          <p className={cx("mb-4 text-sm text-slate-600")}>재질 · 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눕니다. 옵션마다 HS를 따로 정합니다.</p>
           <div className={cx("space-y-3")}>
             {first && (
               <div className={cx(`${box} bg-slate-50`)}>
@@ -40,14 +51,15 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
                 {about && <div className={cx("mt-0.5 text-xs text-slate-500")}>{about}</div>}
                 <label className={cx("mt-3 block")}><span className={cx(`block ${ui.label}`)}>목록에서 부를 이름</span>
                   <input className={cx(ui.input)} value={v.defaultName} placeholder="예: 종이" onChange={(e) => setV({ ...v, defaultName: e.target.value })} /></label>
-                <p className={cx("mt-1 text-xs text-slate-500")}>옵션이 둘이 되면 목록에 &quot;└ {v.defaultName || '이 이름'}&quot;처럼 따로 보여요. HS는 그대로예요.</p>
+                <p className={cx("mt-1 text-xs text-slate-500")}>옵션이 둘이 되면 목록에 &quot;└ {v.defaultName || '이 이름'}&quot;처럼 따로 표시됩니다. HS는 그대로입니다.</p>
               </div>
             )}
             <div className={cx(box)}>
               <div className={cx("text-sm font-bold text-slate-800")}>{first ? '② ' : ''}새로 추가할 옵션</div>
-              <div className={cx("mt-3")}><div className={cx(ui.label)}>재질 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{MATERIALS.map((x) => pill('material', x))}</div></div>
+              <div className={cx("mt-3")}><div className={cx(ui.label)}>재질 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{materials.map((x) => pill('material', x))}</div>
+                <input className={cx(`${ui.input} mt-2`)} value={custom} placeholder="목록에 없으면 직접 입력" onChange={(e) => { setCustom(e.target.value); const x = e.target.value.trim(); setV((p) => ({ ...p, material: x, optionName: !p.optionName || p.optionName === p.material ? x : p.optionName })); }} /></div>
               <label className={cx("mt-3 block")}><span className={cx(`block ${ui.label}`)}>목록에서 부를 이름</span>
-                <input className={cx(ui.input)} value={v.optionName} placeholder="예: 플라스틱 (재질을 고르면 자동으로 채워져요)" onChange={(e) => setV({ ...v, optionName: e.target.value })} /></label>
+                <input className={cx(ui.input)} value={v.optionName} placeholder="예: 플라스틱 (재질을 고르면 자동으로 채워집니다)" onChange={(e) => setV({ ...v, optionName: e.target.value })} /></label>
               <div className={cx("mt-3")}><div className={cx(ui.label)}>용도 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{PURPOSES.map((x) => pill('purpose', x))}</div></div>
             </div>
           </div>
