@@ -721,3 +721,14 @@
   - 안내 문구 조사 "Final Destination를" → "Final Destination 칸에서"로 고침. 고친 뒤 타입 검사·린트 오류 0
 - 참고: 확인 뒤 브라우저 CI/PL은 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영해 원래 바이어(Le Marché Gourmand SAS, Paris)·FOB·도착지 PARIS로 되돌리고 가로채기 해제
 - 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭에서 "인도조건 장소 확인" 막힘 화면(같은 `cipl_blockers` 사용, 타입 검사만)
+
+## 2026-12-07 / PR #36 3차 리뷰 반영 (칸 이름으로 시작하는 값, 빈 괄호, 예전 장소 경고 풀림 조건)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(Port of Loading "Port of Incheon", Payment Terms "Bank transfer before shipment", Incoterms "FOB (Incoterms 2020)") 업로드 → 반영 → [주소 분리] → 엑셀 내려받기, 저장값에 예전 초안 "DAP LYON"(도착지 빈 칸)을 넣고 새로 고침해 칸 바꾸기. 1·2차처럼 제품·부속물품 응답만 브라우저에서 가로챔(코드·DB 변경 없음)
+- 관찰한 결과
+  - Node 3차 시험 26개 통과: 값이 오른쪽 칸·아래 칸 모두 Port of Incheon → INCHEON, Bank transfer before shipment → 결제조건, 엑셀 데이터 terms "FOB INCHEON". `terms_place_of` "FOB (Incoterms 2020)"·"FOB (Incoterms® 2020)"·"CIF ( )"·"FOB Incoterms" → "", "FOB Busan (Incoterms 2020)"·"FOB (Busan)" → BUSAN, "DAP Lyon, France - Incoterms 2020" → LYON. 진짜 칸 이름(빈 적재항 아래 Port of Discharge, 빈 결제조건 아래 Bank Details:)은 여전히 빈 값. 예전 DAP LYON: 적재항·인도조건 코드를 바꿔도 막힘 유지, 도착지 LYON → 풀림, 예전 값 지우기 → DAP PARIS. 2차 판 저장값 terms_place LYON → legacy_terms DAP LYON. 1·2차 시험 8·12·19개도 그대로 통과(2차 시험의 예전 초안 도우미만 새 필드를 지우게 고침)
+  - 화면 ①: 확인 창 Port of Loading BUSAN → INCHEON, 결제조건 → Bank transfer before shipment, Terms of delivery FOB 동일. 반영 후 "서류 FOB INCHEON", 받은 엑셀 CI Terms of delivery "FOB INCHEON", Port of Loading "INCHEON, R.O.KOREA", Method and term of payment "Bank transfer before shipment", PL 비고 "* Terms of delivery : FOB INCHEON". BUSAN·"30 days" 문구 없음
+  - 화면 ②: 불러오자마자 "인도조건 장소 확인: 예전 값 "DAP LYON" ↔ 지금 "DAP PARIS" … 저장 막힘", 엑셀 꺼짐. 적재항 INCHEON → BUSAN, 양하항 MARSEILLE-FOS, 인도조건 FOB로 바꿔도 막힘 유지(FOB일 때 "↔ 지금 "FOB INCHEON""). DAP로 돌리고 Final Destination LYON → 막힘 사라짐·엑셀 켜짐·"서류 DAP LYON". 다시 불러와 [예전 장소 무시] → 막힘 사라짐·"서류 DAP PARIS"
+  - 타입 검사·린트 오류 0
+- 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 적재항 BUSAN·양하항 LE HAVRE·FOB로 되돌림, 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면(같은 `cipl_blockers` 사용)

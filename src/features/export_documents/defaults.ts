@@ -23,10 +23,15 @@ export function pol_value(v: string) {
   const hit = POL_OPTIONS.find((o) => o.value.split(",")[0] === city || o.code === city);
   return hit ? hit.value : `${city}, R.O.KOREA`;
 }
-/** 인도조건 글의 지정 장소 ("CIF Marseille-Fos, France" → "MARSEILLE-FOS", "DDP Lyon Incoterms 2020" → "LYON"). 없으면 "" */
+/**
+ * 인도조건 글의 지정 장소 ("CIF Marseille-Fos, France" → "MARSEILLE-FOS", "DDP Lyon Incoterms 2020" → "LYON", "FOB (Busan)" → "BUSAN"). 없으면 ""
+ * "FOB (Incoterms 2020)"처럼 Incoterms 표기를 떼고 남은 빈 괄호·기호는 장소가 아니다 (#36 3차 리뷰)
+ */
 export function terms_place_of(text: string, code: string) {
   const after = String(text ?? "").toUpperCase().split(code.toUpperCase())[1] ?? "";
-  return place_name(after.replace(/\bINCOTERMS?\s*(®|\(R\))?\s*\d{4}\b/gi, "").replace(/^[\s,:-]+/, ""));
+  const s = after.replace(/\bINCOTERMS?\s*(®|\(R\))?\s*(\d{4})?/gi, "").replace(/[(\[]\s*[)\]]/g, "")
+    .replace(/^[\s,:;\-–]+|[\s,:;\-–]+$/g, "").replace(/^[(\[]\s*(.*?)\s*[)\]]$/, "$1");
+  return /[A-Z0-9]/.test(s) ? place_name(s) : "";
 }
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -95,7 +100,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     inv_no: `${now.getFullYear()}-${MONTHS[now.getMonth()]}-001`,
     inv_date: today_iso(now),
     pl_no: "", pl_date: "",
-    incoterms: "FOB", terms_place: "",
+    incoterms: "FOB", legacy_terms: "",
     payment: "Payment via T/T within 30 days after receipt of goods.",
     notify: "same as consignee",
     pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",

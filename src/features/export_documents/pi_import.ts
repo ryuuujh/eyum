@@ -96,8 +96,18 @@ export function grid_from_csv(t: string): string[][] {
 
 // ---------- 표 → 항목 ----------
 const SECTION = /^(seller|shipper|exporter|beneficiary|buyer|consignee|importer|bill to|sold to|ship to|notify|payment|terms? of|price terms?|incoterms?|delivery terms?|port of|final destination|destination|description|remarks?|bank)\b/i;
-/** PI 칸 이름(라벨)인지: 구역 제목, 거래 조건 칸 이름, ":"로 끝나는 글 */
-const is_label = (t: string) => !!t && (SECTION.test(t) || /[:：]\s*$/.test(t) || /^(currency|curr\.?|vessel|flight|sailing|invoice|date|pi no\.?|marks?)\b/i.test(t));
+/**
+ * 값 칸에 적힌 글이 PI 칸 이름(라벨)인지: 칸 이름 전체가 알려진 라벨과 같거나 ":"로 끝나는 글.
+ * 앞부분만 보면 "Port of Incheon"(적재항 값)·"Bank transfer before shipment"(결제조건 값)도 라벨로 읽혀 기본값(부산·수령 후 30일)이 남는다 (#36 3차 리뷰)
+ */
+const LABEL_WHOLE = new RegExp("^(" + [
+  "seller", "shipper", "exporter", "beneficiary", "buyer", "consignee", "importer", "customer", "messrs\\.?", "bill to", "sold to", "ship to", "notify( party)?",
+  "payment( terms?| methods?| conditions?)?", "terms? of (payment|delivery|trade|price|sale)", "price terms?", "delivery terms?", "trade terms?", "incoterms?( 20\\d\\d)?",
+  "port of (loading|shipment|departure|export|discharge|destination|unloading|entry)", "(loading|discharge|destination) port", "place of (loading|shipment|delivery|receipt)", "pol", "pod",
+  "(final )?destination", "description( of goods)?", "remarks?", "bank( details| information| info| name| account)?", "currency", "curr\\.?",
+  "vessel( name)?", "flight( no\\.?)?", "vessel ?/ ?flight", "sailing( on or about| date)?", "invoice( no\\.?| number| date)?", "date", "pi no\\.?", "marks?( (&|and) (nos?\\.?|numbers))?", "country of origin", "origin",
+].join("|") + ")\\s*[:：]?$", "i");
+const is_label = (t: string) => !!t && (LABEL_WHOLE.test(t) || /[:：]\s*$/.test(t));
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;

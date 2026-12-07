@@ -6,9 +6,9 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
-import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, INCOTERM_CODES, ORIGIN, POL_OPTIONS, blank_buyer } from "../defaults";
+import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, INCOTERM_CODES, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_place_check, terms_text, type DocData,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, terms_text, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
@@ -276,8 +276,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
             if (typeof typed !== "string" || !typed.trim()) return;
             v = typed.trim().toUpperCase();
           }
-          // 담당자가 장소를 직접 고르면 예전 저장값의 인도조건 장소(terms_place)는 더 보지 않는다
-          update((d) => { d[path] = city ? dest_city(v, country) : v; if (city) d.dest_country = country; d.terms_place = ""; }, `CI/PL 수정: ${label}`);
+          // 예전 인도조건("DAP LYON")의 장소 칸(Final Destination)을 직접 고르면 확인한 것으로 보고 예전 값을 지운다. 다른 칸(적재항 등)은 지우지 않는다 (#36 3차 리뷰)
+          update((d) => { d[path] = city ? dest_city(v, country) : v; if (city) d.dest_country = country; if (d.legacy_terms && terms_field(incoterm_code(d.legacy_terms)) === path) d.legacy_terms = ""; }, `CI/PL 수정: ${label}`);
         }}>
           {list.map((o) => <option key={o} value={o}>{short(o)}</option>)}
           {custom && <option value="__custom">직접 입력…</option>}
@@ -469,14 +469,14 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
           <div className={s.field}>
             <label htmlFor="cipl_incoterms" title="서류 표기">Terms of delivery {doc.incoterms && <span className={s.muted}>· 서류 {terms_text(doc, country)}</span>}</label>
             <select id="cipl_incoterms" className={`${s.select} ${!doc.incoterms || terms_check ? s.missing : ""}`} value={doc.incoterms}
-              onChange={(e) => update((d) => { d.incoterms = e.target.value; d.terms_place = ""; }, "CI/PL 수정: Terms of delivery")}>
+              onChange={(e) => update((d) => { d.incoterms = e.target.value; }, "CI/PL 수정: Terms of delivery")}>
               <option value="">- 선택 -</option>
               {INCOTERM_CODES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
             {terms_check && (
               <div className={s.sub_name_fail} role="alert">
                 예전 값 {terms_check.old} ↔ 지금 {terms_check.now}. {terms_check.field} 칸에서 고르거나{" "}
-                <button type="button" className={s.cal_link} onClick={() => update((d) => { d.terms_place = ""; }, `인도조건 예전 장소 무시 (${terms_check.old})`)}>예전 장소 무시</button>
+                <button type="button" className={s.cal_link} onClick={() => update((d) => { d.legacy_terms = ""; }, `인도조건 예전 장소 무시 (${terms_check.old})`)}>예전 장소 무시</button>
               </div>
             )}
           </div>

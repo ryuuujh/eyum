@@ -66,7 +66,7 @@ export type CiplDoc = {
   pl_no: string;
   pl_date: string;
   incoterms: string;
-  terms_place: string;   // 12/07 전 저장값의 인도조건 지정 장소 ("DAP LYON" → "LYON"). 지금 서류 장소와 다르면 확인 전까지 저장 막힘 (#36 2차 리뷰)
+  legacy_terms: string;  // 12/07 전 저장값의 인도조건 코드+지정 장소 ("DAP LYON"). 그 코드의 장소 칸(DAP → Final Destination) 값과 다르면, 그 칸을 고르거나 [예전 장소 무시]를 누를 때까지 저장 막힘 (#36 2·3차 리뷰)
   payment: string;
   notify: string;
   pol: string;

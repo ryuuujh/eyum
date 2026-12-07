@@ -877,3 +877,18 @@
   - `cipl_screen.tsx`: Terms of delivery 칸 아래 안내·[예전 장소 무시] 버튼, 인도조건·장소 칸을 고르면 terms_place 비움
   - 명세: Terms of delivery 행, PI 바이어 읽기 규칙, 시험 표 2줄
 - 남은 점: 실제 바이어 PI에서 왼쪽 열에 라벨이 아닌 글(예: 주소 일부)이 있으면 그 줄에서 멈춤 — 지금까지 받은 더미 PI 3개는 영향 없음
+
+## 2026-12-07 / PR #36 3차 리뷰 반영 (칸 이름으로 시작하는 값, 빈 괄호, 예전 장소 경고 풀림 조건)
+
+- 요청(리뷰어 전달): ① PI의 "Port of Incheon"과 "Bank transfer before shipment"를 칸 이름으로 읽어 엑셀에 부산·수령 후 30일 지급이 나옴. "FOB (Incoterms 2020)"의 빈 괄호도 장소에서 빼기 ② 예전 DAP LYON 초안에서 적재항만 바꿔도 목적지 경고가 풀리고 DAP PARIS로 출력됨. 해당 목적지를 확인하거나 [예전 장소 무시]를 눌렀을 때만 풀리게
+- 원인
+  - ① 2차에서 넣은 칸 이름 판별(`is_label`)이 구역 제목 정규식(`SECTION`)의 앞부분 일치를 써서 "Port of …"·"Bank …"로 시작하는 값도 칸 이름으로 봄. `terms_place_of`가 "Incoterms 2020"만 떼고 "()"를 남김
+  - ② 장소 칸(적재항·양하항·도착지)을 하나라도 고르거나 인도조건 코드를 바꾸면 예전 장소(`terms_place`)를 지움
+- 바뀐 점
+  - `pi_import.ts`: `LABEL_WHOLE` — 글 전체가 알려진 칸 이름(뒤 ":" 허용)이거나 ":"로 끝날 때만 칸 이름
+  - `defaults.ts` `terms_place_of`: "Incoterms(®) 2020" 표기·빈 괄호·앞뒤 기호 제거, "(Busan)"은 괄호를 벗겨 BUSAN, 글자가 없으면 ""
+  - `types.ts`·`defaults.ts`·`storage.ts`: `terms_place`(장소만) → `legacy_terms`(코드+장소 "DAP LYON"). 2차 판 저장값 `terms_place`는 코드와 합쳐 이어받고 지움
+  - `calc.ts`: `terms_field`(코드 → 장소 칸)·`terms_place_for`(코드의 장소)로 `terms_text` 정리. `terms_place_check`는 예전 코드의 장소 칸 값과 예전 장소를 비교 → 다른 칸·인도조건 코드를 바꿔도 안 풀림
+  - `cipl_screen.tsx`: 인도조건 선택 시 예전 값을 지우지 않음. 장소 칸 선택 시 예전 코드의 장소 칸일 때만 지움(경고가 없을 때 그 칸을 바꿔도 지움 — 직접 고른 것으로 봄)
+  - 명세: Terms of delivery 행, 시험 표 2줄
+- 남은 점: 지금 보이는 기본 도착지(PARIS)를 그대로 쓰려면 같은 값을 다시 고를 수 없어 [예전 장소 무시]를 눌러야 함(안내 문구에 있음)

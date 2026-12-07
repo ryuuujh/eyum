@@ -21,10 +21,15 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
-  // 예전 값의 지정 장소("DAP LYON"의 LYON)는 terms_place에 남겨, 지금 서류 장소(Final Destination 등)와 다르면 저장 전에 확인하게 한다 (#36 2차 리뷰)
-  const legacy_terms = String(doc.incoterms ?? "");
-  doc.incoterms = incoterm_code(legacy_terms);
-  doc.terms_place = typeof raw?.terms_place === "string" ? raw.terms_place : doc.incoterms ? terms_place_of(legacy_terms, doc.incoterms) : "";
+  // 예전 값에 지정 장소가 있으면("DAP LYON") 코드와 함께 legacy_terms에 남겨, 그 코드의 장소 칸 값과 다르면 저장 전에 확인하게 한다 (#36 2·3차 리뷰)
+  const old_terms = String(doc.incoterms ?? "");
+  doc.incoterms = incoterm_code(old_terms);
+  const old_place = doc.incoterms ? terms_place_of(old_terms, doc.incoterms) : "";
+  const tp = (raw as { terms_place?: unknown } | null | undefined)?.terms_place;   // 2차 리뷰 판(머지 전)의 장소만 저장한 값
+  doc.legacy_terms = typeof raw?.legacy_terms === "string" ? raw.legacy_terms
+    : typeof tp === "string" ? (tp && doc.incoterms ? `${doc.incoterms} ${tp}` : "")
+    : old_place ? `${doc.incoterms} ${old_place}` : "";
+  delete (doc as Partial<Record<string, unknown>>).terms_place;
   doc.origin = ORIGIN;
   // 예전 저장값은 나눈 기록이 없다 → 이미 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다 (불러오자마자 막히지 않게)
   doc.addr_split_from = typeof raw?.addr_split_from === "string" ? raw.addr_split_from : doc.buyer.line1.trim() ? doc.addr_raw.trim() : "";   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)

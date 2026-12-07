@@ -1,7 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
-import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code } from "./defaults";
+import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -313,23 +313,35 @@ export function chosen_dest(doc: CiplDoc, country: CountryCode) {
 export function terms_text(doc: CiplDoc, country: CountryCode) {
   const code = incoterm_code(doc.incoterms);
   if (!code) return doc.incoterms.trim();
-  // 끝의 국가명만 뗀다. 쉼표가 있는 장소도 자르지 않는다 (#36 리뷰)
-  const city = (v: string) => dest_city(v, country).trim().toUpperCase();
-  const pol_city = doc.pol.replace(/,\s*(R\.?\s?O\.?\s?KOREA|REPUBLIC OF KOREA|SOUTH KOREA|KOREA)$/i, "").trim().toUpperCase();
-  const place = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? pol_city
-    : ["CFR", "CIF"].includes(code) ? city(chosen_dest(doc, country).pod || pod_default(country))
-    : city(chosen_dest(doc, country).dest || dest_default(doc, country));
+  const place = terms_place_for(doc, country, code);
   return place ? `${code} ${place}` : code;
 }
 
-/** 예전 저장값의 지정 장소가 지금 서류 장소와 다르면 { old, now, field } (#36 2차 리뷰: 예전 "DAP LYON"이 말없이 "DAP PARIS"로 바뀌지 않게) */
+/** 인코텀즈 코드의 지정 장소 칸: E·F조건 → 적재항, CFR·CIF → 양하항, 나머지 → 최종 도착지 */
+export const terms_field = (code: string): "pol" | "pod" | "dest" =>
+  ["EXW", "FCA", "FAS", "FOB"].includes(code) ? "pol" : ["CFR", "CIF"].includes(code) ? "pod" : "dest";
+const TERMS_FIELD_LABEL = { pol: "Port of Loading", pod: "Port of Discharge", dest: "Final Destination" } as const;
+
+/** 코드의 지정 장소 칸에서 서류에 찍힐 장소. 끝의 국가명만 떼고 쉼표가 있어도 자르지 않는다 (#36 리뷰) */
+export function terms_place_for(doc: CiplDoc, country: CountryCode, code: string) {
+  const city = (v: string) => dest_city(v, country).trim().toUpperCase();
+  const f = terms_field(code);
+  return f === "pol" ? doc.pol.replace(/,\s*(R\.?\s?O\.?\s?KOREA|REPUBLIC OF KOREA|SOUTH KOREA|KOREA)$/i, "").trim().toUpperCase()
+    : f === "pod" ? city(chosen_dest(doc, country).pod || pod_default(country))
+    : city(chosen_dest(doc, country).dest || dest_default(doc, country));
+}
+
+/**
+ * 예전 저장값의 인도조건("DAP LYON")과 그 코드의 장소 칸(Final Destination) 값이 다르면 { old, now, field, path }.
+ * 다른 칸(적재항 등)이나 인도조건 코드를 바꿔도 풀리지 않고, 그 장소 칸을 고르거나 [예전 장소 무시]를 눌러야 풀린다 (#36 2·3차 리뷰)
+ */
 export function terms_place_check(doc: CiplDoc, country?: CountryCode) {
-  const code = incoterm_code(doc.incoterms);
-  if (!country || !code || !doc.terms_place) return null;
-  const old = `${code} ${doc.terms_place}`, now = terms_text(doc, country);
-  if (old === now) return null;
-  const field = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? "Port of Loading" : ["CFR", "CIF"].includes(code) ? "Port of Discharge" : "Final Destination";
-  return { old, now, field };
+  const old_code = incoterm_code(doc.legacy_terms);
+  const old_place = old_code ? terms_place_of(doc.legacy_terms, old_code) : "";
+  if (!country || !old_place) return null;
+  if (terms_place_for(doc, country, old_code) === old_place) return null;
+  const path = terms_field(old_code);
+  return { old: `${old_code} ${old_place}`, now: terms_text(doc, country), field: TERMS_FIELD_LABEL[path], path };
 }
 
 export function consignee_address(b: Buyer, country: CountryCode) {
