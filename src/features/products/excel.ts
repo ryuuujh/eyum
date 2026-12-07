@@ -6,7 +6,7 @@ import 'server-only';
 import ExcelJS from 'exceljs';
 import type { Nutrition } from '@/features/products/types';
 import type { ProductDetail } from './data';
-import { calc_nutrition } from './nutrition';
+import { basis_mismatch, calc_nutrition } from './nutrition';
 import { format_hs_code } from './hs_format';
 import { is_rice_cake } from './fields';
 
@@ -14,8 +14,11 @@ const FONT = '맑은 고딕';
 const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED';
 const DASH = '—';
 
-type Cell = string | number | null | undefined;
-const v = (x: Cell) => (x == null || x === '' || x === '미확인' ? DASH : x);
+type Formula = { formula: string; result: number | string };
+type Cell = string | number | Formula | null | undefined;
+const is_formula = (x: unknown): x is Formula => typeof x === 'object' && x !== null && 'formula' in x;
+const is_num = (x: unknown) => typeof x === 'number' || is_formula(x);
+const v = (x: Cell) => (is_formula(x) ? x : x == null || x === '' || x === '미확인' ? DASH : x);
 const today = () => new Date().toISOString().slice(0, 10);
 const r2 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 100) / 100);
 
@@ -39,14 +42,14 @@ function table(ws: ExcelJS.Worksheet, headers: string[], rows: Cell[][], widths:
   const header_row = h.number;
   let prev: Cell = undefined;
   for (const r of rows) {
-    const vals = r.map((x, i) => (opt.num?.includes(i) && typeof x === 'number' ? x : v(x)));
+    const vals = r.map((x, i) => (opt.num?.includes(i) && (typeof x === 'number' || is_formula(x)) ? x : v(x)));
     if (opt.group != null) { const g = vals[opt.group]; if (g === prev) vals[opt.group] = ''; else prev = g; }
     const row = ws.addRow(vals);
     row.eachCell({ includeEmpty: true }, (c, i) => {
       c.font = { name: FONT, size: 10, bold: opt.group === i - 1 && c.value !== '' };
-      c.alignment = { vertical: 'top', wrapText: true, horizontal: opt.num?.includes(i - 1) && typeof c.value === 'number' ? 'right' : undefined };
+      c.alignment = { vertical: 'top', wrapText: true, horizontal: opt.num?.includes(i - 1) && is_num(c.value) ? 'right' : undefined };
       c.border = { bottom: { style: 'thin', color: { argb: LINE } } };
-      if (opt.num?.includes(i - 1) && typeof c.value === 'number') c.numFmt = '#,##0.00';
+      if (opt.num?.includes(i - 1) && is_num(c.value)) c.numFmt = '#,##0.00';
     });
   }
   widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
@@ -70,7 +73,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const wb = new ExcelJS.Workbook();
   const sub = `${today()} 기준${external ? ' · 외부 공유용' : ''}`;
   const comps = d.components;
-  // 외부 공유용은 공개하지 않는 값의 줄을 아예 넣지 않는다 ("뺐어요" 같은 문구도 남기지 않음)
+  // 외부 공유용은 공개하지 않는 값의 줄을 아예 넣지 않는다 ("뺐습니다" 같은 문구도 남기지 않음)
   const mfr_rows = (c: (typeof comps)[number]['component']): Cell[][] => (external && c.manufacturer_public !== true ? [] : [[c.name, '제조원', c.manufacturer_name]]);
   const amt = (pc: (typeof comps)[number]) => `${pc.amount} ${pc.unit} × ${pc.quantity}`;
 
@@ -120,17 +123,38 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   title(ws, '영양성분', sub);
   const n = calc_nutrition(comps, p.servings_per_pack);
   const keys: (keyof Nutrition)[] = ['kcal', 'sodium_mg', 'carb_g', 'sugar_g', 'fat_g', 'sat_fat_g', 'trans_fat_g', 'cholesterol_mg', 'protein_g'];
-  const num = keys.map((_, i) => i + 2);
+  const num = [...keys.map((_, i) => i + 2), 11, 12];
+  // 12/7 채채: 합산·나눗셈을 숫자 대신 수식으로 (구성품 줄 값을 고치면 아래 합계가 따라 바뀜)
+  const first = 5, last = 4 + comps.length;
+  const total_row = last + 1;
+  const col = (i: number) => String.fromCharCode(67 + i); // C..K
+  const amount = (pc: (typeof comps)[number]) => pc.amount * pc.quantity;
+  const weight = (pc: (typeof comps)[number]) => (pc.unit === 'g' ? amount(pc) : pc.component.unit_weight_g != null ? pc.component.unit_weight_g * pc.quantity : null);
+  const weights = comps.map(weight);
+  const total_weight = weights.every((w) => w != null) ? (weights as number[]).reduce((a, b) => a + b, 0) : null;
+  const wt = `$M$${total_row}`;
+  const f = (formula: string, result: number | null | undefined): Formula => ({ formula, result: result ?? DASH });
+  const rng = (c: string) => `${c}${first}:${c}${last}`;
   const rows: Cell[][] = [
-    ...comps.map((pc) => [pc.component.name, pc.unit === 'mL' ? '100mL당' : '100g당', ...keys.map((k) => r2(pc.nutrition?.[k]))]),
-    ['제품 전체', '합산', ...keys.map((k) => r2(n.total[k]))],
-    ...(p.servings_per_pack ? [[p.serving_desc ?? '1회 제공량', `합산 ÷ ${p.servings_per_pack}`, ...keys.map((k) => r2(n.perServing[k]))]] : []),
-    ...(n.per100g ? [['100g당', '합산 ÷ 총중량', ...keys.map((k) => r2(n.per100g![k]))]] : []),
+    ...comps.map((pc) => [
+      pc.component.name, pc.unit === 'mL' ? '100mL당' : '100g당',
+      ...keys.map((k) => (basis_mismatch(pc) ? null : r2(pc.nutrition?.[k]))),
+      amount(pc), weight(pc),
+    ]),
+    ['제품 전체', '합산 (투입량 ÷ 100 × 값)',
+      ...keys.map((k, i) => f(`IF(COUNT(${rng(col(i))})<ROWS(${rng(col(i))}),"${DASH}",ROUND(SUMPRODUCT(${rng(col(i))},$L$${first}:$L$${last})/100,2))`, r2(n.total[k]))),
+      null,
+      comps.length ? f(`IF(COUNT(${rng('M')})<ROWS(${rng('M')}),"${DASH}",SUM(${rng('M')}))`, total_weight) : null,
+    ],
+    ...(p.servings_per_pack ? [[p.serving_desc ?? '1회 제공량', `합산 ÷ ${p.servings_per_pack}`,
+      ...keys.map((k, i) => f(`IF(ISNUMBER(${col(i)}${total_row}),ROUND(${col(i)}${total_row}/${p.servings_per_pack},2),"${DASH}")`, r2(n.perServing[k])))]] : []),
+    ...(n.per100g ? [['100g당', '합산 ÷ 총중량 × 100',
+      ...keys.map((k, i) => f(`IF(AND(ISNUMBER(${col(i)}${total_row}),ISNUMBER(${wt})),ROUND(${col(i)}${total_row}/${wt}*100,2),"${DASH}")`, r2(n.per100g![k])))]] : []),
   ];
-  table(ws, ['구분', '기준', '열량 kcal', '나트륨 mg', '탄수화물 g', '당류 g', '지방 g', '포화지방 g', '트랜스지방 g', '콜레스테롤 mg', '단백질 g'], rows, [14, 13, 10, 10, 11, 9, 9, 10, 11, 12, 10], { num });
+  table(ws, ['구분', '기준', '열량 kcal', '나트륨 mg', '탄수화물 g', '당류 g', '지방 g', '포화지방 g', '트랜스지방 g', '콜레스테롤 mg', '단백질 g', '투입량 g·mL', '실중량 g'], rows, [14, 20, 10, 10, 11, 9, 9, 10, 11, 12, 10, 11, 10], { num });
   ws.eachRow((row, i) => { if (i > 4 + comps.length) row.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true }; if (i === 5 + comps.length) c.border = { top: { style: 'thin', color: { argb: NAVY } }, bottom: { style: 'thin', color: { argb: LINE } } }; }); });
   ws.addRow([]);
-  ws.addRow([`참고: 구성품 시험성적서 값을 합산한 값. 법정 표시용 확정값 아님.${n.heldReasons.length ? ` 100g당 보류: ${n.heldReasons.join(' / ')}` : ''}`]).font = { name: FONT, size: 9, color: { argb: GREY } };
+  ws.addRow([`참고: 구성품 시험성적서 값을 수식으로 합산한 값(구성품 줄의 값·투입량·실중량을 고치면 아래 줄이 따라 바뀜). 법정 표시용 확정값 아님.${n.heldReasons.length ? ` 100g당 보류: ${n.heldReasons.join(' / ')}` : ''}`]).font = { name: FONT, size: 9, color: { argb: GREY } };
 
 
   }
