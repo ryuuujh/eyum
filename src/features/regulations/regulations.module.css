@@ -244,16 +244,38 @@
 .evidence_head h4 { margin: 0; font-size: .92rem; font-weight: 700; }
 .evidence_head button { min-height: 32px; padding: 4px 12px; border: 1px solid #cdd9e1; border-radius: 6px; background: white; color: #26394b;
   font-size: .8rem; font-weight: 620; cursor: pointer; }
+/* 규칙 카드: 규칙명 → 현재 판정·이유 → 적용 시 준비·확인 항목. 카드마다 세 줄을 부모 격자의 행(subgrid)에 맞춰
+   두 규칙을 나란히 놓을 때 제목·판정·항목의 시작 높이가 같다. 좁으면 한 열로 쌓인다. */
 .evidence_rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; margin-top: 10px; }
-.evidence_rule { min-width: 0; padding: 12px 14px; background: white; border: 1px solid var(--reg_line); border-radius: 8px; }
-.evidence_panel > .evidence_rule { margin-top: 10px; }
-.evidence_rule h5 { display: grid; gap: 2px; margin: 0 0 4px; font-size: .86rem; font-weight: 700; }
-.evidence_rule h6 { margin: 10px 0 4px; color: var(--reg_muted); font-size: .74rem; font-weight: 650; }
-.evidence_picked { color: var(--reg_green); font-size: .72rem; font-weight: 650; }
-.evidence_status strong { color: var(--reg_green); }
-.evidence_docs, .evidence_sources { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.evidence_docs small, .evidence_source small { display: block; color: var(--reg_muted); font-size: .75rem; }
-.evidence_source a { font-size: .8rem; }
+.evidence_rule { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 6px; min-width: 0; padding: 12px 14px;
+  background: white; border: 1px solid var(--reg_line); border-radius: 8px; }
+.evidence_rule h5 { margin: 0; font-size: .86rem; font-weight: 700; line-height: 1.45; }
+.evidence_picked { display: inline-block; margin-inline-start: 6px; padding: 0 6px; border-radius: 4px; background: #eaf2ed; color: var(--reg_green);
+  font-size: .68rem; font-weight: 650; line-height: 1.6; vertical-align: 1px; white-space: nowrap; }
+.evidence_panel .evidence_status { margin: 0; }
+.verdict { display: inline-block; margin-inline-end: 4px; padding: 0 7px; border-radius: 4px; background: #fff1d7; color: #8a5312;
+  font-size: .74rem; font-weight: 700; line-height: 1.7; white-space: nowrap; }
+.verdict[data-status="필수"] { background: #e7f4ec; color: #22654e; }
+.verdict[data-status="해당 없음"] { background: #eef1f2; color: var(--reg_muted); }
+.evidence_items { min-width: 0; padding-top: 8px; border-top: 1px solid var(--reg_line); }
+.evidence_rule h6 { margin: 0 0 4px; color: var(--reg_muted); font-size: .74rem; font-weight: 650; }
+.evidence_when + .evidence_when { margin-top: 8px; }
+.evidence_panel .evidence_condition { margin: 0 0 4px; color: var(--reg_muted); font-size: .75rem; }
+/* 해당 없음으로 정해진 규칙의 항목은 흐리게 보인다(필요하지 않음). */
+.evidence_rule[data-verdict="해당 없음"] .evidence_docs { opacity: .62; }
+.evidence_docs, .evidence_sources { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.evidence_docs li { display: grid; }
+.evidence_docs strong { font-size: .82rem; font-weight: 620; }
+.evidence_docs small { color: var(--reg_muted); font-size: .74rem; }
+/* 공식 출처: 패널 맨 아래 한 구역 */
+.evidence_source_block { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--reg_line); }
+.evidence_source_block > h5 { margin: 0 0 6px; font-size: .84rem; font-weight: 700; }
+.evidence_source { min-width: 0; }
+.evidence_source a { font-size: .8rem; font-weight: 620; }
+.evidence_panel .evidence_source p { margin: 2px 0 0; color: var(--reg_muted); font-size: .75rem; }
+.evidence_source p b { color: var(--reg_ink); font-weight: 620; }
+.source_tags { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-inline-end: 5px; vertical-align: 1px; }
+.source_tags span { padding: 0 5px; border: 1px solid var(--reg_line); border-radius: 4px; background: white; color: var(--reg_ink); font-size: .68rem; font-weight: 650; line-height: 1.5; }
 .evidence_panel .note { margin-bottom: 0; }
 .workspace a { text-underline-offset: .2em; }
 .aside a, .evidence a { font-size: .79rem; }

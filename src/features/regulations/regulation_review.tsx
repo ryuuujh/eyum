@@ -231,48 +231,114 @@ type Question = ReturnType<typeof review_questions>[number];
 
 // 질문 카드의 안내. 오른쪽 열(aside)에는 확인 목적·답변 참고 자료·공식 출처 링크를 늘 보이고(내부 스크롤 없음),
 // 규칙별 판정·관련 서류·전체 출처와 확인일은 카드 아래의 별도 패널(EvidencePanel)에 둔다. 패널을 열어도 카드 높이와 이전·다음 위치는 그대로다.
-type GuideSource = { name: string; url: string };
+// id: 출처를 고유하게 식별하는 값(규칙 데이터의 출처 ID 등). 같은 주소의 서로 다른 절(SFA 분류 FAQ·분류표)이 있어 주소로는 구별할 수 없다.
+type GuideSource = { id: string; name: string; url: string };
 type QuestionGuide = { title: ReactNode; reason: string; evidence: string; sources: GuideSource[]; panel_title: ReactNode; details: ReactNode };
-const sg_source_link = (id: string): GuideSource => ({ name: sg_sources[id].title, url: sg_sources[id].url });
-const eu_source_links: GuideSource[] = [eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => ({ name: source.name, url: source.url }));
+const sg_source_link = (id: string): GuideSource => ({ id, name: sg_sources[id].title, url: sg_sources[id].url });
+const eu_source_links: GuideSource[] = [
+  { id: "eu_composite_source", ...eu_composite_source }, { id: "eu_composite_table", ...eu_composite_table }, { id: "eu_composite_qna", ...eu_composite_qna },
+].map(({ id, name, url }) => ({ id, name, url }));
 
-function SourceLine({ id }: { id: string }) {
-  const source = sg_sources[id];
-  return <li className={styles.evidence_source}>
-    <a href={source.url} target="_blank" rel="noreferrer" data-why-source={id}>{source.title} ↗</a>
-    <small>{source.section} · 확인일 <time dateTime={source.checked_on}>{source.checked_on}</time></small>
-  </li>;
+// 하단 상세 패널의 규칙 카드와 출처 구역. 규칙 카드는 규칙명 → 현재 판정·이유 → 적용 시 준비·확인 항목 순서이고(데스크톱은 두 규칙이 같은 줄에 맞춰 나란히),
+// 공식 출처는 패널 맨 아래 한 구역에 모아 적용 대상(규칙·질문 공통)을 붙인다. 같은 주소는 링크를 한 번만 두고, 참조한 절이 다르면 절마다 남긴다.
+type Verdict = { status: string; title: string };
+type SourceUse = { key: string; name: string; section?: string; checked_on: string; tags: string[] };
+type SourceGroup = { url: string; name: string; uses: SourceUse[] };
+
+// 출처 구역의 적용 대상 표시(화면 문구). 규칙 데이터에 없는 규칙은 규칙명을 그대로 쓴다.
+const rule_tags: Record<string, string> = { sg_meat_fat_small_amount: "육류·유지", sg_processed_egg: "가공란", eu_composite: "COMP" };
+const common_tag = "질문 공통";
+// 자료명에서 반복되는 기관명 접두사를 빼 짧게 보인다(링크·절·확인일은 그대로).
+const short_source_name = (name: string) => name.replace(/^싱가포르 식품청\(SFA\) · /, "").replace(/^EU 집행위원회 · /, "");
+
+function group_sources(uses: (SourceUse & { url: string })[]): SourceGroup[] {
+  const groups = new Map<string, SourceGroup>();
+  for (const { url, ...use } of uses) {
+    const group = groups.get(url) ?? { url, name: "", uses: [] };
+    const same = group.uses.find((item) => item.key === use.key);
+    if (same) same.tags = [...new Set([...same.tags, ...use.tags])];
+    else group.uses.push({ ...use, tags: [...use.tags] });
+    groups.set(url, group);
+  }
+  for (const group of groups.values()) {
+    const names = [...new Set(group.uses.map((use) => use.name))];
+    // 한 주소의 절이 여럿이면 자료명의 공통 앞부분(예: ‘일반 식품 분류’)을 링크 이름으로 쓴다.
+    let common = names[0];
+    for (const name of names.slice(1)) { let i = 0; while (i < common.length && common[i] === name[i]) i++; common = common.slice(0, i); }
+    common = common.replace(/[\s·(]+$/, "");
+    group.name = names.length > 1 && common.length >= 4 ? common : names.join(" / ");
+  }
+  return [...groups.values()];
 }
 
-// 싱가포르 규칙 질문: 확인하려는 사실과, 이 사실을 쓰는 규칙마다 지금 판정·답에 따라 달라지는 서류·그 서류의 공식 출처(절·확인일).
+function SourceSection({ groups, tag, children }: { groups: SourceGroup[]; tag: ReactNode; children?: ReactNode }) {
+  return <section className={styles.evidence_source_block} aria-label="공식 출처" data-evidence-sources>
+    <h5>공식 출처 {tag}</h5>
+    <ul className={styles.evidence_sources}>{groups.map((group) => <li key={group.url} className={styles.evidence_source} data-source-url={group.url}>
+      <a href={group.url} target="_blank" rel="noreferrer" data-why-source>{group.name} ↗</a>
+      {group.uses.map((use) => <p key={use.key} data-source-use={use.key}>
+        <span className={styles.source_tags}>{use.tags.map((item) => <span key={item} data-source-tag>{item}</span>)}</span>
+        {group.uses.length > 1 && use.name !== group.name && <b>{use.name} · </b>}
+        {use.section && <>{use.section} · </>}확인일 <time dateTime={use.checked_on}>{use.checked_on}</time>
+      </p>)}
+    </li>)}</ul>
+    {children}
+  </section>;
+}
+
+function RuleCard({ id, title, picked, verdict, children }: { id: string; title: string; picked: boolean; verdict: Verdict; children: ReactNode }) {
+  return <section className={styles.evidence_rule} data-why-rule={id} data-verdict={verdict.status}>
+    <h5>{title}{picked && <small className={styles.evidence_picked}>이 질문에 쓰인 규칙</small>}</h5>
+    <p className={styles.evidence_status} aria-live="polite"><span className={styles.verdict} data-status={verdict.status}>{verdict.status}</span> {verdict.title}</p>
+    <div className={styles.evidence_items}>{children}</div>
+  </section>;
+}
+
+// 싱가포르 규칙 질문: 확인하려는 사실과, 이 사실을 쓰는 규칙마다 지금 판정·이유, 답에 따라 달라지는 준비·확인 항목(필요 조건·담당·시점).
 // 모두 규칙 데이터(sg_rules.ts)에서 가져온다. AI가 쓴 문장은 여기에 쓰지 않는다.
-function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, { status: string; title: string }>, picked_rule?: string): QuestionGuide {
+function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, Verdict>, picked_rule?: string): QuestionGuide {
   const fact = sg_facts[question_fact(product, question.id)!.fact];
   const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
-  const shown = new Set<string>();
-  const rule_blocks = rules.map((rule) => {
+  const use_of = (id: string, tags: string[]) => {
+    const source = sg_sources[id];
+    return { key: id, url: source.url, name: short_source_name(source.title), section: source.section, checked_on: source.checked_on, tags };
+  };
+  const uses = rules.flatMap((rule) => {
     const docs = rule.documents.filter((doc) => fact.affects.includes(doc.id));
-    const from_docs = [...new Set(docs.flatMap((doc) => doc.source_ids))];
-    const source_ids = from_docs.length ? from_docs : fact.source_ids.filter((id) => rule.sources.includes(id));
-    source_ids.forEach((id) => shown.add(id));
-    return <section key={rule.id} className={styles.evidence_rule} data-why-rule={rule.id}>
-      <h5>{rule.id === picked_rule && <small className={styles.evidence_picked}>이 질문에 쓰인 규칙</small>}{rule.title}</h5>
-      <p className={styles.evidence_status} aria-live="polite">지금 판정 <strong>{statuses[rule.id]?.status ?? "—"}</strong>{statuses[rule.id] ? ` · ${statuses[rule.id].title}` : ""}</p>
-      <h6>관련 서류</h6>
-      {docs.length ? <ul className={styles.evidence_docs}>{docs.map((doc) => <li key={doc.id} data-why-doc={doc.id}>
-        <strong>{doc.name}</strong> <small>{doc.owner} · {doc.timing}</small>
-      </li>)}</ul> : <p className={styles.note}>이 답으로 달라지는 서류는 없어요. 이어지는 질문의 답으로 정해져요.</p>}
-      {source_ids.length > 0 && <><h6>공식 출처</h6><ul className={styles.evidence_sources}>{source_ids.map((id) => <SourceLine key={id} id={id} />)}</ul></>}
-    </section>;
+    // 규칙이 쓰는 출처 = 이 답으로 달라지는 서류의 출처 + 이 질문(사실)의 분류 근거 중 규칙이 참조하는 것(rule.sources).
+    // 예: 가공란 규칙은 서류 출처 외에 분류표(Eggs / Processed Eggs)를 분류 근거로 쓴다. 표시는 출처 ID(절) 단위로 붙는다.
+    const from_docs = docs.flatMap((doc) => doc.source_ids);
+    const basis = fact.source_ids.filter((id) => rule.sources.includes(id));
+    return [...new Set([...from_docs, ...basis])].map((id) => use_of(id, [rule_tags[rule.id] ?? rule.title]));
   });
-  const rest = fact.source_ids.filter((id) => !shown.has(id));
+  // 질문(사실) 자체의 근거. 규칙 출처와 같은 자료면 같은 줄에 ‘질문 공통’을 더한다.
+  const all = [...uses, ...fact.source_ids.map((id) => use_of(id, [common_tag]))];
+  const cards = rules.map((rule) => {
+    const docs = rule.documents.filter((doc) => fact.affects.includes(doc.id));
+    // 필요 조건(required_when)이 ‘같음’이면 앞 항목과 같은 조건이다. 조건별로 묶어 조건을 먼저 보인다.
+    const by_when: { when: string; docs: typeof docs }[] = [];
+    for (const doc of docs) {
+      if (doc.required_when === "같음" && by_when.length) by_when[by_when.length - 1].docs.push(doc);
+      else by_when.push({ when: doc.required_when, docs: [doc] });
+    }
+    return <RuleCard key={rule.id} id={rule.id} title={rule.title} picked={rule.id === picked_rule} verdict={statuses[rule.id] ?? { status: "—", title: "" }}>
+      <h6>적용 시 준비·확인 항목</h6>
+      {by_when.length ? by_when.map((part) => <div key={part.docs[0].id} className={styles.evidence_when}>
+        <p className={styles.evidence_condition}>필요 조건 · {part.when}</p>
+        <ul className={styles.evidence_docs}>{part.docs.map((doc) => <li key={doc.id} data-why-doc={doc.id}>
+          <strong>{doc.name}</strong>
+          <small>{doc.owner} · {doc.timing}{doc.kind === "prep" ? " · 준비 업무" : ""}</small>
+        </li>)}</ul>
+      </div>) : <p className={styles.note}>이 답으로 달라지는 항목은 없어요. 이어지는 질문의 답으로 정해져요.</p>}
+    </RuleCard>;
+  });
   return {
     title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
     panel_title: <>근거 · {fact.label} <OfficialTag /></>,
     details: <>
       <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
-      <div className={styles.evidence_rules}>{rule_blocks}</div>
-      {rest.length > 0 && <div className={styles.evidence_rule}><h6>이 질문의 공식 출처</h6><ul className={styles.evidence_sources}>{rest.map((id) => <SourceLine key={id} id={id} />)}</ul></div>}
+      <div className={styles.evidence_rules}>{cards}</div>
+      <SourceSection groups={group_sources(all)} tag={<OfficialTag />} />
     </>,
   };
 }
@@ -280,25 +346,37 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
 function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): QuestionGuide {
   const kind = fr_question_kind(id);
   const key = kind === "eu_entry" ? "entry" : kind as keyof typeof fr_why;
+  const groups = group_sources([eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => ({
+    key: source.url, url: source.url, name: short_source_name(source.name), checked_on: source.checked_on, tags: [rule_tags.eu_composite],
+  })));
   return {
     title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key], sources: eu_source_links,
     panel_title: <>근거 · EU 복합식품 규칙 <OfficialTag label="EU 공식 규칙" /></>,
     details: <>
-      <p>{fr_why[key]}</p>
-      <section className={styles.evidence_rule} data-why-rule="eu_composite">
-        <h5>EU 복합식품 공식 증명서(COMP)</h5>
-        <p className={styles.evidence_status} aria-live="polite">현재 판정 <strong>{comp.status}</strong> · {comp.title}</p>
-        <h6>공식 출처</h6>
-        <ul className={styles.evidence_sources}>{eu_source_links.map((source) => <li key={source.url} className={styles.evidence_source}>
-          <a href={source.url} target="_blank" rel="noreferrer" data-why-source={source.url}>{source.name} ↗</a>
-        </li>)}</ul>
-        <p className={styles.note}><small>확인일 <time dateTime={eu_composite_source.checked_on}>{eu_composite_source.checked_on}</time> · 원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
-      </section>
+      <div className={styles.evidence_rules}>
+        <RuleCard id="eu_composite" title="EU 복합식품 공식 증명서(COMP)" picked={false} verdict={comp}>
+          <h6>판정 근거</h6>
+          <p>{fr_why[key]}</p>
+        </RuleCard>
+      </div>
+      <SourceSection groups={groups} tag={<OfficialTag label="EU 공식 규칙" />}>
+        <p className={styles.note} data-unverified><small>원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
+      </SourceSection>
     </>,
   };
 }
 
-function question_guide({ question, answer, picked_rule, steam, country, product, code, animal, sfa, egg, comp }: {
+// 질문 안내에 쓰는 지금 판정들(국가·제품·답). 화면과 회귀 시험(tests/regulations_evidence_sources_test.mts)이 같은 값을 쓴다.
+export function question_finding(country: Country, product: ReviewProduct, answers: Answers, texts: Texts) {
+  const steam = steam_answer(product, answers);
+  return {
+    country, product, steam, code: classification(product, steam, country.code), animal: animal_finding(product, answers, country.code === "sg"),
+    sfa: country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null, egg: country.code === "sg" ? sg_processed_egg_finding(product, answers) : null,
+    comp: country.code === "fr" ? fr_comp_finding(product, answers, texts) : null,
+  };
+}
+
+export function question_guide({ question, answer, picked_rule, steam, country, product, code, animal, sfa, egg, comp }: {
   question: Question; answer?: Answer; picked_rule?: string; steam?: Answer; country: Country; product: ReviewProduct;
   code: ReturnType<typeof classification>; animal: ReturnType<typeof animal_finding>;
   sfa: ReturnType<typeof sfa_meat_fat_finding> | null; egg: ReturnType<typeof sg_processed_egg_finding> | null;
@@ -307,7 +385,7 @@ function question_guide({ question, answer, picked_rule, steam, country, product
   if (product.steam_parts.some((part) => steam_question_id(product, part) === question.id)) return {
     title: <>{country.name} · 가공 상태별 후보 <DemoTag /></>,
     reason: "떡의 증숙 여부로 가공 상태별 시연 후보를 좁혀요.", evidence: "해당 떡의 공장 증숙 기록·제조사 회신",
-    sources: [classification_sources[country.code]],
+    sources: [{ id: `classification_${country.code}`, name: classification_sources[country.code].name, url: classification_sources[country.code].url }],
     panel_title: <>근거 · {country.name} 가공 상태별 후보 <DemoTag /></>,
     details: <><Candidates reply={steam} /><p>{code.title}</p></>,
   };
@@ -332,7 +410,7 @@ function question_guide({ question, answer, picked_rule, steam, country, product
   };
 }
 
-function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: boolean; toggle: () => void }) {
+export function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: boolean; toggle: () => void }) {
   return <aside className={styles.aside} aria-label="질문 이유와 답변 근거">
     <h4>{guide.title}</h4>
     <div className={styles.answer_evidence}>
@@ -345,8 +423,8 @@ function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: bo
     </div>
     <div className={styles.answer_evidence}>
       <strong>공식 출처</strong>
-      <ul className={styles.aside_sources}>{guide.sources.map((source) => <li key={source.url}>
-        <a href={source.url} target="_blank" rel="noreferrer" data-aside-source>{source.name} ↗</a>
+      <ul className={styles.aside_sources}>{guide.sources.map((source) => <li key={source.id}>
+        <a href={source.url} target="_blank" rel="noreferrer" data-aside-source={source.id}>{source.name} ↗</a>
       </li>)}</ul>
     </div>
     <button type="button" id={ids.evidence_toggle} className={styles.evidence_toggle} aria-expanded={open} aria-controls={ids.evidence_panel}
@@ -355,7 +433,7 @@ function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: bo
 }
 
 // 근거 패널: 질문 카드 바로 아래, 카드 전체 너비. 접혀 있으면 hidden으로 두어 aria-controls 대상은 늘 문서에 있다.
-function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; open: boolean; close: () => void }) {
+export function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; open: boolean; close: () => void }) {
   return <section id={ids.evidence_panel} className={styles.evidence_panel} aria-labelledby={ids.evidence_title} hidden={!open} data-evidence-panel>
     <div className={styles.evidence_head}>
       <h4 id={ids.evidence_title} tabIndex={-1}>{guide.panel_title}</h4>
@@ -615,12 +693,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const title_of = (item: Question): TitleView => question_title(item, input, chosen, chosen_id, product);
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
-  const steam = steam_answer(product, answers);
-  const code = classification(product, steam, country.code);
-  const animal = animal_finding(product, answers, country.code === "sg");
-  const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
-  const egg = country.code === "sg" ? sg_processed_egg_finding(product, answers) : null;
-  const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
+  // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
+  const finding = question_finding(country, product, answers, texts);
+  const { steam, code } = finding;
   const official = classification_sources[country.code];
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   // HS 미등록과 ‘코드가 있지만 확인 필요’를 구분한다. 어느 쪽이든 ‘다음’으로 제품 특성 질문을 시작할 수 있다.
@@ -639,8 +714,6 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // HS가 확인되지 않은 동안의 국가별 안내: 싱가포르는 후보 조회 조건, 프랑스는 CN 직접 입력(HS가 선행 조건이 아님).
   const hs_hint = hs_state === "missing" ? hs_country_notice[country.code]
     : "HS 확인과 별개로 ‘다음’을 눌러 제품 특성 질문에 바로 답할 수 있어요. 체크리스트는 위의 ③ 탭에서 언제든 볼 수 있어요.";
-  // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
-  const finding = { country, product, code, animal, sfa, egg, comp, steam };
 
   // 카드 위 질문 번호: 싱가포르는 실제로 연 순서(방문 기록), 프랑스는 목록 순번.
   const position = question_position(card_flow, questions, sg);
