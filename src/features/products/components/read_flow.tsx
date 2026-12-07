@@ -169,7 +169,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
             <option value="">제품 선택</option>
             {sections.map(({ product }, index) => <option key={index} value={index}>{product}</option>)}
           </select>
-          <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽어요.</span>
+          <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽습니다.</span>
         </label>}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 자료 다시 고르기</button>
@@ -230,7 +230,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
 type Applied = { tab: FormTab | 'bulk'; files: { name: string; n: number; file?: File }[] };
 type Mode = { kind: 'tabs' } | { kind: 'paste'; tab: FormTab } | { kind: 'file'; tab: FormTab | 'bulk'; files: File[] } | { kind: 'bulk_pick' };
 
-const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라져요. 필요한 값은 적용한 뒤 입력해 주세요.`;
+const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라집니다. 필요한 값은 적용한 뒤 입력해 주세요.`;
 
 /** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 탭(기본 정보 · 구성품 · …)마다 자료 올리기 → 가림 확인 → 읽은 값 적용. 여러 자료는 한꺼번에도 가능 */
 export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
@@ -239,6 +239,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const [tab, setTab] = useState<FormTab>('basic');
   const [mode, setMode] = useState<Mode>({ kind: 'tabs' });
   const [applied, setApplied] = useState<Applied[]>([]);
+  const [initial_form] = useState(() => target.form);   // 팝업을 연 때의 입력값: 이번 자료로 채운 칸과 원래 있던 칸을 나누는 기준
   const [dup_names, setDupNames] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -272,6 +273,9 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
 
   const done = applied.length > 0;
   const fill = tab_fill_status(target.form, tab);
+  const before = new Set(tab_fill_status(initial_form, tab)?.filled ?? []);
+  const new_filled = fill?.filled.filter((l) => !before.has(l)) ?? [];
+  const old_filled = fill?.filled.filter((l) => before.has(l)) ?? [];
   const here = applied.filter((a) => a.tab === tab || a.tab === 'bulk');
   // 다른 탭에서 이미 올린 파일: 이 탭에서 다시 올리지 않고 바로 읽을 수 있게 한다
   const read_here = new Set(applied.filter((a) => a.tab === tab || a.tab === 'bulk').flatMap((a) => a.files.map((f) => f.name)));
@@ -316,8 +320,12 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
           {fill && (
             <div className={styles.status} aria-label="이 탭 채움 현황">
               <div className={styles.status_row}>
-                <span className={styles.status_head}>채운 칸 <b>{fill.filled.length}</b></span>
-                <span className={styles.chips}>{fill.filled.length ? fill.filled.map((l) => <span key={l} className={`${styles.chip} ${styles.chip_ok}`}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
+                <span className={styles.status_head}>이번 자료로 채움 <b>{new_filled.length}</b></span>
+                <span className={styles.chips}>{new_filled.length ? new_filled.map((l) => <span key={l} className={`${styles.chip} ${styles.chip_ok}`}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
+              </div>
+              <div className={styles.status_row}>
+                <span className={styles.status_head}>이미 입력됨 <b>{old_filled.length}</b></span>
+                <span className={styles.chips}>{old_filled.length ? old_filled.map((l) => <span key={l} className={styles.chip} style={{ background: '#eef0f4', color: '#5d6574' }}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
               </div>
               <div className={styles.status_row}>
                 <span className={styles.status_head}>남은 칸 <b>{fill.empty.length}</b></span>
@@ -357,7 +365,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
       </div>
     </Modal>
     {leave && (
-      <Modal title={leave === 'back' ? '자료를 다시 고를까요?' : '등록 화면으로 갈까요?'} onClose={() => setLeave(null)}>
+      <Modal title={leave === 'back' ? '자료를 다시 고르시겠습니까?' : '등록 화면으로 이동하시겠습니까?'} onClose={() => setLeave(null)}>
         <p className={cx("text-sm leading-relaxed text-slate-700")}>{CONFIRM_TEXT(files_in_work)}</p>
         <div className={cx("mt-5 flex justify-end gap-2")}>
           <button type="button" className={cx(ui.btnSecondary)} onClick={() => setLeave(null)}>돌아가기</button>
