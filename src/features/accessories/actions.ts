@@ -58,12 +58,19 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
     item_word: engine?.item_word ?? null, note: `${g.count}건`, cases: db.find((h) => key(h) === g.hsk10)?.cases ?? [],
   }));
   by_case.forEach((h) => taken.add(key(h)));
+  // 적은 이름 · 재질과 가장 닮은 관세청 사례의 코드도 하나 더한다 (규칙에 없는 물품 대비, 위 후보에 없을 때만)
+  const sim = engine?.similar_case;
+  const by_similar: HsHit[] = sim && !taken.has(sim.hsk10) ? [{
+    hs6: sim.hsk10.slice(0, 6), hsk10: sim.hsk10, label: sim.label, source: 'similar_case', score: 0, term: q.name, clip: sim.examples,
+    cases: db.find((h) => key(h) === sim.hsk10)?.cases ?? [],
+  }] : [];
+  by_similar.forEach((h) => taken.add(key(h)));
   // 엔진 후보가 있으면 낱말 검색 결과는 엔진과 같은 호(앞 4자리)만 남긴다 ("면"으로 찾다 면양 · 당면이 섞이는 것 방지)
   const heads = new Set(ranked.map((h) => h.hs6.slice(0, 4)));
   const rest = db.filter((h) => !taken.has(key(h)) && (!heads.size || heads.has(h.hs6.slice(0, 4))));
   const low = lib_low.filter((h) => !taken.has(key(h)));
   low.forEach((h) => taken.add(key(h)));
-  const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
+  const out = [...registered, ...ranked, ...by_case, ...by_similar, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
   // 질문 · 관세사 안내는 후보와 따로 돌려준다 (후보가 0개인 낯선 물품도 질문이 보이게, PR #12 리뷰 4번)
   return { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null };
 }

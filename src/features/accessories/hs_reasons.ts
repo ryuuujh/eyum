@@ -49,6 +49,10 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
     lines.push(`관세청이 '${h.item_word ?? h.term}'을(를) 이 코드로 결정한 사례가 ${h.note ?? '여러 건'} 있습니다. 엔진 규칙과 다르니 사례 이름을 비교해 보세요.`);
     if (h.clip?.[0]) lines.push(`예: "${h.clip[0].name}"${h.clip[0].date ? ` (${h.clip[0].date.slice(0, 4)})` : ''}`);
   }
+  else if (h.source === 'similar_case') {
+    lines.push('적은 이름 · 재질과 가장 닮은 관세청 결정 사례의 코드입니다. 엔진 규칙으로 고른 후보가 아니니 사례 이름을 비교해 보세요.');
+    if (h.clip?.[0]) lines.push(`닮은 사례: "${h.clip[0].name}"${h.clip[0].date ? ` (${h.clip[0].date.slice(0, 4)})` : ''}`);
+  }
   else if (h.source === 'standard_name') lines.push(norm(h.label) === norm(h.term) ? `관세청 표준품명에 "${h.label}"이(가) 그대로 있습니다.` : `관세청 표준품명 "${h.label}"에 "${h.term}"이(가) 들어 있습니다.`);
   else lines.push(`관세율표 품명: "${h.label}"`);
   if (h.source !== 'engine' && has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있습니다.`);
@@ -59,6 +63,7 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
     : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있습니다'
     : h.source === 'engine' ? `엔진 추천 ${h.rank ?? 1}위`
     : h.source === 'clip_case' ? `관세청 결정 사례 ${h.note ?? ''}`.trim()
+    : h.source === 'similar_case' ? '비슷한 관세청 사례'
     : by_attr && (has(q.material) || has(q.purpose)) ? '재질 · 용도가 맞습니다'
     : norm(h.label) === norm(q.name) || norm(h.label) === norm(h.term) ? (h.source === 'standard_name' ? '표준품명과 같습니다' : '품명과 같습니다')
     : '이름이 품명에 있습니다';

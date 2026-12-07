@@ -16,6 +16,8 @@ export type EngineResult = { candidates: EngineHit[]; primary: string | null; he
   why?: string[]; item_cases?: ItemCases[]; item_word?: string | null; ask?: EngineAsk | null; answers?: string[];
   /** 자료가 갈리거나 관세청 사례가 없는 품목: 확정 전에 관세사 확인을 권함 (확정을 막지는 않음) */
   broker?: { reason: string } | null;
+  /** 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만 하나) */
+  similar_case?: { hsk10: string; label: string; examples: ClipCase[]; score: number } | null;
   /** 결정 질문 답까지 반영한 재질 */
   material_used?: string | null;
   /** 결정 질문 답까지 반영한 용도 */
