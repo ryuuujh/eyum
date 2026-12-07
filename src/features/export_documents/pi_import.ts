@@ -199,10 +199,11 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   const at = (r: number, c: number) => String((g[r] ?? [])[c] ?? "").trim();
   const R = g.length, W = Math.max(0, ...g.map((l) => l.length));
   // 라벨 오른쪽(없으면 아래) 칸의 값. 그 칸이 다른 라벨이면 값이 빈 것으로 본다 (#36 2차 리뷰: 빈 적재항 아래 "Port of Discharge"를 항구명으로 읽던 문제)
+  // 오른쪽 칸이 다른 라벨이면 제목이 한 행에 나란히 있는 표("Payment Terms | Port of Loading" 아래에 값)로 보고 바로 아래 칸을 읽는다 (#36 4차 리뷰)
   const value_of = (r: number, c: number) => {
     const t = at(r, c), i = t.search(/[:：]/);
     if (i >= 0 && t.slice(i + 1).trim()) return t.slice(i + 1).trim();
-    for (let k = c + 1; k < W; k++) if (at(r, k)) return is_label(at(r, k)) ? "" : at(r, k);
+    for (let k = c + 1; k < W; k++) if (at(r, k)) { if (!is_label(at(r, k))) return at(r, k); break; }
     return is_label(at(r + 1, c)) ? "" : at(r + 1, c);
   };
   const find = (re: RegExp): [number, number] | null => {

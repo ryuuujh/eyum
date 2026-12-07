@@ -732,3 +732,13 @@
   - 타입 검사·린트 오류 0
 - 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 적재항 BUSAN·양하항 LE HAVRE·FOB로 되돌림, 가로채기 해제
 - 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면(같은 `cipl_blockers` 사용)
+
+## 2026-12-07 / PR #36 4차 리뷰 반영 (제목 한 행 표의 아래 값, 항구명 안의 PORT)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(1행 Payment Terms · Port of Loading · Port of Discharge · Incoterms, 2행 Bank transfer before shipment · Incheon · Port-la-Nouvelle, France · CIF) 업로드 → 반영 → 엑셀 내려받기. 1~3차처럼 제품·부속물품 응답만 브라우저에서 가로챔(코드·DB 변경 없음)
+- 관찰한 결과
+  - Node 4차 시험 26개 통과: 리뷰어 표 → 결제조건 Bank transfer before shipment·적재항 INCHEON·엑셀 데이터 FOB INCHEON("30 days" 없음), 제목 4개 한 행 표 → CIF·T/T in advance·BUSAN·PORT-LA-NOUVELLE, 아래 칸도 칸 이름이면 빈 값, "라벨 | 값" 표 그대로. `place_name` Port-la-Nouvelle(·France·"Port of" 앞붙음)·Port-Vendres Port·Port Louis → PORT 보존, Port of Le Havre·Le Havre Port·Seaport of Marseille-Fos·Marseille-Fos Seaport → 꾸밈말만 뗌. `pol_value` Port of Incheon·Incheon Port, Korea·Port of Busan, Republic of Korea 정상. PI "CIF Port-la-Nouvelle" → 서류 CIF PORT-LA-NOUVELLE. 1~3차 시험 8·12·19·26개 그대로 통과, 더미 PI 3개 적재항 BUSAN·도착지 PARIS·양하항 LE HAVRE 그대로
+  - 화면: 확인 창 결제조건 → Bank transfer before shipment, Port of Loading BUSAN → INCHEON, Port of Discharge LE HAVRE → PORT-LA-NOUVELLE, Terms FOB → CIF. 반영 후 "서류 CIF PORT-LA-NOUVELLE", 받은 엑셀 CI Terms of delivery "CIF PORT-LA-NOUVELLE", Port of Loading "INCHEON, R.O.KOREA", Port of Discharge "PORT-LA-NOUVELLE, FRANCE", Method and term of payment "Bank transfer before shipment", PL 비고 "CIF PORT-LA-NOUVELLE"
+  - 타입 검사·린트 오류 0
+- 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 FOB·BUSAN·LE HAVRE로 되돌림, 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면

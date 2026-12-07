@@ -892,3 +892,14 @@
   - `cipl_screen.tsx`: 인도조건 선택 시 예전 값을 지우지 않음. 장소 칸 선택 시 예전 코드의 장소 칸일 때만 지움(경고가 없을 때 그 칸을 바꿔도 지움 — 직접 고른 것으로 봄)
   - 명세: Terms of delivery 행, 시험 표 2줄
 - 남은 점: 지금 보이는 기본 도착지(PARIS)를 그대로 쓰려면 같은 값을 다시 고를 수 없어 [예전 장소 무시]를 눌러야 함(안내 문구에 있음)
+
+## 2026-12-07 / PR #36 4차 리뷰 반영 (제목 한 행 표의 아래 값, 항구명 안의 PORT)
+
+- 요청(리뷰어 전달): 엑셀 1행 Payment Terms | Port of Loading, 2행 Bank transfer before shipment | Incheon이면 인천만 읽고 결제는 "수령 후 30일". 오른쪽 칸이 다른 제목이면 바로 아래 값도 읽기. PORT-LA-NOUVELLE처럼 항구명 안의 PORT 보존
+- 원인
+  - `value_of`가 오른쪽 칸이 칸 이름이면 바로 빈 값으로 끝냄(2차 리뷰 때 넣은 처리)
+  - `place_name`이 "port"를 단어 경계로 어디서든 지움 → "Port-la-Nouvelle"의 PORT도 지워짐
+- 바뀐 점
+  - `pi_import.ts` `value_of`: 오른쪽 첫 글자 칸이 칸 이름이면 아래 칸을 읽음(아래도 칸 이름이면 빈 값 — 2차 처리 유지)
+  - `defaults.ts` `place_name`: 앞의 "(The) (Sea)port of"와 끝의 "(Sea)port"만 뗌. 이름 안의 PORT(Port-la-Nouvelle, Port Louis)는 남김
+  - 명세: Terms of delivery 행, 시험 표 1줄

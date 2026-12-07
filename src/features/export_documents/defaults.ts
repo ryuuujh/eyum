@@ -11,10 +11,15 @@ export const incoterm_code = (v: string) => String(v ?? "").toUpperCase().match(
 
 // 장소 칸: 끝의 국가명만 떼고 나머지는 쉼표가 있어도 그대로 둔다 ("Fos-sur-Mer, Marseille, France" → "FOS-SUR-MER, MARSEILLE", #36 리뷰)
 const COUNTRY_TAIL = /,\s*(france|french republic|republic of singapore|singapore|republic of korea|r\.?\s?o\.?\s?korea|south korea|korea)\.?$/i;
+/**
+ * 앞의 "Port of"·뒤의 "Port"처럼 항구를 꾸미는 말만 뗀다 ("Port of Incheon" → INCHEON, "Incheon Port, Korea" → INCHEON).
+ * 이름 안의 PORT는 남긴다 ("Port-la-Nouvelle" → PORT-LA-NOUVELLE, "Port Louis" → PORT LOUIS, #36 4차 리뷰)
+ */
 export function place_name(v: string) {
-  let s = String(v || "").split("\n")[0].replace(/\b(sea)?port( of)?\b/gi, " ").replace(/\s+/g, " ").trim();
+  let s = String(v || "").split("\n")[0].replace(/\s+/g, " ").trim().replace(/^(the\s+)?(sea)?port\s+of\s+/i, "");
   while (COUNTRY_TAIL.test(s)) s = s.replace(COUNTRY_TAIL, "").trim();
-  return s.replace(/[\s,]+$/, "").toUpperCase();
+  s = s.replace(/[\s,]+$/, "").replace(/(?<=\S)\s+(sea)?port$/i, "");
+  return s.trim().toUpperCase();
 }
 /** 적재항 → 선택 목록 값 ("Incheon, Korea" → "INCHEON, R.O.KOREA", "ICN" → 인천공항). 목록에 없으면 "도시, R.O.KOREA" */
 export function pol_value(v: string) {
