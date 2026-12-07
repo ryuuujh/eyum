@@ -571,6 +571,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <PText k="cooking_en" label="조리방법" area />
               <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
               <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+              <PText k="caution_en" label="주의 문구" area full />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 flex items-center gap-2 text-sm font-medium text-slate-700")}>포장 재질
                   <Tag entity="product" id={f.id} k="packaging" value={tracked.find((field) => field.def.key === 'packaging')?.value ?? ''} />
@@ -588,8 +589,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                 <button className={cx("text-sm text-primary")} onClick={() => setF((y) => ({ ...y, packaging: [...y.packaging, { part: '', material: '', separable: '' }] }))}>+ 부위 추가</button>
               </div>
             </div>
-            <Optional names={['주의 문구', '강조 표시', '외박스 라벨 면적', `기존 라벨 문구 ${f.labels.length}개`]}>
-              <PText k="caution_en" label="주의 문구" area />
+            <Optional names={['강조 표시', '외박스 라벨 면적', `기존 라벨 문구 ${f.labels.length}개`]}>
               <PText k="claims" label="강조 표시 · 인증 마크" />
               <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>

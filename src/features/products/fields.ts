@@ -42,8 +42,8 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
   { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
-  // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 모든 제품에 있는 문구가 아니라 선택 칸 (할 일에는 넣지 않음)
-  { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', optional: true, hint: '예: 영문 라벨에 들어가는 주의 문구 (영문으로 입력)' },
+  // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 라벨 탭이 확인된 값만 쓰므로 선택 칸에서 뺌 (없는 제품은 "해당 없음"으로 답)
+  { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', hint: '예: 영문 라벨에 들어가는 주의 문구 (영문으로 입력)' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
   { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },

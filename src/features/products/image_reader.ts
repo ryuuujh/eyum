@@ -1,0 +1,62 @@
+// 사진 · 스캔본 받아 적기 (Claude, 12/7 채채 결정: AI가 이미지를 직접 읽기)
+// 순서: ① 이미지(또는 스캔 PDF)를 그대로 AI에 보내 글자만 받아 적는다 (칸 값은 아직 안 뽑음)
+//       → ② 받아 적은 글은 다른 자료와 똑같이 코드로 가리고(mask_for_ai) → ③ 사람이 원본과 대조 · 확인 → ④ 확인한 글만 칸 추출 AI로
+// 주의: 이미지 속 주소 · 단가 · 배합비는 코드로 가릴 수 없다. 화면에서 담당자가 '가렸습니다'를 누른 뒤에만 이 함수를 부른다.
+// 원본 이미지는 저장하지 않는다 (받아 적은 글만 화면으로 돌려줌).
+import 'server-only';
+import OpenAI from 'openai';
+import { MaterialReadError } from './extract';
+
+export const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+
+const extension = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+/** AI가 받아 적을 수 있는 사진 형식인지 (png · jpg · webp) */
+export const is_image_name = (name: string) => extension(name) in IMAGE_MIME;
+
+/** 받아 적기 결과에서 읽을 수 없던 곳 표시 */
+export const UNCLEAR_MARK = '[판독 불가]';
+
+const PROMPT = `이 이미지는 식품 수출 담당자가 받은 자료(포장 표시 시안, 전개도, 영양성분표, 원료 사양서, 라벨 등)다.
+보이는 글자를 원래 언어 그대로 받아 적어라. 번역하거나 요약하지 마라.
+- 인쇄된 한 줄을 한 줄로 적는다. 표는 행마다 한 줄, 칸 사이를 " | "로 나눈다. 표의 첫 행(열 제목)도 그대로 적는다.
+- 돌아가 있거나 세로로 쓰인 글(전개도 옆면 등)도 읽는 방향으로 돌려서 적는다. 면이 여러 개면 면마다 빈 줄로 나눈다.
+- 숫자 · 단위 · 기호(%, g, mL, kcal, mg, ×, ·) · 괄호 · 날짜는 글자 그대로 옮긴다. 단위를 바꾸거나 계산하지 않는다.
+- 흐리거나 잘려서 확실하지 않은 글자는 짐작하지 말고 "${UNCLEAR_MARK}"로 적는다.
+- 바코드 · 로고 · 그림 · 인증 마크는 "[바코드]" "[마크: 이름]"처럼 짧게만 적는다.
+- 받아 적은 글만 출력한다. 설명이나 머리말을 붙이지 않는다.`;
+
+/** 이미지 · 스캔 PDF → 받아 적은 글. AI 키가 없으면 읽을 수 없다는 안내를 던진다 */
+export async function transcribe_material(name: string, buf: ArrayBuffer): Promise<string> {
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
+    throw new MaterialReadError('AI 키가 설정되지 않아 사진 · 스캔본은 읽을 수 없습니다. 필요한 내용을 글로 붙여 넣어 주세요.');
+  }
+  const pdf = extension(name) === 'pdf';
+  const mime = pdf ? 'application/pdf' : IMAGE_MIME[extension(name)];
+  if (!mime) throw new MaterialReadError('사진은 png · jpg · webp 형식만 읽을 수 있습니다.');
+  const data_url = `data:${mime};base64,${Buffer.from(buf).toString('base64')}`;
+  const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  let text: string;
+  try {
+    const res = await ai.responses.create({
+      model: process.env.OPENAI_MODEL!,
+      max_output_tokens: 8000,
+      input: [{
+        role: 'user',
+        content: [
+          pdf ? { type: 'input_file', filename: 'material.pdf', file_data: data_url } : { type: 'input_image', image_url: data_url, detail: 'high' },
+          { type: 'input_text', text: PROMPT },
+        ],
+      }],
+    });
+    if (res.status === 'incomplete') throw new MaterialReadError('글이 너무 길어 끝까지 받아 적지 못했습니다. 필요한 부분만 잘라서 다시 올려 주세요.');
+    text = res.output_text.trim();
+  } catch (e) {
+    if (e instanceof MaterialReadError) throw e;
+    throw new MaterialReadError(e instanceof OpenAI.AuthenticationError ? 'AI 키 불일치. 환경 설정의 OPENAI_API_KEY 확인 필요'
+      : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도'
+      : e instanceof OpenAI.APIConnectionError ? 'AI 연결 실패. 잠시 후 다시 시도'
+      : '사진에서 글자를 받아 적지 못했습니다. 다시 시도하거나 글로 붙여 넣어 주세요.');
+  }
+  if (text.replace(/\s/g, '').length < 5) throw new MaterialReadError('사진에서 읽을 수 있는 글자를 찾지 못했습니다. 더 선명한 사진을 올려 주세요.');
+  return text;
+}

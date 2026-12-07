@@ -13,7 +13,6 @@ import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './e
 import { normalize_hs6 } from './hs_format';
 import { docx_text } from '@/features/certificates/coa_extract_server';
 import { read_zip } from '@/features/certificates/coa_zip';
-import { IMAGE_GUIDANCE } from './components/upload_limits';
 import type { ProductDetail } from './data';
 import type { Change } from './change';
 import { build_detail_view } from './view';
@@ -126,7 +125,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       return [head, ...rows].flatMap((row, i) => row.length === 2 ? table_lines([], [clean.rows[i]]) : [row.filter(Boolean).join(' | ')]);
     });
     if (text == null) throw new MaterialReadError('Word 파일을 열 수 없습니다. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
-    if (!text.trim()) throw new MaterialReadError(`Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. ${IMAGE_GUIDANCE}`);
+    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. 문서 속 사진은 png · jpg로 저장해 따로 올려 주세요.');
     return { text: text.trim(), dropped };
   }
   if (/\.xlsx$/i.test(name)) {

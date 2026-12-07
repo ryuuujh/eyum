@@ -1,14 +1,20 @@
 export const MAX_UPLOAD_BYTES = 4_000_000;
-export const FILE_ACCEPT = '.pdf,.docx,.xlsx,.csv,.txt,.eml,.md,.html,.htm';
-export const IMAGE_GUIDANCE = '사진과 스캔본은 이 화면에서 글자를 인식할 수 없습니다. 민감정보를 가릴 수 있도록 텍스트를 복사해 붙여 넣거나, 글자를 선택할 수 있는 PDF로 올려 주세요.';
+export const FILE_ACCEPT = '.pdf,.docx,.xlsx,.csv,.txt,.eml,.md,.html,.htm,.png,.jpg,.jpeg,.webp';
+export const IMAGE_GUIDANCE = '사진(png · jpg · webp)과 스캔 PDF는 AI가 글자를 받아 적습니다. 다른 형식의 사진은 글을 복사해 붙여 넣어 주세요.';
+/** 사진 · 스캔본을 AI로 보내기 전 안내 (12/7 채채 결정: AI가 이미지를 직접 읽기) */
+export const IMAGE_SEND_NOTICE = '사진 · 스캔본은 이미지 그대로 AI(OpenAI)로 보내 글자를 받아 적습니다. 이미지 속 주소 · 연락처 · 단가 · 배합비는 자동으로 가릴 수 없으니, 보이지 않게 가린 파일인지 확인해 주세요.';
+/** AI가 받아 적은 글 확인 안내 */
+export const IMAGE_READ_NOTE = '사진에서 AI가 받아 적은 글입니다. 숫자 · 단위가 원본과 같은지 대조한 뒤 보내 주세요. [판독 불가]는 원본에서 직접 확인이 필요한 곳입니다.';
+const READABLE_IMAGE = /^\.(?:png|jpe?g|webp)$/i;
+export const is_image_file = (file: Pick<File, 'name'>) => READABLE_IMAGE.test(file.name.slice(file.name.lastIndexOf('.')));
 export const TOO_BIG = '파일은 한 개당 4MB까지 올릴 수 있습니다. 필요한 부분만 남기거나 글로 붙여 넣어 주세요.';
 export const READ_FAILED = '읽기 오류. 잠시 후 다시 시도';
 
 export function material_file_issue(file: Pick<File, 'name' | 'size' | 'type'>) {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-  if (file.type.startsWith('image/') || /^\.(?:png|jpe?g|webp|heic|heif|gif|bmp|tiff?|avif|svg)$/i.test(extension)) return IMAGE_GUIDANCE;
+  if (!READABLE_IMAGE.test(extension) && (file.type.startsWith('image/') || /^\.(?:heic|heif|gif|bmp|tiff?|avif|svg)$/i.test(extension))) return IMAGE_GUIDANCE;
   if (extension === '.doc') return '이전 Word 형식(.doc)입니다. Word에서 .docx 또는 글자를 선택할 수 있는 PDF로 저장해 올려 주세요.';
-  if (!FILE_ACCEPT.split(',').includes(extension)) return 'PDF·Word(.docx)·엑셀(.xlsx)·HTML·글 파일을 올려 주세요.';
+  if (!FILE_ACCEPT.split(',').includes(extension)) return 'PDF·Word(.docx)·엑셀(.xlsx)·HTML·글 파일·사진(png·jpg·webp)을 올려 주세요.';
   if (file.size === 0) return '빈 파일입니다. 내용이 있는 자료를 올려 주세요.';
   if (file.size > MAX_UPLOAD_BYTES) return TOO_BIG;
 }
