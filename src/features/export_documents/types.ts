@@ -66,6 +66,7 @@ export type CiplDoc = {
   pl_no: string;
   pl_date: string;
   incoterms: string;
+  legacy_terms: string;  // 12/07 전 저장값의 인도조건 코드+지정 장소 ("DAP LYON"). 그 코드의 장소 칸(DAP → Final Destination) 값과 다르면, 그 칸을 고르거나 [예전 장소 무시]를 누를 때까지 저장 막힘 (#36 2·3차 리뷰)
   payment: string;
   notify: string;
   pol: string;
@@ -77,6 +78,7 @@ export type CiplDoc = {
   manufacturer: string;                // 한 줄에 하나
   marks: string;
   addr_raw: string;
+  addr_split_from: string;   // 마지막으로 [주소 분리]한 Address 한 줄. 지금 한 줄과 다르면 아직 안 나눈 것 (#36 리뷰)
   buyer: Buyer;
   shipper: Shipper;
   bank: Bank;
