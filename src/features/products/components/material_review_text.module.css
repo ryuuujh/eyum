@@ -47,11 +47,20 @@
 .input::selection { color: #0f172a; background: #bfdbfe; }
 .input:focus { outline: 2px solid #2563eb; outline-offset: 1px; }
 
+/* 사진 · 스캔본 원본 (12/7) */
+.switch { border: 1px solid #cbd5e1; border-radius: 999px; padding: 0.1rem 0.7rem; background: #fff; color: #475569; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.switch[aria-pressed='true'] { border-color: var(--color_primary, #185b48); color: var(--color_primary, #185b48); background: #f0fdf4; }
+.original_box { min-width: 0; }
+.source { box-sizing: border-box; height: 28rem; overflow: auto; border: 1px solid #cbd5e1; border-radius: 0.5rem; background: #f8fafc; }
+.source img { display: block; max-width: 100%; height: auto; margin: 0 auto; cursor: zoom-in; }
+.source_zoom img { max-width: none; cursor: zoom-out; }
+.source_pdf { box-sizing: border-box; display: block; width: 100%; height: 28rem; border: 1px solid #cbd5e1; border-radius: 0.5rem; }
+
 @media (min-width: 850px) {
   .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .original_heading { grid-area: 1 / 1; }
   .edit_heading { grid-area: 1 / 2; }
-  .original { grid-area: 2 / 1; }
+  .original, .original_box { grid-area: 2 / 1; }
   .edit { grid-area: 2 / 2; }
 }
 
