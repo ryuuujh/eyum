@@ -1,7 +1,7 @@
 // 규제 탭 3단계 체크리스트의 시연 예시 목록. 초안(stash)에서 가져왔다.
 // 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
 import type { Country } from "@/lib/workspace_navigation";
-import { animal_finding, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
+import { animal_finding, conflict_note, conflict_parts, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
 import { sfa_feedback_form, sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
 import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
 import { sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
@@ -55,6 +55,8 @@ export type ChecklistRow = {
   wait_kind?: WaitKind;
   // 공식 규칙 행의 규칙 ID·판본(규칙 데이터)
   rule?: { id: string; version: string; data_version: string };
+  // 제품 관리 확인값 충돌 안내(PR #35 후속, 싱가포르). 구성품 이름과 충돌한 두 값. 저장 이력에는 저장 당시 그대로 남는다.
+  conflicts?: string[];
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 
@@ -141,15 +143,21 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   const fr = country.code === "fr";
   const common = basic_documents(country);
   const sg = country.code === "sg";
-  const { unknown: animal_unknown, ...animal } = animal_finding(product, answers, sg);
+  const { unknown: animal_unknown, conflict: animal_conflict, ...animal } = animal_finding(product, answers, sg);
+  // 싱가포르 제품 관리 확인값 충돌: 관련 행(동물성 원료·육류·유지·가공란)에 같은 안내를 붙인다. 판정 대기면 종류는 ‘제품 정보 불일치’.
+  const conflicts = sg ? conflict_parts(product).map(conflict_note) : [];
+  const conflict_of = (status: Applicability) => conflicts.length
+    ? { conflicts, ...(status === "판정 대기" ? { wait_kind: "conflict" as const } : {}) } : {};
   // 싱가포르 판정 대기 종류: 유무를 모르는 구성품이 있으면 정보 부족(info), 모두 알면 원료 종류별 서류를 현지 수입자가 확인(official).
-  const animal_wait = sg && animal.status === "판정 대기" ? { wait_kind: (animal_unknown === 0 ? "official" : "info") as WaitKind } : {};
+  const animal_wait = sg && animal.status === "판정 대기"
+    ? { wait_kind: (animal_conflict ? "conflict" : animal_unknown === 0 ? "official" : "info") as WaitKind } : {};
   const additional: ChecklistRow[] = [{
     // 프랑스: 복합식품 COMP는 아래 공식 규칙 행에서만 판단한다. 이 시연 행은 그 밖의 위생 요건으로 범위를 좁혀 같은 서류에 다른 지시를 주지 않는다.
     id: "animal", name: fr ? "동물성 원료 관련 기타 위생 요건 (COMP 외)" : "동물성 원료 관련 서류·평가 자료",
     ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
     reason: fr ? `복합식품 공식 증명서(COMP)는 ‘EU 공식 증명서(COMP) 준비’ 항목에서 판단합니다. 이 항목은 그 밖의 동물성 원료 위생 요건(시연 예시)입니다. ${animal.reason}` : animal.reason,
     timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food, ...animal_wait,
+    ...(conflicts.length ? { conflicts } : {}),
   }];
   if (fr) {
     const comp = fr_comp_finding(product, answers, texts);
@@ -178,6 +186,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
       approval: sfa.status === "필수" ? "SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)" : undefined,
       submit: { name: "SFA Online Feedback Form (제출 창구)", url: sfa_feedback_form },
       ...(sfa.status === "판정 대기" ? { wait_kind: "info" as const } : {}),
+      ...conflict_of(sfa.status),
       rule: { id: meat_rule.id, version: meat_rule.version, data_version: sg_rules_version },
     });
     const egg = sg_processed_egg_finding(product, answers);
@@ -190,6 +199,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
       timing: egg.status === "해당 없음" ? "—" : egg.status === "필수" ? "첫 수입 전·선적별" : "선적 전 확인",
       documents: egg.documents.length ? egg.documents : undefined, approval: egg.approval, approval_label: "실제 승인·발급 여부",
       ...(egg.wait_kind ? { wait_kind: egg.wait_kind } : {}),
+      ...(conflicts.length ? { conflicts } : {}),
       rule: { id: egg_rule.id, version: egg_rule.version, data_version: sg_rules_version },
     });
     const uncovered = sg_uncovered_animal(product, answers);

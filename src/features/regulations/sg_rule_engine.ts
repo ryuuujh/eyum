@@ -41,7 +41,10 @@ export function is_sg_rule_question(product: Pick<ReviewProduct, "parts">, id: s
 
 // 제품 관리 확인값으로 아는 사실. 동물성 원료: 제품 관리 ‘확인됨’ 값, 없으면 원재료(확인됨)의 알류 표시가 있을 때 ‘있음’.
 // 달걀 원료: 원재료(확인됨)의 알류 표시가 있으면 ‘있음’. 알류 표시가 없다는 것만으로 ‘없음’이라 보지 않는다(묻는다).
+// 두 확인값이 충돌하는 구성품(동물성 원료 ‘없음’ + 확인된 원재료의 알류, screening.ts animal_egg_conflict)은 어느 쪽도 쓰지 않는다.
+// 동물성 원료를 제품 관리 출처의 unknown으로 두어 질문(열린 사실)도 만들지 않는다: 검토자가 답으로 충돌을 덮어쓰지 않고 제품 관리에서 고친다.
 export function product_fact(part: Part, fact_id: string): FactValue | undefined {
+  if (part.animal_egg_conflict) return fact_id === "animal_ingredient" ? "unknown" : undefined;
   if (fact_id === "animal_ingredient") {
     if (part.animal === "yes" || part.animal === "no") return part.animal;
     return part.egg === "yes" ? "yes" : undefined;
@@ -141,7 +144,7 @@ export const pick_instructions = [
   "입력의 rules는 검토된 공식 규칙의 요약, open_facts는 아직 확인하지 않은 사실, known_facts는 이미 확인된 사실이다.",
   "어떤 서류가 필요한지 판단하는 데 가장 먼저 필요한 미확인 사실 하나를 open_facts에서 고른다. open_facts에 없는 사실·대상·규칙은 고르지 않는다.",
   "고른 사실을 사용자가 원료 명세서·라벨·공급처 회신으로 답할 수 있는 한국어 질문 한 문장으로 쓴다. 선택지(options)는 고정이므로 첫 선택지가 '예'가 되는 긍정형 예/아니오 질문으로 쓴다.",
-  "ask에 적힌 사실만 묻는다. 다른 사실(예: 달걀 원료 유무를 물을 때 염장 여부)을 섞지 않는다. 두 대상 중 하나라도 해당하는지 묻는 사실은 '육류나 동물성 유지 중 하나라도'처럼 쓰고 '모두', '둘 다', '와/과'로 묶지 않는다.",
+  "ask에 적힌 사실만 묻는다. 다른 사실(예: 달걀 원료 유무를 물을 때 염장 여부)을 섞지 않는다. '모두', '둘 다'처럼 여러 대상을 동시에 요구하지 않는다.",
   "wording이 reviewed인 사실은 base_question을 그대로 question에 쓴다.",
   "법적 분류나 결론(승인·허가·면제·필수·대상 여부)을 사용자에게 확정하라고 묻지 않는다. 숫자·퍼센트 기준을 만들지 않는다. '않나요', '없나요' 같은 부정형으로 묻지 않는다.",
   "대상이 구성품이면 구성품 이름 대신 자리표시자 {대상}을 정확히 한 번 쓰고, 바로 뒤에는 조사 '에' 또는 '의'만 붙인다. 대상이 product이면 '이 완제품'이라고 쓰고 자리표시자를 쓰지 않는다.",
@@ -178,35 +181,14 @@ export function pick_input(sheet: FactSheet): string {
 }
 
 // ── 응답 검증 ──
-export type PickCheck = { ok: true; pick: QuestionPick } | { ok: false; reason: string };
+export type PickCheck = { ok: true; pick: QuestionPick; wording_reason?: string } | { ok: false; reason: string };
 const forbidden = /(승인|허가|면제|필수|의무|위반|불법|대상입니다|해당합니다|분류하세요)/;
 // 부정어: ‘예’가 사실의 no를 뜻하게 만드는 표현(없는·않나요·아닌·빼고·제외·무첨가·안 들어 …). 위치와 관계없이 거부한다.
 const negative = /(없|않|아니|아닌|아닙|빼|빠져|빠진|제외|무첨가|안\s*[가-힣]|못\s*[가-힣]|free)/i;
 // ‘모두·둘 다’ 계열: 두 대상을 동시에 요구하는 표현(‘하나라도’ 사실과 반대 뜻)
 const all_of = /(모두|둘\s*다|전부|동시에|함께|다\s*들어|및)/;
-const disjunct = /^\s*(나|이나|또는|혹은|거나|이거나)\s|^\s*(나|이나)(?=\s|$)/;
 // 다른 대상을 끌어오는 표현(‘{대상}의 다른 구성품’ 등)
 const other_subject = /다른\s*(구성품|원료|제품|재료)|소스에|완제품의\s*다른/;
-
-// 두 단어 묶음이 ‘A나 B’, ‘A 또는 B’, ‘B나 A’, ‘A·B 중 하나라도’처럼 하나라도의 뜻으로 이어지는지
-function joined_any(text: string, [left, right]: [string[], string[]]) {
-  if (/하나라도|중\s*하나|어느\s*하나|어느\s*것이든|어느\s*쪽이든/.test(text)) return true;
-  for (const [first, second] of [[left, right], [right, left]]) {
-    for (const a of first) {
-      let at = text.indexOf(a);
-      while (at >= 0) {
-        const rest = text.slice(at + a.length);
-        const next = second.map((word) => rest.indexOf(word)).filter((index) => index >= 0);
-        if (next.length) {
-          const between = rest.slice(0, Math.min(...next)).replace(/동물성\s*/g, "");
-          if (disjunct.test(between) || /^\s*(나|이나)\s*$/.test(between) || /^\s*(또는|혹은)\s*$/.test(between)) return true;
-        }
-        at = text.indexOf(a, at + 1);
-      }
-    }
-  }
-  return false;
-}
 
 export type WordingCheck = { ok: true; text: string; wording: "ai" | "reviewed" } | { ok: false; reason: string };
 // AI 질문 문장 검사. 형식(한 문장·자리표시자·숫자·결론어)과 사실별 의미(FactWording)를 모두 본다.
@@ -235,18 +217,18 @@ export function check_question(fact: RuleFact, target: string, value: unknown): 
   if (!spec.topic.every((group) => group.some((word) => text.includes(word)))) return { ok: false, reason: "question_meaning" };
   // 다른 사실의 핵심어(‘달걀’이 있어도 염장 여부를 묻는 문장 등)
   if (spec.exclude.some((word) => text.includes(word))) return { ok: false, reason: "question_other_fact" };
-  // 하나라도/모두
-  if (spec.any_of) {
-    if (all_of.test(text)) return { ok: false, reason: "question_quantifier" };
-    if (!joined_any(text, spec.any_of.pairs)) return { ok: false, reason: "question_quantifier" };
-  } else if (all_of.test(text)) return { ok: false, reason: "question_quantifier" };
+  // ‘모두·둘 다’ 계열(두 대상을 동시에 요구) 거부
+  if (all_of.test(text)) return { ok: false, reason: "question_quantifier" };
   // 긍정 술어로 끝나 ‘예’가 yes가 된다
   const body = text.slice(0, -1).trim();
   if (!spec.ask_verbs.some((verb) => body.endsWith(verb.replace(/\?$/, "")))) return { ok: false, reason: "question_polarity" };
   return { ok: true, text, wording: "ai" };
 }
 
-// 모델 응답(값 그대로)을 지금 사실표로 검사한다. 하나라도 어긋나면 기본 질문을 쓴다.
+// 모델 응답(값 그대로)을 지금 사실표로 검사한다.
+//   - 사실·대상·규칙·출처가 하나라도 어긋나면 실패(호출한 쪽이 기본 선택 default_pick을 쓴다).
+//   - 사실·대상·근거는 맞고 문장만 검사를 통과하지 못하면(PR #35 후속) 같은 사실·대상의 검토된 기본 질문으로 바꾼다.
+//     wording_reason에 거부 이유를 남긴다. 이때 wording은 reviewed라 화면·저장 이력은 ‘기본 문구’로 기록한다(AI 생성 문구가 아님).
 export function check_pick(sheet: FactSheet, raw: unknown): PickCheck {
   if (!raw || typeof raw !== "object") return { ok: false, reason: "not_object" };
   const item = raw as Record<string, unknown>;
@@ -263,8 +245,9 @@ export function check_pick(sheet: FactSheet, raw: unknown): PickCheck {
     return { ok: false, reason: "source_mismatch" };
   }
   const question = check_question(fact, target, item.question);
-  if (!question.ok) return question;
-  return { ok: true, pick: { rule_id: rule.id, source_id: item.source_id, fact_id: fact.id, target, question: question.text, wording: question.wording } };
+  const base = { rule_id: rule.id, source_id: item.source_id, fact_id: fact.id, target };
+  if (!question.ok) return { ok: true, pick: { ...base, question: model_template(fact), wording: "reviewed" }, wording_reason: question.reason };
+  return { ok: true, pick: { ...base, question: question.text, wording: question.wording } };
 }
 
 // 서버의 선택 결과(화면에 보내는 형태). by: 모델이 고른 질문인지, 기본 질문인지. fallback: 기본 질문을 쓴 이유.

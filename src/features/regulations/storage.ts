@@ -7,9 +7,24 @@
 //     A가 쓴 내용이 B 소유로 기록되지 않는다(마이그레이션 20261204001000). owner_id는 소유권을 주지 않고 거절 조건으로만 쓰인다.
 //   - 요청 전후마다 지금 로그인 세션이 이 저장소의 사용자와 같은지 확인한다. 다르면 account_changed로 끝내고 성공으로 알리지 않는다.
 //   - 국가 코드는 DB에 ISO 2글자 대문자(SG, FR)로 저장하고 화면에서는 소문자 코드(sg, fr)를 쓴다.
+//   - 서류별 증빙(2026-12-07, evidence.ts): 파일은 비공개 버킷 regulation_evidence의 ‘<사용자 ID>/<파일 ID>’에, 연결 정보는
+//     regulation_evidence_files에 둔다(마이그레이션 20261207000300). 파일 ID는 화면이 고른 파일 한 개마다 만들고 다시 시도해도 같다.
+//     그래서 올리기가 중간에 실패해 다시 보내도 파일·연결 정보가 한 건씩만 생긴다(이미 있는 파일·이미 있는 행은 성공으로 본다).
+//     파일은 고치거나 지우지 않는다(버킷·테이블 모두 추가·읽기 권한만). 열 때는 60초짜리 서명 주소를 만든다.
+//     목록은 최신 순으로 페이지를 끝까지 읽는다(교체가 500건을 넘어도 서류마다 최신 파일과 오래전 한 번만 올린 서류가 모두 온다).
+//     올릴 때는 앱이 확인한 형식(확장자로 정한 경우 포함)을 파일 자체에 붙여 보낸다. 설치된 SDK는 Blob을 multipart로 보내며
+//     contentType 옵션 대신 파일의 type을 쓰므로, type이 빈 파일은 application/octet-stream으로 가 버킷에서 거절된다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { draft_countries, draft_version, type CountryCode, type DraftPayload, type StoredDraft } from "./review_draft";
 import { snapshot_version, type ReviewSnapshot } from "./review_snapshot";
+import { evidence_types, type EvidenceFile } from "./evidence";
+
+export const evidence_bucket = "regulation_evidence";
+// 올릴 증빙 한 건. id는 화면이 만든 파일 ID(UUID), 다시 시도할 때도 같은 값이다.
+export type EvidenceUpload = {
+  id: string; product_code: string; country: CountryCode; doc_key: string; entry: string;
+  file: Blob; file_name: string; mime_type: string;
+};
 
 export type ResultSummary = { id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string };
 export type SavedResult = ResultSummary & { snapshot: unknown };
@@ -24,6 +39,10 @@ export type ReviewStore = {
   get_result: (id: string) => Promise<SavedResult | null>;
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과를 돌려준다.
   save_result: (request_id: string, snapshot: ReviewSnapshot) => Promise<ResultSummary>;
+  // 서류별 증빙: 한 제품의 내 증빙 목록(모든 국가), 올리기(같은 id면 한 건), 열기(그 제품·국가의 내 파일일 때만 서명 주소, 아니면 null)
+  list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
+  upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
+  open_evidence: (id: string, expect: { product_code: string; country: CountryCode }) => Promise<string | null>;
 };
 
 export class AccountChangedError extends Error {
@@ -36,6 +55,24 @@ const app_country = (code: string): CountryCode | null => {
   return draft_countries.includes(lower) ? lower : null;
 };
 const summary_columns = "id, product_code, product_name, country_code, pending_count, saved_at";
+const evidence_columns = "id, product_code, country_code, doc_key, entry, file_name, mime_type, size_bytes, created_at";
+type EvidenceRow = { id: string; product_code: string; country_code: string; doc_key: string; entry: string; file_name: string; mime_type: string; size_bytes: number; created_at: string; object_path?: string };
+function to_evidence(row: EvidenceRow): EvidenceFile | null {
+  const country = app_country(row.country_code);
+  return country ? { id: row.id, product_code: row.product_code, country, doc_key: row.doc_key, entry: row.entry, file_name: row.file_name,
+    mime_type: row.mime_type, size: row.size_bytes, created_at: row.created_at } : null;
+}
+// Storage의 ‘이미 있는 파일’ 응답(같은 파일 ID로 다시 올림)
+const already_uploaded = (error: { statusCode?: string | number; status?: number; message?: string }) =>
+  String(error.statusCode ?? error.status ?? "") === "409" || /already exists|duplicate/i.test(error.message ?? "");
+// 증빙 목록 한 번에 읽는 건수. 서버가 이보다 적게 주어도(max_rows) 빈 페이지가 올 때까지 이어 읽는다.
+export const evidence_page = 500;
+// 올릴 본문: 파일 형식이 앱이 확인한 형식과 다르면(빈 type 등) 같은 내용에 그 형식을 붙인다.
+export function evidence_body(file: Blob, mime_type: string): Blob {
+  if (!evidence_types[mime_type]) throw new Error("evidence_type_not_allowed");
+  return file.type === mime_type ? file : new Blob([file], { type: mime_type });
+}
+
 type ResultRow = { id: string; product_code: string; product_name: string; country_code: string; pending_count: number; saved_at: string; snapshot?: unknown };
 
 function to_summary(row: ResultRow): ResultSummary | null {
@@ -66,6 +103,8 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
   }
   const drafts = () => client.from("regulation_review_drafts");
   const results = () => client.from("regulation_review_results");
+  const evidence = () => client.from("regulation_evidence_files");
+  const bucket = () => client.storage.from(evidence_bucket);
 
   return {
     user_id,
@@ -132,6 +171,61 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const summary = data ? to_summary(data) : null;
       if (!summary) throw new Error("result_save_failed");
       return after(summary);
+    },
+    async list_evidence(product_code) {
+      await ensure();
+      // 최신 순(created_at, 같으면 id)으로 페이지를 이어 읽는다. 읽는 사이 새 파일이 들어와도 뒤로 밀린 행이 다시 올 뿐 빠지지 않는다(같은 id는 한 번만).
+      const files: EvidenceFile[] = [];
+      const seen = new Set<string>();
+      for (let from = 0; ;) {
+        const { data, error } = await evidence().select(evidence_columns).eq("product_code", product_code)
+          .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + evidence_page - 1);
+        if (error) throw error;
+        const rows = (data ?? []) as EvidenceRow[];
+        const fresh = rows.filter((row) => !seen.has(row.id));
+        if (!fresh.length) break;
+        for (const row of fresh) {
+          seen.add(row.id);
+          const file = to_evidence(row);
+          if (file) files.push(file);
+        }
+        from += rows.length;
+      }
+      return after(files);
+    },
+    async upload_evidence(upload) {
+      await ensure();
+      // 1) 파일: 경로는 사용자 ID/파일 ID(원래 파일명은 넣지 않는다). 덮어쓰지 않는다(upsert false). 이미 있으면 앞선 시도가 올린 것이다.
+      const object_path = `${user_id}/${upload.id}`;
+      const put = await bucket().upload(object_path, evidence_body(upload.file, upload.mime_type), { contentType: upload.mime_type, upsert: false, cacheControl: "3600" });
+      if (put.error && !already_uploaded(put.error as never)) throw await account_or(put.error);
+      // 2) 연결 정보: 같은 id가 이미 있으면(응답만 못 받은 재시도) 그 행을 쓴다.
+      const row = {
+        id: upload.id, owner_id: user_id, product_code: upload.product_code, country_code: db_country(upload.country), doc_key: upload.doc_key,
+        entry: upload.entry, object_path, file_name: upload.file_name, mime_type: upload.mime_type, size_bytes: upload.file.size,
+      };
+      const inserted = await evidence().insert(row).select(evidence_columns).single();
+      let data = inserted.data as EvidenceRow | null;
+      if (inserted.error) {
+        if (inserted.error.code !== "23505") throw await account_or(inserted.error);
+        const existing = await evidence().select(evidence_columns).eq("id", upload.id).single();
+        if (existing.error) throw existing.error;
+        data = existing.data as EvidenceRow;
+      }
+      const file = data ? to_evidence(data) : null;
+      if (!file) throw new Error("evidence_save_failed");
+      return after(file);
+    },
+    async open_evidence(id, expect) {
+      await ensure();
+      const { data, error } = await evidence().select(`${evidence_columns}, object_path`).eq("id", id).maybeSingle();
+      if (error) throw error;
+      const row = data as EvidenceRow | null;
+      // RLS가 다른 계정의 행을 숨긴다. 같은 계정이라도 다른 제품·국가의 서류로는 열지 않는다.
+      if (!row?.object_path || row.product_code !== expect.product_code || app_country(row.country_code) !== expect.country) return after(null);
+      const signed = await bucket().createSignedUrl(row.object_path, 60);
+      if (signed.error) throw await account_or(signed.error);
+      return after(signed.data?.signedUrl ?? null);
     },
   };
 }

@@ -77,7 +77,7 @@ test('③ 소량의 닭기름 포함 확인 → SFA 평가·승인용 자료 5�
   // 유성스프의 동물성 원료 ‘있음’은 제품 관리에서 확인됨 → 다시 묻지 않고 종류만 묻는다
   const questions = review_questions(product, 'sg', {});
   assert.deepEqual(questions.map((q) => q.id), ['sg_meat_fat_1', 'sg_egg_1']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
-  assert.match(questions[0].title, /유성스프.*육류나 동물성 유지/);
+  assert.match(questions[0].title, /유성스프.*육류나 동물성 지방·기름 중 하나라도/); // PR #35 후속: 검토된 기본 질문에 ‘하나라도’를 명시
   assert.equal(sfa_meat_fat_finding(product, {}).status, '판정 대기');
 
   // 육류·유지가 들어간다는 답만으로는 필수가 아니다(소량 함유 사례 여부를 이어서 묻는다)

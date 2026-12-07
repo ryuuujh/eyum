@@ -15,8 +15,9 @@
 //   이행규정 (EU) 2020/2235 제28조·부속서 III 제50장 본문, 지침 C/2026/3013 3.2절.
 //   그래서 앱은 CN 목록·shelf-stable 법적 정의를 자체 판정하지 않고, 사용자 확인 답과 그 근거를 따로 표시한다.
 import type { Answer, Answers, Applicability, FollowUp, Question, ReviewProduct, Texts } from "./screening";
-import { field_note } from "./screening";
+import { field_note, part_label } from "./screening";
 import { hs6_state_label } from "./hs6";
+import { ready_targets } from "./part_identity";
 
 const eu_food = "https://food.ec.europa.eu/";
 export const eu_composite_source = {
@@ -41,6 +42,8 @@ type Part = ReviewProduct["parts"][number];
 const part_no = (part: Part) => part.question_id.replace(/^animal_/, "");
 // 판정 단위: 한 제품으로 섞였으면 완제품 하나, 구성품별로 따로 포장됐으면 가공 동물성 원료가 든 봉지마다 하나(Q&A 1.20, 4.27)
 type Unit = { key: string; name: string; part?: Part };
+// 판정 단위 질문의 라벨: 구성품 봉지면 구성품 표시(봉지 이름)와 분류를 함께 둔다. 완제품 단위(whole)는 구성품 표시 없이 라벨만.
+const unit_label = (unit: Unit, topic: string) => unit.part ? part_label(unit.name, topic) : { label: `${unit.name}의 ${topic}` };
 const unit_id = (unit: Unit, base: string) => unit.key === "whole" ? `fr_${base}` : `fr_${base}_${unit.key}`;
 export const fr_ids = {
   processed: (part: Part) => `fr_processed_${part_no(part)}`,
@@ -226,7 +229,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     if (animal_answer(part, answers) === "yes") {
       const recorded = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. ` : "";
       questions.push({
-        id: fr_ids.processed(part), label: `${part.label}의 가공 동물성 원료 · 프랑스(EU)`,
+        id: fr_ids.processed(part), ...part_label(part.label, "가공 동물성 원료 · 프랑스(EU)"),
         title: `${part.label}의 동물성 원료가 가공 동물성 제품(유제품·난가공품·육가공품·수산가공품 등)인가요?`,
         help: `${recorded}원료 명세서에서 우유·치즈·버터·분유, 계란 가공품, 햄·육수·고기 분말, 어묵·젓갈 같은 가공 동물성 원료가 있는지 확인하세요.`,
         options: options.processed,
@@ -248,20 +251,20 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
   for (const { unit, kind } of state.units) {
     const where = unit.key === "whole" ? "한 제품 안에" : `${unit.name} 안에`;
     questions.push({
-      id: fr_ids.plant(unit), label: `${unit.name}의 식물성 원료 동반 · 프랑스(EU)`,
+      id: fr_ids.plant(unit), ...unit_label(unit, "식물성 원료 동반 · 프랑스(EU)"),
       title: `${where} 가공 동물성 원료와 함께 식물성 원료(곡류·채소·과일·식물성 유지 등)도 들어 있나요?`,
       help: "원재료 표시나 배합표에서 확인하세요.", options: options.plant,
     });
     if (kind === "pending_plant" || kind === "animal_only") continue;
     questions.push({
-      id: fr_ids.character(unit), label: `${unit.name}의 분류(주된 특성 변경) · 프랑스(EU)`,
+      id: fr_ids.character(unit), ...unit_label(unit, "분류(주된 특성 변경) · 프랑스(EU)"),
       title: `${unit.name}에서 식물성 원료가 가공 동물성 제품의 주된 특성을 바꾸나요?`,
       help: "제품 사양서·배합표·제조공정에서 확인하세요. 식물성 원료가 동물성 제품에 맛·특성을 더하거나 제조에 필요한 정도면 그 동물성 제품(예: 유제품)으로 분류돼요. 근거가 부족하면 ‘모름’을 고르세요.",
       options: options.character,
     });
     if (kind !== "composite") continue;
     questions.push({
-      id: fr_ids.temp(unit), label: `${unit.name}의 보관·온도 관리 · 프랑스(EU)`,
+      id: fr_ids.temp(unit), ...unit_label(unit, "보관·온도 관리 · 프랑스(EU)"),
       title: `${unit.name}은(는) 제조 방식상 상온에서 운송·보관할 수 없나요?`,
       help: `${storage}제조사의 보관 조건과 공정 자료로 답하세요. 상온 보관이 가능한데 품질·기술 목적으로만 냉장 등 온도 관리를 한다면 세 번째 선택지를 고르고 실제 최저 운송·보관 온도를 적어 주세요(Q&A 1.11: 0°C 미만으로 내려가지 않을 때만 상온 제품 요건).`,
       options: options.temp,
@@ -269,7 +272,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
         help: "운송 계약·보관 지침에 적힌 가장 낮은 온도를 숫자로 적어 주세요. 확인되지 않았으면 비워 두세요." }],
     });
     questions.push({
-      id: fr_ids.cn(unit), label: `${unit.name}의 적용 품목 범위(CN) · 프랑스(EU)`,
+      id: fr_ids.cn(unit), ...unit_label(unit, "적용 품목 범위(CN) · 프랑스(EU)"),
       title: `${unit.name}의 CN 코드가 위임규정 (EU) 2022/2292 제20조의 CN 목록에 해당하나요?`,
       help: `${hs}범위를 고르고 실제로 확인한 CN 8자리와 대조 근거를 적어 주세요. 코드나 근거가 비어 있으면 CN 확인은 미완료로 남고, 입력했던 코드를 바꾸거나 근거를 지우면 범위 선택이 비워져 다시 대조해야 해요.`,
       options: options.cn,
@@ -292,7 +295,10 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
   return questions;
 }
 
-export type CompDocument = { name: string; owner: string; reference?: string };
+// id: ③ ‘준비 완료’ 체크의 안정적인 식별자(ready_checks.ts). 서류명에는 대상 봉지 이름이 붙어 바뀔 수 있다.
+// targets: 서류가 다루는 판정 단위(part_identity.ts ready_targets). 완제품 단위는 whole|, 봉지 단위는 bag|를 붙여 같은 구성품이라도
+// 완제품용과 봉지용 증명서를 다른 대상으로 본다. 증명서와 원료 자료는 대상 단위가 늘거나 바뀌면 다른 서류다.
+export type CompDocument = { id: string; name: string; owner: string; reference?: string; targets?: string[] };
 // cn: 이 단위에 사용한 CN 코드·범위·대조 근거 한 줄(입력 전이면 미입력 표시)
 // check: "certificate_type"은 상온 보관 가능 + 제20조 CN 목록 해당 단위. 증명서 종류(공식/사적)는 자동으로 정하지 않고 판정 대기로 둔다.
 export type CompUnitResult = { name: string; status: Applicability; note: string; cn?: string; check?: "certificate_type" | "cn_first" };
@@ -357,14 +363,14 @@ function owners_of(tasks: FollowUp[]) {
   return [...new Set(tasks.flatMap((task) => task.owner.split("·")))].join("·") || "—";
 }
 
-function documents(product: ReviewProduct, targets: string[]): CompDocument[] {
+function documents(product: ReviewProduct, targets: string[], target_ids: string[]): CompDocument[] {
   const made_in = product.made_in?.status === "confirmed" && product.made_in.usable && product.made_in.value
     ? `제조국 참고값 · ${product.made_in.value} (생산국 관할 당국 확인 필요)` : undefined;
   return [
-    { name: `EU 공식 증명서 COMP (이행규정 (EU) 2020/2235 부속서 III 제50장) · ${targets.join(", ")}`, owner: "생산국 관할 당국 서명 · 수출자 신청", reference: made_in },
-    { name: "가공 동물성 원료가 EU 승인 시설에서 생산되고 EU 수출이 허용된 국가산임을 보여 주는 자료", owner: "원료 공급처·제조사" },
-    { name: "생산국의 EU 승인 잔류물질 관리계획 또는 이행규정 (EU) 2021/405 부속서 -I 등재 확인", owner: "수출자" },
-    { name: "EU 국경검사소(BCP) 검사 대비 · 증명서에 CN 코드 기재(Q&A 4.31)", owner: "현지 수입자" },
+    { id: "comp_certificate", name: `EU 공식 증명서 COMP (이행규정 (EU) 2020/2235 부속서 III 제50장) · ${targets.join(", ")}`, owner: "생산국 관할 당국 서명 · 수출자 신청", reference: made_in, targets: target_ids },
+    { id: "comp_origin", name: "가공 동물성 원료가 EU 승인 시설에서 생산되고 EU 수출이 허용된 국가산임을 보여 주는 자료", owner: "원료 공급처·제조사", targets: target_ids },
+    { id: "comp_residue", name: "생산국의 EU 승인 잔류물질 관리계획 또는 이행규정 (EU) 2021/405 부속서 -I 등재 확인", owner: "수출자" },
+    { id: "comp_bcp", name: "EU 국경검사소(BCP) 검사 대비 · 증명서에 CN 코드 기재(Q&A 4.31)", owner: "현지 수입자" },
   ];
 }
 
@@ -421,6 +427,8 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
   const entry = answers[fr_ids.entry];
   const units: CompUnitResult[] = [];
   const required: string[] = [];
+  // 필수 단위의 구성품(봉지면 그 구성품, 한 제품으로 섞였으면 가공 동물성 원료가 든 구성품 전체)
+  const required_ids: string[] = [];
   const outs: string[] = [];
   for (const { unit, kind } of state.units) {
     if (kind === "pending_plant") {
@@ -503,6 +511,7 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
       continue;
     }
     required.push(unit.name);
+    required_ids.push(...(unit.part ? ready_targets(product, [unit.part], "bag") : ready_targets(product, state.processed_yes, "whole")));
     units.push({ name: unit.name, status: "필수", note: "상온 보관 불가 · 제20조 CN 목록 해당 · 프랑스 최초 입국·EU 판매", cn: cn_line });
   }
   if (entry === "no") {
@@ -526,7 +535,7 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
 
   if (required.length) {
     return { needs, timing, owner: owners_of([{ owner: issue_owner, action: "" }, ...tasks]),
-      status: "필수", title: cert_units.length ? `EU 공식 증명서(COMP) 준비 · ${cert_units.join(", ")} ${certificate_type_note}` : "EU 공식 증명서(COMP) 준비", composite: required, documents: documents(product, required), units, scope_basis,
+      status: "필수", title: cert_units.length ? `EU 공식 증명서(COMP) 준비 · ${cert_units.join(", ")} ${certificate_type_note}` : "EU 공식 증명서(COMP) 준비", composite: required, documents: documents(product, required, required_ids), units, scope_basis,
       reason: `${required.join(", ")}은(는) 가공 동물성 원료와 식물성 원료가 함께 들어 주된 특성이 바뀐 복합식품이고, 제조 방식상 상온 보관이 불가능하며, 입력한 CN 코드와 대조 근거로 제20조 CN 목록에 해당함을 확인했고(${units.filter((unit) => unit.status === "필수").map((unit) => `${unit.name}: ${unit.cn}`).join("; ")}, ${scope_basis}), 프랑스로 EU에 처음 들어와 판매한다고 확인했습니다. EU 요건표와 Q&A 4.7은 이런 복합식품에 생산국 관할 당국이 서명한 공식 증명서(COMP)를 요구합니다. 준비 자료 확인은 발급이 아닙니다. 발급 여부는 생산국 관할 당국의 증명서로만 확인합니다.${units.length > required.length ? " 다른 판정 단위의 결과는 아래 단위별 판정을 보세요." : ""}${part_reasons.length ? ` ${part_reasons.join(" ")}` : ""}${cert_reason}`,
       follow_ups: [
         { owner: "수출자", action: `${required.join(", ")}에 대해 생산국 관할 당국에 EU 공식 증명서(COMP) 발급을 신청하고, 가공 동물성 원료의 EU 승인 시설·허용 국가 자료를 준비하세요.` },
