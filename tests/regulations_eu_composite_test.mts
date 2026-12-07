@@ -254,7 +254,7 @@ test('⑤ 프랑스 → 싱가포르 전환: 프랑스 전용 질문·서류가 
   const fr_done = run([['animal_1', 'yes'], ['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ['fr_temp', 'yes'], ['fr_eu_entry', 'yes'], ...cn('', '19019099', BASIS, 'yes')]);
   assert.equal(comp_row(product, fr_done)?.status, '필수');
   const sg_ids = ids(product, fr_done, 'sg');
-  assert.deepEqual(sg_ids, ['animal_1', 'sg_meat_fat_1']);
+  assert.deepEqual(sg_ids, ['animal_1', 'sg_meat_fat_1', 'sg_egg_1']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
   assert.ok(!build_checklist(sg, product, fr_done.answers, fr_done.texts).flatMap((g) => g.rows).some((row) => row.id === 'eu_comp'));
   const sg_done = run([['sg_meat_fat_1', 'yes'], ['sg_small_amount', 'yes']], fr_done);
   assert.equal(sfa_meat_fat_finding(product, sg_done.answers).status, '필수');

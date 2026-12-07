@@ -2,7 +2,7 @@
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
 // PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
 // (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
-import { blank_bank, fresh_doc, fresh_store } from "./defaults";
+import { ORIGIN, blank_bank, fresh_doc, fresh_store, incoterm_code, terms_place_of } from "./defaults";
 import type { Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
 
 export const STORE_KEY = "eyum_export_documents_v1";
@@ -15,9 +15,24 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   const doc = { ...base, ...(raw ?? {}) } as CiplDoc;
   doc.buyer = { ...base.buyer, ...(raw?.buyer ?? {}) };
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
+  // 12/05: CI·PL Tel을 하나로 합침. 예전 저장값의 PL Tel은 버리고 Tel 하나를 CI·PL 모두에 쓴다
+  delete (doc.shipper as Partial<Record<string, string>>).pl_tel;
   // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
+  // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
+  // 예전 값에 지정 장소가 있으면("DAP LYON") 코드와 함께 legacy_terms에 남겨, 그 코드의 장소 칸 값과 다르면 저장 전에 확인하게 한다 (#36 2·3차 리뷰)
+  const old_terms = String(doc.incoterms ?? "");
+  doc.incoterms = incoterm_code(old_terms);
+  const old_place = doc.incoterms ? terms_place_of(old_terms, doc.incoterms) : "";
+  const tp = (raw as { terms_place?: unknown } | null | undefined)?.terms_place;   // 2차 리뷰 판(머지 전)의 장소만 저장한 값
+  doc.legacy_terms = typeof raw?.legacy_terms === "string" ? raw.legacy_terms
+    : typeof tp === "string" ? (tp && doc.incoterms ? `${doc.incoterms} ${tp}` : "")
+    : old_place ? `${doc.incoterms} ${old_place}` : "";
+  delete (doc as Partial<Record<string, unknown>>).terms_place;
+  doc.origin = ORIGIN;
+  // 예전 저장값은 나눈 기록이 없다 → 이미 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다 (불러오자마자 막히지 않게)
+  doc.addr_split_from = typeof raw?.addr_split_from === "string" ? raw.addr_split_from : doc.buyer.line1.trim() ? doc.addr_raw.trim() : "";   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
@@ -40,21 +55,47 @@ function with_default_bank(doc: CiplDoc): CiplDoc {
   return { ...doc, bank: bank_of(first), bank_id: first.id };
 }
 
+// 12/05 요청: PI를 올리기 전에는 바이어·품목 등 서류 칸이 비어 있어야 한다. 수출자 정보·은행 정보만 이어 쓴다.
+// 브라우저 탭을 새로 열 때 한 번 비운다. 같은 탭 안의 새로고침·탭 이동(CI/PL ↔ 수출신고서)에서는 작업 중인 값을 유지한다.
+const SESSION_KEY = "eyum_export_documents_session_v1";
+
+/** 이 브라우저 탭에서 CI/PL 저장값을 처음 읽는가. 처음이면 표시를 남긴다. sessionStorage를 못 쓰면 비우지 않는다 */
+function first_open_in_tab(): boolean {
+  try {
+    if (window.sessionStorage.getItem(SESSION_KEY)) return false;
+    window.sessionStorage.setItem(SESSION_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 새 서류: 수출자 정보와 은행 정보(선택한 등록 계좌)만 남기고 나머지는 기본값 */
+function keep_company_only(doc: CiplDoc): CiplDoc {
+  return { ...fresh_doc(), shipper: { ...doc.shipper }, bank: { ...doc.bank }, bank_id: doc.bank_id };
+}
+
 export function load_store(): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
   const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
+  const first = first_open_in_tab();
   if (!saved) return { ...base, doc: with_default_bank(base.doc) };
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
   }
-  return {
+  const store: CiplStore = {
     doc: normalize_doc(saved.doc),
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
   };
+  if (!first) return store;
+  // 비운 값을 바로 저장해 둔다. 같은 탭에서 수출신고서 탭으로 가도 예전 바이어·품목이 다시 보이지 않게
+  const cleared = { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
+  save_store(cleared);
+  return cleared;
 }
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */

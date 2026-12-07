@@ -12,28 +12,31 @@ import {
   animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_part_label, steam_question_id, steam_question_needed,
   type Answer, type Answers, type ReviewProduct, type Texts,
 } from "./screening";
+import { meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding } from "./sfa_meat_fat";
+import { sg_processed_egg_finding } from "./sg_processed_egg";
 import {
-  is_sfa_question, meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding, sfa_meat_fat_source, sfa_why,
-} from "./sfa_meat_fat";
+  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, open_facts, question_fact, sheet_signature, target_of, type QuestionPick,
+} from "./sg_rule_engine";
+import { sg_facts, sg_rules, sg_sources } from "./sg_rules";
+import { useSgPick } from "./use_sg_pick";
+import type { SgPickStore } from "./sg_pick_store";
 import {
   eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
 } from "./eu_composite";
 
 import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
-import { apply_choice, apply_text, empty_input, type ReviewInput } from "./review_input";
+import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { draft_countries, encode_draft, id_country, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
 import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import type { SaveState } from "./draft_saver";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import {
-  current_index, edit_target, is_last_question, next_from_hs, next_question, open_target, previous_question, shown_stage, start_flow, view_stage,
+  current_index, edit_target, is_last_question, needs_pick, next_from_hs, next_question, open_target, previous_question, prune_trail, question_position,
+  shown_stage, start_flow, view_stage,
   type FlowMove, type FlowStage, type FlowTarget, type ReviewFlow,
 } from "./review_flow";
-import { wording_notice_text, wording_question_ids, wording_view } from "./sfa_wording";
-import { useSfaWording } from "./use_sfa_wording";
-import type { SfaWordingStore } from "./sfa_wording_store";
 import styles from "./regulations.module.css";
 
 function fr_why_for(id: string) {
@@ -230,9 +233,16 @@ function ProductFacts({ product, answers, href, country }: {
           <p>이번 검토 답변(증숙) · {steam_reply_labels[steam_reply]}</p>}
         {reply && <p>이번 검토 답변 · {answer_labels[reply]}</p>}
         {meat_fat && (part.animal ?? reply) === "yes" && <p>이번 검토 답변(SFA) · {meat_fat_labels[meat_fat]}</p>}
+        {part.egg === "yes" && <p data-egg-known>달걀 원료 · 원재료 알류 표시(확인됨)</p>}
+        {country.code === "sg" && ["egg_ingredient", "egg_item_form", "egg_salted_preserved"].map((fact_id) => {
+          const value = answers[fact_question_id(product, fact_id, target_of(product.parts.indexOf(part))) ?? ""];
+          const label = value && sg_facts[fact_id].options.find((option) => option.value === value)?.label;
+          return label ? <p key={fact_id}>이번 검토 답변(SFA 가공란) · {sg_facts[fact_id].label} · {label}</p> : null;
+        })}
       </li>;
     })}</ul> : <p className={styles.note}>등록된 구성품이 없습니다.</p>}
     {small && <p className={styles.note}>완제품 답변(SFA) · {small_labels[small]}</p>}
+    {country.code === "sg" && answers[sg_facts.egg_import_unit.question_kind] && <p className={styles.note}>완제품 답변(SFA 가공란) · {sg_facts.egg_import_unit.label} · {sg_facts.egg_import_unit.options.find((option) => option.value === answers[sg_facts.egg_import_unit.question_kind])?.label}</p>}
     <Link href={href}>제품 관리에서 원자료 보기</Link>
   </details>;
 }
@@ -249,22 +259,42 @@ function Candidates({ reply }: { reply?: Answer }) {
 
 type Question = ReturnType<typeof review_questions>[number];
 
-function QuestionAside({ question, answer, steam, country, product, code, animal, sfa, comp }: {
+// 싱가포르 규칙 질문의 ‘왜 묻나요?’: 확인하려는 사실, 이 사실을 쓰는 규칙과 지금 판정, 답에 따라 달라지는 서류, 공식 출처(절·확인일).
+// 모두 규칙 데이터(sg_rules.ts)에서 가져온다. AI가 쓴 문장은 여기에 쓰지 않는다.
+function RuleAside({ question, product, statuses }: {
+  question: Question; product: ReviewProduct; statuses: Record<string, { status: string; title: string }>;
+}) {
+  const found = question_fact(product, question.id)!;
+  const fact = sg_facts[found.fact];
+  const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
+  return <>
+    <h4>왜 이걸 묻나요? <OfficialTag /></h4>
+    <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
+    <p className={styles.note}><small>답할 근거 · {fact.evidence}</small></p>
+    {rules.map((rule) => {
+      const docs = rule.documents.filter((doc) => fact.affects.includes(doc.id));
+      return <div key={rule.id} data-why-rule={rule.id}>
+        <p className={styles.sfa_now}>{rule.title} · 지금 판정 <strong>{statuses[rule.id]?.status ?? "—"}</strong>{statuses[rule.id] ? ` · ${statuses[rule.id].title}` : ""}</p>
+        {docs.length > 0 && <p><small>답에 따라 달라지는 서류 · {docs.map((doc) => doc.name).join(", ")}</small></p>}
+      </div>;
+    })}
+    <span className={styles.source_links}>{fact.source_ids.map((id) => <a key={id} href={sg_sources[id].url} target="_blank" rel="noreferrer" data-why-source={id}>{sg_sources[id].title} ↗</a>)}</span>
+    <p className={styles.note}><small>{fact.source_ids.map((id) => `${sg_sources[id].section} · 확인일 ${sg_sources[id].checked_on}`).join(" / ")}</small></p>
+  </>;
+}
+
+function QuestionAside({ question, answer, steam, country, product, code, animal, sfa, egg, comp }: {
   question: Question; answer?: Answer; steam?: Answer; country: Country; product: ReviewProduct;
   code: ReturnType<typeof classification>; animal: ReturnType<typeof animal_finding>;
-  sfa: ReturnType<typeof sfa_meat_fat_finding> | null; comp: ReturnType<typeof fr_comp_finding> | null;
+  sfa: ReturnType<typeof sfa_meat_fat_finding> | null; egg: ReturnType<typeof sg_processed_egg_finding> | null;
+  comp: ReturnType<typeof fr_comp_finding> | null;
 }) {
   return <aside className={styles.aside} aria-label="답변에 따른 검토 결과" aria-live="polite" aria-atomic="true">
     {product.steam_parts.some((part) => steam_question_id(product, part) === question.id) ? <>
       <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
       <Candidates reply={steam} /><p>{code.title}</p>
-    </> : is_sfa_question(question.id) && sfa ? <>
-      <h4>왜 이걸 묻나요? <OfficialTag /></h4>
-      <p>{sfa_why}</p>
-      <p className={styles.sfa_now}>현재 판정 · <strong>{sfa.status}</strong> · {sfa.title}</p>
-      <a href={sfa_meat_fat_source.url} target="_blank" rel="noreferrer">{sfa_meat_fat_source.name} ↗</a>
-      <p className={styles.note}><small>FAQ ‘common mistakes … when classifying their products’ · 페이지 갱신 {sfa_meat_fat_source.page_updated_on} · 확인일 <time dateTime={sfa_meat_fat_source.checked_on}>{sfa_meat_fat_source.checked_on}</time></small></p>
-    </> : is_fr_question(question.id) && comp ? <>
+    </> : country.code === "sg" && sfa && egg && is_sg_rule_question(product, question.id) ? <RuleAside question={question} product={product}
+      statuses={{ sg_meat_fat_small_amount: sfa, sg_processed_egg: egg }} /> : is_fr_question(question.id) && comp ? <>
       <h4>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></h4>
       <p>{fr_why_for(question.id)}</p>
       <p className={styles.sfa_now}>현재 판정 · <strong>{comp.status}</strong> · {comp.title}</p>
@@ -305,21 +335,31 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 
 // 제품 특성 카드. 한 카드에 한 질문만 보이고 ‘이전’·‘다음’으로 카드 내용만 바뀐다(카드 id는 그대로).
 // 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
-function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, docs_toggle, docs_panel, status }: {
-  question: Question; position: string; answer?: Answer; texts: Texts; view: ReturnType<typeof wording_view>; last: boolean; guide: boolean;
+// 질문 제목과 그 아래 안내. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
+//   - 제목(2026-12-05 보완): 답한 질문은 답할 때 보인 문구(input.shown)를 그대로 보인다. 다시 열어도 같은 문장이고, 저장 이력도 이 문장이다.
+//     기록이 없는 답(예전 초안)은 기본 제목이며 AI 문구를 추정하지 않는다. 미답 질문은 지금 고른 다음 질문이면 AI 문장(의미 검증 통과분), 아니면 기본 제목.
+//   - reviewed: AI가 고른 사실이지만 자유 문장의 뜻을 확실히 검증하기 어려워 검토된 기본 질문을 쓴 경우.
+//   - 안내(notice)는 지금 ‘다음 질문’으로 고른 미답 질문에만 붙는다.
+type TitleView = { title: string; source: "ai" | "base"; notice: "ai" | "default" | null; pick?: QuestionPick; reviewed?: boolean; recorded?: boolean };
+function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, docs_toggle, docs_panel, status }: {
+  question: Question; position: string; answer?: Answer; texts: Texts; view: TitleView; last: boolean; guide: boolean; waiting_next: boolean;
   finding: Omit<Parameters<typeof QuestionAside>[0], "question" | "answer">;
   set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
   docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode;
 }) {
+  // 답하는 순간 화면에 보인 제목. 답이 실제로 바뀔 때만 저장된다(review_input.ts apply_choice).
+  const wording: ShownWording = { text: view.title, by: view.source };
   return <div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
     <div className={styles.columns}>
       <div>
         <p className={styles.kicker} data-question-position>{position} · {question.label}{!answer && <span className={styles.unanswered_tag}>미답</span>}</p>
-        <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title} data-wording={view.source}>{view.title}</h3>
-        {view.notice === "ai" && <p className={styles.wording_notice} data-wording-notice="ai">
-          <a href={sfa_meat_fat_source.url} target="_blank" rel="noreferrer">{wording_notice_text.ai_link}</a>{wording_notice_text.ai_rest}
+        <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title} data-wording={view.source} data-wording-recorded={view.recorded ? "" : undefined}>{view.title}</h3>
+        {view.notice && view.pick && <p className={styles.wording_notice} data-pick-by={view.notice} data-pick-rule={view.pick.rule_id}
+          data-pick-fact={view.pick.fact_id} data-pick-target={view.pick.target} data-pick-source={view.pick.source_id}>
+          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">SFA 공식 근거</a>를 바탕으로 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
+            : <>AI가 다음 질문을 고르지 못해 규칙 순서의 기본 질문을 보여요. 그대로 답할 수 있어요. </>}
+          <small>확인할 사실 · {sg_facts[view.pick.fact_id].label} · 규칙 · {sg_rules.find((rule) => rule.id === view.pick!.rule_id)?.title}</small>
         </p>}
-        {view.notice === "failed" && <p className={styles.wording_notice} data-wording-notice="failed">{wording_notice_text.failed}</p>}
         {guide && <p role="status" className={styles.flow_guide} data-flow-guide>결과를 열기 전에 답하지 않은 질문이 있어 이 질문으로 안내했어요. 바로 확인할 수 없으면 ‘모름’이나 ‘확인할게요’를 골라도 돼요.</p>}
         <p className={styles.note}>{question.help}</p>
         <fieldset key={question.id} className={styles.question} aria-labelledby={`${ids.card_title} q_${question.id}_legend`}>
@@ -327,7 +367,7 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
           <div className={styles.options}>
             {question.options.map((option) => <label key={option.value}>
               <input type="radio" name={question.id} value={option.value} checked={answer === option.value}
-                onChange={() => set_input((old) => apply_choice(old, question.id, option.value))} />
+                onChange={() => set_input((old) => apply_choice(old, question.id, option.value, wording))} />
               <span>{option.label}</span>
             </label>)}
           </div>
@@ -344,8 +384,8 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
     <div className={`${styles.actions} ${styles.flow_actions}`}>
       {docs_toggle}
       <button type="button" data-flow="previous" onClick={previous}>이전</button>
-      <button type="button" className={styles.primary} data-flow="next" disabled={!answer}
-        aria-describedby={answer ? undefined : `${ids.card}_need`} onClick={next}>{last ? "체크리스트 보기" : "다음"}</button>
+      <button type="button" className={styles.primary} data-flow="next" disabled={!answer || waiting_next}
+        aria-describedby={answer ? undefined : `${ids.card}_need`} onClick={next}>{answer && waiting_next ? "다음 질문을 고르는 중…" : last ? "체크리스트 보기" : "다음"}</button>
     </div>
     {/* 답을 고르면 안내는 숨기되 자리는 남겨 카드 높이(페이지 끝의 스크롤 위치)가 바뀌지 않게 한다. */}
     <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
@@ -355,9 +395,9 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
 }
 
 // 제품 코드별로 마운트를 유지해 답변·진행 단계·보던 질문·필터를 보관하고, 현재 열어 둔 제품만 화면에 그린다.
-export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, wording, account }: {
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, show_start, picks, account }: {
   country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
-  show_start: () => void; wording: SfaWordingStore; account: ReviewAccount;
+  show_start: () => void; picks: SgPickStore; account: ReviewAccount;
 }) {
   const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
@@ -387,8 +427,6 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     pending.current = null;
     reveal(to);
   });
-  // 싱가포르 SFA 구성품별 질문의 제목만 AI 문구로 바꿀 수 있다. 공통 문구 하나를 화면 전체가 공유하고(wording),
-  // 열린 제품에서 제품 특성 단계를 처음 열었을 때 대상 질문이 있으면 요청을 시작한다.
   // 박스 안 스크롤 모드(①·②를 보는 동안). 렌더 직후·그리기 전에 적용해, 이어지는 이동 스크롤(useEffect)이 바뀐 레이아웃을 쓴다.
   // review_space는 제품들이 함께 쓰므로 지금 보이는 검토만 바꾼다. applied는 이 검토가 마지막으로 적용한 국가·모드다.
   //   - 같은 국가에서 ②→③(박스 → 페이지): 박스 안 스크롤만큼 페이지를 내려 같은 화면을 유지한 뒤 제한을 푼다. 그다음 reveal이 페이지를 부드럽게 내린다.
@@ -492,8 +530,15 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // ‘검토 결과 저장’. 같은 클릭의 중복 전송은 같은 요청 ID(한 건), 실패 후 ‘다시 시도’도 같은 요청 ID로 보낸다.
   const [result_save, set_result_save] = useState<ResultSave>({ status: "idle" });
   const result_busy = useRef(false);
-  const wording_state = useSfaWording(wording,
-    active && flow.reached !== "hs" && wording_question_ids(product, country.code, answers).length > 0);
+  // 싱가포르 ‘다음 질문’: 지금 제품·답의 익명 사실표로 서버에 요청한다(제품코드 + 사실표가 키, 제품 간에 섞지 않음).
+  // 서버가 관련 규칙 후보와 열린 사실을 찾고, 모델이 그중 하나를 골라 질문을 쓴다. 실패하면 규칙 순서의 기본 질문.
+  // 진행 초안을 불러오는 동안에는 요청하지 않는다(불러온 답으로 사실표가 바뀌므로).
+  const sg = country.code === "sg";
+  const sheet = build_fact_sheet(product, answers);
+  const open = sg ? open_facts(sheet) : [];
+  const pick_key = `${product.code}|${sheet_signature(sheet)}`;
+  const pick_state = useSgPick(picks, pick_key, sheet,
+    active && sg && open.length > 0 && account.mode !== "checking" && load.status !== "loading");
 
   if (!active) return null;
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 계산한다.
@@ -502,14 +547,41 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const stage = shown_stage(flow, questions);
   const index = current_index(flow, questions);
   const question = index >= 0 ? questions[index] : undefined;
-  // 제목과 그 아래 AI 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
-  const title_of = (item: Question) => wording_view(item, product, wording_state);
+  // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
+  const local_default = (reason: string) => {
+    const pick = default_pick(sheet);
+    return pick ? { pick, by: "default" as const, fallback: reason } : null;
+  };
+  const chosen = !sg || !open.length ? null
+    : pick_state.status === "ready" ? (pick_state.result.status === "ok" ? pick_state.result : local_default("done_mismatch"))
+      : pick_state.status === "failed" ? local_default("request_failed") : null;
+  const chosen_id = chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
+  const pick_waiting = sg && open.length > 0 && pick_state.status === "waiting";
+  // 다음으로 열 질문: 규칙 밖 미답 질문(시연 증숙 질문)이 있으면 그 질문, 아니면 고른 다음 질문. 프랑스는 목록 순서(undefined).
+  const other_open = questions.find((item) => !answers[item.id] && !is_sg_rule_question(product, item.id));
+  const next_id = !sg ? undefined : other_open ? other_open.id : chosen_id ?? null;
+  // 방문 기록에 이미 연 다음 질문이 있으면(‘이전’으로 돌아온 경우) AI 응답을 기다리지 않는다.
+  const waiting_next = !!pick_waiting && !other_open && needs_pick(flow, questions, answers);
+  // 제목과 그 아래 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
+  const title_of = (item: Question): TitleView => {
+    const recorded = shown_wording(input, item.id);
+    if (recorded) return { title: recorded.text, source: recorded.by, notice: null, recorded: true };
+    if (answers[item.id] !== undefined || !chosen || item.id !== chosen_id) return { title: item.title, source: "base", notice: null };
+    const index = product.parts.findIndex((_, at) => target_of(at) === chosen.pick.target);
+    const name = index >= 0 ? product.parts[index].label : product.name;
+    if (chosen.by !== "ai") return { title: item.title, source: "base", notice: "default", pick: chosen.pick };
+    // 검토된 문구를 쓰는 사실이면 제목은 화면의 기본 제목(완제품 이름 포함)이다.
+    return chosen.pick.wording === "reviewed"
+      ? { title: item.title, source: "base", notice: "ai", pick: chosen.pick, reviewed: true }
+      : { title: chosen.pick.question.replace("{대상}", () => name), source: "ai", notice: "ai", pick: chosen.pick };
+  };
   const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   const steam = steam_answer(product, answers);
   const code = classification(product, steam, country.code);
-  const animal = animal_finding(product, answers);
+  const animal = animal_finding(product, answers, country.code === "sg");
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
+  const egg = country.code === "sg" ? sg_processed_egg_finding(product, answers) : null;
   const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
   const official = classification_sources[country.code];
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
@@ -530,8 +602,28 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const hs_hint = hs_state === "missing" ? hs_country_notice[country.code]
     : "HS 확인과 별개로 ‘다음’을 눌러 제품 특성 질문에 바로 답할 수 있어요. 기본 서류는 ‘기본 서류 먼저 보기’에서 먼저 확인할 수 있어요.";
   // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
-  const finding = { country, product, code, animal, sfa, comp, steam };
+  const finding = { country, product, code, animal, sfa, egg, comp, steam };
 
+  // 카드 위 질문 번호: 싱가포르는 실제로 연 순서(방문 기록), 프랑스는 목록 순번.
+  const position = question_position(flow, questions, sg);
+  // 답 변경: 입력을 바꾸고, 답 변경으로 사라진 질문을 국가별 방문 기록에서 뺀다(review_flow.ts prune_trail).
+  function change_input(update: (old: ReviewInput) => ReviewInput, kind?: "text") {
+    change_kind.current = kind ?? "choice";
+    const next = update(input);
+    if (next === input) return;
+    set_input(next);
+    set_flows((old) => {
+      let changed = false;
+      const pruned: Partial<Record<Country["code"], ReviewFlow>> = { ...old };
+      for (const code of Object.keys(old) as Country["code"][]) {
+        const flow_now = old[code];
+        if (!flow_now) continue;
+        const after = prune_trail(flow_now, review_questions(product, code, next.answers));
+        if (after !== flow_now) { pruned[code] = after; changed = true; }
+      }
+      return changed ? pruned : old;
+    });
+  }
   function go(move: FlowMove | null) {
     if (!move) return;
     pending.current = move.to;
@@ -590,7 +682,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (!store || result_busy.current) return;
     const again = retry && result_save.status === "failed" && result_save.input === input ? result_save : null;
     const request_id = again?.request_id ?? crypto.randomUUID();
-    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => title_of(item).title);
+    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => title_of(item).title,
+      (item) => shown_wording(input, item.id)?.by ?? "unrecorded");
     result_busy.current = true;
     set_result_save({ status: "saving", request_id, snapshot, input, country: country.code });
     store.store.save_result(request_id, snapshot).then((summary) => {
@@ -671,8 +764,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         <div className={`${styles.actions} ${styles.flow_actions}`}>
           {docs_in_hs && docs_toggle}
           <Link href={href}>제품 관리 열기</Link>
-          <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next"
-            onClick={() => go(next_from_hs(flow, questions))}>{questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
+          <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next" disabled={flow.reached === "hs" && waiting_next}
+            onClick={() => go(next_from_hs(flow, questions, next_id, answers))}>{flow.reached === "hs" && waiting_next ? "질문을 고르는 중…" : questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
         </div>
         {view_now === "hs" && save_line}
         {docs_in_hs && docs_panel}
@@ -684,11 +777,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       <SectionHead section={sections.traits}>
         {questions.length > 0 && <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>답변 {answered}/{questions.length}</span>}
       </SectionHead>
-      {question ? <QuestionCard question={question} position={`질문 ${index + 1}/${questions.length}`} answer={answers[question.id]} texts={texts}
-        view={title_of(question)} last={is_last_question(flow, questions)} finding={finding}
-        set_input={(update, kind) => { change_kind.current = kind ?? "choice"; set_input(update); }}
+      {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
+        view={title_of(question)} last={is_last_question(flow, questions, answers, next_id)} finding={finding}
+        set_input={change_input}
         guide={guide?.country === country.code && guide.id === question.id}
-        previous={() => go(previous_question(flow, questions))} next={() => go(next_question(flow, questions, answers))}
+        previous={() => go(previous_question(flow, questions, sg))} next={() => go(next_question(flow, questions, answers, next_id))} waiting_next={waiting_next}
         docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={view_now === "traits" ? save_line : null} /> : <div className={styles.card}>
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>{product.parts.length ? "제품의 확인값을 반영했어요" : "등록된 구성품이 없습니다"}</h3>
         <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 아래 체크리스트를 볼 수 있어요."

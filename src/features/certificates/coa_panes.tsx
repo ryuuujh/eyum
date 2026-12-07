@@ -2,30 +2,112 @@
 
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, split_unread, split_fixes, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
 import { is_image_mime } from "./coa_files";
 import styles from "./coa.module.css";
 
 const zoom_steps = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
 
+// 배율은 보통 칸과 크게 보기가 따로 갖는다. 크게 보기는 열 때마다 100%(한 쪽이 화면에 다 들어오는 크기)에서 시작하고,
+// 닫으면 보통 칸은 크게 보기 전의 배율 그대로 (크게 보기에서 키운 배율이 보통 칸으로 넘어오지 않게)
 function useZoom() {
-  const [index, set_index] = useState(3);
+  const [index, set_index] = useState({ normal: 3, expanded: 3 });
+  const [mode, set_mode] = useState<"normal" | "expanded">("normal");
+  const step = (change: (value: number) => number) => set_index((value) => ({ ...value, [mode]: change(value[mode]) }));
   return {
-    zoom: zoom_steps[index],
-    out: () => set_index((value) => Math.max(0, value - 1)),
-    in: () => set_index((value) => Math.min(zoom_steps.length - 1, value + 1)),
-    reset: () => set_index(3),
+    zoom: zoom_steps[index[mode]],
+    out: () => step((value) => Math.max(0, value - 1)),
+    in: () => step((value) => Math.min(zoom_steps.length - 1, value + 1)),
+    reset: () => step(() => 3),
+    /** Pane이 크게 보기를 열고 닫을 때 알린다 */
+    on_expanded: (expanded: boolean) => {
+      if (expanded) set_index((value) => ({ ...value, expanded: 3 }));
+      set_mode(expanded ? "expanded" : "normal");
+    },
   };
 }
 
+/** 이 칸이 크게 보기 중인지 (원본 PDF·이미지가 한 쪽이 화면에 다 들어오게 맞추는 데 쓴다) */
+const ExpandedContext = createContext(false);
+
 // 칸 크게 보기: 화면 위에 칸 하나를 크게 띄우고(뒤는 어둡게), 문서는 가운데에 두고 칸 안에서 스크롤한다. Esc·바깥 누르기로 닫는다.
-function Pane({ title, extra, tools, bar, children }: { title: ReactNode; extra?: ReactNode; tools?: ReactNode; bar?: ReactNode; children: ReactNode }) {
-  const [expanded, set_expanded] = useState(false);
+function Pane({
+  title,
+  extra,
+  tools,
+  bar,
+  children,
+  cover,
+  on_expanded,
+  on_wheel_zoom,
+}: {
+  title: ReactNode;
+  extra?: ReactNode;
+  tools?: ReactNode;
+  bar?: ReactNode;
+  children: ReactNode;
+  /** 칸 내용 위에 가운데로 겹쳐 띄우는 안내 (예: AI 번역 중). 아래 내용은 흐리게 두고 스크롤과 상관없이 늘 가운데 */
+  cover?: ReactNode;
+  on_expanded?: (expanded: boolean) => void;
+  /** 칸 안에서 Ctrl+휠(터치패드 벌리기·오므리기 포함): 1 = 확대, -1 = 축소. 오른쪽 위 −/+와 같은 배율 단계 */
+  on_wheel_zoom?: (direction: 1 | -1) => void;
+}) {
+  const [expanded, set_expanded_state] = useState(false);
+  // 열고 닫을 때 배율(보통 칸 / 크게 보기)을 바꾸도록 알린다. Esc는 아래 효과에서 닫으므로 최신 함수를 ref로 둔다
+  const notify = useRef(on_expanded);
+  const wheel_zoom = useRef(on_wheel_zoom);
+  useEffect(() => {
+    notify.current = on_expanded;
+    wheel_zoom.current = on_wheel_zoom;
+  });
+  // Ctrl+휠은 브라우저가 화면 전체(또는 PDF 보기 안쪽)를 확대하므로 막고 칸의 배율을 바꾼다.
+  // 터치패드는 작은 값이 여러 번 오므로 모아서 한 단계씩 (passive가 아니어야 막을 수 있어 직접 붙인다)
+  const body = useRef<HTMLDivElement>(null);
+  // 크게 보기의 종이 폭: 원본 PDF 한 쪽이 창 높이에 맞는 폭과 같게 (칸 머리 아래 높이 기준이라 대조 줄이 있는 번역본 칸도 원본과 같은 폭).
+  // 글자 문서(번역본·Word 등 글자 원본)는 이 폭의 종이로 보이고, 길면 스크롤한다
+  const section = useRef<HTMLElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const [sheet, set_sheet] = useState(0);
+  useEffect(() => {
+    const box = section.current;
+    if (!expanded || !box) return;
+    const measure = () => {
+      const page_height = box.clientHeight - (head.current?.offsetHeight ?? 0);
+      set_sheet(Math.round(Math.min(box.clientWidth, max_sheet, (page_height - page_gap * 2) / page_ratio + page_gap * 2)));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [expanded]);
+  useEffect(() => {
+    const box = body.current;
+    if (!box) return;
+    let total = 0;
+    let last = 0;
+    const on_wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || !wheel_zoom.current) return;
+      event.preventDefault();
+      if (event.timeStamp - last > 300) total = 0;
+      last = event.timeStamp;
+      total += event.deltaY;
+      if (Math.abs(total) < 40) return;
+      wheel_zoom.current(total < 0 ? 1 : -1);
+      total = 0;
+    };
+    box.addEventListener("wheel", on_wheel, { passive: false });
+    return () => box.removeEventListener("wheel", on_wheel);
+  }, []);
+  const set_expanded = (value: boolean) => {
+    set_expanded_state(value);
+    notify.current?.(value);
+  };
   useEffect(() => {
     if (!expanded) return;
     const on_key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") set_expanded(false);
+      if (event.key !== "Escape") return;
+      set_expanded_state(false);
+      notify.current?.(false);
     };
     const root = document.documentElement;
     const before = root.style.overflow;
@@ -39,8 +121,8 @@ function Pane({ title, extra, tools, bar, children }: { title: ReactNode; extra?
   return (
     <>
       {expanded && <div className={styles.pane_backdrop} onClick={() => set_expanded(false)} aria-hidden="true" />}
-      <section className={styles.pane} data-expanded={expanded || undefined} role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined}>
-        <div className={styles.pane_head}>
+      <section ref={section} className={styles.pane} data-expanded={expanded || undefined} role={expanded ? "dialog" : undefined} aria-modal={expanded || undefined}>
+        <div ref={head} className={styles.pane_head}>
           <div className={styles.pane_title}>{title}</div>
           <div className={styles.pane_tools}>
             {extra}
@@ -51,7 +133,7 @@ function Pane({ title, extra, tools, bar, children }: { title: ReactNode; extra?
               title={expanded ? "작게 보기 (Esc)" : "크게 보기"}
               aria-label={expanded ? "작게 보기" : "크게 보기"}
               aria-pressed={expanded}
-              onClick={() => set_expanded((value) => !value)}
+              onClick={() => set_expanded(!expanded)}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {expanded ? <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /> : <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />}
@@ -60,7 +142,12 @@ function Pane({ title, extra, tools, bar, children }: { title: ReactNode; extra?
           </div>
         </div>
         {bar && <div className={styles.pane_bar}>{bar}</div>}
-        <div className={styles.pane_body}>{children}</div>
+        <div className={styles.pane_stage}>
+          <div ref={body} className={styles.pane_body} style={expanded && sheet ? { ["--sheet" as string]: `${sheet}px` } : undefined} inert={Boolean(cover)} data-covered={cover ? "" : undefined}>
+            <ExpandedContext.Provider value={expanded}>{children}</ExpandedContext.Provider>
+          </div>
+          {cover && <div className={styles.pane_cover}>{cover}</div>}
+        </div>
       </section>
     </>
   );
@@ -143,38 +230,47 @@ const page_gap = 12;
 const max_sheet = 832; // 폭 맞춤 최대 폭 (글자 원본 .doc 최대 폭 52rem과 같게)
 
 // PDF 미리보기: 칸 폭에 맞춰(번역본과 나란히 읽기) 쪽수만큼 높이를 잡고, 칸 안에서 스크롤한다. 확대하면 커진다.
+// 크게 보기에서는 100%일 때 한 쪽이 화면(칸 높이)에 다 들어오는 폭으로 맞춘다.
 function PdfFrame({ url, pages, title, zoom }: { url: string; pages: number; title: string; zoom: number }) {
   const { ref, width, height: box_height } = useBoxSize<HTMLDivElement>();
+  const expanded = useContext(ExpandedContext);
   const count = Math.max(1, Math.min(pages, 40));
-  const fit_width = Math.min(width, max_sheet);
+  // 한 쪽 높이 = (폭 - 여백) × 쪽 비율 + 여백 → 칸 높이에 맞는 폭
+  const page_fit = (box_height - page_gap * 2) / page_ratio + page_gap * 2;
+  const fit_width = Math.min(width, max_sheet, expanded && box_height ? page_fit : Number.POSITIVE_INFINITY);
   const frame_width = Math.round(Math.max(fit_width, 200) * zoom);
   const height = width && box_height ? Math.round(count * ((frame_width - page_gap * 2) * page_ratio + page_gap) + page_gap) : undefined;
   return (
     <div ref={ref} className={styles.pdf_wrap}>
       {/* 칸 크기를 잰 뒤에 띄워야 미리보기가 처음부터 맞는 배율로 열린다 */}
       {height ? (
-        <iframe
-          className={styles.pane_frame}
-          style={{ width: `${frame_width}px`, height: `${height}px` }}
-          src={`${url}#toolbar=0&navpanes=0&view=FitH`}
-          title={`원본 미리보기: ${title}`}
-        />
+        <div className={styles.pdf_sheet} style={{ width: `${frame_width}px`, height: `${height}px` }}>
+          <iframe className={styles.pane_frame} src={`${url}#toolbar=0&navpanes=0&view=FitH`} title={`원본 미리보기: ${title}`} />
+          {/* PDF 보기는 별도 화면이라 Ctrl+휠이 그 안에서만 확대된다. 투명한 덮개로 휠을 칸이 받게 해
+              Ctrl+휠은 칸 배율(−/+)로, 그냥 휠은 칸 스크롤로 */}
+          <div className={styles.pdf_cover} aria-hidden="true" />
+        </div>
       ) : null}
     </div>
   );
 }
 
 // 이미지 원본: PDF와 같이 칸 폭에 맞추고, 확대하면 커지고 스크롤한다.
+// 크게 보기에서는 100%일 때 그림 전체가 화면(칸 높이)에 다 들어오게 맞춘다.
 function FitImage({ url, title, zoom }: { url: string; title: string; zoom: number }) {
-  const { ref, width } = useBoxSize<HTMLDivElement>();
+  const { ref, width, height } = useBoxSize<HTMLDivElement>();
+  const expanded = useContext(ExpandedContext);
+  const [ratio, set_ratio] = useState(0); // 그림 가로/세로
   const pad = 24;
+  const height_fit = expanded && height && ratio ? (height - pad) * ratio : Number.POSITIVE_INFINITY;
   return (
     <div ref={ref} className={styles.image_wrap}>
       {/* eslint-disable-next-line @next/next/no-img-element -- 사용자가 올린 원본 파일(blob)을 그대로 보여 준다 */}
       <img
         src={url}
         alt={`원본 성적서: ${title}`}
-        style={width ? { width: `${Math.round(Math.min(width - pad, max_sheet) * zoom)}px`, height: "auto" } : undefined}
+        onLoad={(event) => set_ratio(event.currentTarget.naturalWidth / Math.max(1, event.currentTarget.naturalHeight))}
+        style={width ? { width: `${Math.round(Math.min(width - pad, max_sheet, height_fit) * zoom)}px`, height: "auto" } : undefined}
       />
     </div>
   );
@@ -223,7 +319,7 @@ export function OriginalPane({
     <Pane
       title={
         <>
-          <span className={styles.pane_icon} aria-hidden="true">
+          <span className={styles.pane_icon} data-tone="green" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
               <path d="M14 3v5h5" />
@@ -234,6 +330,8 @@ export function OriginalPane({
         </>
       }
       tools={<ZoomTools zoom={zoom} />}
+      on_expanded={zoom.on_expanded}
+      on_wheel_zoom={(direction) => (direction > 0 ? zoom.in() : zoom.out())}
     >
       {!file ? (
         <div className={styles.empty_pane}>원본이 없습니다.</div>
@@ -291,6 +389,55 @@ function cell_fixes(issues: VerifyIssue[], source: string, target: string) {
   return { diff: join_adjacent_fixes(diff, source, target), words };
 }
 
+/**
+ * [자세히]의 원문·처음 번역·지금 번역이 길면(문단) 바뀐 낱말 앞뒤만 짧게 보이고 그 낱말을 강조한다 (2026-12-05 담당자 요청).
+ * 고칠 곳 'wfith → with'에서 지금 번역은 wfith, 처음 번역은 with를 찾는다. 원문에서 못 찾으면 번역에서 찾은 자리와 비슷한 비율의 자리를 보인다
+ */
+const excerpt_limit = 90;
+const excerpt_side = 38;
+type Excerpt = { parts: { text: string; mark: boolean }[]; ratio: number | null };
+function fix_terms(fixes: string[], side: "now" | "was") {
+  return fixes.flatMap((fix) => {
+    const cut = fix.lastIndexOf(" → ");
+    if (cut < 0) return [];
+    const value = (side === "now" ? fix.slice(0, cut) : fix.slice(cut + 3)).trim();
+    return value && !/^\(.*\)$/.test(value) ? [value] : [];
+  });
+}
+function make_excerpt(text: string, terms: string[], ratio: number | null, cut = true): Excerpt {
+  const hits = terms.flatMap((term) => {
+    const out: { at: number; end: number }[] = [];
+    for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + term.length)) out.push({ at, end: at + term.length });
+    return out;
+  }).sort((a, b) => a.at - b.at);
+  const first = hits[0];
+  let start = 0;
+  let end = text.length;
+  if (cut && text.length > excerpt_limit && (first || ratio !== null)) {
+    const center = first ? first.at : Math.round((ratio ?? 0) * text.length);
+    start = Math.max(0, center - excerpt_side);
+    end = Math.min(text.length, (first ? first.end : center) + excerpt_side);
+    // 낱말 중간에서 자르지 않게 띄어쓰기에 맞춘다
+    if (start > 0) start = text.indexOf(" ", start) + 1 || start;
+    if (end < text.length) end = text.lastIndexOf(" ", end) > start ? text.lastIndexOf(" ", end) : end;
+  }
+  const parts: Excerpt["parts"] = [];
+  let at = start;
+  for (const hit of hits) {
+    if (hit.at < at || hit.end > end) continue;
+    if (hit.at > at) parts.push({ text: text.slice(at, hit.at), mark: false });
+    parts.push({ text: text.slice(hit.at, hit.end), mark: true });
+    at = hit.end;
+  }
+  if (at < end) parts.push({ text: text.slice(at, end), mark: false });
+  if (start > 0) parts.unshift({ text: "… ", mark: false });
+  if (end < text.length) parts.push({ text: " …", mark: false });
+  return { parts, ratio: first ? first.at / Math.max(1, text.length) : null };
+}
+function ExcerptText({ excerpt }: { excerpt: Excerpt }) {
+  return <>{excerpt.parts.map((part, index) => (part.mark ? <mark key={index} className={styles.issue_mark}>{part.text}</mark> : <span key={index}>{part.text}</span>))}</>;
+}
+
 function IssueNotes({
   issues,
   source,
@@ -308,6 +455,8 @@ function IssueNotes({
   on_restore?: () => void;
 }) {
   const [open, set_open] = useState<string | null>(null);
+  // 긴 문단이면 바뀐 낱말 앞뒤만 보이다가 [전체 보기]로 펼침
+  const [full, set_full] = useState(false);
   // 자세히 창은 화면 기준(fixed)으로 띄워 번역본 칸·창 오른쪽 끝에서 잘리지 않게 한다.
   // 버튼 아래(자리가 없으면 위)에, 화면 좌우 끝을 넘지 않게 놓고, 창을 스크롤하거나 크기를 바꾸면 닫는다
   const [anchor, set_anchor] = useState<DOMRect | null>(null);
@@ -409,6 +558,7 @@ function IssueNotes({
               onClick={(event) => {
                 set_anchor(event.currentTarget.getBoundingClientRect());
                 set_open(is_open ? null : group.id);
+                set_full(false);
               }}
               title="눌러서 자세히 보기"
             >
@@ -424,17 +574,38 @@ function IssueNotes({
                 style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }}
               >
                 <strong>{group.title}</strong>
-                <dl>
-                  <dt>원문</dt>
-                  <dd>{source || "-"}</dd>
-                  {group.with_ai && (
+                {(() => {
+                  // 고칠 곳(빨강)이고 글이 길면 바뀐 낱말 앞뒤만. 지금 번역에서 찾은 자리를 원문·처음 번역에도 맞춘다
+                  const texts = group.manual ? [] : group.fixes.map((fix) => fix.text);
+                  const long = !group.manual && [source, base_target ?? "", target].some((text) => text.length > excerpt_limit);
+                  const short = long && !full;
+                  const now = make_excerpt(target, fix_terms(texts, "now"), null, short);
+                  const was = make_excerpt(base_target ?? "", fix_terms(texts, "was"), now.ratio, short);
+                  const src = make_excerpt(source, fix_terms(texts, "was"), now.ratio ?? was.ratio, short);
+                  const show = (text: string, cut: Excerpt) => (text ? <ExcerptText excerpt={cut} /> : "-");
+                  return (
                     <>
-                      <dt>{base_name}</dt>
-                      <dd>{base_target || "-"}</dd>
+                      <dl>
+                        <dt>원문</dt>
+                        <dd>{show(source, src)}</dd>
+                        {group.with_ai && (
+                          <>
+                            <dt>{base_name}</dt>
+                            <dd>{show(base_target ?? "", was)}</dd>
+                          </>
+                        )}
+                        <dt>{group.with_ai ? "지금 번역" : "번역문"}</dt>
+                        <dd>{show(target, now)}</dd>
+                      </dl>
+                      {long && (
+                        <button type="button" className={styles.issue_full} onClick={() => set_full((value) => !value)}>
+                          {full ? "바뀐 곳만 보기" : "전체 보기"}
+                        </button>
+                      )}
                     </>
-                  )}
-                  <dt>{group.with_ai ? "지금 번역" : "번역문"}</dt>
-                  <dd>{target || "-"}</dd>
+                  );
+                })()}
+                <dl>
                   {group.fixes.length > 0 && (
                     <>
                       <dt>{group.manual ? "확인할 것" : "고칠 곳"}</dt>
@@ -565,6 +736,34 @@ function place_of(blocks: DocBlock[], at: string | null, line: string) {
   return short_text(first.split(/[:：]/)[0], 18);
 }
 
+/** 마우스 설명: 그 자리의 원문 줄과 번역본 줄을 함께 (2026-12-05 담당자 요청). 자리를 모르면 대조에서 받은 줄 그대로 */
+function lines_of(blocks: DocBlock[], at: string | null, line: string) {
+  if (at) {
+    const [id, row] = at.split(":");
+    const block = blocks.find((item) => item.id === id);
+    const cells = block?.kind === "table" && row !== undefined ? block.rows[Number(row)]?.cells : undefined;
+    if (cells) {
+      const show = (side: "source" | "target") => short_text(cells.map((cell) => cell[side].trim() || "(빈칸)").join(" | "), 200);
+      return `원문: ${show("source")}
+번역본: ${show("target")}`;
+    }
+    if (block && block.kind !== "table" && block.kind !== "signature") return `원문: ${short_text(block.source, 200)}
+번역본: ${short_text(block.target, 200) || "(빈칸)"}`;
+  }
+  return line;
+}
+
+
+/** 쪽이 바뀌는 블록 → 그 쪽 번호 (AI가 원본 PDF를 읽어 쪽 번호를 준 번역본만). 첫 블록 앞에는 구분선을 두지 않는다 */
+function page_starts(blocks: DocBlock[]) {
+  const out = new Map<string, number>();
+  blocks.forEach((block, index) => {
+    const before = blocks[index - 1]?.page;
+    if (index > 0 && block.page && before && block.page !== before) out.set(block.id, block.page);
+  });
+  return out;
+}
+const page_loc = (page: number) => `page:${page}`;
 
 // 업로드한 원문 기준 대조 결과 한 줄 + 자세히
 // 빨강: 값·단위·날짜가 다르거나 시험명–결과 짝이 바뀜 / 주황: 시험명–결과 짝을 자동으로 판정할 수 없어 직접 확인 필요 / 초록: 모두 확인됨
@@ -640,14 +839,14 @@ function SourceCheckLine({
         바로 가기
       </button>
     ) : null;
-  // 한 줄 = [어디] [무엇을 어떻게 고칠지] [바로 가기]. 줄 전체 내용은 마우스를 올리면 보인다
+  // 한 줄 = [어디] [무엇을 어떻게 고칠지] [바로 가기]. 그 자리의 원문·번역본 줄은 마우스를 올리면 보인다
   type Row = { where: string; what: string; full: string; at: string | null };
   const rows = (items: Row[], unit = "곳") => (
     <ul className={styles.fix_rows}>
       {items.slice(0, 10).map((item, index) => (
         <li key={index}>
-          <span className={styles.fix_where} title={item.full}>{item.where || "-"}</span>
-          <strong className={styles.fix_what} title={item.full}>{item.what}</strong>
+          <span className={styles.fix_where} title={lines_of(blocks, item.at, item.full)}>{item.where || "-"}</span>
+          <strong className={styles.fix_what} title={lines_of(blocks, item.at, item.full)}>{item.what}</strong>
           <span className={styles.fix_go}>{go(item.at)}</span>
         </li>
       ))}
@@ -851,7 +1050,8 @@ function SourceCheckLine({
           {pages.length > 0 && (
             <span className={styles.source_amber} title={pages_note}>
               <b>직접 확인 — 그림이라 읽지 못한 쪽</b>
-              {rows([{ where: `${pages.join(", ")}쪽`, what: "원본과 눈으로 비교하기", full: pages_note, at: null }], "쪽")}
+              {/* 쪽마다 한 줄, 번역본에 그 쪽 구분선이 있으면 [바로 가기] (2026-12-05 담당자 요청) */}
+              {rows(pages.map((page) => ({ where: `${page}쪽`, what: "원본과 눈으로 비교하기", full: pages_note, at: [...page_starts(blocks).values()].includes(page) ? page_loc(page) : null })), "쪽")}
             </span>
           )}
         </span>
@@ -871,6 +1071,8 @@ export function TranslationPane({
   header,
   bar,
   empty,
+  working,
+  target_lang,
 }: {
   blocks: DocBlock[];
   /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
@@ -887,10 +1089,14 @@ export function TranslationPane({
   /** 머리줄 아래 작업 줄 (사용 국가 · 임시 저장 · 검수 완료 · 내보내기) */
   bar?: ReactNode;
   empty: ReactNode;
+  /** AI 번역 중 안내: 번역본이 없으면 빈 칸 안내 대신, 있으면 지금 번역문 위에 겹쳐 가운데에 */
+  working?: ReactNode;
+  /** 번역 언어 (서명 칸 글을 그 언어로) */
+  target_lang: string;
 }) {
   const zoom = useZoom();
   const [show_source, set_show_source] = useState(true);
-  const checks = useMemo(() => verify_blocks(blocks), [blocks]);
+  const checks = useMemo(() => verify_blocks(blocks, target_lang), [blocks, target_lang]);
   // 위 대조 줄 수: 칸 수가 아니라 칸 [자세히]의 고칠 곳 수를 더한다
   // '원문과 다른 곳 N' = 칸의 '원문과 다름' 고칠 곳 (AI가 못 읽은 칸은 'AI가 못 읽은 곳'으로 따로), '처음 번역과 다른 곳 N' = 칸의 '처음 번역과 다름' 고칠 곳
   const cell_list = useMemo(() => {
@@ -907,9 +1113,10 @@ export function TranslationPane({
     for (const block of blocks) {
       if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => add(cell_key(block.id, r, c), cell.source, cell.target)));
       else if (block.kind !== "signature") add(block.id, block.source, block.target);
+      else add(block.id, block.source, signature_text(block.target, target_lang));
     }
     return out;
-  }, [blocks, checks]);
+  }, [blocks, checks, target_lang]);
   // 칸별 '직접 확인' 수 (칸 아래 '직접 확인 N'과 같은 셈: AI가 못 읽음 + 시험명·부정 범위·판정 짝) + 번역이 빈 칸
   const check_list = useMemo(() => {
     const out: { at: string; line: string; count: number; empty: boolean; cleared: boolean; what: string[] }[] = [];
@@ -994,6 +1201,68 @@ export function TranslationPane({
     </span>
   );
 
+  const starts = page_starts(blocks);
+  const render_block = (block: DocBlock) => {
+    if (block.kind === "table") {
+      const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+      return (
+        <table key={block.id} className={`${styles.doc_table} ${styles.edit_table}`}>
+          <tbody>
+            {block.rows.map((row, r) => (
+              <tr key={r}>
+                {Array.from({ length: columns }, (_, c) => {
+                  const cell = row.cells[c];
+                  const Cell = row.header ? "th" : "td";
+                  if (!cell) return <Cell key={c} />;
+                  const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
+                  return (
+                    <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
+                      {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
+                      <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
+                      {issues.length > 0 && (
+                        <IssueNotes
+                          issues={issues}
+                          source={cell.source}
+                          target={cell.target}
+                          base_target={cell.ai_target ?? cell.saved_target}
+                          on_ignore={(keys) => ignore_cell(block.id, r, c, keys)}
+                          on_restore={() => set_cell(block.id, r, c, cell.ai_target ?? cell.saved_target ?? cell.target)}
+                        />
+                      )}
+                    </Cell>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+    const issues = shown_issues(checks.get(block.id));
+    const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
+    return (
+      <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
+        {show_source && block.source && <div className={styles.source_hint}>{block.kind === "bullet" ? `• ${block.source}` : block.source}</div>}
+        {block.kind === "signature" ? (
+          // 서명 칸: 처음에는 번역 언어의 '서명·직인: ____' 빈 자리, 담당자가 고칠 수 있다. 내보낸 파일에 그대로 들어간다
+          <EditText value={signature_text(block.target, target_lang)} on_change={(value) => set_text(block.id, value)} label="서명 칸" />
+        ) : (
+          <EditText value={block.target} on_change={(value) => set_text(block.id, value)} label="번역문" />
+        )}
+        {issues.length > 0 && (
+          <IssueNotes
+            issues={issues}
+            source={block.source}
+            target={block.kind === "signature" ? signature_text(block.target, target_lang) : block.target}
+            base_target={block.kind === "signature" ? signature_text(signature_note, target_lang) : (block.ai_target ?? block.saved_target)}
+            on_ignore={(keys) => ignore_text(block.id, keys)}
+            // 서명 칸의 처음 글은 저장된 표시(보일 때 번역 언어의 빈 자리 글)
+            on_restore={() => set_text(block.id, block.kind === "signature" ? signature_note : (block.ai_target ?? block.saved_target ?? block.target))}
+          />
+        )}
+      </div>
+    );
+  };
   return (
     <Pane
       title={
@@ -1016,9 +1285,12 @@ export function TranslationPane({
         ) : null
       }
       tools={<ZoomTools zoom={zoom} />}
+      on_expanded={zoom.on_expanded}
+      on_wheel_zoom={(direction) => (direction > 0 ? zoom.in() : zoom.out())}
+      cover={blocks.length ? working : undefined}
     >
       {!blocks.length ? (
-        <div className={styles.empty_pane}>{empty}</div>
+        <div className={styles.empty_pane}>{working ?? empty}</div>
       ) : (
         <>
           {/* 대조 줄: 보여 줄 표시가 있을 때만 (원본 글자를 읽지 못했고 칸 경고도 없으면 줄을 비워 두지 않는다) */}
@@ -1045,63 +1317,15 @@ export function TranslationPane({
           )}
           <div className={styles.doc} style={{ ["--zoom" as string]: zoom.zoom }}>
             {blocks.map((block) => {
-              if (block.kind === "table") {
-                const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
-                return (
-                  <table key={block.id} className={`${styles.doc_table} ${styles.edit_table}`}>
-                    <tbody>
-                      {block.rows.map((row, r) => (
-                        <tr key={r}>
-                          {Array.from({ length: columns }, (_, c) => {
-                            const cell = row.cells[c];
-                            const Cell = row.header ? "th" : "td";
-                            if (!cell) return <Cell key={c} />;
-                            const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
-                            return (
-                              <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
-                                {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
-                                <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
-                                {issues.length > 0 && (
-                                  <IssueNotes
-                                    issues={issues}
-                                    source={cell.source}
-                                    target={cell.target}
-                                    base_target={cell.ai_target ?? cell.saved_target}
-                                    on_ignore={(keys) => ignore_cell(block.id, r, c, keys)}
-                                    on_restore={() => set_cell(block.id, r, c, cell.ai_target ?? cell.saved_target ?? cell.target)}
-                                  />
-                                )}
-                              </Cell>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                );
-              }
-              const issues = block.kind === "signature" ? [] : shown_issues(checks.get(block.id));
-              const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
-              return (
-                <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
-                  {show_source && block.source && <div className={styles.source_hint}>{block.kind === "bullet" ? `• ${block.source}` : block.source}</div>}
-                  {block.kind === "signature" ? (
-                    <p className={styles.doc_signature}>{block.target}</p>
-                  ) : (
-                    <EditText value={block.target} on_change={(value) => set_text(block.id, value)} label="번역문" />
-                  )}
-                  {issues.length > 0 && (
-                    <IssueNotes
-                      issues={issues}
-                      source={block.source}
-                      target={block.target}
-                      base_target={block.kind === "signature" ? undefined : (block.ai_target ?? block.saved_target)}
-                      on_ignore={(keys) => ignore_text(block.id, keys)}
-                      on_restore={() => block.kind !== "signature" && set_text(block.id, block.ai_target ?? block.saved_target ?? block.target)}
-                    />
-                  )}
+              // 원본 쪽이 바뀌는 곳에 '2쪽' 구분선. 그림으로 된 쪽(missing_pages)이면 주황으로 '원본과 눈으로 비교' (내보낸 파일에는 넣지 않음)
+              const page = starts.get(block.id);
+              const image_page = page !== undefined && (missing_pages ?? []).includes(page);
+              const mark = page !== undefined && (
+                <div className={styles.page_mark} data-loc={page_loc(page)} data-image={image_page ? "" : undefined} title={image_page ? "원본에서 결과표가 그림으로 된 쪽입니다. 이 쪽 값은 자동 대조에서 빠지니 원본과 눈으로 비교해 주세요." : undefined}>
+                  <span>{page}쪽{image_page ? " · 그림으로 된 쪽 — 원본과 눈으로 비교" : ""}</span>
                 </div>
               );
+              return <Fragment key={block.id}>{mark}{render_block(block)}</Fragment>;
             })}
           </div>
         </>

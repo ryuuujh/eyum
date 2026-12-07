@@ -55,7 +55,7 @@ export function has_unmapped_sample_numbers(text: string): boolean {
   });
 }
 
-export function split_by_product(text: string, rows_only = false): { product: string; text: string; aliases?: string[] }[] {
+export function split_by_product(text: string, rows_only = false, include_preamble = true): { product: string; text: string; aliases?: string[] }[] {
   const lines = text.split('\n');
   const heads: { line: number; name: string; korean: boolean; aliases: string[] }[] = [];
   lines.forEach((l, n) => {
@@ -72,7 +72,7 @@ export function split_by_product(text: string, rows_only = false): { product: st
   });
   if (rows_only) return heads.map((head) => ({ product: head.name, aliases: head.aliases, text: lines[head.line] }));
   if (new Set(heads.map((h) => h.name.replace(/\s+/g, ''))).size < 2) return [];
-  const pre = [...new Set([...lines.slice(0, heads[0].line), ...lines.filter((line) => line.trim() === orphan_row_marker)])].join('\n').trim();
+  const pre = [...new Set([...(include_preamble ? lines.slice(0, heads[0].line) : []), ...lines.filter((line) => line.trim() === orphan_row_marker)])].join('\n').trim();
   return heads.map((h, k) => ({
     product: h.name,
     aliases: h.aliases,

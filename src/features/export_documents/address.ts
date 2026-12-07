@@ -1,5 +1,6 @@
 // 바이어 주소 한 줄 → 주소 1·2, 도시, 우편번호 (Claude, 11/30)
-// 기본은 서버의 AI 분리(/api/export_documents/address_split). 키가 없거나 실패하면 이 규칙으로 나눈다.
+// [주소 분리] 버튼: 서버의 AI 분리(/api/export_documents/address_split). 키가 없거나 실패하면 이 규칙으로 나눈다.
+// PI 불러오기는 주소를 나누지 않고 한 줄로만 가져온다 (AI도 부르지 않음).
 import type { CountryCode } from "./types";
 
 export type SplitAddress = { line1: string; line2: string; city: string; state: string; postal: string };

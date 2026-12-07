@@ -8,6 +8,7 @@ import { list_accessories, type AccessoryOption } from '../data';
 import { ExportSelectionCheckbox } from '../export_selection_checkbox';
 import { delete_accessory, delete_option } from '../actions';
 import { AddOptionButton } from './add_option_button';
+import { ExportSelectionBulk } from '@/app/products/export_selection_bulk';
 
 type State = AccessoryOption['state'];
 // 나쁜 순서 (물품 줄에는 옵션 중 가장 나쁜 상태를 보여 준다)
@@ -29,7 +30,10 @@ export async function AccessoryList() {
     <section id="accessories">
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
-        {items && <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>}
+        {items && <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
+          <ExportSelectionBulk kind="accessory" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} />
+          <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>
+        </div>}
       </div>
       {!items ? (
         <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 보여요. (로그인 기능이 생기기 전 안전장치)</p>
@@ -50,7 +54,7 @@ export async function AccessoryList() {
                 );
                 const parent = (
                   <tr key={a.id} className={cx("border-t border-slate-100")}>
-                    <td className={cx(ui.td)}>{!many && <ExportSelectionCheckbox option_id={one.optionId} selected={one.exportSelected} archived={false} label={a.name} />}</td>
+                    <td className={cx(ui.td)}>{!many && <ExportSelectionCheckbox key={String(one.exportSelected)} option_id={one.optionId} selected={one.exportSelected} archived={false} label={a.name} />}</td>
                     <td className={cx(ui.td)}>
                       <Link href={`/products/accessories/${a.id}`} className={cx("font-semibold text-primary hover:underline")}>{a.name}</Link>
                       {many && <span className={cx("ml-2 text-xs text-slate-500")}>옵션 {opts.length}개</span>}
@@ -70,7 +74,7 @@ export async function AccessoryList() {
                 );
                 const children = many ? opts.map((o) => (
                   <tr key={o.optionId} className={cx("border-t border-slate-100 bg-slate-50")}>
-                    <td className={cx(ui.td)}><ExportSelectionCheckbox option_id={o.optionId} selected={o.exportSelected} archived={false} label={`${a.name} ${o.optionName}`} /></td>
+                    <td className={cx(ui.td)}><ExportSelectionCheckbox key={String(o.exportSelected)} option_id={o.optionId} selected={o.exportSelected} archived={false} label={`${a.name} ${o.optionName}`} /></td>
                     <td className={cx(`${ui.td} pl-8 text-slate-700`)}>└ {o.optionName || '기본'}{[o.material, o.purpose].some((x) => x && x !== o.optionName) && <span className={cx("ml-2 text-xs text-slate-500")}>{[o.material, o.purpose].filter((x) => x && x !== o.optionName).join(' · ')}</span>}</td>
                     <td className={cx(ui.td)}>{hs_of(o)}</td>
                     <td className={cx(ui.td)}><StateText s={o.state} /></td>

@@ -5,6 +5,7 @@ import { ProductsScreen } from '@/components/ui/products_screen';
 import { AccessoryList } from '@/features/accessories/components/accessory_list';
 import { HsVersionBox } from '@/features/products/hs_data_banner';
 import { ExportToggle } from './export_toggle';
+import { ExportSelectionBulk } from './export_selection_bulk';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
@@ -14,7 +15,7 @@ import { build_detail_view } from '@/features/products/view';
 export const dynamic = 'force-dynamic';
 
 export default async function ProductsPage({ searchParams }: WorkspacePageProps) {
-  const products = await get_products();
+  const products = await get_products({ registration_order: true });
   const can_delete = !product_write_restricted();
   const rows = await Promise.all(
     products.map(async (p) => {
@@ -38,7 +39,10 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     <section className={cx("mb-10")}>
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
-        <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
+        <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
+          <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
+          <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
+        </div>
       </div>
       <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
         <table className={cx("w-full min-w-[640px] text-sm")}>
@@ -56,7 +60,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           <tbody>
             {rows.map(({ p, components, total, parts }) => (
               <tr key={p.id} className={cx("border-t border-slate-100 hover:bg-slate-50")}>
-                <td className={cx("px-4 py-3")}><ExportToggle code={p.code} selected={p.export_selected} /></td>
+                <td className={cx("px-4 py-3")}><ExportToggle key={String(p.export_selected)} code={p.code} selected={p.export_selected} /></td>
                 <td className={cx("px-4 py-3")}>
                   <Link href={`/products/${p.code}`} className={cx("font-semibold text-primary hover:underline")}>{p.name_ko}</Link>
                   {p.name_en && <div className={cx("text-xs text-slate-500")}>{p.name_en}</div>}

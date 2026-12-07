@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
-import { row_matches } from "./checklist";
+import { checklist_split, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
 import { certificate_type_note } from "./eu_composite";
 import { build_snapshot, type ReviewSnapshot } from "./review_snapshot";
@@ -41,6 +41,8 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
   const overlaps = rows.filter((row) => filters.filter((item) => item !== "전체" && row_matches(row, item)).length > 1);
   const unanswered = snapshot.unanswered.length;
   const source = snapshot.classification_source;
+  // 판정 대기 종류가 있는 국가(싱가포르)만 3구분 요약을 보인다. 예전 스냅샷(종류 없음)과 프랑스는 그대로.
+  const split = checklist_split(rows);
 
   return <>
     <section className={styles.card}>
@@ -84,6 +86,11 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
       <p className={styles.note}>{official_label
         ? `‘${official_label}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
         : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
+      {split && <div className={result.group} data-checklist-split>
+        <SplitList kind="ready" title="현재 준비할 서류" rows={split.ready} empty="지금 답으로 필수로 정해진 서류가 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
+        <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
+        <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
+      </div>}
       {groups.map((group) => {
         const visible = group.rows.filter((row) => row_matches(row, filter));
         if (!visible.length) return null;
@@ -127,10 +134,16 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                 {row.scope_basis && <p className={styles.note}><small>적용 품목 범위 근거 · {row.scope_basis}</small></p>}
               </div>}
               {row.documents && <div className={result.documents}>
-                <h4>준비할 자료 · 앱에서 준비 상태만 안내</h4>
-                <ul>{row.documents.map((doc) => <li key={doc.name}>
-                  <strong>{doc.name}</strong><small>{doc.owner} · 준비 필요{doc.reference ? ` · ${doc.reference}` : ""}</small>
-                </li>)}</ul>
+                {/* 서류 종류(kind)가 있으면 제출 서류와 준비 업무를 나눠 보인다. 없으면(예전 저장 이력·육류 평가 자료) 한 목록. */}
+                {(row.documents.some((doc) => doc.kind) ? (["submit", "prep"] as const).map((kind) => ({
+                  kind, title: kind === "submit" ? "제출 서류 · 선적마다 동봉" : "준비 업무 · 수출 전에 확인(제출 서류 아님)",
+                  docs: row.documents!.filter((doc) => (doc.kind ?? "submit") === kind),
+                })).filter((part) => part.docs.length) : [{ kind: "all", title: "준비할 자료 · 앱에서 준비 상태만 안내", docs: row.documents }]).map((part) => <div key={part.kind} data-doc-kind={part.kind}>
+                  <h4>{part.title}</h4>
+                  <ul>{part.docs.map((doc) => <li key={doc.name}>
+                    <strong>{doc.name}</strong><small>{doc.owner}{doc.timing ? ` · ${doc.timing}` : ""} · 준비 필요{doc.reference ? ` · ${doc.reference}` : ""}</small>
+                  </li>)}</ul>
+                </div>)}
                 <p className={result.approval} role="note"><b>{row.approval_label ?? "실제 승인 여부"}</b> {row.approval}</p>
                 {row.submit && <a href={row.submit.url} target="_blank" rel="noreferrer">{row.submit.name} ↗</a>}
               </div>}
@@ -149,4 +162,16 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         && <p className={styles.note} role="status">‘{filter}’ 항목이 없어요.</p>}
     </section>
   </>;
+}
+
+// 3구분 요약의 한 묶음. 행 이름·상태만 보이고, 서류·근거는 아래 행을 펼쳐 본다.
+function SplitList({ kind, title, rows, empty }: { kind: string; title: string; rows: ChecklistRow[]; empty: string }) {
+  if (!rows.length && !empty) return null;
+  return <div data-split={kind}>
+    <h3>{title} <span>{rows.length}</span></h3>
+    {rows.length ? <ul>{rows.map((row) => <li key={row.id} data-split-row={row.id}>
+      {row.name}{row.wait_kind === "official" ? " · 현지 수입자/SFA 확인 필요" : ""}
+      {row.documents?.length ? <small> — {row.documents.map((doc) => doc.name).join(", ")}</small> : null}
+    </li>)}</ul> : <p className={styles.note}>{empty}</p>}
+  </div>;
 }

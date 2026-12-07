@@ -15,6 +15,10 @@
 .grid5 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, 0.75fr) minmax(0, 1.3fr) minmax(0, 1.2fr); gap: 0 14px; align-items: end; }
 @media (max-width: 1100px) { .grid5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .grid5 { grid-template-columns: minmax(0, 1fr); } }
+/* 수출자 정보 5칸 한 줄 (12/05 요청): 회사명 · Registration No · Attn · Tel · E-mail. 담당자(Attn)는 이름이라 가장 좁게, 이메일은 넓게 */
+.shipper_grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.05fr) minmax(0, 1.35fr); gap: 0 14px; align-items: end; }
+@media (max-width: 1100px) { .shipper_grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .shipper_grid { grid-template-columns: minmax(0, 1fr); } }
 /* 선적 정보 12칸을 6칸 × 2줄로. 1·3번째 칸(Port of Loading·Port of Discharge 드롭다운)은 값이 길어 넓게, 날짜 칸은 날짜가 들어갈 만큼 */
 .grid6 { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 0.95fr) minmax(0, 1.12fr); gap: 0 10px; align-items: end; }
 @media (max-width: 1100px) { .grid6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

@@ -61,6 +61,17 @@ export function steam_label(state: SteamState) {
   return "제품 관리 응답에 없음";
 }
 
+// 원재료 트리(제품 관리 SharedIngredient[])의 알레르기 표시에 알류·난류(달걀)가 있는지. 하위 원재료까지 본다.
+const egg_allergen = /^(알류|난류|달걀|계란)/;
+function has_egg_allergen(tree: unknown): boolean {
+  if (!Array.isArray(tree)) return false;
+  return tree.some((node) => {
+    const item = node as { allergens?: unknown; children?: unknown };
+    const allergens = Array.isArray(item?.allergens) ? item.allergens : [];
+    return allergens.some((name) => typeof name === "string" && egg_allergen.test(name.trim())) || has_egg_allergen(item?.children);
+  });
+}
+
 export function read_product(product: ProductInput) {
   const field = (key: string) => product.fields.find((item) => item.key === key);
   const hs = read_hs6(product.fields);
@@ -92,10 +103,17 @@ export function read_product(product: ProductInput) {
     const same_name = product.components.filter((item) => item.name === part.name);
     // 번호는 제품 화면의 구성품 순서(components[] 순서) 그대로다. ID(랜덤) 순으로 매기면 제품 화면과 번호가 달라진다 (12/4 리뷰)
     const ordinal = occurrence + 1;
-    const label = same_name.length > 1 ? `${part.name} ${ordinal}번 (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
+    // display_name: 화면·저장 이력에 보이는 이름. 사용자가 입력한 이름(괄호 포함)을 그대로 두고 동명이면 번호만 붙인다(‘소스 (매운맛) 1번’).
+    // label: 질문 제목용으로 display_name에 양을 덧붙인 것. 답의 주인은 이름이 아니라 구성품 ID(question_id)로 가린다.
+    const display_name = same_name.length > 1 ? `${part.name} ${ordinal}번` : part.name;
+    const label = same_name.length > 1 ? `${display_name} (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
+    const ingredients = component_field("ingredients");
     return {
-      id: part.id, name: part.name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
-      question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients: component_field("ingredients"),
+      id: part.id, name: part.name, display_name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
+      question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients,
+      // 달걀 원료: 원재료 칸이 ‘확인됨’이고 원재료 트리의 알레르기 표시에 알류(난류)가 있을 때만 ‘있음’. 표시가 없다고 ‘없음’으로 보지 않는다.
+      // 원재료 이름 글자로 추정하지 않는다(싱가포르 가공란 규칙, sg_rule_engine.ts product_fact).
+      egg: confirmed(ingredients) && has_egg_allergen(part.ingredients) ? "yes" as const : undefined,
       // 원재료 구성(제품 관리 원재료 트리). 검토 초안이 구성품의 검토 근거가 바뀌었는지 비교할 때만 쓴다(review_draft.ts, 해시로만 저장).
       ingredient_tree: part.ingredients ?? null,
       steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
@@ -175,7 +193,7 @@ export function product_questions(product: ReviewProduct): Question[] {
       ],
     });
   }
-  const settled = product.parts.filter((part) => part.animal === "no").map((part) => part.name);
+  const settled = product.parts.filter((part) => part.animal === "no").map((part) => part.display_name);
   for (const part of product.parts) {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
@@ -256,8 +274,10 @@ export function classification(product: ReviewProduct, steam?: Answer, country?:
   };
 }
 
-export function animal_finding(product: ReviewProduct, answers: Answers): {
-  status: Applicability; reason: string; follow_ups: FollowUp[];
+// egg_known(싱가포르): 원재료가 ‘확인됨’이고 알류 표시가 있는 구성품(part.egg)은 동물성 원료 ‘있음’으로 본다. 싱가포르는 이 경우
+// 동물성 원료 질문을 하지 않으므로 같은 기준을 써야 판정 대기로 남지 않는다. 프랑스 흐름은 그대로(질문·답 기준).
+export function animal_finding(product: ReviewProduct, answers: Answers, egg_known = false): {
+  status: Applicability; reason: string; follow_ups: FollowUp[]; unknown?: number;
 } {
   if (!product.parts.length) {
     return { status: "판정 대기", reason: "등록된 구성품이 없어 동물성 원료 여부를 판단할 수 없습니다.",
@@ -266,8 +286,8 @@ export function animal_finding(product: ReviewProduct, answers: Answers): {
   const unknown: ReviewProduct["parts"] = [];
   const present: string[] = [];
   for (const part of product.parts) {
-    const answer = part.animal ?? answers[part.question_id];
-    if (answer === "yes") present.push(part.name);
+    const answer = part.animal ?? (egg_known && part.egg === "yes" ? "yes" : answers[part.question_id]);
+    if (answer === "yes") present.push(part.display_name);
     else if (answer !== "no") unknown.push(part);
   }
   if (!present.length && !unknown.length) {
@@ -276,13 +296,13 @@ export function animal_finding(product: ReviewProduct, answers: Answers): {
   const reasons: string[] = [];
   const follow_ups: FollowUp[] = [];
   if (unknown.length) {
-    const evidence = unknown.map((part) => `${part.name} (${field_note(part.animal_field)})`).join(", ");
+    const evidence = unknown.map((part) => `${part.display_name} (${field_note(part.animal_field)})`).join(", ");
     reasons.push(`동물성 원료 유무를 더 확인해야 하는 구성품은 ${evidence}입니다.`);
-    follow_ups.push({ owner: "원료 공급처", action: `${unknown.map((part) => part.name).join(", ")}의 동물성 원료 유무를 확인하세요.` });
+    follow_ups.push({ owner: "원료 공급처", action: `${unknown.map((part) => part.display_name).join(", ")}의 동물성 원료 유무를 확인하세요.` });
   }
   if (present.length) {
     reasons.push(`${present.join(", ")}에 동물성 원료가 있습니다. 필요한 서류는 원료 종류와 가공·보관 조건에 따라 달라집니다.`);
     follow_ups.push({ owner: "공급처·현지 수입자", action: `${present.join(", ")}의 원료 사양과 제조공정 자료로 적용 서류를 확인하세요.` });
   }
-  return { status: "판정 대기", reason: reasons.join(" "), follow_ups };
+  return { status: "판정 대기", reason: reasons.join(" "), follow_ups, unknown: unknown.length };
 }

@@ -311,6 +311,62 @@ test('save_draft_on_exit: 이 사용자로 확인한 토큰과 작성 계정(own
   }
 });
 
+test('save_draft_on_exit 본문 한도: 최종 JSON 전체의 UTF-8 바이트로 잰다(한글 3바이트). 60,000바이트까지 보내고 60,001바이트부터 fetch 전에 false', async () => {
+  const requests: any[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any) => { requests.push({ url, init }); return new Response(null, { status: 201 }); }) as any;
+  try {
+    const session = { user: { id: 'user-a' }, access_token: 'token-a' };
+    const client: any = { auth: { getSession: async () => ({ data: { session } }) }, from: () => { throw new Error('not used'); } };
+    const store = supabase_review_store(client, 'user-a', { url: 'http://db.test', key: 'publishable' });
+    await store.list_results().catch(() => {}); // 세션 확인을 먼저 마쳐 크기 검사까지 도달하게 한다
+    const product_code = 'demo-tteokbokki';
+    const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+    const draft_of = (text: string) => encode_draft(tteokbokki(), 'fr', apply_text(empty_input, 'fr_cn_basis', text));
+    // 저장 모듈이 fetch에 넘기는 최종 본문과 같은 모양(owner_id·제품코드·국가·초안·판본 포함)
+    const body_of = (text: string) => JSON.stringify({ owner_id: 'user-a', product_code, country_code: 'FR', draft: draft_of(text), draft_version: 2 });
+    // 한글(3바이트) k자 + 영문(1바이트)으로 최종 본문을 target 바이트에 정확히 맞춘다
+    const text_for = (target: number, hangul: number) => {
+      const base = bytes(body_of('가'.repeat(hangul)));
+      assert.ok(base <= target, '한글만으로 이미 목표를 넘으면 안 된다');
+      return '가'.repeat(hangul) + 'a'.repeat(target - base);
+    };
+
+    // 1) 한글이 들어가도 한도 이내면 보낸다(keepalive 한 번)
+    const small = '제20조 CN 목록 대조 근거: 돼지고기 함량 확인';
+    assert.ok(bytes(body_of(small)) > body_of(small).length, '한글이 들어가 바이트 수가 글자 수보다 크다');
+    assert.equal(store.save_draft_on_exit(product_code, 'fr', draft_of(small)), true);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].init.keepalive, true);
+    assert.equal(requests[0].init.body, body_of(small), '시험이 잰 본문이 실제로 보낸 본문과 같다');
+
+    // 2) 글자 수는 60,000 미만이지만 UTF-8로는 60,000바이트를 넘는 한글 본문: 보내지 않는다(수정 전 코드는 여기서 보냈다)
+    const korean = text_for(72_269, 23_900);
+    const korean_body = body_of(korean);
+    assert.ok(korean_body.length < 60_000, `글자 수 ${korean_body.length}`);
+    assert.equal(bytes(korean_body), 72_269);
+    assert.equal(store.save_draft_on_exit(product_code, 'fr', draft_of(korean)), false);
+    assert.equal(requests.length, 1, '한도를 넘으면 fetch를 호출하지 않는다(추가 0건)');
+
+    // 3) 경계값: 최종 JSON 정확히 60,000바이트는 보내고, 60,001바이트는 보내지 않는다(둘 다 한글 포함, 글자 수는 60,000 미만)
+    const at_limit = text_for(60_000, 19_000);
+    assert.equal(bytes(body_of(at_limit)), 60_000);
+    assert.ok(body_of(at_limit).length < 60_000);
+    assert.equal(store.save_draft_on_exit(product_code, 'fr', draft_of(at_limit)), true);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].init.body, body_of(at_limit));
+    assert.equal(bytes(requests[1].init.body), 60_000, '실제로 보낸 본문이 60,000바이트');
+
+    const over_limit = text_for(60_001, 19_000);
+    assert.equal(bytes(body_of(over_limit)), 60_001);
+    assert.ok(body_of(over_limit).length < 60_000);
+    assert.equal(store.save_draft_on_exit(product_code, 'fr', draft_of(over_limit)), false);
+    assert.equal(requests.length, 2, '60,001바이트는 fetch 0건');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 // 저장 모듈(가짜 Supabase 클라이언트)
 function fake_client(state: { session_user: string | null; rows: any[]; fail_insert_once?: boolean }) {
   const calls: any[] = [];

@@ -1,10 +1,13 @@
-// 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV를 브라우저 안에서만 읽고 규칙으로 분류한다 (AI·외부 서버로 보내지 않음).
+// 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV 파일은 브라우저 안에서만 읽고 규칙으로 분류한다 (파일은 서버로 보내지 않음).
+// 예외: 바이어 주소 한 줄(addr_raw, 회사명·담당자·전화·이메일·세금번호 제외)은 확인 창을 열기 전에 split_address(address.ts)가
+// 서버 /api/export_documents/address_split로 보내고, 서버 설정(ENABLE_ADDRESS_AI·OpenAI 키)이 켜져 있으면 OpenAI로 나눈다. 꺼져 있거나 실패하면 규칙으로 나눈다.
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
 import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyHit } from "./currency_detect";
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
+import { incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
 import type { Buyer, CountryCode, SourceProduct } from "./types";
 
 /**
@@ -23,7 +26,7 @@ export type PiResult = {
   doc: string; buyer: Partial<Buyer>; items: PiItem[]; addr_raw: string;
   currency: string | null;   // 문서 전체 통화 (Currency 칸, 금액 머리글 등에서 찾음. 모르면 null)
   total: { amount: number | null; text: string; currency: string | null } | null;   // 품목 표 Total 줄의 금액 (합계 확인용)
-  incoterms?: string; payment?: string; dest?: string; pod?: string;
+  incoterms?: string; payment?: string; dest?: string; pod?: string; pol?: string;
 };
 
 // ---------- 파일 → 칸 문자열 표 ----------
@@ -50,7 +53,10 @@ function cell_text(c: Cell): string {
   return String(v ?? "").replace(/\r/g, "").trim();
 }
 
-export async function grid_from_xlsx(buf: ArrayBuffer): Promise<string[][]> {
+/** 표 읽기 결과. 엑셀은 병합 칸(첫 칸이 아닌 칸 "행,열" → 첫 칸 [행, 열], 0부터)도 함께 준다 (CSV는 없음) */
+export type PiGrid = string[][] & { merged?: Map<string, [number, number]> };
+
+export async function grid_from_xlsx(buf: ArrayBuffer): Promise<PiGrid> {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
@@ -59,12 +65,13 @@ export async function grid_from_xlsx(buf: ArrayBuffer): Promise<string[][]> {
   const ws = visible.find((w) => w.actualRowCount) ?? visible[0];
   if (!ws) return [];
   const grid: string[][] = [];
+  const merged = new Map<string, [number, number]>();   // 병합 칸 중 첫 칸이 아닌 칸 → 그 병합의 첫 칸. 값은 빈 칸으로 읽힌다
   ws.eachRow({ includeEmpty: true }, (row, r) => {
     const line: string[] = [];
-    row.eachCell({ includeEmpty: true }, (c, col) => { line[col - 1] = cell_text(c); });
+    row.eachCell({ includeEmpty: true }, (c, col) => { line[col - 1] = cell_text(c); if (c.isMerged && c.master !== c) merged.set(`${r - 1},${col - 1}`, [Number(c.master.row) - 1, Number(c.master.col) - 1]); });
     grid[r - 1] = Array.from(line, (x) => x || "");
   });
-  return Array.from(grid, (l) => l ?? []);
+  return Object.assign(Array.from(grid, (l) => l ?? []), { merged });
 }
 
 /** CSV 읽기. 유럽식 엑셀은 세미콜론(;)으로 저장하므로 첫 줄들에서 더 많이 쓰인 구분 기호를 고른다 */
@@ -89,15 +96,26 @@ export function grid_from_csv(t: string): string[][] {
 
 // ---------- 표 → 항목 ----------
 const SECTION = /^(seller|shipper|exporter|beneficiary|buyer|consignee|importer|bill to|sold to|ship to|notify|payment|terms? of|price terms?|incoterms?|delivery terms?|port of|final destination|destination|description|remarks?|bank)\b/i;
+/**
+ * 값 칸에 적힌 글이 PI 칸 이름(라벨)인지: 칸 이름 전체가 알려진 라벨과 같거나 ":"로 끝나는 글.
+ * 앞부분만 보면 "Port of Incheon"(적재항 값)·"Bank transfer before shipment"(결제조건 값)도 라벨로 읽혀 기본값(부산·수령 후 30일)이 남는다 (#36 3차 리뷰)
+ */
+const LABEL_WHOLE = new RegExp("^(" + [
+  "seller", "shipper", "exporter", "beneficiary", "buyer", "consignee", "importer", "customer", "messrs\\.?", "bill to", "sold to", "ship to", "notify( party)?",
+  "payment( terms?| methods?| conditions?)?", "terms? of (payment|delivery|trade|price|sale)", "price terms?", "delivery terms?", "trade terms?", "incoterms?( 20\\d\\d)?",
+  "port of (loading|shipment|departure|export|discharge|destination|unloading|entry)", "(loading|discharge|destination) port", "place of (loading|shipment|delivery|receipt)", "pol", "pod",
+  "(final )?destination", "description( of goods)?", "remarks?", "bank( details| information| info| name| account)?", "currency", "curr\\.?",
+  "vessel( name)?", "flight( no\\.?)?", "vessel ?/ ?flight", "sailing( on or about| date)?", "invoice( no\\.?| number| date)?", "date", "pi no\\.?", "marks?( (&|and) (nos?\\.?|numbers))?", "country of origin", "origin",
+].join("|") + ")\\s*[:：]?$", "i");
+const is_label = (t: string) => !!t && (LABEL_WHOLE.test(t) || /[:：]\s*$/.test(t));
+/** 다른 항목의 칸인지: 칸 이름만 있거나, "Port of Discharge: Singapore"처럼 칸 이름 + ":" + 값 (#36 5차 리뷰: 결제조건 아래 칸의 양하항 문구를 결제조건으로 읽던 문제) */
+const is_other_field = (t: string) => {
+  if (is_label(t)) return true;
+  const i = t.search(/[:：]/);
+  return i > 0 && LABEL_WHOLE.test(t.slice(0, i).trim());
+};
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
-/** 인코텀즈부터 그 줄 끝까지 (대문자, 60자까지). 인코텀즈가 없으면 "" */
-export const incoterm_text = (v: string) => {
-  const m = String(v ?? "").match(INCOTERM);
-  if (!m || m.index == null) return "";
-  return String(v).slice(m.index).split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 60).toUpperCase();
-};
-const ROAD = /(-ro|-gil|-daero|\broad|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace)\b/i;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
@@ -183,14 +201,17 @@ const kv_key = (k: string) => {
   return "tax";
 };
 
-export function parse_pi(g: string[][], country: CountryCode): PiResult {
+export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   const at = (r: number, c: number) => String((g[r] ?? [])[c] ?? "").trim();
   const R = g.length, W = Math.max(0, ...g.map((l) => l.length));
+  // 라벨 오른쪽(없으면 아래) 칸의 값. 그 칸이 다른 라벨이면 값이 빈 것으로 본다 (#36 2차 리뷰: 빈 적재항 아래 "Port of Discharge"를 항구명으로 읽던 문제)
+  // 오른쪽 칸이 다른 라벨이면 제목이 한 행에 나란히 있는 표("Payment Terms | Port of Loading" 아래에 값)로 보고 바로 아래 칸을 읽는다 (#36 4차 리뷰)
   const value_of = (r: number, c: number) => {
     const t = at(r, c), i = t.search(/[:：]/);
     if (i >= 0 && t.slice(i + 1).trim()) return t.slice(i + 1).trim();
-    for (let k = c + 1; k < W; k++) if (at(r, k)) return at(r, k);
-    return at(r + 1, c);
+    // 오른쪽·아래 칸이 다른 항목(칸 이름, 또는 "칸 이름: 값")이면 이 칸의 값으로 쓰지 않는다 → 둘 다 그렇면 빈 값(미확인) (#36 5차 리뷰)
+    for (let k = c + 1; k < W; k++) if (at(r, k)) { if (!is_other_field(at(r, k))) return at(r, k); break; }
+    return is_other_field(at(r + 1, c)) ? "" : at(r + 1, c);
   };
   const find = (re: RegExp): [number, number] | null => {
     for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) { const t = at(r, c); if (t && re.test(t)) return [r, c]; }
@@ -199,17 +220,26 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
   const x: PiResult = { doc: "", buyer: {}, items: [], addr_raw: "", currency: null, total: null };
   let p: [number, number] | null;
   if ((p = find(/^(p\.?\s?i\.?|proforma invoice|invoice)\s*(no\.?|number|#)/i))) x.doc = value_of(...p);
-  // 인도조건 칸은 인코텀즈 + 지정 장소까지 읽는다 ("FOB Busan" → "FOB BUSAN"). 코드만 읽으면 CI Terms of delivery에서 항구가 빠짐
-  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) x.incoterms = incoterm_text(value_of(...p));
-  // 칸 이름 없이 다른 글 속에 있는 인코텀즈는 장소를 잘라낼 근거가 없어 코드만
+  // 인도조건은 인코텀즈 코드만 읽는다 ("FOB Busan" → "FOB", 12/07). 장소는 CI/PL에서 Port of Loading 등으로 붙인다 (calc.ts terms_text)
+  let terms_raw = "";
+  if ((p = find(/^(incoterms?|terms? of (delivery|trade|price)|price terms?|delivery terms?|trade terms?)\b/i))) { terms_raw = value_of(...p); x.incoterms = incoterm_code(terms_raw); }
   if (!x.incoterms) outer: for (const l of g) for (const t of l) { const m = String(t).match(INCOTERM); if (m) { x.incoterms = m[1]; break outer; } }
   if ((p = find(/^(payment( terms?)?|terms? of payment)\b/i))) x.payment = value_of(...p);
   let doc_currency: CurrencyHit = { code: null, dollar_only: false };
   if ((p = find(/^(currency|curr\.?|통화)\b/i))) doc_currency = detect_currency(value_of(...p));
   x.currency = doc_currency.code;
-  const place = (v: string) => String(v || "").split(",")[0].replace(/\b(port|seaport)\b/gi, "").trim().toUpperCase();
-  if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place(value_of(...p));
-  if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place(value_of(...p));
+  if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place_name(value_of(...p));
+  if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place_name(value_of(...p));
+  // 적재항 (#36 리뷰: 읽지 않아 FOB INCHEON PI도 서류에 FOB BUSAN으로 나가던 문제). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로
+  if ((p = find(/^(port of (loading|shipment|departure|export)|loading port|place of (loading|shipment)|pol)\b/i))) x.pol = pol_value(value_of(...p));
+  // 칸이 없으면 인도조건의 지정 장소로 채운다 (#36 2차 리뷰: "CIF MARSEILLE-FOS"·"DAP LYON"만 적힌 PI가 CIF LE HAVRE·DAP PARIS로 나가던 문제)
+  // E·F조건 → 적재항, CFR·CIF → 양하항, CPT·CIP·D조건 → 최종 도착지. 칸에 적힌 값이 있으면 그 값이 우선
+  const named = x.incoterms ? terms_place_of(terms_raw, x.incoterms) : "";
+  if (named) {
+    if (["EXW", "FCA", "FAS", "FOB"].includes(x.incoterms!)) x.pol ||= pol_value(named);
+    else if (["CFR", "CIF"].includes(x.incoterms!)) x.pod ||= named;
+    else x.dest ||= named;
+  }
 
   // 바이어 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
   let bp: [number, number] | null = null;
@@ -218,12 +248,18 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
     const [r0, c0] = bp, t0 = at(r0, c0), i0 = t0.search(/[:：]/), lines: string[] = [];
     if (i0 >= 0 && t0.slice(i0 + 1).trim()) lines.push(t0.slice(i0 + 1).trim());
     let col = c0, r = r0 + 1;
-    if (!lines.length && at(r0, c0 + 1)) { col = c0 + 1; r = r0; }
+    // "Buyer | 회사명"처럼 오른쪽 칸에 값이 있으면 그 열을 읽는다. 오른쪽 칸이 다른 구역 제목(Seller 등)이면 아래로 읽는다 (#36 리뷰)
+    if (!lines.length && at(r0, c0 + 1) && !SECTION.test(at(r0, c0 + 1))) { col = c0 + 1; r = r0; }
     for (; r < R && lines.length < 12; r++) {
       const t = at(r, col);
-      if (!t || (r > r0 && SECTION.test(t))) break;
-      // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency 등)이 나오면 그 줄은 바이어 정보가 아니다
+      // 같은 열 위쪽에서 이어진 세로 병합 칸의 아래 줄은 빈 칸으로 읽힌다 → 끝으로 보지 않고 건너뛴다 (12/07: 주소가 C7~C10 병합이면 그 아래 Attn·Tel·Email·VAT를 못 읽던 문제)
+      // 가로 병합(다른 열에서 시작한 Seller 제목 등)은 건너뛰지 않고 바이어 묶음의 끝으로 본다 (#36 리뷰: 판매자 연락처·세금번호가 바이어로 들어가던 문제)
+      // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency·Seller 등)이 나오면 그 줄부터는 바이어 정보가 아니다.
+      // 병합 칸 건너뛰기보다 먼저 본다 (#36 2차 리뷰: 주소 B2:B3 병합 + A3 Seller면 아래 판매자 이메일·세금번호를 읽던 문제)
       if (r > r0 && col !== c0 && at(r, c0)) break;
+      const master = g.merged?.get(`${r},${col}`);
+      if (!t && master && master[1] === col && master[0] < r) continue;
+      if (!t || (r > r0 && SECTION.test(t))) break;
       t.split("\n").forEach((s) => s.trim() && lines.push(s.trim()));
     }
     const b = x.buyer, rest: string[] = [], kv: Record<string, string> = {}, plain: string[] = [];
@@ -255,37 +291,9 @@ export function parse_pi(g: string[][], country: CountryCode): PiResult {
     if (kv.phone) b.phone = kv.phone;
     if (kv.tax) b.tax_code = kv.tax;
     if (kv.email) b.email = (kv.email.match(EMAIL) ?? [kv.email])[0];
-    // AI로 보낼 주소 한 줄 (회사명·담당자·전화·이메일·세금번호는 이미 빠진 상태)
+    // 주소는 나누지 않고 한 줄로만 가져와 바이어 "Address"(한 줄) 칸에 넣는다 (12/07). Address 1·2·도시·우편번호는 담당자가 [주소 분리]로 나눈다.
+    // 회사명·담당자·전화·이메일·세금번호·국가 줄은 이미 빠진 상태. PI 읽기에서는 AI로 보내지 않는다
     x.addr_raw = [kv.address, ...rest, kv.city, kv.state, kv.postal].filter(Boolean).join(", ");
-    let parts: string[] = [];
-    (kv.address ? [kv.address, ...rest] : rest).forEach((l) => l.split(/,\s*/).forEach((s) => s.trim() && parts.push(s.trim())));
-    parts = parts.filter((s) => !COUNTRY_LINE.test(s));
-    if (kv.postal) {
-      b.postal = kv.postal.replace(/[^\dA-Za-z -]/g, "").trim();
-      parts = parts.filter((s) => s !== b.postal);
-    } else {
-      const pc = country === "fr" ? /\b(\d{5})\b/ : /\b(\d{6})\b/;
-      const pi = parts.findIndex((s) => pc.test(s) && !/^#/.test(s));
-      if (pi >= 0) {
-        const s0 = parts[pi];
-        b.postal = s0.match(pc)![1];
-        const city = s0.replace(pc, "").replace(/\b(singapore|france)\b/gi, (m) => (country === "sg" ? m : "")).replace(/\s+/g, " ").trim();
-        if (city || country === "sg") b.city = city || "Singapore";
-        parts.splice(pi, 1);
-      }
-    }
-    if (kv.city) b.city = kv.city;
-    if (!b.city) { const ci = parts.findIndex((s) => /(-si|-gun|\bcity)$/i.test(s)); if (ci >= 0) { b.city = parts[ci]; parts.splice(ci, 1); } }
-    const si = parts.findIndex((s) => /-do$|\bprovince$/i.test(s));
-    if (si >= 0) { b.state = kv.state || parts[si]; parts.splice(si, 1); } else if (kv.state) b.state = kv.state;
-    // 도로명 조각을 주소 1로, 바로 앞 번지 숫자는 붙이고 나머지(호수 등)는 주소 2로
-    const ri = parts.findIndex((s) => ROAD.test(s));
-    if (ri >= 0) {
-      let a = ri;
-      if (a > 0 && /^\d+[A-Za-z-]*$/.test(parts[a - 1])) a--;
-      b.line1 = parts.slice(a, ri + 1).join(", ");
-      b.line2 = [...parts.slice(0, a), ...parts.slice(ri + 1)].join(", ");
-    } else if (parts.length) { b.line1 = parts.shift(); b.line2 = parts.join(", "); }
     if (b.phone) {
       const raw = String(b.phone).trim();
       let d = raw.replace(/\D/g, "");

@@ -58,7 +58,7 @@ export const fr_ids = {
 // 구성품 한 개의 프랑스 질문·글자 입력 ID(질문 종류 → ID). 구성품별 포장이면 봉지 판정 단위의 key가 part_no(구성품)이다(fr_units와 같다).
 // 검토 초안(review_draft.ts)이 화면 질문 ID와 ‘질문 종류 + 구성품 참조’를 서로 바꿀 때 쓴다.
 export function fr_part_question_ids(part: Part): Record<string, string> {
-  const unit: Unit = { key: part_no(part), name: part.name, part };
+  const unit: Unit = { key: part_no(part), name: `${part.display_name} 봉지`, part };
   return {
     fr_processed: fr_ids.processed(part), fr_plant: fr_ids.plant(unit), fr_character: fr_ids.character(unit), fr_temp: fr_ids.temp(unit),
     fr_cn: fr_ids.cn(unit), fr_cn_code: fr_ids.cn_code(unit), fr_cn_basis: fr_ids.cn_basis(unit), fr_min_temp: fr_ids.min_temp(unit),
@@ -202,7 +202,8 @@ function state_of(product: ReviewProduct, answers: Answers): State {
   if (!state.processed_yes.length) return state;
   state.packaging = state.multi ? answers[fr_ids.packaging] : "yes";
   const units: Unit[] = state.packaging === "yes" ? [{ key: "whole", name: `완제품(${product.name})` }]
-    : state.packaging === "no" ? state.processed_yes.map((part) => ({ key: part_no(part), name: `${part.name} 봉지`, part }))
+    // 봉지 이름: 동명 구성품은 번호를 붙인 이름(‘소스 (매운맛) 1번 봉지’)이라 봉지별 질문·결과에서 구별된다.
+    : state.packaging === "no" ? state.processed_yes.map((part) => ({ key: part_no(part), name: `${part.display_name} 봉지`, part }))
     : [];
   state.units = units.map((unit) => {
     const plant = answers[fr_ids.plant(unit)];
@@ -238,7 +239,7 @@ export function fr_review_questions(product: ReviewProduct, base: Question[], an
     questions.push({
       id: fr_ids.packaging, label: "수입 시점의 제품 구성·포장 형태 · 프랑스(EU)",
       title: "수입할 때 구성품이 한 제품 안에 섞여 있나요, 아니면 구성품마다 따로 포장돼 있나요?",
-      help: `구성품: ${product.parts.map((part) => part.name).join(", ")}. 한 상자에 함께 들어 있다는 것만으로 섞였다고 보지 않아요. 제품 사양서나 포장 도면에서 확인하세요.`,
+      help: `구성품: ${product.parts.map((part) => part.display_name).join(", ")}. 한 상자에 함께 들어 있다는 것만으로 섞였다고 보지 않아요. 제품 사양서나 포장 도면에서 확인하세요.`,
       options: options.packaging,
     });
   }
@@ -387,11 +388,11 @@ export function fr_comp_finding(product: ReviewProduct, answers: Answers, texts:
   for (const part of state.animal_unknown) need_answer(part.question_id);
   for (const part of state.processed_unknown) need_answer(fr_ids.processed(part));
   if (state.animal_unknown.length) {
-    part_reasons.push(`${state.animal_unknown.map((part) => `${part.name}(동물성 원료 ${field_note(part.animal_field)})`).join(", ")}은(는) 동물성 원료 유무가 확인되지 않았습니다.`);
-    part_tasks.push({ owner: "원료 공급처", action: `${state.animal_unknown.map((part) => part.name).join(", ")}에 동물성 원료가 있다면 가공 동물성 제품(유제품·난가공품·육가공품 등)인지도 원료 명세서로 확인하세요.` });
+    part_reasons.push(`${state.animal_unknown.map((part) => `${part.display_name}(동물성 원료 ${field_note(part.animal_field)})`).join(", ")}은(는) 동물성 원료 유무가 확인되지 않았습니다.`);
+    part_tasks.push({ owner: "원료 공급처", action: `${state.animal_unknown.map((part) => part.display_name).join(", ")}에 동물성 원료가 있다면 가공 동물성 제품(유제품·난가공품·육가공품 등)인지도 원료 명세서로 확인하세요.` });
   }
   if (state.processed_unknown.length) {
-    const names = state.processed_unknown.map((part) => part.name).join(", ");
+    const names = state.processed_unknown.map((part) => part.display_name).join(", ");
     part_reasons.push(`${names}은(는) 동물성 원료가 있지만 가공 동물성 제품인지 확인되지 않았습니다.`);
     part_tasks.push({ owner: "원료 공급처", action: `${names}의 동물성 원료가 가공 동물성 제품인지 원료 명세서로 확인하세요.` });
   }

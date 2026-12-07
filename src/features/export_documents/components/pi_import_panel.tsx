@@ -1,18 +1,19 @@
 "use client";
 // PI 불러오기 카드 + "PI 내용 확인" 창 (Claude, 11/30)
+// PI 읽기에는 AI를 쓰지 않는다 (12/07): 주소는 나누지 않고 한 줄 그대로 바이어 "Address"(한 줄) 칸에 넣는다. 나누기는 담당자가 [주소 분리]를 누를 때만.
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { split_address } from "../address";
-import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
 import s from "../cipl.module.css";
 
 const PI_FIELDS: [string, string][] = [
-  ["buyer.company", "바이어 회사명"], ["buyer.tax_code", "Tax code"], ["buyer.contact", "담당자"], ["buyer.email", "이메일"], ["buyer.phone", "전화"],
-  ["buyer.line1", "주소 1"], ["buyer.line2", "주소 2"], ["buyer.city", "도시"], ["buyer.state", "주·지역"], ["buyer.postal", "우편번호"],
-  ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
+  // 바이어 칸 이름은 CI/PL 화면과 같은 표기 (12/05 요청). 주소는 나누지 않고 한 줄(Address)만 (12/07)
+  ["buyer.company", "Company"], ["buyer.tax_code", "Tax Code"], ["buyer.contact", "Attn"], ["buyer.email", "E-mail"], ["buyer.phone", "Tel"],
+  ["addr_raw", "Address"],
+  ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["pol", "Port of Loading"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
 ];
 
 export const get_path = (o: unknown, path: string) => String(path.split(".").reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], o) ?? "");
@@ -25,7 +26,7 @@ type Row = { path: string; label: string; old_value: string; new_value: string; 
 type ProdRow = PiItem & { code: string; on: boolean };
 // currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
 // currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; ai: "" | "ok"; total: PiResult["total"] };
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; total: PiResult["total"] };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
 export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; pack: number | null; price: number | null; price_unresolved: boolean }[] };
 const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
@@ -41,7 +42,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   const [review, set_review] = useState<Review | null>(null);
 
   async function run(file: File | null) {
-    let grid: string[][];
+    let grid: PiGrid;
     let name: string;
     if (!file) {
       name = `예시 PI (${country === "sg" ? "싱가포르" : "프랑스"}).xlsx`;
@@ -57,29 +58,18 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       grid = ext === "csv" ? grid_from_csv(new TextDecoder("utf-8").decode(buf)) : await grid_from_xlsx(buf);
     }
     const x: PiResult = parse_pi(grid, country);
-    let ai: Review["ai"] = "";
-    if (x.addr_raw) {
-      set_scan({ file: name, msg: "주소 분리 중…" });
-      const { result, via } = await split_address(x.addr_raw, country);
-      if (via === "AI") {
-        (["line1", "line2", "city", "state", "postal"] as const).forEach((k) => { if (result[k] || k !== "city") x.buyer[k] = result[k]; });
-        ai = "ok";
-      }
-    }
     const read = x as unknown as Record<string, unknown>;
     const rows = PI_FIELDS.map(([path, label]) => {
       const new_value = get_path(read, path), old_value = get_path(doc, path);
-      // PI가 인코텀즈 코드만 줬고 지금 값이 같은 코드 + 장소("FOB" ↔ "FOB BUSAN")면 기본으로 덮어쓰지 않는다 (장소가 지워지지 않게)
-      const shorter = path === "incoterms" && !!new_value && String(old_value ?? "").toUpperCase().startsWith(`${String(new_value).toUpperCase()} `);
-      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value && !shorter };
-    }).filter((r) => r.path !== "buyer.state" || r.new_value);
+      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value };
+    });
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);
     if (!rows.some((r) => r.new_value) && !prods.length) {
       onMessage("PI 내용을 인식하지 못했습니다.", "Buyer, Payment, Description 등 항목명이 포함된 PI 양식인지 확인하세요.");
       return;
     }
-    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, ai, total: x.total });
+    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, total: x.total });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -257,9 +247,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
           <p className={s.muted} style={{ marginTop: 10 }}>수량은 PI 개 수 그대로, 박스 수 = 개 수 ÷ 박스당 입수(제품 관리). 나누어떨어지지 않으면 남은 개 수를 담은 박스 1개를 따로 적습니다. &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>
-              {review.ai === "ok"
-                ? "주소 분리: AI (주소만 전송)"
-                : "주소 분리: 규칙 기반"}
+              주소는 한 줄 그대로 가져옵니다 · 반영 후 바이어 정보의 [주소 분리]로 Address 1·2·도시·우편번호를 나누세요
             </span>
             <button type="button" className={s.btn} onClick={() => set_review(null)}>취소</button>
             <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!count} onClick={apply}>{count}개 항목 반영</button>

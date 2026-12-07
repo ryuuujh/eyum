@@ -1,7 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
-import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS } from "./defaults";
+import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -156,7 +156,7 @@ export function phone_info(raw: string, country: CountryCode): { ok: boolean; in
 }
 
 export type BuyerKey = "company" | "line1" | "city" | "postal" | "phone" | "email";
-export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "회사명", line1: "주소", city: "도시", postal: "우편번호", phone: "전화번호", email: "이메일" };
+export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "Company", line1: "Address 1", city: "도시", postal: "우편번호", phone: "Tel", email: "E-mail" };
 
 export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, string> {
   const f = ADDRESS_FORMATS[country];
@@ -166,7 +166,7 @@ export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, st
     city: b.city.trim() ? "" : "미입력",
     postal: !b.postal.trim() ? "미입력" : f.postal.test(b.postal.trim()) ? "" : `형식 오류 (예: ${f.postal_example})`,
     phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
-    email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "이메일 형식 오류",
+    email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "형식 오류 (예: name@company.com)",
   };
 }
 
@@ -214,19 +214,23 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
  * 서류(엑셀·PDF)에 틀린 숫자가 나가는 경우. 하나라도 있으면 저장을 막는다 (PR #11 리뷰 원칙: 확정된 값만 서류에).
  * 그 밖의 누락(바이어 정보, PL 번호 등)은 cipl_issues로 안내만 하고 막지 않는다 (명세 6장)
  */
-export const SHIPPER_LABEL: Record<string, string> = { name: "회사명", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel (CI)", pl_tel: "Tel (PL)", email: "E-mail" };
+export const SHIPPER_LABEL: Record<string, string> = { name: "Company", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel", email: "E-mail" };
 /** 수출자 정보에서 비어 있거나 예전 자리표시([등록번호] 등)가 남은 칸 */
 export const shipper_placeholders = (doc: CiplDoc) =>
   Object.entries(doc.shipper)
-    // PL Tel은 비우면 CI Tel을 쓰므로 빈 칸은 괜찮다
-    .filter(([k, v]) => /^\s*\[.*\]\s*$/.test(String(v)) || (!String(v).trim() && k !== "pl_tel"))
+    .filter(([, v]) => /^\s*\[.*\]\s*$/.test(String(v)) || !String(v).trim())
     .map(([k]) => SHIPPER_LABEL[k] ?? k);
 
-export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
+export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[], country?: CountryCode): string[] {
   const out: string[] = [];
   const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
   if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
+  // Address 한 줄을 아직 나누지 않았으면 CONSIGNEE 주소가 비거나(PI 반영 직후) 예전 주소로 나간다(한 줄만 고친 뒤) (#36 리뷰)
+  const raw_addr = doc.addr_raw.trim();
+  if (raw_addr && (!doc.buyer.line1.trim() || doc.addr_split_from !== raw_addr)) out.push("바이어 주소 분리 필요 (Address 한 줄을 [주소 분리]로 나누기)");
+  const tp = terms_place_check(doc, country);
+  if (tp) out.push(`인도조건 장소 확인: 예전 값 "${tp.old}" ↔ 지금 "${tp.now}" (${tp.field} 칸에서 고르거나 [예전 장소 무시])`);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
@@ -254,10 +258,10 @@ export const saved_accessory_count = (doc: CiplDoc) => Object.values(doc.accesso
  * CI/PL 서류 저장을 막는 문제 전체 (조회 실패 + output_blockers). CI/PL 탭과 수출신고서 탭이 같은 함수를 써서 판단이 어긋나지 않게 한다.
  * 다른 탭 변경(stale)처럼 화면에만 있는 이유는 각 화면이 덧붙인다.
  */
-type BlockerSource = { products: SourceProduct[]; accessories: SourceAccessory[]; failed_products: string[]; accessories_available: boolean };
+type BlockerSource = { products: SourceProduct[]; accessories: SourceAccessory[]; failed_products: string[]; accessories_available: boolean; country: CountryCode };
 
 /** 불러온 문서에서 빠진 품목 중 아직 다시 선택되지 않은 것 (부속물품은 조회에 성공했을 때만 판단) */
-export const restore_gap = (doc: CiplDoc, source: BlockerSource) =>
+export const restore_gap = (doc: CiplDoc, source: Omit<BlockerSource, "country">) =>
   (doc.restore_missing ?? []).filter((m) => m.kind === "product"
     ? !source.products.some((p) => p.code === m.id)
     : source.accessories_available && !source.accessories.some((a) => a.option_id === m.id));
@@ -270,7 +274,7 @@ export function cipl_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accessory
     ...(!source.accessories_available && saved_acc > 0 ? [`이 송장에 저장된 부속물품 ${saved_acc}건을 불러오지 못함 (다시 불러오기 필요)`] : []),
     ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보를 불러오지 못함 (다시 불러오기, 또는 이 송장은 부속물품 없이 작성 확인)"] : []),
     ...restore_gap(doc, source).map((m) => `불러온 문서의 ${m.kind === "product" ? "제품" : "부속물품"} "${m.name}" 누락 (다시 선택하거나 제외)`),
-    ...output_blockers(doc, lines, acc),
+    ...output_blockers(doc, lines, acc, source.country),
   ];
 }
 
@@ -299,6 +303,45 @@ export const pod_default = (country: CountryCode) => DEST_OPTIONS[country].pod[0
 export function chosen_dest(doc: CiplDoc, country: CountryCode) {
   const own = doc.dest_country === country;
   return { dest: own ? doc.dest : "", pod: own ? doc.pod : "" };
+}
+
+/**
+ * 서류에 찍는 Terms of delivery = 인코텀즈 코드 + 지정 장소 (12/07). 저장값은 코드만.
+ * EXW·FCA·FAS·FOB → Port of Loading (FOB + BUSAN, R.O.KOREA → "FOB BUSAN"), CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination.
+ * 장소가 정해지지 않았으면 코드만 쓴다.
+ */
+export function terms_text(doc: CiplDoc, country: CountryCode) {
+  const code = incoterm_code(doc.incoterms);
+  if (!code) return doc.incoterms.trim();
+  const place = terms_place_for(doc, country, code);
+  return place ? `${code} ${place}` : code;
+}
+
+/** 인코텀즈 코드의 지정 장소 칸: E·F조건 → 적재항, CFR·CIF → 양하항, 나머지 → 최종 도착지 */
+export const terms_field = (code: string): "pol" | "pod" | "dest" =>
+  ["EXW", "FCA", "FAS", "FOB"].includes(code) ? "pol" : ["CFR", "CIF"].includes(code) ? "pod" : "dest";
+const TERMS_FIELD_LABEL = { pol: "Port of Loading", pod: "Port of Discharge", dest: "Final Destination" } as const;
+
+/** 코드의 지정 장소 칸에서 서류에 찍힐 장소. 끝의 국가명만 떼고 쉼표가 있어도 자르지 않는다 (#36 리뷰) */
+export function terms_place_for(doc: CiplDoc, country: CountryCode, code: string) {
+  const city = (v: string) => dest_city(v, country).trim().toUpperCase();
+  const f = terms_field(code);
+  return f === "pol" ? doc.pol.replace(/,\s*(R\.?\s?O\.?\s?KOREA|REPUBLIC OF KOREA|SOUTH KOREA|KOREA)$/i, "").trim().toUpperCase()
+    : f === "pod" ? city(chosen_dest(doc, country).pod || pod_default(country))
+    : city(chosen_dest(doc, country).dest || dest_default(doc, country));
+}
+
+/**
+ * 예전 저장값의 인도조건("DAP LYON")과 그 코드의 장소 칸(Final Destination) 값이 다르면 { old, now, field, path }.
+ * 다른 칸(적재항 등)이나 인도조건 코드를 바꿔도 풀리지 않고, 그 장소 칸을 고르거나 [예전 장소 무시]를 눌러야 풀린다 (#36 2·3차 리뷰)
+ */
+export function terms_place_check(doc: CiplDoc, country?: CountryCode) {
+  const old_code = incoterm_code(doc.legacy_terms);
+  const old_place = old_code ? terms_place_of(doc.legacy_terms, old_code) : "";
+  if (!country || !old_place) return null;
+  if (terms_place_for(doc, country, old_code) === old_place) return null;
+  const path = terms_field(old_code);
+  return { old: `${old_code} ${old_place}`, now: terms_text(doc, country), field: TERMS_FIELD_LABEL[path], path };
 }
 
 export function consignee_address(b: Buyer, country: CountryCode) {
@@ -337,17 +380,17 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
   const acc_desc = (l: AccessoryLine) => l.en || l.a.name_ko;
   return {
     shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
-    pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.pl_tel || co.tel], ["E-mail: ", co.email]],
+    pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
     consignee: [["CONSIGNEE: ", b.company], ["Tax code: ", b.tax_code], ["Address: ", consignee_address(b, country)], ["Attn: ", b.contact], ["Tel: ", tel], ["E-mail: ", b.email]],
     bank: [["Bank Account Info:", ""], ["Bank: ", bk.bank], ["Branch: ", bk.branch], ["Bank Address: ", bk.addr], ["Account Name: ", bk.name], ["Account No: ", bk.no], ["SWIFT CODE: ", bk.swift]],
     currency: doc_currency(doc),
     inv_no: doc.inv_no, inv_date: format_date(doc.inv_date, "/"), pl_no: doc.pl_no, pl_date: format_date(doc.pl_date, "-"),
-    payment: doc.payment, terms: doc.incoterms, notify: doc.notify, pol: doc.pol,
+    payment: doc.payment, terms: terms_text(doc, country), notify: doc.notify, pol: doc.pol,
     dest: dest_full(chosen_dest(doc, country).dest || dest_default(doc, country), country),
     pod: dest_full(chosen_dest(doc, country).pod || pod_default(country), country),
     vessel: doc.vessel, sailing: format_date(doc.sailing, "-"),
     remark: `* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER:\n${mf}`,
-    pl_remark: `* Terms of delivery : ${doc.incoterms}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
+    pl_remark: `* Terms of delivery : ${terms_text(doc, country)}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
     marks: doc.marks,
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [

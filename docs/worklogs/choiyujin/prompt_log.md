@@ -751,3 +751,162 @@
   - 내 작업 기록 두 파일: develop 쪽 12/03 라벨링 탭 항목과 이 브랜치의 CI/PL·수출신고서 항목을 모두 유지
   - `source.ts`·`types.ts`는 자동 병합(#23의 확인된 값만 쓰는 규칙 + 이 브랜치의 팩당 포장 포함 중량)
 - 남은 점: #23 merge 뒤 정리하기로 한 세 가지(부속물품 기본 단가 확인 규칙, "확인 필요"·"미등록" 중복 문구, HS 보류 부속물품 문구)는 아직
+
+## 2026-12-05 / CI/PL 새 탭에서 예전 바이어·품목 비우기
+
+- 요청: CI/PL을 열었더니 예전 바이어(회사명·주소·전화 등)가 채워져 있음. PI를 올리기 전에는 은행 정보와 수출자 정보만 남고 나머지는 비어 있어야 함
+- 원인: 입력값이 이 브라우저 localStorage에 자동 저장되고, 화면을 열 때마다 그대로 되살렸음(코드 기본값은 원래 빈 칸)
+- 바뀐 점
+  - `export_documents/storage.ts` `load_store`: 브라우저 탭에서 처음 읽을 때(sessionStorage 표시 없음) 수출자 정보·은행 정보·선택 계좌만 남기고 새 송장 기본값으로 바꾼 뒤 바로 저장. 은행 칸이 비면 1순위 등록 계좌를 넣음. 같은 탭의 새로고침과 CI/PL ↔ 수출신고서 이동에서는 작업 값 유지. 초안("이전 작업")은 그대로
+  - `export_documents/feature_spec.md`: 4장 저장 규칙(자동 저장 범위, 새 탭 시작 규칙, 1순위 계좌 조건)과 6장 검증표 행 추가
+- 남은 점: 다른 브라우저 탭에서 작업 중인 CI/PL이 있을 때 새 탭을 열면 저장값이 비워져 기존 탭에 "다른 탭에서 수정됨" 안내가 뜸(기존 탭에서 "현재 탭 내용으로 저장"으로 되살릴 수 있음)
+- 후속 지시: 위 동작은 그대로 두기로 함 (12/05 담당자 확인)
+
+## 2026-12-05 / CI/PL 수출자 Tel 통일과 수출자 칸 한 줄 배치
+
+- 요청: 수출자 정보의 Tel(CI·하단 서명란 / PL SHIPPER)을 하나로 통일하고, 칸 폭을 줄여(특히 담당자) 주소 외 다섯 칸을 한 줄로
+- 바뀐 점
+  - `export_documents/types.ts`·`defaults.ts`: 수출자 `pl_tel` 삭제
+  - `export_documents/calc.ts`: PL SHIPPER Tel도 `tel` 사용, 빈 칸 검사의 PL Tel 예외 삭제, 칸 이름 "Tel"
+  - `export_documents/storage.ts` `normalize_doc`: 예전 저장값·초안의 `pl_tel`은 버림
+  - `components/cipl_screen.tsx`: PL Tel 칸 삭제, 칸 이름 "Tel", 수출자 칸 묶음을 `shipper_grid`로
+  - `cipl.module.css` `shipper_grid`: 회사명 1.1 · Registration No 1 · Attn 0.8 · Tel 1.05 · E-mail 1.35 비율 한 줄. 1100px 이하 3칸, 860px 이하 1칸
+  - `feature_spec.md`: 3장 입력 행, 4장 출력·저장 문구, DB 위치 표, 6장 검증표 갱신
+- 남은 점: 예전에 CI와 다른 PL Tel을 넣어 둔 송장(초안 포함)은 이제 PL에도 CI Tel이 나감. 이미 "저장"한 송장의 저장본 엑셀·PDF는 당시 값 그대로
+
+## 2026-12-05 / PI 읽기 주석의 AI 전송 설명 정정
+
+- 요청: PI 불러오기 로직 설명 중 발견한 주석 불일치 수정
+- 바뀐 점: `export_documents/pi_import.ts` 첫 주석 "AI·외부 서버로 보내지 않음" → 파일은 브라우저에서만 읽고, 바이어 주소 한 줄만 서버 주소 분리로 보내며 서버 설정이 켜져 있으면 OpenAI로 나눈다고 정정. 명세 4장 미정 사항(바이어 주소 AI 전송)에는 이미 같은 내용이 있어 변경 없음
+- 남은 점: 바이어 주소 AI 전송을 유지할지는 명세 미정 사항대로 팀 결정 필요
+
+## 2026-12-05 / CI/PL 바이어·수출자 칸 이름 영어 통일
+
+- 요청: 해외 바이어 정보(Consignee)와 수출자 정보의 이메일·전화번호 같은 칸 표기가 서로 다름 → 모두 영어로 통일
+- 바뀐 점
+  - `components/cipl_screen.tsx`: 바이어 칸 Company · Tax Code · Attn · E-mail · Tel · Address (one line) · Address 1 · Address 2 (optional) · City · Postal Code, 수출자 회사명 → Company. 바이어 Attn·E-mail 예시를 "직접 입력"에서 Jane Doe · buyer@company.com으로
+  - `calc.ts`: 누락 안내 칸 이름(BUYER_KEY_LABEL)과 수출자 빈 칸 이름(SHIPPER_LABEL)을 같은 영어로, 바이어 E-mail 오류를 "형식 오류 (예: name@company.com)"로 (다른 칸 오류와 같은 모양)
+  - `components/pi_import_panel.tsx`: PI 확인 창의 바이어 칸 이름도 같은 영어로 (State 포함)
+  - `feature_spec.md`: 3장 입력 표 바이어·수출자 행, 6장 검증표 행
+- 그대로 둔 것: 안내 문구·버튼([주소 분리] 등)과 "CONSIGNEE 표기 (CI/PL)"는 한국어 유지. 서류 출력의 "Tax code:" 등 혜윰 양식 표기는 그대로. 수출신고서 탭의 "CI/PL 바이어 회사명" 안내 문구는 바꾸지 않음
+- 남은 점: 바이어 칸 순서(… E-mail · Tel)와 수출자 칸 순서(… Tel · E-mail)가 다름. 맞출지 확인 필요
+- 후속 지시: Address 1·2는 무엇을 넣는 칸인지 한국어로, City·Postal Code는 도시·우편번호로 → 바이어 칸 "Address 1 (도로명·번지)", "Address 2 (건물·층·호수, 선택)", "도시", "우편번호". 누락 안내(calc.ts)와 PI 확인 창(pi_import_panel.tsx)도 같은 이름, 명세 3장·6장 갱신
+
+## 2026-12-07 / PI 불러오기에서 AI 주소 분리 제거
+
+- 요청: PI는 AI 없이 코드 규칙으로만 읽고, 주소도 PI 읽을 때는 AI를 쓰지 않는다. "주소 일괄 입력"에 한 줄 주소를 넣고 [주소 분리]를 눌렀을 때만 AI가 작동하게
+- 바뀐 점
+  - `pi_import_panel.tsx`: PI 읽은 뒤 `split_address`(AI) 호출 삭제 → 주소 1·2·도시·우편번호는 `parse_pi` 규칙 결과만 쓴다. 확인 창에 "주소 일괄 입력" 줄 추가(PI 주소 한 줄을 채워 둠, 틀리면 [주소 분리]로 다시 나눌 수 있게). 확인 창 아래 문구 "주소 분리: 규칙 기반 (AI 미사용) · 결과가 틀리면 바이어 정보의 [주소 분리]로 다시 나누세요". `Review.ai` 삭제
+  - `pi_import.ts`·`address.ts`: 주석을 새 동작에 맞게 정리
+  - 명세: AI 호출 시점(버튼만), PI 불러오기 AI 미개입, 근거 표시 문구
+- 남은 점: [주소 분리]의 AI 전송 자체(탭별 DB 참고사항 "AI 전송 금지"와 충돌)는 여전히 팀 결정 필요
+
+## 2026-12-07 / 빈 칸 모두 빨간 테두리
+
+- 요청: 지금 안 채워진 칸은 모두 빨간색으로
+- 바뀐 점: `fields.tsx`의 `TextField`·`TextArea`·`NumField`·`DateField`가 칸이 비어 있으면(입력 중 글자 기준) 기존 오류 표시와 같은 `.missing`(빨간 테두리·연분홍 배경)을 붙인다. 필수·선택 구분 없이 CI/PL 화면과 은행 계좌 편집 창 칸 전부. 비활성 칸, "주소 일괄 입력"(분리용 보조 칸), 선택 목록은 제외. 표시만 하고 누락 목록·내보내기 차단 기준은 그대로. 명세에 빈 칸 표시 규칙 추가
+- 남은 점: 선택 칸(주소 2·Notify Party·Tel(PL) 등)까지 빨갛게 보여 필수 칸과 구분이 안 되므로, 필요하면 선택 칸은 다른 색(예: 주황)으로 나눌지 정하기
+
+## 2026-12-07 / Country of Origin KOREA 고정
+
+- 요청: Country of Origin은 당연히 KOREA로 고정
+- 바뀐 점: `defaults.ts`에 `ORIGIN = "KOREA"`, 새 문서 기본값을 KOREA로. `storage.ts` `normalize_doc`에서 항상 KOREA로 덮어써 예전 저장값·초안·수출신고서 탭(같은 `load_store`)도 KOREA. `cipl_screen.tsx` Country of Origin 칸은 KOREA 표시 + 비활성(고칠 수 없음). 명세 입력 표 수정
+- 참고: PR #11 리뷰("원산지는 확인 전까지 비워 둠")를 담당자 결정으로 바꾼 것. 제조사는 그대로 비워 둠
+- 남은 점: 한국산이 아닌 제품을 수출하게 되면 제품별 원산지로 바꿔야 함
+
+## 2026-12-07 / PI 주소는 한 줄 통째로만, 칸 이름 "주소"
+
+- 요청: "주소 일괄 입력"을 "주소"로 바꾸고, PI에서 주소 1·2·우편번호 등을 나누지 말고 주소 줄을 통으로만 가져오기. 이어서 "PI 더미 FR.xlsx"의 Tax code·담당자 등을 못 읽는 이유 확인
+- 바뀐 점
+  - `cipl_screen.tsx`: 칸 이름 "주소". PI 주소를 반영하면 예전 주소 1·2·도시·주·우편번호를 비움(옛 주소가 새 주소와 섞여 CONSIGNEE로 나가지 않게)
+  - `pi_import.ts`: PI 주소 나누기 코드(우편번호·도시·도로명 찾기)와 `ROAD` 삭제, `addr_raw` 한 줄만 만든다
+  - `pi_import_panel.tsx`: 확인 창에서 주소 1·2·도시·주·우편번호 줄 삭제, "주소" 한 줄만. 아래 문구 "주소는 한 줄 그대로 가져옵니다 · 반영 후 바이어 정보의 [주소 분리]로 …"
+  - 병합 칸 읽기: 바이어 주소가 C7~C10 병합이면 아래 줄이 빈 칸으로 읽혀 바이어 묶음이 거기서 끝나 Attn·Tel·Email·VAT를 못 읽었다. `grid_from_xlsx`가 병합 칸 위치(`merged`)를 함께 돌려주고(`PiGrid`), 바이어 묶음은 병합된 빈 칸을 건너뛴다
+  - 명세: 주소 입력 표, AI·근거 표시 줄
+- 남은 점: CSV에는 병합 정보가 없음(해당 없음). 바이어 묶음 외 칸(거래 조건 등)의 병합 칸은 기존대로
+
+## 2026-12-07 / Terms of delivery 코드만 저장, 서류에 장소 붙이기
+
+- 요청: PI 확인 창·입력칸에는 "FOB"만. Port of Loading이 부산이면 그때 CI/PL에 "FOB BUSAN"으로
+- 바뀐 점
+  - `defaults.ts`: `INCOTERM_CODES`(인코텀즈 2020 11개), `incoterm_code`("FOB Busan" → "FOB")
+  - `calc.ts` `terms_text`: 서류 표기 = 코드 + 장소. EXW·FCA·FAS·FOB → Port of Loading, CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination(도시만 대문자). `form_data`의 `terms`·PL 비고에 사용(엑셀·미리보기·다른 양식 채우기 모두 `terms` 사용)
+  - `cipl_screen.tsx`: Terms of delivery 칸을 코드 선택 목록으로, 칸 이름 옆에 "서류 FOB BUSAN" 표시
+  - `pi_import.ts`: 인도조건은 코드만(`incoterm_text` 삭제). `pi_import_panel.tsx`: "FOB ↔ FOB BUSAN" 덮어쓰기 예외 삭제
+  - `storage.ts` `normalize_doc`: 예전 저장값 "FOB BUSAN" → "FOB"(코드를 못 찾는 글은 빈 값 → 미입력 표시)
+  - 명세: Terms of delivery 입력 표, 검증 표
+- 참고: 담당자는 FOB만 말했고, 나머지 인코텀즈의 장소 규칙(CFR·CIF는 양하항, D조건·CPT·CIP는 도착지)은 인코텀즈 일반 규칙대로 넣음
+
+## 2026-12-07 / 브랜치 정리 (12/05 작업 위로 옮김)
+
+- 요청: CI·PL 수출자 Tel이 다를 수 있는지 질문 → 확인해 보니 작업 중 브랜치가 `feature/export_declaration`에서 `feature/export_documents`(12/05 Tel 통일·칸 영어 이름 커밋 `33ec815` 없음)로 바뀌어 있었음. 담당자 동의 후 오늘 변경을 stash로 옮겨 `feature/export_declaration`에 다시 적용
+- 충돌 정리
+  - 칸 이름은 12/05 영어 표기에 맞춤: 한 줄 주소 칸 "Address (one line)" → "Address"(오늘 요청한 "주소"의 영어 표기), PI 확인 창 Company · Tax Code · Attn · E-mail · Tel · Address
+  - PI 확인 창 아래 문구 "… [주소 분리]로 Address 1·2·도시·우편번호를 나누세요"
+  - 수출자 Tel은 12/05대로 하나(PL Tel 칸 없음) 유지
+  - 명세 입력 표 바이어 행, 작업 기록 두 파일은 양쪽 항목 모두 유지
+- 답변: CI·PL 수출자 전화번호를 다르게 쓸 규정·이유는 없음. 예전 두 칸은 혜윰 원래 양식(CI 휴대전화, PL 사무실 전화)을 옮긴 것이고 12/05에 하나로 합쳤음
+- 남은 점: 위 12/07 항목들의 "주소"·"주소 일괄 입력" 표기는 이 브랜치에서 "Address"로 읽으면 됨. stash(`12/07 CI/PL 변경 …`)는 확인 후 지워도 됨
+
+## 2026-12-07 / PR #36 리뷰 반영 (판매자 정보 섞임, 적재항·장소, 주소 분리 전 저장)
+
+- 요청(리뷰어 전달): ① PI에서 Seller 제목이 가로 병합돼 있으면 판매자 연락처·세금번호가 바이어로 들어감 ② PI에 FOB INCHEON·적재항 INCHEON을 적어도 엑셀은 FOB BUSAN, 쉼표가 있는 도착지는 뒷부분이 잘림 ③ 새 PI 주소를 반영하고 바로 엑셀을 받으면 수하인 주소가 비고, 이전 주소 분리가 늦게 끝나면 옛 주소가 들어감
+- 원인
+  - ① 오늘 넣은 "병합된 빈 칸은 건너뛰기"가 가로 병합(다른 열에서 시작한 Seller 제목)까지 건너뛰어 그 아래 판매자 줄을 계속 읽음. Buyer 바로 오른쪽 칸이 Seller 제목이면 그 열을 바이어 값으로 읽음
+  - ② PI의 적재항을 읽지 않아 기본값 부산이 남음. 장소를 쉼표 앞까지만 씀(PI `place`, `terms_text`)
+  - ③ 주소가 비어도 안내만 하고 저장을 막지 않음. [주소 분리]가 응답을 받은 뒤 주소가 바뀌었는지 보지 않음
+- 바뀐 점
+  - `pi_import.ts`: 병합 칸을 "첫 칸 위치"와 함께 기록(`PiGrid.merged` Map), 같은 열 위에서 이어진 세로 병합만 건너뜀. 라벨 오른쪽 칸이 구역 제목이면 아래로 읽음. 적재항 읽기(`pol_value`: 목록 값으로, 칸이 없으면 E·F조건 인도조건 장소). 장소는 끝 국가명만 떼고 쉼표 유지(`place`)
+  - `calc.ts`: `terms_text` 장소를 자르지 않음(적재항은 ", R.O.KOREA"만 뗌). `output_blockers`에 "바이어 주소 분리 필요"(Address 한 줄 있음 + Address 1 빔) → 엑셀·PDF·수출신고서 저장 막힘
+  - `pi_import_panel.tsx`: 확인 창에 Port of Loading 줄
+  - `cipl_screen.tsx`: [주소 분리] 순번(`split_seq`)·지금 주소(`addr_now`) 확인, 기다리는 사이 주소가 바뀌거나 다시 누르면 결과를 버리고 안내. PI 주소 반영 시 진행 중인 분리 무효
+  - 명세: Port of Loading·Terms·Address 행, PI 바이어 읽기 규칙
+- 후속 지시: 미검증 항목까지 확인한 뒤 커밋·푸시
+  - 확인 중 남은 점(나눈 뒤 Address 한 줄만 고치면 예전 Address 1·2가 그대로 나감)도 같은 문제라 고침: `CiplDoc.addr_split_from`(마지막으로 나눈 한 줄)을 저장하고, 지금 한 줄과 다르면 "바이어 주소 분리 필요"로 막음. 예전 저장값은 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 봄(`normalize_doc`). `types.ts`·`defaults.ts`·`storage.ts`·`calc.ts`·`cipl_screen.tsx`
+
+## 2026-12-07 / PR #36 2차 리뷰 반영 (세로 병합 + Seller, 인도조건 지정 장소, 빈 칸 라벨, 예전 초안 장소)
+
+- 요청(리뷰어 전달): ① 바이어 주소를 B2:B3에 세로 병합하고 A3에 Seller를 쓰면 아래 판매자 이메일·세금번호가 아직 바이어로 들어감 ② 인도조건에만 CIF MARSEILLE-FOS·DAP LYON을 쓰면 엑셀에 CIF LE HAVRE·DAP PARIS로 나옴. 빈 적재항 바로 아래 Port of Discharge를 항구명으로 읽는 경우, 예전 초안의 지정 장소도 확인
+- 원인
+  - ① 1차에서 넣은 "같은 열 세로 병합 칸은 건너뛰기"가 "왼쪽 라벨 열에 글이 있으면 멈춤"보다 먼저 실행돼, B3(병합 빈 칸)을 건너뛰고 A3 Seller를 보지 못함
+  - ② PI에 장소 칸이 없으면 인도조건 장소를 E·F조건 적재항에만 썼고, CFR·CIF·D조건은 버려 기본값(LE HAVRE·PARIS)이 나감. 값 읽기(`value_of`)가 오른쪽이 비면 아래 칸을 그대로 값으로 씀 → 아래가 "Port of Discharge" 라벨이어도 항구명으로 읽음. 예전 저장값 "DAP LYON"은 불러올 때 코드만 남겨 LYON이 사라짐
+- 바뀐 점
+  - `pi_import.ts`: 바이어 묶음에서 "왼쪽 라벨 열에 글 → 멈춤"을 병합 칸 건너뛰기보다 먼저. `is_label`(구역 제목·":"로 끝나는 글·Currency 등)로 오른쪽/아래 칸이 라벨이면 빈 값. 인도조건 지정 장소를 E·F조건 → 적재항, CFR·CIF → 양하항, 나머지 → 최종 도착지에 채움(칸 값이 우선). 장소 함수들은 `defaults.ts`로 옮김(`place_name`·`pol_value`·`terms_place_of`)
+  - `types.ts`·`defaults.ts`·`storage.ts`: `CiplDoc.terms_place`(예전 저장값의 지정 장소). 불러올 때 "DAP LYON" → incoterms "DAP" + terms_place "LYON"
+  - `calc.ts`: `terms_place_check` — 예전 장소와 지금 서류 장소가 다르면 저장 막힘 "인도조건 장소 확인: 예전 값 … ↔ 지금 … (… 칸에서 고르거나 [예전 장소 무시])". `cipl_blockers`에 수출국을 넘김(`declaration_screen.tsx`도)
+  - `cipl_screen.tsx`: Terms of delivery 칸 아래 안내·[예전 장소 무시] 버튼, 인도조건·장소 칸을 고르면 terms_place 비움
+  - 명세: Terms of delivery 행, PI 바이어 읽기 규칙, 시험 표 2줄
+- 남은 점: 실제 바이어 PI에서 왼쪽 열에 라벨이 아닌 글(예: 주소 일부)이 있으면 그 줄에서 멈춤 — 지금까지 받은 더미 PI 3개는 영향 없음
+
+## 2026-12-07 / PR #36 3차 리뷰 반영 (칸 이름으로 시작하는 값, 빈 괄호, 예전 장소 경고 풀림 조건)
+
+- 요청(리뷰어 전달): ① PI의 "Port of Incheon"과 "Bank transfer before shipment"를 칸 이름으로 읽어 엑셀에 부산·수령 후 30일 지급이 나옴. "FOB (Incoterms 2020)"의 빈 괄호도 장소에서 빼기 ② 예전 DAP LYON 초안에서 적재항만 바꿔도 목적지 경고가 풀리고 DAP PARIS로 출력됨. 해당 목적지를 확인하거나 [예전 장소 무시]를 눌렀을 때만 풀리게
+- 원인
+  - ① 2차에서 넣은 칸 이름 판별(`is_label`)이 구역 제목 정규식(`SECTION`)의 앞부분 일치를 써서 "Port of …"·"Bank …"로 시작하는 값도 칸 이름으로 봄. `terms_place_of`가 "Incoterms 2020"만 떼고 "()"를 남김
+  - ② 장소 칸(적재항·양하항·도착지)을 하나라도 고르거나 인도조건 코드를 바꾸면 예전 장소(`terms_place`)를 지움
+- 바뀐 점
+  - `pi_import.ts`: `LABEL_WHOLE` — 글 전체가 알려진 칸 이름(뒤 ":" 허용)이거나 ":"로 끝날 때만 칸 이름
+  - `defaults.ts` `terms_place_of`: "Incoterms(®) 2020" 표기·빈 괄호·앞뒤 기호 제거, "(Busan)"은 괄호를 벗겨 BUSAN, 글자가 없으면 ""
+  - `types.ts`·`defaults.ts`·`storage.ts`: `terms_place`(장소만) → `legacy_terms`(코드+장소 "DAP LYON"). 2차 판 저장값 `terms_place`는 코드와 합쳐 이어받고 지움
+  - `calc.ts`: `terms_field`(코드 → 장소 칸)·`terms_place_for`(코드의 장소)로 `terms_text` 정리. `terms_place_check`는 예전 코드의 장소 칸 값과 예전 장소를 비교 → 다른 칸·인도조건 코드를 바꿔도 안 풀림
+  - `cipl_screen.tsx`: 인도조건 선택 시 예전 값을 지우지 않음. 장소 칸 선택 시 예전 코드의 장소 칸일 때만 지움(경고가 없을 때 그 칸을 바꿔도 지움 — 직접 고른 것으로 봄)
+  - 명세: Terms of delivery 행, 시험 표 2줄
+- 남은 점: 지금 보이는 기본 도착지(PARIS)를 그대로 쓰려면 같은 값을 다시 고를 수 없어 [예전 장소 무시]를 눌러야 함(안내 문구에 있음)
+
+## 2026-12-07 / PR #36 4차 리뷰 반영 (제목 한 행 표의 아래 값, 항구명 안의 PORT)
+
+- 요청(리뷰어 전달): 엑셀 1행 Payment Terms | Port of Loading, 2행 Bank transfer before shipment | Incheon이면 인천만 읽고 결제는 "수령 후 30일". 오른쪽 칸이 다른 제목이면 바로 아래 값도 읽기. PORT-LA-NOUVELLE처럼 항구명 안의 PORT 보존
+- 원인
+  - `value_of`가 오른쪽 칸이 칸 이름이면 바로 빈 값으로 끝냄(2차 리뷰 때 넣은 처리)
+  - `place_name`이 "port"를 단어 경계로 어디서든 지움 → "Port-la-Nouvelle"의 PORT도 지워짐
+- 바뀐 점
+  - `pi_import.ts` `value_of`: 오른쪽 첫 글자 칸이 칸 이름이면 아래 칸을 읽음(아래도 칸 이름이면 빈 값 — 2차 처리 유지)
+  - `defaults.ts` `place_name`: 앞의 "(The) (Sea)port of"와 끝의 "(Sea)port"만 뗌. 이름 안의 PORT(Port-la-Nouvelle, Port Louis)는 남김
+  - 명세: Terms of delivery 행, 시험 표 1줄
+
+## 2026-12-07 / PR #36 5차 리뷰 반영 (아래 칸이 다른 항목의 "제목: 값"이면 미확인)
+
+- 요청(리뷰어 전달): 1행 Payment Terms | 빈칸 | Port of Loading | Incheon, 2행 첫 칸 "Port of Discharge: Singapore"면 양하항 문구가 결제조건에도 들어감. 아래 칸이 다른 항목의 "제목: 값"이면 결제조건은 미확인으로
+- 원인: 칸 이름 판별(`is_label`)이 칸 이름만 있거나 ":"로 끝나는 글만 봄 → "Port of Discharge: Singapore"는 값으로 보고 4차에서 넣은 "아래 칸 읽기"로 결제조건에 들어감
+- 바뀐 점: `pi_import.ts` `is_other_field` — 칸 이름만 있거나, ":" 앞이 알려진 칸 이름이면 다른 항목의 칸. `value_of`가 오른쪽·아래 칸 모두 이 기준으로 거름. 명세 Terms of delivery 행·시험 표 1줄
+- 남은 점: 결제조건 값이 "Bank: …"처럼 칸 이름으로 시작하고 ":"가 붙으면 다른 항목으로 보아 미확인이 됨(직접 입력)

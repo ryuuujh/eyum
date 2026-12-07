@@ -330,6 +330,18 @@
   width: 100%;
 }
 
+/* PDF 한 장(보기 + 투명 덮개). 칸보다 좁으면 가운데, 확대해 넓어지면 왼쪽부터 (스크롤) */
+.pdf_sheet {
+  position: relative;
+  margin: 0 auto;
+}
+
+/* PDF 위 투명 덮개: 휠을 칸이 받게 (Ctrl+휠 = 칸 배율, 그냥 휠 = 칸 스크롤) */
+.pdf_cover {
+  position: absolute;
+  inset: 0;
+}
+
 .pdf_wrap .pane_frame {
   height: 100%;
   margin: 0 auto;
@@ -452,6 +464,62 @@
   color: var(--color_primary);
 }
 
+/* 칸 내용 자리: 내용(pane_body) 위에 안내(pane_cover)를 겹쳐 띄울 수 있게 */
+.pane_stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.pane_cover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: var(--space_4);
+  background: rgba(244, 246, 250, .72);
+  text-align: center;
+}
+
+.pane_body[data-covered] {
+  filter: grayscale(.3);
+  opacity: .45;
+}
+
+/* AI 번역 중 안내 (번역본 칸 가운데) */
+.working {
+  display: grid;
+  justify-items: center;
+  gap: .5rem;
+  text-align: center;
+}
+
+.working .spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-bottom: .25rem;
+  border-width: 3px;
+}
+
+.working strong {
+  color: var(--color_primary);
+  font-size: .9375rem;
+  font-weight: 750;
+}
+
+.working span {
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.working button {
+  margin-top: .25rem;
+}
+
 .pane_body {
   min-height: 0;
   flex: 1 1 auto;
@@ -520,7 +588,10 @@
   background: #f4f6fa;
 }
 
+/* 크게 보기 종이 폭 = 원본 PDF 한 쪽 폭(--sheet, coa_panes.tsx Pane이 잼). 확대하면 글자와 함께 커진다 */
 .pane[data-expanded] .doc {
+  width: calc(var(--sheet, 52rem) * var(--zoom, 1));
+  max-width: none;
   margin: .75rem auto;
   border-radius: .5rem;
   box-shadow: 0 1px 6px rgb(15 23 42 / 10%);
@@ -720,6 +791,35 @@
   white-space: nowrap;
 }
 
+/* [자세히]의 바뀐 낱말 강조와 [전체 보기] (긴 문단은 바뀐 곳 앞뒤만) */
+.issue_mark {
+  padding: 0 .125em;
+  border-radius: .2em;
+  background: #fde2e0;
+  color: #b42318;
+  font-weight: 700;
+}
+
+.issue_detail[data-tone="amber"] .issue_mark {
+  background: #fff1db;
+  color: #b45309;
+}
+
+.issue_full {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color_muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.issue_full:hover {
+  color: var(--color_text);
+}
+
 .issue_detail dd {
   margin: 0;
   word-break: break-word;
@@ -825,7 +925,47 @@
   background: var(--color_primary_tint);
 }
 
+/* 번역본의 원본 쪽 구분선 '2쪽' (AI가 원본 PDF를 읽어 쪽 번호를 준 번역본만). 그림으로 된 쪽이면 주황 */
+.page_mark {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  margin: 1.1em 0 .6em;
+  color: var(--color_muted);
+  font-size: .8em;
+  font-weight: 700;
+  scroll-margin: 4rem;
+}
+
+.page_mark::before, .page_mark::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--color_border);
+}
+
+.page_mark span {
+  padding: .15em .7em;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  white-space: nowrap;
+}
+
+.page_mark[data-image] {
+  color: #b45309;
+}
+
+.page_mark[data-image]::before, .page_mark[data-image]::after {
+  border-top-color: #f3c58b;
+}
+
+.page_mark[data-image] span {
+  border-color: #f3c58b;
+  background: #fff7ed;
+}
+
 /* [바로 가기]로 이동한 칸을 잠깐 강조 */
+.page_mark[data-flash] span,
 .edit_block[data-flash], .edit_table td[data-flash], .edit_table th[data-flash] {
   animation: jump_flash 1.8s ease-out;
 }
@@ -1551,16 +1691,16 @@
   flex: 1 1 14rem;
 }
 
+/* 작업 중인 원본 파일 아이콘: 번역본 칸 아이콘과 같은 연한 초록 바탕 + 초록 그림 */
 .file_icon_plain {
   display: inline-grid;
   flex: none;
   width: 2.25rem;
   height: 2.25rem;
   place-items: center;
-  border: 1px solid var(--color_border);
   border-radius: .625rem;
-  background: #f7f9fb;
-  color: var(--color_muted);
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
 }
 
 .file_line {
@@ -2132,8 +2272,10 @@
   display: inline-block;
   padding: .0625rem .5rem;
   border-radius: 999px;
-  background: #eef2f7;
-  color: #334155;
+  /* 옆 번역본 'N건'과 같은 초록 (2026-12-05 담당자 요청). 테두리는 안쪽 그림자로 넣어 크기가 바뀌지 않게 */
+  background: var(--color_primary_tint);
+  box-shadow: inset 0 0 0 1px var(--color_primary_border);
+  color: var(--color_primary);
   font-size: .6875rem;
   font-weight: 650;
   white-space: nowrap;
@@ -2499,4 +2641,22 @@
 .jump_amber {
   border-color: #f6d29a;
   color: #b45309;
+}
+
+/* 내보내기 파일 이름: 입력칸 + 고정 확장자 */
+.export_name {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+}
+
+.export_name .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.export_ext {
+  color: var(--color_muted);
+  font-size: .8125rem;
+  font-weight: 600;
 }

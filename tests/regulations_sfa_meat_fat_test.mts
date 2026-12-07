@@ -54,7 +54,7 @@ test('① 원료 미확인이면 판정 대기, 무엇을 더 확인할지 표�
   assert.deepEqual(ids, ['animal_1']);
   // 동물성 원료 ‘있음’만으로는 정해지지 않는다: 종류를 묻는 질문이 바로 뒤에 붙고 판정 대기
   const yes = { animal_1: 'yes' } as const;
-  assert.deepEqual(review_questions(product, 'sg', yes).map((q) => q.id), ['animal_1', 'sg_meat_fat_1']);
+  assert.deepEqual(review_questions(product, 'sg', yes).map((q) => q.id), ['animal_1', 'sg_meat_fat_1', 'sg_egg_1']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
   assert.equal(sfa_meat_fat_finding(product, yes).status, '판정 대기');
   assert.equal(sfa_meat_fat_finding(product, { ...yes, sg_meat_fat_1: 'unknown' }).status, '판정 대기');
   assert.equal(sfa_row(product, {})?.status, '판정 대기');
@@ -76,12 +76,12 @@ test('③ 소량의 닭기름 포함 확인 → SFA 평가·승인용 자료 5�
   const product = chicken_oil_noodle();
   // 유성스프의 동물성 원료 ‘있음’은 제품 관리에서 확인됨 → 다시 묻지 않고 종류만 묻는다
   const questions = review_questions(product, 'sg', {});
-  assert.deepEqual(questions.map((q) => q.id), ['sg_meat_fat_1']);
+  assert.deepEqual(questions.map((q) => q.id), ['sg_meat_fat_1', 'sg_egg_1']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
   assert.match(questions[0].title, /유성스프.*육류나 동물성 유지/);
   assert.equal(sfa_meat_fat_finding(product, {}).status, '판정 대기');
 
   // 육류·유지가 들어간다는 답만으로는 필수가 아니다(소량 함유 사례 여부를 이어서 묻는다)
-  assert.deepEqual(review_questions(product, 'sg', { sg_meat_fat_1: 'yes' }).map((q) => q.id), ['sg_meat_fat_1', 'sg_small_amount']);
+  assert.deepEqual(review_questions(product, 'sg', { sg_meat_fat_1: 'yes' }).map((q) => q.id), ['sg_meat_fat_1', 'sg_egg_1', 'sg_small_amount']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
   const row = sfa_row(product, { sg_meat_fat_1: 'yes', sg_small_amount: 'yes' });
   assert.ok(row);
   assert.equal(row.status, '필수');
@@ -95,7 +95,7 @@ test('③ 소량의 닭기름 포함 확인 → SFA 평가·승인용 자료 5�
   // 자료 준비와 승인은 다르다
   assert.match(row.approval!, /아직 확인되지 않음/);
   assert.match(row.reason, /자료 준비는 승인이 아닙니다/);
-  assert.equal(row.source.checked_on, '2026-12-01');
+  assert.equal(row.source.checked_on, '2026-12-05'); // 2026-12-05 원문 재대조(규칙 데이터 sg_rules.ts)
   assert.match(row.source.url, /classification-of-general-food-food-products$/);
   // 원문에 없는 ‘소량’ 퍼센트 기준을 만들지 않는다
   assert.doesNotMatch(JSON.stringify(row), /\d+\s*%/);
@@ -204,7 +204,7 @@ test('회귀 1: 닭기름 소스와 닭고기 패티가 모두 포함이어도 �
   ]);
   const both = answer_steps([['sg_meat_fat_1', 'yes'], ['sg_meat_fat_2', 'yes']]);
   const ids = review_questions(product, 'sg', both).map((q) => q.id);
-  assert.deepEqual(ids, ['sg_meat_fat_1', 'sg_meat_fat_2', 'sg_small_amount']);
+  assert.deepEqual(ids, ['sg_meat_fat_1', 'sg_egg_1', 'sg_meat_fat_2', 'sg_egg_2', 'sg_small_amount']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
   assert.equal(ids.filter((id) => id.startsWith('sg_small_amount')).length, 1);
   const small_q = review_questions(product, 'sg', both).at(-1)!;
   assert.match(small_q.title, /이 완제품/);
@@ -255,7 +255,7 @@ test('회귀 2: 원료 답을 없음 → 있음으로 바꾸면 소량 답이 �
   answers = answer_steps([['sg_meat_fat_1', 'yes']], answers);
   assert.equal(answers.sg_small_amount, undefined);
   assert.equal(sfa_row(product, answers)?.status, '판정 대기');
-  assert.deepEqual(review_questions(product, 'sg', answers).map((q) => q.id), ['animal_1', 'sg_meat_fat_1', 'sg_small_amount']);
+  assert.deepEqual(review_questions(product, 'sg', answers).map((q) => q.id), ['animal_1', 'sg_meat_fat_1', 'sg_egg_1', 'sg_small_amount']); // 2026-12-05 가공란 규칙: 동물성 원료 ‘있음’인 구성품은 달걀 원료(sg_egg_n)도 묻는다
 });
 
 test('회귀 2-보충: 육류·유지 답만 바뀌면 소량 답만 비우고, 다른 구성품 답과 같은 답 재선택은 유지한다', () => {

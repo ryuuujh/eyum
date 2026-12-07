@@ -65,12 +65,15 @@ export async function product_editor_db(token?: string) {
 }
 
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
-export async function get_products(opt: { selected?: boolean } = {}): Promise<Product[]> {
+export async function get_products(opt: { selected?: boolean; registration_order?: boolean } = {}): Promise<Product[]> {
   const client = db();
-  if (!client) return S.sample_products.filter((p) => !opt.selected || p.export_selected);
+  if (!client) {
+    const products = S.sample_products.filter((p) => p.status !== 'archived' && (!opt.selected || p.export_selected));
+    return opt.registration_order ? products.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.code.localeCompare(b.code)) : products;
+  }
   let q = client.from('products').select('*').neq('status', 'archived');
   if (opt.selected) q = q.eq('export_selected', true);
-  const { data, error } = await q.order('updated_at', { ascending: false });
+  const { data, error } = await q.order(opt.registration_order ? 'created_at' : 'updated_at', { ascending: false }).order('code');
   if (error) throw error;
   return data as Product[];
 }
@@ -171,11 +174,15 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
 
 /** 수출할 제품 체크 켜기 · 끄기 */
 export async function set_export_selected(code: string, selected: boolean, client = write_db()) {
+  await set_products_export_selected([code], selected, client);
+}
+
+export async function set_products_export_selected(codes: string[], selected: boolean, client = write_db()) {
+  if (!codes.length) return;
   if (!client) {
-    const p = S.sample_products.find((x) => x.code === code);
-    if (p) p.export_selected = selected;
+    for (const product of S.sample_products) if (product.status !== 'archived' && codes.includes(product.code)) product.export_selected = selected;
     return;
   }
-  const { error } = await client.from('products').update({ export_selected: selected }).eq('code', code);
+  const { error } = await client.from('products').update({ export_selected: selected }).in('code', codes).neq('status', 'archived').neq('export_selected', selected);
   if (error) throw error;
 }

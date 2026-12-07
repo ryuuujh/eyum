@@ -5,7 +5,7 @@ import test from 'node:test';
 import { is_same_origin } from '../src/features/regulations/request_origin.ts';
 
 // Next 로컬 서버는 -H 없이 실행하면 request.url을 항상 http://localhost:<port>로 만든다.
-const local_url = 'http://localhost:3107/api/regulations/sfa_question_wording';
+const local_url = 'http://localhost:3107/api/regulations/sg_next_question';
 const req = (headers: Record<string, string>, url = local_url) => new Request(url, { method: 'POST', headers });
 
 test('같은 출처: localhost 페이지와 127.0.0.1 페이지가 각자 자기 주소로 보낸 요청', () => {
@@ -13,7 +13,7 @@ test('같은 출처: localhost 페이지와 127.0.0.1 페이지가 각자 자기
   // 수정 전에는 Origin(127.0.0.1)과 request.url(localhost)이 달라 403이었다.
   assert.equal(is_same_origin(req({ origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107', 'sec-fetch-site': 'same-origin' })), true);
   // 운영처럼 request.url이 실제 주소면 기존 비교로 통과
-  const prod = 'https://eyum.example/api/regulations/sfa_question_wording';
+  const prod = 'https://eyum.example/api/regulations/sg_next_question';
   assert.equal(is_same_origin(req({ origin: 'https://eyum.example', host: 'eyum.example' }, prod)), true);
   assert.equal(is_same_origin(req({ origin: 'https://eyum.example' }, prod)), true); // Host가 없는 요청 객체도 기존 비교로 판단
 });
@@ -45,16 +45,16 @@ test('로컬 호환 예외의 범위: 일반 운영 호스트 불일치·요청 
   assert.equal(is_same_origin(req({ ...same, origin: 'http://localhost:3107', host: 'localhost:3107' })), true);
   assert.equal(is_same_origin(req({ ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' })), true);
   // 기본 포트 생략도 같은 유효 포트로 본다(http 80)
-  assert.equal(is_same_origin(req({ ...same, origin: 'http://127.0.0.1', host: '127.0.0.1' }, 'http://localhost:80/api/regulations/sfa_question_wording')), true);
+  assert.equal(is_same_origin(req({ ...same, origin: 'http://127.0.0.1', host: '127.0.0.1' }, 'http://localhost:80/api/regulations/sg_next_question')), true);
   const rejected: [string, Record<string, string>, string][] = [
     // 운영: 실제 주소(Host·Origin)와 request.url 호스트가 다르면 브라우저 표시가 있어도 거부
-    ['운영 호스트 불일치', { ...same, origin: 'https://eyum.example', host: 'eyum.example' }, 'https://internal.example/api/regulations/sfa_question_wording'],
+    ['운영 호스트 불일치', { ...same, origin: 'https://eyum.example', host: 'eyum.example' }, 'https://internal.example/api/regulations/sg_next_question'],
     ['운영 → localhost request.url', { ...same, origin: 'https://eyum.example', host: 'eyum.example' }, local_url],
-    ['로컬 이름이지만 운영 request.url', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://eyum.example:3107/api/regulations/sfa_question_wording'],
+    ['로컬 이름이지만 운영 request.url', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://eyum.example:3107/api/regulations/sg_next_question'],
     // 요청 URL 포트 불일치
-    ['request.url 포트 3000 · Origin 3107', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://localhost:3000/api/regulations/sfa_question_wording'],
-    ['request.url 기본 포트 80 · Origin 3107', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://localhost/api/regulations/sfa_question_wording'],
-    ['프로토콜 다름(https request.url)', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'https://localhost:3107/api/regulations/sfa_question_wording'],
+    ['request.url 포트 3000 · Origin 3107', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://localhost:3000/api/regulations/sg_next_question'],
+    ['request.url 기본 포트 80 · Origin 3107', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'http://localhost/api/regulations/sg_next_question'],
+    ['프로토콜 다름(https request.url)', { ...same, origin: 'http://127.0.0.1:3107', host: '127.0.0.1:3107' }, 'https://localhost:3107/api/regulations/sg_next_question'],
     // 허용 목록 밖의 로컬 이름
     ['IPv6 [::1]', { ...same, origin: 'http://[::1]:3107', host: '[::1]:3107' }, local_url],
     ['0.0.0.0', { ...same, origin: 'http://0.0.0.0:3107', host: '0.0.0.0:3107' }, local_url],

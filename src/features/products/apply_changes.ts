@@ -3,6 +3,9 @@ import type { Change } from './change';
 import { change_component_unit, new_comp, nutrition_basis_units, nutrition_value_issues, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
+import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
+import { normalize_hs6 } from './hs_format';
+import { pallet_carton_count } from './packaging_values';
 
 /** 자료에서 처음 본 구성품은 key의 id 자리에 'new~이름'을 쓴다 (12/1). 이름이 같은 구성품이 있으면 그걸 쓰고, 없으면 만든다 */
 export const NEW_COMP_PREFIX = 'new~';
@@ -76,6 +79,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
   const nutrition = new Map<CompForm, Map<string | number, Change[]>>();
   const blocked = new Map<Change, string>();
   for (const c of amount_first(cs)) {
+    if (c.extra_nutrient) continue;
     const [entity, id, field] = c.key.split(':');
     if (entity !== 'component' || c.value === null || (field !== 'nutrition_source' && !field.startsWith('nutrition.'))) {
       apply_change(f, c, note?.(c));
@@ -144,6 +148,18 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       if (source) apply_change(f, source, note?.(source));
       for (const c of changes) if (c !== source && !values.includes(c)) blocked.set(c, '정확한 영양 수치로 읽을 수 없음.');
     }
+  }
+  for (const change of cs) {
+    const row = change.extra_nutrient;
+    if (!row) continue;
+    const id = change.key.split(':')[1];
+    const matches = f.comps.filter((comp) => id?.startsWith(NEW_COMP_PREFIX)
+      ? same_name(comp.name, id.slice(NEW_COMP_PREFIX.length)) : comp.id === id);
+    if (matches.length !== 1 || !extra_nutrient_valid(row)) {
+      blocked.set(change, '추가 영양성분의 구성품, 수치, 단위, 기준 또는 출처를 확인해 주세요.');
+      continue;
+    }
+    matches[0].extra_nutrition = set_extra_nutrient(matches[0].extra_nutrition ?? [], row);
   }
   return blocked;
 }
@@ -225,8 +241,14 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   else if (field === 'unit_price') {
     f.exp.unit_price = first_num(v);
     const cur = v.match(/USD|EUR|SGD|KRW/i)?.[0]; if (cur) f.exp.currency = cur.toUpperCase();
+  } else if (field === 'hs6') {
+    const normalized = normalize_hs6(v);
+    if (normalized !== null) f.exp.hs6 = normalized;
+  } else if (field === 'pallet_ctn_count') {
+    const count = pallet_carton_count(v);
+    if (count !== null) f.exp.pallet_ctn_count = String(count);
   } else if (field in f.exp) {
-    (f.exp as Record<string, string>)[field] = field === 'hsk10' ? v : field === 'hs6' ? v.replace(/\D/g, '').slice(0, 6) : first_num(v) || v;
+    (f.exp as Record<string, string>)[field] = field === 'hsk10' ? v : first_num(v) || v;
   } else if (field in f.p) (f.p as Record<string, string>)[field] = v;
 }
 
