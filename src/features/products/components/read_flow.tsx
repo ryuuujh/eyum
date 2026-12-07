@@ -9,7 +9,7 @@ import { next_manual_token } from '@/features/products/components/batch_flow';
 import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow, type Prepared } from './batch_flow';
-import { FILE_ACCEPT, IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, material_file_issue } from './upload_limits';
+import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, material_file_issue } from './upload_limits';
 import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
@@ -64,20 +64,26 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const [hold, setHold] = useState<Record<string, string>>({});
   const [source, setSource] = useState('메일 · 메모 글');
   const [selected_product, setSelectedProduct] = useState<number>();
+  const [image_wait, setImageWait] = useState<File | null>(null);   // 사진 · 스캔본: AI로 보내기 전 확인 대기
+  const [from_image, setFromImage] = useState(false);
+  const [source_file, setSourceFile] = useState<File | null>(null);   // 사진 · 스캔본 원본 (화면 대조용, 저장 안 함)
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { onDirty?.(clean !== null); }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const read = (f?: File) => {
-    const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f);
+  const read = (f?: File, image_ok = false) => {
+    const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f); if (image_ok) fd.append('image_ok', '1');
     const issue = f ? material_file_issue(f) : new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES ? TOO_BIG : undefined;
     if (issue) { setWarnings([issue]); return; }
     start(async () => {
       let r: Awaited<ReturnType<typeof prepare_material>>;
       try { r = await prepare_material(fd); } catch { setWarnings([READ_FAILED]); return; }
+      if (r.needs_image_ok && f) { setImageWait(f); setWarnings([]); return; }
+      setImageWait(null);
       setWarnings(r.warnings);
       if (!r.clean) return;
+      setFromImage(r.from_image); setSourceFile(r.from_image && f ? f : null);
       setSource(f?.name ?? '메일 · 메모 글');
       setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null); setSelectedProduct(undefined);
       // 파일도 메일 · 메모처럼 AI로 보내기 전에 가린 내용을 한 번 확인한다 (리뷰 반영)
@@ -121,6 +127,20 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
 
   const warn = warnings.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>;
 
+  if (clean === null && image_wait) {
+    return (
+      <div>
+        <p className={cx("text-sm font-semibold")}>{image_wait.name}</p>
+        <p className={cx("mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-900")}>{IMAGE_SEND_NOTICE}</p>
+        {warn}
+        <div className={cx("mt-3 flex flex-wrap items-center justify-between gap-3")}>
+          <button type="button" onClick={() => { setImageWait(null); setWarnings([]); }} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
+          <button disabled={pending} onClick={() => read(image_wait, true)} className={cx(ui.btnPrimary)}>{pending ? 'AI가 받아 적는 중…' : '가렸습니다 · AI로 받아 적기'}</button>
+        </div>
+      </div>
+    );
+  }
+
   if (clean === null) {
     return (
       <div>
@@ -145,8 +165,9 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   if (changes === null) {
     return (
       <div>
+        {from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900")}>{IMAGE_READ_NOTE}</p>}
         <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
-        <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection}
+        <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection} source_file={source_file}
           onEdit={(value) => { setClean(value); setChanges(null); setSelectedProduct(undefined); }} /></div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
           자동으로 가린 것 {removed.length}개: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}

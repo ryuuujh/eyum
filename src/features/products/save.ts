@@ -6,8 +6,9 @@ import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, remove_
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
-import { MaterialReadError, extract_from_text, file_to_text } from './extract';
-import { MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
+import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
+import { is_image_name, transcribe_material } from './image_reader';
+import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
 import { build_detail_view, type TodoItem } from './view';
@@ -138,13 +139,26 @@ export async function prepare_material(data: FormData) {
   let text = String(data.get('text') ?? '');
   let dropped: string[] = [];
   const file = data.get('file');
-  const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[] };
+  // 사진 · 스캔본은 담당자가 '가렸습니다'를 눌러 image_ok=1로 다시 보낼 때만 AI가 받아 적는다 (12/7)
+  const image_ok = data.get('image_ok') === '1';
+  let from_image = false;
+  const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[], needs_image_ok: false, from_image: false };
   if (new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES) return { ...empty, warnings: [TOO_BIG] };
   if (file instanceof File) {
     const issue = material_file_issue(file);
     if (issue) return { ...empty, warnings: [issue] };
     try {
-      const r = await file_to_text(file.name, await file.arrayBuffer());
+      const buf = await file.arrayBuffer();
+      let r: { text: string; dropped: string[] };
+      try {
+        if (is_image_name(file.name)) throw new ScannedPdfError();
+        r = await file_to_text(file.name, buf);
+      } catch (e) {
+        if (!(e instanceof ScannedPdfError)) throw e;
+        if (!image_ok) return { ...empty, needs_image_ok: true, warnings: [IMAGE_SEND_NOTICE] };
+        r = { text: await transcribe_material(file.name, buf), dropped: [] };
+        from_image = true;
+      }
       text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped;
     } catch (e) {
       return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '파일 열기 실패. 다른 파일로 시도'] };
@@ -157,7 +171,7 @@ export async function prepare_material(data: FormData) {
   const left = find_leftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글 없음']
     : left.length ? [`가리지 못한 내용 있음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 선택해 [선택한 글 가리기] 실행. 그대로 두면 AI로 보내지 않음.`] : [];
-  return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings };
+  return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings, needs_image_ok: false, from_image };
 }
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
