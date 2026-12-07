@@ -526,3 +526,5 @@
 - 변경 파일(image_reader, save, read_flow, batch_flow, upload_limits, material_review_text, extract, ocr_eval)의 타입 검사·린트 오류 없음. 전체 타입 검사는 기존 jspdf 누락으로 라벨 탭에서 오류.
 - ocr_eval --mock으로 채점 방식 확인: 263/263, 가림과 흔적 검사를 모두 빠져나간 민감정보 0건(주소 조각만 있는 줄은 흔적 검사가 막음).
 - 실제 AI 호출(받아 적기 정확도)과 브라우저 화면은 키가 없어 미검증.
+
+- 같은 날 이어서(사진 줄이기·10MB): 변경 파일 린트·타입 검사 오류 없음. 브라우저에서 큰 사진을 실제로 줄여 올리는 동작은 미검증.

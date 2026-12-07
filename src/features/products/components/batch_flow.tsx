@@ -13,7 +13,8 @@ import type { ProductForm } from '@/features/products/form';
 import type { FormTab } from '@/features/products/fields';
 import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
-import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, material_file_issue } from './upload_limits';
+import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, is_image_file, material_file_issue } from './upload_limits';
+import { shrink_image } from './shrink_image';
 import styles from './batch_flow.module.css';
 import popup from './upload_popup.module.css';
 
@@ -97,6 +98,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         if (prepared?.[files[i].name]) continue;
         const issue = material_file_issue(files[i]);
         if (issue) { patch(i, { warnings: [issue], state: 'failed' }); continue; }
+        // 사진은 서버에 보내기 전에 담당자 확인부터 (스캔 PDF는 서버가 needs_image_ok로 알려 줌)
+        if (is_image_file(files[i])) { patch(i, { warnings: [], state: 'ask' }); continue; }
         const fd = new FormData(); fd.append('text', ''); fd.append('file', files[i]);
         let r: Awaited<ReturnType<typeof prepare_material>>;
         try { r = await prepare_material(fd); } catch { if (!stop) patch(i, { warnings: [READ_FAILED], state: 'failed' }); continue; }
@@ -111,7 +114,9 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   // 사진 · 스캔본: 담당자가 '가렸습니다'를 누르면 AI가 글자를 받아 적고, 그 글을 다른 자료처럼 가린다 (12/7)
   const transcribe = async (i: number) => {
     patch(i, { state: 'prep', warnings: [] });
-    const fd = new FormData(); fd.append('text', ''); fd.append('file', files[i]); fd.append('image_ok', '1');
+    let sent = files[i];
+    if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
+    const fd = new FormData(); fd.append('text', ''); fd.append('file', sent); fd.append('image_ok', '1');
     let r: Awaited<ReturnType<typeof prepare_material>>;
     try { r = await prepare_material(fd); } catch { patch(i, { warnings: [READ_FAILED], state: 'failed' }); return; }
     patch(i, { original: r.original, clean: r.clean, masks: r.masks, removed: r.removed, warnings: r.warnings, from_image: r.from_image, confirmed: false, state: r.clean ? 'ready' : 'failed' });

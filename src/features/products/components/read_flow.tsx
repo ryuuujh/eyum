@@ -9,7 +9,8 @@ import { next_manual_token } from '@/features/products/components/batch_flow';
 import { split_by_product } from '@/features/products/product_split';
 import { prepare_material, read_material } from '@/features/products/save';
 import { BatchFlow, type Prepared } from './batch_flow';
-import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, material_file_issue } from './upload_limits';
+import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, is_image_file, material_file_issue } from './upload_limits';
+import { shrink_image } from './shrink_image';
 import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
@@ -41,7 +42,7 @@ export function DropZone({ onFiles, children, compact }: { onFiles: (f: File[]) 
       style={compact ? { padding: '14px 20px' } : undefined}
       className={cx(`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 text-center ${over ? 'border-primary bg-primary_tint' : 'border-slate-300 bg-white hover:border-primary'}`)}>
       <span className={cx("font-semibold")}>자료 파일을 끌어 놓거나 눌러서 고르기 (여러 개 가능)</span>
-      <span className={cx("mt-1 text-xs text-slate-500")}>PDF · Word(.docx) · 엑셀 · HTML · 글 파일 · 파일당 4MB</span>
+      <span className={cx("mt-1 text-xs text-slate-500")}>PDF · Word(.docx) · 엑셀 · HTML · 글 파일 · 사진 · 파일당 10MB(사진 30MB)</span>
       <span className={cx("mt-1 text-xs text-slate-500")}>{IMAGE_GUIDANCE}</span>
       {children}
       <input type="file" multiple accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) onFiles(fs); e.target.value = ''; }} />
@@ -73,10 +74,17 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const read = (f?: File, image_ok = false) => {
-    const fd = new FormData(); fd.append('text', f ? '' : text); if (f) fd.append('file', f); if (image_ok) fd.append('image_ok', '1');
     const issue = f ? material_file_issue(f) : new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES ? TOO_BIG : undefined;
     if (issue) { setWarnings([issue]); return; }
+    // 사진은 서버에 보내기 전에 먼저 'AI로 보내도 되는지' 확인받는다 (스캔 PDF는 서버가 알려 줌)
+    if (f && is_image_file(f) && !image_ok) { setImageWait(f); setWarnings([]); return; }
     start(async () => {
+      const fd = new FormData(); fd.append('text', f ? '' : text); if (image_ok) fd.append('image_ok', '1');
+      if (f) {
+        let sent = f;
+        if (is_image_file(f)) try { sent = await shrink_image(f); } catch { setWarnings(['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.']); return; }
+        fd.append('file', sent);
+      }
       let r: Awaited<ReturnType<typeof prepare_material>>;
       try { r = await prepare_material(fd); } catch { setWarnings([READ_FAILED]); return; }
       if (r.needs_image_ok && f) { setImageWait(f); setWarnings([]); return; }
