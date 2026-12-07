@@ -742,3 +742,13 @@
   - 타입 검사·린트 오류 0
 - 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 FOB·BUSAN·LE HAVRE로 되돌림, 가로채기 해제
 - 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면
+
+## 2026-12-07 / PR #36 5차 리뷰 반영 (아래 칸이 다른 항목의 "제목: 값"이면 미확인)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 싱가포르·프랑스 CI/PL에서 리뷰어와 같은 가짜 PI(A1 Payment Terms, C1 Port of Loading, D1 Incheon, A2 "Port of Discharge: Singapore") 업로드 후 확인 창 읽기(반영 안 함, 가로채기 없음)
+- 관찰한 결과
+  - Node 5차 시험 9개 통과: 리뷰어 표(sg·fr) → 결제조건 빈 값·양하항 SINGAPORE·적재항 INCHEON, 오른쪽 "Incoterms: FOB Busan"·아래 "Final Destination: Singapore" → 결제조건 빈 값·인도조건 FOB·도착지 SINGAPORE, 아래 "T/T: 30% deposit, …"·오른쪽 "Net 30 days: wire transfer" → 결제조건으로 읽음. 1~4차 시험 8·12·19·26·26개 그대로 통과, 더미 PI 3개 결과 그대로
+  - 화면: 두 나라 모두 확인 창 "결제조건 | Payment via T/T within 30 days … | 미확인", Port of Loading BUSAN → INCHEON, Port of Discharge → SINGAPORE
+  - 타입 검사·린트 오류 0. 콘솔 오류 2건은 부속물품 조회 503(로컬 DB 미연결, 이번 변경과 무관)
+- 참고: 브라우저 저장값은 바뀌지 않음(Le Marché Gourmand SAS, FOB, BUSAN, LE HAVRE, PARIS)
+- 미검증: 반영 뒤 엑셀(미확인 항목은 반영하지 않는 기존 동작이라 생략), 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기

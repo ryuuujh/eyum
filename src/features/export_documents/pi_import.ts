@@ -108,6 +108,12 @@ const LABEL_WHOLE = new RegExp("^(" + [
   "vessel( name)?", "flight( no\\.?)?", "vessel ?/ ?flight", "sailing( on or about| date)?", "invoice( no\\.?| number| date)?", "date", "pi no\\.?", "marks?( (&|and) (nos?\\.?|numbers))?", "country of origin", "origin",
 ].join("|") + ")\\s*[:：]?$", "i");
 const is_label = (t: string) => !!t && (LABEL_WHOLE.test(t) || /[:：]\s*$/.test(t));
+/** 다른 항목의 칸인지: 칸 이름만 있거나, "Port of Discharge: Singapore"처럼 칸 이름 + ":" + 값 (#36 5차 리뷰: 결제조건 아래 칸의 양하항 문구를 결제조건으로 읽던 문제) */
+const is_other_field = (t: string) => {
+  if (is_label(t)) return true;
+  const i = t.search(/[:：]/);
+  return i > 0 && LABEL_WHOLE.test(t.slice(0, i).trim());
+};
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
@@ -203,8 +209,9 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   const value_of = (r: number, c: number) => {
     const t = at(r, c), i = t.search(/[:：]/);
     if (i >= 0 && t.slice(i + 1).trim()) return t.slice(i + 1).trim();
-    for (let k = c + 1; k < W; k++) if (at(r, k)) { if (!is_label(at(r, k))) return at(r, k); break; }
-    return is_label(at(r + 1, c)) ? "" : at(r + 1, c);
+    // 오른쪽·아래 칸이 다른 항목(칸 이름, 또는 "칸 이름: 값")이면 이 칸의 값으로 쓰지 않는다 → 둘 다 그렇면 빈 값(미확인) (#36 5차 리뷰)
+    for (let k = c + 1; k < W; k++) if (at(r, k)) { if (!is_other_field(at(r, k))) return at(r, k); break; }
+    return is_other_field(at(r + 1, c)) ? "" : at(r + 1, c);
   };
   const find = (re: RegExp): [number, number] | null => {
     for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) { const t = at(r, c); if (t && re.test(t)) return [r, c]; }

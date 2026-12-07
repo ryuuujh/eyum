@@ -903,3 +903,10 @@
   - `pi_import.ts` `value_of`: 오른쪽 첫 글자 칸이 칸 이름이면 아래 칸을 읽음(아래도 칸 이름이면 빈 값 — 2차 처리 유지)
   - `defaults.ts` `place_name`: 앞의 "(The) (Sea)port of"와 끝의 "(Sea)port"만 뗌. 이름 안의 PORT(Port-la-Nouvelle, Port Louis)는 남김
   - 명세: Terms of delivery 행, 시험 표 1줄
+
+## 2026-12-07 / PR #36 5차 리뷰 반영 (아래 칸이 다른 항목의 "제목: 값"이면 미확인)
+
+- 요청(리뷰어 전달): 1행 Payment Terms | 빈칸 | Port of Loading | Incheon, 2행 첫 칸 "Port of Discharge: Singapore"면 양하항 문구가 결제조건에도 들어감. 아래 칸이 다른 항목의 "제목: 값"이면 결제조건은 미확인으로
+- 원인: 칸 이름 판별(`is_label`)이 칸 이름만 있거나 ":"로 끝나는 글만 봄 → "Port of Discharge: Singapore"는 값으로 보고 4차에서 넣은 "아래 칸 읽기"로 결제조건에 들어감
+- 바뀐 점: `pi_import.ts` `is_other_field` — 칸 이름만 있거나, ":" 앞이 알려진 칸 이름이면 다른 항목의 칸. `value_of`가 오른쪽·아래 칸 모두 이 기준으로 거름. 명세 Terms of delivery 행·시험 표 1줄
+- 남은 점: 결제조건 값이 "Bank: …"처럼 칸 이름으로 시작하고 ":"가 붙으면 다른 항목으로 보아 미확인이 됨(직접 입력)
