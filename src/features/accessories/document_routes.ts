@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
+import { temp_remote_db_on } from "./data";
 import { build_document_option, type DocumentOption, type StatusRow } from "./document_fields";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -10,8 +11,8 @@ function local_db(request: Request) {
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return null;
   const local = ["localhost", "127.0.0.1", "[::1]"];
-  if (process.env.NODE_ENV === "production" || !local.includes(new URL(url).hostname)
-    || !local.includes(new URL(request.url).hostname)) return null;
+  if (process.env.NODE_ENV === "production") return null;
+  if (!temp_remote_db_on() && (!local.includes(new URL(url).hostname) || !local.includes(new URL(request.url).hostname))) return null;
   return createClient(url, key, { auth: { persistSession: false } });
 }
 

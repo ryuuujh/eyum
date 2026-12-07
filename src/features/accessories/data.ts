@@ -18,10 +18,15 @@ export type Accessory = { id: string; name: string; nameEn: string; description:
 
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
 
+/** 12/7 채채: 로그인 기능(RLS) 전 임시 해제. .env.local에 ACCESSORY_TEMP_REMOTE_DB=on 을 넣은 개발 환경에서만 공용 DB도 허용한다.
+ *  운영(production)에서는 켜지지 않는다. 공용 DB에 부속물품 함수와 권한이 먼저 적용돼 있어야 한다 (유정현 확인 필요). 로그인 도입 때 이 줄과 환경 변수를 지운다. */
+export const temp_remote_db_on = () => process.env.NODE_ENV !== 'production' && process.env.ACCESSORY_TEMP_REMOTE_DB === 'on';
+
 export function accessory_db() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key || process.env.NODE_ENV === 'production' || !LOCAL.includes(new URL(url).hostname)) return null;
+  if (!url || !key || process.env.NODE_ENV === 'production') return null;
+  if (!temp_remote_db_on() && !LOCAL.includes(new URL(url).hostname)) return null;
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
