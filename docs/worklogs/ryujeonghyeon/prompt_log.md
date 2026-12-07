@@ -1486,7 +1486,7 @@
 - 바뀐 점
   - `evidence.ts`(새 파일): 증빙 형식·크기 검사, 파일명 정리, 제품·국가별 지금 증빙(기록마다 마지막 파일).
   - `storage.ts`: ReviewStore에 `list_evidence`·`upload_evidence`(파일 ID 고정 재시도: 버킷 409·테이블 23505를 성공으로)·`open_evidence`(그 제품·국가의 내 파일일 때만 60초 서명 주소).
-  - `supabase/migrations/20261207000100_regulation_evidence.sql`(새 파일): 비공개 버킷(10MB·형식 6종), `regulation_evidence_files`, 트리거(소유자·경로·파일 존재), 추가·읽기 권한과 RLS, Storage 자기 폴더 정책(고치기·지우기 없음).
+  - `supabase/migrations/20261207000300_regulation_evidence.sql`(새 파일): 비공개 버킷(10MB·형식 6종), `regulation_evidence_files`, 트리거(소유자·경로·파일 존재), 추가·읽기 권한과 RLS, Storage 자기 폴더 정책(고치기·지우기 없음).
   - `review_snapshot.ts`: 결과 스냅샷에 항목별 증빙(파일 ID·파일명) 선택 필드.
   - `checklist_result.tsx`·`checklist_result.module.css`: 증빙 칸(첨부·파일명 열기·교체·올리는 중·실패와 다시 시도). 행 단위는 준비 완료 아래, 서류 단위는 서류 줄 안. 오른쪽 칸 6.6rem → 7.6rem. 준비 완료 안내 문구에서 ‘첨부는 아직 지원하지 않아요’를 바꿨다.
   - `regulation_review.tsx`: 증빙 목록 불러오기, 첨부·다시 시도(같은 파일 ID), 결과 저장에 지금 증빙 포함, 증빙이 바뀌면 ‘저장됨’ 해제. `use_evidence_open.ts`(새 파일): 열기(빈 탭 먼저 열고 서명 주소로 이동). `review_history.tsx`: 이력에서 당시 파일 열기.
@@ -1532,3 +1532,8 @@
 - 판단: 업로드가 실패해 ‘다시 시도’를 기다리는 동안은 저장을 막지 않는다(지금 증빙은 그대로이고, 이력에는 화면에 보이는 증빙이 남는다).
 - 남은 점: 실제 Supabase에서의 확인과 계정 전환 시 증빙 목록 다시 읽기(앞 기록과 같다).
 - 커밋 제목 제안: `fix: 식품 규제 증빙 업로드 중 결과 저장 차단과 국가별 결과 저장 재시도 상태 분리`
+
+## 2026-12-07 PR #38 증빙 마이그레이션 번호 조정
+
+- 제품 관리에서 사용할 두 번호와 겹치지 않도록 증빙 SQL의 파일명을 `20261207000300_regulation_evidence.sql`로 정하고 코드·시험·명세·작업 기록의 참조를 갱신했다.
+- 병합 직전에 최신 `develop`의 마이그레이션 목록에서 새 번호를 다시 확인한다.

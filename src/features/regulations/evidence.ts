@@ -7,7 +7,7 @@
 //   - 파일은 지우거나 덮어쓰지 않는다(교체 = 새 파일 한 건 추가). 지금 증빙은 같은 기록에 마지막으로 올린 파일이다.
 //     ‘검토 결과 저장’은 그 순간의 증빙 파일 ID를 스냅샷에 남기므로, 이후 교체해도 이력은 당시 파일을 연다.
 //   - 저장 위치: 비공개 Storage 버킷 regulation_evidence의 ‘<로그인 사용자 ID>/<파일 ID>’, 연결 정보는 regulation_evidence_files
-//     (마이그레이션 20261207000100). 본인 계정만 읽고 올린다. 원래 파일명은 화면 표시용으로만 남기고 저장 경로에는 쓰지 않는다.
+//     (마이그레이션 20261207000300). 본인 계정만 읽고 올린다. 원래 파일명은 화면 표시용으로만 남기고 저장 경로에는 쓰지 않는다.
 import type { Country } from "@/lib/workspace_navigation";
 
 export type EvidenceRef = { id: string; name: string };

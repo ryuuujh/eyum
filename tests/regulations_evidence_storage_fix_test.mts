@@ -50,7 +50,7 @@ function storage_endpoint(server: ReturnType<typeof memory_server>, user: string
     requests.push(record);
     const path = decodeURIComponent(match[1]);
     const reject = (status: number, message: string) => { record.status = status; return new Response(JSON.stringify({ statusCode: String(status), error: 'invalid', message }), { status, headers: { 'content-type': 'application/json' } }); };
-    // 버킷 규칙(마이그레이션 20261207000100과 같음): 허용 형식 6종, 10MB 이하, 덮어쓰지 않음, 자기 폴더만
+    // 버킷 규칙(마이그레이션 20261207000300과 같음): 허용 형식 6종, 10MB 이하, 덮어쓰지 않음, 자기 폴더만
     if (!part || !evidence_types[part.type]) return reject(415, `mime type ${part?.type || '(none)'} is not supported`);
     if (part.size > evidence_max_bytes) return reject(413, 'The object exceeded the maximum allowed size');
     if (path.split('/')[0] !== user) return reject(403, 'new row violates row-level security policy');
