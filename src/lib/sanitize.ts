@@ -80,7 +80,9 @@ const RULES: Rule[] = [
   // 해외 전화: +84 24 3123 4567 · +65 6123 4567 · (+33) 1 23 45 67 89 · 0084-24-3123-4567 처럼 나라 번호가 앞에 붙은 것 (한국 규칙보다 먼저)
   // 12/1: 덩어리 사이에 구분 기호가 있어야 함 ('(100g당)' · '(700W)' · '043-000-1234'의 '000-1234'를 해외 전화로 잘못 가리던 것 수정)
   { name: '전화', pattern: /(?:\+\d{1,3}|\(\+\d{1,3}\)|(?<![\d-])00\d{1,3})(?:[-.\s]\(?\d{1,4}\)?){2,5}(?![\d])/g, replace: '[전화]' },
-  { name: '전화', pattern: /(?:\+?82[-\s]?)?0?\d{1,2}[-.\s)]\d{3,4}[-.\s]\d{4}/g, replace: '[전화]' },
+  // 12/7: 0507 · 0505 같은 안심번호(앞자리 4개)도 통째로 가린다 (사진에서 '05[전화1]'로 앞자리가 남던 것), 1588-1234 같은 대표번호도
+  { name: '전화', pattern: /(?:\+?82[-\s]?)?(?<!\d)(?:0\d{1,3}|\d{1,2})[-.\s)]\d{3,4}[-.\s]\d{4}(?!\d)/g, replace: '[전화]' },
+  { name: '전화', pattern: /(?<![\d-])1[5-9]\d{2}-\d{4}(?![\d-])/g, replace: '[전화]' },
   // 주소는 아래 나라별 표(ADDRESS_BY_COUNTRY)에서 가져온다 (기본: 모든 나라)
   ...ADDRESS_REMOVE_RULES,
   // 사업자등록번호
@@ -223,6 +225,8 @@ const PUBLIC_NUMBER_CONTEXT = /(?:HSK?|HS\s?코드|세번|품목(?:제조)?보�
 export function find_leftovers(text: string, opt: LeftoverOptions = {}): Leftover[] {
   const out: Leftover[] = [];
   text = text.replace(PUBLIC_NUMBER_CONTEXT, '[공개 번호]');
+  // 12/7: 라벨에서 받아 적은 '품목보고번호 | 떡볶이떡-20140487270112, 소스-202403737283'처럼 구성품 이름이 붙은 줄도 공개 번호
+  text = text.replace(/(?:품목(?:제조)?보고번호|품목번호)[ \t]*[:：|][^\r\n]*/g, '[공개 번호]');
   text = text.replace(MASK_TOKEN, '[가림]');   // [금액1] 같은 가린 표시의 숫자는 흔적이 아님
   for (const r of LEFTOVER_RULES) if (!(r.percent && opt.allowPercent)) for (const m of text.matchAll(r.pattern)) out.push({ name: r.name, sample: m[0].slice(0, 40) });
   return out;

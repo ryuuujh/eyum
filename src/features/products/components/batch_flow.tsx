@@ -15,6 +15,7 @@ import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HO
 import { split_by_product } from '@/features/products/product_split';
 import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
+import { ImageCropper, type Piece } from './image_cropper';
 import styles from './batch_flow.module.css';
 import popup from './upload_popup.module.css';
 
@@ -26,6 +27,7 @@ type Item = {
   selected_product?: number;
   confirmed: boolean;   // 가린 글을 사람이 확인함 (가림 0곳이면 확인 없이 읽음)
   from_image?: boolean;   // AI가 사진에서 받아 적은 글: 가림 0곳이어도 사람이 대조 · 확인해야 읽음
+  pieces?: { url: string; text: string }[];   // 자른 조각과 조각별 받아 적은 글 (12/7)
 };
 /** 읽을 수 있는 파일: 가림 0곳이면 바로, 아니면 확인 체크 필요. 남은 흔적이 있으면 고치기 전까지 읽지 않음 */
 const is_sendable = (it: Item) => it.state === 'ready' && Boolean(it.clean.trim()) && it.warnings.length === 0 && (it.confirmed || (!it.from_image && it.removed.length + it.manual.length === 0));
@@ -111,16 +113,24 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     return () => { stop = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 사진 · 스캔본: 담당자가 '가렸습니다'를 누르면 AI가 글자를 받아 적고, 그 글을 다른 자료처럼 가린다 (12/7)
-  const transcribe = async (i: number) => {
+  // 사진 · 스캔본: 담당자가 '확인했습니다'를 누르면 AI가 글자를 받아 적고, 그 글을 다른 자료처럼 가린다 (12/7)
+  const transcribe = async (i: number, pieces: Piece[] = []) => {
+    setCropIndex(null);
     patch(i, { state: 'prep', warnings: [] });
-    let sent = files[i];
-    if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
-    const fd = new FormData(); fd.append('text', ''); fd.append('file', sent); fd.append('image_ok', '1');
+    const fd = new FormData(); fd.append('text', ''); fd.append('image_ok', '1');
+    if (pieces.length) pieces.forEach((p) => fd.append('piece', p.file));
+    else {
+      let sent = files[i];
+      if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
+      fd.append('file', sent);
+    }
     let r: Awaited<ReturnType<typeof prepare_material>>;
     try { r = await prepare_material(fd); } catch { patch(i, { warnings: [READ_FAILED], state: 'failed' }); return; }
-    patch(i, { original: r.original, clean: r.clean, masks: r.masks, removed: r.removed, warnings: r.warnings, from_image: r.from_image, confirmed: false, state: r.clean ? 'ready' : 'failed' });
+    patch(i, { original: r.original, clean: r.clean, masks: r.masks, removed: r.removed, warnings: r.warnings, from_image: r.from_image, confirmed: false, state: r.clean ? 'ready' : 'failed',
+      pieces: pieces.map((p, k) => ({ url: p.url, text: r.piece_texts[k] ?? '' })) });
   };
+  // 사진 조각 자르기 화면을 연 파일 (12/7)
+  const [crop_index, setCropIndex] = useState<number | null>(null);
 
   const mask_selection = (i: number) => {
     const el = areas.current[i]; const it = items[i]; if (!el || !it) return;
@@ -152,7 +162,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
-      try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name, scope); } catch { setNotice([READ_FAILED]); return; }
+      try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name, scope, Boolean(work[i].base.from_image)); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
@@ -420,6 +430,13 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     );
   }
 
+  if (crop_index !== null && files[crop_index]) {
+    return <div>
+      <p className={cx("mb-2 text-sm font-semibold")}>{shown_name(items, crop_index)}</p>
+      <ImageCropper file={files[crop_index]} notice={IMAGE_SEND_NOTICE} onSend={(pieces) => transcribe(crop_index, pieces)} onCancel={() => setCropIndex(null)} />
+    </div>;
+  }
+
   const preparing = items.some((it) => it.state === 'prep');
   const flagged = items.filter((it) => it.warnings.length > 0 && it.state === 'ready').length;
   const review_index = active_file;
@@ -444,7 +461,9 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             {it.state === 'ask' && (
               <div className={cx("mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
                 {IMAGE_SEND_NOTICE}
-                <div className={cx("mt-2")}><button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => transcribe(i)}>가렸습니다 · AI로 받아 적기</button></div>
+                <div className={cx("mt-2")}>{is_image_file(files[i])
+                  ? <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setCropIndex(i)}>확인했습니다 · 자르고 받아 적기</button>
+                  : <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => transcribe(i)}>확인했습니다 · AI로 받아 적기</button>}</div>
               </div>
             )}
             {it.state === 'ready' && it.warnings.length === 0 && needs_check(it) && (
@@ -475,7 +494,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             {it.state === 'ready' && (
               <div className={cx("mt-2")}>
                 {it.from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900")}>{IMAGE_READ_NOTE}</p>}
-                <MaterialReviewText original={it.original} clean={it.clean} source_file={it.from_image ? files[i] : null} area={(el) => { areas.current[i] = el; }} onMask={() => mask_selection(i)}
+                <MaterialReviewText original={it.original} clean={it.clean} source_file={it.from_image ? files[i] : null} source_pieces={it.pieces} check_leftovers={!it.from_image} area={(el) => { areas.current[i] = el; }} onMask={() => mask_selection(i)}
                   onEdit={(value) => patch(i, { clean: value, warnings: [], confirmed: false, selected_product: undefined, result: undefined })} />
                 <p className={cx("mt-1 text-xs text-slate-500")}>자동으로 가린 것 {it.removed.length}개: {it.removed.length ? it.removed.join(' · ') : '없음'}{it.manual.length > 0 && ` · 직접 가린 것 ${it.manual.length}곳`}</p>
                 {it.manual.length > 0 && (

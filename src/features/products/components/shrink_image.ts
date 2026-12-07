@@ -3,7 +3,8 @@
 // 원본 파일은 화면 대조용으로만 쓰고 서버에는 줄인 jpg만 보낸다.
 import { MAX_UPLOAD_BYTES } from './upload_limits';
 
-const LONG_SIDE = 2000;
+// 12/7: AI에 원래 해상도(detail original, 최대 6000px)로 보내므로 3000px까지 둔다 (작은 글씨 판독)
+const LONG_SIDE = 3000;
 
 export async function shrink_image(file: File): Promise<File> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -12,7 +13,7 @@ export async function shrink_image(file: File): Promise<File> {
     if (long <= LONG_SIDE && file.size <= MAX_UPLOAD_BYTES) return file;
     const base = file.name.replace(/\.[^.]+$/, '');
     // 크기를 넘으면 조금씩 더 줄여 다시 만든다
-    for (const [side, quality] of [[LONG_SIDE, 0.9], [LONG_SIDE, 0.8], [1600, 0.8], [1280, 0.75]] as const) {
+    for (const [side, quality] of [[LONG_SIDE, 0.9], [LONG_SIDE, 0.8], [2400, 0.8], [2000, 0.8], [1600, 0.75]] as const) {
       const scale = Math.min(1, side / long);
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);

@@ -40,7 +40,7 @@ export const NEW_COMP_FIELDS: Record<string, string> = {
 const NEW_COMP_KEYS = Object.keys(NEW_COMP_FIELDS) as [string, ...string[]];
 
 const Result = z.object({
-  mentioned_products: z.array(z.string()).describe('자료에 나오는 제품 이름들'),
+  mentioned_products: z.array(z.string()).describe('자료에 나오는 완제품(판매 단위) 이름들. 그 제품을 이루는 구성품 · 원료 이름은 넣지 않는다'),
   fields: z.array(z.object({
     id: z.string().describe('칸 번호 (예: f3)'),
     value: z.string(),
@@ -67,9 +67,11 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
 - 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).
 - 영양성분 숫자는 자료에 100g(또는 100mL)당으로 적힌 값만 적는다. 1회 제공량 기준 값만 있으면 적지 않는다.
+- 단, '완제품 표시 영양정보' 칸은 최종 포장에 표시하는 값이다. 자료에 적힌 기준 그대로 한 줄로 적는다 (예: 1컵(110g)당 열량 250 kcal, 나트륨 410 mg). 구성품 합산 · 참고값 · 옛 표기라고 적힌 값은 넣지 않는다.
 - 칼슘, 비타민 등 기존 칸에 없는 영양소는 extra_nutrients로 보낸다. 구성품을 문서에서 확인하고, 성분명은 원문 그대로 적으며 성분명·수치·단위가 함께 적힌 원문을 근거로 보낸다. IU나 퍼센트는 제외한다. µg, μg, mcg는 µg로 적는다.
 - 칸 목록에 없는 구성품(자료에 처음 나온 구성품)은 new_components에 이름과 함께 적는다. 칸 목록에 이미 있는 구성품이면 fields에 적는다.
-- 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.`;
+- 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.
+- mentioned_products에는 완제품 이름만 적는다. 완제품 안에 든 떡 · 파우더 · 소스 같은 구성품 이름은 넣지 않는다.`;
 
 export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
 
@@ -400,7 +402,7 @@ export function safe_for_ai(v: string | null): string | null {
   return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
 }
 
-export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab) {
+export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab, from_image = false) {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
   const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했습니다.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
@@ -431,7 +433,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   const samples = split_nutrition_samples(raw);
   if (!samples.length) {
-    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope);
+    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope, from_image);
     return orphan_rows.length ? { ...result, warnings: [orphan_warning, ...result.warnings],
       excluded_reason: ('excluded_reason' in result ? result.excluded_reason : undefined)
         ?? (result.changes.length ? undefined : orphan_warning) } : result;
@@ -446,7 +448,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       continue;
     }
     const [part] = matches;
-    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope);
+    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope, from_image);
     results.push(result);
   }
   const warnings = results.flatMap((result) => result.warnings);
@@ -460,15 +462,16 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   };
 }
 
-async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab) {
+async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab, from_image = false) {
   const masks = check_masks(masks_in);
-  const s = sanitize(raw);
+  // 사진에서 받아 적은 글(포장 인쇄 공개 자료)은 주소 · 전화를 지우거나 막지 않는다 (12/7 채채)
+  const s = from_image ? { text: raw, removed: {} as Record<string, number> } : sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const warnings: string[] = [];
   if (!s.text.trim()) return { changes: [] as Change[], warnings: ['읽을 글 없음'], removed };
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
-  const left = find_leftovers(s.text, { allowPercent: true });
+  const left = from_image ? [] : find_leftovers(s.text, { allowPercent: true });
   if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지운 뒤 다시 전송`], removed };
   const current = d.product.name_ko;
   const known = Boolean(current && current !== '새 제품');
@@ -536,12 +539,24 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     const match = line.trim().match(/^(.+?)[ \t]+\d+(?:\.\d+)?[ \t]*(?:mL|g)[ \t]+\d+$/i);
     return match ? [match[1]] : [];
   });
+  // 12/7: 새 등록에서 구성품(떡 · 파우더)을 다른 제품으로 보고 막던 문제. AI가 구성품으로 적었거나 '구성'과 같은 줄에 나온 이름은 다른 제품이 아니다
+  // 목록 줄(- 이름: …)이면 바로 위 제목 줄이 '구성 · 제조원 · 원재료'를 말할 때도 구성품으로 본다
+  const part_lines: string[] = [];
+  let heading = '';
+  for (const line of s.text.split(/\r?\n/)) {
+    const bullet = /^[ \t]*[-•·*][ \t]*/.test(line);
+    if (!bullet && line.trim()) heading = line;
+    if (/구성/.test(line) || (bullet && /구성|제조원|제조사|원재료/.test(heading))) part_lines.push(line);
+  }
+  const part_names = [...(r.new_components ?? []).map((c) => c.name),
+    ...r.mentioned_products.filter((n) => n.trim() && part_lines.some((line) => line.includes(n.trim())))];
   const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
     && !same_product_name(n, d.product.name_ko) && !matches_component(n)
     && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
     && !(korean_heading && (fresh || same_product_name(korean_heading, current)) && english_name
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
-    && !declared_parts.some((part) => same_product_name(n, part)));
+    && !declared_parts.some((part) => same_product_name(n, part))
+    && !part_names.some((part) => same_product_name(n, part)));
   if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`);
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

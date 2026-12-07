@@ -139,12 +139,28 @@ export async function prepare_material(data: FormData) {
   let text = String(data.get('text') ?? '');
   let dropped: string[] = [];
   const file = data.get('file');
-  // 사진 · 스캔본은 담당자가 '가렸습니다'를 눌러 image_ok=1로 다시 보낼 때만 AI가 받아 적는다 (12/7)
+  // 사진 · 스캔본은 담당자가 '확인했습니다'를 눌러 image_ok=1로 다시 보낼 때만 AI가 받아 적는다 (12/7)
   const image_ok = data.get('image_ok') === '1';
   let from_image = false;
-  const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[], needs_image_ok: false, from_image: false };
+  const empty = { original: '', clean: '', masks: {} as Record<string, string>, removed: [] as string[], needs_image_ok: false, from_image: false, piece_texts: [] as string[] };
   if (new TextEncoder().encode(text).byteLength > MAX_UPLOAD_BYTES) return { ...empty, warnings: [TOO_BIG] };
-  if (file instanceof File) {
+  // 사진 조각(화면에서 자르고 돌린 것): 조각마다 받아 적어 [조각 N] 머리로 잇는다 (12/7 채채: 전개도 면별 대조)
+  const pieces = data.getAll('piece').filter((x): x is File => x instanceof File);
+  let piece_texts: string[] = [];
+  if (pieces.length && image_ok) {
+    if (pieces.length > 6) return { ...empty, warnings: ['조각은 6개까지 보낼 수 있습니다.'] };
+    try {
+      piece_texts = await Promise.all(pieces.map(async (piece) => {
+        const issue = material_file_issue(piece);
+        if (issue || !is_image_name(piece.name)) throw new MaterialReadError(issue ?? '조각은 사진만 보낼 수 있습니다.');
+        return transcribe_material(piece.name, await piece.arrayBuffer());
+      }));
+    } catch (e) {
+      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못했습니다. 다시 시도'] };
+    }
+    text = piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n');
+    from_image = true;
+  } else if (file instanceof File) {
     const issue = material_file_issue(file);
     if (issue) return { ...empty, warnings: [issue] };
     try {
@@ -165,22 +181,23 @@ export async function prepare_material(data: FormData) {
     }
   }
   // 주소 · 연락처 · 단가는 [주소1]처럼 가리고(나중에 되돌림), 배합비는 지운다
-  const s = mask_for_ai(text);
+  // 12/7 채채: 사진은 포장에 인쇄된 공개 자료(전개도 · 라벨)만 받고 이미지가 이미 AI로 갔으므로 주소 · 전화를 가리지 않는다
+  const s = from_image ? { text, masks: {} as Record<string, string>, removed: {} as Record<string, number> } : mask_for_ai(text);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
-  const left = find_leftovers(s.text, { allowPercent: true });
+  const left = from_image ? [] : find_leftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글 없음']
     : left.length ? [`가리지 못한 내용 있음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 선택해 [선택한 글 가리기] 실행. 그대로 두면 AI로 보내지 않음.`] : [];
-  return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings, needs_image_ok: false, from_image };
+  return { original: text.trim(), clean: s.text.trim(), masks: s.masks, removed, warnings, needs_image_ok: false, from_image, piece_texts };
 }
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
-export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab) {
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab, from_image = false) {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
   try {
-    const r = await extract_from_text(clean, d, [], masks, filename, scope);
+    const r = await extract_from_text(clean, d, [], masks, filename, scope, from_image);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
     return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...r, changes: scope_changes(r.changes, scope) };
   } catch (e) {

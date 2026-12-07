@@ -1,7 +1,7 @@
 // 사진 · 스캔본 받아 적기 (Claude, 12/7 채채 결정: AI가 이미지를 직접 읽기)
 // 순서: ① 이미지(또는 스캔 PDF)를 그대로 AI에 보내 글자만 받아 적는다 (칸 값은 아직 안 뽑음)
 //       → ② 받아 적은 글은 다른 자료와 똑같이 코드로 가리고(mask_for_ai) → ③ 사람이 원본과 대조 · 확인 → ④ 확인한 글만 칸 추출 AI로
-// 주의: 이미지 속 주소 · 단가 · 배합비는 코드로 가릴 수 없다. 화면에서 담당자가 '가렸습니다'를 누른 뒤에만 이 함수를 부른다.
+// 주의: 이미지 속 글은 코드로 가릴 수 없다(전개도 · 라벨의 주소는 공개 정보라 허용, 내부 문서 사진은 안내로 막음). 화면에서 담당자가 '확인했습니다'를 누른 뒤에만 이 함수를 부른다.
 // 원본 이미지는 저장하지 않는다 (받아 적은 글만 화면으로 돌려줌).
 import 'server-only';
 import OpenAI from 'openai';
@@ -23,6 +23,7 @@ const PROMPT = `이 이미지는 식품 수출 담당자가 받은 자료(포장
 - 숫자 · 단위 · 기호(%, g, mL, kcal, mg, ×, ·) · 괄호 · 날짜는 글자 그대로 옮긴다. 단위를 바꾸거나 계산하지 않는다.
 - 흐리거나 잘려서 확실하지 않은 글자는 짐작하지 말고 "${UNCLEAR_MARK}"로 적는다.
 - 바코드 · 로고 · 그림 · 인증 마크는 "[바코드]" "[마크: 이름]"처럼 짧게만 적는다.
+- 긴 줄도 끝까지 모두 적는다. 주소 · 회사명 · 원재료 목록을 "…"이나 "..."로 줄이거나 생략하지 않는다. 원본에 실제로 인쇄된 말줄임표만 그대로 옮긴다.
 - 받아 적은 글만 출력한다. 설명이나 머리말을 붙이지 않는다.`;
 
 /** 이미지 · 스캔 PDF → 받아 적은 글. AI 키가 없으면 읽을 수 없다는 안내를 던진다 */
@@ -37,17 +38,23 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
   const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   let text: string;
   try {
-    const res = await ai.responses.create({
+    // 12/7: detail 'high'는 gpt-5.5 기준 2,500조각(최대 2048px)으로 줄여 작은 글씨가 [판독 불가]가 됨 →
+    // 'original'(gpt-5.4 · 5.5: 10,000조각 · 최대 6000px)로 원래 해상도를 쓴다. 지원 안 하는 모델이면 'high'로 다시 시도
+    const ask = (detail: 'original' | 'high') => ai.responses.create({
       model: process.env.OPENAI_MODEL!,
       max_output_tokens: 8000,
       input: [{
         role: 'user',
         content: [
-          pdf ? { type: 'input_file', filename: 'material.pdf', file_data: data_url } : { type: 'input_image', image_url: data_url, detail: 'high' },
+          pdf ? { type: 'input_file', filename: 'material.pdf', file_data: data_url }
+            : { type: 'input_image', image_url: data_url, detail: detail as 'high' },
           { type: 'input_text', text: PROMPT },
         ],
       }],
     });
+    let res: Awaited<ReturnType<typeof ask>>;
+    try { res = await ask('original'); }
+    catch (e) { if (!pdf && e instanceof OpenAI.BadRequestError) res = await ask('high'); else throw e; }
     if (res.status === 'incomplete') throw new MaterialReadError('글이 너무 길어 끝까지 받아 적지 못했습니다. 필요한 부분만 잘라서 다시 올려 주세요.');
     text = res.output_text.trim();
   } catch (e) {
