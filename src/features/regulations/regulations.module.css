@@ -219,6 +219,36 @@
 .aside :is(h3, h4) { margin-bottom: 9px; }
 .aside p { margin: .3rem 0; line-height: 1.55; }
 .aside > strong { color: var(--reg_green); }
+.question_block .aside { align-self: start; }
+.answer_evidence { margin-top: 12px; }
+.answer_evidence > strong { font-size: .82rem; }
+.answer_evidence > p { color: var(--reg_muted); }
+/* 오른쪽 열의 ‘근거 열기’. 내용은 카드 아래 근거 패널에 펼친다(카드 높이·이전·다음 위치는 그대로). */
+.evidence_toggle { display: inline-flex; align-items: center; gap: .45rem; min-height: 34px; margin-top: 12px; padding: 5px 12px;
+  border: 1px solid var(--color_primary_border, #b9d3c4); border-radius: 6px; background: white; color: var(--reg_green);
+  font-size: .8rem; font-weight: 650; cursor: pointer; }
+.evidence_toggle span { font-size: .62rem; }
+.evidence_toggle[aria-expanded="true"] { background: #eaf2ed; }
+/* 근거 패널: 질문 카드 바로 아래, 카드 전체 너비. 높이를 제한하지 않고 페이지 스크롤로 읽는다. */
+.evidence_panel { min-width: 0; padding: 16px 20px 18px; background: var(--reg_soft); border: 1px solid var(--reg_line); border-radius: 11px;
+  font-size: .84rem; line-height: 1.55; overflow-wrap: anywhere; scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
+.evidence_panel[hidden] { display: none; }
+.evidence_panel p { margin: .3rem 0; }
+.evidence_head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
+.evidence_head h4 { margin: 0; font-size: .92rem; font-weight: 700; }
+.evidence_head button { min-height: 32px; padding: 4px 12px; border: 1px solid #cdd9e1; border-radius: 6px; background: white; color: #26394b;
+  font-size: .8rem; font-weight: 620; cursor: pointer; }
+.evidence_rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; margin-top: 10px; }
+.evidence_rule { min-width: 0; padding: 12px 14px; background: white; border: 1px solid var(--reg_line); border-radius: 8px; }
+.evidence_panel > .evidence_rule { margin-top: 10px; }
+.evidence_rule h5 { display: grid; gap: 2px; margin: 0 0 4px; font-size: .86rem; font-weight: 700; }
+.evidence_rule h6 { margin: 10px 0 4px; color: var(--reg_muted); font-size: .74rem; font-weight: 650; }
+.evidence_picked { color: var(--reg_green); font-size: .72rem; font-weight: 650; }
+.evidence_status strong { color: var(--reg_green); }
+.evidence_docs, .evidence_sources { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.evidence_docs small, .evidence_source small { display: block; color: var(--reg_muted); font-size: .75rem; }
+.evidence_source a { font-size: .8rem; }
+.evidence_panel .note { margin-bottom: 0; }
 .workspace a { text-underline-offset: .2em; }
 .aside a, .evidence a { font-size: .79rem; }
 
@@ -334,6 +364,9 @@
 }
 
 @container (min-width: 740px) {
+  .question_block { padding-block-start: 16px; }
+  .question_block .columns > div > .note { max-width: none; margin-bottom: 10px; }
+  .question_block .flow_actions { margin-top: 12px; }
   .columns { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 24px; }
 }
 
@@ -360,7 +393,8 @@
   .section_head p { flex-basis: 100%; }
   .columns { gap: 12px; }
   .aside { padding: 12px; }
-  .options label, .actions :is(a, button), .disclosure { min-height: 44px; }
+  .options label, .actions :is(a, button), .disclosure, .evidence_toggle, .evidence_head button { min-height: 44px; }
+  .evidence_panel { padding: 13px 13px 15px; }
 }
 
 /* 단계 진행 버튼 줄: ‘기본 서류 먼저 보기’는 왼쪽, 진행 버튼(이전·다음·결과 보기)은 오른쪽 */

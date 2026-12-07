@@ -41,10 +41,15 @@ import {
 import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, shown_to_record } from "./review_nav";
 import styles from "./regulations.module.css";
 
-function fr_why_for(id: string) {
-  const kind = fr_question_kind(id);
-  return kind === "eu_entry" ? fr_why.entry : fr_why[kind as keyof typeof fr_why] ?? fr_why.processed;
-}
+const fr_answer_guide = {
+  processed: { reason: "가공 동물성 원료가 들어가면 EU 복합식품 증명서 검토를 이어가요.", evidence: "원료 명세서·공급처 회신" },
+  packaging: { reason: "어떤 원료가 같은 봉지에 들어가는지에 따라 증명서를 검토할 단위가 달라져요.", evidence: "구성품별 포장 사양서·실제 포장" },
+  plant: { reason: "같은 봉지에 식물성 원료도 들어가는지 확인해 복합식품 분류를 검토해요.", evidence: "해당 봉지의 원재료 표시·배합표" },
+  character: { reason: "식물성 원료가 제품의 주된 특성을 바꾸는지에 따라 복합식품 분류가 달라져요.", evidence: "제품 사양서·배합표·제조사 설명" },
+  temp: { reason: "보관과 운송에 필요한 온도에 따라 확인할 증명서 유형이 달라져요.", evidence: "제조사 보관 지침·운송 온도 조건" },
+  cn: { reason: "이 제품의 CN 코드가 규정 목록에 있는지에 따라 확인할 요건이 달라져요.", evidence: "CN 8자리와 대조한 규정 조항·수입자 또는 통관 대리인의 확인 자료" },
+  entry: { reason: "EU 최초 입국지와 판매 목적에 따라 반입 또는 경유 요건을 검토해요.", evidence: "선적 경로·수입자와 확인한 판매 목적" },
+} satisfies Record<keyof typeof fr_why, { reason: string; evidence: string }>;
 
 // 규제 탭 검토 화면(2안, review_nav.ts). 한 제품의 ① HS 코드 · ② 제품 특성 · ③ 체크리스트 가운데 고른 단계 하나만 그린다.
 // 단계는 위의 단계 탭(selected_products.tsx)이나 카드 버튼(‘다음’·‘이전’·체크리스트의 질문 버튼)으로 바꾼다. 제품 특성은 한 카드에 한 질문씩 바뀐다.
@@ -66,7 +71,21 @@ const ids = {
   hs_next: "review_hs_next", card: "review_question", card_title: "review_question_title",
   result_title: `${sections.result.id}_title`, docs_toggle: "basic_docs_toggle", docs_panel: "basic_docs_preview",
   save_line: "review_save_line", save_result: "review_save_result", panel: "product_regulation_review", bar: "review_step_bar",
+  evidence_toggle: "review_evidence_toggle", evidence_panel: "review_evidence", evidence_title: "review_evidence_title",
 } as const;
+
+function reduced_motion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+// 근거 패널을 연 뒤: 패널 제목이 화면(탭 줄 아래 ~ 화면 아래)에 다 보이면 움직이지 않고, 밖에 있을 때만 제목을 탭 줄 바로 아래로 스크롤한다.
+function show_evidence_title() {
+  const title = document.getElementById(ids.evidence_title);
+  if (!title) return;
+  const rect = title.getBoundingClientRect();
+  const top = bar_bottom() + 8;
+  if (rect.top >= top && rect.bottom <= window.innerHeight) return;
+  window.scrollBy({ top: rect.top - top, behavior: reduced_motion() ? "auto" : "smooth" });
+}
 
 // 단계 탭 줄(화면 상단에 고정)의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
 function bar_bottom() {
@@ -210,63 +229,126 @@ function Candidates({ reply }: { reply?: Answer }) {
 
 type Question = ReturnType<typeof review_questions>[number];
 
-// 싱가포르 규칙 질문의 ‘왜 묻나요?’: 확인하려는 사실, 이 사실을 쓰는 규칙과 지금 판정, 답에 따라 달라지는 서류, 공식 출처(절·확인일).
-// 모두 규칙 데이터(sg_rules.ts)에서 가져온다. AI가 쓴 문장은 여기에 쓰지 않는다.
-function RuleAside({ question, product, statuses }: {
-  question: Question; product: ReviewProduct; statuses: Record<string, { status: string; title: string }>;
-}) {
-  const found = question_fact(product, question.id)!;
-  const fact = sg_facts[found.fact];
-  const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
-  return <>
-    <h4>왜 이걸 묻나요? <OfficialTag /></h4>
-    <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
-    <p className={styles.note}><small>답할 근거 · {fact.evidence}</small></p>
-    {rules.map((rule) => {
-      const docs = rule.documents.filter((doc) => fact.affects.includes(doc.id));
-      return <div key={rule.id} data-why-rule={rule.id}>
-        <p className={styles.sfa_now}>{rule.title} · 지금 판정 <strong>{statuses[rule.id]?.status ?? "—"}</strong>{statuses[rule.id] ? ` · ${statuses[rule.id].title}` : ""}</p>
-        {docs.length > 0 && <p><small>답에 따라 달라지는 서류 · {docs.map((doc) => doc.name).join(", ")}</small></p>}
-      </div>;
-    })}
-    <span className={styles.source_links}>{fact.source_ids.map((id) => <a key={id} href={sg_sources[id].url} target="_blank" rel="noreferrer" data-why-source={id}>{sg_sources[id].title} ↗</a>)}</span>
-    <p className={styles.note}><small>{fact.source_ids.map((id) => `${sg_sources[id].section} · 확인일 ${sg_sources[id].checked_on}`).join(" / ")}</small></p>
-  </>;
+// 질문 카드의 안내. 오른쪽 열(aside)에는 질문 이유·답할 자료·근거 열기 버튼만 두고,
+// 규칙별 판정·서류·공식 출처는 카드 아래의 별도 패널(EvidencePanel)에 둔다. 패널을 열어도 카드 높이와 이전·다음 위치는 그대로다.
+type QuestionGuide = { title: ReactNode; reason: string; evidence: string; panel_title: ReactNode; details: ReactNode };
+
+function SourceLine({ id }: { id: string }) {
+  const source = sg_sources[id];
+  return <li className={styles.evidence_source}>
+    <a href={source.url} target="_blank" rel="noreferrer" data-why-source={id}>{source.title} ↗</a>
+    <small>{source.section} · 확인일 <time dateTime={source.checked_on}>{source.checked_on}</time></small>
+  </li>;
 }
 
-function QuestionAside({ question, answer, steam, country, product, code, animal, sfa, egg, comp }: {
-  question: Question; answer?: Answer; steam?: Answer; country: Country; product: ReviewProduct;
+// 싱가포르 규칙 질문: 확인하려는 사실과, 이 사실을 쓰는 규칙마다 지금 판정·답에 따라 달라지는 서류·그 서류의 공식 출처(절·확인일).
+// 모두 규칙 데이터(sg_rules.ts)에서 가져온다. AI가 쓴 문장은 여기에 쓰지 않는다.
+function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, { status: string; title: string }>, picked_rule?: string): QuestionGuide {
+  const fact = sg_facts[question_fact(product, question.id)!.fact];
+  const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
+  const shown = new Set<string>();
+  const rule_blocks = rules.map((rule) => {
+    const docs = rule.documents.filter((doc) => fact.affects.includes(doc.id));
+    const from_docs = [...new Set(docs.flatMap((doc) => doc.source_ids))];
+    const source_ids = from_docs.length ? from_docs : fact.source_ids.filter((id) => rule.sources.includes(id));
+    source_ids.forEach((id) => shown.add(id));
+    return <section key={rule.id} className={styles.evidence_rule} data-why-rule={rule.id}>
+      <h5>{rule.id === picked_rule && <small className={styles.evidence_picked}>이 질문에 쓰인 규칙</small>}{rule.title}</h5>
+      <p className={styles.evidence_status} aria-live="polite">지금 판정 <strong>{statuses[rule.id]?.status ?? "—"}</strong>{statuses[rule.id] ? ` · ${statuses[rule.id].title}` : ""}</p>
+      <h6>관련 서류</h6>
+      {docs.length ? <ul className={styles.evidence_docs}>{docs.map((doc) => <li key={doc.id} data-why-doc={doc.id}>
+        <strong>{doc.name}</strong> <small>{doc.owner} · {doc.timing}</small>
+      </li>)}</ul> : <p className={styles.note}>이 답으로 달라지는 서류는 없어요. 이어지는 질문의 답으로 정해져요.</p>}
+      {source_ids.length > 0 && <><h6>공식 출처</h6><ul className={styles.evidence_sources}>{source_ids.map((id) => <SourceLine key={id} id={id} />)}</ul></>}
+    </section>;
+  });
+  const rest = fact.source_ids.filter((id) => !shown.has(id));
+  return {
+    title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence,
+    panel_title: <>근거 · {fact.label} <OfficialTag /></>,
+    details: <>
+      <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
+      <div className={styles.evidence_rules}>{rule_blocks}</div>
+      {rest.length > 0 && <div className={styles.evidence_rule}><h6>이 질문의 공식 출처</h6><ul className={styles.evidence_sources}>{rest.map((id) => <SourceLine key={id} id={id} />)}</ul></div>}
+    </>,
+  };
+}
+
+function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): QuestionGuide {
+  const kind = fr_question_kind(id);
+  const key = kind === "eu_entry" ? "entry" : kind as keyof typeof fr_why;
+  return {
+    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key],
+    panel_title: <>근거 · EU 복합식품 규칙 <OfficialTag label="EU 공식 규칙" /></>,
+    details: <>
+      <p>{fr_why[key]}</p>
+      <section className={styles.evidence_rule} data-why-rule="eu_composite">
+        <h5>EU 복합식품 공식 증명서(COMP)</h5>
+        <p className={styles.evidence_status} aria-live="polite">현재 판정 <strong>{comp.status}</strong> · {comp.title}</p>
+        <h6>공식 출처</h6>
+        <ul className={styles.evidence_sources}>{[eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => <li key={source.url} className={styles.evidence_source}>
+          <a href={source.url} target="_blank" rel="noreferrer" data-why-source={source.url}>{source.name} ↗</a>
+        </li>)}</ul>
+        <p className={styles.note}><small>확인일 <time dateTime={eu_composite_source.checked_on}>{eu_composite_source.checked_on}</time> · 원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
+      </section>
+    </>,
+  };
+}
+
+function question_guide({ question, answer, picked_rule, steam, country, product, code, animal, sfa, egg, comp }: {
+  question: Question; answer?: Answer; picked_rule?: string; steam?: Answer; country: Country; product: ReviewProduct;
   code: ReturnType<typeof classification>; animal: ReturnType<typeof animal_finding>;
   sfa: ReturnType<typeof sfa_meat_fat_finding> | null; egg: ReturnType<typeof sg_processed_egg_finding> | null;
   comp: ReturnType<typeof fr_comp_finding> | null;
-}) {
-  return <aside className={styles.aside} aria-label="답변에 따른 검토 결과" aria-live="polite" aria-atomic="true">
-    {product.steam_parts.some((part) => steam_question_id(product, part) === question.id) ? <>
-      <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
-      <Candidates reply={steam} /><p>{code.title}</p>
-    </> : country.code === "sg" && sfa && egg && is_sg_rule_question(product, question.id) ? <RuleAside question={question} product={product}
-      statuses={{ sg_meat_fat_small_amount: sfa, sg_processed_egg: egg }} /> : is_fr_question(question.id) && comp ? <>
-      <h4>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></h4>
-      <p>{fr_why_for(question.id)}</p>
-      <p className={styles.sfa_now}>현재 판정 · <strong>{comp.status}</strong> · {comp.title}</p>
-      <span className={styles.source_links}>
-        <a href={eu_composite_source.url} target="_blank" rel="noreferrer">{eu_composite_source.name} ↗</a>
-        <a href={eu_composite_table.url} target="_blank" rel="noreferrer">{eu_composite_table.name} ↗</a>
-        <a href={eu_composite_qna.url} target="_blank" rel="noreferrer">{eu_composite_qna.name} ↗</a>
-      </span>
-      <p className={styles.note}><small>확인일 <time dateTime={eu_composite_source.checked_on}>{eu_composite_source.checked_on}</time> · 원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
-    </> : <>
-      <h4>동물성 원료 관련 서류 <DemoTag /></h4>
-      {answer ? <><strong>{animal.status}</strong><p>{animal.reason}</p></>
-        : <p>여기서 선택한 답은 동물성 원료 관련 서류에 반영돼요.</p>}
+}): QuestionGuide {
+  if (product.steam_parts.some((part) => steam_question_id(product, part) === question.id)) return {
+    title: <>{country.name} · 가공 상태별 후보 <DemoTag /></>,
+    reason: "떡의 증숙 여부로 가공 상태별 시연 후보를 좁혀요.", evidence: "해당 떡의 공장 증숙 기록·제조사 회신",
+    panel_title: <>근거 · {country.name} 가공 상태별 후보 <DemoTag /></>,
+    details: <><Candidates reply={steam} /><p>{code.title}</p></>,
+  };
+  if (country.code === "sg" && sfa && egg && is_sg_rule_question(product, question.id)) {
+    return sg_rule_guide(question, product, { sg_meat_fat_small_amount: sfa, sg_processed_egg: egg }, picked_rule);
+  }
+  if (is_fr_question(question.id) && comp) return fr_rule_guide(question.id, comp);
+  return {
+    title: <>동물성 원료 관련 서류 <DemoTag /></>,
+    reason: "동물성 원료가 있는지에 따라 이어서 확인할 원료와 서류가 달라져요.", evidence: "원료 명세서·원재료 표시·공급처 회신",
+    panel_title: <>근거 · 동물성 원료 관련 서류 <DemoTag /></>,
+    details: <>
+      {answer && <p className={styles.evidence_status} aria-live="polite"><strong>{animal.status}</strong> · {animal.reason}</p>}
       <p>{product.hs6 ? "현지 세부 후보는 별도 확인이 필요해요." : hs_country_notice[country.code]}</p>
       {sfa && <p>싱가포르에서는 ‘있어요’라고 답하면 육류·동물성 유지인지 이어서 물어요. SFA 평가 대상인지 가르는 정보예요.</p>}
       {comp && <>
         <p>프랑스에서는 ‘있어요’라고 답하면 가공 동물성 제품인지 이어서 물어요. EU 복합식품 공식 증명서(COMP) 필요 여부를 가르는 정보예요.</p>
         <a href={eu_composite_source.url} target="_blank" rel="noreferrer">{eu_composite_source.name} ↗</a>
       </>}
-    </>}
+    </>,
+  };
+}
+
+function QuestionAside({ guide, open, toggle }: { guide: QuestionGuide; open: boolean; toggle: () => void }) {
+  return <aside className={styles.aside} aria-label="질문 이유와 답변 근거">
+    <h4>{guide.title}</h4>
+    <p>{guide.reason}</p>
+    <div className={styles.answer_evidence}>
+      <strong>무엇을 보고 답하나요?</strong>
+      <p>{guide.evidence}</p>
+    </div>
+    <button type="button" id={ids.evidence_toggle} className={styles.evidence_toggle} aria-expanded={open} aria-controls={ids.evidence_panel}
+      onClick={toggle}>{open ? "근거 닫기" : "근거 열기"}<span aria-hidden="true">{open ? "▲" : "▼"}</span></button>
   </aside>;
+}
+
+// 근거 패널: 질문 카드 바로 아래, 카드 전체 너비. 접혀 있으면 hidden으로 두어 aria-controls 대상은 늘 문서에 있다.
+function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; open: boolean; close: () => void }) {
+  return <section id={ids.evidence_panel} className={styles.evidence_panel} aria-labelledby={ids.evidence_title} hidden={!open} data-evidence-panel>
+    <div className={styles.evidence_head}>
+      <h4 id={ids.evidence_title} tabIndex={-1}>{guide.panel_title}</h4>
+      <button type="button" onClick={close} data-evidence-close>닫기</button>
+    </div>
+    {open && guide.details}
+  </section>;
 }
 
 // 검토 중에 보는 기본 선적서류 미리보기. 체크리스트의 같은 행(basic_documents)을 간단히 보여줄 뿐 검토 단계·답은 바꾸지 않는다.
@@ -289,13 +371,38 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 // 질문 제목과 그 아래 안내(TitleView)는 question_title.ts가 정한다. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
 function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, docs_toggle, docs_panel, status }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: TitleView; last: boolean; guide: boolean; waiting_next: boolean;
-  finding: Omit<Parameters<typeof QuestionAside>[0], "question" | "answer">;
+  finding: Omit<Parameters<typeof question_guide>[0], "question" | "answer" | "picked_rule">;
   set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
   docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode;
 }) {
   // 답하는 순간 화면에 보인 제목(AI 문장이면 대상 자리 템플릿도). 답이 실제로 바뀔 때만 저장된다(review_input.ts apply_choice).
   const wording: ShownWording = { text: view.title, by: view.source, ...(view.template ? { template: view.template } : {}) };
-  return <div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
+  // 근거 패널 펼침. 질문·국가가 바뀌면(이전으로 돌아온 경우 포함) 접힌 상태로 시작한다(렌더 중 상태 조정).
+  // 제품 전환·단계 전환은 이 카드가 다시 만들어지므로 접힌다. 같은 질문에서 답을 바꾸면 열린 채 판정만 바뀐다.
+  const guide_key = `${finding.country.code}:${question.id}`;
+  const [evidence, set_evidence] = useState({ key: guide_key, open: false });
+  if (evidence.key !== guide_key) set_evidence({ key: guide_key, open: false });
+  const evidence_open = evidence.key === guide_key && evidence.open;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opened.current) return;
+    opened.current = false;
+    show_evidence_title();
+  });
+  function toggle_evidence() {
+    opened.current = !evidence_open;
+    set_evidence({ key: guide_key, open: !evidence_open });
+  }
+  function close_evidence() {
+    set_evidence({ key: guide_key, open: false });
+    const button = document.getElementById(ids.evidence_toggle);
+    if (!button) return;
+    button.focus({ preventScroll: true });
+    const rect = button.getBoundingClientRect();
+    if (rect.top < bar_bottom() + 8 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: "center", behavior: reduced_motion() ? "auto" : "smooth" });
+  }
+  const guide_view = question_guide({ question, answer, picked_rule: view.pick?.rule_id, ...finding });
+  return <><div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
     <div className={styles.columns}>
       <div>
         <p className={styles.kicker} data-question-position>{position} · {question.label}{!answer && <span className={styles.unanswered_tag}>미답</span>}</p>
@@ -304,7 +411,6 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
           data-pick-fact={view.pick.fact_id} data-pick-target={view.pick.target} data-pick-source={view.pick.source_id}>
           {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">SFA 공식 근거</a>를 바탕으로 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
             : <>AI가 다음 질문을 고르지 못해 규칙 순서의 기본 질문을 보여요. 그대로 답할 수 있어요. </>}
-          <small>확인할 사실 · {sg_facts[view.pick.fact_id].label} · 규칙 · {sg_rules.find((rule) => rule.id === view.pick!.rule_id)?.title}</small>
         </p>}
         {guide && <p role="status" className={styles.flow_guide} data-flow-guide>결과를 열기 전에 답하지 않은 질문이 있어 이 질문으로 안내했어요. 바로 확인할 수 없으면 ‘모름’이나 ‘확인할게요’를 골라도 돼요.</p>}
         <p className={styles.note}>{question.help}</p>
@@ -325,7 +431,7 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
           {item.help && <small>{item.help}</small>}
         </label>)}
       </div>
-      <QuestionAside question={question} answer={answer} {...finding} />
+      <QuestionAside guide={guide_view} open={evidence_open} toggle={toggle_evidence} />
     </div>
     <div className={`${styles.actions} ${styles.flow_actions}`}>
       {docs_toggle}
@@ -337,7 +443,8 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
     <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
     {status}
     {docs_panel}
-  </div>;
+  </div>
+  <EvidencePanel guide={guide_view} open={evidence_open} close={close_evidence} /></>;
 }
 
 // 제품 코드별로 마운트를 유지해 답변·진행 단계·보던 질문·필터를 보관하고, 현재 열어 둔 제품만 화면에 그린다.

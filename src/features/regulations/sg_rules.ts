@@ -34,6 +34,7 @@ export type RuleFact = {
   scope: FactScope;
   label: string;            // 사실 이름(질문 위 작은 글씨, ‘왜 묻나요?’)
   ask: string;              // 확인하려는 사실(사람·모델이 읽는 설명)
+  why: string;              // 질문 카드에서 안내하는 서류 검토 목적
   evidence: string;         // 사용자가 답할 근거 자료
   // 이 사실을 물을 수 있는 조건. any: 제품 안 어느 구성품이든(완제품 사실), 없으면 같은 구성품의 사실.
   requires?: { fact: string; value: FactValue; any?: true };
@@ -179,6 +180,7 @@ const animal_options: FactOption[] = [
 export const sg_facts: Record<string, RuleFact> = {
   animal_ingredient: {
     id: "animal_ingredient", scope: "component", label: "구성품의 동물성 원료 유무",
+    why: "동물성 원료가 들어가면 원료 종류에 따라 육류·유지 또는 가공란 관련 서류를 검토해요.",
     ask: "이 구성품에 동물에서 온 원료(육류·유지·달걀·우유·수산물 등)가 들어가는지",
     evidence: "원료 명세서·원재료 표시·공급처 회신",
     question_kind: "animal", default_question: "{대상}에 동물성 원료가 들어가나요?",
@@ -191,6 +193,7 @@ export const sg_facts: Record<string, RuleFact> = {
   },
   meat_or_animal_fat: {
     id: "meat_or_animal_fat", scope: "component", label: "동물성 원료 종류 · 육류·동물성 유지",
+    why: "육류나 동물성 유지가 있으면 완제품이 SFA 평가 대상인지 이어서 확인해요.",
     ask: "동물성 원료가 있는 구성품에 육류나 동물성 유지(지방·기름)가 들어가는지(우유·달걀·꿀만 있으면 아님)",
     evidence: "원료 명세서·원재료 표시",
     requires: { fact: "animal_ingredient", value: "yes" },
@@ -209,6 +212,7 @@ export const sg_facts: Record<string, RuleFact> = {
   },
   small_amount_case: {
     id: "small_amount_case", scope: "product", label: "완제품의 SFA 소량 함유 사례 여부",
+    why: "완제품이 소량 함유 사례에 해당하는지에 따라 SFA 평가용 자료를 준비할지 달라져요.",
     ask: "육류·유지가 든 구성품이 있을 때, 완제품이 FAQ의 ‘소량 함유’ 사례(예: 닭기름이 든 즉석면)에 해당하는지. 원문에 수치 기준은 없다",
     evidence: "완제품 배합표(육류·유지 비율)와 FAQ 예시 비교, 판단이 어려우면 현지 수입자를 통한 SFA 확인",
     requires: { fact: "meat_or_animal_fat", value: "yes", any: true },
@@ -226,6 +230,7 @@ export const sg_facts: Record<string, RuleFact> = {
   },
   egg_ingredient: {
     id: "egg_ingredient", scope: "component", label: "구성품의 달걀 원료 유무",
+    why: "달걀이 들어가면 그 형태와 수입 단위를 확인해 가공란 서류를 검토해요.",
     ask: "동물성 원료가 있는 구성품에 달걀(가금류의 알)이 원료로 들어가는지",
     evidence: "원재료 표시의 알류(난류) 알레르기 표시·원료 명세서",
     requires: { fact: "animal_ingredient", value: "yes" },
@@ -243,6 +248,7 @@ export const sg_facts: Record<string, RuleFact> = {
   },
   egg_item_form: {
     id: "egg_item_form", scope: "component", label: "달걀의 형태 · 달걀 자체인지",
+    why: "달걀 자체로 들어가는지, 반죽이나 소스에 섞이는지에 따라 가공란 서류 검토가 달라져요.",
     ask: "달걀이 삶은 달걀·지단(오믈렛)·액상·분말 달걀·염장 달걀처럼 달걀 자체의 형태로 들어가는지, 아니면 면·반죽·소스에 섞여 형태가 남지 않는지",
     evidence: "제조 공정표·원료 명세서·제품 사진",
     requires: { fact: "egg_ingredient", value: "yes" },
@@ -260,6 +266,7 @@ export const sg_facts: Record<string, RuleFact> = {
   },
   egg_salted_preserved: {
     id: "egg_salted_preserved", scope: "component", label: "달걀의 가공 · 염장·보존 달걀인지",
+    why: "염장·보존 처리한 달걀은 현지 수입자를 통해 적용할 요건을 따로 확인해요.",
     ask: "달걀 자체 형태로 든 달걀이 소금에 절이거나 보존 처리한 달걀(염장 달걀·피단 등)인지",
     evidence: "제조 공정표·원료 명세서",
     requires: { fact: "egg_item_form", value: "yes" },
@@ -278,6 +285,7 @@ export const sg_facts: Record<string, RuleFact> = {
   // 답만으로 완제품(도시락 등)의 분류·서류를 정하지 않고, 포장·거래 자료로 답할 수 있는 수입 단위를 완제품 기준으로 한 번 묻는다.
   egg_import_unit: {
     id: "egg_import_unit", scope: "product", label: "달걀 제품의 수입 단위 · 독립 품목인지",
+    why: "달걀을 독립 품목으로 수입하는지에 따라 가공란 위생증명서와 승인 시설 확인 여부가 달라져요.",
     ask: "달걀 자체 형태의 달걀 제품을 그 자체로 독립 품목(단독 포장·거래 단위)으로 수입하는지, 아니면 조리된 식사(도시락·간편식 등)의 구성품으로 함께 들어가는지",
     evidence: "포장 단위·상업송장의 품명·거래 계약서(판매 단위)",
     requires: { fact: "egg_item_form", value: "yes", any: true },
