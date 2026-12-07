@@ -16,47 +16,126 @@ import { ChecklistView } from '../src/features/regulations/checklist_result.tsx'
 export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code: 'fr', name: '프랑스' } } as const;
 
 // ── 메모리 DB: regulation_review_drafts(upsert·조회)와 regulation_review_results(insert·목록·단건). 값은 JSON으로 복사해 jsonb처럼 저장한다. ──
-export function memory_db(user = 'user-a') {
-  const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [] };
+// 여러 계정이 함께 쓰는 메모리 서버. 테이블 행·버킷 파일은 owner_id/경로 첫 폴더로 계정마다 나눠 보인다(RLS·Storage 정책 흉내).
+//   - regulation_evidence_files 추가 전에 트리거처럼 경로(‘<소유자>/<id>’)·파일 존재·소유자를 검사한다. 같은 id는 23505.
+//   - 버킷: 같은 경로를 다시 올리면 409(덮어쓰지 않음). 다른 계정 폴더에 올리거나 다른 계정 파일의 서명 주소를 만들면 거절.
+//   - faults로 다음 요청을 일부러 실패시킨다(업로드 실패·재시도 시험). log에 요청을 남긴다.
+//   - 조회는 PostgREST처럼 order(여러 번 = 앞의 것부터 우선)·limit·range를 적용하고, 한 번에 max_rows(Supabase 기본 1000)건까지만 준다.
+//     list_gate를 정하면 증빙 목록 조회가 그 약속이 끝날 때까지 기다린다(응답 지연 시험). results_lost: DB에는 넣고 응답만 잃는다.
+//     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
+export function memory_server(options: { max_rows?: number } = {}) {
+  const max_rows = options.max_rows ?? 1000;
+  const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
+  const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
+  const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
+    upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null };
+  const log = { uploads: [] as string[], evidence_inserts: [] as string[], evidence_lists: 0, result_inserts: [] as string[] };
   let clock = 0;
-  const query = (table: string) => {
-    const q: any = { filters: [] as [string, unknown][], op: 'select' };
-    const rows = () => tables[table].filter((row) => row.owner_id === user && q.filters.every(([key, value]: any) => row[key] === value)).map((row) => JSON.parse(JSON.stringify(row)));
-    const run = async (mode: 'many' | 'single' | 'maybe') => {
-      await Promise.resolve();
-      const stamp = `2026-12-07T10:00:${String(++clock).padStart(2, '0')}Z`;
-      if (q.op === 'upsert') {
-        const payload = JSON.parse(JSON.stringify(q.payload));
-        const list = tables[table];
-        const at = list.findIndex((row) => row.owner_id === payload.owner_id && row.product_code === payload.product_code && row.country_code === payload.country_code);
-        const row = { ...payload, updated_at: stamp };
-        if (at >= 0) list[at] = row; else list.push(row);
-        return { data: { updated_at: stamp }, error: null };
-      }
-      if (q.op === 'insert') {
-        const payload = JSON.parse(JSON.stringify(q.payload));
-        if (tables[table].some((row) => row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
-        const row = { ...payload, id: `r${tables[table].length + 1}`, saved_at: stamp };
-        tables[table].push(row);
-        return { data: JSON.parse(JSON.stringify(row)), error: null };
-      }
-      const found = rows();
-      if (mode === 'many') return { data: found, error: null };
-      return { data: found[0] ?? null, error: mode === 'single' && !found[0] ? { code: 'PGRST116' } : null };
+  const stamp = () => new Date(Date.UTC(2026, 11, 7, 10) + ++clock * 1000).toISOString();
+  const client_for = (user: string): any => {
+    const query = (table: string) => {
+      const q: any = { filters: [] as [string, unknown][], orders: [] as { key: string; asc: boolean }[], op: 'select' };
+      const rows = () => {
+        let found = tables[table].filter((row) => row.owner_id === user && q.filters.every(([key, value]: any) => row[key] === value));
+        if (q.orders.length) found = [...found].sort((a, b) => {
+          for (const { key, asc } of q.orders) if (a[key] !== b[key]) return (a[key] < b[key] ? -1 : 1) * (asc ? 1 : -1);
+          return 0;
+        });
+        if (q.span) found = found.slice(q.span[0], q.span[1] + 1);
+        if (q.limit_n !== undefined) found = found.slice(0, q.limit_n);
+        return found.slice(0, max_rows).map((row) => JSON.parse(JSON.stringify(row)));
+      };
+      const run = async (mode: 'many' | 'single' | 'maybe') => {
+        await Promise.resolve();
+        if (table === 'regulation_evidence_files' && q.op === 'select' && !q.filters.some(([key]: any) => key === 'id')) {
+          log.evidence_lists += 1;
+          if (faults.list_gate) await faults.list_gate;
+          if (faults.evidence_list > 0) { faults.evidence_list -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
+        }
+        const at_time = stamp();
+        if (q.op === 'upsert') {
+          const payload = JSON.parse(JSON.stringify(q.payload));
+          if (payload.owner_id !== user) return { data: null, error: { code: '42501' } };
+          const list = tables[table];
+          const at = list.findIndex((row) => row.owner_id === payload.owner_id && row.product_code === payload.product_code && row.country_code === payload.country_code);
+          const row = { ...payload, updated_at: at_time };
+          if (at >= 0) list[at] = row; else list.push(row);
+          return { data: { updated_at: at_time }, error: null };
+        }
+        if (q.op === 'insert') {
+          const payload = JSON.parse(JSON.stringify(q.payload));
+          if (payload.owner_id !== user) return { data: null, error: { code: '42501', message: 'owner mismatch' } };
+          if (table === 'regulation_evidence_files') {
+            log.evidence_inserts.push(payload.id);
+            if (faults.evidence_insert > 0) { faults.evidence_insert -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
+            if (tables[table].some((row) => row.id === payload.id)) return { data: null, error: { code: '23505' } };
+            if (payload.object_path !== `${user}/${payload.id}`) return { data: null, error: { code: '22023', message: 'object path mismatch' } };
+            if (!objects.has(payload.object_path)) return { data: null, error: { code: '22023', message: 'object missing' } };
+            const row = { ...payload, created_at: at_time };
+            tables[table].push(row);
+            return { data: JSON.parse(JSON.stringify(row)), error: null };
+          }
+          if (table === 'regulation_review_results') { log.result_inserts.push(payload.request_id); if (faults.result_gate) await faults.result_gate; }
+          if (tables[table].some((row) => row.owner_id === user && row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
+          const row = { ...payload, id: `r${tables[table].length + 1}`, saved_at: at_time };
+          tables[table].push(row);
+          if (table === 'regulation_review_results' && faults.results_lost > 0) { faults.results_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
+          return { data: JSON.parse(JSON.stringify(row)), error: null };
+        }
+        const found = rows();
+        if (mode === 'many') return { data: found, error: null };
+        return { data: found[0] ?? null, error: mode === 'single' && !found[0] ? { code: 'PGRST116' } : null };
+      };
+      Object.assign(q, {
+        select: () => q,
+        order: (key: string, opts?: { ascending?: boolean }) => { q.orders.push({ key, asc: opts?.ascending !== false }); return q; },
+        limit: (n: number) => { q.limit_n = n; return q; },
+        range: (from: number, to: number) => { q.span = [from, to]; return q; },
+        eq: (key: string, value: unknown) => { q.filters.push([key, value]); return q; },
+        upsert: (payload: any) => { q.op = 'upsert'; q.payload = payload; return q; },
+        insert: (payload: any) => { q.op = 'insert'; q.payload = payload; return q; },
+        single: () => run('single'), maybeSingle: () => run('maybe'),
+        then: (resolve: any, reject: any) => run('many').then(resolve, reject),
+      });
+      return q;
     };
-    Object.assign(q, {
-      select: () => q, order: () => q, limit: () => q,
-      eq: (key: string, value: unknown) => { q.filters.push([key, value]); return q; },
-      upsert: (payload: any) => { q.op = 'upsert'; q.payload = payload; return q; },
-      insert: (payload: any) => { q.op = 'insert'; q.payload = payload; return q; },
-      single: () => run('single'), maybeSingle: () => run('maybe'),
-      then: (resolve: any, reject: any) => run('many').then(resolve, reject),
-    });
-    return q;
+    const storage = {
+      from: (bucket: string) => ({
+        async upload(path: string, body: Blob, options: { contentType?: string; upsert?: boolean }) {
+          await Promise.resolve();
+          log.uploads.push(path);
+          if (faults.upload_gate) await faults.upload_gate;
+          if (bucket !== 'regulation_evidence') return { data: null, error: { statusCode: '404', message: 'Bucket not found' } };
+          if (faults.upload > 0) { faults.upload -= 1; return { data: null, error: { statusCode: '500', message: 'network (모의 실패)' } }; }
+          if (path.split('/')[0] !== user) return { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
+          if (objects.has(path)) return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
+          if (options.upsert) return { data: null, error: { statusCode: '403', message: 'update not allowed' } };
+          objects.set(path, { owner: user, bytes: new Uint8Array(await body.arrayBuffer()), type: options.contentType ?? '' });
+          return { data: { path }, error: null };
+        },
+        async createSignedUrl(path: string, seconds: number) {
+          await Promise.resolve();
+          const object = objects.get(path);
+          if (!object || object.owner !== user) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
+          return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
+        },
+      }),
+    };
+    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage };
   };
-  const client: any = { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: 't' } } }) }, from: query };
-  const draft_of = (product_code: string, country: 'SG' | 'FR') => tables.regulation_review_drafts.find((row) => row.product_code === product_code && row.country_code === country)?.draft;
-  return { client, tables, draft_of };
+  // 서명 주소로 받은 파일 내용(문자열)
+  const read_signed = (url: string) => {
+    const path = url.replace(/^memory:\/\/signed\//, '').replace(/\?.*$/, '');
+    const object = objects.get(path);
+    return object ? new TextDecoder().decode(object.bytes) : null;
+  };
+  const draft_of = (product_code: string, country: 'SG' | 'FR', user = 'user-a') =>
+    tables.regulation_review_drafts.find((row) => row.owner_id === user && row.product_code === product_code && row.country_code === country)?.draft;
+  return { client_for, tables, objects, faults, log, read_signed, draft_of };
+}
+export function memory_db(user = 'user-a') {
+  const server = memory_server();
+  return { ...server, client: server.client_for(user), draft_of: (product_code: string, country: 'SG' | 'FR') => server.draft_of(product_code, country, user) };
 }
 
 // ── 화면의 한 제품 검토(RegulationReview)와 같은 상태·함수. 국가별 체크(ready), 답(input), 국가별 진행(flows), 마지막으로 맡긴 초안(known). ──

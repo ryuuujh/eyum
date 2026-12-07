@@ -5,10 +5,12 @@
 //   - 목록은 최신순(제품명·수출국·저장일시·판정 대기 건수). 항목을 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
 //   - 계정이 바뀌면 화면이 이 창을 새로 만든다(selected_products.tsx의 key). 늦게 도착한 응답은 요청 번호로 버린다.
 //   - 내려받기는 이번 범위가 아니다(feature_spec.md ‘향후’).
+//   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { countries, workspace_href, type Country } from "@/lib/workspace_navigation";
-import { ChecklistView, type ChecklistFilter } from "./checklist_result";
+import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./checklist_result";
+import { useEvidenceOpen } from "./use_evidence_open";
 import { format_time } from "./regulation_review";
 import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
@@ -28,6 +30,9 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   const [list, set_list] = useState<ListState>({ status: "loading" });
   const [detail, set_detail] = useState<DetailState | null>(null);
   const [filter, set_filter] = useState<ChecklistFilter>("전체");
+  const shown = detail?.status === "ready" ? detail.snapshot : null;
+  const evidence_open = useEvidenceOpen(account.mode === "ready" ? account.store : null,
+    { product_code: shown?.product.code ?? "", country: shown?.country.code ?? "sg" });
 
   function load_list() {
     if (account.mode !== "ready") return;
@@ -87,7 +92,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {detail.status === "loading" && <p role="status">결과를 불러오는 중이에요.</p>}
         {detail.status === "failed" && <p role="alert">결과를 불러오지 못했어요. <button type="button" onClick={() => show(detail.summary)}>다시 시도</button></p>}
         {detail.status === "missing" && <p role="alert">이 결과를 열 수 없어요(삭제됐거나 이 계정의 결과가 아니에요).</p>}
-        {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter} />}
+        {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
+          evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
       </div> : <div className={styles.history_body}>
         {list.status === "loading" && <p role="status">이력을 불러오는 중이에요.</p>}
         {list.status === "failed" && <p role="alert">이력을 불러오지 못했어요. <button type="button" onClick={load_list}>다시 시도</button></p>}
@@ -106,8 +112,11 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
 // 저장한 결과: 스냅샷의 체크리스트와 검토에 쓴 답·제품 관리 확인값. ‘답이 필요한 질문’은 버튼 없이 글로만 보인다.
 // 검토에 사용한 답변(2026-12-06): 질문 원문(답변 당시)·질문 분류·문구 출처·‘결과 저장 시점 구성품’·답을 한 행에 둔다. 구성품 표시는 저장한 스냅샷 값이라
 // 이후 제품 순서가 바뀌어도 그대로다. 구성품 표시가 없는 행(완제품 질문, 예전 이력)은 라벨을 예전처럼 보인다.
-export function SavedResult({ snapshot, filter, set_filter }: { snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void }) {
-  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter}>
+// evidence: 저장 당시 증빙 파일 열기(없으면 파일명만 보인다).
+export function SavedResult({ snapshot, filter, set_filter, evidence }: {
+  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void; evidence?: EvidenceActions;
+}) {
+  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence}>
     <details className={styles.evidence} open>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>

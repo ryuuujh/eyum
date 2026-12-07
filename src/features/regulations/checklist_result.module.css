@@ -62,14 +62,14 @@
 /* 행 한 줄: 펼치는 행(details) + 오른쪽 ‘준비 완료’ 칸. 체크 칸은 summary 밖에 두어 누를 때 행이 접히거나 펼쳐지지 않는다. */
 .row_line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.6rem;
+  grid-template-columns: minmax(0, 1fr) 7.6rem;
   align-items: start;
   gap: .4rem;
   border-bottom: 1px solid #e0e6e2;
 }
 .group h3 + .row_line { border-top: 1px solid #e0e6e2; }
 .row { min-width: 0; }
-.ready_cell { display: flex; align-items: center; min-height: 40px; padding: .43rem 0; }
+.ready_cell { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .2rem; min-width: 0; min-height: 40px; padding: .43rem 0; }
 .ready_cell small { color: var(--reg_muted); font-size: .74rem; font-weight: 600; }
 .ready {
   display: inline-flex;
@@ -198,3 +198,22 @@
   .row_line { grid-template-columns: minmax(0, 1fr) auto; }
   .ready_cell { min-height: 40px; }
 }
+
+/* 서류별 증빙(2026-12-07): 준비 완료 바로 옆·아래에 한 줄로. 파일명은 한 줄로 줄이고 전체 이름은 title로 본다. */
+.doc_marks { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; }
+.doc_marks .ready, .doc_marks .ready_saved { margin-top: .25rem; }
+.evidence { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; min-width: 0; max-width: 100%; font-size: .75rem; line-height: 1.35; }
+.prep_list li > .evidence { display: flex; margin-top: .2rem; padding-inline-start: var(--prep_indent); }
+.documents li > .doc_marks .evidence { margin-top: .25rem; }
+.evidence small { color: var(--reg_muted); font-size: .72rem; }
+.evidence small[data-evidence-state="failed"], .evidence small[role="alert"] { color: #a5372b; }
+.evidence_file {
+  display: inline-block; max-width: 14rem; overflow: hidden; padding: 0; border: 0; background: none;
+  color: #1f5d8f; font: inherit; font-weight: 620; text-align: left; text-decoration: underline; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.ready_cell .evidence_file { max-width: 7.4rem; }
+.evidence_pick, .evidence_action {
+  position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 .45rem;
+  border: 1px solid var(--reg_line); border-radius: 5px; background: #fff; color: var(--reg_ink); font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer;
+}
+.evidence_pick:focus-within, .evidence_action:focus-visible, .evidence_file:focus-visible { outline: 2px solid var(--reg_green); outline-offset: 2px; }

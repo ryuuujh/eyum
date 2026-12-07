@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { basic_documents, classification_sources } from "./checklist";
-import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter } from "./checklist_result";
+import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter, type EvidenceUploadState } from "./checklist_result";
+import { check_evidence_file, current_evidence, type EvidenceFile } from "./evidence";
+import { useEvidenceOpen } from "./use_evidence_open";
 import { hs_country_notice, hs_missing_notice, hs6_state_label } from "./hs6";
 import { Hs6Status } from "./hs6_status";
 import {
@@ -29,9 +31,10 @@ import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
 import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
-import { no_ready, prune_countries, toggle_ready, type ReadyKeys } from "./ready_checks";
-import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
-import { AccountChangedError, type ResultSummary } from "./storage";
+import { no_ready, prune_countries, toggle_ready, type ReadyItem } from "./ready_checks";
+import { build_snapshot, numbered_name } from "./review_snapshot";
+import { AccountChangedError } from "./storage";
+import { result_block, result_for, result_state_key, save_of, send_result_save, with_save, type EvidenceLoad, type ResultSaves } from "./result_save";
 import type { SaveState } from "./draft_saver";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import {
@@ -139,9 +142,9 @@ export type StepReport = { stage: FlowStage; ready: boolean; blocked: FlowStage[
 export type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
   | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
 // ready: 결과를 저장할 때의 그 국가 ‘준비 완료’ 체크(같은 값일 때만 ‘저장됨’·‘다시 시도’로 본다).
-type ResultSave = { status: "idle" }
-  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; input: ReviewInput; ready: ReadyKeys; country: CountryCode }
-  | { status: "saved"; summary: ResultSummary; input: ReviewInput; ready: ReadyKeys; country: CountryCode };
+// 증빙 올리기 한 건(화면 상태). id는 파일을 고를 때 만든 파일 ID로, 다시 시도해도 같다(storage.ts upload_evidence가 한 건으로 끝낸다).
+type EvidenceUpload = EvidenceUploadState & { id: string; file: File; item: ReadyItem; country: CountryCode; mime_type: string };
+const upload_key = (country: CountryCode, entry: string) => `${country}|${entry}`;
 const idle_save: SaveState = { status: "idle" };
 // 이 페이지에서 만든 초안의 순번. 같은 페이지(client)의 초안끼리만 비교하므로 기기 시계 차이와 무관하다.
 const page_id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
@@ -704,8 +707,64 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const save_state = useSyncExternalStore(store ? store.saver.subscribe : no_subscribe,
     () => (store ? store.saver.state(save_key) : idle_save), () => idle_save);
   // ‘검토 결과 저장’. 같은 클릭의 중복 전송은 같은 요청 ID(한 건), 실패 후 ‘다시 시도’도 같은 요청 ID로 보낸다.
-  const [result_save, set_result_save] = useState<ResultSave>({ status: "idle" });
-  const result_busy = useRef(false);
+  // 서류별 증빙(evidence.ts). 로그인 사용자만. 이 제품의 내 증빙 목록을 한 번 불러오고, 올린 파일은 목록에 더한다.
+  // 첨부·교체는 ‘준비 완료’ 체크와 판정을 바꾸지 않는다. 목록을 불러오지 못하면 지금 증빙을 알 수 없으므로 첨부 칸을 두지 않고,
+  // 결과 저장도 막는다(result_save.ts result_block). 실패하면 ③의 ‘증빙 목록 다시 불러오기’로 다시 조회한다.
+  const [evidence_files, set_evidence_files] = useState<EvidenceFile[]>([]);
+  const [evidence_load, set_evidence_load] = useState<EvidenceLoad>("loading");
+  const [uploads, set_uploads] = useState<Record<string, EvidenceUpload>>({});
+  useEffect(() => {
+    if (!store || evidence_load !== "loading") return;
+    let live = true;
+    store.store.list_evidence(product.code).then((files) => {
+      if (!live) return;
+      set_evidence_files(files);
+      set_evidence_load("ready");
+    }, (error) => {
+      if (live && !(error instanceof AccountChangedError)) set_evidence_load("failed");
+    });
+    return () => { live = false; };
+  }, [store, evidence_load, product.code]);
+  const evidence_now = useMemo(() => current_evidence(evidence_files, product.code, country.code), [evidence_files, product.code, country.code]);
+  const evidence_open = useEvidenceOpen(store?.store ?? null, { product_code: product.code, country: country.code });
+  function send_upload(upload: EvidenceUpload) {
+    if (!store) return;
+    const key = upload_key(upload.country, upload.item.entry);
+    set_uploads((old) => ({ ...old, [key]: { ...upload, status: "uploading", message: undefined } }));
+    store.store.upload_evidence({ id: upload.id, product_code: product.code, country: upload.country, doc_key: upload.item.key, entry: upload.item.entry,
+      file: upload.file, file_name: upload.name, mime_type: upload.mime_type }).then((file) => {
+      set_evidence_files((old) => (old.some((item) => item.id === file.id) ? old : [...old, file]));
+      set_uploads((old) => { const next = { ...old }; if (next[key]?.id === upload.id) delete next[key]; return next; });
+    }, (error) => {
+      if (error instanceof AccountChangedError) return;
+      set_uploads((old) => (old[key]?.id === upload.id ? { ...old, [key]: { ...upload, status: "failed", message: "올리지 못했어요" } } : old));
+    });
+  }
+  // 파일 고르기(첨부·교체). 같은 서류에 올리는 중이면 기다린다. 형식·크기가 맞지 않으면 올리지 않고 그 서류 옆에 이유를 보인다(다시 시도 없음).
+  function attach_evidence(item: ReadyItem, file: File) {
+    const key = upload_key(country.code, item.entry);
+    if (uploads[key]?.status === "uploading") return;
+    const checked = check_evidence_file(file);
+    if (!checked.ok) {
+      set_uploads((old) => ({ ...old, [key]: { id: "", file, item, country: country.code, mime_type: "", status: "failed", name: file.name, message: checked.message, retryable: false } }));
+      return;
+    }
+    send_upload({ id: crypto.randomUUID(), file, item, country: country.code, mime_type: checked.type, status: "uploading", name: checked.name });
+  }
+  function retry_evidence(entry: string) {
+    const upload = uploads[upload_key(country.code, entry)];
+    if (upload?.status === "failed" && upload.retryable !== false) send_upload(upload);
+  }
+  const evidence_pending = new Map(Object.values(uploads).filter((upload) => upload.country === country.code).map((upload) => [upload.item.entry, upload] as const));
+  const evidence_ready = !!store && evidence_load === "ready";
+  const evidence_notice = !store ? (account.mode === "signed_out" ? "증빙 첨부는 로그인한 계정에서 쓸 수 있어요." : "계정 연결이 없어 증빙을 첨부할 수 없어요.")
+    : evidence_load === "failed" ? "증빙 목록을 불러오지 못해 지금은 첨부하거나 결과를 저장할 수 없어요."
+    : evidence_load === "loading" ? "증빙 목록을 불러오는 중이에요." : undefined;
+  const reload_evidence = () => set_evidence_load("loading");
+  // 결과 저장 상태는 국가마다 따로(result_save.ts ResultSaves). 응답은 요청을 시작한 국가에만 넣는다. 보내는 중 표시도 국가별.
+  const [result_saves, set_result_saves] = useState<ResultSaves>({});
+  const result_save = save_of(result_saves, country.code);
+  const result_busy = useRef(new Set<CountryCode>());
   // 싱가포르 ‘다음 질문’: 지금 제품·답의 익명 사실표로 서버에 요청한다(제품코드 + 사실표가 키, 제품 간에 섞지 않음).
   // 서버가 관련 규칙 후보와 열린 사실을 찾고, 모델이 그중 하나를 골라 질문을 쓴다. 실패하면 규칙 순서의 기본 질문.
   // 진행 초안을 불러오는 동안에는 요청하지 않는다(불러온 답으로 사실표가 바뀌므로).
@@ -835,7 +894,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     set_flows(next_flows);
     // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
     if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice");
-    set_result_save({ status: "idle" });
+    set_result_saves((old) => with_save(old, country.code, { status: "idle" }));
     if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
     set_guide(null);
     set_docs_open(false);
@@ -902,25 +961,24 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     </div>
   </div>;
 
-  function save_result(retry: boolean) {
-    if (!store || result_busy.current) return;
-    const again = retry && result_save.status === "failed" && result_save.input === input && result_save.ready === ready_now ? result_save : null;
-    const request_id = again?.request_id ?? crypto.randomUUID();
+  // 지금 제품·국가의 저장 내용 열쇠(답·입력·문구, 준비 완료 체크, 증빙 파일 ID). 국가를 오가며 새로 만든 Map이어도 내용이 같으면 같다.
+  const result_key = result_state_key(product.code, country.code, input, ready_now, evidence_now);
+  // 지금 제품·국가에서 올리는 중인 증빙(이 화면은 이 제품만 다룬다). 다른 국가의 업로드는 막지 않는다.
+  const uploading_now = Object.values(uploads).some((upload) => upload.country === country.code && upload.status === "uploading");
+  const block = result_block(!!store, evidence_load, uploading_now);
+  function save_result() {
+    const code = country.code;
+    if (!store || block || result_busy.current.has(code)) return;
+    result_busy.current.add(code);
+    // 지금 내용의 실패한 저장이면 그 요청 ID·스냅샷으로 다시 보낸다(result_save.ts result_request). 아니면 새 요청 ID.
     // 이력의 답한 질문 문장은 답한 순간의 기록(history_title), 미답 질문은 지금 제목.
     // 준비 완료는 누른 순간 화면의 체크 상태(ready_now)다. 자동 임시 저장의 응답을 기다리지 않는다.
-    const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
-      (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now);
-    const saved_ready = ready_now;
-    result_busy.current = true;
-    set_result_save({ status: "saving", request_id, snapshot, input, ready: saved_ready, country: country.code });
-    store.store.save_result(request_id, snapshot).then((summary) => {
-      result_busy.current = false;
-      set_result_save({ status: "saved", summary, input, ready: saved_ready, country: country.code });
-    }, (error) => {
-      result_busy.current = false;
-      if (error instanceof AccountChangedError) return;
-      set_result_save({ status: "failed", request_id, snapshot, input, ready: saved_ready, country: country.code });
-    });
+    void send_result_save({
+      store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key,
+      on_state: (next) => set_result_saves((old) => (next.status === "idle" ? old : with_save(old, next.country, next))),
+      build: () => build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
+        (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
+    }).finally(() => { result_busy.current.delete(code); });
   }
   const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
@@ -929,21 +987,23 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     resumed_at={resumed_at} recheck={recheck} />;
   const account_note = <AccountNote account={account} />;
   // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
-  const result_now = result_save.status !== "idle" && result_save.country === country.code
-    && (result_save.status === "saving" || (result_save.input === input && result_save.ready === ready_now)) ? result_save : null;
+  const result_now = result_for(result_save, country.code, result_key);
   // 저장 버튼과 그 설명(aria-describedby). 계정 연결 미설정이면 두 요소를 한 줄로 묶어 설명을 버튼 바로 옆에 둔다(좁으면 버튼 아래로 줄바꿈).
   const save_button = <>
       <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
-        disabled={!store || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
-        onClick={() => save_result(result_now?.status === "failed")}>
+        disabled={!!block || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
+        onClick={save_result}>
         {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
       </button>
       <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note data-account-notice={account.mode === "unconfigured" ? "unconfigured" : undefined}>
         {!store ? (account.mode === "signed_out" ? "검토 결과 저장은 로그인이 필요해요." : account.mode === "unconfigured" ? account_notice.unconfigured : "계정 연결 설정이 없어 검토 결과를 저장할 수 없어요.")
+          : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
+          : block === "evidence_loading" ? "증빙 목록을 확인하는 중이에요. 확인이 끝나면 첨부한 증빙과 함께 저장할 수 있어요."
+          : block === "evidence_failed" ? "증빙 목록을 불러오지 못해 결과를 저장할 수 없어요. 체크리스트의 ‘증빙 목록 다시 불러오기’를 눌러 주세요."
+          : block === "evidence_uploading" ? "증빙 업로드가 끝나면 저장할 수 있어요. 올린 파일이 체크리스트에 보인 뒤 저장해 주세요."
           : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
-          : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 완료 체크를 내 검토 이력에 한 건으로 저장합니다."}
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 완료 체크·첨부한 증빙을 내 검토 이력에 한 건으로 저장합니다."}
       </p>
   </>;
   const result_actions = <>
@@ -1035,7 +1095,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
         actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}
-        ready={ready_now} set_ready={change_ready}>
+        ready={ready_now} set_ready={change_ready}
+        evidence={{ current: evidence_now, open: evidence_open.open, opening: evidence_open.opening, notice: evidence_notice,
+          ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
+          ...(evidence_ready ? { attach: attach_evidence, retry: retry_evidence, pending: evidence_pending } : {}) }}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>
     </section>}
