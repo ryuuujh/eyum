@@ -1,6 +1,44 @@
 // CI/PL 기본값과 선택지 (Claude, 11/30). 혜윰 실제 등록번호·연락처는 코드에 넣지 않고 자리표시로 둔다.
 import type { Bank, Buyer, CiplDoc, CiplStore, CountryCode, Shipper } from "./types";
 
+/** Country of Origin 고정값 (12/07: 혜윰 수출품은 모두 한국산) */
+export const ORIGIN = "KOREA";
+
+/** 인코텀즈 2020 코드. Terms of delivery에는 코드만 저장하고, 서류에 찍을 때 장소를 붙인다 (calc.ts terms_text, 12/07) */
+export const INCOTERM_CODES = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"] as const;
+/** 글에서 인코텀즈 코드만 꺼낸다 ("FOB Busan" → "FOB"). 없으면 "" */
+export const incoterm_code = (v: string) => String(v ?? "").toUpperCase().match(/\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/)?.[1] ?? "";
+
+// 장소 칸: 끝의 국가명만 떼고 나머지는 쉼표가 있어도 그대로 둔다 ("Fos-sur-Mer, Marseille, France" → "FOS-SUR-MER, MARSEILLE", #36 리뷰)
+const COUNTRY_TAIL = /,\s*(france|french republic|republic of singapore|singapore|republic of korea|r\.?\s?o\.?\s?korea|south korea|korea)\.?$/i;
+/**
+ * 앞의 "Port of"·뒤의 "Port"처럼 항구를 꾸미는 말만 뗀다 ("Port of Incheon" → INCHEON, "Incheon Port, Korea" → INCHEON).
+ * 이름 안의 PORT는 남긴다 ("Port-la-Nouvelle" → PORT-LA-NOUVELLE, "Port Louis" → PORT LOUIS, #36 4차 리뷰)
+ */
+export function place_name(v: string) {
+  let s = String(v || "").split("\n")[0].replace(/\s+/g, " ").trim().replace(/^(the\s+)?(sea)?port\s+of\s+/i, "");
+  while (COUNTRY_TAIL.test(s)) s = s.replace(COUNTRY_TAIL, "").trim();
+  s = s.replace(/[\s,]+$/, "").replace(/(?<=\S)\s+(sea)?port$/i, "");
+  return s.trim().toUpperCase();
+}
+/** 적재항 → 선택 목록 값 ("Incheon, Korea" → "INCHEON, R.O.KOREA", "ICN" → 인천공항). 목록에 없으면 "도시, R.O.KOREA" */
+export function pol_value(v: string) {
+  const city = place_name(String(v || "").replace(/\b(r\.?\s?o\.?\s?korea|republic of korea|south korea|korea)\.?$/i, ""));
+  if (!city) return "";
+  const hit = POL_OPTIONS.find((o) => o.value.split(",")[0] === city || o.code === city);
+  return hit ? hit.value : `${city}, R.O.KOREA`;
+}
+/**
+ * 인도조건 글의 지정 장소 ("CIF Marseille-Fos, France" → "MARSEILLE-FOS", "DDP Lyon Incoterms 2020" → "LYON", "FOB (Busan)" → "BUSAN"). 없으면 ""
+ * "FOB (Incoterms 2020)"처럼 Incoterms 표기를 떼고 남은 빈 괄호·기호는 장소가 아니다 (#36 3차 리뷰)
+ */
+export function terms_place_of(text: string, code: string) {
+  const after = String(text ?? "").toUpperCase().split(code.toUpperCase())[1] ?? "";
+  const s = after.replace(/\bINCOTERMS?\s*(®|\(R\))?\s*(\d{4})?/gi, "").replace(/[(\[]\s*[)\]]/g, "")
+    .replace(/^[\s,:;\-–]+|[\s,:;\-–]+$/g, "").replace(/^[(\[]\s*(.*?)\s*[)\]]$/, "$1");
+  return /[A-Z0-9]/.test(s) ? place_name(s) : "";
+}
+
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 한국 적재항 (해상 5개 + 인천공항). code는 수출신고서 적재항 코드 */
@@ -67,13 +105,14 @@ export function fresh_doc(now = new Date()): CiplDoc {
     inv_no: `${now.getFullYear()}-${MONTHS[now.getMonth()]}-001`,
     inv_date: today_iso(now),
     pl_no: "", pl_date: "",
-    incoterms: "FOB",
+    incoterms: "FOB", legacy_terms: "",
     payment: "Payment via T/T within 30 days after receipt of goods.",
     notify: "same as consignee",
     pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",
-    // 원산지·제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
-    origin: "", manufacturer: "", marks: "FRONT AND BACK SIDES",
-    addr_raw: "",
+    // 제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
+    // 원산지는 혜윰 제품이 모두 한국산이라 KOREA로 고정한다 (12/07 담당자 결정, 화면에서 고칠 수 없음)
+    origin: ORIGIN, manufacturer: "", marks: "FRONT AND BACK SIDES",
+    addr_raw: "", addr_split_from: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
     buyer_from: null,
     no_accessories_ok: false,

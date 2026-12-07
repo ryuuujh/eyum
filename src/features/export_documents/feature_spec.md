@@ -49,18 +49,19 @@
 | 바이어 Attn | 직접 입력 / PI | 문자 | 선택 | 검사 안 함 |
 | 바이어 E-mail | 직접 입력 / PI | 이메일 | 선택 (입력하면 형식 검사) | "형식 오류 (예: name@company.com)" |
 | 바이어 Tel | 직접 입력 / PI | 국가별 번호. 서류에는 국제 형식(+65…)으로 출력 | 항상 | "미입력" / "형식 오류 (예: 6123 4567)". 국가번호(+65·+33)는 수출국으로 정해져 따로 고르는 칸 없이 Tel 칸 안 왼쪽에 회색으로 고정 표시(값에는 넣지 않음). 화면에서 Company·Tax Code·Attn·E-mail·Tel은 한 줄 (12/04 요청) |
-| 주소 한 줄 | 직접 입력 | 문자 | 선택 (주소 분리용) | 비어 있으면 분리 안 함 |
-| 바이어 Address 1 (도로명·번지) · Address 2 (건물·층·호수, 선택) · 도시 · 우편번호 | 주소 분리 결과 / 직접 입력 / PI | SG 우편번호 6자리, FR 5자리 | Address 2는 선택, 나머지 항상 | "미입력" / "형식 오류". 한 줄 입력 칸 이름은 "Address (one line)" |
+| 바이어 Address (한 줄) | 직접 입력 / PI | 문자 | 선택 (주소 분리용) | 비어 있으면 분리 안 함. PI는 주소를 나누지 않고 이 칸에만 한 줄로 넣는다 (2026-12-07). 칸 이름은 "Address" (12/07, 이전 "Address (one line)") |
+| 바이어 Address 1 (도로명·번지) · Address 2 (건물·층·호수, 선택) · 도시 · 우편번호 | 주소 분리 결과 / 직접 입력 | SG 우편번호 6자리, FR 5자리 | Address 2는 선택, 나머지 항상 | "미입력" / "형식 오류". PI에서는 채우지 않는다 (12/07). Address 한 줄이 있는데 Address 1이 비어 있거나, 마지막으로 [주소 분리]한 한 줄(`addr_split_from`)과 지금 한 줄이 다르면 저장 막힘 "바이어 주소 분리 필요" (#36 리뷰: 나누기 전에 엑셀을 받으면 CONSIGNEE 주소가 비던 문제, 한 줄만 고치면 예전 주소가 나가던 문제). 예전 저장값은 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다. [주소 분리] 응답을 기다리는 사이 주소가 바뀌거나(PI 반영·직접 수정) 다시 누르면 이전 결과는 버린다 (#36 리뷰: 옛 주소가 늦게 들어가던 문제) |
 | Invoice No. · Invoice Date | 직접 입력 | 문자 / 날짜 | 항상 | 기본값 있음 (2026-Nov-001, 2026-11-24) |
 | Packing List No. · Date | 직접 입력 | 문자 / 날짜 | 항상 | "Packing List No. 미입력", "Packing List Date 미입력" |
-| Terms of delivery | 직접 입력 / PI | 인코텀즈 + 지정 장소 (FOB BUSAN 등) | 항상 | 기본값 FOB. PI의 인도조건 칸은 인코텀즈부터 그 줄 끝까지 대문자로 읽는다 ("FOB Busan" → "FOB BUSAN"). 칸 이름 없이 다른 글 속에 있는 인코텀즈는 코드만 읽는다. PI가 코드만 줬고 지금 값이 같은 코드 + 장소면("FOB" ↔ "FOB BUSAN") 확인 창에서 기본으로 체크하지 않는다 |
+| Terms of delivery | 선택 / PI | 인코텀즈 2020 코드만 (EXW·FCA·FAS·FOB·CFR·CIF·CPT·CIP·DAP·DPU·DDP) | 항상 | 기본값 FOB. 저장값은 코드만이고, 서류(CI·PL)에는 코드 + 지정 장소로 찍는다: EXW·FCA·FAS·FOB → Port of Loading ("FOB" + "BUSAN, R.O.KOREA" → "FOB BUSAN"), CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination (2026-12-07). PI의 "FOB Busan"도 코드 "FOB"만 읽는다. 예전 저장값 "FOB BUSAN"은 불러올 때 "FOB"로 바뀐다. 장소는 끝의 국가명만 떼고 쉼표가 있어도 자르지 않는다 ("DAP FOS-SUR-MER, MARSEILLE", #36 리뷰). PI의 Final Destination·Port of Discharge도 같은 규칙. PI에 장소 칸이 없고 인도조건에만 장소가 있으면("CIF MARSEILLE-FOS", "DAP LYON") 그 장소를 위 규칙의 칸(적재항·양하항·최종 도착지)에 채운다. 칸에 값이 있으면 칸이 우선. PI 칸 바로 오른쪽(없으면 아래)이 다른 칸 이름이면 빈 값으로 본다 (#36 2차 리뷰). 칸 이름은 글 전체가 알려진 칸 이름(Port of Discharge·Bank Details·Currency 등)이거나 ":"로 끝나는 글만 — "Port of Incheon"·"Bank transfer before shipment"처럼 칸 이름으로 시작하는 값은 값으로 읽는다. 인도조건의 "(Incoterms 2020)" 표기와 남은 빈 괄호는 장소가 아니다 (#36 3차 리뷰). 칸 이름 오른쪽 칸이 다른 칸 이름이면(제목이 한 행에 나란한 표 "Payment Terms | Port of Loading") 바로 아래 칸을 값으로 읽는다. 오른쪽·아래 칸이 "Port of Discharge: Singapore"처럼 다른 칸 이름 + ":" + 값이면 그 칸도 이 항목의 값으로 쓰지 않는다 → 결제조건 등은 미확인으로 남는다 (#36 5차 리뷰). 장소에서는 앞의 "Port of"·뒤의 "Port"만 떼고, 이름 안의 PORT는 남긴다 ("Port-la-Nouvelle" → PORT-LA-NOUVELLE, #36 4차 리뷰). 예전 저장값 "DAP LYON"은 코드째 `legacy_terms`에 남겨, 그 코드의 장소 칸(DAP → Final Destination) 값과 다르면 저장 막힘 "인도조건 장소 확인" + 칸 아래 안내·[예전 장소 무시]. 그 장소 칸을 직접 고르거나 [예전 장소 무시]를 눌러야 풀린다. 적재항 등 다른 칸이나 인도조건 코드를 바꿔도 풀리지 않는다 (#36 3차 리뷰) |
 | Method and term of payment | 직접 입력 / PI | 문장 | 항상 | 기본값 "Payment via T/T within 30 days after receipt of goods." |
 | Notify Party | 직접 입력 | 문자 | 항상 | 기본값 "same as consignee" |
-| Port of Loading | 목록 선택 (부산·인천·광양·평택·울산·인천공항) | 영문 대문자 | 항상 | 기본값 BUSAN, R.O.KOREA |
+| Port of Loading | 목록 선택 (부산·인천·광양·평택·울산·인천공항) / PI | 영문 대문자 | 항상 | 기본값 BUSAN, R.O.KOREA. PI의 Port of Loading(Port of Shipment·Loading Port 등) 칸을 목록 값으로 읽는다 ("Incheon, Korea" → INCHEON, R.O.KOREA, 목록에 없으면 "도시, R.O.KOREA"). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로 (#36 리뷰) |
 | Final Destination · Port of Discharge | 국가별 목록 선택 / 직접 입력 / PI | 영문 대문자 | 항상 | 기본값: 바이어 도시 또는 국가 첫 항구. SG는 SINGAPORE 고정 |
 | Vessel / Flight | 직접 입력 | 문자 | 선적 확정 후 | "선박/항공편 미입력 (선적 확정 후 입력)" |
 | Sailing on or about | 직접 입력 | 날짜 | 선적 확정 후 | 비워 둘 수 있음 |
-| Country of Origin · Manufacturer · Marks & Numbers | 직접 입력 | 문자. Manufacturer는 한 줄에 하나 | 항상 | 원산지·제조사는 담당자가 확인해 넣기 전까지 비워 둔다 ("Country of Origin 미입력", "Manufacturer 미입력"). Marks & Numbers 기본값 FRONT AND BACK SIDES |
+| Country of Origin | 고정값 | KOREA | 항상 | 혜윰 수출품은 모두 한국산이라 KOREA로 고정, 화면에서 고칠 수 없다 (2026-12-07 담당자 결정). 예전 저장값·초안도 불러올 때 KOREA로 바뀐다 |
+| Manufacturer · Marks & Numbers | 직접 입력 | 문자. Manufacturer는 한 줄에 하나 | 항상 | 제조사는 담당자가 확인해 넣기 전까지 비워 둔다 ("Manufacturer 미입력"). Marks & Numbers 기본값 FRONT AND BACK SIDES |
 | 은행 계좌 목록 (계좌마다 Bank, Branch, Bank Address, Account Name, Account No, SWIFT) | 담당자가 "계좌 관리"에서 미리 등록 (부서·거래별로 여러 개, 용도 이름 필수) | 문자 | 서류 작성 전 | 용도·Bank·Account No 필수. 목록 순서 = 우선순위. 현재 이 브라우저에만 저장 |
 | 은행 정보 (Bank, Branch, Bank Address, Account Name, Account No, SWIFT) | 1순위 계좌 기본값 / 계좌 관리 창에서 [선택] / 직접 입력 | 문자 | 항상 | 선택한 계좌 값을 서류에 복사(이후 계좌를 고쳐도 서류 값 유지, "변경된 값으로 바꾸기" 안내). 칸을 직접 고치면 "직접 입력"으로 바뀜. PI에서는 읽지 않음. 비어 있으면 CI에 빈칸으로 나감 |
 | 수출자 정보 (Company, Registration No, Attn, Tel, E-mail, Address) | 혜윰 양식 기본값 / 직접 수정 | 문자 | 항상 | 기본값: HYEYUM, 나머지는 빈 칸(회색 예시). Tel은 하나로 CI·PL에 같이 쓴다 (12/05 요청). 화면은 주소 외 5칸 한 줄, Attn이 가장 좁다. 바이어(Consignee)와 수출자(Shipper)의 같은 내용 칸은 같은 영어 이름(Company · Attn · Tel · E-mail · Address)을 쓴다. 바이어 주소 칸은 Address 1·2 뒤에 무엇을 넣는지 한국어로 적고, 도시·우편번호는 한국어. 누락 안내·PI 확인 창도 같은 이름 (12/05 요청) |
@@ -70,6 +71,10 @@
 | 부속물품 (물품명·영문 품명·HS) | 제품 관리 탭의 "자주 쓰는 부속물품" (수출 선택한 옵션) | 문자 / HS 10단위 | 부속물품이 있을 때 | "HS Code 확정 필요", "영문 품명 필요". HS 확인 상태와 기본 단가 통화 규칙은 제품과 같다. 부속물품 조회에 실패하면 "다시 불러오기" 또는 "이번 서류는 부속물품 없이 작성" 확인 전까지 엑셀·PDF 저장을 막는다 |
 | 부속물품 수량·단가·N.W·G.W·박스 번호 | 직접 입력 | 개 / CI 통화 / kg / 박스 번호 | 부속물품이 있을 때 | 단가에 0을 넣었거나 CI 통화 기본 단가가 0일 때만 F.O.C. 단가가 비어 있으면 무상이 아니라 "단가 입력 필요"로 저장을 막는다. 수량 0, 순중량·총중량 미입력도 저장을 막는다. N.W > G.W면 "불일치" |
 | 박스(Case) 크기 | 등록된 박스 규격에서 선택 | cm (L×W×H) | 부속물품이 있을 때 | 선택 전에는 "- 선택 -" |
+
+빈 칸 표시 (2026-12-07): 텍스트·날짜·숫자 입력 칸이 비어 있으면 필수·선택 구분 없이 모두 빨간 테두리로 보인다 (주소 2, Tax code, Notify Party 같은 선택 칸 포함). 표시만 하며, 저장·내보내기를 막는 기준은 위 표의 필수 항목 그대로다. "Address"(한 줄) 칸은 분리용 보조 칸이라 제외한다.
+
+PI 바이어 읽기 (#36 리뷰): Buyer·Consignee 라벨 아래(또는 오른쪽) 칸을 빈 칸이나 다른 구역 제목(Seller·Shipper·Payment 등)까지 읽는다. 같은 열 위에서 이어진 세로 병합 칸(여러 줄 주소)은 건너뛰고 계속 읽고, 다른 열에서 시작한 가로 병합 칸(가로로 합친 Seller 제목 등)은 바이어 묶음의 끝으로 본다. 라벨 바로 오른쪽 칸이 다른 구역 제목이면 그 열을 바이어 값으로 보지 않는다. 오른쪽 열을 읽을 때 왼쪽(라벨) 열에 글이 나오면(Seller·Currency 등) 병합 칸 여부와 상관없이 그 줄에서 멈춘다 (#36 2차 리뷰: 주소 B2:B3 세로 병합 + A3 Seller면 아래 판매자 이메일·세금번호를 읽던 문제).
 
 PI 단가·수량 읽기 (PR #11 1~3차 리뷰)
 - 통화: 통화 코드·고유 기호(USD, US$, SGD, S$, KRW, ₩, €…)만 근거로 본다. 줄 칸·표 머리글·Currency 칸의 근거가 서로 다르거나 "$"만 있으면(USD·SGD 구분 불가) 정하지 않고, 확인 창에서 담당자가 통화를 고르기 전에는 단가를 채우지 않는다. CI 통화와 다르면 채우지 않고 "CI 통화를 바꾼 뒤 다시 불러오기"를 안내한다.
@@ -177,10 +182,11 @@ HOME "이어서 할 작업" 연결 (제안): 상태 = 임시 저장/저장, 제�
 
 자동 계산·AI·사용자 확인 값의 구분
 - 자동 계산: Pack, 금액, 중량, CBM, 합계, CONSIGNEE 표기, 날짜 표기
-- AI: 주소 한 줄 분리만 한다. AI에는 주소 문자열만 보내고 회사명·담당자·전화·이메일·파일 내용은 보내지 않는다. 키가 없거나 실패하면 브라우저 안 규칙으로 나눈다.
+- AI: 주소 한 줄 분리만 한다. 담당자가 바이어 정보의 [주소 분리]를 누를 때만 호출한다. AI에는 주소 문자열만 보내고 회사명·담당자·전화·이메일·파일 내용은 보내지 않는다. 키가 없거나 실패하면 브라우저 안 규칙으로 나눈다.
+- PI 불러오기에는 AI가 개입하지 않는다 (2026-12-07): 주소는 나누지 않고 한 줄 그대로 바이어 "Address"(한 줄) 칸에 넣는다. PI 주소를 반영하면 예전 Address 1·2·도시·우편번호는 비우고, 담당자가 [주소 분리]로 나눈다.
 - AI 주소 분리 서버 API는 `ENABLE_ADDRESS_AI=true`일 때만 호출하고(기본 꺼짐), 같은 사이트 요청만 받으며 IP별 1분 10회로 제한한다. 서버의 로그인 확인은 로그인 연동 후 추가한다 (공개 배포 전 필수).
 - 사용자 확인: PI에서 읽은 값은 확인 창에서 체크한 것만 반영한다. HS Code는 사람이 확정한다.
-- 근거 표시: 확인 창에 AI 사용 여부가 표시된다. 화면 안 별도 근거 표시는 미정이다.
+- 근거 표시: PI 확인 창에 "주소는 한 줄 그대로 가져옵니다 · 반영 후 … [주소 분리]로 …"가 표시된다. [주소 분리] 후에는 "주소 분리 완료 (AI/규칙)" 안내와 작업 기록에 방식이 남는다. 화면 안 별도 근거 표시는 미정이다.
 
 국가 전환·재접속
 - 국가를 바꾸면 Final Destination·Port of Discharge가 비워지고 새 국가 기본값을 쓴다. 주소·전화 형식 검사도 그 국가 기준으로 바뀐다. 이전 국가 기준 바이어 정보(회사명·주소 등)가 남아 있으면 바이어 카드에 "바이어 정보가 (이전 국가) 기준"을 보여 주고, [이 바이어로 계속] 또는 [바이어 정보 비우기]를 누를 때까지 엑셀·PDF 저장을 막는다 (다른 나라 주소가 CONSIGNEE로 나가지 않게). 원래 국가로 돌아가면 풀린다. 다른 국가의 초안을 불러올 때는 초안 국가로 이동하고, 초안에 저장된 도착지·양하항은 지우지 않는다. 저장된 도착지·양하항은 지금 국가에서 고른 값일 때만 서류에 쓴다.
@@ -267,6 +273,13 @@ HOME "이어서 할 작업" 연결 (제안): 상태 = 임시 저장/저장, 제�
 | (12/04 실행 점검 ①) 싱가포르 바이어 입력 후 수출국 프랑스로 변경 | 바이어 확인 전 엑셀·PDF 저장 막음 | **앱 통과** (2026-12-04): 수정 전 "…, Singapore, FRANCE" CONSIGNEE로 엑셀 저장 가능 → 수정 후 "바이어 정보가 싱가포르 기준" 안내·저장 불가 사유, 엑셀 꺼짐. 싱가포르로 돌아가면 해제, [이 바이어로 계속] 후 해제(새로고침 후 유지), [바이어 정보 비우기]는 바이어 칸 비움 |
 | (12/04 실행 점검 ②) 바이어 양식 품목 표 No. 칸에 1, 2가 미리 적힘 | 번호 줄에 품목 채움 | **앱 통과** (2026-12-04): 수정 전 "품목 빈 줄 0개"로 품목·합계 미입력 → 수정 후 1행 Test Tteokbokki 166g·36·2.5·90, TOTAL 36·90. 내려받은 파일 같은 값, 숨김 시트 그대로 |
 | (12/04 실행 점검 ③) PI "Price Term: FOB Busan" | Terms of delivery "FOB BUSAN" | **앱 통과** (2026-12-04): 수정 전 "FOB" → 수정 후 "FOB BUSAN". "FOB"만 있는 PI는 지금 값 "FOB BUSAN"을 덮어쓰지 않게 체크 해제로 표시 |
+| (12/07 변경) Terms of delivery 코드만 저장 | PI "FOB Busan" → "FOB", 서류에는 Port of Loading을 붙여 "FOB BUSAN" | **앱 통과** (2026-12-07): 칸 값 FOB(선택 목록 11개), 칸 옆 "서류 FOB BUSAN", 미리보기 Terms of delivery "FOB BUSAN", dummy PI 확인 창 "FOB · 동일". 위 12/04 점검 ③의 "FOB BUSAN" 저장 방식은 이 변경으로 바뀜 |
+| (#36 2차 리뷰) PI 인도조건 "DAP LYON"만 있음, 주소 B4:B5 세로 병합 + A5 Seller, 빈 Port of Loading 아래 Port of Discharge | 판매자 정보 안 섞임, 적재항 빈 값, 도착지 LYON, 서류 DAP LYON | **앱 통과** (2026-12-07): 확인 창 Company만 바이어 값·Tax Code·Attn·E-mail·Tel 미확인(판매자 값 없음), Port of Loading 미확인, Terms FOB→DAP, Final Destination PARIS→LYON. 반영·[주소 분리] 후 칸 옆 "서류 DAP LYON", 엑셀 CI Terms of delivery "DAP LYON"·Final Destination "LYON, FRANCE". CIF MARSEILLE-FOS → 양하항 MARSEILLE-FOS·"CIF MARSEILLE-FOS"는 함수 통과 |
+| (#36 2차 리뷰) 예전 저장값 Terms "DAP MARSEILLE", 지금 도착지 기본값 LYON | 말없이 DAP LYON으로 바꾸지 않고 확인받기 | **앱 통과** (2026-12-07): "인도조건 장소 확인: 예전 값 "DAP MARSEILLE" ↔ 지금 "DAP LYON" … 저장 막힘", 엑셀 버튼 꺼짐, 칸 아래 안내·[예전 장소 무시]. 무시 → 막힘 사라짐. 다시 불러와 Final Destination MARSEILLE 선택 → 막힘 사라짐·서류 "DAP MARSEILLE". 예전 값과 지금 장소가 같으면(DAP LYON ↔ LYON) 막지 않음 |
+| (#36 3차 리뷰) PI Port of Loading "Port of Incheon", Payment Terms "Bank transfer before shipment", Incoterms "FOB (Incoterms 2020)" | 적재항 INCHEON, 결제조건 그대로, 장소에 빈 괄호 없음 | **앱 통과** (2026-12-07): 확인 창 Port of Loading BUSAN→INCHEON, 결제조건 → Bank transfer before shipment, Terms FOB 동일. 반영 후 엑셀 CI Terms of delivery "FOB INCHEON"·Port of Loading "INCHEON, R.O.KOREA"·결제조건 "Bank transfer before shipment"·PL 비고 "FOB INCHEON", 부산·"30 days" 없음. 값이 아래 칸에 있는 PI, "FOB (Incoterms 2020)"만 있는 PI(적재항 기본값 유지)는 함수 통과 |
+| (#36 3차 리뷰) 예전 DAP LYON 초안에서 적재항·양하항·인도조건 코드만 바꿈 | 경고 유지, Final Destination 선택·[예전 장소 무시]로만 풀림 | **앱 통과** (2026-12-07): 적재항 INCHEON→BUSAN, 양하항 MARSEILLE-FOS, 인도조건 FOB로 바꿔도 "인도조건 장소 확인 … 저장 막힘"·엑셀 꺼짐 유지(FOB일 때 "예전 값 DAP LYON ↔ 지금 FOB INCHEON"). DAP로 돌려 Final Destination LYON 선택 → 풀림·"서류 DAP LYON". 다시 불러와 [예전 장소 무시] → 풀림·"서류 DAP PARIS" |
+| (#36 4차 리뷰) PI 1행 Payment Terms · Port of Loading · Port of Discharge · Incoterms, 2행 Bank transfer before shipment · Incheon · Port-la-Nouvelle, France · CIF | 아래 행 값을 모두 읽고 PORT-LA-NOUVELLE 보존 | **앱 통과** (2026-12-07): 확인 창 결제조건 → Bank transfer before shipment, Port of Loading → INCHEON, Port of Discharge → PORT-LA-NOUVELLE, Terms → CIF. 엑셀 CI Terms of delivery "CIF PORT-LA-NOUVELLE"·Port of Loading "INCHEON, R.O.KOREA"·Port of Discharge "PORT-LA-NOUVELLE, FRANCE"·결제조건 "Bank transfer before shipment", "30 days" 없음 |
+| (#36 5차 리뷰) PI 1행 Payment Terms · (빈칸) · Port of Loading · Incheon, 2행 A열 "Port of Discharge: Singapore" | 결제조건 미확인, 양하항 SINGAPORE, 적재항 INCHEON | **앱 통과** (2026-12-07, 확인 창만·반영 안 함): 싱가포르·프랑스 CI/PL 모두 결제조건 "미확인"(현재 값 유지), Port of Loading → INCHEON, Port of Discharge → SINGAPORE. "T/T: 30% deposit…"처럼 칸 이름으로 시작하지 않는 ":" 글은 값으로 읽음(함수 통과) |
 | (12/04 실행 점검 ④⑥) 단가 -1 / 1.23456, 박스 수 -3 | 이전 값 유지 + 안내 | **앱 통과** (2026-12-04): 수정 전 -1 → 0(F.O.C), 1.23456 → CI $1.2346·금액은 원값 계산 → 수정 후 "0 이상으로 입력 (-1 미반영)", "소수 4자리까지 입력 (1.23456 미반영)", 박스 "0 이상으로 입력 (-3 미반영)". 1.2345·0·빈 칸은 그대로 반영 |
 | (12/04 실행 점검 ⑤) 화면 폭 820px·1111px 제품 표 | 글자가 한 자씩 끊기지 않음 | **앱 통과** (2026-12-04): 머리글 한 줄, 제품명 칸 141px, 표가 넓으면 표 안에서 가로 스크롤 (페이지 전체는 넘치지 않음) |
 | (12/04 내려받기 점검 ①) 바이어 양식 금액·합계 칸에 수식(=C*D, =SUM)이 미리 있음 | 품목을 채우고 수식은 유지 | **앱 통과** (2026-12-04): 수정 전 "품목 빈 줄 0개", 품목 미입력(결과 없는 수식 칸을 "[object Object]"로 읽음) → 수정 후 품목·수량·단가 입력, 금액 =C6*D6 → 90, TOTAL =SUM → 90·46. 내려받은 파일 수식 유지, `fullCalcOnLoad=1` |

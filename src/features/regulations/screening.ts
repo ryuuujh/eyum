@@ -108,12 +108,17 @@ export function read_product(product: ProductInput) {
     const display_name = same_name.length > 1 ? `${part.name} ${ordinal}번` : part.name;
     const label = same_name.length > 1 ? `${display_name} (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     const ingredients = component_field("ingredients");
+    // 달걀 원료: 원재료 칸이 ‘확인됨’이고 원재료 트리의 알레르기 표시에 알류(난류)가 있을 때만 ‘있음’. 표시가 없다고 ‘없음’으로 보지 않는다.
+    // 원재료 이름 글자로 추정하지 않는다(싱가포르 가공란 규칙, sg_rule_engine.ts product_fact).
+    const egg = confirmed(ingredients) && has_egg_allergen(part.ingredients) ? "yes" as const : undefined;
     return {
       id: part.id, name: part.name, display_name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients,
-      // 달걀 원료: 원재료 칸이 ‘확인됨’이고 원재료 트리의 알레르기 표시에 알류(난류)가 있을 때만 ‘있음’. 표시가 없다고 ‘없음’으로 보지 않는다.
-      // 원재료 이름 글자로 추정하지 않는다(싱가포르 가공란 규칙, sg_rule_engine.ts product_fact).
-      egg: confirmed(ingredients) && has_egg_allergen(part.ingredients) ? "yes" as const : undefined,
+      egg,
+      // 제품 관리 확인값끼리의 충돌(PR #35 후속): 동물성 원료 ‘없음 · 확인됨’인데 ‘확인됨’ 원재료에 알류 표시가 있다.
+      // 두 칸은 제품 관리에서 따로 입력한다. 싱가포르 검토는 어느 쪽도 먼저 적용하지 않고 이 구성품을 ‘제품 정보 불일치’로 판정 대기한다
+      // (sg_rule_engine.ts product_fact, 검토자 답으로 덮어쓰지 않게 질문도 만들지 않는다). 미확인 원재료의 알류 표시는 egg가 없어 충돌이 아니다.
+      animal_egg_conflict: animal === "no" && egg === "yes",
       // 원재료 구성(제품 관리 원재료 트리). 검토 초안이 구성품의 검토 근거가 바뀌었는지 비교할 때만 쓴다(review_draft.ts, 해시로만 저장).
       ingredient_tree: part.ingredients ?? null,
       steamed: part.id ? read_steamed(component_field("steamed")) : read_part_steamed(part.name, component_field("steamed")),
@@ -144,7 +149,11 @@ export function stale_answer_ids(product: ReviewProduct, answers: Answers): stri
 type Option = { value: Answer; label: string };
 // inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
 export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };
-export type Question = { id: string; label: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };
+// part·topic(2026-12-06): 구성품(또는 구성품 봉지) 질문의 라벨을 이루는 구성품 표시와 질문 분류(label = part + 연결어 + topic).
+//   저장 이력이 답변 당시 질문 원문과 별개로 ‘결과 저장 시점 구성품’을 따로 보이도록 결과에 함께 남긴다. 완제품 질문에는 없다.
+export type Question = { id: string; label: string; part?: string; topic?: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };
+// 구성품 질문의 라벨 묶음(라벨 문자열은 예전과 같다)
+export const part_label = (part: string, topic: string, joiner = "의 ") => ({ label: `${part}${joiner}${topic}`, part, topic });
 
 const ingredient_options: Option[] = [
   { value: "yes", label: "동물성 원료가 있어요" },
@@ -183,7 +192,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     const record = part.steamed;
     const label = steam_part_label(product, part);
     questions.push({
-      id: steam_question_id(product, part), label: product.steam_parts.length === 1 ? "떡의 제조공정" : `${label} 제조공정`,
+      id: steam_question_id(product, part), ...(product.steam_parts.length === 1 ? { label: "떡의 제조공정" } : part_label(label, "제조공정", " ")),
       title: `${label}은 공장에서 한 번 찐 떡인가요?`,
       help: `증숙은 제조 중 증기로 찌는 공정이에요. 제품 관리 기록은 ‘${steam_label(record)}’입니다. 이 답은 시연용 가공 상태 후보에만 반영됩니다.`,
       options: [
@@ -198,7 +207,7 @@ export function product_questions(product: ReviewProduct): Question[] {
     if (part.animal) continue;
     const known = settled.length ? `${settled.join(", ")}은(는) 이미 ‘없음’으로 확인됐어요. ` : "";
     questions.push({
-      id: part.question_id, label: `${part.label}의 원재료`, title: `${part.label}에 동물성 원료가 들어가나요?`,
+      id: part.question_id, ...part_label(part.label, "원재료"), title: `${part.label}에 동물성 원료가 들어가나요?`,
       help: `${known}제품 관리 기록은 ‘${field_note(part.animal_field)}’입니다. 원료 명세서나 공급처 회신에서 확인한 내용을 선택하세요.`,
       options: ingredient_options,
     });
@@ -274,10 +283,24 @@ export function classification(product: ReviewProduct, steam?: Answer, country?:
   };
 }
 
+// 제품 관리 확인값 충돌(싱가포르) 안내. 구성품 이름과 충돌한 두 값을 함께 보인다.
+type ProductPart = ReviewProduct["parts"][number];
+export function conflict_parts(product: Pick<ReviewProduct, "parts">): ProductPart[] {
+  return product.parts.filter((part) => part.animal_egg_conflict);
+}
+export function conflict_note(part: ProductPart) {
+  return `${part.display_name}의 ‘동물성 원료 없음’(제품 관리 확인됨)과 확인된 원재료의 ‘알류 포함’ 기록이 다릅니다. 제품 관리에서 두 값을 확인해 주세요.`;
+}
+export function conflict_follow_up(parts: ProductPart[]): FollowUp {
+  const names = parts.map((part) => part.display_name).join(", ");
+  return { owner: "제품 담당자", action: `제품 관리에서 ${names}의 동물성 원료 칸(없음 · 확인됨)과 원재료의 알레르기 표시(알류)를 대조해 맞는 값으로 고치세요. 고친 뒤 이 검토를 다시 열면 최신 값으로 다시 판정해요.` };
+}
+
 // egg_known(싱가포르): 원재료가 ‘확인됨’이고 알류 표시가 있는 구성품(part.egg)은 동물성 원료 ‘있음’으로 본다. 싱가포르는 이 경우
 // 동물성 원료 질문을 하지 않으므로 같은 기준을 써야 판정 대기로 남지 않는다. 프랑스 흐름은 그대로(질문·답 기준).
+// 싱가포르에서 두 확인값이 충돌하는 구성품(animal_egg_conflict)은 ‘없음’으로 세지 않고 conflict로 따로 센다.
 export function animal_finding(product: ReviewProduct, answers: Answers, egg_known = false): {
-  status: Applicability; reason: string; follow_ups: FollowUp[]; unknown?: number;
+  status: Applicability; reason: string; follow_ups: FollowUp[]; unknown?: number; conflict?: number;
 } {
   if (!product.parts.length) {
     return { status: "판정 대기", reason: "등록된 구성품이 없어 동물성 원료 여부를 판단할 수 없습니다.",
@@ -285,16 +308,18 @@ export function animal_finding(product: ReviewProduct, answers: Answers, egg_kno
   }
   const unknown: ReviewProduct["parts"] = [];
   const present: string[] = [];
+  const conflict = egg_known ? conflict_parts(product) : [];
   for (const part of product.parts) {
+    if (conflict.includes(part)) continue;
     const answer = part.animal ?? (egg_known && part.egg === "yes" ? "yes" : answers[part.question_id]);
     if (answer === "yes") present.push(part.display_name);
     else if (answer !== "no") unknown.push(part);
   }
-  if (!present.length && !unknown.length) {
+  if (!present.length && !unknown.length && !conflict.length) {
     return { status: "해당 없음", reason: "모든 구성품에서 동물성 원료가 없음을 확인했습니다. 지정 품목 검사 여부는 별도로 검토합니다.", follow_ups: [] };
   }
-  const reasons: string[] = [];
-  const follow_ups: FollowUp[] = [];
+  const reasons: string[] = conflict.map(conflict_note);
+  const follow_ups: FollowUp[] = conflict.length ? [conflict_follow_up(conflict)] : [];
   if (unknown.length) {
     const evidence = unknown.map((part) => `${part.display_name} (${field_note(part.animal_field)})`).join(", ");
     reasons.push(`동물성 원료 유무를 더 확인해야 하는 구성품은 ${evidence}입니다.`);
@@ -304,5 +329,5 @@ export function animal_finding(product: ReviewProduct, answers: Answers, egg_kno
     reasons.push(`${present.join(", ")}에 동물성 원료가 있습니다. 필요한 서류는 원료 종류와 가공·보관 조건에 따라 달라집니다.`);
     follow_ups.push({ owner: "공급처·현지 수입자", action: `${present.join(", ")}의 원료 사양과 제조공정 자료로 적용 서류를 확인하세요.` });
   }
-  return { status: "판정 대기", reason: reasons.join(" "), follow_ups, unknown: unknown.length };
+  return { status: "판정 대기", reason: reasons.join(" "), follow_ups, unknown: unknown.length, conflict: conflict.length };
 }

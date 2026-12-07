@@ -147,7 +147,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     );
   }
   // CI/PL 탭에서 엑셀·PDF 저장을 막는 문제 = 신고서 금액·수량·중량도 정할 수 없음 (CI/PL과 같은 함수로 판단)
-  const blockers = cipl_blockers(doc, lines, acc, source);
+  const blockers = cipl_blockers(doc, lines, acc, { ...source, country });
   const cipl_blocked = blockers.length > 0;
   const decl = build_declaration({ doc, country, lines, acc, cipl_blocked });
   const tab = ui.tab;
