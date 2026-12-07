@@ -67,42 +67,53 @@
   border-bottom: 1px solid #cbd7d8;
 }
 .step_tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; min-width: 0; }
-/* 단계 탭(2026-12-06 슬림화): 단계명 · 상태를 한 줄에 나란히, 밑줄 포함 높이 46px. 탭 안쪽 너비(좌우 여백 제외)가 214px 미만이면(@container reg_step)
-   상태 전체가 단계명 아래 둘째 줄로 내려가고 가운데점은 숨긴다. 214px은 가장 긴 실제 문구(‘③ 체크리스트 · 미답 12개 · 판정 대기 포함’,
-   선택 굵기, 단계명 13.92px)가 한 줄에 드는 안쪽 213px(탭 233px)보다 크게 잡은 값이다(768px 화면의 탭 234.3px은 안쪽 214.3px이라 한 줄). 더 긴 상태는 한 줄 배치에서도 덩어리(.step_part) 단위로 단계명 옆에서 줄을 바꿔 잘리지 않는다.
-   같은 줄의 세 탭은 격자 행 높이로 늘어나 높이가 같다. */
+/* 단계 탭(2026-12-06 3안): 원형 번호 · 단계명 · 짧은 설명(고정 문구)을 가로·세로 가운데 한 줄에 둔다. 밑줄(선택 탭의 안쪽 그림자) 포함 높이는
+   데스크톱·모바일 모두 46px이고, 세 탭은 격자로 너비가 같다. 탭 안쪽 너비(좌우 여백 제외)가 190px 미만이면(@container reg_step) 짧은 설명을 숨기고
+   번호와 단계명만 남긴다. 190px은 설명까지 든 가장 긴 탭 내용(‘2 제품 특성 2차 스크리닝’, 실측 148.5px)에 글꼴 차이 여유를 더한 값이다.
+   동적 상태(HS 상태·답변 수·미답 수)는 탭에 두지 않고 각 단계 본문의 제목 줄 배지에 둔다. */
 .step_tab {
   container: reg_step / inline-size;
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 46px;
-  padding: 4px 10px;
+  height: 46px;
+  padding: 0 10px;
   border: 0;
   border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--reg_muted);
   text-align: center;
+  white-space: nowrap;
   cursor: pointer;
 }
-.step_line { display: flex; align-items: baseline; justify-content: center; gap: 6px; min-width: 0; max-width: 100%; line-height: 1.3; }
-.step_line strong { white-space: nowrap; font-size: .87rem; font-weight: 640; }
-.step_sep, .step_status { font-size: .74rem; font-weight: 500; }
-.step_status { min-width: 0; }
-.step_part { display: inline-block; max-width: 100%; }
-@container reg_step (max-width: 213.98px) {
-  .step_line { flex-direction: column; align-items: center; gap: 1px; }
-  .step_sep { display: none; }
-  .step_line strong, .step_status { white-space: normal; overflow-wrap: anywhere; }
+.step_no {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: 7px;
+  border: 1px solid #b7c6c9;
+  border-radius: 50%;
+  color: var(--reg_muted);
+  font-size: .7rem;
+  font-weight: 650;
+  line-height: 1;
+}
+.step_title { min-width: 0; font-size: .87rem; font-weight: 640; line-height: 1.3; }
+.step_detail { min-width: 0; margin-inline-start: 9px; color: #7a8a93; font-size: .74rem; font-weight: 500; line-height: 1.3; }
+@container reg_step (max-width: 189.98px) {
+  .step_detail { display: none; }
 }
 .step_tab[aria-selected="true"] {
   background: #eaf2ed;
   color: var(--reg_green);
   box-shadow: inset 0 -3px var(--reg_green);
 }
-.step_tab[aria-selected="true"] strong { color: var(--reg_ink); font-weight: 720; }
-.step_tab[aria-selected="true"] :is(.step_sep, .step_status) { color: var(--reg_green); }
+.step_tab[aria-selected="true"] .step_no { border-color: var(--reg_green); background: var(--reg_green); color: white; }
+.step_tab[aria-selected="true"] .step_title { color: var(--reg_ink); font-weight: 720; }
+.step_tab[aria-selected="true"] .step_detail { color: #4f7d6c; }
 
 /* 검토 박스. 고른 단계 하나만 담고 높이를 정하지 않는다(페이지 스크롤). 위 경계선은 고정되는 탭 줄의 하단선이 맡는다. */
 .product_review {
@@ -327,21 +338,22 @@
 }
 
 /* 단계명 글자 크기는 규제 본문 너비(reg_workspace)로 정한다. 이름 없는 질의는 가장 가까운 컨테이너인 개별 탭(reg_step)을 기준으로 삼아
-   데스크톱에서도 작아지므로 이름을 붙여 묻는다. 한 줄·두 줄 배치는 위 @container reg_step이 개별 탭 너비로 정한다. */
+   데스크톱에서도 작아지므로 이름을 붙여 묻는다. 짧은 설명을 보일지는 위 @container reg_step이 개별 탭 너비로 정한다. */
 @container reg_workspace (max-width: 550px) {
-  .step_line strong { font-size: .82rem; }
+  .step_title { font-size: .82rem; }
+  .step_tab { padding-inline: 4px; }
+  .step_no { margin-inline-end: 6px; }
 }
 
 @container (max-width: 550px) {
   .header { gap: 6px 12px; }
   .header h1 { font-size: 1.25rem; }
-  /* 390px 폭: 드롭다운은 한 줄 전체, 단계 탭 세 개는 한 줄에 같은 너비로 들어가고 상태는 단계명 아래 줄로 내려간다(잘림 없음). */
+  /* 390px 폭: 드롭다운은 한 줄 전체, 단계 탭 세 개는 한 줄에 같은 너비·46px로 들어가고 원형 번호와 단계명만 보인다(짧은 설명 숨김). */
   .header { align-items: stretch; }
   .context { flex: 1 1 100%; justify-content: stretch; }
   .context_item { flex: 1 1 100%; }
   .context_item select { flex: 1; min-width: 0; max-width: none; min-height: 44px; }
   .context > button { flex: 1 1 100%; }
-  .step_tab { min-height: 44px; padding: 5px 4px 6px; }
   .product_review { padding: 10px 10px 16px; gap: 18px; }
   .card, .message { padding: 15px; }
   .card :where(h2), .card .card_title, .message h3 { font-size: 1.055rem; }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview, type StepCommand, type StepReport } from "./regulation_review";
@@ -16,16 +16,14 @@ import styles from "./regulations.module.css";
 type ProductOption = { code: string; name_ko: string };
 type ListState = { status: "loading" } | { status: "failed" } | { status: "ready"; products: ProductOption[] };
 
-// 단계 탭 이름. 아래 작은 글씨(요약)는 열린 제품의 검토가 알려 준다(StepReport).
-const step_names: Record<FlowStage, { no: string; title: string }> = {
-  hs: { no: "①", title: "HS 코드" },
-  traits: { no: "②", title: "제품 특성" },
-  result: { no: "③", title: "체크리스트" },
+// 단계 탭(2026-12-06 3안): 원형 번호 · 단계명 · 짧은 설명을 고정 문구로 한 줄에 둔다. 탭 안 문구는 답에 따라 바뀌지 않는다.
+// ‘HS 미등록’·‘답변 0/1’·미답 수 같은 동적 상태는 각 단계 본문의 제목 줄 배지와 안내 카드에서 본다(regulation_review.tsx).
+const step_names: Record<FlowStage, { no: string; title: string; detail: string }> = {
+  hs: { no: "1", title: "HS 코드", detail: "1차 스크리닝" },
+  traits: { no: "2", title: "제품 특성", detail: "2차 스크리닝" },
+  result: { no: "3", title: "체크리스트", detail: "서류·절차" },
 };
 export const step_tab_id = (stage: FlowStage) => `step_tab_${stage}`;
-// 단계 탭의 상태 문구(검토가 계산한 값 그대로)를 가운데점 단위 덩어리로 나눈다. 덩어리는 통째로 줄을 바꾸고(좁으면 덩어리 안에서만),
-// 가운데점은 앞 덩어리 끝에 줄바꿈 없는 공백으로 붙어 줄 앞에 홀로 남지 않는다. 예: ‘미답 2개 ·’ / ‘판정 대기 포함’.
-export const tab_status_parts = (text: string) => text.split(" · ").map((part, index, all) => index < all.length - 1 ? `${part}\u00a0·` : part);
 
 // 같은 이름 제품은 드롭다운 항목에 제품코드를 붙여 구별한다.
 function option_label(item: ProductOption, same_name: boolean) {
@@ -86,18 +84,13 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
       <div role="tablist" aria-label={`${active.name_ko} 검토 단계`} className={styles.step_tabs}>
         {steps.map((stage, index) => {
           const current = stage === shown;
-          const sub = report?.ready ? report.summary[stage] : undefined;
           return <button key={stage} type="button" role="tab" id={step_tab_id(stage)} data-step={stage}
             ref={(node) => { if (node) tab_refs.current.set(stage, node); else tab_refs.current.delete(stage); }}
             aria-selected={current} aria-controls="product_regulation_review" tabIndex={current ? 0 : -1} disabled={!usable(stage)}
             className={styles.step_tab} onClick={() => nav.step(stage)} onKeyDown={(event) => on_key(event, index)}>
-            <span className={styles.step_line}>
-              <strong><span aria-hidden="true">{step_names[stage].no}</span> {step_names[stage].title}</strong>
-              {sub && <span className={styles.step_sep} aria-hidden="true">·</span>}
-              <span data-step-summary className={styles.step_status}>{sub
-                ? tab_status_parts(sub).map((part, i) => <Fragment key={i}>{i ? " " : ""}<span className={styles.step_part}>{part}</span></Fragment>)
-                : " "}</span>
-            </span>
+            <span className={styles.step_no} aria-hidden="true">{step_names[stage].no}</span>
+            <strong className={styles.step_title}>{step_names[stage].title}</strong>
+            <span className={styles.step_detail} data-step-detail>{step_names[stage].detail}</span>
           </button>;
         })}
       </div>
@@ -171,7 +164,7 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
     if (code !== opened_code) return;
     nav.current = note_view(nav.current, value.stage);
     set_reported((old) => (old && old.code === code && old.stage === value.stage && old.ready === value.ready
-      && old.blocked.join() === value.blocked.join() && steps.every((stage) => old.summary[stage] === value.summary[stage]) ? old : { ...value, code }));
+      && old.blocked.join() === value.blocked.join() ? old : { ...value, code }));
   }
   function user_step() { nav.current = note_user_step(nav.current); }
   // 답·글자 입력을 바꿈(자동 선택된 제품에서의 작업 포함). 이후 제품 전환은 보던 단계를 넘긴다.

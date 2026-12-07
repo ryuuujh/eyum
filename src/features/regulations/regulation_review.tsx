@@ -111,9 +111,10 @@ function reveal(to: RevealTarget) {
 // 단계 탭과 검토 사이의 주고받기(selected_products.tsx).
 //   - StepCommand: 화면이 열린 제품의 검토에 넘기는 명령. enter = 제품 전환(stage는 기준 단계, null이면 저장된 단계 복원), step = 단계 탭.
 //     country: 명령이 생길 때의 수출국. 다른 국가에서 온 명령은 적용하지 않는다(진행 초안을 기다리는 동안 국가가 바뀐 경우).
-//   - StepReport: 검토가 알려 주는 지금 단계와 탭 아래 요약. ready는 진행 초안까지 불러와 단계를 그리고 있는지.
+//   - StepReport: 검토가 알려 주는 지금 단계와 누를 수 없는 탭. ready는 진행 초안까지 불러와 단계를 그리고 있는지.
+//     단계별 동적 상태(HS 상태·답변 수·미답 수)는 탭이 아니라 각 단계 본문의 제목 줄 배지에 둔다(2026-12-06 3안).
 export type StepCommand = { seq: number; code: string; kind: "enter" | "step"; country: string | null; stage: FlowStage | null };
-export type StepReport = { stage: FlowStage; ready: boolean; summary: Record<FlowStage, string>; blocked: FlowStage[] };
+export type StepReport = { stage: FlowStage; ready: boolean; blocked: FlowStage[] };
 
 type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
   | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
@@ -597,18 +598,13 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 단계 탭·제품 전환 명령 처리(화면의 이벤트 처리 안에서 불린다). 진행 초안을 다 불러온 뒤(loaded)에만 바로 적용하고,
   // 불러오는 중에 온 제품 전환은 불러온 뒤 그 진행 상태 위에서 적용한다(위 불러오기 effect). 단계 탭은 불러오는 동안 화면이 막는다.
   //   - step(단계 탭) → 그 단계(review_nav.ts open_step). enter(제품 전환) → 처음 검토하는 제품은 ①, 검토한 제품은 기준 단계 또는 저장된 단계.
-  // 그리고 지금 단계·탭 요약·누를 수 없는 탭(② 첫 질문을 고르는 중)을 화면에 알린다.
+  // 그리고 지금 단계·누를 수 없는 탭(② 첫 질문을 고르는 중)을 화면에 알린다.
   const loaded = account.mode !== "checking" && load.status !== "loading" && load.status !== "failed";
   // ②에 고른 첫 질문 카드가 실제로 보이면(열린 제품·국가, 초안을 다 불러옴) 그 질문 ID·방문 위치를 진행 상태에 기록한다(review_nav.ts shown_to_record).
   // 그러면 자동 임시 저장이 그 질문을 보내 답하기 전에 새로고침해도 같은 질문이 열린다. ‘고르는 중’만 보이거나 화면에 없는 제품·국가는 기록하지 않는다.
   // 렌더 중 바로 갱신한다(React의 ‘렌더 중 상태 조정’ 방식). 기록한 뒤에는 shown_flow가 같은 값을 돌려주므로 한 번만 일어난다.
   const record = shown_to_record(flow, view_flow, active && loaded);
   if (record) set_flows((old) => ({ ...old, [country.code]: record }));
-  const summary: Record<FlowStage, string> = {
-    hs: hs_badge,
-    traits: questions.length && !seen_question(flow) && waiting_first ? "질문을 고르는 중…" : questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음",
-    result: unanswered.length ? `미답 ${unanswered.length}개 · 판정 대기 포함` : "답변 반영됨",
-  };
   // 단계 탭은 모두 누를 수 있다(2026-12-06 보완: AI가 첫 질문을 고르는 중에도 ②는 바로 열린다).
   const blocked: FlowStage[] = [];
   useEffect(() => {
@@ -628,7 +624,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       pending.current = "view";
       set_flows(next);
     };
-    if (active && loaded) report({ stage, ready: true, summary, blocked });
+    if (active && loaded) report({ stage, ready: true, blocked });
   });
   useEffect(() => register(product.code, (command) => handle.current(command)), [register, product.code]);
 
@@ -740,7 +736,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
       <SectionHead section={sections.traits}>
-        {questions.length > 0 && <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>답변 {answered}/{questions.length}</span>}
+        {/* 탭에서 뺀 ② 상태(2026-12-06 3안): 질문이 있으면 답변 수, 없으면 ‘추가 질문 없음’. 첫 질문을 고르는 중이면 아래 카드가 알린다. */}
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
         view={title_of(question)} last={is_last_question(card_flow, questions, answers, next_id)} finding={finding}
