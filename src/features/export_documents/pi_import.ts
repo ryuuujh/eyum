@@ -1,6 +1,6 @@
 // 바이어 PI 읽기 (Claude, 11/30). 엑셀(.xlsx)·CSV 파일은 브라우저 안에서만 읽고 규칙으로 분류한다 (파일은 서버로 보내지 않음).
 // PI 읽기에서는 AI를 부르지 않는다 (12/07). 바이어 주소는 나누지 않고 한 줄(addr_raw, 회사명·담당자·전화·이메일·세금번호 제외)로만 가져오고,
-// Address 1·2·도시·우편번호는 반영 뒤 담당자가 CI/PL 화면의 [주소 분리] 버튼(cipl_screen.tsx → address.ts split_address)으로 나눈다.
+// 서류에는 이 한 줄이 그대로 들어간다. 나누기는 선택으로, 담당자가 CI/PL 화면의 [주소 분리] 버튼(cipl_screen.tsx → address.ts split_address)을 누를 때만 (12/07).
 // ① 칸 이름(Buyer·Payment·Port of Discharge…)을 찾아 옆·아래 값을 읽고 ② 이메일·전화·우편번호·인코텀즈는 모양으로 구분,
 // ③ Description·Quantity·Price 머리글이 있는 줄 아래를 품목 표로 읽는다. 결과는 확인 창에서 사람이 체크한 것만 채운다.
 import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyHit } from "./currency_detect";
@@ -8,7 +8,7 @@ import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
 import { incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
-import type { Buyer, CountryCode, SourceProduct } from "./types";
+import type { Buyer, CountryCode, Shipper, SourceProduct } from "./types";
 
 /**
  * PI 품목 한 줄.
@@ -27,6 +27,8 @@ export type PiResult = {
   currency: string | null;   // 문서 전체 통화 (Currency 칸, 금액 머리글 등에서 찾음. 모르면 null)
   total: { amount: number | null; text: string; currency: string | null } | null;   // 품목 표 Total 줄의 금액 (합계 확인용)
   incoterms?: string; payment?: string; dest?: string; pod?: string; pol?: string;
+  manufacturer?: string;   // 제조사, 한 줄에 하나 (번호 "1. "는 뗌, 12/07)
+  shipper?: Partial<Shipper>;   // 수출자 (Seller·Shipper·Exporter 묶음, 12/07)
 };
 
 // ---------- 파일 → 칸 문자열 표 ----------
@@ -105,6 +107,7 @@ const LABEL_WHOLE = new RegExp("^(" + [
   "payment( terms?| methods?| conditions?)?", "terms? of (payment|delivery|trade|price|sale)", "price terms?", "delivery terms?", "trade terms?", "incoterms?( 20\\d\\d)?",
   "port of (loading|shipment|departure|export|discharge|destination|unloading|entry)", "(loading|discharge|destination) port", "place of (loading|shipment|delivery|receipt)", "pol", "pod",
   "(final )?destination", "description( of goods)?", "remarks?", "bank( details| information| info| name| account)?", "currency", "curr\\.?",
+  "manufacturers?", "manufactured by", "makers?", "producers?", "fabricant", "제조사", "제조원", "제조업체",
   "vessel( name)?", "flight( no\\.?)?", "vessel ?/ ?flight", "sailing( on or about| date)?", "invoice( no\\.?| number| date)?", "date", "pi no\\.?", "marks?( (&|and) (nos?\\.?|numbers))?", "country of origin", "origin",
 ].join("|") + ")\\s*[:：]?$", "i");
 const is_label = (t: string) => !!t && (LABEL_WHOLE.test(t) || /[:：]\s*$/.test(t));
@@ -114,7 +117,38 @@ const is_other_field = (t: string) => {
   const i = t.search(/[:：]/);
   return i > 0 && LABEL_WHOLE.test(t.slice(0, i).trim());
 };
+/** 제조사 라벨 줄: "* MANUFACTURER:", "Manufacturer(s): HYEYUM", "Manufactured by", "Maker", "제조사", "Fabricant". 뒤 글은 같은 줄의 값 */
+const MAKER_LINE = /^[\s*•·\-]*(manufacturers?|manufactured\s+by|makers?|producers?|fabricant|제조사|제조원|제조업체)\s*(\(s\))?\s*[:：]?\s*(.*)$/i;
+/** 제조사 목록 한 줄의 앞 번호·기호를 뗀다 ("1. HYEYUM" → "HYEYUM", "- ABC" → "ABC") */
+const maker_name = (s: string) => s.replace(/^[\s*•·\-]*(\(?\d{1,2}[.)])?\s*/, "").trim();
+/**
+ * 제조사 (12/07 요청: PI Remark의 "* MANUFACTURER:" 아래 "1. HYEYUM"을 읽지 않던 문제).
+ * 라벨 줄의 같은 줄 값 → 같은 칸의 다음 줄들 → 오른쪽 칸 → 아래 칸들 순서로 찾는다.
+ * 아래로 읽을 때는 빈 칸, 다른 항목 라벨, "*"로 시작하는 다른 안내 줄, "Tel: …" 같은 줄에서 멈춘다
+ */
+function maker_of(at: (r: number, c: number) => string, R: number, W: number): string {
+  for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) {
+    const lines = at(r, c).split(/\r?\n/);
+    const k = lines.findIndex((l) => MAKER_LINE.test(l.trim()));
+    if (k < 0) continue;
+    const out: string[] = [];
+    const take = (s: string) => { const n = maker_name(s); if (n && !out.includes(n)) out.push(n); };
+    // 멈춤: 빈 줄, "*"로 시작하는 다른 안내, 다른 항목 라벨, "Tel: …"처럼 "이름: 값" 모양의 줄
+    const stop = (s: string) => !s.trim() || /^\s*[*•]/.test(s) || is_other_field(s.trim()) || /^[^:：\d][^:：]{0,30}[:：]/.test(s.trim());
+    const same = lines[k].trim().match(MAKER_LINE)?.[3] ?? "";
+    if (same.trim()) same.split(/\s*(?:;|\s(?=\d{1,2}[.)]\s))\s*/).forEach(take);   // "1. A 2. B"·"A; B"
+    for (const l of lines.slice(k + 1)) { if (stop(l)) break; take(l); }
+    if (!out.length) for (let j = c + 1; j < W; j++) if (at(r, j)) { if (!is_other_field(at(r, j))) at(r, j).split(/\r?\n/).forEach(take); break; }
+    if (!out.length) for (let i = r + 1; i < Math.min(R, r + 11); i++) { const v = at(i, c); if (stop(v)) break; v.split(/\r?\n/).forEach(take); }
+    if (out.length) return out.join("\n");
+  }
+  return "";
+}
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
+// 수출자 라벨. Beneficiary는 은행 정보(수취인)에 자주 쓰여 넣지 않는다
+const SELLER_LABELS = [/^(seller|shipper|exporter)\b/i, /^(수출자|판매자|공급자|매도인)/];
+/** 세금·등록번호 줄 (바이어 Tax Code, 수출자 Registration No) */
+const TAX_LINE = /^(tax( code| id| no\.?)?|vat( no\.?)?|tva|uen|gst( no\.?)?|siret|siren|business reg(istration)?\.?( no\.?| number)?|reg(istration)?\.?( no\.?| number)|brn|사업자\s*(등록)?\s*번호|등록번호)\s*[:.]?\s*(.+)$/i;
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
@@ -201,6 +235,27 @@ const kv_key = (k: string) => {
   return "tax";
 };
 
+/**
+ * 품목 표의 단가 칸 머리글 (12/07 요청: 가능한 머리글 모두). 앞 묶음(단가가 분명한 이름)을 먼저 찾고, 없으면 뒤 묶음(Price·Rate·Cost·가격 등)
+ * 영어: Unit Price · Unit Cost · Unit Rate · Unit Value · U/P · U. Price · Price per unit/CTN · Price · Rate · Cost (FOB Price 등 포함)
+ * 한국어: 단가 · 개당 가격 · 가격 · 판매가 · 공급가 / 프랑스어: Prix unitaire · P.U. · PU HT · Prix
+ */
+const UNIT_PRICE_HEAD = [
+  /unit\s*(price|pr\b|pr\.|cost|rate|value)|\bu\s*[\/.]\s*p(rice|r)?\b|\bu\.?\s*price|price\s*(per|\/)|단가|개당\s*가격|prix\s*unit|\bp\.\s*u\b|^\s*pu\b/,
+  /price|\bprix\b|\brate\b|\bcost\b|가격|판매가|공급가|\bpu\b/,
+];
+/** 단가가 아닌 머리글: 줄 금액(Total Price·Extended Price·Line Value·공급가액·Montant), 할인·환율·세율 */
+const NOT_UNIT_PRICE = /total|amount|\bsum\b|subtotal|extended|\bext\.?\s|line\s*(price|value|total)|금액|합계|가액|총|montant|discount|할인|exchange|환율|(tax|vat|tva)\s*(rate|%)/;
+/** 줄 금액 머리글 (Amount · Total · Total Price · Extended Price · Line Value · Value · 금액 · 합계 · 공급가액 · Montant · Prix total · Valeur) */
+const AMOUNT_HEAD = /amount|total|\bsum\b|extended|\bext\.?\s*(price|amt)|line\s*(price|value)|value|valeur|montant|금액|합계|가액/;
+function price_column(l: string[], skip: number[]) {
+  for (const re of UNIT_PRICE_HEAD) {
+    const i = l.findIndex((t, j) => !skip.includes(j) && re.test(t) && !NOT_UNIT_PRICE.test(t));
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
 export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   const at = (r: number, c: number) => String((g[r] ?? [])[c] ?? "").trim();
   const R = g.length, W = Math.max(0, ...g.map((l) => l.length));
@@ -232,6 +287,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place_name(value_of(...p));
   // 적재항 (#36 리뷰: 읽지 않아 FOB INCHEON PI도 서류에 FOB BUSAN으로 나가던 문제). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로
   if ((p = find(/^(port of (loading|shipment|departure|export)|loading port|place of (loading|shipment)|pol)\b/i))) x.pol = pol_value(value_of(...p));
+  x.manufacturer = maker_of(at, R, W) || undefined;
   // 칸이 없으면 인도조건의 지정 장소로 채운다 (#36 2차 리뷰: "CIF MARSEILLE-FOS"·"DAP LYON"만 적힌 PI가 CIF LE HAVRE·DAP PARIS로 나가던 문제)
   // E·F조건 → 적재항, CFR·CIF → 양하항, CPT·CIP·D조건 → 최종 도착지. 칸에 적힌 값이 있으면 그 값이 우선
   const named = x.incoterms ? terms_place_of(terms_raw, x.incoterms) : "";
@@ -241,11 +297,10 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     else x.dest ||= named;
   }
 
-  // 바이어 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
-  let bp: [number, number] | null = null;
-  for (const re of BUYER_LABELS) if ((bp = find(re))) break;
-  if (bp) {
-    const [r0, c0] = bp, t0 = at(r0, c0), i0 = t0.search(/[:：]/), lines: string[] = [];
+  // 바이어·수출자 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
+  // keep_country: 국가만 적힌 줄을 주소에 남긴다 (수출자 주소는 "…, Republic of Korea"까지 쓴다. 바이어는 서류에서 국가를 붙이므로 뺀다)
+  const read_party = ([r0, c0]: [number, number], keep_country: boolean) => {
+    const t0 = at(r0, c0), i0 = t0.search(/[:：]/), lines: string[] = [];
     if (i0 >= 0 && t0.slice(i0 + 1).trim()) lines.push(t0.slice(i0 + 1).trim());
     let col = c0, r = r0 + 1;
     // "Buyer | 회사명"처럼 오른쪽 칸에 값이 있으면 그 열을 읽는다. 오른쪽 칸이 다른 구역 제목(Seller 등)이면 아래로 읽는다 (#36 리뷰)
@@ -262,7 +317,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       if (!t || (r > r0 && SECTION.test(t))) break;
       t.split("\n").forEach((s) => s.trim() && lines.push(s.trim()));
     }
-    const b = x.buyer, rest: string[] = [], kv: Record<string, string> = {}, plain: string[] = [];
+    const b: Partial<Buyer> = {}, rest: string[] = [], kv: Record<string, string> = {}, plain: string[] = [];
     // "Address : … , Recipient : … , Phone number : …"처럼 한 칸에 이어진 '이름 : 값'을 먼저 나눈다
     lines.forEach((l) => {
       const ms = [...l.matchAll(KV)];
@@ -275,6 +330,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
         if (v && !kv[k]) kv[k] = v;
       });
     });
+    let country_line = "";
     plain.forEach((l) => {
       const em = l.match(EMAIL);
       if (em && !b.email) b.email = em[0];
@@ -282,8 +338,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       let m: RegExpMatchArray | null;
       if ((m = l.match(/^(attn|attention|contact( person)?)\s*[:.]?\s*(.+)$/i))) { b.contact = m[3].trim(); return; }
       if ((m = l.match(/^(tel|phone|mobile|t)\s*[:.]\s*(.+)$/i)) || /^\+?[\d\s()-]{8,}$/.test(l)) { b.phone = b.phone || (m ? m[2] : l); return; }
-      if ((m = l.match(/^(tax( code| id| no\.?)?|vat( no\.?)?|tva|uen|gst( no\.?)?|siret|siren|reg(istration)? no\.?)\s*[:.]?\s*(.+)$/i))) { b.tax_code = m[m.length - 1].trim(); return; }
-      if (COUNTRY_LINE.test(l)) return;
+      if ((m = l.match(TAX_LINE))) { b.tax_code = m[m.length - 1].trim(); return; }
+      if (COUNTRY_LINE.test(l)) { country_line ||= l; return; }
       rest.push(l);
     });
     if (kv.company) b.company = kv.company; else if (rest.length) b.company = rest.shift();
@@ -291,9 +347,20 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     if (kv.phone) b.phone = kv.phone;
     if (kv.tax) b.tax_code = kv.tax;
     if (kv.email) b.email = (kv.email.match(EMAIL) ?? [kv.email])[0];
-    // 주소는 나누지 않고 한 줄로만 가져와 바이어 "Address"(한 줄) 칸에 넣는다 (12/07). Address 1·2·도시·우편번호는 담당자가 [주소 분리]로 나눈다.
-    // 회사명·담당자·전화·이메일·세금번호·국가 줄은 이미 빠진 상태. PI 읽기에서는 AI로 보내지 않는다
-    x.addr_raw = [kv.address, ...rest, kv.city, kv.state, kv.postal].filter(Boolean).join(", ");
+    // 주소는 나누지 않고 한 줄로만 가져온다 (12/07). 회사명·담당자·전화·이메일·세금번호 줄은 이미 빠진 상태. PI 읽기에서는 AI로 보내지 않는다
+    const parts = [kv.address, ...rest, kv.city, kv.state, kv.postal].filter(Boolean);
+    // 수출자: 국가 줄을 주소 끝에 붙인다. 국가만 있고 주소가 없으면 주소로 쓰지 않는다
+    if (keep_country && parts.length && country_line && !parts.join(" ").toLowerCase().includes(country_line.toLowerCase())) parts.push(country_line);
+    return { b, addr: parts.join(", ") };
+  };
+
+  let bp: [number, number] | null = null;
+  for (const re of BUYER_LABELS) if ((bp = find(re))) break;
+  if (bp) {
+    const { b, addr } = read_party(bp, false);
+    x.buyer = b;
+    // 바이어 주소는 나누지 않고 한 줄로만 가져와 바이어 "Address"(한 줄) 칸에 넣는다 (12/07). 나누기는 선택 ([주소 분리]).
+    x.addr_raw = addr;
     if (b.phone) {
       const raw = String(b.phone).trim();
       let d = raw.replace(/\D/g, "");
@@ -307,18 +374,36 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     }
   }
 
-  // 품목 표
+  // 수출자(Seller·Shipper·Exporter) 묶음 (12/07 요청: 수출자 정보도 PI에서 채움). 바이어와 같은 방식으로 읽고, 전화는 적힌 그대로 쓴다
+  let sp: [number, number] | null = null;
+  for (const re of SELLER_LABELS) if ((sp = find(re))) break;
+  if (sp) {
+    const { b, addr } = read_party(sp, true);
+    const sh: Partial<Shipper> = {};
+    if (b.company) sh.name = b.company;
+    if (b.tax_code) sh.reg = b.tax_code;
+    if (addr) sh.addr = addr;
+    if (b.contact) sh.attn = b.contact;
+    if (b.phone) sh.tel = String(b.phone).trim();
+    if (b.email) sh.email = b.email;
+    x.shipper = sh;
+  }
+
+  // 품목 표 (머리글: 영어·한국어·프랑스어, 12/07 요청으로 단가 머리글을 넓힘)
   for (let r = 0; r < R; r++) {
     const l = (g[r] ?? []).map((t) => String(t || "").toLowerCase());
-    let di = l.findIndex((t) => /descr|product|goods|commodity|품명/.test(t) && !/code/.test(t));
+    // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
+    const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
+    let di = l.findIndex((t) => /descr|product|goods|commodity|품명|품목명|상품명|제품명|d[ée]signation|libell[ée]/.test(t) && !NOT_NAME.test(t));
+    if (di < 0) di = l.findIndex((t) => /article|품목/.test(t) && !NOT_NAME.test(t));
     if (di < 0) di = l.findIndex((t) => /item/.test(t) && !/no\.?$|code|#/.test(t) && t.trim() !== "item");
     if (di < 0) di = l.findIndex((t) => t.trim() === "item");
-    const qi = l.findIndex((t) => /q'?ty|quantity|수량/.test(t));
+    const qi = l.findIndex((t) => /q'?ty|quantit|수량|qt[ée]/.test(t));
     if (di < 0 || qi < 0) continue;
-    const ui = l.findIndex((t) => /^(unit|uom|u\/m|단위)$/.test(t.trim()));
-    const pr = l.findIndex((t) => /price|단가/.test(t) && !/amount|total/.test(t));
+    const ui = l.findIndex((t) => /^(units?|uom|u\/m|단위|unit[ée])$/.test(t.trim()));
+    const pr = price_column(l, [di, qi, ui]);
     // 금액 칸 (박스 수·중량 합계 칸은 제외)
-    const am = l.findIndex((t, i) => i !== pr && i !== qi && /amount|total|금액|value/.test(t) && !/ctn|carton|box|q'?ty|quantity|weight|kg|cbm|pcs|수량|중량/.test(t));
+    const am = l.findIndex((t, i) => i !== pr && i !== qi && AMOUNT_HEAD.test(t) && !/ctn|carton|box|q'?ty|quantit|weight|kg|cbm|pcs|수량|중량/.test(t));
     const BOX_WORD = /(ctn|ctns|carton|cartons|box|boxes|case|cases|박스|상자|카톤|케이스)/i;
     // 단가 기준 근거: "Price/CTN"·"per carton" → 박스당, "Price/EA"·"per pc"·"개당" → 개당. 없으면 null
     const price_basis: PiItem["price_basis"] = pr < 0 ? null
@@ -435,7 +520,7 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
   if (item.currency_conflict) return out(null, item.currency_note);
   const currency = item.currency ?? chosen_currency;
   if (currency !== ci_currency) {
-    if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 (CI 통화를 ${currency}로 바꾼 뒤 다시 불러오거나 ${ci_currency} 단가 직접 입력)`);
+    if (currency) return out(null, `PI 단가 통화 ${currency} ≠ CI 통화 ${ci_currency}, 미반영 ("CI 통화를 ${currency}로 바꿔 반영"을 켜거나 ${ci_currency} 단가 직접 입력)`);
     return out(null, `${item.currency_note}, 통화 선택 전 미반영`, false, true);
   }
   const upc = p?.units_per_ctn ?? 0;

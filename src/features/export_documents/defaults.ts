@@ -82,7 +82,7 @@ export const blank_buyer = (): Buyer => ({
   company: "", tax_code: "", contact: "", line1: "", line2: "", city: "", state: "", postal: "", phone: "", email: "",
 });
 
-/** 혜윰 양식 기본값. 회사명 외 칸은 비워 두고 화면에는 회색 예시만 보인다. 실제 값은 담당자가 넣으면 이 브라우저에 저장된다 */
+/** 혜윰 양식 기본값. 회사명 외 칸은 비워 둔다 (12/07: 회색 예시도 없음). 실제 값은 담당자가 넣으면 이 브라우저에 저장된다 */
 export const default_shipper = (): Shipper => ({
   name: "HYEYUM", reg: "", addr: "", attn: "", tel: "", email: "",
 });
@@ -92,23 +92,28 @@ export const blank_bank = (): Bank => ({ bank: "", branch: "", addr: "", name: "
 const pad = (n: number) => String(n).padStart(2, "0");
 export const today_iso = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function fresh_doc(now = new Date()): CiplDoc {
+/**
+ * 새 송장. 12/07 요청: 수출자·은행 정보 말고는 모두 빈 칸으로 시작한다 (예전 기본값: Invoice No. "2026-Dec-001"·오늘 날짜·FOB·
+ * T/T 30일 결제조건·"same as consignee"·부산항·"FRONT AND BACK SIDES"). PI를 불러오거나 담당자가 채운다.
+ * 원산지(KOREA 고정)와 CI 통화(USD, 표의 통화 선택)는 입력 칸이 아니라 설정이라 그대로 둔다
+ */
+export function fresh_doc(): CiplDoc {
   return {
     dest_country: null,
-    inv_no: `${now.getFullYear()}-${MONTHS[now.getMonth()]}-001`,
-    inv_date: today_iso(now),
+    inv_no: "", inv_date: "",
     pl_no: "", pl_date: "",
-    incoterms: "FOB", legacy_terms: "",
-    payment: "Payment via T/T within 30 days after receipt of goods.",
-    notify: "same as consignee",
-    pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",
+    incoterms: "", legacy_terms: "",
+    payment: "",
+    notify: "",
+    pol: "", dest: "", pod: "", vessel: "", sailing: "",
     // 제조사는 담당자가 확인해 넣기 전까지 비워 둔다 (PR #11 리뷰: 확인 전 값이 확정값처럼 출력되지 않게)
     // 원산지는 혜윰 제품이 모두 한국산이라 KOREA로 고정한다 (12/07 담당자 결정, 화면에서 고칠 수 없음)
-    origin: ORIGIN, manufacturer: "", marks: "FRONT AND BACK SIDES",
+    origin: ORIGIN, manufacturer: "", marks: "",
     addr_raw: "", addr_split_from: "",
     buyer: blank_buyer(), shipper: default_shipper(), bank: blank_bank(), bank_id: null, restore_missing: null,
     buyer_from: null,
     no_accessories_ok: false,
+    review_on: false,
     currency: "USD",
     items: {}, accessories: {},
   };

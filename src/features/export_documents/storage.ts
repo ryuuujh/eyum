@@ -17,7 +17,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
   // 12/05: CI·PL Tel을 하나로 합침. 예전 저장값의 PL Tel은 버리고 Tel 하나를 CI·PL 모두에 쓴다
   delete (doc.shipper as Partial<Record<string, string>>).pl_tel;
-  // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
+  // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (12/01)
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
@@ -36,6 +36,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
+  doc.review_on = raw?.review_on === true;   // 예전 저장값은 표시 끔 (PI 반영·[누락 확인] 후 켜짐)
   doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;
   doc.currency = typeof raw?.currency === "string" && raw.currency ? raw.currency : base.currency;   // 예전 저장값은 USD
   doc.items = { ...(raw?.items ?? {}) };
@@ -91,7 +92,8 @@ export function load_store(): CiplStore {
     write_drafts(saved.drafts);
   }
   const store: CiplStore = {
-    doc: normalize_doc(saved.doc),
+    // 빨간 누락 표시는 화면을 열 때마다 끈다. 이번에 PI를 반영하거나 [누락 확인]을 누르면 켜진다 (12/07 요청: PI 올리기 전에는 빨간 표시 없음)
+    doc: { ...normalize_doc(saved.doc), review_on: false },
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],

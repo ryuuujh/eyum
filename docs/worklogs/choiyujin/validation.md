@@ -803,3 +803,184 @@
 - 관찰한 결과: 16입 168개(16×10 + 8×1), 16입 32개(16×2), 보냉백 250개(100×2 + 50×1). 미리보기 1·3번 No.·Description·HS가 두 줄 높이 한 칸·가운데 정렬, 2번 한 줄 그대로, TOTAL 16박스·200·0.462·48.50·60.86. 엑셀 병합 A23:A24·B23:D24·E23:E24, B25:D25, A26:A27·B26:D27·E26:E27, 품목 칸 테두리 네 변 유지, 세로 가운데. 타입 검사·린트 오류 0
 - 참고: 확인 뒤 브라우저 저장값을 시험 전으로 되돌리고 가로채기 해제
 - 미검증: PDF 저장(화면 미리보기와 같은 표를 인쇄)
+
+## 2026-12-07 / 입력 칸 회색 예시 삭제, 처음 열면 빨간 표시 없이 → PI 반영 뒤 누락 표시
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`, 기존 Node 시험 다시 실행. 개발 서버 + Playwright로 프랑스 CI/PL 새 송장(제품 응답만 브라우저에서 목업) → CSV PI(바이어·주소·결제·FOB Busan) 반영
+- 관찰한 결과
+  - 처음 화면: 보이는 입력 칸 회색 예시 0개, 빨간 칸 0개, 맨 아래 "PI를 불러오면 채워지지 않은 칸을 빨간색으로 표시하고 … [누락 확인]" + "지금은 엑셀·PDF 저장이 막혀 있습니다." Tel 칸 "+33"은 국가번호 고정 표시라 그대로
+  - PI 확인 창 "3개 항목 반영" 후: 저장값 review_on true, 남은 빈 칸(Tax Code·Attn·E-mail·Tel·주소 1·2·도시·우편번호·PL No.·PL Date·Vessel·Sailing·Manufacturer·수출자·은행·단가)만 빨간 표시, 맨 아래 "누락·불일치 12건 · 저장 막힘 4건" 목록
+  - Node 시험 152개 그대로 통과, 타입 검사·린트 오류 0
+- 참고: 시험 중 파일 선택 창이 여러 개 걸려 시험용 브라우저 탭이 다시 열리면서, 시험 전 백업(sessionStorage)이 사라져 그 브라우저의 CI/PL 작업값(앞선 시험에서 넣은 가짜 값)은 되돌리지 못하고 지움. 초안 목록·다른 저장값은 그대로
+- 미검증: [누락 확인] 버튼으로 켜기(화면에서 누르지 않음), 예전 초안을 불러왔을 때 표시가 꺼진 채로 열리는지(코드상 예전 저장값은 꺼짐)
+
+## 2026-12-07 / PI 단가 머리글을 가능한 이름으로 넓히기
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. Node 시험(작업 폴더 밖 임시 스크립트, CSV로 머리글별 PI 생성), 다운로드 폴더의 더미 PI 3개 다시 읽기. 개발 서버 + Playwright로 프랑스 CI/PL에 CSV PI 반영(제품 응답만 목업)
+- 관찰한 결과
+  - 바꾸기 전: "Rate (USD)"·"Unit Cost (USD)" → 단가 칸을 못 찾아 "PI 단가 칸 비어 있음"
+  - 바꾼 뒤 Node 76개 통과: 단가 머리글 30가지(Unit Price·Unit Cost·Rate·U/P·U.P.·Price/EA·FOB Price·단가·개당 가격·가격·판매가·공급가·Prix unitaire·P.U.·PU HT·Prix 등) → 단가 2.5·USD·금액 400. 금액 머리글 16가지는 단가 칸 앞·뒤 어디에 있어도 금액 400·단가 2.5. Total Price·Extended Price·Line Price·공급가액·Discount·Exchange Rate·VAT Rate·할인만 있으면 단가로 안 읽음. Price/CTN → 박스당, per pc → 개당. 프랑스어 표(Réf.·Désignation·Qté·Unité·Prix unitaire·Montant, "2,50") → 2.5 EUR. Article No.·Product No.·품목번호는 품명으로 안 읽음
+  - 더미 PI 3개: 바꾸기 전과 같음(개당 USD 2.35 ×2, CTN 줄은 입수에 따라 금액 대조, F.O.C 0)
+  - 화면: "Description, Quantity, Unit Cost (USD), Extended Price (USD)" PI → 확인 창 "테스트떡 160개 (10박스) · $ 2.50 · 개당 USD 2.5 (PI 금액으로 확인)", 반영 후 단가 2.5·수량 160. 시험 뒤 저장값 원래대로(비어 있던 값 삭제), 가로채기 해제
+  - 이전 Node 시험 152개 그대로 통과, 타입 검사·린트 오류 0
+- 미검증: 실제 바이어 PI(.xlsx) 중 위 목록에 없는 머리글, 두 줄로 나뉜 머리글(병합 셀 "Unit" / "Price")
+
+## 2026-12-07 / PI 통화와 CI 통화가 다를 때 PI 단가가 안 들어가던 문제
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`, 기존 Node 시험 다시 실행. 개발 서버 + Playwright로 프랑스 CI/PL(제품 3개 응답만 목업): CI 통화 KRW로 바꾸고 둘째떡 3,000원·샘플떡 0 입력 → USD PI CSV(2,400 EA × 2.35 = 5,640) 반영
+- 관찰한 결과
+  - 확인 창: "CI 통화를 KRW → USD로 바꿔 PI 단가 반영 · … 지금 KRW로 넣은 단가 1개는 비워집니다(무상 0은 유지)" 켜짐, CI 반영 값 "2,400개 (100박스) · $ 2.35 · 개당 USD 2.35 (PI 금액으로 확인)", "CI 반영 합계 USD 5,640.00 = PI 선택 품목 금액"
+  - 체크를 끄면: "미반영", "PI 통화 USD ≠ CI 통화 KRW: 단가를 반영하지 않습니다. 위의 … 켜거나 …"
+  - 켜고 반영: CI 통화 USD(표 머리글도 USD), 단가 칸 2.35, 둘째떡 3,000 → 비움, 샘플떡 0 유지, 로그 "PI 불러오기: usd_pi.csv · 2개 항목 · CI 통화 KRW → USD"
+  - Node 시험 228개 그대로 통과, 타입 검사·린트 오류 0
+- 참고: 시험 뒤 시험용 CI/PL 저장값 삭제(시험 전에도 비어 있음), 가로채기 해제
+- 미검증: 사용자의 실제 PI 파일("시연용 토마토 떡볶이")로 확인, 부속물품 단가가 있는 상태에서 통화 변경
+
+## 2026-12-07 / PI Remark의 Manufacturer 읽기
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. Node 시험(작업 폴더 밖 임시 스크립트), 다운로드 폴더 더미 PI 3개. 개발 서버 + Playwright로 프랑스 CI/PL(제품 응답만 목업), Manufacturer에 "ㅇㄴㄹ"을 넣은 뒤 사용자 화면과 같은 모양의 CSV PI 반영
+- 관찰한 결과
+  - Node 13개 통과: Remark 아래 "* MANUFACTURER:" / "1. HYEYUM" → HYEYUM, 두 곳 → 두 줄, "Manufacturer: HYEYUM", 오른쪽 칸, Manufactured by·제조사·Fabricant, 한 칸 여러 줄, "Manufacturer: 1. HYEYUM 2. ABC" → 두 줄, "* PACKING"·"Tel:"·Description 표에서 멈춤, 라벨만 있으면 없음, 결제조건 오른쪽이 Manufacturer 라벨이면 결제조건으로 안 읽음
+  - 더미 PI: "PI 더미 FR.xlsx"·"PI_더미_FR.xlsx" → HYEYUM, "dummy_PI_france.xlsx"는 제조사 칸이 없어(Remarks: 1 CTN = 20 EA만) 비움. 결제조건 읽기 결과 이전과 같음
+  - 화면: 확인 창 "Manufacturer · ㅇㄴㄹ · HYEYUM" 체크됨 → 반영 후 Manufacturer 칸 HYEYUM, CI 미리보기 "* COUNTRY OF ORIGIN: KOREA / * MANUFACTURER: / 1. HYEYUM"
+  - 이전 Node 시험 228개 그대로 통과, 타입 검사·린트 오류 0
+- 참고: 시험 뒤 시험용 CI/PL 저장값 삭제(시험 전에도 비어 있음), 가로채기 해제
+- 미검증: 사용자의 실제 PI 파일을 화면에서 올려 보기(같은 파일은 Node에서 HYEYUM 확인)
+
+## 2026-12-07 / 주소 분리를 필수에서 뺌
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. Node 시험(작업 폴더 밖 임시 스크립트) 주소 시험을 새 규칙으로 고침. 개발 서버 + Playwright로 프랑스 CI/PL(제품·부속물품 응답 목업)
+- 관찰한 결과
+  - Node 주소 9개 통과
+    - 분리 전: 막지 않음, 서류 주소 "12 Rue X, 75011 Paris, FRANCE", 누락에 Address 1·도시·우편번호 없음
+    - 국가명이 이미 있으면 다시 붙이지 않음(끝 쉼표 정리)
+    - 분리 후: 나눈 칸으로 표기, Address 2 추가 반영
+    - 나눈 뒤 한 줄만 고침: 고친 한 줄을 씀(예전 주소 안 나감)
+    - 주소가 전혀 없으면 "Address 1: 미입력"
+    - SG 한 줄 그대로, 예전 저장값(나눈 기록 없음)은 나눈 칸 사용
+  - 화면
+    - Address 한 줄만 입력하고 [누락 확인] → CONSIGNEE "Address: 12 Rue Test, 75011 Paris, FRANCE", "주소 분리 필요" 없음, 누락에 Address 1·도시·우편번호 없음, 네 칸 빨간 표시 없음(Company·Tax Code 등 다른 빈 칸은 빨강)
+    - [주소 분리] → Address 1 "12 Rue Test", 표기 같음
+    - 한 줄을 "8 Avenue Y, 69007 Lyon"으로 고침 → 표기 "8 Avenue Y, 69007 Lyon, FRANCE", 막힘 없음
+  - 전체 Node 시험 247개 통과, 타입 검사·린트 오류 0
+- 참고: 시험 뒤 CI/PL 저장값 삭제(시험 전에도 없음), 가로채기 해제, 화면 캡처 삭제
+- 미검증: 엑셀·PDF 파일에 한 줄 주소가 찍힌 모양(같은 `form_data` 값을 쓰므로 미리보기와 같을 것으로 봄), 싱가포르 화면
+
+## 2026-12-07 / 다른 나라 주소를 나눌 때 우편번호를 못 읽던 문제
+
+- 수행 방법: `npx tsc --noEmit`, eslint. Node 시험 10개(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright(싱가포르 CI/PL)
+- 관찰한 결과
+  - Node 10개 통과
+    - 국가명 판별: France·République française → 프랑스, Singapore → 싱가포르, 없음·둘 다 → 판별 안 함
+    - 사용자 주소를 프랑스 규칙으로 나누면 우편번호 75011·도시 Paris
+    - 싱가포르 수출 + 프랑스 주소 → 저장 막힘, 서류 주소에 SINGAPORE를 붙이지 않음. 프랑스 수출이거나 국가명이 없으면 막힘 없음
+  - 화면: 수출국 싱가포르에서 "7 bis Rue de la Roquette, 75011 Paris, France" 입력
+    - 안내 "프랑스 주소입니다. 지금 수출국은 싱가포르라 주소를 나누지 않고, 확인 전 엑셀·PDF 저장 불가 …"
+    - [주소 분리]를 눌러도 도시 빈 칸 그대로, CONSIGNEE "Address: 7 bis Rue de la Roquette, 75011 Paris, France"
+- 미검증: AI 주소 분리(`ENABLE_ADDRESS_AI=true`) 경로. 나누기 전에 막으므로 같은 결과일 것으로 봄
+
+## 2026-12-07 / 새 송장은 수출자·은행 정보 말고 모두 빈 칸
+
+- 수행 방법: `npx tsc --noEmit`, eslint(export_documents·export_declaration). 전체 Node 시험 재실행: 예전 기본값(FOB·부산)에 기대던 시험 2개는 값을 직접 넣도록 고침. Playwright로 저장값 없이 프랑스 CI/PL 열기
+- 관찰한 결과
+  - 화면
+    - 빈 칸: Invoice No.·Date, Packing List No., Notify Party, Method and term of payment, Manufacturer, Marks & Numbers, Vessel / Flight
+    - "- 선택 -": Terms of delivery, Port of Loading, Final Destination, Port of Discharge
+    - 처음 화면 빨간 칸 0개. 수출자 Company HYEYUM 유지, Country of Origin KOREA(고정)
+  - Node 시험 257개 통과, 타입 검사·린트 오류 0
+- 참고: 시험 뒤 시험 브라우저의 CI/PL 저장값을 원래대로(없음) 되돌림, 화면 캡처 삭제
+- 미검증: 빈 적재항·도착지로 엑셀·PDF를 받았을 때 칸 모양(누락에 "미입력"이 보이지만 저장을 막지는 않음), 수출신고서 탭에서 빈 적재항 표시("적재항 코드 확인 필요"로 나올 것으로 봄)
+
+## 2026-12-07 / PI 올리기 전 빨간 표시 없음 · 수출자 정보 PI에서 채움
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 저장값 없이 프랑스 CI/PL 열고 다운로드 폴더의 "PI 더미 FR.xlsx"를 파일 선택으로 올림
+- 관찰한 결과
+  - Node 수출자 시험 13개 통과
+    - 더미 PI 2개: 수출자 6칸 채워짐, 주소에 라벨·전화 없음, 바이어에 수출자 값 안 섞임
+    - dummy_PI_france: Seller 회사명만, 국가뿐인 주소는 비움, 바이어 그대로
+    - CSV: Exporter 묶음(사업자번호·주소+국가·전화), "Seller | 값", Beneficiary 안 읽음, 한글 "수출자"·"사업자등록번호"
+  - 화면
+    - 처음 열기: 빨간 표시는 부속물품 조회 실패 안내뿐(이 컴퓨터에 부속물품 DB가 없음)
+    - 확인 창: "수출자 Company HYEYUM 동일", Registration No·Attn·Tel·E-mail·Address 줄 → "17개 항목 반영"
+    - 반영 후 수출자 6칸 모두 채워짐, 빈 칸 빨간 표시 켜짐. 새로고침 뒤 빨간 칸 0개
+  - 전체 Node 시험 270개 통과, 타입 검사·린트 오류 0
+- 참고: 더미 PI의 수출자 값(등록번호·전화·이메일·주소)은 기록하지 않음. 시험 뒤 시험 브라우저 CI/PL 저장값 삭제(시험 전에도 없음), 복사한 PI·캡처 삭제
+- 미검증: 수출자가 바이어 오른쪽이 아니라 아래에 있는 PI, 사용자의 실제 PI 파일
+
+## 2026-12-07 / 수출자 정보 SHIPPER 표기 미리보기
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Playwright로 수출자 정보 펼치기
+- 관찰한 결과: Address 아래 "SHIPPER 표기 (CI/PL)"에 SHIPPER·Registration No·Address·Attn·Tel·E-mail 여섯 줄, CONSIGNEE 표기와 같은 점선 칸 모양
+- 참고: 시험 브라우저에 남아 있던 시험용 CI/PL 저장값(더미 PI 반영분)을 지움. 캡처 삭제
+
+## 2026-12-07 / 은행 정보 빈 칸도 누락 목록에
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험 4개(작업 폴더 밖 임시 스크립트)
+- 관찰한 결과
+  - 은행 칸 모두 빔 → "은행 정보 미입력: Bank, Branch, Bank Address, Account Name, Account No, SWIFT CODE"
+  - Branch만 빔 → "은행 정보 미입력: Branch", 모두 채움 → 없음, 저장 막힘 목록에는 없음
+  - 전체 Node 시험 274개 통과, 타입 검사·린트 오류 0
+- 미검증: 화면의 누락·불일치 목록 표시 (같은 `cipl_issues` 결과를 그대로 보여 줌)
+
+## 2026-12-07 / 바이어 빈 칸을 누락 목록에서 한 줄로
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험(작업 폴더 밖 임시 스크립트)
+- 관찰한 결과: 바이어 칸 모두 빔 → "바이어 정보 미입력: Company, Address 1, 도시, 우편번호, Tel" 한 줄. Tel만 빔 + 우편번호 "7501" → "바이어 정보 미입력: Tel"과 "바이어 우편번호: 형식 오류 (예: 33380)" 두 줄. 전체 Node 시험 275개 통과, 타입 검사·린트 오류 0
+- 미검증: 화면의 누락·불일치 목록 표시
+
+## 2026-12-07 / 필수는 Address(한 줄), 주소 분리 칸은 선택
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험, Playwright(프랑스 빈 송장)
+- 관찰한 결과
+  - 화면: 처음엔 빨간 칸 없음 → [누락 확인] 뒤 Address 칸만 빨강(Address 1·도시는 아님), 목록 "바이어 정보 미입력: Company, Address, Tel" → Address 입력 후 "바이어 정보 미입력: Company, Tel", Address 칸 빨강 해제
+  - Node: 한 줄만 있음 / 나눴는데 도시·우편번호 빔 / 예전 송장(Address 1만) → 바이어 주소 누락 없음, 형식 틀린 우편번호는 따로 표시. 전체 278개 통과, 타입 검사·린트 오류 0
+- 참고: 시험 브라우저 CI/PL 저장값 삭제
+
+## 2026-12-07 / 선적 정보 빈 칸을 누락 목록에서 한 줄로
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험(작업 폴더 밖 임시 스크립트)
+- 관찰한 결과: 새 송장 → "선적 정보 미입력: Invoice No., …, Marks & Numbers" 한 줄(원산지는 KOREA 고정이라 없음), Port of Discharge만 빔 → "선적 정보 미입력: Port of Discharge", 모두 채움 → 없음. 칸마다 따로 쓰던 줄 없음. 전체 Node 시험 282개 통과, 타입 검사·린트 오류 0
+- 미검증: 화면의 누락·불일치 목록 표시
+
+## 2026-12-07 / [이전 작업] 버튼을 맨 위로
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Playwright 화면 캡처
+- 관찰한 결과: PI 불러오기 카드 위 오른쪽에 "이전 작업 (1)", 저장 줄에는 없음. 타입 검사·린트 오류 0
+- 미검증: 버튼을 눌러 목록 창 열기(눌러 보는 중 파일 선택 창이 떠서 중단)
+- 참고: 시험에 쓰던 Playwright 브라우저가 담당자가 쓰는 창과 저장값을 같이 쓰는 것으로 보임(담당자 화면의 바이어 값이 그대로 보임). 앞선 시험들의 "시험 뒤 CI/PL 저장값 삭제"가 담당자의 작성 중 값을 지웠을 수 있음. 초안(이전 작업) 저장소는 건드리지 않음. 이후 이 브라우저에서는 저장값을 지우는 시험을 하지 않음
+
+## 2026-12-07 / PI 불러오기 폭 줄이고 [이전 작업]과 한 줄로
+
+- 수행 방법: `npx tsc --noEmit`, eslint, 화면 캡처만(담당자와 같은 브라우저라 클릭·저장값 변경 없이)
+- 관찰한 결과: 폭 약 1300px에서 맨 위 한 줄에 왼쪽 PI 불러오기 카드(설명 한 줄, [파일 선택]), 오른쪽 "이전 작업 (1)". 타입 검사·린트 오류 0
+- 미검증: 좁은 화면 줄바꿈, 끌어다 놓기 영역 동작(카드 크기만 바뀜)
+
+## 2026-12-07 / Address 칸 안내 문구
+
+- 수행 방법: `npx tsc --noEmit`, eslint
+- 관찰한 결과: 타입 검사·린트 오류 0
+- 미검증: 화면에서 문구 확인
+
+## 2026-12-07 / 칸 이름 정리 (Address 안내 삭제, Address 2 "선택" 삭제, City·Postal Code)
+
+- 수행 방법: `npx tsc --noEmit`, eslint, Node 시험(형식 오류 문구를 "바이어 Postal Code: …"로 고침)
+- 관찰한 결과: 전체 Node 시험 282개 통과, 타입 검사·린트 오류 0
+- 미검증: 화면에서 칸 이름 확인
+
+## 2026-12-07 / PI 불러오기 카드를 [이전 작업] 버튼 바로 옆까지
+
+- 수행 방법: `npx tsc --noEmit`, eslint, 화면 캡처만(담당자와 같은 브라우저)
+- 관찰한 결과: PI 카드 오른쪽 끝이 [이전 작업] 버튼 바로 왼쪽까지 옴(아래 카드들과 오른쪽 끝 정렬 유지). 타입 검사·린트 오류 0
+- 미검증: 좁은 화면 줄바꿈
+
+## 2026-12-07 / [이전 작업] 버튼 높이를 PI 카드와 맞춤, 건수는 아랫줄
+
+- 수행 방법: `npx tsc --noEmit`, eslint, 화면 요소 크기 읽기(담당자와 같은 브라우저라 클릭·스크롤 없이)
+- 관찰한 결과: PI 카드·버튼 높이 모두 72px, 위아래 끝 같음, 둥근 모서리 16px 같음. 버튼 글 "이전 작업" / "(1)" 두 줄. 타입 검사·린트 오류 0. 브라우저 콘솔 오류 12건은 모두 부속물품 목록 503(이 컴퓨터에 부속물품 DB 없음)
+
+## 2026-12-07 / [이전 작업] 버튼 원래 자리로
+
+- 수행 방법: `npx tsc --noEmit`, eslint
+- 관찰한 결과: 타입 검사·린트 오류 0. 위 맨 위 버튼 관련 기록 세 건(맨 위로·한 줄·높이)은 되돌림
+- 미검증: 화면에서 자리 확인
+

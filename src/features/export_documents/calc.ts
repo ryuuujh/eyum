@@ -1,6 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
+import { addr_country } from "./address";
 import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
@@ -162,16 +163,30 @@ export function phone_info(raw: string, country: CountryCode): { ok: boolean; in
     : { ok: false, intl: v };
 }
 
-export type BuyerKey = "company" | "line1" | "city" | "postal" | "phone" | "email";
-export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "Company", line1: "Address 1", city: "도시", postal: "우편번호", phone: "Tel", email: "E-mail" };
+// 12/07 요청: 필수는 Address(한 줄)이고 주소 분리(Address 1·2·도시·우편번호)는 선택 → 나눈 칸은 "미입력"으로 보지 않는다
+export type BuyerKey = "company" | "address" | "postal" | "phone" | "email";
+export const BUYER_KEY_LABEL: Record<BuyerKey, string> = { company: "Company", address: "Address", postal: "Postal Code", phone: "Tel", email: "E-mail" };
 
-export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, string> {
-  const f = ADDRESS_FORMATS[country];
+/**
+ * Address 한 줄을 서류에 그대로 쓰는지 (12/07: 주소 분리는 필수가 아님).
+ * 한 줄이 있고, 그 한 줄을 [주소 분리]로 나눈 결과(Address 1)가 없거나 나눈 뒤 한 줄을 고쳤으면 한 줄을 쓴다
+ */
+export const addr_one_line = (doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | "buyer">) => {
+  const raw = doc.addr_raw.trim();
+  return !!raw && (!doc.buyer.line1.trim() || doc.addr_split_from !== raw);
+};
+
+/**
+ * 바이어 칸 검사. Address는 한 줄(addr_raw)이 필수이고, 예전처럼 Address 1만 넣은 송장도 주소가 있는 것으로 본다.
+ * 우편번호는 나눈 칸을 서류에 쓸 때만, 값이 있을 때 형식만 본다 (분리는 선택, 12/07)
+ */
+export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | "buyer">, country: CountryCode): Record<BuyerKey, string> {
+  const f = ADDRESS_FORMATS[country], b = doc.buyer;
+  const postal = b.postal.trim();
   return {
     company: b.company.trim() ? "" : "미입력",
-    line1: b.line1.trim() ? "" : "미입력",
-    city: b.city.trim() ? "" : "미입력",
-    postal: !b.postal.trim() ? "미입력" : f.postal.test(b.postal.trim()) ? "" : `형식 오류 (예: ${f.postal_example})`,
+    address: doc.addr_raw.trim() || b.line1.trim() ? "" : "미입력",
+    postal: addr_one_line(doc) || !postal || f.postal.test(postal) ? "" : `형식 오류 (예: ${f.postal_example})`,
     phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
     email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "형식 오류 (예: name@company.com)",
   };
@@ -181,17 +196,24 @@ export function buyer_check(b: Buyer, country: CountryCode): Record<BuyerKey, st
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const cur = doc_currency(doc);
-  const bc = buyer_check(doc.buyer, country);
-  (Object.keys(bc) as BuyerKey[]).forEach((k) => { if (bc[k]) out.push(`바이어 ${BUYER_KEY_LABEL[k]}: ${bc[k]}`); });
-  if (!doc.inv_no.trim()) out.push("Invoice No. 미입력");
-  if (!doc.inv_date) out.push("Invoice Date 미입력");
-  if (!doc.pl_no.trim()) out.push("Packing List No. 미입력");
-  if (!doc.pl_date) out.push("Packing List Date 미입력");
-  if (!doc.incoterms.trim()) out.push("Terms of delivery 미입력");
-  if (!doc.payment.trim()) out.push("결제조건 (Method and term of payment) 미입력");
-  if (!doc.vessel.trim()) out.push("Vessel / Flight 미입력");
-  if (!doc.origin.trim()) out.push("Country of Origin 미입력");
-  if (!doc.manufacturer.trim()) out.push("Manufacturer 미입력");
+  const bc = buyer_check(doc, country);
+  // 빈 칸은 한 줄로 모으고 ("바이어 정보 미입력: Company, Tel", 12/07 요청), 형식 오류는 칸마다 따로
+  const keys = Object.keys(bc) as BuyerKey[];
+  const buyer_empty = keys.filter((k) => bc[k] === "미입력").map((k) => BUYER_KEY_LABEL[k]);
+  if (buyer_empty.length) out.push(`바이어 정보 미입력: ${buyer_empty.join(", ")}`);
+  keys.forEach((k) => { if (bc[k] && bc[k] !== "미입력") out.push(`바이어 ${BUYER_KEY_LABEL[k]}: ${bc[k]}`); });
+  // 은행 정보 빈 칸 (12/07 요청: 누락 목록에 안 나오던 문제). 수출자 정보와 달리 저장은 막지 않는다 (무상 샘플 등 계좌가 필요 없는 송장)
+  const bank_empty = (Object.keys(BANK_LABEL) as (keyof CiplDoc["bank"])[]).filter((k) => !String(doc.bank[k] ?? "").trim()).map((k) => BANK_LABEL[k]);
+  if (bank_empty.length) out.push(`은행 정보 미입력: ${bank_empty.join(", ")}`);
+  // 선적 정보 빈 칸도 한 줄로 모은다 (12/07 요청: "선적 정보 미입력: Invoice No., Vessel / Flight"). 칸 이름은 화면 표기와 같음
+  const ship_empty = ([
+    ["Invoice No.", doc.inv_no.trim()], ["Invoice Date", doc.inv_date], ["Packing List No.", doc.pl_no.trim()], ["Packing List Date", doc.pl_date],
+    ["Terms of delivery", doc.incoterms.trim()], ["Notify Party", doc.notify.trim()],
+    ["Port of Loading", doc.pol.trim()], ["Final Destination", dest_default_or_chosen(doc, country, "dest")], ["Port of Discharge", dest_default_or_chosen(doc, country, "pod")],
+    ["Vessel / Flight", doc.vessel.trim()], ["Country of Origin", doc.origin.trim()],
+    ["Method and term of payment", doc.payment.trim()], ["Manufacturer", doc.manufacturer.trim()], ["Marks & Numbers", doc.marks.trim()],
+  ] as [string, string][]).filter(([, v]) => !v).map(([label]) => label);
+  if (ship_empty.length) out.push(`선적 정보 미입력: ${ship_empty.join(", ")}`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
@@ -223,6 +245,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
  * 서류(엑셀·PDF)에 틀린 숫자가 나가는 경우. 하나라도 있으면 저장을 막는다 (PR #11 리뷰 원칙: 확정된 값만 서류에).
  * 그 밖의 누락(바이어 정보, PL 번호 등)은 cipl_issues로 안내만 하고 막지 않는다 (명세 6장)
  */
+/** 은행 정보 칸 이름 (bank_section.tsx 화면 표기와 같음) */
+export const BANK_LABEL: Record<keyof CiplDoc["bank"], string> = { bank: "Bank", branch: "Branch", addr: "Bank Address", name: "Account Name", no: "Account No", swift: "SWIFT CODE" };
 export const SHIPPER_LABEL: Record<string, string> = { name: "Company", reg: "Registration No", addr: "Address", attn: "Attn", tel: "Tel", email: "E-mail" };
 /** 수출자 정보에서 비어 있거나 예전 자리표시([등록번호] 등)가 남은 칸 */
 export const shipper_placeholders = (doc: CiplDoc) =>
@@ -235,9 +259,9 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
   if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
-  // Address 한 줄을 아직 나누지 않았으면 CONSIGNEE 주소가 비거나(PI 반영 직후) 예전 주소로 나간다(한 줄만 고친 뒤) (#36 리뷰)
-  const raw_addr = doc.addr_raw.trim();
-  if (raw_addr && (!doc.buyer.line1.trim() || doc.addr_split_from !== raw_addr)) out.push("바이어 주소 분리 필요 (Address 한 줄을 [주소 분리]로 나누기)");
+  // 주소에 적힌 국가가 수출국과 다르면 다른 나라 주소가 CONSIGNEE로 나간다 (12/07)
+  const ac = addr_country(doc.addr_raw);
+  if (country && ac && ac !== country) out.push(`바이어 주소가 ${COUNTRY_KO[ac]} 주소 (수출국 ${COUNTRY_KO[country]}와 다름: 상단 수출국이나 Address 확인)`);
   const tp = terms_place_check(doc, country);
   if (tp) out.push(`인도조건 장소 확인: 예전 값 "${tp.old}" ↔ 지금 "${tp.now}" (${tp.field} 칸에서 고르거나 [예전 장소 무시])`);
   const ph = shipper_placeholders(doc);
@@ -304,9 +328,15 @@ export function dest_default(doc: CiplDoc, country: CountryCode) {
   const opts = DEST_OPTIONS[country].dest;
   const city = doc.buyer.city.trim().toUpperCase();
   if (opts.length === 1) return opts[0];
-  return opts.includes(city) ? city : city && city !== "SINGAPORE" ? city : opts[0];
+  // 고를 곳이 여럿이면 바이어 도시만 따르고, 없으면 비워 둔다 (12/07: 예전에는 PARIS·LE HAVRE를 기본으로 채움)
+  return city && city !== "SINGAPORE" ? city : "";
 }
-export const pod_default = (country: CountryCode) => DEST_OPTIONS[country].pod[0];
+/** 양하항: 하나뿐이면(싱가포르) 그 값, 여럿이면 비워 둔다 (12/07) */
+export const pod_default = (country: CountryCode) => (DEST_OPTIONS[country].pod.length === 1 ? DEST_OPTIONS[country].pod[0] : "");
+
+/** 서류에 찍힐 도착지·양하항 (고른 값, 없으면 바이어 도시·하나뿐인 값). 없으면 "" */
+const dest_default_or_chosen = (doc: CiplDoc, country: CountryCode, f: "dest" | "pod") =>
+  chosen_dest(doc, country)[f] || (f === "dest" ? dest_default(doc, country) : pod_default(country));
 
 /** 저장된 도착지·양하항은 지금 국가에서 고른 값일 때만 쓴다 (다른 국가 값이 서류에 찍히지 않게, PR #11 리뷰) */
 export function chosen_dest(doc: CiplDoc, country: CountryCode) {
@@ -361,6 +391,17 @@ export function consignee_address(b: Buyer, country: CountryCode) {
   return parts.filter(Boolean).join(", ");
 }
 
+/**
+ * 서류 CONSIGNEE 주소. [주소 분리]한 결과가 지금 한 줄과 맞으면 나눈 칸으로 만들고,
+ * 나누지 않았으면 Address 한 줄을 그대로 쓴다 (12/07: 분리는 필수가 아님). 한 줄에 국가명이 없으면 끝에 붙인다
+ */
+export function consignee_addr(doc: CiplDoc, country: CountryCode) {
+  if (!addr_one_line(doc)) return consignee_address(doc.buyer, country);
+  const raw = doc.addr_raw.trim().replace(/[\s,]+$/, "");
+  // 국가명이 이미 있으면(다른 나라여도) 그대로 둔다. 다른 나라면 저장 막힘으로 알린다 (output_blockers)
+  return addr_country(raw) ? raw : `${raw}, ${ADDRESS_FORMATS[country].country}`;
+}
+
 type Pair = [string, string];
 // dim: 박스 크기 "L×W×H"(cm, 모르면 "") · cbm: 이 줄 박스들의 부피 합 (소수 셋째 자리)
 export type PlPart = { pks: number; box: number; pack: number; nw: number; gw: number; dim: string; cbm: number };
@@ -405,7 +446,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
   return {
     shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
     pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
-    consignee: [["CONSIGNEE: ", b.company], ["Tax code: ", b.tax_code], ["Address: ", consignee_address(b, country)], ["Attn: ", b.contact], ["Tel: ", tel], ["E-mail: ", b.email]],
+    consignee: [["CONSIGNEE: ", b.company], ["Tax code: ", b.tax_code], ["Address: ", consignee_addr(doc, country)], ["Attn: ", b.contact], ["Tel: ", tel], ["E-mail: ", b.email]],
     bank: [["Bank Account Info:", ""], ["Bank: ", bk.bank], ["Branch: ", bk.branch], ["Bank Address: ", bk.addr], ["Account Name: ", bk.name], ["Account No: ", bk.no], ["SWIFT CODE: ", bk.swift]],
     currency: doc_currency(doc),
     inv_no: doc.inv_no, inv_date: format_date(doc.inv_date, "/"), pl_no: doc.pl_no, pl_date: format_date(doc.pl_date, "-"),

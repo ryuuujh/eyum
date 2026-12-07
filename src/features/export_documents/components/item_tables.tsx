@@ -1,9 +1,9 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 부속물품도 제품처럼 CTN 단위로 계산, 박스(Case) 표는 없앰)
-import { Fragment, useState } from "react";
+import { Fragment, useContext, useState } from "react";
 import { accessory_label, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, round_to, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccessoryEntry, CiplDoc, SourceAccessory } from "../types";
-import { NumField } from "./fields";
+import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
 
 type Update = (fn: (d: CiplDoc) => void, msg?: string) => void;
@@ -17,6 +17,15 @@ function CurrencySelect({ value, onChange }: { value: string; onChange: (c: stri
   );
 }
 
+/**
+ * 미등록·미입력 글씨: PI 반영이나 [누락 확인] 전에는 회색, 그 뒤에는 빨강 (12/07 요청: PI 올리기 전에는 빨간 표시 없음).
+ * 입력 형식 오류(qty_err)는 담당자가 넣은 값에 대한 것이라 언제나 빨강
+ */
+function useMissClass() {
+  const mark = useContext(MarkMissing);
+  return { miss: mark ? s.sub_name_fail : s.sub_name, miss_badge: mark ? s.badge_fail : s.badge_muted };
+}
+
 type BoxSource = Pick<SourceAccessory, "units_per_ctn" | "ctn_net_kg" | "ctn_gross_kg">;
 /** 박스 종류별 줄: 입수만큼 든 박스 N개 + 남은 개 수가 든 박스 1개 (PL 두 줄과 같은 값, 제품·부속물품 공통) */
 function box_rows(x: BoxSource, l: BoxSplit) {
@@ -28,6 +37,7 @@ function box_rows(x: BoxSource, l: BoxSplit) {
 }
 
 export function ProductTable({ lines, update, currency, onCurrency }: { lines: ProductLine[]; update: Update; currency: string; onCurrency: (c: string) => void }) {
+  const { miss, miss_badge } = useMissClass();
   const c = currency_info(currency);
   const sum = (k: "ctn" | "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
   const set_price = (code: string, v: number | null, name: string) => update((d) => {
@@ -60,8 +70,8 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
           <tbody>
             {lines.map((l) => (<Fragment key={l.p.code}>
               <tr>
-                <td>{l.p.name_ko}<div className={l.p.name_en ? s.sub_name : s.sub_name_fail}>{l.p.name_en || "영문 품명 미등록 (제품 관리)"}</div></td>
-                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 미등록"}</span>}</td>
+                <td>{l.p.name_ko}<div className={l.p.name_en ? s.sub_name : miss}>{l.p.name_en || "영문 품명 미등록 (제품 관리)"}</div></td>
+                <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${miss_badge}`}>{l.p.hs_pending ? `HS ${l.p.hs_pending}` : "HS Code 미등록"}</span>}</td>
                 {/* Box는 개 수 ÷ 입수로 계산해 보여 주기만 한다 (입수가 없으면 계산 불가) */}
                 <td className={s.num}>
                   {Number(l.p.units_per_ctn) > 0 ? <b>{l.ctn.toLocaleString("en-US")}</b> : <span className={s.muted} title="박스당 입수가 없어 박스 수를 계산할 수 없음 (제품 관리)">—</span>}
@@ -74,7 +84,7 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
                 <td className={`${s.num} ${s.num_wide}`}>
                   <NumField label={`${l.p.name_ko} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set_price(l.p.code, v, l.p.name_ko)} />
                 </td>
-                <td className={`${s.num} ${s.num_wide}`}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={s.sub_name_fail}>{l.p.unit_price != null && l.p.currency !== c.code ? `${c.code} 단가 입력 필요` : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
+                <td className={`${s.num} ${s.num_wide}`}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={miss}>{l.p.unit_price != null && l.p.currency !== c.code ? `${c.code} 단가 입력 필요` : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
                 <td className={`${s.num} ${s.num_wide}`}>{n2(l.nw)} kg</td>
                 <td className={`${s.num} ${s.num_wide}`}>{n2(l.gw)} kg</td>
               </tr>
@@ -106,6 +116,7 @@ type AccProps = {
 };
 
 export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRetry, saved_count }: AccProps) {
+  const { miss, miss_badge } = useMissClass();
   const set = (l: AccessoryLine, patch: Partial<AccessoryEntry>, what: string) => update((d) => {
     d.accessories[l.a.option_id] = { qty: l.entry.qty, price: l.entry.price, ...patch };
   }, `부속물품 수정: ${accessory_label(l.a)} ${what}`);
@@ -153,8 +164,8 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
             <tbody>
               {lines.map((l) => (<Fragment key={l.a.option_id}>
                 <tr>
-                  <td><b>{accessory_label(l.a)}</b><div className={l.en ? s.sub_name : s.sub_name_fail}>{l.en || "영문 품명 미등록 (제품 관리)"}</div></td>
-                  <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${s.badge_fail}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS Code 미등록"}</span>}</td>
+                  <td><b>{accessory_label(l.a)}</b><div className={l.en ? s.sub_name : miss}>{l.en || "영문 품명 미등록 (제품 관리)"}</div></td>
+                  <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${miss_badge}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS Code 미등록"}</span>}</td>
                   <td className={s.num}>
                     {Number(l.a.units_per_ctn) > 0 ? <b>{l.ctn.toLocaleString("en-US")}</b> : <span className={s.muted} title="CTN 입수가 없어 박스 수를 계산할 수 없음 (제품 관리)">—</span>}
                   </td>
@@ -167,7 +178,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                     {/* 제품 관리 단가는 쓰지 않는다 (12/07 제품 관리 담당 합의). 비어 있으면 저장 막힘 */}
                     <NumField label={`${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.entry.price} onCommit={(v) => set(l, { price: v }, `단가 → ${v ?? "미입력"}`)} />
                   </td>
-                  <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={s.sub_name_fail}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
+                  <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
                   <td className={`${s.num} ${s.num_wide}`}>{l.a.ctn_net_kg == null ? <span className={`${s.badge} ${s.badge_warn}`}>CTN 중량 미등록</span> : `${n2(l.nw)} kg`}</td>
                   <td className={`${s.num} ${s.num_wide}`}>{l.a.ctn_gross_kg == null ? <span className={`${s.badge} ${s.badge_warn}`}>CTN 중량 미등록</span> : `${n2(l.gw)} kg`}</td>
                 </tr>

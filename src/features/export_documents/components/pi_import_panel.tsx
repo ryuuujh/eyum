@@ -14,6 +14,10 @@ const PI_FIELDS: [string, string][] = [
   ["buyer.company", "Company"], ["buyer.tax_code", "Tax Code"], ["buyer.contact", "Attn"], ["buyer.email", "E-mail"], ["buyer.phone", "Tel"],
   ["addr_raw", "Address"],
   ["incoterms", "Terms of delivery"], ["payment", "결제조건"], ["pol", "Port of Loading"], ["dest", "Final Destination"], ["pod", "Port of Discharge"],
+  ["manufacturer", "Manufacturer"],   // 12/07: PI Remark의 제조사 (한 줄에 하나)
+  // 12/07 요청: 수출자 정보도 PI의 Seller·Shipper·Exporter 묶음에서 채운다. 지금 값과 같으면 체크하지 않는다
+  ["shipper.name", "수출자 Company"], ["shipper.reg", "수출자 Registration No"], ["shipper.attn", "수출자 Attn"], ["shipper.tel", "수출자 Tel"], ["shipper.email", "수출자 E-mail"],
+  ["shipper.addr", "수출자 Address"],
 ];
 
 export const get_path = (o: unknown, path: string) => String(path.split(".").reduce<unknown>((x, k) => (x as Record<string, unknown> | undefined)?.[k], o) ?? "");
@@ -26,9 +30,11 @@ type Row = { path: string; label: string; old_value: string; new_value: string; 
 type ProdRow = PiItem & { code: string; on: boolean };
 // currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
 // currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; total: PiResult["total"] };
+// cur_switch: PI 통화가 CI 통화와 다를 때 CI 통화를 PI 통화로 바꿔 단가를 반영할지 (12/07 요청, 기본 켬)
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; total: PiResult["total"]; cur_switch: boolean };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
-export type PiApply = { file: string; fields: [string, string][]; items: { code: string; ctn: number | null; pack: number | null; price: number | null; price_unresolved: boolean }[] };
+// currency: CI 통화를 이 통화로 바꾼 뒤 반영 (PI 통화 ≠ CI 통화일 때. null이면 그대로)
+export type PiApply = { file: string; currency: string | null; fields: [string, string][]; items: { code: string; ctn: number | null; pack: number | null; price: number | null; price_unresolved: boolean }[] };
 const CURRENCIES = ["USD", "KRW", "EUR", "SGD", "JPY", "CNY"];
 
 type Props = {
@@ -69,7 +75,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       onMessage("PI 내용을 인식하지 못했습니다.", "Buyer, Payment, Description 등 항목명이 포함된 PI 양식인지 확인하세요.");
       return;
     }
-    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, total: x.total });
+    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, total: x.total, cur_switch: true });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -77,8 +83,16 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     onMessage("파일을 읽지 못했습니다.", e instanceof Error ? e.message : String(e));
   });
 
+  // PI 단가 통화: 단가가 적힌 줄의 통화가 하나로 정해지면 그 통화 (줄에 없으면 문서·담당자가 고른 통화)
+  const now_cur = doc_currency(doc);
+  const priced_cur = review ? [...new Set(review.prods.filter((r) => r.price_text.trim()).map((r) => r.currency ?? review.currency))] : [];
+  const pi_price_cur = priced_cur.length === 1 && priced_cur[0] && !review?.prods.some((r) => r.currency_conflict) ? priced_cur[0] : null;
+  // PI 통화 ≠ CI 통화면 CI 통화를 PI 통화로 바꿔 반영 (환율 환산은 하지 않음. 끄면 단가 미반영, 12/07 요청)
+  const switch_to = review?.cur_switch && pi_price_cur && pi_price_cur !== now_cur ? pi_price_cur : null;
+  const ci_cur = switch_to ?? now_cur;
+  // 통화를 바꾸면 지금 통화로 직접 넣은 단가(무상 0 제외)는 비운다 (수출 제품 표에서 통화를 바꿀 때와 같음)
+  const cleared = switch_to ? [...Object.values(doc.items), ...Object.values(doc.accessories)].filter((e) => e.price != null && e.price !== 0).length : 0;
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
-  const ci_cur = doc_currency(doc);
   const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis, ci_cur) : [];
   // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
   const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null, ci_cur) : [];
@@ -99,7 +113,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const conflicts = review.prods.filter((r) => r.currency_conflict);
     if (conflicts.length) checks.push({ ok: false, text: `통화 표시가 서로 다른 품목 ${conflicts.length}개 (${conflicts.map((r) => r.name).join(", ")}): 단가를 넣지 않습니다. PI 원본에서 통화를 확인한 뒤 단가를 직접 입력하세요.` });
     if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
-    else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 수출 제품 표에서 통화를 ${pi_cur}로 바꾼 뒤 PI를 다시 불러오거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
+    else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 위의 "CI 통화를 ${pi_cur}로 바꿔 반영"을 켜거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
     const applied = totals.length > 0 && totals.every((x) => x.pack != null && x.price != null);
@@ -114,7 +128,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   function apply() {
     if (!review) return;
     onApply({
-      file: review.file,
+      file: review.file, currency: switch_to,
       fields: review.rows.filter((r) => r.on).map((r) => [r.path, r.new_value]),
       // 개 수를 정할 수 있는 제품만 반영 (입수가 없어도 개 수는 반영, 박스 수는 계산 불가로 남음)
       items: totals.filter((x) => x.pack != null).map((x) => ({ code: x.code, ctn: x.ctn, pack: x.pack, price: x.price, price_unresolved: x.price_unresolved })),
@@ -220,6 +234,15 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                   </select>
                 </div>
               )}
+              {pi_price_cur && pi_price_cur !== now_cur && (
+                <label className={s.row} style={{ gap: 8, marginTop: 12, alignItems: "flex-start" }}>
+                  <input type="checkbox" checked={review.cur_switch} onChange={(e) => set_review((rv) => rv && { ...rv, cur_switch: e.target.checked })} />
+                  <span>
+                    <b>CI 통화를 {now_cur} → {pi_price_cur}로 바꿔 PI 단가 반영</b>
+                    <span className={s.muted}> · PI 단가 통화가 {pi_price_cur}입니다. 환율로 바꾸지 않습니다.{cleared > 0 && ` 지금 ${now_cur}로 넣은 단가 ${cleared}개는 비워집니다(무상 0은 유지).`} 끄면 단가는 반영하지 않습니다.</span>
+                  </span>
+                </label>
+              )}
               <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>CI 반영 값 <span className={s.muted}>· 선택한 행을 제품별로 합산</span></h3>
               {totals.length ? (
                 <table className={s.dialog_table}>
@@ -247,7 +270,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
           <p className={s.muted} style={{ marginTop: 10 }}>수량은 PI 개 수 그대로, 박스 수 = 개 수 ÷ 박스당 입수(제품 관리). 나누어떨어지지 않으면 남은 개 수를 담은 박스 1개를 따로 적습니다. &quot;미반영&quot; 항목은 현재 값을 유지합니다. Vessel / Flight, 출항일, Packing List No.는 직접 입력하세요.</p>
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>
-              주소는 한 줄 그대로 가져옵니다 · 반영 후 바이어 정보의 [주소 분리]로 Address 1·2·도시·우편번호를 나누세요
+              주소는 한 줄 그대로 가져와 서류에도 그대로 씁니다 · 나눠 적고 싶으면 반영 후 바이어 정보의 [주소 분리] (선택)
             </span>
             <button type="button" className={s.btn} onClick={() => set_review(null)}>취소</button>
             <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!count} onClick={apply}>{count}개 항목 반영</button>

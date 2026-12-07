@@ -5,6 +5,17 @@ import type { CountryCode } from "./types";
 
 export type SplitAddress = { line1: string; line2: string; city: string; state: string; postal: string };
 
+/**
+ * 주소 한 줄에 적힌 국가 (France·République française → fr, Singapore → sg). 국가명이 없거나 둘 다 있으면 null.
+ * 수출국과 다르면 그 나라 규칙으로 나누거나 서류에 다른 나라를 붙이지 않도록 막는다 (12/07: 싱가포르 수출에서 프랑스 주소를 나눠 우편번호를 못 읽은 문제)
+ */
+export function addr_country(raw: string): CountryCode | null {
+  const s = String(raw || "");
+  const fr = /\b(france|french republic)\b|r[ée]publique fran[çc]aise/i.test(s);
+  const sg = /\bsingapore\b/i.test(s);
+  return fr === sg ? null : fr ? "fr" : "sg";
+}
+
 const ROAD_WORD = /(-ro|-gil|-daero|\broad|\brd\.?|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace|\bjalan|\bquai|\bchemin|\ball[ée]e|\bimpasse|\broute|\bcours|\bblk\b|\bblock\b)/i;
 
 export function rule_split_address(raw: string, country: CountryCode): SplitAddress {

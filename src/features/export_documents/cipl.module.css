@@ -83,6 +83,7 @@
 .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
 .badge_fail { background: #fdeaea; color: #c62f2f; }
 .badge_warn { background: #fff4dc; color: #b26a00; }
+.badge_muted { background: var(--color_surface_muted, #f1f3f6); color: var(--color_muted); }
 .badge_good { background: var(--color_primary_tint); color: var(--color_primary); }
 
 .table_wrap { width: 100%; overflow-x: auto; }

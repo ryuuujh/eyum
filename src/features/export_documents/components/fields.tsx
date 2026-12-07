@@ -2,8 +2,13 @@
 // CI/PL 입력 칸 (Claude, 11/30). 입력 중에는 칸 안에만 두고, 칸을 벗어나거나 Enter를 누르면 반영한다 (데모의 onchange와 같음).
 // 바깥 값이 바뀌면(PI 채우기·초안 불러오기) 칸도 새 값을 따른다.
 // 비어 있는 칸은 필수·선택 구분 없이 모두 빨간 테두리로 보인다 (12/07 요청). 표시만 하고 저장·내보내기를 막지는 않는다.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+// 단, 처음 열었을 때는 빨간 표시를 하지 않는다: PI를 반영하거나 [누락 확인]을 누른 뒤부터 (MarkMissing, 12/07 요청).
+// 값이 있는데 형식이 틀린 칸(전화·우편번호 등)과 숫자 입력 오류는 그 전에도 보인다.
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import s from "../cipl.module.css";
+
+/** 빈 칸을 빨갛게 표시할지 (CI/PL 화면이 송장의 review_on으로 정한다) */
+export const MarkMissing = createContext(true);
 
 function useDraft<T>(value: T) {
   const [draft, set_draft] = useState(value);
@@ -23,17 +28,19 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
   const id = useId();
   const commit = () => { if (draft !== value) onCommit(draft); };
   const empty = !disabled && !draft.trim();
+  const mark = useContext(MarkMissing);
+  const bad = mark ? !!error || empty : !!error && !empty;   // 표시 전에는 빈 칸의 "미입력"은 숨기고 값의 형식 오류만
   return (
     <div className={s.field}>
       <label htmlFor={id}>
         {label}
-        {error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
+        {bad && error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
       </label>
       {(() => {
         const input = (
           <input
-            id={id} className={`${s.input} ${error || empty ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
-            title={error || undefined} aria-invalid={error ? true : undefined}
+            id={id} className={`${s.input} ${bad ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
+            title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
             onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
           />
         );
@@ -46,10 +53,11 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
 export function TextArea({ label, value, onCommit, placeholder }: { label: ReactNode; value: string; onCommit: (v: string) => void; placeholder?: string }) {
   const [draft, set_draft] = useDraft(value);
   const id = useId();
+  const mark = useContext(MarkMissing);
   return (
     <div className={s.field}>
       <label htmlFor={id}>{label}</label>
-      <textarea id={id} className={`${s.textarea} ${!draft.trim() ? s.missing : ""}`} rows={2} value={draft} placeholder={placeholder}
+      <textarea id={id} className={`${s.textarea} ${mark && !draft.trim() ? s.missing : ""}`} rows={2} value={draft} placeholder={placeholder}
         onChange={(e) => set_draft(e.target.value)} onBlur={() => { if (draft !== value) onCommit(draft); }} />
     </div>
   );
@@ -65,6 +73,7 @@ export function NumField({ value, onCommit, step = "1", width = 84, label, prefi
   const shown = num_text(value);
   const [draft, set_draft] = useDraft(shown);
   const [err, set_err] = useState("");
+  const mark = useContext(MarkMissing);
   const reject = (msg: string) => { set_err(`${msg} (${draft} 미반영)`); set_draft(shown); };
   const commit = () => {
     if (draft === shown) { set_err(""); return; }   // 보이는 값 그대로면 원값(반올림 전)을 유지
@@ -80,7 +89,7 @@ export function NumField({ value, onCommit, step = "1", width = 84, label, prefi
     <>
       <span className={s.row} style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 4 }}>
         {prefix && <span className={s.muted}>{prefix}</span>}
-        <input className={`${s.input} ${s.num_input} ${err || !draft.trim() ? s.missing : ""}`} style={{ width }} type="number" min="0" step={step} inputMode="decimal"
+        <input className={`${s.input} ${s.num_input} ${err || (mark && !draft.trim()) ? s.missing : ""}`} style={{ width }} type="number" min="0" step={step} inputMode="decimal"
           aria-label={label} aria-invalid={err ? true : undefined} value={draft} onChange={(e) => set_draft(e.target.value)} onBlur={commit}
           onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
         {suffix && <span className={s.muted}>{suffix}</span>}
@@ -121,6 +130,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
   const shown = show_date(picked);
   const [draft, set_draft] = useDraft(shown);
   const [err, set_err] = useState("");
+  const mark = useContext(MarkMissing);
   const [open, set_open] = useState(false);
   const [right, set_right] = useState(false);   // 화면 오른쪽 끝 칸이면 달력을 오른쪽에 맞춰 연다
   const [month, set_month] = useState(() => { const d = picked ?? new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -167,7 +177,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
     <div className={s.field}>
       <label htmlFor={id}>{label}{err && <span className={`${s.badge} ${s.badge_fail}`}>형식 확인</span>}</label>
       <div className={s.date_wrap} ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); set_open(false); input.current?.focus(); } }}>
-        <input id={id} ref={input} className={`${s.input} ${s.date_input} ${err || !draft.trim() ? s.missing : ""}`} value={draft} placeholder="YYYY-MM-DD" autoComplete="off"
+        <input id={id} ref={input} className={`${s.input} ${s.date_input} ${err || (mark && !draft.trim()) ? s.missing : ""}`} value={draft} autoComplete="off"
           title={err || undefined} aria-invalid={err ? true : undefined} role="combobox" aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}_cal`}
           onChange={(e) => set_draft(e.target.value)} onClick={open_cal} onBlur={commit_typed}
           onKeyDown={(e) => { if (e.key === "Enter") { commit_typed(); set_open(false); } if (e.key === "ArrowDown" && !open) { e.preventDefault(); open_cal(); } }} />

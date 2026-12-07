@@ -959,3 +959,179 @@
 - 요청: PL에서 같은 품목이 가득 찬 박스 줄·덜 찬 박스 줄로 나뉘면 No.·Description of Goods·HS Code 셀을 병합
 - 바뀐 점: `doc_preview.tsx` PL 품목 줄 첫 줄에 세 칸을 rowSpan(가운데 세로 정렬), 다음 줄은 그 칸 없음. `excel_export.ts` PL 시트도 같은 품목 줄 범위로 A·B:D·E 세로 병합(한 줄짜리 품목은 예전과 같음). 명세 3·4장 PL 설명과 6장 검증 줄
 - 남은 점: 외부 양식 채우기는 품목당 한 줄이라 해당 없음
+
+## 2026-12-07 / 입력 칸 회색 예시 삭제, 처음 열면 빨간 표시 없이 → PI 반영 뒤 누락 표시
+
+- 요청: 바이어 칸 등 회색 예시 글씨는 넣지 말고 비워 두기. 처음 열었을 때는 빈 칸 빨간 표시를 하지 말고, PI로 한 번 채운 뒤에도 비어 있는 내용을 맨 아래 누락·불일치에 보여 주기. 누락·불일치에 실제 불일치 확인이 있는지 질문
+- 바뀐 점
+  - `cipl_screen.tsx`: 바이어·주소 한 줄·선적·수출자 칸의 placeholder 삭제. `fields.tsx`: 날짜 칸 "YYYY-MM-DD" 예시 삭제
+  - `types.ts`·`defaults.ts`·`storage.ts`: 송장마다 `review_on`(빈 칸 표시·누락 목록 보이기) 추가, 새 송장·예전 저장값은 꺼짐
+  - `fields.tsx`: `MarkMissing` 컨텍스트로 꺼져 있을 때 빈 칸 빨간 표시를 숨김(값이 있는데 형식이 틀린 칸·숫자 입력 오류는 그대로 보임). `cipl_screen.tsx`: PI 반영 시 켜고, 꺼져 있을 때 맨 아래에 안내와 [누락 확인] 버튼
+  - 명세 3장 빈 칸 표시 설명, 수출자 정보·저장 막힘 줄, 6장 검증 줄
+- 답변(불일치): 실제 불일치 확인은 몇 가지 있음 — 총중량 < 순중량, 바이어 전화·우편번호·이메일 형식 오류, 예전 인도조건 장소 ≠ 지금 장소, Address 한 줄 ≠ 나눈 주소(주소 분리 필요), 다른 국가 기준 바이어, PI 단가 미반영. 대부분은 누락 항목
+- 남은 점: 목록 이름("누락·불일치")을 바꿀지는 담당자 결정. 제품·부속물품 표의 "단가 입력 필요"·"HS 미등록" 같은 빨간 글자는 칸 표시가 아니라 그대로 둠
+
+## 2026-12-07 / PI 단가 머리글을 가능한 이름으로 넓히기
+
+- 요청: AI를 안 쓰니 "Unit Price (USD)" 같은 단가도 코드로 읽어 넣기 → 이미 읽고 있음을 확인(더미 PI 3개 중 2개 개당 USD 2.35 반영, 1개는 CTN·개당 단가로 입수에 따라 금액 대조). "Rate (USD)"·"Unit Cost (USD)"는 못 읽던 것 → 가능한 머리글 모두 읽기
+- 바뀐 점: `pi_import.ts`
+  - 단가 칸: `UNIT_PRICE_HEAD` 두 묶음(Unit Price·Unit Cost·Unit Rate·Unit Value·U/P·Price per·단가·개당 가격·Prix unitaire·P.U. 먼저, 없으면 Price·Rate·Cost·가격·판매가·공급가·Prix·PU)
+  - 단가로 읽지 않는 머리글 `NOT_UNIT_PRICE`(Total Price·Extended Price·Line Value·공급가액·Montant·할인·환율·세율)
+  - 금액 칸 `AMOUNT_HEAD`에 Extended·Line Value·Sum·합계·공급가액·Montant·Valeur 추가
+  - 품명(품목명·상품명·제품명·Désignation·Libellé·Article, 번호·코드 칸 제외)·수량(Quantité·Qté)·단위(Units·Unité) 머리글 추가 — 프랑스어 표의 단가 칸까지 읽으려면 필요
+  - 명세 3장 PI 머리글 목록, 6장 검증 줄
+- 남은 점: 통화 표시가 없거나 "$"만 있으면 확인 창에서 통화를 고르는 규칙(PR #11 리뷰)은 그대로
+
+## 2026-12-07 / PI 통화와 CI 통화가 다를 때 PI 단가가 안 들어가던 문제
+
+- 요청: PI에 있는 단가가 수출 제품 단가에 자동 입력되지 않음 (화면: CI 통화 KRW, PI USD → "PI 단가 통화 USD ≠ CI 통화 KRW, 미반영", 단가 칸 "PI 단가 확인 필요")
+- 원인: 환율로 바꾸지 않는 규칙이라 PI 통화와 CI 통화가 다르면 단가를 넣지 않았음. CI 통화를 직접 바꾼 뒤 PI를 다시 불러와야 했음
+- 바뀐 점
+  - `pi_import_panel.tsx`: PI 단가 통화가 하나로 확실하고 CI 통화와 다르면 "CI 통화를 KRW → USD로 바꿔 PI 단가 반영" 체크(기본 켬). 켜면 CI 반영 값·합계 확인을 PI 통화 기준으로 계산하고 반영할 때 통화도 넘김. 이전 통화로 넣은 단가 몇 개가 비워지는지 표시
+  - `cipl_screen.tsx`: PI 반영 시 통화를 바꾸고 이전 통화 단가(무상 0 제외)는 비움(통화 선택을 바꿀 때와 같음), 로그에 "CI 통화 KRW → USD"
+  - `pi_import.ts`: 통화가 달라 미반영일 때 비고 문구를 체크 칸 안내로
+  - 명세 4장 PI 확인 창 설명, 6장 검증 줄
+
+## 2026-12-07 / PI Remark의 Manufacturer 읽기
+
+- 요청: PI Remark에 "* MANUFACTURER: / 1. HYEYUM"이 있는데 CI/PL Manufacturer가 자동 입력되지 않음
+- 원인: PI 읽기 항목에 Manufacturer가 없었음
+- 바뀐 점
+  - `pi_import.ts`: `maker_of`로 제조사 라벨 줄을 찾음. 같은 줄 값 → 같은 칸의 다음 줄 → 오른쪽 칸 → 아래 칸 순서로 읽고, 번호 "1. "는 뗌. 한 줄에 하나씩 둠
+    - 라벨: Manufacturer(s)·Manufactured by·Maker·Producer·제조사·제조원·제조업체·Fabricant
+    - 멈춤: 빈 칸, "*" 안내, 다른 항목 라벨, "Tel: …" 같은 줄
+  - 라벨 목록에 제조사 라벨을 넣어 다른 항목 값으로 읽히지 않게 함
+  - `pi_import_panel.tsx`: 확인 창 항목에 Manufacturer 추가(다른 항목처럼 체크한 경우만 채움)
+  - 명세 3장 Manufacturer 행, 6장 검증 줄
+
+## 2026-12-07 / 주소 분리를 필수에서 뺌
+
+- 요청: "주소 분리는 필수사항이 아니긴해"
+- 이전: Address 한 줄이 있는데 [주소 분리]를 안 했거나 나눈 뒤 한 줄을 고치면 저장을 막음(나누기 전 CONSIGNEE 주소가 비거나 예전 주소가 나가던 #36 리뷰 문제 때문)
+- 바뀐 점
+  - `calc.ts`
+    - `addr_one_line(doc)`: 나누지 않았는지 판단(한 줄 있음 + Address 1 없음 또는 나눈 한 줄과 다름)
+    - `consignee_addr(doc, country)`: 나누지 않았으면 한 줄을 그대로 CONSIGNEE 주소로(국가명 없으면 ", FRANCE"·", SINGAPORE" 붙임, 끝 쉼표 정리), 나눴으면 예전처럼 나눈 칸으로
+    - "바이어 주소 분리 필요" 저장 막힘 삭제
+    - `buyer_check`에 `one_line`: 한 줄을 쓰는 동안 Address 1·도시·우편번호 "미입력"·형식 검사 안 함
+  - `cipl_screen.tsx`: 한 줄을 쓰는 동안 네 칸은 비어 있어도 빨갛게 표시 안 함, Address 칸 안내 "나누지 않으면 이 한 줄이 그대로 서류에 들어갑니다 ([주소 분리]는 선택)", 한 줄만 있어도 CONSIGNEE 미리보기 표시
+  - `pi_import_panel.tsx`·`pi_import.ts`: 안내·주석 문구
+  - 명세 3장 주소 행, 4장 PI 설명, 6장 검증 줄
+
+## 2026-12-07 / 다른 나라 주소를 나눌 때 우편번호를 못 읽던 문제
+
+- 요청: 프랑스 주소 "…, 75011 Paris, France"를 [주소 분리]했는데 우편번호가 비고 도시가 Singapore로 들어감
+- 원인: 수출국이 싱가포르인 상태라 싱가포르 규칙(우편번호 6자리, 도시 Singapore 고정)으로 나눔
+- 바뀐 점
+  - `address.ts`: `addr_country`가 주소 안 국가명(France·République française / Singapore)을 찾음
+  - `cipl_screen.tsx`: 수출국과 다르면 Address 칸 아래 빨간 안내, [주소 분리]는 나누지 않고 수출국 확인 안내
+  - `calc.ts`: 저장 막힘 "바이어 주소가 프랑스 주소 (수출국 싱가포르와 다름…)"을 추가함. 한 줄을 서류에 쓸 때 국가명이 이미 있으면 다른 국가명을 붙이지 않음
+  - 명세 3장 주소 행, 6장 검증 줄
+
+## 2026-12-07 / 새 송장은 수출자·은행 정보 말고 모두 빈 칸
+
+- 요청: 결제조건·Manufacturer·Marks가 처음부터 채워져 있으면 안 됨. 은행 정보와 수출자 정보 말고는 모두 비워 둘 것
+- 바뀐 점
+  - `defaults.ts` `fresh_doc`에서 기본값을 지움(새 탭에서 열 때·새 송장도 같은 함수를 씀): Invoice No. "2026-Dec-001"·Invoice Date 오늘·Terms of delivery FOB·결제조건 T/T 30일·Notify "same as consignee"·Port of Loading 부산·Marks "FRONT AND BACK SIDES"
+  - `calc.ts`
+    - Final Destination은 바이어 도시가 없으면 빈 칸(예전 PARIS), Port of Discharge 빈 칸(예전 LE HAVRE). 싱가포르는 하나뿐이라 SINGAPORE 그대로
+    - 누락에 Notify Party·Port of Loading·Final Destination·Port of Discharge·Marks & Numbers "미입력" 추가
+  - `cipl_screen.tsx`: 적재항·도착지·양하항 선택 칸이 비면 "- 선택 -", [누락 확인] 뒤 빨간 테두리
+  - 그대로 둔 것: 원산지 KOREA(고정, 입력 칸 아님), CI 통화 USD(표의 통화 선택), 수출자 Company HYEYUM, 1순위 등록 계좌
+  - 이미 저장된 송장·초안은 담긴 값을 그대로 씀(PI로 채운 Manufacturer HYEYUM 등)
+  - 명세 3장 각 항목 기본값, 6장 검증 줄
+
+## 2026-12-07 / PI 올리기 전 빨간 표시 없음 (다시)
+
+- 요청: PI 올리기 전부터 빨간색으로 두지 말 것
+- 원인: 한 번 PI를 반영하거나 [누락 확인]을 누르면 표시 켬(`review_on`)이 저장돼 새로고침·다시 열기 뒤에도 빨갛게 보임. 제품 표의 "영문 품명 미등록"·"HS Code 미등록"·"단가 입력 필요"는 처음부터 빨강
+- 바뀐 점
+  - `storage.ts` `load_store`: 화면을 열 때마다 표시 끔
+  - `item_tables.tsx`: 위 글씨를 표시 전에는 회색(`badge_muted` 추가), 표시 뒤 빨강. 입력 형식 오류는 그대로 빨강
+  - 명세 3장 빈 칸 표시 설명
+
+## 2026-12-07 / 수출자 정보도 PI에서 채움
+
+- 요청: 수출자 정보(Registration No·Attn·Tel·E-mail·Address)도 PI에서 채울 것
+- 바뀐 점
+  - `pi_import.ts`
+    - 바이어 묶음 읽기를 `read_party`로 빼서 수출자(Seller·Shipper·Exporter·수출자·판매자·공급자·매도인) 묶음도 같은 방식으로 읽음
+    - 결과 `shipper`: Company·Registration No·Address(한 줄 + 국가)·Attn·Tel(적힌 그대로)·E-mail
+    - 세금·등록번호 줄(`TAX_LINE`)에 Business Registration No·사업자등록번호 추가. Beneficiary는 은행 수취인이라 읽지 않음
+  - `pi_import_panel.tsx`: 확인 창에 "수출자 …" 6줄(지금 값과 같으면 체크 안 함)
+  - 명세 3장 수출자 행, 6장 검증 줄
+- 남은 점: 수출자 정보는 송장마다 이어 쓰는 값이라, PI로 바꾸면 다음 송장에도 그 값이 남음
+
+## 2026-12-07 / 수출자 정보 SHIPPER 표기 미리보기
+
+- 요청: 바이어의 CONSIGNEE 표기처럼 수출자 정보 토글을 열면 아래에 미리보기가 나오게
+- 바뀐 점: `cipl_screen.tsx` 수출자 정보 Address 아래 "SHIPPER 표기 (CI/PL)" 칸(서류와 같은 `form_data` 값), 명세 3장 수출자 행·6장 검증 줄
+
+## 2026-12-07 / 은행 정보 빈 칸도 누락 목록에
+
+- 요청: 은행 정보를 안 썼는데 누락·불일치 목록에 안 나옴
+- 원인: 누락 목록에 은행 정보 검사가 없었음 (필수 여부가 명세 미정 항목)
+- 바뀐 점: `calc.ts` `cipl_issues`에 "은행 정보 미입력: (빈 칸 이름)" 한 줄 추가, 칸 이름 `BANK_LABEL`. 저장은 막지 않음(수출자 정보는 막음). 명세 3장 은행 행·미정 항목·6장 검증 줄
+- 남은 점: 은행 정보가 비면 저장을 막을지 결정 필요
+
+## 2026-12-07 / 바이어 빈 칸을 누락 목록에서 한 줄로
+
+- 요청: "바이어 Company: 미입력", "바이어 Tel: 미입력"… 대신 "바이어 정보 미입력: ~~" 한 줄로
+- 바뀐 점: `calc.ts` `cipl_issues`에서 빈 칸 이름을 모아 "바이어 정보 미입력: Company, Address 1, 도시, 우편번호, Tel". 형식 오류("바이어 우편번호: 형식 오류 (예: …)")는 칸마다 따로 둠. 명세 3장 빈 칸 표시 설명·6장 검증 줄
+
+## 2026-12-07 / 필수는 Address(한 줄), 주소 분리 칸은 선택
+
+- 요청: Address 1은 필수가 아니고 Address(한 줄)가 필수. 주소 분리는 선택
+- 바뀐 점
+  - `calc.ts` `buyer_check(doc, country)`: Address 1·도시 검사를 빼고 "Address"를 둠(한 줄이나, 예전 송장처럼 Address 1이 있으면 통과). 우편번호는 나눈 칸을 쓸 때 값이 있으면 형식만 검사
+  - `cipl_screen.tsx`: [누락 확인] 뒤 Address 한 줄 칸이 비면 빨간 테두리. 나눈 네 칸은 비어도 빨갛게 표시하지 않음. 칸 안내 "필수. 나누지 않으면 …"
+  - 명세 3장 주소 두 행·6장 검증 줄
+
+## 2026-12-07 / 선적 정보 빈 칸을 누락 목록에서 한 줄로
+
+- 요청: 선적 정보도 한 줄로
+- 바뀐 점: `calc.ts` `cipl_issues`에서 Invoice No.·Date, Packing List No.·Date, Terms of delivery, Notify Party, Port of Loading, Final Destination, Port of Discharge, Vessel / Flight, Country of Origin, Method and term of payment, Manufacturer, Marks & Numbers 빈 칸을 "선적 정보 미입력: …" 한 줄로(화면 칸 순서, 칸 이름도 화면 표기로. 예전 "결제조건 (Method and term of payment)" → "Method and term of payment"). 명세 3장 빈 칸 표시 설명·6장 검증 줄
+
+## 2026-12-07 / [이전 작업] 버튼을 맨 위로
+
+- 요청: 맨 위에 이전 작업(작업 목록) 버튼
+- 바뀐 점: `cipl_screen.tsx` PI 불러오기 카드 위 오른쪽에 "이전 작업 (N)" 버튼, 맨 아래 저장 줄의 같은 버튼은 뺌. 이름은 라벨링 탭의 [이전 작업]과 같게 둠. 명세 6장 검증 줄
+
+## 2026-12-07 / PI 불러오기 폭 줄이고 [이전 작업]과 한 줄로
+
+- 요청: PI 불러오기 가로폭을 줄이고 오른쪽이나 왼쪽에 둘 것
+- 바뀐 점: `cipl_screen.tsx` 맨 위 한 줄(`top_bar`)에 왼쪽 PI 불러오기, 오른쪽 [이전 작업]. `cipl.module.css` PI 카드 최대 620px·안쪽 여백 조금 줄임, 좁은 화면에서는 줄바꿈. 명세 6장 검증 줄
+
+## 2026-12-07 / Address 칸 안내 문구
+
+- 요청: "· 필수. 나누지 않으면 이 한 줄이 그대로 서류에 들어갑니다 ([주소 분리]는 선택)"을 "[주소 분리]를 클릭하면 주소가 분리됩니다"처럼 깔끔하게
+- 바뀐 점: `cipl_screen.tsx` Address 칸 안내를 "· [주소 분리]를 클릭하면 주소가 분리됩니다"로, 명세 3장 주소 행
+- 추가 요청 "좀더 깔끔하게" → "· 한 줄로 입력, 필요하면 [주소 분리]"
+- 추가 요청 "그냥 저 글을 지워줘" → 안내 문구 없앰, 칸 이름 "Address"만
+
+## 2026-12-07 / Address 2 칸 이름에서 "선택" 지움
+
+- 요청: "(건물·층·호수, 선택)"에서 "선택" 지우기
+- 바뀐 점: `cipl_screen.tsx` 칸 이름 "Address 2 (건물·층·호수)". 작업 기록·로그 문구도 이 이름으로 남음
+
+## 2026-12-07 / 바이어 도시·우편번호 칸 이름 영어로
+
+- 요청: 도시, 우편번호도 영어로
+- 바뀐 점: `cipl_screen.tsx` 칸 이름 "City"·"Postal Code", `calc.ts` 누락 목록 이름도 "Postal Code"(예: "바이어 Postal Code: 형식 오류 (예: 33380)")
+
+## 2026-12-07 / PI 불러오기 카드를 [이전 작업] 버튼 바로 옆까지
+
+- 요청: PI 카드와 버튼 사이 공백이 보기 안 좋음, 카드가 버튼 바로 옆까지 가야 함
+- 바뀐 점: `cipl.module.css` 카드 폭 고정(최대 620px)을 없애고 남은 폭을 채우게(최소 420px, 좁으면 줄바꿈), 간격 12px. `cipl_screen.tsx` 사이 빈 칸(spacer) 삭제
+
+## 2026-12-07 / [이전 작업] 버튼 높이를 PI 카드와 맞춤, 건수는 아랫줄
+
+- 요청: 버튼 세로폭을 왼쪽 PI 카드와 맞추기, "(1)"을 줄바꿈해 아래로
+- 바뀐 점: `cipl.module.css` 맨 위 줄을 같은 높이로 늘림(`align-items: stretch`), 버튼(`top_btn`)은 카드와 같은 둥근 모서리·두 줄(이전 작업 / (N)). `cipl_screen.tsx` 버튼 글을 두 줄로, 읽기 프로그램용 이름 "이전 작업 N건"
+- 추가 요청 "이전 작업 버튼 그냥 전처럼" → 높이 맞춤·두 줄을 되돌림(보통 버튼 한 줄 "이전 작업 (N)", 세로 가운데). PI 카드가 버튼 바로 옆까지 채우는 것은 유지
+
+## 2026-12-07 / [이전 작업] 버튼 원래 자리로
+
+- 요청: 이전 작업 버튼을 전처럼 맨 아래 왼쪽으로
+- 바뀐 점: 오늘 옮긴 것을 모두 되돌림. `cipl_screen.tsx` [이전 작업]은 맨 아래 저장 줄 왼쪽, PI 불러오기 카드는 맨 위 전체 폭. `cipl.module.css` `top_bar` 삭제. 명세 6장의 맨 위 버튼 검증 줄 두 개 삭제
+

@@ -95,7 +95,9 @@ export type CiplDoc = {
   restore_missing: RestoreMissing[] | null;
   // 수출국을 바꿨는데 이전 국가 기준 바이어 정보가 남아 있음 → 담당자가 "이 바이어로 계속"·비우기를 고를 때까지 저장 막음
   buyer_from: CountryCode | null;
-  no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
+  no_accessories_ok: boolean;
+  // 빈 칸 빨간 표시·누락 목록을 보여 줄지 (12/07 요청: 처음 열면 표시 없이, PI를 반영하거나 [누락 확인]을 누른 뒤부터). 송장(초안)마다 따로
+  review_on: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량(PCS)·단가
