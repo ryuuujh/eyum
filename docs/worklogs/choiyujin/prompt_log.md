@@ -791,3 +791,59 @@
 - 그대로 둔 것: 안내 문구·버튼([주소 분리] 등)과 "CONSIGNEE 표기 (CI/PL)"는 한국어 유지. 서류 출력의 "Tax code:" 등 혜윰 양식 표기는 그대로. 수출신고서 탭의 "CI/PL 바이어 회사명" 안내 문구는 바꾸지 않음
 - 남은 점: 바이어 칸 순서(… E-mail · Tel)와 수출자 칸 순서(… Tel · E-mail)가 다름. 맞출지 확인 필요
 - 후속 지시: Address 1·2는 무엇을 넣는 칸인지 한국어로, City·Postal Code는 도시·우편번호로 → 바이어 칸 "Address 1 (도로명·번지)", "Address 2 (건물·층·호수, 선택)", "도시", "우편번호". 누락 안내(calc.ts)와 PI 확인 창(pi_import_panel.tsx)도 같은 이름, 명세 3장·6장 갱신
+
+## 2026-12-07 / PI 불러오기에서 AI 주소 분리 제거
+
+- 요청: PI는 AI 없이 코드 규칙으로만 읽고, 주소도 PI 읽을 때는 AI를 쓰지 않는다. "주소 일괄 입력"에 한 줄 주소를 넣고 [주소 분리]를 눌렀을 때만 AI가 작동하게
+- 바뀐 점
+  - `pi_import_panel.tsx`: PI 읽은 뒤 `split_address`(AI) 호출 삭제 → 주소 1·2·도시·우편번호는 `parse_pi` 규칙 결과만 쓴다. 확인 창에 "주소 일괄 입력" 줄 추가(PI 주소 한 줄을 채워 둠, 틀리면 [주소 분리]로 다시 나눌 수 있게). 확인 창 아래 문구 "주소 분리: 규칙 기반 (AI 미사용) · 결과가 틀리면 바이어 정보의 [주소 분리]로 다시 나누세요". `Review.ai` 삭제
+  - `pi_import.ts`·`address.ts`: 주석을 새 동작에 맞게 정리
+  - 명세: AI 호출 시점(버튼만), PI 불러오기 AI 미개입, 근거 표시 문구
+- 남은 점: [주소 분리]의 AI 전송 자체(탭별 DB 참고사항 "AI 전송 금지"와 충돌)는 여전히 팀 결정 필요
+
+## 2026-12-07 / 빈 칸 모두 빨간 테두리
+
+- 요청: 지금 안 채워진 칸은 모두 빨간색으로
+- 바뀐 점: `fields.tsx`의 `TextField`·`TextArea`·`NumField`·`DateField`가 칸이 비어 있으면(입력 중 글자 기준) 기존 오류 표시와 같은 `.missing`(빨간 테두리·연분홍 배경)을 붙인다. 필수·선택 구분 없이 CI/PL 화면과 은행 계좌 편집 창 칸 전부. 비활성 칸, "주소 일괄 입력"(분리용 보조 칸), 선택 목록은 제외. 표시만 하고 누락 목록·내보내기 차단 기준은 그대로. 명세에 빈 칸 표시 규칙 추가
+- 남은 점: 선택 칸(주소 2·Notify Party·Tel(PL) 등)까지 빨갛게 보여 필수 칸과 구분이 안 되므로, 필요하면 선택 칸은 다른 색(예: 주황)으로 나눌지 정하기
+
+## 2026-12-07 / Country of Origin KOREA 고정
+
+- 요청: Country of Origin은 당연히 KOREA로 고정
+- 바뀐 점: `defaults.ts`에 `ORIGIN = "KOREA"`, 새 문서 기본값을 KOREA로. `storage.ts` `normalize_doc`에서 항상 KOREA로 덮어써 예전 저장값·초안·수출신고서 탭(같은 `load_store`)도 KOREA. `cipl_screen.tsx` Country of Origin 칸은 KOREA 표시 + 비활성(고칠 수 없음). 명세 입력 표 수정
+- 참고: PR #11 리뷰("원산지는 확인 전까지 비워 둠")를 담당자 결정으로 바꾼 것. 제조사는 그대로 비워 둠
+- 남은 점: 한국산이 아닌 제품을 수출하게 되면 제품별 원산지로 바꿔야 함
+
+## 2026-12-07 / PI 주소는 한 줄 통째로만, 칸 이름 "주소"
+
+- 요청: "주소 일괄 입력"을 "주소"로 바꾸고, PI에서 주소 1·2·우편번호 등을 나누지 말고 주소 줄을 통으로만 가져오기. 이어서 "PI 더미 FR.xlsx"의 Tax code·담당자 등을 못 읽는 이유 확인
+- 바뀐 점
+  - `cipl_screen.tsx`: 칸 이름 "주소". PI 주소를 반영하면 예전 주소 1·2·도시·주·우편번호를 비움(옛 주소가 새 주소와 섞여 CONSIGNEE로 나가지 않게)
+  - `pi_import.ts`: PI 주소 나누기 코드(우편번호·도시·도로명 찾기)와 `ROAD` 삭제, `addr_raw` 한 줄만 만든다
+  - `pi_import_panel.tsx`: 확인 창에서 주소 1·2·도시·주·우편번호 줄 삭제, "주소" 한 줄만. 아래 문구 "주소는 한 줄 그대로 가져옵니다 · 반영 후 바이어 정보의 [주소 분리]로 …"
+  - 병합 칸 읽기: 바이어 주소가 C7~C10 병합이면 아래 줄이 빈 칸으로 읽혀 바이어 묶음이 거기서 끝나 Attn·Tel·Email·VAT를 못 읽었다. `grid_from_xlsx`가 병합 칸 위치(`merged`)를 함께 돌려주고(`PiGrid`), 바이어 묶음은 병합된 빈 칸을 건너뛴다
+  - 명세: 주소 입력 표, AI·근거 표시 줄
+- 남은 점: CSV에는 병합 정보가 없음(해당 없음). 바이어 묶음 외 칸(거래 조건 등)의 병합 칸은 기존대로
+
+## 2026-12-07 / Terms of delivery 코드만 저장, 서류에 장소 붙이기
+
+- 요청: PI 확인 창·입력칸에는 "FOB"만. Port of Loading이 부산이면 그때 CI/PL에 "FOB BUSAN"으로
+- 바뀐 점
+  - `defaults.ts`: `INCOTERM_CODES`(인코텀즈 2020 11개), `incoterm_code`("FOB Busan" → "FOB")
+  - `calc.ts` `terms_text`: 서류 표기 = 코드 + 장소. EXW·FCA·FAS·FOB → Port of Loading, CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination(도시만 대문자). `form_data`의 `terms`·PL 비고에 사용(엑셀·미리보기·다른 양식 채우기 모두 `terms` 사용)
+  - `cipl_screen.tsx`: Terms of delivery 칸을 코드 선택 목록으로, 칸 이름 옆에 "서류 FOB BUSAN" 표시
+  - `pi_import.ts`: 인도조건은 코드만(`incoterm_text` 삭제). `pi_import_panel.tsx`: "FOB ↔ FOB BUSAN" 덮어쓰기 예외 삭제
+  - `storage.ts` `normalize_doc`: 예전 저장값 "FOB BUSAN" → "FOB"(코드를 못 찾는 글은 빈 값 → 미입력 표시)
+  - 명세: Terms of delivery 입력 표, 검증 표
+- 참고: 담당자는 FOB만 말했고, 나머지 인코텀즈의 장소 규칙(CFR·CIF는 양하항, D조건·CPT·CIP는 도착지)은 인코텀즈 일반 규칙대로 넣음
+
+## 2026-12-07 / 브랜치 정리 (12/05 작업 위로 옮김)
+
+- 요청: CI·PL 수출자 Tel이 다를 수 있는지 질문 → 확인해 보니 작업 중 브랜치가 `feature/export_declaration`에서 `feature/export_documents`(12/05 Tel 통일·칸 영어 이름 커밋 `33ec815` 없음)로 바뀌어 있었음. 담당자 동의 후 오늘 변경을 stash로 옮겨 `feature/export_declaration`에 다시 적용
+- 충돌 정리
+  - 칸 이름은 12/05 영어 표기에 맞춤: 한 줄 주소 칸 "Address (one line)" → "Address"(오늘 요청한 "주소"의 영어 표기), PI 확인 창 Company · Tax Code · Attn · E-mail · Tel · Address
+  - PI 확인 창 아래 문구 "… [주소 분리]로 Address 1·2·도시·우편번호를 나누세요"
+  - 수출자 Tel은 12/05대로 하나(PL Tel 칸 없음) 유지
+  - 명세 입력 표 바이어 행, 작업 기록 두 파일은 양쪽 항목 모두 유지
+- 답변: CI·PL 수출자 전화번호를 다르게 쓸 규정·이유는 없음. 예전 두 칸은 혜윰 원래 양식(CI 휴대전화, PL 사무실 전화)을 옮긴 것이고 12/05에 하나로 합쳤음
+- 남은 점: 위 12/07 항목들의 "주소"·"주소 일괄 입력" 표기는 이 브랜치에서 "Address"로 읽으면 됨. stash(`12/07 CI/PL 변경 …`)는 확인 후 지워도 됨

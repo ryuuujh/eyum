@@ -652,3 +652,43 @@
 - 후속 (Address 1·2 한국어 설명, 도시·우편번호)
   - 수행 방법 / 결과: 타입 검사·린트 오류 0. Playwright(1440px)에서 바이어 칸 "Address 1 (도로명·번지)" · "Address 2 (건물·층·호수, 선택)" · "도시" · "우편번호", 네 칸 이름 모두 한 줄(높이 19px), 입력 칸 같은 줄(폭 299·456·157·126px). 누락 카드 "바이어 도시: 미입력" · "바이어 우편번호: 미입력"
   - 미검증: 좁은 화면에서 칸 이름 줄바꿈, PI 확인 창 칸 이름(코드만 확인)
+
+## 2026-12-07 / PI 불러오기에서 AI 주소 분리 제거
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI CSV(회사·주소 4줄·결제조건·인코텀즈) 업로드, 확인 창 표 읽기, 네트워크 요청 중 `address_split` 검색
+- 관찰한 결과: 타입 검사·린트 오류 0. 확인 창에 "주소 일괄 입력 = 12 Rue de la Paix, Batiment B, 75002 Paris", 주소 1 "12 Rue de la Paix", 주소 2 "Batiment B", 도시 "Paris", 우편번호 "75002", 아래 문구 "주소 분리: 규칙 기반 (AI 미사용) …". PI 읽는 동안 `/api/export_documents/address_split` 요청 0건. 확인 창은 반영하지 않고 닫음
+- 미검증: [반영] 후 "주소 일괄 입력" 칸에 값이 채워지는지 화면 확인, 그 상태에서 [주소 분리] 버튼(AI 켜짐) 동작
+
+## 2026-12-07 / 빈 칸 모두 빨간 테두리
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL 화면의 보이는 입력 칸 전부에 대해 값 유무와 테두리 색(computed style) 비교
+- 관찰한 결과: 타입 검사·린트 오류 0. 빈 칸 7개(Packing List Date, Sailing on or about, 결제조건 쪽 빈 칸, 수출자 쪽 빈 칸, 제품 단가 등) 모두 빨간 테두리(#c62f2f), 값이 있는 칸 30개는 모두 기본 테두리
+- 미검증: 바이어 선택 칸(Tax code·Attn·E-mail·주소 2)이 빈 상태의 화면(시험 화면에 기존 입력값이 있어 비우지 않음), 은행 계좌 편집 창
+
+## 2026-12-07 / Country of Origin KOREA 고정
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL 화면(기존 저장값 있음)에서 칸 값·비활성·미리보기 문구·누락 목록 확인
+- 관찰한 결과: 타입 검사·린트 오류 0. Country of Origin 칸 "KOREA", 비활성, 기본 테두리(빨강 아님). 미리보기 "COUNTRY OF ORIGIN: KOREA". "Country of Origin 미입력" 안내 없음
+- 미검증: 엑셀 내보내기·수출신고서 탭의 원산지 칸 화면, 다른 양식 채우기
+
+## 2026-12-07 / PI 주소는 한 줄 통째로만, 칸 이름 "주소"
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL에서 담당자 더미 PI 3개(dummy_PI_france, PI_더미_FR, PI 더미 FR — 모두 가짜 데이터)와 시험용 CSV 업로드, 확인 창 표 읽기
+- 관찰한 결과: 타입 검사·린트 오류 0. 화면 칸 이름 "주소 · 한 줄로 입력 후 [주소 분리]". 확인 창 바이어 줄은 회사명·Tax code·담당자·이메일·전화·주소(한 줄)만, 주소 1·2·도시·우편번호 줄 없음
+  - dummy_PI_france: 회사 Maison Saveurs d'Asie SARL, Tax FR12345678901, 담당 Claire Martin, 이메일·전화, 주소 "12 Rue de la Roquette, 75011 Paris"
+  - PI 더미 FR(주소 병합 칸): 고치기 전 Tax code·담당자·이메일·전화 "미확인" → 고친 뒤 FR42 853 912 470 · Camille Laurent · camille.laurent@marchegourmand.fr · 143551234 모두 읽음, 주소 3줄이 한 줄로
+  - PI_더미_FR: 같은 값 정상
+- 참고: 시험 중 같은 브라우저 화면에서 PI가 반영되어 현재 CI/PL 바이어 값이 더미 PI 값으로 바뀌어 있음(브라우저 저장값, 더미 데이터)
+- 미검증: PI 주소 반영 시 주소 1·2·도시·우편번호가 비워지는지 화면 확인
+
+## 2026-12-07 / Terms of delivery 코드만 저장, 서류에 장소 붙이기
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. 개발 서버 + Playwright로 프랑스 CI/PL(예전 저장값 "FOB BUSAN") 열기, 선택 목록·칸 옆 표시·미리보기 확인, dummy_PI_france.xlsx(가짜 데이터, "FOB BUSAN") 업로드 후 확인 창 Terms 줄 확인(반영 안 함)
+- 관찰한 결과: 타입 검사·린트 오류 0. 저장값 "FOB BUSAN" → 칸 값 "FOB", 선택지 EXW~DDP 11개, 칸 옆 "서류 FOB BUSAN", 미리보기 Terms of delivery "FOB BUSAN". PI 확인 창 "Terms of delivery | FOB | 동일"
+- 미검증: Port of Loading을 인천 등으로 바꿨을 때 "FOB INCHEON" 화면 확인, CIF·DAP 선택 시 표기, 엑셀 내보내기 파일·수출신고서 탭 인도조건 칸 화면
+
+## 2026-12-07 / 브랜치 정리 (12/05 작업 위로 옮김)
+
+- 수행 방법: `git stash` → `git switch feature/export_declaration` → `git stash apply`, 충돌 5개 파일 정리. `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. 개발 서버 + Playwright로 프랑스 CI/PL 화면 확인, "PI 더미 FR.xlsx"(가짜 데이터, 주소 병합 칸) 업로드 후 확인 창 읽기(반영 안 함)
+- 관찰한 결과: 타입 검사·린트 오류 0. 한 줄 주소 칸 "Address · 한 줄로 입력 후 [주소 분리]", Tel 칸은 바이어·수출자 하나씩(PL Tel 칸 없음), Terms of delivery "서류 FOB BUSAN"·미리보기 "FOB BUSAN", Country of Origin KOREA, 빈 칸과 빨간 테두리 불일치 0개. PI 확인 창 Company Le Marché Gourmand SAS · Tax Code FR42 853 912 470 · Attn Camille Laurent · E-mail · Tel 143551234 · Address 한 줄 · Terms FOB, 아래 문구 "… Address 1·2·도시·우편번호를 나누세요"
+- 미검증: PI 주소 반영 시 Address 1·2·도시·우편번호 비우기 화면 확인, 엑셀 내보내기 파일

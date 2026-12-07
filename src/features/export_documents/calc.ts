@@ -1,7 +1,7 @@
 // CI/PL 계산·검사·서류 값 조립 (Claude, 11/30). 화면 없이 쓰는 순수 함수만 둔다.
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
-import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS } from "./defaults";
+import { ADDRESS_FORMATS, BOX_LIBRARY, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code } from "./defaults";
 import type { AccessoryEntry, Buyer, CaseEntry, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -300,6 +300,21 @@ export function chosen_dest(doc: CiplDoc, country: CountryCode) {
   return { dest: own ? doc.dest : "", pod: own ? doc.pod : "" };
 }
 
+/**
+ * 서류에 찍는 Terms of delivery = 인코텀즈 코드 + 지정 장소 (12/07). 저장값은 코드만.
+ * EXW·FCA·FAS·FOB → Port of Loading (FOB + BUSAN, R.O.KOREA → "FOB BUSAN"), CFR·CIF → Port of Discharge, CPT·CIP·DAP·DPU·DDP → Final Destination.
+ * 장소가 정해지지 않았으면 코드만 쓴다.
+ */
+export function terms_text(doc: CiplDoc, country: CountryCode) {
+  const code = incoterm_code(doc.incoterms);
+  if (!code) return doc.incoterms.trim();
+  const city = (v: string) => dest_city(v, country).split(",")[0].trim().toUpperCase();
+  const place = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? city(doc.pol)
+    : ["CFR", "CIF"].includes(code) ? city(chosen_dest(doc, country).pod || pod_default(country))
+    : city(chosen_dest(doc, country).dest || dest_default(doc, country));
+  return place ? `${code} ${place}` : code;
+}
+
 export function consignee_address(b: Buyer, country: CountryCode) {
   const f = ADDRESS_FORMATS[country];
   const parts = country === "sg"
@@ -341,12 +356,12 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     bank: [["Bank Account Info:", ""], ["Bank: ", bk.bank], ["Branch: ", bk.branch], ["Bank Address: ", bk.addr], ["Account Name: ", bk.name], ["Account No: ", bk.no], ["SWIFT CODE: ", bk.swift]],
     currency: doc_currency(doc),
     inv_no: doc.inv_no, inv_date: format_date(doc.inv_date, "/"), pl_no: doc.pl_no, pl_date: format_date(doc.pl_date, "-"),
-    payment: doc.payment, terms: doc.incoterms, notify: doc.notify, pol: doc.pol,
+    payment: doc.payment, terms: terms_text(doc, country), notify: doc.notify, pol: doc.pol,
     dest: dest_full(chosen_dest(doc, country).dest || dest_default(doc, country), country),
     pod: dest_full(chosen_dest(doc, country).pod || pod_default(country), country),
     vessel: doc.vessel, sailing: format_date(doc.sailing, "-"),
     remark: `* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER:\n${mf}`,
-    pl_remark: `* Terms of delivery : ${doc.incoterms}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
+    pl_remark: `* Terms of delivery : ${terms_text(doc, country)}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
     marks: doc.marks,
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [

@@ -6,9 +6,9 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
-import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, POL_OPTIONS, blank_buyer } from "../defaults";
+import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, INCOTERM_CODES, ORIGIN, POL_OPTIONS, blank_buyer } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, type DocData,
+  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_text, type DocData,
 } from "../calc";
 import { split_address } from "../address";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
@@ -341,6 +341,8 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         const city = path === "dest" || path === "pod";
         set_path(d, path, city ? dest_city(v, country!) : v);
         if (city) d.dest_country = country;
+        // PI 주소는 한 줄로만 가져온다 (12/07). 예전 바이어의 주소 1·2·도시·우편번호가 새 주소와 섞여 나가지 않게 비우고, [주소 분리]로 다시 나눈다
+        if (path === "addr_raw") Object.assign(d.buyer, { line1: "", line2: "", city: "", state: "", postal: "" });
       });
       a.items.forEach((it) => {
         const cur = d.items[it.code] ?? { ctn: 0, price: null };
@@ -420,7 +422,7 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
         </div>
         <div className={s.grid3}>
           <div className={`${s.field} ${s.full} ${s.addr_split}`}>
-            <label htmlFor="cipl_addr_raw">Address (one line) <span className={s.muted}>· 한 줄로 입력 후 [주소 분리]</span></label>
+            <label htmlFor="cipl_addr_raw">Address <span className={s.muted}>· 한 줄로 입력 후 [주소 분리]</span></label>
             <div className={s.row}>
               <input id="cipl_addr_raw" className={s.input} style={{ flex: 1, minWidth: 220 }} defaultValue={doc.addr_raw} key={doc.addr_raw}
                 placeholder={`${f.address_sample}`} onBlur={(e) => { if (e.target.value !== doc.addr_raw) update((d) => { d.addr_raw = e.target.value; }); }} />
@@ -449,14 +451,23 @@ export function CiplScreen({ country, initial_view }: { country: CountryCode | n
           <DateField label="Invoice Date" value={doc.inv_date} onCommit={set_field("inv_date", "Invoice Date")} />
           <TextField label="Packing List No." value={doc.pl_no} placeholder="2026-01-001" onCommit={set_field("pl_no", "Packing List No.")} />
           <DateField label="Packing List Date" value={doc.pl_date} onCommit={set_field("pl_date", "Packing List Date")} />
-          <TextField label="Terms of delivery" value={doc.incoterms} placeholder="FOB" onCommit={set_field("incoterms", "Terms of delivery")} />
+          {/* Terms of delivery는 인코텀즈 코드만 고른다. 서류에는 코드 + 장소(FOB → Port of Loading)로 찍힌다 (12/07) */}
+          <div className={s.field}>
+            <label htmlFor="cipl_incoterms" title="서류 표기">Terms of delivery {doc.incoterms && <span className={s.muted}>· 서류 {terms_text(doc, country)}</span>}</label>
+            <select id="cipl_incoterms" className={`${s.select} ${!doc.incoterms ? s.missing : ""}`} value={doc.incoterms}
+              onChange={(e) => set_field("incoterms", "Terms of delivery")(e.target.value)}>
+              <option value="">- 선택 -</option>
+              {INCOTERM_CODES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
           <TextField label="Notify Party" value={doc.notify} placeholder="same as consignee" onCommit={set_field("notify", "Notify Party")} />
           {pick("pol", "Port of Loading", POL_OPTIONS.map((o) => o.value), POL_OPTIONS[0].value, false)}
           {pick("dest", "Final Destination", DEST_OPTIONS[country].dest, dest_default(doc, country), true)}
           {pick("pod", "Port of Discharge", DEST_OPTIONS[country].pod, pod_default(country), true)}
           <TextField label="Vessel / Flight" value={doc.vessel} placeholder="선적 확정 후 입력" onCommit={set_field("vessel", "Vessel / Flight")} />
           <DateField label="Sailing on or about" value={doc.sailing} onCommit={set_field("sailing", "Sailing on or about")} />
-          <TextField label="Country of Origin" value={doc.origin} placeholder="KOREA" onCommit={set_field("origin", "Country of Origin")} />
+          {/* 원산지는 KOREA 고정 (12/07) */}
+          <TextField label="Country of Origin" value={ORIGIN} onCommit={() => undefined} disabled />
         </div>
         {/* 결제조건 · 제조사 · 화인을 같은 폭으로 한 줄에 */}
         <div className={s.grid3}>

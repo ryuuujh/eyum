@@ -2,7 +2,7 @@
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
 // PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
 // (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
-import { blank_bank, fresh_doc, fresh_store } from "./defaults";
+import { ORIGIN, blank_bank, fresh_doc, fresh_store, incoterm_code } from "./defaults";
 import type { Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
 
 export const STORE_KEY = "eyum_export_documents_v1";
@@ -20,6 +20,9 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
+  // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
+  doc.incoterms = incoterm_code(doc.incoterms);
+  doc.origin = ORIGIN;   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
   doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
