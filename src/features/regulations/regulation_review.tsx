@@ -486,7 +486,7 @@ export function BasicDocsPreview({ country, close }: { country: Country; close: 
 // 싱가포르 AI가 ②의 첫 질문을 고르는 동안의 대기 카드. 응답(실패 시 기본 질문)이 오면 같은 자리(카드 id)에 질문 카드가 그려진다.
 export function QuestionWaitingCard({ docs_toggle, docs_panel, status }: { docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode }) {
   return <div id={ids.card} className={styles.card} data-question-waiting role="status">
-    <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중이에요</h3>
+    <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중입니다.</h3>
     <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
     <div className={`${styles.actions} ${styles.flow_actions}`}>{docs_toggle}</div>
     {/* 카드 본문·버튼 → 기본 서류 미리보기(열렸을 때) → 계정 연결 미설정 안내(마지막) */}
@@ -737,7 +737,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const hs_state = hs_stage(product);
   const hs_badge = { confirmed: "확인된 코드", needs_check: "코드 있음 · 확인 필요", missing: "HS 미등록" }[hs_state];
   const hs_title = {
-    confirmed: "제품에 저장된 HS 코드로 1차 검토했어요",
+    confirmed: "제품에 저장된 HS 코드로 1차 검토했습니다.",
     // 국가 공통 제목. 자동 조회 보류는 싱가포르 HS 카드(조회 대기)에서만 말한다.
     needs_check: "등록된 HS 코드가 아직 확인되지 않았어요",
     missing: "HS 6자리 미등록",
@@ -908,7 +908,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
           : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
-          : "지금 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 남겨요."}
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 저장합니다."}
       </p>
   </>;
   const result_actions = <>
