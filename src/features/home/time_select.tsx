@@ -3,6 +3,8 @@
 // 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고(고른 시간이 가운데) 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
 // 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
 // 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
+// 직접 친 글자는 Enter가 없어도 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 반영한다(PR #37 리뷰). 못 알아들은 글자는 칸에 남기고
+// 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버린다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 
@@ -75,7 +77,13 @@ export function TimeSelect({
   const input_ref = useRef<HTMLInputElement>(null);
   const panel_ref = useRef<HTMLUListElement>(null);
   const [open, set_open] = useState(false);
-  const [draft, set_draft] = useState<string | null>(null);
+  const [draft, set_draft_state] = useState<string | null>(null);
+  // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
+  const draft_ref = useRef<string | null>(null);
+  const set_draft = (next: string | null) => {
+    draft_ref.current = next;
+    set_draft_state(next);
+  };
   const [active, set_active] = useState(-1);
   // 다음 스크롤 때 강조한 칸을 목록 가운데로 둘지 (열 때·직접 입력할 때). 화살표·마우스는 보이는 만큼만 움직인다
   const center_ref = useRef(false);
@@ -127,6 +135,20 @@ export function TimeSelect({
     set_open(false);
   }
 
+  /** 친 글자를 값으로 반영한다 (Enter 없이 칸을 벗어날 때). 알아들으면 그 시간, 비우면 빈 값, 못 알아들으면 글자는 남기고 빈 값 */
+  function settle() {
+    const text = draft_ref.current;
+    if (text === null) return;
+    const parsed = parse_time_input(text);
+    if (parsed) {
+      on_change(parsed);
+      set_draft(null);
+    } else if (!text.trim()) {
+      on_change("");
+      set_draft(null);
+    } else on_change("");
+  }
+
   function commit(next: string) {
     on_change(next);
     set_draft(null);
@@ -153,8 +175,9 @@ export function TimeSelect({
     if (!open) return;
     const on_down = (event: MouseEvent) => {
       const target = event.target as Node;
+      // 바깥을 누르면(예: [저장]) 친 글자를 버리지 않고 반영한 뒤 닫는다
       if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
-        set_draft(null);
+        settle();
         close_list();
       }
     };
@@ -191,12 +214,7 @@ export function TimeSelect({
             center_ref.current = true;
           }
         }}
-        onBlur={() => {
-          if (draft === null) return;
-          const parsed = parse_time_input(draft);
-          if (parsed) on_change(parsed);
-          set_draft(null);
-        }}
+        onBlur={settle}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -213,6 +231,7 @@ export function TimeSelect({
             set_draft(null);
             close_list();
           } else if (e.key === "Tab") {
+            settle();
             close_list();
           }
         }}

@@ -237,7 +237,10 @@ function nice_ticks(low: number, high: number) {
 function RateChart({ points }: { points: Point[] }) {
   const box_ref = useRef<HTMLDivElement>(null);
   const [width, set_width] = useState(400);
-  const [hover, set_hover] = useState<number | null>(null);
+  // 마우스·키보드로 가리킨 날. 어느 기간의 그래프에서 가리켰는지(points)도 함께 둔다:
+  // 기간을 바꿔 점 수가 줄면(3개월 62점 → 1주 5점) 예전 번호(예: 61)가 남아 없는 점을 읽다가 HOME 전체가 오류로 바뀌었다(PR #37 리뷰)
+  const [hover, set_hover_state] = useState<{ points: Point[]; index: number } | null>(null);
+  const set_hover = (index: number | null) => set_hover_state(index === null ? null : { points, index });
   const tip_id = useId();
   const height = 190;
   // 오른쪽 여백: 마지막 값을 선 끝 점 오른쪽에 써서 선과 겹치지 않게
@@ -271,7 +274,8 @@ function RateChart({ points }: { points: Point[] }) {
   }, [points, width, pad.left, pad.right, pad.top, pad.bottom]);
 
   const last = points.length - 1;
-  const shown = hover ?? null;
+  // 다른 기간에서 가리킨 번호이거나 범위를 벗어나면 가리키지 않은 것으로 본다
+  const shown = hover && hover.points === points && hover.index >= 0 && hover.index <= last ? hover.index : null;
 
   function pick(event: PointerEvent<SVGRectElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -282,12 +286,10 @@ function RateChart({ points }: { points: Point[] }) {
   function on_key(event: KeyboardEvent<SVGSVGElement>) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
-    set_hover((current) => {
-      const at = current ?? last;
-      if (event.key === "Home") return 0;
-      if (event.key === "End") return last;
-      return Math.max(0, Math.min(last, at + (event.key === "ArrowLeft" ? -1 : 1)));
-    });
+    const at = shown ?? last;
+    if (event.key === "Home") return set_hover(0);
+    if (event.key === "End") return set_hover(last);
+    set_hover(Math.max(0, Math.min(last, at + (event.key === "ArrowLeft" ? -1 : 1))));
   }
 
   const first = points[0];

@@ -4,6 +4,9 @@
 // 시간대 지역(같은 시각 묶음, 예: 시카고)과 그 나라의 주·섬·도시(world_cities.ts, 예: 텍사스·휴스턴)를 한 목록에 가나다순으로 보여 주고,
 // 치면 그 안에서 찾는다. 결과 목록은 창 위에 겹쳐 띄운다(popover). 표에 없으면 안내와 지역 목록.
 // 국가 추가 창(city_dialog.tsx)과 일정 등록 창(event_dialogs.tsx)이 함께 쓴다. 나라가 바뀌면 key로 새로 만든다.
+// 지역은 결과 목록에서 골라야(누르거나 Enter) 확정된다(PR #37 리뷰). 칸 글자를 고치면 확정이 풀려 저장할 때 '지역 선택 필요'로 막힌다
+// (수정 창에서 저장된 지역도 처음부터 확정된 것으로 본다). Enter는 검색어에 맞는 결과가 있을 때만 고르고(같은 이름이 있으면 그것),
+// 결과가 없을 때 보여 주는 전체 지역 목록이나 빈 칸·이미 고른 이름에서는 고르지 않는다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { is_valid_time_zone } from "./home_time";
@@ -30,7 +33,8 @@ export function RegionPicker({
 }) {
   const [query, set_query] = useState(initial_name);
   const [open, set_open] = useState(false);
-  const [picked, set_picked] = useState<string | null>(null);
+  // 확정된 지역 이름. 수정할 때는 저장된 지역이 이미 확정된 상태
+  const [picked, set_picked] = useState<string | null>(initial_name || null);
   const input_ref = useRef<HTMLInputElement>(null);
   const list_ref = useRef<HTMLUListElement>(null);
   const now = useMemo(() => new Date(), []);
@@ -89,10 +93,9 @@ export function RegionPicker({
         onChange={(e) => {
           set_query(e.target.value);
           set_open(true);
-          if (picked !== null) {
-            set_picked(null);
-            on_change("", "");
-          }
+          // 글자를 고치면 확정이 풀린다 (저장된 지역 이름이 없던 예전 일정도 여기서 풀림)
+          set_picked(null);
+          on_change("", "");
         }}
         onFocus={() => set_open(true)}
         onClick={() => set_open(true)}
@@ -100,7 +103,11 @@ export function RegionPicker({
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (open && options[0]) pick(options[0]);
+            // 검색어에 맞는 결과가 있을 때만: 이름이 똑같은 것, 없으면 첫 결과
+            if (!search || none) return;
+            const exact = options.find((item) => item.name.toLowerCase() === search.toLowerCase());
+            const target = exact ?? options[0];
+            if (target) pick(target);
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();

@@ -4,7 +4,9 @@
 // 칸에는 '2026년 12월 7일 (월)'로 보이고, 누르면 아래에 달력이 열린다. 직접 입력도 된다 ("2026-12-07", "20261207", "12/7", "12월 7일").
 // 오늘은 초록 테두리, 고른 날은 초록 동그라미, 일요일은 주황·토요일은 파랑(업무 캘린더와 같은 색).
 // 종료 날짜 칸은 시작 날짜(min)보다 앞날을 고를 수 없고, 시작 ~ 고른 날을 옅게 이어 보여 준다.
-// 키보드: ←→↑↓ 하루·한 주, PageUp/PageDown 한 달, Enter 고르기, Esc 닫기. 값은 그대로 "YYYY-MM-DD"로 저장한다.
+// 키보드: ←→↑↓ 하루·한 주, PageUp/PageDown 한 달, Enter 고르기, Esc 닫기(친 글자 버림). 값은 그대로 "YYYY-MM-DD"로 저장한다.
+// 직접 친 글자는 Enter가 없어도 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 반영한다(PR #37 리뷰). 못 알아들은 글자는 칸에 남기고
+// 값을 비워 저장할 때 날짜 오류로 막는다(예전 값이 몰래 저장되지 않게). 종료일이 시작일보다 앞이면 그대로 넘겨 저장 때 안내한다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { add_days, build_month_grid, diff_days, format_date_ko, parse_date_key, shift_month, to_date_key, today_key, type MonthRef } from "./home_time";
@@ -58,7 +60,13 @@ export function DateSelect({
   const input_ref = useRef<HTMLInputElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
   const [open, set_open] = useState(false);
-  const [draft, set_draft] = useState<string | null>(null);
+  const [draft, set_draft_state] = useState<string | null>(null);
+  // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
+  const draft_ref = useRef<string | null>(null);
+  const set_draft = (next: string | null) => {
+    draft_ref.current = next;
+    set_draft_state(next);
+  };
   // 키보드로 옮겨 다니는 날 (열 때 고른 날, 없으면 오늘)
   const [active, set_active] = useState("");
   const [month, set_month] = useState<MonthRef>(() => month_of_key(date_re.test(value) ? value : today_key()));
@@ -69,6 +77,8 @@ export function DateSelect({
     return Array.from({ length: 42 }, (_, index) => add_days(first, index));
   }, [month]);
   const valid_min = min && date_re.test(min) ? min : null;
+  // 연도 없이 친 날짜('12/7')를 어느 해로 볼지 정하는 기준 날짜
+  const base = date_re.test(value) ? value : today;
   const blocked = (day: string) => Boolean(valid_min && day < valid_min);
 
   function place_panel() {
@@ -98,6 +108,20 @@ export function DateSelect({
     set_open(false);
   }
 
+  /** 친 글자를 값으로 반영한다 (Enter 없이 칸을 벗어날 때). 알아들으면 그 날짜, 비우면 빈 값, 못 알아들으면 글자는 남기고 빈 값 */
+  function settle() {
+    const text = draft_ref.current;
+    if (text === null) return;
+    const parsed = parse_date_input(text, base);
+    if (parsed) {
+      on_change(parsed);
+      set_draft(null);
+    } else if (!text.trim()) {
+      on_change("");
+      set_draft(null);
+    } else on_change("");
+  }
+
   function commit(day: string) {
     if (blocked(day)) return;
     on_change(day);
@@ -116,8 +140,9 @@ export function DateSelect({
     if (!open) return;
     const on_down = (event: MouseEvent) => {
       const target = event.target as Node;
+      // 바깥을 누르면(예: [저장]) 친 글자를 버리지 않고 반영한 뒤 닫는다
       if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
-        set_draft(null);
+        settle();
         close_list();
       }
     };
@@ -125,7 +150,6 @@ export function DateSelect({
     return () => document.removeEventListener("mousedown", on_down);
   });
 
-  const base = date_re.test(value) ? value : today;
   const shown = draft ?? (date_re.test(value) ? format_date_ko(value, true) : "");
   // 종료 날짜 칸: 시작 ~ 고른 날(또는 키보드로 가리킨 날)을 옅게 잇는다
   const range_end = valid_min ? (date_re.test(value) && value >= valid_min ? value : null) : null;
@@ -154,12 +178,7 @@ export function DateSelect({
           const parsed = parse_date_input(e.target.value, base);
           if (parsed) move(parsed);
         }}
-        onBlur={() => {
-          if (draft === null) return;
-          const parsed = parse_date_input(draft, base);
-          if (parsed && !blocked(parsed)) on_change(parsed);
-          set_draft(null);
-        }}
+        onBlur={settle}
         onKeyDown={(e) => {
           const step: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
           // 글자를 치는 중에는 ←→로 커서를 움직이게 둔다
@@ -184,6 +203,7 @@ export function DateSelect({
             set_draft(null);
             close_list();
           } else if (e.key === "Tab") {
+            settle();
             close_list();
           }
         }}
