@@ -105,10 +105,21 @@ test('1-2. 한 규칙의 여러 준비 서류(SFA 평가 자료 5종)는 서류�
   ]);
   assert.equal(after.ready, undefined, '서류 단위 행은 행 체크가 없다');
   const html = row_html(review.render('sg'), 'sfa_meat_fat');
-  assert.match(text_of(html), /준비 완료 1\/5/);
-  assert.equal(checked_items(html).filter(([, on]) => on).length, 1);
-  // 같은 ‘준비 완료’ 글자라도 서류명·행 이름이 붙어 구별된다
-  assert.match(text_of(html), /준비 완료 · 열처리 온도와 시간이 담긴 제조 공정도 \(SFA 평가·승인용 자료 준비/);
+  const detail = html.match(/<details\b[^>]*>([\s\S]*?)<\/details>/)![1];
+  assert.match(detail, /<h4>준비 자료 1\/5<\/h4>/);
+  assert.equal(text_of(detail).split('수입 전 · SFA 평가 요청 때').length - 1, 1);
+  const labels = [...detail.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)];
+  assert.deepEqual(labels.map(([, content]) => text_of(content)), after.documents!.map((doc) => doc.name));
+  for (const [index, [, content]] of labels.entries()) {
+    const doc = after.documents![index];
+    const input = content.match(/<input\b[^>]*>/)?.[0];
+    assert.ok(input, `서류명과 같은 라벨 안에 체크 칸이 있음: ${doc.name}`);
+    assert.match(input, /\btype="checkbox"/);
+    assert.equal(/\bchecked=""/.test(input), doc.ready);
+    const accessible_name = input.match(/\baria-label="([^"]+)"/)?.[1] ?? text_of(content);
+    assert.ok(accessible_name.includes(doc.name), `체크 칸 이름에 전체 서류명 포함: ${doc.name}`);
+  }
+  assert.doesNotMatch(text_of(detail), /준비 완료/);
   saver.dispose();
 });
 

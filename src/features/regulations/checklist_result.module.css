@@ -137,6 +137,41 @@
 .documents li strong { display: block; color: var(--reg_ink); }
 .documents small { font-size: .76rem; }
 .documents small[data-cn] { display: block; font-variant-numeric: tabular-nums; }
+.row[data-compact-sfa][open] { grid-column: 1 / -1; }
+.row[data-compact-sfa][open] + .ready_cell { display: none; }
+.prep_heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem .8rem;
+}
+.prep_heading h4 { margin: 0; }
+.documents .prep_list {
+  --prep_indent: 1.65rem;
+  gap: 0;
+  padding: 0;
+  margin: .4rem 0 .6rem;
+  list-style: none;
+}
+.prep_list li {
+  min-width: 0;
+  padding: .45rem 0;
+  border-top: 1px solid var(--reg_line);
+  overflow-wrap: anywhere;
+}
+.prep_label {
+  display: grid;
+  grid-template-columns: 1.05rem minmax(0, 1fr);
+  column-gap: .6rem;
+  align-items: baseline;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 24px;
+  cursor: pointer;
+}
+.prep_label input { align-self: start; width: 1.05rem; height: 1.05rem; margin: .1rem 0 0; accent-color: var(--reg_green); cursor: pointer; }
+.prep_list li > small, .prep_unavailable { display: block; padding-inline-start: var(--prep_indent); }
 /* 접힌 행에서도 보이는 단위별 상태(예: 상온 봉지 판정 대기 · 증명서 유형 별도 확인)와 답이 필요한 질문 수 */
 .row_marks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem .7rem; padding-inline-start: 23px; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
 .row_marks .status { padding: .05rem .45rem; font-size: .7rem; }

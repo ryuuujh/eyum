@@ -3,7 +3,7 @@ import type { Country } from "@/lib/workspace_navigation";
 import { checklist_split, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
 import { certificate_type_note } from "./eu_composite";
-import { build_snapshot, type ReviewSnapshot, type SnapshotRow } from "./review_snapshot";
+import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
 import { ready_items, ready_key, type ReadyItem, type ReadyKeys } from "./ready_checks";
 import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
@@ -46,6 +46,29 @@ function ReadyMark({ item, name, value, set_ready }: { item: ReadyItem; name: st
   return <span className={result.ready_saved} data-ready-saved={value ? "done" : "open"} data-ready-item={item_key}>
     {value ? "✓ 준비 완료" : "준비 완료 체크 안 함"}<span className={result.sr_only}> · {name}</span>
   </span>;
+}
+
+function SfaPreparationList({ docs, row, items, shared_timing, set_ready }: {
+  docs: SnapshotDocument[]; row: SnapshotRow; items: Map<string, ReadyItem>; shared_timing?: string;
+  set_ready: (entry: string, value: boolean) => void;
+}) {
+  return <div data-doc-kind="all">
+    <div className={result.prep_heading}>
+      <h4>준비 자료 {docs.filter((doc) => doc.ready).length}/{docs.length}</h4>
+      {shared_timing && <small>{shared_timing}</small>}
+    </div>
+    <ul className={result.prep_list}>{docs.map((doc) => {
+      const item = doc.id ? items.get(ready_key(row.id, doc.id)) : undefined;
+      return <li key={doc.id ?? doc.name} data-doc={doc.id}>
+        {item ? <label className={result.prep_label} data-ready-item={item.key}>
+          <input type="checkbox" checked={!!doc.ready} aria-label={`준비 완료 · ${doc.name} (${row.name})`}
+            onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
+          <strong>{doc.name}</strong>
+        </label> : <strong className={result.prep_unavailable}>{doc.name}</strong>}
+        <small>{[doc.owner, shared_timing ? undefined : doc.timing, item ? undefined : "준비 필요", doc.reference].filter(Boolean).join(" · ")}</small>
+      </li>;
+    })}</ul>
+  </div>;
 }
 
 // 체크리스트 스냅샷을 그린다. 지금 검토와 저장한 검토 결과(내 검토 이력)가 같은 화면을 쓴다.
@@ -128,8 +151,11 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
             const items = ready_items(row);
             const item_of = new Map(items.map((item) => [item.key, item]));
             const by_doc = items.length > 0 && !!row.documents?.length;
+            const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready;
+            const first_timing = row.documents?.[0]?.timing;
+            const shared_timing = compact_sfa && first_timing && row.documents?.every((doc) => doc.timing === first_timing) ? first_timing : undefined;
             return <div key={row.id} className={result.row_line} data-row-line={row.id}>
-            <details className={result.row} data-row={row.id}
+            <details className={result.row} data-row={row.id} data-compact-sfa={compact_sfa ? true : undefined}
               open={(row.official && row.status === "필수") || need.length || row.conflicts?.length ? true : undefined}>
             <summary>
               <b className={result.row_name}><span className={result.arrow} aria-hidden="true">›</span>{row.name}{row.official && <OfficialTag label={row.official_label} />}</b>
@@ -157,7 +183,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                   </button> : <span className={result.question_link} data-saved-need><small>{label}</small><span>{text}</span></span>}
                 </li>)}</ul>
               </div>}
-              <p><b>준비 시점</b> {row.timing}</p>
+              {!shared_timing && <p><b>준비 시점</b> {row.timing}</p>}
               <p>{row.reason}</p>
               {row.units && <div className={result.documents}>
                 <h4>판정 단위별 결과</h4>
@@ -170,7 +196,8 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
               </div>}
               {row.documents && <div className={result.documents}>
                 {/* 서류 종류(kind)가 있으면 제출 서류와 준비 업무를 나눠 보인다. 없으면(예전 저장 이력·육류 평가 자료) 한 목록. */}
-                {(row.documents.some((doc) => doc.kind) ? (["submit", "prep"] as const).map((kind) => ({
+                {compact_sfa ? <SfaPreparationList docs={row.documents} row={row} items={item_of} shared_timing={shared_timing} set_ready={set_ready} />
+                : (row.documents.some((doc) => doc.kind) ? (["submit", "prep"] as const).map((kind) => ({
                   kind, title: kind === "submit" ? "제출 서류 · 선적마다 동봉" : "준비 업무 · 수출 전에 확인(제출 서류 아님)",
                   docs: row.documents!.filter((doc) => (doc.kind ?? "submit") === kind),
                 })).filter((part) => part.docs.length) : [{ kind: "all", title: "준비할 자료 · 앱에서 준비 상태만 안내", docs: row.documents }]).map((part) => <div key={part.kind} data-doc-kind={part.kind}>

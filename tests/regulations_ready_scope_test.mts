@@ -161,26 +161,58 @@ test('1-FR. COMP 대상 봉지가 하나 → 둘로 늘면 COMP 증명서 체크
   assert.equal(rows_of(snap(set, 'fr', two, now)).ci.ready, true);
 });
 
-test('3. 서류 한 줄에 ‘준비 필요’와 ‘준비 완료’가 함께 보이지 않는다(현재 체크리스트·저장 이력). 담당·시점·‘필수’ 판정은 그대로', () => {
+test('3. 현재 SFA 목록은 서류명·담당·참고값을 한 번씩 보여 주고 저장 이력은 당시 준비 시점과 상태를 보존한다', () => {
   const product = sauces();
+  product.made_in = { ...product.storage!, key: 'product.finished_country', field: 'finished_country', value: '대한민국' };
   const input = sauce_answers(product, false);
   const keys = check(product, 'sg', input, no_ready, 'sfa_meat_fat:meat_fat_flow_chart');
   const snapshot = snap(product, 'sg', input, keys);
   assert.equal(rows_of(snapshot).sfa_meat_fat.status, '필수');
   const head = '열처리 온도와 시간이 담긴 제조 공정도제조사 · 수입 전 · SFA 평가 요청 때';
-  // 현재 체크리스트: 체크 칸 체크, 같은 줄에 ‘준비 필요’ 없음
-  const live = doc_line(live_html(snapshot), 'meat_fat_flow_chart');
-  assert.equal(live.text, `${head}준비 완료 · 열처리 온도와 시간이 담긴 제조 공정도 (SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품))`);
-  assert.match(live.html, /type="checkbox" checked=""/);
+  const live = live_html(snapshot);
+  for (const doc of rows_of(snapshot).sfa_meat_fat.documents!) {
+    const line = doc_line(live, doc.id!);
+    assert.equal(line.text.split(doc.name).length - 1, 1);
+    assert.ok(line.text.includes(doc.owner), doc.name);
+    assert.doesNotMatch(line.text, /수입 전 · SFA 평가 요청 때|준비 필요|준비 완료/);
+  }
+  assert.match(doc_line(live, 'meat_fat_origin_final').text, /제조국 참고값 · 대한민국 \(제출용 원산지는 별도 확인\)/);
   // 저장 이력: 한 줄 전체
   const history = doc_line(history_html(saved(snapshot)), 'meat_fat_flow_chart');
   assert.equal(history.text, `${head}✓ 준비 완료 · 열처리 온도와 시간이 담긴 제조 공정도 (SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품))`);
   // 미체크 서류도 같은 줄에 ‘준비 필요’를 두지 않는다(체크 칸·‘체크 안 함’이 상태를 말한다). 참고값은 그대로.
   const origin_final = doc_line(history_html(saved(snapshot)), 'meat_fat_origin_final');
   assert.doesNotMatch(origin_final.text, /준비 필요/);
-  assert.match(origin_final.text, /^완제품 원산지수출자 · 수입 전 · SFA 평가 요청 때준비 완료 체크 안 함/);
+  assert.match(origin_final.text, /^완제품 원산지수출자 · 수입 전 · SFA 평가 요청 때 · 제조국 참고값 · 대한민국 \(제출용 원산지는 별도 확인\)준비 완료 체크 안 함/);
   // 준비 상태 기록이 없는 옛 이력: 그대로 열리고 예전처럼 ‘준비 필요’만 보인다(저장 데이터는 바꾸지 않는다).
   const old = saved(build_snapshot(countries.sg, product, input.answers, input.texts));
   const old_line = doc_line(history_html(old), 'meat_fat_flow_chart');
   assert.equal(old_line.text, `${head} · 준비 필요`);
+});
+
+test('4. SFA 서류의 준비 시점이 다르면 각 서류에 해당 시점을 표시한다', () => {
+  const product = sauces();
+  const snapshot = snap(product, 'sg', sauce_answers(product, false), no_ready);
+  const docs = rows_of(snapshot).sfa_meat_fat.documents!;
+  docs.find((doc) => doc.id === 'meat_fat_importer')!.timing = '가상 제출일';
+  const live = live_html(snapshot);
+  const heading = live.match(/<h4>준비 자료 0\/5<\/h4>([\s\S]*?)<ul\b/);
+  assert.ok(heading);
+  assert.doesNotMatch(text_of(heading[1]), /수입 전 · SFA 평가 요청 때|가상 제출일/);
+  for (const doc of docs) {
+    assert.ok(doc_line(live, doc.id!).text.includes(doc.timing!), doc.name);
+  }
+});
+
+test('5. 구별할 수 없는 동명 구성품의 원료 원산지는 목록에 남고 해당 서류에만 체크 칸이 없다', () => {
+  const product = fixture([{ name: '떡', animal: '없음' }, { name: '소스', animal: '있음' }, { name: '소스', animal: '있음' }]);
+  const snapshot = snap(product, 'sg', sauce_answers(product, false), no_ready);
+  const live = live_html(snapshot);
+  const docs = rows_of(snapshot).sfa_meat_fat.documents!;
+  assert.equal(docs.length, 5);
+  for (const doc of docs) {
+    const line = doc_line(live, doc.id!);
+    assert.ok(line.text.includes(doc.name), doc.name);
+    assert.equal(/type="checkbox"/.test(line.html), doc.id !== 'meat_fat_origin_raw', doc.name);
+  }
 });
