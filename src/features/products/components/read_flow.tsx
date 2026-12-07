@@ -18,7 +18,7 @@ import { import_exclusions, import_value_issue, validate_import_selection, type 
 import type { ProductForm } from '@/features/products/form';
 import type { FormTab } from '@/features/products/fields';
 import styles from './upload_popup.module.css';
-import { FORM_TABS, TAB_LOOKS_FOR, TAB_NAME, tab_fill_status } from '@/features/products/scope';
+import { KIND_NAME, guess_kind, type UploadKind } from '@/features/products/scope';
 
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
@@ -52,7 +52,7 @@ export function DropZone({ onFiles, children, compact }: { onFiles: (f: File[]) 
 }
 
 export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, onDirty }: {
-  target: Target; file?: File | null; scope?: FormTab; onDirty?: (dirty: boolean) => void; onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; applyLabel: (n: number) => string; onBack?: () => void;
+  target: Target; file?: File | null; scope?: FormTab[]; onDirty?: (dirty: boolean) => void; onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; applyLabel: (n: number) => string; onBack?: () => void;
 }) {
   const [text, setText] = useState('');
   const [original, setOriginal] = useState('');
@@ -274,19 +274,17 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   );
 }
 
-type Applied = { tab: FormTab | 'bulk'; files: { name: string; n: number; file?: File }[] };
-type Mode = { kind: 'tabs' } | { kind: 'paste'; tab: FormTab } | { kind: 'file'; tab: FormTab | 'bulk'; files: File[] } | { kind: 'bulk_pick' };
+type Applied = { tab: UploadKind | 'bulk'; files: { name: string; n: number; file?: File }[] };
+type Mode = { kind: 'tabs' } | { kind: 'paste'; tab: UploadKind } | { kind: 'file'; tab: UploadKind | 'bulk'; files: File[] };
 
 const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라집니다. 필요한 값은 적용한 뒤 입력해 주세요.`;
 
-/** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 탭(기본 정보 · 구성품 · …)마다 자료 올리기 → 가림 확인 → 읽은 값 적용. 여러 자료는 한꺼번에도 가능 */
+/** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 자료 종류(전개도 · 시험성적서 · 메일 · 포장 사양 · 기타)마다 자료 올리기 → 가림 확인 → 읽은 값 적용. 여러 자료는 한꺼번에도 가능 */
 export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   target: Target; onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => void; onClose: () => void; onSkip?: () => void;
 }) {
-  const [tab, setTab] = useState<FormTab>('basic');
   const [mode, setMode] = useState<Mode>({ kind: 'tabs' });
   const [applied, setApplied] = useState<Applied[]>([]);
-  const [initial_form] = useState(() => target.form);   // 팝업을 연 때의 입력값: 이번 자료로 채운 칸과 원래 있던 칸을 나누는 기준
   const [dup_names, setDupNames] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -301,7 +299,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
     setDupNames([...new Set(dups)]);
     if (!dups.length) on_ok(ok);
   };
-  const record = (tab_key: FormTab | 'bulk', files: { name: string; file?: File }[], changes: Change[], source: string, exclusions?: ImportExclusion[]) => {
+  const record = (tab_key: UploadKind | 'bulk', files: { name: string; file?: File }[], changes: Change[], source: string, exclusions?: ImportExclusion[]) => {
     onPicked(changes, source, exclusions);
     // 값이 어느 파일에서 왔는지(material_source)로 파일별 칸 수를 센다
     const count = (name: string) => changes.filter((c) => (c.material_source ?? source).split(' · ')[0] === name).length;
@@ -313,100 +311,51 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const run_leave = (kind: 'close' | 'back') => { setLeave(null); if (kind === 'back') to_tabs(); else onClose(); };
 
   const title = mode.kind === 'tabs' ? '자료 올리기'
-    : mode.kind === 'bulk_pick' ? '여러 자료 한꺼번에 올리기'
-    : mode.kind === 'paste' ? `메일 · 메모 글 · ${TAB_NAME[mode.tab]}`
+    : mode.kind === 'paste' ? `메일 · 메모 글 · ${KIND_NAME[mode.tab]}`
     : mode.tab === 'bulk' ? `여러 자료 · 파일 ${mode.files.length}개`
-    : `${TAB_NAME[mode.tab]} · ${mode.files.length > 1 ? `파일 ${mode.files.length}개` : mode.files[0]?.name ?? ''}`;
+    : `${KIND_NAME[mode.tab]} · ${mode.files.length > 1 ? `파일 ${mode.files.length}개` : mode.files[0]?.name ?? ''}`;
 
   const done = applied.length > 0;
-  const fill = tab_fill_status(target.form, tab);
-  const before = new Set(tab_fill_status(initial_form, tab)?.filled ?? []);
-  const new_filled = fill?.filled.filter((l) => !before.has(l)) ?? [];
-  const old_filled = fill?.filled.filter((l) => before.has(l)) ?? [];
-  const here = applied.filter((a) => a.tab === tab || a.tab === 'bulk');
-  // 다른 탭에서 이미 올린 파일: 이 탭에서 다시 올리지 않고 바로 읽을 수 있게 한다
-  const read_here = new Set(applied.filter((a) => a.tab === tab || a.tab === 'bulk').flatMap((a) => a.files.map((f) => f.name)));
-  const reusable = [...new Map(applied.flatMap((a) => a.files).filter((f) => f.file && !read_here.has(f.name)).map((f) => [f.name, f.file!] as const)).values()];
+  const all_files = applied.flatMap((a) => a.files.map((f) => ({ ...f, kind: guess_kind(f.name) })));
   return (
     <>
     <Modal title={title} onClose={() => { if (!leave) guard('close', onClose); }} wide expanded={mode.kind === 'file' && expanded}>
-      <div className={styles.body}>
+      <div className={styles.body} style={mode.kind === 'tabs' ? { height: 'auto' } : undefined}>
       {mode.kind === 'tabs' && (
         <>
-          <div role="tablist" className={styles.tabs}>
-            {FORM_TABS.map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setDupNames([]); }}
-                className={`${styles.tab} ${tab === k ? styles.tab_on : ''}`}>{TAB_NAME[k]}</button>
-            ))}
-          </div>
-          <p className={cx("text-xs text-slate-500")}>찾는 칸 · {TAB_LOOKS_FOR[tab]}</p>
+          <p className={cx("text-sm text-slate-600")}>가진 자료를 모두 끌어 놓거나 눌러서 고르세요. 파일 이름으로 종류를 짐작해 표시하고, 읽은 값은 모두 확인 화면에서 고릅니다.</p>
           {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없음: {dup_names.join(', ')}. 하나만 올리거나 파일 이름 변경 후 다시 업로드</p>}
-          <DropZone compact onFiles={(fs) => pick_files(fs, (ok) => setMode({ kind: 'file', tab, files: ok }))} />
+          <DropZone compact onFiles={(fs) => pick_files(fs, (ok) => setMode({ kind: 'file', tab: 'bulk', files: ok }))} />
           <div className={cx("flex flex-wrap gap-2")}>
-            <label className={cx(`${ui.btnSecondary} cursor-pointer`)}>자료 올리기
-              <input type="file" multiple accept={FILE_ACCEPT} className={cx("hidden")} onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) pick_files(fs, (ok) => setMode({ kind: 'file', tab, files: ok })); e.target.value = ''; }} />
-            </label>
-            <button type="button" onClick={() => setMode({ kind: 'paste', tab })} className={cx(ui.btnSecondary)}>메일 · 메모 붙여넣기</button>
+            <button type="button" onClick={() => setMode({ kind: 'paste', tab: 'mail' })} className={cx(ui.btnSecondary)}>메일 · 메모 붙여넣기</button>
           </div>
-          {reusable.length > 0 && (
-            <div className={styles.reuse}>
-              <span>이미 올린 자료로 이 탭도 읽기</span>
-              {reusable.map((f) => <button key={f.name} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => { setReuse(true); setMode({ kind: 'file', tab, files: [f] }); }}>{f.name}</button>)}
-            </div>
-          )}
-          {here.length > 0 && (
+          {all_files.length > 0 && (
             <ul className={styles.files} aria-label="적용한 자료">
-              {here.flatMap((a) => a.files.map((f) => ({ ...f, bulk: a.tab === 'bulk' }))).map((f, i) => (
+              {all_files.map((f, i) => (
                 <li key={`${f.name}${i}`} className={styles.file_row}>
-                  <span className={styles.file_name} title={f.name}>{f.name}{f.bulk && <span className={styles.file_state}> · 여러 자료</span>}</span>
+                  <span className={styles.file_name} title={f.name}>{f.name}<span className={styles.file_state}> · {f.kind ? KIND_NAME[f.kind] : '종류 모름'}</span></span>
                   <span className={styles.file_state}>{f.n}개 칸 적용</span>
                 </li>
               ))}
             </ul>
           )}
-          {fill && (
-            <div className={styles.status} aria-label="이 탭 채움 현황">
-              <div className={styles.status_row}>
-                <span className={styles.status_head}>이번 자료로 채움 <b>{new_filled.length}</b></span>
-                <span className={styles.chips}>{new_filled.length ? new_filled.map((l) => <span key={l} className={`${styles.chip} ${styles.chip_ok}`}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
-              </div>
-              <div className={styles.status_row}>
-                <span className={styles.status_head}>이미 입력됨 <b>{old_filled.length}</b></span>
-                <span className={styles.chips}>{old_filled.length ? old_filled.map((l) => <span key={l} className={styles.chip} style={{ background: '#eef0f4', color: '#5d6574' }}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
-              </div>
-              <div className={styles.status_row}>
-                <span className={styles.status_head}>남은 칸 <b>{fill.empty.length}</b></span>
-                <span className={styles.chips}>{fill.empty.length ? fill.empty.map((l) => <span key={l} className={`${styles.chip} ${styles.chip_todo}`}>{l}</span>) : <span className={styles.none}>없음</span>}</span>
-              </div>
-            </div>
-          )}
           <ForbiddenNotice />
           <div className={styles.grow} />
           <div className={styles.footer}>
-            <button type="button" onClick={() => { setDupNames([]); setMode({ kind: 'bulk_pick' }); }} className={cx("text-sm font-semibold text-primary hover:underline")}>여러 자료 한꺼번에 올리기</button>
+            <span />
             {done || !onSkip
               ? <button type="button" onClick={onClose} className={cx(ui.btnPrimary)}>{onSkip ? '등록 화면으로' : '닫기'}</button>
               : <button type="button" onClick={onSkip} className={cx(ui.btnPrimary)}>자료 없이 직접 입력</button>}
           </div>
         </>
       )}
-      {mode.kind === 'bulk_pick' && (
-        <>
-          <p className={cx("text-sm text-slate-600")}>올린 파일을 모두 읽고 값을 알맞은 탭 칸에 넣음.</p>
-          {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없음: {dup_names.join(', ')}. 하나만 올리거나 파일 이름 변경 후 다시 업로드</p>}
-          <DropZone compact onFiles={(fs) => pick_files(fs, (ok) => setMode({ kind: 'file', tab: 'bulk', files: ok }))} />
-          <ForbiddenNotice />
-          <div className={styles.grow} />
-          <div className={styles.footer}><button type="button" onClick={to_tabs} className={cx("text-sm text-slate-500 hover:underline")}>← 탭별로 올리기</button></div>
-        </>
-      )}
       {mode.kind === 'file' && (
-        <BatchFlow target={target} files={mode.files} prepared={reuse ? prepared : undefined} onPrepared={(done) => setPrepared((p) => ({ ...p, ...done }))} scope={mode.tab === 'bulk' ? undefined : mode.tab} onExpanded={setExpanded} onDirty={setDirty}
+        <BatchFlow target={target} files={mode.files} prepared={reuse ? prepared : undefined} onPrepared={(done) => setPrepared((p) => ({ ...p, ...done }))}  onExpanded={setExpanded} onDirty={setDirty}
           onBack={() => guard('back', to_tabs)} applyLabel={(n) => `${n}개 칸에 채우기`}
           onPicked={(c, s, ex) => record(mode.tab, mode.files.map((f) => ({ name: f.name, file: f })), c, s, ex)} onFinish={to_tabs} />
       )}
       {mode.kind === 'paste' && (
-        <ReadFlow target={target} scope={mode.tab} onDirty={setDirty} onBack={() => guard('back', to_tabs)} applyLabel={(n) => `${n}개 칸에 채우기`}
+        <ReadFlow target={target}  onDirty={setDirty} onBack={() => guard('back', to_tabs)} applyLabel={(n) => `${n}개 칸에 채우기`}
           onPicked={(c, s, ex) => { record(mode.tab, [{ name: s }], c, s, ex); to_tabs(); }} />
       )}
       </div>

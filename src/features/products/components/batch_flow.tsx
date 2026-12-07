@@ -2,7 +2,7 @@
 // 여러 파일 올리기 (Claude, 12/1): 파일마다 가린 결과를 한 줄씩 목록으로 보여 준다.
 // 코드가 흔적을 찾은 파일은 자동으로 펼쳐 지우게 하고, 문제 없는 파일도 눌러서 가린 글 전체를 볼 수 있다. (파일 하나 · 메일 · 메모는 read_flow.tsx)
 import { MaterialReviewText } from './material_review_text';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition, type CSSProperties } from 'react';
 import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
@@ -66,7 +66,7 @@ export function next_manual_token(masks: Record<string, string>, text: string): 
 export type Prepared = { original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; from_image?: boolean };
 
 export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLabel, onPicked, onFinish, onBack, onExpanded, onDirty }: {
-  target: Target; files: File[]; scope?: FormTab; applyLabel: (n: number) => string; onDirty?: (dirty: boolean) => void;
+  target: Target; files: File[]; scope?: FormTab[]; applyLabel: (n: number) => string; onDirty?: (dirty: boolean) => void;
   /** 이미 가림을 확인한 파일(이름 → 가린 결과). 있으면 가림 확인을 건너뛰고 바로 읽는다 */
   prepared?: Record<string, Prepared>; onPrepared?: (done: Record<string, Prepared>) => void;
   onPicked: (changes: Change[], source: string, exclusions?: ImportExclusion[]) => Promise<void> | void; onFinish: () => void; onBack: () => void;
@@ -83,7 +83,6 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   const [before_split, setBeforeSplit] = useState<Item[] | null>(null);
   const [active_file, setActiveFile] = useState<number | null>(null);
   const [only_issues, setOnlyIssues] = useState(false);
-  const [active_conflict, setActiveConflict] = useState('');
   const show_file = (index: number | null, issues = false) => { setActiveFile(index); setOnlyIssues(issues); onExpanded(index !== null); };
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
@@ -375,32 +374,34 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           </div>
         )}
         {conflicts.length > 0 && (
-          <details className={cx("mb-3 space-y-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800")}>
-            <summary className={cx("cursor-pointer font-semibold")}>자료 간 값 비교 · {conflicts.length}개 항목</summary>
-            <p className={cx("text-xs text-slate-600")}>항목을 고르고 사용할 값을 선택해 주세요. 보류하면 현재 값이 유지됩니다.</p>
-            <select aria-label="비교할 항목" className={cx(ui.input)} value={conflicts.some(({ key }) => key === active_conflict) ? active_conflict : conflicts[0].key} onChange={(event) => setActiveConflict(event.target.value)}>
-              {conflicts.map((d) => <option key={d.key} value={d.key}>{items.some((item) => item.picked.includes(d.key)) ? '선택됨' : '보류'} · {d.scope} · {d.label}</option>)}
-            </select>
+          <section className={cx("mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800")}>
+            <p className={cx("font-semibold")}>자료마다 값이 다릅니다 · {conflicts.length}개 항목</p>
+            <p className={cx("mb-2 text-xs text-slate-600")}>쓸 값을 고르세요. 고르지 않으면 현재 값이 유지됩니다.</p>
             {packaging_files.length > 1 && (
-              <div>
-                <p>입수 · 중량 · 크기가 같은 포장 규격인지 확인 후 파일 하나 선택. 항목별 선택은 아래에서 가능.</p>
+              <div className={cx("mb-2")}>
+                <p className={cx("text-xs text-slate-600")}>포장 값(입수 · 중량 · 크기)은 한 파일 것으로 한꺼번에 고를 수 있습니다.</p>
                 {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
               </div>
             )}
-            {[conflicts.find(({ key }) => key === active_conflict) ?? conflicts[0]].map((d) => {
-              const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
-              const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
-              return (
-                <div key={d.key}>
-                  <p className={cx("font-semibold")}>{d.scope} · {d.label}</p>
-                  <div className={cx("mt-1 space-y-2")}>
-                    {d.files.map((f) => <label key={f.idx} className={cx("flex items-start gap-2 rounded-md border border-slate-200 bg-white p-2")}><input type="radio" name={`c_${d.key}`} checked={chosen === f.idx} onChange={() => pick(f.idx)} /><span><b className={cx("block")}>{f.value}</b><span className={cx("text-xs text-slate-600")}>{f.name}</span></span></label>)}
-                    <label className={cx("flex items-center gap-1")}><input type="radio" name={`c_${d.key}`} checked={chosen < 0} onChange={() => pick(null)} />보류 · 현재 값 유지</label>
-                  </div>
-                </div>
-              );
-            })}
-          </details>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                {conflicts.map((d) => {
+                  const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
+                  const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
+                  const chip = (on: boolean): CSSProperties => ({ display: 'inline-flex', flexDirection: 'column', gap: 1, margin: '2px 6px 2px 0', padding: '4px 8px', borderRadius: 6, border: on ? '1.5px solid #185b48' : '1px solid #cbd5e1', background: on ? '#e8f3ef' : '#fff', cursor: 'pointer', textAlign: 'left', font: 'inherit' });
+                  return (
+                    <tr key={d.key} style={{ borderTop: '1px solid #e2e8f0', verticalAlign: 'top' }}>
+                      <th scope="row" style={{ textAlign: 'left', padding: '6px 8px 6px 0', width: '22%', fontWeight: 600 }}>{d.label}<span className={cx("block text-xs font-normal text-slate-500")}>{d.scope}</span></th>
+                      <td style={{ padding: '4px 0' }}>
+                        {d.files.map((f) => <button key={f.idx} type="button" aria-pressed={chosen === f.idx} style={chip(chosen === f.idx)} onClick={() => pick(f.idx)}><b>{f.value}</b><span className={cx("text-xs text-slate-500")}>{f.name}</span></button>)}
+                        <button type="button" aria-pressed={chosen < 0} style={chip(chosen < 0)} onClick={() => pick(null)}><span className={cx("text-slate-600")}>현재 값 유지</span></button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
         )}
         {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있습니다.</p>}
         {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키 없음: 시연용 코드 읽기. &quot;항목 이름 + 값&quot; 형식만 읽어 실제 AI보다 누락 가능.</p>}
@@ -521,7 +522,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       </div>
       {notice.length > 0 && <ul className={cx("mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800")}>{notice.map((w) => <li key={w}>{w}</li>)}</ul>}
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
-        <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>{scope ? '← 자료 다시 고르기' : '← 탭별로 올리기'}</button>
+        <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>{scope ? '← 자료 다시 고르기' : '← 종류별로 올리기'}</button>
         <div className={cx("flex items-center gap-3")}>
           {flagged > 0 && <span className={cx("text-xs text-amber-700")}>확인 필요 {flagged}개</span>}
           <button disabled={pending || preparing || needs_product || sendable.length === 0} onClick={send} className={cx(ui.btnPrimary)}>
