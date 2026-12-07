@@ -1,7 +1,7 @@
 "use client";
 
 // 일정 등록·수정, 일정 상세(수정·삭제), 날짜별 일정 목록. cursor_test의 EventFormModal·EventDetailModal 흐름을 따른다.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
 import { DateSelect } from "./date_select";
@@ -143,7 +143,16 @@ export function EventFormDialog({
   // 직접 친 날짜·시간을 알아듣지 못한 칸 (Enter를 눌러도 강조한 값으로 바꾸지 않고, 고칠 때까지 오류를 띄우고 저장을 막는다)
   const [bad_inputs, set_bad_inputs] = useState<Partial<Record<BadField, boolean>>>({});
 
+  // 마지막으로 올바르던 시작 시간. 시작 시간을 잘못 쳐서 값이 잠시 비어도, 다시 고칠 때 원래 걸리는 시간으로 종료 시간을 맞춘다
+  // (10:00~12:30에서 25:61 → 10:00으로 고치면 종료 12:30 그대로, PR #37 3차 리뷰)
+  const last_start_ref = useRef<string | null>(null);
+  // 마지막으로 올바르던 종료 시간 (종일 일정을 켰다 끄면 잘못 친 종료 칸을 이 값으로 되돌린다)
+  const last_end_ref = useRef<string | null>(null);
+  // 종료 시간 칸에 못 알아들은 글자가 남아 있으면 시작 시간을 바꿔도 종료 시간을 몰래 바꾸지 않는다
+  const bad_end_ref = useRef(false);
+
   function mark_bad(field: BadField, bad: boolean) {
+    if (field === "end_time") bad_end_ref.current = bad;
     set_bad_inputs((current) => (Boolean(current[field]) === bad ? current : { ...current, [field]: bad }));
     set_errors((current) => {
       if (bad) return { ...current, [field]: bad_input_message[field] };
@@ -160,15 +169,38 @@ export function EventFormDialog({
     });
   }
 
-  /** 시작 시간을 바꾸면 종료 시간도 원래 걸리는 시간만큼 함께 옮긴다 (같은 날 일정, 자정을 넘기지 않는 범위) */
+  /** 종료 시간을 바꾼다. 바꾸기 전 값이 올바르면 기억해 둔다 */
+  function change_end_time(value: string) {
+    set_form((current) => {
+      if (current.end_time && /^\d{2}:\d{2}$/.test(current.end_time)) last_end_ref.current = current.end_time;
+      return { ...current, end_time: value };
+    });
+  }
+
+  /**
+   * 종일 일정 켜고 끄기. 시간 칸은 종일이면 화면에서 빠졌다가 끄면 새로 생기므로(친 글자는 사라짐),
+   * 잘못 친 시간 칸은 Esc처럼 마지막으로 올바르던 값으로 되돌리고 그 안내를 지운다 (빈 칸에 '알 수 없는 시간' 안내가 남지 않게)
+   */
+  function change_all_day(all_day: boolean) {
+    const restore: Partial<Pick<EventInput, "start_time" | "end_time">> = {};
+    if (bad_inputs.start_time && last_start_ref.current) restore.start_time = last_start_ref.current;
+    if (bad_inputs.end_time && last_end_ref.current) restore.end_time = last_end_ref.current;
+    set_form((current) => ({ ...current, all_day, ...restore }));
+    mark_bad("start_time", false);
+    mark_bad("end_time", false);
+  }
+
+  /** 시작 시간을 바꾸면 종료 시간도 원래 걸리는 시간만큼 함께 옮긴다 (같은 날 일정, 자정을 넘기지 않는 범위).
+   *  시작 칸이 잘못된 글자로 잠시 비어 있었으면 마지막으로 올바르던 시작 시간 기준, 종료 칸에 잘못된 글자가 있으면 옮기지 않음 */
   function change_start_time(value: string) {
     set_form((current) => {
       const next = { ...current, start_time: value };
       const minutes = (time: string | null) => (time && /^\d{2}:\d{2}$/.test(time) ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null);
-      const old_start = minutes(current.start_time);
+      if (minutes(current.start_time) !== null) last_start_ref.current = current.start_time;
+      const old_start = minutes(current.start_time) ?? minutes(last_start_ref.current);
       const old_end = minutes(current.end_time);
       const new_start = minutes(value);
-      if (current.start_date === current.end_date && new_start !== null) {
+      if (current.start_date === current.end_date && new_start !== null && !bad_end_ref.current) {
         const length = old_start !== null && old_end !== null && old_end > old_start ? old_end - old_start : 60;
         const end = Math.min(new_start + length, 23 * 60 + 59);
         if (end > new_start) next.end_time = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
@@ -278,7 +310,7 @@ export function EventFormDialog({
         <div className={styles.check_block}>
           <div className={styles.check_row}>
             <label className={styles.check_label}>
-              <input type="checkbox" checked={form.all_day} onChange={(e) => set("all_day", e.target.checked)} />
+              <input type="checkbox" checked={form.all_day} onChange={(e) => change_all_day(e.target.checked)} />
               종일 일정
             </label>
             {local_country && (
@@ -317,7 +349,7 @@ export function EventFormDialog({
                 <TimeSelect
                   id="event_end_time"
                   value={form.end_time ?? ""}
-                  on_change={(value) => set("end_time", value)}
+                  on_change={change_end_time}
                   start_from={form.start_date === form.end_date ? form.start_time : null}
                   invalid={Boolean(errors.end_time)}
                   on_bad_input={(bad) => mark_bad("end_time", bad)}

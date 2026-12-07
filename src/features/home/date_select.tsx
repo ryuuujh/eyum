@@ -10,6 +10,7 @@
 // 값을 비워 저장할 때 날짜 오류로 막는다(예전 값이 몰래 저장되지 않게). 종료일이 시작일보다 앞이면 그대로 넘겨 저장 때 안내한다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
+import { place_popup } from "./popup_place";
 import { add_days, build_month_grid, diff_days, format_date_ko, parse_date_key, shift_month, to_date_key, today_key, type MonthRef } from "./home_time";
 
 const panel_height = 330;
@@ -93,11 +94,11 @@ export function DateSelect({
     const panel = panel_ref.current;
     const input = input_ref.current;
     if (!panel || !input) return;
+    // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
     const rect = input.getBoundingClientRect();
-    const below = rect.bottom + 4;
-    const top = below + panel_height > window.innerHeight - 8 ? Math.max(8, rect.top - 4 - panel_height) : below;
-    panel.style.left = `${Math.min(rect.left, window.innerWidth - 272)}px`;
-    panel.style.top = `${top}px`;
+    const spot = place_popup(input, { width: 264, height: Math.max(panel_height, panel.offsetHeight) }, Math.min(rect.left, window.innerWidth - 272));
+    panel.style.left = `${spot.left}px`;
+    panel.style.top = `${spot.top}px`;
   }
 
   function open_list() {

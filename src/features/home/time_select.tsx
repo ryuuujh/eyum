@@ -8,6 +8,7 @@
 // 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버리고 치기 전 값으로 되돌린다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
+import { place_popup } from "./popup_place";
 
 const step_minutes = 30;
 const list_height = 240;
@@ -111,12 +112,13 @@ export function TimeSelect({
     const panel = panel_ref.current;
     const input = input_ref.current;
     if (!panel || !input) return;
+    // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
     const rect = input.getBoundingClientRect();
-    const below = rect.bottom + 4;
-    const top = below + list_height > window.innerHeight - 8 ? Math.max(8, rect.top - 4 - list_height) : below;
-    panel.style.left = `${rect.left}px`;
-    panel.style.top = `${top}px`;
-    panel.style.width = `${Math.max(rect.width, 176)}px`;
+    const width = Math.max(rect.width, 176);
+    const spot = place_popup(input, { width, height: list_height }, rect.left);
+    panel.style.left = `${spot.left}px`;
+    panel.style.top = `${spot.top}px`;
+    panel.style.width = `${width}px`;
   }
 
   function open_list() {
