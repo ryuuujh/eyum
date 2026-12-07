@@ -1,6 +1,6 @@
 // 등록 · 수정 화면의 입력 모델과 저장 규칙 (Claude)
 // 규칙: 사람이 새로 적거나 바꾼 값 = confirmed. 빈 칸은 답변(제조사에 확인 중 등)에 따라 상태를 정한다.
-import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type LabelPackLevel, type LabelText, type Nutrition,
+import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type LabelNutrition, type LabelPackLevel, type LabelText, type Nutrition,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
@@ -12,6 +12,48 @@ export function composite_text(src: Record<string, unknown> | null | undefined, 
   const c = COMPOSITE_FIELDS[key];
   const v = c.cols.map((k) => src?.[k]).map((x) => (x == null ? '' : String(x).trim()));
   return v.some((x) => x !== '') ? v.map((x) => x || '?').join(' × ') : '';
+}
+
+// ---- 완제품 표시 영양정보 (12/7) ----
+/** 표시 영양정보 항목 이름 · 단위 (화면 · 글 모양 공통) */
+export const LABEL_NUT_NAMES: Record<keyof Nutrition, [string, string]> = {
+  kcal: ['열량', 'kcal'], sodium_mg: ['나트륨', 'mg'], carb_g: ['탄수화물', 'g'], sugar_g: ['당류', 'g'], fat_g: ['지방', 'g'],
+  sat_fat_g: ['포화지방', 'g'], trans_fat_g: ['트랜스지방', 'g'], cholesterol_mg: ['콜레스테롤', 'mg'], protein_g: ['단백질', 'g'], fiber_g: ['식이섬유', 'g'],
+};
+export type LabelNutForm = { basis: string; values: Record<keyof Nutrition, string> };
+export const empty_label_nut = (): LabelNutForm => ({ basis: '', values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as LabelNutForm['values'] });
+
+/** 상태 · 화면용 한 줄: "1컵(110g)당 · 열량 250 kcal · 나트륨 410 mg". 숫자가 하나도 없으면 '' */
+export function label_nutrition_text(n: { basis?: string | null; values: Partial<Record<keyof Nutrition, string | number | null>> } | null | undefined): string {
+  if (!n) return '';
+  const parts = NUTRIENT_KEYS.filter((k) => n.values[k] != null && String(n.values[k]).trim() !== '')
+    .map((k) => `${LABEL_NUT_NAMES[k][0]} ${String(n.values[k]).trim()} ${LABEL_NUT_NAMES[k][1]}`);
+  if (!parts.length) return '';
+  return [n.basis?.trim(), ...parts].filter(Boolean).join(' · ');
+}
+
+const LABEL_NUT_RE: Record<keyof Nutrition, RegExp> = {
+  kcal: /(?:열량|칼로리|energy|calories)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*kcal/i,
+  sodium_mg: /(?:나트륨|sodium)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  carb_g: /(?:탄수화물|carbohydrate)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  sugar_g: /(?:당류|sugars?)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  fat_g: /(?<!포화|트랜스|saturated |trans )(?:지방|fat)(?!산)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  sat_fat_g: /(?:포화지방|saturated fat)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  trans_fat_g: /(?:트랜스지방|trans fat)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  cholesterol_mg: /(?:콜레스테롤|cholesterol)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  protein_g: /(?:단백질|protein)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+  fiber_g: /(?:식이섬유|dietary fib(?:er|re))[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+};
+/** 자료 글 → 표시 영양정보 ("1컵(110g)당 250 kcal, 나트륨 410 mg"). 기준은 첫 "…당" 앞부분 */
+export function parse_label_nutrition(text: string): LabelNutForm {
+  const out = empty_label_nut();
+  out.basis = text.match(/(\d+\s*(?:개|컵|봉|팩|회|인분)?\s*\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)\s*당|\d+(?:\.\d+)?\s*(?:g|mL|ml|개|컵|봉|팩)\s*당)/)?.[1]?.trim() ?? '';
+  for (const k of NUTRIENT_KEYS) {
+    const m = text.match(LABEL_NUT_RE[k]);
+    const v = m?.[1] ?? m?.[2];
+    if (v) out.values[k] = v.replace(/,/g, '');
+  }
+  return out;
 }
 
 /** 빈 칸에 고르는 답변. confirm = 값이 맞다고 확인 */
@@ -26,7 +68,7 @@ export const ANSWER_LABEL: Record<Exclude<Answer, '' | 'confirm'>, string> = {
 export const PRODUCT_TEXT_KEYS = [
   'name_ko', 'name_en', 'net_content_value', 'net_content_unit', 'net_content_note', 'serving_desc', 'servings_per_pack',
   'storage_condition', 'date_type', 'date_period', 'manufacturer_name', 'finished_country', 'gtin', 'halal', 'storage_text', 'cooking_en',
-  'caution_en', 'claims', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm',
+  'caution_en', 'claims', 'food_type_kr', 'report_no', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm',
 ] as const;
 export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
@@ -60,6 +102,7 @@ export type ProductForm = {
   p: Record<(typeof PRODUCT_TEXT_KEYS)[number], string>;
   comps: CompForm[];
   packaging: { part: string; material: string; separable: '' | '분리됨' | '붙어 있음' }[];
+  label_nut: LabelNutForm;                      // 완제품 표시 영양정보 (12/7)
   exp: Record<(typeof EXPORT_TEXT_KEYS)[number], string>;
   labels: { language: string; pack_level: LabelPackLevel; item_key: LabelItemKey; text: string; source: string }[];   // 기존 라벨 문구
   answers: Record<string, Answer>;              // key: statusKey()
@@ -139,6 +182,7 @@ export function tracked_fields(f: ProductForm): Tracked[] {
   const pv = (k: string): string => {
     if (k === 'packaging') return f.packaging.filter((x) => x.material.trim()).map((x) => `${x.part} ${x.material}`).join(', ');
     if (k === 'halal') return blank_tri(f.p.halal);
+    if (k === 'label_nutrition') return label_nutrition_text(f.label_nut);
     if (k in COMPOSITE_FIELDS) return composite_text(f.p, k);
     return s((f.p as Record<string, string>)[k]).trim();
   };
@@ -220,6 +264,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
       };
     }),
     packaging: (d?.packaging ?? []).map((x) => ({ part: x.part, material: s(x.material), separable: (x.separable ?? '') as '' })),
+    label_nut: p.label_nutrition ? { basis: s(p.label_nutrition.basis), values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(p.label_nutrition!.values?.[k])])) as LabelNutForm['values'] } : empty_label_nut(),
     exp: Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, s(d?.exportInfo?.[k as keyof ProductExport])])) as ProductForm['exp'],
     labels: (d?.labelTexts ?? []).map((x) => ({ language: x.language, pack_level: x.pack_level, item_key: x.item_key, text: x.text, source: s(x.source) })),
     answers: {},
@@ -328,6 +373,9 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const value = f.p[key as keyof ProductForm['p']];
     if (value.trim() && !(decimal_value(value) > 0)) e.push({ message: `${label}을(를) 0보다 큰 숫자로 입력 소수점은 점(.) 사용`, tab: 'basic', field: key });
   }
+  const bad_label = NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '' && !(decimal_value(f.label_nut.values[k]) >= 0));
+  if (bad_label.length) e.push({ message: `완제품 표시 영양정보는 0 이상의 숫자만 가능 (${bad_label.map((k) => LABEL_NUT_NAMES[k][0]).join(', ')}).`, tab: 'nutrition' });
+  if (NUTRIENT_KEYS.some((k) => f.label_nut.values[k].trim() !== '') && !f.label_nut.basis.trim()) e.push({ message: '완제품 표시 영양정보의 기준 입력 (예: 1컵(110g)당)', tab: 'nutrition' });
   for (const [key, issue] of Object.entries(export_issues(f.exp))) {
     const label = EXPORT_FIELDS.find((field) => field.key === key)?.label ?? '수출 · 물류';
     e.push({ message: `${label}: ${issue}`, tab: 'export' });
@@ -395,6 +443,8 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   const p: Record<string, unknown> = { id: f.id, code: f.code, status: before?.product.status ?? 'draft', export_selected: before?.product.export_selected ?? false };
   for (const k of PRODUCT_TEXT_KEYS) p[k] = Object.hasOwn(PRODUCT_NUMBER_LABELS, k) ? num(f.p[k]) : txt(f.p[k]);
   p.halal = f.p.halal || '미확인';
+  const label_values = Object.fromEntries(NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '').map((k) => [k, num(f.label_nut.values[k])]));
+  p.label_nutrition = Object.keys(label_values).length ? ({ basis: txt(f.label_nut.basis), values: label_values } satisfies LabelNutrition) : null;
 
   const components: Component[] = f.comps.map((c) => {
     const old = base?.components.find((x) => x.component.id === c.id);

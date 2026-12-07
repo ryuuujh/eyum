@@ -7,7 +7,7 @@ import { cx, PageHeader, TabBar, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
-import { change_component_unit, content_amount_warning, export_issues, form_issues, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
+import { change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
@@ -230,6 +230,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const saved_at = saved_draft.draft ? new Date(saved_draft.draft.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 
   const tracked = useMemo(() => tracked_fields(f), [f]);
+  const label_nut_text = tracked.find((t) => t.entity === 'product' && t.def.key === 'label_nutrition')?.value ?? '';
   const empty_by_tab = useMemo(() => {
     const m: Record<TabKey, number> = { basic: 0, comps: 0, nutrition: 0, label: 0, export: 0 };
     for (const t of tracked) {
@@ -366,8 +367,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <PText k="date_period" label="기한" />
               <PText k="manufacturer_name" label="완제품 제조원" />
               <PText k="finished_country" label="완제품 제조국" />
+              <PText k="food_type_kr" label="완제품 식품유형" />
             </div>
-            <Optional names={['내용량 비고', '1회 제공량', '한 봉 몇 회']}>
+            <Optional names={['완제품 품목보고번호', '내용량 비고', '1회 제공량', '한 봉 몇 회']}>
+              <PText k="report_no" label="완제품 품목보고번호" />
               <PText k="net_content_note" label="내용량 비고" />
               <PText k="serving_desc" label="1회 제공량" />
               <PText k="servings_per_pack" label="한 봉 몇 회" />
@@ -480,14 +483,21 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         {tab === 'nutrition' && (
           <div>
             {f.comps.some(unit_moved) && <p className={cx("mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위가 바뀐 구성품({f.comps.filter(unit_moved).map((c) => c.name || '구성품').join(', ')})영양값을 새 기준으로 입력하거나 비워 둠.</p>}
-            <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체 100mL)당 값을 입력하면 제품 전체 값 자동 합산.</p>
+            <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체 100mL)당 값을 입력하면 제품 전체 값 자동 합산. 포장에 적힌 영양정보가 따로 있으면 오른쪽 포장 표시값 열에 입력.</p>
+            <div className={cx("mb-4 max-w-xl")}>
+              <Row label="표시 기준" tag={<Tag entity="product" id={f.id} k="label_nutrition" value={label_nut_text} />}>
+                <input id="product-field-label_nutrition" className={cx(tone('product', f.id, 'label_nutrition', label_nut_text))} value={f.label_nut.basis} placeholder="예: 1컵(110g)당 · 최종 포장 영양정보 기준"
+                  onChange={(e) => setF((y) => ({ ...y, label_nut: { ...y.label_nut, basis: e.target.value } }))} />
+              </Row>
+            </div>
             <div className={cx("overflow-x-auto")}>
               <table className={cx("w-full min-w-[640px] text-sm")}>
                 <thead>
                   <tr className={cx("text-left text-slate-500")}>
                     <th className={cx("py-2 pr-3 font-medium")}>성분</th>
                     {f.comps.map((c) => <th key={c.id} className={cx("px-2 py-2 font-medium")}>{c.name || '구성품'} <span className={cx("font-normal")}>({c.unit === 'mL' ? '100mL' : '100g'}당)</span></th>)}
-                    <th className={cx("whitespace-nowrap px-2 py-2 font-medium text-primary")}>제품 전체</th>
+                    <th className={cx("whitespace-nowrap px-2 py-2 font-medium text-primary")}>구성품 합산</th>
+                    <th className={cx("whitespace-nowrap px-2 py-2 font-medium")}>포장 표시값 <span className={cx("font-normal")}>({f.label_nut.basis.trim() || '기준 입력'})</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -504,6 +514,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                         </td>
                       ))}
                       <td className={cx("px-2 py-1.5 font-semibold")}>{nutrition_preview.total[k] == null ? '—' : Math.round(nutrition_preview.total[k]! * 100) / 100}</td>
+                      <td className={cx("px-2 py-1.5")}>
+                        <input aria-label={`포장 표시값 ${LABEL_NUT_NAMES[k][0]}`} className={cx(`${f.label_nut.values[k] === '' ? `${bare} ${TONE.empty}` : input} py-1.5`)} inputMode="decimal" value={f.label_nut.values[k]}
+                          onChange={(e) => setF((y) => ({ ...y, label_nut: { ...y.label_nut, values: { ...y.label_nut.values, [k]: e.target.value } } }))} />
+                      </td>
                     </tr>
                   ))}
                   <tr className={cx("border-t border-slate-200")}>
@@ -516,6 +530,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                         {unit_moved(c) && <p className={cx("mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800")}>단위가 {orig_unit[c.id]}에서 {c.unit}로 변경됨. 100{c.unit}당 값 확인 후 자료 입력.</p>}
                       </td>
                     ))}
+                    <td />
                     <td />
                   </tr>
                 </tbody>
@@ -640,9 +655,9 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <ENum k="ctn_net_kg" label="CTN 순중량" unit="kg" />
               <ENum k="ctn_gross_kg" label="CTN 총중량" unit="kg" />
               <Multi label="CTN 크기 (cm)" k="ctn_size" cols={['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm']} names={['가로', '세로', '높이']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} />
-              <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
             </div>
-            <Optional names={['팔레트 크기 · 단수']}>
+            <Optional names={['팔레트 적재', '팔레트 크기 · 단수']}>
+              <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
               <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_layers']} names={['가로', '세로', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
             </Optional>
           </>

@@ -1,6 +1,6 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, new_comp, nutrition_basis_units, nutrition_value_issues, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
@@ -230,6 +230,11 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       if (at > 0) return { part: p.slice(0, at).trim(), material: p.slice(at + 1).trim(), separable: (/분리\s*불가/.test(p) ? '붙어 있음' : '') as '' | '붙어 있음' };
       const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const };
     });
+  } else if (field === 'label_nutrition') {
+    // 완제품 표시 영양정보 (12/7): 읽은 항목만 바꾸고 기준은 새로 읽혔을 때만 바꾼다
+    const read = parse_label_nutrition(v);
+    for (const k of NUTRIENT_KEYS) if (read.values[k]) f.label_nut.values[k] = read.values[k];
+    if (read.basis) f.label_nut.basis = read.basis;
   } else if (field === 'net_content_value') {
     f.p.net_content_value = first_num(v);
     const u = v.match(/(kg|mL|ml|L|g)\b/)?.[1]; if (u) f.p.net_content_unit = u === 'ml' ? 'mL' : u;

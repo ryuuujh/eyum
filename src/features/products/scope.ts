@@ -6,9 +6,9 @@ export const TAB_NAME = FORM_TAB_LABEL;
 
 /** 팝업 탭 아래 "찾는 칸" 한 줄 */
 export const TAB_LOOKS_FOR: Record<FormTab, string> = {
-  basic: '제품명 · 식품유형 · 제조원 · 보관 조건',
+  basic: '제품명 · 완제품 식품유형 · 제조원 · 보관 조건',
   comps: '구성품 · 양 · 원재료 · 알레르기',
-  nutrition: '구성품별 영양성분 · 영양표 출처',
+  nutrition: '구성품별 영양성분 · 영양표 출처 · 완제품 표시 영양정보',
   label: '포장재질 · 바코드 · 라벨 문구 · 소비기한',
   export: '입수 · CTN 중량 · 크기 · 팔레트 · HS',
 };

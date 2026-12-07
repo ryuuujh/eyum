@@ -14,7 +14,7 @@ const _sampleProducts: Product[] = [{
   date_type: null, date_period: null, manufacturer_name: null, gtin: null, halal: '미확인',
   storage_text: null, cooking_en: null, caution_en: null, claims: null,
   pack_w_mm: null, pack_d_mm: null, pack_h_mm: null, label_w_mm: null, label_h_mm: null,
-  outer_label_w_mm: null, outer_label_h_mm: null, export_selected: true, status: 'draft',
+  outer_label_w_mm: null, outer_label_h_mm: null, food_type_kr: null, report_no: null, label_nutrition: null, export_selected: true, status: 'draft',
   created_at: sample_time, updated_at: sample_time,
 }];
 
