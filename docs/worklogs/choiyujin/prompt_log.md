@@ -863,3 +863,17 @@
   - 명세: Port of Loading·Terms·Address 행, PI 바이어 읽기 규칙
 - 후속 지시: 미검증 항목까지 확인한 뒤 커밋·푸시
   - 확인 중 남은 점(나눈 뒤 Address 한 줄만 고치면 예전 Address 1·2가 그대로 나감)도 같은 문제라 고침: `CiplDoc.addr_split_from`(마지막으로 나눈 한 줄)을 저장하고, 지금 한 줄과 다르면 "바이어 주소 분리 필요"로 막음. 예전 저장값은 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 봄(`normalize_doc`). `types.ts`·`defaults.ts`·`storage.ts`·`calc.ts`·`cipl_screen.tsx`
+
+## 2026-12-07 / PR #36 2차 리뷰 반영 (세로 병합 + Seller, 인도조건 지정 장소, 빈 칸 라벨, 예전 초안 장소)
+
+- 요청(리뷰어 전달): ① 바이어 주소를 B2:B3에 세로 병합하고 A3에 Seller를 쓰면 아래 판매자 이메일·세금번호가 아직 바이어로 들어감 ② 인도조건에만 CIF MARSEILLE-FOS·DAP LYON을 쓰면 엑셀에 CIF LE HAVRE·DAP PARIS로 나옴. 빈 적재항 바로 아래 Port of Discharge를 항구명으로 읽는 경우, 예전 초안의 지정 장소도 확인
+- 원인
+  - ① 1차에서 넣은 "같은 열 세로 병합 칸은 건너뛰기"가 "왼쪽 라벨 열에 글이 있으면 멈춤"보다 먼저 실행돼, B3(병합 빈 칸)을 건너뛰고 A3 Seller를 보지 못함
+  - ② PI에 장소 칸이 없으면 인도조건 장소를 E·F조건 적재항에만 썼고, CFR·CIF·D조건은 버려 기본값(LE HAVRE·PARIS)이 나감. 값 읽기(`value_of`)가 오른쪽이 비면 아래 칸을 그대로 값으로 씀 → 아래가 "Port of Discharge" 라벨이어도 항구명으로 읽음. 예전 저장값 "DAP LYON"은 불러올 때 코드만 남겨 LYON이 사라짐
+- 바뀐 점
+  - `pi_import.ts`: 바이어 묶음에서 "왼쪽 라벨 열에 글 → 멈춤"을 병합 칸 건너뛰기보다 먼저. `is_label`(구역 제목·":"로 끝나는 글·Currency 등)로 오른쪽/아래 칸이 라벨이면 빈 값. 인도조건 지정 장소를 E·F조건 → 적재항, CFR·CIF → 양하항, 나머지 → 최종 도착지에 채움(칸 값이 우선). 장소 함수들은 `defaults.ts`로 옮김(`place_name`·`pol_value`·`terms_place_of`)
+  - `types.ts`·`defaults.ts`·`storage.ts`: `CiplDoc.terms_place`(예전 저장값의 지정 장소). 불러올 때 "DAP LYON" → incoterms "DAP" + terms_place "LYON"
+  - `calc.ts`: `terms_place_check` — 예전 장소와 지금 서류 장소가 다르면 저장 막힘 "인도조건 장소 확인: 예전 값 … ↔ 지금 … (… 칸에서 고르거나 [예전 장소 무시])". `cipl_blockers`에 수출국을 넘김(`declaration_screen.tsx`도)
+  - `cipl_screen.tsx`: Terms of delivery 칸 아래 안내·[예전 장소 무시] 버튼, 인도조건·장소 칸을 고르면 terms_place 비움
+  - 명세: Terms of delivery 행, PI 바이어 읽기 규칙, 시험 표 2줄
+- 남은 점: 실제 바이어 PI에서 왼쪽 열에 라벨이 아닌 글(예: 주소 일부)이 있으면 그 줄에서 멈춤 — 지금까지 받은 더미 PI 3개는 영향 없음

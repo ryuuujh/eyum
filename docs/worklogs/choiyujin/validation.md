@@ -709,3 +709,15 @@
   - 엑셀 내려받기: Port of Loading 인천 → 칸 옆 "서류 FOB INCHEON", 받은 파일 CI Terms of delivery "FOB INCHEON", Port of Loading "INCHEON, R.O.KOREA", CONSIGNEE Address "27 bis Rue de la Roquette, … 75011 Paris, FRANCE", PL 비고 "* Terms of delivery : FOB INCHEON". 확인 후 적재항 부산·원래 주소로 되돌리고 가로채기 해제
   - Node 시험 20개 통과(나눈 뒤 한 줄만 고침 → 막힘, 예전 저장값 → 막지 않음 추가). 타입 검사·린트 오류 0
 - 미검증: 실제 AI 응답(서버 AI 꺼짐, 늦은 응답은 가짜 응답으로 확인), 실제 DB 제품 정보로 엑셀 받기
+
+## 2026-12-07 / PR #36 2차 리뷰 반영 (세로 병합 + Seller, 인도조건 지정 장소, 빈 칸 라벨, 예전 초안 장소)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트, ExcelJS로 PI를 만들어 `grid_from_xlsx`·`parse_pi`·`normalize_doc`·`terms_text`·`output_blockers` 실행). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(Buyer A3/B3, 주소 B4:B5 세로 병합, A5 Seller, 아래 판매자 이메일·VAT, Incoterms "DAP LYON", 빈 Port of Loading 바로 아래 Port of Discharge) 업로드 → 반영 → [주소 분리] → 엑셀 내려받기. 1차 때처럼 제품·부속물품 응답만 브라우저에서 가로채 DB 관련 막힘을 없앰(코드·DB 변경 없음)
+- 관찰한 결과
+  - 고치기 전(리뷰어 보고·코드 확인): 세로 병합 + A3 Seller → 바이어 이메일·Tax Code에 판매자 값 / "CIF MARSEILLE-FOS"·"DAP LYON"만 → 서류 CIF LE HAVRE·DAP PARIS / 빈 적재항 아래 라벨을 값으로 읽을 수 있음 / 예전 저장값 "DAP LYON"은 코드만 남음
+  - 고친 뒤 Node 시험 통과: 2차 19개(위 경우 + "CFR Marseille-Fos, France"·"DDP Lyon Incoterms 2020", 칸 값 우선, "Port of Loading:" 오른쪽 라벨), 1차 시험 8·12개 그대로 통과, 더미 PI 3개 적재항 BUSAN·도착지 PARIS·양하항 LE HAVRE 그대로
+  - 화면: 확인 창 Company "Test Buyer SARL"만 바이어 값, Tax Code·Attn·E-mail·Tel 미확인(판매자 값 없음), Address 한 줄, Terms FOB → DAP, Port of Loading 미확인(라벨을 값으로 안 읽음), Final Destination PARIS → LYON, Port of Discharge 미확인. 반영·[주소 분리](로컬 AI 꺼짐 503 → 규칙 분리) 후 칸 옆 "서류 DAP LYON", 받은 엑셀 CI Terms of delivery "DAP LYON"·Final Destination "LYON, FRANCE"
+  - 예전 초안: 저장값을 "DAP MARSEILLE"(terms_place 없음, 도착지 빈 칸)로 바꾸고 새로 고침 → "인도조건 장소 확인: 예전 값 "DAP MARSEILLE" ↔ 지금 "DAP LYON" … 저장 막힘", 엑셀 버튼 꺼짐, 칸 아래 안내·[예전 장소 무시] → 누르면 막힘 사라짐·엑셀 켜짐. 다시 같은 값으로 불러와 Final Destination MARSEILLE 선택 → 막힘 사라짐·"서류 DAP MARSEILLE". "DAP LYON"은 지금 기본 도착지(바이어 도시 Lyon)와 같아 막지 않음
+  - 안내 문구 조사 "Final Destination를" → "Final Destination 칸에서"로 고침. 고친 뒤 타입 검사·린트 오류 0
+- 참고: 확인 뒤 브라우저 CI/PL은 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영해 원래 바이어(Le Marché Gourmand SAS, Paris)·FOB·도착지 PARIS로 되돌리고 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭에서 "인도조건 장소 확인" 막힘 화면(같은 `cipl_blockers` 사용, 타입 검사만)

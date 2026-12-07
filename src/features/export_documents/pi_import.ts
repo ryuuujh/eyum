@@ -7,22 +7,7 @@ import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyH
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
-import { POL_OPTIONS, incoterm_code } from "./defaults";
-
-// 장소 칸: 끝의 국가명만 떼고 나머지는 쉼표가 있어도 그대로 둔다 ("Fos-sur-Mer, Marseille, France" → "FOS-SUR-MER, MARSEILLE", #36 리뷰)
-const COUNTRY_TAIL = /,\s*(france|french republic|republic of singapore|singapore|republic of korea|r\.?\s?o\.?\s?korea|south korea|korea)\.?$/i;
-function place(v: string) {
-  let s = String(v || "").split("\n")[0].replace(/\b(sea)?port( of)?\b/gi, " ").replace(/\s+/g, " ").trim();
-  while (COUNTRY_TAIL.test(s)) s = s.replace(COUNTRY_TAIL, "").trim();
-  return s.replace(/[\s,]+$/, "").toUpperCase();
-}
-/** 적재항 → 선택 목록 값 ("Incheon, Korea" → "INCHEON, R.O.KOREA", "ICN" → 인천공항). 목록에 없으면 "도시, R.O.KOREA" */
-function pol_value(v: string) {
-  const city = place(String(v || "").replace(/\b(r\.?\s?o\.?\s?korea|republic of korea|south korea|korea)\.?$/i, ""));
-  if (!city) return "";
-  const hit = POL_OPTIONS.find((o) => o.value.split(",")[0] === city || o.code === city);
-  return hit ? hit.value : `${city}, R.O.KOREA`;
-}
+import { incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
 import type { Buyer, CountryCode, SourceProduct } from "./types";
 
 /**
@@ -111,6 +96,8 @@ export function grid_from_csv(t: string): string[][] {
 
 // ---------- 표 → 항목 ----------
 const SECTION = /^(seller|shipper|exporter|beneficiary|buyer|consignee|importer|bill to|sold to|ship to|notify|payment|terms? of|price terms?|incoterms?|delivery terms?|port of|final destination|destination|description|remarks?|bank)\b/i;
+/** PI 칸 이름(라벨)인지: 구역 제목, 거래 조건 칸 이름, ":"로 끝나는 글 */
+const is_label = (t: string) => !!t && (SECTION.test(t) || /[:：]\s*$/.test(t) || /^(currency|curr\.?|vessel|flight|sailing|invoice|date|pi no\.?|marks?)\b/i.test(t));
 const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
@@ -201,11 +188,12 @@ const kv_key = (k: string) => {
 export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   const at = (r: number, c: number) => String((g[r] ?? [])[c] ?? "").trim();
   const R = g.length, W = Math.max(0, ...g.map((l) => l.length));
+  // 라벨 오른쪽(없으면 아래) 칸의 값. 그 칸이 다른 라벨이면 값이 빈 것으로 본다 (#36 2차 리뷰: 빈 적재항 아래 "Port of Discharge"를 항구명으로 읽던 문제)
   const value_of = (r: number, c: number) => {
     const t = at(r, c), i = t.search(/[:：]/);
     if (i >= 0 && t.slice(i + 1).trim()) return t.slice(i + 1).trim();
-    for (let k = c + 1; k < W; k++) if (at(r, k)) return at(r, k);
-    return at(r + 1, c);
+    for (let k = c + 1; k < W; k++) if (at(r, k)) return is_label(at(r, k)) ? "" : at(r, k);
+    return is_label(at(r + 1, c)) ? "" : at(r + 1, c);
   };
   const find = (re: RegExp): [number, number] | null => {
     for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) { const t = at(r, c); if (t && re.test(t)) return [r, c]; }
@@ -222,11 +210,18 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   let doc_currency: CurrencyHit = { code: null, dollar_only: false };
   if ((p = find(/^(currency|curr\.?|통화)\b/i))) doc_currency = detect_currency(value_of(...p));
   x.currency = doc_currency.code;
-  if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place(value_of(...p));
-  if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place(value_of(...p));
+  if ((p = find(/^(port of (discharge|destination|unloading)|discharge port|destination port)\b/i))) x.pod = place_name(value_of(...p));
+  if ((p = find(/^(final destination|place of delivery|destination)\b/i))) x.dest = place_name(value_of(...p));
   // 적재항 (#36 리뷰: 읽지 않아 FOB INCHEON PI도 서류에 FOB BUSAN으로 나가던 문제). 칸이 없으면 E·F조건 인도조건의 장소("FOB Incheon")로
   if ((p = find(/^(port of (loading|shipment|departure|export)|loading port|place of (loading|shipment)|pol)\b/i))) x.pol = pol_value(value_of(...p));
-  if (!x.pol && ["EXW", "FCA", "FAS", "FOB"].includes(x.incoterms ?? "")) x.pol = pol_value(terms_raw.toUpperCase().split(x.incoterms!)[1] ?? "");
+  // 칸이 없으면 인도조건의 지정 장소로 채운다 (#36 2차 리뷰: "CIF MARSEILLE-FOS"·"DAP LYON"만 적힌 PI가 CIF LE HAVRE·DAP PARIS로 나가던 문제)
+  // E·F조건 → 적재항, CFR·CIF → 양하항, CPT·CIP·D조건 → 최종 도착지. 칸에 적힌 값이 있으면 그 값이 우선
+  const named = x.incoterms ? terms_place_of(terms_raw, x.incoterms) : "";
+  if (named) {
+    if (["EXW", "FCA", "FAS", "FOB"].includes(x.incoterms!)) x.pol ||= pol_value(named);
+    else if (["CFR", "CIF"].includes(x.incoterms!)) x.pod ||= named;
+    else x.dest ||= named;
+  }
 
   // 바이어 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
   let bp: [number, number] | null = null;
@@ -241,11 +236,12 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       const t = at(r, col);
       // 같은 열 위쪽에서 이어진 세로 병합 칸의 아래 줄은 빈 칸으로 읽힌다 → 끝으로 보지 않고 건너뛴다 (12/07: 주소가 C7~C10 병합이면 그 아래 Attn·Tel·Email·VAT를 못 읽던 문제)
       // 가로 병합(다른 열에서 시작한 Seller 제목 등)은 건너뛰지 않고 바이어 묶음의 끝으로 본다 (#36 리뷰: 판매자 연락처·세금번호가 바이어로 들어가던 문제)
+      // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency·Seller 등)이 나오면 그 줄부터는 바이어 정보가 아니다.
+      // 병합 칸 건너뛰기보다 먼저 본다 (#36 2차 리뷰: 주소 B2:B3 병합 + A3 Seller면 아래 판매자 이메일·세금번호를 읽던 문제)
+      if (r > r0 && col !== c0 && at(r, c0)) break;
       const master = g.merged?.get(`${r},${col}`);
       if (!t && master && master[1] === col && master[0] < r) continue;
       if (!t || (r > r0 && SECTION.test(t))) break;
-      // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency 등)이 나오면 그 줄은 바이어 정보가 아니다
-      if (r > r0 && col !== c0 && at(r, c0)) break;
       t.split("\n").forEach((s) => s.trim() && lines.push(s.trim()));
     }
     const b = x.buyer, rest: string[] = [], kv: Record<string, string> = {}, plain: string[] = [];

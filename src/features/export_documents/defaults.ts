@@ -9,6 +9,26 @@ export const INCOTERM_CODES = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", 
 /** 글에서 인코텀즈 코드만 꺼낸다 ("FOB Busan" → "FOB"). 없으면 "" */
 export const incoterm_code = (v: string) => String(v ?? "").toUpperCase().match(/\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/)?.[1] ?? "";
 
+// 장소 칸: 끝의 국가명만 떼고 나머지는 쉼표가 있어도 그대로 둔다 ("Fos-sur-Mer, Marseille, France" → "FOS-SUR-MER, MARSEILLE", #36 리뷰)
+const COUNTRY_TAIL = /,\s*(france|french republic|republic of singapore|singapore|republic of korea|r\.?\s?o\.?\s?korea|south korea|korea)\.?$/i;
+export function place_name(v: string) {
+  let s = String(v || "").split("\n")[0].replace(/\b(sea)?port( of)?\b/gi, " ").replace(/\s+/g, " ").trim();
+  while (COUNTRY_TAIL.test(s)) s = s.replace(COUNTRY_TAIL, "").trim();
+  return s.replace(/[\s,]+$/, "").toUpperCase();
+}
+/** 적재항 → 선택 목록 값 ("Incheon, Korea" → "INCHEON, R.O.KOREA", "ICN" → 인천공항). 목록에 없으면 "도시, R.O.KOREA" */
+export function pol_value(v: string) {
+  const city = place_name(String(v || "").replace(/\b(r\.?\s?o\.?\s?korea|republic of korea|south korea|korea)\.?$/i, ""));
+  if (!city) return "";
+  const hit = POL_OPTIONS.find((o) => o.value.split(",")[0] === city || o.code === city);
+  return hit ? hit.value : `${city}, R.O.KOREA`;
+}
+/** 인도조건 글의 지정 장소 ("CIF Marseille-Fos, France" → "MARSEILLE-FOS", "DDP Lyon Incoterms 2020" → "LYON"). 없으면 "" */
+export function terms_place_of(text: string, code: string) {
+  const after = String(text ?? "").toUpperCase().split(code.toUpperCase())[1] ?? "";
+  return place_name(after.replace(/\bINCOTERMS?\s*(®|\(R\))?\s*\d{4}\b/gi, "").replace(/^[\s,:-]+/, ""));
+}
+
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** 한국 적재항 (해상 5개 + 인천공항). code는 수출신고서 적재항 코드 */
@@ -75,7 +95,7 @@ export function fresh_doc(now = new Date()): CiplDoc {
     inv_no: `${now.getFullYear()}-${MONTHS[now.getMonth()]}-001`,
     inv_date: today_iso(now),
     pl_no: "", pl_date: "",
-    incoterms: "FOB",
+    incoterms: "FOB", terms_place: "",
     payment: "Payment via T/T within 30 days after receipt of goods.",
     notify: "same as consignee",
     pol: POL_OPTIONS[0].value, dest: "", pod: "", vessel: "", sailing: "",

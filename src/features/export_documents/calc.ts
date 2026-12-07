@@ -221,7 +221,7 @@ export const shipper_placeholders = (doc: CiplDoc) =>
     .filter(([, v]) => /^\s*\[.*\]\s*$/.test(String(v)) || !String(v).trim())
     .map(([k]) => SHIPPER_LABEL[k] ?? k);
 
-export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[]): string[] {
+export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[], country?: CountryCode): string[] {
   const out: string[] = [];
   const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
@@ -229,6 +229,8 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   // Address 한 줄을 아직 나누지 않았으면 CONSIGNEE 주소가 비거나(PI 반영 직후) 예전 주소로 나간다(한 줄만 고친 뒤) (#36 리뷰)
   const raw_addr = doc.addr_raw.trim();
   if (raw_addr && (!doc.buyer.line1.trim() || doc.addr_split_from !== raw_addr)) out.push("바이어 주소 분리 필요 (Address 한 줄을 [주소 분리]로 나누기)");
+  const tp = terms_place_check(doc, country);
+  if (tp) out.push(`인도조건 장소 확인: 예전 값 "${tp.old}" ↔ 지금 "${tp.now}" (${tp.field} 칸에서 고르거나 [예전 장소 무시])`);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   lines.forEach((l) => {
@@ -256,10 +258,10 @@ export const saved_accessory_count = (doc: CiplDoc) => Object.values(doc.accesso
  * CI/PL 서류 저장을 막는 문제 전체 (조회 실패 + output_blockers). CI/PL 탭과 수출신고서 탭이 같은 함수를 써서 판단이 어긋나지 않게 한다.
  * 다른 탭 변경(stale)처럼 화면에만 있는 이유는 각 화면이 덧붙인다.
  */
-type BlockerSource = { products: SourceProduct[]; accessories: SourceAccessory[]; failed_products: string[]; accessories_available: boolean };
+type BlockerSource = { products: SourceProduct[]; accessories: SourceAccessory[]; failed_products: string[]; accessories_available: boolean; country: CountryCode };
 
 /** 불러온 문서에서 빠진 품목 중 아직 다시 선택되지 않은 것 (부속물품은 조회에 성공했을 때만 판단) */
-export const restore_gap = (doc: CiplDoc, source: BlockerSource) =>
+export const restore_gap = (doc: CiplDoc, source: Omit<BlockerSource, "country">) =>
   (doc.restore_missing ?? []).filter((m) => m.kind === "product"
     ? !source.products.some((p) => p.code === m.id)
     : source.accessories_available && !source.accessories.some((a) => a.option_id === m.id));
@@ -272,7 +274,7 @@ export function cipl_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accessory
     ...(!source.accessories_available && saved_acc > 0 ? [`이 송장에 저장된 부속물품 ${saved_acc}건을 불러오지 못함 (다시 불러오기 필요)`] : []),
     ...(!source.accessories_available && saved_acc === 0 && !doc.no_accessories_ok ? ["부속물품 정보를 불러오지 못함 (다시 불러오기, 또는 이 송장은 부속물품 없이 작성 확인)"] : []),
     ...restore_gap(doc, source).map((m) => `불러온 문서의 ${m.kind === "product" ? "제품" : "부속물품"} "${m.name}" 누락 (다시 선택하거나 제외)`),
-    ...output_blockers(doc, lines, acc),
+    ...output_blockers(doc, lines, acc, source.country),
   ];
 }
 
@@ -318,6 +320,16 @@ export function terms_text(doc: CiplDoc, country: CountryCode) {
     : ["CFR", "CIF"].includes(code) ? city(chosen_dest(doc, country).pod || pod_default(country))
     : city(chosen_dest(doc, country).dest || dest_default(doc, country));
   return place ? `${code} ${place}` : code;
+}
+
+/** 예전 저장값의 지정 장소가 지금 서류 장소와 다르면 { old, now, field } (#36 2차 리뷰: 예전 "DAP LYON"이 말없이 "DAP PARIS"로 바뀌지 않게) */
+export function terms_place_check(doc: CiplDoc, country?: CountryCode) {
+  const code = incoterm_code(doc.incoterms);
+  if (!country || !code || !doc.terms_place) return null;
+  const old = `${code} ${doc.terms_place}`, now = terms_text(doc, country);
+  if (old === now) return null;
+  const field = ["EXW", "FCA", "FAS", "FOB"].includes(code) ? "Port of Loading" : ["CFR", "CIF"].includes(code) ? "Port of Discharge" : "Final Destination";
+  return { old, now, field };
 }
 
 export function consignee_address(b: Buyer, country: CountryCode) {
