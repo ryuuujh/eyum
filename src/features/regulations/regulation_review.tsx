@@ -135,7 +135,7 @@ function reveal(to: RevealTarget) {
 export type StepCommand = { seq: number; code: string; kind: "enter" | "step"; country: string | null; stage: FlowStage | null };
 export type StepReport = { stage: FlowStage; ready: boolean; blocked: FlowStage[] };
 
-type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
+export type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
   | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
 type ResultSave = { status: "idle" }
   | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; input: ReviewInput; country: CountryCode }
@@ -153,9 +153,11 @@ export function format_time(value: string) {
 }
 
 // 검토 박스 맨 위의 저장 상태 한 줄. 계정에 저장하지 않는 경우(로그인 전·연결 없음)는 그렇다고 말하고, 저장 성공으로 표시하지 않는다.
+// 계정 연결 미설정(unconfigured) 안내는 이 줄에 두지 않는다. ①·② 단계 카드 맨 아래(AccountNote)와 ③ ‘검토 결과 저장’ 설명에 한 번씩 보인다.
 function SaveLine({ account, load, state, country, retry }: {
   account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void;
 }) {
+  if (account.mode === "unconfigured") return null;
   if (account.mode !== "ready") return <span role="status" data-account-notice={account.mode}>
     {account_notice[account.mode]}
     {account.mode === "signed_out" && <> <Link href={workspace_href("/login_management", country)}>로그인</Link></>}
@@ -167,6 +169,26 @@ function SaveLine({ account, load, state, country, retry }: {
   if (state.status === "waiting" || state.status === "saving") return <span role="status">임시 저장 중…</span>;
   if (state.status === "saved" && state.saved_at) return <span role="status" data-saved>임시 저장됨 · {format_time(state.saved_at)}</span>;
   return <span role="status">답하거나 단계를 넘기면 계정에 자동으로 임시 저장돼요.</span>;
+}
+
+// 단계 탭 바로 아래(본문 맨 위)의 저장 상태 줄: 이어서 검토, 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 상태·실패·다시 시도, 로그인 안내.
+// 보일 내용이 없으면(계정 연결 미설정이고 이어서 검토·재확인이 없음) 줄 자체를 그리지 않아 빈 줄·여백이 남지 않는다.
+export function SaveBar({ account, load, state, country, retry, resumed_at, recheck }: {
+  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void; resumed_at?: string; recheck?: Recheck;
+}) {
+  if (account.mode === "unconfigured" && !resumed_at && !recheck?.changed && !recheck?.unmatched) return null;
+  return <div id={ids.save_line} className={styles.save_line}
+    data-save-state={account.mode === "ready" && load.status === "ready" ? state.status : load.status === "skipped" ? "skipped" : account.mode}>
+    {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
+    {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
+    {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
+    <SaveLine account={account} load={load} state={state} country={country} retry={retry} />
+  </div>;
+}
+
+// 계정 연결 미설정 안내(①·② 단계 카드 맨 아래, 작게 한 번). ③은 저장 버튼 설명(save_result_note)에 같은 문장을 둔다.
+export function AccountNote({ account }: { account: ReviewAccount }) {
+  return account.mode === "unconfigured" ? <p className={styles.account_note} data-account-notice="unconfigured">{account_notice.unconfigured}</p> : null;
 }
 
 function recorded(field?: SharedField) {
@@ -444,7 +466,7 @@ export function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; op
 }
 
 // 검토 중에 보는 기본 선적서류 미리보기. 체크리스트의 같은 행(basic_documents)을 간단히 보여줄 뿐 검토 단계·답은 바꾸지 않는다.
-function BasicDocsPreview({ country, close }: { country: Country; close: () => void }) {
+export function BasicDocsPreview({ country, close }: { country: Country; close: () => void }) {
   return <div id={ids.docs_panel} className={styles.basic_docs} role="region" aria-labelledby={`${ids.docs_panel}_title`}>
     <h4 id={`${ids.docs_panel}_title`}>기본 선적서류 · 제품 특성 답과 관계없이 준비해요</h4>
     <ul>{basic_documents(country).map((row) => <li key={row.id} data-basic-doc={row.id}>
@@ -461,7 +483,19 @@ function BasicDocsPreview({ country, close }: { country: Country; close: () => v
 // 제품 특성 카드. 한 카드에 한 질문만 보이고 ‘이전’·‘다음’으로 카드 내용만 바뀐다(카드 id는 그대로).
 // 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
 // 질문 제목과 그 아래 안내(TitleView)는 question_title.ts가 정한다. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
-function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, docs_toggle, docs_panel, status }: {
+// 싱가포르 AI가 ②의 첫 질문을 고르는 동안의 대기 카드. 응답(실패 시 기본 질문)이 오면 같은 자리(카드 id)에 질문 카드가 그려진다.
+export function QuestionWaitingCard({ docs_toggle, docs_panel, status }: { docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode }) {
+  return <div id={ids.card} className={styles.card} data-question-waiting role="status">
+    <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중이에요</h3>
+    <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
+    <div className={`${styles.actions} ${styles.flow_actions}`}>{docs_toggle}</div>
+    {/* 카드 본문·버튼 → 기본 서류 미리보기(열렸을 때) → 계정 연결 미설정 안내(마지막) */}
+    {docs_panel}
+    {status}
+  </div>;
+}
+
+export function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, docs_toggle, docs_panel, status }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: TitleView; last: boolean; guide: boolean; waiting_next: boolean;
   finding: Omit<Parameters<typeof question_guide>[0], "question" | "answer" | "picked_rule">;
   set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
@@ -533,8 +567,9 @@ function QuestionCard({ question, position, answer, texts, view, last, guide, fi
     </div>
     {/* 답을 고르면 안내는 숨기되 자리는 남겨 카드 높이(페이지 끝의 스크롤 위치)가 바뀌지 않게 한다. */}
     <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
-    {status}
+    {/* 카드 본문·버튼 → 기본 서류 미리보기(열렸을 때) → 계정 연결 미설정 안내(마지막). ‘관련 서류와 판정 근거’ 패널은 카드 밖(EvidencePanel). */}
     {docs_panel}
+    {status}
   </div>
   <EvidencePanel guide={guide_view} open={evidence_open} close={close_evidence} /></>;
 }
@@ -854,32 +889,32 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   }
   const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
-  // 저장 상태 한 줄은 단계 탭 바로 아래(본문 맨 위)에 하나만 둔다. 어느 단계에서든 임시 저장 여부를 같은 자리에서 본다.
-  const save_line = <div id={ids.save_line} className={styles.save_line} data-save-state={store && load.status === "ready" ? save_state.status : load.status === "skipped" ? "skipped" : account.mode}>
-    {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
-    {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
-    {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
-    <SaveLine account={account} load={load} state={save_state} country={country}
-      retry={() => store?.saver.retry(save_key)} />
-  </div>;
+  // 저장 상태 한 줄은 단계 탭 바로 아래(본문 맨 위)에 하나만 둔다. 어느 단계에서든 임시 저장 여부를 같은 자리에서 본다(계정 연결 미설정 안내는 제외).
+  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)}
+    resumed_at={resumed_at} recheck={recheck} />;
+  const account_note = <AccountNote account={account} />;
   // 지금 답·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답을 바꾸면 다음 저장은 새 이력이다.
   const result_now = result_save.status !== "idle" && result_save.country === country.code && (result_save.status === "saving" || result_save.input === input)
     ? result_save : null;
+  // 저장 버튼과 그 설명(aria-describedby). 계정 연결 미설정이면 두 요소를 한 줄로 묶어 설명을 버튼 바로 옆에 둔다(좁으면 버튼 아래로 줄바꿈).
+  const save_button = <>
+      <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
+        disabled={!store || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
+        onClick={() => save_result(result_now?.status === "failed")}>
+        {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
+      </button>
+      <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note data-account-notice={account.mode === "unconfigured" ? "unconfigured" : undefined}>
+        {!store ? (account.mode === "signed_out" ? "검토 결과 저장은 로그인이 필요해요." : account.mode === "unconfigured" ? account_notice.unconfigured : "계정 연결 설정이 없어 검토 결과를 저장할 수 없어요.")
+          : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
+          : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
+          : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
+          : "지금 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 남겨요."}
+      </p>
+  </>;
   const result_actions = <>
     {questions.length > 0 && <button type="button" data-flow="edit" onClick={() => { const target = edit_target(questions, answers); if (target) go_target(target); }}>답변 수정</button>}
     <button type="button" onClick={restart}>새 검토 시작</button>
-    <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
-      disabled={!store || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
-      onClick={() => save_result(result_now?.status === "failed")}>
-      {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
-    </button>
-    <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note>
-      {!store ? (account.mode === "signed_out" ? "검토 결과 저장은 로그인이 필요해요." : "계정 연결 설정이 없어 검토 결과를 저장할 수 없어요.")
-        : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
-        : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
-        : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
-        : "지금 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 남겨요."}
-    </p>
+    {account.mode === "unconfigured" ? <div className={styles.save_pair}>{save_button}</div> : save_button}
   </>;
 
   return <>
@@ -925,6 +960,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         </div>
         {docs_in_hs && docs_panel}
         <ProductFacts product={product} answers={answers} href={href} country={country} />
+        {account_note}
       </div>
     </section>}
 
@@ -938,15 +974,12 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         set_input={change_input}
         guide={guide?.country === country.code && guide.id === question.id}
         previous={() => go(previous_question(card_flow, questions, sg))} next={() => go(next_question(card_flow, questions, answers, next_id))} waiting_next={waiting_next}
-        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={null} /> : !view_flow ? <div id={ids.card} className={styles.card} data-question-waiting role="status">
-        <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중이에요</h3>
-        <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
-        <div className={`${styles.actions} ${styles.flow_actions}`}>{!docs_in_hs && docs_toggle}</div>
-        {!docs_in_hs && docs_panel}
-      </div> : <div className={styles.card}>
+        docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel} status={account_note} /> : !view_flow ? <QuestionWaitingCard docs_toggle={!docs_in_hs && docs_toggle} docs_panel={!docs_in_hs && docs_panel}
+        status={account_note} /> : <div className={styles.card}>
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>{product.parts.length ? "제품의 확인값을 반영했어요" : "등록된 구성품이 없습니다"}</h3>
         <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 ③ 체크리스트에서 결과를 볼 수 있어요."
           : "구성품 정보가 필요한 항목은 판정 대기로 두고 기본 서류를 확인할 수 있어요."}</p>
+        {account_note}
       </div>}
     </section>}
 
