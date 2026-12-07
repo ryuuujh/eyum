@@ -3,7 +3,7 @@
 // HOME에서 목록을 직접 고칠 수 있는 선택 칸 (일정 유형, 메모의 관련 업무가 같이 쓴다).
 // 맨 아래 [✎ 목록 편집]을 고르면 편집 창이 열린다:
 // - 항목마다 ✕(목록에서 뺌), 새 항목 추가(Enter 또는 [추가]). '기타'는 늘 남아 고칠 수 없으므로 편집 창에는 보이지 않는다
-// - 뺀 항목은 아래에 [↺ 이름](되돌리기)와 [×](삭제: 편집 창에서도 사라짐, 같은 이름으로 다시 추가하면 되살아남)
+// - ✕로 뺀 항목은 편집 창에서도 바로 사라진다(되돌리기 칸 없음, 2026-12-07 담당자 요청). 같은 이름으로 다시 추가하면 되살아난다
 // 목록은 HOME 화면 설정(브라우저 저장)에 남고, 빼거나 삭제해도 그 항목으로 저장된 예전 일정·메모의 이름은 그대로 보인다.
 // 창은 브라우저 popover(맨 위 층)로 띄워 등록 창 안에서도 잘리지 않는다. 등록 창의 form 안에 있으므로 form을 겹쳐 쓰지 않는다.
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -18,7 +18,7 @@ const edit_value = "__edit_list__";
 
 /** 직접 만든 항목의 값 (custom:<시각><임의 글자>) */
 const new_custom_id = () => `custom:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` as CustomTypeId;
-const panel_min_width = 180; // 편집 창 최소 폭 (선택 칸이 더 넓으면 칸 폭)
+const panel_min_width = 140; // 편집 창은 선택 칸 폭에 맞춘다. 칸이 이보다 좁을 때만 이 폭 (2026-12-07, 180 → 140)
 const panel_height = 300;
 
 /** 창을 선택 칸 바로 아래에 붙이고, 아래 자리가 모자라면 칸 바로 위에 붙인다.
@@ -82,7 +82,10 @@ export function open_list_editor(panel: HTMLElement | null, anchor: HTMLElement 
   const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
   panel.style.width = `${width}px`;
   panel.style.left = `${left}px`;
-  place_panel(panel, rect, panel_height);
+  // 등록·작성 창(일정·메모) 안에서는 아래 자리가 200px 이상이면 칸 아래로 연다(넘치는 줄은 창 안에서 스크롤, 2026-12-07)
+  const space_below = window.innerHeight - rect.bottom - 12;
+  const prefer_below = anchor.closest("dialog") && space_below >= 200;
+  place_panel(panel, rect, prefer_below ? Math.min(panel_height, space_below) : panel_height);
   panel.showPopover();
 }
 
@@ -97,11 +100,6 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
   const is_builtin = (key: string) => builtin_keys.includes(key);
   const label_of = (key: string) => builtins.find((item) => item.key === key)?.label ?? list.custom.find((item) => item.id === key)?.label ?? builtins.find((item) => item.key === other_key)?.label ?? key;
   const visible = visible_items(builtins, other_key, list);
-  // 뺀 항목(되돌리기·삭제 가능). 삭제한 항목은 보이지 않는다
-  const hidden_rows = [
-    ...list.hidden.filter((key) => !list.deleted.includes(key)).map((key) => ({ id: key, label: label_of(key) })),
-    ...list.custom.filter((item) => item.hidden && !item.deleted).map((item) => ({ id: item.id as string, label: item.label })),
-  ];
 
   useEffect(() => {
     const panel = panel_ref.current;
@@ -133,9 +131,11 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
     }
   }
 
-  /** ✕: 목록에서 뺀다. 지금 고른 항목이면 '기타'로 바꾼다 */
+  /** ✕: 목록에서 빼고 편집 창에서도 없앤다(같은 이름으로 다시 추가하면 되살아남). 지금 고른 항목이면 '기타'로 바꾼다 */
   function hide(key: string) {
-    const ok = is_builtin(key) ? save({ hidden: [...list.hidden, key] }) : save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: true } : item)) });
+    const ok = is_builtin(key)
+      ? save({ hidden: [...new Set([...list.hidden, key])], deleted: [...new Set([...list.deleted, key])] })
+      : save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: true, deleted: true } : item)) });
     if (ok && key === value) on_change(empty_label !== undefined ? "" : other_key);
   }
 
@@ -143,12 +143,6 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
   function restore(key: string) {
     if (is_builtin(key)) save({ hidden: list.hidden.filter((item) => item !== key), deleted: list.deleted.filter((item) => item !== key) });
     else save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: false, deleted: false } : item)) });
-  }
-
-  /** 삭제: 뺀 항목을 편집 창에서도 없앤다 */
-  function remove(key: string) {
-    if (is_builtin(key)) save({ deleted: [...list.deleted, key] });
-    else save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: true, deleted: true } : item)) });
   }
 
   /** 새 항목 추가: 같은 이름이 있으면 그 항목을 되살려 고르고, 없으면 새로 만든다 */
@@ -212,20 +206,6 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
             <button type="button" className={styles.type_add_button} onClick={add}>추가</button>
           </div>
           {error && <p className={styles.field_error} role="alert">{error}</p>}
-          {hidden_rows.length > 0 && (
-            <div className={styles.type_hidden} aria-label={`목록에서 뺀 ${noun}`}>
-              {hidden_rows.map((row) => (
-                <span key={row.id} className={styles.type_chip_group}>
-                  <button type="button" className={styles.type_restore} onClick={() => restore(row.id)} title="목록에 다시 넣기">
-                    ↺ {row.label}
-                  </button>
-                  <button type="button" className={styles.type_delete} onClick={() => remove(row.id)} aria-label={`${row.label} 삭제`} title="삭제 (같은 이름으로 다시 추가하면 되살아납니다)">
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
         </>
       )}
     </div>

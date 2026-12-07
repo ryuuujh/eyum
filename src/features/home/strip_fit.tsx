@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "../../app/home.module.css";
 
 const desktop_query = "(min-width: 75.01rem)";
-const more_width = 44; // [+N] 버튼 + 간격 자리
+const more_width = 50; // [+N] 버튼(42px, +1 ~ +99 같은 폭) + 간격 자리
 
 export function StripFit<K extends string>({
   keys,

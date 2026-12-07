@@ -1,6 +1,6 @@
 "use client";
 
-// 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
+// 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고(고른 시간이 가운데) 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
 // 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
 // 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,24 +15,27 @@ const to_minutes = (value: string) => {
 };
 const from_minutes = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-/** "14:30" → "오후 2:30" */
+/** "14:30" → "오후 2:30", "12:00" → "오후 12:00". 헷갈리기 쉬운 자정은 "오전 0:00(자정)" */
 export function format_time_ko(value: string) {
   const minutes = to_minutes(value);
   if (minutes === null) return value;
   const hour = Math.floor(minutes / 60);
   const minute = String(minutes % 60).padStart(2, "0");
-  const half = hour < 12 ? "오전" : "오후";
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${half} ${hour12}:${minute}`;
+  if (minutes === 0) return "오전 0:00(자정)";
+  if (hour < 12) return `오전 ${hour}:${minute}`;
+  return `오후 ${hour === 12 ? 12 : hour - 12}:${minute}`;
 }
 
 /** 직접 입력한 글자 → "HH:MM". 못 알아들으면 null */
 export function parse_time_input(raw: string): string | null {
-  const text = raw.replace(/\s+/g, "").toLowerCase();
+  const text = raw.replace(/\s+/g, "").toLowerCase().replace(/\(자정\)/, "");
   if (!text) return null;
-  const pm = /오후|pm|p\.m\./.test(text);
+  if (text === "자정") return "00:00";
+  if (text === "정오") return "12:00";
+  // 직접 칠 때 '낮 12:30', '낮 1시'도 오후로 알아듣는다
+  const pm = /오후|낮|pm|p\.m\./.test(text);
   const am = /오전|am|a\.m\./.test(text);
-  const body = text.replace(/오전|오후|am|pm|a\.m\.|p\.m\./g, "").replace(/시반$/, ":30").replace(/시/, ":").replace(/분$/, "");
+  const body = text.replace(/오전|오후|낮|am|pm|a\.m\.|p\.m\./g, "").replace(/시반$/, ":30").replace(/시/, ":").replace(/분$/, "");
   let hour: number;
   let minute = 0;
   const colon = /^(\d{1,2}):(\d{0,2})$/.exec(body);
@@ -74,6 +77,8 @@ export function TimeSelect({
   const [open, set_open] = useState(false);
   const [draft, set_draft] = useState<string | null>(null);
   const [active, set_active] = useState(-1);
+  // 다음 스크롤 때 강조한 칸을 목록 가운데로 둘지 (열 때·직접 입력할 때). 화살표·마우스는 보이는 만큼만 움직인다
+  const center_ref = useRef(false);
   const start_minutes = start_from ? to_minutes(start_from) : null;
 
   const options = useMemo(() => {
@@ -104,9 +109,16 @@ export function TimeSelect({
     panel_ref.current.showPopover();
     set_open(true);
     // 지금 값(없으면 가장 가까운 칸)을 강조하고 목록 가운데로
-    const current = to_minutes(value);
-    const index = current === null ? 0 : options.findIndex((option) => (to_minutes(option.value) ?? 0) >= current);
-    set_active(Math.max(0, index));
+    set_active(index_near(value));
+    center_ref.current = true;
+  }
+
+  /** "HH:MM"과 같거나 바로 다음인 칸 번호 (값이 없으면 0, 하루 끝을 넘으면 마지막 칸) */
+  function index_near(time: string) {
+    const current = to_minutes(time);
+    if (current === null) return 0;
+    const index = options.findIndex((option) => (to_minutes(option.value) ?? 0) >= current);
+    return index < 0 ? options.length - 1 : index;
   }
 
   function close_list() {
@@ -121,10 +133,19 @@ export function TimeSelect({
     close_list();
   }
 
-  // 강조한 칸이 보이게 스크롤
+  // 강조한 칸이 보이게 스크롤 (목록 안에서만 움직여 창은 그대로 둔다)
   useEffect(() => {
-    if (!open || active < 0) return;
-    panel_ref.current?.children[active]?.scrollIntoView({ block: "nearest" });
+    const panel = panel_ref.current;
+    const item = panel?.children[active] as HTMLElement | undefined;
+    if (!open || !panel || !item) return;
+    const panel_rect = panel.getBoundingClientRect();
+    const item_rect = item.getBoundingClientRect();
+    const top = item_rect.top - panel_rect.top - panel.clientTop;
+    if (center_ref.current) {
+      center_ref.current = false;
+      panel.scrollTop += top - (panel.clientHeight - item_rect.height) / 2;
+    } else if (top < 0) panel.scrollTop += top;
+    else if (top + item_rect.height > panel.clientHeight) panel.scrollTop += top + item_rect.height - panel.clientHeight;
   }, [open, active]);
 
   // 목록 바깥을 누르면 닫는다
@@ -163,6 +184,12 @@ export function TimeSelect({
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();
+          // 친 시간을 알아들으면 목록에서 그 근처를 가운데로 보여 준다 ('10' → 오전 10:00)
+          const parsed = parse_time_input(e.target.value);
+          if (parsed) {
+            set_active(index_near(parsed));
+            center_ref.current = true;
+          }
         }}
         onBlur={() => {
           if (draft === null) return;

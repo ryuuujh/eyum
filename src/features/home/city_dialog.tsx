@@ -1,0 +1,215 @@
+"use client";
+
+// 현지 시각: [+ 국가 추가] 창 (HOME 다른 국가 선택 칸과 같은 이름). 현지 시각 카드 바로 아래에 작게 붙여 연다.
+// 기본 13곳(home_constants.cities)에 없는 곳을 국가(검색)로 직접 넣는다. 이름을 직접 쓰는 칸은 없다.
+// 나라 안 시각이 하나인 나라(케냐·독일 등)는 국가만 고르면 시간대가 자동으로 들어가고 '독일'처럼 나라 이름만 보인다.
+// 지역마다 시각이 다른 나라(미국·인도네시아 등)는 같은 시각끼리 묶은 지역 목록('UTC−6 · 시카고')에서 고르고 '미국(시카고)'처럼 보인다.
+// 위 칸은 국가만 찾는다. 지역 칸에서 지역(같은 시각 묶음)·도시·주(휴스턴·텍사스 등, world_cities.ts)로 찾고 '미국(휴스턴)'처럼 보인다.
+// 지역 이름은 주요 나라는 아래 한국어 도시명, 그 밖에는 브라우저가 주는 한국어 시간대 이름('크라스노야르스크 표준시' → '크라스노야르스크').
+// 직접 추가한 곳은 '국가 추가' 목록에 기본 항목과 같은 모양으로 들어가고 시각 띠에도 바로 들어간다(넘치면 [+N]),
+// 목록 편집의 ×로 지운다. 숨긴 기본 나라를 고르면 목록에 되살린다.
+// 저장은 HOME 화면 설정(브라우저 저장)이다. DB는 쓰지 않는다.
+import { useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
+import styles from "../../app/home.module.css";
+import { HomeDialog } from "./home_dialog";
+import { cities, country_name } from "./home_constants";
+import { custom_city_name_max, HomeStoreError, save_prefs, useHomePrefs } from "./home_store";
+import { is_valid_time_zone } from "./home_time";
+import { LocalNow } from "./local_now";
+import { focus_first_option, PickAlert, PickList } from "./pick_list";
+import { RegionPicker } from "./region_picker";
+import { search_countries } from "./world_countries";
+import { all_zones, canonical, country_regions, country_zones, offset_text, zone_place } from "./zone_regions";
+
+// 직접 추가한 곳을 지우는 일은 국가 추가 목록의 [✎ 목록 편집]에서 한다
+export function CityDialog({ on_close, anchor }: { on_close: () => void; anchor?: RefObject<HTMLElement | null> }) {
+  const prefs = useHomePrefs();
+  const custom = prefs.value.custom_cities;
+  const hidden = prefs.value.hidden_cities;
+  const strip = prefs.value.timezones;
+  const [country, set_country] = useState("");
+  const [query, set_query] = useState("");
+  const input_ref = useRef<HTMLInputElement>(null);
+  const list_ref = useRef<HTMLUListElement>(null);
+  const matches = useMemo(() => search_countries(query), [query]);
+  // 지역 칸에서 고른 이름(시카고·텍사스·휴스턴). 저장하면 '미국(텍사스)'처럼 보인다
+  const [region_name, set_region_name] = useState("");
+  const [zone, set_zone] = useState("");
+  const [error, set_error] = useState("");
+  const now = useMemo(() => new Date(), []);
+  const zones = useMemo(() => all_zones(), []);
+  const regions = useMemo(() => country_regions(country_zones(country)), [country]);
+  // 브라우저가 이 나라 시간대를 모르면 전체 시간대에서 고른다
+  const unknown = Boolean(country) && regions.length === 0;
+  const single = regions.length === 1;
+  /** 이미 띠·목록에 같은 시각이 있으면 알림 문구 (통화 추가 창과 같은 명사형). 숨긴 기본 항목은 되살릴 수 있어 null.
+   *  지역을 골라 다른 이름의 같은 시각(보스턴 = 뉴욕)이면 '같은 시각인 미국(뉴욕)'으로 이유를 함께 */
+  function duplicate_message(value: string, other_place = false) {
+    const key = canonical(value);
+    const preset = cities.find((item) => canonical(item.timezone) === key);
+    if (preset && hidden.includes(preset.timezone)) return null;
+    const same = preset ? { zone: preset.timezone, label: preset.label } : custom.find((item) => canonical(item.timezone) === key);
+    if (!same) return null;
+    const label = "label" in same ? same.label : custom_label(same);
+    const zone = "zone" in same ? same.zone : same.timezone;
+    const name = other_place ? `같은 시각인 ${label}` : label;
+    return strip.some((item) => canonical(item) === canonical(zone))
+      ? `${name}: 이미 화면에 표시 중`
+      : `${name}: 이미 [국가 추가] 목록에 있음 · 목록에서 바로 선택 가능`;
+  }
+
+  /** 목록에서 국가를 고른다: 목록을 접고 칸에 이름을 남긴다.
+   *  시각이 하나인 나라가 이미 목록에 있으면 고르지 않고 알림만 (통화 추가 창과 같은 방식) */
+  function pick_country(code: string) {
+    const list = country_regions(country_zones(code));
+    const exists = list.length === 1 ? duplicate_message(list[0].zone) : null;
+    if (exists) return set_error(exists);
+    change_country(code);
+    set_query(country_name(code));
+  }
+
+  function change_country(code: string) {
+    set_country(code);
+    set_region_name("");
+    // 나라 안 시각이 하나인 나라만 자동으로 넣는다. 여러 곳이면 비워 두고 지역을 고르게 한다
+    // (첫 시간대를 넣으면 미국은 America/Adak처럼 엉뚱한 곳이 들어간다)
+    const list = country_regions(country_zones(code));
+    set_zone(list.length === 1 ? list[0].zone : "");
+    set_error("");
+  }
+
+  function save(patch: Parameters<typeof save_prefs>[0], fallback: string) {
+    try {
+      save_prefs(patch);
+      return true;
+    } catch (caught) {
+      set_error(caught instanceof HomeStoreError ? caught.message : fallback);
+      return false;
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!country) return set_error("국가를 고르세요.");
+    if (!zone || !is_valid_time_zone(zone)) return set_error(unknown ? "시간대를 고르세요." : "지역을 고르세요.");
+    // 시각 띠는 시간대가 키라서 같은 시간대(예: 보스턴 = 뉴욕)는 한 번만 넣는다
+    const exists = duplicate_message(zone, !single);
+    if (exists) return set_error(exists);
+    // 목록 편집으로 숨긴 기본 항목이면 되살리고 화면(시각 띠)에도 바로 넣는다
+    const preset = cities.find((item) => canonical(item.timezone) === canonical(zone));
+    if (preset) {
+      if (save({ hidden_cities: hidden.filter((item) => item !== preset.timezone), timezones: [...strip, preset.timezone] }, "저장하지 못했습니다.")) on_close();
+      return;
+    }
+    // 도시를 골랐으면 그 도시 이름, 나라 안 시각이 하나면 나라 이름만, 여러 곳이면 지역 이름을 붙인다
+    const city = (single ? "" : region_name || zone_place(zone)).slice(0, custom_city_name_max);
+    // 국가 추가 목록에 넣고 화면(시각 띠)에도 바로 넣는다 (넘치면 [+N]). 띠에서 ×로 빼면 목록에 남아 다시 고를 수 있다 (2026-12-07)
+    if (save({ custom_cities: [...custom, { timezone: zone, city, country_code: country }], timezones: [...strip, zone] }, "저장하지 못했습니다.")) on_close();
+  }
+
+
+  return (
+    <HomeDialog
+      title="국가 추가"
+      on_close={on_close}
+      anchor={anchor}
+      compact
+      class_name={styles.pick_dialog}
+      hide_close
+      footer={
+        <>
+          <button type="button" className={styles.button_small} onClick={on_close}>닫기</button>
+          <button type="submit" form="home_city_form" className={styles.button_primary_small}>추가</button>
+        </>
+      }
+    >
+      <form id="home_city_form" className={styles.city_form} onSubmit={submit} noValidate>
+        {/* 통화 추가 창과 같은 모양: 검색 칸 + 안내 + 국가 목록(창 안, 스크롤). 치면 목록이 그 자리에서 좁혀지고,
+            국가를 고르면 목록을 접고 칸에 그 이름을 남긴다(지역마다 시각이 다른 나라는 아래에서 지역을 고름). 이름을 고치면 다시 목록 */}
+        <input
+          ref={input_ref}
+          id="city_country"
+          type="search"
+          className={`${styles.input} ${styles.city_country_search}`}
+          value={query}
+          placeholder="국가 검색 (예: 프랑스)"
+          aria-label="국가"
+          aria-required="true"
+          autoComplete="off"
+          onChange={(e) => {
+            set_query(e.target.value);
+            set_error("");
+            if (country) change_country("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && !country) {
+              e.preventDefault();
+              focus_first_option(list_ref.current);
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              // 고른 뒤 Enter는 [추가]
+              if (country) e.currentTarget.form?.requestSubmit();
+              else if (matches[0]) pick_country(matches[0].code);
+            }
+          }}
+          data-autofocus
+        />
+        {!country && (
+          <PickList
+            compact
+            list_ref={list_ref}
+            input_ref={input_ref}
+            label="국가 검색 결과"
+            on_pick={pick_country}
+            items={matches.map((item) => ({ key: item.code, code: item.code, name: item.name }))}
+          />
+        )}
+        {/* 브라우저가 나라 시간대를 모르면 전체 시간대에서 고른다 */}
+        {unknown && (
+          <select
+            id="city_zone"
+            className={styles.input}
+            value={zone}
+            aria-label="시간대"
+            onChange={(e) => {
+              set_zone(e.target.value);
+              set_error("");
+            }}
+          >
+            <option value="" disabled>시간대 선택</option>
+            {zones.map((item) => (
+              <option key={item} value={item}>{offset_text(item, now)} · {zone_place(item)}</option>
+            ))}
+          </select>
+        )}
+        {/* 지역마다 시각이 다른 나라: 지역(같은 시각 묶음)·주·도시로 고른다 (region_picker.tsx) */}
+        {country && !single && !unknown && (
+          <RegionPicker
+            key={country}
+            id="city_region"
+            country={country}
+            on_change={(value, name) => {
+              set_zone(value);
+              set_region_name(name);
+              set_error("");
+            }}
+          />
+        )}
+        {zone && is_valid_time_zone(zone) && <LocalNow zone={zone} at={now} />}
+        {error && <PickAlert message={error} />}
+      </form>
+    </HomeDialog>
+  );
+}
+
+/** 직접 추가한 곳의 이름: 나라 안 시각이 하나인 나라는 '케냐', 여러 곳인 나라는 '미국(시카고)' */
+export function custom_label(item: { city: string; country_code: string }) {
+  const country = country_name(item.country_code);
+  return item.city ? `${country}(${item.city})` : country;
+}
+
+/** 시각 띠·[+N] 목록에 쓰는 이름: 직접 추가한 곳 → 기본 목록(나라 이름, 미국·호주만 도시 덧붙임) → 시간대 이름 */
+export function city_label(zone: string, custom: { timezone: string; city: string; country_code: string }[]) {
+  const own = custom.find((item) => item.timezone === zone);
+  return own ? custom_label(own) : (cities.find((item) => item.timezone === zone)?.label ?? zone);
+}
