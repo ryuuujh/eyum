@@ -18,6 +18,7 @@
 import { conflict_follow_up, conflict_note, type Answers, type Applicability, type FollowUp, type ReviewProduct } from "./screening";
 import { build_fact_sheet, fact_value, product_target, target_of } from "./sg_rule_engine";
 import { sg_rule, sg_sources } from "./sg_rules";
+import { ready_targets } from "./part_identity";
 import type { SfaDocument } from "./sfa_meat_fat";
 
 // 판정 대기의 종류: 제품 정보가 부족함(info) / 현지 수입자·SFA의 공식 확인이 필요함(official) / 수록한 규정 범위 밖이라 추가 조사(research)
@@ -58,6 +59,8 @@ export function sg_processed_egg_finding(product: ReviewProduct, answers: Answer
   }
   const sheet = build_fact_sheet(product, answers);
   const item_form: string[] = [], preserved: string[] = [], mixed: string[] = [];
+  // 달걀 자체 형태 구성품(위생증명서·승인 시설 확인의 대상, ③ 준비 완료 체크의 범위. part_identity.ts ready_targets)
+  const item_form_parts: ReviewProduct["parts"] = [];
   const conflict: ReviewProduct["parts"] = []; // 제품 관리 확인값 충돌: 이 구성품만으로는 가공란 적용 여부를 정하지 않는다
   const animal_unknown: string[] = [], egg_unknown: string[] = [], form_unknown: string[] = [], preserved_unknown: string[] = [];
   product.parts.forEach((part, index) => {
@@ -75,7 +78,7 @@ export function sg_processed_egg_finding(product: ReviewProduct, answers: Answer
     if (form === "no") { mixed.push(name); return; }
     if (form !== "yes") { form_unknown.push(name); return; }
     const salted = value("egg_salted_preserved");
-    if (salted === "no") item_form.push(name);
+    if (salted === "no") { item_form.push(name); item_form_parts.push(part); }
     else if (salted === "yes") preserved.push(name);
     else preserved_unknown.push(name);
   });
@@ -141,7 +144,9 @@ export function sg_processed_egg_finding(product: ReviewProduct, answers: Answer
     return {
       status: "필수", title: "가공란 위생증명서 제출 · 승인 시설·표시 준비", present: item_form,
       documents: rule().documents.map((doc) => ({ id: doc.id, kind: doc.kind ?? "submit", name: doc.name, owner: doc.owner, timing: doc.timing,
-        reference: doc.id === "egg_accredited_source" ? origin_note(origin, "processed") : undefined })),
+        reference: doc.id === "egg_accredited_source" ? origin_note(origin, "processed") : undefined,
+        // 위생증명서·승인 시설 확인은 달걀 자체 형태 구성품에 대한 서류다. 표시 요건 확인은 제품 단위로 둔다.
+        ...(doc.id === "egg_health_certificate" || doc.id === "egg_accredited_source" ? { targets: ready_targets(product, item_form_parts) } : {}) })),
       approval: "SFA 승인 시설 등록·위생증명서 발급 · 아직 확인되지 않음 (수출국 관할 당국·SFA 확인 전)",
       reason: `${names}에 달걀이 자체 형태(삶은 달걀·지단·액상·분말 등)로 들어가고 염장·보존 달걀이 아니며, 달걀 제품을 독립 품목으로 수입한다고 확인했습니다. SFA 품목별 수입 요건(Eggs & Egg Products)은 가공란을 SFA 승인 출처에서만 수입하도록 하고, SFA 수의 조건을 충족하는 제품은 선적마다 수출국 관할 당국의 위생증명서를 동봉하게 합니다. 이 요건을 갖춘 뒤 선적별 수입허가를 신청합니다.${official.length ? ` ${preserved.join(", ")}은(는) 염장·보존 달걀이라 수입 가능 여부를 따로 확인해야 합니다.` : ""}${later ? `${later} 확인 결과에 따라 대상 구성품이 늘어날 수 있습니다.` : ""}`,
       follow_ups: [

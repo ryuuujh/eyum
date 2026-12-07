@@ -28,7 +28,8 @@ import { SgHsCandidates } from "./sg_hs_candidates";
 import type { SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
-import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type Recheck } from "./review_draft";
+import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
+import { no_ready, prune_countries, toggle_ready, type ReadyKeys } from "./ready_checks";
 import { build_snapshot, numbered_name, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import type { SaveState } from "./draft_saver";
@@ -137,9 +138,10 @@ export type StepReport = { stage: FlowStage; ready: boolean; blocked: FlowStage[
 
 export type DraftLoad = { status: "off" | "loading" | "failed" | "skipped" }
   | { status: "ready"; resumed: Partial<Record<CountryCode, string>>; recheck: Partial<Record<CountryCode, Recheck>> };
+// ready: 결과를 저장할 때의 그 국가 ‘준비 완료’ 체크(같은 값일 때만 ‘저장됨’·‘다시 시도’로 본다).
 type ResultSave = { status: "idle" }
-  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; input: ReviewInput; country: CountryCode }
-  | { status: "saved"; summary: ResultSummary; input: ReviewInput; country: CountryCode };
+  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; input: ReviewInput; ready: ReadyKeys; country: CountryCode }
+  | { status: "saved"; summary: ResultSummary; input: ReviewInput; ready: ReadyKeys; country: CountryCode };
 const idle_save: SaveState = { status: "idle" };
 // 이 페이지에서 만든 초안의 순번. 같은 페이지(client)의 초안끼리만 비교하므로 기기 시계 차이와 무관하다.
 const page_id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
@@ -168,7 +170,7 @@ function SaveLine({ account, load, state, country, retry }: {
   </span>;
   if (state.status === "waiting" || state.status === "saving") return <span role="status">임시 저장 중…</span>;
   if (state.status === "saved" && state.saved_at) return <span role="status" data-saved>임시 저장됨 · {format_time(state.saved_at)}</span>;
-  return <span role="status">답하거나 단계를 넘기면 계정에 자동으로 임시 저장돼요.</span>;
+  return <span role="status">답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.</span>;
 }
 
 // 단계 탭 바로 아래(본문 맨 위)의 저장 상태 줄: 이어서 검토, 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 상태·실패·다시 시도, 로그인 안내.
@@ -579,11 +581,16 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
 // entry: 이 제품으로 전환한 마지막 명령. 검토가 아직 없을 때(제품 정보를 불러오는 중) 전환됐으면, 진행 초안을 불러온 뒤 이 명령으로 진입 단계를 정한다.
 // report: 지금 단계와 탭 요약을 화면에 알린다. user_step: 카드 버튼(‘다음’·‘이전’ 등)으로 사용자가 단계를 옮겼음을 알린다.
 // user_edit: 사용자가 답·글자 입력을 바꿨음을 알린다(이후 제품 전환은 보던 단계 기준).
-export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, picks, account, entry, register, report, user_step, user_edit }: {
+// 계정에 저장하지 않는 화면(비로그인·계정 연결 미설정)의 준비 완료 체크 보관소(제품코드 → 국가별 체크). 검토 화면(selected_products.tsx)이
+// 계정마다 하나 만들어 넘긴다. ‘새 검토 시작’처럼 제품 정보를 다시 불러와 이 검토가 새로 만들어져도 같은 화면 안에서는 이 값으로 이어 간다.
+// DB·브라우저 저장소에는 쓰지 않는다(새로고침하면 사라진다). 로그인 사용자는 진행 초안에서 복원하므로 쓰지 않는다.
+export type ReadySession = Map<string, ReadyByCountry>;
+
+export function RegulationReview({ country, product, active, reload_detail, sg_view, retry_hs, picks, account, entry, register, report, user_step, user_edit, ready_session }: {
   country: Country; product: ReviewProduct; active: boolean; reload_detail: () => void; sg_view: SgHsView; retry_hs: () => void;
   picks: SgPickStore; account: ReviewAccount; entry: StepCommand | null;
   register: (code: string, handler: (command: StepCommand) => void) => () => void; report: (value: StepReport) => void; user_step: () => void;
-  user_edit: () => void;
+  user_edit: () => void; ready_session?: ReadySession;
 }) {
   const [filter, set_filter] = useState<{ country: Country["code"]; value: ChecklistFilter } | null>(null);
   // 선택 답과 글자 입력(CN 코드·근거·최저온도). 변경은 review_input.ts의 함수로만 한다.
@@ -593,6 +600,18 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 답(input)은 국가 간에 공유한다.
   const [flows, set_flows] = useState<Partial<Record<Country["code"], ReviewFlow>>>({});
   const flow = flows[country.code] ?? start_flow;
+  // ③ ‘준비 완료’ 체크(ready_checks.ts). 이 제품 검토 안에서 국가마다 따로 두고, 그 국가 초안에 함께 저장한다(답과 달리 국가 간 공유 없음).
+  const [ready, set_ready_state] = useState<ReadyByCountry>(() => (account.mode === "ready" ? {} : ready_session?.get(product.code) ?? {}));
+  // 체크 상태 변경. 계정에 저장하지 않는 화면이면 화면 보관소에도 바로 적는다(같은 이벤트에서 이 검토가 사라져도 남게).
+  const set_ready = (next: ReadyByCountry) => {
+    set_ready_state(next);
+    if (account.mode !== "ready") ready_session?.set(product.code, next);
+  };
+  // 대상이 바뀐 서류의 체크 정리(ready_checks.ts prune_for): 답이 바뀌어 서류의 대상 구성품·봉지가 달라지면 그 서류의 기록을 지운다.
+  // 모든 국가에 지금 답으로 적용한다(그 국가 ③을 열지 않았어도). 렌더 중 바로 갱신한다(React의 ‘렌더 중 상태 조정’). 지운 기록은 자동 임시 저장된다.
+  const pruned_ready = prune_countries(product, input.answers, input.texts, ready);
+  if (pruned_ready !== ready) set_ready(pruned_ready);
+  const ready_now = pruned_ready[country.code] ?? no_ready;
   const [docs_open, set_docs_open] = useState(false);
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
   const [guide, set_guide] = useState<{ country: Country["code"]; id: string | null } | null>(null);
@@ -649,6 +668,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       const pending_entry = waiting_entry.current ?? (now.active ? now.entry : null);
       waiting_entry.current = null;
       set_input(restored.input);
+      set_ready_state(restored.ready); // 로그인 사용자(초안에서 복원): 화면 보관소는 쓰지 않는다
       set_flows(pending_entry?.kind === "enter"
         ? loaded_flows(restored.flows, pending_entry, { code: product.code, country: now.country, active: now.active, latest: now.entry })
         : restored.flows);
@@ -659,10 +679,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     });
     return () => { live = false; };
   }, [store, load.status, product]);
-  // 지금 답·진행 위치를 국가별 초안으로 저장 대기열에 넣는다(바뀐 국가만).
-  function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, kind: "choice" | "text") {
+  // 지금 답·진행 위치·준비 완료 체크를 국가별 초안으로 저장 대기열에 넣는다(바뀐 국가만).
+  function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, next_ready: ReadyByCountry, kind: "choice" | "text") {
     if (!store) return;
-    for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current)) {
+    for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current, next_ready)) {
       // 순번(seq)과 이 페이지의 ID(client): 페이지를 떠날 때의 요청과 보내던 요청이 뒤바뀌어 도착해도 DB가 예전 값으로 덮지 않는다(마이그레이션 트리거).
       const ordered = { ...payload, seq: next_seq(), client: page_id };
       store.saver.schedule(`${product.code}:${code}`, (draft) => store.store.save_draft(product.code, code, draft), ordered, kind,
@@ -671,7 +691,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   }
   useEffect(() => {
     if (!store || load.status !== "ready") return;
-    persist(input, flows, change_kind.current);
+    persist(input, flows, ready, change_kind.current);
     change_kind.current = "choice";
   });
   // 제품·국가를 바꾸면 모아 두던 글자 입력을 바로 보낸다(마지막 입력이 그 초안에 남게).
@@ -790,18 +810,31 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 체크리스트·미답 목록의 질문 버튼(q_{질문})과 입력란 버튼(input_{입력}). 그 질문을 카드에 열고 대상으로 이동한다.
   const go_target = (target: string) => go(open_target(flow, questions, target));
 
-  // ‘새 검토 시작’: 지금 제품·국가의 진행 초안만 처음부터(review_draft.ts restart_country). 저장한 결과 이력은 그대로다.
+  // ‘준비 완료’ 체크·해제: 지금 국가의 기록만 바꾼다. 답·판정·다른 국가와 다른 제품의 체크는 그대로다. 선택 답처럼 바로 임시 저장한다.
+  // entry: 체크 칸 항목의 기록(대상 범위가 있으면 ‘키@범위’, ready_checks.ts).
+  function change_ready(entry: string, value: boolean) {
+    const next = toggle_ready(ready_now, entry, value);
+    if (next === ready_now) return;
+    change_kind.current = "choice";
+    set_ready({ ...pruned_ready, [country.code]: next });
+    user_edit();
+  }
+
+  // ‘새 검토 시작’: 지금 제품·국가의 진행 초안만 처음부터(review_draft.ts restart_country). 그 국가의 준비 완료 체크도 비운다. 저장한 결과 이력은 그대로다.
   function restart() {
     const other = draft_countries.filter((code) => code !== country.code);
     const other_active = other.some((code) => !!flows[code] || known.current.has(code)
       || [...Object.keys(input.answers), ...Object.keys(input.texts)].some((id) => id_country(id) === code));
     const next_input = restart_country(input, country.code, other_active);
     const next_flows = { ...flows, [country.code]: start_flow };
+    const next_ready: ReadyByCountry = { ...pruned_ready };
+    delete next_ready[country.code];
     set_input(next_input);
+    set_ready(next_ready);
     set_filter(null);
     set_flows(next_flows);
     // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
-    if (load.status === "ready") persist(next_input, next_flows, "choice");
+    if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice");
     set_result_save({ status: "idle" });
     if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
     set_guide(null);
@@ -871,20 +904,22 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
 
   function save_result(retry: boolean) {
     if (!store || result_busy.current) return;
-    const again = retry && result_save.status === "failed" && result_save.input === input ? result_save : null;
+    const again = retry && result_save.status === "failed" && result_save.input === input && result_save.ready === ready_now ? result_save : null;
     const request_id = again?.request_id ?? crypto.randomUUID();
     // 이력의 답한 질문 문장은 답한 순간의 기록(history_title), 미답 질문은 지금 제목.
+    // 준비 완료는 누른 순간 화면의 체크 상태(ready_now)다. 자동 임시 저장의 응답을 기다리지 않는다.
     const snapshot = again?.snapshot ?? build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
-      (item) => shown_wording(input, item.id)?.by ?? "unrecorded");
+      (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now);
+    const saved_ready = ready_now;
     result_busy.current = true;
-    set_result_save({ status: "saving", request_id, snapshot, input, country: country.code });
+    set_result_save({ status: "saving", request_id, snapshot, input, ready: saved_ready, country: country.code });
     store.store.save_result(request_id, snapshot).then((summary) => {
       result_busy.current = false;
-      set_result_save({ status: "saved", summary, input, country: country.code });
+      set_result_save({ status: "saved", summary, input, ready: saved_ready, country: country.code });
     }, (error) => {
       result_busy.current = false;
       if (error instanceof AccountChangedError) return;
-      set_result_save({ status: "failed", request_id, snapshot, input, country: country.code });
+      set_result_save({ status: "failed", request_id, snapshot, input, ready: saved_ready, country: country.code });
     });
   }
   const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
@@ -893,9 +928,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)}
     resumed_at={resumed_at} recheck={recheck} />;
   const account_note = <AccountNote account={account} />;
-  // 지금 답·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답을 바꾸면 다음 저장은 새 이력이다.
-  const result_now = result_save.status !== "idle" && result_save.country === country.code && (result_save.status === "saving" || result_save.input === input)
-    ? result_save : null;
+  // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
+  const result_now = result_save.status !== "idle" && result_save.country === country.code
+    && (result_save.status === "saving" || (result_save.input === input && result_save.ready === ready_now)) ? result_save : null;
   // 저장 버튼과 그 설명(aria-describedby). 계정 연결 미설정이면 두 요소를 한 줄로 묶어 설명을 버튼 바로 옆에 둔다(좁으면 버튼 아래로 줄바꿈).
   const save_button = <>
       <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
@@ -908,7 +943,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
           : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)를 내 검토 이력에 한 건으로 저장합니다."}
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 완료 체크를 내 검토 이력에 한 건으로 저장합니다."}
       </p>
   </>;
   const result_actions = <>
@@ -999,7 +1034,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       </div>}
       <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
-        actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}>
+        actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}
+        ready={ready_now} set_ready={change_ready}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
       </ChecklistResult>
     </section>}

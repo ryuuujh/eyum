@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
-import { RegulationReview, type StepCommand, type StepReport } from "./regulation_review";
+import { RegulationReview, type ReadySession, type StepCommand, type StepReport } from "./regulation_review";
 import { useSelectedScreening } from "./use_selected_screening";
 import { useSgPickStore } from "./use_sg_pick";
 import { ReviewHistory } from "./review_history";
@@ -39,6 +39,7 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
   nav: {
     entry: StepCommand | null; register: (code: string, handler: (command: StepCommand) => void) => () => void; step: (stage: FlowStage) => void;
     report: (code: string, report: StepReport) => void; user_step: () => void; user_edit: () => void; reported: StepReport | null;
+    ready_session: ReadySession;
   };
 }) {
   const active = products.find((item) => item.code === opened_code) ?? products[0];
@@ -109,7 +110,7 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
         return <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view_for(hs6)} retry_hs={() => { if (hs6) retry_hs(hs6); }}
           picks={picks} account={account} entry={nav.entry?.code === item.code ? nav.entry : null} register={nav.register}
-          report={(value) => nav.report(item.code, value)} user_step={nav.user_step} user_edit={nav.user_edit} />;
+          report={(value) => nav.report(item.code, value)} user_step={nav.user_step} user_edit={nav.user_edit} ready_session={nav.ready_session} />;
       })}
     </div>
   </>;
@@ -141,6 +142,8 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
     return () => { if (handlers.current.get(code) === handler) handlers.current.delete(code); };
   }, []);
   const [reported, set_reported] = useState<StepReport & { code: string } | null>(null);
+  // 계정에 저장하지 않는 화면의 준비 완료 체크 보관소(regulation_review.tsx ReadySession). 계정이 바뀌면 이 화면과 함께 새로 만든다(key).
+  const [ready_session] = useState<ReadySession>(() => new Map());
   const name_counts = new Map<string, number>();
   for (const item of products) name_counts.set(item.name_ko, (name_counts.get(item.name_ko) ?? 0) + 1);
 
@@ -185,7 +188,7 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
       <div className={styles.actions}><Link href={product_link}>제품 관리에서 선택하기</Link></div>
     </section>;
     return <ScreeningList products={products} country={country} account={account} opened_code={opened_code}
-      nav={{ entry, register, step, report, user_step, user_edit, reported: reported?.code === opened_code ? reported : null }} />;
+      nav={{ entry, register, step, report, user_step, user_edit, reported: reported?.code === opened_code ? reported : null, ready_session }} />;
   }
 
   return <div className={styles.workspace}>
