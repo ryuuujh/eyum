@@ -7,7 +7,7 @@ import { currency_mark, detect_currency, fmt_currency, mark_fits, type CurrencyH
 import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
-import { incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
+import { address_format, incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
 import type { Buyer, CountryCode, Shipper, SourceProduct } from "./types";
 
 /**
@@ -364,11 +364,11 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     if (b.phone) {
       const raw = String(b.phone).trim();
       let d = raw.replace(/\D/g, "");
-      const cd = country === "fr" ? "33" : "65";
+      const cd = address_format(country).calling_code.replace("+", "");
       if (raw.startsWith("+") && !d.startsWith(cd)) b.phone = raw;   // 다른 나라 번호는 국가번호째 그대로
       else {
-        if (d.startsWith("00" + cd)) d = d.slice(4); else if (d.startsWith(cd) && d.length > 9) d = d.slice(2);
-        if (country === "fr") d = d.replace(/^0/, "");
+        if (d.startsWith("00" + cd)) d = d.slice(2 + cd.length); else if (d.startsWith(cd) && d.length > 9) d = d.slice(cd.length);
+        if (country !== "sg") d = d.replace(/^0/, "");   // 프랑스·그 밖의 나라: 국내 번호 앞 0은 국가번호와 함께 쓰지 않는다
         b.phone = d;
       }
     }

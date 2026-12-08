@@ -6,11 +6,12 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
-import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, INCOTERM_CODES, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
+import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
   accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
+import { match_places, usePlaces } from "../places";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
@@ -61,6 +62,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [unsaved_doc, set_unsaved_doc] = useState<CiplDoc | null>(null);
   const [view_applied, set_view_applied] = useState(false);   // 수출신고서 탭에서 ?view=CI|PL 로 왔을 때 한 번만 적용
   const draft_opened = useRef(false);   // HOME에서 ?draft=<id> 로 왔을 때 한 번만 불러오기
+  // 싱가포르·프랑스 외 나라의 Final Destination·Port of Discharge 후보 (UN/LOCODE, 12/08). 목록 파일이 없으면 빈 배열 → 직접 입력만
+  const free_country = country && !is_known(country) ? country : null;
+  const dest_places = usePlaces(free_country, "dest");
+  const pod_places = usePlaces(free_country, "pod");
   useEffect(() => { doc_json.current = store ? JSON.stringify(store.doc) : ""; addr_now.current = store?.doc.addr_raw.trim() ?? ""; }, [store]);
 
   const reload_source = () => {
@@ -127,7 +132,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       ...store,
       ...view_patch,
       doc,
-      log: changed ? [{ at: new Date().toLocaleString("ko-KR"), who, msg: `수출국 변경 → ${COUNTRY_KO[country]}` }, ...store.log].slice(0, 60) : store.log,
+      log: changed ? [{ at: new Date().toLocaleString("ko-KR"), who, msg: `수출국 변경 → ${country_name(country)}` }, ...store.log].slice(0, 60) : store.log,
     });
   } else if (store && "view" in view_patch) {
     set_store({ ...store, ...view_patch });
@@ -191,7 +196,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     })();
   }, [initial_draft, store, source, country]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!country) return <section className={`${s.card} ${s.notice}`}>상단에서 수출국을 선택하세요.</section>;
+  if (!country) return <section className={`${s.card} ${s.notice}`}>상단 [국가 선택]을 눌러 수출국을 고르세요.</section>;
   if (source_error) {
     return (
       <section className={`${s.card} ${s.notice}`} role="alert">
@@ -218,7 +223,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   }
 
   const doc = store.doc;
-  const f = ADDRESS_FORMATS[country];
+  const f = address_format(country);
   const bc = buyer_check(doc, country);
   const ac = addr_country(doc.addr_raw);
   const addr_mismatch = ac && ac !== country ? ac : null;   // 주소에 적힌 국가가 수출국과 다름
@@ -258,7 +263,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (!raw) return;
     // 다른 나라 주소를 수출국 규칙으로 나누면 우편번호·도시가 틀리게 들어간다 (12/07: 싱가포르 수출 + 프랑스 주소 → 도시 Singapore, 우편번호 빈 칸)
     if (addr_mismatch) {
-      show(`주소가 ${COUNTRY_KO[addr_mismatch]} 주소라 수출국(${COUNTRY_KO[country!]}) 기준으로 나누지 않았습니다. 상단 수출국을 확인하세요.`);
+      show(`주소가 ${country_name(addr_mismatch)} 주소라 수출국(${country_name(country!)}) 기준으로 나누지 않았습니다. 상단 [국가 선택]을 확인하세요.`);
       return;
     }
     const seq = ++split_seq.current;
@@ -284,6 +289,13 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     const saved = path === "pol" ? doc.pol : chosen_dest(doc, country)[path];
     const current = (city ? dest_city(saved, country) : saved) || fallback;
     if (options.length === 1) return <TextField label={label} value={options[0]} onCommit={() => undefined} disabled />;
+    // 선택지가 없는 나라(싱가포르·프랑스 외, 12/08): 입력하면 후보(UN/LOCODE)가 뜨고, 후보에 없는 값도 그대로. 예시 글씨 없음(12/08 요청). 서류에는 ", 국가명"을 붙인다
+    if (!options.length && city) {
+      const places = path === "dest" ? dest_places : pod_places;
+      return <TextField label={label} value={current}
+        suggest={places.length ? (typed) => match_places(places, typed) : undefined}
+        onCommit={(v) => update((d) => { d[path] = dest_city(v.trim().toUpperCase(), country); d.dest_country = country; if (d.legacy_terms && terms_field(incoterm_code(d.legacy_terms)) === path) d.legacy_terms = ""; }, `CI/PL 수정: ${label}`)} />;
+    }
     const list = options.includes(current) || !current ? options : [...options, current];
     const short = (o: string) => (path === "pol" ? o.replace(/,\s*R\.O\.KOREA$/, "") : o);
     return (
@@ -317,7 +329,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   // 임시 저장: 누락이 있어도 저장. 저장: 누락·저장 불가 사유가 없을 때만, 확인 담당자 이름을 받아 저장
   async function save_draft(status: "temp" | "saved") {
     const final = status === "saved";
-    const fallback = `${doc.inv_no || "CI/PL"} · ${COUNTRY_KO[country!]}`;
+    const fallback = `${doc.inv_no || "CI/PL"} · ${country_name(country!)}`;
     const typed = await dialog({ title: "문서 이름", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
@@ -450,10 +462,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         <h2>해외 바이어 정보 (Consignee)</h2>
         {doc.buyer_from && (
           <div className={s.alert_fail} role="alert" style={{ marginBottom: 12 }}>
-            <b>바이어 정보가 {COUNTRY_KO[doc.buyer_from]} 기준</b> — 수출국 {COUNTRY_KO[country]}로 변경됨. 확인 전 엑셀·PDF 저장 불가
+            <b>바이어 정보가 {country_name(doc.buyer_from)} 기준</b> — 지금 수출국: {country_name(country)}. 확인 전 엑셀·PDF 저장 불가
             <div className={s.row} style={{ marginTop: 6 }}>
               <button type="button" className={`${s.btn} ${s.btn_small}`}
-                onClick={() => update((d) => { d.buyer_from = null; }, `바이어 확인: ${COUNTRY_KO[country]} 수출에 기존 바이어 유지`)}>이 바이어로 계속</button>
+                onClick={() => update((d) => { d.buyer_from = null; }, `바이어 확인: ${country_name(country)} 수출에 기존 바이어 유지`)}>이 바이어로 계속</button>
               <button type="button" className={`${s.btn} ${s.btn_small}`}
                 onClick={() => update((d) => { d.buyer = blank_buyer(); d.addr_raw = ""; d.buyer_from = null; }, "바이어 정보 비움 (수출국 변경)")}>바이어 정보 비우기</button>
             </div>
@@ -477,7 +489,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
             </div>
             {addr_mismatch && (
               <div className={s.alert_fail} role="alert" style={{ marginTop: 6 }}>
-                <b>{COUNTRY_KO[addr_mismatch]} 주소</b>입니다. 지금 수출국은 {COUNTRY_KO[country]}라 주소를 나누지 않고, 확인 전 엑셀·PDF 저장 불가 (상단 수출국을 {COUNTRY_KO[addr_mismatch]}로 바꾸거나 Address 확인)
+                <b>{country_name(addr_mismatch)} 주소</b>입니다. 지금 수출국은 {country_name(country)}라 주소를 나누지 않고, 확인 전 엑셀·PDF 저장 불가 (상단 [국가 선택]에서 {country_name(addr_mismatch)}(으)로 바꾸거나 Address 확인)
               </div>
             )}
           </div>
@@ -523,8 +535,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           </div>
           <TextField label="Notify Party" value={doc.notify} onCommit={set_field("notify", "Notify Party")} />
           {pick("pol", "Port of Loading", POL_OPTIONS.map((o) => o.value), "", false)}
-          {pick("dest", "Final Destination", DEST_OPTIONS[country].dest, dest_default(doc, country), true)}
-          {pick("pod", "Port of Discharge", DEST_OPTIONS[country].pod, pod_default(country), true)}
+          {pick("dest", "Final Destination", dest_options(country).dest, dest_default(doc, country), true)}
+          {pick("pod", "Port of Discharge", dest_options(country).pod, pod_default(country), true)}
           <TextField label="Vessel / Flight" value={doc.vessel} onCommit={set_field("vessel", "Vessel / Flight")} />
           <DateField label="Sailing on or about" value={doc.sailing} onCommit={set_field("sailing", "Sailing on or about")} />
           {/* 원산지는 KOREA 고정 (12/07) */}
@@ -678,7 +690,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
                 <div className={s.muted}>{w.saved_at}{w.status === "saved" && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}</div>
                 {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {money_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0), w.snapshot.currency)}</div>}
                 <dl>
-                  <dt>국가</dt><dd>{COUNTRY_KO[w.country]}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
+                  <dt>국가</dt><dd>{country_name(w.country)}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
                   <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
                   <dt>Invoice</dt><dd>{w.doc.inv_no || "-"}</dd>
                 </dl>

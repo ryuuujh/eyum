@@ -1,5 +1,6 @@
 // CI/PL 기본값과 선택지 (Claude, 11/30). 혜윰 실제 등록번호·연락처는 코드에 넣지 않고 자리표시로 둔다.
-import type { Bank, Buyer, CiplDoc, CiplStore, CountryCode, Shipper } from "./types";
+import { country_info, country_ko } from "./countries";
+import type { Bank, Buyer, CiplDoc, CiplStore, CountryCode, KnownCountry, Shipper } from "./types";
 
 /** Country of Origin 고정값 (12/07: 혜윰 수출품은 모두 한국산) */
 export const ORIGIN = "KOREA";
@@ -51,7 +52,7 @@ export const POL_OPTIONS = [
   { value: "INCHEON AIRPORT, R.O.KOREA", code: "ICN", name_ko: "인천공항", air: true },
 ] as const;
 
-export const DEST_OPTIONS: Record<CountryCode, { dest: string[]; pod: string[] }> = {
+export const DEST_OPTIONS: Record<KnownCountry, { dest: string[]; pod: string[] }> = {
   sg: { dest: ["SINGAPORE"], pod: ["SINGAPORE"] },
   fr: {
     dest: ["PARIS", "LYON", "MARSEILLE", "LILLE", "BORDEAUX", "TOULOUSE", "NICE", "NANTES", "STRASBOURG", "LE HAVRE"],
@@ -59,13 +60,31 @@ export const DEST_OPTIONS: Record<CountryCode, { dest: string[]; pod: string[] }
   },
 };
 
-export const COUNTRY_KO: Record<CountryCode, string> = { sg: "싱가포르", fr: "프랑스" };
+export const COUNTRY_KO: Record<KnownCountry, string> = { sg: "싱가포르", fr: "프랑스" };
+
+export const is_known = (c: CountryCode): c is KnownCountry => c === "sg" || c === "fr";
+
+/** 도착지·양하항 선택지. 싱가포르·프랑스 외 나라는 목록 없이 직접 입력 (12/08) */
+export const dest_options = (c: CountryCode) => (is_known(c) ? DEST_OPTIONS[c] : { dest: [] as string[], pod: [] as string[] });
+/** 화면 표기용 국가 이름 (싱가포르·프랑스 외는 브라우저 국가명) */
+export const country_name = (c: CountryCode) => (is_known(c) ? COUNTRY_KO[c] : country_ko(c));
+
+export type AddressFormat = {
+  country: string; postal: RegExp | null; postal_example: string; phone_example: string; calling_code: string;
+  line1_hint: string; line2_hint: string; city_hint: string; address_sample: string;
+};
+/** 국가별 주소·전화 형식. 싱가포르·프랑스 외 나라는 우편번호·전화 자릿수를 따지지 않는 일반 형식 (12/08) */
+export const address_format = (c: CountryCode): AddressFormat => {
+  if (is_known(c)) return ADDRESS_FORMATS[c];
+  const info = country_info(c);
+  return {
+    country: info?.en ?? c.toUpperCase(), postal: null, postal_example: "", phone_example: "", calling_code: info?.calling_code ?? "",
+    line1_hint: "", line2_hint: "", city_hint: "", address_sample: "",
+  };
+};
 
 /** 국가별 주소·전화 형식 (우편번호 형식은 구글 주소 데이터 libaddressinput 기준) */
-export const ADDRESS_FORMATS: Record<CountryCode, {
-  country: string; postal: RegExp; postal_example: string; phone_example: string; calling_code: string;
-  line1_hint: string; line2_hint: string; city_hint: string; address_sample: string;
-}> = {
+export const ADDRESS_FORMATS: Record<KnownCountry, AddressFormat & { postal: RegExp }> = {
   sg: {
     country: "SINGAPORE", postal: /^\d{6}$/, postal_example: "546080", phone_example: "6123 4567", calling_code: "+65",
     line1_hint: "10 Anson Road", line2_hint: "#20-05 International Plaza", city_hint: "Singapore",

@@ -1,6 +1,8 @@
 // 바이어 주소 한 줄 → 주소 1·2, 도시, 우편번호 (Claude, 11/30)
 // [주소 분리] 버튼: 서버의 AI 분리(/api/export_documents/address_split). 키가 없거나 실패하면 이 규칙으로 나눈다.
 // PI 불러오기는 주소를 나누지 않고 한 줄로만 가져온다 (AI도 부르지 않음).
+import { country_at_end } from "./countries";
+import { address_format } from "./defaults";
 import type { CountryCode } from "./types";
 
 export type SplitAddress = { line1: string; line2: string; city: string; state: string; postal: string };
@@ -8,19 +10,25 @@ export type SplitAddress = { line1: string; line2: string; city: string; state: 
 /**
  * 주소 한 줄에 적힌 국가 (France·République française → fr, Singapore → sg). 국가명이 없거나 둘 다 있으면 null.
  * 수출국과 다르면 그 나라 규칙으로 나누거나 서류에 다른 나라를 붙이지 않도록 막는다 (12/07: 싱가포르 수출에서 프랑스 주소를 나눠 우편번호를 못 읽은 문제)
+ * 12/08: 그 밖의 나라는 주소 끝에 적힌 영문 국가명으로 본다 ("…, Tokyo 104-0061, Japan" → jp)
  */
 export function addr_country(raw: string): CountryCode | null {
   const s = String(raw || "");
   const fr = /\b(france|french republic)\b|r[ée]publique fran[çc]aise/i.test(s);
   const sg = /\bsingapore\b/i.test(s);
-  return fr === sg ? null : fr ? "fr" : "sg";
+  if (fr && sg) return null;
+  if (fr || sg) return fr ? "fr" : "sg";
+  return country_at_end(s);
 }
 
 const ROAD_WORD = /(-ro|-gil|-daero|\broad|\brd\.?|\bstreet|\bst\.?|\bavenue|\bave\.?|\brue|\bloop|\blane|\bboulevard|\bblvd|\bdrive|\bway|\bcrescent|\bplace|\bjalan|\bquai|\bchemin|\ball[ée]e|\bimpasse|\broute|\bcours|\bblk\b|\bblock\b)/i;
 
 export function rule_split_address(raw: string, country: CountryCode): SplitAddress {
-  const country_name = /\b(republic of singapore|singapore|french republic|france)\b/gi;
-  const postal_re = country === "fr" ? /\b(\d{5})\b/ : /\b(\d{6})\b/;
+  // 그 밖의 나라(12/08): 국가명은 그 나라 영문 이름, 우편번호는 숫자 4~6자리나 "104-0061"처럼 3-4자리
+  const other = country !== "sg" && country !== "fr";
+  const esc = address_format(country).country.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+");
+  const country_name = other ? new RegExp(`\\b(${esc})\\b`, "gi") : /\b(republic of singapore|singapore|french republic|france)\b/gi;
+  const postal_re = country === "fr" ? /\b(\d{5})\b/ : country === "sg" ? /\b(\d{6})\b/ : /\b(\d{3}-\d{4}|\d{4,6})\b/;
   const s = String(raw || "").replace(/\bS\s*\(\s*(\d{6})\s*\)/i, "$1");
   let parts = s.split(/\n|,|\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
   let postal = "";
@@ -34,7 +42,7 @@ export function rule_split_address(raw: string, country: CountryCode): SplitAddr
     const before = x.slice(0, m.index).replace(country_name, "").trim();
     const after = x.slice((m.index ?? 0) + m[0].length).replace(country_name, "").trim();
     if (country !== "sg" && after) city = after;
-    else if (country !== "sg" && !after && parts[pi + 1] && !/^(french republic|france)$/i.test(parts[pi + 1])) {
+    else if (country !== "sg" && !after && parts[pi + 1] && !new RegExp(`^${country_name.source}$`, "i").test(parts[pi + 1])) {
       city = parts[pi + 1];
       parts.splice(pi + 1, 1);
     }

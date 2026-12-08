@@ -6,9 +6,9 @@
 // (오류가 나면 HOME에서 C/I·P/L 작업이 통째로 빠져 보이므로, 12/07 HOME 담당 요청). CI/PL 화면에서 열 수 없는 초안은 HOME에도 띄우지 않는다.
 // 저장소는 읽기만 하고 고치지 않는다.
 import type { WorkItem } from "@/features/home/work_items_card";
+import { is_country_code } from "./countries";
 import { parse_draft, raw_drafts } from "./storage";
 
-const COUNTRIES = ["sg", "fr"] as const;
 type Obj = Record<string, unknown>;
 const is_obj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -47,7 +47,9 @@ function work_item_of(raw: unknown): WorkItem | null {
   const w = parse_draft(raw) as unknown;
   if (!is_obj(w)) return null;
   const id = text(w.id);
-  const country = COUNTRIES.find((c) => c === text(w.country).toLowerCase());
+  // 12/08: CI/PL은 싱가포르·프랑스 외 나라도 고른다 (countries.ts 목록의 국가 코드)
+  const code = text(w.country).toLowerCase();
+  const country = is_country_code(code) ? code : null;
   const last_saved_at = saved_at_iso(w.saved_at);
   if (!id || !country || !last_saved_at) return null;   // 주소를 만들 수 없거나 HOME 정렬·표시가 깨지는 초안은 뺀다
   return {
@@ -59,7 +61,7 @@ function work_item_of(raw: unknown): WorkItem | null {
     status: w.status === "saved" ? "completed" : "in_progress",
     last_action: null,
     last_saved_at,
-    // 앱 주소의 국가는 소문자(?country=sg)여야 열린다 (find_country). country_code만 HOME 표기대로 대문자
+    // 앱 주소의 국가는 소문자(?country=sg)여야 열린다. country_code만 HOME 표기대로 대문자
     resume_url: `/export_documents?country=${country}&draft=${encodeURIComponent(id)}`,
   };
 }

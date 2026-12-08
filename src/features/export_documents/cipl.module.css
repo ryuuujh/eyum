@@ -221,3 +221,16 @@
 .cal_foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color_border); }
 .cal_link { border: 0; background: none; font: inherit; font-size: 13px; color: var(--color_primary); font-weight: 600; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 .cal_link:hover { background: var(--color_primary_tint); }
+/* [국가 선택] 버튼(상단 바)과 팝업 (12/08) */
+.country_btn { gap: 8px; font-weight: 600; }
+.country_caret { width: 10px; height: 6px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.country_search { width: 100%; }
+.country_hint { margin: 8px 2px 0; font-size: 13px; color: var(--color_muted); }
+.country_list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; max-height: 300px; overflow-y: auto; }
+.country_opt { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: #fff; font: inherit; font-size: 14px; color: var(--color_text); text-align: left; cursor: pointer; }
+.country_opt span { color: var(--color_muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.country_opt:hover { border-color: var(--color_primary); }
+.country_opt_on, .country_opt_on:hover { border-color: var(--color_primary); background: var(--color_primary_tint); box-shadow: inset 0 0 0 1px var(--color_primary); }
+.country_code { font-variant-numeric: tabular-nums; }
+.country_confirm { margin: 12px 2px 0; font-size: 14px; }
+.country_actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

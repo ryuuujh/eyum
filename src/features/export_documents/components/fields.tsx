@@ -21,15 +21,18 @@ type TextProps = {
   label: ReactNode; value: string; onCommit: (v: string) => void;
   placeholder?: string; type?: "text" | "date" | "email" | "tel"; error?: string; showErrorBadge?: boolean; disabled?: boolean;
   prefix?: string; prefix_title?: string;   // 칸 안 왼쪽에 고정으로 보이는 회색 글자 (예: 전화 국가번호 +33). 값에는 들어가지 않음
+  // 입력하는 대로 아래에 뜨는 후보 (12/08 Final Destination·Port of Discharge). 후보를 고르면 바로 반영, 후보에 없는 값도 그대로 입력된다
+  suggest?: (typed: string) => { value: string; label?: string }[];
 };
 
-export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title }: TextProps) {
+export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title, suggest }: TextProps) {
   const [draft, set_draft] = useDraft(value);
   const id = useId();
   const commit = () => { if (draft !== value) onCommit(draft); };
   const empty = !disabled && !draft.trim();
   const mark = useContext(MarkMissing);
   const bad = mark ? !!error || empty : !!error && !empty;   // 표시 전에는 빈 칸의 "미입력"은 숨기고 값의 형식 오류만
+  const options = suggest && draft !== value ? suggest(draft) : [];   // 이미 반영된 값에는 후보를 띄우지 않는다
   return (
     <div className={s.field}>
       <label htmlFor={id}>
@@ -41,9 +44,21 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
           <input
             id={id} className={`${s.input} ${bad ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
             title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
-            onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+            list={suggest ? `${id}_list` : undefined} autoComplete={suggest ? "off" : undefined}
+            onChange={(e) => {
+              const v = e.target.value;
+              set_draft(v);
+              // 후보 목록에서 고르면(글자 입력이 아님) 칸을 벗어나지 않아도 바로 반영
+              const typed = (e.nativeEvent as InputEvent).inputType;
+              if (suggest && (!typed || typed === "insertReplacementText") && options.some((o) => o.value === v) && v !== value) onCommit(v);
+            }}
+            onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
           />
         );
+        const list = suggest && (
+          <datalist id={`${id}_list`}>{options.map((o, i) => <option key={`${o.value}_${i}`} value={o.value} label={o.label} />)}</datalist>
+        );
+        if (list) return <>{input}{list}</>;
         return prefix ? <div className={s.affix}><label htmlFor={id} className={s.affix_pre} title={prefix_title}>{prefix}</label>{input}</div> : input;
       })()}
     </div>

@@ -1,6 +1,8 @@
 // CI/PL 탭 데이터 모양 (Claude, 11/30). 수출신고서 탭도 같은 데이터(브라우저 저장)를 읽는다.
 
-export type CountryCode = "sg" | "fr";
+// 12/08: CI/PL은 싱가포르·프랑스 외 나라도 고른다 → ISO 3166-1 alpha-2 소문자 (countries.ts). 규칙이 따로 있는 나라는 KnownCountry
+export type CountryCode = string;
+export type KnownCountry = "sg" | "fr";
 
 /** 제품 관리 탭에서 "수출할 제품"으로 고른 제품 (서류용 칸만) */
 export type SourceProduct = {

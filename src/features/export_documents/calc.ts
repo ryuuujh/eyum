@@ -2,7 +2,7 @@
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
 import { addr_country } from "./address";
-import { ADDRESS_FORMATS, COUNTRY_KO, DEST_OPTIONS, MONTHS, incoterm_code, terms_place_of } from "./defaults";
+import { MONTHS, address_format, country_name, dest_options, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -150,6 +150,16 @@ export function phone_info(raw: string, country: CountryCode): { ok: boolean; in
   const v = raw.trim();
   if (!v) return { ok: false, intl: "" };
   let d = digits(v);
+  // 싱가포르·프랑스 외 나라: 자릿수 규칙을 따지지 않고 숫자 6~15자리만 본다. 서류에는 "+국가번호 번호" (12/08)
+  if (country !== "sg" && country !== "fr") {
+    const cc = address_format(country).calling_code.replace("+", "");
+    if (v.startsWith("+") || (cc && d.startsWith("00" + cc))) {
+      if (!v.startsWith("+")) d = d.slice(2);
+      return { ok: d.length >= 8 && d.length <= 15, intl: v.startsWith("+") ? v : `+${d}` };
+    }
+    const local = d.replace(/^0/, "");
+    return local.length >= 6 && local.length <= 15 ? { ok: true, intl: `+${cc} ${local}` } : { ok: false, intl: v };
+  }
   const cc = country === "sg" ? "65" : "33";
   if (v.startsWith("+") && !d.startsWith(cc)) return { ok: d.length >= 8 && d.length <= 15, intl: v };
   if (d.startsWith("00" + cc)) d = d.slice(4);
@@ -181,13 +191,13 @@ export const addr_one_line = (doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" 
  * 우편번호는 나눈 칸을 서류에 쓸 때만, 값이 있을 때 형식만 본다 (분리는 선택, 12/07)
  */
 export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | "buyer">, country: CountryCode): Record<BuyerKey, string> {
-  const f = ADDRESS_FORMATS[country], b = doc.buyer;
+  const f = address_format(country), b = doc.buyer;
   const postal = b.postal.trim();
   return {
     company: b.company.trim() ? "" : "미입력",
     address: doc.addr_raw.trim() || b.line1.trim() ? "" : "미입력",
-    postal: addr_one_line(doc) || !postal || f.postal.test(postal) ? "" : `형식 오류 (예: ${f.postal_example})`,
-    phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : `형식 오류 (예: ${f.phone_example})`,
+    postal: addr_one_line(doc) || !postal || !f.postal || f.postal.test(postal) ? "" : `형식 오류 (예: ${f.postal_example})`,
+    phone: !b.phone.trim() ? "미입력" : phone_info(b.phone, country).ok ? "" : f.phone_example ? `형식 오류 (예: ${f.phone_example})` : "형식 오류 (숫자 6~15자리)",
     email: !b.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email.trim()) ? "" : "형식 오류 (예: name@company.com)",
   };
 }
@@ -258,10 +268,10 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   const out: string[] = [];
   const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
-  if (doc.buyer_from) out.push(`바이어 정보가 ${COUNTRY_KO[doc.buyer_from]} 기준 (수출국 변경 후 바이어 확인 필요)`);
+  if (doc.buyer_from) out.push(`바이어 정보가 ${country_name(doc.buyer_from)} 기준 (수출국 변경 후 바이어 확인 필요)`);
   // 주소에 적힌 국가가 수출국과 다르면 다른 나라 주소가 CONSIGNEE로 나간다 (12/07)
   const ac = addr_country(doc.addr_raw);
-  if (country && ac && ac !== country) out.push(`바이어 주소가 ${COUNTRY_KO[ac]} 주소 (수출국 ${COUNTRY_KO[country]}와 다름: 상단 수출국이나 Address 확인)`);
+  if (country && ac && ac !== country) out.push(`바이어 주소가 ${country_name(ac)} 주소 (수출국 ${country_name(country)}와 다름: 상단 [국가 선택]이나 Address 확인)`);
   const tp = terms_place_check(doc, country);
   if (tp) out.push(`인도조건 장소 확인: 예전 값 "${tp.old}" ↔ 지금 "${tp.now}" (${tp.field} 칸에서 고르거나 [예전 장소 무시])`);
   const ph = shipper_placeholders(doc);
@@ -319,20 +329,20 @@ export function format_date(iso: string, sep: "/" | "-") {
 
 /** Final Destination은 도시만 고르고 서류에는 ", 국가명"을 붙인다 (싱가포르는 그대로) */
 export const dest_city = (v: string, country: CountryCode) =>
-  String(v || "").replace(new RegExp(`\\s*,\\s*${ADDRESS_FORMATS[country].country}$`, "i"), "");
+  String(v || "").replace(new RegExp(`\\s*,\\s*${address_format(country).country.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "");
 export const dest_full = (v: string, country: CountryCode) => {
   const c = dest_city(v, country);
-  return !c || DEST_OPTIONS[country].dest.length === 1 ? c : `${c}, ${ADDRESS_FORMATS[country].country}`;
+  return !c || dest_options(country).dest.length === 1 ? c : `${c}, ${address_format(country).country}`;
 };
 export function dest_default(doc: CiplDoc, country: CountryCode) {
-  const opts = DEST_OPTIONS[country].dest;
+  const opts = dest_options(country).dest;
   const city = doc.buyer.city.trim().toUpperCase();
   if (opts.length === 1) return opts[0];
   // 고를 곳이 여럿이면 바이어 도시만 따르고, 없으면 비워 둔다 (12/07: 예전에는 PARIS·LE HAVRE를 기본으로 채움)
   return city && city !== "SINGAPORE" ? city : "";
 }
 /** 양하항: 하나뿐이면(싱가포르) 그 값, 여럿이면 비워 둔다 (12/07) */
-export const pod_default = (country: CountryCode) => (DEST_OPTIONS[country].pod.length === 1 ? DEST_OPTIONS[country].pod[0] : "");
+export const pod_default = (country: CountryCode) => (dest_options(country).pod.length === 1 ? dest_options(country).pod[0] : "");
 
 /** 서류에 찍힐 도착지·양하항 (고른 값, 없으면 바이어 도시·하나뿐인 값). 없으면 "" */
 const dest_default_or_chosen = (doc: CiplDoc, country: CountryCode, f: "dest" | "pod") =>
@@ -384,10 +394,13 @@ export function terms_place_check(doc: CiplDoc, country?: CountryCode) {
 }
 
 export function consignee_address(b: Buyer, country: CountryCode) {
-  const f = ADDRESS_FORMATS[country];
+  const f = address_format(country);
+  // 싱가포르: "SINGAPORE 079903", 프랑스: "75002 Paris, FRANCE", 그 밖의 나라: "도시 주 우편번호, 국가" (12/08 일반 형식)
   const parts = country === "sg"
     ? [b.line1, b.line2, b.postal ? `SINGAPORE ${b.postal}` : ""]
-    : [b.line1, b.line2, [b.postal, b.city].filter(Boolean).join(" "), b.line1 ? f.country : ""];
+    : country === "fr"
+      ? [b.line1, b.line2, [b.postal, b.city].filter(Boolean).join(" "), b.line1 ? f.country : ""]
+      : [b.line1, b.line2, [b.city, b.state, b.postal].filter(Boolean).join(" "), b.line1 ? f.country : ""];
   return parts.filter(Boolean).join(", ");
 }
 
@@ -399,7 +412,7 @@ export function consignee_addr(doc: CiplDoc, country: CountryCode) {
   if (!addr_one_line(doc)) return consignee_address(doc.buyer, country);
   const raw = doc.addr_raw.trim().replace(/[\s,]+$/, "");
   // 국가명이 이미 있으면(다른 나라여도) 그대로 둔다. 다른 나라면 저장 막힘으로 알린다 (output_blockers)
-  return addr_country(raw) ? raw : `${raw}, ${ADDRESS_FORMATS[country].country}`;
+  return addr_country(raw) ? raw : `${raw}, ${address_format(country).country}`;
 }
 
 type Pair = [string, string];

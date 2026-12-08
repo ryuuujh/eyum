@@ -2,6 +2,7 @@
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
 // PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
 // (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
+import { is_country_code } from "./countries";
 import { ORIGIN, blank_bank, fresh_doc, fresh_store, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
 
@@ -34,7 +35,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   // 예전 저장값은 나눈 기록이 없다 → 이미 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다 (불러오자마자 막히지 않게)
   doc.addr_split_from = typeof raw?.addr_split_from === "string" ? raw.addr_split_from : doc.buyer.line1.trim() ? doc.addr_raw.trim() : "";   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
-  doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
+  doc.buyer_from = is_country_code(raw?.buyer_from) ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
   doc.review_on = raw?.review_on === true;   // 예전 저장값은 표시 끔 (PI 반영·[누락 확인] 후 켜짐)
   doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;

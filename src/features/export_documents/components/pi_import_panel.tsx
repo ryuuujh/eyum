@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
 import s from "../cipl.module.css";
@@ -51,7 +52,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     let grid: PiGrid;
     let name: string;
     if (!file) {
-      name = `예시 PI (${country === "sg" ? "싱가포르" : "프랑스"}).xlsx`;
+      name = `예시 PI (${country_name(country)}).xlsx`;
       set_scan({ file: name, msg: "파일 읽는 중…" });
       grid = await grid_from_xlsx(await sample_pi_xlsx(country, products));
     } else {
