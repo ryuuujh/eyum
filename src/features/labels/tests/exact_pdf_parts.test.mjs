@@ -28,8 +28,10 @@ test('입력 면적은 부분마다 따로 검사: 합본·A·B 중 하나가 �
  assert.equal(validate_exact_area('','150').ok,false);assert.equal(validate_exact_area('abc','100').ok,false);assert.equal(validate_exact_area('0','70').ok,false);
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("const input=part==='all'?area_input:area_input.parts?.[part]??{w:'',h:''}")&&ws.includes('validate_exact_area(input.w,input.h)'));
- assert.ok(ws.includes('실규격 PDF 출력 차단 · ${part_titles[part]} 부착 면적: ${checked.reason}'));
- assert.ok(ws.includes("result.reason.replace('실규격 PDF 출력 차단 ·',`실규격 PDF 출력 차단 · ${part_titles[part]}:`)"),'넘침 사유에 어느 부분인지 표시');
+ // 12/8(08·09): 오류 안내는 상태 줄 한 줄이 아니라 부분(A+B/A/B)별로 기록해 부착 면적 입력 옆에 보인다(services/exact_pdf_errors.ts). 같은 의도(어느 부분인지·부착 면적 사유 표시)를 새 구조에서 확인한다.
+ assert.ok(ws.includes('with_failure(old,ak!,part,input,[checked.reason])')&&ws.includes('part_failure_text(part_titles[part],v.errors)'),'입력 오류·넘침 사유가 어느 부분인지와 함께 표시');
+ assert.ok(src('services/exact_pdf_errors.ts').includes('실규격 PDF 출력 차단 · ${part_title}: ${errors.join'),'안내 문구 형식');
+ assert.ok(ws.includes('result.reasons??[result.reason.replace('),'넘침 사유 목록을 부분별로 기록');
  // 실패해도 A4로 바꿔 출력하지 않는다
  const block=ws.slice(ws.indexOf('async function export_pdf_exact'),ws.indexOf('function toggle_works'));
  assert.ok(!block.includes('print_label(')&&!block.includes('format:'),'A4 임의 전환 없음');

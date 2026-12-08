@@ -97,7 +97,7 @@ test('39-12 늦은 삭제 응답: 같은 작업 키의 새 임시저장(다른 I
  const target=(await repo1.list())[0];
  // A001 삭제 응답 도착 전에 같은 키의 새 초안 A002를 불러와 연결(불러오기 번호도 바뀜)
  const gate=deferred();let calls=0;
- const slow={...repo1,remove:async id=>{calls+=1;await gate.p;return repo1.remove(id);}};
+ const slow={...repo1,remove:async(id,guard)=>{calls+=1;await gate.p;return repo1.remove(id,guard);}};
  const pending=run_delete(slow,target.id,target,new Set());await tick();
  const a002_link={id:'a002-id',revision:1};const links={[w.key]:a002_link};
  gate.res();const result=await pending;assert.equal(result.ok,true);assert.equal(calls,1);

@@ -23,7 +23,7 @@ test('연결: 라벨 화면이 area_key_of를 쓰고, 페이지가 국가 대소
  const ws=src('../components/label_workspace.tsx'),page=src('../../../app/labels/page.tsx');
  assert.ok(ws.includes('area_key_of(selected.source.code,country_code,pack)'));
  assert.ok(page.includes('toLowerCase()')&&page.includes('query.work.length <= 600')&&page.includes('work_key={work_key}'));
- assert.ok(ws.includes('open_temp_by_key'),'URL 작업 키는 저장소(계정 범위)에서 임시저장을 찾아 연다');
+ assert.ok(ws.includes('run_open_temp(')&&src('../services/save_session.ts').includes('open_temp_by_key(a.work_key)'),'URL 작업 키는 저장소(계정 범위)에서 임시저장을 찾아 연다(12/8 추가 보완: 화면은 보호 함수 run_open_temp를 거쳐 저장소의 open_temp_by_key만 호출)');
  const home=src('../home_work_items.ts');
  assert.ok(home.includes('encodeURIComponent')&&home.includes('/labels?country='));
 });

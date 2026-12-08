@@ -67,3 +67,58 @@ export function review_allergens(product: ReturnType<typeof map_product>, countr
   const registered_any = product.components.some(c => { const any = (items: Ingredient[]): boolean => items.some(i => i.allergens.length > 0 || any(i.children)); return any(c.ingredients); });
   return {components,registered_any,cross_count:cross.length,cross_listed_count:cross.filter(a=>a.category==='listed_candidate').length,direct_count:direct.length,listed_count:direct.filter(a=>a.category==='listed_candidate').length,completeness:'pending_review' as const,display_ready:false as const};
 }
+
+// ───── 12/8(발견 사항 36): 원재료명 기반 알레르기 누락 "의심" 후보 ─────
+// 제품 관리의 등록 알레르기가 비어 있거나 일부만 있어도 원재료명(한글·영문)에 알레르기 분류와 관련된 낱말이 있으면 "확인 필요" 후보로만 알린다.
+// 확정 표시가 아니다: 라벨의 알레르기 문구를 만들거나 바꾸지 않고, 등록된 직접 함유·교차접촉 정보와도 섞지 않는다(교차접촉 등록은 이 후보를 덮지 않는다).
+// 보수적인 낱말 목록이라 모든 원재료를 잡지는 못한다(예: 이름에 단서가 없는 복합 원료). 국가별 표시 범위는 기존 allergen_listed를 따른다(SG에서 목록 밖인 분류는 후보를 만들지 않는다).
+type Suspect_term = { ko?: string[]; ko_exact?: string[]; en?: string[]; except?: RegExp };
+const suspect_terms: Record<string, Suspect_term> = {
+  fish: { ko: ['어묵','맛살','멸치','명태','황태','북어','고등어','참치','연어','가쓰오','까나리','액젓','생선','어류','어분'], en: ['fish','fishcake','fish cake','anchovy','anchovies','tuna','salmon','mackerel','bonito','pollock','surimi','cod'] },
+  crustacean: { ko: ['새우','꽃게','대게','크랩','크릴'], ko_exact: ['게'], en: ['shrimp','shrimps','prawn','prawns','crab','crabs','krill','lobster','crayfish'] },
+  egg: { ko: ['계란','달걀','난황','난백','전란'], en: ['egg','eggs','yolk','egg yolk','egg white'] },
+  milk: { ko: ['우유','분유','유청','치즈','카제인','연유','밀크'], en: ['milk','cheese','whey','casein','milk powder'], except: /(코코넛|아몬드|귀리|쌀|두|땅콩|coconut|almond|oat|rice|soy|peanut)\s*(우유|밀크|milk)/i },
+  soy: { ko: ['대두','두부','두유','간장','된장','청국장','콩단백'], en: ['soy','soya','soybean','soybeans','tofu','miso','edamame'] },
+  gluten: { ko: ['밀가루','소맥','밀단백','글루텐','보리','호밀'], en: ['wheat','barley','rye','gluten','semolina','spelt'], except: /메밀/ },   // 메밀(buckwheat)은 밀가루가 아니다
+  peanut: { ko: ['땅콩'], en: ['peanut','peanuts'] },
+  tree_nut: { ko: ['아몬드','호두','캐슈','피칸','헤이즐넛','피스타치오','마카다미아'], en: ['almond','almonds','walnut','walnuts','cashew','cashews','pecan','hazelnut','pistachio','macadamia'] },
+  sesame: { ko: ['참깨','참기름'], en: ['sesame','tahini'] },
+  celery: { ko: ['셀러리'], en: ['celery'] },
+  mustard: { ko: ['겨자'], en: ['mustard'] },
+  mollusc: { ko: ['오징어','문어','조개','전복','홍합','바지락','가리비','굴소스'], ko_exact: ['굴'], en: ['squid','octopus','clam','clams','mussel','mussels','oyster','oysters','scallop','abalone'] },
+};
+const esc_re = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const en_re: Record<string, RegExp> = Object.fromEntries(Object.entries(suspect_terms).map(([g, t]) => [g, new RegExp(`(?<![a-z])(?:${(t.en ?? []).map(esc_re).join('|')})(?![a-z])`, 'i')]));
+export type AllergenSuspect = { group: string; term: string; in_field: 'name' | 'name_en' };
+// 한 원재료의 이름(한글)·영문명에서 알레르기 분류 단서를 찾는다. 같은 분류는 한 번만 돌려준다(이름 우선).
+export function suspect_groups_in(name: string, name_en: string | null | undefined, country: 'fr' | 'sg'): AllergenSuspect[] {
+  const out: AllergenSuspect[] = [];
+  const ko = name.normalize('NFC').trim(), en = (name_en ?? '').normalize('NFC').trim();
+  for (const [group, t] of Object.entries(suspect_terms)) {
+    if (!allergen_listed(group, country)) continue;
+    // except에 걸리는 부분(예: 코코넛밀크, 메밀)은 지우고 나머지에서만 단서를 찾는다.
+    const ex = t.except ? new RegExp(t.except.source, t.except.flags.includes('g') ? t.except.flags : `${t.except.flags}g`) : null;
+    const stripped = ex ? ko.replace(ex, '') : ko;
+    const ko_hit = (t.ko ?? []).find(w => stripped.includes(w)) ?? (t.ko_exact ?? []).find(w => ko === w);
+    if (ko_hit) { out.push({ group, term: ko_hit, in_field: 'name' }); continue; }
+    const en_target = ex ? en.replace(ex, '') : en;
+    const m = en_target ? en_re[group].exec(en_target) : null;
+    if (m) out.push({ group, term: m[0], in_field: 'name_en' });
+  }
+  return out;
+}
+// 원재료·하위 원재료 전체에서 "등록·AI 후보에 아직 없는" 분류만 돌려준다. covered = 이미 라벨 알레르기 줄에 오르는 분류(직접 함유 등록 또는 AI 후보).
+// covered(ref, group): 그 구성품에서 이미 라벨 알레르기 줄에 오르는(확인된·불확실하지 않은) 분류인지. 다른 구성품의 등록은 이 구성품의 의심을 덮지 않는다.
+export function suspect_allergens(product: ReturnType<typeof map_product>, country: 'fr' | 'sg', covered: (ref: string, group: string) => boolean): { component: string; ref: string; path: string; ingredient: string; group: string; term: string; in_field: 'name' | 'name_en' }[] {
+  const refs = component_refs(product.components);
+  const out: ReturnType<typeof suspect_allergens> = [];
+  product.components.forEach((component, index) => {
+    const walk = (items: Ingredient[], parent: string) => items.forEach((item, i) => {
+      const path = parent ? `${parent}.${i + 1}` : String(i + 1);
+      for (const s of suspect_groups_in(item.name, item.name_en, country)) if (!covered(refs[index].ref, s.group)) out.push({ component: refs[index].label, ref: refs[index].ref, path, ingredient: item.name, ...s });
+      walk(item.children, path);
+    });
+    walk(component.ingredients, '');
+  });
+  return out;
+}

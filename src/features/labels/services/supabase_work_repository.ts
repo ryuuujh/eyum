@@ -16,7 +16,7 @@ import { is_saved_work, type SavedWork, type WorkState } from './label_storage.t
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { classify_store_error, type StoreKind } from './store_readiness.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { AccountChangedError, type WorkFailure, type WorkInfo, type WorkLink, type WorkRepository, type WorkSaveResult, type WorkSummary } from './work_repository.ts';
+import { AccountChangedError, WorkConflictError, type WorkFailure, type WorkInfo, type WorkLink, type WorkRepository, type WorkSaveResult, type WorkSummary } from './work_repository.ts';
 
 const summary_columns = 'id, state, reviewer, product_code, product_name, label_key, country_code, pack, saved_at, revision';
 const full_columns = 'id, state, reviewer, product_code, product_name, saved, revision';
@@ -119,9 +119,9 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
     async open(id) {
       await ensure();
       const { data, error } = await works().select(full_columns).eq('id', id).maybeSingle();
-      if (error) throw error;
+      if (error) { await ensure(); throw error; }   // 12/8(45): 요청 중 계정이 바뀌어 실패한 것이면 일반 오류가 아니라 AccountChangedError(결과 폐기)
       const work = data ? to_work(data as FullRow) : null;
-      if (!work) throw new Error('저장된 작업을 찾을 수 없습니다.');
+      if (!work) { await ensure(); throw new Error('저장된 작업을 찾을 수 없습니다.'); }
       // 저장본 자체의 원본·수정본 짝을 다시 검사한다(손상·위조 차단). 원자료 변경 여부는 화면이 최신 제품과 비교한다.
       restore_draft(work.saved, work.saved.key, work.saved.current.draft.source_signature, work.saved.current.evidence_revision, work.saved.current.draft.production_signature);
       return after(structuredClone(work));
@@ -136,12 +136,20 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
       if (work.saved.key !== key) throw new Error('다른 작업 키');
       return after(structuredClone(work));
     },
-    async remove(id) {
+    async remove(id, guard) {
       await ensure();
-      // RLS 때문에 다른 계정의 행은 보이지 않아 0건이 지워진다 — 지운 행이 없으면 false(성공으로 알리지 않음).
-      const { data, error } = await works().delete().eq('id', id).select('id');
-      if (error) throw error;
-      return after((data ?? []).length > 0);
+      // 12/8(발견 사항 44): 조건 없는 삭제 금지. 삭제는 "id + 작업 키 + 상태(+ 임시저장이면 revision)"가 모두 같은 행만 지우는 **단일 DELETE 문**이라 확인과 삭제가 한 번에(원자적으로) 이루어진다(RLS: 본인 행만). 조회로 먼저 확인한 뒤 따로 지우지 않는다.
+      if (!guard || (guard.state === 'temp' && typeof guard.revision !== 'number')) return false;
+      let del = works().delete().eq('id', id).eq('label_key', guard.key).eq('state', guard.state);
+      if (guard.state === 'temp') del = del.eq('revision', guard.revision as number);
+      const { data: removed, error: delete_error } = await del.select('id');
+      if (delete_error) throw delete_error;
+      if ((removed ?? []).length > 0) return after(true);
+      // 0행: 지우지 않았다(성공으로 알리지 않음). 이미 없어진 것인지 다른 창이 바꾼 것인지 안내만 나누려고 읽는다(삭제는 하지 않음, 다른 계정 행은 RLS로 보이지 않음).
+      const { data: current, error: read_error } = await works().select('id').eq('id', id).maybeSingle();
+      await ensure();
+      if (!read_error && current) throw new WorkConflictError();
+      return false;
     },
   };
 }

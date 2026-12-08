@@ -78,13 +78,13 @@ test('계정 분리: 다른 계정은 목록·열기·키로 열기·삭제·저
  assert.deepEqual(await repo_b.list(),[],'다른 계정 목록은 비어 있음');
  await assert.rejects(()=>repo_b.open(mine.work.id),/찾을 수 없습니다/);
  assert.equal(await repo_b.open_temp_by_key(a.original.key),null);
- assert.equal(await repo_b.remove(mine.work.id),false,'다른 계정의 작업은 지워지지 않음(거짓 성공 없음)');assert.equal(db.label_works.length,1);
+ assert.equal(await repo_b.remove(mine.work.id,{key:a.original.key,state:'temp',revision:1}),false,'다른 계정의 작업은 지워지지 않음(거짓 성공 없음)');assert.equal(db.label_works.length,1);
  const b_save=await repo_b.save('temp',info,a.original,a.output(),t0,undefined,null);assert.equal(b_save.ok,true,'다른 계정은 자기 작업만 만든다');
  assert.equal(db.label_works.length,2);assert.deepEqual(new Set(db.label_works.map(w=>w.owner_id)),new Set([USER_A,USER_B]));
  assert.equal((await repo1.list()).length,1,'A 목록에 B 작업이 없음');
  // 로그아웃: A 저장소는 아무것도 읽거나 쓰지 않고 AccountChangedError
  pc1.sign_out();
- for(const op of [()=>repo1.list(),()=>repo1.open(mine.work.id),()=>repo1.open_temp_by_key(a.original.key),()=>repo1.remove(mine.work.id),()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:'x',revision:1})])await assert.rejects(op,AccountChangedError);
+ for(const op of [()=>repo1.list(),()=>repo1.open(mine.work.id),()=>repo1.open_temp_by_key(a.original.key),()=>repo1.remove(mine.work.id,{key:a.original.key,state:'temp',revision:1}),()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:'x',revision:1})])await assert.rejects(op,AccountChangedError);
  // 계정 전환: 같은 PC가 B로 바뀌면 A의 저장소는 B 세션으로 쓰지 않는다
  pc1.sign_in(USER_B);const before=db.label_works.length;
  await assert.rejects(()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:'x',revision:1}),AccountChangedError);assert.equal(db.label_works.length,before);

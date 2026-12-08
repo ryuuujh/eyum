@@ -384,3 +384,18 @@ export function precaution_problems(source: string, target: string, label: (grou
   for (const [s, tw, name] of safety_words) if (s.test(source) && !tw.test(target)) out.push(`${name} 누락`);
   return out;
 }
+
+// 12/8(발견 사항 38): 제품 관리의 확인된 보관 방법이 "이미 영어로 쓰인 짧은 문구"인지 판별한다(예: Keep refrigerated. / Store below 25°C.).
+// clearly_english는 4단어 이상이어야 해서 짧은 보관 문구를 놓치므로, 보관 문구 전용으로 따로 둔다(공통 판별 함수는 바꾸지 않는다).
+// 한글이 섞였거나(혼합 문구), 영어 이외 문자·프랑스어·기타 라틴어로 보이거나, 보관 관련 영어 낱말이 하나도 없으면 영어로 보지 않는다(번역 필요로 둔다).
+const storage_english_words = new Set('keep store stored storage refrigerate refrigerated refrigeration freeze frozen freezer chill chilled cool cold dry place below above under room temperature ambient avoid direct sunlight heat humidity moisture away from after opening open consume within days hours once thaw thawed do not refreeze tightly sealed sealed container airtight use by best before in a at of and or to the'.split(' '));
+const storage_english_core = new Set('keep store stored storage refrigerate refrigerated refrigeration freeze frozen freezer chill chilled cool cold dry temperature ambient sunlight thaw thawed'.split(' '));
+export function english_storage_text(text: string): boolean {
+  const t = text.normalize('NFC').trim();
+  if (!t || /[가-힣ㄱ-ㆎ]/.test(t)) return false;
+  if (/[^\x00-\x7f°±·–—’]/.test(t)) return false;
+  const words = t.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (!words.length || language_guess(t) === 'fr') return false;
+  if (words.some(w => other_latin_words.has(w))) return false;
+  return words.some(w => storage_english_core.has(w)) && words.every(w => storage_english_words.has(w) || w.length <= 2);
+}

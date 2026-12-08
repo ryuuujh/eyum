@@ -138,7 +138,7 @@ function fit_watermark(probe: HTMLElement, area: ExactArea, ready_css: (wm: numb
 // 직전 출력의 정리 함수(인쇄 완료·취소 후 afterprint, 또는 다음 출력 시작 시 호출). 연속 출력 때 문서 제목이 이전 출력 제목으로 남지 않게 한다.
 let pending_cleanup: (() => void) | null = null;
 // 실규격 PDF 인쇄. 반환: 인쇄 창을 열었으면 ok, 차단이면 사유(기존 상태 메시지로 안내). 인쇄가 끝나면 복사본·스타일·문서 제목을 되돌린다.
-export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all'): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all'): Promise<{ ok: true } | { ok: false; reason: string; reasons?: string[] }> {
   // 연속 출력·이전 출력의 미정리 요소가 있으면 먼저 정리한다(중복 생성 방지, 문서 제목 복원).
   pending_cleanup?.();
   for (const id of ['label_exact_box', 'label_exact_probe', 'label_exact_style', 'label_exact_probe_style']) document.getElementById(id)?.remove();
@@ -159,11 +159,11 @@ export async function print_label_exact(source: Element, area: ExactArea, title:
   const rules = (wm: number) => `#label_exact_probe{position:fixed;left:-100000px;top:0;visibility:hidden}\n${exact_box_rules('#label_exact_probe', area, wm)}`;
   probe_style.textContent = rules(Math.min(area.width_mm, area.height_mm) * 0.35);
   document.head.append(probe_style); document.body.append(probe);
-  let result: { ok: true; wm_mm: number } | { ok: false; reason: string };
+  let result: { ok: true; wm_mm: number } | { ok: false; reason: string; reasons?: string[] };
   try {
     const wm = fit_watermark(probe, area, rules, probe_style);
     const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits });
-    result = fit.ok ? { ok: true, wm_mm: wm.mm } : { ok: false, reason: `실규격 PDF 출력 차단 · ${fit.reasons.join(' ')}` };
+    result = fit.ok ? { ok: true, wm_mm: wm.mm } : { ok: false, reason: `실규격 PDF 출력 차단 · ${fit.reasons.join(' ')}`, reasons: fit.reasons };   // reasons: 사유별 목록(화면이 면적 관련 사유와 그 밖의 사유를 따로 다룸 · 08·09)
   } finally { probe.remove(); probe_style.remove(); }
   if (!result.ok) return result;
   const box = document.createElement('div');

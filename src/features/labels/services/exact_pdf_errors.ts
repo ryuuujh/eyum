@@ -1,0 +1,34 @@
+// 12/8 박진혁(발견 사항 08·09): 실규격 PDF 출력 실패 안내를 "출력 대상(제품·수출국·포장 + A+B/A/B)"별로 기억하고, 부착 면적 입력 가까이에 보여 준다.
+//  - 08: 면적 부족(가로·세로 초과·워터마크 미수용·면적 미입력/형식 오류) 오류를 상태 줄에만 두지 않고 해당 면적 입력 옆에 보인다.
+//  - 09: 면적을 바꾸면 그 면적을 근거로 한 이전 오류는 "이전 면적 기준"으로 낮춰 보여 주고(새 조건에서 성공했다고 표시하지 않음 — 다시 출력해 확인해야 함),
+//        면적과 무관한 오류(글꼴·글자 높이 가독성·영양정보 없음·출력 준비 오류)는 그대로 둔다. 성공하면 그 대상의 기록만 지운다.
+// 순수 함수라 화면(React) 없이 검증한다. 실제 브라우저 측정·PDF 출력 검증이 아니다.
+import type { LabelPart } from './label_export';
+
+export type ExactReason = { text: string; area_related: boolean };
+export type ExactFailure = { w: string; h: string; reasons: ExactReason[] };
+export type ExactFailures = Record<string, ExactFailure>;
+
+// 부착 면적과 직접 관련된 사유: 면적 입력 없음·형식 오류, 가로·세로 초과, 워터마크가 면적 안에 안 들어감.
+export const is_area_reason = (text: string): boolean => /부착 면적|워터마크/.test(text);
+export const failure_key = (area_key: string, part: LabelPart): string => `${area_key}|${part}`;
+export const to_reasons = (texts: string[]): ExactReason[] => texts.map(text => ({ text, area_related: is_area_reason(text) }));
+export function with_failure(store: ExactFailures, area_key: string, part: LabelPart, area: { w: string; h: string }, texts: string[]): ExactFailures {
+  return { ...store, [failure_key(area_key, part)]: { w: area.w.trim(), h: area.h.trim(), reasons: to_reasons(texts) } };
+}
+export function without_failure(store: ExactFailures, area_key: string, part: LabelPart): ExactFailures {
+  const k = failure_key(area_key, part);
+  if (!(k in store)) return store;
+  const next = { ...store }; delete next[k]; return next;
+}
+export type FailureView = { errors: string[]; stale: string | null };
+// 지금 입력된 면적(current)과 비교해 보여 줄 내용을 정한다. errors = 지금도 유효한 오류, stale = 면적이 바뀌어 더는 현재 조건으로 보증되지 않는 이전 오류 안내.
+export function failure_view(store: ExactFailures, area_key: string, part: LabelPart, current: { w: string; h: string }): FailureView {
+  const f = store[failure_key(area_key, part)];
+  if (!f) return { errors: [], stale: null };
+  const same = f.w === current.w.trim() && f.h === current.h.trim();
+  const errors = f.reasons.filter(r => same || !r.area_related).map(r => r.text);
+  const changed = !same && f.reasons.some(r => r.area_related);
+  return { errors, stale: changed ? `이전 부착 면적(${f.w || '미입력'}×${f.h || '미입력'}mm) 기준의 오류였어요 · 지금 면적(${current.w.trim() || '미입력'}×${current.h.trim() || '미입력'}mm)으로는 아직 확인하지 않았어요. 다시 출력해 확인하세요.` : null };
+}
+export const part_failure_text = (part_title: string, errors: string[]): string => `실규격 PDF 출력 차단 · ${part_title}: ${errors.join(' ')}`;

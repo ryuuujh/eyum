@@ -59,6 +59,13 @@ export function parse_period(text:unknown):{n:number;unit:'day'|'month'|'year'}|
  const unit=found[2].toLowerCase();
  return {n,unit:/^(개월|달|month)/.test(unit)?'month':/^(년|year)/.test(unit)?'year':'day'};
 }
+// 12/8(46): 실제 달력에 있는 YYYY-MM-DD인지(직접 입력 기한을 보존할 만큼 유효한지) 판정한다. 새 정책 없음.
+export function valid_iso_date(value:string):boolean {
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+ if(!m)return false;
+ const y=Number(m[1]),mo=Number(m[2])-1,d=Number(m[3]),t=new Date(Date.UTC(y,mo,d));
+ return t.getUTCFullYear()===y&&t.getUTCMonth()===mo&&t.getUTCDate()===d;
+}
 export function auto_expiry(manufactured:string,period:unknown):string|null {
  const p=parse_period(period);
  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(manufactured.trim());
@@ -115,7 +122,10 @@ export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,
  if(prev.manufactured_enabled===false&&next.manufactured_enabled!==false){
   const value=parse_period(period)&&next.manufactured_at.confirmed?auto_expiry(next.manufactured_at.value,period):null;
   if(value)return {input:{...next,expiry_manual:false,expiry_at:{value,confirmed:true}},note:'제조일을 다시 사용해 기한을 제품 관리 기간으로 다시 계산했어요.'};
-  return {input:next,note:!parse_period(period)?'제품 관리 기한 기간을 읽을 수 없어 기한은 직접 입력한 값 그대로 두었어요. 기한을 확인하세요.':'제조일을 확인할 수 없어 기한은 직접 입력한 값 그대로 두었어요. 제조일을 입력하세요.'};
+ // 12/8(발견 사항 46): 계산 근거가 없을 때 사용자가 입력해 둔 유효한 날짜 기한은 지우지 않는다. 제조일을 끈 채 직접 입력한 기한은 "수동 정정" 표시가 없어 그냥 두면 켜자마자 자동 계산(빈 제조일 → 빈 기한)으로 지워지므로 직접 입력 상태(expiry_manual)로 고정한다.
+  // 제조일을 입력한 뒤 기한 [직접 입력] 체크를 끄면 자동 계산으로 돌아간다. 날짜 형식이 아닌 값은 새로 고정하지 않는다.
+  const keep=valid_iso_date(next.expiry_at.value)&&next.expiry_manual!==true;
+  return {input:keep?{...next,expiry_manual:true}:next,note:!parse_period(period)?'제품 관리 기한 기간을 읽을 수 없어 기한은 직접 입력한 값 그대로 두었어요. 기한을 확인하세요.':keep?'제조일이 비어 있어 기한은 자동 계산하지 않고 직접 입력한 값 그대로 두었어요. 제조일을 입력한 뒤 기한 [직접 입력] 체크를 끄면 자동 계산돼요.':'제조일을 확인할 수 없어 기한은 직접 입력한 값 그대로 두었어요. 제조일을 입력하세요.'};
  }
  // 수동 정정 체크를 끈 순간에도 제조일이 바뀐 때와 같이 자동 계산으로 되돌린다.
  const unlocked=prev.expiry_manual===true&&next.expiry_manual!==true;

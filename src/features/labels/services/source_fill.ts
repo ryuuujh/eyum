@@ -4,7 +4,7 @@ import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { review_allergens } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { language_guess } from './ai_checks.ts';
+import { language_guess, english_storage_text } from './ai_checks.ts';
 
 // 12/3 PM 결정(기존 "제품 관리 값은 초안에 자동 입력하지 않음" 규칙 변경):
 // 빈 칸 대신 제품 관리 확인값 원문을 미리 채운다.
@@ -112,8 +112,10 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     manufacturer: { text: manufacturer, field: 'product.manufacturer_name', language: manufacturer && !hangul.test(manufacturer) ? 'en' : 'ko' },
     origin: origin_mapped ? { text: origin_mapped, field: 'product.finished_country', language: 'en' } : { text: origin, field: 'product.finished_country', language: 'ko' },
     ...(unit ? {
-      storage: { text: storage_text, field: 'product.storage_text', language: 'ko' as const },
-      instructions: { text: cooking_en, field: 'product.cooking_en', language: 'en' as const },
+      // 12/8(38): 확인된 보관 방법이 이미 영어로 쓰인 짧은 문구면 영어 원문으로 본다(SG는 번역 없이 자동 생성, FR은 프랑스어 번역 필요). 한글이 섞인 문구·판별이 불확실한 문구는 기존처럼 한국어 원문 + 번역 필요.
+      storage: { text: storage_text, field: 'product.storage_text', language: storage_text && english_storage_text(storage_text) ? 'en' as const : 'ko' as const },
+      // cooking_en은 영어 칸이지만 한글이 섞여 있으면 한국어 원문으로 본다(그대로 영어 라벨에 넣지 않음).
+      instructions: { text: cooking_en, field: 'product.cooking_en', language: cooking_en && hangul.test(cooking_en) ? 'ko' as const : 'en' as const },
     } : {}),
   };
   const outer = unit ? null : outer_values(product, draft.country);

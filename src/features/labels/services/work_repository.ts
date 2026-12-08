@@ -17,6 +17,10 @@ export type WorkInfo = { product_code: string; product_name: string; reviewer?: 
 export type WorkFailure = 'storage' | 'network' | 'conflict' | 'not_signed_in' | 'account_changed' | 'invalid' | 'not_deployed' | 'permission';   // not_deployed = 저장 함수·표가 아직 적용되지 않음(저장 기능 준비 중), permission = 권한 거절
 // 12/8(발견 사항 39): 화면이 한 작업 키에 연결해 둔 임시저장 = 고유 ID + revision. 저장·최종 저장 때 둘 다 보내 DB가 지금 임시저장과 모두 같을 때만 덮어쓴다(revision만 비교하면 정리된 옛 임시저장과 새 임시저장이 같은 revision 1일 때 오래된 화면이 새 것을 덮는다). 모의 저장소는 DB 순번이 없어 연결이 항상 null이다.
 export type WorkLink = { id: string; revision: number };
+// 12/8(발견 사항 44): 삭제 요청이 확인해야 하는 "내가 본 상태". 임시저장은 작업 키·상태·revision이 모두 지금 DB의 행과 같을 때만 지운다(오래된 목록에서 다른 창이 갱신한 최신 초안을 지우지 않게). 최종 저장 이력은 상태·작업 키만 확인한다.
+export type WorkDeleteGuard = { key: string; state: WorkState; revision?: number };
+// 삭제하려던 기록이 아직 있지만 내가 본 상태와 달라(다른 창이 갱신) 지우지 않았다는 뜻. 이미 없어진 경우(성공으로 오인 금지)와 구분해 안내한다.
+export class WorkConflictError extends Error { constructor() { super('work_conflict'); } }
 export type WorkSaveResult = { ok: true; work: SavedWork } | { ok: false; reason: WorkFailure };
 // 목록·HOME용 요약(저장본 전체를 내려받지 않는다). 열 때(open)만 전체 SavedWork를 읽는다.
 export type WorkSummary = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; key: string; country: 'fr' | 'sg'; pack: 'unit' | 'outer'; saved_at: string; revision?: number };
@@ -34,7 +38,8 @@ export type WorkRepository = {
   open(id: string): Promise<SavedWork>;
   // HOME [이어서] 링크용: 이 키(제품·수출국·포장)의 임시저장본. 없으면 null.
   open_temp_by_key(key: string): Promise<SavedWork | null>;
-  remove(id: string): Promise<boolean>;
+  // guard: 삭제 대상의 작업 키·상태·revision(목록에서 본 값). DB 저장소는 guard 없이는 지우지 않는다(조건 없는 삭제 금지). 이미 없거나 지우지 못했으면 false, 있는데 상태가 달라졌으면 WorkConflictError.
+  remove(id: string, guard?: WorkDeleteGuard): Promise<boolean>;
 };
 // 저장 중 로그인 계정이 바뀌면 던진다. 화면은 결과를 버리고 성공·실패 어느 쪽으로도 알리지 않는다.
 export class AccountChangedError extends Error { constructor() { super('account_changed'); } }
@@ -66,6 +71,6 @@ export function local_work_repository(store: ReturnType<typeof create_work_store
       const found = store.list().find(w => w.state === 'temp' && w.saved.key === key);
       return found ? store.open(found.id) : null;
     },
-    remove: async id => store.remove(id),
+    remove: async id => store.remove(id),   // 모의 저장소(브라우저): revision이 없어 guard를 쓰지 않는다(기존 동작 유지)
   };
 }
