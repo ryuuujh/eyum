@@ -2,7 +2,7 @@
 // 자료 읽기 (Claude, 11/28 캔버스 D): ① 글 붙여넣기 · 파일 → ② 원래 글 | 가린 글(직접 더 가리기) → ③ 읽은 값 고르기
 // 새 제품 등록 · 수정 화면의 [+ 자료 더 올리기] 팝업과 자료 올리기 화면(글 모드)이 같이 쓴다.
 import { MaterialReviewText } from './material_review_text';
-import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { next_manual_token } from '@/features/products/components/batch_flow';
@@ -18,7 +18,7 @@ import { import_exclusions, import_value_issue, validate_import_selection, type 
 import type { ProductForm } from '@/features/products/form';
 import type { FormTab } from '@/features/products/fields';
 import styles from './upload_popup.module.css';
-import { KIND_NAME, guess_kind, type UploadKind } from '@/features/products/scope';
+import { KIND_NAME, guess_kind, known_names_of, type UploadKind } from '@/features/products/scope';
 
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
@@ -72,6 +72,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const [source_pieces, setSourcePieces] = useState<{ url: string; text: string }[]>([]);   // 자른 조각과 조각별 받아 적은 글
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
+  const known_names = useMemo(() => known_names_of(target.form), [target.form]);
   useEffect(() => { onDirty?.(clean !== null); }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -193,7 +194,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
       <div>
         {from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900")}>{IMAGE_READ_NOTE}</p>}
         <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
-        <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection} source_file={source_file} source_pieces={source_pieces} check_leftovers={!from_image}
+        <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection} source_file={source_file} source_pieces={source_pieces} check_leftovers={!from_image} known_names={known_names}
           onEdit={(value) => { setClean(value); setChanges(null); setSelectedProduct(undefined); }} /></div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
           자동으로 가린 것 {removed.length}개: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}

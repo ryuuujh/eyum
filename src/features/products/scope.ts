@@ -74,3 +74,8 @@ export function guess_kind(name: string): UploadKind | null {
   if (/포장|사양|입수|팔레트|pallet|packing|spec/.test(n)) return 'pack';
   return null;
 }
+
+/** 받아 적은 글에서 "확인할 낱말" 표시에 쓰는 등록된 이름들: 제품명 · 영문명 · 구성품 이름 · 제조원 */
+export function known_names_of(form: { p: { name_ko: string; name_en?: string; manufacturer_name?: string }; comps: { name: string }[] }): string[] {
+  return [...new Set([form.p.name_ko, form.p.name_en, ...form.comps.map((c) => c.name), form.p.manufacturer_name].map((x) => (x ?? '').trim()).filter((x) => x.length >= 2))];
+}

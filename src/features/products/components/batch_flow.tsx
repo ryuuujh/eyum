@@ -2,7 +2,8 @@
 // 여러 파일 올리기 (Claude, 12/1): 파일마다 가린 결과를 한 줄씩 목록으로 보여 준다.
 // 코드가 흔적을 찾은 파일은 자동으로 펼쳐 지우게 하고, 문제 없는 파일도 눌러서 가린 글 전체를 볼 수 있다. (파일 하나 · 메일 · 메모는 read_flow.tsx)
 import { MaterialReviewText } from './material_review_text';
-import { useEffect, useRef, useState, useTransition, type CSSProperties } from 'react';
+import { known_names_of } from '@/features/products/scope';
+import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
 import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
@@ -86,6 +87,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   const show_file = (index: number | null, issues = false) => { setActiveFile(index); setOnlyIssues(issues); onExpanded(index !== null); };
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
+  const known_names = useMemo(() => known_names_of(target.form), [target.form]);
   // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
   const shown_name = (xs: { name: string }[], i: number) => (xs.filter((x) => x.name === xs[i].name).length > 1 ? `${xs[i].name} (${xs.slice(0, i + 1).filter((x) => x.name === xs[i].name).length}번째)` : xs[i].name);
   const enforce_name = enforce_product_name<Item>;
@@ -495,7 +497,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             {it.state === 'ready' && (
               <div className={cx("mt-2")}>
                 {it.from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900")}>{IMAGE_READ_NOTE}</p>}
-                <MaterialReviewText original={it.original} clean={it.clean} source_file={it.from_image ? files[i] : null} source_pieces={it.pieces} check_leftovers={!it.from_image} area={(el) => { areas.current[i] = el; }} onMask={() => mask_selection(i)}
+                <MaterialReviewText original={it.original} clean={it.clean} source_file={it.from_image ? files[i] : null} source_pieces={it.pieces} check_leftovers={!it.from_image} known_names={known_names} area={(el) => { areas.current[i] = el; }} onMask={() => mask_selection(i)}
                   onEdit={(value) => patch(i, { clean: value, warnings: [], confirmed: false, selected_product: undefined, result: undefined })} />
                 <p className={cx("mt-1 text-xs text-slate-500")}>자동으로 가린 것 {it.removed.length}개: {it.removed.length ? it.removed.join(' · ') : '없음'}{it.manual.length > 0 && ` · 직접 가린 것 ${it.manual.length}곳`}</p>
                 {it.manual.length > 0 && (
