@@ -3,6 +3,8 @@
 // 이런 값은 [판독 불가] 표시가 없어 사람이 놓치기 쉬우므로, 이미 아는 값 · 정해진 목록과 코드로 맞춰 본다. AI를 부르지 않는다.
 // 결과는 '확인 필요' 표시용이다. 틀렸다고 단정하지 않는다 (자료가 맞고 등록값이 옛 값일 수도 있음).
 
+import { check_nutrition } from './nutrition_check';
+
 /** 한국 식품 알레르기 표시 대상 (22종, 조개류는 굴 · 전복 · 홍합 따로 표기 포함) + 흔한 다른 이름 */
 export const ALLERGENS = ['알류', '난류', '계란', '달걀', '메추리알', '우유', '메밀', '땅콩', '대두', '밀', '고등어', '게', '새우', '돼지고기',
   '복숭아', '토마토', '아황산류', '아황산염', '호두', '닭고기', '쇠고기', '소고기', '오징어', '조개류', '굴', '전복', '홍합', '잣'];
@@ -19,7 +21,7 @@ export type SuspectWord = {
   text: string; // 그 줄
   found: string; // 의심 조각
   expected?: string; // 비슷한 등록값
-  reason: 'similar_known' | 'unknown_allergen' | 'unknown_origin' | 'unknown_cert';
+  reason: 'similar_known' | 'unknown_allergen' | 'unknown_origin' | 'unknown_cert' | 'nutrition_mismatch';
 };
 
 export type KnownWords = {
@@ -97,9 +99,22 @@ export function strip_unclear(text: string, fill = ''): string {
   return out;
 }
 
+// 한글 한 글자를 자모로 펼친다 (혜윰 → ㅎㅖㅇㅠㅁ). 두 글자 이름은 글자 단위로는 1자만 달라도 '다른 말'이라 자모로 본다
+function jamo(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const c = ch.charCodeAt(0) - 0xac00;
+    if (c < 0 || c > 11171) { out += ch; continue; }
+    out += String.fromCharCode(0x1100 + Math.floor(c / 588), 0x1161 + Math.floor((c % 588) / 28)) + (c % 28 ? String.fromCharCode(0x11a7 + (c % 28)) : '');
+  }
+  return out;
+}
+
 export function find_suspect_words(text: string, known: KnownWords): SuspectWord[] {
   const out: SuspectWord[] = [];
   const names = [...new Set(known.names.map((n) => n.trim()).filter((n) => squash(n).length >= 3))];
+  // 두 글자 한글 이름(예: 혜윰)은 따로: 앞뒤가 한글이 아닌 두 글자 낱말과 자모 1~2개 차이면 의심 (혜움 · 해움은 잡고 혜택은 안 잡음)
+  const short_names = [...new Set(known.names.map((n) => n.trim()).filter((n) => /^[가-힣]{2}$/.test(n)))];
   const lines = text.split(/\r?\n/);
   lines.forEach((raw, line) => {
     if (!raw.trim()) return;
@@ -111,6 +126,12 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
       const found = plain.split(/[:：|,，]/).map((part) => near_miss(part, name)).find(Boolean) ?? null;
       if (found && !names.some((other) => squash(plain).includes(squash(other)) && squash(other).includes(squash(found)))) {
         out.push({ line, text: raw, found, expected: name, reason: 'similar_known' });
+      }
+    }
+    for (const name of short_names) {
+      for (const m of plain.matchAll(/(?<![가-힣])[가-힣]{2}(?![가-힣])/g)) {
+        const d = m[0] === name ? 0 : lev(jamo(m[0]), jamo(name));
+        if (d >= 1 && d <= 2 && !short_names.includes(m[0])) out.push({ line, text: raw, found: m[0], expected: name, reason: 'similar_known' });
       }
     }
     // 알레르기 줄: "대두, 밀 함유" · "알레르기: 우유, 새우" 처럼 짧은 나열만 본다
@@ -136,6 +157,8 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
       }
     }
   });
+  // 영양정보 숫자 앞뒤 맞춤 (값과 % · 열량 계산 · 당류 ≤ 탄수화물)
+  for (const n of check_nutrition(text)) out.push({ ...n, reason: 'nutrition_mismatch' });
   // 같은 줄 · 같은 조각 중복 제거
   return out.filter((x, i) => out.findIndex((y) => y.line === x.line && y.found === x.found) === i);
 }
