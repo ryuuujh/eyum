@@ -78,38 +78,51 @@ function EvidenceMark({ item, name, value, evidence }: { item: ReadyItem; name: 
   </span>;
 }
 
-// ‘준비 완료’ 칸 하나. set_ready가 있으면(지금 검토) 체크 칸, 없으면(저장한 결과) 저장 당시 상태를 글로 보인다(읽기 전용).
-// 저장 당시 기록이 없는 예전 이력(value undefined)은 아무것도 그리지 않는다(‘준비하지 않음’으로 단정하지 않는다).
-// 보이는 글자는 ‘준비 완료’이고, 화면 읽기 프로그램에는 서류명(행 이름)을 붙여 같은 이름의 서류끼리도 구별한다.
-// set_ready에는 그 항목의 기록(entry, 대상 범위 포함)을 넘긴다.
+// ‘준비 상태’ 칸 하나(2026-12-08 표시 정리). set_ready가 있으면(지금 검토) 체크 칸과 ‘미완료’/‘완료’ 글자, 없으면(저장한 결과) 저장 당시 상태를
+// 읽기 전용 상자와 글자로 보인다. 저장 당시 기록이 없는 예전 이력(value undefined)은 그리지 않는다(‘미완료’로 단정하지 않는다).
+// 체크 칸의 화면 읽기 이름은 ‘준비 완료 · 서류명(행 이름)’이라 같은 이름의 서류끼리도 구별되고, 체크 여부는 체크 칸 상태로 읽힌다(보이는 글자는 중복 낭독하지 않음).
+// 글자도 같은 label 안이라 눌러도 이 서류만 바뀐다. set_ready에는 그 항목의 기록(entry, 대상 범위 포함)을 넘긴다.
+export const ready_word = (value: boolean) => (value ? "완료" : "미완료");
 function ReadyMark({ item, name, value, set_ready }: { item: ReadyItem; name: string; value?: boolean; set_ready?: (entry: string, value: boolean) => void }) {
   const item_key = item.key;
-  if (set_ready) return <label className={result.ready} data-ready-item={item_key}>
-    <input type="checkbox" checked={!!value} onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
-    <span>준비 완료</span><span className={result.sr_only}> · {name}</span>
+  const state = value ? "done" : "open";
+  if (set_ready) return <label className={result.ready} data-ready-state={state} data-ready-item={item_key}>
+    <input type="checkbox" checked={!!value} aria-label={`준비 완료 · ${name}`} onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
+    <span aria-hidden="true">{ready_word(!!value)}</span>
   </label>;
   if (value === undefined) return null;
-  return <span className={result.ready_saved} data-ready-saved={value ? "done" : "open"} data-ready-item={item_key}>
-    {value ? "✓ 준비 완료" : "준비 완료 체크 안 함"}<span className={result.sr_only}> · {name}</span>
+  return <span className={result.ready_saved} data-ready-saved={state} data-ready-state={state} data-ready-item={item_key}>
+    <span className={result.ready_box} aria-hidden="true">{value ? "✓" : ""}</span>
+    <span>{ready_word(value)}</span><span className={result.sr_only}> · {name}</span>
   </span>;
+}
+
+// 서류 단위 항목의 진행 수. 분모는 지금 체크할 수 있는 하위 서류 수(ready_items, 대상을 구별할 수 없는 서류 제외), 분자는 그중 완료 수.
+// recorded: 저장한 결과에 그 항목들의 준비 상태 기록이 하나라도 있는지(없으면 예전 이력의 ‘기록 없음’).
+function ready_progress(row: SnapshotRow, items: readonly ReadyItem[]) {
+  const ready_of = new Map((row.documents ?? []).flatMap((doc) => (doc.id ? [[ready_key(row.id, doc.id), doc.ready] as const] : [])));
+  const values = items.map((item) => ready_of.get(item.key));
+  return { done: values.filter(Boolean).length, total: items.length, recorded: values.some((value) => value !== undefined) };
 }
 
 function SfaPreparationList({ docs, row, items, shared_timing, set_ready, evidence }: {
   docs: SnapshotDocument[]; row: SnapshotRow; items: Map<string, ReadyItem>; shared_timing?: string;
   set_ready: (entry: string, value: boolean) => void; evidence?: EvidenceActions;
 }) {
+  const progress = ready_progress(row, [...items.values()]);
   return <div data-doc-kind="all">
     <div className={result.prep_heading}>
-      <h4>준비 자료 {docs.filter((doc) => doc.ready).length}/{docs.length}</h4>
+      <h4>준비 자료 · <span data-prep-count>{progress.done}/{progress.total} 완료</span></h4>
       {shared_timing && <small>{shared_timing}</small>}
     </div>
     <ul className={result.prep_list}>{docs.map((doc) => {
       const item = doc.id ? items.get(ready_key(row.id, doc.id)) : undefined;
       return <li key={doc.id ?? doc.name} data-doc={doc.id}>
-        {item ? <label className={result.prep_label} data-ready-item={item.key}>
+        {item ? <label className={result.prep_label} data-ready-state={doc.ready ? "done" : "open"} data-ready-item={item.key}>
           <input type="checkbox" checked={!!doc.ready} aria-label={`준비 완료 · ${doc.name} (${row.name})`}
             onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
           <strong>{doc.name}</strong>
+          <span className={result.prep_state} aria-hidden="true">{ready_word(!!doc.ready)}</span>
         </label> : <strong className={result.prep_unavailable}>{doc.name}</strong>}
         <small>{[doc.owner, shared_timing ? undefined : doc.timing, item ? undefined : "준비 필요", doc.reference].filter(Boolean).join(" · ")}</small>
         {item && <EvidenceMark item={item} name={`${doc.name} (${row.name})`} value={doc.evidence} evidence={evidence} />}
@@ -182,9 +195,9 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
       <p className={styles.note}>{official_label
         ? `‘${[...official_labels].join("’, ‘")}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
         : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
-      {set_ready && <p className={styles.note} data-ready-note>‘준비 완료’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크해도 ‘필수’ 같은 판정은 바뀌지 않아요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 준비 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
+      {set_ready && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
-      {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 ‘준비 완료’ 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요.</p>}
+      {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
       {split && <div className={result.group} data-checklist-split>
         <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
         <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
@@ -195,6 +208,11 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         if (!visible.length) return null;
         return <div key={group.title} className={result.group}>
           <h3>{group.title} <span>{visible.length}</span></h3>
+          {/* 열 제목(보이는 안내만). 화면 읽기 프로그램은 각 체크 칸·버튼 이름에 서류명이 있어 열 제목 없이도 구별한다. */}
+          <div className={result.col_head} aria-hidden="true" data-col-head>
+            <span className={result.col_head_main}><span>서류·항목</span><span data-col="status">규제 판정</span><span data-col="owner">담당자</span></span>
+            <span data-col="ready">준비 상태</span>
+          </div>
           {visible.map((row) => {
             const need = row.waiting ?? [];
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
@@ -289,20 +307,32 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
   </>;
 }
 
-// 행 오른쪽의 ‘준비 완료’ 칸(접힌 행에서도 보인다). 행 단위 항목이면 체크 칸(또는 저장 당시 상태),
-// 서류 단위 항목이면 준비 완료 수(서류별 체크 칸은 펼친 행의 서류 목록에 있다).
-// 행 단위 항목(CI·PL 등)은 증빙 칸도 여기(준비 완료 아래)에 둔다. 서류 단위 항목의 증빙은 펼친 서류 목록의 각 서류 줄에 있다.
+// 행 오른쪽의 ‘준비 상태’ 칸(접힌 행에서도 보인다, 2026-12-08 표시 정리). 체크 대상은 기존 ready_items 그대로다.
+//   - 행 단위 항목(CI·PL 등): 체크 칸 + ‘미완료’/‘완료’(저장한 결과는 저장 당시 상태). 증빙 칸도 여기(준비 상태 아래)에 둔다.
+//   - 서류 단위 항목: ‘n/m 완료’만(서류별 체크 칸과 증빙은 펼친 행의 서류 목록에 있다).
+//   - 체크 대상이 없는 행(판정 대기·해당 없음 등): ‘—’. 저장한 결과에 준비 상태 기록이 없으면 ‘기록 없음’(미완료로 보이지 않는다).
 function ReadyCell({ row, by_doc, items, set_ready, evidence }: {
   row: SnapshotRow; by_doc: boolean; items: ReadyItem[]; set_ready?: (entry: string, value: boolean) => void; evidence?: EvidenceActions;
 }) {
-  if (!items.length) return <span className={result.ready_cell} />;
-  if (!by_doc) return <span className={result.ready_cell}>
-    <ReadyMark item={items[0]} name={row.name} value={row.ready} set_ready={set_ready} />
+  const unrecorded = <small className={result.ready_unrecorded} data-ready-unrecorded-cell={row.id}>기록 없음<span className={result.sr_only}> · {row.name}</span></small>;
+  // 준비 체크 도입 전 형식의 저장 이력: ‘필수’ 행에 하위 서류는 있지만 서류 ID·ready가 모두 없다(예: 예전 프랑스 COMP).
+  // 지금 형식의 ‘필수’ 서류는 모두 ID가 있으므로, 이 경우는 체크 대상이 아니라 기록이 없는 것으로 보고 ‘기록 없음’을 보인다(저장 데이터는 그대로).
+  if (!items.length && !set_ready && row.status === "필수" && row.documents?.length
+    && row.documents.every((doc) => !doc.id && doc.ready === undefined)) return <span className={result.ready_cell} data-ready-cell={row.id}>{unrecorded}</span>;
+  if (!items.length) return <span className={result.ready_cell} data-ready-cell={row.id}>
+    <span className={result.ready_none} data-ready-none={row.id}><span aria-hidden="true">—</span><span className={result.sr_only}>준비 상태 체크 대상 아님 · {row.name}</span></span>
+  </span>;
+  if (!by_doc) return <span className={result.ready_cell} data-ready-cell={row.id}>
+    {!set_ready && row.ready === undefined ? unrecorded : <ReadyMark item={items[0]} name={row.name} value={row.ready} set_ready={set_ready} />}
     <EvidenceMark item={items[0]} name={row.name} value={row.evidence} evidence={evidence} />
   </span>;
-  const docs = (row.documents ?? []).filter((doc) => doc.id);
-  if (!set_ready && docs.every((doc) => doc.ready === undefined)) return <span className={result.ready_cell} />;
-  return <span className={result.ready_cell}><small data-ready-count={row.id}>준비 완료 {docs.filter((doc) => doc.ready).length}/{docs.length}</small></span>;
+  const progress = ready_progress(row, items);
+  if (!set_ready && !progress.recorded) return <span className={result.ready_cell} data-ready-cell={row.id}>{unrecorded}</span>;
+  return <span className={result.ready_cell} data-ready-cell={row.id}>
+    <small className={result.ready_count} data-ready-count={row.id} data-ready-state={progress.done === progress.total ? "done" : "open"}>
+      {progress.done}/{progress.total} 완료<span className={result.sr_only}> · {row.name}</span>
+    </small>
+  </span>;
 }
 
 // 3구분 요약의 한 묶음. 행 이름·상태만 보이고, 서류·근거는 아래 행을 펼쳐 본다.
