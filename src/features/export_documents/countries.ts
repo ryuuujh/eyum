@@ -81,8 +81,14 @@ export function search_countries(query: string, limit = 8): CountryInfo[] {
   return scored.sort((a, b) => a.score - b.score).slice(0, limit).map((x) => x.c);
 }
 
+/** 주소에 쓰이는 영문 국가 이름들 (예: us → United States, usa, u.s.a., america) */
+export const country_names_en = (code: string): string[] => {
+  const c = country_info(code);
+  return c ? [c.en, ...(ALIASES[c.code] ?? []).filter((a) => /^[a-z]/i.test(a))] : [];
+};
+
 /**
- * 주소 한 줄 끝에 적힌 국가 (예: "…, Tokyo 104-0061, Japan" → jp). 싱가포르·프랑스는 주소 어디에 있어도 본다 (address.ts).
+ * 주소 한 줄 끝에 적힌 국가 (예: "…, Tokyo 104-0061, Japan" → jp). 싱가포르·프랑스는 끝에 없어도 주소 안에서 찾는다 (address.ts).
  * 이름이 겹치면(Guinea·Papua New Guinea) 긴 이름을 쓴다. 없으면 null
  */
 export function country_at_end(raw: string): string | null {

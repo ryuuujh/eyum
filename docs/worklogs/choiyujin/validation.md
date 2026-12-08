@@ -1064,3 +1064,17 @@
   - 전체 PASS 386 · FAIL 0, 타입 검사·린트 오류 0
   - 화면: 프랑스 CI/PL에 Seller 묶음(회사·주소·전화·메일)이 있는 가상 PI → 확인 창 수출자 6줄 모두 체크 꺼짐, 바이어 Company·Address·결제조건은 체크 → [취소], 저장값 변화 없음
 - 미검증: 리뷰어 시험 PI 원본, 같은 브라우저 저장값의 수출자 칸이 비어 있는 상태에서의 화면(빈 칸 경우는 Node로만 확인)
+
+## 2026-12-08 / PR #39 3차 리뷰 반영
+
+- 수행 방법: 리뷰 내용대로 Node 재현 시험 40개를 먼저 만들어 수정 전 24개 실패 확인 → 수정 → 전체 시험, `npx tsc --noEmit`, eslint. 화면은 프랑스 CI/PL에 EUR 단가 품목 1줄(품명은 브라우저에서 선택 제품 이름으로 만듦, 파일 저장 없음)·Country: France가 있는 가상 PI를 올려 확인 창만 보고 [취소]
+- 관찰한 결과
+  - ① 품목을 고르지 않으면 통화 안 바꿈, 고르면 EUR로. 화면: 품목 체크 시 "CI 통화를 … 바꿔 PI 단가 반영"·"단가 N개는 비워집니다" 보임 → 품목 체크 해제하면 둘 다 사라짐
+  - ② "Country: France"·"Country : United Kingdom"이 주소 끝에 붙음. "12 Singapore Road, London W1 1AA, United Kingdom" → gb, 국가 없는 Singapore Road·Singapore Avenue → 싱가포르 아님. 싱가포르·프랑스 주소는 그대로
+  - ③ HYEYUM ↔ HYEYUM TRADING·HYEYUM FOODS USA → 빈 이메일 기본 체크 끔. HYEYUM CO., LTD.·혜윰 ㈜는 같은 회사
+  - ④ Quantity (CTN) CI 양식: 제품 2박스·$16, 부속물품 100 PCS·$0.5, 50 PCS·$1, 혼합 박스 안내
+  - HOME: 내 초안만(다른 사람·"이 브라우저" 초안 제외), doc null·배열·소유자 숫자·품목 문자열 제외
+  - 미국 주소 2개·일본 주소 분리, 00 국제전화 6개, PI 바이어 0044 → +44
+  - 기존 시험 기대값 3곳을 새 규칙으로 수정(Singapore Street 1, Paris, France → fr / 0081 → "+81 312345678" / doc null 초안 HOME 제외). 전체 PASS 427 · FAIL 0, 타입 검사·린트 오류 0
+  - 화면 확인 뒤 저장값 변화 없음
+- 미검증: 화면에서 ②③④·HOME 표시(HOME 쪽 연결 전), 리뷰어 시험 PI 원본

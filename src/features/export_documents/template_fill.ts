@@ -450,6 +450,10 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     // 칸이 모자라 못 넣은 품목이 있으면 합계 줄을 채우지 않는다 (표에 없는 품목이 합계에 들어가지 않게, PR #14 리뷰)
     const complete = n <= capacity;
     if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
+    // 부속물품은 혼합 박스에 섞어 담아 품목별 박스 수가 없다 → 박스 단위 수량 표에도 개 수(PCS)·개당 단가를 넣는다 (#39 3차 리뷰)
+    const loose = (pl: DocData["pl"][number] | undefined) => !!pl && pl.acc && typeof pl.pks !== "number";
+    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc && x.box_span ? Number(x.box) || 0 : 0), 0);
+    if (table.box_qty && kind !== "PL" && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량 칸에 개 수(PCS)·개당 단가를 넣었습니다.${total_row && complete ? " 합계 박스에는 혼합 박스가 들어갑니다." : ""}`);
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
     const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
@@ -471,13 +475,14 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
       if (kind !== "PL" && money_ok) {
         // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품, 12/08부터 혼합 박스에 담는 부속물품)은 단가를 비운다
-        const price = !table.box_qty ? ci?.price : pl && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
-        put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty ? " (박스당)" : ""}`);
+        const price = !table.box_qty || loose(pl) ? ci?.price : pl && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
+        put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty && !loose(pl) ? " (박스당)" : ""}`);
         put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`);
       }
       // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
       // 부속물품은 12/08부터 혼합 박스 수를 첫 부속물품 줄에만 넣는다 (12/07 저장본은 품목별 박스 수). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
-      if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
+      if (table.box_qty && kind !== "PL" && loose(pl)) put(r, "ctn", ci?.qty ?? pl!.pack, `품목 ${i + 1} 수량 (PCS)`);
+      else if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
         put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);

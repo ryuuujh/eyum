@@ -166,12 +166,19 @@ export function phone_info(raw: string, country: CountryCode): { ok: boolean; in
   const v = raw.trim();
   if (!v) return { ok: false, intl: "" };
   let d = digits(v);
+  // 00으로 시작하는 국제전화: 국가번호가 수출국과 다르면 "+국가번호 …"로 그대로 쓴다 (#39 3차 리뷰: 0044를 국내 번호로 보던 문제)
+  const own_cc = country === "sg" ? "65" : country === "fr" ? "33" : address_format(country).calling_code.replace("+", "");
+  if (!v.startsWith("+") && d.startsWith("00") && !(own_cc && d.startsWith("00" + own_cc))) {
+    const rest = d.slice(2);
+    return { ok: rest.length >= 8 && rest.length <= 15, intl: v.replace(/^00[\s.-]*/, "+") };
+  }
   // 싱가포르·프랑스 외 나라: 자릿수 규칙을 따지지 않고 숫자 6~15자리만 본다. 서류에는 "+국가번호 번호" (12/08)
   if (country !== "sg" && country !== "fr") {
-    const cc = address_format(country).calling_code.replace("+", "");
+    const cc = own_cc;
     if (v.startsWith("+") || (cc && d.startsWith("00" + cc))) {
       if (!v.startsWith("+")) d = d.slice(2);
-      return { ok: d.length >= 8 && d.length <= 15, intl: v.startsWith("+") ? v : `+${d}` };
+      // 00 + 수출국 국가번호는 국내 번호와 같은 모양으로 ("0081 3 1234 5678" → "+81 312345678")
+      return { ok: d.length >= 8 && d.length <= 15, intl: v.startsWith("+") ? v : `+${cc} ${d.slice(cc.length)}` };
     }
     const local = d.replace(/^0/, "");
     return local.length >= 6 && local.length <= 15 ? { ok: true, intl: `+${cc} ${local}` } : { ok: false, intl: v };

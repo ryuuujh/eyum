@@ -14,7 +14,7 @@ import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
-import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
+import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, draft_owner, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
 import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
 import { BankFields } from "./bank_section";
 import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi } from "./template_fill_panel";
@@ -30,7 +30,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const router = useRouter();
   const { profile } = useAccount();
   const who = profile?.name || "담당자";
-  const owner = profile?.email || "이 브라우저";
+  const owner = draft_owner(profile?.email);
 
   const [store, set_store] = useState<CiplStore | null>(null);
   const [drafts, set_drafts] = useState<Draft[]>([]);

@@ -1218,3 +1218,16 @@
   - `pi_import_panel.tsx`: 위 함수 사용
   - 명세: 수출자 정보 행, 검증 행
 - 남은 점: PR 본문 추가(초안 작성), 공통 파일(`workspace_navigation.ts`·`dashboard_frame.tsx`) 유정현 님 확인, 혼합 박스 0개(제품 박스 동봉)·빈 상자 무게는 다음
+
+## 2026-12-08 / PR #39 3차 리뷰 반영
+
+- 요청: 리뷰어 3차 리뷰 ① EUR PI에서 결제조건만 선택해도 기존 USD 단가가 전부 지워짐 ② 바이어 국가가 "Country: France"로 따로 적히면 빠지고, 영국 주소의 Singapore Road가 싱가포르로 잡힘 ③ 이름이 비슷한 다른 판매자의 이메일이 기본 선택됨 ④ Quantity (CTN) 외부 CI 양식에서 혼합 2박스가 첫 품목 2 PCS로, 둘째 품목 수량은 빈 칸. 추가로 HOME 연결 전 초안 소유자 확인·손상 초안 제외, 미국 주소 번지·우편번호 분리, 00 국제전화
+- 바뀐 점
+  - `pi_import.ts`: CI 통화 전환을 `pi_currency_switch`로 빼고 반영할 품목(제품과 맞춘 줄, 단가 있음)만 봄. "Country: …"를 국가 줄로 보고 주소 끝에 붙임. 같은 회사는 Co.·Ltd.·주식회사 등을 뺀 이름이 똑같을 때만. PI 바이어 전화 00 + 다른 나라는 "+국가번호"
+  - `pi_import_panel.tsx`: 통화 바꾸기 선택·지울 단가 안내도 고른 품목 기준
+  - `address.ts`: 주소 국가는 끝에 적힌 국가 먼저, 끝에 없을 때만 Singapore·France를 안에서 찾되 도로 이름은 뺌. 다른 나라 규칙 분리는 우편번호를 뒤에서부터 찾고(ZIP+4 포함), "CA 94043"이면 주·도시 분리, 국가명 별칭(USA 등). `countries.ts`에 `country_names_en`
+  - `calc.ts` `phone_info`: 00으로 시작하는 다른 나라 국제전화는 "+국가번호 …" 그대로, 00 + 수출국 국가번호는 국내 번호와 같은 모양
+  - `template_fill.ts`: 박스 단위 수량 CI 표에서 부속물품은 개 수(PCS)·개당 단가 + 혼합 박스 안내
+  - `home_work_items.ts`: `list_incomplete_work(owner)` — 그 사람 초안만, 손상 초안 제외. `storage.ts` `draft_owner`(CI/PL과 같은 기준), `cipl_screen.tsx`가 사용
+  - 명세: 바이어 Address·수출자·통화 전환·외부 양식·일반 규칙·HOME 연결 줄, 검증 행
+- 남은 점: HOME 담당(상준님)에게 함수 인자(owner)가 생긴 것 알리기. 화면에서 ②③④·HOME 확인

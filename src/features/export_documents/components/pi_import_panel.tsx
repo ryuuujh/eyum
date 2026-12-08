@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -88,10 +88,11 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
 
   // PI 단가 통화: 단가가 적힌 줄의 통화가 하나로 정해지면 그 통화 (줄에 없으면 문서·담당자가 고른 통화)
   const now_cur = doc_currency(doc);
-  const priced_cur = review ? [...new Set(review.prods.filter((r) => r.price_text.trim()).map((r) => r.currency ?? review.currency))] : [];
-  const pi_price_cur = priced_cur.length === 1 && priced_cur[0] && !review?.prods.some((r) => r.currency_conflict) ? priced_cur[0] : null;
-  // PI 통화 ≠ CI 통화면 CI 통화를 PI 통화로 바꿔 반영 (환율 환산은 하지 않음. 끄면 단가 미반영, 12/07 요청)
-  const switch_to = review?.cur_switch && pi_price_cur && pi_price_cur !== now_cur ? pi_price_cur : null;
+  // 반영하려고 고른 품목 기준 (고른 품목이 없으면 통화 바꾸기 선택도 띄우지 않음, #39 3차 리뷰)
+  const pi_price_cur = review ? pi_currency_switch(review.prods, review.currency, "", true) : null;
+  // PI 통화 ≠ CI 통화면 CI 통화를 PI 통화로 바꿔 반영 (환율 환산은 하지 않음. 끄면 단가 미반영, 12/07 요청).
+  // 반영할 품목을 고르지 않았으면 바꾸지 않는다 (#39 3차 리뷰: 결제조건만 반영해도 기존 단가가 지워짐)
+  const switch_to = review ? pi_currency_switch(review.prods, review.currency, now_cur, review.cur_switch) : null;
   const ci_cur = switch_to ?? now_cur;
   // 통화를 바꾸면 지금 통화로 직접 넣은 단가(무상 0 제외)는 비운다 (수출 제품 표에서 통화를 바꿀 때와 같음)
   const cleared = switch_to ? [...Object.values(doc.items), ...Object.values(doc.accessories)].filter((e) => e.price != null && e.price !== 0).length : 0;

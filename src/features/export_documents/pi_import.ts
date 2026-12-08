@@ -333,7 +333,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
         if (v && !kv[k]) kv[k] = v;
       });
     });
-    let country_line = "";
+    // "Country: France"처럼 이름을 붙여 따로 적은 국가도 국가 줄로 본다 (#39 3차 리뷰: 주소에서 빠져 국가 검사를 못 함)
+    let country_line = kv.country ?? "";
     plain.forEach((l) => {
       const em = l.match(EMAIL);
       if (em && !b.email) b.email = em[0];
@@ -369,6 +370,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       let d = raw.replace(/\D/g, "");
       const cd = address_format(country).calling_code.replace("+", "");
       if (raw.startsWith("+") && !d.startsWith(cd)) b.phone = raw;   // 다른 나라 번호는 국가번호째 그대로
+      // 00으로 시작하는 다른 나라 국제전화(0044 …)도 그대로 "+44 …" (#39 3차 리뷰: 국내 번호로 보고 0을 떼던 문제)
+      else if (d.startsWith("00") && !d.startsWith("00" + cd)) b.phone = raw.replace(/^00[\s.-]*/, "+");
       else {
         if (d.startsWith("00" + cd)) d = d.slice(2 + cd.length); else if (d.startsWith(cd) && d.length > 9) d = d.slice(cd.length);
         if (country !== "sg") d = d.replace(/^0/, "");   // 프랑스·그 밖의 나라: 국내 번호 앞 0은 국가번호와 함께 쓰지 않는다
@@ -466,7 +469,8 @@ const norm = (t: string | null | undefined) =>
  * 수출자(shipper.*) 칸은 PI Seller가 다른 회사일 수 있어 더 조심한다 (#39 리뷰):
  * - 이미 값이 있는 칸은 끈다 (PI에서 잘못 읽은 값이 HYEYUM 등을 덮어쓰지 않게)
  * - 지금 Company가 있는데 PI 회사명이 없거나 다른 회사면 빈 칸(주소·전화 등)도 끈다
- *   ("SHIPPER: HYEYUM + 다른 회사 주소"가 서류에 찍히지 않게). 같은 회사(HYEYUM ↔ HYEYUM CO., LTD.)면 빈 칸은 채운다
+ *   ("SHIPPER: HYEYUM + 다른 회사 주소"가 서류에 찍히지 않게). 같은 회사(HYEYUM ↔ HYEYUM CO., LTD.)면 빈 칸은 채운다.
+ *   같은 회사는 Co.·Ltd.·주식회사 등을 뺀 이름이 똑같을 때만 (#39 3차 리뷰: HYEYUM ↔ HYEYUM TRADING처럼 비슷한 다른 회사는 아님)
  * 담당자가 확인 창에서 직접 체크하면 반영된다
  */
 const company_key = (v: unknown) => String(v ?? "").toLowerCase().replace(/\b(co|ltd|inc|corp|corporation|company|llc|limited)\b|주식회사|\(주\)|㈜/g, "").replace(/[^a-z0-9가-힣]/g, "");
@@ -475,7 +479,19 @@ export function pi_row_default_on(path: string, old_value: unknown, new_value: u
   if (!path.startsWith("shipper.")) return true;
   if (String(old_value ?? "").trim()) return false;
   const oc = company_key(old_company), nc = company_key(new_company);
-  return !oc || (!!nc && (oc === nc || oc.includes(nc) || nc.includes(oc)));
+  return !oc || (!!nc && oc === nc);
+}
+
+/**
+ * PI 단가 통화가 CI 통화와 다를 때 CI 통화를 바꿀지 (12/07, 기본 켬). 반영하려고 고른 품목(제품과 맞춘 줄) 중 단가가 적힌 줄만 본다.
+ * 품목을 고르지 않고 결제조건 등만 반영하면 통화를 바꾸지 않는다 (#39 3차 리뷰: EUR PI에서 결제조건만 골라도 USD 단가가 지워짐)
+ */
+type CurrencyRow = { on: boolean; code: string; price_text: string; currency: string | null; currency_conflict?: boolean };
+export function pi_currency_switch(rows: CurrencyRow[], chosen_currency: string | null, now_currency: string, switch_on: boolean): string | null {
+  const sel = rows.filter((r) => r.on && r.code && r.price_text.trim());
+  if (!switch_on || !sel.length || sel.some((r) => r.currency_conflict)) return null;
+  const curs = [...new Set(sel.map((r) => r.currency ?? chosen_currency))];
+  return curs.length === 1 && curs[0] && curs[0] !== now_currency ? curs[0] : null;
 }
 
 export function match_product(name: string, products: SourceProduct[]) {

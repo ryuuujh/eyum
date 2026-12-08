@@ -148,6 +148,9 @@ export const bank_of = (a: BankAccount): Bank => ({ bank: a.bank, branch: a.bran
 
 // ---------- 초안 ----------
 /** 저장소의 초안 목록 그대로 (정리 전). 초안 저장소가 아직 없으면 예전 자리(저장값 안)의 초안을 읽는다 */
+/** 초안 소유자 값: 로그인한 사람의 이메일, 없으면 "이 브라우저" (CI/PL 목록과 HOME이 같은 기준으로 거른다, #39 3차 리뷰) */
+export const draft_owner = (email?: string | null) => (typeof email === "string" && email.trim()) || "이 브라우저";
+
 export function raw_drafts(): unknown[] {
   if (typeof window === "undefined") return [];
   const list = read_json<unknown[]>(DRAFTS_KEY) ?? read_json<{ drafts?: unknown[] }>(STORE_KEY)?.drafts ?? null;
