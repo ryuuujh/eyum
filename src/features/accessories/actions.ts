@@ -128,29 +128,35 @@ export async function register_accessory(q: HsQuery, pick: Pick, token?: string)
 }
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
-export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick, token?: string) {
+/** 12/8 3차 리뷰: base = HS 찾기 화면을 열 때의 재질 · 용도. 그사이 다른 담당자가 바꿨으면 확정하지 않는다 (옛 화면 값으로 되돌아가지 않게).
+ *  DB 함수(accessory_register_hs)가 옵션 행을 잠근 채 한 번 더 확인한다 (20261208000900) */
+export type HsBase = { material: string; purpose: string };
+export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick, token?: string, base?: HsBase) {
   const writer = await accessory_editor_db(token);
   if (pick) {
     const accessory = await get_accessory(id);
     if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
       throw new Error('부속물품 옵션을 찾을 수 없습니다.');
     }
+    const now = accessory.options.find((option) => option.optionId === option_id)!;
+    if (base && (now.material !== base.material || now.purpose !== base.purpose)) throw new Error('accessory_changed_meanwhile');
     await require_hs_answers({ ...q, name: accessory.name });
   }
-  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) }, writer);
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick), ...(pick && base ? { expect: base } : {}) }, writer);
   refresh(id);
 }
 
-export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }, token?: string) {
+export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string; base?: HsBase }, token?: string) {
   let created_id = '';
   try {
-    if (target) await choose_option_hs(target.id, target.option_id, q, pick, token);
+    if (target) await choose_option_hs(target.id, target.option_id, q, pick, token, target.base);
     else created_id = (await register_accessory(q, pick, token)).id;
     return { ok: true, id: target?.id ?? created_id } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     const message = error instanceof SharedDbWriteBlocked ? error.message
       : error instanceof AccessoryDbMissing ? '부속물품 저장 연결이 없습니다. Supabase 주소와 서비스 키 설정을 확인해 주세요.'
+      : reason.includes('accessory_changed_meanwhile') ? '다른 담당자가 그사이 이 옵션의 재질 · 용도를 바꿔 HS를 확정하지 않았습니다. 화면을 새로 고쳐 바뀐 재질로 다시 찾아 주세요.'
       : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없습니다. 다시 찾거나 HS를 보류하고 저장해 주세요.'
       : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지됩니다.'
       : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.',
@@ -231,6 +237,12 @@ export async function save_accessory_info(id: string, f: FormData) {
     const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg);
     return same ? [] : [{ optionId: o.optionId, ...next }];
   });
+  // 12/8 3차 리뷰: 옵션 하나짜리 화면에서 재질 · 용도를 고쳤는데 그사이 옵션이 추가됐으면, 고친 값을 조용히 버리지 않고 알린다
+  if (!only && f.has('base_material')) {
+    for (const [label, key] of [['재질', 'material'], ['용도', 'purpose']] as const) {
+      if (s(f, key) !== s(f, `base_${key}`)) conflicts.push(`${label}(그사이 옵션이 추가돼 옵션마다 따로 정합니다)`);
+    }
+  }
   if (conflicts.length) {
     back(`error=${encodeURIComponent(`다른 담당자가 먼저 바꾼 칸이 있어 저장하지 않았습니다: ${conflicts.join(', ')}. 새로 고친 값을 확인한 뒤 다시 저장해 주세요.`)}`);
   }
@@ -243,13 +255,14 @@ export async function save_accessory_info(id: string, f: FormData) {
   // 두 사람이 같은 순간에 저장해도 늦은 쪽은 'accessory_changed_meanwhile'로 막혀 앞사람 값이 사라지지 않는다
   const expect_options = new Map<string, Record<string, unknown>>();
   const expect_option = (optionId: string) => expect_options.get(optionId) ?? expect_options.set(optionId, { optionId }).get(optionId)!;
-  if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose });
+  if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose, optionName: only.optionName, code: only.code ?? '', shape: only.shape, size: only.size });
   for (const w of weights) {
     const o = a.options.find((x) => x.optionId === w.optionId);
     if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg });
   }
   payload.expect = {
     id,
+    optionCount: a.options.length,
     ...(payload.rename ? { name: a.name, nameEn: a.nameEn, description: a.description ?? '' } : {}),
     options: [...expect_options.values()],
   };

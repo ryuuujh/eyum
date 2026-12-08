@@ -1,5 +1,5 @@
 import "server-only";
-import { accessory_db, accessory_editor_db, accessory_reader_ok } from "./data";
+import { accessory_db, accessory_editor_db, accessory_reader_check } from "./data";
 import { build_document_option, type DocumentOption, type StatusRow } from "./document_fields";
 import { SharedDbWriteBlocked } from "@/features/products/data";
 
@@ -17,7 +17,10 @@ export async function read_document_options(request: Request, option_id?: string
   const external = params.get("external") === "1";
   const supabase = accessory_db();
   if (!supabase) return Response.json({ error: "accessory_db_required" }, { status: 503, headers });
-  if (!(await accessory_reader_ok(bearer(request)))) return Response.json({ error: "login_required" }, { status: 401, headers });
+  // 12/8 3차 리뷰: 로그인한 계정이어도 혜윰 팀원(app_metadata.eyum_member)이 아니면 403
+  const reader = await accessory_reader_check(bearer(request));
+  if (reader === "login") return Response.json({ error: "login_required" }, { status: 401, headers });
+  if (reader === "member") return Response.json({ error: "member_required" }, { status: 403, headers });
   const projection = "option_id,accessory_id,export_selected,item_name,item_name_en,option_name,management_code,hs6,hsk10,material,origin,unit_weight_g,units_per_ctn,ctn_net_kg,ctn_gross_kg,ctn_l_cm,ctn_w_cm,ctn_h_cm";
   const query = supabase.from("accessory_document_options")
     .select(external ? projection : projection + ",unit_price,currency").order("option_id");

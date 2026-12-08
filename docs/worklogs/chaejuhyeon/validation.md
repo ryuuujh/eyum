@@ -566,3 +566,8 @@
 - PC 로컬 Supabase(운영 빌드, 시험 계정 담당자 2 · 일반 1, d5e712b): 두 담당자 동시 저장(늦은 쪽 거절, 진짜 동시 저장 하나만 성공), 일반 직원 저장 막힘, 보관 옵션 서류 포함 해제 · 다시 포함 409, 저장 중 새로고침 12회 반만 저장 0, HS 후보 선택 · 상태 5가지 · 서버 다시 켜기 통과.
 - 발견 → 수정: 로그인해도 HOME 알림 401(notice_request.ts), 깨진 label_nutrition으로 목록 · 상세 · 라벨 통로 500(clean_label_nutrition, label_nutrition_clean_test).
 - 미검증: 수정 뒤 HOME 확인 · 숨김 유지, 부속물품이 들어간 CI · PL 최종 파일, 팀 DB, 실제 OpenAI.
+
+### 2026-12-08 / PR #42 3차 리뷰 반영 (Claude)
+- PC 저장소: 테스트 60개 통과(label_nutrition_clean_test에 3차 리뷰 2개 추가 · products_nutrition_import_test · accessory_document_hs_test), 바꾼 파일 eslint 오류 0, tsc 오류 6개는 모두 이번에 안 바꾼 파일(.next 옛 빌드 · private_data 사본 · 라벨 jspdf).
+- 클라우드 Postgres 16(빈 DB): 마이그레이션 39개 순서대로 오류 0 → tests/verify_accessory_concurrent_edit.sql 통과(옛 화면 확정 거절 · 재질 금속 유지 · 새 화면 확정 · 옵션 추가 뒤 옛 저장 거절 · 옵션 이름 유지 · HS 보류).
+- 미검증: 브라우저 두 계정으로 직접 눌러 보기, PC 로컬 Supabase · 팀 DB에 20261208000900 적용, 팀원 아닌 계정 403(실제 Supabase 로그인), 운영 빌드(next build).

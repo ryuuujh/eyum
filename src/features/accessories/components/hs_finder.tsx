@@ -92,7 +92,7 @@ export function HsFinder({ target }: { target?: Target }) {
       const base = q(by_attr || step === 'ai');
       const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
       const token = await account_access_token().catch(() => undefined);
-      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId } : undefined, token);
+      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId, base: { material: target.material, purpose: target.purpose } } : undefined, token);
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
@@ -223,6 +223,18 @@ export function HsFinder({ target }: { target?: Target }) {
                 )}
               </div>
             )}
+            {/* 12/8 채채: AI가 맨 위 후보와 다른 코드를 고르면 후보 위에 알린다. 순서는 바꾸지 않는다 */}
+            {(() => {
+              const at = opinion ? hits.findIndex((h) => h.hsk10 === opinion.hsk10) : -1;
+              if (!opinion || at <= 0 || question?.required) return null;
+              const pick = split_label(hits[at].label);
+              return (
+                <div className={cx("mt-3 flex flex-wrap items-center gap-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-slate-200")}>
+                  <span style={{ flex: '1 1 18rem', minWidth: 0 }}><b>AI는 맨 위 후보와 다른 코드를 골랐습니다.</b> {format_hs_code(opinion.hsk10)} {pick.leaf}{pick.of ? ` (${pick.of})` : ''} · {opinion.reason} 두 후보의 근거를 비교해 보세요.</span>
+                  {sel !== at && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setSel(at)}>그 후보 보기</button>}
+                </div>
+              );
+            })()}
             <ul className={cx("mt-3 space-y-2")}>
               {hits.slice(0, 8).map((h, i) => {
                 // 처음엔 위 3개만 보여 준다. 고른 후보 · AI 의견 후보는 접혀 있어도 보인다 (12/8 채채: 후보가 많으면 고르기 어려움)
@@ -235,7 +247,7 @@ export function HsFinder({ target }: { target?: Target }) {
                       <input type="radio" name="hs" checked={i === sel} disabled={question?.required} onChange={() => setSel(i)} className={cx("mt-1")} />
                       <span className={cx("min-w-0 flex-1")}>
                         <span className={cx("flex flex-wrap items-center gap-2")}>
-                          <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><b>{name.leaf}</b>
+                          <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><b>{name.leaf}</b>{name.of && <span className={cx("text-slate-600")}>({name.of})</span>}
                           <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200")}>{question?.required ? '비교 후보' : r.chip}</span>
                           {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("rounded-full bg-sky-50 px-2.5 py-0.5 text-sm font-semibold text-sky-700 ring-1 ring-slate-200")}>AI 의견</span>}
                         </span>

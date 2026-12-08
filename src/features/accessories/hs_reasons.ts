@@ -34,9 +34,15 @@ export type HsHit = { hs6: string; hsk10: string | null; label: string; source: 
 const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();
 
 /** 12/8 채채(B안): 후보 이름은 차이 나는 끝 줄을 먼저, 윗줄(호 · 소호 이름)은 작게. '진공 플라스크와… > 진공 플라스크' → ['진공 플라스크', '진공 플라스크와…'] */
-export function split_label(label: string): { leaf: string; parent: string } {
+export function split_label(label: string): { leaf: string; parent: string; of: string } {
   const at = label.lastIndexOf(' > ');
-  return at < 0 ? { leaf: label, parent: '' } : { leaf: label.slice(at + 3).trim(), parent: label.slice(0, at).trim() };
+  if (at < 0) return { leaf: label, parent: '', of: '' };
+  const leaf = label.slice(at + 3).trim();
+  const parent = label.slice(0, at).trim();
+  // 12/8 채채: '기타'처럼 혼자서는 뜻이 없는 이름이면 무엇의 기타인지(바로 윗줄 이름)를 옆에 붙인다
+  const above = parent.slice(parent.lastIndexOf(' > ') + 1).replace(/^>\s*/, '').trim();
+  const vague = /^(기타|그 밖의 것|기타의 것|그 밖의 물품)$/.test(leaf);
+  return { leaf, parent, of: vague && above ? (above.length > 24 ? `${above.slice(0, 24)}…` : above) : '' };
 }
 
 /** 칩 한 개 + 이유 두 줄. by_attr: 재질 · 용도를 골라서 다시 찾은 결과(E-2) */

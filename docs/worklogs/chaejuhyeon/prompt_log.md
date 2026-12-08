@@ -531,3 +531,10 @@
 - 채채 요청 "안 해 본 걸 해 줘": 파일 업로드 끝까지 · 최종 출력(클라우드 예시 모드), 부속물품 · 두 계정(PC 로컬 Supabase, 운영 빌드)을 시험했다.
 - 저장본의 표시 영양정보가 깨져 있으면(basis가 숫자 등) 제품 목록 · 상세 · 라벨 통로가 500으로 죽던 문제 → form.ts clean_label_nutrition으로 정해진 모양만 받기(view.ts · 수정 화면).
 - OCR 대조 이름에 판매원 '혜윰' · 'HYEYUM' 추가(scope.ts known_names_of).
+
+### 2026-12-08 / PR #42 3차 리뷰 반영 (Claude)
+- 정현 님 3차 리뷰 세 항목을 먼저 재현한 뒤 고쳤다.
+- 부속물품 동시 편집: 옛 HS 찾기 화면에서 확정하면 다른 담당자가 고친 재질(금속)이 화면을 열 때 값(종이)으로 되돌아가던 문제 → 화면을 열 때의 재질 · 용도를 같이 보내고 DB 함수가 옵션 행을 잠근 채 지금 값과 같을 때만 확정(20261208000900 accessory_register_hs). 상세 수정 중 옵션이 추가되면 재질 수정이 조용히 버려지거나 방금 붙인 옵션 이름이 지워질 수 있던 문제 → 옵션 수 · 옵션 이름 · 관리 코드 · 형태 · 규격도 확인(accessory_save_info), 버려지는 재질 · 용도 수정은 안내.
+- 영양 수치: '350 mg/kg' · 'ppm'을 100g당 값으로, '5 mg 미만'을 5로, 근거에 '1회 제공량당 · 25g당'이 적힌 값을 100g당 칸에 넣던 문제 → form.ts label_amount · component_nutrient_block, apply_changes.ts nutrient_block_reason(넣지 않고 이유 표시). 같은 줄의 다른 항목에 붙은 '미만'은 막지 않는다.
+- 기존 저장본: 음수 값 · 기준 없는 표시 영양정보가 '확인됨'이면 화면 · 다른 탭 통로에서 '확인 필요'로 본다(view.ts guard_nutrition_statuses, DB 상태는 그대로). 음수는 통로 원본 값에서 null, 합산은 보류(nutrition.ts).
+- 부속물품 읽기: 로그인만 보던 것을 혜윰 팀원 확인으로(app_metadata.eyum_member, HOME · CoA의 is_eyum_member와 같은 기준. 제품 담당자 product_writer도 허용). 통로는 팀원이 아니면 403 member_required, 화면은 안내 문구. 홈 알림 통로(/api/products/notices)도 같은 확인을 쓴다.

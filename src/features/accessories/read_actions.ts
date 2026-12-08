@@ -1,15 +1,16 @@
 'use server';
 // 부속물품 목록 · 상세 · HS 찾기 화면이 읽을 때 (12/8 PR #42 리뷰: 서류 통로처럼 로그인한 팀원만).
 // 로그인 세션은 브라우저에만 있으므로 화면이 토큰을 넘겨 읽는다. 로컬 DB에서는 로그인 없이 읽힌다(accessory_reader_ok).
-import { accessory_db, accessory_reader_ok, list_accessories, type Accessory } from './data';
+import { accessory_db, accessory_reader_check, list_accessories, type Accessory } from './data';
 
 export type AccessoryRead =
   | { ok: true; list: Accessory[] }
-  | { ok: false; reason: 'login' | 'no_db' | 'failed'; message?: string };
+  | { ok: false; reason: 'login' | 'member' | 'no_db' | 'failed'; message?: string };
 
 export async function read_accessories(token?: string): Promise<AccessoryRead> {
   if (!accessory_db()) return { ok: false, reason: 'no_db' };
-  if (!(await accessory_reader_ok(token))) return { ok: false, reason: 'login' };
+  const reader = await accessory_reader_check(token);
+  if (reader !== 'ok') return { ok: false, reason: reader };
   try {
     const list = await list_accessories();
     if (!list) return { ok: false, reason: 'no_db' };

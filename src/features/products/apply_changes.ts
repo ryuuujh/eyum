@@ -1,9 +1,10 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, component_nutrient_amount, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, component_nutrient_amount, component_nutrient_block, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
+import { COND_HOLD } from './holds';
 import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count } from './packaging_values';
 
@@ -74,6 +75,9 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
     }
     // 시험성적서에는 구성품 양이 없는 경우가 많다 (12/8 떡볶이떡-s 성적서). 양이 비어 있어도 자료에 100g당 · 100mL당 기준이
     // 하나로 적혀 있으면 구성품 단위를 그 기준에 맞추고 영양값을 받는다. 양은 등록 화면에서 따로 채운다 (빈 양은 할 일에 남음)
+    // 12/8 3차 리뷰: '미만' 조건 · mg/kg 단위 · 1회 제공량 기준으로 적힌 값은 100g당 수치로 넣지 않는다
+    const why = field.startsWith('nutrition.') ? nutrient_block_reason(field.slice('nutrition.'.length) as keyof Nutrition, c.value, c.evidence ?? '') : undefined;
+    if (why) { blocked.set(c, why); continue; }
     const basis_unit = c.material_nutrition_bases?.length === 1 ? c.material_nutrition_bases[0] : undefined;
     const name = id.startsWith(NEW_COMP_PREFIX) ? id.slice(NEW_COMP_PREFIX.length).trim() : '';
     let comp = name ? f.comps.find((item) => same_name(item.name, name)) : f.comps.find((item) => item.id === id);
@@ -164,6 +168,17 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
 
 export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:amount$/.test(b.key)) - Number(/:amount$/.test(a.key)));
 
+const BLOCK_REASON = {
+  cond: COND_HOLD,
+  unit: 'kg · L당(mg/kg · ppm 등)으로 적힌 값이라 100g당 수치로 넣지 않음. 환산한 값을 영양성분 탭에서 직접 입력',
+  basis: '1회 제공량처럼 100g당 · 100mL당이 아닌 기준의 값이라 넣지 않음. 100g당 값을 영양성분 탭에서 직접 입력',
+};
+export function nutrient_block_reason(key: keyof Nutrition, raw: string, evidence = ''): string | undefined {
+  if (!NUTRIENT_KEYS.includes(key)) return undefined;
+  const kind = component_nutrient_block(key, raw, evidence);
+  return kind ? BLOCK_REASON[kind] : undefined;
+}
+
 function read_nutrient(key: keyof Nutrition, raw: string) {
   if (!NUTRIENT_KEYS.includes(key) || /미만|이하|초과|이상|[<>≤≥]|less than|under|below|over/i.test(raw)) return null;
   const value = nutrient_value(key, raw);
@@ -188,6 +203,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       // 자료에 "100mL당"처럼 기준이 적혀 있고 구성품 단위(g · mL)와 다르면 넣지 않는다 (12/2 리뷰: 25g 구성품에 100mL당 57kcal이 들어가던 문제)
       const bases = nutrition_basis_units(`${v} ${c.evidence ?? ''}`);
       if (bases.size > 1 || (bases.size && !bases.has(comp.unit))) return;
+      if (nutrient_block_reason(k, v, c.evidence ?? '')) return;
       const value = read_nutrient(k, v);
       if (value === null) return;
       comp.nutrition[k] = value;

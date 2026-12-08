@@ -34,7 +34,7 @@ export function clean_label_nutrition(x: unknown): LabelNutrition | null {
   for (const k of NUTRIENT_KEYS) {
     const v = src[k];
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
-    if (Number.isFinite(n)) values[k] = n;
+    if (Number.isFinite(n) && n >= 0) values[k] = n;   // 12/8 3차 리뷰: 음수는 영양 수치가 아니다
   }
   if (!Object.keys(values).length) return null;
   return { basis: typeof o.basis === 'string' ? o.basis : null, values };
@@ -71,12 +71,18 @@ const MASS_UNIT = 'kcal|㎉|kj|mg|㎎|µg|μg|mcg|㎍|g';
 const HEAD_UNIT = new RegExp(`^\\s*[(\\[（]\\s*(${MASS_UNIT})\\s*(?:\\/\\s*\\d+(?:\\.\\d+)?\\s*(?:g|ml)\\s*)?[)\\]）]`, 'i');
 // 기준 양("/100g", "100g당", "(110g)")은 값이 아니다. 숫자를 고르기 전에 지운다
 const BASIS_IN_SEGMENT = /\/\s*\d+(?:\.\d+)?\s*(?:g|ml)\b|\(?\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)?\s*당|\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)|per\s*\d+(?:\.\d+)?\s*(?:g|ml)\b/gi;
+/** '미만 · 이하 · <' 같은 조건이 붙은 값 (정확한 수치가 아님) */
+export const NUTRIENT_CONDITION = /미만|이하|초과|이상|[<>≤≥＜＞]|less than|not more than|under|below|over/i;
+/** 'mg/kg' · 'g/L' · 'per kg' · 'ppm'처럼 100g당 · 100mL당이 아닌 단위 */
+export const OTHER_DENOMINATOR = /(?:\/|per)\s*(?:1\s*)?(?:kg|㎏|l|ℓ|리터)(?![a-z])|ppm|ppb|mg\s*%/i;
 const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
 
 /** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
  *  (12/8 PR #42 리뷰: '열량 840 kJ / 200 kcal'에서 840을 kcal로, '나트륨 500 µg'을 500 mg으로 넣던 문제)
  *  (12/8 2차 리뷰: '나트륨(mg/100g) 173.21'에서 기준 100g을 값으로 보고 100,000mg으로 넣던 문제 → 머리 단위를 쓰고 기준 양은 지움) */
 export function label_amount(key: keyof Nutrition, segment: string): string | null {
+  // 12/8 3차 리뷰: '5 mg 미만'을 5로, '350 mg/kg'을 100g당 350 mg으로 넣던 문제 → 조건이 붙었거나 kg · L당 · ppm으로 적힌 값은 넣지 않는다
+  if (NUTRIENT_CONDITION.test(segment) || OTHER_DENOMINATOR.test(segment)) return null;
   const head = segment.match(HEAD_UNIT);
   const head_unit = head ? unit_key(head[1]) : '';
   const body = (head ? segment.slice(head[0].length) : segment).replace(/,/g, '').replace(BASIS_IN_SEGMENT, ' ');
@@ -101,6 +107,28 @@ export function label_amount(key: keyof Nutrition, segment: string): string | nu
  *  단위가 없으면 해당 칸 기준으로 읽고, 지원하지 않는 단위는 비워 둔다. */
 export function component_nutrient_amount(key: keyof Nutrition, raw: string): string {
   return label_amount(key, raw.replace(LABEL_NUT_NAME[key], '')) ?? '';
+}
+
+/** 구성품 영양값(100g당 · 100mL당 칸)에 넣을 수 없는 이유. 값과 그 근거 글을 같이 본다 (12/8 PR #42 3차 리뷰).
+ *  - 그 항목 줄에 '미만 · 이하' 조건이 붙음 → 'cond'
+ *  - 'mg/kg' · 'ppm'처럼 다른 단위 → 'unit'
+ *  - 근거에 '1회 제공량당 · 25g당 · 1봉당'처럼 100g당이 아닌 기준 → 'basis'
+ *  근거가 여러 항목을 한 줄에 적었으면 그 항목 이름 뒤 ~ 다음 항목 이름 앞까지만 조건 · 단위를 본다 */
+export function component_nutrient_block(key: keyof Nutrition, raw: string, evidence = ''): 'cond' | 'unit' | 'basis' | null {
+  const at = evidence.match(LABEL_NUT_NAME[key]);
+  let own = evidence;
+  if (at) {
+    const rest = evidence.slice((at.index ?? 0) + at[0].length).split('\n')[0];
+    const next = rest.search(ANY_NUT_NAME);
+    own = next >= 0 ? rest.slice(0, next) : rest;
+  }
+  const text = `${raw} ${own}`;
+  if (NUTRIENT_CONDITION.test(text)) return 'cond';
+  if (OTHER_DENOMINATOR.test(text)) return 'unit';
+  const all = `${raw} ${evidence}`;
+  if (/1\s*회\s*(?:제공량|분량)|제공량\s*당|per\s*serving|serving\s*size|\d+\s*(?:회|봉|포|팩|개|컵|인분|조각)\s*(?:\([^)]*\))?\s*당/i.test(all)) return 'basis';
+  if ([...all.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:g|ml)\s*\)?\s*당/gi)].some((m) => Number(m[1]) !== 100)) return 'basis';
+  return null;
 }
 
 /** 표시 영양정보의 기준 ("1컵(110g)당", "1회 제공량(110g)당", "100g당"). 표 머리 "(mg/100g)"만 있으면 "100g당" (12/8 2차 리뷰) */

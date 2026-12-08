@@ -44,6 +44,28 @@ function display(v: unknown): string | null {
   return String(v);
 }
 
+/** 12/8 PR #42 3차 리뷰: 예전에 저장된 영양값이 음수이거나 표시 영양정보에 기준이 없는데 상태가 '확인됨'이면,
+ *  라벨 · 규제 통로에 확정 값으로 넘어가지 않게 이 화면 · 통로에서는 '확인 필요'로 본다 (DB 상태는 바꾸지 않음. 값을 고쳐 저장하면 풀린다).
+ *  - 표시 영양정보: 저장본에 버린 항목(음수 · 숫자 아님)이 있거나, 숫자는 있는데 기준이 비어 있음
+ *  - 구성품 영양성분: 음수 값이 있음 → 그 구성품의 영양성분 자료 칸 */
+export function guard_nutrition_statuses(d: ProductDetail): FieldStatus[] {
+  const stored = d.product.label_nutrition as unknown;
+  const clean = clean_label_nutrition(stored);
+  const stored_values = stored && typeof stored === 'object' ? (stored as { values?: unknown }).values : null;
+  const stored_count = stored_values && typeof stored_values === 'object' && !Array.isArray(stored_values)
+    ? Object.values(stored_values as Record<string, unknown>).filter((v) => v != null && v !== '').length : 0;
+  const label_bad = stored != null && (clean ? !clean.basis?.trim() || Object.keys(clean.values).length !== stored_count : true);
+  const bad_components = new Set(d.components
+    .filter((pc) => pc.nutrition && Object.values(pc.nutrition as unknown as Record<string, unknown>).some((v) => typeof v === 'number' && v < 0))
+    .map((pc) => pc.component.id));
+  if (!label_bad && !bad_components.size) return d.statuses;
+  const note = '저장된 영양 수치에 음수이거나 기준 없는 값이 있어 다시 확인 필요';
+  return d.statuses.map((s) => s.status === 'confirmed' && (
+    (label_bad && s.entity_type === 'product' && s.entity_id === d.product.id && s.field_key === 'label_nutrition')
+    || (s.entity_type === 'component' && bad_components.has(s.entity_id) && s.field_key === 'nutrition_source')
+  ) ? { ...s, status: 'needs_check' as const, note } : s);
+}
+
 export function build_detail_view(d: ProductDetail, today = new Date()): DetailView {
   const refs: (FieldRef & { scope: string; def: FieldDef; shown: string | null; raw: unknown })[] = [];
   const prod = d.product as unknown as Record<string, unknown>;
@@ -109,7 +131,8 @@ export function build_detail_view(d: ProductDetail, today = new Date()): DetailV
     refs.push({ entity_type: 'product', entity_id: d.product.id, field_key: def.key, value: shown, scope: d.product.name_ko, def, shown, raw });
   }
 
-  const g = group_todos(refs.filter((r) => !r.def.optional), d.statuses, today);   // 선택 칸은 할 일에서 뺌
+  const statuses = guard_nutrition_statuses(d);
+  const g = group_todos(refs.filter((r) => !r.def.optional), statuses, today);   // 선택 칸은 할 일에서 뺌
   const to_item = (x: { ref: FieldRef; status: FieldStatusValue; row?: FieldStatus }): TodoItem => {
     const r = x.ref as (typeof refs)[number];
     return { scope: r.scope, def: r.def, value: r.shown, raw: r.raw, status: x.status, row: x.row, key: `${r.entity_type}:${r.entity_id}:${r.field_key}` };
@@ -143,8 +166,8 @@ export function build_detail_view(d: ProductDetail, today = new Date()): DetailV
   for (const r of refs) {
     let sec = info.find((x) => x.scope === r.scope);
     if (!sec) info.push((sec = { scope: r.scope, items: [] }));
-    const row = d.statuses.find((s) => s.entity_type === r.entity_type && s.entity_id === r.entity_id && s.field_key === r.field_key);
-    sec.items.push({ scope: r.scope, def: r.def, value: r.shown, raw: r.raw, status: effective_status(r, d.statuses), row, key: `${r.entity_type}:${r.entity_id}:${r.field_key}` });
+    const row = statuses.find((s) => s.entity_type === r.entity_type && s.entity_id === r.entity_id && s.field_key === r.field_key);
+    sec.items.push({ scope: r.scope, def: r.def, value: r.shown, raw: r.raw, status: effective_status(r, statuses), row, key: `${r.entity_type}:${r.entity_id}:${r.field_key}` });
   }
 
   return { requests, checks, waiting, doNowCount: do_now.length, total: g.total, info };

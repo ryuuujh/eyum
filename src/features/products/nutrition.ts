@@ -38,7 +38,7 @@ export function calc_nutrition(items: ProductComponent[], servings_per_pack: num
     let known = true;
     for (const pc of items) {
       const v = basis_mismatch(pc) ? null : pc.nutrition?.[key];
-      if (v == null) { known = false; break; }
+      if (v == null || v < 0) { known = false; break; }   // 12/8 3차 리뷰: 음수로 저장된 옛 값은 모르는 값으로 본다 (합산 보류)
       sum += v * factor(pc);
     }
     total[key] = known && items.length > 0 ? round(sum, 2) : null;
