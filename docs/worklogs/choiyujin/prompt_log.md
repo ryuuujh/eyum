@@ -1268,4 +1268,5 @@
   - C: `source.ts` 원산지는 확인된 값만(`origin_of`), 확인 전이면 `origin_pending`. `calc.ts` `origin_unknown`이 빈 값·확인 전을 "이름(미입력)"·"이름(확인 필요)"로. `fta_origin.ts` 국산·한국산·국내산·대한민국산·쉼표 있는 "Korea, Republic of" 한국으로, 안내 문구 "원산지를 확인하지 않은 품목". `types.ts` `origin_pending`
   - A: 시험 수정 내용 확정(부속물품에 CTN 입수 10·순중량 3.125·총중량 3.75, 직접 입력 칸 삭제). 파일이 develop에만 있어 이 브랜치에 develop을 병합해야 반영 가능 → 병합은 담당자 확인 후
   - 명세: FTA 원산지 확인·비원산지 표시·5장 원산지 줄·외부 양식 SUM 수식, 검증 행
-- 남은 점: develop 병합 + 시험 수정 커밋, 검토자 재현 파일로 확인
+- 후속(2026-12-09): 담당자가 "PR #39가 아직 머지 전"인 점을 물어 설명(develop → 이 브랜치 방향이라 PR #39가 머지되는 것은 아니고, #42 내용은 이미 develop에 있어 PR 변경도 늘지 않음) → 1안(develop 병합 + PR #39에서 시험 수정) 선택. 4·5차 리뷰 수정 커밋 → origin/develop 병합(충돌 없음) → `tests/products_nutrition_import_test.mts` 부속물품에 CTN 입수 10·순중량 3.125·총중량 3.75, 직접 입력 칸(case_no·nw·gw) 삭제
+- 남은 점: 검토자 재현 파일로 확인

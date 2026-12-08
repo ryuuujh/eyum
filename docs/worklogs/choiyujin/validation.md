@@ -1109,4 +1109,6 @@
   - C: 국산·한국산·Korea, Republic of·KOREA, REPUBLIC OF·대한민국산 한국. 확인 전 원산지 → 문안 없음, 빈 원산지 → 문안 없음, 모두 확인된 국산 → 문안 + 비원산지 표시 없음
   - A: 실패 재현(N.W·G.W [0, 0] ≠ [1.25, 1.5]) → 수정 후 그 파일 55건 통과. develop 전체 304건 중 regulations 17건 실패는 develop 단독에서도 같은 파일·같은 수(이 브랜치와 무관)
   - 이 브랜치 전체 PASS 509 · FAIL 0 (한 번은 10분 넘게 걸려 백그라운드로 끝남, 결과 같음), 타입 검사·린트 오류 0
-- 미검증: 검토자 재현 파일, 실제 develop 병합 후 시험(병합 전), 화면에서 FTA 확인 전 원산지 안내
+- 병합 후(2026-12-09): origin/develop 병합 충돌 없음, `source.ts`에 develop의 로그인 토큰 + 이 브랜치의 확인된 원산지 둘 다 있음. `node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/products_nutrition_import_test.mts` 55건 통과, develop 시험 전체 304건 중 286 통과·17 실패(regulations, develop 단독과 같은 파일), 타입 검사·린트 오류 0
+- 병합 후 이 브랜치 Node 시험: 처음엔 2개 파일이 시작하자마자 멈춤 — develop의 `source.ts`가 로그인 모듈(`account_session.tsx`)을 불러오는데 시험 실행기가 .tsx를 못 읽어서(코드 문제 아님). 시험 실행기에서 그 모듈을 빈 모듈로 대신한 뒤 전체 PASS 509 · FAIL 0
+- 미검증: 검토자 재현 파일, 화면에서 FTA 확인 전 원산지 안내
