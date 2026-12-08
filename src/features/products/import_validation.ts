@@ -32,7 +32,7 @@ export function import_value_issue(change: Change): string | undefined {
   if (change.value === null || !change.key.startsWith('product:')) return;
   const field = field_of(change);
   if (field === 'label_nutrition' && !Object.values(parse_label_nutrition(change.value).values).some(Boolean)) {
-    return '표시 영양 수치를 읽을 수 없거나 기준이 섞여 있습니다. 기준 하나의 영양표를 선택해 주세요.';
+    return '표시 영양 수치를 읽을 수 없거나 기준이 섞여 있습니다. 기준 하나의 영양표를 선택해 주세요. (미만 · 범위 · 소수 쉼표로 적힌 값은 직접 입력)';
   }
   // CTN 크기 뒤에 붙은 골 종류 같은 괄호 설명(예: "(AB골)")은 치수 검사에서 뺀다
   const raw = field === 'ctn_size' ? change.value.trim().replace(/\s*\([^)]*\)\s*$/, '') : change.value.trim();

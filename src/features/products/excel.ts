@@ -6,7 +6,7 @@ import 'server-only';
 import ExcelJS from 'exceljs';
 import type { Nutrition } from '@/features/products/types';
 import type { ProductDetail } from './data';
-import { basis_mismatch, calc_nutrition } from './nutrition';
+import { basis_mismatch, calc_nutrition, usable_nutrient } from './nutrition';
 import { format_hs_code } from './hs_format';
 import { is_rice_cake } from './fields';
 
@@ -141,7 +141,8 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
     ...comps.map((pc) => [
       pc.component.name, pc.unit === 'mL' ? '100mL당' : '100g당',
       // 12/8 PR #42 리뷰: 구성품 값을 반올림해 넣으면 엑셀이 다시 계산한 합계가 화면 합계와 달라진다 → 원래 값 그대로 (표시는 소수 둘째 자리)
-      ...keys.map((k) => (basis_mismatch(pc) ? null : (pc.nutrition?.[k] ?? null))),
+      // 12/8 통합 검토 5번: 음수로 저장된 옛 값은 화면 합계와 같은 기준으로 뺀다 (빈 칸 → 아래 합계 수식도 '—')
+      ...keys.map((k) => usable_nutrient(pc, k)),
       amount(pc), weight(pc),
     ]),
     ['제품 전체', '합산 (투입량 ÷ 100 × 값)',

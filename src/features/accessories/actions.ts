@@ -129,20 +129,26 @@ export async function register_accessory(q: HsQuery, pick: Pick, token?: string)
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
 /** 12/8 3차 리뷰: base = HS 찾기 화면을 열 때의 재질 · 용도. 그사이 다른 담당자가 바꿨으면 확정하지 않는다 (옛 화면 값으로 되돌아가지 않게).
- *  DB 함수(accessory_register_hs)가 옵션 행을 잠근 채 한 번 더 확인한다 (20261208000900) */
-export type HsBase = { material: string; purpose: string };
+ *  DB 함수(accessory_register_hs)가 옵션 행을 잠근 채 한 번 더 확인한다 (20261208000900)
+ *  12/8 통합 검토 4번: 물품 이름 · 지금 HS · 검토 상태도 같이 본다. 이름이 바뀐 뒤 옛 화면에서 옛 코드를 확정하거나,
+ *  다른 담당자가 방금 확정한 HS를 옛 화면의 보류가 덮지 않게 확정 · 보류 모두 막는다 (20261208001000) */
+export type HsBase = { material: string; purpose: string; name?: string; hs6?: string | null; hsk10?: string | null; state?: string };
+const hs_base_changed = (base: HsBase, name: string, now: { material: string; purpose: string; hs6: string | null; hsk10: string | null; state: string }) =>
+  now.material !== base.material || now.purpose !== base.purpose
+  || (base.name !== undefined && name !== base.name)
+  || (base.hs6 !== undefined && (now.hs6 ?? null) !== (base.hs6 ?? null))
+  || (base.hsk10 !== undefined && (now.hsk10 ?? null) !== (base.hsk10 ?? null))
+  || (base.state !== undefined && now.state !== base.state);
 export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick, token?: string, base?: HsBase) {
   const writer = await accessory_editor_db(token);
-  if (pick) {
+  if (pick || base) {
     const accessory = await get_accessory(id);
-    if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
-      throw new Error('부속물품 옵션을 찾을 수 없습니다.');
-    }
-    const now = accessory.options.find((option) => option.optionId === option_id)!;
-    if (base && (now.material !== base.material || now.purpose !== base.purpose)) throw new Error('accessory_changed_meanwhile');
-    await require_hs_answers({ ...q, name: accessory.name });
+    const now = accessory?.options.find((option) => option.optionId === option_id && !option.archived);
+    if (!accessory || !now) throw new Error('부속물품 옵션을 찾을 수 없습니다.');
+    if (base && hs_base_changed(base, accessory.name, now)) throw new Error('accessory_changed_meanwhile');
+    if (pick) await require_hs_answers({ ...q, name: accessory.name });
   }
-  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick), ...(pick && base ? { expect: base } : {}) }, writer);
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick), ...(base ? { expect: base } : {}) }, writer);
   refresh(id);
 }
 
@@ -156,7 +162,7 @@ export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: s
     const reason = error instanceof Error ? error.message : '';
     const message = error instanceof SharedDbWriteBlocked ? error.message
       : error instanceof AccessoryDbMissing ? '부속물품 저장 연결이 없습니다. Supabase 주소와 서비스 키 설정을 확인해 주세요.'
-      : reason.includes('accessory_changed_meanwhile') ? '다른 담당자가 그사이 이 옵션의 재질 · 용도를 바꿔 HS를 확정하지 않았습니다. 화면을 새로 고쳐 바뀐 재질로 다시 찾아 주세요.'
+      : reason.includes('accessory_changed_meanwhile') ? '다른 담당자가 그사이 이 물품의 이름 · 재질 · 용도나 HS를 바꿔 저장하지 않았습니다. 화면을 새로 고쳐 바뀐 내용을 확인한 뒤 다시 찾아 주세요.'
       : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없습니다. 다시 찾거나 HS를 보류하고 저장해 주세요.'
       : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지됩니다.'
       : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.',

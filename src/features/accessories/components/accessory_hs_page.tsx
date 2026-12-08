@@ -14,7 +14,7 @@ export function AccessoryHsPage({ id, option, stamp }: { id: string; option?: st
     <>
       <PageHeader back={{ href: '/products#accessories', label: '제품 목록' }} title={`HS 찾기 · ${a.name}${o.optionName ? ` (${o.optionName})` : ''}`}
         sub={o.hs6 ? '지금 확정한 HS가 있습니다. 새로 고르면 이전 기록은 남고 새 코드로 바뀝니다.' : undefined} />
-      <HsFinder key={o.optionId} target={{ id: a.id, optionId: o.optionId, name: a.name, material: o.material, purpose: o.purpose }} />
+      <HsFinder key={o.optionId} target={{ id: a.id, optionId: o.optionId, name: a.name, material: o.material, purpose: o.purpose, hs6: o.hs6, hsk10: o.hsk10, state: o.state }} />
     </>
   );
 }

@@ -538,3 +538,11 @@
 - 영양 수치: '350 mg/kg' · 'ppm'을 100g당 값으로, '5 mg 미만'을 5로, 근거에 '1회 제공량당 · 25g당'이 적힌 값을 100g당 칸에 넣던 문제 → form.ts label_amount · component_nutrient_block, apply_changes.ts nutrient_block_reason(넣지 않고 이유 표시). 같은 줄의 다른 항목에 붙은 '미만'은 막지 않는다.
 - 기존 저장본: 음수 값 · 기준 없는 표시 영양정보가 '확인됨'이면 화면 · 다른 탭 통로에서 '확인 필요'로 본다(view.ts guard_nutrition_statuses, DB 상태는 그대로). 음수는 통로 원본 값에서 null, 합산은 보류(nutrition.ts).
 - 부속물품 읽기: 로그인만 보던 것을 혜윰 팀원 확인으로(app_metadata.eyum_member, HOME · CoA의 is_eyum_member와 같은 기준. 제품 담당자 product_writer도 허용). 통로는 팀원이 아니면 403 member_required, 화면은 안내 문구. 홈 알림 통로(/api/products/notices)도 같은 확인을 쓴다.
+
+### 2026-12-08 / PR #42 통합 검토표 1~5번 반영 (Claude)
+- 정현 님이 재현 순서 · 가상 자료를 묶어 준 통합 검토표(검토 커밋 bedb3f5)의 머지 전 항목 1~5를 같은 자료로 재현한 뒤 고쳤다. 후속 목록은 이번에 손대지 않았다.
+- 1 영양표: '1회 제공량 기준' · 'per serving (30 g)' · 'per 25 g'도 기준으로 세어 100g당 값과 섞이면 넣지 않음(form.ts label_nutrition_bases). 이름 없이 적힌 '<5 kcal' · '5 kcal 미만', 범위 '10~20 mg', 소수 쉼표 '0,5 g'는 넣지 않음(천 단위 쉼표 1,050은 그대로 읽음). 구성품 근거에 '530 mg/25 g' · 'per 25 g'이 있으면 100g당 칸에 넣지 않음(component_nutrient_block).
+- 2 영양정보 확인 충돌: '영양성분 자료' 확인은 그 구성품의 수치 · 단위 · 기준까지, '완제품 표시 영양정보' 확인은 표시 영양 값 · 기준만 비교(merge_product_edits.ts view). 다른 담당자가 300 → 400 kcal로 바꾼 값은 옛 화면에서 확정되지 않고, 제품명만 바뀐 경우는 확정된다.
+- 3 옛 초안 이어 쓰기: 예전 버전이 남긴 임시 저장본을 지금 양식으로 맞춤(form.ts upgrade_draft_form, product_form.tsx). 써 둔 내용은 그대로, 초안에 없던 칸(표시 영양정보 · 식품유형 · 품목보고번호)은 서버 값으로 채우고 기준본에도 같이 채워 나중에 저장된 값이 유지된다.
+- 4 옛 HS 화면: 화면을 열 때의 물품 이름 · 재질 · 용도 · HS · 검토 상태를 같이 보내고, 지금과 다르면 확정 · 보류 모두 저장하지 않음(actions.ts choose_option_hs, 20261208001000_accessory_hs_stale_screen.sql).
+- 5 외부 공유용 영양 엑셀: 화면 합계와 같은 기준(nutrition.ts usable_nutrient)으로 음수 값을 빈 칸으로 내보내 합계 수식도 '—'가 된다. 실제 0은 그대로.

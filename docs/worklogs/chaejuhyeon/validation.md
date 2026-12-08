@@ -571,3 +571,9 @@
 - PC 저장소: 테스트 60개 통과(label_nutrition_clean_test에 3차 리뷰 2개 추가 · products_nutrition_import_test · accessory_document_hs_test), 바꾼 파일 eslint 오류 0, tsc 오류 6개는 모두 이번에 안 바꾼 파일(.next 옛 빌드 · private_data 사본 · 라벨 jspdf).
 - 클라우드 Postgres 16(빈 DB): 마이그레이션 39개 순서대로 오류 0 → tests/verify_accessory_concurrent_edit.sql 통과(옛 화면 확정 거절 · 재질 금속 유지 · 새 화면 확정 · 옵션 추가 뒤 옛 저장 거절 · 옵션 이름 유지 · HS 보류).
 - 미검증: 브라우저 두 계정으로 직접 눌러 보기, PC 로컬 Supabase · 팀 DB에 20261208000900 적용, 팀원 아닌 계정 403(실제 Supabase 로그인), 운영 빌드(next build).
+
+### 2026-12-08 / PR #42 통합 검토표 1~5번 반영 (Claude)
+- 검토표 첨부 메모 01~08을 시연 모드 읽기 → 후보 검증 → 적용까지 실행: 01 · 02 · 03 · 05 · 06 · 07은 적용 안 됨(안내 표시), 04는 0.5 mg, 08은 0 유지.
+- PC 저장소: 테스트 64개 통과(label_nutrition_clean_test에 통합 검토 1 · 2 · 3 · 5번 4개 추가 · products_nutrition_import_test · accessory_document_hs_test), 바꾼 파일 eslint 오류 0, tsc 오류 6개는 모두 이번에 안 바꾼 파일(.next 옛 빌드 · private_data 사본 · 라벨 jspdf).
+- 클라우드 Postgres 16: 마이그레이션 40개 적용 뒤 tests/verify_accessory_concurrent_edit.sql 통과(3차 리뷰 3개 + 이름 바뀐 뒤 옛 화면 확정 거절 · 다른 담당자 확정 뒤 옛 화면 보류 거절 · 새로 연 화면 보류 정상 · expect 없는 호출 정상).
+- 미검증: 브라우저에서 옛 초안(drafts 폴더 JSON)을 localStorage에 넣고 이어 쓰기, 두 계정으로 직접 눌러 보기, 데스크톱 Excel 재계산, PC 로컬 Supabase · 팀 DB에 20261208000900 · 001000 적용, 운영 빌드(next build).

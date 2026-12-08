@@ -10,7 +10,7 @@ import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessor
 import { account_access_token } from '@/features/login_management/account_session';
 import { evidence_links, MATERIALS, PURPOSES, reasons_of, split_label, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
-type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
+type Target = { id: string; optionId: string; name: string; material: string; purpose: string; hs6?: string | null; hsk10?: string | null; state?: string };
 type Step = 'name' | 'results' | 'attr' | 'ai';
 const BY_KEY = 'eyum_hs_confirmed_by';
 
@@ -92,7 +92,7 @@ export function HsFinder({ target }: { target?: Target }) {
       const base = q(by_attr || step === 'ai');
       const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
       const token = await account_access_token().catch(() => undefined);
-      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId, base: { material: target.material, purpose: target.purpose } } : undefined, token);
+      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId, base: { material: target.material, purpose: target.purpose, name: target.name, hs6: target.hs6 ?? null, hsk10: target.hsk10 ?? null, state: target.state } } : undefined, token);
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
