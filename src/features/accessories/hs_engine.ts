@@ -10,7 +10,9 @@ export type ClipCase = { rrdc: string; name: string; hsk10: string; date: string
 export type ItemCases = { hsk10: string; count: number; examples: ClipCase[]; label: string; active?: boolean };
 export type EngineHit = { hsk10: string; hs6: string; rank: number; label: string; note?: string | null; cases?: ClipCase[] };
 /** 품목마다 묻는 결정 질문 (버튼 options, free면 직접 입력도 받음, required면 답해야 1위가 정해짐) */
-export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean };
+export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean;
+  /** 직원이 이 질문에 '모르겠음'으로 답함 → 확정을 막고 보류 · 관세사 확인을 안내 */
+  unknown?: boolean };
 export type EngineResult = { candidates: EngineHit[]; primary: string | null; held: boolean; question: string | null; version_id?: string; material_choices?: string[] | null;
   /** 엔진 판단 순서(후보 공통), 같은 물품의 관세청 결정 사례(코드별 건수) */
   why?: string[]; item_cases?: ItemCases[]; item_word?: string | null; ask?: EngineAsk | null; answers?: string[];

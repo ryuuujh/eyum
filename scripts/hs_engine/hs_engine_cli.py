@@ -259,6 +259,8 @@ KIND_QUESTIONS = {
 
 
 LANG = [("국문(한국어)", {"name": "국문"}), ("외국어", {"name": "외국어"})]
+# 12/8 채채: 질문에 답을 모를 때 아무 답이나 고르지 않게 하는 버튼. 고르면 1위를 정하지 않고 보류 · 관세사 확인으로 보낸다
+UNKNOWN = "모르겠음"
 
 
 NO_QUESTION = {"카탈로그", "볼펜"}  # 이름만으로 코드가 정해지는 품목
@@ -397,6 +399,9 @@ def main():
     d0 = hs_engine.decide({k: v for k, v in inp.items() if k != "use"})
     noun, kind = d0.get("nouns0"), d0.get("kind")
     answers = [str(a).strip() for a in (req.get("answers") or []) if str(a).strip()]
+    # '모르겠음'은 엔진 입력에 더하지 않는다. 마지막 답이 '모르겠음'이면 같은 질문을 필수로 다시 내고 확정을 막는다
+    said_unknown = bool(answers) and answers[-1] == UNKNOWN
+    answers = [a for a in answers if a != UNKNOWN]
     # 용도를 직접 적었으면(예: 식기용) 용도 질문의 같은 묶음 버튼을 고른 것과 똑같이 처리한다 (PR #12 리뷰 3)
     steps = list(answers)
     uk0 = use_question_key(noun, kind, inp)
@@ -470,6 +475,13 @@ def main():
             firsts.add(top[0] if top else None)
         if len(firsts) >= 2:
             ask["required"] = True
+    if ask and ask.get("options"):
+        if said_unknown and ask["required"]:
+            ask["unknown"] = True
+        elif said_unknown:
+            ask = None  # 답이 달라도 1위가 같은 질문이면 '모르겠음'으로 그냥 넘어간다
+        else:
+            ask["options"] = ask["options"] + [UNKNOWN]
     similar = similar_case(cases, inp, set(picked), hs_engine.HSK)
     if similar:
         similar["label"] = short_label(similar["hsk10"])
@@ -501,7 +513,9 @@ def main():
         split_heads = sorted(h for h, n in heads.items() if n >= 2)
     if d.get("kind") in BROKER_KINDS:
         broker = {"reason": BROKER_KINDS[d.get("kind")]}
-    elif len(split_heads) >= 2:
+    if said_unknown and ask:
+        broker = {"reason": "질문에 '모르겠음'으로 답하셨어요. 이 답에 따라 코드가 달라질 수 있어요."}
+    elif broker is None and len(split_heads) >= 2:
         broker = {"reason": f"같은 물품이 관세청에서 {', '.join(h[:2] + '.' + h[2:] for h in split_heads)}호로 나뉘어 결정된 적이 있어요."}
     return {"candidates": out, "primary": d.get("primary"), "held": bool(d.get("held")),
             "question": d.get("question"), "version_id": version,
