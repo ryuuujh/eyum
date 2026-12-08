@@ -245,6 +245,14 @@ export type ProductForm = {
 };
 
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
+/** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
+export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
+  const hits = new Set<'상온' | '냉장' | '냉동'>();
+  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(v)) hits.add('상온');
+  if (/냉장|refrigerat|chill/i.test(v)) hits.add('냉장');
+  if (/냉동|frozen|freez/i.test(v)) hits.add('냉동');
+  return hits.size === 1 ? [...hits][0] : null;
+}
 const s = (v: unknown) => (v == null ? '' : String(v));
 
 // ---- 원재료 한 줄 ↔ 표 ----
@@ -254,17 +262,53 @@ export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no'
   return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
 }
 /** 상태 비교용: 영문명만 바꿨을 때 원재료(한글) 칸이 "확인됨"으로 바뀌지 않게 영문명을 뺀 글 */
-const strip_en = (text: string) => text.split('\n').map((l) => l.replace(/\s+\/\s+[^·]*?(?=\s*·|$)/, '')).join('\n');
+const strip_en = (text: string) => text.split('\n').map((l) => l.replace(/\s+\/\s+[^·[\],]*?(?=\s*(?:·|\[|\]|,|$))/g, '')).join('\n');
 
-/** 한 줄에 원료 하나. 앞에 칸을 띄우거나 "-"로 시작하면 바로 위 원료의 하위 원료 */
+/** 괄호 · 대괄호 밖의 쉼표로 나눈다: '쌀(미국산), 양파분말(유기농, 국산)' → 2개 */
+function split_top_commas(text: string): string[] {
+  const out: string[] = []; let depth = 0; let cur = '';
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') depth++;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth--;
+    if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+/** 줄 끝의 하위 원료 대괄호: '설탕 [유기농사탕수수당(아르헨티나산)]' → { head: '설탕', kids: [...] } (괄호 밖 대괄호만) */
+function split_kids(line: string): { head: string; kids: string[] | null } {
+  let depth = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    else if (ch === '[' && depth === 0) {
+      let d = 0; let j = i;
+      for (; j < line.length; j++) { if (line[j] === '[') d++; else if (line[j] === ']' && --d === 0) break; }
+      if (j >= line.length) return { head: line, kids: null };
+      return { head: (line.slice(0, i) + line.slice(j + 1)).replace(/\s{2,}/g, ' ').trim(), kids: split_top_commas(line.slice(i + 1, j)) };
+    }
+  }
+  return { head: line, kids: null };
+}
+
+/** 한 줄에 원료 하나. 하위 원료는 '설탕 [유기농사탕수수당(아르헨티나산)]'처럼 대괄호에 (라벨 표기와 같은 모양, 12/8 채채: 형식 통일).
+ *  예전 모양(다음 줄 앞에 칸을 띄우거나 "-")도 그대로 읽는다 */
 export function parse_ingredients(text: string, component_id: string, before: Ingredient[]): Ingredient[] {
+  const lines: { raw: string; child: boolean }[] = [];
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) continue;
+    const child = /^(\s+|-\s*)/.test(raw);
+    const { head, kids } = split_kids(raw.replace(/^\s*-?\s*/, '').trim());
+    lines.push({ raw: head, child });
+    for (const k of kids ?? []) lines.push({ raw: k, child: true });
+  }
   const out: Ingredient[] = [];
   let parent: Ingredient | null = null;
   let top = 0; let sub = 0;
-  for (const raw of text.split('\n')) {
-    if (!raw.trim()) continue;
-    const is_child = /^(\s+|-\s*)/.test(raw) && parent !== null;
-    const line = raw.replace(/^\s*-?\s*/, '').trim();
+  for (const { raw, child } of lines) {
+    const is_child = child && parent !== null;
+    const line = raw.trim();
     const [head_all, ...rest] = line.split(/\s*·\s*/);
     const [head, en] = head_all.split(/\s+\/\s+/);
     const m = head.match(/^(.+?)\s*\((.+)\)$/);
@@ -291,10 +335,17 @@ export function parse_ingredients(text: string, component_id: string, before: In
   return out;
 }
 
-/** 원재료 표 → 입력칸 글 (하위 원료는 두 칸 들여쓰기) */
+/** 원재료 표 → 입력칸 글. 한 줄에 원료 하나, 하위 원료는 같은 줄 대괄호 (12/8 채채: '설탕' 아래 '- 유기농사탕수수당'처럼 줄이 갈리던 것 통일) */
 export function ingredients_text(list: Ingredient[]): string {
   const tops = list.filter((i) => !i.parent_id).sort((a, b) => a.seq - b.seq);
-  return tops.flatMap((t) => [ingredient_line(t), ...list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => `  ${ingredient_line(c)}`)]).join('\n');
+  return tops.map((t) => {
+    const kids = list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => ingredient_line(c));
+    return ingredient_line(t) + (kids.length ? ` [${kids.join(', ')}]` : '');
+  }).join('\n');
+}
+/** 자료에서 읽은 원재료 글(예전 모양 포함)을 입력칸 모양으로 맞춘다 */
+export function normalize_ingredients_text(text: string): string {
+  return ingredients_text(parse_ingredients(text, '', []));
 }
 
 /** 화면 표시용 한 줄: 고춧가루(중국산) [고추, 소금] */
@@ -327,7 +378,7 @@ export function tracked_fields(f: ProductForm): Tracked[] {
       if (def.key === 'steamed' && !is_rice_cake(c.food_type_kr)) continue;   // 떡 구성품만
       const raw = def.key === 'animal_ingredient' ? blank_tri(c.animal_ingredient)
         : def.key === 'steamed' ? blank_tri(c.steamed)
-        : def.key === 'ingredients' ? strip_en(c.ingredients).trim()
+        : def.key === 'ingredients' ? strip_en(normalize_ingredients_text(c.ingredients)).trim()
         : s((c as unknown as Record<string, unknown>)[def.key]).trim();
       out.push({ entity: 'component', id: c.id, def, value: raw, scope: c.name });
     }
@@ -486,6 +537,8 @@ export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition'
 export function form_issues(f: ProductForm): FormIssue[] {
   const e: FormIssue[] = [];
   if (!f.p.name_ko.trim()) e.push({ message: '제품명 입력', tab: 'basic', field: 'name_ko' });
+  // 12/8: DB는 상온 · 냉장 · 냉동만 받는다. 다른 글이 들어가면 저장 자체가 실패해 '저장 결과 확인 실패'만 떴다
+  if (f.p.storage_condition.trim() && !['상온', '냉장', '냉동'].includes(f.p.storage_condition.trim())) e.push({ message: `보관 조건 '${f.p.storage_condition.trim()}'은 상온 · 냉장 · 냉동 중 하나로 다시 고르기`, tab: 'basic', field: 'storage_condition' });
   if (f.comps.length === 0) e.push({ message: '구성품 하나 이상 필요', tab: 'comps' });
   f.comps.forEach((c, i) => {
     const issue = (field: string, message: string) => e.push({ message, tab: 'comps', field, component_id: c.id });
@@ -653,6 +706,38 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
     if (status) out.push({ ...base, status });
   }
   return out;
+}
+
+/** 복사해서 새로 등록 (12/8 채채: 또떡 GF처럼 성분 · HS는 같고 1인분 · 2인분만 다른 제품).
+ *  제품마다 다른 칸(제품명 · 영문명 · 바코드 · 품목보고번호 · 내용량 · 표시 영양정보 · 포장 크기 · 라벨 면적 · CTN · 팔레트 · 단가)은 비운다.
+ *  나머지 제품 칸은 복사하되 저장하면 '확인 필요'로 남긴다(새 제품 값인지 사람이 확인). 구성품은 같은 구성품을 함께 쓰고(불러오기와 같음) 양 · 개수는 복사한다 */
+export const COPY_CLEARED_PRODUCT = ['name_ko', 'name_en', 'gtin', 'report_no', 'net_content_value', 'servings_per_pack',
+  'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm'] as const;
+export const COPY_CLEARED_EXPORT = ['unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count'] as const;
+export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()): ProductForm {
+  const from = to_form(d);
+  const old_id = from.id;
+  const f: ProductForm = {
+    ...from, id: new_id, isNew: true, code: '',
+    p: { ...from.p }, exp: { ...from.exp },
+    label_nut: label_nut_form(null),
+    comps: from.comps.map((c) => ({ ...c, library_revision: d.components.find((x) => x.component.id === c.id)?.component.updated_at })),
+    packaging: from.packaging.map((x) => ({ ...x })),
+    labels: from.labels.map((x) => ({ ...x })),
+    answers: Object.fromEntries(Object.entries(from.answers).map(([k, v]) => [k.startsWith(`product:${old_id}:`) ? `product:${new_id}:${k.slice(`product:${old_id}:`.length)}` : k, v])),
+    aiNotes: {}, import_exclusions: {},
+  };
+  for (const k of COPY_CLEARED_PRODUCT) f.p[k] = '';
+  for (const k of COPY_CLEARED_EXPORT) f.exp[k] = '';
+  const note = `${d.product.name_ko}에서 복사 · 이 제품 값인지 확인 필요`;
+  for (const t of tracked_fields(f)) if (t.entity === 'product' && t.value !== '') f.aiNotes![status_key('product', new_id, t.def.key)] = note;
+  // 비운 칸에 남은 답변(해당 없음 · 확인 중)은 새 제품에 맞지 않을 수 있어 뺀다
+  for (const k of Object.keys(f.answers)) {
+    const field = k.split(':').at(-1) ?? '';
+    if (k.startsWith(`product:${new_id}:`) && ([...COPY_CLEARED_PRODUCT, ...COPY_CLEARED_EXPORT, 'pack_size', 'label_size', 'outer_label_size', 'ctn_size', 'label_nutrition'] as string[]).includes(field)) delete f.answers[k];
+  }
+  return f;
 }
 
 /** 불러오기용: 다른 제품에 이미 등록된 구성품 → 입력칸 (양 · 봉 수는 새로 적음) */

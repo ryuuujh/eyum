@@ -75,7 +75,8 @@
 .edit_fixed { height: 30rem; }
 .edit_fixed > .highlight { height: 100%; overflow-y: scroll; }
 .edit_fixed > .input { overflow-y: scroll; }
-.piece_mark { display: inline-block; margin-top: 0.25rem; padding: 0 0.3rem; color: #fff !important; background: var(--color_primary, #185b48) !important; font-weight: 700; }
+/* 12/8 채채: inline-block · 여백 · 굵은 글씨는 뒤 강조 글의 줄 위치를 밀어 글 상자 커서가 글자보다 위에 보였다 → 글자 자리를 바꾸지 않는 표시만 */
+.piece_mark { color: #fff !important; background: var(--color_primary, #185b48) !important; }
 
 /* 가리지 못한 내용 · [판독 불가] 찾아가기 (12/7) */
 .find_bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.8125rem; }
@@ -129,3 +130,8 @@
 /* (보이는 글자: …)는 참고용 — 흐리게 */
 .highlight mark.hint_mark { color: #94a3b8; background: transparent; }
 .chip_piece { margin-right: 0.3rem; padding: 0 0.3rem; border-radius: 0.25rem; background: var(--color_primary, #185b48); color: #fff; font-size: 0.6875rem; font-weight: 700; }
+/* 12/8 채채: 처음 글에서 사람이 고친 낱말 (글자 두께는 그대로 둬야 글 상자와 자리가 맞는다) */
+.highlight mark.edited_mark, .heading_note mark.edited_mark, mark.edited_mark { color: #5b21b6; background: #ede9fe; border-radius: 0.15rem; }
+/* 12/8 채채: 글을 끌어 선택한 자리 옆에 뜨는 가리기 단추 */
+.float_mask { position: absolute; z-index: 3; border: 1px solid var(--color_primary, #185b48); border-radius: 0.375rem; padding: 0.2rem 0.6rem; background: #fff; color: var(--color_primary, #185b48); font-size: 0.8125rem; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18); cursor: pointer; white-space: nowrap; }
+.find_blurry { color: #92400e; background: #fef3c7; border-radius: 0.375rem; padding: 0.15rem 0.5rem; }

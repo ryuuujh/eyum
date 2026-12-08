@@ -113,6 +113,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
     if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
     if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없습니다. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지됩니다.'] };
+    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됩니다.'] };
     if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없습니다. 제품 목록과 입력값을 확인해 주세요.'] };
     throw e;
   }
@@ -198,15 +199,16 @@ export async function prepare_material(data: FormData) {
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
-export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab[], from_image = false) {
+// trust_product: 이름 검사로 제외된 자료를 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 때 (12/8)
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab[], from_image = false, trust_product = false) {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
-  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
-    const r = await extract_from_text(clean, d, [], masks, filename, scope, from_image);
+    const r = await extract_from_text(clean, d, [], masks, filename, scope, from_image, trust_product === true);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...r, changes: scope_changes(r.changes, scope) };
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, changes: scope_changes(r.changes, scope) };
   } catch (e) {
-    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }
 }
 

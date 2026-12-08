@@ -69,12 +69,13 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - [주소1] [전화2] [금액1] 같은 번호 붙은 표시는 일부러 가린 값이다. 어떤 칸의 값이 그 자리에 있으면 표시를 그대로 값으로 적는다 (예: 단가 칸 값 "[금액1]"). 가린 값을 짐작하거나 바꾸지 않는다.
 - [주소] [배합비 제거됨]처럼 번호 없는 표시는 지운 자리다. 그 자리의 값은 적지 않는다.
 - 구성품이 여러 개면 칸의 구성품 이름을 보고 맞는 구성품의 값만 넣는다.
-- 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
+- 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 같은 줄 뒤 대괄호에 쉼표로 적는다(예: 설탕 [유기농사탕수수당(아르헨티나산)]). 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
 - 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).
 - 영양성분 숫자는 자료에 100g(또는 100mL)당으로 적힌 값만 적는다. 1회 제공량 기준 값만 있으면 적지 않는다.
 - 단, '완제품 표시 영양정보' 칸은 최종 포장에 표시하는 값이다. 자료에 적힌 기준 그대로 한 줄로 적는다 (예: 1컵(110g)당 열량 250 kcal, 나트륨 410 mg). 구성품 합산 · 참고값 · 옛 표기라고 적힌 값은 넣지 않는다.
 - 칼슘, 비타민 등 기존 칸에 없는 영양소는 extra_nutrients로 보낸다. 구성품을 문서에서 확인하고, 성분명은 원문 그대로 적으며 성분명·수치·단위가 함께 적힌 원문을 근거로 보낸다. IU나 퍼센트는 제외한다. µg, μg, mcg는 µg로 적는다.
 - 칸 목록에 없는 구성품(자료에 처음 나온 구성품)은 new_components에 이름과 함께 적는다. 칸 목록에 이미 있는 구성품이면 fields에 적는다.
+- 자료가 영어 등 다른 말로 적혀 있어도(예: Rice Cakes = 떡볶이떡, Powder B = 파우더B) 칸 목록의 구성품과 같은 것이 분명하면 그 구성품 칸에 적는다. 같은지 확실하지 않을 때만 new_components에 적는다.
 - 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.
 - mentioned_products에는 완제품 이름만 적는다. 완제품 안에 든 떡 · 파우더 · 소스 같은 구성품 이름은 넣지 않는다.`;
 
@@ -305,14 +306,18 @@ export class ScannedPdfError extends MaterialReadError {
 
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
 export function same_product_name(found: string, mine: string): boolean {
-  const n = found.replace(/\s+/g, ''), m = mine.replace(/\s+/g, '');
+  // 12/8 채채: 'CUP-TOTTEOK'과 'Cup Totteok'처럼 영문 이름의 하이픈 · 점 · 대소문자 차이는 같은 이름으로 본다
+  const plain = (v: string) => v.replace(/[\s\-‐-―_·.]+/g, '').toLowerCase();
+  const n = plain(found), m = plain(mine);
   if (!m) return false;
   if (n === m) return true;
   // 이름 앞에는 아무것도 못 붙고, 뒤에는 '160g' · '(160g)' · '160g×2'처럼 숫자+단위 규격만 허용한다.
   // '컵떡볶이2' · '1kg컵떡볶이' · 'cup topokki l'처럼 숫자만 · 단위 글자만 · 앞에 붙는 말은 다른 제품 (12/4 리뷰)
-  if (!n.startsWith(m)) return false;
   const spec = '\\d+(?:[.,]\\d+)?(?:kg|g|ml|l)(?:[x×*]\\d+)?';
-  return new RegExp(`^(?:${spec}|\\(${spec}\\)|\\[${spec}\\])*$`, 'i').test(n.slice(m.length));
+  const only_spec = (tail: string) => new RegExp(`^(?:${spec}|\\(${spec}\\)|\\[${spec}\\])+$`, 'i').test(tail);
+  if (n.startsWith(m)) return only_spec(n.slice(m.length));
+  // 12/8 채채: 등록 이름에 규격이 붙어 있고('컵또떡 110g') 자료에는 규격 없이 '컵또떡'만 적힌 경우도 같은 제품
+  return Boolean(n) && m.startsWith(n) && only_spec(m.slice(n.length));
 }
 
 async function call_model(text: string, catalog: Catalog, product_name: string): Promise<ExtractResult> {
@@ -414,7 +419,11 @@ export function safe_for_ai(v: string | null): string | null {
   return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
 }
 
-export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab[], from_image = false) {
+/** 이름 검사로 제외한 경우의 표시 (12/8 채채: 사람이 '이 제품 자료가 맞아요'로 풀 수 있는 제외만 'product') */
+export type ExcludedKind = 'product';
+
+// trust_product: 담당자가 '이 제품 자료가 맞아요'를 눌러 다시 읽을 때. 제품명 · 맛 · 영문명 · 관계 검사를 건너뛰고 값을 돌려준다 (적용은 사람이 고른다)
+export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab[], from_image = false, trust_product = false) {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
   const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했습니다.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
@@ -435,9 +444,9 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   const heading_names = has_sample ? product_names_in(raw).filter((entry) => entry.korean).map((entry) => entry.name)
     .filter((name) => !d.components.some((c) => same_product_name(name, c.component.name))) : [];
   const finished_names = [...finished_product_names(raw), ...heading_names];
-  if (recorded_names.length && finished_names.some((name) => !recorded_names.some((current) => same_product_name(name.toLowerCase(), current.toLowerCase())))) {
+  if (!trust_product && recorded_names.length && finished_names.some((name) => !recorded_names.some((current) => same_product_name(name.toLowerCase(), current.toLowerCase())))) {
     const warning = '성적서의 완제품명이 현재 제품과 다름. 시료명이 같아도 영양값 적용 불가.';
-    return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, other_products: [] };
+    return { changes: [], warnings: [warning], removed: [], excluded_reason: warning, excluded_kind: 'product' as ExcludedKind, other_products: [] };
   }
   if (has_unmapped_sample_numbers(raw)) {
     const warning = '여러 시료 번호를 구성품과 연결 불가. 시료별 이름 · 결과를 함께 적어 다시 읽기';
@@ -445,7 +454,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   const samples = split_nutrition_samples(raw);
   if (!samples.length) {
-    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope, from_image);
+    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope, from_image, trust_product);
     return orphan_rows.length ? { ...result, warnings: [orphan_warning, ...result.warnings],
       excluded_reason: ('excluded_reason' in result ? result.excluded_reason : undefined)
         ?? (result.changes.length ? undefined : orphan_warning) } : result;
@@ -460,7 +469,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       continue;
     }
     const [part] = matches;
-    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope, from_image);
+    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope, from_image, trust_product);
     results.push(result);
   }
   const warnings = results.flatMap((result) => result.warnings);
@@ -474,7 +483,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   };
 }
 
-async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab[], from_image = false) {
+async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab[], from_image = false, trust_product = false) {
   const masks = check_masks(masks_in);
   // 사진에서 받아 적은 글(포장 인쇄 공개 자료)은 주소 · 전화를 지우거나 막지 않는다 (12/7 채채)
   // 12/8: 사진에서 받아 적은 글의 '[판독 불가](보이는 글자: …)'는 사람이 고칠 때 참고용이다. 사람이 고치지 않고 남긴 것은 값이 되지 않게 [판독 불가]만 남기고 보낸다
@@ -492,13 +501,16 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const flavor = (value: string) => value.match(/매운\s*맛|치즈\s*맛|순한\s*맛|오리지널/g)?.map((x) => x.replace(/\s/g, '')) ?? [];
   const expected = flavor(current);
   const title_flavors = flavor(title);
-  const reject = (reason: string) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[], excluded_reason: reason });
+  const reject = (reason: string, kind?: ExcludedKind) => ({ changes: [] as Change[], warnings: [reason], removed, other_products: [] as string[], excluded_reason: reason, excluded_kind: kind });
+  // 이름 검사 제외: 담당자가 이 제품 자료라고 확인했으면(trust_product) 건너뛴다
+  const reject_name = (reason: string) => (trust_product ? null : reject(reason, 'product'));
+  if (trust_product) warnings.push('담당자가 이 제품 자료로 확인함: 제품명 검사 없이 읽음. 값마다 맞는지 확인 후 선택');
   const subject_product = packaging_subject_product(s.text);
   if (known && subject_product && !same_product_name(subject_product, current)) {
-    return reject(`메일 제목의 제품(${subject_product})이 현재 제품(${current})과 달라 값 적용 불가.`);
+    { const out = reject_name(`메일 제목의 제품(${subject_product})이 현재 제품(${current})과 달라 값 적용 불가.`); if (out) return out; }
   }
   if (known && expected.length && title_flavors.length && !title_flavors.some((x) => expected.includes(x))) {
-    return reject(`파일 이름의 맛이 현재 제품(${current})과 달라 값 적용 불가.`);
+    { const out = reject_name(`파일 이름의 맛이 현재 제품(${current})과 달라 값 적용 불가.`); if (out) return out; }
   }
   const names = [...s.text.matchAll(/^[ \t]*(적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)([^\r\n|]+)/gm)];
   const product_names = product_names_in(s.text);
@@ -506,7 +518,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const matching_english_name = Boolean(english_name && d.product.name_en
     && same_product_name(english_name.toLowerCase(), d.product.name_en.toLowerCase()));
   if (known && english_name && d.product.name_en && !matching_english_name && !names.length) {
-    return reject(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외.`);
+    { const out = reject_name(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외.`); if (out) return out; }
   }
   const matches_component = (name: string) => d.components.some((c) =>
     same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name));
@@ -514,10 +526,10 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     const matches = (name: string) => same_product_name(name.trim(), current) || matches_component(name);
     const explicit = names.filter((m) => /적용|완제품/.test(m[1]));
     if (explicit.length && explicit.some((m) => !same_product_name(m[2].trim(), current))) {
-      return reject(`본문의 적용 제품이 현재 제품(${current})과 달라 값 적용 불가.`);
+      { const out = reject_name(`본문의 적용 제품이 현재 제품(${current})과 달라 값 적용 불가.`); if (out) return out; }
     }
     if (names.length && !names.some((m) => matches(m[2]))) {
-      return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외. 다른 제품 자료는 해당 제품에서 업로드`);
+      { const out = reject_name(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외. 다른 제품 자료는 해당 제품에서 업로드`); if (out) return out; }
     }
   }
   const catalog = catalog_for(d, scope);
@@ -570,7 +582,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
     && !declared_parts.some((part) => same_product_name(n, part))
     && !part_names.some((part) => same_product_name(n, part)));
-  if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`);
+  if (!fresh && others.length) { const out = reject_name(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`); if (out) return out; }
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const material = normalize(`${title} ${s.text}`);
@@ -578,9 +590,9 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       const candidate = normalize(name);
       return candidate.length >= 2 && material.includes(candidate);
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
-    if (!related) return reject(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`);
+    if (!related) { const out = reject_name(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`); if (out) return out; }
   }
-  if (others.length) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없습니다. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
+  if (others.length && !trust_product) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없습니다. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
   const group_by_name = new Map<string, typeof d.components>();

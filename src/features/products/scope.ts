@@ -86,14 +86,15 @@ export function known_names_of(form: { p: { name_ko: string; name_en?: string; m
 }
 
 /** 아직 비어 있는 필수 칸 (등록 화면 탭 옆 '빈 칸 N'과 같은 기준). 자료 올리기 창에서 무엇이 남았는지 보여 줄 때 쓴다 (12/8) */
-export function empty_fields(f: ProductForm): { tab: FormTab; label: string }[] {
-  const out: { tab: FormTab; label: string }[] = [];
+export function empty_fields(f: ProductForm): { tab: FormTab; label: string; group?: string }[] {
+  const out: { tab: FormTab; label: string; group?: string }[] = [];
   for (const t of tracked_fields(f)) {
     if (t.value !== '' || t.def.optional || f.answers[status_key(t.entity, t.id, t.def.key)] === 'not_applicable') continue;
-    out.push({ tab: form_tab_of(t.entity, t.def.key), label: t.entity === 'component' ? `${t.scope.trim() || '구성품'} ${t.def.label}` : t.def.label });
+    // 구성품 칸은 구성품 이름(group)으로 묶어 보여 준다 (12/8 채채)
+    out.push(t.entity === 'component' ? { tab: form_tab_of(t.entity, t.def.key), group: t.scope.trim() || '구성품', label: t.def.label } : { tab: form_tab_of(t.entity, t.def.key), label: t.def.label });
   }
   for (const c of f.comps) {
-    if (NUTRIENT_KEYS.slice(0, 6).concat('protein_g').some((k) => c.nutrition[k] === '')) out.push({ tab: 'nutrition', label: `${c.name.trim() || '구성품'} 영양성분` });
+    if (NUTRIENT_KEYS.slice(0, 6).concat('protein_g').some((k) => c.nutrition[k] === '')) out.push({ tab: 'nutrition', group: c.name.trim() || '구성품', label: '영양성분' });
   }
   return out;
 }

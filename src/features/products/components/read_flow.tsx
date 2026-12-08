@@ -12,9 +12,9 @@ import { BatchFlow, type Prepared } from './batch_flow';
 import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
 import { ImageCropper, type Piece } from './image_cropper';
-import { find_holds, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { fill_summary, find_holds, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
-import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
+import { PICK_ONE, import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
 import type { FormTab } from '@/features/products/fields';
 import styles from './upload_popup.module.css';
@@ -64,6 +64,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const [picked, setPicked] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [hold, setHold] = useState<Record<string, string>>({});
+  const [excluded_kind, setExcludedKind] = useState<'product' | undefined>();   // 이름 검사로 제외됨 → '이 제품 자료가 맞아요'로 다시 읽기 (12/8)
   const [source, setSource] = useState('메일 · 메모 글');
   const [selected_product, setSelectedProduct] = useState<number>();
   const [image_wait, setImageWait] = useState<File | null>(null);   // 사진 · 스캔본: AI로 보내기 전 확인 대기
@@ -100,7 +101,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
       setFromImage(r.from_image); setSourceFile(r.from_image && f ? f : null);
       setSourcePieces(pieces.map((p, i) => ({ url: p.url, text: r.piece_texts[i] ?? '' })));
       setSource(f?.name ?? '메일 · 메모 글');
-      setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null); setSelectedProduct(undefined);
+      setOriginal(r.original); setClean(r.clean); setMasks(r.masks); setRemoved(r.removed); setManual([]); setChanges(null); setExcludedKind(undefined); setSelectedProduct(undefined);
       // 파일도 메일 · 메모처럼 AI로 보내기 전에 가린 내용을 한 번 확인한다 (리뷰 반영)
     });
   };
@@ -118,7 +119,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
     const token = next_manual_token(masks, el.value);
     setSelectedProduct(undefined);
     setClean(v.slice(0, a) + v.slice(a, b).replace(picked_text, token) + v.slice(b));
-    setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null);
+    setMasks({ ...masks, [token]: picked_text }); setManual([...manual, token]); setWarnings([]); setChanges(null); setExcludedKind(undefined);
   };
   const unmask = (token: string) => {
     if (clean === null) return;
@@ -128,15 +129,17 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   };
   const sections = split_by_product(clean ?? '', false, false);
   const selected_section = sections[selected_product ?? -1];
-  const send = () => start(async () => {
+  const send = (trust = false) => start(async () => {
     if (sections.length >= 2 && !selected_section) return;
     let r: Awaited<ReturnType<typeof read_material>>;
-    try { r = await read_material(target, selected_section?.text ?? clean ?? '', masks, source === '메일 · 메모 글' ? '' : source, scope, from_image); } catch { setWarnings([READ_FAILED]); return; }
-    setWarnings(r.warnings);
+    try { r = await read_material(target, selected_section?.text ?? clean ?? '', masks, source === '메일 · 메모 글' ? '' : source, scope, from_image, trust); } catch { setWarnings([READ_FAILED]); return; }
+    setWarnings(r.warnings); setExcludedKind(r.excluded_kind);
     // AI를 부르지 못했으면(키 없음 · 차단 등) "읽은 값 0개" 대신 안내만 보여 준다
     if (r.changes.length === 0 && r.warnings.length > 0) return;
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값은 미리 체크하지 않는다
-    const h = find_holds([{ changes: r.changes, others: r.other_products ?? [] }])[0];
+    const h = find_holds([{ changes: r.changes, others: trust ? [] : r.other_products ?? [] }])[0];
+    // 담당자가 풀어 읽은 자료는 미리 체크하지 않는다: 지금 값 · 새 값을 보고 사람이 고른다 (12/8 채채)
+    if (trust) for (const c of r.changes) h[c.key] ??= TRUST_HOLD;
     setHold(h); setChanges(r.changes); setPicked(r.changes.filter((c) => !h[c.key]).map((c) => c.key));
   });
 
@@ -195,7 +198,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         {from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900")}>{IMAGE_READ_NOTE}</p>}
         <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
         <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection} source_file={source_file} source_pieces={source_pieces} check_leftovers={!from_image} known_names={known_names}
-          onEdit={(value) => { setClean(value); setChanges(null); setSelectedProduct(undefined); }} /></div>
+          onEdit={(value) => { setClean(value); setChanges(null); setExcludedKind(undefined); setSelectedProduct(undefined); }} /></div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
           자동으로 가린 것 {removed.length}개: {removed.length ? removed.join(' · ') : '없음'}{manual.length > 0 && ` · 직접 가린 것 ${manual.length}곳`}
         </p>
@@ -210,6 +213,10 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
           </div>
         )}
         {warn}
+        {excluded_kind === 'product' && <div className={cx("mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600")}>
+          <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => send(true)}>{pending ? '다시 읽는 중…' : '이 제품 자료가 맞아요 · 값 보기'}</button>
+          <span>제품명 검사 없이 읽고, 지금 값과 다른 칸은 하나씩 골라 적용해요</span>
+        </div>}
         {sections.length >= 2 && <label className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm")}>
           가져올 제품
           <select className={cx("max-w-full rounded-md border border-slate-300 bg-white px-2 py-1")} value={selected_product ?? ''}
@@ -221,7 +228,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         </label>}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 자료 다시 고르기</button>
-          <button disabled={pending || !clean.trim() || (sections.length >= 2 && !selected_section)} onClick={send} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인한 1개 읽기'}</button>
+          <button disabled={pending || !clean.trim() || (sections.length >= 2 && !selected_section)} onClick={() => send()} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인한 1개 읽기'}</button>
         </div>
       </div>
     );
@@ -229,6 +236,10 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
 
   const { accepted: [applicable], blocked } = validate_import_selection(target.form, [changes.filter((c) => picked.includes(c.key))]);
   const exclusions = import_exclusions(changes, blocked);
+  // 적용 제외인 줄은 체크 해제 · 잠금 (같은 칸 값 둘 중 고르기만 체크 유지, 12/8 채채)
+  const hard_issue = (c: Change) => { const issue = blocked.get(c) ?? import_value_issue(c); return issue && issue !== PICK_ONE ? issue : undefined; };
+  // 전체 선택: 담당자가 푼 자료(TRUST_HOLD)도 포함, 적용 제외 줄은 뺀다 (12/8 채채)
+  const selectable = (c: Change) => (!hold[c.key] || hold[c.key] === TRUST_HOLD) && !hard_issue(c);
   return (
     <div>
       <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
@@ -239,14 +250,14 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
-                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" checked={picked.length > 0 && changes.filter((c) => !hold[c.key] && !import_value_issue(c)).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter((c) => !hold[c.key] && !import_value_issue(c)).map((c) => c.key) : [])} /></th>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title="적용 제외 줄은 빼고 모두 선택" checked={picked.length > 0 && changes.filter(selectable).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter(selectable).map((c) => c.key) : [])} /></th>
                 {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {changes.map((c) => (
                 <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
-                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(import_value_issue(c)) || hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key) && !import_value_issue(c)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
+                  <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(hard_issue(c)) || hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key) && !hard_issue(c)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
                   <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>
                   <td className={cx("whitespace-nowrap px-3 py-2 font-semibold")}>{c.label}</td>
                   <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
@@ -275,15 +286,28 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   );
 }
 
-type FilledField = { tab: FormTab; label: string };
-type Applied = { tab: UploadKind | 'bulk'; files: { name: string; n: number; file?: File; fields: FilledField[] }[] };
+/** group: 구성품 칸이면 구성품 이름 (12/8 채채: '떡볶이떡-S 품목보고번호, 떡볶이떡-S 식품유형…'처럼 이름이 반복돼 읽기 어려움 → 구성품별로 묶어 보여 줌) */
+type FilledField = { tab: FormTab; label: string; group?: string };
+type Applied = { tab: UploadKind | 'bulk'; files: { name: string; n: number; fill: ReturnType<typeof fill_summary>; file?: File; fields: FilledField[] }[] };
+
+/** '빈 칸 3 채움 · 같은 값 9 · 바뀜 1': 빈 칸이 왜 안 줄었는지 보이게 (12/8 채채) */
+const fill_label = (f: Applied['files'][number]['fill']) =>
+  [f.new ? `빈 칸 ${f.new} 채움` : '', f.same ? `같은 값 ${f.same}` : '', f.changed ? `바뀜 ${f.changed}` : ''].filter(Boolean).join(' · ');
 
 /** 탭 순서대로 묶어 '기본 정보 · 제품명, 영문 제품명' 줄로 보여 준다 */
 function FieldsByTab({ items }: { items: FilledField[] }) {
   return <div style={{ display: 'grid', gap: '0.25rem', padding: '0.125rem 0.75rem 0.625rem', fontSize: '0.8125rem', lineHeight: 1.5 }}>
     {FORM_TABS.map((tab) => {
-      const labels = [...new Set(items.filter((x) => x.tab === tab).map((x) => x.label))];
-      return labels.length ? <div key={tab}><b style={{ color: '#35413b' }}>{TAB_NAME[tab]} {labels.length}</b><span style={{ color: '#66726c' }}> · {labels.join(', ')}</span></div> : null;
+      const in_tab = items.filter((x) => x.tab === tab);
+      const plain = [...new Set(in_tab.filter((x) => !x.group).map((x) => x.label))];
+      const groups = [...new Set(in_tab.flatMap((x) => x.group ? [x.group] : []))]
+        .map((g) => [g, [...new Set(in_tab.filter((x) => x.group === g).map((x) => x.label))]] as const);
+      const count = plain.length + groups.reduce((n, [, labels]) => n + labels.length, 0);
+      if (!count) return null;
+      return <div key={tab}><b style={{ color: '#35413b' }}>{TAB_NAME[tab]} {count}</b>
+        {plain.length > 0 && <span style={{ color: '#66726c' }}> · {plain.join(', ')}</span>}
+        {groups.map(([g, labels]) => <div key={g} style={{ paddingLeft: '0.75rem', color: '#66726c' }}><b style={{ color: '#35413b', fontWeight: 600 }}>{g}</b> · {labels.join(', ')}</div>)}
+      </div>;
     })}
   </div>;
 }
@@ -319,9 +343,10 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
     // 값이 어느 파일에서 왔는지(material_source)로 파일별 칸 수를 센다
     const of_file = (name: string) => files.length === 1 ? changes : changes.filter((c) => (c.material_source ?? source).split(' · ')[0] === name);
     // 채운 칸 이름: 구성품 칸은 '떡볶이떡-S 열량'처럼 구성품 이름을 붙인다
-    const field_of = (c: Change): FilledField => ({ tab: change_tab(c.key),
-      label: c.key.startsWith('component:') ? `${(c.scope ?? '').replace(/\s*\(새 구성품\)\s*$/, '').trim() || '구성품'} ${c.label.replace(/^100(g|mL)당\s*/, '')}` : c.label });
-    setApplied((a) => [...a, { tab: tab_key, files: files.map((f) => ({ ...f, n: of_file(f.name).length, fields: of_file(f.name).map(field_of) })) }]);
+    const field_of = (c: Change): FilledField => c.key.startsWith('component:')
+      ? { tab: change_tab(c.key), group: (c.scope ?? '').replace(/\s*\(새 구성품\)\s*$/, '').trim() || '구성품', label: c.label.replace(/^100(g|mL)당\s*/, '') }
+      : { tab: change_tab(c.key), label: c.label };
+    setApplied((a) => [...a, { tab: tab_key, files: files.map((f) => ({ ...f, n: of_file(f.name).length, fill: fill_summary(of_file(f.name)), fields: of_file(f.name).map(field_of) })) }]);
   };
   const to_tabs = () => { setReuse(false); setExpanded(false); setDirty(false); setMode({ kind: 'tabs' }); };
   // 적용하지 않은 자료가 있으면 먼저 물어본다
@@ -341,7 +366,8 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   return (
     <>
     <Modal title={title} onClose={() => { if (!leave) guard('close', onClose); }} wide expanded={mode.kind === 'file' && expanded}>
-      <div className={styles.body} style={mode.kind === 'tabs' ? { height: 'auto' } : undefined}>
+      {/* 12/8 채채: 목록을 펼치고 접을 때 창 크기가 바뀌지 않게, 첫 화면도 높이 고정 + 스크롤 자리 늘 확보 */}
+      <div className={styles.body}>
       {mode.kind === 'tabs' && (
         <>
           <p className={cx("text-sm text-slate-600")}>가진 자료를 모두 끌어 놓거나 눌러서 고르세요. 파일 이름으로 종류를 짐작해 표시하고, 읽은 값은 모두 확인 화면에서 고릅니다.</p>
@@ -357,9 +383,10 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
                   <div className={styles.file_row}>
                     <span className={styles.file_name} title={f.name}>{f.name}<span className={styles.file_state}> · {f.kind ? KIND_NAME[f.kind] : '종류 모름'}</span></span>
                     {f.n > 0
-                      ? <button type="button" style={toggle_style} aria-expanded={open_file === i} onClick={() => setOpenFile(open_file === i ? null : i)}>{f.n}개 칸 채움 {open_file === i ? '▴' : '▾'}</button>
+                      ? <button type="button" style={toggle_style} aria-expanded={open_file === i} onClick={() => setOpenFile(open_file === i ? null : i)}>{fill_label(f.fill)} {open_file === i ? '▴' : '▾'}</button>
                       : <span className={styles.file_state}>채운 칸 없음</span>}
                   </div>
+                  {f.n > 0 && f.fill.new === 0 && f.fill.same > 0 && <p style={{ margin: '0 0.75rem 0.5rem', fontSize: '0.75rem', color: '#92520c' }}>새로 채운 빈 칸 없음. 이미 올린 자료와 같은 내용일 수 있어요</p>}
                   {open_file === i && <FieldsByTab items={f.fields} />}
                 </li>
               ))}
@@ -373,7 +400,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
                   : <><b style={{ color: '#9a5b00' }}>아직 빈 칸 {empty.length}개</b>
                     <span className={styles.file_state}> · {empty_tabs.map(([tab, n]) => `${TAB_NAME[tab]} ${n}`).join(' · ')}</span></>}
               </span>
-              {empty.length > 0 && <button type="button" style={toggle_style} aria-expanded={show_empty} onClick={() => setShowEmpty((x) => !x)}>{show_empty ? '접기 ▴' : '어떤 칸인지 보기 ▾'}</button>}
+              {empty.length > 0 && <button type="button" style={toggle_style} aria-expanded={show_empty} onClick={() => setShowEmpty((x) => !x)}>{show_empty ? '접기 ▴' : '빈 칸 목록 보기 ▾'}</button>}
             </div>
             {show_empty && empty.length > 0 && <FieldsByTab items={empty} />}
           </div>

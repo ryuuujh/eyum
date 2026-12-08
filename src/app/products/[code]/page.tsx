@@ -37,6 +37,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         actions={<>
           <ExportToggle code={p.code} selected={p.export_selected} label />
           <Link href={`/products/${p.code}/edit?upload=1`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
+          <Link href={`/products/new?from=${encodeURIComponent(p.code)}`} className={cx(ui.btnSecondary)} title="성분 · HS가 같고 용량만 다른 제품을 등록할 때">복사해서 새로 등록</Link>
           <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
         </>}
       />

@@ -555,3 +555,32 @@
 - ④ 등록 이름 '떡볶이떡-S'와 포장의 '떡볶이떡'이 '확인할 낱말'로 뜨고 고쳐도 남음 → 끝의 관리용 영문 · 숫자 꼬리를 뺀 이름은 의심 아님(word_check code_base), 등록 이름 안에 든 글자는 칠하지 않음.
 - ⑤ [판독 불가] 고치기 어려움 → 노란 칸을 누르거나 찾아가면 '[판독 불가](보이는 글자: …)'를 통째로 선택(바로 고쳐 쓰기). '다음'이 첫 자리에만 머물던 것, 줄바꿈(\r\n) 때문에 선택 위치가 밀리던 것 고침.
 - ⑥ '현재 제품(컵또떡 110g)과 다른 제품(컵또떡)' 헛차단 → 등록 이름에 규격이 붙고 자료엔 규격 없이 적힌 경우 같은 제품(extract.ts same_product_name).
+
+### 2026-12-08 / 자료 올리기 · 등록 화면 채채 2차 피드백 11가지 (Claude)
+- 파일 목록에서 다른 파일(떡볶이떡 ↔ 파우더B)을 누르면 오른쪽 상세 · 대조 글이 맨 위부터 보이게 스크롤(batch_flow details_ref).
+- 적용 제외 줄이 체크된 채 보이던 것 → 제외 사유가 있으면 체크 해제 · 잠금. '서로 다른 값이 함께 선택됨'(PICK_ONE)은 고르는 중이라 잠그지 않음.
+- '어떤 칸인지 보기' → '빈 칸 목록 보기'. 추가 영양성분은 성분 · 수치 · 단위 · 기준 · 출처 칸을 나눈 줄로(product_form EXTRA_ROW_STYLE).
+- 주의 문구 · 조리방법은 영문 칸('주의 문구 (영문)')으로 이름 · 예시를 바꾸고, 영문 칸에 한글 문구는 적용 제외(import_validation ENGLISH_FIELDS).
+- 수출 · 물류 단가 · 통화 삭제(CI·PL에 안 씀): 등록 화면 · 할 일 칸(fields.ts) · 시연 읽기 · 정리본 엑셀에서 뺌. DB 칸은 그대로.
+- 영문 제품명이 'CUP-TOTTEOK'처럼 하이픈 · 대문자로 적힌 자료를 다른 제품으로 막던 것 → 띄어쓰기 · 하이픈 · 대소문자 무시(extract.ts same_product_name).
+- 다른 제품 자료로 막힌 파일: [이 제품 자료가 맞아요 · 값 보기] → 제품명 검사 없이 다시 읽고(read_material trust_product, extract excluded_kind 'product'), 값은 미리 체크하지 않고(TRUST_HOLD) 다른 파일과 값이 다르면 충돌 고르기로(holds.ts enforce_product_name trusted). 파일 하나 · 메일 글(read_flow)도 같음.
+- 원본(처음 받아 적은 글 · 원래 글)에서 사람이 고친 낱말을 보라색으로(text_diff.ts edited_ranges, material_review_text paint).
+- 또떡 GF: 제품 상세 [복사해서 새로 등록](form.ts copy_form, /products/new?from=코드). 구성품은 함께 쓰고 제품마다 다른 칸은 비움, 복사한 칸은 저장 시 확인 필요.
+- 원재료 형식 통일: 하위 원료를 같은 줄 대괄호로 '설탕 [유기농사탕수수당(아르헨티나산)]'(라벨 표기 모양). 예전 줄 나눔도 읽고, AI 답 · 저장된 값 모두 이 모양으로 보여 줌(form.ts ingredients_text · parse_ingredients · normalize_ingredients_text).
+
+
+### 2026-12-08 / 자료 올리기 · 등록 화면 채채 3차 피드백 13가지 (Claude)
+- 저장 결과 확인 실패: 자료의 보관 조건 '실온 보관'이 그대로 들어가 DB 규칙(상온 · 냉장 · 냉동)에 막힘 → 적용할 때 상온 · 냉장 · 냉동으로 바꾸고(form.ts storage_condition_of, apply_changes), 바꿀 수 없는 문구는 적용 제외 · 저장 전 안내. DB 규칙 오류(23514)는 '고르는 칸 확인' 안내로(save.ts).
+- 대조 글에서 글을 끌어 고르면 그 줄 바로 위에 [선택한 글 가리기]가 뜸(material_review_text float_mask). 보라색 설명은 '원본과 다른 곳'.
+- 적용 제외 줄이 있어도 전체 선택(제외 · 충돌 · 단위 보류 줄은 빼고 고름). 이 제품 자료라고 푼 파일(TRUST_HOLD)도 포함(batch_flow general_keys, read_flow selectable).
+- 무게 칸: '1,760 g' 같은 천 단위 쉼표 · g/kg 단위를 읽어 kg · g로 맞춤(packaging_values.ts weight_value, holds comparable, import_validation, apply_changes).
+- 자료 올리기 첫 화면도 높이 고정 + 스크롤 자리 확보 → 목록을 펼쳐도 창 크기가 안 바뀜(upload_popup.module.css scrollbar-gutter).
+- 대조 글 커서가 조각 표시 줄에서 위로 어긋나던 것(조각 표시 글자 모양 차이) 고침, 조각 하나에 [판독 불가]가 많으면 '조각 N이 흐려 못 읽은 곳이 많음 · 다시 찍어 올리기' 안내.
+- 겹치는 자료: 파일마다 '빈 칸 N개 채움 · 같은 값 M · 바뀜 K'를 읽은 결과와 첫 화면 목록에 보여 줌, 빈 칸을 하나도 못 채우고 같은 값만 있으면 '이미 올린 자료와 같은 내용일 수 있음'(holds.ts fill_kind · fill_summary).
+- 주소 가림: 앞 우편번호 '(12345)' · '(우)12345' · '우편번호 12345'와 뒤 건물 · 호수 'OO센터 AB01-1,AB02호' · '3층 301호' · '(OO동)'까지 함께 가림(sanitize.ts 한국 주소 규칙).
+- 영어 자료의 구성품(Rice Cakes 등)이 새 구성품으로 읽히면 파일 아래에서 '이미 있는 구성품이면 고르기'로 그 구성품 칸으로 옮김(component_match.ts, 모든 파일에 같이). AI 지시에도 '다른 말로 적혀도 같은 구성품이면 그 칸에' 추가(extract.ts SYSTEM).
+- 교차접촉 알레르기는 여러 줄 칸, 라벨 부착 면적은 '가로 예: 100 × 세로 예: 60'과 재는 방법 안내, 주의 문구 · 조리방법 아래 점선 + [한국어 해석 보기](translate.ts, 누를 때만 AI · 저장 안 함 · 주소 · 전화 가려서 보냄).
+
+### 2026-12-08 / PR 전 묶음 점검 (Claude)
+- 작업 지시: 쌓인 변경을 커밋 제목별로 나누고 PR 제목 · 내용 준비.
+- 바뀐 점: data.ts의 next/headers를 요청 안에서만 불러오도록 바꿈(위에서 불러오면 node 시험에서 data.ts를 쓰는 시험 2개가 모듈을 못 찾아 실패). 영문 조리방법(cooking_en) 사용 탭에 규제 추가(규제 브랜치와 같은 줄 충돌을 쉽게 풀기 위함).
