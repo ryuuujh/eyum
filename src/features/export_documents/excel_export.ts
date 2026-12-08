@@ -2,6 +2,7 @@
 // 금액·합계는 엑셀 수식이라 파일에서 단가를 고쳐도 다시 계산된다. 브라우저에서 만든다 (exceljs는 필요할 때 불러옴).
 import type { Border, CellRichTextValue, CellValue, Worksheet } from "exceljs";
 import { currency_info, type DocData } from "./calc";
+import { decl_lines } from "./fta_origin";
 
 const XV = { name: "Verdana", size: 10 };
 const THIN: Partial<Border> = { style: "thin" };
@@ -17,7 +18,7 @@ const FMT_INT = "#,##0";
 const FMT_2 = "#,##0.00";
 const FMT_3 = "0.000";
 
-type Opt = { font?: { bold?: boolean; size?: number }; wrap?: boolean; v?: "top" | "middle"; h?: "left" | "center" | "right"; fmt?: string };
+type Opt = { font?: { bold?: boolean; size?: number }; wrap?: boolean; v?: "top" | "middle" | "bottom"; h?: "left" | "center" | "right"; fmt?: string };
 
 function rich(pairs: [string, string][], bold_values = false): CellRichTextValue {
   return { richText: pairs.flatMap(([l, v], i) => [
@@ -101,8 +102,15 @@ function build_ci(ws: Worksheet, d: DocData) {
   r++;
   merge(ws, `A${r}:G${r}`, "", {}, "lrt");
   r++;
+  // FTA 원산지신고 문안 (12/08): 제목 없이 문안만 따옴표·굵게·가운데. 장소와 날짜는 서류에 이미 있어 적지 않는다. 서명은 아래 SIGNED BY 칸에 손으로, 서명자 성명은 그 칸 아래쪽
+  const od = d.origin_decl;
+  if (od) {
+    merge(ws, `A${r}:G${r}`, decl_lines(od.text).filter(Boolean).join("\n"), { font: { bold: true }, h: "center", v: "middle" }, "lr");
+    ws.getRow(r).height = 44;
+    r++;
+  }
   merge(ws, `A${r}:C${r}`, "SIGNED BY", { h: "right", v: "middle" }, "l");
-  merge(ws, `D${r}:G${r}`, "", {}, "r");
+  merge(ws, `D${r}:G${r}`, od ? { richText: [{ text: "Name: ", font: { ...XV, bold: true } }, { text: od.name, font: XV }] } : "", { h: "center", v: "bottom" }, "r");
   ws.getRow(r).height = 104.5;
   r++;
   merge(ws, `A${r}:G${r}`, d.footer, { h: "center", v: "middle" }, "lrb");

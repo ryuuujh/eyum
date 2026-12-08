@@ -1231,3 +1231,18 @@
   - `home_work_items.ts`: `list_incomplete_work(owner)` — 그 사람 초안만, 손상 초안 제외. `storage.ts` `draft_owner`(CI/PL과 같은 기준), `cipl_screen.tsx`가 사용
   - 명세: 바이어 Address·수출자·통화 전환·외부 양식·일반 규칙·HOME 연결 줄, 검증 행
 - 남은 점: HOME 담당(상준님)에게 함수 인자(owner)가 생긴 것 알리기. 화면에서 ②③④·HOME 확인
+
+## 2026-12-08 / CI FTA 원산지신고 문안 (인증수출자 아님)
+
+- 요청: 한-EU FTA처럼 원산지증명서 대신 CI에 문안을 쓰는 경우를 CI에 반영. 혜윰은 인증수출자가 아님. EU·영국·튀르키예는 6,000유로 이하일 때만 문안 + 수출자 성명·서명, 넘으면 아무것도 안 씀. EFTA는 금액 상관없이(문안은 협정문 원문 그대로). 비원산지 물품은 품명 옆에 구분 표시. 그 외 협정은 쓸 것 없음. 입력 칸은 따로 없음
+- 담당자 선택: CI 통화가 EUR가 아니면 환율 자동 환산(HOME과 같은 수출입은행 매매기준율), 비원산지는 제품 관리 원산지를 읽어 표시(비어 있으면 한국산)
+- 바뀐 점
+  - `fta_origin.ts`(새 파일): 협정 판단(EU 27개 + 프랑스 해외 영토·영국·튀르키예·EFTA 4개), 문안(EU는 받은 문안 그대로, EFTA는 협정 부속서 I 부록 3에서 인증번호 칸을 빼고 "Korean"), 유로 환산·6,000유로 판단·화면 안내(±3%면 관세청 고시 환율로 재확인), 한국 원산지 판별, 서명 장소, `/api/home/rates` 읽기
+  - `calc.ts` `form_data`: 판단을 받아 `origin_decl`(문안·장소와 날짜·서명자 Attn)과 비원산지 품명 표시
+  - `doc_preview.tsx`·`excel_export.ts`·`cipl.module.css`: CI Total Amount 아래 ORIGIN DECLARATION 칸, SIGNED BY 칸 아래쪽에 Name
+  - `cipl_screen.tsx`: 필요할 때만 환율을 받고 CI 미리보기 위에 안내 한 줄
+  - `types.ts`·`source.ts`: 제품·부속물품 `origin_country` 읽기
+  - 명세: 4장 문안 절·화면 안내, 5장 연결 2줄(원산지·환율), 6장 검증 행, 7장 미정 3줄(환율 기준·원산지 결정기준·문안 언어)
+- 후속 요청: "Place and date: KOREA, 07/Dec/2026"은 서류에 이미 담겨 있으니 안 써도 됨 → 문안 칸에서 장소와 날짜 줄과 서명 장소 함수(`sign_place`)를 뺌. 문안 + SIGNED BY 칸의 Name만 남김
+- 후속 요청 2: 회사 예시 송장처럼 "ORIGIN DECLARATION" 제목 없이 문구만 가운데, "these products are of"부터 줄바꿈 → 문안을 따옴표로 감싸 굵게·가운데, `fta_origin.ts` `decl_lines`로 두 줄 (미리보기·엑셀)
+- 남은 점: `/api/home/rates`는 "HOME 탭 전용"으로 적혀 있어 HOME 담당 확인 필요. 실제 원산지 결정기준 충족 여부는 기업 확인

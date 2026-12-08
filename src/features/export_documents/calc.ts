@@ -2,6 +2,7 @@
 // 데모(cipl_decl.html)의 계산 규칙을 옮기고, 제품·부속물품 값은 제품 관리 탭 통로에서 받는다.
 import { format_hs_code } from "@/features/products/hs_format";
 import { addr_country } from "./address";
+import { NON_ORIGIN_MARK, is_korea_origin, type FtaDecision } from "./fta_origin";
 import { MONTHS, address_format, country_name, dest_options, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
@@ -446,6 +447,9 @@ export type DocData = {
   payment: string; terms: string; notify: string; pol: string; dest: string; pod: string; vessel: string; sailing: string;
   remark: string; pl_remark: string; marks: string; footer: string;
   currency?: string;   // CI 통화. 예전 저장본(스냅숏)에는 없음 → USD
+  // FTA 원산지신고 문안 (12/08, fta_origin.ts). 넣지 않는 송장·예전 저장본에는 없음. 서명은 출력 후 손으로, 서명자 성명은 수출자 Attn.
+  // 장소와 날짜는 서류에 이미 있어(수출자 주소·Invoice Date) 따로 적지 않는다 (12/08 담당자)
+  origin_decl?: { fta: string; text: string; name: string };
   ci: { desc: string; hs?: string; unit: string; qty: number; price: number; amt: number }[];   // hs: 예전 저장본(스냅숏)에는 없음
   pl: {
     acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number;
@@ -475,8 +479,14 @@ function pl_line(acc: boolean, desc: string, hs: string, unit: string, x: Parame
   return { acc, hs: hs_display(hs), desc, pks: upc, box: l.ctn, pack, unit, nw: l.nw, gw: l.gw, dim, cbm, ...(parts ? { parts } : {}) };
 }
 
-export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): DocData {
+/**
+ * 서류 값. fta: 원산지신고 문안 판단 (fta_decision). 문안을 넣을 때만 CI 아래에 문안·서명자 성명을 넣고,
+ * 제품 관리 원산지가 한국이 아닌 품목은 품명 옆에 (Non-originating)을 붙인다 (12/08)
+ */
+export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[], fta?: FtaDecision | null): DocData {
   const b = doc.buyer, co = doc.shipper, bk = doc.bank;
+  const decl = !!fta?.add;
+  const non_origin = (v: string | null | undefined) => (decl && !is_korea_origin(v) ? NON_ORIGIN_MARK : "");
   const tel = phone_info(b.phone, country).intl;
   const mf = doc.manufacturer.split("\n").map((x) => x.trim()).filter(Boolean).map((m, i) => `${i + 1}. ${m}`).join("\n");
   const acc_desc = (l: AccessoryLine) => l.en || l.a.name_ko;
@@ -494,12 +504,13 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     remark: `* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER:\n${mf}`,
     pl_remark: `* Terms of delivery : ${terms_text(doc, country)}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
     marks: doc.marks,
+    ...(decl ? { origin_decl: { fta: fta!.rule.fta, text: fta!.rule.text, name: co.attn.trim() } } : {}),
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [
       // 무상 샘플(단가 0으로 정한 제품)도 부속물품처럼 F.O.C 표기 (단가 미정은 저장이 막혀 여기 오지 않음)
-      ...lines.map((l) => ({ desc: l.desc + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
+      ...lines.map((l) => ({ desc: l.desc + non_origin(l.p.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
       // 무상 표기는 단가가 0으로 정해졌을 때만 (CI 통화 단가 입력 전인 다른 통화 단가 물품은 무상이 아님, PR #11 리뷰)
-      ...acc.map((l) => ({ desc: acc_desc(l) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
+      ...acc.map((l) => ({ desc: acc_desc(l) + non_origin(l.a.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
     ],
     pl: [
       ...lines.map((l) => pl_line(false, l.desc, l.hs, "", l.p, l, l.qty)),

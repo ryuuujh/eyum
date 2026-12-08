@@ -1078,3 +1078,15 @@
   - 기존 시험 기대값 3곳을 새 규칙으로 수정(Singapore Street 1, Paris, France → fr / 0081 → "+81 312345678" / doc null 초안 HOME 제외). 전체 PASS 427 · FAIL 0, 타입 검사·린트 오류 0
   - 화면 확인 뒤 저장값 변화 없음
 - 미검증: 화면에서 ②③④·HOME 표시(HOME 쪽 연결 전), 리뷰어 시험 PI 원본
+
+## 2026-12-08 / CI FTA 원산지신고 문안
+
+- 수행 방법: Node 시험 42개 추가 → 전체 시험, `npx tsc --noEmit`, eslint, 로컬 `/api/home/rates` 응답 확인, 화면(프랑스 CI/PL, 같은 브라우저 저장값)에서 CI 미리보기만 보고 미리보기 탭을 원래(PL)로 되돌림
+- 관찰한 결과
+  - Node: 협정 판단(프랑스·독일·레위니옹 → 한-EU, 영국·튀르키예, EFTA 4개, 싱가포르·미국·일본 없음), 환산(USD·KRW·JPY, 환율 없으면 판단 안 함), 경계값(EUR 6,000.00 넣음·6,000.01 안 넣음, ≈€5,880 넣고 근처 확인), 환율 받기 전·실패, 한국 표기 11개·다른 나라 6개, 서명 장소, 제품 관리 원산지 읽기, 서류 값(비원산지 표시·F.O.C 순서·PL 표시 없음·초과 시 없음), 엑셀 CI 시트(문안 줄 병합·SIGNED BY·Name 아래 정렬·문안 없을 때 빈 서명 칸) 모두 통과
+  - 날짜 기대값을 처음 "2026/12/08"로 적어 2개 실패 → Invoice Date 표기("08/Dec/2026")가 맞아 시험만 고침
+  - 전체 PASS 469 · FAIL 0, 타입 검사·린트 오류 0 (린트: effect 안 setState 1건 → 받기 전 null을 "받는 중"으로 보게 고침)
+  - 화면: 환율 API 200, CI 위 안내 "한-EU FTA: CI 합계가 6,000유로 이하라 … 넣었습니다 (… 2026-12-08 기준 환산 약 € …)", CI에 ORIGIN DECLARATION·Place and date, SIGNED BY 칸 Name. Name이 처음엔 칸 위쪽에 붙어(표 기본 정렬이 우선) CSS 선택자를 고쳐 아래쪽 가운데로 확인. 미리보기 탭 PL로 되돌림, 다른 저장값 변화 없음
+- 후속(Place and date 빼기): 시험을 "장소와 날짜 없음"으로 바꾸고 서명 장소 시험 1개 삭제 → 41개 통과, 전체 PASS 468 · FAIL 0, 타입 검사·린트 오류 0. 화면: CI에 ORIGIN DECLARATION 있음·"Place and date" 없음·바로 아래 SIGNED BY와 Name, 미리보기 탭 PL로 되돌림
+- 후속(제목 없이 가운데·줄바꿈): 엑셀 시험을 "따옴표·굵게·가운데, these products are of부터 둘째 줄"로 바꾸고 줄바꿈 시험 1개 추가 → 42개 통과, 전체 PASS 469 · FAIL 0, 타입 검사·린트 오류 0. 화면: 문안 칸 두 줄("…clearly indicated," / "these products are of Korea (KR) preferential origin."), 가운데·굵게, ORIGIN DECLARATION 없음. 미리보기 탭 PL로 되돌림
+- 미검증: 화면에서 6,000유로 초과·EFTA·환율 실패·비원산지 표시(저장값을 바꿔야 해서 Node로만), 엑셀·PDF를 실제로 내려받아 연 모양, 업로드 양식 안내

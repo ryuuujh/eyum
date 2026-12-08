@@ -1,6 +1,7 @@
 // 혜윰 양식 CI / PL 미리보기 (Claude, 11/30). 칸 배치는 HYEYUM_CI_PL.xlsx와 같고, 엑셀 내보내기와 같은 DocData를 쓴다.
 import type { ReactNode } from "react";
 import { money, money_price, n2, type DocData } from "../calc";
+import { decl_lines } from "../fta_origin";
 import s from "../cipl.module.css";
 
 const lines = (v: string): ReactNode => v.split("\n").map((t, i) => <span key={i}>{i > 0 && <br />}{t}</span>);
@@ -40,7 +41,11 @@ export function CiPreview({ d }: { d: DocData }) {
         ))}
         <tr className={s.it}><td colSpan={6} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{money(total, d.currency)}</td></tr>
         <tr><td colSpan={7} className={s.gap} /></tr>
-        <tr><td colSpan={3} className={k("r", "mid", "sign")}>SIGNED BY</td><td colSpan={4} className={s.sign} /></tr>
+        {/* FTA 원산지신고 문안 (12/08): 제목 없이 문안만 따옴표·굵게·가운데 (회사 예시 송장 모양). 장소와 날짜는 서류에 이미 있어 적지 않는다.
+            서명은 아래 SIGNED BY 칸에 손으로, 서명자 성명은 그 칸 아래쪽에 */}
+        {d.origin_decl && <tr><td colSpan={7} className={k("decl", "c", "mid", "b")}>{lines(decl_lines(d.origin_decl.text).filter(Boolean).join("\n"))}</td></tr>}
+        <tr><td colSpan={3} className={k("r", "mid", "sign")}>SIGNED BY</td>
+          <td colSpan={4} className={k("sign", "sign_name")}>{d.origin_decl && <><b>Name: </b>{d.origin_decl.name}</>}</td></tr>
         <tr><td colSpan={7} className={k("c", "mid")}>{lines(d.footer)}</td></tr>
       </tbody>
     </table>

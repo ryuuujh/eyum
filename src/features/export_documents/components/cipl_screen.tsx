@@ -14,6 +14,7 @@ import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
+import { fta_decision, load_krw_rates, needs_rates, type RatesState } from "../fta_origin";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, draft_owner, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
 import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
 import { BankFields } from "./bank_section";
@@ -196,6 +197,17 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     })();
   }, [initial_draft, store, source, country]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // FTA 원산지신고 문안 (12/08): EU·영국·튀르키예 건은 6,000유로 이하인지 봐야 해서, CI 통화가 EUR가 아니면 환율(HOME과 같은 수출입은행 매매기준율)을 받는다
+  const [rates, set_rates] = useState<RatesState | null>(null);
+  const ci_cur = store ? doc_currency(store.doc) : "USD";
+  const want_rates = needs_rates(country, ci_cur);
+  useEffect(() => {
+    if (!want_rates) return;
+    let live = true;   // 받기 전(null)은 fta_decision이 "받는 중"으로 본다
+    void load_krw_rates().then((r) => { if (live) set_rates(r ?? "failed"); });
+    return () => { live = false; };
+  }, [want_rates]);
+
   if (!country) return <section className={`${s.card} ${s.notice}`}>상단 [국가 선택]을 눌러 수출국을 고르세요.</section>;
   if (source_error) {
     return (
@@ -248,7 +260,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const block_topics = new Set(blockers.map(topic));
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
-  const D = form_data(doc, country, lines, acc);
+  const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
+  const fta = fta_decision(country, ci_total, doc_currency(doc), rates);
+  const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------
   const buyer_input = (k: keyof Buyer, label: string) => {
@@ -659,6 +673,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
               onDone={(name) => set_store((prev) => prev && { ...prev, log: [log_entry(`다른 양식에 채우기: ${name}`), ...prev.log].slice(0, 60) })} />
           </div>
         )}
+        {/* 원산지신고 문안을 넣었는지·왜 안 넣었는지 (화면에만). 업로드 양식에는 문안이 들어가지 않는다 */}
+        {fta && <p className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
+          {fta.note}{tpl && tpl_on && fta.add ? " 업로드 양식에는 문안이 들어가지 않으니 양식에 직접 적으세요." : ""}
+        </p>}
         {!(tpl && tpl_on) && <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>}
       </section>
 

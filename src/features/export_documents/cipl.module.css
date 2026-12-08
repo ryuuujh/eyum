@@ -168,6 +168,11 @@
 .mid { vertical-align: middle !important; }
 .gap { height: 14px; }
 .sign { height: 110px; }
+/* 원산지신고 문안 (12/08): 서명 칸 아래쪽에 서명자 성명 */
+.decl { padding: 12px 16px !important; line-height: 1.5; }
+.xf td.sign_name { vertical-align: bottom; text-align: center; }
+.fta_note { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--color_info_tint); color: var(--color_text); font-size: 13px; line-height: 1.5; }
+.fta_check { background: #fff4dc; color: #b26a00; }
 .xpl td.bl { border-left: 1px solid #000; }
 .xpl td.br { border-right: 1px solid #000; }
 .xpl td.bt { border-top: 1px solid #000; }
