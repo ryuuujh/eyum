@@ -75,7 +75,27 @@ function near_miss(line: string, name: string): string | null {
 
 /** 식품 포장에 흔히 나오는 인증 · 표시 이름. 등록된 인증(names)과 이 목록에 없는 '○○ 인증'은 확인 필요로 띄운다 */
 export const CERTS = ['할랄', 'halal', 'HACCP', '해썹', '안전관리인증', '식품안전관리인증', '유기농', '유기가공식품', '무농약', '비건', 'vegan',
-  '코셔', 'kosher', '전통식품', '친환경', 'GAP', '농산물우수관리', '이력추적', '가공식품KS', 'KS', 'ISO', 'FSSC', '어린이기호식품', '품질인증 어린이기호식품'];
+  '코셔', 'kosher', '전통식품', '친환경', 'GAP', '농산물우수관리', '이력추적', '가공식품KS', 'KS', 'ISO', 'FSSC', '어린이기호식품'];
+
+/** [판독 불가] · [판독 불가](보이는 글자: 쌀(국?)) 를 통째로 지운다. 보이는 글자 안 괄호가 겹쳐도 짝을 맞춰 끝까지 지운다 */
+export function strip_unclear(text: string, fill = ''): string {
+  let out = ''; let i = 0;
+  const mark = '[판독 불가]'; const hint = '(보이는 글자:';
+  while (i < text.length) {
+    if (!text.startsWith(mark, i)) { out += text[i++]; continue; }
+    i += mark.length;
+    if (text.startsWith(hint, i)) {
+      let depth = 0;
+      for (; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) { i++; break; }
+        else if (text[i] === '\n') break;
+      }
+    }
+    out += fill;
+  }
+  return out;
+}
 
 export function find_suspect_words(text: string, known: KnownWords): SuspectWord[] {
   const out: SuspectWord[] = [];
@@ -84,7 +104,7 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
   lines.forEach((raw, line) => {
     if (!raw.trim()) return;
     // [판독 불가]가 붙은 자리는 이미 사람이 보게 되므로 제외
-    const plain = raw.replace(/\[판독 불가\](?:\(보이는 글자:[^)]*\))?/g, ' ');
+    const plain = strip_unclear(raw, ' ');
     for (const name of names) {
       // 같은 줄에 등록값이 그대로 있으면(다른 낱말과 붙어 비슷해 보이는 경우) 건너뜀
       // 쌍점 · 세로줄 · 쉼표로 나뉜 칸마다 본다 ('분말소스: 치즈분말'이 '분말소스 치즈맛'과 비슷해 보이는 것 방지)
@@ -102,8 +122,7 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
       }
     }
     // 인증: '○○ 인증' · [마크: ○○] 가 등록된 인증 · 흔한 인증 목록에 없으면 (예: 할랄 인증 → '품질 인증'으로 바꿔 적음)
-    const cert_words = [...plain.matchAll(/([가-힣A-Za-z]{1,10})[ \t]*인증/g)].map((m) => m[1]).filter((w) => !/^(안전관리|식품안전관리)$/.test(w))
-      .concat([...plain.matchAll(/\[마크:\s*([^\]]+)\]/g)].map((m) => m[1].trim()));
+    const cert_words = [...plain.matchAll(/([가-힣A-Za-z]{1,10})[ \t]*인증/g)].map((m) => m[1]).filter((w) => !/^(안전관리|식품안전관리)$/.test(w));
     const known_certs = [...CERTS, ...names].map((c) => squash(c).replace(/인증$/, ''));
     for (const w of cert_words) {
       const k = squash(w).replace(/인증$/, '');

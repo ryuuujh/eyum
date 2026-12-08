@@ -88,6 +88,9 @@
 .find_chip:hover { border-color: var(--color_primary, #185b48); }
 .highlight mark.unclear_mark { color: #78350f; background: #fde047; }
 .highlight mark.left_mark { color: #991b1b; background: #fecaca; }
+/* AI가 바꿔 적었을 수 있는 낱말 (12/7) */
+.find_suspect { color: #9a3412; }
+.highlight mark.suspect_mark { color: #7c2d12; background: #fed7aa; text-decoration: underline wavy #ea580c; }
 
 @media (min-width: 850px) {
   /* 12/7: 왼쪽 원래 글이 2~3줄에 걸쳐 길면 늘어난 높이가 2줄(찾기 줄)로 가서 오른쪽 상자가 밀렸다 → 남는 높이는 3줄이 받게 */

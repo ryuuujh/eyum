@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { find_leftovers } from '@/lib/sanitize';
+import { find_suspect_words } from '@/features/products/word_check';
+
+const NO_NAMES: string[] = [];
 import { cx, ui } from '@/components/ui';
 import styles from './material_review_text.module.css';
 
@@ -73,7 +76,7 @@ function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: 
   </>;
 }
 
-export function MaterialReviewText({ original, clean, area, onEdit, onMask, source_file, source_pieces = [], check_leftovers = true }: {
+export function MaterialReviewText({ original, clean, area, onEdit, onMask, source_file, source_pieces = [], check_leftovers = true, known_names = NO_NAMES }: {
   original: string; clean: string; area: Ref<HTMLTextAreaElement>;
   onEdit: (value: string) => void; onMask: () => void;
   /** 사진 · 스캔본이면 원본 파일. 있으면 왼쪽에서 원본과 받아 적은 글을 바꿔 볼 수 있다 */
@@ -82,14 +85,19 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
   source_pieces?: { url: string; text: string }[];
   /** false면 가리지 못한 내용을 찾지 않는다 (사진에서 받아 적은 공개 자료) */
   check_leftovers?: boolean;
+  /** 이 제품에 이미 등록된 이름(제품명 · 구성품 · 제조원 · 인증). 사진에서 받아 적은 글이 이와 비슷하지만 다르면 '확인할 낱말'로 띄운다 */
+  known_names?: string[];
 }) {
   // 가리지 못한 내용(흔적 검사)과 [판독 불가]는 강조하고 눌러서 바로 찾아가게 한다 (12/7 채채)
   const leftovers = useMemo(() => !check_leftovers ? [] : [...new Map(find_leftovers(clean, { allowPercent: true })
     .filter((l) => l.sample.trim() && clean.includes(l.sample)).map((l) => [l.sample, l])).values()], [clean, check_leftovers]);
   const unclear_count = clean.split('[판독 불가]').length - 1;
+  // 12/7: AI가 흐린 글자를 그럴듯한 말로 바꿔 적은 곳 의심(등록값과 비슷하지만 다름 · 목록에 없는 알레르기 · 원산지 · 인증). 사진 자료만
+  const suspects = useMemo(() => check_leftovers ? [] : [...new Map(find_suspect_words(clean, { names: known_names })
+    .filter((w) => w.found.trim() && clean.includes(w.found)).map((w) => [w.found, w])).values()], [clean, check_leftovers, known_names]);
   const [unclear_at, setUnclearAt] = useState(0);
   const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const token = new RegExp(`(\\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\\d{1,3}\\]|\\[조각 \\d+\\]|\\[판독 불가\\]${leftovers.map((l) => `|${escape(l.sample)}`).join('')})`, 'g');
+  const token = new RegExp(`(\\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\\d{1,3}\\]|\\[조각 \\d+\\]|\\[판독 불가\\]${leftovers.map((l) => `|${escape(l.sample)}`).join('')}${suspects.map((w) => `|${escape(w.found)}`).join('')})`, 'g');
   const [left, setLeft] = useState<'source' | 'text'>('source');
   // 조각별 대조 (12/7 채채): 왼쪽에 고른 조각 사진, 오른쪽 글은 그 조각의 [조각 N] 위치로 옮긴다
   const [piece, setPiece] = useState(0);
@@ -127,16 +135,21 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       <span>AI로 보낼 글 <span>(수정 가능)</span></span>
       <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
     </div>
-    {(leftovers.length > 0 || unclear_count > 0) && <div className={styles.find_bar}>
+    {(leftovers.length > 0 || unclear_count > 0 || suspects.length > 0) && <div className={styles.find_bar}>
       {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
         {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아가 선택 · [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
+      </div>}
+      {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
+        {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => jump(`[data-suspect="${i}"]`, 0, w.found)}
+          title={w.expected ? `등록된 값: ${w.expected}` : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
       {unclear_count > 0 && <div><b className={styles.find_unclear} title="원본에서 확인해 직접 고쳐 주세요">[판독 불가] {unclear_count}곳</b>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(unclear_at === 0 && unclear_count ? 0 : 1)}>{unclear_count > 1 ? `다음 (${unclear_at + 1}/${unclear_count})` : '찾아가기'}</button>
       </div>}
     </div>}
-    <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${leftovers.length || unclear_count || has_pieces ? '' : styles.edit_full}`}>
+    <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${leftovers.length || unclear_count || suspects.length || has_pieces ? '' : styles.edit_full}`}>
       <pre aria-hidden="true" className={`${styles.text} ${styles.highlight}`}>
         {clean.split(token).map((part, index) => {
           if (!(index % 2)) return part;
@@ -145,6 +158,8 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           if (part === '[판독 불가]') return <mark key={index} data-unclear="" className={styles.unclear_mark}>{part}</mark>;
           const left_index = leftovers.findIndex((l) => l.sample === part);
           if (left_index >= 0) return <mark key={index} data-left={left_index} className={styles.left_mark}>{part}</mark>;
+          const suspect_index = suspects.findIndex((w) => w.found === part);
+          if (suspect_index >= 0) return <mark key={index} data-suspect={suspect_index} className={styles.suspect_mark}>{part}</mark>;
           return <mark key={index}>{part}</mark>;
         })}{'\n'}
       </pre>
