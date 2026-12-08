@@ -57,6 +57,7 @@ export type FtaDecision = {
   eur: number | null;         // 유로 환산액 (EFTA·환율 없음은 null)
   note: string;               // 화면에만 보이는 안내 (서류에는 나가지 않음)
   check: boolean;             // 담당자가 확인해야 하는 안내 (6,000유로 근처·환율 못 받음)
+  can_on: boolean;            // 넣을 수 있는 조건이라 [원산지신고 문안 넣기]를 보여 주는지 (#39 6차 리뷰 C2: 기본은 끔)
 };
 
 const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -66,36 +67,54 @@ const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFracti
  * unknown_origin: 제품 관리 원산지가 비었거나 확인 전인 품목 이름 (origin_unknown). 하나라도 있으면 넣지 않는다
  * (#39 4차 리뷰·12/08 담당자: 원산지를 모르는 채로 특혜 원산지를 신고하지 않게. 저장은 막지 않고 안내만)
  */
-export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = []): FtaDecision | null {
+export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = [],
+  opt: { on?: boolean; all_foreign?: boolean } = {}): FtaDecision | null {
   const d = amount_decision(country, total, currency, rates);
-  if (!d || !d.add || !unknown_origin.length) return d;
-  const names = unknown_origin.length > 3 ? `${unknown_origin.slice(0, 3).join(", ")} 외 ${unknown_origin.length - 3}개` : unknown_origin.join(", ");
-  return { ...d, add: false, check: true,
-    note: `${d.rule.fta}: 원산지를 확인하지 않은 품목(${names})이 있어 원산지신고 문안을 넣지 않았습니다. 제품 관리에서 원산지(완제품 제조국·부속물품 원산지)를 입력하고 확인하면 문안이 들어갑니다.` };
+  if (!d) return null;
+  const { why, ...base } = d;
+  if (!base.add) return { ...base, can_on: false };
+  const names = (list: string[]) => (list.length > 3 ? `${list.slice(0, 3).join(", ")} 외 ${list.length - 3}개` : list.join(", "));
+  if (unknown_origin.length) {
+    return { ...base, add: false, check: true, can_on: false,
+      note: `${base.rule.fta}: 원산지를 확인하지 않은 품목(${names(unknown_origin)})이 있어 원산지신고 문안을 넣지 않았습니다. 제품 관리에서 원산지(완제품 제조국·부속물품 원산지)를 입력하고 확인하면 문안을 넣을 수 있습니다.` };
+  }
+  // 모든 품목이 한국 원산지가 아니면 특혜 원산지를 신고할 품목이 없다 (#39 6차 리뷰 C2)
+  if (opt.all_foreign) {
+    return { ...base, add: false, check: false, can_on: false,
+      note: `${base.rule.fta}: 모든 품목의 원산지가 한국이 아니라(비원산지) 원산지신고 문안을 넣지 않았습니다.` };
+  }
+  // 제조국이 확인됐다고 협정 원산지 기준을 충족한 것은 아니므로 기본은 끄고, 담당자가 확인한 뒤 켤 때만 넣는다 (#39 6차 리뷰 C2)
+  if (!opt.on) {
+    return { ...base, add: false, check: false, can_on: true,
+      note: `${base.rule.fta}: 원산지신고 문안을 넣을 수 있습니다 (${why}). 기본으로는 넣지 않습니다 — 품목이 협정 원산지 기준을 충족하는지 확인한 뒤 [원산지신고 문안 넣기]를 켜세요.` };
+  }
+  return { ...base, can_on: true };
 }
 
-function amount_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null): FtaDecision | null {
+/** 금액·환율만 본 판단. why = 넣을 수 있는 이유 (문안을 끈 상태 안내용) */
+function amount_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null): (Omit<FtaDecision, "can_on"> & { why: string }) | null {
   const rule = fta_rule(country);
   if (!rule) return null;
   if (rule.limit_eur == null) {
-    return { rule, add: true, eur: null, check: false, note: `${rule.fta}: 원산지신고 문안을 CI에 넣었습니다 (인증수출자가 아니어도 금액과 상관없이 가능). 출력 후 수출자 서명이 필요합니다.` };
+    return { rule, add: true, eur: null, check: false, why: "인증수출자가 아니어도 금액과 상관없이 가능",
+      note: `${rule.fta}: 원산지신고 문안을 CI에 넣었습니다 (인증수출자가 아니어도 금액과 상관없이 가능). 출력 후 수출자 서명이 필요합니다.` };
   }
   const r = rates && typeof rates === "object" ? rates : null;
   const eur = to_eur(total, currency, r);
   if (eur == null) {
     const waiting = rates === "loading" || rates == null;   // null = 아직 받기 전
     const why = waiting ? "환율을 받는 중이라" : "환율을 가져오지 못해";
-    return { rule, add: false, eur: null, check: !waiting,
+    return { rule, add: false, eur: null, check: !waiting, why: "",
       note: `${rule.fta}: ${why} CI 합계(${currency})가 6,000유로 이하인지 판단하지 못했습니다. 원산지신고 문안을 넣지 않았습니다 (CI 통화를 EUR로 바꾸면 바로 판단합니다).` };
   }
   const basis = currency === "EUR" ? "" : ` (수출입은행 매매기준율 ${r!.reference_date} 기준 환산 약 ${eur_text(eur)})`;
   const near = currency !== "EUR" && Math.abs(eur - rule.limit_eur) <= rule.limit_eur * NEAR;
   const recheck = near ? " 6,000유로에 가까우니 관세청 고시 환율로 다시 확인하세요." : "";
   if (eur <= rule.limit_eur + 1e-9) {
-    return { rule, add: true, eur, check: near,
+    return { rule, add: true, eur, check: near, why: `CI 합계 6,000유로 이하${basis}${near ? ", 6,000유로에 가까우니 관세청 고시 환율로 다시 확인" : ""}`,
       note: `${rule.fta}: CI 합계가 6,000유로 이하라 원산지신고 문안을 CI에 넣었습니다${basis}. 출력 후 수출자 서명이 필요합니다.${recheck}` };
   }
-  return { rule, add: false, eur, check: near,
+  return { rule, add: false, eur, check: near, why: "",
     note: `${rule.fta}: CI 합계가 6,000유로를 넘어 원산지신고 문안을 넣지 않았습니다${basis}. 인증수출자가 아니면 6,000유로 초과 건은 CI 문안이 효력이 없습니다.${recheck}` };
 }
 

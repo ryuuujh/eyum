@@ -3,7 +3,8 @@
 // 제품 관리 데이터는 읽기만 한다. 이 파일은 화면·서버 어디서나 쓰는 순수 함수만 둔다.
 import type { Ingredient, ProductComponent } from "@/features/products/types";
 
-export type OriginRow = { id: string; name: string; origin: string };
+/** pending: 제품 관리에서 그 구성품 원재료가 아직 확인 전이면 상태 이름 (예: "확인 필요"). 화면에만 표시, 인쇄 전 경고 (#39 6차 리뷰 D) */
+export type OriginRow = { id: string; name: string; origin: string; pending?: string };
 export type OriginIssuer = { company: string; ceo: string; reg: string; addr: string; tel: string; email: string };
 /** 제품별로 브라우저에 저장하는 편집 내용. base = 처음 채울 때의 제품 정보 원재료 (바뀌었는지 알리는 용도) */
 export type OriginSaved = { title: string; food_type: string; rows: OriginRow[]; base: string };
@@ -34,13 +35,16 @@ export function product_title(name_ko: string, name_en: string | null | undefine
  *   (예: 떡 — 국산 / 원료 쌀 원산지: 미국산)
  * - 여러 구성품에 같은 원재료·같은 원산지가 있으면 한 줄만 (예: 떡과 소스에 모두 들어간 소금 국산)
  * - 원산지가 비어 있어도 줄은 넣고, 화면에서 채우거나 지우게 한다
+ * - pending: 구성품 id → 원재료 확인 상태 이름 (확인됨·해당 없음이 아닌 구성품만). 그 구성품 줄에 붙인다.
+ *   같은 줄이 확인된 구성품에도 있으면 확인된 쪽을 따른다
  */
-export function origin_rows(components: Pick<ProductComponent, "component" | "sort_order">[], ingredients: Ingredient[]): OriginRow[] {
+export function origin_rows(components: Pick<ProductComponent, "component" | "sort_order">[], ingredients: Ingredient[], pending: ReadonlyMap<string, string> = new Map()): OriginRow[] {
   const out: OriginRow[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, OriginRow>();
   const by_seq = (a: Ingredient, b: Ingredient) => a.seq - b.seq;
   for (const c of [...components].sort((a, b) => a.sort_order - b.sort_order)) {
     const mine = ingredients.filter((i) => i.component_id === c.component.id);
+    const wait = pending.get(c.component.id);
     for (const top of mine.filter((i) => !i.parent_id).sort(by_seq)) {
       const kids = mine.filter((i) => i.parent_id === top.id).sort(by_seq)
         .filter((k) => (k.origin ?? "").trim())
@@ -48,16 +52,22 @@ export function origin_rows(components: Pick<ProductComponent, "component" | "so
       const origin = [(top.origin ?? "").trim(), ...kids].filter(Boolean).join(" / ");
       const name = top.name.trim();
       const key = `${name}\u0000${origin}`;
-      if (!name || seen.has(key)) continue;
-      seen.add(key);
-      out.push({ id: top.id, name, origin });
+      if (!name) continue;
+      const prev = seen.get(key);
+      if (prev) { if (!wait) delete prev.pending; continue; }
+      const row: OriginRow = { id: top.id, name, origin, ...(wait ? { pending: wait } : {}) };
+      seen.set(key, row);
+      out.push(row);
     }
   }
   return out;
 }
 
-/** 제품 정보 원재료가 바뀌었는지 비교하는 값 (이름·원산지만) */
-export const rows_signature = (rows: Pick<OriginRow, "name" | "origin">[]) => rows.map((r) => `${r.name}:${r.origin}`).join("|");
+/** 제품 정보 원재료가 바뀌었는지 비교하는 값 (이름·원산지·확인 상태) */
+export const rows_signature = (rows: Pick<OriginRow, "name" | "origin" | "pending">[]) => rows.map((r) => `${r.name}:${r.origin}${r.pending ? `?${r.pending}` : ""}`).join("|");
+
+/** 인쇄 전 경고할 줄: 제품 관리에서 확인 전인 원산지 (막지는 않음) */
+export const pending_rows = (rows: OriginRow[]) => rows.filter((r) => r.pending && (r.name.trim() || r.origin.trim()));
 
 /** 2026년 4월 10일 */
 export function korean_date(iso: string) {

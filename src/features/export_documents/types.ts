@@ -107,6 +107,7 @@ export type CiplDoc = {
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량(PCS)·단가
   acc_boxes: number;   // 부속물품을 섞어 담는 박스 수 (45×30×30cm, 기본 1, 12/08). 부속물품 품목별 박스는 없음
+  fta_decl_on: boolean;   // FTA 원산지신고 문안을 넣을지 (기본 끔, 담당자가 원산지 기준 확인 후 켬. #39 6차 리뷰 C2). 송장·초안마다 따로
 };
 
 import type { DocData } from "./calc";

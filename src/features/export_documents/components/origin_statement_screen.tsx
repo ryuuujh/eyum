@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { STORE_KEY } from "../storage";
 import {
-  ISSUER_FIELDS, ISSUER_KEY, SAVED_KEY, blank_issuer, korean_date, rows_signature, statement_missing, today_iso,
+  ISSUER_FIELDS, ISSUER_KEY, SAVED_KEY, blank_issuer, korean_date, pending_rows, rows_signature, statement_missing, today_iso,
   type OriginIssuer, type OriginRow, type OriginSaved,
 } from "../origin_statement";
 import s from "../origin_statement.module.css";
@@ -71,6 +71,8 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
   if (!issuer || !doc) return <section className={s.card} role="status">불러오는 중…</section>;
 
   const missing = statement_missing(issuer, doc.title, doc.food_type, doc.rows, date);
+  const waiting = pending_rows(doc.rows);
+  const waiting_text = waiting.map((r) => `${r.name.trim() || "(이름 없음)"}(${r.pending})`).join(", ");
   const product_changed = doc_base !== base_sig;
   const set_row = (i: number, patch: Partial<OriginRow>) => set_doc((d) => (d ? { ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) } : d));
   const move = (i: number, by: number) => set_doc((d) => {
@@ -91,6 +93,8 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
   const print = () => {
     set_tried(true);
     if (missing.length) return;
+    // 확인 전 원산지는 막지 않고 한 번 더 묻는다 (#39 6차 리뷰 D)
+    if (waiting.length && !window.confirm(`제품 관리에서 원산지를 아직 확인하지 않은 원재료가 있습니다: ${waiting_text}\n\n원산지가 맞는지 확인했으면 [확인]을 눌러 인쇄하세요.`)) return;
     document.body.dataset.printing = "origin";
     window.print();
   };
@@ -150,7 +154,15 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
             {doc.rows.map((r, i) => (
               <tr key={r.id}>
                 <td className={s.no}>{i + 1}</td>
-                <td><input className={`${s.input} ${tried && !r.name.trim() && r.origin.trim() ? s.bad : ""}`} value={r.name} aria-label={`${i + 1}번 원재료`} onChange={(e) => set_row(i, { name: e.target.value })} /></td>
+                <td>
+                  <input className={`${s.input} ${tried && !r.name.trim() && r.origin.trim() ? s.bad : ""}`} value={r.name} aria-label={`${i + 1}번 원재료`} onChange={(e) => set_row(i, { name: e.target.value })} />
+                  {r.pending && (
+                    <span className={s.pending}>
+                      제품 관리 {r.pending}
+                      <button type="button" className={s.pending_ok} onClick={() => set_row(i, { pending: undefined })} title="원산지를 직접 확인했으면 표시를 지웁니다">확인함</button>
+                    </span>
+                  )}
+                </td>
                 <td><input className={`${s.input} ${r.name.trim() && !r.origin.trim() ? s.bad : ""}`} value={r.origin} placeholder="예: 국산 / 미국산" aria-label={`${i + 1}번 원산지`} onChange={(e) => set_row(i, { origin: e.target.value })} /></td>
                 <td className={s.acts}>
                   <button type="button" className={s.icon} onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로">↑</button>
@@ -171,6 +183,11 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
           <div className={s.spacer} />
           <button type="button" className={s.primary} onClick={print}>인쇄 · PDF 저장</button>
         </div>
+        {waiting.length > 0 && (
+          <div className={s.warn} role="status">
+            제품 관리에서 원산지를 아직 확인하지 않은 원재료 {waiting.length}개: {waiting_text} — 원산지가 맞는지 확인한 뒤 줄의 [확인함]을 누르세요. 그대로 인쇄하면 한 번 더 묻습니다.
+          </div>
+        )}
         {tried && missing.length > 0 && (
           <div className={s.alert} role="alert">
             <b>채워야 인쇄할 수 있어요 ({missing.length})</b>

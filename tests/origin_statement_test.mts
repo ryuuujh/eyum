@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Ingredient, ProductComponent } from '@/features/products/types';
-import { blank_issuer, korean_date, origin_rows, origin_statement_href, product_title, rows_signature, statement_missing, today_iso } from '@/features/export_documents/origin_statement';
+import { blank_issuer, korean_date, origin_rows, pending_rows, origin_statement_href, product_title, rows_signature, statement_missing, today_iso } from '@/features/export_documents/origin_statement';
 
 const ing = (id: string, component_id: string, seq: number, name: string, origin: string | null, parent_id: string | null = null): Ingredient => ({
   id, component_id, parent_id, seq, name, name_en: null, origin, is_organic: false, is_additive: false, additive_function: null, ins_no: null, allergens: [], labeled_pct: null, pct_basis: null,
@@ -62,4 +62,14 @@ test('인쇄 전 확인: 발급자·상품명·제품유형·발급일·원산�
   // 완전히 빈 줄은 무시, 원산지만 빈 줄·이름만 빈 줄은 막음
   const mixed = [...rows, { id: '2', name: '', origin: '' }, { id: '3', name: '정제수', origin: '' }, { id: '4', name: '', origin: '국산' }];
   assert.deepEqual(statement_missing(issuer, '상품', '즉석조리식품', mixed, '2026-12-09'), ['정제수 원산지', '원재료 이름 (원산지 "국산" 줄)']);
+});
+
+test('#39 6차 리뷰 D: 확인 전 구성품 원재료는 줄에 상태 표시, 확인된 구성품에도 같은 줄이 있으면 확인된 쪽', () => {
+  const list = [ing('a', 'x', 1, '소금', '국산'), ing('b', 'y', 1, '건대파', '대만산'), ing('c', 'y', 2, '소금', '국산')];
+  const rows = origin_rows([comp('x', 1), comp('y', 2)], list, new Map([['y', '확인 필요']]));
+  assert.deepEqual(rows.map((r) => [r.name, r.pending ?? null]), [['소금', null], ['건대파', '확인 필요']]);
+  const rows2 = origin_rows([comp('y', 1), comp('x', 2)], list, new Map([['y', '확인 필요']]));
+  assert.deepEqual(rows2.map((r) => [r.name, r.pending ?? null]), [['건대파', '확인 필요'], ['소금', null]]);
+  assert.deepEqual(pending_rows(rows).map((r) => r.name), ['건대파']);
+  assert.notEqual(rows_signature(rows), rows_signature(rows.map((r) => ({ name: r.name, origin: r.origin }))));
 });

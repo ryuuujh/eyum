@@ -489,6 +489,11 @@ export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
   ...lines.filter((l) => l.qty || l.ctn).map((l) => origin_gap(l.p, l.p.name_ko)),
   ...acc.filter((l) => l.qty).map((l) => origin_gap(l.a, accessory_label(l.a))),
 ].filter((x): x is string => !!x);
+/** 서류에 들어가는 품목이 모두 한국 외 원산지(확인된 값)인지. 품목이 없거나 원산지를 모르는 품목이 있으면 false (#39 6차 리뷰 C2) */
+export function origin_all_foreign(lines: ProductLine[], acc: AccessoryLine[]) {
+  const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)];
+  return origins.length > 0 && origins.every((o) => String(o ?? "").trim() && !is_korea_origin(o));
+}
 
 /**
  * 서류 값. fta: 원산지신고 문안 판단 (fta_decision). 문안을 넣을 때만 CI 아래에 문안·서명자 성명을 넣고,

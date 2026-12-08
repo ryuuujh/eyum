@@ -173,6 +173,7 @@
 .xf td.sign_name { vertical-align: bottom; text-align: center; }
 .fta_note { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: var(--color_info_tint); color: var(--color_text); font-size: 13px; line-height: 1.5; }
 .fta_check { background: #fff4dc; color: #b26a00; }
+.fta_toggle { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .xpl td.bl { border-left: 1px solid #000; }
 .xpl td.br { border-right: 1px solid #000; }
 .xpl td.bt { border-top: 1px solid #000; }

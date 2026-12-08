@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, buyer_check, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
@@ -265,7 +265,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
   const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
-  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc));
+  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), { on: doc.fta_decl_on, all_foreign: origin_all_foreign(lines, acc) });
   const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------
@@ -678,9 +678,16 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           </div>
         )}
         {/* 원산지신고 문안을 넣었는지·왜 안 넣었는지 (화면에만). 업로드 양식에는 문안이 들어가지 않는다 */}
-        {fta && <p className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
+        {fta && <div className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
+          {fta.can_on && (
+            <label className={s.fta_toggle}>
+              <input type="checkbox" checked={doc.fta_decl_on}
+                onChange={(e) => { const on = e.target.checked; update((d) => { d.fta_decl_on = on; }, `원산지신고 문안 ${on ? "넣기" : "빼기"}`); }} />
+              원산지신고 문안 넣기
+            </label>
+          )}
           {fta.note}{tpl && tpl_on && fta.add ? " 업로드 양식에는 문안이 들어가지 않으니 양식에 직접 적으세요." : ""}
-        </p>}
+        </div>}
         {!(tpl && tpl_on) && <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>}
       </section>
 
