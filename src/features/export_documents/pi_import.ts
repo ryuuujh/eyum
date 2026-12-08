@@ -461,6 +461,23 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
 const norm = (t: string | null | undefined) =>
   String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[^a-z0-9가-힣]/g, "");
 /** PI 품명과 가장 잘 맞는 제품. 영문·한글 품명이 들어 있어야 하고(2점 이상), 같은 점수 제품이 둘 이상이면 고르지 않는다 */
+/**
+ * PI 확인 창에서 칸을 기본으로 체크할지. 값이 새로 있고 지금 값과 다를 때 체크한다.
+ * 수출자(shipper.*) 칸은 PI Seller가 다른 회사일 수 있어 더 조심한다 (#39 리뷰):
+ * - 이미 값이 있는 칸은 끈다 (PI에서 잘못 읽은 값이 HYEYUM 등을 덮어쓰지 않게)
+ * - 지금 Company가 있는데 PI 회사명이 없거나 다른 회사면 빈 칸(주소·전화 등)도 끈다
+ *   ("SHIPPER: HYEYUM + 다른 회사 주소"가 서류에 찍히지 않게). 같은 회사(HYEYUM ↔ HYEYUM CO., LTD.)면 빈 칸은 채운다
+ * 담당자가 확인 창에서 직접 체크하면 반영된다
+ */
+const company_key = (v: unknown) => String(v ?? "").toLowerCase().replace(/\b(co|ltd|inc|corp|corporation|company|llc|limited)\b|주식회사|\(주\)|㈜/g, "").replace(/[^a-z0-9가-힣]/g, "");
+export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown): boolean {
+  if (!new_value || new_value === old_value) return false;
+  if (!path.startsWith("shipper.")) return true;
+  if (String(old_value ?? "").trim()) return false;
+  const oc = company_key(old_company), nc = company_key(new_company);
+  return !oc || (!!nc && (oc === nc || oc.includes(nc) || nc.includes(oc)));
+}
+
 export function match_product(name: string, products: SourceProduct[]) {
   const n = norm(name);
   const scored = products.map((p) => {
