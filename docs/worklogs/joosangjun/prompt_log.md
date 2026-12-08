@@ -1511,3 +1511,18 @@
 - **요청**: 남은 점으로 알린 '달력·시간 목록이 [저장]을 가림'도 같이 고쳐 달라.
 - **원인**: 달력(264×333px)·시간 목록(240px)은 맨 위 층(popover)에 칸 아래로 열리고, 버튼 줄을 따지지 않아 종료 날짜·종료 시간 칸(버튼 줄 바로 위)에서 [취소]·[저장]을 덮음. 그 자리를 누르면 달력 날짜·시간이 골라짐.
 - **변경**: 새 `popup_place.ts` `place_popup` — 창(dialog) 안이면 아래 버튼 줄을 덮지 않는 자리를 고름(칸 아래 → 칸 위 → 버튼 줄 왼쪽으로 비켜 아래 → 예전처럼). 창 밖·버튼 줄이 없으면 예전과 같음. `date_select.tsx`·`time_select.tsx` 자리 계산을 이것으로 바꿈. `feature_spec.md` 일정 날짜 줄 갱신.
+
+## 2026-12-08 / HOME 팀 공용 DB 저장 SQL 초안 (feature/home)
+- **요청**: DB 담당(유정현)과 협의한 저장 범위로 CoA 다음 HOME 일정·메모 SQL 초안 — 혜윰 팀원 모두 수정·삭제(해결 처리 포함), 고친/지운 사람·시각 기록, 삭제는 표시만(복구 가능). "home브랜치왔어. 만들어줘".
+- **변경**: `supabase/migrations/20261208000200_home_shared_events_notes.sql` 새 파일 — `is_eyum_member()`(CoA 마이그레이션과 같은 내용, create or replace), 표 home_events(날짜·종일·시간·시간대·지역·국가·메모 검사)·home_notes(내용·국가·관련 업무·쓴 탭·그때 국가·해결), 사람·시각·삭제 표시 트리거, 해결 처리 트리거(해결한 사람·시각, 되돌리면 비움, 쓴 탭·국가는 처음에만), 열 단위 권한·RLS(팀원만, delete 없음). `src/features/home/feature_spec.md` 권한 문단·저장 표·메모 아이콘 권한·DB 초안 정리.
+- **남은 점**: CoA 마이그레이션(stash 안, feature/certificates)의 `create function public.is_eyum_member()`를 `create or replace`로 바꿔야 HOME이 먼저 적용돼도 됨. 직접 만든 유형('custom:…') 이름 공유 방식, 팀원 표시 이름·지정 절차, 화면 저장 함수 교체(home_store.ts·notes_store.ts), 지운 자료 정리 시점·복구 화면·동시 수정 충돌 미정. 실제 Supabase에는 적용하지 않음.
+
+## 2026-12-08 / HOME 직접 만든 유형 팀 공용 표 추가 (feature/home)
+- **요청**: 직접 만든 일정·메모 유형('custom:…') 이름이 각자 브라우저에만 있어 다른 팀원에게 안 보이는 문제 → "팀 유형 공통표로 만드는 게 낫지 않아?" → 설계안 → "응 추가해줘".
+- **변경**: `20261208000200_home_shared_events_notes.sql`에 home_custom_types(종류 event·note, 이름 20자, 같은 종류 살아 있는 이름 중복 금지, 종류마다 30개, 삭제 표시), 유형 규칙 트리거(종류 고정·30개), 일정·메모 유형 확인 트리거(새로 고르는 직접 유형은 그 종류의 살아 있는 유형 — 지운 유형을 이미 쓴 일정·메모는 그대로), 열 단위 권한·RLS 추가. 확인 함수가 표마다 없는 칸을 읽어 실패 → 트리거 인자(칸 이름·종류)와 to_jsonb로 고침. `feature_spec.md` 정리.
+- **남은 점**: DB 연결 때 개인 설정의 직접 만든 유형을 이 표로 옮기기(기존 브라우저 유형 처리 협의). CoA 마이그레이션의 is_eyum_member를 create or replace로 바꾸기(feature/certificates).
+
+## 2026-12-08 / HOME PR #43 리뷰 반영 (유형 저장·시간대)
+- **요청**: 유정현 리뷰 — ① 유형 29개일 때 두 명이 동시에 추가하면 31개 저장됨, 추가·복구 모두 30개를 넘지 않게 ② '통관 서류'와 '통관서류'가 다른 ID로 저장됨, 화면처럼 같은 유형으로·삭제한 이름을 다시 쓰면 기존 ID 복구 ③ 'Europe/Pariss' 같은 시간대 오타가 저장됨.
+- **변경**: `20261208000200_home_shared_events_notes.sql` — `home_label_key`(공백 모두 빼고 소문자, 화면 `editable_list_select.tsx`와 같은 기준) 추가, 살아 있는 이름 유일 인덱스를 이 기준으로. 유형 규칙 트리거가 추가·복구·이름 바꾸기 때 종류별 트랜잭션 잠금(pg_advisory_xact_lock)을 잡고 개수를 셈, 지운 유형과 같은 이름을 새 ID로 넣으면 거절. 추가 함수 `home_add_custom_type(type_kind, type_label, new_id)`(security invoker): 같은 이름 살아 있으면 그 ID, 지운 이름이면 기존 ID 복구(원래 이름), 없으면 새로. 일정 시간대 확인 트리거(`pg_timezone_names`에 있어야, 넣거나 바꿀 때만). `feature_spec.md` 갱신.
+- **남은 점**: DB 연결 때 화면은 유형 추가를 이 함수로 호출. 이미 적용해 본 DB는 이 파일을 다시 적용해야 함(머지 전 초안이라 같은 파일을 고침). 기본 유형(박람회 등)과 같은 이름 막기는 화면만(DB는 기본 유형 이름을 모름).
