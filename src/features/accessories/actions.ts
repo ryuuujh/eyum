@@ -2,7 +2,7 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { AccessoryDbMissing, accessory_action, accessory_editor_db, accessory_flow, get_accessory } from './data';
+import { AccessoryDbMissing, accessory_editor_db, accessory_flow, get_accessory } from './data';
 import { SharedDbWriteBlocked } from '@/features/products/data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsAiOpinion, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
@@ -25,14 +25,16 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
 
 /** 직원이 [AI 의견 받기]를 눌렀을 때만 부른다 (유료 호출 1회). 후보는 서버에서 다시 만들어 그 안에서만 고르게 한다.
  *  12/8 채채 결정: 엔진 순서는 바꾸지 않고 표시만. 적은 재질과 다른 재질의 코드를 고른 의견은 표시하지 않는다. */
-export async function accessory_hs_ai_opinion(q: HsQuery): Promise<HsAiOpinion> {
+/** extra: [AI 의견 다시 받기] 때 직원이 더 적은 특징. AI에게만 보내고 엔진 후보는 바꾸지 않는다 */
+export async function accessory_hs_ai_opinion(q: HsQuery, extra = ''): Promise<HsAiOpinion> {
   if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있습니다.' };
   const { preview, blocked } = await build_preview(q);
   if (preview.question?.required) return { ok: false, message: '위 질문에 먼저 답해 주세요. 답에 따라 후보가 바뀝니다.' };
   const candidates = preview.hits.filter((h) => h.hsk10).map((h) => ({
     hsk10: h.hsk10 as string, label: h.label, cases: [...(h.clip ?? []).map((c) => c.name), ...h.cases].slice(0, 3),
   }));
-  return ask_hs_ai_opinion({ name: q.name, material: q.material || preview.material_used || '', purpose: q.purpose || preview.use_used || '' }, candidates, blocked);
+  return ask_hs_ai_opinion({ name: q.name, material: q.material || preview.material_used || '', purpose: q.purpose || preview.use_used || '',
+    answers: (q.answers ?? []).filter((a) => a && a !== '모르겠음'), extra: extra.trim().slice(0, 200) }, candidates, blocked);
 }
 
 async function build_preview(q: HsQuery): Promise<{ preview: HsPreview; blocked: string[] }> {
@@ -175,9 +177,14 @@ export async function delete_option(id: string, option_id: string, token?: strin
   const r = await guarded(async () => accessory_flow('delete_option', { id, optionId: option_id }, await accessory_editor_db(token))); refresh(id); return r;
 }
 
-/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름) */
+/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름)
+ *  12/8 PR #42 리뷰 반영:
+ *  - 화면을 열 때의 값(base_…)과 비교해 내가 바꾼 칸만 저장한다. 이름만 고쳐 저장해도 그사이 다른 사람이 바꾼 입수 · 중량 · 설명이 되돌아가지 않는다.
+ *  - 내가 바꾼 칸을 다른 사람도 다르게 바꿨으면 아무것도 저장하지 않고 어느 칸인지 알려 준다.
+ *  - 물품 정보 · 재질 · 모든 옵션 중량을 DB 함수 하나(accessory_save_info)로 저장한다. 하나라도 실패하면 모두 되돌아간다. */
 export async function save_accessory_info(id: string, f: FormData) {
   if (!s(f, 'name')) return;
+  const back = (q: string): never => redirect(`/products/accessories/${id}?${q}`);
   // 12/8: 화면(AccessoryInfoForm)이 로그인 토큰을 access_token 칸에 실어 보낸다
   let client: Awaited<ReturnType<typeof accessory_editor_db>>;
   try { client = await accessory_editor_db(s(f, 'access_token') || undefined); }
@@ -187,26 +194,47 @@ export async function save_accessory_info(id: string, f: FormData) {
   }
   const a = await get_accessory(id);
   if (!a) return;
-  await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') }, client);
-  const only = a.options.length === 1 ? a.options[0] : null;
-  if (only && (only.material !== s(f, 'material') || only.purpose !== s(f, 'purpose'))) {
-    await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
-      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size }, client);
-  }
-  // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
+  const conflicts: string[] = [];
+  // 화면을 열 때 값(base) · 내 값(mine) · 지금 DB 값(now): 내가 안 바꿨으면 지금 값 유지, 바꿨는데 다른 사람도 다르게 바꿨으면 충돌
+  const merge = (label: string, key: string, now: string) => {
+    const mine = s(f, key);
+    if (!f.has(`base_${key}`)) return mine;   // 옛 화면에서 보낸 저장(기준 값 없음)은 그대로
+    const base = s(f, `base_${key}`);
+    if (mine === base) return now;
+    if (now !== base && now !== mine) conflicts.push(label);
+    return mine;
+  };
   const num = (v: number | null) => (v == null ? '' : String(v));
-  for (const o of a.options) {
-    if (!f.has(`units_${o.optionId}`)) continue;
-    const next = { unitsPerCtn: s(f, `units_${o.optionId}`), ctnNetKg: s(f, `net_${o.optionId}`), ctnGrossKg: s(f, `gross_${o.optionId}`) };
-    if (next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg)) continue;
-    const { error } = await client.rpc('accessory_weights', { p: { optionId: o.optionId, ...next } });
-    if (error) {
-      refresh(id);
-      redirect(`/products/accessories/${id}?weights_error=${encodeURIComponent(error.message.length < 80 ? error.message : '박스 정보를 저장하지 못했습니다. 값을 확인해 주세요.')}#weights`);
-    }
+  const info = { name: merge('물품 이름', 'name', a.name), nameEn: merge('영문 이름', 'nameEn', a.nameEn), description: merge('설명', 'description', a.description ?? '') };
+  const only = a.options.length === 1 ? a.options[0] : null;
+  const option = only ? { material: merge('재질', 'material', only.material), purpose: merge('용도', 'purpose', only.purpose) } : null;
+  // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
+  const weights = a.options.filter((o) => f.has(`units_${o.optionId}`)).flatMap((o) => {
+    const tag = a.options.length > 1 ? `${o.optionName || '기본'} ` : '';
+    const next = {
+      unitsPerCtn: merge(`${tag}입수`, `units_${o.optionId}`, num(o.unitsPerCtn)),
+      ctnNetKg: merge(`${tag}순중량`, `net_${o.optionId}`, num(o.ctnNetKg)),
+      ctnGrossKg: merge(`${tag}총중량`, `gross_${o.optionId}`, num(o.ctnGrossKg)),
+    };
+    const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg);
+    return same ? [] : [{ optionId: o.optionId, ...next }];
+  });
+  if (conflicts.length) {
+    back(`error=${encodeURIComponent(`다른 담당자가 먼저 바꾼 칸이 있어 저장하지 않았습니다: ${conflicts.join(', ')}. 새로 고친 값을 확인한 뒤 다시 저장해 주세요.`)}`);
+  }
+  const payload: Record<string, unknown> = { weights };
+  if (info.name !== a.name || info.nameEn !== a.nameEn || info.description !== (a.description ?? '')) payload.rename = { id, ...info };
+  if (only && option && (option.material !== only.material || option.purpose !== only.purpose)) {
+    payload.option = { id, optionId: only.optionId, optionName: only.optionName, code: only.code, material: option.material, purpose: option.purpose, shape: only.shape, size: only.size };
+  }
+  const { error } = await client.rpc('accessory_save_info', { p: payload });
+  if (error) {
+    refresh(id);
+    back(`weights_error=${encodeURIComponent(error.message.length < 80 ? error.message : '저장하지 못했습니다. 값을 확인해 주세요. 아무것도 바뀌지 않았습니다.')}#weights`);
   }
   refresh(id);
-  redirect(`/products/accessories/${id}?saved=1`);
+  // 12/8 채채: 저장하면 부속물품 목록으로 돌아간다
+  redirect('/products#accessories');
 }
 
 /** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.

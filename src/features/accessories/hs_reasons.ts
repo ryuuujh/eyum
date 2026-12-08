@@ -1,6 +1,5 @@
 // HS 후보마다 화면에 보여 줄 이유 두 줄 · 근거 카드 (Claude, 11/28 캔버스 E-1 · E-2)
 // DB 함수 accessory_hs_candidates가 돌려준 값(어디서 찾았는지 · 어떤 낱말로 찾았는지 · 우리가 확정한 사례)만 쓴다.
-import { format_hs_code } from '@/features/products/hs_format';
 import type { ClipCase, EngineAsk, ItemCases } from './hs_engine';
 
 /** HS 찾기 결과: 후보 + 후보와 따로 오는 결정 질문 · 관세사 안내 · 답으로 정해진 재질/용도 (후보가 0개여도 질문은 보여야 함) */
@@ -32,6 +31,12 @@ export type HsHit = { hs6: string; hsk10: string | null; label: string; source: 
 
 const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();
 
+/** 12/8 채채(B안): 후보 이름은 차이 나는 끝 줄을 먼저, 윗줄(호 · 소호 이름)은 작게. '진공 플라스크와… > 진공 플라스크' → ['진공 플라스크', '진공 플라스크와…'] */
+export function split_label(label: string): { leaf: string; parent: string } {
+  const at = label.lastIndexOf(' > ');
+  return at < 0 ? { leaf: label, parent: '' } : { leaf: label.slice(at + 3).trim(), parent: label.slice(0, at).trim() };
+}
+
 /** 칩 한 개 + 이유 두 줄. by_attr: 재질 · 용도를 골라서 다시 찾은 결과(E-2) */
 export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: string; lines: string[] } {
   const lines: string[] = [];
@@ -45,8 +50,8 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   else if (h.source === 'registered_item') lines.push(`전에 "${h.label}"을(를) 같은 재질 · 용도로 이 코드에 확정했습니다.`);
   else if (h.source === 'engine') {
     const c = h.clip?.[0];
-    if (c) lines.push(`관세청이 이 코드로 결정한 비슷한 물품: "${c.name}"${c.date ? ` (${c.date.slice(0, 4)})` : ''}${(h.clip?.length ?? 0) > 1 ? ` 외 ${(h.clip?.length ?? 1) - 1}건` : ''}`);
-    else lines.push('이 코드로 결정된 같은 물품 사례는 아직 못 찾았습니다. 관세율표 줄 이름으로 골랐습니다.');
+    if (c) lines.push(`관세청 사례: "${c.name}"${c.date ? ` (${c.date.slice(0, 4)})` : ''}${(h.clip?.length ?? 0) > 1 ? ` 외 ${(h.clip?.length ?? 1) - 1}건` : ''}`);
+    else lines.push('같은 물품 사례 없음 · 관세율표 줄 이름으로 고른 후보');
     if (h.note) lines.push(h.note);
   }
   else if (h.source === 'clip_case') {
@@ -62,10 +67,11 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   if (h.source !== 'engine' && has(q.material)) lines.push(`재질 "${q.material}"이(가) 품명에 있습니다.`);
   if (h.source !== 'engine' && has(q.purpose)) lines.push(`용도 "${q.purpose}"이(가) 품명에 있습니다.`);
   if (h.cases.length) lines.push(`우리가 이 코드로 확정한 물품: ${h.cases.slice(0, 3).join(', ')}`);
-  if (lines.length < 2) lines.push(h.hsk10 ? `공식 코드표(${format_hs_code(h.hsk10)})에 있는 10자리 코드입니다.` : '공식 코드표에 있는 6자리 코드입니다. 10자리는 담당자가 정합니다.');
+  // 12/8 채채(B안): 줄마다 반복되던 '공식 코드표에 있는 10자리 코드입니다'는 뺀다. 6자리뿐일 때만 알린다
+  if (lines.length < 2 && !h.hsk10) lines.push('6자리 코드입니다. 10자리는 담당자가 정합니다.');
   const chip = h.source === 'hyeyum_library' ? (h.library?.other_material ? '혜윰 목록 · 재질 다름' : h.library?.other_use ? '혜윰 목록 · 용도 다름' : '혜윰 확정 목록')
     : h.source === 'registered_item' || h.cases.length ? '우리가 확정한 적 있습니다'
-    : h.source === 'engine' ? `엔진 추천 ${h.rank ?? 1}위`
+    : h.source === 'engine' ? ((h.rank ?? 1) === 1 ? '추천 1위' : `${h.rank}위`)
     : h.source === 'clip_case' ? `관세청 결정 사례 ${h.note ?? ''}`.trim()
     : h.source === 'similar_case' ? '비슷한 관세청 사례'
     : by_attr && (has(q.material) || has(q.purpose)) ? '재질 · 용도가 맞습니다'

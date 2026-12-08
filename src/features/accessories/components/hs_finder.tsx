@@ -2,13 +2,13 @@
 // 부속물품 HS 찾기 (Claude, 11/28 캔버스 E-1 ~ E-3)
 // E-1 이름만 → 후보(이유 두 줄 · 근거 카드) / E-2 못 찾으면 재질 · 용도 고르기 / E-3 그래도 없으면 AI에게 보낼 내용
 // 새 부속물품이면 고른 후보로 등록(또는 HS 보류로 등록), 이미 있는 옵션이면 그 옵션에 확정(또는 보류).
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
 import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
 import { account_access_token } from '@/features/login_management/account_session';
-import { evidence_links, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
+import { evidence_links, MATERIALS, PURPOSES, reasons_of, split_label, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
 type Step = 'name' | 'results' | 'attr' | 'ai';
@@ -44,13 +44,27 @@ export function HsFinder({ target }: { target?: Target }) {
   const [by, setBy] = useState('');
   const [ai, setAi] = useState({ shape: '', description: '' });
   const [message, setMessage] = useState('');
-  // AI 의견 (12/8 채채): 누를 때만 부르고, 후보 순서는 바꾸지 않는다. 다시 찾으면 지운다
+  // AI 의견 (12/8 채채): 필수 질문이 끝나 후보가 정해지면 자동으로 한 번 받는다. 후보 순서는 바꾸지 않고, 다시 찾으면 지운다.
+  // 후보는 먼저 보여 주고 의견은 뒤에 붙는다(화면을 막지 않음). 늦게 온 옛 답은 버린다(opinion_seq)
+  const [opinion_busy, setOpinionBusy] = useState(false);
+  const [opinion_msg, setOpinionMsg] = useState('');
+  const opinion_seq = useRef(0);
+  // [AI 의견 다시 받기]: 같은 내용으로 다시 물으면 같은 답이라, 더 알려 줄 특징을 적게 한다
+  const [extra, setExtra] = useState('');
   const [opinion, setOpinion] = useState<{ hsk10: string; reason: string } | null>(null);
   const [pending, start] = useTransition();
 
   const q = (attrs: boolean, m = material, p = purpose, a = answers): HsQuery => ({ name, ...(attrs ? { material: m, purpose: p } : {}), ...(a.length ? { answers: a } : {}) });
+  const fetch_opinion = (query: HsQuery, more = '') => {
+    const n = ++opinion_seq.current;
+    setOpinionBusy(true); setOpinionMsg('');
+    accessory_hs_ai_opinion(query, more)
+      .then((r) => { if (n !== opinion_seq.current) return; if (r.ok) setOpinion({ hsk10: r.hsk10, reason: r.reason }); else { setOpinion(null); setOpinionMsg(r.message); } })
+      .catch(() => { if (n === opinion_seq.current) setOpinionMsg('AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.'); })
+      .finally(() => { if (n === opinion_seq.current) setOpinionBusy(false); });
+  };
   const search = (attrs: boolean, m = material, p = purpose, a = answers) => start(async () => {
-    setMessage(''); setOpinion(null);
+    setMessage(''); setOpinion(null); setOpinionMsg(''); setOpinionBusy(false); setExtra(''); opinion_seq.current += 1;
     try {
       const r = await preview_accessory_hs(q(attrs, m, p, a));
       const found = r.hits ?? [];
@@ -58,6 +72,7 @@ export function HsFinder({ target }: { target?: Target }) {
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
       setSel(r.question?.required ? -1 : 0); setByAttr(attrs);
       setStep(found.length || r.question ? 'results' : attrs ? 'ai' : 'attr');
+      if (r.ai_ready && !r.question?.required && found.filter((h) => h.hsk10).length >= 2) fetch_opinion(q(attrs, m, p, a));
     } catch { setMessage('후보를 찾지 못했습니다. 공식 HS 코드표가 들어 있는지 확인해 주세요.'); }
   });
   // 처음 [HS 찾기]로 들어온 옵션은 바로 찾는다
@@ -93,13 +108,7 @@ export function HsFinder({ target }: { target?: Target }) {
   const answer = (v: string) => { const a = [...answers.filter((x) => x !== '모르겠음'), v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
   const why = cur ? reasons_of(cur, q(by_attr), by_attr) : null;
   const trusted = cur?.source === 'hyeyum_library';
-  const ask_opinion = () => start(async () => {
-    setMessage('');
-    try {
-      const r = await accessory_hs_ai_opinion(q(by_attr));
-      if (r.ok) setOpinion({ hsk10: r.hsk10, reason: r.reason }); else { setOpinion(null); setMessage(r.message); }
-    } catch { setMessage('AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.'); }
-  });
+  const ask_opinion = () => fetch_opinion(q(by_attr), extra);
   // 확정 기록에 AI 의견이 고른 코드와 같았는지 남긴다
   const opinion_note = !opinion || !cur ? [] : [cur.hsk10 === opinion.hsk10 ? 'AI 의견도 이 코드' : `AI 의견은 다른 코드(${format_hs_code(opinion.hsk10)})`];
   const hold_label = target ? 'HS 보류' : 'HS 보류하고 등록';
@@ -189,7 +198,7 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             {engine && (
               <div className={cx("mt-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200")}>
-                <b className={cx("block text-slate-800")}>엔진이 이렇게 골랐습니다</b>
+                <b className={cx("block text-slate-800")}>이렇게 골랐습니다</b>
                 <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed")}>{(engine.why ?? []).map((l) => <li key={l} className={cx(l.startsWith('주의') ? 'font-semibold text-amber-700' : '')}>{l}</li>)}</ul>
                 {!!engine.item_cases?.length && (
                   <div className={cx("mt-2")}>
@@ -217,20 +226,22 @@ export function HsFinder({ target }: { target?: Target }) {
                 // 처음엔 위 3개만 보여 준다. 고른 후보 · AI 의견 후보는 접혀 있어도 보인다 (12/8 채채: 후보가 많으면 고르기 어려움)
                 if (!all_hits && i >= 3 && i !== sel && !(opinion && h.hsk10 === opinion.hsk10)) return null;
                 const r = reasons_of(h, q(by_attr), by_attr);
+                const name = split_label(h.label);
                 return (
                   <li key={`${h.hs6}-${h.hsk10}`}>
                     <label className={cx(`flex cursor-pointer gap-3 rounded-md border px-4 py-3 ${i === sel ? 'border-primary bg-primary_tint' : 'border-slate-200 hover:border-slate-300'}`)}>
                       <input type="radio" name="hs" checked={i === sel} disabled={question?.required} onChange={() => setSel(i)} className={cx("mt-1")} />
                       <span className={cx("min-w-0 flex-1")}>
                         <span className={cx("flex flex-wrap items-center gap-2")}>
-                          <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><span>{h.label}</span>
+                          <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><b>{name.leaf}</b>
                           <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200")}>{question?.required ? '비교 후보' : r.chip}</span>
-                          {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-primary ring-1 ring-slate-200")}>AI 의견</span>}
+                          {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("rounded-full bg-sky-50 px-2.5 py-0.5 text-sm font-semibold text-sky-700 ring-1 ring-slate-200")}>AI 의견</span>}
                         </span>
-                        <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed text-slate-600")}>
-                          {r.lines.map((l) => <li key={l}>{l}</li>)}
-                          {opinion && h.hsk10 === opinion.hsk10 && <li>AI 의견(참고용, 순서는 바꾸지 않습니다): {opinion.reason}</li>}
-                        </ul>
+                        {name.parent && <span className={cx("mt-1 block text-xs text-slate-400")}>{name.parent}</span>}
+                        <span className={cx("mt-1 block text-xs leading-relaxed text-slate-600")}>
+                          {r.lines.map((l) => <span key={l} className={cx("block")}>{l}</span>)}
+                          {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("block")}>AI: {opinion.reason}</span>}
+                        </span>
                       </span>
                     </label>
                   </li>
@@ -246,8 +257,10 @@ export function HsFinder({ target }: { target?: Target }) {
             {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있습니다.' : '후보 하나를 골라 주세요.'}</p>}
             {meta.ai_ready && !question?.required && hits.filter((h) => h.hsk10).length >= 2 && (
               <div className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600")}>
-                <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={ask_opinion}>{opinion ? 'AI 의견 다시 받기' : 'AI 의견 받기'}</button>
-                <span>물품 이름 · 재질 · 용도와 위 후보만 AI에게 보냅니다. 표시만 붙고 순서는 바뀌지 않습니다.</span>
+                <input className={cx(ui.input)} style={{ flex: '1 1 16rem', maxWidth: '26rem' }} value={extra} maxLength={200} placeholder="AI에게 더 알려 줄 특징 (예: 뚜껑 있음 · 손잡이 달림)" aria-label="AI에게 더 알려 줄 특징"
+                  onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && extra.trim() && !opinion_busy) ask_opinion(); }} />
+                <button type="button" className={cx(ui.btnSecondary)} disabled={pending || opinion_busy || !extra.trim()} onClick={ask_opinion}>{opinion_busy ? 'AI 의견 받는 중…' : 'AI 의견 다시 받기'}</button>
+                <span style={{ flexBasis: '100%' }}>{opinion_msg || '특징을 적으면 AI 의견만 다시 받습니다. 후보 순서는 바뀌지 않습니다.'}</span>
               </div>
             )}
             <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없습니다 →</button>
