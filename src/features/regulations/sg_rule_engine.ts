@@ -4,11 +4,11 @@
 //   - 사실 값은 yes / no / unknown(‘확인할게요·모름’도 답이다). 값이 없으면 아직 묻지 않은 사실이다.
 //   - 열린 사실(open fact): 값이 없고 선행 조건(requires)을 만족하는 사실. 이 중 하나를 다음 질문으로 고른다.
 import type { Answers, ReviewProduct } from "./screening";
-import { sg_fact_order, sg_facts, sg_rules, sg_sources, type FactValue, type RuleFact } from "./sg_rules";
+import { sg_fact_order, sg_facts, sg_heating_purpose, sg_rules, sg_sources, type FactValue, type RuleFact } from "./sg_rules";
 
 export const product_target = "product";
 export type FactRecord = { fact: string; target: string; value: FactValue; from: "product" | "answer" };
-export type FactSheet = { v: 1; targets: string[]; known: FactRecord[] };
+export type FactSheet = { v: 1; targets: string[]; known: FactRecord[]; heating_scope?: true };
 export type OpenFact = { fact: string; target: string; rule_ids: string[] };
 
 type Part = ReviewProduct["parts"][number];
@@ -53,9 +53,15 @@ export function product_fact(part: Part, fact_id: string): FactValue | undefined
   return undefined;
 }
 
+// 이 검토의 최초 구현 범위다. 식품유형은 질문을 열 뿐, 섭취 전 가열 목적을 알려주지는 않는다.
+export function heating_purpose_applies(product: Pick<ReviewProduct, "parts">) {
+  return product.parts.some((part) => part.food_type_kr === "떡류");
+}
+
 // 화면의 제품·답 → 사실표. 제품 관리 값이 있으면 답보다 우선한다.
 export function build_fact_sheet(product: Pick<ReviewProduct, "parts">, answers: Answers): FactSheet {
   const known: FactRecord[] = [];
+  const heating_scope = heating_purpose_applies(product);
   const add = (fact: string, target: string, value: unknown, from: FactRecord["from"]) => {
     if (fact_values.includes(value as FactValue)) known.push({ fact, target, value: value as FactValue, from });
   };
@@ -69,9 +75,10 @@ export function build_fact_sheet(product: Pick<ReviewProduct, "parts">, answers:
     }
   });
   for (const fact of Object.values(sg_facts)) {
+    if (fact.id === sg_heating_purpose && !heating_scope) continue;
     if (fact.scope === "product") add(fact.id, product_target, answers[fact.question_kind], "answer");
   }
-  return { v: 1, targets: product.parts.map((_, index) => target_of(index)), known };
+  return { v: 1, targets: product.parts.map((_, index) => target_of(index)), known, ...(heating_scope && { heating_scope: true }) };
 }
 
 const key = (fact: string, target: string) => `${fact}@${target}`;
@@ -80,6 +87,7 @@ function values(sheet: FactSheet) {
 }
 // 선행 조건을 만족하는지(이 사실을 지금 물을 수 있는지)
 function askable(fact: RuleFact, target: string, sheet: FactSheet, known: Map<string, FactValue>): boolean {
+  if (fact.id === sg_heating_purpose) return target === product_target && sheet.heating_scope === true;
   const need = fact.requires;
   if (!need) return true;
   const parent = sg_facts[need.fact];
@@ -115,6 +123,10 @@ export function open_facts(sheet: FactSheet): OpenFact[] {
     if (!known.has(key(id, product_target)) && askable(sg_facts[id], product_target, sheet, known)) open.push({ fact: id, target: product_target, rule_ids: rules_of(id) });
   }
   return open;
+}
+// 이 사실은 문구도 검토본으로 고정돼 있다. 유일한 후보이면 서버에 고르게 할 것이 없다.
+export function only_heating_question(open: OpenFact[]) {
+  return open.length === 1 && open[0].fact === sg_heating_purpose && open[0].target === product_target;
 }
 // 관련 규칙 후보: 열린 사실을 가진 규칙
 export function candidate_rules(sheet: FactSheet): string[] {
@@ -260,21 +272,23 @@ export function parse_fact_sheet(value: unknown): FactSheet | null {
   const sheet = value as FactSheet;
   if (!sheet || typeof sheet !== "object" || sheet.v !== 1 || !Array.isArray(sheet.targets) || !Array.isArray(sheet.known)) return null;
   if (sheet.targets.length > 40 || sheet.known.length > 400) return null;
+  if (sheet.heating_scope !== undefined && (sheet.heating_scope !== true || sheet.targets.length === 0)) return null;
   if (!sheet.targets.every((target, index) => target === target_of(index))) return null;
   const targets = new Set([...sheet.targets, product_target]);
   const seen = new Set<string>();
   for (const item of sheet.known) {
     if (!item || typeof item !== "object" || !sg_facts[item.fact] || !targets.has(item.target) || !fact_values.includes(item.value)) return null;
     if (item.from !== "product" && item.from !== "answer") return null;
+    if (item.fact === sg_heating_purpose && (!sheet.heating_scope || item.from !== "answer")) return null;
     if ((sg_facts[item.fact].scope === "product") !== (item.target === product_target)) return null;
     const id = key(item.fact, item.target);
     if (seen.has(id)) return null;
     seen.add(id);
   }
-  return { v: 1, targets: [...sheet.targets], known: sheet.known.map(({ fact, target, value, from }) => ({ fact, target, value, from })) };
+  return { v: 1, targets: [...sheet.targets], known: sheet.known.map(({ fact, target, value, from }) => ({ fact, target, value, from })), ...(sheet.heating_scope && { heating_scope: true }) };
 }
 
 // 같은 사실표인지 가르는 키(화면의 제품별 요청 캐시). 사실표만으로 정하며 문장·제품명은 들어가지 않는다.
 export function sheet_signature(sheet: FactSheet) {
-  return `${sheet.targets.length}|${sheet.known.map((item) => `${key(item.fact, item.target)}=${item.value}:${item.from[0]}`).sort().join(",")}`;
+  return `${sheet.targets.length}|${sheet.known.map((item) => `${key(item.fact, item.target)}=${item.value}:${item.from[0]}`).sort().join(",")}${sheet.heating_scope ? "|heating" : ""}`;
 }

@@ -4,7 +4,9 @@ import type { Country } from "@/lib/workspace_navigation";
 import { animal_finding, conflict_note, conflict_parts, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
 import { sfa_feedback_form, sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
 import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
-import { sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
+import { heating_purpose_applies } from "./sg_rule_engine";
+import { sg_heating_purpose, sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
+import { heating_basis, part_refs, unknown_target } from "./part_identity";
 import { eu_composite_qna, eu_composite_source, eu_composite_table, eu_residue_source, fr_comp_finding, fr_ids, fr_route, unnamed_reason, type CompUnitResult } from "./eu_composite";
 
 // section·note: 규칙 데이터의 출처(절·표 이름, 읽을 때의 한계). 사람이 공식 자료와 대조할 수 있게 함께 보인다.
@@ -189,6 +191,40 @@ export function basic_documents(country: Country): ChecklistRow[] {
   ];
 }
 
+// 완제품의 섭취 방법은 제조 단계의 증숙과 별개다. 이 행의 '필수'는 적용 기준 대조 업무를 가리킨다.
+export function sg_heating_row(product: ReviewProduct, answers: Answers): ChecklistRow | null {
+  if (!heating_purpose_applies(product)) return null;
+  const rule = sg_rule("sg_rte_heating")!;
+  const base = {
+    id: rule.id, name: rule.title, official: true, official_label: "싱가포르 식품규정",
+    rule: { id: rule.id, version: rule.version, data_version: sg_rules_version },
+    owner: "제조사·현지 수입자", timing: "수입 전 확인",
+    source: rule_source("sg_food_reg_35"), more_sources: [rule_source("sg_food_schedule_11")],
+  };
+  switch (answers[sg_heating_purpose]) {
+    case "no": {
+      const { id, name, kind, owner, timing } = rule.documents.find((item) => item.id === "sg_rte_criteria_check")!;
+      const refs = part_refs(product);
+      const targets = [refs.includes(null) ? unknown_target : heating_basis(product, refs)];
+      return { ...base, status: "필수",
+        reason: "안전을 위한 추가 가열이 필요 없다고 답했습니다. 데우거나 물을 붓는 섭취법도 즉석섭취식품(RTE) 검토 대상이 될 수 있습니다. 완제품의 섭취 방법과 식품유형에 맞는 제11부속표 기준을 확인하세요.",
+        follow_ups: [{ owner: base.owner, action: "제조사는 완제품 조리 안내와 섭취 전 처리 방법을 확인하고, 현지 수입자는 제35조의 RTE 정의와 제11부속표의 해당 미생물 기준을 대조하세요." }],
+        documents: [{ id, name, kind, owner, timing, targets }],
+      };
+    }
+    case "yes":
+      return { ...base, status: "판정 대기", wait_kind: "official",
+        reason: "섭취 전 안전을 위해 가열해야 한다고 답했습니다. 제35조(2)(b)는 컵라면 등을 즉석섭취식품(RTE)에 포함합니다. 떡류 구성품이나 포장 모양만으로는 완제품이 명시 품목에 해당하는지 알 수 없어 적용 기준을 확인해야 합니다.",
+        follow_ups: [{ owner: base.owner, action: "제조사는 안전 가열의 목적과 조리 지침을 제시하고, 현지 수입자는 제35조의 명시 품목에 해당하는지 확인하세요. 비즉석섭취식품이면 제35조(1A)와 제11부속표 제3부에서 해당 품목 기준을 대조하세요." }],
+      };
+    default:
+      return { ...base, status: "판정 대기", wait_kind: "info", needs: [sg_heating_purpose],
+        reason: "완제품을 먹기 전 가열하는 목적이 확인되지 않았습니다. 공장 증숙 여부나 보관 온도만으로는 이 목적을 알 수 없습니다.",
+        follow_ups: [{ owner: "제조사", action: "완제품 조리 지침에서 가열이 안전을 위한 필수 단계인지, 바로 먹거나 데우기·재구성만 해도 되는지 확인하세요." }],
+      };
+  }
+}
+
 export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
   const fr = country.code === "fr";
   const common = basic_documents(country);
@@ -262,11 +298,13 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
       ...(conflicts.length ? { conflicts } : {}),
       rule: { id: egg_rule.id, version: egg_rule.version, data_version: sg_rules_version },
     });
+    const heating = sg_heating_row(product, answers);
+    if (heating) additional.push(heating);
     const uncovered = sg_uncovered_animal(product, answers);
     if (uncovered.length) additional.push({
       id: "sg_uncovered_animal", name: "수록 규칙 밖 동물성 원료 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
       owner: "수출 담당자·현지 수입자", timing: "선적 전 확인", source: sg_food,
-      reason: `${uncovered.join(", ")}에 동물성 원료가 있지만 육류·동물성 유지도, 달걀도 아니라고 답했습니다. 지금 수록한 SFA 규칙 2건(소량 육류·유지 평가, 가공란)으로는 이 원료의 서류를 판단할 수 없습니다. ‘필요한 서류 없음’이 아니라 추가 조사가 필요합니다(예: 수산물이면 Fish & Fish Products 요건, 유제품이면 가공식품 요건).`,
+      reason: `${uncovered.join(", ")}에 동물성 원료가 있지만 육류·동물성 유지도, 달걀도 아니라고 답했습니다. 이 원료에는 별도 품목 요건을 확인해야 합니다(예: 수산물이면 Fish & Fish Products 요건, 유제품이면 가공식품 요건).`,
       follow_ups: [{ owner: "수출 담당자·현지 수입자", action: `${uncovered.join(", ")}의 동물성 원료 종류(수산물·유제품 등)를 확인하고 SFA 품목별 수입 요건에서 해당 품목을 대조하세요.` }],
     });
   }
@@ -276,7 +314,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     reason: "RITA 조회에는 현지 품목코드, 통관상 원산지와 수입 예정일이 필요합니다. 완제품 제조국은 별도 정보입니다.",
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "통관상 원산지와 수입 예정일을 확인해 RITA 조치를 대조하세요." }],
   });
-  // 싱가포르: 수록한 규칙 2건 밖의 품목 요건은 ‘추가 조사 필요’(research)로 남긴다. 규칙을 찾지 못한 것을 ‘필요한 서류 없음’으로 보이지 않게 한다.
+  // 싱가포르: 수록 범위 밖의 품목 요건은 ‘추가 조사 필요’(research)로 남긴다.
   additional.push(fr ? {
     id: "inspection", name: "비동물성 식품 강화 검사 등 지정 품목 요건 (이행규정 (EU) 2019/1793 등)", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인",
     reason: "복합식품 반입 증명과 별도 항목입니다. 쌀·고춧가루 같은 비동물성 원료나 제품이 이행규정 (EU) 2019/1793 부속서(강화 검사·특별 조건)에 해당하는지는 품목(CN), 원산지, 수입 예정일에 적용되는 개정 판본으로 확인해야 하며, 앱은 그 목록을 대조하지 않았습니다.",
@@ -285,7 +323,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   } : {
     id: "inspection", name: "수록 범위 밖 SFA 품목 요건 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
     owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: sg_food,
-    reason: "이 체크리스트가 판정하는 SFA 규칙은 2건(소량 육류·동물성 유지 평가, 가공란)입니다. 수산물(Fish & Fish Products), 신선 과일·채소, 쌀, 곤충, 신규 식품, 식품첨가물, 유전자변형 식품 등의 품목 요건은 아직 수록하지 않아 판단하지 않았습니다. 이 항목이 비어 보여도 ‘필요한 서류 없음’이 아닙니다.",
+    reason: "싱가포르 검토 범위는 소량 육류·동물성 유지 평가, 가공란 요건, 떡류 구성품이 확인된 완제품의 섭취 전 가열 목적과 미생물 기준 확인입니다. 수산물, 신선 과일·채소, 쌀, 곤충, 신규 식품, 식품첨가물, 유전자변형 식품 등의 품목별 수입 요건은 추가 조사가 필요합니다.",
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 원료·품목을 SFA 품목별 수입 요건(수록 범위 밖 품목)과 대조하세요." }],
   });
   // 미팅 데모와 같은 순서: 추가 확인 → 기본 선적서류 → 국가별 서류·절차

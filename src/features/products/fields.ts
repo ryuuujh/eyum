@@ -41,7 +41,7 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'gtin', label: '바코드', uses: ['라벨'], request: 'package_label', hint: '포장의 바코드 아래 13자리 숫자' },
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
-  { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
+  { key: 'cooking_en', label: '조리방법', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
   { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },

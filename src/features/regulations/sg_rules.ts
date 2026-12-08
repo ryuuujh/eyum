@@ -1,10 +1,10 @@
-// 싱가포르 규칙 데이터(검토한 공식 규칙 2건). 저장소 안에서 판본을 관리하는 구조화 데이터이며, 화면·서버·시험이 같은 값을 읽는다.
+// 싱가포르 규칙 데이터. 저장소 안에서 판본을 관리하며 화면·서버·시험이 같은 값을 읽는다.
 //   - 규칙마다 안정적인 ID·판본, 적용 범위·예외, 확인할 사실(fact), 필요한 서류, 준비 주체·시점, 출처(URL·절·표·원문 인용·확인일)를 둔다.
 //   - 판정 함수(sfa_meat_fat.ts, sg_processed_egg.ts)와 AI 질문 선택(sg_rule_engine.ts)은 이 데이터의 사실 ID·서류 ID·출처 ID만 쓴다.
 //     AI가 만든 문장은 화면 제목에만 쓰고, 출처 링크·서류명·필수 여부는 항상 이 데이터에서 가져온다.
 //   - 원문에 없는 수치 기준은 두지 않는다. 원문으로 정할 수 없는 부분은 ‘현지 수입자/SFA 확인 필요’로 남긴다.
 //   - 공식 페이지 전체를 모델에 보내지 않는다. 모델에는 summary·확인할 사실·출처 ID와 절 이름만 보낸다(sg_rule_engine.ts).
-// 확인일 2026-12-05. 원문을 다시 대조하면 checked_on과 판본(version)을 함께 올린다.
+// 원문을 다시 대조하면 해당 출처의 checked_on과 판본(version)을 함께 올린다.
 
 export type FactValue = "yes" | "no" | "unknown";
 export type FactScope = "component" | "product";
@@ -71,10 +71,24 @@ export type SgRule = {
   expected: { questions: string; documents: string; exceptions: string };
 };
 
-export const sg_rules_version = "2026-12-05.3";
+export const sg_rules_version = "2026-12-08.1";
+export const sg_heating_purpose = "sg_heating_purpose";
 const checked_on = "2026-12-05";
 
 export const sg_sources: Record<string, RuleSource> = {
+  sg_food_reg_35: {
+    id: "sg_food_reg_35", title: "싱가포르 식품규정 제35조 · 즉석섭취식품의 정의와 미생물 기준",
+    url: "https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=P1III-P4_29-#pr35-",
+    section: "Regulation 35(1), (1A) and (2) — Microbiological standards",
+    quote: ["without the need for cooking or any other form of processing to eliminate, or reduce"],
+    checked_on: "2026-12-08",
+  },
+  sg_food_schedule_11: {
+    id: "sg_food_schedule_11", title: "싱가포르 식품규정 부속표 11 · 식품별 미생물 기준",
+    url: "https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=Sc11-",
+    section: "Eleventh Schedule — Microbiological standards for food",
+    quote: ["Microbiological standards for food"], checked_on: "2026-12-08",
+  },
   sfa_classification_faq: {
     id: "sfa_classification_faq",
     title: "싱가포르 식품청(SFA) · 일반 식품 분류 FAQ",
@@ -181,6 +195,20 @@ const animal_options: FactOption[] = [
 ];
 
 export const sg_facts: Record<string, RuleFact> = {
+  [sg_heating_purpose]: {
+    id: sg_heating_purpose, scope: "product", label: "섭취 전 가열 목적",
+    why: "안전 확보를 위한 조리가 필요한지에 따라 싱가포르에서 확인할 미생물 기준이 달라집니다.",
+    ask: "판매되는 완제품을 먹기 전에 식품 안전을 위해 미생물을 제거하거나 줄이는 가열 조리가 필요한지",
+    evidence: "제조사 제품 규격서·섭취 방법·가열 목적에 관한 제조사 회신",
+    question_kind: sg_heating_purpose, default_question: "제조사 기준으로 이 완제품은 먹기 전에 식품 안전을 위한 가열 조리가 필요한가요?",
+    help: "‘뜨거운 물을 붓는다’나 가열 시간만으로는 목적을 알 수 없습니다. 단순히 데우거나 물에 불리는 과정인지, 안전을 위해 익히는 과정인지 제조사 자료에서 확인하세요.",
+    options: [
+      { value: "yes", label: "안전을 위해 먹기 전에 익혀야 해요" },
+      { value: "no", label: "그대로 먹거나 데우기·물에 불리기만 하면 돼요" },
+      { value: "unknown", label: "가열 목적을 제조사에 확인할게요" },
+    ],
+    wording: { mode: "reviewed" }, source_ids: ["sg_food_reg_35", "sg_food_schedule_11"], affects: ["sg_rte_criteria_check"],
+  },
   animal_ingredient: {
     id: "animal_ingredient", scope: "component", label: "구성품의 동물성 원료 유무",
     why: "동물성 원료가 들어가면 원료 종류에 따라 육류·유지 또는 가공란 관련 서류를 검토해요.",
@@ -351,6 +379,24 @@ export const sg_rules: SgRule[] = [
       questions: "동물성 원료 ‘있음’인 구성품 → 달걀 원료 유무(원재료 알류 표시가 확인돼 있으면 묻지 않음). 달걀 있음 → 달걀 자체 형태인지. 자체 형태 → 염장·보존 달걀인지. 자체 형태가 하나라도 있으면 → 완제품 기준으로 달걀 제품의 수입 단위(독립 품목 / 조리된 식사의 구성품 / 정하지 못함)를 한 번.",
       documents: "독립 품목 + 달걀 자체 형태 + 염장·보존 아님일 때: 제출 서류 위생증명서(선적별), 준비 업무 SFA 승인 시설 확인(첫 수입 전)·가공란 표시 요건(선적 전). 한국 승인표의 A1 안내는 완제품 제조국이 대한민국으로 확인된 경우에만 참고로 붙인다.",
       exceptions: "달걀 없음·섞여 형태 없음 → 해당 없음(섞인 경우 분류는 현지 수입자 확인 안내). 조리된 식사의 구성품 → 이 규칙으로 서류를 정하지 않고 판정 대기 · 현지 수입자/SFA 분류 확인. 수입 단위 ‘정하지 못함’ → 판정 대기 · 현지 수입자/SFA 확인. 염장·보존 달걀(독립 품목) → 판정 대기 · 현지 수입자/SFA 확인. 모름·미답 → 판정 대기.",
+    },
+  },
+  {
+    id: "sg_rte_heating", version: "1", title: "섭취 전 가열 목적과 미생물 기준",
+    summary: "싱가포르 식품규정 제35조는 안전을 위해 조리할 필요 없이 판매되는 식품을 즉석섭취식품으로 정의하며, 물을 부어 먹는 컵라면 등도 포함한다. 즉석섭취식품에는 부속표 11의 관련 기준이, 그 밖의 식품에는 해당 품목에 정해진 기준이 있으면 그 기준이 적용된다.",
+    applies: { country: "SG", scope: "제품 관리에서 구성품 식품유형을 떡류로 확인한 완제품부터 검토", origin: "원산국 무관" },
+    exceptions: ["가열 목적 미확인 시 제조사에 확인한다. 포장 형태나 가열 시간만으로 완제품 분류를 확정할 수 없다."],
+    facts: [sg_heating_purpose],
+    documents: [{
+      id: "sg_rte_criteria_check", kind: "prep", name: "섭취 방법에 따른 미생물 기준 확인", owner: "제조사·현지 수입자",
+      timing: "수입 전", required_when: "제조사가 확인한 섭취 전 가열 목적에 따라 부속표 11의 해당 품목·기준 대조",
+      source_ids: ["sg_food_reg_35", "sg_food_schedule_11"],
+    }],
+    sources: ["sg_food_reg_35", "sg_food_schedule_11"],
+    expected: {
+      questions: "제품 관리에서 떡류로 확인된 구성품이 있으면 완제품의 섭취 전 가열 목적을 한 번 확인한다.",
+      documents: "안전 조리가 필요하면 수입자가 명시 품목과 비즉석섭취식품의 해당 기준 유무를 확인한다. 바로 섭취하거나 단순히 데우면 즉석섭취식품 기준을 검토한다. 시험성적서를 일괄 요구하지 않는다.",
+      exceptions: "미답·제조사 확인 중이면 판정 대기.",
     },
   },
 ];

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
-import { basic_documents, classification_sources } from "./checklist";
+import { basic_documents, classification_sources, sg_heating_row } from "./checklist";
 import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter, type EvidenceUploadState } from "./checklist_result";
 import { check_evidence_file, current_evidence, type EvidenceFile } from "./evidence";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -17,9 +17,9 @@ import {
 import { meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding } from "./sfa_meat_fat";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import {
-  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, open_facts, question_fact, sheet_signature, target_of,
+  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, only_heating_question, open_facts, question_fact, sheet_signature, target_of,
 } from "./sg_rule_engine";
-import { sg_facts, sg_rules, sg_sources } from "./sg_rules";
+import { sg_facts, sg_heating_purpose, sg_rules, sg_sources } from "./sg_rules";
 import { useSgPick } from "./use_sg_pick";
 import type { SgPickStore } from "./sg_pick_store";
 import {
@@ -194,7 +194,7 @@ export function SaveBar({ account, load, state, country, retry, resumed_at, rech
   return <div id={ids.save_line} className={styles.save_line}
     data-save-state={account.mode === "ready" && load.status === "ready" ? state.status : load.status === "skipped" ? "skipped" : account.mode}>
     {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
-    {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
+    {recheck?.changed ? <span data-recheck="changed">저장한 뒤 제품 관리 정보가 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
     {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
     <SaveLine account={account} load={load} state={state} country={country} retry={retry} />
   </div>;
@@ -282,7 +282,7 @@ type SourceUse = { key: string; name: string; section?: string; checked_on: stri
 type SourceGroup = { url: string; name: string; uses: SourceUse[] };
 
 // 출처 구역의 적용 대상 표시(화면 문구). 규칙 데이터에 없는 규칙은 규칙명을 그대로 쓴다.
-const rule_tags: Record<string, string> = { sg_meat_fat_small_amount: "육류·유지", sg_processed_egg: "가공란", eu_composite: "COMP" };
+const rule_tags: Record<string, string> = { sg_meat_fat_small_amount: "육류·유지", sg_processed_egg: "가공란", sg_rte_heating: "섭취 전 가열", eu_composite: "COMP" };
 const common_tag = "질문 공통";
 // 자료명에서 반복되는 기관명 접두사를 빼 짧게 보인다(링크·절·확인일은 그대로).
 const short_source_name = (name: string) => name.replace(/^싱가포르 식품청\(SFA\) · /, "").replace(/^EU 집행위원회 · /, "");
@@ -335,6 +335,7 @@ function RuleCard({ id, title, picked, verdict, children }: { id: string; title:
 function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, Verdict>, picked_rule?: string): QuestionGuide {
   const fact = sg_facts[question_fact(product, question.id)!.fact];
   const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
+  const tag = <OfficialTag label={fact.id === sg_heating_purpose ? "싱가포르 식품규정" : undefined} />;
   const use_of = (id: string, tags: string[]) => {
     const source = sg_sources[id];
     return { key: id, url: source.url, name: short_source_name(source.title), section: source.section, checked_on: source.checked_on, tags };
@@ -369,12 +370,12 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
     </RuleCard>;
   });
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
-    panel_title: <>근거 · {fact.label} <OfficialTag /></>,
+    title: <>왜 이걸 묻나요? {tag}</>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
+    panel_title: <>근거 · {fact.label} {tag}</>,
     details: <>
       <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
       <div className={styles.evidence_rules}>{cards}</div>
-      <SourceSection groups={group_sources(all)} tag={<OfficialTag />} />
+      <SourceSection groups={group_sources(all)} tag={tag} />
     </>,
   };
 }
@@ -427,7 +428,12 @@ export function question_guide({ question, answer, picked_rule, steam, country, 
     details: <><Candidates reply={steam} /><p>{code.title}</p></>,
   };
   if (country.code === "sg" && sfa && egg && is_sg_rule_question(product, question.id)) {
-    return sg_rule_guide(question, product, { sg_meat_fat_small_amount: sfa, sg_processed_egg: egg }, picked_rule);
+    const statuses: Record<string, Verdict> = { sg_meat_fat_small_amount: sfa, sg_processed_egg: egg };
+    if (question.id === sg_heating_purpose) {
+      const row = sg_heating_row(product, { [sg_heating_purpose]: answer });
+      if (row) statuses[row.id] = { status: row.status, title: row.reason };
+    }
+    return sg_rule_guide(question, product, statuses, picked_rule);
   }
   if (is_fr_question(question.id) && comp) return fr_rule_guide(question.id, comp);
   return {
@@ -502,7 +508,7 @@ export function BasicDocsPreview({ country, close }: { country: Country; close: 
 export function QuestionWaitingCard({ docs_toggle, docs_panel, status }: { docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode }) {
   return <div id={ids.card} className={styles.card} data-question-waiting role="status">
     <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중입니다.</h3>
-    <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
+    <p className={styles.note}>싱가포르 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
     <div className={`${styles.actions} ${styles.flow_actions}`}>{docs_toggle}</div>
     {/* 카드 본문·버튼 → 기본 서류 미리보기(열렸을 때) → 계정 연결 미설정 안내(마지막) */}
     {docs_panel}
@@ -550,7 +556,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title} data-wording={view.source} data-wording-recorded={view.recorded ? "" : undefined}>{view.title}</h3>
         {view.notice && view.pick && <p className={styles.wording_notice} data-pick-by={view.notice} data-pick-rule={view.pick.rule_id}
           data-pick-fact={view.pick.fact_id} data-pick-target={view.pick.target} data-pick-source={view.pick.source_id}>
-          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">SFA 공식 근거</a>를 바탕으로 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
+          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">{question.id === sg_heating_purpose ? "싱가포르 식품규정" : "SFA 공식 근거"}</a>에 따라 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
             : <>AI가 다음 질문을 고르지 못해 규칙 순서의 기본 질문을 보여요. 그대로 답할 수 있어요. </>}
         </p>}
         {guide && <p role="status" className={styles.flow_guide} data-flow-guide>결과를 열기 전에 답하지 않은 질문이 있어 이 질문으로 안내했어요. 바로 확인할 수 없으면 ‘모름’이나 ‘확인할게요’를 골라도 돼요.</p>}
@@ -786,9 +792,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const sg = country.code === "sg";
   const sheet = build_fact_sheet(product, answers);
   const open = sg ? open_facts(sheet) : [];
+  const heating_only = only_heating_question(open);
+  const request_pick = open.length > 0 && !heating_only;
   const pick_key = `${product.code}|${sheet_signature(sheet)}`;
   const pick_state = useSgPick(picks, pick_key, sheet,
-    active && sg && open.length > 0 && account.mode !== "checking" && load.status !== "loading");
+    active && request_pick && account.mode !== "checking" && load.status !== "loading");
 
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 계산한다.
   const questions = review_questions(product, country.code, answers);
@@ -800,11 +808,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     const pick = default_pick(sheet);
     return pick ? { pick, by: "default" as const, fallback: reason } : null;
   };
-  const chosen = !sg || !open.length ? null
+  const chosen = !request_pick ? null
     : pick_state.status === "ready" ? (pick_state.result.status === "ok" ? pick_state.result : local_default("done_mismatch"))
       : pick_state.status === "failed" ? local_default("request_failed") : null;
-  const chosen_id = chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
-  const pick_waiting = sg && open.length > 0 && pick_state.status === "waiting";
+  const chosen_id = heating_only ? sg_heating_purpose : chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
+  const pick_waiting = request_pick && pick_state.status === "waiting";
   // 다음으로 열 질문: 규칙 밖 미답 질문(시연 증숙 질문)이 있으면 그 질문, 아니면 고른 다음 질문. 프랑스는 목록 순서(undefined).
   const other_open = questions.find((item) => !answers[item.id] && !is_sg_rule_question(product, item.id));
   const next_id = !sg ? undefined : other_open ? other_open.id : chosen_id ?? null;

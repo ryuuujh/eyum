@@ -33,12 +33,12 @@ import { apply_choice, keep_shown, recorded_wording, type ReviewInput, type Show
 import { meat_fat_question_id, review_questions, small_amount_question_id } from "./sfa_meat_fat";
 import { fr_ids, fr_part_question_ids, fr_product_question_ids, restored_entry_choice } from "./eu_composite";
 import { steam_question_id } from "./screening";
-import { sg_facts } from "./sg_rules";
+import { sg_facts, sg_heating_purpose } from "./sg_rules";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
 import { parse_ready, prune_for, type ReadyKeys } from "./ready_checks";
-import { canonical, field_basis, hash, part_basis, part_refs } from "./part_identity";
+import { canonical, hash, heating_basis, part_basis, part_refs, steam_basis } from "./part_identity";
 
-export { part_basis, part_refs };
+export { part_basis, part_refs, steam_basis };
 
 export type CountryCode = Country["code"];
 export const draft_countries: CountryCode[] = ["sg", "fr"];
@@ -58,6 +58,8 @@ export type DraftPayload = {
   steam: string | null;
   steams?: Record<string, string>;
   composition: string;
+  // 싱가포르 안전 가열 답을 남길 때만 저장하는 제품 규격 근거 해시.
+  heating_basis?: string;
   // 구성품 참조 → ‘양|단위|수량’(2026-12-04 보완). 같은 근거의 동명 구성품끼리 양을 맞바꿔도 배합 변화를 잡는다. 없으면 예전 v2 초안.
   amounts?: Record<string, string>;
   flow: { reached: FlowStage; view: FlowStage; current: DraftKey | null; index: number; trail?: DraftKey[] };
@@ -96,11 +98,6 @@ export function id_country(id: string): CountryCode | null {
 }
 
 type Part = ReviewProduct["parts"][number];
-export function steam_basis(part: Part) {
-  const state = part.steamed;
-  return hash(canonical({ kind: state.kind, value: state.kind === "confirmed" ? state.value : null,
-    field: "field" in state ? field_basis(state.field) : null }));
-}
 // 배합: 구성품 근거와 양의 묶음(순서 무관). 완제품 소량 함유처럼 구성품 전체에 기대는 답의 근거.
 //   근거만으로 묶으므로 근거가 같은 구성품(이름·원재료·확인값이 같은 동명 구성품)끼리 양을 맞바꾸면 같은 값이 된다. 그래서 구성품별 양(amounts)을 따로 둔다.
 export function composition_basis(product: Pick<ReviewProduct, "parts">) {
@@ -194,6 +191,7 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), ...(shown.length ? { shown } : {}), parts,
     steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product), amounts,
+    ...(country === "sg" && input.answers[sg_heating_purpose] ? { heating_basis: heating_basis(product, refs) } : {}),
     flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, table, refs) ?? null : null, index: flow.index,
       ...(trail.length ? { trail } : {}) },
     ...(ready?.length ? { ready: [...new Set(ready)].sort() } : {}),
@@ -226,6 +224,7 @@ export function parse_draft(value: unknown): DraftPayload | null {
     steam: typeof draft.steam === "string" ? draft.steam : null,
     ...(draft.steams && typeof draft.steams === "object" ? { steams: Object.fromEntries(Object.entries(draft.steams).filter(([, v]) => typeof v === "string")) } : {}),
     composition: draft.composition,
+    ...(typeof draft.heating_basis === "string" ? { heating_basis: draft.heating_basis } : {}),
     ...(draft.amounts && typeof draft.amounts === "object" ? { amounts: Object.fromEntries(Object.entries(draft.amounts).filter(([, v]) => typeof v === "string")) } : {}),
     flow: { reached: flow.reached, view: flow.view, current: is_key(flow.current) ? flow.current : null, index: Math.max(0, Math.floor(flow.index)),
       ...(Array.isArray(flow.trail) ? { trail: flow.trail.filter(is_key).slice(0, 200) } : {}) },
@@ -346,6 +345,7 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
     if (!item.part) {
       if (product_question_ids.has(item.q)) {
         if (composition_changed && composition_dependents.has(item.q)) { dropped.add(item.q); return null; }
+        if (item.q === sg_heating_purpose && draft.heating_basis !== heating_basis(product, refs)) { dropped.add(item.q); return null; }
         return item.q;
       }
       // 구성품 참조 없이 질문 종류·순번만 남은 답(예: steam, animal_0): 주인을 알 수 없어 잇지 않고 다시 묻는다.

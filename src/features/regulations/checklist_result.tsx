@@ -128,6 +128,8 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
 }) {
   const { groups, tasks, basis, reasons, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
+  const official_labels = new Set(official_label ? [official_label] : []);
+  for (const row of rows) if (row.official && row.official_label) official_labels.add(row.official_label);
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
   const overlaps = rows.filter((row) => filters.filter((item) => item !== "전체" && row_matches(row, item)).length > 1);
   const unanswered = snapshot.unanswered.length;
@@ -178,13 +180,13 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
       <p className={styles.note}>{official_label
-        ? `‘${official_label}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
+        ? `‘${[...official_labels].join("’, ‘")}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
         : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
       {set_ready && <p className={styles.note} data-ready-note>‘준비 완료’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크해도 ‘필수’ 같은 판정은 바뀌지 않아요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 준비 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
       {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 ‘준비 완료’ 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요.</p>}
       {split && <div className={result.group} data-checklist-split>
-        <SplitList kind="ready" title="현재 준비할 서류" rows={split.ready} empty="지금 답으로 필수로 정해진 서류가 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
+        <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
         <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
         <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
       </div>}
