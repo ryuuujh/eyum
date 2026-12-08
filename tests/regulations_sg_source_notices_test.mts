@@ -366,3 +366,43 @@ test('실제 GET 라우트 응답: 첫 기한 전날 빈 목록, 기한일부터
   mock.timers.setTime(kst(`${add_days(last_due, 1)}T15:30:00`).getTime());
   assert.deepEqual(await GET().json(), body);
 });
+
+// ── PR #45 검토(2026-12-08) 넓힌 입력 ──
+test('주소 모양만 다른 같은 원문(www 유무·끝 /·user@·utm_ 꼬리·#쪽·앞뒤 공백·대문자 호스트)은 자료 1건, 여는 주소에 user@·utm_ 없음', () => {
+  const base = 'https://www.sfa.gov.sg/test-only/same-doc';
+  const variants = [base, `${base}/`, 'https://sfa.gov.sg/test-only/same-doc', `${base}?utm_source=kakao&utm_medium=chat`, 'https://user@www.sfa.gov.sg/test-only/same-doc', `${base}#page=3`, `  ${base}  `, 'HTTPS://WWW.SFA.GOV.SG/test-only/same-doc'];
+  const sources: Sources = Object.fromEntries(variants.map((url, i) => [`v${i}`, virtual_source(`v${i}`, url, `가상 · 같은 자료 ${i}`)]));
+  const list = list_sg_source_notices({ now: day90, sources });
+  assert.equal(list.notices.length, 1);
+  assert.equal(list.notices[0].category, 'SFA 출처 1건 재확인');
+  assert.equal(list.notices[0].documents.length, 1);
+  assert.equal(list.notices[0].documents[0].source_ids.length, variants.length);
+  const html = render_list('2027-03-05', day90, sources);
+  assert.equal(list_links(html).length, 1);
+  assert.ok(!html.includes('user@') && !html.includes('utm_'), html);
+});
+
+test('추적 꼬리가 아닌 ?값이 다르면 다른 문서로 본다(같은 PDF의 다른 판 등)', () => {
+  const sources: Sources = {
+    a: virtual_source('a', 'https://www.sfa.gov.sg/test-only/doc?id=1', '가상 · 문서 1'),
+    b: virtual_source('b', 'https://www.sfa.gov.sg/test-only/doc?id=2', '가상 · 문서 2'),
+    c: virtual_source('c', 'https://www.sfa.gov.sg/test-only/doc?id=1&utm_campaign=x', '가상 · 문서 1 다른 링크'),
+  };
+  const docs = list_sg_source_notices({ now: day90, sources }).notices[0].documents;
+  assert.equal(docs.length, 2);
+  assert.deepEqual(docs.map((d) => d.source_ids.length).sort(), [1, 2]);
+});
+
+test('운영 규칙 데이터: 확인일이 오늘(서울)보다 늦은 출처가 없다(오타면 알림이 그만큼 늦어진다)', () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  for (const source of Object.values(sg_sources)) assert.ok(source.checked_on <= today, `${source.id} checked_on ${source.checked_on} > ${today}`);
+});
+
+test('규제 탭 목록: 날짜가 아닌 recheck 값은 화면에 그대로 보이지 않는다', () => {
+  for (const bad of ['garbage<b>x</b>', '2027-02-30', '2027-3-5']) {
+    const html = render_list(bad, day90, fixture());
+    assert.ok(!html.includes('garbage') && !html.includes('2027-02-30') && !html.includes('2027-3-5'), html);
+    assert.ok(html.includes('재확인 예정일을 알 수 없는 주소입니다'));
+    assert.ok(html.includes('이 날짜에 재확인할 자료가 없습니다.'));
+  }
+});

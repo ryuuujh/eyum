@@ -4,7 +4,7 @@
 // - 자료명을 누르면 SFA 공식 원문이 새 탭에서 열린다.
 import Link from "next/link";
 import type { RuleSource } from "./sg_rules";
-import { sfa_recheck_days, sg_recheck_documents } from "./sg_source_notices";
+import { is_date_key, sfa_recheck_days, sg_recheck_documents } from "./sg_source_notices";
 import styles from "./regulations.module.css";
 
 // now·sources는 시험에서 날짜·가상 출처를 고정할 때만 넘긴다(화면은 오늘·규칙 데이터)
@@ -18,7 +18,8 @@ export function SgRecheckList({ due_on, now, sources }: { due_on: string; now?: 
           <Link href="/regulations?country=sg" className={styles.recheck_back} prefetch={false}>싱가포르 규제 검토로 돌아가기</Link>
         </div>
         <p className={styles.recheck_meta}>
-          재확인 예정일 <strong>{due_on}</strong>
+          {/* 날짜가 아닌 주소값은 그대로 보이지 않는다(PR #45 검토, 2026-12-08) */}
+          {is_date_key(due_on) ? <>재확인 예정일 <strong>{due_on}</strong></> : <>재확인 예정일을 알 수 없는 주소입니다</>}
           {documents.length > 0 && <> · 남은 자료 {documents.length}건</>}
         </p>
         {documents.length > 0 ? (

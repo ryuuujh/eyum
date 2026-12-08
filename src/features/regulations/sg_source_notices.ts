@@ -49,13 +49,33 @@ function hq_date_key(now: Date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: hq_timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-/** 싱가포르 식품청(sfa.gov.sg 및 하위 도메인) 공식 자료만. 다른 기관·국가 출처는 null. 같은 자료인지 가리는 키는 #쪽 표시를 뺀 주소 */
+/** 추적용으로만 붙는 주소 꼬리(같은 원문). 그 밖의 ?값은 다른 문서일 수 있어 남긴다 */
+const tracking_param = (name: string) => /^(utm_|fbclid$|gclid$|mc_)/i.test(name);
+
+/**
+ * 싱가포르 식품청(sfa.gov.sg 및 하위 도메인) 공식 자료만. 다른 기관·국가 출처는 null.
+ * 같은 원문인지 가리는 키: #쪽 표시·로그인 정보(user@)·추적 꼬리(utm_ 등)·www.·끝의 / 를 뺀 주소(PR #45 검토, 2026-12-08)
+ */
 function sfa_document_key(raw: string) {
+  const url = sfa_open_url(raw);
+  if (!url) return null;
+  const key = new URL(url);
+  key.hash = "";
+  key.hostname = key.hostname.replace(/^www\./, "");
+  if (key.pathname.length > 1) key.pathname = key.pathname.replace(/\/+$/, "");
+  key.searchParams.sort();
+  return key.toString();
+}
+
+/** 여는 주소: 원래 주소(PDF #page 유지)에서 로그인 정보와 추적 꼬리만 지운다. SFA가 아니면 null */
+function sfa_open_url(raw: string) {
   try {
-    const url = new URL(raw);
+    const url = new URL(raw.trim());
     const host = url.hostname.toLowerCase();
     if (url.protocol !== "https:" || (host !== sfa_host && !host.endsWith(`.${sfa_host}`))) return null;
-    url.hash = "";
+    url.username = "";
+    url.password = "";
+    for (const name of [...url.searchParams.keys()]) if (tracking_param(name)) url.searchParams.delete(name);
     return url.toString();
   } catch {
     return null;
@@ -79,7 +99,7 @@ export function sfa_documents(sources: Record<string, RuleSource> = sg_sources):
     const named = items.find((item) => item.document?.trim());
     return {
       name: named?.document?.trim() || short_title(items[0].title),
-      url: items[0].url,
+      url: sfa_open_url(items[0].url) ?? items[0].url,
       source_ids: items.map((item) => item.id),
       last_checked_on,
       due_on: add_days(last_checked_on, sfa_recheck_days),
