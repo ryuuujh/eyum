@@ -10,22 +10,30 @@ import { ExportSelectionBulk } from './export_selection_bulk';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
-import { get_product_detail, get_products, product_write_restricted } from '@/features/products/data';
+import { get_product_detail, get_products, product_read_error_message, product_write_restricted } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProductsPage({ searchParams }: WorkspacePageProps) {
-  const products = await get_products({ registration_order: true });
   const can_delete = !product_write_restricted();
-  const rows = await Promise.all(
-    products.map(async (p) => {
-      const d = await get_product_detail(p.code);
-      const v = d ? build_detail_view(d) : null;
-      const parts = v ? ([['모아야 할 자료', v.requests.reduce((n, r) => n + r.items.length, 0)], ['확인 필요', v.checks.length], ['기다리는 중', v.waiting.length]] as const).filter(([, n]) => n > 0) : [];
-      return { p, components: d?.components.length ?? 0, total: v?.total ?? 0, parts };
-    }),
-  );
+  // 12/8: 권한 · 연결 문제로 못 읽으면 화면 전체 오류 대신 안내만 보여 준다 (부속물품 목록은 그대로)
+  const loaded = await (async () => {
+    const products = await get_products({ registration_order: true });
+    const rows = await Promise.all(
+      products.map(async (p) => {
+        const d = await get_product_detail(p.code);
+        const v = d ? build_detail_view(d) : null;
+        const parts = v ? ([['모아야 할 자료', v.requests.reduce((n, r) => n + r.items.length, 0)], ['확인 필요', v.checks.length], ['기다리는 중', v.waiting.length]] as const).filter(([, n]) => n > 0) : [];
+        return { p, components: d?.components.length ?? 0, total: v?.total ?? 0, parts };
+      }),
+    );
+    return { products, rows, failed: '' };
+  })().catch((e: unknown) => {
+    console.error('[products] 제품 목록 읽기 실패', e);
+    return { products: [], rows: [], failed: product_read_error_message(e) };
+  });
+  const { products, rows, failed } = loaded;
 
   // 공통 틀(사이드바 · 제목) 안에 제품 목록과 부속물품 목록을 둔다.
   return (
@@ -47,6 +55,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
       </div>
+      {failed ? <p role="alert" className={cx(ui.note)}>{failed}</p> : (
       <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
@@ -87,6 +96,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           </tbody>
         </table>
       </div>
+      )}
     </section>
     <AccessoryList stamp={render_stamp()} />
     </ProductsScreen>

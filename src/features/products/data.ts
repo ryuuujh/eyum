@@ -36,6 +36,13 @@ export function read_db() {
   return db();
 }
 
+/** 12/8: 제품을 읽다 실패했을 때 화면 · 통로에 보여 줄 안내. 42501(권한 없음)은 서버 키 설정 문제다 */
+export function product_read_error_message(e: unknown) {
+  const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
+  if (code === '42501') return '제품을 읽을 권한이 없습니다. 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.';
+  return '제품 정보를 불러오지 못했습니다. DB 연결을 확인한 뒤 새로고침해 주세요.';
+}
+
 /** 팀 공유 DB에 쓰려 할 때 (로그인 연결 전이라 막아 둠) */
 export class SharedDbWriteBlocked extends Error {}
 

@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server';
 import { USE_TABS, get_shared_product } from '@/features/products/share';
 import type { UseTab } from '@/features/products/fields';
+import { product_read_error_message } from '@/features/products/data';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
   const q = new URL(req.url).searchParams;
   const f = q.get('for');
   if (f && !USE_TABS.includes(f as UseTab)) return NextResponse.json({ error: 'for는 규제 · 라벨 · 서류 중 하나예요.' }, { status: 400 });
-  const p = await get_shared_product(code, { for: (f as UseTab) || null, external: q.get('external') === '1' });
+  let p: Awaited<ReturnType<typeof get_shared_product>>;
+  try { p = await get_shared_product(code, { for: (f as UseTab) || null, external: q.get('external') === '1' }); }
+  catch (e) { console.error('[api/products] 읽기 실패', e); return NextResponse.json({ error: 'product_read_failed', message: product_read_error_message(e) }, { status: 503 }); }
   if (!p) return NextResponse.json({ error: '제품을 찾을 수 없어요.' }, { status: 404 });
   return NextResponse.json(p);
 }
