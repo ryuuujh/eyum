@@ -80,14 +80,14 @@ function crc32(data: Uint8Array) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** 파일 이름 → 글자 내용을 압축 없이 ZIP으로 묶는다 */
-export function write_zip(files: { name: string; text: string }[]) {
+/** 파일 이름 → 글자 내용(text) 또는 이진 내용(data, 예: Word 안의 서명 칸 이미지)을 압축 없이 ZIP으로 묶는다 */
+export function write_zip(files: ({ name: string; text: string } | { name: string; data: Uint8Array })[]) {
   const parts: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
   for (const file of files) {
     const name = text_encoder.encode(file.name);
-    const data = text_encoder.encode(file.text);
+    const data = "data" in file ? file.data : text_encoder.encode(file.text);
     const crc = crc32(data);
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);

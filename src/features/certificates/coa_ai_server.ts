@@ -8,7 +8,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseInputContent } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { align_tables_to_source, clean_text, signature_note, unclear_mark, type DocBlock } from "./coa_document";
+import { align_tables_to_source, clean_text, unclear_mark, type DocBlock } from "./coa_document";
 import { language_english, source_languages } from "./coa_languages";
 
 export const ai_provider = "OpenAI";
@@ -46,7 +46,8 @@ Accuracy of test data matters more than fluency. Rules:
 - Keep the order of test items and the column structure of every table (same number of columns as the original).
 - If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing. This marker is a fixed Korean code: copy it exactly as "${unclear_mark}" in every language and never translate it.
 - Write each translation only in the target language and its normal script. Never leave source-language words or Chinese characters (Hanja/Kanji) in it (e.g. Korean "판정" must not become "判定" in English); only proper nouns copied exactly from the original may keep their script.
-- Signatures, stamps and seals are NOT text to translate: output one block of kind "signature" whose source describes the label printed next to it (e.g. "Signature & Seal") and whose target is "${signature_note}".`;
+- For a signature / stamp / seal area, output one block of kind "signature" whose source is the label printed next to it exactly as written (e.g. "Signature & Seal:") and whose target is the translation of that label, like any other label. Do not describe or transcribe the handwriting, stamp or seal image itself.
+  If the original prints a blank to sign on right after the label (underscores "____", dots "......" or a printed line), keep it as underscores of about the same length after the label in both "source" and "target" (e.g. "Signature & Seal: ____________" → "Signature et sceau : ____________"). If the original has no such blank, do not add one.`;
 
 const layout_guide = `Return the whole document as blocks in reading order:
 - "title": the document title.
@@ -56,6 +57,7 @@ const layout_guide = `Return the whole document as blocks in reading order:
 - "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
   In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
 - "signature": signature / seal areas.
+For every "table" block set "align" to how the text inside its cells is horizontally aligned in the original (look at most body and header cells): "center" if centered in the cells, "right" if right-aligned, otherwise "left". For non-table blocks set "align" to "left".
 Set "page" of every block to the 1-based page number of the original file where the block is printed (if the input is extracted text or a single image, use 1).
 For every text and every cell give "source" (exact original text) and "target" (translation). For table blocks, source and target are "".
 Also set "source_language" to the ISO 639-1 two-letter lowercase code of the document's main language (e.g. en, ko, fr, vi, zh, ja, th), judged by the words of headings, item names and sentences, not by numbers, units, codes, company names or addresses. If you cannot tell, set "unknown".`;
@@ -69,6 +71,7 @@ const document_schema = z.object({
       source: z.string(),
       target: z.string(),
       rows: z.array(z.object({ header: z.boolean(), cells: z.array(z.object({ source: z.string(), target: z.string() })) })),
+      align: z.enum(["left", "center", "right"]),
     }),
   ),
 });
@@ -102,11 +105,14 @@ export async function translate_document(input: { text: string | null; file: { b
   // 쪽 번호는 AI가 원본 PDF를 직접 읽었을 때만 믿을 수 있다 (읽어 낸 글자로 번역하면 쪽 경계를 모름). 쪽이 하나뿐이면 넣지 않는다
   const pages = input.file?.mime === "application/pdf" ? parsed.data.blocks.map((block) => (Number.isInteger(block.page) && block.page >= 1 ? block.page : null)) : [];
   const use_pages = pages.length > 0 && pages.every((page) => page !== null) && new Set(pages).size > 1;
+  // 표 글 정렬(2026-12-08 담당자 요청 — AI가 원본을 보고 표 안 정렬까지 같게): AI가 원본 파일(스캔본·사진)을 직접 봤을 때만 믿는다.
+  // 읽어 낸 글자만 보낸 원본은 칸 안 위치를 알 수 없어 왼쪽(기본) 그대로
+  const saw_layout = !input.text && Boolean(input.file);
   const blocks = parsed.data.blocks.map((block, index): DocBlock => {
     const id = `b${index + 1}`;
     const page = use_pages ? { page: pages[index]! } : {};
-    if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: keep_mark(cell.source, clean_text(cell.target)) })) })), ...page };
-    return { id, kind: block.kind, source: clean_text(block.source), target: block.kind === "signature" ? signature_note : keep_mark(block.source, clean_text(block.target)), ...page };
+    if (block.kind === "table") return { id, kind: "table", rows: block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => ({ source: clean_text(cell.source), target: keep_mark(cell.source, clean_text(cell.target)) })) })), ...page, ...(saw_layout && (block.align === "center" || block.align === "right") ? { align: block.align } : {}) };
+    return { id, kind: block.kind, source: clean_text(block.source), target: keep_mark(block.source, clean_text(block.target)), ...page };
   });
   // AI가 판단한 원문 언어: 화면에서 고를 수 있는 언어 코드일 때만 쓰고, 아니면 "unknown"
   const code = parsed.data.source_language.trim().toLowerCase();
@@ -159,4 +165,41 @@ export async function detect_language_ai(text: string) {
   check_response(response);
   const code = response.output_text.trim().toLowerCase().replace(/[^a-z]/g, "");
   return /^[a-z]{2}$/.test(code) ? code : "unknown";
+}
+
+/**
+ * 번역문의 한국어 뜻 (2026-12-08 담당자 요청 — 번역 언어를 몰라도 검수할 수 있게, 번역본 [한국어 함께]).
+ * 번역문을 한국어로 옮긴 참고용 글이다. 번역본·내보낸 파일에는 넣지 않는다.
+ * texts의 순서대로 한국어 뜻을 돌려준다(못 받은 칸은 "").
+ */
+const gloss_prompt = `You help a Korean reviewer check a translated food Certificate of Analysis (CoA).
+For every item, write what the given text means in natural Korean so the reviewer can understand it.
+- Translate faithfully, including any mistakes or odd wording in the text; do not fix, improve or judge it.
+- Copy numbers, units, symbols (<, >, ≤, ≥, ±), codes, LOT/report numbers and dates exactly as written.
+- Keep company names, addresses, brand/product names and people's names as written.
+- If a text is already Korean, return it unchanged. Keep "${unclear_mark}" exactly as it is.
+Return one item per input with the same index.`;
+
+const gloss_schema = z.object({ items: z.array(z.object({ index: z.number().int(), korean: z.string() })) });
+
+export const gloss_limits = { items: 600, chars: 120_000 };
+
+export async function gloss_korean(texts: string[], lang: string, signal?: AbortSignal) {
+  const ai = client();
+  const input = JSON.stringify(texts.map((text, index) => ({ index, text })));
+  const response = await ai.responses.parse({
+    model: ai_model,
+    // 번역문의 언어를 알려 같은 글자의 다른 언어 낱말로 읽지 않게 한다 (프랑스어 pain = 빵)
+    instructions: `${gloss_prompt}
+The texts are written in ${language_english(lang)}; read every word as ${language_english(lang)}.`,
+    input: [{ role: "user", content: [{ type: "input_text", text: input }] }],
+    max_output_tokens: 32000,
+    text: { format: zodTextFormat(gloss_schema, "coa_gloss") },
+  }, { signal });
+  check_response(response);
+  const parsed = gloss_schema.safeParse(response.output_parsed);
+  if (!parsed.success) throw new Error("AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.");
+  const out = texts.map(() => "");
+  for (const item of parsed.data.items) if (item.index >= 0 && item.index < out.length) out[item.index] = clean_text(item.korean).trim();
+  return out;
 }

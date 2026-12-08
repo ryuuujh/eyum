@@ -4,9 +4,10 @@
 //   action=detect    text              → { language }
 //   action=ocr       file              → { text }
 //   action=translate text 또는 file, source, target → { blocks, model, source_language } (source_language: AI가 판단한 원문 언어, 모르면 "unknown")
+//   action=gloss     texts(JSON 문자열 배열) → { korean } (번역문의 한국어 뜻, 같은 순서. 번역본 [한국어 함께]를 켤 때만)
 // 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
 import { NextResponse } from "next/server";
-import { AiUnavailableError, ai_model, ai_status, detect_language_ai, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
+import { AiUnavailableError, ai_model, ai_status, detect_language_ai, gloss_korean, gloss_limits, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
 import { ai_readable_mimes, check_file, mime_for } from "../../../../features/certificates/coa_files";
 import { is_known_language } from "../../../../features/certificates/coa_languages";
 
@@ -60,6 +61,22 @@ export async function POST(request: Request) {
       if (!text.trim() && !file) return fail("번역할 원문이 없습니다.");
       const { blocks, source_language } = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);
       return NextResponse.json({ blocks, model: ai_model, source_language });
+    }
+    if (action === "gloss") {
+      // 번역문 → 한국어 뜻 (검수 참고용). texts: 문자열 배열(JSON)
+      let texts: unknown;
+      try {
+        texts = JSON.parse(String(form.get("texts") ?? "[]"));
+      } catch {
+        return fail("요청을 읽지 못했습니다.");
+      }
+      if (!Array.isArray(texts) || !texts.length || !texts.every((item) => typeof item === "string")) return fail("한국어로 옮길 번역문이 없습니다.");
+      const list = texts as string[];
+      if (list.length > gloss_limits.items || list.reduce((sum, item) => sum + item.length, 0) > gloss_limits.chars) return fail("번역문이 너무 길어 한 번에 옮길 수 없습니다.");
+      // 번역문의 언어 (같은 글자라도 언어마다 뜻이 다르다: 프랑스어 pain = 빵, 영어 pain = 통증)
+      const lang = String(form.get("lang") ?? "");
+      if (!is_known_language(lang)) return fail("번역문의 언어가 올바르지 않습니다.");
+      return NextResponse.json({ korean: await gloss_korean(list, lang, request.signal) });
     }
     return fail("알 수 없는 요청입니다.");
   } catch (error) {

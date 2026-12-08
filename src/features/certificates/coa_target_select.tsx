@@ -5,7 +5,7 @@
 // 언어 추가는 검색: 한국어·영어 이름이나 코드로 목록(all_languages, 약 60개)에서 찾고, 목록에 없으면 적은 이름 그대로 넣는다('x:이름').
 // 목록은 이 브라우저에 기억한다(eyum_coa:target_langs:v2, 보이는 언어 순서). 빼도 그 언어로 저장된 원본·번역본은 그대로 남고,
 // 지금 고른 언어·그 원본에 번역본이 있는 언어는 목록에서 빼도 칸에 보인다.
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { all_languages, custom_language_code, custom_language_prefix, is_known_language, language_label, target_languages, type LanguageOption } from "./coa_languages";
 import styles from "./coa.module.css";
 
@@ -106,15 +106,50 @@ export function LanguageSelect({
   // 목록에서 찾지 못했을 때만 적은 이름 그대로 넣을 수 있게
   const can_add_typed = typed.length > 0 && results.length === 0 && is_known_language(typed_code) && !all_languages.some((language) => [language.label, language.english].some((name) => name.toLowerCase() === typed.toLowerCase())) && !shown_codes.includes(typed_code);
 
-  function open_panel(next: "add" | "edit") {
+  /** 창을 언어 칸 바로 아래에 붙인다. 열려 있는 동안 화면을 스크롤하거나 창 크기가 바뀌어도 다시 맞춘다 (2026-12-08 담당자 요청) */
+  function place_panel() {
     const element = panel.current;
     const anchor = select.current;
     if (!element || !anchor) return;
-    set_mode(next);
-    set_query("");
     const rect = anchor.getBoundingClientRect();
     element.style.top = `${rect.bottom + 4}px`;
     element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 260))}px`;
+  }
+
+  useEffect(() => {
+    const element = panel.current;
+    if (!element) return;
+    let frame = 0;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place_panel);
+    };
+    const on_toggle = (event: Event) => {
+      const open = (event as ToggleEvent).newState === "open";
+      // 어느 스크롤 영역(화면·번역본 칸)이 움직여도 따라가게 capture로 듣는다
+      if (open) {
+        window.addEventListener("scroll", follow, true);
+        window.addEventListener("resize", follow);
+      } else {
+        window.removeEventListener("scroll", follow, true);
+        window.removeEventListener("resize", follow);
+      }
+    };
+    element.addEventListener("toggle", on_toggle);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.removeEventListener("toggle", on_toggle);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, []);
+
+  function open_panel(next: "add" | "edit") {
+    const element = panel.current;
+    if (!element || !select.current) return;
+    set_mode(next);
+    set_query("");
+    place_panel();
     element.showPopover();
     // 검색 칸은 [+ 언어 추가]일 때만 그려지므로 그린 뒤에 커서를 둔다
     requestAnimationFrame(() => input.current?.focus());
