@@ -5,7 +5,9 @@ import type { ClipCase, EngineAsk, ItemCases } from './hs_engine';
 /** HS 찾기 결과: 후보 + 후보와 따로 오는 결정 질문 · 관세사 안내 · 답으로 정해진 재질/용도 (후보가 0개여도 질문은 보여야 함) */
 export type HsPreview = { hits: HsHit[]; question: EngineAsk | null; broker: { reason: string } | null; material_used: string | null; use_used: string | null;
   /** [AI 의견 받기]를 쓸 수 있는지 (ENABLE_HS_AI=true · 키 · 모델이 있을 때만) */
-  ai_ready?: boolean };
+  ai_ready?: boolean;
+  /** 권한이 없어 찾지 않음 (12/8 PR #42 2차 리뷰). 화면은 이 글을 보여 준다 */
+  blocked?: string };
 /** AI 의견: 엔진 순서는 바꾸지 않고, 후보 하나에 표시와 이유 한 줄만 붙인다 (12/8 채채 결정) */
 export type HsAiOpinion = { ok: true; hsk10: string; reason: string } | { ok: false; message: string };
 export type HsQuery = { name: string; material?: string; purpose?: string; shape?: string;

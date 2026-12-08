@@ -2,8 +2,8 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { AccessoryDbMissing, accessory_editor_db, accessory_flow, get_accessory } from './data';
-import { SharedDbWriteBlocked } from '@/features/products/data';
+import { AccessoryDbMissing, accessory_editor_db, accessory_flow, accessory_reader_ok, get_accessory } from './data';
+import { SharedDbWriteBlocked, product_editor_db, product_write_restricted } from '@/features/products/data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsAiOpinion, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
@@ -19,15 +19,26 @@ const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.mater
 /** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기])
  *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
  *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
-export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
+export async function preview_accessory_hs(q: HsQuery, token?: string): Promise<HsPreview> {
+  // 12/8 PR #42 2차 리뷰: 목록 · 상세처럼 팀 DB에서는 로그인한 팀원만 (HS 후보에 우리가 확정한 물품 기록이 섞여 나온다)
+  if (!(await accessory_reader_ok(token).catch(() => false))) {
+    return { hits: [], question: null, broker: null, material_used: null, use_used: null, blocked: '로그인한 혜윰 팀원만 HS 후보를 볼 수 있습니다. 로그인한 뒤 다시 찾아 주세요.' };
+  }
   return (await build_preview(q)).preview;
+}
+
+/** AI 의견(유료 호출)은 부속물품을 저장할 수 있는 담당자만 (팀 DB: 로그인 + product_writer). 로컬 DB에서는 확인 없음 */
+async function hs_writer_ok(token?: string) {
+  if (!product_write_restricted()) return true;
+  try { await product_editor_db(token); return true; } catch { return false; }
 }
 
 /** 직원이 [AI 의견 받기]를 눌렀을 때만 부른다 (유료 호출 1회). 후보는 서버에서 다시 만들어 그 안에서만 고르게 한다.
  *  12/8 채채 결정: 엔진 순서는 바꾸지 않고 표시만. 적은 재질과 다른 재질의 코드를 고른 의견은 표시하지 않는다. */
 /** extra: [AI 의견 다시 받기] 때 직원이 더 적은 특징. AI에게만 보내고 엔진 후보는 바꾸지 않는다 */
-export async function accessory_hs_ai_opinion(q: HsQuery, extra = ''): Promise<HsAiOpinion> {
+export async function accessory_hs_ai_opinion(q: HsQuery, extra = '', token?: string): Promise<HsAiOpinion> {
   if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있습니다.' };
+  if (!(await hs_writer_ok(token))) return { ok: false, message: 'AI 의견은 부속물품 담당자 계정으로 로그인해야 받을 수 있습니다.' };
   const { preview, blocked } = await build_preview(q);
   if (preview.question?.required) return { ok: false, message: '위 질문에 먼저 답해 주세요. 답에 따라 후보가 바뀝니다.' };
   const candidates = preview.hits.filter((h) => h.hsk10).map((h) => ({
@@ -160,7 +171,8 @@ export async function add_option(id: string, v: { optionName: string; defaultNam
 }
 
 /** 옵션을 추가할 때 이 물품에 쓰이는 재질 목록 (예: 에코백 → 면 · 폴리에스테르 · 부직포). 엔진이 꺼져 있거나 물품 종류를 모르면 null → 화면이 기본 목록을 쓴다 */
-export async function option_material_choices(name: string): Promise<string[] | null> {
+export async function option_material_choices(name: string, token?: string): Promise<string[] | null> {
+  if (!(await accessory_reader_ok(token).catch(() => false))) return null;
   const r = await run_hs_engine({ name });
   return r?.material_choices?.length ? r.material_choices : null;
 }
@@ -227,7 +239,26 @@ export async function save_accessory_info(id: string, f: FormData) {
   if (only && option && (option.material !== only.material || option.purpose !== only.purpose)) {
     payload.option = { id, optionId: only.optionId, optionName: only.optionName, code: only.code, material: option.material, purpose: option.purpose, shape: only.shape, size: only.size };
   }
+  // 12/8 PR #42 2차 리뷰: 이번에 쓰는 칸마다 서버가 읽은 값을 같이 보내고, DB 함수가 행을 잠근 채 지금 값과 같은지 확인한다(20261208000800).
+  // 두 사람이 같은 순간에 저장해도 늦은 쪽은 'accessory_changed_meanwhile'로 막혀 앞사람 값이 사라지지 않는다
+  const expect_options = new Map<string, Record<string, unknown>>();
+  const expect_option = (optionId: string) => expect_options.get(optionId) ?? expect_options.set(optionId, { optionId }).get(optionId)!;
+  if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose });
+  for (const w of weights) {
+    const o = a.options.find((x) => x.optionId === w.optionId);
+    if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg });
+  }
+  payload.expect = {
+    id,
+    ...(payload.rename ? { name: a.name, nameEn: a.nameEn, description: a.description ?? '' } : {}),
+    options: [...expect_options.values()],
+  };
   const { error } = await client.rpc('accessory_save_info', { p: payload });
+  if (error?.message.includes('accessory_changed_meanwhile')) {
+    refresh(id);
+    const what = error.message.split('accessory_changed_meanwhile:')[1]?.trim();
+    back(`error=${encodeURIComponent(`다른 담당자가 방금 저장한 칸이 있어 저장하지 않았습니다${what ? `: ${what}` : ''}. 새로 고친 값을 확인한 뒤 다시 저장해 주세요.`)}`);
+  }
   if (error) {
     refresh(id);
     back(`weights_error=${encodeURIComponent(error.message.length < 80 ? error.message : '저장하지 못했습니다. 값을 확인해 주세요. 아무것도 바뀌지 않았습니다.')}#weights`);

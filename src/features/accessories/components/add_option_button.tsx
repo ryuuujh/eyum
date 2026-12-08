@@ -21,7 +21,7 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
   useEffect(() => {
     if (!open) return;
     let stop = false;
-    option_material_choices(name).then((r) => { if (!stop) setChoices(r); }).catch(() => undefined);
+    account_access_token().catch(() => undefined).then((token) => option_material_choices(name, token)).then((r) => { if (!stop) setChoices(r); }).catch(() => undefined);
     return () => { stop = true; };
   }, [open, name]);
   const show = () => { setV({ ...blank, defaultName: current?.material ?? '' }); setCustom(''); setChoices(null); setError(''); setOpen(true); };

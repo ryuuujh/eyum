@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
-import { apply_all } from '@/features/products/apply_changes';
+import { apply_all, nutrient_value } from '@/features/products/apply_changes';
 import { extract_from_text, file_to_text, to_changes, type Catalog } from '@/features/products/extract';
 import type { ProductDetail } from '@/features/products/data';
 import * as sample from '@/features/products/sample';
@@ -618,4 +618,41 @@ test('동시 편집 합치기: 내가 고친 표시 영양정보 열량이 유�
 
 test('사진에서 못 읽은 [판독 불가] 값은 적용하지 않는다 (12/8 PR #42 리뷰)', () => {
   assert.match(import_value_issue({ key: 'product:p1:manufacturer_name', scope: '', label: '제조원', current: null, value: '[판독 불가]', answer: '' }) ?? '', /읽지 못한/);
+});
+
+test('표 머리에 단위 · 기준이 있는 값: 나트륨(mg/100g) 173.21은 173.21 mg (12/8 PR #42 2차 리뷰)', () => {
+  const read = parse_label_nutrition('열량(kcal/100g) 250 나트륨(mg/100g) 173.21 탄수화물(g/100g) 40');
+  assert.equal(read.basis, '100g당');
+  assert.equal(read.values.sodium_mg, '173.21');
+  assert.equal(read.values.kcal, '250');
+  assert.equal(read.values.carb_g, '40');
+  // 구성품 성적서 칸도 같은 규칙
+  assert.equal(nutrient_value('sodium_mg', '나트륨(mg/100g) 173.21'), '173.21');
+  assert.equal(nutrient_value('sodium_mg', '173.21'), '173.21');
+  assert.equal(nutrient_value('kcal', '100g당 57kcal'), '57');
+  assert.equal(nutrient_value('sodium_mg', '1.2 g'), '1200');
+});
+
+test('표시 영양정보: 1회 제공량(110g)당 기준을 읽고, 이전 100g당 값을 남기지 않는다 (12/8 PR #42 2차 리뷰)', () => {
+  assert.equal(parse_label_nutrition('1회 제공량(110g)당 열량 300 kcal').basis, '1회 제공량(110g)당');
+  const make = () => ({ comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '100g당', values: { ...parse_label_nutrition('').values, kcal: '230', sodium_mg: '370' } } } as unknown as ProductForm);
+  const form = make();
+  apply_all(form, [{ key: 'product:p1:label_nutrition', scope: '', label: '표시 영양정보', current: null, value: '1회 제공량(110g)당 열량 300 kcal', answer: '' }]);
+  assert.equal(form.label_nut.values.kcal, '300');
+  assert.equal(form.label_nut.values.sodium_mg, '');
+  // 기준을 못 읽으면 이전 기준 값과 섞지 않고 기준 칸을 비워 사람이 적게 한다
+  const unknown = to_form(null);
+  unknown.label_nut = { basis: '100g당', values: { ...unknown.label_nut.values, kcal: '230', sodium_mg: '370' } };
+  apply_all(unknown, [{ key: 'product:p1:label_nutrition', scope: '', label: '표시 영양정보', current: null, value: '열량 300 kcal', answer: '' }]);
+  assert.equal(unknown.label_nut.basis, '');
+  assert.equal(unknown.label_nut.values.sodium_mg, '');
+  assert.ok(form_issues(unknown).some((e) => /기준/.test(typeof e === 'string' ? e : e.message)));
+});
+
+test('[판독 불가]가 섞인 구성품 이름으로는 새 구성품을 만들지 않는다 (12/8 PR #42 2차 리뷰)', () => {
+  const change = { key: 'component:new~토핑 [판독 불가]:amount', scope: '토핑 [판독 불가] (새 구성품)', label: '양', current: null, value: '25 g', answer: '' as const };
+  assert.match(import_value_issue(change) ?? '', /구성품 이름/);
+  const form = { comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '', values: parse_label_nutrition('').values } } as unknown as ProductForm;
+  apply_all(form, [change]);
+  assert.equal(form.comps.length, 0);
 });

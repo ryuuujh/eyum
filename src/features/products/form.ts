@@ -48,11 +48,22 @@ const ANY_NUT_NAME = new RegExp(Object.values(LABEL_NUT_NAME).map((r) => r.sourc
 const MASS: Record<string, number> = { g: 1, mg: 1e-3, '㎎': 1e-3, 'µg': 1e-6, 'μg': 1e-6, mcg: 1e-6, '㎍': 1e-6 };
 const fmt_num = (n: number) => String(Number(n.toFixed(4)));
 
+const MASS_UNIT = 'kcal|㎉|kj|mg|㎎|µg|μg|mcg|㎍|g';
+// "나트륨(mg/100g) 173.21"처럼 항목 이름 바로 뒤 괄호에 단위(와 기준)를 적은 표 머리 (12/8 PR #42 2차 리뷰)
+const HEAD_UNIT = new RegExp(`^\\s*[(\\[（]\\s*(${MASS_UNIT})\\s*(?:\\/\\s*\\d+(?:\\.\\d+)?\\s*(?:g|ml)\\s*)?[)\\]）]`, 'i');
+// 기준 양("/100g", "100g당", "(110g)")은 값이 아니다. 숫자를 고르기 전에 지운다
+const BASIS_IN_SEGMENT = /\/\s*\d+(?:\.\d+)?\s*(?:g|ml)\b|\(?\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)?\s*당|\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)|per\s*\d+(?:\.\d+)?\s*(?:g|ml)\b/gi;
+const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
+
 /** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
- *  (12/8 PR #42 리뷰: '열량 840 kJ / 200 kcal'에서 840을 kcal로, '나트륨 500 µg'을 500 mg으로 넣던 문제) */
-function label_amount(key: keyof Nutrition, segment: string): string | null {
-  const pairs = [...segment.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(kcal|㎉|kj|mg|㎎|µg|μg|mcg|㎍|g|%)?/gi)]
-    .map((m) => ({ n: Number(m[1]), unit: (m[2] ?? '').toLowerCase().replace('㎉', 'kcal') }));
+ *  (12/8 PR #42 리뷰: '열량 840 kJ / 200 kcal'에서 840을 kcal로, '나트륨 500 µg'을 500 mg으로 넣던 문제)
+ *  (12/8 2차 리뷰: '나트륨(mg/100g) 173.21'에서 기준 100g을 값으로 보고 100,000mg으로 넣던 문제 → 머리 단위를 쓰고 기준 양은 지움) */
+export function label_amount(key: keyof Nutrition, segment: string): string | null {
+  const head = segment.match(HEAD_UNIT);
+  const head_unit = head ? unit_key(head[1]) : '';
+  const body = (head ? segment.slice(head[0].length) : segment).replace(/,/g, '').replace(BASIS_IN_SEGMENT, ' ');
+  const pairs = [...body.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
+    .map((m) => ({ n: Number(m[1]), unit: m[2] ? unit_key(m[2]) : head_unit }));
   const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
   const exact = pairs.find((x) => x.unit === want);
   if (exact) return fmt_num(exact.n);
@@ -67,10 +78,26 @@ function label_amount(key: keyof Nutrition, segment: string): string | null {
   return pairs[0] && pairs[0].unit === '' ? fmt_num(pairs[0].n) : null;
 }
 
+/** 구성품 성적서 한 칸 (예: "나트륨(mg/100g) 173.21", "100g당 57kcal", "1.2 g"). 표시 영양정보와 같은 규칙으로 고르고,
+ *  고를 수 없으면 기준 양을 지운 글의 첫 숫자 (12/8 PR #42 2차 리뷰: 기준 100g을 100,000mg으로 넣던 문제) */
+export function component_nutrient_amount(key: keyof Nutrition, raw: string): string {
+  const picked = label_amount(key, raw.replace(LABEL_NUT_NAME[key], ''));
+  if (picked) return picked;
+  return raw.replace(/,/g, '').replace(BASIS_IN_SEGMENT, ' ').match(/-?\d+(\.\d+)?/)?.[0] ?? '';
+}
+
+/** 표시 영양정보의 기준 ("1컵(110g)당", "1회 제공량(110g)당", "100g당"). 표 머리 "(mg/100g)"만 있으면 "100g당" (12/8 2차 리뷰) */
+export function label_nutrition_basis(text: string): string {
+  const per = text.match(/((?:1\s*회\s*제공량|1\s*회\s*분량|총\s*내용량|\d+\s*(?:개|컵|봉|팩|회|인분|포|조각))?\s*(?:\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)|\d+(?:\.\d+)?\s*(?:g|mL|ml))\s*당|(?:1\s*회\s*제공량|총\s*내용량)\s*당|\d+\s*(?:개|컵|봉|팩|포|조각)\s*당)/);
+  if (per) return per[1].trim();
+  const head = text.match(/\/\s*(\d+(?:\.\d+)?)\s*(g|mL|ml)\b/);
+  return head ? `${head[1]}${head[2] === 'ml' ? 'mL' : head[2]}당` : '';
+}
+
 /** 자료 글 → 표시 영양정보 ("1컵(110g)당 250 kcal, 나트륨 410 mg"). 기준은 첫 "…당" 앞부분 */
 export function parse_label_nutrition(text: string): LabelNutForm {
   const out = empty_label_nut();
-  out.basis = text.match(/(\d+\s*(?:개|컵|봉|팩|회|인분)?\s*\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)\s*당|\d+(?:\.\d+)?\s*(?:g|mL|ml|개|컵|봉|팩)\s*당)/)?.[1]?.trim() ?? '';
+  out.basis = label_nutrition_basis(text);
   for (const k of NUTRIENT_KEYS) {
     const m = text.match(LABEL_NUT_NAME[k]);
     let v: string | null = null;

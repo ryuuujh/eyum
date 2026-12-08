@@ -1,6 +1,6 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, component_nutrient_amount, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
@@ -13,7 +13,8 @@ const same_name = (a: string, b: string) => a.replace(/\s+/g, '').toLowerCase() 
 function find_or_add_comp(f: ProductForm, id: string): CompForm | undefined {
   if (!id.startsWith(NEW_COMP_PREFIX)) return f.comps.find((x) => x.id === id);
   const name = id.slice(NEW_COMP_PREFIX.length).trim();
-  if (!name) return undefined;
+  // 사진에서 못 읽은 글자가 섞인 이름으로는 구성품을 만들지 않는다 (12/8 PR #42 2차 리뷰)
+  if (!name || /판독\s*불가/.test(name)) return undefined;
   let comp = f.comps.find((x) => same_name(x.name, name));
   // 새 등록 화면에 처음부터 있는 빈 구성품(이름 · 양 · 원재료 모두 빈 것)이 있으면 그 자리를 쓴다
   if (!comp) { comp = f.comps.find((x) => x.isNew && !x.name.trim() && !x.amount && !x.ingredients.trim()); if (comp) comp.name = name; }
@@ -25,24 +26,9 @@ const first_num = (s: string) => s.replace(/,/g, '').match(/-?\d+(\.\d+)?/)?.[0]
 const trim_num = (n: number) => String(Math.round(n * 1000) / 1000);
 
 /** 영양 칸 하나의 값. 자료의 단위가 칸 단위와 다르면 바꿔 준다 (예: 나트륨 1.2 g → 1200 mg, 열량 1,046 kJ → 250 kcal).
- *  "100g당 57kcal"처럼 기준 숫자가 앞에 있어도 칸 단위가 붙은 숫자를 먼저 쓴다. 단위가 없으면 첫 숫자 */
+ *  "100g당 57kcal" · "나트륨(mg/100g) 173.21"처럼 기준 양이 같이 있어도 기준 양은 값으로 쓰지 않는다 (form.ts component_nutrient_amount) */
 export function nutrient_value(key: keyof Nutrition, raw: string): string {
-  const t = raw.replace(/,/g, '');
-  const target = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
-  const hit = (units: string) => t.match(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:${units})(?![a-zA-Z가-힣]*당)`, 'i'));
-  if (target === 'kcal') {
-    const a = hit('kcal|㎉'); if (a) return a[1];
-    const b = hit('kJ|㎏'); if (b && /kj/i.test(b[0])) return trim_num(Number(b[1]) / 4.184);
-  } else if (target === 'mg') {
-    const a = hit('mg|㎎'); if (a) return a[1];
-    const u = t.match(/(-?\d+(?:\.\d+)?)\s*(?:µg|μg|mcg|㎍)/i); if (u) return trim_num(Number(u[1]) / 1000);
-    const b = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (b) return trim_num(Number(b[1]) * 1000);
-  } else {
-    const u = t.match(/(-?\d+(?:\.\d+)?)\s*(?:µg|μg|mcg|㎍)/i); if (u) return trim_num(Number(u[1]) / 1_000_000);
-    const a = t.match(/(-?\d+(?:\.\d+)?)\s*g\b(?!\s*당)/i); if (a && !/mg|㎎/i.test(t.slice((a.index ?? 0) - 1, (a.index ?? 0) + a[0].length))) return a[1];
-    const b = hit('mg|㎎'); if (b) return trim_num(Number(b[1]) / 1000);
-  }
-  return first_num(t);
+  return component_nutrient_amount(key, raw);
 }
 
 /** "110 g × 2" · "6 mL" · "1 kg" · "0.5 L" · "2봉 × 100g" → 양 · 단위(g | mL) · 개수. kg · L는 g · mL로 바꾼다 */
@@ -241,7 +227,9 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     // 기준이 바뀌면(100g당 → 1컵당) 이전 기준의 값은 다른 양의 값이라 모두 비우고 새로 읽은 값만 넣는다 (12/8 PR #42 리뷰)
     const read = parse_label_nutrition(v);
     const norm = (b: string) => b.replace(/\s+/g, '').toLowerCase();
-    if (read.basis && f.label_nut.basis.trim() && norm(read.basis) !== norm(f.label_nut.basis)) f.label_nut = empty_label_nut();
+    // 기준을 읽지 못했으면(12/8 2차 리뷰: 기준 없이 들어온 값이 이전 기준 값과 섞임) 이전 값을 남기지 않고, 기준 칸을 비워 사람이 적게 한다 (저장 전 검사가 기준을 요구)
+    const has_values = NUTRIENT_KEYS.some((k) => read.values[k]);
+    if (f.label_nut.basis.trim() && ((read.basis && norm(read.basis) !== norm(f.label_nut.basis)) || (!read.basis && has_values))) f.label_nut = empty_label_nut();
     for (const k of NUTRIENT_KEYS) if (read.values[k]) f.label_nut.values[k] = read.values[k];
     if (read.basis) f.label_nut.basis = read.basis;
   } else if (field === 'net_content_value') {

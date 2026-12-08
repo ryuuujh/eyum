@@ -58,7 +58,8 @@ export function HsFinder({ target }: { target?: Target }) {
   const fetch_opinion = (query: HsQuery, more = '') => {
     const n = ++opinion_seq.current;
     setOpinionBusy(true); setOpinionMsg('');
-    accessory_hs_ai_opinion(query, more)
+    account_access_token().catch(() => undefined)
+      .then((token) => accessory_hs_ai_opinion(query, more, token))
       .then((r) => { if (n !== opinion_seq.current) return; if (r.ok) setOpinion({ hsk10: r.hsk10, reason: r.reason }); else { setOpinion(null); setOpinionMsg(r.message); } })
       .catch(() => { if (n === opinion_seq.current) setOpinionMsg('AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.'); })
       .finally(() => { if (n === opinion_seq.current) setOpinionBusy(false); });
@@ -66,7 +67,8 @@ export function HsFinder({ target }: { target?: Target }) {
   const search = (attrs: boolean, m = material, p = purpose, a = answers) => start(async () => {
     setMessage(''); setOpinion(null); setOpinionMsg(''); setOpinionBusy(false); setExtra(''); opinion_seq.current += 1;
     try {
-      const r = await preview_accessory_hs(q(attrs, m, p, a));
+      const r = await preview_accessory_hs(q(attrs, m, p, a), await account_access_token().catch(() => undefined));
+      if (r.blocked) { setHits([]); setMessage(r.blocked); return; }
       const found = r.hits ?? [];
       setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null, ai_ready: !!r.ai_ready });
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)

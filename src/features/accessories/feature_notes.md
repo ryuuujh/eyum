@@ -19,7 +19,8 @@
 - 옵션별 `export_selected` 기본 false, 옵션이나 물품을 보관하면 해제, 복원해도 다시 체크해야 함.
 - 통로 `fields`는 제품 통로와 같은 배열 모양, usable = confirmed 또는 not_applicable.
 - 가액 · 통화는 옵션마다 저장, 내부 조회에만. `external=1`과 AI 전송에서는 뺀다.
-- 부속물품 통로는 지금 localhost · 비운영 환경에서만 켜진다(로그인 전 안전장치).
+- 부속물품 통로(/api/accessories)와 목록 · 상세 · HS 찾기 · 재질 목록은 팀 DB에서 로그인한 팀원만 읽는다(12/8). AI 의견(유료)은 부속물품 담당자(product_writer)만. 로컬 DB에서는 확인 없음.
+- 상세 저장은 서버가 읽은 값(expect)을 DB 함수 accessory_save_info가 행을 잠근 채 다시 확인한 뒤 한 번에 저장한다(20261208000800). 그사이 다른 사람이 같은 행을 저장했으면 아무것도 바꾸지 않고 안내.
 - 사람이 직접 입력한 식품 HS는 `existing_classification`의 확인일 · 확인자 · 검토 ID가 null일 수 있다.
 
 ## 화면 (11/27 Claude 추가)

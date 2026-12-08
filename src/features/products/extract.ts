@@ -5,7 +5,10 @@
 import 'server-only';
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
-import { extractText, getDocumentProxy } from 'unpdf';
+import { extractText, getDocumentProxy, inspectPages } from 'unpdf';
+
+/** 글자 쪽인데 그림이 이만큼 이상 덮으면 '그림 속 글은 읽지 않음' 안내 (0~1) */
+export const IMAGE_PAGE_COVERAGE = 0.15;
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
@@ -108,7 +111,7 @@ function table_lines(head: string[], rows: Record<string, unknown>[]): string[] 
 }
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
-export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[]; skipped_pages?: number[] }> {
+export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[]; skipped_pages?: number[]; image_pages?: number[] }> {
   if (/\.docx$/i.test(name)) {
     const entries = read_zip(new Uint8Array(buf), 8_000_000);
     const dropped: string[] = [];
@@ -156,7 +159,11 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
     if (pages.reduce((n, t) => n + chars(t), 0) < 20 * totalPages) throw new ScannedPdfError();
     // 글자 쪽과 스캔 쪽이 섞인 PDF(글자 표지 + 스캔 원재료표 등): 스캔 쪽은 읽지 못하므로 쪽 번호를 알려 준다 (12/8 PR #42 리뷰: 안내 없이 빠짐)
     const skipped_pages = pages.flatMap((t, i) => (chars(t) < 20 ? [i + 1] : []));
-    return { text: pages.filter((t) => chars(t) >= 20).join('\n'), dropped: [], skipped_pages };
+    // 글자 머리글 아래 원재료표 · 영양표가 그림으로 붙은 쪽: 글자는 읽히지만 그림 속 표는 못 읽는다 → 쪽 번호를 알려 준다 (12/8 PR #42 2차 리뷰)
+    // 쪽 넓이의 15% 이상을 그림이 덮으면 표 · 사진으로 본다 (작은 로고 · 인증 마크는 제외)
+    const looks = await inspectPages(pdf).catch(() => null);
+    const image_pages = (looks?.pages ?? []).flatMap((p, i) => (chars(pages[i] ?? '') >= 20 && p.imageCoverage >= IMAGE_PAGE_COVERAGE ? [i + 1] : []));
+    return { text: pages.filter((t) => chars(t) >= 20).join('\n'), dropped: [], skipped_pages, image_pages };
   }
   const raw = new TextDecoder('utf-8').decode(buf);
   if (/\.html?$/i.test(name)) return html_material(raw);
