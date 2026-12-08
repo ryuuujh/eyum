@@ -310,6 +310,26 @@ BROKER_KINDS = {
 }
 
 
+# 12/8 채채: AI 의견이 직원이 적은 재질과 다른 재질의 코드(예: 가죽 키링 → 철강 7326)를 고르면 화면에 표시하지 않는다.
+# 재질로 정해지는 류 · 호만 적는다 (가방 4202 · 가구 94 · 모자 65 · 인쇄물 49처럼 재질과 상관없는 곳은 막지 않음)
+MATERIAL_PREFIXES = {
+    "plastic": ["39"], "plastic_sheet": ["39"], "rubber": ["40"], "leather": ["4205"],
+    "wood": ["44"], "bamboo": ["44"], "paper": ["48"], "paperboard": ["48"], "corrugated": ["48"], "pulp": ["48"],
+    "ceramic": ["69"], "porcelain": ["69"], "glass": ["70"],
+    "steel": ["73"], "copper": ["74"], "aluminium": ["76"], "zinc": ["79"], "metal": ["73", "74", "76", "79"],
+}
+TEXTILE_GROUPS = {"textile", "cotton", "knit", "synthetic"}
+
+
+def other_material_prefixes(group):
+    """적은 재질 그룹과 다른 재질의 류 · 호 앞자리. 재질을 모르면 빈 목록 (아무것도 막지 않음)"""
+    own = MATERIAL_PREFIXES.get(group)
+    if own is None and group not in TEXTILE_GROUPS:
+        return []
+    every = sorted({p for ps in MATERIAL_PREFIXES.values() for p in ps})
+    return [p for p in every if p not in (own or [])]
+
+
 def question_for(noun, kind):
     if noun in NO_QUESTION:
         return None
@@ -436,6 +456,20 @@ def main():
         return (heading_name(hs_engine, code) + " > " + tail) if labels else code
     item_cases = [{"hsk10": k, "count": len(v), "examples": v[:2], "label": short_label(k), "active": k in hs_engine.HSK}
                   for k, v in sorted(by_code.items(), key=lambda x: -len(x[1]))][:4]
+    # 12/7 채채: 답에 따라 1위 코드가 실제로 바뀌는 질문이면, 1위를 미리 골라 두지 않고 질문부터 답하게 한다
+    # (화면은 required면 후보를 미리 선택하지 않는다). 이미 적은 재질과 어긋나는 답(다른 재질 버튼)은 세지 않는다
+    asked = kq if (ask and kq and ask["text"] == kq[0]) else uq if (ask and uq and ask["text"] == uq[0]) else None
+    if asked and not ask["required"]:
+        mine = hs_engine.find_materials(inp.get("material") or "")
+        firsts = set()
+        for label, opt in asked[1]:
+            theirs = hs_engine.find_materials(opt.get("material") or "")
+            if mine and theirs and theirs[0][2] != mine[0][2]:
+                continue
+            top = hs_engine.decide(apply_answer(inp, noun, kind, label)).get("candidates") or []
+            firsts.add(top[0] if top else None)
+        if len(firsts) >= 2:
+            ask["required"] = True
     similar = similar_case(cases, inp, set(picked), hs_engine.HSK)
     if similar:
         similar["label"] = short_label(similar["hsk10"])
@@ -477,6 +511,8 @@ def main():
             "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker,
             # 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만, 화면이 후보 하나로 더한다)
             "similar_case": similar,
+            # 적은 재질(답 반영)과 다른 재질의 류 · 호 앞자리 (AI 의견이 이쪽 코드를 고르면 화면이 표시하지 않음)
+            "other_material_prefixes": other_material_prefixes(my_mat[0][2]) if my_mat else [],
             # 답을 반영한 뒤의 재질 (화면이 혜윰 확정 목록 줄의 재질과 비교할 때 씀)
             "material_used": inp.get("material") or None,
             # 답을 반영한 뒤의 용도 (혜윰 확정 목록 줄의 용도와 비교 · 옵션에 저장)

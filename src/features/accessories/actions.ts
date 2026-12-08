@@ -4,8 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AccessoryDbMissing, accessory_action, accessory_db, accessory_flow, get_accessory } from './data';
 import { prepare_for_ai } from '@/lib/sanitize';
-import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
+import { use_class, type HsAiOpinion, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
+import { ask_hs_ai_opinion, hs_ai_opinion_enabled } from './hs_ai_opinion';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -18,7 +19,23 @@ const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.mater
  *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
  *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
 export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
-  if (!q.name.trim()) return { hits: [], question: null, broker: null, material_used: null, use_used: null };
+  return (await build_preview(q)).preview;
+}
+
+/** 직원이 [AI 의견 받기]를 눌렀을 때만 부른다 (유료 호출 1회). 후보는 서버에서 다시 만들어 그 안에서만 고르게 한다.
+ *  12/8 채채 결정: 엔진 순서는 바꾸지 않고 표시만. 적은 재질과 다른 재질의 코드를 고른 의견은 표시하지 않는다. */
+export async function accessory_hs_ai_opinion(q: HsQuery): Promise<HsAiOpinion> {
+  if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있습니다.' };
+  const { preview, blocked } = await build_preview(q);
+  if (preview.question?.required) return { ok: false, message: '위 질문에 먼저 답해 주세요. 답에 따라 후보가 바뀝니다.' };
+  const candidates = preview.hits.filter((h) => h.hsk10).map((h) => ({
+    hsk10: h.hsk10 as string, label: h.label, cases: [...(h.clip ?? []).map((c) => c.name), ...h.cases].slice(0, 3),
+  }));
+  return ask_hs_ai_opinion({ name: q.name, material: q.material || preview.material_used || '', purpose: q.purpose || preview.use_used || '' }, candidates, blocked);
+}
+
+async function build_preview(q: HsQuery): Promise<{ preview: HsPreview; blocked: string[] }> {
+  if (!q.name.trim()) return { preview: { hits: [], question: null, broker: null, material_used: null, use_used: null }, blocked: [] };
   // 엔진이 정한 용도 묶음(예: 질문에서 고른 식기용)으로 DB도 찾는다. 용도를 직접 적었을 때와 질문에서 골랐을 때 후보가 같게 (PR #12 리뷰 3번)
   const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
   // 재질도 같다: 질문에 답해 정해진 재질(예: 플라스틱)이 있으면 직접 고른 것처럼 DB에서도 그 재질로 찾는다
@@ -72,7 +89,8 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
   low.forEach((h) => taken.add(key(h)));
   const out = [...registered, ...ranked, ...by_case, ...by_similar, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
   // 질문 · 관세사 안내는 후보와 따로 돌려준다 (후보가 0개인 낯선 물품도 질문이 보이게, PR #12 리뷰 4번)
-  return { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null };
+  return { preview: { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null,
+    ai_ready: hs_ai_opinion_enabled() }, blocked: engine?.other_material_prefixes ?? [] };
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;

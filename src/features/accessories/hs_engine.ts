@@ -18,6 +18,8 @@ export type EngineResult = { candidates: EngineHit[]; primary: string | null; he
   broker?: { reason: string } | null;
   /** 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만 하나) */
   similar_case?: { hsk10: string; label: string; examples: ClipCase[]; score: number } | null;
+  /** 적은 재질과 다른 재질의 류 · 호 앞자리 (AI 의견이 이쪽 코드를 고르면 표시하지 않음) */
+  other_material_prefixes?: string[];
   /** 결정 질문 답까지 반영한 재질 */
   material_used?: string | null;
   /** 결정 질문 답까지 반영한 용도 */

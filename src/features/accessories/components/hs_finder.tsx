@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
-import { ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
+import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
 import { evidence_links, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
@@ -42,15 +42,17 @@ export function HsFinder({ target }: { target?: Target }) {
   const [by, setBy] = useState('');
   const [ai, setAi] = useState({ shape: '', description: '' });
   const [message, setMessage] = useState('');
+  // AI 의견 (12/8 채채): 누를 때만 부르고, 후보 순서는 바꾸지 않는다. 다시 찾으면 지운다
+  const [opinion, setOpinion] = useState<{ hsk10: string; reason: string } | null>(null);
   const [pending, start] = useTransition();
 
   const q = (attrs: boolean, m = material, p = purpose, a = answers): HsQuery => ({ name, ...(attrs ? { material: m, purpose: p } : {}), ...(a.length ? { answers: a } : {}) });
   const search = (attrs: boolean, m = material, p = purpose, a = answers) => start(async () => {
-    setMessage('');
+    setMessage(''); setOpinion(null);
     try {
       const r = await preview_accessory_hs(q(attrs, m, p, a));
       const found = r.hits ?? [];
-      setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null });
+      setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null, ai_ready: !!r.ai_ready });
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
       setSel(r.question?.required ? -1 : 0); setByAttr(attrs);
       setStep(found.length || r.question ? 'results' : attrs ? 'ai' : 'attr');
@@ -87,6 +89,15 @@ export function HsFinder({ target }: { target?: Target }) {
   const broker = meta.broker;
   const answer = (v: string) => { const a = [...answers, v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
   const why = cur ? reasons_of(cur, q(by_attr), by_attr) : null;
+  const ask_opinion = () => start(async () => {
+    setMessage('');
+    try {
+      const r = await accessory_hs_ai_opinion(q(by_attr));
+      if (r.ok) setOpinion({ hsk10: r.hsk10, reason: r.reason }); else { setOpinion(null); setMessage(r.message); }
+    } catch { setMessage('AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.'); }
+  });
+  // 확정 기록에 AI 의견이 고른 코드와 같았는지 남긴다
+  const opinion_note = !opinion || !cur ? [] : [cur.hsk10 === opinion.hsk10 ? 'AI 의견도 이 코드' : `AI 의견은 다른 코드(${format_hs_code(opinion.hsk10)})`];
   const hold_label = target ? 'HS 보류' : 'HS 보류하고 등록';
 
   return (
@@ -206,8 +217,12 @@ export function HsFinder({ target }: { target?: Target }) {
                         <span className={cx("flex flex-wrap items-center gap-2")}>
                           <b className={cx("font-mono")}>{format_hs_code(h.hsk10 ?? h.hs6)}</b><span>{h.label}</span>
                           <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200")}>{question?.required ? '비교 후보' : r.chip}</span>
+                          {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold text-primary ring-1 ring-slate-200")}>AI 의견</span>}
                         </span>
-                        <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed text-slate-600")}>{r.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+                        <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed text-slate-600")}>
+                          {r.lines.map((l) => <li key={l}>{l}</li>)}
+                          {opinion && h.hsk10 === opinion.hsk10 && <li>AI 의견(참고용, 순서는 바꾸지 않습니다): {opinion.reason}</li>}
+                        </ul>
                       </span>
                     </label>
                   </li>
@@ -216,6 +231,12 @@ export function HsFinder({ target }: { target?: Target }) {
             </ul>
             {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없습니다. 위 질문에 답하면 다시 찾아볼게요.</p>}
             {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있습니다.' : '후보 하나를 골라 주세요.'}</p>}
+            {meta.ai_ready && !question?.required && hits.filter((h) => h.hsk10).length >= 2 && (
+              <div className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600")}>
+                <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={ask_opinion}>{opinion ? 'AI 의견 다시 받기' : 'AI 의견 받기'}</button>
+                <span>물품 이름 · 재질 · 용도와 위 후보만 AI에게 보냅니다. 표시만 붙고 순서는 바뀌지 않습니다.</span>
+              </div>
+            )}
             <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없습니다 →</button>
             {broker && cur?.source !== 'hyeyum_library' && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
@@ -230,7 +251,7 @@ export function HsFinder({ target }: { target?: Target }) {
               </label>
               <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
               <button className={cx(ui.btnPrimary)} disabled={pending || question?.required || !by.trim() || !cur || !why}
-                onClick={() => cur && why && finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && cur.source !== 'hyeyum_library' ? ['관세사 확인 권장 품목'] : [])].join(' / ') })}>
+                onClick={() => cur && why && finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && cur.source !== 'hyeyum_library' ? ['관세사 확인 권장 품목'] : []), ...opinion_note].join(' / ') })}>
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
