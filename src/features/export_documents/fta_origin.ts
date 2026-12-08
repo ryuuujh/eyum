@@ -4,7 +4,8 @@
 //  - EFTA(스위스·리히텐슈타인·노르웨이·아이슬란드): 금액과 상관없이 넣는다
 //  - 그 밖의 나라: 넣지 않는다
 // CI 통화가 EUR가 아니면 HOME 탭과 같은 수출입은행 매매기준율(/api/home/rates)로 유로로 바꿔 비교한다 (12/08 담당자 선택).
-// 문안을 넣을 때 제품 관리 원산지(완제품 제조국·부속물품 원산지)가 한국이 아닌 품목은 품명 옆에 (Non-originating)을 붙인다. 비어 있으면 한국산으로 본다.
+// 문안을 넣을 때 제품 관리 원산지(완제품 제조국·부속물품 원산지)가 한국이 아닌 품목은 품명 옆에 (Non-originating)을 붙인다.
+// 원산지가 빈 품목이 하나라도 있으면 문안을 넣지 않고 안내만 한다 (#39 4차 리뷰, 12/08 담당자. 처음에는 빈 값을 한국산으로 봤음).
 import type { CountryCode } from "./types";
 
 /** EU 회원국 27개 + 프랑스 해외 영토(EU 관세 영역: 기아나·과들루프·마르티니크·레위니옹·마요트) */
@@ -60,8 +61,20 @@ export type FtaDecision = {
 
 const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** 수출국·CI 합계·통화로 원산지신고 문안을 넣을지 정한다. 해당 협정이 없으면 null */
-export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null): FtaDecision | null {
+/**
+ * 수출국·CI 합계·통화로 원산지신고 문안을 넣을지 정한다. 해당 협정이 없으면 null.
+ * unknown_origin: 제품 관리 원산지가 비었거나 확인 전인 품목 이름 (origin_unknown). 하나라도 있으면 넣지 않는다
+ * (#39 4차 리뷰·12/08 담당자: 원산지를 모르는 채로 특혜 원산지를 신고하지 않게. 저장은 막지 않고 안내만)
+ */
+export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = []): FtaDecision | null {
+  const d = amount_decision(country, total, currency, rates);
+  if (!d || !d.add || !unknown_origin.length) return d;
+  const names = unknown_origin.length > 3 ? `${unknown_origin.slice(0, 3).join(", ")} 외 ${unknown_origin.length - 3}개` : unknown_origin.join(", ");
+  return { ...d, add: false, check: true,
+    note: `${d.rule.fta}: 원산지를 확인하지 않은 품목(${names})이 있어 원산지신고 문안을 넣지 않았습니다. 제품 관리에서 원산지(완제품 제조국·부속물품 원산지)를 입력하고 확인하면 문안이 들어갑니다.` };
+}
+
+function amount_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null): FtaDecision | null {
   const rule = fta_rule(country);
   if (!rule) return null;
   if (rule.limit_eur == null) {
@@ -86,11 +99,12 @@ export function fta_decision(country: CountryCode | null | undefined, total: num
     note: `${rule.fta}: CI 합계가 6,000유로를 넘어 원산지신고 문안을 넣지 않았습니다${basis}. 인증수출자가 아니면 6,000유로 초과 건은 CI 문안이 효력이 없습니다.${recheck}` };
 }
 
-/** 제품 관리 원산지 값이 한국인지. 비어 있으면 한국산으로 본다 (12/08 담당자 선택) */
+/** 제품 관리 원산지 값이 한국인지. 비어 있으면 true지만, 빈 품목이 있으면 fta_decision이 문안을 넣지 않는다 (#39 4차 리뷰) */
 export function is_korea_origin(v: string | null | undefined): boolean {
-  const s = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "").replace(/[\s.()\-_]/g, "");
+  const s = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "").replace(/[\s.,()\-_]/g, "");
   if (!s) return true;
-  return ["대한민국", "한국", "남한", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"].includes(s);
+  // "국산"·"한국산"·"Korea, Republic of"도 한국 (#39 5차 리뷰: 비원산지로 찍힘)
+  return ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"].includes(s);
 }
 
 export const NON_ORIGIN_MARK = " (Non-originating)";

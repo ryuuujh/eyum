@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, keep_existing_price, pi_keep_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -32,7 +32,8 @@ type ProdRow = PiItem & { code: string; on: boolean };
 // currency: 문서에서 찾은 통화. 못 찾으면 담당자가 확인 창에서 고를 수 있다 (고르기 전에는 단가를 채우지 않음)
 // currency·basis: 파일에서 근거를 찾지 못한 줄에 담당자가 고른 통화·단가 기준 (고르기 전에는 단가를 채우지 않음)
 // cur_switch: PI 통화가 CI 통화와 다를 때 CI 통화를 PI 통화로 바꿔 단가를 반영할지 (12/07 요청, 기본 켬)
-type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; total: PiResult["total"]; cur_switch: boolean };
+// qty_only: PI 단가는 가져오지 않고 수량만 반영 (지금 단가·통화 유지, #39 4차 리뷰)
+type Review = { file: string; doc: string; rows: Row[]; prods: ProdRow[]; currency: string | null; basis: "unit" | "box" | null; total: PiResult["total"]; cur_switch: boolean; qty_only: boolean };
 // ctn·price가 null이면 그 값은 바꾸지 않는다 (정할 수 없는 값을 0이나 다른 통화 숫자로 덮어쓰지 않게)
 // currency: CI 통화를 이 통화로 바꾼 뒤 반영 (PI 통화 ≠ CI 통화일 때. null이면 그대로)
 export type PiApply = { file: string; currency: string | null; fields: [string, string][]; items: { code: string; ctn: number | null; pack: number | null; price: number | null; price_unresolved: boolean }[] };
@@ -78,7 +79,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       onMessage("PI 내용을 인식하지 못했습니다.", "Buyer, Payment, Description 등 항목명이 포함된 PI 양식인지 확인하세요.");
       return;
     }
-    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, total: x.total, cur_switch: true });
+    set_review({ file: name, doc: x.doc, rows, prods, currency: null, basis: null, total: x.total, cur_switch: true, qty_only: false });
   }
 
   const start = (file: File | null) => run(file).catch((e: unknown) => {
@@ -92,12 +93,17 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   const pi_price_cur = review ? pi_currency_switch(review.prods, review.currency, "", true) : null;
   // PI 통화 ≠ CI 통화면 CI 통화를 PI 통화로 바꿔 반영 (환율 환산은 하지 않음. 끄면 단가 미반영, 12/07 요청).
   // 반영할 품목을 고르지 않았으면 바꾸지 않는다 (#39 3차 리뷰: 결제조건만 반영해도 기존 단가가 지워짐)
-  const switch_to = review ? pi_currency_switch(review.prods, review.currency, now_cur, review.cur_switch) : null;
+  // 수량만 반영하면 통화도 바꾸지 않는다
+  const switch_to = review && !review.qty_only ? pi_currency_switch(review.prods, review.currency, now_cur, review.cur_switch) : null;
   const ci_cur = switch_to ?? now_cur;
   // 통화를 바꾸면 지금 통화로 직접 넣은 단가(무상 0 제외)는 비운다 (수출 제품 표에서 통화를 바꿀 때와 같음)
   const cleared = switch_to ? [...Object.values(doc.items), ...Object.values(doc.accessories)].filter((e) => e.price != null && e.price !== 0).length : 0;
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
-  const totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis, ci_cur) : [];
+  // 담당자가 단가를 가져오지 않기로 한 경우(수량만 반영, 또는 통화가 달라 "통화 바꿔 반영"을 끔)는 지금 단가·통화를 그대로 두고
+  // "PI 단가 미반영" 표시(저장 막힘)도 붙이지 않는다 (#39 4차 리뷰: 수량만 가져와도 기존 단가가 막히거나 지워짐). 지금 단가가 비어 있으면 "단가 미입력"으로 막힌다
+  const keep_price = !!review && pi_keep_price(review.qty_only, pi_price_cur, now_cur, review.cur_switch);
+  const combined = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis, ci_cur) : [];
+  const totals = keep_price ? keep_existing_price(combined) : combined;
   // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
   const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null, ci_cur) : [];
 
@@ -117,11 +123,11 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const conflicts = review.prods.filter((r) => r.currency_conflict);
     if (conflicts.length) checks.push({ ok: false, text: `통화 표시가 서로 다른 품목 ${conflicts.length}개 (${conflicts.map((r) => r.name).join(", ")}): 단가를 넣지 않습니다. PI 원본에서 통화를 확인한 뒤 단가를 직접 입력하세요.` });
     if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
-    else if (pi_cur && pi_cur !== ci_cur) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 위의 "CI 통화를 ${pi_cur}로 바꿔 반영"을 켜거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
+    else if (pi_cur && pi_cur !== ci_cur && !keep_price) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 위의 "CI 통화를 ${pi_cur}로 바꿔 반영"을 켜거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
-    const applied = totals.length > 0 && totals.every((x) => x.pack != null && x.price != null);
-    if (sel.length && pi_cur === ci_cur && applied && sel_amounts.every((v) => v != null)) {
+    const applied = totals.length > 0 && totals.every((x) => x.pack != null && (x.price != null || keep_price));
+    if (sel.length && pi_cur === ci_cur && applied && !keep_price && sel_amounts.every((v) => v != null)) {
       const pi_sum = Math.round(sel_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100;
       const ci_sum = round_money(totals.reduce((a, x) => a + line_amount(x.pack ?? 0, x.price ?? 0, ci_cur), 0), ci_cur);
       const ok = Math.abs(pi_sum - ci_sum) < 0.005;
@@ -238,12 +244,18 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                   </select>
                 </div>
               )}
-              {pi_price_cur && pi_price_cur !== now_cur && (
+              {review.prods.some((r) => r.on && r.code && r.price_text.trim()) && (
+                <label className={s.row} style={{ gap: 8, marginTop: 12, alignItems: "flex-start" }}>
+                  <input type="checkbox" checked={review.qty_only} onChange={(e) => set_review((rv) => rv && { ...rv, qty_only: e.target.checked })} />
+                  <span><b>단가는 가져오지 않고 수량만 반영</b><span className={s.muted}> · 지금 CI 단가·통화({now_cur})를 그대로 둡니다.</span></span>
+                </label>
+              )}
+              {!review.qty_only && pi_price_cur && pi_price_cur !== now_cur && (
                 <label className={s.row} style={{ gap: 8, marginTop: 12, alignItems: "flex-start" }}>
                   <input type="checkbox" checked={review.cur_switch} onChange={(e) => set_review((rv) => rv && { ...rv, cur_switch: e.target.checked })} />
                   <span>
                     <b>CI 통화를 {now_cur} → {pi_price_cur}로 바꿔 PI 단가 반영</b>
-                    <span className={s.muted}> · PI 단가 통화가 {pi_price_cur}입니다. 환율로 바꾸지 않습니다.{cleared > 0 && ` 지금 ${now_cur}로 넣은 단가 ${cleared}개는 비워집니다(무상 0은 유지).`} 끄면 단가는 반영하지 않습니다.</span>
+                    <span className={s.muted}> · PI 단가 통화가 {pi_price_cur}입니다. 환율로 바꾸지 않습니다.{cleared > 0 && ` 지금 ${now_cur}로 넣은 단가 ${cleared}개는 비워집니다(무상 0은 유지).`} 끄면 단가는 반영하지 않고 지금 단가를 그대로 둡니다.</span>
                   </span>
                 </label>
               )}
@@ -256,7 +268,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.pack != null ? <b>{x.pack.toLocaleString("en-US")}개{x.ctn ? ` (${x.ctn}박스)` : " (박스당 입수 미등록, 박스 수 계산 불가)"}</b> : "미반영"}</td>
-                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price ? "지금 단가 유지" : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}

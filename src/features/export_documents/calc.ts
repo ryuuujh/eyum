@@ -480,6 +480,17 @@ function pl_line(acc: boolean, desc: string, hs: string, unit: string, x: Parame
 }
 
 /**
+ * 제품 관리 원산지가 비었거나 확인 전인 품목 이름 (FTA 원산지신고 문안 판단, 수량 0 품목은 뺌). 확인 전이면 "이름(확인 전)"
+ * (#39 5차 리뷰: 원산지 판정을 확인했을 때만 문안을 넣는다)
+ */
+const origin_gap = (o: { origin_country?: string | null; origin_pending?: string | null }, name: string) =>
+  String(o.origin_country ?? "").trim() ? null : o.origin_pending ? `${name}(${o.origin_pending})` : `${name}(미입력)`;
+export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
+  ...lines.filter((l) => l.qty || l.ctn).map((l) => origin_gap(l.p, l.p.name_ko)),
+  ...acc.filter((l) => l.qty).map((l) => origin_gap(l.a, accessory_label(l.a))),
+].filter((x): x is string => !!x);
+
+/**
  * 서류 값. fta: 원산지신고 문안 판단 (fta_decision). 문안을 넣을 때만 CI 아래에 문안·서명자 성명을 넣고,
  * 제품 관리 원산지가 한국이 아닌 품목은 품명 옆에 (Non-originating)을 붙인다 (12/08)
  */

@@ -16,7 +16,8 @@ export type SourceProduct = {
   hsk10: string | null;          // 숫자만. 위와 같음
   hs_pending: string | null;     // HS가 있지만 확인 전이면 상태 (예: "보류", "확인 필요")
   // 제품 관리 기본 단가·통화는 받지 않는다 (12/08: CI/PL에서 직접 입력, 제품 관리에서도 뺄 예정)
-  origin_country?: string | null; // 제품 관리 완제품 제조국 (원문 그대로, 예: "대한민국"). FTA 원산지신고 문안의 비원산지 표시에만 쓴다 (12/08)
+  origin_country?: string | null; // 제품 관리 완제품 제조국 (원문 그대로, 예: "대한민국"). 확인된 값만. FTA 원산지신고 문안에만 쓴다 (12/08)
+  origin_pending?: string | null; // 원산지 값은 있지만 제품 관리에서 확인 전이면 상태 이름 (#39 5차 리뷰: 확인된 원산지만 신고 문안 판단에 씀)
   units_per_ctn: number | null;
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
@@ -41,7 +42,8 @@ export type SourceAccessory = {
   ctn_gross_kg: number | null;   // 박스 1개 기준 kg
   ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
   unit_gross_g?: number | null;  // 개당 포장 포함 중량(g). 덜 찬 박스 총중량 계산용 (제품과 같은 방식)
-  origin_country?: string | null; // 제품 관리 부속물품 원산지 (원문 그대로). FTA 원산지신고 문안의 비원산지 표시에만 쓴다 (12/08)
+  origin_country?: string | null; // 제품 관리 부속물품 원산지 (원문 그대로). 확인된 값만. FTA 원산지신고 문안에만 쓴다 (12/08)
+  origin_pending?: string | null; // 값은 있지만 확인 전이면 상태 이름
 };
 
 export type Buyer = {

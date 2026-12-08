@@ -33,6 +33,16 @@ function hs_of(fields: Field[]) {
   return out;
 }
 
+/**
+ * 원산지: 제품 관리에서 확인된 값만 쓴다. 값이 있는데 확인 전이면 상태 이름을 남겨 FTA 원산지신고 문안을 넣지 않게 한다
+ * (#39 5차 리뷰: "원산지 판정을 확인했을 때만 넣고, 빈칸은 넣지 않게". 처음(12/08)에는 확인 전 값도 읽었음)
+ */
+function origin_of(fields: Field[]) {
+  const f = field_of(fields, "origin_country");
+  const v = text(f?.raw);
+  return { origin_country: v && f?.usable ? v : null, origin_pending: v && !f?.usable ? f?.status_label || "확인 전" : null };
+}
+
 export function to_source_product(p: SharedProduct): SourceProduct {
   return {
     code: p.code, name_ko: p.name_ko,
@@ -45,8 +55,7 @@ export function to_source_product(p: SharedProduct): SourceProduct {
     ctn_net_kg: confirmed(p.fields, "ctn_net_kg") ? p.packs.outer.net_kg : null,
     ctn_gross_kg: confirmed(p.fields, "ctn_gross_kg") ? p.packs.outer.gross_kg : null,
     ctn_size_cm: confirmed(p.fields, "ctn_size") ? p.packs.outer.size_cm : null,
-    // 원산지는 확인 전이어도 읽는다: 한국이 아닌 값이면 비원산지로 표시하는 쪽이 안전하다 (비어 있으면 한국산으로 봄)
-    origin_country: text(pick(p.fields, "origin_country")),
+    ...origin_of(p.fields),
   };
 }
 
@@ -68,7 +77,7 @@ export function to_source_accessory(a: SharedAccessory): SourceAccessory {
     ctn_gross_kg: confirmed(a.fields, "ctn_gross_kg") ? number(outer?.gross_kg ?? pick(a.fields, "ctn_gross_kg")) : null,
     ctn_size_cm: confirmed(a.fields, "ctn_size") ? outer?.size_cm ?? null : null,
     unit_gross_g: unit_g?.usable === true ? number(a.packs?.unit.gross_g ?? unit_g.raw) : null,
-    origin_country: text(pick(a.fields, "origin_country")),
+    ...origin_of(a.fields),
   };
 }
 

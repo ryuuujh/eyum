@@ -1246,3 +1246,26 @@
 - 후속 요청: "Place and date: KOREA, 07/Dec/2026"은 서류에 이미 담겨 있으니 안 써도 됨 → 문안 칸에서 장소와 날짜 줄과 서명 장소 함수(`sign_place`)를 뺌. 문안 + SIGNED BY 칸의 Name만 남김
 - 후속 요청 2: 회사 예시 송장처럼 "ORIGIN DECLARATION" 제목 없이 문구만 가운데, "these products are of"부터 줄바꿈 → 문안을 따옴표로 감싸 굵게·가운데, `fta_origin.ts` `decl_lines`로 두 줄 (미리보기·엑셀)
 - 남은 점: `/api/home/rates`는 "HOME 탭 전용"으로 적혀 있어 HOME 담당 확인 필요. 실제 원산지 결정기준 충족 여부는 기업 확인
+
+## 2026-12-08 / PR #39 4차 리뷰 반영
+
+- 요청: 검토자 4차 리뷰(#42 머지 후 확인) — ① PI에서 수량만 가져올 때 기존 단가·통화 유지 ② 바이어 주소의 Country 줄 보존 ③ 외부 양식에서 부속물품 개수와 박스 수 구분 ④ HOME 초안 복원 시 본인 문서인지 확인. FTA는 제조국이 비어도 신고문이 출력돼 기준을 같이 정하자고 함. 검토자 가상 PI·결과 엑셀은 아직 못 받아 코드로 원인을 찾아 재현
+- 담당자 선택: ③ CTN 칸은 박스 수만(개 수는 품명 뒤), FTA는 원산지 빈 품목이 있으면 문안을 넣지 않고 안내
+- 바뀐 점
+  - `pi_import.ts`: 바이어·수출자 묶음에서 칸 이름 | 값 표 모양 읽기(`PARTY_LABEL`), Country/Region·국가 코드, 주소 끝에 국가가 있을 때만 다시 안 붙임. `pi_keep_price`·`keep_existing_price`
+  - `pi_import_panel.tsx`: "단가는 가져오지 않고 수량만 반영" 선택, 단가를 안 쓰기로 한 경우 "지금 단가 유지"·저장 막힘 없음
+  - `template_fill.ts`: 박스 단위 수량 표의 부속물품은 CTN 칸에 첫 줄 혼합 박스 수만, 개 수는 품명 뒤, 단가 비움. "Q'ty (CTN)" 머리글 인식
+  - `cipl_screen.tsx`: `?draft=` 초안은 본인 문서만(로그인 정보 받은 뒤 판단). FTA 판단에 원산지 미입력 품목 전달
+  - `fta_origin.ts`·`calc.ts`(`origin_unknown`): 원산지 빈 품목이 있으면 문안 없음 + 안내
+  - 명세: 바이어 Address·통화 전환(수량만)·외부 양식·HOME·FTA 줄, 검증 행
+- 남은 점: 검토자 가상 PI·결과 엑셀로 같은 조건 확인. FTA 기준(원산지 빈 품목 → 문안 없음)을 검토자와 공유
+
+## 2026-12-08 / PR #39 5차 리뷰 반영
+
+- 요청: 검토자 — A develop과 합치면 `tests/products_nutrition_import_test.mts` 91행 실패(부속물품 중량 직접 입력이 없어짐, 새 계산 방식으로 시험 수정) B Quantity (CTN) 양식에 혼합 2박스면 CTN 열에 66 / 50 / 30(개 수)인데 TOTAL 68, SUM 수식 양식은 저장도 막힘 C FTA 문안이 제조국 빈칸을 한국산으로 보고 들어감, "국산"·"Korea, Republic of"는 비원산지로 찍힘 → 원산지 판정을 확인했을 때만, 빈칸은 넣지 않게
+- 바뀐 점
+  - B: 4차 리뷰 때 고친 "CTN 칸은 박스 수만"(아직 커밋 전)으로 해결됨을 SUM 수식 양식으로 확인
+  - C: `source.ts` 원산지는 확인된 값만(`origin_of`), 확인 전이면 `origin_pending`. `calc.ts` `origin_unknown`이 빈 값·확인 전을 "이름(미입력)"·"이름(확인 필요)"로. `fta_origin.ts` 국산·한국산·국내산·대한민국산·쉼표 있는 "Korea, Republic of" 한국으로, 안내 문구 "원산지를 확인하지 않은 품목". `types.ts` `origin_pending`
+  - A: 시험 수정 내용 확정(부속물품에 CTN 입수 10·순중량 3.125·총중량 3.75, 직접 입력 칸 삭제). 파일이 develop에만 있어 이 브랜치에 develop을 병합해야 반영 가능 → 병합은 담당자 확인 후
+  - 명세: FTA 원산지 확인·비원산지 표시·5장 원산지 줄·외부 양식 SUM 수식, 검증 행
+- 남은 점: develop 병합 + 시험 수정 커밋, 검토자 재현 파일로 확인

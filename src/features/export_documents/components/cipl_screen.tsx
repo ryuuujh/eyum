@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, buyer_check, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
@@ -29,7 +29,7 @@ type Ask = { title: string; text?: string; input?: string; ok: string; cancel: b
 
 export function CiplScreen({ country, initial_view, initial_draft }: { country: CountryCode | null; initial_view?: "CI" | "PL"; initial_draft?: string }) {
   const router = useRouter();
-  const { profile } = useAccount();
+  const { profile, status: account_status } = useAccount();
   const who = profile?.name || "담당자";
   const owner = draft_owner(profile?.email);
 
@@ -187,15 +187,19 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   // HOME '이어서 할 작업'에서 ?draft=<id> 로 왔으면 그 초안을 불러온다 (home_work_items.ts). 빠진 품목 확인에 제품 정보가 필요해 불러온 뒤에 연다.
   // 불러오기 확인 창은 그대로 띄운다(지금 작성 중인 내용이 바뀌므로). 끝나면 주소에서 draft를 지워 새로 고침해도 다시 묻지 않게 한다
   useEffect(() => {
-    if (!initial_draft || draft_opened.current || !store || !source || !country) return;
+    // 로그인 정보를 받기 전이면 기다린다 (그 사이 소유자는 "이 브라우저"라 본인 문서도 다른 사람 문서로 보임)
+    if (!initial_draft || draft_opened.current || !store || !source || !country || account_status === "loading") return;
     draft_opened.current = true;
-    const w = load_drafts().find((d) => d.id === initial_draft);
+    // 본인 문서만 연다 (#39 4차 리뷰: 주소의 draft id만 맞으면 같은 브라우저의 다른 사람 초안도 열렸음). [이전 작업] 목록과 같은 기준(draft_owner)
+    const found = load_drafts().find((d) => d.id === initial_draft);
+    const w = found && found.owner === owner ? found : undefined;
     void (async () => {
       const ok = w ? await load_draft(w) : false;
-      if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 브라우저에서 저장한 문서일 수 있습니다.", 5000);
+      if (found && !w) show("다른 사람이 저장한 문서라 열지 않았습니다. 본인 문서만 이어서 열 수 있습니다.", 5000);
+      else if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 브라우저에서 저장한 문서일 수 있습니다.", 5000);
       router.replace(`/export_documents?country=${ok && w ? w.country : country}`, { scroll: false });
     })();
-  }, [initial_draft, store, source, country]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initial_draft, store, source, country, account_status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // FTA 원산지신고 문안 (12/08): EU·영국·튀르키예 건은 6,000유로 이하인지 봐야 해서, CI 통화가 EUR가 아니면 환율(HOME과 같은 수출입은행 매매기준율)을 받는다
   const [rates, set_rates] = useState<RatesState | null>(null);
@@ -261,7 +265,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
   const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
-  const fta = fta_decision(country, ci_total, doc_currency(doc), rates);
+  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc));
   const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------

@@ -8,6 +8,7 @@ import type { Cell } from "exceljs";
 import { line_amount } from "./calc";
 import { load_exceljs } from "./excel_export";
 import { address_format, incoterm_code, place_name, pol_value, terms_place_of } from "./defaults";
+import { country_info } from "./countries";
 import type { Buyer, CountryCode, Shipper, SourceProduct } from "./types";
 
 /**
@@ -154,7 +155,13 @@ const TAX_LINE = /^(tax( code| id| no\.?)?|vat( no\.?)?|tva|uen|gst( no\.?)?|sir
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
 const COUNTRY_LINE = /^(singapore|republic of singapore|france|french republic|(south |republic of )?korea|korea, republic of|r\.?o\.?korea)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
-const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
+const KV = /(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country(?:\s*\/\s*region)?|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]\s*/gi;
+/**
+ * 바이어·수출자 묶음 안의 칸 이름만 적힌 칸 ("Country", "Tel:"). 값이 오른쪽 칸에 있는 표 모양 PI에서 "이름: 값"으로 합쳐 읽는다
+ * (#39 4차 리뷰: "Country | France"면 France가 빠지고 "Country"가 주소에 들어감, 라벨 | 값 두 칸 표면 주소가 통째로 빠짐)
+ */
+const PARTY_LABEL = /^(company(?: name)?|recipient|receiver|consignee name|contact(?: person)?|attn|attention|address|addr|phone(?: number| no\.?)?|tel(?:ephone)?|mobile|cell(?:phone)?|e-?mail|zip ?code|postal ?code|post ?code|city|state|province|country(?:\s*\/\s*region)?|tax ?(?:id|code|no\.?)|vat(?: no\.?)?|uen)\s*[:：]?$/i;
+const label_text = (t: string) => t.replace(/\s*[:：]\s*$/, "");
 
 /** 줄 칸·표 머리글·문서(Currency 칸)의 통화 근거를 합친다. 근거가 서로 다르거나 "$"뿐이면 정하지 않는다 */
 export function resolve_currency(sources: CurrencyHit[]): { code: string | null; note: string; conflict: boolean } {
@@ -314,7 +321,14 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       // 가로 병합(다른 열에서 시작한 Seller 제목 등)은 건너뛰지 않고 바이어 묶음의 끝으로 본다 (#36 리뷰: 판매자 연락처·세금번호가 바이어로 들어가던 문제)
       // "Buyer | 회사명" 처럼 오른쪽 열을 읽을 때, 왼쪽 칸에 다른 라벨(Currency·Seller 등)이 나오면 그 줄부터는 바이어 정보가 아니다.
       // 병합 칸 건너뛰기보다 먼저 본다 (#36 2차 리뷰: 주소 B2:B3 병합 + A3 Seller면 아래 판매자 이메일·세금번호를 읽던 문제)
-      if (r > r0 && col !== c0 && at(r, c0)) break;
+      // 단, 왼쪽 칸이 바이어 칸 이름(Address·Country·Tel 등)이면 "라벨 | 값" 표로 보고 "이름: 값"으로 읽는다 (#39 4차 리뷰)
+      if (r > r0 && col !== c0 && at(r, c0)) {
+        if (!PARTY_LABEL.test(at(r, c0))) break;
+        if (t) lines.push(`${label_text(at(r, c0))}: ${t.replace(/\n+/g, ", ")}`);
+        continue;
+      }
+      // 같은 열에 칸 이름만 있고 값이 오른쪽 칸이면 합친다 ("Country | France" → "Country: France", #39 4차 리뷰)
+      if (t && PARTY_LABEL.test(t) && at(r, col + 1)) { lines.push(`${label_text(t)}: ${at(r, col + 1).replace(/\n+/g, ", ")}`); continue; }
       const master = g.merged?.get(`${r},${col}`);
       if (!t && master && master[1] === col && master[0] < r) continue;
       if (!t || (r > r0 && SECTION.test(t))) break;
@@ -334,7 +348,9 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       });
     });
     // "Country: France"처럼 이름을 붙여 따로 적은 국가도 국가 줄로 본다 (#39 3차 리뷰: 주소에서 빠져 국가 검사를 못 함)
+    // 국가 코드만 적혀 있으면("Country: FR") 영문 국가 이름으로 바꾼다 (주소 국가 검사가 이름으로 찾음)
     let country_line = kv.country ?? "";
+    if (/^[a-z]{2}$/i.test(country_line) && country_info(country_line.toLowerCase())) country_line = country_info(country_line.toLowerCase())!.en;
     plain.forEach((l) => {
       const em = l.match(EMAIL);
       if (em && !b.email) b.email = em[0];
@@ -354,7 +370,9 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     // 주소는 나누지 않고 한 줄로만 가져온다 (12/07). 회사명·담당자·전화·이메일·세금번호 줄은 이미 빠진 상태. PI 읽기에서는 AI로 보내지 않는다
     const parts = [kv.address, ...rest, kv.city, kv.state, kv.postal].filter(Boolean);
     // 국가 줄을 주소 끝에 붙인다. 국가만 있고 주소가 없으면 주소로 쓰지 않는다
-    if (keep_country && parts.length && country_line && !parts.join(" ").toLowerCase().includes(country_line.toLowerCase())) parts.push(country_line);
+    // 이미 주소 끝에 적혀 있을 때만 붙이지 않는다. 주소 중간의 도로 이름("12 Rue de France")은 국가로 보지 않는다 (#39 4차 리뷰)
+    const ends_with_country = parts.join(", ").toLowerCase().replace(/[\s.,]+$/, "").endsWith(country_line.toLowerCase());
+    if (keep_country && parts.length && country_line && !ends_with_country) parts.push(country_line);
     return { b, addr: parts.join(", ") };
   };
 
@@ -600,6 +618,16 @@ export type PiProductTotal = {
  * 수량은 개 수로 더한 뒤 박스 수 = 개 수 ÷ 입수. 나누어떨어지지 않으면 올리지 않고 채우지 않는다
  * (CI 수량 = 박스 × 입수라 올리면 PI보다 수량·금액이 늘어남). 단가는 모든 줄의 개당 단가(CI 통화)가 같을 때만 쓴다.
  */
+/**
+ * 담당자가 PI 단가를 가져오지 않기로 했는지: [수량만 반영]을 켰거나, PI 단가 통화가 CI 통화와 다른데 "CI 통화를 바꿔 반영"을 끔.
+ * 이때는 지금 단가·통화를 그대로 두고 "PI 단가 미반영"(저장 막힘)도 붙이지 않는다 (#39 4차 리뷰)
+ */
+export const pi_keep_price = (qty_only: boolean, pi_price_cur: string | null, now_cur: string, cur_switch: boolean) =>
+  qty_only || (!!pi_price_cur && pi_price_cur !== now_cur && !cur_switch);
+/** 단가를 가져오지 않을 때 CI 반영 값: 단가 null(지금 값 유지)·미반영 표시 없음, 단가·통화 안내는 빼고 수량 안내는 남긴다 */
+export const keep_existing_price = (totals: PiProductTotal[]): PiProductTotal[] =>
+  totals.map((x) => ({ ...x, price: null, price_unresolved: false, notes: [...x.notes.filter((n) => !/단가|통화/.test(n)), "단가는 지금 값 유지"] }));
+
 export function combine_pi_rows(
   rows: (PiItem & { code: string })[], products: SourceProduct[],
   chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD",
