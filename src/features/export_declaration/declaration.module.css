@@ -74,3 +74,31 @@ ul.note li + li { margin-top: 2px; }
 
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--color_text); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px; z-index: 60; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast_fail { background: #c62f2f; }
+
+/* 나눠 보기 (12/09): 왼쪽 작성 안내 · 오른쪽 실제 UNI-PASS. 오른쪽은 스크롤해도 화면에 붙어 있다 */
+.split_wrap { display: grid; gap: 10px; }
+.split_bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: 8px 12px; font-size: 13px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.split_left { min-width: 0; container-type: inline-size; }
+.split_div { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.split_div::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; border-radius: 2px; background: var(--color_border); }
+.split_div:hover::after, .split_div:focus-visible::after, .split_drag .split_div::after { background: var(--color_primary); }
+.split_div:focus-visible { outline: none; }
+.split_right { position: sticky; top: 12px; height: calc(100dvh - 24px); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.split_frame { flex: 1; width: 100%; border: 1px solid var(--color_border); border-radius: var(--radius_card); background: #fff; }
+.split_drag { user-select: none; cursor: col-resize; }
+.split_drag .split_frame { pointer-events: none; }   /* 끄는 중 마우스가 UNI-PASS 안으로 들어가도 놓치지 않게 */
+.split_hint { font-size: 11.5px; color: var(--color_muted); margin: 0; text-align: right; }
+/* UNI-PASS를 열면 이 탭만 화면 폭 제한을 풀어 양쪽을 넓게 쓴다 */
+:global(.main_content):has(.split_open) { max-width: none; }
+/* 왼쪽이 좁아지면 [칸 이름 | 값]을 한 쌍씩 */
+@container (max-width: 720px) {
+  .grid, .grid_n { grid-template-columns: minmax(0, 1fr); }
+  .field { grid-template-columns: 110px minmax(0, 1fr); }
+}
+/* 좁은 화면은 나란히 두지 않는다: 오른쪽·폭 조절을 숨기고 [새 창으로 열기]만 */
+@media (max-width: 1099px) {
+  .split { grid-template-columns: minmax(0, 1fr) !important; }
+  .split_div, .split_right, .split_toggle { display: none; }
+  :global(.main_content):has(.split_open) { max-width: 94rem; }
+}
