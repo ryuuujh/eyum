@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { block_image_of, block_ink_of, image_offset, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_text, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage } from "./coa_document";
+import { block_image_of, block_ink_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_text, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage } from "./coa_document";
 import type { CoaOriginal, CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 
@@ -69,16 +69,17 @@ function paragraph_xml(text: string, options: { bold?: boolean; size?: number; c
   return `<w:p><w:pPr>${props}</w:pPr>${run_xml(options.bullet ? `• ${text}` : text, options)}${tail}</w:p>`;
 }
 
-function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: number[], align?: "center" | "right") {
+/** cell_tail(행, 열): 그 표 칸 단락 끝에 붙일 run (그 칸에 그린 펜 그림 등) */
+function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: number[], align?: "center" | "right", cell_tail?: (row: number, column: number) => string) {
   const columns = Math.max(1, ...rows.map((row) => row.cells.length));
   const width = Math.floor(9600 / columns);
   const border = '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="A3AFC0"/><w:left w:val="single" w:sz="4" w:color="A3AFC0"/><w:bottom w:val="single" w:sz="4" w:color="A3AFC0"/><w:right w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideH w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideV w:val="single" w:sz="4" w:color="A3AFC0"/></w:tblBorders>';
   const grid = `<w:tblGrid>${Array.from({ length: columns }, (_, i) => `<w:gridCol w:w="${widths?.[i] ?? width}"/>`).join("")}</w:tblGrid>`;
   const body = rows
-    .map((row) => {
+    .map((row, r) => {
       const cells = Array.from({ length: columns }, (_, i) => row.cells[i] ?? "");
       return `<w:tr>${row.header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells
-        .map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths?.[i] ?? width}" w:type="dxa"/>${row.header ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : ""}</w:tcPr>${paragraph_xml(cell, { bold: row.header, size: 18, space: 0, align })}</w:tc>`)
+        .map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths?.[i] ?? width}" w:type="dxa"/>${row.header ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : ""}</w:tcPr>${paragraph_xml(cell, { bold: row.header, size: 18, space: 0, align }, cell_tail?.(r, i) ?? "")}</w:tc>`)
         .join("")}</w:tr>`;
     })
     .join("");
@@ -190,17 +191,18 @@ function ink_png(strokes: InkStroke[], unit_mm: number) {
 /**
  * 칸에 펜으로 그린 획 → 그 칸 첫 단락에 붙은 떠 있는 그림(글 앞, 글 밀어내지 않음).
  * 가로는 글 단 왼쪽, 세로는 그 단락 위에서 잰 자리 — 화면에서 그 칸 왼쪽 위에서 잰 자리와 같게 (2026-12-08)
+ * in_cell: 표 칸 단락에 붙일 때 — 가로 기준(column)이 그 표 칸이 되고 그림이 표 칸을 따라간다 (PR #44 리뷰)
  */
-function ink_anchor_xml(strokes: InkStroke[], media: WordMedia[]) {
+function ink_anchor_xml(strokes: InkStroke[], media: WordMedia[], in_cell = false) {
   const png = ink_png(strokes, ink_unit_mm.word);
   if (!png) return "";
   const { n, cx, cy, graphic } = register_image({ data_url: png.data_url, width: png.width, height: png.height, name: "ink" }, media, { width: png.width_mm, height: png.height_mm });
-  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(png.left_mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(png.top_mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${graphic}</wp:anchor></w:drawing></w:r>`;
+  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="${in_cell ? 1 : 0}" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(png.left_mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(png.top_mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${graphic}</wp:anchor></w:drawing></w:r>`;
 }
 
-/** 칸 Word XML의 첫 단락에 펜 그림을 붙인다 */
+/** 칸 Word XML의 첫 단락에 펜 그림을 붙인다 (표 칸에 붙은 획은 표를 만들 때 그 칸에 따로 넣는다) */
 function with_ink_xml(block: DocBlock, xml: string, media: WordMedia[]) {
-  const strokes = block_ink_of(block);
+  const strokes = ink_at(block_ink_of(block), "");
   if (!strokes.length) return xml;
   const at = xml.indexOf("</w:pPr>");
   if (at < 0) return xml;
@@ -208,18 +210,31 @@ function with_ink_xml(block: DocBlock, xml: string, media: WordMedia[]) {
   return xml.slice(0, at + 8) + anchor + xml.slice(at + 8);
 }
 
-/** 칸 HTML 위에 펜 획을 SVG로 겹친다 (PDF, 칸 왼쪽 위 기준) */
-function with_ink_html(block: DocBlock, html: string) {
-  const strokes = block_ink_of(block);
-  if (!strokes.length) return html;
+/** 펜 획 SVG (PDF, 감싼 상자 왼쪽 위 기준) */
+function ink_svg(strokes: InkStroke[]) {
   const u = ink_unit_mm.pdf;
   const paths = strokes.map((stroke) => `<path d="${ink_path(stroke.points)}" stroke="${stroke.color}" stroke-width="${stroke.width}"/>`).join("");
-  return `<div class="ink_host">${html}<svg class="ink" viewBox="0 0 1 1" style="width:${u}mm;height:${u}mm" aria-hidden="true">${paths}</svg></div>`;
+  return `<svg class="ink" viewBox="0 0 1 1" style="width:${u}mm;height:${u}mm" aria-hidden="true">${paths}</svg>`;
+}
+
+/** 칸 HTML 위에 펜 획을 SVG로 겹친다 (PDF, 칸 왼쪽 위 기준. 표 칸에 붙은 획은 표를 만들 때 그 칸에 따로 넣는다) */
+function with_ink_html(block: DocBlock, html: string) {
+  const strokes = ink_at(block_ink_of(block), "");
+  if (!strokes.length) return html;
+  return `<div class="ink_host">${html}${ink_svg(strokes)}</div>`;
 }
 
 function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
   const body = (block: DocBlock, tail = "") => {
-    if (block.kind === "table") return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), undefined, table_align_of(block) ?? undefined);
+    if (block.kind === "table") {
+      // 표 칸에 그린 펜 획은 그 칸 단락에 (행 높이가 화면과 달라도 같은 칸에 남게, PR #44 리뷰)
+      const strokes = block_ink_of(block);
+      const cell_tail = (r: number, c: number) => {
+        const here = ink_at(strokes, `${r}:${c}`);
+        return here.length ? ink_anchor_xml(here, media, true) : "";
+      };
+      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), undefined, table_align_of(block) ?? undefined, cell_tail);
+    }
     if (block.kind === "title") return paragraph_xml(block.target, { bold: true, size: 32, align: "center", space: 160 }, tail);
     if (block.kind === "heading") return paragraph_xml(block.target, { bold: true, size: 24, space: 100 }, tail);
     if (block.kind === "bullet") return paragraph_xml(block.target, { bullet: true }, tail);
@@ -326,8 +341,15 @@ export function blocks_html(blocks: DocBlock[], lang: string) {
     if (block.kind === "table") {
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
       const align = table_align_of(block);
+      // 표 칸에 그린 펜 획은 그 칸 글 위에 (행 높이가 화면과 달라도 같은 칸에 남게, PR #44 리뷰)
+      const strokes = block_ink_of(block);
+      const cell_html = (r: number, i: number) => {
+        const text = html_escape(block.rows[r].cells[i]?.target ?? "");
+        const here = ink_at(strokes, `${r}:${i}`);
+        return here.length ? `<div class="ink_host">${text}${ink_svg(here)}</div>` : text;
+      };
       return `<table${align ? ` class="align_${align}"` : ""}>${block.rows
-        .map((row) => `<tr>${Array.from({ length: columns }, (_, i) => `<${row.header ? "th" : "td"}>${html_escape(row.cells[i]?.target ?? "")}</${row.header ? "th" : "td"}>`).join("")}</tr>`)
+        .map((row, r) => `<tr>${Array.from({ length: columns }, (_, i) => `<${row.header ? "th" : "td"}>${cell_html(r, i)}</${row.header ? "th" : "td"}>`).join("")}</tr>`)
         .join("")}</table>`;
     }
     if (block.kind === "title") return `<h1>${html_escape(block.target)}${tail}</h1>`;
@@ -394,7 +416,7 @@ p { margin: 0 0 4pt; white-space: normal; }
 .signature_blank { position: relative; white-space: pre; }
 .signature_overlay { position: absolute; left: 0; max-width: none; }
 .ink_host { position: relative; }
-.ink { position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.ink { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .inline_image { display: inline-block; vertical-align: baseline; max-width: 100%; }
 </style></head><body>
 <table class="page"><thead><tr><td><div class="page_space"></div></td></tr></thead><tfoot><tr><td><div class="page_space"></div></td></tr></tfoot><tbody><tr><td>

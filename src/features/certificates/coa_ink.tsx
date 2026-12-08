@@ -3,9 +3,10 @@
 // 번역본 위에 펜으로 직접 그리기 (2026-12-08 담당자 요청 — 그려서 붙여 넣는 것 말고 번역문 어디든 펜으로).
 // 번역본 [✎ 펜]을 켜면 번역문 전체 위에 투명한 판이 깔려 글·표·여백 어디든 그린다(끄면 다시 글을 고친다).
 // 한 획은 그 획이 시작된 칸(없으면 가장 가까운 칸)에 붙여 그 칸 왼쪽 위에서 잰 자리로 저장해, 앞 글이 늘어 칸이 밀려도 따라간다.
+// 표 안에서 시작한 획은 그 표 칸(행·열)에 붙인다 — 화면과 인쇄·Word의 행 높이가 달라도 같은 칸에 남게 (PR #44 리뷰).
 // 단위는 번역본 본문 글자 크기(=1)라 확대·축소에 글과 같이 커진다. 내보낸 Word·PDF에도 같은 칸 같은 자리에 겹쳐 들어간다.
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
-import { ink_path, type InkStroke } from "./coa_document";
+import { ink_cell_of, ink_path, type InkStroke } from "./coa_document";
 import styles from "./coa.module.css";
 
 export type PenTool = "pen" | "eraser";
@@ -20,8 +21,8 @@ export const pen_widths = [
   { value: 0.16, label: "보통" },
   { value: 0.28, label: "굵게" },
 ];
-/** 되돌리기 기록: 그린 획 / 지운 획 */
-export type InkUndo = { kind: "add"; id: string } | { kind: "erase"; id: string; index: number; stroke: InkStroke };
+/** 되돌리기 기록: 그린 획 / 지운 획 (그린 획도 그 획을 적어 두어, 마지막 획이 그 획일 때만 뺀다) */
+export type InkUndo = { kind: "add"; id: string; stroke: InkStroke } | { kind: "erase"; id: string; index: number; stroke: InkStroke };
 
 /** 칸에 그린 획 보이기 (칸 왼쪽 위 기준, 글자 크기 단위 — 칸 안에 겹쳐 놓고 마우스는 통과) */
 export function InkLayer({ strokes }: { strokes: InkStroke[] }) {
@@ -55,8 +56,16 @@ function hits(stroke: InkStroke, x: number, y: number) {
   return false;
 }
 
+/** 칸 요소가 가리키는 표 칸 ('행:열', 표 칸이 아니면 "") */
+const cell_of = (element: HTMLElement) => element.dataset.inkCell ?? "";
+const parse_cell = (value: string): [number, number] | undefined => {
+  const match = /^(\d+):(\d+)$/.exec(value);
+  return match ? [Number(match[1]), Number(match[2])] : undefined;
+};
+
 /**
- * 번역본 전체를 덮는 그리기 판. doc = 번역본 문서 요소(글자 크기 단위를 여기서 잰다), 칸은 [data-ink] 요소.
+ * 번역본 전체를 덮는 그리기 판. doc = 번역본 문서 요소(글자 크기 단위를 여기서 잰다), 칸은 [data-ink] 요소
+ * (표 칸은 data-ink = 표 id, data-ink-cell = '행:열').
  * ink_of(id) = 그 칸의 지금 획, on_ink(id, strokes, undo) = 칸의 획을 바꾼다
  */
 export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id: string) => InkStroke[]; on_ink: (id: string, strokes: InkStroke[], undo: InkUndo) => void }) {
@@ -74,16 +83,17 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
   };
   const block_elements = () => [...(layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-ink]") ?? [])];
 
-  /** 화면 점이 속한 칸 (안에 있으면 그 칸, 아니면 세로로 가장 가까운 칸) */
+  /** 화면 점이 속한 칸 (안에 있으면 그 칸, 아니면 세로로 가장 가까운 칸). 표 칸은 표 안에 있으므로 같은 거리면 더 작은 칸 */
   const block_at = (x: number, y: number) => {
-    let best: { element: HTMLElement; rect: DOMRect; distance: number } | null = null;
+    let best: { element: HTMLElement; rect: DOMRect; distance: number; area: number } | null = null;
     for (const element of block_elements()) {
       const rect = element.getBoundingClientRect();
       if (!rect.height) continue;
       const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
       const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
       const distance = dy * 1000 + dx;
-      if (!best || distance < best.distance) best = { element, rect, distance };
+      const area = rect.width * rect.height;
+      if (!best || distance < best.distance || (distance === best.distance && area < best.area)) best = { element, rect, distance, area };
     }
     return best;
   };
@@ -98,7 +108,9 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
       if (!strokes.length) continue;
       const ex = (x - rect.left) / size;
       const ey = (y - rect.top) / size;
-      const index = strokes.findIndex((stroke) => hits(stroke, ex, ey));
+      // 이 요소(표면 표 칸)에 붙은 획만 이 요소 기준 자리로 본다
+      const at = cell_of(element);
+      const index = strokes.findIndex((stroke) => ink_cell_of(stroke) === at && hits(stroke, ex, ey));
       if (index < 0) continue;
       latest.current.on_ink(
         id,
@@ -167,8 +179,9 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
       if (!found || !id) return;
       const local: number[] = [];
       for (let i = 0; i < points.length; i += 2) local.push(round((points[i] - found.rect.left) / size), round((points[i + 1] - found.rect.top) / size));
-      const stroke: InkStroke = { color: pen.color, width: pen.width, points: local };
-      latest.current.on_ink(id, [...latest.current.ink_of(id), stroke], { kind: "add", id });
+      const cell = parse_cell(cell_of(found.element));
+      const stroke: InkStroke = cell ? { color: pen.color, width: pen.width, points: local, cell } : { color: pen.color, width: pen.width, points: local };
+      latest.current.on_ink(id, [...latest.current.ink_of(id), stroke], { kind: "add", id, stroke });
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);

@@ -45,8 +45,12 @@ const signature_labels: Record<string, string> = { ko: "서명·직인", en: "Si
  * 번역본 위에 펜으로 직접 그린 한 획 (2026-12-08). 그 획이 붙은 칸(블록) 왼쪽 위에서 잰 자리로,
  * 단위는 '글자 크기'(번역본 본문 글자 1개 높이 = 1) — 화면 확대·축소에 글과 같이 커지고 작아지며, 글이 늘어 칸이 밀리면 칸을 따라간다.
  * points = [x, y, x, y, …], width = 선 굵기(같은 단위), color = '#rrggbb'
+ * cell = 표 안에서 시작한 획이면 그 표 칸 [행, 열] (0부터). 자리는 그 표 칸 번역 글의 왼쪽 위에서 잰다.
+ *   (PR #44 리뷰: 표 전체 왼쪽 위에서 재면 화면의 행 높이(원문·한국어 뜻·경고가 함께 보임)와 인쇄·Word의 행 높이가 달라
+ *    4행에 그린 체크가 인쇄 화면에서 7행으로 내려갔다. 칸에 붙이면 행 높이가 달라도 그 칸에 남는다)
+ *   cell이 없는 표의 획(그전에 그린 획, 표 칸 밖에서 시작한 획)은 예전처럼 표 왼쪽 위 기준이다.
  */
-export type InkStroke = { color: string; width: number; points: number[] };
+export type InkStroke = { color: string; width: number; points: number[]; cell?: [number, number] };
 /** 내보낼 때 글자 크기 1 = 몇 mm (Word 본문 10pt, PDF 본문 10.5pt) */
 export const ink_unit_mm = { word: 3.53, pdf: 3.7 } as const;
 const ink_max_strokes = 600;
@@ -70,8 +74,23 @@ export function block_ink_of(block: DocBlock): InkStroke[] {
         stroke.points.length <= 20000 &&
         stroke.points.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1000),
     )
-    .slice(0, ink_max_strokes);
+    .slice(0, ink_max_strokes)
+    .map((stroke) => {
+      if (stroke.cell === undefined) return stroke;
+      // 표 칸이 맞으면 그대로, 표가 아니거나 없는 칸이면 칸 표시만 뺀다 (획은 남김)
+      const [r, c]: unknown[] = Array.isArray(stroke.cell) ? stroke.cell : [];
+      const ok = block.kind === "table" && typeof r === "number" && typeof c === "number" && Number.isInteger(r) && Number.isInteger(c) && r >= 0 && c >= 0 && Boolean(block.rows[r]?.cells[c]);
+      if (ok) return stroke;
+      const rest = { ...stroke };
+      delete rest.cell;
+      return rest;
+    });
 }
+
+/** 획이 붙은 표 칸 ('행:열', 표 칸이 아니면 "") */
+export const ink_cell_of = (stroke: InkStroke) => (stroke.cell ? `${stroke.cell[0]}:${stroke.cell[1]}` : "");
+/** 그 표 칸(at = '행:열', 칸 밖·표가 아닌 칸은 "")에 붙은 획만 */
+export const ink_at = (strokes: InkStroke[], at: string) => strokes.filter((stroke) => ink_cell_of(stroke) === at);
 
 /** 한 획 → SVG path (점 사이를 중간점 곡선으로 부드럽게). 점이 하나면 짧은 점 */
 export function ink_path(points: number[], scale = 1) {

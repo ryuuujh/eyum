@@ -60,8 +60,12 @@ export const strict_columns_of = (original: Pick<CoaOriginal, "read_method">) =>
 export const confirmed_pages_of = (translation: Pick<CoaTranslation, "status" | "pages_confirmed"> | null | undefined) =>
   translation?.status === "approved" ? (translation.pages_confirmed ?? []) : [];
 
-export type CoaStatus = "draft" | "review" | "needs_fix" | "approved";
-export const status_labels: Record<CoaStatus, string> = { draft: "임시 저장", review: "검수 대기", needs_fix: "보완 필요", approved: "검수 완료" };
+/**
+ * needs_rereview(재검수 필요): 검수 완료본의 번역 내용을 고쳐 저장했거나 다시 번역한 경우 (PR #44 리뷰 — 팀 공용 DB 초안과 같은 상태).
+ * 고친 사람이 새 승인자가 되지 않고, 다시 [검수 완료]를 눌러야 검수 완료가 된다. 마지막 검수 완료(approved_at·approved_by)는 남긴다
+ */
+export type CoaStatus = "draft" | "review" | "needs_fix" | "approved" | "needs_rereview";
+export const status_labels: Record<CoaStatus, string> = { draft: "임시 저장", review: "검수 대기", needs_fix: "보완 필요", approved: "검수 완료", needs_rereview: "재검수 필요" };
 
 export type HistoryEntry = { at: string; by: string; action: string };
 
@@ -86,6 +90,7 @@ export type CoaTranslation = {
   updated_by: string;
   /** 처음 저장한 뒤 번역 내용을 고쳐 저장한 마지막 시각 (보관함 '수정' 표시). 처음 저장·상태만 바꾼 저장·이름·메모 편집에는 생기지 않음 */
   edited_at?: string;
+  /** 마지막 검수 완료 시각·사람. 재검수 필요가 되어도 남는다 (지금 검수 완료인지는 status로 본다) */
   approved_at: string | null;
   approved_by: string | null;
   history: HistoryEntry[];

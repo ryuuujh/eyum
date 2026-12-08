@@ -183,12 +183,14 @@ const gloss_schema = z.object({ items: z.array(z.object({ index: z.number().int(
 
 export const gloss_limits = { items: 600, chars: 120_000 };
 
-export async function gloss_korean(texts: string[], signal?: AbortSignal) {
+export async function gloss_korean(texts: string[], lang: string, signal?: AbortSignal) {
   const ai = client();
   const input = JSON.stringify(texts.map((text, index) => ({ index, text })));
   const response = await ai.responses.parse({
     model: ai_model,
-    instructions: gloss_prompt,
+    // 번역문의 언어를 알려 같은 글자의 다른 언어 낱말로 읽지 않게 한다 (프랑스어 pain = 빵)
+    instructions: `${gloss_prompt}
+The texts are written in ${language_english(lang)}; read every word as ${language_english(lang)}.`,
     input: [{ role: "user", content: [{ type: "input_text", text: input }] }],
     max_output_tokens: 32000,
     text: { format: zodTextFormat(gloss_schema, "coa_gloss") },

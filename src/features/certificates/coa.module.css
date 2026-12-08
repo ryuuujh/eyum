@@ -233,6 +233,11 @@
   color: var(--color_primary);
 }
 
+.badge[data-status="needs_rereview"] {
+  background: #fff4e5;
+  color: #b45309;
+}
+
 .badge[data-status="unsaved"] {
   background: #fdf2e9;
   color: #c2410c;
@@ -334,6 +339,27 @@
 .pdf_sheet {
   position: relative;
   margin: 0 auto;
+}
+
+/* 직접 그린 PDF 쪽들 (2026-12-08): 모든 쪽 같은 폭, 칸보다 좁으면 가운데 */
+.pdf_pages {
+  display: grid;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+
+.pdf_page {
+  display: block;
+  background: #fff;
+  box-shadow: 0 1px 6px rgb(15 23 42 / 12%);
+}
+
+.pdf_note {
+  margin: 0;
+  padding: 1rem;
+  color: var(--color_muted);
+  font-size: .8rem;
+  text-align: center;
 }
 
 /* PDF 위 투명 덮개: 휠을 칸이 받게 (Ctrl+휠 = 칸 배율, 그냥 휠 = 칸 스크롤) */
@@ -3208,6 +3234,10 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
+}
+
+.ink_cell {
+  position: relative;
 }
 
 .pen_overlay {

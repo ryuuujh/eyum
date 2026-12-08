@@ -2,12 +2,13 @@
 
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { block_ink_of, table_align_of, blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, block_image_of, image_place, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { block_ink_of, ink_at, table_align_of, blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, block_image_of, image_place, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SignatureLine } from "./coa_seal_picker";
-import { PenBar, PenOverlay, pen_colors, pen_widths, type InkUndo, type PenState } from "./coa_ink";
+import { InkLayer, PenBar, PenOverlay, pen_colors, pen_widths, type InkUndo, type PenState } from "./coa_ink";
 import { is_image_mime } from "./coa_files";
-import { fetch_gloss, load_gloss, needs_gloss, save_gloss, type GlossMap } from "./coa_gloss";
+import { fetch_gloss, gloss_key_of, load_gloss, needs_gloss, save_gloss, type GlossMap } from "./coa_gloss";
+import { open_pdf, pdf_max_pages, render_pdf_page, type PdfDoc } from "./coa_pdf_render";
 import styles from "./coa.module.css";
 
 const zoom_steps = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -245,6 +246,38 @@ function useBoxSize<T extends HTMLElement>() {
   return { ref, ...size };
 }
 
+/**
+ * 확대·축소해도 보고 있던 곳(칸 가운데)이 그대로 있게 칸 스크롤을 맞춘다 (2026-12-08 담당자 요청 — 확대하면 스크롤이 왼쪽 끝에 그대로라
+ * 가운데 있던 문서가 오른쪽으로 밀리고 왼쪽 빈 회색만 보여 헷갈림). 스크롤할 때마다 칸 가운데가 내용의 어디(비율)인지 기억해 두고,
+ * 크기가 바뀐 뒤 같은 비율 자리를 다시 칸 가운데로. 처음에는 가로 가운데·맨 위
+ */
+function useZoomAnchor(ref: RefObject<HTMLElement | null>, size_key: number) {
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!box) return;
+    const remember = () => {
+      anchor.current = {
+        x: box.scrollWidth ? (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth : 0.5,
+        y: box.scrollHeight ? (box.scrollTop + box.clientHeight / 2) / box.scrollHeight : 0,
+      };
+    };
+    box.addEventListener("scroll", remember, { passive: true });
+    return () => box.removeEventListener("scroll", remember);
+  }, [ref]);
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!box || !size_key) return;
+    scroll_to_anchor(box, anchor.current);
+  }, [ref, size_key]);
+}
+
+/** 기억한 비율 자리(없으면 가로 가운데·세로는 그대로)를 칸 가운데로 */
+function scroll_to_anchor(box: HTMLElement, at: { x: number; y: number } | null) {
+  box.scrollLeft = Math.max(0, (at?.x ?? 0.5) * box.scrollWidth - box.clientWidth / 2);
+  if (at) box.scrollTop = Math.max(0, at.y * box.scrollHeight - box.clientHeight / 2);
+}
+
 const page_ratio = 1.415; // A4 세로/가로 (어림값)
 const page_gap = 12;
 const max_sheet = 832; // 폭 맞춤 최대 폭 (글자 원본 .doc 최대 폭 52rem과 같게)
@@ -260,6 +293,7 @@ function PdfFrame({ url, pages, title, zoom }: { url: string; pages: number; tit
   const fit_width = Math.min(width, max_sheet, expanded && box_height ? page_fit : Number.POSITIVE_INFINITY);
   const frame_width = Math.round(Math.max(fit_width, 200) * zoom);
   const height = width && box_height ? Math.round(count * ((frame_width - page_gap * 2) * page_ratio + page_gap) + page_gap) : undefined;
+  useZoomAnchor(ref, height ? frame_width : 0);
   return (
     <div ref={ref} className={styles.pdf_wrap}>
       {/* 칸 크기를 잰 뒤에 띄워야 미리보기가 처음부터 맞는 배율로 열린다 */}
@@ -275,6 +309,96 @@ function PdfFrame({ url, pages, title, zoom }: { url: string; pages: number; tit
   );
 }
 
+/**
+ * 원본 PDF를 쪽마다 직접 그린다 (2026-12-08 담당자 요청 — 브라우저 PDF 보기는 쪽을 틀 폭보다 훨씬 작게 그렸음).
+ * 모든 쪽을 같은 폭(칸 폭, 최대 832px)에 맞춰 위아래로 잇고, 확대하면 그 폭에 배율을 곱한다. 크게 보기 100%는 첫 쪽이 칸 높이에 다 들어오는 폭.
+ * 화면 근처의 쪽만 그리고(멀어지면 비움) 확대·축소가 멈춘 뒤 다시 선명하게 그린다. 열지 못하는 PDF(암호 등)는 예전 브라우저 PDF 보기로.
+ * 파일이 바뀌면 key로 새로 만든다
+ */
+function PdfPages({ file, url, pages, title, zoom }: { file: Blob; url: string; pages: number; title: string; zoom: number }) {
+  const { ref, width, height: box_height } = useBoxSize<HTMLDivElement>();
+  const expanded = useContext(ExpandedContext);
+  const [doc, set_doc] = useState<PdfDoc | null>(null);
+  const [failed, set_failed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let opened: PdfDoc | null = null;
+    open_pdf(file)
+      .then((result) => {
+        if (alive) {
+          opened = result;
+          set_doc(result);
+        } else void result.proxy.loadingTask.destroy();
+      })
+      .catch(() => {
+        if (alive) set_failed(true);
+      });
+    return () => {
+      alive = false;
+      if (opened) void opened.proxy.loadingTask.destroy();
+    };
+  }, [file]);
+  const first = doc?.sizes[0];
+  const first_ratio = first ? first.height / first.width : page_ratio;
+  const page_fit = (box_height - page_gap * 2) / first_ratio + page_gap * 2;
+  const fit_width = Math.min(width, max_sheet, expanded && box_height ? page_fit : Number.POSITIVE_INFINITY);
+  const sheet_width = Math.round(Math.max(fit_width, 200) * zoom);
+  const page_width = sheet_width - page_gap * 2;
+  useZoomAnchor(ref, doc && width ? sheet_width : 0);
+  if (failed) return <PdfFrame url={url} pages={pages} title={title} zoom={zoom} />;
+  return (
+    <div ref={ref} className={styles.pdf_wrap}>
+      {doc && width ? (
+        <div className={styles.pdf_pages} style={{ width: `${sheet_width}px`, padding: `${page_gap}px`, gap: `${page_gap}px` }}>
+          {doc.sizes.map((size, index) => (
+            <PdfPageCanvas key={index} doc={doc} index={index} width={page_width} height={Math.round((page_width * size.height) / size.width)} scroll_root={ref} />
+          ))}
+          {doc.proxy.numPages > pdf_max_pages && <p className={styles.pdf_note}>앞 {pdf_max_pages}쪽만 보여 줍니다 (전체 {doc.proxy.numPages}쪽).</p>}
+        </div>
+      ) : (
+        <p className={styles.pdf_note}>원본 PDF를 여는 중…</p>
+      )}
+    </div>
+  );
+}
+
+/** PDF 한 쪽: 칸에서 보이는 곳 근처(위아래 1200px)에 오면 그리고, 멀어지면 캔버스를 비워 메모리를 돌려준다 */
+function PdfPageCanvas({ doc, index, width, height, scroll_root }: { doc: PdfDoc; index: number; width: number; height: number; scroll_root: RefObject<HTMLElement | null> }) {
+  const canvas_ref = useRef<HTMLCanvasElement>(null);
+  const [near, set_near] = useState(false);
+  useEffect(() => {
+    const canvas = canvas_ref.current;
+    if (!canvas) return;
+    const observer = new IntersectionObserver(([entry]) => set_near(entry.isIntersecting), { root: scroll_root.current?.parentElement ?? null, rootMargin: "1200px 0px" });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [scroll_root]);
+  useEffect(() => {
+    const canvas = canvas_ref.current;
+    if (!canvas) return;
+    if (!near) {
+      clear_canvas(canvas);
+      return;
+    }
+    // 확대·축소를 연달아 누르면 마지막 크기로 한 번만 다시 그린다 (그 사이에는 이전 그림을 늘려 보여 줌)
+    let job: ReturnType<typeof render_pdf_page> | null = null;
+    const timer = window.setTimeout(() => {
+      job = render_pdf_page(doc, index, canvas, width);
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      job?.cancel();
+    };
+  }, [doc, index, width, near]);
+  return <canvas ref={canvas_ref} className={styles.pdf_page} style={{ width: `${width}px`, height: `${height}px` }} role="img" aria-label={`원본 ${index + 1}쪽`} />;
+}
+
+/** 멀어진 쪽의 그림을 비운다 (캔버스 크기를 0으로) */
+function clear_canvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 // 이미지 원본: PDF와 같이 칸 폭에 맞추고, 확대하면 커지고 스크롤한다.
 // 크게 보기에서는 100%일 때 그림 전체가 화면(칸 높이)에 다 들어오게 맞춘다.
 function FitImage({ url, title, zoom }: { url: string; title: string; zoom: number }) {
@@ -283,6 +407,8 @@ function FitImage({ url, title, zoom }: { url: string; title: string; zoom: numb
   const [ratio, set_ratio] = useState(0); // 그림 가로/세로
   const pad = 24;
   const height_fit = expanded && height && ratio ? (height - pad) * ratio : Number.POSITIVE_INFINITY;
+  const shown_width = width ? Math.round(Math.min(width - pad, max_sheet, height_fit) * zoom) : 0;
+  useZoomAnchor(ref, ratio ? shown_width : 0);
   return (
     <div ref={ref} className={styles.image_wrap}>
       {/* eslint-disable-next-line @next/next/no-img-element -- 사용자가 올린 원본 파일(blob)을 그대로 보여 준다 */}
@@ -290,7 +416,7 @@ function FitImage({ url, title, zoom }: { url: string; title: string; zoom: numb
         src={url}
         alt={`원본 성적서: ${title}`}
         onLoad={(event) => set_ratio(event.currentTarget.naturalWidth / Math.max(1, event.currentTarget.naturalHeight))}
-        style={width ? { width: `${Math.round(Math.min(width - pad, max_sheet, height_fit) * zoom)}px`, height: "auto" } : undefined}
+        style={width ? { width: `${shown_width}px`, height: "auto" } : undefined}
       />
     </div>
   );
@@ -356,7 +482,7 @@ export function OriginalPane({
       {!file ? (
         <div className={styles.empty_pane}>원본이 없습니다.</div>
       ) : showing === "file" && is_pdf && url ? (
-        <PdfFrame url={url} pages={pages ?? 1} title={title} zoom={zoom.zoom} />
+        <PdfPages key={url} file={file} url={url} pages={pages ?? 1} title={title} zoom={zoom.zoom} />
       ) : showing === "file" && is_image && url ? (
         <FitImage url={url} title={title} zoom={zoom.zoom} />
       ) : blocks.length ? (
@@ -1093,6 +1219,7 @@ export function TranslationPane({
   working,
   target_lang,
   source_lang,
+  doc_gen = 0,
 }: {
   blocks: DocBlock[];
   /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
@@ -1115,6 +1242,8 @@ export function TranslationPane({
   target_lang: string;
   /** 원본 언어 (한국어 원본이면 [한국어 함께]를 숨긴다 — 원문이 이미 한국어) */
   source_lang?: string;
+  /** 번역문이 통째로 바뀔 때(AI 다시 번역·다른 번역본 열기·삭제) 늘어나는 수. 바뀌면 펜 되돌리기 기록을 비운다 */
+  doc_gen?: number;
 }) {
   const zoom = useZoom();
   const [show_source, set_show_source] = useState(true);
@@ -1136,10 +1265,11 @@ export function TranslationPane({
     }
     return [...out];
   }, [blocks, target_lang]);
-  const gloss_missing = gloss_texts.filter((text) => gloss[text] === undefined);
+  const gloss_missing = gloss_texts.filter((text) => gloss[gloss_key_of(target_lang, text)] === undefined);
   /** 뜻이 없는 번역문만 AI에 묻는다 (한 번에 너무 많으면 나눠서) */
   async function make_gloss(known: GlossMap) {
-    const todo = gloss_texts.filter((text) => known[text] === undefined);
+    const todo = gloss_texts.filter((text) => known[gloss_key_of(target_lang, text)] === undefined);
+    const lang = target_lang;
     if (!todo.length) return;
     gloss_abort.current?.abort();
     const controller = new AbortController();
@@ -1156,10 +1286,10 @@ export function TranslationPane({
           chunk.push(todo[start++]);
         }
         if (!chunk.length) chunk.push(todo[start++].slice(0, 60_000));
-        const korean = await fetch_gloss(chunk, controller.signal);
+        const korean = await fetch_gloss(chunk, lang, controller.signal);
         const added: GlossMap = {};
         chunk.forEach((text, index) => {
-          if (korean[index]) added[text] = korean[index];
+          if (korean[index]) added[gloss_key_of(lang, text)] = korean[index];
         });
         current = save_gloss(current, added);
         set_gloss(current);
@@ -1183,7 +1313,7 @@ export function TranslationPane({
   /** 번역문 아래 한국어 뜻 한 줄 (뜻이 필요 없는 숫자·코드 칸은 비움) */
   const gloss_line = (text: string) => {
     if (!gloss_on || !needs_gloss(text)) return null;
-    const korean = gloss[text.trim()];
+    const korean = gloss[gloss_key_of(target_lang, text)];
     if (korean !== undefined) return <div className={styles.gloss_hint}>{korean}</div>;
     if (gloss_busy) return null;
     return <div className={`${styles.gloss_hint} ${styles.gloss_missing}`}>한국어 뜻 없음 (고친 글은 위 [한국어 뜻 만들기])</div>;
@@ -1238,7 +1368,11 @@ export function TranslationPane({
   // 칸 이미지 넣기·빼기 (빼면 image 항목을 없앤다)
   // 펜으로 직접 그리기 (2026-12-08): null이면 꺼짐. 되돌리기는 이번에 그리고 지운 것만
   const [pen, set_pen] = useState<PenState | null>(null);
-  const [undo, set_undo] = useState<InkUndo[]>([]);
+  // 되돌리기 기록은 그 기록을 만든 번역문(doc_gen)에서만 쓴다 (PR #44 리뷰: 다시 번역한 뒤 되돌리기를 누르면
+  // 앞 번역문에서 지운 서명 획이 새 번역문에 되살아났다. 칸 id(b1, b2…)가 새 번역에서도 같아서)
+  const [undo_box, set_undo_box] = useState<{ gen: number; list: InkUndo[] }>({ gen: doc_gen, list: [] });
+  const undo = undo_box.gen === doc_gen ? undo_box.list : [];
+  const set_undo = (list: InkUndo[]) => set_undo_box({ gen: doc_gen, list });
   // 빠르게 이어지는 획·지우개에도 마지막 칸 상태를 쓰게
   const latest_blocks = useRef(blocks);
   useEffect(() => {
@@ -1279,8 +1413,11 @@ export function TranslationPane({
     if (!last) return;
     set_undo(undo.slice(0, -1));
     const strokes = ink_of(last.id);
-    if (last.kind === "add") write_ink(last.id, strokes.slice(0, -1));
-    else write_ink(last.id, [...strokes.slice(0, last.index), last.stroke, ...strokes.slice(last.index)]);
+    // 그린 획 되돌리기: 그 칸의 마지막 획이 그때 그린 획일 때만 뺀다 (다른 경로로 칸이 바뀌었으면 건드리지 않음)
+    if (last.kind === "add") {
+      const top = strokes.at(-1);
+      if (top && JSON.stringify(top) === JSON.stringify(last.stroke)) write_ink(last.id, strokes.slice(0, -1));
+    } else write_ink(last.id, [...strokes.slice(0, last.index), last.stroke, ...strokes.slice(last.index)]);
   };
   const has_ink = blocks.some((block) => block.ink?.length);
   const clear_ink = () => {
@@ -1369,8 +1506,9 @@ export function TranslationPane({
     if (block.kind === "table") {
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
       const image = block_image_of(block);
+      const strokes = block_ink_of(block);
       return (
-        <BlockImageEditor key={block.id} image={image} place={image ? image_place(block, image) : "below"} signature={false} ink_id={block.id} ink={block_ink_of(block)} on_pen={() => start_pen(block.id)} on_change={(next) => set_image(block.id, next)}>
+        <BlockImageEditor key={block.id} image={image} place={image ? image_place(block, image) : "below"} signature={false} ink_id={block.id} ink={ink_at(strokes, "")} on_pen={() => start_pen(block.id)} on_change={(next) => set_image(block.id, next)}>
         {/* 표 글 정렬은 AI가 원본을 보고 정한 대로 (2026-12-08) */}
         <table className={`${styles.doc_table} ${styles.edit_table}`} data-align={table_align_of(block) ?? undefined}>
           <tbody>
@@ -1384,7 +1522,11 @@ export function TranslationPane({
                   return (
                     <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
                       {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
-                      <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
+                      {/* 펜 획은 이 표 칸 번역 글 왼쪽 위 기준 (원문·한국어 뜻·경고 줄이 있어도 인쇄·Word와 같은 칸에 남게, PR #44 리뷰) */}
+                      <div className={styles.ink_cell} data-ink={block.id} data-ink-cell={`${r}:${c}`}>
+                        <InkLayer strokes={ink_at(strokes, `${r}:${c}`)} />
+                        <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
+                      </div>
                       {gloss_line(cell.target)}
                       {issues.length > 0 && (
                         <IssueNotes
@@ -1523,7 +1665,7 @@ export function TranslationPane({
                 ink_of={ink_of}
                 on_ink={(id, strokes, step) => {
                   write_ink(id, strokes);
-                  set_undo((list) => [...list, step].slice(-200));
+                  set_undo_box((box) => ({ gen: doc_gen, list: [...(box.gen === doc_gen ? box.list : []), step].slice(-200) }));
                 }}
               />
             )}
