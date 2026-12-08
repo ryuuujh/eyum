@@ -1,5 +1,5 @@
 // ① 싱가포르 HS 8자리 후보 목록 패널 회귀 시험(2026-12-08)
-//   - 오른쪽 요약 칸: 후보 수·안내·출처·‘후보 목록 펼치기’만(표는 없음). 펼친 표는 카드 밖 패널(HS 코드 | 영문 품명 | 단위)에 있다.
+//   - 오른쪽 요약 칸: 후보 수·안내·출처·‘후보 목록 펼치기’만(표는 없음). 펼친 표는 카드 밖 패널에 있다(번역 없는 이 가상 목록은 HS 코드 | 영문 원문 | 단위 3열).
 //   - 후보 수·순서·코드·품명·단위·출처를 조회 결과 그대로 보인다.
 //   - 제품·국가·HS를 바꾸거나 ① 단계를 떠나면 열린 목록이 따라오지 않는다(sg_hs_list_key·sg_hs_list_open).
 //   - HS 미등록·조회 중·실패·자료 없음·후보 0개면 패널을 만들지 않는다. 후보 1개는 요약 칸에 바로 보인다.
@@ -51,13 +51,15 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
   const shown = panel(view, true);
   assert.match(shown, /싱가포르 HS 8자리 후보 <!-- -->10<!-- -->개|싱가포르 HS 8자리 후보 10개/);
   assert.match(shown, /data-sg-hs-close/);
-  assert.match(shown, /<th scope="col">HS 코드<\/th><th scope="col">영문 품명<\/th><th scope="col">단위<\/th>/, '머리 줄 순서');
+  assert.match(shown, /<th scope="col">HS 코드<\/th><th scope="col">영문 원문<\/th><th scope="col">단위<\/th>/, '번역이 없는 목록은 3열 머리 줄');
+  assert.match(shown, /data-sg-hs-columns="3"/);
+  assert.doesNotMatch(shown, /한국어 번역|data-sg-hs-ko/, '번역 열·안내 없음');
 });
 
 test('패널 표는 조회 결과의 수·순서·코드·품명(긴 품명 전체)·단위·출처를 그대로 보인다', () => {
   const view = sg_hs_view('190190', ok(virtual_rows));
   const html = decode(panel(view, true));
-  const rows = [...html.matchAll(/<tr data-sg-hs-row="(\d{8})"><th[^>]*>([^<]+)<\/th><td[^>]*>([^<]+)<\/td><td[^>]*><span[^>]*>단위 <\/span>([^<]+)<\/td><\/tr>/g)];
+  const rows = [...html.matchAll(/<tr data-sg-hs-row="(\d{8})"><th[^>]*>([^<]+)<\/th><td[^>]*><span lang="en"[^>]*>([^<]+)<\/span><\/td><td[^>]*><span[^>]*>단위 <\/span>([^<]+)<\/td><\/tr>/g)];
   assert.equal(rows.length, 10, '후보 10행');
   rows.forEach((row, i) => {
     const want = virtual_rows[i];
