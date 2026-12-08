@@ -14,7 +14,9 @@ import { make_saved_draft, restore_draft, type AreaInput, type SavedDraft } from
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_saved_work, type SavedWork, type WorkState } from './label_storage.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { AccountChangedError, type WorkFailure, type WorkInfo, type WorkRepository, type WorkSaveResult, type WorkSummary } from './work_repository.ts';
+import { classify_store_error, type StoreKind } from './store_readiness.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { AccountChangedError, type WorkFailure, type WorkInfo, type WorkLink, type WorkRepository, type WorkSaveResult, type WorkSummary } from './work_repository.ts';
 
 const summary_columns = 'id, state, reviewer, product_code, product_name, label_key, country_code, pack, saved_at, revision';
 const full_columns = 'id, state, reviewer, product_code, product_name, saved, revision';
@@ -33,8 +35,14 @@ function to_work(row: FullRow): SavedWork | null {
 }
 // 오류 분류: 권한(42501)·충돌(40001)·검사 거절(23514·22023 등)·네트워크 그 밖은 저장소 오류.
 export function classify_work_error(error: unknown): WorkFailure {
-  const e = (error ?? {}) as { code?: string; message?: string; status?: number };
+  const e = (error ?? {}) as { code?: string; message?: string; details?: string; status?: number };
   if (e.code === '40001') return 'conflict';
+  // 12/8(34): 저장 함수·표가 아직 적용되지 않았거나(오류 문장에 label_work_save·label_works가 보일 때만) 서명이 달라 찾지 못한 경우 → 저장 기능 준비 중. 이름이 없으면 단정하지 않는다.
+  const store_kind = classify_store_error(error, ['label_work_save', 'label_works']);
+  if (store_kind === 'not_deployed' || store_kind === 'rpc_missing') return 'not_deployed';
+  if (e.code === '42501' && /permission denied|row-level security/i.test(`${e.message ?? ''} ${e.details ?? ''}`)) return 'permission';
+  // 12/8(발견 사항 29): 두 창·PC가 같은 작업을 동시에 처음 저장하면 늦은 쪽이 임시저장 고유 제약(label_works_one_temp)에 걸린다 → 다른 곳에서 먼저 저장된 것이므로 충돌. 제약 이름이 오류에 보일 때만 충돌로 보고, 다른 고유 제약·이름을 알 수 없는 23505는 보수적으로 일반 저장 오류로 둔다.
+  if (e.code === '23505') return /label_works_one_temp/.test(`${e.message ?? ''} ${e.details ?? ''}`) ? 'conflict' : 'storage';
   if (e.code === '42501') return 'not_signed_in';
   if (e.code === '23514' || e.code === '22023' || e.code === '22P02') return 'invalid';
   if (error instanceof TypeError || e.status === 0 || /fetch|network|timeout|failed to/i.test(e.message ?? '')) return 'network';
@@ -51,6 +59,13 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
 
   return {
     mode: 'db',
+    // 12/8(34): 준비 상태 확인 — 현재 계정 권한으로 label_works를 1건만 읽는 조회(저장 함수는 부르지 않는다). 성공해도 최신 저장 함수·권한은 확인되지 않아 'unverified'.
+    async probe(): Promise<StoreKind> {
+      await ensure();
+      const { error } = await works().select('id').limit(1);
+      await ensure();
+      return error ? classify_store_error(error, ['label_works']) : 'unverified';
+    },
     async list() {
       await ensure();
       const { data, error } = await works().select(summary_columns).order('saved_at', { ascending: false }).limit(list_limit);
@@ -77,7 +92,7 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
       if ((await read(max_pages * page, max_pages * page)).length > 0) throw new Error('작성 중 작업이 조회 상한을 넘었습니다.');
       return after([...found.values()]);
     },
-    async save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base_revision: number | null): Promise<WorkSaveResult> {
+    async save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null): Promise<WorkSaveResult> {
       try {
         await ensure();
         const reviewer = info.reviewer?.trim() ?? '';
@@ -85,7 +100,7 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
         const saved: SavedDraft = make_saved_draft(original, current, now, area_input);
         const { data, error } = await client.rpc('label_work_save', {
           p_owner_id: user_id, p_state: state, p_label_key: saved.key, p_product_code: info.product_code, p_product_name: info.product_name,
-          p_country_code: current.draft.country.toUpperCase(), p_pack: current.draft.pack, p_reviewer: state === 'final' ? reviewer : null, p_saved: saved, p_base_revision: base_revision,
+          p_country_code: current.draft.country.toUpperCase(), p_pack: current.draft.pack, p_reviewer: state === 'final' ? reviewer : null, p_saved: saved, p_base_work_id: base?.id ?? null, p_base_revision: base?.revision ?? null,
         });
         if (error) {
           // 계정이 바뀐 탓이면 결과를 버린다(성공·실패 표시 없음).

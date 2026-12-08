@@ -535,3 +535,39 @@
 - **작업 지시**: 문서만 보완. 발견 사항 01~22 전체를 사용자 제공 인수인계 기록 기준으로 `feature_spec.md` §33에 반영하고, SQL 초안 공유 조건(미실행·협의용)을 명시. 소스·SQL 수정·Git·테스트 재실행 금지.
 - **바뀐 점**: `feature_spec.md` §33의 불완전한 대장을 전체 표로 교체(기존 §33의 다른 내용·역사적 기록은 유지). 나머지 문서는 §33을 참조. 소스코드·SQL 변경 없음.
 - **AI 사용**: Claude Code(Claude Sonnet 5.5). 코드 조사 없이 사용자 제공 기록을 옮김.
+
+## 2026-12-08 발견 사항 24번 수정 및 회귀 검증
+- **작업 지시**: PR #40 검토 의견 ①(저장본에서 제조일 체크를 껐다 켜면 수동 기한이 자동 계산으로 돌아가지 않음)을 24번으로 실제 수정하고 회귀 테스트·담당 문서 갱신까지 완료. 24번 외 기능 코드·팀원 코드·SQL·DB·AI·Git·서버 변경 금지. 저장본 4개(localStorage, 제품 코드 `p-mxcwjoaf`)는 제품 mock 초기화(32번)로 복원이 보류 중이라 모의 데이터로만 검증.
+- **바뀐 점**: `services/workspace_state.ts`의 `expiry_on_date_change()`에 제조일 꺼짐→켜짐 전환 처리 추가, `tests/label_manufactured_toggle.test.mjs`에 8개 추가(수정 전 6개 실패 재현 후 통과). 문서 4개에 §34·발견 사항 23~33 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 25·26 수정, 27~31 DB 담당 협의, 32·33 협의, 23 주상준 협의, 실제 브라우저·PDF 확인(제품 복구 또는 안전한 검증 환경 필요).
+
+## 2026-12-08 발견 사항 05·25·26 번역 검증 오류 수정
+- **작업 지시**: SG 영어 주의 문구 번역 필요 오분류(05), 부정·금지 의미 반전 누락(25), 영어 원문 `May contain`과 실제 함유 구분 실패(26)를 먼저 실패 테스트로 재현한 뒤 수정. 24번 수정 보존, AI 승인·호출 한도·전송 범위·팀원 코드·SQL·DB·실제 AI·Git·서버 변경 금지.
+- **바뀐 점**: `ai_checks.ts`(부정 사전 확장, 성분별 의미 비교, 조건 보존, `clearly_english`), `ai_translation.ts`(통합 사전·역번역 보조 전달), `precaution_note.ts`·`label_workspace.tsx`(`edit_note_typed`), 신규 `tests/precaution_meaning.test.mjs`. 문서 4개에 §35 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·번역 POST·공유 DB 접근·팀원 코드 변경 없음(모의 응답 테스트만).
+- **남은 점**: 키워드 기반 한계 사례(괄호 안 성분 뒤바뀜·조건 내용 변경·사전 밖 성분), 기존 `않` 과차단, 실제 브라우저·PDF·실제 AI 확인(제품 복구 또는 안전한 환경 필요), 27~33 협의.
+
+## 2026-12-08 PR #40 SQL 임시저장 오류(27·28) 수정 및 DB 통합 검토(34)
+- **작업 지시**: 유정현·채주현의 PR #40 검토에서 `label_work_save`의 RETURN QUERY 뒤 함수 실행이 계속되는 오류(27·28)를 SQL 초안에서 최소 수정하고 구조 검증. 34번(로그인 시 DB 표 미적용·organizations 의존)은 읽기 전용 분석, 35~38은 기록만. 실제 DB 적용·SQL 실행·패키지 설치·DB 구성·AI·Git·서버 변경 금지.
+- **바뀐 점**: `db_draft/label_works.sql`에 `return;` 2줄, 신규 `tests/label_works_sql_flow.test.mjs`(구조 검사 5개). 문서 4개에 §36 기록. 기능 코드(저장소·화면) 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 검증(유정현·채주현), 채주현의 "두 줄 수정안" 전달 시 대조, 29~31·35~38 수정, 34 해결책 협의(적용 순서·개발용 저장 모드), 32 고정 ID 예시 제품 협의.
+
+## 2026-12-08 발견 사항 29~31 저장 경쟁 상태·revision 관리 수정
+- **작업 지시**: 29(동시 최초 저장 고유 제약 충돌 분류), 30(삭제 후 재저장 revision 초기화), 31(저장 중 추가 수정 시 dirty·최신 입력 보호, 최종 저장 포함)을 모의 Supabase와 지연 응답으로 재현·수정. 이전 수정(24·05·25·26·27·28)·SQL·팀원 코드·제품 코드·실제 DB·AI·Git·서버 변경 금지.
+- **바뀐 점**: `supabase_work_repository.ts`(23505 분류), 신규 `save_session.ts`(저장·삭제 상태 처리), `label_workspace.tsx`(수정 번호·중복 저장 차단·응답 반영·삭제 후 revision 초기화), 모의 DB에 임시저장 고유 제약 경쟁 훅, 신규 `work_save_race.test.mjs`, 소스 문자열 검사 2건을 새 구조에 맞게 갱신. 문서 4개에 §37 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 동시 실행·다중 브라우저·화면 흐름 검증, 29의 서버(SQL) 쪽 처리 협의, 35~38 수정, 32 복구 검증(채주현 반영 후).
+
+## 2026-12-08 발견 사항 39 초안 고유 ID·revision 동시 검증
+- **작업 지시**: 유정현이 격리 PostgreSQL에서 재현한 "최종 저장 → 새 초안(revision 1) → 오래된 창의 옛 초안 저장이 새 초안을 덮음"을 수정 전 재현 후 SQL 초안·저장소·화면 연결을 ID+revision 동시 검증으로 수정, 30·31번 연계(늦은 삭제·저장 응답, 저장↔삭제 경쟁) 확인, 34번은 협의 결과만 기록. 이전 수정 보존, 실제 DB·migration·SQL 실행·팀원 코드·AI·Git·서버 변경 금지.
+- **바뀐 점**: `db_draft/label_works.sql`(`p_base_work_id`, 이전 서명 drop, 권한 서명), `work_repository.ts`·`supabase_work_repository.ts`(`WorkLink`, 인자 전달), `save_session.ts`(연결·`load_changed`·삭제 직렬화), `label_workspace.tsx`(연결 상태), 모의 DB 규칙, 신규 `work_link_39.test.mjs`, SQL 구조 테스트 확장, 기존 호출 테스트 갱신. 문서 4개에 §38 기록(유정현 의견 원문, 재검증 요청 자료 포함).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·정식 migration 생성·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 재검증(유정현), 별도 migration PR·적용 순서, 34 단계별 기능 구현, 35~38 수정, 저장 중 AI 번역 적용 등 입력 외 경로 검증, 32 제품 복구 검증.
+
+## 2026-12-08 발견 사항 34 DB 적용 단계별 기능 활성화
+- **작업 지시**: 유정현과 합의한 3단계(표 미적용 → label_works 적용 → 조직 표 적용)에 맞춰, 로그인 환경에서 필요한 DB 객체가 없을 때 계정 저장·이전 작업·공용 사업자 목록만 '준비 중'으로 제한하고 작성·미리보기·검토용 PDF·사업자 직접 입력은 유지. 개인 작업 저장과 공용 사업자를 독립 판단, 오류 구분, DB 오류의 localStorage 자동 전환 금지, 준비 확인에 저장 함수 호출 금지. 40·41번은 기록만. SQL 초안 수정·실제 DB·migration·팀원 코드·제품 브랜치 반영·AI·Git·서버 변경 금지.
+- **바뀐 점**: 신규 `services/store_readiness.ts`, `supabase_work_repository.ts`·`supabase_party_repository.ts`(`probe()`, 오류 분류), `work_repository.ts`·`local_party_store.ts`(실패 종류·안내), `use_label_account.ts`(계정 범위당 1회 확인), `label_workspace.tsx`(단계별 제한·안내), `home_work_items.ts`(`not_ready`), 신규 `store_readiness.test.mjs`, 소스 문자열 검사 2건 갱신. 문서 4개에 §39 기록(팀원 원문 포함).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·정식 migration 생성·팀원 코드 변경·제품 브랜치 반영 없음.
+- **남은 점**: 준비 상태 확인용 DB 인터페이스·조직 소속 승인 구조 협의(유정현·채주현), 실제 PostgreSQL·PostgREST 오류 문장·UI 검증, HOME `not_ready` 표시 협의(주상준), 35~38·23·40·41 후속, 32 제품 브랜치 반영 후 실제 복원 검증.

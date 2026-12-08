@@ -157,7 +157,7 @@ test('화면 연결: 사업자명 칸 목록(datalist)은 목록에서 고른 �
  const ws=src('components/label_workspace.tsx');
  assert.equal((ws.match(/party_repo\.save_used/g)||[]).length,1);
  const block=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));
- assert.ok(block.includes("state==='final'&&cc&&party_repo&&production?.input.local_parties?.length")&&block.includes('party_repo.save_used(cc,sent,now)'),'확정 저장에서만');
+ assert.ok(block.includes("state==='final'&&cc&&party_repo&&party_can_save&&production?.input.local_parties?.length")&&block.includes('party_repo.save_used(cc,sent,now)'),'확정 저장에서만');
  assert.ok(!block.includes('재사용 목록 저장\''),'결과 전에는 성공 문구를 붙이지 않음');
  assert.ok(ws.includes('party_repo.list(cc)')&&ws.includes('saved_parties={country_code&&party_repo?saved_by[country_code]??[]:[]}'),'수출국별 목록');
 });

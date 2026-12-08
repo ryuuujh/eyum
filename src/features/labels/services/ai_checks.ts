@@ -123,12 +123,13 @@ export function storage_condition_problems(source: string, target: string): stri
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────
 // 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
-const negation_in_source = /금지|않|없|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b/i;
+const negation_in_source = /금지|않|없|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
 const negation_in_target = new RegExp([
   "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
-  "\\b(?:not|no|none|never|nothing|without|avoid|cannot)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
+  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
 ].join('|'), 'iu');
 export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
+export function has_target_negation(target: string): boolean { return negation_in_target.test(target); }
 // 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
 // 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
 const clause_split = /[.;!?\n。]+|,/;
@@ -288,25 +289,98 @@ export function origin_problems(source_name: string, source_origin: string | nul
 // ───── 주의 문구(직접 입력) 전용 검증 ─────
 // 알레르기 이름 누락·추가, 직접 함유 ↔ 교차접촉(시설·혼입 가능) 변경, 주요 안전 표현(화상·질식·어린이) 누락. 부정·온도·수치·단위는 meaning_problems가 따로 본다.
 // 자동 검사는 안전성과 번역 정확성을 보증하지 않는다(규칙에 걸리지 않은 오역은 사람이 확인).
-const cross_wording_source = /시설|설비|같은\s*(?:공장|라인)|혼입|가능성|혼재|교차|라인에서|공장에서/;
-const cross_wording_target = /\bmay\b|\bmight\b|peut|peuvent|traces?|facilit|établissement|atelier|installation|usine|processed|manufactured in|produit dans|fabriqué dans|shared/i;
 const safety_words: [RegExp, RegExp, string][] = [
   [/화상|데일|뜨거|뜨겁/, /burn|scald|hot|brûl|chaud|échaud/i, '화상·뜨거움 주의 표현'],
   [/질식|목에\s*걸/, /chok|suffoc|étouff/i, '질식 주의 표현'],
   [/어린이|영유아|유아|아기/, /child|infant|baby|enfant|bébé|nourrisson/i, '어린이 관련 표현'],
 ];
-export function precaution_problems(source: string, target: string, label: (group: string) => string, lang: 'fr' | 'en'): string[] {
+// ───── 12/8(발견 사항 25·26): 성분별 함유·혼입 가능·시설·비함유 의미 비교, 조건부 금지의 조건 보존 ─────
+// 한국어·영어·프랑스어 표지를 한 번에 본다(원문이 영어일 수 있고 AI 역번역은 한국어다). 원문과 번역문을 직접 비교하는 것이 기준이고 역번역은 보조 확인에만 쓴다.
+// 알레르기 이름이 나온 부분(절)마다 종류를 정한다: none(비함유) > facility/facility_may(시설) > may(혼입·가능성; "may contain"의 contain은 함유가 아님) > direct(함유) > unknown.
+// "traces" 단어만으로 혼입 가능으로 보지 않는다(Contains traces = 실제 존재, May contain traces = 가능성). 키워드 기반이라 모든 의미 변조를 찾는다고 보증하지 않는다.
+type Claim = 'none' | 'facility' | 'facility_may' | 'may' | 'direct' | 'unknown';
+const claim_none = new RegExp([
+  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함',
+  "\\b(?:contains?|containing)\\s+no\\b", "\\bdo(?:es)?(?:\\s+not|n['’]t)\\s+(?:contain|include|use|process)", '\\bnot\\s+(?:contain|include|made\\s+with|processed)',
+  '\\bfree\\s+(?:of|from)\\b', '\\b\\w+-free\\b', '\\bwithout\\b', '\\bno\\s+(?:added\\s+)?\\w+',
+  "ne\\s+contien(?:t|nent)\\s+(?:pas|aucun)", "n['’]utilis\\w*\\s+pas", '(?<![\\p{L}])sans(?![\\p{L}])', 'exempt\\w*\\s+de',
+].join('|'), 'iu');
+const claim_facility = /시설|설비|같은\s*(?:공장|라인|설비)|라인에서|공장에서|\b(?:facility|facilities|factory|plant|premises|production\s+line|same\s+(?:line|equipment)|shared\s+(?:line|equipment|facility)|manufactured\s+in|produced\s+in|processes|processed\s+in|handles)\b|établissement|atelier|installation|usine|ligne\s+de\s+production|fabriqué\s+dans|produit\s+dans/iu;
+const claim_may = /혼입|가능성|(?:있을|들어\s*있을|포함될|함유될)\s*수|수\s*있|혼재|교차|우려|가능|\b(?:may|might|could|possibl[ey]|potential(?:ly)?|cross[- ]contact|cross[- ]contamination)\b|(?<![\p{L}])(?:peut|peuvent|pourrait|pourraient|éventuel(?:le)?s?|risque|possible|susceptible|contamination\s+croisée)(?![\p{L}])/iu;
+const claim_direct = /함유|포함|들어\s*있|들어간|사용|첨가|\b(?:contains?|containing|includes?|made\s+with)\b|(?<![\p{L}])(?:contient|contiennent|renferme|avec)(?![\p{L}])/iu;
+const claim_split = /[,，]|\bbut\b|\band\b|\bwhile\b|(?<![\p{L}])(?:et|mais|ainsi\s+que)(?![\p{L}])|\s및\s|그리고|이며|이고|하며/iu;
+function claim_kind(part: string): Claim {
+  if (claim_none.test(part)) return 'none';
+  const fac = claim_facility.test(part), may = claim_may.test(part);
+  if (fac) return may ? 'facility_may' : 'facility';
+  if (may) return 'may';
+  return claim_direct.test(part) ? 'direct' : 'unknown';
+}
+const claim_groups = (part: string): string[] => [...new Set([...allergen_groups_in(part), ...target_allergen_groups(part)])];
+// 성분 그룹 → 이 글에서 그 성분에 붙은 종류들.
+export function allergen_claims(text: string): Map<string, Set<Claim>> {
+  const out = new Map<string, Set<Claim>>();
+  for (const sentence of text.split(/[.;!?。\n]+/).map(x => x.trim()).filter(Boolean)) {
+    const parts = sentence.split(claim_split).map(x => x.trim()).filter(Boolean);
+    const kinds = parts.map(claim_kind);
+    // 표지가 없는 조각(성분 나열)은 앞 조각의 종류를, 앞이 없으면 뒤 조각의 종류를 따른다.
+    const resolved = kinds.map((k, i) => {
+      if (k !== 'unknown') return k;
+      for (let j = i - 1; j >= 0; j--) if (kinds[j] !== 'unknown') return kinds[j];
+      for (let j = i + 1; j < kinds.length; j++) if (kinds[j] !== 'unknown') return kinds[j];
+      return 'unknown' as Claim;
+    });
+    parts.forEach((part, i) => { for (const g of claim_groups(part)) { const set = out.get(g) ?? new Set<Claim>(); set.add(resolved[i]); out.set(g, set); } });
+  }
+  return out;
+}
+const claim_cross = new Set<Claim>(['may', 'facility', 'facility_may']);
+const claim_compatible = (a: Claim, b: Claim): boolean =>
+  a === b || (a === 'facility_may' && claim_cross.has(b)) || (b === 'facility_may' && claim_cross.has(a)) || (a === 'unknown' && b === 'direct') || (a === 'direct' && b === 'unknown');
+// 한 성분의 원문 종류와 번역문 종류가 서로 맞는지(한쪽에만 있는 성분의 누락·추가는 호출한 쪽이 따로 본다).
+export function claim_problems(source: string, target: string, label: (group: string) => string): string[] {
+  const s = allergen_claims(source), t = allergen_claims(target), out: string[] = [];
+  for (const [g, sk] of s) {
+    const tk = t.get(g);
+    if (!tk) continue;
+    const bad = [...sk].some(a => ![...tk].some(b => claim_compatible(a, b))) || [...tk].some(b => ![...sk].some(a => claim_compatible(a, b)));
+    if (!bad) continue;
+    const a = [...sk][0], b = [...tk][0], name = label(g);
+    if (claim_cross.has(a) && !claim_cross.has(b) && b === 'direct') out.push(`교차접촉(시설·혼입 가능)을 직접 함유 표현으로 변경(${name})`);
+    else if (a === 'direct' && claim_cross.has(b)) out.push(`직접 함유를 교차접촉(혼입 가능) 표현으로 변경(${name})`);
+    else if (a === 'none' || b === 'none') out.push(`비함유 표현과 함유·혼입 가능 표현이 서로 바뀜(${name})`);
+    else if (claim_cross.has(a) && claim_cross.has(b)) out.push(`혼입 가능 표현과 시설 기반 표현이 서로 바뀜 · 구체적 시설 정보 확인 필요(${name})`);
+    else out.push(`원문 표현으로는 함유 여부를 판별할 수 없는 성분(${name})의 함유·혼입 가능 의미가 번역에서 달라짐 · 확인 필요`);
+  }
+  return out;
+}
+// 조건부 금지: 원문에 금지와 조건(경우·시점)이 함께 있으면 번역에도 조건 표현이 있어야 한다(조건 삭제·무조건 금지로 바뀌는 것을 거른다). 조건의 내용이 바뀐 것까지는 찾지 못한다.
+const cond_source = /경우|(?:할|한|인|될|된|있을|없을)\s*때|(?:하|되|이)면(?!\s*안)|동안|(?:^|\s)(?:후|전)(?=\s|$|에|엔|는|부터|까지)|\b(?:if|when|whenever|unless|once|after|before|until|while|in case)\b|(?<![\p{L}])(?:si|lorsque|quand|après|avant|sauf|pendant)(?![\p{L}])/iu;
+const cond_target = /\b(?:if|when|whenever|unless|once|after|before|until|while|in case|should)\b|(?<![\p{L}])(?:si|s['’]il|s['’]ils|lorsque|lorsqu['’]|quand|dès|après|avant|sauf|jusqu['’]?|tant que|pendant|en cas|au cas où)(?![\p{L}])/iu;
+export function condition_problems(source: string, target: string): string[] {
+  return has_source_negation(source) && cond_source.test(source) && !cond_target.test(target) ? ['조건부 금지의 조건(경우·시점) 표현이 번역에 없음 · 확인 필요'] : [];
+}
+// 영어로 확실한 문구인가(SG 라벨에서 번역이 필요 없는 원문). 한글·악센트·영어가 아닌 로마자 언어의 흔한 낱말이 하나라도 있거나, 영어 낱말이 충분히 많지 않으면 아니다(짧은 문구는 보수적으로 false).
+const english_clear_words = new Set('the and of to with without not do does is are be if when after before use keep store avoid may contains contain from for this that your it can must should never only until package damaged consume refrigerated frozen thaw heat opening opened within days storage product suitable children'.split(' '));
+const other_latin_words = new Set(("le la les un une des du de et ou au aux avec sans pas ne pour dans sur est sont cette ce se son ses leur par plus " + 'el los las una por con del que para si es está der die das und nicht ist mit von dem den ein eine il gli per non della uma os nao da em um se').split(' '));
+export function clearly_english(text: string): boolean {
+  if (/[가-힣]/.test(text) || /[^\x00-\x7f]/.test(text)) return false;
+  const words = text.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
+  if (words.length < 4 || words.some(w => other_latin_words.has(w))) return false;
+  const hits = words.filter(w => english_clear_words.has(w)).length;
+  return hits >= 3 && hits / words.length >= 0.4;
+}
+export function precaution_problems(source: string, target: string, label: (group: string) => string, lang: 'fr' | 'en', back_ko?: string): string[] {
   const out: string[] = [...target_language_problems(source, target, lang)];
   const src = allergen_groups_in(source), tgt = target_allergen_groups(target);
   const missing = src.filter(g => !tgt.includes(g)), extra = tgt.filter(g => !src.includes(g));
   if (missing.length) out.push(`알레르기 표기 누락(${missing.map(label).join(', ')})`);
   if (extra.length) out.push(`원문에 없는 알레르기 표기 추가(${extra.map(label).join(', ')})`);
   if (src.includes('gluten')) { const c = cereal_problem(source, target); if (c) out.push(c); }
-  if (src.length || tgt.length) {
-    const s = cross_wording_source.test(source), t = cross_wording_target.test(target);
-    if (s && !t) out.push('교차접촉(시설·혼입 가능)을 직접 함유 표현으로 변경');
-    if (!s && t) out.push('직접 함유를 교차접촉(혼입 가능) 표현으로 변경');
-  }
+  out.push(...claim_problems(source, target, label));
+  out.push(...condition_problems(source, target));
+  // 역번역은 AI가 만든 값이라 독립 검증이 아니다. 원문과 번역문의 직접 비교가 기준이고, 역번역은 어긋날 때 보조로 알리기만 한다.
+  if (back_ko?.trim()) out.push(...claim_problems(source, back_ko, label).map(m => `역번역 보조 확인: ${m}`));
   for (const [s, tw, name] of safety_words) if (s.test(source) && !tw.test(target)) out.push(`${name} 누락`);
   return out;
 }

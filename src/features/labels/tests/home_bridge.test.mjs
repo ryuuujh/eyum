@@ -103,7 +103,7 @@ test('15·16 다른 계정·미확인 계정의 갱신은 캐시를 건드리지
  bridge.saved('user-b',sum('intruder'));bridge.removed('user-b',sum('old'));assert.deepEqual(bridge.list().map(i=>i.product_name),['제품 old'],'다른 계정 변경은 혼입되지 않음');
  const ws=src('../components/label_workspace.tsx');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('function delete_work'));
- assert.ok(save.indexOf("if(!result.ok){report(failure_messages[result.reason]);return;}")<save.indexOf('home_work_saved('),'저장 성공 확인 뒤에만 목록 갱신');
+ assert.ok(save.indexOf("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")<save.indexOf('home_work_saved('),'저장 성공 확인 뒤에만 목록 갱신');
  assert.ok(/account\.mode==='db'\)\{try\{home_work_saved\(account\.user_id,/.test(save)&&/catch\{/.test(save.slice(save.indexOf('home_work_saved('))),'계정 확인 + 갱신 실패가 저장 결과에 영향 없음');
  const del=ws.slice(ws.indexOf('function delete_work'),ws.indexOf('// 직접 고친 문구'));
  assert.ok(del.indexOf("if(!ok){report('저장 기록을 지우지 못했습니다.');return;}")<del.indexOf('home_work_removed('));

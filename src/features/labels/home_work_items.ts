@@ -15,6 +15,8 @@ import type { WorkItem } from "@/features/home/work_items_card";
 import { create_work_store, works_key, type WorkState } from "./services/label_storage.ts";
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { summary_of, type WorkSummary } from "./services/work_repository.ts";
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { classify_store_error } from "./services/store_readiness.ts";
 
 const country_codes = { fr: "FR", sg: "SG" } as const;
 // 작업 키: [item_id, product_code, country, pack] 모양의 JSON 배열 문자열이어야 한다(아니면 HOME에 보내지 않는다).
@@ -52,9 +54,10 @@ export function incomplete_work_items(works: WorkSummary[]): WorkItem[] {
 //   - 작성 중 조회는 임시저장만 쪽 나누어 읽는다(최종 저장 이력 200건 한도와 무관, 한도를 넘으면 일부만 보이지 않고 오류).
 //   - DB 연결 설정이 있으면 localStorage 작업으로 대신하지 않는다. 목록은 메모리에만 있고 브라우저에 저장하지 않는다.
 export class HomeWorkError extends Error {
-  readonly code: "auth_unavailable" | "query_failed";
-  constructor(code: "auth_unavailable" | "query_failed") {
-    super(code === "auth_unavailable" ? "라벨링 작업 조회를 위한 로그인 확인에 실패했습니다." : "라벨링 작업을 불러오지 못했습니다.");
+  // not_ready(12/8, 발견 사항 34): 라벨 작업 저장 표가 아직 적용되지 않아 조회할 수 없음(= 작업이 없다·모두 완료라는 뜻이 아님). HOME은 '조회 실패'와 구분해 '저장 기능 준비 중'으로 보일 수 있다(선택, 없어도 기존처럼 실패로 처리됨).
+  readonly code: "auth_unavailable" | "query_failed" | "not_ready";
+  constructor(code: "auth_unavailable" | "query_failed" | "not_ready") {
+    super(code === "auth_unavailable" ? "라벨링 작업 조회를 위한 로그인 확인에 실패했습니다." : code === "not_ready" ? "라벨링 저장 기능이 아직 준비 중입니다." : "라벨링 작업을 불러오지 못했습니다.");
     this.name = "HomeWorkError"; this.code = code;
   }
 }
@@ -115,7 +118,10 @@ export function create_home_bridge(deps: HomeBridgeDeps) {
       if (db_cache && db_cache.user_id !== before) db_cache = null;
       let items: WorkItem[];
       try { items = incomplete_work_items(await deps.list_in_progress(client, before)); }
-      catch (error) { if (stale() || (error instanceof Error && error.message === "account_changed")) return list(); throw new HomeWorkError("query_failed"); }
+      catch (error) {
+        if (stale() || (error instanceof Error && error.message === "account_changed")) return list();
+        throw new HomeWorkError(classify_store_error(error, ["label_works"]) === "not_deployed" ? "not_ready" : "query_failed");   // 표 미적용은 일반 조회 실패와 구분(빈 목록으로 보이지 않음)
+      }
       if (stale()) return list();
       let after: string | null;
       try {

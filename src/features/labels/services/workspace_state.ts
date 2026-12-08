@@ -109,6 +109,14 @@ export function with_auto_expiry(input:ProductionInput,period:unknown):Productio
 // 사용자가 제조일을 바꾼 순간에만 기한을 맞춘다: 기간을 읽을 수 있으면 새 제조일 + 기간 − 1일로 다시 계산하고,
 // 읽을 수 없으면(1.5년·범위·복합·미등록 등) 이전 기한을 그대로 확정하지 않고 비운 뒤 직접 입력을 안내한다. 제조일 외 입력(로트·사업자 등)만 바뀌면 기한은 건드리지 않는다.
 export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,period:unknown,loaded:boolean):{input:ProductionInput;note:string|null} {
+ // 12/8(발견 사항 24): 제조일 체크를 끈 뒤 다시 켠 순간(명시적 조작)에만 기한을 자동 계산으로 되돌린다. 저장본(loaded)이어도 이 조작에는 적용하고, 단순히 열거나 다른 입력을 바꿀 때는 건드리지 않는다.
+ //  - 제조일이 유효하고 제품 관리 기간을 읽을 수 있으면: 수동 정정 체크를 끄고 기존 공식(제조일 + 기간 − 1일)으로 계산한 기한을 쓴다.
+ //  - 근거가 없으면(기간 없음·해석 불가·제조일 비어 있음·무효): 날짜를 만들지 않고 직접 입력한 기한·제조일 값을 그대로 둔다(직접 입력 상태 유지, 안내만).
+ if(prev.manufactured_enabled===false&&next.manufactured_enabled!==false){
+  const value=parse_period(period)&&next.manufactured_at.confirmed?auto_expiry(next.manufactured_at.value,period):null;
+  if(value)return {input:{...next,expiry_manual:false,expiry_at:{value,confirmed:true}},note:'제조일을 다시 사용해 기한을 제품 관리 기간으로 다시 계산했어요.'};
+  return {input:next,note:!parse_period(period)?'제품 관리 기한 기간을 읽을 수 없어 기한은 직접 입력한 값 그대로 두었어요. 기한을 확인하세요.':'제조일을 확인할 수 없어 기한은 직접 입력한 값 그대로 두었어요. 제조일을 입력하세요.'};
+ }
  // 수동 정정 체크를 끈 순간에도 제조일이 바뀐 때와 같이 자동 계산으로 되돌린다.
  const unlocked=prev.expiry_manual===true&&next.expiry_manual!==true;
  if(!loaded||(prev.manufactured_at.value===next.manufactured_at.value&&!unlocked))return {input:next,note:null};

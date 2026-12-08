@@ -28,11 +28,17 @@ export function create_fake_db(){
     const saved=args.p_saved;
     if(!Array.isArray(key)||key.length!==4||key[1]!==args.p_product_code||String(key[2]).toLowerCase()!==String(args.p_country_code).toLowerCase()||key[3]!==args.p_pack||saved?.key!==args.p_label_key||String(saved?.schema_version)!=='1'||saved?.current?.legal_approval!==false||saved?.current?.print_ready!==false)return {data:null,error:err('22023','key mismatch')};
     if(args.p_state==='final'&&!String(args.p_reviewer??'').trim())return {data:null,error:err('23514','final needs reviewer')};
+    // 12/8(발견 사항 39): SQL(label_work_save)과 같은 규칙 — 임시저장 ID와 revision을 함께 보내야 하고(둘 중 하나만 있으면 22023), 이 계정의 이 작업 키의 지금 임시저장과 둘 다 같을 때만 덮어쓴다. 없는 ID·최종 저장 이력 ID·다른 작업 키·다른 계정의 ID는 모두 같은 충돌(40001)이다. 이것은 JS로 옮긴 규칙이며 PL/pgSQL 실행이 아니다.
+    const has_id=args.p_base_work_id!==null&&args.p_base_work_id!==undefined,has_rev=args.p_base_revision!==null&&args.p_base_revision!==undefined;
+    if(has_id!==has_rev)return {data:null,error:err('22023','invalid base')};
     const temp=db.label_works.find(w=>w.owner_id===me&&w.label_key===args.p_label_key&&w.state==='temp');
-    if(temp){if(args.p_base_revision!==temp.revision)return {data:null,error:err('40001','revision conflict')};}
-    else if(args.p_base_revision!==null&&args.p_base_revision!==undefined)return {data:null,error:err('40001','revision conflict')};
+    if(temp){if(args.p_base_work_id!==temp.id||args.p_base_revision!==temp.revision)return {data:null,error:err('40001','revision conflict')};}
+    else if(has_id||has_rev)return {data:null,error:err('40001','revision conflict')};
     const common={owner_id:me,label_key:args.p_label_key,product_code:args.p_product_code,product_name:args.p_product_name,country_code:args.p_country_code.toUpperCase(),pack:args.p_pack,saved:structuredClone(saved)};
     if(args.p_state==='temp'){
+     // 임시저장 고유 제약(label_works_one_temp) 모의: 확인 뒤 INSERT 사이에 다른 창이 같은 키의 임시저장을 먼저 넣은 경쟁을 시험용 훅으로 재현한다(실제 PostgreSQL 동시 실행이 아님).
+     if(!temp&&db.before_insert)db.before_insert(me,args.p_label_key);
+     if(!temp&&db.label_works.some(w=>w.owner_id===me&&w.label_key===args.p_label_key&&w.state==='temp'))return {data:null,error:{code:'23505',message:'duplicate key value violates unique constraint "label_works_one_temp"',details:'Key (owner_id, label_key) already exists.'}};
      if(temp){Object.assign(temp,{saved:common.saved,product_name:args.p_product_name,reviewer:null,revision:temp.revision+1,saved_at:db.now()});return {data:[{id:temp.id,revision:temp.revision}],error:null};}
      const row={id:uid(),...common,state:'temp',reviewer:null,revision:1,saved_at:db.now()};db.label_works.push(row);return {data:[{id:row.id,revision:1}],error:null};
     }

@@ -11,6 +11,8 @@ import { eligible_local_party, operator_roles } from './label_output.ts';
 import type { LocalParty } from './label_output';
 import type { LabelCountry } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { store_notice, type StoreKind } from './store_readiness.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 
 export const parties_key = 'eyum_labels_parties_v1';
@@ -20,12 +22,15 @@ export const parties_limit = 200;
 export const party_name_max = 120, party_address_max = 300;
 export type PartyBackend = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 export type SavedParty = { id: string; label_country: LabelCountry; role: string; name: string; address: string; country_code: string; created_at: string; updated_at: string; last_used_at: string; use_count: number };
-export type SaveUsedResult = { ok: boolean; created: number; updated: number; skipped: { index: number; reason: string }[]; limit_reached: boolean; failed?: number };
+export type SaveUsedResult = { ok: boolean; created: number; updated: number; skipped: { index: number; reason: string }[]; limit_reached: boolean; failed?: number;
+  failure_kind?: StoreKind };   // 12/8(34): DB 저장 실패의 구분(준비 중·조직 소속 필요·권한·로그인·연결). 없으면 기존 일반 안내
 // 화면·서비스가 쓰는 저장소 인터페이스(공유 DB 구현으로 바꿔도 같은 모양). 모의 저장소는 즉시 값을 돌려주는 Promise.
 export type PartyRepository = {
   // mock = 이 브라우저 localStorage(개발용 모의 저장소), db = 기업 공용 DB(운영). 두 모드를 화면이 구분해 안내한다.
   mode?: 'mock' | 'db';
   list(label_country: LabelCountry): Promise<SavedParty[]>;
+  // 12/8(34): 준비 상태 확인용 읽기 전용 조회(저장 함수 호출 없음). DB 저장소만 가진다. 조직 소속 승인은 읽기 조회로 알 수 없어(빈 목록으로 돌아옴) 처음 저장 때의 오류로 확인한다.
+  probe?(): Promise<StoreKind>;
   save_used(label_country: LabelCountry, parties: LocalParty[], now?: Date): Promise<SaveUsedResult>;
   remove(id: string): Promise<boolean>;
 };
@@ -108,7 +113,9 @@ export function party_pick(list: SavedParty[], value: string): SavedParty | unde
 export function party_save_message(r: SaveUsedResult, mode: 'mock' | 'db' = 'mock'): string {
   const parts: string[] = [];
   const list_name = mode === 'db' ? '기업 공용 사업자 목록' : '재사용 목록';
-  if (r.failed) parts.push(`${r.failed}명은 ${list_name}에 저장하지 못했어요(네트워크·서버 오류 또는 권한 문제) · 입력한 사업자는 이 라벨에 그대로 있어요`);
+  const kind_text = r.failure_kind ? store_notice.parties[r.failure_kind] : undefined;   // 12/8(34): 준비 중·조직 소속·권한·로그인·연결 실패를 구분한 안내(라벨 저장과 별개임을 함께 안내)
+  if (r.failed && kind_text) parts.push(kind_text);
+  else if (r.failed) parts.push(`${r.failed}명은 ${list_name}에 저장하지 못했어요(네트워크·서버 오류 또는 권한 문제) · 입력한 사업자는 이 라벨에 그대로 있어요`);
   else if (!r.ok) parts.push(`${list_name} 저장 실패(브라우저 저장 공간을 쓸 수 없어요) · 입력한 사업자는 이 라벨에 그대로 있어요`);
   if (r.ok || r.failed) {
     if (r.created || r.updated) parts.push(`현지 사업자 ${r.created + r.updated}명 ${list_name} 저장(${[r.created ? `새로 ${r.created}명` : '', r.updated ? `기존 ${r.updated}명 사용 기록 갱신` : ''].filter(Boolean).join(' · ')})`);

@@ -6,6 +6,8 @@
 // 번역이 실패·미승인·미검증(검증 충돌)이면 문구를 바꾸지 않는다(원문 삭제 없음). 오래된 응답은 원문이 달라져 있으면 적용하지 않는다.
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { edit_draft } from './label_generator.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { clearly_english } from './ai_checks.ts';
 import type { DraftRow, LabelDraft } from './label_generator';
 import type { AiTextResult } from './ai_translation';
 
@@ -26,6 +28,14 @@ export function edit_note_final(draft: LabelDraft, text: string): LabelDraft {
   const next = edit_draft(draft, note_row_key, text);
   if (next === draft) return draft;
   return { ...next, rows: next.rows.map(r => r.key === note_row_key && r.text.trim() ? { ...r, source_fill: { field: 'manual.precaution', language: 'en' as const, translate: false } } : r) };
+}
+// 12/8(발견 사항 05): 입력창에 직접 입력한 주의 문구. SG(영어 라벨) 라벨에서 문구가 명확한 영어이면 번역할 필요가 없으므로(AI 요청·번역 필요 표시·미번역 원문 표시 없음) 영어 원문을 그대로 쓴다.
+// 영어라고 해서 문구의 안전성·법령 적합성을 확인한 것은 아니다(직접 입력 줄로 남고 확인 필요 안내가 붙는다). 명확하지 않으면(한글·혼합·다른 언어·짧은 문구) 기존처럼 번역 필요로 둔다. FR 라벨은 영어여도 프랑스어 번역이 필요하다.
+export function edit_note_typed(draft: LabelDraft, text: string): LabelDraft {
+  const next = edit_draft(draft, note_row_key, text);
+  if (next === draft || draft.country !== 'sg' || !clearly_english(text)) return next;
+  return { ...next, rows: next.rows.map(r => r.key === note_row_key && r.text.trim() ? { ...r, source_fill: { field: 'manual.precaution', language: 'en' as const, translate: false },
+    reason: `${r.reason} · 영어 원문 그대로 사용(번역 불필요로 판단 · 문구·법령 적합성은 확인 필요)` } : r) };
 }
 // 검증을 통과한 번역을 줄에 붙인다. 줄의 원문이 요청한 원문과 다르거나(원문이 바뀜·이미 번역됨·직접 확정함) 검증 충돌·불확실이면 그대로 돌려준다.
 export function apply_note_translation(draft: LabelDraft, res: AiTextResult | undefined, model: string): LabelDraft {

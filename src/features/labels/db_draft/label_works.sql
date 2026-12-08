@@ -36,11 +36,16 @@ grant select, delete on public.label_works to authenticated;
 create policy label_works_own_select on public.label_works for select to authenticated using (owner_id = auth.uid());
 create policy label_works_own_delete on public.label_works for delete to authenticated using (owner_id = auth.uid());
 
--- 저장: p_base_revision = 이 화면이 마지막으로 불러오거나 저장한 임시저장의 revision(없으면 null).
+-- 저장: p_base_work_id + p_base_revision = 이 화면이 마지막으로 불러오거나 저장한 **임시저장의 고유 ID와 revision**(연결된 임시저장이 없으면 둘 다 null).
+--  12/8(발견 사항 39): revision만 비교하면, 같은 키의 임시저장이 최종 저장으로 정리된 뒤 새 임시저장이 만들어졌을 때(둘 다 revision 1) 오래된 화면의 저장이 새 임시저장을 덮어쓴다.
+--  그래서 ID와 revision이 **모두** 지금 임시저장과 같아야 한다. 하나라도 다르면 충돌(40001): 존재하지 않는 ID·최종 저장 이력의 ID·다른 작업 키의 ID·다른 계정의 ID도 이 작업 키의 지금 임시저장과 달라 같은 충돌로 처리되고, 다른 사용자의 작업 존재 여부는 드러나지 않는다.
+--  ID만 있거나 revision만 있는 요청은 잘못된 요청(22023)이다.
 --  임시저장: 같은 키의 임시저장이 있으면 revision이 같을 때만 덮어쓰고(+1), 다르거나(다른 PC가 더 최근에 저장) 이미 없는데 base가 있으면(다른 PC가 최종 저장·삭제) 충돌(40001)로 거절한다. 없고 base가 null이면 새로 만든다.
 --  최종 저장: 같은 충돌 검사를 한 뒤 그 키의 임시저장을 지우고(임시저장 정리 규칙) 최종 저장을 새 행으로 남긴다(이력 보존). 최종 저장 행은 수정하지 않는다.
+-- ★ 인자 목록이 바뀌면 PostgreSQL은 기존 함수를 대체하지 않고 별도 함수(오버로드)로 남긴다. revision만 검사하는 이전 10인자 함수가 어느 환경에든 이미 만들어졌다면 반드시 먼저 지운다(남아 있으면 PostgREST가 옛 인자로 호출해 39번 문제가 그대로 생긴다). 이 파일은 미적용 초안이고, 실제 migration에서도 같은 순서로 쓴다.
+drop function if exists public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, integer);
 create or replace function public.label_work_save(
-  p_owner_id uuid, p_state text, p_label_key text, p_product_code text, p_product_name text, p_country_code text, p_pack text, p_reviewer text, p_saved jsonb, p_base_revision integer)
+  p_owner_id uuid, p_state text, p_label_key text, p_product_code text, p_product_name text, p_country_code text, p_pack text, p_reviewer text, p_saved jsonb, p_base_work_id uuid, p_base_revision integer)
 returns table (id uuid, revision integer)
 language plpgsql security definer set search_path = pg_catalog, public as $$
 declare v_key jsonb; v_temp public.label_works%rowtype; v_id uuid;
@@ -55,10 +60,11 @@ begin
      or coalesce((p_saved -> 'current' ->> 'legal_approval'), 'false') <> 'false' or coalesce((p_saved -> 'current' ->> 'print_ready'), 'false') <> 'false' then
     raise exception 'key mismatch' using errcode = '22023';
   end if;
+  if (p_base_work_id is null) <> (p_base_revision is null) then raise exception 'invalid base' using errcode = '22023'; end if;   -- ID와 revision은 함께 오거나 함께 없어야 한다
   select * into v_temp from public.label_works w where w.owner_id = auth.uid() and w.label_key = p_label_key and w.state = 'temp' for update;
   if found then
-    if p_base_revision is distinct from v_temp.revision then raise exception 'revision conflict' using errcode = '40001'; end if;
-  elsif p_base_revision is not null then
+    if p_base_work_id is distinct from v_temp.id or p_base_revision is distinct from v_temp.revision then raise exception 'revision conflict' using errcode = '40001'; end if;
+  elsif p_base_work_id is not null or p_base_revision is not null then
     raise exception 'revision conflict' using errcode = '40001';
   end if;
   if p_state = 'temp' then
@@ -66,15 +72,17 @@ begin
       update public.label_works w set saved = p_saved, product_name = p_product_name, reviewer = null, revision = w.revision + 1, saved_at = now(), updated_at = now()
         where w.id = v_temp.id returning w.id into v_id;
       return query select v_id, v_temp.revision + 1;
+      return;   -- 12/8(발견 사항 27·28): RETURN QUERY는 함수를 끝내지 않는다. 덮어쓴 뒤 아래 INSERT·최종 저장 분기로 내려가지 않게 여기서 끝낸다.
     end if;
     insert into public.label_works (owner_id, label_key, product_code, product_name, country_code, pack, state, reviewer, saved)
       values (auth.uid(), p_label_key, p_product_code, p_product_name, upper(p_country_code), p_pack, 'temp', null, p_saved) returning label_works.id into v_id;
     return query select v_id, 1;
+    return;   -- 12/8(발견 사항 27·28): 신규 임시저장 뒤 최종 저장 분기(reviewer 필수 위반 23514)로 내려가지 않게 끝낸다.
   end if;
   if found then delete from public.label_works w where w.id = v_temp.id; end if;
   insert into public.label_works (owner_id, label_key, product_code, product_name, country_code, pack, state, reviewer, saved)
     values (auth.uid(), p_label_key, p_product_code, p_product_name, upper(p_country_code), p_pack, 'final', btrim(p_reviewer), p_saved) returning label_works.id into v_id;
   return query select v_id, 1;
 end $$;
-revoke all on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, integer) from public, anon;
-grant execute on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, integer) to authenticated;
+revoke all on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, uuid, integer) from public, anon;
+grant execute on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, uuid, integer) to authenticated;

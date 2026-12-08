@@ -14,7 +14,7 @@ import { component_refs } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { temperature_problems, cross_problems, origin_problems, negation_added, negation_clause_problems, precaution_problems, language_guess } from './ai_checks.ts';
+import { temperature_problems, cross_problems, origin_problems, negation_added, negation_clause_problems, precaution_problems, language_guess, has_source_negation, has_target_negation } from './ai_checks.ts';
 
 // v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
 export const ai_prompt_version = 'labels-ai-prompt-v2';
@@ -116,7 +116,8 @@ export function meaning_problems(source: string, target: string, lang: 'fr' | 'e
   if (JSON.stringify(numbers(source)) !== JSON.stringify(numbers(target))) out.push('숫자 변경');
   const su = units(source);
   if (su.length && JSON.stringify(su) !== JSON.stringify(units(target))) out.push('단위 변경');
-  if (neg_src.test(source) && !(lang === 'fr' ? neg_fr : neg_en).test(target)) out.push('부정 의미 누락');
+  // 12/8(발견 사항 25): 원문 부정·금지 사전을 ai_checks와 하나로 통합(하지 마세요·금물·안 됩니다 등), 번역문 쪽도 같은 사전이 인정하는 표현을 함께 본다.
+  if ((neg_src.test(source) || has_source_negation(source)) && !(lang === 'fr' ? neg_fr : neg_en).test(target) && !has_target_negation(target)) out.push('부정 의미 누락');
   // 12/7(R): 반대 방향 — 원문에 없는 부정 의미가 번역문에 생기면(사용하는 시설 → 사용하지 않는 시설) 의미가 뒤집힌다.
   if (negation_added(source, target)) out.push('원문에 없는 부정 의미 추가');
   out.push(...negation_clause_problems(source, target)); // 12/7: 여러 절의 부정이 절마다 대응하는지
@@ -145,7 +146,7 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
     const h = hits[0];
     const p = meaning_problems(t.source, h.text, lang);
     // 12/7: 직접 입력한 주의 문구는 알레르기 누락·추가, 직접 함유↔교차접촉, 안전 표현 누락도 따로 본다(자동 검사는 안전성 보증이 아님).
-    if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang));
+    if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang, h.back_ko));
     if (p.length) problems.push(`${t.id}: ${p.join(', ')}`);
     texts.push({ id: t.id, source: t.source, source_lang: t.source_lang, text: h.text.trim(), back_ko: h.back_ko.trim(), uncertain: h.uncertain || p.length > 0, conflict: p.length > 0, note: [h.note.trim(), ...p].filter(Boolean).join(' · ') });
   }
@@ -358,7 +359,7 @@ export function saved_ai_issues(draft: LabelDraft): string[] {
   for (const row of draft.rows) {
     // 12/7: 직접 입력한 주의 문구는 status가 edited지만 번역 결과(ai)를 갖고 있으면 저장 당시 번역을 지금 기준으로 다시 대조한다.
     if (row.key === 'precaution' && row.ai && !row.ai.uncertain && row.text.trim() !== row.ai.source_text.trim()) {
-      const p = [...meaning_problems(row.ai.source_text, row.text, draft.country === 'fr' ? 'fr' : 'en'), ...precaution_problems(row.ai.source_text, row.text, g => allergen_ko[g] ?? g, draft.country === 'fr' ? 'fr' : 'en')];
+      const p = [...meaning_problems(row.ai.source_text, row.text, draft.country === 'fr' ? 'fr' : 'en'), ...precaution_problems(row.ai.source_text, row.text, g => allergen_ko[g] ?? g, draft.country === 'fr' ? 'fr' : 'en', row.ai.back_ko)];
       if (p.length) out.push(`${row.label_ko}: 저장본 AI 번역이 현재 검증을 통과하지 못함 · ${p.join(', ')}`);
       continue;
     }

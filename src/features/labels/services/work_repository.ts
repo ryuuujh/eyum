@@ -7,13 +7,16 @@
 import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
 import type { AreaInput } from './draft_storage';
+import type { StoreKind } from './store_readiness';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { create_work_store, type SavedWork, type WorkState } from './label_storage.ts';
 
 export type WorkMode = 'mock' | 'db';
 export type WorkInfo = { product_code: string; product_name: string; reviewer?: string };
 // 저장 실패 사유: storage(저장 공간·DB 오류) · network(네트워크·서버) · conflict(다른 PC·탭에서 더 최근에 저장됨) · not_signed_in · account_changed(저장 중 계정이 바뀜) · invalid(요청 거절)
-export type WorkFailure = 'storage' | 'network' | 'conflict' | 'not_signed_in' | 'account_changed' | 'invalid';
+export type WorkFailure = 'storage' | 'network' | 'conflict' | 'not_signed_in' | 'account_changed' | 'invalid' | 'not_deployed' | 'permission';   // not_deployed = 저장 함수·표가 아직 적용되지 않음(저장 기능 준비 중), permission = 권한 거절
+// 12/8(발견 사항 39): 화면이 한 작업 키에 연결해 둔 임시저장 = 고유 ID + revision. 저장·최종 저장 때 둘 다 보내 DB가 지금 임시저장과 모두 같을 때만 덮어쓴다(revision만 비교하면 정리된 옛 임시저장과 새 임시저장이 같은 revision 1일 때 오래된 화면이 새 것을 덮는다). 모의 저장소는 DB 순번이 없어 연결이 항상 null이다.
+export type WorkLink = { id: string; revision: number };
 export type WorkSaveResult = { ok: true; work: SavedWork } | { ok: false; reason: WorkFailure };
 // 목록·HOME용 요약(저장본 전체를 내려받지 않는다). 열 때(open)만 전체 SavedWork를 읽는다.
 export type WorkSummary = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; key: string; country: 'fr' | 'sg'; pack: 'unit' | 'outer'; saved_at: string; revision?: number };
@@ -24,8 +27,10 @@ export type WorkRepository = {
   list(): Promise<WorkSummary[]>;
   // 12/8 HOME 이어서 하기용(DB만): 작성 중(임시저장)만 쪽 나누어 모두 읽는다. 최종 저장 이력이 많아도 오래된 임시저장이 누락되지 않는다. 없으면 list()로 대신한다.
   list_in_progress?(): Promise<WorkSummary[]>;
-  // base_revision: 이 작업을 마지막으로 불러오거나 저장했을 때의 저장 순번(DB만 사용, 없으면 null). 오래된 순번으로 저장하려 하면 conflict로 거절한다.
-  save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base_revision: number | null): Promise<WorkSaveResult>;
+  // 12/8(34): 준비 상태 확인용 읽기 전용 조회(저장·삭제 함수 호출 없음). DB 저장소만 가진다. 표를 읽을 수 있으면 'unverified'(저장 함수까지 확인된 것은 아님).
+  probe?(): Promise<StoreKind>;
+  // base: 이 작업을 마지막으로 불러오거나 저장했을 때의 임시저장 ID·저장 순번(DB만 사용, 연결된 임시저장이 없으면 null). 오래된 순번으로 저장하려 하면 conflict로 거절한다.
+  save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null): Promise<WorkSaveResult>;
   open(id: string): Promise<SavedWork>;
   // HOME [이어서] 링크용: 이 키(제품·수출국·포장)의 임시저장본. 없으면 null.
   open_temp_by_key(key: string): Promise<SavedWork | null>;
@@ -41,6 +46,8 @@ export const failure_messages: Record<WorkFailure, string> = {
   not_signed_in: '로그인이 필요합니다. 로그인하면 라벨 작업이 계정에 저장됩니다.',
   account_changed: '로그인 계정이 바뀌어 저장하지 않았습니다.',
   invalid: '저장 요청이 거절되었습니다. 입력한 내용은 화면에 그대로 있습니다.',
+  not_deployed: '저장 기능 준비 중이에요(저장 함수 연결 확인 필요). 입력한 내용은 화면에 그대로 있고 계정에는 저장되지 않았어요. 작성·미리보기·검토용 PDF는 계속 쓸 수 있어요.',
+  permission: '이 계정에는 라벨 작업을 저장할 권한이 없어요. 담당자에게 권한을 확인해 주세요. 입력한 내용은 화면에 그대로 있고 계정에는 저장되지 않았어요.',
 };
 
 // 모의 저장소(브라우저 localStorage) 어댑터: 기존 동기 저장소를 같은 인터페이스로 감싼다.

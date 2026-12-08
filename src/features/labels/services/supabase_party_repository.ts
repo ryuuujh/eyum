@@ -14,6 +14,8 @@ import { label_party_fingerprint, unsaveable_party, type PartyRepository, type S
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { classify_store_error, party_store_objects as party_objects, type StoreKind } from './store_readiness.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { AccountChangedError } from './work_repository.ts';
 
 export const shared_party_read_limit = 2000;   // 화면 보호용 읽기 단위(저장 한도 아님)
@@ -34,6 +36,13 @@ export function supabase_party_repository(client: SupabaseClient, user_id: strin
   }
   return {
     mode: 'db',
+    // 12/8(34): 준비 상태 확인 — label_local_parties를 1건만 읽는 조회(공용 사업자 저장 함수·조직 표는 부르지 않는다). 성공해도 함수·조직 소속 승인은 확인되지 않아 'unverified'(RLS는 비소속에게 오류가 아니라 빈 목록을 준다).
+    async probe(): Promise<StoreKind> {
+      await ensure();
+      const { error } = await client.from('label_local_parties').select('id').limit(1);
+      await ensure();
+      return error ? classify_store_error(error, party_objects) : 'unverified';
+    },
     async list(label_country) {
       await ensure();
       const { data, error } = await client.from('label_local_parties').select(columns).eq('label_country', up(label_country)).order('last_used_at', { ascending: false }).limit(shared_party_read_limit);
@@ -54,6 +63,7 @@ export function supabase_party_repository(client: SupabaseClient, user_id: strin
         const { data, error } = await client.rpc('label_party_use', { p_owner_id: user_id, p_label_country: up(label_country), p_country_code: p.country, p_role: p.role, p_name: p.name.value, p_address: p.address.value });
         if (error) {
           await ensure();   // 계정이 바뀐 탓이면 결과를 버린다
+          result.failure_kind ??= classify_store_error(error, party_objects);   // 12/8(34): 첫 실패의 종류를 화면 안내에 쓴다
           result.failed = (result.failed ?? 0) + 1;
           continue;
         }

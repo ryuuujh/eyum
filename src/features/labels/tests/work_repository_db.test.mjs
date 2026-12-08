@@ -16,6 +16,7 @@ const USER_A='user-a',USER_B='user-b';
 const setup=()=>{const db=create_fake_db();const pc1=db.client(USER_A),pc2=db.client(USER_A),other=db.client(USER_B);
  return {db,pc1,pc2,other,repo1:supabase_work_repository(pc1,USER_A),repo2:supabase_work_repository(pc2,USER_A),repo_b:supabase_work_repository(other,USER_B)};};
 const t0=new Date('2026-12-08T01:00:00Z');
+const lk=r=>({id:r.work.id,revision:r.work.revision});   // 12/8(39): 저장 결과의 임시저장 ID·revision(다음 저장의 기준)
 const parts_area={w:'130',h:'190',parts:{info:{w:'130',h:'150'},nutrition:{w:'90',h:'70'}}};
 
 for(const c of countries)for(const k of packs)test(`${c} ${k}: 임시저장 → 같은 작업 갱신(revision) → 목록·열기, 저장본의 모든 정보(원본·수정본·면적 A·B·A+B)가 그대로 복원된다`,async()=>{
@@ -23,7 +24,7 @@ for(const c of countries)for(const k of packs)test(`${c} ${k}: 임시저장 → 
  const edited=a.output(edit_draft(a.original,'precaution','Tenir au sec'));
  const r1=await repo1.save('temp',info,a.original,edited,t0,parts_area,null);
  assert.equal(r1.ok,true);assert.equal(r1.work.revision,1);assert.equal(r1.work.state,'temp');
- const r2=await repo1.save('temp',info,a.original,edited,new Date('2026-12-08T02:00:00Z'),parts_area,r1.work.revision);
+ const r2=await repo1.save('temp',info,a.original,edited,new Date('2026-12-08T02:00:00Z'),parts_area,lk(r1));
  assert.equal(r2.ok,true);assert.equal(r2.work.revision,2);assert.equal(r2.work.id,r1.work.id,'같은 키는 같은 임시저장 행을 갱신');
  const list=await repo1.list();assert.equal(list.length,1,'같은 작업 임시저장은 하나');
  assert.deepEqual(Object.keys(list[0]).sort(),['country','id','key','pack','product_code','product_name','reviewer','revision','saved_at','state']);
@@ -44,13 +45,13 @@ test('최종 저장: 그 키의 임시저장만 정리하고 최종 저장 이�
  const made={};for(const c of countries)for(const k of packs){const a=ctx(demo_product(),c,k);made[`${c}${k}`]=a;const r=await repo1.save('temp',info,a.original,a.output(),t0,undefined,null);assert.equal(r.ok,true);}
  assert.equal((await repo1.list()).length,4);
  const target=made.frunit;const temp=(await repo1.list()).find(w=>w.key===target.original.key);
- const missing=await repo1.save('final',{...info,reviewer:'  '},target.original,target.output(),t0,undefined,temp.revision);assert.equal(missing.ok,false,'확인 담당자 필수');
- const fin=await repo1.save('final',{...info,reviewer:' 확인자 '},target.original,target.output(),new Date('2026-12-08T03:00:00Z'),undefined,temp.revision);
+ const missing=await repo1.save('final',{...info,reviewer:'  '},target.original,target.output(),t0,undefined,{id:temp.id,revision:temp.revision});assert.equal(missing.ok,false,'확인 담당자 필수');
+ const fin=await repo1.save('final',{...info,reviewer:' 확인자 '},target.original,target.output(),new Date('2026-12-08T03:00:00Z'),undefined,{id:temp.id,revision:temp.revision});
  assert.equal(fin.ok,true);assert.equal(fin.work.reviewer,'확인자');
  const list=await repo1.list();assert.equal(list.filter(w=>w.key===target.original.key&&w.state==='temp').length,0,'그 키 임시저장 정리');assert.equal(list.filter(w=>w.key===target.original.key&&w.state==='final').length,1);
  assert.equal(list.filter(w=>w.state==='temp').length,3,'다른 국가·포장 임시저장은 그대로');
  const again=await repo1.save('temp',info,target.original,target.output(),new Date('2026-12-08T04:00:00Z'),undefined,null);assert.equal(again.ok,true,'최종 저장 뒤 새 임시저장');
- const fin2=await repo1.save('final',{...info,reviewer:'다른 확인자'},target.original,target.output(),new Date('2026-12-08T05:00:00Z'),undefined,again.work.revision);assert.equal(fin2.ok,true);
+ const fin2=await repo1.save('final',{...info,reviewer:'다른 확인자'},target.original,target.output(),new Date('2026-12-08T05:00:00Z'),undefined,lk(again));assert.equal(fin2.ok,true);
  assert.equal((await repo1.list()).filter(w=>w.key===target.original.key&&w.state==='final').length,2,'최종 저장 이력 보존');
  assert.equal(db.label_works.filter(w=>w.state==='final').every(w=>w.revision===1),true);
 });
@@ -59,16 +60,16 @@ test('동시 수정: 같은 계정 두 PC에서 오래된 임시저장이 최신
  const first=await repo1.save('temp',info,a.original,a.output(),t0,undefined,null);
  const on_pc2=await repo2.open(first.work.id);
  const newer=a.output(edit_draft(a.original,'precaution','PC2 최신'));
- const r2=await repo2.save('temp',info,a.original,newer,new Date('2026-12-08T02:00:00Z'),undefined,on_pc2.revision);assert.equal(r2.ok,true);assert.equal(r2.work.revision,2);
- const stale=await repo1.save('temp',info,a.original,a.output(edit_draft(a.original,'precaution','PC1 오래된')),new Date('2026-12-08T03:00:00Z'),undefined,first.work.revision);
+ const r2=await repo2.save('temp',info,a.original,newer,new Date('2026-12-08T02:00:00Z'),undefined,{id:on_pc2.id,revision:on_pc2.revision});assert.equal(r2.ok,true);assert.equal(r2.work.revision,2);
+ const stale=await repo1.save('temp',info,a.original,a.output(edit_draft(a.original,'precaution','PC1 오래된')),new Date('2026-12-08T03:00:00Z'),undefined,lk(first));
  assert.deepEqual(stale,{ok:false,reason:'conflict'});
  assert.equal(db.label_works.length,1);assert.equal(db.label_works[0].saved.current.draft.rows.find(r=>r.key==='precaution').text,'PC2 최신','최신 저장본이 그대로');assert.equal(db.label_works[0].revision,2);
- const stale_final=await repo1.save('final',{...info,reviewer:'확인자'},a.original,a.output(),new Date('2026-12-08T03:30:00Z'),undefined,first.work.revision);assert.deepEqual(stale_final,{ok:false,reason:'conflict'});
+ const stale_final=await repo1.save('final',{...info,reviewer:'확인자'},a.original,a.output(),new Date('2026-12-08T03:30:00Z'),undefined,lk(first));assert.deepEqual(stale_final,{ok:false,reason:'conflict'});
  assert.equal(db.label_works.some(w=>w.state==='final'),false,'충돌한 최종 저장은 임시저장을 지우지 않음');
  // base 없이(이 PC가 불러온 적 없이) 이미 있는 임시저장에 저장 → conflict, 다른 PC가 최종 저장·삭제한 뒤 base로 저장 → conflict
  assert.deepEqual(await repo1.save('temp',info,a.original,a.output(),t0,undefined,null),{ok:false,reason:'conflict'});
- await repo2.save('final',{...info,reviewer:'확인자'},a.original,a.output(),t0,undefined,2);
- assert.deepEqual(await repo1.save('temp',info,a.original,a.output(),t0,undefined,2),{ok:false,reason:'conflict'},'이미 최종 저장돼 사라진 임시저장에 base로 저장하지 않음');
+ await repo2.save('final',{...info,reviewer:'확인자'},a.original,a.output(),t0,undefined,{id:first.work.id,revision:2});
+ assert.deepEqual(await repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:first.work.id,revision:2}),{ok:false,reason:'conflict'},'이미 최종 저장돼 사라진 임시저장에 base로 저장하지 않음');
  assert.ok(failure_messages.conflict.includes('다른 PC'));
 });
 test('계정 분리: 다른 계정은 목록·열기·키로 열기·삭제·저장 어느 것도 할 수 없고, 로그아웃·계정 전환 후에는 이전 계정의 저장소가 결과를 버린다',async()=>{
@@ -83,10 +84,10 @@ test('계정 분리: 다른 계정은 목록·열기·키로 열기·삭제·저
  assert.equal((await repo1.list()).length,1,'A 목록에 B 작업이 없음');
  // 로그아웃: A 저장소는 아무것도 읽거나 쓰지 않고 AccountChangedError
  pc1.sign_out();
- for(const op of [()=>repo1.list(),()=>repo1.open(mine.work.id),()=>repo1.open_temp_by_key(a.original.key),()=>repo1.remove(mine.work.id),()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,1)])await assert.rejects(op,AccountChangedError);
+ for(const op of [()=>repo1.list(),()=>repo1.open(mine.work.id),()=>repo1.open_temp_by_key(a.original.key),()=>repo1.remove(mine.work.id),()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:'x',revision:1})])await assert.rejects(op,AccountChangedError);
  // 계정 전환: 같은 PC가 B로 바뀌면 A의 저장소는 B 세션으로 쓰지 않는다
  pc1.sign_in(USER_B);const before=db.label_works.length;
- await assert.rejects(()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,1),AccountChangedError);assert.equal(db.label_works.length,before);
+ await assert.rejects(()=>repo1.save('temp',info,a.original,a.output(),t0,undefined,{id:'x',revision:1}),AccountChangedError);assert.equal(db.label_works.length,before);
  void other;
 });
 test('저장 도중 계정이 바뀌면 DB가 소유자 불일치로 거절하고 결과를 버린다(다른 계정 소유로 기록되지 않음)',async()=>{
@@ -144,8 +145,8 @@ test('연결·SQL 초안: 훅이 모드를 나누고 scope별로 화면을 새�
  for(const t of ['status === "unconfigured"','mode: "mock"','mode: "db"','"checking" | "signed_out" | "error"','works: null; parties: null'])assert.ok(hook.includes(t),t);
  assert.ok(ws.includes('<LabelWorkspaceBody key={account.scope}'),'계정 범위가 바뀌면 화면 상태를 모두 새로 만든다');
  assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'워크스페이스는 localStorage를 직접 쓰지 않는다(저장소 인터페이스만)');
- assert.ok(ws.includes('if(!result.ok){report(failure_messages[result.reason]);return;}')&&ws.includes('disabled={!work_repo||!output'),'실패는 실패로 안내·저장소 없으면 저장 비활성');
- assert.ok(ws.includes('base_revision')||ws.includes('revisions[k]??null'));
+ assert.ok(ws.includes("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")&&ws.includes('disabled={!can_save||!output'),'실패는 실패로 안내·저장소 없으면 저장 비활성');
+ assert.ok(ws.includes('base_link:links[k]??null'),'저장할 때 연결된 임시저장의 ID·revision을 함께 보냄');
  const sql=src('db_draft/label_works.sql');
  for(const t of ['[실행하지 않은 초안]','enable row level security','owner_id = auth.uid()',"errcode = '40001'","errcode = '42501'",'label_works_one_temp','jsonb_typeof(saved)'])assert.ok(sql.includes(t),t);
  assert.ok(!/create policy [^;]* for (insert|update)/.test(sql)&&!/service_role/i.test(sql)&&!/grant[^;]*to (anon|public)/i.test(sql));
