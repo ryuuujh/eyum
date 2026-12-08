@@ -143,8 +143,8 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
 
   return (
     <section className={s.card}>
-      <h2>부속물품</h2>
-      <p className={s.desc}>수량(PCS)과 단가를 입력합니다. 부속물품은 한 박스({ACC_BOX_DIM}cm)에 섞어 담고, 박스가 더 필요하면 박스 수를 늘립니다. N.W·G.W는 제품 관리의 CTN 중량 ÷ CTN 입수 × 수량으로 계산합니다 (빈 박스 무게 미포함). 단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기되며, 단가 미입력 시 저장할 수 없습니다.</p>
+      {/* 12/09 요청: 긴 설명은 지우고 F.O.C 안내만 제목 옆에 (수출 제품 제목과 같은 모양) */}
+      <h2>부속물품 <span className={s.muted}>(단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기)</span></h2>
       {!available && (
         <div className={s.alert_fail} role="alert">
           <b>부속물품 정보 조회 실패.</b> 수출 선택한 부속물품이 표와 서류에서 제외됩니다.

@@ -1112,3 +1112,9 @@
 - 병합 후(2026-12-09): origin/develop 병합 충돌 없음, `source.ts`에 develop의 로그인 토큰 + 이 브랜치의 확인된 원산지 둘 다 있음. `node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/products_nutrition_import_test.mts` 55건 통과, develop 시험 전체 304건 중 286 통과·17 실패(regulations, develop 단독과 같은 파일), 타입 검사·린트 오류 0
 - 병합 후 이 브랜치 Node 시험: 처음엔 2개 파일이 시작하자마자 멈춤 — develop의 `source.ts`가 로그인 모듈(`account_session.tsx`)을 불러오는데 시험 실행기가 .tsx를 못 읽어서(코드 문제 아님). 시험 실행기에서 그 모듈을 빈 모듈로 대신한 뒤 전체 PASS 509 · FAIL 0
 - 미검증: 검토자 재현 파일, 화면에서 FTA 확인 전 원산지 안내
+
+## 2026-12-09 / 부속물품 제목 아래 설명글 정리
+
+- 수행 방법: `npx tsc --noEmit`, eslint, 화면(프랑스 CI/PL) 제목 확인
+- 관찰한 결과: 타입 검사·린트 오류 0. 화면 제목 "부속물품 (단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기)", 수출 제품 제목과 같은 크기·회색, 아래 설명 문단 없음
+- 미검증: 부속물품 목록이 있을 때의 화면(로컬에서 부속물품 조회가 로그인 필요로 바뀌어 실패 상태로만 봄)
