@@ -138,17 +138,17 @@ test('1-FR. COMP 대상 봉지가 하나 → 둘로 늘면 COMP 증명서 체크
   const BASIS = '위임규정 (EU) 2022/2292 제20조 CN 목록 대조 · 통관 대리인 확인 메일(가상)';
   const fr_id = (base: string, part: typeof cream) => `fr_${base}_${part.question_id.replace(/^animal_/, '')}`;
   let one = empty_input;
-  for (const [id, value] of [[fr_id('processed', cream), 'yes'], [fr_id('processed', cheese), 'yes'], ['fr_packaging', 'no'], ['fr_eu_entry', 'yes'],
+  for (const [id, value] of [[fr_id('processed', cream), 'yes'], [fr_id('processed', cheese), 'yes'], ['fr_packaging', 'no'], ['fr_eu_purpose', 'yes'], ['fr_first_entry', 'yes'], ['fr_clearance', 'yes'],
     ...[cream, cheese].flatMap((part) => [[fr_id('plant', part), 'yes'], [fr_id('character', part), 'yes'], [fr_id('temp', part), 'yes']])] as [string, any][]) one = apply_choice(one, id, value);
   const cn = (input: ReviewInput, part: typeof cream, code: string) =>
-    apply_text(apply_text(apply_choice(input, fr_id('cn', part), 'yes'), fr_id('cn_code', part), code), fr_id('cn_basis', part), BASIS);
+    apply_choice(apply_text(apply_text(apply_choice(input, fr_id('cn', part), 'yes'), fr_id('cn_code', part), code), fr_id('cn_basis', part), BASIS), fr_id('cn_exists', part), 'yes');
   one = cn(one, cream, '19012000');
   const comp_one = rows_of(snap(set, 'fr', one, no_ready)).eu_comp;
   assert.equal(comp_one.status, '필수');
   assert.deepEqual(comp_one.units!.map((unit) => unit.status), ['필수', '판정 대기']);
   let keys: Keys = no_ready;
   keys = check(set, 'fr', one, keys, 'eu_comp:comp_certificate');
-  keys = check(set, 'fr', one, keys, 'eu_comp:comp_bcp');
+  keys = check(set, 'fr', one, keys, 'eu_comp:comp_bcp_fr');
   keys = check(set, 'fr', one, keys, 'ci');
   const two = cn(one, cheese, '19019099');
   const now = prune_for('fr', set, two.answers, two.texts, keys);
@@ -157,7 +157,7 @@ test('1-FR. COMP 대상 봉지가 하나 → 둘로 늘면 COMP 증명서 체크
   const doc = (id: string) => comp_two.documents!.find((item) => item.id === id)!;
   assert.match(doc('comp_certificate').name, /냉장 크림 소스 봉지, 냉장 치즈 분말 봉지$/);
   assert.equal(doc('comp_certificate').ready, false, '대상 봉지가 늘어난 COMP 증명서는 미체크');
-  assert.equal(doc('comp_bcp').ready, true, '봉지와 무관한 BCP 대비는 유지');
+  assert.equal(doc('comp_bcp_fr').ready, true, '봉지와 무관한 BCP 대비는 유지');
   assert.equal(rows_of(snap(set, 'fr', two, now)).ci.ready, true);
 });
 

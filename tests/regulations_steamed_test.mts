@@ -138,7 +138,7 @@ test('확인 필요·미확인·보류·필드 누락: 기존 흐름(가공 상�
 });
 
 test('증숙 값은 가공 상태 확인에만 쓰인다: HS 6자리(싱가포르 8자리 후보 조회 입력)·CN·서류 필수 여부가 바뀌지 않는다', () => {
-  const answers: Answers = { fr_processed_1: 'yes', fr_packaging: 'yes', fr_plant: 'yes', fr_character: 'yes', fr_temp: 'yes', fr_eu_entry: 'yes', fr_cn: 'yes', sg_meat_fat_1: 'yes', sg_small_amount: 'yes' };
+  const answers: Answers = { fr_processed_1: 'yes', fr_packaging: 'yes', fr_plant: 'yes', fr_character: 'yes', fr_temp: 'yes', fr_eu_purpose: 'yes', fr_first_entry: 'yes', fr_clearance: 'yes', fr_cn: 'yes', sg_meat_fat_1: 'yes', sg_small_amount: 'yes' };
   const texts = { fr_cn_code: '1901 90 99', fr_cn_basis: '가상 대조 근거' };
   const base = pending.absent;
   for (const p of [yes, no, na, ...Object.values(pending)]) {

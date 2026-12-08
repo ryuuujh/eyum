@@ -148,7 +148,9 @@ export function stale_answer_ids(product: ReviewProduct, answers: Answers): stri
 }
 type Option = { value: Answer; label: string };
 // inputs: 선택 답과 함께 받는 글자 입력. when이 있으면 그 선택지를 골랐을 때만 보인다.
-export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[] };
+// choices(2026-12-07): 글자 대신 목록에서 고르는 입력(값은 texts에 저장). 빈 값은 ‘선택 안 함’.
+export type QuestionInput = { id: string; label: string; placeholder?: string; help?: string; when?: Answer[]; choices?: { value: string; label: string }[] };
+export const input_value_label = (input: QuestionInput, value: string) => input.choices?.find((choice) => choice.value === value)?.label ?? value;
 // part·topic(2026-12-06): 구성품(또는 구성품 봉지) 질문의 라벨을 이루는 구성품 표시와 질문 분류(label = part + 연결어 + topic).
 //   저장 이력이 답변 당시 질문 원문과 별개로 ‘결과 저장 시점 구성품’을 따로 보이도록 결과에 함께 남긴다. 완제품 질문에는 없다.
 export type Question = { id: string; label: string; part?: string; topic?: string; title: string; help: string; options: Option[]; inputs?: QuestionInput[] };

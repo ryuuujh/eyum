@@ -5,7 +5,7 @@ import { animal_finding, conflict_note, conflict_parts, type Answers, type Appli
 import { sfa_feedback_form, sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
 import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
 import { sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
-import { eu_composite_qna, eu_composite_source, eu_composite_table, fr_comp_finding, type CompUnitResult } from "./eu_composite";
+import { eu_composite_qna, eu_composite_source, eu_composite_table, eu_residue_source, fr_comp_finding, fr_ids, fr_route, unnamed_reason, type CompUnitResult } from "./eu_composite";
 
 // section·note: 규칙 데이터의 출처(절·표 이름, 읽을 때의 한계). 사람이 공식 자료와 대조할 수 있게 함께 보인다.
 export type Source = { name: string; url: string; checked_on: string; section?: string; note?: string };
@@ -112,17 +112,67 @@ const sg_required: ChecklistRow[] = [
     reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.",
     source: source("싱가포르 식품청 · 수입자 등록·면허", sfa + "licence-permit-registration/requirements-for-licence-permit-registration-for-import-export") },
 ];
-const fr_required: ChecklistRow[] = [
-  { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
-    reason: "프랑스 본토에서 상업 수입 통관하는 조건으로 수입신고를 준비합니다.",
-    source: source("프랑스 세관 · DELTA IE", fr_customs + "declaration-en-douane-import-et-export-delta-ie") },
-  { id: "ens", name: "EU 반입 사전신고 (ENS)", status: "필수", owner: "운송인 측", timing: "선적별",
-    reason: "프랑스 본토가 EU 최초 입국지인 운송을 기준으로 도착 전 화물 보안 정보를 신고합니다.",
-    source: source("EU 집행위원회 · ICS2", eu_customs + "customs/customs-security/import-control-system-2_en") },
-  { id: "eori", name: "수입자 측 EORI", status: "필수", owner: "현지 수입자 측", timing: "사업자 단위",
-    reason: "EU 통관에 사용하는 경제운영자 식별번호(EORI)를 확인합니다.",
-    source: source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en") },
-];
+// 프랑스 서류·절차(2026-12-07): 운송 경로 답(eu_composite.ts fr_route)에 따라 판정·담당자를 정한다. 경로가 미정이면 누가 무엇을 확인할지 판정 대기로 둔다.
+//   - DELTA IE: 프랑스에서 수입통관(자유유통 반출)할 때만 필수. 다른 회원국 통관·EU 경유는 해당 없음(그 회원국·경유 절차를 따로 안내).
+//   - ENS(ICS2): EU로 들어오거나 EU를 경유하는 모든 화물에 도착 전 신고. 최초 입국 회원국 기준. 신고자는 운송인이 원칙이고 계약에 따라 다른 경제운영자가 낼 수 있다.
+//   - EORI: EU에서 세관 신고(수입·경유·ENS)를 하는 경제운영자. 판매면 수입신고인, 경유면 경유 신고인·운송인.
+const delta_source = source("프랑스 세관 · DELTA IE", fr_customs + "declaration-en-douane-import-et-export-delta-ie");
+const ens_source = source("EU 집행위원회 · ICS2", eu_customs + "customs/customs-security/import-control-system-2_en");
+const eori_source = source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en");
+export function fr_route_rows(answers: Answers, texts: Texts = {}): ChecklistRow[] {
+  const route = fr_route(answers, texts);
+  const open_needs = (id: string) => (answers[id] ? undefined : [id]);
+  const first_known = route.first === "fr" || route.first === "other";
+  const first = first_known ? route.first_name : route.first === "unnamed" ? route.first_name : "최초 입국 회원국 미정";
+  const delta: ChecklistRow = route.purpose === "sale" && route.clearance === "fr"
+    ? { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별", source: delta_source,
+      reason: `프랑스에서 수입통관(자유유통 반출)한다고 답해 프랑스 세관 DELTA IE로 수입신고합니다(최초 입국: ${first}).` }
+    : route.purpose === "sale" && route.clearance === "other"
+    ? { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "해당 없음", owner: "—", timing: "—", source: delta_source,
+      reason: `다른 EU 회원국에서 수입통관한다고 답했습니다. 수입신고는 그 회원국 세관 시스템으로 하고, 프랑스 DELTA IE 수입신고는 쓰지 않습니다(최초 입국: ${first}).`,
+      follow_ups: [{ owner: "현지 수입자·신고대리인", action: "수입통관 회원국의 세관 신고 절차와 프랑스로 옮긴 뒤의 판매 신고·유통 요건을 확인하세요." }] }
+    : route.purpose === "transit"
+    ? { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "해당 없음", owner: "—", timing: "—", source: delta_source,
+      reason: "EU를 경유해 제3국으로 간다고 답했습니다. EU 수입신고 대신 경유 절차를 따릅니다.",
+      follow_ups: [{ owner: "운송인·포워더", action: "EU 경유 신고(경유 절차)와 보세 보관 조건을 확인하세요." }] }
+    : route.purpose === "sale"
+    ? { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "판정 대기", owner: "현지 수입자·신고대리인", timing: "선적 전 확인", source: delta_source,
+      reason: "EU 판매 화물이지만 수입통관 회원국이 정해지지 않았습니다. 프랑스에서 통관할 때만 DELTA IE로 수입신고합니다.",
+      needs: open_needs(fr_ids.clearance),
+      follow_ups: [{ owner: "현지 수입자·신고대리인", action: "수입신고(자유유통 반출)를 프랑스에서 할지 다른 회원국에서 할지 정하세요." }] }
+    : { id: "delta", name: "세관 수입신고 (DELTA IE)", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: delta_source,
+      reason: "EU 판매인지 EU 경유인지 정해지지 않았습니다. EU 판매이고 프랑스에서 통관할 때만 DELTA IE로 수입신고합니다.",
+      needs: open_needs(fr_ids.purpose),
+      follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "계약·운송 계획에서 EU 판매 여부와 수입통관 회원국을 확정하세요." }] };
+  // ENS(2026-12-07 2차): 일반 원칙(EU로 들어오거나 경유하는 화물은 도착 전 ICS2 신고)과 면제를 나눈다. 면제(위임규정 (EU) 2015/2446 제104조의
+  // 열거 화물)는 원문을 대조하지 못했고, 이 앱이 다루는 상업 식품 화물은 면제로 판정하지 않는다. 그래서 행은 늘 ‘필수’다.
+  const ens_where = route.purpose === "transit"
+    ? route.transit_mode === "tranship" ? " 같은 항구·공항 환적 화물도 EU에 도착하므로 대상입니다(환적 신고 방식은 포워더 확인)." : " 경유 화물도 대상입니다."
+    : "";
+  const ens: ChecklistRow = {
+    id: "ens", name: "EU 반입 사전신고 (ENS)", status: "필수", owner: "운송인(계약에 따라 포워더 등)", timing: "선적별", source: ens_source,
+    reason: `일반 원칙: EU로 들어오거나 EU를 경유하는 화물은 도착 전(항공은 적재 전 최소 정보 포함) ICS2에 ENS를 신고합니다. 기준: ${first}.${ens_where} 면제: 법령에 열거된 일부 화물(위임규정 (EU) 2015/2446 제104조, 원문 미대조)에 한하며, 이 앱은 상업 식품 화물을 면제로 판정하지 않습니다.`,
+    ...(first_known ? {} : {
+      needs: route.purpose === "sale" || route.purpose === "transit"
+        ? (route.first === "unnamed" ? [fr_ids.first_entry_state] : open_needs(fr_ids.first_entry)) : open_needs(fr_ids.purpose),
+      follow_ups: [{ owner: "포워더·운송인", action: route.first === "unnamed"
+        ? `‘다른 EU 회원국’에서 입국 회원국이 정해지지 않았습니다(${unnamed_reason(route.first_text)}). EU 최초 입국 회원국(양하항·도착 공항)을 목록에서 고르고 ENS 신고자(운송인 또는 계약상 다른 운영자)를 확정하세요.`
+        : "EU 최초 입국 회원국(양하항·도착 공항)과 ENS 신고자(운송인 또는 계약상 다른 운영자)를 확정하세요." }],
+    }),
+  };
+  const eori: ChecklistRow = route.purpose === "sale"
+    ? { id: "eori", name: "수입신고인 EORI", status: "필수", owner: "현지 수입자(수입신고인)·신고대리인", timing: "사업자 단위", source: eori_source,
+      reason: `EU 수입통관에 쓰는 경제운영자 식별번호(EORI)입니다. EU에 설립된 사업자는 설립 회원국에서 받고, 번호 하나를 EU 전역에서 씁니다(수입통관: ${route.clearance === "fr" ? "프랑스" : route.clearance === "other" ? "다른 회원국" : "미정"}).` }
+    : route.purpose === "transit"
+    // 경유 신고인의 EORI는 수입신고인 EORI와 다른 행(eori_transit)이다: 판매 → 경유로 바꾸면 수입신고인 EORI 체크·첨부가 따라가지 않는다.
+    ? { id: "eori_transit", name: "경유 신고인·운송인 EORI", status: "필수", owner: "운송인·포워더(경유 신고인)", timing: "사업자 단위", source: eori_source,
+      reason: "EU 경유 신고·ENS를 내는 경제운영자는 EORI가 필요합니다. EU 밖 사업자는 첫 세관 절차를 하는 회원국에서 받습니다." }
+    : { id: "eori", name: "EORI (신고하는 경제운영자)", status: "판정 대기", owner: "현지 수입자·포워더", timing: "사업자 단위", source: eori_source,
+      reason: "EU 판매면 수입신고인, 경유면 경유 신고인·운송인이 EORI를 갖춰야 합니다. 경로가 정해지지 않아 누구의 번호가 필요한지 정하지 않았습니다.",
+      needs: open_needs(fr_ids.purpose),
+      follow_ups: [{ owner: "현지 수입자·포워더", action: "경로를 확정하고 세관 신고를 할 경제운영자의 EORI를 확인하세요." }] };
+  return [delta, ens, eori];
+}
 
 // 기본 선적서류(CI·PL·B/L 또는 AWB). 제품 특성 답에 의존하지 않아 답하기 전에도 같은 결과다.
 // 체크리스트의 ‘기본 선적서류’ 묶음과 검토 중의 ‘기본 서류 먼저 보기’가 같은 행을 쓴다.
@@ -162,15 +212,25 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   if (fr) {
     const comp = fr_comp_finding(product, answers, texts);
     additional.push({
-      id: "eu_comp", name: "EU 공식 증명서(COMP) 준비 (상온 보관 불가 복합식품)", official: true, official_label: "EU 공식 규칙",
+      id: "eu_comp", name: "EU 복합식품 반입 증명 (COMP·사적증명서·TRANSIT-COMP)", official: true, official_label: "EU 공식 규칙",
       status: comp.status, reason: comp.reason, follow_ups: comp.follow_ups, source: eu_composite_source,
-      more_sources: [eu_composite_table, eu_composite_qna],
+      more_sources: [eu_composite_table, eu_composite_qna, eu_residue_source],
       units: comp.units.length ? comp.units : undefined, scope_basis: comp.scope_basis,
       // 담당자·준비 시점·부족한 입력은 판정이 정한다(eu_composite.ts). 관할 당국 발급은 COMP 필수 단위가 있을 때만.
       owner: comp.owner, timing: comp.timing, needs: comp.needs,
       documents: comp.documents.length ? comp.documents : undefined,
       approval_label: "실제 발급 여부",
-      approval: comp.status === "필수" ? "COMP · 아직 확인되지 않음 (생산국 관할 당국 발급 전)" : undefined,
+      approval: comp.status === "필수" ? comp.documents.some((doc) => doc.id === "comp_certificate" || doc.id === "transit_comp")
+        ? "공식 증명서 · 아직 확인되지 않음 (생산국 관할 당국 발급 전)" : "사적증명서 · 아직 확인되지 않음 (수입 식품사업자 서명 전)" : undefined,
+    });
+    // CN 목록 밖(Q&A 1.12)·제20조(4)(Q&A 2.13·2.19)로 복합식품 증명이 필요 없어도 가공 동물성 원료 요건은 남긴다.
+    // 체크·증빙은 대상 단위(봉지)에 묶은 서류 하나로 기록한다(2026-12-07 3차): 대상이 A 봉지 → B 봉지로 바뀌면 다른 기록이다.
+    if (comp.ppao.length) additional.push({
+      id: "eu_ppao", name: "가공 동물성 원료 요건 (규정 (EC) 853/2004 제6조(4))", status: "필수", owner: "현지 수입자(EU 수입 식품사업자)", timing: "선적 전 확인",
+      documents: [{ id: "ppao_origin", name: `가공 동물성 원료의 원산지·생산 시설 자료와 853/2004 제6조(4) 대조 기록 · ${comp.ppao.join(", ")}`, owner: "현지 수입자·원료 공급처", targets: comp.ppao_targets }],
+      source: eu_composite_qna,
+      reason: `${comp.ppao.join(", ")}은(는) 복합식품 증명 대상이 아니지만, 들어 있는 가공 동물성 원료가 규정 (EC) 853/2004 제6조(4)(EU 반입이 허용된 국가·승인 시설 원료 등)를 충족하는지 수입 식품사업자가 확인해야 합니다(Q&A 1.12·2.19).`,
+      follow_ups: [{ owner: "현지 수입자·원료 공급처", action: `${comp.ppao.join(", ")}의 가공 동물성 원료 원산지·생산 시설 자료를 받아 853/2004 제6조(4) 요건과 대조하세요.` }],
     });
   }
   if (!fr) {
@@ -218,10 +278,10 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   });
   // 싱가포르: 수록한 규칙 2건 밖의 품목 요건은 ‘추가 조사 필요’(research)로 남긴다. 규칙을 찾지 못한 것을 ‘필요한 서류 없음’으로 보이지 않게 한다.
   additional.push(fr ? {
-    id: "inspection", name: "지정 품목의 별도 검사 요건", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인",
-    reason: "현지 품목 분류, 원료 및 원산지에 적용되는 검사 조건을 공식 자료와 대조해야 합니다.",
+    id: "inspection", name: "비동물성 식품 강화 검사 등 지정 품목 요건 (이행규정 (EU) 2019/1793 등)", status: "판정 대기", owner: "현지 수입자·수출 담당자", timing: "선적 전 확인",
+    reason: "복합식품 반입 증명과 별도 항목입니다. 쌀·고춧가루 같은 비동물성 원료나 제품이 이행규정 (EU) 2019/1793 부속서(강화 검사·특별 조건)에 해당하는지는 품목(CN), 원산지, 수입 예정일에 적용되는 개정 판본으로 확인해야 하며, 앱은 그 목록을 대조하지 않았습니다.",
     source: eu_controls,
-    follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 품목·원료·원산지를 지정 검사 대상과 대조하세요." }],
+    follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품과 비동물성 원료의 CN·원산지를 수입 예정일 기준 2019/1793 부속서 판본과 대조하세요." }],
   } : {
     id: "inspection", name: "수록 범위 밖 SFA 품목 요건 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
     owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: sg_food,
@@ -232,6 +292,6 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   return [
     { title: "추가 확인", rows: additional },
     { title: "기본 선적서류", rows: common },
-    { title: `${country.name} 서류·절차`, rows: fr ? fr_required : sg_required },
+    { title: `${country.name} 서류·절차`, rows: fr ? fr_route_rows(answers, texts) : sg_required },
   ];
 }
