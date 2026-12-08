@@ -25,6 +25,17 @@ export function db() {
 
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
 
+/** 12/8 팀 DB(eyum_dev): 제품 표는 공개 키(anon)로 직접 읽을 수 없다. 팀 DB에서는 서버만 가진 서비스 키로 읽는다.
+ *  로컬 DB이거나 서비스 키가 없으면 지금처럼 공개 키로 읽는다 (예시 데이터 모드는 db()가 null). */
+export function read_db() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
+  if (url && service_key && product_write_restricted()) {
+    return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
+  }
+  return db();
+}
+
 /** 팀 공유 DB에 쓰려 할 때 (로그인 연결 전이라 막아 둠) */
 export class SharedDbWriteBlocked extends Error {}
 
@@ -66,7 +77,7 @@ export async function product_editor_db(token?: string) {
 
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
 export async function get_products(opt: { selected?: boolean; registration_order?: boolean } = {}): Promise<Product[]> {
-  const client = db();
+  const client = read_db();
   if (!client) {
     const products = S.sample_products.filter((p) => p.status !== 'archived' && (!opt.selected || p.export_selected));
     return opt.registration_order ? products.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.code.localeCompare(b.code)) : products;
@@ -79,7 +90,7 @@ export async function get_products(opt: { selected?: boolean; registration_order
 }
 
 export async function get_product_detail(code: string): Promise<ProductDetail | null> {
-  const client = db();
+  const client = read_db();
   if (!client) return sample_detail(code);
 
   const { data: product, error } = await client.from('products').select('*').eq('code', code).maybeSingle();
@@ -147,7 +158,7 @@ export type LibraryComponent = { component: Component; nutrition: Nutrition | nu
 
 /** 등록된 모든 구성품 (기존 구성품 불러오기 · 같이 쓰는 제품 안내용) */
 export async function get_component_library(): Promise<LibraryComponent[]> {
-  const client = db();
+  const client = read_db();
   if (!client) {
     return S.sample_components.map((c) => ({
       component: c, nutrition: S.sample_nutrition[c.id] ?? null,
