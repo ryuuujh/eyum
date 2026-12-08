@@ -3,7 +3,6 @@
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
 import { cache } from 'react';
-import { cookies, headers } from 'next/headers';
 import type { Component, FieldStatus, Ingredient, LabelText, Nutrition, Product, ProductComponent, ProductExport } from '@/features/products/types';
 import * as S from './sample';
 
@@ -66,6 +65,8 @@ const cached_reader_check = cache((token: string) => team_reader_check(token));
 /** 지금 요청의 로그인 토큰 (Authorization 머리글 → 쿠키). 요청 밖(스크립트 · 시험)에서는 undefined */
 export async function request_access_token(): Promise<string | undefined> {
   try {
+    // 위에서 import 하면 node 시험(next 밖)에서 모듈을 못 찾아 파일 전체가 실패 → 요청 안에서만 불러옴
+    const { cookies, headers } = await import('next/headers');
     const bearer = (await headers()).get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     return bearer || (await cookies()).get(ACCESS_COOKIE)?.value || undefined;
   } catch {
