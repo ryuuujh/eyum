@@ -1,6 +1,6 @@
 import { apply_all } from './apply_changes';
 import type { Change } from './change';
-import { export_issues, type ProductForm } from './form';
+import { export_issues, parse_label_nutrition, type ProductForm } from './form';
 import { comparable_change_value } from './holds';
 import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count } from './packaging_values';
@@ -23,11 +23,19 @@ const numeric_units: Record<string, string> = {
 };
 
 export function import_value_issue(change: Change): string | undefined {
+  // 사진에서 못 읽은 글자 표시가 값에 들어가면 그 값은 쓸 수 없다 (12/8 PR #42 리뷰: '[판독 불가]'가 제조원으로 선택됨)
+  if (change.value != null && /판독\s*불가/.test(change.value)) return '사진에서 읽지 못한 글자 포함. 원본 확인 후 직접 입력.';
+  // 12/8 2차 리뷰: '토핑 [판독 불가]'가 새 구성품 이름으로 만들어짐 → 이름(칸 키 · 묶음 이름)에 있어도 막는다
+  if (/판독\s*불가/.test(change.key) || /판독\s*불가/.test(change.scope)) return '구성품 이름에 사진에서 읽지 못한 글자 포함. 원본 확인 후 구성품 탭에서 직접 입력.';
   if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 · 100mL당 기준 확인 불가.';
   if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.';
   if (change.value === null || !change.key.startsWith('product:')) return;
-  const raw = change.value.trim();
   const field = field_of(change);
+  if (field === 'label_nutrition' && !Object.values(parse_label_nutrition(change.value).values).some(Boolean)) {
+    return '표시 영양 수치를 읽을 수 없거나 기준이 섞여 있습니다. 기준 하나의 영양표를 선택해 주세요. (미만 · 범위 · 소수 쉼표로 적힌 값은 직접 입력)';
+  }
+  // CTN 크기 뒤에 붙은 골 종류 같은 괄호 설명(예: "(AB골)")은 치수 검사에서 뺀다
+  const raw = field === 'ctn_size' ? change.value.trim().replace(/\s*\([^)]*\)\s*$/, '') : change.value.trim();
   if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값 모두 확인 필요.';
   if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 함.';
   if (field === 'hs6' && !normalize_hs6(raw)) return 'HS는 숫자 6자리로 입력해 주세요. 예: 190230 또는 1902.30';

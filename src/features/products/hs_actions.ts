@@ -29,7 +29,7 @@ export async function search_food_hs(item: HsPickerInput, answers: Record<string
     classification_id: r.reviewId,
     candidates: r.candidates.map((c) => ({ ...c, official_source_url: c.source === 'standard_name'
       ? 'https://www.data.go.kr/data/15049721/fileData.do' : 'https://www.data.go.kr/data/15130660/fileData.do' })),
-    questions: [{ field_key: 'query', label: '검색어 (비우면 제품 이름으로 찾아요)' }],
+    questions: [{ field_key: 'query', label: '검색어 (비우면 제품 이름으로 찾습니다)' }],
   };
 }
 

@@ -1,0 +1,165 @@
+// 사진에서 받아 적은 글의 '지어낸 낱말' 의심 찾기 (Claude, 12/7 채채 결정 1번)
+// AI는 흐린 글자를 더 흔한 말로 바꿔 적는다 (예: 분말소스 → 분말스프, (주)가상떡공방 → (주)가상면식품).
+// 이런 값은 [판독 불가] 표시가 없어 사람이 놓치기 쉬우므로, 이미 아는 값 · 정해진 목록과 코드로 맞춰 본다. AI를 부르지 않는다.
+// 결과는 '확인 필요' 표시용이다. 틀렸다고 단정하지 않는다 (자료가 맞고 등록값이 옛 값일 수도 있음).
+
+import { check_nutrition } from './nutrition_check';
+
+/** 한국 식품 알레르기 표시 대상 (22종, 조개류는 굴 · 전복 · 홍합 따로 표기 포함) + 흔한 다른 이름 */
+export const ALLERGENS = ['알류', '난류', '계란', '달걀', '메추리알', '우유', '메밀', '땅콩', '대두', '밀', '고등어', '게', '새우', '돼지고기',
+  '복숭아', '토마토', '아황산류', '아황산염', '호두', '닭고기', '쇠고기', '소고기', '오징어', '조개류', '굴', '전복', '홍합', '잣'];
+
+/** 원산지에 자주 나오는 나라 · 표기. 목록에 없으면 '확인 필요'로만 띄운다 */
+export const ORIGINS = ['국산', '국내산', '한국', '대한민국', '외국산', '수입산', '미국', '중국', '베트남', '태국', '인도', '인도네시아', '호주',
+  '캐나다', '브라질', '아르헨티나', '스페인', '이탈리아', '프랑스', '독일', '칠레', '페루', '뉴질랜드', '일본', '말레이시아', '필리핀', '미얀마',
+  '러시아', '우크라이나', '튀르키예', '터키', '멕시코', '덴마크', '네덜란드', '벨기에', '영국', '노르웨이', '파키스탄', '스리랑카', '이집트',
+  '남아공', '폴란드', '헝가리', '오스트리아', '스위스', '아일랜드', '대만', '몽골', '카자흐스탄', '우즈베키스탄', '에콰도르', '콜롬비아', '가나',
+  '코트디부아르', '스웨덴', '핀란드', '포르투갈', '그리스', '이스라엘', '사우디아라비아', '이란', '방글라데시', '캄보디아', '라오스', '싱가포르'];
+
+export type SuspectWord = {
+  line: number; // 받아 적은 글의 몇째 줄(0부터)
+  text: string; // 그 줄
+  found: string; // 의심 조각
+  expected?: string; // 비슷한 등록값
+  reason: 'similar_known' | 'unknown_allergen' | 'unknown_origin' | 'unknown_cert' | 'nutrition_mismatch';
+};
+
+export type KnownWords = {
+  /** 등록된 제품명(한글 · 영문), 구성품 이름, 제조원 · 판매원, 인증 이름 등 이 제품에서 정답을 아는 낱말 */
+  names: string[];
+};
+
+// 띄어쓰기 · 가운뎃점 · 하이픈은 받아 적을 때 흔히 달라지므로 비교에서 뺀다
+const squash = (s: string) => s.replace(/[\s·\-‐-―]+/g, '').toLowerCase();
+
+function lev(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+
+// 비교용으로 띄어쓰기 등을 뺀 글 + 각 글자가 원문 몇째 글자였는지
+function squash_map(line: string): { s: string; at: number[] } {
+  let out = ''; const at: number[] = [];
+  for (let i = 0; i < line.length; i++) {
+    if (/[\s·\-‐-―]/.test(line[i])) continue;
+    out += line[i].toLowerCase(); at.push(i);
+  }
+  return { s: out, at };
+}
+
+// 등록값과 '비슷하지만 다른' 조각(원문 그대로): 길이 ±1 창에서 편집 거리 1 이상 · 길이의 40% 이하(3글자 이하는 1글자만)
+function near_miss(line: string, name: string): string | null {
+  const { s, at } = squash_map(line);
+  const k = squash(name);
+  if (k.length < 3 || s.includes(k)) return null;
+  const limit = k.length <= 3 ? 1 : Math.max(1, Math.floor(k.length * 0.4));
+  let best: { d: number; i: number; len: number } | null = null;
+  for (let len = Math.max(2, k.length - 1); len <= k.length + 1; len++) {
+    for (let i = 0; i + len <= s.length; i++) {
+      const w = s.slice(i, i + len);
+      // 첫 글자나 끝 글자 중 하나는 같아야 한다 (아무 데나 걸리는 것 방지)
+      if (w[0] !== k[0] && w.at(-1) !== k.at(-1)) continue;
+      const d = lev(w, k);
+      if (d >= 1 && d <= limit && (!best || d < best.d)) best = { d, i, len };
+    }
+  }
+  return best ? line.slice(at[best.i], at[best.i + best.len - 1] + 1) : null;
+}
+
+/** 식품 포장에 흔히 나오는 인증 · 표시 이름. 등록된 인증(names)과 이 목록에 없는 '○○ 인증'은 확인 필요로 띄운다 */
+export const CERTS = ['할랄', 'halal', 'HACCP', '해썹', '안전관리인증', '식품안전관리인증', '유기농', '유기가공식품', '무농약', '비건', 'vegan',
+  '코셔', 'kosher', '전통식품', '친환경', 'GAP', '농산물우수관리', '이력추적', '가공식품KS', 'KS', 'ISO', 'FSSC', '어린이기호식품'];
+
+/** [판독 불가] · [판독 불가](보이는 글자: 쌀(국?)) 를 통째로 지운다. 보이는 글자 안 괄호가 겹쳐도 짝을 맞춰 끝까지 지운다 */
+export function strip_unclear(text: string, fill = ''): string {
+  let out = ''; let i = 0;
+  const mark = '[판독 불가]'; const hint = '(보이는 글자:';
+  while (i < text.length) {
+    if (!text.startsWith(mark, i)) { out += text[i++]; continue; }
+    i += mark.length;
+    if (text.startsWith(hint, i)) {
+      let depth = 0;
+      for (; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) { i++; break; }
+        else if (text[i] === '\n') break;
+      }
+    }
+    out += fill;
+  }
+  // 사람이 [판독 불가]만 지우고 고치다 남긴 '(보이는 글자: …)'도 칸 값으로 넘어가지 않게 지운다 (12/8)
+  return out.replace(/\(보이는 글자:[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g, '');
+}
+
+// 한글 한 글자를 자모로 펼친다 (혜윰 → ㅎㅖㅇㅠㅁ). 두 글자 이름은 글자 단위로는 1자만 달라도 '다른 말'이라 자모로 본다
+function jamo(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const c = ch.charCodeAt(0) - 0xac00;
+    if (c < 0 || c > 11171) { out += ch; continue; }
+    out += String.fromCharCode(0x1100 + Math.floor(c / 588), 0x1161 + Math.floor((c % 588) / 28)) + (c % 28 ? String.fromCharCode(0x11a7 + (c % 28)) : '');
+  }
+  return out;
+}
+
+export function find_suspect_words(text: string, known: KnownWords): SuspectWord[] {
+  const out: SuspectWord[] = [];
+  const names = [...new Set(known.names.map((n) => n.trim()).filter((n) => squash(n).length >= 3))];
+  // 두 글자 한글 이름(예: 혜윰)은 따로: 앞뒤가 한글이 아닌 두 글자 낱말과 자모 1~2개 차이면 의심 (혜움 · 해움은 잡고 혜택은 안 잡음)
+  const short_names = [...new Set(known.names.map((n) => n.trim()).filter((n) => /^[가-힣]{2}$/.test(n)))];
+  const lines = text.split(/\r?\n/);
+  lines.forEach((raw, line) => {
+    if (!raw.trim()) return;
+    // [판독 불가]가 붙은 자리는 이미 사람이 보게 되므로 제외
+    const plain = strip_unclear(raw, ' ');
+    for (const name of names) {
+      // 같은 줄에 등록값이 그대로 있으면(다른 낱말과 붙어 비슷해 보이는 경우) 건너뜀
+      // 쌍점 · 세로줄 · 쉼표로 나뉜 칸마다 본다 ('분말소스: 치즈분말'이 '분말소스 치즈맛'과 비슷해 보이는 것 방지)
+      const found = plain.split(/[:：|,，]/).map((part) => near_miss(part, name)).find(Boolean) ?? null;
+      if (found && !names.some((other) => squash(plain).includes(squash(other)) && squash(other).includes(squash(found)))) {
+        out.push({ line, text: raw, found, expected: name, reason: 'similar_known' });
+      }
+    }
+    for (const name of short_names) {
+      for (const m of plain.matchAll(/(?<![가-힣])[가-힣]{2}(?![가-힣])/g)) {
+        const d = m[0] === name ? 0 : lev(jamo(m[0]), jamo(name));
+        if (d >= 1 && d <= 2 && !short_names.includes(m[0])) out.push({ line, text: raw, found: m[0], expected: name, reason: 'similar_known' });
+      }
+    }
+    // 알레르기 줄: "대두, 밀 함유" · "알레르기: 우유, 새우" 처럼 짧은 나열만 본다
+    const body = plain.replace(/^\s*(?:알레르기|알러지)\s*(?:유발\s*)?(?:물질|성분)?\s*(?:표시)?\s*(?:사항)?\s*[:：|]?/, '');
+    const allergy = body.match(/^\s*([가-힣 ,·、/]+?)\s*(?:함유|포함)?\s*(?:\||$)/);
+    if (allergy && /알레르기|알러지|함유/.test(plain) && allergy[1].length <= 40) {
+      for (const token of allergy[1].split(/[,·、/]|\s및\s/).map((t) => t.replace(/함유|포함|\s/g, '')).filter(Boolean)) {
+        if (token.length <= 6 && !ALLERGENS.includes(token)) out.push({ line, text: raw, found: token, reason: 'unknown_allergen' });
+      }
+    }
+    // 인증: '○○ 인증' · [마크: ○○] 가 등록된 인증 · 흔한 인증 목록에 없으면 (예: 할랄 인증 → '품질 인증'으로 바꿔 적음)
+    const cert_words = [...plain.matchAll(/([가-힣A-Za-z]{1,10})[ \t]*인증/g)].map((m) => m[1]).filter((w) => !/^(안전관리|식품안전관리)$/.test(w));
+    const known_certs = [...CERTS, ...names].map((c) => squash(c).replace(/인증$/, ''));
+    for (const w of cert_words) {
+      const k = squash(w).replace(/인증$/, '');
+      if (k && !known_certs.some((c) => c && (c === k || k.includes(c) || c.includes(k)))) out.push({ line, text: raw, found: w, reason: 'unknown_cert' });
+    }
+    // 원산지: (중국산), (연육: 베트남산), (국산) — 괄호 안 '○○산'
+    for (const m of plain.matchAll(/\(([^()]*)\)/g)) {
+      for (const o of m[1].matchAll(/([가-힣]{1,8})산(?![가-힣])/g)) {
+        const name = o[1] === '국' ? '국산' : o[1] === '국내' ? '국내산' : o[1];
+        if (!ORIGINS.includes(name) && !ORIGINS.includes(`${o[1]}산`)) out.push({ line, text: raw, found: `${o[1]}산`, reason: 'unknown_origin' });
+      }
+    }
+  });
+  // 영양정보 숫자 앞뒤 맞춤 (값과 % · 열량 계산 · 당류 ≤ 탄수화물)
+  for (const n of check_nutrition(text)) out.push({ ...n, reason: 'nutrition_mismatch' });
+  // 같은 줄 · 같은 조각 중복 제거
+  return out.filter((x, i) => out.findIndex((y) => y.line === x.line && y.found === x.found) === i);
+}

@@ -9,7 +9,7 @@ export class SteamedColumnMissing extends Error {
   constructor(names: string[]) { super(`이 DB에 공장 증숙 여부 칸이 없어 저장하지 않음(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed) 적용 후 다시 저장`); }
 }
 export class ExtraNutritionColumnMissing extends Error {
-  constructor() { super('이 DB에는 추가 영양성분을 저장할 칸이 없어요. DB 업데이트(20261205000100_product_extra_nutrition)를 적용한 뒤 다시 저장해 주세요.'); }
+  constructor() { super('이 DB에는 추가 영양성분을 저장할 칸이 없습니다. DB 업데이트(20261205000100_product_extra_nutrition)를 적용한 뒤 다시 저장해 주세요.'); }
 }
 
 export async function persist_confirmed_fields(product_id: string, items: TodoItem[], client: ReturnType<typeof write_db>) {

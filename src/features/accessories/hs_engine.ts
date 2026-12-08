@@ -10,12 +10,18 @@ export type ClipCase = { rrdc: string; name: string; hsk10: string; date: string
 export type ItemCases = { hsk10: string; count: number; examples: ClipCase[]; label: string; active?: boolean };
 export type EngineHit = { hsk10: string; hs6: string; rank: number; label: string; note?: string | null; cases?: ClipCase[] };
 /** 품목마다 묻는 결정 질문 (버튼 options, free면 직접 입력도 받음, required면 답해야 1위가 정해짐) */
-export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean };
+export type EngineAsk = { text: string; options: string[]; free: boolean; required: boolean;
+  /** 직원이 이 질문에 '모르겠음'으로 답함 → 확정을 막고 보류 · 관세사 확인을 안내 */
+  unknown?: boolean };
 export type EngineResult = { candidates: EngineHit[]; primary: string | null; held: boolean; question: string | null; version_id?: string; material_choices?: string[] | null;
   /** 엔진 판단 순서(후보 공통), 같은 물품의 관세청 결정 사례(코드별 건수) */
   why?: string[]; item_cases?: ItemCases[]; item_word?: string | null; ask?: EngineAsk | null; answers?: string[];
   /** 자료가 갈리거나 관세청 사례가 없는 품목: 확정 전에 관세사 확인을 권함 (확정을 막지는 않음) */
   broker?: { reason: string } | null;
+  /** 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만 하나) */
+  similar_case?: { hsk10: string; label: string; examples: ClipCase[]; score: number } | null;
+  /** 적은 재질과 다른 재질의 류 · 호 앞자리 (AI 의견이 이쪽 코드를 고르면 표시하지 않음) */
+  other_material_prefixes?: string[];
   /** 결정 질문 답까지 반영한 재질 */
   material_used?: string | null;
   /** 결정 질문 답까지 반영한 용도 */

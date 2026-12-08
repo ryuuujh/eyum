@@ -4,13 +4,11 @@
 
 .details {
   overflow-wrap: anywhere;
+  padding: 0.75rem 1rem;
 }
 
 .file_list {
-  max-height: 52dvh;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  padding: 2px;
 }
 
 .file_button {
@@ -70,11 +68,16 @@
   .preview > .file_list,
   .preview > .details {
     box-sizing: border-box;
-    height: min(54dvh, 34rem);
-    max-height: none;
-    overflow-x: hidden;
+    height: auto;
+    align-self: start;
+  }
+
+  /* 12/7 채채: 아래로 내려도 왼쪽 파일 목록이 따라오게 */
+  .preview > .file_list {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
     overflow-y: auto;
-    scrollbar-gutter: stable;
   }
 
   .details_header {

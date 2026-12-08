@@ -1,26 +1,223 @@
 'use client';
 
-import type { Ref } from 'react';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { find_leftovers } from '@/lib/sanitize';
+import { find_suspect_words } from '@/features/products/word_check';
+
+const NO_NAMES: string[] = [];
 import { cx, ui } from '@/components/ui';
 import styles from './material_review_text.module.css';
 
-export function MaterialReviewText({ original, clean, area, onEdit, onMask }: {
+/** 사진 · 스캔본 원본 미리보기 (12/7): 받아 적은 글과 원본을 나란히 대조. 파일은 브라우저 안에서만 보여 주고 서버에 저장하지 않는다.
+ *  확대 · 축소 버튼(또는 Ctrl+휠), 끌어서 이동, 전체 화면 보기 (채채: 전개도처럼 넓은 사진은 작게 보여 대조가 어려움) */
+const ZOOMS = [1, 1.5, 2, 3, 4, 6];
+function SourceView({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setUrl(next); // eslint-disable-line react-hooks/set-state-in-effect
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  // 확대해도 보던 가운데가 그대로 있게 스크롤을 맞춘다
+  const zoom_to = (next: number) => {
+    const el = box.current; const to = Math.max(0, Math.min(ZOOMS.length - 1, next));
+    if (!el || to === step) return;
+    const ratio = ZOOMS[to] / ZOOMS[step];
+    const cx_ = el.scrollLeft + el.clientWidth / 2, cy_ = el.scrollTop + el.clientHeight / 2;
+    setStep(to);
+    requestAnimationFrame(() => { el.scrollLeft = cx_ * ratio - el.clientWidth / 2; el.scrollTop = cy_ * ratio - el.clientHeight / 2; });
+  };
+  const full = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void wrap.current?.requestFullscreen?.();
+  };
+  if (!url) return <div className={`${styles.text} ${styles.original}`} />;
+  if (/\.pdf$/i.test(file.name)) return <iframe src={url} title={`${file.name} 원본`} className={styles.source_pdf} />;
+  return <div ref={wrap} className={styles.source_wrap}>
+    <div className={styles.source_tools}>
+      <button type="button" onClick={() => zoom_to(step - 1)} disabled={step === 0} aria-label="축소">−</button>
+      <span>{Math.round(ZOOMS[step] * 100)}%</span>
+      <button type="button" onClick={() => zoom_to(step + 1)} disabled={step === ZOOMS.length - 1} aria-label="확대">+</button>
+      <button type="button" onClick={() => zoom_to(0)} disabled={step === 0}>맞춤</button>
+      <button type="button" onClick={full}>전체 화면</button>
+      <span className={styles.source_hint}>끌어서 이동 · Ctrl+휠로 확대</span>
+    </div>
+    <div ref={box} className={styles.source} style={{ cursor: step ? 'grab' : 'default' }}
+      onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); zoom_to(step + (e.deltaY < 0 ? 1 : -1)); } }}
+      onPointerDown={(e) => { const el = box.current; if (!el || !step) return; el.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop }; }}
+      onPointerMove={(e) => { const el = box.current; const d = drag.current; if (!el || !d) return; el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y); }}
+      onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt={`${file.name} 원본`} draggable={false} style={{ width: `${ZOOMS[step] * 100}%`, maxWidth: 'none' }} />
+    </div>
+  </div>;
+}
+
+/** 조각별 대조 (12/7 채채 B안): 조각 사진 바로 아래에 그 조각에서 받아 적은 글.
+ *  12/8 채채: 확대가 한 곳(왼쪽 위)만 됨 → 누른 곳을 가운데로 확대, − + 맞춤 · Ctrl+휠 · 끌어서 이동 (원본 보기와 같은 방식) */
+function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: string }[]; index: number; onIndex: (i: number) => void }) {
+  const [step, setStep] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const go = (i: number) => { setStep(0); onIndex(Math.max(0, Math.min(pieces.length - 1, i))); };
+  // at: 상자 안에서 확대 기준점(없으면 지금 보이는 가운데). 확대 뒤에도 그 점이 같은 자리에 오게 스크롤을 맞춘다
+  const zoom_to = (next: number, at?: { x: number; y: number }) => {
+    const el = box.current; const to = Math.max(0, Math.min(ZOOMS.length - 1, next));
+    if (!el || to === step) return;
+    const img = el.querySelector('img');
+    const before = step ? ZOOMS[step] : (img ? img.clientWidth / el.clientWidth : 1);
+    const ratio = ZOOMS[to] / before;
+    const px = at?.x ?? el.clientWidth / 2, py = at?.y ?? el.clientHeight / 2;
+    const ox = img && !step ? img.offsetLeft : 0, oy = img && !step ? img.offsetTop : 0;
+    const cx_ = el.scrollLeft + px - ox, cy_ = el.scrollTop + py - oy;
+    setStep(to);
+    requestAnimationFrame(() => { el.scrollLeft = cx_ * ratio - px; el.scrollTop = cy_ * ratio - py; });
+  };
+  const p = pieces[index];
+  // 조각 단추 줄(왼쪽 2행)과 사진 상자(왼쪽 3행)를 따로 둬서 오른쪽 찾기 줄 · 글 상자와 높이를 맞춘다
+  return <>
+    <div className={`${styles.piece_nav} ${styles.left_tools}`}>
+      <button type="button" onClick={() => go(index - 1)} disabled={index === 0} aria-label="이전 조각">◀</button>
+      {pieces.map((_, i) => <button key={i} type="button" aria-pressed={i === index} onClick={() => go(i)} className={styles.piece_pill}>조각 {i + 1}</button>)}
+      <button type="button" onClick={() => go(index + 1)} disabled={index === pieces.length - 1} aria-label="다음 조각">▶</button>
+      <span className={styles.piece_zoom}>
+        <button type="button" onClick={() => zoom_to(step - 1)} disabled={step === 0} aria-label="축소">−</button>
+        <span>{step ? `${Math.round(ZOOMS[step] * 100)}%` : '맞춤'}</span>
+        <button type="button" onClick={() => zoom_to(step + 1)} disabled={step === ZOOMS.length - 1} aria-label="확대">+</button>
+        {step > 0 && <button type="button" onClick={() => setStep(0)}>맞춤</button>}
+      </span>
+    </div>
+    <div ref={box} className={`${styles.piece_image} ${styles.left_box} ${step ? styles.piece_big : ''}`}
+      title={step ? '끌어서 이동 · Ctrl+휠로 확대 · 축소' : '확대할 곳을 누르세요'} style={{ cursor: step ? 'grab' : 'zoom-in' }}
+      onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); zoom_to(step + (e.deltaY < 0 ? 1 : -1), { x: e.clientX - r.left, y: e.clientY - r.top }); } }}
+      onPointerDown={(e) => { const el = box.current; if (!el) return; drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }; if (step) el.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { const el = box.current; const d = drag.current; if (!el || !d || !step) return; if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true; el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y); }}
+      onPointerUp={(e) => {
+        const d = drag.current; drag.current = null;
+        // 끌지 않고 누르기만 했으면 그 자리를 가운데로 한 단계 확대
+        if (d && !d.moved && step < ZOOMS.length - 1) { const r = e.currentTarget.getBoundingClientRect(); zoom_to(step ? step + 1 : 2, { x: e.clientX - r.left, y: e.clientY - r.top }); }
+      }}
+      onPointerCancel={() => { drag.current = null; }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {p && <img src={p.url} alt={`조각 ${index + 1}`} draggable={false} style={step ? { width: `${ZOOMS[step] * 100}%` } : undefined} />}
+    </div>
+  </>;
+}
+
+export function MaterialReviewText({ original, clean, area, onEdit, onMask, source_file, source_pieces = [], check_leftovers = true, known_names = NO_NAMES }: {
   original: string; clean: string; area: Ref<HTMLTextAreaElement>;
   onEdit: (value: string) => void; onMask: () => void;
+  /** 사진 · 스캔본이면 원본 파일. 있으면 왼쪽에서 원본과 받아 적은 글을 바꿔 볼 수 있다 */
+  source_file?: File | null;
+  /** 자른 조각이 있으면 왼쪽 '원본'을 조각별 대조로 보여 준다 */
+  source_pieces?: { url: string; text: string }[];
+  /** false면 가리지 못한 내용을 찾지 않는다 (사진에서 받아 적은 공개 자료) */
+  check_leftovers?: boolean;
+  /** 이 제품에 이미 등록된 이름(제품명 · 구성품 · 제조원 · 인증). 사진에서 받아 적은 글이 이와 비슷하지만 다르면 '확인할 낱말'로 띄운다 */
+  known_names?: string[];
 }) {
-  const token = /(\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\d{1,3}\])/g;
+  // 가리지 못한 내용(흔적 검사)과 [판독 불가]는 강조하고 눌러서 바로 찾아가게 한다 (12/7 채채)
+  const leftovers = useMemo(() => !check_leftovers ? [] : [...new Map(find_leftovers(clean, { allowPercent: true })
+    .filter((l) => l.sample.trim() && clean.includes(l.sample)).map((l) => [l.sample, l])).values()], [clean, check_leftovers]);
+  const unclear_count = clean.split('[판독 불가]').length - 1;
+  // 12/7: AI가 흐린 글자를 그럴듯한 말로 바꿔 적은 곳 의심(등록값과 비슷하지만 다름 · 목록에 없는 알레르기 · 원산지 · 인증). 사진 자료만
+  const suspects = useMemo(() => check_leftovers ? [] : [...new Map(find_suspect_words(clean, { names: known_names })
+    .filter((w) => w.found.trim() && clean.includes(w.found)).map((w) => [w.found, w])).values()], [clean, check_leftovers, known_names]);
+  const [unclear_at, setUnclearAt] = useState(0);
+  const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // (보이는 글자: …)는 사람이 고칠 때 참고만 하는 글이라 흐리게 보여 주고, 칸을 채울 때는 코드가 지운다 (12/8 채채)
+  const has_hint = clean.includes('(보이는 글자:');
+  const token = new RegExp(`(\\(보이는 글자:[^()\\n]*(?:\\([^()\\n]*\\)[^()\\n]*)*\\)|\\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\\d{1,3}\\]|\\[조각 \\d+\\]|\\[판독 불가\\]${leftovers.map((l) => `|${escape(l.sample)}`).join('')}${suspects.map((w) => `|${escape(w.found)}`).join('')})`, 'g');
+  const [left, setLeft] = useState<'source' | 'text'>('source');
+  // 조각별 대조 (12/7 채채): 왼쪽에 고른 조각 사진, 오른쪽 글은 그 조각의 [조각 N] 위치로 옮긴다
+  const [piece, setPiece] = useState(0);
+  const edit_box = useRef<HTMLDivElement>(null);
+  const has_pieces = source_pieces.length > 0;
+  // 강조 표시(mark)로 찾아간다. 높이 고정 상자면 글 상자를 스크롤하고(onScroll이 뒤 강조 글도 맞춤), 아니면 화면을 스크롤한다.
+  // pick이 있으면 그 글자를 선택해 두어 [선택한 글 가리기]를 바로 누를 수 있게 한다
+  const jump = (selector: string, nth = 0, pick?: string) => {
+    const box = edit_box.current; const input = box?.querySelector('textarea'); const pre = box?.querySelector('pre');
+    const mark = pre?.querySelectorAll<HTMLElement>(selector)[nth];
+    if (!input || !pre || !mark) return;
+    if (has_pieces) input.scrollTo({ top: Math.max(0, mark.offsetTop - pre.offsetTop - 40), behavior: 'smooth' });
+    else mark.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (pick) {
+      let at = -1; for (let k = 0; k <= nth; k++) at = clean.indexOf(pick, at + 1);
+      if (at >= 0) { input.focus({ preventScroll: true }); input.setSelectionRange(at, at + pick.length); }
+    }
+  };
+  const show_piece = (i: number) => { setPiece(i); jump(`[data-piece="${i + 1}"]`); };
+  // 글의 at 자리가 몇째 조각인지 (앞에 나온 마지막 [조각 N]). 조각이 없으면 0
+  const piece_at = (at: number) => {
+    let n = 0;
+    for (const m of clean.slice(0, Math.max(0, at)).matchAll(/\[조각 (\d+)\]/g)) n = Number(m[1]);
+    return n;
+  };
+  // 12/8 채채: 확인할 낱말 · [판독 불가]를 누르면 왼쪽 사진도 그 낱말이 있는 조각으로 넘긴다
+  const show_piece_of = (at: number) => {
+    const n = piece_at(at);
+    if (!has_pieces || !n) return;
+    setLeft('source'); setPiece(Math.min(source_pieces.length, n) - 1);
+  };
+  const nth_index = (needle: string, nth: number) => { let at = -1; for (let k = 0; k <= nth; k++) at = clean.indexOf(needle, at + 1); return at; };
+  const next_unclear = (by: number) => {
+    const i = (unclear_at + by + unclear_count) % unclear_count; setUnclearAt(i);
+    show_piece_of(nth_index('[판독 불가]', i));
+    jump('[data-unclear]', i, '[판독 불가]');
+  };
+  const show_source = Boolean(source_file) && left === 'source';
   return <div className={styles.layout}>
-    <div className={styles.original_heading}>원래 글 <span>(이 화면에만 보여요)</span></div>
-    <pre className={`${styles.text} ${styles.original}`}>{original}</pre>
+    {source_file ? <div className={styles.original_heading} title="원본은 저장하지 않고 이 화면에서만 보여 줍니다">
+      <span className={styles.heading_name}>원본</span>
+      <span className={styles.segment}>
+        <button type="button" aria-pressed={left === 'source'} onClick={() => setLeft('source')}>{source_pieces.length ? '조각 사진' : '사진'}</button>
+        <button type="button" aria-pressed={left === 'text'} onClick={() => setLeft('text')}>처음 받아 적은 글</button>
+      </span>
+    </div> : <div className={styles.original_heading} title="원래 글은 저장하지 않고 이 화면에서만 보여 줍니다"><span className={styles.heading_name}>원래 글</span></div>}
+    {show_source && has_pieces ? <PieceViewer pieces={source_pieces} index={piece} onIndex={show_piece} />
+      : show_source ? <div className={styles.original_box}><SourceView file={source_file!} /></div>
+      : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
-      <span>AI로 보낼 글 <span>(수정 가능)</span></span>
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
+      <span className={styles.heading_name}>AI로 보낼 글</span>
+      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다 · 흐린 (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}</span>
+      {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
+      {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>
-    <div className={styles.edit}>
+    {(leftovers.length > 0 || unclear_count > 0 || suspects.length > 0) && <div className={styles.find_bar}>
+      {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
+        {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아가 선택 · [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
+      </div>}
+      {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
+        {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
+          title={w.expected ? (w.reason === 'nutrition_mismatch' ? w.expected : `등록된 값: ${w.expected}`) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
+          {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
+      </div>}
+      {unclear_count > 0 && <div><b className={styles.find_unclear} title="원본에서 확인해 직접 고쳐 주세요">[판독 불가] {unclear_count}곳</b>
+        <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
+        <button type="button" className={styles.find_chip} onClick={() => next_unclear(unclear_at === 0 && unclear_count ? 0 : 1)}>{unclear_count > 1 ? `다음 (${unclear_at + 1}/${unclear_count})` : '찾아가기'}</button>
+      </div>}
+    </div>}
+    <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${leftovers.length || unclear_count || suspects.length || has_pieces ? '' : styles.edit_full}`}>
       <pre aria-hidden="true" className={`${styles.text} ${styles.highlight}`}>
-        {clean.split(token).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part)}{'\n'}
+        {clean.split(token).map((part, index) => {
+          if (!(index % 2)) return part;
+          const n = /^\[조각 (\d+)\]$/.exec(part)?.[1];
+          if (n) return <mark key={index} data-piece={n} className={styles.piece_mark}>{part}</mark>;
+          if (part.startsWith('(보이는 글자:')) return <mark key={index} className={styles.hint_mark}>{part}</mark>;
+          if (part === '[판독 불가]') return <mark key={index} data-unclear="" className={styles.unclear_mark}>{part}</mark>;
+          const left_index = leftovers.findIndex((l) => l.sample === part);
+          if (left_index >= 0) return <mark key={index} data-left={left_index} className={styles.left_mark}>{part}</mark>;
+          const suspect_index = suspects.findIndex((w) => w.found === part);
+          if (suspect_index >= 0) return <mark key={index} data-suspect={suspect_index} className={styles.suspect_mark}>{part}</mark>;
+          return <mark key={index}>{part}</mark>;
+        })}{'\n'}
       </pre>
-      <textarea ref={area} className={`${styles.text} ${styles.input}`} aria-label="AI로 보낼 글" value={clean}
+      <textarea ref={area} spellCheck={false} className={`${styles.text} ${styles.input}`} aria-label="AI로 보낼 글" value={clean}
         onChange={(event) => onEdit(event.target.value)} onScroll={(event) => {
           const highlight = event.currentTarget.previousElementSibling;
           if (highlight) highlight.scrollTop = event.currentTarget.scrollTop;

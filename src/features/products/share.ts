@@ -126,7 +126,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     components: d.components.map((pc) => ({
       id: pc.component.id, name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
       ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id)),
-      nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] ?? null])), source: pc.component.nutrition_source } : null,
+      nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),
     nutrition_items: NUTRITION_ITEMS,

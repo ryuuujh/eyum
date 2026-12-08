@@ -33,6 +33,11 @@ export const REQUEST_GROUPS: Record<RequestGroup, { title: (scope: string) => st
 export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'name_en', label: '영문 제품명', uses: ['라벨', '서류'], request: 'package_label', hint: '예: Test Tteokbokki · 포장 뒷면 · 수출용 라벨' },
   { key: 'net_content_value', label: '총 내용량', uses: ['라벨', '서류'], request: 'package_label' },
+  // 12/7 채채 결정: 완제품 식품유형 · 품목보고번호 (구성품 식품유형과 따로). 보고번호는 규제 참고용 선택 칸
+  { key: 'food_type_kr', label: '완제품 식품유형', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 즉석조리식품 · 포장 표시면 "식품유형"' },
+  { key: 'report_no', label: '완제품 품목보고번호', uses: ['규제'], request: 'package_label', optional: true, hint: '예: 202403737284 · 포장 표시면 "품목보고번호"' },
+  // 12/7: 포장에 적힌 영양정보. 비어 있으면 다른 탭은 구성품 합산값(nutrition)을 쓴다
+  { key: 'label_nutrition', label: '완제품 표시 영양정보', uses: ['라벨', '규제'], request: 'package_label', optional: true, hint: '예: 1컵(110g)당 열량 250 kcal · 최종 포장(슬리브)의 영양정보 표' },
   { key: 'storage_condition', label: '보관 조건', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 상온 · 상온 / 냉장 / 냉동 중 하나, 포장의 보관 방법' },
   { key: 'date_type', label: '기한 종류', uses: ['라벨'], request: 'package_label', hint: '소비기한 / 품질유지기한 중 하나' },
   { key: 'date_period', label: '소비기한', uses: ['라벨'], request: 'package_label', hint: '예: 12개월 · 포장 표시면 · 제품 규격서' },
@@ -42,6 +47,8 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
   { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
+  // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 라벨 탭이 확인된 값만 쓰므로 선택 칸에서 뺌 (없는 제품은 "해당 없음"으로 답)
+  { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', hint: '예: 영문 라벨에 들어가는 주의 문구' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
   { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },
@@ -74,16 +81,18 @@ export const EXPORT_FIELDS: FieldDef[] = [
   { key: 'ctn_gross_kg', label: 'CTN 총중량', uses: ['서류', '라벨'], request: 'price_pack' },
   { key: 'ctn_size', label: 'CTN 크기', uses: ['서류'], request: 'price_pack', hint: '가로 × 세로 × 높이 cm' },
   { key: 'unit_gross_g', label: '1개당 총중량', uses: ['서류'], request: 'price_pack' },
-  { key: 'pallet_ctn_count', label: '팔레트 적재', uses: ['서류'], request: 'price_pack' },
+  // 12/7 채채: 기업은 대부분 상자 수로 말해서 필수에서 뺌 (할 일에는 넣지 않음)
+  { key: 'pallet_ctn_count', label: '팔레트 적재', uses: ['서류'], request: 'price_pack', optional: true },
 ];
 
 /** 등록 · 수정 화면에서 이 칸이 있는 탭 (할 일 → "직접 입력"으로 바로 가기) */
 export type FormTab = 'basic' | 'comps' | 'nutrition' | 'label' | 'export';
-const LABEL_KEYS = new Set(['gtin', 'halal', 'storage_text', 'cooking_en', 'packaging', 'pack_size', 'label_size', 'outer_label_size']);
+const LABEL_KEYS = new Set(['gtin', 'halal', 'storage_text', 'cooking_en', 'caution_en', 'packaging', 'pack_size', 'label_size', 'outer_label_size']);
 export const FORM_TAB_LABEL: Record<FormTab, string> = { basic: '기본 정보', comps: '구성품', nutrition: '영양성분', label: '표시 정보', export: '수출 · 물류' };
 
 export const form_tab_of = (entity: string, key: string): FormTab =>
   entity === 'component' ? (key === 'nutrition_source' ? 'nutrition' : 'comps')
+  : key === 'label_nutrition' ? 'nutrition'
   : EXPORT_FIELDS.some((d) => d.key === key) ? 'export' : LABEL_KEYS.has(key) ? 'label' : 'basic';
 
 /** 여러 DB 칸을 묶은 칸 (화면 · 할 일 · 통로에서는 칸 하나로 다룬다). 값은 "150 × 90 × 60" 글자, 원값은 숫자 객체 */

@@ -1,7 +1,7 @@
 // 공식 HS 데이터 확인 화면이 DB를 읽는 곳 (Claude, 11/27). DB 함수 hs_data_action 하나만 부른다.
 // 부속물품 화면과 같은 안전장치: 로컬 Supabase이고 운영 모드가 아닐 때만 켜진다.
 import 'server-only';
-import { accessory_db } from '@/features/accessories/data';
+import { local_only_db } from '@/features/accessories/data';
 
 export type HsDataVersion = {
   id: string; metadata: Record<string, unknown>; approvedAt: string | null; approvedBy: string | null; createdAt: string; active?: boolean;
@@ -32,7 +32,7 @@ export function hs_version_label(v: HsDataVersion): string {
 }
 
 export async function hs_data_action<T = { id: string }>(action: string, values: Record<string, unknown> = {}): Promise<T> {
-  const client = accessory_db();
+  const client = local_only_db();
   if (!client) throw new Error('local_db_required');
   const { data, error } = await client.rpc('hs_data_action', { p: { action, ...values } });
   if (error) throw new Error(error.message);
@@ -41,7 +41,7 @@ export async function hs_data_action<T = { id: string }>(action: string, values:
 
 /** 로컬 DB가 없으면 null */
 export async function get_hs_data_status(): Promise<HsDataStatus | null> {
-  if (!accessory_db()) return null;
+  if (!local_only_db()) return null;
   return hs_data_action<HsDataStatus>('status');
 }
 
@@ -49,7 +49,7 @@ export type HsReviewItem = { item_type: 'food' | 'accessory'; item_id: string; i
 
 /** 지금 "다시 확인 필요"인 HS 물품 (새 코드표 적용 뒤 화면). 로컬 DB가 없으면 [] */
 export async function get_hs_review_items(): Promise<HsReviewItem[]> {
-  const client = accessory_db();
+  const client = local_only_db();
   if (!client) return [];
   const { data, error } = await client.rpc('hs_review_items');
   if (error) throw new Error(error.message);
