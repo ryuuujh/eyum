@@ -2,7 +2,8 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { AccessoryDbMissing, accessory_action, accessory_db, accessory_flow, get_accessory } from './data';
+import { AccessoryDbMissing, accessory_action, accessory_editor_db, accessory_flow, get_accessory } from './data';
+import { SharedDbWriteBlocked } from '@/features/products/data';
 import { prepare_for_ai } from '@/lib/sanitize';
 import { use_class, type HsAiOpinion, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
@@ -104,16 +105,18 @@ async function require_hs_answers(q: HsQuery) {
   if (engine.ask?.required) throw new Error('필수 질문에 답한 뒤 HS를 확정해 주세요.');
 }
 
-/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
-export async function register_accessory(q: HsQuery, pick: Pick) {
+/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록. 12/8: 쓰기는 모두 담당자 토큰 확인 (팀 DB) */
+export async function register_accessory(q: HsQuery, pick: Pick, token?: string) {
+  const writer = await accessory_editor_db(token);
   if (pick) await require_hs_answers(q);
-  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
+  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) }, writer);
   refresh(r.id);
   return r;
 }
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
-export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
+export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick, token?: string) {
+  const writer = await accessory_editor_db(token);
   if (pick) {
     const accessory = await get_accessory(id);
     if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
@@ -121,19 +124,20 @@ export async function choose_option_hs(id: string, option_id: string, q: HsQuery
     }
     await require_hs_answers({ ...q, name: accessory.name });
   }
-  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) }, writer);
   refresh(id);
 }
 
-export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }) {
+export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }, token?: string) {
   let created_id = '';
   try {
-    if (target) await choose_option_hs(target.id, target.option_id, q, pick);
-    else created_id = (await register_accessory(q, pick)).id;
+    if (target) await choose_option_hs(target.id, target.option_id, q, pick, token);
+    else created_id = (await register_accessory(q, pick, token)).id;
     return { ok: true, id: target?.id ?? created_id } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
-    const message = error instanceof AccessoryDbMissing ? '부속물품 저장은 로컬 Supabase에 연결한 뒤 사용할 수 있습니다.'
+    const message = error instanceof SharedDbWriteBlocked ? error.message
+      : error instanceof AccessoryDbMissing ? '부속물품 저장 연결이 없습니다. Supabase 주소와 서비스 키 설정을 확인해 주세요.'
       : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없습니다. 다시 찾거나 HS를 보류하고 저장해 주세요.'
       : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지됩니다.'
       : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.',
@@ -144,8 +148,11 @@ export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: s
 }
 
 /** [+ 옵션] 팝업. 처음 나눌 때는 지금 옵션 이름도 받는다. 추가하면 새 옵션의 HS 찾기로 */
-export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }) {
-  const r = await accessory_flow('add_option', { id, ...v });
+export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }, token?: string) {
+  let writer: Awaited<ReturnType<typeof accessory_editor_db>>;
+  try { writer = await accessory_editor_db(token); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, message: e.message } as const; throw e; }
+  const r = await accessory_flow('add_option', { id, ...v }, writer);
   refresh(id);
   redirect(`/products/accessories/${id}/hs?option=${r.optionId}`);
 }
@@ -156,28 +163,42 @@ export async function option_material_choices(name: string): Promise<string[] | 
   return r?.material_choices?.length ? r.material_choices : null;
 }
 
-export async function delete_accessory(id: string) { await accessory_flow('delete_item', { id }); refresh(); }
-export async function delete_option(id: string, option_id: string) { await accessory_flow('delete_option', { id, optionId: option_id }); refresh(id); }
+/** 삭제. 권한이 없으면 { ok: false, errors } (삭제 확인창이 그대로 보여 줌) */
+async function guarded(run: () => Promise<unknown>) {
+  try { await run(); return { ok: true } as const; }
+  catch (e) { if (e instanceof SharedDbWriteBlocked || e instanceof AccessoryDbMissing) return { ok: false, errors: [e instanceof SharedDbWriteBlocked ? e.message : '부속물품 저장 연결이 없습니다.'] } as const; throw e; }
+}
+export async function delete_accessory(id: string, token?: string) {
+  const r = await guarded(async () => accessory_flow('delete_item', { id }, await accessory_editor_db(token))); refresh(); return r;
+}
+export async function delete_option(id: string, option_id: string, token?: string) {
+  const r = await guarded(async () => accessory_flow('delete_option', { id, optionId: option_id }, await accessory_editor_db(token))); refresh(id); return r;
+}
 
 /** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름) */
 export async function save_accessory_info(id: string, f: FormData) {
   if (!s(f, 'name')) return;
+  // 12/8: 화면(AccessoryInfoForm)이 로그인 토큰을 access_token 칸에 실어 보낸다
+  let client: Awaited<ReturnType<typeof accessory_editor_db>>;
+  try { client = await accessory_editor_db(s(f, 'access_token') || undefined); }
+  catch (e) {
+    const message = e instanceof SharedDbWriteBlocked ? e.message : '부속물품 저장 연결이 없습니다.';
+    redirect(`/products/accessories/${id}?error=${encodeURIComponent(message)}`);
+  }
   const a = await get_accessory(id);
   if (!a) return;
-  await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') });
+  await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') }, client);
   const only = a.options.length === 1 ? a.options[0] : null;
   if (only && (only.material !== s(f, 'material') || only.purpose !== s(f, 'purpose'))) {
     await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
-      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size });
+      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size }, client);
   }
   // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
   const num = (v: number | null) => (v == null ? '' : String(v));
-  const client = accessory_db();
   for (const o of a.options) {
     if (!f.has(`units_${o.optionId}`)) continue;
     const next = { unitsPerCtn: s(f, `units_${o.optionId}`), ctnNetKg: s(f, `net_${o.optionId}`), ctnGrossKg: s(f, `gross_${o.optionId}`) };
     if (next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg)) continue;
-    if (!client) throw new AccessoryDbMissing('local_accessory_db_required');
     const { error } = await client.rpc('accessory_weights', { p: { optionId: o.optionId, ...next } });
     if (error) {
       refresh(id);

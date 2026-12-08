@@ -10,6 +10,7 @@ import { delete_accessory, save_accessory_info } from '@/features/accessories/ac
 import { ProductsScreen } from '@/components/ui/products_screen';
 import { MATERIALS, PURPOSES } from '@/features/accessories/hs_reasons';
 import { ComboInput } from '@/features/accessories/components/combo_input';
+import { AccessoryInfoForm } from '@/features/accessories/components/accessory_info_form';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,9 +24,9 @@ function Row({ label, optional, need, full, children }: { label: string; optiona
   );
 }
 
-export default async function AccessoryDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; weights?: string; weights_saved?: string; weights_error?: string }> }) {
+export default async function AccessoryDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; weights?: string; weights_saved?: string; weights_error?: string; error?: string }> }) {
   const { id } = await params;
-  const { saved, weights, weights_saved, weights_error } = await searchParams;
+  const { saved, weights, weights_saved, weights_error, error } = await searchParams;
   const a = await get_accessory(id).catch(() => null);
   if (!a) notFound();
   const only = a.options.length === 1 ? a.options[0] : null;
@@ -37,7 +38,7 @@ export default async function AccessoryDetailPage({ params, searchParams }: { pa
         actions={<DeleteButton title={`${a.name} 삭제`} after="/products#accessories" action={delete_accessory.bind(null, a.id)}
           lines={[`물품${a.options.length > 1 ? `과 옵션 ${a.options.length}개` : ''}를 지웁니다.`, '목록과 서류 탭에서 빠집니다.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나옵니다.']} />} />
 
-      <form action={save_accessory_info.bind(null, a.id)} className={cx(`mt-6 ${ui.card}`)}>
+      <AccessoryInfoForm action={save_accessory_info.bind(null, a.id)} className={cx(`mt-6 ${ui.card}`)}>
         <h2 className={cx("mb-4 text-base font-bold")}>물품 정보</h2>
         <div className={cx(two)}>
           <Row label="물품 이름"><input name="name" required defaultValue={a.name} className={cx(ui.input)} /></Row>
@@ -86,10 +87,11 @@ export default async function AccessoryDetailPage({ params, searchParams }: { pa
         </div>
 
         <div className={cx("mt-4 flex items-center justify-end gap-3")}>
+          {error && <span role="alert" className={cx("text-sm text-rose-700")}>{error}</span>}
           {(saved || weights_saved) && <span className={cx("text-sm text-emerald-700")}>저장했습니다.</span>}
           <button className={cx(ui.btnPrimary)}>저장</button>
         </div>
-      </form>
+      </AccessoryInfoForm>
     </ProductsScreen>
   );
 }

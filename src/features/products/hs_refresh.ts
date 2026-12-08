@@ -5,7 +5,7 @@ import 'server-only';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { accessory_db } from '@/features/accessories/data';
+import { local_only_db } from '@/features/accessories/data';
 
 export type HsDiffRow = { code: string; kind: 'added' | 'removed' | 'changed' };
 export type HsDifferences = {
@@ -27,7 +27,7 @@ export type HsApprovalRow = { version_id: string; previous_version_id: string; n
 export type HsHistory = { checks: HsCheckRow[]; approvals: HsApprovalRow[] };
 
 export function hs_refresh_enabled() {
-  return Boolean(accessory_db() && process.env.HS_REFRESH_DATABASE_URL);
+  return Boolean(local_only_db() && process.env.HS_REFRESH_DATABASE_URL);
 }
 
 // 작업자에게는 실행에 필요한 환경 변수만 넘긴다 (AI 키 등은 넘기지 않음)

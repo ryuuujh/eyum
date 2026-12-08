@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
 import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
+import { account_access_token } from '@/features/login_management/account_session';
 import { evidence_links, MATERIALS, PURPOSES, reasons_of, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string };
@@ -39,6 +40,7 @@ export function HsFinder({ target }: { target?: Target }) {
   const [meta, setMeta] = useState<Omit<HsPreview, 'hits'>>({ question: null, broker: null, material_used: null, use_used: null });
   const [by_attr, setByAttr] = useState(false);
   const [sel, setSel] = useState(0);
+  const [all_hits, setAllHits] = useState(false);
   const [by, setBy] = useState('');
   const [ai, setAi] = useState({ shape: '', description: '' });
   const [message, setMessage] = useState('');
@@ -72,7 +74,8 @@ export function HsFinder({ target }: { target?: Target }) {
       // 질문에 답해서 정해진 재질 · 용도도 옵션에 남긴다 (PR #12 리뷰 4)
       const base = q(by_attr || step === 'ai');
       const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
-      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId } : undefined);
+      const token = await account_access_token().catch(() => undefined);
+      const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId } : undefined, token);
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
@@ -87,8 +90,9 @@ export function HsFinder({ target }: { target?: Target }) {
   // 품목마다 결정 질문 하나 (12/1 채채): 버튼으로 고르고, 없으면 직접 입력. 고른 답은 차례로 쌓여 다시 찾는다
   const question = meta.question;
   const broker = meta.broker;
-  const answer = (v: string) => { const a = [...answers, v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
+  const answer = (v: string) => { const a = [...answers.filter((x) => x !== '모르겠음'), v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
   const why = cur ? reasons_of(cur, q(by_attr), by_attr) : null;
+  const trusted = cur?.source === 'hyeyum_library';
   const ask_opinion = () => start(async () => {
     setMessage('');
     try {
@@ -162,7 +166,9 @@ export function HsFinder({ target }: { target?: Target }) {
                 )}
                 {question && (<>
                   <p><b>{question.required ? '먼저 답해 주세요' : '더 정확하게'}</b> · {question.text}</p>
-                  {question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있습니다. 답을 모르면 HS를 보류해 주세요.</p>}
+                  {question.unknown
+                    ? <p className={cx("mt-1")}><b>&lsquo;모르겠음&rsquo;으로 답하셨습니다.</b> 이 답에 따라 코드가 달라져서 1위를 정하지 않았습니다. 지금은 HS를 보류해 두고, 제조사나 수출신고를 맡기는 포워더 · 관세사에게 확인한 뒤 다시 찾아 답을 골라 주세요.</p>
+                    : question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있습니다. 답을 모르면 &lsquo;모르겠음&rsquo;을 눌러 주세요.</p>}
                   {question.options.length > 0 && (
                     <div className={cx("mt-2 flex flex-wrap gap-2")}>
                       {question.options.map((o) => (
@@ -208,6 +214,8 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             <ul className={cx("mt-3 space-y-2")}>
               {hits.slice(0, 8).map((h, i) => {
+                // 처음엔 위 3개만 보여 준다. 고른 후보 · AI 의견 후보는 접혀 있어도 보인다 (12/8 채채: 후보가 많으면 고르기 어려움)
+                if (!all_hits && i >= 3 && i !== sel && !(opinion && h.hsk10 === opinion.hsk10)) return null;
                 const r = reasons_of(h, q(by_attr), by_attr);
                 return (
                   <li key={`${h.hs6}-${h.hsk10}`}>
@@ -229,6 +237,11 @@ export function HsFinder({ target }: { target?: Target }) {
                 );
               })}
             </ul>
+            {Math.min(hits.length, 8) > 3 && (
+              <button type="button" className={cx("mt-2 text-sm font-semibold text-primary hover:underline")} onClick={() => setAllHits(!all_hits)}>
+                {all_hits ? '위 3개만 보기' : `다른 후보 ${Math.min(hits.length, 8) - 3}개 더 보기`}
+              </button>
+            )}
             {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없습니다. 위 질문에 답하면 다시 찾아볼게요.</p>}
             {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있습니다.' : '후보 하나를 골라 주세요.'}</p>}
             {meta.ai_ready && !question?.required && hits.filter((h) => h.hsk10).length >= 2 && (
@@ -238,9 +251,9 @@ export function HsFinder({ target }: { target?: Target }) {
               </div>
             )}
             <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없습니다 →</button>
-            {broker && cur?.source !== 'hyeyum_library' && (
+            {broker && !trusted && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
-                <b>관세사 확인 권장</b> · {broker.reason} 확정하기 전에 관세사에게 이 코드가 맞는지 확인해 주세요.
+                <b>한 번 더 확인 권장</b> · {broker.reason} 수출신고를 맡기는 포워더 · 관세사나 관세청 고객지원센터(125)에 이 코드가 맞는지 물어봐 주세요.
               </p>
             )}
             <div className={cx("mt-4 flex flex-wrap items-end justify-end gap-2 border-t border-slate-100 pt-4")}>
@@ -251,12 +264,13 @@ export function HsFinder({ target }: { target?: Target }) {
               </label>
               <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
               <button className={cx(ui.btnPrimary)} disabled={pending || question?.required || !by.trim() || !cur || !why}
-                onClick={() => cur && why && finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && cur.source !== 'hyeyum_library' ? ['관세사 확인 권장 품목'] : []), ...opinion_note].join(' / ') })}>
+                onClick={() => cur && why && finish({ hs6: cur.hs6, hsk10: cur.hsk10, by, why: [why.chip, ...why.lines, ...(answers.length ? [`고른 답: ${answers.join(' → ')}`] : []), ...(broker && !trusted ? ['한 번 더 확인 권장 품목'] : []), ...opinion_note].join(' / ') })}>
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
+            <p className={cx(ui.hint)}>이 코드는 한국 수출신고용 10자리입니다. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인해 주세요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출 · 일시 수출입(ATA 까르네) 대상인지도 포워더 · 관세사에게 물어보세요.</p>
           </div>
-          {cur && <aside>
+          {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
             {cur.cases.length > 0 && (
               <div className={cx("mb-2 rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200")}>

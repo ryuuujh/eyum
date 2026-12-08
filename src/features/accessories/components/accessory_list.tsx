@@ -36,7 +36,7 @@ export async function AccessoryList() {
         </div>}
       </div>
       {!items ? (
-        <p className={cx(ui.note)}>부속물품은 로컬 Supabase에 연결했을 때만 표시됩니다. (로그인 기능이 생기기 전 안전장치)</p>
+        <p className={cx(ui.note)}>부속물품을 읽을 DB 연결이 없습니다. Supabase 주소와 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>

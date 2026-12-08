@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { add_option, option_material_choices } from '../actions';
+import { account_access_token } from '@/features/login_management/account_session';
 import { MATERIALS, PURPOSES } from '../hs_reasons';
 
 type Current = { material: string; purpose: string; hs: string | null };
@@ -16,13 +17,14 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
   const [pending, start] = useTransition();
   const [choices, setChoices] = useState<string[] | null>(null);   // 이 물품에 쓰이는 재질(엔진이 알려 줄 때)
   const [custom, setCustom] = useState('');
+  const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
     let stop = false;
     option_material_choices(name).then((r) => { if (!stop) setChoices(r); }).catch(() => undefined);
     return () => { stop = true; };
   }, [open, name]);
-  const show = () => { setV({ ...blank, defaultName: current?.material ?? '' }); setCustom(''); setChoices(null); setOpen(true); };
+  const show = () => { setV({ ...blank, defaultName: current?.material ?? '' }); setCustom(''); setChoices(null); setError(''); setOpen(true); };
   // 재질을 고르면 새 옵션 이름이 비어 있을 때 그 재질로 채워 준다 (이름은 고칠 수 있음)
   const pick = (k: 'material' | 'purpose', x: string) => {
     const val = v[k] === x ? '' : x;
@@ -63,10 +65,11 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
               <div className={cx("mt-3")}><div className={cx(ui.label)}>용도 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{PURPOSES.map((x) => pill('purpose', x))}</div></div>
             </div>
           </div>
+          {error && <p role="alert" className={cx("mt-3 text-sm text-rose-700")}>{error}</p>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
             <button type="button" className={cx(ui.btnPrimary)} disabled={pending || !v.optionName.trim() || (first && !v.defaultName.trim())}
-              onClick={() => start(() => add_option(id, v))}>{pending ? '추가하는 중…' : '추가하고 새 옵션 HS 찾기'}</button>
+              onClick={() => start(async () => { setError(''); const r = await add_option(id, v, await account_access_token().catch(() => undefined)); if (r && !r.ok) setError(r.message); })}>{pending ? '추가하는 중…' : '추가하고 새 옵션 HS 찾기'}</button>
           </div>
         </Modal>
       )}
