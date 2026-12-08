@@ -26,8 +26,8 @@ import {
   eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, eu_residue_source, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
 } from "./eu_composite";
 
-import { SgHsCandidates } from "./sg_hs_candidates";
-import type { SgHsView } from "./sg_hs_view";
+import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
+import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
 import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
@@ -86,18 +86,29 @@ const ids = {
   save_line: "review_save_line", save_result: "review_save_result", panel: "product_regulation_review", bar: "review_step_bar",
   evidence_toggle: "review_evidence_toggle", evidence_panel: "review_evidence", evidence_title: "review_evidence_title",
 } as const;
+// ① 싱가포르 HS 8자리 후보 목록(오른쪽 칸의 펼치기 토글 → 카드 아래 패널)
+const sg_hs_ids: SgHsListIds = { toggle: "sg_hs_list_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
 
 function reduced_motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 // 근거 패널을 연 뒤: 패널 제목이 화면(탭 줄 아래 ~ 화면 아래)에 다 보이면 움직이지 않고, 밖에 있을 때만 제목을 탭 줄 바로 아래로 스크롤한다.
-function show_evidence_title() {
-  const title = document.getElementById(ids.evidence_title);
+function show_evidence_title(id: string = ids.evidence_title) {
+  const title = document.getElementById(id);
   if (!title) return;
   const rect = title.getBoundingClientRect();
   const top = bar_bottom() + 8;
   if (rect.top >= top && rect.bottom <= window.innerHeight) return;
   window.scrollBy({ top: rect.top - top, behavior: reduced_motion() ? "auto" : "smooth" });
+}
+
+// 패널 안 ‘닫기’ 뒤: 초점을 펼치기 버튼으로 돌리고, 그 버튼이 탭 줄에 가렸거나 화면 밖이면 화면 가운데로 옮긴다.
+function return_focus(id: string) {
+  const button = document.getElementById(id);
+  if (!button) return;
+  button.focus({ preventScroll: true });
+  const rect = button.getBoundingClientRect();
+  if (rect.top < bar_bottom() + 8 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: "center", behavior: reduced_motion() ? "auto" : "smooth" });
 }
 
 // 단계 탭 줄(화면 상단에 고정)의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
@@ -542,11 +553,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
   }
   function close_evidence() {
     set_evidence({ key: guide_key, open: false });
-    const button = document.getElementById(ids.evidence_toggle);
-    if (!button) return;
-    button.focus({ preventScroll: true });
-    const rect = button.getBoundingClientRect();
-    if (rect.top < bar_bottom() + 8 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: "center", behavior: reduced_motion() ? "auto" : "smooth" });
+    return_focus(ids.evidence_toggle);
   }
   const guide_view = question_guide({ question, answer, picked_rule: view.pick?.rule_id, ...finding });
   return <><div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
@@ -637,6 +644,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   if (pruned_ready !== ready) set_ready(pruned_ready);
   const ready_now = pruned_ready[country.code] ?? no_ready;
   const [docs_open, set_docs_open] = useState(false);
+  // ① 싱가포르 HS 후보 목록 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다(sg_hs_view.ts sg_hs_list_key).
+  const [hs_list, set_hs_list] = useState<SgHsListState>({ key: null, open: false });
+  const hs_list_opened = useRef(false);
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
   const [guide, set_guide] = useState<{ country: Country["code"]; id: string | null } | null>(null);
   // 이동 직후 한 번만 할 스크롤·초점. 렌더가 끝난 뒤 실행한다(AI 문구 도착 등 다른 렌더에는 아무것도 하지 않는다).
@@ -803,6 +813,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const unanswered = questions.filter((question) => !answers[question.id]);
   // 지금 본문에 그리는 단계(2안: 한 단계만). ② 탭을 눌러 첫 질문을 기다리는 중이어도 ②.
   const stage: FlowStage = flow.view;
+  // 후보 목록 패널은 이 제품이 화면에 보이고 ① 단계일 때만 열린다. 제품·국가·HS가 바뀌거나 단계를 떠나면 접힌 상태로 돌아간다
+  // (렌더 중 상태 조정). 그래서 다시 돌아와도 이전에 펼친 목록이 따라오지 않는다.
+  const hs_list_key = sg_hs_list_key(country.code, product.code, sg_view);
+  const hs_list_now = sg_hs_list_open(hs_list, hs_list_key, active && stage === "hs");
+  if (hs_list.open && !hs_list_now) set_hs_list({ key: hs_list_key, open: false });
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
   const local_default = (reason: string) => {
     const pick = default_pick(sheet);
@@ -927,6 +942,14 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     requestAnimationFrame(() => keep_top(document.getElementById(ids.panel)));
   }
 
+  function toggle_hs_list() {
+    hs_list_opened.current = !hs_list_now;
+    set_hs_list({ key: hs_list_key, open: !hs_list_now });
+  }
+  function close_hs_list() {
+    set_hs_list({ key: hs_list_key, open: false });
+    return_focus(sg_hs_ids.toggle);
+  }
   function close_docs() {
     set_docs_open(false);
     document.getElementById(ids.docs_toggle)?.focus({ preventScroll: true });
@@ -971,6 +994,12 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (active && loaded) report({ stage, ready: true, blocked });
   });
   useEffect(() => register(product.code, (command) => handle.current(command)), [register, product.code]);
+  // 후보 목록을 펼친 뒤: 패널 제목이 화면 밖이면 제목을 탭 줄 바로 아래로 옮긴다(근거 패널과 같은 방식).
+  useEffect(() => {
+    if (!hs_list_opened.current) return;
+    hs_list_opened.current = false;
+    if (hs_list_now) show_evidence_title(sg_hs_ids.title);
+  });
 
   if (!active) return null;
   if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;
@@ -1051,7 +1080,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             {hs_state !== "confirmed" && <p className={styles.next_hint} data-hs-hint>{hs_hint}</p>}
           </div>
           <aside className={styles.aside}>
-            {country.code === "sg" && <SgHsCandidates view={sg_view} retry={retry_hs} />}
+            {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} open={hs_list_now}
+              toggle={toggle_hs_list} ids={sg_hs_ids} />}
             {product.process_example ? <>
               <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
               <Candidates reply={steam} />
@@ -1080,6 +1110,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         <ProductFacts product={product} answers={answers} href={href} country={country} />
         {account_note}
       </div>
+      {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(기본 서류·제품 관리·다음)은 펼쳐도 같은 자리다. */}
+      {hs_list_key !== null && <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>

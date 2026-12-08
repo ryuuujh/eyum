@@ -168,21 +168,6 @@
 }
 .pending_list small { color: var(--reg_muted); font-size: .74rem; }
 .pending_list span { font-size: .84rem; font-weight: 620; }
-.disclosure {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  margin-top: 2px;
-  padding: 4px 11px;
-  border: 1px solid var(--color_primary_border, #b9d3c4);
-  border-radius: 6px;
-  background: #f1f8f4;
-  color: var(--reg_green);
-  font-size: .79rem;
-  font-weight: 640;
-  cursor: pointer;
-}
 
 .card, .message {
   min-width: 0;
@@ -378,6 +363,17 @@
 .sg_hs_list strong { font-variant-numeric: tabular-nums; }
 .sg_hs_source { font-size: .76rem; color: var(--reg_muted); }
 .sg_hs_source time { white-space: nowrap; }
+/* ① 후보 목록 패널: 카드 바로 아래 전체 너비. HS 코드 | 영문 품명(가장 넓게, 끝까지 줄바꿈) | 단위. 높이 제한 없이 페이지 스크롤로 읽는다. */
+.sg_hs_panel .note { max-width: none; margin: 0 0 8px; }
+.sg_hs_table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; background: white; border: 1px solid var(--reg_line);
+  border-radius: 8px; overflow: hidden; }
+.sg_hs_table th, .sg_hs_table td { padding: 8px 12px; border-top: 1px solid var(--reg_line); text-align: start; vertical-align: top; }
+.sg_hs_table thead th { border-top: 0; background: #f4f7f6; color: var(--reg_muted); font-size: .74rem; font-weight: 650; }
+.sg_hs_table .sg_hs_code { width: 1%; white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sg_hs_table .sg_hs_desc { width: auto; overflow-wrap: anywhere; white-space: normal; }
+.sg_hs_table .sg_hs_unit { width: 1%; white-space: nowrap; color: var(--reg_muted); }
+.sg_hs_unit_label { display: none; }
+.sg_hs_panel .sg_hs_source { margin: 8px 0 0; }
 .aside .sfa_now { padding: 8px; background: white; border: 1px solid var(--reg_line); border-radius: 7px; }
 .source_links { display: grid; gap: .3rem; justify-items: start; }
 .text_input { display: grid; gap: .3rem; margin-top: 12px; }
@@ -421,8 +417,17 @@
   .section_head p { flex-basis: 100%; }
   .columns { gap: 12px; }
   .aside { padding: 12px; }
-  .options label, .actions :is(a, button), .disclosure, .evidence_toggle, .evidence_head button { min-height: 44px; }
+  .options label, .actions :is(a, button), .evidence_toggle, .evidence_head button { min-height: 44px; }
   .evidence_panel { padding: 13px 13px 15px; }
+  /* 좁은 화면: 행마다 위에 코드·단위, 아래에 품명(머리 줄은 화면에서만 숨기고 읽기 프로그램에는 남긴다). */
+  .sg_hs_table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sg_hs_table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 11px; border-top: 1px solid var(--reg_line); }
+  .sg_hs_table tbody tr:first-child { border-top: 0; }
+  .sg_hs_table :is(th, td) { padding: 0; border-top: 0; }
+  .sg_hs_table .sg_hs_code, .sg_hs_table .sg_hs_unit { width: auto; }
+  .sg_hs_table .sg_hs_unit { grid-column: 2; grid-row: 1; justify-self: end; }
+  .sg_hs_table .sg_hs_desc { grid-column: 1 / -1; font-size: .82rem; }
+  .sg_hs_unit_label { display: inline; }
 }
 
 /* 단계 진행 버튼 줄: ‘기본 서류 먼저 보기’는 왼쪽, 진행 버튼(이전·다음·결과 보기)은 오른쪽 */
