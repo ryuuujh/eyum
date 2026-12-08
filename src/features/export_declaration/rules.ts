@@ -1,6 +1,7 @@
 // 수출신고서 작성 안내 규칙 (Claude, 12/01). 데모 cipl_decl.html의 수출신고서 화면을 옮겼다.
 // CI/PL 탭과 같은 저장값·계산(export_documents/calc)을 읽기만 한다. 이 탭은 자기 데이터를 갖지 않는다 (명세 4장).
 // CI/PL 리뷰에서 정한 원칙을 따른다: 확정된 값만 "복사할 값"으로 보여 주고, 정할 수 없으면 추측하지 않고 보완 필요·유니패스에서 처리로 둔다.
+import { country_info } from "@/features/export_documents/countries";
 import { POL_OPTIONS } from "@/features/export_documents/defaults";
 import { currency_info, form_data, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
 import type { CiplDoc, CountryCode } from "@/features/export_documents/types";
@@ -26,7 +27,8 @@ const blank = (text?: string): Cell => ({ kind: "blank", text });
 const check = (text: string): Cell => ({ kind: "check", text });
 const fix = (text: string, value?: string): Cell => ({ kind: "fix", text, value });
 
-const COUNTRY_NAME: Record<CountryCode, [string, string]> = { sg: ["SG", "SINGAPORE"], fr: ["FR", "FRANCE"] };
+// 목적국 코드·영문 이름: CI/PL 국가 표(countries.ts)에서 (12/08 [국가 선택]으로 싱가포르·프랑스 외 나라도 옴)
+const country_code_name = (c: CountryCode): [string, string] => [c.toUpperCase(), (country_info(c)?.en ?? c).toUpperCase()];
 const PLACEHOLDER = /^\s*\[.*\]\s*$/;
 const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
 const n2 = (v: number) => v.toFixed(2);
@@ -158,7 +160,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
   const reg = doc.shipper.reg.trim();
   const reg_ok = !!reg && !PLACEHOLDER.test(reg);
   if (!reg_ok) gaps.c1.push("수출화주 식별번호 (CI/PL 수출자 Registration No)");
-  const [cc, cname] = COUNTRY_NAME[country];
+  const [cc, cname] = country_code_name(country);
   const inco = incoterm_of(doc);
   if (!inco) gaps.c1.push("인도조건 (CI/PL Terms of delivery)");
   const fob = inco === "FOB";
@@ -216,7 +218,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
       { label: "수출종류", req: true, cell: code("A", "일반수출", "고정값") },
       { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T → TT · 일람출급(at sight) L/C → LS · 금액 0 → GN · 기한부·불명확 L/C → 직접 선택" },
       { label: "인도조건", req: true, cell: incoterm_cell, help: "CI Terms of delivery의 인코텀즈 (예: FOB BUSAN → FOB)" },
-      { label: "목적국", req: true, cell: code(cc, cname, "공통 수출국") },
+      { label: "목적국", req: true, cell: code(cc, cname, "상단 국가 선택") },
       { label: "적재항", req: true, cell: port ? code(port.code, port.name_ko, `CI Port of Loading "${doc.pol}"`) : fix("적재항 코드 확인 필요", doc.pol || "(비어 있음)") },
       { label: "운송수단", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("40", "항공기", "적재항 인천공항") : code("10", "선박", `적재항 ${port.name_ko}`), help: "인천공항 → 40 항공기 · 그 외 목록 항구 → 10 선박" },
       { label: "운송용기", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("ETC", "기타", "항공") : code("LC", "LCL", "해상 LCL (시연 범위)") },

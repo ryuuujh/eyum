@@ -10,7 +10,7 @@ export const features = [
   { slug: "regulations", title: "식품 규제", country_scoped: true, country_picker: "top" },
   { slug: "labels", title: "라벨링", country_scoped: true, country_picker: "top" },
   { slug: "export_documents", title: "CI/PL", country_scoped: true, country_picker: "own" },
-  { slug: "export_declaration", title: "수출신고서", country_scoped: true, country_picker: "top" },
+  { slug: "export_declaration", title: "수출신고서", country_scoped: true, country_picker: "own" },
   { slug: "certificates", title: "CoA 번역", country_scoped: true, country_picker: "top" },
   { slug: "login_management", title: "내 계정", country_scoped: false, country_picker: "top" },
 ] as const;

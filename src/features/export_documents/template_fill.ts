@@ -49,7 +49,8 @@ const FIELDS: { key: FieldKey; name: string; re: RegExp }[] = [
 ];
 
 /** 박스 수를 넣을 수 있는 PL 줄: 제품, 12/07부터의 부속물품(입수 칸이 숫자). 예전 저장본의 부속물품 줄(박스 번호 배정, 입수 "")은 아님 */
-const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number");
+// 부속물품 혼합 박스(12/08)는 첫 부속물품 줄(box_span)에만 박스 수가 있다
+const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span);
 const pairs_value = (pairs: [string, string][], label: string) => pairs.find(([l]) => l.toLowerCase().startsWith(label.toLowerCase()))?.[1] ?? "";
 const kg = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KG`;
 const money_text = (n: number, cur: string) => {
@@ -469,13 +470,13 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
       put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
       if (kind !== "PL" && money_ok) {
-        // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품)은 단가를 비운다
+        // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품, 12/08부터 혼합 박스에 담는 부속물품)은 단가를 비운다
         const price = !table.box_qty ? ci?.price : pl && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
         put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty ? " (박스당)" : ""}`);
         put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`);
       }
       // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
-      // 부속물품도 12/07부터 제품처럼 박스 수가 있다 (입수 칸이 숫자). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
+      // 부속물품은 12/08부터 혼합 박스 수를 첫 부속물품 줄에만 넣는다 (12/07 저장본은 품목별 박스 수). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
       if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);

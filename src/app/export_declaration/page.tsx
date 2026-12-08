@@ -1,12 +1,16 @@
 import { FeatureScreen, type WorkspacePageProps } from "../../components/feature_screen";
-import { find_country } from "../../lib/workspace_navigation";
+import { is_country_code } from "../../features/export_documents/countries";
+import { CiplCountryPicker } from "../../features/export_documents/components/country_picker";
 import { DeclarationScreen } from "../../features/export_declaration/components/declaration_screen";
 
 export default async function ExportDeclarationPage({ searchParams }: WorkspacePageProps) {
-  const country = find_country((await searchParams).country);
+  // 12/08: CI/PL과 같은 [국가 선택] 버튼으로 싱가포르·프랑스 외 나라도 고른다 (마지막으로 고른 나라도 CI/PL과 같이 기억)
+  const raw = (await searchParams).country;
+  const country = is_country_code(raw) ? raw : null;
   return (
     <FeatureScreen slug="export_declaration" searchParams={searchParams} show_heading={false}>
-      <DeclarationScreen country={country?.code ?? null} />
+      <CiplCountryPicker country={country} />
+      <DeclarationScreen country={country} />
     </FeatureScreen>
   );
 }

@@ -36,13 +36,11 @@ function hs_of(fields: Field[]) {
 export function to_source_product(p: SharedProduct): SourceProduct {
   return {
     code: p.code, name_ko: p.name_ko,
-    pending_fields: Object.entries({ unit_price: "단가", currency: "통화", units_per_ctn: "외박스 입수", ctn_net_kg: "외박스 순중량", ctn_gross_kg: "외박스 총중량", ctn_size: "외박스 크기" })
+    pending_fields: Object.entries({ units_per_ctn: "외박스 입수", ctn_net_kg: "외박스 순중량", ctn_gross_kg: "외박스 총중량", ctn_size: "외박스 크기" })
       .filter(([key]) => pick(p.fields, key) != null && !confirmed(p.fields, key)).map(([, label]) => label),
     name_en: text(pick(p.fields, "name_en")),
     net_content: p.packs.unit.net_content, net_unit: p.packs.unit.net_unit,
     ...hs_of(p.fields),
-    unit_price: confirmed(p.fields, "unit_price") && confirmed(p.fields, "currency") ? number(pick(p.fields, "unit_price")) : null,
-    currency: text(pick(p.fields, "currency"))?.toUpperCase() ?? null,
     units_per_ctn: confirmed(p.fields, "units_per_ctn") ? p.packs.outer.units_per_ctn : null,
     ctn_net_kg: confirmed(p.fields, "ctn_net_kg") ? p.packs.outer.net_kg : null,
     ctn_gross_kg: confirmed(p.fields, "ctn_gross_kg") ? p.packs.outer.gross_kg : null,

@@ -15,8 +15,7 @@ export type SourceProduct = {
   hs6: string | null;            // 숫자만. 제품 관리에서 확인됨(또는 해당 없음)일 때만 값이 있다
   hsk10: string | null;          // 숫자만. 위와 같음
   hs_pending: string | null;     // HS가 있지만 확인 전이면 상태 (예: "보류", "확인 필요")
-  unit_price: number | null;     // 제품 관리 기본 단가 (currency 단위)
-  currency: string | null;       // 기본 단가 통화. USD일 때만 CI 단가로 쓴다
+  // 제품 관리 기본 단가·통화는 받지 않는다 (12/08: CI/PL에서 직접 입력, 제품 관리에서도 뺄 예정)
   units_per_ctn: number | null;
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
@@ -103,6 +102,7 @@ export type CiplDoc = {
   currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량(PCS)·단가
+  acc_boxes: number;   // 부속물품을 섞어 담는 박스 수 (45×30×30cm, 기본 1, 12/08). 부속물품 품목별 박스는 없음
 };
 
 import type { DocData } from "./calc";

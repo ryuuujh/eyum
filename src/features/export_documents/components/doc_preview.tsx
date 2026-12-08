@@ -85,9 +85,12 @@ export function PlPreview({ d }: { d: DocData }) {
               <td rowSpan={x.parts?.length} colSpan={3} className={s.mid}>{x.desc}</td>
               <td rowSpan={x.parts?.length} className={k("c", "mid")}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
             </>)}
-            <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td><td className={s.c}>{r.box === "" ? "-" : r.box}</td>
+            {/* 부속물품 혼합 박스(12/08): 첫 부속물품 줄의 Box·Dimension·CBM을 아래 부속물품 줄까지 세로로 병합 */}
+            <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td>
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{r.box === "" ? "-" : r.box}</td>}
             <td className={s.c}>{r.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
-            <td className={s.c}>{r.dim ?? x.dim ?? ""}</td><td className={s.c}>{cbm3(r.cbm ?? x.cbm)}</td>
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{r.dim ?? x.dim ?? ""}</td>}
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{cbm3(r.cbm ?? x.cbm)}</td>}
             <td className={s.c}>{n2(r.nw)}</td><td className={s.c}>{n2(r.gw)}</td>
           </tr>
         )))}

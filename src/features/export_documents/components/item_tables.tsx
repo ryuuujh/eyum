@@ -1,7 +1,7 @@
 "use client";
-// 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 부속물품도 제품처럼 CTN 단위로 계산, 박스(Case) 표는 없앰)
+// 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 박스(Case) 표는 없앰 · 12/08 부속물품은 혼합 박스에 섞어 담음)
 import { Fragment, useContext, useState } from "react";
-import { accessory_label, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, round_to, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
+import { ACC_BOX_DIM, acc_box_cbm, accessory_label, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, round_to, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccessoryEntry, CiplDoc, SourceAccessory } from "../types";
 import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
@@ -27,7 +27,7 @@ function useMissClass() {
 }
 
 type BoxSource = Pick<SourceAccessory, "units_per_ctn" | "ctn_net_kg" | "ctn_gross_kg">;
-/** 박스 종류별 줄: 입수만큼 든 박스 N개 + 남은 개 수가 든 박스 1개 (PL 두 줄과 같은 값, 제품·부속물품 공통) */
+/** 박스 종류별 줄: 입수만큼 든 박스 N개 + 남은 개 수가 든 박스 1개 (PL 두 줄과 같은 값, 제품) */
 function box_rows(x: BoxSource, l: BoxSplit) {
   const upc = Number(x.units_per_ctn) || 0, net = Number(x.ctn_net_kg) || 0, gross = Number(x.ctn_gross_kg) || 0;
   return [
@@ -43,7 +43,7 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
   const set_price = (code: string, v: number | null, name: string) => update((d) => {
     const cur = d.items[code] ?? { ctn: 0, price: null };
     d.items[code] = { ...cur, price: v, pi_price_check: false };
-  }, `CI/PL 수정: ${name} 단가 → ${v ?? "기본값"}`);
+  }, `CI/PL 수정: ${name} 단가 → ${v ?? "미입력"}`);
   // 수출 수량은 개 수(Pack, EA)로만 넣는다. 박스 수 = 개 수 ÷ 박스당 입수(올림), 나누어떨어지지 않으면 가득 찬 박스 + 덜 찬 박스 1개 (12/04 요청)
   // 소수는 반올림하지 않고 이전 값을 유지한 채 안내 (#20 리뷰: 23.6개가 24개·2박스로 저장됨)
   const [qty_err, set_qty_err] = useState<Record<string, { msg: string; n: number }>>({});
@@ -84,7 +84,7 @@ export function ProductTable({ lines, update, currency, onCurrency }: { lines: P
                 <td className={`${s.num} ${s.num_wide}`}>
                   <NumField label={`${l.p.name_ko} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.price_pending || l.pi_price_check ? null : l.price} onCommit={(v) => set_price(l.p.code, v, l.p.name_ko)} />
                 </td>
-                <td className={`${s.num} ${s.num_wide}`}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={miss}>{l.p.unit_price != null && l.p.currency !== c.code ? `${c.code} 단가 입력 필요` : "단가 입력 필요"}</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
+                <td className={`${s.num} ${s.num_wide}`}>{l.pi_price_check && !l.price_pending ? <span className={s.sub_name_fail}>PI 단가 확인 필요</span> : l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
                 <td className={`${s.num} ${s.num_wide}`}>{n2(l.nw)} kg</td>
                 <td className={`${s.num} ${s.num_wide}`}>{n2(l.gw)} kg</td>
               </tr>
@@ -121,22 +121,30 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
     d.accessories[l.a.option_id] = { qty: l.entry.qty, price: l.entry.price, ...patch };
   }, `부속물품 수정: ${accessory_label(l.a)} ${what}`);
   const c = currency_info(doc_currency(doc));
-  // 수량은 개 수(PCS) 정수만 (소수는 이전 값 유지 + 안내). 박스 수 = 개 수 ÷ CTN 입수(올림), 남으면 덜 찬 박스 1개 (제품과 같음, 12/07)
+  // 수량은 개 수(PCS) 정수만 (소수는 이전 값 유지 + 안내). 박스는 품목별로 나누지 않고 혼합 박스에 섞어 담는다 (12/08)
   const [qty_err, set_qty_err] = useState<Record<string, { msg: string; n: number }>>({});
   const set_qty = (l: AccessoryLine, v: number | null) => {
     const id = l.a.option_id;
     if (v != null && !Number.isInteger(v)) { set_qty_err((e) => ({ ...e, [id]: { msg: `수량은 정수로 입력하세요 (${v} 미반영)`, n: (e[id]?.n ?? 0) + 1 } })); return; }
     set_qty_err((e) => { const next = { ...e }; delete next[id]; return next; });
-    const upc = Number(l.a.units_per_ctn) || 0, qty = v ?? 0;
-    const full = upc ? Math.floor(qty / upc) : 0, part = upc ? qty - full * upc : 0;
-    set(l, { qty }, `수량 ${qty.toLocaleString("en-US")}개${upc ? ` → ${full ? `${upc}개 든 박스 ${full}개` : ""}${full && part ? " + " : ""}${part ? `${part}개 든 박스 1개` : ""}` : " (CTN 입수 미등록, 박스 수 계산 불가)"}`);
+    set(l, { qty: v ?? 0 }, `수량 ${(v ?? 0).toLocaleString("en-US")}개`);
   };
-  const sum = (k: "ctn" | "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
+  const [box_err, set_box_err] = useState<{ msg: string; n: number } | null>(null);
+  const set_boxes = (v: number | null) => {
+    if (v == null || !Number.isInteger(v) || v < 1) { set_box_err((e) => ({ msg: `박스 수는 1 이상 정수로 입력하세요${v == null ? "" : ` (${v} 미반영)`}`, n: (e?.n ?? 0) + 1 })); return; }
+    set_box_err(null);
+    update((d) => { d.acc_boxes = v; }, `부속물품 혼합 박스 → ${v}개`);
+  };
+  const sum = (k: "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
+  const boxes = lines.reduce((a, l) => a + l.ctn, 0);
+  // 중량 계산에 쓰는 제품 관리 값 (CTN 중량 ÷ CTN 입수). 없으면 "미등록"
+  const weight_missing = (l: AccessoryLine, kind: "nw" | "gw") =>
+    !l.a.units_per_ctn ? "CTN 입수 미등록" : kind === "nw" ? (l.a.ctn_net_kg == null ? "CTN 중량 미등록" : "") : (l.a.ctn_gross_kg == null && !l.a.unit_gross_g ? "CTN 중량 미등록" : "");
 
   return (
     <section className={s.card}>
       <h2>부속물품</h2>
-      <p className={s.desc}>수량(PCS)과 단가만 입력합니다. 박스 수·N.W·G.W는 제품 관리의 CTN 입수·CTN 중량으로 계산합니다. 단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기되며, 단가 미입력 시 저장할 수 없습니다.</p>
+      <p className={s.desc}>수량(PCS)과 단가를 입력합니다. 부속물품은 한 박스({ACC_BOX_DIM}cm)에 섞어 담고, 박스가 더 필요하면 박스 수를 늘립니다. N.W·G.W는 제품 관리의 CTN 중량 ÷ CTN 입수 × 수량으로 계산합니다 (빈 박스 무게 미포함). 단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기되며, 단가 미입력 시 저장할 수 없습니다.</p>
       {!available && (
         <div className={s.alert_fail} role="alert">
           <b>부속물품 정보 조회 실패.</b> 수출 선택한 부속물품이 표와 서류에서 제외됩니다.
@@ -158,7 +166,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
         <div className={s.table_wrap}>
           <table className={`${s.table} ${s.table_wide}`}>
             <thead><tr>
-              <th>물품명</th><th>HS Code</th><th className={s.num}>Box (CTN)</th><th className={s.num}>Pks/box</th><th className={s.num}>수량 (PCS)</th>
+              <th>물품명</th><th>HS Code</th><th className={s.num}>수량 (PCS)</th>
               <th className={`${s.num} ${s.num_wide}`}>단가 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>N.W (kg)</th><th className={`${s.num} ${s.num_wide}`}>G.W (kg)</th>
             </tr></thead>
             <tbody>
@@ -166,10 +174,6 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                 <tr>
                   <td><b>{accessory_label(l.a)}</b><div className={l.en ? s.sub_name : miss}>{l.en || "영문 품명 미등록 (제품 관리)"}</div></td>
                   <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${miss_badge}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS Code 미등록"}</span>}</td>
-                  <td className={s.num}>
-                    {Number(l.a.units_per_ctn) > 0 ? <b>{l.ctn.toLocaleString("en-US")}</b> : <span className={s.muted} title="CTN 입수가 없어 박스 수를 계산할 수 없음 (제품 관리)">—</span>}
-                  </td>
-                  <td className={s.num}>{l.a.units_per_ctn ?? <span className={`${s.badge} ${s.badge_warn}`}>미등록</span>}</td>
                   <td className={s.num}>
                     <NumField key={qty_err[l.a.option_id]?.n ?? 0} label={`${accessory_label(l.a)} 수량 (PCS)`} value={l.qty} width={88} onCommit={(v) => set_qty(l, v)} />
                     {qty_err[l.a.option_id] && <div className={s.sub_name_fail} role="alert">{qty_err[l.a.option_id].msg}</div>}
@@ -179,24 +183,28 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                     <NumField label={`${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={80} value={l.entry.price} onCommit={(v) => set(l, { price: v }, `단가 → ${v ?? "미입력"}`)} />
                   </td>
                   <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(l.amt, c.code)}</td>
-                  <td className={`${s.num} ${s.num_wide}`}>{l.a.ctn_net_kg == null ? <span className={`${s.badge} ${s.badge_warn}`}>CTN 중량 미등록</span> : `${n2(l.nw)} kg`}</td>
-                  <td className={`${s.num} ${s.num_wide}`}>{l.a.ctn_gross_kg == null ? <span className={`${s.badge} ${s.badge_warn}`}>CTN 중량 미등록</span> : `${n2(l.gw)} kg`}</td>
+                  {(["nw", "gw"] as const).map((k) => {
+                    const m = weight_missing(l, k);
+                    const how = k === "nw" ? `CTN N.W ${l.a.ctn_net_kg ?? "?"}kg × ${l.qty}/${l.a.units_per_ctn ?? "?"}` : l.a.unit_gross_g ? `${l.qty}개 × ${l.a.unit_gross_g}g` : `CTN G.W ${l.a.ctn_gross_kg ?? "?"}kg × ${l.qty}/${l.a.units_per_ctn ?? "?"}`;
+                    return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(l[k])} kg`}</td>;
+                  })}
                 </tr>
-                {l.part > 0 && box_rows(l.a, l).map((r) => (
-                  <tr key={r.pks} className={s.sub_row}>
-                    <td colSpan={2}>└ {r.pks.toLocaleString("en-US")}개 든 박스</td>
-                    <td className={s.num}>{r.box}</td><td className={s.num}>{r.pks}</td><td className={s.num}>{r.pack.toLocaleString("en-US")}</td><td /><td />
-                    <td className={`${s.num} ${s.num_wide}`}>{n2(r.nw)} kg</td>
-                    <td className={`${s.num} ${s.num_wide}`} title={r.calc ? `계산값: N.W = CTN N.W × ${r.pks}/${l.a.units_per_ctn}, G.W = ${l.a.unit_gross_g ? `${r.pks}개 × ${l.a.unit_gross_g}g + 빈 상자` : "N.W + (CTN G.W − CTN N.W)"} — 실측과 다르면 확인` : undefined}>{n2(r.gw)} kg{r.calc ? " *" : ""}</td>
-                  </tr>
-                ))}
               </Fragment>))}
               <tr className={s.total_row}>
-                <td colSpan={2}>TOTAL</td><td className={s.num}>{sum("ctn")}</td><td /><td className={s.num}>{sum("qty").toLocaleString("en-US")}</td><td />
+                <td colSpan={2}>TOTAL</td><td className={s.num}>{sum("qty").toLocaleString("en-US")}</td><td />
                 <td className={`${s.num} ${s.num_wide}`}>{money(sum("amt"), c.code)}</td><td className={`${s.num} ${s.num_wide}`}>{n2(sum("nw"))} kg</td><td className={`${s.num} ${s.num_wide}`}>{n2(sum("gw"))} kg</td>
               </tr>
             </tbody>
           </table>
+        </div>
+      )}
+      {lines.length > 0 && (
+        <div className={s.row} style={{ marginTop: 8, gap: 8, alignItems: "center" }}>
+          <span>혼합 박스</span>
+          <NumField key={box_err?.n ?? 0} label="부속물품 혼합 박스 수" value={doc.acc_boxes} width={64} onCommit={set_boxes} />
+          <span>개 · {ACC_BOX_DIM}cm · {acc_box_cbm(doc.acc_boxes).toFixed(3)} CBM</span>
+          {!boxes && <span className={s.muted}>(수량을 넣으면 PL에 들어갑니다)</span>}
+          {box_err && <span className={s.sub_name_fail} role="alert">{box_err.msg}</span>}
         </div>
       )}
     </section>

@@ -1,8 +1,9 @@
 "use client";
-// CI/PL 탭 [국가 선택] 버튼과 팝업 (Claude, 12/08 · 국가 선택 확대 제안의 CI/PL 시범 적용)
+// CI/PL·수출신고서 탭 [국가 선택] 버튼과 팝업 (Claude, 12/08 · 국가 선택 확대 제안의 CI/PL 시범 적용, 같은 날 수출신고서 탭에도)
 // 상단 공통 드롭다운(싱가포르·프랑스) 자리에 이 버튼을 띄운다 (dashboard_frame.tsx의 #top_bar_tools 자리, workspace_navigation.ts country_picker: "own").
 // 나라 이름(한글·영문·코드)을 입력하면 후보가 뜨고, 맞는 나라를 확인한 뒤 [선택]하면 주소 ?country=<코드>로 바꾼다.
-// 고른 국가는 이 브라우저에 기억해 두고, 국가 없이 CI/PL을 열면(사이드바 이동 등) 그 국가로 다시 연다.
+// 고른 국가는 이 브라우저에 기억해 두고, 국가 없이 CI/PL·수출신고서를 열면(사이드바 이동 등) 그 국가로 다시 연다.
+// 두 탭이 같은 기억을 쓴다 (수출신고서는 CI/PL 송장을 읽으므로 같은 나라로 열려야 불일치가 덜 남).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";

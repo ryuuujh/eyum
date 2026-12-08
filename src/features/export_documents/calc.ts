@@ -48,11 +48,7 @@ const kg2 = (v: number) => round_to(v, 2);
 export const hs_of = (x: { hs6: string | null; hsk10: string | null }) => digits(x.hsk10) || digits(x.hs6);
 export const hs_display = (v: string) => format_hs_code(v) ?? "";
 
-/** 제품 관리 기본 단가는 통화가 CI 통화와 같을 때만 CI 단가로 쓴다 (다른 통화는 담당자가 CI 통화 단가를 넣어야 함, PR #11 리뷰) */
-export const default_price = (x: { unit_price: number | null; currency: string | null }, cur: string) =>
-  x.unit_price != null && x.currency === cur ? x.unit_price : null;
-const foreign_price_note = (x: { unit_price: number | null; currency: string | null }, cur: string) =>
-  x.unit_price != null && x.currency !== cur ? `기본단가 통화 ${x.currency || "미등록"} (${cur} 단가 입력 필요)` : "";
+// 단가는 이 탭에서 직접 넣거나 PI에서 가져온 값만 쓴다. 제품 관리 기본 단가는 읽지 않는다 (12/08: 제품 관리에서 단가 칸을 뺄 예정, PR #39 리뷰 5)
 
 // ---------- 박스 나누기 (제품·부속물품 공통) ----------
 /**
@@ -85,7 +81,7 @@ export type ProductLine = {
   p: SourceProduct; ctn: number; qty: number; price: number; amt: number; nw: number; gw: number; cbm: number; hs: string; desc: string;
   // 덜 찬 박스: full = 가득 찬 박스 수, part = 마지막 박스에 든 개 수(없으면 0). 중량은 박스 중량을 개 수 비율로 나누고 빈 박스 무게를 더한 값
   full: number; part: number; part_nw: number; part_gw: number;
-  price_pending: boolean;   // 담당자가 단가를 안 넣었고 쓸 수 있는 CI 통화 기본 단가도 없음 → 금액을 정할 수 없음 (서류 저장 막음)
+  price_pending: boolean;   // 담당자가 단가를 안 넣음(PI 단가도 없음) → 금액을 정할 수 없음 (서류 저장 막음). 무상은 0을 직접 넣음
   pi_price_check: boolean;  // PI로 수량만 채우고 PI 단가는 반영하지 못함 → 단가 확인 전까지 저장 막음
 };
 
@@ -105,10 +101,10 @@ export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductL
     const pack = entry?.pack != null ? Math.max(0, Math.round(num(entry.pack))) : null;
     // 덜 찬 박스 총중량 계산은 split_boxes 설명 (팩 포장재 무게까지 빈 상자로 보는 대안 방식은 조금 무겁게 나온다)
     const b = pack != null ? split_boxes(pack, p) : box_weights(num(entry?.ctn), 0, p);
-    const price = num(entry?.price ?? default_price(p, cur) ?? 0);
+    const price = num(entry?.price ?? 0);
     const qty = pack ?? b.ctn * upc;
-    // 단가를 넣지 않았고 CI 통화 기본 단가도 없으면 0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
-    const price_pending = entry?.price == null && default_price(p, cur) == null;
+    // 단가를 넣지 않았으면 0으로 찍지 않고 "단가 입력 필요" (무상이면 0을 직접 넣음)
+    const price_pending = entry?.price == null;
     return {
       p, ctn: b.ctn, qty, price, amt: line_amount(qty, price, cur),
       nw: b.nw, gw: b.gw, cbm: b.cbm, hs: hs_of(p), desc: product_desc(p),
@@ -124,24 +120,44 @@ export function accessory_entry(doc: CiplDoc, a: SourceAccessory): AccessoryEntr
   return doc.accessories[a.option_id] ?? { qty: 0, price: null };
 }
 
-/** 부속물품 줄: 제품처럼 개 수(PCS) ÷ CTN 입수로 박스를 나누고 N.W·G.W·CBM은 제품 관리 CTN 값으로 계산 (12/07, 예전 박스(Case) 직접 배정은 없앰) */
-export type AccessoryLine = BoxSplit & {
+/**
+ * 부속물품은 품목별 박스로 나누지 않고 한 박스(들)에 섞어 담는다 (12/08 결정). 박스 크기는 45×30×30cm 고정, 박스 수는 송장마다(acc_boxes, 기본 1).
+ * 빈 혼합 박스 무게는 아직 모름 → G.W에 넣지 않는다 (명세 7장 미정)
+ */
+export const ACC_BOX_CM = { l: 45, w: 30, h: 30 } as const;
+export const ACC_BOX_DIM = `${ACC_BOX_CM.l}×${ACC_BOX_CM.w}×${ACC_BOX_CM.h}`;
+export const acc_box_cbm = (boxes: number) => round_to((ACC_BOX_CM.l * ACC_BOX_CM.w * ACC_BOX_CM.h / 1e6) * num(boxes), 3);
+
+/**
+ * 부속물품 줄: 수량(PCS)·단가와 품목별 중량. N.W = CTN 순중량 × 수량/CTN 입수, G.W = 개당 포장 포함 중량 × 수량 (없으면 CTN 총중량 × 수량/입수).
+ * ctn·cbm은 혼합 박스 수·부피를 수량 있는 첫 줄에만 둔다 (합계와 신고 탭 박스 수가 맞게. 나머지 줄은 0)
+ */
+export type AccessoryLine = {
   a: SourceAccessory; entry: AccessoryEntry; en: string; hs: string; qty: number; price: number; amt: number;
+  nw: number; gw: number; ctn: number; cbm: number;
   price_pending: boolean;   // 단가를 안 넣음 (제품 관리 단가는 쓰지 않음, 12/07). 무상(F.O.C)은 0을 직접 넣었을 때만
 };
 
 export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): AccessoryLine[] {
   const cur = doc_currency(doc);
-  return accessories.map((a) => {
+  const boxes = Math.max(1, Math.round(num(doc.acc_boxes ?? 1)));
+  let box_line = -1;
+  const out = accessories.map((a, i) => {
     const entry = accessory_entry(doc, a);
     const qty = Math.max(0, Math.round(num(entry.qty)));
     const price = num(entry.price ?? 0);
+    const upc = num(a.units_per_ctn), unit_g = num(a.unit_gross_g);
+    const nw = upc > 0 ? kg2(num(a.ctn_net_kg) * qty / upc) : 0;
+    const gw = unit_g > 0 ? kg2(unit_g * qty / 1000) : upc > 0 ? kg2(num(a.ctn_gross_kg) * qty / upc) : 0;
+    if (box_line < 0 && qty > 0) box_line = i;
     return {
-      ...split_boxes(qty, a),
       a, entry, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price, cur),
+      nw, gw, ctn: 0, cbm: 0,
       price_pending: entry.price == null,
     };
   });
+  if (box_line >= 0) out[box_line] = { ...out[box_line], ctn: boxes, cbm: acc_box_cbm(boxes) };
+  return out;
 }
 
 // ---------- 바이어 검사 ----------
@@ -205,7 +221,6 @@ export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | 
 // ---------- 누락·불일치 ----------
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
-  const cur = doc_currency(doc);
   const bc = buyer_check(doc, country);
   // 빈 칸은 한 줄로 모으고 ("바이어 정보 미입력: Company, Tel", 12/07 요청), 형식 오류는 칸마다 따로
   const keys = Object.keys(bc) as BuyerKey[];
@@ -227,9 +242,9 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
-    const pending = l.p.pending_fields?.filter((field) => l.price_pending || (field !== '단가' && field !== '통화'));
+    const pending = l.p.pending_fields;
     if (pending?.length) out.push(`${n}: 제품 관리 확인 필요 · ${pending.join(', ')}`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) || "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (!l.hs) out.push(l.p.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.p.hs_pending})` : `${n}: HS Code 미등록`);
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
@@ -244,8 +259,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (!l.hs) out.push(l.a.hs_pending ? `${n}: HS Code 확인 전 (제품 관리: ${l.a.hs_pending})` : `${n}: HS Code 미등록`);
     if (!l.en) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
-    if (!l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록 (제품 관리)`);
-    if (l.a.ctn_net_kg == null || l.a.ctn_gross_kg == null) out.push(`${n}: CTN 순중량·총중량 미등록 (제품 관리)`);
+    if (!l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, 중량 계산 불가 (제품 관리)`);
+    if (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g)) out.push(`${n}: CTN 순중량·총중량 미등록 (제품 관리)`);
     if (l.gw && l.nw && l.gw < l.nw) out.push(`${n}: 총중량 < 순중량 (불일치)`);
   });
   return out;
@@ -266,7 +281,6 @@ export const shipper_placeholders = (doc: CiplDoc) =>
 
 export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: AccessoryLine[], country?: CountryCode): string[] {
   const out: string[] = [];
-  const cur = doc_currency(doc);
   // 수출국을 바꾼 뒤 이전 국가 바이어가 남아 있으면 다른 나라 주소·전화가 CONSIGNEE로 나간다
   if (doc.buyer_from) out.push(`바이어 정보가 ${country_name(doc.buyer_from)} 기준 (수출국 변경 후 바이어 확인 필요)`);
   // 주소에 적힌 국가가 수출국과 다르면 다른 나라 주소가 CONSIGNEE로 나간다 (12/07)
@@ -281,14 +295,15 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0 (미선적 시 제품 관리에서 선택 해제)`);
     if ((l.qty || l.ctn) && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)`);
     if ((l.qty || l.ctn) && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
-    if (l.price_pending) out.push(`${n}: ${foreign_price_note(l.p, cur) ? `${cur} 단가 입력 필요` : "단가 미입력 (무상은 0 입력)"}`);
+    if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
     if (!l.qty) out.push(`${n}: 수량 0`);
-    if (l.qty && !l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, 박스 수 계산 불가 (제품 관리)`);
-    if (l.qty && (l.a.ctn_net_kg == null || l.a.ctn_gross_kg == null)) out.push(`${n}: CTN 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
+    // 박스는 혼합 박스라 입수가 없어도 박스 수는 정해지지만, 품목 중량(CTN 중량 ÷ 입수)을 계산하려면 입수·CTN 중량이 필요하다
+    if (l.qty && !l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, PL 중량 계산 불가 (제품 관리)`);
+    if (l.qty && (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g))) out.push(`${n}: CTN 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
   });
   return out;
@@ -429,6 +444,8 @@ export type DocData = {
     acc: boolean; hs: string; desc: string; pks: number | ""; box: number | ""; pack: number; unit: string; nw: number; gw: number;
     dim?: string; cbm?: number;   // 박스 크기·부피 (12/04 요청: PL에 Dimension·CBM). 예전 저장본에는 없음
     parts?: PlPart[];   // 덜 찬 박스가 있으면 PL에 나눠 적을 줄 (가득 찬 박스 줄 + 덜 찬 박스 줄). 위 값은 그 합계
+    // 부속물품 혼합 박스 (12/08): 첫 부속물품 줄에 box_span(병합할 줄 수)과 박스 수·크기·부피, 나머지 부속물품 줄은 box_merged (Box·Dimension·CBM 칸을 세로로 병합)
+    box_span?: number; box_merged?: boolean;
   }[];
 };
 
@@ -436,7 +453,7 @@ const FOC_NOTE = " (F.O.C · No Commercial Value)";
 /** 무상: 단가를 0으로 정한 경우만 (단가 미정·원화 단가 입력 전은 무상이 아님, PR #11 리뷰) */
 export const is_foc = (l: { price_pending: boolean; price: number }) => !l.price_pending && l.price === 0;
 
-/** PL 한 줄 (제품·부속물품 공통). 덜 찬 박스가 있으면 "입수 × 가득 찬 박스"와 "남은 개 수 × 1박스" 두 줄로 나눠 적는다 (CI는 품목당 한 줄 그대로) */
+/** PL 제품 한 줄. 덜 찬 박스가 있으면 "입수 × 가득 찬 박스"와 "남은 개 수 × 1박스" 두 줄로 나눠 적는다 (CI는 품목당 한 줄 그대로) */
 function pl_line(acc: boolean, desc: string, hs: string, unit: string, x: Parameters<typeof split_boxes>[1], l: BoxSplit, pack: number): DocData["pl"][number] {
   const upc = num(x.units_per_ctn);
   const sz = x.ctn_size_cm;
@@ -479,8 +496,16 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     ],
     pl: [
       ...lines.map((l) => pl_line(false, l.desc, l.hs, "", l.p, l, l.qty)),
-      // 부속물품도 제품과 같은 방식: 입수·박스 수·CTN 크기·부피, 덜 찬 박스는 따로 한 줄 (12/07, 단위만 PCS)
-      ...acc.map((l) => pl_line(true, acc_desc(l), l.hs, "PCS", l.a, l, l.qty)),
+      // 부속물품은 섞어 담은 혼합 박스 (12/08): 품목마다 수량·중량, Pks/box는 "-", Box·Dimension·CBM은 첫 줄에 모아 적고 아래 줄과 병합
+      ...acc.map((l, i): DocData["pl"][number] => {
+        const boxes = acc.reduce((a, x) => a + x.ctn, 0);
+        const head = i === 0;
+        return {
+          acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: head ? boxes : "", pack: l.qty, unit: "PCS", nw: l.nw, gw: l.gw,
+          dim: head && boxes ? ACC_BOX_DIM : "", cbm: head ? acc_box_cbm(boxes) : 0,
+          ...(head ? { box_span: acc.length } : { box_merged: true }),
+        };
+      }),
     ],
   };
 }

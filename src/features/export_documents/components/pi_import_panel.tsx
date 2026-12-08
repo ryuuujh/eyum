@@ -68,7 +68,9 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const read = x as unknown as Record<string, unknown>;
     const rows = PI_FIELDS.map(([path, label]) => {
       const new_value = get_path(read, path), old_value = get_path(doc, path);
-      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value };
+      // 수출자(혜윰) 칸은 이미 값이 있으면 기본 체크를 끈다 — PI에서 잘못 읽은 값이 HYEYUM 등을 덮어쓰지 않게 (#39 리뷰). 빈 칸은 그대로 체크
+      const keep_own = path.startsWith("shipper.") && !!String(old_value ?? "").trim();
+      return { path, label, old_value, new_value, on: !!new_value && new_value !== old_value && !keep_own };
     });
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);

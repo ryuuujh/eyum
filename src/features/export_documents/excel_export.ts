@@ -179,18 +179,26 @@ function build_pl(ws: Worksheet, d: DocData) {
     span(2, 4, x.desc, { v: "middle" });
     // HS가 아직 없으면 비워 둔다 (바이어·세관에 가는 서류에 한글 "(미확정)"이 찍히지 않게. 화면 미리보기에만 표시)
     span(5, 5, x.hs || "", { h: "center", v: "middle" });
+    // 부속물품 혼합 박스(12/08): 첫 부속물품 줄의 Box·Dimension·CBM을 아래 부속물품 줄까지 세로로 병합 (아래 줄은 비워 둠)
+    const merged = !!x.box_merged, span_rows = x.box_span ?? 1;
+    const tall = (c: number, val: CellValue, o: Opt) => {
+      if (span_rows > 1) merge(ws, `${ws.getCell(r, c).address}:${ws.getCell(r + span_rows - 1, c).address}`, val, o);
+      else put(ws, ws.getCell(r, c).address, val, o);
+    };
     rows.forEach((p) => {
       put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
-      put(ws, "G" + r, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
+      if (!merged) tall(7, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
       if (!x.acc) product_rows.push(r);
       // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
       put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
       const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
-      put(ws, "I" + r, dim, { h: "center", v: "middle" });
-      put(ws, "J" + r, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
+      if (!merged) {
+        tall(9, dim, { h: "center", v: "middle" });
+        tall(10, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
+      }
       put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
       put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-      for (let c = 6; c <= 12; c++) box(ws, r, c, r, c);
+      for (let c = 6; c <= 12; c++) if (!((merged || span_rows > 1) && (c === 7 || c === 9 || c === 10))) box(ws, r, c, r, c);
       ws.getRow(r).height = 20.5;
       r++;
     });

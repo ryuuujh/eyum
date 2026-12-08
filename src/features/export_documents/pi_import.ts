@@ -118,7 +118,8 @@ const is_other_field = (t: string) => {
   return i > 0 && LABEL_WHOLE.test(t.slice(0, i).trim());
 };
 /** 제조사 라벨 줄: "* MANUFACTURER:", "Manufacturer(s): HYEYUM", "Manufactured by", "Maker", "제조사", "Fabricant". 뒤 글은 같은 줄의 값 */
-const MAKER_LINE = /^[\s*•·\-]*(manufacturers?|manufactured\s+by|makers?|producers?|fabricant|제조사|제조원|제조업체)\s*(\(s\))?\s*[:：]?\s*(.*)$/i;
+// 뒤에 's가 붙은 말("Maker's mark printed on box")은 라벨이 아니다 (#39 리뷰: 제조사가 "'s mark printed on box"로 들어가던 문제)
+const MAKER_LINE = /^[\s*•·\-]*(manufacturers?|manufactured\s+by|makers?|producers?|fabricant|제조사|제조원|제조업체)(?![’'‘`]s\b)\s*(\(s\))?\s*[:：]?\s*(.*)$/i;
 /** 제조사 목록 한 줄의 앞 번호·기호를 뗀다 ("1. HYEYUM" → "HYEYUM", "- ABC" → "ABC") */
 const maker_name = (s: string) => s.replace(/^[\s*•·\-]*(\(?\d{1,2}[.)])?\s*/, "").trim();
 /**
@@ -144,9 +145,10 @@ function maker_of(at: (r: number, c: number) => string, R: number, W: number): s
   }
   return "";
 }
-const BUYER_LABELS = [/^buyer\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)\b/i];
+// 바이어·수출자 라벨. "Shipper's reference"·"Buyer's order no."처럼 's가 붙은 말은 라벨이 아니다 (#39 리뷰: 수출자 Company가 "REF-7788"로 들어가던 문제)
+const BUYER_LABELS = [/^buyer(?![’'‘`]s\b)\b/i, /^(bill to|sold to|messrs\.?)\b/i, /^(consignee|importer|customer)(?![’'‘`]s\b)\b/i];
 // 수출자 라벨. Beneficiary는 은행 정보(수취인)에 자주 쓰여 넣지 않는다
-const SELLER_LABELS = [/^(seller|shipper|exporter)\b/i, /^(수출자|판매자|공급자|매도인)/];
+const SELLER_LABELS = [/^(seller|shipper|exporter)(?![’'‘`]s\b)\b/i, /^(수출자|판매자|공급자|매도인)/];
 /** 세금·등록번호 줄 (바이어 Tax Code, 수출자 Registration No) */
 const TAX_LINE = /^(tax( code| id| no\.?)?|vat( no\.?)?|tva|uen|gst( no\.?)?|siret|siren|business reg(istration)?\.?( no\.?| number)?|reg(istration)?\.?( no\.?| number)|brn|사업자\s*(등록)?\s*번호|등록번호)\s*[:.]?\s*(.+)$/i;
 const INCOTERM = /\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/;
@@ -298,7 +300,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   }
 
   // 바이어·수출자 묶음: 라벨 칸 아래(또는 오른쪽) 줄들을 빈 칸·다른 구역 라벨까지 읽는다
-  // keep_country: 국가만 적힌 줄을 주소에 남긴다 (수출자 주소는 "…, Republic of Korea"까지 쓴다. 바이어는 서류에서 국가를 붙이므로 뺀다)
+  // keep_country: 국가만 적힌 줄을 주소 끝에 남긴다 (수출자 "…, Republic of Korea", 바이어 "…, France").
+  // 바이어도 남긴다 (#39 리뷰: 빼면 주소 국가 검사가 국가를 못 찾아 싱가포르 수출에 프랑스 주소 + ", SINGAPORE"가 막히지 않고 나감). 국가가 있으면 서류에서 다시 붙이지 않는다
   const read_party = ([r0, c0]: [number, number], keep_country: boolean) => {
     const t0 = at(r0, c0), i0 = t0.search(/[:：]/), lines: string[] = [];
     if (i0 >= 0 && t0.slice(i0 + 1).trim()) lines.push(t0.slice(i0 + 1).trim());
@@ -349,7 +352,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     if (kv.email) b.email = (kv.email.match(EMAIL) ?? [kv.email])[0];
     // 주소는 나누지 않고 한 줄로만 가져온다 (12/07). 회사명·담당자·전화·이메일·세금번호 줄은 이미 빠진 상태. PI 읽기에서는 AI로 보내지 않는다
     const parts = [kv.address, ...rest, kv.city, kv.state, kv.postal].filter(Boolean);
-    // 수출자: 국가 줄을 주소 끝에 붙인다. 국가만 있고 주소가 없으면 주소로 쓰지 않는다
+    // 국가 줄을 주소 끝에 붙인다. 국가만 있고 주소가 없으면 주소로 쓰지 않는다
     if (keep_country && parts.length && country_line && !parts.join(" ").toLowerCase().includes(country_line.toLowerCase())) parts.push(country_line);
     return { b, addr: parts.join(", ") };
   };
@@ -357,7 +360,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   let bp: [number, number] | null = null;
   for (const re of BUYER_LABELS) if ((bp = find(re))) break;
   if (bp) {
-    const { b, addr } = read_party(bp, false);
+    const { b, addr } = read_party(bp, true);
     x.buyer = b;
     // 바이어 주소는 나누지 않고 한 줄로만 가져와 바이어 "Address"(한 줄) 칸에 넣는다 (12/07). 나누기는 선택 ([주소 분리]).
     x.addr_raw = addr;
