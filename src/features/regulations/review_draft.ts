@@ -31,7 +31,7 @@ import type { Country } from "@/lib/workspace_navigation";
 import type { Answer, Answers, ReviewProduct, Texts } from "./screening";
 import { apply_choice, keep_shown, recorded_wording, type ReviewInput, type Shown, type ShownWording } from "./review_input";
 import { meat_fat_question_id, review_questions, small_amount_question_id } from "./sfa_meat_fat";
-import { fr_part_question_ids, fr_product_question_ids } from "./eu_composite";
+import { fr_ids, fr_part_question_ids, fr_product_question_ids, restored_entry_choice } from "./eu_composite";
 import { steam_question_id } from "./screening";
 import { sg_facts } from "./sg_rules";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
@@ -234,6 +234,26 @@ export function parse_draft(value: unknown): DraftPayload | null {
   };
 }
 
+// 예전 프랑스 경로 답(fr_eu_entry, 2026-12-07 이전) 옮기기. 그 질문은 ‘프랑스로 처음 들어와 EU에서 판매’ 하나로 물어
+// ‘아니에요’가 다른 회원국 최초 입국(판매)인지 경유인지 구별할 수 없다.
+//   - 예 → EU 판매(fr_eu_purpose 예) + 프랑스 최초 입국(fr_first_entry 예)으로 옮기고, 그때 묻지 않은 수입통관 회원국(fr_clearance)만 다시 묻는다.
+//   - 아니에요·모름 → 옮기지 않고 EU 판매·경유(fr_eu_purpose)부터 다시 묻는다.
+//   - 다른 답·글자 입력·준비 완료 체크는 그대로 둔다. 예전 질문 문구 기록은 새 질문에 붙이지 않는다(저장된 이력 스냅샷은 그대로라 저장 당시 문구로 보인다).
+// recheck: 다시 물을 질문 ID(없으면 null).
+export function migrate_legacy_route(draft: DraftPayload): { draft: DraftPayload; recheck: string | null } {
+  const legacy = draft.answers.find((item) => item.q === fr_ids.legacy_entry && !item.part);
+  if (!legacy) return { draft, recheck: null };
+  const answers = draft.answers.filter((item) => item.q !== fr_ids.legacy_entry);
+  const has = (q: string) => answers.some((item) => item.q === q && !item.part);
+  if (legacy.value === "yes") {
+    if (!has(fr_ids.purpose)) answers.push({ q: fr_ids.purpose, value: "yes" });
+    if (!has(fr_ids.first_entry)) answers.push({ q: fr_ids.first_entry, value: "yes" });
+  }
+  const shown = draft.shown?.filter((item) => item.q !== fr_ids.legacy_entry);
+  const recheck = legacy.value === "yes" ? (has(fr_ids.clearance) ? null : fr_ids.clearance) : (has(fr_ids.purpose) ? null : fr_ids.purpose);
+  return { draft: { ...draft, answers, ...(shown ? { shown } : {}) }, recheck };
+}
+
 // 진행한 흔적이 있는 초안인지(① 첫 화면 그대로면 ‘이어서 검토’ 안내를 하지 않는다).
 export function has_progress(draft: DraftPayload) {
   return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs" || (draft.ready?.length ?? 0) > 0;
@@ -269,7 +289,8 @@ function resolver(product: ReviewProduct, refs: (string | null)[]) {
 }
 
 // 구성품 답에 의존하는 완제품 답: 배합(구성품 구성·양)이 바뀌면 다시 확인한다.
-const composition_dependents = new Set([small_amount_question_id, ...sg_product_kinds, "fr_plant", "fr_character"]);
+//   프랑스 완제품의 원료 종류 답(육제품·첨가물·뼈 유래·젤라틴 캡슐, 2026-12-07 2차)도 구성품이 바뀌면 다시 묻는다(예: 치즈 소스 → 새 ID의 육가공 소스).
+const composition_dependents = new Set([small_amount_question_id, ...sg_product_kinds, "fr_plant", "fr_character", "fr_meat", "fr_minor", "fr_bone", "fr_capsule", "fr_residue"]);
 
 type DraftRead = {
   decode: <T>(items: (DraftKey & { value: T })[], keep: (id: string) => boolean) => Record<string, T>;
@@ -379,6 +400,8 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   const drafts = stored
     .map((row) => ({ country: row.country, updated_at: row.updated_at, draft: parse_draft(row.draft) }))
     .filter((row): row is { country: CountryCode; updated_at: string; draft: DraftPayload } => !!row.draft && draft_countries.includes(row.country))
+    // 예전 프랑스 경로 답을 새 경로 질문으로 옮긴다(migrate_legacy_route). 다시 물을 질문은 아래에서 재확인으로 센다.
+    .map((row) => { const moved = migrate_legacy_route(row.draft); return { ...row, draft: moved.draft, route_recheck: moved.recheck }; })
     .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
   const restored: RestoredReview = { input: { answers: {}, texts: {} }, flows: {}, ready: {}, resumed: {}, recheck: {} };
   if (!drafts.length) return restored;
@@ -397,10 +420,16 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   const shown: Shown = {};
   for (const [id, wording] of Object.entries(latest_read.decode(shown_items(latest), (id) => id_country(id) === null))) shown[id] = recorded_wording(wording);
   const reviews: { country: CountryCode; draft: DraftPayload; current: string | null; dropped: Set<string>; unmatched: Set<string> }[] = [];
-  for (const { country, updated_at, draft } of drafts) {
+  for (const { country, updated_at, draft, route_recheck } of drafts) {
     const read = draft === latest ? latest_read : read_one(product, refs, draft);
     const own_answers = read.decode(draft.answers, (id) => id_country(id) === country);
     const own_texts = read.decode(draft.texts, (id) => id_country(id) === country);
+    const entry = own_texts[fr_ids.first_entry_state];
+    if (entry !== undefined) {
+      const choice = restored_entry_choice(entry);
+      if (choice) own_texts[fr_ids.first_entry_state] = choice;
+      else delete own_texts[fr_ids.first_entry_state];
+    }
     const then_common = read.decode(draft.answers, (id) => id_country(id) === null);
     let local: ReviewInput = { answers: { ...common_answers, ...own_answers }, texts: own_texts };
     const before = { ...local.answers };
@@ -428,6 +457,7 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
         for (const id of Object.values(part_question_ids(product, product.parts[index]))) if (asked.has(id) && local.answers[id] === undefined) dropped.add(id);
       }
     }
+    if (route_recheck && country === "fr") dropped.add(route_recheck);
     for (const id of unmatched) dropped.delete(id);
     for (const [id, value] of Object.entries(local.answers)) if (id_country(id) === country) answers[id] = value;
     for (const [id, value] of Object.entries(local.texts)) if (id_country(id) === country) texts[id] = value;

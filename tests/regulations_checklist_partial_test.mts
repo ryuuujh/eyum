@@ -33,7 +33,8 @@ test('아무 답도 하지 않은 첫 화면: 기본 선적서류(CI·PL·B/L �
   const product = tteokbokki_like();
   for (const country of [sg, fr]) {
     const v = view(country, product, empty_input);
-    assert.deepEqual(v.unanswered.map((q) => q.id), ['animal_1'], country.code);
+    // 프랑스는 운송 경로 질문(fr_eu_purpose, 2026-12-07)을 모든 제품에 묻는다
+    assert.deepEqual(v.unanswered.map((q) => q.id), country.code === 'fr' ? ['animal_1', 'fr_eu_purpose'] : ['animal_1'], country.code);
     for (const id of ['ci', 'pl', 'transport']) {
       assert.equal(v.row(id).status, '필수', `${country.code} ${id}`);
       assert.deepEqual(v.waiting(id), [], `${country.code} ${id}`);
@@ -45,8 +46,12 @@ test('아무 답도 하지 않은 첫 화면: 기본 선적서류(CI·PL·B/L �
       assert.equal(v.row(id).status, '판정 대기', `${country.code} ${id}`);
       assert.deepEqual(v.waiting(id).map((q) => [q.id, q.label]), [['animal_1', '대파 참깨 고명의 원재료']], `${country.code} ${id}`);
     }
-    // 국가별 고정 절차는 질문과 무관
-    for (const id of country.code === 'sg' ? ['ccp', 'uen', 'sfa'] : ['delta', 'ens', 'eori']) assert.deepEqual(v.waiting(id), []);
+    // 싱가포르 고정 절차는 질문과 무관. 프랑스 세관 신고·EORI는 운송 경로에 따라 정한다(2026-12-07, 경로 미정이면 EU 판매·경유 질문으로)
+    if (country.code === 'sg') for (const id of ['ccp', 'uen', 'sfa']) assert.deepEqual(v.waiting(id), []);
+    else {
+      for (const id of ['delta', 'eori']) assert.deepEqual(v.waiting(id).map((q) => q.id), ['fr_eu_purpose'], id);
+      assert.equal(v.row('ens').status, '필수'); // EU로 들어오는 화물이면 경로와 관계없이 ENS
+    }
   }
 });
 

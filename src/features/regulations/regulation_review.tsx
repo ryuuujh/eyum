@@ -23,7 +23,7 @@ import { sg_facts, sg_rules, sg_sources } from "./sg_rules";
 import { useSgPick } from "./use_sg_pick";
 import type { SgPickStore } from "./sg_pick_store";
 import {
-  eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
+  eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, eu_residue_source, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
 } from "./eu_composite";
 
 import { SgHsCandidates } from "./sg_hs_candidates";
@@ -46,13 +46,22 @@ import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, show
 import styles from "./regulations.module.css";
 
 const fr_answer_guide = {
+  residue: { reason: "직접 배합한 유제품 등은 해당 품목에 대한 생산국의 잔류물질 관리계획·등재를 확인해요.", evidence: "제품 배합표·원료 명세서·공급처 회신" },
   processed: { reason: "가공 동물성 원료가 들어가면 EU 복합식품 증명서 검토를 이어가요.", evidence: "원료 명세서·공급처 회신" },
   packaging: { reason: "어떤 원료가 같은 봉지에 들어가는지에 따라 증명서를 검토할 단위가 달라져요.", evidence: "구성품별 포장 사양서·실제 포장" },
   plant: { reason: "같은 봉지에 식물성 원료도 들어가는지 확인해 복합식품 분류를 검토해요.", evidence: "해당 봉지의 원재료 표시·배합표" },
   character: { reason: "식물성 원료가 제품의 주된 특성을 바꾸는지에 따라 복합식품 분류가 달라져요.", evidence: "제품 사양서·배합표·제조사 설명" },
   temp: { reason: "보관과 운송에 필요한 온도에 따라 확인할 증명서 유형이 달라져요.", evidence: "제조사 보관 지침·운송 온도 조건" },
   cn: { reason: "이 제품의 CN 코드가 규정 목록에 있는지에 따라 확인할 요건이 달라져요.", evidence: "CN 8자리와 대조한 규정 조항·수입자 또는 통관 대리인의 확인 자료" },
-  entry: { reason: "EU 최초 입국지와 판매 목적에 따라 반입 또는 경유 요건을 검토해요.", evidence: "선적 경로·수입자와 확인한 판매 목적" },
+  cn_exists: { reason: "형식이 맞아도 EU CN에 없는 코드면 목록 안·밖을 정할 수 없어요. 앱은 2026년 EU CN 목록만 갖고 있어요.", evidence: "수입 연도 기준 TARIC·RITA 조회 결과" },
+  meat: { reason: "상온 보관 가능 복합식품은 육제품·초유 제품이 있는지에 따라 공식 증명서(COMP)와 사적증명서가 갈려요.", evidence: "원료 명세서·공급처 회신" },
+  bone: { reason: "젤라틴·콜라겐이 반추동물 뼈에서 왔으면 COMP와 함께 TSE 요건을 따로 확인해요.", evidence: "젤라틴·콜라겐 원료 규격서·원산지 자료" },
+  minor: { reason: "가공 동물성 원료가 첨가물·향료·효소나 비타민 D3뿐이면 사적증명서가 필요 없어요(제20조(4)).", evidence: "원료 명세서" },
+  capsule: { reason: "반추동물 뼈 유래가 아닌 젤라틴 캡슐뿐이면 사적증명서가 면제돼요(2022/2292 제22조 제2항 (b)). 젤라틴·콜라겐을 원료로 쓰면 면제가 아니에요.", evidence: "캡슐 원료 규격서·배합표" },
+  transit_mode: { reason: "육상 경유와 같은 항구·공항 환적은 국경검사·CHED-P 요건이 달라요.", evidence: "포워더 운송 계획" },
+  purpose: { reason: "EU에서 판매하는지, EU를 경유해 제3국으로 가는지에 따라 반입 증명과 세관 신고가 달라져요.", evidence: "수입자와의 계약·운송 계획" },
+  first_entry: { reason: "국경검사(BCP)와 반입 사전신고(ENS)는 EU에 처음 도착하는 회원국에서 해요.", evidence: "B/L·AWB의 양하항·도착 공항, 포워더 운송 계획" },
+  clearance: { reason: "프랑스 세관 수입신고(DELTA IE)는 프랑스에서 통관할 때만 해요.", evidence: "현지 수입자·신고대리인 확인" },
 } satisfies Record<keyof typeof fr_why, { reason: string; evidence: string }>;
 
 // 규제 탭 검토 화면(2안, review_nav.ts). 한 제품의 ① HS 코드 · ② 제품 특성 · ③ 체크리스트 가운데 고른 단계 하나만 그린다.
@@ -371,17 +380,18 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
 }
 
 function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): QuestionGuide {
-  const kind = fr_question_kind(id);
-  const key = kind === "eu_entry" ? "entry" : kind as keyof typeof fr_why;
-  const groups = group_sources([eu_composite_source, eu_composite_table, eu_composite_qna].map((source) => ({
+  const key = fr_question_kind(id);
+  const residue = key === "residue" ? [eu_residue_source] : [];
+  const groups = group_sources([eu_composite_source, eu_composite_table, eu_composite_qna, ...residue].map((source) => ({
     key: source.url, url: source.url, name: short_source_name(source.name), checked_on: source.checked_on, tags: [rule_tags.eu_composite],
   })));
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key], sources: eu_source_links,
+    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key],
+    sources: key === "residue" ? [{ id: "eu_residue", ...eu_residue_source }, ...eu_source_links] : eu_source_links,
     panel_title: <>근거 · EU 복합식품 규칙 <OfficialTag label="EU 공식 규칙" /></>,
     details: <>
       <div className={styles.evidence_rules}>
-        <RuleCard id="eu_composite" title="EU 복합식품 공식 증명서(COMP)" picked={false} verdict={comp}>
+        <RuleCard id="eu_composite" title="EU 복합식품 반입 증명(COMP·사적증명서·TRANSIT-COMP)" picked={false} verdict={comp}>
           <h6>판정 근거</h6>
           <p>{fr_why[key]}</p>
         </RuleCard>
@@ -557,8 +567,13 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
         </fieldset>
         {question.inputs?.filter((item) => !item.when || (answer && item.when.includes(answer))).map((item) => <label key={item.id} className={styles.text_input}>
           <span>{item.label}</span>
-          <input type="text" id={`input_${item.id}`} name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
-            onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value), "text"); }} />
+          {item.choices
+            ? <select id={`input_${item.id}`} name={item.id} value={item.choices.some((choice) => choice.value === (texts[item.id] ?? "")) ? texts[item.id] ?? "" : ""}
+              onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value), "text"); }}>
+              {item.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+            </select>
+            : <input type="text" id={`input_${item.id}`} name={item.id} value={texts[item.id] ?? ""} placeholder={item.placeholder}
+              onChange={(event) => { const value = event.currentTarget.value; set_input((old) => apply_text(old, item.id, value), "text"); }} />}
           {item.help && <small>{item.help}</small>}
         </label>)}
       </div>

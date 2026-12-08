@@ -58,11 +58,13 @@ function answer_unit(review: Review, unit: Part | 'whole', code: string) {
   for (const base of ['plant', 'character', 'temp', 'cn']) review.answer(id(base), 'yes');
   review.text(id('cn_code'), code);
   review.text(id('cn_basis'), BASIS);
+  review.answer(id('cn_exists'), 'yes'); // 2026-12-07 2차: 수입 연도 EU CN 조회 답
 }
 function start_fr(review: Review, processed: Part[]) {
   review.open_result('fr');
   for (const part of processed) review.answer(`fr_processed_${no(part)}`, 'yes');
-  review.answer('fr_eu_entry', 'yes');
+  // 2026-12-07: 예전 fr_eu_entry 대신 EU 판매 · 프랑스 최초 입국 · 프랑스 통관
+  for (const id of ['fr_eu_purpose', 'fr_first_entry', 'fr_clearance']) review.answer(id, 'yes');
 }
 const cream_tteok = () => virtual_product('test-cream-tteok', '시험 크림떡', [{ name: '떡', animal: '없음', id: 'rice' }, { name: '크림소스', animal: '있음', id: 'cream' }]);
 
@@ -131,7 +133,7 @@ test('2. 복원 중 대상이 바뀌어 풀린 체크는 프랑스 초안에만 
   answer_unit(first, cheese, '19019099');
   assert.deepEqual(rows_of(first.snapshot('fr')).eu_comp.units!.map((unit) => unit.status), ['필수', '필수']);
   check(first, 'fr', 'eu_comp:comp_certificate');
-  check(first, 'fr', 'eu_comp:comp_bcp');
+  check(first, 'fr', 'eu_comp:comp_bcp_fr');
   // 싱가포르 초안도 있다(CI 체크)
   first.open_result('sg');
   check(first, 'sg', 'ci');
@@ -158,7 +160,7 @@ test('2. 복원 중 대상이 바뀌어 풀린 체크는 프랑스 초안에만 
   // 최종 저장값: 증명서 체크만 빠지고, BCP 대비 체크·크림 봉지 답·CN 입력은 그대로. 싱가포르 초안은 바뀌지 않음.
   const fr_after = db.draft_of('test-pouch', 'FR');
   assert.ok(!fr_after.ready.some((entry: string) => entry.startsWith('eu_comp:comp_certificate')), 'DB 초안에서 증명서 체크 빠짐');
-  assert.ok(fr_after.ready.includes('eu_comp:comp_bcp'));
+  assert.ok(fr_after.ready.includes('eu_comp:comp_bcp_fr'));
   const kept = (list: any[], q: string) => list.some((item) => item.q === q && item.part === 'id:cream');
   assert.ok(kept(fr_after.answers, 'fr_cn') && kept(fr_after.texts, 'fr_cn_code') && kept(fr_after.texts, 'fr_cn_basis'), '크림 봉지 답·CN 입력 보존');
   assert.equal(JSON.stringify(db.draft_of('test-pouch', 'SG')), sg_before);
@@ -187,7 +189,7 @@ test('2. 복원 중 대상이 바뀌어 풀린 체크는 프랑스 초안에만 
   const both = back.snapshot('fr');
   assert.deepEqual(rows_of(both).eu_comp.units!.map((unit) => unit.status), ['필수', '필수']);
   assert.equal(doc_of(both, 'eu_comp', 'comp_certificate')!.ready, false, '두 봉지로 돌아와도 미체크');
-  assert.equal(doc_of(both, 'eu_comp', 'comp_bcp')!.ready, true, '다른 서류 체크 유지');
+  assert.equal(doc_of(both, 'eu_comp', 'comp_bcp_fr')!.ready, true, '다른 서류 체크 유지');
   assert.deepEqual(back.ready_of('sg'), ['ci']);
   await saver4.settle(''); saver4.dispose();
 });
