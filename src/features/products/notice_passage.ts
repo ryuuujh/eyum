@@ -18,7 +18,7 @@ export type TabNotice = {
 export type TabNoticeList = { available: boolean; unresolved: number; notices: TabNotice[] };
 
 /** 12/8 (홈 담당 요청): 부속물품 HS 상태 알림. 팀 DB · 배포 환경에서도 나온다 (부속물품 목록을 읽는 연결을 그대로 씀).
- *  로그인 확인 없이 열리는 통로라 물품 이름은 싣지 않고 건수만 싣는다. 해당 물품이 없으면 알림도 없다 */
+ *  로그인 확인은 통로(route.ts)가 한다. 홈 카드에는 건수만 싣는다. 해당 물품이 없으면 알림도 없다 */
 async function accessory_hs_notices(): Promise<TabNotice[] | null> {
   const list = await list_accessories().catch(() => null);
   if (!list) return null;
