@@ -12,7 +12,7 @@ import type { SharedField } from "@/features/products/share";
 import { build_checklist, classification_sources, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
 import {
-  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
+  animal_finding, classification, input_value_label, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
   type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
 } from "./screening";
 import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amount_question_id } from "./sfa_meat_fat";
@@ -129,7 +129,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     const value = answers[question.id]!;
     const inputs = (question.inputs ?? [])
       .filter((item) => (!item.when || item.when.includes(value)) && (texts[item.id] ?? "").trim())
-      .map((item) => ({ label: item.label, value: texts[item.id]!.trim() }));
+      .map((item) => ({ label: item.label, value: input_value_label(item, texts[item.id]!.trim()) }));
     const wording = wording_of?.(question);
     return { label: question.label, ...(question.part && question.topic ? { part: question.part, topic: question.topic } : {}), question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs,
       ...(wording ? { wording } : {}) };
