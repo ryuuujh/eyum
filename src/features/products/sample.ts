@@ -114,7 +114,10 @@ const demo_id = 'a54f9dea-de71-447f-9cfa-cd69b6270a55';
 const demo_cake_id = 'f2e8e070-469f-4499-8e84-2e88989b3920';
 const demo_sauce_id = '8e603fba-30c3-4ec2-b5d8-6b9e9fe54f23';
 const demo_time = '2026-12-07T06:41:26.976Z';
+// 12/7에 추가된 칸(완제품 식품유형 · 품목보고번호 · 표시 영양정보)은 따로 펼쳐 넣는다: 이 칸이 아직 없는 브랜치에 이 블록만 가져가도 타입 오류가 나지 않게 (12/8 라벨 담당 요청)
+const demo_new_fields = { food_type_kr: null, report_no: null, label_nutrition: null };
 _sampleProducts.push({
+  ...demo_new_fields,
   id: demo_id, code: 'p-mxcwjoaf', name_ko: '시연용 토마토 떡볶이(1207)', name_en: 'Demo Tteokbokki with Tomato Sauce(1207)',
   net_content_value: 180, net_content_unit: 'g', net_content_note: null,
   serving_desc: null, servings_per_pack: null, storage_condition: '상온', finished_country: '대한민국',
@@ -123,7 +126,7 @@ _sampleProducts.push({
   cooking_en: 'Add the rice cakes and tomato sauce to 100 mL of water. Bring to a boil, then simmer for 4 minutes.',
   caution_en: null, claims: null,
   pack_w_mm: 160, pack_d_mm: 220, pack_h_mm: 35, label_w_mm: 110, label_h_mm: 150,
-  outer_label_w_mm: null, outer_label_h_mm: null, food_type_kr: null, report_no: null, label_nutrition: null, export_selected: true, status: 'draft',
+  outer_label_w_mm: null, outer_label_h_mm: null, export_selected: true, status: 'draft',
   created_at: demo_time, updated_at: demo_time,
 });
 _sampleComponents.push(

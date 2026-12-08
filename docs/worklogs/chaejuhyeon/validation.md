@@ -544,3 +544,7 @@
 - 12/8 선명도 2차: 같은 계산(파이썬)으로 35장 — 잘 읽힌 사진 최저 313(분말소스 휴대폰 사진) · 흐림 약 329~1212, 흐림 중 · 강 최고 67, 가상 전개도 C 46.5 · D 7.4 → 기준 150. eslint 0, tsc src 0. 브라우저 실제 화면 미확인.
 
 - 12/8 부속물품 팀 DB 연결: 클라우드 PG16 빈 DB에 마이그레이션 전체 적용 오류 0. service_role로 등록 · 목록 · 이름 수정 · 박스 중량 · 서류 체크 · 서류 보기 · 삭제 통과, anon · authenticated 직접 호출은 함수 · 보기 · field_status 쓰기 모두 거부. tsc(바뀐 파일) · eslint 오류 0. next build와 eyum_dev 계정 A · B 시험은 미확인.
+
+- 12/8 영양 앞뒤 맞춤 · 두 글자 이름: eslint 0, tsc 새 오류 0. 실제 컵또떡 결과 6개 다시 채점(rescore_checks.mts) — 지방 6g · 탄수화물 69g · 옛 열량 268kcal 계산 불일치, 혜움 · 해움 4곳 모두 잡음. 지방 0.85→0.5g은 반올림 범위라 못 잡음. 가상 자료 흐림 결과 36개 헛경보 0, 탄수화물 숫자를 일부러 바꾼 12개 모두 잡음(inject_check.mts). 화면 표시 미확인.
+
+- 12/8 PR #42 리뷰 반영: 클라우드에서 c53e336+PC 미커밋 변경 기준으로 tsc(.next · jspdf 제외) 0, eslint(products · accessories · app/products · tests) 0, next build 통과. 시험 products_nutrition_import · final_check · scope · sanitize · accessory_document_hs 53개, regulations 162개 통과(새 시험: 표시 영양 단위 · 기준 변경, 합치기 열량 유지, [판독 불가] 제외). PG16 빈 DB에 마이그레이션 36개+seed 오류 0, 옛 앱 모양 save_product(세 칸 없음) 뒤 값 유지 · 새 앱 null은 비움, accessory_save_info 두 번째 옵션 실패 시 이름 · 첫 옵션 모두 그대로 · 성공 시 모두 저장, anon 호출 거부. 엑셀: 시연 제품 재계산 = 화면 합계, 셋째 자리 값도 일치. next start 화면(DB 없음) 목록 · 상세 · HS 찾기 안내 정상 · 콘솔 오류 0. 미검증: 팀 DB에서 로그인 · 비로그인 계정으로 목록 · 상세 열기, 두 계정 동시 저장 충돌 화면, 실제 PDF(글자 표지+스캔) 안내 화면, PC 로컬 DB 새 마이그레이션 적용.

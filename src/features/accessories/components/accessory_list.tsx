@@ -1,10 +1,13 @@
+'use client';
 // 제품 목록 화면 아래 부속물품 목록 (Claude). 11/28 캔버스 F · G:
 // 물품 한 줄 + 옵션이 둘 이상이면 아래에 들여쓴 옵션 줄(└ 면 …). 줄마다 오른쪽에 [+ 옵션] [삭제].
+// 12/8 PR #42 리뷰: 서류 통로처럼 로그인한 팀원만 읽는다 → 브라우저에서 로그인 토큰으로 읽는다(useAccessories)
 import Link from 'next/link';
 import { cx, ui } from '@/components/ui';
 import { DeleteButton } from '@/components/ui/modal';
 import { format_hs_code } from '@/features/products/hs_format';
-import { list_accessories, type AccessoryOption } from '../data';
+import type { AccessoryOption } from '../data';
+import { AccessoryReadNote, useAccessories } from './use_accessories';
 import { ExportSelectionCheckbox } from '../export_selection_checkbox';
 import { delete_accessory, delete_option } from '../actions';
 import { AddOptionButton } from './add_option_button';
@@ -23,12 +26,11 @@ const hs_of = (o: AccessoryOption) => <span className={cx("font-mono")}>{current
 const hs_link = (id: string, o: AccessoryOption) => !current_hs(o) || o.state === 'needs_review'
   ? <Link href={`/products/accessories/${id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallPrimary)}>HS 찾기</Link> : null;
 
-export async function AccessoryList() {
+export function AccessoryList({ stamp }: { stamp: string }) {
   // 11/28부터 보관 기능이 없다. 그 전에 보관해 둔 물품 · 옵션은 목록에서 뺀다 (다른 탭에서도 안 보임)
-  // 12/8: 연결 설정이 없을 때와 읽다가 실패했을 때(로컬 DB 꺼짐 · 권한 · 함수 없음)를 나눠 안내한다
-  const read = await list_accessories().then((list) => ({ list, failed: '' }), (e: unknown) => ({ list: null, failed: e instanceof Error ? e.message : String(e) }));
-  const failed = read.failed;
-  const items = read.list?.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) ?? null;
+  // 12/8: 연결 설정이 없을 때 · 읽다가 실패했을 때 · 로그인 전을 나눠 안내한다
+  const read = useAccessories(stamp);
+  const items = read?.ok ? read.list.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) : null;
   return (
     <section id="accessories">
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
@@ -39,9 +41,7 @@ export async function AccessoryList() {
         </div>}
       </div>
       {!items ? (
-        <p className={cx(ui.note)}>{failed
-          ? `부속물품을 읽지 못했습니다. Supabase가 켜져 있는지, 최신 마이그레이션이 적용됐는지 확인해 주세요. (오류: ${failed.slice(0, 120)})`
-          : '부속물품을 읽을 DB 연결이 없습니다. Supabase 주소와 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.'}</p>
+        <AccessoryReadNote read={read && !read.ok ? read : null} />
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>

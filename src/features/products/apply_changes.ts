@@ -1,6 +1,6 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
@@ -78,6 +78,7 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
   const nutrition = new Map<CompForm, Map<string | number, Change[]>>();
   const blocked = new Map<Change, string>();
+  const unit_from_basis = new Map<CompForm, 'g' | 'mL'>();
   for (const c of amount_first(cs)) {
     if (c.extra_nutrient) continue;
     const [entity, id, field] = c.key.split(':');
@@ -85,13 +86,18 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       apply_change(f, c, note?.(c));
       continue;
     }
-    const comp = id.startsWith(NEW_COMP_PREFIX)
+    // 시험성적서에는 구성품 양이 없는 경우가 많다 (12/8 떡볶이떡-s 성적서). 양이 비어 있어도 자료에 100g당 · 100mL당 기준이
+    // 하나로 적혀 있으면 구성품 단위를 그 기준에 맞추고 영양값을 받는다. 양은 등록 화면에서 따로 채운다 (빈 양은 할 일에 남음)
+    const basis_unit = c.material_nutrition_bases?.length === 1 ? c.material_nutrition_bases[0] : undefined;
+    const comp = basis_unit ? find_or_add_comp(f, id) : id.startsWith(NEW_COMP_PREFIX)
       ? f.comps.find((item) => same_name(item.name, id.slice(NEW_COMP_PREFIX.length)))
       : f.comps.find((item) => item.id === id);
-    if (!comp || !(Number(comp.amount.replace(/,/g, '')) > 0)) {
+    const no_amount = !!comp && !(Number(comp.amount.replace(/,/g, '')) > 0);
+    if (!comp || (no_amount && (!basis_unit || (unit_from_basis.has(comp) && unit_from_basis.get(comp) !== basis_unit)))) {
       blocked.set(c, '구성품 목록에서 양 · 단위(g 또는 mL) 먼저 지정');
       continue;
     }
+    if (no_amount && basis_unit) { comp.unit = basis_unit; unit_from_basis.set(comp, basis_unit); }
     const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
     const file = c.material_group ?? c.material_source ?? '';
     groups.set(file, [...(groups.get(file) ?? []), c]);
@@ -231,8 +237,11 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const };
     });
   } else if (field === 'label_nutrition') {
-    // 완제품 표시 영양정보 (12/7): 읽은 항목만 바꾸고 기준은 새로 읽혔을 때만 바꾼다
+    // 완제품 표시 영양정보 (12/7): 읽은 항목만 바꾸고 기준은 새로 읽혔을 때만 바꾼다.
+    // 기준이 바뀌면(100g당 → 1컵당) 이전 기준의 값은 다른 양의 값이라 모두 비우고 새로 읽은 값만 넣는다 (12/8 PR #42 리뷰)
     const read = parse_label_nutrition(v);
+    const norm = (b: string) => b.replace(/\s+/g, '').toLowerCase();
+    if (read.basis && f.label_nut.basis.trim() && norm(read.basis) !== norm(f.label_nut.basis)) f.label_nut = empty_label_nut();
     for (const k of NUTRIENT_KEYS) if (read.values[k]) f.label_nut.values[k] = read.values[k];
     if (read.basis) f.label_nut.basis = read.basis;
   } else if (field === 'net_content_value') {

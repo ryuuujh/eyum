@@ -45,6 +45,7 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
     // 'original'(gpt-5.4 · 5.5: 10,000조각 · 최대 6000px)로 원래 해상도를 쓴다. 지원 안 하는 모델이면 'high'로 다시 시도
     const ask = (detail: 'original' | 'high') => ai.responses.create({
       model: process.env.OPENAI_MODEL!,
+      store: false,                       // 보낸 사진 · 받아 적은 글을 OpenAI 쪽에 저장하지 않음 (12/8 PR #42 리뷰)
       max_output_tokens: 8000,
       input: [{
         role: 'user',

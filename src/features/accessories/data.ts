@@ -89,3 +89,6 @@ export async function accessory_flow<T = { id: string; optionId: string | null }
   if (error) throw new Error(error.message);
   return data as T;
 }
+
+/** 서버가 화면을 다시 그릴 때마다 바뀌는 값. 브라우저에서 읽는 부속물품 화면이 저장 · 삭제 뒤 다시 읽게 한다 (12/8) */
+export function render_stamp() { return String(Date.now()); }

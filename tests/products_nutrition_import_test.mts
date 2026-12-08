@@ -10,7 +10,7 @@ import { new_comp, type ProductForm } from '@/features/products/form';
 import { import_exclusions, import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import { can_confirm_with_source, review_evidence_display, review_source, review_value } from '@/features/products/check_sources';
 import type { TodoItem } from '@/features/products/view';
-import { form_issues, next_statuses, to_form, to_rows } from '@/features/products/form';
+import { form_issues, next_statuses, parse_label_nutrition, to_form, to_rows } from '@/features/products/form';
 import { keep_changed_components } from '@/features/products/component_edit_payload';
 import { merge_product_edits } from '@/features/products/merge_product_edits';
 import { IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from '@/features/products/components/upload_limits';
@@ -568,4 +568,54 @@ test('다른 사람이 바꾼 칸에는 내가 붙인 AI 근거 메모를 붙이
   const merged = merge_product_edits(base, edited, latest);
   assert.equal(merged.form.aiNotes?.[key], undefined);
   assert.ok(merged.form.aiNotes?.[`product:${base.id}:name_en`]);
+});
+
+test('양이 없는 성적서의 새 구성품도 자료 기준(/100g)으로 영양값을 받는다 (12/8)', () => {
+  const form = { comps: [], answers: {} } as unknown as ProductForm;
+  const material = '시험항목 단위 결과\n열량(kcal/100g) 기준없음 218.32\n나트륨(mg/100g) 기준없음 173.21';
+  const changes = to_changes({
+    mentioned_products: [], fields: [],
+    new_components: [{ name: '떡볶이떡-S', fields: [
+      { key: 'nutrition.kcal', value: '218.32 kcal', evidence: '열량(kcal/100g) 기준없음 218.32' },
+      { key: 'nutrition.sodium_mg', value: '173.21 mg', evidence: '나트륨(mg/100g) 기준없음 173.21' },
+    ] }],
+  } as never, [], {}, material, '떡볶이떡-s 분석.pdf');
+  assert.ok(changes.length >= 2);
+  const blocked = apply_all(form, changes);
+  assert.equal([...(blocked instanceof Map ? blocked.values() : [])].length, 0);
+  assert.equal(form.comps.length, 1);
+  assert.equal(form.comps[0].unit, 'g');
+  assert.equal(form.comps[0].amount, '');
+  assert.equal(form.comps[0].nutrition.kcal, '218.32');
+  assert.equal(form.comps[0].nutrition.sodium_mg, '173.21');
+});
+
+test('표시 영양정보: kJ · µg 단위를 바꿔 읽고, 기준이 바뀌면 이전 값을 비운다 (12/8 PR #42 리뷰)', () => {
+  const read = parse_label_nutrition('1회 제공량(110g)당 열량 840 kJ / 200 kcal, 나트륨 500 µg, 탄수화물 40 g(당류 5 g)');
+  assert.equal(read.values.kcal, '200');
+  assert.equal(read.values.sodium_mg, '0.5');
+  assert.equal(read.values.carb_g, '40');
+  assert.equal(read.values.sugar_g, '5');
+  assert.equal(parse_label_nutrition('Energy 1046 kJ').values.kcal, '250');
+  assert.equal(parse_label_nutrition('나트륨 21%').values.sodium_mg, '');
+  const form = { comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '100g당', values: { ...parse_label_nutrition('').values, kcal: '230', sodium_mg: '370' } } } as unknown as ProductForm;
+  apply_all(form, [{ key: `product:p1:label_nutrition`, scope: '', label: '표시 영양정보', current: null, value: '1컵(110g)당 250 kcal', answer: '' }]);
+  assert.equal(form.label_nut.basis, '1컵(110g)당');
+  assert.equal(form.label_nut.values.kcal, '250');
+  assert.equal(form.label_nut.values.sodium_mg, '');
+});
+
+test('동시 편집 합치기: 내가 고친 표시 영양정보 열량이 유지된다 (12/8 PR #42 리뷰)', () => {
+  const base = to_form(null);
+  base.label_nut = { basis: '1컵(110g)당', values: { ...base.label_nut.values, kcal: '250', sodium_mg: '410' } };
+  const mine = structuredClone(base); mine.label_nut.values.kcal = '300';
+  const other = structuredClone(base); other.p.name_en = 'Other edit';
+  const { form, conflicts } = merge_product_edits(base, mine, other);
+  assert.equal(form.label_nut.values.kcal, '300');
+  assert.equal(form.p.name_en, 'Other edit');
+  assert.deepEqual(conflicts, []);
+});
+
+test('사진에서 못 읽은 [판독 불가] 값은 적용하지 않는다 (12/8 PR #42 리뷰)', () => {
+  assert.match(import_value_issue({ key: 'product:p1:manufacturer_name', scope: '', label: '제조원', current: null, value: '[판독 불가]', answer: '' }) ?? '', /읽지 못한/);
 });

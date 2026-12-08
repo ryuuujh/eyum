@@ -148,6 +148,10 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
       exp,
       comps,
       packaging,
+      // 완제품 표시 영양정보 (12/8 PR #42 리뷰: 빠져 있어서 고친 열량이 최신 저장값으로 되돌아감). 기준이 바뀌었으면 기준과 값을 한 덩어리로 고른다
+      label_nut: base.label_nut.basis === edited.label_nut.basis && base.label_nut.basis === latest.label_nut.basis
+        ? { basis: latest.label_nut.basis, values: fields(base.label_nut.values, edited.label_nut.values, latest.label_nut.values, '완제품 표시 영양정보', () => true) }
+        : pick(base.label_nut, edited.label_nut, latest.label_nut, '완제품 표시 영양정보 기준'),
       labels: pick(base.labels, edited.labels, latest.labels, '표시 문구'),
       answers: fields(base.answers, edited.answers, latest.answers, '항목 확인 상태'),
       aiNotes: keep_notes(edited.aiNotes),

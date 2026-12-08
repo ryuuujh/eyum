@@ -2,4 +2,6 @@
 begin;
 alter function public.accessory_weights(jsonb) security definer;
 grant execute on function public.accessory_weights(jsonb) to anon, service_role;
+-- 12/8 상세 [저장] 한 번에 (20261208000600)
+grant execute on function public.accessory_save_info(jsonb) to anon, service_role;
 commit;

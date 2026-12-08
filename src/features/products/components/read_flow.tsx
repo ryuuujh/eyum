@@ -18,7 +18,7 @@ import { import_exclusions, import_value_issue, validate_import_selection, type 
 import type { ProductForm } from '@/features/products/form';
 import type { FormTab } from '@/features/products/fields';
 import styles from './upload_popup.module.css';
-import { KIND_NAME, guess_kind, known_names_of, type UploadKind } from '@/features/products/scope';
+import { FORM_TABS, KIND_NAME, TAB_NAME, change_tab, empty_fields, guess_kind, known_names_of, type UploadKind } from '@/features/products/scope';
 
 const ANSWER_LABEL: Record<string, string> = {
   asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', not_applicable: '해당 없음', unknown: '모름', confirm: '지금 값이 맞음',
@@ -275,7 +275,19 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   );
 }
 
-type Applied = { tab: UploadKind | 'bulk'; files: { name: string; n: number; file?: File }[] };
+type FilledField = { tab: FormTab; label: string };
+type Applied = { tab: UploadKind | 'bulk'; files: { name: string; n: number; file?: File; fields: FilledField[] }[] };
+
+/** 탭 순서대로 묶어 '기본 정보 · 제품명, 영문 제품명' 줄로 보여 준다 */
+function FieldsByTab({ items }: { items: FilledField[] }) {
+  return <div style={{ display: 'grid', gap: '0.25rem', padding: '0.125rem 0.75rem 0.625rem', fontSize: '0.8125rem', lineHeight: 1.5 }}>
+    {FORM_TABS.map((tab) => {
+      const labels = [...new Set(items.filter((x) => x.tab === tab).map((x) => x.label))];
+      return labels.length ? <div key={tab}><b style={{ color: '#35413b' }}>{TAB_NAME[tab]} {labels.length}</b><span style={{ color: '#66726c' }}> · {labels.join(', ')}</span></div> : null;
+    })}
+  </div>;
+}
+
 type Mode = { kind: 'tabs' } | { kind: 'paste'; tab: UploadKind } | { kind: 'file'; tab: UploadKind | 'bulk'; files: File[] };
 
 const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라집니다. 필요한 값은 적용한 뒤 입력해 주세요.`;
@@ -288,6 +300,8 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const [applied, setApplied] = useState<Applied[]>([]);
   const [dup_names, setDupNames] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(false);
+  const [open_file, setOpenFile] = useState<number | null>(null);
+  const [show_empty, setShowEmpty] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [prepared, setPrepared] = useState<Record<string, Prepared>>({});   // 가림을 확인한 파일(다른 탭에서 다시 읽을 때 건너뜀)
   const [reuse, setReuse] = useState(false);
@@ -303,8 +317,11 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const record = (tab_key: UploadKind | 'bulk', files: { name: string; file?: File }[], changes: Change[], source: string, exclusions?: ImportExclusion[]) => {
     onPicked(changes, source, exclusions);
     // 값이 어느 파일에서 왔는지(material_source)로 파일별 칸 수를 센다
-    const count = (name: string) => changes.filter((c) => (c.material_source ?? source).split(' · ')[0] === name).length;
-    setApplied((a) => [...a, { tab: tab_key, files: files.map((f) => ({ ...f, n: files.length === 1 ? changes.length : count(f.name) })) }]);
+    const of_file = (name: string) => files.length === 1 ? changes : changes.filter((c) => (c.material_source ?? source).split(' · ')[0] === name);
+    // 채운 칸 이름: 구성품 칸은 '떡볶이떡-S 열량'처럼 구성품 이름을 붙인다
+    const field_of = (c: Change): FilledField => ({ tab: change_tab(c.key),
+      label: c.key.startsWith('component:') ? `${(c.scope ?? '').replace(/\s*\(새 구성품\)\s*$/, '').trim() || '구성품'} ${c.label.replace(/^100(g|mL)당\s*/, '')}` : c.label });
+    setApplied((a) => [...a, { tab: tab_key, files: files.map((f) => ({ ...f, n: of_file(f.name).length, fields: of_file(f.name).map(field_of) })) }]);
   };
   const to_tabs = () => { setReuse(false); setExpanded(false); setDirty(false); setMode({ kind: 'tabs' }); };
   // 적용하지 않은 자료가 있으면 먼저 물어본다
@@ -318,6 +335,9 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
 
   const done = applied.length > 0;
   const all_files = applied.flatMap((a) => a.files.map((f) => ({ ...f, kind: guess_kind(f.name) })));
+  const empty = useMemo(() => empty_fields(target.form), [target.form]);
+  const empty_tabs = FORM_TABS.map((tab) => [tab, empty.filter((x) => x.tab === tab).length] as const).filter(([, n]) => n > 0);
+  const toggle_style = { background: 'none', border: 0, padding: 0, color: '#185b48', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', flex: 'none' } as const;
   return (
     <>
     <Modal title={title} onClose={() => { if (!leave) guard('close', onClose); }} wide expanded={mode.kind === 'file' && expanded}>
@@ -333,13 +353,30 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
           {all_files.length > 0 && (
             <ul className={styles.files} aria-label="적용한 자료">
               {all_files.map((f, i) => (
-                <li key={`${f.name}${i}`} className={styles.file_row}>
-                  <span className={styles.file_name} title={f.name}>{f.name}<span className={styles.file_state}> · {f.kind ? KIND_NAME[f.kind] : '종류 모름'}</span></span>
-                  <span className={styles.file_state}>{f.n}개 칸 적용</span>
+                <li key={`${f.name}${i}`} style={i ? { borderTop: '1px solid #eef1ef' } : undefined}>
+                  <div className={styles.file_row}>
+                    <span className={styles.file_name} title={f.name}>{f.name}<span className={styles.file_state}> · {f.kind ? KIND_NAME[f.kind] : '종류 모름'}</span></span>
+                    {f.n > 0
+                      ? <button type="button" style={toggle_style} aria-expanded={open_file === i} onClick={() => setOpenFile(open_file === i ? null : i)}>{f.n}개 칸 채움 {open_file === i ? '▴' : '▾'}</button>
+                      : <span className={styles.file_state}>채운 칸 없음</span>}
+                  </div>
+                  {open_file === i && <FieldsByTab items={f.fields} />}
                 </li>
               ))}
             </ul>
           )}
+          {/* 아직 빈 필수 칸: 등록 화면 탭 옆 '빈 칸 N'과 같은 기준 (12/8 채채: 이 창에서 무엇이 남았는지 보고 싶음) */}
+          <div className={styles.files}>
+            <div className={styles.file_row}>
+              <span style={{ minWidth: 0 }}>
+                {empty.length === 0 ? <b className={styles.ok}>필수 칸 모두 채움</b>
+                  : <><b style={{ color: '#9a5b00' }}>아직 빈 칸 {empty.length}개</b>
+                    <span className={styles.file_state}> · {empty_tabs.map(([tab, n]) => `${TAB_NAME[tab]} ${n}`).join(' · ')}</span></>}
+              </span>
+              {empty.length > 0 && <button type="button" style={toggle_style} aria-expanded={show_empty} onClick={() => setShowEmpty((x) => !x)}>{show_empty ? '접기 ▴' : '어떤 칸인지 보기 ▾'}</button>}
+            </div>
+            {show_empty && empty.length > 0 && <FieldsByTab items={empty} />}
+          </div>
           <ForbiddenNotice />
           <div className={styles.grow} />
           <div className={styles.footer}>

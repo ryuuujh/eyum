@@ -1,4 +1,5 @@
 // 제품 목록 (Claude)
+import { render_stamp } from '@/features/accessories/data';
 import Link from 'next/link';
 import type { WorkspacePageProps } from '@/components/feature_screen';
 import { ProductsScreen } from '@/components/ui/products_screen';
@@ -87,7 +88,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         </table>
       </div>
     </section>
-    <AccessoryList />
+    <AccessoryList stamp={render_stamp()} />
     </ProductsScreen>
   );
 }

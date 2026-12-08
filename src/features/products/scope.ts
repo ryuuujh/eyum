@@ -1,5 +1,7 @@
 // 자료 올리기 팝업 탭 범위 (Claude, 12/6): 탭 안에서 올린 자료는 그 탭 칸만 채운다.
 import { EXPORT_FIELDS, PRODUCT_FIELDS, form_tab_of, FORM_TAB_LABEL, type FormTab } from './fields';
+import { status_key, tracked_fields, type ProductForm } from './form';
+import { NUTRIENT_KEYS } from './types';
 
 export const FORM_TABS: FormTab[] = ['basic', 'comps', 'nutrition', 'label', 'export'];
 export const TAB_NAME = FORM_TAB_LABEL;
@@ -78,4 +80,17 @@ export function guess_kind(name: string): UploadKind | null {
 /** 받아 적은 글에서 "확인할 낱말" 표시에 쓰는 등록된 이름들: 제품명 · 영문명 · 구성품 이름 · 제조원 */
 export function known_names_of(form: { p: { name_ko: string; name_en?: string; manufacturer_name?: string }; comps: { name: string }[] }): string[] {
   return [...new Set([form.p.name_ko, form.p.name_en, ...form.comps.map((c) => c.name), form.p.manufacturer_name].map((x) => (x ?? '').trim()).filter((x) => x.length >= 2))];
+}
+
+/** 아직 비어 있는 필수 칸 (등록 화면 탭 옆 '빈 칸 N'과 같은 기준). 자료 올리기 창에서 무엇이 남았는지 보여 줄 때 쓴다 (12/8) */
+export function empty_fields(f: ProductForm): { tab: FormTab; label: string }[] {
+  const out: { tab: FormTab; label: string }[] = [];
+  for (const t of tracked_fields(f)) {
+    if (t.value !== '' || t.def.optional || f.answers[status_key(t.entity, t.id, t.def.key)] === 'not_applicable') continue;
+    out.push({ tab: form_tab_of(t.entity, t.def.key), label: t.entity === 'component' ? `${t.scope.trim() || '구성품'} ${t.def.label}` : t.def.label });
+  }
+  for (const c of f.comps) {
+    if (NUTRIENT_KEYS.slice(0, 6).concat('protein_g').some((k) => c.nutrition[k] === '')) out.push({ tab: 'nutrition', label: `${c.name.trim() || '구성품'} 영양성분` });
+  }
+  return out;
 }

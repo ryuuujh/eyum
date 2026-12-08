@@ -138,6 +138,7 @@ export async function apply_imported(code: string, changes: Change[], source: 'c
 export async function prepare_material(data: FormData) {
   let text = String(data.get('text') ?? '');
   let dropped: string[] = [];
+  let skipped_pages: number[] = [];
   const file = data.get('file');
   // 사진 · 스캔본은 담당자가 '확인했습니다'를 눌러 image_ok=1로 다시 보낼 때만 AI가 받아 적는다 (12/7)
   const image_ok = data.get('image_ok') === '1';
@@ -165,7 +166,7 @@ export async function prepare_material(data: FormData) {
     if (issue) return { ...empty, warnings: [issue] };
     try {
       const buf = await file.arrayBuffer();
-      let r: { text: string; dropped: string[] };
+      let r: { text: string; dropped: string[]; skipped_pages?: number[] };
       try {
         if (is_image_name(file.name)) throw new ScannedPdfError();
         r = await file_to_text(file.name, buf);
@@ -175,7 +176,7 @@ export async function prepare_material(data: FormData) {
         r = { text: await transcribe_material(file.name, buf), dropped: [] };
         from_image = true;
       }
-      text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped;
+      text = [text, r.text].filter(Boolean).join('\n\n'); dropped = r.dropped; skipped_pages = r.skipped_pages ?? [];
     } catch (e) {
       return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '파일 열기 실패. 다른 파일로 시도'] };
     }
@@ -185,6 +186,8 @@ export async function prepare_material(data: FormData) {
   const s = from_image ? { text, masks: {} as Record<string, string>, removed: {} as Record<string, number> } : mask_for_ai(text);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
+  // 스캔 쪽은 읽지 않았다는 것을 보내기 전 확인 목록에 띄운다 (가린 내용처럼 확인해야 보낼 수 있음)
+  if (skipped_pages.length) removed.push(`글자가 없는 스캔 쪽 ${skipped_pages.join(', ')}쪽 (읽지 않음 · 필요하면 그 쪽만 사진이나 PDF로 따로 올리기)`);
   const left = from_image ? [] : find_leftovers(s.text, { allowPercent: true });
   const warnings = !s.text.trim() ? ['읽을 글 없음']
     : left.length ? [`가리지 못한 내용 있음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 오른쪽 글에서 선택해 [선택한 글 가리기] 실행. 그대로 두면 AI로 보내지 않음.`] : [];

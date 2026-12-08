@@ -71,6 +71,8 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const p = d.product;
   const e = d.exportInfo;
   const wb = new ExcelJS.Workbook();
+  // 엑셀이 열 때 수식을 다시 계산한다 (미리 넣은 결과 0이 빈칸으로 저장되는 경우가 있어서)
+  wb.calcProperties.fullCalcOnLoad = true;
   const sub = `${today()} 기준${external ? ' · 외부 공유용' : ''}`;
   const comps = d.components;
   // 외부 공유용은 공개하지 않는 값의 줄을 아예 넣지 않는다 ("뺐습니다" 같은 문구도 남기지 않음)
@@ -138,7 +140,8 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
   const rows: Cell[][] = [
     ...comps.map((pc) => [
       pc.component.name, pc.unit === 'mL' ? '100mL당' : '100g당',
-      ...keys.map((k) => (basis_mismatch(pc) ? null : r2(pc.nutrition?.[k]))),
+      // 12/8 PR #42 리뷰: 구성품 값을 반올림해 넣으면 엑셀이 다시 계산한 합계가 화면 합계와 달라진다 → 원래 값 그대로 (표시는 소수 둘째 자리)
+      ...keys.map((k) => (basis_mismatch(pc) ? null : (pc.nutrition?.[k] ?? null))),
       amount(pc), weight(pc),
     ]),
     ['제품 전체', '합산 (투입량 ÷ 100 × 값)',

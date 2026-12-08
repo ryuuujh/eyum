@@ -32,26 +32,57 @@ export function label_nutrition_text(n: { basis?: string | null; values: Partial
   return [n.basis?.trim(), ...parts].filter(Boolean).join(' · ');
 }
 
-const LABEL_NUT_RE: Record<keyof Nutrition, RegExp> = {
-  kcal: /(?:열량|칼로리|energy|calories)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*kcal/i,
-  sodium_mg: /(?:나트륨|sodium)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  carb_g: /(?:탄수화물|carbohydrate)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  sugar_g: /(?:당류|sugars?)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  fat_g: /(?<!포화|트랜스|saturated |trans )(?:지방|fat)(?!산)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  sat_fat_g: /(?:포화지방|saturated fat)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  trans_fat_g: /(?:트랜스지방|trans fat)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  cholesterol_mg: /(?:콜레스테롤|cholesterol)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  protein_g: /(?:단백질|protein)[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
-  fiber_g: /(?:식이섬유|dietary fib(?:er|re))[^\d\n]{0,8}([\d,]+(?:\.\d+)?)/i,
+const LABEL_NUT_NAME: Record<keyof Nutrition, RegExp> = {
+  kcal: /열량|칼로리|에너지|energy|calories/i,
+  sodium_mg: /나트륨|sodium/i,
+  carb_g: /탄수화물|carbohydrates?/i,
+  sugar_g: /당류|sugars?/i,
+  fat_g: /(?<!포화|트랜스|saturated |trans )(?:지방|fat)(?!산)/i,
+  sat_fat_g: /포화지방|saturated fat/i,
+  trans_fat_g: /트랜스지방|trans fat/i,
+  cholesterol_mg: /콜레스테롤|cholesterol/i,
+  protein_g: /단백질|protein/i,
+  fiber_g: /식이섬유|dietary fib(?:er|re)/i,
 };
+const ANY_NUT_NAME = new RegExp(Object.values(LABEL_NUT_NAME).map((r) => r.source).join('|'), 'i');
+const MASS: Record<string, number> = { g: 1, mg: 1e-3, '㎎': 1e-3, 'µg': 1e-6, 'μg': 1e-6, mcg: 1e-6, '㎍': 1e-6 };
+const fmt_num = (n: number) => String(Number(n.toFixed(4)));
+
+/** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
+ *  (12/8 PR #42 리뷰: '열량 840 kJ / 200 kcal'에서 840을 kcal로, '나트륨 500 µg'을 500 mg으로 넣던 문제) */
+function label_amount(key: keyof Nutrition, segment: string): string | null {
+  const pairs = [...segment.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)\s*(kcal|㎉|kj|mg|㎎|µg|μg|mcg|㎍|g|%)?/gi)]
+    .map((m) => ({ n: Number(m[1]), unit: (m[2] ?? '').toLowerCase().replace('㎉', 'kcal') }));
+  const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
+  const exact = pairs.find((x) => x.unit === want);
+  if (exact) return fmt_num(exact.n);
+  if (want === 'kcal') {
+    const kj = pairs.find((x) => x.unit === 'kj');
+    if (kj) return fmt_num(kj.n / 4.184);
+  } else {
+    const other = pairs.find((x) => x.unit in MASS);
+    if (other) return fmt_num((other.n * MASS[other.unit]) / MASS[want]);
+  }
+  // 단위가 하나도 안 붙은 숫자는 표의 기본 단위로 본다. 다른 단위(%, kJ 등)만 있으면 넣지 않는다
+  return pairs[0] && pairs[0].unit === '' ? fmt_num(pairs[0].n) : null;
+}
+
 /** 자료 글 → 표시 영양정보 ("1컵(110g)당 250 kcal, 나트륨 410 mg"). 기준은 첫 "…당" 앞부분 */
 export function parse_label_nutrition(text: string): LabelNutForm {
   const out = empty_label_nut();
   out.basis = text.match(/(\d+\s*(?:개|컵|봉|팩|회|인분)?\s*\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)\s*당|\d+(?:\.\d+)?\s*(?:g|mL|ml|개|컵|봉|팩)\s*당)/)?.[1]?.trim() ?? '';
   for (const k of NUTRIENT_KEYS) {
-    const m = text.match(LABEL_NUT_RE[k]);
-    const v = m?.[1] ?? m?.[2];
-    if (v) out.values[k] = v.replace(/,/g, '');
+    const m = text.match(LABEL_NUT_NAME[k]);
+    let v: string | null = null;
+    if (m) {
+      const rest = text.slice((m.index ?? 0) + m[0].length).split('\n')[0];
+      const next = rest.search(ANY_NUT_NAME);
+      v = label_amount(k, next >= 0 ? rest.slice(0, next) : rest);
+    } else if (k === 'kcal') {
+      const bare = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*(?:kcal|㎉)/i);
+      if (bare) v = fmt_num(Number(bare[1]));
+    }
+    if (v) out.values[k] = v;
   }
   return out;
 }
@@ -220,8 +251,9 @@ export function start_new_nutrition(c: CompForm): CompForm {
 }
 
 export function nutrition_basis_units(source: string): Set<'g' | 'mL'> {
-  return new Set([...source.matchAll(/100[ \t]*(ml|g)[ \t]*당|per[ \t]*100[ \t]*(ml|g)\b/gi)]
-    .map((m) => (m[1] ?? m[2]).toLowerCase() === 'g' ? 'g' : 'mL'));
+  // 시험성적서 표의 항목 단위 '열량(kcal/100g)' · '나트륨(mg/100g)'처럼 '/100g'으로 적힌 기준도 100g당으로 읽는다 (12/8 떡볶이떡-s 성적서)
+  return new Set([...source.matchAll(/100[ \t]*(ml|g)[ \t]*당|per[ \t]*100[ \t]*(ml|g)\b|\/[ \t]*100[ \t]*(ml|g)\b/gi)]
+    .map((m) => (m[1] ?? m[2] ?? m[3]).toLowerCase() === 'g' ? 'g' : 'mL'));
 }
 
 export function content_amount_warning(f: ProductForm): string | null {

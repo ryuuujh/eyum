@@ -108,7 +108,7 @@ function table_lines(head: string[], rows: Record<string, unknown>[]): string[] 
 }
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
-export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[] }> {
+export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[]; skipped_pages?: number[] }> {
   if (/\.docx$/i.test(name)) {
     const entries = read_zip(new Uint8Array(buf), 8_000_000);
     const dropped: string[] = [];
@@ -151,9 +151,12 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
   if (/\.pdf$/i.test(name)) {
     // 글자가 들어 있는 PDF만 코드로 글을 뽑아 지운 뒤 보낸다. PDF 파일 자체는 AI로 보내지 않음
     const pdf = await getDocumentProxy(new Uint8Array(buf));
-    const { text, totalPages } = await extractText(pdf, { mergePages: true });
-    if (text.replace(/\s/g, '').length < 20 * totalPages) throw new ScannedPdfError();
-    return { text, dropped: [] };
+    const { text: pages, totalPages } = await extractText(pdf, { mergePages: false });
+    const chars = (t: string) => t.replace(/\s/g, '').length;
+    if (pages.reduce((n, t) => n + chars(t), 0) < 20 * totalPages) throw new ScannedPdfError();
+    // 글자 쪽과 스캔 쪽이 섞인 PDF(글자 표지 + 스캔 원재료표 등): 스캔 쪽은 읽지 못하므로 쪽 번호를 알려 준다 (12/8 PR #42 리뷰: 안내 없이 빠짐)
+    const skipped_pages = pages.flatMap((t, i) => (chars(t) < 20 ? [i + 1] : []));
+    return { text: pages.filter((t) => chars(t) >= 20).join('\n'), dropped: [], skipped_pages };
   }
   const raw = new TextDecoder('utf-8').decode(buf);
   if (/\.html?$/i.test(name)) return html_material(raw);
@@ -371,7 +374,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
         const id = ids.length === 1 ? ids[0] : ids.length === 0 && created && !scope.includes(':') ? `${NEW_COMP_PREFIX}${scope}` : null;
         const row: ExtraNutrient = { name: entry.name.trim(), value: entry.value, unit: entry.unit, basis: `100${bases[0]}`, source: filename || '올린 영양성분 자료' };
         const evidence = entry.evidence.trim();
-        const amount_evidence = evidence.replace(/\b100\s*(?:g|mL)\s*당|\bper\s*100\s*(?:g|mL)\b/gi, '');
+        const amount_evidence = evidence.replace(/\b100\s*(?:g|mL)\s*당|\bper\s*100\s*(?:g|mL)\b|\/\s*100\s*(?:g|mL)\b/gi, '');
         const numbers = [...amount_evidence.matchAll(/(?<![\d.,+-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(mg|[µμ]g|mcg|g)\b/gi)];
         if (!id || !extra_nutrient_valid(row) || !evidence || !material.includes(evidence) || /[<>≤≥]|미만|이하|초과|이상|less than|below|over/i.test(evidence)
           || !evidence.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').includes(row.name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
