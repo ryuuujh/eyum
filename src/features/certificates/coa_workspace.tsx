@@ -51,9 +51,20 @@ function format_day(iso: string) {
   return parts.replaceAll("-", ".");
 }
 
-/** 내용 비교용: 칸(문단)의 원문·번역 글과 무시한 경고만 (화면 기준 글·검수 완료 글 기록은 뺀다) */
+/** 이미지 비교용 짧은 열쇠 (data URL 전체를 비교 글에 넣지 않게): 길이·끝 32자·크기·자리·정렬 */
+const image_key = (block: DocBlock) => (block.image ? `${block.image.data_url.length}:${block.image.data_url.slice(-32)}:${block.image.width_mm ?? ""}:${block.image.position ?? ""}:${block.image.align ?? ""}:${block.image.offset_x_mm ?? ""}:${block.image.offset_y_mm ?? ""}:${block.image.height_mm ?? ""}` : null);
+/** 펜으로 그린 획 비교용 (2026-12-08) */
+const ink_key = (block: DocBlock) => (block.ink?.length ? JSON.stringify(block.ink) : null);
+
+/** 내용 비교용: 칸(문단)의 원문·번역 글과 무시한 경고, 칸 이미지만 (화면 기준 글·검수 완료 글 기록은 뺀다) */
 const targets_of = (blocks: DocBlock[]) =>
-  JSON.stringify(blocks.map((block) => (block.kind === "table" ? block.rows.map((row) => row.cells.map((cell) => [cell.source, cell.target, cell.ignored ?? []])) : [block.source, block.target, block.ignored ?? []])));
+  JSON.stringify(
+    blocks.map((block) =>
+      block.kind === "table"
+        ? [block.rows.map((row) => row.cells.map((cell) => [cell.source, cell.target, cell.ignored ?? []])), image_key(block), ink_key(block), block.align ?? null]
+        : [block.source, block.target, block.ignored ?? [], image_key(block), ink_key(block)],
+    ),
+  );
 
 function type_label(mime: string) {
   if (mime === "application/pdf") return "PDF";
@@ -203,25 +214,50 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     [],
   );
 
-  // 처음: 보관함 불러오고, 마지막에 작업한 CoA(없으면 최근 등록)를 연다
+  // 처음: 보관함 불러오고, 주소에 번역본이 있으면(HOME '이어서 할 작업'의 [이어서]: ?coa=원본 id&lang=언어) 그것을,
+  // 없으면 마지막에 작업한 CoA(없으면 최근 등록)를 연다
   useEffect(() => {
     let active = true;
     (async () => {
       const lists = await refresh();
       if (!active) return;
       set_loaded(true);
-      if (!lists || !lists.next_originals.length) return;
+      // 주소로 연 번역본. 한 번 읽고 주소에서 뺀다 (새로고침·다른 성적서로 옮긴 뒤에도 다시 끌려오지 않게, ?country=는 그대로)
+      const query = new URLSearchParams(window.location.search);
+      const wanted_id = query.get("coa");
+      const wanted_lang = query.get("lang");
+      if (wanted_id !== null || wanted_lang !== null) {
+        query.delete("coa");
+        query.delete("lang");
+        const rest = query.toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+      }
+      if (!lists) return;
+      if (wanted_id) {
+        const wanted = lists.next_originals.find((item) => item.id === wanted_id);
+        const has_translation = Boolean(wanted && wanted_lang && lists.next_translations.some((item) => item.original_id === wanted_id && item.target_lang === wanted_lang));
+        if (wanted && has_translation) return load(wanted, wanted_lang ?? undefined, lists.next_translations);
+        // 원본은 있고 그 언어 번역본만 지워졌으면 그 원본(최근 번역본)을, 원본도 없으면 평소처럼 연다
+        if (wanted) load(wanted, undefined, lists.next_translations);
+        else open_last(lists);
+        set_message({ kind: "error", text: wanted ? "HOME에서 연 번역본을 찾지 못했습니다(지워졌을 수 있음). 이 성적서의 최근 번역본을 열었습니다." : "HOME에서 연 CoA를 찾지 못했습니다(지워졌을 수 있음)." });
+        return;
+      }
+      open_last(lists);
+    })();
+    /** 마지막에 작업한 CoA(없으면 최근 등록)를 연다. 마지막에 [닫기]로 닫았으면 초기 화면 그대로 */
+    function open_last(lists: { next_originals: CoaOriginal[]; next_translations: CoaTranslation[] }) {
+      if (!lists.next_originals.length) return;
       let last: { id?: string; lang?: string; closed?: boolean } = {};
       try {
         last = JSON.parse(window.localStorage.getItem(last_key) ?? "{}");
       } catch {
         last = {};
       }
-      // 마지막에 [닫기]로 닫았으면 초기 화면 그대로 둔다
       if (last.closed) return;
       const first = lists.next_originals.find((item) => item.id === last.id) ?? [...lists.next_originals].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
       load(first, first.id === last.id ? last.lang : undefined, lists.next_translations);
-    })();
+    }
     fetch("/certificates/api/ai", { cache: "no-store" })
       .then((response) => response.json())
       .then((body: AiInfo) => active && set_ai(body))
@@ -347,7 +383,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (has_any_target(work.blocks)) {
       const ok = await ask({
         title: "AI 다시 번역",
-        message: `지금 번역문이 새 AI 번역 결과로 모두 바뀝니다. 직접 수정한 내용도 사라집니다.${saved?.status === "approved" ? " 검수 완료된 번역본이므로, 저장하면 다시 '임시 저장' 상태가 됩니다." : ""}`,
+        message: `지금 번역문이 새 AI 번역 결과로 모두 바뀝니다. 직접 수정한 글과 넣은 이미지·펜으로 그린 것도 모두 사라집니다.${saved?.status === "approved" ? " 검수 완료된 번역본이므로, 저장하면 다시 '임시 저장' 상태가 됩니다." : ""}`,
         confirm: "다시 번역",
         danger: true,
       });
@@ -372,6 +408,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
       const body = { blocks: with_ai_baseline(align_tables_to_source(reply.blocks, job.original.source_text)), model: reply.model };
       if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
+        // 다시 번역하면 처음부터: 고친 글·넣은 이미지·펜 그림을 모두 새 AI 번역으로 바꾼다 (2026-12-08 담당자 요청 — 넣은 그림이 남아 리셋이 안 된 것처럼 보임)
         set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
         set_dirty(true);
         set_message({ kind: "ok", text: `AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)${lang_note}` });
@@ -688,7 +725,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </span>
                 <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
-                  {original.missing_pages?.length ? <span style={{ color: "#b45309", fontWeight: 700 }}> · {original.missing_pages.join(", ")}쪽 확인 필요 (스캔 결과표로 보임)</span> : null}
+                  {/* 이미지 쪽 표시는 뺐다 (2026-12-08 담당자 요청): 번역본 대조 줄의 회색 안내·쪽 구분선과 겹침 */}
                 </span>
               </div>
             </div>
@@ -789,6 +826,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <TranslationPane
               key={`${original.id}:${target_lang}`}
               target_lang={target_lang}
+              source_lang={original.source_lang}
               blocks={work.blocks}
               source_text={original.source_text}
               missing_pages={original.missing_pages}

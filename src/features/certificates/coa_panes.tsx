@@ -3,8 +3,11 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type PairIssue, type SourceItem, type VerifyIssue } from "./coa_document";
+import { block_ink_of, table_align_of, blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, block_image_of, image_place, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { BlockImageEditor, DocImage, SignatureLine } from "./coa_seal_picker";
+import { PenBar, PenOverlay, pen_colors, pen_widths, type InkUndo, type PenState } from "./coa_ink";
 import { is_image_mime } from "./coa_files";
+import { fetch_gloss, load_gloss, needs_gloss, save_gloss, type GlossMap } from "./coa_gloss";
 import styles from "./coa.module.css";
 
 const zoom_steps = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -20,6 +23,8 @@ function useZoom() {
     out: () => step((value) => Math.max(0, value - 1)),
     in: () => step((value) => Math.min(zoom_steps.length - 1, value + 1)),
     reset: () => step(() => 3),
+    /** 크게 보기 중인지 */
+    expanded: mode === "expanded",
     /** Pane이 크게 보기를 열고 닫을 때 알린다 */
     on_expanded: (expanded: boolean) => {
       if (expanded) set_index((value) => ({ ...value, expanded: 3 }));
@@ -178,32 +183,47 @@ function ZoomTools({ zoom }: { zoom: ReturnType<typeof useZoom> }) {
 /** 읽기 전용 문서 보기 (원본 글자, 번역 미리보기 공용) */
 export function DocView({ blocks, side }: { blocks: DocBlock[]; side: "source" | "target" }) {
   const text = (block: { source: string; target: string }) => (side === "source" ? block.source : block.target);
+  const body = (block: DocBlock) => {
+    if (block.kind === "table") {
+      const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+      return (
+        <table className={styles.doc_table}>
+          <tbody>
+            {block.rows.map((row, r) => (
+              <tr key={r}>
+                {Array.from({ length: columns }, (_, c) => {
+                  const Cell = row.header ? "th" : "td";
+                  return <Cell key={c}>{row.cells[c] ? text(row.cells[c]) : ""}</Cell>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+    const value = text(block);
+    // 문장 끝에 넣은 이미지는 그 글 바로 뒤 같은 단락에
+    const image = side === "target" ? block_image_of(block) : null;
+    const tail = image && image_place(block, image) === "inline" ? <> <DocImage image={image} extra={styles.image_inline} /></> : null;
+    if (block.kind === "title") return <p className={styles.doc_title}>{value}{tail}</p>;
+    if (block.kind === "heading") return <p className={styles.doc_heading}>{value}{tail}</p>;
+    if (block.kind === "bullet") return <p className={styles.doc_bullet}>• {value}{tail}</p>;
+    return <p className={styles.doc_para}>{value}{tail}</p>;
+  };
   return (
     <>
       {blocks.map((block) => {
-        if (block.kind === "table") {
-          const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
-          return (
-            <table key={block.id} className={styles.doc_table}>
-              <tbody>
-                {block.rows.map((row, r) => (
-                  <tr key={r}>
-                    {Array.from({ length: columns }, (_, c) => {
-                      const Cell = row.header ? "th" : "td";
-                      return <Cell key={c}>{row.cells[c] ? text(row.cells[c]) : ""}</Cell>;
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          );
-        }
-        const value = text(block);
-        if (block.kind === "title") return <p key={block.id} className={styles.doc_title}>{value}</p>;
-        if (block.kind === "heading") return <p key={block.id} className={styles.doc_heading}>{value}</p>;
-        if (block.kind === "bullet") return <p key={block.id} className={styles.doc_bullet}>• {value}</p>;
-        if (block.kind === "signature") return <p key={block.id} className={styles.doc_signature}>{value}</p>;
-        return <p key={block.id} className={styles.doc_para}>{value}</p>;
+        // 이미지(직인·로고 등)는 번역본 쪽에서만, 고른 자리에
+        const image = side === "target" ? block_image_of(block) : null;
+        if (block.kind === "signature") return <SignatureLine key={block.id} text={text(block)} image={image} className={styles.doc_signature} />;
+        const place = image ? image_place(block, image) : null;
+        return (
+          <Fragment key={block.id}>
+            {image && place === "above" && <DocImage image={image} />}
+            {body(block)}
+            {image && place === "below" && <DocImage image={image} />}
+          </Fragment>
+        );
       })}
     </>
   );
@@ -873,10 +893,16 @@ function SourceCheckLine({
     );
   // 원본 일부 쪽의 결과표가 그림이라 글자로 읽지 못했으면: 그 쪽은 자동 대조에서 빠진다. 짧게 쓰고 자세한 뜻은 마우스를 올리면 보인다
   // ([AI 번역]은 이런 원본이면 자동으로 원본 파일을 AI에게 보낸다 — 별도 '원본 PDF로 다시 번역' 버튼은 겹쳐서 뺐다)
-  // (주황은 '직접 확인' 하나로 합쳐, 이 쪽들도 '직접 확인' 수에 세고 [자세히]에 이유와 함께 보인다)
+  // 2026-12-08 담당자 요청: 전체가 이미지인 원본(회색 '이미지 원본: …')과 같게 회색 한 줄로 통일. 주황 '직접 확인' 수에는 세지 않는다
+  // (주황은 프로그램이 칸을 보고 확인이 필요하다고 짚은 곳만, 회색은 자동 대조 범위 밖이라 직접 보는 곳)
   const pages = missing_pages ?? [];
   const pages_note = `결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`;
-  const partial = null;
+  // 초록 '모두 일치'·빨강·주황 어느 줄과도 함께 보인다 (초록만 보고 이 쪽을 놓치지 않게)
+  const partial = pages.length ? (
+    <span className={styles.check_scope} title={pages_note}>
+      {pages.join("·")}쪽 이미지: 숫자·결과는 원본과 직접 확인
+    </span>
+  ) : null;
   // 원본 글자를 읽지 못한 원본(사진·스캔 PDF, 보안 설정 PDF)은 자동 비교를 하지 않는다.
   // 고칠 곳이 없는데 문구가 늘 떠 있어 오류처럼 보인다는 요청으로 줄에는 표시하지 않고, ⓘ 설명에만 남긴다 (TranslationPane)
   // 판정 낱말을 대조하지 못하는 언어: 검출·불검출이 바뀌어도 잡지 못하므로 '모두 일치' 대신 직접 확인 한 줄
@@ -897,7 +923,7 @@ function SourceCheckLine({
     // 원본 파일과 비교하지 못했다는 것을 회색 한 줄로 늘 알린다: 표시가 없으면 '문제 없음'으로 오해할 수 있어서 (빨강·주황이 아니라 오류로 보이지 않게)
     const scope = (
       <span className={styles.check_scope} title="사진·스캔 PDF(또는 보안이 걸린 PDF)라 원본 글자를 읽지 못해 원본 파일과는 비교하지 않았습니다. 숫자·단위·LOT·결과는 원본을 보고 직접 확인해 주세요.">
-        그림 원본이라 원본 파일과 비교하지 못함 — 숫자·결과는 직접 확인
+        이미지 원본: 숫자·결과는 원본과 직접 확인
       </span>
     );
     if (!cell_red && !cell_amber) return scope;
@@ -940,7 +966,7 @@ function SourceCheckLine({
   const unread = split.places.length;
   const empty = empty_cells.length;
   const cleared = cleared_cells.filter((cell) => !split.places.includes(cell.at));
-  const amber = unverified + lost + manual + unread + cleared.length + pages.length + empty + lang_note;
+  const amber = unverified + lost + manual + unread + cleared.length + empty + lang_note;
   // AI가 못 읽은 곳 한 줄 = 한 칸: [어디] [채울 값(원본 대조의 빠진 값), 없으면 원본을 보고 적기] [바로 가기]
   const unread_rows = rows(
     split.places.map((at) => {
@@ -1047,13 +1073,6 @@ function SourceCheckLine({
             </span>
           )}
           {lang_section}
-          {pages.length > 0 && (
-            <span className={styles.source_amber} title={pages_note}>
-              <b>직접 확인 — 그림이라 읽지 못한 쪽</b>
-              {/* 쪽마다 한 줄, 번역본에 그 쪽 구분선이 있으면 [바로 가기] (2026-12-05 담당자 요청) */}
-              {rows(pages.map((page) => ({ where: `${page}쪽`, what: "원본과 눈으로 비교하기", full: pages_note, at: [...page_starts(blocks).values()].includes(page) ? page_loc(page) : null })), "쪽")}
-            </span>
-          )}
         </span>
       )}
     </span>
@@ -1073,6 +1092,7 @@ export function TranslationPane({
   empty,
   working,
   target_lang,
+  source_lang,
 }: {
   blocks: DocBlock[];
   /** 업로드한 원본에서 읽어 낸 글자 (원문 기준 대조에 쓴다) */
@@ -1093,9 +1113,81 @@ export function TranslationPane({
   working?: ReactNode;
   /** 번역 언어 (서명 칸 글을 그 언어로) */
   target_lang: string;
+  /** 원본 언어 (한국어 원본이면 [한국어 함께]를 숨긴다 — 원문이 이미 한국어) */
+  source_lang?: string;
 }) {
   const zoom = useZoom();
   const [show_source, set_show_source] = useState(true);
+  // [한국어 함께] (2026-12-08 담당자 요청): 번역문 아래에 한국어 뜻(AI, 참고용). 번역본·내보낸 파일에는 넣지 않는다
+  const gloss_ok = target_lang !== "ko" && source_lang !== "ko";
+  const [show_gloss, set_show_gloss] = useState(false);
+  // 크게 보기에서는 한국어 뜻 줄·[한국어 함께]를 숨긴다 (2026-12-08 담당자 요청). 체크 상태는 그대로라 작게 보면 다시 보임
+  const gloss_on = gloss_ok && show_gloss && !zoom.expanded;
+  const [gloss, set_gloss] = useState<GlossMap>({});
+  const [gloss_busy, set_gloss_busy] = useState(false);
+  const [gloss_error, set_gloss_error] = useState("");
+  const gloss_abort = useRef<AbortController | null>(null);
+  useEffect(() => () => gloss_abort.current?.abort(), []);
+  const gloss_texts = useMemo(() => {
+    const out = new Set<string>();
+    for (const block of blocks) {
+      const texts = block.kind === "table" ? block.rows.flatMap((row) => row.cells.map((cell) => cell.target)) : [block.kind === "signature" ? signature_text(block.target, target_lang) : block.target];
+      for (const text of texts) if (needs_gloss(text)) out.add(text.trim());
+    }
+    return [...out];
+  }, [blocks, target_lang]);
+  const gloss_missing = gloss_texts.filter((text) => gloss[text] === undefined);
+  /** 뜻이 없는 번역문만 AI에 묻는다 (한 번에 너무 많으면 나눠서) */
+  async function make_gloss(known: GlossMap) {
+    const todo = gloss_texts.filter((text) => known[text] === undefined);
+    if (!todo.length) return;
+    gloss_abort.current?.abort();
+    const controller = new AbortController();
+    gloss_abort.current = controller;
+    set_gloss_busy(true);
+    set_gloss_error("");
+    let current = known;
+    try {
+      for (let start = 0; start < todo.length; ) {
+        const chunk: string[] = [];
+        let chars = 0;
+        while (start < todo.length && chunk.length < 300 && chars + todo[start].length <= 60_000) {
+          chars += todo[start].length;
+          chunk.push(todo[start++]);
+        }
+        if (!chunk.length) chunk.push(todo[start++].slice(0, 60_000));
+        const korean = await fetch_gloss(chunk, controller.signal);
+        const added: GlossMap = {};
+        chunk.forEach((text, index) => {
+          if (korean[index]) added[text] = korean[index];
+        });
+        current = save_gloss(current, added);
+        set_gloss(current);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) set_gloss_error(failure instanceof Error ? failure.message : "한국어 뜻을 받지 못했습니다.");
+    } finally {
+      if (gloss_abort.current === controller) {
+        gloss_abort.current = null;
+        set_gloss_busy(false);
+      }
+    }
+  }
+  function toggle_gloss(on: boolean) {
+    set_show_gloss(on);
+    if (!on) return;
+    const known = load_gloss();
+    set_gloss(known);
+    void make_gloss(known);
+  }
+  /** 번역문 아래 한국어 뜻 한 줄 (뜻이 필요 없는 숫자·코드 칸은 비움) */
+  const gloss_line = (text: string) => {
+    if (!gloss_on || !needs_gloss(text)) return null;
+    const korean = gloss[text.trim()];
+    if (korean !== undefined) return <div className={styles.gloss_hint}>{korean}</div>;
+    if (gloss_busy) return null;
+    return <div className={`${styles.gloss_hint} ${styles.gloss_missing}`}>한국어 뜻 없음 (고친 글은 위 [한국어 뜻 만들기])</div>;
+  };
   const checks = useMemo(() => verify_blocks(blocks, target_lang), [blocks, target_lang]);
   // 위 대조 줄 수: 칸 수가 아니라 칸 [자세히]의 고칠 곳 수를 더한다
   // '원문과 다른 곳 N' = 칸의 '원문과 다름' 고칠 곳 (AI가 못 읽은 칸은 'AI가 못 읽은 곳'으로 따로), '처음 번역과 다른 곳 N' = 칸의 '처음 번역과 다름' 고칠 곳
@@ -1143,6 +1235,77 @@ export function TranslationPane({
   }, [blocks, checks]);
 
   const set_text = (id: string, value: string) => on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, target: value } : block)));
+  // 칸 이미지 넣기·빼기 (빼면 image 항목을 없앤다)
+  // 펜으로 직접 그리기 (2026-12-08): null이면 꺼짐. 되돌리기는 이번에 그리고 지운 것만
+  const [pen, set_pen] = useState<PenState | null>(null);
+  const [undo, set_undo] = useState<InkUndo[]>([]);
+  // 빠르게 이어지는 획·지우개에도 마지막 칸 상태를 쓰게
+  const latest_blocks = useRef(blocks);
+  useEffect(() => {
+    latest_blocks.current = blocks;
+  }, [blocks]);
+  useEffect(() => {
+    if (!pen) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") set_pen(null);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [pen]);
+  // 칸 오른쪽 아래 [✎ 펜]으로 켠다 (2026-12-08 담당자 요청 — 맨 위 대신 [+ 이미지] 옆에)
+  // 펜 도구 줄은 [✎ 펜]을 누른 칸 바로 아래에 (2026-12-08 담당자 요청), 그 칸이 화면 아래로 벗어나면 번역본 칸 아래쪽에 붙어 계속 보임
+  const [pen_at, set_pen_at] = useState<string | null>(null);
+  const start_pen = (id: string) => {
+    set_pen_at(id);
+    set_pen((current) => current ?? { tool: "pen", color: pen_colors[0].value, width: pen_widths[1].value });
+  };
+  const write_ink = (id: string, strokes: InkStroke[]) => {
+    const next = latest_blocks.current.map((block) => {
+      if (block.id !== id) return block;
+      if (strokes.length) return { ...block, ink: strokes };
+      const rest = { ...block };
+      delete rest.ink;
+      return rest;
+    });
+    latest_blocks.current = next;
+    on_change(next);
+  };
+  const ink_of = (id: string) => {
+    const block = latest_blocks.current.find((item) => item.id === id);
+    return block ? block_ink_of(block) : [];
+  };
+  const undo_ink = () => {
+    const last = undo.at(-1);
+    if (!last) return;
+    set_undo(undo.slice(0, -1));
+    const strokes = ink_of(last.id);
+    if (last.kind === "add") write_ink(last.id, strokes.slice(0, -1));
+    else write_ink(last.id, [...strokes.slice(0, last.index), last.stroke, ...strokes.slice(last.index)]);
+  };
+  const has_ink = blocks.some((block) => block.ink?.length);
+  const clear_ink = () => {
+    if (!window.confirm("번역본에 펜으로 그린 것을 모두 지울까요?")) return;
+    const next = blocks.map((block) => {
+      if (!block.ink) return block;
+      const rest = { ...block };
+      delete rest.ink;
+      return rest;
+    });
+    latest_blocks.current = next;
+    set_undo([]);
+    on_change(next);
+  };
+
+  const set_image = (id: string, image: SignatureImage | null) =>
+    on_change(
+      blocks.map((block) => {
+        if (block.id !== id) return block;
+        if (image) return { ...block, image };
+        const rest = { ...block };
+        delete rest.image;
+        return rest;
+      }),
+    );
   // '이 경고 무시': 그 칸(문단)에 경고 키를 기록한다. 같은 불일치일 때만 숨고, 내용이 바뀌어 다른 불일치가 생기면 다시 보인다
   const ignore_text = (id: string, keys: string[]) =>
     on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, ignored: [...(block.ignored ?? []), ...keys] } : block)));
@@ -1205,8 +1368,11 @@ export function TranslationPane({
   const render_block = (block: DocBlock) => {
     if (block.kind === "table") {
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+      const image = block_image_of(block);
       return (
-        <table key={block.id} className={`${styles.doc_table} ${styles.edit_table}`}>
+        <BlockImageEditor key={block.id} image={image} place={image ? image_place(block, image) : "below"} signature={false} ink_id={block.id} ink={block_ink_of(block)} on_pen={() => start_pen(block.id)} on_change={(next) => set_image(block.id, next)}>
+        {/* 표 글 정렬은 AI가 원본을 보고 정한 대로 (2026-12-08) */}
+        <table className={`${styles.doc_table} ${styles.edit_table}`} data-align={table_align_of(block) ?? undefined}>
           <tbody>
             {block.rows.map((row, r) => (
               <tr key={r}>
@@ -1219,6 +1385,7 @@ export function TranslationPane({
                     <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
                       {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
                       <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
+                      {gloss_line(cell.target)}
                       {issues.length > 0 && (
                         <IssueNotes
                           issues={issues}
@@ -1236,28 +1403,43 @@ export function TranslationPane({
             ))}
           </tbody>
         </table>
+        </BlockImageEditor>
       );
     }
     const issues = shown_issues(checks.get(block.id));
+    const image = block_image_of(block);
     const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
     return (
       <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
         {show_source && block.source && <div className={styles.source_hint}>{block.kind === "bullet" ? `• ${block.source}` : block.source}</div>}
-        {block.kind === "signature" ? (
-          // 서명 칸: 처음에는 번역 언어의 '서명·직인: ____' 빈 자리, 담당자가 고칠 수 있다. 내보낸 파일에 그대로 들어간다
-          <EditText value={signature_text(block.target, target_lang)} on_change={(value) => set_text(block.id, value)} label="서명 칸" />
-        ) : (
-          <EditText value={block.target} on_change={(value) => set_text(block.id, value)} label="번역문" />
-        )}
+        {/* 서명 칸: 처음에는 번역 언어의 '서명·직인: ____' 빈 자리, 담당자가 고칠 수 있다. 내보낸 파일에 그대로 들어간다.
+            칸마다 이미지(서명 칸은 직인·서명, 다른 칸은 로고·인증 마크 등)를 하나 넣을 수 있다 */}
+        <BlockImageEditor
+          image={image}
+          place={image ? image_place(block, image) : block.kind === "signature" ? "line" : "below"}
+          signature={block.kind === "signature"}
+          ink_id={block.id}
+          ink={block_ink_of(block)}
+          on_pen={() => start_pen(block.id)}
+          text={block.kind === "signature" ? signature_text(block.target, target_lang) : block.target}
+          on_change={(next) => set_image(block.id, next)}
+        >
+          {block.kind === "signature" ? (
+            <EditText value={signature_text(block.target, target_lang)} on_change={(value) => set_text(block.id, value)} label="서명 칸" />
+          ) : (
+            <EditText value={block.target} on_change={(value) => set_text(block.id, value)} label="번역문" />
+          )}
+        </BlockImageEditor>
+        {gloss_line(block.kind === "signature" ? signature_text(block.target, target_lang) : block.target)}
         {issues.length > 0 && (
           <IssueNotes
             issues={issues}
             source={block.source}
             target={block.kind === "signature" ? signature_text(block.target, target_lang) : block.target}
-            base_target={block.kind === "signature" ? signature_text(signature_note, target_lang) : (block.ai_target ?? block.saved_target)}
+            base_target={block.kind === "signature" && block.ai_target === undefined ? signature_text(signature_note, target_lang) : (block.ai_target ?? block.saved_target)}
             on_ignore={(keys) => ignore_text(block.id, keys)}
             // 서명 칸의 처음 글은 저장된 표시(보일 때 번역 언어의 빈 자리 글)
-            on_restore={() => set_text(block.id, block.kind === "signature" ? signature_note : (block.ai_target ?? block.saved_target ?? block.target))}
+            on_restore={() => set_text(block.id, block.kind === "signature" && block.ai_target === undefined ? signature_note : (block.ai_target ?? block.saved_target ?? block.target))}
           />
         )}
       </div>
@@ -1278,10 +1460,29 @@ export function TranslationPane({
       bar={bar}
       extra={
         blocks.length ? (
-          <label className={styles.check_label} title="번역문 위에 원문을 작게 보여 줍니다">
-            <input type="checkbox" checked={show_source} onChange={(event) => set_show_source(event.target.checked)} />
-            원문 함께
-          </label>
+          <>
+            <label className={styles.check_label} title="번역문 위에 원문을 작게 보여 줍니다">
+              <input type="checkbox" checked={show_source} onChange={(event) => set_show_source(event.target.checked)} />
+              원문 함께
+            </label>
+            {gloss_ok && !zoom.expanded && (
+              <label className={styles.check_label} title={"번역문 아래에 한국어 뜻을 작게 보여 줍니다 (AI가 옮긴 참고용).\n처음 켤 때 AI를 한 번 부르고, 뜻은 이 브라우저에만 저장됩니다. 번역본·내보낸 파일에는 들어가지 않습니다."}>
+                <input type="checkbox" checked={show_gloss} onChange={(event) => toggle_gloss(event.target.checked)} />
+                한국어 함께
+              </label>
+            )}
+            {gloss_on && gloss_busy && <span className={styles.gloss_status}>한국어 뜻 만드는 중…</span>}
+            {gloss_on && !gloss_busy && gloss_error && (
+              <span className={`${styles.gloss_status} ${styles.gloss_error}`} title={gloss_error} role="alert">
+                한국어 뜻 실패
+              </span>
+            )}
+            {gloss_on && !gloss_busy && gloss_missing.length > 0 && (
+              <button type="button" className={styles.gloss_make} onClick={() => void make_gloss(gloss)} title={gloss_error || "뜻이 없는 칸(고친 글 등)만 AI로 한국어 뜻을 만듭니다"}>
+                {gloss_error ? "한국어 뜻 다시 시도" : `한국어 뜻 만들기 (${gloss_missing.length})`}
+              </button>
+            )}
+          </>
         ) : null
       }
       tools={<ZoomTools zoom={zoom} />}
@@ -1297,7 +1498,7 @@ export function TranslationPane({
           {/* 대조 줄은 늘 보인다: 글자 원본은 초록·빨강·주황, 그림 원본은 회색 '원본 파일과 비교하지 못함' */}
           {(
 
-          <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 2 }}>
+          <div className={styles.notice_bar} style={{ borderRadius: 0, position: "sticky", top: 0, zIndex: 6 }}>
             <span className={styles.check_bar}>
               {/* 같은 실수를 두 번 세지 않게: 원본 파일과 비교한 결과에 다른 곳이 있으면 그 표시('원본 파일과 다른 값')만 보여 주고,
                   원본 파일 비교가 불가능하거나(사진 원본) 거기서 다른 곳이 없을 때만 칸 단위 표시를 보여 준다. 표 안의 빨간 칸 표시는 그대로 */}
@@ -1315,17 +1516,34 @@ export function TranslationPane({
             </span>
           </div>
           )}
-          <div className={styles.doc} style={{ ["--zoom" as string]: zoom.zoom }}>
+          <div className={`${styles.doc}${pen ? ` ${styles.doc_pen}` : ""}`} style={{ ["--zoom" as string]: zoom.zoom }}>
+            {pen && (
+              <PenOverlay
+                pen={pen}
+                ink_of={ink_of}
+                on_ink={(id, strokes, step) => {
+                  write_ink(id, strokes);
+                  set_undo((list) => [...list, step].slice(-200));
+                }}
+              />
+            )}
             {blocks.map((block) => {
-              // 원본 쪽이 바뀌는 곳에 '2쪽' 구분선. 그림으로 된 쪽(missing_pages)이면 주황으로 '원본과 눈으로 비교' (내보낸 파일에는 넣지 않음)
+              // 원본 쪽이 바뀌는 곳에 '2쪽' 구분선. 그림으로 된 쪽(missing_pages)이면 회색 '이미지 쪽: 숫자·결과는 원본과 직접 확인' (내보낸 파일에는 넣지 않음, 2026-12-08 주황 → 회색)
               const page = starts.get(block.id);
               const image_page = page !== undefined && (missing_pages ?? []).includes(page);
               const mark = page !== undefined && (
                 <div className={styles.page_mark} data-loc={page_loc(page)} data-image={image_page ? "" : undefined} title={image_page ? "원본에서 결과표가 그림으로 된 쪽입니다. 이 쪽 값은 자동 대조에서 빠지니 원본과 눈으로 비교해 주세요." : undefined}>
-                  <span>{page}쪽{image_page ? " · 그림으로 된 쪽 — 원본과 눈으로 비교" : ""}</span>
+                  <span>{page}쪽{image_page ? " · 이미지 쪽: 숫자·결과는 원본과 직접 확인" : ""}</span>
                 </div>
               );
-              return <Fragment key={block.id}>{mark}{render_block(block)}</Fragment>;
+              const bar_here = pen && (pen_at === block.id || (!blocks.some((item) => item.id === pen_at) && block === blocks.at(-1)));
+              return (
+                <Fragment key={block.id}>
+                  {mark}
+                  {render_block(block)}
+                  {bar_here && <PenBar pen={pen} on_pen={set_pen} can_undo={undo.length > 0} on_undo={undo_ink} has_ink={has_ink} on_clear={clear_ink} on_close={() => set_pen(null)} />}
+                </Fragment>
+              );
             })}
           </div>
         </>

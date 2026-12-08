@@ -1,0 +1,235 @@
+"use client";
+
+// 번역본 위에 펜으로 직접 그리기 (2026-12-08 담당자 요청 — 그려서 붙여 넣는 것 말고 번역문 어디든 펜으로).
+// 번역본 [✎ 펜]을 켜면 번역문 전체 위에 투명한 판이 깔려 글·표·여백 어디든 그린다(끄면 다시 글을 고친다).
+// 한 획은 그 획이 시작된 칸(없으면 가장 가까운 칸)에 붙여 그 칸 왼쪽 위에서 잰 자리로 저장해, 앞 글이 늘어 칸이 밀려도 따라간다.
+// 단위는 번역본 본문 글자 크기(=1)라 확대·축소에 글과 같이 커진다. 내보낸 Word·PDF에도 같은 칸 같은 자리에 겹쳐 들어간다.
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { ink_path, type InkStroke } from "./coa_document";
+import styles from "./coa.module.css";
+
+export type PenTool = "pen" | "eraser";
+export type PenState = { tool: PenTool; color: string; width: number };
+export const pen_colors = [
+  { value: "#111827", label: "검정" },
+  { value: "#1d3f8f", label: "파랑" },
+  { value: "#c0262d", label: "빨강" },
+];
+export const pen_widths = [
+  { value: 0.1, label: "가늘게" },
+  { value: 0.16, label: "보통" },
+  { value: 0.28, label: "굵게" },
+];
+/** 되돌리기 기록: 그린 획 / 지운 획 */
+export type InkUndo = { kind: "add"; id: string } | { kind: "erase"; id: string; index: number; stroke: InkStroke };
+
+/** 칸에 그린 획 보이기 (칸 왼쪽 위 기준, 글자 크기 단위 — 칸 안에 겹쳐 놓고 마우스는 통과) */
+export function InkLayer({ strokes }: { strokes: InkStroke[] }) {
+  if (!strokes.length) return null;
+  return (
+    <svg className={styles.ink_layer} viewBox="0 0 1 1" aria-hidden="true">
+      {strokes.map((stroke, index) => (
+        <path key={index} d={ink_path(stroke.points)} stroke={stroke.color} strokeWidth={stroke.width} />
+      ))}
+    </svg>
+  );
+}
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
+/** 점 p에서 선분 a-b까지 거리 */
+function segment_distance(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** 지우개가 닿은 획인지 (글자 크기 단위) */
+function hits(stroke: InkStroke, x: number, y: number) {
+  const reach = stroke.width / 2 + 0.35;
+  const p = stroke.points;
+  if (p.length === 2) return Math.hypot(x - p[0], y - p[1]) <= reach;
+  for (let i = 0; i < p.length - 2; i += 2) if (segment_distance(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= reach) return true;
+  return false;
+}
+
+/**
+ * 번역본 전체를 덮는 그리기 판. doc = 번역본 문서 요소(글자 크기 단위를 여기서 잰다), 칸은 [data-ink] 요소.
+ * ink_of(id) = 그 칸의 지금 획, on_ink(id, strokes, undo) = 칸의 획을 바꾼다
+ */
+export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id: string) => InkStroke[]; on_ink: (id: string, strokes: InkStroke[], undo: InkUndo) => void }) {
+  const layer = useRef<HTMLDivElement>(null);
+  const live = useRef<SVGPathElement>(null);
+  // 그리는 중에 바뀐 칸 획을 바로 쓰려고 최신 함수를 둔다
+  const latest = useRef({ ink_of, on_ink });
+  useEffect(() => {
+    latest.current = { ink_of, on_ink };
+  });
+
+  const unit = () => {
+    const doc = layer.current?.parentElement;
+    return doc ? parseFloat(getComputedStyle(doc).fontSize) || 13 : 13;
+  };
+  const block_elements = () => [...(layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-ink]") ?? [])];
+
+  /** 화면 점이 속한 칸 (안에 있으면 그 칸, 아니면 세로로 가장 가까운 칸) */
+  const block_at = (x: number, y: number) => {
+    let best: { element: HTMLElement; rect: DOMRect; distance: number } | null = null;
+    for (const element of block_elements()) {
+      const rect = element.getBoundingClientRect();
+      if (!rect.height) continue;
+      const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+      const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+      const distance = dy * 1000 + dx;
+      if (!best || distance < best.distance) best = { element, rect, distance };
+    }
+    return best;
+  };
+
+  const erase_at = (x: number, y: number) => {
+    const size = unit();
+    for (const element of block_elements()) {
+      const id = element.dataset.ink;
+      if (!id) continue;
+      const rect = element.getBoundingClientRect();
+      const strokes = latest.current.ink_of(id);
+      if (!strokes.length) continue;
+      const ex = (x - rect.left) / size;
+      const ey = (y - rect.top) / size;
+      const index = strokes.findIndex((stroke) => hits(stroke, ex, ey));
+      if (index < 0) continue;
+      latest.current.on_ink(
+        id,
+        strokes.filter((_, i) => i !== index),
+        { kind: "erase", id, index, stroke: strokes[index] },
+      );
+      return;
+    }
+  };
+
+  const start = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const box = () => target.getBoundingClientRect();
+    if (pen.tool === "eraser") {
+      erase_at(event.clientX, event.clientY);
+      // 빠르게 문질러 점 사이가 벌어져도 지나간 길 전체를 3px마다 확인
+      let last_x = event.clientX;
+      let last_y = event.clientY;
+      const move = (e: PointerEvent) => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(e.clientX - last_x, e.clientY - last_y) / 3));
+        for (let i = 1; i <= steps; i += 1) erase_at(last_x + ((e.clientX - last_x) * i) / steps, last_y + ((e.clientY - last_y) * i) / steps);
+        last_x = e.clientX;
+        last_y = e.clientY;
+      };
+      const up = () => {
+        target.removeEventListener("pointermove", move);
+        target.removeEventListener("pointerup", up);
+        target.removeEventListener("pointercancel", up);
+      };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+      return;
+    }
+    const size = unit();
+    const points: number[] = [event.clientX, event.clientY];
+    const draw = () => {
+      const rect = box();
+      const local = points.map((value, i) => (i % 2 ? value - rect.top : value - rect.left));
+      live.current?.setAttribute("d", ink_path(local));
+    };
+    live.current?.setAttribute("stroke", pen.color);
+    live.current?.setAttribute("stroke-width", String(pen.width * size));
+    draw();
+    const move = (e: PointerEvent) => {
+      const list = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+      for (const item of list.length ? list : [e]) {
+        const last_x = points[points.length - 2];
+        const last_y = points[points.length - 1];
+        if (Math.hypot(item.clientX - last_x, item.clientY - last_y) < 0.6) continue;
+        points.push(item.clientX, item.clientY);
+      }
+      draw();
+    };
+    const up = (e: PointerEvent) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      live.current?.setAttribute("d", "");
+      if (e.type === "pointercancel") return;
+      const found = block_at(points[0], points[1]);
+      const id = found?.element.dataset.ink;
+      if (!found || !id) return;
+      const local: number[] = [];
+      for (let i = 0; i < points.length; i += 2) local.push(round((points[i] - found.rect.left) / size), round((points[i + 1] - found.rect.top) / size));
+      const stroke: InkStroke = { color: pen.color, width: pen.width, points: local };
+      latest.current.on_ink(id, [...latest.current.ink_of(id), stroke], { kind: "add", id });
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  };
+
+  return (
+    <div ref={layer} className={styles.pen_overlay} data-tool={pen.tool} onPointerDown={start} aria-label="번역본 위에 펜으로 그리기">
+      <svg className={styles.pen_live} aria-hidden="true">
+        <path ref={live} d="" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </div>
+  );
+}
+
+/** 펜 도구 줄: 펜·지우개, 색, 굵기, 되돌리기, 모두 지우기, 펜 끄기 */
+export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_close }: { pen: PenState; on_pen: (pen: PenState) => void; can_undo: boolean; on_undo: () => void; has_ink: boolean; on_clear: () => void; on_close: () => void }) {
+  // 켤 때 도구 줄의 제자리(누른 칸 바로 아래)가 보이게 조금만 스크롤 — 화면이 짧으면 아래에 붙은 도구 줄이 그 칸을 가리지 않게
+  const end = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <>
+    <div className={styles.pen_bar} role="toolbar" aria-label="펜 도구">
+      <span className={styles.pen_bar_group}>
+        <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen"} onClick={() => on_pen({ ...pen, tool: "pen" })}>
+          ✎ 펜
+        </button>
+        <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "eraser"} onClick={() => on_pen({ ...pen, tool: "eraser" })} title="지울 획 위를 누르거나 문지르기">
+          지우개
+        </button>
+      </span>
+      <span className={styles.pen_bar_group}>
+        {pen_colors.map((item) => (
+          <button key={item.value} type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen" && pen.color === item.value} onClick={() => on_pen({ ...pen, tool: "pen", color: item.value })}>
+            <span className={styles.pen_swatch} style={{ background: item.value }} />
+            {item.label}
+          </button>
+        ))}
+      </span>
+      <span className={styles.pen_bar_group}>
+        {pen_widths.map((item) => (
+          <button key={item.value} type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen" && pen.width === item.value} onClick={() => on_pen({ ...pen, tool: "pen", width: item.value })}>
+            {item.label}
+          </button>
+        ))}
+      </span>
+      <span className={styles.pen_bar_group}>
+        <button type="button" className={styles.button_ghost} disabled={!can_undo} onClick={on_undo}>
+          되돌리기
+        </button>
+        <button type="button" className={styles.button_ghost} disabled={!has_ink} onClick={on_clear}>
+          모두 지우기
+        </button>
+        <button type="button" className={styles.button_ghost} onClick={on_close} title="Esc">
+          펜 끄기
+        </button>
+      </span>
+    </div>
+    <span ref={end} className={styles.pen_bar_end} aria-hidden="true" />
+    </>
+  );
+}

@@ -15,8 +15,8 @@ export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signat
 /** page: 원본 PDF의 몇 쪽에 있던 블록인지 (AI가 원본 파일을 직접 읽어 번역할 때만 채움). 번역본 화면에 '2쪽' 구분선을 그리는 데 쓴다
  *  (2026-12-05 담당자 요청: 그림으로 된 쪽이 번역본 어디서부터인지 보이게). 내보낸 Word·PDF에는 넣지 않는다 */
 export type DocBlock =
-  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number }
-  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[] }[]; page?: number };
+  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; image?: SignatureImage; ink?: InkStroke[] }
+  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[] }[]; page?: number; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign };
 
 /** 원문을 읽을 수 없는 부분 표시 (OCR·AI·담당자 공통) */
 export const unclear_mark = "[원문 확인 필요]";
@@ -24,14 +24,168 @@ export const unclear_mark = "[원문 확인 필요]";
 export const signature_note = "[서명·직인 — 원본 참조]";
 
 /**
- * 서명 칸 (2026-12-05 담당자 요청): 처음에는 번역 언어로 '서명·직인: ____' 빈 자리를 채우고, 담당자가 다른 문단처럼 고칠 수 있다
- * (예: 'Translated and verified by: ____'). 내보낸 파일의 그 자리에 담당자(우리 회사)가 서명·직인을 넣는다.
- * AI·글자 읽기가 넣은 표시(signature_note)는 저장된 그대로 두고, 보일 때 번역 언어의 빈 자리 글로 바꾼다 (영어 번역본에 한국어가 섞이지 않게)
+ * 서명 칸 (2026-12-05 담당자 요청 → 2026-12-08 밑줄(____) 없이 서명란 글도 다른 문단처럼 AI가 번역): 담당자가 고칠 수 있고,
+ * 내보낸 파일의 그 자리에 담당자(우리 회사)가 서명·직인 이미지를 넣는다.
+ * 예전 번역본에 저장된 표시(signature_note)는 그대로 두고, 보일 때 번역 언어의 서명 이름표('Signature/Seal:')로 바꾼다
  */
 const signature_labels: Record<string, string> = { ko: "서명·직인", en: "Signature/Seal", fr: "Signature/Cachet", zh: "签名/印章", ja: "署名・印", vi: "Chữ ký/Con dấu" };
-export const signature_blank = "____________________";
+
+/**
+ * 번역본 이미지 (2026-12-07 서명 칸 회사 직인·서명 → 2026-12-08 모든 칸으로: 로고·인증 마크·제품 사진 등을 문단 사이 아무 곳에).
+ * 올릴 때 브라우저에서 작게 줄여(긴 변 600px) data URL로 그 칸(블록)에 담는다. 칸 하나에 이미지 하나.
+ * 번역본과 함께 이 브라우저 저장소에만 있고 AI 서버로는 보내지 않는다. 내보낸 Word·PDF에도 같은 자리에 들어간다.
+ */
+/**
+ * width_mm: 담당자가 정한 가로 크기(mm, 이미지 아래 '크기'). 없으면 가로 50mm·세로 30mm 안에 맞춤.
+ * position: 서명 칸은 없으면 서명 글의 밑줄(____) 위에 겹쳐, 'above'는 글 위, 'below'는 글 아래.
+ *           다른 칸(제목·문단·글머리·표)은 'above'면 칸 위, 'inline'이면 문장 끝(그 글 바로 뒤, 같은 단락 — 표·서명 칸은 칸 아래로), 그 밖(없음)은 칸 아래.
+ * align: 'center'·'right'면 가운데·오른쪽, 없으면 왼쪽 (밑줄 위에 겹친 서명 이미지는 밑줄 자리라 정렬을 쓰지 않음)
+ */
+/**
+ * 번역본 위에 펜으로 직접 그린 한 획 (2026-12-08). 그 획이 붙은 칸(블록) 왼쪽 위에서 잰 자리로,
+ * 단위는 '글자 크기'(번역본 본문 글자 1개 높이 = 1) — 화면 확대·축소에 글과 같이 커지고 작아지며, 글이 늘어 칸이 밀리면 칸을 따라간다.
+ * points = [x, y, x, y, …], width = 선 굵기(같은 단위), color = '#rrggbb'
+ */
+export type InkStroke = { color: string; width: number; points: number[] };
+/** 내보낼 때 글자 크기 1 = 몇 mm (Word 본문 10pt, PDF 본문 10.5pt) */
+export const ink_unit_mm = { word: 3.53, pdf: 3.7 } as const;
+const ink_max_strokes = 600;
+const ink_color_re = /^#[0-9a-f]{6}$/i;
+
+/** 칸에 그린 펜 획 중 쓸 수 있는 것만 (깨진 값은 뺀다) */
+export function block_ink_of(block: DocBlock): InkStroke[] {
+  if (!Array.isArray(block.ink)) return [];
+  return block.ink
+    .filter(
+      (stroke): stroke is InkStroke =>
+        Boolean(stroke) &&
+        typeof stroke.color === "string" &&
+        ink_color_re.test(stroke.color) &&
+        typeof stroke.width === "number" &&
+        stroke.width > 0 &&
+        stroke.width <= 2 &&
+        Array.isArray(stroke.points) &&
+        stroke.points.length >= 2 &&
+        stroke.points.length % 2 === 0 &&
+        stroke.points.length <= 20000 &&
+        stroke.points.every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1000),
+    )
+    .slice(0, ink_max_strokes);
+}
+
+/** 한 획 → SVG path (점 사이를 중간점 곡선으로 부드럽게). 점이 하나면 짧은 점 */
+export function ink_path(points: number[], scale = 1) {
+  const p = (i: number) => `${+(points[i] * scale).toFixed(3)} ${+(points[i + 1] * scale).toFixed(3)}`;
+  if (points.length === 2) return `M${p(0)}l0.001 0`;
+  let d = `M${p(0)}`;
+  for (let i = 2; i < points.length - 2; i += 2) {
+    const mx = ((points[i] + points[i + 2]) / 2) * scale;
+    const my = ((points[i + 1] + points[i + 3]) / 2) * scale;
+    d += `Q${p(i)} ${+mx.toFixed(3)} ${+my.toFixed(3)}`;
+  }
+  return `${d}L${p(points.length - 2)}`;
+}
+
+/** 획들이 차지하는 칸 (선 굵기 포함) */
+export function ink_bounds(strokes: InkStroke[]) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const stroke of strokes) {
+    const half = stroke.width / 2;
+    for (let i = 0; i < stroke.points.length; i += 2) {
+      x0 = Math.min(x0, stroke.points[i] - half);
+      x1 = Math.max(x1, stroke.points[i] + half);
+      y0 = Math.min(y0, stroke.points[i + 1] - half);
+      y1 = Math.max(y1, stroke.points[i + 1] + half);
+    }
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
+}
+
+/** 표 칸 글 정렬 (없으면 왼쪽, 2026-12-08 — 원본 표처럼 가운데 맞추기) */
+export type TableAlign = "center" | "right";
+export function table_align_of(block: DocBlock): TableAlign | null {
+  return block.kind === "table" && (block.align === "center" || block.align === "right") ? block.align : null;
+}
+
+/** 이미지를 끌어 옮긴 거리(mm, 원래 자리에서 오른쪽·아래가 +). 한 쪽 크기 안에서만 (2026-12-08) */
+export const image_offset_limit_mm = 300;
+const image_offset_ok = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value !== 0 && Math.abs(value) <= image_offset_limit_mm;
+/** 옮긴 거리 (없으면 0) */
+export function image_offset(image: SignatureImage) {
+  return { x: image_offset_ok(image.offset_x_mm) ? image.offset_x_mm : 0, y: image_offset_ok(image.offset_y_mm) ? image.offset_y_mm : 0 };
+}
+
+export type SignatureImage = { data_url: string; width: number; height: number; name: string; width_mm?: number; position?: "above" | "below" | "inline" | "line"; align?: "center" | "right"; offset_x_mm?: number; offset_y_mm?: number; height_mm?: number };
+export type ImagePlace = "line" | "above" | "below" | "inline";
+
+/** 밑줄 위에 겹칠 때: 이미지 아래 끝이 글 줄 기준선보다 이만큼(mm) 아래로 내려와 밑줄에 걸친다 */
+export const signature_line_drop_mm = 1.5;
+
+/** 서명 글을 첫 밑줄(___, 3개 이상) 앞·밑줄·뒤로 나눈다. 밑줄이 없으면 글 끝에 이미지를 붙이도록 blank는 빈 글 */
+export function split_signature_blank(text: string) {
+  const match = /_{3,}/.exec(text);
+  if (!match) return { before: text, blank: "", after: "" };
+  return { before: text.slice(0, match.index), blank: match[0], after: text.slice(match.index + match[0].length) };
+}
+
+/**
+ * 크기 조절 범위(mm). 세로는 비율대로 따라가되 signature_max_height_mm를 넘지 않는다.
+ * 2026-12-08 담당자 요청('크기 제한 없이 자유자재로'): 15~120 → 2~170. 2mm 아래는 안 보일 만큼 작고,
+ * 170mm는 내보낸 Word 쪽의 글 폭(A4 210mm − 좌우 여백 20mm씩), 세로 250mm는 쪽의 글 높이(297 − 위아래 20mm씩)를 넘지 않게
+ */
+export const signature_width_range = { min: 2, max: 170, step: 1 } as const;
+const signature_max_height_mm = 250;
+/** 세로를 따로 정할 때 범위(mm) — 있으면 비율과 상관없이 그 높이로 늘이거나 줄인다 (2026-12-08 담당자 요청: 높이·너비 따로) */
+export const signature_height_range = { min: 2, max: signature_max_height_mm, step: 1 } as const;
+const height_ok = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= signature_height_range.min && value <= signature_height_range.max;
+
+const image_data_re = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** 칸(블록)에 넣은 이미지가 쓸 수 있는 모양인지 (깨졌거나 다른 형식이면 null: 화면·내보내기에서 빼고 글만) */
+export function block_image_of(block: DocBlock): SignatureImage | null {
+  if (!block.image) return null;
+  const { data_url, width, height, name, width_mm, position, align, offset_x_mm, offset_y_mm } = block.image;
+  if (typeof data_url !== "string" || !image_data_re.test(data_url)) return null;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  const sized = typeof width_mm === "number" && Number.isFinite(width_mm) && width_mm >= signature_width_range.min && width_mm <= signature_width_range.max;
+  return {
+    data_url,
+    width,
+    height,
+    name: typeof name === "string" ? name : "",
+    ...(sized ? { width_mm } : {}),
+    ...(position === "above" || position === "below" || position === "inline" || position === "line" ? { position } : {}),
+    ...(align === "center" || align === "right" ? { align } : {}),
+    ...(height_ok(block.image.height_mm) ? { height_mm: block.image.height_mm } : {}),
+    ...(image_offset_ok(offset_x_mm) ? { offset_x_mm } : {}),
+    ...(image_offset_ok(offset_y_mm) ? { offset_y_mm } : {}),
+  };
+}
+
+/** 이미지가 들어갈 자리: 서명 칸은 밑줄 위(기본)·글 위·글 아래, 다른 글 칸은 칸 아래(기본)·문장 끝·칸 위, 표는 칸 아래(기본)·칸 위 */
+export function image_place(block: DocBlock, image: SignatureImage): ImagePlace {
+  if (block.kind === "signature") return image.position === "above" || image.position === "below" || image.position === "inline" ? image.position : "line";
+  if (image.position === "above") return "above";
+  if (image.position === "inline" && block.kind !== "table") return "inline";
+  // 다른 글 칸도 글에 밑줄(___)이 있으면 그 위에 겹칠 수 있다 (2026-12-08, 'Date : ____' 같은 칸)
+  if (image.position === "line" && block.kind !== "table") return "line";
+  return "below";
+}
+
+/** 문서에 찍을 크기(mm). 담당자가 정한 가로(width_mm)가 있으면 그 폭에 비율 그대로(세로 250mm까지), 없으면 가로 50mm·세로 30mm 안 */
+export function signature_image_mm(image: SignatureImage) {
+  const scale = image.width_mm
+    ? Math.min(image.width_mm / image.width, signature_max_height_mm / image.height)
+    : Math.min(50 / image.width, 30 / image.height);
+  const base = { width: Math.round(image.width * scale * 10) / 10, height: Math.round(image.height * scale * 10) / 10 };
+  // 세로를 따로 정했으면 가로는 정한 가로(없으면 비율 가로) 그대로, 세로만 그 값
+  if (height_ok(image.height_mm)) return { width: image.width_mm ?? base.width, height: image.height_mm };
+  return base;
+}
+
+/** 예전 번역본의 서명 표시(signature_note)는 번역 언어의 서명 이름표로 보인다 (2026-12-08부터 밑줄 없음 — 새 번역은 AI가 서명란 글을 번역) */
 export function signature_text(target: string, lang: string) {
-  return target === signature_note ? `${signature_labels[lang] ?? signature_labels.en}: ${signature_blank}` : target;
+  return target === signature_note ? `${signature_labels[lang] ?? signature_labels.en}:` : target;
 }
 
 /** 저장·표시할 수 없는 제어문자 제거 (탭·줄바꿈은 유지) */
@@ -1786,7 +1940,7 @@ const page_line_re = /^(?:page|p\.|페이지|trang)\s*\d+|^\d+\s*(?:\/|of|de)\s*
 
 /**
  * 숫자가 없는 문장(주의 문구·설명·결론)이 번역에서 통째로 빠졌는지: 원본 파일의 줄마다 번역본 원문 칸들(서명 칸 포함)에서 찾는다.
- * 낱말 2개 이상·글자 6자 이상인 줄만 보고, 쪽 번호 줄은 뺀다. 원본 일부 쪽을 글자로 읽지 못했으면(AI가 파일을 직접 읽음) 보지 않는다.
+ * 낱말 2개 이상·글자 6자 이상인 줄만 보고, 쪽 번호 줄과 앱이 넣는 표시 글은 뺀다. 원본 일부 쪽을 글자로 읽지 못했으면(AI가 파일을 직접 읽음) 보지 않는다.
  */
 function find_missing_lines(source_text: string, blocks: DocBlock[]) {
   // 숫자는 빼고 글자로만 찾는다: 숫자가 다른 줄(0.01 → 0.1)은 값 대조가 이미 잡으므로 '줄이 빠짐'으로 한 번 더 세지 않는다
@@ -1797,8 +1951,11 @@ function find_missing_lines(source_text: string, blocks: DocBlock[]) {
   const out: string[] = [];
   for (const raw of source_text.split("\n")) {
     const line = raw.replace(/\t/g, " | ").replace(/\s+/g, " ").trim();
-    if ((line.match(/\p{L}{2,}/gu) ?? []).length < 2 || page_line_re.test(line)) continue;
-    const key = letters(line);
+    // 이 앱이 넣는 표시('[서명·직인 — 원본 참조]'·'[원문 확인 필요]')는 원본 내용이 아니므로 빼고 본다.
+    // 예전 내보내기 파일(서명 칸이 'Signature & Seal:: [서명·직인 — 원본 참조]')을 원본으로 다시 올렸을 때 줄이 빠졌다고 잘못 알리지 않게 (2026-12-08 담당자 요청)
+    const content = line.split(signature_note).join(" ").split(unclear_mark).join(" ").trim();
+    if ((content.match(/\p{L}{2,}/gu) ?? []).length < 2 || page_line_re.test(content)) continue;
+    const key = letters(content);
     if (key.length < 6 || ai_plain.includes(key) || out.includes(line)) continue;
     out.push(line);
   }
@@ -2284,7 +2441,8 @@ export function verify_blocks(blocks: DocBlock[], lang?: string) {
       : [...verify_unit(item.source, item.target, item.ignored, item.ai_target, item.saved_target, item.approved_target), ...verify_script(item.source, item.target, lang, item.ignored)];
   for (const block of blocks) {
     if (block.kind === "table") block.rows.forEach((row, r) => row.cells.forEach((cell, c) => out.set(cell_key(block.id, r, c), unit(cell))));
-    else if (block.kind !== "signature") out.set(block.id, unit(block));
+    // 서명 칸: AI가 번역한 칸(처음 번역이 있음)은 다른 문단과 같게, 예전 번역본의 서명 표시 칸은 처음 글과만 비교
+    else if (block.kind !== "signature" || block.ai_target !== undefined) out.set(block.id, unit(block));
     else if (lang) out.set(block.id, verify_signature(block, lang));
   }
   return out;
@@ -2317,7 +2475,7 @@ export function with_ai_baseline(blocks: DocBlock[]): DocBlock[] {
   return blocks.map((block) =>
     block.kind === "table"
       ? { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, ai_target: cell.target })) })) }
-      : block.kind === "signature"
+      : block.kind === "signature" && block.target === signature_note
         ? block
         : { ...block, ai_target: block.target },
   );

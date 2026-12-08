@@ -627,6 +627,518 @@
   font-style: italic;
 }
 
+/* 서명 칸 이미지(회사 직인·서명): 번역본 보기·편집에서 고른 자리(서명 글 위 기본·아래)에, 내보낸 파일의 크기(가로 50mm·세로 30mm 안)와 비슷하게 */
+.signature_image {
+  display: block;
+  max-width: 100%;
+  margin: .25em 0 .5em;
+  object-fit: contain;
+}
+
+/* 이미지 정렬 (가운데·오른쪽) */
+.image_center {
+  margin-right: auto !important;
+  margin-left: auto !important;
+}
+
+.image_right {
+  margin-right: 0 !important;
+  margin-left: auto !important;
+}
+
+/* 칸 이미지 (2026-12-08 모든 칸): 이미지가 없는 칸은 마우스를 올리거나 고칠 때만 오른쪽 아래에 [+ 이미지] */
+.block_image {
+  position: relative;
+}
+
+.block_image_add {
+  padding: .05rem .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font: inherit;
+  font-size: .72rem;
+  cursor: pointer;
+}
+
+/* 칸 오른쪽 아래 도구 ([✎ 펜]·[+ 이미지]): 마우스를 올리거나 고칠 때 보임 */
+.block_tools {
+  position: absolute;
+  right: 0;
+  bottom: -.7rem;
+  z-index: 1;
+  display: inline-flex;
+  gap: .25rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+
+.block_image:hover > .block_tools:not(.block_tools_selected_only),
+.block_image:focus-within > .block_tools:not(.block_tools_selected_only),
+.block_image:has(.image_selected) > .block_tools,
+.block_tools:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+
+
+.block_pen {
+  color: var(--color_primary);
+}
+
+.block_image_add:hover {
+  border-color: var(--color_primary);
+  color: var(--color_primary);
+}
+
+/* Word처럼 모서리를 끌어 크기 바꾸기 (2026-12-08) */
+.resizable {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: .25em 0 .5em;
+}
+
+.resizable > .signature_image {
+  margin: 0;
+}
+
+.resizable:hover > .signature_image {
+  outline: 1px solid var(--color_primary);
+  outline-offset: 1px;
+}
+
+.resize_handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color_surface);
+  border-radius: 2px;
+  background: var(--color_primary);
+  box-shadow: 0 0 0 1px var(--color_primary);
+  cursor: nwse-resize;
+  opacity: 0;
+  pointer-events: auto;
+  touch-action: none;
+  transition: opacity .12s;
+}
+
+/* 네 모서리 손잡이 (2026-12-08 담당자 요청) */
+.resize_handle[data-corner="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
+.resize_handle[data-corner="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
+.resize_handle[data-corner="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.resize_handle[data-corner="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+
+.resizable:hover > .resize_handle,
+.resize_handle:active,
+.image_selected > .resize_handle {
+  opacity: 1;
+}
+
+/* 오른쪽 테두리 = 가로만, 아래 테두리 = 세로만 (2026-12-08, 비율 바꾸기).
+   보이는 손잡이는 네 모서리에 두고, 테두리는 보이지 않는 끌기 띠(마우스를 올리면 커서 ↔·↕) */
+.resize_edge_left,
+.resize_edge_top,
+.resize_edge_right,
+.resize_edge_bottom {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.resize_edge_left {
+  top: 8px;
+  bottom: 8px;
+  left: -4px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.resize_edge_top {
+  top: -4px;
+  right: 8px;
+  left: 8px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.resize_edge_right {
+  top: 8px;
+  right: -4px;
+  bottom: 8px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.resize_edge_bottom {
+  right: 8px;
+  bottom: -4px;
+  left: 8px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+/* 누르면 선택(테두리·손잡이 계속), 끌어서 옮기기 (2026-12-08) */
+.movable {
+  cursor: move;
+  touch-action: none;
+}
+
+.movable:focus {
+  outline: 0;
+}
+
+.image_selected > .signature_image {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 1px;
+}
+
+.signature_edit .resizable.signature_overlay {
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .resize_handle {
+    opacity: 1;
+  }
+}
+
+/* 밑줄 위에 겹친 서명은 감싼 칸이 겹침 자리를 맡는다 */
+.signature_on_line .resizable.signature_overlay {
+  position: absolute;
+  max-width: none;
+  margin: 0;
+}
+
+/* 밑줄 글자 폭보다 커도 줄지 않게 (겹친 서명은 밑줄 폭과 상관없이 정한 크기) */
+.signature_on_line .resizable.signature_overlay > .signature_image {
+  max-width: none;
+}
+
+/* 문장 끝에: 글 칸과 이미지를 한 점선 상자 안에 (글 바로 뒤에 이미지, 아래 끝을 글 줄에 맞춤) */
+.inline_row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .35rem;
+  padding: .1rem;
+  border: 1px dashed transparent;
+  border-radius: .25rem;
+}
+
+.inline_row:hover {
+  border-color: #d4dce8;
+}
+
+.inline_row:focus-within {
+  border-color: var(--color_primary);
+}
+
+.inline_row .edit_text {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 4em;
+  max-width: 100%;
+  border-color: transparent !important;
+  field-sizing: content;
+}
+
+.inline_row .resizable {
+  margin: 0;
+}
+
+.image_inline {
+  display: inline-block;
+  margin: 0 0 0 .25em;
+  vertical-align: baseline;
+}
+
+/* 펜으로 서명 그리기 (2026-12-08) */
+.sign_pad {
+  display: grid;
+  gap: .5rem;
+  margin: .5rem 0 .75rem;
+  padding: .75rem;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: #fafbfd;
+}
+
+.sign_pad_tools, .sign_pad_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .5rem;
+  font-size: .8125rem;
+}
+
+.sign_pad_tools > span {
+  color: var(--color_muted);
+  font-weight: 650;
+}
+
+.sign_pad_tools .button_ghost, .sign_pad_actions .button_ghost {
+  min-height: 1.75rem;
+  padding: 0 .625rem;
+  font-size: .75rem;
+}
+
+.sign_pad_tools .button_ghost[aria-pressed="true"] {
+  border-color: var(--color_primary);
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.sign_pad_swatch {
+  display: inline-block;
+  width: .7rem;
+  height: .7rem;
+  margin-right: .3rem;
+  border-radius: 50%;
+  vertical-align: -.05rem;
+}
+
+.sign_pad_canvas {
+  display: block;
+  width: 100%;
+  border: 1px dashed #b9c4d3;
+  border-radius: var(--radius_control);
+  background:
+    linear-gradient(to top, transparent 30%, #c9d2df 30%, #c9d2df calc(30% + 1px), transparent calc(30% + 1px)),
+    #fff;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.sign_pad_spacer {
+  flex: 1;
+}
+
+/* 서명 칸 이미지 크기: 슬라이더 + 숫자(mm) */
+.signature_size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .5rem;
+  width: 100%;
+  font-size: .8125rem;
+}
+
+.signature_size label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--color_muted);
+  font-weight: 650;
+}
+
+.signature_size input[type="range"] {
+  width: 9rem;
+  accent-color: var(--color_primary);
+}
+
+.signature_size_number {
+  width: 3.75rem;
+  min-height: 1.75rem;
+  padding: 0 .375rem;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  font: inherit;
+  font-size: .8125rem;
+}
+
+.signature_size .button_ghost {
+  min-height: 1.75rem;
+  padding: 0 .625rem;
+  font-size: .75rem;
+}
+
+/* 밑줄 위에 겹친 서명 이미지: 밑줄 첫 글자 자리에서 아래 끝이 줄에 걸치게 (위로 올라간 만큼 단락 위를 비움) */
+.signature_on_line {
+  position: relative;
+}
+
+.signature_blank {
+  position: relative;
+  white-space: pre;
+}
+
+.signature_on_line .signature_overlay {
+  position: absolute;
+  left: 0;
+  max-width: none;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* 서명 칸 '밑줄 위에': 글 고치는 칸 안에서 밑줄 자리에 서명을 겹쳐 보인다 (2026-12-08, 따로 있던 미리보기 상자 대신).
+   투명하게 깐 같은 글(signature_mirror)로 밑줄 자리를 재고, 그 판은 마우스를 통과시킨다(글은 아래 편집 칸에서 그대로 고침) */
+.signature_edit {
+  padding: .1rem;
+  border: 1px dashed transparent;
+  border-radius: .25rem;
+}
+
+.signature_edit:hover {
+  border-color: #d4dce8;
+}
+
+.signature_edit:focus-within {
+  border-color: var(--color_primary);
+}
+
+.signature_edit_inner {
+  position: relative;
+}
+
+.signature_edit .edit_text {
+  border-color: transparent !important;
+}
+
+.signature_edit .signature_mirror {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: .15em .25em;
+  overflow: visible;
+  border: 1px solid transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.signature_edit .signature_mirror .signature_blank {
+  white-space: pre-wrap;
+}
+
+.signature_edit:hover .resize_handle,
+.signature_edit:focus-within .resize_handle {
+  opacity: 1;
+}
+
+/* 이미지 자리(밑줄 위·서명 글 위·아래): 고른 쪽을 채워 표시 */
+.signature_size > span:first-child {
+  color: var(--color_muted);
+  font-weight: 650;
+}
+
+.signature_size .button_ghost[aria-pressed="true"] {
+  border-color: var(--color_primary);
+  background: var(--color_primary);
+  color: #fff;
+}
+
+.signature_image_row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .25rem .75rem;
+  margin-top: .25rem;
+}
+
+.signature_image_row .signature_image {
+  margin: 0;
+}
+
+.signature_image_actions {
+  display: flex;
+  gap: .25rem;
+}
+
+.signature_image_actions .button_ghost {
+  min-height: 1.75rem;
+  padding: 0 .625rem;
+  font-size: .75rem;
+}
+
+.signature_image_actions .button_ghost:first-child {
+  color: var(--color_primary);
+}
+
+.seal_grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: var(--space_2);
+}
+
+.seal_option {
+  position: relative;
+}
+
+.seal_pick {
+  display: grid;
+  width: 100%;
+  justify-items: center;
+  gap: .25rem;
+  padding: .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  color: var(--color_text);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+
+.seal_pick:hover, .seal_pick:focus-visible {
+  border-color: var(--color_primary_border);
+  background: var(--color_primary_tint);
+}
+
+.seal_pick img {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: contain;
+}
+
+.seal_pick span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seal_remove {
+  position: absolute;
+  top: .25rem;
+  right: .25rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font: inherit;
+  font-size: .8125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.seal_remove:hover {
+  color: #9f1f14;
+  border-color: #f2c4bf;
+}
+
+.seal_upload {
+  display: grid;
+  justify-items: start;
+  gap: .375rem;
+  padding-top: var(--space_3);
+  border-top: 1px solid var(--color_border);
+}
+
+.seal_register {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  font-size: .8125rem;
+}
+
 .doc_table {
   width: 100%;
   margin: .3em 0 .7em;
@@ -714,9 +1226,29 @@
   font-weight: 750;
 }
 
+/* 밑줄 위에 겹칠 때 밑줄 자리를 재는 투명 글도 제목·소제목 글 칸과 같은 모양으로 */
+.edit_title .signature_mirror {
+  font-size: 1.3em;
+  font-weight: 750;
+  text-align: center;
+}
+
+.edit_heading .signature_mirror {
+  font-size: 1.08em;
+  font-weight: 750;
+}
+
 .edit_table td, .edit_table th {
   padding: .15em .25em;
 }
+
+/* 표 칸 글이 열 너비를 밀지 않게 (2026-12-08: 가운데 맞추려 공백을 계속 넣으면 그 열만 넓어지고 옆 열이 눌리던 문제).
+   열 너비는 원래대로 정하고, 긴 글은 칸 안에서 줄바꿈 */
+.edit_table .edit_text,
+.edit_table .issue_list {
+  contain: inline-size;
+}
+/* '고칠 곳 N [자세히]' 줄도 열 너비를 밀지 않게 (2026-12-08 담당자 요청 — 한 칸을 고치면 그 열만 넓어져 옆 열 글이 두 줄로 꺾이며 행이 늘어났음) */
 
 .edit_table td[data-issue], .edit_table th[data-issue] {
   background: #fff3f1;
@@ -951,17 +1483,9 @@
   white-space: nowrap;
 }
 
-.page_mark[data-image] {
-  color: #b45309;
-}
-
-.page_mark[data-image]::before, .page_mark[data-image]::after {
-  border-top-color: #f3c58b;
-}
-
+/* 이미지 쪽 구분선: 2026-12-08 주황 → 회색(다른 쪽 구분선과 같은 색, 글만 다름). 전체 이미지 원본의 회색 안내와 같은 뜻 */
 .page_mark[data-image] span {
-  border-color: #f3c58b;
-  background: #fff7ed;
+  cursor: help;
 }
 
 /* [바로 가기]로 이동한 칸을 잠깐 강조 */
@@ -2542,6 +3066,8 @@
   gap: .0625rem .25rem;
   max-height: 12rem;
   overflow-y: auto;
+  /* 목록 끝까지 스크롤해도 뒤 화면이 같이 밀리지 않게 */
+  overscroll-behavior: contain;
 }
 
 .lang_add_typed {
@@ -2659,4 +3185,162 @@
   color: var(--color_muted);
   font-size: .8125rem;
   font-weight: 600;
+}
+
+/* 번역본 위에 펜으로 직접 그리기 (2026-12-08). 획 단위 = 번역본 본문 글자 크기(확대·축소에 글과 같이) */
+.doc {
+  --ink_unit: calc(.8125rem * var(--zoom, 1));
+}
+
+.doc_pen {
+  position: relative;
+}
+
+.ink_layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: var(--ink_unit);
+  height: var(--ink_unit);
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.pen_overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pen_overlay[data-tool="eraser"] {
+  cursor: cell;
+}
+
+.pen_live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* 펜 도구 줄: [✎ 펜]을 누른 칸 바로 아래, 화면을 올리면 번역본 칸 아래쪽에 붙음(sticky). 그리기 판(4)보다 위 */
+.pen_bar {
+  position: sticky;
+  bottom: .5rem;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .75rem;
+  margin: .5rem 0;
+  padding: .4rem .6rem;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control);
+  background: var(--color_surface);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .12);
+  font-size: .8125rem;
+}
+
+.pen_bar_group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.pen_bar .button_ghost {
+  min-height: 1.75rem;
+  padding: 0 .55rem;
+  font-size: .75rem;
+}
+
+.pen_swatch {
+  display: inline-block;
+  width: .7rem;
+  height: .7rem;
+  margin-right: .3rem;
+  border-radius: 50%;
+  vertical-align: -.05rem;
+}
+
+
+/* 표 글 정렬: AI가 원본을 보고 정한 대로 (2026-12-08) */
+.edit_table[data-align="center"] :is(th, td, .edit_text, .source_hint) {
+  text-align: center;
+}
+
+.edit_table[data-align="right"] :is(th, td, .edit_text, .source_hint) {
+  text-align: right;
+}
+
+/* 서명 칸이 아닌 칸의 이미지 도구: 그 이미지를 선택한 동안만 (마우스를 올려도 안 보임, 2026-12-08) */
+.block_tools_selected_only:focus-within {
+  opacity: 0;
+}
+
+.block_image:has(.image_selected) > .block_tools_selected_only {
+  opacity: 1;
+}
+
+/* 도구 줄 제자리 끝 표시 (켤 때 여기까지 보이게 스크롤) */
+.pen_bar_end {
+  display: block;
+  height: 0;
+}
+
+/* 번역본 [한국어 함께] (2026-12-08): 번역문 아래 한국어 뜻(AI 참고용). 원문(.source_hint)과 구분되게 초록 계열, 내보낸 파일에는 없음 */
+.gloss_hint {
+  margin-top: .1em;
+  padding: 0 calc(.29em + 1px);
+  color: #3f7a5e;
+  font-size: .86em;
+  white-space: pre-wrap;
+}
+
+.edit_title .gloss_hint {
+  text-align: center;
+}
+
+.gloss_missing {
+  color: #9aa6b5;
+  font-style: italic;
+}
+
+.gloss_status {
+  color: var(--color_muted);
+  font-size: .75rem;
+  white-space: nowrap;
+}
+
+.gloss_error {
+  color: #b91c1c;
+  cursor: help;
+}
+
+.gloss_make {
+  padding: .125rem .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_primary);
+  font-size: .75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.gloss_make:hover {
+  background: #f1f5f9;
+}
+
+@media print {
+  .gloss_hint {
+    display: none;
+  }
 }
