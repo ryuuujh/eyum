@@ -2,7 +2,7 @@
 import type { FieldStatus, FieldStatusValue } from '@/features/products/types';
 import type { ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, REQUEST_GROUPS, is_rice_cake, type FieldDef, type RequestGroup, type UseTab } from './fields';
-import { composite_text, ingredients_display, label_nutrition_text } from './form';
+import { clean_label_nutrition, composite_text, ingredients_display, label_nutrition_text } from './form';
 import { format_hs_code } from './hs_format';
 import { effective_status, group_todos, type FieldRef } from './todo';
 
@@ -58,10 +58,9 @@ export function build_detail_view(d: ProductDetail, today = new Date()): DetailV
       raw = parts.length ? parts.map((p) => ({ part: p.part, material: p.material, separable: p.separable })) : null;
     } else if (def.key === 'label_nutrition') {
       // 원값: { basis, values: { kcal: 250, ... } } (숫자 있는 항목만). 글: '1컵(110g)당 · 열량 250 kcal · …'
-      const n = d.product.label_nutrition;
-      const values = n ? Object.fromEntries(Object.entries(n.values ?? {}).filter(([, v]) => v != null).map(([k, v]) => [k, Number(v)])) : {};
-      raw = Object.keys(values).length ? { basis: n?.basis ?? null, values } : null;
-      shown = raw ? label_nutrition_text(n) || null : null;
+      const n = clean_label_nutrition(d.product.label_nutrition);
+      raw = n ? { basis: n.basis, values: n.values } : null;
+      shown = n ? label_nutrition_text(n) || null : null;
     } else if (def.key in COMPOSITE_FIELDS) {
       raw = composite_raw(prod, def.key);
       shown = raw ? `${composite_text(prod, def.key)} ${COMPOSITE_FIELDS[def.key].unit}` : null;

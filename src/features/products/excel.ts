@@ -145,14 +145,16 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
       amount(pc), weight(pc),
     ]),
     ['제품 전체', '합산 (투입량 ÷ 100 × 값)',
-      ...keys.map((k, i) => f(`IF(COUNT(${rng(col(i))})<ROWS(${rng(col(i))}),"${DASH}",ROUND(SUMPRODUCT(${rng(col(i))},$L$${first}:$L$${last})/100,2))`, r2(n.total[k]))),
+      ...keys.map((k, i) => comps.length
+        ? f(`IF(COUNT(${rng(col(i))})<ROWS(${rng(col(i))}),"${DASH}",ROUND(SUMPRODUCT(${rng(col(i))},$L$${first}:$L$${last})/100,2))`, r2(n.total[k]))
+        : null),
       null,
       comps.length ? f(`IF(COUNT(${rng('M')})<ROWS(${rng('M')}),"${DASH}",SUM(${rng('M')}))`, total_weight) : null,
     ],
     ...(p.servings_per_pack ? [[p.serving_desc ?? '1회 제공량', `합산 ÷ ${p.servings_per_pack}`,
       ...keys.map((k, i) => f(`IF(ISNUMBER(${col(i)}${total_row}),ROUND(${col(i)}${total_row}/${p.servings_per_pack},2),"${DASH}")`, r2(n.perServing[k])))]] : []),
     ...(n.per100g ? [['100g당', '합산 ÷ 총중량 × 100',
-      ...keys.map((k, i) => f(`IF(AND(ISNUMBER(${col(i)}${total_row}),ISNUMBER(${wt})),ROUND(${col(i)}${total_row}/${wt}*100,2),"${DASH}")`, r2(n.per100g![k])))]] : []),
+      ...keys.map((k, i) => f(`IF(AND(ISNUMBER(${col(i)}${total_row}),ISNUMBER(${wt}),${wt}>0),ROUND(${col(i)}${total_row}/${wt}*100,2),"${DASH}")`, r2(n.per100g![k])))]] : []),
   ];
   table(ws, ['구분', '기준', '열량 kcal', '나트륨 mg', '탄수화물 g', '당류 g', '지방 g', '포화지방 g', '트랜스지방 g', '콜레스테롤 mg', '단백질 g', '투입량 g·mL', '실중량 g'], rows, [14, 20, 10, 10, 11, 9, 9, 10, 11, 12, 10, 11, 10], { num });
   ws.eachRow((row, i) => { if (i > 4 + comps.length) row.eachCell((c) => { c.font = { name: FONT, size: 10, bold: true }; if (i === 5 + comps.length) c.border = { top: { style: 'thin', color: { argb: NAVY } }, bottom: { style: 'thin', color: { argb: LINE } } }; }); });

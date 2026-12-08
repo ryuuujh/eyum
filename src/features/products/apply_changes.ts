@@ -64,7 +64,7 @@ export function steam_from_text(v: string): '예' | '아니오' | null {
 export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => string | undefined) {
   const nutrition = new Map<CompForm, Map<string | number, Change[]>>();
   const blocked = new Map<Change, string>();
-  const unit_from_basis = new Map<CompForm, 'g' | 'mL'>();
+  const pending_components = new Map<string, CompForm>();
   for (const c of amount_first(cs)) {
     if (c.extra_nutrient) continue;
     const [entity, id, field] = c.key.split(':');
@@ -75,30 +75,34 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
     // 시험성적서에는 구성품 양이 없는 경우가 많다 (12/8 떡볶이떡-s 성적서). 양이 비어 있어도 자료에 100g당 · 100mL당 기준이
     // 하나로 적혀 있으면 구성품 단위를 그 기준에 맞추고 영양값을 받는다. 양은 등록 화면에서 따로 채운다 (빈 양은 할 일에 남음)
     const basis_unit = c.material_nutrition_bases?.length === 1 ? c.material_nutrition_bases[0] : undefined;
-    const comp = basis_unit ? find_or_add_comp(f, id) : id.startsWith(NEW_COMP_PREFIX)
-      ? f.comps.find((item) => same_name(item.name, id.slice(NEW_COMP_PREFIX.length)))
-      : f.comps.find((item) => item.id === id);
+    const name = id.startsWith(NEW_COMP_PREFIX) ? id.slice(NEW_COMP_PREFIX.length).trim() : '';
+    let comp = name ? f.comps.find((item) => same_name(item.name, name)) : f.comps.find((item) => item.id === id);
+    if (!comp && basis_unit && name && !/판독\s*불가/.test(name)) {
+      const normalized = name.replace(/\s+/g, '').toLowerCase();
+      comp = pending_components.get(normalized) ?? { ...new_comp(), name };
+      pending_components.set(normalized, comp);
+    }
     const no_amount = !!comp && !(Number(comp.amount.replace(/,/g, '')) > 0);
-    if (!comp || (no_amount && (!basis_unit || (unit_from_basis.has(comp) && unit_from_basis.get(comp) !== basis_unit)))) {
+    if (!comp || (no_amount && !basis_unit)) {
       blocked.set(c, '구성품 목록에서 양 · 단위(g 또는 mL) 먼저 지정');
       continue;
     }
-    if (no_amount && basis_unit) { comp.unit = basis_unit; unit_from_basis.set(comp, basis_unit); }
     const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
     const file = c.material_group ?? c.material_source ?? '';
     groups.set(file, [...(groups.get(file) ?? []), c]);
     nutrition.set(comp, groups);
   }
   for (const [comp, groups] of nutrition) {
-    const accepted: { changes: Change[]; values: Change[]; source?: Change }[] = [];
+    const accepted: { changes: Change[]; values: Change[]; unit: CompForm['unit']; source?: Change }[] = [];
     for (const changes of groups.values()) {
       const source = changes.find((c) => c.key.endsWith(':nutrition_source'));
       const declared = changes.flatMap((c) => c.material_nutrition_bases ?? []);
       const bases = nutrition_basis_units(changes.map((c) => `${c.value ?? ''} ${c.evidence ?? ''}`).join('\n'));
       for (const basis of declared) bases.add(basis);
       const unknown_basis = changes.some((c) => c.material_nutrition_bases?.length === 0);
-      const incompatible = bases.size > 1 || (bases.size === 1 && !bases.has(comp.unit));
-      const replacing_basis = !comp.nutrition_replaced && comp.stored_nutrition_basis !== undefined && comp.stored_nutrition_basis !== `100${comp.unit}`;
+      const unit = !comp.amount.trim() && bases.size === 1 ? [...bases][0] : comp.unit;
+      const incompatible = bases.size > 1 || (bases.size === 1 && !bases.has(unit));
+      const replacing_basis = unit !== comp.unit || (!comp.nutrition_replaced && comp.stored_nutrition_basis !== undefined && comp.stored_nutrition_basis !== `100${unit}`);
       const needs_source = replacing_basis || (comp.nutrition_replaced && !comp.nutrition_source.trim());
       const values = changes.filter((c) => {
         const key = c.key.split(':')[2].slice('nutrition.'.length) as keyof Nutrition;
@@ -111,15 +115,15 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
           : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택`
           : '적용할 영양 수치가 없어 자료 출처 유지.';
         changes.forEach((c) => blocked.set(c, reason));
-      } else accepted.push({ changes, values, source });
+      } else accepted.push({ changes, values, unit, source });
     }
     if (accepted.length > 1) {
       for (const { changes } of accepted) changes.forEach((c) => blocked.set(c, '한 구성품의 영양값은 같은 자료에서 선택'));
       continue;
     }
-    for (const { changes, values, source } of accepted) {
-      const next = source && (source.value?.trim() !== comp.nutrition_source.trim() || (!comp.nutrition_replaced && comp.stored_nutrition_basis && comp.stored_nutrition_basis !== `100${comp.unit}`))
-        ? start_new_nutrition(comp) : { ...comp, nutrition: { ...comp.nutrition } };
+    for (const { changes, values, unit, source } of accepted) {
+      const next = source && (unit !== comp.unit || source.value?.trim() !== comp.nutrition_source.trim() || (!comp.nutrition_replaced && comp.stored_nutrition_basis && comp.stored_nutrition_basis !== `100${unit}`))
+        ? start_new_nutrition({ ...comp, unit }) : { ...comp, unit, nutrition: { ...comp.nutrition } };
       const fields = new Set<keyof Nutrition>();
       for (const change of values) {
         const key = change.key.split(':')[2].slice('nutrition.'.length) as keyof Nutrition;
@@ -135,7 +139,9 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
         changes.forEach((change) => blocked.set(change, `이 자료의 영양값 미적용. ${problems.join(' ')}`));
         continue;
       }
-      Object.assign(comp, next);
+      const target = f.comps.includes(comp) ? comp : find_or_add_comp(f, `${NEW_COMP_PREFIX}${comp.name}`);
+      if (!target) continue;
+      Object.assign(target, next, { id: target.id });
       for (const c of values) apply_change(f, c, note?.(c));
       if (source) apply_change(f, source, note?.(source));
       for (const c of changes) if (c !== source && !values.includes(c)) blocked.set(c, '정확한 영양 수치로 읽을 수 없음.');

@@ -22,14 +22,32 @@ export const LABEL_NUT_NAMES: Record<keyof Nutrition, [string, string]> = {
 };
 export type LabelNutForm = { basis: string; values: Record<keyof Nutrition, string> };
 export const empty_label_nut = (): LabelNutForm => ({ basis: '', values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as LabelNutForm['values'] });
+const label_nut_form = (n: LabelNutrition | null): LabelNutForm => (n ? { basis: n.basis ?? '', values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, n.values[k] == null ? '' : String(n.values[k])])) as LabelNutForm['values'] } : empty_label_nut());
+
+/** DB에서 읽은 표시 영양정보를 정해진 모양으로만 받는다 (12/8: 저장본이 깨져 basis가 숫자 · values가 글이면 목록 · 상세 · 라벨 통로가 500으로 죽었음).
+ *  기준은 글자일 때만, 값은 영양 항목 중 숫자로 읽히는 것만. 숫자가 하나도 없으면 null */
+export function clean_label_nutrition(x: unknown): LabelNutrition | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = x as { basis?: unknown; values?: unknown };
+  const src = o.values && typeof o.values === 'object' && !Array.isArray(o.values) ? (o.values as Record<string, unknown>) : {};
+  const values: LabelNutrition['values'] = {};
+  for (const k of NUTRIENT_KEYS) {
+    const v = src[k];
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    if (Number.isFinite(n)) values[k] = n;
+  }
+  if (!Object.keys(values).length) return null;
+  return { basis: typeof o.basis === 'string' ? o.basis : null, values };
+}
 
 /** 상태 · 화면용 한 줄: "1컵(110g)당 · 열량 250 kcal · 나트륨 410 mg". 숫자가 하나도 없으면 '' */
 export function label_nutrition_text(n: { basis?: string | null; values: Partial<Record<keyof Nutrition, string | number | null>> } | null | undefined): string {
-  if (!n) return '';
+  if (!n || typeof n !== 'object') return '';
+  if (!n.values || typeof n.values !== 'object') return '';
   const parts = NUTRIENT_KEYS.filter((k) => n.values[k] != null && String(n.values[k]).trim() !== '')
     .map((k) => `${LABEL_NUT_NAMES[k][0]} ${String(n.values[k]).trim()} ${LABEL_NUT_NAMES[k][1]}`);
   if (!parts.length) return '';
-  return [n.basis?.trim(), ...parts].filter(Boolean).join(' · ');
+  return [typeof n.basis === 'string' ? n.basis.trim() : '', ...parts].filter(Boolean).join(' · ');
 }
 
 const LABEL_NUT_NAME: Record<keyof Nutrition, RegExp> = {
@@ -62,8 +80,9 @@ export function label_amount(key: keyof Nutrition, segment: string): string | nu
   const head = segment.match(HEAD_UNIT);
   const head_unit = head ? unit_key(head[1]) : '';
   const body = (head ? segment.slice(head[0].length) : segment).replace(/,/g, '').replace(BASIS_IN_SEGMENT, ' ');
-  const pairs = [...body.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
-    .map((m) => ({ n: Number(m[1]), unit: m[2] ? unit_key(m[2]) : head_unit }));
+  const pairs = [...body.matchAll(new RegExp(`([+−-]?\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
+    .map((m) => ({ n: Number(m[1].replace('−', '-')), unit: m[2] ? unit_key(m[2]) : head_unit }));
+  if (pairs.some(({ n }) => n < 0)) return null;
   const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
   const exact = pairs.find((x) => x.unit === want);
   if (exact) return fmt_num(exact.n);
@@ -79,25 +98,30 @@ export function label_amount(key: keyof Nutrition, segment: string): string | nu
 }
 
 /** 구성품 성적서 한 칸 (예: "나트륨(mg/100g) 173.21", "100g당 57kcal", "1.2 g"). 표시 영양정보와 같은 규칙으로 고르고,
- *  고를 수 없으면 기준 양을 지운 글의 첫 숫자 (12/8 PR #42 2차 리뷰: 기준 100g을 100,000mg으로 넣던 문제) */
+ *  단위가 없으면 해당 칸 기준으로 읽고, 지원하지 않는 단위는 비워 둔다. */
 export function component_nutrient_amount(key: keyof Nutrition, raw: string): string {
-  const picked = label_amount(key, raw.replace(LABEL_NUT_NAME[key], ''));
-  if (picked) return picked;
-  return raw.replace(/,/g, '').replace(BASIS_IN_SEGMENT, ' ').match(/-?\d+(\.\d+)?/)?.[0] ?? '';
+  return label_amount(key, raw.replace(LABEL_NUT_NAME[key], '')) ?? '';
 }
 
 /** 표시 영양정보의 기준 ("1컵(110g)당", "1회 제공량(110g)당", "100g당"). 표 머리 "(mg/100g)"만 있으면 "100g당" (12/8 2차 리뷰) */
+function label_nutrition_bases(text: string): string[] {
+  const per = [...text.matchAll(/((?:1\s*회\s*제공량|1\s*회\s*분량|총\s*내용량|\d+\s*(?:개|컵|봉|팩|회|인분|포|조각))?\s*(?:\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)|\d+(?:\.\d+)?\s*(?:g|mL|ml))\s*당|(?:1\s*회\s*제공량|총\s*내용량)\s*당|\d+\s*(?:개|컵|봉|팩|포|조각)\s*당)/g)];
+  const head = [...text.matchAll(/\/\s*(\d+(?:\.\d+)?)\s*(g|mL|ml)\b/g)];
+  const bases = [...per.map((match) => match[1].trim()), ...head.map((match) => `${match[1]}${match[2] === 'ml' ? 'mL' : match[2]}당`)];
+  return [...new Map(bases.map((basis) => [basis.replace(/\s+/g, '').toLowerCase(), basis])).values()];
+}
+
 export function label_nutrition_basis(text: string): string {
-  const per = text.match(/((?:1\s*회\s*제공량|1\s*회\s*분량|총\s*내용량|\d+\s*(?:개|컵|봉|팩|회|인분|포|조각))?\s*(?:\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)|\d+(?:\.\d+)?\s*(?:g|mL|ml))\s*당|(?:1\s*회\s*제공량|총\s*내용량)\s*당|\d+\s*(?:개|컵|봉|팩|포|조각)\s*당)/);
-  if (per) return per[1].trim();
-  const head = text.match(/\/\s*(\d+(?:\.\d+)?)\s*(g|mL|ml)\b/);
-  return head ? `${head[1]}${head[2] === 'ml' ? 'mL' : head[2]}당` : '';
+  const bases = label_nutrition_bases(text);
+  return bases.length === 1 ? bases[0] : '';
 }
 
 /** 자료 글 → 표시 영양정보 ("1컵(110g)당 250 kcal, 나트륨 410 mg"). 기준은 첫 "…당" 앞부분 */
 export function parse_label_nutrition(text: string): LabelNutForm {
   const out = empty_label_nut();
-  out.basis = label_nutrition_basis(text);
+  const bases = label_nutrition_bases(text);
+  if (bases.length > 1) return out;
+  out.basis = bases[0] ?? '';
   for (const k of NUTRIENT_KEYS) {
     const m = text.match(LABEL_NUT_NAME[k]);
     let v: string | null = null;
@@ -106,8 +130,8 @@ export function parse_label_nutrition(text: string): LabelNutForm {
       const next = rest.search(ANY_NUT_NAME);
       v = label_amount(k, next >= 0 ? rest.slice(0, next) : rest);
     } else if (k === 'kcal') {
-      const bare = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*(?:kcal|㎉)/i);
-      if (bare) v = fmt_num(Number(bare[1]));
+      const bare = text.replace(/,/g, '').match(/[+−-]?\d+(?:\.\d+)?\s*(?:kcal|㎉)/i);
+      if (bare) v = label_amount(k, bare[0]);
     }
     if (v) out.values[k] = v;
   }
@@ -323,7 +347,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
       };
     }),
     packaging: (d?.packaging ?? []).map((x) => ({ part: x.part, material: s(x.material), separable: (x.separable ?? '') as '' })),
-    label_nut: p.label_nutrition ? { basis: s(p.label_nutrition.basis), values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(p.label_nutrition!.values?.[k])])) as LabelNutForm['values'] } : empty_label_nut(),
+    label_nut: label_nut_form(clean_label_nutrition(p.label_nutrition)),
     exp: Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, s(d?.exportInfo?.[k as keyof ProductExport])])) as ProductForm['exp'],
     labels: (d?.labelTexts ?? []).map((x) => ({ language: x.language, pack_level: x.pack_level, item_key: x.item_key, text: x.text, source: s(x.source) })),
     answers: {},

@@ -17,6 +17,95 @@ import { IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from '
 import { write_zip } from '@/features/certificates/coa_zip';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { split_by_product } from '@/features/products/product_split';
+import { summary_workbook } from '@/features/products/excel';
+import { request_home_notice } from '@/features/home/notice_request';
+import { to_shared } from '@/features/products/share';
+import { accessory_lines, consignee_address } from '@/features/export_documents/calc';
+import { normalize_doc } from '@/features/export_documents/storage';
+import { map_product } from '@/features/labels/adapters/product_mapper';
+import { validate_product } from '@/features/labels/adapters/product_validator';
+
+test('음수나 퍼센트는 영양 수치로 반영하지 않고 0과 명시 단위를 보존한다', () => {
+  assert.equal(nutrient_value('sodium_mg', '-21 mg'), '');
+  assert.equal(nutrient_value('sodium_mg', '21%'), '');
+  assert.equal(nutrient_value('sodium_mg', '0 mg'), '0');
+  assert.equal(nutrient_value('sodium_mg', '1,050 µg'), '1.05');
+  assert.equal(nutrient_value('sodium_mg', '1.050 mg'), '1.05');
+  assert.equal(parse_label_nutrition('100g당 열량 −25 kcal').values.kcal, '');
+});
+
+test('100g당 열량과 1회 제공량당 나트륨은 같은 표시 영양표로 저장하지 않는다', () => {
+  const value = '100g당 열량 240 kcal\n1회 제공량당 나트륨 500 mg';
+  assert.equal(parse_label_nutrition(value).values.sodium_mg, '');
+  assert.match(import_value_issue({ key: 'product:x:label_nutrition', label: '', scope: '', current: null, value, answer: '' }) ?? '', /기준이 섞여/);
+});
+
+test('거절된 100mL당 성적서가 양이 빈 구성품의 단위를 바꾸거나 구성품을 만들지 않는다', () => {
+  const component = new_comp();
+  component.name = '가상 소스';
+  const form = { comps: [component], answers: {} } as ProductForm;
+  const invalid = (id: string) => ({
+    key: `component:${id}:nutrition.sodium_mg`, scope: '', label: '',
+    current: null, value: '21%', answer: '', material_nutrition_bases: ['mL'] as ['mL'],
+  });
+  assert.equal(apply_all(form, [invalid(component.id), invalid('new~가상 고명')]).size, 2);
+  assert.equal(component.unit, 'g');
+  assert.deepEqual(form.comps, [component]);
+});
+
+test('구성품 없는 제품의 외부 영양 엑셀에 자기 참조 합계가 없다', async () => {
+  const detail = { ...fixture(''), components: [] };
+  const result = await summary_workbook(detail, true, ['nutrition']);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  assert.equal(workbook.worksheets[0].getCell('C5').value, '—');
+});
+
+test('HOME 제품 알림에는 현재 계정 토큰만 보내고 로그아웃 뒤에는 제거한다', async () => {
+  const headers: (string | null)[] = [];
+  const fetcher: typeof fetch = async (_, init) => {
+    headers.push(new Headers(init?.headers).get('authorization'));
+    return new Response(null, { status: 204 });
+  };
+  for (const token of ['writer-a', 'reader-b', undefined]) {
+    await request_home_notice('/api/products/notices', async () => token, fetcher);
+  }
+  await request_home_notice('/api/labels/notices', async () => 'reader-b', fetcher);
+  assert.deepEqual(headers, ['Bearer writer-a', 'Bearer reader-b', null, null]);
+});
+
+test('외부 API와 엑셀에 내부 가액을 넣지 않고 라벨에는 확인된 이름만 넘긴다', async () => {
+  const detail = fixture('Review Cup Tteok 42');
+  detail.exportInfo = { unit_price: 4321.25, currency: 'EUR' } as ProductDetail['exportInfo'];
+  detail.statuses = [{ entity_type: 'product', entity_id: detail.product.id, field_key: 'name_en', status: 'confirmed' }] as ProductDetail['statuses'];
+  const external = to_shared(detail, { for: '서류', external: true });
+  assert.equal(external.fields.some((field) => field.field === 'unit_price'), false);
+  const label = map_product(validate_product(to_shared(detail, { for: '라벨', external: true })));
+  assert.equal(label.product_name.en, 'Review Cup Tteok 42');
+  const result = await summary_workbook(detail, true, ['export']);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  assert.doesNotMatch(JSON.stringify(workbook.worksheets[0].getSheetValues()), /4321\.25|단가/);
+});
+
+test('부속물품의 다른 통화 기본가를 쓰지 않고 명시한 무상 0과 프랑스 주소를 유지한다', () => {
+  const doc = normalize_doc({ currency: 'EUR' });
+  const accessory = { option_id: 'sample-b', name_ko: '컵', option_name: '무광', name_en: 'Cup', hs6: null, hsk10: null, unit_price: 3.75, currency: 'SGD' };
+  assert.equal(accessory_lines([accessory], doc)[0].price_pending, true);
+  doc.accessories[accessory.option_id] = { qty: 4, price: 0, case_no: 1, nw: 1.25, gw: 1.5 };
+  const [line] = accessory_lines([accessory], doc);
+  assert.deepEqual([line.price_pending, line.amt, line.nw, line.gw], [false, 0, 1.25, 1.5]);
+  assert.equal(consignee_address({ ...doc.buyer, line1: '12 bis rue des Fleurs', line2: 'Bâtiment C', postal: '69003', city: 'Lyon' }, 'fr'),
+    '12 bis rue des Fleurs, Bâtiment C, 69003 Lyon, FRANCE');
+});
+
+test('업로드 한도 경계에서 가상 파일 크기를 구분한다', () => {
+  const file = { name: 'fixture.eml', type: 'message/rfc822' };
+  assert.equal(material_file_issue({ ...file, size: 9_999_997 }), undefined);
+  assert.equal(material_file_issue({ ...file, size: 10_000_001 }), TOO_BIG);
+  assert.ok(material_file_issue({ ...file, size: 0 }));
+  assert.equal(material_file_issue({ name: 'fixture.heic', type: 'image/heic', size: 1024 }), IMAGE_GUIDANCE);
+});
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
