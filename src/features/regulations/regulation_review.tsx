@@ -93,13 +93,22 @@ function reduced_motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 // 근거 패널을 연 뒤: 패널 제목이 화면(탭 줄 아래 ~ 화면 아래)에 다 보이면 움직이지 않고, 밖에 있을 때만 제목을 탭 줄 바로 아래로 스크롤한다.
+// 스크롤했으면 true. 초점은 옮기지 않는다(② 근거 패널은 초점이 펼치기 버튼에 남는다).
 function show_evidence_title(id: string = ids.evidence_title) {
   const title = document.getElementById(id);
-  if (!title) return;
+  if (!title) return false;
   const rect = title.getBoundingClientRect();
   const top = bar_bottom() + 8;
-  if (rect.top >= top && rect.bottom <= window.innerHeight) return;
+  if (rect.top >= top && rect.bottom <= window.innerHeight) return false;
   window.scrollBy({ top: rect.top - top, behavior: reduced_motion() ? "auto" : "smooth" });
+  return true;
+}
+// ① HS 후보 패널을 연 뒤(2026-12-08): 제목이 화면 밖이라 스크롤할 때만 제목(tabIndex -1)에 초점도 옮긴다. 그래야 Tab이 패널의 ‘닫기’로 간다.
+// 스크롤은 위 함수가 하므로 초점은 preventScroll로 옮긴다. 제목이 이미 보이면 화면·초점(펼치기 버튼)을 그대로 둔다.
+export function reveal_hs_list_title() {
+  if (!show_evidence_title(sg_hs_ids.title)) return false;
+  document.getElementById(sg_hs_ids.title)?.focus({ preventScroll: true });
+  return true;
 }
 
 // 패널 안 ‘닫기’ 뒤: 초점을 펼치기 버튼으로 돌리고, 그 버튼이 탭 줄에 가렸거나 화면 밖이면 화면 가운데로 옮긴다.
@@ -994,11 +1003,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (active && loaded) report({ stage, ready: true, blocked });
   });
   useEffect(() => register(product.code, (command) => handle.current(command)), [register, product.code]);
-  // 후보 목록을 펼친 뒤: 패널 제목이 화면 밖이면 제목을 탭 줄 바로 아래로 옮긴다(근거 패널과 같은 방식).
+  // 후보 목록을 펼친 뒤: 패널 제목이 화면 밖이면 제목을 탭 줄 바로 아래로 옮기고 제목에 초점을 둔다(reveal_hs_list_title).
   useEffect(() => {
     if (!hs_list_opened.current) return;
     hs_list_opened.current = false;
-    if (hs_list_now) show_evidence_title(sg_hs_ids.title);
+    if (hs_list_now) reveal_hs_list_title();
   });
 
   if (!active) return null;

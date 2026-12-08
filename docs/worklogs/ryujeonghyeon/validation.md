@@ -2477,3 +2477,17 @@
   - 제품 전환(1280): A 펼침 → B(같은 HS, 후보 10개) 접힘 → A 복귀 접힘 → C ‘조회 대기’, 토글·패널 요소 없음 → D ‘후보 0개’, 토글·패널 요소 없음, 출처는 요약 칸에 표시. 국가 전환: 펼침 → 프랑스(토글·패널 없음, CN 흐름의 ‘다음 · 제품 특성’) → 싱가포르 복귀 접힘. ② 탭에 갔다 ①로 돌아오면 접힘.
   - 측정 중 가상 HS 파일에 `19059011`을 넣어 D가 ‘후보 1개’로 나왔다(시험 자료 오류). 이 결과로 후보 1개는 패널 없이 요약 칸에 보임을 확인했고, 행을 `19059911`로 바꿔 D ‘후보 0개’를 다시 확인했다.
 - 미검증: 실제 로컬 ‘HS codes only’ 자료와 Supabase 연결·로그인 상태의 화면, 실제 화면 읽기 프로그램 낭독, Safari·Firefox, 모션 줄이기 설정, `next build`(메인 폴더는 `jspdf` 미설치로 타입 검사 중단 상태).
+
+### 2026-12-08 후속: ① HS 후보 패널을 연 뒤 키보드 초점
+
+- 기대: 제목이 화면 밖이면 Enter → 제목에 초점 → Tab 한 번 → 패널 ‘닫기’ → Enter → 패널 접힘·펼치기 버튼에 초점. 제목이 보이면 Enter 뒤에도 스크롤 0·초점 펼치기 버튼. ② 근거 패널은 기존처럼 초점이 펼치기 버튼에 남음.
+- 격리 브라우저: 지난 작업의 임시 복사본(`.env.local`·`private_data` 없음, SUPABASE·OPENAI 환경변수 해제, 예시 데이터 모드)의 `src`를 현재 작업 트리로 바꾸고 가상 제품·가상 HS 후보 10개만 넣어 `next dev --webpack`. 원본 환경 파일은 읽지 않았다. 헤드리스 Chrome에 CDP 실제 키 입력(Enter·Tab), 시험 시작 때 펼치기 버튼에만 초점을 두고 제목·‘닫기’에는 직접 초점을 주지 않음. 각 키 120ms 뒤 `document.activeElement` 확인.
+  - `REG_BROWSER_URL=http://localhost:3917 … tests/regulations_sg_hs_focus_browser_test.mts` 3개 통과.
+  - 1(1280×900): Enter 직후 `sg_hs_list_title`, `aria-expanded` true, 스크롤 실행 뒤 제목이 탭 줄 아래 화면 안(페이지 끝이라 탭 줄 바로 아래까지는 가지 않고 y≈233) → Tab 직후 `data-sg-hs-close` → Enter 직후 `sg_hs_list_toggle`, 패널 `hidden`, `aria-expanded` false.
+  - 2(1280×1100): Enter 직후·700ms 뒤 모두 초점 `sg_hs_list_toggle`, `scrollY` 0, 패널 열림·제목 화면 안.
+  - 3(1280×500, ②): 근거 패널 Enter 직후 초점 `review_evidence_toggle` 유지, 스크롤은 실행.
+  - 수정 전 동작 대조: 복사본의 effect만 예전 호출(`show_evidence_title`)로 되돌리면 1번이 ‘Enter 직후 초점이 패널 제목’에서 실패했다. 되돌린 뒤 다시 3개 통과.
+  - 첫 실행은 이전 세션의 개발 서버가 3917 포트에 남아 404로 실패했고(시험 환경 문제), 프로세스를 끈 뒤 다시 실행했다. 1번의 제목 위치 단정이 페이지 끝을 고려하지 않아 한 번 실패해 ‘화면 안’ 검사로 고쳤다.
+- 규제 전체 시험 `node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_*.mts`: 326개 중 323개 통과, 실패 0, 건너뜀 3(브라우저 시험, 주소 없음). 단위 시험 파일 6개 통과.
+- 변경 파일 ESLint 통과(`regulation_review.tsx`, 시험 3개). `tsc --noEmit`은 기존 라벨링 `jspdf` 미설치 1건만.
+- 미검증: 390px 등 좁은 화면의 초점 이동, Shift+Tab 역방향, 실제 화면 읽기 프로그램 낭독, Safari·Firefox, 모션 줄이기 설정(즉시 스크롤 경로), 로그인·Supabase 연결 상태.

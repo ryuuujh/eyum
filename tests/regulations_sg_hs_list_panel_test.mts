@@ -116,3 +116,36 @@ test('후보 1개: 요약 칸에 바로 보이고 패널은 없다', () => {
   assert.ok(html.includes(virtual_rows[0].description));
   assert.doesNotMatch(html, /후보 목록 펼치기/);
 });
+
+// 펼친 뒤 초점(2026-12-08 보완): 화면 객체를 흉내 내 reveal_hs_list_title만 시험한다. 실제 Enter·Tab 입력은
+// tests/regulations_sg_hs_focus_browser_test.mts(격리 브라우저)에서 본다.
+function fake_screen(title_top: number) {
+  const calls: string[] = [];
+  const title = { getBoundingClientRect: () => ({ top: title_top, bottom: title_top + 24 }),
+    focus: (opt: FocusOptions) => calls.push(`focus:${opt?.preventScroll === true}`) };
+  const bar = { getBoundingClientRect: () => ({ top: 0, bottom: 60 }) };
+  const g = globalThis as Record<string, unknown>;
+  const saved = { document: g.document, window: g.window };
+  g.document = { getElementById: (id: string) => (id === 'sg_hs_list_title' ? title : id === 'review_step_bar' ? bar : null) };
+  g.window = { innerHeight: 900, matchMedia: () => ({ matches: false }), scrollBy: (opt: ScrollToOptions) => calls.push(`scroll:${opt.top}`) };
+  return { calls, restore: () => { g.document = saved.document; g.window = saved.window; } };
+}
+
+test('패널 제목이 화면 밖이면 스크롤하고 제목에 초점(preventScroll), 이미 보이면 화면·초점을 그대로 둔다', async () => {
+  const { reveal_hs_list_title } = await import('../src/features/regulations/regulation_review.tsx');
+  const below = fake_screen(1000);
+  try {
+    assert.equal(reveal_hs_list_title(), true);
+    assert.deepEqual(below.calls, ['scroll:932', 'focus:true'], '스크롤 한 번 → preventScroll 초점');
+  } finally { below.restore(); }
+  const visible = fake_screen(400);
+  try {
+    assert.equal(reveal_hs_list_title(), false);
+    assert.deepEqual(visible.calls, [], '보이면 스크롤·초점 없음');
+  } finally { visible.restore(); }
+  const hidden_under_bar = fake_screen(30);
+  try {
+    assert.equal(reveal_hs_list_title(), true, '탭 줄에 가린 제목도 화면 밖');
+    assert.deepEqual(hidden_under_bar.calls, ['scroll:-38', 'focus:true']);
+  } finally { hidden_under_bar.restore(); }
+});

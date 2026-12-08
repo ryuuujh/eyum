@@ -1,0 +1,74 @@
+// 시험 전용: 헤드리스 Chrome을 DevTools 프로토콜(CDP)로 조작하는 최소 도우미(추가 패키지 없음, Node 내장 WebSocket).
+// 실제 키 입력(Input.dispatchKeyEvent)으로 Enter·Tab을 누르고, 페이지 안에서 식을 실행해 결과를 읽는다.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+export const chrome_path = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find((item) => item && existsSync(item)) ?? null;
+
+export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+type Message = { id?: number; method?: string; result?: any; error?: unknown }; // eslint-disable-line @typescript-eslint/no-explicit-any
+const keys = { Enter: { code: 'Enter', key_code: 13, text: '\r' }, Tab: { code: 'Tab', key_code: 9, text: '' } } as const;
+
+export async function launch_browser(port: number) {
+  if (!chrome_path) throw new Error('Chrome 없음');
+  const dir = mkdtempSync(path.join(tmpdir(), 'eyum_chrome_'));
+  const proc = spawn(chrome_path, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
+  let target: { type: string; webSocketDebuggerUrl: string } | undefined;
+  for (let i = 0; i < 75 && !target; i++) {
+    try { target = ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as typeof target[]).find((item) => item?.type === 'page'); } catch { /* 아직 시작 전 */ }
+    if (!target) await sleep(200);
+  }
+  if (!target) { proc.kill(); throw new Error('Chrome 연결 실패'); }
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((done) => ws.addEventListener('open', done, { once: true }));
+  let next_id = 0;
+  const waits = new Map<number, { ok: (value: any) => void; bad: (error: Error) => void }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const listeners: ((message: Message) => void)[] = [];
+  ws.addEventListener('message', (event) => {
+    const message = JSON.parse(String(event.data)) as Message;
+    const wait = message.id ? waits.get(message.id) : undefined;
+    if (wait) { waits.delete(message.id!); if (message.error) wait.bad(new Error(JSON.stringify(message.error))); else wait.ok(message.result); }
+    else listeners.forEach((listener) => listener(message));
+  });
+  const send = (method: string, params: object = {}) => new Promise<any>((ok, bad) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const id = ++next_id; waits.set(id, { ok, bad }); ws.send(JSON.stringify({ id, method, params }));
+  });
+  async function evaluate<T>(body: string): Promise<T> {
+    const reply = await send('Runtime.evaluate', { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
+    if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? JSON.stringify(reply.exceptionDetails));
+    return reply.result.value as T;
+  }
+  return {
+    evaluate,
+    viewport: (width: number, height: number) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+    async open(url: string) {
+      await send('Page.enable');
+      const loaded = new Promise<void>((done) => {
+        const listener = (message: Message) => { if (message.method === 'Page.loadEventFired') { listeners.splice(listeners.indexOf(listener), 1); done(); } };
+        listeners.push(listener);
+      });
+      await send('Page.navigate', { url });
+      await loaded;
+    },
+    // 실제 키 입력. 초점이 있는 요소에 브라우저 기본 동작(버튼 누름·초점 이동)이 일어난다.
+    async press(name: keyof typeof keys) {
+      const { code, key_code, text } = keys[name];
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: key_code, ...(text ? { text } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: key_code });
+    },
+    async until(condition: string, ms = 20000) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) { if (await evaluate<boolean>(`return !!(${condition});`)) return; await sleep(150); }
+      throw new Error(`기다리던 상태가 오지 않음: ${condition}`);
+    },
+    close() { try { ws.close(); } catch { /* 이미 닫힘 */ } proc.kill(); setTimeout(() => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* 사용 중 */ } }, 500); },
+  };
+}
