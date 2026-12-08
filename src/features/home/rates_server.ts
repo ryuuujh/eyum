@@ -29,6 +29,8 @@ export type RateTable = {
   ttb: Record<string, number>;
   /** 전신환 송금 보낼 때 */
   tts: Record<string, number>;
+  /** 장부가격 */
+  book: Record<string, number>;
 };
 
 export type RatesPayload = RateTable & {
@@ -68,22 +70,23 @@ function to_number(value: unknown) {
 export function parse_exim_response(json: unknown, codes: readonly string[]): RateTable | null {
   if (!Array.isArray(json)) throw new Error("환율 API 응답 형식이 올바르지 않습니다.");
   if (json.length === 0) return null;
-  const rows = new Map<string, { unit: number; deal: number | null; ttb: number | null; tts: number | null }>();
+  const rows = new Map<string, { unit: number; deal: number | null; ttb: number | null; tts: number | null; book: number | null }>();
   for (const item of json as Record<string, unknown>[]) {
     const result = Number(item?.result);
     if (result_errors[result]) throw new Error(result_errors[result]);
     const raw = typeof item?.cur_unit === "string" ? item.cur_unit.trim() : "";
     const match = raw.match(/^([A-Z]{3})(?:\((\d+)\))?$/);
     if (!match) continue;
-    rows.set(match[1], { unit: match[2] ? Number(match[2]) : 1, deal: to_number(item.deal_bas_r), ttb: to_number(item.ttb), tts: to_number(item.tts) });
+    rows.set(match[1], { unit: match[2] ? Number(match[2]) : 1, deal: to_number(item.deal_bas_r), ttb: to_number(item.ttb), tts: to_number(item.tts), book: to_number(item.bkpr) });
   }
-  const table: RateTable = { rates: {}, ttb: {}, tts: {} };
+  const table: RateTable = { rates: {}, ttb: {}, tts: {}, book: {} };
   for (const code of codes) {
     const row = rows.get(exim_code[code] ?? code);
     if (!row) continue;
     if (row.deal !== null) table.rates[code] = row.deal / row.unit;
     if (row.ttb !== null) table.ttb[code] = row.ttb / row.unit;
     if (row.tts !== null) table.tts[code] = row.tts / row.unit;
+    if (row.book !== null) table.book[code] = row.book / row.unit;
   }
   if (Object.keys(table.rates).length === 0) throw new Error("환율 API 응답에서 필요한 통화를 찾지 못했습니다.");
   return table;
@@ -94,12 +97,15 @@ export function parse_exim_response(json: unknown, codes: readonly string[]): Ra
 const codes = currencies.map((currency) => currency.code);
 /** 고시일 → 받은 값 (같은 고시일은 다시 호출하지 않는다) */
 const by_date = new Map<string, RateTable & { fetched_at: string }>();
+/** 고시가 없던 지난 날(주말·공휴일). 오늘 이전 날은 나중에 고시가 생기지 않으므로 다시 호출하지 않는다 (추이 조회 호출 수 줄이기) */
+const empty_days = new Set<string>();
 let cache: { until: number; data: RatesPayload } | null = null;
 let last_good: RatesPayload | null = null;
 
 async function fetch_day(key: string, date: string) {
   const saved = by_date.get(date);
   if (saved) return saved;
+  if (empty_days.has(date)) return null;
   const url = `${api_url}?authkey=${encodeURIComponent(key)}&searchdate=${date.replace(/-/g, "")}&data=AP01`;
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(timeout_ms), headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`환율 API 응답 오류 (HTTP ${response.status})`);
@@ -107,7 +113,10 @@ async function fetch_day(key: string, date: string) {
     throw new Error("환율 API 응답 형식이 올바르지 않습니다.");
   });
   const table = parse_exim_response(json, codes);
-  if (!table) return null;
+  if (!table) {
+    if (date < today_key()) empty_days.add(date);
+    return null;
+  }
   const row = { ...table, fetched_at: new Date().toISOString() };
   by_date.set(date, row);
   return row;
@@ -163,4 +172,43 @@ export async function get_krw_rates(): Promise<RatesPayload> {
   } catch (error) {
     return fallback(error instanceof Error ? error.message : "알 수 없는 오류");
   }
+}
+
+// ---------------- 최근 추이 (환율 상세 창) ----------------
+
+/** 그래프 기간: 최신 고시일부터 거슬러 올라가는 달력 날 수 (주말·공휴일은 고시가 없어 빠짐) */
+export const history_periods = { "1w": 7, "1m": 31, "3m": 92 } as const;
+export type HistoryPeriod = keyof typeof history_periods;
+const history_parallel = 6; // 한 번에 보내는 요청 수. 날짜마다 1회 호출(모든 통화가 한 번에 옴), 받은 날은 서버 메모리에 저장해 다시 부르지 않음
+// 처음 한 번 호출 수: 1주 약 7회, 1개월 약 31회, 3개월 약 92회 (하루 한도 1,000회). 1년·날짜 직접 지정은 한도·속도 때문에 두지 않음 (2026-12-07)
+
+export type RateHistory = {
+  code: string;
+  period: HistoryPeriod;
+  /** 오래된 날 → 최근. rate는 외화 1단위 = N원 (JPY·IDR도 1단위, 화면에서 100을 곱함) */
+  points: { date: string; rate: number }[];
+  reference_date: string;
+};
+
+export function is_history_period(value: string): value is HistoryPeriod {
+  return Object.hasOwn(history_periods, value);
+}
+
+/** 통화 하나의 기간별 매매기준율. 최신 고시일(get_krw_rates와 같은 날)부터 기간만큼 거슬러 모은다 */
+export async function get_rate_history(code: string, period: HistoryPeriod = "1m"): Promise<RateHistory> {
+  const key = process.env.KOREAEXIM_API_KEY?.trim();
+  if (!key) throw new RatesNotConfiguredError();
+  const latest = await get_krw_rates();
+  const span = history_periods[period];
+  const points: { date: string; rate: number }[] = [];
+  for (let start = 0; start < span; start += history_parallel) {
+    const days = Array.from({ length: Math.min(history_parallel, span - start) }, (_, i) => add_days(latest.reference_date, -(start + i)));
+    const rows = await Promise.all(days.map((day) => fetch_day(key, day)));
+    rows.forEach((row, i) => {
+      const rate = row?.rates[code];
+      if (typeof rate === "number") points.push({ date: days[i], rate });
+    });
+  }
+  if (points.length < 2) throw new Error("이 기간의 환율 추이를 충분히 받지 못했습니다.");
+  return { code, period, points: points.reverse(), reference_date: latest.reference_date };
 }

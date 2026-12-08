@@ -1,19 +1,12 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
+import { accessory_db, accessory_editor_db, accessory_reader_check } from "./data";
 import { build_document_option, type DocumentOption, type StatusRow } from "./document_fields";
+import { SharedDbWriteBlocked } from "@/features/products/data";
 
 const headers = { "Cache-Control": "private, no-store" };
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
-function local_db(request: Request) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return null;
-  const local = ["localhost", "127.0.0.1", "[::1]"];
-  if (process.env.NODE_ENV === "production" || !local.includes(new URL(url).hostname)
-    || !local.includes(new URL(request.url).hostname)) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
-}
+// 12/8: 팀 DB에서는 로그인 토큰(Authorization: Bearer …)이 있어야 읽고, 서류 선택 변경은 담당자만
+const bearer = (request: Request) => request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
 
 export async function read_document_options(request: Request, option_id?: string) {
   if (option_id && !uuid.test(option_id)) return Response.json({ error: "invalid_option_id" }, { status: 400, headers });
@@ -22,8 +15,12 @@ export async function read_document_options(request: Request, option_id?: string
     return Response.json({ error: "selected_required" }, { status: 400, headers });
   }
   const external = params.get("external") === "1";
-  const supabase = local_db(request);
-  if (!supabase) return Response.json({ error: "local_accessory_db_required" }, { status: 503, headers });
+  const supabase = accessory_db();
+  if (!supabase) return Response.json({ error: "accessory_db_required" }, { status: 503, headers });
+  // 12/8 3차 리뷰: 로그인한 계정이어도 혜윰 팀원(app_metadata.eyum_member)이 아니면 403
+  const reader = await accessory_reader_check(bearer(request));
+  if (reader === "login") return Response.json({ error: "login_required" }, { status: 401, headers });
+  if (reader === "member") return Response.json({ error: "member_required" }, { status: 403, headers });
   const projection = "option_id,accessory_id,export_selected,item_name,item_name_en,option_name,management_code,hs6,hsk10,material,origin,unit_weight_g,units_per_ctn,ctn_net_kg,ctn_gross_kg,ctn_l_cm,ctn_w_cm,ctn_h_cm";
   const query = supabase.from("accessory_document_options")
     .select(external ? projection : projection + ",unit_price,currency").order("option_id");
@@ -56,8 +53,12 @@ export async function write_document_selection(request: Request, option_id: stri
     || !("export_selected" in body) || typeof body.export_selected !== "boolean") {
     return Response.json({ error: "invalid_selection" }, { status: 400, headers });
   }
-  const supabase = local_db(request);
-  if (!supabase) return Response.json({ error: "local_accessory_db_required" }, { status: 503, headers });
+  let supabase: Awaited<ReturnType<typeof accessory_editor_db>>;
+  try { supabase = await accessory_editor_db(bearer(request)); }
+  catch (e) {
+    if (e instanceof SharedDbWriteBlocked) return Response.json({ error: "writer_required", message: e.message }, { status: 403, headers });
+    return Response.json({ error: "accessory_db_required" }, { status: 503, headers });
+  }
   const { data, error } = await supabase.rpc("set_accessory_export_selected", {
     p_option_id: option_id, p_selected: body.export_selected,
   });

@@ -45,7 +45,7 @@ def find_materials(text):
     out.sort()
     return out
 
-VACUUM=re.compile(r"진공|이중\s*벽")  # 보온·보냉만으로는 진공 용기(9617)가 아님 (발포 보온 용기 등)
+VACUUM=re.compile(r"(?<!비)진공(?!\s*(?:이\s*)?(?:아님|아닌))|이중\s*벽")  # 보온·보냉만으로는 진공 용기(9617)가 아님 (발포 보온 용기 등)
 COATED=re.compile(r"(PVC|폴리염화비닐|PU|폴리우레탄|실리콘|고무|비닐)\s*(코팅|적층|라미네이트)|(코팅|적층|라미네이트)\s*(직물|원단|천)")
 TEXWORD=re.compile(r"직물|원단|천|폴리에스테르|폴리에스터|나일론|면|코튼|캔버스")
 KNIT=re.compile(r"편물|니트|메리야스|저지")
@@ -181,6 +181,7 @@ def search(inp, use_c=True, long=False, top=30):
     if kind=="cutlery" and nouns[0][2]=="집게" and not FOOD.search(nu):
         kind="clip_office" if OFFICE.search(nu) else "clip"; terms=["클립"]
     # 바닥에 두는 가구가 아니라 작은 진열 소품·벽 부착 소품이면 가구(9403) 아님
+    small_furniture=kind=="furniture" and bool(re.search(r"탁상|소형|미니",nu))
     if kind=="furniture" and re.search(r"소형|미니|탁상|자석|타공판",nu): kind="misc"; terms=[]
     # 플라스틱 원단·필름·시트(완제품이 아님)
     if (kind in ("banner",None) or kind=="print" and re.search(r"(원단|필름\s*롤?)$",name)) and (group in PLASTICS or group=="coated_textile") and re.search(r"원단|필름|시트",name):
@@ -347,6 +348,20 @@ def search(inp, use_c=True, long=False, top=30):
     # 그림·캐릭터 장식용 스티커·데코 테이프는 표시용 라벨(4821·3919)이 아니라 인쇄물(4911)
     if kind in ("label","tape") and re.search(r"데코|장식|꾸미기|다꾸|캐릭터|그림",nu) and not re.search(r"바코드|표시|안내|경고|주의|정보",nu):
         heads_override=["4911"]; kind="print"; terms=[]
+    # 12/7 펄프(제지용 펄프)로 만든 트레이 · 용기 · 접시는 몰드 펄프 제품(4823.70)이 우선 (관세청 결정 사례)
+    if group=="pulp" and kind in ("tray","pack","tableware","closure") and preferred_prefix is None and not heads_override:
+        preferred_prefix="482370"
+    # 12/7 관세청 사례 29건 반영: 뜨개(편물) 모자는 6505.00-901x, 탁상용 작은 나무 진열 소품은 제94류 가구가 아닌 4420.90,
+    # 볼체인(구슬 줄)에 장식만 단 열쇠고리는 철강 체인(7315.89)
+    if kind=="headwear" and re.search(r"편물|니트|뜨개|메리야스",nu) and preferred_prefix is None and not heads_override:
+        preferred_prefix="650500901"
+    if small_furniture and group=="wood" and preferred_prefix is None and not heads_override:
+        heads_override=["4420"]; preferred_prefix="4420909020"
+    if kind=="keyring" and re.search(r"볼\s*체인|구슬\s*줄",nu) and group in ("steel","stainless") and preferred_prefix is None and not heads_override:
+        heads_override=["7315"]; preferred_prefix="731589"
+    # 12/7 '비진공 · 진공 아님'이라고 적은 스테인리스 텀블러는 진공 용기(9617)가 아니라 식탁용품(7323.93)
+    if kind=="tumbler" and group=="steel" and re.search(r"비진공|진공\s*(?:이\s*)?(?:아님|아닌)",nu) and not f["vacuum"] and not heads_override:
+        kind="tableware"; heads_override=["7323"]; preferred_prefix="732393"
     if kind in ("tableware","tumbler","kitchen","pack","box","bottle_pack") and f["vacuum"]: kind="vacuum"; terms=["진공 플라스크","보온 도시락"]+terms
     mat_terms=[t for m in f["mats"][:2] for t in m[3]]
     if kind in ("sheet","sheet_layered"):

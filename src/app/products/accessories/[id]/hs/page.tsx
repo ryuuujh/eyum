@@ -1,23 +1,17 @@
 // 이미 있는 부속물품 · 옵션의 HS 찾기 (Claude, 11/28). 목록 [HS 찾기] · 옵션 추가 뒤 여기로 온다
-import { notFound } from 'next/navigation';
-import { PageHeader } from '@/components/ui';
+// 12/8 PR #42 리뷰: 내용은 로그인한 팀원만 보이도록 브라우저에서 읽는다 (AccessoryHsPage)
+import { render_stamp } from '@/features/accessories/data';
 import { ProductsScreen } from '@/components/ui/products_screen';
-import { get_accessory } from '@/features/accessories/data';
-import { HsFinder } from '@/features/accessories/components/hs_finder';
+import { AccessoryHsPage } from '@/features/accessories/components/accessory_hs_page';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AccessoryHsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ option?: string }> }) {
+export default async function AccessoryHsRoute({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ option?: string }> }) {
   const { id } = await params;
   const { option } = await searchParams;
-  const a = await get_accessory(id).catch(() => null);
-  const o = a?.options.find((x) => x.optionId === option) ?? a?.options.find((x) => x.isDefault);
-  if (!a || !o) notFound();
   return (
     <ProductsScreen searchParams={searchParams}>
-      <PageHeader back={{ href: '/products#accessories', label: '제품 목록' }} title={`HS 찾기 · ${a.name}${o.optionName ? ` (${o.optionName})` : ''}`}
-        sub={o.hs6 ? '지금 확정한 HS가 있어요. 새로 고르면 이전 기록은 남고 새 코드로 바뀌어요.' : undefined} />
-      <HsFinder key={o.optionId} target={{ id: a.id, optionId: o.optionId, name: a.name, material: o.material, purpose: o.purpose }} />
+      <AccessoryHsPage id={id} option={option} stamp={render_stamp()} />
     </ProductsScreen>
   );
 }

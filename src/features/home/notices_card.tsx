@@ -10,9 +10,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import styles from "../../app/home.module.css";
+import { account_access_token, useAccount } from "../login_management/account_session";
 import { hq_timezone } from "./home_constants";
 import { demo_notices } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
+import { request_home_notice } from "./notice_request";
 import { mark_notices_done, mark_notices_read, purge_notices, unmark_notices_done, useNoticesDone, useNoticesPurged, useNoticesRead } from "./home_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
@@ -75,7 +77,7 @@ function parse_notices(json: unknown, source: Source): Notice[] | null {
 
 async function fetch_source(source: Source): Promise<SourceResult> {
   try {
-    const response = await fetch(source.url, { cache: "no-store" });
+    const response = await request_home_notice(source.url, account_access_token);
     if (response.status === 404) return { source, status: "not_connected" };
     if (!response.ok) return { source, status: "error", message: `${source.label} 알림을 불러오지 못했습니다 (${response.status})` };
     const notices = parse_notices(await response.json(), source);
@@ -212,6 +214,11 @@ function demo_results(): SourceResult[] {
 }
 
 export function NoticesCard() {
+  const { user_id, status } = useAccount();
+  return <AccountNoticesCard key={user_id ?? status} />;
+}
+
+function AccountNoticesCard() {
   const [results, set_results] = useState<SourceResult[] | null>(null);
   const [show_all, set_show_all] = useState(false);
   const [show_done, set_show_done] = useState(false);

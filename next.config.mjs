@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const next_config = {
   devIndicators: false,
-  experimental: { serverActions: { bodySizeLimit: 4_400_000 } },
+  experimental: { serverActions: { bodySizeLimit: 11_000_000 } },
 };
 
 export default next_config;

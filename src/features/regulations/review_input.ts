@@ -9,7 +9,10 @@ import type { Answer, Answers, Texts } from "./screening";
 import { apply_answer } from "./sfa_meat_fat";
 
 // by: ai = 의미 검증을 통과한 AI 문장, base = 기본(검토된) 문장
-export type ShownWording = { text: string; by: "ai" | "base" };
+// text: 답한 순간 화면에 보인 문장 그대로(저장 이력용). 순서가 바뀌어도 고치지 않는다.
+// template(2026-12-06 보완, AI 문장만): 대상 자리({대상})를 비운 AI 문장. 편집 화면은 이것과 지금 제품 정보(구성품 ID → 현재 번호 붙은 이름)로 제목을 다시 만든다.
+//   없으면(기본 문장, 2026-12-05 초안) 편집 화면은 지금 기본 제목을 쓴다(question_title.ts).
+export type ShownWording = { text: string; by: "ai" | "base"; template?: string };
 export type Shown = Partial<Record<string, ShownWording>>;
 export type ReviewInput = { answers: Answers; texts: Texts; shown?: Shown };
 export const empty_input: ReviewInput = { answers: {}, texts: {} };
@@ -27,6 +30,9 @@ export function keep_shown(shown: Shown | undefined, answers: Answers): Shown | 
   for (const id of ids) if (answers[id] !== undefined) next[id] = shown[id];
   return next;
 }
+// 저장할 문구 기록의 형태(대상 자리 템플릿은 AI 문장에만 둔다)
+export const recorded_wording = ({ text, by, template }: ShownWording): ShownWording =>
+  by === "ai" && typeof template === "string" && template.includes("{대상}") ? { text, by, template } : { text, by };
 const with_shown = (answers: Answers, texts: Texts, shown: Shown | undefined): ReviewInput =>
   shown && Object.keys(shown).length ? { answers, texts, shown } : { answers, texts };
 
@@ -42,7 +48,7 @@ export function apply_choice(input: ReviewInput, id: string, value: Answer, word
   const answers = apply_answer(input.answers, id, value);
   if (answers === input.answers) return input;
   const shown: Shown = { ...keep_shown(input.shown, answers) };
-  if (wording) shown[id] = { text: wording.text, by: wording.by }; else delete shown[id];
+  if (wording) shown[id] = recorded_wording(wording); else delete shown[id];
   return with_shown(answers, without(input.texts, fr_texts_cleared_by_choice(id)), shown);
 }
 

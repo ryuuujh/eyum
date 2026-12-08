@@ -1,6 +1,6 @@
 // 등록 · 수정 화면의 입력 모델과 저장 규칙 (Claude)
 // 규칙: 사람이 새로 적거나 바꾼 값 = confirmed. 빈 칸은 답변(제조사에 확인 중 등)에 따라 상태를 정한다.
-import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type LabelPackLevel, type LabelText, type Nutrition,
+import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type LabelNutrition, type LabelPackLevel, type LabelText, type Nutrition,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
@@ -12,6 +12,182 @@ export function composite_text(src: Record<string, unknown> | null | undefined, 
   const c = COMPOSITE_FIELDS[key];
   const v = c.cols.map((k) => src?.[k]).map((x) => (x == null ? '' : String(x).trim()));
   return v.some((x) => x !== '') ? v.map((x) => x || '?').join(' × ') : '';
+}
+
+// ---- 완제품 표시 영양정보 (12/7) ----
+/** 표시 영양정보 항목 이름 · 단위 (화면 · 글 모양 공통) */
+export const LABEL_NUT_NAMES: Record<keyof Nutrition, [string, string]> = {
+  kcal: ['열량', 'kcal'], sodium_mg: ['나트륨', 'mg'], carb_g: ['탄수화물', 'g'], sugar_g: ['당류', 'g'], fat_g: ['지방', 'g'],
+  sat_fat_g: ['포화지방', 'g'], trans_fat_g: ['트랜스지방', 'g'], cholesterol_mg: ['콜레스테롤', 'mg'], protein_g: ['단백질', 'g'], fiber_g: ['식이섬유', 'g'],
+};
+export type LabelNutForm = { basis: string; values: Record<keyof Nutrition, string> };
+export const empty_label_nut = (): LabelNutForm => ({ basis: '', values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, ''])) as LabelNutForm['values'] });
+const label_nut_form = (n: LabelNutrition | null): LabelNutForm => (n ? { basis: n.basis ?? '', values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, n.values[k] == null ? '' : String(n.values[k])])) as LabelNutForm['values'] } : empty_label_nut());
+
+/** DB에서 읽은 표시 영양정보를 정해진 모양으로만 받는다 (12/8: 저장본이 깨져 basis가 숫자 · values가 글이면 목록 · 상세 · 라벨 통로가 500으로 죽었음).
+ *  기준은 글자일 때만, 값은 영양 항목 중 숫자로 읽히는 것만. 숫자가 하나도 없으면 null */
+export function clean_label_nutrition(x: unknown): LabelNutrition | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = x as { basis?: unknown; values?: unknown };
+  const src = o.values && typeof o.values === 'object' && !Array.isArray(o.values) ? (o.values as Record<string, unknown>) : {};
+  const values: LabelNutrition['values'] = {};
+  for (const k of NUTRIENT_KEYS) {
+    const v = src[k];
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    if (Number.isFinite(n) && n >= 0) values[k] = n;   // 12/8 3차 리뷰: 음수는 영양 수치가 아니다
+  }
+  if (!Object.keys(values).length) return null;
+  return { basis: typeof o.basis === 'string' ? o.basis : null, values };
+}
+
+/** 상태 · 화면용 한 줄: "1컵(110g)당 · 열량 250 kcal · 나트륨 410 mg". 숫자가 하나도 없으면 '' */
+export function label_nutrition_text(n: { basis?: string | null; values: Partial<Record<keyof Nutrition, string | number | null>> } | null | undefined): string {
+  if (!n || typeof n !== 'object') return '';
+  if (!n.values || typeof n.values !== 'object') return '';
+  const parts = NUTRIENT_KEYS.filter((k) => n.values[k] != null && String(n.values[k]).trim() !== '')
+    .map((k) => `${LABEL_NUT_NAMES[k][0]} ${String(n.values[k]).trim()} ${LABEL_NUT_NAMES[k][1]}`);
+  if (!parts.length) return '';
+  return [typeof n.basis === 'string' ? n.basis.trim() : '', ...parts].filter(Boolean).join(' · ');
+}
+
+const LABEL_NUT_NAME: Record<keyof Nutrition, RegExp> = {
+  kcal: /열량|칼로리|에너지|energy|calories/i,
+  sodium_mg: /나트륨|sodium/i,
+  carb_g: /탄수화물|carbohydrates?/i,
+  sugar_g: /당류|sugars?/i,
+  fat_g: /(?<!포화|트랜스|saturated |trans )(?:지방|fat)(?!산)/i,
+  sat_fat_g: /포화지방|saturated fat/i,
+  trans_fat_g: /트랜스지방|trans fat/i,
+  cholesterol_mg: /콜레스테롤|cholesterol/i,
+  protein_g: /단백질|protein/i,
+  fiber_g: /식이섬유|dietary fib(?:er|re)/i,
+};
+const ANY_NUT_NAME = new RegExp(Object.values(LABEL_NUT_NAME).map((r) => r.source).join('|'), 'i');
+const MASS: Record<string, number> = { g: 1, mg: 1e-3, '㎎': 1e-3, 'µg': 1e-6, 'μg': 1e-6, mcg: 1e-6, '㎍': 1e-6 };
+const fmt_num = (n: number) => String(Number(n.toFixed(4)));
+
+const MASS_UNIT = 'kcal|㎉|kj|mg|㎎|µg|μg|mcg|㎍|g';
+// "나트륨(mg/100g) 173.21"처럼 항목 이름 바로 뒤 괄호에 단위(와 기준)를 적은 표 머리 (12/8 PR #42 2차 리뷰)
+const HEAD_UNIT = new RegExp(`^\\s*[(\\[（]\\s*(${MASS_UNIT})\\s*(?:\\/\\s*\\d+(?:\\.\\d+)?\\s*(?:g|ml)\\s*)?[)\\]）]`, 'i');
+// 기준 양("/100g", "100g당", "(110g)")은 값이 아니다. 숫자를 고르기 전에 지운다
+const BASIS_IN_SEGMENT = /\/\s*\d+(?:\.\d+)?\s*(?:g|ml)\b|\(?\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)?\s*당|\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)|per\s*\d+(?:\.\d+)?\s*(?:g|ml)\b/gi;
+/** '미만 · 이하 · <' 같은 조건이 붙은 값 (정확한 수치가 아님) */
+export const NUTRIENT_CONDITION = /미만|이하|초과|이상|[<>≤≥＜＞]|less than|not more than|under|below|over/i;
+/** 'mg/kg' · 'g/L' · 'per kg' · 'ppm'처럼 100g당 · 100mL당이 아닌 단위 */
+export const OTHER_DENOMINATOR = /(?:\/|per)\s*(?:1\s*)?(?:kg|㎏|l|ℓ|리터)(?![a-z])|ppm|ppb|mg\s*%/i;
+/** 천 단위 쉼표만 지운다 ('1,050' → '1050'). '0,5' 같은 소수 쉼표는 그대로 둔다 */
+export const strip_thousands = (text: string) => text.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (m) => m.replace(/,/g, ''));
+/** '10~20 mg' · '10-20 mg' · '10 mg ~ 20 mg' 같은 범위 */
+export const NUMBER_RANGE = new RegExp(`[~∼～〜]|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
+const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
+
+/** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
+ *  (12/8 PR #42 리뷰: '열량 840 kJ / 200 kcal'에서 840을 kcal로, '나트륨 500 µg'을 500 mg으로 넣던 문제)
+ *  (12/8 2차 리뷰: '나트륨(mg/100g) 173.21'에서 기준 100g을 값으로 보고 100,000mg으로 넣던 문제 → 머리 단위를 쓰고 기준 양은 지움) */
+export function label_amount(key: keyof Nutrition, segment: string): string | null {
+  // 12/8 3차 리뷰: '5 mg 미만'을 5로, '350 mg/kg'을 100g당 350 mg으로 넣던 문제 → 조건이 붙었거나 kg · L당 · ppm으로 적힌 값은 넣지 않는다
+  if (NUTRIENT_CONDITION.test(segment) || OTHER_DENOMINATOR.test(segment)) return null;
+  const head = segment.match(HEAD_UNIT);
+  const head_unit = head ? unit_key(head[1]) : '';
+  // 12/8 통합 검토 1번: '0,5 g'를 5 g로, '10~20 mg'를 20 mg로 넣던 문제 → 천 단위 쉼표(1,050)만 지우고, 소수 쉼표 · 범위는 넣지 않는다(직접 확인)
+  const body = strip_thousands(head ? segment.slice(head[0].length) : segment).replace(BASIS_IN_SEGMENT, ' ');
+  if (/\d,\d/.test(body) || NUMBER_RANGE.test(body)) return null;
+  const pairs = [...body.matchAll(new RegExp(`([+−-]?\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
+    .map((m) => ({ n: Number(m[1].replace('−', '-')), unit: m[2] ? unit_key(m[2]) : head_unit }));
+  if (pairs.some(({ n }) => n < 0)) return null;
+  const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
+  const exact = pairs.find((x) => x.unit === want);
+  if (exact) return fmt_num(exact.n);
+  if (want === 'kcal') {
+    const kj = pairs.find((x) => x.unit === 'kj');
+    if (kj) return fmt_num(kj.n / 4.184);
+  } else {
+    const other = pairs.find((x) => x.unit in MASS);
+    if (other) return fmt_num((other.n * MASS[other.unit]) / MASS[want]);
+  }
+  // 단위가 하나도 안 붙은 숫자는 표의 기본 단위로 본다. 다른 단위(%, kJ 등)만 있으면 넣지 않는다
+  return pairs[0] && pairs[0].unit === '' ? fmt_num(pairs[0].n) : null;
+}
+
+/** 구성품 성적서 한 칸 (예: "나트륨(mg/100g) 173.21", "100g당 57kcal", "1.2 g"). 표시 영양정보와 같은 규칙으로 고르고,
+ *  단위가 없으면 해당 칸 기준으로 읽고, 지원하지 않는 단위는 비워 둔다. */
+export function component_nutrient_amount(key: keyof Nutrition, raw: string): string {
+  return label_amount(key, raw.replace(LABEL_NUT_NAME[key], '')) ?? '';
+}
+
+/** 구성품 영양값(100g당 · 100mL당 칸)에 넣을 수 없는 이유. 값과 그 근거 글을 같이 본다 (12/8 PR #42 3차 리뷰).
+ *  - 그 항목 줄에 '미만 · 이하' 조건이 붙음 → 'cond'
+ *  - 'mg/kg' · 'ppm'처럼 다른 단위 → 'unit'
+ *  - 근거에 '1회 제공량당 · 25g당 · 1봉당'처럼 100g당이 아닌 기준 → 'basis'
+ *  근거가 여러 항목을 한 줄에 적었으면 그 항목 이름 뒤 ~ 다음 항목 이름 앞까지만 조건 · 단위를 본다 */
+export function component_nutrient_block(key: keyof Nutrition, raw: string, evidence = ''): 'cond' | 'unit' | 'basis' | null {
+  const at = evidence.match(LABEL_NUT_NAME[key]);
+  let own = evidence;
+  if (at) {
+    const rest = evidence.slice((at.index ?? 0) + at[0].length).split('\n')[0];
+    const next = rest.search(ANY_NUT_NAME);
+    own = next >= 0 ? rest.slice(0, next) : rest;
+  }
+  const text = `${raw} ${own}`;
+  if (NUTRIENT_CONDITION.test(text)) return 'cond';
+  if (OTHER_DENOMINATOR.test(text) || /\d,\d/.test(strip_thousands(text)) || NUMBER_RANGE.test(strip_thousands(text).replace(BASIS_IN_SEGMENT, ' '))) return 'unit';
+  const all = `${raw} ${evidence}`;
+  if (/1\s*회\s*(?:제공량|분량)|제공량\s*당|per\s*serving|serving\s*size|\d+\s*(?:회|봉|포|팩|개|컵|인분|조각)\s*(?:\([^)]*\))?\s*당/i.test(all)) return 'basis';
+  if ([...all.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:g|ml)\s*\)?\s*당/gi)].some((m) => Number(m[1]) !== 100)) return 'basis';
+  // '530 mg/25 g' · '530 mg per 25 g' (12/8 통합 검토 1번)
+  if ([...all.matchAll(/(?:\/|per)\s*(\d+(?:\.\d+)?)\s*(?:g|ml)\b/gi)].some((m) => Number(m[1]) !== 100)) return 'basis';
+  return null;
+}
+
+/** 표시 영양정보의 기준 ("1컵(110g)당", "1회 제공량(110g)당", "100g당"). 표 머리 "(mg/100g)"만 있으면 "100g당" (12/8 2차 리뷰) */
+function label_nutrition_bases(text: string): string[] {
+  const per = [...text.matchAll(/((?:1\s*회\s*제공량|1\s*회\s*분량|총\s*내용량|\d+\s*(?:개|컵|봉|팩|회|인분|포|조각))?\s*(?:\(\s*\d+(?:\.\d+)?\s*(?:g|mL|ml)\s*\)|\d+(?:\.\d+)?\s*(?:g|mL|ml))\s*당|(?:1\s*회\s*제공량|총\s*내용량)\s*당|\d+\s*(?:개|컵|봉|팩|포|조각)\s*당)/g)];
+  const head = [...text.matchAll(/\/\s*(\d+(?:\.\d+)?)\s*(g|mL|ml)\b/g)];
+  // 12/8 통합 검토 1번: '1회 제공량 기준' · 'per serving (30 g)' · 'per 25 g'도 기준으로 본다 (100g당 값과 섞이면 어느 값이 어느 기준인지 알 수 없다)
+  const serving = [...text.matchAll(/(?:1\s*회\s*)?(?:제공량|분량)\s*(?:\([^)]*\)\s*)?기준|per\s*serving(?:\s*\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\))?/gi)];
+  const per_en = [...text.matchAll(/per\s*(\d+(?:\.\d+)?)\s*(g|ml)\b/gi)];
+  const unit = (u: string) => (u.toLowerCase() === 'ml' ? 'mL' : 'g');
+  const bases = [...per.map((match) => match[1].trim()), ...head.map((match) => `${match[1]}${unit(match[2])}당`),
+    ...per_en.map((match) => `${match[1]}${unit(match[2])}당`), ...serving.map(() => '1회 제공량당')];
+  // 같은 기준을 다르게 적은 것은 하나로 센다 ('1회 제공량(30g)당' = 'per serving')
+  const key = (basis: string) => (/제공량|분량/.test(basis) ? 'serving' : basis.replace(/\s+/g, '').toLowerCase());
+  const unique = new Map<string, string>();
+  for (const basis of bases) if (!unique.has(key(basis)) || (basis.length > unique.get(key(basis))!.length && key(basis) === 'serving')) unique.set(key(basis), basis);
+  return [...unique.values()];
+}
+
+export function label_nutrition_basis(text: string): string {
+  const bases = label_nutrition_bases(text);
+  return bases.length === 1 ? bases[0] : '';
+}
+
+/** 자료 글 → 표시 영양정보 ("1컵(110g)당 250 kcal, 나트륨 410 mg"). 기준은 첫 "…당" 앞부분 */
+export function parse_label_nutrition(text: string): LabelNutForm {
+  const out = empty_label_nut();
+  const bases = label_nutrition_bases(text);
+  if (bases.length > 1) return out;
+  out.basis = bases[0] ?? '';
+  for (const k of NUTRIENT_KEYS) {
+    const m = text.match(LABEL_NUT_NAME[k]);
+    let v: string | null = null;
+    if (m) {
+      const rest = text.slice((m.index ?? 0) + m[0].length).split('\n')[0];
+      const next = rest.search(ANY_NUT_NAME);
+      v = label_amount(k, next >= 0 ? rest.slice(0, next) : rest);
+    } else if (k === 'kcal') {
+      // 이름 없이 적힌 열량 ('100g당 250 kcal'). 앞뒤에 '<' · '미만' · 범위가 붙어 있으면 정확한 수치가 아니다 (12/8 통합 검토 1번: '<5 kcal'가 5로 들어감)
+      const flat = strip_thousands(text);
+      const bare = flat.match(/[+−-]?\d+(?:[.,]\d+)?\s*(?:kcal|㎉)/i);
+      if (bare) {
+        const at = bare.index ?? 0;
+        const before = flat.slice(Math.max(0, at - 12), at), after = flat.slice(at + bare[0].length, at + bare[0].length + 8);
+        const limited = /(?:[<>≤≥＜＞]|less than|not more than|under|below|over|\d\s*[~∼～〜–—-])\s*$/i.test(before) || /^\s*(?:미만|이하|초과|이상|[~∼～〜])/.test(after);
+        v = limited ? null : label_amount(k, bare[0]);
+      }
+    }
+    if (v) out.values[k] = v;
+  }
+  return out;
 }
 
 /** 빈 칸에 고르는 답변. confirm = 값이 맞다고 확인 */
@@ -26,7 +202,7 @@ export const ANSWER_LABEL: Record<Exclude<Answer, '' | 'confirm'>, string> = {
 export const PRODUCT_TEXT_KEYS = [
   'name_ko', 'name_en', 'net_content_value', 'net_content_unit', 'net_content_note', 'serving_desc', 'servings_per_pack',
   'storage_condition', 'date_type', 'date_period', 'manufacturer_name', 'finished_country', 'gtin', 'halal', 'storage_text', 'cooking_en',
-  'caution_en', 'claims', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm',
+  'caution_en', 'claims', 'food_type_kr', 'report_no', 'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm',
 ] as const;
 export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
@@ -60,6 +236,7 @@ export type ProductForm = {
   p: Record<(typeof PRODUCT_TEXT_KEYS)[number], string>;
   comps: CompForm[];
   packaging: { part: string; material: string; separable: '' | '분리됨' | '붙어 있음' }[];
+  label_nut: LabelNutForm;                      // 완제품 표시 영양정보 (12/7)
   exp: Record<(typeof EXPORT_TEXT_KEYS)[number], string>;
   labels: { language: string; pack_level: LabelPackLevel; item_key: LabelItemKey; text: string; source: string }[];   // 기존 라벨 문구
   answers: Record<string, Answer>;              // key: statusKey()
@@ -139,6 +316,7 @@ export function tracked_fields(f: ProductForm): Tracked[] {
   const pv = (k: string): string => {
     if (k === 'packaging') return f.packaging.filter((x) => x.material.trim()).map((x) => `${x.part} ${x.material}`).join(', ');
     if (k === 'halal') return blank_tri(f.p.halal);
+    if (k === 'label_nutrition') return label_nutrition_text(f.label_nut);
     if (k in COMPOSITE_FIELDS) return composite_text(f.p, k);
     return s((f.p as Record<string, string>)[k]).trim();
   };
@@ -176,8 +354,9 @@ export function start_new_nutrition(c: CompForm): CompForm {
 }
 
 export function nutrition_basis_units(source: string): Set<'g' | 'mL'> {
-  return new Set([...source.matchAll(/100[ \t]*(ml|g)[ \t]*당|per[ \t]*100[ \t]*(ml|g)\b/gi)]
-    .map((m) => (m[1] ?? m[2]).toLowerCase() === 'g' ? 'g' : 'mL'));
+  // 시험성적서 표의 항목 단위 '열량(kcal/100g)' · '나트륨(mg/100g)'처럼 '/100g'으로 적힌 기준도 100g당으로 읽는다 (12/8 떡볶이떡-s 성적서)
+  return new Set([...source.matchAll(/100[ \t]*(ml|g)[ \t]*당|per[ \t]*100[ \t]*(ml|g)\b|\/[ \t]*100[ \t]*(ml|g)\b/gi)]
+    .map((m) => (m[1] ?? m[2] ?? m[3]).toLowerCase() === 'g' ? 'g' : 'mL'));
 }
 
 export function content_amount_warning(f: ProductForm): string | null {
@@ -220,6 +399,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
       };
     }),
     packaging: (d?.packaging ?? []).map((x) => ({ part: x.part, material: s(x.material), separable: (x.separable ?? '') as '' })),
+    label_nut: label_nut_form(clean_label_nutrition(p.label_nutrition)),
     exp: Object.fromEntries(EXPORT_TEXT_KEYS.map((k) => [k, s(d?.exportInfo?.[k as keyof ProductExport])])) as ProductForm['exp'],
     labels: (d?.labelTexts ?? []).map((x) => ({ language: x.language, pack_level: x.pack_level, item_key: x.item_key, text: x.text, source: s(x.source) })),
     answers: {},
@@ -314,7 +494,7 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const extras = c.extra_nutrition ?? [];
     if (extras.length > 50 || extras.some((row) => !extra_nutrient_valid(row))
       || new Set(extras.map(({ name }) => nutrient_name_key(name))).size !== extras.length) {
-      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인해 주세요. 같은 성분은 한 번만 입력할 수 있어요.`, tab: 'nutrition' });
+      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인해 주세요. 같은 성분은 한 번만 입력할 수 있습니다.`, tab: 'nutrition' });
     }
     if (!(decimal_value(c.amount) > 0)) issue('amount', `${label}의 양은 0보다 큰 숫자 소수점은 점(.) 사용`);
     const quantity = decimal_value(c.quantity);
@@ -328,6 +508,9 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const value = f.p[key as keyof ProductForm['p']];
     if (value.trim() && !(decimal_value(value) > 0)) e.push({ message: `${label}을(를) 0보다 큰 숫자로 입력 소수점은 점(.) 사용`, tab: 'basic', field: key });
   }
+  const bad_label = NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '' && !(decimal_value(f.label_nut.values[k]) >= 0));
+  if (bad_label.length) e.push({ message: `완제품 표시 영양정보는 0 이상의 숫자만 가능 (${bad_label.map((k) => LABEL_NUT_NAMES[k][0]).join(', ')}).`, tab: 'nutrition' });
+  if (NUTRIENT_KEYS.some((k) => f.label_nut.values[k].trim() !== '') && !f.label_nut.basis.trim()) e.push({ message: '완제품 표시 영양정보의 기준 입력 (예: 1컵(110g)당)', tab: 'nutrition' });
   for (const [key, issue] of Object.entries(export_issues(f.exp))) {
     const label = EXPORT_FIELDS.find((field) => field.key === key)?.label ?? '수출 · 물류';
     e.push({ message: `${label}: ${issue}`, tab: 'export' });
@@ -375,7 +558,7 @@ export function nutrition_final_errors(f: ProductForm, before: ProductDetail | n
     const source_unit = bases.size === 1 ? [...bases][0] : null;
     if (has && source_unit && source_unit !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${source_unit}당인데 구성품 단위는 ${c.unit}임. 단위에 맞는 영양값 재입력 또는 자료 출처 수정 필요.`);
     if (has && !source_unit && old && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g')) {
-      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 달라요. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
+      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 다릅니다. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
     }
     if (has && old && old.unit === c.unit && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g') && !c.nutrition_replaced) {
       e.push(`${nm}: 이전 기준 수치가 섞이지 않게 영양성분 탭에서 새 기준으로 재입력`);
@@ -395,6 +578,8 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   const p: Record<string, unknown> = { id: f.id, code: f.code, status: before?.product.status ?? 'draft', export_selected: before?.product.export_selected ?? false };
   for (const k of PRODUCT_TEXT_KEYS) p[k] = Object.hasOwn(PRODUCT_NUMBER_LABELS, k) ? num(f.p[k]) : txt(f.p[k]);
   p.halal = f.p.halal || '미확인';
+  const label_values = Object.fromEntries(NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '').map((k) => [k, num(f.label_nut.values[k])]));
+  p.label_nutrition = Object.keys(label_values).length ? ({ basis: txt(f.label_nut.basis), values: label_values } satisfies LabelNutrition) : null;
 
   const components: Component[] = f.comps.map((c) => {
     const old = base?.components.find((x) => x.component.id === c.id);
@@ -481,5 +666,38 @@ export function comp_from_library(l: { component: Component; nutrition: Nutritio
     unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
     ingredients: ingredients_text(l.ingredients),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
+  };
+}
+
+/** 예전 버전 화면이 이 브라우저에 남긴 임시 저장본(이어서 쓰기)을 지금 양식으로 맞춘다 (12/8 통합 검토 3번).
+ *  옛 양식에는 표시 영양정보(label_nut) · 식품유형 · 품목보고번호 칸이 없어 영양성분 탭 · 저장 검사에서 화면이 죽었다.
+ *  사용자가 써 둔 내용은 그대로 두고, 초안에 없던 칸만 지금 서버에서 읽은 값(current)으로 채운다.
+ *  기준본(baseline)에도 같은 값을 채우므로 그 칸은 '내가 안 바꾼 칸'이 되어 서버에 나중에 저장된 값이 유지된다. 모양이 아니면 null */
+export function upgrade_draft_form(draft: unknown, current: ProductForm): ProductForm | null {
+  const is_obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!is_obj(draft) || !is_obj(draft.p) || !Array.isArray(draft.comps)) return null;
+  const d = draft as unknown as Partial<ProductForm> & { p: ProductForm['p']; comps: CompForm[] };
+  const text = <T extends Record<string, string>>(now: T, old: unknown): T => ({
+    ...now, ...(is_obj(old) ? Object.fromEntries(Object.entries(old).filter(([, v]) => typeof v === 'string')) : {}),
+  });
+  const nut = d.label_nut as unknown;
+  const label_ok = is_obj(nut) && typeof nut.basis === 'string' && is_obj(nut.values);
+  const by_id = new Map(current.comps.map((c) => [c.id, c]));
+  return {
+    ...current,
+    ...d,
+    id: typeof d.id === 'string' ? d.id : current.id, code: typeof d.code === 'string' ? d.code : current.code, isNew: typeof d.isNew === 'boolean' ? d.isNew : current.isNew,
+    p: text(current.p, d.p),
+    exp: text(current.exp, d.exp),
+    label_nut: label_ok ? { basis: (nut as LabelNutForm).basis, values: text(empty_label_nut().values, (nut as LabelNutForm).values) } : structuredClone(current.label_nut),
+    comps: d.comps.filter(is_obj).map((c) => {
+      const part = c as unknown as CompForm;
+      const template = by_id.get(part.id) ?? new_comp();
+      return { ...template, ...part, steamed: part.steamed || '미확인', nutrition: text(empty_nut(), part.nutrition),
+        ingredients: typeof part.ingredients === 'string' ? part.ingredients : template.ingredients };
+    }),
+    packaging: Array.isArray(d.packaging) ? d.packaging : current.packaging,
+    labels: Array.isArray(d.labels) ? d.labels : current.labels,
+    answers: is_obj(d.answers) ? d.answers as ProductForm['answers'] : {},
   };
 }
