@@ -652,3 +652,103 @@
 - 후속 (Address 1·2 한국어 설명, 도시·우편번호)
   - 수행 방법 / 결과: 타입 검사·린트 오류 0. Playwright(1440px)에서 바이어 칸 "Address 1 (도로명·번지)" · "Address 2 (건물·층·호수, 선택)" · "도시" · "우편번호", 네 칸 이름 모두 한 줄(높이 19px), 입력 칸 같은 줄(폭 299·456·157·126px). 누락 카드 "바이어 도시: 미입력" · "바이어 우편번호: 미입력"
   - 미검증: 좁은 화면에서 칸 이름 줄바꿈, PI 확인 창 칸 이름(코드만 확인)
+
+## 2026-12-07 / PI 불러오기에서 AI 주소 분리 제거
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI CSV(회사·주소 4줄·결제조건·인코텀즈) 업로드, 확인 창 표 읽기, 네트워크 요청 중 `address_split` 검색
+- 관찰한 결과: 타입 검사·린트 오류 0. 확인 창에 "주소 일괄 입력 = 12 Rue de la Paix, Batiment B, 75002 Paris", 주소 1 "12 Rue de la Paix", 주소 2 "Batiment B", 도시 "Paris", 우편번호 "75002", 아래 문구 "주소 분리: 규칙 기반 (AI 미사용) …". PI 읽는 동안 `/api/export_documents/address_split` 요청 0건. 확인 창은 반영하지 않고 닫음
+- 미검증: [반영] 후 "주소 일괄 입력" 칸에 값이 채워지는지 화면 확인, 그 상태에서 [주소 분리] 버튼(AI 켜짐) 동작
+
+## 2026-12-07 / 빈 칸 모두 빨간 테두리
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL 화면의 보이는 입력 칸 전부에 대해 값 유무와 테두리 색(computed style) 비교
+- 관찰한 결과: 타입 검사·린트 오류 0. 빈 칸 7개(Packing List Date, Sailing on or about, 결제조건 쪽 빈 칸, 수출자 쪽 빈 칸, 제품 단가 등) 모두 빨간 테두리(#c62f2f), 값이 있는 칸 30개는 모두 기본 테두리
+- 미검증: 바이어 선택 칸(Tax code·Attn·E-mail·주소 2)이 빈 상태의 화면(시험 화면에 기존 입력값이 있어 비우지 않음), 은행 계좌 편집 창
+
+## 2026-12-07 / Country of Origin KOREA 고정
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL 화면(기존 저장값 있음)에서 칸 값·비활성·미리보기 문구·누락 목록 확인
+- 관찰한 결과: 타입 검사·린트 오류 0. Country of Origin 칸 "KOREA", 비활성, 기본 테두리(빨강 아님). 미리보기 "COUNTRY OF ORIGIN: KOREA". "Country of Origin 미입력" 안내 없음
+- 미검증: 엑셀 내보내기·수출신고서 탭의 원산지 칸 화면, 다른 양식 채우기
+
+## 2026-12-07 / PI 주소는 한 줄 통째로만, 칸 이름 "주소"
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. 개발 서버 + Playwright로 프랑스 CI/PL에서 담당자 더미 PI 3개(dummy_PI_france, PI_더미_FR, PI 더미 FR — 모두 가짜 데이터)와 시험용 CSV 업로드, 확인 창 표 읽기
+- 관찰한 결과: 타입 검사·린트 오류 0. 화면 칸 이름 "주소 · 한 줄로 입력 후 [주소 분리]". 확인 창 바이어 줄은 회사명·Tax code·담당자·이메일·전화·주소(한 줄)만, 주소 1·2·도시·우편번호 줄 없음
+  - dummy_PI_france: 회사 Maison Saveurs d'Asie SARL, Tax FR12345678901, 담당 Claire Martin, 이메일·전화, 주소 "12 Rue de la Roquette, 75011 Paris"
+  - PI 더미 FR(주소 병합 칸): 고치기 전 Tax code·담당자·이메일·전화 "미확인" → 고친 뒤 FR42 853 912 470 · Camille Laurent · camille.laurent@marchegourmand.fr · 143551234 모두 읽음, 주소 3줄이 한 줄로
+  - PI_더미_FR: 같은 값 정상
+- 참고: 시험 중 같은 브라우저 화면에서 PI가 반영되어 현재 CI/PL 바이어 값이 더미 PI 값으로 바뀌어 있음(브라우저 저장값, 더미 데이터)
+- 미검증: PI 주소 반영 시 주소 1·2·도시·우편번호가 비워지는지 화면 확인
+
+## 2026-12-07 / Terms of delivery 코드만 저장, 서류에 장소 붙이기
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. 개발 서버 + Playwright로 프랑스 CI/PL(예전 저장값 "FOB BUSAN") 열기, 선택 목록·칸 옆 표시·미리보기 확인, dummy_PI_france.xlsx(가짜 데이터, "FOB BUSAN") 업로드 후 확인 창 Terms 줄 확인(반영 안 함)
+- 관찰한 결과: 타입 검사·린트 오류 0. 저장값 "FOB BUSAN" → 칸 값 "FOB", 선택지 EXW~DDP 11개, 칸 옆 "서류 FOB BUSAN", 미리보기 Terms of delivery "FOB BUSAN". PI 확인 창 "Terms of delivery | FOB | 동일"
+- 미검증: Port of Loading을 인천 등으로 바꿨을 때 "FOB INCHEON" 화면 확인, CIF·DAP 선택 시 표기, 엑셀 내보내기 파일·수출신고서 탭 인도조건 칸 화면
+
+## 2026-12-07 / 브랜치 정리 (12/05 작업 위로 옮김)
+
+- 수행 방법: `git stash` → `git switch feature/export_declaration` → `git stash apply`, 충돌 5개 파일 정리. `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. 개발 서버 + Playwright로 프랑스 CI/PL 화면 확인, "PI 더미 FR.xlsx"(가짜 데이터, 주소 병합 칸) 업로드 후 확인 창 읽기(반영 안 함)
+- 관찰한 결과: 타입 검사·린트 오류 0. 한 줄 주소 칸 "Address · 한 줄로 입력 후 [주소 분리]", Tel 칸은 바이어·수출자 하나씩(PL Tel 칸 없음), Terms of delivery "서류 FOB BUSAN"·미리보기 "FOB BUSAN", Country of Origin KOREA, 빈 칸과 빨간 테두리 불일치 0개. PI 확인 창 Company Le Marché Gourmand SAS · Tax Code FR42 853 912 470 · Attn Camille Laurent · E-mail · Tel 143551234 · Address 한 줄 · Terms FOB, 아래 문구 "… Address 1·2·도시·우편번호를 나누세요"
+- 미검증: PI 주소 반영 시 Address 1·2·도시·우편번호 비우기 화면 확인, 엑셀 내보내기 파일
+
+## 2026-12-07 / PR #36 리뷰 반영 (판매자 정보 섞임, 적재항·장소, 주소 분리 전 저장)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트, ExcelJS로 PI 엑셀을 만들어 `grid_from_xlsx`·`parse_pi`·`terms_text`·`form_data`·`output_blockers` 실행). 개발 서버 + Playwright로 "PI 더미 FR.xlsx"(가짜 데이터) 업로드 → 반영 → [주소 분리]
+- 관찰한 결과
+  - 고치기 전 재현: Seller 가로 병합 → 바이어 Tax Code "KR999", 주소에 "HYEYUM" / Buyer 오른쪽이 Seller 제목 → 바이어 회사명 "Seller" / 적재항 미읽음 / 도착지 "FOS-SUR-MER"로 잘림
+  - 고친 뒤 Node 15개 통과: 위 4건 해결, 세로 병합 주소 아래 Attn·VAT 계속 읽음, "FOB Incheon"만 있어도 적재항 INCHEON, FOB+인천 → "FOB INCHEON"(엑셀 terms·PL 비고 포함), DAP → "DAP FOS-SUR-MER, MARSEILLE", CIF → "CIF LE HAVRE", 한 줄 주소만 있으면 "바이어 주소 분리 필요" 막힘 / 분리 후 없음, 더미 PI 3개 Tax·Attn·주소 한 줄·FOB 정상(적재항 칸 없음 → 부산)
+  - 화면: 확인 창에 Port of Loading 줄, 반영 직후 Address 1·도시·우편번호 빈 칸 + "바이어 주소 분리 필요 … 저장 막힘" + 엑셀 버튼 꺼짐 → [주소 분리](AI 꺼짐 → 규칙) 후 Address 1 "27 bis Rue de la Roquette"·도시 Paris·우편번호 75011, 막힘 사라짐, CONSIGNEE Address 채워짐. 엑셀 버튼은 DB 미연결로 생긴 다른 막힘 3건(부속물품·박스 정보) 때문에 계속 꺼져 있음
+- 참고: 시험 중 이 브라우저 CI/PL 바이어 칸에 더미 PI 값(Le Marché Gourmand SAS)을 반영함(브라우저 저장값, 가짜 데이터)
+- 후속 확인 (미검증이던 항목)
+  - 방법: Playwright에서 브라우저 요청만 가로채 확인(코드·DB 변경 없음). 제품 상세 응답에 박스 입수 20·N.W 3.32·G.W 3.8·크기·단가 USD 2.35를 "확인됨"으로 채우고 부속물품은 빈 목록 → 저장 막힘 0건. [주소 분리] 응답은 5초·15초 늦추고 예전 주소("OLD STREET 1", OLDCITY)를 돌려줌
+  - 늦은 분리 ① 기다리는 사이 Address 한 줄 직접 수정: 요청 5,082ms 뒤 완료, Address 1·도시 빈 칸 유지, 안내 "주소가 바뀌어 이전 분리 결과는 반영하지 않았습니다. [주소 분리]를 다시 누르세요.", 저장 막힘
+  - 늦은 분리 ② 기다리는 사이 새 PI 반영: 늦춘 요청 3건 모두 200으로 완료됐지만 화면 어디에도 OLD STREET·OLDCITY 없음, Address 1 빈 칸 + 저장 막힘
+  - 나눈 뒤 한 줄만 고침(이번에 고친 것): 고치기 전 막힘 없음 → 고친 뒤 "바이어 주소 분리 필요" 막힘·엑셀 꺼짐 → [주소 분리](규칙) 후 Address 1 "8 Avenue Jean Jaures"·Lyon·69007, 엑셀 켜짐
+  - 엑셀 내려받기: Port of Loading 인천 → 칸 옆 "서류 FOB INCHEON", 받은 파일 CI Terms of delivery "FOB INCHEON", Port of Loading "INCHEON, R.O.KOREA", CONSIGNEE Address "27 bis Rue de la Roquette, … 75011 Paris, FRANCE", PL 비고 "* Terms of delivery : FOB INCHEON". 확인 후 적재항 부산·원래 주소로 되돌리고 가로채기 해제
+  - Node 시험 20개 통과(나눈 뒤 한 줄만 고침 → 막힘, 예전 저장값 → 막지 않음 추가). 타입 검사·린트 오류 0
+- 미검증: 실제 AI 응답(서버 AI 꺼짐, 늦은 응답은 가짜 응답으로 확인), 실제 DB 제품 정보로 엑셀 받기
+
+## 2026-12-07 / PR #36 2차 리뷰 반영 (세로 병합 + Seller, 인도조건 지정 장소, 빈 칸 라벨, 예전 초안 장소)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트, ExcelJS로 PI를 만들어 `grid_from_xlsx`·`parse_pi`·`normalize_doc`·`terms_text`·`output_blockers` 실행). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(Buyer A3/B3, 주소 B4:B5 세로 병합, A5 Seller, 아래 판매자 이메일·VAT, Incoterms "DAP LYON", 빈 Port of Loading 바로 아래 Port of Discharge) 업로드 → 반영 → [주소 분리] → 엑셀 내려받기. 1차 때처럼 제품·부속물품 응답만 브라우저에서 가로채 DB 관련 막힘을 없앰(코드·DB 변경 없음)
+- 관찰한 결과
+  - 고치기 전(리뷰어 보고·코드 확인): 세로 병합 + A3 Seller → 바이어 이메일·Tax Code에 판매자 값 / "CIF MARSEILLE-FOS"·"DAP LYON"만 → 서류 CIF LE HAVRE·DAP PARIS / 빈 적재항 아래 라벨을 값으로 읽을 수 있음 / 예전 저장값 "DAP LYON"은 코드만 남음
+  - 고친 뒤 Node 시험 통과: 2차 19개(위 경우 + "CFR Marseille-Fos, France"·"DDP Lyon Incoterms 2020", 칸 값 우선, "Port of Loading:" 오른쪽 라벨), 1차 시험 8·12개 그대로 통과, 더미 PI 3개 적재항 BUSAN·도착지 PARIS·양하항 LE HAVRE 그대로
+  - 화면: 확인 창 Company "Test Buyer SARL"만 바이어 값, Tax Code·Attn·E-mail·Tel 미확인(판매자 값 없음), Address 한 줄, Terms FOB → DAP, Port of Loading 미확인(라벨을 값으로 안 읽음), Final Destination PARIS → LYON, Port of Discharge 미확인. 반영·[주소 분리](로컬 AI 꺼짐 503 → 규칙 분리) 후 칸 옆 "서류 DAP LYON", 받은 엑셀 CI Terms of delivery "DAP LYON"·Final Destination "LYON, FRANCE"
+  - 예전 초안: 저장값을 "DAP MARSEILLE"(terms_place 없음, 도착지 빈 칸)로 바꾸고 새로 고침 → "인도조건 장소 확인: 예전 값 "DAP MARSEILLE" ↔ 지금 "DAP LYON" … 저장 막힘", 엑셀 버튼 꺼짐, 칸 아래 안내·[예전 장소 무시] → 누르면 막힘 사라짐·엑셀 켜짐. 다시 같은 값으로 불러와 Final Destination MARSEILLE 선택 → 막힘 사라짐·"서류 DAP MARSEILLE". "DAP LYON"은 지금 기본 도착지(바이어 도시 Lyon)와 같아 막지 않음
+  - 안내 문구 조사 "Final Destination를" → "Final Destination 칸에서"로 고침. 고친 뒤 타입 검사·린트 오류 0
+- 참고: 확인 뒤 브라우저 CI/PL은 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영해 원래 바이어(Le Marché Gourmand SAS, Paris)·FOB·도착지 PARIS로 되돌리고 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭에서 "인도조건 장소 확인" 막힘 화면(같은 `cipl_blockers` 사용, 타입 검사만)
+
+## 2026-12-07 / PR #36 3차 리뷰 반영 (칸 이름으로 시작하는 값, 빈 괄호, 예전 장소 경고 풀림 조건)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(Port of Loading "Port of Incheon", Payment Terms "Bank transfer before shipment", Incoterms "FOB (Incoterms 2020)") 업로드 → 반영 → [주소 분리] → 엑셀 내려받기, 저장값에 예전 초안 "DAP LYON"(도착지 빈 칸)을 넣고 새로 고침해 칸 바꾸기. 1·2차처럼 제품·부속물품 응답만 브라우저에서 가로챔(코드·DB 변경 없음)
+- 관찰한 결과
+  - Node 3차 시험 26개 통과: 값이 오른쪽 칸·아래 칸 모두 Port of Incheon → INCHEON, Bank transfer before shipment → 결제조건, 엑셀 데이터 terms "FOB INCHEON". `terms_place_of` "FOB (Incoterms 2020)"·"FOB (Incoterms® 2020)"·"CIF ( )"·"FOB Incoterms" → "", "FOB Busan (Incoterms 2020)"·"FOB (Busan)" → BUSAN, "DAP Lyon, France - Incoterms 2020" → LYON. 진짜 칸 이름(빈 적재항 아래 Port of Discharge, 빈 결제조건 아래 Bank Details:)은 여전히 빈 값. 예전 DAP LYON: 적재항·인도조건 코드를 바꿔도 막힘 유지, 도착지 LYON → 풀림, 예전 값 지우기 → DAP PARIS. 2차 판 저장값 terms_place LYON → legacy_terms DAP LYON. 1·2차 시험 8·12·19개도 그대로 통과(2차 시험의 예전 초안 도우미만 새 필드를 지우게 고침)
+  - 화면 ①: 확인 창 Port of Loading BUSAN → INCHEON, 결제조건 → Bank transfer before shipment, Terms of delivery FOB 동일. 반영 후 "서류 FOB INCHEON", 받은 엑셀 CI Terms of delivery "FOB INCHEON", Port of Loading "INCHEON, R.O.KOREA", Method and term of payment "Bank transfer before shipment", PL 비고 "* Terms of delivery : FOB INCHEON". BUSAN·"30 days" 문구 없음
+  - 화면 ②: 불러오자마자 "인도조건 장소 확인: 예전 값 "DAP LYON" ↔ 지금 "DAP PARIS" … 저장 막힘", 엑셀 꺼짐. 적재항 INCHEON → BUSAN, 양하항 MARSEILLE-FOS, 인도조건 FOB로 바꿔도 막힘 유지(FOB일 때 "↔ 지금 "FOB INCHEON""). DAP로 돌리고 Final Destination LYON → 막힘 사라짐·엑셀 켜짐·"서류 DAP LYON". 다시 불러와 [예전 장소 무시] → 막힘 사라짐·"서류 DAP PARIS"
+  - 타입 검사·린트 오류 0
+- 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 적재항 BUSAN·양하항 LE HAVRE·FOB로 되돌림, 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면(같은 `cipl_blockers` 사용)
+
+## 2026-12-07 / PR #36 4차 리뷰 반영 (제목 한 행 표의 아래 값, 항구명 안의 PORT)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents src/features/export_declaration`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 프랑스 CI/PL에서 시험용 가짜 PI(1행 Payment Terms · Port of Loading · Port of Discharge · Incoterms, 2행 Bank transfer before shipment · Incheon · Port-la-Nouvelle, France · CIF) 업로드 → 반영 → 엑셀 내려받기. 1~3차처럼 제품·부속물품 응답만 브라우저에서 가로챔(코드·DB 변경 없음)
+- 관찰한 결과
+  - Node 4차 시험 26개 통과: 리뷰어 표 → 결제조건 Bank transfer before shipment·적재항 INCHEON·엑셀 데이터 FOB INCHEON("30 days" 없음), 제목 4개 한 행 표 → CIF·T/T in advance·BUSAN·PORT-LA-NOUVELLE, 아래 칸도 칸 이름이면 빈 값, "라벨 | 값" 표 그대로. `place_name` Port-la-Nouvelle(·France·"Port of" 앞붙음)·Port-Vendres Port·Port Louis → PORT 보존, Port of Le Havre·Le Havre Port·Seaport of Marseille-Fos·Marseille-Fos Seaport → 꾸밈말만 뗌. `pol_value` Port of Incheon·Incheon Port, Korea·Port of Busan, Republic of Korea 정상. PI "CIF Port-la-Nouvelle" → 서류 CIF PORT-LA-NOUVELLE. 1~3차 시험 8·12·19·26개 그대로 통과, 더미 PI 3개 적재항 BUSAN·도착지 PARIS·양하항 LE HAVRE 그대로
+  - 화면: 확인 창 결제조건 → Bank transfer before shipment, Port of Loading BUSAN → INCHEON, Port of Discharge LE HAVRE → PORT-LA-NOUVELLE, Terms FOB → CIF. 반영 후 "서류 CIF PORT-LA-NOUVELLE", 받은 엑셀 CI Terms of delivery "CIF PORT-LA-NOUVELLE", Port of Loading "INCHEON, R.O.KOREA", Port of Discharge "PORT-LA-NOUVELLE, FRANCE", Method and term of payment "Bank transfer before shipment", PL 비고 "CIF PORT-LA-NOUVELLE"
+  - 타입 검사·린트 오류 0
+- 참고: 확인 뒤 PI_더미_FR.xlsx(가짜 데이터)를 다시 반영하고 FOB·BUSAN·LE HAVRE로 되돌림, 가로채기 해제
+- 미검증: 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기, 수출신고서 탭의 막힘 화면
+
+## 2026-12-07 / PR #36 5차 리뷰 반영 (아래 칸이 다른 항목의 "제목: 값"이면 미확인)
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`. Node 시험(작업 폴더 밖 임시 스크립트). 개발 서버 + Playwright로 싱가포르·프랑스 CI/PL에서 리뷰어와 같은 가짜 PI(A1 Payment Terms, C1 Port of Loading, D1 Incheon, A2 "Port of Discharge: Singapore") 업로드 후 확인 창 읽기(반영 안 함, 가로채기 없음)
+- 관찰한 결과
+  - Node 5차 시험 9개 통과: 리뷰어 표(sg·fr) → 결제조건 빈 값·양하항 SINGAPORE·적재항 INCHEON, 오른쪽 "Incoterms: FOB Busan"·아래 "Final Destination: Singapore" → 결제조건 빈 값·인도조건 FOB·도착지 SINGAPORE, 아래 "T/T: 30% deposit, …"·오른쪽 "Net 30 days: wire transfer" → 결제조건으로 읽음. 1~4차 시험 8·12·19·26·26개 그대로 통과, 더미 PI 3개 결과 그대로
+  - 화면: 두 나라 모두 확인 창 "결제조건 | Payment via T/T within 30 days … | 미확인", Port of Loading BUSAN → INCHEON, Port of Discharge → SINGAPORE
+  - 타입 검사·린트 오류 0. 콘솔 오류 2건은 부속물품 조회 503(로컬 DB 미연결, 이번 변경과 무관)
+- 참고: 브라우저 저장값은 바뀌지 않음(Le Marché Gourmand SAS, FOB, BUSAN, LE HAVRE, PARIS)
+- 미검증: 반영 뒤 엑셀(미확인 항목은 반영하지 않는 기존 동작이라 생략), 실제 AI 주소 분리 응답, 실제 DB 제품 정보로 엑셀 받기

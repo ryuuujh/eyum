@@ -8,11 +8,13 @@
 // 개발용 예시 데이터는 넣지 않는다. 비어 있으면 빈 상태를 보여 준다.
 import { useMemo, useSyncExternalStore } from "react";
 import {
+  cities,
   currencies,
   default_countries,
   default_currencies,
   default_timezones,
   fixed_currencies,
+  listed_currencies_default,
   fixed_timezones,
   event_type_keys,
   custom_label_max,
@@ -24,7 +26,6 @@ import {
   type CustomListItem,
   type NoteCategory,
   hq_timezone,
-  max_cities,
   type EventType,
 } from "./home_constants";
 import { is_valid_time_zone, type EventInput } from "./home_time";
@@ -71,7 +72,38 @@ export type HomePrefs = {
   hidden_note_categories: NoteCategory[];
   deleted_note_categories: NoteCategory[];
   custom_note_categories: CustomListItem[];
+  /** 현지 시각에서 사용자가 직접 추가한 곳 (국가 추가 목록의 '직접 추가한 곳') */
+  custom_cities: CustomCity[];
+  /** 국가 추가 목록에서 ✎ 목록 편집으로 숨긴 기본 항목(시간대). 직접 추가에서 그 나라를 고르면 되살린다 */
+  hidden_cities: string[];
+  /** 통화 추가 목록에서 ✎ 목록 편집으로 뺀 기본 통화(앞 10개). [+ 통화 추가]에서 다시 고르면 되살린다 */
+  hidden_currencies: string[];
+  /** [+ 통화 추가]로 목록에 넣은 통화 (기본 10개 밖) */
+  extra_currencies: string[];
+  /** 캘린더 [해외 공휴일]을 끈 상태 (싱가포르·프랑스 공휴일 숨김, 한국은 늘 표시). 기본 false = 켜짐 */
+  hide_foreign_holidays: boolean;
 };
+
+/** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
+ *  city는 시간대가 여러 개인 나라만(예: 인도네시아(자카르타)), 시간대가 하나인 나라는 빈 값(나라 이름만 보임) */
+export type CustomCity = { timezone: string; city: string; country_code: string };
+export const custom_city_name_max = 20;
+
+function parse_custom_cities(raw: unknown): CustomCity[] {
+  if (!Array.isArray(raw)) return [];
+  const list: CustomCity[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const timezone = text(entry.timezone);
+    const city = text(entry.city).trim().slice(0, custom_city_name_max);
+    const country_code = text(entry.country_code);
+    if (!is_valid_time_zone(timezone) || !world_country_codes.has(country_code) || list.some((saved) => saved.timezone === timezone)) continue;
+    list.push({ timezone, city, country_code });
+  }
+  // 개수 제한 없음 (2026-12-07 담당자: 많으면 이용자가 목록 편집에서 정리)
+  return list;
+}
 
 export type StoreState<T> = { status: "loading" | "ready" | "unavailable"; value: T };
 
@@ -153,6 +185,7 @@ function parse_events(raw: unknown): StoredEvent[] {
         start_time: all_day ? null : nullable_text(row.start_time),
         end_time: all_day ? null : nullable_text(row.end_time),
         timezone: is_valid_time_zone(text(row.timezone)) ? text(row.timezone) : hq_timezone,
+        timezone_place: nullable_text(row.timezone_place)?.slice(0, 40) ?? null,
         country_code: nullable_text(row.country_code),
         memo: text(row.memo),
         created_by: author_text(row.created_by),
@@ -175,7 +208,9 @@ function normalize_event(input: EventInput): EventInput {
     country_code: input.country_code || null,
     start_time: input.all_day ? null : input.start_time,
     end_time: input.all_day ? null : input.end_time,
-    timezone: input.all_day ? hq_timezone : input.timezone,
+    // 종일 일정도 현지 날짜로 넣을 수 있게 시간대를 그대로 둔다 (현지 0시 ~ 종료일 다음 날 0시)
+    timezone: input.timezone,
+    timezone_place: input.timezone === hq_timezone ? null : input.timezone_place?.trim().slice(0, 40) || null,
   };
 }
 
@@ -229,7 +264,8 @@ function parse_editable<K extends string>(row: Record<string, unknown>, names: {
 function parse_prefs(raw: unknown): HomePrefs {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const zones = Array.isArray(row.timezones) ? [...new Set(row.timezones.filter((zone): zone is string => typeof zone === "string" && is_valid_time_zone(zone)))] : [];
-  const picked = Array.isArray(row.currencies) ? [...new Set(row.currencies.filter((code): code is string => typeof code === "string" && currency_codes.includes(code)))] : [];
+  const codes_of = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((code): code is string => typeof code === "string" && currency_codes.includes(code)))] : []);
+  const picked = codes_of(row.currencies);
   // 고른 것 중 기본 항목은 정해진 순서로 맨 앞에, 그 뒤에 사용자가 추가한 항목. 처음(저장값 없음)에는 기본 항목 전부
   const front_first = (picked_list: string[], fixed: string[]) => [
     ...fixed.filter((item) => picked_list.includes(item)),
@@ -241,7 +277,8 @@ function parse_prefs(raw: unknown): HomePrefs {
   const event_list = parse_editable(row, { hidden: "hidden_event_types", deleted: "deleted_event_types", custom: "custom_event_types" }, event_type_keys);
   const note_list = parse_editable(row, { hidden: "hidden_note_categories", deleted: "deleted_note_categories", custom: "custom_note_categories" }, note_category_keys);
   return {
-    timezones: timezones.slice(0, max_cities),
+    // 현지 시각 개수 제한 없음 (2026-12-07 담당자 요청, 넘치는 곳은 [+N])
+    timezones,
     currencies: picked.length ? front_first(picked, fixed_currencies) : default_currencies,
     // 기본 국가(싱가포르·프랑스)는 뺀 것만 빼고 늘 맨 앞에
     countries: front_first([...new Set([...default_countries.filter((code) => !removed_default_countries.includes(code)), ...countries.filter((code) => !removed_default_countries.includes(code))])], default_countries),
@@ -252,6 +289,11 @@ function parse_prefs(raw: unknown): HomePrefs {
     hidden_note_categories: note_list.hidden,
     deleted_note_categories: note_list.deleted,
     custom_note_categories: note_list.custom,
+    custom_cities: parse_custom_cities(row.custom_cities),
+    hidden_currencies: codes_of(row.hidden_currencies).filter((code) => listed_currencies_default.includes(code)),
+    extra_currencies: codes_of(row.extra_currencies).filter((code) => !listed_currencies_default.includes(code)),
+    hide_foreign_holidays: row.hide_foreign_holidays === true,
+    hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
 }
 
