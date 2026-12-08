@@ -85,6 +85,23 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
 
   /** 화면 점이 속한 칸 (안에 있으면 그 칸, 아니면 세로로 가장 가까운 칸). 표 칸은 표 안에 있으므로 같은 거리면 더 작은 칸 */
   const block_at = (x: number, y: number) => {
+    // 표 안에서 시작하면 그 점이 든 표 칸(td·th 전체 — 칸 여백·원문 줄·한국어 뜻 줄 포함, PR #44 2차 리뷰: 표 안쪽 여백에서 그린 체크가
+    // 표 기준으로 저장돼 출력에서 다른 행으로 갔음), 표 칸 사이 선 위면 가장 가까운 표 칸의 번역 글 상자에 붙인다
+    const cells = block_elements().filter((element) => element.dataset.inkCell);
+    let nearest: { element: HTMLElement; distance: number } | null = null;
+    for (const element of cells) {
+      const cell = element.closest("td, th")?.getBoundingClientRect();
+      const table = element.closest("table")?.getBoundingClientRect();
+      if (!cell || !table || x < table.left || x > table.right || y < table.top || y > table.bottom) continue;
+      const dx = x < cell.left ? cell.left - x : x > cell.right ? x - cell.right : 0;
+      const dy = y < cell.top ? cell.top - y : y > cell.bottom ? y - cell.bottom : 0;
+      const distance = Math.hypot(dx, dy);
+      if (!nearest || distance < nearest.distance) nearest = { element, distance };
+    }
+    if (nearest) {
+      const rect = nearest.element.getBoundingClientRect();
+      return { element: nearest.element, rect, distance: 0, area: rect.width * rect.height };
+    }
     let best: { element: HTMLElement; rect: DOMRect; distance: number; area: number } | null = null;
     for (const element of block_elements()) {
       const rect = element.getBoundingClientRect();
@@ -177,9 +194,16 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
       const found = block_at(points[0], points[1]);
       const id = found?.element.dataset.ink;
       if (!found || !id) return;
-      const local: number[] = [];
-      for (let i = 0; i < points.length; i += 2) local.push(round((points[i] - found.rect.left) / size), round((points[i + 1] - found.rect.top) / size));
       const cell = parse_cell(cell_of(found.element));
+      // 표 칸: 번역 글 상자 위(원문 줄)·아래(한국어 뜻·경고 줄)에서 시작한 획은 인쇄·Word에 그 줄이 없어 다른 행으로 밀리므로,
+      // 시작점이 번역 글 높이 안에 오도록 획 전체를 위아래로 옮겨 붙인다 (모양은 그대로)
+      let shift = 0;
+      if (cell) {
+        if (points[1] < found.rect.top) shift = found.rect.top - points[1];
+        else if (points[1] > found.rect.bottom) shift = found.rect.bottom - points[1];
+      }
+      const local: number[] = [];
+      for (let i = 0; i < points.length; i += 2) local.push(round((points[i] - found.rect.left) / size), round((points[i + 1] + shift - found.rect.top) / size));
       const stroke: InkStroke = cell ? { color: pen.color, width: pen.width, points: local, cell } : { color: pen.color, width: pen.width, points: local };
       latest.current.on_ink(id, [...latest.current.ink_of(id), stroke], { kind: "add", id, stroke });
     };

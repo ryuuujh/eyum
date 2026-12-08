@@ -1229,6 +1229,9 @@
   line-height: inherit;
   resize: none;
   field-sizing: content;
+  /* 펜(스타일러스)으로 칸을 누르면 Edge·Windows의 '펜으로 글씨 쓰기'가 켜져 파란 연필 표시가 뜨고 손글씨 입력으로 바뀌던 것 끄기
+     (2026-12-08 담당자 요청). pan-x pan-y pinch-zoom으로는 계속 떠서(담당자 확인) none으로 — 글 칸 위에서 손가락으로 끄는 스크롤은 안 됨 */
+  touch-action: none;
 }
 
 .edit_text:hover {

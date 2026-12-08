@@ -14,7 +14,10 @@ const max_canvas_pixels = 16_000_000;
 
 /** PDF를 열고 쪽마다 크기(회전 반영, pt)를 읽는다. 열 수 없으면(암호·깨진 파일) 오류 */
 export async function open_pdf(file: Blob): Promise<PdfDoc> {
-  const { getDocumentProxy } = await import("unpdf");
+  const { getDocumentProxy, registerImageDecoders } = await import("unpdf");
+  // JPEG2000·JBIG2·CCITT 그림을 푸는 해독기를 등록한다 (PR #44 리뷰: JPEG2000으로 된 스캔 PDF가 흰 쪽으로 나왔음.
+  // 등록하지 않으면 pdf.js가 그 그림을 건너뛴다). 해독기는 그런 그림이 처음 나올 때 불러온다
+  registerImageDecoders();
   const proxy = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()));
   const sizes: PdfPageSize[] = [];
   const count = Math.min(proxy.numPages, pdf_max_pages);

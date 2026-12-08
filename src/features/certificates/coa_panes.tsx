@@ -2,8 +2,8 @@
 
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { block_ink_of, ink_at, table_align_of, blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, block_image_of, image_place, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { block_ink_of, cell_align_of, ink_at, table_align_of, blocks_from_text, cell_key, check_against_source, join_adjacent_fixes, locate, block_image_of, image_place, signature_note, signature_text, split_unread, split_fixes, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SignatureLine } from "./coa_seal_picker";
 import { InkLayer, PenBar, PenOverlay, pen_colors, pen_widths, type InkUndo, type PenState } from "./coa_ink";
 import { is_image_mime } from "./coa_files";
@@ -843,8 +843,63 @@ function IssueNotes({
   );
 }
 
-function EditText({ value, on_change, label }: { value: string; on_change: (value: string) => void; label: string }) {
-  return <textarea className={styles.edit_text} rows={1} value={value} aria-label={label} onChange={(event) => on_change(event.target.value)} spellCheck={false} />;
+/** 글 폭을 재는 캔버스 (한 번 만들어 다시 씀) */
+let measure_context: CanvasRenderingContext2D | null = null;
+
+/**
+ * 가운데·오른쪽 정렬 칸의 글 맨 앞에서 Backspace: 지금 보이는 앞 여백이 띄어쓰기 몇 칸인지 재서, 그만큼 띄어쓰기를 넣은 왼쪽 정렬 글로 바꾸고
+ * 한 칸을 지운다 (2026-12-08 담당자 요청 — 앞 여백이 있는데 Backspace로 글이 왼쪽으로 오지 않았음). 한 줄 글만. 바꿀 수 없으면 null
+ */
+function unalign_on_backspace(area: HTMLTextAreaElement, align: "center" | "right") {
+  const text = area.value;
+  if (!text || text.includes("\n") || area.selectionStart !== 0 || area.selectionEnd !== 0) return null;
+  const style = getComputedStyle(area);
+  measure_context ??= document.createElement("canvas").getContext("2d");
+  if (!measure_context) return null;
+  measure_context.font = style.font;
+  const width = measure_context.measureText(text).width;
+  const space = measure_context.measureText(" ").width;
+  const room = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (width >= room || space <= 0) return null;
+  const gap = align === "center" ? (room - width) / 2 : room - width;
+  const spaces = Math.round(gap / space);
+  if (spaces < 1) return null;
+  return { value: " ".repeat(spaces - 1) + text, caret: spaces - 1 };
+}
+
+function EditText({ value, on_change, label, align, on_unalign, style }: { value: string; on_change: (value: string) => void; label: string; align?: "center" | "right" | null; on_unalign?: (value: string) => void; style?: CSSProperties }) {
+  return (
+    <textarea
+      className={styles.edit_text}
+      style={style}
+      rows={1}
+      value={value}
+      aria-label={label}
+      onChange={(event) => on_change(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== "Backspace" || !align || !on_unalign || event.nativeEvent.isComposing) return;
+        const area = event.currentTarget;
+        const next = unalign_on_backspace(area, align);
+        if (!next) return;
+        event.preventDefault();
+        on_unalign(next.value);
+        requestAnimationFrame(() => area.setSelectionRange(next.caret, next.caret));
+      }}
+      spellCheck={false}
+    />
+  );
+}
+
+/** 표 칸의 글 칸 밖 빈 곳(칸 여백·원문 줄 옆)을 누르면 그 칸 번역 글 끝에 커서 (단추·글 칸·경고 줄을 누른 것은 그대로) */
+function focus_cell_text(event: ReactMouseEvent<HTMLElement>) {
+  const target = event.target as HTMLElement;
+  if (target.closest("textarea, button, a, input, select, [role='button'], [data-movable]")) return;
+  if (target !== event.currentTarget && !target.closest("[data-ink-cell]")) return;
+  const area = event.currentTarget.querySelector<HTMLTextAreaElement>("textarea");
+  if (!area) return;
+  event.preventDefault();
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
 }
 
 /** 번역본의 그 칸으로 스크롤하고 잠깐 강조한다 (크게 보기 창이 열려 있으면 보이는 쪽) */
@@ -1454,11 +1509,11 @@ export function TranslationPane({
           : block,
       ),
     );
-  const set_cell = (id: string, r: number, c: number, value: string) =>
+  const set_cell = (id: string, r: number, c: number, value: string, align?: "left") =>
     on_change(
       blocks.map((block) =>
         block.id === id && block.kind === "table"
-          ? { ...block, rows: block.rows.map((row, ri) => (ri === r ? { ...row, cells: row.cells.map((cell, ci) => (ci === c ? { ...cell, target: value } : cell)) } : row)) }
+          ? { ...block, rows: block.rows.map((row, ri) => (ri === r ? { ...row, cells: row.cells.map((cell, ci) => (ci === c ? { ...cell, target: value, ...(align ? { align } : {}) } : cell)) } : row)) }
           : block,
       ),
     );
@@ -1519,13 +1574,16 @@ export function TranslationPane({
                   const Cell = row.header ? "th" : "td";
                   if (!cell) return <Cell key={c} />;
                   const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
+                  // 이 칸만 정렬을 바꾼 경우(앞 여백을 Backspace로 지움)는 그 칸 번역 글만 그 정렬로 (원문 줄·한국어 뜻 줄은 표 정렬 그대로 — 담당자 요청)
+                  const align = cell_align_of(block, cell);
+                  const own_align = cell.align ? { textAlign: align ?? "left" } as const : undefined;
                   return (
-                    <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined}>
+                    <Cell key={c} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined} onMouseDown={focus_cell_text}>
                       {show_source && cell.source && <div className={styles.source_hint}>{cell.source}</div>}
                       {/* 펜 획은 이 표 칸 번역 글 왼쪽 위 기준 (원문·한국어 뜻·경고 줄이 있어도 인쇄·Word와 같은 칸에 남게, PR #44 리뷰) */}
                       <div className={styles.ink_cell} data-ink={block.id} data-ink-cell={`${r}:${c}`}>
                         <InkLayer strokes={ink_at(strokes, `${r}:${c}`)} />
-                        <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} />
+                        <EditText value={cell.target} on_change={(value) => set_cell(block.id, r, c, value)} label={`표 ${r + 1}행 ${c + 1}열 번역`} align={align} on_unalign={(value) => set_cell(block.id, r, c, value, "left")} style={own_align} />
                       </div>
                       {gloss_line(cell.target)}
                       {issues.length > 0 && (

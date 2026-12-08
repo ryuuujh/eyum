@@ -10,7 +10,11 @@
  * approved_target: 검수 완료로 저장할 때의 글. 지금 글이 이와 같으면 그 칸의 경고는 담당자가 검수 때 보고 넘긴 것으로 보고 숨긴다
  *   (2026-12-05 담당자 결정: 검수 완료 = 검수가 끝남. 그 뒤 고친 칸은 다시 경고)
  */
-export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string };
+/**
+ * align: 이 칸만의 글 정렬 (없으면 표 정렬). 가운데·오른쪽 정렬 칸의 글 맨 앞에서 Backspace를 누르면 그 칸을 'left'로 바꾸고
+ *   보이던 앞 여백을 띄어쓰기로 채워, 지울 때마다 글이 한 칸씩 왼쪽으로 온다 (2026-12-08 담당자 요청 — Word처럼 앞 여백을 지우기)
+ */
+export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; align?: "left" | "center" | "right" };
 export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signature";
 /** page: 원본 PDF의 몇 쪽에 있던 블록인지 (AI가 원본 파일을 직접 읽어 번역할 때만 채움). 번역본 화면에 '2쪽' 구분선을 그리는 데 쓴다
  *  (2026-12-05 담당자 요청: 그림으로 된 쪽이 번역본 어디서부터인지 보이게). 내보낸 Word·PDF에는 넣지 않는다 */
@@ -124,6 +128,12 @@ export function ink_bounds(strokes: InkStroke[]) {
 export type TableAlign = "center" | "right";
 export function table_align_of(block: DocBlock): TableAlign | null {
   return block.kind === "table" && (block.align === "center" || block.align === "right") ? block.align : null;
+}
+/** 표 칸 하나의 글 정렬 (칸에 정한 정렬, 없으면 표 정렬. null = 왼쪽) */
+export function cell_align_of(block: DocBlock, cell: DocCell): TableAlign | null {
+  if (cell.align === "left") return null;
+  if (cell.align === "center" || cell.align === "right") return cell.align;
+  return table_align_of(block);
 }
 
 /** 이미지를 끌어 옮긴 거리(mm, 원래 자리에서 오른쪽·아래가 +). 한 쪽 크기 안에서만 (2026-12-08) */

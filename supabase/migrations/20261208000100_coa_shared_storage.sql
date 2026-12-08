@@ -313,11 +313,14 @@ end;
 $$;
 
 -- 검수 완료 (화면의 [검수 완료]): 그때의 번역 칸·쪽 대조 확인을 저장하고 승인자·시각을 지금 사람으로 찍는다.
+-- p_file_id = 검수한 사람이 화면에서 대조한 원본 파일(열 때 읽은 current_file_id). 그사이 다른 사람이 원본 파일을 바꿨으면 거절한다
+-- (PR #44 2차 리뷰: 교체 전 화면에서 승인하면 새 파일에 옛 검수 결과가 붙었음). 원본 행을 잠가 검수 완료와 교체가 엇갈리지 않게 한다.
 -- 지운 번역본·지운 원본의 번역본은 검수 완료할 수 없다. 처음 저장이면 먼저 임시 저장(insert)한 뒤 부른다.
-create function public.coa_approve_translation(p_id uuid, p_blocks jsonb, p_pages_confirmed integer[] default '{}', p_history jsonb default null)
+create function public.coa_approve_translation(p_id uuid, p_blocks jsonb, p_file_id uuid, p_pages_confirmed integer[] default '{}', p_history jsonb default null)
 returns timestamptz language plpgsql security definer set search_path = pg_catalog, public as $$
 declare
   t public.coa_translations%rowtype;
+  o public.coa_originals%rowtype;
   stamped timestamptz;
 begin
   if auth.uid() is null or not public.is_eyum_member() then
@@ -333,8 +336,12 @@ begin
   if not found or t.deleted_at is not null then
     raise exception 'translation not found' using errcode = 'P0002';
   end if;
-  if exists (select 1 from public.coa_originals o where o.id = t.original_id and o.deleted_at is not null) then
+  select * into o from public.coa_originals x where x.id = t.original_id for share;
+  if o.deleted_at is not null then
     raise exception 'original deleted' using errcode = 'P0002';
+  end if;
+  if p_file_id is null or o.current_file_id is distinct from p_file_id then
+    raise exception 'original file changed' using errcode = '40001', hint = 'reload the original and review again';
   end if;
   perform set_config('eyum.coa_approve', p_id::text, true);
   update public.coa_translations
@@ -377,9 +384,11 @@ begin
 end;
 $$;
 
--- 원본 파일 교체: 파일 기록 추가 + 지금 파일 연결 + 새 파일에서 읽은 내용(p_read, 선택)을 한 거래로.
+-- 원본 파일 교체: 파일 기록 추가 + 지금 파일 연결 + 새 파일에서 읽은 내용(p_read, 꼭 보냄)을 한 거래로.
+-- 읽은 내용(쪽수·이미지 쪽·읽기 규칙 버전·추출 상태·방법·안내·원문·LOT·원본 언어)은 모두 새 파일 것으로 바꾼다. p_read에 없는 값은
+-- 비우거나 처음 값(언어 unknown·자동)으로 — 이전 파일의 원문·LOT·추출 상태·언어가 남지 않게 (PR #44 2차 리뷰).
 -- 지운 원본·같은 파일·다른 원본에 이미 있는 파일이면 아무것도 남기지 않고 거절한다. 검수 완료 번역본은 트리거가 재검수 필요로 바꾼다.
-create function public.coa_replace_original_file(p_original_id uuid, p_file jsonb, p_read jsonb default null)
+create function public.coa_replace_original_file(p_original_id uuid, p_file jsonb, p_read jsonb)
 returns uuid language plpgsql security invoker set search_path = pg_catalog, public as $$
 declare
   file_id uuid := (p_file ->> 'id')::uuid;
@@ -388,6 +397,9 @@ declare
   existing uuid;
   r public.coa_originals%rowtype := jsonb_populate_record(null::public.coa_originals, coalesce(p_read, '{}'));
 begin
+  if p_read is null or jsonb_typeof(p_read) <> 'object' or r.read_status is null then
+    raise exception 'read result of the new file required' using errcode = '22023';
+  end if;
   select x.file_hash into current_hash from public.coa_originals x where x.id = p_original_id and x.deleted_at is null;
   if not found then
     raise exception 'original not found' using errcode = 'P0002';
@@ -403,14 +415,16 @@ begin
   values (file_id, p_original_id, p_original_id::text || '/' || file_id::text, p_file ->> 'file_name', p_file ->> 'mime_type', (p_file ->> 'size_bytes')::bigint, hash);
   update public.coa_originals x set
     current_file_id = file_id,
-    pages = case when p_read ? 'pages' then r.pages else x.pages end,
-    missing_pages = case when p_read ? 'missing_pages' then coalesce(r.missing_pages, '{}') else x.missing_pages end,
-    read_version = case when p_read ? 'read_version' then coalesce(r.read_version, 1) else x.read_version end,
-    read_status = case when p_read ? 'read_status' then r.read_status else x.read_status end,
-    read_method = case when p_read ? 'read_method' then r.read_method else x.read_method end,
-    read_note = case when p_read ? 'read_note' then coalesce(r.read_note, '') else x.read_note end,
-    source_text = case when p_read ? 'source_text' then r.source_text else x.source_text end,
-    lot_no = case when p_read ? 'lot_no' then r.lot_no else x.lot_no end
+    pages = r.pages,
+    missing_pages = coalesce(r.missing_pages, '{}'),
+    read_version = coalesce(r.read_version, 1),
+    read_status = r.read_status,
+    read_method = r.read_method,
+    read_note = coalesce(r.read_note, ''),
+    source_text = r.source_text,
+    lot_no = r.lot_no,
+    source_lang = coalesce(r.source_lang, 'unknown'),
+    lang_by = case when r.source_lang is null then 'rule' else coalesce(r.lang_by, 'rule') end
     where x.id = p_original_id;
   return file_id;
 end;
@@ -434,9 +448,9 @@ create trigger c_coa_translations_log after insert or update on public.coa_trans
 
 revoke all on function public.coa_stamp_row(), public.coa_original_file_check(), public.coa_original_replaced(), public.coa_file_stamp(),
   public.coa_translation_review_state(), public.coa_translation_log_review() from public, anon, authenticated, service_role;
-revoke all on function public.coa_approve_translation(uuid, jsonb, integer[], jsonb), public.coa_register_original(jsonb, jsonb),
+revoke all on function public.coa_approve_translation(uuid, jsonb, uuid, integer[], jsonb), public.coa_register_original(jsonb, jsonb),
   public.coa_replace_original_file(uuid, jsonb, jsonb) from public, anon;
-grant execute on function public.coa_approve_translation(uuid, jsonb, integer[], jsonb), public.coa_register_original(jsonb, jsonb),
+grant execute on function public.coa_approve_translation(uuid, jsonb, uuid, integer[], jsonb), public.coa_register_original(jsonb, jsonb),
   public.coa_replace_original_file(uuid, jsonb, jsonb) to authenticated;
 
 -- 권한: 팀원은 읽기·추가·고치기(삭제 표시·복구 포함). 실제 지우기(delete)는 아무에게도 주지 않는다 -----------------
@@ -484,9 +498,11 @@ create policy coa_files_objects_unlinked_delete on storage.objects for delete to
 -- 저장 순서(화면 → DB):
 --   새 원본: 같은 지문(file_hash)의 원본이 있는지 먼저 확인 → 파일을 coa_files/<원본 ID>/<파일 ID>로 올림
 --            → coa_register_original(원본, 파일) 한 번. 실패하면 올린 파일을 지운다(연결 안 된 내 파일만 지울 수 있음)
---   원본 교체: 새 파일 올림 → coa_replace_original_file(원본 ID, 파일, 읽은 내용) 한 번 (검수 완료 번역본은 자동으로 재검수 필요)
+--   원본 교체: 새 파일 올림 → 새 파일 글자 읽기·언어 판단 → coa_replace_original_file(원본 ID, 파일, 읽은 내용) 한 번
+--            (원문·LOT·추출 상태·언어가 새 파일 것으로 바뀌고, 검수 완료 번역본은 자동으로 재검수 필요)
 --   번역본 저장: coa_translations 추가·고침 (상태는 임시 저장·검수 대기·보완 필요·재검수 필요만)
---   검수 완료: coa_approve_translation(번역본 ID, 칸, 쪽 대조 확인, 작업 기록) — 처음이면 먼저 임시 저장으로 추가한 뒤
+--   검수 완료: coa_approve_translation(번역본 ID, 칸, 화면에서 대조한 원본 파일 ID, 쪽 대조 확인, 작업 기록) — 처음이면 먼저 임시 저장으로 추가한 뒤.
+--            그사이 원본 파일이 바뀌었으면 거절(40001) → 화면은 원본을 다시 읽고 다시 대조하게 한다
 --   삭제: deleted_at에 아무 시각이나 넣어 보냄(서버가 지금 시각·사람으로 바꿈) / 복구: deleted_at을 null로
 --   원본을 지워도 번역본 행은 그대로 두고, 화면은 지운 원본의 번역본을 함께 숨긴다(복구하면 함께 보임)
 -- 미정: 지운 자료를 완전히 정리하는 시점, 지운 자료를 보고 복구하는 화면, 같은 원본을 동시에 고칠 때의 충돌 처리, blocks 안 이미지(data URL) 크기 한도.

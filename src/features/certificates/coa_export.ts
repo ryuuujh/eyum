@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { block_image_of, block_ink_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_text, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage } from "./coa_document";
+import { block_image_of, block_ink_of, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_text, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage } from "./coa_document";
 import type { CoaOriginal, CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 
@@ -69,8 +69,8 @@ function paragraph_xml(text: string, options: { bold?: boolean; size?: number; c
   return `<w:p><w:pPr>${props}</w:pPr>${run_xml(options.bullet ? `• ${text}` : text, options)}${tail}</w:p>`;
 }
 
-/** cell_tail(행, 열): 그 표 칸 단락 끝에 붙일 run (그 칸에 그린 펜 그림 등) */
-function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: number[], align?: "center" | "right", cell_tail?: (row: number, column: number) => string) {
+/** cell_tail(행, 열): 그 표 칸 단락 끝에 붙일 run (그 칸에 그린 펜 그림 등). cell_align(행, 열): 그 칸 정렬(없으면 표 정렬 align) */
+function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: number[], align?: "center" | "right", cell_tail?: (row: number, column: number) => string, cell_align?: (row: number, column: number) => "center" | "right" | undefined) {
   const columns = Math.max(1, ...rows.map((row) => row.cells.length));
   const width = Math.floor(9600 / columns);
   const border = '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="A3AFC0"/><w:left w:val="single" w:sz="4" w:color="A3AFC0"/><w:bottom w:val="single" w:sz="4" w:color="A3AFC0"/><w:right w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideH w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideV w:val="single" w:sz="4" w:color="A3AFC0"/></w:tblBorders>';
@@ -79,7 +79,7 @@ function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: numbe
     .map((row, r) => {
       const cells = Array.from({ length: columns }, (_, i) => row.cells[i] ?? "");
       return `<w:tr>${row.header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells
-        .map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths?.[i] ?? width}" w:type="dxa"/>${row.header ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : ""}</w:tcPr>${paragraph_xml(cell, { bold: row.header, size: 18, space: 0, align }, cell_tail?.(r, i) ?? "")}</w:tc>`)
+        .map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths?.[i] ?? width}" w:type="dxa"/>${row.header ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : ""}</w:tcPr>${paragraph_xml(cell, { bold: row.header, size: 18, space: 0, align: cell_align ? cell_align(r, i) : align }, cell_tail?.(r, i) ?? "")}</w:tc>`)
         .join("")}</w:tr>`;
     })
     .join("");
@@ -233,7 +233,12 @@ function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
         const here = ink_at(strokes, `${r}:${c}`);
         return here.length ? ink_anchor_xml(here, media, true) : "";
       };
-      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), undefined, table_align_of(block) ?? undefined, cell_tail);
+      // 칸마다 정렬 (앞 여백을 Backspace로 지워 왼쪽 정렬이 된 칸 등)
+      const cell_align = (r: number, c: number) => {
+        const cell = block.rows[r]?.cells[c];
+        return (cell ? cell_align_of(block, cell) : table_align_of(block)) ?? undefined;
+      };
+      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), undefined, table_align_of(block) ?? undefined, cell_tail, cell_align);
     }
     if (block.kind === "title") return paragraph_xml(block.target, { bold: true, size: 32, align: "center", space: 160 }, tail);
     if (block.kind === "heading") return paragraph_xml(block.target, { bold: true, size: 24, space: 100 }, tail);
@@ -349,7 +354,13 @@ export function blocks_html(blocks: DocBlock[], lang: string) {
         return here.length ? `<div class="ink_host">${text}${ink_svg(here)}</div>` : text;
       };
       return `<table${align ? ` class="align_${align}"` : ""}>${block.rows
-        .map((row, r) => `<tr>${Array.from({ length: columns }, (_, i) => `<${row.header ? "th" : "td"}>${cell_html(r, i)}</${row.header ? "th" : "td"}>`).join("")}</tr>`)
+        .map((row, r) => `<tr>${Array.from({ length: columns }, (_, i) => {
+          const tag = row.header ? "th" : "td";
+          // 이 칸만 정렬을 바꾼 경우 (앞 여백을 Backspace로 지워 왼쪽 정렬이 된 칸 등)
+          const cell = row.cells[i];
+          const own = cell?.align ? ` style="text-align:${cell_align_of(block, cell) ?? "left"}"` : "";
+          return `<${tag}${own}>${cell_html(r, i)}</${tag}>`;
+        }).join("")}</tr>`)
         .join("")}</table>`;
     }
     if (block.kind === "title") return `<h1>${html_escape(block.target)}${tail}</h1>`;
@@ -402,6 +413,7 @@ table.page > thead > tr > td, table.page > tbody > tr > td, table.page > tfoot >
 table { width: 100%; border-collapse: collapse; margin: 4pt 0 10pt; page-break-inside: auto; }
 tr { page-break-inside: avoid; }
 th, td { border: 0.6pt solid #a3afc0; padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: 9.5pt; }
+table:not(.page) :is(th, td) { white-space: pre-wrap; }
 table.align_center th, table.align_center td { text-align: center; }
 table.align_right th, table.align_right td { text-align: right; }
 th { background: #eef2f7; }

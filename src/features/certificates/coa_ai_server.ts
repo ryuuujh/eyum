@@ -46,7 +46,8 @@ Accuracy of test data matters more than fluency. Rules:
 - Keep the order of test items and the column structure of every table (same number of columns as the original).
 - If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing. This marker is a fixed Korean code: copy it exactly as "${unclear_mark}" in every language and never translate it.
 - Write each translation only in the target language and its normal script. Never leave source-language words or Chinese characters (Hanja/Kanji) in it (e.g. Korean "판정" must not become "判定" in English); only proper nouns copied exactly from the original may keep their script.
-- For a signature / stamp / seal area, output one block of kind "signature" whose source is the label printed next to it exactly as written (e.g. "Signature & Seal:") and whose target is the translation of that label, like any other label. Do not describe or transcribe the handwriting, stamp or seal image itself, and do not add blank lines or underscores.`;
+- For a signature / stamp / seal area, output one block of kind "signature" whose source is the label printed next to it exactly as written (e.g. "Signature & Seal:") and whose target is the translation of that label, like any other label. Do not describe or transcribe the handwriting, stamp or seal image itself.
+  If the original prints a blank to sign on right after the label (underscores "____", dots "......" or a printed line), keep it as underscores of about the same length after the label in both "source" and "target" (e.g. "Signature & Seal: ____________" → "Signature et sceau : ____________"). If the original has no such blank, do not add one.`;
 
 const layout_guide = `Return the whole document as blocks in reading order:
 - "title": the document title.
