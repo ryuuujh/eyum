@@ -96,7 +96,8 @@ export function strip_unclear(text: string, fill = ''): string {
     }
     out += fill;
   }
-  return out;
+  // 사람이 [판독 불가]만 지우고 고치다 남긴 '(보이는 글자: …)'도 칸 값으로 넘어가지 않게 지운다 (12/8)
+  return out.replace(/\(보이는 글자:[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g, '');
 }
 
 // 한글 한 글자를 자모로 펼친다 (혜윰 → ㅎㅖㅇㅠㅁ). 두 글자 이름은 글자 단위로는 1자만 달라도 '다른 말'이라 자모로 본다

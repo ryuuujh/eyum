@@ -129,7 +129,9 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
     .filter((w) => w.found.trim() && clean.includes(w.found)).map((w) => [w.found, w])).values()], [clean, check_leftovers, known_names]);
   const [unclear_at, setUnclearAt] = useState(0);
   const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const token = new RegExp(`(\\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\\d{1,3}\\]|\\[조각 \\d+\\]|\\[판독 불가\\]${leftovers.map((l) => `|${escape(l.sample)}`).join('')}${suspects.map((w) => `|${escape(w.found)}`).join('')})`, 'g');
+  // (보이는 글자: …)는 사람이 고칠 때 참고만 하는 글이라 흐리게 보여 주고, 칸을 채울 때는 코드가 지운다 (12/8 채채)
+  const has_hint = clean.includes('(보이는 글자:');
+  const token = new RegExp(`(\\(보이는 글자:[^()\\n]*(?:\\([^()\\n]*\\)[^()\\n]*)*\\)|\\[(?:이메일|전화|주소|사업자번호|금액|직접 가림)\\d{1,3}\\]|\\[조각 \\d+\\]|\\[판독 불가\\]${leftovers.map((l) => `|${escape(l.sample)}`).join('')}${suspects.map((w) => `|${escape(w.found)}`).join('')})`, 'g');
   const [left, setLeft] = useState<'source' | 'text'>('source');
   // 조각별 대조 (12/7 채채): 왼쪽에 고른 조각 사진, 오른쪽 글은 그 조각의 [조각 N] 위치로 옮긴다
   const [piece, setPiece] = useState(0);
@@ -149,31 +151,50 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
     }
   };
   const show_piece = (i: number) => { setPiece(i); jump(`[data-piece="${i + 1}"]`); };
+  // 글의 at 자리가 몇째 조각인지 (앞에 나온 마지막 [조각 N]). 조각이 없으면 0
+  const piece_at = (at: number) => {
+    let n = 0;
+    for (const m of clean.slice(0, Math.max(0, at)).matchAll(/\[조각 (\d+)\]/g)) n = Number(m[1]);
+    return n;
+  };
+  // 12/8 채채: 확인할 낱말 · [판독 불가]를 누르면 왼쪽 사진도 그 낱말이 있는 조각으로 넘긴다
+  const show_piece_of = (at: number) => {
+    const n = piece_at(at);
+    if (!has_pieces || !n) return;
+    setLeft('source'); setPiece(Math.min(source_pieces.length, n) - 1);
+  };
+  const nth_index = (needle: string, nth: number) => { let at = -1; for (let k = 0; k <= nth; k++) at = clean.indexOf(needle, at + 1); return at; };
   const next_unclear = (by: number) => {
     const i = (unclear_at + by + unclear_count) % unclear_count; setUnclearAt(i);
+    show_piece_of(nth_index('[판독 불가]', i));
     jump('[data-unclear]', i, '[판독 불가]');
   };
   const show_source = Boolean(source_file) && left === 'source';
   return <div className={styles.layout}>
-    {source_file ? <div className={styles.original_heading}>
-      <button type="button" aria-pressed={left === 'source'} onClick={() => setLeft('source')} className={styles.switch}>{source_pieces.length ? '조각별 대조' : '원본'}</button>
-      <button type="button" aria-pressed={left === 'text'} onClick={() => setLeft('text')} className={styles.switch}>AI가 받아 적은 글</button>
-      <span>(이 화면에만 보입니다)</span>
-    </div> : <div className={styles.original_heading}>원래 글 <span>(이 화면에만 보입니다)</span></div>}
+    {source_file ? <div className={styles.original_heading} title="원본은 저장하지 않고 이 화면에서만 보여 줍니다">
+      <span className={styles.heading_name}>원본</span>
+      <span className={styles.segment}>
+        <button type="button" aria-pressed={left === 'source'} onClick={() => setLeft('source')}>{source_pieces.length ? '조각 사진' : '사진'}</button>
+        <button type="button" aria-pressed={left === 'text'} onClick={() => setLeft('text')}>처음 받아 적은 글</button>
+      </span>
+    </div> : <div className={styles.original_heading} title="원래 글은 저장하지 않고 이 화면에서만 보여 줍니다"><span className={styles.heading_name}>원래 글</span></div>}
     {show_source && has_pieces ? <PieceViewer pieces={source_pieces} index={piece} onIndex={show_piece} />
       : show_source ? <div className={styles.original_box}><SourceView file={source_file!} /></div>
       : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
-      <span>AI로 보낼 글 <span>(수정 가능)</span></span>
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>
+      <span className={styles.heading_name}>AI로 보낼 글</span>
+      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다 · 흐린 (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}</span>
+      {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
+      {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>
     {(leftovers.length > 0 || unclear_count > 0 || suspects.length > 0) && <div className={styles.find_bar}>
       {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
         {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아가 선택 · [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
       </div>}
       {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
-        {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => jump(`[data-suspect="${i}"]`, 0, w.found)}
+        {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
           title={w.expected ? (w.reason === 'nutrition_mismatch' ? w.expected : `등록된 값: ${w.expected}`) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
       {unclear_count > 0 && <div><b className={styles.find_unclear} title="원본에서 확인해 직접 고쳐 주세요">[판독 불가] {unclear_count}곳</b>
@@ -187,6 +208,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           if (!(index % 2)) return part;
           const n = /^\[조각 (\d+)\]$/.exec(part)?.[1];
           if (n) return <mark key={index} data-piece={n} className={styles.piece_mark}>{part}</mark>;
+          if (part.startsWith('(보이는 글자:')) return <mark key={index} className={styles.hint_mark}>{part}</mark>;
           if (part === '[판독 불가]') return <mark key={index} data-unclear="" className={styles.unclear_mark}>{part}</mark>;
           const left_index = leftovers.findIndex((l) => l.sample === part);
           if (left_index >= 0) return <mark key={index} data-left={left_index} className={styles.left_mark}>{part}</mark>;
