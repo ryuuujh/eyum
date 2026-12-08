@@ -1,9 +1,10 @@
 'use client';
 // 사진 조각 자르기 · 돌리기 (Claude, 12/7 채채 요청): 전개도처럼 넓은 사진에서 필요한 면만 네모로 자르고, 옆으로 누운 글은 90도씩 돌린다.
 // 조각마다 따로 AI가 받아 적고, 확인 화면에서 "조각 사진 | 받아 적은 글"을 나란히 대조한다. 자르기 · 돌리기는 브라우저에서만 한다(원본은 서버에 저장 안 함).
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { cx, ui } from '@/components/ui';
 import styles from './image_cropper.module.css';
+import { BLUR_LIMIT, BLUR_NOTICE, measure_sharpness } from './blur_check';
 
 export const MAX_PIECES = 6;
 type Rect = { x: number; y: number; w: number; h: number };   // 원본 픽셀 기준
@@ -47,6 +48,12 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
   const [error, setError] = useState('');
   const img = useRef<HTMLImageElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
+  // 12/8: 흐린 사진이면 미리 안내 (기준은 blur_check.ts)
+  const blurry = useMemo(() => {
+    if (!bitmap) return false;
+    const v = measure_sharpness(bitmap);
+    return v !== null && v < BLUR_LIMIT;
+  }, [bitmap]);
 
   useEffect(() => {
     const next = URL.createObjectURL(file);
@@ -100,6 +107,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
 
   return <div>
     {notice && <p className={styles.notice}>{notice}</p>}
+    {blurry && <p className={styles.blur} role="status"><b>흐린 사진</b> {BLUR_NOTICE}</p>}
     <p className={styles.help}>읽을 부분을 끌어서 네모로 자르세요(최대 {MAX_PIECES}개). 글이 옆으로 누워 있으면 아래 조각에서 ⟲ ⟳로 바로 세워 주세요. 자르지 않으면 사진 전체를 보냅니다.</p>
     <div className={styles.stage}>
       {url && <div className={styles.frame} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
