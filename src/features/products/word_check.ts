@@ -56,11 +56,17 @@ function squash_map(line: string): { s: string; at: number[] } {
   return { s: out, at };
 }
 
+/** 관리용 꼬리를 뺀 이름 ('떡볶이떡s' → '떡볶이떡'). 꼬리가 없으면 '' (squash한 글자를 받음) */
+const code_base = (k: string) => /[가-힣][a-z0-9]{1,2}$/.test(k) ? k.replace(/[a-z0-9]{1,2}$/, '') : '';
+
 // 등록값과 '비슷하지만 다른' 조각(원문 그대로): 길이 ±1 창에서 편집 거리 1 이상 · 길이의 40% 이하(3글자 이하는 1글자만)
 function near_miss(line: string, name: string): string | null {
   const { s, at } = squash_map(line);
   const k = squash(name);
   if (k.length < 3 || s.includes(k)) return null;
+  // 12/8 채채: 등록 이름 끝의 관리용 영문 · 숫자 꼬리('떡볶이떡-S' · '또떡파우더B')는 포장에 안 찍히는 경우가 많다 → 꼬리 뺀 이름이 그대로 있으면 의심 아님
+  const base = code_base(k);
+  if (base.length >= 3 && s.includes(base)) return null;
   const limit = k.length <= 3 ? 1 : Math.max(1, Math.floor(k.length * 0.4));
   let best: { d: number; i: number; len: number } | null = null;
   for (let len = Math.max(2, k.length - 1); len <= k.length + 1; len++) {
@@ -125,7 +131,9 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
       // 같은 줄에 등록값이 그대로 있으면(다른 낱말과 붙어 비슷해 보이는 경우) 건너뜀
       // 쌍점 · 세로줄 · 쉼표로 나뉜 칸마다 본다 ('분말소스: 치즈분말'이 '분말소스 치즈맛'과 비슷해 보이는 것 방지)
       const found = plain.split(/[:：|,，]/).map((part) => near_miss(part, name)).find(Boolean) ?? null;
-      if (found && !names.some((other) => squash(plain).includes(squash(other)) && squash(other).includes(squash(found)))) {
+      // 같은 줄의 다른 등록 이름(꼬리 뺀 이름 포함, 예: '또떡파우더')의 일부면 의심 아님
+      if (found && !names.some((other) => [squash(other), code_base(squash(other))]
+        .some((x) => x.length >= 2 && squash(plain).includes(x) && x.includes(squash(found))))) {
         out.push({ line, text: raw, found, expected: name, reason: 'similar_known' });
       }
     }

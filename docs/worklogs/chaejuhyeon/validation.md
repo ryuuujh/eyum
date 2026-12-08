@@ -577,3 +577,9 @@
 - PC 저장소: 테스트 64개 통과(label_nutrition_clean_test에 통합 검토 1 · 2 · 3 · 5번 4개 추가 · products_nutrition_import_test · accessory_document_hs_test), 바꾼 파일 eslint 오류 0, tsc 오류 6개는 모두 이번에 안 바꾼 파일(.next 옛 빌드 · private_data 사본 · 라벨 jspdf).
 - 클라우드 Postgres 16: 마이그레이션 40개 적용 뒤 tests/verify_accessory_concurrent_edit.sql 통과(3차 리뷰 3개 + 이름 바뀐 뒤 옛 화면 확정 거절 · 다른 담당자 확정 뒤 옛 화면 보류 거절 · 새로 연 화면 보류 정상 · expect 없는 호출 정상).
 - 미검증: 브라우저에서 옛 초안(drafts 폴더 JSON)을 localStorage에 넣고 이어 쓰기, 두 계정으로 직접 눌러 보기, 데스크톱 Excel 재계산, PC 로컬 Supabase · 팀 DB에 20261208000900 · 001000 적용, 운영 빌드(next build).
+
+### 2026-12-08 / 자료 올리기 화면 채채 피드백 6가지 (Claude)
+
+- 클라우드(871a434 기준) tsc(jspdf · .next 옛 타입 제외) 0, eslint 0, 제품 쪽 테스트 71+3 통과(새 tests/upload_review_1208_test.mts: 입수 단위, 규격 붙은 제품명, 관리용 꼬리 낱말).
+- next start(예시 모드) 브라우저: 메일 붙여넣기 '입수: 16팩 / CTN' → 적용 1 · 제외 0. 찾기 줄 있을 때 왼쪽 · 오른쪽 글 상자 위 · 아래 위치 같음(684/908px). 노란 칸 클릭 → '[판독 불가](보이는 글자: 종이컵…)' 통째로 선택, 찾아가기 → 다음 → 둘째 자리로 이동. 빈 칸 보기에서 구성품별 줄 표시.
+- 미검증: 실제 사진 받아 적기(유료 AI)에서 ④ 화면, '컵또떡 110g' 제품으로 12_혜윰회신메일 다시 읽기(실제 혜윰 파일은 채채 PC에서 확인 필요).

@@ -106,6 +106,9 @@
   .edit { grid-area: 3 / 2; }
   /* 12/8: .edit가 뒤에 있어 .edit_full을 덮어써서 오른쪽 상자가 한 줄(간격만큼) 밀렸다 */
   .edit.edit_full { grid-area: 2 / 2 / 4 / 3; }
+  /* 12/8 채채: 오른쪽에 찾기 줄(가리지 못한 내용 · 판독 불가 · 확인할 낱말)이 있으면 왼쪽 상자가 한 줄 위에서 시작해 두 상자 위 · 아래가 어긋났다
+     → 찾기 줄이 있을 때는 왼쪽 상자도 3줄에서 시작해 오른쪽 글 상자와 위 · 아래를 맞춘다 */
+  .has_find .original, .has_find .original_box { grid-area: 3 / 1 / 4 / 2; }
 }
 
 @media (forced-colors: active) {
