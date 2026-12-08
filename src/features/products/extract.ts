@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
 import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
+import { strip_unclear } from './word_check';
 import { docx_text } from '@/features/certificates/coa_extract_server';
 import { read_zip } from '@/features/certificates/coa_zip';
 import type { ProductDetail } from './data';
@@ -61,6 +62,7 @@ export type ExtractResult = Omit<z.infer<typeof Result>, 'extra_nutrients'> & Pa
 const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 등에서 받은 메일 · 사양서 글에서 제품 정보 칸에 들어갈 값을 찾아 준다.
 규칙:
 - 자료에 분명히 적힌 값만 적는다. 추측하거나 계산하지 않는다. 없으면 그 칸은 빼고 보낸다.
+- [판독 불가]는 사진에서 글자를 읽지 못한 자리다. 그 자리에 들어갈 값은 짐작하지 말고, 값의 일부라도 [판독 불가]이면 그 칸은 빼고 보낸다.
 - [주소1] [전화2] [금액1] 같은 번호 붙은 표시는 일부러 가린 값이다. 어떤 칸의 값이 그 자리에 있으면 표시를 그대로 값으로 적는다 (예: 단가 칸 값 "[금액1]"). 가린 값을 짐작하거나 바꾸지 않는다.
 - [주소] [배합비 제거됨]처럼 번호 없는 표시는 지운 자리다. 그 자리의 값은 적지 않는다.
 - 구성품이 여러 개면 칸의 구성품 이름을 보고 맞는 구성품의 값만 넣는다.
@@ -465,7 +467,8 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
 async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab[], from_image = false) {
   const masks = check_masks(masks_in);
   // 사진에서 받아 적은 글(포장 인쇄 공개 자료)은 주소 · 전화를 지우거나 막지 않는다 (12/7 채채)
-  const s = from_image ? { text: raw, removed: {} as Record<string, number> } : sanitize(raw);
+  // 12/8: 사진에서 받아 적은 글의 '[판독 불가](보이는 글자: …)'는 사람이 고칠 때 참고용이다. 사람이 고치지 않고 남긴 것은 값이 되지 않게 [판독 불가]만 남기고 보낸다
+  const s = from_image ? { text: strip_unclear(raw, '[판독 불가]'), removed: {} as Record<string, number> } : sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const warnings: string[] = [];

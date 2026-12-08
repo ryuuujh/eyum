@@ -57,10 +57,26 @@ function SourceView({ file }: { file: File }) {
   </div>;
 }
 
-/** 조각별 대조 (12/7 채채 B안): 조각 사진 바로 아래에 그 조각에서 받아 적은 글. 사진을 누르면 원래 크기로 */
+/** 조각별 대조 (12/7 채채 B안): 조각 사진 바로 아래에 그 조각에서 받아 적은 글.
+ *  12/8 채채: 확대가 한 곳(왼쪽 위)만 됨 → 누른 곳을 가운데로 확대, − + 맞춤 · Ctrl+휠 · 끌어서 이동 (원본 보기와 같은 방식) */
 function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: string }[]; index: number; onIndex: (i: number) => void }) {
-  const [big, setBig] = useState(false);
-  const go = (i: number) => { setBig(false); onIndex(Math.max(0, Math.min(pieces.length - 1, i))); };
+  const [step, setStep] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const go = (i: number) => { setStep(0); onIndex(Math.max(0, Math.min(pieces.length - 1, i))); };
+  // at: 상자 안에서 확대 기준점(없으면 지금 보이는 가운데). 확대 뒤에도 그 점이 같은 자리에 오게 스크롤을 맞춘다
+  const zoom_to = (next: number, at?: { x: number; y: number }) => {
+    const el = box.current; const to = Math.max(0, Math.min(ZOOMS.length - 1, next));
+    if (!el || to === step) return;
+    const img = el.querySelector('img');
+    const before = step ? ZOOMS[step] : (img ? img.clientWidth / el.clientWidth : 1);
+    const ratio = ZOOMS[to] / before;
+    const px = at?.x ?? el.clientWidth / 2, py = at?.y ?? el.clientHeight / 2;
+    const ox = img && !step ? img.offsetLeft : 0, oy = img && !step ? img.offsetTop : 0;
+    const cx_ = el.scrollLeft + px - ox, cy_ = el.scrollTop + py - oy;
+    setStep(to);
+    requestAnimationFrame(() => { el.scrollLeft = cx_ * ratio - px; el.scrollTop = cy_ * ratio - py; });
+  };
   const p = pieces[index];
   // 조각 단추 줄(왼쪽 2행)과 사진 상자(왼쪽 3행)를 따로 둬서 오른쪽 찾기 줄 · 글 상자와 높이를 맞춘다
   return <>
@@ -68,10 +84,26 @@ function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: 
       <button type="button" onClick={() => go(index - 1)} disabled={index === 0} aria-label="이전 조각">◀</button>
       {pieces.map((_, i) => <button key={i} type="button" aria-pressed={i === index} onClick={() => go(i)} className={styles.piece_pill}>조각 {i + 1}</button>)}
       <button type="button" onClick={() => go(index + 1)} disabled={index === pieces.length - 1} aria-label="다음 조각">▶</button>
+      <span className={styles.piece_zoom}>
+        <button type="button" onClick={() => zoom_to(step - 1)} disabled={step === 0} aria-label="축소">−</button>
+        <span>{step ? `${Math.round(ZOOMS[step] * 100)}%` : '맞춤'}</span>
+        <button type="button" onClick={() => zoom_to(step + 1)} disabled={step === ZOOMS.length - 1} aria-label="확대">+</button>
+        {step > 0 && <button type="button" onClick={() => setStep(0)}>맞춤</button>}
+      </span>
     </div>
-    <div className={`${styles.piece_image} ${styles.left_box} ${big ? styles.piece_big : ''}`} title="사진을 누르면 크게">
+    <div ref={box} className={`${styles.piece_image} ${styles.left_box} ${step ? styles.piece_big : ''}`}
+      title={step ? '끌어서 이동 · Ctrl+휠로 확대 · 축소' : '확대할 곳을 누르세요'} style={{ cursor: step ? 'grab' : 'zoom-in' }}
+      onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); zoom_to(step + (e.deltaY < 0 ? 1 : -1), { x: e.clientX - r.left, y: e.clientY - r.top }); } }}
+      onPointerDown={(e) => { const el = box.current; if (!el) return; drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }; if (step) el.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { const el = box.current; const d = drag.current; if (!el || !d || !step) return; if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true; el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y); }}
+      onPointerUp={(e) => {
+        const d = drag.current; drag.current = null;
+        // 끌지 않고 누르기만 했으면 그 자리를 가운데로 한 단계 확대
+        if (d && !d.moved && step < ZOOMS.length - 1) { const r = e.currentTarget.getBoundingClientRect(); zoom_to(step ? step + 1 : 2, { x: e.clientX - r.left, y: e.clientY - r.top }); }
+      }}
+      onPointerCancel={() => { drag.current = null; }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {p && <img src={p.url} alt={`조각 ${index + 1}`} onClick={() => setBig(!big)} />}
+      {p && <img src={p.url} alt={`조각 ${index + 1}`} draggable={false} style={step ? { width: `${ZOOMS[step] * 100}%` } : undefined} />}
     </div>
   </>;
 }
