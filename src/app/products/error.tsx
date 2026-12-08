@@ -4,10 +4,13 @@ import { cx, ui } from '@/components/ui';
 
 export default function ProductsError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <div className={cx(ui.card)} style={{ margin: 24 }}>
-      <h2 className={cx("text-base font-bold")}>제품 정보를 불러오지 못했습니다</h2>
-      <p className={cx(ui.hint)}>DB 연결이나 읽기 권한 문제일 수 있습니다. 팀 DB를 쓰면 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.</p>
-      <button type="button" className={cx(ui.btnSecondary)} style={{ marginTop: 12 }} onClick={() => reset()}>다시 시도</button>
+    // 12/8 채채: 화면 가운데에 작은 상자로
+    <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <div className={cx(ui.card)} style={{ maxWidth: 440, width: '100%', textAlign: 'center' }}>
+        <h2 className={cx("text-base font-bold")}>제품 정보를 불러오지 못했습니다</h2>
+        <p className={cx(ui.hint)} style={{ lineHeight: 1.6 }}>로그인했는지, 혜윰 팀원 권한이 있는 계정인지 확인해 주세요.<br />그래도 안 되면 DB 연결 · 서버 키 설정 문제일 수 있습니다.</p>
+        <button type="button" className={cx(ui.btnSecondary)} style={{ marginTop: 16 }} onClick={() => reset()}>다시 시도</button>
+      </div>
     </div>
   );
 }

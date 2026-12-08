@@ -10,8 +10,9 @@ import { ExportSelectionBulk } from './export_selection_bulk';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
-import { get_product_detail, get_products, product_read_error_message, product_write_restricted } from '@/features/products/data';
+import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
+import { RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,10 +31,11 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     );
     return { products, rows, failed: '' };
   })().catch((e: unknown) => {
-    console.error('[products] 제품 목록 읽기 실패', e);
-    return { products: [], rows: [], failed: product_read_error_message(e) };
+    if (!(e instanceof ProductReadBlocked)) console.error('[products] 제품 목록 읽기 실패', e);
+    return { products: [], rows: [], failed: product_read_error_message(e), need_login: e instanceof ProductReadBlocked && e.kind === 'login' };
   });
   const { products, rows, failed } = loaded;
+  const need_login = 'need_login' in loaded && loaded.need_login;
 
   // 공통 틀(사이드바 · 제목) 안에 제품 목록과 부속물품 목록을 둔다.
   return (
@@ -55,7 +57,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
       </div>
-      {failed ? <p role="alert" className={cx(ui.note)}>{failed}</p> : (
+      {failed ? <p role="alert" className={cx(ui.note)}>{failed}{need_login && <RefreshOnLogin />}</p> : (
       <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>

@@ -2,6 +2,8 @@
 // NEXT_PUBLIC_SUPABASE_URL · NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY가 있으면 Supabase에서, 없으면 예시 데이터에서 읽는다.
 import 'server-only';
 import { createClient } from '@supabase/supabase-js';
+import { cache } from 'react';
+import { cookies, headers } from 'next/headers';
 import type { Component, FieldStatus, Ingredient, LabelText, Nutrition, Product, ProductComponent, ProductExport } from '@/features/products/types';
 import * as S from './sample';
 
@@ -36,8 +38,60 @@ export function read_db() {
   return db();
 }
 
+/** 12/8 정현님 요청: 팀 DB에서는 서비스 키로 읽기 전에 로그인한 혜윰 팀원인지 먼저 확인한다.
+ *  로그인 세션은 브라우저에 있으므로, 화면(AccountProvider)이 로그인 토큰을 이 쿠키에도 적어 두고
+ *  서버는 Authorization: Bearer 머리글 → 이 쿠키 순서로 토큰을 찾는다 (같은 사이트 fetch는 쿠키가 자동으로 실림). */
+export const ACCESS_COOKIE = 'eyum_access_token';
+
+export class ProductReadBlocked extends Error {
+  kind: 'login' | 'member';
+  constructor(kind: 'login' | 'member') { super(kind === 'login' ? 'login_required' : 'member_required'); this.kind = kind; }
+}
+
+/** 팀원 확인: app_metadata.eyum_member = true 또는 product_writer = true (HOME · CoA · 부속물품과 같은 기준).
+ *  로컬 DB에서는 확인 없이 'ok'. 'login' = 토큰 없음 · 틀림, 'member' = 로그인했지만 팀원이 아님 */
+export async function team_reader_check(token?: string): Promise<'ok' | 'login' | 'member'> {
+  if (!product_write_restricted()) return 'ok';
+  const client = db();
+  if (!client || !token) return 'login';
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data.user) return 'login';
+  const meta = data.user.app_metadata ?? {};
+  return meta.eyum_member === true || meta.product_writer === true ? 'ok' : 'member';
+}
+
+// 한 화면에서 제품을 여러 번 읽어도 계정 확인은 한 번만 (요청 하나 안에서만 기억)
+const cached_reader_check = cache((token: string) => team_reader_check(token));
+
+/** 지금 요청의 로그인 토큰 (Authorization 머리글 → 쿠키). 요청 밖(스크립트 · 시험)에서는 undefined */
+export async function request_access_token(): Promise<string | undefined> {
+  try {
+    const bearer = (await headers()).get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+    return bearer || (await cookies()).get(ACCESS_COOKIE)?.value || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 팀 DB에서 제품을 읽기 전에 부른다. 팀원이 아니면 ProductReadBlocked */
+export async function require_product_reader() {
+  if (!product_write_restricted()) return;
+  const token = await request_access_token();
+  const result = token ? await cached_reader_check(token) : 'login';
+  if (result !== 'ok') throw new ProductReadBlocked(result);
+}
+
+/** 읽기 실패를 통로 응답 상태로: 로그인 필요 401, 팀원 아님 403, 나머지 503 */
+export function product_read_status(e: unknown) {
+  return e instanceof ProductReadBlocked ? (e.kind === 'login' ? 401 : 403) : 503;
+}
+
 /** 12/8: 제품을 읽다 실패했을 때 화면 · 통로에 보여 줄 안내. 42501(권한 없음)은 서버 키 설정 문제다 */
 export function product_read_error_message(e: unknown) {
+  if (e instanceof ProductReadBlocked) {
+    return e.kind === 'login' ? '로그인한 뒤 볼 수 있습니다. 로그인하면 자동으로 다시 불러옵니다.'
+      : '혜윰 팀원으로 지정된 계정만 볼 수 있습니다. 관리자에게 팀원 권한을 요청해 주세요.';
+  }
   const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
   if (code === '42501') return '제품을 읽을 권한이 없습니다. 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.';
   return '제품 정보를 불러오지 못했습니다. DB 연결을 확인한 뒤 새로고침해 주세요.';
@@ -85,6 +139,7 @@ export async function product_editor_db(token?: string) {
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
 export async function get_products(opt: { selected?: boolean; registration_order?: boolean } = {}): Promise<Product[]> {
   const client = read_db();
+  if (client) await require_product_reader();
   if (!client) {
     const products = S.sample_products.filter((p) => p.status !== 'archived' && (!opt.selected || p.export_selected));
     return opt.registration_order ? products.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.code.localeCompare(b.code)) : products;
@@ -99,6 +154,7 @@ export async function get_products(opt: { selected?: boolean; registration_order
 export async function get_product_detail(code: string): Promise<ProductDetail | null> {
   const client = read_db();
   if (!client) return sample_detail(code);
+  await require_product_reader();
 
   const { data: product, error } = await client.from('products').select('*').eq('code', code).maybeSingle();
   if (error) throw error;
@@ -166,6 +222,7 @@ export type LibraryComponent = { component: Component; nutrition: Nutrition | nu
 /** 등록된 모든 구성품 (기존 구성품 불러오기 · 같이 쓰는 제품 안내용) */
 export async function get_component_library(): Promise<LibraryComponent[]> {
   const client = read_db();
+  if (client) await require_product_reader();
   if (!client) {
     return S.sample_components.map((c) => ({
       component: c, nutrition: S.sample_nutrition[c.id] ?? null,
