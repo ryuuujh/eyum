@@ -25,7 +25,10 @@ const hs_link = (id: string, o: AccessoryOption) => !current_hs(o) || o.state ==
 
 export async function AccessoryList() {
   // 11/28부터 보관 기능이 없다. 그 전에 보관해 둔 물품 · 옵션은 목록에서 뺀다 (다른 탭에서도 안 보임)
-  const items = (await list_accessories().catch(() => null))?.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) ?? null;
+  // 12/8: 연결 설정이 없을 때와 읽다가 실패했을 때(로컬 DB 꺼짐 · 권한 · 함수 없음)를 나눠 안내한다
+  const read = await list_accessories().then((list) => ({ list, failed: '' }), (e: unknown) => ({ list: null, failed: e instanceof Error ? e.message : String(e) }));
+  const failed = read.failed;
+  const items = read.list?.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) ?? null;
   return (
     <section id="accessories">
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
@@ -36,7 +39,9 @@ export async function AccessoryList() {
         </div>}
       </div>
       {!items ? (
-        <p className={cx(ui.note)}>부속물품을 읽을 DB 연결이 없습니다. Supabase 주소와 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.</p>
+        <p className={cx(ui.note)}>{failed
+          ? `부속물품을 읽지 못했습니다. Supabase가 켜져 있는지, 최신 마이그레이션이 적용됐는지 확인해 주세요. (오류: ${failed.slice(0, 120)})`
+          : '부속물품을 읽을 DB 연결이 없습니다. Supabase 주소와 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.'}</p>
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
