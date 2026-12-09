@@ -1355,3 +1355,4 @@
   - ③: `pi_import_panel.tsx` 통화를 바꿀 때 지금 단가가 무상 0인 행은 "F.O.C 유지 (€ 0.00)"
   - 시험: 검토자 시험 3개 추가, `pr39_recheck_test.mts` 4건 추가. 명세: CI/PL 원산지 표기 판단·검증 행, 수출신고서 원산지국가
 - 남은 점: 같은 feature/export_documents 브랜치에서 커밋·푸시 후 develop으로 새 PR(담당자). 화면 표시 확인
+- 연동: 위 커밋(PR #48)을 확인하다 검토자 시험 `qa_foc_country_alias_test`가 저장소 공통 실행 조건(react-server)에서 열리지 않아, 다른 검토자 시험과 같은 방식(`account_session` 가짜 모듈 + 동적 import)으로 import만 바꿈

@@ -1,12 +1,18 @@
-// Node 24, PR 사본에서 node --import ./tests/ts_resolve_hook.mjs --test <파일 경로>
+// Node 24, PR 사본에서 node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test <파일 경로> (react-server 없이도 됨)
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fresh_doc } from '@/features/export_documents/defaults';
-import { to_source_product } from '@/features/export_documents/source';
-import { normalize_doc } from '@/features/export_documents/storage';
-import { fta_decision } from '@/features/export_documents/fta_origin';
-import { product_lines, fta_scope, fta_on_for, fta_scope_changed, free_origin_items, origin_unknown, origin_all_foreign, cipl_blockers, form_data } from '@/features/export_documents/calc';
-import { download_cipl_xlsx, load_exceljs } from '@/features/export_documents/excel_export';
+import { registerHooks } from 'node:module';
+// 저장소 공통 명령(--conditions=react-server)에서는 source.ts가 부르는 account_session(react 클라이언트)을 못 읽어, 다른 검토자 시험처럼 가짜 모듈로 바꾼다
+registerHooks({ resolve(name, c, next) {
+  if (name.endsWith('/account_session')) return { shortCircuit: true, url: 'data:text/javascript,export async function account_access_token(){return undefined}' };
+  return next(name, c);
+} });
+const { fresh_doc } = await import('@/features/export_documents/defaults');
+const { to_source_product } = await import('@/features/export_documents/source');
+const { normalize_doc } = await import('@/features/export_documents/storage');
+const { fta_decision } = await import('@/features/export_documents/fta_origin');
+const { product_lines, fta_scope, fta_on_for, fta_scope_changed, free_origin_items, origin_unknown, origin_all_foreign, cipl_blockers, form_data } = await import('@/features/export_documents/calc');
+const { download_cipl_xlsx, load_exceljs } = await import('@/features/export_documents/excel_export');
 
 const product=(code, origin)=>{
   const f=(doc_key,raw)=>({doc_key,field:doc_key,raw,usable:true,status_label:'확인됨'});
