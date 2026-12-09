@@ -10,6 +10,12 @@ import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
 
 const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
+// 판정 단위(봉지 등)별 상태가 달라 두 개 이상의 판정 필터에 함께 걸리는 행. 화면의 겹침 안내와 이력 PDF의 건수 설명이 같이 쓴다.
+export function filter_overlaps(rows: readonly Pick<ChecklistRow, "status" | "units" | "name">[]) {
+  return rows.map((row) => ({ row, filters: filters.filter((item) => item !== "전체" && row_matches(row, item)) }))
+    .filter((item) => item.filters.length > 1);
+}
+export const overlap_name = (row: Pick<ChecklistRow, "name">) => row.name.replace(/ \(.*\)$/, "");
 export type ChecklistFilter = Applicability | "전체";
 
 export function DemoTag() {
@@ -144,7 +150,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
   const official_labels = new Set(official_label ? [official_label] : []);
   for (const row of rows) if (row.official && row.official_label) official_labels.add(row.official_label);
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
-  const overlaps = rows.filter((row) => filters.filter((item) => item !== "전체" && row_matches(row, item)).length > 1);
+  const overlaps = filter_overlaps(rows);
   const unanswered = snapshot.unanswered.length;
   const source = snapshot.classification_source;
   // 판정 대기 종류가 있는 국가(싱가포르)만 3구분 요약을 보인다. 예전 스냅샷(종류 없음)과 프랑스는 그대로.
@@ -189,7 +195,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         </div>
       </div>
       {overlaps.length > 0 && <p className={`${styles.note} ${result.overlap_note}`} data-filter-overlap>
-        <small>{overlaps.map((row) => `${row.name.replace(/ \(.*\)$/, "")}: ${filters.filter((item) => item !== "전체" && row_matches(row, item)).join("·")}`).join(" / ")}
+        <small>{overlaps.map(({ row, filters: shared }) => `${overlap_name(row)}: ${shared.join("·")}`).join(" / ")}
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
       <p className={styles.note}>{official_label
@@ -333,6 +339,28 @@ function ReadyCell({ row, by_doc, items, set_ready, evidence }: {
       {progress.done}/{progress.total} 완료<span className={result.sr_only}> · {row.name}</span>
     </small>
   </span>;
+}
+
+// 저장한 결과의 행 ‘준비 상태’ 칸 값(2026-12-09, PDF 출력용). 위 ReadyCell의 저장한 결과(set_ready 없음) 분기와 같은 규칙이다
+// (회귀 시험 regulations_history_print_test.mts가 두 결과를 대조한다): 체크 대상 없음 ‘—’, 기록 없는 예전 이력 ‘기록 없음’, 행 단위 완료/미완료, 서류 단위 n/m 완료.
+export type SavedReadyCell = { kind: "none" } | { kind: "unrecorded" } | { kind: "row"; value: boolean } | { kind: "count"; done: number; total: number };
+export function saved_ready_cell(row: SnapshotRow): SavedReadyCell {
+  const items = ready_items(row);
+  if (!items.length && row.status === "필수" && row.documents?.length && row.documents.every((doc) => !doc.id && doc.ready === undefined)) return { kind: "unrecorded" };
+  if (!items.length) return { kind: "none" };
+  if (!row.documents?.length) return row.ready === undefined ? { kind: "unrecorded" } : { kind: "row", value: row.ready };
+  const progress = ready_progress(row, items);
+  return progress.recorded ? { kind: "count", done: progress.done, total: progress.total } : { kind: "unrecorded" };
+}
+// 서류 하나의 저장 당시 준비 상태(서류 단위 항목). 체크 대상이 아니면 null, 기록이 없으면 undefined.
+export function saved_doc_ready(row: SnapshotRow, doc: SnapshotDocument): boolean | undefined | null {
+  const items = ready_items(row);
+  if (!items.length || !row.documents?.length || !doc.id || !items.some((item) => item.key === ready_key(row.id, doc.id!))) return null;
+  return doc.ready;
+}
+// 저장한 결과에 준비 상태 기록이 하나도 없는지(이 기능 이전 이력). ChecklistView의 ready_unrecorded와 같다.
+export function ready_unrecorded_snapshot(rows: readonly SnapshotRow[]) {
+  return rows.some((row) => ready_items(row).length) && !rows.some((row) => row.ready !== undefined || row.documents?.some((doc) => doc.ready !== undefined));
 }
 
 // 3구분 요약의 한 묶음. 행 이름·상태만 보이고, 서류·근거는 아래 행을 펼쳐 본다.

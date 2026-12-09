@@ -5,10 +5,12 @@
 //   - 목록은 최신순(이력 제목, 제품명·수출국·저장일시, 판정 대기 건수). 제목은 저장할 때 정한 값이고, 제목 칸 이전 이력은
 //     ‘제품명 · 수출국명 · 저장일’ 형식으로 보인다(result_title.ts title_of, 2026-12-09). 같은 제품·국가를 여러 번 저장하면 각각 따로 보인다. 항목을 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
 //   - 계정이 바뀌면 화면이 이 창을 새로 만든다(selected_products.tsx의 key). 늦게 도착한 응답은 요청 번호로 버린다.
-//   - 내려받기는 이번 범위가 아니다(feature_spec.md ‘향후’).
+//   - PDF 출력(2026-12-09): 결과를 정상적으로 불러온 상세에서 제목 옆 ‘PDF 출력’ → ‘전체 검토 보고서’·‘체크리스트만 출력’ 중 하나.
+//     이 상세의 요약과 저장 스냅샷만으로 인쇄 문서를 만들고(history_print.ts) 브라우저 인쇄 창을 연다. 저장 요청은 없고, 인쇄 창을 닫으면
+//     같은 상세로 돌아와 ‘PDF 출력’ 버튼에 초점을 둔다. 필터·행 접힘과 무관하게 전체 체크리스트를 펼쳐 출력한다.
 //   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { countries, workspace_href, type Country } from "@/lib/workspace_navigation";
 import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./checklist_result";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -16,6 +18,7 @@ import { format_time } from "./regulation_review";
 import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import { title_of } from "./result_title";
+import { open_history_print, print_kind_label, type PrintKind } from "./history_print";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import styles from "./regulations.module.css";
 
@@ -32,6 +35,9 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   const [list, set_list] = useState<ListState>({ status: "loading" });
   const [detail, set_detail] = useState<DetailState | null>(null);
   const [filter, set_filter] = useState<ChecklistFilter>("전체");
+  const [print_menu, set_print_menu] = useState(false);
+  const print_button = useRef<HTMLButtonElement>(null);
+  const print_menu_id = useId();
   const shown = detail?.status === "ready" ? detail.snapshot : null;
   const evidence_open = useEvidenceOpen(account.mode === "ready" ? account.store : null,
     { product_code: shown?.product.code ?? "", country: shown?.country.code ?? "sg" });
@@ -58,6 +64,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     if (account.mode !== "ready") return;
     const id = ++request.current;
     set_filter("전체");
+    set_print_menu(false);
     set_detail({ status: "loading", summary });
     account.store.get_result(summary.id).then((saved) => {
       if (id !== request.current) return;
@@ -67,15 +74,32 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       if (id === request.current && !(error instanceof AccountChangedError)) set_detail({ status: "failed", summary });
     });
   }
+  function close_print_menu() {
+    set_print_menu(false);
+    print_button.current?.focus({ preventScroll: true });
+  }
+  function print(kind: PrintKind) {
+    if (detail?.status !== "ready") return;
+    set_print_menu(false);
+    open_history_print(detail.summary, detail.snapshot, kind, {
+      host: dialog.current, on_done: () => print_button.current?.focus({ preventScroll: true }),
+    });
+  }
   function back() {
     request.current += 1;
+    set_print_menu(false);
     set_detail(null);
     load_list();
   }
 
   return <>
     <button type="button" ref={opener} className={styles.history_button} data-history-open onClick={open}>내 검토 이력</button>
-    <dialog ref={dialog} className={styles.history} aria-labelledby="review_history_title" onClose={() => { request.current += 1; opener.current?.focus({ preventScroll: true }); }}>
+    {/* 출력 메뉴가 열려 있으면 초점이 버튼·선택지 어디에 있든 첫 Esc는 메뉴만 닫는다(keydown 기본 동작을 막아 dialog cancel이 생기지 않게).
+        cancel 쪽 확인은 keydown을 거치지 않는 닫기 요청(뒤로 가기 등)용. 메뉴가 닫힌 뒤의 Esc는 기존처럼 창을 닫는다. */}
+    <dialog ref={dialog} className={styles.history} aria-labelledby="review_history_title"
+      onKeyDown={(event) => { if (event.key === "Escape" && print_menu) { event.preventDefault(); event.stopPropagation(); close_print_menu(); } }}
+      onCancel={(event) => { if (print_menu) { event.preventDefault(); close_print_menu(); } }}
+      onClose={() => { request.current += 1; opener.current?.focus({ preventScroll: true }); }}>
       <div className={styles.history_head}>
         <h2 id="review_history_title">{detail ? "저장한 검토 결과" : "내 검토 이력"}</h2>
         <div className={styles.actions}>
@@ -87,7 +111,20 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <p>{account.mode === "signed_out" ? "내 검토 이력은 로그인한 계정에만 저장돼요." : account_notice[account.mode]}</p>
         {account.mode === "signed_out" && <Link href={workspace_href("/login_management", country)}>로그인하러 가기</Link>}
       </div> : detail ? <div className={styles.history_body} data-history-detail={detail.summary.id}>
-        <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
+        <div className={styles.history_title_row}>
+          <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
+          {detail.status === "ready" && <button type="button" ref={print_button} className={styles.history_print} data-history-print
+            aria-expanded={print_menu} aria-controls={print_menu ? print_menu_id : undefined} onClick={() => set_print_menu((open) => !open)}>PDF 출력</button>}
+        </div>
+        {detail.status === "ready" && print_menu && <div id={print_menu_id} className={styles.print_menu} role="group" aria-label="PDF 출력 종류" data-history-print-menu>
+          <button type="button" data-history-print-kind="full" onClick={() => print("full")}>
+            <strong>{print_kind_label.full}</strong><small>① HS 코드 → ② 제품 특성 질문과 답변 → ③ 체크리스트와 판단 근거</small>
+          </button>
+          <button type="button" data-history-print-kind="checklist" onClick={() => print("checklist")}>
+            <strong>체크리스트만 출력</strong><small>남은 확인 사항과 서류별 판정·근거·준비 상태·담당자·준비 시점</small>
+          </button>
+          <p className={styles.note}>인쇄 창에서 ‘PDF로 저장’을 고르면 파일로 남아요. 화면의 필터·접힌 행과 관계없이 저장된 전체 항목을 펼쳐 출력해요.</p>
+        </div>}
         <p className={styles.history_meta}>
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
           {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시 내용이에요. 이후 제품 정보·규칙·답이 바뀌어도 이 결과는 바뀌지 않아요.</small>

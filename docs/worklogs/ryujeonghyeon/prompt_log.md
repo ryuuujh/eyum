@@ -1823,3 +1823,32 @@
   - 클릭 뒤 ③ 열림 기준: 탭 `aria-selected=true`, 탭 패널 `#product_regulation_review`의 `aria-labelledby=step_tab_result`, ③ 본문 `#review_result`가 높이 있게 보이고 그 안에 준비 상태 칸 `[data-ready-item]`과 사용할 수 있는 `#review_save_result`가 있음.
   - 국가 왕복·③·④ 시나리오의 단정은 그대로.
 - 커밋 제목 제안: `test: 이력 제목 브라우저 시험의 ③ 체크리스트 열기를 화면 상태 확인 대기로 변경`
+
+## 2026-12-09 내 검토 이력 상세의 PDF 출력
+
+- 요청: 저장한 이력 상세(정상 조회)에서 제목 근처 ‘PDF 출력’ → ‘전체 검토 보고서’(① HS → ② 질문·답, 미답 구분 → ③ 체크리스트·근거) / ‘체크리스트만 출력’(상단 정보 다음 바로 ③). 두 종류 모두 상단에 이력 제목·제품명·수출국·저장 일시. 기존 브라우저 인쇄 방식 우선, 인쇄 창 ‘PDF로 저장’, 취소해도 같은 상세, 저장 요청 없음. 데이터는 상세 조회를 마친 메타데이터와 저장 스냅샷만(재판정·HS 재조회 없음), 예전 이력은 기본 제목·‘기록 없음’ 규칙, 증빙은 기록된 파일명만. 필터·접힘과 무관하게 전체 체크리스트를 펼쳐 출력. 디자인은 ③ 화면을 종이로(원형 단계 번호, 흰 카드, 옅은 회녹색 요약, 얇은 구분선, 판정·준비 상태 문구), A4 세로, 실제 텍스트·표, 쪽 경계에서 잘림 없음. 회귀 시험(A·B 같은 제품·국가, 필터·접힘, 예전 이력)과 격리 브라우저 실제 PDF 생성·추출 글자·렌더링 확인.
+- 확인한 현재 동작: 프로젝트의 브라우저 인쇄는 인증서 탭 `coa_export.ts`(보이지 않는 iframe에 인쇄 문서를 넣고 그 틀만 print, 탭 제목을 파일 이름으로)와 라벨·CI/PL의 `window.print()`. 이력 창은 모달 dialog라 그 밖의 요소는 비활성(inert)이다. 첨부 화면은 이번 대화에 이미지가 오지 않아 현재 규제 탭 CSS(`regulations.module.css`·`checklist_result.module.css`)의 색·위계를 기준으로 했다.
+- 반영:
+  - `history_print.ts`(신규): 요약 + 저장 스냅샷 → A4 인쇄 문서(HTML 문자열, 모든 값 이스케이프). `checklist_section`을 두 종류가 같이 쓴다. `open_history_print`는 coa와 같은 iframe 인쇄를 이력 dialog 안에 넣어 실행하고 끝나면 탭 제목·틀을 정리하고 콜백(초점 복귀).
+  - `checklist_result.tsx`: 저장한 결과의 준비 상태 칸 규칙을 함수로 노출(`saved_ready_cell`·`saved_doc_ready`·`ready_unrecorded_snapshot`). 기존 `ReadyCell`·`ChecklistView` 표시는 그대로이고, 시험이 두 결과를 대조한다.
+  - `review_history.tsx`: 상세 `ready`일 때 제목 줄에 ‘PDF 출력’(aria-expanded)과 두 선택지(Esc로 닫기). 다른 이력을 열거나 목록으로 가면 닫는다. `regulations.module.css`: 제목 줄·버튼·선택지 스타일.
+  - 시험: `tests/regulations_history_print_test.mts`(신규 6개), `tests/regulations_history_print_browser_test.mts`(신규 1개, 주소 없으면 건너뜀), `tests/browser_cdp.mts`에 `set_files`·`print_pdf`·`screenshot` 추가. `feature_spec.md` 새 절과 ‘PDF 출력은 후속’ 문구 4곳 갱신.
+- 판단: 새 탭 대신 기존 iframe 인쇄를 따라 인쇄 창을 닫으면 그대로 같은 상세다. React 화면을 복제하지 않고 스냅샷에서 인쇄 전용 문서를 만들어 필터·접힘·버튼과 분리하고, 같은 문서를 시험·실제 PDF에서 그대로 쓴다. 준비 상태 규칙은 화면 컴포넌트를 바꾸지 않고 같은 규칙의 함수를 두어 대조 시험으로 묶었다(화면 회귀 위험 최소화). 공식 출처 주소는 종이에서 찾아갈 수 있게 글자로 남겼고, 증빙의 파일 ID·서명 주소는 넣지 않았다. 처음 렌더링에서 두 칸 grid가 Chrome 인쇄에서 쪽을 나누지 못해 첫 쪽이 비고, 긴 행 상세를 통째로 넘겨 빈칸이 생겨 flex와 행 상세 나눔 허용으로 고쳤다.
+- 남은 점: 실제 인쇄 창의 ‘PDF로 저장’·‘취소’ 버튼 조작(헤드리스에 인쇄 창 없음), 프랑스 COMP·판정 단위 행의 PDF 렌더링, Safari·Firefox 인쇄, 팀 공유·다른 파일 형식은 미정.
+- 커밋 제목 제안: `feat: 식품 규제 검토 이력 상세에 전체 보고서·체크리스트 PDF 출력 추가`
+
+## 2026-12-09 이력 PDF 출력 2차 보완(COMP 건수 겹침 설명·출처 근거 위치·첫 Esc)
+
+- 요청: 미커밋 ‘저장한 검토 이력 PDF 출력’ 위에서 세 가지를 고치고 각각 회귀 시험. PDF 디자인·출력 범위는 유지.
+  1. 프랑스 COMP 봉지별 판정이 달라 같은 행이 ‘필수’와 ‘판정 대기’에 함께 세어지면, 상세 화면의 겹침 기준을 재사용해 ③ 건수 요약 바로 아래에 이유를 적는다(겹칠 때만).
+  2. 싱가포르 출처의 저장된 `section`·`note`를 그 출처 바로 아래 ‘근거 위치’·‘확인 시 주의사항’으로(대표·추가 출처 같은 기준, 빈 값은 생략, 최신 `sg_rules.ts`가 아니라 이력에 저장된 문구).
+  3. 메뉴가 열린 동안 첫 Esc는 메뉴만 닫고 ‘PDF 출력’ 버튼에 초점, 같은 상세·필터 유지. 닫힌 뒤 Esc는 창 닫기.
+- 수정 전 재현: (1) 수정 전 코드 사본에서 냉장 소스 봉지 필수 + 상온 분말 봉지 판정 대기 이력의 두 PDF 모두 ‘전체 10건 · 필수 7 · 판정 대기 4 · 해당 없음 0’ 다음에 설명 없음. (2) 같은 사본에서 ‘SFA 승인 수출국 목록’ 출처는 출처명·확인일·주소만, 저장한 근거 위치·주의사항 없음. (3) 격리 브라우저에서 ‘PDF 출력’에 초점 → Enter → Esc를 누르면 이력 창 자체가 닫힘(메뉴의 keydown 처리는 초점이 메뉴 안에 있을 때만 걸리고, 버튼에 초점이 있으면 dialog 기본 cancel). Enter → Tab → Esc는 수정 전에도 메뉴만 닫혔다.
+- 반영:
+  - `checklist_result.tsx`: 화면의 겹침 판별을 `filter_overlaps`·`overlap_name`으로 꺼내 화면 안내가 그대로 쓰게 함(표시 문구 그대로).
+  - `history_print.ts`: `overlap_notes`(같은 함수로 겹친 행마다 ‘…은/는 봉지별(판정 단위별) 판정이 달라 ‘필수’와 ‘판정 대기’에 모두 포함됩니다. 전체 건수에서는 한 건으로 셉니다.’)를 건수 줄 다음에. `source_line`이 저장된 `section`·`note`를 출처 줄 아래 두 줄로(공백·없음은 생략). 스타일 추가만, 다른 디자인은 그대로.
+  - `review_history.tsx`: Esc 처리를 메뉴 div에서 이력 dialog로 옮김(메뉴가 열렸으면 keydown 기본 동작을 막고 메뉴 닫기·버튼 초점, cancel에서도 같은 확인).
+  - 시험: `tests/history_print_fixtures.mts`(가상 프랑스 두 봉지·싱가포르 출처 문구 스냅샷), `tests/regulations_history_print_detail_test.mts`(5개), `tests/regulations_history_print_keys_browser_test.mts`(격리 브라우저 2개), `tests/browser_cdp.mts`에 Escape 키. `feature_spec.md` ‘내 검토 이력의 PDF 출력’에 2차 보완·검증 기준.
+- 판단: 설명 문구의 행 이름은 화면 겹침 안내와 같은 짧은 이름(‘EU 복합식품 반입 증명’, 괄호 앞)을 써서 예시 문구의 ‘COMP는’ 대신 ‘EU 복합식품 반입 증명은’이 된다. 조사(은/는, 과/와)는 받침으로 고른다. 출처 근거 위치·주의사항은 분류 자료(①·③ 판단 근거 칸)에도 같은 함수라 함께 적용된다. Esc는 keydown에서 막아 Chrome의 dialog 닫기 요청 자체가 생기지 않게 했다.
+- 남은 점: 실제 인쇄 창 ‘PDF로 저장’·‘취소’ 사람 조작, Safari·Firefox의 dialog Esc·인쇄, 화면 읽기 프로그램.
+- 커밋 제목 제안: `fix: 식품 규제 이력 PDF에 COMP 건수 겹침 이유와 출처 근거 위치를 표시하고 첫 Esc는 출력 메뉴만 닫기`

@@ -15,7 +15,7 @@ export const chrome_path = [
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 type Message = { id?: number; method?: string; result?: any; error?: unknown }; // eslint-disable-line @typescript-eslint/no-explicit-any
-const keys = { Enter: { code: 'Enter', key_code: 13, text: '\r' }, Tab: { code: 'Tab', key_code: 9, text: '' } } as const;
+const keys = { Enter: { code: 'Enter', key_code: 13, text: '\r' }, Tab: { code: 'Tab', key_code: 9, text: '' }, Escape: { code: 'Escape', key_code: 27, text: '' } } as const;
 
 export async function launch_browser(port: number) {
   if (!chrome_path) throw new Error('Chrome 없음');
@@ -72,6 +72,22 @@ export async function launch_browser(port: number) {
       await evaluate(`await navigator.clipboard.writeText(${JSON.stringify(text)}); return 1;`);
       await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2, commands: ['paste'] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 });
+    },
+    // 파일 선택 칸에 실제 파일을 고른다(사용자가 파일 창에서 고른 것과 같은 change 이벤트).
+    async set_files(selector: string, files: string[]) {
+      const { root } = await send('DOM.getDocument', { depth: -1, pierce: true });
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      if (!nodeId) throw new Error(`파일 칸 없음: ${selector}`);
+      await send('DOM.setFileInputFiles', { nodeId, files });
+    },
+    // 지금 페이지를 Chrome 인쇄 엔진으로 PDF로 만든다(인쇄 창의 ‘PDF로 저장’과 같은 엔진, 문서의 @page 크기·여백 사용).
+    async print_pdf(): Promise<Buffer> {
+      const { data } = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
+      return Buffer.from(data, 'base64');
+    },
+    async screenshot(): Promise<Buffer> {
+      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+      return Buffer.from(data, 'base64');
     },
     // 키보드·입력기로 글자를 넣는 경로(Input.insertText). 초점이 있는 입력칸의 선택 영역에 넣는다.
     insert_text: (text: string) => send('Input.insertText', { text }),
