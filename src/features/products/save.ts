@@ -1,19 +1,25 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
-import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
+import { SharedDbWriteBlocked, editor_label, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
+import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
+import { drop_heavy_pieces, variant_title } from './read_compare';
+import { strip_unclear } from './word_check';
+import { widen_nutrition_evidence } from './import_validation';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
+import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, trash_product } from './history';
+import { detached_components, history_base, rows_from_snapshot } from './history_view';
+const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
@@ -87,7 +93,10 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   const field_key = ({ entity_type, entity_id, field_key }: Pick<ProductDetail['statuses'][number], 'entity_type' | 'entity_id' | 'field_key'>) =>
     `${entity_type}:${entity_id}:${field_key}`;
   const prior_statuses = new Map(prev_base?.statuses.map((row) => [field_key(row), row]));
+  // 원재료 행은 저장할 때 지웠다 다시 넣어 상태 줄도 함께 지워지므로(DB 트리거), 다시 넣는 원재료의 알레르기 상태는 늘 보낸다 (12/9)
+  const rewritten = new Set(r.ingredients.map(({ id }) => id));
   r.statuses = r.statuses.filter((row) => {
+    if (row.entity_type === 'ingredient') return rewritten.has(row.entity_id);
     const prior = prior_statuses.get(field_key(row));
     return !prior || (['status', 'wait_reason', 'wait_who', 'requested_at', 'note', 'source_doc_id'] as const)
       .some((key) => prior[key] !== row[key]);
@@ -108,11 +117,21 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     entity_type: row.entity_type, entity_id: row.entity_id, field_key: row.field_key,
     updated_at: prior_statuses.get(field_key(row))?.updated_at || null,
   }));
-  try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); } catch (e) {
+  try {
+    // 12/9 변경 기록: 바뀌기 전 제품 전체를 먼저 남기고 저장한다 (새 제품은 이전 값이 없어 남기지 않음).
+    // PR #46 5차: 기록을 남기지 못하면 저장하지 않는다 (저장마다 백업).
+    // 6차: 저장이 실패하면 방금 남긴 기록을 지우고, 성공했을 때만 오래된 기록을 정리한다 (실패한 저장이 정상 기록을 밀어내지 않게)
+    const recorded = before ? await record_history(before, 'save', await editor_label(token), client) : 'missing';
+    if (recorded === false) return { ok: false, errors: [HISTORY_FAILED] };
+    try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); }
+    catch (e) { if (typeof recorded === 'string') await settle_history(f.id, recorded, false, client); throw e; }
+    if (typeof recorded === 'string') await settle_history(f.id, recorded, true, client);
+  } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
     if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
     if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없습니다. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지됩니다.'] };
+    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됩니다.'] };
     if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없습니다. 제품 목록과 입력값을 확인해 주세요.'] };
     throw e;
   }
@@ -198,15 +217,28 @@ export async function prepare_material(data: FormData) {
 
 /** 2단계: 사람이 확인한 글만 AI로. 한 번 더 지우기 규칙을 거친다.
  *  form을 주면(새 등록 · 수정 중) 지금 화면의 구성품 기준으로 칸을 묻는다. masks는 AI로 보내지 않고 답을 되돌릴 때만 쓴다 */
-export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab[], from_image = false) {
+// trust_product: 이름 검사로 제외된 자료를 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 때 (12/8)
+export async function read_material(target: { code: string } | { form: ProductForm }, clean: string, masks: Record<string, string> = {}, filename = '', scope?: FormTab[], from_image = false, trust_product = false) {
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
-  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+  if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
-    const r = await extract_from_text(clean, d, [], masks, filename, scope, from_image);
+    // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
+    const heavy = from_image ? drop_heavy_pieces(clean, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
+    const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
+    // 12/9 PR #46 9차: 이름표 없는 제목 줄이 등록된 제품과 규격 · 맛만 다르면(가상 떡볶이 100g × 3 ⇄ × 2) 다른 제품 자료로 보고 읽지 않는다.
+    // 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 수 있다 (excluded_kind 'product')
+    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en]);
+    if (other) {
+      const reason = `자료에 적힌 이름(${other})이 현재 제품(${d.product.name_ko})과 규격 · 맛이 달라 제외. 다른 제품 자료는 해당 제품에서 업로드`;
+      return { changes: [] as Change[], warnings: [...heavy_warnings, reason], removed: [] as string[], other_products: [] as string[], excluded_reason: reason as string | undefined, excluded_kind: 'product' as 'product' | undefined };
+    }
+    const r = await extract_from_text(heavy.text, d, [], masks, filename, scope, from_image, trust_product === true);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, ...r, changes: scope_changes(r.changes, scope) };
+    // 9차: 근거를 잘라 적어 오차 · 조건 표시가 빠진 영양값은 자료 줄 전체를 근거로 바꿔 보류 검사에 걸리게 한다
+    const changes = widen_nutrition_evidence(r.changes, from_image ? [heavy.text, strip_unclear(heavy.text, '[판독 불가]')] : [heavy.text]);
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(changes, scope) };
   } catch (e) {
-    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined };
+    return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }
 }
 
@@ -294,11 +326,76 @@ export async function confirm_source_fields(code: string, file: string, reviewed
   return save_confirmation(d, reviewed.map(({ key }) => candidates.get(key)!), token);
 }
 
-/** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */
+/** 목록 [삭제] → 휴지통 (12/9 채채: 바로 지우지 않고 30일 안에 되살리기. 30일 지난 것은 다음 삭제 때 실제로 지움) */
 export async function delete_product(code: string, token?: string): Promise<SaveResult> {
   // 저장과 같은 권한 확인을 거친다. 팀 공유 DB에서는 담당자 로그인이 없으면 안내만 하고 지우지 않는다 (12/4 리뷰)
-  try { await remove_product(code, await product_editor_db(token)); }
-  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
+  try { await trash_product(code, await editor_label(token), await product_editor_db(token)); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] }; throw e; }
   revalidatePath('/products');
+  revalidatePath('/products/trash');
+  return { ok: true, code };
+}
+
+/** 휴지통 [되살리기] */
+export async function restore_product(code: string, token?: string): Promise<SaveResult> {
+  // 12/9 PR #46 5차: 지운 뒤 같은 이름으로 새 제품을 만들었으면 되살리지 않는다 (등록 때 같은 이름을 막는 규칙과 같게)
+  const gone = (await get_trashed_products()).find((x) => x.code === code);
+  const same = gone && (await get_products()).find((p) => name_key(p.name_ko) === name_key(gone.name_ko));
+  if (same) return { ok: false, errors: [`같은 이름의 제품이 이미 있어 되살리지 않음: ${same.name_ko}. 그 제품 이름을 바꾸거나 지운 뒤 다시 되살리기`], duplicate: { code: same.code, name: same.name_ko } };
+  try { await restore_trashed(code, await product_editor_db(token)); }
+  catch (e) {
+    if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof Error && /not in trash/i.test(e.message)) return { ok: false, errors: ['휴지통에 없는 제품. 화면 새로고침'] };
+    throw e;
+  }
+  revalidatePath('/products');
+  revalidatePath('/products/trash');
+  return { ok: true, code };
+}
+
+/** 변경 기록 [이 때로 되돌리기]: 그때 저장본의 값 · 확인 상태를 그대로 다시 저장한다. 되돌리기 전 값도 기록에 남아 다시 되돌릴 수 있다.
+ *  수출 체크 · 진행 상태는 지금 값 유지. HS 찾기로 확정한 코드는 DB가 덮지 않는다(save_product). 같이 쓰는 구성품은 그 제품에도 반영 */
+export async function restore_version(code: string, history_id: string, base?: string, token?: string): Promise<SaveResult> {
+  let client: Awaited<ReturnType<typeof product_editor_db>>;
+  try { client = await product_editor_db(token); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
+  const now = await get_product_detail(code);
+  if (!now) return { ok: false, errors: ['제품을 찾을 수 없음'] };
+  const h = await get_history_snapshot(now.product.id, history_id);
+  if (!h) return { ok: false, errors: ['변경 기록을 찾을 수 없음. 화면 새로고침'] };
+  // 12/9 PR #46 5차: 화면을 연 뒤 이 제품 · 같이 쓰는 구성품 · 확인 상태가 바뀌었으면 되돌리지 않는다 (그 사이 저장된 값이 지워지지 않게).
+  // 6차: 지금은 이 제품에서 빠졌지만 되돌리면 다시 연결되는 구성품(다른 제품이 계속 쓰는 것)도 같이 본다.
+  // 화면 표시(base) 없이 부르면 가장 최근 기록만 되돌릴 수 있다
+  const stale = { ok: false as const, errors: ['화면을 연 뒤 이 제품이나 같이 쓰는 구성품이 바뀜. 새로고침해서 차이를 다시 보고 되돌리기'] };
+  const linked = new Set(now.components.map((c) => c.component.id));
+  const detached = h.snapshot.components.some((c) => !linked.has(c.component.id)) ? detached_components(h.snapshot, now, await get_component_library()) : [];
+  if (base !== undefined ? base !== history_base(now, detached) : (await list_history(now.product.id))?.[0]?.id !== h.id) return stale;
+  // 6차: 되돌리면 이름이 바뀌는데 그 이름을 다른 제품이 쓰고 있으면 막는다 (등록 · 휴지통 되살리기와 같은 규칙)
+  if (name_key(h.snapshot.product.name_ko) !== name_key(now.product.name_ko)) {
+    const same = (await get_products()).find((p) => p.code !== code && name_key(p.name_ko) === name_key(h.snapshot.product.name_ko));
+    if (same) return { ok: false, errors: [`그때 이름(${same.name_ko})을 지금 다른 제품이 쓰고 있어 되돌리지 않음. 그 제품 이름을 먼저 바꾸기`], duplicate: { code: same.code, name: same.name_ko } };
+  }
+  const rows = rows_from_snapshot(h.snapshot, now, detached);
+  // 쓰는 순간에도 DB가 다시 확인한다: 구성품(다시 연결할 것 포함) · 확인 상태가 읽은 뒤 바뀌었으면 저장하지 않는다
+  // (6차: 되돌리기와 [확정]이 겹치면 둘 다 성공인데 확정이 '확인 필요'로 돌아가던 것)
+  const component_revisions = [...now.components.map((c) => c.component), ...detached.map((l) => l.component)]
+    .flatMap((component) => component.updated_at ? [{ id: component.id, updated_at: component.updated_at }] : []);
+  const status_at = new Map([...now.statuses, ...detached.flatMap((l) => l.statuses)].map((x) => [`${x.entity_type}:${x.entity_id}:${x.field_key}`, x.updated_at ?? null]));
+  const status_revisions = rows.statuses.filter((x) => x.entity_type !== 'ingredient').map((x) => ({
+    entity_type: x.entity_type, entity_id: x.entity_id, field_key: x.field_key, updated_at: status_at.get(`${x.entity_type}:${x.entity_id}:${x.field_key}`) ?? null }));
+  try {
+    // 되돌리기 전 값을 먼저 남긴다. 남기지 못하면 되돌리지 않는다 (되돌린 뒤 다시 되돌릴 수 없게 되지 않게)
+    const recorded = await record_history(now, 'restore', await editor_label(token), client);
+    if (recorded === false) return { ok: false, errors: [HISTORY_FAILED] };
+    try { await persist(rows, now.product.id, client, now.product.updated_at, component_revisions, status_revisions); }
+    catch (e) { if (typeof recorded === 'string') await settle_history(now.product.id, recorded, false, client); throw e; }
+    if (typeof recorded === 'string') await settle_history(now.product.id, recorded, true, client);
+  } catch (e) {
+    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    if (e && typeof e === 'object' && 'message' in e && e.message === 'stale_product_edit') return { ok: false, errors: ['그 사이 다른 저장이 있었음. 화면 새로고침 후 다시 되돌리기'] };
+    throw e;
+  }
+  revalidatePath('/products');
+  revalidatePath(`/products/${code}`);
   return { ok: true, code };
 }

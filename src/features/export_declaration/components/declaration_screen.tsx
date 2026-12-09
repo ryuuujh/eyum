@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { accessory_lines, cipl_blockers, product_lines } from "@/features/export_documents/calc";
+import { country_name } from "@/features/export_documents/defaults";
 import { load_source, type SourceData } from "@/features/export_documents/source";
 import { STORE_KEY, load_store } from "@/features/export_documents/storage";
 import type { CiplStore, CountryCode } from "@/features/export_documents/types";
@@ -103,7 +104,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   const lines = useMemo(() => (store ? product_lines(products, store.doc) : []), [products, store]);
   const acc = useMemo(() => (store ? accessory_lines(accessories, store.doc) : []), [accessories, store]);
 
-  if (!country) return <section className={`${s.card} ${s.notice}`}>수출국 미선택 — 상단에서 선택</section>;
+  if (!country) return <section className={`${s.card} ${s.notice}`}>수출국 미선택 — 상단 [국가 선택]에서 선택</section>;
   if (source_error) {
     return (
       <section className={`${s.card} ${s.notice}`} role="alert">
@@ -120,7 +121,7 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   const doc = store.doc;
   // CI/PL이 다른 수출국 기준으로 작성돼 있으면 바이어·도착지·금액이 이 나라 신고서와 맞지 않으므로 아무 값도 보여 주지 않는다
   if (doc.dest_country && doc.dest_country !== country) {
-    const name: Record<CountryCode, string> = { sg: "싱가포르", fr: "프랑스" };
+    const name = { [doc.dest_country]: country_name(doc.dest_country), [country]: country_name(country) };
     return (
       <section className={s.card}>
         <div className={s.alert} role="alert">

@@ -48,6 +48,9 @@ const FIELDS: { key: FieldKey; name: string; re: RegExp }[] = [
   { key: "currency", name: "통화", re: /^(currency|curr)$/ },
 ];
 
+/** 박스 수를 넣을 수 있는 PL 줄: 제품, 12/07부터의 부속물품(입수 칸이 숫자). 예전 저장본의 부속물품 줄(박스 번호 배정, 입수 "")은 아님 */
+// 부속물품 혼합 박스(12/08)는 첫 부속물품 줄(box_span)에만 박스 수가 있다
+const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span);
 const pairs_value = (pairs: [string, string][], label: string) => pairs.find(([l]) => l.toLowerCase().startsWith(label.toLowerCase()))?.[1] ?? "";
 const kg = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KG`;
 const money_text = (n: number, cur: string) => {
@@ -270,7 +273,8 @@ const COLS: [ColKey, RegExp][] = [
   ["no", /^(no|item no|s\/n|seq)$/],
   ["desc", /^(description( of goods)?|goods description|commodity|item|items|product|product name|description of goods\s*\/\s*hs code)$/],
   ["hs", /^(hs\s*code|h\.?s\.?\s*(code|no)?|hs)$/],
-  ["qty", /^(q'?ty|quantity|qty\s*\(.*\)|quantity\s*\(.*\)|pcs|ea)$/],
+  // "Q'ty (CTN)"처럼 아포스트로피 + 괄호 단위도 수량 칸 (#39 4차 리뷰 시험에서 발견: 박스 칸으로 못 봐 단가가 들어감)
+  ["qty", /^(q'?ty|quantity|q'?ty\s*\(.*\)|quantity\s*\(.*\)|pcs|ea)$/],
   ["unit", /^(unit|uom|u\/m)$/],
   ["price", /^(unit price|price|u\/price|unit price\s*\(.*\))$/],
   ["amount", /^(amount|line total|total amount|value|amount\s*\(.*\)|total)$/],
@@ -447,6 +451,13 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     // 칸이 모자라 못 넣은 품목이 있으면 합계 줄을 채우지 않는다 (표에 없는 품목이 합계에 들어가지 않게, PR #14 리뷰)
     const complete = n <= capacity;
     if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
+    // 부속물품은 혼합 박스에 섞어 담아 품목별 박스 수가 없다. 박스 단위 수량 표("Quantity (CTN)")에서는 그 칸에 박스 수만 넣는다:
+    // 첫 부속물품 줄에 혼합 박스 수(단위 CTN), 나머지 부속물품 줄은 비우고, 개 수는 품명 뒤 "(100 PCS, mixed carton)", 단가는 비우고 금액만
+    // (#39 4차 리뷰: 같은 칸에 박스 수와 개 수(PCS)가 섞이고 칸 합계가 총 박스 수와 안 맞음. 12/08 담당자 선택)
+    const loose = (pl: DocData["pl"][number] | undefined) => !!pl && pl.acc && typeof pl.pks !== "number";
+    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc && x.box_span ? Number(x.box) || 0 : 0), 0);
+    const mixed = table.box_qty && kind !== "PL";
+    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 첫 부속물품 줄에 혼합 박스 수만 넣고, 개 수는 품명 뒤 "(N PCS, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
     const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
@@ -462,18 +473,23 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     for (let i = 0; i < Math.min(n, capacity); i++) {
       const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
       put(r, "no", i + 1, `품목 ${i + 1} No.`);
-      put(r, "desc", ci?.desc ?? pl?.desc ?? "", `품목 ${i + 1} 품명`);
+      const pcs = mixed && loose(pl) ? ` (${(ci?.qty ?? pl!.pack).toLocaleString("en-US")} PCS, mixed carton)` : "";
+      put(r, "desc", (ci?.desc ?? pl?.desc ?? "") + pcs, `품목 ${i + 1} 품명`);
       put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
-      put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
+      // 박스 단위 표의 부속물품: 혼합 박스 수가 있는 첫 줄만 CTN, 나머지는 수량이 비어 단위도 비운다
+      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "unit", "CTN", `품목 ${i + 1} 단위`); }
+      else put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
       if (kind !== "PL" && money_ok) {
-        // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 박스당을 정할 수 없는 부속물품은 단가를 비운다
-        const price = !table.box_qty ? ci?.price : pl && !pl.acc && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
+        // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품, 12/08부터 혼합 박스에 담는 부속물품)은 단가를 비운다
+        const price = !table.box_qty ? ci?.price : loose(pl) ? undefined : pl && typeof pl.pks === "number" && ci ? Math.round(ci.price * pl.pks * 10000) / 10000 : ci?.price === 0 ? 0 : undefined;
         put(r, "price", price ?? "", `품목 ${i + 1} 단가${table.box_qty ? " (박스당)" : ""}`);
         put(r, "amount", ci?.amt ?? "", `품목 ${i + 1} 금액`);
       }
       // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
-      if (kind !== "CI" || table.box_qty) { if (pl && !pl.acc) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
+      // 부속물품은 12/08부터 혼합 박스 수를 첫 부속물품 줄에만 넣는다 (12/07 저장본은 품목별 박스 수). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
+      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "ctn", pl!.box, `품목 ${i + 1} 혼합 박스 수`); }
+      else if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
         put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
@@ -483,7 +499,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
       if (kind !== "PL" && money_ok) put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
       put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
-      if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (d.pl[i] && !d.pl[i].acc ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
+      if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (boxed(d.pl[i]) ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       if (kind !== "CI") {
         put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
         put(total_row, "gw", tot((i) => d.pl[i]?.gw ?? 0), "합계 G.W");

@@ -6,6 +6,7 @@
 import 'server-only';
 import OpenAI from 'openai';
 import { MaterialReadError } from './extract';
+import { merge_reads, relax_unclear } from './read_compare';
 
 export const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
@@ -26,7 +27,7 @@ const PROMPT = `이 이미지는 식품 수출 담당자가 받은 자료(포장
 - 문맥이나 흔한 표현으로 글자를 채우거나 고치지 않는다. 맞춤법 · 띄어쓰기도 보이는 그대로 둔다. 더 흔한 낱말이 떠올라도 바꾸지 않는다 (예: 분말소스를 분말스프로 적지 않는다).
 - 회사명 · 제품명 · 구성품 이름 · 인증 이름 · 원산지 · 알레르기 성분은 특히 추측하지 않는다. 글자가 분명하지 않으면 위의 [판독 불가: …]로 적는다.
 - 줄이나 문장을 지어 넣지 않는다. 이미지에 없는 안내문 · 주의 문구를 덧붙이지 않는다.
-- 바코드 · 로고 · 그림 · 인증 마크는 "[바코드]" "[마크: 이름]"처럼 짧게만 적는다.
+- 바코드 · 로고 · 그림 · 인증 마크는 "[바코드]" "[마크: HACCP]"처럼 짧게만 적는다. 마크 이름을 모르면 "[마크]"만 적는다. 이 지시문의 예시 낱말("마크 이름" "보이는 글자" 등)을 그대로 적지 않는다.
 - 긴 줄도 끝까지 모두 적는다. 주소 · 회사명 · 원재료 목록을 "…"이나 "..."로 줄이거나 생략하지 않는다. 원본에 실제로 인쇄된 말줄임표만 그대로 옮긴다.
 - 받아 적은 글만 출력한다. 설명이나 머리말을 붙이지 않는다.`;
 
@@ -40,6 +41,21 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
   if (!mime) throw new MaterialReadError('사진은 png · jpg · webp 형식만 읽을 수 있습니다.');
   const data_url = `data:${mime};base64,${Buffer.from(buf).toString('base64')}`;
   const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // 12/9 채채 결정: 같은 사진을 두 번(동시에) 받아 적고 서로 다른 곳을 [판독 불가]로 표시한다 (read_compare.ts).
+  // AI가 자신 있게 틀린 숫자 · 이름은 읽을 때마다 달라지는 일이 많다 (실제 전개도: 지방 6g ⇄ 0.5g). 비용은 받아 적기 2배.
+  // 둘째가 실패하면 첫째만 쓴다. OCR_DOUBLE_READ=0이면 한 번만 읽는다.
+  // 12/9 채채 화면(조각 4에 [판독 불가] 26곳): 조리법 · 주의 문구처럼 등록 칸과 상관없는 문장의 표시는 보이는 글자로 되돌린다 (relax_unclear)
+  const once = () => read_once(ai, pdf, data_url);
+  if (process.env.OCR_DOUBLE_READ === '0') return relax_unclear(await once()).text;
+  const [first, second] = await Promise.allSettled([once(), once()]);
+  if (first.status === 'rejected' && second.status === 'rejected') throw first.reason;
+  if (first.status === 'rejected') return relax_unclear((second as PromiseFulfilledResult<string>).value).text;
+  if (second.status === 'rejected') return relax_unclear(first.value).text;
+  return relax_unclear(merge_reads(first.value, second.value).text).text;
+}
+
+/** 한 번 받아 적기 */
+async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<string> {
   let text: string;
   try {
     // 12/7: detail 'high'는 gpt-5.5 기준 2,500조각(최대 2048px)으로 줄여 작은 글씨가 [판독 불가]가 됨 →

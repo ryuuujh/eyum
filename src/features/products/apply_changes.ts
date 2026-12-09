@@ -1,12 +1,12 @@
 // 올린 자료의 값을 입력 모델에 넣기 (Claude). 요청 목록 · AI 추출이 같이 쓴다.
 import type { Change } from './change';
-import { change_component_unit, component_nutrient_amount, component_nutrient_block, empty_label_nut, new_comp, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
+import { change_component_unit, component_nutrient_amount, component_nutrient_block, empty_label_nut, new_comp, normalize_ingredients_text, storage_condition_of, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
 import { COND_HOLD } from './holds';
 import { normalize_hs6 } from './hs_format';
-import { pallet_carton_count } from './packaging_values';
+import { pallet_carton_count, weight_value } from './packaging_values';
 
 /** 자료에서 처음 본 구성품은 key의 id 자리에 'new~이름'을 쓴다 (12/1). 이름이 같은 구성품이 있으면 그걸 쓰고, 없으면 만든다 */
 export const NEW_COMP_PREFIX = 'new~';
@@ -170,7 +170,7 @@ export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:am
 
 const BLOCK_REASON = {
   cond: COND_HOLD,
-  unit: 'kg · L당(mg/kg · ppm 등) · 범위(10~20) · 소수 쉼표(0,5)로 적힌 값이라 100g당 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력',
+  unit: 'kg · L당(mg/kg · ppm 등) · 범위(10~20) · 오차(10 ± 2) · 소수 쉼표(0,5)로 적힌 값이라 100g당 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력',
   basis: '1회 제공량처럼 100g당 · 100mL당이 아닌 기준의 값이라 넣지 않음. 100g당 값을 영양성분 탭에서 직접 입력',
 };
 export function nutrient_block_reason(key: keyof Nutrition, raw: string, evidence = ''): string | undefined {
@@ -217,7 +217,7 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
       if (a.quantity) comp.quantity = a.quantity;
       return;
     }
-    if (field === 'ingredients') comp.ingredients = split_list(v).join('\n');
+    if (field === 'ingredients') comp.ingredients = normalize_ingredients_text(split_list(v).join('\n'));
     else if (field === 'animal_ingredient') {
       if (/미확인|모름|모르|확인\s*(중|필요)|보류|추후/.test(v)) comp.animal_ingredient = '미확인';
       else if (/^없/.test(v)) comp.animal_ingredient = '없음';
@@ -265,6 +265,10 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
   else if (field === 'unit_price') {
     f.exp.unit_price = first_num(v);
     const cur = v.match(/USD|EUR|SGD|KRW/i)?.[0]; if (cur) f.exp.currency = cur.toUpperCase();
+  } else if (field === 'storage_condition') {
+    const value = storage_condition_of(v); if (value) f.p.storage_condition = value;
+  } else if (field === 'ctn_net_kg' || field === 'ctn_gross_kg' || field === 'unit_gross_g') {
+    const value = weight_value(v, field === 'unit_gross_g' ? 'g' : 'kg'); if (value !== null) f.exp[field] = value;
   } else if (field === 'hs6') {
     const normalized = normalize_hs6(v);
     if (normalized !== null) f.exp.hs6 = normalized;

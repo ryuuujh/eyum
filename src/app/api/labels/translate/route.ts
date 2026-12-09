@@ -2,6 +2,7 @@
 // 브라우저는 제품 코드와 수출국만 보낸다. 원문은 서버가 제품 공유 데이터(라벨용·외부 공유 범위)에서 직접 읽어 만든다(클라이언트 원문 불신).
 // 같은 사이트 요청만 받는다. 키·모델은 서버에서만 쓰고 응답에 넣지 않는다. 응답의 request는 브라우저가 지금 화면의 원문과 같은지 확인하는 데 쓴다.
 import { get_shared_product } from '@/features/products/share';
+import { ProductReadBlocked, product_read_error_message, product_read_status } from '@/features/products/data';
 import { validate_product } from '@/features/labels/adapters/product_validator';
 import { map_product } from '@/features/labels/adapters/product_mapper';
 import { build_ai_request } from '@/features/labels/services/ai_translation';
@@ -17,7 +18,14 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return Response.json({ status: 'bad_request', message: '요청 형식이 맞지 않아요.' }, { status: 400, headers }); }
   const { code, country } = (body ?? {}) as { code?: unknown; country?: unknown };
   if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg')) return Response.json({ status: 'bad_request', message: '제품 코드와 수출국(fr·sg)이 필요해요.' }, { status: 400, headers });
-  const shared = await get_shared_product(code, { for: '라벨', external: true });
+  // 12/9 PR #46 리뷰(제품 관리): 팀 DB에서 제품 읽기가 막히면 로그인 · 팀원 · 장애를 각각 안내
+  let shared;
+  try { shared = await get_shared_product(code, { for: '라벨', external: true }); }
+  catch (e) {
+    const status = product_read_status(e);
+    const kind = e instanceof ProductReadBlocked ? (e.kind === 'login' ? 'login_required' : e.kind === 'member' ? 'member_required' : 'auth_unavailable') : 'read_failed';
+    return Response.json({ status: kind, message: product_read_error_message(e) }, { status, headers });
+  }
   if (!shared) return Response.json({ status: 'not_found', message: '제품을 찾을 수 없어요.' }, { status: 404, headers });
   let req;
   try { req = build_ai_request(map_product(validate_product(shared)), country); }

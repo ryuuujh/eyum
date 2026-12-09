@@ -2,7 +2,7 @@
 // 12/8: 팀 DB 연결. 읽기는 서버 연결로, 쓰기는 담당자 확인 뒤 (제품과 같은 방식, accessory_editor_db).
 import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { db, product_editor_db, product_write_restricted } from '@/features/products/data';
+import { product_editor_db, product_write_restricted, team_reader_check, request_access_token } from '@/features/products/data';
 import type { FieldStatusValue } from '@/features/products/types';
 
 export type HsHistory = { hs6: string; hsk10: string | null; by: string; why: string; date: string; status: string; reason: string | null };
@@ -59,14 +59,9 @@ export async function accessory_reader_ok(token?: string) {
 /** 12/8 PR #42 3차 리뷰: 로그인만 보지 않고 혜윰 팀원인지 확인한다. HOME · CoA 공용 DB와 같은 기준(app_metadata.eyum_member = true, is_eyum_member()).
  *  제품 담당자(app_metadata.product_writer = true)도 관리자만 지정하는 팀원이라 읽을 수 있다.
  *  'login' = 토큰이 없거나 틀림, 'member' = 로그인은 했지만 팀원으로 지정되지 않은 계정 */
-export async function accessory_reader_check(token?: string): Promise<'ok' | 'login' | 'member'> {
-  if (!product_write_restricted()) return 'ok';
-  const client = db();
-  if (!client || !token) return 'login';
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) return 'login';
-  const meta = data.user.app_metadata ?? {};
-  return meta.eyum_member === true || meta.product_writer === true ? 'ok' : 'member';
+export async function accessory_reader_check(token?: string): Promise<'ok' | 'login' | 'member' | 'unavailable'> {
+  // 12/8: 제품 읽기와 같은 함수 (token이 없으면 요청의 로그인 쿠키도 본다)
+  return team_reader_check(token ?? await request_access_token());
 }
 
 export class AccessoryDbMissing extends Error {}

@@ -25,8 +25,8 @@ export const REQUEST_GROUPS: Record<RequestGroup, { title: (scope: string) => st
     where: '포장 디자인 파일(AI · PDF) · 인쇄소 시안 · 실물 사진',
   },
   price_pack: {
-    title: () => '가격 · 포장 사양',
-    where: '바이어 견적서 · 포장 사양 메일 · 예전 수출신고서',
+    title: () => '포장 사양 · HS',
+    where: '포장 사양 메일 · 예전 수출신고서',
   },
 };
 
@@ -46,9 +46,9 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'gtin', label: '바코드', uses: ['라벨'], request: 'package_label', hint: '포장의 바코드 아래 13자리 숫자' },
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
-  { key: 'cooking_en', label: '조리방법', uses: ['라벨'], request: 'package_label' },
+  { key: 'cooking_en', label: '조리방법 (영문)', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 영문 라벨의 조리 방법 (Add the rice cakes …)' },
   // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 라벨 탭이 확인된 값만 쓰므로 선택 칸에서 뺌 (없는 제품은 "해당 없음"으로 답)
-  { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', hint: '예: 영문 라벨에 들어가는 주의 문구' },
+  { key: 'caution_en', label: '주의 문구 (영문)', uses: ['라벨'], request: 'package_label', hint: '예: 영문 라벨의 주의 문구 (Keep away from …)' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },
   { key: 'pack_size', label: '포장 크기', uses: ['라벨', '서류'], request: 'package_label', hint: '가로 × 세로 × 높이 mm · 포장 전개도 · 포장 사양에서 확인' },
   { key: 'label_size', label: '라벨 부착 면적', uses: ['라벨'], request: 'package_label', hint: '가로 × 세로 mm · 현지어 스티커를 붙일 수 있는 곳' },
@@ -74,8 +74,6 @@ export const EXPORT_FIELDS: FieldDef[] = [
   { key: 'hs6', label: 'HS 6자리', uses: ['규제', '서류'], request: 'price_pack' },
   // HSK 10자리는 HS 찾기(HsCodePicker)로 확정할 때만 채워진다. 화면에서 직접 적지 않으므로 할 일에서는 뺌
   { key: 'hsk10', label: 'HSK 10자리', uses: ['서류'], request: 'price_pack', hint: '예: 1902.30-1000 · 수출신고에 써요' },
-  { key: 'unit_price', label: '단가', uses: ['서류'], request: 'price_pack', internal: true },
-  { key: 'currency', label: '통화', uses: ['서류'], request: 'price_pack', hint: 'USD · EUR · SGD · KRW' },
   { key: 'units_per_ctn', label: '입수 · CTN', uses: ['서류', '라벨'], request: 'price_pack' },
   { key: 'ctn_net_kg', label: 'CTN 순중량', uses: ['서류', '라벨'], request: 'price_pack' },
   { key: 'ctn_gross_kg', label: 'CTN 총중량', uses: ['서류', '라벨'], request: 'price_pack' },

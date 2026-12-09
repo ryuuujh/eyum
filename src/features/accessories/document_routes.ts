@@ -21,6 +21,7 @@ export async function read_document_options(request: Request, option_id?: string
   const reader = await accessory_reader_check(bearer(request));
   if (reader === "login") return Response.json({ error: "login_required" }, { status: 401, headers });
   if (reader === "member") return Response.json({ error: "member_required" }, { status: 403, headers });
+  if (reader === "unavailable") return Response.json({ error: "auth_unavailable" }, { status: 503, headers });
   const projection = "option_id,accessory_id,export_selected,item_name,item_name_en,option_name,management_code,hs6,hsk10,material,origin,unit_weight_g,units_per_ctn,ctn_net_kg,ctn_gross_kg,ctn_l_cm,ctn_w_cm,ctn_h_cm";
   const query = supabase.from("accessory_document_options")
     .select(external ? projection : projection + ",unit_price,currency").order("option_id");

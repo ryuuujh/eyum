@@ -2,7 +2,7 @@
 // 규칙: 칸마다 값 + 확인 상태를 같이 준다. 확인 안 된 값은 "추가 확인 필요"로 보여 주고 판정에 쓰지 말 것.
 // 다른 탭은 DB 표를 직접 읽지 말고 이 함수(또는 /api/products/[code])만 쓴다. 표 구조가 바뀌어도 여기만 고치면 된다.
 import 'server-only';
-import { LABEL_ADDRESS_ITEMS, LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, STATUS_LABEL, WAIT_REASON_LABEL, type FieldStatusValue, type Ingredient, type LabelItemKey, type Nutrition, type LabelPackLevel, type WaitReason } from '@/features/products/types';
+import { LABEL_ADDRESS_ITEMS, LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, STATUS_LABEL, WAIT_REASON_LABEL, type FieldStatus, type FieldStatusValue, type Ingredient, type LabelItemKey, type Nutrition, type LabelPackLevel, type WaitReason } from '@/features/products/types';
 import { get_product_detail, get_products, type ProductDetail } from './data';
 import { build_detail_view } from './view';
 import { calc_nutrition, type NutritionResult } from './nutrition';
@@ -28,7 +28,10 @@ export type SharedField = {
   uses: UseTab[];
 };
 
-export type SharedIngredient = { name: string; name_en: string | null; origin: string | null; is_organic: boolean; is_additive: boolean; additive_function: string | null; ins_no: string | null; allergens: string[]; labeled_pct: number | null; pct_basis: string | null; children: SharedIngredient[] };
+// allergen_status (12/9 라벨 요청): 이 원재료 줄의 알레르기를 사람이 확인했는지. confirmed = 적힌 알레르기 확인, not_applicable = 알레르기 없음 확인,
+// needs_check = 확인 뒤 원재료가 바뀜(또는 누가 확인했는지 모르는 옛 값), missing = 아직 확인 안 함. confirmed · not_applicable만 확정으로 쓴다
+export type SharedIngredient = { name: string; name_en: string | null; origin: string | null; is_organic: boolean; is_additive: boolean; additive_function: string | null; ins_no: string | null; allergens: string[];
+  allergen_status: 'confirmed' | 'not_applicable' | 'needs_check' | 'missing'; labeled_pct: number | null; pct_basis: string | null; children: SharedIngredient[] };
 
 export type SharedProduct = {
   item_type: 'food';           // 서류 탭이 제품 · 부속물품을 같은 코드로 읽을 때 구분용 (부속물품은 'accessory')
@@ -57,10 +60,17 @@ export type SharedPacks = {
 
 export type SharedLabelText = { language: string; pack_level: LabelPackLevel; pack_label: string; item_key: LabelItemKey; item_label: string; text: string; source: string | null };
 
-function tree(list: Ingredient[], parent: string | null = null): SharedIngredient[] {
+function allergen_status_of(i: Ingredient, statuses: FieldStatus[]): SharedIngredient['allergen_status'] {
+  const row = statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === 'allergens');
+  if (row?.status === 'confirmed' || row?.status === 'not_applicable' || row?.status === 'needs_check') return row.status;
+  // 상태 줄이 없으면 field_status 공통 규칙: 값이 있으면 확인 필요, 없으면 비어 있음 (보류도 확정 아님 → 확인 필요)
+  return row?.status === 'on_hold' || i.allergens.length ? 'needs_check' : 'missing';
+}
+
+function tree(list: Ingredient[], statuses: FieldStatus[], parent: string | null = null): SharedIngredient[] {
   return list.filter((i) => i.parent_id === parent).sort((a, b) => a.seq - b.seq).map((i) => ({
     name: i.name, name_en: i.name_en ?? null, origin: i.origin, is_organic: i.is_organic, is_additive: i.is_additive, additive_function: i.additive_function, ins_no: i.ins_no,
-    allergens: i.allergens, labeled_pct: i.labeled_pct, pct_basis: i.pct_basis, children: tree(list, i.id),
+    allergens: i.allergens, allergen_status: allergen_status_of(i, statuses), labeled_pct: i.labeled_pct, pct_basis: i.pct_basis, children: tree(list, statuses, i.id),
   }));
 }
 
@@ -125,7 +135,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     fields,
     components: d.components.map((pc) => ({
       id: pc.component.id, name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
-      ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id)),
+      ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),

@@ -1,6 +1,7 @@
 // 혜윰 양식 CI / PL 미리보기 (Claude, 11/30). 칸 배치는 HYEYUM_CI_PL.xlsx와 같고, 엑셀 내보내기와 같은 DocData를 쓴다.
 import type { ReactNode } from "react";
 import { money, money_price, n2, type DocData } from "../calc";
+import { decl_lines } from "../fta_origin";
 import s from "../cipl.module.css";
 
 const lines = (v: string): ReactNode => v.split("\n").map((t, i) => <span key={i}>{i > 0 && <br />}{t}</span>);
@@ -40,7 +41,11 @@ export function CiPreview({ d }: { d: DocData }) {
         ))}
         <tr className={s.it}><td colSpan={6} className={k("c", "b")}>Total Amount</td><td className={k("r", "b")}>{money(total, d.currency)}</td></tr>
         <tr><td colSpan={7} className={s.gap} /></tr>
-        <tr><td colSpan={3} className={k("r", "mid", "sign")}>SIGNED BY</td><td colSpan={4} className={s.sign} /></tr>
+        {/* FTA 원산지신고 문안 (12/08): 제목 없이 문안만 따옴표·굵게·가운데 (회사 예시 송장 모양). 장소와 날짜는 서류에 이미 있어 적지 않는다.
+            서명은 아래 SIGNED BY 칸에 손으로, 서명자 성명은 그 칸 아래쪽에 */}
+        {d.origin_decl && <tr><td colSpan={7} className={k("decl", "c", "mid", "b")}>{lines(decl_lines(d.origin_decl.text).filter(Boolean).join("\n"))}</td></tr>}
+        <tr><td colSpan={3} className={k("r", "mid", "sign")}>SIGNED BY</td>
+          <td colSpan={4} className={k("sign", "sign_name")}>{d.origin_decl && <><b>Name: </b>{d.origin_decl.name}</>}</td></tr>
         <tr><td colSpan={7} className={k("c", "mid")}>{lines(d.footer)}</td></tr>
       </tbody>
     </table>
@@ -78,12 +83,19 @@ export function PlPreview({ d }: { d: DocData }) {
           {["HS Code", "Pks/box", "Box", "Pack", "Dimension (cm)", "CBM", "N/kgs", "G/Kgs"].map((t) => <td key={t} className={k("c", "bt", "bl", "br")}>{t}</td>)}
         </tr>
         {d.pl.flatMap((x, i) => (x.parts ?? [x]).map((r, j) => (
-          // 덜 찬 박스가 있는 제품은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적는다 (No.는 첫 줄에만)
+          // 덜 찬 박스가 있는 품목은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적고, No. · Description · HS Code는 세로로 병합 (12/07 요청)
           <tr key={`${i}-${j}`} className={k("it", "grid")}>
-            <td className={s.c}>{j === 0 ? i + 1 : ""}</td><td colSpan={3}>{x.desc}</td><td className={s.c}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
-            <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td><td className={s.c}>{r.box === "" ? "-" : r.box}</td>
+            {j === 0 && (<>
+              <td rowSpan={x.parts?.length} className={k("c", "mid")}>{i + 1}</td>
+              <td rowSpan={x.parts?.length} colSpan={3} className={s.mid}>{x.desc}</td>
+              <td rowSpan={x.parts?.length} className={k("c", "mid")}>{x.hs || <span className={s.screen_only}>(미확정)</span>}</td>
+            </>)}
+            {/* 부속물품 혼합 박스(12/08): 첫 부속물품 줄의 Box·Dimension·CBM을 아래 부속물품 줄까지 세로로 병합 */}
+            <td className={s.c}>{r.pks === "" ? "-" : r.pks}</td>
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{r.box === "" ? "-" : r.box}</td>}
             <td className={s.c}>{r.pack.toLocaleString("en-US")}{x.unit ? ` ${x.unit}` : ""}</td>
-            <td className={s.c}>{r.dim ?? x.dim ?? ""}</td><td className={s.c}>{cbm3(r.cbm ?? x.cbm)}</td>
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{r.dim ?? x.dim ?? ""}</td>}
+            {!x.box_merged && <td rowSpan={x.box_span} className={k("c", "mid")}>{cbm3(r.cbm ?? x.cbm)}</td>}
             <td className={s.c}>{n2(r.nw)}</td><td className={s.c}>{n2(r.gw)}</td>
           </tr>
         )))}
