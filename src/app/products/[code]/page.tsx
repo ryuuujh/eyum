@@ -1,7 +1,8 @@
 // 제품 상세 (Claude, 11/28 개편): 남은 할 일 상자(있을 때만) → 제품 정보 구역들 (기존 라벨 문구는 표시 정보 안에 접어 둠 (식품 HS는 혜윰이 준 값을 수출 · 물류에 직접 넣음, HS 찾기는 부속물품용)
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { get_product_detail } from '@/features/products/data';
+import { ProductReadBlocked, get_product_detail, product_read_error_message } from '@/features/products/data';
+import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 import { build_detail_view } from '@/features/products/view';
 import { basis_mismatch, calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals } from '@/features/products/extra_nutrition';
@@ -20,7 +21,19 @@ const LANGUAGE_LABEL: Record<string, string> = { ko: '한국어', en: '영어', 
 
 export default async function ProductDetailPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<unknown> }) {
   const { code } = await params;
-  const d = await get_product_detail(code);
+  // 12/9 PR #46 리뷰: 로그아웃 · 계정 변경 뒤 새로고침되면 이전 내용 대신 안내만 (다시 로그인하면 자동으로 다시 불러옴)
+  let d: Awaited<ReturnType<typeof get_product_detail>>;
+  try { d = await get_product_detail(code); }
+  catch (e) {
+    if (!(e instanceof ProductReadBlocked)) throw e;
+    return (
+      <ProductsScreen searchParams={searchParams}>
+        <RefreshOnAccountChange />
+        <PageHeader back={{ href: '/products', label: '제품 목록' }} title="제품 상세" />
+        <p role="alert" className={cx(ui.note)}>{product_read_error_message(e)}{e.kind === 'login' && <RefreshOnLogin />}</p>
+      </ProductsScreen>
+    );
+  }
   if (!d) notFound();
   const view = build_detail_view(d);
   const summary = calc_nutrition(d.components, d.product.servings_per_pack);
@@ -29,6 +42,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
 
   return (
     <ProductsScreen searchParams={searchParams}>
+      <RefreshOnAccountChange />
       <PageHeader
         back={{ href: '/products', label: '제품 목록' }}
         title={p.name_ko}

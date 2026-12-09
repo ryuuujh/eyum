@@ -59,7 +59,7 @@ export async function accessory_reader_ok(token?: string) {
 /** 12/8 PR #42 3차 리뷰: 로그인만 보지 않고 혜윰 팀원인지 확인한다. HOME · CoA 공용 DB와 같은 기준(app_metadata.eyum_member = true, is_eyum_member()).
  *  제품 담당자(app_metadata.product_writer = true)도 관리자만 지정하는 팀원이라 읽을 수 있다.
  *  'login' = 토큰이 없거나 틀림, 'member' = 로그인은 했지만 팀원으로 지정되지 않은 계정 */
-export async function accessory_reader_check(token?: string): Promise<'ok' | 'login' | 'member'> {
+export async function accessory_reader_check(token?: string): Promise<'ok' | 'login' | 'member' | 'unavailable'> {
   // 12/8: 제품 읽기와 같은 함수 (token이 없으면 요청의 로그인 쿠키도 본다)
   return team_reader_check(token ?? await request_access_token());
 }

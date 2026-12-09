@@ -43,18 +43,23 @@ export function read_db() {
 export const ACCESS_COOKIE = 'eyum_access_token';
 
 export class ProductReadBlocked extends Error {
-  kind: 'login' | 'member';
-  constructor(kind: 'login' | 'member') { super(kind === 'login' ? 'login_required' : 'member_required'); this.kind = kind; }
+  kind: 'login' | 'member' | 'unavailable';
+  constructor(kind: 'login' | 'member' | 'unavailable') { super(kind === 'login' ? 'login_required' : kind === 'member' ? 'member_required' : 'auth_unavailable'); this.kind = kind; }
 }
 
 /** 팀원 확인: app_metadata.eyum_member = true 또는 product_writer = true (HOME · CoA · 부속물품과 같은 기준).
  *  로컬 DB에서는 확인 없이 'ok'. 'login' = 토큰 없음 · 틀림, 'member' = 로그인했지만 팀원이 아님 */
-export async function team_reader_check(token?: string): Promise<'ok' | 'login' | 'member'> {
+export async function team_reader_check(token?: string): Promise<'ok' | 'login' | 'member' | 'unavailable'> {
   if (!product_write_restricted()) return 'ok';
   const client = db();
   if (!client || !token) return 'login';
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) return 'login';
+  const { data, error } = await client.auth.getUser(token).catch(() => ({ data: { user: null }, error: { status: 0 } }));
+  // 12/9 PR #46 리뷰: 인증 서버 일시 장애(연결 실패 · 429 · 5xx)는 '로그인 필요'가 아니라 '잠시 뒤 다시' (503)
+  if (error) {
+    const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 0;
+    return status === 0 || status === 429 || status >= 500 ? 'unavailable' : 'login';
+  }
+  if (!data.user) return 'login';
   const meta = data.user.app_metadata ?? {};
   return meta.eyum_member === true || meta.product_writer === true ? 'ok' : 'member';
 }
@@ -84,14 +89,15 @@ export async function require_product_reader() {
 
 /** 읽기 실패를 통로 응답 상태로: 로그인 필요 401, 팀원 아님 403, 나머지 503 */
 export function product_read_status(e: unknown) {
-  return e instanceof ProductReadBlocked ? (e.kind === 'login' ? 401 : 403) : 503;
+  return e instanceof ProductReadBlocked ? (e.kind === 'login' ? 401 : e.kind === 'member' ? 403 : 503) : 503;
 }
 
 /** 12/8: 제품을 읽다 실패했을 때 화면 · 통로에 보여 줄 안내. 42501(권한 없음)은 서버 키 설정 문제다 */
 export function product_read_error_message(e: unknown) {
   if (e instanceof ProductReadBlocked) {
     return e.kind === 'login' ? '로그인한 뒤 볼 수 있습니다. 로그인하면 자동으로 다시 불러옵니다.'
-      : '혜윰 팀원으로 지정된 계정만 볼 수 있습니다. 관리자에게 팀원 권한을 요청해 주세요.';
+      : e.kind === 'member' ? '혜윰 팀원으로 지정된 계정만 볼 수 있습니다. 관리자에게 팀원 권한을 요청해 주세요.'
+      : '로그인 확인 서버에 잠시 연결되지 않습니다. 잠시 뒤 새로고침해 주세요.';
   }
   const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
   if (code === '42501') return '제품을 읽을 권한이 없습니다. 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.';

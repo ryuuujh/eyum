@@ -307,13 +307,14 @@ export class ScannedPdfError extends MaterialReadError {
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
 export function same_product_name(found: string, mine: string): boolean {
   // 12/8 채채: 'CUP-TOTTEOK'과 'Cup Totteok'처럼 영문 이름의 하이픈 · 점 · 대소문자 차이는 같은 이름으로 본다
-  const plain = (v: string) => v.replace(/[\s\-‐-―_·.]+/g, '').toLowerCase();
+  // 12/9 PR #46 리뷰: 숫자 사이 소수점은 남긴다 ('1.5g'와 '15g'는 다른 규격). 쉼표 소수('1,5g')도 같은 표시로
+  const plain = (v: string) => v.replace(/(\d)[.,](?=\d)/g, '$1#').replace(/[\s\-‐-―_·.]+/g, '').toLowerCase();
   const n = plain(found), m = plain(mine);
   if (!m) return false;
   if (n === m) return true;
   // 이름 앞에는 아무것도 못 붙고, 뒤에는 '160g' · '(160g)' · '160g×2'처럼 숫자+단위 규격만 허용한다.
   // '컵떡볶이2' · '1kg컵떡볶이' · 'cup topokki l'처럼 숫자만 · 단위 글자만 · 앞에 붙는 말은 다른 제품 (12/4 리뷰)
-  const spec = '\\d+(?:[.,]\\d+)?(?:kg|g|ml|l)(?:[x×*]\\d+)?';
+  const spec = '\\d+(?:#\\d+)?(?:kg|g|ml|l)(?:[x×*]\\d+)?';
   const only_spec = (tail: string) => new RegExp(`^(?:${spec}|\\(${spec}\\)|\\[${spec}\\])+$`, 'i').test(tail);
   if (n.startsWith(m)) return only_spec(n.slice(m.length));
   // 12/8 채채: 등록 이름에 규격이 붙어 있고('컵또떡 110g') 자료에는 규격 없이 '컵또떡'만 적힌 경우도 같은 제품

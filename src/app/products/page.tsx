@@ -12,7 +12,7 @@ import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
 import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
-import { RefreshOnLogin } from '@/features/products/components/refresh_on_login';
+import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +40,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
   // 공통 틀(사이드바 · 제목) 안에 제품 목록과 부속물품 목록을 둔다.
   return (
     <ProductsScreen searchParams={searchParams}>
+    <RefreshOnAccountChange />
     <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
       <div>
         <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>

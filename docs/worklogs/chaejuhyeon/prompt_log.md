@@ -584,3 +584,7 @@
 ### 2026-12-08 / PR 전 묶음 점검 (Claude)
 - 작업 지시: 쌓인 변경을 커밋 제목별로 나누고 PR 제목 · 내용 준비.
 - 바뀐 점: data.ts의 next/headers를 요청 안에서만 불러오도록 바꿈(위에서 불러오면 node 시험에서 data.ts를 쓰는 시험 2개가 모듈을 못 찾아 실패). 영문 조리방법(cooking_en) 사용 탭에 규제 추가(규제 브랜치와 같은 줄 충돌을 쉽게 풀기 위함).
+
+### 2026-12-09 / PR #46 리뷰(정현님) 반영 (Claude)
+- 작업 지시: ① 제조사만 고쳐도 하위 원재료가 둘로 갈라짐 ② 1.5g 자료가 15g 제품에 들어감 ③ 냉동 · 냉장 금지 문구가 반대 조건으로 들어감 ④ 로그아웃 뒤 열린 제품 화면 바로 갱신 + 인증 서버 일시 장애 503, 엑셀 · 라벨 번역 권한 안내.
+- 바뀐 점: form.ts 하위 원료 쉼표 나누기에서 한글 없는 뒷조각은 앞 원료 영문명에 이어 붙임('Milk, nonfat dry'), 상태 비교용 영문명 빼기도 표로 읽어 다시 적는 방식. extract.ts same_product_name이 숫자 사이 소수점을 남김. storage_condition_of가 금지 문구(금지 · 하지 마 · Do not · Never · Avoid)를 지우고 판단 → 남는 조건이 없으면 확인 대상. data.ts team_reader_check가 연결 실패 · 429 · 5xx를 'unavailable'(503)로. 제품 목록 · 상세에 RefreshOnAccountChange(계정이 바뀌면 router.refresh), 상세도 로그인 · 팀원 안내. 엑셀 내려받기 · /api/labels/translate가 로그인 · 팀원 · 장애를 각각 안내. 부속물품 통로 · 화면도 'unavailable' 안내.

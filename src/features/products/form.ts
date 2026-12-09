@@ -247,10 +247,14 @@ export type ProductForm = {
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
 /** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
 export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
+  // 12/9 PR #46 리뷰: '냉동 금지' · 'Do not refrigerate'처럼 금지한 조건은 그 조건으로 읽지 않는다 (금지 부분을 지우고 남은 글로 판단 → 없으면 null = 확인 대상)
+  const text = v
+    .replace(/(냉동|냉장|상온|실온)\s*(?:보관\s*)?(?:을|은|는)?\s*(?:금지|불가|하지\s*마|하지\s*말|마십시오|마세요|않)[^,.;/\n]*/g, ' ')
+    .replace(/(?:do\s*not|don'?t|never|avoid|not\s*to\s*be|must\s*not\s*be|should\s*not\s*be)\s*(?:be\s*)?(?:store[ds]?\s*(?:in\s*(?:a|the)\s*)?)?(?:refrigerat\w*|freez\w*|frozen|chill\w*)[^,.;/\n]*/gi, ' ');
   const hits = new Set<'상온' | '냉장' | '냉동'>();
-  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(v)) hits.add('상온');
-  if (/냉장|refrigerat|chill/i.test(v)) hits.add('냉장');
-  if (/냉동|frozen|freez/i.test(v)) hits.add('냉동');
+  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(text)) hits.add('상온');
+  if (/냉장|refrigerat|chill/i.test(text)) hits.add('냉장');
+  if (/냉동|frozen|freez/i.test(text)) hits.add('냉동');
   return hits.size === 1 ? [...hits][0] : null;
 }
 const s = (v: unknown) => (v == null ? '' : String(v));
@@ -262,7 +266,8 @@ export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no'
   return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
 }
 /** 상태 비교용: 영문명만 바꿨을 때 원재료(한글) 칸이 "확인됨"으로 바뀌지 않게 영문명을 뺀 글 */
-const strip_en = (text: string) => text.split('\n').map((l) => l.replace(/\s+\/\s+[^·[\],]*?(?=\s*(?:·|\[|\]|,|$))/g, '')).join('\n');
+// 12/9: 영문명 속 쉼표('Milk, nonfat dry')에서 끊기지 않게 글 바꾸기 대신 표로 읽은 뒤 영문명 없이 다시 적는다
+const strip_en = (text: string) => ingredients_text(parse_ingredients(text, '', []), { en: false });
 
 /** 괄호 · 대괄호 밖의 쉼표로 나눈다: '쌀(미국산), 양파분말(유기농, 국산)' → 2개 */
 function split_top_commas(text: string): string[] {
@@ -273,7 +278,14 @@ function split_top_commas(text: string): string[] {
     if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
   }
   out.push(cur);
-  return out.map((x) => x.trim()).filter(Boolean);
+  // 12/9 PR #46 리뷰: 영문명에 쉼표가 있으면('탈지분유 / Milk, nonfat dry') 한글이 없는 뒷조각은 앞 원료의 영문명에 이어 붙인다
+  const merged: string[] = [];
+  for (const part of out.map((x) => x.trim()).filter(Boolean)) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && /\s\/\s/.test(last) && !/[\uAC00-\uD7A3\u3131-\u318E]/.test(part)) merged[merged.length - 1] = `${last}, ${part}`;
+    else merged.push(part);
+  }
+  return merged;
 }
 /** 줄 끝의 하위 원료 대괄호: '설탕 [유기농사탕수수당(아르헨티나산)]' → { head: '설탕', kids: [...] } (괄호 밖 대괄호만) */
 function split_kids(line: string): { head: string; kids: string[] | null } {
@@ -336,11 +348,11 @@ export function parse_ingredients(text: string, component_id: string, before: In
 }
 
 /** 원재료 표 → 입력칸 글. 한 줄에 원료 하나, 하위 원료는 같은 줄 대괄호 (12/8 채채: '설탕' 아래 '- 유기농사탕수수당'처럼 줄이 갈리던 것 통일) */
-export function ingredients_text(list: Ingredient[]): string {
+export function ingredients_text(list: Ingredient[], opt: { en?: boolean } = {}): string {
   const tops = list.filter((i) => !i.parent_id).sort((a, b) => a.seq - b.seq);
   return tops.map((t) => {
-    const kids = list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => ingredient_line(c));
-    return ingredient_line(t) + (kids.length ? ` [${kids.join(', ')}]` : '');
+    const kids = list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => ingredient_line(c, opt));
+    return ingredient_line(t, opt) + (kids.length ? ` [${kids.join(', ')}]` : '');
   }).join('\n');
 }
 /** 자료에서 읽은 원재료 글(예전 모양 포함)을 입력칸 모양으로 맞춘다 */
