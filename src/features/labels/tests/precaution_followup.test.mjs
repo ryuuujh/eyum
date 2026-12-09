@@ -178,7 +178,7 @@ test('우선순위: 라벨 탭에서 직접 입력·수정한 문구가 제품 �
 });
 test('확인 전 제품 관리 주의 문구는 검토 결과 참고로만 안내하고(라벨에 넣지 않음), 필드가 없거나 확인됐으면 안내하지 않는다',()=>{
  const call=(caution_unconfirmed)=>label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[],caution_unconfirmed,pack:'unit'});
- const note=call('확인 필요').notes.find(n=>n.id==='caution_unconfirmed');assert.ok(note&&/확인되지 않아 라벨에 넣지 않았어요/.test(note.title)&&note.title.includes('확인 필요'));
+ const note=call('확인 필요').notes.find(n=>n.id==='caution_unconfirmed');assert.ok(note&&/미확인\(.*\) · 라벨 미반영/.test(note.title)&&note.title.includes('확인 필요'));
  assert.equal(call(null).notes.some(n=>n.id==='caution_unconfirmed'),false);assert.equal(call(undefined).notes.some(n=>n.id==='caution_unconfirmed'),false);
  assert.equal(call('확인 필요').action.length,0,'조치 필요가 아닌 참고');
  const ws=src_file('components/label_workspace.tsx');assert.ok(ws.includes("f.key==='product.caution_en'")&&ws.includes('caution_unconfirmed'));

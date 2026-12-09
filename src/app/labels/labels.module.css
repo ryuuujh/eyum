@@ -1,5 +1,6 @@
 /* 12/3 화면 개편: 머리줄·제품 탭 → 식품 규제 점검 결과 → 왼쪽 입력 / 오른쪽 미리보기(스크롤해도 화면에 남음) */
-.workspace { display: grid; gap: var(--space_4); min-width: 0; }
+/* 12/9: 공통 화면 틀의 위쪽 여백 때문에 탭이 아래로 내려가 보여 라벨링 화면만 위로 당긴다(공통 파일은 건드리지 않음). */
+.workspace { display: grid; gap: var(--space_4); min-width: 0; margin-top: calc(var(--space_6) * -1); }
 .card { min-width: 0; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: var(--space_4) var(--space_5); box-shadow: var(--shadow_card); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
 .segment { display: inline-flex; border: 1px solid var(--color_border); border-radius: var(--radius_control); overflow: hidden; }
@@ -175,6 +176,8 @@
 /* 12/7: 제조일·기한·로트 번호 세 칸의 제목 줄·체크박스·입력칸 위치와 높이를 같게 한다. */
 .checked_field { width: 9.5rem; align-content: start; }
 .checked_field input[type="text"], .checked_field input[type="date"] { height: 2.75rem; min-height: 2.75rem; box-sizing: border-box; }
+/* 12/9: 제조일·로트는 기본이 "입력 안 함"이라 체크 전에는 회색으로 잠근다. */
+.checked_field input:disabled { background: #eceef1; color: #8b919b; cursor: not-allowed; }
 .date_toggle { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; cursor: pointer; white-space: nowrap; }
 .area_parts { grid-column: 1 / -1; margin-top: var(--space_1); }
 .area_parts summary { cursor: pointer; font-size: var(--text_label); font-weight: 600; }

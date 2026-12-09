@@ -56,6 +56,8 @@ export const optional_row_keys = ['precaution'];
 type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
 export function production_area(reason: string): Area {
   if (/수출자/.test(reason)) return 'exporter';
+  // 12/9(59): LOT 생략 불가 사유는 문구에 "기한"이 들어가도 기한 빈칸(빨간 칸)과 같은 원인이 아니므로 로트 영역으로 분류해 항상 표시한다.
+  if (/^로트 번호 생략 불가/.test(reason)) return 'lot';
   if (/제조일|기한/.test(reason)) return 'date';
   if (/로트/.test(reason)) return 'lot';
   if (/수입자|책임사업자|현지 사업자/.test(reason)) return 'party';
@@ -76,6 +78,8 @@ export function label_review_result(input: {
   note_issue?: string | null;
   // 12/7: 제품 관리 "주의 문구"가 있으나 확인 전이라 라벨에 넣지 않은 경우의 확인 상태 문구(없으면 null).
   caution_unconfirmed?: string | null;
+  // 12/9(59 보완): 생산분 검토가 아직 돌지 않는 기본 상태에서도 보여야 하는 입력 오류(LOT 생략 조건 미충족). 생산분 검토 사유와 같으면 한 번만 보인다.
+  extra_input_errors?: string[];
 }) {
   const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
   const rows = input.rows.filter(r => !form_row_keys.includes(r.key));
@@ -102,7 +106,7 @@ export function label_review_result(input: {
   // 사유가 같은 수치 줄은 이름을 모아 한 번만 적는다(검토 묶음 안내 꼬리 " · … 참조"는 화면에서만 뺀다).
   if (values.length) action.push({ id: 'product_values', title: `제품 수치 확인 필요 ${values.length}개`, lines: condense(values.map(r => [`${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`, r.reason.replace(/ · [^·]*검토 사항 참조$/, '')])).map(([names, reason]) => `${names} — ${reason}`), count: values.length, link: 'products' });
   // 라벨 필수 사항 입력 오류: 생산분 검토 사유 중 빨간 칸으로 드러나지 않는 것만(예: 날짜 순서 오류, 대상국이 아닌 사업자 소재국).
-  const input_errors = production_input_errors(input.missing_inputs, input.review?.groups.find(g => g.id === 'production')?.reasons ?? [], input.exporter_entered);
+  const input_errors = [...new Set([...production_input_errors(input.missing_inputs, input.review?.groups.find(g => g.id === 'production')?.reasons ?? [], input.exporter_entered), ...(input.extra_input_errors ?? [])])];
   if (input_errors.length) action.push({ id: 'input_errors', title: `라벨 필수 사항 확인 필요 ${input_errors.length}건`, lines: input_errors, count: input_errors.length });
   // 12/4: 알레르기 확인 필요(미확인 원재료·분류 미확인 교차접촉·원재료별 정보 없음·AI 불확실)와 AI 번역 확인 필요(불확실·형식 문제).
   const allergen_issues = [...new Set(input.allergen_issues ?? [])];
@@ -116,8 +120,8 @@ export function label_review_result(input: {
   if (edited.length) notes.push({ id: 'edited', title: `직접 수정한 문구 ${edited.length}개 · 한국어 뜻·표시 내용 재확인 권장`, lines: edited.map(r => r.key === 'manufacturer' ? `${r.label_ko} (입력한 외국어 명칭 · 공식 명칭 확인 전)` : r.label_ko) });
   // 12/7: 주의 문구에 알레르기 표현이 있으면 알레르기 줄과 중복·불일치할 수 있다. 자동으로 지우거나 고치지 않고 확인만 권한다.
   const precaution_row = (input.all_rows ?? input.rows).find((r: DraftRow) => r.key === 'precaution');
-  if (precaution_row && precaution_row.status === 'edited' && allergen_groups_in(note_source_text(precaution_row)).length) notes.push({ id: 'precaution_allergen', title: '주의 문구에 알레르기 표현이 있어요 · 알레르기 줄과 중복되거나 어긋나지 않는지 확인 권장(자동으로 바꾸지 않음)', lines: ['주의 문구'] });
-  if (input.caution_unconfirmed) notes.push({ id: 'caution_unconfirmed', title: `제품 관리 주의 문구가 아직 확인되지 않아 라벨에 넣지 않았어요 (${input.caution_unconfirmed}) · 필요하면 제품 관리에서 확인하거나 이 화면에 직접 입력하세요`, lines: ['주의 문구'] });
+  if (precaution_row && precaution_row.status === 'edited' && allergen_groups_in(note_source_text(precaution_row)).length) notes.push({ id: 'precaution_allergen', title: '주의 문구에 알레르기 표현 포함 · 알레르기 줄과 중복·불일치 여부 확인 권장(자동 수정 없음)', lines: ['주의 문구'] });
+  if (input.caution_unconfirmed) notes.push({ id: 'caution_unconfirmed', title: `제품 관리 주의 문구 미확인(${input.caution_unconfirmed}) · 라벨 미반영 · 제품 관리에서 확인하거나 이 화면에 직접 입력`, lines: ['주의 문구'] });
   if (conditional_empty.length) notes.push({ id: 'conditional', title: `조건부 항목 ${conditional_empty.length}개 · 필요 조건이 확인될 때만 입력`, lines: conditional_empty.map(r => r.label_ko) });
   const linkage: NoteItem[] = linkage_rows.length ? [{ id: 'linkage', title: `제품 관리 연동 대기 ${linkage_rows.length}개 · 사용자가 입력할 항목 아님`, lines: linkage_rows.map(r => r.label_ko) }] : [];
 

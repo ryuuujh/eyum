@@ -62,7 +62,11 @@ test('로트 선택: 기본·예전 저장본은 필수, 끄면 필수 아님·�
   assert.ok(required_missing(legacy,'12개월',true).includes('로트 번호'),c);
   assert.ok(!required_missing({...legacy,lot_enabled:false},'12개월',true).includes('로트 번호'),c);
   const off=review_production(p,c,'unit',base(c,{lot_enabled:false,lot:entry('SHOULD-NOT-SHOW')}));
-  assert.equal(off.values.lot,'');assert.ok(!off.reasons.some(r=>r.includes('로트')),off.reasons.join());
+  assert.equal(off.values.lot,'');
+  // 12/9 변경(발견 사항 59): LOT를 끄면 국가별 생략 조건을 본다 — FR은 일·월이 있는 기한이 있으면 사유 없음, SG는 대체 표시 확인이 없으면 생략 불가 사유.
+  if(c==='fr')assert.ok(!off.reasons.some(r=>r.includes('로트')),off.reasons.join());
+  else{assert.ok(off.reasons.some(r=>r.includes('로트 번호 생략 불가')),off.reasons.join());
+   const alt=review_production(p,c,'unit',base(c,{lot_enabled:false,lot_alternative:true,lot:entry('')}));assert.ok(!alt.reasons.some(r=>r.includes('로트')),alt.reasons.join());}
   const on=review_production(p,c,'unit',base(c));
   assert.equal(on.values.lot,'L1');
   const on_empty=review_production(p,c,'unit',base(c,{lot:entry('')}));

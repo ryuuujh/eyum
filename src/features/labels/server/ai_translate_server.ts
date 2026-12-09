@@ -12,7 +12,7 @@ Rules:
 - Translate faithfully. Keep the meaning, order and structure. Never add, drop, merge or reorder ingredients. Keep every number and unit exactly (localized decimal separator is allowed). Keep negations ("do not", "금지", "않") as negations.
 - Do not invent facts, brand names, manufacturers, addresses, origins, quantities, dates or claims. Translate origin words (e.g. 국산, 태국산) only as the origin of that ingredient.
 - Use plain text only. No HTML, no Markdown, no bold markers.
-- For each ingredient path, translate the ingredient name (name_text) and its origin text (origin_text, or null). Give a short Korean back-translation (back_ko).
+- For each ingredient path, translate the ingredient name (name_text) and its origin text (origin_text, or null). Write origin_text as the plain country name of the registered origin (for example Korea or Italy; French: Corée or Italie), never as an adjective, a phrase such as Domestic, or Origine …; translate 국산 or 국내산 as the country name Korea (Corée in French). Give a short Korean back-translation (back_ko).
 - For each ingredient, list allergen groups it directly contains using only the given group keys (gluten, crustacean, egg, fish, peanut, soy, milk, tree_nut, celery, mustard, sesame, sulphite, lupin, mollusc). If unsure, mark uncertain=true. An empty list does not mean the ingredient is allergen-free.
 - For cross_contact text: translate it, set kind (none = the text says there is none, facility = processed in a facility that also handles X, may_contain = may contain X, unclear) and list the groups mentioned.
 - Mark uncertain=true and explain in note when the source is ambiguous or you are not sure of the translation.

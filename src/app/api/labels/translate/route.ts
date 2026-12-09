@@ -6,7 +6,7 @@ import { validate_product } from '@/features/labels/adapters/product_validator';
 import { map_product } from '@/features/labels/adapters/product_mapper';
 import { build_ai_request } from '@/features/labels/services/ai_translation';
 import { translate_core } from '@/features/labels/server/ai_translate_server';
-import { check_ai_access, is_same_origin, load_ai_allowlist, reserve_ai_call, shared_db_configured } from '@/features/labels/server/ai_access';
+import { ai_approval_required, check_ai_access, is_same_origin, load_ai_allowlist, reserve_ai_call, shared_db_configured } from '@/features/labels/server/ai_access';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -23,11 +23,13 @@ export async function POST(request: Request) {
   try { req = build_ai_request(map_product(validate_product(shared)), country); }
   catch { return Response.json({ status: 'invalid_product', message: '제품 데이터를 확인할 수 없어 AI로 보내지 않았어요.' }, { status: 422, headers }); }
   // 12/4: 외부 전송 허용 판정(기본 차단). 서버가 읽은 코드·제품명·요청 원자료 해시를 승인 목록과 대조한다(ai_access.ts). 차단되면 요청 원문도 돌려주지 않는다.
-  const approvals = load_ai_allowlist();
-  const access = check_ai_access({ code: shared.code, name_ko: shared.name_ko }, approvals, shared_db_configured(), req);
+  // 12/9: 승인 장치는 기본 적용하지 않는다(ai_approval_required). 켠 경우에만 아래 판정·호출 장부를 쓴다.
+  const required = ai_approval_required();
+  const approvals = required ? load_ai_allowlist() : [];
+  const access = required ? check_ai_access({ code: shared.code, name_ko: shared.name_ko }, approvals, shared_db_configured(), req) : { ok: true as const };
   if (!access.ok) return Response.json({ status: 'not_approved', message: access.reason }, { status: 200, headers });
   const client = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   // 실제 호출 직전에만 승인 호출 횟수 장부에 기록(캐시 재사용은 기록·호출 없음).
-  const outcome = await translate_core.translate(req, client, { reserve: () => reserve_ai_call(shared.code, country, approvals) });
+  const outcome = await translate_core.translate(req, client, { reserve: () => required ? reserve_ai_call(shared.code, country, approvals) : { ok: true as const } });
   return Response.json({ ...outcome, request: req }, { status: outcome.status === 'ok' || outcome.status === 'disabled' || outcome.status === 'empty' ? 200 : outcome.status === 'rate_limited' ? 429 : 200, headers });
 }

@@ -123,10 +123,10 @@ export function storage_condition_problems(source: string, target: string): stri
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────
 // 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
-const negation_in_source = /금지|않|없|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
+const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
 const negation_in_target = new RegExp([
-  "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
-  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
+  "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non|inconnu(?:e|s)?)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
+  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
 ].join('|'), 'iu');
 export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
 export function has_target_negation(target: string): boolean { return negation_in_target.test(target); }
@@ -219,7 +219,7 @@ export function cross_problems(source: string, res: CrossResult, label: (group: 
     return out;
   }
   const src_groups = allergen_groups_in(src);
-  if (negation_added(src, res.text)) out.push('원문에 없는 부정 의미 추가(예: 사용하는 시설 → 사용하지 않는 시설)');
+  if (negation_added(src, res.text)) out.push('원문에 없는 부정 의미 추가');
   if (res.kind === 'none') out.push('교차접촉 정보를 "해당 없음"으로 변경');
   const missing = src_groups.filter(g => !res.groups.includes(g));
   if (missing.length) out.push(`교차접촉 알레르기 누락(${missing.map(label).join(', ')})`);
@@ -255,15 +255,32 @@ const country_table: [string, string[], string[]][] = [
 ];
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC').replace(/[-'’.]/g, ' ').replace(/\s+/g, ' ').trim();
 const country_aliases = country_table.flatMap(([code, ko, latin]) => [...ko, ...latin].map(name => ({ code, name: fold(name), korean: /[가-힣]/.test(name) }))).sort((a, b) => b.name.length - a.name.length);
-export function countries_in(text: string): Set<string> {
+// 12/9: AI가 원산지 칸에 나라 이름 대신 형용사형("Korean"·"French")을 쓰는 경우가 있어(국산 → Korean) 원산지 칸을 읽을 때만 형용사형도 같은 나라로 본다.
+// 원재료명(name_text)에는 쓰지 않는다 — "French fries"·"Chinese cabbage" 같은 이름을 원산지 삽입으로 오탐하지 않게.
+const demonym_table: [string, string[]][] = [
+  ['KR', ['korean', 'coreen', 'coreenne']], ['US', ['american', 'americain', 'americaine']], ['CN', ['chinese', 'chinois', 'chinoise']], ['JP', ['japanese', 'japonais', 'japonaise']],
+  ['VN', ['vietnamese', 'vietnamien']], ['TH', ['thai', 'thailandais']], ['AU', ['australian', 'australien']], ['IT', ['italian', 'italien', 'italienne']],
+  ['FR', ['french', 'francais', 'francaise']], ['DE', ['german', 'allemand']], ['ES', ['spanish', 'espagnol']], ['IN', ['indian', 'indien']],
+  ['BR', ['brazilian', 'bresilien']], ['CA', ['canadian', 'canadien']], ['MX', ['mexican', 'mexicain']], ['GB', ['british', 'britannique']],
+  // 국산·국내산의 영어·프랑스어 표현("Domestic")도 한국으로 본다(원산지 칸을 읽을 때만).
+  ['KR', ['domestic', 'domestique', 'product of korea']],
+];
+const demonym_aliases = demonym_table.flatMap(([code, names]) => names.map(name => ({ code, name: fold(name), korean: false })));
+export function countries_in(text: string, demonyms = false): Set<string> {
   let rest = ` ${fold(text)} `;
   const found = new Set<string>();
-  for (const a of country_aliases) {
+  for (const a of demonyms ? [...country_aliases, ...demonym_aliases] : country_aliases) {
     const esc = a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(a.korean ? `(?<![가-힣])${esc}` : `(?<![a-z])${esc}(?![a-z])`, 'g');
     if (re.test(rest)) { found.add(a.code); rest = rest.replace(re, ' '); }
   }
   return found;
+}
+// 12/9 규칙(박진혁): 이 대시보드의 사용자는 한국인이므로 원재료 원산지 "(국산)"은 한국산이다. 등록 원산지가 국산·국내산·한국산·한국·대한민국이면
+// 라벨에는 나라 이름 Korea(FR: Corée)로 쓴다(AI 표현이 "Korean"·"Domestic"이어도 같다). 그 밖의 원산지는 바꾸지 않는다(null).
+export function canonical_origin(origin: string | null | undefined, country: 'fr' | 'sg'): string | null {
+  const o = origin?.trim();
+  return o && ['국산', '국내산', '한국산', '한국', '대한민국'].includes(o) ? (country === 'fr' ? 'Corée' : 'Korea') : null;
 }
 export type OriginResult = { name_text: string; origin_text: string | null };
 // source_name: 요청한 원재료명, source_origin: 제품 관리 등록 원산지(없으면 null). 완제품 제조국·법적 원산지와는 비교하지 않는다.
@@ -276,7 +293,7 @@ export function origin_problems(source_name: string, source_origin: string | nul
     else if ([...countries_in(res.name_text)].some(c => !countries_in(source_name).has(c))) out.push('원재료명에 등록되지 않은 원산지 추가');
     return out;
   }
-  const want = countries_in(registered), got = written ? countries_in(written) : new Set<string>();
+  const want = countries_in(registered), got = written ? countries_in(written, true) : new Set<string>();
   // 원재료명 안에 등록과 다른 나라를 끼워 넣은 경우(원산지 칸과 별개로 검사)
   if (want.size && [...countries_in(res.name_text)].some(c => !want.has(c) && !countries_in(source_name).has(c))) out.push('원재료명에 등록과 다른 원산지 삽입');
   if (!written) { out.push(`등록 원산지 누락(${registered})`); return out; }

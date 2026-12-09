@@ -4,7 +4,7 @@ import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { review_allergens } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { language_guess, english_storage_text } from './ai_checks.ts';
+import { language_guess, english_storage_text, canonical_origin } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { registered_english_name } from './ai_translation.ts';
 
@@ -45,7 +45,7 @@ export function english_ingredient_candidate(product: MappedProduct): { text: st
       if (k) text += ', ';
       add(registered_english_name(item, 'sg')!, `${item.name}
 (제품 관리 등록 한국어명)`);
-      if (item.origin) { text += ' ('; add(item.origin, item.origin); text += ')'; }
+      if (item.origin) { text += ' ('; add(canonical_origin(item.origin, 'sg') ?? item.origin, item.origin); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children); text += ']'; }
     });
     render(c.ingredients);

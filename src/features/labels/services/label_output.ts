@@ -44,7 +44,7 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
   const {values,reasons}=production;
   const updates:Record<string,{status:'review'|'input_needed';reason:string}>={
    A06:{status:values.operator?'review':'input_needed',reason:values.operator?'책임사업자 정보 입력됨 · 실제 소재지 및 법적 역할 확인 필요':'대상 시장 책임사업자 정보 확인 필요'},
-   A09:production.input.lot_enabled===false?{status:'review',reason:'로트 번호를 표시하지 않기로 선택 · 국가·품목별 표시 의무 확인 필요'}:{status:values.lot?'review':'input_needed',reason:values.lot?'실제 로트 입력됨 · 생산분 식별 및 포장별 표시 조건 확인 필요':'실제 로트 및 생산분 정보 확인 필요'},
+   A09:production.input.lot_enabled===false?(production.lot_rule_ok?{status:'review',reason:lot_omit_note(production.input.country)}:{status:'input_needed',reason:lot_omit_reason(production.input.country)}):{status:values.lot?'review':'input_needed',reason:values.lot?'실제 로트 입력됨 · 생산분 식별 및 포장별 표시 조건 확인 필요':'실제 로트 및 생산분 정보 확인 필요'},
    A10:{status:values.expiry_date?'review':'input_needed',reason:values.expiry_date?'실제 기한 입력됨 · 날짜 형식·품목별 의무 및 예외 검토':'실제 기한·유형·날짜 순서 확인 필요'},
   };
   for(const check of output_evidence.checks){
@@ -79,6 +79,8 @@ export type ProductionInput = {
  lot: Entry;
  // 12/7: 로트 번호 표시 여부. 없거나 true면 입력·표시(기본), false면 입력하지 않고 라벨에도 넣지 않는다(국가·품목별 표시 의무 확인은 별도).
  lot_enabled?: boolean;
+ // 12/9(발견 사항 59): 싱가포르에서 별도 LOT를 표시하지 않을 때, 제품 포장에 LOT 식별 표시(배치 번호·생산 코드·제조 공장과 생산 로트를 추적할 수 있는 날짜 표시 등)가 이미 인쇄되어 있다는 사용자 확인. 이 확인 없이는 LOT 생략 불가(2026-01-30부터).
+ lot_alternative?: boolean;
  manufacturer: Party|null; exporter: Party|null; importer: Party|null;
  operator: (Party & {role:string})|null;
  // S2-B: 화면에서는 현지 사업자를 한 목록으로 입력한다. 사업자마다 역할을 구분하며 여러 명을 허용한다.
@@ -98,7 +100,32 @@ export function eligible_local_party(country:LabelCountry,p:Party|null):boolean 
  return Boolean(p&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address)));
 }
 const party_text=(p:Party|null)=>p&&text(p.name)&&text(p.address)&&is_iso_country(p.country)?`${text(p.name)}\n${text(p.address)}`:'';
-export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput) {
+// 12/9(발견 사항 59): 국가별 LOT 생략 조건. 제조일은 두 나라 모두 일반 가공식품 기준 선택 표시라 여기서 다루지 않는다.
+//  - 프랑스: Directive 2011/91/EU 제5조(소비자법 R412-4)에 따라 일·월이 명확하게 표시된 기한이 라벨에 있으면 LOT 생략 가능.
+//  - 싱가포르: 식품규정(Food Regulations) 제5조 제4항(da)에 따라 2026-01-30부터 LOT(제조 공장·생산 로트 식별 표시)가 의무. 그런 식별 표시가 포장에 따로 있을 때만 별도 LOT 생략 가능.
+// 포장이 작은 경우(가장 큰 면 10 cm² 미만) 등 포장 유형별 예외는 포장 면적 자료가 필요해 아직 자동 적용하지 않는다(확인 필요).
+export const sg_lot_mandatory_from = '2026-01-30';
+const lot_omit_reason = (country: LabelCountry): string => country === 'fr'
+  ? '로트 번호 생략 불가 · 프랑스는 일·월이 명확히 표시된 기한이 있을 때만 생략 가능(Directive 2011/91/EU 제5조 · 소비자법 R412-4) · 유효한 기한 입력 또는 로트 번호 [직접 입력] 체크 후 입력 필요'
+  : '로트 번호 생략 불가 · 싱가포르는 2026-01-30부터 LOT 의무, 제품 포장에 LOT 식별 표시(배치 번호·생산 코드·제조 공장과 생산 로트를 추적할 수 있는 날짜 표시 등)가 이미 인쇄되어 있을 때만 생략 가능(식품규정 제5조 제4항(da)) · 확인란 체크 또는 로트 번호 [직접 입력] 체크 후 입력 필요';
+const lot_omit_note = (country: LabelCountry): string => country === 'fr'
+  ? '로트 번호 생략 · 일·월이 표시된 기한으로 생략 조건 충족(Directive 2011/91/EU 제5조) · 포장별 예외·표기 확인 필요'
+  : '로트 번호 생략 · 제품 포장에 LOT 식별 표시가 인쇄되어 있다는 사용자 확인을 전제로 처리 · 실제 포장 표시의 유효성 확인 필요';
+// 12/9(59 보완): 생산분 식별자(batch_id·export_id)는 사용자가 입력을 시작할 때 발급되므로 기본 상태에서는 review_production이 돌지 않는다.
+// 그래서 LOT 생략 조건 판정만 입력값으로 따로 계산해 화면(라벨 검토 결과·저장 제한)이 기본 상태에서도 쓴다. 조건을 충족하거나 LOT를 표시하면 null.
+export function lot_omission_problem(product:MappedProduct, country:LabelCountry, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)):string|null {
+ if(input.lot_enabled!==false)return null;
+ const date_on=input.manufactured_enabled!==false;
+ const m=date_on?text(input.manufactured_at):'',e=text(input.expiry_at);
+ const order_ok=!(valid_date(m)&&valid_date(e)&&e<m);
+ const type_ok=input.date_type==='best_before'||input.date_type==='use_by';
+ const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
+ const type_matches=!expected||expected===input.date_type;
+ const fr_ok=country==='fr'&&valid_date(e)&&order_ok&&type_ok&&type_matches;
+ const sg_ok=country==='sg'&&(today<sg_lot_mandatory_from||input.lot_alternative===true);
+ return fr_ok||sg_ok?null:lot_omit_reason(country);
+}
+export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
  const reasons:string[]=[];
@@ -116,7 +143,15 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const format=(v:string)=>v.split('-').reverse().join('/');
  const prefix=country==='fr'?(snapshot.date_type==='use_by'?'À consommer jusqu’au : ':'À consommer de préférence avant le : '):(snapshot.date_type==='use_by'?'Use by: ':'Best before: ');
  put('expiry_date',valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'','실제 기한·유형·날짜 순서 확인 필요');
- if(snapshot.lot_enabled!==false)put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');else values.lot='';
+ let lot_rule_ok=true;
+ if(snapshot.lot_enabled!==false)put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');
+ else {
+  values.lot='';
+  // 12/9(59): LOT를 표시하지 않기로 했을 때 국가별 생략 조건. 미충족이면 검토 사유(= 라벨 필수 사항 확인 필요 · 최종 저장 차단, 임시저장은 가능)를 만든다.
+  // 제조일 미표시·기한 자동 계산 여부와는 별개이며, 기한이 유효한 날짜(일·월 포함)로 입력돼 있어야 프랑스 생략 조건이 충족된다.
+  const lot_problem=lot_omission_problem(product,country,snapshot,today);
+  lot_rule_ok=!lot_problem;if(lot_problem)reasons.push(lot_problem);
+ }
  // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
  const master=product.fields.find(f=>f.key==='product.manufacturer_name');
  const master_name=master?.status==='confirmed'&&master.usable&&typeof master.raw==='string'?master.raw.trim():null;
@@ -143,7 +178,7 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
   put('operator',op&&eligible(op)&&roles.includes(op.role)?party_text(op):'','대상 시장 책임사업자 역할·소재지·주소 확인 필요');
   if(snapshot.operator?.role==='importer'&&values.importer&&values.operator&&values.importer!==values.operator){values.importer='';values.operator='';reasons.push('수입자와 책임사업자 수입자 정보 불일치');}
  }
- return {input:snapshot,source_signature:JSON.stringify(product.source),signature:JSON.stringify(snapshot),values,reasons,legal_approval:false as const};
+ return {input:snapshot,source_signature:JSON.stringify(product.source),signature:JSON.stringify(snapshot),values,reasons,lot_rule_ok,legal_approval:false as const};
 }
 export type ProductionReview=ReturnType<typeof review_production>;
 // 12/3 PM 결정: 라벨 필수 사항(생산분·사업자) 입력을 초안 재생성 없이 미리보기에 바로 반영한다.

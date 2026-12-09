@@ -36,7 +36,7 @@ const lines_for=(p,c,name,ai=null)=>suspect_lines(p,c,ai).filter(x=>x.includes(`
 test('36 건어묵 등 원재료에 어류 단서가 있는데 등록 알레르기에 어류가 없으면 "확인 필요"로만 알리고 함유로 단정하지 않는다(FR·SG, 하위 원재료·영문명 포함)',()=>{
  for(const c of ['fr','sg']){
   const direct=lines_for(with_ing(ing('건어묵')),c,'건어묵');
-  assert.equal(direct.length,1,`${c}`);assert.ok(direct[0].includes('건어묵')&&direct[0].includes('어류')&&direct[0].includes('확인하세요')&&direct[0].includes('함유로 단정하지 않음'));
+  assert.equal(direct.length,1,`${c}`);assert.ok(direct[0].includes('건어묵')&&direct[0].includes('어류')&&direct[0].includes('표시 필요 여부 확인')&&direct[0].includes('함유 단정 불가'));
   assert.ok(!/포함되어 있습니다|함유합니다/.test(direct[0]),'확정 문구 아님');
   assert.equal(lines_for(with_ing(ing('특제 소스',null,[],[ing('멸치액젓')])),c,'멸치액젓').length,1,'하위 원재료');
   assert.equal(lines_for(with_ing(ing('특제 육수','Anchovy stock')),c,'특제 육수').length,1,'영문명');
@@ -159,8 +159,8 @@ test('35 검토용 출력 정책은 그대로: 미완성 라벨도 출력 모델
 });
 test('35 화면 연결(소스 검사): 최종 저장 버튼·확인 창·저장 함수·저장 세션이 모두 같은 차단 사유를 쓰고, 임시저장 버튼에는 쓰지 않으며, 차단되면 HOME 완료 목록을 갱신하지 않는다',()=>{
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions})')&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
- assert.ok(ws.includes('disabled={!can_save||!output||blocked||stale||final_blocked}'),'[저장] 버튼');
+ assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts})')&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
+ assert.ok(ws.includes('disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked}'),'[저장] 버튼');
  assert.ok(ws.includes('{reviewer_open&&output&&!stale&&!final_blocked&&<form'),'확인 담당자 입력 창');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));
  assert.ok(save.indexOf("state==='final'&&final_gate.length")>=0&&save.indexOf("state==='final'&&final_gate.length")<save.indexOf('await run_save'),'저장 함수 안에서 다시 확인');

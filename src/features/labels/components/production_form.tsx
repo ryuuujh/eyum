@@ -4,7 +4,6 @@ import { cx, ui } from '../../../components/ui';
 import type { Entry, LocalParty, Party, ProductionInput } from '../services/label_output';
 import { operator_roles } from '../services/label_output';
 import { empty_party, empty_local_party, exporter_default_country, exporter_missing, expiry_is_manual, parse_period, period_note } from '../services/workspace_state';
-import { iso_country_codes, is_iso_country, country_label } from '../services/country_codes';
 import { party_from_saved, party_origin, party_option_value, party_pick, type SavedParty } from '../services/local_party_store';
 import styles from '../../../app/labels/labels.module.css';
 const role_names:Record<string,string>={importer:'수입자',food_business_operator:'식품사업자',distributor:'유통업자',agent:'대리인'};
@@ -17,18 +16,12 @@ function EntryInput({title,entry,onChange,width,date=false,required=false,list,o
  return <div className={`${styles.field} ${styles[width]}`}><label>{title}<input className={`${cx(ui.input)} ${required&&empty?styles.missing_input:''}`} aria-invalid={required&&empty?true:undefined} type={date?'date':'text'} list={list} value={entry.value} onChange={e=>{onChange({value:e.target.value,confirmed:e.target.value.trim()!==''});on_input?.(e);}}/></label></div>;
 }
 // 12/6(E14): 소재국은 ISO 3166-1 두 글자 코드. 입력하면 목록(datalist)에서 고를 수 있고, 맞는 코드면 국가 이름을 작게 보여 준다. 목록에 없는 코드는 빨간 칸 + "목록에 없는 코드"로 알린다.
-function CountryInput({party,onChange,required=false}:{party:Party;onChange:(p:Party)=>void;required?:boolean}) {
- const code=party.country.trim();
- const invalid=code!==''&&!is_iso_country(code);
- return <label className={`${styles.field} ${styles.w_short}`} title="ISO 3166-1 두 글자 국가 코드예요. 예: FR 프랑스, SG 싱가포르, KR 대한민국. 목록에서 고르거나 직접 입력하세요.">소재국<input list="label_country_codes" className={`${cx(ui.input)} ${(required&&!code)||invalid?styles.missing_input:''}`} aria-invalid={invalid||(required&&!code)?true:undefined} value={party.country} maxLength={2} placeholder="코드" onChange={e=>onChange({...party,country:e.target.value.toUpperCase()})}/>
-  {code&&<span className={`${styles.country_hint} ${invalid?styles.warn:''}`}>{invalid?'목록에 없는 코드':country_label(code)}</span>}</label>;
-}
 // required: 선택 항목이라도 한 칸을 입력하기 시작하면 나머지 칸을 빨간 테두리로 요구한다(수출자).
 // default_country: 아직 입력이 없는(party=null) 새 입력칸에만 보여 주는 소재국 기본값(수출자 KR). 이미 있는 값은 바꾸지 않는다.
 // with_contact: 연락처(선택) 칸을 함께 보인다(수출자만, 12/7). 연락처는 필수가 아니며 비워 두면 라벨에 넣지 않는다.
 function PartyInput({title,party,required=false,default_country='',with_contact=false,onChange}:{title:string;party:Party|null;required?:boolean;default_country?:string;with_contact?:boolean;onChange:(p:Party)=>void}) {
  const p=party??{...empty_party(),country:default_country};
- return <fieldset className={styles.party}><legend>{title}</legend><div className={styles.row_fields}><EntryInput title="사업자명" width="w_name" required={required} entry={p.name} onChange={name=>onChange({...p,name})}/><EntryInput title="주소" width="w_addr" required={required} entry={p.address} onChange={address=>onChange({...p,address})}/><CountryInput party={p} required={required} onChange={onChange}/>
+ return <fieldset className={styles.party}><legend>{title}</legend><div className={styles.row_fields}><EntryInput title="사업자명" width="w_name" required={required} entry={p.name} onChange={name=>onChange({...p,name})}/><EntryInput title="주소" width="w_addr" required={required} entry={p.address} onChange={address=>onChange({...p,address})}/>
   {with_contact&&<label className={`${styles.field} ${styles.w_addr}`}>연락처 (선택)<input className={cx(ui.input)} value={p.contact??''} maxLength={60} placeholder="전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></label>}</div></fieldset>;
 }
 // 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통). 체크를 끄면 칸이 잠기고(입력해 둔 값은 남김), locked면 체크를 바꿀 수 없다(제품 관리 기간을 읽을 수 없어 기한을 꼭 직접 입력해야 하는 경우 등).
@@ -53,7 +46,7 @@ function LocalPartiesInput({country,parties,saved,saved_mode,onChange}:{country:
      // 목록에서 고른 경우(브라우저가 insertReplacementText로 알림)에만 채운다. 타이핑 중 이름이 우연히 같아져도 주소를 덮지 않는다.
      const picked=(e.nativeEvent as InputEvent).inputType==='insertReplacementText'&&!p.address.value.trim()&&!p.saved_id?party_pick(saved,e.target.value):undefined;
      if(picked)update(i,{...party_from_saved(picked),role:p.role||picked.role});
-    }}/><EntryInput title="주소" width="w_addr" required entry={p.address} onChange={address=>update(i,{...p,address})}/><CountryInput party={p} required onChange={next=>update(i,{...next,role:p.role})}/>
+    }}/><EntryInput title="주소" width="w_addr" required entry={p.address} onChange={address=>update(i,{...p,address})}/>
    <button type="button" className={styles.btn_small} onClick={()=>{if(window.confirm('이 현지 사업자 입력을 목록에서 뺄까요?'))onChange(parties.filter((_,j)=>j!==i));}}>빼기</button>
    {party_origin(country,p)!=='none'&&<p className={styles.party_origin}>{{saved:'저장된 사업자를 불러왔어요 · 이 라벨에서 고쳐도 저장된 사업자는 그대로예요',modified:'저장된 사업자를 이 라벨에서 고쳤어요 · 저장하면 새 사업자로 저장되고 원래 저장된 사업자는 그대로예요',role_changed:saved_mode==='db'?'저장된 사업자의 역할만 바꿨어요 · 이 라벨에만 적용되고 기업 공용 사업자의 역할은 바뀌지 않아요':'저장된 사업자의 역할만 바꿨어요 · 저장하면 저장된 사업자의 역할을 새 역할로 기억해요(이름·주소는 그대로)'}[party_origin(country,p) as 'saved'|'modified'|'role_changed']}</p>}
   </div>)}
@@ -73,7 +66,7 @@ export function ProductionForm({value,date_period,extra,saved_parties=[],saved_m
  const expiry_manual=expiry_is_manual(value,date_period); // 기한 칸이 직접 입력 상태인지
  const expiry_forced=!auto; // 체크와 상관없이 직접 입력이어야 하는 경우(잠김)
  return <div className={styles.production_form}>
- <datalist id="label_country_codes">{iso_country_codes.map(code=><option key={code} value={code}>{country_label(code)}</option>)}</datalist><div className={styles.row_fields}>
+ <div className={styles.row_fields}>
  {/* 12/7: 제조일·기한·로트 번호 모두 제목 옆 [직접 입력] 체크(기본: 제조일·로트는 체크, 기한은 제품 관리 기간으로 자동 계산).
      - 제조일 체크를 끄면 제조일을 입력하지 않고 라벨에서도 뺀다(기한은 직접 입력).
      - 기한 체크를 켜면 자동 계산 대신 직접 정정한 기한을 쓴다. 기간을 못 읽거나 제조일을 입력하지 않으면 켜진 채 잠긴다.
@@ -81,6 +74,10 @@ export function ProductionForm({value,date_period,extra,saved_parties=[],saved_m
  <CheckedField title="제조일" type="date" checked={date_on} entry={value.manufactured_at} onCheck={on=>set({manufactured_enabled:on})} onChange={manufactured_at=>set({manufactured_at})}/>
  <CheckedField title="기한" type="date" checked={expiry_manual} locked={expiry_forced} lock_note={expiry_forced?(date_on?'제품 관리 기간을 읽을 수 없어 기한을 직접 입력해야 해요.':'제조일을 입력하지 않아 기한을 직접 입력해야 해요.'):undefined} entry={value.expiry_at} onCheck={on=>set({expiry_manual:on})} onChange={expiry_at=>set({expiry_at})}/>
  <CheckedField title="로트 번호" checked={value.lot_enabled!==false} entry={value.lot} onCheck={on=>set({lot_enabled:on})} onChange={lot=>set({lot})}/>{extra}</div>
+ {/* 12/9(발견 사항 59): LOT를 입력하지 않기로 했을 때 국가별 생략 조건 안내. 프랑스는 일·월이 표시된 기한이 있으면 생략 가능, 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 라벨 검토 결과와 최종 저장에서 알린다. */}
+ {value.lot_enabled===false&&(value.country==='fr'
+  ?<p className={styles.expiry_hint}>로트 번호 생략 조건(프랑스): 일·월이 명확히 표시된 기한이 라벨에 있을 때 생략 가능(Directive 2011/91/EU 제5조)</p>
+  :<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>)}
  {/* 12/4(PR #26 의견): 직접 입력 사유는 칸 제목에 길게 넣지 않고(칸 정렬 깨짐) 한 줄 안내로 따로 둔다. 기한 종류가 비어 있으면 제품 관리에서 확인 필요. */}
  {/* 12/7: 칸 제목은 항상 "기한"이다. 기한 종류(소비기한·품질유지기한) 확인이 필요하면 이 안내와 라벨 검토 결과가 알린다. */}
  {(!auto||!value.date_type)&&<p className={styles.expiry_hint}>{!auto?(date_on?period_note(date_period):'제조일을 입력하지 않아 기한을 자동 계산할 수 없어요. 기한을 직접 입력하세요.'):''}{value.date_type?'':`${auto?'':' '}기한 종류도 제품 관리에서 확인이 필요해요.`}</p>}

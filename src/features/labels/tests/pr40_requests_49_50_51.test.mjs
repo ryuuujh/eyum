@@ -89,7 +89,7 @@ test('49 임시저장은 유지되고 최종 저장만 막히며 저장소·HOME
  assert.equal(work_status('temp'),'in_progress');assert.equal(work_status('final'),'completed','HOME 완료는 최종 저장 행에만 근거(기존 연동 경로)');
  const m=new Map(),local=local_work_repository(create_work_store({getItem:x=>m.get(x)??null,setItem:(x,v)=>m.set(x,v)},()=>'w1'));const sv=await local.save('temp',info,a.original,a.output(),NOW,undefined,null);assert.equal(sv.ok,true);
  await local.open(sv.work.id);assert.equal(allergen_summary(p,'sg',null).unresolved.length,2,'복원 뒤에도 저장본이 아니라 최신 제품 원자료로 재평가');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_summary(selected,country_code,ai_result).unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions}'),'화면 연결(소스 검사)');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_summary(selected,country_code,ai_result).unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts}'),'화면 연결(소스 검사)');
 });
 test('49 기존 정책 유지: 다른 알레르기 확인 필요(교차접촉 미확인 등)는 여전히 최종 저장을 막지 않고, 의심 후보가 없으면 차단 사유가 없다',()=>{
  const clean=mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour')];});const {s,blockers}=gate(clean,'sg','Contains: sesame.');assert.equal(s.unresolved.length,0);assert.ok(!blockers.some(x=>x.id==='allergen_suspected'));
@@ -102,7 +102,8 @@ const eleven=(mut)=>mk(r=>{r.components[0].ingredients=names.slice(0,4).map(([a,
 test('50 SG: 원재료 11개 모두 유효한 등록 영문명이면 AI 없이도(공유 DB·AI 꺼짐 환경 모의) 영문명으로 원재료 후보를 만들고 순서·구성품·원산지를 보존하며, 번역 완료로 처리하지 않는다(개별포장·외박스)',()=>{
  for(const k of ['unit','outer']){
   const p=eleven(),d=fresh(p,'sg',k),r=row(d,'ingredients');
-  assert.equal(r.text,'조랭이떡: Rice flour (국산), Water (국산), Salt (국산), Tomato puree (국산) / 대파 참깨 고명: Sugar (국산), Onion powder (국산), Garlic powder (국산), Chili powder (국산) / 사과 고추 소스: Soy sauce (국산), Sesame oil (국산), Green onion (국산)',k);
+  // 12/9 규칙 변경(박진혁): 원재료 원산지 "(국산)"은 한국산이므로 영문 후보에는 "(Korea)"로 쓴다(canonical_origin). 등록 한국어 원산지 문구만 바뀌고 순서·구성품·영문명은 그대로.
+  assert.equal(r.text,'조랭이떡: Rice flour (Korea), Water (Korea), Salt (Korea), Tomato puree (Korea) / 대파 참깨 고명: Sugar (Korea), Onion powder (Korea), Garlic powder (Korea), Chili powder (Korea) / 사과 고추 소스: Soy sauce (Korea), Sesame oil (Korea), Green onion (Korea)',k);
   assert.equal(r.status,'pending');assert.equal(r.source_fill.translate,true);assert.ok(r.reason.includes('AI 없이')&&r.reason.includes('번역 필요'));
   assert.equal(row_untranslated(r,'sg'),true,'구성품명·원산지가 한국어라 번역 필요(번역 완료 아님)');
   const parts=row_parts(r);assert.ok(parts,'조각 뜻');assert.equal(parts.length,3+11+11);
@@ -119,7 +120,7 @@ test('50 후보를 만들지 않는 경우: 일부 영문명 누락·공란·한
  for(const v of [null,'','   ','정제수','Eau de source','Café','x','12'])assert.equal(bad(v),null,JSON.stringify(v));
  assert.ok(bad('Water'),'유효하면 후보');
  assert.equal(english_ingredient_candidate(mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour',[],[ing('쌀 전분',null)])];})),null,'하위 원재료에 영문명이 없으면 후보 없음');
- const nested=english_ingredient_candidate(mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour',[],[ing('쌀 전분','Rice starch')])];}));assert.ok(nested&&nested.text.includes('Rice flour (국산) [Rice starch (국산)]'),'복합 원재료(하위까지 모두 유효)');
+ const nested=english_ingredient_candidate(mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour',[],[ing('쌀 전분','Rice starch')])];}));assert.ok(nested&&nested.text.includes('Rice flour (Korea) [Rice starch (Korea)]'),'복합 원재료(하위까지 모두 유효)');
  // 원재료 미확인 구성품(사용 불가 상태) → 후보 없음, 기존 동작(빈 줄 유지)
  const un=eleven(r=>{const f=r.fields.find(x=>x.key==='component.'+r.components[2].name+'.ingredients');Object.assign(f,{status:'needs_check',status_label:'확인 필요',usable:false});});
  assert.equal(english_ingredient_candidate(un),null);assert.equal(row(fresh(un,'sg'),'ingredients').text,'');

@@ -72,7 +72,7 @@ test('1 선택 번역: AI가 불확실로 응답해도 원문(한국어)을 보�
  assert.ok(!untranslated_row_keys(edit_draft(saved,'storage','Conserver au frais.')).includes('storage'));
  const ws=src('components/label_workspace.tsx'),fn=ws.slice(ws.indexOf('async function translate_saved'),ws.indexOf('async function confirm_meaning'));
  assert.ok(fn.includes('!pinned[key]')&&!/set_pinned/.test(fn),'고정 상태 확인만 하고 해제하지 않음');assert.ok(!fn.includes('.save(')&&!fn.includes('save_work('),'자동 저장 없음');
- assert.ok(fn.includes('old[k]===cur?')&&fn.includes('mark_dirty(k)')&&fn.includes("'/api/labels/translate'"),'늦은 응답 가드·미저장 표시·기존 번역 경로');
+ assert.ok(fn.includes('old[k]===stored?')&&fn.includes('mark_dirty(k)')&&fn.includes("'/api/labels/translate'"),'늦은 응답 가드·미저장 표시·기존 번역 경로');
 });
 
 // ───── 2. 현지어 문구의 한국어 역번역 ─────
@@ -201,7 +201,7 @@ test('4 직접 수정 문구의 미번역 판정과 상태 이름이 같다 / �
  for(const r of [...fr.rows,...sg.rows,row(edit_note_typed(sg,'Keep out'),'precaution'),row(edit_draft(sg,'precaution','어린이'),'precaution')])if(row_untranslated(r))assert.equal(status_name(r),'번역 필요',`${r.key}: 판정·상태 이름 일치`);
  const leftover=full(p,'sg',a=>{a.texts.find(t=>t.id==='storage').text='서늘한 곳 Store dry.';});const ls=row(leftover,'storage');assert.equal(row_untranslated(ls,'sg'),true,'AI 줄이어도 한국어 잔존은 미번역');assert.equal(status_name(ls),'번역 필요');
  const names=final_save_blockers({missing_inputs:[],result:label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[]}),untranslated_rows:['보관 방법']});assert.ok(names.some(b=>b.id==='untranslated'&&b.lines.includes('보관 방법')),'최종 저장 차단');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions})'),'차단 조건이 미리보기와 같은 판정');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts})'),'차단 조건이 미리보기와 같은 판정');
  const meta={product_name:'x',country:'sg',pack:'unit',area:null,now:new Date('2026-12-08T01:00:00Z')};
  const lines=label_sheet_rows(sg.rows,null,meta).lines,pd=lines.find(l=>l[2]==='Product name')??lines[0];assert.ok(String(pd[4]).includes('등록 한국어 · 표시 문구와 같은 뜻인지는 확인되지 않음'),String(pd));
  const withback=sg.rows.map(r=>r.key==='instructions'?{...r,back:{for_text:r.text,ko:'뜨거운 물을 넣으세요.',model:'m',uncertain:false,note:''}}:r);

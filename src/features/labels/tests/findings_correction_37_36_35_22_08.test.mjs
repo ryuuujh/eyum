@@ -112,7 +112,7 @@ test('36 덮지 않는 경우: 원재료 미확인 구성품의 등록값, AI가
  assert.equal(allergen_summary(p,'sg',ai_with(false)).suspicions.length,allergen_summary(p,'sg',ai_with(false)).unresolved.length,'12/9 변경: 확인된 AI 후보는 알레르기 줄에 오르지만 의심은 최종 저장 차단과 같은 목록으로 화면에도 보인다');
  const child=sample(r=>{r.components[2].ingredients[0].children=[ing('멸치액젓')];});assert.equal(allergen_summary(child,'sg',null).suspicions.length,1,'하위 원재료');
  // 교차접촉 등록은 함유 확인의 대체 근거가 아니다(이미 별도 테스트) — 의심 문구가 함유로 단정하지 않는다
- assert.ok(allergen_summary(child,'sg',null).suspicions[0].includes('단정하지 않음'));
+ assert.ok(allergen_summary(child,'sg',null).suspicions[0].includes('단정 불가'));
 });
 test('36 의심 후보는 알레르기 줄을 "보류"로 바꾸지 않고(issues와 분리), 알레르기 줄 문구를 자동 생성하지 않으며, 화면 연결은 조치 필요로만 보인다',()=>{
  const p=sample(r=>fish_comp(r,0)),ai=ai_for(p,'sg');

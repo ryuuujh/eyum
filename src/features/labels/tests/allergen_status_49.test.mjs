@@ -81,10 +81,10 @@ test('모순되는 상태와 등록값은 삭제·무시하지 않고 확인 필
  for(const c of ['fr','sg']){
   const na=allergen_summary(one('not_applicable',['갑각류']),c,null);
   assert.ok(na.direct.some(g=>g.group==='crustacean'&&g.sources.length===1),'등록값 유지');
-  assert.ok(na.issues.some(x=>x.includes('서로 달라요')),na.issues.join('|'));
+  assert.ok(na.issues.some(x=>x.includes('불일치')),na.issues.join('|'));
   assert.equal(na.unresolved.length,0,'합의대로 not_applicable은 의심 해제(등록값은 별도 확인 문구로 알림)');
   const nc=allergen_summary(one('needs_check',['갑각류']),c,null);
-  assert.ok(nc.direct.some(g=>g.group==='crustacean'));assert.ok(nc.issues.some(x=>x.includes('확정으로 보지 않아요')));
+  assert.ok(nc.direct.some(g=>g.group==='crustacean'));assert.ok(nc.issues.some(x=>x.includes('확정 불가')));
   const un=allergen_summary(one('weird',['갑각류']),c,null);assert.ok(un.issues.some(x=>x.includes('알 수 없는 값')));
  }
 });
@@ -104,8 +104,8 @@ test('미해결 의심은 최종 저장만 막고 임시저장은 막지 않는�
   assert.ok(!gate(one('confirmed',[]),c,'May contain shrimp.').some(b=>b.id==='allergen_suspected'));
  }
  const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
- assert.ok(/disabled=\{!can_save\|\|!output\|\|blocked\|\|stale\}/.test(ws),'임시저장 버튼은 최종 차단과 무관');
- assert.ok(/disabled=\{!can_save\|\|!output\|\|blocked\|\|stale\|\|final_blocked\}/.test(ws),'최종 저장만 final_blocked 적용');
+ assert.ok(/disabled=\{!can_save\|\|!output\|\|blocked\|\|stale\|\|source_conflicts\.length>0\}/.test(ws),'임시저장 버튼은 최종 차단과 무관(12/9 52: 원자료 변경 충돌 줄 확인 전에는 저장 자체를 막음)');
+ assert.ok(/disabled=\{!can_save\|\|!output\|\|blocked\|\|stale\|\|source_conflicts\.length>0\|\|final_blocked\}/.test(ws),'최종 저장만 final_blocked 적용');
 });
 test('구성품 원재료 미확인은 allergen_status 의심 해제와 별도 원자료 검증이다: 합의대로 confirmed면 의심은 풀리고, 구성품 미확인은 기존 "원재료 확인 필요"로 따로 막힌다. 확인 상태가 바뀌면 재평가된다',()=>{
  const make=(st)=>solo([ing('건새우','Dried shrimp',[],[],'confirmed')],r=>{const f=r.fields.find(x=>x.key.endsWith('.ingredients')&&x.key.includes(r.components[0].name));Object.assign(f,{status:st,status_label:st==='confirmed'?'확인됨':'확인 필요',usable:st==='confirmed'});});

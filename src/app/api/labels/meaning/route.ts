@@ -5,7 +5,7 @@
 import { get_shared_product } from '@/features/products/share';
 import { prepare_meaning_request } from '@/features/labels/services/meaning_request';
 import { meaning_core } from '@/features/labels/server/meaning_server';
-import { check_meaning_access, is_same_origin, load_ai_allowlist, reserve_ai_call, shared_db_configured } from '@/features/labels/server/ai_access';
+import { ai_approval_required, check_meaning_access, is_same_origin, load_ai_allowlist, reserve_ai_call, shared_db_configured } from '@/features/labels/server/ai_access';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -18,11 +18,13 @@ export async function POST(request: Request) {
   if (!prepared.ok) return Response.json({ status: prepared.status, message: prepared.message }, { status: prepared.status === 'too_large' ? 413 : 400, headers });
   const shared = await get_shared_product(prepared.code, { for: '라벨', external: true });
   if (!shared) return Response.json({ status: 'not_found', message: '제품을 찾을 수 없어요.' }, { status: 404, headers });
-  const approvals = load_ai_allowlist();
-  const access = check_meaning_access({ code: shared.code, name_ko: shared.name_ko }, approvals, shared_db_configured(), prepared.req);
+  // 12/9: 승인 장치는 기본 적용하지 않는다(ai_approval_required). 켠 경우에만 아래 판정·호출 장부를 쓴다.
+  const required = ai_approval_required();
+  const approvals = required ? load_ai_allowlist() : [];
+  const access = required ? check_meaning_access({ code: shared.code, name_ko: shared.name_ko }, approvals, shared_db_configured(), prepared.req) : { ok: true as const };
   if (!access.ok) return Response.json({ status: 'not_approved', message: access.reason }, { status: 200, headers });
   const client = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   const country = prepared.req.country;
-  const outcome = await meaning_core.meaning(prepared.req, client, { reserve: () => reserve_ai_call(shared.code, country, approvals, undefined, undefined, 'meaning') });
+  const outcome = await meaning_core.meaning(prepared.req, client, { reserve: () => required ? reserve_ai_call(shared.code, country, approvals, undefined, undefined, 'meaning') : { ok: true as const } });
   return Response.json({ ...outcome, request: prepared.req }, { status: outcome.status === 'rate_limited' ? 429 : 200, headers });
 }

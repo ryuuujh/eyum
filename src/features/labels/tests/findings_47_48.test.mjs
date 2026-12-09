@@ -82,7 +82,7 @@ test('48 이전 작업본·다시 불러온 작업본의 응답 혼입 방지: �
  const done=apply_selective_translation(p,cur,ai,guard).draft;const o2=apply_selective_translation(p,done,ai,guard);assert.strictEqual(o2.draft,done);assert.ok(o2.skipped.every(s=>['not_untranslated','no_change','text_changed'].includes(s.reason)),JSON.stringify(o2.skipped));assert.deepEqual(o2.applied,[],'이미 번역·변경된 작업본에는 아무것도 적용하지 않음');
  const ws=src('components/label_workspace.tsx'),fn=ws.slice(ws.indexOf('async function translate_saved'),ws.indexOf('async function confirm_meaning'));
  assert.ok(fn.includes('const epoch=edit_version_of(load_epochs.current,k)')&&fn.includes('edit_version_of(load_epochs.current,k)!==epoch'),'다시 불러오면(연결 번호 변경) 이전 요청 결과를 버림');
- assert.ok(fn.indexOf('sync_original_rows(cur_orig,out.draft,out.applied)')<fn.indexOf('set_drafts(')&&fn.includes('if(!next_orig){')&&fn.includes('set_originals(old=>old[k]===cur_orig?'),'기준선을 맞출 수 없으면 현재 초안도 바꾸지 않고, 둘 다 신원 확인 뒤 적용');
+ assert.ok(fn.indexOf('sync_original_rows(cur_orig,out.draft,out.applied)')<fn.indexOf('set_drafts(')&&fn.includes('if(!next_orig){')&&fn.includes('set_originals(old=>old[k]===stored_orig?'),'기준선을 맞출 수 없으면 현재 초안도 바꾸지 않고, 둘 다 신원 확인 뒤 적용');
  assert.ok(!/set_pinned/.test(fn)&&!fn.includes('save_work(')&&!fn.includes('.save('),'고정 해제·자동 저장 없음');
  assert.ok(fn.includes('current_ref.current.originals[k]')&&ws.includes('originals,shown:draft'),'원본 기준선도 응답 시점의 최신 값을 읽음');
 });

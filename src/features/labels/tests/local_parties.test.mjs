@@ -144,7 +144,7 @@ test('재사용 저장소 인터페이스(비동기)와 개인정보: 저장 필
 // ───── 3. 국가 코드·기본값 유지 ─────
 test('기본값 유지: 현지 사업자 FR·SG, 수출자 KR, 모두 수정 가능하며 소재국은 ISO 목록 코드만 정상(AI가 만들지 않음)',()=>{
  assert.equal(empty_local_party('fr').country,'FR');assert.equal(empty_local_party('sg').country,'SG');
- const form=src('components/production_form.tsx');assert.ok(form.includes('exporter_default_country')&&form.includes('is_iso_country'));
+ const form=src('components/production_form.tsx');assert.ok(form.includes('exporter_default_country')&&!form.includes('is_iso_country'),'12/9: 소재국 입력칸 제거');
  const store=create_party_store(memory());assert.equal(store.save_used('fr',[{...parties('fr')[0],country:'XX'}]).created,0);
  const cc=src('services/country_codes.ts');assert.ok(!/fetch\(|openai|import .* from '(?!\.)/.test(cc.replace(/\/\/.*$/gm,'')),'국가 코드 목록은 외부·AI 경로 없이 고정 목록');
 });

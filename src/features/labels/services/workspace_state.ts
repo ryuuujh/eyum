@@ -16,6 +16,12 @@ export function empty_production(product:MappedProduct,country:LabelCountry,pack
  return {product_id:product.source.item_id,country,pack,batch_id:'',export_id:'',manufactured_at:empty_entry(),expiry_at:empty_entry(),date_type:null,lot:empty_entry(),manufacturer:null,exporter:null,importer:null,operator:null,local_parties:[]};
 }
 
+// 12/9: 화면이 새 생산분을 만들 때의 기본값 — 제조일·로트 번호는 "입력 안 함"(회색·입력 불가)이고, 체크하면 수동으로 입력한다. 기한은 제조일이 없으므로 직접 입력한다.
+// empty_production 자체는 예전 저장본과 같은 의미(값 없음 = 입력함)를 유지한다(기존 저장본·검토 로직 호환).
+export function initial_production(product:MappedProduct,country:LabelCountry,pack:LabelPack):ProductionInput {
+ return {...empty_production(product,country,pack),manufactured_enabled:false,lot_enabled:false};
+}
+
 // S2-B: 내부 식별자는 화면에 입력받지 않고 자동 발급한다. 이미 있는 식별자는 절대 다시 만들지 않는다.
 export function make_id(prefix:string):string {
  const random=typeof globalThis.crypto?.randomUUID==='function'?globalThis.crypto.randomUUID():`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`;

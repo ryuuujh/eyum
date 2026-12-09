@@ -70,6 +70,9 @@ export function is_same_origin(origin: string | null, host: string | null): bool
   if (!origin || !host) return false;
   try { return new URL(origin).host === host; } catch { return false; }
 }
+// 12/9 박진혁 결정: 라벨에 들어가는 내용은 모두 AI로 보내도 되고 OpenAI 호출을 아끼려고 번거롭게 하지 않는다. 그래서 위 승인 장치(승인 목록·요청 해시·공용 DB 차단·호출 상한/장부)는
+// 기본으로 적용하지 않는다(라우트가 이 값이 true일 때만 check_*·reserve_ai_call을 쓴다). 다시 켜려면 서버 환경변수 LABELS_AI_APPROVAL_REQUIRED=true. 같은 사이트 요청 확인·서버 키 사용·응답 검증은 그대로다.
+export function ai_approval_required(env: Record<string, string | undefined> = process.env): boolean { return env.LABELS_AI_APPROVAL_REQUIRED === 'true'; }
 export function shared_db_configured(): boolean { return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()); }
 
 // 실제 호출 직전 1회 예약: 국가별 상한 안이면 장부에 먼저 적고 허용. 상한 미설정·초과·장부 오류는 차단(호출 안 함).

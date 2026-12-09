@@ -129,7 +129,7 @@ test('잘못된 소재국 코드는 빈칸 목록·저장 제한·출력(수출�
 // ───── A04·A05·A06 화면 연결 ─────
 test('화면 연결: 국가 코드 목록·도움말·구분선·기본값 사용, 기존 추가·삭제 버튼 유지',()=>{
  const form=src('components/production_form.tsx');
- assert.ok(form.includes('<datalist id="label_country_codes">')&&form.includes('list="label_country_codes"')&&form.includes('ISO 3166-1'));
+ assert.ok(!form.includes('label_country_codes')&&!form.includes('CountryInput'),'12/9: 소재국 입력칸 제거(라벨에 인쇄되지 않음 · 기본값만 내부 검증에 사용)');
  assert.ok(form.includes('empty_local_party(country)')&&form.includes('default_country={exporter_default_country}'));
  assert.ok(form.includes('i>0?styles.party_sep:')&&form.includes('현지 사업자 추가')&&form.includes('빼기')&&form.includes('window.confirm'),'추가·빼기 동작 유지');
  const css=src('../../app/labels/labels.module.css');
