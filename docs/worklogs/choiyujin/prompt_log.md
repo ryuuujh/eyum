@@ -1320,3 +1320,15 @@
   - ②: `types.ts`·`defaults.ts` `fta_decl_on`(참/거짓) → `fta_decl_for`(켠 협정 이름). `fta_origin.ts` `on_for`와 지금 협정이 다르면 끔 + 주황 안내. `cipl_screen.tsx` 체크 칸이 협정 이름을 저장
   - 시험: `tests/pi_tbd_price_test.mts`(새 파일), `fta_decl_opt_in_test.mts`에 ② 추가. 명세: PI 단가 미정·확인 필요 표시, FTA 켠 협정, 검증 행, 7장 €6,000 기준 질문
 - 남은 점: €6,000 기준(CI 전체 합계 vs 원산지 물품 금액) 검토자와 정리. 검토자 PI 파일로 다시 확인
+
+## 2026-12-09 / PR #39 7차 재확인 반영
+
+- 요청: 검토자 재확인표 — 머지 전 1 새 단가가 없는 PI 반영 시 통화·단가 유지 2 FTA 문안을 켠 뒤 추가한 품목 다시 확인 3 중국산만 있는 CI·PL에 KOREA 4 저장한 원재료 원산지 확인서 인쇄 전 확인 5 부속물품 PL 총중량 < 순중량 출력 막기. 담당자: 재확인 패키지의 시험 파일 3개가 저장소에 없어 옮기고 이 창에서 이어서 수정
+- 바뀐 점
+  - 1: `pi_import.ts` `pi_price_plan`(통화를 바꿀지·반영 값을 한 곳에서). 바꿀 통화로 반영할 새 단가가 0개면 통화를 바꾸지 않고 수량만, 못 읽은 품목만 PI 단가 확인 필요. TBD+빈 칸만이면 확인 필요를 새로 붙이지 않음. `pi_import_panel.tsx`가 이 함수를 쓰고 안내 문구 추가, 단가 기준·통화 고르기 칸은 바꿀 후보 통화로 판단
+  - 2: `types.ts`·`defaults.ts`·`storage.ts` `fta_decl_scope`(켤 때 품목·원산지 범위). `calc.ts` `fta_scope`·`fta_on_for`·`fta_scope_changed`, `form_data`도 범위가 맞을 때만 문안. `fta_origin.ts` 범위가 바뀌면 주황 안내. `cipl_screen.tsx` 체크 칸이 범위도 저장
+  - 3: `calc.ts` `origin_en`·`doc_origin` — 외국산 품목이 있으면 CI·PL Remark에 품목 원산지 국가를 모두 영문으로, 누락 목록 안내(저장은 막지 않음). 업로드 양식 원산지 칸도 같은 값
+  - 4: `origin_statement.ts` `stale_pending`, `origin_statement_screen.tsx` 저장본을 다시 열었을 때 확인 전으로 바뀐 원재료를 안내·인쇄 확인 창에 함께
+  - 5: `calc.ts` `weight_mismatch`(덜 찬 박스 줄 포함), 제품·부속물품 총중량 < 순중량이면 출력 막힘
+  - 시험: 검토자 시험 3개 저장소에 추가, `tests/pr39_recheck_test.mts`(새 파일). 명세: CI/PL Country of Origin·PI 새 단가 없음·FTA 범위·검증 행·7장 질문, 원산지 확인서 4단계
+- 남은 점: 외국산 품목 Country of Origin 표기 방식(지금은 "KOREA, THAILAND")을 팀·기업과 정하기. 수출신고서 탭 원산지는 아직 고정값 KOREA 기준. 검토자 엑셀로 화면 확인

@@ -110,6 +110,8 @@ export type CiplDoc = {
   // FTA 원산지신고 문안을 켠 협정 이름 (예: "한-EU FTA"). null = 끔 (기본, 담당자가 원산지 기준 확인 후 켬. #39 6차 리뷰 C2).
   // 협정 이름으로 저장해 수출국을 바꿔 협정이 달라지면 자동으로 꺼진다 — 같은 협정 안(프랑스 → 독일)에서는 유지 (#39 7차 리뷰 ②). 송장·초안마다 따로
   fta_decl_for: string | null;
+  // 문안을 켤 때의 적용 범위: 수량 있는 품목과 그 원산지 (fta_scope). 켠 뒤 품목·원산지가 바뀌면 다시 확인할 때까지 문안을 넣지 않는다 (#39 7차 재확인 2)
+  fta_decl_scope: string | null;
 };
 
 import type { DocData } from "./calc";

@@ -51,6 +51,9 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   // 부속물품 혼합 박스 수: 예전 저장값(품목별 박스)에는 없음 → 1 (12/08)
   const ab = raw?.acc_boxes;
   doc.acc_boxes = typeof ab === "number" && Number.isInteger(ab) && ab >= 1 ? ab : 1;
+  // FTA 문안: 협정 이름과 켤 때의 품목·원산지 범위가 함께 있어야 켠 것으로 본다 (범위가 없는 저장본은 다시 확인, #39 7차 재확인 2)
+  doc.fta_decl_for = typeof raw?.fta_decl_for === "string" && raw.fta_decl_for ? raw.fta_decl_for : null;
+  doc.fta_decl_scope = doc.fta_decl_for && typeof raw?.fta_decl_scope === "string" ? raw.fta_decl_scope : null;
   return doc;
 }
 

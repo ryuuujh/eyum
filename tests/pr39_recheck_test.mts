@@ -1,0 +1,189 @@
+// node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/pr39_recheck_test.mts
+// #39 7차 재확인 1~5: 검토자 시험(qa_*.mts)에 더해, 고친 쪽의 정상 경로와 대조 사례를 확인한다. 데이터는 모두 가상 값
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { grid_from_csv, match_product, parse_pi, pi_price_check_after, pi_price_plan } from '@/features/export_documents/pi_import';
+import { fresh_doc } from '@/features/export_documents/defaults';
+import { normalize_doc } from '@/features/export_documents/storage';
+import { fta_decision } from '@/features/export_documents/fta_origin';
+import { cipl_blockers, doc_origin, form_data, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_en, origin_unknown, output_blockers, product_lines, weight_mismatch } from '@/features/export_documents/calc';
+import { stale_pending } from '@/features/export_documents/origin_statement';
+
+// ---------- 1. PI 반영: 새 단가가 0개면 통화·단가 유지 ----------
+const pi_product = (code: string, name_en: string) => ({ code, name_ko: name_en, name_en, net_content: 180, net_unit: 'g', hs6: '190590', hsk10: '1905909090', hs_pending: null,
+  units_per_ctn: 10, ctn_net_kg: 2, ctn_gross_kg: 3, ctn_size_cm: null, unit_gross_g: null, origin_country: null, origin_pending: null, pending_fields: [] });
+const pi_products = [pi_product('fake', 'Fake Product'), pi_product('other', 'Other Snack')] as never[];
+
+function plan_of(head: string, lines: string[], opt: { qty_only?: boolean; cur_switch?: boolean; basis?: 'unit' | 'box' | null } = {}) {
+  const csv = ['PROFORMA INVOICE', 'Buyer,Example SARL', 'Currency,EUR', head, ...lines].join('\n');
+  const x = parse_pi(grid_from_csv(csv), 'fr');
+  const rows = x.items.map((it) => ({ ...it, code: match_product(it.name, pi_products as never), on: true }));
+  return pi_price_plan(rows, pi_products as never, null, opt.basis ?? null, 'USD', opt.cur_switch ?? true, opt.qty_only ?? false);
+}
+const brief = (p: ReturnType<typeof plan_of>) => ({ switch_to: p.switch_to, ci_cur: p.ci_cur, totals: p.totals.map((t) => [t.code, t.pack, t.price, t.price_unresolved]) });
+
+test('1: 단가 칸이 계산값 없는 수식이면 통화를 바꾸지 않고 수량만, 그 품목에만 확인 필요', () => {
+  const p = plan_of('No.,Description,Quantity,Unit,Unit Price,Amount', ['1,Fake Product 180g,2,CTN,=6*2,']);
+  assert.deepEqual(brief(p), { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, true]] });
+  assert.equal(p.no_new_price, true);
+  assert.ok(p.totals[0].notes.some((n) => /수식/.test(n)), p.totals[0].notes.join(' / '));
+  assert.ok(p.totals[0].notes.some((n) => /CI 통화 USD·지금 단가 유지/.test(n)));
+  // 반영하면: 단가 null(지금 값 유지) + 확인 필요 켬
+  assert.equal(pi_price_check_after(null, true, true), true);
+});
+
+test('1 대조: 2 CTN × EUR 12, 단가 기준·금액이 모두 비면 통화 유지', () => {
+  assert.deepEqual(brief(plan_of('No.,Description,Quantity,Unit,Price,Amount', ['1,Fake Product 180g,2,CTN,12,'])),
+    { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, true]] });
+});
+
+test('1 대조: 20 EA × EUR 2인데 줄 합계 EUR 80이면 불일치라 통화 유지', () => {
+  assert.deepEqual(brief(plan_of('No.,Description,Quantity,Unit,Unit Price,Amount', ['1,Fake Product 180g,20,EA,2,80'])),
+    { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, true]] });
+});
+
+test('1 대조: 같은 제품에 TBD와 숫자 단가가 함께 있으면 통화 유지', () => {
+  assert.deepEqual(brief(plan_of('No.,Description,Quantity,Unit,Unit Price,Amount', ['1,Fake Product 180g,10,EA,TBD,', '2,Fake Product 180g,10,EA,2,20'])),
+    { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, true]] });
+});
+
+test('1 대조: 같은 제품에 TBD와 빈 칸만 있으면 새 단가 정보가 없어 확인 필요를 새로 붙이지 않음', () => {
+  const p = plan_of('No.,Description,Quantity,Unit,Unit Price,Amount', ['1,Fake Product 180g,10,EA,TBD,', '2,Fake Product 180g,10,EA,,']);
+  assert.deepEqual(brief(p), { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, false]] });
+  assert.equal(pi_price_check_after(null, false, true), true);    // 기존 표시 유지
+  assert.equal(pi_price_check_after(null, false, undefined), false);
+});
+
+test('1 정상: 2 CTN × EUR 12/CTN이 명시되면 EUR로 바꾸고 개당 1.20', () => {
+  const p = plan_of('No.,Description,Quantity,Unit,Price/CTN,Amount', ['1,Fake Product 180g,2,CTN,12,24']);
+  assert.equal(p.switch_to, 'EUR');
+  assert.equal(p.ci_cur, 'EUR');
+  assert.deepEqual(p.totals.map((t) => [t.pack, Number(t.price!.toFixed(10)), t.price_unresolved]), [[20, 1.2, false]]);
+});
+
+test('1: 한 품목이라도 새 단가가 있으면 통화를 바꾸고, 못 읽은 품목은 확인 필요', () => {
+  const p = plan_of('No.,Description,Quantity,Unit,Price/CTN,Amount', ['1,Fake Product 180g,2,CTN,12,24', '2,Other Snack 180g,1,CTN,=6*2,']);
+  assert.equal(p.switch_to, 'EUR');
+  assert.deepEqual(p.totals.map((t) => [t.code, t.price == null, t.price_unresolved]), [['fake', false, false], ['other', true, true]]);
+});
+
+test('1: 수량만 반영·통화 바꾸기 끔은 예전대로 단가·통화 유지, 확인 필요 없음', () => {
+  for (const opt of [{ qty_only: true }, { cur_switch: false }]) {
+    const p = plan_of('No.,Description,Quantity,Unit,Price/CTN,Amount', ['1,Fake Product 180g,2,CTN,12,24'], opt);
+    assert.deepEqual(brief(p), { switch_to: null, ci_cur: 'USD', totals: [['fake', 20, null, false]] });
+    assert.equal(p.keep_price, true);
+  }
+});
+
+// ---------- 2·3. FTA 문안 범위, Country of Origin ----------
+const product = (code: string, origin: string | null) => ({ code, name_ko: code, name_en: code, net_content: 100, net_unit: 'g', hs6: '190590', hsk10: '1905909090', hs_pending: null,
+  units_per_ctn: 10, ctn_net_kg: 2, ctn_gross_kg: 3, ctn_size_cm: null, unit_gross_g: null, origin_country: origin, origin_pending: null }) as never;
+const shipper = { name: 'Example Foods', reg: 'TEST REG', addr: 'Example address', attn: 'Example exporter', tel: '000000000', email: 'example@example.invalid' };
+function build(doc: ReturnType<typeof fresh_doc>, products: never[], country = 'fr') {
+  doc.shipper = { ...shipper };
+  const lines = product_lines(products, doc);
+  const pick = fta_decision(country, lines.reduce((a, l) => a + l.amt, 0), 'EUR', null, origin_unknown(lines, []),
+    { on_for: fta_on_for(doc, lines, []), scope_changed: fta_scope_changed(doc, lines, []), all_foreign: origin_all_foreign(lines, []) });
+  return { lines, pick, data: form_data(doc, country, lines, [], pick) };
+}
+/** 화면에서 체크 칸을 켠 것과 같게: 협정 이름 + 지금 범위 저장 */
+function turn_on(doc: ReturnType<typeof fresh_doc>, products: never[]) {
+  const lines = product_lines(products, doc);
+  doc.fta_decl_for = '한-EU FTA';
+  doc.fta_decl_scope = fta_scope(lines, []);
+}
+
+test('2: 켤 때 범위를 저장하면 다시 열어도 문안 유지, 수량·단가만 바뀌어도 유지', () => {
+  const A = product('A', '대한민국');
+  const doc = fresh_doc(); doc.items = { A: { ctn: 1, price: 10 } } as never;
+  turn_on(doc, [A]);
+  const reopened = normalize_doc(structuredClone(doc));
+  assert.equal(reopened.fta_decl_scope, doc.fta_decl_scope);
+  assert.ok(build(reopened, [A]).data.origin_decl);
+  reopened.items.A = { ctn: 3, price: 12 } as never;
+  assert.ok(build(reopened, [A]).data.origin_decl);
+});
+
+test('2: 켠 뒤 품목 추가·원산지 변경이면 문안 없음 + 다시 확인 안내, 다시 켜면 들어감', () => {
+  const A = product('A', '대한민국');
+  const doc = fresh_doc(); doc.items = { A: { ctn: 1, price: 10 } } as never;
+  turn_on(doc, [A]);
+  doc.items.B = { ctn: 2, price: 5 } as never;
+  const B = product('B', '대한민국');
+  const added = build(doc, [A, B]);
+  assert.equal(added.data.origin_decl, undefined);
+  assert.equal(added.pick?.add, false);
+  assert.equal(added.pick?.can_on, true);
+  assert.equal(added.pick?.check, true);
+  assert.match(added.pick!.note, /품목이나 원산지가 바뀌었습니다/);
+  turn_on(doc, [A, B]);
+  assert.ok(build(doc, [A, B]).data.origin_decl);
+  // 원산지만 바뀜
+  const changed = build(doc, [A, product('B', '태국')]);
+  assert.equal(changed.data.origin_decl, undefined);
+  assert.match(changed.pick!.note, /품목이나 원산지가 바뀌었습니다/);
+});
+
+test('2: 범위 없이 협정 이름만 있는 저장본은 다시 확인 (normalize_doc)', () => {
+  const doc = normalize_doc({ ...fresh_doc(), items: { A: { ctn: 1, price: 10 } }, fta_decl_for: '한-EU FTA' } as never);
+  assert.equal(doc.fta_decl_scope, null);
+  assert.equal(build(doc, [product('A', '대한민국')]).data.origin_decl, undefined);
+  assert.equal(normalize_doc({ fta_decl_scope: 'x' } as never).fta_decl_scope, null);   // 끈 송장의 범위 값은 버림
+});
+
+test('3: 원산지 영문 표기', () => {
+  assert.equal(origin_en('China'), 'CHINA');
+  assert.equal(origin_en('중국'), 'CHINA');
+  assert.equal(origin_en('중국산'), 'CHINA');
+  assert.equal(origin_en('태국'), 'THAILAND');
+  assert.equal(origin_en('Made in Vietnam'), 'VIETNAM');
+  assert.equal(origin_en('국산'), 'KOREA');
+  assert.equal(origin_en('Narnia'), 'NARNIA');
+});
+
+test('3: Country of Origin은 품목 원산지에 따라 (한국만·확인 전은 KOREA, 외국산이 있으면 나라를 모두)', () => {
+  const doc = fresh_doc(); doc.items = { A: { ctn: 1, price: 10 }, B: { ctn: 1, price: 10 } } as never;
+  const lines = (a: string | null, b: string | null) => product_lines([product('A', a), product('B', b)], doc);
+  assert.equal(doc_origin(doc, lines('대한민국', '국산'), []), 'KOREA');
+  assert.equal(doc_origin(doc, lines('대한민국', null), []), 'KOREA');
+  assert.equal(doc_origin(doc, lines('China', '중국'), []), 'CHINA');
+  assert.equal(doc_origin(doc, lines('대한민국', '태국'), []), 'KOREA, THAILAND');
+  assert.equal(doc_origin(doc, lines(null, '태국'), []), 'KOREA, THAILAND');
+  // 수량 0인 품목은 보지 않음
+  doc.items.B = { ctn: 0, price: 10 } as never;
+  assert.equal(doc_origin(doc, lines('대한민국', '태국'), []), 'KOREA');
+});
+
+test('3: 한국·태국 섞인 송장 CI·PL 비고와 안내, 저장은 막지 않음', () => {
+  const doc = fresh_doc(); doc.items = { A: { ctn: 1, price: 10 }, B: { ctn: 1, price: 10 } } as never;
+  const { data, lines } = build(doc, [product('A', '대한민국'), product('B', '태국')]);
+  assert.match(data.remark, /COUNTRY OF ORIGIN: KOREA, THAILAND\n/);
+  assert.match(data.pl_remark, /COUNTRY OF ORIGIN: KOREA, THAILAND\n/);
+  assert.equal(data.origin, 'KOREA, THAILAND');
+  assert.deepEqual(cipl_blockers(doc, lines, [], { failed_products: [], accessories_available: true, products: [], accessories: [], country: 'fr' }), []);
+});
+
+// ---------- 4. 저장한 확인서 다시 열기 ----------
+test('4: 저장 뒤 확인 전으로 바뀐 원재료만 고른다 (같은 id 또는 같은 이름, 이미 표시된 줄·없는 원재료는 뺌)', () => {
+  const doc_rows = [{ id: 'i1', name: '콩', origin: '한국산' }, { id: 'x', name: '설탕', origin: '태국산' }, { id: 'i3', name: '소금', origin: '국산', pending: '확인 필요' }];
+  const base_rows = [
+    { id: 'i1', name: '콩', origin: '한국산', pending: '확인 필요' },
+    { id: 'i2', name: '설탕', origin: '태국산', pending: '보류' },
+    { id: 'i3', name: '소금', origin: '국산', pending: '확인 필요' },
+    { id: 'i4', name: '물엿', origin: '국산', pending: '확인 필요' },
+  ];
+  assert.deepEqual(stale_pending(doc_rows, base_rows).map((r) => r.name), ['콩', '설탕']);
+  assert.deepEqual(stale_pending(doc_rows, base_rows.map((r) => ({ ...r, pending: undefined }))), []);
+});
+
+// ---------- 5. 총중량 < 순중량 ----------
+test('5: 제품 덜 찬 박스 줄까지 보고 출력을 막는다, 정상 값은 막지 않음', () => {
+  assert.equal(weight_mismatch({ nw: 1.25, gw: 1 }), true);
+  assert.equal(weight_mismatch({ nw: 1.25, gw: 1.32 }), false);
+  assert.equal(weight_mismatch({ nw: 0, gw: 0 }), false);
+  assert.equal(weight_mismatch({ nw: 5, gw: 6, part_nw: 1, part_gw: 0.9 }), true);
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.items = { A: { pack: 15, price: 1 } } as never;
+  const bad = { ...(product('A', '대한민국') as object), ctn_net_kg: 3, ctn_gross_kg: 2.5 } as never;
+  assert.ok(output_blockers(doc, product_lines([bad], doc), [], 'fr').some((x) => /A: 총중량 < 순중량/.test(x)));
+  assert.ok(!output_blockers(doc, product_lines([product('A', '대한민국')], doc), [], 'fr').some((x) => /총중량 < 순중량/.test(x)));
+});

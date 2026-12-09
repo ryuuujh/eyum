@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, buyer_check, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
@@ -266,7 +266,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
   const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
-  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), { on_for: doc.fta_decl_for, all_foreign: origin_all_foreign(lines, acc) });
+  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), {
+    // 켤 때의 품목·원산지 범위와 다르면 끈 것으로 보고 다시 확인하게 한다 (#39 7차 재확인 2)
+    on_for: fta_on_for(doc, lines, acc),
+    scope_changed: fta_scope_changed(doc, lines, acc), all_foreign: origin_all_foreign(lines, acc) });
   const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------
@@ -672,7 +675,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         {/* CI·PL 탭으로 돌아가도 업로드 양식은 남겨 두고 숨기기만 한다 (탭으로 다시 볼 수 있음) */}
         {tpl && (
           <div hidden={!tpl_on}>
-            <TemplatePreview key={tpl.id} d={D} origin={doc.origin} tpl={tpl} printing={print_mode === "TPL"} onApi={set_tpl_api}
+            <TemplatePreview key={tpl.id} d={D} origin={D.origin ?? doc.origin} tpl={tpl} printing={print_mode === "TPL"} onApi={set_tpl_api}
               onClose={() => { set_tpl(null); set_tpl_on(false); }}
               onKind={(k) => set_tpl((t) => t && { ...t, kind: k })}
               onMessage={(title, text) => void dialog({ title, text, ok: "확인", cancel: false })}
@@ -684,7 +687,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           {fta.can_on && (
             <label className={s.fta_toggle}>
               <input type="checkbox" checked={fta.add}
-                onChange={(e) => { const on = e.target.checked; const name = fta.rule.fta; update((d) => { d.fta_decl_for = on ? name : null; }, `원산지신고 문안 ${on ? "넣기" : "빼기"} (${name})`); }} />
+                onChange={(e) => { const on = e.target.checked; const name = fta.rule.fta; const scope = fta_scope(lines, acc); update((d) => { d.fta_decl_for = on ? name : null; d.fta_decl_scope = on ? scope : null; }, `원산지신고 문안 ${on ? "넣기" : "빼기"} (${name})`); }} />
               원산지신고 문안 넣기
             </label>
           )}

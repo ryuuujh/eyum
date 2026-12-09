@@ -679,14 +679,50 @@ export function combine_pi_rows(
     // 단가 칸이 비지 않았는데(무상 포함) 반영하지 못했으면 확인 필요. 모든 줄이 "미정"(TBD)이면 단가가 없는 PI라 확인 필요를 새로 붙이지 않는다
     // (지금 단가·기존 표시 유지, #39 7차 리뷰 ①). 일부 줄만 미정이면 단가를 정할 수 없어 확인 필요
     const tbd = list.filter((r) => is_tbd_price(r.price_text));
-    if (tbd.length && tbd.length < list.length && price == null) {
+    // 단가가 적힌 줄: 미정(TBD)·빈 칸이 아닌 줄 (무상 표기 포함). 미정과 빈 칸만 있으면 새 단가 정보가 없는 PI다 (#39 7차 재확인 1)
+    const priced = list.filter((r) => !is_tbd_price(r.price_text) && (r.free || r.price !== 0 || !!r.price_text.trim()));
+    if (tbd.length && priced.length && price == null) {
       // 미정 줄의 "지금 단가 유지" 안내는 맞지 않으므로 빼고 한 줄로 알린다
       const keep = notes.filter((n) => !/^PI 단가 미정\(/.test(n));
       notes.splice(0, notes.length, ...keep, "일부 행만 단가 미정, 단가 미반영");
     }
-    const price_unresolved = price == null && tbd.length < list.length && list.some((r) => r.free || r.price !== 0 || !!r.price_text.trim());
+    const price_unresolved = price == null && priced.length > 0;
     return { code, units, ctn, pack, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
   });
+}
+
+/**
+ * PI 반영 계획: CI 통화를 바꿀지와 CI에 들어갈 제품별 값 (pi_import_panel 확인 창이 그대로 쓴다).
+ * 통화를 바꿀 후보가 있어도 그 통화로 실제 반영할 수 있는 새 단가가 하나도 없으면(수식 계산값 없음·기준 불명확·금액 불일치·일부 미정 등)
+ * 통화를 바꾸지 않는다 — 수량만 반영하고 지금 통화·단가를 그대로 두며, 단가를 읽지 못한 품목에만 "PI 단가 확인 필요"를 남긴다 (#39 7차 재확인 1).
+ * 바꾸면 지금 단가가 모두 비워지는데 새 단가도 없어 금액이 빈 송장이 되던 문제
+ */
+export type PiPricePlan = {
+  pi_price_cur: string | null;   // PI 단가 통화 (단가가 적힌 고른 줄 기준, 하나로 정해질 때만)
+  switch_to: string | null;      // 반영하면서 바꿀 CI 통화 (안 바꾸면 null)
+  ci_cur: string;                // 반영 후 CI 통화
+  keep_price: boolean;           // 담당자가 단가를 가져오지 않기로 함 (수량만·통화 바꾸기 끔)
+  no_new_price: boolean;         // 통화를 바꿀 후보는 있었지만 새 단가가 없어 바꾸지 않음
+  try_cur: string;               // 단가를 읽어 본 통화 (바꿀 후보, 없으면 지금 통화). 단가 기준·통화 고르기 칸은 이 통화로 판단
+  totals: PiProductTotal[];
+};
+export function pi_price_plan(
+  rows: (PiItem & { code: string; on: boolean })[], products: SourceProduct[], chosen_currency: string | null, chosen_basis: "unit" | "box" | null,
+  now_cur: string, cur_switch: boolean, qty_only: boolean,
+): PiPricePlan {
+  const pi_price_cur = pi_currency_switch(rows, chosen_currency, "", true);
+  const candidate = qty_only ? null : pi_currency_switch(rows, chosen_currency, now_cur, cur_switch);
+  const sel = rows.filter((r) => r.on && r.code);
+  const keep_price = pi_keep_price(qty_only, pi_price_cur, now_cur, cur_switch);
+  const combined = combine_pi_rows(sel, products, chosen_currency, chosen_basis, candidate ?? now_cur);
+  const no_new_price = !!candidate && combined.every((x) => x.price == null);
+  if (keep_price) return { pi_price_cur, switch_to: null, ci_cur: now_cur, keep_price, no_new_price: false, totals: keep_existing_price(combined), try_cur: candidate ?? now_cur };
+  if (no_new_price) {
+    // 단가를 읽지 못한 이유(수식·기준·금액 등)는 PI 통화 기준으로 본 안내를 그대로 남기고, 통화를 유지한다고 덧붙인다
+    const totals = combined.map((x) => ({ ...x, notes: [...x.notes, `반영할 새 단가가 없어 CI 통화 ${now_cur}·지금 단가 유지`] }));
+    return { pi_price_cur, switch_to: null, ci_cur: now_cur, keep_price, no_new_price, totals, try_cur: candidate };
+  }
+  return { pi_price_cur, switch_to: candidate, ci_cur: candidate ?? now_cur, keep_price, no_new_price, totals: combined, try_cur: candidate ?? now_cur };
 }
 
 /** 예시 PI 엑셀 (가상의 바이어). 실제 파일과 같은 방식으로 읽히는지 보여 주는 용도. 품목은 지금 고른 제품 이름으로 만든다 */

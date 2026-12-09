@@ -69,6 +69,16 @@ export const rows_signature = (rows: Pick<OriginRow, "name" | "origin" | "pendin
 /** 인쇄 전 경고할 줄: 제품 관리에서 확인 전인 원산지 (막지는 않음) */
 export const pending_rows = (rows: OriginRow[]) => rows.filter((r) => r.pending && (r.name.trim() || r.origin.trim()));
 
+/**
+ * 저장한 확인서를 다시 열었을 때, 저장 뒤 제품 관리에서 확인 전으로 바뀐 원재료 (#39 7차 재확인 4).
+ * 지금 제품 정보(base)에서 확인 전인 줄 중, 확인서에 같은 원재료(같은 id 또는 같은 이름)가 있고 그 줄에는 확인 전 표시가 없는 것.
+ * 담당자 편집은 그대로 두고 인쇄 직전에 한 번 더 묻는 데만 쓴다. 제품 정보로 다시 채우면 표시가 줄에 들어가 여기서는 빠진다
+ */
+export function stale_pending(doc_rows: OriginRow[], base_rows: OriginRow[]): OriginRow[] {
+  const key = (v: string) => v.trim();
+  return pending_rows(base_rows).filter((b) => doc_rows.some((r) => !r.pending && (r.id === b.id || (key(r.name) && key(r.name) === key(b.name)))));
+}
+
 /** 2026년 4월 10일 */
 export function korean_date(iso: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);

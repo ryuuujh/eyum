@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { STORE_KEY } from "../storage";
 import {
-  ISSUER_FIELDS, ISSUER_KEY, SAVED_KEY, blank_issuer, korean_date, pending_rows, rows_signature, statement_missing, today_iso,
+  ISSUER_FIELDS, ISSUER_KEY, SAVED_KEY, blank_issuer, korean_date, pending_rows, rows_signature, stale_pending, statement_missing, today_iso,
   type OriginIssuer, type OriginRow, type OriginSaved,
 } from "../origin_statement";
 import s from "../origin_statement.module.css";
@@ -74,6 +74,10 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
   const waiting = pending_rows(doc.rows);
   const waiting_text = waiting.map((r) => `${r.name.trim() || "(이름 없음)"}(${r.pending})`).join(", ");
   const product_changed = doc_base !== base_sig;
+  // 저장 뒤 제품 관리에서 확인 전으로 바뀐 원재료: 편집본은 그대로 두고 안내·인쇄 확인에만 넣는다 (#39 7차 재확인 4)
+  const stale = product_changed ? stale_pending(doc.rows, base.rows) : [];
+  const stale_text = stale.map((r) => `${r.name.trim()}(${r.pending})`).join(", ");
+  const ask_text = [waiting_text, stale_text].filter(Boolean).join(", ");
   const set_row = (i: number, patch: Partial<OriginRow>) => set_doc((d) => (d ? { ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) } : d));
   const move = (i: number, by: number) => set_doc((d) => {
     if (!d) return d;
@@ -94,7 +98,8 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
     set_tried(true);
     if (missing.length) return;
     // 확인 전 원산지는 막지 않고 한 번 더 묻는다 (#39 6차 리뷰 D)
-    if (waiting.length && !window.confirm(`제품 관리에서 원산지를 아직 확인하지 않은 원재료가 있습니다: ${waiting_text}\n\n원산지가 맞는지 확인했으면 [확인]을 눌러 인쇄하세요.`)) return;
+    // 저장한 확인서를 다시 열었을 때 제품 관리에서 확인 전으로 바뀐 원재료도 묻는다 (#39 7차 재확인 4)
+    if ((waiting.length || stale.length) && !window.confirm(`제품 관리에서 원산지를 아직 확인하지 않은 원재료가 있습니다: ${ask_text}\n\n원산지가 맞는지 확인했으면 [확인]을 눌러 인쇄하세요.`)) return;
     document.body.dataset.printing = "origin";
     window.print();
   };
@@ -106,6 +111,7 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
       {product_changed && (
         <div className={s.warn} role="status">
           제품 정보의 원재료·원산지가 이 확인서를 처음 채운 뒤 바뀌었습니다.
+          {stale.length > 0 && <> 지금 제품 관리에서 원산지 확인 전: {stale_text} (인쇄 전에 한 번 더 묻습니다).</>}
           <button type="button" className={s.btn} onClick={refill}>제품 정보로 다시 채우기</button>
         </div>
       )}

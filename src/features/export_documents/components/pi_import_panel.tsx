@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, is_tbd_price, keep_existing_price, pi_keep_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, is_tbd_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_price_plan, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -90,22 +90,21 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   // PI 단가 통화: 단가가 적힌 줄의 통화가 하나로 정해지면 그 통화 (줄에 없으면 문서·담당자가 고른 통화)
   const now_cur = doc_currency(doc);
   // 반영하려고 고른 품목 기준 (고른 품목이 없으면 통화 바꾸기 선택도 띄우지 않음, #39 3차 리뷰)
-  const pi_price_cur = review ? pi_currency_switch(review.prods, review.currency, "", true) : null;
   // PI 통화 ≠ CI 통화면 CI 통화를 PI 통화로 바꿔 반영 (환율 환산은 하지 않음. 끄면 단가 미반영, 12/07 요청).
-  // 반영할 품목을 고르지 않았으면 바꾸지 않는다 (#39 3차 리뷰: 결제조건만 반영해도 기존 단가가 지워짐)
-  // 수량만 반영하면 통화도 바꾸지 않는다
-  const switch_to = review && !review.qty_only ? pi_currency_switch(review.prods, review.currency, now_cur, review.cur_switch) : null;
-  const ci_cur = switch_to ?? now_cur;
+  // 반영할 품목을 고르지 않았거나(#39 3차 리뷰) 수량만 반영하거나, 바꿔도 반영할 새 단가가 없으면(#39 7차 재확인 1) 바꾸지 않는다.
+  // 담당자가 단가를 가져오지 않기로 한 경우(수량만, 통화 바꾸기 끔)는 지금 단가·통화를 그대로 두고 "PI 단가 미반영"(저장 막힘)도 붙이지 않는다 (#39 4차 리뷰)
+  const plan = review ? pi_price_plan(review.prods, products, review.currency, review.basis, now_cur, review.cur_switch, review.qty_only) : null;
+  const pi_price_cur = plan?.pi_price_cur ?? null;
+  const switch_to = plan?.switch_to ?? null;
+  const ci_cur = plan?.ci_cur ?? now_cur;
+  const keep_price = !!plan?.keep_price;
+  const no_new_price = !!plan?.no_new_price;
   // 통화를 바꾸면 지금 통화로 직접 넣은 단가(무상 0 제외)는 비운다 (수출 제품 표에서 통화를 바꿀 때와 같음)
   const cleared = switch_to ? [...Object.values(doc.items), ...Object.values(doc.accessories)].filter((e) => e.price != null && e.price !== 0).length : 0;
   // 고른 PI 줄을 제품별로 합친 결과 = CI에 들어갈 값
-  // 담당자가 단가를 가져오지 않기로 한 경우(수량만 반영, 또는 통화가 달라 "통화 바꿔 반영"을 끔)는 지금 단가·통화를 그대로 두고
-  // "PI 단가 미반영" 표시(저장 막힘)도 붙이지 않는다 (#39 4차 리뷰: 수량만 가져와도 기존 단가가 막히거나 지워짐). 지금 단가가 비어 있으면 "단가 미입력"으로 막힌다
-  const keep_price = !!review && pi_keep_price(review.qty_only, pi_price_cur, now_cur, review.cur_switch);
-  const combined = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, review.currency, review.basis, ci_cur) : [];
-  const totals = keep_price ? keep_existing_price(combined) : combined;
+  const totals = plan?.totals ?? [];
   // 고를 칸은 "고르기 전 상태"를 기준으로 보여 준다 (고른 뒤에도 다시 바꿀 수 있게)
-  const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null, ci_cur) : [];
+  const raw_totals = review ? combine_pi_rows(review.prods.filter((r) => r.on && r.code), products, null, null, plan?.try_cur ?? ci_cur) : [];
 
   // 통화·합계 확인: PI Total ↔ PI 품목 금액 합 ↔ CI 반영 후 금액 (PI 통화 = CI 통화일 때만 금액 비교)
   const money = (v: number, cur: string | null) => `${cur ?? ""} ${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
@@ -124,6 +123,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const conflicts = review.prods.filter((r) => r.currency_conflict);
     if (conflicts.length) checks.push({ ok: false, text: `통화 표시가 서로 다른 품목 ${conflicts.length}개 (${conflicts.map((r) => r.name).join(", ")}): 단가를 넣지 않습니다. PI 원본에서 통화를 확인한 뒤 단가를 직접 입력하세요.` });
     if (row_cur.length > 1) checks.push({ ok: false, text: `PI 안 통화가 섞여 있습니다 (${row_cur.map((c) => c ?? "미확인").join(", ")}).` });
+    else if (pi_cur && pi_cur !== ci_cur && no_new_price) checks.push({ ok: false, text: `PI에서 반영할 수 있는 새 단가가 없어 CI 통화 ${ci_cur}와 지금 단가를 그대로 둡니다 (수량만 반영). 단가를 읽지 못한 품목은 PI 원본을 확인하세요.` });
     else if (pi_cur && pi_cur !== ci_cur && !keep_price) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 위의 "CI 통화를 ${pi_cur}로 바꿔 반영"을 켜거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
@@ -251,7 +251,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                   <span><b>단가는 가져오지 않고 수량만 반영</b><span className={s.muted}> · 지금 CI 단가·통화({now_cur})를 그대로 둡니다.</span></span>
                 </label>
               )}
-              {!review.qty_only && pi_price_cur && pi_price_cur !== now_cur && (
+              {!review.qty_only && pi_price_cur && pi_price_cur !== now_cur && !no_new_price && (
                 <label className={s.row} style={{ gap: 8, marginTop: 12, alignItems: "flex-start" }}>
                   <input type="checkbox" checked={review.cur_switch} onChange={(e) => set_review((rv) => rv && { ...rv, cur_switch: e.target.checked })} />
                   <span>

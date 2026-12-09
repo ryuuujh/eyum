@@ -68,7 +68,7 @@ const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFracti
  * (#39 4차 리뷰·12/08 담당자: 원산지를 모르는 채로 특혜 원산지를 신고하지 않게. 저장은 막지 않고 안내만)
  */
 export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = [],
-  opt: { on?: boolean; on_for?: string | null; all_foreign?: boolean } = {}): FtaDecision | null {
+  opt: { on?: boolean; on_for?: string | null; all_foreign?: boolean; scope_changed?: boolean } = {}): FtaDecision | null {
   const d = amount_decision(country, total, currency, rates);
   if (!d) return null;
   const { why, ...base } = d;
@@ -87,7 +87,9 @@ export function fta_decision(country: CountryCode | null | undefined, total: num
   // 켠 협정(on_for)과 지금 협정이 다르면 끈 것으로 본다 — 협정마다 원산지 기준이 달라 다시 확인해야 함 (#39 7차 리뷰 ②)
   const on = opt.on === true || (!!opt.on_for && opt.on_for === base.rule.fta);
   if (!on) {
-    const changed = opt.on_for && opt.on_for !== base.rule.fta ? `수출국이 바뀌어 협정이 달라졌습니다 (${opt.on_for}에서 켰음) — 다시 확인해 주세요. ` : "";
+    // scope_changed: 켠 뒤 품목이 늘거나 빠지거나 원산지가 바뀜 → 그 범위를 다시 확인할 때까지 끈 것으로 본다 (#39 7차 재확인 2)
+    const changed = opt.on_for && opt.on_for !== base.rule.fta ? `수출국이 바뀌어 협정이 달라졌습니다 (${opt.on_for}에서 켰음) — 다시 확인해 주세요. `
+      : opt.scope_changed ? "원산지신고 문안을 켠 뒤 품목이나 원산지가 바뀌었습니다 — 바뀐 품목이 협정 원산지 기준을 충족하는지 다시 확인해 주세요. " : "";
     return { ...base, add: false, check: !!changed, can_on: true,
       note: `${changed}${base.rule.fta}: 원산지신고 문안을 넣을 수 있습니다 (${why}). 기본으로는 넣지 않습니다 — 품목이 협정 원산지 기준을 충족하는지 확인한 뒤 [원산지신고 문안 넣기]를 켜세요.` };
   }

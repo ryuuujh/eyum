@@ -3,7 +3,8 @@
 import { format_hs_code } from "@/features/products/hs_format";
 import { addr_country } from "./address";
 import { NON_ORIGIN_MARK, is_korea_origin, type FtaDecision } from "./fta_origin";
-import { MONTHS, address_format, country_name, dest_options, incoterm_code, terms_place_of } from "./defaults";
+import { all_countries } from "./countries";
+import { MONTHS, ORIGIN, address_format, country_name, dest_options, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -227,6 +228,9 @@ export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | 
 }
 
 // ---------- 누락·불일치 ----------
+/** PL에 총중량이 순중량보다 작게 나가는 줄 (덜 찬 박스 줄 포함). 입력·계산이 충돌하면 PL 출력을 막는다 (#39 7차 재확인 5) */
+export const weight_mismatch = (l: { nw: number; gw: number; part_nw?: number; part_gw?: number }) =>
+  (l.gw > 0 && l.nw > 0 && l.gw < l.nw) || (!!l.part_gw && !!l.part_nw && l.part_gw < l.part_nw);
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const bc = buyer_check(doc, country);
@@ -247,6 +251,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     ["Method and term of payment", doc.payment.trim()], ["Manufacturer", doc.manufacturer.trim()], ["Marks & Numbers", doc.marks.trim()],
   ] as [string, string][]).filter(([, v]) => !v).map(([label]) => label);
   if (ship_empty.length) out.push(`선적 정보 미입력: ${ship_empty.join(", ")}`);
+  const org = doc_origin(doc, lines, acc);
+  if (org !== doc.origin) out.push(`Country of Origin: 제품 관리 원산지에 따라 "${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
@@ -257,7 +263,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
     if (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null) out.push(`${n}: 박스 순중량·총중량 미등록 (제품 관리)`);
-    if (l.gw && l.nw && l.gw < l.nw) out.push(`${n}: 총중량 < 순중량 (불일치)`);
+    if (weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   // 부속물품도 제품과 같은 기준 (12/07): 값은 제품 관리에서 확인된 것만 들어온다. 단가는 이 탭에서 직접 입력
   acc.forEach((l) => {
@@ -269,7 +275,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!l.en) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, 중량 계산 불가 (제품 관리)`);
     if (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g)) out.push(`${n}: CTN 순중량·총중량 미등록 (제품 관리)`);
-    if (l.gw && l.nw && l.gw < l.nw) out.push(`${n}: 총중량 < 순중량 (불일치)`);
+    if (weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   return out;
 }
@@ -305,6 +311,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if ((l.qty || l.ctn) && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
+    if ((l.qty || l.ctn) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
@@ -313,6 +320,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (l.qty && !l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.qty && (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g))) out.push(`${n}: CTN 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
+    if (l.qty && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   return out;
 }
@@ -446,6 +454,7 @@ export type DocData = {
   inv_no: string; inv_date: string; pl_no: string; pl_date: string;
   payment: string; terms: string; notify: string; pol: string; dest: string; pod: string; vessel: string; sailing: string;
   remark: string; pl_remark: string; marks: string; footer: string;
+  origin?: string;     // Country of Origin (doc_origin). 예전 저장본(스냅숏)에는 없음 → KOREA
   currency?: string;   // CI 통화. 예전 저장본(스냅숏)에는 없음 → USD
   // FTA 원산지신고 문안 (12/08, fta_origin.ts). 넣지 않는 송장·예전 저장본에는 없음. 서명은 출력 후 손으로, 서명자 성명은 수출자 Attn.
   // 장소와 날짜는 서류에 이미 있어(수출자 주소·Invoice Date) 따로 적지 않는다 (12/08 담당자)
@@ -496,12 +505,53 @@ export function origin_all_foreign(lines: ProductLine[], acc: AccessoryLine[]) {
 }
 
 /**
+ * 원산지신고 문안의 적용 범위: 수량 있는 품목(제품 code·부속물품 옵션)과 그 원산지. 문안을 켤 때 함께 저장하고,
+ * 켠 뒤 품목이 늘거나 빠지거나 원산지가 바뀌면 담당자가 다시 확인할 때까지 문안을 넣지 않는다 (#39 7차 재확인 2).
+ * 수량·단가만 바뀐 같은 품목은 그대로 유지
+ */
+export function fta_scope(lines: ProductLine[], acc: AccessoryLine[]) {
+  const o = (v: string | null | undefined) => String(v ?? "").trim();
+  return [
+    ...lines.filter((l) => l.qty || l.ctn).map((l) => `p:${l.p.code}=${o(l.p.origin_country)}`),
+    ...acc.filter((l) => l.qty).map((l) => `a:${l.a.option_id}=${o(l.a.origin_country)}`),
+  ].sort().join("|");
+}
+/** 저장된 문안 켬(fta_decl_for)이 지금 품목·원산지 범위와 맞을 때만 그 협정 이름. 범위가 다르면 null */
+export const fta_on_for = (doc: Pick<CiplDoc, "fta_decl_for" | "fta_decl_scope">, lines: ProductLine[], acc: AccessoryLine[]) =>
+  doc.fta_decl_for && doc.fta_decl_scope != null && doc.fta_decl_scope === fta_scope(lines, acc) ? doc.fta_decl_for : null;
+/** 문안을 켰는데 그 뒤 품목·원산지가 바뀌어 다시 확인해야 하는지 */
+export const fta_scope_changed = (doc: Pick<CiplDoc, "fta_decl_for" | "fta_decl_scope">, lines: ProductLine[], acc: AccessoryLine[]) =>
+  !!doc.fta_decl_for && !fta_on_for(doc, lines, acc);
+
+/** 제품 관리 원산지 값 → 서류 영문 국가명 ("중국"·"중국산"·"China" → CHINA). 한국이면 KOREA, 모르는 값은 대문자 그대로 */
+export function origin_en(v: string): string {
+  const raw = v.trim().replace(/^made\s+in\s+/i, "");
+  if (is_korea_origin(raw)) return ORIGIN;
+  const ko = raw.replace(/산$/, ""), low = raw.toLowerCase();
+  const hit = all_countries().find((c) => c.ko === ko || c.ko === raw || c.en.toLowerCase() === low || c.code === low);
+  return hit?.en ?? raw.toUpperCase();
+}
+/**
+ * 서류 Country of Origin. 수량 있는 품목의 확인된 원산지가 모두 한국(또는 확인 전)이면 고정값 KOREA,
+ * 한국 외 원산지가 있으면 품목 원산지 국가를 모두 적는다 (중국산만 → CHINA, 한국·중국 → KOREA, CHINA).
+ * 확인 전 품목은 고정값(KOREA)으로 본다. 외국산 표기 방식은 팀·기업과 확인 중 (#39 7차 재확인 3)
+ */
+export function doc_origin(doc: Pick<CiplDoc, "origin">, lines: ProductLine[], acc: AccessoryLine[]) {
+  const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)]
+    .map((o) => String(o ?? "").trim());
+  if (!origins.some((o) => o && !is_korea_origin(o))) return doc.origin;
+  return [...new Set(origins.map((o) => (o ? origin_en(o) : doc.origin)))].join(", ");
+}
+
+/**
  * 서류 값. fta: 원산지신고 문안 판단 (fta_decision). 문안을 넣을 때만 CI 아래에 문안·서명자 성명을 넣고,
  * 제품 관리 원산지가 한국이 아닌 품목은 품명 옆에 (Non-originating)을 붙인다 (12/08)
  */
 export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[], fta?: FtaDecision | null): DocData {
   const b = doc.buyer, co = doc.shipper, bk = doc.bank;
-  const decl = !!fta?.add;
+  // 문안을 켠 송장(fta_decl_for)은 켤 때의 품목·원산지 범위가 지금과 같을 때만 넣는다 (#39 7차 재확인 2)
+  const decl = !!fta?.add && (!doc.fta_decl_for || fta_on_for(doc, lines, acc) === fta.rule.fta);
+  const origin = doc_origin(doc, lines, acc);
   const non_origin = (v: string | null | undefined) => (decl && !is_korea_origin(v) ? NON_ORIGIN_MARK : "");
   const tel = phone_info(b.phone, country).intl;
   const mf = doc.manufacturer.split("\n").map((x) => x.trim()).filter(Boolean).map((m, i) => `${i + 1}. ${m}`).join("\n");
@@ -517,8 +567,9 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     dest: dest_full(chosen_dest(doc, country).dest || dest_default(doc, country), country),
     pod: dest_full(chosen_dest(doc, country).pod || pod_default(country), country),
     vessel: doc.vessel, sailing: format_date(doc.sailing, "-"),
-    remark: `* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER:\n${mf}`,
-    pl_remark: `* Terms of delivery : ${terms_text(doc, country)}\n* COUNTRY OF ORIGIN: ${doc.origin}\n* MANUFACTURER: \n${mf}`,
+    remark: `* COUNTRY OF ORIGIN: ${origin}\n* MANUFACTURER:\n${mf}`,
+    pl_remark: `* Terms of delivery : ${terms_text(doc, country)}\n* COUNTRY OF ORIGIN: ${origin}\n* MANUFACTURER: \n${mf}`,
+    origin,
     marks: doc.marks,
     ...(decl ? { origin_decl: { fta: fta!.rule.fta, text: fta!.rule.text, name: co.attn.trim() } } : {}),
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
