@@ -118,8 +118,17 @@ export function product_write_restricted() {
     && (process.env.NODE_ENV === 'production' || !LOCAL.includes(new URL(url).hostname)));
 }
 
+/** 12/9 채채(기업 이관 점검): DB 주소가 없으면 예시 데이터(서버 메모리)에 저장하는데, 서버를 다시 켜면 사라진다.
+ *  운영 모드에서 DB 설정이 빠진 채 띄우면 '저장됐는데 없어짐'이 되므로 저장을 막는다.
+ *  시연처럼 일부러 예시 데이터로 운영 모드를 띄울 때만 PRODUCT_SAMPLE_MODE=1 */
+export function sample_write_blocked() {
+  return !db() && process.env.NODE_ENV === 'production' && process.env.PRODUCT_SAMPLE_MODE !== '1';
+}
+export const SAMPLE_WRITE_BLOCKED = 'DB 연결 설정이 없어 저장 불가(저장해도 서버를 다시 켜면 사라짐). 관리자에게 Supabase 연결 설정 확인 요청';
+
 export function write_db() {
   const client = db();
+  if (!client && sample_write_blocked()) throw new SharedDbWriteBlocked(SAMPLE_WRITE_BLOCKED);
   if (!client) return null;
   if (product_write_restricted()) {
     throw new SharedDbWriteBlocked('팀 공유 DB는 아직 제품 저장 · 삭제 불가. 로그인 연결 후 사용 가능. (현재는 로컬 DB에서만 저장)');

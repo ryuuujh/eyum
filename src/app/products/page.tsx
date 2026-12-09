@@ -10,7 +10,7 @@ import { ExportSelectionBulk } from './export_selection_bulk';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
-import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted } from '@/features/products/data';
+import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted, sample_write_blocked, SAMPLE_WRITE_BLOCKED } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
@@ -48,6 +48,8 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
       </div>
       <HsVersionBox />
     </div>
+    {/* 12/9: 운영 모드인데 DB 설정이 빠졌으면 예시 제품이 보이고 저장은 막힌다는 걸 맨 위에 알린다 */}
+    {sample_write_blocked() && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.625rem 0.75rem', border: '1px solid #f1c27d', borderRadius: '0.375rem', background: '#fff7e6', color: '#8a4b00', fontSize: '0.875rem', fontWeight: 600 }}>지금 보이는 제품은 예시 데이터. {SAMPLE_WRITE_BLOCKED}</p>}
     <section className={cx("mb-10")}>
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <div className={cx("flex flex-wrap items-center gap-3")}>

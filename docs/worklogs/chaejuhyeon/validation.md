@@ -614,3 +614,7 @@
 ### 2026-12-09 / PR #46 2차 리뷰(정현님) 반영 (Claude)
 - tests/pr46_review_1209_test.mts 보강: 혼합분말 [탈지분유 / "Milk, nonfat dry", TVP(대두)]에서 제조사만 바꿔도 3건(TVP id · 원산지 대두 · 알레르기 대두 · 순서) 유지, 따옴표 없는 붙여넣기 · 따옴표 영문명, 금지 문구 12가지 → 확인 대상, '냉장 보관 (상온 보관하지 마십시오)' → 냉장, 'Keep refrigerated. Do not store at room temperature.' → 냉장. 고치기 전 3개 실패 → 고친 뒤 6개 통과.
 - 제품 쪽 테스트 93개 · 규제 308개 통과, tsc 0, eslint 0. 미검증: 화면에서 따옴표가 보이는 입력칸 모양(상세 표시는 영문명 없이 나와 따옴표 없음).
+
+### 2026-12-09 / PR #46 3차 리뷰(정현님) 반영 (Claude)
+- 정현님 재현 시험 recheck.mts(실제 save_product → 재조회, 01~04 파일 읽기 → 적용 → 저장용 값): 고치기 전 5개 실패 → 고친 뒤 5개 통과. tests/pr46_review_1209_test.mts 보강(soy lecithin 행 유지 · 저장본 행 그대로, manufacturer_name, 부정 문구 18가지) 6개 통과.
+- 제품 쪽 테스트 93개 · 규제 308개 통과, tsc 0, eslint 0. 미검증: 화면에서 따옴표 영문명 직접 편집.

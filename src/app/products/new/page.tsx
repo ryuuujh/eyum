@@ -1,5 +1,5 @@
 // 새 제품 등록 (Claude). 11/28 캔버스 D: 자료 올리기 팝업부터 열고, 읽은 값을 칸에 채운 뒤 저장한다. ?from=코드면 그 제품을 복사해 시작
-import { get_product_detail, product_write_restricted } from '@/features/products/data';
+import { get_product_detail, product_write_restricted, sample_write_blocked } from '@/features/products/data';
 import { copy_form, status_key, to_form } from '@/features/products/form';
 import { ProductForm } from '@/features/products/components/product_form';
 import { library_items } from '@/features/products/library';
@@ -17,14 +17,14 @@ export default async function NewProductPage({ searchParams }: { searchParams: P
       .map((x) => [status_key('component', x.entity_id, x.field_key), { status: x.status, note: x.note }]));
     return (
       <ProductsScreen searchParams={searchParams}>
-        <ProductForm requireWriter={product_write_restricted()} initial={copy_form(source)} hints={hints} library={await library_items()}
+        <ProductForm requireWriter={product_write_restricted() || sample_write_blocked()} initial={copy_form(source)} hints={hints} library={await library_items()}
           copiedFrom={{ code: source.product.code, name: source.product.name_ko }} />
       </ProductsScreen>
     );
   }
   return (
     <ProductsScreen searchParams={searchParams}>
-      <ProductForm requireWriter={product_write_restricted()} initial={to_form(null)} hints={{}} library={await library_items()} startWithUpload />
+      <ProductForm requireWriter={product_write_restricted() || sample_write_blocked()} initial={to_form(null)} hints={{}} library={await library_items()} startWithUpload />
     </ProductsScreen>
   );
 }
