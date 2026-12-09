@@ -266,3 +266,123 @@ test('8차: 이름표 없는 제목 줄도 등록된 제품과 규격 · 맛만 
   assert.equal(similar_name('가상떡볶이 100g 3봉', '가상떡볶이 100g 2봉'), false);
   assert.equal(similar_name('가상떡볶이 100g 3ea', '가상떡볶이 100g 2ea'), false);
 });
+
+// ---- 9차 (정현님 8차 재확인 8a77341) ----
+const { allergen_entries, allergen_line } = await import('@/features/products/form');
+/** 입력 화면(AllergenChecks)이 하는 대로: 지금 줄 순서의 키에, 영문명까지 든 줄(full)과 함께 적는다 */
+function type_allergen(text: string, comp_id: string, checks: Record<string, unknown> | undefined, name: string, value: string) {
+  const list = parse_ingredients(text, comp_id, []);
+  const found = allergen_entries(list, checks as never);
+  const out = Object.fromEntries([...found.values()].flatMap(({ key, entry }) => (entry ? [[key, entry]] : [])));
+  const row = list.find((i) => i.name === name)!;
+  const hit = found.get(row.id)!; const line = allergen_line(row);
+  return { ...out, [hit.key]: { allergens: value, none: false, confirmed_line: line, line, full: hit.full } };
+}
+async function unsaved(name: string, first: string, then: (text: string) => string) {
+  const base = to_form(await read());
+  const f = structuredClone(base); const c = f.comps[0];
+  c.ingredients += `\n${first}`;
+  c.allergen_checks = type_allergen(c.ingredients, c.id, c.allergen_checks, name, '대두, 밀') as never;
+  c.ingredients = then(c.ingredients);
+  assert.ok((await save_product(f, undefined, base)).ok);
+  const after = await read();
+  return after.ingredients.filter((i) => i.component_id === c.id && i.name === name).sort((a, b) => a.seq - b.seq)
+    .map((i) => ({ en: i.name_en, origin: i.origin, allergens: i.allergens ?? [], status: after.statuses.find((s) => s.entity_id === i.id && s.field_key === 'allergens')?.status ?? 'missing' }));
+}
+
+test('9차: 저장 전에 적은 알레르기는 같은 이름 줄을 앞에 넣어도 원래 줄에 남고 새 줄은 확인 전이다', async () => {
+  const rows = await unsaved('가상장D', '가상장D(가국) / Sauce with Wheat', (t) => t.replace('가상장D(가국) / Sauce with Wheat', '가상장D(가국) / Wheat Free Sauce\n가상장D(가국) / Sauce with Wheat'));
+  assert.deepEqual(rows, [{ en: 'Wheat Free Sauce', origin: '가국', allergens: [], status: 'missing' }, { en: 'Sauce with Wheat', origin: '가국', allergens: ['대두', '밀'], status: 'confirmed' }]);
+});
+
+test('9차: 앞에 줄을 넣으면서 원래 줄의 영문명 · 원산지까지 고쳐 어느 줄 값인지 알 수 없으면 확인됨으로 두지 않는다', async () => {
+  const en = await unsaved('가상장E', '가상장E(가국) / With Wheat', (t) => t.replace('가상장E(가국) / With Wheat', '가상장E(가국) / Wheat Free\n가상장E(가국) / Contains Wheat'));
+  assert.equal(en.some((r) => r.status === 'confirmed'), false);
+  const origin = await unsaved('가상장F', '가상장F(가국) / With Wheat', (t) => t.replace('가상장F(가국) / With Wheat', '가상장F(가국) / Wheat Free\n가상장F(나국) / With Wheat'));
+  assert.equal(origin.some((r) => r.status === 'confirmed'), false);
+  // 같은 이름 줄이 하나뿐이면 영문명만 고친 것 → 그대로 확인됨 (라벨 담당 합의)
+  const only = await unsaved('가상장G', '가상장G(가국) / Soy', (t) => t.replace('가상장G(가국) / Soy', '가상장G(가국) / Soy Sauce'));
+  assert.deepEqual(only, [{ en: 'Soy Sauce', origin: '가국', allergens: ['대두', '밀'], status: 'confirmed' }]);
+});
+
+test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다', async () => {
+  const base = to_form(await read());
+  const f = structuredClone(base); const c = f.comps[0];
+  c.ingredients += '\n가상소스H(가국) [가상장H(가국)]';
+  const list = parse_ingredients(c.ingredients, c.id, []);
+  const kid = list.find((i) => i.name === '가상장H')!; const hit = allergen_entries(list, c.allergen_checks).get(kid.id)!;
+  c.allergen_checks = { ...c.allergen_checks, [hit.key]: { allergens: '대두, 밀', none: false, confirmed_line: allergen_line(kid), line: allergen_line(kid), full: hit.full } };
+  assert.ok((await save_product(f, undefined, base)).ok);
+  const base2 = to_form(await read());
+  const f2 = structuredClone(base2);
+  f2.comps[0].ingredients = f2.comps[0].ingredients.replace('가상소스H(가국)', '가상소스H2(가국)');
+  assert.ok((await save_product(f2, undefined, base2)).ok);
+  const after = await read();
+  const row = after.ingredients.find((i) => i.name === '가상장H')!;
+  assert.deepEqual([row.allergens, after.statuses.find((s) => s.entity_id === row.id && s.field_key === 'allergens')?.status], [['대두', '밀'], 'confirmed']);
+});
+
+test('9차: 빼는 사진 조각의 품목명 · 띄어 쓴 제품명 줄을 남기고, 이름표 없는 다른 규격 제목이면 자료를 읽지 않는다', async () => {
+  const { drop_heavy_pieces, variant_title } = await import('@/features/products/read_compare');
+  const { other_variant_name } = await import('@/features/products/word_check');
+  const { read_material } = await import('@/features/products/save');
+  const unclear = '조리 설명: [판독 불가]\n포장 재질: [판독 불가]\n기타 표시: [판독 불가]\n';
+  for (const head of ['품목명: ', '제품명 ', '상품명: ', '- 완제품명 : ']) {
+    assert.match(drop_heavy_pieces(`[조각 1]\n${head}가상 떡볶이 100g × 3\n${unclear}\n[조각 2]\n소비기한: 6개월`).text, /가상 떡볶이 100g × 3/, head);
+  }
+  const mine = '가상 떡볶이 100g × 2';
+  // 같은 종류 규격이 겹치지 않을 때만 다른 제품. 포장 단위가 더 붙은 것 · 총량을 같이 적은 것은 같은 제품일 수 있다
+  assert.deepEqual(['가상 떡볶이 100g × 3', '가상 떡볶이 150g × 2', '가상 떡볶이 100g × 2 × 16팩', '가상 떡볶이 200g (100g × 2)', '가상 떡볶이 100g', '가상 떡볶이'].map((l) => other_variant_name(l, mine)),
+    [true, true, false, false, false, false]);
+  assert.equal(variant_title('상품명: 가상 떡볶이 100g × 3\n소비기한: 6개월', [mine]), '가상 떡볶이 100g × 3');
+  assert.equal(variant_title('가상 떡볶이 100g × 2\n가상 떡볶이 100g × 3', [mine]), null);        // 두 규격을 같이 적은 자료
+  assert.equal(variant_title('가상 떡볶이 100g × 3', ['새 제품']), null);                          // 새 등록
+  const f = to_form(await read()); f.p.name_ko = mine; f.p.name_en = ''; f.p.date_period = '';
+  const text = `가상 떡볶이 100g × 3\n구성품: ${f.comps[0].name}\n소비기한: 6개월`;
+  const blocked = await read_material({ form: f }, text, {}, '포장사진.jpg', undefined, true, false);
+  assert.deepEqual([blocked.changes.length, blocked.excluded_kind], [0, 'product']);
+  const trusted = await read_material({ form: f }, text, {}, '포장사진.jpg', undefined, true, true);     // '이 제품 자료가 맞아요'
+  assert.ok(trusted.changes.some((c) => c.key.endsWith(':date_period')));
+  const carton = await read_material({ form: f }, text.replace('× 3', '× 2 × 16팩'), {}, '포장사진.jpg', undefined, true, false);
+  assert.equal(carton.excluded_reason, undefined);
+});
+
+test('9차: 칸 값 줄의 [판독 불가: 후보]는 이름표가 무엇이든 풀지 않고, 둘째 판독만 자신 없어도 표시를 남긴다', async () => {
+  const { relax_unclear, merge_reads } = await import('@/features/products/read_compare');
+  const m = (seen: string) => `[판독 불가](보이는 글자: ${seen})`;
+  for (const line of [`제조국: ${m('베트남')}`, `Country of origin: ${m('Vietnam')}`, `- 원산국 : ${m('태국')}`, `수입자: ${m('가상무역')}`, `${m('베트남')}산 쌀을 사용했습니다`,
+    `이 제품은 ${m('대두')}를 사용한 시설에서 제조`, `${m('가상컵떡')}`, `맛있는 ${m('가상떡')}`]) assert.equal(relax_unclear(line).text, line, line);
+  // 조리법 · 주의 문장은 전처럼 푼다 (12/9 채채 결정)
+  for (const line of [`끓는 물에 ${m('넣고')} 잘 저어 주세요`, `조리방법: 끓는 물에 ${m('넣고')} 저어 주세요`, `주의: ${m('뜨거우니')} 조심하세요`]) assert.equal(relax_unclear(line).relaxed, 1, line);
+  assert.equal(merge_reads('제조국: 베트남', `제조국: ${m('베트남')}`).text, `제조국: ${m('베트남')}`);
+  assert.equal(merge_reads(`제조국: ${m('베트남')}`, '제조국: 베트남').text, `제조국: ${m('베트남')}`);
+  assert.equal(merge_reads('제조국: 베트남', '제조국: 베트남').text, '제조국: 베트남');
+  assert.match(merge_reads('제조국: 베트남', '제조국: 태국').text, /\[판독 불가\]/);
+  assert.match(merge_reads('베트남산 쌀 사용', '태국산 쌀 사용').text, /\[판독 불가\]/);
+});
+
+test('9차: 추가 영양성분 · 숫자 칸도 오차가 붙으면 넣지 않고, 근거를 잘라 적어도 자료 줄에서 오차를 찾는다', async () => {
+  const { import_value_issue, widen_nutrition_evidence, extra_nutrient_hold, validate_import_selection } = await import('@/features/products/import_validation');
+  const { pallet_carton_count } = await import('@/features/products/packaging_values');
+  const { NUMBER_RANGE } = await import('@/features/products/form');
+  for (const s of ['칼슘 100 ± 5 mg', '칼슘 100 mg ± 5%', '칼슘 100 +/- 5 mg', '칼슘 95~105 mg', '칼슘 100 mg 미만']) assert.equal(extra_nutrient_hold('칼슘', s), true, s);
+  assert.equal(extra_nutrient_hold('칼슘', '칼슘 100 mg'), false);
+  assert.equal(extra_nutrient_hold('철', '철 2 mg, 아연 1 mg 미만'), false);       // 옆 항목의 조건은 보지 않는다
+  for (const s of ['10 ∓ 2', '10 ＋/－ 2', '10 mg (오차 2)']) assert.ok(NUMBER_RANGE.test(s), s);
+  const f = to_form(await read()); const comp = f.comps[0];
+  const mk = (key: string, value: string, evidence: string, extra?: object) => ({ key, scope: comp.name, label: '', current: null, value, answer: '', evidence, ...(extra ? { extra_nutrient: extra } : {}) }) as never;
+  const material = '100g당\n나트륨 10 mg ± 2\n칼슘 100 mg ± 5%\n당류 3 g';
+  const widened = widen_nutrition_evidence([
+    mk(`component:${comp.id}:nutrition.sodium_mg`, '10', '나트륨 10 mg'),
+    mk(`component:${comp.id}:additional_nutrition.calcium`, '100 mg (100g당)', '칼슘 100 mg', { name: '칼슘', value: 100, unit: 'mg', basis: '100g', source: '가상 자료' }),
+    mk(`component:${comp.id}:nutrition.sugar_g`, '3', '당류 3 g')], [material]);
+  assert.deepEqual(widened.map((c) => c.evidence), ['나트륨 10 mg ± 2', '칼슘 100 mg ± 5%', '당류 3 g']);
+  assert.deepEqual(validate_import_selection(structuredClone(f), [widened]).accepted[0].map((c) => c.key.split(':')[2]), ['nutrition.sugar_g']);
+  for (const [field, value] of [['ctn_gross_kg', '3.58 ± 0.1 kg'], ['units_per_ctn', '16 ± 1'], ['pallet_ctn_count', '28 ± 2 CTN'], ['unit_weight_g', '100 +/- 3 g'], ['net_content_value', '200 ± 5 g']]) {
+    assert.match(import_value_issue(mk(`product:p:${field}`, value, '')) ?? '', /오차/, field);
+  }
+  assert.match(import_value_issue(mk('product:p:pallet_ctn_count', '2 CTN', '팔레트 적재: 28 ± 2 CTN')) ?? '', /오차/);   // 오차 쪽 숫자를 값으로 고른 경우
+  assert.equal(import_value_issue(mk('product:p:pallet_ctn_count', '28 CTN', '팔레트 적재: 28 CTN')), undefined);
+  assert.equal(pallet_carton_count('28 ± 2 CTN'), null);
+  assert.equal(pallet_carton_count('28 CTN'), 28);
+});

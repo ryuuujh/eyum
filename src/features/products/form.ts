@@ -79,7 +79,7 @@ export const OTHER_DENOMINATOR = /(?:\/|per)\s*(?:1\s*)?(?:kg|㎏|l|ℓ|리터)(
 export const strip_thousands = (text: string) => text.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (m) => m.replace(/,/g, ''));
 /** '10~20 mg' · '10-20 mg' · '10 mg ~ 20 mg' 같은 범위 */
 // 12/9 PR #46 8차: '10 ± 2 mg'(측정 오차)도 범위로 본다 — 오차 2를 값으로 넣던 것
-export const NUMBER_RANGE = new RegExp(`[~∼～〜±]|\\+\\s*\\/\\s*[-−]|\\+[-−]|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
+export const NUMBER_RANGE = new RegExp(`[~∼～〜±∓]|[+＋]\\s*[\\/／]\\s*[-−－]|[+＋][-−－]|오차|편차|tolerance|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
 const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
 
 /** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
@@ -274,7 +274,7 @@ function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenE
 /** 원재료 줄마다 맞는 알레르기 입력을 찾는다 (12/9 PR #46 6차: 같은 이름 두 줄 중 앞줄을 지우면 남은 줄이 지운 줄의 값을 받던 것).
  *  같은 이름 줄 가운데 ① 적어 둔 원재료 줄(원산지 등)이 지금 줄과 같은 입력을 먼저, ② 없으면 같은 자리 입력, ③ 그것도 다른 줄이 가져갔으면 남은 입력.
  *  돌려주는 값은 지금 줄 순서의 키로 다시 정리한 것 */
-export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined }> {
+export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined; full: string }> {
   const keys = allergen_keys(list);
   const base = (k: string) => k.replace(/#\d+$/, '');
   const pool = Object.entries(checks ?? {});
@@ -295,7 +295,12 @@ export function allergen_entries(list: Ingredient[], checks: Record<string, Alle
     const key = keys.get(i.id)!; const line = allergen_line(i);
     const same = pool.filter(([k, e]) => !taken.has(k) && base(k) === base(key) && line_of(e) === line);
     const hit = same.find(([k]) => k === key) ?? same[0];
-    if (hit) { taken.add(hit[0]); got.set(i.id, hit[1]); }
+    if (!hit) continue;
+    taken.add(hit[0]);
+    // 9차: 영문명까지 적어 둔 입력인데 그 줄이 지금 없고(영문명이나 원산지를 고침), 아직 짝이 없는 같은 이름 줄이 둘 이상이면
+    // 어느 줄의 값인지 알 수 없다 → 값은 두되 확인됨으로 두지 않는다 (같은 이름 줄이 하나뿐이면 '영문명만 고침'이라 그대로 확인됨)
+    const rivals = list.filter((j) => !got.has(j.id) && base(keys.get(j.id)!) === base(key)).length;
+    got.set(i.id, hit[1].full && rivals >= 2 ? { ...hit[1], confirmed_line: null, needs_check: true } : hit[1]);
   }
   for (const i of list) {
     if (got.has(i.id)) continue;
@@ -304,7 +309,16 @@ export function allergen_entries(list: Ingredient[], checks: Record<string, Alle
     const hit = rest.find(([k]) => k === key) ?? rest[0];
     if (hit) { taken.add(hit[0]); got.set(i.id, hit[1]); }
   }
-  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id) }]));
+  // 9차: 상위 원료 이름만 고치면 하위 원료의 키('상위>이름')가 바뀌어 적어 둔 알레르기가 통째로 사라졌다.
+  // 이름 · 줄 글(영문명까지)이 똑같은 입력이 하나, 그런 줄도 하나뿐이면 상위가 달라도 그 입력을 잇는다
+  for (const i of list) {
+    if (got.has(i.id)) continue;
+    const full = ingredient_line(i);
+    const rest = pool.filter(([k, e]) => !taken.has(k) && base(k).slice(base(k).indexOf('>') + 1) === i.name && e.full === full);
+    if (rest.length !== 1 || list.filter((j) => !got.has(j.id) && j.name === i.name && ingredient_line(j) === full).length !== 1) continue;
+    taken.add(rest[0][0]); got.set(i.id, rest[0][1]);
+  }
+  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id), full: ingredient_line(i) }]));
 }
 export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
   const keys = allergen_keys(list);

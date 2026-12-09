@@ -1,6 +1,7 @@
 import { apply_all } from './apply_changes';
 import type { Change } from './change';
-import { export_issues, parse_label_nutrition, storage_condition_of, type ProductForm } from './form';
+import { NUMBER_RANGE, NUTRIENT_CONDITION, OTHER_DENOMINATOR, component_nutrient_block, export_issues, parse_label_nutrition, storage_condition_of, strip_thousands, type ProductForm } from './form';
+import type { Nutrition } from '@/features/products/types';
 import { UNITS_PER_CTN_SUFFIX, comparable_change_value } from './holds';
 import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count, weight_value } from './packaging_values';
@@ -25,6 +26,41 @@ const numeric_units: Record<string, string> = {
   unit_price: '(?:USD|EUR|SGD|KRW)?',
 };
 
+const NUMERIC_FIELDS = new Set(['net_content_value', 'pack_size', 'label_size', 'outer_label_size', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_size', 'unit_gross_g', 'pallet_ctn_count', 'unit_price', 'unit_weight_g', 'amount']);
+const TOLERANCE = /[±∓]|[+＋]\s*[\/／]\s*[-−－]|[+＋][-−－]/;
+export const TOLERANCE_HOLD = '오차(±)가 붙은 값이라 넣지 않음. 확인한 값을 직접 입력';
+/** 근거가 '100 ± 5'인데 값이 5처럼 오차 쪽 숫자인가 */
+function tolerance_taken(value: string, evidence: string): boolean {
+  const num = (t: string) => t.replace(/,/g, '').match(/\d+(?:\.\d+)?/)?.[0];
+  const v = num(value);
+  return !!v && [...strip_thousands(evidence).matchAll(/(\d+(?:\.\d+)?)\s*[a-zA-Z%㎏]*\s*(?:[±∓]|[+＋]\s*[\/／]\s*[-−－]|[+＋][-−－])\s*(\d+(?:\.\d+)?)/g)]
+    .some((m) => Number(m[2]) === Number(v) && Number(m[1]) !== Number(v));
+}
+export const EXTRA_HOLD = '오차(10 ± 2) · 범위(10~20) · 조건(미만 등) · kg당으로 적힌 값이라 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력';
+/** 추가 영양성분(칼슘 등) 근거에서 그 항목 뒤(다음 구분 기호 전까지)에 오차 · 범위 · 조건이 붙었는가 (12/9 PR #46 9차: '칼슘 100 ± 5 mg'의 5가 값이 됨) */
+export function extra_nutrient_hold(name: string, evidence: string): boolean {
+  const text = strip_thousands(evidence);
+  const at = text.toLowerCase().indexOf(name.trim().toLowerCase());
+  const own = (at >= 0 ? text.slice(at) : text).split(/[,;|\n]/)[0];
+  return NUTRIENT_CONDITION.test(own) || OTHER_DENOMINATOR.test(own) || NUMBER_RANGE.test(own);
+}
+
+/** AI가 근거를 값 앞부분만 잘라 적으면('나트륨 10 mg ± 2'에서 '나트륨 10 mg') 오차 · 조건 표시가 검사에서 빠진다.
+ *  자료에서 그 근거가 든 줄을 찾아, 줄 전체로 보면 보류해야 하는 값이면 근거를 줄 전체로 바꾼다 (보류 검사는 근거를 본다) */
+export function widen_nutrition_evidence(changes: Change[], materials: string[]): Change[] {
+  const lines = [...new Set(materials.flatMap((m) => m.split(/\r?\n/)).map((l) => l.trim()).filter(Boolean))];
+  return changes.map((change) => {
+    const ev = change.evidence?.trim();
+    const key = /^component:[^:]+:nutrition\.([a-z_]+)$/.exec(change.key)?.[1] as keyof Nutrition | undefined;
+    if (!ev || change.value == null || (!key && !change.extra_nutrient)) return change;
+    const held = (text: string) => change.extra_nutrient ? extra_nutrient_hold(change.extra_nutrient.name, text)
+      : ['cond', 'unit'].includes(component_nutrient_block(key!, change.value!, text) ?? '');
+    if (held(ev)) return change;
+    const line = lines.find((l) => l.includes(ev) && held(l));
+    return line ? { ...change, evidence: line.slice(0, 200) } : change;
+  });
+}
+
 export function import_value_issue(change: Change): string | undefined {
   // 사진에서 못 읽은 글자 표시가 값에 들어가면 그 값은 쓸 수 없다 (12/8 PR #42 리뷰: '[판독 불가]'가 제조원으로 선택됨)
   if (change.value != null && /판독\s*불가/.test(change.value)) return '사진에서 읽지 못한 글자 포함. 원본 확인 후 직접 입력.';
@@ -32,6 +68,9 @@ export function import_value_issue(change: Change): string | undefined {
   if (/판독\s*불가/.test(change.key) || /판독\s*불가/.test(change.scope)) return '구성품 이름에 사진에서 읽지 못한 글자 포함. 원본 확인 후 구성품 탭에서 직접 입력.';
   if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 · 100mL당 기준 확인 불가.';
   if ((change.material_nutrition_bases?.length ?? 0) > 1) return '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.';
+  if (change.extra_nutrient && extra_nutrient_hold(change.extra_nutrient.name, change.evidence ?? '')) return EXTRA_HOLD;
+  // 9차: 숫자 칸(무게 · 크기 · 수량)도 오차가 붙은 값은 넣지 않는다 ('28 ± 2 CTN'에서 2가 상자 수로 읽힘). 근거에서 오차 쪽 숫자를 값으로 고른 경우도 같다
+  if (change.value != null && NUMERIC_FIELDS.has(field_of(change)) && (TOLERANCE.test(change.value) || tolerance_taken(change.value, change.evidence ?? ''))) return TOLERANCE_HOLD;
   if (change.value === null || !change.key.startsWith('product:')) return;
   const field = field_of(change);
   // 12/8 채채: 영문 주의 문구 칸에 한글 주의 문구가 들어감 → 영문 칸(영문 제품명 · 조리방법 · 주의 문구)에 한글이 섞이면 넣지 않는다

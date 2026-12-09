@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { other_variant_name } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, other_variant_name, same_name_base } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -69,9 +69,21 @@ export type ReadDiff = { first: string; second: string };
 
 // 12/9 채채 화면: 조리법 · 주의 문구 같은 긴 문장은 두 번 읽을 때마다 조사 · 어미가 조금씩 달라 [판독 불가]가 26곳씩 생김.
 // 등록 칸과 상관있는 차이만 표시한다: 숫자가 있거나, 칸 이름이 있는 줄이거나, 영문 대문자 코드(CUP-TOTTEOK)인 것
-const FIELD_LINE = /제품명|식품\s*유형|내용량|원재료|원산지|함유|알레르기|알러지|보관|소비\s*기한|유통\s*기한|품목|보고\s*번호|제조원|제조사|판매원|수입원|포장\s*재질|재질|영양|열량|나트륨|탄수화물|당류|지방|단백질|콜레스테롤|식이섬유|바코드|인증|ingredient|nutrition|allergen|contains|net\s*w|manufactur|product\s*name|best\s*before|expir/i;
+const FIELD_LINE = /제품명|식품\s*유형|내용량|원재료|원산지|함유|알레르기|알러지|보관|소비\s*기한|유통\s*기한|품목|보고\s*번호|제조원|제조사|판매원|수입원|포장\s*재질|재질|영양|열량|나트륨|탄수화물|당류|지방|단백질|콜레스테롤|식이섬유|바코드|인증|ingredient|nutrition|allergen|contains|net\s*w|manufactur|product\s*name|best\s*before|expir|제조\s*국|원산국|생산국|국가|수입자|수출자|유형|중량|용량|구성|성분|첨가|품명|규격|인분|HS|origin|country|made\s*in|product\s*of|weight|volume|storage|import|export/i;
+// 12/9 PR #46 9차: 칸 이름을 하나씩 늘어놓는 방식은 빠진 이름(제조국)이 생긴다 ('제조국: [판독 불가: 베트남]'이 '제조국: 베트남'으로 풀려 값이 됨).
+// '이름표: 값' 모양의 줄은 이름표가 무엇이든 칸으로 본다. 조리법 · 주의 문구 이름표만 문장으로 본다
+const PROSE_LABEL = /조리|만드는|드시는|먹는|섭취|주의|경고|안내|참고|tip|cook|direction|how\s*to|caution|warning|note/i;
+const LABEL_LINE = /^\s*(?:[-•·*]\s*)?([^:：|]{1,24})[:：]/;
+export function is_field_line(line: string): boolean {
+  const plain = line.replace(/\[판독 불가\](?:\(보이는 글자:[^)]*\))?/g, ' ');
+  if (FIELD_LINE.test(plain) || plain.includes('|')) return true;
+  const label = LABEL_LINE.exec(plain)?.[1];
+  return !!label && !PROSE_LABEL.test(label) && !/^\s*\d+\s*$/.test(label);
+}
+// 원산지 · 알레르기 · 인증 낱말은 문장 안에 있어도 값이 된다 ('[판독 불가: 베트남]산 쌀') → 표시를 풀지 않는다
+const VALUE_WORD = new RegExp([...ORIGINS, ...ALLERGENS, ...CERTS].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
 function matters(line: string, one: string, two: string): boolean {
-  return /\d/.test(one + two) || FIELD_LINE.test(line) || /[A-Z]{2,}/.test(one + two);
+  return /\d/.test(one + two) || is_field_line(line) || /[A-Z]{2,}/.test(one + two) || VALUE_WORD.test(one + two);
 }
 
 /** 다른 조각이 이 낱말 수보다 길면 줄 순서 차이 · 빠뜨림으로 보고 표시하지 않는다 */
@@ -137,6 +149,13 @@ export function merge_reads(first: string, second: string): { text: string; diff
     const two = second.slice(rb[0].start, rb[rb.length - 1].end).replace(/\s*\n\s*/g, ' ');
     const p1 = plain(one), p2 = plain(two);
     const q1 = p1.replace(/\s/g, ''), q2 = p2.replace(/\s/g, '');
+    // 9차: 둘째 판독이 같은 글자를 [판독 불가: 베트남]으로 적었으면(읽긴 했지만 자신 없음) 첫째가 또렷이 적었어도 표시를 남긴다.
+    // (전에는 보이는 글자가 같다고 표시를 버려 '제조국: 베트남'이 값이 됐다. 조리법 같은 문장의 표시는 relax_unclear가 다시 푼다)
+    if (q1 && q1 === q2 && rb.some((t) => t.unclear)) {
+      diffs.push({ first: p1, second: MARK });
+      edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1})` });
+      continue;
+    }
     if (q1 === q2 || (NO_TEXT.test(q1) && NO_TEXT.test(q2))) continue;
     if ((q1.startsWith(q2) && PARTICLE.test(q1.slice(q2.length))) || (q2.startsWith(q1) && PARTICLE.test(q2.slice(q1.length)))) continue;
     const line_start = first.lastIndexOf('\n', start - 1) + 1, line_end = first.indexOf('\n', end);
@@ -156,8 +175,10 @@ export function merge_reads(first: string, second: string): { text: string; diff
 export function relax_unclear(text: string): { text: string; relaxed: number } {
   let relaxed = 0;
   const out = text.split('\n').map((line) => {
-    if (FIELD_LINE.test(line.replace(/\[판독 불가\]\(보이는 글자:/g, ''))) return line;
+    if (is_field_line(line)) return line;
     const tokens = tokenize(line);
+    // 9차: 또렷한 낱말이 하나뿐이거나 없는 짧은 줄(이름표 없이 값만 적힌 줄: 제품명 · 식품유형 · 나라 이름)은 문장이 아니다 → 표시를 풀지 않는다
+    if (tokens.filter((t) => !t.unclear && !SEP.has(t.norm) && !NO_TEXT.test(t.norm)).length < 2) return line;
     let next = line;
     for (const t of [...tokens].reverse()) {
       if (!t.unclear) continue;
@@ -165,7 +186,7 @@ export function relax_unclear(text: string): { text: string; relaxed: number } {
       const m = /^\[판독 불가\]\(보이는 글자:\s*([\s\S]*)\)$/.exec(raw);
       if (!m) continue;
       const seen = m[1].trim();
-      if (!seen || /[?？…]|\d|[A-Z]{2,}/.test(seen) || /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$/.test(seen)) continue;
+      if (!seen || /[?？…]|\d|[A-Z]{2,}/.test(seen) || VALUE_WORD.test(seen) || /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$/.test(seen)) continue;
       next = next.slice(0, t.start) + seen + next.slice(t.end);
       relaxed++;
     }
@@ -197,7 +218,8 @@ export function heavy_unclear_pieces(text: string): { piece: number; count: numb
     || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
 }
 
-const PRODUCT_NAME_LINE = /^\s*(?:완제품\s*명|제품\s*명|품\s*명|상품\s*명|product\s*name|name\s*of\s*(?:the\s*)?product)\s*[:：]/i;
+// 9차: 칸 뽑기(extract.ts)가 제품 이름으로 읽는 이름표와 맞춘다 — 품목명 · 적용 제품 · 시료명, 그리고 쌍점 없이 띄어 쓴 '제품명 가상 떡볶이'
+export const PRODUCT_NAME_LINE = /^\s*(?:[-•·*]\s*)?(?:(?:적용\s*제품(?:\s*명)?|완제품\s*명|제품\s*명|품목\s*명|품\s*명|상품\s*명|시료\s*명|검체\s*명)(?:\s*[:：]\s*|\s+)|(?:product(?:\s*name)?|name\s*of\s*(?:the\s*)?product|item(?:\s*name)?)\s*[:：]\s*)(?=\S)/i;
 /** 칸 뽑기 전에 [판독 불가]가 몰린 조각을 글에서 뺀다 */
 export function drop_heavy_pieces(text: string, names: (string | null | undefined)[] = []): { text: string; dropped: { piece: number; count: number }[] } {
   const heavy = heavy_unclear_pieces(text);
@@ -212,7 +234,22 @@ export function drop_heavy_pieces(text: string, names: (string | null | undefine
     const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
     // 이름표('제품명:')가 없어도, 등록된 제품과 이름은 같고 규격 · 맛만 다른 줄이면 남긴다
     const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    // (이름표 줄은 칸 뽑기의 제품명 검사가, 이름표 없는 제목 줄은 read_material의 variant_title이 다른 제품인지 본다)
     out = out.slice(0, s.start) + (kept.length ? `${head}\n${kept.join('\n')}\n\n` : '') + out.slice(s.end);
   }
   return { text: out.trim(), dropped: heavy };
+}
+
+// 칸 뽑기(extract.ts extract_single_material)가 스스로 제품 이름으로 읽어 검사하는 이름표
+const EXTRACT_NAME_LINE = /^[ \t]*(?:적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)/;
+/** 자료에 '등록된 제품과 이름은 같고 규격 · 맛만 어긋나는' 제목 줄이 있고, 등록된 이름 그대로인 줄은 없으면 그 줄을 돌려준다 (9차).
+ *  이름표 없는 제목('가상 떡볶이 100g × 3')이나 칸 뽑기가 모르는 이름표('상품명:')는 코드로 본다. 칸 뽑기가 아는 이름표 줄은 그쪽 검사에 맡긴다 */
+export function variant_title(text: string, names: (string | null | undefined)[]): string | null {
+  const mine = names.filter((n): n is string => !!n?.trim() && n.trim() !== '새 제품');
+  if (!mine.length) return null;
+  const titles = text.split(/\r?\n/).filter((l) => l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && !EXTRACT_NAME_LINE.test(l))
+    .map((l) => l.replace(PRODUCT_NAME_LINE, '').replace(/^\s*[^:：|]{1,12}[:：]\s*/, '').trim()).filter(Boolean);
+  // 등록된 이름 그대로인 줄도 있으면(두 규격을 같이 적은 자료) 여기서 막지 않는다
+  if (titles.some((l) => mine.some((n) => same_name_base(l, n) && !other_variant_name(l, n)))) return null;
+  return titles.find((l) => mine.some((n) => other_variant_name(l, n))) ?? null;
 }

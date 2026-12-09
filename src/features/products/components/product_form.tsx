@@ -87,12 +87,16 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
   const found = allergen_entries(list, comp.allergen_checks);
   const checks: Record<string, AllergenEntry> = Object.fromEntries([...found.values()].flatMap(({ key, entry }) => (entry ? [[key, entry]] : [])));
   const keys = new Map([...found].map(([id, v]) => [id, v.key]));
+  // 9차: 영문명까지 든 줄(full)도 같이 적는다. 저장 전에 같은 이름 · 같은 원산지 줄을 앞에 넣어도 방금 적은 값이 원래 줄에 남게
+  const fulls = new Map([...found.values()].map((v) => [v.key, v.full]));
   const set = (key: string, line: string, patch: Partial<AllergenEntry>) => {
-    const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch, line };
+    const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch, line, full: fulls.get(key) };
     const filled = split_allergens(e.allergens).length > 0 || e.none;
     onChange({ ...checks, [key]: { ...e, confirmed_line: filled ? line : null, needs_check: filled ? false : e.needs_check } });
   };
   const done = list.filter((x) => { const st = allergen_status(checks[keys.get(x.id)!], allergen_line(x)); return st === 'confirmed' || st === 'not_applicable'; }).length;
+  // 9차: 이름 · 원산지가 같은 줄이 둘 이상이면 영문명까지 보여 준다 (어느 줄 칸인지 화면에서 구분되게)
+  const twins = new Set(list.map((x) => allergen_line(x)).filter((l, i, all) => all.indexOf(l) !== i));
   return (
     <div style={{ marginTop: '0.5rem', border: '1px solid #e2e8f0', borderRadius: 6, padding: '0.5rem 0.75rem' }}>
       <p style={{ fontSize: 12, fontWeight: 600, color: '#334155', margin: '0 0 0.25rem' }}>
@@ -108,7 +112,7 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
           const tone = ALLERGEN_TONE[st];
           return (
             <div key={x.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr) auto auto', alignItems: 'center', gap: '0.5rem', fontSize: 13 }}>
-              <span style={{ paddingLeft: x.parent_id ? '1rem' : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={line}>{x.parent_id ? '└ ' : ''}{line}</span>
+              <span style={{ paddingLeft: x.parent_id ? '1rem' : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={found.get(x.id)!.full}>{x.parent_id ? '└ ' : ''}{twins.has(line) ? found.get(x.id)!.full : line}</span>
               <input aria-label={`${x.name} 알레르기`} className={cx(ui.input)} style={{ padding: '0.2rem 0.5rem', fontSize: 13 }} value={e?.allergens ?? ''} placeholder="예: 대두, 밀"
                 onChange={(ev) => set(key, line, { allergens: ev.target.value, none: false })} />
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', fontSize: 12 }}>

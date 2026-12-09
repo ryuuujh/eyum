@@ -8,7 +8,9 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
-import { drop_heavy_pieces } from './read_compare';
+import { drop_heavy_pieces, variant_title } from './read_compare';
+import { strip_unclear } from './word_check';
+import { widen_nutrition_evidence } from './import_validation';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
@@ -223,9 +225,18 @@ export async function read_material(target: { code: string } | { form: ProductFo
     // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
     const heavy = from_image ? drop_heavy_pieces(clean, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
     const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
+    // 12/9 PR #46 9차: 이름표 없는 제목 줄이 등록된 제품과 규격 · 맛만 다르면(가상 떡볶이 100g × 3 ⇄ × 2) 다른 제품 자료로 보고 읽지 않는다.
+    // 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 수 있다 (excluded_kind 'product')
+    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en]);
+    if (other) {
+      const reason = `자료에 적힌 이름(${other})이 현재 제품(${d.product.name_ko})과 규격 · 맛이 달라 제외. 다른 제품 자료는 해당 제품에서 업로드`;
+      return { changes: [] as Change[], warnings: [...heavy_warnings, reason], removed: [] as string[], other_products: [] as string[], excluded_reason: reason as string | undefined, excluded_kind: 'product' as 'product' | undefined };
+    }
     const r = await extract_from_text(heavy.text, d, [], masks, filename, scope, from_image, trust_product === true);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(r.changes, scope) };
+    // 9차: 근거를 잘라 적어 오차 · 조건 표시가 빠진 영양값은 자료 줄 전체를 근거로 바꿔 보류 검사에 걸리게 한다
+    const changes = widen_nutrition_evidence(r.changes, from_image ? [heavy.text, strip_unclear(heavy.text, '[판독 불가]')] : [heavy.text]);
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(changes, scope) };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }

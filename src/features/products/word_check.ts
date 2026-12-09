@@ -117,12 +117,22 @@ const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(S
 const flavor_of = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
 const core_of = (v: string) => v.replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
 
-/** 이름은 같은데 규격(용량 · 묶음 수)이나 맛이 다른 줄인가 (8차: [판독 불가]가 몰려 빼는 사진 조각에서 '다른 제품 이름' 줄을 찾을 때) */
+const name_base = (v: string) => core_of(v.replace(/[가-힣]{1,3}\s*맛/g, ''));
+/** 규격 · 맛을 뺀 이름 몸통이 같은가 */
+export const same_name_base = (line: string, mine: string) => !!name_base(mine) && name_base(line) === name_base(mine);
+/** 이름은 같은데 규격(용량 · 묶음 수 · 인분)이나 맛이 서로 어긋나는 줄인가 (8차: [판독 불가]가 몰려 빼는 사진 조각에서 '다른 제품 이름' 줄을 찾을 때).
+ *  9차: 같은 종류의 규격이 둘 다 적혀 있고 다를 때만 어긋난다고 본다. 한쪽에만 있는 규격('110g' ⇄ '110g × 16팩' 포장 단위)은 같은 제품일 수 있다 */
 export function other_variant_name(line: string, mine: string): boolean {
-  const base = (v: string) => core_of(v.replace(/[가-힣]{1,3}\s*맛/g, ''));
-  if (!base(mine) || base(line) !== base(mine)) return false;
-  const a = spec_of(line), b = spec_of(mine);
-  return (!!a && !!b && a !== b) || flavor_of(line) !== flavor_of(mine);
+  if (!same_name_base(line, mine)) return false;
+  const kind = (x: string) => x.startsWith('×') ? '×' : x.replace(/^[\d.]+/, '');
+  const parts = (v: string) => { const m = new Map<string, string[]>(); for (const x of spec_of(v).split('|').filter(Boolean)) m.set(kind(x), [...(m.get(kind(x)) ?? []), x]); return m; };
+  const a = parts(line), b = parts(mine);
+  // 같은 종류에서 겹치는 값이 하나도 없을 때만 어긋난 것 ('200g (100g × 2)' ⇄ '100g × 2', '100g × 2 × 16' ⇄ '100g × 2'는 같은 제품일 수 있다)
+  const apart = (x: string[], y: string[]) => x.length > 0 && y.length > 0 && !x.some((v) => y.includes(v));
+  const mass = (m: Map<string, string[]>) => [...m].filter(([k]) => /^(?:kg|g|ml|l)$/.test(k)).flatMap(([, v]) => v);
+  if (apart(mass(a), mass(b))) return true;
+  for (const [k, v] of a) if (!/^(?:kg|g|ml|l)$/.test(k) && apart(v, b.get(k) ?? [])) return true;
+  return !!flavor_of(line) && !!flavor_of(mine) && flavor_of(line) !== flavor_of(mine);
 }
 
 /** 사진에서 받아 적은 제품명이 등록된 이름을 잘못 읽은 것처럼 보이는지 (12/9: 컵또떡 → 컵떡 · 컵떡떡).
