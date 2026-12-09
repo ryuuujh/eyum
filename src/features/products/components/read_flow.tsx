@@ -330,6 +330,13 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
   const [prepared, setPrepared] = useState<Record<string, Prepared>>({});   // 가림을 확인한 파일(다른 탭에서 다시 읽을 때 건너뜀)
   const [reuse, setReuse] = useState(false);
   const [leave, setLeave] = useState<null | 'close' | 'back'>(null);
+  // 12/9: 고치던 자료가 있으면 새로고침 · 창 닫기 · 뒤로 가기 전에 브라우저가 한 번 묻는다
+  useEffect(() => {
+    if (!dirty) return;
+    const stay = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', stay);
+    return () => window.removeEventListener('beforeunload', stay);
+  }, [dirty]);
   const files_in_work = mode.kind === 'file' ? mode.files.length : mode.kind === 'paste' ? 1 : 0;
 
   const pick_files = (fs: File[], on_ok: (files: File[]) => void) => {

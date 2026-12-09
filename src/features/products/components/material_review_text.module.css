@@ -144,3 +144,20 @@
   .left_col { grid-area: 2 / 1 / 4 / 2; }
   .left_col .piece_image { flex: 1 1 0; height: auto; min-height: 24rem; }
 }
+
+/* 12/9 채채: 흐린 조각 안내는 위 찾기 줄 대신 조각 단추 주황 점 + 그 조각을 볼 때만 사진 위 한 줄 */
+.piece_blurry { position: relative; }
+.piece_dot { display: inline-block; width: 0.45rem; height: 0.45rem; margin-left: 0.3rem; border-radius: 999px; background: #f59e0b; vertical-align: middle; }
+.piece_note { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; font-size: 0.75rem; color: #92400e; background: #fef3c7; border-radius: 0.375rem; padding: 0.2rem 0.5rem; flex-shrink: 0; }
+.piece_note button { border: 1px solid #f59e0b; border-radius: 999px; background: #fff; padding: 0.05rem 0.55rem; font-size: 0.75rem; color: #92400e; cursor: pointer; }
+
+/* 12/9 채채: 조각 단추만 한 줄로(줄바꿈 없이), 확대는 마우스를 올리면 돋보기 */
+.left_col .piece_nav { overflow-x: auto; scrollbar-width: thin; }
+.left_col .piece_pill { white-space: nowrap; flex-shrink: 0; }
+.left_col .piece_image { position: relative; align-items: center; }
+.left_col .piece_big { display: block; }
+/* 찾기 줄은 한 줄 높이로 고정(넘치면 옆으로 밀어 보기) — 고쳐 쓰는 중 칩이 늘어 줄바꿈되며 글 상자가 밀리던 것 막기 */
+.find_keep { display: flex !important; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
+.find_keep > div { flex-wrap: nowrap; flex-shrink: 0; }
+/* 12/9 채채: 터치패드로 글 상자 · 사진 끝까지 밀면 팝업 · 뒤 화면까지 같이 움직였다 → 스크롤을 그 상자 안에서 멈춘다 */
+.piece_image, .source, .text, .input, .original_box { overscroll-behavior: contain; }

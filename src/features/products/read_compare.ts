@@ -149,7 +149,7 @@ export function merge_reads(first: string, second: string): { text: string; diff
   const plain = (s2: string) => s2.split(MARK).join('').replace(/\(보이는 글자:\s*/g, '').replace(/\)$/, '').trim();
   // 7차: 미만 · 이상 기호(<, ≤, >, ±, ~)는 글자가 없어도 뜻을 바꾼다 ('10 mg' ⇄ '< 10 mg')
   const SIGN = /[<>≤≥≦≧＜＞±~∼]/;
-  const minor = (ts: Token[], src: string) => ts.every((t) => !SIGN.test(t.norm) && (SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end))));
+  const minor = (ts: Token[], src: string) => ts.every((t) => !t.unclear && !SIGN.test(t.norm) && (SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end))));
   const one_line = (src: string, from: number, to: number) => !src.slice(from, to).includes('\n');
   const anchored = new Set<number>();
   // 12/9 PR #46 6차: 한쪽에만 낱말이 더 있는 경우('냉동' ⇄ '냉동 금지')도 표시한다. 같은 줄에서 바로 옆 낱말이 서로 맞을 때만
@@ -159,16 +159,49 @@ export function merge_reads(first: string, second: string): { text: string; diff
     const from = rb[0].start, to = rb[rb.length - 1].end;
     if (!one_line(second, from, to)) return;
     const extra = second.slice(from, to).trim();
+    // 11차: 둘째가 옆에 [판독 불가]를 더 적었으면(못 읽은 글자가 더 있음) 옆 낱말을 '보이는 글자'만 남기고 표시한다
+    const unsure = rb.some((t) => t.unclear);
     const put = (at: number, text: (word: string) => string) => {
       if (anchored.has(at) || a[at].unclear) return false;
       anchored.add(at);
       const word = first.slice(a[at].start, a[at].end);
-      diffs.push({ first: word, second: text(word) });
-      edits.push({ start: a[at].start, end: a[at].end, text: `${MARK}(보이는 글자: ${word} 또는 ${text(word)})` });
+      diffs.push({ first: word, second: unsure ? MARK : text(word) });
+      edits.push({ start: a[at].start, end: a[at].end, text: unsure ? `${MARK}(보이는 글자: ${word})` : `${MARK}(보이는 글자: ${word} 또는 ${text(word)})` });
       return true;
     };
     if (ap >= 0 && one_line(second, b[match[ap]].end, from) && put(ap, (w) => `${w} ${extra}`)) return;
     if (an >= 0 && one_line(second, to, b[match[an]].start)) put(an, (w) => `${extra} ${w}`);
+  };
+  /** 줄바꿈을 기준으로 나눈 낱말 묶음 */
+  const lines_of = (ts: Token[], src: string) => {
+    const out: Token[][] = [];
+    ts.forEach((t, k) => { if (k === 0 || !one_line(src, ts[k - 1].end, t.start)) out.push([]); out[out.length - 1].push(t); });
+    return out;
+  };
+  /** 서로 다른 조각 한 쌍(첫째의 한 줄 안)을 견줘 표시한다 */
+  const compare = (ra: Token[], rb: Token[]) => {
+    if (ra.length > MAX_RUN || rb.length > MAX_RUN) return;                        // 너무 긴 차이
+    if (ra.every((t) => t.unclear || SEP.has(t.norm))) return;                     // 첫째가 이미 [판독 불가]
+    if (ra.every((t) => SEP.has(t.norm)) && rb.every((t) => SEP.has(t.norm))) return; // 기호만 다름
+    const start = ra[0].start, end = ra[ra.length - 1].end;
+    const one = first.slice(start, end);
+    if (one.includes('\n')) return;                                               // 줄을 넘는 차이는 줄 나눔 차이
+    const two = second.slice(rb[0].start, rb[rb.length - 1].end).replace(/\s*\n\s*/g, ' ');
+    const p1 = plain(one), p2 = plain(two);
+    const q1 = p1.replace(/\s/g, ''), q2 = p2.replace(/\s/g, '');
+    // 9차: 둘째 판독이 같은 글자를 [판독 불가: 베트남]으로 적었으면(읽긴 했지만 자신 없음) 첫째가 또렷이 적었어도 표시를 남긴다.
+    // (전에는 보이는 글자가 같다고 표시를 버려 '제조국: 베트남'이 값이 됐다. 조리법 같은 문장의 표시는 relax_unclear가 다시 푼다)
+    if (q1 && q1 === q2 && rb.some((t) => t.unclear)) {
+      diffs.push({ first: p1, second: MARK });
+      edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1})` });
+      return;
+    }
+    if (q1 === q2 || (NO_TEXT.test(q1) && NO_TEXT.test(q2))) return;
+    if ((q1.startsWith(q2) && PARTICLE.test(q1.slice(q2.length))) || (q2.startsWith(q1) && PARTICLE.test(q2.slice(q1.length)))) return;
+    const line_start = first.lastIndexOf('\n', start - 1) + 1, line_end = first.indexOf('\n', end);
+    if (!matters(first.slice(line_start, line_end < 0 ? first.length : line_end), p1, p2)) return;
+    diffs.push({ first: p1, second: p2 || '?' });
+    edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1} 또는 ${p2 || '?'})` });
   };
   let i = 0, prev_b = -1, last_a = -1;
   while (i < a.length) {
@@ -191,30 +224,53 @@ export function merge_reads(first: string, second: string): { text: string; diff
       }
       continue;
     }
-    if (ra.length > MAX_RUN || rb.length > MAX_RUN) continue;                      // 너무 긴 차이
-    if (ra.every((t) => t.unclear || SEP.has(t.norm))) continue;                   // 첫째가 이미 [판독 불가]
-    if (ra.every((t) => SEP.has(t.norm)) && rb.every((t) => SEP.has(t.norm))) continue; // 기호만 다름
-    const start = ra[0].start, end = ra[ra.length - 1].end;
-    const one = first.slice(start, end);
-    if (one.includes('\n')) continue;                                             // 줄을 넘는 차이는 줄 나눔 차이
-    const two = second.slice(rb[0].start, rb[rb.length - 1].end).replace(/\s*\n\s*/g, ' ');
-    const p1 = plain(one), p2 = plain(two);
-    const q1 = p1.replace(/\s/g, ''), q2 = p2.replace(/\s/g, '');
-    // 9차: 둘째 판독이 같은 글자를 [판독 불가: 베트남]으로 적었으면(읽긴 했지만 자신 없음) 첫째가 또렷이 적었어도 표시를 남긴다.
-    // (전에는 보이는 글자가 같다고 표시를 버려 '제조국: 베트남'이 값이 됐다. 조리법 같은 문장의 표시는 relax_unclear가 다시 푼다)
-    if (q1 && q1 === q2 && rb.some((t) => t.unclear)) {
-      diffs.push({ first: p1, second: MARK });
-      edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1})` });
-      continue;
+    // 11차: 다른 곳이 두 줄 이상에 걸치면('제조국: 베트남 / 검사일' ⇄ '제조국: [판독 불가] / 검수일') 전에는 '줄 나눔 차이'로 보고 통째로 넘어가
+    // 둘째 판독의 [판독 불가]도, 서로 다르게 읽은 값(베트남 ⇄ 태국)도 사라졌다. 줄 단위로 나눠 같은 자리 줄끼리 견준다.
+    // 줄 수가 서로 다르면 자리를 맞출 수 없으므로, 맞은 낱말에 이어지는 첫 줄 · 끝 줄만 견준다 (나머지 [판독 불가]는 아래 guard가 챙긴다)
+    const la = lines_of(ra, first), lb = lines_of(rb, second);
+    if (la.length === 1) compare(ra, rb);
+    else if (la.length === lb.length) la.forEach((seg, k) => compare(seg, lb[k]));
+    else {
+      const head = s > 0 && match[s - 1] >= 0 && one_line(first, a[s - 1].end, ra[0].start) && one_line(second, b[prev_b].end, rb[0].start);
+      const tail = i < a.length && one_line(first, ra[ra.length - 1].end, a[i].start) && one_line(second, rb[rb.length - 1].end, b[next_b].start);
+      if (head) compare(la[0], lb[0]);
+      if (tail && lb.length > (head ? 1 : 0)) compare(la[la.length - 1], lb[lb.length - 1]);
     }
-    if (q1 === q2 || (NO_TEXT.test(q1) && NO_TEXT.test(q2))) continue;
-    if ((q1.startsWith(q2) && PARTICLE.test(q1.slice(q2.length))) || (q2.startsWith(q1) && PARTICLE.test(q2.slice(q1.length)))) continue;
-    const line_start = first.lastIndexOf('\n', start - 1) + 1, line_end = first.indexOf('\n', end);
-    if (!matters(first.slice(line_start, line_end < 0 ? first.length : line_end), p1, p2)) continue;
-    diffs.push({ first: p1, second: p2 || '?' });
-    edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1} 또는 ${p2 || '?'})` });
   }
   if (last_a === a.length - 1 && a.length) extra_in_second(b.slice(prev_b + 1), last_a, -1);
+  // 11차 불변식: 둘째 판독이 [판독 불가]로 적은 자리는, 첫째가 또렷이 적었더라도 표시 없이 사라지면 안 된다.
+  // 위에서 표시하지 못한 것(차이가 길거나, 줄 수가 달라 자리를 못 맞춘 것)을 여기서 챙긴다:
+  // 둘째의 같은 줄에서 앞(없으면 뒤)의 맞은 낱말을 기준으로 첫째의 그 줄 나머지를 표시하고, 기준이 없으면 그 사이의 첫째 글 전체를 줄마다 표시한다
+  const back = new Int32Array(b.length).fill(-1);
+  match.forEach((j, k) => { if (j >= 0) back[j] = k; });
+  const covered = (from: number, to: number) => edits.some((e) => e.start < to && from < e.end);
+  for (let j = 0; j < b.length; j++) {
+    if (!b[j].unclear || back[j] >= 0) continue;
+    let pb = j - 1; while (pb >= 0 && back[pb] < 0) pb--;
+    let nb = j + 1; while (nb < b.length && back[nb] < 0) nb++;
+    const run = a.slice(pb >= 0 ? back[pb] + 1 : 0, nb < b.length ? back[nb] : a.length);
+    // 둘째의 같은 줄에 맞은 낱말이 있으면 그 낱말이 기준: 첫째의 그 줄에서 기준 바로 뒤(앞)의 낱말들 —
+    // 둘째의 그 줄에 짝이 있는 낱말이 나오기 전까지 (짝이 없는 낱말 + 짝이 둘째의 다른 줄에 잡힌 낱말: '인증: 대한민국' ⇄ '인증: [판독 불가] / 검수자: 대한민국').
+    // 그런 낱말이 없으면 기준 낱말 자체('제조국: 베트남' ⇄ '제조국: 베트남 [판독 불가]': 못 읽은 글자가 더 있다),
+    // 기준이 기호뿐이면(첫째가 값을 다음 줄에 적음) 그 사이의 첫째 글 전체
+    const prev_same = pb >= 0 && one_line(second, b[pb].end, b[j].start);
+    const next_same = !prev_same && nb < b.length && one_line(second, b[j].end, b[nb].start);
+    const on_line = (k: number) => match[k] >= 0 && one_line(second, Math.min(b[j].start, b[match[k]].start), Math.max(b[j].end, b[match[k]].end));
+    const beside: Token[] = [];
+    if (prev_same) for (let k = back[pb] + 1; k < a.length && one_line(first, a[back[pb]].end, a[k].start) && !on_line(k); k++) beside.push(a[k]);
+    if (next_same) for (let k = back[nb] - 1; k >= 0 && one_line(first, a[k].end, a[back[nb]].start) && !on_line(k); k--) beside.unshift(a[k]);
+    const anchor = prev_same ? a[back[pb]] : next_same ? a[back[nb]] : undefined;
+    const range = beside.length ? beside : anchor && !anchor.unclear && !SEP.has(anchor.norm) ? [anchor] : run;
+    if (!range.length) continue;
+    if (covered(range[0].start, range[range.length - 1].end)) continue;
+    for (const seg of lines_of(range, first)) {
+      const start = seg[0].start, end = seg[seg.length - 1].end;
+      if (seg.every((t) => t.unclear || SEP.has(t.norm)) || covered(start, end)) continue;
+      const word = plain(first.slice(start, end));
+      diffs.push({ first: word, second: MARK });
+      edits.push({ start, end, text: `${MARK}(보이는 글자: ${word})` });
+    }
+  }
   edits.sort((x, y) => x.start - y.start);
   let text = first;
   for (const e of edits.reverse()) text = text.slice(0, e.start) + e.text + text.slice(e.end);
