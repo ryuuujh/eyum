@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, ean13_ok, other_variant_name, same_name_base } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, ean13_ok, other_variant_name, same_name_base, strip_unclear } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -344,12 +344,12 @@ export function heavy_unclear_pieces(text: string): { piece: number; count: numb
 
 /** 12/9 채채: 조각을 비워도 끝자리 검증이 맞는 13자리 바코드 줄은 남긴다 (컵또떡 조각 4: 바코드는 또렷한데 조각째 빠져 매번 직접 입력).
  *  이름표가 없으면 칸 뽑기가 알아보게 '바코드: 8809990915316'으로 적는다 */
+// 12/9 밤 채채: 줄 앞에 '[[판독 불가](보이는 글자: 바코드 또는 마크)]'가 붙어도 숫자가 또렷하면 남긴다 (표시를 뺀 뒤 끝자리 검증). 늘 '바코드: 숫자'로 적는다
 function barcode_line(line: string): string | null {
-  if (line.includes(MARK)) return null;
-  const m = line.match(/(?<!\d)\d(?:[ -]?\d){12}(?!\d)/);
+  const m = strip_unclear(line, ' ').match(/(?<!\d)\d(?:[ -]?\d){12}(?!\d)/);
   const digits = m?.[0].replace(/\D/g, '') ?? '';
   if (!m || !ean13_ok(digits)) return null;
-  return /바코드|barcode|EAN|GTIN/i.test(line) ? line.trim() : `바코드: ${digits}`;
+  return `바코드: ${digits}`;
 }
 /** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
 function keep_lines(body: string[], mine: string[]): string[] {

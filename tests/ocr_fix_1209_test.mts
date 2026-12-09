@@ -31,7 +31,11 @@ test('① 비운 조각에서 바코드 줄은 남고 끝자리가 틀린 13자�
   const bad = blank_heavy_pieces(`[조각 1]\n${heavy_piece('8 809990 915317')}`);
   assert.doesNotMatch(bad, /8809990915317|809990/);
   const labeled = blank_heavy_pieces(`[조각 1]\n${heavy_piece('바코드 8809990915316')}`);
-  assert.match(labeled, /^바코드 8809990915316$/m);
+  assert.match(labeled, /^바코드: 8809990915316$/m);
+  // 줄 앞에 판독 불가 표시가 붙어도 숫자가 또렷하고 끝자리가 맞으면 남긴다
+  const marked = blank_heavy_pieces(`[조각 1]\n${heavy_piece(`[${U}(보이는 글자: 바코드 또는 마크)] 8 809990 915316`)}`);
+  assert.match(marked, /^바코드: 8809990915316$/m);
+  assert.deepEqual(heavy_unclear_pieces(marked), []);
 });
 
 test('② 등록된 이름 후보로 판독 불가 자리를 바꾸고, 없으면 그대로 둔다', () => {
@@ -128,4 +132,21 @@ test('⑤ 사진 영양값: 원문에 없는 숫자 · %와 안 맞는 숫자는
     const typed = await read_material({ form }, `제품명: ${form.p.name_ko}\n${table('0.85g')}`, {}, '가상 포장사양서.txt', undefined, false, false);
     assert.equal(typed.changes.find((c) => c.key === field.key)?.hold, undefined);
   } finally { delete process.env.OPENAI_MODEL; delete process.env.OPENAI_API_KEY; }
+});
+
+test('⑥ 열량: 2,000kcal 기준 문장은 열량이 아니고, 탄수화물 · 단백질 · 지방 계산이 안 맞으면 영양정보 보류', async () => {
+  const { check_nutrition } = await import('@/features/products/nutrition_check');
+  const { hold_unsupported_numbers } = await import('@/features/products/source_numbers');
+  const note = '1일 영양성분 기준치에 대한 비율(%)은 2,000kcal 기준이므로 개인의 필요 열량에 따라 다를 수 있습니다.';
+  const ok_table = ['탄수화물 | 60g | 18%', '단백질 | 6g | 11%', '지방 | 0.85g | 2%', note, '268kcal'].join('\n');
+  assert.deepEqual(check_nutrition(ok_table).filter((x) => /kcal/.test(x.found)), []);
+  assert.deepEqual(check_nutrition(['탄수화물 | 60g', '단백질 | 6g', '지방 | 0.85g', '열량 2000 kcal 기준'].join('\n')).filter((x) => /kcal/.test(x.found)), []);
+  const bad_table = ['총 내용량 110g | 268kcal', '나트륨 | 480mg | 24%', '탄수화물 | 63g | 19%', '지방 | 6g | 11%', '단백질 | 6g | 11%', note].join('\n');
+  const hit = check_nutrition(bad_table).find((x) => /kcal/.test(x.found));
+  assert.equal(hit?.found, '268kcal');
+  assert.match(hit?.expected ?? '', /330kcal/);
+  const label = { key: 'product:p1:label_nutrition', scope: '컵또떡', label: '완제품 표시 영양정보', current: null, value: '총 내용량 110 g 기준: 나트륨 480 mg, 탄수화물 63 g, 지방 6 g, 단백질 6 g', answer: '' as const };
+  const held = hold_unsupported_numbers([label], bad_table)[0];
+  assert.match(held.hold ?? '', /열량 268kcal과 탄수화물·단백질·지방 계산\(약 330kcal\)이 맞지 않음/);
+  assert.equal(hold_unsupported_numbers([{ ...label, value: '탄수화물 60 g, 지방 0.85 g, 단백질 6 g' }], ok_table)[0].hold, undefined);
 });

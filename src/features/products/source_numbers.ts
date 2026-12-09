@@ -54,6 +54,11 @@ export function hold_unsupported_numbers(changes: Change[], source: string): Cha
     if (missing.length) {
       return { ...c, hold: `${missing.map((a) => `${a.name} ${a.raw}`).join(', ')}은(는) 자료에 없는 숫자. 사진을 보고 직접 입력` };
     }
+    // 12/9 밤 채채: 열량과 탄수화물 · 단백질 · 지방 계산이 안 맞으면 그 넷 중 하나라도 든 영양값을 보류한다 (어느 숫자가 틀렸는지 모름)
+    const energy = mismatches.find((m) => m.name === '열량' && m.expected.startsWith('계산하면'));
+    if (energy && got.some((a) => /열량|탄수화물|단백질|(?<![화스])지방/.test(a.name))) {
+      return { ...c, hold: `열량 ${energy.found}과 탄수화물·단백질·지방 ${energy.expected.replace('계산하면 ', '계산(')})이 맞지 않음. 사진을 보고 확인` };
+    }
     const off = mismatches.find((m) => m.name && got.some((a) => a.n === m.n && (a.name.includes(m.name) || m.name.includes(a.name))));
     if (off) return { ...c, hold: `${off.name} ${off.found}이(가) 표의 %·열량과 맞지 않음(${off.expected}). 사진을 보고 확인` };
     return c;
