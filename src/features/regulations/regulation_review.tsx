@@ -43,6 +43,8 @@ import {
   type FlowMove, type FlowStage, type FlowTarget, type ReviewFlow,
 } from "./review_flow";
 import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, shown_to_record } from "./review_nav";
+import { default_result_title, title_of as result_title_of } from "./result_title";
+import { ResultTitleForm } from "./result_title_form";
 import styles from "./regulations.module.css";
 
 const fr_answer_guide = {
@@ -805,6 +807,12 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const [result_saves, set_result_saves] = useState<ResultSaves>({});
   const result_save = save_of(result_saves, country.code);
   const result_busy = useRef(new Set<CountryCode>());
+  // ‘검토 결과 저장’을 눌러 연 이력 제목 입력(2026-12-09). 연 국가에서만 보이고, 국가를 바꾸거나 ‘새 검토 시작’을 누르면 닫는다.
+  // initial은 연 순간의 기본 제목(제품명 · 수출국명 · 그날 날짜)이다.
+  const [title_form, set_title_form] = useState<{ country: CountryCode; initial: string } | null>(null);
+  // 국가를 떠나는 순간 연 제목 입력을 닫는다(2026-12-09 후속). 돌아와도 다시 열리지 않고, 버튼을 눌러야 그때의 기본 제목으로 새로 연다.
+  // 제목 입력만 닫는다: 국가별 검토 초안·결과 저장 상태(실패한 저장의 ‘다시 시도’ 포함)는 그대로다.
+  if (title_form && title_form.country !== country.code) set_title_form(null);
   // 싱가포르 ‘다음 질문’: 지금 제품·답의 익명 사실표로 서버에 요청한다(제품코드 + 사실표가 키, 제품 간에 섞지 않음).
   // 서버가 관련 규칙 후보와 열린 사실을 찾고, 모델이 그중 하나를 골라 질문을 쓴다. 실패하면 규칙 순서의 기본 질문.
   // 진행 초안을 불러오는 동안에는 요청하지 않는다(불러온 답으로 사실표가 바뀌므로).
@@ -942,6 +950,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
     if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice");
     set_result_saves((old) => with_save(old, country.code, { status: "idle" }));
+    set_title_form(null);
     if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
     set_guide(null);
     set_docs_open(false);
@@ -1027,15 +1036,22 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 지금 제품·국가에서 올리는 중인 증빙(이 화면은 이 제품만 다룬다). 다른 국가의 업로드는 막지 않는다.
   const uploading_now = Object.values(uploads).some((upload) => upload.country === country.code && upload.status === "uploading");
   const block = result_block(!!store, evidence_load, uploading_now);
-  function save_result() {
+  // 버튼: 실패한 저장의 ‘다시 시도’는 같은 요청 ID·스냅샷·제목으로 바로 보낸다. 그 밖에는 제목 입력을 연다(저장은 제목을 정한 뒤).
+  function open_title() {
+    if (!store || block || result_busy.current.has(country.code)) return;
+    if (result_now?.status === "failed") { save_result(); return; }
+    set_title_form({ country: country.code, initial: default_result_title(product.name, country.name, new Date()) });
+  }
+  function save_result(title?: string) {
     const code = country.code;
     if (!store || block || result_busy.current.has(code)) return;
+    set_title_form(null);
     result_busy.current.add(code);
     // 지금 내용의 실패한 저장이면 그 요청 ID·스냅샷으로 다시 보낸다(result_save.ts result_request). 아니면 새 요청 ID.
     // 이력의 답한 질문 문장은 답한 순간의 기록(history_title), 미답 질문은 지금 제목.
     // 준비 완료는 누른 순간 화면의 체크 상태(ready_now)다. 자동 임시 저장의 응답을 기다리지 않는다.
     void send_result_save({
-      store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key,
+      store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key, title,
       on_state: (next) => set_result_saves((old) => (next.status === "idle" ? old : with_save(old, next.country, next))),
       build: () => build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
         (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
@@ -1049,11 +1065,14 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const account_note = <AccountNote account={account} />;
   // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
   const result_now = result_for(result_save, country.code, result_key);
+  // 제목 입력은 연 국가에서, 저장할 수 있을 때만 보인다(저장 중·막힘·계정 없음이면 닫힌 것으로 본다).
+  const title_open = !!title_form && title_form.country === country.code && !!store && !block && result_now?.status !== "saving";
   // 저장 버튼과 그 설명(aria-describedby). 계정 연결 미설정이면 두 요소를 한 줄로 묶어 설명을 버튼 바로 옆에 둔다(좁으면 버튼 아래로 줄바꿈).
   const save_button = <>
       <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
         disabled={!!block || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
-        onClick={save_result}>
+        aria-expanded={result_now?.status === "failed" ? undefined : title_open} aria-controls={title_open ? `${ids.save_result}_title` : undefined}
+        onClick={() => (title_open ? set_title_form(null) : open_title())}>
         {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
       </button>
       <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note data-account-notice={account.mode === "unconfigured" ? "unconfigured" : undefined}>
@@ -1062,10 +1081,16 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : block === "evidence_loading" ? "증빙 목록을 확인하는 중이에요. 확인이 끝나면 첨부한 증빙과 함께 저장할 수 있어요."
           : block === "evidence_failed" ? "증빙 목록을 불러오지 못해 결과를 저장할 수 없어요. 체크리스트의 ‘증빙 목록 다시 불러오기’를 눌러 주세요."
           : block === "evidence_uploading" ? "증빙 업로드가 끝나면 저장할 수 있어요. 올린 파일이 체크리스트에 보인 뒤 저장해 주세요."
-          : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
+          : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 완료 체크·첨부한 증빙을 내 검토 이력에 한 건으로 저장합니다."}
+          : title_open ? "이력 제목을 확인하고 ‘이 제목으로 저장’을 누르면 저장돼요."
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 상태·첨부한 증빙을 제목을 붙여 내 검토 이력에 한 건으로 저장합니다. 저장할 때마다 별도 이력이 남아요."}
       </p>
+      {title_open && title_form && <div id={`${ids.save_result}_title`} className={styles.title_slot}>
+        <ResultTitleForm key={`${title_form.country}:${title_form.initial}`} id={`${ids.save_result}_title_input`} initial={title_form.initial}
+          on_submit={(title) => save_result(title)}
+          on_cancel={() => { set_title_form(null); document.getElementById(ids.save_result)?.focus({ preventScroll: true }); }} />
+      </div>}
   </>;
   const result_actions = <>
     {questions.length > 0 && <button type="button" data-flow="edit" onClick={() => { const target = edit_target(questions, answers); if (target) go_target(target); }}>답변 수정</button>}

@@ -26,7 +26,8 @@ export type EvidenceUpload = {
   file: Blob; file_name: string; mime_type: string;
 };
 
-export type ResultSummary = { id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string };
+// title: 사용자가 저장할 때 정한 이력 제목(2026-12-09). 제목 칸 이전 이력은 null(화면이 result_title.ts title_of로 기본 형식을 보인다).
+export type ResultSummary = { id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string; title: string | null };
 export type SavedResult = ResultSummary & { snapshot: unknown };
 export type ReviewStore = {
   user_id: string;
@@ -37,8 +38,9 @@ export type ReviewStore = {
   save_draft_on_exit: (product_code: string, country: CountryCode, draft: DraftPayload) => boolean;
   list_results: () => Promise<ResultSummary[]>;
   get_result: (id: string) => Promise<SavedResult | null>;
-  // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과를 돌려준다.
-  save_result: (request_id: string, snapshot: ReviewSnapshot) => Promise<ResultSummary>;
+  // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
+  // title: 이력 제목(result_title.ts clean_result_title을 거친 값). 생략하면 제목 없이(null) 저장한다.
+  save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
   // 서류별 증빙: 한 제품의 내 증빙 목록(모든 국가), 올리기(같은 id면 한 건), 열기(그 제품·국가의 내 파일일 때만 서명 주소, 아니면 null)
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
@@ -54,7 +56,7 @@ const app_country = (code: string): CountryCode | null => {
   const lower = code.toLowerCase() as CountryCode;
   return draft_countries.includes(lower) ? lower : null;
 };
-const summary_columns = "id, product_code, product_name, country_code, pending_count, saved_at";
+const summary_columns = "id, product_code, product_name, country_code, pending_count, saved_at, title";
 const evidence_columns = "id, product_code, country_code, doc_key, entry, file_name, mime_type, size_bytes, created_at";
 type EvidenceRow = { id: string; product_code: string; country_code: string; doc_key: string; entry: string; file_name: string; mime_type: string; size_bytes: number; created_at: string; object_path?: string };
 function to_evidence(row: EvidenceRow): EvidenceFile | null {
@@ -73,11 +75,12 @@ export function evidence_body(file: Blob, mime_type: string): Blob {
   return file.type === mime_type ? file : new Blob([file], { type: mime_type });
 }
 
-type ResultRow = { id: string; product_code: string; product_name: string; country_code: string; pending_count: number; saved_at: string; snapshot?: unknown };
+type ResultRow = { id: string; product_code: string; product_name: string; country_code: string; pending_count: number; saved_at: string; title?: string | null; snapshot?: unknown };
 
 function to_summary(row: ResultRow): ResultSummary | null {
   const country = app_country(row.country_code);
-  return country ? { id: row.id, product_code: row.product_code, product_name: row.product_name, country, pending_count: row.pending_count, saved_at: row.saved_at } : null;
+  return country ? { id: row.id, product_code: row.product_code, product_name: row.product_name, country, pending_count: row.pending_count, saved_at: row.saved_at,
+    title: typeof row.title === "string" && row.title ? row.title : null } : null;
 }
 
 // 페이지를 떠날 때의 요청 한도(브라우저 keepalive 본문 합계 64KiB)보다 작게 둔다. 단위는 최종 JSON 본문의 UTF-8 바이트.
@@ -153,11 +156,11 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const summary = data ? to_summary(data as ResultRow) : null;
       return after(summary ? { ...summary, snapshot: (data as ResultRow).snapshot } : null);
     },
-    async save_result(request_id, snapshot) {
+    async save_result(request_id, snapshot, title) {
       await ensure();
       const row = {
         owner_id: user_id, request_id, product_code: snapshot.product.code, product_name: snapshot.product.name, country_code: db_country(snapshot.country.code),
-        pending_count: snapshot.pending_count, snapshot, snapshot_version,
+        pending_count: snapshot.pending_count, snapshot, snapshot_version, ...(title ? { title } : {}),
       };
       const inserted = await results().insert(row).select(summary_columns).single();
       let data = inserted.data as ResultRow | null;

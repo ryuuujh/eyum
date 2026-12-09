@@ -490,6 +490,17 @@
 .save_pair { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 9px; }
 .save_pair > button { flex: none; }
 .save_note[data-account-notice="unconfigured"] { flex: 1 1 11rem; text-align: start; line-height: 1.45; }
+/* ‘검토 결과 저장’ 이력 제목 입력(2026-12-09): 버튼 줄 아래 한 줄 전체. 좁은 자리에서도 입력칸은 그 줄 너비를 넘지 않는다. */
+.title_slot { flex-basis: 100%; min-width: 0; }
+.title_form { display: grid; gap: 5px; min-width: 0; padding: 10px 11px; border: 1px solid var(--reg_line); border-radius: 8px; background: #f7f9f8; text-align: start; }
+.title_form label { color: var(--reg_ink); font-size: .8rem; font-weight: 650; }
+.title_form input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 9px; border: 1px solid #b9c8c1; border-radius: 6px;
+  background: #fff; color: var(--reg_ink); font: inherit; font-size: .85rem; }
+.title_form input:focus-visible { outline: 2px solid var(--reg_green); outline-offset: 1px; }
+.title_form input[aria-invalid="true"] { border-color: #a5372b; }
+.title_form small { color: var(--reg_muted); font-size: .74rem; line-height: 1.45; overflow-wrap: anywhere; }
+.title_form small.title_error { color: #a5372b; }
+.title_form .title_actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; }
 
 /* 내 검토 이력: 제목 옆 버튼과 화면 위에 뜨는 창(dialog). 열어도 아래 검토 화면은 그대로다. */
 .history_button { flex: none; min-height: 32px; padding: 4px 11px; border: 1px solid var(--color_primary_border, #b9d3c4); border-radius: 6px;
@@ -503,12 +514,13 @@
 .history_head .actions { margin: 0; }
 .history_body { display: grid; gap: 14px; padding: 14px 16px 18px; }
 .history_body > p { margin: 0; }
+.history_title { margin: 0 0 2px; font-size: .95rem; font-weight: 680; line-height: 1.45; overflow-wrap: anywhere; }
 .history_meta { margin: 0; font-size: .85rem; line-height: 1.55; }
 .history_meta small { color: var(--reg_muted); }
 .history_list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .history_list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 13px; border: 1px solid #d6e0e3;
   border-radius: 8px; background: white; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.history_list button strong { grid-column: 1; }
+.history_list button strong { grid-column: 1; overflow-wrap: anywhere; }
 .history_list button span:not([class]) { grid-column: 1; color: var(--reg_muted); font-size: .8rem; }
 .history_list button [class] { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 @media (max-width: 550px) {

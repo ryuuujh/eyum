@@ -64,6 +64,17 @@ export async function launch_browser(port: number) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: key_code, ...(text ? { text } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: key_code });
     },
+    // 실제 붙여넣기: 시스템 클립보드에 글자를 넣고 Ctrl+V(브라우저 ‘paste’ 명령)를 보낸다. 초점이 있는 입력칸에
+    // 브라우저 기본 붙여넣기(선택 영역 바꾸기·maxLength 적용·input 이벤트)가 일어난다.
+    async paste(text: string) {
+      await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // 헤드리스 창도 초점이 있는 문서로 둔다(클립보드 쓰기 조건)
+      await evaluate(`await navigator.clipboard.writeText(${JSON.stringify(text)}); return 1;`);
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2, commands: ['paste'] });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, modifiers: 2 });
+    },
+    // 키보드·입력기로 글자를 넣는 경로(Input.insertText). 초점이 있는 입력칸의 선택 영역에 넣는다.
+    insert_text: (text: string) => send('Input.insertText', { text }),
     async until(condition: string, ms = 20000) {
       const end = Date.now() + ms;
       while (Date.now() < end) { if (await evaluate<boolean>(`return !!(${condition});`)) return; await sleep(150); }

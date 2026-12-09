@@ -2,7 +2,8 @@
 
 // 내 검토 이력: 로그인한 사용자가 ‘검토 결과 저장’으로 남긴 결과 목록과 저장 당시 결과.
 //   - 규제 탭 제목 옆 버튼으로 연다. 제품을 고르지 않아도 열 수 있다. 화면 위에 뜨는 창(dialog)이라 열고 닫아도 작성 중인 검토는 그대로다.
-//   - 목록은 최신순(제품명·수출국·저장일시·판정 대기 건수). 항목을 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
+//   - 목록은 최신순(이력 제목, 제품명·수출국·저장일시, 판정 대기 건수). 제목은 저장할 때 정한 값이고, 제목 칸 이전 이력은
+//     ‘제품명 · 수출국명 · 저장일’ 형식으로 보인다(result_title.ts title_of, 2026-12-09). 같은 제품·국가를 여러 번 저장하면 각각 따로 보인다. 항목을 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
 //   - 계정이 바뀌면 화면이 이 창을 새로 만든다(selected_products.tsx의 key). 늦게 도착한 응답은 요청 번호로 버린다.
 //   - 내려받기는 이번 범위가 아니다(feature_spec.md ‘향후’).
 //   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
@@ -14,6 +15,7 @@ import { useEvidenceOpen } from "./use_evidence_open";
 import { format_time } from "./regulation_review";
 import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
+import { title_of } from "./result_title";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import styles from "./regulations.module.css";
 
@@ -85,6 +87,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <p>{account.mode === "signed_out" ? "내 검토 이력은 로그인한 계정에만 저장돼요." : account_notice[account.mode]}</p>
         {account.mode === "signed_out" && <Link href={workspace_href("/login_management", country)}>로그인하러 가기</Link>}
       </div> : detail ? <div className={styles.history_body} data-history-detail={detail.summary.id}>
+        <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
         <p className={styles.history_meta}>
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
           {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시 내용이에요. 이후 제품 정보·규칙·답이 바뀌어도 이 결과는 바뀌지 않아요.</small>
@@ -99,8 +102,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {list.status === "failed" && <p role="alert">이력을 불러오지 못했어요. <button type="button" onClick={load_list}>다시 시도</button></p>}
         {list.status === "ready" && (list.items.length ? <ol className={styles.history_list}>{list.items.map((item) => <li key={item.id}>
           <button type="button" data-history-item={item.id} onClick={() => show(item)}>
-            <strong>{item.product_name}</strong>
-            <span>{country_name(item.country)} · {format_time(item.saved_at)}</span>
+            <strong data-history-item-title>{title_of(item)}</strong>
+            <span>{item.product_name} · {country_name(item.country)} · {format_time(item.saved_at)}</span>
             <span className={item.pending_count ? styles.badge_pending : styles.badge_confirmed}>판정 대기 {item.pending_count}건</span>
           </button>
         </li>)}</ol> : <p role="status">아직 저장한 검토 결과가 없어요. ③ 체크리스트에서 ‘검토 결과 저장’을 누르면 여기에 남아요.</p>)}
