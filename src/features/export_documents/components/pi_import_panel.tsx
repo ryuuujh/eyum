@@ -269,7 +269,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.pack != null ? <b>{x.pack.toLocaleString("en-US")}개{x.ctn ? ` (${x.ctn}박스)` : " (박스당 입수 미등록, 박스 수 계산 불가)"}</b> : "미반영"}</td>
-                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price || !x.price_unresolved ? (switch_to ? "비워짐 (통화 변경 · 직접 입력)" : "지금 단가 유지") : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price || !x.price_unresolved ? (switch_to ? (doc.items[x.code]?.price === 0 ? `F.O.C 유지 (${money_price(0, ci_cur)})` : "비워짐 (통화 변경 · 직접 입력)") : "지금 단가 유지") : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}

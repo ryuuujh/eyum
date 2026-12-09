@@ -8,6 +8,8 @@ import { normalize_doc } from '@/features/export_documents/storage';
 import { fta_decision } from '@/features/export_documents/fta_origin';
 import { cipl_blockers, doc_origin, form_data, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_en, origin_unknown, output_blockers, product_lines, weight_mismatch } from '@/features/export_documents/calc';
 import { stale_pending } from '@/features/export_documents/origin_statement';
+import { is_korea_origin } from '@/features/export_documents/fta_origin';
+import { origin_country, origin_kind } from '@/features/export_documents/calc';
 import { free_origin_items, origin_undecided, cipl_issues } from '@/features/export_documents/calc';
 import { build_lanes, build_declaration, lane_origin } from '@/features/export_declaration/rules';
 
@@ -271,4 +273,47 @@ test('PI 문구: 다른 통화 단가로 통화를 바꾸면 TBD 품목 안내�
   assert.equal(other.price, null);
   assert.ok(!other.notes.some((n) => /지금 단가 유지/.test(n)), other.notes.join(' / '));
   assert.ok(other.notes.some((n) => /EUR로 바꾸며 지금 단가 비워짐/.test(n)));
+});
+
+// ---------- 5029ef8 후속 ①② ----------
+test('후속 ①: 한국 이름·코드 표기는 모두 한국, 다른 말이 섞이면 아님', () => {
+  for (const v of ['Korea (KR)', '대한민국(KR)', 'KR - Korea', 'Republic of Korea (KOR)', 'Korea, Republic of', 'South Korea', 'R.O.Korea', '한국산', 'Made in Korea'])
+    assert.equal(is_korea_origin(v), true, v);
+  for (const v of ['North Korea', 'Korea (CN)', 'China (KR)', 'Japan', 'EU']) assert.equal(is_korea_origin(v), false, v);
+});
+
+test('후속 ①: 괄호 코드가 붙은 국가, 이름과 코드가 다르면 정할 수 없음', () => {
+  assert.equal(origin_country('Vietnam (VN)')?.code, 'vn');
+  assert.equal(origin_country('중국(CN)')?.code, 'cn');
+  assert.equal(origin_country('Korea (KR)')?.code, 'kr');
+  assert.equal(origin_country('China (VN)'), null);
+  assert.deepEqual(['대한민국', 'Korea (KR)', 'China', 'Vietnam (VN)', 'EU', 'Narnia', '', null].map(origin_kind),
+    ['korea', 'korea', 'foreign', 'foreign', 'unclear', 'unclear', 'none', 'none']);
+});
+
+test('후속 ①: 국가를 정할 수 없는 원산지 값은 비원산지로 보지 않고 문안을 넣지 않음 (확인 요청)', () => {
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.currency = 'EUR';
+  doc.items = { A: { ctn: 1, price: 10 }, B: { ctn: 1, price: 10 } } as never;
+  const lines = product_lines([product('A', '대한민국'), product('B', 'EU')], doc);
+  assert.deepEqual(origin_unknown(lines, []), ['B(국가 확인 불가: "EU")']);
+  assert.equal(origin_all_foreign(product_lines([product('A', 'China'), product('B', 'EU')], doc), []), false);
+  const d = fta_decision('fr', 20, 'EUR', null, origin_unknown(lines, []), { on: true })!;
+  assert.deepEqual([d.add, d.can_on, d.check], [false, false, true]);
+  assert.match(d.note, /국가 확인 불가/);
+  // Korea (KR) 무상 샘플은 한국 원산지 무상 품목으로 잡혀 문안 보류
+  doc.items.B = { ctn: 1, price: 0 } as never;
+  assert.deepEqual(free_origin_items(product_lines([product('A', '대한민국'), product('B', 'Korea (KR)')], doc), []), ['B']);
+});
+
+test('후속 ②: 외국산이 있는 송장의 원산지 모르는 란은 확인 대상, 한국산 확정 란은 KR, 외국산 없는 송장은 예전대로 KR', () => {
+  const doc = fresh_doc(); doc.shipper = { ...shipper };
+  doc.items = { A: { ctn: 1, price: 5 }, B: { ctn: 1, price: 5 } } as never;
+  const hs = (p: never, h: string) => ({ ...(p as object), hsk10: h, hs6: h.slice(0, 6) }) as never;
+  const lanes = (ps: never[]) => build_lanes(product_lines(ps, doc), []).map((l) => lane_origin(l, doc) as { kind: string; code?: string });
+  assert.deepEqual(lanes([product('A', 'China'), hs(product('B', null), '2103909090')]).map((c) => c.kind === 'code' ? c.code : c.kind), ['CN', 'fix']);
+  assert.deepEqual(lanes([product('A', 'China'), hs(product('B', '대한민국'), '2103909090')]).map((c) => c.kind === 'code' ? c.code : c.kind), ['CN', 'KR']);
+  assert.deepEqual(lanes([product('A', '대한민국'), hs(product('B', null), '2103909090')]).map((c) => c.kind === 'code' ? c.code : c.kind), ['KR', 'KR']);
+  // 수량 0인 외국산 품목은 송장에 없는 것으로 본다
+  doc.items.A = { ctn: 0, price: 5 } as never;
+  assert.deepEqual(lanes([product('A', 'China'), hs(product('B', null), '2103909090')]).map((c) => c.kind === 'code' ? c.code : c.kind)[1], 'KR');
 });

@@ -105,6 +105,8 @@ export type Lane = {
   nw: number;
   boxes: number;
   amt: number;
+  // 송장(수량 있는 품목 전체)에 한국 외 원산지가 있음 → 원산지를 모르는 란을 KR(고정값)로 채우지 않는다 (#39 5029ef8 후속 ②)
+  shipment_foreign?: boolean;
 };
 
 /**
@@ -127,6 +129,10 @@ export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] 
   acc.forEach((l) => add(l.hs, l.hs, l.a.hs_pending ?? "", false,
     { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt,
       origin: String(l.a.origin_country ?? "").trim() || null, origin_pending: l.a.origin_pending ?? null }, l.nw, l.ctn));
+  // CI/PL Country of Origin(doc_origin)과 같은 기준: 수량 있는 품목에 한국 외 원산지 값이 하나라도 있으면 KOREA 고정값을 쓰지 않는다
+  const foreign = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)]
+    .some((o) => String(o ?? "").trim() && !is_korea_origin(o));
+  lanes.forEach((l) => { l.shipment_foreign = foreign; });
   return lanes;
 }
 
@@ -290,6 +296,11 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
  */
 export function lane_origin(lane: Lane, doc: CiplDoc): Cell {
   const rows = lane.rows.some((r) => r.qty) ? lane.rows.filter((r) => r.qty) : lane.rows;
+  // 다른 란에 한국 외 원산지가 있는 송장이면, 원산지를 모르는 란도 KR로 채우지 않고 확인 대상 (#39 5029ef8 후속 ②: 별도 란으로 나뉘면 KR이 뜸)
+  if (lane.shipment_foreign && rows.some((r) => !r.origin)) {
+    const unknown = rows.filter((r) => !r.origin);
+    return fix(`란 품목 원산지 확인 필요: ${unknown.map((r) => `${r.desc}(${r.origin_pending ?? "미입력"})`).join(", ")}`);
+  }
   if (!rows.some((r) => r.origin && !is_korea_origin(r.origin))) {
     const origin = doc.origin.trim();
     return /^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(origin)

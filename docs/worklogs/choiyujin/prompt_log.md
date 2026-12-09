@@ -1345,3 +1345,13 @@
   - 시험: 검토자 시험 3개 추가(`qa_recheck_origin_outputs.mts` → `_test` 붙임), `pr39_recheck_test.mts` 5건 추가·기대값 1개 변경. 명세: CI/PL Country of Origin·PI 문구·FTA 무상 품목·검증 행·7장 질문, 수출신고서 원산지국가
 - 남은 점: 회사 인증수출자 여부와 무상 품목 가액 출처(담당자 → 기업), 원산지 미입력 부속물품을 빼고 적는 방식·외국산 표기 방식 팀 확인, 원산지별 란 구분 관세사 확인
 - 연동: 다른 Claude 세션에서 고친 위 내용을 확인해 커밋. 검토자 시험 `qa_recheck_origin_outputs_test`가 저장소 공통 실행 조건(react-server)에서 열리지 않아, 다른 검토자 시험과 같은 방식(`account_session` 가짜 모듈 + 동적 import)으로 import만 바꿈
+
+## 2026-12-09 / PR #39 5029ef8 후속 수정 (머지 후 실제 서류 작성 전)
+
+- 요청: 검토자 — 지난 네 가지 해결 확인, PR은 먼저 머지. 실제 서류 쓰기 전 ① 한국산 무상 샘플 제조국이 "Korea (KR)"이면 비원산지로 처리돼 FTA 문안이 들어감 ② 원산지 미확인 품목이 별도 신고 란으로 나뉘면 KR이 뜸. PI 미리보기 무상 0이 "비워짐"으로 보이는 표시는 나중에 고쳐도 됨. 담당자: 이 피드백 수정
+- 바뀐 점
+  - ①: `fta_origin.ts` `is_korea_origin`이 한국 이름·코드만으로 된 표기(괄호·대시 포함)를 한국으로 봄. `calc.ts` `origin_country`가 괄호 코드 표기를 찾고, `origin_kind`(korea·foreign·unclear·none) 추가 — 국가를 정할 수 없는 값은 FTA 판단에서 원산지 확인 전과 같이 문안을 넣지 않음, `origin_all_foreign`은 확인된 외국만
+  - ②: `export_declaration/rules.ts` `Lane.shipment_foreign`, 외국산이 있는 송장에서 원산지를 모르는 란은 KR 대신 확인 대상
+  - ③: `pi_import_panel.tsx` 통화를 바꿀 때 지금 단가가 무상 0인 행은 "F.O.C 유지 (€ 0.00)"
+  - 시험: 검토자 시험 3개 추가, `pr39_recheck_test.mts` 4건 추가. 명세: CI/PL 원산지 표기 판단·검증 행, 수출신고서 원산지국가
+- 남은 점: 같은 feature/export_documents 브랜치에서 커밋·푸시 후 develop으로 새 PR(담당자). 화면 표시 확인

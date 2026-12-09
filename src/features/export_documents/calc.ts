@@ -502,8 +502,12 @@ function pl_line(acc: boolean, desc: string, hs: string, unit: string, x: Parame
  * 제품 관리 원산지가 비었거나 확인 전인 품목 이름 (FTA 원산지신고 문안 판단, 수량 0 품목은 뺌). 확인 전이면 "이름(확인 전)"
  * (#39 5차 리뷰: 원산지 판정을 확인했을 때만 문안을 넣는다)
  */
-const origin_gap = (o: { origin_country?: string | null; origin_pending?: string | null }, name: string) =>
-  String(o.origin_country ?? "").trim() ? null : o.origin_pending ? `${name}(${o.origin_pending})` : `${name}(미입력)`;
+const origin_gap = (o: { origin_country?: string | null; origin_pending?: string | null }, name: string) => {
+  const kind = origin_kind(o.origin_country);
+  // 국가를 정할 수 없는 원산지 값도 한국산인지 몰라 문안을 넣지 않는다 (#39 5029ef8 후속 ①)
+  if (kind === "unclear") return `${name}(국가 확인 불가: "${String(o.origin_country).trim()}")`;
+  return kind !== "none" ? null : o.origin_pending ? `${name}(${o.origin_pending})` : `${name}(미입력)`;
+};
 export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
   ...lines.filter((l) => l.qty || l.ctn).map((l) => origin_gap(l.p, l.p.name_ko)),
   ...acc.filter((l) => l.qty).map((l) => origin_gap(l.a, accessory_label(l.a))),
@@ -511,7 +515,7 @@ export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
 /** 서류에 들어가는 품목이 모두 한국 외 원산지(확인된 값)인지. 품목이 없거나 원산지를 모르는 품목이 있으면 false (#39 6차 리뷰 C2) */
 export function origin_all_foreign(lines: ProductLine[], acc: AccessoryLine[]) {
   const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)];
-  return origins.length > 0 && origins.every((o) => String(o ?? "").trim() && !is_korea_origin(o));
+  return origins.length > 0 && origins.every((o) => origin_kind(o) === "foreign");
 }
 
 /**
@@ -539,13 +543,33 @@ export function origin_en(v: string): string {
   if (is_korea_origin(raw)) return ORIGIN;
   return origin_country(raw)?.en ?? raw.toUpperCase();
 }
-/** 제품 관리 원산지 값 → 국가 (코드·한국어·영문 이름). 한국은 목록에 없어 따로, 모르는 값은 null */
+/**
+ * 제품 관리 원산지 값 → 국가 (코드·한국어·영문 이름). 한국은 목록에 없어 따로, 모르는 값은 null.
+ * "Vietnam (VN)"·"중국(CN)"처럼 괄호 안 코드가 붙어도 찾고, 이름과 괄호 코드가 서로 다른 나라면 null (#39 5029ef8 후속 ①)
+ */
 export function origin_country(v: string | null | undefined): { code: string; ko: string; en: string } | null {
   const raw = String(v ?? "").trim().replace(/^made\s+in\s+/i, "");
   if (!raw) return null;
   if (is_korea_origin(raw)) return { code: "kr", ko: "대한민국", en: ORIGIN };
-  const ko = raw.replace(/산$/, ""), low = raw.toLowerCase();
-  return all_countries().find((c) => c.ko === ko || c.ko === raw || c.en.toLowerCase() === low || c.code === low) ?? null;
+  const find = (x: string) => {
+    const t = x.trim(), ko = t.replace(/산$/, ""), low = t.toLowerCase();
+    return t ? all_countries().find((c) => c.ko === ko || c.ko === t || c.en.toLowerCase() === low || c.code === low) ?? null : null;
+  };
+  const direct = find(raw);
+  if (direct) return direct;
+  const m = raw.match(/^(.*?)\s*[(（]\s*([^()（）]+?)\s*[)）]\s*$/);
+  if (!m) return null;
+  const name = find(m[1]), code = find(m[2]);
+  return name && code ? (name.code === code.code ? name : null) : name ?? (m[1].trim() ? null : code);
+}
+/**
+ * 원산지 값의 종류: korea 한국 · foreign 확인된 한국 외 국가 · unclear 값은 있는데 어느 나라인지 정할 수 없음 · none 비었음.
+ * unclear는 한국산인지 판단할 수 없어 비원산지로 자동 처리하지 않고 확인을 요청한다 (#39 5029ef8 후속 ①)
+ */
+export function origin_kind(v: string | null | undefined): "korea" | "foreign" | "unclear" | "none" {
+  if (!String(v ?? "").trim()) return "none";
+  if (is_korea_origin(v)) return "korea";
+  return origin_country(v) ? "foreign" : "unclear";
 }
 /** 수량 있는 품목의 (이름, 확인된 원산지). 확인 전·빈 값은 null */
 const shipped_origins = (lines: ProductLine[], acc: AccessoryLine[]) => [

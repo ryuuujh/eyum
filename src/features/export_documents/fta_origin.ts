@@ -131,11 +131,18 @@ function amount_decision(country: CountryCode | null | undefined, total: number,
 
 /** 제품 관리 원산지 값이 한국인지. 비어 있으면 true지만, 빈 품목이 있으면 fta_decision이 문안을 넣지 않는다 (#39 4차 리뷰) */
 export function is_korea_origin(v: string | null | undefined): boolean {
-  const s = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "").replace(/[\s.,()\-_]/g, "");
+  const raw = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "");
+  const s = raw.replace(/[\s.,()\-_/]/g, "");
   if (!s) return true;
   // "국산"·"한국산"·"Korea, Republic of"도 한국 (#39 5차 리뷰: 비원산지로 찍힘)
-  return ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"].includes(s);
+  if (KOREA_WORDS.includes(s)) return true;
+  // "Korea (KR)"·"대한민국(KR)"·"KR - Korea"·"Republic of Korea (KOR)"처럼 한국 이름·코드만으로 된 표기도 한국 (#39 5029ef8 후속 ①: 비원산지로 처리됨).
+  // 한국 말고 다른 말이 섞이면(North Korea 등) 한국으로 보지 않는다
+  const tokens = raw.split(/[\s.,()\-_/]+/).filter(Boolean);
+  return tokens.length > 0 && tokens.some((t) => KOREA_WORDS.includes(t)) && tokens.every((t) => KOREA_WORDS.includes(t) || KOREA_EXTRA.includes(t));
 }
+const KOREA_WORDS = ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"];
+const KOREA_EXTRA = ["republic", "of", "south", "the", "r", "o"];
 
 export const NON_ORIGIN_MARK = " (Non-originating)";
 

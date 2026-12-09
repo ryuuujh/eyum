@@ -1183,3 +1183,11 @@
   - 화면: 수출신고서 탭이 오류 없이 열림. 지금 저장값은 수량 0이라 란이 없어 원산지국가 칸은 화면에서 못 봄
 - 미검증: 화면에서 란 원산지국가·FTA 보류 주황 안내·중량 불일치 막힘 표시(Node 시험으로만), 실제 DB 원산지·인증수출자 여부
 - 연동 확인(로컬 저장소): `qa_recheck_origin_outputs_test`의 import를 다른 검토자 시험처럼 `account_session` 가짜 모듈 + 동적 import로 바꿔 react-server 조건에서도 열리게 함(시험 내용은 그대로). 그 뒤 react-server 조건 전체 356건 중 통과 338·실패 17(`regulations_*`만)·건너뜀 1, 이 시험은 두 조건 모두 4건 통과. 타입 검사·eslint(바뀐 폴더·새 시험) 오류 0, 기존 PI·FTA 로컬 시험 15묶음 모두 통과
+
+## 2026-12-09 / PR #39 5029ef8 후속 수정 (머지 후 실제 서류 작성 전)
+
+- 수행 방법: 검토자 후속 시험 3개(`tests/qa_foc_country_alias_test.mts`·`qa_origin_lanes_followup_test.mts`(받은 파일 이름 끝에 `_test`를 붙임)·`qa_pi_free_preview_test.mts`)를 고치기 전·후로 실행, `tests/pr39_recheck_test.mts`에 4건 추가, `tests/*_test.mts` 전체(일반 Node 조건), `npm run typecheck`, eslint
+- 관찰한 결과
+  - 고치기 전: 대조 2건 통과, 4건 실패(무상 샘플 "Korea (KR)" → 문안 켤 수 있음, 신고 둘째 란 확인 전·미입력 모두 KR, PI 미리보기 무상 0 행 "비워짐") — 검토자 보고와 같음
+  - 고친 뒤: 검토자 시험 6건, 새 시험 25건 통과. 전체 442건 중 통과 441·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
+- 미검증: 화면에서 "국가 확인 불가" 안내·신고 란 확인 대상·PI 미리보기 "F.O.C 유지" 표시(Node 시험과 검토자 컴포넌트 시험으로만)
