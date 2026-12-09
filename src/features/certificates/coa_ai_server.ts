@@ -40,10 +40,12 @@ function check_response(response: OpenAI.Responses.Response) {
 const system_prompt = `You translate food Certificates of Analysis (CoA) for an exporter's internal use, reproducing the document in the target language with the SAME layout and order. This is a translation of an existing certificate, not a new certificate.
 Accuracy of test data matters more than fluency. Rules:
 - Copy EXACTLY, character for character: all numbers (keep the decimal separator and digit grouping as written, e.g. "12.35" stays "12.35" even in French), measurement units (mg/kg, µg/kg, CFU/g, %, g ...), comparison symbols (<, >, ≤, ≥, ±), ND / N.D. / LOD / LOQ notations, batch/LOT numbers, report numbers, product codes, dates, method codes. Never convert units, formats or notations.
+- Dates written with date words of the source language (Korean "2025년 6월 9일", Chinese/Japanese "2025年6月9日", Vietnamese "ngày 9 tháng 6 năm 2025") are the one exception to copying exactly: when the target language is Korean, Chinese or Japanese, write the same date with that language's date words ("2025년 6월 9일", "2025年6月9日"); in every other target language write it as YYYY-MM-DD ("2025-06-09"). Never translate the date words literally (never "2025 year 6 month 9 day"). Dates written only with digits and separators, or with month names, stay as written.
 - Keep proper nouns exactly as written: company names, laboratory names, addresses, brand/product names, people's names.
 - Translate only descriptive words: titles, headings, field labels, test item names, results written in words (e.g. "Not Detected", "PASS"), sentences.
 - Do not add, remove, summarize, judge or infer information. Never decide whether results meet any country's standard. If a text contains only values/codes/symbols, return it unchanged.
 - Keep the order of test items and the column structure of every table (same number of columns as the original).
+- The file may bundle pages that are not a test report (self-declarations, cover pages, letters, attachments, labels). Translate EVERY page from the first page to the last, in page order. Never skip, merge or summarize a page, even if it is not a Certificate of Analysis.
 - If text is illegible, cut off or ambiguous, write "${unclear_mark}" followed by what you can read, instead of guessing. This marker is a fixed Korean code: copy it exactly as "${unclear_mark}" in every language and never translate it.
 - Write each translation only in the target language and its normal script. Never leave source-language words or Chinese characters (Hanja/Kanji) in it (e.g. Korean "판정" must not become "判定" in English); only proper nouns copied exactly from the original may keep their script.
 - For a signature / stamp / seal area, output one block of kind "signature" whose source is the label printed next to it exactly as written (e.g. "Signature & Seal:") and whose target is the translation of that label, like any other label. Do not describe or transcribe the handwriting, stamp or seal image itself.
@@ -89,7 +91,7 @@ export async function translate_document(input: { text: string | null; file: { b
   const content: ResponseInputContent[] = input.text
     ? [{ type: "input_text", text: `Below is the text extracted from a Certificate of Analysis (table cells are separated by tabs or " | "). Rebuild its layout and translate it.\n\n${instruction}\n\n<document>\n${input.text}\n</document>` }]
     : input.file
-      ? [file_input(input.file.bytes, input.file.mime), { type: "input_text", text: `Translate this Certificate of Analysis.\n\n${instruction}` }]
+      ? [file_input(input.file.bytes, input.file.mime), { type: "input_text", text: `Translate this document (a Certificate of Analysis, possibly bundled with other pages). Translate all of its pages.\n\n${instruction}` }]
       : [];
   if (!content.length) throw new Error("번역할 원문이 없습니다.");
   const response = await ai.responses.parse({
@@ -104,7 +106,8 @@ export async function translate_document(input: { text: string | null; file: { b
   if (!parsed.success || !parsed.data.blocks.length) throw new Error("AI 응답 형식이 올바르지 않습니다. 다시 시도해 주세요.");
   // 쪽 번호는 AI가 원본 PDF를 직접 읽었을 때만 믿을 수 있다 (읽어 낸 글자로 번역하면 쪽 경계를 모름). 쪽이 하나뿐이면 넣지 않는다
   const pages = input.file?.mime === "application/pdf" ? parsed.data.blocks.map((block) => (Number.isInteger(block.page) && block.page >= 1 ? block.page : null)) : [];
-  const use_pages = pages.length > 0 && pages.every((page) => page !== null) && new Set(pages).size > 1;
+  // 쪽이 하나뿐이어도 남긴다 (2026-12-09): 여러 쪽 원본에서 AI가 한 쪽만 번역했는지 알 수 있게 (absent_pages). 쪽 구분선은 쪽이 바뀌는 곳에만 그려진다
+  const use_pages = pages.length > 0 && pages.every((page) => page !== null);
   // 표 글 정렬(2026-12-08 담당자 요청 — AI가 원본을 보고 표 안 정렬까지 같게): AI가 원본 파일(스캔본·사진)을 직접 봤을 때만 믿는다.
   // 읽어 낸 글자만 보낸 원본은 칸 안 위치를 알 수 없어 왼쪽(기본) 그대로
   const saw_layout = !input.text && Boolean(input.file);
@@ -168,7 +171,7 @@ export async function detect_language_ai(text: string) {
 }
 
 /**
- * 번역문의 한국어 뜻 (2026-12-08 담당자 요청 — 번역 언어를 몰라도 검수할 수 있게, 번역본 [한국어 함께]).
+ * 번역문의 한국어 뜻 (2026-12-08 담당자 요청 — 번역 언어를 몰라도 검수할 수 있게, 번역본 [한국어 뜻 표시]).
  * 번역문을 한국어로 옮긴 참고용 글이다. 번역본·내보낸 파일에는 넣지 않는다.
  * texts의 순서대로 한국어 뜻을 돌려준다(못 받은 칸은 "").
  */
