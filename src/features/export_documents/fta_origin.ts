@@ -68,7 +68,7 @@ const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFracti
  * (#39 4차 리뷰·12/08 담당자: 원산지를 모르는 채로 특혜 원산지를 신고하지 않게. 저장은 막지 않고 안내만)
  */
 export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = [],
-  opt: { on?: boolean; all_foreign?: boolean } = {}): FtaDecision | null {
+  opt: { on?: boolean; on_for?: string | null; all_foreign?: boolean } = {}): FtaDecision | null {
   const d = amount_decision(country, total, currency, rates);
   if (!d) return null;
   const { why, ...base } = d;
@@ -84,9 +84,12 @@ export function fta_decision(country: CountryCode | null | undefined, total: num
       note: `${base.rule.fta}: 모든 품목의 원산지가 한국이 아니라(비원산지) 원산지신고 문안을 넣지 않았습니다.` };
   }
   // 제조국이 확인됐다고 협정 원산지 기준을 충족한 것은 아니므로 기본은 끄고, 담당자가 확인한 뒤 켤 때만 넣는다 (#39 6차 리뷰 C2)
-  if (!opt.on) {
-    return { ...base, add: false, check: false, can_on: true,
-      note: `${base.rule.fta}: 원산지신고 문안을 넣을 수 있습니다 (${why}). 기본으로는 넣지 않습니다 — 품목이 협정 원산지 기준을 충족하는지 확인한 뒤 [원산지신고 문안 넣기]를 켜세요.` };
+  // 켠 협정(on_for)과 지금 협정이 다르면 끈 것으로 본다 — 협정마다 원산지 기준이 달라 다시 확인해야 함 (#39 7차 리뷰 ②)
+  const on = opt.on === true || (!!opt.on_for && opt.on_for === base.rule.fta);
+  if (!on) {
+    const changed = opt.on_for && opt.on_for !== base.rule.fta ? `수출국이 바뀌어 협정이 달라졌습니다 (${opt.on_for}에서 켰음) — 다시 확인해 주세요. ` : "";
+    return { ...base, add: false, check: !!changed, can_on: true,
+      note: `${changed}${base.rule.fta}: 원산지신고 문안을 넣을 수 있습니다 (${why}). 기본으로는 넣지 않습니다 — 품목이 협정 원산지 기준을 충족하는지 확인한 뒤 [원산지신고 문안 넣기]를 켜세요.` };
   }
   return { ...base, can_on: true };
 }

@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, keep_existing_price, pi_keep_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, is_tbd_price, keep_existing_price, pi_keep_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_currency_switch, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -113,7 +113,8 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
   const checks: { ok: boolean; text: string }[] = [];
   if (review) {
     const all_amounts = review.prods.map(row_amount);
-    const row_cur = [...new Set(review.prods.map((r) => r.currency ?? review.currency))];
+    // 단가가 미정(TBD)인 줄은 통화 비교에서 뺀다 (단가를 가져오지 않으므로 통화 차이 경고가 맞지 않음, #39 7차 리뷰 ①)
+    const row_cur = [...new Set(review.prods.filter((r) => !is_tbd_price(r.price_text)).map((r) => r.currency ?? review.currency))];
     const pi_cur = row_cur.length === 1 ? row_cur[0] : null;
     const sum_all = all_amounts.every((v) => v != null) ? Math.round(all_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100 : null;
     if (review.total?.amount != null && sum_all != null) {
@@ -126,7 +127,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     else if (pi_cur && pi_cur !== ci_cur && !keep_price) checks.push({ ok: false, text: `PI 통화 ${pi_cur} ≠ CI 통화 ${ci_cur}: 단가를 반영하지 않습니다. 위의 "CI 통화를 ${pi_cur}로 바꿔 반영"을 켜거나, 단가를 ${ci_cur}로 직접 입력하세요.` });
     const sel = review.prods.filter((r) => r.on && r.code);
     const sel_amounts = sel.map(row_amount);
-    const applied = totals.length > 0 && totals.every((x) => x.pack != null && (x.price != null || keep_price));
+    const applied = totals.length > 0 && totals.every((x) => x.pack != null && (x.price != null || keep_price || !x.price_unresolved));
     if (sel.length && pi_cur === ci_cur && applied && !keep_price && sel_amounts.every((v) => v != null)) {
       const pi_sum = Math.round(sel_amounts.reduce<number>((a, v) => a + (v ?? 0), 0) * 100) / 100;
       const ci_sum = round_money(totals.reduce((a, x) => a + line_amount(x.pack ?? 0, x.price ?? 0, ci_cur), 0), ci_cur);
@@ -268,7 +269,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.pack != null ? <b>{x.pack.toLocaleString("en-US")}개{x.ctn ? ` (${x.ctn}박스)` : " (박스당 입수 미등록, 박스 수 계산 불가)"}</b> : "미반영"}</td>
-                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price ? "지금 단가 유지" : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price || !x.price_unresolved ? "지금 단가 유지" : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}

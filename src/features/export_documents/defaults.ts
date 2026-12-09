@@ -135,7 +135,7 @@ export function fresh_doc(): CiplDoc {
     review_on: false,
     currency: "USD",
     items: {}, accessories: {}, acc_boxes: 1,
-    fta_decl_on: false,
+    fta_decl_for: null,
   };
 }
 

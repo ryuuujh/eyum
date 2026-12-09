@@ -1311,3 +1311,12 @@
   - 시험: `tests/fta_decl_opt_in_test.mts`(새 파일), `tests/origin_statement_test.mts`에 D 추가. 하네스 FTA 시험은 켠 상태로 호출하도록 바꿈
   - 명세: CI/PL FTA 절·검증 행, 원산지 확인서 입력·흐름·검증, 수출신고서 UNI-PASS 재확인 행
 - 남은 점: 검토자에게 UNI-PASS 결과 전달(검토자 망에서 UNI-PASS 접속 자체가 막혔는지 새 창으로 확인 요청)
+
+## 2026-12-09 / PR #39 7차 리뷰 반영
+
+- 요청: 검토자 — 주소·CTN 엑셀·HOME 초안 수정 확인됨. 머지 전 ① PI 단가가 TBD면 기본값으로 반영해도 수량만 바뀌고 기존 통화·단가·"확인 필요" 표시 유지 ② 프랑스에서 FTA 문안을 켠 뒤 스위스로 바꾸면 한-EFTA 문안도 바로 켜짐 → 협정이 바뀌면 다시 확인. EU 혼합 송장의 €6,000 계산 기준은 같이 정리하자고 함. 첨부했다는 PI 파일·재현 순서는 대화에 들어오지 않아 코드로 재현
+- 바뀐 점
+  - ①: `pi_import.ts` `is_tbd_price`(TBD·TBA·TBC·To be …·미정·추후 협의 등), 통화 바꾸기 판단에서 미정 줄 제외, 미정 줄 안내 "PI 단가 미정, 지금 단가 유지", 모두 미정이면 확인 필요를 새로 붙이지 않음·일부만 미정이면 확인 필요, `pi_price_check_after`(단가 못 가져오는 경우 기존 표시 유지). `cipl_screen.tsx` 반영 시 그 함수 사용. `pi_import_panel.tsx` 통화 차이 경고·합계 비교에서 미정 줄 제외, 단가 칸 "지금 단가 유지"
+  - ②: `types.ts`·`defaults.ts` `fta_decl_on`(참/거짓) → `fta_decl_for`(켠 협정 이름). `fta_origin.ts` `on_for`와 지금 협정이 다르면 끔 + 주황 안내. `cipl_screen.tsx` 체크 칸이 협정 이름을 저장
+  - 시험: `tests/pi_tbd_price_test.mts`(새 파일), `fta_decl_opt_in_test.mts`에 ② 추가. 명세: PI 단가 미정·확인 필요 표시, FTA 켠 협정, 검증 행, 7장 €6,000 기준 질문
+- 남은 점: €6,000 기준(CI 전체 합계 vs 원산지 물품 금액) 검토자와 정리. 검토자 PI 파일로 다시 확인

@@ -23,6 +23,7 @@ import { CiPreview, PlPreview } from "./doc_preview";
 import { DateField, MarkMissing, TextArea, TextField } from "./fields";
 import { AccessoryCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
+import { pi_price_check_after } from "../pi_import";
 import s from "../cipl.module.css";
 
 type Ask = { title: string; text?: string; input?: string; ok: string; cancel: boolean; resolve: (v: string | boolean | null) => void };
@@ -265,7 +266,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
   const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
-  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), { on: doc.fta_decl_on, all_foreign: origin_all_foreign(lines, acc) });
+  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), { on_for: doc.fta_decl_for, all_foreign: origin_all_foreign(lines, acc) });
   const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------
@@ -422,8 +423,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       a.items.forEach((it) => {
         const cur = d.items[it.code] ?? { ctn: 0, price: null };
         // PI 단가를 반영하지 못했으면 예전·기본 단가로 금액이 나가지 않게 담당자 확인 표시
+        // 단가를 가져오지 않는 경우(수량만 반영·통화 유지·PI 단가 미정)는 지금 단가와 기존 "PI 단가 확인 필요" 표시를 그대로 둔다 (#39 7차 리뷰 ①)
         // 수량은 PI 개 수(EA)로, 박스 수는 개 수 ÷ 입수 (나누어떨어지지 않으면 덜 찬 박스 1개)
-        d.items[it.code] = { ctn: it.ctn ?? cur.ctn, price: it.price ?? cur.price, pi_price_check: it.price == null && it.price_unresolved };
+        d.items[it.code] = { ctn: it.ctn ?? cur.ctn, price: it.price ?? cur.price, pi_price_check: pi_price_check_after(it.price, it.price_unresolved, cur.pi_price_check) };
         const pack = it.pack ?? cur.pack;
         if (pack != null) d.items[it.code].pack = pack;
       });
@@ -681,8 +683,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         {fta && <div className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
           {fta.can_on && (
             <label className={s.fta_toggle}>
-              <input type="checkbox" checked={doc.fta_decl_on}
-                onChange={(e) => { const on = e.target.checked; update((d) => { d.fta_decl_on = on; }, `원산지신고 문안 ${on ? "넣기" : "빼기"}`); }} />
+              <input type="checkbox" checked={fta.add}
+                onChange={(e) => { const on = e.target.checked; const name = fta.rule.fta; update((d) => { d.fta_decl_for = on ? name : null; }, `원산지신고 문안 ${on ? "넣기" : "빼기"} (${name})`); }} />
               원산지신고 문안 넣기
             </label>
           )}

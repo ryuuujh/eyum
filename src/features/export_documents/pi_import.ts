@@ -506,7 +506,7 @@ export function pi_row_default_on(path: string, old_value: unknown, new_value: u
  */
 type CurrencyRow = { on: boolean; code: string; price_text: string; currency: string | null; currency_conflict?: boolean };
 export function pi_currency_switch(rows: CurrencyRow[], chosen_currency: string | null, now_currency: string, switch_on: boolean): string | null {
-  const sel = rows.filter((r) => r.on && r.code && r.price_text.trim());
+  const sel = rows.filter((r) => r.on && r.code && r.price_text.trim() && !is_tbd_price(r.price_text));
   if (!switch_on || !sel.length || sel.some((r) => r.currency_conflict)) return null;
   const curs = [...new Set(sel.map((r) => r.currency ?? chosen_currency))];
   return curs.length === 1 && curs[0] && curs[0] !== now_currency ? curs[0] : null;
@@ -528,6 +528,13 @@ export function match_product(name: string, products: SourceProduct[]) {
 }
 
 const BOX_UNIT = /^(ctn|ctns|carton|cartons|box|boxes|bx|cs|case|cases|박스|상자|카톤|케이스)$/i;
+
+/** 단가 칸이 "미정" 표기인지: TBD·TBA·TBC·To be determined/confirmed/advised·미정·추후 협의 등 (#39 7차 리뷰 ①).
+ *  이런 줄은 단가가 없는 것으로 본다 — 통화를 바꾸지 않고, 지금 단가·"PI 단가 확인 필요" 표시를 그대로 둔다 */
+export function is_tbd_price(text: string): boolean {
+  const s = text.trim().toLowerCase().replace(/[.\s]+/g, " ").trim();
+  return /^(tbd|tba|tbc|t b d|t b a|t b c|to be (determined|decided|confirmed|advised|agreed|quoted)|미정|단가 ?미정|추후 ?(협의|결정|확정|안내)?|별도 ?협의|협의)$/.test(s);
+}
 
 /** 단가 칸이 무상 표기인지: 0(통화 기호 포함) 또는 FOC·Free·N.C.V·No Commercial Value·무상·무료. 빈 칸은 아님 */
 export function is_free_price(text: string, style: NumStyle = null): boolean {
@@ -568,6 +575,7 @@ export function pi_unit_price(item: PiItem, p: SourceProduct | undefined, chosen
     return out(null, `PI 단가 무상 표기("${item.price_text}")인데 줄 금액 "${item.amount_text}"을 읽지 못함, 단가 보류 — PI 원본 확인`);
   }
   if (item.free) return out(0, "무상 (F.O.C · 단가 0)");
+  if (is_tbd_price(item.price_text)) return out(null, `PI 단가 미정("${item.price_text.trim()}"), 지금 단가 유지`);
   if (item.price == null) return out(null, item.price_text.trim().startsWith("=") ? `PI 단가가 계산값 없는 수식("${item.price_text}"), 미반영 — PI 원본을 엑셀에서 열어 저장한 뒤 다시 불러오기` : `PI 단가 "${item.price_text}" 소수점 표기 불명확, 미반영`);
   if (!item.price) return out(null, "PI 단가 칸 비어 있음");
   // 통화 표시가 서로 다르면 담당자가 고른 통화로도 넣지 않는다 (어느 쪽이 맞는지는 PI 원본을 봐야 앎)
@@ -628,6 +636,10 @@ export const pi_keep_price = (qty_only: boolean, pi_price_cur: string | null, no
 export const keep_existing_price = (totals: PiProductTotal[]): PiProductTotal[] =>
   totals.map((x) => ({ ...x, price: null, price_unresolved: false, notes: [...x.notes.filter((n) => !/단가|통화/.test(n)), "단가는 지금 값 유지"] }));
 
+/** PI 반영 후 "PI 단가 확인 필요"(저장 막힘) 표시: 단가를 넣었으면 끔, 넣지 못했으면 켬, 단가를 가져오지 않는 경우(수량만·통화 유지·단가 미정)는 기존 표시 유지 (#39 7차 리뷰 ①) */
+export const pi_price_check_after = (price: number | null, price_unresolved: boolean, before: boolean | undefined) =>
+  price != null ? false : price_unresolved || !!before;
+
 export function combine_pi_rows(
   rows: (PiItem & { code: string })[], products: SourceProduct[],
   chosen_currency: string | null, chosen_basis: "unit" | "box" | null, ci_currency = "USD",
@@ -664,8 +676,15 @@ export function combine_pi_rows(
       price = null;
       notes.push("수량 미반영으로 단가 미반영 (박스 수 확인 후 단가 직접 입력)");
     }
-    // 단가 칸이 비지 않았는데(무상 포함) 반영하지 못했으면 확인 필요
-    const price_unresolved = price == null && list.some((r) => r.free || r.price !== 0 || !!r.price_text.trim());
+    // 단가 칸이 비지 않았는데(무상 포함) 반영하지 못했으면 확인 필요. 모든 줄이 "미정"(TBD)이면 단가가 없는 PI라 확인 필요를 새로 붙이지 않는다
+    // (지금 단가·기존 표시 유지, #39 7차 리뷰 ①). 일부 줄만 미정이면 단가를 정할 수 없어 확인 필요
+    const tbd = list.filter((r) => is_tbd_price(r.price_text));
+    if (tbd.length && tbd.length < list.length && price == null) {
+      // 미정 줄의 "지금 단가 유지" 안내는 맞지 않으므로 빼고 한 줄로 알린다
+      const keep = notes.filter((n) => !/^PI 단가 미정\(/.test(n));
+      notes.splice(0, notes.length, ...keep, "일부 행만 단가 미정, 단가 미반영");
+    }
+    const price_unresolved = price == null && tbd.length < list.length && list.some((r) => r.free || r.price !== 0 || !!r.price_text.trim());
     return { code, units, ctn, pack, price, notes, need_basis: prices.some((x) => x.need_basis), need_currency: prices.some((x) => x.need_currency), price_unresolved };
   });
 }

@@ -18,8 +18,8 @@ const run = (origins: (string | null)[], on: boolean) => {
 };
 
 test('새 송장·예전 저장본은 문안 끔', () => {
-  assert.equal(fresh_doc().fta_decl_on, false);
-  assert.equal(normalize_doc({ inv_no: 'old' } as never).fta_decl_on, false);
+  assert.equal(fresh_doc().fta_decl_for, null);
+  assert.equal(normalize_doc({ inv_no: 'old' } as never).fta_decl_for, null);
 });
 
 test('제조국이 확인된 한국산이어도 기본(끔)은 문안 없음, 켤 수 있다고 안내', () => {
@@ -64,4 +64,20 @@ test('6,000유로 초과는 켜도 문안 없음, 켜기 숨김', () => {
 
 test('origin_all_foreign: 품목 없음·한국 섞임은 false', () => {
   assert.equal(calc.origin_all_foreign([], []), false);
+});
+
+test('#39 7차 리뷰 ②: 프랑스(한-EU)에서 켠 뒤 스위스(한-EFTA)로 바꾸면 꺼지고 다시 확인 안내, 같은 협정(독일)은 유지', () => {
+  const fr = fta_decision('fr', 20, 'EUR', null, [], { on_for: '한-EU FTA' })!;
+  assert.equal(fr.add, true);
+  const de = fta_decision('de', 20, 'EUR', null, [], { on_for: '한-EU FTA' })!;
+  assert.equal(de.add, true);
+  const ch = fta_decision('ch', 20, 'EUR', null, [], { on_for: '한-EU FTA' })!;
+  assert.equal(ch.add, false);
+  assert.equal(ch.can_on, true);
+  assert.equal(ch.check, true);
+  assert.match(ch.note, /협정이 달라졌습니다 \(한-EU FTA에서 켰음\)/);
+  const gb = fta_decision('gb', 20, 'EUR', null, [], { on_for: '한-EU FTA' })!;
+  assert.equal(gb.add, false);
+  assert.equal(fta_decision('ch', 20, 'EUR', null, [], { on_for: '한-EFTA FTA' })!.add, true);
+  assert.equal(fta_decision('ch', 20, 'EUR', null, [], { on_for: null })!.check, false);
 });
