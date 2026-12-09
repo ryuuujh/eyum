@@ -247,15 +247,16 @@ export type ProductForm = {
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
 /** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
 export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
-  // 12/9 PR #46 리뷰: '냉동 금지' · 'Do not refrigerate'처럼 금지한 조건은 그 조건으로 읽지 않는다 (금지 부분을 지우고 남은 글로 판단 → 없으면 null = 확인 대상)
-  // 12/9 2차: '냉동 보관하지 않습니다' · 'Do not store at room temperature'도 — 조건 낱말 뒤 가까이 부정이 오거나(한국어), 부정 낱말 뒤 그 구절 전체(영어)를 지운다
-  const text = v
-    .replace(/(?:냉동|냉장|상온|실온)(?:(?!냉동|냉장|상온|실온)[^,.;/\n()]){0,15}?(?:금지|불가|않|말[아고자]|마[십세시]|마라|안\s*[되돼됩]|삼가|피하|피해)[^,.;/\n]*/g, ' ')
-    .replace(/\b(?:do\s*not|don'?t|never|avoid|must\s*not|should\s*not|cannot|can'?t|not\s*(?:to\s*be|suitable|recommended)|unsuitable)\b[^,.;/\n]*/gi, ' ');
+  // 12/9 PR #46 3차 리뷰: 보관 방법이 분명할 때만 자동으로 고른다. 금지 · 부정 표현이 하나라도 있으면('냉장 및 냉동 보관 금지',
+  // '냉동 보관하지 않습니다', 'Do not store at room temperature') 고르지 않고 원문 확인으로 남긴다 (null)
+  if (/금지|불가|않|말[아고자]|마[십세시]|마라|안\s*[되돼됩]|삼가/.test(v)) return null;
+  if (/\b(?:do\s*not|don'?t|never|avoid|must\s*not|should\s*not|cannot|can'?t|not|unsuitable|no)\b/i.test(v)) return null;
+  // (12/9 추가 검증) '개봉 후 냉장' · 'after opening' · '해동 후'는 개봉 · 해동 뒤의 보관이라 제품 보관 조건으로 고르지 않는다
+  if (/개봉|해동|open(?:ed|ing)?\b|thaw/i.test(v)) return null;
   const hits = new Set<'상온' | '냉장' | '냉동'>();
-  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(text)) hits.add('상온');
-  if (/냉장|refrigerat|chill/i.test(text)) hits.add('냉장');
-  if (/냉동|frozen|freez/i.test(text)) hits.add('냉동');
+  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(v)) hits.add('상온');
+  if (/냉장|refrigerat|chill/i.test(v)) hits.add('냉장');
+  if (/냉동|frozen|freez/i.test(v)) hits.add('냉동');
   return hits.size === 1 ? [...hits][0] : null;
 }
 const s = (v: unknown) => (v == null ? '' : String(v));
@@ -264,7 +265,8 @@ const s = (v: unknown) => (v == null ? '' : String(v));
 // 영문 원재료명(선택)은 "쌀가루(태국산) / Rice flour"처럼 " / " 뒤에 적는다
 export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'> & { name_en?: string | null }, opt: { en?: boolean } = {}): string {
   // 12/9 2차: 영문명에 쉼표가 있으면 따옴표로 감싸 다시 읽을 때 원료가 갈라지지 않게 ('탈지분유 / "Milk, nonfat dry"')
-  const en = i.name_en && /,/.test(i.name_en) ? `"${i.name_en.replace(/"/g, '')}"` : i.name_en;
+  // (12/9 추가 검증: ' / ' · '·' · 대괄호가 든 영문명도 감싼다 — 'Vitamin C / ascorbic acid'가 'Vitamin C'로 잘리던 것)
+  const en = i.name_en && /,|\s\/\s|·|\[|\]/.test(i.name_en) ? `"${i.name_en.replace(/"/g, '')}"` : i.name_en;
   const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && en ? ` / ${en}` : '');
   return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
 }
@@ -272,6 +274,18 @@ export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no'
 // 12/9: 영문명 속 쉼표('Milk, nonfat dry')에서 끊기지 않게 글 바꾸기 대신 표로 읽은 뒤 영문명 없이 다시 적는다
 const strip_en = (text: string) => ingredients_text(parse_ingredients(text, '', []), { en: false });
 
+/** 따옴표 밖에서만 나눈다 */
+function split_outside_quotes(text: string, sep: RegExp): string[] {
+  const out: string[] = []; let cur = ''; let quoted = false;
+  const re = new RegExp(`^(?:${sep.source})`);
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') quoted = !quoted;
+    const m = quoted ? null : text.slice(i).match(re);
+    if (m && m[0].length) { out.push(cur); cur = ''; i += m[0].length - 1; } else cur += text[i];
+  }
+  out.push(cur);
+  return out;
+}
 /** 괄호 · 대괄호 밖의 쉼표로 나눈다: '쌀(미국산), 양파분말(유기농, 국산)' → 2개 */
 function split_top_commas(text: string): string[] {
   const out: string[] = []; let depth = 0; let cur = ''; let quoted = false;
@@ -283,26 +297,21 @@ function split_top_commas(text: string): string[] {
     if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
   }
   out.push(cur);
-  // 12/9 PR #46 리뷰: 따옴표 없이 붙여넣은 글('탈지분유 / Milk, nonfat dry')은 영어 소문자로 시작하는 뒷조각만 앞 원료의 영문명에 이어 붙인다
-  // (12/9 2차: 'TVP'처럼 대문자 · 한글 · 숫자로 시작하면 따로 원료)
-  const merged: string[] = [];
-  for (const part of out.map((x) => x.trim()).filter(Boolean)) {
-    const last = merged[merged.length - 1];
-    if (last !== undefined && /\s\/\s/.test(last) && /^[a-z]/.test(part) && !/[\uAC00-\uD7A3\u3131-\u318E]/.test(part)) merged[merged.length - 1] = `${last}, ${part}`;
-    else merged.push(part);
-  }
-  return merged;
+  // 12/9 PR #46 3차 리뷰: 원료 경계는 쉼표 그대로 (대소문자로 짐작해 합치지 않음). 영문명 속 쉼표는 따옴표로 감싼다 (ingredient_line)
+  return out.map((x) => x.trim()).filter(Boolean);
 }
 /** 줄 끝의 하위 원료 대괄호: '설탕 [유기농사탕수수당(아르헨티나산)]' → { head: '설탕', kids: [...] } (괄호 밖 대괄호만) */
 function split_kids(line: string): { head: string; kids: string[] | null } {
-  let depth = 0;
+  let depth = 0; let quoted = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
     if (ch === '(') depth++;
     else if (ch === ')' && depth > 0) depth--;
     else if (ch === '[' && depth === 0) {
-      let d = 0; let j = i;
-      for (; j < line.length; j++) { if (line[j] === '[') d++; else if (line[j] === ']' && --d === 0) break; }
+      let d = 0; let j = i; let q = false;
+      for (; j < line.length; j++) { if (line[j] === '"') q = !q; else if (q) continue; else if (line[j] === '[') d++; else if (line[j] === ']' && --d === 0) break; }
       if (j >= line.length) return { head: line, kids: null };
       return { head: (line.slice(0, i) + line.slice(j + 1)).replace(/\s{2,}/g, ' ').trim(), kids: split_top_commas(line.slice(i + 1, j)) };
     }
@@ -327,8 +336,11 @@ export function parse_ingredients(text: string, component_id: string, before: In
   for (const { raw, child } of lines) {
     const is_child = child && parent !== null;
     const line = raw.trim();
-    const [head_all, ...rest] = line.split(/\s*·\s*/);
-    const [head, en] = head_all.split(/\s+\/\s+/);
+    // 따옴표 안의 '·' · ' / '는 나누지 않는다. 이름과 영문명은 첫 ' / '에서만 나눈다 (영문명에 ' / '가 있어도 잘리지 않게)
+    const [head_all, ...rest] = split_outside_quotes(line, /\s*·\s*/);
+    const slash = head_all.search(/\s+\/\s+/);
+    const head = slash < 0 ? head_all : head_all.slice(0, slash);
+    const en = slash < 0 ? undefined : head_all.slice(slash).replace(/^\s+\/\s+/, '');
     const m = head.match(/^(.+?)\s*\((.+)\)$/);
     const name = (m ? m[1] : head).trim();
     let ins: string | null = null; let fn: string | null = null;
@@ -666,7 +678,12 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     };
   });
   const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
-  const ingredients = f.comps.flatMap((c) => parse_ingredients(c.ingredients, c.id, base?.ingredients.filter((i) => i.component_id === c.id) ?? []));
+  // 12/9 PR #46 3차 리뷰: 원재료 칸을 건드리지 않았으면(글이 저장본과 같으면) 다시 읽지 않고 기존 행을 그대로 저장한다
+  const ingredients = f.comps.flatMap((c) => {
+    const prev = base?.ingredients.filter((i) => i.component_id === c.id) ?? [];
+    if (prev.length && c.ingredients.trim() === ingredients_text(prev).trim()) return prev;
+    return parse_ingredients(c.ingredients, c.id, prev);
+  });
   const nutrition = f.comps.map((c) => ({ component_id: c.id, ...(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, num(c.nutrition[k])])) as unknown as Nutrition) }));
   const packaging: PackagingPart[] = f.packaging.filter((x) => x.part.trim()).map((x, i) => ({
     id: crypto.randomUUID(), part: x.part.trim(), material: txt(x.material), separable: x.separable || null, sort_order: i + 1,

@@ -308,7 +308,8 @@ export class ScannedPdfError extends MaterialReadError {
 export function same_product_name(found: string, mine: string): boolean {
   // 12/8 채채: 'CUP-TOTTEOK'과 'Cup Totteok'처럼 영문 이름의 하이픈 · 점 · 대소문자 차이는 같은 이름으로 본다
   // 12/9 PR #46 리뷰: 숫자 사이 소수점은 남긴다 ('1.5g'와 '15g'는 다른 규격). 쉼표 소수('1,5g')도 같은 표시로
-  const plain = (v: string) => v.replace(/(\d)[.,](?=\d)/g, '$1#').replace(/[\s\-‐-―_·.]+/g, '').toLowerCase();
+  // (12/9 추가 검증) 천 단위 쉼표('1,000g')는 먼저 지운다 → '1000g'과 같은 이름
+  const plain = (v: string) => v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(\d)[.,](?=\d)/g, '$1#').replace(/[\s\-‐-―_·.]+/g, '').toLowerCase();
   const n = plain(found), m = plain(mine);
   if (!m) return false;
   if (n === m) return true;
