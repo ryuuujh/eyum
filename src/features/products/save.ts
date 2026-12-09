@@ -14,8 +14,9 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
-import { TrashHistoryMissing, get_history_snapshot, record_history, restore_trashed, trash_product } from './history';
-import { rows_from_snapshot } from './history_view';
+import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, restore_trashed, trash_product } from './history';
+import { history_base, rows_from_snapshot } from './history_view';
+const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
@@ -114,9 +115,10 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     updated_at: prior_statuses.get(field_key(row))?.updated_at || null,
   }));
   try {
+    // 12/9 변경 기록: 바뀌기 전 제품 전체를 먼저 남기고 저장한다 (새 제품은 이전 값이 없어 남기지 않음).
+    // PR #46 5차: 기록을 남기지 못하면 저장하지 않는다 (저장마다 백업). 저장이 실패하면 지금 값과 같은 기록이 하나 남을 뿐이다
+    if (before && await record_history(before, 'save', await editor_label(token), client) === false) return { ok: false, errors: [HISTORY_FAILED] };
     await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions);
-    // 12/9 변경 기록: 저장이 끝난 뒤 바뀌기 전 제품 전체를 남긴다 (새 제품은 이전 값이 없어 남기지 않음)
-    if (before) await record_history(before, 'save', await editor_label(token), client);
   } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
@@ -317,6 +319,10 @@ export async function delete_product(code: string, token?: string): Promise<Save
 
 /** 휴지통 [되살리기] */
 export async function restore_product(code: string, token?: string): Promise<SaveResult> {
+  // 12/9 PR #46 5차: 지운 뒤 같은 이름으로 새 제품을 만들었으면 되살리지 않는다 (등록 때 같은 이름을 막는 규칙과 같게)
+  const gone = (await get_trashed_products()).find((x) => x.code === code);
+  const same = gone && (await get_products()).find((p) => name_key(p.name_ko) === name_key(gone.name_ko));
+  if (same) return { ok: false, errors: [`같은 이름의 제품이 이미 있어 되살리지 않음: ${same.name_ko}. 그 제품 이름을 바꾸거나 지운 뒤 다시 되살리기`], duplicate: { code: same.code, name: same.name_ko } };
   try { await restore_trashed(code, await product_editor_db(token)); }
   catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] };
@@ -330,7 +336,7 @@ export async function restore_product(code: string, token?: string): Promise<Sav
 
 /** 변경 기록 [이 때로 되돌리기]: 그때 저장본의 값 · 확인 상태를 그대로 다시 저장한다. 되돌리기 전 값도 기록에 남아 다시 되돌릴 수 있다.
  *  수출 체크 · 진행 상태는 지금 값 유지. HS 찾기로 확정한 코드는 DB가 덮지 않는다(save_product). 같이 쓰는 구성품은 그 제품에도 반영 */
-export async function restore_version(code: string, history_id: string, token?: string): Promise<SaveResult> {
+export async function restore_version(code: string, history_id: string, base?: string, token?: string): Promise<SaveResult> {
   let client: Awaited<ReturnType<typeof product_editor_db>>;
   try { client = await product_editor_db(token); }
   catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
@@ -338,10 +344,16 @@ export async function restore_version(code: string, history_id: string, token?: 
   if (!now) return { ok: false, errors: ['제품을 찾을 수 없음'] };
   const h = await get_history_snapshot(now.product.id, history_id);
   if (!h) return { ok: false, errors: ['변경 기록을 찾을 수 없음. 화면 새로고침'] };
+  // 12/9 PR #46 5차: 화면을 연 뒤 이 제품 · 같이 쓰는 구성품 · 확인 상태가 바뀌었으면 되돌리지 않는다 (그 사이 저장된 값이 지워지지 않게).
+  // 화면 표시(base) 없이 부르면 가장 최근 기록만 되돌릴 수 있다
+  const stale = { ok: false as const, errors: ['화면을 연 뒤 이 제품이나 같이 쓰는 구성품이 바뀜. 새로고침해서 차이를 다시 보고 되돌리기'] };
+  if (base !== undefined ? base !== history_base(now) : (await list_history(now.product.id))?.[0]?.id !== h.id) return stale;
   const rows = rows_from_snapshot(h.snapshot, now);
+  const component_revisions = now.components.flatMap(({ component }) => component.updated_at ? [{ id: component.id, updated_at: component.updated_at }] : []);
   try {
-    await persist(rows, now.product.id, client, now.product.updated_at);
-    await record_history(now, 'restore', await editor_label(token), client);
+    // 되돌리기 전 값을 먼저 남긴다. 남기지 못하면 되돌리지 않는다 (되돌린 뒤 다시 되돌릴 수 없게 되지 않게)
+    if (await record_history(now, 'restore', await editor_label(token), client) === false) return { ok: false, errors: [HISTORY_FAILED] };
+    await persist(rows, now.product.id, client, now.product.updated_at, component_revisions);
   } catch (e) {
     if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
     if (e instanceof Error && e.message === 'stale_product_edit') return { ok: false, errors: ['그 사이 다른 저장이 있었음. 화면 새로고침 후 다시 되돌리기'] };

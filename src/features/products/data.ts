@@ -152,6 +152,17 @@ export async function product_editor_db(token?: string) {
   return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/** 지금 화면을 보는 사람이 제품을 지우거나 고칠 수 있나 (12/9 PR #46 5차: 팀 DB에서 담당자에게도 목록 삭제 단추가 안 보이던 것).
+ *  로컬 DB · 예시 모드는 저장이 막히지 않았으면 true, 팀 DB는 로그인 계정이 product_writer이고 서버 키가 있을 때만. 실제 삭제는 서버가 다시 확인한다 */
+export async function product_writer_now(): Promise<boolean> {
+  if (!product_write_restricted()) return !sample_write_blocked();
+  const client = db();
+  const token = await request_access_token();
+  if (!client || !token || !process.env.PRODUCT_WRITE_SERVICE_KEY) return false;
+  const { data, error } = await client.auth.getUser(token).catch(() => ({ data: { user: null }, error: { status: 0 } }));
+  return !error && data.user?.app_metadata?.product_writer === true;
+}
+
 /** 변경 기록 · 휴지통에 남길 이름: 로그인 계정 이메일 (예시 · 로컬 DB에서 토큰이 없으면 null) */
 export async function editor_label(token?: string): Promise<string | null> {
   const client = db();

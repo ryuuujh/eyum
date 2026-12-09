@@ -60,7 +60,7 @@ export async function restore_trashed(code: string, client: Client) {
   if (!client) {
     const p = S.sample_products.find((x) => x.code === code && x.status === 'archived');
     const t = p && sample_trash.get(p.id);
-    if (!p || !t) throw new Error('Product not in trash');
+    if (!p || !t || Date.now() - Date.parse(t.trashed_at) > TRASH_DAYS * DAY) throw new Error('Product not in trash');
     p.status = t.trashed_status; sample_trash.delete(p.id);
     return;
   }
@@ -82,8 +82,9 @@ export async function get_trashed_products(): Promise<TrashedProduct[]> {
   return ((data ?? []) as Omit<TrashedProduct, 'days_left'>[]).map((x) => ({ ...x, days_left: left(x.trashed_at) })).filter((x) => x.days_left > 0);
 }
 
-/** 저장 직후: 바뀌기 전 제품 전체를 기록. 기록이 실패해도 저장은 이미 끝났으므로 저장 결과는 바꾸지 않는다 */
-export async function record_history(before: ProductDetail, kind: 'save' | 'restore', by: string | null, client: Client): Promise<boolean> {
+/** 저장 바로 전: 바뀌기 전 제품 전체를 기록 (12/9 PR #46 5차: 저장 뒤 → 저장 전으로 옮기고, 실패하면 저장을 막는다).
+ *  true = 남김, false = 실패(저장하지 말 것), 'missing' = DB에 변경 기록 기능(마이그레이션)이 아직 없음(기록 없이 저장, 상세 화면이 안내) */
+export async function record_history(before: ProductDetail, kind: 'save' | 'restore', by: string | null, client: Client): Promise<boolean | 'missing'> {
   if (!client) {
     sample_history.unshift({ id: crypto.randomUUID(), product_id: before.product.id, created_at: new Date().toISOString(), change_kind: kind, changed_by: by, snapshot: structuredClone(before) });
     const mine = sample_history.filter((h) => h.product_id === before.product.id);
@@ -91,7 +92,7 @@ export async function record_history(before: ProductDetail, kind: 'save' | 'rest
     return true;
   }
   const { error } = await client.rpc('record_product_history', { p_product_id: before.product.id, p_code: before.product.code, p_snapshot: before, p_kind: kind, p_by: by });
-  if (error) { console.error('변경 기록 저장 실패', error.code ?? error.message); return false; }
+  if (error) { if (missing(error)) return 'missing'; console.error('변경 기록 저장 실패', error.code ?? error.message); return false; }
   return true;
 }
 

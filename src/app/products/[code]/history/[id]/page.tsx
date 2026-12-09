@@ -4,7 +4,7 @@ import { cx, PageHeader, Table, ui } from '@/components/ui';
 import { ProductsScreen } from '@/components/ui/products_screen';
 import { ProductReadBlocked, get_component_library, get_product_detail, product_read_error_message } from '@/features/products/data';
 import { get_history_snapshot } from '@/features/products/history';
-import { history_diff } from '@/features/products/history_view';
+import { history_base, history_diff } from '@/features/products/history_view';
 import { restore_version } from '@/features/products/save';
 import { ConfirmAction } from '@/features/products/components/confirm_action';
 import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
@@ -43,7 +43,7 @@ export default async function ProductHistoryPage({ params, searchParams }: { par
       <PageHeader back={{ href: `/products/${code}`, label: now.product.name_ko }} title={`${kst(h.created_at)} ${h.change_kind === 'restore' ? '되돌리기 전' : '저장 전'} 값`}
         sub={`${h.changed_by ?? '누가 저장했는지 기록 없음'} · 지금 값과 다른 칸 ${diff.length}개`}
         actions={diff.length > 0 && (
-          <ConfirmAction label="이 때로 되돌리기" title="이 때로 되돌리기" confirm="되돌리기" primary action={restore_version.bind(null, code, id)} after={`/products/${code}`}
+          <ConfirmAction label="이 때로 되돌리기" title="이 때로 되돌리기" confirm="되돌리기" primary action={restore_version.bind(null, code, id, history_base(now))} after={`/products/${code}`}
             lines={[
               '아래 표의 "그때 값"과 그때의 확인 상태로 다시 저장함.',
               '지금 값도 변경 기록에 남아서 다시 되돌릴 수 있음.',

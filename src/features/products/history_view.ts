@@ -13,7 +13,31 @@ function nutrition_text(d: ProductDetail, id: string) {
 
 function allergen_text(d: ProductDetail, id: string) {
   const checks = allergen_checks_of(d.ingredients.filter((i) => i.component_id === id), d.statuses);
-  return Object.entries(checks).map(([key, e]) => `${key.split('>').at(-1)}: ${e.allergens || (e.none ? '없음' : '—')}`).join(', ');
+  return Object.entries(checks).map(([key, e]) => `${key.split('>').at(-1)!.replace(/#(\d+)$/, ' ($1번째)')}: ${e.allergens || (e.none ? '없음' : '—')}`).join(', ');
+}
+
+function link_text(d: ProductDetail, id: string) {
+  const c = d.components.find((x) => x.component.id === id);
+  return c ? `${c.amount ?? ''}${c.unit ?? ''} × ${c.quantity ?? 1}` : '';
+}
+const STATUS_WORD: Record<string, string> = { confirmed: '확인됨', needs_check: '확인 필요', missing: '비어 있음', on_hold: '보류', not_applicable: '해당 없음' };
+const WAIT_WORD: Record<string, string> = { asking_supplier: '제조사에 확인 중', undecided: '아직 정하지 않음', unknown: '모름' };
+function status_text(r: ProductDetail['statuses'][number]) {
+  return [STATUS_WORD[r.status] ?? r.status, r.wait_reason ? WAIT_WORD[r.wait_reason] ?? r.wait_reason : '', r.wait_who ?? ''].filter(Boolean).join(' · ');
+}
+const SECTION_LABEL: [keyof SaveRows, string][] = [['product', '제품'], ['components', '구성품'], ['links', '구성품 함량 · 수량'], ['ingredients', '원재료'],
+  ['nutrition', '영양성분'], ['packaging', '포장'], ['labelTexts', '라벨 문구'], ['exportInfo', '수출 · 물류'], ['statuses', '확인 상태']];
+/** 비교용: 저장할 줄을 묶음별 글로 (자동 ID · 시각은 빼고, 순서는 정렬) */
+function sections(r: SaveRows): Record<string, string> {
+  const drop = (x: object, keys: string[]) => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k)).sort(([a], [b]) => a.localeCompare(b)));
+  const names = new Map(r.ingredients.map((i) => [i.id, i.name]));
+  const list = (xs: object[], keys: string[]) => xs.map((x) => JSON.stringify(drop(x, keys))).sort().join('\n');
+  return {
+    product: JSON.stringify(drop(r.product, ['updated_at', 'created_at'])), components: list(r.components, ['updated_at', 'created_at']), links: list(r.links, []),
+    ingredients: list(r.ingredients.map((i) => ({ ...i, parent_id: i.parent_id ? names.get(i.parent_id) ?? null : null })), ['id']),
+    nutrition: list(r.nutrition, []), packaging: list(r.packaging, ['id', 'product_id']), labelTexts: list(r.labelTexts, ['id', 'product_id']),
+    exportInfo: r.exportInfo ? JSON.stringify(drop(r.exportInfo, ['updated_at'])) : '', statuses: list(r.statuses.filter((x) => x.entity_type !== 'ingredient'), ['note']),
+  };
 }
 
 /** then: 예전 저장본, now: 지금 저장된 값. 같은 칸끼리(구성품은 ID로) 비교해 다른 것만 */
@@ -37,6 +61,24 @@ export function history_diff(then: ProductDetail, now: ProductDetail): HistoryDi
     if (nt !== nn) out.push({ group: `구성품 · ${name}`, label: '영양성분 (100g · 100mL당)', then: nt, now: nn });
     const at = allergen_text(then, id); const an = allergen_text(now, id);
     if (at !== an) out.push({ group: `구성품 · ${name}`, label: '원재료별 알레르기', then: at, now: an });
+    // 12/9 PR #46 5차: 구성품 수량 · 함량만 바꾼 저장도 차이로 보인다 (전에는 0건이라 되돌리기 단추가 사라짐)
+    const lt = link_text(then, id); const ln = link_text(now, id);
+    if (in_then && in_now && lt !== ln) out.push({ group: `구성품 · ${name}`, label: '함량 · 수량', then: lt, now: ln });
+  }
+  // 확인 상태 · 기다리는 이유만 바꾼 저장도 차이로 (값은 그대로여도 되돌리면 상태가 바뀐다)
+  const labels = new Map([...tracked_fields(to_form(then)), ...tracked_fields(to_form(now))].map((t) => [`${t.entity}:${t.id}:${t.def.key}`, t]));
+  const st = (d: ProductDetail) => new Map(d.statuses.filter((r) => r.entity_type !== 'ingredient').map((r) => [`${r.entity_type}:${r.entity_id}:${r.field_key}`, status_text(r)]));
+  const sa = st(then); const sb = st(now);
+  for (const k of new Set([...sa.keys(), ...sb.keys()])) {
+    const t = labels.get(k);
+    if (!t || (sa.get(k) ?? '') === (sb.get(k) ?? '')) continue;
+    if (out.some((x) => x.label === t.def.label && x.group === (t.entity === 'component' ? `구성품 · ${t.scope || '이름 없음'}` : '제품'))) continue;   // 값 차이 줄에 이미 보임
+    out.push({ group: t.entity === 'component' ? `구성품 · ${t.scope || '이름 없음'}` : '제품', label: `${t.def.label} · 확인 상태`, then: sa.get(k) ?? '', now: sb.get(k) ?? '' });
+  }
+  // 위에서 하나씩 보여 주지 못한 저장 값만 달라도 0건으로 보이지 않게, 다른 묶음마다 '그 밖의 저장 값' 한 줄
+  if (!out.length) {
+    const ra = sections(rows_from_snapshot(then, now)); const rb = sections(rows_from_snapshot(now, now));
+    for (const [sec, label] of SECTION_LABEL) if (ra[sec] !== rb[sec]) out.push({ group: label, label: '그 밖의 저장 값', then: '다름 (되돌리면 그때 값으로)', now: '' });
   }
   return out;
 }
@@ -44,6 +86,17 @@ export function history_diff(then: ProductDetail, now: ProductDetail): HistoryDi
 /** 되돌리면 같이 바뀌는 다른 제품 (같은 구성품을 쓰는 제품) 안내용 */
 export function shared_component_names(then: ProductDetail, used_by: Map<string, string[]>): string[] {
   return then.components.filter((c) => (used_by.get(c.component.id) ?? []).length).map((c) => `${c.component.name}(${used_by.get(c.component.id)!.join(', ')})`);
+}
+
+/** 되돌릴 수출 정보. 그때 없었으면 모든 칸을 비운 줄. HS 찾기로 확정한 코드(hs_classification_id)는 지금 값 유지 (DB save_product와 같은 규칙) */
+function export_then(then: ProductDetail, now: ProductDetail): SaveRows['exportInfo'] {
+  const cur = now.exportInfo;
+  if (!then.exportInfo && !cur) return null;
+  const base = then.exportInfo ?? (Object.fromEntries(Object.keys(cur!).map((k) => [k, null])) as unknown as NonNullable<ProductDetail['exportInfo']>);
+  const row = { ...base, product_id: now.product.id };
+  if (cur?.hs_classification_id) Object.assign(row, { hs6: cur.hs6, hsk10: cur.hsk10, hs_classification_id: cur.hs_classification_id, hs_checked_at: cur.hs_checked_at, hs_confirmed_by: cur.hs_confirmed_by });
+  else if (!then.exportInfo) Object.assign(row, { hs_classification_id: null });
+  return row as SaveRows['exportInfo'];
 }
 
 /** 예전 저장본 → 저장할 줄. 지금 있는 칸 상태 중 예전 저장본에 없던 것은 '확인 필요'로 (예전 값에 지금의 '확인됨'이 붙지 않게) */
@@ -64,10 +117,22 @@ export function rows_from_snapshot(then: ProductDetail, now: ProductDetail): Sav
     components: then.components.map((c) => c.component),
     links: then.components.map((c, i) => ({ product_id: now.product.id, component_id: c.component.id, amount: c.amount, unit: c.unit, quantity: c.quantity, sort_order: c.sort_order ?? i + 1 })),
     ingredients: then.ingredients,
-    nutrition: then.components.filter((c) => c.nutrition).map((c) => ({ ...c.nutrition!, component_id: c.component.id })),
+    // 12/9 PR #46 5차: 그때 영양성분 · 수출 정보가 없었으면 지금 생긴 값을 비운다 (전에는 null을 보내 DB가 지금 값을 그대로 둠)
+    nutrition: then.components.map((c) => ({ ...(c.nutrition ?? Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, null]))), component_id: c.component.id }) as SaveRows['nutrition'][number]),
     packaging: then.packaging,
     labelTexts: then.labelTexts,
-    exportInfo: then.exportInfo ? { ...then.exportInfo, product_id: now.product.id } : null,
+    exportInfo: export_then(then, now),
     statuses,
   };
+}
+
+/** 되돌리기 화면을 열 때의 제품 상태 표시 (12/9 PR #46 5차). 화면을 연 뒤 이 제품이나 같이 쓰는 구성품 · 확인 상태가 바뀌면 값이 달라져,
+ *  옛 화면에서 누른 되돌리기가 그 사이 저장된 값(다른 담당자가 넣은 제조원 · 같은 구성품의 '밀 혼입 가능' 등)을 지우지 않게 막는다 */
+export function history_base(d: ProductDetail): string {
+  const r = rows_from_snapshot(d, d);
+  const text = JSON.stringify([sections(r), d.product.updated_at, d.components.map((c) => `${c.component.id}@${c.component.updated_at ?? ''}`).sort(),
+    d.statuses.map((x) => `${x.entity_type}:${x.entity_id}:${x.field_key}@${x.updated_at ?? ''}`).sort()]);
+  let h1 = 0x811c9dc5; let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 + c, 2246822519) >>> 0; }
+  return `${h1.toString(16)}${h2.toString(16)}-${text.length}`;
 }

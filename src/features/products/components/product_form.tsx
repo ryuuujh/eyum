@@ -7,7 +7,7 @@ import { cx, PageHeader, TabBar, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
-import { allergen_key, allergen_line, allergen_status, parse_ingredients, split_allergens, type AllergenEntry, change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, upgrade_draft_form, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
+import { allergen_keys, allergen_line, allergen_status, parse_ingredients, split_allergens, type AllergenEntry, change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, upgrade_draft_form, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
@@ -84,12 +84,13 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
   const list = useMemo(() => parse_ingredients(comp.ingredients, comp.id, []), [comp.ingredients, comp.id]);
   if (!list.length) return null;
   const checks = comp.allergen_checks ?? {};
-  const names = new Map(list.map((x) => [x.id, x.name]));
+  const keys = allergen_keys(list);
   const set = (key: string, line: string, patch: Partial<AllergenEntry>) => {
     const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch };
-    onChange({ ...checks, [key]: { ...e, confirmed_line: split_allergens(e.allergens).length || e.none ? line : null } });
+    const filled = split_allergens(e.allergens).length > 0 || e.none;
+    onChange({ ...checks, [key]: { ...e, confirmed_line: filled ? line : null, needs_check: filled ? false : e.needs_check } });
   };
-  const done = list.filter((x) => { const st = allergen_status(checks[allergen_key(x.parent_id ? names.get(x.parent_id) : null, x.name)], allergen_line(x)); return st === 'confirmed' || st === 'not_applicable'; }).length;
+  const done = list.filter((x) => { const st = allergen_status(checks[keys.get(x.id)!], allergen_line(x)); return st === 'confirmed' || st === 'not_applicable'; }).length;
   return (
     <div style={{ marginTop: '0.5rem', border: '1px solid #e2e8f0', borderRadius: 6, padding: '0.5rem 0.75rem' }}>
       <p style={{ fontSize: 12, fontWeight: 600, color: '#334155', margin: '0 0 0.25rem' }}>
@@ -98,7 +99,7 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
       <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 0.5rem' }}>알레르기가 있으면 적고(예: 대두, 밀), 없으면 &apos;없음 확인&apos;을 체크. 구성품 교차접촉은 아래 칸에 따로.</p>
       <div style={{ display: 'grid', gap: '0.25rem' }}>
         {list.map((x) => {
-          const key = allergen_key(x.parent_id ? names.get(x.parent_id) : null, x.name);
+          const key = keys.get(x.id)!;
           const line = allergen_line(x);
           const e = checks[key];
           const st = allergen_status(e, line);
@@ -172,24 +173,44 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
     </Row>
   );
 }
-/** 영문 문구 아래 연한 점선 + 한국어 해석 (12/8 채채). 누를 때만 AI로 해석하고 저장하지 않는다 */
+/** 영문 문구 아래 연한 점선 + 한국어 해석 (12/8 채채). 12/9: 누르지 않아도 바로 보임.
+ * 화면을 열 때 · 글을 고치고 1.5초 멈추면 AI로 해석하고, 같은 글은 이 브라우저에 기억해 다시 부르지 않는다. 저장하지 않는다. */
+const MEANING_CACHE = 'eyum_ko_meaning:';
+const meaning_memory = new Map<string, string>();
+function cached_meaning(text: string): string | undefined {
+  if (meaning_memory.has(text)) return meaning_memory.get(text);
+  try { const v = window.localStorage.getItem(MEANING_CACHE + text); if (v) meaning_memory.set(text, v); return v ?? undefined; } catch { return undefined; }
+}
+function remember_meaning(text: string, ko: string) {
+  meaning_memory.set(text, ko);
+  try { window.localStorage.setItem(MEANING_CACHE + text, ko); } catch { /* 저장 못 해도 화면엔 보임 */ }
+}
 function KoreanMeaning({ text }: { text: string }) {
   const [got, setGot] = useState<{ for: string; text?: string; error?: string } | null>(null);
   const [pending, start] = useTransition();
-  if (!/[A-Za-z]/.test(text)) return null;
-  const stale = got && got.for !== text;
-  const ask = () => start(async () => {
-    const r = await translate_to_korean(text, await account_access_token().catch(() => undefined)).catch(() => ({ ok: false as const, error: '해석 실패. 다시 시도' }));
-    setGot(r.ok ? { for: text, text: r.text } : { for: text, error: r.error });
+  const has_en = /[A-Za-z]/.test(text);
+  const ask = (t: string) => start(async () => {
+    const r = await translate_to_korean(t, await account_access_token().catch(() => undefined)).catch(() => ({ ok: false as const, error: '해석 실패. 다시 시도' }));
+    if (r.ok) remember_meaning(t, r.text);
+    setGot(r.ok ? { for: t, text: r.text } : { for: t, error: r.error });
   });
+  useEffect(() => {
+    if (!has_en) return;
+    const hit = cached_meaning(text);
+    const timer = window.setTimeout(() => (hit ? setGot({ for: text, text: hit }) : ask(text)), hit ? 0 : 1500);
+    return () => window.clearTimeout(timer);
+  }, [text, has_en]);
+  if (!has_en) return null;
+  const stale = got && got.for !== text;
   const link = { background: 'none', border: 0, padding: 0, color: '#185b48', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' } as const;
   return (
     <div style={{ marginTop: '0.375rem', paddingTop: '0.375rem', borderTop: '1px dashed #cfd8d3', fontSize: '0.8125rem', lineHeight: 1.55, color: '#55615b' }}>
-      {got?.text && !stale && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{got.text}</p>}
+      {got?.text && <p style={{ margin: 0, whiteSpace: 'pre-wrap', opacity: stale ? 0.5 : 1 }}>{got.text}</p>}
       {got?.error && !stale && <p style={{ margin: 0, color: '#92520c', fontSize: '0.75rem' }}>{got.error}</p>}
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: got && !stale ? '0.25rem' : 0 }}>
-        <button type="button" style={link} disabled={pending} onClick={ask}>{pending ? '해석하는 중…' : !got ? '한국어 해석 보기' : stale ? '글이 바뀜 · 다시 해석' : '다시 해석'}</button>
-        <span style={{ fontSize: '0.75rem', color: '#8a958f' }}>확인용 · 저장 안 됨</span>
+      {!got && <p style={{ margin: 0, color: '#8a958f', fontSize: '0.75rem' }}>한국어 해석 준비 중…</p>}
+      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.25rem' }}>
+        <span style={{ fontSize: '0.75rem', color: '#8a958f' }}>{pending ? '해석하는 중…' : stale ? '글이 바뀜 · 곧 다시 해석' : '한국어 해석 · 확인용 · 저장 안 됨'}</span>
+        {got?.error && !pending && <button type="button" style={link} onClick={() => ask(text)}>다시 해석</button>}
       </div>
     </div>
   );

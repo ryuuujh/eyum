@@ -44,7 +44,8 @@ returns void language plpgsql set search_path = pg_catalog, public as $$
 begin
   update public.products
     set status = coalesce(trashed_status, 'draft'), trashed_at = null, trashed_by = null, trashed_status = null
-    where code = p_code and status = 'archived' and trashed_at is not null;
+    -- 12/9 PR #46 5차: 30일 지난 것은 정리 전이라도 되살리지 않는다 (휴지통 목록과 같은 기준)
+    where code = p_code and status = 'archived' and trashed_at is not null and trashed_at > now() - interval '30 days';
   if not found then raise exception 'Product not in trash'; end if;
 end;
 $$;

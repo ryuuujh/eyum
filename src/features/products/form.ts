@@ -234,26 +234,44 @@ export type CompForm = {
 
 /** 원재료 한 줄의 알레르기 입력 (12/9 라벨 담당 요청: 알레르기 없음도 사람이 확인했는지 구분).
  *  confirmed_line: 이 값을 확인했을 때의 원재료 줄. 지금 줄과 다르면(원재료를 고쳤으면) 다시 '확인 필요' */
-export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null };
+export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean };
 export const ALLERGEN_FIELD = 'allergens';
-export const allergen_key = (parent: string | null | undefined, name: string) => `${parent ?? ''}>${name}`;
+export const allergen_key = (parent: string | null | undefined, name: string, nth = 1) => `${parent ?? ''}>${name}${nth > 1 ? `#${nth}` : ''}`;
+/** 원재료 줄마다 알레르기 키 (12/9 PR #46 5차: 같은 이름 줄이 두 개면 '간장', '간장#2'처럼 나눠서 서로 덮지 않게).
+ *  줄 순서(상위 원료 순서 → 그 안의 하위 원료 순서)로 세므로 저장본 · 입력 화면 · 비교 화면이 같은 키를 쓴다 */
+export function allergen_keys(list: Pick<Ingredient, 'id' | 'parent_id' | 'name' | 'seq'>[]): Map<string, string> {
+  const out = new Map<string, string>(); const seen = new Map<string, number>();
+  const by_seq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;
+  const give = (i: Pick<Ingredient, 'id' | 'name'>, parent: string | null) => {
+    const base = allergen_key(parent, i.name); const n = (seen.get(base) ?? 0) + 1; seen.set(base, n);
+    out.set(i.id, allergen_key(parent, i.name, n));
+  };
+  for (const t of list.filter((i) => !i.parent_id).sort(by_seq)) {
+    give(t, null);
+    for (const k of list.filter((i) => i.parent_id === t.id).sort(by_seq)) give(k, t.name);
+  }
+  for (const i of list) if (!out.has(i.id)) give(i, null);   // 상위 원료가 없는 하위 줄(고장 난 자료)도 키는 준다
+  return out;
+}
 /** 알레르기 확인 기준이 되는 원재료 줄 (영문명은 빼고 비교: 영문만 바꾸면 다시 확인하지 않음) */
 export const allergen_line = (i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'>) => ingredient_line(i, { en: false });
 export const split_allergens = (v: string) => [...new Set(v.split(/[,，、·/]|\s및\s/).map((x) => x.trim()).filter(Boolean))];
 /** 원재료 줄의 알레르기 상태. 알레르기를 적었으면 확인됨, '없음 확인'이면 해당 없음, 확인한 뒤 원재료 줄을 고쳤으면 확인 필요, 아니면 비어 있음 */
 export function allergen_status(e: AllergenEntry | undefined, line: string): FieldStatusValue {
-  if (!e || (!split_allergens(e.allergens).length && !e.none)) return 'missing';
+  // 12/9 PR #46 5차: 값 없이 '확인 필요'였던 줄(없음 확인 뒤 원산지를 바꾼 줄 등)은 다음 저장에서도 확인 필요로 남긴다
+  if (!e || (!split_allergens(e.allergens).length && !e.none)) return e?.needs_check ? 'needs_check' : 'missing';
   if (e.confirmed_line !== line) return 'needs_check';
   return split_allergens(e.allergens).length ? 'confirmed' : 'not_applicable';
 }
 /** 저장된 원재료 → 알레르기 입력칸. 상태 줄이 없는데 알레르기가 적혀 있으면 '확인 필요'(누가 확인했는지 모름) */
 function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenEntry {
   const ok = row?.status === 'confirmed' || row?.status === 'not_applicable';
-  return { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
+  const e: AllergenEntry = { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
+  return row?.status === 'needs_check' ? { ...e, needs_check: true } : e;
 }
-const parent_name = (i: Ingredient, list: Ingredient[]) => (i.parent_id ? list.find((p) => p.id === i.parent_id)?.name ?? null : null);
 export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
-  return Object.fromEntries(list.map((i) => [allergen_key(parent_name(i, list), i.name),
+  const keys = allergen_keys(list);
+  return Object.fromEntries(list.map((i) => [keys.get(i.id)!,
     stored_allergen(i, statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === ALLERGEN_FIELD))]));
 }
 
@@ -277,7 +295,8 @@ export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' 
   // 금지 · 불필요 · 개봉 후 · 해동 후 · 여러 문장 등 해석이 필요한 글은 모두 null = 원문 확인 ('냉장 보관 불필요', '실온 보관 절대 엄금')
   const t = v.normalize('NFC').toLowerCase()
     // 온도 표시는 빼고 본다: '(0~10℃)' · '-18℃ 이하' · 'at -18°c or below' · '(0-10°c)'
-    .replace(/\(\s*[^()]*?(?:℃|°\s*[cf])[^()]*\)/g, ' ')
+    // (12/9 5차: 괄호 안이 숫자 · 단위 · 범위뿐일 때만 지운다. '(개봉 후에만, 0~10℃)'처럼 다른 말이 섞이면 남겨서 원문 확인)
+    .replace(/\((?:\s|,|-?\d+(?:\.\d+)?|℃|°\s*[cf]|[~\-–]|to|and|or|below|lower|less|colder|이하|이상|사이|between)+\)/g, ' ')
     .replace(/(?:at|below|under|between)?\s*-?\d+(?:\.\d+)?\s*(?:(?:℃|°\s*[cf])\s*)?(?:[~\-–]|to|and)\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])/g, ' ')
     .replace(/(?:at|below|under)?\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])\s*(?:이하|이상|or\s+(?:below|lower|less|colder))?(?:에서|의)?/g, ' ')
     // 흔한 덧말: 직사광선을 피해 · 서늘하고 건조한 곳에 · away from direct sunlight
@@ -365,6 +384,8 @@ export function parse_ingredients(text: string, component_id: string, before: In
     for (const k of kids ?? []) lines.push({ raw: k, child: true });
   }
   const out: Ingredient[] = [];
+  const used = new Set<string>();
+  before = [...before].sort((a, b) => a.seq - b.seq);
   let parent: Ingredient | null = null;
   let top = 0; let sub = 0;
   for (const { raw, child } of lines) {
@@ -385,7 +406,9 @@ export function parse_ingredients(text: string, component_id: string, before: In
     const parent_id = is_child ? parent!.id : null;
     // 알레르기 · 표기 함량은 같은 자리(부모 · 이름)가 같으면 이어받음
     const prev_parent = parent_id ? before.find((b) => b.id === parent_id) : null;
-    const prev = before.find((b) => b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    // 12/9 PR #46 5차: 같은 이름 줄이 둘이면 저장된 줄도 순서대로 하나씩만 이어받는다 (두 줄이 같은 ID를 받지 않게)
+    const prev = before.find((b) => !used.has(b.id) && b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    if (prev) used.add(prev.id);
     const ing: Ingredient = {
       id: prev?.id ?? crypto.randomUUID(), component_id: component_id, parent_id: parent_id, seq: is_child ? ++sub : ++top, name,
       name_en: en?.trim().replace(/^"([^"]*)"$/, '$1').trim() || null,
@@ -721,8 +744,9 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     // 12/9 라벨 요청: 원재료 줄마다 알레르기 + 확인 상태. 원재료 행은 저장마다 지웠다 다시 넣어(상태 줄도 같이 지워짐) 줄마다 상태를 다시 보낸다.
     // 입력칸이 없는 줄(자료에서 새로 읽은 줄 등)은 같은 자리 · 같은 이름의 저장된 원재료 값을 이어받는다
     const stored = base ? allergen_checks_of(prev, base.statuses) : {};
+    const keys = allergen_keys(list);
     return list.map((i) => {
-      const key = allergen_key(parent_name(i, list), i.name);
+      const key = keys.get(i.id)!;
       const e = c.allergen_checks?.[key] ?? stored[key];
       const status = allergen_status(e, allergen_line(i));
       if (status !== 'missing') allergen_rows.push({ entity_type: 'ingredient', entity_id: i.id, field_key: ALLERGEN_FIELD, status, wait_reason: null, wait_who: null,

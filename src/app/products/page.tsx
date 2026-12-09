@@ -11,14 +11,14 @@ import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
 import { TRASH_DAYS, get_trashed_products } from '@/features/products/history';
 import { cx, ui } from '@/components/ui';
-import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted, sample_write_blocked, SAMPLE_WRITE_BLOCKED } from '@/features/products/data';
+import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_writer_now, sample_write_blocked, SAMPLE_WRITE_BLOCKED } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
 import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProductsPage({ searchParams }: WorkspacePageProps) {
-  const can_delete = !product_write_restricted();
+  const can_delete = await product_writer_now();
   // 12/8: 권한 · 연결 문제로 못 읽으면 화면 전체 오류 대신 안내만 보여 준다 (부속물품 목록은 그대로)
   const loaded = await (async () => {
     const products = await get_products({ registration_order: true });
