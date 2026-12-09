@@ -5,15 +5,18 @@
 import 'server-only';
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
-import { extractText, getDocumentProxy } from 'unpdf';
+import { extractText, getDocumentProxy, inspectPages } from 'unpdf';
+
+/** 글자 쪽인데 그림이 이만큼 이상 덮으면 '그림 속 글은 읽지 않음' 안내 (0~1) */
+export const IMAGE_PAGE_COVERAGE = 0.15;
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
 import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
+import { strip_unclear } from './word_check';
 import { docx_text } from '@/features/certificates/coa_extract_server';
 import { read_zip } from '@/features/certificates/coa_zip';
-import { IMAGE_GUIDANCE } from './components/upload_limits';
 import type { ProductDetail } from './data';
 import type { Change } from './change';
 import { build_detail_view } from './view';
@@ -24,6 +27,8 @@ import { finished_product_names, has_unmapped_sample_numbers, is_product_name_co
 import { import_value_issue } from './import_validation';
 import { demo_read } from './demo_reader';
 import { nutrition_basis_units } from './form';
+import { change_tab } from './scope';
+import type { FormTab } from './fields';
 
 /** 영양성분 숫자 칸 이름 (100g · 100mL당) */
 export const NUTRIENT_LABEL: Record<keyof Nutrition, string> = {
@@ -39,7 +44,7 @@ export const NEW_COMP_FIELDS: Record<string, string> = {
 const NEW_COMP_KEYS = Object.keys(NEW_COMP_FIELDS) as [string, ...string[]];
 
 const Result = z.object({
-  mentioned_products: z.array(z.string()).describe('자료에 나오는 제품 이름들'),
+  mentioned_products: z.array(z.string()).describe('자료에 나오는 완제품(판매 단위) 이름들. 그 제품을 이루는 구성품 · 원료 이름은 넣지 않는다'),
   fields: z.array(z.object({
     id: z.string().describe('칸 번호 (예: f3)'),
     value: z.string(),
@@ -60,19 +65,22 @@ export type ExtractResult = Omit<z.infer<typeof Result>, 'extra_nutrients'> & Pa
 const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 등에서 받은 메일 · 사양서 글에서 제품 정보 칸에 들어갈 값을 찾아 준다.
 규칙:
 - 자료에 분명히 적힌 값만 적는다. 추측하거나 계산하지 않는다. 없으면 그 칸은 빼고 보낸다.
+- [판독 불가]는 사진에서 글자를 읽지 못한 자리다. 그 자리에 들어갈 값은 짐작하지 말고, 값의 일부라도 [판독 불가]이면 그 칸은 빼고 보낸다.
 - [주소1] [전화2] [금액1] 같은 번호 붙은 표시는 일부러 가린 값이다. 어떤 칸의 값이 그 자리에 있으면 표시를 그대로 값으로 적는다 (예: 단가 칸 값 "[금액1]"). 가린 값을 짐작하거나 바꾸지 않는다.
 - [주소] [배합비 제거됨]처럼 번호 없는 표시는 지운 자리다. 그 자리의 값은 적지 않는다.
 - 구성품이 여러 개면 칸의 구성품 이름을 보고 맞는 구성품의 값만 넣는다.
 - 원재료는 많이 든 순서대로 한 줄에 하나씩 적고, 원산지는 괄호에 넣는다. 하위 원료는 줄 앞에 "  - "를 붙인다. 함량(%)은 자료에 라벨 표기로 적혀 있을 때만 남긴다.
 - 숫자 칸은 단위까지 적는다 (예: 7 g, 24개).
 - 영양성분 숫자는 자료에 100g(또는 100mL)당으로 적힌 값만 적는다. 1회 제공량 기준 값만 있으면 적지 않는다.
+- 단, '완제품 표시 영양정보' 칸은 최종 포장에 표시하는 값이다. 자료에 적힌 기준 그대로 한 줄로 적는다 (예: 1컵(110g)당 열량 250 kcal, 나트륨 410 mg). 구성품 합산 · 참고값 · 옛 표기라고 적힌 값은 넣지 않는다.
 - 칼슘, 비타민 등 기존 칸에 없는 영양소는 extra_nutrients로 보낸다. 구성품을 문서에서 확인하고, 성분명은 원문 그대로 적으며 성분명·수치·단위가 함께 적힌 원문을 근거로 보낸다. IU나 퍼센트는 제외한다. µg, μg, mcg는 µg로 적는다.
 - 칸 목록에 없는 구성품(자료에 처음 나온 구성품)은 new_components에 이름과 함께 적는다. 칸 목록에 이미 있는 구성품이면 fields에 적는다.
-- 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.`;
+- 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.
+- mentioned_products에는 완제품 이름만 적는다. 완제품 안에 든 떡 · 파우더 · 소스 같은 구성품 이름은 넣지 않는다.`;
 
 export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
 
-export function catalog_for(d: ProductDetail): Catalog {
+export function catalog_for(d: ProductDetail, scope?: FormTab[]): Catalog {
   // 단가 같은 내부 칸도 묻되, 지금 값은 AI에 보여 주지 않는다. AI는 가린 표시([금액1])만 적을 수 있다
   const items = build_detail_view(d).info.flatMap((s) => s.items);
   const list: Omit<Catalog[number], 'id'>[] = items.map((t) => ({ key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
@@ -87,7 +95,8 @@ export function catalog_for(d: ProductDetail): Catalog {
       list.push({ key: `component:${c.id}:nutrition.${k}`, scope: c.name, label: `${c.nutrition_basis === '100mL' ? '100mL' : '100g'}당 ${NUTRIENT_LABEL[k]}`, current: v == null ? null : String(v) });
     }
   }
-  return list.map((x, i) => ({ id: `f${i + 1}`, ...x }));
+  // 팝업 탭 안에서 올린 자료는 그 탭 칸만 AI에게 묻는다
+  return list.filter((x) => !scope?.length || scope.includes(change_tab(x.key))).map((x, i) => ({ id: `f${i + 1}`, ...x }));
 }
 
 /** 표의 행 → "열 제목: 값 | …" 줄. 제품명 열이 있는데 값이 빈 행은 어느 제품 것인지 알 수 없어 표식만 남긴다 (엑셀 · CSV 공통, 12/4 리뷰) */
@@ -102,7 +111,7 @@ function table_lines(head: string[], rows: Record<string, unknown>[]): string[] 
 }
 
 /** 올린 파일 → 글. 표는 막힌 열(배합 · 단가 · 주소 등)을 먼저 뺀다 */
-export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[] }> {
+export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ text: string; dropped: string[]; skipped_pages?: number[]; image_pages?: number[] }> {
   if (/\.docx$/i.test(name)) {
     const entries = read_zip(new Uint8Array(buf), 8_000_000);
     const dropped: string[] = [];
@@ -122,8 +131,8 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       if (column_table) return [...table_lines(columns, clean.rows), ...(valid.length < rows.length ? [orphan_row_marker] : [])];
       return [head, ...rows].flatMap((row, i) => row.length === 2 ? table_lines([], [clean.rows[i]]) : [row.filter(Boolean).join(' | ')]);
     });
-    if (text == null) throw new MaterialReadError('Word 파일을 열 수 없어요. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
-    if (!text.trim()) throw new MaterialReadError(`Word 본문에서 읽을 수 있는 글자를 찾지 못했어요. ${IMAGE_GUIDANCE}`);
+    if (text == null) throw new MaterialReadError('Word 파일을 열 수 없습니다. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
+    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. 문서 속 사진은 png · jpg로 저장해 따로 올려 주세요.');
     return { text: text.trim(), dropped };
   }
   if (/\.xlsx$/i.test(name)) {
@@ -145,9 +154,16 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
   if (/\.pdf$/i.test(name)) {
     // 글자가 들어 있는 PDF만 코드로 글을 뽑아 지운 뒤 보낸다. PDF 파일 자체는 AI로 보내지 않음
     const pdf = await getDocumentProxy(new Uint8Array(buf));
-    const { text, totalPages } = await extractText(pdf, { mergePages: true });
-    if (text.replace(/\s/g, '').length < 20 * totalPages) throw new ScannedPdfError();
-    return { text, dropped: [] };
+    const { text: pages, totalPages } = await extractText(pdf, { mergePages: false });
+    const chars = (t: string) => t.replace(/\s/g, '').length;
+    if (pages.reduce((n, t) => n + chars(t), 0) < 20 * totalPages) throw new ScannedPdfError();
+    // 글자 쪽과 스캔 쪽이 섞인 PDF(글자 표지 + 스캔 원재료표 등): 스캔 쪽은 읽지 못하므로 쪽 번호를 알려 준다 (12/8 PR #42 리뷰: 안내 없이 빠짐)
+    const skipped_pages = pages.flatMap((t, i) => (chars(t) < 20 ? [i + 1] : []));
+    // 글자 머리글 아래 원재료표 · 영양표가 그림으로 붙은 쪽: 글자는 읽히지만 그림 속 표는 못 읽는다 → 쪽 번호를 알려 준다 (12/8 PR #42 2차 리뷰)
+    // 쪽 넓이의 15% 이상을 그림이 덮으면 표 · 사진으로 본다 (작은 로고 · 인증 마크는 제외)
+    const looks = await inspectPages(pdf).catch(() => null);
+    const image_pages = (looks?.pages ?? []).flatMap((p, i) => (chars(pages[i] ?? '') >= 20 && p.imageCoverage >= IMAGE_PAGE_COVERAGE ? [i + 1] : []));
+    return { text: pages.filter((t) => chars(t) >= 20).join('\n'), dropped: [], skipped_pages, image_pages };
   }
   const raw = new TextDecoder('utf-8').decode(buf);
   if (/\.html?$/i.test(name)) return html_material(raw);
@@ -284,7 +300,7 @@ function eml_to_text(raw: string): string {
 export class MaterialReadError extends Error {}
 
 export class ScannedPdfError extends MaterialReadError {
-  constructor() { super('이 PDF는 스캔본이라 글자를 읽거나 민감정보를 가릴 수 없어요. 필요한 내용을 붙여 넣거나 글자를 선택할 수 있는 PDF를 올려 주세요.'); }
+  constructor() { super('이 PDF는 스캔본이라 글자를 읽거나 민감정보를 가릴 수 없습니다. 필요한 내용을 붙여 넣거나 글자를 선택할 수 있는 PDF를 올려 주세요.'); }
 }
 
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
@@ -365,7 +381,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
         const id = ids.length === 1 ? ids[0] : ids.length === 0 && created && !scope.includes(':') ? `${NEW_COMP_PREFIX}${scope}` : null;
         const row: ExtraNutrient = { name: entry.name.trim(), value: entry.value, unit: entry.unit, basis: `100${bases[0]}`, source: filename || '올린 영양성분 자료' };
         const evidence = entry.evidence.trim();
-        const amount_evidence = evidence.replace(/\b100\s*(?:g|mL)\s*당|\bper\s*100\s*(?:g|mL)\b/gi, '');
+        const amount_evidence = evidence.replace(/\b100\s*(?:g|mL)\s*당|\bper\s*100\s*(?:g|mL)\b|\/\s*100\s*(?:g|mL)\b/gi, '');
         const numbers = [...amount_evidence.matchAll(/(?<![\d.,+-])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(mg|[µμ]g|mcg|g)\b/gi)];
         if (!id || !extra_nutrient_valid(row) || !evidence || !material.includes(evidence) || /[<>≤≥]|미만|이하|초과|이상|less than|below|over/i.test(evidence)
           || !evidence.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').includes(row.name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
@@ -398,9 +414,9 @@ export function safe_for_ai(v: string | null): string | null {
   return find_leftovers(m, { allowPercent: true }).length || m !== v.trim() && /\[[^\]]*\d?\]/.test(m) ? '(값 있음 · 가림)' : m;
 }
 
-export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '') {
+export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab[], from_image = false) {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
-  const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했어요.';
+  const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했습니다.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
   const csv = /\.csv$/i.test(filename);
   const product_rows = split_by_product(raw, csv);
@@ -429,7 +445,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   }
   const samples = split_nutrition_samples(raw);
   if (!samples.length) {
-    const result = await extract_single_material(raw, d, dropped, masks_in, filename);
+    const result = await extract_single_material(raw, d, dropped, masks_in, filename, undefined, scope, from_image);
     return orphan_rows.length ? { ...result, warnings: [orphan_warning, ...result.warnings],
       excluded_reason: ('excluded_reason' in result ? result.excluded_reason : undefined)
         ?? (result.changes.length ? undefined : orphan_warning) } : result;
@@ -444,7 +460,7 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
       continue;
     }
     const [part] = matches;
-    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id);
+    const result = await extract_single_material(text, { ...d, components: [part] }, dropped, masks_in, filename, part.component.id, scope, from_image);
     results.push(result);
   }
   const warnings = results.flatMap((result) => result.warnings);
@@ -458,15 +474,17 @@ export async function extract_from_text(raw: string, d: ProductDetail, dropped: 
   };
 }
 
-async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string) {
+async function extract_single_material(raw: string, d: ProductDetail, dropped: string[], masks_in: unknown, filename: string, sample_id?: string, scope?: FormTab[], from_image = false) {
   const masks = check_masks(masks_in);
-  const s = sanitize(raw);
+  // 사진에서 받아 적은 글(포장 인쇄 공개 자료)은 주소 · 전화를 지우거나 막지 않는다 (12/7 채채)
+  // 12/8: 사진에서 받아 적은 글의 '[판독 불가](보이는 글자: …)'는 사람이 고칠 때 참고용이다. 사람이 고치지 않고 남긴 것은 값이 되지 않게 [판독 불가]만 남기고 보낸다
+  const s = from_image ? { text: strip_unclear(raw, '[판독 불가]'), removed: {} as Record<string, number> } : sanitize(raw);
   const removed = Object.entries(s.removed).map(([k, n]) => `${k} ${n}곳`);
   if (dropped.length) removed.push(`표의 열 ${dropped.join(', ')}`);
   const warnings: string[] = [];
   if (!s.text.trim()) return { changes: [] as Change[], warnings: ['읽을 글 없음'], removed };
   // 지우지 못한 흔적(해외 주소 · 통화 없는 단가 등)이 있으면 AI를 부르지 않는다. 라벨 표기 함량(%)은 공개 정보라 허용
-  const left = find_leftovers(s.text, { allowPercent: true });
+  const left = from_image ? [] : find_leftovers(s.text, { allowPercent: true });
   if (left.length) return { changes: [] as Change[], warnings: [`지우지 못한 민감정보가 있어 AI로 보내지 않음: ${[...new Set(left.map((l) => `${l.name} "${l.sample}"`))].join(', ')}. 글에서 지운 뒤 다시 전송`], removed };
   const current = d.product.name_ko;
   const known = Boolean(current && current !== '새 제품');
@@ -502,7 +520,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       return reject(`자료에 적힌 이름(${[...new Set(names.map((m) => m[2].trim()))].join(' · ')})이 현재 제품(${current}) 또는 등록 구성품과 일치하지 않아 제외. 다른 제품 자료는 해당 제품에서 업로드`);
     }
   }
-  const catalog = catalog_for(d);
+  const catalog = catalog_for(d, scope);
   let r: ExtractResult;
   // 12/1 (채채 결정 '둘 다'): AI 키가 없으면 시연용 코드 읽기로 읽는다. '항목 이름 + 값' 형식만 읽어서 AI보다 놓치는 값이 많다
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
@@ -534,12 +552,24 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     const match = line.trim().match(/^(.+?)[ \t]+\d+(?:\.\d+)?[ \t]*(?:mL|g)[ \t]+\d+$/i);
     return match ? [match[1]] : [];
   });
+  // 12/7: 새 등록에서 구성품(떡 · 파우더)을 다른 제품으로 보고 막던 문제. AI가 구성품으로 적었거나 '구성'과 같은 줄에 나온 이름은 다른 제품이 아니다
+  // 목록 줄(- 이름: …)이면 바로 위 제목 줄이 '구성 · 제조원 · 원재료'를 말할 때도 구성품으로 본다
+  const part_lines: string[] = [];
+  let heading = '';
+  for (const line of s.text.split(/\r?\n/)) {
+    const bullet = /^[ \t]*[-•·*][ \t]*/.test(line);
+    if (!bullet && line.trim()) heading = line;
+    if (/구성/.test(line) || (bullet && /구성|제조원|제조사|원재료/.test(heading))) part_lines.push(line);
+  }
+  const part_names = [...(r.new_components ?? []).map((c) => c.name),
+    ...r.mentioned_products.filter((n) => n.trim() && part_lines.some((line) => line.includes(n.trim())))];
   const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
     && !same_product_name(n, d.product.name_ko) && !matches_component(n)
     && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
     && !(korean_heading && (fresh || same_product_name(korean_heading, current)) && english_name
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
-    && !declared_parts.some((part) => same_product_name(n, part)));
+    && !declared_parts.some((part) => same_product_name(n, part))
+    && !part_names.some((part) => same_product_name(n, part)));
   if (!fresh && others.length) return reject(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`);
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -550,7 +580,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
     if (!related) return reject(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`);
   }
-  if (others.length) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없어요. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
+  if (others.length) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없습니다. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
   const group_by_name = new Map<string, typeof d.components>();

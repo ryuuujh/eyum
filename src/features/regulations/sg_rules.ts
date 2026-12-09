@@ -18,6 +18,7 @@ export type RuleSource = {
   checked_on: string;       // 우리가 원문을 읽은 날
   page_updated_on?: string; // 페이지·문서에 표시된 갱신일
   note?: string;            // 읽을 때의 한계(잘린 문장, 표 추출 등)
+  document?: string;        // 같은 원문을 여러 항목이 가리킬 때 자료 이름(재확인 알림·목록에 1건으로 보인다)
 };
 
 export type FactOption = { value: FactValue; label: string };
@@ -84,6 +85,7 @@ export const sg_sources: Record<string, RuleSource> = {
       "You should submit all the following information with supporting documents to SFA via the Online Feedback Form: country of origin of final product; country of origin of raw meat and/or animal fat used; processing flow chart including the heat treatment process (i.e. heat temperature and duration); composition of ingredients (with percentage of meat/animal fat in the final product); importer details (UEN and SFA licence number)",
     ],
     checked_on, page_updated_on: "2026-10-12",
+    document: "일반 식품 분류(FAQ·분류표)",
   },
   sfa_classification_table: {
     id: "sfa_classification_table",
@@ -95,6 +97,7 @@ export const sg_sources: Record<string, RuleSource> = {
       "Meat: They include products containing meat, animal oil, and fat such as chicken meat powder and lard.",
     ],
     checked_on, page_updated_on: "2026-10-12",
+    document: "일반 식품 분류(FAQ·분류표)",
     note: "달걀이 다른 원료에 섞인 가공식품(면·반죽 등)을 어느 분류로 보는지는 이 표에 적혀 있지 않다.",
   },
   sfa_import_eggs: {

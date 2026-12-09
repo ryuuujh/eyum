@@ -1,8 +1,9 @@
 // 제품 관리 탭 통로에서 CI/PL에 쓸 값 읽기 (Claude, 11/30)
 // 제품: GET /api/products?selected=1 → 제품마다 GET /api/products/{code}?for=서류
-// 부속물품: GET /api/accessories?selected=1 (로컬 DB가 없으면 503 → 부속물품 없이 진행)
+// 부속물품: GET /api/accessories?selected=1 (로그인 토큰 필요. 연결 없음 503 · 로그인 안 함 401 → 부속물품 없이 진행)
 // PR #11 리뷰 반영: 통화를 함께 읽고, HS는 확인된 값만 쓰며, 상세 조회에 실패한 제품은 빼지 않고 이름을 알린다.
 import type { SourceAccessory, SourceProduct } from "./types";
+import { account_access_token } from "@/features/login_management/account_session";
 
 type Field = { doc_key: string | null; field: string; raw: unknown; usable?: boolean; status_label?: string };
 type Packs = {
@@ -89,7 +90,9 @@ export async function load_source(): Promise<SourceData> {
   let accessories: SourceAccessory[] = [];
   let accessories_available = false;
   try {
-    const res = await fetch("/api/accessories?selected=1", { cache: "no-store" });
+    // 12/8: 팀 DB에서는 로그인한 팀원만 읽을 수 있어 로그인 토큰을 같이 보낸다
+    const token = await account_access_token().catch(() => undefined);
+    const res = await fetch("/api/accessories?selected=1", { cache: "no-store", headers: token ? { Authorization: `Bearer ${token}` } : undefined });
     if (res.ok) {
       accessories = ((await res.json()) as SharedAccessory[]).map(to_source_accessory);
       accessories_available = true;

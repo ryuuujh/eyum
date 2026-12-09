@@ -44,8 +44,8 @@ export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 export function comparable_change_value(c: Change): string {
-  const raw = compact(c.value ?? c.answer);
   const field = c.key.split(':').at(-1);
+  const raw = compact(field === 'ctn_size' ? String(c.value ?? c.answer ?? '').replace(/\s*\([^)]*\)\s*$/, '') : (c.value ?? c.answer));
   if (field === 'hs6') return normalize_hs6(c.value ?? '') ?? raw;
   if (field === 'pallet_ctn_count') return String(pallet_carton_count(c.value ?? '') ?? raw);
   if (field === 'ctn_size' && /^\d+(?:\.\d+)?(?:[×xX*]\d+(?:\.\d+)?){2}(?:cm)?$/i.test(raw)) {

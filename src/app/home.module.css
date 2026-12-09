@@ -314,6 +314,11 @@
   font-weight: 600;
 }
 
+/* 캘린더 '일정 국가' 칸: 글자 길이만큼(약 98px)이던 것을 넓혀 국가 추가·목록 편집 창(최소 180~200px)이 칸 왼쪽으로 덜 튀어나오게 (2026-12-07) */
+.calendar_card .inline_select select {
+  width: 8.75rem;
+}
+
 .chip_row {
   display: flex;
   flex-wrap: wrap;
@@ -598,7 +603,7 @@ a.category_chip:hover {
 }
 
 .more_chip {
-  min-width: 2.25rem;
+  min-width: 2.625rem; /* +1 ~ +99 모두 같은 폭 (현지 시각 개수 제한을 없애 +10 이상이 생기면 폭이 늘어 칸이 밀리던 것) */
   height: 1.875rem;
   padding: 0 .5rem;
   border: 1px solid var(--color_primary_border);
@@ -691,6 +696,30 @@ a.category_chip:hover {
   margin-left: auto;
   padding-left: .5rem;
   font-size: .625rem;
+}
+
+/* 환율 [+N] 목록: 줄마다 같은 칸(통화 | 환율 | 전일 대비 | ×)으로 맞춰 위아래 숫자·화살표가 같은 자리에 오게.
+   환율·전일 대비는 오른쪽 끝 맞춤 (전에는 남는 폭을 전일 대비와 ×가 나눠 가져 줄마다 위치가 달랐음, 2026-12-07) */
+.popover_rate {
+  display: grid;
+  grid-template-columns: 2.75rem 3.75rem minmax(3rem, 1fr) auto;
+  column-gap: .375rem;
+}
+
+.popover_rate .strip_value {
+  text-align: right;
+}
+
+.popover_rate .rate_change {
+  justify-self: end;
+  margin-left: 0;
+  padding-left: 0;
+}
+
+.popover_rate .remove_inline {
+  grid-column: 4;
+  justify-self: end;
+  margin-left: 0;
 }
 
 .popover_diff {
@@ -1539,6 +1568,60 @@ textarea.input {
   accent-color: var(--color_primary);
 }
 
+/* 일정 등록: [종일 일정] [○○ 현지 시간으로 입력] 체크를 한 줄에 (event_dialogs.tsx) */
+/* 체크 줄과 아래 안내 줄 사이를 안내 줄과 다음 칸 사이(폼 간격 .75rem)와 같게: 안내 줄이 세로 가운데 (담당자 요청) */
+.check_block {
+  display: grid;
+  gap: .75rem;
+}
+
+/* 현지 시각 안내 한 줄 (local_now.tsx): 일정 등록 현지 시간 체크 아래, 국가 추가 창.
+   상자 없이 회색 글자, 시계와 시각만 초록 (입력 칸보다 눈에 띄지 않게) */
+.local_now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  /* 가로 간격 6px: 국가 추가 창(320px)에서 미국처럼 시차가 두 자리여도 날짜(요일 포함)까지 한 줄 */
+  gap: .25rem .375rem;
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1.4;
+}
+
+.local_now_icon {
+  width: .875rem;
+  height: .875rem;
+  flex: none;
+  color: var(--color_primary);
+}
+
+.local_now_time {
+  color: var(--color_primary);
+  font-size: .8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.local_now_sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .5;
+}
+
+.check_block .field_hint {
+  margin: 0;
+  padding-left: 1.375rem;
+}
+
+.check_row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem 1.25rem;
+}
+
 .time_box {
   display: grid;
   gap: var(--space_3);
@@ -1582,6 +1665,33 @@ textarea.input {
   display: block;
   color: var(--color_muted);
   font-size: .75rem;
+}
+
+/* 일정 상세 시간: 한국 / 현지 두 줄 (이름 칸 너비를 맞춰 시각이 세로로 줄 맞음) */
+.zone_rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .125rem .625rem;
+}
+
+.zone_row {
+  display: contents;
+}
+
+.zone_label {
+  font-weight: 700;
+}
+
+.zone_row[data-local] > * {
+  color: var(--color_muted);
+}
+
+.zone_row > span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.detail_list .local_now {
+  margin-top: .25rem;
 }
 
 .detail_memo {
@@ -1648,9 +1758,11 @@ textarea.input {
     overflow: hidden;
   }
 
-  /* 폭 측정용 숨은 복사본: 띠와 같은 모양으로 그리되 보이지 않게 */
+  /* 폭 측정용 숨은 복사본: 띠와 같은 모양으로 그리되 보이지 않게.
+     화면에 고정(fixed)해 둔다: absolute면 도시가 많을 때 복사본이 화면 오른쪽 밖으로 길어져 페이지에 스크롤바가 생기고
+     화면 폭이 15px 줄어 카드 비율이 바뀌었다(2026-12-07, [+1] → [+2]일 때) */
   .strip_measure {
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
     display: flex;
@@ -2001,16 +2113,38 @@ textarea.input {
     min-width: 0;
   }
 
+  /* 칸이 좁아지면(도시·통화를 더 넣어 [+N]이 생긴 1440px 등, 칸 약 130px) 전일 대비 수치를 숨기지 않고
+     이름·환율·수치 글자를 한 단계 줄여 한 줄에 다 보이게 한다 (2026-12-07 담당자 요청) */
   @container (max-width: 8.25rem) {
+    .strip_item:has(.rate_change) .strip_label {
+      font-size: .625rem;
+    }
+
+    .strip_item:has(.rate_change) .strip_value {
+      font-size: .8125rem;
+    }
+
+    .strip_item .rate_change {
+      gap: .0625rem;
+      padding-left: .1875rem;
+      font-size: .5625rem;
+    }
+  }
+
+  /* 그래도 모자라는 아주 좁은 칸(1280px 노트북 + [+N], 칸 약 104px): 수치만 숨기고 ▲▼는 남긴다 (마우스를 올리면 전부) */
+  @container (max-width: 6.5rem) {
     .rate_amount {
       display: none;
     }
   }
 
-  @container (max-width: 7rem) {
+  @container (max-width: 5rem) {
     .rate_change {
       display: none;
     }
+  }
+
+  @container (max-width: 7rem) {
 
     .strip_label {
       font-size: .625rem;
@@ -2183,59 +2317,6 @@ textarea.input {
   cursor: pointer;
 }
 
-.type_hidden {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .25rem;
-  color: var(--color_muted);
-  font-size: .6875rem;
-}
-
-/* 뺀 유형 한 개: [↺ 이름][×] 를 한 알약으로 묶는다 */
-.type_chip_group {
-  display: inline-flex;
-  align-items: center;
-  overflow: hidden;
-  border: 1px solid var(--color_border);
-  border-radius: 999px;
-  background: var(--color_surface);
-}
-
-.type_restore {
-  padding: .0625rem .375rem .0625rem .5rem;
-  border: 0;
-  background: transparent;
-  color: var(--color_text);
-  font-size: .6875rem;
-  cursor: pointer;
-}
-
-.type_delete {
-  display: inline-grid;
-  width: 1.25rem;
-  height: 1.25rem;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-left: 1px solid var(--color_border);
-  background: transparent;
-  color: var(--color_muted);
-  font-size: .75rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.type_delete:hover, .type_delete:focus-visible {
-  background: #fdecea;
-  color: #b42318;
-}
-
-.type_restore:hover, .type_restore:focus-visible {
-  background: var(--color_primary_tint);
-  color: var(--color_primary);
-}
-
 /* 일정 유형·관련 업무·국가 목록 편집 창: 등록 창의 입력 칸과 같은 글자·둥근 모서리·초록 강조로 맞춘다 (폭은 선택 칸과 같게) */
 .type_panel {
   padding: .3125rem;
@@ -2333,33 +2414,6 @@ textarea.input {
 
 .type_add_button:hover, .type_add_button:focus-visible {
   background: color-mix(in srgb, var(--color_primary) 88%, black);
-}
-
-/* 뺀 항목: 연한 회색 알약 [↺ 이름 | ×] */
-.type_hidden {
-  gap: .25rem;
-  padding: 0 .0625rem .125rem;
-}
-
-.type_chip_group {
-  border-color: var(--color_border);
-  background: #f7f9fc;
-}
-
-.type_restore {
-  display: inline-flex;
-  align-items: center;
-  gap: .25rem;
-  height: 1.375rem;
-  padding: 0 .375rem 0 .5rem;
-  color: var(--color_muted);
-  font-size: .6875rem;
-}
-
-.type_delete {
-  width: 1.375rem;
-  height: 1.375rem;
-  font-size: .6875rem;
 }
 
 .country_edit_add {
@@ -2576,6 +2630,64 @@ textarea.input {
   white-space: nowrap;
 }
 
+/* 공휴일 이름이 잘리지 않게 (2026-12-06 담당자 요청: 1440px에서 '크리스마스' 끝이 잘림)
+   - 공휴일 날은 일정 추가 [+]를 칸 오른쪽 위에 겹쳐 띄워(마우스를 올릴 때만 보임) 그 자리를 이름에 준다
+   - 국기는 겹치지 않고 그대로, 그래도 모자라면 이름 끝만 '…'로 (전체는 마우스를 올리면)
+   - 서로 다른 공휴일이 둘 이상인 날은 칸을 똑같이 나눠 공휴일마다 국기 + 이름 */
+.calendar_day[data-holiday] {
+  position: relative;
+}
+
+.calendar_day[data-holiday] .day_add {
+  position: absolute;
+  top: .125rem;
+  right: .25rem;
+  background: var(--color_surface);
+}
+
+.calendar_day[data-holiday][data-outside] .day_add {
+  background: #f7f9fc;
+}
+
+.calendar_day[data-holiday][data-today] .day_add {
+  background: color-mix(in srgb, var(--color_primary_tint) 60%, white);
+}
+
+/* 공휴일 날 [+]도 마우스를 올리면 다른 날처럼 초록 바탕 (위 바탕색 규칙이 기본 .day_add:hover보다 우선해 색이 안 뜨던 것) */
+.calendar_day[data-holiday] .day_add:hover {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.holiday_item .country_flag {
+  flex: none;
+}
+
+.holiday_name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar_day[data-holiday] .holiday_item {
+  flex: 1 1 0;
+}
+
+/* 공휴일이 둘인 날: 이름은 calendar_card.tsx에서 칸 폭에 맞게 잘라 '…'를 붙인다. 이름 칸은 글자만큼만 차지해 잘린 이름 바로 뒤에 다음 공휴일이 이어짐.
+   라벨은 날짜 칸의 남는 폭을 다 쓰게(flex-basis 0) 해서 잘라 넣을 폭을 잴 수 있게 한다 */
+.holiday_label[data-multi] {
+  flex-basis: 0;
+  gap: .25rem;
+}
+
+.calendar_day[data-holiday] .holiday_label[data-multi] .holiday_item {
+  flex: none;
+}
+
+/* 마우스를 올려도 이름은 그대로 (올릴 때마다 이름이 줄었다 늘었다 하지 않게). [+]는 칸 오른쪽 끝 여백에 작게(12px) 떠서
+   공휴일이 둘인 날은 그 자리를 비워 두고 이름을 자르고(calendar_card.tsx plus_room), 하나인 날은 이름이 길 때만 끝을 살짝 덮는다 */
+
 .calendar_day[data-outside] .holiday_label {
   opacity: .55;
 }
@@ -2603,6 +2715,57 @@ textarea.input {
   font-size: .5625rem;
   font-weight: 700;
   line-height: .875rem;
+}
+
+/* 캘린더 [해외 공휴일] 켜고 끄기 (싱가포르·프랑스 공휴일, 한국은 늘 표시). 체크 상자 + 글자, 켜면 초록 */
+.holiday_toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2rem;
+  padding: 0 .75rem 0 .5rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.holiday_toggle:hover {
+  background: var(--color_primary_tint);
+}
+
+.holiday_toggle[aria-pressed="true"] {
+  border-color: var(--color_primary_border);
+  color: var(--color_primary);
+}
+
+.holiday_toggle_box {
+  display: inline-grid;
+  width: .875rem;
+  height: .875rem;
+  place-items: center;
+  border: 1.5px solid #b8c2cf;
+  border-radius: .25rem;
+  background: var(--color_surface);
+  color: var(--color_surface);
+  font-size: .625rem;
+  line-height: 1;
+}
+
+.holiday_toggle[aria-pressed="true"] .holiday_toggle_box {
+  border-color: var(--color_primary);
+  background: var(--color_primary);
+}
+
+.holiday_toggle:focus-visible {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 2px;
 }
 
 .holiday_error {
@@ -2698,6 +2861,578 @@ textarea.input {
   cursor: pointer;
 }
 
+/* 날짜 고르기 (date_select.tsx): 시간 목록과 같은 흰 패널·그림자, 고른 날은 초록 동그라미, 오늘은 초록 테두리 */
+.date_field {
+  position: relative;
+}
+
+.date_input {
+  padding-right: 2.25rem;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.date_icon {
+  position: absolute;
+  top: 50%;
+  right: .75rem;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color_muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.date_panel {
+  position: fixed;
+  inset: auto;
+  /* 브라우저 기본 달력과 비슷한 크기 (약 264 x 320px) */
+  width: 16.5rem;
+  margin: 0;
+  padding: .625rem .625rem .375rem;
+  border: 1px solid var(--color_border);
+  border-radius: .875rem;
+  background: var(--color_surface);
+  box-shadow: 0 .5rem 1.5rem rgb(15 23 42 / 14%);
+  color: var(--color_text);
+}
+
+.date_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: .5rem;
+  padding: 0 .125rem;
+}
+
+.date_head strong {
+  font-size: .9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.date_nav {
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color_muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.date_nav:hover {
+  background: #f1f5f9;
+  color: var(--color_text);
+}
+
+.date_grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: .125rem;
+}
+
+.date_weekday {
+  padding: .25rem 0 .375rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.date_weekday[data-weekday="0"],
+.date_day[data-weekday="0"] {
+  color: #c2410c;
+}
+
+.date_weekday[data-weekday="6"],
+.date_day[data-weekday="6"] {
+  color: var(--color_info);
+}
+
+.date_day {
+  position: relative;
+  display: grid;
+  height: 2rem;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  /* 동그라미(::before)를 숫자 뒤, 기간 띠(배경) 위에 둔다 */
+  isolation: isolate;
+}
+
+/* 숫자 뒤 동그라미 (가리킴·오늘·고른 날) */
+.date_day::before {
+  position: absolute;
+  z-index: -1;
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  content: "";
+}
+
+.date_day[data-outside] {
+  color: #b6c0cd;
+}
+
+.date_day[data-active]::before {
+  background: #f1f5f9;
+}
+
+.date_day[data-today]::before {
+  border-color: var(--color_primary);
+}
+
+.date_day[data-today] {
+  color: var(--color_primary);
+  font-weight: 700;
+}
+
+.date_day[aria-selected="true"]::before {
+  border-color: var(--color_primary);
+  background: var(--color_primary);
+}
+
+.date_day[aria-selected="true"] {
+  color: var(--color_surface);
+  font-weight: 700;
+}
+
+/* 종료 날짜 칸: 시작 ~ 고른 날을 옅은 띠로 잇는다 */
+.date_day[data-range] {
+  background: var(--color_primary_tint);
+}
+
+.date_day[data-range-start] {
+  border-radius: 999px 0 0 999px;
+}
+
+.date_day[data-range-end] {
+  border-radius: 0 999px 999px 0;
+}
+
+.date_day:disabled {
+  color: #c8d0db;
+  cursor: not-allowed;
+}
+
+.date_day:disabled::before {
+  background: transparent;
+}
+
+.date_foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: .375rem;
+  padding-top: .375rem;
+  border-top: 1px solid var(--color_border);
+}
+
+.date_today {
+  padding: .25rem .5rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_primary);
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.date_today:hover {
+  background: var(--color_primary_tint);
+}
+
+.date_today:disabled {
+  color: #c8d0db;
+  cursor: not-allowed;
+}
+
+/* 환율 칸을 누르면 상세 창: 버튼 상자는 없애고(칸 배치 그대로) 칸 전체가 눌리는 곳 */
+.rate_open {
+  display: contents;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rate_open:disabled {
+  cursor: default;
+}
+
+.strip_item:has(> .rate_open:not(:disabled)) {
+  cursor: pointer;
+  transition: background-color .12s;
+}
+
+.strip_item:has(> .rate_open:not(:disabled)):hover {
+  background: #d8eee2;
+}
+
+.strip_item:has(> .rate_open:focus-visible), .popover_rate:has(> .rate_open:focus-visible) {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 1px;
+}
+
+.popover_rate:has(> .rate_open:not(:disabled)) {
+  cursor: pointer;
+}
+
+/* 환율 상세 창 (rate_detail.tsx): 왼쪽 오늘 환율·계산기 | 오른쪽 기간별 추이([1주]·[1개월]·[3개월]) */
+.rate_dialog {
+  width: min(58rem, calc(100vw - 2rem));
+}
+
+.rate_body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.75rem;
+}
+
+.rate_right {
+  min-width: 0;
+  padding-left: 1.75rem;
+  border-left: 1px solid var(--color_border);
+}
+
+.rate_headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .625rem;
+  margin: 0;
+}
+
+.rate_big {
+  font-size: 2.25rem;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.rate_won {
+  margin-left: -.375rem;
+  color: var(--color_muted);
+  font-size: 1rem;
+}
+
+.rate_delta {
+  color: var(--color_muted);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_delta[data-dir="up"] {
+  color: #c2261b;
+}
+
+.rate_delta[data-dir="down"] {
+  color: #1d5fbf;
+}
+
+.rate_basis {
+  margin: .375rem 0 1rem;
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.rate_tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.rate_tile {
+  display: grid;
+  gap: .125rem;
+  padding: .75rem .875rem;
+  border-radius: .75rem;
+  background: #f4f7fa;
+}
+
+.rate_tile_label {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.rate_tile strong {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_tile_sub {
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.rate_section_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-bottom: .5rem;
+}
+
+.rate_section_head h3 {
+  margin: 0;
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.rate_section_head span {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.rate_converter {
+  margin-top: 1.25rem;
+}
+
+/* 송금 보낼 때와 받을 때 차이(스프레드): 칸 바로 아래 한 줄 */
+.rate_spread {
+  margin: .5rem 0 0;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 그래프 기간 버튼 [1주] [1개월] [3개월]: 한 덩어리 칸, 고른 것은 흰 바탕 */
+.rate_periods {
+  display: inline-flex;
+  flex: none;
+  gap: .125rem;
+  padding: .1875rem;
+  border-radius: .625rem;
+  background: #eef2f6;
+}
+
+.rate_periods button {
+  min-width: 3rem;
+  min-height: 1.75rem;
+  padding: 0 .625rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--color_muted);
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rate_periods button:hover {
+  color: var(--color_text);
+}
+
+.rate_periods button[aria-pressed="true"] {
+  background: var(--color_surface);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 14%);
+  color: var(--color_primary);
+}
+
+.rate_periods button:focus-visible {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 1px;
+}
+
+/* 기간 날짜·단위 (기간 버튼 아래) */
+.rate_range {
+  margin: -.125rem 0 .25rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 기간을 바꿔 불러오는 동안 앞 그래프를 흐리게 */
+.rate_chart_wrap[data-loading] {
+  opacity: .45;
+  transition: opacity .15s;
+}
+
+.rate_convert_row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: .5rem;
+}
+
+.rate_convert_row label {
+  display: grid;
+  gap: .25rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.rate_amount_input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .5rem .875rem;
+  border: 1px solid transparent;
+  border-radius: .625rem;
+  background: #f4f7fa;
+  color: var(--color_text);
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rate_amount_input:focus {
+  border-color: var(--color_primary);
+  outline: none;
+  background: var(--color_surface);
+}
+
+.rate_equals {
+  padding-bottom: .75rem;
+  color: var(--color_muted);
+}
+
+.rate_note {
+  margin: .5rem 0 0;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.rate_chart {
+  position: relative;
+  width: 100%;
+}
+
+.rate_chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.rate_chart svg:focus-visible {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 2px;
+  border-radius: .375rem;
+}
+
+.rate_grid {
+  stroke: #e8edf3;
+  stroke-width: 1;
+}
+
+.rate_axis {
+  fill: var(--color_muted);
+  font-size: .6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_end_label {
+  fill: var(--color_text);
+  font-size: .75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--color_surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.rate_crosshair {
+  stroke: #9aa7b8;
+  stroke-width: 1;
+}
+
+.rate_tooltip {
+  position: absolute;
+  display: grid;
+  gap: .0625rem;
+  padding: .375rem .625rem;
+  border: 1px solid var(--color_border);
+  border-radius: .5rem;
+  background: var(--color_surface);
+  box-shadow: 0 .25rem .75rem rgb(15 23 42 / 12%);
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.rate_tooltip strong {
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_tooltip span {
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.rate_chart_status {
+  display: grid;
+  height: 190px;
+  place-items: center;
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.rate_stats {
+  display: grid;
+  /* 최고·최저·평균·기간 변동 한 줄 (2026-12-07) */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .875rem .75rem;
+  margin: 1rem 0 0;
+}
+
+.rate_stats dt {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.rate_stats dd {
+  margin: .125rem 0 0;
+  font-size: .9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate_stats dd.rate_stat_sub {
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 400;
+}
+
+.rate_source_link {
+  margin-right: auto;
+  color: var(--color_muted);
+  font-size: .8125rem;
+  text-decoration: none;
+}
+
+.rate_source_link:hover {
+  color: var(--color_primary);
+  text-decoration: underline;
+}
+
+@media (max-width: 760px) {
+  .rate_body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rate_right {
+    padding-top: 1.25rem;
+    padding-left: 0;
+    border-top: 1px solid var(--color_border);
+    border-left: 0;
+  }
+}
+
 .time_list {
   position: fixed;
   inset: auto;
@@ -2748,6 +3483,72 @@ textarea.input {
 
 .dialog_head, .dialog_foot {
   flex: none;
+}
+
+/* 버튼이 있는 카드 바로 아래에 붙여 여는 팝업(국가 추가): 카드에서 내려오듯 열고 뒤 화면은 조금만 어둡게 */
+.dialog[data-anchored] {
+  position: fixed;
+  transform-origin: top right;
+  animation: dialog_drop 0.14s ease-out;
+}
+
+/* 작은 팝업(국가 추가): 폭·여백을 줄이고 아래 버튼 줄은 구분선 없이 */
+.dialog_compact {
+  width: min(20rem, calc(100vw - 2rem));
+}
+
+.dialog_compact .dialog_head {
+  padding: .75rem .75rem 0 1rem;
+}
+
+.dialog_compact .dialog_head h2 {
+  font-size: .9375rem;
+}
+
+.dialog_compact .dialog_head .icon_button {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.dialog_compact .dialog_body {
+  padding: .625rem 1rem;
+}
+
+.dialog_compact .dialog_foot {
+  padding: 0 1rem .75rem;
+  border-top: 0;
+}
+
+.city_form {
+  display: grid;
+  gap: .5rem;
+}
+
+.city_form .input {
+  min-height: 2.25rem;
+  padding-block: .375rem;
+  font-size: .875rem;
+}
+
+.city_form .city_country_search {
+  padding-left: 2rem;
+}
+
+.dialog[data-anchored]::backdrop {
+  background: rgb(24 42 69 / 18%);
+}
+
+@keyframes dialog_drop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[data-anchored] {
+    animation: none;
+  }
 }
 
 .dialog_body {
@@ -2922,10 +3723,11 @@ textarea.input {
   }
 }
 
-/* 넓은 화면: 오른쪽 칸(다가오는 일정·메모) 폭을 줄이고 캘린더를 넓게. 화면 폭의 약 18%, 240~296px */
+/* 넓은 화면: 오른쪽 칸(다가오는 일정·메모)은 화면이 아니라 이 줄 폭의 22.5%(최소 240px).
+   사이드바를 접어 본문이 넓어지면 캘린더만이 아니라 오른쪽 칸도 같은 비율로 넓어진다 (2026-12-07) */
 @media (min-width: 75.01rem) {
   .middle_row {
-    grid-template-columns: minmax(0, 1fr) clamp(15rem, 18vw, 18.5rem);
+    grid-template-columns: minmax(0, 1fr) max(15rem, 22.5%);
   }
 }
 
@@ -2975,7 +3777,7 @@ textarea.input {
   }
 }
 
-/* 특이사항 메모 전체 보기의 관련 업무 필터 (note_scope_filter.tsx): 상자 하나, 펼치면 2열 (공간을 적게) */
+/* 특이사항 메모 전체 보기의 관련 업무 필터 (note_scope_filter.tsx): 한 열 + [탭 메모 ›]를 누르면 오른쪽에 탭 목록 (2026-12-07) */
 .scope_button {
   display: inline-flex;
   align-items: center;
@@ -3003,27 +3805,26 @@ textarea.input {
 
 .scope_panel:popover-open {
   display: flex;
-  flex-direction: column;
-  gap: .125rem;
+  align-items: stretch;
+  gap: .375rem;
 }
 
-.scope_columns {
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: .25rem;
-  padding-top: .125rem;
-  border-top: 1px solid var(--color_border);
-}
-
-.scope_column {
+.scope_main, .scope_sub {
   display: flex;
+  min-width: 8rem;
   flex-direction: column;
-  min-width: 0;
+  gap: .0625rem;
 }
 
-.scope_option, .scope_head {
+/* 오른쪽 탭 목록: 왼쪽 목록과 세로선으로 나눔 */
+.scope_sub {
+  padding-left: .375rem;
+  border-left: 1px solid var(--color_border);
+}
+
+.scope_option {
   overflow: hidden;
-  padding: .1875rem .5rem;
+  padding: .25rem .5rem;
   border: 0;
   border-radius: .3125rem;
   background: transparent;
@@ -3036,25 +3837,410 @@ textarea.input {
   cursor: pointer;
 }
 
-/* 열 제목: 누르면 그 열 전체 */
-.scope_head {
-  margin-top: .125rem;
-  color: var(--color_muted);
-  font-size: .6875rem;
-  font-weight: 700;
-}
-
-.scope_option:hover, .scope_option:focus-visible, .scope_head:hover, .scope_head:focus-visible {
+.scope_option:hover, .scope_option:focus-visible {
   background: #f1f5f9;
 }
 
-.scope_option[aria-pressed="true"], .scope_head[aria-pressed="true"] {
+.scope_option[aria-pressed="true"] {
   background: var(--color_primary_tint, #e6f4ed);
   color: var(--color_primary);
   font-weight: 650;
 }
 
-.scope_edit {
+/* [탭 메모 ›]: 위에 구분선, 오른쪽 끝 ›. 열려 있거나 탭을 골랐으면 초록 글자 */
+.scope_more {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-top: .25rem;
+  border-top: 1px solid var(--color_border);
+  border-radius: 0 0 .3125rem .3125rem;
+  padding-top: .375rem;
+}
+
+.scope_more[aria-expanded="true"] {
+  background: #f1f5f9;
+}
+
+.scope_more[data-picked] {
+  color: var(--color_primary);
+  font-weight: 650;
+}
+
+/* 넓은 화면 현지 시각 띠의 도시 편집 ×: 칸 위에 떠서 시각을 덮던 것(예: '23:2×')을 칸 안 오른쪽 끝에 자리를 갖게 둔다.
+   자리가 모자라면 시각이 아니라 도시 이름이 '…'로 줄어든다 */
+@media (min-width: 75.01rem) {
+  .strip_card .clock_item {
+    align-items: center;
+  }
+
+  .strip_card .clock_item .remove_button {
+    position: static;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-left: auto;
+    padding: 0;
+    background: transparent;
+    font-size: .875rem;
+    line-height: 1;
+  }
+
+  .strip_card .clock_item .remove_button:hover {
+    background: color-mix(in srgb, #b42318 10%, white);
+  }
+  /* 칸 자체의 여백·간격 (칸은 컨테이너라 아래 @container로는 못 바꿈) */
+  @media (max-width: 89.99rem) {
+    .strip_card .strip_item:has(> .rate_open + .remove_button) {
+      gap: .0625rem;
+      padding-inline: .125rem;
+    }
+  }
+
+  /* 아주 좁은 칸(1280px 노트북에서 편집 중): ×를 줄여 시각과 겹치지 않게 */
+  @container (max-width: 4.5rem) {
+    .strip_card .clock_item .remove_button {
+      width: .75rem;
+      font-size: .75rem;
+    }
+  }
+}
+
+/* 넓은 화면 환율 띠 편집 중: ×가 값 위에 떠서 '1,317.3×'처럼 숫자를 가리던 것 → 칸 안 오른쪽 끝에 자리를 주고,
+   전일 대비는 숨기고 글자를 한 단계 줄여 통화 이름·환율이 다 보이게 한다 (편집이 끝나면 원래 크기. 자리가 모자라면 [+N]으로) */
+@media (min-width: 75.01rem) {
+  .strip_card .strip_item:has(> .rate_open + .remove_button) {
+    align-items: center;
+    gap: .1875rem;
+  }
+
+  .strip_item:has(> .rate_open + .remove_button) .rate_change {
+    display: none;
+  }
+
+  .strip_card .strip_item:has(> .rate_open + .remove_button) .strip_label {
+    font-size: .625rem;
+  }
+
+  .strip_card .strip_item:has(> .rate_open + .remove_button) .strip_value {
+    font-size: .75rem;
+  }
+
+  .strip_card .strip_item > .rate_open + .remove_button {
+    position: static;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    margin-left: auto;
+    padding: 0;
+    background: transparent;
+    font-size: .8125rem;
+    line-height: 1;
+  }
+
+  .strip_card .strip_item > .rate_open + .remove_button:hover {
+    background: color-mix(in srgb, #b42318 10%, white);
+  }
+
+  /* 통화 이름은 줄이지 않는다 (좁으면 'USD'가 사라지던 것) */
+  .strip_card .strip_item:has(> .rate_open + .remove_button) .strip_label {
+    flex: none;
+  }
+
+  /* 아주 좁은 칸(1280px 노트북에서 편집 중, 칸 약 85px): 글자·×·간격을 한 단계 더 줄여 '1,317.30'까지 보이게 */
+  @container (max-width: 5.5rem) {
+    .strip_card .strip_item:has(> .rate_open + .remove_button) .strip_label {
+      font-size: .5625rem;
+    }
+
+    .strip_card .strip_item:has(> .rate_open + .remove_button) .strip_value {
+      font-size: .625rem;
+    }
+
+    .strip_card .strip_item > .rate_open + .remove_button {
+      width: .625rem;
+      font-size: .75rem;
+    }
+  }
+}
+
+/* 현지 시각 편집 중 [국가 추가] 선택 칸: 가장 긴 항목('+ 직접 추가·관리…') 폭(134px)까지 넓어지던 것을 '국가 추가'가 들어가는 폭으로 줄여
+   시각 칸에 자리를 준다 (펼친 목록은 브라우저가 항목 폭만큼 넓혀 보여 줌) */
+.zone_add_select {
+  width: 6.25rem;
+}
+
+/* 현지 시각 [국가 추가] 창: 국가 이름 검색 칸과 그 아래 결과 목록 (city_dialog.tsx) */
+.city_country_search {
+  padding-left: 2rem;
+  background: var(--color_surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='m9.5 9.5 3 3'/%3E%3C/svg%3E") no-repeat .75rem center;
+}
+
+.city_country_list {
+  position: fixed;
+  inset: auto;
+  max-height: 12rem;
+  margin: 0;
+  padding: .25rem;
+  border: 1px solid var(--color_border);
+  border-radius: .5rem;
+  background: var(--color_surface);
+  box-shadow: 0 .5rem 1.5rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 6%);
+}
+
+/* [+ 통화 추가]·[+ 국가 추가] 창의 고르기 목록 (pick_list.tsx, 두 창 같은 모양·크기)
+   테두리 없이 옅은 바탕 상자, 줄마다 왼쪽 코드 배지 + 이름, 가리키면 연한 초록. 스크롤바는 얇게 */
+.pick_list {
+  display: grid;
+  /* 줄이 상자 폭을 넘지 않게 (긴 이름 '세인트빈센트그레나딘'은 잘리지 않고 '…'로) */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1px;
+  height: 15rem;
+  margin: 0;
+  padding: .3125rem;
+  overflow-y: auto;
+  border-radius: .625rem;
+  background: #f7f9fc;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: #c5cfdc transparent;
+}
+
+.pick_option {
+  display: flex;
+  width: 100%;
+  min-height: 2.375rem;
+  align-items: center;
+  gap: .625rem;
+  padding: .3125rem .5rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick_option:hover {
+  background: var(--color_surface);
+  box-shadow: 0 1px 2px rgb(24 42 69 / 8%);
+}
+
+.pick_option:focus-visible {
+  outline: 2px solid var(--color_primary);
+  outline-offset: -2px;
+  background: var(--color_surface);
+}
+
+.pick_option:hover .pick_code, .pick_option:focus-visible .pick_code {
+  background: var(--color_primary);
+  color: #fff;
+}
+
+/* 코드 배지: 폭을 맞춰 이름이 같은 자리에서 시작 (USD·FR) */
+.pick_code {
+  flex: none;
+  min-width: 2.5rem;
+  padding: .125rem .375rem;
+  border-radius: .3125rem;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-size: .6875rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .03em;
+  text-align: center;
+}
+
+.pick_name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick_sub {
+  flex: none;
+  margin-left: auto;
   color: var(--color_muted);
   font-size: .75rem;
+}
+
+/* 고른 항목 (관련 국가 칸에서 지금 고른 국가) */
+.pick_option[aria-current] {
+  background: var(--color_surface);
+  color: var(--color_primary);
+  font-weight: 650;
+}
+
+/* 작은 창(관련 국가 [+ 국가 추가], 240 x 340px): 창 높이에 맞추고 줄·배지를 조금 작게 */
+.pick_list_compact {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: .25rem;
+}
+
+.pick_list_compact .pick_option {
+  min-height: 2.125rem;
+  gap: .5rem;
+  padding-inline: .375rem;
+  font-size: .8125rem;
+}
+
+.pick_list_compact .pick_code {
+  min-width: 2.25rem;
+  font-size: .625rem;
+}
+
+/* [+ 통화 추가]·[+ 국가 추가] 창: 관련 국가 [+ 국가 추가] 작은 창에 맞춰 작게 (폭 280px, 줄 34px, 목록 높이 고정) */
+.pick_dialog {
+  width: min(17.5rem, calc(100vw - 2rem));
+}
+
+.pick_dialog .city_form .input {
+  min-height: 2rem;
+  padding-block: .25rem;
+  font-size: .8125rem;
+}
+
+.pick_dialog .city_form .city_country_search {
+  padding-left: 1.875rem;
+  background-position: .625rem center;
+}
+
+.pick_dialog .pick_list_compact {
+  flex: none;
+  height: 13.5rem;
+}
+
+/* 작아진 국가 추가 창(본문 248px)에서는 현지 시각 줄이 한 줄에 다 안 들어가므로 일부러 두 줄로:
+   '현재 12월 7일 (월) 07:18' / '한국보다 8시간 느림'(점 없이, 위 글자와 같은 자리에서 시작) */
+.pick_dialog .local_now .local_now_sep {
+  display: none;
+}
+
+.pick_dialog .local_now > span:last-child {
+  flex-basis: 100%;
+  padding-left: 1.25rem; /* 시계 아이콘 14px + 간격 6px */
+}
+
+/* 여러 개 고르기(통화 추가): 고른 줄은 연한 초록 바탕 + 오른쪽 ✓ */
+.pick_option[aria-pressed="true"] {
+  background: var(--color_primary_tint);
+  box-shadow: inset 0 0 0 1px var(--color_primary_border);
+}
+
+.pick_option[aria-pressed="true"] .pick_code {
+  background: var(--color_primary);
+  color: #fff;
+}
+
+.pick_check {
+  flex: none;
+  width: .875rem;
+  height: .875rem;
+  margin-left: auto;
+  color: var(--color_primary);
+}
+
+.pick_sub + .pick_check {
+  margin-left: .25rem;
+}
+
+/* 좁은 국가 추가 창(일정 국가 칸 140px): 글자·배지·줄 높이를 줄여 '방글라데시'까지 다 보이고 더 많은 줄이 보이게 (2026-12-07) */
+/* 좁은 창은 세로도 짧게: 화면을 덜 가리도록 약 6줄 (2026-12-07) */
+.country_panel[data-narrow]:not(.country_panel_edit) {
+  height: 13.5rem;
+}
+
+.country_panel[data-narrow] .pick_list_compact {
+  padding: .1875rem;
+}
+
+.country_panel[data-narrow] .pick_option {
+  min-height: 1.625rem;
+  gap: .3125rem;
+  padding: .125rem .25rem;
+  font-size: .6875rem;
+}
+
+.country_panel[data-narrow] .pick_code {
+  min-width: 1.625rem;
+  padding: 0 .1875rem;
+  font-size: .5625rem;
+}
+
+/* 그래도 긴 이름(세인트빈센트그레나딘 등 24개)은 '…' 대신 두 줄로 */
+.country_panel[data-narrow] .pick_name {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.country_panel[data-narrow] .country_search {
+  height: 1.75rem;
+  font-size: .75rem;
+}
+
+.pick_empty {
+  padding: 2rem .5rem;
+  color: var(--color_muted);
+  font-size: .8125rem;
+  text-align: center;
+}
+
+/* 고를 수 없을 때 한 줄 알림: 큰 분홍 상자 대신 아이콘 + 작은 글자 */
+.pick_alert {
+  display: flex;
+  align-items: flex-start;
+  gap: .375rem;
+  margin: 0;
+  padding: .5rem .625rem;
+  border-radius: .5rem;
+  background: #fdf1f0;
+  color: #9f1f14;
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+
+.pick_alert_text {
+  display: grid;
+  gap: .0625rem;
+}
+
+/* 둘째 줄(어떻게 하면 되는지)은 한 단계 옅고 작게 */
+.pick_alert_sub {
+  color: #b5473d;
+  font-size: .75rem;
+}
+
+.pick_alert svg {
+  flex: none;
+  width: .9375rem;
+  height: .9375rem;
+  margin-top: .125rem;
+}
+
+/* 일정 등록: 현지 시간으로 넣은 시작·종료 시간의 한국 시간 (시간 칸 상자 맨 아래 한 줄, 현지 시각 안내 줄과 같은 회색) */
+.korea_time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .375rem;
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .8125rem;
+}
+
+.korea_time strong {
+  color: var(--color_text);
+  font-weight: 700;
 }
