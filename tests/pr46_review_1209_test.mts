@@ -14,21 +14,25 @@ const pc = S.sample_links.filter((l) => l.product_id === S.sample_products[0].id
 const comp_id = pc[0].component_id;
 const parent: Ingredient = { id: 'ing-parent', component_id: comp_id, parent_id: null, seq: 1, name: '혼합분말', name_en: 'Mixed powder', origin: null, is_organic: false, is_additive: false, additive_function: null, ins_no: null, allergens: [], labeled_pct: null, pct_basis: null };
 const child: Ingredient = { ...parent, id: 'ing-child', parent_id: 'ing-parent', name: '탈지분유', name_en: 'Milk, nonfat dry', allergens: ['우유'] };
+// 12/9 2차 리뷰: 탈지분유 다음에 영문 이름만 있는 원료(TVP, 대두 알레르기)
+const tvp: Ingredient = { ...parent, id: 'ing-tvp', parent_id: 'ing-parent', seq: 2, name: 'TVP', name_en: null, origin: '대두', allergens: ['대두'] };
 const before = {
   product: S.sample_products[0], exportInfo: null, packaging: [], labelTexts: [],
   components: pc.map((l) => ({ component: S.sample_components.find((c) => c.id === l.component_id)!, nutrition: S.sample_nutrition[l.component_id] ?? null, amount: l.amount, unit: l.unit, quantity: l.quantity, sort_order: l.sort_order })),
-  ingredients: [parent, child], statuses: [],
+  ingredients: [parent, child, tvp], statuses: [],
 } as never;
 
 test('① 제조사만 고쳐도 영문명에 쉼표가 있는 하위 원재료 한 건이 그대로 남는다', () => {
   const f = to_form(before);
   const c = f.comps.find((x) => x.id === comp_id)!;
-  assert.equal(c.ingredients, '혼합분말 / Mixed powder [탈지분유 / Milk, nonfat dry]');
+  assert.equal(c.ingredients, '혼합분말 / Mixed powder [탈지분유 / "Milk, nonfat dry", TVP(대두)]');
   c.manufacturer = '가상 제조사';
   const rows = to_rows(f, before).ingredients.filter((i) => i.component_id === comp_id);
-  assert.equal(rows.length, 2);
-  const kid = rows.find((i) => i.parent_id)!;
+  assert.equal(rows.length, 3);
+  const kid = rows.find((i) => i.id === 'ing-child')!;
   assert.deepEqual([kid.id, kid.parent_id, kid.name, kid.name_en, kid.allergens], ['ing-child', 'ing-parent', '탈지분유', 'Milk, nonfat dry', ['우유']]);
+  const t2 = rows.find((i) => i.name === 'TVP')!;
+  assert.deepEqual([t2.id, t2.parent_id, t2.origin, t2.allergens, t2.seq], ['ing-tvp', 'ing-parent', '대두', ['대두'], 2]);
   // 원재료 칸 상태가 바뀌지 않음 (영문명 비교도 쉼표에서 안 끊김)
   const st = to_rows(f, before).statuses.filter((s) => s.field_key === 'ingredients' && s.entity_id === comp_id);
   assert.equal(st.length, 0);
@@ -37,7 +41,12 @@ test('① 제조사만 고쳐도 영문명에 쉼표가 있는 하위 원재료 
 test('① 한글 이름이 있는 다음 원료는 따로 나뉜다', () => {
   const list = parse_ingredients('설탕 [탈지분유 / Milk, nonfat dry, 소금 / Salt, 정제염]', 'c', []);
   assert.deepEqual(list.map((i) => [i.name, i.name_en]), [['설탕', null], ['탈지분유', 'Milk, nonfat dry'], ['소금', 'Salt'], ['정제염', null]]);
-  assert.equal(ingredients_text(list), '설탕 [탈지분유 / Milk, nonfat dry, 소금 / Salt, 정제염]');
+  assert.equal(ingredients_text(list), '설탕 [탈지분유 / "Milk, nonfat dry", 소금 / Salt, 정제염]');
+  // 따옴표 없이 붙여넣어도 대문자로 시작하는 다음 원료(TVP)는 따로
+  const pasted = parse_ingredients('혼합분말 [탈지분유 / Milk, nonfat dry, TVP, Soy lecithin / 대두레시틴]', 'c', []);
+  assert.deepEqual(pasted.map((i) => [i.name, i.name_en]), [['혼합분말', null], ['탈지분유', 'Milk, nonfat dry'], ['TVP', null], ['Soy lecithin', '대두레시틴']]);
+  // 따옴표로 적은 영문명은 다시 읽어도 그대로
+  assert.deepEqual(parse_ingredients('설탕 [탈지분유 / "Milk, Nonfat Dry", TVP]', 'c', []).map((i) => i.name_en), [null, 'Milk, Nonfat Dry', null]);
 });
 
 test('② 소수점 규격: 1.5g 자료는 15g 제품과 다른 제품', () => {
@@ -51,7 +60,8 @@ test('② 소수점 규격: 1.5g 자료는 15g 제품과 다른 제품', () => {
 
 const c = (key: string, value: string) => ({ key, value, current: null, label: key, scope: '', answer: '' }) as Change;
 test('③ 금지한 보관 조건으로 정하지 않고 확인 대상으로 남긴다', () => {
-  for (const v of ['냉동 금지', 'Do not refrigerate', '냉장 보관하지 마십시오', 'Do not freeze', 'Never freeze', '냉동하지 마세요']) {
+  for (const v of ['냉동 금지', 'Do not refrigerate', '냉장 보관하지 마십시오', 'Do not freeze', 'Never freeze', '냉동하지 마세요',
+    '냉동 보관하지 않습니다', 'Do not store at room temperature', '상온에 두지 마세요', '냉동하면 안 됩니다', 'Not suitable for freezing', 'Avoid storing in ambient conditions']) {
     assert.equal(storage_condition_of(v), null, v);
     assert.ok(import_value_issue(c('product:p:storage_condition', v)), v);
   }
@@ -60,6 +70,10 @@ test('③ 금지한 보관 조건으로 정하지 않고 확인 대상으로 남
   assert.equal(storage_condition_of('냉장 보관'), '냉장');
   assert.equal(storage_condition_of('Keep frozen'), '냉동');
   assert.equal(storage_condition_of('상온 보관 / 개봉 후 냉장'), null);
+  assert.equal(storage_condition_of('냉장 보관 (상온 보관하지 마십시오)'), '냉장');
+  assert.equal(storage_condition_of('Keep refrigerated. Do not store at room temperature.'), '냉장');
+  assert.equal(storage_condition_of('Keep frozen, do not refreeze after thawing'), '냉동');
+  assert.equal(storage_condition_of('직사광선을 피해 상온 보관'), '상온');
 });
 
 test('인증 서버 일시 장애는 503, 로그인 · 팀원은 401 · 403', () => {

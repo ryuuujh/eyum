@@ -248,9 +248,10 @@ export const status_key = (entity: 'product' | 'component', id: string, field: s
 /** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
 export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
   // 12/9 PR #46 리뷰: '냉동 금지' · 'Do not refrigerate'처럼 금지한 조건은 그 조건으로 읽지 않는다 (금지 부분을 지우고 남은 글로 판단 → 없으면 null = 확인 대상)
+  // 12/9 2차: '냉동 보관하지 않습니다' · 'Do not store at room temperature'도 — 조건 낱말 뒤 가까이 부정이 오거나(한국어), 부정 낱말 뒤 그 구절 전체(영어)를 지운다
   const text = v
-    .replace(/(냉동|냉장|상온|실온)\s*(?:보관\s*)?(?:을|은|는)?\s*(?:금지|불가|하지\s*마|하지\s*말|마십시오|마세요|않)[^,.;/\n]*/g, ' ')
-    .replace(/(?:do\s*not|don'?t|never|avoid|not\s*to\s*be|must\s*not\s*be|should\s*not\s*be)\s*(?:be\s*)?(?:store[ds]?\s*(?:in\s*(?:a|the)\s*)?)?(?:refrigerat\w*|freez\w*|frozen|chill\w*)[^,.;/\n]*/gi, ' ');
+    .replace(/(?:냉동|냉장|상온|실온)(?:(?!냉동|냉장|상온|실온)[^,.;/\n()]){0,15}?(?:금지|불가|않|말[아고자]|마[십세시]|마라|안\s*[되돼됩]|삼가|피하|피해)[^,.;/\n]*/g, ' ')
+    .replace(/\b(?:do\s*not|don'?t|never|avoid|must\s*not|should\s*not|cannot|can'?t|not\s*(?:to\s*be|suitable|recommended)|unsuitable)\b[^,.;/\n]*/gi, ' ');
   const hits = new Set<'상온' | '냉장' | '냉동'>();
   if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(text)) hits.add('상온');
   if (/냉장|refrigerat|chill/i.test(text)) hits.add('냉장');
@@ -262,7 +263,9 @@ const s = (v: unknown) => (v == null ? '' : String(v));
 // ---- 원재료 한 줄 ↔ 표 ----
 // 영문 원재료명(선택)은 "쌀가루(태국산) / Rice flour"처럼 " / " 뒤에 적는다
 export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'> & { name_en?: string | null }, opt: { en?: boolean } = {}): string {
-  const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && i.name_en ? ` / ${i.name_en}` : '');
+  // 12/9 2차: 영문명에 쉼표가 있으면 따옴표로 감싸 다시 읽을 때 원료가 갈라지지 않게 ('탈지분유 / "Milk, nonfat dry"')
+  const en = i.name_en && /,/.test(i.name_en) ? `"${i.name_en.replace(/"/g, '')}"` : i.name_en;
+  const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && en ? ` / ${en}` : '');
   return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
 }
 /** 상태 비교용: 영문명만 바꿨을 때 원재료(한글) 칸이 "확인됨"으로 바뀌지 않게 영문명을 뺀 글 */
@@ -271,18 +274,21 @@ const strip_en = (text: string) => ingredients_text(parse_ingredients(text, '', 
 
 /** 괄호 · 대괄호 밖의 쉼표로 나눈다: '쌀(미국산), 양파분말(유기농, 국산)' → 2개 */
 function split_top_commas(text: string): string[] {
-  const out: string[] = []; let depth = 0; let cur = '';
+  const out: string[] = []; let depth = 0; let cur = ''; let quoted = false;
   for (const ch of text) {
+    if (ch === '"') quoted = !quoted;
+    if (quoted) { cur += ch; continue; }
     if (ch === '(' || ch === '[') depth++;
     else if ((ch === ')' || ch === ']') && depth > 0) depth--;
     if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
   }
   out.push(cur);
-  // 12/9 PR #46 리뷰: 영문명에 쉼표가 있으면('탈지분유 / Milk, nonfat dry') 한글이 없는 뒷조각은 앞 원료의 영문명에 이어 붙인다
+  // 12/9 PR #46 리뷰: 따옴표 없이 붙여넣은 글('탈지분유 / Milk, nonfat dry')은 영어 소문자로 시작하는 뒷조각만 앞 원료의 영문명에 이어 붙인다
+  // (12/9 2차: 'TVP'처럼 대문자 · 한글 · 숫자로 시작하면 따로 원료)
   const merged: string[] = [];
   for (const part of out.map((x) => x.trim()).filter(Boolean)) {
     const last = merged[merged.length - 1];
-    if (last !== undefined && /\s\/\s/.test(last) && !/[\uAC00-\uD7A3\u3131-\u318E]/.test(part)) merged[merged.length - 1] = `${last}, ${part}`;
+    if (last !== undefined && /\s\/\s/.test(last) && /^[a-z]/.test(part) && !/[\uAC00-\uD7A3\u3131-\u318E]/.test(part)) merged[merged.length - 1] = `${last}, ${part}`;
     else merged.push(part);
   }
   return merged;
@@ -336,7 +342,7 @@ export function parse_ingredients(text: string, component_id: string, before: In
     const prev = before.find((b) => b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
     const ing: Ingredient = {
       id: prev?.id ?? crypto.randomUUID(), component_id: component_id, parent_id: parent_id, seq: is_child ? ++sub : ++top, name,
-      name_en: en?.trim() || null,
+      name_en: en?.trim().replace(/^"([^"]*)"$/, '$1').trim() || null,
       origin: m ? m[2].trim() : null, is_organic: prev?.is_organic ?? false,
       is_additive: !!(ins || fn), additive_function: fn, ins_no: ins,
       allergens: prev?.allergens ?? [], labeled_pct: prev?.labeled_pct ?? null, pct_basis: prev?.pct_basis ?? null,

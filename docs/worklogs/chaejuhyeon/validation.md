@@ -606,3 +606,11 @@
 - 새 tests/pr46_review_1209_test.mts(6개, 가짜 인증 응답 500 · 401 · 연결 실패 · 팀원 포함). 제품 쪽 테스트 93개 · 규제 308개 통과, tsc 0, 바꾼 파일 eslint 오류 0, next build 통과.
 - 가짜 Supabase + next start: /api/products · 엑셀 · 라벨 번역이 토큰 없음 401, 인증 500 → 503, 팀원 아님 403, 팀원 200. 제품 목록 · 상세 안내 확인. Playwright: 로그인 상태 목록에서 [로그아웃] 누르면 손으로 새로고침 안 해도 표가 사라지고 로그인 안내, 쿠키 지워짐.
 - 미검증: eyum_dev 실제 계정, 다른 계정으로 바로 바꾸기(코드상 같은 흐름), 규제 탭 갱신(정현님 담당).
+
+### 2026-12-09 / 기업 이관 점검: DB 설정이 빠지면 저장 막기 (Claude)
+- 새 tests/sample_write_block_test.mts 2개 통과(운영 모드 + DB 없음 → SharedDbWriteBlocked, 개발 모드 · PRODUCT_SAMPLE_MODE=1 → 예시 데이터 저장).
+- 미검증: next build · next start로 화면 안내 확인(운영 빌드 없이 코드만 확인).
+
+### 2026-12-09 / PR #46 2차 리뷰(정현님) 반영 (Claude)
+- tests/pr46_review_1209_test.mts 보강: 혼합분말 [탈지분유 / "Milk, nonfat dry", TVP(대두)]에서 제조사만 바꿔도 3건(TVP id · 원산지 대두 · 알레르기 대두 · 순서) 유지, 따옴표 없는 붙여넣기 · 따옴표 영문명, 금지 문구 12가지 → 확인 대상, '냉장 보관 (상온 보관하지 마십시오)' → 냉장, 'Keep refrigerated. Do not store at room temperature.' → 냉장. 고치기 전 3개 실패 → 고친 뒤 6개 통과.
+- 제품 쪽 테스트 93개 · 규제 308개 통과, tsc 0, eslint 0. 미검증: 화면에서 따옴표가 보이는 입력칸 모양(상세 표시는 영문명 없이 나와 따옴표 없음).
