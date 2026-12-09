@@ -525,15 +525,27 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   // 12/9: 사진에서 받아 적은 이름은 AI가 한두 글자 잘못 읽는 일이 많다(실제 전개도: 컵또떡 → 컵떡 · 컵떡떡).
   // 등록된 이름과 비슷하면(규격 숫자 · 맛이 같을 때만, similar_name) 다른 제품으로 버리지 않고 '이름 확인' 경고만 붙인다
   const misread: string[] = [];
-  const photo_like = (name: string, mine: string | null | undefined) => {
-    if (!from_image || !mine || !similar_name(name.trim(), mine)) return false;
+  // 12/9 채채 결정: 사진에 적힌 제품 이름이 하나뿐일 때만(loose) 두 글자 차이까지 같은 제품 · 이름 확인 경고로 본다. 이름이 둘 이상이면 예전처럼 막는다
+  const photo_like = (name: string, mine: string | null | undefined, loose = false) => {
+    if (!from_image || !mine || !similar_name(name.trim(), mine, { photo: loose })) return false;
     if (!misread.includes(name.trim())) misread.push(name.trim());
     return true;
   };
   const matches_component = (name: string) => d.components.some((c) =>
     same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name) || photo_like(name, c.component.name));
+  // 사진에 적힌 한글 제품 이름이 (등록 이름 · 구성품 · 서로 비슷한 것을 하나로 쳐서) 하나뿐인가. 영문 이름은 같은 제품의 다른 적기로 보고 세지 않는다
+  const one_photo_name = (list: string[], parts: string[] = []) => {
+    const kept: string[] = [];
+    for (const n of list.map((x) => x.trim()).filter((x) => x && /[가-힣]/.test(x) && !same_product_name(x, current)
+      && !d.components.some((c) => same_product_name(x.replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name))
+      && !parts.some((part) => same_product_name(x, part)))) {
+      if (!kept.some((k) => same_product_name(k, n) || similar_name(k, n, { photo: true }))) kept.push(n);
+    }
+    return kept.length <= 1;
+  };
   if (known) {
-    const matches = (name: string) => same_product_name(name.trim(), current) || photo_like(name, current) || matches_component(name);
+    const loose_names = one_photo_name(names.map((m) => m[2]));
+    const matches = (name: string) => same_product_name(name.trim(), current) || photo_like(name, current, loose_names) || matches_component(name);
     const explicit = names.filter((m) => /적용|완제품/.test(m[1]));
     if (explicit.length && explicit.some((m) => !same_product_name(m[2].trim(), current))) {
       { const out = reject_name(`본문의 적용 제품이 현재 제품(${current})과 달라 값 적용 불가.`); if (out) return out; }
@@ -585,10 +597,11 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   }
   const part_names = [...(r.new_components ?? []).map((c) => c.name),
     ...r.mentioned_products.filter((n) => n.trim() && part_lines.some((line) => line.includes(n.trim())))];
+  const loose_others = one_photo_name([...r.mentioned_products, ...names.map((m) => m[2])], [...declared_parts, ...part_names]);
   const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
-    && !same_product_name(n, d.product.name_ko) && !photo_like(n, d.product.name_ko) && !matches_component(n)
+    && !same_product_name(n, d.product.name_ko) && !photo_like(n, d.product.name_ko, loose_others) && !matches_component(n)
     && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
-    && !(korean_heading && (fresh || same_product_name(korean_heading, current) || photo_like(korean_heading, current)) && english_name
+    && !(korean_heading && (fresh || same_product_name(korean_heading, current) || photo_like(korean_heading, current, loose_others)) && english_name
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
     && !declared_parts.some((part) => same_product_name(n, part))
     && !part_names.some((part) => same_product_name(n, part)));
@@ -608,7 +621,9 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   let changes = to_changes(r, catalog, masks, s.text, filename);
   // 12/9 채채: 새 등록에서 떡볶이떡 성적서가 제품명 '새 제품'을 읽음(AI가 빈 제품 이름을 그대로 적음) → 자료에 없는 제품명은 버린다
   const in_text = (value: string) => { const k = (x: string) => x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return k(s.text).includes(k(value)); };
-  changes = changes.filter((c) => !/^product:[^:]+:name_ko$/.test(c.key) || (Boolean(c.value?.trim()) && c.value!.trim() !== '새 제품' && in_text(c.value!)));
+  changes = changes.filter((c) => !/^product:[^:]+:name_ko$/.test(c.key) || (Boolean(c.value?.trim()) && c.value!.trim() !== '새 제품' && in_text(c.value!)
+    // 12/9 채채: 사진에서 등록 이름을 잘못 읽은 이름(컵떡볶 · 컵떡볶이)은 이름 확인 경고만 두고, 등록된 제품명을 바꾸자고 하지 않는다
+    && !(known && from_image && misread.includes(c.value!.trim()))));
   const group_by_name = new Map<string, typeof d.components>();
   for (const part of d.components) {
     const name = part.component.name.replace(/\s+/g, '').toLowerCase();

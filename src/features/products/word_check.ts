@@ -86,6 +86,10 @@ function near_miss(line: string, name: string): string | null {
 export const CERTS = ['할랄', 'halal', 'HACCP', '해썹', '안전관리인증', '식품안전관리인증', '유기농', '유기가공식품', '무농약', '비건', 'vegan',
   '코셔', 'kosher', '전통식품', '친환경', 'GAP', '농산물우수관리', '이력추적', '가공식품KS', 'KS', 'ISO', 'FSSC', '어린이기호식품'];
 
+/** 받아 적은 글의 판독 불가 표시를 한 모양으로 맞춘다 (12/9 스스로 점검): '[판독불가]' · '【판독 불가】' · '[ 판독 불가 : 글자 ]'처럼
+ *  조금 다르게 적히면 표시로 못 알아봐 두 번 읽기 비교 · 강조 · 칸 값에서 빼기를 모두 지나친다 */
+export const normalize_unclear = (text: string) => text.replace(/[[【〔［]\s*판독\s*불가\s*(?:[:：]\s*([^\]】〕］\r\n]*))?[\]】〕］]/g, (_, seen?: string) => seen?.trim() ? `[판독 불가: ${seen.trim()}]` : '[판독 불가]');
+
 /** [판독 불가] · [판독 불가](보이는 글자: 쌀(국?)) 를 통째로 지운다. 보이는 글자 안 괄호가 겹쳐도 짝을 맞춰 끝까지 지운다 */
 export function strip_unclear(text: string, fill = ''): string {
   let out = ''; let i = 0;
@@ -147,12 +151,23 @@ const spec_part = (raw: string): string => {
   return count ? `×${Number(count[1])}` : x;
 };
 /** 전각 글자(Ｘ３ · ㎏)를 보통 글자로 맞추고 천 단위 쉼표를 지운 글 */
-const spec_text = (v: string) => v.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+// 12/9 스스로 점검: 표기를 하나씩 더하는 대신, 규격을 읽기 전에 흔한 다른 적기를 한 모양으로 맞춘다
+//  '트리플 팩' → 3팩, 'pack of three' → pack of 3, '2+1' · '2팩+1팩' → ×3(행사 묶음), '3 per pack' → 3 pcs, '3 개 입' → 3개입, ╳ → ×
+const KO_LOAN: Record<string, number> = { 싱글: 1, 트윈: 2, 더블: 2, 듀오: 2, 트리플: 3, 트리오: 3, 쿼드: 4 };
+const spec_text = (v: string) => v.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+  .replace(/[╳✗✘]/g, '×')
+  .replace(new RegExp(`(${Object.keys(KO_LOAN).join('|')})(?=\\s*(?:팩|세트|번들|기획|구성|묶음|$))\\s*(?:팩|세트|번들|묶음)?`, 'g'), (_, w: string) => `${KO_LOAN[w]}팩`)
+  .replace(new RegExp(`\\b(packs?|sets?|bundles?|box(?:es)?|cases?)\\s*of\\s*(${Object.keys(EN_NUMBER).join('|')})\\b`, 'gi'), (_, u: string, w: string) => `${u} of ${EN_NUMBER[w.toLowerCase()]}`)
+  .replace(/(\d+)\s*per\s*(?:packs?|box(?:es)?|sets?|bundles?|cases?)\b/gi, '$1 pcs')
+  .replace(/(\d)\s*개\s+입(?![가-힣])/g, '$1개입')
+  .replace(/(?<![\d.])(\d{1,2})(?:\s*(?:팩|개|입|봉|ea|pcs|p)(?![a-z가-힣]))?\s*\+\s*(\d{1,2})(?![\d.]|\s*(?:g|kg|ml|l|%)\b)(?:\s*(?:팩|개|입|봉|ea|pcs|p)(?![a-z가-힣]))?/gi, (_, x: string, y: string) => `×${Number(x) + Number(y)}`);
 const spec_of = (v: string) => (spec_text(v).match(SPEC) ?? []).map(spec_part).sort().join('|');
 const flavor_of = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
 const core_of = (v: string) => spec_text(v).replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
 
-const name_base = (v: string) => core_of(v.replace(/[가-힣]{1,3}\s*맛/g, ''));
+// 묶음 · 행사를 뜻하는 말은 이름 몸통이 아니다 ('가상 떡볶이 3팩 기획' · '3개 묶음' · '세트 (3개)' · 'Family Pack'도 '가상 떡볶이'의 다른 규격으로 견준다)
+const PACK_WORD = /기획(?:전|세트|상품)?|세트|묶음|번들|패키지|증정|행사|특가|한정|구성|선물|\b(?:family|value|multi|mega|bonus|promo(?:tion)?|packs?|bundles?|sets?|gift|special|edition)\b/gi;
+const name_base = (v: string) => spec_text(v).replace(/[가-힣]{1,3}\s*맛/g, '').replace(SPEC, ' ').replace(PACK_WORD, ' ').replace(/[\s\-‐-―_·.,/+()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
 /** 규격 · 맛을 뺀 이름 몸통이 같은가 */
 export const same_name_base = (line: string, mine: string) => !!name_base(mine) && name_base(line) === name_base(mine);
 /** 이름은 같은데 규격(용량 · 묶음 수 · 인분)이나 맛이 서로 어긋나는 줄인가 (8차: [판독 불가]가 몰려 빼는 사진 조각에서 '다른 제품 이름' 줄을 찾을 때).
@@ -172,7 +187,9 @@ export function other_variant_name(line: string, mine: string): boolean {
 
 /** 사진에서 받아 적은 제품명이 등록된 이름을 잘못 읽은 것처럼 보이는지 (12/9: 컵또떡 → 컵떡 · 컵떡떡).
  *  규격 숫자 · 단위가 둘 다 있는데 다르면(1.5g ⇄ 15g) 다른 제품으로 본다. 맞으면 '같은 제품 · 이름 확인'으로 쓴다 */
-export function similar_name(found: string, mine: string): boolean {
+// 12/9 채채 결정: 사진 자료에 제품 이름이 하나뿐이면 등록 이름과 두 글자까지 달라도(컵또떡 → 컵떡볶이) 같은 제품 · 이름 확인 경고로 본다.
+//  끝의 '이'는 있어도 없어도 같게 본다(컵떡볶이 = 컵떡볶). 등록 이름 몸통이 3글자 이상일 때만, 규격 · 맛이 다르면 그대로 다른 제품
+export function similar_name(found: string, mine: string, opts: { photo?: boolean } = {}): boolean {
   const a_spec = spec_of(found), b_spec = spec_of(mine);
   if (a_spec && b_spec && a_spec !== b_spec) return false;
   // 맛이 다르면(매운맛 ⇄ 순한맛) 다른 제품 (12/2 리뷰 규칙과 같게)
@@ -181,6 +198,11 @@ export function similar_name(found: string, mine: string): boolean {
   const a = core(found), b = core(mine);
   if (!a || !b) return false;
   if (a === b) return true;
+  if (opts.photo && b.length >= 3 && /[가-힣]/.test(b)) {
+    const trims = (v: string) => [v, ...(v.length > 2 && v.endsWith('이') ? [v.slice(0, -1)] : [])];
+    const d2 = Math.min(...trims(a).flatMap((x) => trims(b).map((y) => lev(x, y))));
+    if (d2 <= 2 && Math.abs(a.length - b.length) <= 2 && a[0] === b[0]) return true;
+  }
   if (b.length < 3 && !/^[가-힣]{2}$/.test(b)) return false;
   const d = /^[가-힣]{2}$/.test(b) ? lev(jamo(a), jamo(b)) : lev(a, b);
   const limit = /^[가-힣]{2}$/.test(b) ? 2 : b.length <= 4 ? 1 : Math.floor(b.length * 0.34);
