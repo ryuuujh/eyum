@@ -104,7 +104,7 @@ function export_then(then: ProductDetail, now: ProductDetail): SaveRows['exportI
 }
 
 /** 예전 저장본 → 저장할 줄. 지금 있는 칸 상태 중 예전 저장본에 없던 것은 '확인 필요'로 (예전 값에 지금의 '확인됨'이 붙지 않게) */
-export function rows_from_snapshot(then: ProductDetail, now: ProductDetail): SaveRows {
+export function rows_from_snapshot(then: ProductDetail, now: ProductDetail, detached: Detached[] = []): SaveRows {
   const strip = <T extends object>(x: T, keys: string[]) => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k))) as T;
   const product = { ...strip(then.product, ['created_at', 'updated_at', 'trashed_at', 'trashed_by', 'trashed_status']),
     id: now.product.id, code: now.product.code, status: now.product.status, export_selected: now.product.export_selected } as SaveRows['product'];
@@ -113,7 +113,9 @@ export function rows_from_snapshot(then: ProductDetail, now: ProductDetail): Sav
   const ids = new Set([now.product.id, ...then.components.map((c) => c.component.id)]);
   const statuses: SaveRows['statuses'] = [
     ...then.statuses.map((r) => strip(r, ['id', 'updated_at']) as SaveRows['statuses'][number]),
-    ...now.statuses.filter((r) => r.entity_type !== 'ingredient' && ids.has(r.entity_id) && !kept.has(key(r)))
+    // 12/9 PR #46 7차: 다시 연결되는 구성품(detached)의 지금 상태도 같이 본다. 다른 제품이 새 값에 붙인 '확인됨'이 되돌린 옛 값에 남지 않게
+    ...[...now.statuses, ...detached.flatMap((l) => l.statuses)].filter((r, i, all) => all.findIndex((x) => key(x) === key(r)) === i)
+      .filter((r) => r.entity_type !== 'ingredient' && ids.has(r.entity_id) && !kept.has(key(r)))
       .map((r) => ({ ...(strip(r, ['id', 'updated_at']) as SaveRows['statuses'][number]), status: 'needs_check' as const, wait_reason: null, wait_who: null, requested_at: null, note: '예전 값으로 되돌림 · 확인 필요' })),
   ];
   return {

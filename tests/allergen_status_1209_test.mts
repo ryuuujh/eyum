@@ -28,7 +28,8 @@ test('저장된 상태를 입력칸으로 읽고, 손대지 않으면 같은 상
   const d = detail([st('ing-rice', 'not_applicable'), st('ing-soy', 'confirmed')]);
   const f = to_form(d);
   const c = f.comps.find((x) => x.id === comp_id)!;
-  assert.deepEqual(c.allergen_checks![allergen_key(null, '쌀')], { allergens: '', none: true, confirmed_line: '쌀(가상국)', line: '쌀(가상국)' });
+  { const { allergens, none, confirmed_line, line } = c.allergen_checks![allergen_key(null, '쌀')];
+    assert.deepEqual({ allergens, none, confirmed_line, line }, { allergens: '', none: true, confirmed_line: '쌀(가상국)', line: '쌀(가상국)' }); }
   assert.deepEqual(c.allergen_checks![allergen_key(null, '간장')].allergens, '대두, 밀');
   // 상태 줄 없는 하위 원료 → 비어 있음
   assert.equal(allergen_status(c.allergen_checks![allergen_key('간장', '정제염')], '정제염'), 'missing');

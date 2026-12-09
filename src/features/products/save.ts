@@ -8,6 +8,7 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
+import { drop_heavy_pieces } from './read_compare';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
@@ -219,9 +220,12 @@ export async function read_material(target: { code: string } | { form: ProductFo
   const d = 'code' in target ? await get_product_detail(target.code) : await detail_from_form(target.form);
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
-    const r = await extract_from_text(clean, d, [], masks, filename, scope, from_image, trust_product === true);
+    // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
+    const heavy = from_image ? drop_heavy_pieces(clean) : { text: clean, dropped: [] as { piece: number; count: number }[] };
+    const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
+    const r = await extract_from_text(heavy.text, d, [], masks, filename, scope, from_image, trust_product === true);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, changes: scope_changes(r.changes, scope) };
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(r.changes, scope) };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }
@@ -360,7 +364,7 @@ export async function restore_version(code: string, history_id: string, base?: s
     const same = (await get_products()).find((p) => p.code !== code && name_key(p.name_ko) === name_key(h.snapshot.product.name_ko));
     if (same) return { ok: false, errors: [`그때 이름(${same.name_ko})을 지금 다른 제품이 쓰고 있어 되돌리지 않음. 그 제품 이름을 먼저 바꾸기`], duplicate: { code: same.code, name: same.name_ko } };
   }
-  const rows = rows_from_snapshot(h.snapshot, now);
+  const rows = rows_from_snapshot(h.snapshot, now, detached);
   // 쓰는 순간에도 DB가 다시 확인한다: 구성품(다시 연결할 것 포함) · 확인 상태가 읽은 뒤 바뀌었으면 저장하지 않는다
   // (6차: 되돌리기와 [확정]이 겹치면 둘 다 성공인데 확정이 '확인 필요'로 돌아가던 것)
   const component_revisions = [...now.components.map((c) => c.component), ...detached.map((l) => l.component)]

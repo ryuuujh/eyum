@@ -139,3 +139,57 @@ test('6차: 인분 수가 다르면 사진 이름 오독으로 보지 않는다'
   assert.equal(similar_name('가상 떡볶이 2인분', '가상 떡볶이 1인분'), false);
   assert.equal(similar_name('컵떡떡', '컵또떡'), true);
 });
+
+// ---- 7차 (정현님 6차 재확인 999309e) ----
+async function two_lines(name: string, en1: string | null, en2: string | null) {
+  const d = await read();
+  const comp = d.components[0].component.id;
+  const t = S.sample_ingredients.find((r) => r.component_id === comp && !r.parent_id)!;
+  const one = { ...t, id: crypto.randomUUID(), name, name_en: en1, origin: '가국', allergens: ['대두'], seq: 71 };
+  const two = { ...one, id: crypto.randomUUID(), name_en: en2, allergens: ['대두', '밀'], seq: 72 };
+  S.sample_ingredients.push(one, two);
+  for (const i of [one, two]) S.sample_status.push({ id: `${i.id}-allergens`, entity_type: 'ingredient', entity_id: i.id, field_key: 'allergens', status: 'confirmed', wait_reason: null, wait_who: null, requested_at: null, note: null, source_doc_id: null, updated_by: null, updated_at: new Date().toISOString() } as (typeof S.sample_status)[number]);
+  const base = to_form(await read());
+  const f = structuredClone(base);
+  const row = f.comps.find((c) => c.id === comp)!;
+  const lines = row.ingredients.split('\n');
+  const at = lines.findIndex((l) => l.startsWith(`${name}(가국)`));
+  lines.splice(at, 1);   // 첫 줄(밀 없는 쪽)만 지움
+  row.ingredients = lines.join('\n');
+  assert.ok((await save_product(f, undefined, base)).ok);
+  const after = await read();
+  const left = after.ingredients.find((i) => i.name === name)!;
+  return { left, two, status: after.statuses.find((s) => s.entity_id === left.id && s.field_key === 'allergens')?.status };
+}
+
+test('7차: 원산지까지 같은 두 줄은 영문명으로 가려 남은 줄의 ID · 밀 · 확인됨을 지킨다', async () => {
+  const r = await two_lines('가상장A', 'Wheat Free Sauce', 'Sauce with Wheat');
+  assert.deepEqual([r.left.id === r.two.id, r.left.allergens, r.status], [true, ['대두', '밀'], 'confirmed']);
+});
+
+test('7차: 영문명까지 똑같아 어느 줄이 남았는지 알 수 없으면 확인됨으로 두지 않는다', async () => {
+  const r = await two_lines('가상장B', null, null);
+  assert.equal(r.status, 'needs_check');
+});
+
+test('7차: 미만 기호가 한쪽 판독에만 있으면 판독 불가, 묶음 수(× 2 ⇄ × 3)가 다르면 다른 제품', async () => {
+  const { merge_reads } = await import('@/features/products/read_compare');
+  const { similar_name } = await import('@/features/products/word_check');
+  assert.match(merge_reads('나트륨 10 mg', '나트륨 < 10 mg').text, /\[판독 불가\]/);
+  assert.equal(merge_reads('나트륨 < 10 mg', '나트륨 < 10 mg').diffs.length, 0);
+  assert.equal(similar_name('가상 떡볶이 100g × 3', '가상 떡볶이 100g × 2'), false);
+  assert.equal(similar_name('가상 떡볶이 100g × 2', '가상 떡볶이 100g × 2'), true);
+});
+
+test('7차: 동시에 저장해 한쪽이 실패해도 끝난 기록 50개를 지키고 한 건만 바뀐다', async () => {
+  const { record_history, settle_history, HISTORY_KEEP } = await import('@/features/products/history');
+  const d = await read();
+  const fake = { ...d, product: { ...d.product, id: crypto.randomUUID() } };
+  for (let i = 0; i < HISTORY_KEEP; i++) await settle_history(fake.product.id, await record_history(fake, 'save', null, null), true, null);
+  const before = (await list_history(fake.product.id))!;
+  const a = await record_history(fake, 'save', null, null); const b = await record_history(fake, 'save', null, null);
+  await settle_history(fake.product.id, a, true, null);
+  await settle_history(fake.product.id, b, false, null);
+  const after = new Set((await list_history(fake.product.id))!.map((x) => x.id));
+  assert.deepEqual([after.size, before.filter((x) => !after.has(x.id)).length], [HISTORY_KEEP, 1]);
+});

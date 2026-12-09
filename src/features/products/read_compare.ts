@@ -82,7 +82,9 @@ export function merge_reads(first: string, second: string): { text: string; diff
   const diffs: ReadDiff[] = [];
   const edits: { start: number; end: number; text: string }[] = [];
   const plain = (s2: string) => s2.split(MARK).join('').replace(/\(보이는 글자:\s*/g, '').replace(/\)$/, '').trim();
-  const minor = (ts: Token[], src: string) => ts.every((t) => SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end)));
+  // 7차: 미만 · 이상 기호(<, ≤, >, ±, ~)는 글자가 없어도 뜻을 바꾼다 ('10 mg' ⇄ '< 10 mg')
+  const SIGN = /[<>≤≥≦≧＜＞±~∼]/;
+  const minor = (ts: Token[], src: string) => ts.every((t) => !SIGN.test(t.norm) && (SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end))));
   const one_line = (src: string, from: number, to: number) => !src.slice(from, to).includes('\n');
   const anchored = new Set<number>();
   // 12/9 PR #46 6차: 한쪽에만 낱말이 더 있는 경우('냉동' ⇄ '냉동 금지')도 표시한다. 같은 줄에서 바로 옆 낱말이 서로 맞을 때만
@@ -168,4 +170,37 @@ export function relax_unclear(text: string): { text: string; relaxed: number } {
     return next;
   });
   return { text: out.join('\n'), relaxed };
+}
+
+/** [판독 불가]가 몰린 조각 기준 (12/9 채채 결정): 10곳 이상이거나, 그 조각 줄의 30% 이상에 [판독 불가]가 있으면
+ *  그 조각은 칸 뽑기 AI로 보내지 않고 "직접 입력" 안내만 띄운다. 한두 곳만 있는 조각은 그 자리만 [판독 불가]로 둔다 */
+export const HEAVY_UNCLEAR = { count: 10, ratio: 0.3 };
+
+type PieceSection = { piece: number; start: number; end: number; count: number; lines: number; unclear_lines: number };
+
+function piece_sections(text: string): PieceSection[] {
+  const heads = [...text.matchAll(/^\[조각 (\d+)\][ \t]*$/gm)];
+  return heads.map((m, i) => {
+    const start = m.index!, end = heads[i + 1]?.index ?? text.length;
+    const body = text.slice(start + m[0].length, end);
+    const lines = body.split(/\r?\n/).filter((l) => l.trim());
+    return { piece: Number(m[1]), start, end, count: body.split(MARK).length - 1, lines: lines.length, unclear_lines: lines.filter((l) => l.includes(MARK)).length };
+  });
+}
+
+/** [판독 불가]가 몰린 조각들 (사람이 고쳐 쓰면 줄어들어 다시 쓰인다) */
+export function heavy_unclear_pieces(text: string): { piece: number; count: number }[] {
+  // 줄이 몇 개 안 되는 조각에서 한두 곳으로 30%가 넘는 것은 빼지 않도록 3곳 이상일 때만 비율을 본다
+  return piece_sections(text).filter((s) => s.count >= HEAVY_UNCLEAR.count
+    || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
+}
+
+/** 칸 뽑기 전에 [판독 불가]가 몰린 조각을 글에서 뺀다 */
+export function drop_heavy_pieces(text: string): { text: string; dropped: { piece: number; count: number }[] } {
+  const heavy = heavy_unclear_pieces(text);
+  if (!heavy.length) return { text, dropped: [] };
+  const skip = new Set(heavy.map((h) => h.piece));
+  let out = text;
+  for (const s of piece_sections(text).reverse()) if (skip.has(s.piece)) out = out.slice(0, s.start) + out.slice(s.end);
+  return { text: out.trim(), dropped: heavy };
 }

@@ -57,7 +57,9 @@ create table if not exists public.product_history (
   snapshot     jsonb not null,          -- 바뀌기 전 제품 전체 (ProductDetail: 제품 · 구성품 · 원재료 · 영양 · 포장 · 라벨 문구 · 수출 · 칸 상태)
   change_kind  text not null default 'save' check (change_kind in ('save', 'restore')),
   changed_by   text,                    -- 로그인 이메일 (로컬 DB는 비어 있을 수 있음)
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  -- 12/9 PR #46 7차: 저장이 끝나기 전 기록. 최근 50개 정리에서 세지 않는다 (동시에 저장하다 실패한 쪽 기록 때문에 정상 기록이 한 건 더 지워지던 것)
+  pending      boolean not null default true
 );
 create index if not exists product_history_product on public.product_history (product_id, created_at desc);
 alter table public.product_history enable row level security;
@@ -79,8 +81,11 @@ create or replace function public.settle_product_history(p_product_id uuid, p_id
 returns void language plpgsql set search_path = pg_catalog, public as $$
 begin
   if p_saved then
-    delete from public.product_history h where h.product_id = p_product_id and h.id in (
-      select id from public.product_history where product_id = p_product_id order by created_at desc, id offset 50);
+    update public.product_history set pending = false where id = p_id and product_id = p_product_id;
+    -- 끝난 기록만 세어 50개를 남긴다. 하루 넘게 끝나지 않은 기록(저장 도중 서버가 멈춘 것)도 같이 치운다
+    delete from public.product_history h where h.product_id = p_product_id and (
+      h.id in (select id from public.product_history where product_id = p_product_id and not pending order by created_at desc, id offset 50)
+      or (h.pending and h.created_at < now() - interval '1 day'));
   else
     delete from public.product_history where id = p_id and product_id = p_product_id;
   end if;
@@ -88,7 +93,7 @@ end;
 $$;
 
 revoke all on public.product_history from public, anon, authenticated;
-grant select, insert, delete on public.product_history to service_role;
+grant select, insert, update, delete on public.product_history to service_role;
 revoke execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),
   public.record_product_history(uuid, text, jsonb, text, text), public.settle_product_history(uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),

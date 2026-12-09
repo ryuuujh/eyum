@@ -27,7 +27,7 @@ const missing = (e: unknown) => {
 
 // 예시 데이터 모드(DB 없음)용 기록. 서버 메모리라 다시 켜면 사라진다 (예시 모드 저장과 같음)
 type SampleTrash = { trashed_at: string; trashed_by: string | null; trashed_status: 'draft' | 'active' };
-const g = globalThis as unknown as { __product_trash?: Map<string, SampleTrash>; __product_history?: (HistoryRow & { product_id: string; snapshot: ProductDetail })[] };
+const g = globalThis as unknown as { __product_trash?: Map<string, SampleTrash>; __product_history?: (HistoryRow & { product_id: string; snapshot: ProductDetail; pending?: boolean })[] };
 const sample_trash = (g.__product_trash ??= new Map());
 const sample_history = (g.__product_history ??= []);
 
@@ -87,7 +87,7 @@ export async function get_trashed_products(): Promise<TrashedProduct[]> {
 export async function record_history(before: ProductDetail, kind: 'save' | 'restore', by: string | null, client: Client): Promise<string | boolean | 'missing'> {
   if (!client) {
     const id = crypto.randomUUID();
-    sample_history.unshift({ id, product_id: before.product.id, created_at: new Date().toISOString(), change_kind: kind, changed_by: by, snapshot: structuredClone(before) });
+    sample_history.unshift({ id, product_id: before.product.id, created_at: new Date().toISOString(), change_kind: kind, changed_by: by, snapshot: structuredClone(before), pending: true });
     return id;
   }
   const { data, error } = await client.rpc('record_product_history', { p_product_id: before.product.id, p_code: before.product.code, p_snapshot: before, p_kind: kind, p_by: by });
@@ -101,7 +101,9 @@ export async function settle_history(product_id: string, id: string | boolean | 
   if (typeof id !== 'string' || id === 'missing') return;
   if (!client) {
     if (!saved) { const at = sample_history.findIndex((h) => h.id === id); if (at >= 0) sample_history.splice(at, 1); return; }
-    for (const h of sample_history.filter((x) => x.product_id === product_id).slice(HISTORY_KEEP)) sample_history.splice(sample_history.indexOf(h), 1);
+    // 7차: 끝난 기록만 세어 정리한다 (동시에 저장 중인 다른 기록은 세지 않음)
+    const mine = sample_history.find((h) => h.id === id); if (mine) mine.pending = false;
+    for (const h of sample_history.filter((x) => x.product_id === product_id && !x.pending).slice(HISTORY_KEEP)) sample_history.splice(sample_history.indexOf(h), 1);
     return;
   }
   const { error } = await client.rpc('settle_product_history', { p_product_id: product_id, p_id: id, p_saved: saved });
