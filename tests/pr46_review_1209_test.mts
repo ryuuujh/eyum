@@ -58,7 +58,15 @@ test('① 따옴표로 감싼 영문명 속 쉼표는 나누지 않고, 다음 �
   assert.deepEqual(odd.map((i) => i.name_en), ['Mix, dry / blend', 'Vitamin C / ascorbic acid', 'Flavor · natural', 'Soy sauce [brewed]', 'Seasoning (salt, pepper', 'Citric acid']);
   assert.deepEqual([odd[5].ins_no, odd[5].additive_function], ['330', '산도조절제']);
   assert.equal(ingredients_text(parse_ingredients(ingredients_text(odd), 'c', odd)), ingredients_text(odd));
-  // 따옴표로 닫힌 영문명 뒤의 소문자 원료는 따로
+  // 4차 리뷰: 용도에 쉼표가 있어도('유화제, 산화방지제') 한 칸 그대로
+  const lec = parse_ingredients('혼합분말 [soy lecithin · INS 322 · "유화제, 산화방지제", 설탕]', 'c', []);
+  assert.deepEqual(lec.map((i) => [i.name, i.ins_no, i.additive_function]), [['혼합분말', null, null], ['soy lecithin', '322', '유화제, 산화방지제'], ['설탕', null, null]]);
+  assert.equal(ingredients_text(lec), '혼합분말 [soy lecithin · INS 322 · "유화제, 산화방지제", 설탕]');
+  // 옛 줄바꿈 입력('  - soy lecithin · INS 322 · 유화제, 산화방지제')도 한 칸으로 읽고, 다시 적으면 따옴표로 감싼다
+  const old = parse_ingredients('혼합분말\n  - soy lecithin · INS 322 · 유화제, 산화방지제', 'c', []);
+  assert.equal(old[1].additive_function, '유화제, 산화방지제');
+  assert.equal(ingredients_text(parse_ingredients(ingredients_text(old), 'c', old)), ingredients_text(old));
+    // 따옴표로 닫힌 영문명 뒤의 소문자 원료는 따로
   assert.deepEqual(parse_ingredients('설탕 [탈지분유 / "Milk, nonfat dry", soy lecithin]', 'c', []).map((i) => i.name), ['설탕', '탈지분유', 'soy lecithin']);
 });
 
@@ -85,7 +93,10 @@ test('③ 금지 · 부정 표현이 있으면 자동으로 고르지 않고 원
   assert.equal(storage_condition_of('Keep frozen'), '냉동');
   assert.equal(storage_condition_of('상온 보관 / 개봉 후 냉장'), null);
   assert.equal(storage_condition_of('직사광선을 피해 상온 보관'), '상온');
-  assert.equal(storage_condition_of('직사광선을 피하여 서늘한 곳(실온)에 보관'), '상온');
+  // 4차 리뷰: 미리 정한 분명한 지시만 고름 (괄호 속 '(실온)'처럼 해석이 필요한 글은 원문 확인)
+  assert.equal(storage_condition_of('직사광선을 피하여 서늘한 곳(실온)에 보관'), null);
+  for (const v of ['냉장 보관 불필요', 'Room temperature storage is prohibited', '실온 보관 절대 엄금', 'Keep refrigerated. Consume within 3 days', '상온 또는 냉장']) assert.equal(storage_condition_of(v), null, v);
+  for (const [v, want] of [['-18℃ 이하 냉동보관', '냉동'], ['Store frozen at -18°C or below', '냉동'], ['Keep refrigerated (0-10°C)', '냉장'], ['Store in a cool, dry place', '상온'], ['직사광선을 피하여 실온에서 보관하십시오', '상온']] as const) assert.equal(storage_condition_of(v), want, v);
   assert.equal(storage_condition_of('냉장(0~10℃) 보관'), '냉장');
   // 추가 검증: 개봉 · 해동 뒤 보관은 제품 보관 조건이 아님 → 원문 확인
   for (const v of ['개봉 후 냉장 보관', 'Keep refrigerated after opening', 'Once opened, refrigerate', '해동 후 냉장 보관', 'After thawing keep refrigerated']) assert.equal(storage_condition_of(v), null, v);

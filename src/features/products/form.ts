@@ -273,17 +273,23 @@ export type ProductForm = {
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
 /** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
 export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
-  // 12/9 PR #46 3차 리뷰: 보관 방법이 분명할 때만 자동으로 고른다. 금지 · 부정 표현이 하나라도 있으면('냉장 및 냉동 보관 금지',
-  // '냉동 보관하지 않습니다', 'Do not store at room temperature') 고르지 않고 원문 확인으로 남긴다 (null)
-  if (/금지|불가|않|말[아고자]|마[십세시]|마라|안\s*[되돼됩]|삼가/.test(v)) return null;
-  if (/\b(?:do\s*not|don'?t|never|avoid|must\s*not|should\s*not|cannot|can'?t|not|unsuitable|no)\b/i.test(v)) return null;
-  // (12/9 추가 검증) '개봉 후 냉장' · 'after opening' · '해동 후'는 개봉 · 해동 뒤의 보관이라 제품 보관 조건으로 고르지 않는다
-  if (/개봉|해동|open(?:ed|ing)?\b|thaw/i.test(v)) return null;
-  const hits = new Set<'상온' | '냉장' | '냉동'>();
-  if (/상온|실온|room\s*temp|ambient|cool,?\s*dry/i.test(v)) hits.add('상온');
-  if (/냉장|refrigerat|chill/i.test(v)) hits.add('냉장');
-  if (/냉동|frozen|freez/i.test(v)) hits.add('냉동');
-  return hits.size === 1 ? [...hits][0] : null;
+  // 12/9 PR #46 4차 리뷰: 미리 정한 '분명한 보관 지시'와 글 전체가 맞을 때만 고른다 (허용 목록 방식).
+  // 금지 · 불필요 · 개봉 후 · 해동 후 · 여러 문장 등 해석이 필요한 글은 모두 null = 원문 확인 ('냉장 보관 불필요', '실온 보관 절대 엄금')
+  const t = v.normalize('NFC').toLowerCase()
+    // 온도 표시는 빼고 본다: '(0~10℃)' · '-18℃ 이하' · 'at -18°c or below' · '(0-10°c)'
+    .replace(/\(\s*[^()]*?(?:℃|°\s*[cf])[^()]*\)/g, ' ')
+    .replace(/(?:at|below|under|between)?\s*-?\d+(?:\.\d+)?\s*(?:(?:℃|°\s*[cf])\s*)?(?:[~\-–]|to|and)\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])/g, ' ')
+    .replace(/(?:at|below|under)?\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])\s*(?:이하|이상|or\s+(?:below|lower|less|colder))?(?:에서|의)?/g, ' ')
+    // 흔한 덧말: 직사광선을 피해 · 서늘하고 건조한 곳에 · away from direct sunlight
+    .replace(/직사광선을?\s*피(?:하여|하고|해서?|한)\s*/g, ' ')
+    .replace(/(?:서늘하고\s*)?(?:서늘한|건조한)\s*곳(?:에서|에)?\s*/g, ' ')
+    .replace(/,?\s*away\s+from\s+(?:direct\s+)?(?:sun\s*light|sunlight|heat)(?:\s+and\s+(?:moisture|humidity|heat))?/g, ' ')
+    .replace(/\(\s*\)/g, ' ').replace(/[.。!]+\s*$/, '').replace(/\s+/g, ' ').trim();
+  const ko = t.match(/^(상온|실온|냉장|냉동)\s*(?:에서|으로|상태로)?\s*(?:보관|유통|저장)?\s*(?:하십시오|하세요|합니다|해\s*주세요|하여\s*주십시오|할\s*것)?$/);
+  if (ko) return ko[1] === '실온' ? '상온' : (ko[1] as '상온' | '냉장' | '냉동');
+  const en = t.match(/^(?:(?:keep|store|stored|storage)\s+)?(?:(refrigerated|refrigerate|chilled|in\s+(?:a|the)\s+refrigerator)|(frozen|in\s+(?:a|the)\s+freezer)|((?:at\s+)?(?:room|ambient)\s+temperature|ambient|(?:in\s+)?(?:a\s+)?cool,?\s*(?:and\s+)?dry\s+place))$/);
+  if (en) return en[1] ? '냉장' : en[2] ? '냉동' : '상온';
+  return null;
 }
 const s = (v: unknown) => (v == null ? '' : String(v));
 
@@ -294,7 +300,9 @@ export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no'
   // (12/9 추가 검증: ' / ' · '·' · 대괄호가 든 영문명도 감싼다 — 'Vitamin C / ascorbic acid'가 'Vitamin C'로 잘리던 것)
   const en = i.name_en && /,|\s\/\s|·|\[|\]/.test(i.name_en) ? `"${i.name_en.replace(/"/g, '')}"` : i.name_en;
   const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && en ? ` / ${en}` : '');
-  return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
+  // 12/9 4차 리뷰: 용도에 쉼표가 있으면('유화제, 산화방지제') 따옴표로 감싸 원료 구분 쉼표와 헷갈리지 않게
+  const fn = i.additive_function && /,|·|\[|\]/.test(i.additive_function) ? `"${i.additive_function.replace(/"/g, '')}"` : i.additive_function;
+  return [head, i.ins_no && `INS ${i.ins_no}`, fn].filter(Boolean).join(' · ');
 }
 /** 상태 비교용: 영문명만 바꿨을 때 원재료(한글) 칸이 "확인됨"으로 바뀌지 않게 영문명을 뺀 글 */
 // 12/9: 영문명 속 쉼표('Milk, nonfat dry')에서 끊기지 않게 글 바꾸기 대신 표로 읽은 뒤 영문명 없이 다시 적는다
@@ -372,7 +380,7 @@ export function parse_ingredients(text: string, component_id: string, before: In
     let ins: string | null = null; let fn: string | null = null;
     for (const r of rest) {
       const im = r.match(/^INS\s*(\S+)$/i);
-      if (im) ins = im[1]; else fn = r;
+      if (im) ins = im[1]; else fn = r.trim().replace(/^"([^"]*)"$/, '$1').trim() || null;
     }
     const parent_id = is_child ? parent!.id : null;
     // 알레르기 · 표기 함량은 같은 자리(부모 · 이름)가 같으면 이어받음

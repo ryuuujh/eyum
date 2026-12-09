@@ -612,3 +612,9 @@
 - 작업 지시: ① 삭제 → 휴지통(목록에서 숨기고 30일 안에 되살리기, 지나면 정리) ② 저장할 때마다 바뀌기 전 제품 전체를 누가 · 언제와 한 줄, 상세에서 예전 값 보기 · 이 때로 되돌리기.
 - 바뀐 점: 마이그레이션 20261209000100_product_trash_history.sql(products.trashed_at · trashed_by · trashed_status, trash_product · restore_product · purge_trashed_products, product_history 표 + record_product_history(제품마다 50개), 모두 service_role만). 휴지통은 status 'archived'를 써서 목록 · 다른 탭 통로 · 수출 체크에서 자동으로 빠짐, 상세 · 통로도 지운 제품은 없음(404). history.ts(휴지통 · 기록 읽고 쓰기, 예시 모드는 서버 메모리), history_view.ts(그때 값 · 지금 값 차이, 되돌릴 줄 만들기). 목록 [삭제]는 '휴지통으로', 목록에 [휴지통 N], /products/trash(되살리기), 상세 맨 아래 '변경 기록' → /products/[code]/history/[id](차이 표 · 이 때로 되돌리기: 그때 값 · 확인 상태로 다시 저장, 지금 값도 기록에 남음, 수출 체크 유지, 같이 쓰는 구성품은 다른 제품도 바뀐다고 안내). 공용 DeleteButton에 note · confirm(기본값 그대로).
 - 곁일: OCR 쪽 요청으로 scope.ts known_names_of에 품목보고번호 · 바코드 추가.
+
+### 2026-12-09 / PR #46 4차 리뷰(정현님) 반영 (Claude)
+- 작업 지시: ① '냉장 보관 불필요' 등이 냉장으로 들어감 → 분명한 보관 지시만 자동 반영 ② 레시틴 용도 '유화제, 산화방지제'가 다른 원료 원산지만 바꿔도 '산화방지제' 새 원료로 생김.
+- 바뀐 점: storage_condition_of를 허용 목록 방식으로(온도 표시 · '직사광선을 피해' · '서늘한 곳' · 'away from direct sunlight'를 빼고 글 전체가 '냉장 보관' · 'Keep frozen' · 'Store at room temperature' 같은 정해진 모양일 때만, 나머지는 원문 확인). 첨가물 용도에 쉼표 · '·' · 대괄호가 있으면 입력칸 글에 따옴표로 적고 읽을 때 따옴표를 벗김.
+
+- 12/9 사진 받아 적기 정확도 1·2·3(채채): ① read_compare.ts 새 파일 — 같은 사진을 동시에 두 번 받아 적고 다른 짧은 조각을 [판독 불가](보이는 글자: A 또는 B)로 표시(image_reader, OCR_DOUBLE_READ=0이면 한 번). ② word_check: 숫자만인 등록값(품목보고번호 · 바코드)과 1~3자리 차이 대조, 13자리 바코드 끝자리 검증(bad_barcode). scope.ts known_names_of에 번호 추가(제품 등록 작업). ③ private_data/ocr_eval/real/field_eval.mts — 받아 적은 글을 칸 뽑기까지 돌려 14칸 채점. 실측에서 8번 중 5번이 제품명 오독(컵또떡→컵떡 · 컵떡떡)으로 "다른 제품" 판정되어 칸 전부 버려짐 → extract.ts: 사진 자료에서 등록 이름과 비슷한 이름(word_check similar_name, 규격 숫자 · 맛이 다르면 제외)은 버리지 않고 "이름 확인" 경고. nutrition_check % 허용 폭을 반올림 폭으로 좁힘(지방 0.85→0.5g 잡음).
