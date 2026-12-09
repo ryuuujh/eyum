@@ -109,11 +109,25 @@ export function strip_unclear(text: string, fill = ''): string {
 
 // 규격 조각: 용량(100g) · 인분 · 개수 · 묶음 수. 12/9 PR #46 6차: 인분 · 개입 · 팩 수, 7차: '100g × 2' ⇄ '100g × 3' 묶음 수,
 // 8차: '100gx2'처럼 붙여 쓴 x, '2x100g'처럼 앞에 쓴 묶음 수, 봉 · ea · pcs · pack도 규격으로 본다. 적는 순서 · 기호(× x *)가 달라도 같은 규격이면 같게
-const COUNT_UNIT = '인분|인용|개입|봉지|봉|팩|입|개|매|(?:ea|pcs|pc|packs?)\\b';
+// 10차: 묶음 수는 적는 말이 달라도 같은 것으로 본다 ('2팩' = '2 packs' = '× 2' = '2개입' = 'pack of 2'). '3 packs' ⇄ '2팩', '3팩' ⇄ '× 2'가 다른 규격으로 안 잡히던 것.
+//       인분은 묶음 수와 다른 종류로 둔다 ('2인분 3팩'). 용량은 g · mL로 맞춘다 ('1kg' = '1000g')
+const SERVING_UNIT = '인분|인용';
+const BUNDLE_UNIT = '개입|봉지|봉|팩|입|개|매|(?:포|캔|병|컵)(?![가-힣])|세트|박스|묶음|(?:ea|pcs|pc|packs?|pks?|pkts?|bags?|pouch(?:es)?|sachets?|pieces?|units?|ct|count|sets?|box(?:es)?|cans?|bottles?|cups?)\\b';
+const COUNT_UNIT = `${SERVING_UNIT}|-?\\s*(?:${BUNDLE_UNIT})`;
 const MASS = '(?:kg|g|ml|l)';
-const SPEC = new RegExp(`\\d+\\s*[×x*]\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})|\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*x\\s*\\d))|${COUNT_UNIT})|(?:[×*]|(?<=\\d\\s*${MASS}?\\s*)x)\\s*\\d+`, 'gi');
-const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(SPEC) ?? [])
-  .map((x) => x.replace(/\s/g, '').replace(',', '.').toLowerCase()).map((x) => /^[×x*]\d+$/.test(x) ? `×${x.slice(1)}` : /^\d+[×x*]$/.test(x) ? `×${x.slice(0, -1)}` : x).sort().join('|');
+const SPEC = new RegExp(`\\d+\\s*[×x*]\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})|\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*x\\s*\\d))|${COUNT_UNIT})|(?:[×*]|(?<=\\d\\s*${MASS}?\\s*)x)\\s*\\d+|\\bpacks?\\s*of\\s*\\d+`, 'gi');
+const spec_part = (raw: string): string => {
+  const x = raw.replace(/\s/g, '').replace(',', '.').toLowerCase();
+  const bundle = /^[×x*](\d+)$/.exec(x) ?? /^(\d+)[×x*]$/.exec(x) ?? /^packs?of(\d+)$/.exec(x);
+  if (bundle) return `×${Number(bundle[1])}`;
+  const mass = /^(\d+(?:\.\d+)?)(kg|g|ml|l)$/.exec(x);
+  if (mass) return `${Number(mass[1]) * (mass[2] === 'kg' || mass[2] === 'l' ? 1000 : 1)}${mass[2] === 'kg' || mass[2] === 'g' ? 'g' : 'ml'}`;
+  const serving = new RegExp(`^(\\d+(?:\\.\\d+)?)(?:${SERVING_UNIT})$`).exec(x);
+  if (serving) return `${Number(serving[1])}인분`;
+  const count = /^(\d+(?:\.\d+)?)/.exec(x);
+  return count ? `×${Number(count[1])}` : x;
+};
+const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(SPEC) ?? []).map(spec_part).sort().join('|');
 const flavor_of = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
 const core_of = (v: string) => v.replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
 
@@ -124,14 +138,14 @@ export const same_name_base = (line: string, mine: string) => !!name_base(mine) 
  *  9차: 같은 종류의 규격이 둘 다 적혀 있고 다를 때만 어긋난다고 본다. 한쪽에만 있는 규격('110g' ⇄ '110g × 16팩' 포장 단위)은 같은 제품일 수 있다 */
 export function other_variant_name(line: string, mine: string): boolean {
   if (!same_name_base(line, mine)) return false;
-  const kind = (x: string) => x.startsWith('×') ? '×' : x.replace(/^[\d.]+/, '');
+  const kind = (x: string) => x.startsWith('×') ? '×' : /(?:g|ml)$/.test(x) ? '용량' : x.replace(/^[\d.]+/, '');
   const parts = (v: string) => { const m = new Map<string, string[]>(); for (const x of spec_of(v).split('|').filter(Boolean)) m.set(kind(x), [...(m.get(kind(x)) ?? []), x]); return m; };
   const a = parts(line), b = parts(mine);
-  // 같은 종류에서 겹치는 값이 하나도 없을 때만 어긋난 것 ('200g (100g × 2)' ⇄ '100g × 2', '100g × 2 × 16' ⇄ '100g × 2'는 같은 제품일 수 있다)
-  const apart = (x: string[], y: string[]) => x.length > 0 && y.length > 0 && !x.some((v) => y.includes(v));
-  const mass = (m: Map<string, string[]>) => [...m].filter(([k]) => /^(?:kg|g|ml|l)$/.test(k)).flatMap(([, v]) => v);
-  if (apart(mass(a), mass(b))) return true;
-  for (const [k, v] of a) if (!/^(?:kg|g|ml|l)$/.test(k) && apart(v, b.get(k) ?? [])) return true;
+  // 한쪽 규격이 다른 쪽에 다 들어 있으면 같은 제품일 수 있다 ('200g (100g × 2)' ⇄ '100g × 2', '100g × 2 × 16' ⇄ '100g × 2': 포장 단위가 더 적힌 것).
+  // 10차: 서로 다른 값이 양쪽에 하나씩이라도 있으면 어긋난 것 ('10개입 3팩' ⇄ '10개입 2팩'은 10이 겹쳐도 다른 제품)
+  const within = (x: string[], y: string[]) => { const left = [...y]; return x.every((v) => { const k = left.indexOf(v); if (k < 0) return false; left.splice(k, 1); return true; }); };
+  const apart = (x: string[], y: string[]) => x.length > 0 && y.length > 0 && !within(x, y) && !within(y, x);
+  for (const k of new Set([...a.keys(), ...b.keys()])) if (apart(a.get(k) ?? [], b.get(k) ?? [])) return true;
   return !!flavor_of(line) && !!flavor_of(mine) && flavor_of(line) !== flavor_of(mine);
 }
 

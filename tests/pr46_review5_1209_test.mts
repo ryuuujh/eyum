@@ -300,9 +300,9 @@ test('9차: 앞에 줄을 넣으면서 원래 줄의 영문명 · 원산지까�
   assert.equal(en.some((r) => r.status === 'confirmed'), false);
   const origin = await unsaved('가상장F', '가상장F(가국) / With Wheat', (t) => t.replace('가상장F(가국) / With Wheat', '가상장F(가국) / Wheat Free\n가상장F(나국) / With Wheat'));
   assert.equal(origin.some((r) => r.status === 'confirmed'), false);
-  // 같은 이름 줄이 하나뿐이면 영문명만 고친 것 → 그대로 확인됨 (라벨 담당 합의)
+  // 10차: 같은 이름 줄이 하나뿐이어도 영문명을 고치면 값은 두고 '확인 필요' (확인됨은 줄 글자가 완전히 같을 때만)
   const only = await unsaved('가상장G', '가상장G(가국) / Soy', (t) => t.replace('가상장G(가국) / Soy', '가상장G(가국) / Soy Sauce'));
-  assert.deepEqual(only, [{ en: 'Soy Sauce', origin: '가국', allergens: ['대두', '밀'], status: 'confirmed' }]);
+  assert.deepEqual(only, [{ en: 'Soy Sauce', origin: '가국', allergens: ['대두', '밀'], status: 'needs_check' }]);
 });
 
 test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다', async () => {

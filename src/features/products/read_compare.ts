@@ -45,26 +45,77 @@ export function tokenize(text: string): Token[] {
   return out;
 }
 
-/** 두 낱말 줄의 가장 긴 공통 부분(LCS)으로 짝을 맞춘다. 반환: a 번호 → b 번호 */
+/** 한 번에 맞춰 볼 수 있는 크기 (낱말 수의 곱). 이보다 큰 구간은 아래 순서로 나눠서 맞춘다 */
+const ALIGN_LIMIT = 4_000_000;
+/** 두 낱말 줄의 짝을 맞춘다. 반환: a 번호 → b 번호.
+ *  12/9 PR #46 10차: 전에는 낱말 수의 곱이 400만을 넘으면(180행 검사표) 아무것도 맞춰 보지 않아, 둘째 판독의 [판독 불가] 표시가 통째로 사라졌다.
+ *  이제 길이와 상관없이 끝까지 맞춘다: ① 앞뒤 같은 부분을 먼저 잇고 ② 남은 구간이 작으면 가장 긴 공통 부분(LCS)
+ *  ③ 크면 양쪽에 한 번씩만 나오는 낱말을 기준점으로 잡아 그 사이를 다시 맞추고
+ *  ④ 기준점도 없으면(같은 줄이 되풀이되는 긴 표) 앞에서부터 따라가며, 어긋나면 가까운 곳에서 다시 세 낱말이 이어 맞는 자리를 찾아 잇는다 */
 function align(a: Token[], b: Token[]): Int32Array {
-  const n = a.length, m = b.length;
-  const match = new Int32Array(n).fill(-1);
-  if (!n || !m || n * m > 4_000_000) return match; // 너무 길면 맞춰 보지 않음
-  const dp = new Uint16Array((n + 1) * (m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i * (m + 1) + j] = a[i].norm === b[j].norm ? dp[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1]);
+  const match = new Int32Array(a.length).fill(-1);
+  const lcs = (a0: number, a1: number, b0: number, b1: number) => {
+    const n = a1 - a0, m = b1 - b0;
+    const dp = new Uint16Array((n + 1) * (m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * (m + 1) + j] = a[a0 + i].norm === b[b0 + j].norm ? dp[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1]);
+      }
     }
-  }
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (a[i].norm === b[j].norm) { match[i] = j; i++; j++; }
-    else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++;
-    else j++;
-  }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a[a0 + i].norm === b[b0 + j].norm) { match[a0 + i] = b0 + j; i++; j++; }
+      else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++;
+      else j++;
+    }
+  };
+  /** 양쪽 구간에 한 번씩만 나오는 낱말 가운데 순서가 서로 어긋나지 않는 가장 긴 묶음 (a 번호, b 번호) */
+  const anchors = (a0: number, a1: number, b0: number, b1: number): [number, number][] => {
+    const seen = new Map<string, { a: number; b: number; na: number; nb: number }>();
+    const usable = (t: Token) => !t.unclear && !SEP.has(t.norm) && !NO_TEXT.test(t.norm);
+    for (let i = a0; i < a1; i++) if (usable(a[i])) { const e = seen.get(a[i].norm) ?? { a: -1, b: -1, na: 0, nb: 0 }; e.a = i; e.na++; seen.set(a[i].norm, e); }
+    for (let j = b0; j < b1; j++) if (usable(b[j])) { const e = seen.get(b[j].norm); if (e) { e.b = j; e.nb++; } }
+    const pairs = [...seen.values()].filter((e) => e.na === 1 && e.nb === 1).map((e) => [e.a, e.b] as [number, number]).sort((x, y) => x[0] - y[0]);
+    // b 번호가 늘어나기만 하는 가장 긴 묶음
+    const tails: number[] = []; const back = new Int32Array(pairs.length).fill(-1);
+    pairs.forEach(([, j], k) => {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]][1] < j) lo = mid + 1; else hi = mid; }
+      if (lo > 0) back[k] = tails[lo - 1];
+      tails[lo] = k;
+    });
+    const out: [number, number][] = [];
+    for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = back[k]) out.push(pairs[k]);
+    return out.reverse();
+  };
+  const follow = (a0: number, a1: number, b0: number, b1: number) => {
+    const WINDOW = 64, RUN = 3;
+    const resync = (x: number, y: number) => { let k = 0; while (k < RUN && x + k < a1 && y + k < b1 && a[x + k].norm === b[y + k].norm) k++; return k === RUN || (k > 0 && (x + k === a1 || y + k === b1)); };
+    let i = a0, j = b0;
+    while (i < a1 && j < b1) {
+      if (a[i].norm === b[j].norm) { match[i] = j; i++; j++; continue; }
+      let moved = false;
+      for (let d = 1; d <= WINDOW && !moved; d++) for (let di = 0; di <= d; di++) if (resync(i + di, j + d - di)) { i += di; j += d - di; moved = true; break; }
+      if (!moved) { i++; j++; }
+    }
+  };
+  const region = (a0: number, a1: number, b0: number, b1: number) => {
+    while (a0 < a1 && b0 < b1 && a[a0].norm === b[b0].norm) { match[a0] = b0; a0++; b0++; }
+    while (a1 > a0 && b1 > b0 && a[a1 - 1].norm === b[b1 - 1].norm) { a1--; b1--; match[a1] = b1; }
+    if (a0 === a1 || b0 === b1) return;
+    if ((a1 - a0) * (b1 - b0) <= ALIGN_LIMIT) { lcs(a0, a1, b0, b1); return; }
+    const fixed = anchors(a0, a1, b0, b1);
+    if (fixed.length) {
+      let pa = a0, pb = b0;
+      for (const [i, j] of fixed) { region(pa, i, pb, j); match[i] = j; pa = i + 1; pb = j + 1; }
+      region(pa, a1, pb, b1);
+      return;
+    }
+    follow(a0, a1, b0, b1);
+  };
+  region(0, a.length, 0, b.length);
   return match;
 }
-
 export type ReadDiff = { first: string; second: string };
 
 // 12/9 채채 화면: 조리법 · 주의 문구 같은 긴 문장은 두 번 읽을 때마다 조사 · 어미가 조금씩 달라 [판독 불가]가 26곳씩 생김.

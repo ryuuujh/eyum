@@ -79,11 +79,12 @@ const ALLERGEN_TONE: Record<string, { text: string; color: string }> = {
   confirmed: { text: '확인됨', color: '#166534' }, not_applicable: { text: '확인됨', color: '#166534' },
   needs_check: { text: '원재료가 바뀜 · 다시 확인', color: '#b45309' }, missing: { text: '확인 전', color: '#64748b' },
 };
-/** 원재료 줄마다 알레르기 (12/9 라벨 담당 요청). 알레르기를 적으면 확인됨, 없으면 '없음 확인'을 체크. 원재료 줄을 고치면 다시 확인 필요 */
+/** 원재료 줄마다 알레르기 (12/9 라벨 담당 요청). 알레르기를 적으면 확인됨, 없으면 '없음 확인'을 체크. 원재료 줄을 고치면(영문명만 고쳐도) 다시 확인 필요 */
 function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Record<string, AllergenEntry>) => void }) {
   const list = useMemo(() => parse_ingredients(comp.ingredients, comp.id, []), [comp.ingredients, comp.id]);
   if (!list.length) return null;
-  // 12/9 PR #46 6차: 줄마다 맞는 입력을 찾는다 (같은 이름 줄은 원산지가 같은 입력). 고칠 때는 지금 줄 순서의 키로 전체를 다시 적는다
+  // 줄마다 맞는 입력을 찾는다. 저장(to_rows)도 같은 글 · 같은 입력으로 같은 함수를 부른다 (10차: 화면에 보인 상태 = 저장되는 상태).
+  // 확인됨은 줄 글자(영문명까지)가 확인했을 때와 완전히 같을 때만 남는다. 그래서 줄도 영문명까지 그대로 보여 준다. 고칠 때는 지금 줄 순서의 키로 전체를 다시 적는다
   const found = allergen_entries(list, comp.allergen_checks);
   const checks: Record<string, AllergenEntry> = Object.fromEntries([...found.values()].flatMap(({ key, entry }) => (entry ? [[key, entry]] : [])));
   const keys = new Map([...found].map(([id, v]) => [id, v.key]));
@@ -95,8 +96,6 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
     onChange({ ...checks, [key]: { ...e, confirmed_line: filled ? line : null, needs_check: filled ? false : e.needs_check } });
   };
   const done = list.filter((x) => { const st = allergen_status(checks[keys.get(x.id)!], allergen_line(x)); return st === 'confirmed' || st === 'not_applicable'; }).length;
-  // 9차: 이름 · 원산지가 같은 줄이 둘 이상이면 영문명까지 보여 준다 (어느 줄 칸인지 화면에서 구분되게)
-  const twins = new Set(list.map((x) => allergen_line(x)).filter((l, i, all) => all.indexOf(l) !== i));
   return (
     <div style={{ marginTop: '0.5rem', border: '1px solid #e2e8f0', borderRadius: 6, padding: '0.5rem 0.75rem' }}>
       <p style={{ fontSize: 12, fontWeight: 600, color: '#334155', margin: '0 0 0.25rem' }}>
@@ -112,7 +111,7 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
           const tone = ALLERGEN_TONE[st];
           return (
             <div key={x.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr) auto auto', alignItems: 'center', gap: '0.5rem', fontSize: 13 }}>
-              <span style={{ paddingLeft: x.parent_id ? '1rem' : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={found.get(x.id)!.full}>{x.parent_id ? '└ ' : ''}{twins.has(line) ? found.get(x.id)!.full : line}</span>
+              <span style={{ paddingLeft: x.parent_id ? '1rem' : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={found.get(x.id)!.full}>{x.parent_id ? '└ ' : ''}{found.get(x.id)!.full}</span>
               <input aria-label={`${x.name} 알레르기`} className={cx(ui.input)} style={{ padding: '0.2rem 0.5rem', fontSize: 13 }} value={e?.allergens ?? ''} placeholder="예: 대두, 밀"
                 onChange={(ev) => set(key, line, { allergens: ev.target.value, none: false })} />
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', fontSize: 12 }}>
