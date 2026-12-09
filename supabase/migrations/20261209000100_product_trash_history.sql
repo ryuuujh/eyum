@@ -62,6 +62,8 @@ create table if not exists public.product_history (
 create index if not exists product_history_product on public.product_history (product_id, created_at desc);
 alter table public.product_history enable row level security;
 
+-- 12/9 PR #46 6차: 기록은 저장 전에 남기되 오래된 기록 정리는 저장이 성공한 뒤에만 한다 (실패한 저장이 정상 기록을 밀어내지 않게).
+-- 저장이 실패하면 방금 남긴 기록을 지운다 (settle_product_history p_saved = false)
 create or replace function public.record_product_history(p_product_id uuid, p_code text, p_snapshot jsonb, p_kind text default 'save', p_by text default null)
 returns uuid language plpgsql set search_path = pg_catalog, public as $$
 declare
@@ -69,15 +71,25 @@ declare
 begin
   insert into public.product_history (product_id, product_code, snapshot, change_kind, changed_by)
     values (p_product_id, p_code, p_snapshot, coalesce(p_kind, 'save'), p_by) returning id into new_id;
-  delete from public.product_history h where h.product_id = p_product_id and h.id in (
-    select id from public.product_history where product_id = p_product_id order by created_at desc offset 50);
   return new_id;
+end;
+$$;
+
+create or replace function public.settle_product_history(p_product_id uuid, p_id uuid, p_saved boolean)
+returns void language plpgsql set search_path = pg_catalog, public as $$
+begin
+  if p_saved then
+    delete from public.product_history h where h.product_id = p_product_id and h.id in (
+      select id from public.product_history where product_id = p_product_id order by created_at desc, id offset 50);
+  else
+    delete from public.product_history where id = p_id and product_id = p_product_id;
+  end if;
 end;
 $$;
 
 revoke all on public.product_history from public, anon, authenticated;
 grant select, insert, delete on public.product_history to service_role;
 revoke execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),
-  public.record_product_history(uuid, text, jsonb, text, text) from public, anon, authenticated;
+  public.record_product_history(uuid, text, jsonb, text, text), public.settle_product_history(uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),
-  public.record_product_history(uuid, text, jsonb, text, text) to service_role;
+  public.record_product_history(uuid, text, jsonb, text, text), public.settle_product_history(uuid, uuid, boolean) to service_role;

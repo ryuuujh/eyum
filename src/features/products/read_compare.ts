@@ -65,6 +65,13 @@ function align(a: Token[], b: Token[]): Int32Array {
 
 export type ReadDiff = { first: string; second: string };
 
+// 12/9 채채 화면: 조리법 · 주의 문구 같은 긴 문장은 두 번 읽을 때마다 조사 · 어미가 조금씩 달라 [판독 불가]가 26곳씩 생김.
+// 등록 칸과 상관있는 차이만 표시한다: 숫자가 있거나, 칸 이름이 있는 줄이거나, 영문 대문자 코드(CUP-TOTTEOK)인 것
+const FIELD_LINE = /제품명|식품\s*유형|내용량|원재료|원산지|함유|알레르기|알러지|보관|소비\s*기한|유통\s*기한|품목|보고\s*번호|제조원|제조사|판매원|수입원|포장\s*재질|재질|영양|열량|나트륨|탄수화물|당류|지방|단백질|콜레스테롤|식이섬유|바코드|인증|ingredient|nutrition|allergen|contains|net\s*w|manufactur|product\s*name|best\s*before|expir/i;
+function matters(line: string, one: string, two: string): boolean {
+  return /\d/.test(one + two) || FIELD_LINE.test(line) || /[A-Z]{2,}/.test(one + two);
+}
+
 /** 다른 조각이 이 낱말 수보다 길면 줄 순서 차이 · 빠뜨림으로 보고 표시하지 않는다 */
 const MAX_RUN = 6;
 
@@ -74,29 +81,91 @@ export function merge_reads(first: string, second: string): { text: string; diff
   const match = align(a, b);
   const diffs: ReadDiff[] = [];
   const edits: { start: number; end: number; text: string }[] = [];
-  let i = 0, prev_b = -1;
+  const plain = (s2: string) => s2.split(MARK).join('').replace(/\(보이는 글자:\s*/g, '').replace(/\)$/, '').trim();
+  const minor = (ts: Token[], src: string) => ts.every((t) => SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end)));
+  const one_line = (src: string, from: number, to: number) => !src.slice(from, to).includes('\n');
+  const anchored = new Set<number>();
+  // 12/9 PR #46 6차: 한쪽에만 낱말이 더 있는 경우('냉동' ⇄ '냉동 금지')도 표시한다. 같은 줄에서 바로 옆 낱말이 서로 맞을 때만
+  // (줄 전체를 한쪽이 빠뜨린 것은 전처럼 표시하지 않는다). 뜻을 뒤집는 낱말(금지 · 불가 · 무)이 한 번만 읽혀도 값으로 쓰지 않게
+  const extra_in_second = (rb: Token[], ap: number, an: number) => {
+    if (!rb.length || rb.length > MAX_RUN || minor(rb, second)) return;
+    const from = rb[0].start, to = rb[rb.length - 1].end;
+    if (!one_line(second, from, to)) return;
+    const extra = second.slice(from, to).trim();
+    const put = (at: number, text: (word: string) => string) => {
+      if (anchored.has(at) || a[at].unclear) return false;
+      anchored.add(at);
+      const word = first.slice(a[at].start, a[at].end);
+      diffs.push({ first: word, second: text(word) });
+      edits.push({ start: a[at].start, end: a[at].end, text: `${MARK}(보이는 글자: ${word} 또는 ${text(word)})` });
+      return true;
+    };
+    if (ap >= 0 && one_line(second, b[match[ap]].end, from) && put(ap, (w) => `${w} ${extra}`)) return;
+    if (an >= 0 && one_line(second, to, b[match[an]].start)) put(an, (w) => `${extra} ${w}`);
+  };
+  let i = 0, prev_b = -1, last_a = -1;
   while (i < a.length) {
-    if (match[i] >= 0) { prev_b = match[i]; i++; continue; }
+    if (match[i] >= 0) {
+      if (last_a === i - 1) extra_in_second(b.slice(prev_b + 1, match[i]), last_a, i);
+      prev_b = match[i]; last_a = i; i++; continue;
+    }
     const s = i;
     while (i < a.length && match[i] < 0) i++;
     const next_b = i < a.length ? match[i] : b.length;
     const ra = a.slice(s, i), rb = b.slice(prev_b + 1, next_b);
-    if (!rb.length || ra.length > MAX_RUN || rb.length > MAX_RUN) continue;       // 한쪽만 있음 · 너무 긴 차이
+    if (!rb.length) {
+      // 첫째에만 낱말이 더 있음 ('냉동 금지' ⇄ '냉동'): 같은 줄 옆 낱말이 맞을 때만 표시
+      const start = ra[0].start, end = ra[ra.length - 1].end;
+      const beside = (s > 0 && match[s - 1] >= 0 && one_line(first, a[s - 1].end, start)) || (i < a.length && one_line(first, end, a[i].start));
+      if (ra.length <= MAX_RUN && beside && one_line(first, start, end) && !minor(ra, first) && !ra.every((t) => t.unclear || SEP.has(t.norm))) {
+        const word = plain(first.slice(start, end));
+        diffs.push({ first: word, second: '(없음)' });
+        edits.push({ start, end, text: `${MARK}(보이는 글자: ${word} 또는 없음)` });
+      }
+      continue;
+    }
+    if (ra.length > MAX_RUN || rb.length > MAX_RUN) continue;                      // 너무 긴 차이
     if (ra.every((t) => t.unclear || SEP.has(t.norm))) continue;                   // 첫째가 이미 [판독 불가]
     if (ra.every((t) => SEP.has(t.norm)) && rb.every((t) => SEP.has(t.norm))) continue; // 기호만 다름
     const start = ra[0].start, end = ra[ra.length - 1].end;
     const one = first.slice(start, end);
     if (one.includes('\n')) continue;                                             // 줄을 넘는 차이는 줄 나눔 차이
     const two = second.slice(rb[0].start, rb[rb.length - 1].end).replace(/\s*\n\s*/g, ' ');
-    const plain = (s2: string) => s2.split(MARK).join('').replace(/\(보이는 글자:\s*/g, '').replace(/\)$/, '').trim();
     const p1 = plain(one), p2 = plain(two);
     const q1 = p1.replace(/\s/g, ''), q2 = p2.replace(/\s/g, '');
     if (q1 === q2 || (NO_TEXT.test(q1) && NO_TEXT.test(q2))) continue;
     if ((q1.startsWith(q2) && PARTICLE.test(q1.slice(q2.length))) || (q2.startsWith(q1) && PARTICLE.test(q2.slice(q1.length)))) continue;
+    const line_start = first.lastIndexOf('\n', start - 1) + 1, line_end = first.indexOf('\n', end);
+    if (!matters(first.slice(line_start, line_end < 0 ? first.length : line_end), p1, p2)) continue;
     diffs.push({ first: p1, second: p2 || '?' });
     edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1} 또는 ${p2 || '?'})` });
   }
+  if (last_a === a.length - 1 && a.length) extra_in_second(b.slice(prev_b + 1), last_a, -1);
+  edits.sort((x, y) => x.start - y.start);
   let text = first;
   for (const e of edits.reverse()) text = text.slice(0, e.start) + e.text + text.slice(e.end);
   return { text, diffs };
+}
+
+/** 등록 칸과 상관없는 문장(조리법 · 주의 문구)의 [판독 불가](보이는 글자: …)는 보이는 글자로 되돌린다 (12/9 채채 화면: 조각 4에 26곳).
+ *  숫자가 있거나, 칸 이름이 있는 줄이거나, 대문자 코드이거나, 안 보이는 글자(?)가 있으면 그대로 둔다 */
+export function relax_unclear(text: string): { text: string; relaxed: number } {
+  let relaxed = 0;
+  const out = text.split('\n').map((line) => {
+    if (FIELD_LINE.test(line.replace(/\[판독 불가\]\(보이는 글자:/g, ''))) return line;
+    const tokens = tokenize(line);
+    let next = line;
+    for (const t of [...tokens].reverse()) {
+      if (!t.unclear) continue;
+      const raw = line.slice(t.start, t.end);
+      const m = /^\[판독 불가\]\(보이는 글자:\s*([\s\S]*)\)$/.exec(raw);
+      if (!m) continue;
+      const seen = m[1].trim();
+      if (!seen || /[?？…]|\d|[A-Z]{2,}/.test(seen) || /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$/.test(seen)) continue;
+      next = next.slice(0, t.start) + seen + next.slice(t.end);
+      relaxed++;
+    }
+    return next;
+  });
+  return { text: out.join('\n'), relaxed };
 }

@@ -84,16 +84,28 @@ export async function get_trashed_products(): Promise<TrashedProduct[]> {
 
 /** 저장 바로 전: 바뀌기 전 제품 전체를 기록 (12/9 PR #46 5차: 저장 뒤 → 저장 전으로 옮기고, 실패하면 저장을 막는다).
  *  true = 남김, false = 실패(저장하지 말 것), 'missing' = DB에 변경 기록 기능(마이그레이션)이 아직 없음(기록 없이 저장, 상세 화면이 안내) */
-export async function record_history(before: ProductDetail, kind: 'save' | 'restore', by: string | null, client: Client): Promise<boolean | 'missing'> {
+export async function record_history(before: ProductDetail, kind: 'save' | 'restore', by: string | null, client: Client): Promise<string | boolean | 'missing'> {
   if (!client) {
-    sample_history.unshift({ id: crypto.randomUUID(), product_id: before.product.id, created_at: new Date().toISOString(), change_kind: kind, changed_by: by, snapshot: structuredClone(before) });
-    const mine = sample_history.filter((h) => h.product_id === before.product.id);
-    for (const h of mine.slice(HISTORY_KEEP)) sample_history.splice(sample_history.indexOf(h), 1);
-    return true;
+    const id = crypto.randomUUID();
+    sample_history.unshift({ id, product_id: before.product.id, created_at: new Date().toISOString(), change_kind: kind, changed_by: by, snapshot: structuredClone(before) });
+    return id;
   }
-  const { error } = await client.rpc('record_product_history', { p_product_id: before.product.id, p_code: before.product.code, p_snapshot: before, p_kind: kind, p_by: by });
+  const { data, error } = await client.rpc('record_product_history', { p_product_id: before.product.id, p_code: before.product.code, p_snapshot: before, p_kind: kind, p_by: by });
   if (error) { if (missing(error)) return 'missing'; console.error('변경 기록 저장 실패', error.code ?? error.message); return false; }
-  return true;
+  return typeof data === 'string' ? data : true;
+}
+
+/** 저장이 끝난 뒤 (12/9 PR #46 6차): 성공했으면 오래된 기록을 50개까지만 남기고, 실패했으면 방금 남긴 기록을 지운다.
+ *  (전에는 기록을 남길 때 바로 정리해서, 실패한 저장이 가장 오래된 정상 기록을 밀어냈다) */
+export async function settle_history(product_id: string, id: string | boolean | 'missing', saved: boolean, client: Client): Promise<void> {
+  if (typeof id !== 'string' || id === 'missing') return;
+  if (!client) {
+    if (!saved) { const at = sample_history.findIndex((h) => h.id === id); if (at >= 0) sample_history.splice(at, 1); return; }
+    for (const h of sample_history.filter((x) => x.product_id === product_id).slice(HISTORY_KEEP)) sample_history.splice(sample_history.indexOf(h), 1);
+    return;
+  }
+  const { error } = await client.rpc('settle_product_history', { p_product_id: product_id, p_id: id, p_saved: saved });
+  if (error) console.error('변경 기록 정리 실패', error.code ?? error.message);
 }
 
 /** 상세 '변경 기록' 목록 (최근 순). DB에 기능이 없으면 null */

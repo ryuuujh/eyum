@@ -1,7 +1,7 @@
 // 변경 기록 화면용 (Claude, 12/9): 예전 저장본과 지금 값의 차이만 표로 보여 준다. 서버 · 화면 어디서나 쓰는 순수 함수
 import { LABEL_NUT_NAMES, allergen_checks_of, to_form, tracked_fields, type SaveRows } from './form';
 import { NUTRIENT_KEYS } from './types';
-import type { ProductDetail } from './data';
+import type { LibraryComponent, ProductDetail } from './data';
 
 export type HistoryDiff = { group: string; label: string; then: string; now: string };
 
@@ -75,6 +75,10 @@ export function history_diff(then: ProductDetail, now: ProductDetail): HistoryDi
     if (out.some((x) => x.label === t.def.label && x.group === (t.entity === 'component' ? `구성품 · ${t.scope || '이름 없음'}` : '제품'))) continue;   // 값 차이 줄에 이미 보임
     out.push({ group: t.entity === 'component' ? `구성품 · ${t.scope || '이름 없음'}` : '제품', label: `${t.def.label} · 확인 상태`, then: sa.get(k) ?? '', now: sb.get(k) ?? '' });
   }
+  // 6차: 화면에 입력칸이 없는 수출 단가 · 통화도 되돌리면 바뀌므로 표에 보인다
+  const ea = export_then(then, now); const eb = now.exportInfo;
+  const price = (e: typeof ea) => (e?.unit_price != null || e?.currency ? [e?.unit_price ?? '', e?.currency ?? ''].join(' ').trim() : '');
+  if (price(ea) !== price(eb)) out.push({ group: '제품', label: '수출 단가 · 통화', then: price(ea), now: price(eb) });
   // 위에서 하나씩 보여 주지 못한 저장 값만 달라도 0건으로 보이지 않게, 다른 묶음마다 '그 밖의 저장 값' 한 줄
   if (!out.length) {
     const ra = sections(rows_from_snapshot(then, now)); const rb = sections(rows_from_snapshot(now, now));
@@ -126,12 +130,23 @@ export function rows_from_snapshot(then: ProductDetail, now: ProductDetail): Sav
   };
 }
 
+type Detached = Pick<LibraryComponent, 'component' | 'nutrition' | 'ingredients' | 'statuses'>;
+/** 그때는 이 제품에 있었고 지금은 빠진 구성품 중 아직 등록돼 있는 것 (다른 제품이 쓰는 중). 되돌리면 다시 연결되면서 그때 값으로 덮인다 */
+export function detached_components<T extends Detached>(then: ProductDetail, now: ProductDetail, library: T[]): T[] {
+  const linked = new Set(now.components.map((c) => c.component.id));
+  const ids = new Set(then.components.map((c) => c.component.id).filter((id) => !linked.has(id)));
+  return library.filter((l) => ids.has(l.component.id));
+}
+
 /** 되돌리기 화면을 열 때의 제품 상태 표시 (12/9 PR #46 5차). 화면을 연 뒤 이 제품이나 같이 쓰는 구성품 · 확인 상태가 바뀌면 값이 달라져,
  *  옛 화면에서 누른 되돌리기가 그 사이 저장된 값(다른 담당자가 넣은 제조원 · 같은 구성품의 '밀 혼입 가능' 등)을 지우지 않게 막는다 */
-export function history_base(d: ProductDetail): string {
+export function history_base(d: ProductDetail, detached: Detached[] = []): string {
   const r = rows_from_snapshot(d, d);
   const text = JSON.stringify([sections(r), d.product.updated_at, d.components.map((c) => `${c.component.id}@${c.component.updated_at ?? ''}`).sort(),
-    d.statuses.map((x) => `${x.entity_type}:${x.entity_id}:${x.field_key}@${x.updated_at ?? ''}`).sort()]);
+    d.statuses.map((x) => `${x.entity_type}:${x.entity_id}:${x.field_key}@${x.updated_at ?? ''}`).sort(),
+    // 6차: 되돌리면 다시 연결되는 구성품의 지금 값 (다른 제품이 그 사이 고쳤는지)
+    detached.map((l) => JSON.stringify([l.component, l.nutrition, [...l.ingredients].sort((a, b) => a.id.localeCompare(b.id)),
+      l.statuses.map((x) => `${x.field_key}:${x.status}@${x.updated_at ?? ''}`).sort()])).sort()]);
   let h1 = 0x811c9dc5; let h2 = 0x01000193;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 + c, 2246822519) >>> 0; }
   return `${h1.toString(16)}${h2.toString(16)}-${text.length}`;

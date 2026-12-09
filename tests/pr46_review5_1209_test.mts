@@ -108,3 +108,34 @@ test('휴지통: 같은 이름 제품이 새로 있으면 되살리지 않고, 3
   g.__product_trash.get(id)!.trashed_at = new Date(Date.now() - 31 * 864e5).toISOString();
   assert.equal((await restore_product('virtual-trash-old-pr46')).ok, false);
 });
+
+// ---- 6차 (정현님 재확인 338de5c) ----
+test('6차: 같은 이름 두 줄 중 앞줄만 지우면 남은 줄이 제 ID와 알레르기를 그대로 갖는다', async () => {
+  const d = await read();
+  const comp = d.components[0].component.id;
+  const t = S.sample_ingredients.find((r) => r.component_id === comp && !r.parent_id)!;
+  const one = { ...t, id: crypto.randomUUID(), name: '가상간장', origin: '가국', allergens: ['대두'], seq: 81 };
+  const two = { ...one, id: crypto.randomUUID(), origin: '나국', allergens: ['대두', '밀'], seq: 82 };
+  S.sample_ingredients.push(one, two);
+  const base = to_form(await read());
+  const f = structuredClone(base);
+  const row = f.comps.find((c) => c.id === comp)!;
+  row.ingredients = row.ingredients.split('\n').filter((l) => !l.includes('가상간장(가국)')).join('\n');
+  assert.ok((await save_product(f, undefined, base)).ok);
+  const left = (await read()).ingredients.find((i) => i.name === '가상간장')!;
+  assert.deepEqual([left.id, left.origin, left.allergens], [two.id, '나국', ['대두', '밀']]);
+});
+
+test('6차: 두 번 읽기에서 한쪽에만 낱말이 더 있으면 판독 불가로 표시하고, 줄 전체가 빠진 것은 표시하지 않는다', async () => {
+  const { merge_reads } = await import('@/features/products/read_compare');
+  assert.match(merge_reads('보관 조건: 냉동', '보관 조건: 냉동 금지').text, /\[판독 불가\]/);
+  assert.match(merge_reads('보관 조건: 냉동 금지', '보관 조건: 냉동').text, /\[판독 불가\]/);
+  assert.equal(merge_reads('제품명: 가상\n보관 조건: 냉동', '제품명: 가상\n소비기한: 12개월\n보관 조건: 냉동').diffs.length, 0);
+  assert.equal(merge_reads('제품명: 가상\n소비기한: 12개월\n보관 조건: 냉동', '제품명: 가상\n보관 조건: 냉동').diffs.length, 0);
+});
+
+test('6차: 인분 수가 다르면 사진 이름 오독으로 보지 않는다', async () => {
+  const { similar_name } = await import('@/features/products/word_check');
+  assert.equal(similar_name('가상 떡볶이 2인분', '가상 떡볶이 1인분'), false);
+  assert.equal(similar_name('컵떡떡', '컵또떡'), true);
+});

@@ -110,14 +110,15 @@ export function strip_unclear(text: string, fill = ''): string {
 /** 사진에서 받아 적은 제품명이 등록된 이름을 잘못 읽은 것처럼 보이는지 (12/9: 컵또떡 → 컵떡 · 컵떡떡).
  *  규격 숫자 · 단위가 둘 다 있는데 다르면(1.5g ⇄ 15g) 다른 제품으로 본다. 맞으면 '같은 제품 · 이름 확인'으로 쓴다 */
 export function similar_name(found: string, mine: string): boolean {
-  const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?\s*(?:kg|g|ml|l)\b/gi) ?? [])
+  // 12/9 PR #46 6차: 인분 · 개입 · 팩 수가 다른 것도 규격이 다른 제품 (1인분 ⇄ 2인분)
+  const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?\s*(?:(?:kg|g|ml|l)\b|인분|인용|개입|팩|입|개|매)/gi) ?? [])
     .map((x) => x.replace(/\s/g, '').replace(',', '.').toLowerCase()).join('|');
   const a_spec = spec_of(found), b_spec = spec_of(mine);
   if (a_spec && b_spec && a_spec !== b_spec) return false;
   // 맛이 다르면(매운맛 ⇄ 순한맛) 다른 제품 (12/2 리뷰 규칙과 같게)
   const flavor = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
   if (flavor(found) !== flavor(mine)) return false;
-  const core = (v: string) => v.replace(/\d+(?:[.,]\d+)?\s*(?:kg|g|ml|l)\b/gi, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
+  const core = (v: string) => v.replace(/\d+(?:[.,]\d+)?\s*(?:(?:kg|g|ml|l)\b|인분|인용|개입|팩|입|개|매)/gi, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
   const a = core(found), b = core(mine);
   if (!a || !b) return false;
   if (a === b) return true;

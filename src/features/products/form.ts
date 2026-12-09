@@ -234,7 +234,7 @@ export type CompForm = {
 
 /** 원재료 한 줄의 알레르기 입력 (12/9 라벨 담당 요청: 알레르기 없음도 사람이 확인했는지 구분).
  *  confirmed_line: 이 값을 확인했을 때의 원재료 줄. 지금 줄과 다르면(원재료를 고쳤으면) 다시 '확인 필요' */
-export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean };
+export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean; line?: string };
 export const ALLERGEN_FIELD = 'allergens';
 export const allergen_key = (parent: string | null | undefined, name: string, nth = 1) => `${parent ?? ''}>${name}${nth > 1 ? `#${nth}` : ''}`;
 /** 원재료 줄마다 알레르기 키 (12/9 PR #46 5차: 같은 이름 줄이 두 개면 '간장', '간장#2'처럼 나눠서 서로 덮지 않게).
@@ -267,7 +267,31 @@ export function allergen_status(e: AllergenEntry | undefined, line: string): Fie
 function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenEntry {
   const ok = row?.status === 'confirmed' || row?.status === 'not_applicable';
   const e: AllergenEntry = { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
-  return row?.status === 'needs_check' ? { ...e, needs_check: true } : e;
+  return { ...e, line: allergen_line(i), ...(row?.status === 'needs_check' ? { needs_check: true } : {}) };
+}
+/** 원재료 줄마다 맞는 알레르기 입력을 찾는다 (12/9 PR #46 6차: 같은 이름 두 줄 중 앞줄을 지우면 남은 줄이 지운 줄의 값을 받던 것).
+ *  같은 이름 줄 가운데 ① 적어 둔 원재료 줄(원산지 등)이 지금 줄과 같은 입력을 먼저, ② 없으면 같은 자리 입력, ③ 그것도 다른 줄이 가져갔으면 남은 입력.
+ *  돌려주는 값은 지금 줄 순서의 키로 다시 정리한 것 */
+export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined }> {
+  const keys = allergen_keys(list);
+  const base = (k: string) => k.replace(/#\d+$/, '');
+  const pool = Object.entries(checks ?? {});
+  const taken = new Set<string>(); const got = new Map<string, AllergenEntry>();
+  const line_of = (e: AllergenEntry) => e.line ?? e.confirmed_line;
+  for (const i of list) {
+    const key = keys.get(i.id)!; const line = allergen_line(i);
+    const same = pool.filter(([k, e]) => !taken.has(k) && base(k) === base(key) && line_of(e) === line);
+    const hit = same.find(([k]) => k === key) ?? same[0];
+    if (hit) { taken.add(hit[0]); got.set(i.id, hit[1]); }
+  }
+  for (const i of list) {
+    if (got.has(i.id)) continue;
+    const key = keys.get(i.id)!;
+    const rest = pool.filter(([k]) => !taken.has(k) && base(k) === base(key));
+    const hit = rest.find(([k]) => k === key) ?? rest[0];
+    if (hit) { taken.add(hit[0]); got.set(i.id, hit[1]); }
+  }
+  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id) }]));
 }
 export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
   const keys = allergen_keys(list);
@@ -385,6 +409,8 @@ export function parse_ingredients(text: string, component_id: string, before: In
   }
   const out: Ingredient[] = [];
   const used = new Set<string>();
+  // 입력 글에 있는 '이름|원산지' (같은 이름 줄을 저장된 줄과 이을 때 씀)
+  const origins = new Set(lines.map(({ raw }) => { const h = split_outside_quotes(raw.trim(), /\s*·\s*/)[0].replace(/\s+\/\s+.*$/, ''); const mm = h.match(/^(.+?)\s*\((.+)\)$/); return `${(mm ? mm[1] : h).trim()}|${mm ? mm[2].trim() : ''}`; }));
   before = [...before].sort((a, b) => a.seq - b.seq);
   let parent: Ingredient | null = null;
   let top = 0; let sub = 0;
@@ -407,7 +433,11 @@ export function parse_ingredients(text: string, component_id: string, before: In
     // 알레르기 · 표기 함량은 같은 자리(부모 · 이름)가 같으면 이어받음
     const prev_parent = parent_id ? before.find((b) => b.id === parent_id) : null;
     // 12/9 PR #46 5차: 같은 이름 줄이 둘이면 저장된 줄도 순서대로 하나씩만 이어받는다 (두 줄이 같은 ID를 받지 않게)
-    const prev = before.find((b) => !used.has(b.id) && b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    // 6차: 같은 이름 줄이 여럿이면 원산지가 같은 저장 줄을 먼저 잇는다 (앞줄을 지웠을 때 남은 줄이 지운 줄의 ID · 값을 받지 않게).
+    //      원산지가 같은 것이 없으면, 다른 줄이 원산지로 이을 저장 줄은 남겨 두고 고른다
+    const origin = m ? m[2].trim() : null;
+    const cands = before.filter((b) => !used.has(b.id) && b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    const prev = cands.find((b) => (b.origin ?? null) === origin) ?? cands.find((b) => !origins.has(`${name}|${b.origin ?? ''}`)) ?? cands[0];
     if (prev) used.add(prev.id);
     const ing: Ingredient = {
       id: prev?.id ?? crypto.randomUUID(), component_id: component_id, parent_id: parent_id, seq: is_child ? ++sub : ++top, name,
@@ -744,10 +774,11 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     // 12/9 라벨 요청: 원재료 줄마다 알레르기 + 확인 상태. 원재료 행은 저장마다 지웠다 다시 넣어(상태 줄도 같이 지워짐) 줄마다 상태를 다시 보낸다.
     // 입력칸이 없는 줄(자료에서 새로 읽은 줄 등)은 같은 자리 · 같은 이름의 저장된 원재료 값을 이어받는다
     const stored = base ? allergen_checks_of(prev, base.statuses) : {};
-    const keys = allergen_keys(list);
+    // 6차: 입력칸 값(없으면 저장된 값)에서 줄마다 맞는 것을 찾는다. 같은 이름 줄은 원산지가 같은 쪽 값을 받는다
+    const found = allergen_entries(list, c.allergen_checks ?? stored);
+    const fallback = c.allergen_checks ? allergen_entries(list, stored) : found;
     return list.map((i) => {
-      const key = keys.get(i.id)!;
-      const e = c.allergen_checks?.[key] ?? stored[key];
+      const e = found.get(i.id)!.entry ?? fallback.get(i.id)!.entry;
       const status = allergen_status(e, allergen_line(i));
       if (status !== 'missing') allergen_rows.push({ entity_type: 'ingredient', entity_id: i.id, field_key: ALLERGEN_FIELD, status, wait_reason: null, wait_who: null,
         requested_at: null, note: status === 'needs_check' ? '원재료가 바뀌어 알레르기 다시 확인 필요' : null, source_doc_id: null, updated_by: null });
