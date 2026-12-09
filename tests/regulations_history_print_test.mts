@@ -47,6 +47,9 @@ test('같은 날 두 번 저장한 이력의 제목·파일 이름 구분, 제�
   assert.ok(history_print_html(old, sg_ready_snapshot('B')).includes(`<dd data-print-history-title>${old_title}</dd>`));
   assert.ok(print_file_base(old).includes(old_title));
   assert.notEqual(print_file_base(old), print_file_base({ ...b, title: null }));
+  const invisible = { ...a, title: ' \u200b\u200d\u2060 ' };
+  assert.equal(history_print_html(invisible, sg_ready_snapshot('B')), history_print_html(old, sg_ready_snapshot('B')));
+  assert.equal(print_file_base(invisible), print_file_base(old));
 });
 
 test('② 완료한 CI와 미완료 PL이 둘 다 실리고, 완료·미완료·체크·진행 수·증빙 파일명은 없다', async () => {

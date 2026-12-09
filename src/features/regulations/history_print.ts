@@ -134,7 +134,7 @@ const print_css = `
 @page { size: A4 portrait; margin: 10mm; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
-.meta { padding: 0 0 2.6mm; margin: 0 0 2.8mm; border-bottom: 1px solid #edf1f2; }
+.meta { padding: 0 0 1.6mm; margin: 0 0 1.8mm; border-bottom: 1px solid #edf1f2; }
 h1 { margin: 0 0 1.4mm; color: #203541; font-size: 14pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
 .facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; font-size: 9.5pt; }
 .facts div { display: flex; gap: 1.4mm; align-items: baseline; }
@@ -142,7 +142,7 @@ h1 { margin: 0 0 1.4mm; color: #203541; font-size: 14pt; line-height: 1.3; font-
 .facts div:not(.fact_wide) + div:not(.fact_wide)::before { content: "·"; margin: 0 .4mm 0 1.8mm; color: #526571; }
 .facts dt { flex-shrink: 0; color: #526571; }
 .facts dd { min-width: 0; margin: 0; color: #526571; font-weight: 500; overflow-wrap: anywhere; }
-.sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 4mm 6mm 4.4mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 3mm 6mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .note { margin: 0 0 1.6mm; color: #526571; font-size: 9.5pt; }
 .timing_note { margin: 1.6mm 0 0; color: #526571; font-size: 8.6pt; text-align: right; break-before: avoid; }
 .official { display: inline-block; margin-left: 1.6mm; padding: .3mm 2.1mm; border-radius: 3mm; background: #e7f4ec; color: #22654e; font-size: 8.7pt; font-weight: 600; line-height: 1.35; white-space: nowrap; }
@@ -152,20 +152,20 @@ thead { display: table-header-group; }
 thead th { padding: 2.4mm 1mm 1.2mm; text-align: left; color: #526571; border-bottom: 1px solid #dce5e7; font-size: 8.6pt; font-weight: 600; }
 tr { break-inside: avoid; }
 th, td { text-align: left; vertical-align: top; }
-tbody th, tbody td { padding: 1.5mm 1mm; border-bottom: 1px solid #eef2f0; }
+tbody th, tbody td { padding: 1.1mm 1mm; border-bottom: 1px solid #eef2f0; }
 tbody th { color: #203541; font-size: 10.2pt; font-weight: 600; }
 tbody td { color: #526571; font-size: 9.5pt; }
-tbody.group_head th { padding: 2.5mm 0 1.1mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; }
+tbody.group_head th { padding: 2mm 0 .9mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; }
 tbody.group_head tr, .bundle_head, .task_head { break-after: avoid; }
 .bundle_head th { padding-bottom: 1mm; border-bottom: 0; }
 .bundle_head b { font-weight: 600; }
 .bundle_head small { display: block; margin-top: .5mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
 .task_head th { padding: 1.4mm 1mm .6mm 5mm; border-bottom: 0; color: #215f4c; font-size: 8.8pt; font-weight: 600; }
 .task_head small { margin-left: 2mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
-tr.sub th, tr.sub td { padding-top: 1mm; padding-bottom: 1mm; }
+tr.sub th, tr.sub td { padding-top: .75mm; padding-bottom: .75mm; }
 tr.sub th { padding-left: 5mm; font-size: 9.8pt; font-weight: 500; }
 tr.sub th::before { content: "· "; color: #526571; }
-.checks { margin-top: 3mm; }
+.checks { margin-top: 2mm; }
 .checks h2 { margin: 0; padding: 0 0 1.2mm; border-bottom: 1px solid #dce5e7; color: #8a5312; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
 .checks p { margin: 1.2mm 0 .4mm; color: #526571; font-size: 8.6pt; break-after: avoid; }
 .checks ul { margin: 0; padding: 0; list-style: none; }

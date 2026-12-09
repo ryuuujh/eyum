@@ -151,6 +151,28 @@ test('① 국가 왕복: SG 제목 수정 → FR → SG로 돌아와도 입력�
   } finally { b.close(); }
 });
 
+test('폭 없는 문자만 입력하면 저장 요청 0건, 조합 이모지는 그대로 저장하고 목록·상세에 표시', { skip }, async () => {
+  const b = await launch_browser(9554);
+  try {
+    await open_country(b, 'sg');
+    await open_form(b);
+    await type_over(b, ' \u200b\u200d\u2060 ', 'insert');
+    assert.match((await read(b)).hint!, /\(0\/120자\)/);
+    await submit(b);
+    const refused = await read(b);
+    assert.equal(refused.alert, '제목을 적어 주세요.');
+    assert.equal(refused.invalid, 'true');
+    assert.equal(refused.requests.length, 0);
+    const title = '👩‍💻 ❤️ 검토';
+    await type_over(b, title, 'insert');
+    await submit(b);
+    await b.until(`(document.querySelector('[data-result-note]')?.innerText ?? '').startsWith('저장됨')`);
+    const saved = await read(b);
+    assert.deepEqual(saved.requests.map((item) => item.title), [title]);
+    assert.deepEqual(await history_titles(b), { items: [title], detail: title });
+  } finally { b.close(); }
+});
+
 test('③ 직접 입력: 한글 121자는 초과 안내·저장 요청 0건, 120자는 120/120자로 원문 그대로 저장', { skip }, async () => {
   const b = await launch_browser(9552);
   try {

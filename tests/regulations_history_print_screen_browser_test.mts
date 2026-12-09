@@ -14,7 +14,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { chrome_path, launch_browser } from './browser_cdp.mts';
 import { history_print_frame_id, history_print_html } from '../src/features/regulations/history_print.ts';
 import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
-import { fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
+import { fr_both_snapshot, fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
 
 const base = process.env.REG_BROWSER_URL;
 const skip = !base ? 'REG_BROWSER_URL 없음(격리 화면을 띄운 뒤 실행)' : !chrome_path ? 'Chrome 없음' : false;
@@ -24,6 +24,8 @@ type Browser = Awaited<ReturnType<typeof launch_browser>>;
 const records: { id: string; name: string; title: string; saved_at: string; snapshot: ReviewSnapshot }[] = [
   { id: 'rec-sg-a', name: 'sg', title: '싱가포르 · 선적 전 서류 검토', saved_at: '2026-12-09T06:20:00.000Z', snapshot: sg_ready_snapshot('A') },
   { id: 'rec-fr', name: 'fr', title: '프랑스 · 복합식품 봉지별 검토', saved_at: '2026-12-09T07:40:00.000Z', snapshot: fr_mixed_snapshot() },
+  { id: 'rec-fr-both', name: 'fr_both', title: '프랑스 복합식품 검토 · 냉장 크림 소스와 상온 치즈 분말 봉지의 공식 증명서와 사적증명서, 사전통지와 국경검사 서류를 함께 확인한 기록 · 현지 수입자 및 통관 대리인 협의 반영, 포장 단위별 수입 요건 최종 검토',
+    saved_at: '2026-12-09T08:40:00.000Z', snapshot: fr_both_snapshot() },
 ];
 const squeeze = (text: string) => text.replace(/\s+/g, '');
 
@@ -147,6 +149,15 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       for (const name of ['상업송장 (CI)', '포장명세서 (PL)', '적용 여부 확인 필요']) assert.ok(text.includes(squeeze(name)), `${record.name}: ${name}`);
       for (const absent of ['완료', '✓', '/5', '.pdf', '해당 없음', '자료 확인일']) assert.ok(!text.includes(absent), `${record.name}: ${absent} 없음`);
       assert.equal(pdf.pages, 1, `${record.name}: 한 장`);
+      if (record.name === 'fr_both') {
+        const comp = record.snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'eu_comp')!;
+        assert.deepEqual(comp.units?.map((unit) => unit.status), ['필수', '필수']);
+        assert.equal([...record.title].length, 120, '최대 길이의 이력 제목');
+        for (const doc of comp.documents!) assert.equal(text.split(squeeze(doc.name)).length - 1, 1, doc.name);
+        const last = record.snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'inspection')!;
+        assert.ok(text.includes(squeeze(last.name)), '마지막 확인 항목까지 출력');
+        assert.deepEqual(pdf.sizes, sizes.fr, '다른 프랑스 이력과 본문 글자 크기가 같다');
+      }
       assert.ok(Object.keys(pdf.fonts).length > 0 && Object.keys(pdf.fonts).every((font) => /^Pretendard/.test(font)), `${record.name}: 글자를 그린 글꼴은 Pretendard만 — ${JSON.stringify(pdf.fonts)}`);
       fonts[record.name] = pdf.fonts;
       sizes[record.name] = pdf.sizes;
