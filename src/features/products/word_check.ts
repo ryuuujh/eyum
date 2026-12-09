@@ -21,11 +21,12 @@ export type SuspectWord = {
   text: string; // 그 줄
   found: string; // 의심 조각
   expected?: string; // 비슷한 등록값
-  reason: 'similar_known' | 'unknown_allergen' | 'unknown_origin' | 'unknown_cert' | 'nutrition_mismatch';
+  reason: 'similar_known' | 'unknown_allergen' | 'unknown_origin' | 'unknown_cert' | 'nutrition_mismatch' | 'bad_barcode';
 };
 
 export type KnownWords = {
-  /** 등록된 제품명(한글 · 영문), 구성품 이름, 제조원 · 판매원, 인증 이름 등 이 제품에서 정답을 아는 낱말 */
+  /** 등록된 제품명(한글 · 영문), 구성품 이름, 제조원 · 판매원, 인증 이름 등 이 제품에서 정답을 아는 낱말.
+   *  숫자만으로 된 값(품목보고번호 · 바코드, 8자리 이상)은 숫자끼리 따로 맞춰 본다 (12/9) */
   names: string[];
 };
 
@@ -106,6 +107,33 @@ export function strip_unclear(text: string, fill = ''): string {
   return out.replace(/\(보이는 글자:[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g, '');
 }
 
+/** 사진에서 받아 적은 제품명이 등록된 이름을 잘못 읽은 것처럼 보이는지 (12/9: 컵또떡 → 컵떡 · 컵떡떡).
+ *  규격 숫자 · 단위가 둘 다 있는데 다르면(1.5g ⇄ 15g) 다른 제품으로 본다. 맞으면 '같은 제품 · 이름 확인'으로 쓴다 */
+export function similar_name(found: string, mine: string): boolean {
+  const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?\s*(?:kg|g|ml|l)\b/gi) ?? [])
+    .map((x) => x.replace(/\s/g, '').replace(',', '.').toLowerCase()).join('|');
+  const a_spec = spec_of(found), b_spec = spec_of(mine);
+  if (a_spec && b_spec && a_spec !== b_spec) return false;
+  // 맛이 다르면(매운맛 ⇄ 순한맛) 다른 제품 (12/2 리뷰 규칙과 같게)
+  const flavor = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
+  if (flavor(found) !== flavor(mine)) return false;
+  const core = (v: string) => v.replace(/\d+(?:[.,]\d+)?\s*(?:kg|g|ml|l)\b/gi, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
+  const a = core(found), b = core(mine);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (b.length < 3 && !/^[가-힣]{2}$/.test(b)) return false;
+  const d = /^[가-힣]{2}$/.test(b) ? lev(jamo(a), jamo(b)) : lev(a, b);
+  const limit = /^[가-힣]{2}$/.test(b) ? 2 : b.length <= 4 ? 1 : Math.floor(b.length * 0.34);
+  return d >= 1 && d <= limit && Math.abs(a.length - b.length) <= 1 && (a[0] === b[0] || a[a.length - 1] === b[b.length - 1]);
+}
+
+/** 13자리 바코드(EAN-13 · GTIN-13) 끝자리 검증 숫자 */
+export function ean13_ok(digits: string): boolean {
+  if (!/^\d{13}$/.test(digits)) return false;
+  const sum = [...digits.slice(0, 12)].reduce((t, d, i) => t + Number(d) * (i % 2 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === Number(digits[12]);
+}
+
 // 한글 한 글자를 자모로 펼친다 (혜윰 → ㅎㅖㅇㅠㅁ). 두 글자 이름은 글자 단위로는 1자만 달라도 '다른 말'이라 자모로 본다
 function jamo(s: string): string {
   let out = '';
@@ -119,7 +147,9 @@ function jamo(s: string): string {
 
 export function find_suspect_words(text: string, known: KnownWords): SuspectWord[] {
   const out: SuspectWord[] = [];
-  const names = [...new Set(known.names.map((n) => n.trim()).filter((n) => squash(n).length >= 3))];
+  const is_number = (n: string) => /^[\d\s-]+$/.test(n) && n.replace(/\D/g, '').length >= 8;
+  const names = [...new Set(known.names.map((n) => n.trim()).filter((n) => squash(n).length >= 3 && !is_number(n)))];
+  const numbers = [...new Set(known.names.filter(is_number).map((n) => n.replace(/\D/g, '')))];
   // 두 글자 한글 이름(예: 혜윰)은 따로: 앞뒤가 한글이 아닌 두 글자 낱말과 자모 1~2개 차이면 의심 (혜움 · 해움은 잡고 혜택은 안 잡음)
   const short_names = [...new Set(known.names.map((n) => n.trim()).filter((n) => /^[가-힣]{2}$/.test(n)))];
   const lines = text.split(/\r?\n/);
@@ -142,6 +172,14 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
         const d = m[0] === name ? 0 : lev(jamo(m[0]), jamo(name));
         if (d >= 1 && d <= 2 && !short_names.includes(m[0])) out.push({ line, text: raw, found: m[0], expected: name, reason: 'similar_known' });
       }
+    }
+    // 긴 숫자(띄어 쓴 바코드 '8 809990 915316' 포함): 등록된 번호와 1~3자리만 다르면 · 13자리 바코드 끝자리 검증이 안 맞으면 (12/9)
+    for (const m of plain.matchAll(/(?<!\d)(?<!\d[.,])\d(?:\d|[ -](?=\d)){7,19}(?!\d)(?![.,]\d)/g)) {
+      const digits = m[0].replace(/\D/g, '');
+      if (numbers.includes(digits)) continue;
+      const near = numbers.find((k) => Math.abs(k.length - digits.length) <= 2 && lev(k, digits) <= 3);
+      if (near) { out.push({ line, text: raw, found: m[0], expected: near, reason: 'similar_known' }); continue; }
+      if (digits.length === 13 && !/품목\s*보고|보고\s*번호/.test(plain) && !ean13_ok(digits)) out.push({ line, text: raw, found: m[0], expected: '끝자리 검증 안 맞음', reason: 'bad_barcode' });
     }
     // 알레르기 줄: "대두, 밀 함유" · "알레르기: 우유, 새우" 처럼 짧은 나열만 본다
     const body = plain.replace(/^\s*(?:알레르기|알러지)\s*(?:유발\s*)?(?:물질|성분)?\s*(?:표시)?\s*(?:사항)?\s*[:：|]?/, '');

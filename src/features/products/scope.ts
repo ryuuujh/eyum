@@ -81,8 +81,10 @@ export function guess_kind(name: string): UploadKind | null {
 /** 판매원(혜윰) 이름은 고정값이라 폼에 없다. 사진에서 '혜움' 등으로 잘못 읽은 것을 잡도록 대조 이름에 넣는다 (12/8) */
 const SELLER_NAMES = ['혜윰', 'HYEYUM'];
 
-export function known_names_of(form: { p: { name_ko: string; name_en?: string; manufacturer_name?: string }; comps: { name: string }[] }): string[] {
-  return [...new Set([form.p.name_ko, form.p.name_en, ...form.comps.map((c) => c.name), form.p.manufacturer_name, ...SELLER_NAMES].map((x) => (x ?? '').trim()).filter((x) => x.length >= 2))];
+// 12/9 OCR 연동: 품목보고번호 · 바코드도 넘겨 받아 적은 긴 숫자와 1~3자리 차이를 띄운다 (word_check)
+export function known_names_of(form: { p: { name_ko: string; name_en?: string; manufacturer_name?: string; report_no?: string; gtin?: string }; comps: { name: string; report_no?: string }[] }): string[] {
+  return [...new Set([form.p.name_ko, form.p.name_en, ...form.comps.map((c) => c.name), form.p.manufacturer_name, form.p.report_no, form.p.gtin,
+    ...form.comps.map((c) => c.report_no), ...SELLER_NAMES].map((x) => (x ?? '').trim()).filter((x) => x.length >= 2))];
 }
 
 /** 아직 비어 있는 필수 칸 (등록 화면 탭 옆 '빈 칸 N'과 같은 기준). 자료 올리기 창에서 무엇이 남았는지 보여 줄 때 쓴다 (12/8) */

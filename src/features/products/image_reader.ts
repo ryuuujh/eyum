@@ -6,6 +6,7 @@
 import 'server-only';
 import OpenAI from 'openai';
 import { MaterialReadError } from './extract';
+import { merge_reads } from './read_compare';
 
 export const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
@@ -40,6 +41,20 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
   if (!mime) throw new MaterialReadError('사진은 png · jpg · webp 형식만 읽을 수 있습니다.');
   const data_url = `data:${mime};base64,${Buffer.from(buf).toString('base64')}`;
   const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // 12/9 채채 결정: 같은 사진을 두 번(동시에) 받아 적고 서로 다른 곳을 [판독 불가]로 표시한다 (read_compare.ts).
+  // AI가 자신 있게 틀린 숫자 · 이름은 읽을 때마다 달라지는 일이 많다 (실제 전개도: 지방 6g ⇄ 0.5g). 비용은 받아 적기 2배.
+  // 둘째가 실패하면 첫째만 쓴다. OCR_DOUBLE_READ=0이면 한 번만 읽는다.
+  const once = () => read_once(ai, pdf, data_url);
+  if (process.env.OCR_DOUBLE_READ === '0') return once();
+  const [first, second] = await Promise.allSettled([once(), once()]);
+  if (first.status === 'rejected' && second.status === 'rejected') throw first.reason;
+  if (first.status === 'rejected') return (second as PromiseFulfilledResult<string>).value;
+  if (second.status === 'rejected') return first.value;
+  return merge_reads(first.value, second.value).text;
+}
+
+/** 한 번 받아 적기 */
+async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<string> {
   let text: string;
   try {
     // 12/7: detail 'high'는 gpt-5.5 기준 2,500조각(최대 2048px)으로 줄여 작은 글씨가 [판독 불가]가 됨 →

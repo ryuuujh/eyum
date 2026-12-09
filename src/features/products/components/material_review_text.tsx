@@ -248,7 +248,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       </div>}
       {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
         {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
-          title={w.expected ? (w.reason === 'nutrition_mismatch' ? w.expected : `등록된 값: ${w.expected}`) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않습니다' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
           {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}

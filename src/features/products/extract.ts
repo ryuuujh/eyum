@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
 import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
-import { strip_unclear } from './word_check';
+import { similar_name, strip_unclear } from './word_check';
 import { docx_text } from '@/features/certificates/coa_extract_server';
 import { read_zip } from '@/features/certificates/coa_zip';
 import type { ProductDetail } from './data';
@@ -522,10 +522,18 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   if (known && english_name && d.product.name_en && !matching_english_name && !names.length) {
     { const out = reject_name(`자료의 영문 제품명(${english_name})이 현재 제품의 영문명(${d.product.name_en})과 달라 제외.`); if (out) return out; }
   }
+  // 12/9: 사진에서 받아 적은 이름은 AI가 한두 글자 잘못 읽는 일이 많다(실제 전개도: 컵또떡 → 컵떡 · 컵떡떡).
+  // 등록된 이름과 비슷하면(규격 숫자 · 맛이 같을 때만, similar_name) 다른 제품으로 버리지 않고 '이름 확인' 경고만 붙인다
+  const misread: string[] = [];
+  const photo_like = (name: string, mine: string | null | undefined) => {
+    if (!from_image || !mine || !similar_name(name.trim(), mine)) return false;
+    if (!misread.includes(name.trim())) misread.push(name.trim());
+    return true;
+  };
   const matches_component = (name: string) => d.components.some((c) =>
-    same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name));
+    same_product_name(name.trim().replace(/\s*\((?:떡볶이떡|떡류)\)$/, ''), c.component.name) || photo_like(name, c.component.name));
   if (known) {
-    const matches = (name: string) => same_product_name(name.trim(), current) || matches_component(name);
+    const matches = (name: string) => same_product_name(name.trim(), current) || photo_like(name, current) || matches_component(name);
     const explicit = names.filter((m) => /적용|완제품/.test(m[1]));
     if (explicit.length && explicit.some((m) => !same_product_name(m[2].trim(), current))) {
       { const out = reject_name(`본문의 적용 제품이 현재 제품(${current})과 달라 값 적용 불가.`); if (out) return out; }
@@ -578,12 +586,13 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const part_names = [...(r.new_components ?? []).map((c) => c.name),
     ...r.mentioned_products.filter((n) => n.trim() && part_lines.some((line) => line.includes(n.trim())))];
   const others = (subject_product ? [subject_product] : r.mentioned_products).filter((n, i) => n && !(fresh && i === 0)
-    && !same_product_name(n, d.product.name_ko) && !matches_component(n)
+    && !same_product_name(n, d.product.name_ko) && !photo_like(n, d.product.name_ko) && !matches_component(n)
     && !(matching_english_name && same_product_name(n.toLowerCase(), d.product.name_en!.toLowerCase()))
-    && !(korean_heading && (fresh || same_product_name(korean_heading, current)) && english_name
+    && !(korean_heading && (fresh || same_product_name(korean_heading, current) || photo_like(korean_heading, current)) && english_name
       && same_product_name(n.toLowerCase(), english_name.toLowerCase()))
     && !declared_parts.some((part) => same_product_name(n, part))
     && !part_names.some((part) => same_product_name(n, part)));
+  if (misread.length) warnings.push(`사진에서 이름을 ${misread.map((n) => `'${n}'`).join(' · ')}(으)로 읽음. 등록된 이름과 비슷해 이 제품 자료로 보고 읽음. 받아 적은 글의 이름 확인 필요`);
   if (!fresh && others.length) { const out = reject_name(`현재 제품(${current})과 다른 제품(${others.join(', ')})이 있어 값 적용 불가.`); if (out) return out; }
   if (!fresh && filename && !names.length) {
     const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
