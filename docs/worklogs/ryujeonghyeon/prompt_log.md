@@ -1783,7 +1783,7 @@
 - 요청: ‘검토 결과 저장’에서 제목 입력(기본 ‘제품명 · 수출국명 · 저장일’, 수정 가능). 같은 계정·제품·국가도 저장마다 별도 이력, 이력에서 저장 당시 결과·체크 상태 열기. 초안은 계정·제품·국가마다 1건 유지, ‘새 검토 시작’은 빈 체크리스트·이전 이력 조회 유지. 규제 탭에서 독립 동작(CI·PL 수출 건 번호 없이 저장), 시연 계정 두 개 동일 권한.
 - 확인한 현재 동작: 결과 저장(요청마다 새 행)·내 검토 이력·초안 1건·‘새 검토 시작’의 체크 비우기는 이미 있었다. 없던 것은 제목이다. 규제 저장은 CI·PL 값을 쓰지 않는다. 계정 역할 구분이 없어 로그인 계정은 모두 같은 권한(본인 행 RLS)이다.
 - 반영:
-  - `supabase/migrations/20261209000100_regulation_review_result_title.sql`(신규): `regulation_review_results.title`(선택, 1~120자·앞뒤 공백 없음)과 insert 열 권한.
+  - `supabase/migrations/20261209000200_regulation_review_result_title.sql`(신규): `regulation_review_results.title`(선택, 1~120자·앞뒤 공백 없음)과 insert 열 권한.
   - `result_title.ts`(신규): 기본 제목(기기 현지 날짜), 제목 정리, 예전 이력용 `title_of`. `result_title_form.tsx`(신규): 제목 입력(초점·전체 선택, Enter·Esc, 빈 제목·길이 안내).
   - `storage.ts`: `ResultSummary.title`, 목록·단건에서 `title` 읽기, `save_result(request_id, snapshot, title?)`.
   - `result_save.ts`: 저장 상태에 제목을 두고 ‘다시 시도’는 같은 요청 ID·스냅샷·제목.
@@ -1940,3 +1940,7 @@
 ## 2026-12-09 develop 병합 중 제품 조리방법 필드 충돌 해결
 
 - PR 준비 중 양쪽의 필드 정의를 비교했다. `develop`의 영문 조리방법이 이미 규제·라벨 양쪽에서 사용되므로 영문 안내와 주의 문구 필드까지 포함한 해당 정의를 채택했다.
+
+## 2026-12-09 규제 검토 이력 제목 마이그레이션 번호 변경
+
+- 공유 개발 DB에서 제목 열과 적용 기록을 먼저 확인했다. 미적용 상태에서 제품 휴지통 이력과 번호가 겹친 규제 SQL을 `20261209000200_regulation_review_result_title.sql`로 옮기고 명세와 기존 작업 기록의 파일명을 갱신했다.
