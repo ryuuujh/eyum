@@ -5,6 +5,7 @@
 import { apply_choice, apply_text, empty_input, type ReviewInput } from '../src/features/regulations/review_input.ts';
 import { read_product } from '../src/features/regulations/screening.ts';
 import { build_snapshot, type ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
+import { ready_items } from '../src/features/regulations/ready_checks.ts';
 import { countries } from '../src/lib/workspace_navigation.ts';
 import { virtual_product } from './screen_sim_helpers.mts';
 
@@ -70,4 +71,25 @@ export function strip_source_details<T>(value: T): T {
   };
   walk(copy);
   return copy;
+}
+
+// 싱가포르 준비 상태가 있는 저장 이력(2026-12-09 4차, 화면 그대로 인쇄 시험). 같은 가상 제품·국가.
+//   A: 동물성 원료·육류 지방·소량 함유 답 → SFA 평가 자료 묶음 ‘필수’. CI 완료·PL 미완료, SFA 하위 5개 중 공정도·최종 원산지 완료(2/5), 증빙 파일명 2개.
+//   B: 같은 답, CI 미완료·PL 완료, SFA 하위 완료 0개(0/5), CI 증빙 교체 파일명.
+export const sg_ready_product = () => virtual_product('test-print-cup', '시험 컵떡', [{ name: '쌀떡', animal: '없음', id: 'c1' }, { name: '시험 소스', animal: null, id: 'c2' }]);
+const sg_ready_answers: Record<string, any> = { animal_c2: 'yes', sg_meat_fat_c2: 'yes', sg_small_amount: 'yes' };
+function ready_entry(snapshot: ReviewSnapshot, key: string) {
+  const item = snapshot.groups.flatMap((group) => group.rows).flatMap((row) => ready_items(row)).find((entry) => entry.key === key);
+  if (!item) throw new Error(`준비 체크 대상 없음: ${key}`);
+  return item.entry;
+}
+export function sg_ready_snapshot(which: 'A' | 'B'): ReviewSnapshot {
+  const probe = build_snapshot(sg, sg_ready_product(), sg_ready_answers, {});
+  const flow = ready_entry(probe, 'sfa_meat_fat:meat_fat_flow_chart');
+  const origin = ready_entry(probe, 'sfa_meat_fat:meat_fat_origin_final');
+  return which === 'A'
+    ? build_snapshot(sg, sg_ready_product(), sg_ready_answers, {}, undefined, undefined, ['ci', flow, origin],
+      new Map([['ci', { id: 'file-a-ci', name: 'A_상업송장_v1.pdf' }], [flow, { id: 'file-a-flow', name: 'A_공정도_초판.pdf' }]]))
+    : build_snapshot(sg, sg_ready_product(), sg_ready_answers, {}, undefined, undefined, ['pl'],
+      new Map([['ci', { id: 'file-b-ci', name: 'B_상업송장_교체본.pdf' }]]));
 }

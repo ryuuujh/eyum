@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
-import { checklist_split, row_matches, type ChecklistRow } from "./checklist";
+import { checklist_split, official_note, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
 import { certificate_type_note } from "./eu_composite";
 import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
@@ -147,8 +147,6 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
 }) {
   const { groups, tasks, basis, reasons, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
-  const official_labels = new Set(official_label ? [official_label] : []);
-  for (const row of rows) if (row.official && row.official_label) official_labels.add(row.official_label);
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
   const overlaps = filter_overlaps(rows);
   const unanswered = snapshot.unanswered.length;
@@ -198,9 +196,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         <small>{overlaps.map(({ row, filters: shared }) => `${overlap_name(row)}: ${shared.join("·")}`).join(" / ")}
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
-      <p className={styles.note}>{official_label
-        ? `‘${[...official_labels].join("’, ‘")}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
-        : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
+      <p className={styles.note}>{official_note(rows, official_label)}</p>
       {set_ready && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
       {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
@@ -357,10 +353,6 @@ export function saved_doc_ready(row: SnapshotRow, doc: SnapshotDocument): boolea
   const items = ready_items(row);
   if (!items.length || !row.documents?.length || !doc.id || !items.some((item) => item.key === ready_key(row.id, doc.id!))) return null;
   return doc.ready;
-}
-// 저장한 결과에 준비 상태 기록이 하나도 없는지(이 기능 이전 이력). ChecklistView의 ready_unrecorded와 같다.
-export function ready_unrecorded_snapshot(rows: readonly SnapshotRow[]) {
-  return rows.some((row) => ready_items(row).length) && !rows.some((row) => row.ready !== undefined || row.documents?.some((doc) => doc.ready !== undefined));
 }
 
 // 3구분 요약의 한 묶음. 행 이름·상태만 보이고, 서류·근거는 아래 행을 펼쳐 본다.

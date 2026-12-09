@@ -1870,3 +1870,63 @@
 - 요청은 서류와 담당자를 첫 장에서 찾을 수 있도록 저장 이력의 체크리스트 인쇄 배치를 다듬는 것이었다.
 - 제품·수출국·저장 일시를 제목 아래 모으고, 건수 아래에 서류명·규제 판정·준비 상태·담당자 표를 두었다. 남은 확인 사항과 서류별 근거는 표 다음에 싣는다. 혼합 COMP는 요약 한 행에 봉지별 판정을 함께 표시한다.
 - 인쇄 창을 여는 과정에서 오류가 발생하면 제목·초점·재시도 가능 상태를 되돌리도록 보완했다. 가상 저장 이력으로 싱가포르·프랑스 검토용 PDF를 생성했다.
+
+## 2026-12-09 저장 이력에서 서류 체크리스트 표만 인쇄
+
+- 요청은 5쪽으로 나오는 PDF를 줄여 서류 체크리스트만 출력하는 것이었다.
+- 이력 제목·제품·국가·저장 일시 아래, 저장한 서류·판정·준비 상태·담당자를 표 하나로 출력한다. 묶음의 하위 서류는 부모 바로 아래에 싣는다. 업무 목록, 출처·판단 근거, 증빙 파일명과 상세표는 인쇄에서 제외했다.
+- 한 장을 넘는 실제 목록에 대비해 글자 축소 대신 페이지를 자연스럽게 나누고 표 머리글을 반복한다.
+
+## 2026-12-09 이력 PDF 4차: 화면의 서류·절차 체크리스트 그대로 인쇄
+
+- 요청: ‘내 검토 이력 → PDF 출력’이 대시보드 ③ ‘서류·절차 체크리스트’를 화면 그대로 출력. 실제 컴포넌트·스타일 재사용(그룹명·행/열 순서·체크 칸·‘미완료/완료’·‘2/5 완료’·배지·색·구분선 유지, 열 재배치·요약 금지). 저장 값, 화면 필터·펼침 상태 반영(접힌 내용 임의로 펼치지 않음). 범위는 체크리스트 영역과 위의 제목·제품·국가·저장 일시만. 가독성 우선, A4 가로 허용, 넘치면 축소 없이 다음 쪽. PDF 한글 검색·복사. 같은 가상 이력으로 화면 캡처와 PDF 나란히 비교(SG CI 완료·PL 미완료·SFA 접힘/펼침, FR COMP 혼합), 회귀 시험, 3001·3949와 실제 팀 DB 미사용.
+- 반영:
+  - `history_print.ts` 다시 작성: 상세의 체크리스트 카드(`[data-checklist-list]`)를 복사(`capture_checklist`) — `details` 펼침·체크 상태 맞춤, 화면 읽기 전용 숨김 글자·파일 입력 제거, 단추는 같은 class·data·title을 가진 글자로, 필터 단추 묶음은 ‘전체’가 아니면 ‘화면 필터 ‘…’로 보던 N건만 출력 · 전체 M건’ 한 줄로. 페이지 스타일시트 전체와 `.workspace`에서 물려받던 색 변수·글꼴을 인쇄 문서에 넣고 `<base>`로 글꼴 주소를 맞춤. `history_print_html(summary, { checklist_html, css, root_style, base_href })`는 머리(제목 / 제품·국가·저장 일시)와 카드만. A4 가로·여백 10mm·폭 1040px, 행 머리줄·하위 서류 줄 쪽 나눔 방지, 말줄임 파일명은 종이에서 전체 표시. 글꼴 준비 뒤 인쇄. 이전 요약 표 함수(`checklist_section`·요약 표)는 삭제.
+  - `checklist_result.tsx`: 체크리스트 카드에 `data-checklist-list`. `review_history.tsx`: 열린 상세의 카드를 찾아 인쇄에 넘김.
+  - 시험: `regulations_history_print_test.mts`·`regulations_history_print_detail_test.mts` 새 방식으로 다시 작성(공통 `tests/history_print_helpers.mts`: 저장→재조회, `SavedResult` 서버 렌더에서 카드만 잘라내기), 새 `regulations_history_print_screen_browser_test.mts`(화면 캡처·PDF 비교), `regulations_history_print_browser_test.mts` PDF 단정을 화면 기준으로, `regulations_history_print_keys_browser_test.mts`의 예전 표 PDF 시험 삭제(화면 시험으로 대체). `history_print_fixtures.mts`에 SG A/B 준비 상태 이력, `browser_cdp.mts`에 `screenshot_clip`.
+  - `feature_spec.md`: 현재 결정(4차) 단락, 표 방식·1·2차 기록과 12/5 미팅 기록은 보존.
+- 판단·바뀐 점(이전 표 방식 대비): 화면에 보이는 것을 그대로 내므로 증빙 파일명이 다시 나오고, 펼친 행의 근거·출처 줄·답이 필요한 질문도 나온다. 화면에 없는 저장 당시 출처의 절·주의사항은 나오지 않는다. FR COMP 겹침 안내는 카드 안 문구라 나온다.
+- 남은 점: 모두 접은 상태도 SG·FR 각 2쪽(카드 위 ‘현재 준비할 서류’ 요약 목록 포함, 글자 축소 없이는 1쪽 불가). 실제 인쇄 창 저장·취소 사람 조작, Safari·Firefox 미검증. 3949 시연 서버가 쓰는 `scratchpad/iso`의 두 파일(`history_print.ts`·`review_history.tsx`)은 3차 때 바뀐 그대로이며 이번에는 건드리지 않았다(담당자 결정).
+- 커밋 제목 제안: `feat: 식품 규제 이력 PDF를 화면의 서류·절차 체크리스트 그대로 인쇄`
+
+## 2026-12-09 이력 PDF 5차: 공유용 ‘수출 준비 서류 목록’
+
+- 요청: 미커밋 PDF 작업을 이어서, PDF를 혜윰이 제조사·공급처·수입자에게 공유할 제품별 ‘수출 준비 서류 목록’으로. 대시보드 준비 상태 관리는 유지. 머리 ‘수출 준비 서류 목록’·제품명·수출국·검토일(저장일). 본문 ‘준비할 서류 | 담당자 | 준비 시점’, 저장 당시 필수 서류 전부 한 번씩, 화면 필터·펼침 무관. SFA 묶음은 소제목+자료 한 줄씩, 프랑스 시설 승인 확인 같은 일은 ‘확인할 업무’. 판정 대기·추가 조사는 ‘적용 여부 확인 필요’, 해당 없음 생략, 봉지별 판정은 확정/확인 대상 구분, 시연 예시 구분 유지. 진행 표시·증빙 파일명·장문 근거 제외, 없는 값 ‘—’. A4 세로, 한 장 우선, 넘치면 글씨 그대로 열 제목 반복. 회귀 시험 ①②③, 싱가포르·프랑스 예시 PDF.
+- 반영:
+  - `history_print.ts` 다시 작성: 화면 복사(4차) 대신 저장 스냅샷으로 목록을 만드는 순수 함수 `export_list`(묶음·확인할 업무·봉지별 확정/미확정·확인 목록)와 `history_print_html(summary, snapshot, font)`. 확인할 업무는 저장된 `kind`, 없으면 프랑스 COMP 서류 ID(`comp_origin`·`comp_residue`·`comp_tse`·`comp_bcp_*`). 인쇄 문서에 페이지의 @font-face와 본문 글꼴만 넣는다. 파일 이름 ‘수출 준비 서류 목록 - 제품명 - 수출국 - 검토일’.
+  - `checklist.ts`에 `official_labels`·`official_note`(공식/시연 안내 문구) — 체크리스트 화면(`checklist_result.tsx`)과 PDF가 같은 함수를 쓴다. 화면 문구는 그대로. 4차의 `data-checklist-list` 표시는 뺐다.
+  - `review_history.tsx`: 인쇄에 화면 요소 대신 상세의 저장 스냅샷을 넘긴다.
+  - 시험: 단위 2개 파일 다시 작성(`history_print_helpers.mts`도), `regulations_history_print_screen_browser_test.mts`를 화면 상태 다섯 가지 출력 동일·예시 PDF·긴 목록 시험으로, `regulations_history_print_browser_test.mts` PDF 단정 갱신. `browser_cdp.mts`의 4차용 `screenshot_clip` 삭제.
+  - 예시 PDF(가상 이력): `docs/worklogs/ryujeonghyeon/print_samples/export_list_sg_sample.pdf`, `export_list_fr_sample.pdf`.
+  - `feature_spec.md`: 현재 결정(5차), 4차 이하 기록과 12/5 미팅 기록 보존.
+- 판단: 그룹 제목은 저장 당시 값(‘추가 확인’ 등)을 그대로 썼다. 프랑스 COMP 하위 자료에는 준비 시점이 저장돼 있지 않아 각 줄은 ‘—’, 묶음의 준비 시점을 소제목 아래 한 번 적었다. 한 장에 맞추려 행 간격·줄 간격만 줄였고 글자 크기(본문 10pt)는 그대로다.
+- 남은 점: 그룹 제목 ‘추가 확인’을 공유용 문구로 바꿀지(미정), 확인할 업무 분류를 규칙 데이터(`kind`)로 옮길지(지금은 인쇄 쪽 ID 목록), 실제 인쇄 창 저장·취소 사람 조작. 3949 서버가 쓰는 `scratchpad/iso`는 이번에도 건드리지 않았다.
+- 커밋 제목 제안: `feat: 식품 규제 이력 PDF를 공유용 수출 준비 서류 목록으로 출력`
+
+## 2026-12-09 수출 준비 서류 목록 PDF의 그룹 제목 ‘추가 확인’ → ‘품목별 준비 사항’
+
+- 요청: 공유용 PDF의 그룹 제목 ‘추가 확인’만 ‘품목별 준비 사항’으로. 대시보드 문구·저장 이력 원본·하단 ‘적용 여부 확인 필요’·디자인 유지. 기존 이력에서 확정 서류는 ‘품목별 준비 사항’, 미확정은 ‘적용 여부 확인 필요’ 아래 나오는지 회귀 시험. 예시 PDF 재생성·커밋 생략.
+- 반영: `history_print.ts`에 PDF 전용 그룹 제목 표(`print_group_titles`, ‘추가 확인’ → ‘품목별 준비 사항’)를 두고 `export_list`에서만 적용. `checklist.ts`의 그룹 제목과 저장 스냅샷은 그대로. `regulations_history_print_detail_test.mts`에 회귀 시험 1개, `feature_spec.md` 현재 결정 한 줄 보완.
+- 남은 점: 예시 PDF(`print_samples/`)는 요청대로 다시 만들지 않아 아직 ‘추가 확인’ 제목이다.
+- 커밋 제목 제안: `fix: 수출 준비 서류 목록 PDF의 ‘추가 확인’ 그룹 제목을 ‘품목별 준비 사항’으로 변경`
+
+## 2026-12-09 수출 준비 서류 목록 PDF ‘적용 여부 확인 필요’의 공식 배지
+
+- 요청: PDF 하단 ‘적용 여부 확인 필요’ 줄에 이력에 저장된 공식 여부·배지명으로 본문과 같은 공식 배지 표시, 판정은 대기 유지. 회귀 시험으로 해당 줄 직접 확인(SG 가공란 ‘SFA 공식 규칙’, FR 혼합 COMP 미확정 봉지 ‘EU 공식 규칙’, 시연 항목 배지 없음). 예시 PDF 재생성·커밋 생략.
+- 반영: `history_print.ts` 확인 목록 항목에 `official`(본문과 같은 `official_of`)을 담아 이름 뒤에 본문과 같은 `<span class="official">` 배지. 대기 목록의 내어쓰기(text-indent)가 배지 글자를 밀지 않게 `.checks .official { text-indent: 0; }`만 더함. 배지명 기본값을 화면 `OfficialTag`와 같게(행 → 이력 `official_label` → ‘SFA 공식 규칙’) 맞춰 공식 행이 배지 없이 나오지 않게 했다. 시험: `regulations_history_print_detail_test.mts`에 대기 줄 시험 1개, `regulations_history_print_test.mts`의 가공란 줄 기대 글자에 배지 반영. `feature_spec.md` 한 줄 보완.
+- 남은 점: 예시 PDF(`print_samples/`)는 다시 만들지 않아 이번 배지와 ‘품목별 준비 사항’ 제목이 반영되지 않은 상태다.
+- 커밋 제목 제안: `fix: 수출 준비 서류 목록 PDF의 적용 여부 확인 목록에 저장된 공식 규칙 배지 표시`
+
+## 2026-12-09 수출 준비 서류 목록 PDF의 프랑스 COMP 분류: ID 없는 이력·옛 ID 이력
+
+- 요청: 공유용 PDF의 프랑스 COMP 항목 분류만 보완. 예전 이력에 서류 ID가 없거나 옛 ID(comp_bcp)가 있어도 저장 당시 항목 기준으로 COMP 증명서·CHED-P는 ‘준비할 서류’, 승인 시설 확인·잔류물질 관리계획 확인·국경검사 대비는 ‘확인할 업무’. ID 없는 이력·옛 ID 이력·현재 이력 각각 PDF 출력 회귀 시험(저장 항목만 알맞은 구역에 한 번씩). 기존 이력 데이터·PDF 디자인 유지, 커밋은 담당자.
+- 확인한 사실: git 이력에서 COMP 하위 자료는 192bf7d 이전에 ID 없이(증명서·승인 시설·잔류물질·BCP 대비 4개), 192bf7d에서 `comp_bcp`를 포함한 ID가 붙었고, 이후 `comp_bcp_{입국지}`·`comp_chedp_{입국지}`·`private_attestation`·`transit_comp`·`comp_tse`·`transit_bcp_{입국지}`로 바뀌었다. COMP 행 ID는 처음부터 `eu_comp`.
+- 반영: `history_print.ts is_task(doc, row_id)`: 저장된 kind 우선, COMP 행이면 현재·옛 ID 규칙(`(_|$)`로 옛 `comp_bcp` 포함), ID가 없거나 모르는 ID면 저장된 서류명 앞부분(승인 시설·잔류물질 관리계획·TSE·BCP 검사 대비)으로 판단. 서류명 규칙은 COMP 행에만 적용. 저장 데이터·디자인·다른 행 분류는 그대로. 시험: `regulations_history_print_detail_test.mts`에 세 이력 시험 1개, 기존 `is_task` 단정 갱신. `feature_spec.md` 해당 줄 보완.
+- 남은 점: 옛 판에 없던 서류(예: 옛 ID 이력의 CHED-P)는 만들지 않는다. 예시 PDF는 다시 만들지 않았다.
+- 커밋 제목 제안: `fix: 수출 준비 서류 목록 PDF에서 ID 없는 예전 이력과 옛 ID의 프랑스 COMP 항목도 서류·확인할 업무로 구분`
+
+## 2026-12-09 수출 준비 서류 목록 PDF ‘— 개별 준비 시점 미기록’ 안내
+
+- 요청: ‘준비 시점’ 열에 —가 하나라도 있으면 표 바로 아래 ‘— 개별 준비 시점 미기록’을 문서 전체 1회. 여러 행에 —면 1회, 모두 기록이면 0회 회귀 시험. 기존 디자인으로 싱가포르·프랑스 예시 PDF 재생성, 안내 위치·쪽 나눔 확인. 커밋은 담당자.
+- 반영: `history_print.ts`에서 본문 줄(단독 행·하위 서류·확인할 업무)의 준비 시점이 ‘—’인 줄이 있으면 `</table>` 바로 뒤에 `<p class="timing_note" data-print-timing-note>` 한 줄(회색 8.8pt, 오른쪽 정렬, 앞 줄과 쪽 나눔 방지). 담당자 ‘—’·확인 목록은 세지 않는다. 시험 1개(`regulations_history_print_detail_test.mts`). 예시 PDF 두 개를 격리 화면의 ‘PDF 출력’ 문서로 다시 만들어 `docs/worklogs/ryujeonghyeon/print_samples/`에 덮어씀(이전 두 번의 보완 — ‘품목별 준비 사항’ 제목·대기 목록 공식 배지 — 도 반영됨). `feature_spec.md` 한 줄 보완.
+- 커밋 제목 제안: `feat: 수출 준비 서류 목록 PDF에 개별 준비 시점 미기록 안내를 한 번 표시`

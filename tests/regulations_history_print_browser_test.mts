@@ -1,9 +1,10 @@
-// 내 검토 이력 ‘PDF 출력’ — 격리 브라우저에서 실제 화면으로 이력 A·B를 만들고, A·B 상세에서 두 종류 PDF를 만든다(2026-12-09).
+// 가상 이력 A·B를 화면에서 저장하고 각 이력의 체크리스트 PDF를 만든다.
 //   1. 같은 제품·국가(싱가포르, 예시 데이터 ‘테스트 떡볶이’)로 A 저장: ② 첫 질문 ‘있어요’(후속 질문 미답), ③ CI 준비 완료 체크, CI 증빙 ‘A_상업송장_v1.pdf’.
 //      B 저장: ② 답 ‘없어요’로 변경, ③ CI 해제·PL 체크, CI 증빙을 ‘B_상업송장_교체본.pdf’로 교체, 다른 제목.
 //   2. 이력에서 A를 열고 필터 ‘필수’·행 하나 접기 → ‘PDF 출력’ 한 번(마우스 클릭 / 초점 두고 실제 Enter / 실제 Space, 2026-12-09 3차: 종류 선택 없음).
 //      매번 출력 종류 메뉴 없이 인쇄 틀(iframe) 1개·그 틀의 print() 1번, 인쇄 뒤 같은 A 상세·필터 그대로, ‘PDF 출력’ 버튼에 초점, 결과 저장 요청 0건.
-//   3. 인쇄 틀의 문서를 Chrome 인쇄 엔진(Page.printToPDF, 문서의 A4 @page)으로 PDF로 만들고 pdf.js(unpdf)로 글자를 뽑아 항목·순서·A/B 값 분리를 확인한다.
+//   3. (5차) 인쇄 문서 = 저장 스냅샷의 ‘수출 준비 서류 목록’(필터 ‘필수’·접은 행과 무관하게 필수 서류 전부). Chrome 인쇄 엔진(Page.printToPDF, A4 세로 @page)으로
+//      PDF로 만들고 pdf.js(unpdf)로 글자를 뽑아 CI·PL이 둘 다 실리고 완료·미완료·증빙 파일명이 없는지, A/B 각각의 이력인지 확인한다.
 //      B도 열어 출력하고 A 값이 없는지 본다. 끝으로 상세에서 Esc → 이력 창 닫힘. PDF는 REG_PRINT_OUT(없으면 임시 폴더)에 남긴다.
 // 필요: REG_BROWSER_URL(격리 화면, regulations_result_title_browser_test.mts와 같은 가짜 계정·localStorage 가짜 Supabase. Storage 올리기는 성공으로 답해야 함)과 Chrome.
 // REG_BROWSER_URL=http://localhost:3931 node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_browser_test.mts
@@ -114,20 +115,16 @@ function check_printed(name: string, result: Printed, filter: RegExp) {
   assert.equal(result.title_back, true, `${name}: 탭 제목 되돌림`);
   assert.equal(result.requests, 2, `${name}: 결과 저장 요청 추가 0건`);
 }
-const html_text = (html: string) => html.replace(/<style>[^]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 async function to_pdf(b: Browser, html: string, name: string) {
   const file = path.join(out, `${name}.html`);
   writeFileSync(file, html);
   await b.open(pathToFileURL(file).href);
+  await b.evaluate(`await document.fonts.ready; return 1;`);
   const pdf = await b.print_pdf();
   writeFileSync(path.join(out, `${name}.pdf`), pdf);
   const doc = await getDocumentProxy(new Uint8Array(pdf));
   const { text, totalPages } = await extractText(doc, { mergePages: false });
   return { pages: totalPages, text: (text as string[]).map((page) => page.replace(/\s+/g, ' ')), all: (text as string[]).join(' ').replace(/\s+/g, ' ') };
-}
-function in_order(text: string, parts: string[]) {
-  let at = -1;
-  for (const part of parts) { const next = text.indexOf(part, at + 1); assert.ok(next > at, `순서: ‘${part}’ (앞 위치 ${at}, 찾은 위치 ${next})`); at = next; }
 }
 
 test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Enter·Space)으로 바로 체크리스트 인쇄, A·B PDF를 실제로 만든다', { skip, timeout: 300000 }, async () => {
@@ -175,18 +172,15 @@ test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Ent
     check_printed('Enter', entered, /^필수/);
     const spaced = await print_once(b, ' ');
     check_printed('Space', spaced, /^필수/);
-    // 세 번 모두 같은 문서(출력 시각 줄 제외)
-    const no_time = (html: string) => html.replace(/출력 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/, '');
-    assert.equal(no_time(entered.html), no_time(clicked.html));
-    assert.equal(no_time(spaced.html), no_time(clicked.html));
+    assert.equal(entered.html, clicked.html);
+    assert.equal(spaced.html, clicked.html);
     await open_item(b, title_b);
     const b_print = await print_once(b, 'click');
     check_printed('B 클릭', b_print, /^전체/);
 
-    // 저장 당시 준비 상태: A는 CI 완료·PL 미완료, B는 CI 미완료·PL 완료
-    const ready = (html: string, id: string) => html_text(html.match(new RegExp(`data-print-row="${id}">([^]*?)</tr>`))![1]).trim();
-    assert.match(ready(clicked.html, 'ci'), /✓ 완료$/); assert.match(ready(clicked.html, 'pl'), /미완료$/);
-    assert.match(ready(b_print.html, 'ci'), /미완료$/); assert.match(ready(b_print.html, 'pl'), /✓ 완료$/);
+    // 저장한 필수 항목(가짜 DB의 스냅샷, PDF를 같은 창에서 열기 전에 읽는다)
+    const required = await b.evaluate<Record<string, string[]>>(`return Object.fromEntries(JSON.parse(localStorage.getItem('eyum_fake_db')).regulation_review_results.map(
+      (item) => [item.title, item.snapshot.groups.flatMap((g) => g.rows.filter((r) => r.status === '필수').map((r) => r.id))]));`);
 
     // 상세에서 Esc: 이력 창이 닫히고 창을 연 버튼으로 초점(PDF 만들기 전에 — to_pdf가 같은 창에서 파일을 연다)
     await b.evaluate(`document.querySelector('[data-history-print]').focus(); return 1;`);
@@ -198,23 +192,17 @@ test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Ent
     const pa = await to_pdf(b, clicked.html, 'history_A_checklist');
     const pb = await to_pdf(b, b_print.html, 'history_B_checklist');
     writeFileSync(path.join(out, 'pages.json'), JSON.stringify({ A_checklist: pa.pages, B_checklist: pb.pages }));
-    for (const [pdf, title] of [[pa, title_a], [pb, title_b]] as const) {
+    const listed = (html: string) => [...html.matchAll(/data-export-(?:row|bundle)="([^"]+)"/g)].map((m) => m[1]).sort();
+    // A: 화면은 필터 ‘필수’·행 하나 접음이지만 출력은 저장한 필수 항목 전부
+    assert.deepEqual(listed(clicked.html), [...required[title_a]].sort(), 'A: 화면 상태와 무관하게 필수 항목 전부');
+    assert.deepEqual(listed(b_print.html), [...required[title_b]].sort(), 'B: 필수 항목 전부');
+    for (const [pdf] of [[pa], [pb]] as const) {
       const first = pdf.text[0];
-      assert.ok(first.includes(title), '첫 쪽에 선택한 이력 제목');
-      assert.ok(first.includes('상업송장 (CI)') && first.includes('포장명세서 (PL)'), '첫 쪽에서 CI·PL을 바로 찾을 수 있음');
+      assert.ok(first.includes('수출 준비 서류 목록'), '첫 쪽 제목');
+      for (const text of ['테스트 떡볶이', '싱가포르', '준비할 서류', '담당자', '준비 시점', '상업송장 (CI)', '포장명세서 (PL)'])
+        assert.ok(pdf.all.includes(text), `PDF 머리·열·서류: ${text}`);
+      for (const text of ['완료', '✓', '/5', file_a, file_b, '남은 확인 사항', '검토에 사용한', 'PDF 출력'])
+        assert.ok(!pdf.all.includes(text), `빠지는 내용: ${text}`);
     }
-    // A: 상단 정보 다음 바로 ③. ③ 안의 검토에 사용한 정보·판단 근거는 있고 ①·② 독립 섹션은 없다
-    in_order(pa.all, [title_a, '제품명', '테스트 떡볶이', '수출국', '싱가포르', '저장 일시', '체크리스트', '남은 확인 사항', '검토에 사용한 정보', '판단 근거',
-      '서류·절차 체크리스트', '상업송장 (CI)', '필수', '완료', file_a]);
-    for (const absent of ['1차 스크리닝', '2차 스크리닝', '검토에 사용한 답변', '제품 관리에서 가져온 정보', '전체 검토 보고서', title_b, file_b])
-      assert.ok(!pa.all.includes(absent), `A PDF에 없음: ${absent}`);
-    assert.ok(pa.all.includes('포장명세서 (PL)'));
-    assert.ok(pa.all.includes('판정 대기'), 'A PDF: 판정 대기 행 포함(화면 필터 ‘필수’·접은 행과 무관)');
-    // B: B 값만
-    assert.ok(pb.all.includes(title_b) && pb.all.includes(file_b), 'B 제목·파일명');
-    for (const value of [title_a, file_a]) assert.ok(!pb.all.includes(value), `B PDF: A 값 없음 ${value}`);
-    // 마지막 쪽에 끝 표시(마지막 서류 뒤) — 잘리지 않고 끝까지 출력
-    for (const doc of [pa, pb]) assert.match(doc.text.at(-1)!, /끝/, '마지막 쪽에 끝 표시');
-
   } finally { b.close(); }
 });

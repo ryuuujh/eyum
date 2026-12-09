@@ -62,6 +62,18 @@ export type ChecklistRow = {
 };
 export type ChecklistGroup = { title: string; rows: ChecklistRow[] };
 
+// 공식 규칙 행과 시연 예시 행의 구분 안내(체크리스트 화면과 이력 ‘수출 준비 서류 목록’ PDF가 같은 문구를 쓴다).
+export function official_labels(rows: Pick<ChecklistRow, "official" | "official_label">[], official_label: string | null) {
+  const labels = new Set(official_label ? [official_label] : []);
+  for (const row of rows) if (row.official && row.official_label) labels.add(row.official_label);
+  return [...labels];
+}
+export function official_note(rows: Pick<ChecklistRow, "official" | "official_label">[], official_label: string | null) {
+  return official_label
+    ? `‘${official_labels(rows, official_label).join("’, ‘")}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
+    : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다.";
+}
+
 // 행이 의존하는 제품 특성 질문(질문 ID 규칙). 아직 답하지 않은 질문이 있으면 체크리스트 행에 ‘답이 필요한 질문’으로 보이고 그 질문으로 이동할 수 있다.
 // 기본 선적서류와 국가별 고정 절차는 질문에 의존하지 않아 답하기 전에도 그대로 판단한다.
 // 프랑스 COMP 행은 질문 ID 규칙 대신 판정이 돌려준 부족한 입력(needs)을 쓴다(CN 목록 밖이면 온도·입국지를 묻지 않는 등).

@@ -89,6 +89,7 @@ export async function launch_browser(port: number) {
       const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       return Buffer.from(data, 'base64');
     },
+    // 화면의 한 영역(CSS px, 페이지 기준 좌표)만 찍는다. 스크롤 상자 안 요소는 창을 충분히 키워 다 보이게 한 뒤 찍는다.
     // 키보드·입력기로 글자를 넣는 경로(Input.insertText). 초점이 있는 입력칸의 선택 영역에 넣는다.
     insert_text: (text: string) => send('Input.insertText', { text }),
     async until(condition: string, ms = 20000) {

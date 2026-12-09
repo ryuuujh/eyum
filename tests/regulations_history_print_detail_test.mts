@@ -1,149 +1,233 @@
-// 이력 PDF 출력 보완 회귀 시험(2026-12-09 2차): 인쇄 문서(history_print.ts)를 저장·다시 열기를 거친 스냅샷으로 만든다.
-//   1. 프랑스 COMP 봉지별 판정이 달라 ‘필수’와 ‘판정 대기’에 함께 센 행: ③ 건수 요약 바로 아래에 이유 한 줄(두 종류 PDF 모두), COMP 서류 행은 한 번만.
-//      이력 상세 화면의 필터 겹침 안내(SavedResult, data-filter-overlap)와 같은 기준. 겹침이 없는 이력에는 설명 없음.
-//   2. 싱가포르 출처의 저장된 근거 위치(section)·확인 시 주의사항(note): 대표 출처·추가 출처 바로 아래. 값이 없으면 라벨·빈 줄 없음.
-//      지금 규칙 데이터(sg_rules.ts)가 아니라 이력에 저장된 문구. A·B에 다른 문구를 저장하면 각자 자기 문구만. 두 필드가 없는 예전 이력도 출력.
-// 메모리 가짜 Supabase(ready_sim_helpers.mts)와 가상 제품만. node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_detail_test.mts
-/* eslint-disable @typescript-eslint/no-explicit-any */
+// 이력 ‘수출 준비 서류 목록’(2026-12-09 5차): 프랑스 봉지별 판정, 확인할 업무, 해당 없음 생략, 없는 값 ‘—’, 공식/시연 구분.
+// node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_detail_test.mts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { history_print_html, overlap_notes } from '../src/features/regulations/history_print.ts';
-import { parse_snapshot, type ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
-import { supabase_review_store, type ResultSummary } from '../src/features/regulations/storage.ts';
+import { export_list, history_print_html, is_task } from '../src/features/regulations/history_print.ts';
 import { SavedResult } from '../src/features/regulations/review_history.tsx';
-import { row_matches } from '../src/features/regulations/checklist.ts';
-import { sg_sources } from '../src/features/regulations/sg_rules.ts';
-import { memory_server } from './ready_sim_helpers.mts';
-import { approved_title, egg_row_id, fr_both_snapshot, fr_mixed_snapshot, sg_source_snapshot, strip_source_details } from './history_print_fixtures.mts';
+import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
+import { fr_both_snapshot, fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
+import { export_cells, keys_of, saved, text_of } from './history_print_helpers.mts';
 
-// 2026-12-09 3차: 출력은 체크리스트 한 종류(종류 선택 없음). 단정 메시지에 쓰는 이름.
-const kinds = ['체크리스트'] as const;
-const text_of = (html: string) => html.replace(/<style>[^]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const count = (text: string, part: string) => text.split(part).length - 1;
 const rows_of = (snapshot: ReviewSnapshot) => snapshot.groups.flatMap((group) => group.rows);
-// 저장 → 새 저장 모듈로 다시 열기(화면 상세 조회와 같은 값)
-async function saved(list: { snapshot: ReviewSnapshot; title: string }[]) {
-  const server = memory_server();
-  const store = supabase_review_store(server.client_for('demo-a'), 'demo-a');
-  const ids: string[] = [];
-  for (const [index, item] of list.entries()) ids.push((await store.save_result(`req-${index}`, item.snapshot, item.title)).id);
-  const fresh = supabase_review_store(server.client_for('demo-a'), 'demo-a');
-  return Promise.all(ids.map(async (id) => {
-    const { snapshot, ...summary } = (await fresh.get_result(id))!;
-    return { summary: summary as ResultSummary, snapshot: parse_snapshot(snapshot)! };
-  }));
-}
-const screen_overlap = (snapshot: ReviewSnapshot) => {
-  const html = renderToStaticMarkup(createElement(SavedResult, { snapshot, filter: '전체', set_filter: () => {} }));
-  const match = html.match(/data-filter-overlap[^>]*>([^]*?)<\/p>/);
-  return match ? text_of(match[1]) : null;
-};
-const COMP_NOTE = 'EU 복합식품 반입 증명은 봉지별 판정이 달라 ‘필수’와 ‘판정 대기’에 모두 포함됩니다. 전체 건수에서는 한 건으로 셉니다.';
 
-test('1. 프랑스 COMP 냉장 소스 봉지 필수 + 상온 분말 봉지 판정 대기: PDF 건수 바로 아래 이유 한 줄, COMP 행은 한 번', async () => {
-  const [record] = await saved([{ snapshot: fr_mixed_snapshot(), title: '이력 FR · 봉지별 판정 다름' }]);
-  const rows = rows_of(record.snapshot);
-  const comp = rows.find((row) => row.id === 'eu_comp')!;
+test('③ 프랑스 봉지별 혼합 판정: 확정된 봉지의 서류는 COMP 소제목 아래 한 번씩, 상온 봉지는 확인 목록에 한 번, 빠짐·중복 없음', async () => {
+  const [record] = await saved([{ snapshot: fr_mixed_snapshot(), title: '프랑스 · COMP 봉지별 판정 다름' }]);
+  const comp = rows_of(record.snapshot).find((row) => row.id === 'eu_comp')!;
   assert.deepEqual(comp.units!.map((unit) => [unit.name, unit.status]), [['냉장 크림 소스 봉지', '필수'], ['상온 치즈 분말 봉지', '판정 대기']]);
-  const n = (status: string) => rows.filter((row) => row_matches(row, status)).length;
-  assert.ok(n('필수') + n('판정 대기') + n('해당 없음') > rows.length, '겹침 때문에 판정별 합이 전체보다 크다');
-  // 화면과 같은 기준: 상세 화면도 이 행만 겹침으로 안내
-  assert.match(screen_overlap(record.snapshot)!, /^EU 복합식품 반입 증명: 필수·판정 대기/);
-  assert.deepEqual(overlap_notes(rows), [COMP_NOTE]);
-  for (const kind of kinds) {
+  const html = history_print_html(record.summary, record.snapshot);
+  // COMP 하위 자료 = 서류(증명서·CHED-P) + 확인할 업무(승인 시설·잔류물질·BCP 대비), 합쳐서 저장한 자료 전부 한 번씩
+  const docs = keys_of(html, 'data-export-doc');
+  const tasks = keys_of(html, 'data-export-task');
+  assert.deepEqual(docs, ['eu_comp:comp_certificate', 'eu_comp:comp_chedp_fr']);
+  assert.deepEqual(tasks, ['eu_comp:comp_origin', 'eu_comp:comp_residue', 'eu_comp:comp_bcp_fr']);
+  assert.deepEqual([...docs, ...tasks].sort(), comp.documents!.map((doc) => `eu_comp:${doc.id}`).sort());
+  assert.equal(new Set([...docs, ...tasks]).size, comp.documents!.length);
+  // 상온 봉지는 본문 서류에 없고 확인 목록에 한 번
+  assert.ok(!docs.some((key) => text_of(html).includes('상온 치즈 분말 봉지 · 생산국') || key.includes('private')), '판정 대기 봉지용 사적증명서 없음');
+  const checks = keys_of(html, 'data-export-check');
+  assert.deepEqual(checks.filter((key) => key.startsWith('eu_comp')), ['eu_comp|상온 치즈 분말 봉지']);
+  assert.equal(new Set(checks).size, checks.length);
+  assert.deepEqual(checks, ['animal', 'eu_comp|상온 치즈 분말 봉지', 'rita', 'inspection']);
+  const head = text_of(html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('data-export-doc=')));
+  assert.ok(head.includes('확정 · 냉장 크림 소스 봉지 / 아직 확인할 대상 · 상온 치즈 분말 봉지'));
+  assert.ok(head.includes('묶음 준비 시점 · 선적 전 발급 · 선적 전 CN 코드·근거 확인'), '하위 자료에 준비 시점이 없어 묶음 값을 한 번');
+  // 하위 자료의 준비 시점은 저장 값이 없어 ‘—’(묶음 값을 만들어 채우지 않는다)
+  assert.deepEqual(export_cells(html, 'data-export-doc', 'eu_comp:comp_certificate').slice(1), ['생산국 관할 당국 서명 · 수출자 신청', '—']);
+  assert.ok(text_of(html).includes('확인할 업무'));
+});
+
+test('③ 프랑스 두 봉지 모두 필수: 두 봉지 서류가 각각 한 번, 확인 목록에 COMP 없음', async () => {
+  const [record] = await saved([{ snapshot: fr_both_snapshot(), title: '프랑스 · 두 봉지 필수' }]);
+  const html = history_print_html(record.summary, record.snapshot);
+  assert.deepEqual(keys_of(html, 'data-export-doc'), ['eu_comp:comp_certificate', 'eu_comp:private_attestation', 'eu_comp:comp_chedp_fr']);
+  assert.ok(!keys_of(html, 'data-export-check').some((key) => key.startsWith('eu_comp')));
+  assert.ok(!text_of(html).includes('아직 확인할 대상'));
+});
+
+test('저장된 kind(prep/submit)를 따르고, 해당 없음은 생략, 없는 담당자·준비 시점은 ‘—’, 공식 표시는 행 값 그대로', () => {
+  const snapshot = sg_ready_snapshot('A');
+  const ci = rows_of(snapshot).find((row) => row.id === 'ci')!;
+  snapshot.groups.push({ title: '가상 묶음', rows: [
+    { ...ci, id: 'x_bundle', name: '가상 승인 묶음', official: true, official_label: 'SFA 공식 규칙', owner: '', timing: '',
+      documents: [{ id: 'cert', kind: 'submit', name: '가상 위생증명서', owner: '', timing: '' }, { id: 'reg', kind: 'prep', name: '가상 시설 등록 확인', owner: '제조사', timing: '첫 수입 전' }] },
+    { ...ci, id: 'x_none', name: '가상 해당 없음 서류', status: '해당 없음' },
+    { ...ci, id: 'x_blank', name: '가상 담당 미정 서류', owner: ' ', timing: '' },
+  ] });
+  const html = history_print_html({ id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, snapshot);
+  assert.deepEqual(export_cells(html, 'data-export-doc', 'x_bundle:cert'), ['가상 위생증명서', '—', '—']);
+  assert.deepEqual(export_cells(html, 'data-export-task', 'x_bundle:reg'), ['가상 시설 등록 확인', '제조사', '첫 수입 전']);
+  assert.deepEqual(export_cells(html, 'data-export-row', 'x_blank'), ['가상 담당 미정 서류', '—', '—']);
+  assert.ok(!text_of(html).includes('가상 해당 없음 서류'));
+  assert.ok(!html.includes('묶음 준비 시점 · '), '묶음에도 저장 값이 없으면 만들지 않는다');
+  assert.equal(is_task({ id: 'comp_bcp_nl', name: 'EU 국경검사소(BCP) 검사 대비' }, 'eu_comp'), true);
+  assert.equal(is_task({ id: 'comp_chedp_nl', name: 'TRACES 사전통지 · CHED-P' }, 'eu_comp'), false);
+  assert.equal(is_task({ id: 'meat_fat_flow_chart', name: '열처리 온도와 시간이 담긴 제조 공정도' }, 'sfa_meat_fat'), false);
+  // COMP 서류명 규칙은 COMP 행에만(다른 행의 같은 글자는 서류)
+  assert.equal(is_task({ name: 'EU 국경검사소(BCP) 검사 대비' }, 'sfa_meat_fat'), false);
+});
+
+test('저장 당시 공식 규칙이 없던 이력은 전부 시연 예시 안내, 공식 표시 없음', () => {
+  const snapshot = sg_ready_snapshot('A');
+  const plain: ReviewSnapshot = { ...snapshot, official_label: null, groups: snapshot.groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, official: false })) })) };
+  const list = export_list(plain);
+  assert.equal(list.official_note, '서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다.');
+  assert.ok(!history_print_html({ id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, plain).includes('class="official"'));
+});
+
+// 그룹 제목(2026-12-09): PDF에서만 ‘추가 확인’ → ‘품목별 준비 사항’. 저장 이력·화면은 ‘추가 확인’ 그대로, 미확정은 ‘적용 여부 확인 필요’.
+test('기존 이력 출력: 확정된 서류는 ‘품목별 준비 사항’ 아래, 미확정 항목은 ‘적용 여부 확인 필요’ 아래, 저장 원본·화면 제목은 ‘추가 확인’', async () => {
+  const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
+  const section = (html: string, title: string) => {
+    const start = html.indexOf(`<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${title}</th></tr></tbody>`);
+    assert.ok(start >= 0, `그룹 ‘${title}’`);
+    const next = html.indexOf('<tbody class="group_head">', start + 1);
+    return html.slice(start, next > 0 ? next : html.indexOf('</table>'));
+  };
+  const checks_of = (html: string) => html.slice(html.indexOf('<section class="checks"'));
+  for (const [record, confirmed, pending] of [
+    [sg, ['sfa_meat_fat'], ['animal', 'sfa_processed_egg', 'inspection']],
+    [fr, ['eu_comp'], ['animal', 'eu_comp|상온 치즈 분말 봉지', 'rita', 'inspection']],
+  ] as const) {
+    const before = JSON.stringify(record.snapshot);
+    assert.equal(record.snapshot.groups[0].title, '추가 확인', '전제: 저장 이력의 그룹 제목');
     const html = history_print_html(record.summary, record.snapshot);
-    const counts = `전체 ${rows.length}건 · 필수 ${n('필수')} · 판정 대기 ${n('판정 대기')} · 해당 없음 ${n('해당 없음')}`;
-    // 건수 요약 줄 다음 요소가 곧 설명 줄
-    const before_table = text_of(html.slice(0, html.indexOf('data-print-summary>')));
-    assert.ok(before_table.includes(`${counts} ${COMP_NOTE}`), `${kind}: 요약표 앞 건수 바로 아래 이유 한 줄`);
-    assert.equal(count(html, 'data-print-overlap'), 1);
-    assert.equal(count(html, 'data-print-summary-row="eu_comp"'), 1, `${kind}: 봉지별 판정이 달라도 요약표에서는 한 행`);
-    const summary_row = html.match(/data-print-summary-row="eu_comp"[^>]*>([^]*?)<\/tr>/)![1];
-    const status_cell = summary_row.match(/<td\b[^>]*>([^]*?)<\/td>/)![1];
-    assert.deepEqual([...status_cell.matchAll(/data-status="([^"]+)"/g)].map((entry) => entry[1]).sort(),
-      ['판정 대기', '필수'].sort(), `${kind}: 같은 규제 판정 셀에 봉지별 두 상태를 각각 한 번`);
-    assert.equal(count(html, 'data-print-row="eu_comp"'), 1, `${kind}: COMP 행 한 번`);
-    const detail = html.match(/data-print-row="eu_comp"[^>]*>([^]*?)<\/tbody>/);
-    assert.ok(detail, `${kind}: COMP 상세 행`);
-    assert.equal(count(detail[1], '<strong>EU 복합식품 반입 증명 (COMP·사적증명서·TRANSIT-COMP)</strong>'), 1, `${kind}: COMP 상세에 서류명 한 번`);
-    for (const { name, status } of comp.units!) {
-      assert.ok(text_of(detail[1]).includes(`${name} · ${status}`), `${kind}: 저장 당시 봉지 ‘${name}’의 판정 ‘${status}’`);
-    }
+    assert.equal(JSON.stringify(record.snapshot), before, '출력해도 저장 원본은 그대로');
+    const item = section(html, '품목별 준비 사항');
+    assert.deepEqual(keys_of(item, 'data-export-bundle'), [...confirmed], '확정된 묶음은 품목별 준비 사항 아래');
+    assert.deepEqual(keys_of(item, 'data-export-check'), [], '품목별 준비 사항 안에 미확정 항목 없음');
+    for (const key of pending) assert.ok(!item.includes(`"${key}"`), `미확정 ${key}는 본문 밖`);
+    assert.match(checks_of(html), /^<section class="checks" data-export-checks>\n<h2>적용 여부 확인 필요<\/h2>/);
+    assert.deepEqual(keys_of(checks_of(html), 'data-export-check'), [...pending], '미확정 항목은 적용 여부 확인 필요 아래');
+    assert.ok(!text_of(html).includes('추가 확인'), 'PDF에는 ‘추가 확인’ 제목 없음');
+    // 다른 그룹 제목은 저장 값 그대로
+    for (const group of record.snapshot.groups.slice(1)) section(html, group.title);
+    // 대시보드(이력 상세 화면)는 ‘추가 확인’ 그대로
+    const screen = renderToStaticMarkup(createElement(SavedResult, { snapshot: record.snapshot, filter: '전체', set_filter: () => {} }));
+    assert.ok(screen.includes('추가 확인') && !screen.includes('품목별 준비 사항'));
   }
 });
 
-test('1-2. 겹침이 없는 이력(프랑스 두 봉지 모두 필수, 싱가포르)에는 설명이 없다', async () => {
-  const [both, sg] = await saved([{ snapshot: fr_both_snapshot(), title: '이력 FR · 두 봉지 필수' }, { snapshot: sg_source_snapshot({}), title: '이력 SG' }]);
-  assert.deepEqual(rows_of(both.snapshot).find((row) => row.id === 'eu_comp')!.units!.map((unit) => unit.status), ['필수', '필수']);
-  for (const record of [both, sg]) {
-    assert.equal(screen_overlap(record.snapshot), null, '상세 화면도 겹침 안내 없음');
-    assert.deepEqual(overlap_notes(rows_of(record.snapshot)), []);
-    for (const kind of kinds) {
-      const html = history_print_html(record.summary, record.snapshot);
-      assert.ok(!html.includes('data-print-overlap'), `${record.summary.title} ${kind}`);
-      assert.ok(!text_of(html).includes('모두 포함됩니다'));
-    }
-  }
+// 대기 목록의 공식 배지(2026-12-09): 저장된 공식 여부·배지명으로 본문과 같은 배지, 판정은 대기 그대로, 시연 항목은 배지 없음.
+test('‘적용 여부 확인 필요’ 줄: SG 가공란 ‘SFA 공식 규칙’, FR 미확정 봉지 ‘EU 공식 규칙’, 시연 항목은 배지 없음', async () => {
+  const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
+  const line = (html: string, key: string) => {
+    const lines = [...html.matchAll(/<li data-export-check="([^"]+)">([^]*?)<\/li>/g)].filter((m) => m[1] === key);
+    assert.equal(lines.length, 1, `대기 목록 ${key} 한 줄`);
+    return lines[0][2];
+  };
+  const badge = (html: string) => [...html.matchAll(/<span class="official">([^<]*)<\/span>/g)].map((m) => m[1]);
+  const sg_html = history_print_html(sg.summary, sg.snapshot);
+  const fr_html = history_print_html(fr.summary, fr.snapshot);
+  // 전제: 저장 이력의 공식 여부·판정
+  const egg = rows_of(sg.snapshot).find((row) => row.id === 'sfa_processed_egg')!;
+  assert.equal(egg.official, true); assert.equal(egg.status, '판정 대기');
+  const comp = rows_of(fr.snapshot).find((row) => row.id === 'eu_comp')!;
+  assert.equal(comp.official_label, 'EU 공식 규칙');
+  assert.equal(comp.units!.find((unit) => unit.name === '상온 치즈 분말 봉지')!.status, '판정 대기');
+
+  const egg_line = line(sg_html, 'sfa_processed_egg');
+  assert.deepEqual(badge(egg_line), ['SFA 공식 규칙']);
+  assert.ok(egg_line.startsWith('가공란 승인 출처·위생증명서 (달걀 자체 형태가 든 식품) <span class="official">SFA 공식 규칙</span> <small>· 확인 · '), '이름 바로 뒤 본문과 같은 배지');
+  assert.ok(egg_line.includes('제품 정보 확인 필요'), '판정은 대기(확인 사유) 그대로');
+  const bag_line = line(fr_html, 'eu_comp|상온 치즈 분말 봉지');
+  assert.deepEqual(badge(bag_line), ['EU 공식 규칙']);
+  assert.ok(bag_line.includes('적용 대상 확인 필요'));
+  // 같은 목록의 시연 항목은 배지 없음
+  for (const key of ['animal', 'inspection']) assert.deepEqual(badge(line(sg_html, key)), [], `SG 시연 ${key}`);
+  for (const key of ['animal', 'rita', 'inspection']) assert.deepEqual(badge(line(fr_html, key)), [], `FR 시연 ${key}`);
+  // 본문 배지와 같은 모양(같은 class·같은 규칙), 대기 목록 안에서 들여쓰기만 0으로
+  assert.ok(badge(fr_html.slice(0, fr_html.indexOf('<section class="checks"'))).includes('EU 공식 규칙'), '본문 COMP 배지와 같은 표기');
+  assert.match(fr_html, /\.checks \.official \{ text-indent: 0; \}/);
+  // 대기 항목은 본문 표에 올라가지 않는다
+  assert.ok(!keys_of(sg_html, 'data-export-row').includes('sfa_processed_egg') && !keys_of(sg_html, 'data-export-bundle').includes('sfa_processed_egg'));
 });
 
-// 가공란 행에서 이름이 name인 출처 블록(출처 줄 + 근거 위치·주의사항)
-function source_block(html: string, name: string) {
-  const row = html.match(new RegExp(`<tbody class="row" data-print-row="${egg_row_id}">([^]*?)</tbody>`))![1];
-  const blocks = [...row.matchAll(/<div class="source_block" data-print-source>([^]*?)<\/div>|<p class="source">([^]*?)<\/p>/g)];
-  const found = blocks.find((match) => text_of(match[0]).startsWith(name));
-  assert.ok(found, `출처 ${name}`);
-  return { html: found[0], text: text_of(found[0]) };
-}
-const A = { section: '한국 행의 달걀 열', note: '표의 열 정렬은 원본 PDF에서 사람이 대조해야 한다.', main_section: 'A 저장 당시 · Eggs 절 Step 1~3', main_note: null };
-const B = { section: 'B 저장 당시 · 41행 SOUTH KOREA의 Processed 열', note: 'B 저장 당시 · 2026-07-14판 기준이라 새 판이 나오면 열 순서를 다시 본다.', main_section: 'B 저장 당시 · Eggs 절 Step 2', main_note: 'B 저장 당시 · 대표 출처 주의사항' };
-
-test('2. 가공란 승인 수출국 목록: 저장 당시 근거 위치·주의사항이 그 출처 바로 아래, A·B 각자 자기 문구만', async () => {
-  const [a, b] = await saved([{ snapshot: sg_source_snapshot(A), title: '이력 A · 출처 문구' }, { snapshot: sg_source_snapshot(B), title: '이력 B · 출처 문구' }]);
-  const current = sg_sources.sfa_approved_countries;
-  for (const kind of kinds) {
-    const ha = history_print_html(a.summary, a.snapshot);
-    const hb = history_print_html(b.summary, b.snapshot);
-    const block_a = source_block(ha, approved_title);
-    assert.match(block_a.text, new RegExp(`^${approved_title.replace(/[()]/g, '\\$&')} · 확인일 \\S+ https://www\\.sfa\\.gov\\.sg/\\S+ 근거 위치 ${A.section} 확인 시 주의사항 ${A.note}$`));
-    assert.match(block_a.html, /<p class="source_extra" data-print-source-section><b>근거 위치<\/b> 한국 행의 달걀 열<\/p><p class="source_extra" data-print-source-note><b>확인 시 주의사항<\/b> 표의 열 정렬은/);
-    // 대표 출처: 저장된 근거 위치만(주의사항 없음 → 라벨 없음)
-    const main_a = source_block(ha, a.snapshot.groups.flatMap((g) => g.rows).find((row) => row.id === egg_row_id)!.source.name);
-    assert.ok(main_a.text.endsWith(`근거 위치 ${A.main_section}`), main_a.text);
-    assert.ok(!main_a.html.includes('확인 시 주의사항'));
-    const block_b = source_block(hb, approved_title);
-    assert.ok(block_b.text.endsWith(`근거 위치 ${B.section} 확인 시 주의사항 ${B.note}`));
-    assert.ok(source_block(hb, b.snapshot.groups.flatMap((g) => g.rows).find((row) => row.id === egg_row_id)!.source.name).text.endsWith(`근거 위치 ${B.main_section} 확인 시 주의사항 ${B.main_note}`));
-    // 자기 문구만 · 지금 규칙 데이터 문구 아님
-    for (const value of [B.section, B.note, B.main_section, B.main_note]) assert.ok(!text_of(ha).includes(value), `A ${kind}에 B 문구 없음: ${value}`);
-    for (const value of [A.section, A.note, A.main_section]) assert.ok(!text_of(hb).includes(value), `B ${kind}에 A 문구 없음: ${value}`);
-    assert.ok(!block_a.text.includes(current.section) && !block_b.text.includes(current.section), '최신 sg_rules 근거 위치를 다시 읽지 않음');
-    // 빈 라벨·빈 줄 없음
-    for (const html of [ha, hb]) assert.doesNotMatch(html, /<b>(근거 위치|확인 시 주의사항)<\/b>\s*<\/p>/);
-  }
-});
-
-test('2-2. 근거 위치·주의사항이 없는 예전 이력: 출처명·확인일·주소만, 라벨 없음, PDF 정상', async () => {
-  const [old] = await saved([{ snapshot: strip_source_details(sg_source_snapshot(A)), title: undefined as any }]);
-  for (const kind of kinds) {
-    const html = history_print_html(old.summary, old.snapshot);
-    assert.ok(!html.includes('data-print-source'), kind);
-    assert.ok(!/근거 위치|확인 시 주의사항/.test(text_of(html)), kind);
-    const block = source_block(html, approved_title);
-    assert.match(block.text, /^SFA 승인 수출국 목록\(PDF\) · 육류·달걀·달걀 제품 · 확인일 \S+ https:\/\/www\.sfa\.gov\.sg\/\S+$/);
-    assert.match(html, /data-print-end/);
-  }
-});
-
-test('2-3. 한쪽만 있는 경우·공백만 있는 값: 있는 것만, 공백 값은 생략', async () => {
-  const [only_note, blank] = await saved([
-    { snapshot: sg_source_snapshot({ section: null, note: '주의사항만 저장된 출처' }), title: '주의만' },
-    { snapshot: sg_source_snapshot({ section: '   ', note: null }), title: '공백' },
+// 프랑스 COMP 분류(2026-12-09 보완): 서류 ID가 없거나 옛 ID(comp_bcp)인 예전 이력도 저장 당시 항목으로 같은 구역에.
+test('프랑스 COMP: 현재 ID·ID 없는 이력·옛 ID 이력 각각 PDF에서 서류/확인할 업무가 저장 항목대로 한 번씩', async () => {
+  const current = fr_mixed_snapshot();
+  const comp_of = (snapshot: ReviewSnapshot) => rows_of(snapshot).find((row) => row.id === 'eu_comp')!;
+  // ID 없는 이력: 준비 체크 기능 전처럼 COMP 하위 자료에 id·targets가 없다(서류명·담당자는 저장 당시 그대로).
+  const no_id = structuredClone(current);
+  comp_of(no_id).documents = comp_of(no_id).documents!.map(({ name, owner, reference, timing }) => ({ name, owner, ...(reference ? { reference } : {}), ...(timing ? { timing } : {}) }));
+  // 옛 ID 이력(192bf7d 판): comp_certificate·comp_origin·comp_residue·comp_bcp 4개, 국경검사 대비는 입국지 없는 옛 ID·옛 서류명, CHED-P 서류는 없던 판.
+  const old_id = structuredClone(current);
+  comp_of(old_id).documents = comp_of(old_id).documents!.flatMap((doc) =>
+    doc.id === 'comp_chedp_fr' ? [] : doc.id === 'comp_bcp_fr' ? [{ id: 'comp_bcp', name: 'EU 국경검사소(BCP) 검사 대비 · 증명서에 CN 코드 기재(Q&A 4.31)', owner: '현지 수입자' }] : [doc]);
+  const records = await saved([
+    { snapshot: current, title: '프랑스 · 현재 이력' }, { snapshot: no_id, title: '프랑스 · ID 없는 이력' }, { snapshot: old_id, title: '프랑스 · 옛 ID 이력' },
   ]);
-  const one = source_block(history_print_html(only_note.summary, only_note.snapshot), approved_title);
-  assert.ok(one.text.endsWith('확인 시 주의사항 주의사항만 저장된 출처') && !one.text.includes('근거 위치'), one.text);
-  const two = source_block(history_print_html(blank.summary, blank.snapshot), approved_title);
-  assert.ok(!two.html.includes('source_extra'), two.html);
+  const cert = 'EU 공식 증명서 COMP (이행규정 (EU) 2020/2235 부속서 III 제50장) · 냉장 크림 소스 봉지';
+  const chedp = 'TRACES 사전통지 · CHED-P(공통 보건 반입 서류) · 프랑스 입국 BCP · 화물 도착 전 · 냉장 크림 소스 봉지';
+  const origin = '가공 동물성 원료가 EU 승인 시설에서 생산되고 EU 수출이 허용된 국가산임을 보여 주는 자료';
+  const residue = '생산국의 EU 승인 잔류물질 관리계획 또는 이행규정 (EU) 2021/405 부속서 -I 등재 확인';
+  const bcp_now = 'EU 국경검사소(BCP) 검사 대비 · 증명서에 CN 코드 기재(Q&A 4.31) · 프랑스 입국 BCP 검사 필요(면제 없음)';
+  const bcp_old = 'EU 국경검사소(BCP) 검사 대비 · 증명서에 CN 코드 기재(Q&A 4.31)';
+  const expected = [
+    { docs: [cert, chedp], tasks: [origin, residue, bcp_now] },
+    { docs: [cert, chedp], tasks: [origin, residue, bcp_now] },
+    { docs: [cert], tasks: [origin, residue, bcp_old] },
+  ];
+  // PDF 문서의 COMP 묶음 안 줄: 구역(서류/확인할 업무)별 서류명
+  const lines = (html: string, attr: string) => {
+    const bundle = html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('</tbody>', html.indexOf('data-export-bundle="eu_comp"')));
+    return [...bundle.matchAll(new RegExp(`<tr ${attr}="([^"]+)"[^>]*><th scope="row">([^]*?)</th>`, 'g'))].map((m) => ({ key: m[1], name: text_of(m[2]) }));
+  };
+  for (const [index, record] of records.entries()) {
+    const saved_docs = comp_of(record.snapshot).documents!;
+    if (index === 1) assert.ok(saved_docs.every((doc) => doc.id === undefined), '전제: 다시 연 ID 없는 이력에도 ID 없음');
+    if (index === 2) assert.ok(saved_docs.some((doc) => doc.id === 'comp_bcp'), '전제: 옛 ID 그대로 저장');
+    const html = history_print_html(record.summary, record.snapshot);
+    const docs = lines(html, 'data-export-doc');
+    const tasks = lines(html, 'data-export-task');
+    assert.deepEqual(docs.map((line) => line.name), expected[index].docs, `${record.summary.title}: 준비할 서류`);
+    assert.deepEqual(tasks.map((line) => line.name), expected[index].tasks, `${record.summary.title}: 확인할 업무`);
+    // 저장된 하위 자료 = 두 구역 합(빠짐·중복 없음), 줄 키도 한 번씩
+    assert.deepEqual([...docs, ...tasks].map((line) => line.name).sort(), saved_docs.map((doc) => doc.name).sort(), `${record.summary.title}: 저장 항목만 한 번씩`);
+    assert.equal(new Set([...docs, ...tasks].map((line) => line.key)).size, saved_docs.length);
+    // 저장되지 않은 항목을 만들지 않는다(옛 ID 이력에는 CHED-P 없음)
+    if (index === 2) assert.ok(!text_of(html).includes('CHED-P'));
+    // 미확정 봉지는 그대로 확인 목록에만 한 번, 디자인 표시(확인할 업무 머리)는 같다
+    assert.deepEqual(keys_of(html, 'data-export-check').filter((key) => key.startsWith('eu_comp')), ['eu_comp|상온 치즈 분말 봉지']);
+    assert.equal(html.split('<tr class="task_head">').length - 1, 1);
+  }
+  // 세 이력은 같은 줄을 같은 구역·같은 담당자로 낸다(현재·ID 없는 이력은 문서 본문이 줄 키 빼고 같다)
+  const body = (record: typeof records[number]) => history_print_html(record.summary, record.snapshot).slice(0).replace(/data-export-(doc|task)="[^"]+"/g, '').replace(/<dd data-print-date>[^<]*<\/dd>/, '');
+  assert.equal(body(records[1]), body(records[0]));
+});
+
+// ‘준비 시점’ 미기록 안내(2026-12-09): 열에 ‘—’가 하나라도 있으면 표 바로 아래 문서 전체 1회, 모두 기록이면 0회.
+test('준비 시점 ‘—’ 안내: 여러 줄에 —가 있어도 표 바로 아래 1회, 모두 기록이면 0회, 담당자 —만으로는 안 나옴', async () => {
+  const note = '<p class="timing_note" data-print-timing-note>— 개별 준비 시점 미기록</p>';
+  const count = (html: string) => html.split('data-print-timing-note').length - 1;
+  const timings = (html: string) => [...html.matchAll(/<tr data-export-(?:row|doc|task)="[^"]+"[^>]*>[^]*?<td>[^<]*<\/td><td>([^<]*)<\/td><\/tr>/g)].map((m) => m[1]);
+  const summary = { id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never;
+  const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
+  // 프랑스: COMP 하위 자료 5줄이 —(여러 행) → 1회, 위치는 표 바로 아래(적용 여부 확인 필요 앞)
+  const fr_html = history_print_html(fr.summary, fr.snapshot);
+  assert.ok(timings(fr_html).filter((value) => value === '—').length >= 2, '전제: 여러 줄이 —');
+  assert.equal(count(fr_html), 1);
+  assert.ok(fr_html.includes(`</table>\n${note}\n<section class="checks"`), '표 바로 아래, 확인 목록 앞');
+  // 싱가포르 A: 준비 시점이 모두 기록 → 0회
+  const sg_html = history_print_html(sg.summary, sg.snapshot);
+  assert.ok(timings(sg_html).length > 0 && timings(sg_html).every((value) => value !== '—'), '전제: 모두 기록');
+  assert.equal(count(sg_html), 0);
+  assert.ok(!text_of(sg_html).includes('개별 준비 시점 미기록'));
+  // 여러 묶음·단독 행에 —가 흩어져 있어도 1회
+  const many = sg_ready_snapshot('A');
+  const ci = rows_of(many).find((row) => row.id === 'ci')!;
+  many.groups.push({ title: '가상', rows: [
+    { ...ci, id: 'x1', name: '가상 1', timing: '' }, { ...ci, id: 'x2', name: '가상 2', timing: ' ' },
+    { ...ci, id: 'x3', name: '가상 묶음', documents: [{ id: 'a', name: '가상 자료 a', owner: '제조사', timing: '' }, { id: 'b', kind: 'prep', name: '가상 업무 b', owner: '제조사' }] },
+  ] });
+  const many_html = history_print_html(summary, many);
+  assert.equal(timings(many_html).filter((value) => value === '—').length, 4);
+  assert.equal(count(many_html), 1);
+  // 담당자만 —이고 준비 시점은 모두 기록 → 0회
+  const owner_only = sg_ready_snapshot('A');
+  owner_only.groups.push({ title: '가상', rows: [{ ...ci, id: 'y1', name: '담당 미정', owner: '' }] });
+  const owner_html = history_print_html(summary, owner_only);
+  assert.deepEqual(export_cells(owner_html, 'data-export-row', 'y1'), ['담당 미정', '—', '선적별']);
+  assert.equal(count(owner_html), 0);
 });

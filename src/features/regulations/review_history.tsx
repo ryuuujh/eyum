@@ -5,9 +5,9 @@
 //   - 목록은 최신순(이력 제목, 제품명·수출국·저장일시, 판정 대기 건수). 제목은 저장할 때 정한 값이고, 제목 칸 이전 이력은
 //     ‘제품명 · 수출국명 · 저장일’ 형식으로 보인다(result_title.ts title_of, 2026-12-09). 같은 제품·국가를 여러 번 저장하면 각각 따로 보인다. 항목을 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
 //   - 계정이 바뀌면 화면이 이 창을 새로 만든다(selected_products.tsx의 key). 늦게 도착한 응답은 요청 번호로 버린다.
-//   - PDF 출력(2026-12-09, 3차에 종류 선택 제거): 결과를 정상적으로 불러온 상세에서 제목 옆 ‘PDF 출력’을 누르면 바로 체크리스트 인쇄 창.
-//     이 상세의 요약과 저장 스냅샷만으로 인쇄 문서를 만들고(history_print.ts) 브라우저 인쇄 창을 연다. 저장 요청은 없고, 인쇄 창을 닫으면
-//     같은 상세로 돌아와 ‘PDF 출력’ 버튼에 초점을 둔다. 필터·행 접힘과 무관하게 전체 체크리스트를 펼쳐 출력한다.
+//   - PDF 출력(2026-12-09, 5차): 결과를 정상적으로 불러온 상세에서 제목 옆 ‘PDF 출력’을 누르면 바로 인쇄 창. 저장 스냅샷으로
+//     공유용 ‘수출 준비 서류 목록’을 만든다(history_print.ts, 화면 필터·펼침과 무관). 저장 요청은 없고, 인쇄 창을 닫으면
+//     같은 상세로 돌아와 ‘PDF 출력’ 버튼에 초점을 둔다.
 //   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -81,6 +81,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     printing.current = true;
     set_print_failed(false);
     try {
+      // 저장 스냅샷으로 만든 ‘수출 준비 서류 목록’(화면 필터·펼침과 무관)
       await open_history_print(detail.summary, detail.snapshot, dialog.current);
     } catch {
       if (id === request.current) set_print_failed(true);

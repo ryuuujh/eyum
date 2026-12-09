@@ -1,0 +1,150 @@
+// 이력 ‘PDF 출력’ = 공유용 ‘수출 준비 서류 목록’(2026-12-09 5차) — 격리 브라우저 시험.
+//   ① 같은 이력은 화면 필터·펼침을 바꿔도 같은 목록: 싱가포르 A·프랑스 COMP 혼합 이력을 상세로 열고
+//      처음 상태 / 모든 행 접기 / 모든 행 펼치기 / 필터 ‘필수’ / 필터 ‘판정 대기’ 각각 ‘PDF 출력’ → 인쇄 틀 문서가 모두 같다(화면 상태는 그대로 유지).
+//   ② 실제 PDF(Chrome 인쇄 엔진, A4 세로): CI·PL 모두, 진행 표시 없음, 한글 글자 추출, 쪽 수. 예시 PDF를 REG_PRINT_OUT(없으면 임시 폴더)에 남긴다.
+//   ③ 긴 목록(가상 이력 · 필수 60행): 글자 크기 그대로 여러 쪽, 쪽마다 열 제목 반복, 모든 행 한 번씩.
+// 이력은 가상 스냅샷을 격리 화면의 localStorage 가짜 Supabase(eyum_fake_db)에 넣어 만든다. 실제 팀 DB·Storage·기업 원본 없음.
+// REG_BROWSER_URL=http://localhost:3967 node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_screen_browser_test.mts
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { extractText, getDocumentProxy } from 'unpdf';
+import { chrome_path, launch_browser } from './browser_cdp.mts';
+import { history_print_frame_id, history_print_html } from '../src/features/regulations/history_print.ts';
+import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
+import { fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
+
+const base = process.env.REG_BROWSER_URL;
+const skip = !base ? 'REG_BROWSER_URL 없음(격리 화면을 띄운 뒤 실행)' : !chrome_path ? 'Chrome 없음' : false;
+const out = process.env.REG_PRINT_OUT ?? path.join(tmpdir(), 'eyum_history_print');
+type Browser = Awaited<ReturnType<typeof launch_browser>>;
+
+const records: { id: string; name: string; title: string; snapshot: ReviewSnapshot }[] = [
+  { id: 'rec-sg-a', name: 'sg', title: '싱가포르 A · CI 완료·PL 미완료', snapshot: sg_ready_snapshot('A') },
+  { id: 'rec-fr', name: 'fr', title: '프랑스 · COMP 봉지별 판정 다름', snapshot: fr_mixed_snapshot() },
+];
+const squeeze = (text: string) => text.replace(/\s+/g, '');
+
+const H = `
+  const wait = (ms) => new Promise((d) => setTimeout(d, ms));
+  const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await wait(80); } throw new Error('timeout ' + fn); };
+  const detail = () => document.querySelector('[data-history-detail]');
+  const filter_buttons = () => [...(detail()?.querySelectorAll('[aria-label="적용 상태 필터"] button') ?? [])];
+  const filter_now = () => filter_buttons().find((x) => x.getAttribute('aria-pressed') === 'true')?.innerText ?? '';
+  const pick = async (label) => { filter_buttons().find((x) => x.innerText.startsWith(label)).click(); await until(() => filter_now().startsWith(label)); };
+  const view = () => ({ filter: filter_now(), rows: [...detail().querySelectorAll('[data-row-line]')].map((x) => x.dataset.rowLine).join(','),
+    open: [...detail().querySelectorAll('details[data-row][open]')].map((x) => x.dataset.row).join(',') });
+  const stored = () => JSON.stringify(['eyum_fake_db', 'eyum_fake_result_requests', 'eyum_fake_uploads'].map((k) => localStorage.getItem(k)));
+`;
+async function seed(b: Browser) {
+  const now = Date.now();
+  const rows = records.map((item, index) => ({
+    owner_id: 'demo-a', id: item.id, request_id: item.id, product_code: item.snapshot.product.code, product_name: item.snapshot.product.name,
+    country_code: item.snapshot.country.code.toUpperCase(), pending_count: item.snapshot.pending_count,
+    saved_at: new Date(now - (index + 1) * 3600000).toISOString(), snapshot: item.snapshot, snapshot_version: 1, title: item.title,
+  }));
+  await b.open(`${base}/regulations?country=sg&demo_user=a`);
+  await b.evaluate(`localStorage.clear(); localStorage.setItem('eyum_fake_db', ${JSON.stringify(JSON.stringify({ regulation_review_drafts: [], regulation_review_results: rows, regulation_evidence_files: [] }))}); return 1;`);
+  await b.open(`${base}/regulations?country=sg&demo_user=a`);
+  await b.until(`(() => { const x = document.querySelector('[data-history-open]'); return x && Object.keys(x).some((k) => k.startsWith('__reactProps$')); })()`, 90000);
+}
+async function open_item(b: Browser, title: string) {
+  await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();
+    if (detail()) document.querySelector('[data-history-back]').click();
+    const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
+    item.click(); await until(() => document.querySelector('[data-history-print]') && filter_buttons().length); return 1;`);
+}
+// 화면 상태를 바꾼 뒤 ‘PDF 출력’ 한 번 → 인쇄 틀 문서와 인쇄 전·후 화면 상태(print()는 헤드리스라 세는 것으로 바꾼다)
+async function print_in(b: Browser, setup: string) {
+  return b.evaluate<{ html: string; printed: number; stored_same: boolean; before: object; after: object }>(`${H}
+    ${setup}
+    await wait(150);
+    const before = view(); const s = stored();
+    window.__docs = []; window.__printed = 0;
+    const mo = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.id === ${JSON.stringify(history_print_frame_id)}) {
+      window.__docs.push(n.srcdoc); n.contentWindow.print = () => { window.__printed += 1; };
+    } });
+    mo.observe(document.querySelector('dialog[open]'), { subtree: true, childList: true });
+    document.querySelector('[data-history-print]').click();
+    await until(() => window.__docs.length === 1 && window.__printed === 1);
+    await until(() => !document.getElementById(${JSON.stringify(history_print_frame_id)}), 5000);
+    mo.disconnect();
+    return { html: window.__docs[0], printed: window.__printed, stored_same: stored() === s, before, after: view() };`);
+}
+async function to_pdf(page: Browser, html: string, name: string) {
+  const file = path.join(out, `${name}.html`);
+  writeFileSync(file, html);
+  await page.open(pathToFileURL(file).href);
+  await page.evaluate(`await document.fonts.ready; return 1;`);
+  const pdf = await page.print_pdf();
+  writeFileSync(path.join(out, `${name}.pdf`), pdf);
+  const { text, totalPages } = await extractText(await getDocumentProxy(new Uint8Array(pdf)), { mergePages: false });
+  const sizes = await page.evaluate<string[]>(`return [...new Set([...document.querySelectorAll('tbody.single th, tbody.single td, tr.sub th, tr.sub td')].map((x) => getComputedStyle(x).fontSize))];`);
+  return { pages: totalPages, text: text as string[], sizes };
+}
+
+const states: { name: string; setup: string }[] = [
+  { name: '처음 상태', setup: '' },
+  { name: '모든 행 접기', setup: `for (const d of detail().querySelectorAll('details[data-row]')) d.open = false;` },
+  { name: '모든 행 펼치기', setup: `for (const d of detail().querySelectorAll('details[data-row]')) d.open = true;` },
+  { name: '필터 필수', setup: `await pick('필수');` },
+  { name: '필터 판정 대기 + 하나만 펼침', setup: `await pick('판정 대기'); detail().querySelectorAll('details[data-row]').forEach((d, i) => { d.open = i === 0; });` },
+];
+
+test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 목록, 싱가포르·프랑스 예시 PDF, 긴 목록의 쪽 나눔', { skip, timeout: 600000 }, async () => {
+  mkdirSync(out, { recursive: true });
+  const b = await launch_browser(9631);
+  const page = await launch_browser(9632);
+  const pages: Record<string, number> = {};
+  try {
+    await b.viewport(1280, 1000);
+    await seed(b);
+    for (const record of records) {
+      await open_item(b, record.title);
+      const docs: string[] = [];
+      const views = new Set<string>();
+      for (const state of states) {
+        const printed = await print_in(b, state.setup);
+        assert.equal(printed.printed, 1, `${record.name} ${state.name}: print() 1회`);
+        assert.ok(printed.stored_same, `${record.name} ${state.name}: 저장 요청 0`);
+        assert.deepEqual(printed.after, printed.before, `${record.name} ${state.name}: 인쇄 뒤 화면 필터·펼침 그대로`);
+        views.add(JSON.stringify(printed.before));
+        docs.push(printed.html);
+      }
+      assert.equal(views.size, states.length, `${record.name}: 전제 — 다섯 화면 상태가 서로 다르다`);
+      for (const [index, html] of docs.entries()) assert.equal(html, docs[0], `${record.name}: ‘${states[index].name}’ 출력 = 처음 상태 출력`);
+      // 인쇄 문서 본문 = 저장 스냅샷으로 만든 문서(검토일 칸 빼고)
+      const body = (html: string) => html.slice(html.indexOf('<body')).replace(/<dd data-print-date>[^<]*<\/dd>/, '');
+      const summary = { product_name: record.snapshot.product.name, country: record.snapshot.country.code, saved_at: '' } as never;
+      assert.equal(body(docs[0]), body(history_print_html(summary, record.snapshot)));
+
+      const pdf = await to_pdf(page, docs[0], `export_${record.name}`);
+      pages[record.name] = pdf.pages;
+      const text = squeeze(pdf.text.join(''));
+      assert.ok(text.startsWith(squeeze(`수출 준비 서류 목록 제품명 ${record.snapshot.product.name} 수출국 ${record.snapshot.country.name} 검토일 20`)), `${record.name}: 머리`);
+      assert.ok(text.includes(squeeze('준비할 서류 담당자 준비 시점')));
+      for (const name of ['상업송장 (CI)', '포장명세서 (PL)', '적용 여부 확인 필요']) assert.ok(text.includes(squeeze(name)), `${record.name}: ${name}`);
+      for (const absent of ['완료', '✓', '/5', '.pdf', '해당 없음', '자료 확인일']) assert.ok(!text.includes(absent), `${record.name}: ${absent} 없음`);
+      assert.equal(pdf.pages, 1, `${record.name}: 한 장`);
+    }
+
+    // 긴 목록: 필수 60행(가상) → 여러 쪽, 쪽마다 열 제목, 글자 크기 그대로, 행마다 한 번
+    const long = sg_ready_snapshot('A');
+    const ci = long.groups[1].rows[0];
+    long.groups.push({ title: '가상 긴 목록', rows: Array.from({ length: 60 }, (_, i) => ({ ...ci, id: `long_${i + 1}`, name: `가상 서류 ${String(i + 1).padStart(2, '0')}호 · 쪽 나눔 확인`, owner: '가상 담당자', timing: '선적별' })) });
+    const long_html = history_print_html({ product_name: '긴 목록 시험', country: 'sg', saved_at: '2026-12-09T00:00:00Z' } as never, long);
+    const long_pdf = await to_pdf(page, long_html, 'export_long_list');
+    pages.long_list = long_pdf.pages;
+    assert.ok(long_pdf.pages >= 2, '여러 쪽');
+    for (const [index, page_text] of long_pdf.text.entries()) assert.ok(squeeze(page_text).includes(squeeze('준비할 서류 담당자 준비 시점')), `${index + 1}쪽 열 제목`);
+    const all = squeeze(long_pdf.text.join(''));
+    for (let i = 1; i <= 60; i += 1) assert.equal(all.split(squeeze(`가상 서류 ${String(i).padStart(2, '0')}호`)).length - 1, 1, `가상 서류 ${i}호 한 번`);
+    assert.deepEqual(long_pdf.sizes, ['13.3333px'], '본문 줄은 모두 10pt(축소 없음)');
+  } finally {
+    b.close(); page.close();
+    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify(pages));
+  }
+});
