@@ -38,7 +38,8 @@ export type StatusHint = Record<string, { status: string; note: string | null }>
 
 // 칸 색은 테두리 · 배경을 바꿔 끼운다 (ui.input의 회색 테두리 · 흰 배경을 빼고 붙임)
 const bare = ui.input.replace('border-slate-300 bg-white ', '');
-const TONE = { read: 'border-sky-200 bg-sky-50 text-sky-900', empty: 'border-amber-300 bg-amber-50', plain: 'border-slate-300 bg-white' };
+const TONE = { read: 'border-emerald-200 bg-white',   // 12/9 채채: 파란 바탕·파란 글씨 대신 흰 바탕+옅은 초록 테두리 (오른쪽 '자료' 표시는 그대로)
+  empty: 'border-amber-300 bg-amber-50', plain: 'border-slate-300 bg-white' };
 const input = `${bare} ${TONE.plain}`;
 // 숫자 옆 단위 · 통화 선택: input의 w-full이 폭을 덮지 않게 뺀다
 const unit_sel = `${ui.input.replace('w-full ', '')} w-24 flex-none`;
