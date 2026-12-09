@@ -123,6 +123,30 @@ export function to_seoul_text(date_key: string, time: string, time_zone: string)
   return `${format_date_ko(date_key_in_zone(instant, hq_timezone))} ${format_clock(instant, hq_timezone)}`;
 }
 
+/**
+ * 캘린더·날짜 목록·다가오는 일정에 보여 줄 모양: 현지 시간으로 넣은 시간 일정은 한국 날짜·시간으로 바꾼 사본
+ * (예: 텍사스 12/6 20:00 ~ 21:00 → 한국 12/7 11:00 ~ 12:00). 저장 값은 그대로이고 상세·수정은 원래 일정을 쓴다.
+ * 종일 일정은 '그 나라의 그날'이 핵심이라 입력한 날짜 그대로(한국 시간으로 바꾸면 하루가 이틀에 걸침). 한국 시간 일정도 그대로.
+ */
+export function to_korea_view<
+  T extends { start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null; timezone: string; timezone_place?: string | null },
+>(event: T): T {
+  if (event.all_day || event.timezone === hq_timezone || !event.start_time || !event.end_time) return event;
+  if (!/^\d{2}:\d{2}$/.test(event.start_time) || !/^\d{2}:\d{2}$/.test(event.end_time) || !is_valid_time_zone(event.timezone)) return event;
+  const start = zoned_wall_time_to_utc(event.start_date, event.start_time, event.timezone);
+  const end = zoned_wall_time_to_utc(event.end_date, event.end_time, event.timezone);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return event;
+  return {
+    ...event,
+    start_date: date_key_in_zone(start, hq_timezone),
+    end_date: date_key_in_zone(end, hq_timezone),
+    start_time: format_clock(start, hq_timezone),
+    end_time: format_clock(end, hq_timezone),
+    timezone: hq_timezone,
+    timezone_place: null,
+  };
+}
+
 // ---------------- 월간 캘린더 ----------------
 
 export type MonthRef = { year: number; month: number };
@@ -232,6 +256,8 @@ export type EventInput = {
   start_time: string | null;
   end_time: string | null;
   timezone: string;
+  /** 현지 시간대로 넣을 때 고른 지역 이름 (예: 텍사스). 나라 안 시각이 하나거나 한국 시간이면 null */
+  timezone_place?: string | null;
   country_code: string | null;
   memo: string;
 };

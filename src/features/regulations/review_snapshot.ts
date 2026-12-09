@@ -3,12 +3,16 @@
 //   - 규제 검토에 필요한 값만 담는다: 제품명·코드, 수출국, HS 상태, 검토에 쓴 제품 관리 확인값과 답·입력, 체크리스트 행(판정·사유·담당자·
 //     남은 확인 사항·공식/시연 표시·출처와 확인일). 제품 API 응답 전체(영양·라벨·제조사 등)나 기업 원본 자료는 넣지 않는다.
 //   - 필터와 무관하게 모든 행을 담는다(필터는 보는 방법일 뿐).
+//   - ‘준비 완료’(2026-12-07, 선택 필드): 체크할 수 있는 항목(ready_checks.ts ready_items)에 그 순간의 체크 여부를 true/false로 남긴다.
+//     행 단위 항목은 row.ready, 서류 단위 항목은 documents[].ready. 이 필드가 없는 예전 이력은 ‘기록 없음’이다(미체크로 보이지 않는다).
+//   - 증빙(2026-12-07, 선택 필드): 그 순간 그 항목에 연결된 증빙 파일(evidence.ts EvidenceRef: 파일 ID·파일명)을 row.evidence·documents[].evidence에
+//     남긴다. 파일 내용·저장 경로는 넣지 않는다. 이력은 이 ID로 당시 파일을 연다(파일은 바뀌지 않는다). 첨부가 없으면 필드도 없다.
 import type { Country } from "@/lib/workspace_navigation";
 import type { SharedField } from "@/features/products/share";
 import { build_checklist, classification_sources, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
 import {
-  animal_finding, classification, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
+  animal_finding, classification, input_value_label, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
   type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
 } from "./screening";
 import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amount_question_id } from "./sfa_meat_fat";
@@ -16,10 +20,14 @@ import { fr_comp_finding } from "./eu_composite";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import { fact_question_id, target_of } from "./sg_rule_engine";
 import { sg_facts } from "./sg_rules";
+import { ready_items, ready_key, type ReadyKeys } from "./ready_checks";
+import type { SfaDocument } from "./sfa_meat_fat";
+import type { EvidenceRef } from "./evidence";
 
 export const snapshot_version = 1;
 export type SnapshotNeed = { label: string; text: string; target: string };
-export type SnapshotRow = Omit<ChecklistRow, "needs"> & { waiting?: SnapshotNeed[] };
+export type SnapshotDocument = SfaDocument & { ready?: boolean; evidence?: EvidenceRef };
+export type SnapshotRow = Omit<ChecklistRow, "needs" | "documents"> & { waiting?: SnapshotNeed[]; documents?: SnapshotDocument[]; ready?: boolean; evidence?: EvidenceRef };
 export type SnapshotFact = { label: string; value: string };
 export type SnapshotWording = "ai" | "base" | "unrecorded";
 export type ReviewSnapshot = {
@@ -38,7 +46,9 @@ export type ReviewSnapshot = {
   parts: { name: string; amount: string; lines: string[] }[];
   // question: 답할 때 화면에 보인 질문 문구(2026-12-05 보완). wording: 그 문구의 출처(ai·base), unrecorded = 답한 시점 문구 기록이 없는 답(예전 초안)이라
   // 지금 기본 제목을 적었다는 뜻. 예전 저장 이력에는 wording이 없다(그대로 연다).
-  answers: { label: string; question: string; answer: string; inputs: SnapshotFact[]; wording?: SnapshotWording }[];
+  // part·topic(2026-12-06): 구성품 질문이면 결과를 저장한 시점의 구성품 표시(번호 붙은 이름)와 질문 분류. label = part + topic.
+  //   이력 화면은 ‘결과 저장 시점 구성품 · {part}’로 보인다(답변 당시 질문 원문 question과 번호가 다를 수 있음). 완제품 질문·예전 이력에는 없다(label 그대로).
+  answers: { label: string; part?: string; topic?: string; question: string; answer: string; inputs: SnapshotFact[]; wording?: SnapshotWording }[];
   unanswered: { label: string; question: string }[];
   groups: { title: string; rows: SnapshotRow[] }[];
   official_label: string | null;
@@ -62,9 +72,10 @@ export const numbered_name = (part: ReviewProduct["parts"][number]) => part.disp
 
 // 저장·표시할 체크리스트 값. title_of: 질문 제목(싱가포르 SFA 질문은 AI 문구일 수 있다. 화면에 보인 제목을 그대로 남긴다).
 // wording_of: 답한 질문의 문구 출처(화면이 input.shown으로 정한다). 없으면 기록하지 않는다(시험·예전 호출).
+// ready: 이 국가 검토에서 ‘준비 완료’로 체크한 키(화면 상태 그대로). 없으면 준비 상태를 기록하지 않는다(시험·예전 호출).
 export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,
   title_of: (question: Question) => string = (question) => question.title,
-  wording_of?: (question: Question) => SnapshotWording): ReviewSnapshot {
+  wording_of?: (question: Question) => SnapshotWording, ready?: ReadyKeys, evidence?: ReadonlyMap<string, EvidenceRef>): ReviewSnapshot {
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
   const code = classification(product, steam_answer(product, answers), country.code);
@@ -118,17 +129,34 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     const value = answers[question.id]!;
     const inputs = (question.inputs ?? [])
       .filter((item) => (!item.when || item.when.includes(value)) && (texts[item.id] ?? "").trim())
-      .map((item) => ({ label: item.label, value: texts[item.id]!.trim() }));
+      .map((item) => ({ label: item.label, value: input_value_label(item, texts[item.id]!.trim()) }));
     const wording = wording_of?.(question);
-    return { label: question.label, question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs,
+    return { label: question.label, ...(question.part && question.topic ? { part: question.part, topic: question.topic } : {}), question: title_of(question), answer: question.options.find((option) => option.value === value)?.label ?? value, inputs,
       ...(wording ? { wording } : {}) };
   });
 
+  // 체크할 수 있는 항목에 그 순간의 체크 여부를 붙인다(행 단위 → row.ready, 서류 단위 → documents[].ready).
+  //   대상 범위가 있는 서류는 범위까지 같은 기록만 체크로 본다(ready_checks.ts). 서류의 targets(구성품 질문 ID)는 화면이 체크 기록을 만들 때 쓴다.
+  //   증빙은 같은 항목의 기록(entry)으로 찾는다(evidence: 기록 → 파일). 체크 기록이 없어도(ready 없음) 증빙은 붙인다.
+  const checked = ready ? new Set(ready) : null;
+  const with_ready = (row: SnapshotRow): SnapshotRow => {
+    const items = checked || evidence?.size ? ready_items(row) : [];
+    if (!items.length) return row;
+    const entry = new Map(items.map((item) => [item.key, item.entry]));
+    const marks = (key: string) => {
+      const value = entry.get(key);
+      if (value === undefined) return {};
+      const file = evidence?.get(value);
+      return { ...(checked ? { ready: checked.has(value) } : {}), ...(file ? { evidence: { id: file.id, name: file.name } } : {}) };
+    };
+    if (row.documents?.length) return { ...row, documents: row.documents.map((doc) => (doc.id ? { ...doc, ...marks(ready_key(row.id, doc.id)) } : doc)) };
+    return { ...row, ...marks(row.id) };
+  };
   const snapshot_rows = (list: ChecklistRow[]): SnapshotRow[] => list.map(({ needs, ...row }) => {
     const need = row_waiting_questions({ id: row.id, needs }, waiting, questions);
-    return need.length
+    return with_ready(need.length
       ? { ...row, waiting: need.map(({ question, input, target }) => ({ label: question.label, text: input ? `${input.label} 입력` : title_of(question), target })) }
-      : row;
+      : row);
   });
 
   return {

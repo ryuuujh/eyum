@@ -51,9 +51,20 @@ function format_day(iso: string) {
   return parts.replaceAll("-", ".");
 }
 
-/** 내용 비교용: 칸(문단)의 원문·번역 글과 무시한 경고만 (화면 기준 글·검수 완료 글 기록은 뺀다) */
+/** 이미지 비교용 짧은 열쇠 (data URL 전체를 비교 글에 넣지 않게): 길이·끝 32자·크기·자리·정렬 */
+const image_key = (block: DocBlock) => (block.image ? `${block.image.data_url.length}:${block.image.data_url.slice(-32)}:${block.image.width_mm ?? ""}:${block.image.position ?? ""}:${block.image.align ?? ""}:${block.image.offset_x_mm ?? ""}:${block.image.offset_y_mm ?? ""}:${block.image.height_mm ?? ""}` : null);
+/** 펜으로 그린 획 비교용 (2026-12-08) */
+const ink_key = (block: DocBlock) => (block.ink?.length ? JSON.stringify(block.ink) : null);
+
+/** 내용 비교용: 칸(문단)의 원문·번역 글과 무시한 경고, 칸 이미지만 (화면 기준 글·검수 완료 글 기록은 뺀다) */
 const targets_of = (blocks: DocBlock[]) =>
-  JSON.stringify(blocks.map((block) => (block.kind === "table" ? block.rows.map((row) => row.cells.map((cell) => [cell.source, cell.target, cell.ignored ?? []])) : [block.source, block.target, block.ignored ?? []])));
+  JSON.stringify(
+    blocks.map((block) =>
+      block.kind === "table"
+        ? [block.rows.map((row) => row.cells.map((cell) => [cell.source, cell.target, cell.ignored ?? []])), image_key(block), ink_key(block), block.align ?? null]
+        : [block.source, block.target, block.ignored ?? [], image_key(block), ink_key(block)],
+    ),
+  );
 
 function type_label(mime: string) {
   if (mime === "application/pdf") return "PDF";
@@ -96,6 +107,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const [current_id, set_current_id] = useState<string | null>(null);
   const [target_lang, set_target_lang] = useState("en");
   const [work, set_work] = useState<Work>({ blocks: [], country: null, label: "", ai_model: null });
+  // 번역문이 통째로 바뀐 횟수 (번역본 칸의 펜 되돌리기 기록을 그 번역문에서만 쓰게)
+  const [doc_gen, set_doc_gen] = useState(0);
   const [saved, set_saved] = useState<CoaTranslation | null>(null);
   const [dirty, set_dirty] = useState(false);
   const [busy, set_busy] = useState("");
@@ -192,6 +205,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_saved(record);
       // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
       set_work(record ? { blocks: with_saved_baseline(record.blocks), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      set_doc_gen((n) => n + 1);
       set_dirty(false);
       set_message(null);
       try {
@@ -203,25 +217,50 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     [],
   );
 
-  // 처음: 보관함 불러오고, 마지막에 작업한 CoA(없으면 최근 등록)를 연다
+  // 처음: 보관함 불러오고, 주소에 번역본이 있으면(HOME '이어서 할 작업'의 [이어서]: ?coa=원본 id&lang=언어) 그것을,
+  // 없으면 마지막에 작업한 CoA(없으면 최근 등록)를 연다
   useEffect(() => {
     let active = true;
     (async () => {
       const lists = await refresh();
       if (!active) return;
       set_loaded(true);
-      if (!lists || !lists.next_originals.length) return;
+      // 주소로 연 번역본. 한 번 읽고 주소에서 뺀다 (새로고침·다른 성적서로 옮긴 뒤에도 다시 끌려오지 않게, ?country=는 그대로)
+      const query = new URLSearchParams(window.location.search);
+      const wanted_id = query.get("coa");
+      const wanted_lang = query.get("lang");
+      if (wanted_id !== null || wanted_lang !== null) {
+        query.delete("coa");
+        query.delete("lang");
+        const rest = query.toString();
+        window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+      }
+      if (!lists) return;
+      if (wanted_id) {
+        const wanted = lists.next_originals.find((item) => item.id === wanted_id);
+        const has_translation = Boolean(wanted && wanted_lang && lists.next_translations.some((item) => item.original_id === wanted_id && item.target_lang === wanted_lang));
+        if (wanted && has_translation) return load(wanted, wanted_lang ?? undefined, lists.next_translations);
+        // 원본은 있고 그 언어 번역본만 지워졌으면 그 원본(최근 번역본)을, 원본도 없으면 평소처럼 연다
+        if (wanted) load(wanted, undefined, lists.next_translations);
+        else open_last(lists);
+        set_message({ kind: "error", text: wanted ? "HOME에서 연 번역본을 찾지 못했습니다(지워졌을 수 있음). 이 성적서의 최근 번역본을 열었습니다." : "HOME에서 연 CoA를 찾지 못했습니다(지워졌을 수 있음)." });
+        return;
+      }
+      open_last(lists);
+    })();
+    /** 마지막에 작업한 CoA(없으면 최근 등록)를 연다. 마지막에 [닫기]로 닫았으면 초기 화면 그대로 */
+    function open_last(lists: { next_originals: CoaOriginal[]; next_translations: CoaTranslation[] }) {
+      if (!lists.next_originals.length) return;
       let last: { id?: string; lang?: string; closed?: boolean } = {};
       try {
         last = JSON.parse(window.localStorage.getItem(last_key) ?? "{}");
       } catch {
         last = {};
       }
-      // 마지막에 [닫기]로 닫았으면 초기 화면 그대로 둔다
       if (last.closed) return;
       const first = lists.next_originals.find((item) => item.id === last.id) ?? [...lists.next_originals].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
       load(first, first.id === last.id ? last.lang : undefined, lists.next_translations);
-    })();
+    }
     fetch("/certificates/api/ai", { cache: "no-store" })
       .then((response) => response.json())
       .then((body: AiInfo) => active && set_ai(body))
@@ -288,7 +327,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     return body;
   }
 
-  /** 화면이 바뀐 뒤 끝난 AI 번역: 요청한 성적서·언어의 번역본에만 '임시 저장'으로 넣는다 (지금 화면은 건드리지 않음) */
+  /** 화면이 바뀐 뒤 끝난 AI 번역: 요청한 성적서·언어의 번역본에만 '임시 저장'(검수 완료본이었으면 '재검수 필요')으로 넣는다 (지금 화면은 건드리지 않음) */
   async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }) {
     if (!(await get_original(job.original.id))) {
       set_message({ kind: "error", text: `"${job.original.title}" 원본이 번역 중에 삭제되어, 끝난 번역 결과는 저장하지 않았습니다.` });
@@ -297,9 +336,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const all = await list_translations();
     const existing = all.find((translation) => translation.original_id === job.original.id && translation.target_lang === job.lang) ?? null;
     const now = new Date().toISOString();
-    const entry = { at: now, by: author, action: "AI 번역 (다른 화면으로 이동한 뒤 완료) → 임시 저장" };
+    // 검수 완료본(재검수 필요 포함)을 다시 번역하면 재검수 필요. 마지막 검수 완료 기록은 남기고, 다시 번역한 사람을 승인자로 적지 않는다
+    const next_status: CoaStatus = existing && (existing.status === "approved" || existing.status === "needs_rereview") ? "needs_rereview" : "draft";
+    const entry = { at: now, by: author, action: `AI 번역 (다른 화면으로 이동한 뒤 완료) → ${status_labels[next_status]}` };
     const record: CoaTranslation = existing
-      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: "draft", approved_at: null, approved_by: null, pages_confirmed: undefined, updated_at: now, updated_by: author, edited_at: now, history: [...existing.history, entry].slice(-50) }
+      ? { ...existing, blocks: body.blocks, ai_model: body.model, status: next_status, pages_confirmed: undefined, updated_at: now, updated_by: author, edited_at: now, history: [...existing.history, entry].slice(-50) }
       : {
           id: new_id(),
           original_id: job.original.id,
@@ -347,7 +388,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (has_any_target(work.blocks)) {
       const ok = await ask({
         title: "AI 다시 번역",
-        message: `지금 번역문이 새 AI 번역 결과로 모두 바뀝니다. 직접 수정한 내용도 사라집니다.${saved?.status === "approved" ? " 검수 완료된 번역본이므로, 저장하면 다시 '임시 저장' 상태가 됩니다." : ""}`,
+        message: `지금 번역문이 새 AI 번역 결과로 모두 바뀝니다. 직접 수정한 글과 넣은 이미지·펜으로 그린 것도 모두 사라집니다.${saved?.status === "approved" ? " 검수 완료된 번역본이므로, 저장하면 '재검수 필요' 상태가 됩니다." : ""}`,
         confirm: "다시 번역",
         danger: true,
       });
@@ -372,7 +413,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
       const body = { blocks: with_ai_baseline(align_tables_to_source(reply.blocks, job.original.source_text)), model: reply.model };
       if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
+        // 다시 번역하면 처음부터: 고친 글·넣은 이미지·펜 그림을 모두 새 AI 번역으로 바꾼다 (2026-12-08 담당자 요청 — 넣은 그림이 남아 리셋이 안 된 것처럼 보임)
         set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
+        set_doc_gen((n) => n + 1);
         set_dirty(true);
         set_message({ kind: "ok", text: `AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)${lang_note}` });
       } else {
@@ -419,7 +462,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     load(original, lang, translations);
   }
 
-  /** 번역본 저장. status를 주지 않으면 지금 상태 유지(검수 완료본을 고쳤거나 처음이면 '임시 저장') */
+  /** 번역본 저장. status를 주지 않으면 지금 상태 유지 (처음이면 '임시 저장', 검수 완료본을 고쳐 저장하면 '재검수 필요' — PR #44 리뷰) */
   async function save(status?: CoaStatus, action = "임시 저장", extra: Partial<CoaTranslation> = {}) {
     if (!original || !work.blocks.length) return null;
     // 그사이 원본이 지워졌으면 저장하지 않는다 (지운 원본의 번역본이 남지 않게)
@@ -430,7 +473,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 보관함에서 바꾼 번역본 이름·메모 등 최신 값을 기준으로 저장한다
     const stored = saved ? ((await list_translations()).find((translation) => translation.id === saved.id) ?? saved) : null;
     const now = new Date().toISOString();
-    const next_status: CoaStatus = status ?? (!saved || saved.status === "approved" ? "draft" : saved.status);
+    const next_status: CoaStatus = status ?? (!saved ? "draft" : saved.status === "approved" ? "needs_rereview" : saved.status);
     // 검수 완료로 저장하면 칸마다 지금 글을 검수 완료 글로 적는다 (다시 열 때 그대로인 칸의 경고는 숨김)
     const blocks = strip_saved_baseline(next_status === "approved" ? with_approved_baseline(work.blocks) : work.blocks);
     // 이미 저장된 번역본의 내용을 바꿔 저장할 때만 '수정' 시각을 남긴다 (처음 저장·상태만 바꾼 저장은 그대로). 검수 완료 글 기록은 내용 수정으로 치지 않는다
@@ -452,8 +495,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       updated_at: now,
       updated_by: author,
       edited_at,
-      approved_at: next_status === "approved" ? now : null,
-      approved_by: next_status === "approved" ? author : null,
+      // 검수 완료는 [검수 완료]로 저장할 때만 새로 적는다. 고쳐 저장한 사람은 승인자가 되지 않고 마지막 검수 완료 기록은 남는다
+      approved_at: next_status === "approved" ? now : (stored?.approved_at ?? null),
+      approved_by: next_status === "approved" ? author : (stored?.approved_by ?? null),
       history: [...(stored?.history ?? []), { at: now, by: author, action: `${action} → ${status_labels[next_status]}` }].slice(-50),
     };
     try {
@@ -540,6 +584,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     set_current_id(null);
     set_saved(null);
     set_work({ blocks: [], country: null, label: "", ai_model: null });
+    set_doc_gen((n) => n + 1);
     set_dirty(false);
     set_message(null);
     try {
@@ -559,6 +604,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_current_id(null);
       set_saved(null);
       set_work({ blocks: [], country: null, label: "", ai_model: null });
+      set_doc_gen((n) => n + 1);
       set_dirty(false);
     }
   }
@@ -570,6 +616,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (saved?.id === item.id) {
       set_saved(null);
       set_work((current) => ({ ...current, blocks: [] }));
+      set_doc_gen((n) => n + 1);
       set_dirty(false);
     }
   }
@@ -688,7 +735,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </span>
                 <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
-                  {original.missing_pages?.length ? <span style={{ color: "#b45309", fontWeight: 700 }}> · {original.missing_pages.join(", ")}쪽 확인 필요 (스캔 결과표로 보임)</span> : null}
+                  {/* 이미지 쪽 표시는 뺐다 (2026-12-08 담당자 요청): 번역본 대조 줄의 회색 안내·쪽 구분선과 겹침 */}
                 </span>
               </div>
             </div>
@@ -789,7 +836,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <TranslationPane
               key={`${original.id}:${target_lang}`}
               target_lang={target_lang}
+              source_lang={original.source_lang}
               blocks={work.blocks}
+              doc_gen={doc_gen}
               source_text={original.source_text}
               missing_pages={original.missing_pages}
               unconfirmed_pages={unconfirmed_pages}

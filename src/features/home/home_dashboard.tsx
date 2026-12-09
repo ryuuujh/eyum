@@ -3,7 +3,7 @@
 // HOME 업무 대시보드 배치와 상태 연결.
 //   상단: 환율 (약 55%) | 현지 시각 (약 45%)
 //   왼쪽(약 75%): 업무 캘린더, 그 아래 확인할 알림 | 이어서 할 작업
-//   오른쪽(약 25%): 다가오는 일정(내용만큼), 그 아래 특이사항 메모(맨 아래까지)
+//   오른쪽(가운데 줄 폭의 22.5%, 사이드바를 접으면 같은 비율로 넓어짐): 다가오는 일정(내용만큼), 그 아래 특이사항 메모(맨 아래까지)
 import { useMemo, useState, useSyncExternalStore } from "react";
 import styles from "../../app/home.module.css";
 import { useAccount } from "../login_management/account_session";
@@ -11,7 +11,7 @@ import { CalendarCard } from "./calendar_card";
 import { DayDialog, EventDetailDialog, EventFormDialog } from "./event_dialogs";
 import { country_name } from "./home_constants";
 import { save_prefs, useHomeEvents, useHomePrefs, type HomePrefs, type StoredEvent } from "./home_store";
-import { month_distance, month_of, select_upcoming, shift_month, today_key } from "./home_time";
+import { month_distance, month_of, select_upcoming, shift_month, to_korea_view, today_key } from "./home_time";
 import { ClockCard, RatesCard } from "./info_cards";
 import { NoticesCard } from "./notices_card";
 import { NotesCard } from "./notes_card";
@@ -47,9 +47,14 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
     () => (country_filter ? events.value.filter((event) => event.country_code === country_filter) : events.value),
     [events.value, country_filter],
   );
+  // 캘린더·날짜 목록·다가오는 일정은 모두 한국 시간 기준 (현지 시간 일정은 한국 날짜·시간으로 바꿔 보여 줌, 종일 일정은 그대로)
+  const shown = useMemo(() => filtered.map(to_korea_view), [filtered]);
+  // 목록에서 누르면 바꾼 사본이 아니라 저장된 원래 일정으로 상세를 연다 (상세에 현지 정보, 수정은 입력한 그대로)
+  const open_detail = (event: StoredEvent) => set_detail(events.value.find((item) => item.id === event.id) ?? event);
   // 다가오는 일정은 현지 종료 시각으로 끝났는지 본다. 30초마다 다시 계산해 끝난 일정이 빠지게 한다
+  // 한도 없이 모두 구하고, 카드는 앞 20건만·[전체 보기] 창은 전부 보인다 (upcoming_card.tsx)
   const minute = useSyncExternalStore(subscribe_minute, () => Math.floor(Date.now() / 30_000), () => 0);
-  const upcoming = useMemo(() => (today && minute ? select_upcoming(filtered, today, new Date(minute * 30_000)) : []), [filtered, today, minute]);
+  const upcoming = useMemo(() => (today && minute ? select_upcoming(shown, today, new Date(minute * 30_000), Infinity) : []), [shown, today, minute]);
 
   if (!today) {
     return <p className={styles.card_status}>HOME 불러오는 중…</p>;
@@ -84,13 +89,13 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           <CalendarCard
             month={month}
             today={today}
-            events={filtered}
+            events={shown}
             status_text={event_status}
             country_filter={country_filter}
             on_country_filter={set_country_filter}
             on_month_change={(delta) => set_month_offset((offset) => (delta === "today" ? 0 : offset + delta))}
             on_create={(date) => set_form({ event: null, date, key: Date.now() })}
-            on_open_event={set_detail}
+            on_open_event={open_detail}
             on_open_day={set_day}
           />
           <div className={styles.bottom_row}>
@@ -99,7 +104,7 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           </div>
         </div>
         <div className={styles.side_column}>
-          <UpcomingCard items={upcoming} status_text={event_status} country_label={country_filter ? country_name(country_filter) : null} on_open={set_detail} />
+          <UpcomingCard items={upcoming} status_text={event_status} country_label={country_filter ? country_name(country_filter) : null} on_open={open_detail} />
           <NotesCard default_country={export_country} author={author} />
         </div>
       </div>
@@ -107,11 +112,11 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
       {day && (
         <DayDialog
           day={day}
-          events={filtered}
+          events={shown}
           on_close={() => set_day(null)}
           on_open={(event) => {
             set_day(null);
-            set_detail(event);
+            open_detail(event);
           }}
           on_create={(date) => {
             set_day(null);
@@ -141,8 +146,8 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           on_close={() => set_form(null)}
           on_saved={(saved) => {
             set_form(null);
-            // 저장한 일정이 있는 달로 이동
-            set_month_offset(month_distance(base_month, month_of(saved.start_date)));
+            // 저장한 일정이 있는 달로 이동 (캘린더처럼 한국 날짜 기준: 현지 12/31 밤 → 한국 1/1이면 1월)
+            set_month_offset(month_distance(base_month, month_of(to_korea_view(saved).start_date)));
           }}
         />
       )}

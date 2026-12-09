@@ -59,8 +59,42 @@
 .group + .group { margin-top: 1rem; }
 .group h3 { margin: 0 0 .32rem; color: var(--reg_muted); font-size: .825rem; font-weight: 650; }
 .group h3 span { margin-left: .2rem; font-size: .74rem; font-weight: 500; }
-.row { border-bottom: 1px solid #e0e6e2; }
-.group h3 + .row { border-top: 1px solid #e0e6e2; }
+/* 행 한 줄: 펼치는 행(details) + 오른쪽 ‘준비 완료’ 칸. 체크 칸은 summary 밖에 두어 누를 때 행이 접히거나 펼쳐지지 않는다. */
+.row_line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.6rem;
+  align-items: start;
+  gap: .4rem;
+  border-bottom: 1px solid #e0e6e2;
+}
+.group h3 + .row_line { border-top: 1px solid #e0e6e2; }
+.row { min-width: 0; }
+.ready_cell { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .2rem; min-width: 0; min-height: 40px; padding: .43rem 0; }
+.ready_cell small { color: var(--reg_muted); font-size: .74rem; font-weight: 600; }
+.ready {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  color: var(--reg_ink);
+  font-size: .76rem;
+  font-weight: 620;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ready input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--reg_green); cursor: pointer; }
+.documents li .ready { display: flex; width: fit-content; margin-top: .25rem; min-height: 28px; }
+.ready_saved { display: inline-block; color: var(--reg_muted); font-size: .75rem; font-weight: 620; line-height: 1.3; }
+.ready_saved[data-ready-saved="done"] { color: #22654e; }
+.documents li .ready_saved { display: block; margin-top: .2rem; }
+.sr_only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .row > summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 76px minmax(7rem, 24%);
@@ -103,6 +137,41 @@
 .documents li strong { display: block; color: var(--reg_ink); }
 .documents small { font-size: .76rem; }
 .documents small[data-cn] { display: block; font-variant-numeric: tabular-nums; }
+.row[data-compact-sfa][open] { grid-column: 1 / -1; }
+.row[data-compact-sfa][open] + .ready_cell { display: none; }
+.prep_heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem .8rem;
+}
+.prep_heading h4 { margin: 0; }
+.documents .prep_list {
+  --prep_indent: 1.65rem;
+  gap: 0;
+  padding: 0;
+  margin: .4rem 0 .6rem;
+  list-style: none;
+}
+.prep_list li {
+  min-width: 0;
+  padding: .45rem 0;
+  border-top: 1px solid var(--reg_line);
+  overflow-wrap: anywhere;
+}
+.prep_label {
+  display: grid;
+  grid-template-columns: 1.05rem minmax(0, 1fr);
+  column-gap: .6rem;
+  align-items: baseline;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 24px;
+  cursor: pointer;
+}
+.prep_label input { align-self: start; width: 1.05rem; height: 1.05rem; margin: .1rem 0 0; accent-color: var(--reg_green); cursor: pointer; }
+.prep_list li > small, .prep_unavailable { display: block; padding-inline-start: var(--prep_indent); }
 /* 접힌 행에서도 보이는 단위별 상태(예: 상온 봉지 판정 대기 · 증명서 유형 별도 확인)와 답이 필요한 질문 수 */
 .row_marks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem .7rem; padding-inline-start: 23px; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
 .row_marks .status { padding: .05rem .45rem; font-size: .7rem; }
@@ -126,4 +195,25 @@
   .row_owner { grid-column: 1 / -1; padding-inline-start: 1rem; }
   .row_marks { padding-inline-start: 1rem; }
   .row_detail { padding-inline-start: 6px; }
+  .row_line { grid-template-columns: minmax(0, 1fr) auto; }
+  .ready_cell { min-height: 40px; }
 }
+
+/* 서류별 증빙(2026-12-07): 준비 완료 바로 옆·아래에 한 줄로. 파일명은 한 줄로 줄이고 전체 이름은 title로 본다. */
+.doc_marks { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; }
+.doc_marks .ready, .doc_marks .ready_saved { margin-top: .25rem; }
+.evidence { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; min-width: 0; max-width: 100%; font-size: .75rem; line-height: 1.35; }
+.prep_list li > .evidence { display: flex; margin-top: .2rem; padding-inline-start: var(--prep_indent); }
+.documents li > .doc_marks .evidence { margin-top: .25rem; }
+.evidence small { color: var(--reg_muted); font-size: .72rem; }
+.evidence small[data-evidence-state="failed"], .evidence small[role="alert"] { color: #a5372b; }
+.evidence_file {
+  display: inline-block; max-width: 14rem; overflow: hidden; padding: 0; border: 0; background: none;
+  color: #1f5d8f; font: inherit; font-weight: 620; text-align: left; text-decoration: underline; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.ready_cell .evidence_file { max-width: 7.4rem; }
+.evidence_pick, .evidence_action {
+  position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 .45rem;
+  border: 1px solid var(--reg_line); border-radius: 5px; background: #fff; color: var(--reg_ink); font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer;
+}
+.evidence_pick:focus-within, .evidence_action:focus-visible, .evidence_file:focus-visible { outline: 2px solid var(--reg_green); outline-offset: 2px; }

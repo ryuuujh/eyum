@@ -3,21 +3,24 @@ import type { Country } from "../../lib/workspace_navigation";
 
 export const hq_timezone = "Asia/Seoul";
 
-/** 현지 시각에서 고를 수 있는 도시 (IANA 시간대) */
+/**
+ * 현지 시각에서 고를 수 있는 곳 (IANA 시간대).
+ * label: 화면에 보이는 이름. 시간대가 하나인 나라는 나라 이름만(프랑스는 어느 도시든 같은 시각), 시간대가 여러 개인 나라(미국·호주)만 도시를 덧붙인다 (2026-12-07 담당자 요청)
+ */
 export const cities = [
-  { timezone: "Asia/Seoul", city: "서울", country: "대한민국" },
-  { timezone: "Asia/Singapore", city: "싱가포르", country: "싱가포르" },
-  { timezone: "Europe/Paris", city: "파리", country: "프랑스" },
-  { timezone: "Asia/Shanghai", city: "상하이", country: "중국" },
-  { timezone: "Asia/Dubai", city: "두바이", country: "아랍에미리트" },
-  { timezone: "America/New_York", city: "뉴욕", country: "미국" },
-  { timezone: "America/Los_Angeles", city: "로스앤젤레스", country: "미국" },
-  { timezone: "Asia/Tokyo", city: "도쿄", country: "일본" },
-  { timezone: "Asia/Hong_Kong", city: "홍콩", country: "홍콩" },
-  { timezone: "Asia/Ho_Chi_Minh", city: "호찌민", country: "베트남" },
-  { timezone: "Asia/Bangkok", city: "방콕", country: "태국" },
-  { timezone: "Europe/London", city: "런던", country: "영국" },
-  { timezone: "Australia/Sydney", city: "시드니", country: "호주" },
+  { timezone: "Asia/Seoul", city: "서울", country: "대한민국", label: "한국" },
+  { timezone: "Asia/Singapore", city: "싱가포르", country: "싱가포르", label: "싱가포르" },
+  { timezone: "Europe/Paris", city: "파리", country: "프랑스", label: "프랑스" },
+  { timezone: "Asia/Shanghai", city: "상하이", country: "중국", label: "중국" },
+  { timezone: "Asia/Dubai", city: "두바이", country: "아랍에미리트", label: "아랍에미리트" },
+  { timezone: "America/New_York", city: "뉴욕", country: "미국", label: "미국(뉴욕)" },
+  { timezone: "America/Los_Angeles", city: "로스앤젤레스", country: "미국", label: "미국(LA)" },
+  { timezone: "Asia/Tokyo", city: "도쿄", country: "일본", label: "일본" },
+  { timezone: "Asia/Hong_Kong", city: "홍콩", country: "홍콩", label: "홍콩" },
+  { timezone: "Asia/Ho_Chi_Minh", city: "호찌민", country: "베트남", label: "베트남" },
+  { timezone: "Asia/Bangkok", city: "방콕", country: "태국", label: "태국" },
+  { timezone: "Europe/London", city: "런던", country: "영국", label: "영국" },
+  { timezone: "Australia/Sydney", city: "시드니", country: "호주", label: "호주(시드니)" },
 ] as const;
 
 /**
@@ -29,7 +32,6 @@ export const default_timezones = fixed_timezones;
 
 /** 환율·현지 시각 띠에서 폭과 상관없이 항상 보이는 앞쪽 항목 수. 그 뒤부터 [+N]으로 묶는다 */
 export const always_visible = 3;
-export const max_cities = 12;
 
 export function city_of(timezone: string) {
   return cities.find((city) => city.timezone === timezone);
@@ -74,6 +76,10 @@ export function export_country_code(country: Country | undefined) {
 }
 
 /** 한국수출입은행 고시 통화 중 실무에서 자주 쓰는 통화 (JPY는 100엔 기준) */
+/**
+ * 한국수출입은행이 고시하는 통화 전부 (원화 제외). 앞 10개는 처음부터 쓰던 주요 통화, 그 뒤는 가나다순.
+ * 환율 카드의 [통화 추가]에서 이 중 원하는 것을 고른다. unit: 화면에 보이는 단위 (엔·루피아는 100 단위로 고시)
+ */
 export const currencies = [
   { code: "USD", name: "미국 달러", unit: 1 },
   { code: "EUR", name: "유로", unit: 1 },
@@ -85,6 +91,18 @@ export const currencies = [
   { code: "THB", name: "태국 바트", unit: 1 },
   { code: "AUD", name: "호주 달러", unit: 1 },
   { code: "CAD", name: "캐나다 달러", unit: 1 },
+  { code: "NZD", name: "뉴질랜드 달러", unit: 1 },
+  { code: "DKK", name: "덴마크 크로네", unit: 1 },
+  { code: "MYR", name: "말레이시아 링기트", unit: 1 },
+  { code: "BHD", name: "바레인 디나르", unit: 1 },
+  { code: "BND", name: "브루나이 달러", unit: 1 },
+  { code: "SAR", name: "사우디 리얄", unit: 1 },
+  { code: "SEK", name: "스웨덴 크로나", unit: 1 },
+  { code: "CHF", name: "스위스 프랑", unit: 1 },
+  { code: "AED", name: "아랍에미리트 디르함", unit: 1 },
+  { code: "NOK", name: "노르웨이 크로네", unit: 1 },
+  { code: "IDR", name: "인도네시아 루피아", unit: 100 },
+  { code: "KWD", name: "쿠웨이트 디나르", unit: 1 },
 ] as const;
 
 /**
@@ -93,6 +111,16 @@ export const currencies = [
  */
 export const fixed_currencies = ["USD", "EUR", "SGD"];
 export const default_currencies = fixed_currencies;
+
+/**
+ * [통화 추가] 목록에 처음부터 보이는 통화 (앞 10개 주요 통화. 띠에 있는 것은 목록에서 빠진다).
+ * 나머지 고시 통화는 목록 맨 아래 [+ 통화 추가] 창에서 찾아 목록에 넣고, [✎ 목록 편집]으로 뺀다 (현지 시각 [국가 추가]와 같은 방식)
+ */
+export const listed_currencies_default: string[] = currencies.slice(0, 10).map((currency) => currency.code);
+
+export function currency_of(code: string) {
+  return currencies.find((currency) => currency.code === code);
+}
 
 export const event_types = {
   fair: "전시회·상담회",

@@ -11,7 +11,7 @@ import { encode_draft, restore_drafts } from '../src/features/regulations/review
 import { is_last_question, next_from_hs, next_question, start_flow } from '../src/features/regulations/review_flow.ts';
 import { build_snapshot, parse_snapshot } from '../src/features/regulations/review_snapshot.ts';
 import {
-  build_fact_sheet, check_pick, default_pick, fact_question_id, open_facts, parse_fact_sheet, pick_input, sheet_signature, candidate_rules,
+  build_fact_sheet, check_pick, default_pick, fact_question_id, model_template, open_facts, parse_fact_sheet, pick_input, sheet_signature, candidate_rules,
 } from '../src/features/regulations/sg_rule_engine.ts';
 import { resolve_pick, type PickCaller } from '../src/features/regulations/sg_next_question.ts';
 import { sg_pick_store } from '../src/features/regulations/sg_pick_store.ts';
@@ -204,11 +204,6 @@ test('AI 실패·시간 초과·잘못된 응답이면 규칙이 연결된 기�
     ['열리지 않은 사실', async () => ({ ...base, fact_id: 'egg_salted_preserved', question: '{대상}의 달걀이 염장 달걀인가요?' }), 'invalid_not_open'],
     ['다른 규칙', async () => ({ ...base, rule_id: 'sg_meat_fat_small_amount' }), 'invalid_rule_mismatch'],
     ['다른 출처', async () => ({ ...base, source_id: 'sfa_classification_faq' }), 'invalid_source_mismatch'],
-    ['부정형', async () => ({ ...base, question: '{대상}에 달걀이 자체 형태로 들어가지 않나요?' }), 'invalid_question_negative'],
-    ['뜻 누락', async () => ({ ...base, question: '{대상}에 우유가 들어가나요?' }), 'invalid_question_meaning'],
-    ['수치 기준', async () => ({ ...base, question: '{대상}에 달걀이 5% 이상 자체 형태로 들어가나요?' }), 'invalid_question_threshold'],
-    ['결론 질문', async () => ({ ...base, question: '{대상}의 달걀 형태가 승인 대상인가요?' }), 'invalid_question_conclusion'],
-    ['자리표시자 없음', async () => ({ ...base, question: '지단 고명에 달걀이 자체 형태로 들어가나요?' }), 'invalid_question_placeholder'],
   ];
   for (const [name, call, reason] of cases) {
     const result = await resolve_pick(sheet, call ? env : { key: '', model: 'mock-model' }, call ?? mock_model, 30);
@@ -216,6 +211,23 @@ test('AI 실패·시간 초과·잘못된 응답이면 규칙이 연결된 기�
     if (result.status !== 'ok') continue;
     assert.deepEqual([result.by, result.fallback], ['default', reason], name);
     assert.deepEqual(result.pick, expected, `${name}: 기본 질문`);
+  }
+  // PR #35 후속: 사실·대상·규칙·출처는 맞고 문장만 틀리면 기본 선택(첫 열린 사실)으로 바꾸지 않고, AI가 고른 사실·대상의 검토된 질문을 쓴다.
+  // (예전 기대값: 아래 다섯 경우도 by default · 첫 열린 사실(육류·유지)이었다.)
+  const reviewed = { ...base, question: model_template(sg_facts.egg_item_form), wording: 'reviewed' };
+  const wording_cases: [string, string, string][] = [
+    ['부정형', '{대상}에 달걀이 자체 형태로 들어가지 않나요?', 'wording_question_negative'],
+    ['뜻 누락', '{대상}에 우유가 들어가나요?', 'wording_question_meaning'],
+    ['수치 기준', '{대상}에 달걀이 5% 이상 자체 형태로 들어가나요?', 'wording_question_threshold'],
+    ['결론 질문', '{대상}의 달걀 형태가 승인 대상인가요?', 'wording_question_conclusion'],
+    ['자리표시자 없음', '지단 고명에 달걀이 자체 형태로 들어가나요?', 'wording_question_placeholder'],
+  ];
+  for (const [name, question, reason] of wording_cases) {
+    const result = await resolve_pick(sheet, env, async () => ({ ...base, question }), 30);
+    assert.equal(result.status, 'ok', name);
+    if (result.status !== 'ok') continue;
+    assert.deepEqual([result.by, result.fallback], ['ai', reason], name);
+    assert.deepEqual(result.pick, reviewed, `${name}: AI가 고른 사실·대상(달걀 형태 c2)의 검토된 질문`);
   }
   // 기본 질문(육류·유지)부터 답해도 같은 답이면 같은 체크리스트: 독립 품목이면 필수 서류가 사라지지 않는다
   const answers = { 'sg_meat_fat_b-egg': 'no', 'sg_egg_item_b-egg': 'yes', 'sg_egg_preserved_b-egg': 'no', sg_egg_unit: 'yes' };
