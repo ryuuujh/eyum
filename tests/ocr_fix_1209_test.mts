@@ -82,9 +82,50 @@ test('④ 사진 제품명 두 글자 차이: 이름이 하나뿐이면 읽고 �
     (globalThis as { __material_response?: unknown }).__material_response = () => ({ fields: [{ id: 'f1', value: '컵떡볶이', evidence: '제품명 | 컵떡볶이' }], extra_nutrients: [], mentioned_products: ['컵떡볶이'], new_components: [] });
     const renamed = await read_material({ form }, '제품명 | 컵떡볶이\n소비기한 | 별도 표기일까지', {}, '컵또떡_전개도.jpg', undefined, true, false);
     assert.ok(!renamed.changes.some((c) => c.key.endsWith(':name_ko')), JSON.stringify(renamed.changes));
+    // AI가 이름을 따로 알려 주지 않아도(mentioned 없음) 비슷하게 잘못 읽은 이름(컵떡떡)으로 바꾸자고 하지 않는다
+    (globalThis as { __material_response?: unknown }).__material_response = () => ({ fields: [{ id: 'f1', value: '컵떡떡', evidence: '제품명 | 컵떡떡' }], extra_nutrients: [], mentioned_products: [], new_components: [] });
+    const quiet = await read_material({ form }, '제품명 | 컵떡떡\n소비기한 | 별도 표기일까지', {}, '컵또떡_전개도.jpg', undefined, true, false);
+    assert.ok(!quiet.changes.some((c) => c.key.endsWith(':name_ko')), JSON.stringify(quiet.changes));
     const two = await run(['컵떡볶이', '또떡EZ'], '제품명 | 컵떡볶이\n또떡EZ\n소비기한 | 별도 표기일까지', '컵또떡_전개도.jpg', true);
     assert.ok(two.excluded_reason, two.warnings.join(' / '));
     const typed = await run(['컵떡볶이'], '제품명 | 컵떡볶이\n소비기한 | 별도 표기일까지', '컵또떡 메모.txt', false);
     assert.ok(typed.excluded_reason, typed.warnings.join(' / '));
+  } finally { delete process.env.OPENAI_MODEL; delete process.env.OPENAI_API_KEY; }
+});
+
+test('⑤ 사진 영양값: 원문에 없는 숫자 · %와 안 맞는 숫자는 보류, 맞는 값 · kJ 원문 · 글 자료는 그대로', async () => {
+  const { hold_unsupported_numbers } = await import('@/features/products/source_numbers');
+  const { find_holds } = await import('@/features/products/holds');
+  const label = (value: string) => ({ key: 'product:p1:label_nutrition', scope: '컵또떡', label: '완제품 표시 영양정보', current: null, value, answer: '' as const });
+  const table = (fat: string) => ['[조각 1]', '영양정보 | 총 내용량 110g | 1회 제공량 1팩', '268kcal', '1일 영양성분 기준치에 대한 비율(%)은 2,000 kcal 기준이므로 개인의 필요 열량에 따라 다를 수 있습니다.', '탄수화물 | 60g | 18%', `지방 | ${fat} | 2%`, '포화지방 | 0g | 0%', '나트륨 | 480mg | 24%', '단백질 | 6g | 11%'].join('\n');
+  const made_up = hold_unsupported_numbers([label('1팩(110g)당 열량 268 kcal, 탄수화물 60 g, 지방 1 g, 나트륨 480 mg')], table(`${U}(보이는 글자: 0.5g 또는 0.85g)`))[0];
+  assert.match(made_up.hold ?? '', /지방 1g.*자료에 없는 숫자/);
+  assert.equal(find_holds([{ changes: [made_up], others: [] }])[0][made_up.key], made_up.hold);
+  const good = hold_unsupported_numbers([label('1팩(110g)당 열량 268 kcal, 탄수화물 60 g, 지방 0.85 g, 나트륨 480 mg')], table('0.85g'))[0];
+  assert.equal(good.hold, undefined);
+  const kj = hold_unsupported_numbers([label('100g당 열량 1,046 kJ, 지방 .85 g')], '열량 1046 kJ\n지방 | 0.85g')[0];
+  assert.equal(kj.hold, undefined);
+  const off = hold_unsupported_numbers([label('1팩(110g)당 지방 0.5 g, 나트륨 480 mg')], table('0.5g'))[0];
+  assert.match(off.hold ?? '', /지방 0\.5g.*맞지 않음\(2%면 약 1\.1g\)/);
+  // 영양값이 아닌 칸은 보지 않는다
+  const other = hold_unsupported_numbers([{ ...label('110 g'), key: 'product:p1:net_content_value', label: '총 내용량' }], '내용량 100g')[0];
+  assert.equal(other.hold, undefined);
+  // read_material: 사진 자료면 보류가 붙고, 글 자료면 붙지 않는다
+  const F = await import('@/features/products/form');
+  const { read_material } = await import('@/features/products/save');
+  const { catalog_for } = await import('@/features/products/extract');
+  const { get_product_detail } = await import('@/features/products/data');
+  const S = await import('@/features/products/sample');
+  const d0 = (await get_product_detail(S.sample_products[0].code))!;
+  const field = catalog_for(d0).find((c) => c.key.endsWith(':label_nutrition'))!;
+  process.env.OPENAI_MODEL = 'offline-test'; process.env.OPENAI_API_KEY = 'offline-test';
+  try {
+    (globalThis as { __material_response?: unknown }).__material_response = () => ({ fields: [{ id: field.id, value: '1팩(110g)당 지방 1 g, 나트륨 480 mg', evidence: '지방 | 2%' }], extra_nutrients: [], mentioned_products: [], new_components: [] });
+    const form = F.to_form(d0);
+    const src = `제품명: ${form.p.name_ko}\n${table(`${U}(보이는 글자: 0.5g 또는 0.85g)`)}`;
+    const photo = await read_material({ form }, src, {}, '가상 포장사진.jpg', undefined, true, false);
+    assert.match(photo.changes.find((c) => c.key === field.key)?.hold ?? '', /자료에 없는 숫자/);
+    const typed = await read_material({ form }, `제품명: ${form.p.name_ko}\n${table('0.85g')}`, {}, '가상 포장사양서.txt', undefined, false, false);
+    assert.equal(typed.changes.find((c) => c.key === field.key)?.hold, undefined);
   } finally { delete process.env.OPENAI_MODEL; delete process.env.OPENAI_API_KEY; }
 });

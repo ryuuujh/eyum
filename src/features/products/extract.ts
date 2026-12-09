@@ -623,7 +623,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   const in_text = (value: string) => { const k = (x: string) => x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return k(s.text).includes(k(value)); };
   changes = changes.filter((c) => !/^product:[^:]+:name_ko$/.test(c.key) || (Boolean(c.value?.trim()) && c.value!.trim() !== '새 제품' && in_text(c.value!)
     // 12/9 채채: 사진에서 등록 이름을 잘못 읽은 이름(컵떡볶 · 컵떡볶이)은 이름 확인 경고만 두고, 등록된 제품명을 바꾸자고 하지 않는다
-    && !(known && from_image && misread.includes(c.value!.trim()))));
+    && !(known && from_image && (misread.includes(c.value!.trim()) || (!same_product_name(c.value!, current) && similar_name(c.value!, current, { photo: true }))))));
   const group_by_name = new Map<string, typeof d.components>();
   for (const part of d.components) {
     const name = part.component.name.replace(/\s+/g, '').toLowerCase();

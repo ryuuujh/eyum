@@ -25,6 +25,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   return files.map((f) => {
     const hold: Record<string, string> = {};
     for (const c of f.changes) {
+      if (c.hold) { hold[c.key] = c.hold; continue; }
       if (/^component:[^:]+:nutrition\.[a-z_]+$/.test(c.key) && has_condition(c.value)) { hold[c.key] = COND_HOLD; continue; }
       if (!f.others.length && /^component:[^:]+:nutrition_source$/.test(c.key) && unit_changed.has(comp_id(c.key))) { hold[c.key] = SRC_HOLD; continue; }
       // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다

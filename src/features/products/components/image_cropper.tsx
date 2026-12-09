@@ -130,6 +130,8 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
       </li>)}
     </ol>}
     {error && <p className={styles.error}>{error}</p>}
+    {/* 12/9 채채: 자르지 않고 사진 전체를 보내려 할 때만 한 줄 안내 (실제 전개도: 통사진은 파우더 원재료 · 영양값을 자주 못 읽음). 막지는 않는다 */}
+    {drafts.length === 0 && bitmap && <p className={styles.blur} role="status">전개도처럼 면이 여러 개인 사진은 면별로 잘라 올리면 더 정확합니다.</p>}
     <div className={styles.actions}>
       <button type="button" onClick={onCancel} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
       <div className={styles.action_right}>
