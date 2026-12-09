@@ -751,7 +751,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                 </select>
               </Row>
               {/* 12/9 채채: 왼쪽에 보관 방법·포장 크기·라벨 면적을 쌓고, 오른쪽 조리방법은 길게 */}
-              <div className={cx("grid gap-y-3")} style={{ alignContent: 'start' }}>
+              <div className={cx("grid")} style={{ alignContent: 'start', rowGap: '2.25rem' }}>
                 <PText k="storage_text" label="보관 방법" area />
                 <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
                 <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} examples={['100', '60']} note="현지어 스티커를 붙일 빈 면의 크기. 전개도에서 글 없는 면을 자로 재서 적기" value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
