@@ -1852,3 +1852,21 @@
 - 판단: 설명 문구의 행 이름은 화면 겹침 안내와 같은 짧은 이름(‘EU 복합식품 반입 증명’, 괄호 앞)을 써서 예시 문구의 ‘COMP는’ 대신 ‘EU 복합식품 반입 증명은’이 된다. 조사(은/는, 과/와)는 받침으로 고른다. 출처 근거 위치·주의사항은 분류 자료(①·③ 판단 근거 칸)에도 같은 함수라 함께 적용된다. Esc는 keydown에서 막아 Chrome의 dialog 닫기 요청 자체가 생기지 않게 했다.
 - 남은 점: 실제 인쇄 창 ‘PDF로 저장’·‘취소’ 사람 조작, Safari·Firefox의 dialog Esc·인쇄, 화면 읽기 프로그램.
 - 커밋 제목 제안: `fix: 식품 규제 이력 PDF에 COMP 건수 겹침 이유와 출처 근거 위치를 표시하고 첫 Esc는 출력 메뉴만 닫기`
+
+## 2026-12-09 이력 PDF 출력 3차: ‘PDF 출력’ 한 번으로 체크리스트 인쇄(종류 선택 제거)
+
+- 요청: 커밋된 이력 PDF 기능(634f2c8)에서 ‘PDF 출력’을 한 번 누르면 체크리스트 인쇄 창이 바로 열리게. 버튼 자리·이름 유지, ‘전체 검토 보고서’·‘체크리스트만 출력’ 메뉴와 전체 보고서 전용 ①·② 출력 코드·메뉴 상태·메뉴 Esc·스타일·안내 문구 정리, 상세 Esc 닫기는 유지. PDF는 기존 ‘체크리스트만 출력’ 결과 그대로(디자인·배치·문구·페이지 나눔 변경 없음, 디자인은 다음 작업). 회귀 시험을 새 동작에 맞추고, 같은 스냅샷의 수정 전·후 PDF 비교. 명세에 12/5 미팅 기록 보존, 현재 결정 구분.
+- 반영:
+  - `history_print.ts`: `PrintKind`·`print_kind_label`·`hs_section`(①)·`traits_section`(②)·`hs_stage_label` 삭제, `history_print_html(summary, snapshot, printed_at?)`·`print_file_base(summary)`·`open_history_print(summary, snapshot, options)`로 종류 인자 제거. 문서 본문(머리말 ‘체크리스트’, `data-print-kind="checklist"`, 끝 줄)은 예전 체크리스트만 문서와 같은 글자. 인쇄 CSS에서 ①·② 전용 규칙 5개(`.step + .step`, `.n`, `.w_answer`, ‘미답’ 배지 선택자, `.line`)만 지움.
+  - `review_history.tsx`: 메뉴 열림 상태·`useId`·메뉴 마크업·안내 문구·dialog의 메뉴용 keydown/cancel 처리 삭제. 버튼은 `onClick={print}`(키보드 Enter·Space는 버튼 기본 동작), 인쇄 흐름이 끝나기 전 다시 누르면 무시(`printing` ref, 끝나면 버튼 초점). `regulations.module.css`: `.print_menu*`·`.history_print[aria-expanded]` 삭제.
+  - 시험: `regulations_history_print_test.mts`(전체/체크리스트 비교 시험 → 단독 출력의 순서·①② 없음·③ 안 정보·근거, A·B 분리), `regulations_history_print_detail_test.mts`(종류 인자 제거), `regulations_history_print_browser_test.mts`(클릭·Enter·Space 각 한 번, 메뉴가 한 번도 생기지 않음, 상세 Esc), `regulations_history_print_keys_browser_test.mts`(메뉴 Esc 시험 → Enter·빠른 두 번 클릭 인쇄 1회와 Esc 닫기), `browser_cdp.mts`에 Space 키. `feature_spec.md`에 현재 결정 단락, 1·2차 기록은 표시만 하고 보존.
+- 판단: 문서가 예전 ‘체크리스트만 출력’과 같아야 해서 머리말·파일 이름의 ‘체크리스트’와 body 표시는 그대로 두었다. 빠른 두 번 누름·키 반복으로 인쇄 창이 두 번 뜨지 않도록 흐름이 끝날 때까지 다시 누름을 무시했다.
+- 격리 환경 문제: 이번 시험 서버를 띄우려고 이전 작업의 스크래치 격리 사본(`scratchpad/iso`)에 저장소 `src`를 복사하고 `.next`를 지웠는데, 그 폴더가 지금 3949 시연 서버(PID 28348)가 쓰는 폴더였다(3931 서버가 ‘이미 실행 중’으로 알려 알게 됨). 3949 서버는 끄지 않았고 200 응답을 확인했다. 그 폴더의 세 파일(`history_print.ts`·`review_history.tsx`·`regulations.module.css`)이 이번 수정본으로 바뀐 상태이며, HEAD 판으로 되돌리는 명령은 자동 권한 판단에서 거절돼 실행하지 않았다(담당자 결정 필요). 이후 시험은 새 격리 사본(`scratchpad/iso3`, 포트 3967)에서 했다.
+- 남은 점: PDF 디자인·내용 조정(다음 작업), 전체 검토 보고서를 다시 넣을지(미정), 실제 인쇄 창 ‘PDF로 저장’·‘취소’ 사람 조작.
+- 커밋 제목 제안: `refactor: 식품 규제 이력 ‘PDF 출력’을 종류 선택 없이 체크리스트 바로 인쇄로 단순화`
+
+## 2026-12-09 체크리스트 PDF 첫 장의 서류 요약
+
+- 요청은 서류와 담당자를 첫 장에서 찾을 수 있도록 저장 이력의 체크리스트 인쇄 배치를 다듬는 것이었다.
+- 제품·수출국·저장 일시를 제목 아래 모으고, 건수 아래에 서류명·규제 판정·준비 상태·담당자 표를 두었다. 남은 확인 사항과 서류별 근거는 표 다음에 싣는다. 혼합 COMP는 요약 한 행에 봉지별 판정을 함께 표시한다.
+- 인쇄 창을 여는 과정에서 오류가 발생하면 제목·초점·재시도 가능 상태를 되돌리도록 보완했다. 가상 저장 이력으로 싱가포르·프랑스 검토용 PDF를 생성했다.

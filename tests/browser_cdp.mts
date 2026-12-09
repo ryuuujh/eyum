@@ -15,7 +15,7 @@ export const chrome_path = [
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 type Message = { id?: number; method?: string; result?: any; error?: unknown }; // eslint-disable-line @typescript-eslint/no-explicit-any
-const keys = { Enter: { code: 'Enter', key_code: 13, text: '\r' }, Tab: { code: 'Tab', key_code: 9, text: '' }, Escape: { code: 'Escape', key_code: 27, text: '' } } as const;
+const keys = { Enter: { code: 'Enter', key_code: 13, text: '\r' }, Tab: { code: 'Tab', key_code: 9, text: '' }, Escape: { code: 'Escape', key_code: 27, text: '' }, ' ': { code: 'Space', key_code: 32, text: ' ' } } as const;
 
 export async function launch_browser(port: number) {
   if (!chrome_path) throw new Error('Chrome 없음');

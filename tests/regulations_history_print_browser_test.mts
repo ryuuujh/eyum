@@ -1,10 +1,10 @@
 // 내 검토 이력 ‘PDF 출력’ — 격리 브라우저에서 실제 화면으로 이력 A·B를 만들고, A·B 상세에서 두 종류 PDF를 만든다(2026-12-09).
 //   1. 같은 제품·국가(싱가포르, 예시 데이터 ‘테스트 떡볶이’)로 A 저장: ② 첫 질문 ‘있어요’(후속 질문 미답), ③ CI 준비 완료 체크, CI 증빙 ‘A_상업송장_v1.pdf’.
 //      B 저장: ② 답 ‘없어요’로 변경, ③ CI 해제·PL 체크, CI 증빙을 ‘B_상업송장_교체본.pdf’로 교체, 다른 제목.
-//   2. 이력에서 A를 열고 필터 ‘필수’·행 하나 접기 → ‘PDF 출력’ → 전체 검토 보고서 / 체크리스트만. 각각 인쇄 틀(iframe)이 만들어지고 그 틀의 print()가 불린다.
-//      인쇄 뒤에도 같은 A 상세·필터 그대로, ‘PDF 출력’ 버튼에 초점, 결과 저장 요청 0건.
+//   2. 이력에서 A를 열고 필터 ‘필수’·행 하나 접기 → ‘PDF 출력’ 한 번(마우스 클릭 / 초점 두고 실제 Enter / 실제 Space, 2026-12-09 3차: 종류 선택 없음).
+//      매번 출력 종류 메뉴 없이 인쇄 틀(iframe) 1개·그 틀의 print() 1번, 인쇄 뒤 같은 A 상세·필터 그대로, ‘PDF 출력’ 버튼에 초점, 결과 저장 요청 0건.
 //   3. 인쇄 틀의 문서를 Chrome 인쇄 엔진(Page.printToPDF, 문서의 A4 @page)으로 PDF로 만들고 pdf.js(unpdf)로 글자를 뽑아 항목·순서·A/B 값 분리를 확인한다.
-//      B도 열어 전체 보고서를 만들고 A 값이 없는지 본다. PDF는 REG_PRINT_OUT(없으면 임시 폴더)에 남긴다.
+//      B도 열어 출력하고 A 값이 없는지 본다. 끝으로 상세에서 Esc → 이력 창 닫힘. PDF는 REG_PRINT_OUT(없으면 임시 폴더)에 남긴다.
 // 필요: REG_BROWSER_URL(격리 화면, regulations_result_title_browser_test.mts와 같은 가짜 계정·localStorage 가짜 Supabase. Storage 올리기는 성공으로 답해야 함)과 Chrome.
 // REG_BROWSER_URL=http://localhost:3931 node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_browser_test.mts
 import assert from 'node:assert/strict';
@@ -69,30 +69,52 @@ async function open_item(b: Browser, title: string) {
     const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
     item.click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
 }
-// ‘PDF 출력’ → 종류 선택. 인쇄 틀의 문서와 print() 호출 수, 인쇄 뒤 화면 상태를 돌려준다.
-async function print_from_detail(b: Browser, kind: 'full' | 'checklist') {
-  return b.evaluate<{ html: string; printed: number; detail: string; filter: string; focus: boolean; frame_left: boolean; requests: number; menu_closed: boolean; title_back: boolean }>(`${H}
-    const before_title = document.title;
-    window.__print_docs = []; window.__printed = 0;
-    const mo = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.id === 'regulation_history_print_frame') {
-      window.__print_docs.push(n.srcdoc);
-      // 시험 전용: 인쇄 틀의 print()를 세는 것으로 바꾼다(헤드리스에는 인쇄 창이 없다). 저장·취소는 사람 확인 항목.
-      n.contentWindow.print = () => { window.__printed += 1; };
-      n.addEventListener('load', () => { try { if (n.contentWindow.print.toString().includes('__printed') === false) n.contentWindow.print = () => { window.__printed += 1; }; } catch {} });
+// ‘PDF 출력’ 한 번(마우스 클릭 또는 초점을 두고 Enter/Space 실제 키) → 바로 체크리스트 인쇄. 인쇄 틀의 문서와 print() 호출 수,
+// 그동안 출력 종류 메뉴가 한 번이라도 생겼는지, 인쇄 뒤 화면 상태를 돌려준다.
+type Printed = { html: string; printed: number; frames: number; menu_seen: boolean; expanded: boolean; detail: string; filter: string; focus: boolean;
+  frame_left: boolean; requests: number; title_back: boolean };
+async function print_once(b: Browser, how: 'click' | 'Enter' | ' ') {
+  await b.evaluate(`${H}
+    window.__before_title = document.title; window.__before_detail = detail().dataset.historyDetail;
+    window.__print_docs = []; window.__printed = 0; window.__menu_seen = false;
+    window.__mo?.disconnect();
+    window.__mo = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) {
+      if (n.nodeType === 1 && (n.matches('[data-history-print-menu],[data-history-print-kind]') || n.querySelector('[data-history-print-menu],[data-history-print-kind]'))) window.__menu_seen = true;
+      if (n.id === 'regulation_history_print_frame') {
+        window.__print_docs.push(n.srcdoc);
+        // 시험 전용: 인쇄 틀의 print()를 세는 것으로 바꾼다(헤드리스에는 인쇄 창이 없다). 저장·취소는 사람 확인 항목.
+        n.contentWindow.print = () => { window.__printed += 1; };
+      }
     } });
-    mo.observe(document.querySelector('dialog[open]'), { subtree: true, childList: true });
-    const id = detail().dataset.historyDetail;
-    document.querySelector('[data-history-print]').click();
-    const option = await until(() => document.querySelector('[data-history-print-kind="${kind}"]'));
-    option.click();
-    await until(() => window.__print_docs.length === 1);
+    window.__mo.observe(document.querySelector('dialog[open]'), { subtree: true, childList: true });
+    document.querySelector('[data-history-print]').focus(); return 1;`);
+  if (how === 'click') await b.evaluate(`document.querySelector('[data-history-print]').click(); return 1;`);
+  else await b.press(how);
+  return b.evaluate<Printed>(`${H}
+    await until(() => window.__print_docs.length >= 1 && window.__printed >= 1);
     await until(() => !document.getElementById('regulation_history_print_frame'), 5000);
-    mo.disconnect();
-    return { html: window.__print_docs[0], printed: window.__printed, detail: detail()?.dataset.historyDetail === id ? id : 'changed',
+    await wait(300); // 늦게 생기는 두 번째 인쇄·메뉴가 없는지 잠시 더 본다
+    window.__mo.disconnect();
+    const button = document.querySelector('[data-history-print]');
+    return { html: window.__print_docs[0], printed: window.__printed, frames: window.__print_docs.length, menu_seen: window.__menu_seen || !!document.querySelector('[data-history-print-menu],[data-history-print-kind]'),
+      expanded: button.hasAttribute('aria-expanded'), detail: detail()?.dataset.historyDetail === window.__before_detail ? window.__before_detail : 'changed',
       filter: [...detail().querySelectorAll('[aria-label="적용 상태 필터"] button')].find((x) => x.getAttribute('aria-pressed') === 'true')?.innerText ?? '',
-      focus: document.activeElement === document.querySelector('[data-history-print]'), frame_left: !!document.getElementById('regulation_history_print_frame'),
-      requests: requests().length, menu_closed: !document.querySelector('[data-history-print-menu]'), title_back: document.title === before_title };`);
+      focus: document.activeElement === button, frame_left: !!document.getElementById('regulation_history_print_frame'),
+      requests: requests().length, title_back: document.title === window.__before_title };`);
 }
+function check_printed(name: string, result: Printed, filter: RegExp) {
+  assert.equal(result.printed, 1, `${name}: print() 1번`);
+  assert.equal(result.frames, 1, `${name}: 인쇄 틀 1개`);
+  assert.equal(result.menu_seen, false, `${name}: 출력 종류 메뉴 없음`);
+  assert.equal(result.expanded, false, `${name}: 버튼에 aria-expanded 없음`);
+  assert.notEqual(result.detail, 'changed', `${name}: 같은 상세로 돌아옴`);
+  assert.match(result.filter, filter, `${name}: 화면 필터 그대로`);
+  assert.equal(result.focus, true, `${name}: ‘PDF 출력’ 버튼에 초점`);
+  assert.equal(result.frame_left, false, `${name}: 인쇄 틀 정리`);
+  assert.equal(result.title_back, true, `${name}: 탭 제목 되돌림`);
+  assert.equal(result.requests, 2, `${name}: 결과 저장 요청 추가 0건`);
+}
+const html_text = (html: string) => html.replace(/<style>[^]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 async function to_pdf(b: Browser, html: string, name: string) {
   const file = path.join(out, `${name}.html`);
   writeFileSync(file, html);
@@ -108,7 +130,7 @@ function in_order(text: string, parts: string[]) {
   for (const part of parts) { const next = text.indexOf(part, at + 1); assert.ok(next > at, `순서: ‘${part}’ (앞 위치 ${at}, 찾은 위치 ${next})`); at = next; }
 }
 
-test('이력 A·B를 화면으로 만들고 A 상세에서 두 PDF, B 상세에서 전체 PDF를 실제로 만든다', { skip, timeout: 300000 }, async () => {
+test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Enter·Space)으로 바로 체크리스트 인쇄, A·B PDF를 실제로 만든다', { skip, timeout: 300000 }, async () => {
   mkdirSync(path.join(out, 'files'), { recursive: true });
   writeFileSync(path.join(out, 'files', file_a), '%PDF-1.4\n% virtual A\n');
   writeFileSync(path.join(out, 'files', file_b), '%PDF-1.4\n% virtual B\n');
@@ -146,49 +168,53 @@ test('이력 A·B를 화면으로 만들고 A 상세에서 두 PDF, B 상세에�
     assert.ok(shown.rows > 0, '필터로 일부 행만 보임');
     assert.equal(shown.open_after, shown.open_before - 1, '행 하나 접음');
 
-    const full = await print_from_detail(b, 'full');
-    const only = await print_from_detail(b, 'checklist');
-    for (const [name, result] of [['전체', full], ['체크리스트', only]] as const) {
-      assert.equal(result.printed, 1, `${name}: 인쇄 틀의 print() 1번`);
-      assert.notEqual(result.detail, 'changed', `${name}: 같은 A 상세로 돌아옴`);
-      assert.match(result.filter, /^필수/, `${name}: 화면 필터 그대로`);
-      assert.equal(result.focus, true, `${name}: ‘PDF 출력’ 버튼에 초점`);
-      assert.equal(result.frame_left, false, `${name}: 인쇄 틀 정리`);
-      assert.equal(result.menu_closed, true);
-      assert.equal(result.title_back, true, `${name}: 탭 제목 되돌림`);
-      assert.equal(result.requests, 2, `${name}: 결과 저장 요청 추가 0건`);
-    }
+    // 마우스 클릭, 키보드 Enter, 키보드 Space 각각 ‘PDF 출력’ 한 번
+    const clicked = await print_once(b, 'click');
+    check_printed('클릭', clicked, /^필수/);
+    const entered = await print_once(b, 'Enter');
+    check_printed('Enter', entered, /^필수/);
+    const spaced = await print_once(b, ' ');
+    check_printed('Space', spaced, /^필수/);
+    // 세 번 모두 같은 문서(출력 시각 줄 제외)
+    const no_time = (html: string) => html.replace(/출력 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/, '');
+    assert.equal(no_time(entered.html), no_time(clicked.html));
+    assert.equal(no_time(spaced.html), no_time(clicked.html));
     await open_item(b, title_b);
-    const b_full = await print_from_detail(b, 'full');
-    assert.equal(b_full.printed, 1);
-    const b_only = await print_from_detail(b, 'checklist');
+    const b_print = await print_once(b, 'click');
+    check_printed('B 클릭', b_print, /^전체/);
 
+    // 저장 당시 준비 상태: A는 CI 완료·PL 미완료, B는 CI 미완료·PL 완료
+    const ready = (html: string, id: string) => html_text(html.match(new RegExp(`data-print-row="${id}">([^]*?)</tr>`))![1]).trim();
+    assert.match(ready(clicked.html, 'ci'), /✓ 완료$/); assert.match(ready(clicked.html, 'pl'), /미완료$/);
+    assert.match(ready(b_print.html, 'ci'), /미완료$/); assert.match(ready(b_print.html, 'pl'), /✓ 완료$/);
+
+    // 상세에서 Esc: 이력 창이 닫히고 창을 연 버튼으로 초점(PDF 만들기 전에 — to_pdf가 같은 창에서 파일을 연다)
+    await b.evaluate(`document.querySelector('[data-history-print]').focus(); return 1;`);
+    await b.press('Escape');
+    await b.until(`!document.querySelector('dialog[open]')`, 5000);
+    await b.until(`document.activeElement === document.querySelector('[data-history-open]')`, 5000);
+    assert.equal(await b.evaluate<number>(`return JSON.parse(localStorage.getItem('eyum_fake_result_requests') ?? '[]').length`), 2, 'Esc로 닫아도 저장 요청 0');
     // 실제 PDF
-    const pa = await to_pdf(b, full.html, 'history_A_full');
-    const pc = await to_pdf(b, only.html, 'history_A_checklist');
-    const pb = await to_pdf(b, b_full.html, 'history_B_full');
-    const pbc = await to_pdf(b, b_only.html, 'history_B_checklist');
-    writeFileSync(path.join(out, 'pages.json'), JSON.stringify({ A_full: pa.pages, A_checklist: pc.pages, B_full: pb.pages, B_checklist: pbc.pages }));
-
-    // A 전체 보고서: 제목·질문·답·판정·준비 상태·증빙 파일명, ①→②→③ 순서
-    in_order(pa.all, [title_a, '제품명', '테스트 떡볶이', '수출국', '싱가포르', '저장 일시',
-      'HS 코드', 'HS 6자리', '현지 품목코드', '제품 특성', '검토에 사용한 답변', '동물성 원료가 들어가나요?', '동물성 원료가 있어요',
-      '답하지 않은 질문', '미답', '체크리스트', '남은 확인 사항', '검토에 사용한 정보', '판단 근거', '서류·절차 체크리스트', '상업송장 (CI)', '필수', '완료', file_a]);
-    assert.ok(pa.all.includes('포장명세서 (PL)'));
-    for (const value of [title_b, file_b, '동물성 원료가 없어요']) assert.ok(!pa.all.includes(value), `A 전체 PDF에 B 값 없음: ${value}`);
-    // 필터·접힘과 무관하게 필수 아닌 행도 들어감
-    assert.ok(pa.all.includes('판정 대기'), 'A 전체 PDF: 판정 대기 행 포함(화면 필터 ‘필수’와 무관)');
-    // A 체크리스트만: 상단 정보 다음 바로 ③
-    in_order(pc.all, [title_a, '제품명', '수출국', '저장 일시', '체크리스트', '남은 확인 사항', '검토에 사용한 정보', '서류·절차 체크리스트', '상업송장 (CI)', file_a]);
-    for (const absent of ['HS 코드 1차 스크리닝', '검토에 사용한 답변', '제품 특성 2차 스크리닝', title_b, file_b]) assert.ok(!pc.all.includes(absent), `A 체크리스트 PDF에 없음: ${absent}`);
-    assert.ok(pc.all.includes('판정 대기'));
-    // B: B 값만
-    for (const [name, doc] of [['B 전체', pb], ['B 체크리스트', pbc]] as const) {
-      assert.ok(doc.all.includes(title_b) && doc.all.includes(file_b), `${name}: B 제목·파일명`);
-      for (const value of [title_a, file_a]) assert.ok(!doc.all.includes(value), `${name}: A 값 없음 ${value}`);
+    const pa = await to_pdf(b, clicked.html, 'history_A_checklist');
+    const pb = await to_pdf(b, b_print.html, 'history_B_checklist');
+    writeFileSync(path.join(out, 'pages.json'), JSON.stringify({ A_checklist: pa.pages, B_checklist: pb.pages }));
+    for (const [pdf, title] of [[pa, title_a], [pb, title_b]] as const) {
+      const first = pdf.text[0];
+      assert.ok(first.includes(title), '첫 쪽에 선택한 이력 제목');
+      assert.ok(first.includes('상업송장 (CI)') && first.includes('포장명세서 (PL)'), '첫 쪽에서 CI·PL을 바로 찾을 수 있음');
     }
-    assert.ok(pb.all.includes('동물성 원료가 없어요') && !pb.all.includes('동물성 원료가 있어요'), 'B 답');
+    // A: 상단 정보 다음 바로 ③. ③ 안의 검토에 사용한 정보·판단 근거는 있고 ①·② 독립 섹션은 없다
+    in_order(pa.all, [title_a, '제품명', '테스트 떡볶이', '수출국', '싱가포르', '저장 일시', '체크리스트', '남은 확인 사항', '검토에 사용한 정보', '판단 근거',
+      '서류·절차 체크리스트', '상업송장 (CI)', '필수', '완료', file_a]);
+    for (const absent of ['1차 스크리닝', '2차 스크리닝', '검토에 사용한 답변', '제품 관리에서 가져온 정보', '전체 검토 보고서', title_b, file_b])
+      assert.ok(!pa.all.includes(absent), `A PDF에 없음: ${absent}`);
+    assert.ok(pa.all.includes('포장명세서 (PL)'));
+    assert.ok(pa.all.includes('판정 대기'), 'A PDF: 판정 대기 행 포함(화면 필터 ‘필수’·접은 행과 무관)');
+    // B: B 값만
+    assert.ok(pb.all.includes(title_b) && pb.all.includes(file_b), 'B 제목·파일명');
+    for (const value of [title_a, file_a]) assert.ok(!pb.all.includes(value), `B PDF: A 값 없음 ${value}`);
     // 마지막 쪽에 끝 표시(마지막 서류 뒤) — 잘리지 않고 끝까지 출력
-    for (const doc of [pa, pc, pb, pbc]) assert.match(doc.text.at(-1)!, /끝/, '마지막 쪽에 끝 표시');
+    for (const doc of [pa, pb]) assert.match(doc.text.at(-1)!, /끝/, '마지막 쪽에 끝 표시');
+
   } finally { b.close(); }
 });

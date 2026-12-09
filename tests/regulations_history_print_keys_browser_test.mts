@@ -1,7 +1,7 @@
 // 이력 PDF 출력 보완(2026-12-09 2차) — 격리 브라우저 시험.
-//   1. 첫 Esc는 출력 메뉴만: 실제 키 입력(Input.dispatchKeyEvent)으로 ① ‘PDF 출력’에서 Enter → 바로 Esc, ② Enter → Tab(선택지로) → Esc.
-//      두 경우 모두 메뉴만 닫힘·같은 상세·필터 그대로·‘PDF 출력’ 버튼에 초점·인쇄 틀/print() 0회·가짜 DB와 요청 기록 변화 0. 이어서 Esc 한 번 더 → 상세 창 닫힘.
-//   2. 화면의 ‘PDF 출력’으로 두 종류를 실제 PDF로 만들고(Chrome Page.printToPDF) 글자를 뽑아 확인한다.
+//   1. (2026-12-09 3차) ‘PDF 출력’ 한 번 = 체크리스트 인쇄 바로. 실제 Enter 키, 빠른 두 번 클릭 각각 메뉴 없이 인쇄 틀 1개·print() 1회,
+//      같은 상세·필터 그대로·‘PDF 출력’ 버튼에 초점·가짜 DB와 요청 기록 변화 0. 이어서 실제 Esc → 상세 창 닫힘(메뉴용 Esc 시험은 메뉴와 함께 정리).
+//   2. 화면의 ‘PDF 출력’으로 체크리스트를 실제 PDF로 만들고(Chrome Page.printToPDF) 글자를 뽑아 확인한다.
 //      프랑스 COMP(냉장 소스 봉지 필수 + 상온 분말 봉지 판정 대기): 건수 요약 바로 다음 이유 한 줄, COMP 서류 행 한 번. 두 봉지 모두 필수인 이력은 설명 없음.
 //      싱가포르 가공란 ‘SFA 승인 수출국 목록’: A·B에 저장한 근거 위치·주의사항이 그 출처 다음에 각자 것만. B는 긴 주의사항(쪽 경계 확인용). 예전 이력은 라벨 없음.
 // 이력은 가상 스냅샷을 격리 화면의 localStorage 가짜 Supabase(eyum_fake_db)에 넣어 만든다. 실제 팀 DB·Storage·기업 원본 없음.
@@ -65,76 +65,102 @@ async function open_item(b: Browser, title: string) {
     item.click(); await until(() => print_button()); return 1;`);
 }
 // 인쇄 틀 생성과 print() 호출을 센다(헤드리스에는 인쇄 창이 없다).
-async function watch_print(b: Browser) {
+async function watch_print(b: Browser, fail_first = false) {
   await b.evaluate(`window.__frames = 0; window.__printed = 0; window.__print_docs = [];
     window.__mo?.disconnect();
     window.__mo = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.id === ${JSON.stringify(history_print_frame_id)}) {
-      window.__frames += 1; window.__print_docs.push(n.srcdoc); n.contentWindow.print = () => { window.__printed += 1; };
+      window.__frames += 1; window.__print_docs.push(n.srcdoc); n.contentWindow.print = () => {
+        window.__printed += 1;
+        if (${fail_first} && window.__printed === 1) throw new Error('가상 인쇄 오류');
+      };
     } });
     window.__mo.observe(document.body, { subtree: true, childList: true }); return 1;`);
 }
-type State = { dialog_open: boolean; detail: string | null; menu: boolean; expanded: string | null; focus_on_button: boolean; focus_in_menu: boolean; filter: string; frames: number; printed: number; stored: string };
+type State = { dialog_open: boolean; detail: string | null; menu: boolean; expanded: boolean; focus_on_button: boolean; filter: string; frames: number; printed: number; stored: string };
 const state = (b: Browser) => b.evaluate<State>(`${H} return { dialog_open: !!document.querySelector('dialog[open]'), detail: detail()?.dataset.historyDetail ?? null,
-  menu: !!document.querySelector('[data-history-print-menu]'), expanded: print_button()?.getAttribute('aria-expanded') ?? null,
-  focus_on_button: !!print_button() && document.activeElement === print_button(),
-  focus_in_menu: !!document.activeElement?.closest('[data-history-print-menu]'), filter: filter_now(),
+  menu: !!document.querySelector('[data-history-print-menu],[data-history-print-kind]'), expanded: !!print_button()?.hasAttribute('aria-expanded'),
+  focus_on_button: !!print_button() && document.activeElement === print_button(), filter: filter_now(),
   frames: window.__frames, printed: window.__printed, stored: stored() };`);
 
-test('첫 Esc는 출력 메뉴만 닫는다: ① Enter → Esc, ② Enter → Tab → Esc, 이어서 Esc는 상세 창을 닫는다', { skip, timeout: 300000 }, async () => {
+test('‘PDF 출력’ 한 번: 키보드 Enter·빠른 두 번 클릭 모두 메뉴 없이 인쇄 1회, 같은 상세·필터·초점 유지, 이어서 Esc로 상세 창 닫힘', { skip, timeout: 300000 }, async () => {
   const b = await launch_browser(9601);
   try {
     await b.viewport(1280, 900);
     await seed(b);
-    for (const scenario of ['enter_esc', 'enter_tab_esc'] as const) {
+    for (const how of ['Enter', 'double_click'] as const) {
       await open_item(b, records[0].title);
       // 필터 ‘판정 대기’를 고른 상태에서 시작
       await b.evaluate(`${H} [...detail().querySelectorAll('[aria-label="적용 상태 필터"] button')].find((x) => x.innerText.startsWith('판정 대기')).click();
         await until(() => filter_now().startsWith('판정 대기')); print_button().focus(); return 1;`);
       await watch_print(b);
       const before = await state(b);
-      assert.ok(before.focus_on_button && !before.menu && before.expanded === 'false', `${scenario}: 시작 상태`);
-      await b.press('Enter');
-      await b.until(`!!document.querySelector('[data-history-print-menu]')`);
-      const opened = await state(b);
-      assert.equal(opened.expanded, 'true');
-      if (scenario === 'enter_tab_esc') {
-        await b.press('Tab');
-        const tabbed = await state(b);
-        assert.ok(tabbed.focus_in_menu, '② Tab으로 출력 선택지에 초점');
-        assert.equal(await b.evaluate<string>(`return document.activeElement.dataset.historyPrintKind ?? ''`), 'full');
-      } else assert.ok(opened.focus_on_button, '① 초점은 아직 버튼');
-      await b.press('Escape');
-      // 메뉴가 닫히거나(기대) 창이 닫힐 때(수정 전 동작)까지
-      await b.until(`!document.querySelector('[data-history-print-menu]') || !document.querySelector('dialog[open]')`, 5000);
+      assert.ok(before.focus_on_button && !before.menu && !before.expanded, `${how}: 시작 상태`);
+      if (how === 'Enter') await b.press('Enter');
+      // 사람이 빠르게 두 번 누른 경우: 같은 작업(이벤트 루프 한 번) 안의 클릭 두 번
+      else await b.evaluate(`${H} print_button().click(); print_button().click(); return 1;`);
+      await b.until(`window.__printed >= 1 && !document.getElementById(${JSON.stringify(history_print_frame_id)})`, 10000);
+      await b.evaluate(`await new Promise((d) => setTimeout(d, 400)); return 1;`);
       const after = await state(b);
-      assert.equal(after.dialog_open, true, `${scenario}: 상세 창 유지`);
-      assert.equal(after.detail, before.detail, `${scenario}: 같은 이력 상세`);
-      assert.equal(after.menu, false, `${scenario}: 메뉴 닫힘`);
-      assert.equal(after.expanded, 'false');
-      assert.equal(after.focus_on_button, true, `${scenario}: ‘PDF 출력’ 버튼으로 초점`);
-      assert.ok(after.filter.startsWith('판정 대기'), `${scenario}: 필터 유지(${after.filter})`);
-      assert.equal(after.frames, 0, `${scenario}: 인쇄 틀 0`);
-      assert.equal(after.printed, 0, `${scenario}: print() 0회`);
-      assert.equal(after.stored, before.stored, `${scenario}: 가짜 DB·결과 저장 요청·올리기 기록 변화 0`);
-      // 메뉴가 닫힌 뒤의 Esc: 기존처럼 상세 창을 닫는다
+      assert.equal(after.printed, 1, `${how}: print() 1회`);
+      assert.equal(after.frames, 1, `${how}: 인쇄 틀 1개`);
+      assert.equal(after.menu, false, `${how}: 출력 종류 메뉴 없음`);
+      assert.equal(after.dialog_open, true, `${how}: 상세 창 유지`);
+      assert.equal(after.detail, before.detail, `${how}: 같은 이력 상세`);
+      assert.ok(after.filter.startsWith('판정 대기'), `${how}: 필터 유지(${after.filter})`);
+      assert.equal(after.focus_on_button, true, `${how}: ‘PDF 출력’ 버튼으로 초점`);
+      assert.equal(after.stored, before.stored, `${how}: 가짜 DB·결과 저장 요청·올리기 기록 변화 0`);
+      // 상세에서 Esc: 기존처럼 창을 닫는다
       await b.press('Escape');
       await b.until(`!document.querySelector('dialog[open]')`, 5000);
       const closed = await state(b);
-      assert.equal(closed.dialog_open, false, `${scenario}: 두 번째 Esc로 창 닫힘`);
-      assert.equal(closed.printed, 0);
-      assert.equal(closed.stored, before.stored, `${scenario}: 닫은 뒤에도 저장 요청 0`);
+      assert.equal(closed.dialog_open, false, `${how}: Esc로 창 닫힘`);
+      assert.equal(closed.printed, 1, `${how}: 닫을 때 인쇄 추가 없음`);
+      assert.equal(closed.stored, before.stored, `${how}: 닫은 뒤에도 저장 요청 0`);
       // dialog close 이벤트(비동기)에서 창을 연 버튼으로 초점이 돌아간다
       await b.until(`document.activeElement === document.querySelector('[data-history-open]')`, 5000);
     }
   } finally { b.close(); }
 });
 
-async function print_kind(b: Browser, kind: 'full' | 'checklist') {
+test('인쇄 실패 후 제목·초점 복귀, 같은 이력에서 재시도 1회와 저장 요청 0건', { skip, timeout: 300000 }, async () => {
+  const b = await launch_browser(9639);
+  try {
+    await seed(b);
+    await open_item(b, records[0].title);
+    await watch_print(b, true);
+    const before = await state(b);
+    const title = await b.evaluate<string>('return document.title;');
+    const no_frame = `!document.getElementById(${JSON.stringify(history_print_frame_id)})`;
+    const alert = 'document.querySelector("[data-history-detail] [role=alert]")';
+
+    await b.evaluate(`${H} print_button().click(); return true;`);
+    await b.until(`window.__printed === 1 && ${no_frame} && ${alert}?.textContent.includes('다시 눌러')`, 10000);
+    const failed = await state(b);
+    assert.equal(failed.frames, 1);
+    assert.equal(failed.focus_on_button, true);
+    assert.equal(failed.detail, before.detail);
+    assert.equal(failed.stored, before.stored);
+    assert.equal(await b.evaluate('return document.title;'), title);
+
+    await b.evaluate(`${H} print_button().click(); print_button().click(); return true;`);
+    await b.until(`window.__printed === 2 && ${no_frame} && !${alert}`, 10000);
+    const retried = await state(b);
+    assert.equal(retried.frames, 2);
+    assert.equal(retried.printed, 2);
+    assert.equal(retried.focus_on_button, true);
+    assert.equal(retried.detail, before.detail);
+    assert.equal(retried.filter, before.filter);
+    assert.equal(retried.stored, before.stored);
+    assert.equal(await b.evaluate('return document.title;'), title);
+  } finally { b.close(); }
+});
+
+async function print_once(b: Browser) {
   await watch_print(b);
-  return b.evaluate<{ html: string; printed: number; stored_same: boolean }>(`${H} const s = stored();
-    print_button().click(); (await until(() => document.querySelector('[data-history-print-kind="${kind}"]'))).click();
-    await until(() => window.__print_docs.length === 1); await until(() => !document.getElementById(${JSON.stringify(history_print_frame_id)}), 5000);
-    return { html: window.__print_docs[0], printed: window.__printed, stored_same: stored() === s };`);
+  return b.evaluate<{ html: string; printed: number; menu: boolean; stored_same: boolean }>(`${H} const s = stored();
+    print_button().click();
+    await until(() => window.__print_docs.length === 1 && window.__printed === 1); await until(() => !document.getElementById(${JSON.stringify(history_print_frame_id)}), 5000);
+    return { html: window.__print_docs[0], printed: window.__printed, menu: !!document.querySelector('[data-history-print-menu],[data-history-print-kind]'), stored_same: stored() === s };`);
 }
 async function to_pdf(page: Browser, html: string, name: string) {
   const file = path.join(out, `${name}.html`);
@@ -143,7 +169,10 @@ async function to_pdf(page: Browser, html: string, name: string) {
   const pdf = await page.print_pdf();
   writeFileSync(path.join(out, `${name}.pdf`), pdf);
   const { text, totalPages } = await extractText(await getDocumentProxy(new Uint8Array(pdf)), { mergePages: false });
-  return { pages: totalPages, text: (text as string[]).join('\n') };
+  // 한 출처의 주의사항이 다음 쪽에 이어질 때 삽입되는 상세 표 머리글만 제외하고 전문을 대조한다.
+  const pages = (text as string[]).map((page_text, index) => index === 0 ? page_text
+    : page_text.replace(/^서류·항목 규제 판정 담당자 준비 상태\r?\n/, ''));
+  return { pages: totalPages, text: pages.join('\n') };
 }
 const html_text = (html: string) => html.replace(/<style>[^]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
@@ -159,21 +188,26 @@ test('화면의 ‘PDF 출력’으로 만든 실제 PDF: 프랑스 COMP 겹침 
     const docs: Record<string, string> = {};
     for (const [record, tag] of [[records[0], 'fr_mixed'], [records[1], 'fr_both'], [records[2], 'sg_a'], [records[3], 'sg_b'], [records[4], 'sg_old']] as const) {
       await open_item(b, record.title);
-      for (const kind of ['full', 'checklist'] as const) {
-        const result = await print_kind(b, kind);
-        assert.equal(result.printed, 1, `${tag} ${kind}: print() 1회`);
-        assert.ok(result.stored_same, `${tag} ${kind}: 저장 요청 0`);
+      const kind = 'checklist';
+      {
+        const result = await print_once(b);
+        assert.equal(result.printed, 1, `${tag}: print() 1회`);
+        assert.equal(result.menu, false, `${tag}: 메뉴 없음`);
+        assert.ok(result.stored_same, `${tag}: 저장 요청 0`);
         docs[`${tag}_${kind}`] = html_text(result.html);
+        // 수정 전 문서와 비교할 수 있게 받은 문서와 그 이력을 남긴다(시험 밖 비교 스크립트용)
+        const row = await b.evaluate<unknown>(`return JSON.parse(localStorage.getItem('eyum_fake_db')).regulation_review_results.find((x) => x.id === ${JSON.stringify(record.id)});`);
+        writeFileSync(path.join(out, `detail_${tag}_record.json`), JSON.stringify(row));
         const pdf = await to_pdf(page, result.html, `detail_${tag}_${kind}`);
         pages[`${tag}_${kind}`] = pdf.pages;
         pdfs[`${tag}_${kind}`] = pdf.text;
       }
     }
-    for (const kind of ['full', 'checklist']) {
+    for (const kind of ['checklist']) {
       // 1. 프랑스 COMP
       const mixed = pdfs[`fr_mixed_${kind}`];
       const s = squeeze(mixed);
-      const counts = squeeze('전체 10건 · 필수 7 · 판정 대기 4 · 해당 없음 0 · 저장된 전체 항목을 펼쳐 출력했어요(이력 화면의 필터·접힘과 무관).');
+      const counts = squeeze('전체 10건 · 필수 7 · 판정 대기 4 · 해당 없음 0');
       assert.ok(s.includes(counts + squeeze(COMP_NOTE)), `${kind}: 건수 요약 바로 다음 설명`);
       assert.equal(count(mixed, COMP_NOTE), 1);
       // COMP 서류 이름: PDF 글자 수 = 인쇄 문서 글자 수(문서에는 행 머리줄 한 번 — 단위 시험), 설명 줄 때문에 늘지 않는다
