@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { find_leftovers } from '@/lib/sanitize';
 import { find_suspect_words } from '@/features/products/word_check';
+import { heavy_unclear_pieces } from '@/features/products/read_compare';
 import { edited_ranges } from '@/features/products/text_diff';
 
 const NO_NAMES: string[] = [];
@@ -201,12 +202,8 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
     }
   };
   // 12/8 채채: 흐린 조각 하나에 [판독 불가]가 몰리면 글자를 하나씩 고치기보다 그 조각만 다시 찍어 올리는 게 빠르다 → 조각별로 세어 알려 준다
-  const blurry = (() => {
-    if (!has_pieces || unclear_count < 4) return [] as { piece: number; count: number }[];
-    const by = new Map<number, number>();
-    for (let i = clean.indexOf('[판독 불가]'); i >= 0; i = clean.indexOf('[판독 불가]', i + 1)) by.set(piece_at(i), (by.get(piece_at(i)) ?? 0) + 1);
-    return [...by.entries()].filter(([n, count]) => n > 0 && count >= 4 && count / unclear_count >= 0.4).map(([piece, count]) => ({ piece, count }));
-  })();
+  // 12/9 채채 결정: [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않는다 (save.ts read_material과 같은 기준)
+  const blurry = useMemo(() => (has_pieces && !check_leftovers ? heavy_unclear_pieces(clean) : []), [clean, has_pieces, check_leftovers]);
   const has_find = leftovers.length > 0 || unclear_count > 0 || suspects.length > 0;
   // 12/8 채채: 아래쪽 글을 가리려면 위의 [선택한 글 가리기]까지 다시 올라가야 했음 → 글을 끌어 선택하면 그 자리 옆에 가리기 단추를 띄운다
   const [float_at, setFloatAt] = useState<{ x: number; y: number } | null>(null);
@@ -253,7 +250,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
       {blurry.map(({ piece, count }) => <div key={piece} className={styles.find_blurry}>
-        조각 {piece}에 [판독 불가] {count}곳이 몰려 있어요. 사진이 흐린 것 같아요. 이 부분을 더 가깝게 · 밝게 찍어 다시 올리면 고칠 곳이 줄어요.
+        조각 {piece}: [판독 불가]가 {count}곳이라 이 조각은 값을 읽지 않습니다. 필요한 값(바코드 등)은 직접 입력해 주세요. 이 조각의 [판독 불가]를 고쳐 쓰면 다시 읽습니다.
         <button type="button" className={styles.find_chip} onClick={() => show_piece(piece - 1)}>조각 {piece} 보기</button>
       </div>)}
       {unclear_count > 0 && <div><b className={styles.find_unclear} title="노란 칸을 누르면 보이는 글자까지 통째로 선택됩니다. 원본을 보고 바로 고쳐 쓰세요">[판독 불가] {unclear_count}곳</b>
