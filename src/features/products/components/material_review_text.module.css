@@ -160,4 +160,5 @@
 .find_keep { display: flex !important; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: thin; }
 .find_keep > div { flex-wrap: nowrap; flex-shrink: 0; }
 /* 12/9 채채: 터치패드로 글 상자 · 사진 끝까지 밀면 팝업 · 뒤 화면까지 같이 움직였다 → 스크롤을 그 상자 안에서 멈춘다 */
-.piece_image, .source, .text, .input, .original_box { overscroll-behavior: contain; }
+/* 12/9: 스크롤 안 되는 상자(.text·.input 등)에 contain을 주면 그 위에서 마우스 휠이 팝업까지 안 넘어가 멈춘다 → 실제로 스크롤되는 상자에만 */
+.piece_image, .source, .edit_fixed > .highlight, .edit_fixed > .input { overscroll-behavior: contain; }

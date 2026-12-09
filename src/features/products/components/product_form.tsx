@@ -208,7 +208,7 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
       {/* 12/9 채채: 한국어 해석은 입력 상자 밖이 아니라 상자 안에서 점선으로 나눠 아래에 */}
       {(k === 'caution_en' || k === 'cooking_en')
         ? <div className={cx(c)} style={{ padding: 0, display: 'flex', flexDirection: 'column' }}>
-            <textarea id={`product-field-${k}`} aria-label={label} style={{ height: '6.5rem', minWidth: 0, resize: 'none', border: 0, outline: 'none', background: 'transparent', padding: '0.5rem 0.75rem', font: 'inherit', fontSize: '0.875rem' }} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
+            <textarea id={`product-field-${k}`} aria-label={label} style={{ minHeight: k === 'cooking_en' ? '12rem' : '6.5rem', fieldSizing: 'content', minWidth: 0, resize: 'none', border: 0, outline: 'none', background: 'transparent', padding: '0.5rem 0.75rem', font: 'inherit', fontSize: '0.875rem' }} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
             <KoreanMeaning text={f.p[k]} names={[f.p.name_ko, f.p.name_en && f.p.name_ko ? `${f.p.name_en} = ${f.p.name_ko}` : '', ...f.comps.map((x) => x.name)]} />
           </div>
         : area
@@ -750,10 +750,13 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   <option value="미확인">고르기</option><option>없음</option><option>있음</option>
                 </select>
               </Row>
-              <PText k="storage_text" label="보관 방법" area />
+              {/* 12/9 채채: 왼쪽에 보관 방법·포장 크기·라벨 면적을 쌓고, 오른쪽 조리방법은 길게 */}
+              <div className={cx("grid gap-y-3")} style={{ alignContent: 'start' }}>
+                <PText k="storage_text" label="보관 방법" area />
+                <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+                <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} examples={['100', '60']} note="현지어 스티커를 붙일 빈 면의 크기. 전개도에서 글 없는 면을 자로 재서 적기" value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+              </div>
               <PText k="cooking_en" label="조리방법" area />
-              <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
-              <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} examples={['100', '60']} note="현지어 스티커를 붙일 빈 면의 크기. 전개도에서 글 없는 면을 자로 재서 적기" value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
               <PText k="caution_en" label="주의 문구" area full />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 flex items-center gap-2 text-sm font-medium text-slate-700")}>포장 재질

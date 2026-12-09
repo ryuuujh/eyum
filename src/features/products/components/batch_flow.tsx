@@ -100,7 +100,11 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   useEffect(() => {
     const el = details_ref.current;
     if (active_file === null || !el) return;
-    el.scrollIntoView({ block: 'start' });
+    // 12/9 채채: 아래쪽 파일을 누를 때마다 화면이 위로 조금씩 밀림 → 상세 맨 위가 이미 보이면 움직이지 않고, 위로 가려졌을 때만 그만큼 올린다
+    let box: HTMLElement | null = el.parentElement;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    const top = el.getBoundingClientRect().top - (box ? box.getBoundingClientRect().top : 0);
+    if (top < 0) { if (box) box.scrollTop += top; else window.scrollBy(0, top); }
     el.querySelectorAll('textarea, pre').forEach((box) => { box.scrollTop = 0; });
   }, [active_file]);
   const [pending, start] = useTransition();
