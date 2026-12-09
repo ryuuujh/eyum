@@ -193,3 +193,76 @@ test('7차: 동시에 저장해 한쪽이 실패해도 끝난 기록 50개를 �
   const after = new Set((await list_history(fake.product.id))!.map((x) => x.id));
   assert.deepEqual([after.size, before.filter((x) => !after.has(x.id)).length], [HISTORY_KEEP, 1]);
 });
+
+// ---- 8차 (정현님 7차 재확인 6921e1b) ----
+test('8차: 같은 이름 줄을 맨 앞에 더해도 그대로 둔 두 줄이 ID · 알레르기 · 확인됨을 지키고 새 줄은 확인 전이다', async () => {
+  const d = await read();
+  const comp = d.components[0].component.id;
+  const t = S.sample_ingredients.find((r) => r.component_id === comp && !r.parent_id)!;
+  const one = { ...t, id: crypto.randomUUID(), name: '가상장C', name_en: 'Wheat Free Sauce', origin: '가국', allergens: ['대두'], seq: 81 };
+  const two = { ...one, id: crypto.randomUUID(), name_en: 'Sauce with Wheat', allergens: ['대두', '밀'], seq: 82 };
+  S.sample_ingredients.push(one, two);
+  for (const i of [one, two]) S.sample_status.push({ id: `${i.id}-allergens`, entity_type: 'ingredient', entity_id: i.id, field_key: 'allergens', status: 'confirmed', wait_reason: null, wait_who: null, requested_at: null, note: null, source_doc_id: null, updated_by: null, updated_at: new Date().toISOString() } as (typeof S.sample_status)[number]);
+  const base = to_form(await read());
+  const f = structuredClone(base);
+  const row = f.comps.find((c) => c.id === comp)!;
+  const lines = row.ingredients.split('\n');
+  lines.splice(lines.findIndex((l) => l.startsWith('가상장C(가국)')), 0, '가상장C(가국) / Light Sauce');
+  row.ingredients = lines.join('\n');
+  assert.ok((await save_product(f, undefined, base)).ok);
+  const after = await read();
+  const mine = after.ingredients.filter((i) => i.name === '가상장C');
+  const status = (id: string) => after.statuses.find((s) => s.entity_id === id && s.field_key === 'allergens')?.status ?? null;
+  const by_en = (en: string) => mine.find((i) => i.name_en === en)!;
+  assert.equal(mine.length, 3);
+  assert.deepEqual([by_en('Wheat Free Sauce').id, by_en('Wheat Free Sauce').allergens, status(one.id)], [one.id, ['대두'], 'confirmed']);
+  assert.deepEqual([by_en('Sauce with Wheat').id, by_en('Sauce with Wheat').allergens, status(two.id)], [two.id, ['대두', '밀'], 'confirmed']);
+  const added = by_en('Light Sauce');
+  assert.equal([one.id, two.id].includes(added.id), false);
+  assert.deepEqual(added.allergens ?? [], []);
+  assert.notEqual(status(added.id), 'confirmed');
+});
+
+test('8차: 오차(±)가 붙은 영양값은 숫자로 넣지 않는다', async () => {
+  const { label_amount, NUMBER_RANGE } = await import('@/features/products/form');
+  for (const s of ['10 ± 2 mg', '10±2mg', '10 +/- 2 mg', '10 +- 2 mg']) assert.ok(NUMBER_RANGE.test(s), s);
+  assert.equal(NUMBER_RANGE.test('10 mg'), false);
+  assert.equal(label_amount('sodium_mg', '나트륨 10 ± 2 mg'), null);
+  assert.equal(label_amount('sodium_mg', '나트륨 10 mg'), '10');
+});
+
+test('8차: 붙여 쓴 묶음 수(100gx2 ⇄ 100gx3)도 다른 제품으로 본다', async () => {
+  const { similar_name } = await import('@/features/products/word_check');
+  assert.equal(similar_name('가상떡볶이 100gx3', '가상떡볶이 100gx2'), false);
+  assert.equal(similar_name('가상떡볶이 100g x 3', '가상떡볶이 100gx2'), false);
+  assert.equal(similar_name('가상떡볶이 100gx2', '가상떡볶이 100g × 2'), true);
+  assert.equal(similar_name('가상 Mix 떡볶이 100g', '가상 Mix 떡볶이 100g'), true);
+});
+
+test('8차: 판독 불가가 몰려 빼는 조각이라도 또렷한 제품명 줄은 남겨 다른 제품 판정에 쓴다', async () => {
+  const { drop_heavy_pieces } = await import('@/features/products/read_compare');
+  const text = '[조각 1]\n완제품명: 가상 떡볶이 100g × 3\n조리 설명: [판독 불가]\n포장 재질: [판독 불가]\n기타 표시: [판독 불가]\n\n[조각 2]\n소비기한: 6개월';
+  const r = drop_heavy_pieces(text);
+  assert.deepEqual(r.dropped.map((x) => x.piece), [1]);
+  assert.match(r.text, /완제품명: 가상 떡볶이 100g × 3/);
+  assert.doesNotMatch(r.text, /조리 설명|포장 재질/);
+  assert.match(r.text, /소비기한: 6개월/);
+  // 제품명 줄이 판독 불가이면 남기지 않는다
+  assert.doesNotMatch(drop_heavy_pieces(text.replace('가상 떡볶이 100g × 3', '[판독 불가]')).text, /완제품명/);
+});
+
+test('8차: 이름표 없는 제목 줄도 등록된 제품과 규격 · 맛만 다르면 남기고, 앞에 쓴 묶음 수(2x100g)도 가린다', async () => {
+  const { drop_heavy_pieces } = await import('@/features/products/read_compare');
+  const { similar_name, other_variant_name } = await import('@/features/products/word_check');
+  const text = '[조각 1]\n가상 떡볶이 100g × 3\n내용량 300g\n조리 설명: [판독 불가]\n포장 재질: [판독 불가]\n기타 표시: [판독 불가]\n\n[조각 2]\n소비기한: 6개월';
+  const r = drop_heavy_pieces(text, ['가상 떡볶이 100g × 2', null]);
+  assert.match(r.text, /가상 떡볶이 100g × 3/);
+  assert.doesNotMatch(r.text, /내용량 300g/);
+  assert.doesNotMatch(drop_heavy_pieces(text).text, /가상 떡볶이 100g × 3/);   // 등록 이름을 모르면 이름표 있는 줄만
+  assert.equal(other_variant_name('가상 떡볶이 순한맛', '가상 떡볶이 매운맛'), true);
+  assert.equal(other_variant_name('가상 떡볶이 100g × 2', '가상 떡볶이 100gx2'), false);
+  assert.equal(similar_name('가상떡볶이 3x100g', '가상떡볶이 2x100g'), false);
+  assert.equal(similar_name('가상떡볶이 2x100g', '가상떡볶이 100g × 2'), true);
+  assert.equal(similar_name('가상떡볶이 100g 3봉', '가상떡볶이 100g 2봉'), false);
+  assert.equal(similar_name('가상떡볶이 100g 3ea', '가상떡볶이 100g 2ea'), false);
+});

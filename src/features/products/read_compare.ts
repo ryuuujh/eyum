@@ -5,6 +5,8 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
+import { other_variant_name } from './word_check';
+
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
 const SEP = new Set(['|', ',', '，', ':', '：', ';', '(', ')', '[', ']', '/', '·']);
@@ -195,12 +197,22 @@ export function heavy_unclear_pieces(text: string): { piece: number; count: numb
     || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
 }
 
+const PRODUCT_NAME_LINE = /^\s*(?:완제품\s*명|제품\s*명|품\s*명|상품\s*명|product\s*name|name\s*of\s*(?:the\s*)?product)\s*[:：]/i;
 /** 칸 뽑기 전에 [판독 불가]가 몰린 조각을 글에서 뺀다 */
-export function drop_heavy_pieces(text: string): { text: string; dropped: { piece: number; count: number }[] } {
+export function drop_heavy_pieces(text: string, names: (string | null | undefined)[] = []): { text: string; dropped: { piece: number; count: number }[] } {
   const heavy = heavy_unclear_pieces(text);
   if (!heavy.length) return { text, dropped: [] };
   const skip = new Set(heavy.map((h) => h.piece));
+  const mine = names.filter((n): n is string => !!n?.trim());
   let out = text;
-  for (const s of piece_sections(text).reverse()) if (skip.has(s.piece)) out = out.slice(0, s.start) + out.slice(s.end);
+  // 12/9 PR #46 8차: 빼는 조각에서도 또렷이 읽힌 제품명 줄은 남긴다. 다른 제품 자료인지 판단하는 데 써야 한다
+  // (제품명이 '100g × 3'으로 읽혔는데 조각째 빠져서, 남은 조각의 값이 '100g × 2' 제품에 들어가던 것)
+  for (const s of piece_sections(text).reverse()) {
+    if (!skip.has(s.piece)) continue;
+    const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
+    // 이름표('제품명:')가 없어도, 등록된 제품과 이름은 같고 규격 · 맛만 다른 줄이면 남긴다
+    const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    out = out.slice(0, s.start) + (kept.length ? `${head}\n${kept.join('\n')}\n\n` : '') + out.slice(s.end);
+  }
   return { text: out.trim(), dropped: heavy };
 }

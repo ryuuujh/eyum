@@ -24,6 +24,7 @@ const missing = (e: unknown) => {
   const code = e && typeof e === 'object' && 'code' in e ? (e as { code?: string }).code : undefined;
   return code === 'PGRST202' || code === '42883' || code === '42P01' || code === 'PGRST205' || code === '42703' || code === 'PGRST204';
 };
+const NO_COLUMN = '42703';
 
 // 예시 데이터 모드(DB 없음)용 기록. 서버 메모리라 다시 켜면 사라진다 (예시 모드 저장과 같음)
 type SampleTrash = { trashed_at: string; trashed_by: string | null; trashed_status: 'draft' | 'active' };
@@ -114,7 +115,10 @@ export async function settle_history(product_id: string, id: string | boolean | 
 export async function list_history(product_id: string): Promise<HistoryRow[] | null> {
   const client = await history_reader();
   if (!client) return sample_history.filter((h) => h.product_id === product_id).map(({ id, created_at, change_kind, changed_by }) => ({ id, created_at, change_kind, changed_by }));
-  const { data, error } = await client.from('product_history').select('id, created_at, change_kind, changed_by').eq('product_id', product_id).order('created_at', { ascending: false }).limit(HISTORY_KEEP);
+  // 8차: 저장이 끝난 기록만 보여 준다 (저장 중이거나 정리가 늦어진 대기 기록이 목록에 보이던 것). pending 칸이 없는 옛 DB는 전처럼 모두 보여 준다
+  const rows = (done: boolean) => { const q = client.from('product_history').select('id, created_at, change_kind, changed_by').eq('product_id', product_id); return (done ? q.eq('pending', false) : q).order('created_at', { ascending: false }).limit(HISTORY_KEEP); };
+  let { data, error } = await rows(true);
+  if (error?.code === NO_COLUMN) ({ data, error } = await rows(false));
   if (error) { if (missing(error) || error.code === '42501') return null; throw error; }
   return (data ?? []) as HistoryRow[];
 }
@@ -122,7 +126,9 @@ export async function list_history(product_id: string): Promise<HistoryRow[] | n
 export async function get_history_snapshot(product_id: string, id: string): Promise<(HistoryRow & { snapshot: ProductDetail }) | null> {
   const client = await history_reader();
   if (!client) { const h = sample_history.find((x) => x.id === id && x.product_id === product_id); return h ? structuredClone(h) : null; }
-  const { data, error } = await client.from('product_history').select('id, created_at, change_kind, changed_by, snapshot').eq('product_id', product_id).eq('id', id).maybeSingle();
+  const row = (done: boolean) => { const q = client.from('product_history').select('id, created_at, change_kind, changed_by, snapshot').eq('product_id', product_id).eq('id', id); return (done ? q.eq('pending', false) : q).maybeSingle(); };
+  let { data, error } = await row(true);
+  if (error?.code === NO_COLUMN) ({ data, error } = await row(false));
   if (error) { if (missing(error)) return null; throw error; }
   return (data ?? null) as (HistoryRow & { snapshot: ProductDetail }) | null;
 }

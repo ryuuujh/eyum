@@ -107,18 +107,32 @@ export function strip_unclear(text: string, fill = ''): string {
   return out.replace(/\(보이는 글자:[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g, '');
 }
 
+// 규격 조각: 용량(100g) · 인분 · 개수 · 묶음 수. 12/9 PR #46 6차: 인분 · 개입 · 팩 수, 7차: '100g × 2' ⇄ '100g × 3' 묶음 수,
+// 8차: '100gx2'처럼 붙여 쓴 x, '2x100g'처럼 앞에 쓴 묶음 수, 봉 · ea · pcs · pack도 규격으로 본다. 적는 순서 · 기호(× x *)가 달라도 같은 규격이면 같게
+const COUNT_UNIT = '인분|인용|개입|봉지|봉|팩|입|개|매|(?:ea|pcs|pc|packs?)\\b';
+const MASS = '(?:kg|g|ml|l)';
+const SPEC = new RegExp(`\\d+\\s*[×x*]\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})|\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*x\\s*\\d))|${COUNT_UNIT})|(?:[×*]|(?<=\\d\\s*${MASS}?\\s*)x)\\s*\\d+`, 'gi');
+const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(SPEC) ?? [])
+  .map((x) => x.replace(/\s/g, '').replace(',', '.').toLowerCase()).map((x) => /^[×x*]\d+$/.test(x) ? `×${x.slice(1)}` : /^\d+[×x*]$/.test(x) ? `×${x.slice(0, -1)}` : x).sort().join('|');
+const flavor_of = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
+const core_of = (v: string) => v.replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
+
+/** 이름은 같은데 규격(용량 · 묶음 수)이나 맛이 다른 줄인가 (8차: [판독 불가]가 몰려 빼는 사진 조각에서 '다른 제품 이름' 줄을 찾을 때) */
+export function other_variant_name(line: string, mine: string): boolean {
+  const base = (v: string) => core_of(v.replace(/[가-힣]{1,3}\s*맛/g, ''));
+  if (!base(mine) || base(line) !== base(mine)) return false;
+  const a = spec_of(line), b = spec_of(mine);
+  return (!!a && !!b && a !== b) || flavor_of(line) !== flavor_of(mine);
+}
+
 /** 사진에서 받아 적은 제품명이 등록된 이름을 잘못 읽은 것처럼 보이는지 (12/9: 컵또떡 → 컵떡 · 컵떡떡).
  *  규격 숫자 · 단위가 둘 다 있는데 다르면(1.5g ⇄ 15g) 다른 제품으로 본다. 맞으면 '같은 제품 · 이름 확인'으로 쓴다 */
 export function similar_name(found: string, mine: string): boolean {
-  // 12/9 PR #46 6차: 인분 · 개입 · 팩 수가 다른 것도 규격이 다른 제품 (1인분 ⇄ 2인분). 7차: '100g × 2' ⇄ '100g × 3' 묶음 수도
-  const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?\s*(?:(?:kg|g|ml|l)\b|인분|인용|개입|팩|입|개|매)|(?:[×*]|(?<![a-z])x(?![a-z]))\s*\d+/gi) ?? [])
-    .map((x) => x.replace(/\s/g, '').replace(',', '.').toLowerCase()).join('|');
   const a_spec = spec_of(found), b_spec = spec_of(mine);
   if (a_spec && b_spec && a_spec !== b_spec) return false;
   // 맛이 다르면(매운맛 ⇄ 순한맛) 다른 제품 (12/2 리뷰 규칙과 같게)
-  const flavor = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
-  if (flavor(found) !== flavor(mine)) return false;
-  const core = (v: string) => v.replace(/\d+(?:[.,]\d+)?\s*(?:(?:kg|g|ml|l)\b|인분|인용|개입|팩|입|개|매)/gi, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
+  if (flavor_of(found) !== flavor_of(mine)) return false;
+  const core = core_of;
   const a = core(found), b = core(mine);
   if (!a || !b) return false;
   if (a === b) return true;

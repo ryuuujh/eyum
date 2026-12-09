@@ -61,6 +61,10 @@ create table if not exists public.product_history (
   -- 12/9 PR #46 7차: 저장이 끝나기 전 기록. 최근 50개 정리에서 세지 않는다 (동시에 저장하다 실패한 쪽 기록 때문에 정상 기록이 한 건 더 지워지던 것)
   pending      boolean not null default true
 );
+-- 12/9 PR #46 8차: 6차 SQL로 이미 표를 만든 DB는 위 create table if not exists가 건너뛰어 pending 칸이 없다 (이력 확정이 42703으로 실패).
+-- 칸이 없을 때만 더한다. 이미 있던 기록은 끝난 기록(false)으로 두고, 새 기록 기본값만 대기(true)로 둔다
+alter table public.product_history add column if not exists pending boolean not null default false;
+alter table public.product_history alter column pending set default true;
 create index if not exists product_history_product on public.product_history (product_id, created_at desc);
 alter table public.product_history enable row level security;
 

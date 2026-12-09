@@ -221,7 +221,7 @@ export async function read_material(target: { code: string } | { form: ProductFo
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
     // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
-    const heavy = from_image ? drop_heavy_pieces(clean) : { text: clean, dropped: [] as { piece: number; count: number }[] };
+    const heavy = from_image ? drop_heavy_pieces(clean, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
     const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
     const r = await extract_from_text(heavy.text, d, [], masks, filename, scope, from_image, trust_product === true);
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)

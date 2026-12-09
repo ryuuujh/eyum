@@ -78,7 +78,8 @@ export const OTHER_DENOMINATOR = /(?:\/|per)\s*(?:1\s*)?(?:kg|㎏|l|ℓ|리터)(
 /** 천 단위 쉼표만 지운다 ('1,050' → '1050'). '0,5' 같은 소수 쉼표는 그대로 둔다 */
 export const strip_thousands = (text: string) => text.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (m) => m.replace(/,/g, ''));
 /** '10~20 mg' · '10-20 mg' · '10 mg ~ 20 mg' 같은 범위 */
-export const NUMBER_RANGE = new RegExp(`[~∼～〜]|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
+// 12/9 PR #46 8차: '10 ± 2 mg'(측정 오차)도 범위로 본다 — 오차 2를 값으로 넣던 것
+export const NUMBER_RANGE = new RegExp(`[~∼～〜±]|\\+\\s*\\/\\s*[-−]|\\+[-−]|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
 const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
 
 /** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
@@ -425,7 +426,6 @@ export function parse_ingredients(text: string, component_id: string, before: In
   const head_of = (raw: string) => { const all = split_outside_quotes(raw.trim(), /\s*·\s*/)[0]; const at = all.search(/\s+\/\s+/); const h = at < 0 ? all : all.slice(0, at); const mm = h.match(/^(.+?)\s*\((.+)\)$/);
     return `${(mm ? mm[1] : h).trim()}|${mm ? mm[2].trim() : ''}|${at < 0 ? '' : all.slice(at).replace(/^\s+\/\s+/, '').trim().replace(/^"([^"]*)"$/, '$1').trim()}`; };
   const fulls = new Set(lines.map(({ raw }) => head_of(raw)));
-  const origins = new Set(lines.map(({ raw }) => { const h = split_outside_quotes(raw.trim(), /\s*·\s*/)[0].replace(/\s+\/\s+.*$/, ''); const mm = h.match(/^(.+?)\s*\((.+)\)$/); return `${(mm ? mm[1] : h).trim()}|${mm ? mm[2].trim() : ''}`; }));
   before = [...before].sort((a, b) => a.seq - b.seq);
   let parent: Ingredient | null = null;
   let top = 0; let sub = 0;
@@ -453,12 +453,14 @@ export function parse_ingredients(text: string, component_id: string, before: In
     const origin = m ? m[2].trim() : null;
     const cands = before.filter((b) => !used.has(b.id) && b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
     // 7차: 원산지까지 같은 줄이 둘이면 영문명 · 첨가물 표시가 같은 저장 줄을 먼저 ('Wheat Free Soy Sauce' ⇄ 'Soy Sauce with Wheat')
+    // 8차: 입력 글의 다른 줄과 정확히 같은 저장 줄은 그 줄 몫으로 남긴다 (새 줄을 맨 앞에 넣으면 새 줄이 첫 저장 줄의 ID · 알레르기를 가져가던 것).
+    //      정확히 같은 저장 줄이 없는 줄은, 입력 글 어디에도 없는(= 이 줄로 고쳐 쓴 것으로 보이는) 저장 줄만 잇고, 그것도 없으면 새 줄
     const en_now = en?.trim().replace(/^"([^"]*)"$/, '$1').trim() || null;
     const same_origin = cands.filter((b) => (b.origin ?? null) === origin);
+    const free = (b: Ingredient) => !fulls.has(`${b.name}|${b.origin ?? ''}|${b.name_en ?? ''}`);
     const prev = same_origin.find((b) => (b.name_en ?? null) === en_now && (b.ins_no ?? null) === ins && (b.additive_function ?? null) === fn)
       ?? same_origin.find((b) => (b.name_en ?? null) === en_now)
-      ?? same_origin.find((b) => !fulls.has(`${name}|${b.origin ?? ''}|${b.name_en ?? ''}`))
-      ?? same_origin[0] ?? cands.find((b) => !origins.has(`${name}|${b.origin ?? ''}`)) ?? cands[0];
+      ?? same_origin.find(free) ?? cands.find(free);
     if (prev) used.add(prev.id);
     const ing: Ingredient = {
       id: prev?.id ?? crypto.randomUUID(), component_id: component_id, parent_id: parent_id, seq: is_child ? ++sub : ++top, name,

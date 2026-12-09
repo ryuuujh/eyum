@@ -170,7 +170,7 @@ export const amount_first = (cs: Change[]) => [...cs].sort((a, b) => Number(/:am
 
 const BLOCK_REASON = {
   cond: COND_HOLD,
-  unit: 'kg · L당(mg/kg · ppm 등) · 범위(10~20) · 소수 쉼표(0,5)로 적힌 값이라 100g당 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력',
+  unit: 'kg · L당(mg/kg · ppm 등) · 범위(10~20) · 오차(10 ± 2) · 소수 쉼표(0,5)로 적힌 값이라 100g당 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력',
   basis: '1회 제공량처럼 100g당 · 100mL당이 아닌 기준의 값이라 넣지 않음. 100g당 값을 영양성분 탭에서 직접 입력',
 };
 export function nutrient_block_reason(key: keyof Nutrition, raw: string, evidence = ''): string | undefined {
