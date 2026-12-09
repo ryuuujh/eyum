@@ -1,0 +1,82 @@
+-- 12/9 채채 결정 (기업 이관 점검 · 백업 1 · 2): 제품을 실수로 지우거나 잘못 고쳤을 때 되돌릴 수 있게 한다 (Claude).
+-- ① 휴지통: 삭제하면 바로 지우지 않고 status = 'archived' + trashed_at으로 숨긴다. 30일 안에 되살릴 수 있고,
+--    30일이 지난 것은 다음 삭제 때 실제로 지운다(delete_product: 이 제품에만 쓰인 구성품도 같이).
+--    'archived'는 목록 · 다른 탭 통로 · 수출 체크에서 이미 빠지는 상태라 다른 탭 코드는 바꾸지 않아도 된다.
+-- ② 변경 기록: 저장할 때마다 바뀌기 전 제품 전체(화면이 읽는 모양 그대로 jsonb)를 누가 · 언제와 한 줄 남긴다.
+--    제품마다 최근 50개만 둔다. 제품이 실제로 지워지면 기록도 같이 지운다.
+-- 쓰기 · 읽기 모두 서버(service_role)만. 기록에는 단가 등 내부 값이 들어 있어 공개 키로는 읽지 않는다.
+
+alter table public.products
+  add column if not exists trashed_at timestamptz,
+  add column if not exists trashed_by text,
+  add column if not exists trashed_status text check (trashed_status in ('draft', 'active'));
+
+create or replace function public.purge_trashed_products(p_days integer default 30)
+returns integer language plpgsql set search_path = pg_catalog, public as $$
+declare
+  r record;
+  n integer := 0;
+begin
+  for r in select code from public.products
+    where status = 'archived' and trashed_at is not null and trashed_at < now() - make_interval(days => p_days)
+  loop
+    perform public.delete_product(r.code);
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+
+create or replace function public.trash_product(p_code text, p_by text default null)
+returns void language plpgsql set search_path = pg_catalog, public as $$
+begin
+  update public.products
+    set trashed_status = case when status = 'active' then 'active' else 'draft' end,
+        status = 'archived', trashed_at = now(), trashed_by = p_by, export_selected = false
+    where code = p_code and status <> 'archived';
+  if not found then raise exception 'Product not found'; end if;
+  perform public.purge_trashed_products();
+end;
+$$;
+
+create or replace function public.restore_product(p_code text)
+returns void language plpgsql set search_path = pg_catalog, public as $$
+begin
+  update public.products
+    set status = coalesce(trashed_status, 'draft'), trashed_at = null, trashed_by = null, trashed_status = null
+    where code = p_code and status = 'archived' and trashed_at is not null;
+  if not found then raise exception 'Product not in trash'; end if;
+end;
+$$;
+
+create table if not exists public.product_history (
+  id           uuid primary key default gen_random_uuid(),
+  product_id   uuid not null references public.products(id) on delete cascade,
+  product_code text not null,
+  snapshot     jsonb not null,          -- 바뀌기 전 제품 전체 (ProductDetail: 제품 · 구성품 · 원재료 · 영양 · 포장 · 라벨 문구 · 수출 · 칸 상태)
+  change_kind  text not null default 'save' check (change_kind in ('save', 'restore')),
+  changed_by   text,                    -- 로그인 이메일 (로컬 DB는 비어 있을 수 있음)
+  created_at   timestamptz not null default now()
+);
+create index if not exists product_history_product on public.product_history (product_id, created_at desc);
+alter table public.product_history enable row level security;
+
+create or replace function public.record_product_history(p_product_id uuid, p_code text, p_snapshot jsonb, p_kind text default 'save', p_by text default null)
+returns uuid language plpgsql set search_path = pg_catalog, public as $$
+declare
+  new_id uuid;
+begin
+  insert into public.product_history (product_id, product_code, snapshot, change_kind, changed_by)
+    values (p_product_id, p_code, p_snapshot, coalesce(p_kind, 'save'), p_by) returning id into new_id;
+  delete from public.product_history h where h.product_id = p_product_id and h.id in (
+    select id from public.product_history where product_id = p_product_id order by created_at desc offset 50);
+  return new_id;
+end;
+$$;
+
+revoke all on public.product_history from public, anon, authenticated;
+grant select, insert, delete on public.product_history to service_role;
+revoke execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),
+  public.record_product_history(uuid, text, jsonb, text, text) from public, anon, authenticated;
+grant execute on function public.purge_trashed_products(integer), public.trash_product(text, text), public.restore_product(text),
+  public.record_product_history(uuid, text, jsonb, text, text) to service_role;

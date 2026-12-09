@@ -71,6 +71,7 @@
 | 품목보고번호 · 식품유형(한국 기준) | 사양서 · 라벨 | 문자 | 규제 · 서류 | 할 일 |
 | 동물성 원료 · 내용 | 원재료표 | 미확인/없음/있음 | 규제 | "미확인"은 "없음"과 다르게 취급 |
 | 공장 증숙 여부 (떡 구성품만) | 떡 제조사 사양서 · 제조사 답변 | 미확인/예/아니오 | 규제 | 식품유형에 "떡"이 들어간 구성품에만 묻는다. 떡이 아닌 구성품은 화면 · 할 일에 안 나오고 규제 통로에 "해당 없음"(not_applicable)으로 넘김. 식품유형이 비면 넘기지 않음. 상세 제조법은 받지 않음 (11/30 규제 담당 요청) |
+| 원재료별 알레르기 (하위 원료 포함, 12/9) | 원재료표 · 라벨 | 원재료 줄마다 알레르기 글(예: 대두, 밀) 또는 '없음 확인' 체크 | 라벨 | 적으면 확인됨(confirmed), '없음 확인'이면 해당 없음(not_applicable), 확인 뒤 원재료 줄(이름 · 원산지 · INS · 용도)을 고치면 확인 필요(needs_check), 아무것도 안 하면 비어 있음. field_status(entity_type 'ingredient', field_key 'allergens')에 저장, 새 표 없음. 원재료 행 ID가 바뀌어도 같은 자리(상위 원료 이름) · 같은 이름이면 이어받음. 영문명만 바꾸면 그대로 |
 | 교차접촉 알레르기 | 사양서 | 문자 | 라벨 | 할 일 |
 | 구성품 제조원 | 사양서 | 문자 | 선택 (내부용) | 할 일 · 요청 목록에서 제외 |
 
@@ -129,6 +130,7 @@
 | 연결 통로 `GET /api/products`, `GET /api/products/[code]?for=규제|라벨|서류&external=1` | 각 탭 | external=1이면 주소 · 단가 · 위탁 제조사 제외. 다른 탭은 DB를 직접 읽지 않고 이 통로를 쓴다 (11/26 확정) | 통로 구현 완료, 팀 적용 전 |
 | 수출할 제품 체크 (`products.export_selected`, 목록 · 상세의 체크 상자) → `GET /api/products?selected=1` | 서류 탭 (CI · PL · 수출신고) | 체크한 제품만 돌려줌, 없으면 빈 목록 → 서류 탭이 "선택된 제품이 없습니다" | 11/27 추가 (다른 탭 명세 점검), 서류 담당 확인 전 |
 | 칸마다 `raw`(계산용 원값: 숫자, HS는 숫자만, 크기는 { w, d, h, unit })와 `packs`(개별포장 · 외박스 · 팔레트 숫자 묶음) | 서류 · 라벨 탭 | `value`는 HS 부호의 구분점이나 중량 단위를 포함한 화면용 글자 그대로 | 11/27 추가, 담당 확인 전 |
+| 원재료 줄마다 `allergen_status` (`components[].ingredients[]` · 하위 `children`, confirmed · not_applicable · needs_check · missing) | 라벨 탭 | confirmed · not_applicable만 확정. 상태 줄이 없는 옛 값은 알레르기가 적혀 있으면 needs_check, 없으면 missing. 구성품 교차접촉과 별개 | 12/9 라벨 담당 요청 (박진혁: confirmed · not_applicable이면 의심 해제, 칸이 없거나 그 외면 유지) |
 | 기존 라벨 문구 `label_texts` (언어 · 개별포장/외박스 · 항목별 원문 · 출처) | 라벨 탭 | 원문 그대로, 상태 없음. external=1이면 제조원 · 수출자 · 수입자(주소) 항목 제외 | 11/27 추가, 라벨 담당 확인 전 |
 | 공통 함수: field_status · sanitize · HsCodePicker | 제품 · 부속물품 | HsCodePicker 입력(물품명 · 종류 food/accessory · 속성 · 기존 코드) / 출력(HS6 · HSK10 · 확정일 · 확정자) | 합의 (Claude: field_status · sanitize, GPT: HsCodePicker · HS 검토 이력) |
 

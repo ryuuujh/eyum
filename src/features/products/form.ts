@@ -228,8 +228,34 @@ export type CompForm = {
   nutrition_replaced?: boolean;
   library_revision?: string;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
+  allergen_checks?: Record<string, AllergenEntry>;   // 원재료 줄마다 알레르기 (12/9 라벨 요청). key: allergen_key(상위 원료 이름, 원료 이름)
   nutrition: Record<keyof Nutrition, string>;
 };
+
+/** 원재료 한 줄의 알레르기 입력 (12/9 라벨 담당 요청: 알레르기 없음도 사람이 확인했는지 구분).
+ *  confirmed_line: 이 값을 확인했을 때의 원재료 줄. 지금 줄과 다르면(원재료를 고쳤으면) 다시 '확인 필요' */
+export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null };
+export const ALLERGEN_FIELD = 'allergens';
+export const allergen_key = (parent: string | null | undefined, name: string) => `${parent ?? ''}>${name}`;
+/** 알레르기 확인 기준이 되는 원재료 줄 (영문명은 빼고 비교: 영문만 바꾸면 다시 확인하지 않음) */
+export const allergen_line = (i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'>) => ingredient_line(i, { en: false });
+export const split_allergens = (v: string) => [...new Set(v.split(/[,，、·/]|\s및\s/).map((x) => x.trim()).filter(Boolean))];
+/** 원재료 줄의 알레르기 상태. 알레르기를 적었으면 확인됨, '없음 확인'이면 해당 없음, 확인한 뒤 원재료 줄을 고쳤으면 확인 필요, 아니면 비어 있음 */
+export function allergen_status(e: AllergenEntry | undefined, line: string): FieldStatusValue {
+  if (!e || (!split_allergens(e.allergens).length && !e.none)) return 'missing';
+  if (e.confirmed_line !== line) return 'needs_check';
+  return split_allergens(e.allergens).length ? 'confirmed' : 'not_applicable';
+}
+/** 저장된 원재료 → 알레르기 입력칸. 상태 줄이 없는데 알레르기가 적혀 있으면 '확인 필요'(누가 확인했는지 모름) */
+function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenEntry {
+  const ok = row?.status === 'confirmed' || row?.status === 'not_applicable';
+  return { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
+}
+const parent_name = (i: Ingredient, list: Ingredient[]) => (i.parent_id ? list.find((p) => p.id === i.parent_id)?.name ?? null : null);
+export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
+  return Object.fromEntries(list.map((i) => [allergen_key(parent_name(i, list), i.name),
+    stored_allergen(i, statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === ALLERGEN_FIELD))]));
+}
 
 export type ProductForm = {
   id: string; isNew: boolean; code: string;
@@ -476,6 +502,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
         unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
         ingredients: ingredients_text((d?.ingredients ?? []).filter((i) => i.component_id === c.id)),
+        allergen_checks: allergen_checks_of((d?.ingredients ?? []).filter((i) => i.component_id === c.id), d?.statuses ?? []),
         nutrition: pc.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(pc.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
       };
     }),
@@ -679,10 +706,21 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   });
   const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
   // 12/9 PR #46 3차 리뷰: 원재료 칸을 건드리지 않았으면(글이 저장본과 같으면) 다시 읽지 않고 기존 행을 그대로 저장한다
+  const allergen_rows: SaveRows['statuses'] = [];
   const ingredients = f.comps.flatMap((c) => {
     const prev = base?.ingredients.filter((i) => i.component_id === c.id) ?? [];
-    if (prev.length && c.ingredients.trim() === ingredients_text(prev).trim()) return prev;
-    return parse_ingredients(c.ingredients, c.id, prev);
+    const list = prev.length && c.ingredients.trim() === ingredients_text(prev).trim() ? prev : parse_ingredients(c.ingredients, c.id, prev);
+    // 12/9 라벨 요청: 원재료 줄마다 알레르기 + 확인 상태. 원재료 행은 저장마다 지웠다 다시 넣어(상태 줄도 같이 지워짐) 줄마다 상태를 다시 보낸다.
+    // 입력칸이 없는 줄(자료에서 새로 읽은 줄 등)은 같은 자리 · 같은 이름의 저장된 원재료 값을 이어받는다
+    const stored = base ? allergen_checks_of(prev, base.statuses) : {};
+    return list.map((i) => {
+      const key = allergen_key(parent_name(i, list), i.name);
+      const e = c.allergen_checks?.[key] ?? stored[key];
+      const status = allergen_status(e, allergen_line(i));
+      if (status !== 'missing') allergen_rows.push({ entity_type: 'ingredient', entity_id: i.id, field_key: ALLERGEN_FIELD, status, wait_reason: null, wait_who: null,
+        requested_at: null, note: status === 'needs_check' ? '원재료가 바뀌어 알레르기 다시 확인 필요' : null, source_doc_id: null, updated_by: null });
+      return { ...i, allergens: e ? split_allergens(e.allergens) : [] };
+    });
   });
   const nutrition = f.comps.map((c) => ({ component_id: c.id, ...(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, num(c.nutrition[k])])) as unknown as Nutrition) }));
   const packaging: PackagingPart[] = f.packaging.filter((x) => x.part.trim()).map((x, i) => ({
@@ -700,7 +738,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
         hsk10: txt(hs_digits(f.exp.hsk10)), hs6: normalize_hs6(f.exp.hs6) ?? (hs_digits(f.exp.hsk10).length === 10 ? hs_digits(f.exp.hsk10).slice(0, 6) : null) }
     : null;
 
-  return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: next_statuses(f, base, today) };
+  return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: [...next_statuses(f, base, today), ...allergen_rows] };
 }
 
 /** 저장할 때 칸 상태를 정한다. 바뀌지 않은 칸은 원래 상태를 그대로 둔다. */
@@ -776,7 +814,7 @@ export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()
 }
 
 /** 불러오기용: 다른 제품에 이미 등록된 구성품 → 입력칸 (양 · 봉 수는 새로 적음) */
-export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[] }): CompForm {
+export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses?: FieldStatus[] }): CompForm {
   const c = l.component;
   return {
     id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: c.extra_nutrition ?? [],
@@ -785,6 +823,7 @@ export function comp_from_library(l: { component: Component; nutrition: Nutritio
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
     unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
     ingredients: ingredients_text(l.ingredients),
+    allergen_checks: allergen_checks_of(l.ingredients, l.statuses ?? []),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
   };
 }

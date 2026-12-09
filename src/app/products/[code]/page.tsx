@@ -14,6 +14,7 @@ import { DownloadMenu } from './download_menu';
 import { ExportToggle } from '../export_toggle';
 import { LABEL_ITEMS, LABEL_PACK_LABEL } from '@/features/products/types';
 import { SUMMARY_PARTS } from '@/features/products/excel';
+import { list_history } from '@/features/products/history';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,6 +80,34 @@ export default async function ProductDetailPage({ params, searchParams }: { para
             ))}
           </details>
         )} />
+      <HistoryList code={code} productId={p.id} />
     </ProductsScreen>
+  );
+}
+
+const kst = (at: string) => new Date(at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+/** 12/9 변경 기록: 저장할 때마다 바뀌기 전 값을 남긴 목록 (접어 둠) */
+async function HistoryList({ code, productId }: { code: string; productId: string }) {
+  const rows = await list_history(productId).catch(() => null);
+  return (
+    <details className={cx("mt-6 rounded-lg bg-white px-5 py-4 text-sm ring-1 ring-slate-200")}>
+      <summary className={cx("font-semibold text-primary")}>변경 기록 {rows ? `${rows.length}개` : ''}</summary>
+      {rows === null ? <p className={cx("mt-2 text-slate-500")}>이 DB에서는 변경 기록을 읽을 수 없음 (DB 업데이트 20261209000100 필요).</p>
+        : rows.length === 0 ? <p className={cx("mt-2 text-slate-500")}>아직 기록 없음. 다음 저장부터 바뀌기 전 값이 남음.</p> : (
+        <div className={cx("mt-3")}>
+          <Table head={['저장한 때', '누가', '남긴 값', '']}>
+            {rows.map((h) => (
+              <tr key={h.id} className={cx("border-t border-slate-100")}>
+                <td className={cx("px-4 py-3 whitespace-nowrap")}>{kst(h.created_at)}</td>
+                <td className={cx("px-4 py-3 text-slate-600")}>{h.changed_by ?? '—'}</td>
+                <td className={cx("px-4 py-3 text-slate-600")}>{h.change_kind === 'restore' ? '되돌리기 전 값' : '저장 전 값'}</td>
+                <td className={cx("px-4 py-3 text-right")}><Link href={`/products/${code}/history/${h.id}`} className={cx(ui.btnSmallSecondary)}>예전 값 보기</Link></td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      )}
+    </details>
   );
 }

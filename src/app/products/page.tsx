@@ -9,6 +9,7 @@ import { ExportToggle } from './export_toggle';
 import { ExportSelectionBulk } from './export_selection_bulk';
 import { DeleteButton } from '@/components/ui/modal';
 import { delete_product } from '@/features/products/save';
+import { TRASH_DAYS, get_trashed_products } from '@/features/products/history';
 import { cx, ui } from '@/components/ui';
 import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_write_restricted, sample_write_blocked, SAMPLE_WRITE_BLOCKED } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
@@ -35,6 +36,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     return { products: [], rows: [], failed: product_read_error_message(e), need_login: e instanceof ProductReadBlocked && e.kind === 'login' };
   });
   const { products, rows, failed } = loaded;
+  const trashed = failed ? 0 : (await get_trashed_products().catch(() => [])).length;
   const need_login = 'need_login' in loaded && loaded.need_login;
 
   // 공통 틀(사이드바 · 제목) 안에 제품 목록과 부속물품 목록을 둔다.
@@ -57,6 +59,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         </div>
         <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
           <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
+          {trashed > 0 && <Link href="/products/trash" className={cx(ui.btnSecondary)}>휴지통 {trashed}</Link>}
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
       </div>
@@ -90,8 +93,9 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 </td>
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
-                  {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)}
-                    lines={['제품 정보 · 확인 상태 · 라벨 문구 · 수출 정보를 지웁니다.', `구성품 ${components}개 중 다른 제품과 같이 쓰는 구성품은 남기고, 이 제품에만 쓰인 구성품은 같이 지웁니다.`, '다른 탭(규제 · 라벨 · 서류)에서 선택 불가.', 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
+                  {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
+                    note={`휴지통에서 ${TRASH_DAYS}일 안에 되살릴 수 있음. ${TRASH_DAYS}일이 지나면 완전히 지워짐.`}
+                    lines={['목록과 다른 탭(규제 · 라벨 · 서류)에서 빠지고, 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
                 </td>
               </tr>
             ))}

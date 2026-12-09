@@ -603,3 +603,12 @@
 ### 2026-12-09 / PR #46 추가 자체 검증 (Claude)
 - 작업 지시: 정현님이 찾기 전에 다른 오류가 없는지 다시 검증.
 - 찾아서 고친 것: ① 영문명에 ' / ' · '·' · 대괄호가 있으면 원재료를 고쳐 저장할 때 잘림('Vitamin C / ascorbic acid' → 'Vitamin C') → 이런 영문명도 따옴표로 감싸고, 이름 · 영문명은 첫 ' / '에서만, '·' · 대괄호는 따옴표 밖에서만 나눔. ② '개봉 후 냉장 보관' · 'Keep refrigerated after opening' · '해동 후 냉장'이 냉장으로 들어감 → 개봉 · 해동 낱말이 있으면 원문 확인. ③ '떡볶이 1,000g' 자료가 '떡볶이 1000g' 제품과 다른 제품으로 빠짐 → 천 단위 쉼표는 지우고 비교.
+
+### 2026-12-09 / 원재료별 알레르기 확인 상태 (라벨 담당 요청, Claude)
+- 작업 지시(진혁님 답, 채채 승인): 원재료 줄마다 '알레르기 없음 확인'. 적으면 확인됨, 원재료를 고치면 다시 확인 필요. 새 표 없이 field_status(ingredient, allergens), 원재료 ID가 바뀌면 같은 이름이 이어받음. 라벨 통로 components[].ingredients[] · children에 allergen_status.
+- 바뀐 점: form.ts AllergenEntry · allergen_status · allergen_checks_of(저장된 상태 → 입력칸), to_rows가 원재료 행마다 상태를 같이 보냄(원재료 행은 저장 때 지웠다 다시 넣어 상태 줄도 지워지므로). 구성품 탭 원재료 칸 아래 '원재료별 알레르기' 목록(줄마다 알레르기 입력 · 없음 확인 · 상태, 확인 뒤 줄이 바뀌면 [맞아요]). save.ts는 다시 넣는 원재료의 상태를 늘 보냄. data.ts 상세 · 구성품 불러오기가 원재료 상태도 읽음. share.ts allergen_status(상태 줄 없으면 값 있음 → needs_check, 없음 → missing). 명세 3-2 · 5장, 다른 탭 설명서 갱신.
+
+### 2026-12-09 / 휴지통 · 변경 기록 (채채 결정: 백업 1 · 2, Claude)
+- 작업 지시: ① 삭제 → 휴지통(목록에서 숨기고 30일 안에 되살리기, 지나면 정리) ② 저장할 때마다 바뀌기 전 제품 전체를 누가 · 언제와 한 줄, 상세에서 예전 값 보기 · 이 때로 되돌리기.
+- 바뀐 점: 마이그레이션 20261209000100_product_trash_history.sql(products.trashed_at · trashed_by · trashed_status, trash_product · restore_product · purge_trashed_products, product_history 표 + record_product_history(제품마다 50개), 모두 service_role만). 휴지통은 status 'archived'를 써서 목록 · 다른 탭 통로 · 수출 체크에서 자동으로 빠짐, 상세 · 통로도 지운 제품은 없음(404). history.ts(휴지통 · 기록 읽고 쓰기, 예시 모드는 서버 메모리), history_view.ts(그때 값 · 지금 값 차이, 되돌릴 줄 만들기). 목록 [삭제]는 '휴지통으로', 목록에 [휴지통 N], /products/trash(되살리기), 상세 맨 아래 '변경 기록' → /products/[code]/history/[id](차이 표 · 이 때로 되돌리기: 그때 값 · 확인 상태로 다시 저장, 지금 값도 기록에 남음, 수출 체크 유지, 같이 쓰는 구성품은 다른 제품도 바뀐다고 안내). 공용 DeleteButton에 note · confirm(기본값 그대로).
+- 곁일: OCR 쪽 요청으로 scope.ts known_names_of에 품목보고번호 · 바코드 추가.

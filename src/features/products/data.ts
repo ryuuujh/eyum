@@ -152,6 +152,14 @@ export async function product_editor_db(token?: string) {
   return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+/** 변경 기록 · 휴지통에 남길 이름: 로그인 계정 이메일 (예시 · 로컬 DB에서 토큰이 없으면 null) */
+export async function editor_label(token?: string): Promise<string | null> {
+  const client = db();
+  if (!client || !token) return null;
+  const { data } = await client.auth.getUser(token).catch(() => ({ data: { user: null } }));
+  return data.user?.email ?? null;
+}
+
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
 export async function get_products(opt: { selected?: boolean; registration_order?: boolean } = {}): Promise<Product[]> {
   const client = read_db();
@@ -174,7 +182,8 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
 
   const { data: product, error } = await client.from('products').select('*').eq('code', code).maybeSingle();
   if (error) throw error;
-  if (!product) return null;
+  // 12/9 휴지통: 지운(보관된) 제품은 상세 · 다른 탭 통로에서 없는 제품으로 본다. 되살리기는 휴지통 화면에서
+  if (!product || product.status === 'archived') return null;
 
   const { data: links, error: e1 } = await client
     .from('product_components')
@@ -190,14 +199,17 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
   });
   const component_ids = components.map((c) => c.component.id);
 
-  const [ing, exp, pack, lab, st] = await Promise.all([
+  const [ing, exp, pack, lab] = await Promise.all([
     client.from('component_ingredients').select('*').in('component_id', component_ids).order('seq'),
     client.from('product_export').select('*').eq('product_id', product.id).maybeSingle(),
     client.from('product_packaging_parts').select('*').eq('product_id', product.id).order('sort_order'),
     client.from('product_label_texts').select('*').eq('product_id', product.id).order('sort_order'),
-    client.from('field_status').select('*').in('entity_id', [product.id, ...component_ids]),
   ]);
-  for (const r of [ing, exp, pack, lab, st]) if (r.error) throw r.error;
+  for (const r of [ing, exp, pack, lab]) if (r.error) throw r.error;
+  // 원재료 줄마다 알레르기 확인 상태(entity_type 'ingredient')도 같이 읽는다 (12/9 라벨 요청)
+  const ingredient_ids = ((ing.data ?? []) as Ingredient[]).map((i) => i.id);
+  const st = await client.from('field_status').select('*').in('entity_id', [product.id, ...component_ids, ...ingredient_ids]);
+  if (st.error) throw st.error;
 
   return {
     product: product as Product,
@@ -212,7 +224,7 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
 
 function sample_detail(code: string): ProductDetail | null {
   const product = S.sample_products.find((p) => p.code === code);
-  if (!product) return null;
+  if (!product || product.status === 'archived') return null;
   const components = S.sample_links
     .filter((l) => l.product_id === product.id)
     .sort((a, b) => a.sort_order - b.sort_order)
@@ -229,7 +241,8 @@ function sample_detail(code: string): ProductDetail | null {
     exportInfo: S.sample_export.find((e) => e.product_id === product.id) ?? null,
     packaging: S.sample_packaging.filter((x) => x.product_id === product.id).sort((a, b) => a.sort_order - b.sort_order),
     labelTexts: S.sample_label_texts.filter((x) => x.product_id === product.id).sort((a, b) => a.sort_order - b.sort_order),
-    statuses: S.sample_status.filter((s) => s.entity_id === product.id || ids.includes(s.entity_id)),
+    statuses: S.sample_status.filter((s) => s.entity_id === product.id || ids.includes(s.entity_id)
+      || (s.entity_type === 'ingredient' && S.sample_ingredients.some((i) => i.id === s.entity_id && ids.includes(i.component_id)))),
   };
 }
 
@@ -243,22 +256,24 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
     return S.sample_components.map((c) => ({
       component: c, nutrition: S.sample_nutrition[c.id] ?? null,
       ingredients: S.sample_ingredients.filter((i) => i.component_id === c.id),
-      statuses: S.sample_status.filter((s) => s.entity_type === 'component' && s.entity_id === c.id),
-      usedBy: S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)!).filter(Boolean).map((p) => ({ code: p.code, name: p.name_ko })),
+      statuses: S.sample_status.filter((s) => (s.entity_type === 'component' && s.entity_id === c.id)
+        || (s.entity_type === 'ingredient' && S.sample_ingredients.some((i) => i.id === s.entity_id && i.component_id === c.id))),
+      usedBy: S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)!).filter((p) => p && p.status !== 'archived').map((p) => ({ code: p.code, name: p.name_ko })),
     }));
   }
   const [comps, links, ing, st] = await Promise.all([
     client.from('components').select('*, nutrition:component_nutrition(*)').order('name'),
     client.from('product_components').select('component_id, product:products(code, name_ko, status)'),
     client.from('component_ingredients').select('*').order('seq'),
-    client.from('field_status').select('*').eq('entity_type', 'component'),
+    client.from('field_status').select('*').in('entity_type', ['component', 'ingredient']),
   ]);
   for (const r of [comps, links, ing, st]) if (r.error) throw r.error;
   type L = { component_id: string; product: { code: string; name_ko: string; status: string } | null };
   return ((comps.data ?? []) as (Component & { nutrition: Nutrition | Nutrition[] | null })[]).map(({ nutrition, ...c }) => ({
     component: c, nutrition: Array.isArray(nutrition) ? nutrition[0] ?? null : nutrition,
     ingredients: ((ing.data ?? []) as Ingredient[]).filter((i) => i.component_id === c.id),
-    statuses: ((st.data ?? []) as FieldStatus[]).filter((s) => s.entity_id === c.id),
+    statuses: ((st.data ?? []) as FieldStatus[]).filter((s) => s.entity_id === c.id
+      || (s.entity_type === 'ingredient' && ((ing.data ?? []) as Ingredient[]).some((i) => i.id === s.entity_id && i.component_id === c.id))),
     usedBy: ((links.data ?? []) as unknown as L[]).filter((l) => l.component_id === c.id && l.product && l.product.status !== 'archived').map((l) => ({ code: l.product!.code, name: l.product!.name_ko })),
   }));
 }

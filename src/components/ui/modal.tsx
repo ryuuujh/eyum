@@ -27,7 +27,8 @@ export function Modal({ title, onClose, children, wide, expanded }: { title: str
 }
 
 /** 테두리 있는 작은 [삭제] 버튼 → 무엇이 지워지는지 알려 주는 확인창 → 빨간 [삭제] */
-export function DeleteButton({ title, lines, action, label = '삭제', after }: { title: string; lines: ReactNode[]; action: (token?: string) => Promise<unknown>; label?: string; after?: string }) {
+// 12/9: 제품은 휴지통으로 옮기므로 경고 문구(note) · 확인 단추 글(confirm)을 바꿀 수 있게 함 (기본값은 그대로)
+export function DeleteButton({ title, lines, action, label = '삭제', after, note = '삭제하면 되돌릴 수 없음.', confirm = '삭제' }: { title: string; lines: ReactNode[]; action: (token?: string) => Promise<unknown>; label?: string; after?: string; note?: ReactNode; confirm?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -39,7 +40,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
       {open && (
         <Modal title={title} onClose={() => !pending && setOpen(false)}>
           <ul className={cx("list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>삭제하면 되돌릴 수 없음.</p>
+          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>{note}</p>
           {error && <p className={cx("mt-2 text-sm text-rose-700")}>{error}</p>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
@@ -55,7 +56,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
                   }
                   setOpen(false); if (after) router.push(after); router.refresh(); }
                 catch { setError('삭제 실패. 다시 시도'); }
-              })}>{pending ? '지우는 중…' : '삭제'}</button>
+              })}>{pending ? '처리 중…' : confirm}</button>
           </div>
         </Modal>
       )}

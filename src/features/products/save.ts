@@ -1,8 +1,8 @@
 'use server';
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
-import { SharedDbWriteBlocked, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
-import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, remove_product, SteamedColumnMissing } from './persist';
+import { SharedDbWriteBlocked, editor_label, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
+import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
@@ -14,6 +14,8 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
+import { TrashHistoryMissing, get_history_snapshot, record_history, restore_trashed, trash_product } from './history';
+import { rows_from_snapshot } from './history_view';
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
@@ -87,7 +89,10 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   const field_key = ({ entity_type, entity_id, field_key }: Pick<ProductDetail['statuses'][number], 'entity_type' | 'entity_id' | 'field_key'>) =>
     `${entity_type}:${entity_id}:${field_key}`;
   const prior_statuses = new Map(prev_base?.statuses.map((row) => [field_key(row), row]));
+  // 원재료 행은 저장할 때 지웠다 다시 넣어 상태 줄도 함께 지워지므로(DB 트리거), 다시 넣는 원재료의 알레르기 상태는 늘 보낸다 (12/9)
+  const rewritten = new Set(r.ingredients.map(({ id }) => id));
   r.statuses = r.statuses.filter((row) => {
+    if (row.entity_type === 'ingredient') return rewritten.has(row.entity_id);
     const prior = prior_statuses.get(field_key(row));
     return !prior || (['status', 'wait_reason', 'wait_who', 'requested_at', 'note', 'source_doc_id'] as const)
       .some((key) => prior[key] !== row[key]);
@@ -108,7 +113,11 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     entity_type: row.entity_type, entity_id: row.entity_id, field_key: row.field_key,
     updated_at: prior_statuses.get(field_key(row))?.updated_at || null,
   }));
-  try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); } catch (e) {
+  try {
+    await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions);
+    // 12/9 변경 기록: 저장이 끝난 뒤 바뀌기 전 제품 전체를 남긴다 (새 제품은 이전 값이 없어 남기지 않음)
+    if (before) await record_history(before, 'save', await editor_label(token), client);
+  } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
     if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
@@ -296,11 +305,49 @@ export async function confirm_source_fields(code: string, file: string, reviewed
   return save_confirmation(d, reviewed.map(({ key }) => candidates.get(key)!), token);
 }
 
-/** 목록 [삭제] (11/28 캔버스 G: 보관 대신 삭제) */
+/** 목록 [삭제] → 휴지통 (12/9 채채: 바로 지우지 않고 30일 안에 되살리기. 30일 지난 것은 다음 삭제 때 실제로 지움) */
 export async function delete_product(code: string, token?: string): Promise<SaveResult> {
   // 저장과 같은 권한 확인을 거친다. 팀 공유 DB에서는 담당자 로그인이 없으면 안내만 하고 지우지 않는다 (12/4 리뷰)
-  try { await remove_product(code, await product_editor_db(token)); }
-  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
+  try { await trash_product(code, await editor_label(token), await product_editor_db(token)); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] }; throw e; }
   revalidatePath('/products');
+  revalidatePath('/products/trash');
+  return { ok: true, code };
+}
+
+/** 휴지통 [되살리기] */
+export async function restore_product(code: string, token?: string): Promise<SaveResult> {
+  try { await restore_trashed(code, await product_editor_db(token)); }
+  catch (e) {
+    if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof Error && /not in trash/i.test(e.message)) return { ok: false, errors: ['휴지통에 없는 제품. 화면 새로고침'] };
+    throw e;
+  }
+  revalidatePath('/products');
+  revalidatePath('/products/trash');
+  return { ok: true, code };
+}
+
+/** 변경 기록 [이 때로 되돌리기]: 그때 저장본의 값 · 확인 상태를 그대로 다시 저장한다. 되돌리기 전 값도 기록에 남아 다시 되돌릴 수 있다.
+ *  수출 체크 · 진행 상태는 지금 값 유지. HS 찾기로 확정한 코드는 DB가 덮지 않는다(save_product). 같이 쓰는 구성품은 그 제품에도 반영 */
+export async function restore_version(code: string, history_id: string, token?: string): Promise<SaveResult> {
+  let client: Awaited<ReturnType<typeof product_editor_db>>;
+  try { client = await product_editor_db(token); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] }; throw e; }
+  const now = await get_product_detail(code);
+  if (!now) return { ok: false, errors: ['제품을 찾을 수 없음'] };
+  const h = await get_history_snapshot(now.product.id, history_id);
+  if (!h) return { ok: false, errors: ['변경 기록을 찾을 수 없음. 화면 새로고침'] };
+  const rows = rows_from_snapshot(h.snapshot, now);
+  try {
+    await persist(rows, now.product.id, client, now.product.updated_at);
+    await record_history(now, 'restore', await editor_label(token), client);
+  } catch (e) {
+    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    if (e instanceof Error && e.message === 'stale_product_edit') return { ok: false, errors: ['그 사이 다른 저장이 있었음. 화면 새로고침 후 다시 되돌리기'] };
+    throw e;
+  }
+  revalidatePath('/products');
+  revalidatePath(`/products/${code}`);
   return { ok: true, code };
 }

@@ -7,7 +7,7 @@ import { cx, PageHeader, TabBar, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
-import { change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, upgrade_draft_form, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
+import { allergen_key, allergen_line, allergen_status, parse_ingredients, split_allergens, type AllergenEntry, change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, upgrade_draft_form, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
 import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cake, type FieldDef, type FormTab } from '@/features/products/fields';
 import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
@@ -75,6 +75,56 @@ function Tag({ entity, id, k, value }: { entity: Ent; id: string; k: string; val
 }
 
 /** 한 줄: 이름 110px · 입력 · 표시. full = 두 열 전체 (원재료처럼 긴 칸) */
+const ALLERGEN_TONE: Record<string, { text: string; color: string }> = {
+  confirmed: { text: '확인됨', color: '#166534' }, not_applicable: { text: '확인됨', color: '#166534' },
+  needs_check: { text: '원재료가 바뀜 · 다시 확인', color: '#b45309' }, missing: { text: '확인 전', color: '#64748b' },
+};
+/** 원재료 줄마다 알레르기 (12/9 라벨 담당 요청). 알레르기를 적으면 확인됨, 없으면 '없음 확인'을 체크. 원재료 줄을 고치면 다시 확인 필요 */
+function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Record<string, AllergenEntry>) => void }) {
+  const list = useMemo(() => parse_ingredients(comp.ingredients, comp.id, []), [comp.ingredients, comp.id]);
+  if (!list.length) return null;
+  const checks = comp.allergen_checks ?? {};
+  const names = new Map(list.map((x) => [x.id, x.name]));
+  const set = (key: string, line: string, patch: Partial<AllergenEntry>) => {
+    const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch };
+    onChange({ ...checks, [key]: { ...e, confirmed_line: split_allergens(e.allergens).length || e.none ? line : null } });
+  };
+  const done = list.filter((x) => { const st = allergen_status(checks[allergen_key(x.parent_id ? names.get(x.parent_id) : null, x.name)], allergen_line(x)); return st === 'confirmed' || st === 'not_applicable'; }).length;
+  return (
+    <div style={{ marginTop: '0.5rem', border: '1px solid #e2e8f0', borderRadius: 6, padding: '0.5rem 0.75rem' }}>
+      <p style={{ fontSize: 12, fontWeight: 600, color: '#334155', margin: '0 0 0.25rem' }}>
+        원재료별 알레르기 <span style={{ fontWeight: 400, color: done === list.length ? '#166534' : '#b45309' }}>{done}/{list.length} 확인</span>
+      </p>
+      <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 0.5rem' }}>알레르기가 있으면 적고(예: 대두, 밀), 없으면 &apos;없음 확인&apos;을 체크. 구성품 교차접촉은 아래 칸에 따로.</p>
+      <div style={{ display: 'grid', gap: '0.25rem' }}>
+        {list.map((x) => {
+          const key = allergen_key(x.parent_id ? names.get(x.parent_id) : null, x.name);
+          const line = allergen_line(x);
+          const e = checks[key];
+          const st = allergen_status(e, line);
+          const tone = ALLERGEN_TONE[st];
+          return (
+            <div key={x.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr) auto auto', alignItems: 'center', gap: '0.5rem', fontSize: 13 }}>
+              <span style={{ paddingLeft: x.parent_id ? '1rem' : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={line}>{x.parent_id ? '└ ' : ''}{line}</span>
+              <input aria-label={`${x.name} 알레르기`} className={cx(ui.input)} style={{ padding: '0.2rem 0.5rem', fontSize: 13 }} value={e?.allergens ?? ''} placeholder="예: 대두, 밀"
+                onChange={(ev) => set(key, line, { allergens: ev.target.value, none: false })} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', fontSize: 12 }}>
+                <input type="checkbox" checked={st === 'not_applicable'} disabled={!!e && split_allergens(e.allergens).length > 0}
+                  onChange={(ev) => set(key, line, { none: ev.target.checked, allergens: '' })} />없음 확인
+              </label>
+              <span style={{ fontSize: 12, color: tone.color, whiteSpace: 'nowrap' }}>
+                {st === 'needs_check' && e && split_allergens(e.allergens).length
+                  ? <button type="button" style={{ color: tone.color, textDecoration: 'underline' }} onClick={() => set(key, line, {})}>맞아요</button>
+                  : tone.text}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Row({ label, full, tag, invalidKeys = [], children }: { label: string; full?: boolean; tag?: ReactNode; invalidKeys?: string[]; children: ReactNode }) {
   const { exportIssues } = useCtx();
   const invalid = invalidKeys.filter((key) => exportIssues[key]);
@@ -478,6 +528,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   )}
                   <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
                     <textarea className={cx(ct('ingredients', c.ingredients))} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n하위 원료는 대괄호: 설탕 [유기농사탕수수당(아르헨티나산)]\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
+                    <AllergenChecks comp={c} onChange={(allergen_checks) => set_c(i, { allergen_checks })} />
                   </Row>
                   <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>
                     <div className={cx("space-y-2")}>
