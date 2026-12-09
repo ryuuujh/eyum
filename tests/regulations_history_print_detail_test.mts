@@ -193,7 +193,10 @@ test('프랑스 COMP: 현재 ID·ID 없는 이력·옛 ID 이력 각각 PDF에�
     assert.equal(html.split('<tr class="task_head">').length - 1, 1);
   }
   // 세 이력은 같은 줄을 같은 구역·같은 담당자로 낸다(현재·ID 없는 이력은 문서 본문이 줄 키 빼고 같다)
-  const body = (record: typeof records[number]) => history_print_html(record.summary, record.snapshot).slice(0).replace(/data-export-(doc|task)="[^"]+"/g, '').replace(/<dd data-print-date>[^<]*<\/dd>/, '');
+  const body = (record: typeof records[number]) => {
+    const html = history_print_html(record.summary, record.snapshot);
+    return html.slice(html.indexOf('<div class="sheet"')).replace(/data-export-(doc|task)="[^"]+"/g, '');
+  };
   assert.equal(body(records[1]), body(records[0]));
 });
 

@@ -21,9 +21,9 @@ const skip = !base ? 'REG_BROWSER_URL 없음(격리 화면을 띄운 뒤 실행)
 const out = process.env.REG_PRINT_OUT ?? path.join(tmpdir(), 'eyum_history_print');
 type Browser = Awaited<ReturnType<typeof launch_browser>>;
 
-const records: { id: string; name: string; title: string; snapshot: ReviewSnapshot }[] = [
-  { id: 'rec-sg-a', name: 'sg', title: '싱가포르 A · CI 완료·PL 미완료', snapshot: sg_ready_snapshot('A') },
-  { id: 'rec-fr', name: 'fr', title: '프랑스 · COMP 봉지별 판정 다름', snapshot: fr_mixed_snapshot() },
+const records: { id: string; name: string; title: string; saved_at: string; snapshot: ReviewSnapshot }[] = [
+  { id: 'rec-sg-a', name: 'sg', title: '싱가포르 · 선적 전 서류 검토', saved_at: '2026-12-09T06:20:00.000Z', snapshot: sg_ready_snapshot('A') },
+  { id: 'rec-fr', name: 'fr', title: '프랑스 · 복합식품 봉지별 검토', saved_at: '2026-12-09T07:40:00.000Z', snapshot: fr_mixed_snapshot() },
 ];
 const squeeze = (text: string) => text.replace(/\s+/g, '');
 
@@ -39,11 +39,10 @@ const H = `
   const stored = () => JSON.stringify(['eyum_fake_db', 'eyum_fake_result_requests', 'eyum_fake_uploads'].map((k) => localStorage.getItem(k)));
 `;
 async function seed(b: Browser) {
-  const now = Date.now();
-  const rows = records.map((item, index) => ({
+  const rows = records.map((item) => ({
     owner_id: 'demo-a', id: item.id, request_id: item.id, product_code: item.snapshot.product.code, product_name: item.snapshot.product.name,
     country_code: item.snapshot.country.code.toUpperCase(), pending_count: item.snapshot.pending_count,
-    saved_at: new Date(now - (index + 1) * 3600000).toISOString(), snapshot: item.snapshot, snapshot_version: 1, title: item.title,
+    saved_at: item.saved_at, snapshot: item.snapshot, snapshot_version: 1, title: item.title,
   }));
   await b.open(`${base}/regulations?country=sg&demo_user=a`);
   await b.evaluate(`localStorage.clear(); localStorage.setItem('eyum_fake_db', ${JSON.stringify(JSON.stringify({ regulation_review_drafts: [], regulation_review_results: rows, regulation_evidence_files: [] }))}); return 1;`);
@@ -128,17 +127,22 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       }
       assert.equal(views.size, states.length, `${record.name}: 전제 — 다섯 화면 상태가 서로 다르다`);
       for (const [index, html] of docs.entries()) assert.equal(html, docs[0], `${record.name}: ‘${states[index].name}’ 출력 = 처음 상태 출력`);
-      // 인쇄 문서 본문 = 저장 스냅샷으로 만든 문서(검토일 칸 빼고)
-      const body = (html: string) => html.slice(html.indexOf('<body')).replace(/<dd data-print-date>[^<]*<\/dd>/, '');
-      const summary = { product_name: record.snapshot.product.name, country: record.snapshot.country.code, saved_at: '' } as never;
+      // 이력 상세를 통해 출력한 머리말과 본문이 저장한 메타데이터·스냅샷으로 만든 문서와 일치한다.
+      const body = (html: string) => html.slice(html.indexOf('<body'));
+      const summary = { id: record.id, product_code: record.snapshot.product.code, product_name: record.snapshot.product.name,
+        country: record.snapshot.country.code, pending_count: record.snapshot.pending_count, saved_at: record.saved_at, title: record.title };
       assert.equal(body(docs[0]), body(history_print_html(summary, record.snapshot)));
 
       printed_doc = docs[0];
       const pdf = await to_pdf(page, docs[0], `export_${record.name}`);
       pages[record.name] = pdf.pages;
       const text = squeeze(pdf.text.join(''));
-      // 머리: 시안처럼 칸 사이에 ‘·’(장식 글자)
-      assert.ok(text.startsWith(squeeze(`수출 준비 서류 목록 제품명 ${record.snapshot.product.name} · 수출국 ${record.snapshot.country.name} · 검토일 20`)), `${record.name}: 머리 — ${text.slice(0, 60)}`);
+      assert.ok(text.startsWith(squeeze('수출 준비 서류 목록')), `${record.name}: 문서 제목`);
+      const rule_date = docs[0].match(/<dd data-print-rule-date>([^<]+)<\/dd>/)?.[1];
+      assert.ok(rule_date, '규칙 확인일 머리말');
+      for (const expected of [record.title, record.snapshot.product.name, record.snapshot.country.name, '2026-12-09', '규칙 확인일(저장 당시)' + rule_date]) {
+        assert.ok(text.includes(squeeze(expected)), `${record.name}: PDF 머리말의 ${expected}`);
+      }
       assert.ok(text.includes(squeeze('준비할 서류 담당자 준비 시점')));
       for (const name of ['상업송장 (CI)', '포장명세서 (PL)', '적용 여부 확인 필요']) assert.ok(text.includes(squeeze(name)), `${record.name}: ${name}`);
       for (const absent of ['완료', '✓', '/5', '.pdf', '해당 없음', '자료 확인일']) assert.ok(!text.includes(absent), `${record.name}: ${absent} 없음`);

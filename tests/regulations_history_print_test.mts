@@ -4,7 +4,7 @@
 // node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_history_print_test.mts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { export_list, history_print_html, print_date, print_file_base } from '../src/features/regulations/history_print.ts';
+import { export_list, history_print_html, print_file_base } from '../src/features/regulations/history_print.ts';
 import type { ResultSummary } from '../src/features/regulations/storage.ts';
 import { sg_ready_snapshot } from './history_print_fixtures.mts';
 import { export_cells, keys_of, saved, text_of } from './history_print_helpers.mts';
@@ -14,17 +14,39 @@ const summary = (patch: Partial<ResultSummary> = {}): ResultSummary => ({
   saved_at: '2026-12-09T08:05:00.000Z', title: '싱가포르 A 검토', ...patch,
 } as ResultSummary);
 
-test('머리: ‘수출 준비 서류 목록’과 제품명·수출국·검토일(저장일)만, 열은 준비할 서류 | 담당자 | 준비 시점, A4 세로', () => {
-  const html = history_print_html(summary(), sg_ready_snapshot('A'));
+test('머리: 저장 이력 제목·저장 일시와 당시 규칙 확인일, 열은 준비할 서류 | 담당자 | 준비 시점, A4 세로', () => {
+  const record = summary({ saved_at: new Date(2026, 11, 9, 8, 5, 0).toISOString() });
+  const snapshot = structuredClone(sg_ready_snapshot('A'));
+  for (const row of snapshot.groups.flatMap((group) => group.rows).filter((row) => row.official)) {
+    for (const source of [row.source, ...(row.more_sources ?? [])]) source.checked_on = '2024-06-14';
+  }
+  const html = history_print_html(record, snapshot);
   assert.match(html, /<h1 data-print-title>수출 준비 서류 목록<\/h1>/);
   assert.ok(html.includes('<dd data-print-product>시험 컵떡</dd>') && html.includes('<dd data-print-country>싱가포르</dd>'));
-  assert.ok(html.includes(`<dd data-print-date>${print_date('2026-12-09T08:05:00.000Z')}</dd>`));
-  assert.match(print_date('2026-12-09T08:05:00.000Z'), /^2026-12-\d\d$/);
-  assert.ok(!text_of(html).includes('싱가포르 A 검토'), '이력 제목(내부용)은 싣지 않는다');
+  assert.match(html, /<dd data-print-date>2026-12-09 08:05:00<\/dd>/);
+  assert.match(html, /<dd data-print-history-title>싱가포르 A 검토<\/dd>/);
+  assert.match(html, /<dt>규칙 확인일\(저장 당시\)<\/dt><dd data-print-rule-date>2024-06-14<\/dd>/);
   assert.match(html, /<thead><tr><th scope="col">준비할 서류<\/th><th scope="col">담당자<\/th><th scope="col">준비 시점<\/th><\/tr><\/thead>/);
   assert.match(html, /@page \{ size: A4 portrait;/);
   assert.match(html, /thead \{ display: table-header-group; \}/, '여러 쪽이면 열 제목 반복');
-  assert.equal(print_file_base(summary()), `수출 준비 서류 목록 - 시험 컵떡 - 싱가포르 - ${print_date('2026-12-09T08:05:00.000Z')}`);
+  assert.equal(print_file_base(record), '수출 준비 서류 목록 - 2026-12-09 080500 - 싱가포르 A 검토 - 시험 컵떡 - 싱가포르');
+});
+
+test('같은 날 두 번 저장한 이력의 제목·파일 이름 구분, 제목 없는 예전 이력의 기본 제목', () => {
+  const a = summary({ title: '검토 1차', saved_at: new Date(2026, 11, 10, 9, 0, 0).toISOString() });
+  const b = summary({ title: '검토 2차', saved_at: new Date(2026, 11, 10, 9, 15, 0).toISOString() });
+  for (const record of [a, b]) {
+    const html = history_print_html(record, sg_ready_snapshot('A'));
+    assert.ok(html.includes(`<dd data-print-history-title>${record.title}</dd>`));
+    assert.ok(html.includes(`<title>${print_file_base(record)}</title>`));
+    assert.ok(print_file_base(record).includes(record.title!));
+  }
+  assert.notEqual(print_file_base(a), print_file_base(b));
+  const old = { ...a, title: null };
+  const old_title = '시험 컵떡 · 싱가포르 · 2026-12-10';
+  assert.ok(history_print_html(old, sg_ready_snapshot('B')).includes(`<dd data-print-history-title>${old_title}</dd>`));
+  assert.ok(print_file_base(old).includes(old_title));
+  assert.notEqual(print_file_base(old), print_file_base({ ...b, title: null }));
 });
 
 test('② 완료한 CI와 미완료 PL이 둘 다 실리고, 완료·미완료·체크·진행 수·증빙 파일명은 없다', async () => {
@@ -72,5 +94,11 @@ test('제품명·서류명 안의 기호는 글자로만 들어간다', () => {
   const html = history_print_html(summary({ product_name: "컵떡 <i>'1'</i>" }), snapshot);
   assert.ok(html.includes('컵떡 &lt;i&gt;&#39;1&#39;&lt;/i&gt;') && html.includes('&lt;b&gt;송장&lt;/b&gt; &amp; &quot;CI&quot;'));
   assert.doesNotMatch(html, /<i>'1'|<b>송장/);
-  assert.equal(print_file_base(summary({ product_name: 'a/b:c*?' })), `수출 준비 서류 목록 - a b c - 싱가포르 - ${print_date('2026-12-09T08:05:00.000Z')}`);
+  const unsafe = summary({ title: '검토 <시안>/수정:2', product_name: 'a/b:c*?' });
+  assert.match(history_print_html(unsafe, snapshot), /<dd data-print-history-title>검토 &lt;시안&gt;\/수정:2<\/dd>/);
+  assert.doesNotMatch(print_file_base(unsafe), /[\\/:*?"<>|]/);
+  const long = summary({ title: '🍡'.repeat(120) });
+  assert.ok(history_print_html(long, snapshot).includes(`<dd data-print-history-title>${long.title}</dd>`));
+  const filename = print_file_base(long) + '.pdf';
+  assert.ok(Buffer.byteLength(filename, 'utf8') <= 255 && filename.isWellFormed());
 });

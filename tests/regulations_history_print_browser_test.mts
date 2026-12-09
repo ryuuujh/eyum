@@ -72,7 +72,7 @@ async function open_item(b: Browser, title: string) {
 }
 // ‘PDF 출력’ 한 번(마우스 클릭 또는 초점을 두고 Enter/Space 실제 키) → 바로 체크리스트 인쇄. 인쇄 틀의 문서와 print() 호출 수,
 // 그동안 출력 종류 메뉴가 한 번이라도 생겼는지, 인쇄 뒤 화면 상태를 돌려준다.
-type Printed = { html: string; printed: number; frames: number; menu_seen: boolean; expanded: boolean; detail: string; filter: string; focus: boolean;
+type Printed = { html: string; printed: number; print_name: string; frame_name: string; frames: number; menu_seen: boolean; expanded: boolean; detail: string; filter: string; focus: boolean;
   frame_left: boolean; requests: number; title_back: boolean };
 async function print_once(b: Browser, how: 'click' | 'Enter' | ' ') {
   await b.evaluate(`${H}
@@ -84,7 +84,11 @@ async function print_once(b: Browser, how: 'click' | 'Enter' | ' ') {
       if (n.id === 'regulation_history_print_frame') {
         window.__print_docs.push(n.srcdoc);
         // 시험 전용: 인쇄 틀의 print()를 세는 것으로 바꾼다(헤드리스에는 인쇄 창이 없다). 저장·취소는 사람 확인 항목.
-        n.contentWindow.print = () => { window.__printed += 1; };
+        n.contentWindow.print = () => {
+          window.__printed += 1;
+          window.__print_name = document.title;
+          window.__frame_name = n.contentDocument.title;
+        };
       }
     } });
     window.__mo.observe(document.querySelector('dialog[open]'), { subtree: true, childList: true });
@@ -97,7 +101,8 @@ async function print_once(b: Browser, how: 'click' | 'Enter' | ' ') {
     await wait(300); // 늦게 생기는 두 번째 인쇄·메뉴가 없는지 잠시 더 본다
     window.__mo.disconnect();
     const button = document.querySelector('[data-history-print]');
-    return { html: window.__print_docs[0], printed: window.__printed, frames: window.__print_docs.length, menu_seen: window.__menu_seen || !!document.querySelector('[data-history-print-menu],[data-history-print-kind]'),
+    return { html: window.__print_docs[0], printed: window.__printed, print_name: window.__print_name, frame_name: window.__frame_name,
+      frames: window.__print_docs.length, menu_seen: window.__menu_seen || !!document.querySelector('[data-history-print-menu],[data-history-print-kind]'),
       expanded: button.hasAttribute('aria-expanded'), detail: detail()?.dataset.historyDetail === window.__before_detail ? window.__before_detail : 'changed',
       filter: [...detail().querySelectorAll('[aria-label="적용 상태 필터"] button')].find((x) => x.getAttribute('aria-pressed') === 'true')?.innerText ?? '',
       focus: document.activeElement === button, frame_left: !!document.getElementById('regulation_history_print_frame'),
@@ -177,6 +182,11 @@ test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Ent
     await open_item(b, title_b);
     const b_print = await print_once(b, 'click');
     check_printed('B 클릭', b_print, /^전체/);
+    for (const [result, title] of [[clicked, title_a], [b_print, title_b]] as const) {
+      assert.ok(result.print_name.includes(title), `저장 시 제안할 파일명에 이력 제목: ${title}`);
+      assert.equal(result.print_name, result.frame_name, '탭과 인쇄 틀에 같은 파일명');
+    }
+    assert.notEqual(clicked.print_name, b_print.print_name, '같은 날 같은 제품의 두 이력은 다른 파일명');
 
     // 저장한 필수 항목(가짜 DB의 스냅샷, PDF를 같은 창에서 열기 전에 읽는다)
     const required = await b.evaluate<Record<string, string[]>>(`return Object.fromEntries(JSON.parse(localStorage.getItem('eyum_fake_db')).regulation_review_results.map(
@@ -196,9 +206,10 @@ test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Ent
     // A: 화면은 필터 ‘필수’·행 하나 접음이지만 출력은 저장한 필수 항목 전부
     assert.deepEqual(listed(clicked.html), [...required[title_a]].sort(), 'A: 화면 상태와 무관하게 필수 항목 전부');
     assert.deepEqual(listed(b_print.html), [...required[title_b]].sort(), 'B: 필수 항목 전부');
-    for (const [pdf] of [[pa], [pb]] as const) {
+    for (const [pdf, title, other] of [[pa, title_a, title_b], [pb, title_b, title_a]] as const) {
       const first = pdf.text[0];
       assert.ok(first.includes('수출 준비 서류 목록'), '첫 쪽 제목');
+      assert.ok(first.includes(title) && !pdf.all.includes(other), '같은 날 저장한 이력 중 해당 이력 제목만 출력');
       for (const text of ['테스트 떡볶이', '싱가포르', '준비할 서류', '담당자', '준비 시점', '상업송장 (CI)', '포장명세서 (PL)'])
         assert.ok(pdf.all.includes(text), `PDF 머리·열·서류: ${text}`);
       for (const text of ['완료', '✓', '/5', file_a, file_b, '남은 확인 사항', '검토에 사용한', 'PDF 출력'])

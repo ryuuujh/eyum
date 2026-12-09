@@ -8,8 +8,10 @@
 //   - 빼는 것: 완료·미완료, 체크 칸, 진행 수(2/5), 증빙 파일명, 판단 근거·출처·질문. 담당자·준비 시점은 저장된 값만, 없으면 ‘—’.
 //   - 종이: A4 세로. 규제 탭 글꼴·색·구분선. 넘치면 글씨를 줄이지 않고 다음 쪽에서 열 제목을 반복한다.
 //   - 인쇄는 이력 창(dialog) 안의 보이지 않는 틀(iframe)에 문서를 넣고 그 틀만 인쇄한다. 저장 요청은 보내지 않는다.
-import { local_date } from "./result_title";
+import { local_date, normalize_result_title, title_of } from "./result_title";
+import { snapshot_rule_checked_on } from "./snapshot_rule_dates";
 import { official_labels, official_note, type ChecklistRow } from "./checklist";
+import { comp_owner_list } from "./eu_composite";
 import type { ReviewSnapshot, SnapshotDocument, SnapshotRow } from "./review_snapshot";
 import type { ResultSummary } from "./storage";
 import { countries } from "@/lib/workspace_navigation";
@@ -19,10 +21,12 @@ const none = "—";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 const shown = (value?: string | null) => value?.trim() ? value.trim() : none;
-// 검토일 = 이력 저장일(기기 현지 날짜). 형식이 아니면 받은 값 그대로.
-export function print_date(value: string) {
+// 이력 상세와 같은 기기 현지 시각을 쓴다. 재출력해도 저장 시각은 같다.
+function saved_datetime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : local_date(date);
+  if (Number.isNaN(date.getTime())) return value;
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map((part) => String(part).padStart(2, "0")).join(":");
+  return `${local_date(date)} ${time}`;
 }
 const country_name = (code: string) => countries.find((item) => item.code === code)?.name ?? code;
 
@@ -76,6 +80,7 @@ export function export_list(snapshot: ReviewSnapshot): ExportList {
       const pending = units.filter((unit) => unit.status === "판정 대기");
       const required = row.status === "필수" || confirmed.length > 0;
       const official = official_of(row, snapshot.official_label);
+      const owner = row.id === "eu_comp" ? comp_owner_list(shown(row.owner)) : shown(row.owner);
       if (required) {
         if (row.documents?.length) {
           const lines = row.documents.map((doc, index) => ({
@@ -91,12 +96,12 @@ export function export_list(snapshot: ReviewSnapshot): ExportList {
               split_note: `확정 · ${confirmed.map((unit) => unit.name).join(", ")} / 아직 확인할 대상 · ${pending.map((unit) => unit.name).join(", ")}(아래 ‘적용 여부 확인 필요’)`,
             } : {}),
           });
-        } else items.push({ kind: "line", row: row.id, official, line: { key: row.id, name: row.name, owner: shown(row.owner), timing: shown(row.timing) } });
+        } else items.push({ kind: "line", row: row.id, official, line: { key: row.id, name: row.name, owner, timing: shown(row.timing) } });
         // 한 제품 안에서 봉지별 판정이 다르면 확정되지 않은 대상만 확인 목록으로(확정된 대상의 서류는 위 본문)
-        for (const unit of pending) checks.push({ key: `${row.id}|${unit.name}`, name: `${row.name} · ${unit.name}`, owner: shown(row.owner), why: "적용 대상 확인 필요", ...(official ? { official } : {}) });
+        for (const unit of pending) checks.push({ key: `${row.id}|${unit.name}`, name: `${row.name} · ${unit.name}`, owner, why: "적용 대상 확인 필요", ...(official ? { official } : {}) });
       } else if (row.status === "판정 대기") {
         // 판정은 대기 그대로. 저장된 공식 여부·배지명이 있으면 본문과 같은 공식 배지를 붙인다(시연 항목은 배지 없음).
-        checks.push({ key: row.id, name: row.name, owner: shown(row.owner), ...(row.wait_kind ? { why: wait_why[row.wait_kind] } : {}), ...(official ? { official } : {}) });
+        checks.push({ key: row.id, name: row.name, owner, ...(row.wait_kind ? { why: wait_why[row.wait_kind] } : {}), ...(official ? { official } : {}) });
       }
       // 해당 없음은 싣지 않는다
     }
@@ -131,11 +136,12 @@ html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .meta { padding: 0 0 2.6mm; margin: 0 0 2.8mm; border-bottom: 1px solid #edf1f2; }
 h1 { margin: 0 0 1.4mm; color: #203541; font-size: 14pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
-.facts { display: flex; flex-wrap: wrap; margin: 0; color: #526571; font-size: 9.5pt; }
+.facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; font-size: 9.5pt; }
 .facts div { display: flex; gap: 1.4mm; align-items: baseline; }
-.facts div + div::before { content: "·"; margin: 0 .4mm 0 1.8mm; color: #526571; }
-.facts dt { color: #526571; }
-.facts dd { margin: 0; color: #526571; font-weight: 500; }
+.facts .fact_wide { flex: 0 0 100%; min-width: 0; }
+.facts div:not(.fact_wide) + div:not(.fact_wide)::before { content: "·"; margin: 0 .4mm 0 1.8mm; color: #526571; }
+.facts dt { flex-shrink: 0; color: #526571; }
+.facts dd { min-width: 0; margin: 0; color: #526571; font-weight: 500; overflow-wrap: anywhere; }
 .sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 4mm 6mm 4.4mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .note { margin: 0 0 1.6mm; color: #526571; font-size: 9.5pt; }
 .timing_note { margin: 1.6mm 0 0; color: #526571; font-size: 8.6pt; text-align: right; break-before: avoid; }
@@ -191,9 +197,11 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 <header class="meta" data-print-meta>
   <h1 data-print-title>${esc(print_label)}</h1>
   <dl class="facts">
+    <div class="fact_wide"><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div>
     <div><dt>제품명</dt><dd data-print-product>${esc(summary.product_name)}</dd></div>
     <div><dt>수출국</dt><dd data-print-country>${esc(country_name(summary.country))}</dd></div>
-    <div><dt>검토일</dt><dd data-print-date>${esc(print_date(summary.saved_at))}</dd></div>
+    <div><dt>저장 일시</dt><dd data-print-date>${esc(saved_datetime(summary.saved_at))}</dd></div>
+    <div class="fact_wide"><dt>규칙 확인일(저장 당시)</dt><dd data-print-rule-date>${esc(snapshot_rule_checked_on(snapshot))}</dd></div>
   </dl>
 </header>
 <div class="sheet" data-print-sheet>
@@ -211,8 +219,23 @@ ${checks}
 
 // ‘PDF로 저장’의 기본 파일 이름(탭 제목). 파일 이름에 못 쓰는 글자는 공백으로 바꾼다.
 export function print_file_base(summary: ResultSummary) {
-  return `${print_label} - ${summary.product_name} - ${country_name(summary.country)} - ${print_date(summary.saved_at)}`
-    .replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  const title = title_of(summary);
+  const stamp = saved_datetime(summary.saved_at).replace(/:/g, "");
+  const parts = [print_label, stamp, title];
+  if (summary.title && title !== title_of({ ...summary, title: null })) {
+    parts.push(summary.product_name, country_name(summary.country));
+  }
+  const name = normalize_result_title(parts.join(" - ").replace(/[\\/:*?"<>|]+/g, " "));
+  // 확장자를 포함해 255바이트 안에 들도록 하되 한글·이모지를 중간에서 자르지 않는다.
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let base = "";
+  for (const char of name) {
+    bytes += encoder.encode(char).length;
+    if (bytes > 251) break;
+    base += char;
+  }
+  return base.replace(/[. ]+$/g, "");
 }
 
 // 규제 탭 글꼴: 페이지의 @font-face 선언(Pretendard 포함, 같은 출처 시트만 읽는다). 글꼴 이름은 인쇄 CSS에 고정.
