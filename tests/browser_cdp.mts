@@ -80,6 +80,19 @@ export async function launch_browser(port: number) {
       if (!nodeId) throw new Error(`파일 칸 없음: ${selector}`);
       await send('DOM.setFileInputFiles', { nodeId, files });
     },
+    // 실제로 글자를 그린 글꼴: 선택자에 맞는 요소마다 Chrome이 고른 시스템·웹 글꼴 이름과 글자 수(CSS.getPlatformFontsForNode).
+    // 가변 글꼴은 PDF 안에서 이름 없는 Type3로 들어가므로, 어떤 글꼴로 찍혔는지는 이것으로 확인한다.
+    async platform_fonts(selector: string): Promise<Record<string, number>> {
+      await send('DOM.enable'); await send('CSS.enable');
+      const { root } = await send('DOM.getDocument', { depth: -1 });
+      const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector });
+      const used: Record<string, number> = {};
+      for (const nodeId of nodeIds as number[]) {
+        const { fonts } = await send('CSS.getPlatformFontsForNode', { nodeId });
+        for (const font of fonts as { familyName: string; glyphCount: number }[]) used[font.familyName] = (used[font.familyName] ?? 0) + font.glyphCount;
+      }
+      return used;
+    },
     // 지금 페이지를 Chrome 인쇄 엔진으로 PDF로 만든다(인쇄 창의 ‘PDF로 저장’과 같은 엔진, 문서의 @page 크기·여백 사용).
     async print_pdf(): Promise<Buffer> {
       const { data } = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });

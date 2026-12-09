@@ -122,51 +122,56 @@ ${item.tasks.map((line) => line_row(line, "data-export-task", "sub")).join("\n")
 </tbody>`;
 }
 
+// 디자인(2026-12-09): ‘접힌카드 세로 A4 한장시안’(싱가포르·프랑스) 기준. Pretendard, 제목 14pt 굵게, 머리 아래 옅은 선,
+// 둥근 외곽 카드 한 장 안에 안내·표·확인 목록, 회색 그룹 제목·열 제목, 옅은 행 구분선과 넉넉한 행 여백. 준비 상태·체크 칸은 넣지 않는다.
+const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 const print_css = `
-@page { size: A4 portrait; margin: 12mm 12mm 13mm; }
+@page { size: A4 portrait; margin: 10mm; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; color: #203541; font-size: 10pt; line-height: 1.44; word-break: keep-all; overflow-wrap: anywhere; }
-.meta { border-bottom: 1.5pt solid #215f4c; padding-bottom: 2.6mm; margin-bottom: 2.6mm; }
-h1 { margin: 0 0 2mm; color: #203541; font-size: 17pt; line-height: 1.3; font-weight: 750; letter-spacing: -.01em; }
-.facts { display: flex; flex-wrap: wrap; gap: 1mm 7mm; margin: 0; }
-.facts div { display: flex; gap: 2mm; align-items: baseline; }
-.facts dt { color: #526571; font-size: 9pt; }
-.facts dd { margin: 0; font-weight: 650; }
-.note { margin: 0 0 3mm; color: #526571; font-size: 8.8pt; }
-.timing_note { margin: 1.4mm 0 0; color: #526571; font-size: 8.8pt; text-align: right; break-before: avoid; }
-.official { display: inline-block; margin-left: 1.5mm; padding: 0 1.6mm; border-radius: 3mm; background: #e7f4ec; color: #22654e; font-size: 8pt; font-weight: 650; white-space: nowrap; }
+body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.meta { padding: 0 0 2.6mm; margin: 0 0 2.8mm; border-bottom: 1px solid #edf1f2; }
+h1 { margin: 0 0 1.4mm; color: #203541; font-size: 14pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+.facts { display: flex; flex-wrap: wrap; margin: 0; color: #526571; font-size: 9.5pt; }
+.facts div { display: flex; gap: 1.4mm; align-items: baseline; }
+.facts div + div::before { content: "·"; margin: 0 .4mm 0 1.8mm; color: #526571; }
+.facts dt { color: #526571; }
+.facts dd { margin: 0; color: #526571; font-weight: 500; }
+.sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 4mm 6mm 4.4mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.note { margin: 0 0 1.6mm; color: #526571; font-size: 9.5pt; }
+.timing_note { margin: 1.6mm 0 0; color: #526571; font-size: 8.6pt; text-align: right; break-before: avoid; }
+.official { display: inline-block; margin-left: 1.6mm; padding: .3mm 2.1mm; border-radius: 3mm; background: #e7f4ec; color: #22654e; font-size: 8.7pt; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 col.owner { width: 27%; } col.timing { width: 19%; }
 thead { display: table-header-group; }
-thead th { padding: 1.6mm 2mm; text-align: left; color: #234f42; background: #eaf2ee; border-top: 1px solid #adc1ba; border-bottom: 1px solid #adc1ba; font-size: 9pt; font-weight: 700; }
+thead th { padding: 2.4mm 1mm 1.2mm; text-align: left; color: #526571; border-bottom: 1px solid #dce5e7; font-size: 8.6pt; font-weight: 600; }
 tr { break-inside: avoid; }
 th, td { text-align: left; vertical-align: top; }
-tbody th, tbody td { padding: 1.2mm 2mm; border-bottom: 1px solid #dce4e5; }
-tbody th { font-weight: 600; }
-tbody td { color: #425964; }
-tbody.group_head th { padding: 3.2mm 0 1.2mm; border-bottom: 1.2px solid #adc1ba; color: #215f4c; font-size: 10.5pt; font-weight: 750; }
+tbody th, tbody td { padding: 1.5mm 1mm; border-bottom: 1px solid #eef2f0; }
+tbody th { color: #203541; font-size: 10.2pt; font-weight: 600; }
+tbody td { color: #526571; font-size: 9.5pt; }
+tbody.group_head th { padding: 2.5mm 0 1.1mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; }
 tbody.group_head tr, .bundle_head, .task_head { break-after: avoid; }
-.bundle_head th { padding-top: 1.8mm; background: #f4f7f6; }
-.bundle_head b { font-weight: 700; }
-.bundle_head small { display: block; margin-top: .6mm; color: #526571; font-size: 8.6pt; font-weight: 500; }
-.task_head th { padding: 1.4mm 2mm .8mm 6mm; color: #215f4c; font-size: 9pt; font-weight: 700; border-bottom: 1px dashed #dce4e5; }
-.task_head small { margin-left: 2mm; color: #526571; font-size: 8.6pt; font-weight: 500; }
-tr.sub th { padding-left: 6mm; font-weight: 500; }
-tr.sub th::before { content: "· "; color: #536a60; }
-.checks { margin-top: 4mm; }
-.checks h2 { margin: 0 0 1.2mm; padding-bottom: 1.4mm; border-bottom: 1.2px solid #adc1ba; color: #8a5312; font-size: 10.5pt; font-weight: 750; break-after: avoid; }
-.checks p { margin: 0 0 1.6mm; color: #526571; font-size: 8.8pt; break-after: avoid; }
+.bundle_head th { padding-bottom: 1mm; border-bottom: 0; }
+.bundle_head b { font-weight: 600; }
+.bundle_head small { display: block; margin-top: .5mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
+.task_head th { padding: 1.4mm 1mm .6mm 5mm; border-bottom: 0; color: #215f4c; font-size: 8.8pt; font-weight: 600; }
+.task_head small { margin-left: 2mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
+tr.sub th, tr.sub td { padding-top: 1mm; padding-bottom: 1mm; }
+tr.sub th { padding-left: 5mm; font-size: 9.8pt; font-weight: 500; }
+tr.sub th::before { content: "· "; color: #526571; }
+.checks { margin-top: 3mm; }
+.checks h2 { margin: 0; padding: 0 0 1.2mm; border-bottom: 1px solid #dce5e7; color: #8a5312; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
+.checks p { margin: 1.2mm 0 .4mm; color: #526571; font-size: 8.6pt; break-after: avoid; }
 .checks ul { margin: 0; padding: 0; list-style: none; }
-.checks li { padding: 1mm 0 1mm 4mm; border-bottom: 1px solid #dce4e5; text-indent: -4mm; break-inside: avoid; }
+.checks li { padding: 1.2mm 0 1.2mm 4mm; border-bottom: 1px solid #eef2f0; text-indent: -4mm; font-size: 9.8pt; break-inside: avoid; }
 .checks li::before { content: "· "; color: #8a5312; }
 .checks .official { text-indent: 0; }
 .checks small { color: #526571; font-size: 8.8pt; }
 `;
 
-// 인쇄 문서(순수 함수, 시험 가능). font: 규제 탭 글꼴(글꼴 선언 CSS와 font-family). base_href: 글꼴 주소 기준(화면 페이지 주소).
-export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; family?: string; base_href?: string } = {}) {
+// 인쇄 문서(순수 함수, 시험 가능). font.css: 규제 탭의 Pretendard 글꼴 선언(@font-face), base_href: 글꼴 주소 기준(화면 페이지 주소).
+export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; base_href?: string } = {}) {
   const list = export_list(snapshot);
-  const family = (font.family?.trim() || `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`).replace(/[<>{};]/g, "");
   const body = list.sections.map((section) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${esc(section.title)}</th></tr></tbody>
 ${section.items.map(item_html).join("\n")}`).join("\n");
   // ‘준비 시점’ 열에 ‘—’(저장된 값 없음)가 한 줄이라도 있으면 표 바로 아래에 뜻을 한 번만 적는다(문서 전체 1회).
@@ -181,7 +186,7 @@ ${section.items.map(item_html).join("\n")}`).join("\n");
   return `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">${font.base_href ? `<base href="${esc(font.base_href)}">` : ""}<title>${esc(print_file_base(summary))}</title>
 ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : ""}
-<style>${print_css}body { font-family: ${family}; }</style></head>
+<style>${print_css}</style></head>
 <body data-print-kind="export_list">
 <header class="meta" data-print-meta>
   <h1 data-print-title>${esc(print_label)}</h1>
@@ -191,6 +196,7 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
     <div><dt>검토일</dt><dd data-print-date>${esc(print_date(summary.saved_at))}</dd></div>
   </dl>
 </header>
+<div class="sheet" data-print-sheet>
 <p class="note" data-print-official>${esc(list.official_note)}</p>
 <table data-export-table>
 <colgroup><col><col class="owner"><col class="timing"></colgroup>
@@ -199,6 +205,7 @@ ${body}
 </table>
 ${timing_note}
 ${checks}
+</div>
 </body></html>`;
 }
 
@@ -208,13 +215,13 @@ export function print_file_base(summary: ResultSummary) {
     .replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-// 규제 탭 글꼴: 페이지의 @font-face 선언과 본문 글꼴 이름(같은 출처 시트만 읽는다).
+// 규제 탭 글꼴: 페이지의 @font-face 선언(Pretendard 포함, 같은 출처 시트만 읽는다). 글꼴 이름은 인쇄 CSS에 고정.
 function page_font(doc: Document) {
   const css = [...doc.styleSheets].flatMap((sheet) => {
     try { return [...sheet.cssRules].filter((rule) => rule.cssText.startsWith("@font-face")).map((rule) => rule.cssText); }
     catch { return []; }
   }).join("\n");
-  return { css, family: getComputedStyle(doc.querySelector("main") ?? doc.body).fontFamily, base_href: doc.baseURI };
+  return { css, base_href: doc.baseURI };
 }
 
 export const history_print_frame_id = "regulation_history_print_frame";
@@ -238,7 +245,8 @@ export async function open_history_print(summary: ResultSummary, snapshot: Revie
     });
     const view = frame.contentWindow;
     if (!view) throw new Error("인쇄 창을 열 수 없음");
-    // 규제 탭 글꼴이 준비된 뒤 인쇄(늦게 오면 대체 글꼴로 찍히는 것을 막는다)
+    // Pretendard(본문·반굵게·굵게)를 불러온 뒤 인쇄(늦게 오면 대체 글꼴로 찍히는 것을 막는다). 글꼴을 못 불러와도 인쇄는 한다.
+    await Promise.all([400, 500, 600, 700].map((weight) => view.document.fonts?.load(`${weight} 10pt Pretendard`, "가나다").catch(() => [])));
     await view.document.fonts?.ready;
     document.title = print_file_base(summary);
     view.focus();

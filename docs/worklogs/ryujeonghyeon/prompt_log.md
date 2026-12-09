@@ -1930,3 +1930,9 @@
 - 요청: ‘준비 시점’ 열에 —가 하나라도 있으면 표 바로 아래 ‘— 개별 준비 시점 미기록’을 문서 전체 1회. 여러 행에 —면 1회, 모두 기록이면 0회 회귀 시험. 기존 디자인으로 싱가포르·프랑스 예시 PDF 재생성, 안내 위치·쪽 나눔 확인. 커밋은 담당자.
 - 반영: `history_print.ts`에서 본문 줄(단독 행·하위 서류·확인할 업무)의 준비 시점이 ‘—’인 줄이 있으면 `</table>` 바로 뒤에 `<p class="timing_note" data-print-timing-note>` 한 줄(회색 8.8pt, 오른쪽 정렬, 앞 줄과 쪽 나눔 방지). 담당자 ‘—’·확인 목록은 세지 않는다. 시험 1개(`regulations_history_print_detail_test.mts`). 예시 PDF 두 개를 격리 화면의 ‘PDF 출력’ 문서로 다시 만들어 `docs/worklogs/ryujeonghyeon/print_samples/`에 덮어씀(이전 두 번의 보완 — ‘품목별 준비 사항’ 제목·대기 목록 공식 배지 — 도 반영됨). `feature_spec.md` 한 줄 보완.
 - 커밋 제목 제안: `feat: 수출 준비 서류 목록 PDF에 개별 준비 시점 미기록 안내를 한 번 표시`
+
+## 2026-12-09 수출 준비 서류 목록 PDF 디자인을 ‘접힌카드 세로 A4 한장시안’에 맞춤
+
+- 요청: 싱가포르·프랑스 시안 PDF(로컬 3차 프로젝트 output 폴더, 디자인 기준으로만 사용)에 맞춰 Pretendard·제목 크기와 굵기·둥근 외곽 카드·구분선·행 여백을 맞춤. 목록·열·공식 배지·미기록 안내 유지, 준비 상태·체크 칸 넣지 않음. 실제 ‘PDF 출력’으로 두 예시 재생성, Pretendard 실제 사용·A4 한 장 확인, 나라별 ‘왼쪽 시안 / 오른쪽 수정본’ 같은 배율 비교. 커밋은 담당자.
+- 반영: `history_print.ts` 인쇄 CSS를 시안 수치(시안 PDF 글자 좌표·크기·색을 읽어 맞춤)로 교체, 안내·표·확인 목록을 `.sheet`(둥근 외곽 카드, 쪽이 넘어가면 쪽마다 닫힌 테두리)로 감쌈, 글꼴 이름은 CSS에 Pretendard로 고정(화면 계산 글꼴 이름 전달 제거), 인쇄 전 Pretendard 400·500·600·700을 불러온 뒤 print(). 화면 시험(`regulations_history_print_screen_browser_test.mts`)의 PDF 만들기를 file:// 대신 화면과 같은 출처 문서로 바꿈(전에는 다른 출처라 글꼴이 막혀 맑은 고딕으로 찍혔음), 글자를 그린 글꼴 검사(`browser_cdp.mts`에 `platform_fonts` 추가)와 머리 ‘·’ 반영. 예시 PDF 두 개와 비교 그림 두 장(`print_samples/compare_{sg,fr}_mockup_vs_export.png`). `feature_spec.md` 보완.
+- 커밋 제목 제안: `style: 수출 준비 서류 목록 PDF를 접힌카드 시안에 맞춰 Pretendard·둥근 카드·옅은 구분선으로 정리`

@@ -10,7 +10,6 @@ import test from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { chrome_path, launch_browser } from './browser_cdp.mts';
 import { history_print_frame_id, history_print_html } from '../src/features/regulations/history_print.ts';
@@ -74,16 +73,26 @@ async function print_in(b: Browser, setup: string) {
     mo.disconnect();
     return { html: window.__docs[0], printed: window.__printed, stored_same: stored() === s, before, after: view() };`);
 }
+// 인쇄 틀과 같은 조건: 화면과 같은 출처 문서에 같은 인쇄 문서를 쓰고(Pretendard를 같은 출처에서 받음) 글꼴을 기다린 뒤 PDF로 저장.
+// (file:// 로 열면 다른 출처라 글꼴이 막혀 맑은 고딕으로 찍힌다.)
 async function to_pdf(page: Browser, html: string, name: string) {
-  const file = path.join(out, `${name}.html`);
-  writeFileSync(file, html);
-  await page.open(pathToFileURL(file).href);
-  await page.evaluate(`await document.fonts.ready; return 1;`);
+  writeFileSync(path.join(out, `${name}.html`), html);
+  await page.open(`${base}/fonts/pretendard/LICENSE.txt`);
+  const loaded = await page.evaluate<string[]>(`document.open(); document.write(${JSON.stringify(html)}); document.close();
+    await Promise.all([400, 500, 600, 700].map((w) => document.fonts.load(w + ' 10pt Pretendard', '가나다')));
+    await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Pretendard').map((f) => f.status);`);
+  assert.deepEqual([...new Set(loaded)], ['loaded'], `${name}: Pretendard 불러옴`);
   const pdf = await page.print_pdf();
   writeFileSync(path.join(out, `${name}.pdf`), pdf);
   const { text, totalPages } = await extractText(await getDocumentProxy(new Uint8Array(pdf)), { mergePages: false });
   const sizes = await page.evaluate<string[]>(`return [...new Set([...document.querySelectorAll('tbody.single th, tbody.single td, tr.sub th, tr.sub td')].map((x) => getComputedStyle(x).fontSize))];`);
-  return { pages: totalPages, text: text as string[], sizes };
+  // 글자를 실제로 그린 글꼴(문서의 모든 글자 요소, 한글 포함). PDF 안 가변 글꼴은 이름 없는 Type3이고,
+  // 대체 글꼴(맑은 고딕 등)로 찍히면 /BaseFont 이름이 PDF에 남으므로 그것도 0개인지 본다.
+  const fonts = await page.platform_fonts('h1, dt, dd, p, th, td, h2, li, small, b, span');
+  const named = [...new Set([...pdf.toString('latin1').matchAll(/\/BaseFont\s*\/(?:[A-Z]{6}\+)?([\w-]+)/g)].map((m) => m[1]))];
+  assert.deepEqual(named, [], `${name}: PDF에 이름 있는 대체 글꼴 없음`);
+  return { pages: totalPages, text: text as string[], sizes, fonts };
 }
 
 const states: { name: string; setup: string }[] = [
@@ -99,6 +108,9 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
   const b = await launch_browser(9631);
   const page = await launch_browser(9632);
   const pages: Record<string, number> = {};
+  const fonts: Record<string, Record<string, number>> = {};
+  const sizes: Record<string, string[]> = {};
+  let printed_doc = '';
   try {
     await b.viewport(1280, 1000);
     await seed(b);
@@ -121,30 +133,37 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       const summary = { product_name: record.snapshot.product.name, country: record.snapshot.country.code, saved_at: '' } as never;
       assert.equal(body(docs[0]), body(history_print_html(summary, record.snapshot)));
 
+      printed_doc = docs[0];
       const pdf = await to_pdf(page, docs[0], `export_${record.name}`);
       pages[record.name] = pdf.pages;
       const text = squeeze(pdf.text.join(''));
-      assert.ok(text.startsWith(squeeze(`수출 준비 서류 목록 제품명 ${record.snapshot.product.name} 수출국 ${record.snapshot.country.name} 검토일 20`)), `${record.name}: 머리`);
+      // 머리: 시안처럼 칸 사이에 ‘·’(장식 글자)
+      assert.ok(text.startsWith(squeeze(`수출 준비 서류 목록 제품명 ${record.snapshot.product.name} · 수출국 ${record.snapshot.country.name} · 검토일 20`)), `${record.name}: 머리 — ${text.slice(0, 60)}`);
       assert.ok(text.includes(squeeze('준비할 서류 담당자 준비 시점')));
       for (const name of ['상업송장 (CI)', '포장명세서 (PL)', '적용 여부 확인 필요']) assert.ok(text.includes(squeeze(name)), `${record.name}: ${name}`);
       for (const absent of ['완료', '✓', '/5', '.pdf', '해당 없음', '자료 확인일']) assert.ok(!text.includes(absent), `${record.name}: ${absent} 없음`);
       assert.equal(pdf.pages, 1, `${record.name}: 한 장`);
+      assert.ok(Object.keys(pdf.fonts).length > 0 && Object.keys(pdf.fonts).every((font) => /^Pretendard/.test(font)), `${record.name}: 글자를 그린 글꼴은 Pretendard만 — ${JSON.stringify(pdf.fonts)}`);
+      fonts[record.name] = pdf.fonts;
+      sizes[record.name] = pdf.sizes;
     }
 
     // 긴 목록: 필수 60행(가상) → 여러 쪽, 쪽마다 열 제목, 글자 크기 그대로, 행마다 한 번
     const long = sg_ready_snapshot('A');
     const ci = long.groups[1].rows[0];
     long.groups.push({ title: '가상 긴 목록', rows: Array.from({ length: 60 }, (_, i) => ({ ...ci, id: `long_${i + 1}`, name: `가상 서류 ${String(i + 1).padStart(2, '0')}호 · 쪽 나눔 확인`, owner: '가상 담당자', timing: '선적별' })) });
-    const long_html = history_print_html({ product_name: '긴 목록 시험', country: 'sg', saved_at: '2026-12-09T00:00:00Z' } as never, long);
+    // 실제 인쇄 문서와 같은 글꼴 선언(화면에서 읽은 @font-face)과 주소 기준을 넣는다
+    const font = { css: /<style>([^]*?)<\/style>/.exec(printed_doc)![1], base_href: /<base href="([^"]*)">/.exec(printed_doc)![1].replace(/&amp;/g, '&') };
+    const long_html = history_print_html({ product_name: '긴 목록 시험', country: 'sg', saved_at: '2026-12-09T00:00:00Z' } as never, long, font);
     const long_pdf = await to_pdf(page, long_html, 'export_long_list');
     pages.long_list = long_pdf.pages;
     assert.ok(long_pdf.pages >= 2, '여러 쪽');
     for (const [index, page_text] of long_pdf.text.entries()) assert.ok(squeeze(page_text).includes(squeeze('준비할 서류 담당자 준비 시점')), `${index + 1}쪽 열 제목`);
     const all = squeeze(long_pdf.text.join(''));
     for (let i = 1; i <= 60; i += 1) assert.equal(all.split(squeeze(`가상 서류 ${String(i).padStart(2, '0')}호`)).length - 1, 1, `가상 서류 ${i}호 한 번`);
-    assert.deepEqual(long_pdf.sizes, ['13.3333px'], '본문 줄은 모두 10pt(축소 없음)');
+    assert.deepEqual(long_pdf.sizes.filter((size) => !sizes.sg.includes(size)), [], '긴 목록도 한 장 문서와 같은 글자 크기(축소 없음)');
   } finally {
     b.close(); page.close();
-    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify(pages));
+    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify({ pages, fonts, sizes }));
   }
 });
