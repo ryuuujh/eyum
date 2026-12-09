@@ -131,7 +131,7 @@ function NutritionSection({ n, components, edit }: { n: ProductNutrition; compon
         {n.extra.map((row) => (
           <tr key={row.name} className={cx(ui.tr)}>
             <td className={cx(`${td} text-slate-600`)}>{row.name} ({row.unit})</td>
-            <td className={cx(td)}>{row.total ?? '합산 보류'}</td>
+            <td className={cx(td)}>{row.total ?? <span className={cx("text-slate-500")}>합산 보류 <span className={cx("text-xs")}>({row.held})</span></span>}</td>
             <td className={cx(td)}>{row.per_serving ?? '—'}</td>
             {n.per100g && <td className={cx(td)}>{row.per_100g ?? '—'}</td>}
           </tr>

@@ -735,7 +735,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   </div>
                 </fieldset>
               ))}
-              {nutrition_preview.extra.map((row) => <div key={row.name} className={cx("text-sm")}>{row.name} · 제품 전체 {row.total == null ? '합산 보류' : `${row.total} ${row.unit}`}</div>)}
+              {nutrition_preview.extra.map((row) => <div key={row.name} className={cx("text-sm")}>{row.name} · 제품 전체 {row.total == null ? `합산 보류 (${row.held})` : `${row.total} ${row.unit}`}</div>)}
             </section>
           </div>
         )}
