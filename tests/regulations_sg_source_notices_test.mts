@@ -310,8 +310,12 @@ test('운영 규칙 데이터: 현재 확인일 기준으로 예정일별 묶음
     assert.deepEqual(quoted_names(notice.message), notice.documents.map((d) => d.name));
     for (const doc of notice.documents) assert.equal(new URL(doc.url).hostname, 'www.sfa.gov.sg');
   }
+  const notice_documents = all.notices.flatMap((notice) => notice.documents);
   for (const id of new Set(sg_rules.flatMap((rule) => rule.sources))) {
-    assert.equal(all.notices.flatMap((n) => n.documents).filter((d) => d.source_ids.includes(id)).length, 1, id);
+    const hostname = new URL(sg_sources[id].url).hostname;
+    const is_sfa = hostname === 'sfa.gov.sg' || hostname.endsWith('.sfa.gov.sg');
+    const matches = notice_documents.filter((document) => document.source_ids.includes(id));
+    assert.equal(matches.length, is_sfa ? 1 : 0, id);
   }
 });
 

@@ -196,7 +196,7 @@ test('4. 결과 저장 뒤 현재 검토에서 파일 교체: 이력은 당시 �
   assert.match(mark, new RegExp(`data-evidence-open="${first.id}"`));
   assert.doesNotMatch(html, /type="file"/);
   assert.match(text_of(mark), /^CI v1\.pdf$/);
-  assert.match(text_of(html.match(/data-row-line="ci"[\s\S]*?<\/span><\/span>/)![0]), /✓ 준비 완료/);
+  assert.match(text_of(html.match(/data-row-line="ci"[\s\S]*?<\/span><\/span>/)![0]), /✓ ?완료 · 상업송장 \(CI\)$/);
 });
 
 test('5. 업로드 실패 후 같은 파일 ID로 다시 시도하면 파일·연결 정보가 한 건씩만 생긴다', async () => {

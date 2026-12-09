@@ -432,7 +432,7 @@ test('담당자·준비 시점: 상온 증명서 유형 미정 / CN 미확인 / 
   // 비상온 단일 제품 필수: 기존 발급 안내
   const required = comp_row(product, run(mixed_all))!;
   assert.equal(required.timing, '선적 전 발급');
-  assert.match(required.owner, /^수출자·생산국 관할 당국·현지 수입자/);
+  assert.equal(required.owner, '수출자·생산국 관할 당국·화물 책임 사업자(현지 수입자·통관 대리인)');
   // 혼합: 소스 봉지 필수(발급) + 분말 봉지 증명서 유형 확인 → 두 업무 모두
   const set = two_pouch();
   const mixed = comp_row(set, run([...two_pouch_base, ...cn('_1', '19012000', BASIS, 'yes'), ...cn('_2', '19019099', BASIS, 'yes')]))!;

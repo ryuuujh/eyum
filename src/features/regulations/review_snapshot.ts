@@ -19,7 +19,7 @@ import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amo
 import { fr_comp_finding } from "./eu_composite";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import { fact_question_id, target_of } from "./sg_rule_engine";
-import { sg_facts } from "./sg_rules";
+import { sg_facts, sg_heating_purpose } from "./sg_rules";
 import { ready_items, ready_key, type ReadyKeys } from "./ready_checks";
 import type { SfaDocument } from "./sfa_meat_fat";
 import type { EvidenceRef } from "./evidence";
@@ -84,6 +84,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
   if (code.follow_up) tasks.unshift(code.follow_up);
   const sfa = country.code === "sg" ? sfa_meat_fat_finding(product, answers) : null;
   const egg = country.code === "sg" ? sg_processed_egg_finding(product, answers) : null;
+  const heating = rows.find((row) => row.id === "sg_rte_heating");
   const comp = country.code === "fr" ? fr_comp_finding(product, answers, texts) : null;
   const official_row = rows.find((row) => row.official);
   const questions = review_questions(product, country.code, answers);
@@ -97,6 +98,11 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
   ];
   if (sfa) basis.push({ label: "SFA 육류·동물성 유지 평가", value: `${sfa.status} · ${sfa.title}` });
   if (egg) basis.push({ label: "SFA 가공란", value: `${egg.status} · ${egg.title}` });
+  if (heating) {
+    const fact = sg_facts[sg_heating_purpose];
+    const option = fact.options.find((item) => item.value === answers[sg_heating_purpose]);
+    basis.push({ label: fact.label, value: option?.label ?? "미답" });
+  }
   if (comp) basis.push({ label: "EU 복합식품 COMP", value: `${comp.status} · ${comp.title}` });
 
   const parts = product.parts.map((part) => {
@@ -165,7 +171,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     country: { code: country.code, name: country.name },
     hs: { stage: hs_stage(product), text: hs_text(product) },
     basis,
-    reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(egg ? [egg.reason] : []), ...(comp ? [comp.reason] : [])],
+    reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(egg ? [egg.reason] : []), ...(heating ? [heating.reason] : []), ...(comp ? [comp.reason] : [])],
     classification_source: classification_sources[country.code],
     tasks,
     facts: [
