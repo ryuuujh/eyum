@@ -319,7 +319,10 @@ export function allergen_entries(list: Ingredient[], checks: Record<string, Alle
       if (!same.length) continue;
       // 상위 원료 줄까지 같은 것끼리 먼저 (상위 원료 줄을 적지 않은 옛 입력은 그다음에 전처럼 차례로)
       for (const under of new Set(same_lines.map((i) => unders.get(i.id)!))) give(same_lines.filter((i) => unders.get(i.id) === under), same.filter(([, e]) => e.under === under));
-      give(same_lines.filter((i) => !got.has(i.id)), same.filter(([k, e]) => e.under == null && !taken.has(k)));
+      // 상위 원료 줄을 적지 않은 옛 입력(11차 전에 브라우저에 남은 임시 저장): 줄들이 서로 다른 상위 원료 아래에 있고 값이 다르면
+      // 어느 상위 원료의 값인지 알 수 없다 → 차례로 잇지 않고 비운 뒤 확인 필요 (12/9 스스로 점검: 옛 입력에서는 상위 원료 순서를 바꾸면 여전히 값이 바뀜)
+      const old_lines = same_lines.filter((i) => !got.has(i.id)); const old = same.filter(([k, e]) => e.under == null && !taken.has(k));
+      give(old_lines, old, (old_lines.length === old.length && new Set(old_lines.map((i) => unders.get(i.id))).size <= 1) || same_value(old));
       // ①-2 상위 원료 줄만 달라진 하위 원료
       const moved_lines = same_lines.filter((i) => !got.has(i.id)); const moved = same.filter(([k]) => !taken.has(k));
       give(moved_lines, moved, (moved_lines.length === 1 && moved.length === 1) || (moved_lines.length <= moved.length && same_value(moved)), true);

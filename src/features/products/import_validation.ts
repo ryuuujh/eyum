@@ -35,10 +35,17 @@ const ROW_HOLD = new RegExp(`${TOLERANCE.source}|[~∼～〜]|범위|\\brange\\b
 export const TOLERANCE_HOLD = '오차(±)가 붙은 값이라 넣지 않음. 확인한 값을 직접 입력';
 const first_number = (t: string) => strip_thousands(t).match(/\d+(?:\.\d+)?/)?.[0];
 const NUM = '\\d+(?:\\.\\d+)?';
+/** 어림 · 미정 · 변동을 뜻하는 말 (12/9 스스로 점검): '28 CTN쯤' · '28여 CTN' · '28 CTN 가량 · 전후 · 남짓 · 수준', 'roughly · circa · ca. · est.', '(예상) · (추정) · (잠정) · (예정) · (미확정) · (TBD)',
+ *  '변동 가능 · 달라질 수 있음 · may vary · subject to change', '2 CTN 가감 · 증감 · plus or minus · give or take · 플러스 마이너스 · 위아래', '확인 필요', 숫자 뒤 물음표('28 CTN?'), 괄호 안 +2 · -2 */
+const UNSURE = [
+  '\\d\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:쯤|가량|전후|남짓|수준)', '\\d\\s*여(?![가-힣])', '\\d\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*[?？]', '[(（]\\s*[+＋−－-]\\s*\\d',
+  '예상|추정|잠정|예정|미확정|미정|변동|달라질|바뀔\\s*수|가감|증감|위아래|플러스\\s*마이너스|확인\\s*(?:필요|요망|중|바람)',
+  '\\b(?:roughly|circa|ca\\.|est\\.?|estimated|tentative|provisional|tbd|tbc|may\\s+vary|varies|variable|subject\\s+to\\s+change|plus\\s+or\\s+minus|give\\s+or\\s+take|to\\s+be\\s+(?:confirmed|determined))(?![a-z])',
+].join('|');
 /** 숫자 칸에서 '정해진 값 하나가 아님'을 뜻하는 표시 (11차): 오차 · 범위(~) + 조건('30 CTN 이하') · 어림('약 30', '30 내외') · 숫자 사이 '-' · 'to' · '부터'('26-30', '26 to 30').
  *  날짜(2026-12-01) 때문에 '-'는 줄 전체가 아니라 값의 숫자에 바로 붙었을 때만 본다 (range_pair) */
-const VALUE_HOLD = new RegExp(`${ROW_HOLD.source}|\\d\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:이상|이하|미만|초과|내외|안팎|정도)|(?<![가-힣])(?:약|대략)\\s*\\d|[<>≤≥＜＞]|\\b(?:approx(?:\\.|imately)?|about|around|between|at\\s+least|at\\s+most|(?:less|more|greater|fewer)\\s+than)\\b`, 'i');
-const RANGE_PAIR = new RegExp(`(?<![\\d.])(${NUM})\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:[-–—]|\\bto\\b|부터|에서)\\s*(${NUM})(?![\\d.])`, 'gi');
+const VALUE_HOLD = new RegExp(`${ROW_HOLD.source}|\\d\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:이상|이하|미만|초과|내외|안팎|정도)|(?<![가-힣])(?:약|대략)\\s*\\d|[<>≤≥＜＞]|\\b(?:approx(?:\\.|imately)?|about|around|between|at\\s+least|at\\s+most|(?:less|more|greater|fewer)\\s+than)\\b|${UNSURE}`, 'i');
+const RANGE_PAIR = new RegExp(`(?<![\\d.])(${NUM})\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:[-–—→⇒↔]|\\bto\\b|\\bor\\b|\\bthr(?:u|ough)\\b|부터|에서|또는|혹은|내지|아니면)\\s*(${NUM})(?![\\d.])`, 'gi');
 /** 쉼표 · 쌍반점 · 세로줄 · 탭으로 나눈 마디 (숫자 사이 쉼표는 나누지 않는다) */
 const clauses_of = (line: string) => line.split(/(?<!\d),|,(?!\d)|[;|\t]/);
 /** 숫자 칸(무게 · 크기 · 수량)의 근거에 그 값의 오차 · 범위가 적혔는가.
@@ -73,6 +80,7 @@ function tolerance_on_value(value: string, evidence: string): boolean {
 /** 한쪽 끝만 정한 값 (12/9 채채 결정, 11차 뒤): '최대 30 CTN' · 'max 30' · 'up to 30' · '30 CTN까지' · '30 CTN 이내' · '한도 30'.
  *  실제 값이 아니라 넘지 말아야 할 선이라서, 원문을 확인하기 전에는 넣지 않는다 ('3 min'의 min은 분이라 숫자 뒤에 붙은 min · max는 빼고 본다) */
 const LIMIT_HOLD = /최대(?!한)|최소(?!한)|최고(?!급)|최저|상한|하한|한도|\d\s*[a-zA-Z%㎏가-힣]{0,6}\s*(?:까지|이내)|\b(?:maximum|minimum|up\s+to|limit(?:ed)?|not?\s+(?:more|less|fewer|greater)\s+than|not\s+(?:to\s+)?exceed(?:ing)?|or\s+(?:less|more|fewer))\b|\bmax\b|(?<!\d\s{0,2})\bmin\b/i;
+export const PERIOD_HOLD = '범위(12~18개월)나 어림(약 12개월)으로 적힌 기한이라 넣지 않음. 확인한 기한을 직접 입력';
 export const LIMIT_HOLD_REASON = '최대 · 최소 · 한도로 적힌 값이라 넣지 않음. 실제 값을 확인해 직접 입력';
 const HEADER_LIMIT_NOTE = '표 머리에 최대 · 최소 칸';
 /** 숫자 칸의 근거에서 그 값이 최대 · 최소 · 한도로 적혔는가.
@@ -147,8 +155,15 @@ export function widen_nutrition_evidence(changes: Change[], materials: string[])
   return changes.map((change) => {
     const ev = change.evidence?.trim() ?? '';
     const key = /^component:[^:]+:nutrition\.([a-z_]+)$/.exec(change.key)?.[1] as keyof Nutrition | undefined;
+    const period = !key && !change.extra_nutrient && field_of(change) === 'date_period';
     const numeric = !key && !change.extra_nutrient && NUMERIC_FIELDS.has(field_of(change));
-    if (change.value == null || (!key && !change.extra_nutrient && !numeric)) return change;
+    if (change.value == null || (!key && !change.extra_nutrient && !numeric && !period)) return change;
+    if (period) {
+      // 근거를 잘라 적었으면('18개월') 그 글이 든 자료 줄에서 범위 · 어림을 찾는다
+      if (ev && period_unsure(change.value, ev)) return change;
+      const line = rows.find((r) => (ev ? r.text.includes(ev) || covers(r.text, ev) : r.text.includes(change.value!)) && period_unsure(change.value!, r.text));
+      return line ? { ...change, evidence: line.text.slice(0, 300) } : change;
+    }
     const held = (text: string) => change.extra_nutrient ? extra_nutrient_hold(change.extra_nutrient.name, text)
       : key ? ['cond', 'unit'].includes(component_nutrient_block(key, change.value!, text) ?? '')
       : tolerance_on_value(change.value!, text) || limit_on_value(change.value!, text);
@@ -169,6 +184,20 @@ export function widen_nutrition_evidence(changes: Change[], materials: string[])
     // 표 머리에 최대 · 최소 칸이 있고 값이 그 칸에 적혔으면 보류 (같은 줄의 '기준' 칸 값은 그대로 쓴다)
     const limited = numeric ? near.find((r) => r.limits && under_limit_column(change.value!, r.text, r.limits)) : undefined;
     return limited ? { ...change, evidence: `${limited.text} (${HEADER_LIMIT_NOTE}: ${limited.limits})` } : change;
+  });
+}
+
+/** 소비기한(기간 글)에서 그 숫자가 범위의 한쪽 끝이거나 어림인가 (12/9 스스로 점검: '소비기한: 12~18개월'의 18개월, '약 12개월'의 12개월이 확정 값으로 들어감).
+ *  '-18℃ 이하 보관 시 12개월'처럼 다른 숫자에 붙은 조건이 흔해서, 숫자 칸과 달리 그 숫자에 바로 붙은 표시만 본다. 날짜(2027-12-01)는 범위로 보지 않는다 */
+function period_unsure(value: string, evidence: string): boolean {
+  const text = strip_thousands(evidence).replace(/\d{2,4}\s*[-./년]\s*\d{1,2}\s*[-./월]\s*\d{1,2}\s*일?/g, ' ');
+  const numbers = [...strip_thousands(value).replace(/\d{2,4}\s*[-./년]\s*\d{1,2}\s*[-./월]\s*\d{1,2}\s*일?/g, ' ').matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
+  if (/\d\s*[a-zA-Z가-힣]{0,4}\s*[~∼～〜]\s*\d/.test(value)) return true;
+  return numbers.some((v) => {
+    const n = v.replace('.', '\\.');
+    const unit = '\\s*[a-zA-Z가-힣]{0,6}\\s*';
+    return new RegExp(`(?<![\\d.])${n}${unit}(?:[~∼～〜→]|[-–—]|\\bto\\b|\\bor\\b|부터|에서|또는|혹은|내지)\\s*\\d|\\d${unit}(?:[~∼～〜→]|[-–—]|\\bto\\b|\\bor\\b|부터|에서|또는|혹은|내지)\\s*${n}(?![\\d.])`, 'i').test(text)
+      || new RegExp(`(?:(?<![가-힣])(?:약|대략)|\\b(?:approx(?:\\.|imately)?|about|around|roughly|circa))\\s*${n}(?![\\d.])|(?<![\\d.])${n}${unit}(?:내외|안팎|정도|쯤|가량|전후|남짓|[?？]|\\s*[(（]\\s*(?:예상|추정|잠정|예정|미확정|미정|tbd))`, 'i').test(text);
   });
 }
 
@@ -232,6 +261,7 @@ export function import_value_issue(change: Change): string | undefined {
   if (change.extra_nutrient && extra_nutrient_hold(change.extra_nutrient.name, change.evidence ?? '')) return EXTRA_HOLD;
   // 9차: 숫자 칸(무게 · 크기 · 수량)도 오차가 붙은 값은 넣지 않는다 ('28 ± 2 CTN'에서 2가 상자 수로 읽힘). 10차: 가운데 값 28만 골라도 근거에 오차가 있으면 같다
   if (change.value != null && NUMERIC_FIELDS.has(field_of(change)) && (TOLERANCE.test(change.value) || tolerance_on_value(change.value, change.evidence ?? ''))) return TOLERANCE_HOLD;
+  if (change.value != null && field_of(change) === 'date_period' && period_unsure(change.value, change.evidence ?? '')) return PERIOD_HOLD;
   // 12/9 채채 결정: '최대 30 CTN'처럼 한쪽 끝만 적힌 값도 넣지 않는다
   if (change.value != null && NUMERIC_FIELDS.has(field_of(change)) && (LIMIT_HOLD.test(change.value) || limit_on_value(change.value, change.evidence ?? ''))) return LIMIT_HOLD_REASON;
   if (change.value === null || !change.key.startsWith('product:')) return;

@@ -4,6 +4,7 @@
 // 주의: 이미지 속 글은 코드로 가릴 수 없다(전개도 · 라벨의 주소는 공개 정보라 허용, 내부 문서 사진은 안내로 막음). 화면에서 담당자가 '확인했습니다'를 누른 뒤에만 이 함수를 부른다.
 // 원본 이미지는 저장하지 않는다 (받아 적은 글만 화면으로 돌려줌).
 import 'server-only';
+import { normalize_unclear } from './word_check';
 import OpenAI from 'openai';
 import { MaterialReadError } from './extract';
 import { merge_reads, relax_unclear } from './read_compare';
@@ -88,6 +89,7 @@ async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<st
   // 12/7: [판독 불가: 분말소?]는 화면 강조 · 개수 세기가 [판독 불가] 기준이라 "[판독 불가](보이는 글자: 분말소?)"로 바꾼다
   // 12/8: 지시문의 자리 표시('보이는 글자')를 그대로 따라 적은 경우는 글자가 없는 것으로 본다 (채채 화면: '(보이는 글자: 보이는 글자)')
   const placeholder = /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$|^[?？…·.\s]*$/;
+  text = normalize_unclear(text);
   text = text.replace(/\[판독 불가\s*[:：]\s*([^\]\r\n]*)\]/g, (_, seen: string) => placeholder.test(seen.trim()) ? UNCLEAR_MARK : `${UNCLEAR_MARK}(보이는 글자: ${seen.trim()})`);
   if (text.replace(/\s/g, '').length < 5) throw new MaterialReadError('사진에서 읽을 수 있는 글자를 찾지 못했습니다. 더 선명한 사진을 올려 주세요.');
   return text;

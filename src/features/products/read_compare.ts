@@ -279,10 +279,27 @@ export function merge_reads(first: string, second: string): { text: string; diff
 
 /** 등록 칸과 상관없는 문장(조리법 · 주의 문구)의 [판독 불가](보이는 글자: …)는 보이는 글자로 되돌린다 (12/9 채채 화면: 조각 4에 26곳).
  *  숫자가 있거나, 칸 이름이 있는 줄이거나, 대문자 코드이거나, 안 보이는 글자(?)가 있으면 그대로 둔다 */
+// 12/9 스스로 점검: '칸 이름이 없는 줄은 문장'으로 보던 규칙이 이름표 없는 값 줄의 표시까지 풀었다
+// ('본 제품은 [판독 불가: 가상식품]에서 만들었습니다' → 제조원, '[판독 불가: 캐슈넛] 사용 제품과 같은 시설' → 교차접촉, 'Distributed by …', 이름표 없는 원재료 · 제품명 줄).
+// 이제 거꾸로 본다: 조리법 · 주의 문구라고 확인되는 줄만 푼다. 확인되지 않으면 표시를 그대로 둔다.
+//  ① 조리법 · 주의 이름표가 붙은 줄, 그 제목 아래로 이어지는 줄(칸 줄 · 빈 줄 · 조각 머리 전까지) 가운데 조리 동작 · 문장 끝이 보이는 줄, 높임말로 끝나는 문장
+//  ② 그 가운데서도 값이 될 수 있는 말(제조 · 판매 · 원산지 · 시설 · 함유 · 보관 · 기한 · 인증 · 원료 · 중량 …)이 있는 줄은 풀지 않는다
+const PROSE_HEAD = /^\s*(?:[-•·*■□▶◆◇※]\s*)?(?:조리\s*(?:방법|법|예)|만드는\s*(?:방법|법)|드시는\s*(?:방법|법)|먹는\s*(?:방법|법)|섭취\s*방법|(?:취급\s*(?:상\s*)?)?주의(?:\s*사항)?|경고|how\s*to\s*(?:cook|prepare|use)|cooking\s*(?:instructions?|directions?)|directions?|preparation|cautions?|warnings?)\s*[:：]?\s*$/i;
+const POLITE_END = /(?:니다|세요|시오|어요|아요|해요)[\s.!。)]*$/;
+const COOK_WORD = /니다|세요|시오|넣고|넣어|넣은|붓고|부어|부은|끓여|끓인|끓는|끓이|저어|섞어|익혀|데워|데우|뜯어|기다리|\b(?:add|stir|boil|pour|heat|mix|serve|cook|simmer|microwave|drain|open|remove|wait|enjoy)\b/i;
+const VALUE_CUE = /제조|생산|가공|만들|만든|판매|유통|수입|수출|원산|국산|⟦⟧\s*산(?![가-힣])|시설|함유|포함|사용|인증|유기|보관|냉동|냉장|상온|실온|기한|원료|원재료|알레르기|알러지|무게|중량|용량|내용량|made|product\s+of|origin|manufactur|produc|distribut|import|export|packed|sold|contain|certif|halal|kosher|organic|keep|store|storage|frozen|refrigerat|expir|best\s*before|use\s*by|ingredient|allerg|weight|\bnet\b/i;
 export function relax_unclear(text: string): { text: string; relaxed: number } {
   let relaxed = 0;
+  let in_prose = false;
   const out = text.split('\n').map((line) => {
+    const plain = line.replace(/\[판독 불가\](?:\(보이는 글자:[^)\n]*\))?/g, '⟦⟧');
+    const label = LABEL_LINE.exec(plain)?.[1];
+    const prose_label = !!label && PROSE_LABEL.test(label) && !FIELD_LINE.test(label);
+    if (PROSE_HEAD.test(plain) || prose_label) in_prose = true;
+    else if (!plain.trim() || /^\s*\[조각 \d+\]\s*$/.test(plain) || is_field_line(line)) in_prose = false;
     if (is_field_line(line)) return line;
+    if (VALUE_CUE.test(plain)) return line;
+    if (!(prose_label || POLITE_END.test(plain) || (in_prose && COOK_WORD.test(plain)))) return line;
     const tokens = tokenize(line);
     // 9차: 또렷한 낱말이 하나뿐이거나 없는 짧은 줄(이름표 없이 값만 적힌 줄: 제품명 · 식품유형 · 나라 이름)은 문장이 아니다 → 표시를 풀지 않는다
     if (tokens.filter((t) => !t.unclear && !SEP.has(t.norm) && !NO_TEXT.test(t.norm)).length < 2) return line;
