@@ -90,9 +90,10 @@ test('외부 API와 엑셀에 내부 가액을 넣지 않고 라벨에는 확인
 
 test('부속물품의 다른 통화 기본가를 쓰지 않고 명시한 무상 0과 프랑스 주소를 유지한다', () => {
   const doc = normalize_doc({ currency: 'EUR' });
-  const accessory = { option_id: 'sample-b', name_ko: '컵', option_name: '무광', name_en: 'Cup', hs6: null, hsk10: null, unit_price: 3.75, currency: 'SGD' };
+  // 12/07부터 부속물품 중량은 직접 입력하지 않고 제품 관리 CTN 값으로 계산한다 (N.W = CTN 순중량 × 개 수 ÷ CTN 입수, G.W = CTN 총중량 × 개 수 ÷ CTN 입수)
+  const accessory = { option_id: 'sample-b', name_ko: '컵', option_name: '무광', name_en: 'Cup', hs6: null, hsk10: null, units_per_ctn: 10, ctn_net_kg: 3.125, ctn_gross_kg: 3.75, ctn_size_cm: null, unit_price: 3.75, currency: 'SGD' };
   assert.equal(accessory_lines([accessory], doc)[0].price_pending, true);
-  doc.accessories[accessory.option_id] = { qty: 4, price: 0, case_no: 1, nw: 1.25, gw: 1.5 };
+  doc.accessories[accessory.option_id] = { qty: 4, price: 0 };
   const [line] = accessory_lines([accessory], doc);
   assert.deepEqual([line.price_pending, line.amt, line.nw, line.gw], [false, 0, 1.25, 1.5]);
   assert.equal(consignee_address({ ...doc.buyer, line1: '12 bis rue des Fleurs', line2: 'Bâtiment C', postal: '69003', city: 'Lyon' }, 'fr'),

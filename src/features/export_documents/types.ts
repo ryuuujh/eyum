@@ -1,6 +1,8 @@
 // CI/PL 탭 데이터 모양 (Claude, 11/30). 수출신고서 탭도 같은 데이터(브라우저 저장)를 읽는다.
 
-export type CountryCode = "sg" | "fr";
+// 12/08: CI/PL은 싱가포르·프랑스 외 나라도 고른다 → ISO 3166-1 alpha-2 소문자 (countries.ts). 규칙이 따로 있는 나라는 KnownCountry
+export type CountryCode = string;
+export type KnownCountry = "sg" | "fr";
 
 /** 제품 관리 탭에서 "수출할 제품"으로 고른 제품 (서류용 칸만) */
 export type SourceProduct = {
@@ -13,8 +15,9 @@ export type SourceProduct = {
   hs6: string | null;            // 숫자만. 제품 관리에서 확인됨(또는 해당 없음)일 때만 값이 있다
   hsk10: string | null;          // 숫자만. 위와 같음
   hs_pending: string | null;     // HS가 있지만 확인 전이면 상태 (예: "보류", "확인 필요")
-  unit_price: number | null;     // 제품 관리 기본 단가 (currency 단위)
-  currency: string | null;       // 기본 단가 통화. USD일 때만 CI 단가로 쓴다
+  // 제품 관리 기본 단가·통화는 받지 않는다 (12/08: CI/PL에서 직접 입력, 제품 관리에서도 뺄 예정)
+  origin_country?: string | null; // 제품 관리 완제품 제조국 (원문 그대로, 예: "대한민국"). 확인된 값만. FTA 원산지신고 문안에만 쓴다 (12/08)
+  origin_pending?: string | null; // 원산지 값은 있지만 제품 관리에서 확인 전이면 상태 이름 (#39 5차 리뷰: 확인된 원산지만 신고 문안 판단에 씀)
   units_per_ctn: number | null;
   ctn_net_kg: number | null;
   ctn_gross_kg: number | null;
@@ -23,7 +26,10 @@ export type SourceProduct = {
 };
 
 /** 부속물품 탭에서 "수출 선택"한 옵션 */
+// 12/07 제품 관리 담당 합의: 부속물품도 제품처럼 CTN 단위(입수·CTN 순중량·총중량·크기)로 PL을 계산한다.
+// 값은 제품 관리에서 확인된 것(usable)만 쓴다. 부속물품 단가·통화는 서류 탭에서 직접 입력 → 제품 관리 단가·통화는 읽지 않는다
 export type SourceAccessory = {
+  pending_fields?: string[];     // 값은 있지만 제품 관리에서 확인 전인 칸 이름 (영문명·CTN 입수 등)
   option_id: string;
   name_ko: string;
   option_name: string;
@@ -31,8 +37,13 @@ export type SourceAccessory = {
   hs6: string | null;
   hsk10: string | null;
   hs_pending: string | null;
-  unit_price: number | null;
-  currency: string | null;
+  units_per_ctn: number | null;
+  ctn_net_kg: number | null;     // 박스 1개 기준 kg
+  ctn_gross_kg: number | null;   // 박스 1개 기준 kg
+  ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
+  unit_gross_g?: number | null;  // 개당 포장 포함 중량(g). 덜 찬 박스 총중량 계산용 (제품과 같은 방식)
+  origin_country?: string | null; // 제품 관리 부속물품 원산지 (원문 그대로). 확인된 값만. FTA 원산지신고 문안에만 쓴다 (12/08)
+  origin_pending?: string | null; // 값은 있지만 확인 전이면 상태 이름
 };
 
 export type Buyer = {
@@ -56,8 +67,8 @@ export type BankAccount = Bank & { id: string; label: string };
 // price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
 // pack: 개 수(EA)로 넣었고 박스당 입수로 나누어떨어지지 않을 때만 둔다 → 가득 찬 박스 + 덜 찬 박스 1개 (ctn = 올림한 박스 수, 12/04 요청)
 export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean; pack?: number };
-export type AccessoryEntry = { qty: number; price: number | null; case_no: number; nw: number | null; gw: number | null };
-export type CaseEntry = { no: number; type: string };          // type = BOX_LIB id ('' = 선택 전)
+// 부속물품: 개 수(PCS)와 CI 통화 단가만 입력. 박스 수·N.W·G.W·CBM은 제품 관리 CTN 값으로 계산 (12/07, 예전 박스 번호·중량 직접 입력은 없앰)
+export type AccessoryEntry = { qty: number; price: number | null };
 
 export type CiplDoc = {
   dest_country: CountryCode | null;    // dest·pod를 고른 국가 (국가가 바뀌면 비움)
@@ -89,11 +100,18 @@ export type CiplDoc = {
   restore_missing: RestoreMissing[] | null;
   // 수출국을 바꿨는데 이전 국가 기준 바이어 정보가 남아 있음 → 담당자가 "이 바이어로 계속"·비우기를 고를 때까지 저장 막음
   buyer_from: CountryCode | null;
-  no_accessories_ok: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
+  no_accessories_ok: boolean;
+  // 빈 칸 빨간 표시·누락 목록을 보여 줄지 (12/07 요청: 처음 열면 표시 없이, PI를 반영하거나 [누락 확인]을 누른 뒤부터). 송장(초안)마다 따로
+  review_on: boolean;   // 부속물품을 못 불러왔을 때 "이번 송장은 부속물품 없이 작성" 확인 (송장·초안마다 따로, PR #11 3차 리뷰)
   currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
-  accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량·단가·박스·중량
-  cases: CaseEntry[];
+  accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량(PCS)·단가
+  acc_boxes: number;   // 부속물품을 섞어 담는 박스 수 (45×30×30cm, 기본 1, 12/08). 부속물품 품목별 박스는 없음
+  // FTA 원산지신고 문안을 켠 협정 이름 (예: "한-EU FTA"). null = 끔 (기본, 담당자가 원산지 기준 확인 후 켬. #39 6차 리뷰 C2).
+  // 협정 이름으로 저장해 수출국을 바꿔 협정이 달라지면 자동으로 꺼진다 — 같은 협정 안(프랑스 → 독일)에서는 유지 (#39 7차 리뷰 ②). 송장·초안마다 따로
+  fta_decl_for: string | null;
+  // 문안을 켤 때의 적용 범위: 수량 있는 품목과 그 원산지 (fta_scope). 켠 뒤 품목·원산지가 바뀌면 다시 확인할 때까지 문안을 넣지 않는다 (#39 7차 재확인 2)
+  fta_decl_scope: string | null;
 };
 
 import type { DocData } from "./calc";
