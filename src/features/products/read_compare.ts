@@ -304,3 +304,31 @@ export function variant_title(text: string, names: (string | null | undefined)[]
   if (titles.some((l) => mine.some((n) => same_name_base(l, n) && !other_variant_name(l, n)))) return null;
   return titles.find((l) => mine.some((n) => other_variant_name(l, n))) ?? null;
 }
+
+/** 받아 적은 직후 [판독 불가]가 몰린 조각의 본문을 이 표시 한 줄로 바꾼다 (12/9 채채: 화면에 남으면 사람이 다 지워야 함) */
+export const SKIPPED_PIECE = /^\[읽지 않은 조각 · 판독 불가 (\d+)곳\][ \t]*$/gm;
+export function blank_heavy_pieces(text: string, names: (string | null | undefined)[] = []): string {
+  const heavy = heavy_unclear_pieces(text);
+  if (!heavy.length) return text;
+  const count = new Map(heavy.map((h) => [h.piece, h.count]));
+  const mine = names.filter((n): n is string => !!n?.trim());
+  let out = text;
+  for (const s of piece_sections(text).reverse()) {
+    if (!count.has(s.piece)) continue;
+    const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
+    // 다른 제품 자료인지 보는 데 쓰는 또렷한 제품명 줄은 drop_heavy_pieces와 같게 남긴다
+    const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    out = out.slice(0, s.start) + `${head}\n[읽지 않은 조각 · 판독 불가 ${count.get(s.piece)}곳]\n${kept.length ? `${kept.join('\n')}\n` : ''}\n` + out.slice(s.end);
+  }
+  return out.trim();
+}
+
+/** 받아 적을 때 읽지 않은 조각들 */
+export function skipped_pieces(text: string): { piece: number; count: number }[] {
+  const out: { piece: number; count: number }[] = [];
+  for (const s of piece_sections(text)) {
+    const m = new RegExp(SKIPPED_PIECE.source, 'm').exec(text.slice(s.start, s.end));
+    if (m) out.push({ piece: s.piece, count: Number(m[1]) });
+  }
+  return out;
+}

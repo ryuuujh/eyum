@@ -135,3 +135,12 @@
 /* 12/8 채채: 글을 끌어 선택한 자리 옆에 뜨는 가리기 단추 */
 .float_mask { position: absolute; z-index: 3; border: 1px solid var(--color_primary, #185b48); border-radius: 0.375rem; padding: 0.2rem 0.6rem; background: #fff; color: var(--color_primary, #185b48); font-size: 0.8125rem; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18); cursor: pointer; white-space: nowrap; }
 .find_blurry { color: #92400e; background: #fef3c7; border-radius: 0.375rem; padding: 0.15rem 0.5rem; }
+
+/* 12/9 채채: 왼쪽 조각 단추 줄 + 사진을 한 세로 칸으로 (오른쪽 찾기 줄이 길어도 여백 없이, 아래 끝을 오른쪽 글 상자와 맞춤) */
+.left_col { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 0; }
+.left_col .piece_nav { flex-wrap: nowrap; }
+.left_col .piece_zoom { flex-shrink: 0; }
+@media (min-width: 850px) {
+  .left_col { grid-area: 2 / 1 / 4 / 2; }
+  .left_col .piece_image { flex: 1 1 0; height: auto; min-height: 24rem; }
+}

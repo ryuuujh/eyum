@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { find_leftovers } from '@/lib/sanitize';
 import { find_suspect_words } from '@/features/products/word_check';
-import { heavy_unclear_pieces } from '@/features/products/read_compare';
+import { heavy_unclear_pieces, skipped_pieces } from '@/features/products/read_compare';
 import { edited_ranges } from '@/features/products/text_diff';
 
 const NO_NAMES: string[] = [];
@@ -90,7 +90,8 @@ function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: 
   };
   const p = pieces[index];
   // 조각 단추 줄(왼쪽 2행)과 사진 상자(왼쪽 3행)를 따로 둬서 오른쪽 찾기 줄 · 글 상자와 높이를 맞춘다
-  return <>
+  // 12/9 채채: 오른쪽 찾기 줄이 길면 왼쪽 조각 단추 줄 위 · 아래로 여백이 생겨 줄이 안 맞았다 → 단추 줄 + 사진을 한 세로 칸으로 묶어 오른쪽 높이에 맞춘다
+  return <div className={styles.left_col}>
     <div className={`${styles.piece_nav} ${styles.left_tools}`}>
       <button type="button" onClick={() => go(index - 1)} disabled={index === 0} aria-label="이전 조각">◀</button>
       {pieces.map((_, i) => <button key={i} type="button" aria-pressed={i === index} onClick={() => go(i)} className={styles.piece_pill}>조각 {i + 1}</button>)}
@@ -116,7 +117,7 @@ function PieceViewer({ pieces, index, onIndex }: { pieces: { url: string; text: 
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {p && <img src={p.url} alt={`조각 ${index + 1}`} draggable={false} style={step ? { width: `${ZOOMS[step] * 100}%` } : undefined} />}
     </div>
-  </>;
+  </div>;
 }
 
 export function MaterialReviewText({ original, clean, area, onEdit, onMask, source_file, source_pieces = [], check_leftovers = true, known_names = NO_NAMES }: {
@@ -203,10 +204,38 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
   };
   // 12/8 채채: 흐린 조각 하나에 [판독 불가]가 몰리면 글자를 하나씩 고치기보다 그 조각만 다시 찍어 올리는 게 빠르다 → 조각별로 세어 알려 준다
   // 12/9 채채 결정: [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않는다 (save.ts read_material과 같은 기준)
-  const blurry = useMemo(() => (has_pieces && !check_leftovers ? heavy_unclear_pieces(clean) : []), [clean, has_pieces, check_leftovers]);
+  // 받아 적을 때 이미 비운 조각('읽지 않은 조각' 줄) + 사람이 고친 뒤에도 몰려 있는 조각
+  const blurry = useMemo(() => (has_pieces && !check_leftovers ? [...skipped_pieces(clean).map((x) => ({ ...x, skipped: true })), ...heavy_unclear_pieces(clean).map((x) => ({ ...x, skipped: false }))] : []), [clean, has_pieces, check_leftovers]);
+  // 12/9 채채: 필요 없는 [판독 불가]는 지울 수 있게 — 지금 찾아간 자리(없으면 첫 자리)를 보이는 글자까지 지우고, 남는 게 기호뿐이면 그 줄을 통째로 지운다
+  const remove_unclear = () => {
+    if (!unclear_count) return;
+    const i = Math.max(0, Math.min(unclear_at, unclear_count - 1));
+    const at = nth_index('[판독 불가]', i);
+    if (at < 0) return;
+    remove_unclear_at(at);
+    setUnclearAt(Math.min(i, unclear_count - 2));
+  };
+  const remove_unclear_at = (at: number) => {
+    let end = at + '[판독 불가]'.length;
+    if (clean.startsWith('(보이는 글자:', end)) {
+      for (let depth = 0; end < clean.length; end++) {
+        if (clean[end] === '(') depth++;
+        else if (clean[end] === ')' && --depth === 0) { end++; break; }
+        else if (clean[end] === '\n') break;
+      }
+    }
+    const line_start = clean.lastIndexOf('\n', at - 1) + 1;
+    const nl = clean.indexOf('\n', end), line_end = nl < 0 ? clean.length : nl;
+    const rest = clean.slice(line_start, at) + clean.slice(end, line_end);
+    const next = /^[\s|,，:：·•●◎※\-–—①-⑳()]*$/.test(rest)
+      ? clean.slice(0, line_start) + clean.slice(nl < 0 ? line_end : line_end + 1)
+      : clean.slice(0, at).replace(/[ \t]+$/, '') + (/^[\s,，.)]/.test(clean.slice(end)) || at === line_start ? '' : ' ') + clean.slice(end).replace(/^[ \t]+/, '');
+    onEdit(next);
+  };
   const has_find = leftovers.length > 0 || unclear_count > 0 || suspects.length > 0;
   // 12/8 채채: 아래쪽 글을 가리려면 위의 [선택한 글 가리기]까지 다시 올라가야 했음 → 글을 끌어 선택하면 그 자리 옆에 가리기 단추를 띄운다
-  const [float_at, setFloatAt] = useState<{ x: number; y: number } | null>(null);
+  // 12/9 채채: [판독 불가]를 지우려고 위의 단추까지 올라가야 했음 → 노란 칸을 누르면 그 옆에 [지우기]를 띄운다
+  const [float_at, setFloatAt] = useState<{ x: number; y: number; kind: 'mask' | 'unclear'; at?: number } | null>(null);
   // 12/8 채채: 처음 글(사진이면 처음 받아 적은 글)에서 사람이 고친 낱말은 보라색으로 칠한다
   const edited = useMemo(() => edited_ranges(original, clean), [original, clean]);
   const paint = (part: string, at: number, index: number) => {
@@ -249,13 +278,15 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
-      {blurry.map(({ piece, count }) => <div key={piece} className={styles.find_blurry}>
-        조각 {piece}: [판독 불가]가 {count}곳이라 이 조각은 값을 읽지 않습니다. 필요한 값(바코드 등)은 직접 입력해 주세요. 이 조각의 [판독 불가]를 고쳐 쓰면 다시 읽습니다.
+      {blurry.map(({ piece, count, skipped }) => <div key={`${piece}-${skipped}`} className={styles.find_blurry}>
+        {skipped ? `조각 ${piece}${[2, 4, 5].includes(piece) ? '는' : '은'} 흐린 글자가 많아(판독 불가 ${count}곳) 받아 적은 글을 넣지 않았습니다. 바코드처럼 필요한 값은 사진을 보고 등록 화면에 직접 입력해 주세요.`
+          : `조각 ${piece}에 판독 불가가 ${count}곳 남아 있어 이 조각은 칸에 넣지 않습니다. 필요 없는 판독 불가는 [지우기]로 지우거나, 필요한 값은 직접 입력해 주세요.`}
         <button type="button" className={styles.find_chip} onClick={() => show_piece(piece - 1)}>조각 {piece} 보기</button>
       </div>)}
       {unclear_count > 0 && <div><b className={styles.find_unclear} title="노란 칸을 누르면 보이는 글자까지 통째로 선택됩니다. 원본을 보고 바로 고쳐 쓰세요">[판독 불가] {unclear_count}곳</b>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(1)}>{unclear_count > 1 ? (unclear_at < 0 ? `찾아가기 (${unclear_count}곳)` : `다음 (${Math.min(unclear_at, unclear_count - 1) + 1}/${unclear_count})`) : '찾아가기'}</button>
+        <button type="button" className={styles.find_chip} onClick={remove_unclear} title="필요 없는 판독 불가를 보이는 글자까지 지웁니다. 남는 글이 없으면 그 줄을 지웁니다">{unclear_at < 0 ? '첫 자리 지우기' : '이 자리 지우기'}</button>
         <span className={styles.heading_note}>노란 칸을 누르면 통째로 선택돼 바로 고쳐 쓸 수 있어요</span>
       </div>}
     </div>}
@@ -277,13 +308,20 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
         })}{'\n'}
       </pre>
       <textarea ref={area} spellCheck={false} className={`${styles.text} ${styles.input}`} aria-label="AI로 보낼 글" value={clean}
-        onChange={(event) => onEdit(event.target.value)} onClick={(event) => select_unclear(event.currentTarget)}
+        onChange={(event) => onEdit(event.target.value)} onClick={(event) => {
+          const el = event.currentTarget; select_unclear(el);
+          const box = edit_box.current?.getBoundingClientRect();
+          const picked = el.value.slice(el.selectionStart, el.selectionEnd);
+          if (!box || !picked.startsWith('[판독 불가]')) return;
+          const above = event.clientY - box.top - 40;
+          setFloatAt({ x: Math.min(Math.max(event.clientX - box.left, 8), box.width - 90), y: above >= 4 ? above : event.clientY - box.top + 14, kind: 'unclear', at: el.selectionStart });
+        }}
         onMouseUp={(event) => {
           const el = event.currentTarget; const box = edit_box.current?.getBoundingClientRect();
           if (!check_leftovers || !box || el.selectionStart === el.selectionEnd) { setFloatAt(null); return; }
           // 선택한 줄 바로 위에 띄우고, 맨 위 줄이면 아래에 (맨 아래 줄에서 상자 밖으로 잘리지 않게)
           const above = event.clientY - box.top - 40;
-          setFloatAt({ x: Math.min(Math.max(event.clientX - box.left, 8), box.width - 140), y: above >= 4 ? above : event.clientY - box.top + 14 });
+          setFloatAt({ x: Math.min(Math.max(event.clientX - box.left, 8), box.width - 140), y: above >= 4 ? above : event.clientY - box.top + 14, kind: 'mask' });
         }}
         onSelect={(event) => { if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd) setFloatAt(null); }}
         onBlur={() => setFloatAt(null)} onScroll={(event) => {
@@ -291,8 +329,11 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           const highlight = event.currentTarget.previousElementSibling;
           if (highlight) highlight.scrollTop = event.currentTarget.scrollTop;
         }} />
-      {float_at && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
+      {float_at?.kind === 'mask' && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
         onMouseDown={(event) => event.preventDefault()} onClick={() => { onMask(); setFloatAt(null); }}>선택한 글 가리기</button>}
+      {float_at?.kind === 'unclear' && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
+        title="필요 없는 판독 불가를 보이는 글자까지 지웁니다 (Delete 키도 됩니다)"
+        onMouseDown={(event) => event.preventDefault()} onClick={() => { remove_unclear_at(float_at.at ?? 0); setFloatAt(null); }}>지우기</button>}
     </div>
   </div>;
 }

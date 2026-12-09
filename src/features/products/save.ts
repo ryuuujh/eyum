@@ -8,7 +8,7 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
-import { drop_heavy_pieces, variant_title } from './read_compare';
+import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, skipped_pieces, variant_title } from './read_compare';
 import { strip_unclear } from './word_check';
 import { widen_nutrition_evidence } from './import_validation';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
@@ -179,7 +179,8 @@ export async function prepare_material(data: FormData) {
     } catch (e) {
       return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못했습니다. 다시 시도'] };
     }
-    text = piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n');
+    // 12/9 채채: [판독 불가]가 몰린 조각은 받아 적은 글을 화면에 두지 않고 '읽지 않은 조각' 한 줄만 남긴다 (사람이 지울 필요 없게)
+    text = blank_heavy_pieces(piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n'));
     from_image = true;
   } else if (file instanceof File) {
     const issue = material_file_issue(file);
@@ -223,8 +224,11 @@ export async function read_material(target: { code: string } | { form: ProductFo
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
     // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
-    const heavy = from_image ? drop_heavy_pieces(clean, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
-    const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
+    // 받아 적을 때 이미 비운 조각('읽지 않은 조각' 줄)은 그 줄을 빼고 같은 안내를 남긴다
+    const skipped = from_image ? skipped_pieces(clean) : [];
+    const unmarked = clean.replace(SKIPPED_PIECE, '');
+    const heavy = from_image ? drop_heavy_pieces(unmarked, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
+    const heavy_warnings = [...skipped, ...heavy.dropped].map((h) => `조각 ${h.piece}: 흐린 글자가 많아(판독 불가 ${h.count}곳) 값을 읽지 않음. 필요한 값(바코드 등)은 사진을 보고 직접 입력`);
     // 12/9 PR #46 9차: 이름표 없는 제목 줄이 등록된 제품과 규격 · 맛만 다르면(가상 떡볶이 100g × 3 ⇄ × 2) 다른 제품 자료로 보고 읽지 않는다.
     // 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 수 있다 (excluded_kind 'product')
     const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en]);
