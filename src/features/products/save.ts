@@ -10,7 +10,7 @@ import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } f
 import { is_image_name, transcribe_material } from './image_reader';
 import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, skipped_pieces, variant_title } from './read_compare';
 import { strip_unclear } from './word_check';
-import { widen_nutrition_evidence } from './import_validation';
+import { far_tolerance_warning, widen_nutrition_evidence } from './import_validation';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
@@ -240,7 +240,10 @@ export async function read_material(target: { code: string } | { form: ProductFo
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
     // 9차: 근거를 잘라 적어 오차 · 조건 표시가 빠진 영양값은 자료 줄 전체를 근거로 바꿔 보류 검사에 걸리게 한다
     const changes = widen_nutrition_evidence(r.changes, from_image ? [heavy.text, strip_unclear(heavy.text, '[판독 불가]')] : [heavy.text]);
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(changes, scope) };
+    // 12/9 채채 결정: 값에서 멀리 떨어져 따로 적힌 오차 · 범위는 막지 않고, 해당할 수 있는 숫자 칸 값을 짚어 안내만 남긴다
+    const kept = scope_changes(changes, scope);
+    const far = far_tolerance_warning(kept, [heavy.text]);
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: kept };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }

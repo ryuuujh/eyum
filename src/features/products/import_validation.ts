@@ -31,21 +31,65 @@ const SIGN = '(?:[±∓]|[+＋]\\s*[\\/／]\\s*[-−－]|[+＋][-−－])';
 /** 오차 표시: ± · +/- 기호, '+2/-2'처럼 위아래로 적은 것, 오차 · 편차 · 공차 · tolerance 같은 말 */
 const TOLERANCE = new RegExp(`${SIGN}|[+＋]\\s*\\d+(?:\\.\\d+)?\\s*%?\\s*[\\/／,]?\\s*[-−－]\\s*\\d|오차|편차|공차|tolerance|deviation`, 'i');
 /** 줄 단위로 볼 때: 오차 표시 + 뒤에 따로 적은 범위('100 mg, 범위 90~110'). 날짜(2026-12-01) 때문에 '-' 범위는 줄 단위로는 보지 않는다 */
-const ROW_HOLD = new RegExp(`${TOLERANCE.source}|[~∼～〜]|범위|range`, 'i');
+const ROW_HOLD = new RegExp(`${TOLERANCE.source}|[~∼～〜]|범위|\\brange\\b`, 'i');
 export const TOLERANCE_HOLD = '오차(±)가 붙은 값이라 넣지 않음. 확인한 값을 직접 입력';
 const first_number = (t: string) => strip_thousands(t).match(/\d+(?:\.\d+)?/)?.[0];
-/** 숫자 칸(무게 · 크기 · 수량)의 근거에 그 값의 오차가 적혔는가.
+const NUM = '\\d+(?:\\.\\d+)?';
+/** 숫자 칸에서 '정해진 값 하나가 아님'을 뜻하는 표시 (11차): 오차 · 범위(~) + 조건('30 CTN 이하') · 어림('약 30', '30 내외') · 숫자 사이 '-' · 'to' · '부터'('26-30', '26 to 30').
+ *  날짜(2026-12-01) 때문에 '-'는 줄 전체가 아니라 값의 숫자에 바로 붙었을 때만 본다 (range_pair) */
+const VALUE_HOLD = new RegExp(`${ROW_HOLD.source}|\\d\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:이상|이하|미만|초과|내외|안팎|정도)|(?<![가-힣])(?:약|대략)\\s*\\d|[<>≤≥＜＞]|\\b(?:approx(?:\\.|imately)?|about|around|between|at\\s+least|at\\s+most|(?:less|more|greater|fewer)\\s+than)\\b`, 'i');
+const RANGE_PAIR = new RegExp(`(?<![\\d.])(${NUM})\\s*[a-zA-Z%㎏가-힣]{0,6}\\s*(?:[-–—]|\\bto\\b|부터|에서)\\s*(${NUM})(?![\\d.])`, 'gi');
+/** 쉼표 · 쌍반점 · 세로줄 · 탭으로 나눈 마디 (숫자 사이 쉼표는 나누지 않는다) */
+const clauses_of = (line: string) => line.split(/(?<!\d),|,(?!\d)|[;|\t]/);
+/** 숫자 칸(무게 · 크기 · 수량)의 근거에 그 값의 오차 · 범위가 적혔는가.
  *  12/9 PR #46 9차: '28 ± 2'에서 오차 2를 값으로 고름. 10차: 가운데 값 28만 골라도, 오차가 쉼표 · 괄호 뒤에 있어도 원문을 확인하기 전에는 넣지 않는다.
- *  ① 값의 숫자가 오차 기호 바로 앞이나 뒤 ② 근거에서 값의 숫자 뒤쪽에 오차 표시 ③ 오차 표시는 있는데 값의 숫자를 근거에서 못 찾음(단위를 바꾼 값 등) */
+ *  11차: 10차 규칙은 '값의 숫자 뒤쪽'만 봐서 '28 CTN, 허용오차 2 CTN'의 2(오차라는 말이 앞에 있음)와 '26~30 CTN'의 30(범위 기호가 앞에 있음)이 값이 됐다.
+ *  이제 값의 숫자가 든 마디(쉼표 · 세로줄로 나눈 조각)를 본다:
+ *  ① 그 마디 안에 오차 · 범위 표시가 있으면(숫자 앞이든 뒤든) ② 같은 줄의 뒤쪽 마디에 있으면('28 CTN, 허용오차 2 CTN'의 28)
+ *  ③ 값의 숫자가 '26-30' · '26 to 30'처럼 다른 숫자와 이어져 있으면 ④ 표시는 있는데 값의 숫자를 근거에서 못 찾으면(단위를 바꾼 값 등) 넣지 않는다.
+ *  앞쪽 마디에만 있는 표시('G/W 3.58 ± 0.1 kg, N/W 1.76 kg'의 1.76)는 다른 값의 오차로 본다 */
+/** 값의 숫자가 든 마디마다 hit을 묻는다. 값의 숫자를 근거에서 못 찾으면 undefined */
+function on_value_clause(v: string, text: string, hit: (parts: string[], n: number) => boolean): boolean | undefined {
+  let seen = false;
+  for (const line of text.split(/\r?\n/)) {
+    const parts = clauses_of(line);
+    for (let n = 0; n < parts.length; n++) {
+      if (![...parts[n].matchAll(/(?<![\d.])\d+(?:\.\d+)?(?![\d.])/g)].some((m) => Number(m[0]) === Number(v))) continue;
+      seen = true;
+      if (hit(parts, n)) return true;
+    }
+  }
+  return seen ? false : undefined;
+}
 function tolerance_on_value(value: string, evidence: string): boolean {
   const text = strip_thousands(evidence);
-  if (!ROW_HOLD.test(text)) return false;
+  const paired = [...text.matchAll(RANGE_PAIR)];
+  if (!VALUE_HOLD.test(text) && !paired.length) return false;
   const v = first_number(value);
   if (!v) return true;
-  const same = (n: string) => Number(n) === Number(v);
-  if ([...text.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*[a-zA-Z%㎏가-힣]*\\s*[(（]?\\s*${SIGN}\\s*(\\d+(?:\\.\\d+)?)`, 'g'))].some((m) => same(m[1]) || same(m[2]))) return true;
-  const at = [...text.matchAll(/(?<![\d.])\d+(?:\.\d+)?(?![\d.])/g)].find((m) => same(m[0]));
-  return !at || ROW_HOLD.test(text.slice(at.index));
+  if (paired.some((m) => Number(m[1]) === Number(v) || Number(m[2]) === Number(v))) return true;
+  return on_value_clause(v, text, (parts, n) => parts.slice(n).some((part) => VALUE_HOLD.test(part))) ?? VALUE_HOLD.test(text);
+}
+/** 한쪽 끝만 정한 값 (12/9 채채 결정, 11차 뒤): '최대 30 CTN' · 'max 30' · 'up to 30' · '30 CTN까지' · '30 CTN 이내' · '한도 30'.
+ *  실제 값이 아니라 넘지 말아야 할 선이라서, 원문을 확인하기 전에는 넣지 않는다 ('3 min'의 min은 분이라 숫자 뒤에 붙은 min · max는 빼고 본다) */
+const LIMIT_HOLD = /최대(?!한)|최소(?!한)|최고(?!급)|최저|상한|하한|한도|\d\s*[a-zA-Z%㎏가-힣]{0,6}\s*(?:까지|이내)|\b(?:maximum|minimum|up\s+to|limit(?:ed)?|not?\s+(?:more|less|fewer|greater)\s+than|not\s+(?:to\s+)?exceed(?:ing)?|or\s+(?:less|more|fewer))\b|\bmax\b|(?<!\d\s{0,2})\bmin\b/i;
+export const LIMIT_HOLD_REASON = '최대 · 최소 · 한도로 적힌 값이라 넣지 않음. 실제 값을 확인해 직접 입력';
+const HEADER_LIMIT_NOTE = '표 머리에 최대 · 최소 칸';
+/** 숫자 칸의 근거에서 그 값이 최대 · 최소 · 한도로 적혔는가.
+ *  오차와 달리 값의 숫자가 든 마디와, 거기에 바로 붙은 숫자 없는 마디(칸 이름 · 비고)만 본다:
+ *  '최대 적재 | 30 CTN'과 '30 CTN | 최대'는 보류, 'N/W 1.76 kg, 최대 4단'의 1.76과 '28 CTN, 최대 30 CTN'의 28은 그대로 */
+function limit_on_value(value: string, evidence: string): boolean {
+  const text = strip_thousands(evidence);
+  if (text.includes(HEADER_LIMIT_NOTE)) return true;
+  if (!LIMIT_HOLD.test(text)) return false;
+  const v = first_number(value);
+  if (!v) return true;
+  return on_value_clause(v, text, (parts, n) => {
+    let from = n; let to = n;
+    while (from > 0 && !/\d/.test(parts[from - 1])) from--;
+    while (to < parts.length - 1 && !/\d/.test(parts[to + 1])) to++;
+    return LIMIT_HOLD.test(parts.slice(from, to + 1).join(' '));
+  }) ?? true;
 }
 export const EXTRA_HOLD = '오차(10 ± 2) · 범위(10~20) · 조건(미만 등) · kg당으로 적힌 값이라 수치로 넣지 않음. 확인한 값을 영양성분 탭에서 직접 입력';
 /** 추가 영양성분(칼슘 등) 근거에서 그 항목에 오차 · 범위 · 조건이 붙었는가 (12/9 PR #46 9차: '칼슘 100 ± 5 mg'의 5가 값이 됨).
@@ -61,6 +105,23 @@ export function extra_nutrient_hold(name: string, evidence: string): boolean {
   return NUTRIENT_CONDITION.test(own) || OTHER_DENOMINATOR.test(own) || NUMBER_RANGE.test(own) || ROW_HOLD.test(row);
 }
 
+/** 값 줄 바로 다음 줄이 오차로 시작하는가 ('Cartons per pallet: 28 CTN' 다음 줄 '허용오차: 2 CTN') */
+const NEXT_LINE_TOLERANCE = new RegExp(`^[(（\\[]?\\s*(?:(?:허용\\s*)?(?:오차|편차|공차)|tolerance|deviation|allowance|${SIGN})`, 'i');
+/** 표 머리 줄에 오차 · 범위 칸이 있는가 ('항목 | 값 | 허용오차', '항목 | 최소 | 최대') */
+const header_hold = (line: string) => /오차|편차|공차|tolerance|deviation|범위|\brange\b|[±∓]/i.test(line)
+  || [[/최소|하한/, /최대|상한/], [/\bmin(?:imum)?\b/i, /\bmax(?:imum)?\b/i], [/\blower\b/i, /\bupper\b/i]].some(([lo, hi]) => lo.test(line) && hi.test(line));
+
+/** 표 머리 줄에 최대 · 최소 칸이 하나만 있는가 ('항목 | 기준 | 최대'). 숫자가 든 줄은 값 줄이므로 머리로 보지 않는다 */
+const limit_header = (line: string) => !/\d/.test(line) && LIMIT_HOLD.test(line);
+const cells_of = (line: string) => line.split(/[|\t]/);
+/** 최대 · 최소 칸이 있는 표에서 그 값이 그 칸에 적혔는가. 칸 수가 머리와 다르면 어느 칸인지 알 수 없으므로 그렇다고 본다 */
+function under_limit_column(value: string, row: string, header: string): boolean {
+  const v = first_number(value);
+  const cells = cells_of(strip_thousands(row)); const heads = cells_of(header);
+  if (!v || cells.length !== heads.length) return true;
+  return cells.some((cell, n) => LIMIT_HOLD.test(heads[n]) && [...cell.matchAll(/(?<![\d.])\d+(?:\.\d+)?(?![\d.])/g)].some((m) => Number(m[0]) === Number(v)));
+}
+
 const words = (t: string) => strip_thousands(t).normalize('NFKC').toLowerCase().match(/\d+(?:\.\d+)?|[a-z가-힣]+/g) ?? [];
 /** 줄에 근거의 낱말 · 숫자가 같은 순서로 다 들어 있는가 ('칼슘 100 mg' ⊂ '칼슘 100 ± 5 mg': AI가 사이의 오차를 빼고 적은 근거) */
 function covers(line: string, evidence: string): boolean {
@@ -74,7 +135,15 @@ function covers(line: string, evidence: string): boolean {
  *  10차: 숫자 칸(팔레트 상자 수 · 무게 · 크기)도 같이 본다 ('28 ± 2 CTN'에서 근거를 '2 CTN'으로 잘라 적음).
  *        근거가 줄에 글자 그대로 없어도 낱말 · 숫자가 같은 순서로 있으면 그 줄로 본다. 근거가 비었으면 값의 숫자에 오차 기호가 붙은 줄을 찾는다 */
 export function widen_nutrition_evidence(changes: Change[], materials: string[]): Change[] {
-  const lines = [...new Set(materials.flatMap((m) => m.split(/\r?\n/)).map((l) => l.trim()).filter(Boolean))];
+  const docs = materials.map((m) => m.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  const seen_rows = new Set<string>();
+  // 줄 + 그 줄의 앞뒤 사정 (11차): 바로 다음 줄이 '허용오차: 2 CTN'처럼 오차로 시작하거나, 표의 머리 줄에 오차 · 범위 칸이 있으면 줄에 붙여서 본다
+  const rows = docs.flatMap((doc) => doc.map((text, at) => {
+    const next = doc[at + 1] && NEXT_LINE_TOLERANCE.test(doc[at + 1]) ? doc[at + 1] : '';
+    let header = ''; let limits = '';
+    if (/[|\t]/.test(text)) for (let k = at - 1; k >= 0 && /[|\t]/.test(doc[k]); k--) { if (header_hold(doc[k])) header = doc[k]; else if (limit_header(doc[k])) limits = doc[k]; }
+    return { text, limits, full: `${text}${next ? `, ${next}` : ''}${header ? ` (표 머리에 오차 · 범위 칸: ${header})` : ''}` };
+  })).filter((r) => !seen_rows.has(`${r.full}\n${r.limits}`) && !!seen_rows.add(`${r.full}\n${r.limits}`));
   return changes.map((change) => {
     const ev = change.evidence?.trim() ?? '';
     const key = /^component:[^:]+:nutrition\.([a-z_]+)$/.exec(change.key)?.[1] as keyof Nutrition | undefined;
@@ -82,18 +151,75 @@ export function widen_nutrition_evidence(changes: Change[], materials: string[])
     if (change.value == null || (!key && !change.extra_nutrient && !numeric)) return change;
     const held = (text: string) => change.extra_nutrient ? extra_nutrient_hold(change.extra_nutrient.name, text)
       : key ? ['cond', 'unit'].includes(component_nutrient_block(key, change.value!, text) ?? '')
-      : tolerance_on_value(change.value!, text);
+      : tolerance_on_value(change.value!, text) || limit_on_value(change.value!, text);
     if (ev && held(ev)) return change;
-    // 근거가 글자 그대로 든 줄이 있으면 그 줄만 본다. 없으면 낱말 · 숫자가 같은 순서로 든 줄.
-    // 영양성분 근거에는 성분 이름이 들어 있어 그 줄 가운데 하나라도 보류할 줄이면 보류한다. 숫자 칸 근거는 숫자뿐일 수 있어('16')
-    // 우연히 같은 숫자가 든 다른 줄('두께 16 ± 1 mm') 때문에 막지 않게, 근거가 든 줄이 모두 보류할 줄일 때만 보류한다
-    const exact = ev ? lines.filter((l) => l.includes(ev)) : [];
-    const near = !ev ? [] : exact.length ? exact : lines.filter((l) => covers(l, ev));
-    const number = numeric && !ev ? first_number(change.value!) : undefined;
-    const line = ev ? (numeric ? (near.length > 0 && near.every(held) ? near[0] : undefined) : near.find(held))
-      : number ? lines.find((l) => new RegExp(`(?<![\\d.])${number.replace('.', '\\.')}(?![\\d.])`).test(strip_thousands(l)) && held(l)) : undefined;
-    return line ? { ...change, evidence: line.slice(0, 200) } : change;
+    // 근거가 글자 그대로 든 줄이 있으면 그 줄만 본다. 없으면 낱말 · 숫자가 같은 순서로 든 줄. 그 가운데 하나라도 보류할 줄이면 보류한다.
+    // 11차: 숫자 칸의 근거가 숫자뿐이거나('30') 비었으면, 그 숫자가 따로 떨어진 숫자로 든 줄을 모두 본다
+    // (전에는 글자가 든 줄을 모두 모아 '전부 보류일 때만' 보류해서, '2026-12-01'처럼 같은 숫자가 든 다른 줄이 하나만 있어도 오차 값이 통과했다).
+    // 어느 줄의 값인지 알 수 없으면 넣지 않는 쪽으로 둔다 ('두께 16 ± 1 mm'와 '입수: 16'이 같이 있고 근거가 '16'뿐이면 보류 → 직접 입력)
+    const bare = numeric && !/[a-zA-Z가-힣]/.test(ev);
+    const number = bare ? first_number(ev || change.value!) : undefined;
+    const token = number ? new RegExp(`(?<![\\d.])${number.replace('.', '\\.')}(?![\\d.])`) : undefined;
+    const exact = !bare && ev ? rows.filter((r) => r.text.includes(ev)) : [];
+    const near = bare ? (token ? rows.filter((r) => token.test(strip_thousands(r.text))) : [])
+      : !ev ? [] : exact.length ? exact : rows.filter((r) => covers(r.text, ev));
+    const row = near.find((r) => held(r.full));
+    // 아주 긴 줄은 앞 300자만 근거로 남긴다. 다만 잘린 글로는 보류 검사에 안 걸리면(오차 표시가 뒤쪽에 있음) 줄 전체를 남긴다
+    if (row) return { ...change, evidence: held(row.full.slice(0, 300)) ? row.full.slice(0, 300) : row.full };
+    // 표 머리에 최대 · 최소 칸이 있고 값이 그 칸에 적혔으면 보류 (같은 줄의 '기준' 칸 값은 그대로 쓴다)
+    const limited = numeric ? near.find((r) => r.limits && under_limit_column(change.value!, r.text, r.limits)) : undefined;
+    return limited ? { ...change, evidence: `${limited.text} (${HEADER_LIMIT_NOTE}: ${limited.limits})` } : change;
   });
+}
+
+/** 따로 적힌 오차 · 범위 줄: 표시 앞에 숫자가 없는 줄 ('허용오차: 2 CTN', '※ 수량은 ±2 CTN 오차가 있을 수 있음', 표 머리 '항목 | 허용오차').
+ *  '28 CTN ± 2'처럼 숫자 뒤에 붙은 오차는 그 숫자의 것이므로 여기서 보지 않는다 (그 값은 위 검사가 보류한다) */
+const FAR_WORD = new RegExp(`${SIGN}|오차|편차|공차|tolerance|deviation|allowance`, 'i');
+const FAR_RANGE = /범위|\brange\b/i;
+const LIST_HEAD = /^\s*(?:[(（\[]?\d{1,2}[.)）\]](?!\d)|[①-⑳※*·•▶■□○●-])+\s*/;
+const KIND_UNIT = {
+  count: /\d\s*(?:CTN|cartons?|상자|박스|box(?:es)?|EA\b|개(?!월)|팩|pcs|packs?)/i,
+  amount: /\d\s*(?:kg|㎏|mg|g\b|ml|l\b|그램|킬로)/i,
+  length: /\d\s*(?:mm|cm|㎜|㎝|m\b|밀리|센티)/i,
+};
+const FIELD_KIND: Record<string, keyof typeof KIND_UNIT> = {
+  pallet_ctn_count: 'count', units_per_ctn: 'count',
+  ctn_net_kg: 'amount', ctn_gross_kg: 'amount', unit_gross_g: 'amount', unit_weight_g: 'amount', net_content_value: 'amount', amount: 'amount',
+  pack_size: 'length', label_size: 'length', outer_label_size: 'length', ctn_size: 'length',
+};
+/** 그 줄의 오차가 어떤 종류의 값에 대한 것인가. 단위가 적혀 있으면 그 종류만('2 CTN' → 수량), %나 단위가 없으면 모두, 온도 · 기간처럼 숫자 칸과 상관없는 단위뿐이면 없음 */
+function far_kinds(line: string): Set<string> | 'all' | null {
+  const body = line.replace(LIST_HEAD, '');
+  const word = FAR_WORD.exec(body); const range = FAR_RANGE.exec(body);
+  const table_head = /[|\t]/.test(body) && !/\d/.test(body);
+  // '적용 범위: 전 제품'처럼 숫자 없는 '범위'는 오차가 아니다 (표 머리의 범위 칸은 본다)
+  const mark = word ?? (range && (table_head || /\d/.test(body.slice(range.index))) ? range : null);
+  if (!mark || /\d/.test(body.slice(0, mark.index))) return null;
+  const rest = body.slice(mark.index);
+  if (/^\S*\s*[:：]?\s*(?:없음|해당\s*없음|none|n\/a|not\s+applicable)/i.test(rest)) return null;
+  const kinds = new Set(Object.entries(KIND_UNIT).filter(([, unit]) => unit.test(rest)).map(([kind]) => kind));
+  if (/\d\s*%/.test(rest) || !/\d/.test(rest)) return 'all';
+  if (kinds.size) return kinds;
+  return /\d\s*(?:℃|°|도(?![가-힣])|개월|일(?![가-힣])|시간|분(?![가-힣])|년|months?|days?|hours?|years?)/i.test(rest) ? null : 'all';
+}
+/** 값의 줄 · 다음 줄 · 표 머리가 아닌 곳에 따로 적힌 오차 · 범위가 있을 때의 안내 (12/9 채채 결정, 11차 뒤).
+ *  두 줄 넘게 떨어졌거나 다른 표에 있는 오차는 어느 값의 것인지 코드로 알 수 없다. 그래서 값을 막지는 않고,
+ *  보류되지 않은 숫자 칸 값(수량 · 무게 · 크기) 가운데 그 오차의 단위와 종류가 맞는 값을 짚어 원문 확인을 부탁한다.
+ *  이미 보류된 값의 근거에 든 오차 줄(바로 다음 줄에 적혀 그 값에 붙은 것)은 다시 알리지 않는다 */
+export function far_tolerance_warning(changes: Change[], materials: string[]): string | undefined {
+  const numeric = changes.filter((c) => c.value != null && !c.extra_nutrient && c.key.split(':').length === 3 && NUMERIC_FIELDS.has(field_of(c)));
+  const open = numeric.filter((c) => !import_value_issue(c));
+  if (!open.length) return;
+  const claimed = numeric.filter((c) => import_value_issue(c)).map((c) => c.evidence ?? '');
+  const lines = [...new Set(materials.flatMap((m) => m.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)))];
+  const far = lines.flatMap((line) => {
+    const kinds = far_kinds(line);
+    return kinds && !claimed.some((ev) => ev.includes(line)) ? [{ line, kinds }] : [];
+  });
+  const hit = open.filter((c) => far.some((f) => f.kinds === 'all' || f.kinds.has(FIELD_KIND[field_of(c)] ?? '')));
+  if (!hit.length) return;
+  const quote = far.filter((f) => hit.some((c) => f.kinds === 'all' || f.kinds.has(FIELD_KIND[field_of(c)] ?? ''))).slice(0, 2).map((f) => `"${f.line.length > 60 ? `${f.line.slice(0, 60)}…` : f.line}"`).join(', ');
+  return `자료에 오차 · 범위가 따로 적혀 있음: ${quote}. ${[...new Set(hit.map((c) => `${c.label} ${c.value}`))].join(', ')} 값에 해당하는지 원문 확인.`;
 }
 
 export function import_value_issue(change: Change): string | undefined {
@@ -106,6 +232,8 @@ export function import_value_issue(change: Change): string | undefined {
   if (change.extra_nutrient && extra_nutrient_hold(change.extra_nutrient.name, change.evidence ?? '')) return EXTRA_HOLD;
   // 9차: 숫자 칸(무게 · 크기 · 수량)도 오차가 붙은 값은 넣지 않는다 ('28 ± 2 CTN'에서 2가 상자 수로 읽힘). 10차: 가운데 값 28만 골라도 근거에 오차가 있으면 같다
   if (change.value != null && NUMERIC_FIELDS.has(field_of(change)) && (TOLERANCE.test(change.value) || tolerance_on_value(change.value, change.evidence ?? ''))) return TOLERANCE_HOLD;
+  // 12/9 채채 결정: '최대 30 CTN'처럼 한쪽 끝만 적힌 값도 넣지 않는다
+  if (change.value != null && NUMERIC_FIELDS.has(field_of(change)) && (LIMIT_HOLD.test(change.value) || limit_on_value(change.value, change.evidence ?? ''))) return LIMIT_HOLD_REASON;
   if (change.value === null || !change.key.startsWith('product:')) return;
   const field = field_of(change);
   // 12/8 채채: 영문 주의 문구 칸에 한글 주의 문구가 들어감 → 영문 칸(영문 제품명 · 조리방법 · 주의 문구)에 한글이 섞이면 넣지 않는다

@@ -728,3 +728,7 @@
   ④ 묶음 수: 영문 x3이 용량(100g) 뒤에서만 읽힘. → word_check.ts 곱하기 표기를 한곳에(× ✕ ✖ * x Ｘ х, 영문 x는 낱말 속 글자가 아닐 때), '3x' · '×3EA' · 'set of 3' · '3개들이' · '3P' · '세 팩' · 'Triple Pack'도 묶음 수.
   스스로 찾은 것: 판독 비교 조합 시험(3,000가지)에서 표시가 빠지는 경우 2건(값 옆에 판독 불가가 더 적힘, 값이 둘째의 다른 줄 낱말과 짝지어짐), 알레르기에서 상위 원료 이름을 고치면 하위 값이 사라지던 것 1건. 파일: form.ts · product_form.tsx · import_validation.ts · packaging_values.ts · read_compare.ts · word_check.ts · feature_spec.md, tests/pr46_review11_1209_test.mts(새로) · pr46_review10 · pr46_review5(바뀐 규칙에 맞춤).
 - 12/9 채채: HS 찾기 '확인한 사람'은 로그인한 계정 이름으로 미리 채우고 고칠 수만 있게(useAccount profile.name). 브라우저에 마지막 이름을 기억하던 localStorage(eyum_hs_confirmed_by)는 뺌 — 같은 PC에서 계정을 바꾸면 앞사람 이름이 남던 문제.
+- 12/9 채채: 11차 뒤 남은 한계 가운데 두 가지를 더 막기("1~2번 모두 해줘").
+  ① '최대 30 CTN'처럼 한도로 적힌 값이 확정 수량으로 들어감 → import_validation.ts LIMIT_HOLD · limit_on_value(최대 · 최소 · 상한 · 하한 · 한도 · 까지 · 이내 · max · min · up to · limit · not exceeding), 값의 숫자가 든 마디와 거기 붙은 숫자 없는 마디(칸 이름 · 비고)만 봄. 표 머리에 최대 · 최소 칸이 있으면 그 칸의 값만 보류. packaging_values.ts pallet_carton_count도 같은 말이면 읽지 않음. 사유 문구 LIMIT_HOLD_REASON.
+  ② 값에서 두 줄 넘게 떨어졌거나 다른 표 · 맨 아래 주석에 따로 적힌 오차 · 범위 → 어느 값의 것인지 알 수 없어 막지는 않고 안내만: far_tolerance_warning(표시 앞에 숫자가 없는 오차 줄을 찾고, 단위(CTN · kg · mm)가 맞는 보류 안 된 숫자 칸 값을 짚음). save.ts read_material이 warnings에 한 줄로 넣음(화면은 기존 안내 자리 그대로).
+  스스로 찾은 것: 'Orange'의 range를 범위로 읽어 값이 보류되던 것(\brange\b), '3 min'(분)을 최소로 읽지 않게, '12~18개월'의 '개'를 수량 단위로 읽지 않게. 파일: import_validation.ts · packaging_values.ts · save.ts · feature_spec.md, tests/pr46_review12_1209_test.mts(새로) · pr46_review11(최대 30 CTN 기대값을 보류로).

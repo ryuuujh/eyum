@@ -305,7 +305,7 @@ test('9차: 앞에 줄을 넣으면서 원래 줄의 영문명 · 원산지까�
   assert.deepEqual(only, [{ en: 'Soy Sauce', origin: '가국', allergens: ['대두', '밀'], status: 'needs_check' }]);
 });
 
-test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다', async () => {
+test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다 (11차: 값은 남고 다시 확인)', async () => {
   const base = to_form(await read());
   const f = structuredClone(base); const c = f.comps[0];
   c.ingredients += '\n가상소스H(가국) [가상장H(가국)]';
@@ -319,7 +319,8 @@ test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레
   assert.ok((await save_product(f2, undefined, base2)).ok);
   const after = await read();
   const row = after.ingredients.find((i) => i.name === '가상장H')!;
-  assert.deepEqual([row.allergens, after.statuses.find((s) => s.entity_id === row.id && s.field_key === 'allergens')?.status], [['대두', '밀'], 'confirmed']);
+  // 11차: 상위 원료 줄이 달라지면 하위 원료도 값은 두고 '확인 필요' (확인됨은 줄 글자와 상위 원료 줄 글자가 모두 그대로일 때만)
+  assert.deepEqual([row.allergens, after.statuses.find((s) => s.entity_id === row.id && s.field_key === 'allergens')?.status], [['대두', '밀'], 'needs_check']);
 });
 
 test('9차: 빼는 사진 조각의 품목명 · 띄어 쓴 제품명 줄을 남기고, 이름표 없는 다른 규격 제목이면 자료를 읽지 않는다', async () => {

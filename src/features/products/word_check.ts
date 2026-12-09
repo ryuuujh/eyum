@@ -111,14 +111,33 @@ export function strip_unclear(text: string, fill = ''): string {
 // 8차: '100gx2'처럼 붙여 쓴 x, '2x100g'처럼 앞에 쓴 묶음 수, 봉 · ea · pcs · pack도 규격으로 본다. 적는 순서 · 기호(× x *)가 달라도 같은 규격이면 같게
 // 10차: 묶음 수는 적는 말이 달라도 같은 것으로 본다 ('2팩' = '2 packs' = '× 2' = '2개입' = 'pack of 2'). '3 packs' ⇄ '2팩', '3팩' ⇄ '× 2'가 다른 규격으로 안 잡히던 것.
 //       인분은 묶음 수와 다른 종류로 둔다 ('2인분 3팩'). 용량은 g · mL로 맞춘다 ('1kg' = '1000g')
+// 11차: 영문 x로 적은 묶음 수('떡볶이 x3', '3x')가 용량 뒤에 붙었을 때만 읽혀 '100g'가 없는 제목에서는 빠졌다. 곱하기 표기를 한곳에 모은다:
+//       × ✕ ✖ ⨯ * 와 영문 x(전각 Ｘ는 NFKC로, 키릴 х도) — 영문 x는 낱말 속 글자('Mix 3', 'Box 3')가 아닐 때만.
+//       '×3EA'처럼 곱하기 뒤 숫자에 단위가 붙은 것, 'set of 3', '3개들이', '3P', 수를 말로 적은 것('세 팩', 'Twin Pack')도 묶음 수로 읽는다
 const SERVING_UNIT = '인분|인용';
-const BUNDLE_UNIT = '개입|봉지|봉|팩|입|개|매|(?:포|캔|병|컵)(?![가-힣])|세트|박스|묶음|(?:ea|pcs|pc|packs?|pks?|pkts?|bags?|pouch(?:es)?|sachets?|pieces?|units?|ct|count|sets?|box(?:es)?|cans?|bottles?|cups?)\\b';
+const BUNDLE_UNIT = '개들이|개입|봉지|봉|팩|입|개|매|(?:포|캔|병|컵)(?![가-힣])|세트|번들|박스|묶음|(?:ea|pcs|pc|p|packs?|pks?|pkts?|bags?|pouch(?:es)?|sachets?|pieces?|units?|ct|count|sets?|bundles?|box(?:es)?|cans?|bottles?|cups?)\\b';
 const COUNT_UNIT = `${SERVING_UNIT}|-?\\s*(?:${BUNDLE_UNIT})`;
 const MASS = '(?:kg|g|ml|l)';
-const SPEC = new RegExp(`\\d+\\s*[×x*]\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})|\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*x\\s*\\d))|${COUNT_UNIT})|(?:[×*]|(?<=\\d\\s*${MASS}?\\s*)x)\\s*\\d+|\\bpacks?\\s*of\\s*\\d+`, 'gi');
+const TIMES = '[×✕✖⨯*xх]';
+/** 곱하기 표시. 영문 x는 숫자 · 용량 바로 뒤이거나 앞 글자가 영문이 아닐 때만 ('100gx2', '떡볶이 x3'. 'Mix 3'은 아님) */
+const TIMES_BEFORE = `(?:[×✕✖⨯*]|(?<=\\d\\s*${MASS}?\\s*)[xх]|(?<![a-zа-я])[xх])`;
+const KO_NUMBER: Record<string, number> = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6 };
+const EN_NUMBER: Record<string, number> = { single: 1, twin: 2, double: 2, two: 2, triple: 3, three: 3, quad: 4, four: 4, five: 5, six: 6 };
+const KO_COUNT = `(?<![가-힣])(?:${Object.keys(KO_NUMBER).join('|')})\\s*(?:개들이|개입|봉지|봉|팩|개|묶음|세트|번들|박스|병|캔|컵)(?![가-힣])`;
+const EN_COUNT = `\\b(?:${Object.keys(EN_NUMBER).join('|')})[\\s-]*(?:packs?|pks?|sets?|bundles?)\\b`;
+const SPEC = new RegExp([
+  `\\d+\\s*${TIMES}\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})`,                                   // 2x100g의 '2x'
+  `\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*[xх]\\s*\\d))|${COUNT_UNIT})`,              // 100g · 2팩 · 2인분
+  `${TIMES_BEFORE}\\s*\\d+(?:\\s*-?\\s*(?:${BUNDLE_UNIT}))?`,                                // ×3 · x3 · ×3EA
+  `\\d+\\s*${TIMES}(?![a-zа-я\\d]|\\s*\\d)`,                                                 // 3x (뒤에 숫자 · 영문이 없을 때)
+  `\\b(?:packs?|sets?|bundles?|box(?:es)?|cases?)\\s*of\\s*\\d+`,                            // pack of 3 · set of 3
+  KO_COUNT, EN_COUNT,
+].join('|'), 'gi');
 const spec_part = (raw: string): string => {
   const x = raw.replace(/\s/g, '').replace(',', '.').toLowerCase();
-  const bundle = /^[×x*](\d+)$/.exec(x) ?? /^(\d+)[×x*]$/.exec(x) ?? /^packs?of(\d+)$/.exec(x);
+  const word = new RegExp(`^(${Object.keys(KO_NUMBER).join('|')})`).exec(x)?.[1] ?? new RegExp(`^(${Object.keys(EN_NUMBER).join('|')})`).exec(x)?.[1];
+  if (word) return `×${KO_NUMBER[word] ?? EN_NUMBER[word]}`;
+  const bundle = new RegExp(`^${TIMES}(\\d+)`).exec(x) ?? new RegExp(`^(\\d+)${TIMES}$`).exec(x) ?? /^(?:packs?|sets?|bundles?|box(?:es)?|cases?)of(\d+)$/.exec(x);
   if (bundle) return `×${Number(bundle[1])}`;
   const mass = /^(\d+(?:\.\d+)?)(kg|g|ml|l)$/.exec(x);
   if (mass) return `${Number(mass[1]) * (mass[2] === 'kg' || mass[2] === 'l' ? 1000 : 1)}${mass[2] === 'kg' || mass[2] === 'g' ? 'g' : 'ml'}`;
@@ -127,9 +146,11 @@ const spec_part = (raw: string): string => {
   const count = /^(\d+(?:\.\d+)?)/.exec(x);
   return count ? `×${Number(count[1])}` : x;
 };
-const spec_of = (v: string) => (v.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(SPEC) ?? []).map(spec_part).sort().join('|');
+/** 전각 글자(Ｘ３ · ㎏)를 보통 글자로 맞추고 천 단위 쉼표를 지운 글 */
+const spec_text = (v: string) => v.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+const spec_of = (v: string) => (spec_text(v).match(SPEC) ?? []).map(spec_part).sort().join('|');
 const flavor_of = (v: string) => (v.match(/[가-힣]{1,3}\s*맛/g) ?? []).map((x) => x.replace(/\s/g, '')).join('|');
-const core_of = (v: string) => v.replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×x*\d]+/gi, '').toLowerCase();
+const core_of = (v: string) => spec_text(v).replace(SPEC, '').replace(/[\s\-‐-―_·.()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
 
 const name_base = (v: string) => core_of(v.replace(/[가-힣]{1,3}\s*맛/g, ''));
 /** 규격 · 맛을 뺀 이름 몸통이 같은가 */

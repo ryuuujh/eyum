@@ -90,8 +90,10 @@ function AllergenChecks({ comp, onChange }: { comp: CompForm; onChange: (v: Reco
   const keys = new Map([...found].map(([id, v]) => [id, v.key]));
   // 9차: 영문명까지 든 줄(full)도 같이 적는다. 저장 전에 같은 이름 · 같은 원산지 줄을 앞에 넣어도 방금 적은 값이 원래 줄에 남게
   const fulls = new Map([...found.values()].map((v) => [v.key, v.full]));
+  // 11차: 하위 원료는 달려 있는 상위 원료 줄(under)도 같이 적는다. 같은 이름의 하위 원료가 여러 상위 원료 아래에 있을 때 상위 원료 순서를 바꿔도 값이 제 줄에 남게
+  const unders = new Map([...found.values()].map((v) => [v.key, v.under]));
   const set = (key: string, line: string, patch: Partial<AllergenEntry>) => {
-    const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch, line, full: fulls.get(key) };
+    const e: AllergenEntry = { ...(checks[key] ?? { allergens: '', none: false, confirmed_line: null }), ...patch, line, full: fulls.get(key), under: unders.get(key) };
     const filled = split_allergens(e.allergens).length > 0 || e.none;
     onChange({ ...checks, [key]: { ...e, confirmed_line: filled ? line : null, needs_check: filled ? false : e.needs_check } });
   };

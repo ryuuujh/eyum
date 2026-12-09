@@ -254,8 +254,10 @@ test('10차 ②: 숫자 칸은 근거나 원문 줄에 그 값의 오차 · 범�
   for (const [field, value, evidence, material] of [
     ['pallet_ctn_count', '28 CTN', 'Cartons per pallet: 28 CTN', 'Cartons per pallet: 28 CTN'], ['pallet_ctn_count', '28 CTN', '28 CTN', 'G/W 3.58 kg ± 0.1 kg\nCartons per pallet: 28 CTN'],
     ['ctn_net_kg', '1.76 kg', 'N/W 1.76 kg', 'G/W 3.58 ± 0.1 kg, N/W 1.76 kg'], ['pallet_ctn_count', '28 CTN', '', 'Cartons per pallet: 28 CTN\n두께 2 ± 1 mm'],
-    ['units_per_ctn', '16', '16', '두께 16 ± 1 mm\n입수: 16'], ['units_per_ctn', '16 팩', '입수 16 팩', '두께 16 ± 1 mm\n입수: 16 팩'],
+    ['units_per_ctn', '16', '입수: 16', '두께 16 ± 1 mm\n입수: 16'], ['units_per_ctn', '16 팩', '입수 16 팩', '두께 16 ± 1 mm\n입수: 16 팩'],
   ]) assert.equal(held(change(field, value, evidence), material), undefined, `${field} ${material}`);
+  // 11차: 근거가 숫자뿐이면('16') 어느 줄의 16인지 알 수 없다 → 그 숫자에 오차가 붙은 줄이 하나라도 있으면 넣지 않는다 (직접 입력)
+  assert.equal(held(change('units_per_ctn', '16', '16'), '두께 16 ± 1 mm\n입수: 16'), V.TOLERANCE_HOLD);
 });
 
 test('10차 ②: 추가 영양성분은 같은 행에 오차 · 범위가 있으면(쉼표 뒤 · 표의 다른 칸이어도) 넣지 않는다', () => {
