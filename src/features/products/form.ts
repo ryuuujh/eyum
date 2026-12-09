@@ -902,7 +902,7 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
       status = 'missing';
       base.wait_reason = answer;
       base.wait_who = row?.wait_reason === answer ? row.wait_who : answer === 'asking_supplier' ? `${t.scope} 제조사` : answer === 'undecided' ? '혜윰' : null;
-      base.requested_at = row?.wait_reason === answer ? row.requested_at : answer === 'unknown' ? null : day;
+      base.requested_at = row?.wait_reason === answer ? row.requested_at : day;   // 12/9: 모름도 고른 날을 남겨 7일 뒤 다시 지금 할 일로
     } else if (f.import_exclusions?.[key] && !row?.wait_reason) {
       status = 'missing';
       base.note = `자료에 있었으나 제외 · ${f.import_exclusions[key].slice(0, 200)}`;

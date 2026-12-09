@@ -88,7 +88,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
     }
     const no_amount = !!comp && !(Number(comp.amount.replace(/,/g, '')) > 0);
     if (!comp || (no_amount && !basis_unit)) {
-      blocked.set(c, '구성품 목록에서 양 · 단위(g 또는 mL) 먼저 지정');
+      blocked.set(c, '구성품 목록에서 양과 단위(g 또는 mL) 먼저 지정');
       continue;
     }
     const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
@@ -242,6 +242,9 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     f.packaging = split_list(v).map((p) => {
       const at = p.search(/[:：]/);
       if (at > 0) return { part: p.slice(0, at).trim(), material: p.slice(at + 1).trim(), separable: (/분리\s*불가/.test(p) ? '붙어 있음' : '') as '' | '붙어 있음' };
+      // 12/9 채채: '뚜껑-PP'가 부위 '뚜껑-PP' · 재질 빈 칸으로 들어감 → 한글 부위 뒤 '-'(대시)로 이어 쓴 재질은 나눈다
+      const dash = p.match(/^([가-힣]+(?:\s[가-힣]+)?)\s*[-–—]\s*(\S.*)$/);
+      if (dash) return { part: dash[1], material: dash[2].trim(), separable: '' as const };
       const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const };
     });
   } else if (field === 'label_nutrition') {

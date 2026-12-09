@@ -59,7 +59,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
     const next = URL.createObjectURL(file);
     setUrl(next); // eslint-disable-line react-hooks/set-state-in-effect
     let bm: ImageBitmap | null = null;
-    createImageBitmap(file, { imageOrientation: 'from-image' }).then((b) => { bm = b; setBitmap(b); }).catch(() => setError('사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.'));
+    createImageBitmap(file, { imageOrientation: 'from-image' }).then((b) => { bm = b; setBitmap(b); }).catch(() => setError('사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.'));
     return () => { URL.revokeObjectURL(next); bm?.close(); };
   }, [file]);
 
@@ -135,7 +135,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
       <div className={styles.action_right}>
         {drafts.length > 0 && <button type="button" onClick={() => setDrafts([])} className={cx(ui.btnSmallSecondary)}>조각 모두 지우기</button>}
         <button type="button" disabled={busy || !bitmap} onClick={send} className={cx(ui.btnPrimary)}>
-          {busy ? 'AI가 받아 적는 중…' : drafts.length ? `확인했습니다 · 조각 ${drafts.length}개 받아 적기` : '확인했습니다 · 사진 전체 받아 적기'}
+          {busy ? 'AI가 받아 적는 중…' : drafts.length ? `조각 ${drafts.length}개 AI로 보내기` : '사진 전체 AI로 보내기'}
         </button>
       </div>
     </div>

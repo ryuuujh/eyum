@@ -40,10 +40,10 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
 
 export const CONFLICT_HOLD = '다른 파일과 값이 다름: 위에서 값 선택';
 export const PENDING_HOLD = '위에서 제품 먼저 선택';
-export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름 · 적용 제품 확인 필요';
+export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름과 적용 제품 확인 필요';
 export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 /** 담당자가 '이 제품 자료가 맞아요'로 푼 자료의 값: 미리 체크하지 않고 지금 값 · 새 값 중 사람이 고른다 (12/8 채채) */
-export const TRUST_HOLD = '제품명이 다른 자료: 지금 값 · 새 값 비교 후 체크하면 새 값 적용';
+export const TRUST_HOLD = '제품명이 다른 자료. 지금 값과 새 값을 비교하고 체크하면 새 값 적용';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 /** 입수 값 뒤에 붙는 낱개 단위 (개 · 팩 · 봉 · 컵 · 입 · EA · pcs …)와 '/ CTN' · '/박스'. 띄어쓰기는 있어도 없어도 됨 (12/8 채채: '16팩 / CTN'이 적용 제외됨) */
@@ -102,7 +102,8 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     if (it.trusted) return { it: { ...it, hold, picked: it.picked.filter((k) => !/:name_ko$/.test(k)) }, named_out: false, released: was_out };
     if (chosen !== null && !nm && pick && it.result.changes.length > 0 && it.result.changes.every((c) => c.key.startsWith('component:'))) {
       const mine = flavors(`${it.name ?? ''} ${it.result.changes.map((c) => c.scope).join(' ')}`); const prod = flavors(String(pick.value ?? ''));
-      const unrelated_new_component = it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
+      // 12/9 채채: 새 등록에서 구성 표가 있는 자료가 없으면 모든 구성품이 새 구성품이라 막지 않는다 (구성을 아는 경우에만 그 밖의 새 구성품을 의심)
+      const unrelated_new_component = declared_components.size > 0 && it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
       if (unrelated_new_component || (mine.length && prod.length && !same_flavor(mine, prod))) {
         for (const c of it.result.changes) hold[c.key] = FLAVOR_HOLD;
         return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };

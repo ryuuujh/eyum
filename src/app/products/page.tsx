@@ -46,7 +46,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
       <div>
         <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
-        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 선택 가능.</p>
+        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품과 부속물품만 서류 등 다른 탭에서 선택 가능.</p>
       </div>
       <HsVersionBox />
     </div>
@@ -95,7 +95,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-right")}>
                   {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
                     note={`휴지통에서 ${TRASH_DAYS}일 안에 되살릴 수 있음. ${TRASH_DAYS}일이 지나면 완전히 지워짐.`}
-                    lines={['목록과 다른 탭(규제 · 라벨 · 서류)에서 빠지고, 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
+                    lines={['목록과 규제, 라벨, 서류 탭에서 빠지고 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
                 </td>
               </tr>
             ))}

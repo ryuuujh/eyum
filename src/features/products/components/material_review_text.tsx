@@ -289,17 +289,17 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
       <span className={styles.heading_name}>AI로 보낼 글</span>
-      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다 · 흐린 (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
+      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다. (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
       {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
       {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>
     {has_find && <div className={`${styles.find_bar} ${styles.find_keep}`}>
       {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
-        {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아가 선택 · [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
+        {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아간 뒤 선택하고 [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
       </div>}
       {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
         {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
-          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않습니다' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않습니다' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증이나 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
           {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}

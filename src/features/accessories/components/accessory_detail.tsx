@@ -47,7 +47,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         {a.options.map((o) => <span key={o.optionId} hidden><Base name={`units_${o.optionId}`} value={o.unitsPerCtn} /><Base name={`net_${o.optionId}`} value={o.ctnNetKg} /><Base name={`gross_${o.optionId}`} value={o.ctnGrossKg} /></span>)}
         <div className={cx(two)}>
           <Row label="물품 이름"><input name="name" required defaultValue={a.name} className={cx(ui.input)} /></Row>
-          <Row label="영문 이름" need={!a.nameEn.trim()}><input name="nameEn" required defaultValue={a.nameEn} className={cx(ui.input)} placeholder="예: Product catalog (PL · CI에 들어갑니다)" /></Row>
+          <Row label="영문 이름" need={!a.nameEn.trim()}><input name="nameEn" required defaultValue={a.nameEn} className={cx(ui.input)} placeholder="예: Product catalog (PL과 CI에 들어갑니다)" /></Row>
           {only ? (
             <>
               {/* HS 찾기 · 옵션 추가와 같은 목록에서 고르거나 직접 적기 */}
@@ -56,13 +56,13 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
           ) : null}
           <Row label="설명" optional full><textarea name="description" rows={2} defaultValue={a.description} className={cx(ui.input)} /></Row>
         </div>
-        {!only && <p className={cx(ui.hint)}>재질 · 용도는 옵션마다 다릅니다. 옵션 줄의 [HS 찾기]에서 고릅니다.</p>}
-        <p className={cx(ui.hint)}>이름 · 재질 · 용도를 바꾸면 확정한 HS는 &ldquo;재검토 필요&rdquo;가 됩니다.</p>
+        {!only && <p className={cx(ui.hint)}>재질과 용도는 옵션마다 다릅니다. 옵션 줄의 [HS 찾기]에서 고릅니다.</p>}
+        <p className={cx(ui.hint)}>이름, 재질, 용도를 바꾸면 확정한 HS는 &ldquo;재검토 필요&rdquo;가 됩니다.</p>
 
         {/* 12/7 채채: HS와 박스(CTN) 입수 · 중량을 한 표에, 저장은 한 번 */}
         <div id="weights" style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #e1e5ed' }}>
           <h2 className={cx("mb-1 text-base font-bold")}>HS · 박스(CTN) 정보</h2>
-          <p className={cx(ui.hint)} style={{ marginTop: 0, marginBottom: 8 }}>{weights ? 'HS를 저장했습니다. 이어서 박스 1개의 입수와 중량을 입력해 주세요. ' : ''}순중량 · 총중량은 PL의 N.W · G.W로 가져갑니다. 저장한 값은 확인된 값이 됩니다.</p>
+          <p className={cx(ui.hint)} style={{ marginTop: 0, marginBottom: 8 }}>{weights ? 'HS를 저장했습니다. 이어서 박스 1개의 입수와 중량을 입력해 주세요. ' : ''}순중량과 총중량은 PL의 N.W, G.W로 가져갑니다. 저장한 값은 확인된 값이 됩니다.</p>
           {weights_error && <p role="alert" className={cx("mb-2 text-sm text-rose-700")}>{weights_error}</p>}
           <div className={cx("overflow-x-auto")}><table className={cx("w-full text-sm")} style={{ minWidth: 720 }}>
             <thead><tr className={cx("text-left text-slate-500")}>

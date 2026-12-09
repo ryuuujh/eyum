@@ -121,7 +121,7 @@ function UploadCard({ notice, datasets }: { notice?: string; datasets: string[] 
     <Card title="새 코드표 파일을 올려 주세요">
       <p className={cx("text-sm leading-relaxed")}>
         {datasets.length > 0 ? <>관세청 <b>{datasets.join(', ')}</b> 정보가 바뀌었습니다.</> : '새 파일을 올려 주세요.'}
-        {' '}공공데이터포털에서 엑셀 파일을 받아 아래에 올리면, 지금 코드표와 바로 비교해 드립니다. 올려도 적용하기 전에는 아무것도 바뀌지 않습니다.
+        {' '}공공데이터포털에서 엑셀 파일을 받아 아래에 올리면, 지금 코드표와 바로 비교합니다. 올려도 적용하기 전에는 아무것도 바뀌지 않습니다.
       </p>
       <div className={cx("mt-4 grid gap-3 sm:grid-cols-2")}>
         {HS_OFFICIAL_LINKS.map((l) => (
@@ -212,7 +212,7 @@ function Compare({ cmp, s, expected, candidate, notice }: { cmp: HsCompare; s: H
         <Link href="/products/hs_data" className={cx(ui.btnSecondary)}>취소</Link>
         <button className={cx(ui.btnPrimary)}>새 코드표로 바꾸기</button>
       </form>
-      <p className={cx("text-right text-xs text-slate-500")}>바꾸면 위 물품만 &ldquo;다시 확인 필요&rdquo;가 되고, 확정했던 HS 값 · 확인한 사람 · 기록은 그대로 남습니다. 중간에 실패하면 아무것도 바뀌지 않습니다.</p>
+      <p className={cx("text-right text-xs text-slate-500")}>바꾸면 위 물품만 &ldquo;다시 확인 필요&rdquo;가 되고, 확정했던 HS 값과 확인한 사람, 기록은 그대로 남습니다. 중간에 실패하면 아무것도 바뀌지 않습니다.</p>
     </div>
   );
 }

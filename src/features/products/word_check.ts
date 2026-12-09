@@ -205,6 +205,11 @@ function jamo(s: string): string {
   return out;
 }
 
+// 12/9 채채: 표시사항 칸 이름은 알레르기 이름으로 잡지 않는다 (실제 전개도: '소비기한' · '원재료명'이 모르는 알레르기로 뜸)
+const LABEL_WORDS = new Set(['소비기한', '원재료명', '원재료', '식품유형', '내용량', '품목보고번호', '보관방법', '제품명', '영양정보', '알레르기', '알러지', '함유', '포함']);
+// 12/9 채채: 등록 이름을 줄인 흔한 식품 낱말은 잘못 읽은 이름으로 잡지 않는다 (떡볶이 ≈ 떡볶이떡)
+const GENERIC_WORDS = new Set(['떡볶이', '떡', '파우더', '소스', '분말']);
+
 export function find_suspect_words(text: string, known: KnownWords): SuspectWord[] {
   const out: SuspectWord[] = [];
   const is_number = (n: string) => /^[\d\s-]+$/.test(n) && n.replace(/\D/g, '').length >= 8;
@@ -222,7 +227,7 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
       // 쌍점 · 세로줄 · 쉼표로 나뉜 칸마다 본다 ('분말소스: 치즈분말'이 '분말소스 치즈맛'과 비슷해 보이는 것 방지)
       const found = plain.split(/[:：|,，]/).map((part) => near_miss(part, name)).find(Boolean) ?? null;
       // 같은 줄의 다른 등록 이름(꼬리 뺀 이름 포함, 예: '또떡파우더')의 일부면 의심 아님
-      if (found && !names.some((other) => [squash(other), code_base(squash(other))]
+      if (found && !GENERIC_WORDS.has(squash(found)) && !names.some((other) => [squash(other), code_base(squash(other))]
         .some((x) => x.length >= 2 && squash(plain).includes(x) && x.includes(squash(found))))) {
         out.push({ line, text: raw, found, expected: name, reason: 'similar_known' });
       }
@@ -246,7 +251,7 @@ export function find_suspect_words(text: string, known: KnownWords): SuspectWord
     const allergy = body.match(/^\s*([가-힣 ,·、/]+?)\s*(?:함유|포함)?\s*(?:\||$)/);
     if (allergy && /알레르기|알러지|함유/.test(plain) && allergy[1].length <= 40) {
       for (const token of allergy[1].split(/[,·、/]|\s및\s/).map((t) => t.replace(/함유|포함|\s/g, '')).filter(Boolean)) {
-        if (token.length <= 6 && !ALLERGENS.includes(token)) out.push({ line, text: raw, found: token, reason: 'unknown_allergen' });
+        if (token.length <= 6 && !ALLERGENS.includes(token) && !LABEL_WORDS.has(token)) out.push({ line, text: raw, found: token, reason: 'unknown_allergen' });
       }
     }
     // 인증: '○○ 인증' · [마크: ○○] 가 등록된 인증 · 흔한 인증 목록에 없으면 (예: 할랄 인증 → '품질 인증'으로 바꿔 적음)

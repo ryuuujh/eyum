@@ -29,8 +29,8 @@ type Target = { form: ProductForm };
 export function ForbiddenNotice() {
   return (
     <div className={cx("rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
-      <div><b>업로드 금지:</b> 배합비 · 정확한 함량(%) · 원료 공급처 · 제조 방법 · 원가표</div>
-      <div className={cx("text-amber-800")}>주소 · 연락처는 자동으로 가림. AI로 보내기 전에 가린 내용 확인 필요.</div>
+      <div><b>업로드 금지:</b> 배합비, 정확한 함량(%), 원료 공급처, 제조 방법, 원가표</div>
+      <div className={cx("text-amber-800")}>주소와 연락처는 자동으로 가림. AI로 보내기 전에 가린 내용 확인 필요.</div>
     </div>
   );
 }
@@ -88,7 +88,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         let sent = f;
         if (pieces.length) pieces.forEach((p) => fd.append('piece', p.file));
         else {
-          if (is_image_file(f)) try { sent = await shrink_image(f); } catch { setWarnings(['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.']); return; }
+          if (is_image_file(f)) try { sent = await shrink_image(f); } catch { setWarnings(['사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.']); return; }
           fd.append('file', sent);
         }
       }
@@ -165,7 +165,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         {warn}
         <div className={cx("mt-3 flex flex-wrap items-center justify-between gap-3")}>
           <button type="button" onClick={() => { setImageWait(null); setWarnings([]); }} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
-          <button disabled={pending} onClick={() => read(image_wait, true)} className={cx(ui.btnPrimary)}>{pending ? 'AI가 받아 적는 중…' : '확인했습니다 · AI로 받아 적기'}</button>
+          <button disabled={pending} onClick={() => read(image_wait, true)} className={cx(ui.btnPrimary)}>{pending ? 'AI가 받아 적는 중…' : 'AI로 보내기'}</button>
         </div>
       </div>
     );
@@ -174,7 +174,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   if (clean === null) {
     return (
       <div>
-        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처 메일 본문 · 사양서 내용 붙여 넣기\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
+        <textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'거래처 메일 본문이나 사양서 내용 붙여 넣기\n예: 소스 1포 45mL, 원재료 사과퓨레(국산) …'}
           style={{ maxWidth: '100%', resize: 'vertical' }}
           className={cx("w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary")} />
         {warn}
@@ -196,7 +196,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
     return (
       <div>
         {from_image && <p className={cx("mb-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900")}>{IMAGE_READ_NOTE}</p>}
-        <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원 · 단가 등 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
+        <p className={cx("text-sm text-slate-600")}>AI 전송 내용: 오른쪽 글, 칸 이름, 지금 저장된 값. 구성품 제조원, 단가 같은 내부 값은 보내지 않음. 더 가릴 글은 오른쪽에서 선택 후 <b>[선택한 글 가리기]</b>. 가린 값은 AI 답을 받은 뒤 원래 값으로 복원.</p>
         <div className={cx("mt-3")}><MaterialReviewText original={original} clean={clean} area={area} onMask={mask_selection} source_file={source_file} source_pieces={source_pieces} check_leftovers={!from_image} known_names={known_names}
           onEdit={(value) => { setClean(value); setChanges(null); setExcludedKind(undefined); setSelectedProduct(undefined); }} /></div>
         <p className={cx("mt-2 text-xs text-slate-500")}>
@@ -214,7 +214,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         )}
         {warn}
         {excluded_kind === 'product' && <div className={cx("mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600")}>
-          <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => send(true)}>{pending ? '다시 읽는 중…' : '이 제품 자료가 맞아요 · 값 보기'}</button>
+          <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => send(true)}>{pending ? '다시 읽는 중…' : '이 제품 자료로 읽기'}</button>
           <span>제품명 검사 없이 읽고, 지금 값과 다른 칸은 하나씩 골라 적용해요</span>
         </div>}
         {sections.length >= 2 && <label className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm")}>

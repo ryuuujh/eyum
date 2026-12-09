@@ -8,7 +8,7 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
-import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, skipped_pieces, variant_title } from './read_compare';
+import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, resolve_known_unclear, skipped_pieces, variant_title } from './read_compare';
 import { strip_unclear } from './word_check';
 import { far_tolerance_warning, widen_nutrition_evidence } from './import_validation';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
@@ -225,6 +225,9 @@ export async function read_material(target: { code: string } | { form: ProductFo
   try {
     // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
     // 받아 적을 때 이미 비운 조각('읽지 않은 조각' 줄)은 그 줄을 빼고 같은 안내를 남긴다
+    // 12/9 채채: '[판독 불가](보이는 글자: A 또는 B)' 후보 중 등록된 이름(제품 · 구성품 · 제조원)이 있으면 그 후보로 읽는다
+    const known_names = [d.product.name_ko, d.product.name_en, d.product.manufacturer_name, ...d.components.flatMap((c) => [c.component.name, c.component.manufacturer_name])];
+    if (from_image) clean = resolve_known_unclear(clean, known_names);
     const skipped = from_image ? skipped_pieces(clean) : [];
     const unmarked = clean.replace(SKIPPED_PIECE, '');
     const heavy = from_image ? drop_heavy_pieces(unmarked, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };

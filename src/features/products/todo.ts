@@ -39,7 +39,8 @@ export function group_todos(refs: FieldRef[], rows: FieldStatus[], today = new D
     const row = rows.find(
       (r) => r.entity_type === ref.entity_type && r.entity_id === ref.entity_id && r.field_key === ref.field_key,
     );
-    if (row?.wait_reason && row.wait_reason !== 'unknown') {
+    // 12/9 채채: '모름'을 골라도 지금 할 일에 그대로 남아 눌러지지 않은 것처럼 보임 → 다른 이유처럼 기다리는 중으로 (7일 지나면 다시 지금 할 일)
+    if (row?.wait_reason) {
       const days = row.requested_at
         ? Math.floor((today.getTime() - new Date(row.requested_at).getTime()) / 86_400_000)
         : 0;

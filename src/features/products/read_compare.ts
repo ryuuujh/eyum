@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, other_variant_name, same_name_base } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, ean13_ok, other_variant_name, same_name_base } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -325,6 +325,56 @@ export function heavy_unclear_pieces(text: string): { piece: number; count: numb
     || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
 }
 
+/** 12/9 채채: 조각을 비워도 끝자리 검증이 맞는 13자리 바코드 줄은 남긴다 (컵또떡 조각 4: 바코드는 또렷한데 조각째 빠져 매번 직접 입력).
+ *  이름표가 없으면 칸 뽑기가 알아보게 '바코드: 8809990915316'으로 적는다 */
+function barcode_line(line: string): string | null {
+  if (line.includes(MARK)) return null;
+  const m = line.match(/(?<!\d)\d(?:[ -]?\d){12}(?!\d)/);
+  const digits = m?.[0].replace(/\D/g, '') ?? '';
+  if (!m || !ean13_ok(digits)) return null;
+  return /바코드|barcode|EAN|GTIN/i.test(line) ? line.trim() : `바코드: ${digits}`;
+}
+/** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
+function keep_lines(body: string[], mine: string[]): string[] {
+  return body.flatMap((l) => {
+    if (!l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n)))) return [l];
+    const code = barcode_line(l);
+    return code ? [code] : [];
+  });
+}
+
+/** 12/9 채채: 두 번 읽어 '[판독 불가](보이는 글자: A 또는 B)'로 남은 자리에서 후보 하나가 등록된 이름(제품 · 구성품)이면 그 후보로 바꾼다.
+ *  '또떡파우더B-202403737283 또는 떡떡파우더B-202403737283'처럼 이름 뒤 꼬리가 모든 후보에서 같을 때도 바꾼다. 아니면 그대로 둔다 */
+export function resolve_known_unclear(text: string, names: (string | null | undefined)[]): string {
+  const sq = (v: string) => v.replace(/\s+/g, '');
+  const mine = [...new Set(names.filter((n): n is string => !!n && sq(n).length >= 2 && n !== '새 제품').map(sq))];
+  if (!mine.length) return text;
+  const hint = '(보이는 글자:';
+  let out = ''; let i = 0;
+  while (i < text.length) {
+    if (!text.startsWith(MARK, i) || !text.startsWith(hint, i + MARK.length)) { out += text[i++]; continue; }
+    const start = i; let j = i + MARK.length; let depth = 0; let closed = false;
+    for (; j < text.length; j++) {
+      if (text[j] === '(') depth++;
+      else if (text[j] === ')' && --depth === 0) { j++; closed = true; break; }
+      else if (text[j] === '\n') break;
+    }
+    const span = text.slice(start, j);
+    i = j;
+    if (!closed) { out += span; continue; }
+    const cands = span.slice(MARK.length + hint.length, -1).split(/\s+또는\s+/).map((c) => c.trim().replace(/\s*[?？…]+$/, '').trim()).filter(Boolean);
+    const pick = cands.find((c) => mine.some((n) => {
+      const k = sq(c);
+      if (k === n) return true;
+      if (!k.startsWith(n) || k.length === n.length) return false;
+      const tail = k.slice(n.length);
+      return cands.every((o) => sq(o).endsWith(tail));
+    }));
+    out += pick ?? span;
+  }
+  return out;
+}
+
 // 9차: 칸 뽑기(extract.ts)가 제품 이름으로 읽는 이름표와 맞춘다 — 품목명 · 적용 제품 · 시료명, 그리고 쌍점 없이 띄어 쓴 '제품명 가상 떡볶이'
 export const PRODUCT_NAME_LINE = /^\s*(?:[-•·*]\s*)?(?:(?:적용\s*제품(?:\s*명)?|완제품\s*명|제품\s*명|품목\s*명|품\s*명|상품\s*명|시료\s*명|검체\s*명)(?:\s*[:：]\s*|\s+)|(?:product(?:\s*name)?|name\s*of\s*(?:the\s*)?product|item(?:\s*name)?)\s*[:：]\s*)(?=\S)/i;
 /** 칸 뽑기 전에 [판독 불가]가 몰린 조각을 글에서 뺀다 */
@@ -340,7 +390,7 @@ export function drop_heavy_pieces(text: string, names: (string | null | undefine
     if (!skip.has(s.piece)) continue;
     const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
     // 이름표('제품명:')가 없어도, 등록된 제품과 이름은 같고 규격 · 맛만 다른 줄이면 남긴다
-    const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    const kept = keep_lines(body, mine);
     // (이름표 줄은 칸 뽑기의 제품명 검사가, 이름표 없는 제목 줄은 read_material의 variant_title이 다른 제품인지 본다)
     out = out.slice(0, s.start) + (kept.length ? `${head}\n${kept.join('\n')}\n\n` : '') + out.slice(s.end);
   }
@@ -373,7 +423,7 @@ export function blank_heavy_pieces(text: string, names: (string | null | undefin
     if (!count.has(s.piece)) continue;
     const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
     // 다른 제품 자료인지 보는 데 쓰는 또렷한 제품명 줄은 drop_heavy_pieces와 같게 남긴다
-    const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    const kept = keep_lines(body, mine);
     out = out.slice(0, s.start) + `${head}\n[읽지 않은 조각 · 판독 불가 ${count.get(s.piece)}곳]\n${kept.length ? `${kept.join('\n')}\n` : ''}\n` + out.slice(s.end);
   }
   return out.trim();

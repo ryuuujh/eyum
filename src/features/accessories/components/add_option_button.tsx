@@ -45,7 +45,7 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
       <button type="button" onClick={show} className={cx("whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-primary hover:text-primary")}>+ 옵션</button>
       {open && (
         <Modal title={`${name}에 옵션 추가`} onClose={() => !pending && setOpen(false)}>
-          <p className={cx("mb-4 text-sm text-slate-600")}>재질 · 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눕니다. 옵션마다 HS를 따로 정합니다.</p>
+          <p className={cx("mb-4 text-sm text-slate-600")}>재질이나 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눕니다. 옵션마다 HS를 따로 정합니다.</p>
           <div className={cx("space-y-3")}>
             {first && (
               <div className={cx(`${box} bg-slate-50`)}>

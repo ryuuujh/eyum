@@ -3,15 +3,15 @@
 // 코드가 흔적을 찾은 파일은 자동으로 펼쳐 지우게 하고, 문제 없는 파일도 눌러서 가린 글 전체를 볼 수 있다. (파일 하나 · 메일 · 메모는 read_flow.tsx)
 import { MaterialReviewText } from './material_review_text';
 import { known_names_of } from '@/features/products/scope';
-import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
-import { amount_from_text } from '@/features/products/apply_changes';
+import { amount_from_text, NEW_COMP_PREFIX } from '@/features/products/apply_changes';
 import { nutrition_basis_units } from '@/features/products/form';
 import { PICK_ONE, import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { CompForm, ProductForm } from '@/features/products/form';
-import { move_new_component, new_component_names } from '@/features/products/component_match';
+import { apply_component_choices, has_hangul, new_component_names } from '@/features/products/component_match';
 import type { FormTab } from '@/features/products/fields';
 import { comparable_change_value, CONFLICT_HOLD, fill_summary, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
@@ -140,7 +140,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     if (pieces.length) pieces.forEach((p) => fd.append('piece', p.file));
     else {
       let sent = files[i];
-      if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png · jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
+      if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
       fd.append('file', sent);
     }
     let r: Awaited<ReturnType<typeof prepare_material>>;
@@ -177,16 +177,34 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       const selected = product_sections[index][it.selected_product ?? -1];
       work.push({ base: it, name: selected ? `${it.name} · ${selected.product}` : it.name, clean: selected?.text ?? it.clean, skip: false });
     }
-    const got: { i: number; changes: Change[]; warnings: string[]; others: string[]; excluded_reason?: string; excluded_kind?: 'product' }[] = [];
+    const got: Got[] = [];
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
       try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name, scope, Boolean(work[i].base.from_image)); } catch { setNotice([READ_FAILED]); return; }
       got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason, excluded_kind: r.excluded_kind });
     }
+    setBeforeSplit(items);
+    last_read.current = { work, got };
+    settle(work, got, {});
+  });
+  type Got = { i: number; changes: Change[]; warnings: string[]; others: string[]; excluded_reason?: string; excluded_kind?: 'product' };
+  // 읽은 결과를 화면 상태로: 영어 이름 구성품 합치기 → 보류 · 충돌 계산. '따로 두기'를 누르면 같은 읽은 결과로 다시 계산한다 (AI 다시 안 부름)
+  const last_read = useRef<{ work: { base: Item; name: string; clean: string; skip: boolean }[]; got: Got[] } | null>(null);
+  const [merged, setMerged] = useState<{ from: string; to: string; auto: boolean }[]>([]);
+  // 사람이 고른 구성품 처리: 새 구성품 이름 → ''(새로 만들기) | 합칠 구성품 id. 고르지 않은 영어 이름은 자동으로 합친다
+  const [comp_choice, setCompChoice] = useState<Record<string, string>>({});
+  // 읽은 그대로의 새 구성품: 이름 → 나온 파일 순번
+  const [raw_comps, setRawComps] = useState<{ name: string; files: number[] }[]>([]);
+  const settle = (work: { base: Item; name: string; clean: string; skip: boolean }[], raw: Got[], choice: Record<string, string>) => {
+    // 12/9 채채: 영어 라벨의 Rice Cakes · 성적서의 떡볶이떡-S가 따로 생김 → 뜻이 맞으면 한국어 구성품으로 합친다
+    const known = target.form.comps.filter((c) => c.name.trim()).map((c) => ({ id: c.id, name: c.name, current: comp_current(c) }));
+    const joined = apply_component_choices(raw.map((g) => g.changes), known, choice);
+    const got = raw.map((g, n) => ({ ...g, changes: joined.files[n] }));
+    setMerged(joined.merged); setCompChoice(choice);
+    setRawComps(new_component_names(raw.flatMap((g) => g.changes)).map((name) => ({ name, files: raw.filter((g) => new_component_names(g.changes).includes(name)).map((g) => g.i) })));
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
     const holds = find_holds(got.map((g) => ({ changes: g.changes, others: g.others })));
-    setBeforeSplit(items);
     const next = work.map((w) => ({ ...w.base, name: w.name, clean: w.clean, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
     got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings, excluded_reason: g.excluded_reason, excluded_kind: g.excluded_kind }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
@@ -202,12 +220,12 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     if (!ok) { setNotice([...new Set(fixed.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
     show_file(null);
     setNotice([]); setPhase('results');
-  });
-
-  // 12/8 채채: 영어 자료의 'Rice Cakes'처럼 이미 있는 구성품이 새 구성품으로 읽히면, 같은 구성품을 골라 그 칸으로 옮긴다 (모든 파일에 같이 적용)
-  const move_comp = (name: string, id: string) => {
-    const comp = target.form.comps.find((c) => c.id === id); if (!comp) return;
-    setItems((cur) => enforce_name(cur.map((x) => move_new_component(x, name, { id: comp.id, name: comp.name, current: comp_current(comp) }))));
+  };
+  const choose_comp = (name: string, id: string | null) => {
+    if (!last_read.current) return;
+    const next = { ...comp_choice };
+    if (id === null) delete next[name]; else next[name] = id;
+    settle(last_read.current.work, last_read.current.got, next);
   };
 
   // 12/8 채채: 다른 제품 자료로 막힌 파일을 담당자가 이 제품 자료라고 확인하면 풀어서, 다른 파일과 값이 다른 칸은 위 '충돌'에서 고르게 한다
@@ -246,10 +264,10 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     const { accepted, blocked } = validate_import_selection(target.form, items.map((it) => it.result?.changes.filter((c) => it.picked.includes(c.key)) ?? []));
     const total = accepted.reduce((n, changes) => n + changes.length, 0);
     // 같은 칸이 여러 파일에 있는 경우: 어느 칸이 어느 파일에 있는지, 값이 서로 다른지 알려 준다
-    const by_key = new Map<string, { label: string; scope: string; files: { idx: number; name: string; value: string; comparable: string }[] }>();
+    const by_key = new Map<string, { label: string; scope: string; current: string | null; files: { idx: number; name: string; value: string; comparable: string }[] }>();
     // 제품명이 달라 빠진 파일은 제품명 칸만 비교한다 (그 파일의 다른 값은 충돌로 보지 않는다)
     shown.forEach((it) => it.result!.changes.filter((c) => /:name_ko$/.test(c.key) || !Object.values(it.hold).some((v) => v === NAME_HOLD || v === FLAVOR_HOLD)).forEach((c) => {
-      const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, files: [] };
+      const e = by_key.get(c.key) ?? { label: c.label, scope: c.scope, current: c.current, files: [] };
       e.files.push({ idx: items.indexOf(it), name: shown_name(items, items.indexOf(it)), value: String(c.value ?? c.answer ?? ''), comparable: comparable_change_value(c) }); by_key.set(c.key, e);
     }));
     const dups = [...by_key.entries()].filter(([, e]) => e.files.length > 1).map(([key, e]) => ({ key, ...e, differ: new Set(e.files.map((f) => f.comparable)).size > 1 }));
@@ -274,6 +292,18 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     const known_comps = target.form.comps.filter((c) => c.name.trim());
+    // 구성품 정리 표: 읽은 그대로의 새 구성품마다 '새로 만들기' 또는 '같은 구성품에 합치기'
+    const merged_to = new Map(merged.map((m) => [m.from, m] as const));
+    const comp_rows = raw_comps.map((rc) => {
+      const into = merged_to.get(rc.name);
+      const gets = merged.filter((m) => m.to === rc.name).map((m) => m.from);
+      // 합칠 곳: 이미 있는 구성품 + 다른 말(한국어 ↔ 영어)로 적힌 다른 자료의 새 구성품. 같은 한국어끼리는 다른 구성품으로 본다
+      const options = [
+        ...known_comps.map((c) => ({ value: c.id, label: `${c.name} (이미 있는 구성품)` })),
+        ...raw_comps.filter((o) => o.name !== rc.name && has_hangul(o.name) !== has_hangul(rc.name) && !merged_to.has(o.name)).map((o) => ({ value: `${NEW_COMP_PREFIX}${o.name}`, label: o.name })),
+      ];
+      return { ...rc, into, gets, options, value: comp_choice[rc.name] ?? (into ? (known_comps.find((c) => c.name === into.to)?.id ?? `${NEW_COMP_PREFIX}${into.to}`) : '') };
+    });
     const file_previews = shown.map((it) => {
       const i = items.indexOf(it); const cs = it.result!.changes;
       const visible_reason = it.result!.excluded_reason ?? (cs.length && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD) ? it.hold[cs[0].key] : undefined);
@@ -291,7 +321,6 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         const reason = blocked.get(change) ?? import_value_issue(change);
         return reason ? [{ change, reason }] : [];
       });
-      const new_names = new_component_names(cs);
       const fill = fill_summary(cs);
       // 12/8 채채: 같은 자료를 또 올리면 빈 칸이 안 줄어듦 → 빈 칸을 몇 개 채우는지 미리 보여 준다
       const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개 · 제외 ${issues.length}개 · ${cs.length && fill.same === cs.length ? '모두 이미 있는 값' : [`빈 칸 ${fill.new}개 채움`, fill.same ? `같은 값 ${fill.same}` : '', fill.changed ? `바뀜 ${fill.changed}` : ''].filter(Boolean).join(' · ')}`;
@@ -303,7 +332,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         const [basis] = bases;
         const reason = bases.size > 1 ? '100g당과 100mL당이 섞여 적용 불가'
           : !basis || rows.some((c) => c.material_nutrition_bases?.length === 0) ? '자료의 영양 기준 확인 불가'
-          : !to ? '구성품의 양 · 단위 먼저 선택'
+          : !to ? '구성품의 양과 단위 먼저 선택'
           : basis !== to ? `자료는 100${basis}당. 100${to}당 영양표 필요`
           : !rows.some((c) => c.key.endsWith(':nutrition_source') && c.value?.trim()) ? '영양표 출처 확인 불가' : null;
         const proposed = items.map((file, index) => [
@@ -317,7 +346,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         const already_registered = target.form.comps.some((comp) => comp.id === id);
         const confirmation_note = already_registered
           ? '구성품 단위 변경 후보 있음. 적용할 영양표 확인 후 선택'
-          : '새 구성품: 양의 단위 · 영양표 기준 확인 후 선택';
+          : '새 구성품: 양의 단위와 영양표 기준 확인 후 선택';
         const choose = (keys: string[]) => setItems((current) => enforce_name(current.map((file, index) => ({
           ...file,
           picked: keys.length || index === i
@@ -329,7 +358,22 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
               {selected === eligible.length ? '영양표 선택 해제' : `영양표 ${eligible.length}개 선택`}
             </button>
         ) : null;
-        return { id, action, note: (
+        const title = `${rows[0].scope.trim().replace(/\s*\(새 구성품\)$/, '') || target.form.comps.find((comp) => comp.id === id)?.name || '구성품'} 영양표${basis && bases.size === 1 ? ` (100${basis}당)` : ''}`;
+        // 12/9 채채: 상세에서 '영양표 N개 선택'이 오른쪽 위 구석에 있어 찾기 어려움 → 표 바로 위 눈에 띄는 띠로
+        const banner = (
+          <div key={`banner-${id}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem 1rem', margin: '0 0 0.5rem', padding: '0.625rem 0.75rem', borderRadius: '0.5rem', border: `1px solid ${selected ? '#185b48' : '#e5c07b'}`, background: selected ? '#eef6f2' : '#fff8e6', fontSize: '0.875rem' }}>
+            <div style={{ minWidth: 0 }}>
+              <p style={{ margin: 0, fontWeight: 700 }}>{title} · {selected ? `✓ ${selected}개 넣기로 함` : `${eligible.length || rows.length}개는 한 번에 고르는 항목`}</p>
+              <p style={{ margin: '0.125rem 0 0', fontSize: '0.75rem', color: '#55615b' }}>
+                {reason || !eligible.length ? (exclusion ?? '적용할 영양값 없음')
+                  : selected ? '아래 표에서 ✓ 적용으로 보이는 줄이 들어가요. 빼려면 오른쪽 단추를 누르세요.'
+                  : `아래 표에서 '미선택'으로 보이는 영양 줄은 하나씩 체크하지 않고 이 단추로 한꺼번에 넣어요. ${confirmation_note}`}
+              </p>
+            </div>
+            {action}
+          </div>
+        );
+        return { id, action, banner, note: (
           <div key={id} className={cx(`mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border px-3 py-2 text-sm ${selected ? 'border-primary bg-primary_tint' : 'border-slate-200 bg-slate-50'}`)}>
             <div className={cx("min-w-0")}>
               <p className={cx("font-semibold")}>{rows[0].scope.trim() || target.form.comps.find((comp) => comp.id === id)?.name || '구성품'} · 영양표{basis && bases.size === 1 ? ` (100${basis}당)` : ''}</p>
@@ -355,18 +399,9 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           {visible_reason && (is_open || trustable) && <div className={cx("mb-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600")}>
             <p>{visible_reason}</p>
             {trustable && <div style={{ marginTop: '0.4rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
-              <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => trust_file(i)}>{pending ? '다시 읽는 중…' : '이 제품 자료가 맞아요 · 값 보기'}</button>
+              <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => trust_file(i)}>{pending ? '다시 읽는 중…' : '이 제품 자료로 읽기'}</button>
               <span>같은 칸 값이 다른 파일과 다르면 위에서 어느 값을 쓸지 고르게 돼요</span>
             </div>}
-          </div>}
-          {!out && new_names.length > 0 && known_comps.length > 0 && <div className={cx("mb-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600")}>
-            {new_names.map((n) => <label key={n} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.375rem', marginTop: '0.125rem' }}>
-              <span><b style={{ color: '#35413b' }}>{n}</b> 새 구성품으로 읽음 · 이미 있는 구성품이면 고르기</span>
-              <select value="" onChange={(e) => move_comp(n, e.target.value)} aria-label={`${n}와 같은 구성품`} style={{ fontSize: '0.75rem', padding: '0.125rem 0.25rem', border: '1px solid #cbd5d0', borderRadius: '0.25rem', background: '#fff' }}>
-                <option value="">새 구성품으로 추가</option>
-                {known_comps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>)}
           </div>}
           {!out && issues.length > 0 && <div className={cx("mb-2 px-1")}>
             <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(i, true)}>제외 항목 보기 ({issues.length}개)</button>
@@ -376,11 +411,11 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           <div className={styles.details_header}>
             <h4 className={cx("text-sm font-bold")}>{shown_name(items, i)}</h4>
             <div className={cx("flex flex-wrap justify-end gap-2")}>
-              {nutrition_cards.map(({ id, action }) => action && <span key={id}>{action}</span>)}
               {only_issues && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setOnlyIssues(false)}>전체 항목 보기</button>}
               <button type="button" aria-label="파일 상세 닫기" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(null)}>닫기</button>
             </div>
           </div>
+          {!only_issues && nutrition_cards.map(({ banner }) => banner)}
           {it.result!.warnings.filter((w) => w !== visible_reason && !w.startsWith('AI 키')).map((w) => <p key={w} className={cx("mb-1 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-700")}>{w}</p>)}
           {visible_rows.length === 0 ? (
             <p className={cx("rounded-lg bg-white px-4 py-4 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>{only_issues ? '제외된 항목 없음' : '이 파일에서 읽은 값 없음'}</p>
@@ -397,7 +432,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 </colgroup>
                 <thead className={cx("bg-slate-50 text-left text-slate-500")}>
                   <tr>
-                    <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title="적용 제외 · 값 고르기 줄은 빼고 모두 선택" disabled={general_keys.length === 0} checked={general_keys.length > 0 && general_keys.every((key) => it.picked.includes(key))} onChange={(e) => patch(i, { picked: [...it.picked.filter((key) => !general_keys.includes(key)), ...(e.target.checked ? general_keys : [])] })} /></th>
+                    <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title="적용 제외 줄과 값 고르기 줄은 빼고 모두 선택" disabled={general_keys.length === 0} checked={general_keys.length > 0 && general_keys.every((key) => it.picked.includes(key))} onChange={(e) => patch(i, { picked: [...it.picked.filter((key) => !general_keys.includes(key)), ...(e.target.checked ? general_keys : [])] })} /></th>
                     {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
                   </tr>
                 </thead>
@@ -447,34 +482,76 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             </div>
           </div>
         )}
+        {comp_rows.length > 0 && (
+          <section className={cx("mb-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800")}>
+            <p className={cx("font-semibold")}>자료에 나온 새 구성품 · {comp_rows.length}개</p>
+            <p className={cx("mb-2 text-xs text-slate-600")}>
+              {known_comps.length ? '이 제품에 아직 없는 구성품이에요.' : '새 제품이라 자료에 나온 구성품을 모두 새로 만들어요.'}
+              {' '}같은 구성품이 영어와 한국어처럼 이름만 다르게 나왔으면 &lsquo;처리&rsquo;에서 합칠 구성품을 고르세요. 합치면 두 자료의 값이 한 구성품에 들어가고 이름은 합친 쪽 이름을 써요.
+            </p>
+            <div className={styles.pick_list}>
+              {comp_rows.map((r) => (
+                <div key={r.name} className={styles.pick_row}>
+                  <div className={styles.pick_label}>{r.name}<span className={styles.pick_scope}>{r.files.map((i) => shown_name(items, i)).join(' · ')}</span></div>
+                  <div style={{ display: 'grid', gap: '0.25rem', minWidth: 0 }}>
+                    {r.options.length > 0 || r.into ? (
+                      <select aria-label={`${r.name} 처리`} value={r.value} onChange={(e) => choose_comp(r.name, e.target.value)} style={{ maxWidth: '22rem', fontSize: '0.8125rem', padding: '0.25rem 0.375rem', border: '1px solid #cbd5d0', borderRadius: '0.375rem', background: '#fff' }}>
+                        <option value="">새 구성품으로 만들기</option>
+                        {r.into && !r.options.some((o) => o.value === r.value) && <option value={r.value}>{r.into.to}에 합치기</option>}
+                        {r.options.map((o) => <option key={o.value} value={o.value}>{o.label}에 합치기</option>)}
+                      </select>
+                    ) : <span className={cx("text-slate-700")}>새 구성품으로 만들어요</span>}
+                    <span className={cx("text-xs text-slate-500")}>
+                      {r.into ? `${r.into.auto ? '이름 뜻이 같아 자동으로 합침. ' : ''}값은 ${r.into.to} 칸에 들어가요`
+                        : r.gets.length ? `${r.gets.join(' · ')} 값도 여기에 들어가요`
+                        : '저장하면 구성품 탭에 새로 생겨요'}
+                      {r.into?.auto && <> · <button type="button" onClick={() => choose_comp(r.name, '')} style={{ background: 'none', border: 0, padding: 0, color: '#185b48', fontWeight: 600, cursor: 'pointer', font: 'inherit' }}>다른 구성품이에요</button></>}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {Object.keys(comp_choice).length > 0 && <p className={cx("mt-1 text-xs text-slate-500")}>처리를 바꾸면 아래에서 고른 값이 처음 상태로 돌아가요.</p>}
+          </section>
+        )}
         {conflicts.length > 0 && (
           <section className={cx("mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800")}>
             <p className={cx("font-semibold")}>자료마다 값이 다릅니다 · {conflicts.length}개 항목</p>
-            <p className={cx("mb-2 text-xs text-slate-600")}>쓸 값을 고르세요. 고르지 않으면 현재 값이 유지됩니다.</p>
+            <p className={cx("mb-2 text-xs text-slate-600")}>항목마다 쓸 값 하나를 고르세요. 보류하면 이번에는 넣지 않고 지금 값(빈 칸이면 빈 칸) 그대로 둬요.</p>
             {packaging_files.length > 1 && (
               <div className={cx("mb-2")}>
-                <p className={cx("text-xs text-slate-600")}>포장 값(입수 · 중량 · 크기)은 한 파일 것으로 한꺼번에 고를 수 있습니다.</p>
+                <p className={cx("text-xs text-slate-600")}>포장 값(입수, 중량, 크기)은 한 파일 것으로 한꺼번에 고를 수 있습니다.</p>
                 {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
               </div>
             )}
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <tbody>
-                {conflicts.map((d) => {
-                  const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
-                  const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
-                  const chip = (on: boolean): CSSProperties => ({ display: 'inline-flex', flexDirection: 'column', gap: 1, margin: '2px 6px 2px 0', padding: '4px 8px', borderRadius: 6, border: on ? '1.5px solid #185b48' : '1px solid #cbd5e1', background: on ? '#e8f3ef' : '#fff', cursor: 'pointer', textAlign: 'left', font: 'inherit' });
-                  return (
-                    <tr key={d.key} style={{ borderTop: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-                      <th scope="row" style={{ textAlign: 'left', padding: '6px 8px 6px 0', width: '22%', fontWeight: 600 }}>{d.label}<span className={cx("block text-xs font-normal text-slate-500")}>{d.scope}</span></th>
-                      <td style={{ padding: '4px 0' }}>
-                        {d.files.map((f) => <button key={f.idx} type="button" aria-pressed={chosen === f.idx} style={chip(chosen === f.idx)} onClick={() => pick(f.idx)}><b>{f.value}</b><span className={cx("text-xs text-slate-500")}>{f.name}</span></button>)}
-                        <button type="button" aria-pressed={chosen < 0} style={chip(chosen < 0)} onClick={() => pick(null)}><span className={cx("text-slate-600")}>현재 값 유지</span></button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className={styles.pick_list}>
+              {conflicts.map((d) => {
+                const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
+                const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
+                const group = `conflict_${d.key}`;
+                // 제품 칸은 '새 제품' 같은 제품 이름을 따로 안 보이고, 구성품 칸만 어느 구성품인지 적는다
+                const comp_scope = d.key.startsWith('component:') ? d.scope.replace(/\s*\(새 구성품\)$/, '') : '';
+                return (
+                  <div key={d.key} role="radiogroup" aria-label={d.label} className={styles.pick_row}>
+                    <div className={styles.pick_label}>{d.label.replace(/\s*\(.*\)\s*$/, '')}{comp_scope && <span className={styles.pick_scope}>{comp_scope}</span>}</div>
+                    <div className={styles.pick_options}>
+                      {d.files.map((f) => (
+                        <label key={f.idx} className={styles.pick_option} data-on={chosen === f.idx}>
+                          <input type="radio" name={group} checked={chosen === f.idx} onChange={() => pick(f.idx)} />
+                          <b className={styles.pick_value}>{f.value}</b>
+                          <span className={styles.pick_file} title={f.name}>{f.name}</span>
+                        </label>
+                      ))}
+                      <label className={styles.pick_option} data-on={chosen < 0} data-keep="true">
+                        <input type="radio" name={group} checked={chosen < 0} onChange={() => pick(null)} />
+                        <span className={styles.pick_value}>보류</span>
+                        <span className={styles.pick_file}>{d.current ? `지금 값 ${d.current} 유지` : '이번엔 넣지 않음'}</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </section>
         )}
         {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있습니다.</p>}
@@ -527,7 +604,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
               <span className={cx(styles.file_action, "text-xs text-slate-600")}>{review_index === i ? '닫기' : '상세 보기'}</span>
               {!(it.state === 'ready' && it.warnings.length === 0 && needs_check(it)) && <span className={cx(styles.file_meta, "text-xs")}>
                 {it.state === 'prep' ? <span className={cx("text-slate-500")}>가리는 중…</span>
-                  : it.state === 'ask' ? <span className={cx("text-amber-700")}>사진 · AI 전송 확인 필요</span>
+                  : it.state === 'ask' ? <span className={cx("text-amber-700")}>사진이라 AI 전송 전 확인 필요</span>
                   : it.state === 'failed' ? <span className={cx("text-rose-700")}>읽기 불가</span>
                   : it.warnings.length > 0 ? <span className={cx("text-amber-700")}>확인 필요</span>
                   : <span className={cx("text-slate-600")}>가림 0곳</span>}
@@ -537,14 +614,14 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
               <div className={cx("mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900")}>
                 {IMAGE_SEND_NOTICE}
                 <div className={cx("mt-2")}>{is_image_file(files[i])
-                  ? <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setCropIndex(i)}>확인했습니다 · 자르고 받아 적기</button>
-                  : <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => transcribe(i)}>확인했습니다 · AI로 받아 적기</button>}</div>
+                  ? <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setCropIndex(i)}>자르고 AI로 보내기</button>
+                  : <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => transcribe(i)}>AI로 보내기</button>}</div>
               </div>
             )}
             {it.state === 'ready' && it.warnings.length === 0 && needs_check(it) && (
               <div className={popup.check_row}>
                 <span className={cx("text-slate-600")}>{it.from_image ? `사진에서 받아 적음 · 가림 ${it.removed.length + it.manual.length}곳` : `가림 ${it.removed.length + it.manual.length}곳`}</span>
-                <span className={it.confirmed ? popup.ok : popup.todo}>{it.confirmed ? '확인함' : '확인 전 · 상세 보기에서 확인'}</span>
+                <span className={it.confirmed ? popup.ok : popup.todo}>{it.confirmed ? '확인함' : '확인 전, 상세 보기에서 확인'}</span>
               </div>
             )}
             {it.state === 'ready' && product_sections[i].length >= 2 && <label className={cx("my-2 flex flex-wrap items-center gap-2 text-sm")}>

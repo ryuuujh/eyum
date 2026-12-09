@@ -133,7 +133,7 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       return [head, ...rows].flatMap((row, i) => row.length === 2 ? table_lines([], [clean.rows[i]]) : [row.filter(Boolean).join(' | ')]);
     });
     if (text == null) throw new MaterialReadError('Word 파일을 열 수 없습니다. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
-    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. 문서 속 사진은 png · jpg로 저장해 따로 올려 주세요.');
+    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. 문서 속 사진은 png나 jpg로 저장해 따로 올려 주세요.');
     return { text: text.trim(), dropped };
   }
   if (/\.xlsx$/i.test(name)) {
@@ -559,7 +559,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
       return [{ component, name: match[1], value: Number(match[2]), unit, evidence }];
     });
     warnings.push('AI 키 없음: 시연용 코드 읽기. "항목 이름 + 값" 형식만 읽어 실제 AI보다 누락 가능.');
-  } else try { r = await call_model(s.text, catalog.map((c) => ({ ...c, scope: safe_for_ai(c.scope) ?? '', current: safe_for_ai(c.current) })), safe_for_ai(d.product.name_ko) ?? ''); }
+  } else try { r = await call_model(s.text, catalog.map((c) => ({ ...c, scope: safe_for_ai(c.scope) ?? '', current: safe_for_ai(c.current) })), d.product.name_ko === '새 제품' ? '' : safe_for_ai(d.product.name_ko) ?? ''); }
   catch (e) {
     const msg = e instanceof OpenAI.AuthenticationError ? 'AI 키 불일치. 환경 설정의 OPENAI_API_KEY 확인 필요'
       : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도'
@@ -606,6 +606,9 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
   if (others.length && !trust_product) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없습니다. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
+  // 12/9 채채: 새 등록에서 떡볶이떡 성적서가 제품명 '새 제품'을 읽음(AI가 빈 제품 이름을 그대로 적음) → 자료에 없는 제품명은 버린다
+  const in_text = (value: string) => { const k = (x: string) => x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return k(s.text).includes(k(value)); };
+  changes = changes.filter((c) => !/^product:[^:]+:name_ko$/.test(c.key) || (Boolean(c.value?.trim()) && c.value!.trim() !== '새 제품' && in_text(c.value!)));
   const group_by_name = new Map<string, typeof d.components>();
   for (const part of d.components) {
     const name = part.component.name.replace(/\s+/g, '').toLowerCase();
