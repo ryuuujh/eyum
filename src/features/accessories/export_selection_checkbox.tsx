@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { account_access_token } from "@/features/login_management/account_session";
 
 type Props = { option_id: string; selected: boolean; archived: boolean; label: string };
 
 export async function update_accessory_selection(option_id: string, export_selected: boolean) {
+  const token = await account_access_token().catch(() => undefined);
   const response = await fetch(`/api/accessories/${encodeURIComponent(option_id)}`, {
-    method: "PATCH", headers: { "Content-Type": "application/json" },
+    method: "PATCH", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ export_selected }),
   });
   if (!response.ok) throw new Error("selection_failed");

@@ -50,6 +50,18 @@ function account_profile(user: User): AccountProfile {
   return { name, team, email };
 }
 
+// 12/8 (제품 관리): 서버 화면 · 통로가 "로그인한 팀원인지" 확인할 수 있게 로그인 토큰을 쿠키에도 적어 둔다.
+// 같은 사이트 요청에는 쿠키가 자동으로 실려서, 다른 탭의 fetch를 고치지 않아도 서버가 토큰을 받는다.
+// 토큰 자체는 이미 브라우저(localStorage)에 있는 값이라 새로 노출되는 정보는 없다. 이름은 src/features/products/data.ts ACCESS_COOKIE와 같아야 한다.
+const access_cookie = "eyum_access_token";
+function write_access_cookie(token: string | undefined, expires_at?: number) {
+  if (typeof document === "undefined") return;
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  if (!token) { document.cookie = `${access_cookie}=; Path=/; Max-Age=0; SameSite=Lax${secure}`; return; }
+  const max_age = expires_at ? Math.max(60, Math.floor(expires_at - Date.now() / 1000)) : 3600;
+  document.cookie = `${access_cookie}=${encodeURIComponent(token)}; Path=/; Max-Age=${max_age}; SameSite=Lax${secure}`;
+}
+
 export async function account_access_token() {
   if (!configured) return undefined;
   const { data, error } = await get_client().auth.getSession();
@@ -103,6 +115,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const { data } = get_client().auth.onAuthStateChange((event, session) => {
         if (!active) return;
         const request_revision = ++revision;
+        write_access_cookie(event === "SIGNED_OUT" ? undefined : session?.access_token, session?.expires_at);
         if (event === "SIGNED_OUT" || !session) {
           verified_user_id = undefined;
           set_account({ profile: null, user_id: null, status: "ready" });

@@ -2,10 +2,12 @@
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { AccessoryDbMissing, accessory_action, accessory_flow, get_accessory } from './data';
+import { AccessoryDbMissing, accessory_editor_db, accessory_flow, accessory_reader_ok, get_accessory } from './data';
+import { SharedDbWriteBlocked, product_editor_db, product_write_restricted } from '@/features/products/data';
 import { prepare_for_ai } from '@/lib/sanitize';
-import { use_class, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
+import { use_class, type HsAiOpinion, type HsHit, type HsPreview, type HsQuery } from './hs_reasons';
 import { hs_engine_enabled, run_hs_engine } from './hs_engine';
+import { ask_hs_ai_opinion, hs_ai_opinion_enabled } from './hs_ai_opinion';
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const refresh = (id?: string) => { revalidatePath('/products'); if (id) revalidatePath(`/products/accessories/${id}`); };
@@ -17,8 +19,37 @@ const query_of = (q: HsQuery) => ({ name: q.name.trim(), material: words(q.mater
 /** 저장하지 않고 HS 후보만 (새 부속물품 · 목록의 [HS 찾기])
  *  순서(12/1 채채 결정): ① 우리가 확정한 적 있는 물품(DB에 쌓인 확정 기록) → ② 규칙 엔진 1~3위 → ③ 코드표 · 표준품명 낱말 검색.
  *  엔진은 3위 후보와 근거만 보여 주고, 최종 확정은 사람이 한다. 엔진이 꺼져 있거나 실패하면 ①③만 나온다. */
-export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
-  if (!q.name.trim()) return { hits: [], question: null, broker: null, material_used: null, use_used: null };
+export async function preview_accessory_hs(q: HsQuery, token?: string): Promise<HsPreview> {
+  // 12/8 PR #42 2차 리뷰: 목록 · 상세처럼 팀 DB에서는 로그인한 팀원만 (HS 후보에 우리가 확정한 물품 기록이 섞여 나온다)
+  if (!(await accessory_reader_ok(token).catch(() => false))) {
+    return { hits: [], question: null, broker: null, material_used: null, use_used: null, blocked: '로그인한 혜윰 팀원만 HS 후보를 볼 수 있습니다. 로그인한 뒤 다시 찾아 주세요.' };
+  }
+  return (await build_preview(q)).preview;
+}
+
+/** AI 의견(유료 호출)은 부속물품을 저장할 수 있는 담당자만 (팀 DB: 로그인 + product_writer). 로컬 DB에서는 확인 없음 */
+async function hs_writer_ok(token?: string) {
+  if (!product_write_restricted()) return true;
+  try { await product_editor_db(token); return true; } catch { return false; }
+}
+
+/** 직원이 [AI 의견 받기]를 눌렀을 때만 부른다 (유료 호출 1회). 후보는 서버에서 다시 만들어 그 안에서만 고르게 한다.
+ *  12/8 채채 결정: 엔진 순서는 바꾸지 않고 표시만. 적은 재질과 다른 재질의 코드를 고른 의견은 표시하지 않는다. */
+/** extra: [AI 의견 다시 받기] 때 직원이 더 적은 특징. AI에게만 보내고 엔진 후보는 바꾸지 않는다 */
+export async function accessory_hs_ai_opinion(q: HsQuery, extra = '', token?: string): Promise<HsAiOpinion> {
+  if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있습니다.' };
+  if (!(await hs_writer_ok(token))) return { ok: false, message: 'AI 의견은 부속물품 담당자 계정으로 로그인해야 받을 수 있습니다.' };
+  const { preview, blocked } = await build_preview(q);
+  if (preview.question?.required) return { ok: false, message: '위 질문에 먼저 답해 주세요. 답에 따라 후보가 바뀝니다.' };
+  const candidates = preview.hits.filter((h) => h.hsk10).map((h) => ({
+    hsk10: h.hsk10 as string, label: h.label, cases: [...(h.clip ?? []).map((c) => c.name), ...h.cases].slice(0, 3),
+  }));
+  return ask_hs_ai_opinion({ name: q.name, material: q.material || preview.material_used || '', purpose: q.purpose || preview.use_used || '',
+    answers: (q.answers ?? []).filter((a) => a && a !== '모르겠음'), extra: extra.trim().slice(0, 200) }, candidates, blocked);
+}
+
+async function build_preview(q: HsQuery): Promise<{ preview: HsPreview; blocked: string[] }> {
+  if (!q.name.trim()) return { preview: { hits: [], question: null, broker: null, material_used: null, use_used: null }, blocked: [] };
   // 엔진이 정한 용도 묶음(예: 질문에서 고른 식기용)으로 DB도 찾는다. 용도를 직접 적었을 때와 질문에서 골랐을 때 후보가 같게 (PR #12 리뷰 3번)
   const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
   // 재질도 같다: 질문에 답해 정해진 재질(예: 플라스틱)이 있으면 직접 고른 것처럼 DB에서도 그 재질로 찾는다
@@ -58,14 +89,22 @@ export async function preview_accessory_hs(q: HsQuery): Promise<HsPreview> {
     item_word: engine?.item_word ?? null, note: `${g.count}건`, cases: db.find((h) => key(h) === g.hsk10)?.cases ?? [],
   }));
   by_case.forEach((h) => taken.add(key(h)));
+  // 적은 이름 · 재질과 가장 닮은 관세청 사례의 코드도 하나 더한다 (규칙에 없는 물품 대비, 위 후보에 없을 때만)
+  const sim = engine?.similar_case;
+  const by_similar: HsHit[] = sim && !taken.has(sim.hsk10) ? [{
+    hs6: sim.hsk10.slice(0, 6), hsk10: sim.hsk10, label: sim.label, source: 'similar_case', score: 0, term: q.name, clip: sim.examples,
+    cases: db.find((h) => key(h) === sim.hsk10)?.cases ?? [],
+  }] : [];
+  by_similar.forEach((h) => taken.add(key(h)));
   // 엔진 후보가 있으면 낱말 검색 결과는 엔진과 같은 호(앞 4자리)만 남긴다 ("면"으로 찾다 면양 · 당면이 섞이는 것 방지)
   const heads = new Set(ranked.map((h) => h.hs6.slice(0, 4)));
   const rest = db.filter((h) => !taken.has(key(h)) && (!heads.size || heads.has(h.hs6.slice(0, 4))));
   const low = lib_low.filter((h) => !taken.has(key(h)));
   low.forEach((h) => taken.add(key(h)));
-  const out = [...registered, ...ranked, ...by_case, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
+  const out = [...registered, ...ranked, ...by_case, ...by_similar, ...low, ...rest.filter((h) => !taken.has(key(h)))].slice(0, 8);
   // 질문 · 관세사 안내는 후보와 따로 돌려준다 (후보가 0개인 낯선 물품도 질문이 보이게, PR #12 리뷰 4번)
-  return { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null };
+  return { preview: { hits: out, question, broker: engine?.broker ?? null, material_used: engine?.material_used ?? null, use_used: engine?.use_used ?? null,
+    ai_ready: hs_ai_opinion_enabled() }, blocked: engine?.other_material_prefixes ?? [] };
 }
 
 export type Pick = { hs6: string; hsk10: string | null; by: string; why: string } | null;
@@ -75,77 +114,183 @@ async function require_hs_answers(q: HsQuery) {
   if (!q.name.trim()) throw new Error('부속물품 이름을 입력해 주세요.');
   if (!hs_engine_enabled()) return;
   const engine = await run_hs_engine({ name: q.name, material: q.material, use: q.purpose, answers: q.answers });
-  if (!engine) throw new Error('필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.');
+  if (!engine) throw new Error('필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.');
   if (engine.ask?.required) throw new Error('필수 질문에 답한 뒤 HS를 확정해 주세요.');
 }
 
-/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록 */
-export async function register_accessory(q: HsQuery, pick: Pick) {
+/** 새 부속물품 등록. pick이 없으면 HS 보류로 등록. 12/8: 쓰기는 모두 담당자 토큰 확인 (팀 DB) */
+export async function register_accessory(q: HsQuery, pick: Pick, token?: string) {
+  const writer = await accessory_editor_db(token);
   if (pick) await require_hs_answers(q);
-  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) });
+  const r = await accessory_flow('register', { ...query_of(q), ...pick_of(pick) }, writer);
   refresh(r.id);
   return r;
 }
 
 /** 이미 있는 옵션에 HS 고르기 · 보류 */
-export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick) {
-  if (pick) {
+/** 12/8 3차 리뷰: base = HS 찾기 화면을 열 때의 재질 · 용도. 그사이 다른 담당자가 바꿨으면 확정하지 않는다 (옛 화면 값으로 되돌아가지 않게).
+ *  DB 함수(accessory_register_hs)가 옵션 행을 잠근 채 한 번 더 확인한다 (20261208000900)
+ *  12/8 통합 검토 4번: 물품 이름 · 지금 HS · 검토 상태도 같이 본다. 이름이 바뀐 뒤 옛 화면에서 옛 코드를 확정하거나,
+ *  다른 담당자가 방금 확정한 HS를 옛 화면의 보류가 덮지 않게 확정 · 보류 모두 막는다 (20261208001000) */
+export type HsBase = { material: string; purpose: string; name?: string; hs6?: string | null; hsk10?: string | null; state?: string };
+const hs_base_changed = (base: HsBase, name: string, now: { material: string; purpose: string; hs6: string | null; hsk10: string | null; state: string }) =>
+  now.material !== base.material || now.purpose !== base.purpose
+  || (base.name !== undefined && name !== base.name)
+  || (base.hs6 !== undefined && (now.hs6 ?? null) !== (base.hs6 ?? null))
+  || (base.hsk10 !== undefined && (now.hsk10 ?? null) !== (base.hsk10 ?? null))
+  || (base.state !== undefined && now.state !== base.state);
+export async function choose_option_hs(id: string, option_id: string, q: HsQuery, pick: Pick, token?: string, base?: HsBase) {
+  const writer = await accessory_editor_db(token);
+  if (pick || base) {
     const accessory = await get_accessory(id);
-    if (!accessory?.options.some((option) => option.optionId === option_id && !option.archived)) {
-      throw new Error('부속물품 옵션을 찾을 수 없어요.');
-    }
-    await require_hs_answers({ ...q, name: accessory.name });
+    const now = accessory?.options.find((option) => option.optionId === option_id && !option.archived);
+    if (!accessory || !now) throw new Error('부속물품 옵션을 찾을 수 없습니다.');
+    if (base && hs_base_changed(base, accessory.name, now)) throw new Error('accessory_changed_meanwhile');
+    if (pick) await require_hs_answers({ ...q, name: accessory.name });
   }
-  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick) });
+  await accessory_flow('hs', { id, optionId: option_id, ...query_of(q), ...pick_of(pick), ...(base ? { expect: base } : {}) }, writer);
   refresh(id);
 }
 
-export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string }) {
+export async function save_accessory_hs(q: HsQuery, pick: Pick, target?: { id: string; option_id: string; base?: HsBase }, token?: string) {
+  let created_id = '';
   try {
-    if (target) await choose_option_hs(target.id, target.option_id, q, pick);
-    else await register_accessory(q, pick);
-    return { ok: true } as const;
+    if (target) await choose_option_hs(target.id, target.option_id, q, pick, token, target.base);
+    else created_id = (await register_accessory(q, pick, token)).id;
+    return { ok: true, id: target?.id ?? created_id } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
-    const message = error instanceof AccessoryDbMissing ? '부속물품 저장은 로컬 Supabase에 연결한 뒤 사용할 수 있어요.'
-      : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없어요. 다시 찾거나 HS를 보류하고 저장해 주세요.'
-      : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지돼요.'
-      : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했어요. 다시 찾거나 HS를 보류해 주세요.',
-        '필수 질문에 답한 뒤 HS를 확정해 주세요.', '부속물품 옵션을 찾을 수 없어요.'].includes(reason) ? reason
-      : '부속물품을 저장하지 못했어요. 입력은 유지돼요. 연결을 확인한 뒤 다시 저장해 주세요.';
+    const message = error instanceof SharedDbWriteBlocked ? error.message
+      : error instanceof AccessoryDbMissing ? '부속물품 저장 연결이 없습니다. Supabase 주소와 서비스 키 설정을 확인해 주세요.'
+      : reason.includes('accessory_changed_meanwhile') ? '다른 담당자가 그사이 이 물품의 이름 · 재질 · 용도나 HS를 바꿔 저장하지 않았습니다. 화면을 새로 고쳐 바뀐 내용을 확인한 뒤 다시 찾아 주세요.'
+      : reason === 'Select a candidate from the current search' ? '현재 코드표로 이 HS 후보를 확인할 수 없습니다. 다시 찾거나 HS를 보류하고 저장해 주세요.'
+      : /schema cache|permission denied/.test(reason) ? '부속물품 저장 함수나 실행 권한을 확인해 주세요. 입력은 유지됩니다.'
+      : ['부속물품 이름을 입력해 주세요.', '필수 질문을 확인하지 못했습니다. 다시 찾거나 HS를 보류해 주세요.',
+        '필수 질문에 답한 뒤 HS를 확정해 주세요.', '부속물품 옵션을 찾을 수 없습니다.'].includes(reason) ? reason
+      : '부속물품을 저장하지 못했습니다. 입력은 유지됩니다. 연결을 확인한 뒤 다시 저장해 주세요.';
     return { ok: false, message } as const;
   }
 }
 
 /** [+ 옵션] 팝업. 처음 나눌 때는 지금 옵션 이름도 받는다. 추가하면 새 옵션의 HS 찾기로 */
-export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }) {
-  const r = await accessory_flow('add_option', { id, ...v });
+export async function add_option(id: string, v: { optionName: string; defaultName?: string; material?: string; purpose?: string }, token?: string) {
+  let writer: Awaited<ReturnType<typeof accessory_editor_db>>;
+  try { writer = await accessory_editor_db(token); }
+  catch (e) { if (e instanceof SharedDbWriteBlocked) return { ok: false, message: e.message } as const; throw e; }
+  const r = await accessory_flow('add_option', { id, ...v }, writer);
   refresh(id);
   redirect(`/products/accessories/${id}/hs?option=${r.optionId}`);
 }
 
-export async function delete_accessory(id: string) { await accessory_flow('delete_item', { id }); refresh(); }
-export async function delete_option(id: string, option_id: string) { await accessory_flow('delete_option', { id, optionId: option_id }); refresh(id); }
+/** 옵션을 추가할 때 이 물품에 쓰이는 재질 목록 (예: 에코백 → 면 · 폴리에스테르 · 부직포). 엔진이 꺼져 있거나 물품 종류를 모르면 null → 화면이 기본 목록을 쓴다 */
+export async function option_material_choices(name: string, token?: string): Promise<string[] | null> {
+  if (!(await accessory_reader_ok(token).catch(() => false))) return null;
+  const r = await run_hs_engine({ name });
+  return r?.material_choices?.length ? r.material_choices : null;
+}
 
-/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름) */
+/** 삭제. 권한이 없으면 { ok: false, errors } (삭제 확인창이 그대로 보여 줌) */
+async function guarded(run: () => Promise<unknown>) {
+  try { await run(); return { ok: true } as const; }
+  catch (e) { if (e instanceof SharedDbWriteBlocked || e instanceof AccessoryDbMissing) return { ok: false, errors: [e instanceof SharedDbWriteBlocked ? e.message : '부속물품 저장 연결이 없습니다.'] } as const; throw e; }
+}
+export async function delete_accessory(id: string, token?: string) {
+  const r = await guarded(async () => accessory_flow('delete_item', { id }, await accessory_editor_db(token))); refresh(); return r;
+}
+export async function delete_option(id: string, option_id: string, token?: string) {
+  const r = await guarded(async () => accessory_flow('delete_option', { id, optionId: option_id }, await accessory_editor_db(token))); refresh(id); return r;
+}
+
+/** 상세 "물품 정보" 저장. 옵션이 하나면 재질 · 용도도 같이 (옵션이 여럿이면 옵션마다 HS 찾기에서 고름)
+ *  12/8 PR #42 리뷰 반영:
+ *  - 화면을 열 때의 값(base_…)과 비교해 내가 바꾼 칸만 저장한다. 이름만 고쳐 저장해도 그사이 다른 사람이 바꾼 입수 · 중량 · 설명이 되돌아가지 않는다.
+ *  - 내가 바꾼 칸을 다른 사람도 다르게 바꿨으면 아무것도 저장하지 않고 어느 칸인지 알려 준다.
+ *  - 물품 정보 · 재질 · 모든 옵션 중량을 DB 함수 하나(accessory_save_info)로 저장한다. 하나라도 실패하면 모두 되돌아간다. */
 export async function save_accessory_info(id: string, f: FormData) {
   if (!s(f, 'name')) return;
+  const back = (q: string): never => redirect(`/products/accessories/${id}?${q}`);
+  // 12/8: 화면(AccessoryInfoForm)이 로그인 토큰을 access_token 칸에 실어 보낸다
+  let client: Awaited<ReturnType<typeof accessory_editor_db>>;
+  try { client = await accessory_editor_db(s(f, 'access_token') || undefined); }
+  catch (e) {
+    const message = e instanceof SharedDbWriteBlocked ? e.message : '부속물품 저장 연결이 없습니다.';
+    redirect(`/products/accessories/${id}?error=${encodeURIComponent(message)}`);
+  }
   const a = await get_accessory(id);
   if (!a) return;
-  await accessory_action('rename', { id, name: s(f, 'name'), nameEn: s(f, 'nameEn'), description: s(f, 'description') });
+  const conflicts: string[] = [];
+  // 화면을 열 때 값(base) · 내 값(mine) · 지금 DB 값(now): 내가 안 바꿨으면 지금 값 유지, 바꿨는데 다른 사람도 다르게 바꿨으면 충돌
+  const merge = (label: string, key: string, now: string) => {
+    const mine = s(f, key);
+    if (!f.has(`base_${key}`)) return mine;   // 옛 화면에서 보낸 저장(기준 값 없음)은 그대로
+    const base = s(f, `base_${key}`);
+    if (mine === base) return now;
+    if (now !== base && now !== mine) conflicts.push(label);
+    return mine;
+  };
+  const num = (v: number | null) => (v == null ? '' : String(v));
+  const info = { name: merge('물품 이름', 'name', a.name), nameEn: merge('영문 이름', 'nameEn', a.nameEn), description: merge('설명', 'description', a.description ?? '') };
   const only = a.options.length === 1 ? a.options[0] : null;
-  if (only && (only.material !== s(f, 'material') || only.purpose !== s(f, 'purpose'))) {
-    await accessory_action('edit_option', { id, optionId: only.optionId, optionName: only.optionName, code: only.code,
-      material: s(f, 'material'), purpose: s(f, 'purpose'), shape: only.shape, size: only.size });
+  const option = only ? { material: merge('재질', 'material', only.material), purpose: merge('용도', 'purpose', only.purpose) } : null;
+  // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
+  const weights = a.options.filter((o) => f.has(`units_${o.optionId}`)).flatMap((o) => {
+    const tag = a.options.length > 1 ? `${o.optionName || '기본'} ` : '';
+    const next = {
+      unitsPerCtn: merge(`${tag}입수`, `units_${o.optionId}`, num(o.unitsPerCtn)),
+      ctnNetKg: merge(`${tag}순중량`, `net_${o.optionId}`, num(o.ctnNetKg)),
+      ctnGrossKg: merge(`${tag}총중량`, `gross_${o.optionId}`, num(o.ctnGrossKg)),
+    };
+    const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg);
+    return same ? [] : [{ optionId: o.optionId, ...next }];
+  });
+  // 12/8 3차 리뷰: 옵션 하나짜리 화면에서 재질 · 용도를 고쳤는데 그사이 옵션이 추가됐으면, 고친 값을 조용히 버리지 않고 알린다
+  if (!only && f.has('base_material')) {
+    for (const [label, key] of [['재질', 'material'], ['용도', 'purpose']] as const) {
+      if (s(f, key) !== s(f, `base_${key}`)) conflicts.push(`${label}(그사이 옵션이 추가돼 옵션마다 따로 정합니다)`);
+    }
+  }
+  if (conflicts.length) {
+    back(`error=${encodeURIComponent(`다른 담당자가 먼저 바꾼 칸이 있어 저장하지 않았습니다: ${conflicts.join(', ')}. 새로 고친 값을 확인한 뒤 다시 저장해 주세요.`)}`);
+  }
+  const payload: Record<string, unknown> = { weights };
+  if (info.name !== a.name || info.nameEn !== a.nameEn || info.description !== (a.description ?? '')) payload.rename = { id, ...info };
+  if (only && option && (option.material !== only.material || option.purpose !== only.purpose)) {
+    payload.option = { id, optionId: only.optionId, optionName: only.optionName, code: only.code, material: option.material, purpose: option.purpose, shape: only.shape, size: only.size };
+  }
+  // 12/8 PR #42 2차 리뷰: 이번에 쓰는 칸마다 서버가 읽은 값을 같이 보내고, DB 함수가 행을 잠근 채 지금 값과 같은지 확인한다(20261208000800).
+  // 두 사람이 같은 순간에 저장해도 늦은 쪽은 'accessory_changed_meanwhile'로 막혀 앞사람 값이 사라지지 않는다
+  const expect_options = new Map<string, Record<string, unknown>>();
+  const expect_option = (optionId: string) => expect_options.get(optionId) ?? expect_options.set(optionId, { optionId }).get(optionId)!;
+  if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose, optionName: only.optionName, code: only.code ?? '', shape: only.shape, size: only.size });
+  for (const w of weights) {
+    const o = a.options.find((x) => x.optionId === w.optionId);
+    if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg });
+  }
+  payload.expect = {
+    id,
+    optionCount: a.options.length,
+    ...(payload.rename ? { name: a.name, nameEn: a.nameEn, description: a.description ?? '' } : {}),
+    options: [...expect_options.values()],
+  };
+  const { error } = await client.rpc('accessory_save_info', { p: payload });
+  if (error?.message.includes('accessory_changed_meanwhile')) {
+    refresh(id);
+    const what = error.message.split('accessory_changed_meanwhile:')[1]?.trim();
+    back(`error=${encodeURIComponent(`다른 담당자가 방금 저장한 칸이 있어 저장하지 않았습니다${what ? `: ${what}` : ''}. 새로 고친 값을 확인한 뒤 다시 저장해 주세요.`)}`);
+  }
+  if (error) {
+    refresh(id);
+    back(`weights_error=${encodeURIComponent(error.message.length < 80 ? error.message : '저장하지 못했습니다. 값을 확인해 주세요. 아무것도 바뀌지 않았습니다.')}#weights`);
   }
   refresh(id);
-  redirect(`/products/accessories/${id}?saved=1`);
+  // 12/8 채채: 저장하면 부속물품 목록으로 돌아간다
+  redirect('/products#accessories');
 }
 
 /** E-3 "AI에게 보낼 내용" 확인. 단가 · 공급처 · 주소가 섞이면 막는다.
  *  실제 AI 호출은 키 · 비용이 정해진 뒤 붙인다 (지금은 보낼 내용 확인까지만) */
 export async function ask_ai_hs(fields: Record<string, string>): Promise<{ ok: false; message: string }> {
   const r = prepare_for_ai({ item_type: 'accessory', fields });
-  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았어요. 그 부분을 지우고 다시 눌러 주세요.' };
-  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙여요. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있어요.' };
+  if (!r.ok || Object.keys(r.removed).length) return { ok: false, message: '보낼 내용에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 보내지 않았습니다. 그 부분을 지우고 다시 눌러 주세요.' };
+  return { ok: false, message: 'AI 연결은 키와 비용이 정해진 뒤에 붙입니다. 지금은 HS 보류로 등록해 두고, 나중에 목록의 [HS 찾기]에서 다시 찾을 수 있습니다.' };
 }

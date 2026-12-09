@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '.';
+import { account_access_token } from '@/features/login_management/account_session';
 
 export function Modal({ title, onClose, children, wide, expanded }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; expanded?: boolean }) {
   useEffect(() => {
@@ -26,7 +27,8 @@ export function Modal({ title, onClose, children, wide, expanded }: { title: str
 }
 
 /** 테두리 있는 작은 [삭제] 버튼 → 무엇이 지워지는지 알려 주는 확인창 → 빨간 [삭제] */
-export function DeleteButton({ title, lines, action, label = '삭제', after }: { title: string; lines: ReactNode[]; action: () => Promise<unknown>; label?: string; after?: string }) {
+// 12/9: 제품은 휴지통으로 옮기므로 경고 문구(note) · 확인 단추 글(confirm)을 바꿀 수 있게 함 (기본값은 그대로)
+export function DeleteButton({ title, lines, action, label = '삭제', after, note = '삭제하면 되돌릴 수 없음.', confirm = '삭제' }: { title: string; lines: ReactNode[]; action: (token?: string) => Promise<unknown>; label?: string; after?: string; note?: ReactNode; confirm?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -38,7 +40,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
       {open && (
         <Modal title={title} onClose={() => !pending && setOpen(false)}>
           <ul className={cx("list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>삭제하면 되돌릴 수 없음.</p>
+          <p className={cx("mt-3 text-sm font-semibold text-rose-700")}>{note}</p>
           {error && <p className={cx("mt-2 text-sm text-rose-700")}>{error}</p>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
@@ -46,14 +48,15 @@ export function DeleteButton({ title, lines, action, label = '삭제', after }: 
               className={cx("rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
               onClick={() => start(async () => {
                 try {
-                  const result = await action();
+                  // 12/8: 팀 DB에서는 담당자 확인에 로그인 토큰이 필요해 같이 넘긴다
+                  const result = await action(await account_access_token().catch(() => undefined));
                   if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
                     const errors = (result as { errors?: unknown }).errors;
                     setError(Array.isArray(errors) ? errors.join(' ') : '삭제 실패. 다시 시도'); return;
                   }
                   setOpen(false); if (after) router.push(after); router.refresh(); }
                 catch { setError('삭제 실패. 다시 시도'); }
-              })}>{pending ? '지우는 중…' : '삭제'}</button>
+              })}>{pending ? '처리 중…' : confirm}</button>
           </div>
         </Modal>
       )}

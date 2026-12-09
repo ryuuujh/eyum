@@ -1936,3 +1936,7 @@
 - 요청: 싱가포르·프랑스 시안 PDF(로컬 3차 프로젝트 output 폴더, 디자인 기준으로만 사용)에 맞춰 Pretendard·제목 크기와 굵기·둥근 외곽 카드·구분선·행 여백을 맞춤. 목록·열·공식 배지·미기록 안내 유지, 준비 상태·체크 칸 넣지 않음. 실제 ‘PDF 출력’으로 두 예시 재생성, Pretendard 실제 사용·A4 한 장 확인, 나라별 ‘왼쪽 시안 / 오른쪽 수정본’ 같은 배율 비교. 커밋은 담당자.
 - 반영: `history_print.ts` 인쇄 CSS를 시안 수치(시안 PDF 글자 좌표·크기·색을 읽어 맞춤)로 교체, 안내·표·확인 목록을 `.sheet`(둥근 외곽 카드, 쪽이 넘어가면 쪽마다 닫힌 테두리)로 감쌈, 글꼴 이름은 CSS에 Pretendard로 고정(화면 계산 글꼴 이름 전달 제거), 인쇄 전 Pretendard 400·500·600·700을 불러온 뒤 print(). 화면 시험(`regulations_history_print_screen_browser_test.mts`)의 PDF 만들기를 file:// 대신 화면과 같은 출처 문서로 바꿈(전에는 다른 출처라 글꼴이 막혀 맑은 고딕으로 찍혔음), 글자를 그린 글꼴 검사(`browser_cdp.mts`에 `platform_fonts` 추가)와 머리 ‘·’ 반영. 예시 PDF 두 개와 비교 그림 두 장(`print_samples/compare_{sg,fr}_mockup_vs_export.png`). `feature_spec.md` 보완.
 - 커밋 제목 제안: `style: 수출 준비 서류 목록 PDF를 접힌카드 시안에 맞춰 Pretendard·둥근 카드·옅은 구분선으로 정리`
+
+## 2026-12-09 develop 병합 중 제품 조리방법 필드 충돌 해결
+
+- PR 준비 중 양쪽의 필드 정의를 비교했다. `develop`의 영문 조리방법이 이미 규제·라벨 양쪽에서 사용되므로 영문 안내와 주의 문구 필드까지 포함한 해당 정의를 채택했다.

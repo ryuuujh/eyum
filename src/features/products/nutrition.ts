@@ -22,6 +22,13 @@ export function basis_mismatch(pc: ProductComponent): boolean {
   return pc.nutrition != null && (pc.unit === 'mL' ? b !== '100mL' : b !== '100g');
 }
 
+/** 합산 · 엑셀 · 다른 탭 통로가 함께 쓰는 구성품 영양값 한 칸. 기준이 안 맞는 줄, 빈 값, 음수로 저장된 옛 값은 null(모르는 값 → 합산 보류). 실제 0은 0 그대로
+ *  (12/8 통합 검토 5번: 화면 합계는 보류인데 외부 공유용 엑셀에는 -21과 그 합계가 나갔다) */
+export function usable_nutrient(pc: ProductComponent, key: keyof Nutrition): number | null {
+  const v = basis_mismatch(pc) ? null : pc.nutrition?.[key];
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
 /** 구성품 실중량(g). mL 구성품은 unit_weight_g(한 포 실중량)가 있어야 계산된다. */
 function weight_g(pc: ProductComponent): number | null {
   if (pc.unit === 'g') return pc.amount * pc.quantity;
@@ -37,7 +44,7 @@ export function calc_nutrition(items: ProductComponent[], servings_per_pack: num
     let sum = 0;
     let known = true;
     for (const pc of items) {
-      const v = basis_mismatch(pc) ? null : pc.nutrition?.[key];
+      const v = usable_nutrient(pc, key);
       if (v == null) { known = false; break; }
       sum += v * factor(pc);
     }

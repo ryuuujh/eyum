@@ -1,8 +1,10 @@
 // 수출신고서 작성 안내 규칙 (Claude, 12/01). 데모 cipl_decl.html의 수출신고서 화면을 옮겼다.
 // CI/PL 탭과 같은 저장값·계산(export_documents/calc)을 읽기만 한다. 이 탭은 자기 데이터를 갖지 않는다 (명세 4장).
 // CI/PL 리뷰에서 정한 원칙을 따른다: 확정된 값만 "복사할 값"으로 보여 주고, 정할 수 없으면 추측하지 않고 보완 필요·유니패스에서 처리로 둔다.
+import { country_info } from "@/features/export_documents/countries";
 import { POL_OPTIONS } from "@/features/export_documents/defaults";
-import { currency_info, form_data, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
+import { currency_info, form_data, origin_country, type AccessoryLine, type ProductLine } from "@/features/export_documents/calc";
+import { is_korea_origin } from "@/features/export_documents/fta_origin";
 import type { CiplDoc, CountryCode } from "@/features/export_documents/types";
 
 export type Cell =
@@ -26,7 +28,8 @@ const blank = (text?: string): Cell => ({ kind: "blank", text });
 const check = (text: string): Cell => ({ kind: "check", text });
 const fix = (text: string, value?: string): Cell => ({ kind: "fix", text, value });
 
-const COUNTRY_NAME: Record<CountryCode, [string, string]> = { sg: ["SG", "SINGAPORE"], fr: ["FR", "FRANCE"] };
+// 목적국 코드·영문 이름: CI/PL 국가 표(countries.ts)에서 (12/08 [국가 선택]으로 싱가포르·프랑스 외 나라도 옴)
+const country_code_name = (c: CountryCode): [string, string] => [c.toUpperCase(), (country_info(c)?.en ?? c).toUpperCase()];
 const PLACEHOLDER = /^\s*\[.*\]\s*$/;
 const INCOTERMS = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
 const n2 = (v: number) => v.toFixed(2);
@@ -92,7 +95,8 @@ export const cipl_written = (doc: CiplDoc) =>
   (Object.values(doc.items).some((e) => Number(e?.ctn) > 0 || Number(e?.pack) > 0) || Object.values(doc.accessories).some((e) => Number(e?.qty) > 0));   // 제품 수량은 개 수(pack) 또는 예전 박스 수
 
 // ---------- 란 ----------
-export type LaneRow = { desc: string; en: boolean; qty: number; unit: string; price: number; amt: number };
+// origin: 제품 관리에서 확인된 원산지(완제품 제조국·부속물품 원산지), 확인 전·빈 값은 null · origin_pending: 확인 전 상태 이름
+export type LaneRow = { desc: string; en: boolean; qty: number; unit: string; price: number; amt: number; origin: string | null; origin_pending: string | null };
 export type Lane = {
   hs: string;              // 숫자만. 확인된 HS가 없으면 ""
   hs_note: string;         // 확인 전이면 제품 관리 상태 (예: 보류)
@@ -118,9 +122,11 @@ export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] 
     lane.amt = Math.round((lane.amt + row.amt) * 100) / 100;
   };
   lines.forEach((l) => add(l.hs, l.hs, l.p.hs_pending ?? "", true,
-    { desc: l.desc.toUpperCase(), en: !!l.p.name_en?.trim(), qty: l.qty, unit: "PK", price: l.price, amt: l.amt }, l.nw, l.ctn));
+    { desc: l.desc.toUpperCase(), en: !!l.p.name_en?.trim(), qty: l.qty, unit: "PK", price: l.price, amt: l.amt,
+      origin: String(l.p.origin_country ?? "").trim() || null, origin_pending: l.p.origin_pending ?? null }, l.nw, l.ctn));
   acc.forEach((l) => add(l.hs, l.hs, l.a.hs_pending ?? "", false,
-    { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt }, l.nw, l.box === "" ? 0 : l.box));
+    { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt,
+      origin: String(l.a.origin_country ?? "").trim() || null, origin_pending: l.a.origin_pending ?? null }, l.nw, l.ctn));
   return lanes;
 }
 
@@ -158,7 +164,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
   const reg = doc.shipper.reg.trim();
   const reg_ok = !!reg && !PLACEHOLDER.test(reg);
   if (!reg_ok) gaps.c1.push("수출화주 식별번호 (CI/PL 수출자 Registration No)");
-  const [cc, cname] = COUNTRY_NAME[country];
+  const [cc, cname] = country_code_name(country);
   const inco = incoterm_of(doc);
   if (!inco) gaps.c1.push("인도조건 (CI/PL Terms of delivery)");
   const fob = inco === "FOB";
@@ -216,7 +222,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
       { label: "수출종류", req: true, cell: code("A", "일반수출", "고정값") },
       { label: "결제방법", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : payment, help: "T/T → TT · 일람출급(at sight) L/C → LS · 금액 0 → GN · 기한부·불명확 L/C → 직접 선택" },
       { label: "인도조건", req: true, cell: incoterm_cell, help: "CI Terms of delivery의 인코텀즈 (예: FOB BUSAN → FOB)" },
-      { label: "목적국", req: true, cell: code(cc, cname, "공통 수출국") },
+      { label: "목적국", req: true, cell: code(cc, cname, "상단 국가 선택") },
       { label: "적재항", req: true, cell: port ? code(port.code, port.name_ko, `CI Port of Loading "${doc.pol}"`) : fix("적재항 코드 확인 필요", doc.pol || "(비어 있음)") },
       { label: "운송수단", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("40", "항공기", "적재항 인천공항") : code("10", "선박", `적재항 ${port.name_ko}`), help: "인천공항 → 40 항공기 · 그 외 목록 항구 → 10 선박" },
       { label: "운송용기", req: true, cell: !port ? fix("적재항 코드 확인 필요") : port.air ? code("ETC", "기타", "항공") : code("LC", "LCL", "해상 LCL (시연 범위)") },
@@ -271,9 +277,33 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
     l.rows.filter((r) => !r.en).forEach((r) => gaps.lan.push(`${no}란 "${r.desc}" 영문 품명`));
   });
   if (!doc.inv_no.trim()) gaps.lan.push("송장부호 (CI/PL Invoice No.)");
-  if (!/^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(doc.origin.trim())) gaps.lan.push("원산지 (CI/PL Country of Origin)");
+  // 원산지국가는 란 품목의 원산지를 따른다 (#39 61b0e0a 재확인 ②). 정할 수 없는 란은 확인 대상으로
+  lanes.forEach((l, i) => { const o = lane_origin(l, doc); if (o.kind === "fix") gaps.lan.push(`${i + 1}란 원산지국가 (${o.text})`); });
 
   return { total, common1, common2, lanes, gaps };
+}
+
+/**
+ * 란의 원산지국가 (#39 61b0e0a 재확인 ②: 중국산만 담아도 CI Country of Origin "KOREA" 고정값으로 KR이 나옴).
+ * 수량 있는 품목의 확인된 원산지에 한국 외 국가가 없으면 예전대로 CI Country of Origin(KOREA 고정) → KR.
+ * 한국 외 원산지가 있으면 그 국가가 하나로 정해질 때만 그 국가 코드, 확인 전 품목이 섞였거나 원산지가 서로 다르거나 코드를 모르면 확인 대상
+ */
+export function lane_origin(lane: Lane, doc: CiplDoc): Cell {
+  const rows = lane.rows.some((r) => r.qty) ? lane.rows.filter((r) => r.qty) : lane.rows;
+  if (!rows.some((r) => r.origin && !is_korea_origin(r.origin))) {
+    const origin = doc.origin.trim();
+    return /^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(origin)
+      ? code("KR", "대한민국", `CI Country of Origin "${origin}"`) : fix("CI/PL Country of Origin 확인 필요", origin || undefined);
+  }
+  const unknown = rows.filter((r) => !r.origin);
+  if (unknown.length) return fix(`란 품목 원산지 확인 필요: ${unknown.map((r) => `${r.desc}(${r.origin_pending ?? "미입력"})`).join(", ")}`);
+  const found = rows.map((r) => ({ raw: r.origin as string, c: origin_country(r.origin) }));
+  const missing = found.filter((x) => !x.c);
+  if (missing.length) return fix("원산지 국가 코드 확인 필요 (제품 관리 원산지 값)", missing.map((x) => x.raw).join(", "));
+  const codes = [...new Set(found.map((x) => x.c!.code))];
+  if (codes.length > 1) return fix(`한 란에 원산지가 다른 품목 (${[...new Set(found.map((x) => x.c!.en))].join(", ")}) — 원산지별 란 구분은 관세사 확인`);
+  const c = found[0].c!;
+  return code(c.code.toUpperCase(), c.ko, `제품 관리 원산지 "${[...new Set(found.map((x) => x.raw))].join(", ")}"`);
 }
 
 /** 고른 란의 칸. 유니패스 란사항 화면처럼 위(품목·중량·가격)와 아래(송장·원산지) 두 구역 */
@@ -284,8 +314,6 @@ export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc,
     ? fix(lane.hs_note ? `HS 확인 전 (제품 관리: ${lane.hs_note})` : "HS 미확정 (제품 관리에서 확정)")
     : lane.hs.length !== 10 ? fix("제품 관리에서 HSK 10단위 확정 필요", lane.hs)
     : copy(lane.hs, `제품 관리 HS · 란번호 ${String(no).padStart(3, "0")} / 총란수 ${String(count).padStart(3, "0")}`);
-  const origin = doc.origin.trim();
-  const origin_kr = /^(KOREA|REPUBLIC OF KOREA|R\.?O\.?KOREA|SOUTH KOREA)$/i.test(origin);
   return [
     { title: "", fields: [
       { label: "HS부호", req: true, cell: hs_cell, help: "10단위 입력 · 세번부호별 란 구분" },
@@ -305,7 +333,7 @@ export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc,
       { label: "재수출면세물품", full: true, cell: blank("해당 없음") },
       { label: "송장부호", cell: doc.inv_no.trim() ? copy(doc.inv_no.trim(), "CI Invoice No.") : fix("CI/PL Invoice No. 입력 필요") },
       { label: "Attach여부", req: true, cell: code(lane.rows.length > 99 ? "Y" : "N", "", `모델·규격 ${lane.rows.length}행 (99행 초과 시 Y)`) },
-      { label: "원산지국가", req: true, cell: origin_kr ? code("KR", "대한민국", `CI Country of Origin "${origin}"`) : fix("CI/PL Country of Origin 확인 필요", origin || undefined) },
+      { label: "원산지국가", req: true, cell: lane_origin(lane, doc) },
       { label: "원산지결정기준", cell: check("기재 대상 여부 확인 · 해당 시 선택") },
       { label: "원산지표시여부", cell: check("기재 대상 여부 확인 · 해당 시 선택") },
       { label: "원산지증명서발급구분", req: true, cell: unipass("목록에서 선택 (관세사 확인)") },

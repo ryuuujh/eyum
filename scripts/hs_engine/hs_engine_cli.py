@@ -3,7 +3,7 @@ stdin: {"name": "...", "material": "...", "use": "...", "numbers": "..."}
 stdout 마지막 줄: {"ok": true, "result": {...}} 또는 {"ok": false, "error": "..."}
 코드표는 로컬 DB의 지금 쓰는 판(hs_data_versions.is_active)에서 한 번 꺼내 .cache/에 둔다 (판이 바뀌면 새로 꺼냄).
 유료 AI는 부르지 않는다."""
-import json, os, sys
+import json, math, os, re, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, ".cache")
@@ -44,6 +44,8 @@ MATERIAL_CHOICES = {
     "closure": ["플라스틱", "알루미늄", "유리", "실리콘"], "tray": ["펄프", "종이", "플라스틱", "아크릴", "목재"],
     "apron": ["면", "폴리에스테르", "부직포", "PVC"], "textile": ["면", "폴리에스테르", "부직포"], "table_linen": ["면", "폴리에스테르", "PVC"],
     "banner": ["PVC", "폴리에스테르"], "furniture": ["아크릴", "플라스틱", "목재", "철강", "알루미늄"], "misc": ["아크릴", "플라스틱", "철강", "목재"], "pen": ["플라스틱", "금속"],
+    "badge": ["금속", "플라스틱", "아크릴"], "magnet": ["플라스틱", "고무", "금속"], "socks": ["면", "폴리에스테르", "나일론"],
+    "scrubber": ["폴리에스테르", "스테인리스", "플라스틱"], "poly_bag": ["PE", "PP", "플라스틱"], "tshirt": ["면", "폴리에스테르"], "knife": ["스테인리스", "플라스틱", "목재"],
     "fan": ["종이", "플라스틱", "대나무"], "cutlery": ["목재", "대나무", "스테인리스", "플라스틱"],
 }
 
@@ -64,6 +66,45 @@ def item_words(d):
     for n in (d.get("facts") or {}).get("nouns", [])[:1]:
         ws += [n[2]] + list(n[4] or [])
     return [w for w in dict.fromkeys(ws) if w and len(w) >= 2]
+
+
+def _grams(name, mat=""):
+    """이름 · 재질을 낱말과 두 글자 조각으로 나눈다 (비슷한 사례 찾기용)"""
+    text = re.sub(r"[^\w가-힣]", " ", unicodedata.normalize("NFKC", f"{name} {mat or ''}").lower())
+    g = {}
+    for w in text.split():
+        g["w:" + w] = g.get("w:" + w, 0) + 2
+        for i in range(len(w) - 1):
+            g["b:" + w[i:i + 2]] = g.get("b:" + w[i:i + 2], 0) + 1
+    return g
+
+
+SIMILAR_MIN = 0.4  # 처음 보는 29건(12/7)으로 고른 값: 이보다 낮으면 엉뚱한 후보만 늘어난다
+
+
+def similar_case(cases, inp, taken, active):
+    """12/7 채채: 규칙에 없는 물품도 잡도록, 적은 이름 · 재질과 글자가 가장 닮은 관세청 사례의 코드를 후보 하나로 더한다.
+    이미 후보에 있는 코드 · 지금 코드표에 없는 코드는 건너뛴다. 유료 AI를 쓰지 않는 글자 비교(TF-IDF)다."""
+    if not cases:
+        return None
+    docs = [_grams(c["name"], c.get("material")) for c in cases]
+    df = {}
+    for d in docs:
+        for k in d:
+            df[k] = df.get(k, 0) + 1
+    n = len(cases)
+    def vec(g):
+        v = {k: x * math.log((n + 1) / (df.get(k, 0) + 0.5)) for k, x in g.items()}
+        size = math.sqrt(sum(x * x for x in v.values())) or 1
+        return {k: x / size for k, x in v.items()}
+    q = vec(_grams(inp.get("name", ""), inp.get("material")))
+    sims = sorted(((sum(x * dv.get(k, 0) for k, x in q.items()), c) for dv, c in ((vec(d), c) for d, c in zip(docs, cases))),
+                  key=lambda x: -x[0])[:5]
+    for score, c in sims:
+        if score >= SIMILAR_MIN and c["hsk10"] not in taken and c["hsk10"] in active:
+            same = [case_view(x) for s2, x in sims if x["hsk10"] == c["hsk10"] and s2 >= SIMILAR_MIN]
+            return {"hsk10": c["hsk10"], "examples": same[:2], "score": round(score, 2)}
+    return None
 
 
 def case_view(c):
@@ -132,6 +173,7 @@ KIND_QUESTIONS = {
     "headwear": ("모자 재질이 무엇인가요?", [
         ("부직포 (일회용 위생모)", {"material": "부직포"}), ("면 천", {"material": "면"}),
         ("폴리에스테르 천", {"material": "폴리에스테르"}), ("비닐·플라스틱", {"material": "폴리에틸렌"}),
+        ("니트·뜨개(편물) 모자", {"name": "편물", "material": "폴리에스테르"}),
     ]),
     "ice_pack": ("안에 무엇이 들었나요?", [
         ("젤·냉매제", {"material": "냉매제"}), ("물만 (비닐 팩에 얼림)", {"material": "폴리에틸렌"}),
@@ -139,14 +181,17 @@ KIND_QUESTIONS = {
     "cushioning": ("어떤 완충재인가요?", [
         ("롤·시트로 된 에어캡(뽁뽁이)", {"material": "폴리에틸렌"}),
         ("공기를 넣은 주머니형 에어 쿠션", {"material": "폴리에틸렌", "name": "주머니형"}),
+        ("제품 모양에 맞춰 성형한 스티로폼·발포 패드", {"replace_name": "성형 완충 패드", "material": "폴리에틸렌"}),
     ]),
     "keyring": ("키링의 주된 부분과 재질을 확인해 주세요.", [
         ("열쇠를 거는 철강 고리가 주된 부분", {"material": "철강"}),
         ("아크릴 캐릭터가 주된 부분", {"material": "아크릴"}),
         ("아연합금 장식", {"material": "아연합금"}),
         ("플라스틱 네임택", {"name": "네임택", "material": "플라스틱"}),
-        ("파우치·동전지갑형", {"name": "파우치", "material": "폴리에스테르"}),
+        ("파우치·동전지갑형 (천)", {"name": "파우치", "material": "폴리에스테르"}),
+        ("파우치·동전지갑형 (비닐·합성피혁·타포린)", {"name": "파우치", "material": "폴리우레탄"}),
         ("가죽 키링", {"material": "가죽"}),
+        ("볼체인(구슬 줄)에 금속 장식만 단 것", {"name": "볼체인", "material": "철강"}),
         ("고리까지 전부 플라스틱·아크릴", {"material": "플라스틱"}),
     ]),
     "포스터": ("어디에 쓰는 포스터인가요?", [
@@ -165,7 +210,8 @@ KIND_QUESTIONS = {
     ]),
     "label": ("어떤 스티커인가요?", [
         ("그림·문구가 인쇄된 종이 스티커", {"material": "종이", "name": "그림 인쇄"}),
-        ("제품 라벨(종이, 상품 정보)", {"material": "종이", "name": "라벨"}),
+        ("제품 라벨(종이, 상품 정보 인쇄)", {"material": "종이", "name": "인쇄 라벨"}),
+        ("물에 적셔 옮겨 붙이는 판박이(전사) 스티커", {"material": "종이", "name": "판박이"}),
         ("투명·필름(플라스틱) 스티커", {"material": "PET"}),
         ("천 스티커(패치)", {"material": "폴리에스테르", "name": "그림 인쇄"}),
     ]),
@@ -177,11 +223,13 @@ KIND_QUESTIONS = {
     ]),
     "tumbler": ("어떤 텀블러인가요?", [
         ("스테인리스 진공(보온·보냉)", {"material": "스테인리스", "name": "진공"}),
+        ("스테인리스 · 진공 아님(보온 안 됨)", {"replace_name": "스테인리스 컵", "material": "스테인리스"}),
         ("플라스틱", {"material": "플라스틱"}), ("유리", {"material": "유리"}), ("도자기", {"material": "자기"}),
     ]),
     "tableware": ("무엇으로 만들었나요?", [
         ("자기(백자 등)", {"material": "자기"}), ("도기·사기", {"material": "도기"}), ("유리", {"material": "유리"}),
         ("플라스틱", {"material": "플라스틱"}), ("스테인리스", {"material": "스테인리스"}),
+        ("찻잔·커피 세트로 묶인 것", {"name": "세트"}),
     ]),
     "fan": ("부채 재질이 무엇인가요?", [("종이", {"material": "종이"}), ("플라스틱", {"material": "폴리프로필렌"}), ("천", {"material": "직물"})]),
     "box": ("어떤 상자인가요?", [
@@ -190,6 +238,8 @@ KIND_QUESTIONS = {
     ]),
     "pack": ("포장 용기 재질이 무엇인가요?", [
         ("플라스틱", {"material": "폴리프로필렌"}), ("종이", {"material": "종이"}), ("알루미늄", {"material": "알루미늄"}), ("유리", {"material": "유리"}),
+        # 12/7: 관세청은 식탁·주방에서 다시 쓰는 그릇이면 포장 용기(3923)가 아니라 식탁용품(3924.10 · 6911 …)으로 봐요
+        ("포장용이 아니라 식탁·주방에서 다시 쓰는 그릇", {"replace_name": "식기용 그릇"}),
     ]),
     "closure": ("뚜껑 재질이 무엇인가요?", [("플라스틱", {"material": "폴리프로필렌"}), ("유리", {"material": "유리"}), ("알루미늄", {"material": "알루미늄"})]),
     "toothpick": ("이쑤시개 재질이 무엇인가요?", [("나무", {"material": "목재"}), ("플라스틱", {"material": "플라스틱"})]),
@@ -197,17 +247,22 @@ KIND_QUESTIONS = {
         ("머리 집게(헤어)", {"name": "헤어", "material": "플라스틱"}), ("조리·바비큐 집게", {"name": "조리용", "material": "스테인리스"}),
         ("메모·서류 집게", {"name": "메모", "material": "스테인리스"}),
     ]),
-    "apron": ("앞치마 재질이 무엇인가요?", [("면", {"material": "면"}), ("폴리에스테르", {"material": "합성섬유"}), ("방수(PVC 코팅)", {"material": "PVC 코팅 직물"})]),
-    "table_linen": ("무엇으로 만들었나요?", [("면·천", {"material": "면"}), ("PVC 비닐", {"material": "PVC"}), ("종이", {"material": "종이"})]),
+    "apron": ("앞치마 재질이 무엇인가요?", [("면", {"material": "면"}), ("폴리에스테르", {"material": "합성섬유"}), ("방수(PVC 코팅)", {"material": "PVC 코팅 직물"}),
+                                         ("니트·메쉬처럼 짠(편물) 천", {"name": "편물"})]),
+    "table_linen": ("무엇으로 만들었나요?", [("면·천", {"material": "면"}), ("PVC 비닐", {"material": "PVC"}), ("종이", {"material": "종이"}),
+                                         ("실리콘·플라스틱 테이블 매트", {"replace_name": "테이블 매트", "material": "플라스틱"})]),
     "furniture": ("어떤 진열대인가요?", [
         ("바닥에 세우는 금속 진열대", {"material": "철강"}), ("바닥에 세우는 나무 진열대", {"material": "목재"}),
-        ("바닥에 세우는 플라스틱·아크릴 진열대", {"material": "아크릴"}), ("탁상·벽걸이 작은 진열 소품", {"name": "소형", "material": "아크릴"}),
+        ("바닥에 세우는 플라스틱·아크릴 진열대", {"material": "아크릴"}), ("탁상·벽걸이 작은 진열 소품 (아크릴·플라스틱)", {"name": "소형", "material": "아크릴"}),
+        ("탁상용 작은 나무 진열 소품", {"name": "소형 탁상", "material": "목재"}),
     ]),
     "shopping_bag": ("쇼핑백 크기를 알려 주세요 (가로×세로×폭, cm)", []),
 }
 
 
 LANG = [("국문(한국어)", {"name": "국문"}), ("외국어", {"name": "외국어"})]
+# 12/8 채채: 질문에 답을 모를 때 아무 답이나 고르지 않게 하는 버튼. 고르면 1위를 정하지 않고 보류 · 관세사 확인으로 보낸다
+UNKNOWN = "모르겠음"
 
 
 NO_QUESTION = {"카탈로그", "볼펜"}  # 이름만으로 코드가 정해지는 품목
@@ -259,6 +314,26 @@ BROKER_KINDS = {
 }
 
 
+# 12/8 채채: AI 의견이 직원이 적은 재질과 다른 재질의 코드(예: 가죽 키링 → 철강 7326)를 고르면 화면에 표시하지 않는다.
+# 재질로 정해지는 류 · 호만 적는다 (가방 4202 · 가구 94 · 모자 65 · 인쇄물 49처럼 재질과 상관없는 곳은 막지 않음)
+MATERIAL_PREFIXES = {
+    "plastic": ["39"], "plastic_sheet": ["39"], "rubber": ["40"], "leather": ["4205"],
+    "wood": ["44"], "bamboo": ["44"], "paper": ["48"], "paperboard": ["48"], "corrugated": ["48"], "pulp": ["48"],
+    "ceramic": ["69"], "porcelain": ["69"], "glass": ["70"],
+    "steel": ["73"], "copper": ["74"], "aluminium": ["76"], "zinc": ["79"], "metal": ["73", "74", "76", "79"],
+}
+TEXTILE_GROUPS = {"textile", "cotton", "knit", "synthetic"}
+
+
+def other_material_prefixes(group):
+    """적은 재질 그룹과 다른 재질의 류 · 호 앞자리. 재질을 모르면 빈 목록 (아무것도 막지 않음)"""
+    own = MATERIAL_PREFIXES.get(group)
+    if own is None and group not in TEXTILE_GROUPS:
+        return []
+    every = sorted({p for ps in MATERIAL_PREFIXES.values() for p in ps})
+    return [p for p in every if p not in (own or [])]
+
+
 def question_for(noun, kind):
     if noun in NO_QUESTION:
         return None
@@ -279,7 +354,9 @@ def apply_answer(inp, noun, kind, answer):
         else:
             out["name"] = f"{out['name']} {answer}"
         return out
-    if opt.get("name"):
+    if opt.get("replace_name"):  # 물품 종류 자체가 바뀌는 답 (예: 포장 용기 → 식기용 그릇)
+        out["name"] = opt["replace_name"]
+    elif opt.get("name"):
         out["name"] = f"{opt['name']} {out['name']}"
     for k in ("material", "use", "numbers"):
         if opt.get(k):
@@ -324,6 +401,9 @@ def main():
     d0 = hs_engine.decide({k: v for k, v in inp.items() if k != "use"})
     noun, kind = d0.get("nouns0"), d0.get("kind")
     answers = [str(a).strip() for a in (req.get("answers") or []) if str(a).strip()]
+    # '모르겠음'은 엔진 입력에 더하지 않는다. 마지막 답이 '모르겠음'이면 같은 질문을 필수로 다시 내고 확정을 막는다
+    said_unknown = bool(answers) and answers[-1] == UNKNOWN
+    answers = [a for a in answers if a != UNKNOWN]
     # 용도를 직접 적었으면(예: 식기용) 용도 질문의 같은 묶음 버튼을 고른 것과 똑같이 처리한다 (PR #12 리뷰 3)
     steps = list(answers)
     uk0 = use_question_key(noun, kind, inp)
@@ -383,6 +463,30 @@ def main():
         return (heading_name(hs_engine, code) + " > " + tail) if labels else code
     item_cases = [{"hsk10": k, "count": len(v), "examples": v[:2], "label": short_label(k), "active": k in hs_engine.HSK}
                   for k, v in sorted(by_code.items(), key=lambda x: -len(x[1]))][:4]
+    # 12/7 채채: 답에 따라 1위 코드가 실제로 바뀌는 질문이면, 1위를 미리 골라 두지 않고 질문부터 답하게 한다
+    # (화면은 required면 후보를 미리 선택하지 않는다). 이미 적은 재질과 어긋나는 답(다른 재질 버튼)은 세지 않는다
+    asked = kq if (ask and kq and ask["text"] == kq[0]) else uq if (ask and uq and ask["text"] == uq[0]) else None
+    if asked and not ask["required"]:
+        mine = hs_engine.find_materials(inp.get("material") or "")
+        firsts = set()
+        for label, opt in asked[1]:
+            theirs = hs_engine.find_materials(opt.get("material") or "")
+            if mine and theirs and theirs[0][2] != mine[0][2]:
+                continue
+            top = hs_engine.decide(apply_answer(inp, noun, kind, label)).get("candidates") or []
+            firsts.add(top[0] if top else None)
+        if len(firsts) >= 2:
+            ask["required"] = True
+    if ask and ask.get("options"):
+        if said_unknown and ask["required"]:
+            ask["unknown"] = True
+        elif said_unknown:
+            ask = None  # 답이 달라도 1위가 같은 질문이면 '모르겠음'으로 그냥 넘어간다
+        else:
+            ask["options"] = ask["options"] + [UNKNOWN]
+    similar = similar_case(cases, inp, set(picked), hs_engine.HSK)
+    if similar:
+        similar["label"] = short_label(similar["hsk10"])
     spread = len({c[:4] for c in picked}) > 1 and unknown
     for i, code in enumerate(picked):
         labels = hs_engine.path_labels(code)
@@ -411,7 +515,9 @@ def main():
         split_heads = sorted(h for h, n in heads.items() if n >= 2)
     if d.get("kind") in BROKER_KINDS:
         broker = {"reason": BROKER_KINDS[d.get("kind")]}
-    elif len(split_heads) >= 2:
+    if said_unknown and ask:
+        broker = {"reason": "질문에 '모르겠음'으로 답하셨어요. 이 답에 따라 코드가 달라질 수 있어요."}
+    elif broker is None and len(split_heads) >= 2:
         broker = {"reason": f"같은 물품이 관세청에서 {', '.join(h[:2] + '.' + h[2:] for h in split_heads)}호로 나뉘어 결정된 적이 있어요."}
     return {"candidates": out, "primary": d.get("primary"), "held": bool(d.get("held")),
             "question": d.get("question"), "version_id": version,
@@ -419,6 +525,10 @@ def main():
             "why": ["고리와 장식의 재질이 다를 수 있어, 어떤 부분이 물품의 주된 기능을 하는지 먼저 확인해요."] if keyring_check
                 else shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
             "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker,
+            # 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만, 화면이 후보 하나로 더한다)
+            "similar_case": similar,
+            # 적은 재질(답 반영)과 다른 재질의 류 · 호 앞자리 (AI 의견이 이쪽 코드를 고르면 화면이 표시하지 않음)
+            "other_material_prefixes": other_material_prefixes(my_mat[0][2]) if my_mat else [],
             # 답을 반영한 뒤의 재질 (화면이 혜윰 확정 목록 줄의 재질과 비교할 때 씀)
             "material_used": inp.get("material") or None,
             # 답을 반영한 뒤의 용도 (혜윰 확정 목록 줄의 용도와 비교 · 옵션에 저장)

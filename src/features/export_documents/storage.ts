@@ -2,8 +2,9 @@
 // 수출신고서 탭도 load_store()로 같은 값을 읽는다.
 // PR #11 리뷰 반영: 초안 목록은 따로 저장하고, 저장·삭제할 때마다 저장소에서 다시 읽어 고친다.
 // (먼저 열어 둔 다른 탭이 예전 초안 목록으로 덮어쓰지 않게)
+import { is_country_code } from "./countries";
 import { ORIGIN, blank_bank, fresh_doc, fresh_store, incoterm_code, terms_place_of } from "./defaults";
-import type { Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
+import type { AccessoryEntry, Bank, BankAccount, CiplDoc, CiplStore, Draft } from "./types";
 
 export const STORE_KEY = "eyum_export_documents_v1";
 export const DRAFTS_KEY = "eyum_export_documents_drafts_v1";
@@ -17,7 +18,7 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.shipper = { ...base.shipper, ...(raw?.shipper ?? {}) };
   // 12/05: CI·PL Tel을 하나로 합침. 예전 저장값의 PL Tel은 버리고 Tel 하나를 CI·PL 모두에 쓴다
   delete (doc.shipper as Partial<Record<string, string>>).pl_tel;
-  // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (화면에는 회색 예시가 보임, 12/01)
+  // 예전 기본값의 [등록번호] 같은 자리표시는 빈 칸으로 바꾼다 (12/01)
   for (const k of Object.keys(doc.shipper) as (keyof CiplDoc["shipper"])[]) if (/^\s*\[.*\]\s*$/.test(doc.shipper[k])) doc.shipper[k] = "";
   doc.bank = { ...base.bank, ...(raw?.bank ?? {}) };
   // Terms of delivery는 인코텀즈 코드만 저장 (예전 "FOB BUSAN"은 "FOB"로, 장소는 서류에 찍을 때 Port of Loading 등에서 붙임, 12/07)
@@ -34,13 +35,25 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   // 예전 저장값은 나눈 기록이 없다 → 이미 나눈 주소가 있으면 지금 한 줄을 나눈 것으로 본다 (불러오자마자 막히지 않게)
   doc.addr_split_from = typeof raw?.addr_split_from === "string" ? raw.addr_split_from : doc.buyer.line1.trim() ? doc.addr_raw.trim() : "";   // 원산지는 KOREA 고정 (예전 저장값·초안의 빈 칸이나 다른 값도 KOREA로, 12/07)
   doc.bank_id = typeof raw?.bank_id === "string" ? raw.bank_id : null;
-  doc.buyer_from = raw?.buyer_from === "sg" || raw?.buyer_from === "fr" ? raw.buyer_from : null;
+  doc.buyer_from = is_country_code(raw?.buyer_from) ? raw.buyer_from : null;
   doc.no_accessories_ok = raw?.no_accessories_ok === true;
+  doc.review_on = raw?.review_on === true;   // 예전 저장값은 표시 끔 (PI 반영·[누락 확인] 후 켜짐)
   doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;
   doc.currency = typeof raw?.currency === "string" && raw.currency ? raw.currency : base.currency;   // 예전 저장값은 USD
   doc.items = { ...(raw?.items ?? {}) };
-  doc.accessories = { ...(raw?.accessories ?? {}) };
-  doc.cases = Array.isArray(raw?.cases) && raw.cases.length ? raw.cases.map((c) => ({ no: Number(c.no) || 1, type: String(c.type ?? "") })) : base.cases;
+  // 부속물품은 수량·단가만 남긴다. 예전 저장값의 박스 번호·직접 넣은 N.W·G.W와 박스(Case) 목록은 버리고 CTN 값으로 다시 계산한다 (12/07)
+  const acc_raw = raw?.accessories && typeof raw.accessories === "object" ? raw.accessories : {};
+  doc.accessories = Object.fromEntries(Object.entries(acc_raw).map(([id, e]) => {
+    const x = (e ?? {}) as Partial<AccessoryEntry>;
+    return [id, { qty: Number(x.qty) || 0, price: x.price == null || !Number.isFinite(Number(x.price)) ? null : Number(x.price) }];
+  }));
+  delete (doc as Partial<Record<string, unknown>>).cases;
+  // 부속물품 혼합 박스 수: 예전 저장값(품목별 박스)에는 없음 → 1 (12/08)
+  const ab = raw?.acc_boxes;
+  doc.acc_boxes = typeof ab === "number" && Number.isInteger(ab) && ab >= 1 ? ab : 1;
+  // FTA 문안: 협정 이름과 켤 때의 품목·원산지 범위가 함께 있어야 켠 것으로 본다 (범위가 없는 저장본은 다시 확인, #39 7차 재확인 2)
+  doc.fta_decl_for = typeof raw?.fta_decl_for === "string" && raw.fta_decl_for ? raw.fta_decl_for : null;
+  doc.fta_decl_scope = doc.fta_decl_for && typeof raw?.fta_decl_scope === "string" ? raw.fta_decl_scope : null;
   return doc;
 }
 
@@ -86,7 +99,8 @@ export function load_store(): CiplStore {
     write_drafts(saved.drafts);
   }
   const store: CiplStore = {
-    doc: normalize_doc(saved.doc),
+    // 빨간 누락 표시는 화면을 열 때마다 끈다. 이번에 PI를 반영하거나 [누락 확인]을 누르면 켜진다 (12/07 요청: PI 올리기 전에는 빨간 표시 없음)
+    doc: { ...normalize_doc(saved.doc), review_on: false },
     view: saved.view === "PL" ? "PL" : "CI",
     fold: { ...base.fold, ...(saved.fold ?? {}) },
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
@@ -136,14 +150,38 @@ export function save_banks(list: BankAccount[]): boolean {
 export const bank_of = (a: BankAccount): Bank => ({ bank: a.bank, branch: a.branch, addr: a.addr, name: a.name, no: a.no, swift: a.swift });
 
 // ---------- 초안 ----------
-export function load_drafts(): Draft[] {
+/** 저장소의 초안 목록 그대로 (정리 전). 초안 저장소가 아직 없으면 예전 자리(저장값 안)의 초안을 읽는다 */
+/** 초안 소유자 값: 로그인한 사람의 이메일, 없으면 "이 브라우저" (CI/PL 목록과 HOME이 같은 기준으로 거른다, #39 3차 리뷰) */
+export const draft_owner = (email?: string | null) => (typeof email === "string" && email.trim()) || "이 브라우저";
+
+export function raw_drafts(): unknown[] {
   if (typeof window === "undefined") return [];
-  // 초안 저장소가 아직 없으면 예전 자리(저장값 안)의 초안을 읽는다
-  const list = read_json<Draft[]>(DRAFTS_KEY) ?? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts ?? null;
-  return Array.isArray(list) ? list.map((d) => ({ ...d, doc: normalize_doc(d.doc) })) : [];
+  const list = read_json<unknown[]>(DRAFTS_KEY) ?? read_json<{ drafts?: unknown[] }>(STORE_KEY)?.drafts ?? null;
+  return Array.isArray(list) ? list : [];
 }
 
-function write_drafts(list: Draft[]): boolean {
+/**
+ * 저장된 초안 1건을 화면에서 쓸 수 있게 정리한다. 형식이 깨져 열 수 없으면 null (12/07 HOME 연결: 초안 하나가 깨져도
+ * 목록 전체·임시 저장·삭제가 오류로 멈추지 않게, 그 초안만 뺀다)
+ */
+export function parse_draft(d: unknown): Draft | null {
+  if (typeof d !== "object" || d === null || Array.isArray(d)) return null;
+  const w = d as Partial<Draft>;
+  if (typeof w.id !== "string" || !w.id) return null;
+  try {
+    return { ...w, doc: normalize_doc(w.doc) } as Draft;
+  } catch {
+    return null;
+  }
+}
+
+const load_drafts_of = (list: unknown[]) => list.flatMap((d) => { const w = parse_draft(d); return w ? [w] : []; });
+
+export function load_drafts(): Draft[] {
+  return load_drafts_of(raw_drafts());
+}
+
+function write_drafts(list: unknown[]): boolean {
   try {
     window.localStorage.setItem(DRAFTS_KEY, JSON.stringify(list));
     return true;
@@ -152,14 +190,16 @@ function write_drafts(list: Draft[]): boolean {
   }
 }
 
-/** 같은 id가 있으면 바꾸고, 없으면 맨 앞에 넣는다. 항상 저장소의 최신 목록을 기준으로 고친다 */
+const id_of = (d: unknown) => (typeof d === "object" && d !== null ? (d as { id?: unknown }).id : undefined);
+
+/** 같은 id가 있으면 바꾸고, 없으면 맨 앞에 넣는다. 항상 저장소의 최신 목록을 기준으로 고치고, 열 수 없는(깨진) 초안도 지우지 않고 그대로 둔다 */
 export function upsert_draft(draft: Draft): { ok: boolean; drafts: Draft[] } {
-  const now = load_drafts();
-  const drafts = now.some((d) => d.id === draft.id) ? now.map((d) => (d.id === draft.id ? draft : d)) : [draft, ...now];
-  return { ok: write_drafts(drafts), drafts };
+  const now = raw_drafts();
+  const list = now.some((d) => id_of(d) === draft.id) ? now.map((d) => (id_of(d) === draft.id ? draft : d)) : [draft, ...now];
+  return { ok: write_drafts(list), drafts: load_drafts_of(list) };
 }
 
 export function remove_draft(id: string): { ok: boolean; drafts: Draft[] } {
-  const drafts = load_drafts().filter((d) => d.id !== id);
-  return { ok: write_drafts(drafts), drafts };
+  const list = raw_drafts().filter((d) => id_of(d) !== id);
+  return { ok: write_drafts(list), drafts: load_drafts_of(list) };
 }

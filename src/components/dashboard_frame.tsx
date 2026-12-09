@@ -89,7 +89,8 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
           <span className="breadcrumb_chevron" aria-hidden="true" />
           <strong>{active?.title ?? "홈"}</strong>
         </span>
-        <CountrySelect country_code={country?.code} />
+        {/* 자기 국가 선택을 쓰는 탭(country_picker: "own")은 이 자리에 탭 화면이 버튼을 띄운다 (CI/PL [국가 선택], 12/08) */}
+        {active?.country_picker === "own" ? <div id="top_bar_tools" /> : <CountrySelect country_code={country?.code} />}
       </header>
       <main id="main_content" className="main_content">{children}</main>
     </div>
