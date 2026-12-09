@@ -10,7 +10,7 @@ import type { SourceReference } from '../services/source_reference';
 import { optional_row_keys } from '../services/review_display';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
-import { note_untranslated } from '../services/precaution_note';
+import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
 import styles from '../../../app/labels/labels.module.css';
 
 type Nutrition = ReturnType<typeof review_nutrition_label>;
@@ -21,21 +21,34 @@ type Open = { key: string; top: number; left: number; text: string };
 // 12/4: 굵은 항목명 클릭 → 관련 법령 조항 팝업(조항 번호·한국어 요약만). 라벨 문구(값) 클릭의 원문·수정 팝업과 따로 동작한다.
 type Law = { id: string; title: string; top: number; left: number; clauses: RowClause[] };
 
-function tip_text(row: DraftRow): string {
-  if (row.status === 'edited') return '직접 수정한 문구 · 한국어 뜻 확인 필요';
-  // AI 번역 줄: 한국어 원문과 AI 역번역을 구분해서 보여 준다.
-  if (row.ai) return [row.ai.source_lang === 'ko' ? `한국어 원문: ${row.ai.source_text}` : `영문 원문: ${row.ai.source_text}`, `AI 역번역: ${row.ai.back_ko || '없음'}`, row.ai.uncertain ? 'AI 번역 확인 필요' : 'AI 번역 · 법령 적합성 미확인'].join('\n');
-  return row.meaning ?? '한국어 뜻 확인 필요';
-}
-function Term({ row, editing, on_open }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void }) {
+// 12/8: 한국어 뜻 문구 결정은 services/meaning_display.ts(row_tip, 순수 함수·테스트 있음)로 옮겼다.
+function Term({ row, editing, on_open, untranslated = false }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
   const tip_id = `label_tip_${row.key}`;
   const key_down = (event: KeyboardEvent<HTMLElement>) => { if (on_open && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); on_open(event); } };
-  return <span className={`${styles.term} ${on_open ? styles.term_editable : ''}`} tabIndex={0} aria-describedby={editing ? undefined : tip_id}
+  // untranslated: 번역되지 않은 원문이 라벨 문구 자리에 있음 → 보류 색으로 표시하고 인쇄·PDF 복사본에 "[번역 필요 · 미번역 원문]" 표식을 붙이는 표지(label_export.mark_untranslated). 한국어 뜻 툴팁은 그대로 보인다.
+  return <span className={`${styles.term} ${on_open ? styles.term_editable : ''} ${untranslated ? styles.sheet_pending : ''}`} {...(untranslated ? { 'data-label-untranslated': '' } : {})} tabIndex={0} aria-describedby={editing ? undefined : tip_id}
     data-editing={editing || undefined} role={on_open ? 'button' : undefined} aria-haspopup={on_open ? 'dialog' : undefined} aria-expanded={on_open ? editing : undefined}
     onClick={on_open} onKeyDown={on_open ? key_down : undefined}>
     {text_segments(row.text, row.emphasis).map((seg, i) => seg.bold ? <strong key={i}>{seg.text}</strong> : <span key={i}>{seg.text}</span>)}
-    {!editing && <span id={tip_id} role="tooltip" lang="ko" className={styles.tip}>{tip_text(row)}</span>}
+    {!editing && <span id={tip_id} role="tooltip" lang="ko" className={styles.tip}>{row_tip(row)}</span>}
   </span>;
+}
+// 12/8(번역 2차): 원재료 줄은 구성품명·원재료·원산지 조각마다 따로 한국어 뜻 툴팁을 보인다(줄 문구와 정확히 대응하는 조각 정보가 있을 때만, 문구가 바뀌면 자동 무효).
+// 문구·순서·굵게 표시(알레르기 강조)는 그대로이고, 툴팁(role=tooltip)은 인쇄·PDF 복사본에서 제거된다. 바깥 줄에는 .term 대신 클릭 편집만 둬 조각 툴팁끼리 겹쳐 열리지 않는다.
+function PartsText({ row, editing, on_open, untranslated }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated: boolean }) {
+  const parts = row_parts(row)!;
+  const emph = (a: number, b: number) => (row.emphasis ?? []).filter(e => e.end > a && e.start < b).map(e => ({ start: Math.max(e.start, a) - a, end: Math.min(e.end, b) - a }));
+  const piece = (a: number, b: number, k: string) => text_segments(row.text.slice(a, b), emph(a, b)).map((seg, i) => seg.bold ? <strong key={`${k}${i}`}>{seg.text}</strong> : <span key={`${k}${i}`}>{seg.text}</span>);
+  const nodes: React.ReactNode[] = [];
+  let at = 0;
+  parts.forEach((p, i) => {
+    if (p.start > at) nodes.push(...piece(at, p.start, `g${i}`));
+    nodes.push(<span key={`p${i}`} className={styles.part} tabIndex={0}>{piece(p.start, p.end, `t${i}`)}<span role="tooltip" lang="ko" className={styles.tip}>{p.ko}</span></span>);
+    at = p.end;
+  });
+  if (at < row.text.length) nodes.push(...piece(at, row.text.length, 'tail'));
+  return <span className={`${on_open ? styles.term_editable : ''} ${untranslated ? styles.sheet_pending : ''}`} {...(untranslated ? { 'data-label-untranslated': '' } : {})} role={on_open ? 'button' : undefined} aria-haspopup={on_open ? 'dialog' : undefined} aria-expanded={on_open ? editing : undefined}
+    data-editing={editing || undefined} onClick={on_open} onKeyDown={on_open ? (event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); on_open(event); } }) : undefined}>{nodes}</span>;
 }
 // untranslated: 번역되지 않은 주의 문구 원문. 인쇄·PDF 복사본에서 "[번역 필요 · 미번역 원문]" 표시를 붙이는 데 쓰는 표식이다(label_export.print_label).
 function Pending({ text, editing, on_open, untranslated = false }: { text: string; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
@@ -80,12 +93,14 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
 
 // 항목명(굵은 글씨). 연결된 법령 조항이 있을 때만 눌러서 열 수 있고, 없으면 지금처럼 글자만 보인다(근거 없는 팝업·조항 생성 금지).
 // 인쇄용 복사본에서는 label_export의 print_label이 data-law-trigger의 버튼 속성을 지운다.
-function Heading({ id, title, colon = true, clauses, active, on_open }: { id: string; title: string; colon?: boolean; clauses: RowClause[]; active: boolean; on_open: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, law: Omit<Law, 'top' | 'left'>) => void }) {
+function Heading({ id, title, colon = true, hint, clauses, active, on_open }: { id: string; title: string; colon?: boolean; hint?: string; clauses: RowClause[]; active: boolean; on_open: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, law: Omit<Law, 'top' | 'left'>) => void }) {
   const text = colon ? `${title}:` : title;
-  if (!clauses.length) return <strong>{text}</strong>;
+  // 12/8: 항목명에도 한국어 뜻(초안 줄의 한국어 항목명)을 마우스 오버로 보여 준다. 툴팁은 인쇄·PDF 복사본에서 제거된다(role=tooltip). 법령 팝업 클릭은 그대로.
+  const tip = (node: React.ReactNode) => hint ? <span className={styles.hint}>{node}<span role="tooltip" lang="ko" className={styles.tip}>{hint}</span></span> : node;
+  if (!clauses.length) return tip(<strong>{text}</strong>);
   const law = { id, title, clauses };
-  return <strong className={styles.law_term} data-law-trigger="" role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={active}
-    onClick={event => on_open(event, law)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); on_open(event, law); } }}>{text}</strong>;
+  return tip(<strong className={styles.law_term} data-law-trigger="" role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={active}
+    onClick={event => on_open(event, law)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); on_open(event, law); } }}>{text}</strong>);
 }
 function LawPopup({ law, on_close }: { law: Law; on_close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -138,11 +153,11 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
     set_open(null);
     set_law({ ...next, top: r.bottom - w.top + 6, left: Math.max(0, Math.min(r.left - w.left, w.width - width)) });
   };
-  const heading = (id: string, title: string, keys: string[], colon = true) => <Heading id={id} title={title} colon={colon} clauses={country_code ? clauses_for_rows(country_code, keys) : []} active={law?.id === id} on_open={open_law} />;
+  const heading = (id: string, title: string, keys: string[], colon = true, hint?: string) => <Heading id={id} title={title} colon={colon} hint={hint} clauses={country_code ? clauses_for_rows(country_code, keys) : []} active={law?.id === id} on_open={open_law} />;
   const open_row = open ? rows.find(row => row.key === open.key) : undefined;
   // 12/7: 번역 전 주의 문구(사용자가 쓴 원문)는 정상 번역문처럼 보이지 않게 보류 색으로 보인다(원문은 그대로 유지).
   const view = (row: DraftRow) => row.text
-    ? (note_untranslated(row) ? <Pending text={row.text} editing={open?.key === row.key} on_open={opener_for(row)} untranslated /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} />)
+    ? (row_parts(row) ? <PartsText row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} />)
     : <Pending text={placeholder} editing={open?.key === row.key} on_open={opener_for(row)} />;
   return <div ref={wrap} className={styles.sheet_wrap}>
     <div className={styles.sheet} data-label-sheet="" lang={country_code === 'fr' ? 'fr' : 'en'}>
@@ -150,10 +165,10 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
     {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
-        <p>{heading('nutrition',nutrition.title,['nutrition'],false)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
-        <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row">{n.name}</th><td>{n.value ?? placeholder}</td></tr>)}</tbody></table>
+        <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
+        <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? placeholder}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>
-        {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator']) : heading(row.key, row.title, [row.key])} {view(row)}
+        {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}
       </p>)}
     </div>
     {law && <LawPopup law={law} on_close={close_law} />}

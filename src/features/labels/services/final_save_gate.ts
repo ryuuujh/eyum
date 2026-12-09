@@ -20,13 +20,13 @@ export type FinalBlocker = { id: string; title: string; lines: string[] };
 export const final_blocking_action_ids = ['translate', 'pending', 'product_values', 'ai_check', 'input_errors'] as const;
 // 의도적으로 막지 않는 조치 항목(화면에는 계속 "조치 필요"로 보인다 — 정책 결정 전까지 막지 않음):
 //  product_fields 제품 관리 미확인 항목(라벨 문구와 직접 연결되지 않는 것이 섞여 있음), nutrition_held 영양 계산 보류(영양표 의무는 품목·면제 조건 확인 필요),
-//  allergen_check 알레르기 확인 필요(원재료명 기반 누락 의심 후보 포함 — "의심"을 곧바로 필수로 만들지 않음)
+//  allergen_check 알레르기 확인 필요(교차접촉 미확인 등 — 12/9: 원재료명 기반 누락 의심은 아래 allergen_suspected로 따로 막는다)
 export const final_nonblocking_action_ids = ['product_fields', 'nutrition_held', 'allergen_check'] as const;
 // 12/8 보완 — 같은 세 항목을 다시 나눠 본 결과(8가지 상황과 현재 처리):
 //  1 라벨에 영향 없는 제품 관리 미확인 → 비차단.
 //  2 필수 문구와 연결된 미확인 원자료(원재료·제품명·내용량·보관 등) → 그 원자료로 채우는 라벨 줄이 비거나 보류가 되므로 pending/product_values/translate로 이미 차단됨(product_fields 자체는 비차단).
 //  3 영양표 적용 의무 미확정 / 4 적용 영양표의 필수값 누락 → 현재 구분할 수 없다: 영양표 적용 여부(품목·면제·제공량)를 시스템이 판정하지 않고 영양표는 전부 표시되거나 전부 보류된다. **정책 결정 필요**(그래서 nutrition_held는 비차단).
-//  5 원재료명만 근거로 한 알레르기 의심 → 비차단(함유를 확정하지 않음). 사용자 확인·해결 절차(의심 후보를 "확인함"으로 표시하는 기능)는 아직 없다 → **정책 결정 필요**.
+//  5 원재료명만 근거로 한 알레르기 의심 → 12/9(발견 사항 49 · 채주현 PR #40 수정 요청)부터 **차단**(allergen_suspected). 함유를 확정하는 것이 아니라 "제품 관리에서 확인되지 않음"을 막는다. 풀리는 조건: 제품 관리에 같은 분류의 알레르기 등록(원재료 확인된 구성품). "해당 없음" 확인은 제품 관리에 원재료별 해당 없음 표현이 없어 팀 협의 필요.
 //  6 명시 등록 알레르기가 라벨 문구에 반영되지 않음 → 차단(allergen_omitted).
 //  7 해결되지 않은 함유·교차접촉 의미 변조 → 알레르기 줄이 "보류"가 되어 pending으로 차단(사용자가 줄을 직접 확인·수정하면 해제).
 //  8 일반 참고·법령 적용 조건 검토 → 비차단.
@@ -93,11 +93,17 @@ export function final_reasons_for(snapshot: { key: string | null; reasons: strin
   if (snapshot.key !== key) return [...new Set([...closure, '최종 저장 조건을 확인할 수 없어요(화면이 바뀌었어요) · 다시 시도하세요'])];
   return [...new Set([...closure, ...snapshot.reasons])];
 }
-export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[] }): FinalBlocker[] {
+// untranslated_rows: 미리보기·PDF 표식과 같은 판정(row_untranslated)으로 미번역인 줄의 항목명. 검토 결과의 "현지어 번역 필요"에 이미 있는 줄은 중복하지 않고, 번역 표시가 사라진 한국어 잔존·목표 언어가 아닌 문구 등 나머지를 같이 막는다(12/8 번역 2차).
+// allergen_suspicions: 원재료명에 알레르기 단서가 있는데 제품 관리에 등록(원재료 확인된 구성품의 같은 분류)되지 않은 의심(allergen_summary().unresolved). 12/9(발견 사항 49) 수정 요청으로 최종 저장을 막는다 — 라벨 문구, AI 후보, 교차접촉 등록으로는 풀리지 않는다.
+export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[] }): FinalBlocker[] {
   const out: FinalBlocker[] = [];
   if (input.missing_inputs.length) out.push({ id: 'required_inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
   if (!input.result) { out.push({ id: 'not_ready', title: '라벨 검토 결과를 아직 만들 수 없어요', lines: [] }); return out; }
   for (const item of input.result.action) if ((final_blocking_action_ids as readonly string[]).includes(item.id)) out.push({ id: item.id, title: item.title, lines: item.lines });
+  const known = out.filter(b => b.id === 'translate').flatMap(b => b.lines);
+  const extra = (input.untranslated_rows ?? []).filter(name => !known.some(l => l.startsWith(name)));
+  if (extra.length) out.push({ id: 'untranslated', title: `번역되지 않은 문구 ${extra.length}개`, lines: extra });
+  if (input.allergen_suspicions?.length) out.push({ id: 'allergen_suspected', title: `원재료 알레르기 확인 필요 ${input.allergen_suspicions.length}건 — 제품 관리에서 해당 원재료의 알레르기를 등록하거나 "해당 없음"으로 확인해야 최종 저장할 수 있어요`, lines: input.allergen_suspicions });
   if (input.allergen_omissions?.length) out.push({ id: 'allergen_omitted', title: `등록된 직접 함유 알레르기가 라벨에 직접 함유로 표시되지 않음 ${input.allergen_omissions.length}개`, lines: input.allergen_omissions });
   return out;
 }

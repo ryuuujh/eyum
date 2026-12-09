@@ -1,6 +1,8 @@
 import type { DraftRow } from './label_generator';
 import type { review_nutrition_label } from './nutrition_label';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { row_untranslated, row_meaning_plain } from './meaning_display.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { text_segments } from './text_segments.ts';
 
 // 12/3 PM 요청: 라벨 탭 오른쪽 위 [엑셀]·[PDF] 내보내기.
@@ -15,8 +17,8 @@ export type ExportMeta = { product_name: string; country: 'fr' | 'sg'; pack: 'un
 
 // 필수 문구 목록의 상태 배지와 같은 이름.
 export function status_name(row: DraftRow): string {
-  if (row.status === 'edited') return '직접 수정';
-  if (row.source_fill?.translate) return '번역 필요';
+  if (row.status === 'edited') return row_untranslated(row) ? '번역 필요' : '직접 수정';   // 12/8: 직접 입력 원문이 번역 전이면 상태 이름도 같은 판정
+  if (row.source_fill?.translate || row_untranslated(row)) return '번역 필요';
   if (row.ai && !row.ai.uncertain && row.status === 'candidate') return 'AI 번역';
   if (row.status === 'pending') return '확인 필요';
   return row.mock_translation ? '모의 번역' : '자동 생성';
@@ -39,7 +41,7 @@ export function label_sheet_rows(rows: DraftRow[], nutrition: Nutrition | null, 
   const header = ['번호', '항목', '라벨 표시 항목', '라벨 문구', '한국어 뜻', '상태'];
   const lines = rows.map((row, i) => [String(i + 1), row.label_ko, row.title,
     row.key === 'nutrition' && !row.text && nutrition ? '아래 영양표' : row.text,
-    row.ai ? `${row.ai.source_lang === 'ko' ? '한국어' : '영문'} 원문: ${row.ai.source_text} · AI 역번역: ${row.ai.back_ko}` : row.meaning ?? '', row.text || (row.key === 'nutrition' && nutrition) ? status_name(row) : '미입력']);
+    row.ai ? `${row.ai.source_lang === 'ko' ? '한국어' : '영문'} 원문: ${row.ai.source_text} · AI 역번역: ${row.ai.back_ko}` : (row_meaning_plain(row) ?? ''), row.text || (row.key === 'nutrition' && nutrition) ? status_name(row) : '미입력']);
   const nutrition_title = nutrition ? `${nutrition.title} (${nutrition.basis}) · 검토용` : null;
   const nutrition_rows = nutrition ? nutrition.rows.map(n => [n.name, n.ko, n.value ?? '확인 필요']) : [];
   return { info, header, lines, nutrition_title, nutrition_rows };
@@ -101,6 +103,8 @@ export function mark_untranslated(copy: Element): void {
   copy.querySelectorAll('[data-label-untranslated]').forEach(el => {
     const tag = document.createElement('strong');
     tag.textContent = '[번역 필요 · 미번역 원문] ';
+    tag.setAttribute?.('data-label-review-note', '');   // 12/8: 한국어 검토용 안내(라벨 문구가 아님)임을 표시
+
     tag.style.cssText = 'color:#b42318';
     el.prepend(tag);
     el.removeAttribute('data-label-untranslated');
@@ -110,6 +114,7 @@ export function print_label(source: Element, meta: ExportMeta): { ok: true } | {
   const box = document.createElement('div');
   box.id = 'label_print_box';
   const copy = source.cloneNode(true) as Element;
+  copy.querySelectorAll?.('[role="tooltip"]')?.forEach(el => el.remove());   // 12/8: 한국어 뜻 툴팁은 인쇄하지 않는다
   const split = split_sheet_copy(copy, meta.part ?? 'all');
   if (!split.ok) return split;
   // 12/4: 항목명 법령 팝업용 클릭 속성은 인쇄·PDF 복사본에 남기지 않는다(글자만 남김).

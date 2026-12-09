@@ -7,7 +7,11 @@ export type DraftRow = { key: string; title: string; label_ko: string; text: str
   source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean };
   // 12/4: AI 번역 정보(원문·AI 역번역 구분 표시용)와 굵게 표시 위치(검증된 알레르기 분류로 화면 코드가 계산, AI 서식 아님).
   ai?: { source_text: string; source_lang: 'ko' | 'en'; back_ko: string; model: string; uncertain: boolean; note: string; checks?: number };
-  emphasis?: { start: number; end: number }[] };
+  emphasis?: { start: number; end: number }[];
+  // 12/8(번역 2차): 현지어 문구의 AI 한국어 역번역. for_text = 이 역번역이 대응하는 정확한 표시 문구(문구가 바뀌면 for_text와 달라져 자동으로 무효). 번역문 자체는 바꾸지 않는다.
+  back?: { for_text: string; ko: string; model: string; uncertain: boolean; note: string };
+  // 원재료 줄의 조각별(구성품명·원재료·원산지) 한국어 뜻. parts_for = 조각이 대응하는 정확한 줄 문구(다르면 무효). start/end는 줄 문구의 글자 위치.
+  parts?: { start: number; end: number; ko: string }[]; parts_for?: string };
 export type LabelDraft = { key: string; source_signature: string; country: LabelCountry; pack: LabelPack; rows: DraftRow[]; edited: boolean; production_signature?: string };
 
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
@@ -83,7 +87,7 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
 }
 export function edit_draft(draft: LabelDraft, key: string, text: string): LabelDraft {
   if (!draft.rows.some(row => row.key === key && row.text !== text)) return draft;
-  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, ai: undefined, emphasis: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
+  return { ...draft, edited: true, rows: draft.rows.map(row => row.key === key ? { ...row, text, meaning: null, mock_translation: undefined, source_fill: undefined, ai: undefined, back: undefined, parts: undefined, parts_for: undefined, emphasis: undefined, status: 'edited', reason: '사용자 수정 · 한국어 뜻 및 법적 표시 내용 재검토 필요' } : row) };
 }
 // 12/3 박진혁: 직접 고친 줄을 자동 생성 원본 줄로 되돌린다(문구·한국어 뜻·상태·사유 모두 원본 그대로).
 // 원본과 같은 문구를 "직접 수정"으로 남기지 않기 위해 edit_draft 대신 쓴다. 다른 제품·원자료의 원본이면 바꾸지 않는다.

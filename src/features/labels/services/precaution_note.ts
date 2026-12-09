@@ -82,3 +82,13 @@ export function note_issue_text(row: DraftRow | undefined, entry: NoteEntry | un
   const retry = Object.hasOwn(note_retry_ms, entry.status) ? ` · 잠시 뒤 입력창을 다시 벗어나면 다시 시도해요(약 ${Math.round(note_retry_ms[entry.status] / 60000)}분)` : '';
   return `AI 번역 미적용 · ${entry.message ?? '실패'}${retry}`;
 }
+// 12/8(번역 1차 개선 · 05번): 12/8 수정 이전에 저장된 SG 직접 입력 주의 문구(영어)는 영어 판별 결과가 저장되지 않아 복원하면 "번역 필요"로 남는다.
+// 저장본을 열 때 메모리에서만 다시 판별한다: SG·직접 입력(edited)·AI 정보 없음·번역 여부 표시(source_fill) 없음·명확한 영어일 때만 번역 불필요로 표시하고, 한국어·혼합·FR·짧은 문구는 그대로 둔다.
+// 저장본은 자동으로 덮어쓰지 않는다(사용자가 저장해야 반영). 영어 판별은 한국어 뜻·법령 적합성 검증 완료가 아니다.
+export function reclassify_saved_note(draft: LabelDraft): LabelDraft {
+  if (draft.country !== 'sg') return draft;
+  const row = draft.rows.find(r => r.key === note_row_key);
+  if (!row || row.status !== 'edited' || !row.text.trim() || row.ai || row.source_fill !== undefined || !clearly_english(row.text)) return draft;
+  return { ...draft, rows: draft.rows.map(r => r.key === note_row_key ? { ...r, source_fill: { field: 'manual.precaution', language: 'en' as const, translate: false },
+    reason: `${r.reason} · 영어 원문 그대로 사용(저장본을 열 때 번역 불필요로 다시 판단 · 문구·한국어 뜻·법령 적합성은 확인 필요)` } : r) };
+}

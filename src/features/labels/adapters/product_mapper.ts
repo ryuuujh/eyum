@@ -26,9 +26,13 @@ export function map_product(product: ProductResponse) {
     if (!c.nutrition_source_confirmed || !c.basis_matches) review_reasons.push(`${c.name}: 영양자료 또는 기준 단위 확인 필요`);
     if (confirmed_value(c.cross_contact)===null && c.cross_contact?.status!=='not_applicable') review_reasons.push(`${c.name}: 교차접촉 확인 필요`);
   }
-  const nutrition_held = (source.nutrition.heldReasons as string[]).slice();
+  const all_volume0 = components.length > 0 && components.every(c => ['mL','L'].includes(c.unit));
+  // 12/9(51): 부피(mL·L) 기준 제품은 제품 관리가 항상 남기는 "실중량이 없어 100g당 계산 보류"를 보류 사유로 올리지 않는다(100mL당으로 계산, 밀도 없이 환산하지 않음). 그 밖의 보류 사유는 그대로.
+  const nutrition_held = (source.nutrition.heldReasons as string[]).filter(r => !(all_volume0 && /실중량이 없어 100g당 계산 보류/.test(r)));
   if (!components.length || components.some(c=>!c.nutrition_source_confirmed||!c.basis_matches)) nutrition_held.push('구성품 영양자료 확인 또는 단위 검증 필요');
-  if (source.nutrition.per100g===null||source.nutrition.totalWeightG===null) nutrition_held.push('100g당 환산 보류');
+  // 12/9(발견 사항 51): 구성품이 모두 부피(mL·L) 기준이면 100g당 환산 보류는 정상 상태(밀도 없이 환산하지 않음)라 보류 사유로 올리지 않는다(100mL당으로 계산).
+  const all_volume = components.length > 0 && components.every(c => ['mL','L'].includes(c.unit));
+  if (!all_volume && (source.nutrition.per100g===null||source.nutrition.totalWeightG===null)) nutrition_held.push('100g당 환산 보류');
   const net_field = get('product.net_content_value');
   const net = confirmed_value(net_field);
   if (net===null) review_reasons.push('총 내용량 확인 필요');

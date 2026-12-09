@@ -223,14 +223,14 @@ test('기존 번역(교차접촉·보관)에도 같은 규칙 적용: 교차접�
 // ───── 화면·서버 연결(구조) ─────
 test('연결: 입력창을 벗어날 때만 요청, 입력 중 호출 없음, 같은 원문 재요청 방지, 번역 필요 표시·승인 확인·민감정보 검사 경로',()=>{
  const ws=src_file('components/label_workspace.tsx');
- assert.ok(ws.includes('onBlur={request_note}')&&!/onChange=\{[^}]*request_note/.test(ws),'onBlur에서만 요청');
+ assert.ok(ws.includes('onBlur={()=>{set_note_focus(false);request_note();}}')&&!/onChange=\{[^}]*request_note/.test(ws),'onBlur에서만 요청');
  assert.ok(ws.includes('const known=note_store[entry_key]')&&ws.includes('if(known&&!note_can_retry(known,now_ms()))')&&ws.includes('if(note_inflight.current.has(entry_key))return;')&&ws.includes("'/api/labels/translate_note'"));
  assert.ok(ws.includes('value={note_text}')&&ws.includes('note_issue,caution_unconfirmed,pack'),'입력창은 원문, 검토 결과에 사유 전달');
  assert.ok(ws.includes('(k,v)=>apply_preview_edit(k,v,true)'),'미리보기 팝업 편집은 현지어 확정');
  const route=src_file('../../app/api/labels/translate_note/route.ts');
  for(const t of ['is_same_origin','prepare_note_request','check_note_access','shared_db_configured','reserve_ai_call(shared.code, country, approvals, undefined, undefined, \'note\')','translate_core.translate'])assert.ok(route.includes(t),t);
  assert.ok(route.indexOf('check_note_access')<route.indexOf('translate_core.translate'),'승인 확인 뒤에 번역 호출');
- const sheet=src_file('components/label_sheet.tsx');assert.ok(sheet.includes('note_untranslated(row) ? <Pending'),'번역 전 원문은 보류 색 표시');
+ const sheet=src_file('components/label_sheet.tsx');assert.ok(sheet.includes('untranslated={row_untranslated(row, country_code)}')&&sheet.includes("${untranslated ? styles.sheet_pending : ''}")&&src_file('services/meaning_display.ts').includes('note_untranslated(row)'),'번역 전 원문은 보류 색 표시(12/8: 모든 번역 대상 줄이 같은 판정 row_untranslated 사용, 주의 문구 규칙 note_untranslated 포함)');
  const server=src_file('server/ai_translate_server.ts');assert.ok(server.includes('Text id "precaution"')&&server.includes('store:false')||server.includes('store: false'));
  assert.ok(!/legal_approval\s*[:=]\s*true|print_ready\s*[:=]\s*true/.test(ws+route+src_file('services/precaution_note.ts')));
 });

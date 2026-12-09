@@ -15,7 +15,8 @@ import type { WorkFailure, WorkInfo, WorkLink, WorkRepository, WorkSummary } fro
 // 12/8(발견 사항 40): 저장 요청이 보낸 내용(원본·출력 모델·면적)과 응답 시점의 화면 내용을 비교하기 위한 "저장 대상 스냅샷". 번역 결과 반영·제품 원자료 갱신·초안 재생성처럼 사용자의 직접 입력이 아닌 경로로 저장 대상이 바뀌어도 알아챈다.
 // UI 상태(선택·펼침·안내 문구 등)는 포함하지 않으므로 그런 변경은 미저장으로 만들지 않는다.
 export type SavePayload = { base: unknown; output: unknown; area_input: unknown };
-export const payload_fp = (p: SavePayload): string => JSON.stringify([p.base, p.output, p.area_input ?? null]);
+// 12/8(자동 번역): 자동으로 받은 한국어 뜻(back)은 저장 대상 변경(미저장 판단)으로 세지 않는다 — 문구·입력이 아닌 부가 정보라 보기만 해도 미저장이 되지 않게 한다. 저장하면 줄에 붙은 값이 함께 저장된다.
+export const payload_fp = (p: SavePayload): string => JSON.stringify([p.base, p.output, p.area_input ?? null], (k, v) => (k === 'back' ? undefined : v));
 
 // 작업 키별 번호(수정 번호·불러오기 번호). 화면이 올리고 저장 응답 시점의 값과 비교한다.
 export type EditVersions = Record<string, number>;

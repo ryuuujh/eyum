@@ -100,7 +100,7 @@ test('36 구성품별 판단: 다른 구성품에 어류가 등록돼도 이 구
  for(const c of ['fr','sg']){
   const p=sample(r=>{r.components[0].ingredients[0].allergens=['어류'];fish_comp(r,0);fish_comp(r,2);});
   const s=allergen_summary(p,c,null).suspicions;
-  assert.equal(s.filter(x=>x.includes('사과 고추 소스')).length,1,`${c}: 다른 구성품은 덮지 않음`);assert.equal(s.filter(x=>x.includes('조랭이떡')).length,0,`${c}: 같은 구성품에 등록 → 중복 경고 없음`);
+  assert.equal(s.filter(x=>x.includes('사과 고추 소스')).length,1,`${c}: 다른 구성품은 덮지 않음`);assert.equal(s.filter(x=>x.includes('조랭이떡')).length,1,`${c}: 12/9 변경: 같은 구성품의 다른 원재료 등록은 이 원재료의 의심을 풀지 않으므로(49) 화면에도 보인다`);
  }
 });
 test('36 덮지 않는 경우: 원재료 미확인 구성품의 등록값, AI가 불확실로 응답한 후보. 덮는 경우: 확인된 AI 후보. 하위 원재료도 구성품 단위로 판단',()=>{
@@ -109,7 +109,7 @@ test('36 덮지 않는 경우: 원재료 미확인 구성품의 등록값, AI가
  const p=sample(r=>fish_comp(r,0));
  const ai_with=(uncertain)=>ai_for(p,'sg',ai=>{const x=ai.components[0].ingredients.find(i=>i.source==='건어묵');x.groups=['fish'];x.uncertain=uncertain;});
  assert.equal(allergen_summary(p,'sg',ai_with(true)).suspicions.length,1,'불확실한 AI 후보는 의심을 지우지 않음(AI 불확실 이슈는 따로 남음)');assert.ok(allergen_summary(p,'sg',ai_with(true)).issues.some(x=>x.includes('불확실')));
- assert.equal(allergen_summary(p,'sg',ai_with(false)).suspicions.length,0,'확인된 AI 후보는 이미 알레르기 줄에 오름');
+ assert.equal(allergen_summary(p,'sg',ai_with(false)).suspicions.length,allergen_summary(p,'sg',ai_with(false)).unresolved.length,'12/9 변경: 확인된 AI 후보는 알레르기 줄에 오르지만 의심은 최종 저장 차단과 같은 목록으로 화면에도 보인다');
  const child=sample(r=>{r.components[2].ingredients[0].children=[ing('멸치액젓')];});assert.equal(allergen_summary(child,'sg',null).suspicions.length,1,'하위 원재료');
  // 교차접촉 등록은 함유 확인의 대체 근거가 아니다(이미 별도 테스트) — 의심 문구가 함유로 단정하지 않는다
  assert.ok(allergen_summary(child,'sg',null).suspicions[0].includes('단정하지 않음'));
@@ -200,7 +200,7 @@ test('22 화면 미리보기·검토 PDF·엑셀/실규격 PDF 입력(label_shee
 // ───── 08·09: 실규격 PDF 부착 면적 오류 ─────
 const AK=JSON.stringify(['item','code','fr','unit']),AK2=JSON.stringify(['item','code','sg','unit']),AK3=JSON.stringify(['item','code','fr','outer']);
 test('08·09 면적 부족 오류는 출력 대상(제품·수출국·포장 × A+B/A/B)별로 기록·표시되고, 면적을 바꾸면 이전 면적 기준 오류로 낮춰 보이며(성공 아님) 면적과 무관한 오류는 남는다',()=>{
- const over=['내용이 가로로 부착 면적(50mm)을 넘칩니다.','내용이 세로로 부착 면적(30mm)을 넘칩니다. 부착 면적과 표시 구성(포장·항목)을 확인하세요.'],other=['글자 높이(x-height) 0.50mm가 기술적 가독성 하한 0.9mm 미만입니다(법령 기준 아님).'];
+ const over=['내용이 가로로 부착 면적(50mm)을 넘습니다.','내용이 세로로 부착 면적(30mm)을 넘습니다. 부착 면적과 표시 구성(포장·항목)을 확인해 주세요.'],other=['글자 높이(x-height) 0.50mm가 기술적 가독성 하한 0.9mm 미만입니다(법령 기준 아님).'];
  let s=with_failure({},AK,'all',{w:'50',h:'30'},[...over,...other]);
  let v=failure_view(s,AK,'all',{w:'50',h:'30'});assert.equal(v.errors.length,3);assert.equal(v.stale,null);assert.ok(part_failure_text('A+B(합본)',v.errors).startsWith('실규격 PDF 출력 차단 · A+B(합본):'));
  // 면적을 충분히 키움 → 면적 오류는 현재 조건 오류가 아님(이전 면적 기준 안내), 가독성 오류는 그대로

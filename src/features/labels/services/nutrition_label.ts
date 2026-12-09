@@ -35,5 +35,5 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   if (rows.some(r=>r.value===null)) reasons.push('미확인 영양성분 존재');
   // 현행 API에는 확인된 음료 분류, 조제 후 100mL 및 감미료 정보 계약이 없다.
   if (!fr) reasons.push('Nutri-Grade 적용 대상 및 100mL 기준 자료 미확인 · 등급 계산 보류');
-  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:'100 g',rows,reasons,grade:null,display_ready:false as const};
+  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:result.basis==='100mL'?'100 mL':result.basis==='mixed'?'기준 확인 필요(질량·부피 혼합)':'100 g',rows,reasons,grade:null,display_ready:false as const};
 }

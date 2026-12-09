@@ -28,30 +28,36 @@ const product=(mutate)=>{const r=raw();for(const f of r.fields.filter(x=>x.key.e
 const ing=(name,name_en=null,allergens=[],children=[])=>({name,name_en,origin:null,is_organic:false,is_additive:false,additive_function:null,ins_no:null,allergens,labeled_pct:null,pct_basis:null,children});
 const with_ing=(...items)=>product(r=>{r.components[0].ingredients.push(...items);});
 const issues_of=(p,c,ai=null)=>allergen_summary(p,c,ai).issues;
-const suspect_lines=(p,c,ai=null)=>allergen_summary(p,c,ai).suspicions;   // 12/8 추가 보완: 의심 후보는 issues와 분리된 suspicions로 제공(알레르기 줄 보류 판단과 섞지 않음)
+const suspect_lines=(p,c,ai=null)=>allergen_summary(p,c,ai).suspicions;
+// 12/9: 데모 제품의 다른 원재료(예: FR 참깨)도 allergen_status가 없으면 의심으로 남으므로, 대상 원재료 이름이 든 줄만 센다.
+const lines_for=(p,c,name,ai=null)=>suspect_lines(p,c,ai).filter(x=>x.includes(` · ${name}:`));   // 12/8 추가 보완: 의심 후보는 issues와 분리된 suspicions로 제공(알레르기 줄 보류 판단과 섞지 않음)
 
 // ───── 36: 원재료명 기반 알레르기 누락 의심 ─────
 test('36 건어묵 등 원재료에 어류 단서가 있는데 등록 알레르기에 어류가 없으면 "확인 필요"로만 알리고 함유로 단정하지 않는다(FR·SG, 하위 원재료·영문명 포함)',()=>{
  for(const c of ['fr','sg']){
-  const direct=suspect_lines(with_ing(ing('건어묵')),c);
+  const direct=lines_for(with_ing(ing('건어묵')),c,'건어묵');
   assert.equal(direct.length,1,`${c}`);assert.ok(direct[0].includes('건어묵')&&direct[0].includes('어류')&&direct[0].includes('확인하세요')&&direct[0].includes('함유로 단정하지 않음'));
   assert.ok(!/포함되어 있습니다|함유합니다/.test(direct[0]),'확정 문구 아님');
-  assert.equal(suspect_lines(with_ing(ing('특제 소스',null,[],[ing('멸치액젓')])),c).length,1,'하위 원재료');
-  assert.equal(suspect_lines(with_ing(ing('특제 육수','Anchovy stock')),c).length,1,'영문명');
+  assert.equal(lines_for(with_ing(ing('특제 소스',null,[],[ing('멸치액젓')])),c,'멸치액젓').length,1,'하위 원재료');
+  assert.equal(lines_for(with_ing(ing('특제 육수','Anchovy stock')),c,'특제 육수').length,1,'영문명');
  }
  const p=with_ing(ing('건어묵'));
  // 라벨 알레르기 줄(등록 알레르기 기반)은 후보로 바뀌지 않는다
  const d=fill_from_product(p,generate_draft(p,'sg','unit'));assert.ok(!/어류|어묵/.test(row(d,'allergens').text),'의심 후보를 알레르기 줄에 넣지 않음');
  assert.equal(review_allergens(p,'sg').direct_count,review_allergens(product(),'sg').direct_count,'직접 함유 등록 건수 불변');
 });
-test('36 이미 등록·AI 후보로 어류가 오른 경우 중복 경고하지 않고, 다른 분류가 등록돼 있어도 어류 의심은 남으며, 교차접촉 등록은 함유 의심을 덮지 않는다',()=>{
+test('36 (12/9 변경) 등록 allergens·AI 후보·교차접촉 등록으로는 의심이 풀리지 않고, 원재료의 allergen_status가 confirmed·not_applicable일 때만 풀린다',()=>{
+ // 변경 이유: 채주현 합의(2026-12-09)가 "의심 해제 조건은 allergen_status가 confirmed 또는 not_applicable, 칸이 없거나 그 밖의 값이면 의심 유지"라서
+ // 예전의 "등록된 어류면 중복 경고하지 않음" 기대값을 바꿨다. 등록 알레르기 사실 자체는 삭제하지 않는다(직접 함유·누락 차단은 그대로).
+ const with_status=(v,al=['어류'])=>{const i=ing('건어묵',null,al);if(v!==undefined)i.allergen_status=v;return with_ing(i);};
  for(const c of ['fr','sg']){
-  assert.equal(suspect_lines(with_ing(ing('건어묵',null,['어류'])),c).length,0,'등록된 어류');
-  assert.equal(suspect_lines(with_ing(ing('건어묵',null,['생선'])),c).length,0,'별칭');
-  assert.equal(suspect_lines(with_ing(ing('건어묵',null,['우유'])),c).length,1,'다른 분류만 등록');
-  // 교차접촉에 어류가 등록돼 있어도(혼입 가능성) 원재료의 함유 의심은 유지
+  assert.equal(lines_for(with_ing(ing('건어묵',null,['어류'])),c,'건어묵').length,1,'등록된 어류여도 상태 칸이 없으면 유지');
+  assert.equal(lines_for(with_ing(ing('건어묵',null,['생선'])),c,'건어묵').length,1,'별칭 등록도 유지');
+  assert.equal(lines_for(with_ing(ing('건어묵',null,['우유'])),c,'건어묵').length,1,'다른 분류만 등록');
+  for(const v of ['needs_check','missing',null,'weird'])assert.equal(lines_for(with_status(v),c,'건어묵').length,1,`상태 ${v}`);
+  for(const v of ['confirmed','not_applicable'])assert.equal(lines_for(with_status(v,[]),c,'건어묵').length,0,`상태 ${v}`);
   const q=product(r=>{r.components[0].ingredients.push(ing('건어묵'));confirm(r,`component.${r.components[0].name}.cross_contact`,'같은 시설에서 어류 사용');});
-  assert.equal(suspect_lines(q,c).length,1,'교차접촉 등록은 함유를 대신하지 않음');
+  assert.equal(lines_for(q,c,'건어묵').length,1,'교차접촉 등록은 함유를 대신하지 않음');
  }
 });
 test('36 AI 알레르기 후보에 이미 어류가 있으면 같은 의심 경고를 만들지 않는다',()=>{
@@ -61,7 +67,7 @@ test('36 AI 알레르기 후보에 이미 어류가 있으면 같은 의심 경�
  const req=build_ai_request(p,'sg'),comp=req.components[0],path=comp.ingredients.find(i=>i.name==='건어묵').path;
  const ai={country:'sg',model:'mock',prompt_version:'v',schema_version:'v',texts:[],problems:[],components:req.components.map(c=>({ref:c.ref,source_name:c.name,name_text:c.name,name_back_ko:c.name,complete:true,cross:null,
   ingredients:c.ingredients.map(i=>({path:i.path,source:i.name,name_text:i.name,origin_text:null,back_ko:i.name,groups:i.name==='건어묵'?['fish']:[],uncertain:false,conflict:false,note:''}))}))};
- assert.ok(path);assert.equal(suspect_lines(p,'sg',ai).length,0,'AI 후보에 어류가 있음');assert.equal(suspect_lines(p,'sg',null).length,1,'AI 없이는 의심 경고');
+ assert.ok(path);assert.equal(lines_for(p,'sg','건어묵',ai).length,1,'12/9 변경: AI 후보만으로는 최종 저장 차단이 풀리지 않으므로(49) 화면에도 같은 의심을 보인다');assert.equal(lines_for(p,'sg','건어묵').length,1,'AI 없이도 의심 경고');
 });
 test('36 오탐 방지: 비슷한 글자·다른 의미의 낱말(메밀·코코넛밀크·땅콩버터·eggplant·rice flour 등)과 SG 목록 밖 분류는 경고하지 않는다',()=>{
  const none=['쌀가루','Rice flour','메밀가루','Buckwheat','코코넛밀크','Coconut milk','가지','Eggplant','대구 사과','어른용 간식','오이','Codex','Selfish','숙주','게임','마늘','Mushroom','쇠고기','돼지고기'];
@@ -75,7 +81,9 @@ test('36 오탐 방지: 비슷한 글자·다른 의미의 낱말(메밀·코코
  for(const [name,group] of [['참기름','sesame'],['셀러리','celery'],['겨자','mustard'],['오징어','mollusc']]){assert.deepEqual(suspect_groups_in(name,null,'sg'),[],`SG: ${name}`);assert.equal(suspect_groups_in(name,null,'fr')[0]?.group,group,`FR: ${name}`);}
  assert.equal(suspect_groups_in('건어묵',null,'sg')[0].group,'fish');assert.equal(suspect_groups_in('Tuna','Tuna','sg')[0].group,'fish');assert.equal(suspect_groups_in('밀가루',null,'sg')[0].group,'gluten');
  // 데모 제품(쌀가루·기장가루·참깨 등 기존 사례)은 새 경고를 만들지 않는다
- for(const c of ['fr','sg'])assert.equal(suspect_lines(product(),c).length,0,`기존 데모 제품 ${c}`);
+ assert.equal(suspect_lines(product(),'sg').length,0,'기존 데모 제품 sg');
+ // 12/9 변경: FR 데모의 참깨는 allergen_status가 없으므로(합의: 칸이 없으면 의심 유지) 1건으로 남는다 — 상태가 confirmed가 되면 사라진다.
+ assert.equal(suspect_lines(product(),'fr').length,1,'기존 데모 제품 fr(참깨, 상태 칸 없음)');assert.ok(suspect_lines(product(),'fr')[0].includes('참깨'));
 });
 test('36 의심 경고는 최종 저장 차단 항목이 아니다(조치 필요로 보이되 막지 않음). 같은 원재료의 여러 분류는 한 줄, 같은 구성품 반복은 중복 없음',()=>{
  const p=with_ing(ing('건어묵 우유 소스'));
@@ -151,7 +159,7 @@ test('35 검토용 출력 정책은 그대로: 미완성 라벨도 출력 모델
 });
 test('35 화면 연결(소스 검사): 최종 저장 버튼·확인 창·저장 함수·저장 세션이 모두 같은 차단 사유를 쓰고, 임시저장 버튼에는 쓰지 않으며, 차단되면 HOME 완료 목록을 갱신하지 않는다',()=>{
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions})')&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
+ assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions})')&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
  assert.ok(ws.includes('disabled={!can_save||!output||blocked||stale||final_blocked}'),'[저장] 버튼');
  assert.ok(ws.includes('{reviewer_open&&output&&!stale&&!final_blocked&&<form'),'확인 담당자 입력 창');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));

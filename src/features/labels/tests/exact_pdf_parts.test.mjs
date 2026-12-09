@@ -21,7 +21,7 @@ test('A·B·A+B는 각각 독립적인 면적으로 한 페이지 크기가 정�
 });
 test('면적 부족은 내용을 줄이거나 자르지 않고 차단(세로·가로 넘침), 측정 실패·글꼴 미로딩도 차단',()=>{
  const base={area:{width_mm:90,height_mm:10},fonts_ready:true,box_px:{w:mm_to_px(90),h:mm_to_px(9.7)},content_px:{scroll_w:mm_to_px(90),scroll_h:mm_to_px(40),right:mm_to_px(88),bottom:mm_to_px(40)},text:[{font_px:9.3,x_height_mm:1.2}],watermark_fits:true};
- const r=check_exact_fit(base);assert.equal(r.ok,false);assert.match(r.reasons.join(),/세로로 부착 면적\(10mm\)을 넘칩니다.*부착 면적과 표시 구성/);
+ const r=check_exact_fit(base);assert.equal(r.ok,false);assert.match(r.reasons.join(),/세로로 부착 면적\(10mm\)을 넘습니다.*부착 면적과 표시 구성/);   // 12/8(발견 사항 47): "넘칩니다"→"넘습니다"(차단 조건은 같고 문구만 변경)
  assert.equal(check_exact_fit({...base,content_px:{...base.content_px,scroll_w:mm_to_px(120),right:mm_to_px(120)}}).ok,false);
 });
 test('입력 면적은 부분마다 따로 검사: 합본·A·B 중 하나가 비었거나 잘못되면 그 부분만 차단하고 다른 부분의 값으로 대신하지 않는다',()=>{

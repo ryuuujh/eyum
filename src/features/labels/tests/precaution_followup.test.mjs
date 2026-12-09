@@ -119,7 +119,7 @@ test('인쇄 복사본: 미번역 주의 문구에는 "[번역 필요 · 미번�
   const r=print_label({cloneNode:()=>c.copy},{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-07T00:00:00Z')});delete globalThis.document;delete globalThis.window;return r;};
  const a=make(true);assert.equal(run(a).ok,true);assert.deepEqual(a.prepended,['[번역 필요 · 미번역 원문] ']);assert.deepEqual(a.removed,['data-label-untranslated']);
  const b=make(false);run(b);assert.deepEqual(b.prepended,[]);
- const sheet=src_file('components/label_sheet.tsx');assert.ok(sheet.includes("'data-label-untranslated': ''")&&sheet.includes('untranslated />'));
+ const sheet=src_file('components/label_sheet.tsx');assert.ok(sheet.includes("'data-label-untranslated': ''")&&sheet.includes('untranslated={row_untranslated(row, country_code)}'));   // 12/8: 모든 번역 대상 줄이 같은 판정으로 표식을 붙임
  assert.ok(src_file('services/label_export.ts').includes("[data-label-untranslated]")&&src_file('services/label_export.ts').includes('[번역 필요 · 미번역 원문] '));
 });
 

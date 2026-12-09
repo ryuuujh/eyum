@@ -107,15 +107,27 @@ export function suspect_groups_in(name: string, name_en: string | null | undefin
   }
   return out;
 }
+// 12/9(채주현 합의): 제품 관리가 원재료마다(하위 원료 포함) 넘기는 allergen_status. 칸이 없거나(undefined)·null이면 null(기존 저장본·기존 API와 같은 동작),
+// 정해진 4가지 외의 값은 'unsupported'(미확인으로 안전하게 처리, 조회 실패 아님). 부모 상태는 자식에게 적용하지 않는다.
+export type AllergenStatus = 'confirmed' | 'not_applicable' | 'needs_check' | 'missing' | 'unsupported' | null;
+export function allergen_status_of(item: { allergen_status?: unknown }): AllergenStatus {
+  const v = item.allergen_status;
+  if (v === undefined || v === null) return null;
+  return v === 'confirmed' || v === 'not_applicable' || v === 'needs_check' || v === 'missing' ? v : 'unsupported';
+}
+// 의심 해제 조건: confirmed 또는 not_applicable 뿐(합의). 등록 allergens는 이 판정에 쓰지 않는다.
+export function allergen_status_clears(item: { allergen_status?: unknown }): boolean { const v = allergen_status_of(item); return v === 'confirmed' || v === 'not_applicable'; }
+// 명시적으로 미확인(needs_check·missing·알 수 없는 값)인 원재료: 등록 allergens만으로 의심을 풀지 않는다.
+export function allergen_status_unconfirmed(item: { allergen_status?: unknown }): boolean { const v = allergen_status_of(item); return v !== null && v !== 'confirmed' && v !== 'not_applicable'; }
 // 원재료·하위 원재료 전체에서 "등록·AI 후보에 아직 없는" 분류만 돌려준다. covered = 이미 라벨 알레르기 줄에 오르는 분류(직접 함유 등록 또는 AI 후보).
 // covered(ref, group): 그 구성품에서 이미 라벨 알레르기 줄에 오르는(확인된·불확실하지 않은) 분류인지. 다른 구성품의 등록은 이 구성품의 의심을 덮지 않는다.
-export function suspect_allergens(product: ReturnType<typeof map_product>, country: 'fr' | 'sg', covered: (ref: string, group: string) => boolean): { component: string; ref: string; path: string; ingredient: string; group: string; term: string; in_field: 'name' | 'name_en' }[] {
+export function suspect_allergens(product: ReturnType<typeof map_product>, country: 'fr' | 'sg', covered: (ref: string, group: string, path: string, item: Ingredient) => boolean): { component: string; ref: string; path: string; ingredient: string; group: string; term: string; in_field: 'name' | 'name_en' }[] {
   const refs = component_refs(product.components);
   const out: ReturnType<typeof suspect_allergens> = [];
   product.components.forEach((component, index) => {
     const walk = (items: Ingredient[], parent: string) => items.forEach((item, i) => {
       const path = parent ? `${parent}.${i + 1}` : String(i + 1);
-      for (const s of suspect_groups_in(item.name, item.name_en, country)) if (!covered(refs[index].ref, s.group)) out.push({ component: refs[index].label, ref: refs[index].ref, path, ingredient: item.name, ...s });
+      if (!allergen_status_clears(item)) for (const s of suspect_groups_in(item.name, item.name_en, country)) if (!covered(refs[index].ref, s.group, path, item)) out.push({ component: refs[index].label, ref: refs[index].ref, path, ingredient: item.name, ...s });
       walk(item.children, path);
     });
     walk(component.ingredients, '');

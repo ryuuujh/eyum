@@ -46,8 +46,8 @@ export function check_exact_fit(m: FitInput): { ok: boolean; reasons: string[] }
   if (!m.fonts_ready) reasons.push('글꼴(Pretendard)을 불러오지 못해 실제 출력 서식을 확인할 수 없습니다.');
   const over_w = Math.max(m.content_px.scroll_w, m.content_px.right) - m.box_px.w > tol;
   const over_h = Math.max(m.content_px.scroll_h, m.content_px.bottom) - m.box_px.h > tol;
-  if (over_w) reasons.push(`내용이 가로로 부착 면적(${m.area.width_mm}mm)을 넘칩니다.`);
-  if (over_h) reasons.push(`내용이 세로로 부착 면적(${m.area.height_mm}mm)을 넘칩니다. 부착 면적과 표시 구성(포장·항목)을 확인하세요.`);
+  if (over_w) reasons.push(`내용이 가로로 부착 면적(${m.area.width_mm}mm)을 넘습니다.`);
+  if (over_h) reasons.push(`내용이 세로로 부착 면적(${m.area.height_mm}mm)을 넘습니다. 부착 면적과 표시 구성(포장·항목)을 확인해 주세요.`);
   // 측정 실패(NaN·0 이하)를 추정값으로 통과시키지 않는다.
   const unmeasured = m.text.filter(t => !Number.isFinite(t.x_height_mm) || t.x_height_mm <= 0);
   if (unmeasured.length || !m.text.length) reasons.push('글자 높이(x-height)를 측정하지 못해 가독성을 확인할 수 없습니다.');
