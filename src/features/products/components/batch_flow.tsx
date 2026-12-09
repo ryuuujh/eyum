@@ -9,10 +9,11 @@ import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import { amount_from_text } from '@/features/products/apply_changes';
 import { nutrition_basis_units } from '@/features/products/form';
-import { import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
-import type { ProductForm } from '@/features/products/form';
+import { PICK_ONE, import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
+import type { CompForm, ProductForm } from '@/features/products/form';
+import { move_new_component, new_component_names } from '@/features/products/component_match';
 import type { FormTab } from '@/features/products/fields';
-import { comparable_change_value, CONFLICT_HOLD, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { comparable_change_value, CONFLICT_HOLD, fill_summary, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
@@ -24,7 +25,8 @@ type Target = { form: ProductForm };
 type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
   // state ask: 사진 · 스캔본이라 AI로 보내기 전 담당자 확인 대기 (12/7)
-  state: 'prep' | 'ask' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[]; excluded_reason?: string }; picked: string[]; hold: Record<string, string>;
+  state: 'prep' | 'ask' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[]; excluded_reason?: string; excluded_kind?: 'product' }; picked: string[]; hold: Record<string, string>;
+  trusted?: boolean;   // 담당자가 '이 제품 자료가 맞아요'로 푼 파일 (12/8): 제품명 검사로 막지 않고 값이 다르면 고르게 함
   selected_product?: number;
   confirmed: boolean;   // 가린 글을 사람이 확인함 (가림 0곳이면 확인 없이 읽음)
   from_image?: boolean;   // AI가 사진에서 받아 적은 글: 가림 0곳이어도 사람이 대조 · 확인해야 읽음
@@ -48,6 +50,14 @@ function infer_basis(item: Item, change: Change) {
 }
 
 const nutrition_component = (key: string) => /^component:([^:]+):nutrition(?:\.|_source$)/.exec(key)?.[1];
+
+/** 등록 화면 구성품의 지금 값 (새 구성품 칸을 이 구성품으로 옮길 때 '지금 값' 열에 보여 준다) */
+const comp_current = (c: CompForm) => (field: string): string | null => {
+  if (field === 'amount') return c.amount ? `${c.amount} ${c.unit} × ${c.quantity || 1}` : null;
+  if (field.startsWith('nutrition.')) return c.nutrition[field.slice('nutrition.'.length) as keyof CompForm['nutrition']]?.trim() || null;
+  const v = (c as unknown as Record<string, unknown>)[field];
+  return typeof v === 'string' && v.trim() ? v : null;
+};
 
 /** 같은 구성품의 '양' 값에서 이번에 바뀔 단위 (g | mL) */
 function new_unit(items: { result?: { changes: Change[] }; picked?: string[] }[], key: string): 'g' | 'mL' | null {
@@ -85,6 +95,14 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   const [active_file, setActiveFile] = useState<number | null>(null);
   const [only_issues, setOnlyIssues] = useState(false);
   const show_file = (index: number | null, issues = false) => { setActiveFile(index); setOnlyIssues(issues); onExpanded(index !== null); };
+  // 12/8 채채: 다른 파일을 누르면 오른쪽 상세(원래 글 · AI로 보낼 글)가 이전 파일을 보던 높이에 머물렀다 → 상세 맨 위가 보이게 올린다
+  const details_ref = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = details_ref.current;
+    if (active_file === null || !el) return;
+    el.scrollIntoView({ block: 'start' });
+    el.querySelectorAll('textarea, pre').forEach((box) => { box.scrollTop = 0; });
+  }, [active_file]);
   const [pending, start] = useTransition();
   const areas = useRef<Record<number, HTMLTextAreaElement | null>>({});
   const known_names = useMemo(() => known_names_of(target.form), [target.form]);
@@ -159,18 +177,18 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       const selected = product_sections[index][it.selected_product ?? -1];
       work.push({ base: it, name: selected ? `${it.name} · ${selected.product}` : it.name, clean: selected?.text ?? it.clean, skip: false });
     }
-    const got: { i: number; changes: Change[]; warnings: string[]; others: string[]; excluded_reason?: string }[] = [];
+    const got: { i: number; changes: Change[]; warnings: string[]; others: string[]; excluded_reason?: string; excluded_kind?: 'product' }[] = [];
     for (let i = 0; i < work.length; i++) {
       if (work[i].skip) continue;
       let r: Awaited<ReturnType<typeof read_material>>;
       try { r = await read_material(target, work[i].clean, work[i].base.masks, work[i].base.name, scope, Boolean(work[i].base.from_image)); } catch { setNotice([READ_FAILED]); return; }
-      got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason });
+      got.push({ i, changes: r.changes.map((change) => ({ ...change, material_source: work[i].name, material_group: i })), warnings: r.warnings, others: r.other_products ?? [], excluded_reason: r.excluded_reason, excluded_kind: r.excluded_kind });
     }
     // 다른 제품 자료 · 구성품 단위가 바뀌는 영양값 · 앞 파일과 같은 칸은 미리 체크하지 않는다
     const holds = find_holds(got.map((g) => ({ changes: g.changes, others: g.others })));
     setBeforeSplit(items);
     const next = work.map((w) => ({ ...w.base, name: w.name, clean: w.clean, result: undefined as Item['result'], picked: [] as string[], hold: {} as Record<string, string> }));
-    got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings, excluded_reason: g.excluded_reason }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
+    got.forEach((g, n) => { next[g.i] = { ...next[g.i], result: { changes: g.changes, warnings: g.warnings, excluded_reason: g.excluded_reason, excluded_kind: g.excluded_kind }, hold: holds[n], picked: g.changes.filter((c) => !holds[n][c.key]).map((c) => c.key) }; });
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(comparable_change_value(c))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
@@ -184,6 +202,36 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     if (!ok) { setNotice([...new Set(fixed.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
     show_file(null);
     setNotice([]); setPhase('results');
+  });
+
+  // 12/8 채채: 영어 자료의 'Rice Cakes'처럼 이미 있는 구성품이 새 구성품으로 읽히면, 같은 구성품을 골라 그 칸으로 옮긴다 (모든 파일에 같이 적용)
+  const move_comp = (name: string, id: string) => {
+    const comp = target.form.comps.find((c) => c.id === id); if (!comp) return;
+    setItems((cur) => enforce_name(cur.map((x) => move_new_component(x, name, { id: comp.id, name: comp.name, current: comp_current(comp) }))));
+  };
+
+  // 12/8 채채: 다른 제품 자료로 막힌 파일을 담당자가 이 제품 자료라고 확인하면 풀어서, 다른 파일과 값이 다른 칸은 위 '충돌'에서 고르게 한다
+  const trust_file = (i: number) => start(async () => {
+    const it = items[i]; if (!it?.result) return;
+    if (it.result.excluded_kind !== 'product') { setItems((cur) => enforce_name(cur.map((x, j) => (j === i ? { ...x, trusted: true } : x)))); return; }
+    let r: Awaited<ReturnType<typeof read_material>>;
+    try { r = await read_material(target, it.clean, it.masks, it.name.split(' · ')[0], scope, Boolean(it.from_image), true); } catch { setNotice([READ_FAILED]); return; }
+    const changes = r.changes.map((change) => ({ ...change, material_source: it.name, material_group: i }));
+    setItems((cur) => {
+      // 담당자가 이 제품 자료라고 했으니 '다른 제품 자료일 가능성' 보류는 붙이지 않는다 (대신 TRUST_HOLD로 하나씩 고름)
+      const files = cur.map((x, j) => ({ changes: j === i ? changes : (x.result?.changes ?? []), others: [] as string[] }));
+      const own = find_holds(files)[i];
+      // 먼저 '다른 제품'으로 막아 두고 enforce_name이 trusted를 보고 풀면서 충돌 · 체크를 다시 계산한다
+      // 단위 · 조건 보류만 남기고('같은 칸이 앞 파일에도 있음'은 아래에서 충돌로 다시 계산), 나머지는 NAME_HOLD로 두었다가 enforce_name이 푼다
+      const hold = Object.fromEntries(changes.map((c) => [c.key, [COND_HOLD, UNIT_HOLD, SRC_HOLD].includes(own[c.key]) ? own[c.key] : NAME_HOLD]));
+      const next = enforce_name(cur.map((x, j) => (j === i ? { ...x, trusted: true, picked: [], hold, result: { changes, warnings: r.warnings, excluded_reason: r.excluded_reason, excluded_kind: r.excluded_kind } } : x)));
+      // 푼 파일과 값이 다른 칸은 다른 파일에서도 체크를 풀어, 위 '자료마다 값이 다릅니다'에서 사람이 고르게 한다 (처음 읽을 때와 같은 규칙)
+      const clash = new Set(Object.entries(next[i].hold).filter(([, v]) => v === CONFLICT_HOLD).map(([k]) => k));
+      return next.map((x, j) => (j === i || !clash.size ? x : {
+        ...x, picked: x.picked.filter((k) => !clash.has(k)),
+        hold: { ...x.hold, ...Object.fromEntries((x.result?.changes ?? []).filter((c) => clash.has(c.key) && x.hold[c.key] !== UNIT_HOLD && x.hold[c.key] !== SRC_HOLD).map((c) => [c.key, CONFLICT_HOLD])) },
+      }));
+    });
   });
 
   // 이미 가림을 확인한 자료는 확인 화면 없이 바로 읽는다
@@ -225,20 +273,28 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key)).map((c) => c.key) ?? [] : [])] };
     })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
+    const known_comps = target.form.comps.filter((c) => c.name.trim());
     const file_previews = shown.map((it) => {
       const i = items.indexOf(it); const cs = it.result!.changes;
       const visible_reason = it.result!.excluded_reason ?? (cs.length && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === PENDING_HOLD || it.hold[c.key] === FLAVOR_HOLD) ? it.hold[cs[0].key] : undefined);
       const out = Boolean(visible_reason);
+      // 이름 검사로 막힌 파일만 풀 수 있다 (제품 먼저 선택 · 영양 기준 · 시료 번호 문제는 풀어도 못 읽음)
+      const trustable = out && !it.trusted && (it.result!.excluded_kind === 'product'
+        || (!it.result!.excluded_reason && cs.every((c) => it.hold[c.key] === NAME_HOLD || it.hold[c.key] === FLAVOR_HOLD)));
       const nutrition_ids = [...new Set(cs.filter((c) => it.hold[c.key] === UNIT_HOLD || it.hold[c.key] === SRC_HOLD)
         .map((c) => nutrition_component(c.key)).filter((id) => id !== undefined))];
-      const general_keys = cs.filter((c) => !it.hold[c.key] && !import_value_issue(c)
+      // 12/8 채채: 담당자가 푼 파일(TRUST_HOLD)도 전체 선택으로 한 번에 고를 수 있게. 적용 제외 · 충돌 · 단위 보류 줄은 빼고 고른다
+      const general_keys = cs.filter((c) => (!it.hold[c.key] || it.hold[c.key] === TRUST_HOLD) && !import_value_issue(c) && !blocked.get(c)
         && !nutrition_ids.includes(nutrition_component(c.key) ?? '')).map((c) => c.key);
       const is_open = active_file === i;
       const issues = cs.flatMap((change) => {
         const reason = blocked.get(change) ?? import_value_issue(change);
         return reason ? [{ change, reason }] : [];
       });
-      const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개 · 제외 ${issues.length}개`;
+      const new_names = new_component_names(cs);
+      const fill = fill_summary(cs);
+      // 12/8 채채: 같은 자료를 또 올리면 빈 칸이 안 줄어듦 → 빈 칸을 몇 개 채우는지 미리 보여 준다
+      const summary = out ? '적용 대상 아님' : `적용 ${accepted[i].length}개 · 제외 ${issues.length}개 · ${cs.length && fill.same === cs.length ? '모두 이미 있는 값' : [`빈 칸 ${fill.new}개 채움`, fill.same ? `같은 값 ${fill.same}` : '', fill.changed ? `바뀜 ${fill.changed}` : ''].filter(Boolean).join(' · ')}`;
       const visible_rows = only_issues ? issues.map(({ change }) => change) : cs;
       const nutrition_cards = (out ? [] : nutrition_ids).map((id) => {
         const rows = cs.filter((c) => nutrition_component(c.key) === id);
@@ -296,7 +352,22 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             <span className={cx(styles.file_action, "text-xs font-normal text-slate-500")}>{is_open ? '닫기' : '상세 보기'}</span>
             <span className={cx(styles.file_meta, "text-xs font-normal text-slate-500")}>읽은 값 {cs.length}개 · {summary}</span>
           </button>
-          {visible_reason && is_open && <p className={cx("mb-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600")}>{visible_reason}</p>}
+          {visible_reason && (is_open || trustable) && <div className={cx("mb-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600")}>
+            <p>{visible_reason}</p>
+            {trustable && <div style={{ marginTop: '0.4rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+              <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => trust_file(i)}>{pending ? '다시 읽는 중…' : '이 제품 자료가 맞아요 · 값 보기'}</button>
+              <span>같은 칸 값이 다른 파일과 다르면 위에서 어느 값을 쓸지 고르게 돼요</span>
+            </div>}
+          </div>}
+          {!out && new_names.length > 0 && known_comps.length > 0 && <div className={cx("mb-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600")}>
+            {new_names.map((n) => <label key={n} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.375rem', marginTop: '0.125rem' }}>
+              <span><b style={{ color: '#35413b' }}>{n}</b> 새 구성품으로 읽음 · 이미 있는 구성품이면 고르기</span>
+              <select value="" onChange={(e) => move_comp(n, e.target.value)} aria-label={`${n}와 같은 구성품`} style={{ fontSize: '0.75rem', padding: '0.125rem 0.25rem', border: '1px solid #cbd5d0', borderRadius: '0.25rem', background: '#fff' }}>
+                <option value="">새 구성품으로 추가</option>
+                {known_comps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>)}
+          </div>}
           {!out && issues.length > 0 && <div className={cx("mb-2 px-1")}>
             <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(i, true)}>제외 항목 보기 ({issues.length}개)</button>
           </div>}
@@ -326,7 +397,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 </colgroup>
                 <thead className={cx("bg-slate-50 text-left text-slate-500")}>
                   <tr>
-                    <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="일반 항목 모두 선택" disabled={general_keys.length === 0} checked={general_keys.length > 0 && general_keys.every((key) => it.picked.includes(key))} onChange={(e) => patch(i, { picked: [...it.picked.filter((key) => !general_keys.includes(key)), ...(e.target.checked ? general_keys : [])] })} /></th>
+                    <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title="적용 제외 · 값 고르기 줄은 빼고 모두 선택" disabled={general_keys.length === 0} checked={general_keys.length > 0 && general_keys.every((key) => it.picked.includes(key))} onChange={(e) => patch(i, { picked: [...it.picked.filter((key) => !general_keys.includes(key)), ...(e.target.checked ? general_keys : [])] })} /></th>
                     {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
                   </tr>
                 </thead>
@@ -339,7 +410,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                     <tr key={c.key} className={cx(`border-t border-slate-100 align-top ${grouped && selected ? 'bg-primary_tint' : ''}`)}>
                       <td className={cx("px-3 py-2")}>{grouped
                         ? <span className={cx(`whitespace-nowrap text-xs ${selected ? 'font-semibold text-primary' : 'text-slate-500'}`)}>{selected ? '✓ 적용' : '미선택'}</span>
-                        : <input type="checkbox" aria-label={c.label} disabled={Boolean(import_value_issue(c)) || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key) && !import_value_issue(c)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} />}</td>
+                        // 12/8 채채: 적용 제외(영양 기준 등)인데 체크된 채 보였다 → 제외면 체크 해제 · 잠금 (같은 칸 값 둘 중 고르기만 체크 유지)
+                        : <input type="checkbox" aria-label={c.label} disabled={Boolean(issue && issue !== PICK_ONE) || it.hold[c.key] === COND_HOLD} checked={it.picked.includes(c.key) && !(issue && issue !== PICK_ONE)} onChange={() => patch(i, { picked: it.picked.includes(c.key) ? it.picked.filter((k) => k !== c.key) : [...it.picked, c.key] })} />}</td>
                       <td className={cx("break-words px-3 py-2 text-slate-600")}>{c.scope}</td>
                       <td className={cx("break-words px-3 py-2 font-semibold")}>{c.label}</td>
                       <td className={cx("px-3 py-2 text-slate-500")}>{c.current ?? '—'}</td>
@@ -410,7 +482,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         <div className={active_file === null ? undefined : styles.preview}>
           <div className={cx(styles.file_list, "min-w-0 space-y-3")}>{file_previews.map(({ summary }) => summary)}</div>
           {active_file !== null && (
-            <section id="material-file-details" aria-label="선택한 파일 상세" className={cx(styles.details, "rounded-lg border border-slate-200 p-2")}>
+            <section ref={details_ref} id="material-file-details" aria-label="선택한 파일 상세" className={cx(styles.details, "rounded-lg border border-slate-200 p-2")}>
 
               {file_previews.find(({ details }) => details)?.details}
             </section>
@@ -487,7 +559,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           </li>
         ))}
       </ul>
-      {review_index !== null && <section aria-label="선택한 파일 가림 상세" className={cx(styles.details, "min-w-0 rounded-lg border border-slate-200 p-3")}>
+      {review_index !== null && <section ref={details_ref} aria-label="선택한 파일 가림 상세" className={cx(styles.details, "min-w-0 rounded-lg border border-slate-200 p-3")}>
         {items.map((it, i) => i === review_index ? <div key={it.name + i}>
           <div className={styles.details_header}>
             <h4 className={cx("text-sm font-semibold")}>{it.name}</h4>

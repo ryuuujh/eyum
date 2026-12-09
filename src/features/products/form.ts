@@ -78,7 +78,8 @@ export const OTHER_DENOMINATOR = /(?:\/|per)\s*(?:1\s*)?(?:kg|㎏|l|ℓ|리터)(
 /** 천 단위 쉼표만 지운다 ('1,050' → '1050'). '0,5' 같은 소수 쉼표는 그대로 둔다 */
 export const strip_thousands = (text: string) => text.replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (m) => m.replace(/,/g, ''));
 /** '10~20 mg' · '10-20 mg' · '10 mg ~ 20 mg' 같은 범위 */
-export const NUMBER_RANGE = new RegExp(`[~∼～〜]|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
+// 12/9 PR #46 8차: '10 ± 2 mg'(측정 오차)도 범위로 본다 — 오차 2를 값으로 넣던 것
+export const NUMBER_RANGE = new RegExp(`[~∼～〜±∓]|[+＋]\\s*[\\/／]\\s*[-−－]|[+＋][-−－]|오차|편차|tolerance|\\d\\s*(?:${MASS_UNIT})?\\s*[-–—]\\s*\\d`, 'i');
 const unit_key = (u: string) => u.toLowerCase().replace('㎉', 'kcal');
 
 /** 항목 이름 뒤(다음 항목 이름 전까지)에서 그 항목 단위에 맞는 숫자를 고른다. 단위가 다르면 바꾼다
@@ -228,8 +229,105 @@ export type CompForm = {
   nutrition_replaced?: boolean;
   library_revision?: string;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
+  allergen_checks?: Record<string, AllergenEntry>;   // 원재료 줄마다 알레르기 (12/9 라벨 요청). key: allergen_key(상위 원료 이름, 원료 이름)
   nutrition: Record<keyof Nutrition, string>;
 };
+
+/** 원재료 한 줄의 알레르기 입력 (12/9 라벨 담당 요청: 알레르기 없음도 사람이 확인했는지 구분).
+ *  confirmed_line: 이 값을 확인했을 때의 원재료 줄. 지금 줄과 다르면(원재료를 고쳤으면) 다시 '확인 필요' */
+export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean; line?: string; id?: string; full?: string };
+export const ALLERGEN_FIELD = 'allergens';
+export const allergen_key = (parent: string | null | undefined, name: string, nth = 1) => `${parent ?? ''}>${name}${nth > 1 ? `#${nth}` : ''}`;
+/** 원재료 줄마다 알레르기 키 (12/9 PR #46 5차: 같은 이름 줄이 두 개면 '간장', '간장#2'처럼 나눠서 서로 덮지 않게).
+ *  줄 순서(상위 원료 순서 → 그 안의 하위 원료 순서)로 세므로 저장본 · 입력 화면 · 비교 화면이 같은 키를 쓴다 */
+export function allergen_keys(list: Pick<Ingredient, 'id' | 'parent_id' | 'name' | 'seq'>[]): Map<string, string> {
+  const out = new Map<string, string>(); const seen = new Map<string, number>();
+  const by_seq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;
+  const give = (i: Pick<Ingredient, 'id' | 'name'>, parent: string | null) => {
+    const base = allergen_key(parent, i.name); const n = (seen.get(base) ?? 0) + 1; seen.set(base, n);
+    out.set(i.id, allergen_key(parent, i.name, n));
+  };
+  for (const t of list.filter((i) => !i.parent_id).sort(by_seq)) {
+    give(t, null);
+    for (const k of list.filter((i) => i.parent_id === t.id).sort(by_seq)) give(k, t.name);
+  }
+  for (const i of list) if (!out.has(i.id)) give(i, null);   // 상위 원료가 없는 하위 줄(고장 난 자료)도 키는 준다
+  return out;
+}
+/** 알레르기 입력칸에 적어 두는 원재료 줄 (영문명 뺀 글). 확인 상태를 잇는 기준은 영문명까지 든 줄 글자다 (allergen_entries, 10차: 영문명만 고쳐도 다시 확인) */
+export const allergen_line = (i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'>) => ingredient_line(i, { en: false });
+export const split_allergens = (v: string) => [...new Set(v.split(/[,，、·/]|\s및\s/).map((x) => x.trim()).filter(Boolean))];
+/** 원재료 줄의 알레르기 상태. 알레르기를 적었으면 확인됨, '없음 확인'이면 해당 없음, 확인한 뒤 원재료 줄을 고쳤으면 확인 필요, 아니면 비어 있음 */
+export function allergen_status(e: AllergenEntry | undefined, line: string): FieldStatusValue {
+  // 12/9 PR #46 5차: 값 없이 '확인 필요'였던 줄(없음 확인 뒤 원산지를 바꾼 줄 등)은 다음 저장에서도 확인 필요로 남긴다
+  if (!e || (!split_allergens(e.allergens).length && !e.none)) return e?.needs_check ? 'needs_check' : 'missing';
+  if (e.confirmed_line !== line) return 'needs_check';
+  return split_allergens(e.allergens).length ? 'confirmed' : 'not_applicable';
+}
+/** 저장된 원재료 → 알레르기 입력칸. 상태 줄이 없는데 알레르기가 적혀 있으면 '확인 필요'(누가 확인했는지 모름) */
+function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenEntry {
+  const ok = row?.status === 'confirmed' || row?.status === 'not_applicable';
+  const e: AllergenEntry = { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
+  // id · full(영문명까지 든 줄): 같은 이름 · 같은 원산지 줄이 둘일 때 어느 줄의 값인지 가리는 데 쓴다 (12/9 PR #46 7차)
+  return { ...e, line: allergen_line(i), id: i.id, full: ingredient_line(i), ...(row?.status === 'needs_check' ? { needs_check: true } : {}) };
+}
+/** 원재료 줄마다 알레르기 입력을 찾는다. 입력 화면(AllergenChecks)과 저장(to_rows)이 같은 글 · 같은 입력으로 이 함수 하나만 쓴다.
+ *  12/9 PR #46 10차: 화면은 글만 보고, 저장은 저장된 줄 ID를 물려받은 줄에 옛 값을 붙여서 '화면은 확인 필요, 저장하면 확인됨'이 됐다.
+ *  이제 글자만 본다 (저장된 줄 ID는 보지 않음). '확인됨 · 없음 확인'이 남는 길은 ① 하나뿐이다:
+ *  ① 확인했을 때의 줄 글자(영문명 · 원산지 · INS · 용도까지, full)와 지금 줄 글자가 완전히 같은 입력만 상태 그대로.
+ *     똑같은 줄이 여럿인데 줄 수와 입력 수가 다르고 값도 서로 다르면 어느 줄이 남았는지 알 수 없다 → ③처럼 비우고 확인 필요.
+ *  ② 글자가 달라진 줄(영문명만 고쳐도): 같은 이름의 남은 줄 하나 ↔ 남은 입력 하나일 때만 값을 옮기고 '확인 필요'.
+ *  ③ 그 밖(줄을 더하거나 지우면서 고쳐 줄 수와 입력 수가 안 맞음)은 어느 줄 값인지 알 수 없다 → 값도 옮기지 않고 그 이름의 남은 줄을 모두 빈 값 '확인 필요'.
+ *  ④ 상위 원료 이름만 바뀐 하위 원료: 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐이면 잇는다 (글자가 같으므로 ①과 같은 기준).
+ *  돌려주는 값은 지금 줄 순서의 키로 다시 정리한 것 */
+export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined; full: string }> {
+  const keys = allergen_keys(list);
+  const base = (k: string) => k.replace(/#\d+$/, '');
+  const nth = (k: string) => Number(k.match(/#(\d+)$/)?.[1] ?? 1);
+  const pool = Object.entries(checks ?? {}).sort((a, b) => nth(a[0]) - nth(b[0]));
+  const taken = new Set<string>(); const got = new Map<string, AllergenEntry>();
+  const unsure = (e?: AllergenEntry): AllergenEntry => ({ allergens: '', none: false, ...e, confirmed_line: null, needs_check: true });
+  const value = (e: AllergenEntry) => `${allergen_status(e, e.line ?? e.confirmed_line ?? '')}|${split_allergens(e.allergens).sort().join(',')}`;
+  for (const b of new Set(list.map((i) => base(keys.get(i.id)!)))) {
+    const lines = list.filter((i) => base(keys.get(i.id)!) === b).sort((x, y) => nth(keys.get(x.id)!) - nth(keys.get(y.id)!));
+    const entries = pool.filter(([k]) => base(k) === b);
+    // ① 줄 글자가 완전히 같은 입력
+    for (const full of new Set(lines.map((i) => ingredient_line(i)))) {
+      const same_lines = lines.filter((i) => ingredient_line(i) === full);
+      const same = entries.filter(([, e]) => e.full === full);
+      if (!same.length) continue;
+      const clear = same_lines.length === same.length || new Set(same.map(([, e]) => value(e))).size === 1;
+      same_lines.forEach((i, n) => { if (clear ? same[n] : true) got.set(i.id, clear ? same[n][1] : unsure()); });
+      for (const [k] of same) taken.add(k);
+    }
+    // 줄 글자(full)를 적지 않은 옛 입력: 이 이름의 줄 수와 입력 수가 같을 때만 같은 자리(키) 줄에 잇는다. 상태는 allergen_status가 확인했을 때의 줄로 판단
+    if (lines.length === entries.length) for (const i of lines) {
+      const hit = entries.find(([k, e]) => !taken.has(k) && e.full == null && k === keys.get(i.id));
+      if (hit && !got.has(i.id)) { taken.add(hit[0]); got.set(i.id, hit[1]); }
+    }
+    // ② · ③ 글자가 달라진 줄
+    const rest_lines = lines.filter((i) => !got.has(i.id));
+    const rest = entries.filter(([k]) => !taken.has(k));
+    if (!rest.length) continue;
+    const one = rest_lines.length === 1 && rest.length === 1;
+    for (const i of rest_lines) got.set(i.id, one ? unsure(rest[0][1]) : unsure());
+    for (const [k] of rest) taken.add(k);
+  }
+  // ④ 상위 원료 이름만 고치면 하위 원료의 키('상위>이름')가 바뀐다 (9차). 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐일 때만 잇는다
+  for (const i of list) {
+    if (got.has(i.id)) continue;
+    const full = ingredient_line(i);
+    const rest = pool.filter(([k, e]) => !taken.has(k) && base(k).slice(base(k).indexOf('>') + 1) === i.name && e.full === full);
+    if (rest.length !== 1 || list.filter((j) => !got.has(j.id) && j.name === i.name && ingredient_line(j) === full).length !== 1) continue;
+    taken.add(rest[0][0]); got.set(i.id, rest[0][1]);
+  }
+  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id), full: ingredient_line(i) }]));
+}
+export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
+  const keys = allergen_keys(list);
+  return Object.fromEntries(list.map((i) => [keys.get(i.id)!,
+    stored_allergen(i, statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === ALLERGEN_FIELD))]));
+}
 
 export type ProductForm = {
   id: string; isNew: boolean; code: string;
@@ -245,42 +343,145 @@ export type ProductForm = {
 };
 
 export const status_key = (entity: 'product' | 'component', id: string, field: string) => `${entity}:${id}:${field}`;
+/** 보관 조건 글 → DB 값(상온 · 냉장 · 냉동). '실온 보관' · 'Store at room temperature' → 상온. 둘 이상이면 null (12/8: '실온 보관'이 DB 검사에 걸려 저장 실패) */
+export function storage_condition_of(v: string): '상온' | '냉장' | '냉동' | null {
+  // 12/9 PR #46 4차 리뷰: 미리 정한 '분명한 보관 지시'와 글 전체가 맞을 때만 고른다 (허용 목록 방식).
+  // 금지 · 불필요 · 개봉 후 · 해동 후 · 여러 문장 등 해석이 필요한 글은 모두 null = 원문 확인 ('냉장 보관 불필요', '실온 보관 절대 엄금')
+  const t = v.normalize('NFC').toLowerCase()
+    // 온도 표시는 빼고 본다: '(0~10℃)' · '-18℃ 이하' · 'at -18°c or below' · '(0-10°c)'
+    // (12/9 5차: 괄호 안이 숫자 · 단위 · 범위뿐일 때만 지운다. '(개봉 후에만, 0~10℃)'처럼 다른 말이 섞이면 남겨서 원문 확인)
+    .replace(/\((?:\s|,|-?\d+(?:\.\d+)?|℃|°\s*[cf]|[~\-–]|to|and|or|below|lower|less|colder|이하|이상|사이|between)+\)/g, ' ')
+    .replace(/(?:at|below|under|between)?\s*-?\d+(?:\.\d+)?\s*(?:(?:℃|°\s*[cf])\s*)?(?:[~\-–]|to|and)\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])/g, ' ')
+    .replace(/(?:at|below|under)?\s*-?\d+(?:\.\d+)?\s*(?:℃|°\s*[cf])\s*(?:이하|이상|or\s+(?:below|lower|less|colder))?(?:에서|의)?/g, ' ')
+    // 흔한 덧말: 직사광선을 피해 · 서늘하고 건조한 곳에 · away from direct sunlight
+    .replace(/직사광선을?\s*피(?:하여|하고|해서?|한)\s*/g, ' ')
+    .replace(/(?:서늘하고\s*)?(?:서늘한|건조한)\s*곳(?:에서|에)?\s*/g, ' ')
+    .replace(/,?\s*away\s+from\s+(?:direct\s+)?(?:sun\s*light|sunlight|heat)(?:\s+and\s+(?:moisture|humidity|heat))?/g, ' ')
+    .replace(/\(\s*\)/g, ' ').replace(/[.。!]+\s*$/, '').replace(/\s+/g, ' ').trim();
+  const ko = t.match(/^(상온|실온|냉장|냉동)\s*(?:에서|으로|상태로)?\s*(?:보관|유통|저장)?\s*(?:하십시오|하세요|합니다|해\s*주세요|하여\s*주십시오|할\s*것)?$/);
+  if (ko) return ko[1] === '실온' ? '상온' : (ko[1] as '상온' | '냉장' | '냉동');
+  const en = t.match(/^(?:(?:keep|store|stored|storage)\s+)?(?:(refrigerated|refrigerate|chilled|in\s+(?:a|the)\s+refrigerator)|(frozen|in\s+(?:a|the)\s+freezer)|((?:at\s+)?(?:room|ambient)\s+temperature|ambient|(?:in\s+)?(?:a\s+)?cool,?\s*(?:and\s+)?dry\s+place))$/);
+  if (en) return en[1] ? '냉장' : en[2] ? '냉동' : '상온';
+  return null;
+}
 const s = (v: unknown) => (v == null ? '' : String(v));
 
 // ---- 원재료 한 줄 ↔ 표 ----
 // 영문 원재료명(선택)은 "쌀가루(태국산) / Rice flour"처럼 " / " 뒤에 적는다
 export function ingredient_line(i: Pick<Ingredient, 'name' | 'origin' | 'ins_no' | 'additive_function'> & { name_en?: string | null }, opt: { en?: boolean } = {}): string {
-  const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && i.name_en ? ` / ${i.name_en}` : '');
-  return [head, i.ins_no && `INS ${i.ins_no}`, i.additive_function].filter(Boolean).join(' · ');
+  // 12/9 2차: 영문명에 쉼표가 있으면 따옴표로 감싸 다시 읽을 때 원료가 갈라지지 않게 ('탈지분유 / "Milk, nonfat dry"')
+  // (12/9 추가 검증: ' / ' · '·' · 대괄호가 든 영문명도 감싼다 — 'Vitamin C / ascorbic acid'가 'Vitamin C'로 잘리던 것)
+  const en = i.name_en && /,|\s\/\s|·|\[|\]/.test(i.name_en) ? `"${i.name_en.replace(/"/g, '')}"` : i.name_en;
+  const head = i.name + (i.origin ? `(${i.origin})` : '') + (opt.en !== false && en ? ` / ${en}` : '');
+  // 12/9 4차 리뷰: 용도에 쉼표가 있으면('유화제, 산화방지제') 따옴표로 감싸 원료 구분 쉼표와 헷갈리지 않게
+  const fn = i.additive_function && /,|·|\[|\]/.test(i.additive_function) ? `"${i.additive_function.replace(/"/g, '')}"` : i.additive_function;
+  return [head, i.ins_no && `INS ${i.ins_no}`, fn].filter(Boolean).join(' · ');
 }
 /** 상태 비교용: 영문명만 바꿨을 때 원재료(한글) 칸이 "확인됨"으로 바뀌지 않게 영문명을 뺀 글 */
-const strip_en = (text: string) => text.split('\n').map((l) => l.replace(/\s+\/\s+[^·]*?(?=\s*·|$)/, '')).join('\n');
+// 12/9: 영문명 속 쉼표('Milk, nonfat dry')에서 끊기지 않게 글 바꾸기 대신 표로 읽은 뒤 영문명 없이 다시 적는다
+const strip_en = (text: string) => ingredients_text(parse_ingredients(text, '', []), { en: false });
 
-/** 한 줄에 원료 하나. 앞에 칸을 띄우거나 "-"로 시작하면 바로 위 원료의 하위 원료 */
+/** 따옴표 밖에서만 나눈다 */
+function split_outside_quotes(text: string, sep: RegExp): string[] {
+  const out: string[] = []; let cur = ''; let quoted = false;
+  const re = new RegExp(`^(?:${sep.source})`);
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') quoted = !quoted;
+    const m = quoted ? null : text.slice(i).match(re);
+    if (m && m[0].length) { out.push(cur); cur = ''; i += m[0].length - 1; } else cur += text[i];
+  }
+  out.push(cur);
+  return out;
+}
+/** 괄호 · 대괄호 밖의 쉼표로 나눈다: '쌀(미국산), 양파분말(유기농, 국산)' → 2개 */
+function split_top_commas(text: string): string[] {
+  const out: string[] = []; let depth = 0; let cur = ''; let quoted = false;
+  for (const ch of text) {
+    if (ch === '"') quoted = !quoted;
+    if (quoted) { cur += ch; continue; }
+    if (ch === '(' || ch === '[') depth++;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth--;
+    if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  // 12/9 PR #46 3차 리뷰: 원료 경계는 쉼표 그대로 (대소문자로 짐작해 합치지 않음). 영문명 속 쉼표는 따옴표로 감싼다 (ingredient_line)
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+/** 줄 끝의 하위 원료 대괄호: '설탕 [유기농사탕수수당(아르헨티나산)]' → { head: '설탕', kids: [...] } (괄호 밖 대괄호만) */
+function split_kids(line: string): { head: string; kids: string[] | null } {
+  let depth = 0; let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
+    if (ch === '(') depth++;
+    else if (ch === ')' && depth > 0) depth--;
+    else if (ch === '[' && depth === 0) {
+      let d = 0; let j = i; let q = false;
+      for (; j < line.length; j++) { if (line[j] === '"') q = !q; else if (q) continue; else if (line[j] === '[') d++; else if (line[j] === ']' && --d === 0) break; }
+      if (j >= line.length) return { head: line, kids: null };
+      return { head: (line.slice(0, i) + line.slice(j + 1)).replace(/\s{2,}/g, ' ').trim(), kids: split_top_commas(line.slice(i + 1, j)) };
+    }
+  }
+  return { head: line, kids: null };
+}
+
+/** 한 줄에 원료 하나. 하위 원료는 '설탕 [유기농사탕수수당(아르헨티나산)]'처럼 대괄호에 (라벨 표기와 같은 모양, 12/8 채채: 형식 통일).
+ *  예전 모양(다음 줄 앞에 칸을 띄우거나 "-")도 그대로 읽는다 */
 export function parse_ingredients(text: string, component_id: string, before: Ingredient[]): Ingredient[] {
-  const out: Ingredient[] = [];
-  let parent: Ingredient | null = null;
-  let top = 0; let sub = 0;
+  const lines: { raw: string; child: boolean }[] = [];
   for (const raw of text.split('\n')) {
     if (!raw.trim()) continue;
-    const is_child = /^(\s+|-\s*)/.test(raw) && parent !== null;
-    const line = raw.replace(/^\s*-?\s*/, '').trim();
-    const [head_all, ...rest] = line.split(/\s*·\s*/);
-    const [head, en] = head_all.split(/\s+\/\s+/);
+    const child = /^(\s+|-\s*)/.test(raw);
+    const { head, kids } = split_kids(raw.replace(/^\s*-?\s*/, '').trim());
+    lines.push({ raw: head, child });
+    for (const k of kids ?? []) lines.push({ raw: k, child: true });
+  }
+  const out: Ingredient[] = [];
+  const used = new Set<string>();
+  // 입력 글에 있는 '이름|원산지' (같은 이름 줄을 저장된 줄과 이을 때 씀)
+  const head_of = (raw: string) => { const all = split_outside_quotes(raw.trim(), /\s*·\s*/)[0]; const at = all.search(/\s+\/\s+/); const h = at < 0 ? all : all.slice(0, at); const mm = h.match(/^(.+?)\s*\((.+)\)$/);
+    return `${(mm ? mm[1] : h).trim()}|${mm ? mm[2].trim() : ''}|${at < 0 ? '' : all.slice(at).replace(/^\s+\/\s+/, '').trim().replace(/^"([^"]*)"$/, '$1').trim()}`; };
+  const fulls = new Set(lines.map(({ raw }) => head_of(raw)));
+  before = [...before].sort((a, b) => a.seq - b.seq);
+  let parent: Ingredient | null = null;
+  let top = 0; let sub = 0;
+  for (const { raw, child } of lines) {
+    const is_child = child && parent !== null;
+    const line = raw.trim();
+    // 따옴표 안의 '·' · ' / '는 나누지 않는다. 이름과 영문명은 첫 ' / '에서만 나눈다 (영문명에 ' / '가 있어도 잘리지 않게)
+    const [head_all, ...rest] = split_outside_quotes(line, /\s*·\s*/);
+    const slash = head_all.search(/\s+\/\s+/);
+    const head = slash < 0 ? head_all : head_all.slice(0, slash);
+    const en = slash < 0 ? undefined : head_all.slice(slash).replace(/^\s+\/\s+/, '');
     const m = head.match(/^(.+?)\s*\((.+)\)$/);
     const name = (m ? m[1] : head).trim();
     let ins: string | null = null; let fn: string | null = null;
     for (const r of rest) {
       const im = r.match(/^INS\s*(\S+)$/i);
-      if (im) ins = im[1]; else fn = r;
+      if (im) ins = im[1]; else fn = r.trim().replace(/^"([^"]*)"$/, '$1').trim() || null;
     }
     const parent_id = is_child ? parent!.id : null;
     // 알레르기 · 표기 함량은 같은 자리(부모 · 이름)가 같으면 이어받음
     const prev_parent = parent_id ? before.find((b) => b.id === parent_id) : null;
-    const prev = before.find((b) => b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    // 12/9 PR #46 5차: 같은 이름 줄이 둘이면 저장된 줄도 순서대로 하나씩만 이어받는다 (두 줄이 같은 ID를 받지 않게)
+    // 6차: 같은 이름 줄이 여럿이면 원산지가 같은 저장 줄을 먼저 잇는다 (앞줄을 지웠을 때 남은 줄이 지운 줄의 ID · 값을 받지 않게).
+    //      원산지가 같은 것이 없으면, 다른 줄이 원산지로 이을 저장 줄은 남겨 두고 고른다
+    const origin = m ? m[2].trim() : null;
+    const cands = before.filter((b) => !used.has(b.id) && b.name === name && (is_child ? b.parent_id === prev_parent?.id && !!prev_parent : !b.parent_id));
+    // 7차: 원산지까지 같은 줄이 둘이면 영문명 · 첨가물 표시가 같은 저장 줄을 먼저 ('Wheat Free Soy Sauce' ⇄ 'Soy Sauce with Wheat')
+    // 8차: 입력 글의 다른 줄과 정확히 같은 저장 줄은 그 줄 몫으로 남긴다 (새 줄을 맨 앞에 넣으면 새 줄이 첫 저장 줄의 ID · 알레르기를 가져가던 것).
+    //      정확히 같은 저장 줄이 없는 줄은, 입력 글 어디에도 없는(= 이 줄로 고쳐 쓴 것으로 보이는) 저장 줄만 잇고, 그것도 없으면 새 줄
+    const en_now = en?.trim().replace(/^"([^"]*)"$/, '$1').trim() || null;
+    const same_origin = cands.filter((b) => (b.origin ?? null) === origin);
+    const free = (b: Ingredient) => !fulls.has(`${b.name}|${b.origin ?? ''}|${b.name_en ?? ''}`);
+    const prev = same_origin.find((b) => (b.name_en ?? null) === en_now && (b.ins_no ?? null) === ins && (b.additive_function ?? null) === fn)
+      ?? same_origin.find((b) => (b.name_en ?? null) === en_now)
+      ?? same_origin.find(free) ?? cands.find(free);
+    if (prev) used.add(prev.id);
     const ing: Ingredient = {
       id: prev?.id ?? crypto.randomUUID(), component_id: component_id, parent_id: parent_id, seq: is_child ? ++sub : ++top, name,
-      name_en: en?.trim() || null,
+      name_en: en?.trim().replace(/^"([^"]*)"$/, '$1').trim() || null,
       origin: m ? m[2].trim() : null, is_organic: prev?.is_organic ?? false,
       is_additive: !!(ins || fn), additive_function: fn, ins_no: ins,
       allergens: prev?.allergens ?? [], labeled_pct: prev?.labeled_pct ?? null, pct_basis: prev?.pct_basis ?? null,
@@ -291,10 +492,17 @@ export function parse_ingredients(text: string, component_id: string, before: In
   return out;
 }
 
-/** 원재료 표 → 입력칸 글 (하위 원료는 두 칸 들여쓰기) */
-export function ingredients_text(list: Ingredient[]): string {
+/** 원재료 표 → 입력칸 글. 한 줄에 원료 하나, 하위 원료는 같은 줄 대괄호 (12/8 채채: '설탕' 아래 '- 유기농사탕수수당'처럼 줄이 갈리던 것 통일) */
+export function ingredients_text(list: Ingredient[], opt: { en?: boolean } = {}): string {
   const tops = list.filter((i) => !i.parent_id).sort((a, b) => a.seq - b.seq);
-  return tops.flatMap((t) => [ingredient_line(t), ...list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => `  ${ingredient_line(c)}`)]).join('\n');
+  return tops.map((t) => {
+    const kids = list.filter((i) => i.parent_id === t.id).sort((a, b) => a.seq - b.seq).map((c) => ingredient_line(c, opt));
+    return ingredient_line(t, opt) + (kids.length ? ` [${kids.join(', ')}]` : '');
+  }).join('\n');
+}
+/** 자료에서 읽은 원재료 글(예전 모양 포함)을 입력칸 모양으로 맞춘다 */
+export function normalize_ingredients_text(text: string): string {
+  return ingredients_text(parse_ingredients(text, '', []));
 }
 
 /** 화면 표시용 한 줄: 고춧가루(중국산) [고추, 소금] */
@@ -327,7 +535,7 @@ export function tracked_fields(f: ProductForm): Tracked[] {
       if (def.key === 'steamed' && !is_rice_cake(c.food_type_kr)) continue;   // 떡 구성품만
       const raw = def.key === 'animal_ingredient' ? blank_tri(c.animal_ingredient)
         : def.key === 'steamed' ? blank_tri(c.steamed)
-        : def.key === 'ingredients' ? strip_en(c.ingredients).trim()
+        : def.key === 'ingredients' ? strip_en(normalize_ingredients_text(c.ingredients)).trim()
         : s((c as unknown as Record<string, unknown>)[def.key]).trim();
       out.push({ entity: 'component', id: c.id, def, value: raw, scope: c.name });
     }
@@ -395,6 +603,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
         unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
         ingredients: ingredients_text((d?.ingredients ?? []).filter((i) => i.component_id === c.id)),
+        allergen_checks: allergen_checks_of((d?.ingredients ?? []).filter((i) => i.component_id === c.id), d?.statuses ?? []),
         nutrition: pc.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(pc.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
       };
     }),
@@ -486,6 +695,8 @@ export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition'
 export function form_issues(f: ProductForm): FormIssue[] {
   const e: FormIssue[] = [];
   if (!f.p.name_ko.trim()) e.push({ message: '제품명 입력', tab: 'basic', field: 'name_ko' });
+  // 12/8: DB는 상온 · 냉장 · 냉동만 받는다. 다른 글이 들어가면 저장 자체가 실패해 '저장 결과 확인 실패'만 떴다
+  if (f.p.storage_condition.trim() && !['상온', '냉장', '냉동'].includes(f.p.storage_condition.trim())) e.push({ message: `보관 조건 '${f.p.storage_condition.trim()}'은 상온 · 냉장 · 냉동 중 하나로 다시 고르기`, tab: 'basic', field: 'storage_condition' });
   if (f.comps.length === 0) e.push({ message: '구성품 하나 이상 필요', tab: 'comps' });
   f.comps.forEach((c, i) => {
     const issue = (field: string, message: string) => e.push({ message, tab: 'comps', field, component_id: c.id });
@@ -595,7 +806,31 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
     };
   });
   const links = f.comps.map((c, i) => ({ product_id: f.id, component_id: c.id, amount: Number(c.amount.replace(/,/g, '')), unit: c.unit, quantity: Number(c.quantity.replace(/,/g, '')) || 1, sort_order: i + 1 }));
-  const ingredients = f.comps.flatMap((c) => parse_ingredients(c.ingredients, c.id, base?.ingredients.filter((i) => i.component_id === c.id) ?? []));
+  // 12/9 PR #46 3차 리뷰: 원재료 칸을 건드리지 않았으면(글이 저장본과 같으면) 다시 읽지 않고 기존 행을 그대로 저장한다
+  const allergen_rows: SaveRows['statuses'] = [];
+  const ingredients = f.comps.flatMap((c) => {
+    const prev = base?.ingredients.filter((i) => i.component_id === c.id) ?? [];
+    const list = prev.length && c.ingredients.trim() === ingredients_text(prev).trim() ? prev : parse_ingredients(c.ingredients, c.id, prev);
+    // 12/9 라벨 요청: 원재료 줄마다 알레르기 + 확인 상태. 원재료 행은 저장마다 지웠다 다시 넣어(상태 줄도 같이 지워짐) 줄마다 상태를 다시 보낸다.
+    // 입력칸이 없는 줄(자료에서 새로 읽은 줄 등)은 같은 자리 · 같은 이름의 저장된 원재료 값을 이어받는다
+    const stored = base ? allergen_checks_of(prev, base.statuses) : {};
+    // 10차: 입력 화면(AllergenChecks)과 똑같이 계산한다 — 입력칸 글을 새로 읽은 줄 + 같은 입력(입력칸 값, 없으면 저장된 값).
+    // 저장할 줄(list: 저장된 줄 ID를 이어받음)과는 줄 순서로만 잇는다. 그래서 화면에 보인 상태가 그대로 저장된다
+    const checks = c.allergen_checks ?? stored;
+    const in_order = (all: Ingredient[]) => all.filter((i) => !i.parent_id).sort((x, y) => x.seq - y.seq).flatMap((t) => [t, ...all.filter((k) => k.parent_id === t.id).sort((x, y) => x.seq - y.seq)]);
+    const shown = parse_ingredients(c.ingredients, c.id, []);
+    const rows = in_order(list);
+    const same_shape = shown.length === list.length && rows.length === list.length && rows.every((i, n) => ingredient_line(i) === ingredient_line(shown[n]));
+    const found = allergen_entries(same_shape ? shown : list, checks);
+    const entry_of = new Map(same_shape ? rows.map((i, n) => [i.id, found.get(shown[n].id)!.entry] as const) : list.map((i) => [i.id, found.get(i.id)!.entry] as const));
+    return list.map((i) => {
+      const e = entry_of.get(i.id);
+      const status = allergen_status(e, allergen_line(i));
+      if (status !== 'missing') allergen_rows.push({ entity_type: 'ingredient', entity_id: i.id, field_key: ALLERGEN_FIELD, status, wait_reason: null, wait_who: null,
+        requested_at: null, note: status === 'needs_check' ? '원재료가 바뀌어 알레르기 다시 확인 필요' : null, source_doc_id: null, updated_by: null });
+      return { ...i, allergens: e ? split_allergens(e.allergens) : [] };
+    });
+  });
   const nutrition = f.comps.map((c) => ({ component_id: c.id, ...(Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, num(c.nutrition[k])])) as unknown as Nutrition) }));
   const packaging: PackagingPart[] = f.packaging.filter((x) => x.part.trim()).map((x, i) => ({
     id: crypto.randomUUID(), part: x.part.trim(), material: txt(x.material), separable: x.separable || null, sort_order: i + 1,
@@ -612,7 +847,7 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
         hsk10: txt(hs_digits(f.exp.hsk10)), hs6: normalize_hs6(f.exp.hs6) ?? (hs_digits(f.exp.hsk10).length === 10 ? hs_digits(f.exp.hsk10).slice(0, 6) : null) }
     : null;
 
-  return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: next_statuses(f, base, today) };
+  return { product: p as SaveRows['product'], components, links, ingredients, nutrition, packaging, labelTexts: label_texts, exportInfo: export_info, statuses: [...next_statuses(f, base, today), ...allergen_rows] };
 }
 
 /** 저장할 때 칸 상태를 정한다. 바뀌지 않은 칸은 원래 상태를 그대로 둔다. */
@@ -655,8 +890,40 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
   return out;
 }
 
+/** 복사해서 새로 등록 (12/8 채채: 또떡 GF처럼 성분 · HS는 같고 1인분 · 2인분만 다른 제품).
+ *  제품마다 다른 칸(제품명 · 영문명 · 바코드 · 품목보고번호 · 내용량 · 표시 영양정보 · 포장 크기 · 라벨 면적 · CTN · 팔레트 · 단가)은 비운다.
+ *  나머지 제품 칸은 복사하되 저장하면 '확인 필요'로 남긴다(새 제품 값인지 사람이 확인). 구성품은 같은 구성품을 함께 쓰고(불러오기와 같음) 양 · 개수는 복사한다 */
+export const COPY_CLEARED_PRODUCT = ['name_ko', 'name_en', 'gtin', 'report_no', 'net_content_value', 'servings_per_pack',
+  'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm'] as const;
+export const COPY_CLEARED_EXPORT = ['unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count'] as const;
+export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()): ProductForm {
+  const from = to_form(d);
+  const old_id = from.id;
+  const f: ProductForm = {
+    ...from, id: new_id, isNew: true, code: '',
+    p: { ...from.p }, exp: { ...from.exp },
+    label_nut: label_nut_form(null),
+    comps: from.comps.map((c) => ({ ...c, library_revision: d.components.find((x) => x.component.id === c.id)?.component.updated_at })),
+    packaging: from.packaging.map((x) => ({ ...x })),
+    labels: from.labels.map((x) => ({ ...x })),
+    answers: Object.fromEntries(Object.entries(from.answers).map(([k, v]) => [k.startsWith(`product:${old_id}:`) ? `product:${new_id}:${k.slice(`product:${old_id}:`.length)}` : k, v])),
+    aiNotes: {}, import_exclusions: {},
+  };
+  for (const k of COPY_CLEARED_PRODUCT) f.p[k] = '';
+  for (const k of COPY_CLEARED_EXPORT) f.exp[k] = '';
+  const note = `${d.product.name_ko}에서 복사 · 이 제품 값인지 확인 필요`;
+  for (const t of tracked_fields(f)) if (t.entity === 'product' && t.value !== '') f.aiNotes![status_key('product', new_id, t.def.key)] = note;
+  // 비운 칸에 남은 답변(해당 없음 · 확인 중)은 새 제품에 맞지 않을 수 있어 뺀다
+  for (const k of Object.keys(f.answers)) {
+    const field = k.split(':').at(-1) ?? '';
+    if (k.startsWith(`product:${new_id}:`) && ([...COPY_CLEARED_PRODUCT, ...COPY_CLEARED_EXPORT, 'pack_size', 'label_size', 'outer_label_size', 'ctn_size', 'label_nutrition'] as string[]).includes(field)) delete f.answers[k];
+  }
+  return f;
+}
+
 /** 불러오기용: 다른 제품에 이미 등록된 구성품 → 입력칸 (양 · 봉 수는 새로 적음) */
-export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[] }): CompForm {
+export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses?: FieldStatus[] }): CompForm {
   const c = l.component;
   return {
     id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: c.extra_nutrition ?? [],
@@ -665,6 +932,7 @@ export function comp_from_library(l: { component: Component; nutrition: Nutritio
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
     unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
     ingredients: ingredients_text(l.ingredients),
+    allergen_checks: allergen_checks_of(l.ingredients, l.statuses ?? []),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
   };
 }

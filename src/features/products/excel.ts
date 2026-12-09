@@ -181,7 +181,6 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
     title(ws, '수출 · 물류', sub);
     table(ws, ['항목', '내용'], [
       ['HS 6자리 / HSK 10자리', join([format_hs_code(e?.hs6), format_hs_code(e?.hsk10)], ' / ')],
-      ...(external ? [] : [['단가', e?.unit_price != null ? `${e.unit_price} ${e.currency ?? ''}`.trim() : null] as Cell[]]),
       ['입수 (개/CTN)', e?.units_per_ctn],
       ['CTN 순중량 / 총중량 (kg)', join([e?.ctn_net_kg, e?.ctn_gross_kg], ' / ')],
       ['CTN 규격 (cm)', join([e?.ctn_l_cm, e?.ctn_w_cm, e?.ctn_h_cm], ' × ')],

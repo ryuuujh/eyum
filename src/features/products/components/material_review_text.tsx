@@ -1,10 +1,21 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { find_leftovers } from '@/lib/sanitize';
 import { find_suspect_words } from '@/features/products/word_check';
+import { heavy_unclear_pieces } from '@/features/products/read_compare';
+import { edited_ranges } from '@/features/products/text_diff';
 
 const NO_NAMES: string[] = [];
+/** 나눈 조각마다 원문 몇째 글자에서 시작하는지 */
+function split_with_at(text: string, re: RegExp) {
+  const out: { part: string; at: number }[] = [];
+  let at = 0;
+  for (const part of text.split(re)) { out.push({ part, at }); at += part.length; }
+  return out;
+}
+/** [판독 불가] 한 자리 + 뒤에 붙은 (보이는 글자: …) (괄호 한 번 겹침까지) */
+const UNCLEAR_SPAN = /\[판독 불가\](?:\(보이는 글자:[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))?/g;
 import { cx, ui } from '@/components/ui';
 import styles from './material_review_text.module.css';
 
@@ -127,7 +138,8 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
   // 12/7: AI가 흐린 글자를 그럴듯한 말로 바꿔 적은 곳 의심(등록값과 비슷하지만 다름 · 목록에 없는 알레르기 · 원산지 · 인증). 사진 자료만
   const suspects = useMemo(() => check_leftovers ? [] : [...new Map(find_suspect_words(clean, { names: known_names })
     .filter((w) => w.found.trim() && clean.includes(w.found)).map((w) => [w.found, w])).values()], [clean, check_leftovers, known_names]);
-  const [unclear_at, setUnclearAt] = useState(0);
+  // -1: 아직 찾아가지 않음 (12/8: 0에서 시작하면 '다음'을 눌러도 첫째 자리에만 머물렀다)
+  const [unclear_at, setUnclearAt] = useState(-1);
   const escape = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // (보이는 글자: …)는 사람이 고칠 때 참고만 하는 글이라 흐리게 보여 주고, 칸을 채울 때는 코드가 지운다 (12/8 채채)
   const has_hint = clean.includes('(보이는 글자:');
@@ -146,7 +158,8 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
     if (has_pieces) input.scrollTo({ top: Math.max(0, mark.offsetTop - pre.offsetTop - 40), behavior: 'smooth' });
     else mark.scrollIntoView({ block: 'center', behavior: 'smooth' });
     if (pick) {
-      let at = -1; for (let k = 0; k <= nth; k++) at = clean.indexOf(pick, at + 1);
+      // 위치는 글 상자 값으로 센다: 글 상자는 줄바꿈 \r\n을 \n으로 바꿔 보여 줘서 clean과 위치가 어긋난다 (12/8)
+      let at = -1; for (let k = 0; k <= nth; k++) at = input.value.indexOf(pick, at + 1);
       if (at >= 0) { input.focus({ preventScroll: true }); input.setSelectionRange(at, at + pick.length); }
     }
   };
@@ -165,12 +178,51 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
   };
   const nth_index = (needle: string, nth: number) => { let at = -1; for (let k = 0; k <= nth; k++) at = clean.indexOf(needle, at + 1); return at; };
   const next_unclear = (by: number) => {
-    const i = (unclear_at + by + unclear_count) % unclear_count; setUnclearAt(i);
+    const i = unclear_at < 0 ? (by < 0 ? unclear_count - 1 : 0) : (((unclear_at + by) % unclear_count) + unclear_count) % unclear_count; setUnclearAt(i);
     show_piece_of(nth_index('[판독 불가]', i));
     jump('[data-unclear]', i, '[판독 불가]');
+    // 찾아간 [판독 불가]도 보이는 글자까지 통째로 선택해 둔다 (바로 고쳐 쓰기)
+    const input = edit_box.current?.querySelector('textarea');
+    if (input) select_unclear(input);
   };
   const show_source = Boolean(source_file) && left === 'source';
-  return <div className={styles.layout}>
+  const inside_known = (at: number, len: number) => known_names.some((name) => {
+    if (!name || name.length <= len) return false;
+    for (let i = clean.indexOf(name); i >= 0; i = clean.indexOf(name, i + 1)) if (i <= at && at + len <= i + name.length) return true;
+    return false;
+  });
+  // 12/8 채채: [판독 불가] 고치기가 어려움 → 노란 칸 안을 누르면 '[판독 불가](보이는 글자: …)'를 통째로 선택해 바로 고쳐 쓰게 한다
+  const select_unclear = (input: HTMLTextAreaElement) => {
+    const a = input.selectionStart, b = input.selectionEnd, text = input.value;
+    // 사람이 직접 일부를 끌어 선택한 경우는 그대로 둔다 (커서만 두었거나 [판독 불가]만 선택된 경우만 넓힌다)
+    if (a !== b && text.slice(a, b) !== '[판독 불가]') return;
+    for (const m of text.matchAll(UNCLEAR_SPAN)) {
+      const from = m.index ?? 0, to = from + m[0].length;
+      if (a >= from && b <= to) { input.setSelectionRange(from, to); return; }
+    }
+  };
+  // 12/8 채채: 흐린 조각 하나에 [판독 불가]가 몰리면 글자를 하나씩 고치기보다 그 조각만 다시 찍어 올리는 게 빠르다 → 조각별로 세어 알려 준다
+  // 12/9 채채 결정: [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않는다 (save.ts read_material과 같은 기준)
+  const blurry = useMemo(() => (has_pieces && !check_leftovers ? heavy_unclear_pieces(clean) : []), [clean, has_pieces, check_leftovers]);
+  const has_find = leftovers.length > 0 || unclear_count > 0 || suspects.length > 0;
+  // 12/8 채채: 아래쪽 글을 가리려면 위의 [선택한 글 가리기]까지 다시 올라가야 했음 → 글을 끌어 선택하면 그 자리 옆에 가리기 단추를 띄운다
+  const [float_at, setFloatAt] = useState<{ x: number; y: number } | null>(null);
+  // 12/8 채채: 처음 글(사진이면 처음 받아 적은 글)에서 사람이 고친 낱말은 보라색으로 칠한다
+  const edited = useMemo(() => edited_ranges(original, clean), [original, clean]);
+  const paint = (part: string, at: number, index: number) => {
+    const hits = edited.filter(([a, b]) => a < at + part.length && b > at);
+    if (!hits.length) return part;
+    const out: ReactNode[] = []; let pos = at;
+    for (const [a, b] of hits) {
+      const from = Math.max(a, at), to = Math.min(b, at + part.length);
+      if (from > pos) out.push(part.slice(pos - at, from - at));
+      out.push(<mark key={`${index}-${from}`} className={styles.edited_mark}>{part.slice(from - at, to - at)}</mark>);
+      pos = to;
+    }
+    if (pos < at + part.length) out.push(part.slice(pos - at));
+    return out;
+  };
+  return <div className={`${styles.layout} ${has_find ? styles.has_find : ''}`}>
     {source_file ? <div className={styles.original_heading} title="원본은 저장하지 않고 이 화면에서만 보여 줍니다">
       <span className={styles.heading_name}>원본</span>
       <span className={styles.segment}>
@@ -183,7 +235,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
       <span className={styles.heading_name}>AI로 보낼 글</span>
-      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다 · 흐린 (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}</span>
+      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다 · 흐린 (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
       {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
       {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>
@@ -193,19 +245,24 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       </div>}
       {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
         {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
-          title={w.expected ? (w.reason === 'nutrition_mismatch' ? w.expected : `등록된 값: ${w.expected}`) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않습니다' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증 · 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
           {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
-      {unclear_count > 0 && <div><b className={styles.find_unclear} title="원본에서 확인해 직접 고쳐 주세요">[판독 불가] {unclear_count}곳</b>
+      {blurry.map(({ piece, count }) => <div key={piece} className={styles.find_blurry}>
+        조각 {piece}: [판독 불가]가 {count}곳이라 이 조각은 값을 읽지 않습니다. 필요한 값(바코드 등)은 직접 입력해 주세요. 이 조각의 [판독 불가]를 고쳐 쓰면 다시 읽습니다.
+        <button type="button" className={styles.find_chip} onClick={() => show_piece(piece - 1)}>조각 {piece} 보기</button>
+      </div>)}
+      {unclear_count > 0 && <div><b className={styles.find_unclear} title="노란 칸을 누르면 보이는 글자까지 통째로 선택됩니다. 원본을 보고 바로 고쳐 쓰세요">[판독 불가] {unclear_count}곳</b>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
-        <button type="button" className={styles.find_chip} onClick={() => next_unclear(unclear_at === 0 && unclear_count ? 0 : 1)}>{unclear_count > 1 ? `다음 (${unclear_at + 1}/${unclear_count})` : '찾아가기'}</button>
+        <button type="button" className={styles.find_chip} onClick={() => next_unclear(1)}>{unclear_count > 1 ? (unclear_at < 0 ? `찾아가기 (${unclear_count}곳)` : `다음 (${Math.min(unclear_at, unclear_count - 1) + 1}/${unclear_count})`) : '찾아가기'}</button>
+        <span className={styles.heading_note}>노란 칸을 누르면 통째로 선택돼 바로 고쳐 쓸 수 있어요</span>
       </div>}
     </div>}
     <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${leftovers.length || unclear_count || suspects.length || has_pieces ? '' : styles.edit_full}`}>
       <pre aria-hidden="true" className={`${styles.text} ${styles.highlight}`}>
-        {clean.split(token).map((part, index) => {
-          if (!(index % 2)) return part;
+        {split_with_at(clean, token).map(({ part, at }, index) => {
+          if (!(index % 2)) return paint(part, at, index);
           const n = /^\[조각 (\d+)\]$/.exec(part)?.[1];
           if (n) return <mark key={index} data-piece={n} className={styles.piece_mark}>{part}</mark>;
           if (part.startsWith('(보이는 글자:')) return <mark key={index} className={styles.hint_mark}>{part}</mark>;
@@ -213,15 +270,29 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
           const left_index = leftovers.findIndex((l) => l.sample === part);
           if (left_index >= 0) return <mark key={index} data-left={left_index} className={styles.left_mark}>{part}</mark>;
           const suspect_index = suspects.findIndex((w) => w.found === part);
+          // 12/8 채채: 고친 뒤 등록 이름('떡볶이떡-S') 안에 든 같은 글자는 칠하지 않는다
+          if (suspect_index >= 0 && inside_known(at, part.length)) return part;
           if (suspect_index >= 0) return <mark key={index} data-suspect={suspect_index} className={styles.suspect_mark}>{part}</mark>;
           return <mark key={index}>{part}</mark>;
         })}{'\n'}
       </pre>
       <textarea ref={area} spellCheck={false} className={`${styles.text} ${styles.input}`} aria-label="AI로 보낼 글" value={clean}
-        onChange={(event) => onEdit(event.target.value)} onScroll={(event) => {
+        onChange={(event) => onEdit(event.target.value)} onClick={(event) => select_unclear(event.currentTarget)}
+        onMouseUp={(event) => {
+          const el = event.currentTarget; const box = edit_box.current?.getBoundingClientRect();
+          if (!check_leftovers || !box || el.selectionStart === el.selectionEnd) { setFloatAt(null); return; }
+          // 선택한 줄 바로 위에 띄우고, 맨 위 줄이면 아래에 (맨 아래 줄에서 상자 밖으로 잘리지 않게)
+          const above = event.clientY - box.top - 40;
+          setFloatAt({ x: Math.min(Math.max(event.clientX - box.left, 8), box.width - 140), y: above >= 4 ? above : event.clientY - box.top + 14 });
+        }}
+        onSelect={(event) => { if (event.currentTarget.selectionStart === event.currentTarget.selectionEnd) setFloatAt(null); }}
+        onBlur={() => setFloatAt(null)} onScroll={(event) => {
+          setFloatAt(null);
           const highlight = event.currentTarget.previousElementSibling;
           if (highlight) highlight.scrollTop = event.currentTarget.scrollTop;
         }} />
+      {float_at && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => { onMask(); setFloatAt(null); }}>선택한 글 가리기</button>}
     </div>
   </div>;
 }

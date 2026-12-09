@@ -1,0 +1,306 @@
+// 사진을 두 번 받아 적어 서로 다른 곳 표시 (Claude, 12/9 채채 결정 1번)
+// 실제 컵또떡 전개도에서 같은 사진을 두 번 읽었더니 지방을 한 번은 6g, 한 번은 0.5g으로 적었다(정답 0.85g).
+// AI가 자신 있게 틀린 곳은 읽을 때마다 달라지는 일이 많으므로, 두 결과를 낱말 단위로 맞춰 보고
+// 서로 다른 짧은 조각은 "[판독 불가](보이는 글자: 첫째 또는 둘째)"로 바꾼다. 이미 있는 [판독 불가] 강조 · 찾아가기 ·
+// 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
+// AI를 부르지 않는다.
+
+import { ALLERGENS, CERTS, ORIGINS, other_variant_name, same_name_base } from './word_check';
+
+const MARK = '[판독 불가]';
+const HINT = '(보이는 글자:';
+const SEP = new Set(['|', ',', '，', ':', '：', ';', '(', ')', '[', ']', '/', '·']);
+// 글머리 기호(● ◎ ※ ①)처럼 글자 · 숫자가 없는 조각은 받아 적을 때마다 달라져도 칸 값과 상관없다
+const NO_TEXT = /^[^\p{L}\p{N}]*$/u;
+// 조사 하나만 다른 것(원료 ⇄ 원료를)은 칸 값과 상관없다
+const PARTICLE = /^(?:을|를|은|는|이|가|의|와|과|도|에|로)$/;
+
+type Token = { norm: string; start: number; end: number; unclear: boolean };
+
+/** 낱말 · 구분 기호 단위로 자른다. [판독 불가](보이는 글자: …)는 통째로 한 낱말 */
+export function tokenize(text: string): Token[] {
+  const out: Token[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (text.startsWith(MARK, i)) {
+      const start = i; i += MARK.length;
+      if (text.startsWith(HINT, i)) {
+        let depth = 0;
+        for (; i < text.length; i++) {
+          if (text[i] === '(') depth++;
+          else if (text[i] === ')' && --depth === 0) { i++; break; }
+          else if (text[i] === '\n') break;
+        }
+      }
+      out.push({ norm: '\u0000', start, end: i, unclear: true });
+      continue;
+    }
+    if (SEP.has(ch)) { out.push({ norm: ch === '，' ? ',' : ch === '：' ? ':' : ch, start: i, end: i + 1, unclear: false }); i++; continue; }
+    const start = i;
+    while (i < text.length && !/\s/.test(text[i]) && !SEP.has(text[i]) && !text.startsWith(MARK, i)) i++;
+    out.push({ norm: text.slice(start, i).toLowerCase(), start, end: i, unclear: false });
+  }
+  return out;
+}
+
+/** 한 번에 맞춰 볼 수 있는 크기 (낱말 수의 곱). 이보다 큰 구간은 아래 순서로 나눠서 맞춘다 */
+const ALIGN_LIMIT = 4_000_000;
+/** 두 낱말 줄의 짝을 맞춘다. 반환: a 번호 → b 번호.
+ *  12/9 PR #46 10차: 전에는 낱말 수의 곱이 400만을 넘으면(180행 검사표) 아무것도 맞춰 보지 않아, 둘째 판독의 [판독 불가] 표시가 통째로 사라졌다.
+ *  이제 길이와 상관없이 끝까지 맞춘다: ① 앞뒤 같은 부분을 먼저 잇고 ② 남은 구간이 작으면 가장 긴 공통 부분(LCS)
+ *  ③ 크면 양쪽에 한 번씩만 나오는 낱말을 기준점으로 잡아 그 사이를 다시 맞추고
+ *  ④ 기준점도 없으면(같은 줄이 되풀이되는 긴 표) 앞에서부터 따라가며, 어긋나면 가까운 곳에서 다시 세 낱말이 이어 맞는 자리를 찾아 잇는다 */
+function align(a: Token[], b: Token[]): Int32Array {
+  const match = new Int32Array(a.length).fill(-1);
+  const lcs = (a0: number, a1: number, b0: number, b1: number) => {
+    const n = a1 - a0, m = b1 - b0;
+    const dp = new Uint16Array((n + 1) * (m + 1));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * (m + 1) + j] = a[a0 + i].norm === b[b0 + j].norm ? dp[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a[a0 + i].norm === b[b0 + j].norm) { match[a0 + i] = b0 + j; i++; j++; }
+      else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++;
+      else j++;
+    }
+  };
+  /** 양쪽 구간에 한 번씩만 나오는 낱말 가운데 순서가 서로 어긋나지 않는 가장 긴 묶음 (a 번호, b 번호) */
+  const anchors = (a0: number, a1: number, b0: number, b1: number): [number, number][] => {
+    const seen = new Map<string, { a: number; b: number; na: number; nb: number }>();
+    const usable = (t: Token) => !t.unclear && !SEP.has(t.norm) && !NO_TEXT.test(t.norm);
+    for (let i = a0; i < a1; i++) if (usable(a[i])) { const e = seen.get(a[i].norm) ?? { a: -1, b: -1, na: 0, nb: 0 }; e.a = i; e.na++; seen.set(a[i].norm, e); }
+    for (let j = b0; j < b1; j++) if (usable(b[j])) { const e = seen.get(b[j].norm); if (e) { e.b = j; e.nb++; } }
+    const pairs = [...seen.values()].filter((e) => e.na === 1 && e.nb === 1).map((e) => [e.a, e.b] as [number, number]).sort((x, y) => x[0] - y[0]);
+    // b 번호가 늘어나기만 하는 가장 긴 묶음
+    const tails: number[] = []; const back = new Int32Array(pairs.length).fill(-1);
+    pairs.forEach(([, j], k) => {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]][1] < j) lo = mid + 1; else hi = mid; }
+      if (lo > 0) back[k] = tails[lo - 1];
+      tails[lo] = k;
+    });
+    const out: [number, number][] = [];
+    for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = back[k]) out.push(pairs[k]);
+    return out.reverse();
+  };
+  const follow = (a0: number, a1: number, b0: number, b1: number) => {
+    const WINDOW = 64, RUN = 3;
+    const resync = (x: number, y: number) => { let k = 0; while (k < RUN && x + k < a1 && y + k < b1 && a[x + k].norm === b[y + k].norm) k++; return k === RUN || (k > 0 && (x + k === a1 || y + k === b1)); };
+    let i = a0, j = b0;
+    while (i < a1 && j < b1) {
+      if (a[i].norm === b[j].norm) { match[i] = j; i++; j++; continue; }
+      let moved = false;
+      for (let d = 1; d <= WINDOW && !moved; d++) for (let di = 0; di <= d; di++) if (resync(i + di, j + d - di)) { i += di; j += d - di; moved = true; break; }
+      if (!moved) { i++; j++; }
+    }
+  };
+  const region = (a0: number, a1: number, b0: number, b1: number) => {
+    while (a0 < a1 && b0 < b1 && a[a0].norm === b[b0].norm) { match[a0] = b0; a0++; b0++; }
+    while (a1 > a0 && b1 > b0 && a[a1 - 1].norm === b[b1 - 1].norm) { a1--; b1--; match[a1] = b1; }
+    if (a0 === a1 || b0 === b1) return;
+    if ((a1 - a0) * (b1 - b0) <= ALIGN_LIMIT) { lcs(a0, a1, b0, b1); return; }
+    const fixed = anchors(a0, a1, b0, b1);
+    if (fixed.length) {
+      let pa = a0, pb = b0;
+      for (const [i, j] of fixed) { region(pa, i, pb, j); match[i] = j; pa = i + 1; pb = j + 1; }
+      region(pa, a1, pb, b1);
+      return;
+    }
+    follow(a0, a1, b0, b1);
+  };
+  region(0, a.length, 0, b.length);
+  return match;
+}
+export type ReadDiff = { first: string; second: string };
+
+// 12/9 채채 화면: 조리법 · 주의 문구 같은 긴 문장은 두 번 읽을 때마다 조사 · 어미가 조금씩 달라 [판독 불가]가 26곳씩 생김.
+// 등록 칸과 상관있는 차이만 표시한다: 숫자가 있거나, 칸 이름이 있는 줄이거나, 영문 대문자 코드(CUP-TOTTEOK)인 것
+const FIELD_LINE = /제품명|식품\s*유형|내용량|원재료|원산지|함유|알레르기|알러지|보관|소비\s*기한|유통\s*기한|품목|보고\s*번호|제조원|제조사|판매원|수입원|포장\s*재질|재질|영양|열량|나트륨|탄수화물|당류|지방|단백질|콜레스테롤|식이섬유|바코드|인증|ingredient|nutrition|allergen|contains|net\s*w|manufactur|product\s*name|best\s*before|expir|제조\s*국|원산국|생산국|국가|수입자|수출자|유형|중량|용량|구성|성분|첨가|품명|규격|인분|HS|origin|country|made\s*in|product\s*of|weight|volume|storage|import|export/i;
+// 12/9 PR #46 9차: 칸 이름을 하나씩 늘어놓는 방식은 빠진 이름(제조국)이 생긴다 ('제조국: [판독 불가: 베트남]'이 '제조국: 베트남'으로 풀려 값이 됨).
+// '이름표: 값' 모양의 줄은 이름표가 무엇이든 칸으로 본다. 조리법 · 주의 문구 이름표만 문장으로 본다
+const PROSE_LABEL = /조리|만드는|드시는|먹는|섭취|주의|경고|안내|참고|tip|cook|direction|how\s*to|caution|warning|note/i;
+const LABEL_LINE = /^\s*(?:[-•·*]\s*)?([^:：|]{1,24})[:：]/;
+export function is_field_line(line: string): boolean {
+  const plain = line.replace(/\[판독 불가\](?:\(보이는 글자:[^)]*\))?/g, ' ');
+  if (FIELD_LINE.test(plain) || plain.includes('|')) return true;
+  const label = LABEL_LINE.exec(plain)?.[1];
+  return !!label && !PROSE_LABEL.test(label) && !/^\s*\d+\s*$/.test(label);
+}
+// 원산지 · 알레르기 · 인증 낱말은 문장 안에 있어도 값이 된다 ('[판독 불가: 베트남]산 쌀') → 표시를 풀지 않는다
+const VALUE_WORD = new RegExp([...ORIGINS, ...ALLERGENS, ...CERTS].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
+function matters(line: string, one: string, two: string): boolean {
+  return /\d/.test(one + two) || is_field_line(line) || /[A-Z]{2,}/.test(one + two) || VALUE_WORD.test(one + two);
+}
+
+/** 다른 조각이 이 낱말 수보다 길면 줄 순서 차이 · 빠뜨림으로 보고 표시하지 않는다 */
+const MAX_RUN = 6;
+
+/** 첫째 받아 적기를 기준으로, 둘째와 다른 짧은 조각을 [판독 불가](보이는 글자: 첫째 또는 둘째)로 바꾼다 */
+export function merge_reads(first: string, second: string): { text: string; diffs: ReadDiff[] } {
+  const a = tokenize(first), b = tokenize(second);
+  const match = align(a, b);
+  const diffs: ReadDiff[] = [];
+  const edits: { start: number; end: number; text: string }[] = [];
+  const plain = (s2: string) => s2.split(MARK).join('').replace(/\(보이는 글자:\s*/g, '').replace(/\)$/, '').trim();
+  // 7차: 미만 · 이상 기호(<, ≤, >, ±, ~)는 글자가 없어도 뜻을 바꾼다 ('10 mg' ⇄ '< 10 mg')
+  const SIGN = /[<>≤≥≦≧＜＞±~∼]/;
+  const minor = (ts: Token[], src: string) => ts.every((t) => !SIGN.test(t.norm) && (SEP.has(t.norm) || NO_TEXT.test(t.norm) || PARTICLE.test(src.slice(t.start, t.end))));
+  const one_line = (src: string, from: number, to: number) => !src.slice(from, to).includes('\n');
+  const anchored = new Set<number>();
+  // 12/9 PR #46 6차: 한쪽에만 낱말이 더 있는 경우('냉동' ⇄ '냉동 금지')도 표시한다. 같은 줄에서 바로 옆 낱말이 서로 맞을 때만
+  // (줄 전체를 한쪽이 빠뜨린 것은 전처럼 표시하지 않는다). 뜻을 뒤집는 낱말(금지 · 불가 · 무)이 한 번만 읽혀도 값으로 쓰지 않게
+  const extra_in_second = (rb: Token[], ap: number, an: number) => {
+    if (!rb.length || rb.length > MAX_RUN || minor(rb, second)) return;
+    const from = rb[0].start, to = rb[rb.length - 1].end;
+    if (!one_line(second, from, to)) return;
+    const extra = second.slice(from, to).trim();
+    const put = (at: number, text: (word: string) => string) => {
+      if (anchored.has(at) || a[at].unclear) return false;
+      anchored.add(at);
+      const word = first.slice(a[at].start, a[at].end);
+      diffs.push({ first: word, second: text(word) });
+      edits.push({ start: a[at].start, end: a[at].end, text: `${MARK}(보이는 글자: ${word} 또는 ${text(word)})` });
+      return true;
+    };
+    if (ap >= 0 && one_line(second, b[match[ap]].end, from) && put(ap, (w) => `${w} ${extra}`)) return;
+    if (an >= 0 && one_line(second, to, b[match[an]].start)) put(an, (w) => `${extra} ${w}`);
+  };
+  let i = 0, prev_b = -1, last_a = -1;
+  while (i < a.length) {
+    if (match[i] >= 0) {
+      if (last_a === i - 1) extra_in_second(b.slice(prev_b + 1, match[i]), last_a, i);
+      prev_b = match[i]; last_a = i; i++; continue;
+    }
+    const s = i;
+    while (i < a.length && match[i] < 0) i++;
+    const next_b = i < a.length ? match[i] : b.length;
+    const ra = a.slice(s, i), rb = b.slice(prev_b + 1, next_b);
+    if (!rb.length) {
+      // 첫째에만 낱말이 더 있음 ('냉동 금지' ⇄ '냉동'): 같은 줄 옆 낱말이 맞을 때만 표시
+      const start = ra[0].start, end = ra[ra.length - 1].end;
+      const beside = (s > 0 && match[s - 1] >= 0 && one_line(first, a[s - 1].end, start)) || (i < a.length && one_line(first, end, a[i].start));
+      if (ra.length <= MAX_RUN && beside && one_line(first, start, end) && !minor(ra, first) && !ra.every((t) => t.unclear || SEP.has(t.norm))) {
+        const word = plain(first.slice(start, end));
+        diffs.push({ first: word, second: '(없음)' });
+        edits.push({ start, end, text: `${MARK}(보이는 글자: ${word} 또는 없음)` });
+      }
+      continue;
+    }
+    if (ra.length > MAX_RUN || rb.length > MAX_RUN) continue;                      // 너무 긴 차이
+    if (ra.every((t) => t.unclear || SEP.has(t.norm))) continue;                   // 첫째가 이미 [판독 불가]
+    if (ra.every((t) => SEP.has(t.norm)) && rb.every((t) => SEP.has(t.norm))) continue; // 기호만 다름
+    const start = ra[0].start, end = ra[ra.length - 1].end;
+    const one = first.slice(start, end);
+    if (one.includes('\n')) continue;                                             // 줄을 넘는 차이는 줄 나눔 차이
+    const two = second.slice(rb[0].start, rb[rb.length - 1].end).replace(/\s*\n\s*/g, ' ');
+    const p1 = plain(one), p2 = plain(two);
+    const q1 = p1.replace(/\s/g, ''), q2 = p2.replace(/\s/g, '');
+    // 9차: 둘째 판독이 같은 글자를 [판독 불가: 베트남]으로 적었으면(읽긴 했지만 자신 없음) 첫째가 또렷이 적었어도 표시를 남긴다.
+    // (전에는 보이는 글자가 같다고 표시를 버려 '제조국: 베트남'이 값이 됐다. 조리법 같은 문장의 표시는 relax_unclear가 다시 푼다)
+    if (q1 && q1 === q2 && rb.some((t) => t.unclear)) {
+      diffs.push({ first: p1, second: MARK });
+      edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1})` });
+      continue;
+    }
+    if (q1 === q2 || (NO_TEXT.test(q1) && NO_TEXT.test(q2))) continue;
+    if ((q1.startsWith(q2) && PARTICLE.test(q1.slice(q2.length))) || (q2.startsWith(q1) && PARTICLE.test(q2.slice(q1.length)))) continue;
+    const line_start = first.lastIndexOf('\n', start - 1) + 1, line_end = first.indexOf('\n', end);
+    if (!matters(first.slice(line_start, line_end < 0 ? first.length : line_end), p1, p2)) continue;
+    diffs.push({ first: p1, second: p2 || '?' });
+    edits.push({ start, end, text: `${MARK}(보이는 글자: ${p1} 또는 ${p2 || '?'})` });
+  }
+  if (last_a === a.length - 1 && a.length) extra_in_second(b.slice(prev_b + 1), last_a, -1);
+  edits.sort((x, y) => x.start - y.start);
+  let text = first;
+  for (const e of edits.reverse()) text = text.slice(0, e.start) + e.text + text.slice(e.end);
+  return { text, diffs };
+}
+
+/** 등록 칸과 상관없는 문장(조리법 · 주의 문구)의 [판독 불가](보이는 글자: …)는 보이는 글자로 되돌린다 (12/9 채채 화면: 조각 4에 26곳).
+ *  숫자가 있거나, 칸 이름이 있는 줄이거나, 대문자 코드이거나, 안 보이는 글자(?)가 있으면 그대로 둔다 */
+export function relax_unclear(text: string): { text: string; relaxed: number } {
+  let relaxed = 0;
+  const out = text.split('\n').map((line) => {
+    if (is_field_line(line)) return line;
+    const tokens = tokenize(line);
+    // 9차: 또렷한 낱말이 하나뿐이거나 없는 짧은 줄(이름표 없이 값만 적힌 줄: 제품명 · 식품유형 · 나라 이름)은 문장이 아니다 → 표시를 풀지 않는다
+    if (tokens.filter((t) => !t.unclear && !SEP.has(t.norm) && !NO_TEXT.test(t.norm)).length < 2) return line;
+    let next = line;
+    for (const t of [...tokens].reverse()) {
+      if (!t.unclear) continue;
+      const raw = line.slice(t.start, t.end);
+      const m = /^\[판독 불가\]\(보이는 글자:\s*([\s\S]*)\)$/.exec(raw);
+      if (!m) continue;
+      const seen = m[1].trim();
+      if (!seen || /[?？…]|\d|[A-Z]{2,}/.test(seen) || VALUE_WORD.test(seen) || /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$/.test(seen)) continue;
+      next = next.slice(0, t.start) + seen + next.slice(t.end);
+      relaxed++;
+    }
+    return next;
+  });
+  return { text: out.join('\n'), relaxed };
+}
+
+/** [판독 불가]가 몰린 조각 기준 (12/9 채채 결정): 10곳 이상이거나, 그 조각 줄의 30% 이상에 [판독 불가]가 있으면
+ *  그 조각은 칸 뽑기 AI로 보내지 않고 "직접 입력" 안내만 띄운다. 한두 곳만 있는 조각은 그 자리만 [판독 불가]로 둔다 */
+export const HEAVY_UNCLEAR = { count: 10, ratio: 0.3 };
+
+type PieceSection = { piece: number; start: number; end: number; count: number; lines: number; unclear_lines: number };
+
+function piece_sections(text: string): PieceSection[] {
+  const heads = [...text.matchAll(/^\[조각 (\d+)\][ \t]*$/gm)];
+  return heads.map((m, i) => {
+    const start = m.index!, end = heads[i + 1]?.index ?? text.length;
+    const body = text.slice(start + m[0].length, end);
+    const lines = body.split(/\r?\n/).filter((l) => l.trim());
+    return { piece: Number(m[1]), start, end, count: body.split(MARK).length - 1, lines: lines.length, unclear_lines: lines.filter((l) => l.includes(MARK)).length };
+  });
+}
+
+/** [판독 불가]가 몰린 조각들 (사람이 고쳐 쓰면 줄어들어 다시 쓰인다) */
+export function heavy_unclear_pieces(text: string): { piece: number; count: number }[] {
+  // 줄이 몇 개 안 되는 조각에서 한두 곳으로 30%가 넘는 것은 빼지 않도록 3곳 이상일 때만 비율을 본다
+  return piece_sections(text).filter((s) => s.count >= HEAVY_UNCLEAR.count
+    || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
+}
+
+// 9차: 칸 뽑기(extract.ts)가 제품 이름으로 읽는 이름표와 맞춘다 — 품목명 · 적용 제품 · 시료명, 그리고 쌍점 없이 띄어 쓴 '제품명 가상 떡볶이'
+export const PRODUCT_NAME_LINE = /^\s*(?:[-•·*]\s*)?(?:(?:적용\s*제품(?:\s*명)?|완제품\s*명|제품\s*명|품목\s*명|품\s*명|상품\s*명|시료\s*명|검체\s*명)(?:\s*[:：]\s*|\s+)|(?:product(?:\s*name)?|name\s*of\s*(?:the\s*)?product|item(?:\s*name)?)\s*[:：]\s*)(?=\S)/i;
+/** 칸 뽑기 전에 [판독 불가]가 몰린 조각을 글에서 뺀다 */
+export function drop_heavy_pieces(text: string, names: (string | null | undefined)[] = []): { text: string; dropped: { piece: number; count: number }[] } {
+  const heavy = heavy_unclear_pieces(text);
+  if (!heavy.length) return { text, dropped: [] };
+  const skip = new Set(heavy.map((h) => h.piece));
+  const mine = names.filter((n): n is string => !!n?.trim());
+  let out = text;
+  // 12/9 PR #46 8차: 빼는 조각에서도 또렷이 읽힌 제품명 줄은 남긴다. 다른 제품 자료인지 판단하는 데 써야 한다
+  // (제품명이 '100g × 3'으로 읽혔는데 조각째 빠져서, 남은 조각의 값이 '100g × 2' 제품에 들어가던 것)
+  for (const s of piece_sections(text).reverse()) {
+    if (!skip.has(s.piece)) continue;
+    const [head, ...body] = text.slice(s.start, s.end).split(/\r?\n/);
+    // 이름표('제품명:')가 없어도, 등록된 제품과 이름은 같고 규격 · 맛만 다른 줄이면 남긴다
+    const kept = body.filter((l) => !l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n))));
+    // (이름표 줄은 칸 뽑기의 제품명 검사가, 이름표 없는 제목 줄은 read_material의 variant_title이 다른 제품인지 본다)
+    out = out.slice(0, s.start) + (kept.length ? `${head}\n${kept.join('\n')}\n\n` : '') + out.slice(s.end);
+  }
+  return { text: out.trim(), dropped: heavy };
+}
+
+// 칸 뽑기(extract.ts extract_single_material)가 스스로 제품 이름으로 읽어 검사하는 이름표
+const EXTRACT_NAME_LINE = /^[ \t]*(?:적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)/;
+/** 자료에 '등록된 제품과 이름은 같고 규격 · 맛만 어긋나는' 제목 줄이 있고, 등록된 이름 그대로인 줄은 없으면 그 줄을 돌려준다 (9차).
+ *  이름표 없는 제목('가상 떡볶이 100g × 3')이나 칸 뽑기가 모르는 이름표('상품명:')는 코드로 본다. 칸 뽑기가 아는 이름표 줄은 그쪽 검사에 맡긴다 */
+export function variant_title(text: string, names: (string | null | undefined)[]): string | null {
+  const mine = names.filter((n): n is string => !!n?.trim() && n.trim() !== '새 제품');
+  if (!mine.length) return null;
+  const titles = text.split(/\r?\n/).filter((l) => l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && !EXTRACT_NAME_LINE.test(l))
+    .map((l) => l.replace(PRODUCT_NAME_LINE, '').replace(/^\s*[^:：|]{1,12}[:：]\s*/, '').trim()).filter(Boolean);
+  // 등록된 이름 그대로인 줄도 있으면(두 규격을 같이 적은 자료) 여기서 막지 않는다
+  if (titles.some((l) => mine.some((n) => same_name_base(l, n) && !other_variant_name(l, n)))) return null;
+  return titles.find((l) => mine.some((n) => other_variant_name(l, n))) ?? null;
+}
