@@ -1332,3 +1332,16 @@
   - 5: `calc.ts` `weight_mismatch`(덜 찬 박스 줄 포함), 제품·부속물품 총중량 < 순중량이면 출력 막힘
   - 시험: 검토자 시험 3개 저장소에 추가, `tests/pr39_recheck_test.mts`(새 파일). 명세: CI/PL Country of Origin·PI 새 단가 없음·FTA 범위·검증 행·7장 질문, 원산지 확인서 4단계
 - 남은 점: 외국산 품목 Country of Origin 표기 방식(지금은 "KOREA, THAILAND")을 팀·기업과 정하기. 수출신고서 탭 원산지는 아직 고정값 KOREA 기준. 검토자 엑셀로 화면 확인
+
+## 2026-12-09 / PR #39 61b0e0a 재확인 반영
+
+- 요청: 검토자 — 엑셀 2개 화면 반영·새로고침 정상, 규제 시험 17건은 develop과 같아 제외. 머지 전 ① 확인 전 원산지가 CI·PL에 KOREA로 찍힘 ② 중국산만 담아도 신고 초안 원산지국가 KR ③ 무상 샘플 가액이 빠져 €6,000을 넘어도 FTA 문안 ④ PL 순중량 0.01kg·총중량 0kg 출력. 회사 인증 여부 확인 전에는 무상 원산지품 가액을 모르면 특혜 문안만 보류. 별도로 다른 통화 단가 + TBD PI에서 일부 행이 "지금 단가 유지"로 보이는 문구
+- 바뀐 점
+  - ①: `calc.ts` `origin_country`·`origin_undecided` — 외국산이 있는 송장에서 원산지 값이 확인 전인 품목은 저장 막음, 미입력 품목은 Country of Origin에서 빼고 안내. `doc_origin`이 원산지 없는 품목을 KOREA로 채우지 않음
+  - ②: `export_declaration/rules.ts` `LaneRow`에 원산지, `lane_origin` — 란 품목 원산지로 국가 코드, 정할 수 없으면 확인 대상 + 란사항 누락
+  - ③: `calc.ts` `free_origin_items`, `fta_origin.ts` `free_origin` — 6,000유로 기준 협정에서 무상 한국 원산지 품목이 있으면 문안 보류 + 주황 안내, `form_data`도 같은 조건으로 문안을 넣지 않음. `cipl_screen.tsx` 전달
+  - ④: `calc.ts` `weight_mismatch`가 총중량 0kg도 비교, 총중량 등록값이 없는 줄은 "중량 미등록"으로만
+  - 문구: `pi_import.ts` `pi_price_plan`·`pi_import_panel.tsx` 통화를 바꿀 때 새 단가 없는 품목은 "비워짐"으로 표시
+  - 시험: 검토자 시험 3개 추가(`qa_recheck_origin_outputs.mts` → `_test` 붙임), `pr39_recheck_test.mts` 5건 추가·기대값 1개 변경. 명세: CI/PL Country of Origin·PI 문구·FTA 무상 품목·검증 행·7장 질문, 수출신고서 원산지국가
+- 남은 점: 회사 인증수출자 여부와 무상 품목 가액 출처(담당자 → 기업), 원산지 미입력 부속물품을 빼고 적는 방식·외국산 표기 방식 팀 확인, 원산지별 란 구분 관세사 확인
+- 연동: 다른 Claude 세션에서 고친 위 내용을 확인해 커밋. 검토자 시험 `qa_recheck_origin_outputs_test`가 저장소 공통 실행 조건(react-server)에서 열리지 않아, 다른 검토자 시험과 같은 방식(`account_session` 가짜 모듈 + 동적 import)으로 import만 바꿈

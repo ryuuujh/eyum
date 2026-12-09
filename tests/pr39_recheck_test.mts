@@ -8,6 +8,8 @@ import { normalize_doc } from '@/features/export_documents/storage';
 import { fta_decision } from '@/features/export_documents/fta_origin';
 import { cipl_blockers, doc_origin, form_data, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_en, origin_unknown, output_blockers, product_lines, weight_mismatch } from '@/features/export_documents/calc';
 import { stale_pending } from '@/features/export_documents/origin_statement';
+import { free_origin_items, origin_undecided, cipl_issues } from '@/features/export_documents/calc';
+import { build_lanes, build_declaration, lane_origin } from '@/features/export_declaration/rules';
 
 // ---------- 1. PI 반영: 새 단가가 0개면 통화·단가 유지 ----------
 const pi_product = (code: string, name_en: string) => ({ code, name_ko: name_en, name_en, net_content: 180, net_unit: 'g', hs6: '190590', hsk10: '1905909090', hs_pending: null,
@@ -141,14 +143,15 @@ test('3: 원산지 영문 표기', () => {
   assert.equal(origin_en('Narnia'), 'NARNIA');
 });
 
-test('3: Country of Origin은 품목 원산지에 따라 (한국만·확인 전은 KOREA, 외국산이 있으면 나라를 모두)', () => {
+test('3: Country of Origin은 품목 원산지에 따라 (한국만·확인 전은 KOREA, 외국산이 있으면 확인된 나라를 모두)', () => {
   const doc = fresh_doc(); doc.items = { A: { ctn: 1, price: 10 }, B: { ctn: 1, price: 10 } } as never;
   const lines = (a: string | null, b: string | null) => product_lines([product('A', a), product('B', b)], doc);
   assert.equal(doc_origin(doc, lines('대한민국', '국산'), []), 'KOREA');
   assert.equal(doc_origin(doc, lines('대한민국', null), []), 'KOREA');
   assert.equal(doc_origin(doc, lines('China', '중국'), []), 'CHINA');
   assert.equal(doc_origin(doc, lines('대한민국', '태국'), []), 'KOREA, THAILAND');
-  assert.equal(doc_origin(doc, lines(null, '태국'), []), 'KOREA, THAILAND');
+  // 원산지 없는 품목은 KOREA로 채우지 않는다 (61b0e0a 재확인 ①)
+  assert.equal(doc_origin(doc, lines(null, '태국'), []), 'THAILAND');
   // 수량 0인 품목은 보지 않음
   doc.items.B = { ctn: 0, price: 10 } as never;
   assert.equal(doc_origin(doc, lines('대한민국', '태국'), []), 'KOREA');
@@ -186,4 +189,86 @@ test('5: 제품 덜 찬 박스 줄까지 보고 출력을 막는다, 정상 값�
   const bad = { ...(product('A', '대한민국') as object), ctn_net_kg: 3, ctn_gross_kg: 2.5 } as never;
   assert.ok(output_blockers(doc, product_lines([bad], doc), [], 'fr').some((x) => /A: 총중량 < 순중량/.test(x)));
   assert.ok(!output_blockers(doc, product_lines([product('A', '대한민국')], doc), [], 'fr').some((x) => /총중량 < 순중량/.test(x)));
+});
+
+// ---------- 61b0e0a 재확인 ①~④ ----------
+
+const pending_product = (code: string, value: string) => ({ ...(product(code, null) as object), origin_pending: '확인 필요', _raw: value }) as never;
+
+test('①: 외국산 + 원산지 값이 확인 전인 품목 → 출력 막힘, 외국산 + 원산지 미입력 → 빼고 안내만', () => {
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.items = { A: { ctn: 1, price: 5 }, B: { ctn: 1, price: 5 } } as never;
+  const p1 = [product('A', 'China'), pending_product('B', 'Vietnam')];
+  const l1 = product_lines(p1, doc);
+  assert.deepEqual(origin_undecided(l1, []), { pending: ['B(확인 필요)'], missing: [] });
+  assert.ok(output_blockers(doc, l1, [], 'fr').some((x) => /Country of Origin 결정 불가/.test(x) && /B\(확인 필요\)/.test(x)));
+  assert.equal(form_data(doc, 'fr', l1, []).remark.includes('KOREA'), false);
+  const p2 = [product('A', 'China'), product('B', null)];
+  const l2 = product_lines(p2, doc);
+  assert.deepEqual(origin_undecided(l2, []), { pending: [], missing: ['B'] });
+  assert.ok(!output_blockers(doc, l2, [], 'fr').some((x) => /Country of Origin/.test(x)));
+  assert.ok(cipl_issues(doc, 'fr', l2, []).some((x) => /원산지가 입력되지 않은 품목\(B\)/.test(x)));
+  assert.match(form_data(doc, 'fr', l2, []).remark, /COUNTRY OF ORIGIN: CHINA\n/);
+  // 한국산 + 확인 전은 예전대로 KOREA 고정, 막지 않음
+  const l3 = product_lines([product('A', '대한민국'), pending_product('B', 'Vietnam')], doc);
+  assert.deepEqual(origin_undecided(l3, []), { pending: [], missing: [] });
+});
+
+test('②: 수출신고 란 원산지국가는 란 품목 원산지 (중국 CN, 한국 KR, 섞이거나 확인 전이면 확인 대상)', () => {
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.inv_no = 'INV-1';
+  doc.items = { A: { ctn: 1, price: 5 }, B: { ctn: 1, price: 5 } } as never;
+  const lane = (ps: never[]) => build_lanes(product_lines(ps, doc), [])[0];
+  const one = (ps: never[]) => { const x = lane_origin(lane(ps), doc) as { kind: string; code?: string; name?: string; text?: string }; return x; };
+  // 같은 HS라 한 란으로 묶인다
+  assert.deepEqual(((x) => [x.kind, x.code, x.name])(one([product('A', 'China'), product('B', '중국산')])), ['code', 'CN', '중국']);
+  assert.deepEqual(((x) => [x.kind, x.code])(one([product('A', '대한민국'), product('B', null)])), ['code', 'KR']);
+  assert.equal(one([product('A', '대한민국'), product('B', 'China')]).kind, 'fix');
+  assert.match(one([product('A', 'China'), pending_product('B', 'Vietnam')]).text!, /원산지 확인 필요: B 100G\(확인 필요\)/i);
+  assert.equal(one([product('A', 'Narnia'), product('B', 'Narnia')]).kind, 'fix');
+  const decl = build_declaration({ doc, country: 'fr', lines: product_lines([product('A', '대한민국'), product('B', 'China')], doc), acc: [], cipl_blocked: false });
+  assert.ok(decl.gaps.lan.some((x) => /^1란 원산지국가/.test(x)));
+  const ok = build_declaration({ doc, country: 'fr', lines: product_lines([product('A', 'China'), product('B', 'China')], doc), acc: [], cipl_blocked: false });
+  assert.ok(!ok.gaps.lan.some((x) => /원산지/.test(x)));
+});
+
+test('③: 가액을 모르는 무상 원산지 품목이 있으면 EU·영국·튀르키예 문안 보류, EFTA·비원산지 무상은 해당 없음', () => {
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.currency = 'EUR';
+  doc.items = { A: { ctn: 1, price: 590 }, S: { ctn: 1, price: 0 } } as never;
+  const kr = [product('A', '대한민국'), product('S', '대한민국')];
+  const lines = product_lines(kr, doc);
+  assert.deepEqual(free_origin_items(lines, []), ['S']);
+  const pick = (country: string, ls = lines) => fta_decision(country, ls.reduce((a, l) => a + l.amt, 0), 'EUR', null, origin_unknown(ls, []),
+    { on: true, all_foreign: origin_all_foreign(ls, []), free_origin: free_origin_items(ls, []) })!;
+  const fr = pick('fr');
+  assert.deepEqual([fr.add, fr.can_on, fr.check], [false, false, true]);
+  assert.match(fr.note, /무상\(F\.O\.C\) 원산지 품목\(S\)의 물품가액을 알 수 없어/);
+  assert.equal(form_data(doc, 'fr', lines, [], fr).origin_decl, undefined);
+  assert.equal(pick('gb').add, false);
+  assert.equal(pick('ch').add, true);    // EFTA는 금액 기준 없음
+  // 무상 품목이 비원산지(중국산)면 원산지 물품가액에 들지 않아 보류하지 않는다
+  const mixed = product_lines([product('A', '대한민국'), product('S', 'China')], doc);
+  assert.deepEqual(free_origin_items(mixed, []), []);
+  assert.equal(pick('fr', mixed).add, true);
+  // 무상이 없으면 그대로
+  doc.items.S = { ctn: 1, price: 5 } as never;
+  assert.deepEqual(free_origin_items(product_lines(kr, doc), []), []);
+});
+
+test('④: 총중량 0kg도 비교 (총중량 등록값이 없는 줄은 중량 미등록으로만)', () => {
+  assert.equal(weight_mismatch({ nw: 0.01, gw: 0 }), true);
+  assert.equal(weight_mismatch({ nw: 1, gw: 1.2, part_nw: 0.01, part_gw: 0 }), true);
+  assert.equal(weight_mismatch({ nw: 0, gw: 0 }), false);
+  const doc = fresh_doc(); doc.shipper = { ...shipper }; doc.items = { A: { pack: 10, price: 1 } } as never;
+  const no_gross = { ...(product('A', '대한민국') as object), ctn_gross_kg: null } as never;
+  const out = output_blockers(doc, product_lines([no_gross], doc), [], 'fr');
+  assert.ok(out.some((x) => /박스 중량 미등록/.test(x)));
+  assert.ok(!out.some((x) => /총중량 < 순중량/.test(x)));
+});
+
+test('PI 문구: 다른 통화 단가로 통화를 바꾸면 TBD 품목 안내가 "지금 단가 유지"가 아니라 비워짐', () => {
+  const p = plan_of('No.,Description,Quantity,Unit,Price/CTN,Amount', ['1,Fake Product 180g,2,CTN,12,24', '2,Other Snack 180g,1,CTN,TBD,']);
+  assert.equal(p.switch_to, 'EUR');
+  const other = p.totals.find((t) => t.code === 'other')!;
+  assert.equal(other.price, null);
+  assert.ok(!other.notes.some((n) => /지금 단가 유지/.test(n)), other.notes.join(' / '));
+  assert.ok(other.notes.some((n) => /EUR로 바꾸며 지금 단가 비워짐/.test(n)));
 });

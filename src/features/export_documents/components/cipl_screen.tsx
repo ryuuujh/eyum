@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useAccount } from "@/features/login_management/account_session";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, buyer_check, free_origin_items, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
@@ -269,7 +269,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), {
     // 켤 때의 품목·원산지 범위와 다르면 끈 것으로 보고 다시 확인하게 한다 (#39 7차 재확인 2)
     on_for: fta_on_for(doc, lines, acc),
-    scope_changed: fta_scope_changed(doc, lines, acc), all_foreign: origin_all_foreign(lines, acc) });
+    scope_changed: fta_scope_changed(doc, lines, acc), all_foreign: origin_all_foreign(lines, acc), free_origin: free_origin_items(lines, acc) });
   const D = form_data(doc, country, lines, acc, fta);
 
   // ---------- 바이어 ----------

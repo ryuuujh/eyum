@@ -68,7 +68,7 @@ const eur_text = (v: number) => `€ ${v.toLocaleString("en-US", { minimumFracti
  * (#39 4차 리뷰·12/08 담당자: 원산지를 모르는 채로 특혜 원산지를 신고하지 않게. 저장은 막지 않고 안내만)
  */
 export function fta_decision(country: CountryCode | null | undefined, total: number, currency: string, rates: RatesState | null, unknown_origin: string[] = [],
-  opt: { on?: boolean; on_for?: string | null; all_foreign?: boolean; scope_changed?: boolean } = {}): FtaDecision | null {
+  opt: { on?: boolean; on_for?: string | null; all_foreign?: boolean; scope_changed?: boolean; free_origin?: string[] } = {}): FtaDecision | null {
   const d = amount_decision(country, total, currency, rates);
   if (!d) return null;
   const { why, ...base } = d;
@@ -82,6 +82,12 @@ export function fta_decision(country: CountryCode | null | undefined, total: num
   if (opt.all_foreign) {
     return { ...base, add: false, check: false, can_on: false,
       note: `${base.rule.fta}: 모든 품목의 원산지가 한국이 아니라(비원산지) 원산지신고 문안을 넣지 않았습니다.` };
+  }
+  // 금액 기준은 같은 탁송 원산지 물품의 가액이다. 청구액 0(F.O.C)인 원산지 품목은 물품가액을 몰라 기준 이하인지 판단할 수 없으므로
+  // 회사 인증수출자 여부·무상 품목 가액을 확인하기 전에는 문안만 보류한다. CI·PL 작성은 막지 않음 (#39 61b0e0a 재확인 ③)
+  if (base.rule.limit_eur != null && opt.free_origin?.length) {
+    return { ...base, add: false, check: true, can_on: false,
+      note: `${base.rule.fta}: 무상(F.O.C) 원산지 품목(${names(opt.free_origin)})의 물품가액을 알 수 없어, 원산지 물품 가액이 6,000유로 이하인지 판단하지 못했습니다. 원산지신고 문안은 넣지 않았습니다 (CI·PL은 그대로 작성 가능). 무상 품목 가액과 회사 인증수출자 여부를 확인한 뒤 다시 판단해야 합니다.` };
   }
   // 제조국이 확인됐다고 협정 원산지 기준을 충족한 것은 아니므로 기본은 끄고, 담당자가 확인한 뒤 켤 때만 넣는다 (#39 6차 리뷰 C2)
   // 켠 협정(on_for)과 지금 협정이 다르면 끈 것으로 본다 — 협정마다 원산지 기준이 달라 다시 확인해야 함 (#39 7차 리뷰 ②)

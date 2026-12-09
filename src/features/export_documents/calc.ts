@@ -228,9 +228,15 @@ export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | 
 }
 
 // ---------- 누락·불일치 ----------
-/** PL에 총중량이 순중량보다 작게 나가는 줄 (덜 찬 박스 줄 포함). 입력·계산이 충돌하면 PL 출력을 막는다 (#39 7차 재확인 5) */
+/**
+ * PL에 총중량이 순중량보다 작게 나가는 줄 (덜 찬 박스 줄 포함). 입력·계산이 충돌하면 PL 출력을 막는다 (#39 7차 재확인 5).
+ * 총중량 0kg도 비교한다 — 개당 포장 포함 4g·순중량 6g처럼 등록값이 모순이면 반올림 뒤 N.W 0.01 · G.W 0이 된다 (#39 61b0e0a 재확인 ④).
+ * 총중량 등록값 자체가 없는 줄은 "중량 미등록"으로 따로 막으므로 여기서는 보지 않는다 (gross_known)
+ */
 export const weight_mismatch = (l: { nw: number; gw: number; part_nw?: number; part_gw?: number }) =>
-  (l.gw > 0 && l.nw > 0 && l.gw < l.nw) || (!!l.part_gw && !!l.part_nw && l.part_gw < l.part_nw);
+  (l.nw > 0 && l.gw < l.nw) || (!!l.part_nw && l.part_nw > 0 && (l.part_gw ?? 0) < l.part_nw);
+const product_gross_known = (l: ProductLine) => l.p.ctn_gross_kg != null;
+const acc_gross_known = (l: AccessoryLine) => !!l.a.unit_gross_g || l.a.ctn_gross_kg != null;
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const bc = buyer_check(doc, country);
@@ -253,6 +259,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   if (ship_empty.length) out.push(`선적 정보 미입력: ${ship_empty.join(", ")}`);
   const org = doc_origin(doc, lines, acc);
   if (org !== doc.origin) out.push(`Country of Origin: 제품 관리 원산지에 따라 "${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
+  const no_origin = origin_undecided(lines, acc).missing;
+  if (no_origin.length) out.push(`Country of Origin: 원산지가 입력되지 않은 품목(${no_origin.join(", ")})은 넣지 않았습니다 (제품 관리에서 원산지 입력)`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
@@ -263,7 +271,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!l.p.name_en?.trim()) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
     if (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null) out.push(`${n}: 박스 순중량·총중량 미등록 (제품 관리)`);
-    if (weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    if (product_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   // 부속물품도 제품과 같은 기준 (12/07): 값은 제품 관리에서 확인된 것만 들어온다. 단가는 이 탭에서 직접 입력
   acc.forEach((l) => {
@@ -275,7 +283,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!l.en) out.push(`${n}: 영문 품명 미등록 (제품 관리)`);
     if (!l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, 중량 계산 불가 (제품 관리)`);
     if (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g)) out.push(`${n}: CTN 순중량·총중량 미등록 (제품 관리)`);
-    if (weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    if (acc_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   return out;
 }
@@ -304,6 +312,8 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   if (tp) out.push(`인도조건 장소 확인: 예전 값 "${tp.old}" ↔ 지금 "${tp.now}" (${tp.field} 칸에서 고르거나 [예전 장소 무시])`);
   const ph = shipper_placeholders(doc);
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
+  const undecided = origin_undecided(lines, acc).pending;
+  if (undecided.length) out.push(`Country of Origin 결정 불가: 한국 외 원산지 품목과 원산지 확인 전 품목(${undecided.join(", ")})이 함께 있음 (제품 관리에서 원산지 확인)`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0 (미선적 시 제품 관리에서 선택 해제)`);
@@ -311,7 +321,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if ((l.qty || l.ctn) && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
-    if ((l.qty || l.ctn) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    if ((l.qty || l.ctn) && product_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
@@ -320,7 +330,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (l.qty && !l.a.units_per_ctn) out.push(`${n}: CTN 입수 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.qty && (l.a.ctn_net_kg == null || (l.a.ctn_gross_kg == null && !l.a.unit_gross_g))) out.push(`${n}: CTN 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
-    if (l.qty && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    if (l.qty && acc_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
   });
   return out;
 }
@@ -527,9 +537,34 @@ export const fta_scope_changed = (doc: Pick<CiplDoc, "fta_decl_for" | "fta_decl_
 export function origin_en(v: string): string {
   const raw = v.trim().replace(/^made\s+in\s+/i, "");
   if (is_korea_origin(raw)) return ORIGIN;
+  return origin_country(raw)?.en ?? raw.toUpperCase();
+}
+/** 제품 관리 원산지 값 → 국가 (코드·한국어·영문 이름). 한국은 목록에 없어 따로, 모르는 값은 null */
+export function origin_country(v: string | null | undefined): { code: string; ko: string; en: string } | null {
+  const raw = String(v ?? "").trim().replace(/^made\s+in\s+/i, "");
+  if (!raw) return null;
+  if (is_korea_origin(raw)) return { code: "kr", ko: "대한민국", en: ORIGIN };
   const ko = raw.replace(/산$/, ""), low = raw.toLowerCase();
-  const hit = all_countries().find((c) => c.ko === ko || c.ko === raw || c.en.toLowerCase() === low || c.code === low);
-  return hit?.en ?? raw.toUpperCase();
+  return all_countries().find((c) => c.ko === ko || c.ko === raw || c.en.toLowerCase() === low || c.code === low) ?? null;
+}
+/** 수량 있는 품목의 (이름, 확인된 원산지). 확인 전·빈 값은 null */
+const shipped_origins = (lines: ProductLine[], acc: AccessoryLine[]) => [
+  ...lines.filter((l) => l.qty || l.ctn).map((l) => ({ name: l.p.name_ko, origin: String(l.p.origin_country ?? "").trim() || null, pending: l.p.origin_pending ?? null })),
+  ...acc.filter((l) => l.qty).map((l) => ({ name: accessory_label(l.a), origin: String(l.a.origin_country ?? "").trim() || null, pending: l.a.origin_pending ?? null })),
+];
+/**
+ * 한국 외 원산지 품목이 있는 송장에서 원산지를 정할 수 없는 품목 (#39 61b0e0a 재확인 ①: 확인 전 품목을 KOREA 고정값으로 채움).
+ * pending: 제품 관리에 원산지 값은 있지만 확인 전(확인 필요·보류 등) → 다른 나라일 수 있어 CI/PL 출력을 막는다.
+ * missing: 원산지가 아예 입력되지 않음(부속물품 등) → Country of Origin에서 빼고 안내만 한다 (막지 않음).
+ * 한국 외 원산지가 없으면 둘 다 빈 목록 — 예전대로 고정값 KOREA (혜윰 제품은 한국산, 12/07 담당자 결정)
+ */
+export function origin_undecided(lines: ProductLine[], acc: AccessoryLine[]): { pending: string[]; missing: string[] } {
+  const list = shipped_origins(lines, acc);
+  if (!list.some((x) => x.origin && !is_korea_origin(x.origin))) return { pending: [], missing: [] };
+  return {
+    pending: list.filter((x) => !x.origin && x.pending).map((x) => `${x.name}(${x.pending})`),
+    missing: list.filter((x) => !x.origin && !x.pending).map((x) => x.name),
+  };
 }
 /**
  * 서류 Country of Origin. 수량 있는 품목의 확인된 원산지가 모두 한국(또는 확인 전)이면 고정값 KOREA,
@@ -537,10 +572,21 @@ export function origin_en(v: string): string {
  * 확인 전 품목은 고정값(KOREA)으로 본다. 외국산 표기 방식은 팀·기업과 확인 중 (#39 7차 재확인 3)
  */
 export function doc_origin(doc: Pick<CiplDoc, "origin">, lines: ProductLine[], acc: AccessoryLine[]) {
-  const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)]
-    .map((o) => String(o ?? "").trim());
+  const origins = shipped_origins(lines, acc).map((x) => x.origin);
   if (!origins.some((o) => o && !is_korea_origin(o))) return doc.origin;
-  return [...new Set(origins.map((o) => (o ? origin_en(o) : doc.origin)))].join(", ");
+  // 확인 전 품목은 한국으로 채우지 않는다 — 그런 송장은 origin_undecided로 출력이 막힌다 (#39 61b0e0a 재확인 ①)
+  return [...new Set(origins.filter((o): o is string => !!o).map(origin_en))].join(", ");
+}
+
+/**
+ * 가액을 알 수 없는 무상 원산지 품목 이름: 단가 0(F.O.C)이고 확인된 원산지가 한국인 품목 (#39 61b0e0a 재확인 ③).
+ * 6,000유로 기준은 같은 탁송 원산지 물품의 가액이라, 청구액 0인 원산지 품목의 물품가액을 모르면 기준 이하인지 판단할 수 없다
+ */
+export function free_origin_items(lines: ProductLine[], acc: AccessoryLine[]): string[] {
+  return [
+    ...lines.filter((l) => (l.qty || l.ctn) && is_foc(l) && String(l.p.origin_country ?? "").trim() && is_korea_origin(l.p.origin_country)).map((l) => l.p.name_ko),
+    ...acc.filter((l) => l.qty && is_foc(l) && String(l.a.origin_country ?? "").trim() && is_korea_origin(l.a.origin_country)).map((l) => accessory_label(l.a)),
+  ];
 }
 
 /**
@@ -550,7 +596,9 @@ export function doc_origin(doc: Pick<CiplDoc, "origin">, lines: ProductLine[], a
 export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[], fta?: FtaDecision | null): DocData {
   const b = doc.buyer, co = doc.shipper, bk = doc.bank;
   // 문안을 켠 송장(fta_decl_for)은 켤 때의 품목·원산지 범위가 지금과 같을 때만 넣는다 (#39 7차 재확인 2)
-  const decl = !!fta?.add && (!doc.fta_decl_for || fta_on_for(doc, lines, acc) === fta.rule.fta);
+  // 금액 기준이 있는 협정(EU 등)은 가액을 모르는 무상 원산지 품목이 있으면 문안을 보류한다 (#39 61b0e0a 재확인 ③)
+  const decl = !!fta?.add && (!doc.fta_decl_for || fta_on_for(doc, lines, acc) === fta.rule.fta)
+    && !(fta.rule.limit_eur != null && free_origin_items(lines, acc).length);
   const origin = doc_origin(doc, lines, acc);
   const non_origin = (v: string | null | undefined) => (decl && !is_korea_origin(v) ? NON_ORIGIN_MARK : "");
   const tel = phone_info(b.phone, country).intl;

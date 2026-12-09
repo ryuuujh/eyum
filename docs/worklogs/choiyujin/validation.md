@@ -1172,3 +1172,14 @@
   - 전체 345건: 통과 327·실패 17·건너뜀 1. 실패 17건은 모두 `regulations_*` 시험이고, 이번 변경을 빼고(stash) 돌려도 같은 17건 실패 — 이번 변경과 무관. 타입 검사 오류 0, eslint 오류 0(새 시험 경고 1건은 고침)
   - 화면: 문안을 켜면 저장값에 `fta_decl_for` "한-EU FTA"와 `fta_decl_scope`가 함께 들어가고 CI에 문안이 보임, 끄면 둘 다 null(끝난 뒤 원래처럼 끈 상태). 지금 저장값은 수량이 0이라 범위가 빈 값. 원산지 확인서는 버튼·확인 전 원재료 안내가 보이고 콘솔 오류 없음(CI/PL 화면의 503 응답 2건은 이번 변경과 상관없는 요청)
 - 미검증: 검토자 엑셀(`formula-no-cache.xlsx`·`02-quantity-only.xlsx`)을 화면에 올려 반영해 본 결과(같은 경우를 CSV로 만든 Node 시험만), 화면에서 품목을 추가한 뒤 FTA 주황 안내, 실제 DB 원산지 상태, CI·PL 엑셀을 내려받아 연 비고 모양(검토자 시험은 PL 엑셀만 엶)
+
+## 2026-12-09 / PR #39 61b0e0a 재확인 반영
+
+- 수행 방법: 검토자 재확인 시험 3개(`tests/qa_recheck_origin_outputs_test.mts`(받은 파일 이름 끝에 `_test`를 붙여 전체 실행에 포함)·`qa_fta_free_value_test.mts`·`qa_packing_zero_test.mts`)를 고치기 전·후로 실행, `tests/pr39_recheck_test.mts`에 5건 추가, `tests/*_test.mts` 전체(일반 Node 조건과 react-server 조건), `npm run typecheck`, eslint. 화면: 수출신고서 탭(프랑스) 열기
+- 관찰한 결과
+  - 고치기 전: 검토자 시험 6건 중 4건 실패(확인 전 베트남산과 함께 CI·PL에 KOREA, 신고 란 원산지국가 KR, 무상 샘플이 있어도 문안, 부속물품 N.W 0.01 · G.W 0 막힘 없음), 2건 통과
+  - 고친 뒤: 검토자 시험 6건 통과. 처음 고친 판은 "외국산 + 원산지 빈 품목"을 모두 막아 검토자 정상 대조(태국산 확정 제품 + 원산지 미입력 부속물품)가 막혔음 → 값이 있는데 확인 전인 품목만 막고 미입력은 빼고 안내하도록 바꿔 통과
+  - 새 시험 21건 통과(①~④, PI 문구 포함). 일반 Node 조건 전체 432건 중 통과 431·건너뜀 1·실패 0. react-server 조건은 실패 18건: `regulations_*` 17건(develop과 같음) + 검토자 `qa_recheck_origin_outputs_test`(CI/PL 원본 변환·엑셀 모듈이 React를 불러와 이 조건에서 열리지 않음, 일반 조건에서는 통과). 타입 검사·eslint 오류 0
+  - 화면: 수출신고서 탭이 오류 없이 열림. 지금 저장값은 수량 0이라 란이 없어 원산지국가 칸은 화면에서 못 봄
+- 미검증: 화면에서 란 원산지국가·FTA 보류 주황 안내·중량 불일치 막힘 표시(Node 시험으로만), 실제 DB 원산지·인증수출자 여부
+- 연동 확인(로컬 저장소): `qa_recheck_origin_outputs_test`의 import를 다른 검토자 시험처럼 `account_session` 가짜 모듈 + 동적 import로 바꿔 react-server 조건에서도 열리게 함(시험 내용은 그대로). 그 뒤 react-server 조건 전체 356건 중 통과 338·실패 17(`regulations_*`만)·건너뜀 1, 이 시험은 두 조건 모두 4건 통과. 타입 검사·eslint(바뀐 폴더·새 시험) 오류 0, 기존 PI·FTA 로컬 시험 15묶음 모두 통과

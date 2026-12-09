@@ -722,7 +722,9 @@ export function pi_price_plan(
     const totals = combined.map((x) => ({ ...x, notes: [...x.notes, `반영할 새 단가가 없어 CI 통화 ${now_cur}·지금 단가 유지`] }));
     return { pi_price_cur, switch_to: null, ci_cur: now_cur, keep_price, no_new_price, totals, try_cur: candidate };
   }
-  return { pi_price_cur, switch_to: candidate, ci_cur: candidate ?? now_cur, keep_price, no_new_price, totals: combined, try_cur: candidate ?? now_cur };
+  // 통화를 바꾸면 새 단가가 없는 품목(미정 등)의 지금 단가도 비워진다 — "지금 단가 유지" 안내를 맞게 고친다 (#39 61b0e0a 재확인 문구)
+  const totals = candidate ? combined.map((x) => (x.price != null ? x : { ...x, notes: x.notes.map((n) => n.replace(/지금 단가 유지$/, `CI 통화를 ${candidate}로 바꾸며 지금 단가 비워짐 (무상 0은 유지)`)) })) : combined;
+  return { pi_price_cur, switch_to: candidate, ci_cur: candidate ?? now_cur, keep_price, no_new_price, totals, try_cur: candidate ?? now_cur };
 }
 
 /** 예시 PI 엑셀 (가상의 바이어). 실제 파일과 같은 방식으로 읽히는지 보여 주는 용도. 품목은 지금 고른 제품 이름으로 만든다 */
