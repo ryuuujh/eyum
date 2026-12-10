@@ -22,6 +22,7 @@ function AllergenReview({ summary, country }: { summary: AllergenSummary; countr
     </li>)}</ul> : <p className={styles.warn}>후보 없음 · 없음 확정 불가</p>}
     <p><strong>교차접촉</strong></p>
     {summary.cross.length ? <ul className={styles.check_sources}>{summary.cross.map(c => <li key={c.ref}>{c.component}: {kind[c.kind]}{c.groups.length ? ` (${c.groups.map(g => allergen_ko[g] ?? g).join(', ')})` : ''} — 원문 &ldquo;{c.source}&rdquo;</li>)}</ul> : <p className={styles.muted}>등록 원문 없음</p>}
+    {summary.non_mandatory.length>0&&<><p><strong>참고</strong> (이 나라 의무 표시 대상 아님)</p><ul className={styles.check_sources}>{summary.non_mandatory.map(x=><li key={x} className={styles.muted}>{x}</li>)}</ul></>}
     <p className={styles.warn}>완전성 미확정 · 예외·농도·교차접촉 위험 및 현지 표시 조건 확인 필요 · 법령 적합성 미확인</p>
   </div>;
 }

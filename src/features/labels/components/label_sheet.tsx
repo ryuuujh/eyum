@@ -164,7 +164,7 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
       {name && <p className={styles.sheet_name}>{view(name)}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
-    {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
+    {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
         <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? placeholder}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>

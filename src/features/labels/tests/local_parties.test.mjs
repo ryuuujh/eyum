@@ -167,7 +167,7 @@ test('DB 초안(v2, 기업 공용): 실행하지 않은 SQL(supabase/migrations 
  assert.ok(sql.includes('for select')&&!/for (insert|update|delete)/.test(sql),'공용 사업자에는 직접 쓰기·수정·삭제 정책이 없다(권한 체계 확정 전)');
  assert.ok(!/grant\s+(insert|update|delete|all)[^;]*\s+to\s+(anon|public|authenticated)/i.test(sql)&&!/service_role/i.test(sql));
  const migrations=readdirSync(new URL('../../../../supabase/migrations/',import.meta.url));
- assert.ok(!migrations.some(f=>/label.*part|local_part|label_works/i.test(f)),'공유 DB 마이그레이션에 추가하지 않음');
+ assert.ok(!migrations.some(f=>/label.*part|local_part/i.test(f)),'공용 사업자는 공유 DB 마이그레이션에 추가하지 않음(12/9: label_works 저장은 정식 마이그레이션이 생겼지만 공용 사업자 권한은 별도 협의 전 변경 금지)');
  assert.ok(existsSync(new URL('../db_draft/label_local_parties.sql',import.meta.url)));
 });
 

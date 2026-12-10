@@ -46,8 +46,8 @@ const saved_work=async(p,c,k)=>{
 test('48 선택 번역 결과를 원본 초안 그대로 두고 저장하면 assert_pair가 거부하고(검증은 그대로), 번역이 적용된 줄만 기준선을 맞추면 저장·재불러오기가 성공하며 직접 입력값은 유지된다(FR·SG × 개별포장·외박스, 모의 브라우저 저장소)',async()=>{
  for(const [c,k] of COMBOS){
   const p=product(),{a,back}=await saved_work(p,c,k),cur=back.current.draft,orig=back.original;
-  const keys=untranslated_row_keys(cur);assert.ok(keys.length>=2,`${c}/${k} 미번역 줄 ${keys}`);
-  const out=apply_selective_translation(p,cur,ai_for(p,c),make_guard(p,cur,keys));assert.ok(out.applied.length>=2,`${c}/${k} 적용 ${out.applied}`);
+  const keys=untranslated_row_keys(cur);assert.ok(keys.length>=(k==='outer'?1:2),`${c}/${k} 미번역 줄 ${keys}`);   // 12/10 변경(최종 개발 마무리 3): 직접 함유 등록 알레르기는 AI 없이 현지어 문구로 만들어져 더 이상 번역 필요(미번역) 줄이 아니다.
+  const out=apply_selective_translation(p,cur,ai_for(p,c),make_guard(p,cur,keys));assert.ok(out.applied.length>=(k==='outer'?1:2),`${c}/${k} 적용 ${out.applied}`);
   // (A) 기준선을 그대로 두면 저장 실패 — assert_pair를 완화하지 않았다는 증거
   const m1=new Map(),r1=local_work_repository(create_work_store({getItem:x=>m1.get(x)??null,setItem:(x,v)=>m1.set(x,v)},()=>'w2'));
   const A=await r1.save('temp',info,orig,a.output(out.draft),NOW,undefined,null);assert.deepEqual(A,{ok:false,reason:'invalid'},`${c}/${k} 기준선 불일치는 거부`);

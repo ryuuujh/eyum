@@ -679,3 +679,17 @@
 - 작업 지시: 제조일 선택 표시, 프랑스 LOT(일·월 기한 시 생략), 싱가포르 LOT(2026-01-30부터 의무, 대체 표시 있을 때만 생략), 체크박스 유지·미표시 항목 제외, 조건 미충족 시 경고·최종 저장 차단·임시저장 허용, 포장별 예외는 공식 법령 확인 후 반영.
 - 바뀐 점: label_output.ts(lot_alternative·국가별 판정·A09·sg_lot_mandatory_from), production_form.tsx(안내·SG 대체 표시 체크), 테스트 lot_rules_59.test.mjs 신규 6건·기존 1건 기대값 변경. 상세·법령 확인 결과는 feature_spec §59.
 - 남은 점: 포장별 예외(10 cm² 미만 등) 미반영, R412-4·SG 규정 본문 미확인, 외박스 적용 여부 미확인.
+
+## 2026-12-09 — 라벨링 DB 저장·팀 공유 권한(유정현 요청)
+- 작업 지시: 임시저장 본인 전용 / 결과 저장 팀원 조회·불러오기 / 타인 결과 저장본 수정·덮어쓰기·삭제 차단 / DB RLS·RPC 강제 / is_eyum_member 호환 / 정식 마이그레이션 / 대표·직원 계정 접근 테스트. 공용 사업자 권한 변경 금지, DB 적용 금지.
+- 바뀐 점: supabase/migrations/20261209000200_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
+- 남은 점: 실제 DB 적용·검증, 유정현 확인 요청 5건.
+
+## 2026-12-10 — 결과 저장본 팀 공유 수정·삭제(유정현 최종 확정)
+- 작업 지시: 임시저장은 작성자만, 결과 저장본은 팀원 모두 조회·불러오기·원본 수정·삭제, 수정은 기존 행 갱신(최초 작성자 보존·수정자·시각 기록·revision 충돌 방지), 삭제 확인창 문구, 대표·직원 차등 없음, 비팀원 차단 유지, 공용 사업자 변경 금지.
+- 바뀐 점: 마이그레이션 갱신(삭제 정책·수정자 열·label_work_update_final), 저장소·save_session·label_workspace, 모의 DB, 테스트 재작성. 상세 feature_spec §61.
+- 남은 점: 실제 DB 적용·검증, 유정현 확인 요청.
+
+## 2026-12-10 — 최종 개발 마무리 일괄 점검·수정(10건)
+- 작업 지시: 법적 원산지 현지어 변환, 법정 알레르기 목록 분류, 교차접촉 목록 현지어 변환, '모름'/'미확인' 미확인 처리, FR 주의 문구 부정 검증 과잉 차단, AI·알레르기 중복 경고 제거, meaning/translate_note 조회 실패, allergen_status 의심 해제, 외박스 보관·조리 원인, 개인·공유 저장 권한 점검(본인 임시저장 유실·revision 충돌).
+- 바뀐 점: ai_checks·allergen_review·ai_translation·source_fill·label_generator·review_display·final_save_gate·review_result·label_sheet·label_workspace·두 API 라우트·마이그레이션·모의 DB, 테스트 final_wrapup_10.test.mjs 신규. 상세·해결/미해결은 feature_spec §62.

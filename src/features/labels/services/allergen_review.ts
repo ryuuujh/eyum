@@ -134,3 +134,31 @@ export function suspect_allergens(product: ReturnType<typeof map_product>, count
   });
   return out;
 }
+
+// 12/10(최종 개발 마무리 2): 한국 알레르기 표시 대상이지만 프랑스(EU 14종)·싱가포르 목록에는 없는 식품. 이 나라 라벨에는 의무 표시 대상이 아니므로 "분류 미확인" 경고가 아니라
+// 별도 참고로 처리한다(라벨 알레르기 줄에는 넣지 않고 등록값도 지우지 않는다). 이 나라 목록에 있는지는 allergen_group_of로 먼저 판정하고, 없을 때만 여기서 본다.
+const non_mandatory_names = new Map<string, string>([
+  ['토마토', '토마토'], ['tomato', '토마토'], ['tomatoes', '토마토'], ['복숭아', '복숭아'], ['peach', '복숭아'],
+  ['돼지고기', '돼지고기'], ['pork', '돼지고기'], ['쇠고기', '쇠고기'], ['소고기', '쇠고기'], ['beef', '쇠고기'], ['닭고기', '닭고기'], ['chicken', '닭고기'],
+  ['메밀', '메밀'], ['buckwheat', '메밀'], ['잣', '잣'], ['pine nut', '잣'], ['pine nuts', '잣'],
+]);
+export function non_mandatory_allergen(raw: string): string | null { return non_mandatory_names.get(raw.trim().toLowerCase()) ?? null; }
+
+// 교차접촉 칸 값이 "알레르기 이름 목록뿐"이면(예: "대두, 밀 함유 시설", "우유·계란") AI 없이 분류한다. 이름이 아닌 말이 섞인 자유 문장이면 null(AI 번역 대상).
+// 이름·연결어(및·와·과·쉼표·가운뎃점·슬래시)와 흔한 군더더기(함유·포함·혼입 가능·사용·시설·제조·공장·라인·설비 등)만 있을 때 목록으로 본다.
+const cross_filler = new Set(['함유', '포함', '혼입', '가능', '가능성', '사용', '시설', '제조', '생산', '취급', '공장', '라인', '설비', '같은', '동일', '에서', '알레르기', '알러지', '유발', '물질', '성분', '있음', '의', '및', '와', '과', '등']);
+export type CrossList = { groups: string[]; tokens: { raw: string; group: string }[]; other: string[] };
+export function parse_cross_list(text: string): CrossList | null {
+  const raw_tokens = text.split(/[,，、·ㆍ/]+|\s+/).map(t => t.trim().replace(/[.。]+$/, '')).filter(Boolean);
+  const tokens: CrossList['tokens'] = [], other: string[] = [];
+  for (const t of raw_tokens) {
+    if (cross_filler.has(t)) continue;
+    const g = allergen_group_of(t);
+    if (g) { tokens.push({ raw: t, group: g }); continue; }
+    const n = non_mandatory_allergen(t);
+    if (n) { other.push(n); continue; }
+    return null;   // 이름이 아닌 말이 있으면 자유 문장 — 사람이 쓴 뜻을 AI가 번역한다
+  }
+  if (!tokens.length && !other.length) return null;
+  return { groups: [...new Set(tokens.map(t => t.group))], tokens, other: [...new Set(other)] };
+}

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const sql=readFileSync(new URL('../db_draft/label_works.sql',import.meta.url),'utf8');
+const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 정식 마이그레이션(예전 db_draft/label_works.sql 대체)
 function body_of(text){
  const start=text.indexOf('create or replace function public.label_work_save');
  const fn=text.slice(start,text.indexOf('revoke all on function public.label_work_save'));
@@ -67,9 +67,10 @@ test('변경 범위: RETURN 두 줄만 추가했고 반환 컬럼·함수 인터
   'create unique index if not exists label_works_one_temp on public.label_works (owner_id, label_key) where state = \'temp\'','constraint label_works_final_reviewer check (state <> \'final\' or reviewer is not null)',
   'alter table public.label_works enable row level security','revoke all on public.label_works from anon, authenticated;','grant select, delete on public.label_works to authenticated;',
   'create policy label_works_own_select','create policy label_works_own_delete',
-  'revoke all on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, uuid, integer) from public, anon;','to authenticated;','[실행하지 않은 초안]'])assert.ok(sql.includes(t),t);
+  'revoke all on function public.label_work_save(uuid, text, text, text, text, text, text, text, jsonb, uuid, integer) from public, anon;','to authenticated;','작성만 했고 어떤 환경에도 적용하지 않았다'])assert.ok(sql.includes(t),t);
  assert.ok(!/service_role/i.test(sql)&&!/create policy [^;]* for (insert|update)/.test(sql)&&!/grant[^;]*to (anon|public)/i.test(sql));
- assert.equal((sql.match(/errcode = '40001'/g)??[]).length,2,'충돌 검사 2곳 유지');
+ const save_fn=sql.slice(sql.indexOf('create or replace function public.label_work_save'),sql.indexOf('revoke all on function public.label_work_save'));
+ assert.equal((save_fn.match(/errcode = '40001'/g)??[]).length,2,'label_work_save의 충돌 검사 2곳 유지(결과 저장본 수정 함수는 별도 · 12/10)');
 });
 test('앱 쪽 RPC 호출 인터페이스는 그대로다(인자 이름·반환 형태): 저장소 코드와 함수 서명이 맞는다',()=>{
  const repo=readFileSync(new URL('../services/supabase_work_repository.ts',import.meta.url),'utf8');

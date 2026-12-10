@@ -129,15 +129,31 @@ const negation_in_target = new RegExp([
   "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
 ].join('|'), 'iu');
 export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
-export function has_target_negation(target: string): boolean { return negation_in_target.test(target); }
+// 12/10: 프랑스어 "ne … que"(…뿐·…만, 예: "elle n’est due qu’à")는 부정이 아니라 한정이다 → 부정 검사에서 뺀다. 사이에 pas·jamais·plus·aucun이 있으면 진짜 부정이라 그대로 둔다.
+const restrictive_fr = /(?<![\p{L}])n(?:e|[’'])\s*(?:[\p{L}’'-]+\s+){0,4}?qu(?:e|[’'])\s*/giu;
+const target_negative = (t: string): boolean => negation_in_target.test(t.replace(restrictive_fr, m => /(?<![\p{L}])(?:pas|jamais|plus|aucun(?:e|s)?)(?![\p{L}])/iu.test(m) ? m : ' '));
+export function has_target_negation(target: string): boolean { return target_negative(target); }
 // 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
 // 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
 const clause_split = /[.;!?\n。]+|,/;
 export function negation_clause_problems(source: string, target: string): string[] {
+  const bad = ['절별 부정 의미가 원문과 다름(어느 절의 부정이 바뀌었거나 다른 절로 옮겨짐)'];
+  // 12/10(FR 주의 문구 과잉 차단 수정): 문장(마침표·느낌표·물음표·줄바꿈) 단위로 먼저 비교한다. 같은 문장 안에서 ";"·","로 이어진 절의 순서가 바뀐 것("remove it; do not eat" ↔ "ne pas le manger ; le retirer")은
+  // 부정이 문장 안에 같은 개수로 남아 있으면 정상 번역으로 본다. 문장 수가 다르면(번역이 문장을 합치거나 나눔) 문장 비교는 하지 않고 아래 절 비교만 한다.
+  const sentence_split = /[.!?\n。]+/;
+  const ss = source.split(sentence_split).map(x => x.trim()).filter(Boolean), gs = target.split(sentence_split).map(x => x.trim()).filter(Boolean);
+  if (ss.length >= 2 && ss.length === gs.length) {
+    const sub = (t: string) => t.split(/[;,]/).map(x => x.trim()).filter(Boolean);
+    for (let i = 0; i < ss.length; i++) {
+      const a = sub(ss[i]).filter(c => negation_in_source.test(c)).length, b = sub(gs[i]).filter(c => target_negative(c)).length;
+      if ((a > 0) !== (b > 0) || (a > 0 && a !== b)) return bad;
+    }
+    return [];
+  }
   const s = source.split(clause_split).map(x => x.trim()).filter(Boolean), g = target.split(clause_split).map(x => x.trim()).filter(Boolean);
   if (s.length < 2 || s.length !== g.length) return [];
-  const sf = s.map(c => negation_in_source.test(c)), tf = g.map(c => negation_in_target.test(c));
-  return sf.some((v, i) => v !== tf[i]) ? ['절별 부정 의미가 원문과 다름(어느 절의 부정이 바뀌었거나 다른 절로 옮겨짐)'] : [];
+  const sf = s.map(c => negation_in_source.test(c)), tf = g.map(c => target_negative(c));
+  return sf.some((v, i) => v !== tf[i]) ? bad : [];
 }
 
 // ───── 대상 언어 추정(주의 문구) ─────
@@ -160,7 +176,7 @@ export function target_language_problems(source: string, target: string, lang: '
   if (same_text(source, target) && guess !== lang) return [`번역문이 원문과 같고 ${lang_name[lang]}인지 확실하지 않음 · 확인 필요`];
   return [];
 }
-export function negation_added(source: string, target: string): boolean { return !negation_in_source.test(source) && negation_in_target.test(target); }
+export function negation_added(source: string, target: string): boolean { return !negation_in_source.test(source) && target_negative(target); }
 
 
 // ───── M: 교차접촉 ─────
@@ -415,4 +431,13 @@ export function english_storage_text(text: string): boolean {
   if (!words.length || language_guess(t) === 'fr') return false;
   if (words.some(w => other_latin_words.has(w))) return false;
   return words.some(w => storage_english_core.has(w)) && words.every(w => storage_english_words.has(w) || w.length <= 2);
+}
+
+// 12/10(최종 개발 마무리 4): '모름'·'미확인'처럼 값이 아니라 "아직 모른다"는 표시. 번역 대상도 소비자용 표시 문구도 아니다 — 미확인 상태로 처리한다(번역 요청·라벨 문구에서 제외, 확인 경고와 저장 차단은 그대로).
+// 짧은 문구(30자 이하)에 미확인·모름·확인 중·불명·미정·알 수 없음이 들어 있거나 영어 unknown·unconfirmed·tbd·n/a만 있는 값. 긴 문장 속에 우연히 들어간 낱말은 건드리지 않는다.
+export function is_unknown_value(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/^(?:unknown|unconfirmed|unverified|tbd|n\/a|not (?:confirmed|verified))\.?$/i.test(t)) return true;
+  return t.length <= 30 && /(?:모름|미확인|확인\s*중|확인중|불명|미정|알\s*수\s*없)/.test(t);
 }

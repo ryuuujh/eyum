@@ -57,7 +57,7 @@ test('44 다른 ID·같은 revision, 상태 불일치, guard 없음은 지우지
  assert.equal(await repo1.remove(a.work.id),false);assert.equal(await repo1.remove(a.work.id,{key:w.key,state:'temp'}),false);
  assert.equal(ops.filter(o2=>o2.kind==='from'&&o2.op==='delete').length,0,'조건 없는 DELETE 요청 없음');db.inject=null;assert.equal(db.label_works.length,2);
  const code=src('services/supabase_work_repository.ts');const rm_start=code.indexOf('async remove(id, guard)'),body=code.slice(rm_start,code.indexOf('\n    },',rm_start));
- assert.ok(body.includes(".eq('label_key', guard.key)")&&body.includes(".eq('state', guard.state)")&&body.includes(".eq('revision', guard.revision as number)")&&body.includes(".eq('id', id)"),'단일 DELETE에 id·작업 키·상태·revision 조건');
+ assert.ok(body.includes(".eq('label_key', guard.key)")&&body.includes(".eq('state', guard.state)")&&body.includes(".eq('revision', guard.revision)")&&body.includes("typeof guard.revision === 'number'")&&body.includes(".eq('id', id)"),'단일 DELETE에 id·작업 키·상태·revision 조건(12/10: 결과 저장본도 팀원이 고쳐 revision이 바뀌므로 화면이 본 revision이 있으면 항상 비교, 임시저장은 필수)');
  assert.equal((body.match(/\.delete\(\)/g)??[]).length,1,'삭제 경로는 하나(조건부)');
 });
 test('44 run_delete: 충돌은 성공이 아니며 연결·현재 입력을 바꾸지 않고, 최종 저장 이력 삭제는 현재 임시저장과 연결에 영향이 없다. 39번 ID·revision 저장 충돌 보호도 유지',async()=>{

@@ -95,7 +95,11 @@ export function label_review_result(input: {
   if (translate_lines.length) action.push({ id: 'translate', title: `현지어 번역 필요 ${translate_lines.length}개`, lines: translate_lines, count: translate_lines.length });
   const conditional = conditional_row_keys(input.pack);
   const pending_all = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && !product_value_keys.includes(r.key) && !optional_row_keys.includes(r.key));
-  const pending = pending_all.filter(r => !(conditional.includes(r.key) && !r.text.trim()));
+  const allergen_issues = [...new Set(input.allergen_issues ?? [])];
+  // 12/10(6): 알레르기 줄이 보류인 이유는 "알레르기 확인 필요"가 이미 사유와 함께 보여 주므로 "라벨 문구 확인 필요"에서는 뺀다(같은 원인을 두 번 세지 않음). 최종 저장 차단은 allergen_held로 그대로 유지한다.
+  const pending_raw = pending_all.filter(r => !(conditional.includes(r.key) && !r.text.trim()));
+  const allergen_held = allergen_issues.length > 0 && pending_raw.some(r => r.key === 'allergens');
+  const pending = allergen_held ? pending_raw.filter(r => r.key !== 'allergens') : pending_raw;
   const conditional_empty = pending_all.filter(r => conditional.includes(r.key) && !r.text.trim());
   if (pending.length) action.push({ id: 'pending', title: `라벨 문구 확인 필요 ${pending.length}개`, lines: pending.map(r => `${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`), count: pending.length });
   const values_all = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && product_value_keys.includes(r.key));
@@ -109,7 +113,6 @@ export function label_review_result(input: {
   const input_errors = [...new Set([...production_input_errors(input.missing_inputs, input.review?.groups.find(g => g.id === 'production')?.reasons ?? [], input.exporter_entered), ...(input.extra_input_errors ?? [])])];
   if (input_errors.length) action.push({ id: 'input_errors', title: `라벨 필수 사항 확인 필요 ${input_errors.length}건`, lines: input_errors, count: input_errors.length });
   // 12/4: 알레르기 확인 필요(미확인 원재료·분류 미확인 교차접촉·원재료별 정보 없음·AI 불확실)와 AI 번역 확인 필요(불확실·형식 문제).
-  const allergen_issues = [...new Set(input.allergen_issues ?? [])];
   if (allergen_issues.length) action.push({ id: 'allergen_check', title: `알레르기 확인 필요 ${allergen_issues.length}건`, lines: allergen_issues, count: allergen_issues.length, link: 'products' });
   const ai_uncertain = (input.all_rows ?? input.rows).filter(r => r.ai?.uncertain && r.status !== 'edited' && r.key !== 'allergens').map(r => `${r.label_ko}${r.ai?.note ? ` (${r.ai.note})` : ''}`);
   const ai_lines = [...new Set([...ai_uncertain, ...(input.ai_issues ?? [])])];
@@ -132,7 +135,7 @@ export function label_review_result(input: {
     reasons: g.reasons.filter(r => !(g.id === 'production' && production_area(r) !== 'other')).filter(r => { if (seen.has(r)) return false; seen.add(r); return true; }) })).filter(g => g.reasons.length);
   // "대상: 사유" 꼴의 같은 사유(예: "1.1 쌀: 등록 영문 명칭 없음" × 9)는 "사유: 대상1, 대상2 …" 한 줄로 묶는다. 문장은 빠뜨리지 않는다.
   const compact = groups.map(g => ({ ...g, reasons: condense_reasons(g.reasons) }));
-  return { action, action_count: action.reduce((sum, a) => sum + a.count, 0), notes, linkage, checks, groups: compact, clauses: clause_summaries(checks), header: evidence_header(checks), total_checks: checks.length };
+  return { action, action_count: action.reduce((sum, a) => sum + a.count, 0), notes, linkage, checks, groups: compact, clauses: clause_summaries(checks), header: evidence_header(checks), total_checks: checks.length, allergen_held };
 }
 // [이름, 사유] 목록에서 같은 사유끼리 이름을 모은다(처음 나온 순서 유지).
 function condense(pairs: [string, string][]): [string, string][] {

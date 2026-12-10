@@ -20,7 +20,7 @@ import { build_meaning_request, meaning_request_has_work, apply_meaning_results,
 import { reconcile_source } from '../services/source_reconcile';
 import { final_save_blockers, final_blocker_message, allergen_omission_lines, final_reasons_for } from '../services/final_save_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
-import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
+import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
 import { store_view, store_gate, store_notice, classify_store_error, work_store_objects, party_store_objects, type StoreKind } from '../services/store_readiness';
 import { useLabelAccount, account_notice, type LabelAccount } from './use_label_account';
 import { restored_area, initial_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, snapshot_on_switch, area_key_of, required_missing, expiry_on_date_change, exporter_entered as is_exporter_entered, refill_expiry } from '../services/workspace_state';
@@ -78,6 +78,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 같은 계정의 여러 PC·탭이 서로의 최신 임시저장을 덮지 않게, 이 화면이 마지막으로 불러오거나 저장한 작업 순번(revision)을 키별로 기억한다(DB 모드).
   // 12/8(발견 사항 39): 작업 키마다 "지금 연결된 임시저장의 고유 ID + revision"을 기억한다(저장할 때 둘 다 보내 DB가 둘 다 같을 때만 덮어쓴다). 모의 저장소는 항상 null.
   const [links,set_links]=useState<Record<string,WorkLink|null>>({});
+  // 12/10(유정현 확정): 화면이 불러왔거나 방금 저장한 "결과 저장본"의 ID·revision(작업 키별). 다음 결과 저장은 새 행이 아니라 이 행을 갱신한다(임시저장 연결 links와 별개).
+  const [shared_links,set_shared_links]=useState<Record<string,WorkLink|null>>({});
   // 작업 재개(HOME 링크) 결과 안내와 한 번만 처리하기 위한 표시.
   const [resume_notice,set_resume_notice]=useState('');
   const resumed=useRef(false);
@@ -291,7 +293,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
       // 12/8(발견 사항 29~31): 저장·충돌·진행 중 중복·저장 중 추가 수정 판단은 save_session.run_save가 맡는다(저장소 오류를 그대로 전달, 자동 재시도 없음).
-      const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
+      const updates_shared=state==='final'&&Boolean(shared_links[k]);   // 12/10: 불러온 결과 저장본을 고치는 저장이면 본인 임시저장은 DB에 그대로 남는다(연결도 그대로 둔다)
+      const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,shared_link:shared_links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
       if(run.kind==='blocked'){report(`최종 저장 전에 해결할 항목이 있어요(임시저장은 가능) · ${run.reasons.slice(0,4).join(' / ')}`);return;}   // 확인 창이 열린 뒤 상태가 바뀐 경우 등: 저장소를 부르지 않았고 입력·미저장 상태는 그대로
       if(run.kind==='busy'){report('저장 중이에요. 끝난 뒤 다시 눌러 주세요.');return;}
       if(run.kind==='failed'&&run.reason==='not_deployed')set_runtime_works('rpc_missing');   // 저장 함수를 찾지 못함 → 저장만 '준비 중'으로 막고 이전 작업 조회는 유지
@@ -303,7 +306,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       // 12/8(발견 사항 39): 저장하는 동안 같은 작업 키에 다른 저장본을 불러왔거나 연결이 바뀌었으면 이 응답으로 화면의 임시저장 연결(ID·revision)·미저장 상태·메시지를 바꾸지 않는다(서버에는 저장된 사실만 남음).
       if(run.load_changed)return;
       set_saved_fp(old=>({...old,[k]:run.fp}));   // 12/8(40): 저장된 내용의 지문을 기록(저장을 시작한 시점 내용). 이후 번역 결과 등으로 화면의 저장 대상이 달라지면 미저장으로 표시
-      set_links(old=>({...old,[k]:run.link}));   // 서버가 돌려준 ID·revision을 응답이 속한 작업 키에만 반영(최종 저장이면 연결 해제)
+      if(!updates_shared)set_links(old=>({...old,[k]:run.link}));   // 서버가 돌려준 ID·revision을 응답이 속한 작업 키에만 반영(새 최종 저장이면 임시저장이 정리되므로 연결 해제, 결과 저장본 수정이면 임시저장 연결 유지)
+      if(state==='final')set_shared_links(old=>({...old,[k]:shared_link_of(result.work)}));   // 12/10: 저장한 결과 저장본을 다음 저장의 수정 기준으로 기억(같은 결과를 계속 고치면 새 행이 아니라 이 행을 갱신)
       // 저장하는 동안 더 고친 내용이 있으면 미저장(dirty) 상태를 지우지 않고 최신 입력은 그대로 둔다(저장된 것은 저장을 시작한 시점의 내용).
       if(!run.edited_since)set_dirty(old=>({...old,[k]:false}));
       if(run.edited_since)set_dirty(old=>old[k]?old:{...old,[k]:true});   // 12/8(40): 사용자 수정뿐 아니라 번역 결과 반영 등으로 저장 대상이 달라졌어도 미저장 상태를 유지(이미 저장됐던 화면이면 다시 미저장으로 표시)
@@ -478,6 +482,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     // 부착 면적도 저장 당시 값 그대로(제품·수출국·포장별): 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음). A·B 분리 면적도 함께 복원.
     set_areas(old=>({...old,[area_key_of(work.product_code,saved_draft.country,saved_draft.pack)]:restored_area(dim,work.saved.area_input)}));
     bump_edit_version(load_epochs.current,k);   // 이 작업 키의 화면 연결이 바뀜(저장본 불러오기): 진행 중이던 이전 저장 응답이 이 상태를 바꾸지 않게 한다
+    set_shared_links(old=>({...old,[k]:shared_link_of(work)}));   // 12/10: 결과 저장본을 열면 그 행을 수정 기준으로 기억(임시저장을 열면 비움). 같은 팀원이면 누가 저장한 것이든 고칠 수 있다.
     set_links(old=>({...old,[k]:work.state==='temp'?link_of(work):old[k]??null}));   // 임시저장을 열면 그 ID·revision을 함께 기억(최종 저장 이력의 ID를 임시저장으로 취급하지 않음)
     set_dirty(old=>({...old,[k]:false}));
     set_saved_fp(old=>{if(old[k]===undefined)return old;const next={...old};delete next[k];return next;});   // 불러온 저장본은 저장 당시 그대로(고정)라 기준 지문을 비운다 — 이전 저장의 지문과 비교해 오탐하지 않게
@@ -509,8 +514,10 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     return run_list_refresh(()=>work_repo.list(),list_seq).then(r=>{if(r.kind!=='fresh')return false;set_works(old=>old===null?old:r.list);return true;});
   }
   function delete_work(id:string){
-    if(!work_repo||!window.confirm(work_repo.mode==='db'?'이 저장 기록을 계정에서 지울까요?':'이 저장 기록을 브라우저에서 지울까요?'))return;
     const target=works?.find(w=>w.id===id);
+    // 12/10(유정현 확정): 결과 저장본은 같은 팀원 모두의 목록에서 사라지므로 그 사실을 확인받는다. 임시저장(작성자 본인 것)은 기존 확인 문구 그대로.
+    const confirm_text=work_repo?.mode==='db'?(target?.state==='final'?'삭제하면 모든 팀원의 목록에서 사라집니다. 삭제하시겠습니까?':'이 저장 기록을 계정에서 지울까요?'):'이 저장 기록을 브라우저에서 지울까요?';
+    if(!work_repo||!window.confirm(confirm_text))return;
     // 12/8(발견 사항 30): 삭제가 확인된 임시저장이면 그 작업 키의 revision 연결만 비운다(화면 입력·초안은 그대로, 실패·다른 작업·최종 저장 이력 삭제는 영향 없음).
     run_delete(work_repo,id,target,saves_in_flight.current).then(async({ok,busy,reset,conflict})=>{
       if(busy){report('같은 작업을 저장하는 중이라 지우지 못했습니다. 저장이 끝난 뒤 다시 시도하세요.');return;}
@@ -518,6 +525,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       const refreshed=ok?false:await refresh_works();
       if(conflict){report(`다른 창에서 이 초안이 갱신되어 지우지 않았어요. ${refreshed?'목록을 새로 불러왔으니 최신 상태를 확인한 뒤 다시 시도하세요.':'목록을 새로 불러오지 못했어요. [이전 작업]을 다시 열어 최신 상태를 확인하세요.'} 현재 입력은 그대로예요.`);return;}
       if(!ok){report('저장 기록을 지우지 못했습니다.');return;}
+      if(target?.state==='final')set_shared_links(old=>old[target.key]?.id===target.id?{...old,[target.key]:null}:old);   // 12/10: 지운 결과 저장본이 이 화면의 수정 기준이었으면 비운다(다음 결과 저장은 새 결과 저장)
       if(reset){bump_edit_version(load_epochs.current,reset.key);set_links(old=>links_after_delete(old,reset));}   // 지금 연결된 바로 그 임시저장(ID 일치)일 때만 연결을 비운다
       if(account.mode==='db'&&target){try{home_work_removed(account.user_id,target);}catch{/* 목록 갱신 실패는 삭제 성공과 별개 */}}
       return run_list_refresh(()=>work_repo.list(),list_seq).then(r=>{if(r.kind==='fresh')set_works(old=>old===null?old:r.list);});
@@ -587,6 +595,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   function reset_production(){
     if(!key||!selected||!country_code)return;
     if(!window.confirm('라벨 필수 사항 입력을 초기화할까요? 저장 기록은 그대로 남습니다.'))return;
+    set_shared_links(old=>old[key]?{...old,[key]:null}:old);   // 12/10: 초기화한 입력은 이미 저장된 결과 저장본을 고치는 것이 아니라 새 작업이다
     // 빈 입력을 이 포장 값으로 남겨, 초기화 뒤 다른 포장 값을 다시 이어받지 않게 한다.
     const cleared=ensure_ids(initial_production(selected,country_code,pack));
     set_contexts(old=>({...old,[key]:cleared}));mark_dirty();report('라벨 필수 사항 입력 초기화 완료');
@@ -724,7 +733,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
           {(()=>{const list=works.filter(w=>w.country===country_code);
             return list.length?<ul className={styles.works_list}>{list.map(w=><li key={w.id}>
               <button type="button" className={styles.works_open} disabled={blocked} onClick={()=>open_work(w.id)}>
-                <strong>{w.product_name}</strong> · {pack_names[w.pack]} · <span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span> · {saved_time(w.saved_at)}
+                <strong>{w.product_name}</strong> · {pack_names[w.pack]} · <span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span> · {saved_time(w.saved_at)}{w.state==='final'&&(w.mine===false||w.owner_label)&&<> · 최초 저장{w.owner_label?` ${w.owner_label}`:' 팀원'}</>}{w.state==='final'&&w.edited_at&&<> · 수정 {w.edited_by_label??'팀원'} {saved_time(w.edited_at)}</>}
               </button>
               <button type="button" className={styles.btn_small} aria-label={`${w.product_name} ${saved_time(w.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
             </li>)}</ul>:<p className={styles.muted}>이 수출국으로 저장한 작업이 없습니다.</p>;})()}

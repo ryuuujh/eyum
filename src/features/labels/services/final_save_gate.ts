@@ -100,6 +100,8 @@ export function final_save_blockers(input: { missing_inputs: string[]; result: R
   if (input.missing_inputs.length) out.push({ id: 'required_inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
   if (!input.result) { out.push({ id: 'not_ready', title: '라벨 검토 결과를 아직 만들 수 없어요', lines: [] }); return out; }
   for (const item of input.result.action) if ((final_blocking_action_ids as readonly string[]).includes(item.id)) out.push({ id: item.id, title: item.title, lines: item.lines });
+  // 12/10(6): 알레르기 줄 보류는 화면에서 "알레르기 확인 필요"로 한 번만 보이지만(라벨 문구 확인 필요에서 뺌) 최종 저장은 예전처럼 막는다.
+  if (input.result.allergen_held && !out.some(b => b.id === 'pending')) out.push({ id: 'pending', title: '알레르기 줄 확인 필요 1개(알레르기 확인 필요 항목 참고)', lines: ['알레르기'] });
   const known = out.filter(b => b.id === 'translate').flatMap(b => b.lines);
   const extra = (input.untranslated_rows ?? []).filter(name => !known.some(l => l.startsWith(name)));
   if (extra.length) out.push({ id: 'untranslated', title: `번역되지 않은 문구 ${extra.length}개`, lines: extra });

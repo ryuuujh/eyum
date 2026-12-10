@@ -25,6 +25,8 @@ export function bump_edit_version(versions: EditVersions, key: string): void { v
 
 // 저장 결과 SavedWork가 "다음 저장의 기준이 되는 임시저장"이면 그 ID·revision. 최종 저장·모의 저장소(revision 없음)는 null.
 export const link_of = (work: SavedWork): WorkLink | null => work.state === 'temp' && typeof work.revision === 'number' ? { id: work.id, revision: work.revision } : null;
+// 12/10(유정현 확정): 화면이 불러왔거나 방금 저장한 "결과 저장본"의 ID·revision. 다음 결과 저장은 새 행이 아니라 이 행을 갱신한다(DB·revision 충돌 검사). 임시저장 연결(link_of)과 별개다.
+export const shared_link_of = (work: SavedWork): WorkLink | null => work.state === 'final' && typeof work.revision === 'number' ? { id: work.id, revision: work.revision } : null;
 
 export type SaveRun =
   | { kind: 'busy' }                                                       // 같은 작업의 저장·삭제가 이미 진행 중이라 시작하지 않음
@@ -36,6 +38,8 @@ export type SaveRun =
 export type SaveArgs = {
   repo: WorkRepository; in_flight: Set<string>; versions: EditVersions; loads: EditVersions; key: string; state: WorkState; info: WorkInfo;
   base: LabelDraft; output: OutputModel; now: Date; area_input: AreaInput | undefined; base_link: WorkLink | null;
+  // 12/10: 결과 저장(final)이 이미 저장된 결과 저장본을 고치는 경우의 그 행(없으면 새 결과 저장). 임시저장에는 쓰지 않는다.
+  shared_link?: WorkLink | null;
   // 응답 시점에 "이 작업 키가 지금 화면에 있을 때" 그 화면의 저장 대상을 돌려준다(다른 작업을 보고 있으면 null → 수정 번호로만 판단).
   current_payload?: (key: string) => SavePayload | null;
   // 12/8(35): 최종 저장 직전에 "지금 화면" 기준 차단 사유를 다시 구한다(버튼·확인 창이 열린 뒤 상태가 바뀌었어도 통과하지 못함). 비어 있지 않으면 저장소를 호출하지 않는다. 임시저장에는 쓰지 않는다.
@@ -49,7 +53,7 @@ export async function run_save(a: SaveArgs): Promise<SaveRun> {
   const started_fp = payload_fp({ base: a.base, output: a.output, area_input: a.area_input });
   a.in_flight.add(a.key);
   try {
-    const result = await a.repo.save(a.state, a.info, a.base, a.output, a.now, a.area_input, a.base_link);
+    const result = await a.repo.save(a.state, a.info, a.base, a.output, a.now, a.area_input, a.base_link, a.state === 'final' ? a.shared_link ?? null : null);
     if (!result.ok) return { kind: 'failed', reason: result.reason };
     const now_payload = a.current_payload?.(a.key) ?? null;
     // 사용자 수정(수정 번호) 또는 저장 대상 내용 자체가 저장 시작 시점과 달라졌으면(번역 결과 반영 등) 추가 변경이 있는 것이다.

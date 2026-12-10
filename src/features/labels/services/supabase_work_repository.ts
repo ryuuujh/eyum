@@ -18,16 +18,16 @@ import { classify_store_error, type StoreKind } from './store_readiness.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { AccountChangedError, WorkConflictError, type WorkFailure, type WorkInfo, type WorkLink, type WorkRepository, type WorkSaveResult, type WorkSummary } from './work_repository.ts';
 
-const summary_columns = 'id, state, reviewer, product_code, product_name, label_key, country_code, pack, saved_at, revision';
+const summary_columns = 'id, owner_id, owner_label, edited_by_label, edited_at, state, reviewer, product_code, product_name, label_key, country_code, pack, saved_at, revision';
 const full_columns = 'id, state, reviewer, product_code, product_name, saved, revision';
-type SummaryRow = { id: string; state: string; reviewer: string | null; product_code: string; product_name: string; label_key: string; country_code: string; pack: string; saved_at: string; revision: number };
+type SummaryRow = { id: string; owner_id?: string; owner_label?: string | null; edited_by_label?: string | null; edited_at?: string | null; state: string; reviewer: string | null; product_code: string; product_name: string; label_key: string; country_code: string; pack: string; saved_at: string; revision: number };
 type FullRow = { id: string; state: string; reviewer: string | null; product_code: string; product_name: string; saved: unknown; revision: number };
 const list_limit = 200;   // 이전 작업 목록 한도(요약만 읽음)
 
-function to_summary(row: SummaryRow): WorkSummary | null {
+function to_summary(row: SummaryRow, user_id: string): WorkSummary | null {
   const country = row.country_code?.toLowerCase();
   if ((row.state !== 'temp' && row.state !== 'final') || (country !== 'fr' && country !== 'sg') || (row.pack !== 'unit' && row.pack !== 'outer') || typeof row.label_key !== 'string') return null;
-  return { id: row.id, state: row.state, reviewer: row.reviewer, product_code: row.product_code, product_name: row.product_name, key: row.label_key, country, pack: row.pack, saved_at: row.saved_at, revision: row.revision };
+  return { id: row.id, state: row.state, reviewer: row.reviewer, product_code: row.product_code, product_name: row.product_name, key: row.label_key, country, pack: row.pack, saved_at: row.saved_at, revision: row.revision, mine: row.owner_id === undefined ? true : row.owner_id === user_id, owner_label: row.owner_label ?? null, edited_by_label: row.edited_by_label ?? null, edited_at: row.edited_at ?? null };
 }
 function to_work(row: FullRow): SavedWork | null {
   const work = { id: row.id, state: row.state, reviewer: row.reviewer, product_code: row.product_code, product_name: row.product_name, saved: row.saved, revision: row.revision };
@@ -40,7 +40,8 @@ export function classify_work_error(error: unknown): WorkFailure {
   // 12/8(34): 저장 함수·표가 아직 적용되지 않았거나(오류 문장에 label_work_save·label_works가 보일 때만) 서명이 달라 찾지 못한 경우 → 저장 기능 준비 중. 이름이 없으면 단정하지 않는다.
   const store_kind = classify_store_error(error, ['label_work_save', 'label_works']);
   if (store_kind === 'not_deployed' || store_kind === 'rpc_missing') return 'not_deployed';
-  if (e.code === '42501' && /permission denied|row-level security/i.test(`${e.message ?? ''} ${e.details ?? ''}`)) return 'permission';
+  // 12/9: 저장 함수는 혜윰 팀원(is_eyum_member)만 쓴다 → 팀원 표시가 없는 계정은 로그인 문제가 아니라 권한 문제로 안내한다.
+  if (e.code === '42501' && /permission denied|row-level security|team member required/i.test(`${e.message ?? ''} ${e.details ?? ''}`)) return 'permission';
   // 12/8(발견 사항 29): 두 창·PC가 같은 작업을 동시에 처음 저장하면 늦은 쪽이 임시저장 고유 제약(label_works_one_temp)에 걸린다 → 다른 곳에서 먼저 저장된 것이므로 충돌. 제약 이름이 오류에 보일 때만 충돌로 보고, 다른 고유 제약·이름을 알 수 없는 23505는 보수적으로 일반 저장 오류로 둔다.
   if (e.code === '23505') return /label_works_one_temp/.test(`${e.message ?? ''} ${e.details ?? ''}`) ? 'conflict' : 'storage';
   if (e.code === '42501') return 'not_signed_in';
@@ -70,7 +71,7 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
       await ensure();
       const { data, error } = await works().select(summary_columns).order('saved_at', { ascending: false }).limit(list_limit);
       if (error) throw error;
-      return after((data ?? []).flatMap(r => to_summary(r as SummaryRow) ?? []));
+      return after((data ?? []).flatMap(r => to_summary(r as SummaryRow, user_id) ?? []));
     },
     // 작성 중(임시저장)만 읽는다. 임시저장은 계정·작업 키당 최대 한 건이라 최종 저장 이력(200건 이상)과 무관하게 개수가 작업 수로 제한된다.
     // 쪽당 500건씩 모두 읽고, 상한은 20쪽=1만 건이다. 정확히 1만 건은 정상이고, 1만 건을 채운 뒤 한 건을 더 확인해(1만 1번째) 있을 때만 일부만 보여 주지 않고 오류로 알린다.
@@ -79,26 +80,31 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
       await ensure();
       const page = 500, max_pages = 20, found = new Map<string, WorkSummary>();
       const read = async (from: number, to: number) => {
-        const { data, error } = await works().select(summary_columns).eq('state', 'temp').order('saved_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+        // 12/9: 임시저장은 DB 정책으로도 본인 것만 보이지만, 팀원이 보는 결과 저장본과 섞이지 않게 본인 행임을 한 번 더 조건에 둔다.
+        const { data, error } = await works().select(summary_columns).eq('state', 'temp').eq('owner_id', user_id).order('saved_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
         if (error) throw error;
         return data ?? [];
       };
       for (let p = 0; p < max_pages; p += 1) {
         const rows = await read(p * page, p * page + page - 1);
-        for (const r of rows) { const s = to_summary(r as SummaryRow); if (s) found.set(s.id, s); }   // id로 중복 제거(쪽 경계 이동 대비)
+        for (const r of rows) { const s = to_summary(r as SummaryRow, user_id); if (s) found.set(s.id, s); }   // id로 중복 제거(쪽 경계 이동 대비)
         if (rows.length < page) return after([...found.values()]);
       }
       // 20쪽이 모두 가득 찼다: 정확히 1만 건이면 정상, 한 건이라도 더 있으면 일부만 확정하지 않고 오류.
       if ((await read(max_pages * page, max_pages * page)).length > 0) throw new Error('작성 중 작업이 조회 상한을 넘었습니다.');
       return after([...found.values()]);
     },
-    async save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null): Promise<WorkSaveResult> {
+    async save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null, shared_base?: WorkLink | null): Promise<WorkSaveResult> {
       try {
         await ensure();
         const reviewer = info.reviewer?.trim() ?? '';
         if (state === 'final' && !reviewer) return { ok: false, reason: 'invalid' };
         const saved: SavedDraft = make_saved_draft(original, current, now, area_input);
-        const { data, error } = await client.rpc('label_work_save', {
+        // 12/10(유정현 확정): 이미 저장된 결과 저장본을 고치는 저장이면 새 행이 아니라 그 행을 갱신한다(최초 작성자 보존·수정자·수정 시각 기록·revision 충돌 검사는 DB 함수가 한다).
+        const update_shared = state === 'final' && shared_base != null;
+        const { data, error } = update_shared
+          ? await client.rpc('label_work_update_final', { p_work_id: shared_base!.id, p_base_revision: shared_base!.revision, p_reviewer: reviewer, p_saved: saved })
+          : await client.rpc('label_work_save', {
           p_owner_id: user_id, p_state: state, p_label_key: saved.key, p_product_code: info.product_code, p_product_name: info.product_name,
           p_country_code: current.draft.country.toUpperCase(), p_pack: current.draft.pack, p_reviewer: state === 'final' ? reviewer : null, p_saved: saved, p_base_work_id: base?.id ?? null, p_base_revision: base?.revision ?? null,
         });
@@ -128,7 +134,7 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
     },
     async open_temp_by_key(key) {
       await ensure();
-      const { data, error } = await works().select(full_columns).eq('label_key', key).eq('state', 'temp').maybeSingle();
+      const { data, error } = await works().select(full_columns).eq('label_key', key).eq('state', 'temp').eq('owner_id', user_id).maybeSingle();
       if (error) throw error;
       const work = data ? to_work(data as FullRow) : null;
       if (!work) return after(null);
@@ -139,13 +145,14 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
     async remove(id, guard) {
       await ensure();
       // 12/8(발견 사항 44): 조건 없는 삭제 금지. 삭제는 "id + 작업 키 + 상태(+ 임시저장이면 revision)"가 모두 같은 행만 지우는 **단일 DELETE 문**이라 확인과 삭제가 한 번에(원자적으로) 이루어진다(RLS: 본인 행만). 조회로 먼저 확인한 뒤 따로 지우지 않는다.
+      // 12/10: 결과 저장본도 팀원이 고칠 수 있어 revision이 바뀐다 → 화면이 보낸 "내가 본 revision"이 있으면 같을 때만 지운다(다른 팀원이 방금 고친 것을 모르고 지우지 않음). 임시저장은 revision 필수.
       if (!guard || (guard.state === 'temp' && typeof guard.revision !== 'number')) return false;
       let del = works().delete().eq('id', id).eq('label_key', guard.key).eq('state', guard.state);
-      if (guard.state === 'temp') del = del.eq('revision', guard.revision as number);
+      if (typeof guard.revision === 'number') del = del.eq('revision', guard.revision);
       const { data: removed, error: delete_error } = await del.select('id');
       if (delete_error) throw delete_error;
       if ((removed ?? []).length > 0) return after(true);
-      // 0행: 지우지 않았다(성공으로 알리지 않음). 이미 없어진 것인지 다른 창이 바꾼 것인지 안내만 나누려고 읽는다(삭제는 하지 않음, 다른 계정 행은 RLS로 보이지 않음).
+      // 0행: 지우지 않았다(성공으로 알리지 않음). 이미 없어진 것인지 다른 창이 바꾼 것인지 안내만 나누려고 읽는다(삭제는 하지 않음).
       const { data: current, error: read_error } = await works().select('id').eq('id', id).maybeSingle();
       await ensure();
       if (!read_error && current) throw new WorkConflictError();

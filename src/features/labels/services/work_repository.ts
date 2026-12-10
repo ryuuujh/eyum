@@ -23,7 +23,10 @@ export type WorkDeleteGuard = { key: string; state: WorkState; revision?: number
 export class WorkConflictError extends Error { constructor() { super('work_conflict'); } }
 export type WorkSaveResult = { ok: true; work: SavedWork } | { ok: false; reason: WorkFailure };
 // 목록·HOME용 요약(저장본 전체를 내려받지 않는다). 열 때(open)만 전체 SavedWork를 읽는다.
-export type WorkSummary = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; key: string; country: 'fr' | 'sg'; pack: 'unit' | 'outer'; saved_at: string; revision?: number };
+export type WorkSummary = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; key: string; country: 'fr' | 'sg'; pack: 'unit' | 'outer'; saved_at: string; revision?: number;
+  // 12/9·12/10: DB 저장소만 채운다. mine = 내가 처음 저장한 행(없으면 내 것으로 본다 · 모의 저장소), owner_label = 최초 작성자 표시(저장한 계정의 이메일, 팀원에게 보임),
+  // edited_by_label·edited_at = 결과 저장본을 마지막으로 수정한 사람·시각(수정한 적 없으면 null). 대표·직원 구분 없이 같은 팀원은 모두 결과 저장본을 고치고 지울 수 있다.
+  mine?: boolean; owner_label?: string | null; edited_by_label?: string | null; edited_at?: string | null };
 export const summary_of = (w: SavedWork): WorkSummary => ({ id: w.id, state: w.state, reviewer: w.reviewer, product_code: w.product_code, product_name: w.product_name, key: w.saved.key,
   country: w.saved.current.draft.country, pack: w.saved.current.draft.pack, saved_at: w.saved.saved_at, ...(w.revision !== undefined ? { revision: w.revision } : {}) });
 export type WorkRepository = {
@@ -34,7 +37,8 @@ export type WorkRepository = {
   // 12/8(34): 준비 상태 확인용 읽기 전용 조회(저장·삭제 함수 호출 없음). DB 저장소만 가진다. 표를 읽을 수 있으면 'unverified'(저장 함수까지 확인된 것은 아님).
   probe?(): Promise<StoreKind>;
   // base: 이 작업을 마지막으로 불러오거나 저장했을 때의 임시저장 ID·저장 순번(DB만 사용, 연결된 임시저장이 없으면 null). 오래된 순번으로 저장하려 하면 conflict로 거절한다.
-  save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null): Promise<WorkSaveResult>;
+  // shared_base(12/10): 결과 저장(final)이 "이미 저장된 결과 저장본을 고치는 것"일 때 그 결과 저장본의 ID·revision. 있으면 새 행을 만들지 않고 그 행을 갱신한다(최초 작성자 보존·수정자 기록·revision 충돌 검사, DB만).
+  save(state: WorkState, info: WorkInfo, original: LabelDraft, current: OutputModel, now: Date, area_input: AreaInput | undefined, base: WorkLink | null, shared_base?: WorkLink | null): Promise<WorkSaveResult>;
   open(id: string): Promise<SavedWork>;
   // HOME [이어서] 링크용: 이 키(제품·수출국·포장)의 임시저장본. 없으면 null.
   open_temp_by_key(key: string): Promise<SavedWork | null>;
@@ -47,7 +51,7 @@ export class AccountChangedError extends Error { constructor() { super('account_
 export const failure_messages: Record<WorkFailure, string> = {
   storage: '저장하지 못했습니다(저장 공간 또는 저장소 오류). 입력한 내용은 화면에 그대로 있습니다.',
   network: '저장하지 못했습니다(네트워크·서버 연결 오류). 입력한 내용은 화면에 그대로 있고 계정에는 저장되지 않았습니다.',
-  conflict: '다른 PC·탭에서 이 작업이 더 최근에 저장돼 저장하지 않았습니다. [이전 작업]에서 최신 저장본을 불러온 뒤 다시 진행하세요(화면 입력은 그대로 있습니다).',
+  conflict: '다른 PC·탭 또는 다른 팀원이 이 작업을 더 최근에 저장(또는 삭제)해 저장하지 않았습니다. [이전 작업]에서 최신 저장본을 불러온 뒤 다시 진행하세요(화면 입력은 그대로 있습니다).',
   not_signed_in: '로그인이 필요합니다. 로그인하면 라벨 작업이 계정에 저장됩니다.',
   account_changed: '로그인 계정이 바뀌어 저장하지 않았습니다.',
   invalid: '저장 요청이 거절되었습니다. 입력한 내용은 화면에 그대로 있습니다.',

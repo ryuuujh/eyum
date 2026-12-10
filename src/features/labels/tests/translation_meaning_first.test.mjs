@@ -76,7 +76,8 @@ test('C 저장본 복원: 12/8 이전에 저장된 SG 영어 주의 문구는 �
 test('D 미번역 판정(row_untranslated)이 모든 번역 대상 줄에 같은 규칙: 번역 필요(보류)·한국어 잔존은 미번역, AI 검증 번역·영어 그대로 쓰는 줄·식별 정보는 아님',()=>{
  const p=sample(r=>{setf(r,'product.name_en','Demo Tteokbokki');setf(r,'product.storage_text','서늘한 곳에 보관');});
  const frb=fill_from_product(p,generate_draft(p,'fr','unit')),sgb=fill_from_product(p,generate_draft(p,'sg','unit'));
- for(const k of ['product_name','ingredients','allergens','storage'])assert.equal(row_untranslated(row(frb,k)),true,`FR 번역 전 ${k}`);
+ for(const k of ['product_name','ingredients','storage'])assert.equal(row_untranslated(row(frb,k)),true,`FR 번역 전 ${k}`);   // 12/10 변경(최종 개발 마무리 3): 직접 함유 등록 알레르기는 AI 없이 현지어 문구로 만들어져 더 이상 번역 필요(미번역) 줄이 아니다.
+ assert.equal(row_untranslated(row(frb,'allergens')),false,'FR 알레르기 줄은 AI 없이 프랑스어로 만들어짐');
  for(const k of ['ingredients','storage'])assert.equal(row_untranslated(row(sgb,k)),true,`SG 번역 전 ${k}`);
  assert.equal(row_untranslated(row(sgb,'product_name')),false,'SG 영어 제품명은 번역 불필요');assert.equal(row_untranslated(row(sgb,'origin')),false);
  const fra=full(p,'fr');for(const k of ['product_name','ingredients','storage'])assert.equal(row_untranslated(row(fra,k)),false,`AI 번역 완료 ${k}`);

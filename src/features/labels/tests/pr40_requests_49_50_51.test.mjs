@@ -135,7 +135,7 @@ test('50 다른 정보 보존·AI와의 관계: 알레르기 등록값은 영문
  const p=eleven(r=>{r.components[2].ingredients[0].allergens=['대두','밀'];});const d=fresh(p,'sg');
  const q=build_ai_request(p,'sg'),ai={country:'sg',model:'mock',prompt_version:'v',schema_version:'v',problems:[],texts:q.texts.map(t=>({id:t.id,source:t.source,source_lang:t.source_lang,text:'Store in a cool dry place.',back_ko:t.source,uncertain:false,conflict:false,note:''})),components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:'Comp-'+x.ref,name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:'AI-'+i.path,origin_text:i.origin?'Domestic':null,back_ko:'역-'+i.name,groups:[],uncertain:false,conflict:false,note:''}))}))};
  const after=apply_ai_result(p,d,ai),r=row(after,'ingredients');assert.ok(r.text.includes('Soy sauce (Domestic)')&&r.text.includes('Comp-')&&!/[가-힣]/.test(r.text),'AI가 오면 구성품명·원산지까지 영어로, 원재료는 등록 영문명 유지');assert.equal(row_untranslated(r,'sg'),false);
- const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'함유: 대두, 밀','등록 알레르기 줄은 영문 원재료 후보와 무관하게 그대로');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
+ const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'Contains: soybean, cereals containing gluten.','등록 알레르기 줄은 영문 원재료 후보와 무관하게 그대로(12/10: AI 없이 현지어 문구로 변환)');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
 });
 
 // ───── 51: 액상 100 mL 영양표 ─────

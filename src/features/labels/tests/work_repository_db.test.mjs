@@ -1,7 +1,7 @@
 // 12/8 STEP 3: 계정별 라벨 작업 저장소(Supabase) — 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증한다. 실제 공유 DB가 아니며 실제 계정 간·PC 간 동작은 DB 적용 이후 검증 대상이다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,existsSync,readdirSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {supabase_work_repository,classify_work_error} from '../services/supabase_work_repository.ts';
 import {local_work_repository,AccountChangedError,failure_messages} from '../services/work_repository.ts';
 import {create_work_store} from '../services/label_storage.ts';
@@ -27,7 +27,7 @@ for(const c of countries)for(const k of packs)test(`${c} ${k}: 임시저장 → 
  const r2=await repo1.save('temp',info,a.original,edited,new Date('2026-12-08T02:00:00Z'),parts_area,lk(r1));
  assert.equal(r2.ok,true);assert.equal(r2.work.revision,2);assert.equal(r2.work.id,r1.work.id,'같은 키는 같은 임시저장 행을 갱신');
  const list=await repo1.list();assert.equal(list.length,1,'같은 작업 임시저장은 하나');
- assert.deepEqual(Object.keys(list[0]).sort(),['country','id','key','pack','product_code','product_name','reviewer','revision','saved_at','state']);
+ assert.deepEqual(Object.keys(list[0]).sort(),['country','edited_at','edited_by_label','id','key','mine','owner_label','pack','product_code','product_name','reviewer','revision','saved_at','state']);   // 12/9: 팀 공유 결과 저장 — 내 행 여부(mine)·작성자 표시(owner_label) 추가
  assert.equal(list[0].country,c);assert.equal(list[0].pack,k);assert.equal(list[0].key,a.original.key);
  // 같은 계정의 다른 PC에서 열기: 로컬 저장소(make_saved_draft)와 똑같은 저장본(모든 필드)
  const opened=await repo2.open(list[0].id);
@@ -147,9 +147,9 @@ test('연결·SQL 초안: 훅이 모드를 나누고 scope별로 화면을 새�
  assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'워크스페이스는 localStorage를 직접 쓰지 않는다(저장소 인터페이스만)');
  assert.ok(ws.includes("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")&&ws.includes('disabled={!can_save||!output'),'실패는 실패로 안내·저장소 없으면 저장 비활성');
  assert.ok(ws.includes('base_link:links[k]??null'),'저장할 때 연결된 임시저장의 ID·revision을 함께 보냄');
- const sql=src('db_draft/label_works.sql');
- for(const t of ['[실행하지 않은 초안]','enable row level security','owner_id = auth.uid()',"errcode = '40001'","errcode = '42501'",'label_works_one_temp','jsonb_typeof(saved)'])assert.ok(sql.includes(t),t);
+ const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 예전 초안(db_draft)은 정식 마이그레이션으로 대체됨
+ for(const t of ['작성만 했고 어떤 환경에도 적용하지 않았다','enable row level security','owner_id = auth.uid()',"errcode = '40001'","errcode = '42501'",'label_works_one_temp','jsonb_typeof(saved)'])assert.ok(sql.includes(t),t);
  assert.ok(!/create policy [^;]* for (insert|update)/.test(sql)&&!/service_role/i.test(sql)&&!/grant[^;]*to (anon|public)/i.test(sql));
- assert.ok(!readdirSync(new URL('../../../../supabase/migrations/',import.meta.url)).some(f=>/label_works/.test(f)));
- assert.ok(existsSync(new URL('../db_draft/label_works.sql',import.meta.url)));
+ assert.ok(readdirSync(new URL('../../../../supabase/migrations/',import.meta.url)).some(f=>/label_works_team_share/.test(f)),'정식 마이그레이션 파일');
+ assert.ok(src('db_draft/label_works.sql').includes('20261209000200_label_works_team_share.sql')&&!/create (table|policy|or replace function)/.test(src('db_draft/label_works.sql')),'예전 초안은 포인터만 남김');
 });

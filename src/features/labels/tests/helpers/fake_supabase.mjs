@@ -9,6 +9,11 @@ export function create_fake_db(){
  const db={label_works:[],label_local_parties:[],members:[],calls:[],now:()=>new Date().toISOString(),inject:null,seq:()=>uid()};
  // 구성원 표(DB 관리자만 채움)
  db.add_member=(org_id,user_id,status='active')=>db.members.push({org_id,user_id,status});
+ // 12/9: 팀원 판별(is_eyum_member) 모의 — 기본은 모두 팀원이고, set_non_member로 비팀원을 만든다. 작성자 표시(owner_label)는 로그인 계정 이메일(set_email)로 서버가 채운다.
+ db.non_members=new Set();db.emails={};
+ db.set_non_member=(user_id,on=true)=>{if(on)db.non_members.add(user_id);else db.non_members.delete(user_id);};
+ db.set_email=(user_id,email)=>{db.emails[user_id]=email;};
+ const is_member=user_=>!db.non_members.has(user_);
  const orgs_of=uid_=>db.members.filter(m=>m.user_id===uid_&&m.status==='active').map(m=>m.org_id);
  const err=(code,message)=>({code,message});
  const project=(rows,cols)=>{const list=cols.split(',').map(s=>s.trim());return rows.map(r=>Object.fromEntries(list.map(c=>[c,structuredClone(r[c])])));};
@@ -20,8 +25,24 @@ export function create_fake_db(){
    db.calls.push({name,args:structuredClone(args),user:state.user});
    const injected=await fail({kind:'rpc',name,args});if(injected)return {data:null,error:injected};
    const me=state.user;
+   // 12/10 SQL(label_work_update_final) 모사: 팀원이면 누가 처음 저장한 결과 저장본이든 갱신(최초 작성자 보존·수정자·수정 시각 기록·revision 충돌 검사).
+   if(name==='label_work_update_final'){
+    if(!me)return {data:null,error:err('42501','login required')};
+    if(!is_member(me))return {data:null,error:err('42501','team member required')};
+    if(args.p_work_id==null||args.p_base_revision==null)return {data:null,error:err('22023','invalid base')};
+    if(!String(args.p_reviewer??'').trim()||String(args.p_reviewer).trim().length>100)return {data:null,error:err('22023','reviewer required')};
+    const row=db.label_works.find(w=>w.id===args.p_work_id&&w.state==='final');
+    if(!row)return {data:null,error:err('40001','revision conflict')};
+    if(row.revision!==args.p_base_revision)return {data:null,error:err('40001','revision conflict')};
+    const sv=args.p_saved;
+    if(!sv||typeof sv!=='object'||sv.key!==row.label_key||String(sv.schema_version)!=='1'||sv.current?.legal_approval!==false||sv.current?.print_ready!==false)return {data:null,error:err('22023','key mismatch')};
+    Object.assign(row,{saved:structuredClone(sv),reviewer:String(args.p_reviewer).trim(),edited_by:me,edited_by_label:db.emails[me]??null,edited_at:db.now(),revision:row.revision+1,saved_at:db.now()});
+    // 12/10: 수정한 사람 본인의 임시저장은 지우지 않는다(SQL과 동일).
+    return {data:[{id:row.id,revision:row.revision}],error:null};
+   }
    if(name==='label_work_save'){
     if(!me)return {data:null,error:err('42501','login required')};
+    if(!is_member(me))return {data:null,error:err('42501','team member required')};   // 12/9: SQL과 같은 팀원 기준
     if(args.p_owner_id!==me)return {data:null,error:err('42501','owner mismatch')};
     if(!['temp','final'].includes(args.p_state))return {data:null,error:err('22023','invalid state')};
     let key;try{key=JSON.parse(args.p_label_key);}catch{return {data:null,error:err('22023','invalid key')};}
@@ -34,12 +55,12 @@ export function create_fake_db(){
     const temp=db.label_works.find(w=>w.owner_id===me&&w.label_key===args.p_label_key&&w.state==='temp');
     if(temp){if(args.p_base_work_id!==temp.id||args.p_base_revision!==temp.revision)return {data:null,error:err('40001','revision conflict')};}
     else if(has_id||has_rev)return {data:null,error:err('40001','revision conflict')};
-    const common={owner_id:me,label_key:args.p_label_key,product_code:args.p_product_code,product_name:args.p_product_name,country_code:args.p_country_code.toUpperCase(),pack:args.p_pack,saved:structuredClone(saved)};
+    const common={owner_id:me,owner_label:db.emails[me]??null,label_key:args.p_label_key,product_code:args.p_product_code,product_name:args.p_product_name,country_code:args.p_country_code.toUpperCase(),pack:args.p_pack,saved:structuredClone(saved)};
     if(args.p_state==='temp'){
      // 임시저장 고유 제약(label_works_one_temp) 모의: 확인 뒤 INSERT 사이에 다른 창이 같은 키의 임시저장을 먼저 넣은 경쟁을 시험용 훅으로 재현한다(실제 PostgreSQL 동시 실행이 아님).
      if(!temp&&db.before_insert)db.before_insert(me,args.p_label_key);
      if(!temp&&db.label_works.some(w=>w.owner_id===me&&w.label_key===args.p_label_key&&w.state==='temp'))return {data:null,error:{code:'23505',message:'duplicate key value violates unique constraint "label_works_one_temp"',details:'Key (owner_id, label_key) already exists.'}};
-     if(temp){Object.assign(temp,{saved:common.saved,product_name:args.p_product_name,reviewer:null,revision:temp.revision+1,saved_at:db.now()});return {data:[{id:temp.id,revision:temp.revision}],error:null};}
+     if(temp){Object.assign(temp,{saved:common.saved,product_name:args.p_product_name,reviewer:null,owner_label:common.owner_label,revision:temp.revision+1,saved_at:db.now()});return {data:[{id:temp.id,revision:temp.revision}],error:null};}
      const row={id:uid(),...common,state:'temp',reviewer:null,revision:1,saved_at:db.now()};db.label_works.push(row);return {data:[{id:row.id,revision:1}],error:null};
     }
     if(temp)db.label_works.splice(db.label_works.indexOf(temp),1);
@@ -66,7 +87,8 @@ export function create_fake_db(){
    const rows_visible=()=>{
     const me=state.user;
     if(!me)return null;
-    if(table==='label_works')return db.label_works.filter(w=>w.owner_id===me);
+    // 12/9 RLS 모의: 본인 행(임시저장·결과 저장) + 팀원이 보는 모든 결과 저장본(state final). 임시저장은 본인만.
+    if(table==='label_works')return db.label_works.filter(w=>w.owner_id===me||(w.state==='final'&&is_member(me)));
     if(table==='label_local_parties'){const orgs=orgs_of(me);return db.label_local_parties.filter(p=>orgs.includes(p.org_id));}
     return [];
    };
@@ -76,6 +98,7 @@ export function create_fake_db(){
     let rows=visible.filter(r=>q.filters.every(([c,v])=>r[c]===v));
     if(q.op==='delete'){
      if(table!=='label_works')return {data:null,error:err('42501','permission denied')};   // 공용 사업자는 삭제 권한 없음
+     rows=rows.filter(r=>r.owner_id===state.user||(r.state==='final'&&is_member(state.user)));   // 12/10 RLS 삭제 정책: 본인 행 + 팀원이 결과 저장본(타인의 임시저장은 보이지도 않음)
      for(const r of rows)db.label_works.splice(db.label_works.indexOf(r),1);
      return {data:q.want_rows?rows.map(r=>({id:r.id})):null,error:null};
     }
