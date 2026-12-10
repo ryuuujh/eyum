@@ -64,7 +64,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   // 같은 한글 제품명이 이미 있으면 저장하지 않는다 (새 제품이거나 이름을 바꿀 때만 비교)
   if (f.isNew || name_key(before?.product.name_ko) !== name_key(f.p.name_ko)) {
     const same = (await get_products()).find((p) => p.code !== f.code && name_key(p.name_ko) === name_key(f.p.name_ko));
-    if (same) return { ok: false, errors: [`같은 이름의 제품이 있습니다: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
+    if (same) return { ok: false, errors: [`같은 이름의 제품이 있음: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
   }
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
@@ -130,10 +130,10 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
-    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
-    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없습니다. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지됩니다.'] };
-    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됩니다.'] };
-    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없습니다. 제품 목록과 입력값을 확인해 주세요.'] };
+    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없음. DB 담당자에게 마이그레이션 적용을 요청 필요. 입력값은 유지됨.'] };
+    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없음. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인 요청 필요. 입력값은 유지됨.'] };
+    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됨.'] };
+    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없음. 제품 목록과 입력값을 확인 필요.'] };
     throw e;
   }
   revalidatePath('/products');
@@ -170,15 +170,15 @@ export async function prepare_material(data: FormData) {
   const pieces = data.getAll('piece').filter((x): x is File => x instanceof File);
   let piece_texts: string[] = [];
   if (pieces.length && image_ok) {
-    if (pieces.length > 6) return { ...empty, warnings: ['조각은 6개까지 보낼 수 있습니다.'] };
+    if (pieces.length > 6) return { ...empty, warnings: ['조각은 6개까지 보낼 수 있음.'] };
     try {
       piece_texts = await Promise.all(pieces.map(async (piece) => {
         const issue = material_file_issue(piece);
-        if (issue || !is_image_name(piece.name)) throw new MaterialReadError(issue ?? '조각은 사진만 보낼 수 있습니다.');
+        if (issue || !is_image_name(piece.name)) throw new MaterialReadError(issue ?? '조각은 사진만 보낼 수 있음.');
         return transcribe_material(piece.name, await piece.arrayBuffer());
       }));
     } catch (e) {
-      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못했습니다. 다시 시도'] };
+      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못함. 다시 시도'] };
     }
     // 12/9 채채: [판독 불가]가 몰린 조각은 받아 적은 글을 화면에 두지 않고 '읽지 않은 조각' 한 줄만 남긴다 (사람이 지울 필요 없게)
     text = blank_heavy_pieces(piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n'));
@@ -235,7 +235,7 @@ export async function read_material(target: { code: string } | { form: ProductFo
     const heavy_warnings = [...skipped, ...heavy.dropped].map((h) => `조각 ${h.piece}: 흐린 글자가 많아(판독 불가 ${h.count}곳) 값을 읽지 않음. 필요한 값(바코드 등)은 사진을 보고 직접 입력`);
     // 12/9 PR #46 9차: 이름표 없는 제목 줄이 등록된 제품과 규격 · 맛만 다르면(가상 떡볶이 100g × 3 ⇄ × 2) 다른 제품 자료로 보고 읽지 않는다.
     // 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 수 있다 (excluded_kind 'product')
-    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en]);
+    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en], { photo: from_image });
     if (other) {
       const reason = `자료에 적힌 이름(${other})이 현재 제품(${d.product.name_ko})과 규격 · 맛이 달라 제외. 다른 제품 자료는 해당 제품에서 업로드`;
       return { changes: [] as Change[], warnings: [...heavy_warnings, reason], removed: [] as string[], other_products: [] as string[], excluded_reason: reason as string | undefined, excluded_kind: 'product' as 'product' | undefined };
