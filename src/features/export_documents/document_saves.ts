@@ -29,7 +29,8 @@ export type DocSaves = {
   list_results: () => Promise<SharedResult[]>;
   /** base가 있으면 그 결과를 고친다(불러온 순번과 같을 때만), 없으면 새로 저장 */
   save_result: (draft: Draft, base: { id: string; revision: number } | null) => Promise<SharedResult>;
-  delete_result: (id: string) => Promise<void>;
+  /** 불러온(목록에서 본) 순번과 같을 때만 지운다. 그 사이 다른 팀원이 고쳤거나 지웠으면 ResultConflictError (#48 415ee43 검토 3a) */
+  delete_result: (id: string, revision: number) => Promise<void>;
 };
 
 export class AccountChangedError extends Error { constructor() { super("account_changed"); } }
@@ -47,6 +48,7 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
 export function payload_of(d: Draft, with_snapshot: boolean) {
   return {
     doc: d.doc, product_codes: d.product_codes, option_ids: d.option_ids, item_names: d.item_names ?? {},
+    ...(d.save_token ? { save_token: d.save_token } : {}),
     ...(with_snapshot && d.snapshot ? { snapshot: d.snapshot } : {}),
   };
 }
@@ -66,6 +68,7 @@ export function draft_from_row(row: DraftRow, owner: string): Draft | null {
       id: row.id, title: String(row.title ?? "") || "CI/PL", country, owner, saved_at: ko_time(row.updated_at), status: "temp",
       doc: normalize_doc(obj(p.doc)), product_codes: strings(p.product_codes), option_ids: strings(p.option_ids),
       item_names: Object.fromEntries(Object.entries(obj(p.item_names)).filter(([, v]) => typeof v === "string")) as Record<string, string>,
+      ...(typeof p.save_token === "string" && p.save_token ? { save_token: p.save_token } : {}),
     };
   } catch {
     return null;
@@ -140,11 +143,11 @@ export function account_saves(client: SupabaseClient, user_id: string, owner_lab
       if (!r) throw new Error("result_save_failed");
       return after(r);
     },
-    async delete_result(id) {
+    async delete_result(id, revision) {
       await ensure();
-      const { data, error } = await results().update({ deleted_at: new Date().toISOString() }).eq("id", id).is("deleted_at", null).select("id");
+      const { data, error } = await results().update({ deleted_at: new Date().toISOString() }).eq("id", id).eq("revision", revision).is("deleted_at", null).select("id");
       if (error) throw error;
-      if (!(data ?? []).length) throw new ResultConflictError();   // 이미 다른 팀원이 지움
+      if (!(data ?? []).length) throw new ResultConflictError();   // 그 사이 다른 팀원이 고쳤거나(순번이 바뀜) 이미 지움
       await ensure();
     },
   };
@@ -167,6 +170,6 @@ export function local_saves(owner: string): DocSaves {
       fail(upsert_draft(w).ok);
       return as_result(w);
     },
-    delete_result: async (id) => fail(remove_draft(id).ok),
+    delete_result: async (id) => fail(remove_draft(id).ok),   // 이 브라우저 저장소는 순번이 없다(항상 1)
   };
 }

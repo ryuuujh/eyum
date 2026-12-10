@@ -96,12 +96,14 @@ test("결과 새로 저장은 insert, 삭제는 삭제 표시(update deleted_at)
   assert.equal(ins.calls[0].op, "insert");
   assert.equal(r.mine, true);
   const del = fake_client({ rows: [{ id: "r1" }] });
-  await account_saves(del.client, "u1", "a@x").delete_result("r1");
+  await account_saves(del.client, "u1", "a@x").delete_result("r1", 3);
   const c = del.calls.find((x) => x.op === "update")!;
   assert.ok("deleted_at" in (c.args[0] as object));
+  // 목록에서 본 순번일 때만 지운다 (#48 415ee43 검토 3a)
+  assert.deepEqual(c.filters.filter(([, col]) => col === "id" || col === "revision"), [["eq", "id", "r1"], ["eq", "revision", 3]]);
   assert.ok(!del.calls.some((x) => x.op === "delete"));
   const gone = fake_client({ rows: [] });
-  await assert.rejects(account_saves(gone.client, "u1", "a@x").delete_result("r1"), ResultConflictError);
+  await assert.rejects(account_saves(gone.client, "u1", "a@x").delete_result("r1", 3), ResultConflictError);
 });
 
 test("연결 설정이 없을 때(이 브라우저): 임시 저장은 본인 것만, 결과는 모두", async () => {
@@ -114,7 +116,7 @@ test("연결 설정이 없을 때(이 브라우저): 임시 저장은 본인 것
   assert.deepEqual((await b.list_drafts()).map((w) => w.id), ["t-b"]);
   const ra = await a.list_results();
   assert.deepEqual(ra.map((w) => [w.id, w.mine]), [["s-b", false]]);
-  await a.delete_result("s-b");   // 다른 사람이 저장한 결과도 지울 수 있다
+  await a.delete_result("s-b", 1);   // 다른 사람이 저장한 결과도 지울 수 있다
   assert.equal((await b.list_results()).length, 0);
 });
 
@@ -136,7 +138,9 @@ test("작업 값(자동 저장)은 계정별: 다른 계정 값이면 수출자�
   // 주인 표시가 없는 예전 값은 연결 설정이 없던 때의 값으로 본다
   local.setItem(STORE_KEY, JSON.stringify({ doc: st.doc }));
   assert.equal(load_store("local").doc.buyer.company, "BUYER A");
-  assert.equal(load_store("user-a").doc.buyer.company, "");
+  // user-a는 자기 자리에 저장한 값이 있어 그것을 이어 쓴다 (#48 415ee43 검토 5). 자기 값이 없는 계정은 비어 있다
+  assert.equal(load_store("user-a").doc.buyer.company, "BUYER A");
+  assert.equal(load_store("user-c").doc.buyer.company, "");
 });
 
 test("작업 값의 주인: 확인 중 null, 연결 설정 없음 local, 로그아웃 guest, 로그인 사용자 ID", () => {

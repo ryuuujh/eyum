@@ -1393,3 +1393,16 @@
   - `home_work_items.ts`: `refresh_incomplete_work()` 추가(로그인 계정의 임시 저장을 DB에서 받음). HOME 공급자 연결은 HOME 담당
   - 시험: `tests/export_document_saves_test.mts`(9건). 명세: 1장 범위, 2장 흐름 8, 4장 "저장 권한" 표·저장 항목 표·HOME 연결, 6장 검증 행, 7장 직급별 권한 질문
 - 남은 점: 팀 DB에 마이그레이션 적용(DB 담당 유정현·채주현) 후 두 시연 계정으로 실제 확인, 시연 계정에 `app_metadata.eyum_member = true`가 있는지 확인. 예전 브라우저 초안은 DB로 옮기지 않음. 같은 브라우저에서 계정을 바꿔 쓰면 작업 중 값은 마지막 계정 것만 남음(임시 저장·결과는 DB라 영향 없음)
+
+## 2026-12-10 / PR #48 검토 반영 (415ee43 검토표)
+
+- 요청: #48 머지 전 ① PI 아래 포장명세 수량까지 더해 10개가 20개 ② "/"·"Vietnam (KR)"처럼 불명확한 원산지가 확정됨 ③ 팀원이 고치거나 지운 결과를 옛 화면에서 다시 지우거나 되살림 ④ 옛 창에서 결과 저장하면 최신 임시 저장이 지워짐 수정. 검토표 마지막의 계정 전환 자동 저장·바이어 전화 비교도 함께
+- 바뀐 점
+  - ① `pi_import.ts`: 품목 표를 읽다가 품명·수량 열 머리글이 다시 나오거나, 빈 줄 뒤에 수량 없는 제목 줄이 나오면 표 끝. 같은 표의 빈 줄 뒤 품목은 계속 읽음
+  - ② `fta_origin.ts` `is_korea_origin`: 기호만 있는 값("/"·"-")은 한국 아님(정말 빈 값만 예전대로). `calc.ts` `origin_country`: 괄호 안 KR·KOR도 한국 코드로 읽어 이름과 다른 나라면 정하지 않음. `origin_unclear` 추가 → 이런 품목은 Country of Origin에 적지 않고 출력·저장 막음 "원산지 국가 확인 필요"
+  - ③ `document_saves.ts` `delete_result(id, revision)`: 목록에서 본 순번일 때만 삭제 표시 → 아니면 `ResultConflictError`와 "그 사이 다른 팀원이 … 다시 삭제하세요". `cipl_screen.tsx`: 불러온 결과가 그 사이 지워졌으면 [저장] 때 알리고 [새 문서로 저장]을 골라야 새 결과로 저장
+  - ④ 임시 저장마다 `save_token`을 내용에 함께 저장(DB 구조 변경 없음). 결과 저장 뒤 같은 이름 임시 저장은 이 화면이 마지막으로 본 그대로일 때만 지우고, 아니면 남기고 안내
+  - 계정 전환 자동 저장: `storage.ts` 계정별 자리(`eyum_export_documents_v1:<계정 ID>`)에도 적고, 다른 계정이 마지막으로 작업했으면 내 자리 값을 이어 씀(수출자·은행은 마지막 값 공통)
+  - 바이어 전화: `pi_same_value` 두 값 모두 국가번호로 시작하면 전체 번호 비교
+  - 시험: 검토자 재현 시험 3개를 `tests/qa48_*_test.mts`로 넣음, `tests/pr48_recheck_test.mts` 6건, `export_document_saves_test.mts` 삭제 순번 조건·계정별 자동 저장 기대값 갱신. 명세: PI 표 끝·전화 비교, 저장 권한 표(결과 삭제·지워진 결과 저장·임시 저장 남기기·계정별 자동 저장), 원산지 표기 판단, 검증 행
+- 남은 점: 검토자 SQL 시험(`qa48_save_sql.mjs`)은 PGlite가 없어 넣지 않음. ③b·④ 확인 창 흐름 화면 확인, 실제 Supabase 확인. 같은 feature/export_documents 브랜치에서 커밋·푸시하면 PR #48에 반영

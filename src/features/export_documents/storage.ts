@@ -101,16 +101,32 @@ export function store_owner_of(status: "unconfigured" | "loading" | "ready" | "e
 /** 저장값의 주인. 주인 표시가 없는 예전 저장값은 연결 설정이 없던 때의 값("local")으로 본다 */
 const owner_of_saved = (saved: { owner?: unknown }) => (typeof saved.owner === "string" && saved.owner ? saved.owner : "local");
 
+/**
+ * 계정별 작업 값 자리 (#48 415ee43 검토 5: 같은 탭에서 A → B → A로 바꾸면 A의 바이어가 빈칸).
+ * STORE_KEY에는 이 브라우저에서 마지막으로 작업한 값(수출자·은행 공통 정보의 출처, 다른 탭·수출신고서 탭 알림용)을,
+ * 이 자리에는 계정마다 자기 작업 값을 따로 둔다
+ */
+export const owner_store_key = (owner: string) => `${STORE_KEY}:${owner}`;
+
+type SavedStore = Partial<CiplStore> & { drafts?: Draft[]; owner?: string };
+
 export function load_store(owner = "local"): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
-  const saved = read_json<Partial<CiplStore> & { drafts?: Draft[]; owner?: string }>(STORE_KEY);
+  const latest = read_json<SavedStore>(STORE_KEY);
   const first = first_open_in_tab();
-  if (!saved) return { ...base, doc: with_default_bank(base.doc) };
-  // 다른 계정이 이 브라우저에서 작업하던 값: 바이어·품목·기록은 보이지 않고 수출자·은행 정보만 이어 쓴다 (저장은 담당자가 고칠 때 이 계정 이름으로)
-  if (owner_of_saved(saved) !== owner) {
-    return { ...base, doc: with_default_bank(keep_company_only(normalize_doc(saved.doc))) };
+  let saved = latest;
+  // 다른 계정이 마지막으로 작업했으면 이 계정 자리의 값을 이어 쓰고, 수출자·은행 정보만 마지막 작업 값(공통)으로 맞춘다
+  if (latest && owner_of_saved(latest) !== owner) {
+    const mine = read_json<SavedStore>(owner_store_key(owner));
+    const company = normalize_doc(latest.doc);
+    saved = mine && owner_of_saved(mine) === owner
+      ? { ...mine, doc: { ...normalize_doc(mine.doc), shipper: company.shipper, bank: company.bank, bank_id: company.bank_id } }
+      : null;
+    // 이 계정 값이 없으면: 바이어·품목·기록은 보이지 않고 수출자·은행 정보만 이어 쓴다 (저장은 담당자가 고칠 때 이 계정 이름으로)
+    if (!saved) return { ...base, doc: with_default_bank(keep_company_only(company)) };
   }
+  if (!saved) return { ...base, doc: with_default_bank(base.doc) };
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
@@ -136,6 +152,8 @@ export function save_store(store: CiplStore, owner = "local"): boolean {
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
     const body = { ...store, owner, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
     window.localStorage.setItem(STORE_KEY, JSON.stringify(body));
+    // 계정별 자리에도 적는다 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 예전 형식 초안은 공통 자리에만 둔다
+    try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify({ ...store, owner, log: store.log.slice(0, LOG_LIMIT) })); } catch { /* 공통 자리는 저장됨 */ }
     return true;
   } catch {
     return false;

@@ -414,15 +414,21 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   }
 
   // 품목 표 (머리글: 영어·한국어·프랑스어, 12/07 요청으로 단가 머리글을 넓힘)
-  for (let r = 0; r < R; r++) {
-    const l = (g[r] ?? []).map((t) => String(t || "").toLowerCase());
-    // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
-    const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
+  // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
+  const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
+  const head_cols = (row: unknown[] | undefined) => {
+    const l = (row ?? []).map((t) => String(t || "").toLowerCase());
     let di = l.findIndex((t) => /descr|product|goods|commodity|품명|품목명|상품명|제품명|d[ée]signation|libell[ée]/.test(t) && !NOT_NAME.test(t));
     if (di < 0) di = l.findIndex((t) => /article|품목/.test(t) && !NOT_NAME.test(t));
     if (di < 0) di = l.findIndex((t) => /item/.test(t) && !/no\.?$|code|#/.test(t) && t.trim() !== "item");
     if (di < 0) di = l.findIndex((t) => t.trim() === "item");
     const qi = l.findIndex((t) => /q'?ty|quantit|수량|qt[ée]/.test(t));
+    return { l, di, qi };
+  };
+  /** 다른 표의 열 머리글 줄(품명·수량 머리글이 다시 나옴) */
+  const is_head_row = (row: unknown[] | undefined) => { const h = head_cols(row); return h.di >= 0 && h.qi >= 0; };
+  for (let r = 0; r < R; r++) {
+    const { l, di, qi } = head_cols(g[r]);
     if (di < 0 || qi < 0) continue;
     const ui = l.findIndex((t) => /^(units?|uom|u\/m|단위|unit[ée])$/.test(t.trim()));
     const pr = price_column(l, [di, qi, ui]);
@@ -442,7 +448,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     const body_rows: string[][] = [];
     for (let k = r + 1; k < R; k++) {
       const d = at(k, di), row = (g[k] ?? []).join(" ");
-      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
+      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row) || is_head_row(g[k])) break;
       body_rows.push(g[k] ?? []);
     }
     const style = detect_number_style(body_rows.flatMap((row) => [pr, am].filter((i) => i >= 0).map((i) => String(row[i] ?? ""))));
@@ -466,6 +472,10 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
         if (x.items.length) break;
         continue;
       }
+      // 아래에 이어지는 다른 표(포장명세 Packing List 등)는 품목으로 더하지 않는다 (#48 415ee43 검토 ①: 10개가 20개로 합산).
+      // 열 머리글이 다시 나오거나, 빈 줄 뒤에 수량 없는 제목 줄이 나오면 표가 끝난 것으로 본다. 같은 표의 빈 줄 뒤 품목은 계속 읽는다
+      if (is_head_row(g[k])) break;
+      if (x.items.length && blank_run > 0 && d && q == null) break;
       blank_run = 0;
       if (!d || q == null) continue;
       // 단위: 단위 칸 → 수량 칸의 글자("30 CTN", "30박스", "30개") → 수량 머리글. 한글 단위도 읽는다
@@ -508,8 +518,13 @@ export function pi_same_value(path: string, old_value: unknown, new_value: unkno
   const a = String(old_value ?? ""), b = String(new_value ?? "");
   if (a === b) return true;
   if (!/(^|\.)(phone|tel)$/.test(path)) return false;
-  const da = a.replace(/\D/g, ""), db = b.replace(/\D/g, "");
+  // "+33 (0)1 …"의 (0)은 국제 표기에서 쓰지 않는 국내 0
+  const digits = (t: string) => t.replace(/\(\s*0\s*\)/g, "").replace(/\D/g, "");
+  const da = digits(a), db = digits(b);
   if (!da || !db) return false;
+  // 둘 다 국가번호(+ 또는 00)로 시작하면 전체 번호가 같아야 같다 (#48 415ee43 검토: +1 917 555 0100 ↔ +91 91755 50100)
+  const intl = (t: string) => /^\s*(\+|00)/.test(t);
+  if (intl(a) && intl(b)) return da.replace(/^00/, "") === db.replace(/^00/, "");
   const [long, short] = da.length >= db.length ? [da, db] : [db, da];
   if (long === short) return true;
   // 국가번호가 붙은 쪽은 국내 번호 앞의 0이 빠진다 (+82-2-… ↔ 02-…, +33 1 … ↔ 01 …)

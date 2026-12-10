@@ -134,7 +134,8 @@ function amount_decision(country: CountryCode | null | undefined, total: number,
 export function is_korea_origin(v: string | null | undefined): boolean {
   const raw = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "");
   const s = raw.replace(/[\s.,()\-_/]/g, "");
-  if (!s) return true;
+  // 정말 빈 값만 true. "/"·"-"처럼 기호만 있으면 어느 나라인지 알 수 없다 (#48 415ee43 검토 ②: KOREA로 찍힘)
+  if (!s) return !raw;
   // "국산"·"한국산"·"Korea, Republic of"도 한국 (#39 5차 리뷰: 비원산지로 찍힘)
   if (KOREA_WORDS.includes(s)) return true;
   // "Korea (KR)"·"대한민국(KR)"·"KR - Korea"·"Republic of Korea (KOR)"처럼 한국 이름·코드만으로 된 표기도 한국 (#39 5029ef8 후속 ①: 비원산지로 처리됨).

@@ -320,6 +320,9 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   const undecided = origin_undecided(lines, acc).pending;
   if (undecided.length) out.push(`Country of Origin 결정 불가: 한국 외 원산지 품목과 원산지 확인 전 품목(${undecided.join(", ")})이 함께 있음 (제품 관리에서 원산지 확인)`);
+  // 어느 나라인지 정할 수 없는 원산지 값("/"·"Vietnam (KR)" 등)은 Country of Origin에 그대로 찍히지 않게 막는다 (#48 415ee43 검토 ②)
+  const unclear = origin_unclear(lines, acc);
+  if (unclear.length) out.push(`원산지 국가 확인 필요: ${unclear.join(", ")} (제품 관리에서 국가명으로 입력)`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0 (미선적 시 제품 관리에서 선택 해제)`);
@@ -518,6 +521,9 @@ export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
   ...lines.filter((l) => l.qty || l.ctn).map((l) => origin_gap(l.p, l.p.name_ko)),
   ...acc.filter((l) => l.qty).map((l) => origin_gap(l.a, accessory_label(l.a))),
 ].filter((x): x is string => !!x);
+/** 수량 있는 품목 중 원산지 값은 있는데 어느 나라인지 정할 수 없는 품목: 이름("값") */
+export const origin_unclear = (lines: ProductLine[], acc: AccessoryLine[]) =>
+  shipped_origins(lines, acc).filter((x) => x.origin && origin_kind(x.origin) === "unclear").map((x) => `${x.name}("${x.origin}")`);
 /** 서류에 들어가는 품목이 모두 한국 외 원산지(확인된 값)인지. 품목이 없거나 원산지를 모르는 품목이 있으면 false (#39 6차 리뷰 C2) */
 export function origin_all_foreign(lines: ProductLine[], acc: AccessoryLine[]) {
   const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)];
@@ -565,8 +571,13 @@ export function origin_country(v: string | null | undefined): { code: string; ko
   if (direct) return direct;
   const m = raw.match(/^(.*?)\s*[(（]\s*([^()（）]+?)\s*[)）]\s*$/);
   if (!m) return null;
-  const name = find(m[1]), code = find(m[2]);
-  return name && code ? (name.code === code.code ? name : null) : name ?? (m[1].trim() ? null : code);
+  // 괄호 안 코드도 한국 표기를 알아본다. 이름·코드가 서로 다른 나라거나 한쪽을 알 수 없으면 정하지 않는다
+  // (#48 415ee43 검토 ②: "Vietnam (KR)"이 VIETNAM으로 확정됨)
+  const KOREA_C = { code: "kr", ko: "대한민국", en: ORIGIN };
+  const pick = (x: string) => (x.trim() && is_korea_origin(x) ? KOREA_C : find(x));
+  const name = pick(m[1]), code = pick(m[2]);
+  if (!m[1].trim()) return code;
+  return name && code && name.code === code.code ? name : null;
 }
 /**
  * 원산지 값의 종류: korea 한국 · foreign 확인된 한국 외 국가 · unclear 값은 있는데 어느 나라인지 정할 수 없음 · none 비었음.
@@ -605,7 +616,8 @@ export function doc_origin(doc: Pick<CiplDoc, "origin">, lines: ProductLine[], a
   const origins = shipped_origins(lines, acc).map((x) => x.origin);
   if (!origins.some((o) => o && !is_korea_origin(o))) return doc.origin;
   // 확인 전 품목은 한국으로 채우지 않는다 — 그런 송장은 origin_undecided로 출력이 막힌다 (#39 61b0e0a 재확인 ①)
-  return [...new Set(origins.filter((o): o is string => !!o).map(origin_en))].join(", ");
+  // 국가를 정할 수 없는 값은 적지 않는다(출력은 origin_unclear로 막힘)
+  return [...new Set(origins.filter((o): o is string => !!o && origin_kind(o) !== "unclear").map(origin_en))].join(", ");
 }
 
 /**

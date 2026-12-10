@@ -132,6 +132,9 @@ export type Draft = {
   item_names?: Record<string, string>;
   // "저장"(확인자 입력)한 송장의 서류 값 그대로 (수량·금액·중량·품명). 제품 정보가 나중에 바뀌어도 이 값으로 엑셀·PDF를 만든다 (PR #14 리뷰)
   snapshot?: DocData;   // 제품 code·부속물품 옵션 ID → 이름 (불러올 때 빠진 품목을 이름으로 알리기 위해)
+  // 임시 저장할 때마다 새로 정하는 표시. 이 화면이 마지막으로 본 임시 저장인지 알아보는 데 쓴다
+  // (#48 415ee43 검토 4: 다른 창이 더 새로 임시 저장한 내용을 결과 저장하며 지우지 않게). 예전 임시 저장은 없음
+  save_token?: string;
 };
 
 export type LogEntry = { at: string; who: string; msg: string };

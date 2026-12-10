@@ -69,6 +69,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [saves_error, set_saves_error] = useState("");
   // 지금 화면에 불러온 저장 결과 (그 결과를 고쳐 저장할 때 다른 팀원이 먼저 고쳤는지 순번으로 확인)
   const [editing, set_editing] = useState<{ id: string; revision: number; title: string } | null>(null);
+  // 이 화면이 마지막으로 불러오거나 저장한 내 임시 저장(그때의 save_token). 결과로 저장할 때 같은 이름 임시 저장을 지울지 판단한다
+  // (#48 415ee43 검토 4: 다른 창이 더 새로 임시 저장했으면 지우지 않는다)
+  const [draft_seen, set_draft_seen] = useState<{ id: string; token: string | null } | null>(null);
   const saves_seq = useRef(0);
   const [banks, set_banks] = useState<BankAccount[]>([]);
   const [bank_manage, set_bank_manage] = useState(false);
@@ -146,7 +149,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     queueMicrotask(() => {
       const st = load_store(store_owner);
       store_for_ref.current = store_owner;
-      set_unsaved_doc(st.doc); set_store(st); set_store_for(store_owner); set_stale(false); set_editing(null); set_seen_country(null);
+      set_unsaved_doc(st.doc); set_store(st); set_store_for(store_owner); set_stale(false); set_editing(null); set_draft_seen(null); set_seen_country(null);
     });
   }, [store_owner]);
   // 문서 목록: 저장소가 정해지면(계정이 바뀌면) 다시 받는다. 이 브라우저 저장소면 다른 탭의 변경도 받는다
@@ -445,11 +448,21 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       item_names: Object.fromEntries([...products.map((p) => [p.code, p.name_ko]), ...accessories.map((a) => [a.option_id, accessory_label(a)])]),
     };
     const same_temp = mine.find((w) => w.title === title);
+    // 같은 이름 임시 저장이 이 화면이 마지막으로 본 그대로인가 (다른 창에서 그 뒤에 임시 저장했으면 false)
+    const temp_is_seen = !!same_temp && draft_seen?.id === same_temp.id && draft_seen.token === (same_temp.save_token ?? null);
+    let kept_temp = false;
     try {
       if (!final) {
-        if (same_temp && !(await dialog({ title: `"${title}" 임시 저장 문서가 이미 있습니다.`, text: "덮어쓰시겠습니까?", ok: "덮어쓰기", cancel: true }))) return;
-        await saves.save_draft({ ...draft, id: same_temp?.id ?? draft.id });
+        if (same_temp && !(await dialog({ title: `"${title}" 임시 저장 문서가 이미 있습니다.`, text: `${temp_is_seen ? "" : `이 화면에서 불러온 뒤 다른 창에서 다시 임시 저장한 내용일 수 있습니다(${same_temp.saved_at}). `}덮어쓰시겠습니까?`, ok: "덮어쓰기", cancel: true }))) return;
+        const token = crypto.randomUUID(), id = same_temp?.id ?? draft.id;
+        await saves.save_draft({ ...draft, id, save_token: token });
+        set_draft_seen({ id, token });
       } else {
+        // 불러온 저장 결과를 그 사이 다른 팀원이 지웠으면, 알리고 새 문서로 저장할지 묻는다 (#48 415ee43 검토 3b: 말없이 새 ID로 되살아남)
+        if (editing && !team.some((w) => w.id === editing.id)) {
+          if (!(await dialog({ title: `불러온 저장 결과 "${editing.title}"를 그 사이 다른 팀원이 삭제했습니다.`, text: "삭제된 결과는 되살리지 않습니다. 지금 화면 내용을 새 저장 결과로 저장할까요? 새 결과는 혜윰 팀원 모두의 목록에 보입니다.", ok: "새 문서로 저장", cancel: true }))) { set_editing(null); void refresh_saves(); return; }
+          set_editing(null);
+        }
         const existing = team.find((w) => w.title === title);
         let base: { id: string; revision: number } | null = null;
         if (existing) {
@@ -464,8 +477,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         }
         const r = await saves.save_result(draft, base);
         set_editing({ id: r.id, revision: r.revision, title: r.title });
-        // 같은 이름의 내 임시 저장은 결과로 옮겨졌으므로 지운다 (예전에는 같은 문서가 임시 저장 → 저장으로 바뀌었음). 실패해도 결과 저장은 끝난 것
-        if (same_temp) await saves.delete_draft(same_temp.id).catch(() => {});
+        // 같은 이름의 내 임시 저장은 결과로 옮겨졌으므로 지운다 (예전에는 같은 문서가 임시 저장 → 저장으로 바뀌었음). 실패해도 결과 저장은 끝난 것.
+        // 단, 이 화면이 본 뒤 다른 창에서 다시 임시 저장했으면 그 최신 임시 저장은 남긴다 (#48 415ee43 검토 4)
+        if (same_temp && temp_is_seen) { await saves.delete_draft(same_temp.id).catch(() => {}); set_draft_seen(null); }
+        else if (same_temp) kept_temp = true;
       }
     } catch (e) {
       show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. [이전 작업]에서 최신 내용을 확인한 뒤 다시 저장하세요." : save_error_text(e), 6000);
@@ -474,7 +489,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     }
     void refresh_saves();
     set_store((prev) => prev && { ...prev, log: [log_entry(final ? `저장: ${title} (확인: ${checked_by})` : `임시 저장: ${title}`), ...prev.log].slice(0, 60) });
-    show(final ? `"${title}" 저장되었습니다. 혜윰 팀원 모두의 목록에 보입니다. (확인: ${checked_by})` : `"${title}" 임시 저장되었습니다. (본인만 보임)`);
+    show(final
+      ? `"${title}" 저장되었습니다. 혜윰 팀원 모두의 목록에 보입니다. (확인: ${checked_by})${kept_temp ? " 같은 이름의 임시 저장은 다른 창에서 더 새로 저장된 내용일 수 있어 남겨 두었습니다." : ""}`
+      : `"${title}" 임시 저장되었습니다. (본인만 보임)`, kept_temp ? 7000 : undefined);
   }
   async function load_draft(w: Draft | SharedResult): Promise<boolean> {
     if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return false;
@@ -488,6 +505,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country, restore_missing: missing.length ? missing : null }, log: [log_entry(`문서 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
     // 팀 저장 결과를 불러왔으면 그 결과와 순번을 기억한다 (고쳐 저장할 때 그 결과를 덮어씀). 임시 저장을 불러오면 지운다
     set_editing("revision" in w ? { id: w.id, revision: w.revision, title: w.title } : null);
+    set_draft_seen("revision" in w ? null : { id: w.id, token: w.save_token ?? null });
     set_works_open(false);
     // 저장본을 불러와 고치는 경우: 지금 제품 정보로 다시 계산한 값이 저장 당시와 다르면 알린다 (저장본 서류는 이전 작업에서 그대로 받을 수 있음)
     if (w.snapshot) {
@@ -511,13 +529,15 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       : await dialog({ title: `"${w.title}" 임시 저장 문서를 삭제하시겠습니까?`, ok: "삭제", cancel: true });
     if (!ok) return;
     try {
-      if (shared) await saves.delete_result(w.id); else await saves.delete_draft(w.id);
+      // 목록에서 본 순번으로 지운다: 확인 창을 연 사이 다른 팀원이 고쳤으면 지우지 않고 최신 내용을 다시 보게 한다 (#48 415ee43 검토 3a)
+      if (shared) await saves.delete_result(w.id, w.revision); else await saves.delete_draft(w.id);
     } catch (e) {
-      show(e instanceof ResultConflictError ? "이미 다른 팀원이 삭제한 결과입니다." : save_error_text(e), 5000);
+      show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. 목록을 새로 불러왔으니 최신 내용을 확인한 뒤 다시 삭제하세요." : save_error_text(e), 6000);
       void refresh_saves();
       return;
     }
     if (shared && editing?.id === w.id) set_editing(null);
+    if (!shared && draft_seen?.id === w.id) set_draft_seen(null);
     void refresh_saves();
     set_store((prev) => prev && { ...prev, log: [log_entry(`${shared ? "저장 결과" : "임시 저장"} 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
   }
