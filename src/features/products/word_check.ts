@@ -172,6 +172,8 @@ export const name_base = (v: string) => spec_text(v).replace(/[가-힣]{1,3}\s*�
 export const has_variant_mark = (v: string) => !!spec_of(v) || !!flavor_of(v);
 /** 글에 적힌 묶음 수들 ('3팩' · 'x3' · '세 팩' → ['×3']) */
 export const bundle_counts = (v: string) => spec_of(v).split('|').filter((x) => x.startsWith('×'));
+/** 글에 적힌 용량들 ('100g × 3팩' → [100], g · mL 숫자만) */
+export const sizes_in = (v: string) => spec_of(v).split('|').filter((x) => /^[\d.]+(?:g|ml)$/.test(x)).map((x) => parseFloat(x));
 /** 글에 적힌 묶음 수 표기 그대로 ('100g × 3팩' → ['× 3팩']) */
 export const bundle_texts = (v: string) => (spec_text(v).match(SPEC) ?? []).filter((x) => spec_part(x).startsWith('×')).map((x) => x.trim());
 /** 글에 적힌 맛들 ('순한맛') */

@@ -56,7 +56,7 @@ test("① '없음 일괄' 대상([])은 이름 전체가 아는 원료 낱말일
     "5'-리보뉴클레오티드이나트륨", 'D-소비톨', '효모추출물', '표고버섯분말', '생강농축액', '사과농축과즙', '레몬즙', '팜유', '미강유', '코코아버터', '코코넛밀크', '완두콩', '밀감', '로커스트콩검', '파프리카',
     'Sugar', 'Cane Sugar', 'Purified Water', 'Red Pepper Powder', 'Onions']) assert.deepEqual(suggest_allergens(n), [], n);
   // 한글 이름이 아는 원료면 영문 이름에 모르는 낱말이 있어도 되지만, 영문 이름의 알레르기 낱말 · 표시 대상은 그대로 본다
-  eq('설탕', [], 'Saccharose'); eq('설탕', ['밀'], 'Wheat Sugar'); eq('설탕', null, 'Oat Sugar'); eq('가상원료', null, 'Sugar');
+  eq('설탕', null, 'Saccharose'); eq('설탕', [], 'Sugar');   // 12/10 5차: 영문 이름도 아는 낱말이어야 '없음' 대상 eq('설탕', ['밀'], 'Wheat Sugar'); eq('설탕', null, 'Oat Sugar'); eq('가상원료', null, 'Sugar');
 });
 
 test("① 아는 원료 낱말에 알레르기 · 표시 대상 낱말을 붙여도 '없음 일괄'에 들지 않는다 (낱말을 섞어 넓게 확인)", () => {

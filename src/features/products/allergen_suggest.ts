@@ -187,7 +187,9 @@ export function suggest_allergens(name: string, name_en = ''): string[] | null {
   if (hits.length) return hits;
   if (MIXED.test(text)) return null;
   // 제안 낱말이 없을 때: 원료 이름(한글 이름이 있으면 그 이름, 없으면 영문 이름) 전체를 아는 낱말로 읽을 수 있을 때만 '없음 일괄' 대상
-  const own = /[가-힣A-Za-z]/.test(name) ? name : name_en;
   // (지우기 전의 원래 이름으로 읽는다 — 합성어를 지워서 이름이 사라진 줄이 '없음'이 되지 않게)
-  return known_free(own.normalize('NFKC')) ? [] : null;
+  // 12/10 PR #50 5차(정현님): '설탕 / Sugar and Flour'가 '없음'이 됐다 — 한글 이름이 있으면 영문 이름은 보지 않았다.
+  //  → 적힌 이름(한글 · 영문)을 모두 아는 낱말로 읽을 수 있어야 한다. 한쪽이라도 모르는 말이면 직접 확인
+  const written = [name, name_en].filter((v) => /[가-힣A-Za-z]/.test(v));
+  return written.length > 0 && written.every((v) => known_free(v.normalize('NFKC'))) ? [] : null;
 }

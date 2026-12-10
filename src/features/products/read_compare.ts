@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, bundle_counts, bundle_texts, ean13_ok, flavors_in, has_variant_mark, name_base, other_variant_name, same_name_base, spec_only, strip_unclear } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, bundle_counts, bundle_texts, ean13_ok, flavors_in, has_variant_mark, name_base, other_variant_name, same_name_base, spec_only, strip_unclear, sizes_in } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -401,7 +401,8 @@ function spec_cells(line: string, names?: string[]): { value: string; label: str
   // 쌍점 앞은 이름표다. 표 칸(| · 탭)은 앞 칸이 글자뿐이면 이름표로 본다
   return line.split(/[|\t]/).flatMap((cell, i, cells) => {
     const parts = cell.split(/[:：]/);
-    const label = parts.length > 1 ? parts[0] : i > 0 && !/\d/.test(cells[i - 1]) && /[가-힣A-Za-z]/.test(cells[i - 1]) ? cells[i - 1].split(/[:：]/).pop()! : null;
+    const label = parts.length > 1 ? parts[0] : i > 0 && !/\d/.test(cells[i - 1]) && /[가-힣A-Za-z]/.test(cells[i - 1]) ? cells[i - 1].split(/[:：]/).pop()!
+      : i > 1 && !/\d/.test(cells[0]) && /[가-힣A-Za-z]/.test(cells[0]) ? cells[0].split(/[:：]/).pop()! : null;   // 한 줄의 뒤 칸들도 첫 칸(이름 칸 · 이름표)의 것이다 ('단백질바 | 3팩 | 200g')
     const value = parts.length > 1 ? parts.slice(1).join(' ') : cell;
     if (!value.trim() || !spec_only(value.replace(SPEC_FILLER, ' '))) return [];
     // 이름표가 없으면 그대로, 있으면 규격 이름표 · 이름 칸(제목이 표 칸으로 적힌 것)일 때만
@@ -415,8 +416,13 @@ const NOT_TITLE_WORD = /제공량|섭취|분량|입수|박스|상자|카톤|ctn|
 const VALUE_NAME = new RegExp(`^\\s*${VALUE_LABEL}(?![가-힣A-Za-z])`, 'i');
 const title_cell = (label: string) => label.trim().length <= 30 && !NOT_TITLE_WORD.test(label) && !VALUE_NAME.test(label) && !!name_base(label);
 /** 비우는 조각에 남길 규격 표기 (묶음 수 · 맛만) */
-// 이름표 · 표 칸에 적혀 있던 표기는 이름표와 함께 남긴다 ('수량: 3팩' · '단백질바: 3팩' — 읽을 때 등록된 이름을 알고 다시 가린다). 이름표 없이 적힌 표기는 그대로
-const spec_crumb = (line: string) => spec_cells(line).map((c) => { const crumb = [...bundle_texts(c.value), ...flavors_in(c.value)].join(' '); return crumb && c.label ? `${c.label}: ${crumb}` : crumb; }).filter(Boolean).join(' | ');
+// 이름표 · 표 칸에 적혀 있던 규격은 이름표와 함께 남긴다 ('수량: 3팩' · '단백질바: 200g 3팩' — 읽을 때 등록된 이름을 알고 다시 가린다). 이름표 없이 적힌 규격은 그대로.
+// 12/10 PR #50 5차(정현님): 묶음 수 · 맛만 남겨서 '단백질바 | 200g 3팩'의 200g이 사라졌다 → 용량까지 남긴다 (용량 이름표는 값 칸으로 읽히지 않게 '규격'으로 적는다)
+const CONTENT_LABEL = /내용량|중량|용량|size|contents?/i;
+const spec_crumb = (line: string) => spec_cells(line).map((c) => {
+  const crumb = [...(c.value.normalize('NFKC').match(/\d+(?:\.\d+)?\s*(?:kg|g|ml|l)(?![a-z])/gi) ?? []).filter((x) => sizes_in(x).length), ...bundle_texts(c.value), ...flavors_in(c.value)].join(' ');
+  return crumb && c.label ? `${CONTENT_LABEL.test(c.label) ? '규격' : c.label}: ${crumb}` : crumb;
+}).filter(Boolean).join(' | ');
 
 /** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
 function keep_lines(body: string[], mine: string[]): string[] {
@@ -517,14 +523,29 @@ export function variant_title(text: string, names: (string | null | undefined)[]
     // 12/10 PR #50 4차 스스로 점검: '단백질바 100g 3팩' 아래 이름표 없는 '2개' · '1박스 2팩'이 있으면 같은 표기가 있다고 통과했다.
     //  → 제목(이름이 같은 줄)과 규격 이름표가 붙은 칸('수량: 3팩')에 적힌 표기를 먼저 본다. 거기에 표기가 있으면 그것만으로 정하고,
     //    이름표 없이 떨어진 표기는 제목 쪽에 표기가 없을 때만 쓴다 (한 제목 안에 두 표기가 같이 있으면 포장 단위를 같이 적은 것일 수 있어 막지 않는다: '100g × 2 × 16팩')
-    const item = (line: string, text: string) => ({ line, counts: bundle_counts(text), flavors: flavors_in(text) });
-    const cells = lines.flatMap((l) => spec_cells(l, mine).map((c) => ({ l, c: c.value, own: c.label !== null })));
-    const top = [...titles.filter((l) => mine.some((n) => same_name_base(l, n))).map((l) => item(l, l)), ...cells.filter((x) => x.own).map((x) => item(x.l.trim(), x.c))];
-    const loose = cells.filter((x) => !x.own).map((x) => item(x.l.trim(), x.c));
-    for (const [of, pick] of [[bundle_counts, (f: typeof top[number]) => f.counts], [flavors_in, (f: typeof top[number]) => f.flavors]] as const) {
-      const want = new Set(mine.flatMap((n) => of(n)));
+    // 12/10 PR #50 5차(정현님): ① '단백질바 100g 3팩 (2박스)'의 외박스 수 2 ② '규격: 3팩' 옆 '수량: 2개' ③ 표 칸 제목의 다른 용량(200g)이 통과했다.
+    //  → 상자 수(박스 · CTN)는 묶음 수가 아니다. 표기는 가까운 자리부터 본다: 제목(이름 칸 포함) → 규격 이름표(규격 · 구성 · 포장) → 수량 이름표 → 이름표 없는 줄.
+    //    앞 자리에 표기가 있으면 그것만으로 정한다. 용량도 같은 방법으로 견준다 (제목 · 규격 이름표 자리만. 총 내용량 = 용량 × 묶음 수도 같은 것으로 본다)
+    const CARTON = /[(（]?\s*\d+\s*(?:박스|상자|카톤|box(?:es)?|ctns?|cartons?|cases?)(?![a-z가-힣])\s*[)）]?/gi;
+    const boxed = mine.some((n) => n.match(CARTON));
+    const uncarton = (v: string) => (boxed ? v : v.replace(CARTON, ' '));
+    // 한 자리에 묶음 수가 둘 이상 적혔으면 먼저 적힌 것이 안쪽 포장 수다 ('100g × 2 × 16팩'의 2, '3팩 × 2'의 3)
+    const first_count = (text: string) => bundle_counts(bundle_texts(uncarton(text))[0] ?? '').slice(0, 1);
+    const item = (line: string, text: string) => ({ line, counts: first_count(text), flavors: flavors_in(text), sizes: sizes_in(text).map(String) });
+    const cells = lines.flatMap((l) => spec_cells(l, mine).map((c) => ({ l, c: c.value, label: c.label })));
+    const QTY_LABEL = /수량|quantity|qty/i;
+    const named = (x: typeof cells[number]) => x.label !== null && !SPEC_LABEL.test(x.label);
+    const tiers = [
+      [...titles.filter((l) => mine.some((n) => same_name_base(uncarton(l), n))).map((l) => item(l, l)), ...cells.filter(named).map((x) => item(x.l.trim(), x.c))],
+      cells.filter((x) => x.label !== null && !named(x) && !QTY_LABEL.test(x.label)).map((x) => item(x.l.trim(), x.c)),
+      cells.filter((x) => x.label !== null && !named(x) && QTY_LABEL.test(x.label)).map((x) => item(x.l.trim(), x.c)),
+      cells.filter((x) => x.label === null).map((x) => item(x.l.trim(), x.c)),
+    ];
+    type Item = typeof tiers[number][number];
+    const my_sizes = mine.flatMap((n) => { const sz = sizes_in(n); const ct = bundle_counts(n).map((x) => Number(x.slice(1))); return [...sz, ...sz.flatMap((a) => ct.map((b) => a * b))].map(String); });
+    for (const [want, pick, upto] of [[new Set(mine.flatMap((n) => bundle_counts(n))), (f: Item) => f.counts, 4], [new Set(mine.flatMap((n) => flavors_in(n))), (f: Item) => f.flavors, 4], [new Set(my_sizes), (f: Item) => f.sizes, 2]] as const) {
       if (!want.size) continue;
-      for (const group of [top, loose]) {
+      for (const group of tiers.slice(0, upto)) {
         const seen = group.filter((f) => pick(f).length);
         if (!seen.length) continue;
         if (!seen.some((f) => pick(f).some((x) => want.has(x)))) return seen[0].line;

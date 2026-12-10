@@ -116,6 +116,8 @@ export function name_match_score(en: string, ko: string): number {
   if (ce && ck && ce !== ck) return -Infinity;
   // 기호가 영어 이름에만 있으면('Sauce 2' · 'Powder B' ⇄ 기호 없는 구성품) 어느 것을 가리키는지 알 수 없다. 한국어 이름에만 있는 것(떡볶이떡-S ⇄ Rice Cakes)은 후보가 하나일 때 합친다
   if (ce && !ck) return -Infinity;
+  // 12/10 5차 뒤 스스로 점검: 한국어 이름 끝의 숫자('고명 2' · '소스 12')는 다른 구성품을 가르는 번호일 수 있다 → 영어 이름에 없으면 합치지 않는다 (글자 기호 '떡볶이떡-S'만 예외로 둔다)
+  if (ck && !ce && /\d/.test(ck)) return -Infinity;
   const words = en_words(ce ? en.trim().replace(new RegExp(`${ce}\\s*\\)?$`), '') : en);
   const joined = words.join(' ');
   const hangul = ko.replace(/[^가-힣]/g, '');
@@ -136,7 +138,12 @@ export function name_match_score(en: string, ko: string): number {
   //  → 한국어 이름에만 있는 영문 낱말(두 글자 이상) · 숫자가 있으면 합치지 않는다 (끝의 기호 글자는 위에서 따로 견줬다)
   const ko_plain = (ck ? ko.trim().replace(new RegExp(`${ck}\\s*\\)?$`), '') : ko).toLowerCase();
   const en_plain = en.toLowerCase().replace(/[^a-z0-9]/g, '');
-  for (const w of ko_plain.match(/[a-z]{2,}|\d+/g) ?? []) if (!en_plain.includes(w)) return -Infinity;
+  for (const w of ko_plain.match(/[a-z]{2,}/g) ?? []) if (!en_plain.includes(w)) return -Infinity;
+  // 12/10 PR #50 5차(정현님): '사과 2% 고추 소스' ⇄ 'Apple 12% Chili Sauce'가 합쳐졌다 — 숫자 '2'가 '12' 안에 들어 있다고 봤다.
+  //  → 두 이름에 적힌 숫자는 통째로, 개수까지 서로 같아야 한다 (끝의 기호 글자는 위에서 따로 견줬다)
+  const digits = (v: string) => (v.normalize('NFKC').match(/\d+(?:\.\d+)?/g) ?? []).map(Number).sort((a, b) => a - b).join('|');
+  const en_body = ce ? en.trim().replace(new RegExp(`${ce}\\s*\\)?$`), '') : en;
+  if (digits(ko_plain) !== digits(en_body)) return -Infinity;
   const heard: string[] = [];
   for (const w of words) {
     if (used.has(w) || EN_FILLER.has(w)) continue;

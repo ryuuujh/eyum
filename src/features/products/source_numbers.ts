@@ -15,6 +15,8 @@
 import type { Change } from './change';
 import { check_nutrition } from './nutrition_check';
 import { strip_unclear } from './word_check';
+import { PRODUCT_NAME_LINE } from './read_compare';
+import { same_product_name } from './extract';
 import { LABEL_NUT_NAMES, component_nutrient_amount, label_nutrition_basis, parse_label_nutrition } from './form';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
 
@@ -265,6 +267,118 @@ function basis_before(lines: string[], o: Occ): Basis | null | undefined {
 const fmt = (n: number) => String(Number(n.toFixed(4)));
 const squeeze = (v: string) => v.replace(/\s+/g, '').toLowerCase();
 
+/** 자료의 구역(구성품별 · 제품별로 나뉜 자리)을 읽는 도구. 영양값(이 파일)과 그 밖의 칸(grounding.ts)이 같이 쓴다 */
+export function section_tools(lines: string[], components: (string | null | undefined)[], products: (string | null | undefined)[]) {
+  // 12/10 PR #50 4차(정현님): '구성품: 조랭이떡 / 나트륨 170 mg / 구성품: 대파 참깨 고명 / 지방 3 g'에서 고명 구역의 지방이 조랭이떡 값으로 통과했다 —
+  //  구역은 그 영양소의 값이 여러 개일 때만 봤고, 변경 목록에 없는 구성품 이름('고명')은 몰랐다.
+  //  → 구성품 값은 늘 '어느 구역에 적혔는지'를 본다. 값 위로 올라가며 처음 만나는 구역 제목이 이 구성품이면 내 구역, 다른 이름이면 다른 구역이다.
+  //    구역 제목 = 등록된 구성품 이름이 적힌 짧은 줄, 또는 '구성품: · 시료명: · Sample:' 이름표 줄(이름을 몰라도 다른 구역으로 본다). 제품 이름이 적힌 제목은 구역을 가르지 않는다
+  const comp_names = [...new Set(components.map((n) => squeeze(n ?? '')))].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const product_names = products.map((n) => squeeze(n ?? '')).filter((n) => n.length >= 2);
+  const SECTION_HEAD = /^\s*(?:[-•·*■□▶▷#[【(<]\s*)*(?:구성품|구성|시료|검체|품목|sample|component|item)\s*(?:명|name)?\s*\d{0,2}\s*[:：]\s*(.+?)\s*[\]】)>]*\s*$/i;
+  const COMPONENT_LABEL = /^\s*(?:[-•·*■□▶▷#[【(<]\s*)*(?:구성품|component)/i;
+  // 구역을 가르지 않는 흔한 제목 줄
+  const SECTION_NEUTRAL = /시험|성적|검사|분석|결과|영양|성분|항목|단위|함량|기준|비고|참고|완제품|제품|원재료|원료|알레르기|보관|유통|기한|제조|포장|표시|주의|조리|정보|사항|내용|규격|특성|일반|기타|개요|물류|수출|인증|취급|사용|방법|안내|report|result|nutrition|analysis|test|item|unit|product|facts|ingredient|allergen|storage|packag|label|general|information|note|spec|direction|caution|warning/i;
+  // 12/10 PR #50 5차(정현님): '구성품: 조랭이떡 전용 소스'(내 이름이 든 다른 구성품)와 이름표 구역 뒤의 '[가상 토핑]'(모양이 다른 제목)을 내 구역으로 봤다.
+  //  → 제목처럼 꾸며진 줄(이름표 · 괄호 · 머리 기호 · 번호)은 모양과 상관없이 모두 구역 제목으로 보고, 거기 적힌 이름이 내 이름과 '같을 때만' 내 구역이다 (들어 있기만 하면 안 된다)
+  const DECORATED = /^\s*(?:[[<【(《「]\s*(.{1,40}?)\s*[\]>】)》」]|[■□▶▷●◆◇○#*▣◎]+\s*(\S.{0,40}?)|\d{1,2}\s*[.)]\s*([^\d\s].{0,40}?)|[-–—=~]{1,3}\s*(\S.{0,40}?)\s*[-–—=~]{1,3})\s*$/;
+  const pure_basis = (line: string) => bases_in(line).length > 0 && !/[가-힣a-z]/i.test(line.replace(BASIS_TEXT, ' ').replace(/[()（）]/g, ' '));
+  /** 구역 제목처럼 꾸며진 줄에 적힌 이름 (제목이 아니면 null) */
+  const heading_name = (line: string): string | null => {
+    if (/[|\t]/.test(line) || /^\s*\[조각 \d+\]\s*$/.test(line) || line.length > 60) return null;
+    const labelled = SECTION_HEAD.exec(line);
+    if (labelled) return labelled[1];
+    if (/[:：]/.test(line) || line.match(ANY_NUTRIENT) || pure_basis(line)) return null;
+    const m = DECORATED.exec(line);
+    return m ? (m[1] ?? m[2] ?? m[3] ?? m[4] ?? null) : null;
+  };
+  /** 제목에 적힌 이름의 몸통 (기준 · 괄호 설명 · '시험성적서' 같은 말은 뺀다) */
+  const core = (name: string) => squeeze(name.replace(BASIS_TEXT, ' ').replace(/[(（[][^)）\]]*[)）\]]/g, ' ').replace(/시험\s*성적서|성적서|영양\s*(?:성분|정보)(?:표)?|분석\s*결과|검사\s*결과|coa|test\s*report/gi, ' '));
+  const is_product = (sq: string) => product_names.some((p) => sq.includes(p) || (sq.length >= 2 && p.includes(sq)));
+  const section_of = (o: { line: number; at: number }, mine: string): boolean | null => {
+    if (!mine) return null;
+    for (let j = o.line; j >= 0; j--) {
+      const raw = j === o.line ? lines[j].slice(0, o.at) : lines[j];
+      const whole = squeeze(raw);
+      if (!whole) continue;
+      const titled = j === o.line ? null : heading_name(raw);
+      if (titled != null) {
+        const name = core(titled);
+        if (name === mine) return true;
+        if (is_product(squeeze(titled))) continue;
+        // 이름표 없이 꾸며진 흔한 제목('[시험 결과]' · '■ 영양성분')은 구역을 가르지 않는다
+        if (!SECTION_HEAD.test(raw) && SECTION_NEUTRAL.test(titled) && !comp_names.some((n) => name.includes(n))) continue;
+        // 내 이름과 다른 구성품 이름이 같이 적힌 제목은 어느 쪽인지 알 수 없다
+        if (name.includes(mine) && comp_names.some((n) => n !== mine && !mine.includes(n) && !n.includes(mine) && name.includes(n))) return null;
+        return false;
+      }
+      let text = whole;
+      const hits = new Set<string>();
+      for (const n of [...new Set([mine, ...comp_names])].sort((a, b) => b.length - a.length)) if (text.includes(n)) { hits.add(n); text = text.split(n).join('§'); }
+      // 이름표 없는 줄은 이름이 줄의 대부분일 때만 구역 제목이다 ('비고: 소스 별도 포장' 같은 문장은 아님)
+      const short = whole.length <= [...hits].reduce((a, n) => a + n.length, 0) + 10 && !raw.match(ANY_NUTRIENT) && !/[:：]/.test(raw);
+      if (hits.has(mine) && hits.size === 1 && (short || j === o.line)) {
+        if (j === o.line) return true;
+        // 내 이름에 다른 말이 붙은 줄('조랭이떡 전용 소스')은 내 구역 제목이 아니다
+        if (!core(raw).endsWith(mine)) return false;
+        // 내 구역 제목과 값 사이에 '같은 모양의 다른 제목'이 있으면(이름을 모르는 구성품: '조랭이떡 시험성적서' … '가상 토핑 시험성적서') 그 구역의 값이다
+        const [pre, post] = whole.split(mine).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\d+/g, '\\d+'));
+        const shape = new RegExp(`^${pre ?? ''}(.{1,30})${post ?? ''}$`);
+        const bare = !pre && !post;
+        for (let k = j + 1; k < o.line; k++) {
+          const line = lines[k]; const sq = squeeze(line);
+          if (!sq || sq.includes(mine) || is_product(sq)) continue;
+          if (line.match(ANY_NUTRIENT) || pure_basis(line) || /^\s*\[조각 \d+\]\s*$/.test(line)) continue;
+          if (bare ? (sq.length <= 30 && !/[:：|\t\d]/.test(line) && !/[.。]\s*$/.test(line) && !SECTION_NEUTRAL.test(line)) : shape.test(sq)) return false;
+        }
+        return true;
+      }
+      if (hits.size && short) return hits.has(mine) ? null : false;
+    }
+    return null;
+  };
+  // 12/10 PR #50 5차(정현님): '구성품: 대파 참깨 고명' 구역의 지방 3 g이 완제품 표시 영양정보로 들어갔다 — 완제품 값은 구역을 보지 않았다.
+  //  → 완제품 값도 위로 올라가며 처음 만나는 구역 제목을 본다. '구성품:' 이름표이거나 등록된 구성품 이름이 적힌 제목이면 구성품 구역의 값이다
+  const in_component_section = (o: { line: number }): boolean => {
+    for (let j = o.line - 1; j >= 0; j--) {
+      const raw = lines[j]; const whole = squeeze(raw);
+      if (!whole || /[|\t]/.test(raw)) continue;
+      // '완제품 영양정보' · '[완제품]' · '■ 제품 전체' 아래는 완제품 구역이다
+      if (!raw.match(ANY_NUTRIENT) && /완제품|제품\s*전체|전체\s*제품|finished\s*product|whole\s*product/i.test(raw)) return false;
+      const titled = heading_name(raw);
+      if (titled != null) {
+        if (is_product(squeeze(titled))) return false;
+        if (COMPONENT_LABEL.test(raw)) return true;
+        const name = core(titled);
+        if (comp_names.some((n) => name === n || name.includes(n))) return true;
+        if (SECTION_HEAD.test(raw)) return false;   // '시료명: 가상 떡볶이 세트'처럼 다른 이름표가 붙은 모르는 이름은 제품일 수 있다
+        continue;
+      }
+      if (raw.match(ANY_NUTRIENT) || /[:：]/.test(raw)) continue;
+      if (is_product(whole)) return false;
+      if (comp_names.some((n) => core(raw) === n)) return true;
+    }
+    return false;
+  };
+
+  // 12/10 5차 뒤 스스로 점검: 한 자료에 다른 제품이 같이 적혀 있으면('제품명: 가상 라면' 아래) 그 아래 값이 이 제품 값으로 들어갔다
+  const raw_products = products.filter((n): n is string => !!n?.trim());
+  /** 값 위로 올라가며 처음 만나는 제품명 줄이 다른 제품이면 그 이름 */
+  const other_product_above = (line: number): string | null => {
+    if (!raw_products.length) return null;
+    for (let j = line; j >= 0; j--) {
+      if (!PRODUCT_NAME_LINE.test(lines[j]) || /[|\t]/.test(lines[j])) continue;
+      const name = lines[j].replace(PRODUCT_NAME_LINE, '').trim();
+      if (!name) continue;
+      // '시료명: 조랭이떡'처럼 등록된 구성품 이름이 적힌 줄은 제품명 줄이 아니다 (구성품 구역 제목)
+      if (comp_names.some((n) => squeeze(name).includes(n))) continue;
+      return raw_products.some((p) => same_product_name(name, p)) ? null : name;
+    }
+    return null;
+  };
+  return { section_of, in_component_section, other_product_above, heading_name, core, is_product };
+}
+
 /**
  * 자료에서 읽은 영양값(표시 영양정보 · 구성품 영양) 가운데 원문에서 근거를 찾지 못한 값에 보류 이유(hold)를 붙인다.
  * photo(기본): 사진에서 받아 적은 글이면 값과 % · 열량 계산이 안 맞는 숫자도 보류한다
@@ -319,50 +433,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
     return false;
   };
 
-  // 12/10 PR #50 4차(정현님): '구성품: 조랭이떡 / 나트륨 170 mg / 구성품: 대파 참깨 고명 / 지방 3 g'에서 고명 구역의 지방이 조랭이떡 값으로 통과했다 —
-  //  구역은 그 영양소의 값이 여러 개일 때만 봤고, 변경 목록에 없는 구성품 이름('고명')은 몰랐다.
-  //  → 구성품 값은 늘 '어느 구역에 적혔는지'를 본다. 값 위로 올라가며 처음 만나는 구역 제목이 이 구성품이면 내 구역, 다른 이름이면 다른 구역이다.
-  //    구역 제목 = 등록된 구성품 이름이 적힌 짧은 줄, 또는 '구성품: · 시료명: · Sample:' 이름표 줄(이름을 몰라도 다른 구역으로 본다). 제품 이름이 적힌 제목은 구역을 가르지 않는다
-  const comp_names = [...new Set([...scopes, ...(opts.components ?? []).map((n) => squeeze(n ?? ''))])].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
-  const product_names = (opts.products ?? []).map((n) => squeeze(n ?? '')).filter((n) => n.length >= 2);
-  const SECTION_HEAD = /^\s*(?:[-•·*■□▶▷#[【(<]\s*)*(?:구성품|구성|시료|검체|품목|sample|component|item)\s*(?:명|name)?\s*[:：]\s*(.+?)\s*$/i;
-  // 구역을 가르지 않는 흔한 제목 줄
-  const SECTION_NEUTRAL = /시험|성적|검사|분석|결과|영양|성분|항목|단위|함량|기준|비고|참고|report|result|nutrition|analysis|test|item|unit/i;
-  const section_of = (o: Occ, mine: string): boolean | null => {
-    if (!mine) return null;
-    for (let j = o.line; j >= 0; j--) {
-      const raw = j === o.line ? lines[j].slice(0, o.at) : lines[j];
-      let text = squeeze(raw);
-      if (!text) continue;
-      const hits = new Set<string>();
-      for (const n of [...new Set([mine, ...comp_names])].sort((a, b) => b.length - a.length)) if (text.includes(n)) { hits.add(n); text = text.split(n).join('§'); }
-      const labelled = SECTION_HEAD.exec(raw);
-      // 이름표 없는 줄은 이름이 줄의 대부분일 때만 구역 제목이다 ('비고: 소스 별도 포장' 같은 문장은 아님)
-      const short = squeeze(raw).length <= [...hits].reduce((a, n) => a + n.length, 0) + 10 && !raw.match(ANY_NUTRIENT) && !/[:：]/.test(raw);
-      if (hits.has(mine) && hits.size === 1 && (labelled || short || j === o.line)) {
-        // 내 구역 제목과 값 사이에 '같은 모양의 다른 제목'이 있으면(이름을 모르는 구성품: '[조랭이떡]' … '[가상 토핑]') 그 구역의 값이다
-        if (j === o.line) return true;
-        const [pre, post] = squeeze(raw).split(mine).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\d+/g, '\\d+'));
-        const shape = new RegExp(`^${pre ?? ''}(.{1,30})${post ?? ''}$`);
-        const bare = !pre && !post;
-        for (let k = j + 1; k < o.line; k++) {
-          const line = lines[k]; const sq = squeeze(line);
-          if (!sq || sq.includes(mine) || product_names.some((p) => sq.includes(p))) continue;
-          if (line.match(ANY_NUTRIENT) || (bases_in(line).length && !/[가-힣a-z]/i.test(line.replace(BASIS_TEXT, ' ').replace(/[()（）]/g, ' '))) || /^\s*\[조각 \d+\]\s*$/.test(line)) continue;
-          if (bare ? (sq.length <= 30 && !/[:：|\t\d]/.test(line) && !/[.。]\s*$/.test(line) && !SECTION_NEUTRAL.test(line)) : shape.test(sq)) return false;
-        }
-        return true;
-      }
-      if (hits.size && (labelled || short)) return hits.has(mine) ? null : false;
-      if (labelled) {
-        const name = squeeze(labelled[1]);
-        if (product_names.some((p) => names_fit(name, p))) continue;
-        return false;
-      }
-    }
-    return null;
-  };
-
+  const { section_of, in_component_section, other_product_above } = section_tools(lines, [...scopes, ...(opts.components ?? [])], opts.products ?? []);
   /** 값 하나(저장될 값)의 근거를 찾는다. 근거가 있으면 null, 없으면 이유 */
   const why_not = (key: Key, value: number, basis: Basis | null, mine: string, whole: boolean, unit_read: boolean, said: string): string | null => {
     const [name, unit] = LABEL_NUT_NAMES[key];
@@ -393,6 +464,8 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       if (o.note && !said.includes(o.note)) { reason ||= `${shown}: 자료에는 '${o.noted}'처럼 정확한 값이 아닌 표기로 적힘`; continue; }
       if (scope_fit === false) { reason ||= `${shown}: 다른 구성품 칸의 값`; continue; }
       if (scope_fit !== true && section_of(o, mine) === false) { reason ||= `${shown}: 다른 구성품 구역에 적힌 값`; continue; }
+      if (other_product_above(o.line)) { reason ||= `${shown}: 다른 제품 이름(${other_product_above(o.line)!.slice(0, 30)}) 아래에 적힌 값`; continue; }
+      if (!mine && in_component_section(o)) { reason ||= `${shown}: 구성품 구역에 적힌 값(완제품 값인지 알 수 없음)`; continue; }
       // 같은 줄에 그 영양소의 다른 값이 같이 있으면(칸이 여러 개인 표) 그 값만의 기준(표 머리의 기준 칸 · 같은 칸에 적힌 기준)이나 구성품 칸으로 가려져야 한다.
       //  표 위에 한 번 적힌 기준('100g당')은 줄 전체의 기준이라 칸을 가르지 못한다 (12/10 3차: 고명 칸의 값이 '100g당'이 맞다는 이유로 통과했다)
       const row_mates = pool.filter((x) => !eq(x) && x.row === o.row);
@@ -405,7 +478,8 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       // 다른 줄에 그 영양소의 다른 값이 또 있으면(기준이 다른 표 · 구성품마다 나뉜 구역) 어느 줄의 값인지 가려져야 한다:
       //  이 값의 기준이 읽은 기준과 맞고 다른 줄들은 기준이 다르다고 적혀 있거나, 구성품 칸 · 구성품 이름이 적힌 구역으로 정해질 때만 인정한다
       // 12/10 스스로 점검: 구성품 값은 같은 줄의 다른 값만 봐서 '조랭이떡 / 지방 0.5 g / 대파 참깨 고명 / 지방 3 g'에서 아래 구역의 3 g이 조랭이떡 값으로 통과했다
-      const others = pool.filter((x) => !eq(x) && x.row !== o.row);
+      // 완제품 값: 구성품 구역에 적힌 다른 값은 견줄 대상이 아니다 ('구성품: 조랭이떡 … 지방 1 g' 아래 '[완제품] … 지방 3 g')
+      const others = pool.filter((x) => !eq(x) && x.row !== o.row && !(!mine && in_component_section(x)) && !other_product_above(x.line));
       if (others.length && scope_fit !== true && !in_my_section(o, mine, all)) {
         const told_apart = basis_fit === true && others.every((x) => {
           const c = column_basis(lines, x, amount_cols);
