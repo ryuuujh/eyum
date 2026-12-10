@@ -43,18 +43,19 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
   return (
     <ProductsScreen searchParams={searchParams}>
     <RefreshOnAccountChange />
-    <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
-      <div>
+    <div className={cx("mb-4 flex flex-wrap items-center justify-between gap-3")}>
+      <div className={cx("flex flex-wrap items-center gap-3")}>
         <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
+        <span className={cx("text-xs text-slate-500")}>체크한 제품과 부속물품만 서류 등 다른 탭에서 선택 가능</span>
       </div>
       <HsVersionBox />
     </div>
     {/* 12/9: 운영 모드인데 DB 설정이 빠졌으면 예시 제품이 보이고 저장은 막힌다는 걸 맨 위에 알린다 */}
     {sample_write_blocked() && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.625rem 0.75rem', border: '1px solid #f1c27d', borderRadius: '0.375rem', background: '#fff7e6', color: '#8a4b00', fontSize: '0.875rem', fontWeight: 600 }}>지금 보이는 제품은 예시 데이터. {SAMPLE_WRITE_BLOCKED}</p>}
-    <section className={cx("mb-10")}>
+    <section className={cx("k_card")}>
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <div className={cx("flex flex-wrap items-center gap-3")}>
-          <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
+          <h2 className={cx("text-base font-bold")}>제품 <span className={cx("k_tag ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
         </div>
         <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
           {trashed > 0 && <Link href="/products/trash" className={cx(ui.btnSecondary)}>휴지통 {trashed}</Link>}
@@ -62,7 +63,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         </div>
       </div>
       {failed ? <p role="alert" className={cx(ui.note)}>{failed}{need_login && <RefreshOnLogin />}</p> : (
-      <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
+      <div className={cx("overflow-x-auto")}>
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
@@ -92,8 +93,8 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
                   {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
-                    note={`휴지통에서 ${TRASH_DAYS}일 안에 되살릴 수 있음. ${TRASH_DAYS}일이 지나면 완전히 지워짐.`}
-                    lines={['목록과 규제, 라벨, 서류 탭에서 빠지고 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둠.']} />}
+                    note={`${TRASH_DAYS}일 안에는 휴지통에서 되살리기 가능. 그 뒤 완전 삭제.`}
+                    lines={['제품 목록과 규제, 라벨, 서류 탭에서 빠짐. 수출 체크도 해제.', `완전 삭제 때 이 제품에만 쓰인 구성품도 함께 삭제(구성품 ${components}개 중). 다른 제품과 같이 쓰는 구성품은 유지.`, 'HS 확인 기록은 유지.']} />}
                 </td>
               </tr>
             ))}
