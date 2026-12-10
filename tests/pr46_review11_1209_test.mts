@@ -49,7 +49,7 @@ function screen(c: { ingredients: string; allergen_checks?: unknown }): Shown[] 
     const input = inside.find((e) => e.type === 'input' && e.props?.['aria-label'])!;
     const box = inside.find((e) => e.type === 'input' && e.props?.type === 'checkbox')!;
     const spans = inside.filter((e) => e.type === 'span');
-    const agree = inside.find((e) => e.type === 'button' && e.children.includes('맞아요'));
+    const agree = inside.find((e) => e.type === 'button' && e.children.includes('맞음'));
     const line = String(spans[0].props!.title); const kid = spans[0].children.includes('└ ');
     if (!kid) top = line;
     return { under: kid ? top : '', line, value: input.props!.value ?? '', status: spans[spans.length - 1].props!.style!.color,

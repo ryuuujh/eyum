@@ -114,8 +114,8 @@ export function evidence_links(hs6: string, hsk10: string | null) {
   return [
     d10.length === 10
       ? { title: '관세율표 (HSK)', body: '이 코드의 품명 · 세율 · 요건', url: `${CLIP}/hsinfosrch/openULS0201007Q.do?searchVal=${d10}&opnMod=P` }
-      : { title: '관세율표 (HSK)', body: '6자리 아래 10자리 목록 (검색칸에 코드가 채워집니다)', url: `${CLIP}/hsinfosrch/openULS0201002Q.do?searchVal=${d6}` },
-    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례 전체 (결정번호로 찾아볼 수 있습니다)', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
+      : { title: '관세율표 (HSK)', body: '6자리 아래 10자리 목록 (검색칸에 코드가 채워짐)', url: `${CLIP}/hsinfosrch/openULS0201002Q.do?searchVal=${d6}` },
+    { title: '품목분류 결정사례', body: '이 코드로 관세청이 분류한 국내 사례 전체 (결정번호로 찾아볼 수 있음)', url: `${CLIP}/prlstclsfsrch/openULS0203001S.do?dtrmHsSgn=${encodeURIComponent(dotted)}&srchYn=Y` },
   ];
 }
 

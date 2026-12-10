@@ -88,7 +88,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         let sent = f;
         if (pieces.length) pieces.forEach((p) => fd.append('piece', p.file));
         else {
-          if (is_image_file(f)) try { sent = await shrink_image(f); } catch { setWarnings(['사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.']); return; }
+          if (is_image_file(f)) try { sent = await shrink_image(f); } catch { setWarnings(['사진을 열 수 없음. png나 jpg로 다시 저장해 올리기.']); return; }
           fd.append('file', sent);
         }
       }
@@ -215,7 +215,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         {warn}
         {excluded_kind === 'product' && <div className={cx("mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600")}>
           <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => send(true)}>{pending ? '다시 읽는 중…' : '이 제품 자료로 읽기'}</button>
-          <span>제품명 검사 없이 읽고, 지금 값과 다른 칸은 하나씩 골라 적용해요</span>
+          <span>제품명 검사 없이 읽고, 지금 값과 다른 칸은 하나씩 골라 적용함</span>
         </div>}
         {sections.length >= 2 && <label className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm")}>
           가져올 제품
@@ -224,7 +224,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
             <option value="">제품 선택</option>
             {sections.map(({ product }, index) => <option key={index} value={index}>{product}</option>)}
           </select>
-          <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽습니다.</span>
+          <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽음.</span>
         </label>}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 자료 다시 고르기</button>
@@ -314,7 +314,7 @@ function FieldsByTab({ items }: { items: FilledField[] }) {
 
 type Mode = { kind: 'tabs' } | { kind: 'paste'; tab: UploadKind } | { kind: 'file'; tab: UploadKind | 'bulk'; files: File[] };
 
-const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라집니다. 필요한 값은 적용한 뒤 입력해 주세요.`;
+const CONFIRM_TEXT = (n: number) => `올린 자료 ${n}개 중 적용하지 않은 내용은 사라짐. 필요한 값은 적용한 뒤 입력 필요.`;
 
 /** [+ 새 제품 등록] · [+ 자료 더 올리기] 팝업: 자료 종류(전개도 · 시험성적서 · 메일 · 포장 사양 · 기타)마다 자료 올리기 → 가림 확인 → 읽은 값 적용. 여러 자료는 한꺼번에도 가능 */
 export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
@@ -377,7 +377,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
       <div className={styles.body}>
       {mode.kind === 'tabs' && (
         <>
-          <p className={cx("text-sm text-slate-600")}>가진 자료를 모두 끌어 놓거나 눌러서 고르세요. 파일 이름으로 종류를 짐작해 표시하고, 읽은 값은 모두 확인 화면에서 고릅니다.</p>
+          <p className={cx("text-sm text-slate-600")}>가진 자료를 모두 끌어 놓거나 눌러서 고르기. 파일 이름으로 종류를 짐작해 표시하고, 읽은 값은 모두 확인 화면에서 고름.</p>
           {dup_names.length > 0 && <p className={cx("rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>이름이 같은 파일은 함께 올릴 수 없음: {dup_names.join(', ')}. 하나만 올리거나 파일 이름 변경 후 다시 업로드</p>}
           <DropZone compact onFiles={(fs) => pick_files(fs, (ok) => setMode({ kind: 'file', tab: 'bulk', files: ok }))} />
           <div className={cx("flex flex-wrap gap-2")}>
@@ -393,7 +393,7 @@ export function ReadMaterialsModal({ target, onPicked, onClose, onSkip }: {
                       ? <button type="button" style={toggle_style} aria-expanded={open_file === i} onClick={() => setOpenFile(open_file === i ? null : i)}>{fill_label(f.fill)} {open_file === i ? '▴' : '▾'}</button>
                       : <span className={styles.file_state}>채운 칸 없음</span>}
                   </div>
-                  {f.n > 0 && f.fill.new === 0 && f.fill.same > 0 && <p style={{ margin: '0 0.75rem 0.5rem', fontSize: '0.75rem', color: '#92520c' }}>새로 채운 빈 칸 없음. 이미 올린 자료와 같은 내용일 수 있어요</p>}
+                  {f.n > 0 && f.fill.new === 0 && f.fill.same > 0 && <p style={{ margin: '0 0.75rem 0.5rem', fontSize: '0.75rem', color: '#92520c' }}>새로 채운 빈 칸 없음. 이미 올린 자료와 같은 내용일 수 있음</p>}
                   {open_file === i && <FieldsByTab items={f.fields} />}
                 </li>
               ))}

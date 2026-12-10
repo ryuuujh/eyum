@@ -35,11 +35,11 @@ const PROMPT = `이 이미지는 식품 수출 담당자가 받은 자료(포장
 /** 이미지 · 스캔 PDF → 받아 적은 글. AI 키가 없으면 읽을 수 없다는 안내를 던진다 */
 export async function transcribe_material(name: string, buf: ArrayBuffer): Promise<string> {
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
-    throw new MaterialReadError('AI 키가 설정되지 않아 사진 · 스캔본은 읽을 수 없습니다. 필요한 내용을 글로 붙여 넣어 주세요.');
+    throw new MaterialReadError('AI 키가 설정되지 않아 사진 · 스캔본은 읽을 수 없음. 필요한 내용을 글로 붙여 넣기.');
   }
   const pdf = extension(name) === 'pdf';
   const mime = pdf ? 'application/pdf' : IMAGE_MIME[extension(name)];
-  if (!mime) throw new MaterialReadError('사진은 png · jpg · webp 형식만 읽을 수 있습니다.');
+  if (!mime) throw new MaterialReadError('사진은 png · jpg · webp 형식만 읽을 수 있음.');
   const data_url = `data:${mime};base64,${Buffer.from(buf).toString('base64')}`;
   const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   // 12/9 채채 결정: 같은 사진을 두 번(동시에) 받아 적고 서로 다른 곳을 [판독 불가]로 표시한다 (read_compare.ts).
@@ -77,20 +77,20 @@ async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<st
     let res: Awaited<ReturnType<typeof ask>>;
     try { res = await ask('original'); }
     catch (e) { if (!pdf && e instanceof OpenAI.BadRequestError) res = await ask('high'); else throw e; }
-    if (res.status === 'incomplete') throw new MaterialReadError('글이 너무 길어 끝까지 받아 적지 못했습니다. 필요한 부분만 잘라서 다시 올려 주세요.');
+    if (res.status === 'incomplete') throw new MaterialReadError('글이 너무 길어 끝까지 받아 적지 못함. 필요한 부분만 잘라서 다시 올리기.');
     text = res.output_text.trim();
   } catch (e) {
     if (e instanceof MaterialReadError) throw e;
     throw new MaterialReadError(e instanceof OpenAI.AuthenticationError ? 'AI 키 불일치. 환경 설정의 OPENAI_API_KEY 확인 필요'
       : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도'
       : e instanceof OpenAI.APIConnectionError ? 'AI 연결 실패. 잠시 후 다시 시도'
-      : '사진에서 글자를 받아 적지 못했습니다. 다시 시도하거나 글로 붙여 넣어 주세요.');
+      : '사진에서 글자를 받아 적지 못함. 다시 시도하거나 글로 붙여 넣기.');
   }
   // 12/7: [판독 불가: 분말소?]는 화면 강조 · 개수 세기가 [판독 불가] 기준이라 "[판독 불가](보이는 글자: 분말소?)"로 바꾼다
   // 12/8: 지시문의 자리 표시('보이는 글자')를 그대로 따라 적은 경우는 글자가 없는 것으로 본다 (채채 화면: '(보이는 글자: 보이는 글자)')
   const placeholder = /^(?:실제로\s*)?(?:보이는|읽힌)\s*글자$|^[?？…·.\s]*$/;
   text = normalize_unclear(text);
   text = text.replace(/\[판독 불가\s*[:：]\s*([^\]\r\n]*)\]/g, (_, seen: string) => placeholder.test(seen.trim()) ? UNCLEAR_MARK : `${UNCLEAR_MARK}(보이는 글자: ${seen.trim()})`);
-  if (text.replace(/\s/g, '').length < 5) throw new MaterialReadError('사진에서 읽을 수 있는 글자를 찾지 못했습니다. 더 선명한 사진을 올려 주세요.');
+  if (text.replace(/\s/g, '').length < 5) throw new MaterialReadError('사진에서 읽을 수 있는 글자를 찾지 못함. 더 선명한 사진을 올리기.');
   return text;
 }

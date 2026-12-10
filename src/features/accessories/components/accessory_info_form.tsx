@@ -10,7 +10,7 @@ const check_weights = (form: HTMLFormElement) => {
   for (const gross of Array.from(form.querySelectorAll<HTMLInputElement>('input[name^="gross_"]'))) {
     const net = form.querySelector<HTMLInputElement>(`input[name="net_${gross.name.slice('gross_'.length)}"]`);
     const bad = !!net && net.value.trim() !== '' && gross.value.trim() !== '' && Number(gross.value) < Number(net.value);
-    gross.setCustomValidity(bad ? `총중량은 순중량(${net!.value} kg)보다 작을 수 없습니다.` : '');
+    gross.setCustomValidity(bad ? `총중량은 순중량(${net!.value} kg)보다 작을 수 없음.` : '');
     if (bad && !first) first = gross;
   }
   return first;
@@ -33,7 +33,7 @@ export function AccessoryInfoForm({ action, className, children, hs_locked = fal
         const bad = check_weights(e.currentTarget);
         if (bad) { e.preventDefault(); bad.reportValidity(); bad.focus(); return; }
         const changed = hs_locked ? hs_changes(e.currentTarget) : [];
-        if (changed.length && !window.confirm(`바꾼 칸: ${changed.join(', ')}\n확정한 HS를 다시 확인해야 합니다. 저장할까요?`)) e.preventDefault();
+        if (changed.length && !window.confirm(`바꾼 칸: ${changed.join(', ')}\n확정한 HS를 다시 확인해야 함. 저장?`)) e.preventDefault();
       }}
       action={async (f) => {
       f.set('access_token', (await account_access_token().catch(() => undefined)) ?? '');

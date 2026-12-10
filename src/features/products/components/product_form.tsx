@@ -129,7 +129,7 @@ function AllergenChecks({ comp, onChange, suggest }: { comp: CompForm; onChange:
       <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 0.5rem' }}>위 단추로 채우고 남은 줄은 직접 확인. 제안은 원재료 이름으로 짐작한 값이라 원료 사양서와 다르면 그 줄만 수정. 구성품 교차접촉은 아래 칸에 따로 입력.</p>
       {(suggest || open_rows.length > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem', margin: '0 0 0.5rem', minHeight: '1.6rem' }}>
         {with_hint.length > 0 && <button type="button" style={small_btn} onClick={() => fill_many(with_hint, (x) => ({ allergens: hint(x).join(', '), none: false }))}>제안 {with_hint.length}줄 넣기</button>}
-        {no_hint.length > 0 && <button type="button" style={small_btn} title="원료 사양서 등으로 알레르기가 없는 걸 확인한 뒤에 누르세요" onClick={() => fill_many(no_hint, () => ({ allergens: '', none: true }))}>나머지 {no_hint.length}줄 모두 &apos;없음&apos;</button>}
+        {no_hint.length > 0 && <button type="button" style={small_btn} title="원료 사양서 등으로 알레르기가 없는 걸 확인한 뒤에 누르기" onClick={() => fill_many(no_hint, () => ({ allergens: '', none: true }))}>나머지 {no_hint.length}줄 모두 &apos;없음&apos;</button>}
       </div>}
       <div style={{ display: 'grid', gap: '0.25rem' }}>
         {list.map((x) => {
@@ -154,7 +154,7 @@ function AllergenChecks({ comp, onChange, suggest }: { comp: CompForm; onChange:
               </label>
               <span style={{ fontSize: 12, color: tone.color, lineHeight: 1.25 }}>
                 {st === 'needs_check' && e && split_allergens(e.allergens).length
-                  ? <button type="button" style={{ color: tone.color, textDecoration: 'underline' }} onClick={() => set(key, line, {})}>맞아요</button>
+                  ? <button type="button" style={{ color: tone.color, textDecoration: 'underline' }} onClick={() => set(key, line, {})}>맞음</button>
                   : tone.text}
               </span>
             </div>
@@ -216,7 +216,7 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
         : <input id={`product-field-${k}`} className={cx(c)} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />}
       {/* 12/9 채채: 같은 이름 안내는 저장 단추 아래가 아니라 제품명 칸 바로 아래 */}
       {required && duplicate && <p role="alert" className={cx("mt-1 text-sm text-rose-700")}>
-        같은 이름의 제품이 이미 있어요. 이름을 바꾸거나 <a className={cx("font-semibold underline")} href={`/products/${duplicate.code}`}>{duplicate.name} 열기</a>
+        같은 이름의 제품이 이미 있음. 이름을 바꾸거나 <a className={cx("font-semibold underline")} href={`/products/${duplicate.code}`}>{duplicate.name} 열기</a>
       </p>}
     </Row>
   );
@@ -476,8 +476,8 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         </div>
       </Modal>}
       {copiedFrom && f.isNew && <p style={{ margin: '-0.25rem 0 0.75rem', padding: '0.6rem 0.9rem', borderRadius: '0.5rem', background: '#f0fdf4', border: '1px solid #bbf7d0', fontSize: '0.875rem', color: '#14532d', lineHeight: 1.6 }}>
-        {copiedFrom.name}의 구성품, 원재료, 영양성분, 표시 정보, HS를 복사했어요. 구성품은 {copiedFrom.name}과 함께 쓰는 같은 구성품이라 여기서 고치면 두 제품에 함께 반영돼요.<br />
-        제품마다 다른 <b>제품명, 영문 제품명, 바코드, 품목보고번호, 내용량, 표시 영양정보, 포장 크기, 라벨 면적, CTN, 팔레트</b>는 비워 뒀어요. 구성품 양과 개수(1인분, 2인분)도 확인해 주세요. 복사한 값은 저장하면 ‘확인 필요’로 남아요.
+        {copiedFrom.name}의 구성품, 원재료, 영양성분, 표시 정보, HS를 복사함. 구성품은 {copiedFrom.name}과 함께 쓰는 같은 구성품이라 여기서 고치면 두 제품에 함께 반영됨.<br />
+        제품마다 다른 <b>제품명, 영문 제품명, 바코드, 품목보고번호, 내용량, 표시 영양정보, 포장 크기, 라벨 면적, CTN, 팔레트</b>는 비워 둠. 구성품 양과 개수(1인분, 2인분)도 확인 필요. 복사한 값은 저장하면 ‘확인 필요’로 남음.
       </p>}
       {sources.length > 0 && <div className={cx("-mt-2 mb-2 flex flex-wrap items-center gap-2 text-sm text-slate-500")}>
         {sources.length > 0 && <span>읽은 자료 {sources.length}개</span>}
@@ -626,7 +626,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   <Row label="교차접촉 알레르기" tag={tag('cross_contact', c.cross_contact)}>
                     {/* 12/8 채채: 긴 문구가 한 줄 칸에서 잘림 → 여러 줄 칸 */}
                     <textarea aria-label="교차접촉 알레르기" className={cx(ct('cross_contact', c.cross_contact))} style={{ height: '4.5rem', minWidth: 0, resize: 'vertical' }} value={c.cross_contact} placeholder="예: 같은 시설에서 대두, 밀 사용" onChange={(e) => set_c(i, { cross_contact: e.target.value })} />
-                    {/^(?:공급사|공급처|제조사)\s*미확인$/.test(c.cross_contact.trim()) && <p className={cx("mt-1 text-xs text-amber-800")}>공급사 답변이 필요한 상태입니다. 교차접촉이 없다는 뜻으로 사용하지 마세요.</p>}
+                    {/^(?:공급사|공급처|제조사)\s*미확인$/.test(c.cross_contact.trim()) && <p className={cx("mt-1 text-xs text-amber-800")}>공급사 답변 필요. 교차접촉이 없다는 뜻이 아님.</p>}
                   </Row>
                 </div>
                 <Optional names={['구성품 제조원', '라벨에 제조원 표시']}>
@@ -705,7 +705,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
             {nutrition_preview.heldReasons.length > 0 && <p className={cx("mt-3 text-xs text-amber-700")}>100g당 값 보류: {nutrition_preview.heldReasons.join(' / ')}</p>}
             <section className={cx("mt-5 space-y-3")} aria-label="추가 영양성분">
               <h3 className={cx("font-semibold")}>추가 영양성분</h3>
-              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산합니다.</p>
+              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산함.</p>
               {f.comps.map((component, i) => (
                 <fieldset key={component.id} className={cx("space-y-2 rounded-md border border-slate-200 p-3")}>
                   <legend className={cx("px-1 text-sm font-medium")}>{component.name || `구성품 ${i + 1}`}</legend>
@@ -780,7 +780,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 text-sm font-medium text-slate-700")}>기존 라벨 문구</div>
-                <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어, 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역과 비교에 씁니다. 제조원, 수출자, 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠집니다.</p>
+                <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어, 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역과 비교에 씀. 제조원, 수출자, 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠짐.</p>
                 {f.labels.map((x, i) => {
                   const set_l = (patch: Partial<Form['labels'][number]>) => setF((y) => ({ ...y, labels: y.labels.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
                   return (

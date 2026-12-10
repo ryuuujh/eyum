@@ -735,7 +735,7 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const extras = c.extra_nutrition ?? [];
     if (extras.length > 50 || extras.some((row) => !extra_nutrient_valid(row))
       || new Set(extras.map(({ name }) => nutrient_name_key(name))).size !== extras.length) {
-      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인해 주세요. 같은 성분은 한 번만 입력할 수 있습니다.`, tab: 'nutrition' });
+      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인 필요. 같은 성분은 한 번만 입력할 수 있음.`, tab: 'nutrition' });
     }
     if (!(decimal_value(c.amount) > 0)) issue('amount', `${label}의 양은 0보다 큰 숫자 소수점은 점(.) 사용`);
     const quantity = decimal_value(c.quantity);
@@ -799,7 +799,7 @@ export function nutrition_final_errors(f: ProductForm, before: ProductDetail | n
     const source_unit = bases.size === 1 ? [...bases][0] : null;
     if (has && source_unit && source_unit !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${source_unit}당인데 구성품 단위는 ${c.unit}임. 단위에 맞는 영양값 재입력 또는 자료 출처 수정 필요.`);
     if (has && !source_unit && old && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g')) {
-      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 다릅니다. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
+      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 다름. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
     }
     if (has && old && old.unit === c.unit && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g') && !c.nutrition_replaced) {
       e.push(`${nm}: 이전 기준 수치가 섞이지 않게 영양성분 탭에서 새 기준으로 재입력`);

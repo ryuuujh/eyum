@@ -22,10 +22,10 @@ export function ExportSelectionBulk({ kind, rows, label }: { kind: 'product' | '
       else {
         const results = await Promise.allSettled(ids.map((id) => update_accessory_selection(id, selected)));
         const failed = results.filter(({ status }) => status === 'rejected').length;
-        if (failed) set_message(`${ids.length}개 중 ${failed}개를 저장하지 못했습니다. 목록에서 상태를 확인하고 다시 시도해 주세요.`);
+        if (failed) set_message(`${ids.length}개 중 ${failed}개를 저장하지 못함. 목록에서 상태를 확인하고 다시 시도 필요.`);
       }
     } catch {
-      set_message('선택 상태를 저장하지 못했습니다. 저장 연결과 권한을 확인해 주세요.');
+      set_message('선택 상태를 저장하지 못함. 저장 연결과 권한을 확인 필요.');
     }
     router.refresh();
   });

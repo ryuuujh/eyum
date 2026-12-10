@@ -55,7 +55,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
                 const same_hs = opts.every((o) => current_hs(o) === current_hs(one));
                 const del = (
                   <DeleteButton title={`${a.name} 삭제`} action={delete_accessory.bind(null, a.id)}
-                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지웁니다.`, '목록과 서류 탭에서 빠집니다.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나옵니다.']} />
+                    lines={[`물품${many ? `과 옵션 ${opts.length}개` : ''}를 지움.`, '목록과 서류 탭에서 빠짐.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나옴.']} />
                 );
                 const parent = (
                   <tr key={a.id} className={cx("border-t border-slate-100")}>
@@ -65,7 +65,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
                       {many && <span className={cx("ml-2 text-xs text-slate-500")}>옵션 {opts.length}개</span>}
                       {a.nameEn && <div className={cx("text-xs text-slate-500")}>{a.nameEn}</div>}
                     </td>
-                    <td className={cx(ui.td)}>{!many || same_hs ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 다릅니다</span>}</td>
+                    <td className={cx(ui.td)}>{!many || same_hs ? hs_of(one) : <span className={cx("text-slate-500")}>옵션마다 다름</span>}</td>
                     <td className={cx(ui.td)}><StateText s={worst} why={worst === 'needs_review' ? review_reason_of(opts.find((o) => o.state === 'needs_review')!) : null} /></td>
                     <td className={cx(`${ui.td} text-right`)}>
                       <div className={cx("flex items-center justify-end gap-2")}>
@@ -87,14 +87,14 @@ export function AccessoryList({ stamp }: { stamp: string }) {
                       <div className={cx("flex items-center justify-end gap-2")}>
                         {hs_link(a.id, o)}
                         <DeleteButton title={`${a.name} · ${o.optionName || '기본'} 옵션 삭제`} action={delete_option.bind(null, a.id, o.optionId)}
-                          lines={['이 옵션을 목록과 서류 탭에서 뺍니다.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰입니다.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 표시됩니다.'] : [])]} />
+                          lines={['이 옵션을 목록과 서류 탭에서 뺌.', 'HS 확정 기록은 남겨 두어 다음 검색에 다시 쓰임.', ...(opts.length === 2 ? ['옵션이 하나만 남으면 옵션 줄 없이 물품 한 줄로 표시됨.'] : [])]} />
                       </div>
                     </td>
                   </tr>
                 )) : [];
                 return [parent, ...children];
               })}
-              {items.length === 0 && <tr><td colSpan={5} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 부속물품이 없습니다.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={5} className={cx("px-4 py-10 text-center text-slate-500")}>등록된 부속물품이 없음.</td></tr>}
             </tbody>
           </table>
         </div>

@@ -30,7 +30,7 @@ async function cut(bitmap: ImageBitmap, r: Draft, name: string): Promise<Piece> 
     blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (blob && blob.size <= 1_800_000) break;
   }
-  if (!blob) throw new Error('조각을 만들지 못했습니다');
+  if (!blob) throw new Error('조각을 만들지 못함');
   const file = new File([blob], name, { type: 'image/jpeg' });
   return { file, url: URL.createObjectURL(file) };
 }
@@ -59,7 +59,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
     const next = URL.createObjectURL(file);
     setUrl(next); // eslint-disable-line react-hooks/set-state-in-effect
     let bm: ImageBitmap | null = null;
-    createImageBitmap(file, { imageOrientation: 'from-image' }).then((b) => { bm = b; setBitmap(b); }).catch(() => setError('사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.'));
+    createImageBitmap(file, { imageOrientation: 'from-image' }).then((b) => { bm = b; setBitmap(b); }).catch(() => setError('사진을 열 수 없음. png나 jpg로 다시 저장해 올리기.'));
     return () => { URL.revokeObjectURL(next); bm?.close(); };
   }, [file]);
 
@@ -97,7 +97,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
   const send = async () => {
     if (!bitmap) return;
     try { onSend(await Promise.all(drafts.map((d, i) => cut(bitmap, d, `${file.name.replace(/\.[^.]+$/, '')}_조각${i + 1}.jpg`)))); }
-    catch { setError('조각을 만들지 못했습니다. 다시 시도해 주세요.'); }
+    catch { setError('조각을 만들지 못함. 다시 시도 필요.'); }
   };
   // 원본 픽셀 → 화면 비율 (사진 크기는 bitmap 기준: 회전 정보까지 반영된 크기)
   const pct = (r: Rect) => {
@@ -108,7 +108,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
   return <div>
     {notice && <p className={styles.notice}>{notice}</p>}
     {blurry && <p className={styles.blur} role="status"><b>흐린 사진</b> {BLUR_NOTICE}</p>}
-    <p className={styles.help}>읽을 부분을 끌어서 네모로 자르세요(최대 {MAX_PIECES}개). 글이 옆으로 누워 있으면 아래 조각에서 ⟲ ⟳로 바로 세워 주세요. 자르지 않으면 사진 전체를 보냅니다.</p>
+    <p className={styles.help}>읽을 부분을 끌어서 네모로 자르기(최대 {MAX_PIECES}개). 글이 옆으로 누워 있으면 아래 조각에서 ⟲ ⟳로 바로 세우기. 자르지 않으면 사진 전체를 보냄.</p>
     <div className={styles.stage}>
       {url && <div className={styles.frame} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -131,7 +131,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
     </ol>}
     {error && <p className={styles.error}>{error}</p>}
     {/* 12/9 채채: 자르지 않고 사진 전체를 보내려 할 때만 한 줄 안내 (실제 전개도: 통사진은 파우더 원재료 · 영양값을 자주 못 읽음). 막지는 않는다 */}
-    {drafts.length === 0 && bitmap && <p className={styles.blur} role="status">전개도처럼 면이 여러 개인 사진은 면별로 잘라 올리면 더 정확합니다.</p>}
+    {drafts.length === 0 && bitmap && <p className={styles.blur} role="status">전개도처럼 면이 여러 개인 사진은 면별로 잘라 올리면 더 정확함.</p>}
     <div className={styles.actions}>
       <button type="button" onClick={onCancel} className={cx("text-sm text-slate-500 hover:underline")}>← 다른 자료 고르기</button>
       <div className={styles.action_right}>

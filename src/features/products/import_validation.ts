@@ -269,14 +269,14 @@ export function import_value_issue(change: Change): string | undefined {
   // 12/8 채채: 영문 주의 문구 칸에 한글 주의 문구가 들어감 → 영문 칸(영문 제품명 · 조리방법 · 주의 문구)에 한글이 섞이면 넣지 않는다
   if (ENGLISH_FIELDS.has(field) && /[가-힣]/.test(change.value)) return '영문 칸인데 한글 문구. 영문 라벨 자료에서 읽거나 직접 입력';
   if (field === 'label_nutrition' && !Object.values(parse_label_nutrition(change.value).values).some(Boolean)) {
-    return '표시 영양 수치를 읽을 수 없거나 기준이 섞여 있습니다. 기준 하나의 영양표를 선택해 주세요. (미만 · 범위 · 소수 쉼표로 적힌 값은 직접 입력)';
+    return '표시 영양 수치를 읽을 수 없거나 기준이 섞여 있음. 기준 하나의 영양표를 선택 필요. (미만 · 범위 · 소수 쉼표로 적힌 값은 직접 입력)';
   }
   // CTN 크기 뒤에 붙은 골 종류 같은 괄호 설명(예: "(AB골)")은 치수 검사에서 뺀다
   const raw = field === 'ctn_size' ? change.value.trim().replace(/\s*\([^)]*\)\s*$/, '') : change.value.trim();
   if (field === 'ctn_size' && !dimension.test(raw)) return '외박스 가로·세로·높이 세 값 모두 확인 필요.';
   if (field === 'ctn_size' && raw.split(/[×xX*]/).some((part) => Number.parseFloat(part.replace(/,/g, '')) <= 0)) return '외박스 세 치수는 모두 0보다 커야 함.';
-  if (field === 'hs6' && !normalize_hs6(raw)) return 'HS는 숫자 6자리로 입력해 주세요. 예: 190230 또는 1902.30';
-  if (field === 'pallet_ctn_count' && pallet_carton_count(raw) === null) return '팔레트에 적재하는 상자 수를 확인해 주세요. 예: 40 CTN';
+  if (field === 'hs6' && !normalize_hs6(raw)) return 'HS는 숫자 6자리로 입력 필요. 예: 190230 또는 1902.30';
+  if (field === 'pallet_ctn_count' && pallet_carton_count(raw) === null) return '팔레트에 적재하는 상자 수를 확인 필요. 예: 40 CTN';
   if (field === 'hsk10' && (!/^\d+(?:[.-]\d+)*$/.test(raw) || raw.replace(/\D/g, '').length !== 10)) return 'HSK는 숫자 10자리';
   // 12/8 채채: '1,760 g'처럼 천 단위 쉼표 · g 단위도 읽고 kg으로 바꾼다
   if ((field === 'ctn_net_kg' || field === 'ctn_gross_kg' || field === 'unit_gross_g') && weight_value(raw, field === 'unit_gross_g' ? 'g' : 'kg') === null) {

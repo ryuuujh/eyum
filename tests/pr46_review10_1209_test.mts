@@ -43,7 +43,7 @@ function screen(c: { ingredients: string; allergen_checks?: unknown }): Shown[] 
     const input = inside.find((e) => e.type === 'input' && e.props?.['aria-label'])!;
     const box = inside.find((e) => e.type === 'input' && e.props?.type === 'checkbox')!;
     const spans = inside.filter((e) => e.type === 'span');
-    const agree = inside.find((e) => e.type === 'button' && e.children.includes('맞아요'));   // 알레르기 제안의 '○○ 넣기' 단추와 구분
+    const agree = inside.find((e) => e.type === 'button' && e.children.includes('맞음'));   // 알레르기 제안의 '○○ 넣기' 단추와 구분
     return { line: String(spans[0].props!.title), value: input.props!.value ?? '', status: spans[spans.length - 1].props!.style!.color,
       type: (v: string) => input.props!.onChange!({ target: { value: v } }), none: (on: boolean) => box.props!.onChange!({ target: { checked: on } }), agree: agree ? () => agree.props!.onClick!() : undefined };
   });

@@ -112,15 +112,15 @@ function PieceViewer({ pieces, index, onIndex, blurry = [], onClearPiece }: { pi
     <div className={`${styles.piece_nav} ${styles.left_tools}`}>
       {pieces.map((_, i) => { const b = blurry.find((x) => x.piece === i + 1);
         return <button key={i} type="button" aria-pressed={i === index} onClick={() => { setBig(false); onIndex(i); }} className={`${styles.piece_pill} ${b ? styles.piece_blurry : ''}`}
-          title={b ? `흐린 글자가 많아(판독 불가 ${b.count}곳) 이 조각 값은 읽지 않습니다` : undefined}>조각 {i + 1}{b && <span className={styles.piece_dot} aria-hidden="true" />}</button>; })}
+          title={b ? `흐린 글자가 많아(판독 불가 ${b.count}곳) 이 조각 값은 읽지 않음` : undefined}>조각 {i + 1}{b && <span className={styles.piece_dot} aria-hidden="true" />}</button>; })}
     </div>
     {cur && <div className={styles.piece_note}>
-      {cur.skipped ? `흐려서 받아 적지 않은 조각입니다 (판독 불가 ${cur.count}곳). 필요한 값은 등록 화면에 직접 입력해 주세요.`
-        : `판독 불가가 ${cur.count}곳이라 이 조각은 칸에 넣지 않습니다.`}
-      {!cur.skipped && onClearPiece && <button type="button" onClick={() => onClearPiece(cur.piece)} title="이 조각의 판독 불가를 보이는 글자까지 모두 지웁니다. 남은 글은 칸 뽑기에 보냅니다">판독 불가 모두 지우기</button>}
+      {cur.skipped ? `흐려서 받아 적지 않은 조각 (판독 불가 ${cur.count}곳). 필요한 값은 등록 화면에 직접 입력 필요.`
+        : `판독 불가가 ${cur.count}곳이라 이 조각은 칸에 넣지 않음.`}
+      {!cur.skipped && onClearPiece && <button type="button" onClick={() => onClearPiece(cur.piece)} title="이 조각의 판독 불가를 보이는 글자까지 모두 지움. 남은 글은 칸 뽑기에 보냄">판독 불가 모두 지우기</button>}
     </div>}
     <div ref={box} className={`${styles.piece_image} ${styles.left_box} ${big ? styles.piece_big : ''}`}
-      title={big ? '끌어서 이동 · 누르면 원래 크기' : '누르면 그 자리를 확대합니다'} style={{ cursor: big ? 'zoom-out' : 'zoom-in' }}
+      title={big ? '끌어서 이동 · 누르면 원래 크기' : '누르면 그 자리를 확대함'} style={{ cursor: big ? 'zoom-out' : 'zoom-in' }}
       onPointerDown={(e) => { const el = box.current; if (!el) return; drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }; if (big) el.setPointerCapture(e.pointerId); }}
       onPointerMove={(e) => { const el = box.current; const d = drag.current; if (!el || !d || !big) return; if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) { d.moved = true; el.style.cursor = 'grabbing'; } el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y); }}
       onPointerUp={(e) => {
@@ -277,19 +277,19 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
     return out;
   };
   return <div className={`${styles.layout} ${has_find ? styles.has_find : ''}`}>
-    {source_file ? <div className={styles.original_heading} title="원본은 저장하지 않고 이 화면에서만 보여 줍니다">
+    {source_file ? <div className={styles.original_heading} title="원본은 저장하지 않고 이 화면에서만 보여 줌">
       <span className={styles.heading_name}>원본</span>
       <span className={styles.segment}>
         <button type="button" aria-pressed={left === 'source'} onClick={() => setLeft('source')}>{source_pieces.length ? '조각 사진' : '사진'}</button>
         <button type="button" aria-pressed={left === 'text'} onClick={() => setLeft('text')}>처음 받아 적은 글</button>
       </span>
-    </div> : <div className={styles.original_heading} title="원래 글은 저장하지 않고 이 화면에서만 보여 줍니다"><span className={styles.heading_name}>원래 글</span></div>}
+    </div> : <div className={styles.original_heading} title="원래 글은 저장하지 않고 이 화면에서만 보여 줌"><span className={styles.heading_name}>원래 글</span></div>}
     {show_source && has_pieces ? <PieceViewer pieces={source_pieces} index={piece} onIndex={show_piece} blurry={blurry} onClearPiece={clear_piece_unclear} />
       : show_source ? <div className={styles.original_box}><SourceView file={source_file!} /></div>
       : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
       <span className={styles.heading_name}>AI로 보낼 글</span>
-      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냅니다. (보이는 글자: …)는 참고용이라 보내지 않습니다' : '고친 그대로 보냅니다'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
+      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냄. (보이는 글자: …)는 참고용이라 보내지 않음' : '고친 그대로 보냄'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
       {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
       {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>
@@ -297,17 +297,17 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       {leftovers.length > 0 && <div><b className={styles.find_left}>가리지 못한 내용 {leftovers.length}</b>
         {leftovers.map((l, i) => <button key={l.sample} type="button" className={styles.find_chip} onClick={() => jump(`[data-left="${i}"]`, 0, l.sample)} title="눌러서 찾아간 뒤 선택하고 [선택한 글 가리기]로 가리기">{l.name} &quot;{l.sample}&quot;</button>)}
       </div>}
-      {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있습니다. 원본과 대조해 주세요">확인할 낱말 {suspects.length}</b>
+      {suspects.length > 0 && <div><b className={styles.find_suspect} title="AI가 흐린 글자를 비슷한 말로 바꿔 적었을 수 있음. 원본과 대조 필요">확인할 낱말 {suspects.length}</b>
         {suspects.map((w, i) => <button key={w.found} type="button" className={styles.find_chip} onClick={() => { show_piece_of(clean.indexOf(w.found)); jump(`[data-suspect="${i}"]`, 0, w.found); }}
-          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않습니다' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증이나 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
+          title={w.expected ? (w.reason === 'similar_known' ? `등록된 값: ${w.expected}` : w.reason === 'bad_barcode' ? '13자리 바코드의 끝자리 검증 숫자가 맞지 않음' : w.expected) : w.reason === 'unknown_cert' ? '등록된 인증이나 흔한 인증 이름에 없음' : w.reason === 'unknown_allergen' ? '알레르기 표시 대상 목록에 없음' : '원산지 목록에 없음'}>
           {has_pieces && piece_at(clean.indexOf(w.found)) > 0 && <span className={styles.chip_piece}>조각 {piece_at(clean.indexOf(w.found))}</span>}
           {w.found}{w.expected ? ` ≈ ${w.expected}` : ''}</button>)}
       </div>}
-      {unclear_count > 0 && <div><b className={styles.find_unclear} title="노란 칸을 누르면 보이는 글자까지 통째로 선택됩니다. 원본을 보고 바로 고쳐 쓰세요">[판독 불가] {unclear_count}곳</b>
+      {unclear_count > 0 && <div><b className={styles.find_unclear} title="노란 칸을 누르면 보이는 글자까지 통째로 선택됨. 원본을 보고 바로 고쳐 쓰기">[판독 불가] {unclear_count}곳</b>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(-1)} aria-label="이전 판독 불가">◀</button>
         <button type="button" className={styles.find_chip} onClick={() => next_unclear(1)}>{unclear_count > 1 ? (unclear_at < 0 ? `찾아가기 (${unclear_count}곳)` : `다음 (${Math.min(unclear_at, unclear_count - 1) + 1}/${unclear_count})`) : '찾아가기'}</button>
-        <button type="button" className={styles.find_chip} onClick={remove_unclear} title="필요 없는 판독 불가를 보이는 글자까지 지웁니다. 남는 글이 없으면 그 줄을 지웁니다">{unclear_at < 0 ? '첫 자리 지우기' : '이 자리 지우기'}</button>
-        <span className={styles.heading_note}>노란 칸을 누르면 통째로 선택돼 바로 고쳐 쓸 수 있어요</span>
+        <button type="button" className={styles.find_chip} onClick={remove_unclear} title="필요 없는 판독 불가를 보이는 글자까지 지움. 남는 글이 없으면 그 줄을 지움">{unclear_at < 0 ? '첫 자리 지우기' : '이 자리 지우기'}</button>
+        <span className={styles.heading_note}>노란 칸을 누르면 통째로 선택되어 바로 고쳐 쓰기 가능</span>
       </div>}
     </div>}
     <div ref={edit_box} className={`${styles.edit} ${has_pieces ? styles.edit_fixed : ''} ${has_find ? '' : styles.edit_full}`}>
@@ -352,7 +352,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       {float_at?.kind === 'mask' && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
         onMouseDown={(event) => event.preventDefault()} onClick={() => { onMask(); setFloatAt(null); }}>선택한 글 가리기</button>}
       {float_at?.kind === 'unclear' && <button type="button" className={styles.float_mask} style={{ left: float_at.x, top: float_at.y }}
-        title="필요 없는 판독 불가를 보이는 글자까지 지웁니다 (Delete 키도 됩니다)"
+        title="필요 없는 판독 불가를 보이는 글자까지 지움 (Delete 키도 됨)"
         onMouseDown={(event) => event.preventDefault()} onClick={() => { remove_unclear_at(float_at.at ?? 0); setFloatAt(null); }}>지우기</button>}
     </div>
   </div>;

@@ -144,7 +144,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     if (pieces.length) pieces.forEach((p) => fd.append('piece', p.file));
     else {
       let sent = files[i];
-      if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없습니다. png나 jpg로 다시 저장해 올려 주세요.'], state: 'failed' }); return; }
+      if (is_image_file(sent)) try { sent = await shrink_image(sent); } catch { patch(i, { warnings: ['사진을 열 수 없음. png나 jpg로 다시 저장해 올리기.'], state: 'failed' }); return; }
       fd.append('file', sent);
     }
     let r: Awaited<ReturnType<typeof prepare_material>>;
@@ -370,8 +370,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
               <p style={{ margin: 0, fontWeight: 700 }}>{title} · {selected ? `✓ ${selected}개 넣기로 함` : `${eligible.length || rows.length}개는 한 번에 고르는 항목`}</p>
               <p style={{ margin: '0.125rem 0 0', fontSize: '0.75rem', color: '#55615b' }}>
                 {reason || !eligible.length ? (exclusion ?? '적용할 영양값 없음')
-                  : selected ? '아래 표에서 ✓ 적용으로 보이는 줄이 들어가요. 빼려면 오른쪽 단추를 누르세요.'
-                  : `아래 표에서 '미선택'으로 보이는 영양 줄은 하나씩 체크하지 않고 이 단추로 한꺼번에 넣어요. ${confirmation_note}`}
+                  : selected ? '아래 표에서 ✓ 적용으로 보이는 줄이 들어감. 빼려면 오른쪽 단추를 누르기.'
+                  : `아래 표에서 '미선택'으로 보이는 영양 줄은 하나씩 체크하지 않고 이 단추로 한꺼번에 넣음. ${confirmation_note}`}
               </p>
             </div>
             {action}
@@ -404,7 +404,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             <p>{visible_reason}</p>
             {trustable && <div style={{ marginTop: '0.4rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
               <button type="button" disabled={pending} className={cx(ui.btnSmallSecondary)} onClick={() => trust_file(i)}>{pending ? '다시 읽는 중…' : '이 제품 자료로 읽기'}</button>
-              <span>같은 칸 값이 다른 파일과 다르면 위에서 어느 값을 쓸지 고르게 돼요</span>
+              <span>같은 칸 값이 다른 파일과 다르면 위에서 어느 값을 쓸지 고르게 됨</span>
             </div>}
           </div>}
           {!out && issues.length > 0 && <div className={cx("mb-2 px-1")}>
@@ -490,8 +490,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           <section className={cx("mb-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800")}>
             <p className={cx("font-semibold")}>자료에 나온 새 구성품 · {comp_rows.length}개</p>
             <p className={cx("mb-2 text-xs text-slate-600")}>
-              {known_comps.length ? '이 제품에 아직 없는 구성품이에요.' : '새 제품이라 자료에 나온 구성품을 모두 새로 만들어요.'}
-              {' '}같은 구성품이 영어와 한국어처럼 이름만 다르게 나왔으면 &lsquo;처리&rsquo;에서 합칠 구성품을 고르세요. 합치면 두 자료의 값이 한 구성품에 들어가고 이름은 합친 쪽 이름을 써요.
+              {known_comps.length ? '이 제품에 아직 없는 구성품임.' : '새 제품이라 자료에 나온 구성품을 모두 새로 만듦.'}
+              {' '}같은 구성품이 영어와 한국어처럼 이름만 다르게 나왔으면 &lsquo;처리&rsquo;에서 합칠 구성품을 고르기. 합치면 두 자료의 값이 한 구성품에 들어가고 이름은 합친 쪽 이름을 씀.
             </p>
             <div className={styles.pick_list}>
               {comp_rows.map((r) => (
@@ -504,12 +504,12 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                         {r.into && !r.options.some((o) => o.value === r.value) && <option value={r.value}>{r.into.to}에 합치기</option>}
                         {r.options.map((o) => <option key={o.value} value={o.value}>{o.label}에 합치기</option>)}
                       </select>
-                    ) : <span className={cx("text-slate-700")}>새 구성품으로 만들어요</span>}
+                    ) : <span className={cx("text-slate-700")}>새 구성품으로 만듦</span>}
                     <span className={cx("text-xs text-slate-500")}>
-                      {r.into ? `${r.into.auto ? '이름 뜻이 같아 자동으로 합침. ' : ''}값은 ${r.into.to} 칸에 들어가요`
-                        : r.gets.length ? `${r.gets.join(' · ')} 값도 여기에 들어가요`
+                      {r.into ? `${r.into.auto ? '이름 뜻이 같아 자동으로 합침. ' : ''}값은 ${r.into.to} 칸에 들어감`
+                        : r.gets.length ? `${r.gets.join(' · ')} 값도 여기에 들어감`
                         : '저장하면 구성품 탭에 새로 생겨요'}
-                      {r.into?.auto && <> · <button type="button" onClick={() => choose_comp(r.name, '')} style={{ background: 'none', border: 0, padding: 0, color: '#185b48', fontWeight: 600, cursor: 'pointer', font: 'inherit' }}>다른 구성품이에요</button></>}
+                      {r.into?.auto && <> · <button type="button" onClick={() => choose_comp(r.name, '')} style={{ background: 'none', border: 0, padding: 0, color: '#185b48', fontWeight: 600, cursor: 'pointer', font: 'inherit' }}>다른 구성품</button></>}
                     </span>
                   </div>
                 </div>
@@ -520,11 +520,11 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
         )}
         {conflicts.length > 0 && (
           <section className={cx("mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800")}>
-            <p className={cx("font-semibold")}>자료마다 값이 다릅니다 · {conflicts.length}개 항목</p>
-            <p className={cx("mb-2 text-xs text-slate-600")}>항목마다 쓸 값 하나를 고르세요. 보류하면 이번에는 넣지 않고 지금 값(빈 칸이면 빈 칸) 그대로 둬요.</p>
+            <p className={cx("font-semibold")}>자료마다 값이 다름 · {conflicts.length}개 항목</p>
+            <p className={cx("mb-2 text-xs text-slate-600")}>항목마다 쓸 값 하나를 고르기. 보류하면 이번에는 넣지 않고 지금 값(빈 칸이면 빈 칸) 그대로 둠.</p>
             {packaging_files.length > 1 && (
               <div className={cx("mb-2")}>
-                <p className={cx("text-xs text-slate-600")}>포장 값(입수, 중량, 크기)은 한 파일 것으로 한꺼번에 고를 수 있습니다.</p>
+                <p className={cx("text-xs text-slate-600")}>포장 값(입수, 중량, 크기)은 한 파일 것으로 한꺼번에 고를 수 있음.</p>
                 {packaging_files.map((idx) => <button key={idx} type="button" className={cx(ui.btnSmallSecondary)} onClick={() => pick_packaging(idx)}>{shown_name(items, idx)} 포장값 사용</button>)}
               </div>
             )}
@@ -558,7 +558,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             </div>
           </section>
         )}
-        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있습니다.</p>}
+        {shown.some((it) => Object.keys(it.hold).length > 0) && <p className={cx("mb-3 text-xs text-slate-600")}>파일 상세에서 적용할 항목과 제외 사유를 확인할 수 있음.</p>}
         {shown.some((it) => it.result!.warnings.some((w) => w.startsWith('AI 키가 없어'))) && <p className={cx("mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>AI 키 없음: 시연용 코드 읽기. &quot;항목 이름 + 값&quot; 형식만 읽어 실제 AI보다 누락 가능.</p>}
         <div className={active_file === null ? undefined : styles.preview}>
           <div className={cx(styles.file_list, "min-w-0 space-y-3")}>{file_previews.map(({ summary }) => summary)}</div>
@@ -635,7 +635,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 <option value="">제품 선택</option>
                 {product_sections[i].map(({ product }, index) => <option key={index} value={index}>{product}</option>)}
               </select>
-              <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽습니다.</span>
+              <span className={cx("text-xs text-slate-500")}>선택한 제품 구간만 읽음.</span>
             </label>}
           </li>
         ))}
@@ -667,7 +667,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
                 {it.warnings.length === 0 && needs_check(it) && (
                   <label className={popup.confirm_box}>
                     <input type="checkbox" checked={it.confirmed} onChange={(e) => patch(i, { confirmed: e.target.checked })} />
-                    가린 글을 확인했습니다. 이 글만 AI로 보냄
+                    가린 글을 확인함. 이 글만 AI로 보냄
                   </label>
                 )}
               </div>

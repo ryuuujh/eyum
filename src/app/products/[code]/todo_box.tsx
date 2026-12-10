@@ -243,7 +243,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
           {more ? '접기' : `나머지 ${hidden}줄 더 보기`}
         </button>
       )}
-      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-amber-200 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라옵니다.</p>}
+      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-amber-200 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라옴.</p>}
     </section>
   );
 }

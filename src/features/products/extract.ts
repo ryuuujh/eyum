@@ -132,8 +132,8 @@ export async function file_to_text(name: string, buf: ArrayBuffer): Promise<{ te
       if (column_table) return [...table_lines(columns, clean.rows), ...(valid.length < rows.length ? [orphan_row_marker] : [])];
       return [head, ...rows].flatMap((row, i) => row.length === 2 ? table_lines([], [clean.rows[i]]) : [row.filter(Boolean).join(' | ')]);
     });
-    if (text == null) throw new MaterialReadError('Word 파일을 열 수 없습니다. .docx 형식인지 확인하고 다시 저장해 올려 주세요.');
-    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못했습니다. 문서 속 사진은 png나 jpg로 저장해 따로 올려 주세요.');
+    if (text == null) throw new MaterialReadError('Word 파일을 열 수 없음. .docx 형식인지 확인하고 다시 저장해 올리기.');
+    if (!text.trim()) throw new MaterialReadError('Word 본문에서 읽을 수 있는 글자를 찾지 못함. 문서 속 사진은 png나 jpg로 저장해 따로 올리기.');
     return { text: text.trim(), dropped };
   }
   if (/\.xlsx$/i.test(name)) {
@@ -301,7 +301,7 @@ function eml_to_text(raw: string): string {
 export class MaterialReadError extends Error {}
 
 export class ScannedPdfError extends MaterialReadError {
-  constructor() { super('이 PDF는 스캔본이라 글자를 읽거나 민감정보를 가릴 수 없습니다. 필요한 내용을 붙여 넣거나 글자를 선택할 수 있는 PDF를 올려 주세요.'); }
+  constructor() { super('이 PDF는 스캔본이라 글자를 읽거나 민감정보를 가릴 수 없음. 필요한 내용을 붙여 넣거나 글자를 선택할 수 있는 PDF를 올리기.'); }
 }
 
 /** 자료 속 제품명이 이 제품인지: 같거나, 이름 뒤에 규격(160g)·괄호만 더 붙은 경우만. '매운맛'처럼 말이 더 붙으면 다른 제품 (12/2 리뷰: 테스트 떡볶이 매운맛 350g이 테스트 떡볶이에 들어감) */
@@ -427,7 +427,7 @@ export type ExcludedKind = 'product';
 // trust_product: 담당자가 '이 제품 자료가 맞아요'를 눌러 다시 읽을 때. 제품명 · 맛 · 영문명 · 관계 검사를 건너뛰고 값을 돌려준다 (적용은 사람이 고른다)
 export async function extract_from_text(raw: string, d: ProductDetail, dropped: string[] = [], masks_in: unknown = {}, filename = '', scope?: FormTab[], from_image = false, trust_product = false) {
   const orphan_rows = raw.split(/\r?\n/).filter((line) => line.trim() === orphan_row_marker);
-  const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외했습니다.';
+  const orphan_warning = '표에서 제품명이 비어 있는 행 또는 소속이 불분명한 행을 제외함.';
   if (orphan_rows.length) raw = raw.split(/\r?\n/).filter((line) => line.trim() !== orphan_row_marker).join('\n');
   const csv = /\.csv$/i.test(filename);
   const product_rows = split_by_product(raw, csv);
@@ -616,7 +616,7 @@ async function extract_single_material(raw: string, d: ProductDetail, dropped: s
     }) || r.mentioned_products.some((n) => same_product_name(n, current) || matches_component(n));
     if (!related) { const out = reject_name(`현재 제품 · 등록 구성품과의 관계 확인 불가로 값 적용 불가. 현재 제품의 메모라면 자료 첫 줄에 “제품명: ${current}”를 적고 다시 읽기`); if (out) return out; }
   }
-  if (others.length && !trust_product) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없습니다. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽어 주세요.`);
+  if (others.length && !trust_product) return reject(`여러 제품(${[...new Set(r.mentioned_products)].join(', ')})의 구간을 구분할 수 없음. 등록할 제품 구간만 복사해 붙여 넣거나 각 구간의 첫 줄에 제품명을 표시해 다시 읽기.`);
   const bases = nutrition_basis_units(s.text);
   let changes = to_changes(r, catalog, masks, s.text, filename);
   // 12/9 채채: 새 등록에서 떡볶이떡 성적서가 제품명 '새 제품'을 읽음(AI가 빈 제품 이름을 그대로 적음) → 자료에 없는 제품명은 버린다
