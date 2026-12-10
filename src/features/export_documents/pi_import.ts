@@ -415,6 +415,12 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
 
   // 품목 표 (머리글: 영어·한국어·프랑스어, 12/07 요청으로 단가 머리글을 넓힘)
   // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
+  // 주문표 아래에 붙는 다른 표의 제목 줄 (포장명세·선적 표시 등). 칸 하나에 제목만 있고 나머지 칸은 비어 있는 줄
+  const OTHER_TABLE_TITLE = /^(packing\s*(list|details?|specifications?)|p\s*\/\s*l|weight\s*(list|details?)|shipping\s*marks?|포장\s*명세(서)?|포장\s*내역|패킹\s*리스트|liste\s*de\s*colisage|colisage)\s*[:：]?$/i;
+  const is_other_table_title = (row: unknown[] | undefined) => {
+    const cells = (row ?? []).map((c) => String(c ?? "").trim()).filter(Boolean);
+    return cells.length === 1 && OTHER_TABLE_TITLE.test(cells[0].normalize("NFKC"));
+  };
   const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
   const head_cols = (row: unknown[] | undefined) => {
     const l = (row ?? []).map((t) => String(t || "").toLowerCase());
@@ -452,6 +458,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     for (let k = r + 1; k < R; k++) {
       const d = at(k, di), row = (g[k] ?? []).join(" ");
       if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
+      if (is_other_table_title(g[k])) break;
       if (is_head_row(g[k])) { if (same_head(g[k])) continue; break; }
       body_rows.push(g[k] ?? []);
     }
@@ -471,6 +478,9 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       const q = is_formula_text(at(k, qi)) ? null : parse_qty(at(k, qi), style);
       // 품목 사이의 완전히 빈 줄(띄어 쓴 줄)은 건너뛴다 (2026-12-10 CI/PL 실행 점검: 빈 줄 1개 뒤 품목이 말없이 빠짐).
       // 품명·수량 없이 다른 글이 있는 줄(은행·비고 등 다음 구역)이나 빈 줄 3개가 이어지면 표가 끝난 것으로 본다
+      // "Packing List"·"포장명세" 같은 다른 표 제목을 만나면 앞 빈 줄·뒤 머리글 모양과 관계없이 주문 집계를 끝낸다
+      // (#48 11ad282 재확인 1: 바로 아래 같은 열 제목의 Packing List 수량이 더해져 10개가 20개)
+      if (q == null && is_other_table_title(g[k])) break;
       if (!d && q == null) {
         if ((g[k] ?? []).every((c) => !String(c ?? "").trim())) { if (x.items.length && ++blank_run >= 3) break; continue; }
         if (x.items.length) break;

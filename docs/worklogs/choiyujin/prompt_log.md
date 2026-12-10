@@ -1419,3 +1419,12 @@
   - 6 `storage.ts` `save_store`: 계정별 자리 먼저 쓰고 실패하면 false, 공통 자리에만 있던 다른 계정 값은 덮기 전에 그 계정 자리로 옮김. 화면은 자동 저장 실패 시 [임시 저장] 안내
   - 시험: 검토자 시험 3개를 `tests/qa48_pi_origin_75a6202_test.mts`(전화 비교 호출에 `'fr'`만 더함)·`qa48_account_followup_test.mts`·`qa48_account_capacity_test.mts`로 넣음, `tests/pr48_recheck_test.mts` 5건 추가. 명세 PI 표·전화, 저장 권한 표, 원산지 표기, 검증 행
 - 남은 점: 검토자 격리 DB 시험 `qa48_save_races.mjs`는 PGlite가 없어 넣지 않음. 3·4 화면 흐름과 실제 Supabase의 `payload->>save_token` 필터 확인
+
+## 2026-12-10 / PR #48 재확인 반영 (11ad282 재확인표)
+
+- 요청: 머지 전 1 주문표 바로 아래 같은 열 제목의 Packing List가 붙으면 주문 10개가 CI에 20개로 들어감 → Packing List 제목에서 주문 집계 종료 2 이전 판 자동 저장을 옮길 공간이 부족하면 기존 값 보존
+- 바뀐 점
+  - 1 `pi_import.ts`: 칸 하나에 다른 표 제목만 있는 줄(Packing List·Packing Details·P/L·포장명세서 등)을 `is_other_table_title`로 판별해, 수량이 없으면 앞 빈 줄·뒤 머리글과 관계없이 품목 집계와 숫자 형식 판단 범위를 끝냄. 같은 주문표 머리글 반복(페이지 나눔)은 그대로 이어 읽음
+  - 2 `storage.ts` `save_store`: 다른 계정 값을 그 계정 자리로 옮기지 못하면 공통 자리를 쓰지 않고 false. 이 계정 값은 자기 자리에 남음
+  - 시험: 검토자 시험 2개를 `tests/qa48_packing_11ad282_test.mts`(CSV 파일 이름만 바꿈)·`qa48_quota_upgrade_11ad282_test.mts`로 넣음, `tests/pr48_11ad282_test.mts` 2건(제목 표기 변형, 페이지 나눔 유지, 수량 있는 "Packing List" 품목, B 값 이어 쓰기). 명세 PI 표·자동 저장 행·검증 행
+- 남은 점: 검토표의 DB 번호 조율 — #48 `20261210000100_export_document_saves.sql`과 HOME #51 `20261210000100_eyum_member_names.sql`이 같은 번호. 각 환경 적용 이력을 확인한 뒤 DB 담당과 번호를 맞춰야 해서 이번에 파일 이름은 바꾸지 않음

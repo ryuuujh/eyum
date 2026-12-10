@@ -1236,3 +1236,12 @@
   - 고친 뒤: 검토자 시험 7건 통과(전화 시험은 비교 함수에 수출국 'fr'을 넘기게 한 줄 바꿈 — 수출국을 모르면 한쪽만 국가번호인 번호의 나라를 알 수 없음), 용량 시험 75자 복원. 새 시험 5건 통과(Packing List 다른 머리글은 여전히 멈춤, "Vietnam（KR）"은 정할 수 없음, 임시 저장 삭제 필터 `payload->>save_token`·null·0행이면 DraftChangedError, 브라우저 저장소도 표시 다르면 안 지움, 같은 나라 국내·국제 표기 동일·수출자 +82, 이전 판 값 이관)
   - 일반 Node 조건 전체 485건 중 통과 484·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
 - 미검증: 검토자 격리 DB 시험 `qa48_save_races.mjs`(PGlite 미설치로 실행 안 함), 재검토 3·4 화면 확인 창 흐름(코드·가짜 클라이언트 시험만), 실제 Supabase에서 jsonb 경로 필터 동작
+
+## 2026-12-10 / PR #48 재확인 반영 (11ad282 재확인표)
+
+- 수행 방법: 검토자 재현 시험 `check_packing.mts`·`quota_upgrade.mts`를 고치기 전·후로 실행, `tests/pr48_11ad282_test.mts`, 일반 Node 조건 `tests/*_test.mts` 전체, `npm run typecheck`, eslint
+- 관찰한 결과
+  - 고치기 전(검토표 기준): Rice Cake 두 줄·CI 20개, 이관 공간 부족 시 false인데 공통 자리 B·A 바이어 빈칸
+  - 고친 뒤: `PI rows: [Rice Cake, 10] CI quantity: 10`, `{ ok: false, commonOwner: 'A', after: 'Original A buyer' }`. 새 시험 2건 통과
+  - 일반 Node 조건 전체 489건 중 통과 488·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
+- 미검증: 화면에서 PI 파일을 열어 확인 창 행 수 확인, 실제 브라우저 저장 한도에서의 동작, DB 마이그레이션 번호 조율(담당 확인 필요)

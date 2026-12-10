@@ -151,6 +151,7 @@ export function save_store(store: CiplStore, owner = "local"): boolean {
   // 1) 계정별 자리 먼저 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 실패하면 false → 화면이 알린다 (#48 75a6202 재검토 6: 실패해도 true였음)
   let ok = true;
   try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify(own)); } catch { ok = false; }
+  let moved = true;
   try {
     // 2) 공통 자리를 다른 계정 값 위에 덮기 전에, 그 계정 자리가 아직 없으면 옮겨 둔다
     //    (계정별 자리가 생기기 전 판이 공통 자리에만 남긴 값, #48 75a6202 재검토 6)
@@ -160,7 +161,9 @@ export function save_store(store: CiplStore, owner = "local"): boolean {
       void _legacy;
       window.localStorage.setItem(owner_store_key(owner_of_saved(latest)), JSON.stringify({ ...prev, owner: owner_of_saved(latest) }));
     }
-  } catch { ok = false; }
+  } catch { ok = false; moved = false; }
+  // 다른 계정 값을 옮기지 못했으면(저장 공간 부족 등) 공통 자리를 덮지 않는다. 덮으면 그 계정 값이 사라진다 (#48 11ad282 재확인 2)
+  if (!moved) return false;
   try {
     // 3) 공통 자리(마지막 작업 값). 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
