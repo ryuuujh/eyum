@@ -24,15 +24,15 @@ const screen=(c,k,over)=>{
 for(const k of ['unit','outer']){
  test(`SG ${k}: LOT 끄고 대체 표시 확인이 없으면 라벨 검토 결과(조치 필요)에 뜨고 최종 저장을 막는다 · 확인하면 사라진다`,()=>{
   const bad=screen('sg',k);
-  assert.ok(bad.errors.some(x=>x.includes('로트 번호 생략 불가')),bad.errors.join('|'));
+  assert.ok(bad.errors.some(x=>x.includes('LOT 번호 미입력')),bad.errors.join('|'));
   const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('2026-01-30')),JSON.stringify(item));
   assert.ok(final_save_blockers({missing_inputs:bad.missing,result:bad.result}).some(b=>b.id==='input_errors'));
   const ok=screen('sg',k,{lot_alternative:true});
-  assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));assert.ok(!ok.result.action.some(a=>a.lines.some(x=>x.includes('로트 번호 생략 불가'))));
+  assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));assert.ok(!ok.result.action.some(a=>a.lines.some(x=>x.includes('LOT 번호 미입력'))));
  });
  test(`FR ${k}: LOT 끄고 유효한 기한이 없으면 뜨고, 일·월이 있는 유효한 기한이면 뜨지 않는다`,()=>{
   const bad=screen('fr',k,{expiry_at:entry('2026-12')});
-  assert.ok(bad.errors.some(x=>x.includes('로트 번호 생략 불가')&&x.includes('프랑스')),bad.errors.join('|'));
+  assert.ok(bad.errors.some(x=>x.includes('LOT 번호 미입력')&&x.includes('프랑스')),bad.errors.join('|'));
   assert.ok(bad.result.action.some(a=>a.id==='input_errors'));
   const ok=screen('fr',k);
   assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));
@@ -41,8 +41,8 @@ for(const k of ['unit','outer']){
 test('FR: 기한이 비어 있어 빨간 칸(기한)이 있어도 LOT 생략 불가 사유는 따로 표시된다(12/9 변경: 기한 빈칸과 LOT 요건은 다른 원인)',()=>{
  const s=screen('fr','unit',{expiry_at:entry('')});
  assert.ok(s.missing.includes('기한'));
- assert.ok(s.errors.some(x=>x.includes('로트 번호 생략 불가')&&x.includes('프랑스')),s.errors.join('|'));
- assert.ok(s.result.action.some(a=>a.id==='input_errors'&&a.lines.some(x=>x.includes('로트 번호 생략 불가'))));
+ assert.ok(s.errors.some(x=>x.includes('LOT 번호 미입력')&&x.includes('프랑스')),s.errors.join('|'));
+ assert.ok(s.result.action.some(a=>a.id==='input_errors'&&a.lines.some(x=>x.includes('LOT 번호 미입력'))));
  assert.ok(final_save_blockers({missing_inputs:s.missing,result:s.result}).some(b=>b.id==='input_errors'));
 });
 
@@ -53,7 +53,7 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k}: 새 
  const p=product(),inp={...initial_production(p,c,k),date_type:product_date_type(p)??'use_by'};
  assert.equal(inp.batch_id,'');assert.equal(inp.lot_enabled,false);
  const problem=lot_omission_problem(p,c,inp,'2026-12-09');
- assert.ok(problem&&problem.startsWith('로트 번호 생략 불가'),String(problem));
+ assert.ok(problem&&problem.startsWith('LOT 번호 미입력'),String(problem));
  const missing=required_missing(inp,'12개월',true);
  const result=label_review_result({evidence:null,review:null,missing_inputs:missing,missing_fields:[],rows:[],held_reasons:[],extra_input_errors:[problem]});
  const item=result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.includes(problem));

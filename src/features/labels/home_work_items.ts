@@ -57,7 +57,7 @@ export class HomeWorkError extends Error {
   // not_ready(12/8, 발견 사항 34): 라벨 작업 저장 표가 아직 적용되지 않아 조회할 수 없음(= 작업이 없다·모두 완료라는 뜻이 아님). HOME은 '조회 실패'와 구분해 '저장 기능 준비 중'으로 보일 수 있다(선택, 없어도 기존처럼 실패로 처리됨).
   readonly code: "auth_unavailable" | "query_failed" | "not_ready";
   constructor(code: "auth_unavailable" | "query_failed" | "not_ready") {
-    super(code === "auth_unavailable" ? "라벨링 작업 조회를 위한 로그인 확인에 실패했습니다." : code === "not_ready" ? "라벨링 저장 기능이 아직 준비 중입니다." : "라벨링 작업을 불러오지 못했습니다.");
+    super(code === "auth_unavailable" ? "라벨링 작업 조회용 로그인 확인 실패" : code === "not_ready" ? "라벨링 저장 기능 준비 중" : "라벨링 작업 불러오기 실패");
     this.name = "HomeWorkError"; this.code = code;
   }
 }
@@ -148,6 +148,9 @@ export function create_home_bridge(deps: HomeBridgeDeps) {
     if (!deps.db_configured() || (observed !== undefined && observed !== user_id)) return;
     mutations += 1;
     if (!db_cache || db_cache.user_id !== user_id) return;
+    // 12/10(PR #40 검토 7): 이미 저장된 결과 저장본을 수정한 저장(revision 2 이상)은 내 임시저장을 지우지 않으므로 작성 중 목록을 건드리지 않는다.
+    // 새 결과 저장(revision 1)만 같은 작업 키의 임시저장이 정리되므로 목록에서 뺀다.
+    if (work.state === "final" && typeof work.revision === "number" && work.revision > 1) return;
     const rest = db_cache.items.filter(item => item.work_id !== work.key);
     const item = work.state === "temp" ? to_work_item(work) : null;                     // 최종 저장: 작성 중에서 제외
     db_cache = { user_id, items: (item ? [...rest, item] : rest).sort(by_recent) };

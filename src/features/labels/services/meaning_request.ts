@@ -35,15 +35,15 @@ export const meaning_request_text = (req: MeaningRequest): string => req.items.m
 // 서버: 브라우저가 보낸 본문을 요청으로 정리한다(제품 코드는 서버가 따로 읽어 승인 대조). 길이·개수·형식 제한.
 export function prepare_meaning_request(body: unknown): { ok: true; code: string; req: MeaningRequest } | { ok: false; status: 'bad_request' | 'too_large'; message: string } {
   const { code, country, items } = (body ?? {}) as { code?: unknown; country?: unknown; items?: unknown };
-  if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg') || !Array.isArray(items)) return { ok: false, status: 'bad_request', message: '제품 코드·수출국·문구 목록이 필요해요.' };
-  if (!items.length) return { ok: false, status: 'bad_request', message: '한국어 뜻을 확인할 문구가 없어요.' };
-  if (items.length > meaning_max_items) return { ok: false, status: 'too_large', message: '한 번에 확인할 수 있는 문구 수를 넘었어요.' };
+  if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg') || !Array.isArray(items)) return { ok: false, status: 'bad_request', message: '제품 코드·수출국·문구 목록 필요' };
+  if (!items.length) return { ok: false, status: 'bad_request', message: '한국어 뜻 확인 대상 문구 없음' };
+  if (items.length > meaning_max_items) return { ok: false, status: 'too_large', message: '1회 확인 가능 문구 수 초과' };
   const seen = new Set<string>(), out: MeaningItem[] = [];
   for (const x of items) {
     const { id, text } = (x ?? {}) as { id?: unknown; text?: unknown };
-    if (typeof id !== 'string' || !id || seen.has(id) || skip_keys.includes(id) || typeof text !== 'string' || !text.trim()) return { ok: false, status: 'bad_request', message: '문구 형식이 맞지 않아요.' };
-    if (text.length > meaning_max_chars) return { ok: false, status: 'too_large', message: '문구가 너무 길어요.' };
-    if (has_hangul(text)) return { ok: false, status: 'bad_request', message: '한국어가 섞인 문구는 한국어 뜻 확인 대상이 아니에요.' };
+    if (typeof id !== 'string' || !id || seen.has(id) || skip_keys.includes(id) || typeof text !== 'string' || !text.trim()) return { ok: false, status: 'bad_request', message: '문구 형식 오류' };
+    if (text.length > meaning_max_chars) return { ok: false, status: 'too_large', message: '문구 길이 초과' };
+    if (has_hangul(text)) return { ok: false, status: 'bad_request', message: '한국어가 섞인 문구는 한국어 뜻 확인 대상 아님' };
     seen.add(id); out.push({ id, text: text.normalize('NFC').trim(), lang: country === 'fr' ? 'fr' : 'en' });
   }
   return { ok: true, code: code.trim(), req: { country, items: out } };

@@ -155,7 +155,7 @@ test('46 제조일이 비어 있는 채 직접 입력한 유효한 기한은 제
   const r=expiry_on_date_change(prev,{...prev,manufactured_enabled:true},'12개월',loaded);
   assert.equal(r.input.expiry_at.value,'2027-06-30',`${c}/${k} loaded=${loaded}`);assert.equal(r.input.expiry_manual,true,'자동 계산으로 오인되지 않게 직접 입력으로 고정');
   assert.equal(with_auto_expiry(r.input,'12개월').expiry_at.value,'2027-06-30','화면 렌더의 자동 계산이 지우지 않음');assert.equal(expiry_is_manual(r.input,'12개월'),true);
-  assert.ok(r.note&&r.note.includes('자동 계산하지 않고'),'자동 계산됐다고 표시하지 않음');assert.equal(r.input.manufactured_at.value,'','실제 제조일을 만들어 내지 않음');
+  assert.ok(r.note&&r.note.includes('자동 계산 안 함'),'자동 계산됐다고 표시하지 않음');assert.equal(r.input.manufactured_at.value,'','실제 제조일을 만들어 내지 않음');
  }
  // 수정 전 동작(참고): 고정하지 않으면 렌더의 자동 계산이 기한을 지운다
  const prev=off_with_manual('fr','unit');assert.equal(with_auto_expiry({...prev,manufactured_enabled:true},'12개월').expiry_at.value,'','고정 없이는 지워짐(46번 원인)');
@@ -397,7 +397,7 @@ test('44 목록 새로고침은 가장 나중 요청만 반영하고(옛 응답 
  assert.equal(db.label_works.length,1,'새로고침은 서버 행을 바꾸지 않음');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("const refreshed=ok?false:await refresh_works();"));
- assert.ok(ws.includes('목록을 새로 불러왔으니 최신 상태를 확인한 뒤')&&ws.includes('목록을 새로 불러오지 못했어요. [이전 작업]을 다시 열어'),'새로고침 성공·실패에 맞는 안내');
+ assert.ok(ws.includes('목록 새로 조회 완료 · 최신 상태 확인 후 재시도')&&ws.includes('목록 조회 실패 · [이전 작업]을 다시 열어 최신 상태 확인'),'새로고침 성공·실패에 맞는 안내');
  assert.ok(ws.includes('set_works(old=>old===null?old:r.list)'),'그사이 목록을 닫았으면 다시 열지 않음');
 });
 test('44 계정이 바뀐 뒤 도착한 목록 응답은 failed(AccountChangedError)로 처리되어 화면에 반영되지 않는다',async()=>{

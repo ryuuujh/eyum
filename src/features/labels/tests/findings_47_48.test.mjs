@@ -96,12 +96,12 @@ test('48 서버 저장소 경로(모의 Supabase)도 같은 검증을 쓴다: �
 // ───── 47: 실규격 PDF 오류 문구·표시 ─────
 test('47 면적 초과 문구: "넘칩니다"→"넘습니다", "확인하세요"→"확인해 주세요", 첫 문장 뒤 줄바꿈. 출력 차단 조건(사유 개수·면적 관련 분류)은 그대로',()=>{
  const m={area:{width_mm:30,height_mm:30},fonts_ready:true,box_px:{w:100,h:100},content_px:{scroll_w:100,scroll_h:500,right:100,bottom:500},text:[{font_px:10,x_height_mm:1.2}],watermark_fits:true};
- const r=check_exact_fit(m);assert.equal(r.ok,false);assert.deepEqual(r.reasons,['내용이 세로로 부착 면적(30mm)을 넘습니다. 부착 면적과 표시 구성(포장·항목)을 확인해 주세요.']);
- assert.equal(part_failure_text('A+B(합본)',r.reasons),'실규격 PDF 출력 차단 · A+B(합본): 내용이 세로로 부착 면적(30mm)을 넘습니다.\n부착 면적과 표시 구성(포장·항목)을 확인해 주세요.');
+ const r=check_exact_fit(m);assert.equal(r.ok,false);assert.deepEqual(r.reasons,['내용이 세로 부착 면적(30mm) 초과 · 부착 면적과 표시 구성(포장·항목) 확인 필요']);
+ assert.equal(part_failure_text('A+B(합본)',r.reasons),'실규격 PDF 출력 차단 · A+B(합본): 내용이 세로 부착 면적(30mm) 초과 · 부착 면적과 표시 구성(포장·항목) 확인 필요');
  const both=check_exact_fit({...m,content_px:{scroll_w:900,scroll_h:500,right:900,bottom:500},text:[{font_px:10,x_height_mm:0.3}],watermark_fits:false});
  assert.equal(both.reasons.length,4,'가로·세로·가독성·워터마크: 차단 사유 수는 그대로');
- const text=part_failure_text('B(영양정보)',both.reasons);assert.ok(text.startsWith('실규격 PDF 출력 차단 · B(영양정보): 내용이 가로로 부착 면적(30mm)을 넘습니다.\n내용이 세로로 부착 면적(30mm)을 넘습니다.\n부착 면적과 표시 구성(포장·항목)을 확인해 주세요.'),text);
- assert.ok(text.includes('미만입니다(법령 기준 아님).\n')||text.includes('미만입니다(법령 기준 아님).'),'기술적 가독성 문구는 그대로');assert.ok(!text.includes('넘칩니다')&&!text.includes('확인하세요'));
+ const text=part_failure_text('B(영양정보)',both.reasons);assert.ok(text.startsWith('실규격 PDF 출력 차단 · B(영양정보): 내용이 가로 부착 면적(30mm) 초과 내용이 세로 부착 면적(30mm) 초과 · 부착 면적과 표시 구성(포장·항목) 확인 필요'),text);
+ assert.ok(text.includes('미만(법령 기준 아님)'),'기술적 가독성 문구는 그대로');assert.ok(!text.includes('넘칩니다')&&!text.includes('확인하세요'));
  assert.ok(both.reasons.filter(is_area_reason).length===3&&!is_area_reason(both.reasons[2]),'면적 관련 사유 분류 유지');
  // 면적 변경 시 이전 면적 기준 안내·다른 오류 보존(§42.5 동작) 유지
  const s=with_failure({},'K','all',{w:'30',h:'30'},both.reasons);assert.equal(failure_view(s,'K','all',{w:'30',h:'30'}).errors.length,4);assert.deepEqual(failure_view(s,'K','all',{w:'150',h:'200'}).errors,[both.reasons[2]]);

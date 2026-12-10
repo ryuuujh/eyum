@@ -35,7 +35,7 @@ test('출력 전 검증: 통과·가로/세로 넘침·글꼴 미로딩·글자 
  assert.match(check_exact_fit(good({fonts_ready:false})).reasons.join(),/글꼴/);
  const small=check_exact_fit(good({text:[{font_px:9,x_height_mm:0.5}]}));
  assert.equal(small.ok,false);assert.match(small.reasons.join(),/기술적 가독성 하한.*법령 기준 아님/);
- const nan=check_exact_fit(good({text:[{font_px:9,x_height_mm:Number.NaN}]}));assert.equal(nan.ok,false,'측정 실패(NaN)는 통과시키지 않음');assert.match(nan.reasons.join(),/측정하지 못해/);
+ const nan=check_exact_fit(good({text:[{font_px:9,x_height_mm:Number.NaN}]}));assert.equal(nan.ok,false,'측정 실패(NaN)는 통과시키지 않음');assert.match(nan.reasons.join(),/측정 실패/);
  assert.equal(check_exact_fit(good({text:[]})).ok,false,'측정할 글자가 없어도 통과시키지 않음');
  assert.equal(check_exact_fit(good({text:[{font_px:9,x_height_mm:0}]})).ok,false);
  assert.match(check_exact_fit(good({watermark_fits:false})).reasons.join(),/워터마크/);

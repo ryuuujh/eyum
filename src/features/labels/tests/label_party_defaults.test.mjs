@@ -20,7 +20,7 @@ test('Q: 12개월 저장본(12/31)에서 제품 기간이 6개월로 바뀐 뒤 
  assert.equal(with_auto_expiry(saved,'12개월'),saved,'기존 기간으로는 변화 없음');
  const out=refill_expiry(saved,'6개월');
  assert.deepEqual(out.input.expiry_at,{value:'2026-06-30',confirmed:true});
- assert.match(out.note,/다시 계산/);
+ assert.match(out.note,/재계산/);
  for(const k of ['manufactured_at','lot','local_parties','exporter','batch_id','export_id'])assert.deepEqual(out.input[k],saved[k],`${k} 보존`);
  assert.equal(saved.expiry_at.value,'2026-12-31','원본 객체는 바뀌지 않음');
 });
@@ -38,7 +38,7 @@ test('Q: 새 기간을 계산할 수 없으면(범위·개봉 후·미등록) �
  for(const bad of ['6~12개월','개봉 후 3개월','',null,'1.5년']){
   const out=refill_expiry(saved,bad);
   assert.equal(out.input,saved,String(bad));assert.deepEqual(out.input.expiry_at,saved.expiry_at);
-  assert.match(out.note,/확인하세요/);
+  assert.match(out.note,/확인 필요/);
  }
 });
 test('Q: 연결 — 다시 채우기가 pinned를 풀고 refill_expiry를 쓰며, 저장본을 그냥 여는 경로(open_work)는 pinned를 유지',()=>{

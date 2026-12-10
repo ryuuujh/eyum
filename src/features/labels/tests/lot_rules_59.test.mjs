@@ -37,12 +37,12 @@ test('프랑스 LOT: 끄면 일·월이 있는 유효한 기한일 때만 생략
  assert.equal(review_production(product(),'fr','unit',base('fr',{lot_enabled:false}),TODAY).lot_rule_ok,true);
  for(const over of [{expiry_at:entry('')},{expiry_at:entry('2026-12')},{expiry_at:entry('2025-12-31')},{date_type:null}]){
   const r=lot_reasons('fr',{lot_enabled:false,...over},TODAY);
-  assert.ok(r.some(x=>x.includes('로트 번호 생략 불가')&&x.includes('Directive 2011/91/EU')),JSON.stringify(over)+r.join());
+  assert.ok(r.some(x=>x.includes('LOT 번호 미입력')&&x.includes('Directive 2011/91/EU')),JSON.stringify(over)+r.join());
  }
 });
 test('싱가포르 LOT: 2026-01-30부터 의무 — 끄면 대체 표시 확인이 있을 때만 생략 가능, 시행일 전에는 의무 사유 없음',()=>{
  assert.equal(sg_lot_mandatory_from,'2026-01-30');
- assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('로트 번호 생략 불가')&&x.includes('2026-01-30')&&x.includes('LOT 식별 표시')));
+ assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('LOT 번호 미입력')&&x.includes('2026-01-30')&&x.includes('LOT 식별 표시')));
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false,lot_alternative:true},TODAY),[],'대체 표시 확인 → 생략 가능');
  assert.ok(lot_reasons('sg',{lot_enabled:false,lot_alternative:false},TODAY).length>0);
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false},'2026-01-29'),[],'시행일 전');
@@ -60,7 +60,7 @@ test('조건 미충족은 "라벨 필수 사항 확인 필요" 입력 오류로 
  for(const [c,ok_over] of [['fr',{}],['sg',{lot_alternative:true}]]){
   const bad=review_production(product(),c,'unit',base(c,{lot_enabled:false,...(c==='fr'?{expiry_at:entry('')}:{})}),TODAY);
   const errors=production_input_errors([],bad.reasons,false);
-  assert.ok(errors.some(x=>x.includes('로트 번호 생략 불가')),c+errors.join());
+  assert.ok(errors.some(x=>x.includes('LOT 번호 미입력')),c+errors.join());
   const result=label_review_result({evidence:null,review:{groups:[{id:'production',reasons:bad.reasons}]},missing_inputs:[],missing_fields:[],rows:[],held_reasons:[]});
   assert.ok(result.action.some(a=>a.id==='input_errors'));
   assert.ok(final_save_blockers({missing_inputs:[],result}).some(b=>b.id==='input_errors'),'최종 저장 차단');

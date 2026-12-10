@@ -153,7 +153,7 @@ test('기본값 유지: 현지 사업자 FR·SG, 수출자 KR, 모두 수정 가
 test('화면 연결: 사업자명 칸 목록(datalist)은 목록에서 고른 경우에만 채우고 직접 입력은 덮지 않으며, 저장은 [저장](final)에서만 한다',()=>{
  const form=src('components/production_form.tsx');
  assert.ok(form.includes("inputType==='insertReplacementText'")&&form.includes('!p.address.value.trim()&&!p.saved_id')&&form.includes('id="label_saved_parties"')&&form.includes("party_origin(country,p)!=='none'")&&form.includes('party_pick(saved,e.target.value)')&&form.includes('party_option_value(saved,s)'));
- assert.ok(form.includes('저장된 사업자를 불러왔어요')&&form.includes('저장된 사업자를 이 라벨에서 고쳤어요'));
+ assert.ok(form.includes('저장된 사업자 불러옴')&&form.includes('저장된 사업자를 이 라벨에서 수정'));
  const ws=src('components/label_workspace.tsx');
  assert.equal((ws.match(/party_repo\.save_used/g)||[]).length,1);
  const block=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));
@@ -177,12 +177,12 @@ for(const c of countries)test(`${c}: 저장 결과 메시지 — 성공·기존 
  assert.match(party_save_message(r1),/현지 사업자 3명 재사용 목록 저장\(새로 3명\)/);
  const r2=ok.save_used(c,[parties(c)[0]]);assert.match(party_save_message(r2),/1명 재사용 목록 저장\(기존 1명 사용 기록 갱신\)/);
  const mixed=create_party_store(memory()).save_used(c,[parties(c)[0],{...parties(c)[1],country:'ZZ'},{...parties(c)[2],address:entry('')}]);
- assert.match(party_save_message(mixed),/1명 재사용 목록 저장\(새로 1명\) · 2명은 재사용 목록에 저장하지 않았어요\(소재국 코드가 목록에 없음 \/ 사업자명·주소가 비어 있음\)/);
+ assert.match(party_save_message(mixed),/1명 재사용 목록 저장\(새로 1명\) · 2명 재사용 목록 저장 안 함\(소재국 코드가 목록에 없음 \/ 사업자명·주소가 비어 있음\)/);
  const fail=create_party_store({getItem:()=>null,setItem:()=>{throw new Error('quota');}}).save_used(c,parties(c));
  assert.equal(fail.ok,false);assert.equal(fail.created,0);assert.match(party_save_message(fail),/저장 실패/);assert.doesNotMatch(party_save_message(fail),/목록 저장\(/,'실패를 성공으로 표시하지 않음');
  assert.equal(party_save_message(create_party_store(memory()).save_used(c,[])),'','저장할 사업자가 없으면 안내 없음');
  const full=memory(),fs=create_party_store(full);for(let i=0;i<parties_limit;i++)fs.save_used(c,[{role:'',name:entry(`N${i}`),address:entry(`${i} ${c==='fr'?'Rue':'Road'} X`),country:c==='fr'?'FR':'SG'}]);
- const lim=fs.save_used(c,[parties(c)[0]]);assert.match(party_save_message(lim),/가득 찼어요\(200명\).*기존 사업자는 지우지 않아요/);assert.doesNotMatch(party_save_message(lim),/명 재사용 목록 저장\(/);
+ const lim=fs.save_used(c,[parties(c)[0]]);assert.match(party_save_message(lim),/가득 참\(200명\).*기존 사업자 유지/);assert.doesNotMatch(party_save_message(lim),/명 재사용 목록 저장\(/);
 });
 for(const c of countries)test(`${c}: 이름이 같고 주소·소재국이 다른 사업자는 목록에서 구분해 정확히 고를 수 있다`,()=>{
  const store=create_party_store(memory()),other=c==='fr'?'DE':'SG';
@@ -209,7 +209,7 @@ for(const c of countries)test(`${c}: 저장된 사업자의 역할만 바꾸면 
  const r=store.save_used(c,[role_only]);assert.equal(r.created,0);assert.equal(r.updated,1);
  const after=store.list(c);assert.equal(after.length,1);assert.equal(after[0].role,other_role);assert.equal(after[0].name,saved.name);assert.equal(after[0].address,saved.address);
  assert.equal(party_origin(c,{...role_only,saved_role:other_role}),'saved');
- assert.ok(src('components/production_form.tsx').includes('저장된 사업자의 역할만 바꿨어요'));
+ assert.ok(src('components/production_form.tsx').includes('저장된 사업자의 역할만 변경'));
 });
 test('국가 전환: 사업자 목록은 수출국별로 따로 기억되어 늦게 온 이전 국가 응답이 지금 국가의 목록을 덮지 않는다',()=>{
  const ws=src('components/label_workspace.tsx');

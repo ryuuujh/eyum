@@ -140,7 +140,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       void load_product(only, req.signal).then(result => { if (!req.signal.aborted) set_product(result); })
         .catch(cause => { if (!req.signal.aborted) set_error(cause instanceof Error ? cause.message : '제품 조회 실패'); })
         .finally(() => { if (!req.signal.aborted) set_busy(false); });
-    }).catch(() => { if (!controller.signal.aborted) set_list_error('제품 목록을 불러오지 못했습니다. 다시 조회해 주세요.'); });
+    }).catch(() => { if (!controller.signal.aborted) set_list_error('제품 목록 조회 실패 · 다시 조회 필요'); });
     return () => controller.abort();
   }, [list_version]);
   useEffect(() => () => request.current?.abort(), []);
@@ -227,7 +227,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
         if(body.status==='disabled')set_ai_disabled(true);
         set_ai_store(old=>({...old,[flight]:{status:body.status??'failed',message:body.message,result:body.status==='ok'?body.result:undefined,asked,got:body.request?JSON.stringify(body.request):null}}));
       })
-      .catch(()=>set_ai_store(old=>({...old,[flight]:{status:'failed',message:'AI 번역 요청에 실패했어요.',asked,got:null}})))
+      .catch(()=>set_ai_store(old=>({...old,[flight]:{status:'failed',message:'AI 번역 요청 실패',asked,got:null}})))
       .finally(()=>ai_inflight.current.delete(flight));
   },[ai_key,ai_request_json,ai_disabled,ai_has_work,ai_store,product_code,country_code,key,pinned]);
   const carried = Boolean(carried_context || (carried_draft && carried_draft !== auto_draft));
@@ -295,13 +295,14 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       // 12/8(발견 사항 29~31): 저장·충돌·진행 중 중복·저장 중 추가 수정 판단은 save_session.run_save가 맡는다(저장소 오류를 그대로 전달, 자동 재시도 없음).
       const updates_shared=state==='final'&&Boolean(shared_links[k]);   // 12/10: 불러온 결과 저장본을 고치는 저장이면 본인 임시저장은 DB에 그대로 남는다(연결도 그대로 둔다)
       const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,shared_link:shared_links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
-      if(run.kind==='blocked'){report(`최종 저장 전에 해결할 항목이 있어요(임시저장은 가능) · ${run.reasons.slice(0,4).join(' / ')}`);return;}   // 확인 창이 열린 뒤 상태가 바뀐 경우 등: 저장소를 부르지 않았고 입력·미저장 상태는 그대로
-      if(run.kind==='busy'){report('저장 중이에요. 끝난 뒤 다시 눌러 주세요.');return;}
+      if(run.kind==='blocked'){report(`최종 저장 전 해결 필요(임시저장 가능) · ${run.reasons.slice(0,4).join(' / ')}`);return;}   // 확인 창이 열린 뒤 상태가 바뀐 경우 등: 저장소를 부르지 않았고 입력·미저장 상태는 그대로
+      if(run.kind==='busy'){report('저장 중 · 완료 후 다시 시도');return;}
       if(run.kind==='failed'&&run.reason==='not_deployed')set_runtime_works('rpc_missing');   // 저장 함수를 찾지 못함 → 저장만 '준비 중'으로 막고 이전 작업 조회는 유지
       if(run.kind==='failed'){report(failure_messages[run.reason]);return;}   // 실패를 성공으로 표시하지 않는다(DB 저장 실패를 브라우저 저장으로 대신하지도 않고 입력·미저장 상태도 그대로)
       const result={work:run.work};
       // 12/8: DB 저장이 성공한 뒤에만 HOME 이어서 하기 목록(같은 계정의 메모리 목록)을 갱신한다. 목록 갱신이 실패해도 저장 결과·안내는 바뀌지 않는다.
-      if(account.mode==='db'){try{home_work_saved(account.user_id,summary_of(result.work));}catch{/* 목록 갱신 실패는 저장 성공과 별개 */}}
+      // 12/10(PR #40 검토 7): 결과 저장본을 수정한 저장은 내 임시저장을 지우지 않으므로 HOME 임시저장 목록에서 빼지 않는다(예전에는 DB에 임시저장이 남는데 목록만 1→0이 됐다). 새 결과 저장은 임시저장이 정리되므로 기존대로 뺀다.
+      if(account.mode==='db'&&!updates_shared){try{home_work_saved(account.user_id,summary_of(result.work));}catch{/* 목록 갱신 실패는 저장 성공과 별개 */}}
       if(works)void refresh_works();
       // 12/8(발견 사항 39): 저장하는 동안 같은 작업 키에 다른 저장본을 불러왔거나 연결이 바뀌었으면 이 응답으로 화면의 임시저장 연결(ID·revision)·미저장 상태·메시지를 바꾸지 않는다(서버에는 저장된 사실만 남음).
       if(run.load_changed)return;
@@ -313,7 +314,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       if(run.edited_since)set_dirty(old=>old[k]?old:{...old,[k]:true});   // 12/8(40): 사용자 수정뿐 아니라 번역 결과 반영 등으로 저장 대상이 달라졌어도 미저장 상태를 유지(이미 저장됐던 화면이면 다시 미저장으로 표시)
       set_reviewer_open(false);
       const text_base=state==='final'?`저장 완료 · 확인 ${result.work.reviewer} · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`:`임시저장 · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`;
-      const text=run.edited_since?`${text_base} · 저장하는 동안 고친 내용은 아직 저장되지 않았어요(다시 저장하세요)`:text_base;
+      const text=run.edited_since?`${text_base} · 저장 중 수정한 내용 미저장(다시 저장 필요)`:text_base;
       set_messages(old=>({...old,[k]:text}));
       if(state==='final'&&cc&&party_repo&&party_can_save&&production?.input.local_parties?.length){
         // 확인 담당자가 [저장]한 라벨의 현지 사업자를 재사용 목록에 남긴다(같은 사업자는 중복 저장 안 함). 임시저장은 저장하지 않는다.
@@ -322,7 +323,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
         const tell=(note:string)=>{if(note)set_messages(old=>old[k]===text?{...old,[k]:`${text} · ${note}`}:old);};
         void party_repo.save_used(cc,sent,now)
           .then(async r=>{tell(party_save_message(r,mode));if(r.failure_kind&&!store_gate(r.failure_kind).save)set_runtime_parties(r.failure_kind);try{const list=await party_repo.list(cc);set_saved_by(old=>({...old,[cc]:list}));}catch{/* 목록 갱신 실패는 사업자 저장 결과와 별개 */}})
-          .catch(e=>{if(!(e instanceof AccountChangedError))tell(`${mode==='db'?'기업 공용 사업자 목록':'재사용 목록'} 저장 실패 · 입력한 사업자는 이 라벨에 그대로 있어요`);});
+          .catch(e=>{if(!(e instanceof AccountChangedError))tell(`${mode==='db'?'기업 공용 사업자 목록':'재사용 목록'} 저장 실패 · 입력한 사업자는 라벨에 유지`);});
       }
     }catch(cause){if(cause instanceof AccountChangedError)return;report(cause instanceof Error?cause.message:'저장 실패');}
   }
@@ -367,8 +368,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       const result=await print_label_exact(source,checked.area,export_file_name({...meta,part},'pdf'),part);
       if(result.ok)set_exact_failures(old=>without_failure(old,ak!,part));   // 성공한 출력 대상의 기록만 지운다(다른 대상·다른 종류 오류는 그대로). 성공은 "준비"일 뿐 실제 측정·부착 검증이 아니다
       else set_exact_failures(old=>with_failure(old,ak!,part,input,result.reasons??[result.reason.replace('실규격 PDF 출력 차단 ·','').trim()]));
-      report(result.ok?`PDF ${part_titles[part]} 준비 · 입력 면적 ${checked.area.width_mm}×${checked.area.height_mm}mm · 인쇄 창에서 "PDF로 저장", 배율 100%·여백 없음인지 확인하세요(브라우저별 설정 차이로 크기·페이지 수는 저장 후 확인 필요 · 실제 부착용 아님)`:'');   // 실패 안내는 부착 면적 입력 옆(exact_failures)에 보인다
-    }catch{set_exact_failures(old=>with_failure(old,ak!,part,input,['출력 준비 중 오류가 발생했습니다.']));report('');}
+      report(result.ok?`PDF ${part_titles[part]} 준비 · 입력 면적 ${checked.area.width_mm}×${checked.area.height_mm}mm · 인쇄 창에서 "PDF로 저장", 배율 100%·여백 없음 확인 필요(브라우저별 설정 차이로 크기·페이지 수는 저장 후 확인 · 실제 부착용 아님)`:'');   // 실패 안내는 부착 면적 입력 옆(exact_failures)에 보인다
+    }catch{set_exact_failures(old=>with_failure(old,ak!,part,input,['출력 준비 중 오류 발생']));report('');}
   }
   // 12/8(34): 작업 저장소 오류를 종류별로 안내한다(미적용·권한·로그인·연결). 막는 종류(표 없음·권한 거절)만 기억하고, 그 밖은 입력 보존·다시 시도 안내.
   function works_failure(e:unknown,fallback:string){
@@ -395,28 +396,28 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     const fp=auto_fingerprint('translate',k,epoch,`${JSON.stringify(guard.texts)}|${expected}`);
     if(!should_auto_request(auto_tried.current,fp,now_ms()))return;
     auto_tried.current.set(fp,{status:'pending',at:now_ms()});
-    ai_busy_ref.current=true;set_ai_busy('translate');note_auto(k,`저장본의 미번역 문구 ${keys.length}개를 자동 번역 중이에요(직접 입력한 문구·생산분·면적은 바꾸지 않아요).`);
+    ai_busy_ref.current=true;set_ai_busy('translate');note_auto(k,`저장본 미번역 문구 ${keys.length}개 자동 번역 중(직접 입력 문구·생산분·면적 변경 없음)`);
     const done=(status:string)=>auto_tried.current.set(fp,{status,at:now_ms()});
     try{
       const res=await fetch('/api/labels/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:product.source.code,country:cc})});
       const body=await res.json() as {status?:string;message?:string;result?:AiResult;request?:unknown};
       if(body.status==='disabled')set_ai_disabled(true);
-      if(body.status!=='ok'||!body.result){done(body.status??'failed');note_auto(k,body.status==='not_approved'?'자동 번역 미승인 — 외부 전송 승인이 없어 원문을 그대로 두었어요(검토 필요)':(body.message??'자동 번역을 받지 못했어요. 저장본은 그대로예요(검토 필요).'));return;}
-      if(JSON.stringify(body.request)!==expected){done('invalid');note_auto(k,'번역 요청이 현재 원자료와 달라 적용하지 않았어요. 저장본은 그대로예요.');return;}
+      if(body.status!=='ok'||!body.result){done(body.status??'failed');note_auto(k,body.status==='not_approved'?'자동 번역 미승인 — 외부 전송 승인 없음 · 원문 유지(검토 필요)':(body.message??'자동 번역 수신 실패 · 저장본 유지(검토 필요)'));return;}
+      if(JSON.stringify(body.request)!==expected){done('invalid');note_auto(k,'번역 요청과 현재 원자료 불일치 · 미적용 · 저장본 유지');return;}
       const stored=current_ref.current.drafts[k],stored_orig=current_ref.current.originals[k];
       // 정리된 초안(새 원자료 서명)이 있으면 그 초안에 번역을 적용한다. 저장된 옛 서명 초안에 적용하면 서명 불일치로 모든 번역이 거절된다.
       const cur=source_review?current_ref.current.shown:stored,cur_orig=source_review?current_ref.current.shown_orig:stored_orig;
-      if(!stored||!stored_orig||!cur||!cur_orig||edit_version_of(load_epochs.current,k)!==epoch){done('invalid');note_auto(k,'요청 뒤 저장본이 바뀌어(다시 불러옴 등) 번역 결과를 적용하지 않았어요. 저장본은 그대로예요.');return;}
+      if(!stored||!stored_orig||!cur||!cur_orig||edit_version_of(load_epochs.current,k)!==epoch){done('invalid');note_auto(k,'요청 후 저장본 변경(다시 불러옴 등) · 번역 결과 미적용 · 저장본 유지');return;}
       const out=apply_selective_translation(product,cur,body.result,guard);
-      if(!out.applied.length){done('done');note_auto(k,`적용할 번역이 없어요(요청 뒤 문구가 바뀌었거나 번역이 확정되지 않음 ${out.skipped.length}개). 저장본은 그대로예요(검토 필요).`);return;}
+      if(!out.applied.length){done('done');note_auto(k,`적용할 번역 없음(요청 후 문구 변경 또는 번역 미확정 ${out.skipped.length}개) · 저장본 유지(검토 필요)`);return;}
       // 저장이 assert_pair(원본 초안 ↔ 현재 초안)를 통과하도록 번역이 실제로 적용된 줄만 원본 초안의 같은 줄도 맞춘다. 맞출 수 없으면 현재 초안도 바꾸지 않고 적용을 취소한다.
       const next_orig=sync_original_rows(cur_orig,out.draft,out.applied);
-      if(!next_orig){done('invalid');note_auto(k,'저장본의 원본 기준과 맞지 않아 번역 결과를 적용하지 않았어요. 저장본은 그대로예요.');return;}
+      if(!next_orig){done('invalid');note_auto(k,'저장본 원본 기준 불일치 · 번역 결과 미적용 · 저장본 유지');return;}
       set_drafts(old=>old[k]===stored?{...old,[k]:out.draft}:old);   // 그사이 초안이 또 바뀌었으면 덮어쓰지 않는다
       set_originals(old=>old[k]===stored_orig?{...old,[k]:next_orig}:old);
       mark_dirty(k);done('done');
-      note_auto(k,`저장본의 미번역 문구 ${out.applied.length}개를 자동 번역했어요(미저장 · 확인 후 [임시저장]) · AI 번역은 법령 적합성 미확인`);
-    }catch{done('failed');note_auto(k,'자동 번역 요청에 실패했어요. 저장본은 그대로예요(검토 필요).');}
+      note_auto(k,`저장본 미번역 문구 ${out.applied.length}개 자동 번역(미저장 · 확인 후 [임시저장]) · AI 번역은 법령 적합성 미확인`);
+    }catch{done('failed');note_auto(k,'자동 번역 요청 실패 · 저장본 유지(검토 필요)');}
     finally{ai_busy_ref.current=false;set_ai_busy('');}
   }
   async function confirm_meaning(){
@@ -426,24 +427,24 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     const fp=auto_fingerprint('meaning',k,edit_version_of(load_epochs.current,k),JSON.stringify(req));
     if(!should_auto_request(auto_tried.current,fp,now_ms()))return;
     auto_tried.current.set(fp,{status:'pending',at:now_ms()});
-    ai_busy_ref.current=true;set_ai_busy('meaning');note_auto(k,`현지어 문구 ${req.items.length}개의 한국어 뜻을 만드는 중이에요(번역문은 바꾸지 않아요).`);
+    ai_busy_ref.current=true;set_ai_busy('meaning');note_auto(k,`현지어 문구 ${req.items.length}개 한국어 뜻 생성 중(번역문 변경 없음)`);
     const done=(status:string)=>auto_tried.current.set(fp,{status,at:now_ms()});
     try{
       const res=await fetch('/api/labels/meaning',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:product.source.code,country:cc,items:req.items})});
       const body=await res.json() as {status?:string;message?:string;results?:MeaningResult[];model?:string;request?:unknown};
       if(body.status==='disabled')set_ai_disabled(true);
-      if(body.status!=='ok'||!body.results){done(body.status??'failed');note_auto(k,body.status==='not_approved'?'한국어 뜻 자동 생성 미승인 — 외부 전송 승인이 없어 한국어 뜻은 검토 필요로 남겨요':(body.message??'한국어 뜻을 받지 못했어요(검토 필요).'));return;}
-      if(JSON.stringify(body.request)!==JSON.stringify(req)){done('invalid');note_auto(k,'요청 내용이 달라 한국어 뜻을 적용하지 않았어요(검토 필요).');return;}
+      if(body.status!=='ok'||!body.results){done(body.status??'failed');note_auto(k,body.status==='not_approved'?'한국어 뜻 자동 생성 미승인 — 외부 전송 승인이 없어 한국어 뜻은 검토 필요로 남겨요':(body.message??'한국어 뜻 수신 실패(검토 필요)'));return;}
+      if(JSON.stringify(body.request)!==JSON.stringify(req)){done('invalid');note_auto(k,'요청 내용 불일치 · 한국어 뜻 미적용(검토 필요)');return;}
       const cur=current_ref.current.key===k?current_ref.current.shown:undefined;
-      if(!cur){done('invalid');note_auto(k,'화면이 바뀌어 한국어 뜻을 적용하지 않았어요.');return;}
+      if(!cur){done('invalid');note_auto(k,'화면 변경 · 한국어 뜻 미적용');return;}
       const out=apply_meaning_results(cur,req,body.results,body.model??'');   // 문구가 요청 때와 같은 줄에만(for_text)
-      if(!out.applied.length){done('done');note_auto(k,'적용할 한국어 뜻이 없어요(요청 뒤 문구가 바뀌었거나 이미 있음).');return;}
+      if(!out.applied.length){done('done');note_auto(k,'적용할 한국어 뜻 없음(요청 후 문구 변경 또는 기존 뜻 있음)');return;}
       const entries=Object.fromEntries(out.applied.map(id=>[id,out.draft.rows.find(r=>r.key===id)!.back!]));
       set_meaning_store(old=>({...old,[k]:{...old[k],...entries}}));   // 초안·원본·미저장 상태는 바꾸지 않는다(저장하면 줄에 붙은 뜻도 함께 저장)
       done('done');
       const unsure=body.results.filter(r=>r.uncertain&&out.applied.includes(r.id)).length;
-      note_auto(k,`한국어 뜻 ${out.applied.length}개를 만들었어요${unsure?` · 불확실 ${unsure}개는 확인 필요로 표시`:''} · AI 역번역은 의미·법령 검증 완료가 아님`);
-    }catch{done('failed');note_auto(k,'한국어 뜻 생성 요청에 실패했어요(검토 필요).');}
+      note_auto(k,`한국어 뜻 ${out.applied.length}개 생성${unsure?` · 불확실 ${unsure}개는 확인 필요로 표시`:''} · AI 역번역은 의미·법령 검증 완료가 아님`);
+    }catch{done('failed');note_auto(k,'한국어 뜻 생성 요청 실패(검토 필요)');}
     finally{ai_busy_ref.current=false;set_ai_busy('');}
   }
   // 자동 실행: ① 불러온 저장본의 미번역 문구(문구가 바뀌면 새 지문) ② 한국어 뜻이 필요한 현지어 문구 — 입력창 포커스·연속 변경 중에는 1.2초 조용해질 때까지 기다린다.
@@ -466,7 +467,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     if(works){set_works(null);return;}
     if(!work_repo)return;
     const n=++list_seq.current;
-    work_repo.list().then(list=>{if(list_seq.current===n)set_works(list);}).catch(e=>works_failure(e,'이전 작업 목록을 불러오지 못했습니다(저장소 연결 오류). 잠시 뒤 다시 시도하세요.'));
+    work_repo.list().then(list=>{if(list_seq.current===n)set_works(list);}).catch(e=>works_failure(e,'이전 작업 목록 조회 실패(저장소 연결 오류) · 잠시 후 재시도'));
   }
   // 저장본(원본·수정본)을 화면 상태로 옮긴다. 이전 작업 불러오기와 HOME 작업 재개가 같은 코드를 쓴다. 다른 수출국 저장본이면 아무것도 바꾸지 않고 false.
   function apply_saved_work(work:SavedWork):boolean{
@@ -498,7 +499,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     // 12/8(발견 사항 45): 불러오는 동안 현재 작업을 고치거나 제품·국가·포장을 바꾸거나 더 새로운 불러오기가 있으면 늦게 온 응답을 적용하지 않는다(입력 부분 병합 없음, 현재 입력 보존).
     run_open({repo:work_repo,id,seq:open_seq,edits:edit_versions.current,loads:load_epochs.current,selection:()=>latest.current.selection,screen_key:()=>latest.current.screen,nav:()=>nav_seq.current}).then(outcome=>{
       if(outcome.kind==='ignored'){
-        if(outcome.reason!=='superseded')report(outcome.reason==='edited'?'불러오는 동안 현재 작업을 고쳐서 불러온 저장본을 적용하지 않았어요. 현재 입력은 그대로예요. 필요하면 [이전 작업]에서 다시 불러오세요.':outcome.reason==='selection_changed'?'불러오는 동안 제품·수출국·포장을 바꿔서 불러온 저장본을 적용하지 않았어요. 현재 작업은 그대로예요.':'불러오는 동안 이 작업의 저장 연결이 바뀌어 불러온 저장본을 적용하지 않았어요. 현재 작업은 그대로예요.');
+        if(outcome.reason!=='superseded')report(outcome.reason==='edited'?'불러오는 중 현재 작업 수정 · 저장본 미적용 · 현재 입력 유지 · 필요 시 [이전 작업]에서 다시 불러오기':outcome.reason==='selection_changed'?'불러오는 중 제품·수출국·포장 변경 · 저장본 미적용 · 현재 작업 유지':'불러오는 중 저장 연결 변경 · 저장본 미적용 · 현재 작업 유지');
         return;
       }
       if(outcome.kind!=='apply')return;
@@ -520,16 +521,16 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     if(!work_repo||!window.confirm(confirm_text))return;
     // 12/8(발견 사항 30): 삭제가 확인된 임시저장이면 그 작업 키의 revision 연결만 비운다(화면 입력·초안은 그대로, 실패·다른 작업·최종 저장 이력 삭제는 영향 없음).
     run_delete(work_repo,id,target,saves_in_flight.current).then(async({ok,busy,reset,conflict})=>{
-      if(busy){report('같은 작업을 저장하는 중이라 지우지 못했습니다. 저장이 끝난 뒤 다시 시도하세요.');return;}
+      if(busy){report('같은 작업 저장 중 · 삭제 불가 · 저장 완료 후 재시도');return;}
       // 12/8(발견 사항 44): 오래된 목록에서 지우려던 초안을 다른 창이 갱신했거나 이미 없어졌다 → 지우지 않았고(성공 아님) 최신 목록을 다시 보여 준다. 현재 입력·연결은 그대로.
       const refreshed=ok?false:await refresh_works();
-      if(conflict){report(`다른 창에서 이 초안이 갱신되어 지우지 않았어요. ${refreshed?'목록을 새로 불러왔으니 최신 상태를 확인한 뒤 다시 시도하세요.':'목록을 새로 불러오지 못했어요. [이전 작업]을 다시 열어 최신 상태를 확인하세요.'} 현재 입력은 그대로예요.`);return;}
-      if(!ok){report('저장 기록을 지우지 못했습니다.');return;}
+      if(conflict){report(`다른 창에서 초안 갱신 · 삭제 안 함. ${refreshed?'목록 새로 조회 완료 · 최신 상태 확인 후 재시도':'목록 조회 실패 · [이전 작업]을 다시 열어 최신 상태 확인'} 현재 입력 유지`);return;}
+      if(!ok){report('저장 기록 삭제 실패');return;}
       if(target?.state==='final')set_shared_links(old=>old[target.key]?.id===target.id?{...old,[target.key]:null}:old);   // 12/10: 지운 결과 저장본이 이 화면의 수정 기준이었으면 비운다(다음 결과 저장은 새 결과 저장)
       if(reset){bump_edit_version(load_epochs.current,reset.key);set_links(old=>links_after_delete(old,reset));}   // 지금 연결된 바로 그 임시저장(ID 일치)일 때만 연결을 비운다
       if(account.mode==='db'&&target){try{home_work_removed(account.user_id,target);}catch{/* 목록 갱신 실패는 삭제 성공과 별개 */}}
       return run_list_refresh(()=>work_repo.list(),list_seq).then(r=>{if(r.kind==='fresh')set_works(old=>old===null?old:r.list);});
-    }).catch(e=>works_failure(e,'저장 기록을 지우지 못했습니다.'));
+    }).catch(e=>works_failure(e,'저장 기록 삭제 실패'));
   }
   // 직접 고친 문구를 버리고 제품 관리 새 값으로 자동 초안을 다시 만든다.
   function refill(){
@@ -541,7 +542,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     set_pinned(old=>{if(!old[key])return old;const next={...old};delete next[key];return next;});
     const refreshed=context?refill_expiry(context,selected?.date_period):null;
     if(refreshed&&context){const input=refreshed.input;if(input!==context)set_contexts(old=>({...old,[key]:input}));}
-    mark_dirty();report(refreshed?.note?`제품 관리 새 값으로 다시 채웠습니다. ${refreshed.note}`:'제품 관리 새 값으로 다시 채웠습니다.');
+    mark_dirty();report(refreshed?.note?`제품 관리 새 값으로 다시 채움. ${refreshed.note}`:'제품 관리 새 값으로 다시 채움');
   }
   // 12/3 화면 개편: (제품이 여러 개면) 제품 탭 → 왼쪽(라벨 필수 사항·필수 문구·검토 사항) / 오른쪽(포장 + 미리보기 + 저장 버튼) → 식품 규제 점검 결과.
   function select_product(next:string){
@@ -554,17 +555,17 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     if(resumed.current||!work_key||!country_code||!work_repo||!options)return;
     resumed.current=true;
     const fail=(text:string)=>set_resume_notice(text);
-    let parsed:unknown;try{parsed=JSON.parse(work_key);}catch{fail('작업 링크가 올바르지 않아 불러오지 않았어요.');return;}
-    if(!is_work_key(work_key)||!Array.isArray(parsed)||String(parsed[2]).toLowerCase()!==country_code){fail('작업 링크가 이 수출국의 작업이 아니어서 불러오지 않았어요.');return;}
-    if(!options.some(o=>o.code===parsed[1])){fail('이 작업의 제품이 수출 대상 목록에 없어 불러오지 않았어요.');return;}
+    let parsed:unknown;try{parsed=JSON.parse(work_key);}catch{fail('작업 링크 오류 · 불러오기 안 함');return;}
+    if(!is_work_key(work_key)||!Array.isArray(parsed)||String(parsed[2]).toLowerCase()!==country_code){fail('다른 수출국 작업 링크 · 불러오기 안 함');return;}
+    if(!options.some(o=>o.code===parsed[1])){fail('수출 대상 목록에 없는 제품 · 불러오기 안 함');return;}
     // 12/8 추가 보완(45): HOME 자동 불러오기도 이전 작업 불러오기와 같은 보호(요청 번호 공유·선택·수정·연결 비교)를 거친다. 불러오는 동안 같은 작업이나 지금 화면을 고쳤으면 적용하지 않고 안내만 한다.
     run_open_temp({repo:work_repo,work_key,seq:open_seq,edits:edit_versions.current,loads:load_epochs.current,selection:()=>latest.current.selection,screen_key:()=>latest.current.screen,nav:()=>nav_seq.current}).then(outcome=>{
-      if(outcome.kind==='ignored'){if(outcome.reason!=='superseded')fail('불러오는 동안 화면을 바꾸거나 고쳐서 이 작업을 적용하지 않았어요. 현재 입력은 그대로예요. [이전 작업]에서 다시 불러오세요.');return;}
-      if(outcome.kind==='missing'){fail('이 임시저장 작업을 찾을 수 없어요(이미 최종 저장됐거나 삭제됐을 수 있어요). [이전 작업]에서 확인하세요.');return;}
+      if(outcome.kind==='ignored'){if(outcome.reason!=='superseded')fail('불러오는 중 화면 변경 또는 수정 · 작업 미적용 · 현재 입력 유지 · [이전 작업]에서 다시 불러오기');return;}
+      if(outcome.kind==='missing'){fail('임시저장 작업 없음(최종 저장 또는 삭제됨) · [이전 작업]에서 확인');return;}
       const work=outcome.work;
-      if(work.saved.key!==work_key||work.saved.current.draft.country!==country_code||work.product_code!==parsed[1]){fail('저장된 작업이 링크와 맞지 않아 불러오지 않았어요.');return;}
-      if(!apply_saved_work(work))fail('이 작업을 불러오지 못했어요.');
-    }).catch(e=>{if(!(e instanceof AccountChangedError))fail('작업을 불러오지 못했어요(저장본이 손상되었거나 저장소 연결 오류). 다른 작업은 바뀌지 않았어요.');});
+      if(work.saved.key!==work_key||work.saved.current.draft.country!==country_code||work.product_code!==parsed[1]){fail('저장된 작업과 링크 불일치 · 불러오기 안 함');return;}
+      if(!apply_saved_work(work))fail('작업 불러오기 실패');
+    }).catch(e=>{if(!(e instanceof AccountChangedError))fail('작업 불러오기 실패(저장본 손상 또는 저장소 연결 오류) · 다른 작업 변경 없음');});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[work_key,country_code,work_repo,options]);
   function edit_row(row_key:string,value:string,final=false){
@@ -594,7 +595,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   }
   function reset_production(){
     if(!key||!selected||!country_code)return;
-    if(!window.confirm('라벨 필수 사항 입력을 초기화할까요? 저장 기록은 그대로 남습니다.'))return;
+    if(!window.confirm('라벨 필수 사항 입력 초기화 · 저장 기록은 유지 · 계속하시겠습니까?'))return;
     set_shared_links(old=>old[key]?{...old,[key]:null}:old);   // 12/10: 초기화한 입력은 이미 저장된 결과 저장본을 고치는 것이 아니라 새 작업이다
     // 빈 입력을 이 포장 값으로 남겨, 초기화 뒤 다른 포장 값을 다시 이어받지 않게 한다.
     const cleared=ensure_ids(initial_production(selected,country_code,pack));
@@ -640,7 +641,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
         set_note_store(old=>({...old,[entry_key]:entry}));
         if(entry.status==='ok'&&entry.got===asked)apply_note(k,entry);
       })
-      .catch(()=>set_note_store(old=>({...old,[entry_key]:{status:'failed',message:'AI 번역 요청에 실패했어요.',asked,got:null,at:now_ms()}})))
+      .catch(()=>set_note_store(old=>({...old,[entry_key]:{status:'failed',message:'AI 번역 요청 실패',asked,got:null,at:now_ms()}})))
       .finally(()=>note_inflight.current.delete(entry_key));
   }
   const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,extra_input_errors:lot_problem?[lot_problem]:[],
@@ -714,15 +715,15 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
         <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_exact={part=>void export_pdf_exact(part)}/>
         {/* 12/3 화면 정리(PM): 라벨은 흰 카드 없이 바로 배치. 라벨 아래 오른쪽에 [이전 작업]·[임시저장]·[저장]. */}
         <h2 className={styles.visually_hidden}>라벨 미리보기 ({pack==='unit'?'개별포장':'외박스'})</h2>
-        {!draft?<div className={styles.empty_sheet}>{country_code?'제품을 선택해 주세요.':'상단에서 수출국을 선택해 주세요.'}</div>
-          :stale?<><p role="alert" className={styles.warn}>{source_changed?<>제품 관리 값이 바뀌었는데 저장 당시 자동 초안이 없어 어느 줄이 바뀌었는지 비교할 수 없습니다. 아래는 저장 당시 미리보기이며 최신 제품 관리 값으로 검증된 라벨이 아닙니다(저장·출력은 막혀 있어요). 직접 고친 문구는 자동으로 바꾸지 않았습니다. <button type="button" className={styles.btn_small} onClick={refill}>새 값으로 다시 채우기</button></>:'라벨 필수 사항 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.'}</p>{source_changed&&<div id="label_print_source" aria-label="저장 당시 미리보기(최신 값으로 검증되지 않음)"><LabelSheet key={`old-${key??''}`} rows={without_date(draft.rows)!} country_code={country_code} nutrition={null}/></div>}</>
-          :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값이 바뀐 줄에 직접 고친 문구가 있어요: {source_conflicts.join(', ')}. 새 값과 맞는지 확인해 그 줄을 다시 고치거나 원본으로 되돌리기 전에는 저장·출력할 수 없어요. 직접 고친 문구는 자동으로 바꾸지 않았어요.</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
+        {!draft?<div className={styles.empty_sheet}>{country_code?'제품 선택 필요':'상단에서 수출국 선택 필요'}</div>
+          :stale?<><p role="alert" className={styles.warn}>{source_changed?<>제품 관리 값이 바뀌었는데 저장 당시 자동 초안이 없어 어느 줄이 바뀌었는지 비교할 수 없습니다. 아래는 저장 당시 미리보기이며 최신 제품 관리 값으로 검증된 라벨이 아닙니다(저장·출력은 막혀 있어요). 직접 고친 문구는 자동으로 바꾸지 않았습니다. <button type="button" className={styles.btn_small} onClick={refill}>새 값으로 다시 채우기</button></>:'라벨 필수 사항 입력 상태 확인 불가 · 입력 초기화 후 재입력'}</p>{source_changed&&<div id="label_print_source" aria-label="저장 당시 미리보기(최신 값으로 검증되지 않음)"><LabelSheet key={`old-${key??''}`} rows={without_date(draft.rows)!} country_code={country_code} nutrition={null}/></div>}</>
+          :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값 변경 줄에 직접 수정 문구 있음: {source_conflicts.join(', ')}. 새 값과 일치 확인 후 해당 줄 재수정 또는 원본 복원 전까지 저장·출력 불가 · 직접 수정 문구는 자동 변경 안 함</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:(k,v)=>apply_preview_edit(k,v,true),on_restore:restore_row_text}}/></div></>}
         {country_code&&<div className={styles.sheet_actions}>
-          <span role="status" className={styles.muted}>{[message,resume_notice,account.mode==='checking'||account.mode==='signed_out'||account.mode==='error'?account_notice[account.mode]:'',store_notices,key?auto_note[key]??'':'',source_followed.length?`제품 관리 값이 바뀌어 ${source_followed.length}줄을 새 값으로 반영했어요(${source_followed.join('·')}) · 다시 저장해야 저장본에 반영돼요`:'',drift&&key&&!dirty[key]?'저장한 뒤 내용이 바뀌었어요(번역 결과 반영 등) · 다시 저장하세요':'',ai_note,note_issue?`주의 문구: ${note_issue}`:'',selected&&missing.length?`빨간 칸 ${missing.length}개를 채우면 저장할 수 있습니다`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건을 고치면 저장할 수 있습니다`:selected&&final_gate.length?`최종 저장 전 해결할 항목 ${final_gate.length}종 · 임시저장은 가능합니다`:''].filter(Boolean).join(' · ')}</span>
-          <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인하면 이전 작업을 볼 수 있어요')} onClick={toggle_works}>이전 작업</button>
-          <button type="button" className={styles.btn_outline} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0} title={can_save?undefined:(works_view?.notice||'로그인하면 계정에 임시저장할 수 있어요')} onClick={()=>void save_work('temp')}>임시저장</button>
-          <button type="button" className={styles.btn_fill} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked} title={!can_save?(works_view?.notice||'로그인하면 계정에 저장할 수 있어요'):missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:final_gate.length?final_blocker_message(final_gate):undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
+          <span role="status" className={styles.muted}>{[message,resume_notice,account.mode==='checking'||account.mode==='signed_out'||account.mode==='error'?account_notice[account.mode]:'',store_notices,key?auto_note[key]??'':'',source_followed.length?`제품 관리 값 변경 · ${source_followed.length}줄 새 값 반영(${source_followed.join('·')}) · 재저장 시 저장본 반영`:'',drift&&key&&!dirty[key]?'저장 후 내용 변경(번역 결과 반영 등) · 다시 저장 필요':'',ai_note,note_issue?`주의 문구: ${note_issue}`:'',selected&&missing.length?`빨간 칸 ${missing.length}개 입력 시 저장 가능`:selected&&input_errors.length?`라벨 필수 사항 입력 오류 ${input_errors.length}건 수정 시 저장 가능`:selected&&final_gate.length?`최종 저장 전 해결 항목 ${final_gate.length}종 · 임시저장 가능`:''].filter(Boolean).join(' · ')}</span>
+          <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>
+          <button type="button" className={styles.btn_outline} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0} title={can_save?undefined:(works_view?.notice||'로그인 시 계정에 임시저장 가능')} onClick={()=>void save_work('temp')}>임시저장</button>
+          <button type="button" className={styles.btn_fill} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked} title={!can_save?(works_view?.notice||'로그인 시 계정에 저장 가능'):missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:final_gate.length?final_blocker_message(final_gate):undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
         {reviewer_open&&output&&!stale&&!final_blocked&&<form className={styles.reviewer_form} onSubmit={e=>{e.preventDefault();void save_work('final');}}>
           <label>확인 담당자<input className={styles.reviewer_input} autoFocus value={reviewer} placeholder="이름" onChange={e=>set_reviewer(e.target.value)}/></label>

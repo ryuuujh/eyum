@@ -76,7 +76,7 @@ test('52 변경 원자료와 직접 수정이 충돌하는 줄은 검증 완료�
 test('52 충돌 줄이 있으면 최종 저장이 막힌다(source_conflict). 충돌이 없으면 이 사유는 없다',()=>{
  const none=final_save_blockers({missing_inputs:[],result:RES()});assert.ok(!none.some(b=>b.id==='source_conflict'));
  const b=final_save_blockers({missing_inputs:[],result:RES(),source_conflicts:['보관 방법']}).find(x=>x.id==='source_conflict');
- assert.ok(b&&b.lines.includes('보관 방법')&&b.title.includes('다시 확인'));
+ assert.ok(b&&b.lines.includes('보관 방법')&&b.title.includes('재확인'));
 });
 test('52 원재료별 allergen_status 최신 확인 없이는 원자료 변경이 정리돼도 최종 저장이 열리지 않는다(필드 누락·needs_check는 의심 유지, confirmed만 해제)',()=>{
  const ing=(st)=>({name:'건새우',name_en:'Dried shrimp',origin:'국산',is_organic:false,is_additive:false,additive_function:null,ins_no:null,allergens:['갑각류'],labeled_pct:null,pct_basis:null,children:[],...(st===undefined?{}:{allergen_status:st})});

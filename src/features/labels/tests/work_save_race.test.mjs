@@ -176,7 +176,7 @@ test('화면 연결(소스 검사): 수정 번호·중복 저장 차단·저장 
  assert.ok(save.includes('run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k'));
  assert.ok(save.includes("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")&&save.includes("run.kind==='busy'"),'실패·중복은 성공으로 표시하지 않음');
  assert.ok(save.includes('if(!run.edited_since)set_dirty(old=>({...old,[k]:false}))'),'추가 수정이 없을 때만 미저장 상태를 지움');
- assert.ok(save.includes('set_links(old=>({...old,[k]:run.link}))')&&save.includes('저장하는 동안 고친 내용은 아직 저장되지 않았어요'));
+ assert.ok(save.includes('set_links(old=>({...old,[k]:run.link}))')&&save.includes('저장 중 수정한 내용 미저장'));
  assert.ok(!save.slice(save.indexOf('run_save(')).includes('set_drafts')&&!save.includes('set_contexts'),'저장 응답이 최신 입력(초안·생산분)을 덮지 않음');
  const del=ws.slice(ws.indexOf('function delete_work'),ws.indexOf('// 직접 고친 문구'));
  assert.ok(del.includes('run_delete(work_repo,id,target,saves_in_flight.current)')&&del.indexOf("if(!ok){report('저장 기록을 지우지 못했습니다.');return;}")<del.indexOf('set_links(old=>links_after_delete(old,reset))'),'삭제 성공 뒤에만 연결 초기화');

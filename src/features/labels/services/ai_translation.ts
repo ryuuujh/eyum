@@ -78,10 +78,10 @@ export function build_note_request(country: 'fr' | 'sg', text: string): AiReques
 }
 export function prepare_note_request(body: unknown): { ok: true; code: string; req: AiRequest } | { ok: false; status: 'bad_request' | 'too_large'; message: string } {
   const { code, country, text } = (body ?? {}) as { code?: unknown; country?: unknown; text?: unknown };
-  if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg') || typeof text !== 'string') return { ok: false, status: 'bad_request', message: '제품 코드·수출국(fr·sg)·주의 문구가 필요해요.' };
+  if (typeof code !== 'string' || !code.trim() || code.length > 100 || (country !== 'fr' && country !== 'sg') || typeof text !== 'string') return { ok: false, status: 'bad_request', message: '제품 코드·수출국(fr·sg)·주의 문구 필요' };
   const source = normalize_note(text);
-  if (!source) return { ok: false, status: 'bad_request', message: '번역할 주의 문구가 없어요.' };
-  if (source.length > note_max_chars) return { ok: false, status: 'too_large', message: `주의 문구가 ${note_max_chars}자를 넘어 AI로 보내지 않았어요.` };
+  if (!source) return { ok: false, status: 'bad_request', message: '번역할 주의 문구 없음' };
+  if (source.length > note_max_chars) return { ok: false, status: 'too_large', message: `주의 문구 ${note_max_chars}자 초과 · AI 전송 안 함` };
   return { ok: true, code, req: build_note_request(country, source) };
 }
 export function ai_request_has_work(req: AiRequest): boolean {
@@ -247,7 +247,7 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     walk(c.ingredients, '');
     const ac = ai?.components.find(x => x.ref === ref.ref);
     if (ac) for (const ing of ac.ingredients) for (const g of ing.groups) add(g, { ref: ref.ref, component: ref.label, path: ing.path, ingredient: ing.source, via: 'ai', confirmed, uncertain: ing.uncertain });
-    if (!confirmed && (ac?.ingredients.some(x => x.groups.length) || c.ingredients.some(x => x.allergens.length))) issues.push(`${ref.label}: 원재료 미확인 · 알레르기 후보 확인 필요`);
+    if (!confirmed && (ac?.ingredients.some(x => x.groups.length) || c.ingredients.some(x => x.allergens.length))) issues.push(`원재료 미확인: ${ref.label} · 알레르기 후보 확인 필요`);
     const field = c.cross_contact;
     const text = typeof field?.raw === 'string' ? field.raw.trim() : null;
     // 12/10(최종 개발 마무리 3·4): 교차접촉 칸 값 처리 순서 — ① '모름'·'미확인'은 번역·표시 대상이 아닌 미확인 상태(확인 경고 유지) ② 확인된 알레르기 이름 목록(대두·밀 등)은 AI 없이 현지어 문구로 변환 ③ 그 밖의 자유 문장은 AI 번역.
@@ -255,7 +255,7 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     const unknown = Boolean(text) && is_unknown_value(text);
     const listed = text && field_ok && !unknown ? parse_cross_list(text) : null;
     if (text && field_ok && !unknown && !listed) needs_ai = true;
-    if (unknown) { issues.push(`${ref.label}: 교차접촉 미확인(원문 "${text}") · 번역·라벨 표시 대상 아님`); }
+    if (unknown) { issues.push(`교차접촉 미확인: ${ref.label} · 원문 "${text}"`); }
     else if (listed) {
       const names = allergen_names[country];
       const label_of = (t: { raw: string; group: string }) => specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
@@ -270,17 +270,17 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
       if (ac.cross.conflict) { cross.push({ ref: ref.ref, component: ref.label, kind: 'registered', groups: [], text: null, source: ac.cross.source, conflict: true }); issues.push(`${ref.label}: 교차접촉 번역 불일치 · 원문 유지 · ${ac.cross.note} · 원문 "${ac.cross.source}"`); }
       else {
         cross.push({ ref: ref.ref, component: ref.label, kind: ac.cross.kind, groups: ac.cross.groups, text: ac.cross.text, source: ac.cross.source });
-        if (ac.cross.uncertain) issues.push(`${ref.label}: 교차접촉 문구 판정 불확실 · 원문 "${ac.cross.source}"`);
+        if (ac.cross.uncertain) issues.push(`교차접촉 판정 불확실: ${ref.label} · 원문 "${ac.cross.source}"`);
       }
     } else if (text && !field_ok) {
-      issues.push(`${ref.label}: 교차접촉 미확인(제품 관리 확인 전) · 원문 "${text}" · 번역·라벨 표시 안 함`);
+      issues.push(`교차접촉 미확인: ${ref.label} · 원문 "${text}"`);
     } else if (text) {
       // 12/4(M): AI 결과가 있는데 이 구성품의 교차접촉 응답이 없으면(구성품 누락·null 포함) 직접 함유만 남겨 정상 처리하지 않고 원문을 보존해 확인 필요로 둔다.
       const asked = Boolean(ai) && (field?.status === 'confirmed' || field?.status === 'not_applicable');
       cross.push({ ref: ref.ref, component: ref.label, kind: 'registered', groups: [], text: null, source: text, ...(asked ? { conflict: true } : {}) });
-      if (asked) issues.push(`${ref.label}: 교차접촉 번역 응답 누락 · 원문 유지 · 원문 "${text}"`);
+      if (asked) issues.push(`교차접촉 번역 누락: ${ref.label} · 원문 "${text}"`);
     }
-    else if (!(field?.status === 'not_applicable' && field.usable)) issues.push(`${ref.label}: 교차접촉 미확인`);
+    else if (!(field?.status === 'not_applicable' && field.usable)) issues.push(`교차접촉 미확인: ${ref.label}`);
   });
   for (const g of map.values()) if (g.sources.some(s => s.via === 'ai' && s.uncertain)) issues.push(`${allergen_ko[g.group] ?? g.group}: AI 알레르기 판단 불확실`);
   // 12/8(36): 원재료명(한글·영문, 하위 원재료 포함)에 알레르기 분류 단서가 있는데 등록·AI 후보에 그 분류가 없으면 "누락 의심"으로만 알린다. 확정이 아니며 라벨 알레르기 문구는 바꾸지 않는다. 이미 후보에 오른 분류는 중복 경고하지 않는다.

@@ -84,7 +84,7 @@ test('툴팁 간소화: 자연스러운 한국어 뜻만 보이고 내부 처리
  const row_ko={...row(d,'precaution'),back:{for_text:row(d,'precaution').text,ko:'포장이 손상된 경우 섭취하지 마세요.',model:'m',uncertain:false,note:''}};
  assert.equal(row_tip(row_ko),'포장이 손상된 경우 섭취하지 마세요.','예시 문구 그대로');
  assert.ok(row_tip({...row_ko,back:{...row_ko.back,uncertain:true,note:'의미 불확실'}}).startsWith('포장이 손상된 경우 섭취하지 마세요.')&&row_tip({...row_ko,back:{...row_ko.back,uncertain:true}}).includes('확인 필요'),'불확실하면 숨기지 않고 확인 필요 표시');
- assert.equal(row_tip(row(d,'precaution')),'한국어 뜻을 확보하지 못했어요 · 검토 필요','뜻이 없으면 만들지 않음');
+ assert.equal(row_tip(row(d,'precaution')),'한국어 뜻 확보 실패 · 검토 필요','뜻이 없으면 만들지 않음');
  assert.ok(row_tip({...row_ko,back:{...row_ko.back,for_text:'다른 문구'}}).includes('검토 필요'),'다른 문구에 대응하던 뜻은 무효');
  // 전체 조합: 자동 처리를 마친 모든 줄의 툴팁에 내부 처리 설명이 없다
  for(const [c,k] of COMBOS){
@@ -134,7 +134,7 @@ test('제품·국가·포장 변경 시 필요한 번역만: 다른 작업 키·
 });
 test('48·47 유지 확인: 기준선 동기화·assert_pair 거부 대조·면적 오류 문구는 그대로다', async()=>{
  const code=src('services/saved_translation.ts'),ex=src('services/label_exact_pdf.ts');
- assert.ok(code.includes('export function sync_original_rows')&&ex.includes('을 넘습니다.')&&ex.includes('확인해 주세요.'));
+ assert.ok(code.includes('export function sync_original_rows')&&ex.includes(' 초과')&&ex.includes('확인 필요'));
  const p=product(),a=ctx(p,'sg','unit'),orig=fresh(p,'sg'),keys=untranslated_row_keys(orig),out=apply_selective_translation(p,orig,ai_for(p,'sg'),make_guard(p,orig,keys));
  const m=new Map(),repo=local_work_repository(create_work_store({getItem:x=>m.get(x)??null,setItem:(x,v)=>m.set(x,v)},()=>'w1'));
  assert.deepEqual(await repo.save('temp',info,orig,a.output(out.draft),new Date('2026-12-08T01:00:00Z'),undefined,null),{ok:false,reason:'invalid'},'기준선을 맞추지 않으면 여전히 거부');

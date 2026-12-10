@@ -134,7 +134,7 @@ test('35 막지 않는 항목: 조건부(조리 방법·외박스 보관)·선�
   assert.deepEqual(final_save_blockers({missing_inputs:[],result:soft}),[],`${c}/${k} 정책 결정 전 항목은 막지 않음`);
  }
  assert.ok(final_save_blockers({missing_inputs:[],result:null}).some(b=>b.id==='not_ready'),'검토 결과가 없으면 막음');
- assert.ok(final_blocker_message([{id:'translate',title:'현지어 번역 필요 1개',lines:['원재료']}]).includes('임시저장은 가능'));
+ assert.ok(final_blocker_message([{id:'translate',title:'현지어 번역 필요 1개',lines:['원재료']}]).includes('임시저장 가능'));
 });
 const gate_rig=()=>{const db=create_fake_db();const cl=db.client('user-a');const repo=supabase_work_repository(cl,'user-a');const a=ctx(undefined,'sg','unit');const out=a.output();
  return {db,repo,a,out,args:(over)=>({repo,in_flight:new Set(),versions:{},loads:{},key:a.original.key,state:'final',info:{...info,reviewer:'확인자'},base:a.original,output:out,now:new Date('2026-12-08T01:00:00Z'),area_input:undefined,base_link:null,...over})};};

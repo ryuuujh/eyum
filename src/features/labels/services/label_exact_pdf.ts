@@ -25,9 +25,9 @@ export type ExactArea = { width_mm: number; height_mm: number };
 // 입력칸 문자열 → 면적. 빈칸·숫자 아님·0 이하·5080mm 초과(기존 입력 제한과 같음)는 사유와 함께 차단한다.
 export function validate_exact_area(w: unknown, h: unknown): { ok: true; area: ExactArea } | { ok: false; reason: string } {
   const text = (v: unknown) => typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '';
-  if (!text(w) || !text(h)) return { ok: false, reason: '실규격 PDF를 만들려면 라벨 부착 면적(가로·세로 mm)을 입력해야 합니다.' };
+  if (!text(w) || !text(h)) return { ok: false, reason: '실규격 PDF 생성 시 라벨 부착 면적(가로·세로 mm) 입력 필요' };
   const width_mm = Number(text(w)), height_mm = Number(text(h));
-  if (![width_mm, height_mm].every(n => Number.isFinite(n) && n > 0 && n <= 5080)) return { ok: false, reason: '라벨 부착 면적은 0보다 크고 5080 이하인 숫자(mm)여야 합니다.' };
+  if (![width_mm, height_mm].every(n => Number.isFinite(n) && n > 0 && n <= 5080)) return { ok: false, reason: '라벨 부착 면적: 0 초과 5080 이하 숫자(mm)만 가능' };
   return { ok: true, area: { width_mm, height_mm } };
 }
 
@@ -43,17 +43,17 @@ export type FitInput = {
 export function check_exact_fit(m: FitInput): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   const tol = 0.5;
-  if (!m.fonts_ready) reasons.push('글꼴(Pretendard)을 불러오지 못해 실제 출력 서식을 확인할 수 없습니다.');
+  if (!m.fonts_ready) reasons.push('글꼴(Pretendard) 불러오기 실패 · 실제 출력 서식 확인 불가');
   const over_w = Math.max(m.content_px.scroll_w, m.content_px.right) - m.box_px.w > tol;
   const over_h = Math.max(m.content_px.scroll_h, m.content_px.bottom) - m.box_px.h > tol;
-  if (over_w) reasons.push(`내용이 가로로 부착 면적(${m.area.width_mm}mm)을 넘습니다.`);
-  if (over_h) reasons.push(`내용이 세로로 부착 면적(${m.area.height_mm}mm)을 넘습니다. 부착 면적과 표시 구성(포장·항목)을 확인해 주세요.`);
+  if (over_w) reasons.push(`내용이 가로 부착 면적(${m.area.width_mm}mm) 초과`);
+  if (over_h) reasons.push(`내용이 세로 부착 면적(${m.area.height_mm}mm) 초과 · 부착 면적과 표시 구성(포장·항목) 확인 필요`);
   // 측정 실패(NaN·0 이하)를 추정값으로 통과시키지 않는다.
   const unmeasured = m.text.filter(t => !Number.isFinite(t.x_height_mm) || t.x_height_mm <= 0);
-  if (unmeasured.length || !m.text.length) reasons.push('글자 높이(x-height)를 측정하지 못해 가독성을 확인할 수 없습니다.');
+  if (unmeasured.length || !m.text.length) reasons.push('글자 높이(x-height) 측정 실패 · 가독성 확인 불가');
   const small = m.text.filter(t => Number.isFinite(t.x_height_mm) && t.x_height_mm > 0 && t.x_height_mm < technical_min_x_height_mm);
-  if (small.length) reasons.push(`글자 높이(x-height) ${Math.min(...small.map(t => t.x_height_mm)).toFixed(2)}mm가 기술적 가독성 하한 ${technical_min_x_height_mm}mm 미만입니다(법령 기준 아님).`);
-  if (!m.watermark_fits) reasons.push('워터마크가 부착 면적 안에 완전히 들어가지 않습니다.');
+  if (small.length) reasons.push(`글자 높이(x-height) ${Math.min(...small.map(t => t.x_height_mm)).toFixed(2)}mm가 기술적 가독성 하한 ${technical_min_x_height_mm}mm 미만(법령 기준 아님)`);
+  if (!m.watermark_fits) reasons.push('워터마크가 부착 면적을 벗어남');
   return { ok: reasons.length === 0, reasons };
 }
 

@@ -57,7 +57,7 @@ type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
 export function production_area(reason: string): Area {
   if (/수출자/.test(reason)) return 'exporter';
   // 12/9(59): LOT 생략 불가 사유는 문구에 "기한"이 들어가도 기한 빈칸(빨간 칸)과 같은 원인이 아니므로 로트 영역으로 분류해 항상 표시한다.
-  if (/^로트 번호 생략 불가/.test(reason)) return 'lot';
+  if (/^(?:로트 번호 생략 불가|LOT 번호 미입력)/.test(reason)) return 'lot';
   if (/제조일|기한/.test(reason)) return 'date';
   if (/로트/.test(reason)) return 'lot';
   if (/수입자|책임사업자|현지 사업자/.test(reason)) return 'party';
@@ -84,7 +84,7 @@ export function label_review_result(input: {
   const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
   const rows = input.rows.filter(r => !form_row_keys.includes(r.key));
   const action: ActionItem[] = [];
-  if (input.missing_fields.length) action.push({ id: 'product_fields', title: `제품 관리 미확인 항목 ${input.missing_fields.length}개`, lines: input.missing_fields.map(f => `${f.component ? `${f.component} · ` : ''}${f.label} · ${f.status_label}`), count: input.missing_fields.length, link: 'products' });
+  if (input.missing_fields.length) action.push({ id: 'product_fields', title: '제품 관리 미확인', lines: input.missing_fields.map(f => `${f.component ? `${f.component} ` : ''}${f.label}${f.status_label === '미확인' ? '' : ` (${f.status_label})`}`), count: input.missing_fields.length, link: 'products' });
   if (input.held_reasons.length) action.push({ id: 'nutrition_held', title: `제품 관리 영양 계산 보류 ${input.held_reasons.length}건`, lines: input.held_reasons, count: input.held_reasons.length, link: 'products' });
   // 현지어 번역: 제품 관리는 현지어 번역을 제공하지 않는다(제품 관리 명세 "범위 밖"). 제품 관리 원문(한국어·영문)을 라벨 언어로 옮겨야 하는 줄.
   // 12/4(PR #26 의견): 한글로 남은 제조원·제조국(원산지)도 번역 필요 목록에 보인다. 영양 줄은 제외.

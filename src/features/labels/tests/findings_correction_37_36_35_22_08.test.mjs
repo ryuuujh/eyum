@@ -152,7 +152,7 @@ test('35 명시 등록 알레르기가 라벨 문구에 없으면 차단(allerge
 });
 test('35 최종 저장 판단과 저장 대상의 작업 키 일치: 저장 세션은 저장하려는 작업 키를 차단 함수에 넘기고, 다른 작업 키 화면의 사유 참조는 쓰지 않고 막는다. 차단 중이면 저장소·HOME 갱신 경로는 호출되지 않는다',async()=>{
  assert.deepEqual(final_reasons_for({key:'A',reasons:['번역 필요']},'A',['필수 입력']),['필수 입력','번역 필요'],'같은 작업 키: 닫힌 시점 사유와 최신 참조의 합집합');
- const other=final_reasons_for({key:'B',reasons:['B의 사유']},'A',[]);assert.ok(!other.includes('B의 사유')&&other.some(x=>x.includes('확인할 수 없어요')),'다른 작업 키의 사유는 읽지 않고 확인 불가로 막음');
+ const other=final_reasons_for({key:'B',reasons:['B의 사유']},'A',[]);assert.ok(!other.includes('B의 사유')&&other.some(x=>x.includes('확인 불가')),'다른 작업 키의 사유는 읽지 않고 확인 불가로 막음');
  assert.ok(final_reasons_for({key:null,reasons:[]},'A',[]).length>0,'참조가 아직 없으면 막음');
  const db=create_fake_db(),repo=supabase_work_repository(db.client('u1'),'u1'),a=ctx(undefined,'sg','unit');let calls=0;db.inject=async()=>{calls++;return null;};
  const seen=[];const args=over=>({repo,in_flight:new Set(),versions:{},loads:{},key:a.original.key,state:'final',info:{...info,reviewer:'확인자'},base:a.original,output:a.output(),now:new Date('2026-12-08T01:00:00Z'),area_input:undefined,base_link:null,...over});
@@ -228,7 +228,7 @@ test('08·09 화면 연결(소스 검사 — 실제 UI·브라우저 측정 검�
  const ws=src('components/label_workspace.tsx'),fn=ws.slice(ws.indexOf('async function export_pdf_exact'),ws.indexOf('// 12/8(34)'));
  assert.ok(fn.includes('const ak=area_key;')&&fn.includes('with_failure(old,ak!,part,input,[checked.reason])')&&fn.includes('result.reasons??['));
  assert.ok(fn.includes('if(result.ok)set_exact_failures(old=>without_failure(old,ak!,part))'),'성공한 대상만 지움');
- assert.ok(/set_exact_failures\(old=>with_failure\(old,ak!,part,input,\['출력 준비 중 오류가 발생했습니다.'\]\)\)/.test(fn));
+ assert.ok(/set_exact_failures\(old=>with_failure\(old,ak!,part,input,\['출력 준비 중 오류 발생'\]\)\)/.test(fn));
  assert.ok(!fn.includes('print_label(')&&!fn.includes('format:'),'A4 임의 전환 없음');
  assert.ok(ws.includes("{exact_notice(area_input,'all')}")&&ws.includes('{exact_notice(v,part)}'),'합본·A·B 각각 면적 입력 옆');
  assert.ok(ws.includes('const v=failure_view(exact_failures,area_key,part,cur)'),'지금 입력된 면적과 비교해 표시');

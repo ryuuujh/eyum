@@ -30,7 +30,7 @@ test('A 한국어 뜻: AI 역번역이 줄에 붙어 있으면 edited 상태(직
  const base=generate_draft(sample(),'fr','unit'),pr=row(base,'precaution');
  const translated={...pr,text:'Ne pas consommer si l’emballage est endommagé.',status:'edited',source_fill:undefined,meaning:null,ai:{source_text:'포장이 훼손되면 드시지 마세요.',source_lang:'ko',back_ko:'포장이 손상되었으면 섭취하지 마세요.',model:'m',uncertain:false,note:'',checks:2}};
  const tip=row_tip(translated);assert.equal(tip,'포장이 손상되었으면 섭취하지 마세요.','12/8 자동 번역: 내부 처리 설명 없이 자연스러운 한국어 뜻만');assert.ok(!tip.includes('확인 필요'.concat('(이전')));
- assert.ok(row_tip({...translated,ai:{...translated.ai,back_ko:''}}).includes('한국어 뜻을 확보하지 못했어요 · 검토 필요'));
+ assert.ok(row_tip({...translated,ai:{...translated.ai,back_ko:''}}).includes('한국어 뜻 확보 실패 · 검토 필요'));
  assert.ok(row_tip({...translated,ai:{...translated.ai,uncertain:true}}).includes('번역 확인 필요'));
  assert.equal(row_meaning_plain(translated),'포장이 손상되었으면 섭취하지 마세요.');
 });
@@ -38,7 +38,7 @@ test('A 직접 편집하면 과거 한국어 뜻·AI 역번역을 현재 문구�
  const p=sample(r=>setf(r,'product.storage_text','서늘한 곳에 보관')),d=full(p,'fr'),before=row(d,'storage');assert.ok(before.ai&&row_tip(before)===before.ai.back_ko);
  const edited=row(edit_draft(d,'storage','Conserver au frais.'),'storage');
  assert.equal(edited.ai,undefined);assert.equal(edited.meaning,null);const tip=row_tip(edited);
- assert.ok(tip.includes('한국어 뜻을 확보하지 못했어요 · 검토 필요')&&!tip.includes('AI 역번역'),'편집 뒤에는 이전 뜻을 쓰지 않고 검토 필요');assert.ok(!tip.includes(before.ai.back_ko||'\u0000'));assert.equal(row_meaning_plain(edited),null);
+ assert.ok(tip.includes('한국어 뜻 확보 실패 · 검토 필요')&&!tip.includes('AI 역번역'),'편집 뒤에는 이전 뜻을 쓰지 않고 검토 필요');assert.ok(!tip.includes(before.ai.back_ko||'\u0000'));assert.equal(row_meaning_plain(edited),null);
  assert.ok(row_tip({...edited,text:'서늘한 곳'}).includes('한국어 문구 · 현지어 문구로 바꿔야 해요'),'한국어 직접 입력은 라벨 언어로 바꾸라고 안내');
 });
 test('A 등록 한국어(제품명·제조국) 연결: FR 영어 제품명·FR/SG 제조국의 한국어 뜻이 등록값으로 나오고, 한국어 원문 줄은 "아직 번역 전" 원문으로, 뜻이 없으면 임의로 만들지 않는다',()=>{
@@ -48,13 +48,13 @@ test('A 등록 한국어(제품명·제조국) 연결: FR 영어 제품명·FR/S
  assert.equal(row(fr,'origin').text,'Thaïlande'.length?row(fr,'origin').text:'');assert.ok(row(fr,'origin').meaning&&row_tip(row(fr,'origin')).includes('(제품 관리 등록값)'),'제조국 한국어 연결');
  assert.ok(row(sg,'origin').meaning,'SG 제조국도 등록 한국어');
  assert.equal(row_tip(row(sg,'storage')),'서늘한 곳에 보관'+'\n'+'(번역 전 한국어 원문)');
- assert.ok(row_tip(row(sg,'instructions')).includes('확보하지 못했어요'),'영어 조리 방법은 등록된 한국어가 없어 뜻을 만들지 않음(자동 생성 전)');
+ assert.ok(row_tip(row(sg,'instructions')).includes('확보 실패'),'영어 조리 방법은 등록된 한국어가 없어 뜻을 만들지 않음(자동 생성 전)');
  assert.equal(row(sg,'product_name').meaning,'테스트 떡볶이');
 });
 test('B 식별 정보·수치·항목명·영양성분명 뜻: LOT·날짜·사업자는 번역하지 않는다고 안내, 수치는 그대로, 항목명은 한국어 항목명, 영양성분명은 한국어 이름(값에는 뜻을 붙이지 않음)',()=>{
  const d=generate_draft(sample(),'sg','unit');
- for(const k of ['lot','production_date','expiry_date','importer'])assert.ok(row_tip({...row(d,k),text:'ABC-1'}).includes('번역하지 않고 입력한 그대로'),k);
- assert.ok(row_tip({...row(d,'net_weight'),text:'180 g'}).includes('수치·단위는 제품 관리 값 그대로'));
+ for(const k of ['lot','production_date','expiry_date','importer'])assert.ok(row_tip({...row(d,k),text:'ABC-1'}).includes('번역 없이 입력값 그대로'),k);
+ assert.ok(row_tip({...row(d,'net_weight'),text:'180 g'}).includes('수치·단위: 제품 관리 값 그대로'));
  assert.equal(heading_tip(row(d,'ingredients').label_ko),'원재료');assert.equal(heading_tip('수입자','현지 책임사업자'),'수입자 / 현지 책임사업자');assert.equal(nutrition_name_tip('열량'),'열량');assert.ok(nutrition_title_tip.includes('영양성분표'));
  for(const c of ['fr','sg']){const a=ctx(sample(),c,'unit');for(const n of a.output().nutrition.rows)assert.ok(n.ko&&n.ko.length,`${c} 영양성분명 한국어: ${n.name}`);}
  const sheet=src('components/label_sheet.tsx');
@@ -66,7 +66,7 @@ test('C 저장본 복원: 12/8 이전에 저장된 SG 영어 주의 문구는 �
  const d=legacy('sg',T),r0=row(d,'precaution');assert.equal(note_needs_translation(r0),true,'수정 전 분류(재현): 번역 필요');
  const snapshot=JSON.stringify(d),fixed=reclassify_saved_note(d),r1=row(fixed,'precaution');
  assert.equal(JSON.stringify(d),snapshot,'원본 초안 불변(저장본 덮어쓰기 없음)');assert.equal(note_needs_translation(r1),false);assert.equal(note_untranslated(r1),false);assert.equal(r1.text,T);assert.equal(r1.meaning,null,'한국어 뜻을 만들어 내지 않음');assert.equal(r1.source_fill.translate,false);
- assert.ok(r1.reason.includes('한국어 뜻·법령 적합성은 확인 필요'),'영어 판별 ≠ 뜻·법령 검증 완료');assert.ok(row_tip(r1).includes('확보하지 못했어요 · 검토 필요'));
+ assert.ok(r1.reason.includes('한국어 뜻·법령 적합성은 확인 필요'),'영어 판별 ≠ 뜻·법령 검증 완료');assert.ok(row_tip(r1).includes('확보 실패 · 검토 필요'));
  for(const [c,t] of [['sg','어린이 손이 닿지 않는 곳에 두세요'],['sg','Do not use 포장이 훼손되면'],['sg','Do not eat'],['fr',T]]){const dd=legacy(c,t);assert.strictEqual(reclassify_saved_note(dd),dd,`${c}: ${t}`);assert.equal(note_needs_translation(row(reclassify_saved_note(dd),'precaution')),true);}
  const typed=edit_note_typed(generate_draft(sample(),'sg','unit'),T);assert.strictEqual(reclassify_saved_note(typed),typed,'이미 판단된 줄은 그대로');
  const ai_row=generate_draft(sample(),'sg','unit');ai_row.rows=ai_row.rows.map(r=>r.key==='precaution'?{...r,text:T,status:'edited',ai:{source_text:'x',source_lang:'ko',back_ko:'y',model:'m',uncertain:false,note:''}}:r);assert.strictEqual(reclassify_saved_note(ai_row),ai_row);

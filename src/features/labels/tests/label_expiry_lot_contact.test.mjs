@@ -65,7 +65,7 @@ test('로트 선택: 기본·예전 저장본은 필수, 끄면 필수 아님·�
   assert.equal(off.values.lot,'');
   // 12/9 변경(발견 사항 59): LOT를 끄면 국가별 생략 조건을 본다 — FR은 일·월이 있는 기한이 있으면 사유 없음, SG는 대체 표시 확인이 없으면 생략 불가 사유.
   if(c==='fr')assert.ok(!off.reasons.some(r=>r.includes('로트')),off.reasons.join());
-  else{assert.ok(off.reasons.some(r=>r.includes('로트 번호 생략 불가')),off.reasons.join());
+  else{assert.ok(off.reasons.some(r=>r.includes('LOT 번호 미입력')),off.reasons.join());
    const alt=review_production(p,c,'unit',base(c,{lot_enabled:false,lot_alternative:true,lot:entry('')}));assert.ok(!alt.reasons.some(r=>r.includes('로트')),alt.reasons.join());}
   const on=review_production(p,c,'unit',base(c));
   assert.equal(on.values.lot,'L1');
@@ -117,7 +117,7 @@ test('UI(12/7): 기한 칸 제목은 기한 종류와 무관하게 항상 "기�
  const form=src('components/production_form.tsx');
  assert.ok(!form.includes('date_type_names')&&!form.includes('expiry_title'),'종류별 제목 제거');
  assert.equal((form.match(/<CheckedField /g)||[]).length,3);
- assert.ok(form.includes('(!auto||!value.date_type)&&<p className={styles.expiry_hint}>')&&form.includes('기한 종류도 제품 관리에서 확인이 필요해요.'));
+ assert.ok(form.includes('(!auto||!value.date_type)&&<p className={styles.expiry_hint}>')&&form.includes('기한 종류도 제품 관리에서 확인 필요'));
  const css=src('../../app/labels/labels.module.css');
  assert.ok(/\.checked_field\s*\{[^}]*width:\s*9\.5rem/.test(css)&&/\.checked_field input\[type="date"\][^{]*\{[^}]*height:\s*2\.75rem/.test(css)&&/\.date_title\s*\{[^}]*nowrap/.test(css));
  // 구분 로직(기한 종류 검증)은 그대로: 종류가 제품 관리와 다르면 기한 문구를 만들지 않는다(FR·SG)

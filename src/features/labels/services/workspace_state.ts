@@ -104,8 +104,8 @@ export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefi
 export function period_note(period:unknown):string|null {
  if(parse_period(period))return null;
  const text=typeof period==='string'?period.trim():'';
- if(!text)return '제품 관리에 기한(기간)이 없어 직접 입력해요.';
- return `제품 관리 기한 “${text.length>30?`${text.slice(0,30)}…`:text}”은 기준이 모호해 자동 계산하지 않아요. 날짜를 직접 입력하세요.`;
+ if(!text)return '제품 관리 기한(기간) 없음 · 직접 입력 필요';
+ return `제품 관리 기한 “${text.length>30?`${text.slice(0,30)}…`:text}”은 기준이 모호해 자동 계산 안 함 · 날짜 직접 입력 필요`;
 }
 // 기간을 읽을 수 있으면 기한 입력값을 자동 계산값으로 맞춘다(제조일 미입력이면 비움). 못 읽으면 직접 입력값을 그대로 둔다.
 // 12/7: 기한을 사용자가 직접 입력해야 하는 경우. 수동 정정을 켰거나, 제조일을 입력하지 않거나, 제품 관리 기간을 읽을 수 없을 때.
@@ -127,33 +127,36 @@ export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,
  //  - 근거가 없으면(기간 없음·해석 불가·제조일 비어 있음·무효): 날짜를 만들지 않고 직접 입력한 기한·제조일 값을 그대로 둔다(직접 입력 상태 유지, 안내만).
  if(prev.manufactured_enabled===false&&next.manufactured_enabled!==false){
   const value=parse_period(period)&&next.manufactured_at.confirmed?auto_expiry(next.manufactured_at.value,period):null;
-  if(value)return {input:{...next,expiry_manual:false,expiry_at:{value,confirmed:true}},note:'제조일을 다시 사용해 기한을 제품 관리 기간으로 다시 계산했어요.'};
+  if(value)return {input:{...next,expiry_manual:false,expiry_at:{value,confirmed:true}},note:'제조일 재사용 · 기한을 제품 관리 기간으로 재계산'};
  // 12/8(발견 사항 46): 계산 근거가 없을 때 사용자가 입력해 둔 유효한 날짜 기한은 지우지 않는다. 제조일을 끈 채 직접 입력한 기한은 "수동 정정" 표시가 없어 그냥 두면 켜자마자 자동 계산(빈 제조일 → 빈 기한)으로 지워지므로 직접 입력 상태(expiry_manual)로 고정한다.
   // 제조일을 입력한 뒤 기한 [직접 입력] 체크를 끄면 자동 계산으로 돌아간다. 날짜 형식이 아닌 값은 새로 고정하지 않는다.
   const keep=valid_iso_date(next.expiry_at.value)&&next.expiry_manual!==true;
-  return {input:keep?{...next,expiry_manual:true}:next,note:!parse_period(period)?'제품 관리 기한 기간을 읽을 수 없어 기한은 직접 입력한 값 그대로 두었어요. 기한을 확인하세요.':keep?'제조일이 비어 있어 기한은 자동 계산하지 않고 직접 입력한 값 그대로 두었어요. 제조일을 입력한 뒤 기한 [직접 입력] 체크를 끄면 자동 계산돼요.':'제조일을 확인할 수 없어 기한은 직접 입력한 값 그대로 두었어요. 제조일을 입력하세요.'};
+  return {input:keep?{...next,expiry_manual:true}:next,note:!parse_period(period)?'제품 관리 기한 기간 확인 불가 · 직접 입력한 기한 유지 · 기한 확인 필요':keep?'제조일 미입력 · 기한 자동 계산 안 함 · 직접 입력한 기한 유지 · 제조일 입력 후 기한 [직접 입력] 체크 해제 시 자동 계산':'제조일 확인 불가 · 직접 입력한 기한 유지 · 제조일 입력 필요'};
  }
  // 수동 정정 체크를 끈 순간에도 제조일이 바뀐 때와 같이 자동 계산으로 되돌린다.
  const unlocked=prev.expiry_manual===true&&next.expiry_manual!==true;
  if(!loaded||(prev.manufactured_at.value===next.manufactured_at.value&&!unlocked))return {input:next,note:null};
- if(parse_period(period)){const input=with_auto_expiry(next,period);return {input,note:input.expiry_at.value?'제조일이 바뀌어 기한을 다시 계산했어요.':null};}
+ if(parse_period(period)){const input=with_auto_expiry(next,period);return {input,note:input.expiry_at.value?'제조일 변경 · 기한 재계산':null};}
  if(!next.expiry_at.value&&!prev.expiry_at.value)return {input:next,note:null};
- return {input:{...next,expiry_at:empty_entry()},note:'제조일이 바뀌었지만 제품 관리 기한을 자동 계산할 수 없어 이전 기한을 비웠어요. 기한을 직접 입력하세요.'};
+ return {input:{...next,expiry_at:empty_entry()},note:'제조일 변경 · 제품 관리 기한 자동 계산 불가 · 이전 기한 삭제 · 기한 직접 입력 필요'};
 }
 // 12/6 개발 묶음 A(Q): [새 값으로 다시 채우기]를 명시적으로 눌렀을 때의 기한 처리. 제품 관리의 최신 기간을 읽을 수 있으면 제조일 + 기간 − 1일로 다시 계산한다.
 // 읽을 수 없으면(소수·범위·개봉 후 등) 새 기한을 만들지 않고 입력값을 그대로 두며, 직접 입력·확인이 필요하다고 안내한다. 제조일·로트·사업자 등 다른 입력은 건드리지 않는다.
 // (불러온 저장본을 그냥 열 때는 이 함수를 쓰지 않는다 — 저장 당시 기한 유지.)
 export function refill_expiry(input:ProductionInput,period:unknown):{input:ProductionInput;note:string|null} {
  if(input.manufactured_enabled===false||input.expiry_manual===true)return {input,note:null};
- if(!parse_period(period))return {input,note:`${period_note(period)} 저장된 기한은 그대로 두었으니 확인하세요.`};
+ if(!parse_period(period))return {input,note:`${period_note(period)} 저장된 기한 유지 · 확인 필요`};
  const next=with_auto_expiry(input,period);
  if(next.expiry_at.value===input.expiry_at.value)return {input:next,note:null};
- return {input:next,note:next.expiry_at.value?'제품 관리 새 기한(기간)으로 기한을 다시 계산했어요.':'제조일이 없어 기한을 계산하지 못했어요. 제조일을 입력하세요.'};
+ return {input:next,note:next.expiry_at.value?'제품 관리 새 기한(기간)으로 기한 재계산':'제조일 없음 · 기한 계산 불가 · 제조일 입력 필요'};
 }
 // 12/3 PM 결정: 같은 제품·수출국에서 포장(개별포장↔외박스)을 바꾸면, 바꾼 포장에 아직 입력이 없을 때 다른 포장의 생산분 입력을 이어받는다.
 // 외박스는 같은 생산분의 개별포장을 담으므로 제조일·기한·로트·현지 사업자·수출자를 그대로 쓴다. 바꾼 포장에서 고쳐 쓰면 그때부터 따로 저장된다.
 export function carry_production(from:ProductionInput,pack:LabelPack):ProductionInput {
- return {...structuredClone(from),pack};
+ const copy=structuredClone(from);
+ // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
+ delete copy.lot_alternative;
+ return {...copy,pack};
 }
 // 12/7(채주현 피드백 7·8, 기업·PM 최종 확인 대상): 포장(개별포장↔외박스)을 처음 바꿀 때 한 번만 지금 포장의 생산분·현지 사업자를 새 포장으로 복사한다(최초 이어받기).
 // 이후에는 포장별로 따로 관리한다: 한 포장에서 추가·수정·삭제해도 다른 포장은 바뀌지 않는다. 새 포장에 이미 입력이나 저장본(pinned)이 있으면 절대 덮어쓰지 않는다.

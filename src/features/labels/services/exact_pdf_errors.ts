@@ -29,7 +29,7 @@ export function failure_view(store: ExactFailures, area_key: string, part: Label
   const same = f.w === current.w.trim() && f.h === current.h.trim();
   const errors = f.reasons.filter(r => same || !r.area_related).map(r => r.text);
   const changed = !same && f.reasons.some(r => r.area_related);
-  return { errors, stale: changed ? `이전 부착 면적(${f.w || '미입력'}×${f.h || '미입력'}mm) 기준의 오류였어요 · 지금 면적(${current.w.trim() || '미입력'}×${current.h.trim() || '미입력'}mm)으로는 아직 확인하지 않았어요. 다시 출력해 확인하세요.` : null };
+  return { errors, stale: changed ? `이전 부착 면적(${f.w || '미입력'}×${f.h || '미입력'}mm) 기준의 오류 · 지금 면적(${current.w.trim() || '미입력'}×${current.h.trim() || '미입력'}mm) 기준 미확인 · 다시 출력해 확인 필요` : null };
 }
 // 12/8(발견 사항 47): 문장이 끝나면("…다." 뒤 공백) 줄을 바꿔 입력 패널 너비 안에서 읽기 쉽게 한다. 문구 내용·차단 조건은 바꾸지 않는다. 줄바꿈은 화면에서 white-space: pre-line으로 보인다.
 export const part_failure_text = (part_title: string, errors: string[]): string => `실규격 PDF 출력 차단 · ${part_title}: ${errors.join(' ')}`.replace(/다\.\s+/g, '다.\n');

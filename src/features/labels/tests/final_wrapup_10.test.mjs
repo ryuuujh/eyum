@@ -70,7 +70,7 @@ test("4 '모름'·'미확인'은 번역 대상이 아닌 미확인 상태: 번�
  const req=build_ai_request(p,'fr');
  assert.equal(req.components[0].cross_contact,null);assert.ok(!req.texts.some(t=>['storage','precaution'].includes(t.id)),'미확인 값은 번역 요청에 없음');
  for(const c of ['fr','sg']){
-  const s=allergen_summary(p,c,null);assert.ok(s.issues.some(x=>x.includes('교차접촉 미확인')&&x.includes('번역·라벨 표시 대상 아님')),s.issues.join('|'));
+  const s=allergen_summary(p,c,null);assert.ok(s.issues.some(x=>x.includes('교차접촉 미확인')),s.issues.join('|'));
   assert.equal(s.cross.filter(x=>x.text).length,0,'소비자용 표시 없음');
   const d=fresh(p,c);const a=row(d,'allergens');assert.ok(!/미확인|unconfirmed|non confirmé|inconnu/i.test(a.text),a.text);
   assert.equal(row(d,'storage').text,'');assert.equal(row(d,'precaution').text,'');

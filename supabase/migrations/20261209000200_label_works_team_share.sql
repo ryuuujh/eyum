@@ -61,15 +61,16 @@ create index if not exists label_works_final_saved on public.label_works (saved_
 alter table public.label_works enable row level security;
 revoke all on public.label_works from anon, authenticated;
 grant select, delete on public.label_works to authenticated;
--- 조회: 본인 행(임시저장·결과 저장) + 팀원이 보는 모든 결과 저장본. 정책은 OR로 합쳐진다.
+-- 조회: 본인 임시저장(temp, 팀원 여부와 무관한 개인 규칙) + 팀원이 보는 모든 결과 저장본(final). 정책은 OR로 합쳐진다.
+-- 12/10(PR #40 검토 5): 결과 저장본은 작성자 본인도 "현재 팀원"일 때만 조회·삭제한다 — 팀원에서 해제된 계정은 자기가 저장한 결과 저장본에도 접근하지 못한다.
 drop policy if exists label_works_own_select on public.label_works;
 drop policy if exists label_works_team_final_select on public.label_works;
-create policy label_works_own_select on public.label_works for select to authenticated using (owner_id = auth.uid());
+create policy label_works_own_select on public.label_works for select to authenticated using (owner_id = auth.uid() and state = 'temp');
 create policy label_works_team_final_select on public.label_works for select to authenticated using (state = 'final' and (select public.is_eyum_member()));
--- 삭제: 본인 행(임시저장·결과 저장) + 팀원이 결과 저장본(final). 타인의 임시저장은 보이지도 지워지지도 않는다. 직접 쓰기(insert·update) 정책은 없다 — 저장·수정은 아래 함수로만(검증·충돌 검사).
+-- 삭제: 본인 임시저장 + 팀원이 결과 저장본(final). 타인의 임시저장은 보이지도 지워지지도 않는다. 직접 쓰기(insert·update) 정책은 없다 — 저장·수정은 아래 함수로만(검증·충돌 검사).
 drop policy if exists label_works_own_delete on public.label_works;
 drop policy if exists label_works_team_final_delete on public.label_works;
-create policy label_works_own_delete on public.label_works for delete to authenticated using (owner_id = auth.uid());
+create policy label_works_own_delete on public.label_works for delete to authenticated using (owner_id = auth.uid() and state = 'temp');
 create policy label_works_team_final_delete on public.label_works for delete to authenticated using (state = 'final' and (select public.is_eyum_member()));
 
 -- 저장: p_base_work_id + p_base_revision = 이 화면이 마지막으로 불러오거나 저장한 **본인 임시저장의 고유 ID와 revision**(연결된 임시저장이 없으면 둘 다 null).

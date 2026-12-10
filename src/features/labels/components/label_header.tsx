@@ -48,7 +48,7 @@ export function ProductTabs({ options, list_error, code, loaded_code, missing_co
         const active = row.code === code;
         return <button key={row.code} type="button" className={styles.tab} aria-pressed={active} disabled={busy} onClick={() => on_select(row.code)}>
           {row.name_ko}
-          {row.code === loaded_code && missing_count > 0 && <span className={styles.tab_badge} title="제품 관리에서 아직 확인되지 않은 항목 수예요. 제조일·로트 번호·현지 사업자 입력 칸의 빈칸 수와는 별개예요." aria-label={`제품 관리 미확인 항목 ${missing_count}개`}>{missing_count}</span>}
+          {row.code === loaded_code && missing_count > 0 && <span className={styles.tab_badge} title="제품 관리 미확인 항목 수 · 제조일·로트 번호·현지 사업자 입력 칸의 빈칸 수와 별개" aria-label={`제품 관리 미확인 항목 ${missing_count}개`}>{missing_count}</span>}
           {busy && active && <span className={styles.muted}>조회 중…</span>}
         </button>;
       })}

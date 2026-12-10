@@ -104,7 +104,7 @@ test('15·16 다른 계정·미확인 계정의 갱신은 캐시를 건드리지
  const ws=src('../components/label_workspace.tsx');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('function delete_work'));
  assert.ok(save.indexOf("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")<save.indexOf('home_work_saved('),'저장 성공 확인 뒤에만 목록 갱신');
- assert.ok(/account\.mode==='db'\)\{try\{home_work_saved\(account\.user_id,/.test(save)&&/catch\{/.test(save.slice(save.indexOf('home_work_saved('))),'계정 확인 + 갱신 실패가 저장 결과에 영향 없음');
+ assert.ok(/account\.mode==='db'(?:&&!updates_shared)?\)\{try\{home_work_saved\(account\.user_id,/.test(save)&&/catch\{/.test(save.slice(save.indexOf('home_work_saved('))),'계정 확인 + 갱신 실패가 저장 결과에 영향 없음(12/10: 결과 저장본 수정 저장은 임시저장 목록을 건드리지 않음)');
  const del=ws.slice(ws.indexOf('function delete_work'),ws.indexOf('// 직접 고친 문구'));
  assert.ok(del.indexOf("if(!ok){report('저장 기록을 지우지 못했습니다.');return;}")<del.indexOf('home_work_removed('));
  // 저장하는 동안 이 창에서 목록 조회가 겹쳐도 최신 저장이 반영된다(조회 도중 갱신 → 다시 읽기)

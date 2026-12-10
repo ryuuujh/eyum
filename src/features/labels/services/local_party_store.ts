@@ -115,14 +115,14 @@ export function party_save_message(r: SaveUsedResult, mode: 'mock' | 'db' = 'moc
   const list_name = mode === 'db' ? '기업 공용 사업자 목록' : '재사용 목록';
   const kind_text = r.failure_kind ? store_notice.parties[r.failure_kind] : undefined;   // 12/8(34): 준비 중·조직 소속·권한·로그인·연결 실패를 구분한 안내(라벨 저장과 별개임을 함께 안내)
   if (r.failed && kind_text) parts.push(kind_text);
-  else if (r.failed) parts.push(`${r.failed}명은 ${list_name}에 저장하지 못했어요(네트워크·서버 오류 또는 권한 문제) · 입력한 사업자는 이 라벨에 그대로 있어요`);
-  else if (!r.ok) parts.push(`${list_name} 저장 실패(브라우저 저장 공간을 쓸 수 없어요) · 입력한 사업자는 이 라벨에 그대로 있어요`);
+  else if (r.failed) parts.push(`${r.failed}명 ${list_name} 저장 실패(네트워크·서버 오류 또는 권한 문제) · 입력한 사업자는 라벨에 유지`);
+  else if (!r.ok) parts.push(`${list_name} 저장 실패(브라우저 저장 공간 사용 불가) · 입력한 사업자는 라벨에 유지`);
   if (r.ok || r.failed) {
     if (r.created || r.updated) parts.push(`현지 사업자 ${r.created + r.updated}명 ${list_name} 저장(${[r.created ? `새로 ${r.created}명` : '', r.updated ? `기존 ${r.updated}명 사용 기록 갱신` : ''].filter(Boolean).join(' · ')})`);
   }
-  if (r.limit_reached) parts.push(`재사용 목록이 가득 찼어요(${parties_limit}명) · 새 사업자는 저장하지 않았고 기존 사업자는 지우지 않아요`);
+  if (r.limit_reached) parts.push(`재사용 목록 가득 참(${parties_limit}명) · 새 사업자 저장 안 함 · 기존 사업자 유지`);
   const others = r.skipped.filter(s => !s.reason.startsWith('저장 한도'));
-  if (others.length) parts.push(`${others.length}명은 ${list_name}에 저장하지 않았어요(${[...new Set(others.map(s => s.reason))].join(' / ')})`);
+  if (others.length) parts.push(`${others.length}명 ${list_name} 저장 안 함(${[...new Set(others.map(s => s.reason))].join(' / ')})`);
   return parts.join(' · ');
 }
 // 저장된 사업자를 라벨 입력용 현지 사업자로 바꾼다. 불러온 값은 이 라벨에서 따로 수정할 수 있고(saved_fp와 비교해 "수정함" 표시), 저장된 사업자는 바뀌지 않는다.

@@ -288,7 +288,7 @@ for(const c of countries)test(`M ${c}: 교차접촉 응답 null·구성품 응�
  for(const [name,m] of [['cross null',raw=>{raw.components[1].cross_contact=null;}],['구성품 누락',raw=>{raw.components.splice(1,1);}]]){
   const p=demo(),w=run_with(p,c,'unit',m),a=row(w.draft,'allergens');
   assert.equal(a.status,'pending',name);assert.ok(a.text.includes('밀을 사용한 시설에서 제조'),`${name}: 원문 보존`);
-  assert.ok(allergen_summary(p,c,w.ai).issues.some(x=>x.includes('교차접촉 번역 응답 누락')),name);
+  assert.ok(allergen_summary(p,c,w.ai).issues.some(x=>x.includes('교차접촉 번역 누락')),name);
  }
 });
 test('M: 밀 원문을 보리·호밀 등 다른 글루텐 곡물로 번역하면 확인 필요, 총칭 원문은 곡물명 허용',()=>{

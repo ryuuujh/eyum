@@ -48,7 +48,7 @@ function LocalPartiesInput({country,parties,saved,saved_mode,onChange}:{country:
      if(picked)update(i,{...party_from_saved(picked),role:p.role||picked.role});
     }}/><EntryInput title="주소" width="w_addr" required entry={p.address} onChange={address=>update(i,{...p,address})}/>
    <button type="button" className={styles.btn_small} onClick={()=>{if(window.confirm('이 현지 사업자 입력을 목록에서 뺄까요?'))onChange(parties.filter((_,j)=>j!==i));}}>빼기</button>
-   {party_origin(country,p)!=='none'&&<p className={styles.party_origin}>{{saved:'저장된 사업자를 불러왔어요 · 이 라벨에서 고쳐도 저장된 사업자는 그대로예요',modified:'저장된 사업자를 이 라벨에서 고쳤어요 · 저장하면 새 사업자로 저장되고 원래 저장된 사업자는 그대로예요',role_changed:saved_mode==='db'?'저장된 사업자의 역할만 바꿨어요 · 이 라벨에만 적용되고 기업 공용 사업자의 역할은 바뀌지 않아요':'저장된 사업자의 역할만 바꿨어요 · 저장하면 저장된 사업자의 역할을 새 역할로 기억해요(이름·주소는 그대로)'}[party_origin(country,p) as 'saved'|'modified'|'role_changed']}</p>}
+   {party_origin(country,p)!=='none'&&<p className={styles.party_origin}>{{saved:'저장된 사업자 불러옴 · 이 라벨에서 수정해도 저장된 사업자는 유지',modified:'저장된 사업자를 이 라벨에서 수정 · 저장 시 새 사업자로 저장 · 원래 사업자는 유지',role_changed:saved_mode==='db'?'저장된 사업자의 역할만 변경 · 이 라벨에만 적용 · 기업 공용 사업자 역할은 유지':'저장된 사업자의 역할만 변경 · 저장 시 새 역할로 기억(이름·주소 유지)'}[party_origin(country,p) as 'saved'|'modified'|'role_changed']}</p>}
   </div>)}
   {saved.length>0&&<datalist id="label_saved_parties">{saved.map(s=><option key={s.id} value={party_option_value(saved,s)}>{`${s.address} (${s.country_code})`}</option>)}</datalist>}
   <button type="button" className={styles.btn_small} onClick={()=>onChange([...parties,empty_local_party(country)])}>현지 사업자 추가</button>
@@ -72,7 +72,7 @@ export function ProductionForm({value,date_period,extra,saved_parties=[],saved_m
      - 기한 체크를 켜면 자동 계산 대신 직접 정정한 기한을 쓴다. 기간을 못 읽거나 제조일을 입력하지 않으면 켜진 채 잠긴다.
      - 로트 번호 체크를 끄면 로트를 입력하지 않고 라벨에서도 뺀다. */}
  <CheckedField title="제조일" type="date" checked={date_on} entry={value.manufactured_at} onCheck={on=>set({manufactured_enabled:on})} onChange={manufactured_at=>set({manufactured_at})}/>
- <CheckedField title="기한" type="date" checked={expiry_manual} locked={expiry_forced} lock_note={expiry_forced?(date_on?'제품 관리 기간을 읽을 수 없어 기한을 직접 입력해야 해요.':'제조일을 입력하지 않아 기한을 직접 입력해야 해요.'):undefined} entry={value.expiry_at} onCheck={on=>set({expiry_manual:on})} onChange={expiry_at=>set({expiry_at})}/>
+ <CheckedField title="기한" type="date" checked={expiry_manual} locked={expiry_forced} lock_note={expiry_forced?(date_on?'제품 관리 기간 확인 불가 · 기한 직접 입력 필요':'제조일 미입력 · 기한 직접 입력 필요'):undefined} entry={value.expiry_at} onCheck={on=>set({expiry_manual:on})} onChange={expiry_at=>set({expiry_at})}/>
  <CheckedField title="로트 번호" checked={value.lot_enabled!==false} entry={value.lot} onCheck={on=>set({lot_enabled:on})} onChange={lot=>set({lot})}/>{extra}</div>
  {/* 12/9(발견 사항 59): LOT를 입력하지 않기로 했을 때 국가별 생략 조건 안내. 프랑스는 일·월이 표시된 기한이 있으면 생략 가능, 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 라벨 검토 결과와 최종 저장에서 알린다. */}
  {value.lot_enabled===false&&(value.country==='fr'
@@ -80,7 +80,7 @@ export function ProductionForm({value,date_period,extra,saved_parties=[],saved_m
   :<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>)}
  {/* 12/4(PR #26 의견): 직접 입력 사유는 칸 제목에 길게 넣지 않고(칸 정렬 깨짐) 한 줄 안내로 따로 둔다. 기한 종류가 비어 있으면 제품 관리에서 확인 필요. */}
  {/* 12/7: 칸 제목은 항상 "기한"이다. 기한 종류(소비기한·품질유지기한) 확인이 필요하면 이 안내와 라벨 검토 결과가 알린다. */}
- {(!auto||!value.date_type)&&<p className={styles.expiry_hint}>{!auto?(date_on?period_note(date_period):'제조일을 입력하지 않아 기한을 자동 계산할 수 없어요. 기한을 직접 입력하세요.'):''}{value.date_type?'':`${auto?'':' '}기한 종류도 제품 관리에서 확인이 필요해요.`}</p>}
+ {(!auto||!value.date_type)&&<p className={styles.expiry_hint}>{!auto?(date_on?period_note(date_period):'제조일 미입력 · 기한 자동 계산 불가 · 기한 직접 입력 필요'):''}{value.date_type?'':`${auto?'':' '}기한 종류도 제품 관리에서 확인 필요`}</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} saved={saved_parties} saved_mode={saved_mode} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
  {/* 12/3 PM: 수출자는 선택 항목이라 접어 둔다. */}
  <details><summary>수출자 (선택){value.exporter&&(value.exporter.name.value||value.exporter.address.value)?` · ${value.exporter.name.value||'입력됨'}`:''}{exporter_gap.length>0&&<span className={styles.warn}> · {exporter_gap.map(g=>g.replace('수출자 ','')).join('·')} 필요</span>}</summary><PartyInput title="수출자" party={value.exporter} default_country={exporter_default_country} with_contact required={exporter_gap.length>0} onChange={exporter=>set({exporter})}/></details></div>;

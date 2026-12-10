@@ -120,9 +120,9 @@ test('로그아웃 상태는 아무것도 보지 못하고 쓰지 못한다(저�
 });
 test('SQL(정식 마이그레이션) 권한 규칙: 임시저장 본인만, 결과 저장본은 팀원이 조회·삭제·함수로 수정, 직접 수정·추가 권한 없음, 최초 작성자 보존·수정자 기록·revision 충돌, 공용 사업자는 건드리지 않음',()=>{
  for(const t of ['create or replace function public.is_eyum_member()',
-  "create policy label_works_own_select on public.label_works for select to authenticated using (owner_id = auth.uid());",
+  "create policy label_works_own_select on public.label_works for select to authenticated using (owner_id = auth.uid() and state = 'temp');",
   "create policy label_works_team_final_select on public.label_works for select to authenticated using (state = 'final' and (select public.is_eyum_member()));",
-  "create policy label_works_own_delete on public.label_works for delete to authenticated using (owner_id = auth.uid());",
+  "create policy label_works_own_delete on public.label_works for delete to authenticated using (owner_id = auth.uid() and state = 'temp');",
   "create policy label_works_team_final_delete on public.label_works for delete to authenticated using (state = 'final' and (select public.is_eyum_member()));",
   'grant select, delete on public.label_works to authenticated;','revoke all on public.label_works from anon, authenticated;',
   "if not public.is_eyum_member() then raise exception 'team member required' using errcode = '42501'; end if;",

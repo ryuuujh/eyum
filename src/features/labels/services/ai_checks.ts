@@ -136,6 +136,21 @@ export function has_target_negation(target: string): boolean { return target_neg
 // 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
 // 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
 const clause_split = /[.;!?\n。]+|,/;
+// 12/10(검토 1): 부정된 "동작"을 비교하기 위한 동작 사전(한국어·영어·프랑스어 어간). 같은 동작 묶음끼리만 같은 동작으로 본다. 사전에 없는 동작이면 비교할 수 없어 차단 쪽으로 처리한다.
+const action_groups: [string, RegExp][] = [
+  ['eat', /먹|섭취|드시|\b(?:eat|eats|eating|consume|consuming|ingest|swallow)\b|\bmang|consomm|ing[ée]r|avale/i],
+  ['remove', /빼|제거|꺼내|버리|\b(?:remove|removing|take out|discard|throw)\b|retir|enlev|jet(?:er|ez)|supprim/i],
+  ['open', /열(?:지|어|면|기)|개봉|\b(?:open|opening)\b|ouvr/i],
+  ['heat', /가열|데우|끓|전자레인지|\b(?:heat|heating|microwave|boil)\b|chauff|r[ée]chauff|bouill|micro-?ondes/i],
+  ['use', /사용|재사용|\b(?:use|using|reuse)\b|utilis/i],
+  ['drink', /마시|\b(?:drink|drinking)\b|\bboi[rs]\b|buv/i],
+  ['store', /보관|\b(?:store|storing|keep)\b|conserv|gard(?:er|ez)/i],
+  ['freeze', /냉동|얼리|\bfreez|cong[ée]l/i],
+  ['wash', /씻|세척|\bwash|\blav(?:er|ez)/i],
+];
+function negated_actions(clauses: string[]): Set<string> {
+  return new Set(clauses.flatMap(c => action_groups.filter(([, re]) => re.test(c)).map(([g]) => g)));
+}
 export function negation_clause_problems(source: string, target: string): string[] {
   const bad = ['절별 부정 의미가 원문과 다름(어느 절의 부정이 바뀌었거나 다른 절로 옮겨짐)'];
   // 12/10(FR 주의 문구 과잉 차단 수정): 문장(마침표·느낌표·물음표·줄바꿈) 단위로 먼저 비교한다. 같은 문장 안에서 ";"·","로 이어진 절의 순서가 바뀐 것("remove it; do not eat" ↔ "ne pas le manger ; le retirer")은
@@ -145,8 +160,15 @@ export function negation_clause_problems(source: string, target: string): string
   if (ss.length >= 2 && ss.length === gs.length) {
     const sub = (t: string) => t.split(/[;,]/).map(x => x.trim()).filter(Boolean);
     for (let i = 0; i < ss.length; i++) {
-      const a = sub(ss[i]).filter(c => negation_in_source.test(c)).length, b = sub(gs[i]).filter(c => target_negative(c)).length;
-      if ((a > 0) !== (b > 0) || (a > 0 && a !== b)) return bad;
+      const sc = sub(ss[i]), tc = sub(gs[i]);
+      const sneg = sc.filter(c => negation_in_source.test(c)), tneg = tc.filter(c => target_negative(c));
+      if (sneg.length !== tneg.length) return bad;
+      if (!sneg.length) continue;
+      // 부정이 같은 절 위치에 그대로 있으면 통과. 절 순서가 바뀌어 위치가 달라졌으면 "금지된 동작"이 같은 동작인지(먹다·제거하다·열다·가열하다 등)를 확인하고,
+      // 동작을 특정할 수 없거나 다르면 차단한다(부정 표현 개수가 같다는 것만으로 통과시키지 않음 — "Do not eat; remove it" ↔ "Mangez ; ne le retirez pas"는 금지 동작이 뒤바뀐 것).
+      if (sc.length === tc.length && sc.every((c, k) => negation_in_source.test(c) === target_negative(tc[k]))) continue;
+      const as = negated_actions(sneg), at = negated_actions(tneg);
+      if (!as.size || !at.size || [...as].some(x => !at.has(x)) || [...at].some(x => !as.has(x))) return bad;
     }
     return [];
   }
@@ -439,5 +461,16 @@ export function is_unknown_value(text: string | null | undefined): boolean {
   const t = (text ?? '').trim();
   if (!t) return false;
   if (/^(?:unknown|unconfirmed|unverified|tbd|n\/a|not (?:confirmed|verified))\.?$/i.test(t)) return true;
-  return t.length <= 30 && /(?:모름|미확인|확인\s*중|확인중|불명|미정|알\s*수\s*없)/.test(t);
+  // 12/10(검토 2): "단독 상태값"만 거른다. 앞뒤에 공급사·제조사 같은 주체 말이나 상태·입니다 같은 말만 붙은 것은 상태값이고,
+  // "알레르기 성분이 미확인된 경우 섭취하지 마세요."처럼 실제 지시 문장은 남겨 번역한다(문장 속에 미확인이 들어 있다고 문장을 지우지 않음).
+  return /^(?:(?:공급(?:사|처|업체)|제조(?:사|원)|원료(?:사)?|거래처|협력사|업체)\s*)?(?:모름|미확인|확인\s*중|확인중|불명|미정|알\s*수\s*없(?:음|습니다)?)(?:\s*(?:임|입니다|상태))?\s*[.。]?$/.test(t);
+}
+
+// 12/10(검토 3): 나라 이름 "전체"가 표의 이름과 정확히 같을 때만 그 나라로 본다("North Korea"를 Korea로, "French Polynesia"를 France로 잘못 읽지 않게).
+// 앞의 "the"와 대소문자·악센트·하이픈 차이는 허용한다. 일치하는 나라가 하나가 아니면 null(원문 보존·확인 요청).
+export function country_code_exact(text: string): string | null {
+  const f = fold(text.trim()).replace(/^the /, '');
+  if (!f) return null;
+  const codes = new Set(country_aliases.filter(a => a.name === f).map(a => a.code));
+  return codes.size === 1 ? [...codes][0] : null;
 }

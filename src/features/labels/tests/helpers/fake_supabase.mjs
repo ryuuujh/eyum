@@ -88,7 +88,7 @@ export function create_fake_db(){
     const me=state.user;
     if(!me)return null;
     // 12/9 RLS 모의: 본인 행(임시저장·결과 저장) + 팀원이 보는 모든 결과 저장본(state final). 임시저장은 본인만.
-    if(table==='label_works')return db.label_works.filter(w=>w.owner_id===me||(w.state==='final'&&is_member(me)));
+    if(table==='label_works')return db.label_works.filter(w=>(w.owner_id===me&&w.state==='temp')||(w.state==='final'&&is_member(me)));   // 12/10: 본인 임시저장 + 팀원이 보는 결과 저장본(작성자 본인도 현재 팀원일 때만)
     if(table==='label_local_parties'){const orgs=orgs_of(me);return db.label_local_parties.filter(p=>orgs.includes(p.org_id));}
     return [];
    };
@@ -98,7 +98,7 @@ export function create_fake_db(){
     let rows=visible.filter(r=>q.filters.every(([c,v])=>r[c]===v));
     if(q.op==='delete'){
      if(table!=='label_works')return {data:null,error:err('42501','permission denied')};   // 공용 사업자는 삭제 권한 없음
-     rows=rows.filter(r=>r.owner_id===state.user||(r.state==='final'&&is_member(state.user)));   // 12/10 RLS 삭제 정책: 본인 행 + 팀원이 결과 저장본(타인의 임시저장은 보이지도 않음)
+     rows=rows.filter(r=>(r.owner_id===state.user&&r.state==='temp')||(r.state==='final'&&is_member(state.user)));   // 12/10 RLS 삭제 정책: 본인 행 + 팀원이 결과 저장본(타인의 임시저장은 보이지도 않음)
      for(const r of rows)db.label_works.splice(db.label_works.indexOf(r),1);
      return {data:q.want_rows?rows.map(r=>({id:r.id})):null,error:null};
     }

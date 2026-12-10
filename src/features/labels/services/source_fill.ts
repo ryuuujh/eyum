@@ -4,7 +4,7 @@ import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
 import { review_allergens, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { language_guess, english_storage_text, canonical_origin, is_unknown_value, countries_in } from './ai_checks.ts';
+import { language_guess, english_storage_text, canonical_origin, is_unknown_value, country_code_exact } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { registered_english_name, deterministic_allergen_row } from './ai_translation.ts';
 
@@ -86,8 +86,8 @@ const country_display: Record<string, { fr: string; sg: string }> = {
 function localized_origin(origin: string | null, country: 'fr' | 'sg'): string | null {
   if (!origin) return null;
   if (Object.hasOwn(country_names, origin)) return country_names[origin][country];
-  const codes = [...countries_in(origin, true)];
-  return codes.length === 1 && country_display[codes[0]] ? country_display[codes[0]][country] : null;
+  const code = country_code_exact(origin);   // 이름 전체가 일치할 때만(부분 일치로 North Korea → Korea 같은 오변환 금지)
+  return code && country_display[code] ? country_display[code][country] : null;
 }
 
 // 12/3 박진혁(제품 관리 담당 채주현 답변 반영): 외박스 입수량·순중량·총중량 자동 연동 준비.

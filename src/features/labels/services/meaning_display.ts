@@ -40,11 +40,11 @@ export function row_untranslated(row: DraftRow, country?: 'fr' | 'sg'): boolean 
 }
 
 // 줄 본문(현지어 문구) 위에 마우스를 올렸을 때 보여 줄 한국어 뜻. 기본은 자연스러운 한국어 뜻 한 줄이고, 확인이 필요한 경우에만 짧게 덧붙인다(내부 처리 설명은 보이지 않음).
-// 실제 뜻이 없으면 만들어 내지 않고 "확보하지 못했어요 · 검토 필요"로 둔다. 한국어 뜻은 저장돼 있는 값을 읽을 뿐이며 마우스 오버로 AI를 부르지 않는다.
-const no_meaning = '한국어 뜻을 확보하지 못했어요 · 검토 필요';
+// 실제 뜻이 없으면 만들어 내지 않고 "확보 실패 · 검토 필요"로 둔다. 한국어 뜻은 저장돼 있는 값을 읽을 뿐이며 마우스 오버로 AI를 부르지 않는다.
+const no_meaning = '한국어 뜻 확보 실패 · 검토 필요';
 export function row_tip(row: DraftRow): string {
-  if (identity_row_keys.includes(row.key)) return '식별 정보(상호·주소·LOT·날짜)는 번역하지 않고 입력한 그대로 표시해요';
-  if (number_row_keys.includes(row.key)) return '수치·단위는 제품 관리 값 그대로예요';
+  if (identity_row_keys.includes(row.key)) return '식별 정보(상호·주소·LOT·날짜): 번역 없이 입력값 그대로 표시';
+  if (number_row_keys.includes(row.key)) return '수치·단위: 제품 관리 값 그대로 표시';
   if (row.ai) {
     const ko = row.ai.back_ko?.trim();
     if (!ko) return no_meaning;

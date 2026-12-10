@@ -47,13 +47,13 @@ test('34 허용 범위(store_gate)·화면 상태(store_view): 표 없음·권�
  assert.deepEqual(store_gate('rpc_missing'),{list:true,save:false});assert.deepEqual(store_gate('membership'),{list:true,save:false});
  for(const k of ['checking','unverified','network','error','auth'])assert.deepEqual(store_gate(k),{list:true,save:true},k);
  const none=store_view('works','not_deployed',null);assert.equal(none.list,false);assert.equal(none.save,false);assert.ok(none.notice.includes('저장 기능 준비 중'));
- assert.ok(store_notice.works.rpc_missing.includes('저장 기능 준비 중')&&store_notice.works.rpc_missing.includes('이전 작업 조회는 가능'));
+ assert.ok(store_notice.works.rpc_missing.includes('저장 기능 준비 중')&&store_notice.works.rpc_missing.includes('이전 작업 조회 가능'));
  const unverified=store_view('works','unverified',null);assert.equal(unverified.kind,'unverified');assert.equal(unverified.notice,'','표만 읽혔다는 이유로 준비 완료·사용 가능 안내를 만들지 않음');
  assert.equal(store_view('works',undefined,null).kind,'checking');
  assert.equal(store_view('works','unverified','rpc_missing').kind,'rpc_missing','실제 시도의 오류가 확인 결과보다 우선');
  // 독립 판단: 작업 저장은 열려 있고 공용 사업자만 제한
  const w=store_view('works','unverified',null),p=store_view('parties','not_deployed',null);
- assert.equal(w.save,true);assert.equal(p.list,false);assert.equal(p.save,false);assert.ok(p.notice.includes('직접 입력할 수 있'));
+ assert.equal(w.save,true);assert.equal(p.list,false);assert.equal(p.save,false);assert.ok(p.notice.includes('직접 입력 가능'));
  const m=store_view('parties','unverified','membership');assert.equal(m.list,true);assert.equal(m.save,false);assert.ok(m.notice.includes('조직 소속')&&m.notice.includes('직접 입력'));
 });
 test('34 준비 상태 확인(probe): 읽기 전용 조회만 하고 저장·삭제 함수를 부르지 않으며, 작업 저장과 공용 사업자 목록을 따로 판단한다(표를 읽어도 최신 저장 함수는 확인되지 않아 unverified)',async()=>{
@@ -100,7 +100,7 @@ test('34 저장 실패 구분(개인 작업): 저장 함수 미적용·서명 �
    assert.deepEqual(run,{kind:'failed',reason},JSON.stringify(err).slice(0,60));assert.deepEqual({base:w.base,output:w.output},before,'입력 보존');assert.equal(in_flight.size,0);
    assert.ok(failure_messages[reason].length>10);
   }
-  assert.ok(failure_messages.not_deployed.includes('저장 기능 준비 중')&&failure_messages.not_deployed.includes('검토용 PDF'));
+  assert.ok(failure_messages.not_deployed.includes('저장 기능 준비 중')&&failure_messages.not_deployed.includes('PDF 사용 가능'));
   assert.equal(db.label_works.length,0,'실패한 저장은 아무것도 남기지 않음');
   assert.equal(classify_work_error({code:'PGRST202',message:'Could not find the function public.label_work_save(p_base_revision)'}),'not_deployed');
  }finally{delete globalThis.localStorage;}

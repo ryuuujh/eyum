@@ -693,3 +693,11 @@
 ## 2026-12-10 — 최종 개발 마무리 일괄 점검·수정(10건)
 - 작업 지시: 법적 원산지 현지어 변환, 법정 알레르기 목록 분류, 교차접촉 목록 현지어 변환, '모름'/'미확인' 미확인 처리, FR 주의 문구 부정 검증 과잉 차단, AI·알레르기 중복 경고 제거, meaning/translate_note 조회 실패, allergen_status 의심 해제, 외박스 보관·조리 원인, 개인·공유 저장 권한 점검(본인 임시저장 유실·revision 충돌).
 - 바뀐 점: ai_checks·allergen_review·ai_translation·source_fill·label_generator·review_display·final_save_gate·review_result·label_sheet·label_workspace·두 API 라우트·마이그레이션·모의 DB, 테스트 final_wrapup_10.test.mjs 신규. 상세·해결/미해결은 feature_spec §62.
+
+## 2026-12-10 PR #40 유정현 검토표 반영
+- 작업 지시: 검토표 1~5·7번 수정(재현 테스트 전후 실행), 6·8번은 협의 사항이라 변경 금지, 라벨링 화면 문구를 개조식으로 정리, 전체 회귀 테스트·문서 갱신. Commit·Push·DB 쓰기·외부 AI 호출 금지.
+- 바뀐 점: ai_checks·source_fill·workspace_state·home_work_items·label_workspace·마이그레이션·모의 DB, 문구 정리 대상 서비스·컴포넌트·서버 파일, 테스트 pr40_review_fixes.test.mjs 신규와 기존 테스트 기대 문구 갱신. 상세는 feature_spec §63.
+
+## 2026-12-10 라벨 검토 결과 문구 추가 정리
+- 작업 지시: 브라우저에서 남은 장황한 검토 결과 문구(제품 관리 미확인·LOT 번호 미입력·교차접촉 미확인)를 문제·조치 중심 개조식으로, 법령 근거는 짧게 별도 표기. FR·SG 공통, 검증·저장 차단 유지.
+- 바뀐 점: review_display·label_output(LOT 사유, 분류 접두어)·ai_translation(교차접촉·원재료 미확인 사유), 테스트 기대 문구 갱신과 신규 1건. 상세는 feature_spec §63.

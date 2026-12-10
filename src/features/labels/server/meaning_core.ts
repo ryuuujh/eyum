@@ -30,21 +30,21 @@ export function create_meaning_core(deps: MeaningDeps) {
     return true;
   }
   async function meaning(req: MeaningRequest, client: string, opts: { reserve?: () => { ok: true } | { ok: false; reason: string } } = {}): Promise<MeaningOutcome> {
-    if (!deps.model) return { status: 'disabled', message: 'AI가 꺼져 있어요(서버 설정 없음). 한국어 뜻은 그대로 "확인 필요"로 둡니다.' };
-    if (!meaning_request_has_work(req)) return { status: 'empty', message: '한국어 뜻을 확인할 문구가 없어요.' };
+    if (!deps.model) return { status: 'disabled', message: 'AI 꺼짐(서버 설정 없음) · 한국어 뜻은 "확인 필요" 유지' };
+    if (!meaning_request_has_work(req)) return { status: 'empty', message: '한국어 뜻 확인 대상 문구 없음' };
     const text = meaning_request_text(req);
-    if (text.length > limits.max_chars) return { status: 'too_large', message: '문구가 너무 길어 AI로 보내지 않았어요.' };
+    if (text.length > limits.max_chars) return { status: 'too_large', message: '문구 길이 초과 · AI 전송 안 함' };
     const left = deps.check_safe?.(text) ?? [];
-    if (left.length) return { status: 'unsafe', message: `민감정보로 보이는 내용(${[...new Set(left)].join(', ')})이 있어 AI로 보내지 않았어요.` };
-    if (!allow(client)) return { status: 'rate_limited', message: 'AI 요청이 많아 잠시 멈췄어요. 잠시 뒤 다시 눌러 주세요.' };
+    if (left.length) return { status: 'unsafe', message: `민감정보로 보이는 내용(${[...new Set(left)].join(', ')}) 포함 · AI 전송 안 함` };
+    if (!allow(client)) return { status: 'rate_limited', message: 'AI 요청 과다 · 잠시 중단 · 잠시 후 다시 시도' };
     const reserved = opts.reserve?.();
     if (reserved && !reserved.ok) return { status: 'not_approved', message: reserved.reason };
     const model = deps.model, ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), limits.timeout_ms);
     try {
       const raw = await deps.call_model(req, model, ctrl.signal);
-      try { return { status: 'ok', results: validate_meaning_response(req, raw), model }; } catch { return { status: 'invalid', message: 'AI 응답 형식이 맞지 않아 쓰지 않았어요.' }; }
+      try { return { status: 'ok', results: validate_meaning_response(req, raw), model }; } catch { return { status: 'invalid', message: 'AI 응답 형식 오류 · 사용 안 함' }; }
     } catch (e) {
-      return { status: 'failed', message: ctrl.signal.aborted ? 'AI 응답 시간이 초과됐어요.' : e instanceof Error && e.message.startsWith('AI') ? e.message : 'AI 요청에 실패했어요.' };
+      return { status: 'failed', message: ctrl.signal.aborted ? 'AI 응답 시간 초과' : e instanceof Error && e.message.startsWith('AI') ? e.message : 'AI 요청 실패' };
     } finally { clearTimeout(timer); }
   }
   return { meaning, stats: () => ({ calls_today: calls.length }) };
