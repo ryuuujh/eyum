@@ -1,12 +1,16 @@
 "use client";
 
-// HOME 저장소.
-// E:YUM DB에는 아직 HOME 일정·메모·사용자 설정 테이블이 없다(마이그레이션은 이번 작업 범위 밖).
-// 그래서 제품 관리 탭의 임시 저장(use_form_draft)과 같은 브라우저 localStorage에 저장한다.
-//  - 새로고침·재접속(같은 브라우저)에는 유지된다. 다른 기기·다른 팀원과는 공유되지 않는다.
-//  - 팀 공유 DB 계약이 생기면 이 파일의 읽기·쓰기만 바꾸면 된다.
+// HOME 저장소 (화면이 쓰는 훅과 저장 함수).
+// 일정·특이사항 메모·직접 만든 유형은 팀 DB(Supabase eyum_dev)에 저장한다 (2026-12-10 연결, home_db.ts).
+//  - 팀원 모두에게 같은 일정·메모가 보인다. 로그인하지 않으면 읽지도 쓰지도 않고 로그인 안내를 보인다.
+//  - 저장 함수는 모두 Promise를 돌려준다. 실패하면 HomeStoreError(화면에 보일 안내)로 끝난다.
+//  - 팀 DB 연결 설정(.env.local의 NEXT_PUBLIC_SUPABASE_URL·NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)이 없는 개발 PC에서는
+//    전처럼 이 브라우저 localStorage에 저장한다(team_mode = false). 다른 기기·팀원과 공유되지 않는다.
+// 개인 화면 설정(도시·통화·국가 목록, 기본 유형 숨기기)과 알림 읽음 표시는 계속 이 브라우저 localStorage에 둔다 (2026-12-08 협의).
 // 개발용 예시 데이터는 넣지 않는다. 비어 있으면 빈 상태를 보여 준다.
 import { useMemo, useSyncExternalStore } from "react";
+import { account_client } from "../login_management/account_session";
+import { create_team_store, HomeStoreError, new_id, normalize_event, type CustomKind, type StoredEvent, type TeamData } from "./home_db";
 import {
   cities,
   currencies,
@@ -22,6 +26,7 @@ import {
   is_custom_type,
   is_event_type,
   type CustomEventType,
+  type CustomTypeId,
   note_category_keys,
   type CustomListItem,
   type NoteCategory,
@@ -46,14 +51,18 @@ type StoreKey = (typeof keys)[keyof typeof keys];
 const change_event = "eyum_home:change";
 const unavailable = "\u0000unavailable";
 
-export class HomeStoreError extends Error {}
+export { HomeStoreError, new_id };
+export type { StoredEvent };
 
-export type StoredEvent = EventInput & {
-  id: string;
-  created_by: string;
-  created_at: string;
-  updated_at: string;
-};
+/** 팀 DB 연결 설정이 있으면 true (일정·메모·직접 만든 유형을 팀 DB에 저장). 없으면 이 브라우저에 저장 */
+export const team_mode = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim());
+/** 팀 DB 저장소 (team_mode일 때만 쓴다) */
+export const team = create_team_store(account_client);
+
+/** 팀 DB에서 읽은 일정·메모·유형 (화면이 떠 있는 동안 구독) */
+export function useTeamData(): TeamData {
+  return useSyncExternalStore(team.subscribe, team.get, team.get_server);
+}
 
 /**
  * countries: 국가 선택 목록에 보이는 국가 (기본 싱가포르·프랑스 + 사용자가 추가한 국가)
@@ -82,6 +91,8 @@ export type HomePrefs = {
   extra_currencies: string[];
   /** 캘린더 [해외 공휴일]을 끈 상태 (싱가포르·프랑스 공휴일 숨김, 한국은 늘 표시). 기본 false = 켜짐 */
   hide_foreign_holidays: boolean;
+  /** [해외 공휴일] 창에서 고른 국가 (한국 제외, 최대 3곳). null = 아직 고른 적 없음 → 일정에 쓰인 국가를 자동으로 (calendar_card.tsx) */
+  holiday_countries: string[] | null;
 };
 
 /** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
@@ -105,7 +116,17 @@ function parse_custom_cities(raw: unknown): CustomCity[] {
   return list;
 }
 
-export type StoreState<T> = { status: "loading" | "ready" | "unavailable"; value: T };
+/** unavailable: 이 브라우저 저장소를 쓸 수 없음 / signed_out: 로그인 안 함(팀 DB) / error: 팀 DB에서 읽지 못함(message에 안내) */
+export type StoreState<T> = { status: "loading" | "ready" | "unavailable" | "signed_out" | "error"; value: T; message?: string };
+
+/** 일정·메모 목록 자리에 보일 상태 안내 (없으면 null). noun: 일정·메모 */
+export function store_notice(state: Pick<StoreState<unknown>, "status" | "message">, noun: string): { title: string; sub?: string; alert?: boolean } | null {
+  if (state.status === "loading") return { title: `${noun} 불러오는 중…` };
+  if (state.status === "unavailable") return { title: `${noun}${noun === "메모" ? "를" : "을"} 불러올 수 없음`, sub: "이 브라우저의 저장소 사용 불가", alert: true };
+  if (state.status === "signed_out") return { title: `로그인하면 팀 ${noun} 표시`, sub: "왼쪽 아래 계정에서 로그인" };
+  if (state.status === "error") return { title: `${noun}${noun === "메모" ? "를" : "을"} 불러올 수 없음`, sub: state.message || "잠시 뒤 다시 시도", alert: true };
+  return null;
+}
 
 // ---------------- 공통 읽기·쓰기 ----------------
 
@@ -161,7 +182,6 @@ export const author_text = (value: unknown) => {
   return name === "로그인 전 사용자" ? "" : name;
 };
 const is_date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-export const new_id = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 // ---------------- 일정 ----------------
 
@@ -196,32 +216,29 @@ function parse_events(raw: unknown): StoredEvent[] {
   });
 }
 
-export function useHomeEvents() {
+export function useHomeEvents(): StoreState<StoredEvent[]> {
+  // team_mode는 화면이 떠 있는 동안 바뀌지 않으므로 훅 순서가 늘 같다
+  if (team_mode) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const data = useTeamData();
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useMemo(() => ({ status: data.status, value: data.events, message: data.message }), [data]);
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks
   return useStored(keys.events, parse_events);
 }
 
-function normalize_event(input: EventInput): EventInput {
-  return {
-    ...input,
-    title: input.title.trim(),
-    memo: input.memo.trim(),
-    country_code: input.country_code || null,
-    start_time: input.all_day ? null : input.start_time,
-    end_time: input.all_day ? null : input.end_time,
-    // 종일 일정도 현지 날짜로 넣을 수 있게 시간대를 그대로 둔다 (현지 0시 ~ 종료일 다음 날 0시)
-    timezone: input.timezone,
-    timezone_place: input.timezone === hq_timezone ? null : input.timezone_place?.trim().slice(0, 40) || null,
-  };
-}
-
-export function create_event(input: EventInput, author: string): StoredEvent {
+/** 일정 저장. 작성자는 팀 DB가 로그인한 사람으로 정한다 (author는 이 브라우저에 저장할 때만 쓴다) */
+export async function create_event(input: EventInput, author: string): Promise<StoredEvent> {
+  if (team_mode) return team.create_event(input);
   const now = new Date().toISOString();
   const saved: StoredEvent = { ...normalize_event(input), id: new_id(), created_by: author, created_at: now, updated_at: now };
   write(keys.events, [...parse_events(parse_json(read_raw(keys.events))), saved]);
   return saved;
 }
 
-export function update_event(id: string, input: EventInput): StoredEvent {
+export async function update_event(id: string, input: EventInput): Promise<StoredEvent> {
+  if (team_mode) return team.update_event(id, input);
   const list = parse_events(parse_json(read_raw(keys.events)));
   const before = list.find((event) => event.id === id);
   if (!before) throw new HomeStoreError("이미 삭제된 일정입니다.");
@@ -230,7 +247,8 @@ export function update_event(id: string, input: EventInput): StoredEvent {
   return saved;
 }
 
-export function delete_event(id: string) {
+export async function delete_event(id: string): Promise<void> {
+  if (team_mode) return team.delete_event(id);
   const list = parse_events(parse_json(read_raw(keys.events)));
   if (!list.some((event) => event.id === id)) throw new HomeStoreError("이미 삭제된 일정입니다.");
   write(keys.events, list.filter((event) => event.id !== id));
@@ -293,17 +311,40 @@ function parse_prefs(raw: unknown): HomePrefs {
     hidden_currencies: codes_of(row.hidden_currencies).filter((code) => listed_currencies_default.includes(code)),
     extra_currencies: codes_of(row.extra_currencies).filter((code) => !listed_currencies_default.includes(code)),
     hide_foreign_holidays: row.hide_foreign_holidays === true,
+    holiday_countries: Array.isArray(row.holiday_countries)
+      ? [...new Set(row.holiday_countries.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))].slice(0, 3)
+      : null,
     hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
 }
 
-export function useHomePrefs() {
-  return useStored(keys.prefs, parse_prefs);
+/** 화면 설정. 직접 만든 일정 유형·메모 관련 업무는 팀 DB 연결 시 팀 공용 목록(home_custom_types)으로 바꿔 준다 */
+export function useHomePrefs(): StoreState<HomePrefs> {
+  const stored = useStored(keys.prefs, parse_prefs);
+  if (!team_mode) return stored;
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const data = useTeamData();
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useMemo(
+    () => ({ ...stored, value: { ...stored.value, custom_event_types: data.event_types, custom_note_categories: data.note_types } }),
+    [stored, data.event_types, data.note_types],
+  );
 }
 
 export function save_prefs(patch: Partial<HomePrefs>) {
-  write(keys.prefs, { ...parse_prefs(parse_json(read_raw(keys.prefs))), ...patch });
+  const next = { ...patch };
+  // 팀 DB 연결 시 직접 만든 유형은 팀 표에 저장한다 (add_custom_type·set_custom_type_deleted). 브라우저 설정에는 쓰지 않는다
+  if (team_mode) {
+    delete next.custom_event_types;
+    delete next.custom_note_categories;
+  }
+  write(keys.prefs, { ...parse_prefs(parse_json(read_raw(keys.prefs))), ...next });
 }
+
+/** 직접 만든 유형 추가 (팀 DB). 고를 ID를 돌려준다: 같은 이름이 있으면 그 ID, 지운 이름이면 복구한 ID */
+export const add_custom_type = (kind: CustomKind, label: string, wanted_id: CustomTypeId) => team.add_custom_type(kind, label, wanted_id);
+/** 직접 만든 유형 지우기·복구 (팀 DB, 팀 전체 목록에 반영) */
+export const set_custom_type_deleted = (id: string, deleted: boolean) => team.set_custom_type_deleted(id, deleted);
 
 // ---------------- 확인할 알림: HOME에서 [확인](읽음)·[지우기](숨김)한 알림 ----------------
 // HOME에서만 적용한다. 각 탭의 읽음·처리 완료 상태는 바꾸지 않는다 (탭 알림 주소는 조회만).

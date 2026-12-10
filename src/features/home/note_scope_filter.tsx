@@ -114,7 +114,10 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
         onClick={toggle}
       >
         <span>{label_of(value)}</span>
-        <span aria-hidden="true">▾</span>
+        {/* 옆의 국가 선택 칸과 같은 꺾쇠 화살표 (채운 세모 ▾ 대신, 2026-12-10 창 점검) */}
+        <svg className={styles.scope_caret} viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m2.5 4.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       <div ref={panel} id={id} popover="auto" className={styles.scope_panel} role="dialog" aria-label="관련 업무로 거르기">
         <div className={styles.scope_main}>

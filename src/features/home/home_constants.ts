@@ -8,7 +8,7 @@ export const hq_timezone = "Asia/Seoul";
  * label: 화면에 보이는 이름. 시간대가 하나인 나라는 나라 이름만(프랑스는 어느 도시든 같은 시각), 시간대가 여러 개인 나라(미국·호주)만 도시를 덧붙인다 (2026-12-07 담당자 요청)
  */
 export const cities = [
-  { timezone: "Asia/Seoul", city: "서울", country: "대한민국", label: "한국" },
+  { timezone: "Asia/Seoul", city: "서울", country: "대한민국", label: "대한민국" },
   { timezone: "Asia/Singapore", city: "싱가포르", country: "싱가포르", label: "싱가포르" },
   { timezone: "Europe/Paris", city: "파리", country: "프랑스", label: "프랑스" },
   { timezone: "Asia/Shanghai", city: "상하이", country: "중국", label: "중국" },
@@ -30,8 +30,8 @@ export const cities = [
 export const fixed_timezones = ["Asia/Seoul", "Asia/Singapore", "Europe/Paris"];
 export const default_timezones = fixed_timezones;
 
-/** 환율·현지 시각 띠에서 폭과 상관없이 항상 보이는 앞쪽 항목 수. 그 뒤부터 [+N]으로 묶는다 */
-export const always_visible = 3;
+/** 환율·현지 시각 칸에 둘 수 있는 최대 개수 (현지 시각은 한국 포함). 넘치는 것을 묶던 [+N]은 쓰지 않는다 (2026-12-09) */
+export const strip_max = 4;
 
 export function city_of(timezone: string) {
   return cities.find((city) => city.timezone === timezone);

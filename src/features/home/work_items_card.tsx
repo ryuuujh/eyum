@@ -7,12 +7,15 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
+import { EmptyState } from "./empty_state";
 import { country_name, hq_timezone } from "./home_constants";
 import { demo_work_items } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
-import { date_key_in_zone, format_clock, format_date_time_ko } from "./home_time";
+import { date_key_in_zone, format_date_time_ko } from "./home_time";
 import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
 import { useAccount } from "../login_management/account_session";
+// TODO(develop 병합 뒤 다시 켜기): feature/home에는 아직 이 파일이 없어 화면이 뜨지 않으므로 잠시 꺼 둠 (2026-12-09)
+// import * as coa_work from "../certificates/home_work_items";
 
 export const work_types = { labeling: "라벨링", ci_pl: "C/I·P/L", export_declaration: "수출신고서", coa: "CoA 번역" } as const;
 type WorkType = keyof typeof work_types;
@@ -43,7 +46,11 @@ export type WorkItem = {
 //   import * as cipl_work from "../export_documents/home_work_items";
 //   { label: "라벨링", list_incomplete: labels_work.list_incomplete_work, refresh: labels_work.refresh_incomplete_work },
 //   { label: "C/I·P/L", list_incomplete: cipl_work.list_incomplete_work },
-const providers: WorkProvider[] = [];
+// CoA 번역: 브라우저 저장소(IndexedDB)를 읽으므로 refresh를 먼저 부른다. 임시 저장·재검수 필요 번역본만 온다 (검수 완료는 빠짐)
+const providers: WorkProvider[] = [
+  // TODO(develop 병합 뒤 다시 켜기): 위 import와 함께 주석을 푼다
+  // { label: "CoA 번역", list_incomplete: coa_work.list_incomplete_work, refresh: coa_work.refresh_incomplete_work },
+];
 const waiting_tabs = Object.values(work_types).join(" · ");
 const preview_count = 4;
 /** HOME 창으로 돌아오면 바로 다시 받는다. 창을 바꿀 때 신호(focus·visibilitychange)가 연달아 오는 것만 거르는 간격 */
@@ -65,7 +72,8 @@ export function prepare_work_items(items: WorkItem[]) {
 
 function stamp(iso: string) {
   const at = new Date(iso);
-  return `${date_key_in_zone(at, hq_timezone).slice(5).replace("-", "/")} ${format_clock(at, hq_timezone)}`;
+  // 날짜만 (2026-12-09 담당자 요청: 특이사항 메모와 같게 시간은 뺌). 정확한 시각은 마우스를 올리면 보인다
+  return date_key_in_zone(at, hq_timezone).slice(5).replace("-", "/");
 }
 
 /**
@@ -143,6 +151,11 @@ export function WorkItemsCard() {
   const items = prepare_work_items(demo ? demo_items : (loaded?.items ?? []));
   const failed = demo ? [] : (loaded?.failed ?? []);
 
+  const retry_load = () => {
+    set_loaded(null);
+    set_retry((count) => count + 1);
+  };
+
   return (
     <section className={`${styles.card} ${styles.work_card}`} aria-labelledby="home_work_heading">
       <div className={styles.card_head}>
@@ -159,9 +172,14 @@ export function WorkItemsCard() {
         )}
       </div>
       {!demo && loaded === null ? (
-        <p className={styles.card_status}>작업 확인 중…</p>
+        <EmptyState title="작업 불러오는 중…" />
       ) : items.length === 0 ? (
-        failed.length === 0 && <p className={styles.empty_text}>이어서 할 작업이 없습니다.</p>
+        failed.length === 0 ? (
+          <EmptyState title="이어서 할 작업 없음" sub="임시 저장한 서류가 여기에 표시" />
+        ) : (
+          // 받아 온 작업이 하나도 없고 실패한 탭만 있을 때: 카드 가운데에 안내 + [다시 시도]
+          <EmptyState alert title="작업을 불러오지 못함" sub={failed.join(" · ")} action={{ label: "다시 시도", on_click: retry_load }} />
+        )
       ) : (
         // 카드 높이에 다 안 들어가면 목록 안에서 스크롤 (넓은 화면에서 카드가 낮아 2건 넘게는 잘려 보이지 않던 문제)
         <ul className={`${styles.plain_list} ${styles.scroll_list}`}>
@@ -171,14 +189,14 @@ export function WorkItemsCard() {
         </ul>
       )}
       {/* 한 탭이 실패해도 다른 탭 작업은 보이고, 실패한 탭만 알린다 */}
-      {failed.length > 0 && (
-        <p className={styles.alert_warn}>
-          {failed.join(" · ")} 작업을 불러오지 못했습니다.
-          <button type="button" className={styles.link_button} onClick={() => { set_loaded(null); set_retry((count) => count + 1); }}>다시 시도</button>
+      {failed.length > 0 && items.length > 0 && (
+        <p className={styles.state_line}>
+          {failed.join(" · ")} 작업을 불러오지 못함
+          <button type="button" className={styles.link_button} onClick={retry_load}>다시 시도</button>
         </p>
       )}
       {show_all && (
-        <HomeDialog title={`이어서 할 작업 전체 (${items.length})`} on_close={() => set_show_all(false)}>
+        <HomeDialog title={`이어서 할 작업 전체 (${items.length}건)`} on_close={() => set_show_all(false)}>
           {/* 다가오는 일정 전체 창과 같은 기본 폭(480px) 창 (2026-12-07 담당자 요청) */}
           {/* 8건이 넘으면 목록 안에서 스크롤 (팝업이 화면 밖으로 길어지지 않게) */}
           <ul className={`${styles.plain_list} ${styles.work_dialog_list}`}>

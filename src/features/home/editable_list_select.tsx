@@ -1,10 +1,12 @@
 "use client";
 
 // HOME에서 목록을 직접 고칠 수 있는 선택 칸 (일정 유형, 메모의 관련 업무가 같이 쓴다).
-// 맨 아래 [✎ 목록 편집]을 고르면 편집 창이 열린다:
+// 맨 아래 [✎ 유형 추가·편집](관련 업무 칸은 [✎ 업무 추가·편집])을 고르면 편집 창이 열린다:
 // - 항목마다 ✕(목록에서 뺌), 새 항목 추가(Enter 또는 [추가]). '기타'는 늘 남아 고칠 수 없으므로 편집 창에는 보이지 않는다
 // - ✕로 뺀 항목은 편집 창에서도 바로 사라진다(되돌리기 칸 없음, 2026-12-07 담당자 요청). 같은 이름으로 다시 추가하면 되살아난다
 // 목록은 HOME 화면 설정(브라우저 저장)에 남고, 빼거나 삭제해도 그 항목으로 저장된 예전 일정·메모의 이름은 그대로 보인다.
+// 팀 DB 연결 시(team 속성, 2026-12-10): 직접 만든 항목은 팀 공용 목록이라 추가·✕가 팀원 모두에게 반영된다(저장이 끝난 뒤 목록이 바뀜).
+//   기본 항목을 빼는 것은 전처럼 각자 브라우저 설정에만 남는다.
 // 창은 브라우저 popover(맨 위 층)로 띄워 등록 창 안에서도 잘리지 않는다. 등록 창의 form 안에 있으므로 form을 겹쳐 쓰지 않는다.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import styles from "../../app/home.module.css";
@@ -48,12 +50,18 @@ type EditorProps = {
   /** 바뀐 부분만 저장한다 (저장하지 못하면 오류를 던진다) */
   save_list: (patch: Partial<EditableList>) => void;
   /** 편집 창 제목 (예: 일정 유형 편집) */
-  title: string; // 화면 읽기 프로그램용 창 이름. 화면에 보이는 제목은 메뉴와 같은 '목록 편집'
+  title: string; // 화면 읽기 프로그램용 창 이름 (화면에 보이는 제목 줄은 없음, 2026-12-10)
   /** 안내에 쓰는 이름 (예: 유형, 업무) */
   noun: string;
   placeholder: string;
   /** 필터로 쓸 때 맨 위 '전체' 선택지 이름 (예: 모든 업무). 값은 '' */
   empty_label?: string;
+  /** 팀 DB 연결 시: 직접 만든 항목은 save_list 대신 이 함수들로 저장한다 (실패하면 HomeStoreError) */
+  team?: {
+    /** 고를 ID를 돌려준다 (같은 이름이 있으면 그 ID, 지운 이름이면 복구한 ID) */
+    add: (label: string, new_id: CustomTypeId) => Promise<CustomTypeId>;
+    set_deleted: (id: string, deleted: boolean) => Promise<void>;
+  };
 };
 
 /** 보이는 순서: 기본 항목(뺀 것 제외, 기타 빼고) → 직접 만든 항목 → 기타(늘 맨 끝) */
@@ -90,11 +98,13 @@ export function open_list_editor(panel: HTMLElement | null, anchor: HTMLElement 
 }
 
 /** 목록 편집 창 (popover). 여는 것은 open_list_editor(panel_ref.current, 기준 요소) */
-export function EditableListEditor({ panel_ref, value, on_change, builtins, other_key, list, save_list, title, noun, placeholder, empty_label }: EditorProps & { panel_ref: RefObject<HTMLDivElement | null> }) {
+export function EditableListEditor({ panel_ref, value, on_change, builtins, other_key, list, save_list, title, noun, placeholder, empty_label, team }: EditorProps & { panel_ref: RefObject<HTMLDivElement | null> }) {
   const input_ref = useRef<HTMLInputElement>(null);
   const [open, set_open] = useState(false);
   const [draft, set_draft] = useState("");
   const [error, set_error] = useState("");
+  // 팀 DB에 저장하는 동안 (두 번 눌러 두 번 저장되지 않게 잠근다)
+  const [busy, set_busy] = useState(false);
 
   const builtin_keys = builtins.map((item) => item.key);
   const is_builtin = (key: string) => builtin_keys.includes(key);
@@ -131,11 +141,29 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
     }
   }
 
+  /** 팀 DB에 저장: 끝날 때까지 잠그고, 실패하면 안내를 띄운다. 성공하면 true */
+  async function save_team(action: () => Promise<unknown>) {
+    if (busy) return false;
+    set_busy(true);
+    try {
+      await action();
+      set_error("");
+      return true;
+    } catch (caught) {
+      set_error(caught instanceof HomeStoreError ? caught.message : `${noun} 목록을 저장하지 못했습니다.`);
+      return false;
+    } finally {
+      set_busy(false);
+    }
+  }
+
   /** ✕: 목록에서 빼고 편집 창에서도 없앤다(같은 이름으로 다시 추가하면 되살아남). 지금 고른 항목이면 '기타'로 바꾼다 */
-  function hide(key: string) {
+  async function hide(key: string) {
     const ok = is_builtin(key)
       ? save({ hidden: [...new Set([...list.hidden, key])], deleted: [...new Set([...list.deleted, key])] })
-      : save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: true, deleted: true } : item)) });
+      : team
+        ? await save_team(() => team.set_deleted(key, true))
+        : save({ custom: list.custom.map((item) => (item.id === key ? { ...item, hidden: true, deleted: true } : item)) });
     if (ok && key === value) on_change(empty_label !== undefined ? "" : other_key);
   }
 
@@ -146,7 +174,7 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
   }
 
   /** 새 항목 추가: 같은 이름이 있으면 그 항목을 되살려 고르고, 없으면 새로 만든다 */
-  function add() {
+  async function add() {
     const label = draft.trim().slice(0, custom_label_max);
     if (!label) return set_error(`${noun} 이름을 입력해 주세요.`);
     const same = (text: string) => text.replace(/\s+/g, "").toLowerCase() === label.replace(/\s+/g, "").toLowerCase();
@@ -154,6 +182,16 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
     if (builtin) {
       if (list.hidden.includes(builtin.key)) restore(builtin.key);
       on_change(builtin.key);
+      set_draft("");
+      return;
+    }
+    if (team) {
+      // 팀 공용 목록: 같은 이름·지운 이름 처리와 30개 제한은 DB 함수가 한다 (다른 팀원이 방금 추가·삭제했어도 맞게)
+      const live = list.custom.find((item) => same(item.label) && !item.deleted);
+      if (!live && list.custom.filter((item) => !item.deleted).length >= custom_type_max) return set_error(`직접 만든 ${noun}은 ${custom_type_max}개까지 저장할 수 있습니다.`);
+      let picked: string | undefined = live?.id;
+      if (!picked && !(await save_team(async () => { picked = await team.add(label, new_custom_id()); }))) return;
+      if (picked) on_change(picked);
       set_draft("");
       return;
     }
@@ -176,12 +214,12 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
     <div ref={panel_ref} popover="auto" className={styles.type_panel} role="dialog" aria-label={title}>
       {open && (
         <>
-          <p className={styles.type_panel_title}>목록 편집</p>
+          {/* 창 제목 줄은 두지 않는다 (2026-12-10 담당자: 메뉴에서 '추가·편집'을 골라 연 창이고 ✕·[추가]로 쓰임이 드러남). 창 이름은 aria-label로 */}
           <ul className={styles.type_rows}>
             {visible.filter((key) => key !== other_key).map((key) => (
               <li key={key} className={styles.type_row} data-current={key === value || undefined}>
                 <span>{label_of(key)}</span>
-                <button type="button" className={styles.type_remove} onClick={() => hide(key)} aria-label={`${label_of(key)} 목록에서 빼기`} title="목록에서 빼기">
+                <button type="button" className={styles.type_remove} onClick={() => void hide(key)} disabled={busy} aria-label={`${label_of(key)} 목록에서 빼기`} title="목록에서 빼기">
                   ✕
                 </button>
               </li>
@@ -197,13 +235,13 @@ export function EditableListEditor({ panel_ref, value, on_change, builtins, othe
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  add();
+                  void add();
                 }
               }}
               placeholder={placeholder}
               aria-label={`새 ${noun} 이름`}
             />
-            <button type="button" className={styles.type_add_button} onClick={add}>추가</button>
+            <button type="button" className={styles.type_add_button} onClick={() => void add()} disabled={busy}>추가</button>
           </div>
           {error && <p className={styles.field_error} role="alert">{error}</p>}
         </>
@@ -237,7 +275,8 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
         {options.map((key) => (
           <option key={key} value={key}>{label_of(key)}</option>
         ))}
-        <option value={edit_value}>✎ 목록 편집</option>
+        {/* 이 창에서 추가도 하므로 이름에 드러낸다 (예: 유형 추가·편집, 2026-12-09) */}
+        <option value={edit_value}>{`✎ ${editor.noun} 추가·편집`}</option>
       </select>
       <EditableListEditor panel_ref={panel_ref} {...editor} />
     </>

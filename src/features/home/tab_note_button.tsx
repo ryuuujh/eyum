@@ -5,8 +5,8 @@
 // 관련 업무는 고르지 않는다: HOME에서 메모를 쓴 탭 이름(예: 제품 관리)이 관련 업무 자리에 보인다.
 // 공통 layout.tsx에 한 줄로 연결되고, 나머지는 모두 HOME 폴더에서 관리한다 (각 탭 코드는 건드리지 않음).
 //
-// [메모 남기기]를 누르면 저장하고 창을 닫은 뒤 아이콘 옆에 작게 '✓ 저장됨'(1.5초)을 띄운다.
-// 쓰는 화면 오른쪽 위 [메모 보기]로 HOME 특이사항 메모 중 해결 안 된 것(최신순, 어디서 쓴 메모인지 표시)을 연다. 목록 줄마다 HOME과 같은 ✓ 해결·✎ 수정(쓰기 화면을 그 내용으로 채움)·🗑 삭제(한 번 더 확인)가 있고, HOME과 같은 저장소라 바로 반영된다.
+// [저장](2026-12-10 전 이름은 [메모 남기기])을 누르면 저장하고 창을 닫은 뒤 아이콘 옆에 작게 '✓ 저장됨'(1.5초)을 띄운다.
+// 쓰는 화면 오른쪽 위 [전체 보기](2026-12-10: HOME 카드와 같은 이름·모양, 그 전 이름은 [메모 보기])로 HOME 특이사항 메모 중 해결 안 된 것(최신순, 어디서 쓴 메모인지 표시)을 연다. 목록 줄마다 HOME과 같은 ✓ 해결·✎ 수정(쓰기 화면을 그 내용으로 채움)·🗑 삭제(한 번 더 확인)가 있고, HOME과 같은 저장소라 바로 반영된다.
 // 아이콘은 마우스·손가락으로 끌어 옮길 수 있고, 옮긴 자리는 이 브라우저에 기억한다(모든 탭 공통). 옮긴 아이콘을 빠르게 두 번 누르면 원래 자리로.
 // 아이콘이 탭 화면의 버튼·입력 칸(예: 식품 규제의 '다음 질문'·'체크리스트 보기')을 가리지 않도록,
 // 원래 자리(오른쪽 아래)에 있을 때 그 자리에 누를 수 있는 요소가 오면 오른쪽 가장자리로 접혀 끝만 조금 보인다 (누르면 메모 창이 열림).
@@ -20,10 +20,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { find_country } from "../../lib/workspace_navigation";
 import { useAccount } from "../login_management/account_session";
 import { country_name, export_country_code, note_category_label } from "./home_constants";
-import { keys, parse_json, read_raw, useHomePrefs, write } from "./home_store";
+import { keys, parse_json, read_raw, store_notice, useHomePrefs, write } from "./home_store";
 import { note_tab_of, note_tabs } from "./note_tabs";
 import { NoteIcon as ActionIcon } from "./note_icons";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
+import { CountrySelect } from "./country_select";
+import { DeleteConfirmDialog } from "./delete_confirm";
+import home_styles from "../../app/home.module.css";
 import styles from "./tab_note.module.css";
 
 const base_gap = 16; // 원래 자리: 화면 오른쪽·아래에서 16px
@@ -111,11 +114,12 @@ export function TabNoteButton() {
 function TabNoteWidget({ tab }: { tab: string }) {
   const account = useAccount();
   const prefs = useHomePrefs().value;
-  const countries = prefs.countries;
   const [open, set_open] = useState(false);
   // 새 메모 초안 (창을 닫았다 열어도 남음. 본문이 비어 있으면 열 때 국가를 화면의 수출국으로)
   const [draft, set_draft] = useState({ content: "", country: "" });
   const [error, set_error] = useState("");
+  // 팀 DB에 저장하는 동안 (두 번 눌러 두 건이 생기지 않게 [저장]을 잠근다)
+  const [saving, set_saving] = useState(false);
   /** 창 안의 화면: 메모 쓰기 / 특이사항 메모 목록 */
   const [pane, set_pane] = useState<"write" | "list">("write");
   // 저장하면 창을 닫고 아이콘 옆에 작게 [✓ 저장됨]을 띄우는 동안 true
@@ -125,7 +129,10 @@ function TabNoteWidget({ tab }: { tab: string }) {
   const [edit_form, set_edit_form] = useState({ content: "", country: "" });
   const [confirm_id, set_confirm_id] = useState<string | null>(null);
   const [list_error, set_list_error] = useState("");
-  const notes = useHomeNotes().value;
+  const notes_state = useHomeNotes();
+  const notes = notes_state.value;
+  // 목록 자리에 보일 안내: 불러오는 중 · 로그인 전 · 불러오지 못함 (없으면 null)
+  const notes_notice = store_notice(notes_state, "메모");
   const [tucked, set_tucked] = useState(false);
   /** 탭의 다른 팝업이 열려 있음 → 아이콘을 누를 수 없음 */
   const [blocked, set_blocked] = useState(false);
@@ -223,33 +230,53 @@ function TabNoteWidget({ tab }: { tab: string }) {
     if (!open) return;
     if (pane === "write") textarea.current?.focus();
     const on_key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") set_open(false);
+      // 국가 목록·국가 추가 창이 열려 있으면 Esc는 그것만 닫는다
+      if (event.key !== "Escape" || root.current?.querySelector("select:open, :popover-open")) return;
+      // ×와 같은 동작 (close_pane): 목록 화면이면 쓰기 화면으로, 쓰기 화면이면 닫기
+      if (pane === "list") {
+        set_confirm_id(null);
+        set_list_error("");
+        set_pane("write");
+      } else set_open(false);
     };
     window.addEventListener("keydown", on_key);
     return () => window.removeEventListener("keydown", on_key);
   }, [open, pane]);
 
-  function submit(event: FormEvent) {
+  /** ×·Esc: 목록 화면이면 창을 끄지 않고 쓰기 화면으로 돌아가고, 쓰기 화면이면 창을 닫는다 (2026-12-10 담당자) */
+  function close_pane() {
+    if (pane === "list") {
+      set_confirm_id(null);
+      set_list_error("");
+      set_pane("write");
+    } else set_open(false);
+  }
+
+  async function submit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     const text = form.content.trim();
     if (!text) return set_error("메모 내용을 입력해 주세요.");
     if (text.length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
+    set_saving(true);
     if (editing) {
       try {
         // 수정 창을 연 때와 비교해 이 창에서 바꾼 항목(본문·국가)만 저장. 관련 업무는 이 창에서 고치지 않으므로 그대로
         // (수정 창을 연 뒤 HOME에서 바꾼 본문·국가·업무는, 이 창에서 같은 항목을 고치지 않았으면 유지)
-        update_note(editing.id, editing, { content: text, country_code: form.country || null, work_category: editing.work_category });
+        await update_note(editing.id, editing, { content: text, country_code: form.country || null, work_category: editing.work_category });
         set_editing(null);
         set_error("");
         set_pane("list");
       } catch (failure) {
         set_error(failure instanceof Error ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+      } finally {
+        set_saving(false);
       }
       return;
     }
     try {
       const export_country = find_country(new URLSearchParams(window.location.search).get("country") ?? undefined)?.code ?? null;
-      create_note({ content: text, country_code: form.country || null, work_category: "other" }, account.profile?.name ?? "", tab, export_country);
+      await create_note({ content: text, country_code: form.country || null, work_category: "other" }, account.profile?.name ?? "", tab, export_country);
       // 다음 새 메모는 지금 화면의 수출국에서 시작
       set_draft({ content: "", country: tab_country() });
       set_error("");
@@ -258,14 +285,16 @@ function TabNoteWidget({ tab }: { tab: string }) {
       set_just_saved(true);
     } catch (failure) {
       set_error(failure instanceof Error ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      set_saving(false);
     }
   }
 
   // 목록의 ✓ 해결 / ✎ 수정 / 🗑 삭제 (HOME 특이사항 메모와 같은 저장소라 HOME에도 바로 반영)
-  function run(action: () => void) {
+  async function run(action: () => Promise<void>) {
     set_list_error("");
     try {
-      action();
+      await action();
     } catch (failure) {
       set_list_error(failure instanceof Error ? failure.message : "처리하지 못했습니다.");
     }
@@ -371,9 +400,6 @@ function TabNoteWidget({ tab }: { tab: string }) {
     if (next !== panel_shift) set_panel_shift(next);
   }, [open, spot, panel_shift, pane]);
 
-  // 국가 목록: HOME에서 고른 국가 + 지금 기본값(목록에 없을 수도 있음)
-  const country_options = form.country && !countries.includes(form.country) ? [form.country, ...countries] : countries;
-
   return (
     <div
       ref={root}
@@ -389,16 +415,19 @@ function TabNoteWidget({ tab }: { tab: string }) {
           <div className={styles.head}>
             <h2 id={`${id}_title`}>{pane === "list" ? "특이사항 메모" : editing ? "메모 수정" : "메모 남기기"}</h2>
             <div className={styles.head_tools}>
-              {/* 오른쪽 위 ×옆: 이 탭에서 남긴 메모 보기, 쓰기 화면에서만 */}
-              {pane === "write" && !editing && (
-                <button type="button" className={styles.view_button} onClick={() => set_pane("list")} title="HOME 특이사항 메모 전체 보기">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-                  </svg>
-                  메모 보기
-                </button>
+              {/* 오른쪽 위: 관련 국가 (2026-12-10 담당자: [전체 보기]는 왼쪽 아래로, 관련 국가는 오른쪽 위로).
+                  목록은 아래로, 창 안에서 열린다. HOME 메모 작성 창과 같은 선택 칸·같은 국가 목록(메모에 쓰인 국가 + [+ 국가 추가]) */}
+              {pane === "write" && (
+                <span className={styles.head_country}>
+                  <label className={styles.label} htmlFor={`${id}_country`}>관련 국가</label>
+                  <CountrySelect id={`${id}_country`} className={`${home_styles.select_small} ${styles.select}`} value={form.country} on_change={(code) => set_form({ country: code })} empty_label="공통" from="notes" />
+                </span>
               )}
-              <button type="button" className={styles.close} onClick={() => set_open(false)} aria-label="메모 창 닫기">×</button>
+              <button type="button" className={styles.close} onClick={close_pane} aria-label={pane === "list" ? "메모 쓰기로 돌아가기" : "메모 창 닫기"} title={pane === "list" ? "메모 쓰기로" : "닫기"}>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+              </button>
             </div>
           </div>
           {pane === "list" ? (
@@ -409,20 +438,17 @@ function TabNoteWidget({ tab }: { tab: string }) {
                   {shown_notes.map((note) => (
                     <li key={note.id} className={styles.item}>
                       <p className={styles.meta}>
-                        {/* HOME처럼 어디서 쓴 메모인지: 탭 이름, HOME에서 쓴 메모는 관련 업무 */}
-                        <span className={styles.badge_src}>{note.source_tab ? note_tabs[note.source_tab] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
-                        {/* 자리가 모자라면 이 글자만 '…'로 줄여 아이콘이 다음 줄로 밀리지 않게 (전체는 마우스를 올리면) */}
-                        {(() => {
-                          const info = `${short_time(note.created_at)} · ${note.country_code ? country_name(note.country_code) : "공통"}${note.created_by ? ` · ${note.created_by}` : ""}`;
-                          return <span className={styles.meta_info} title={info}>{info}</span>;
-                        })()}
+                        {/* HOME 메모 [전체 보기]와 같은 줄 구성 (2026-12-10 담당자): [국가 칩][업무·탭 칩] 12/10 (· 작성자). 시각은 마우스를 올리면 */}
+                        <span className={styles.badge_country}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
+                        <span className={styles.badge_src} data-tab={note.source_tab ? "" : undefined}>{note.source_tab ? note_tabs[note.source_tab] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
+                        {/* 자리가 모자라면 이 글자만 '…'로 줄여 아이콘이 다음 줄로 밀리지 않게 */}
+                        <span className={styles.meta_info} title={[short_time(note.created_at), note.created_by].filter(Boolean).join(" · ") || undefined}>
+                          {short_time(note.created_at).slice(0, 5)}
+                          {note.created_by && ` · ${note.created_by}`}
+                        </span>
                         <span className={styles.item_actions}>
-                          {confirm_id === note.id ? (
-                            <span className={styles.confirm} role="group" aria-label="이 메모를 삭제할까요?">
-                              <button type="button" className={styles.confirm_delete} onClick={() => run(() => delete_note(note.id))}>삭제</button>
-                              <button type="button" className={styles.confirm_cancel} onClick={() => set_confirm_id(null)}>취소</button>
-                            </span>
-                          ) : (
+                          {/* 삭제 확인은 아래 확인 창으로 ('모든 팀원의 목록에서 사라집니다' 문구, 2026-12-10 PM 기준) */}
+                          {(
                             <>
                               <button type="button" className={styles.icon} data-tone="resolve" onClick={() => run(() => set_note_resolved(note.id, true, account.profile?.name ?? ""))} aria-label="해결 완료" title="해결 완료 (목록에서 빠짐, 되돌리기는 HOME 전체 보기)">
                                 <ActionIcon name="resolve" size={14} />
@@ -442,37 +468,44 @@ function TabNoteWidget({ tab }: { tab: string }) {
                   ))}
                 </ul>
               ) : (
-                <p className={styles.empty}>{all_notes.length === 0 ? "등록된 메모가 없습니다." : "해결 안 된 메모가 없습니다."}</p>
+                <p className={styles.empty}>{notes_notice ? [notes_notice.title, notes_notice.sub].filter(Boolean).join(" · ") : all_notes.length === 0 ? "등록된 메모가 없습니다." : "해결 안 된 메모가 없습니다."}</p>
               )}
-              <div className={styles.actions}>
-                <button type="button" className={styles.primary} onClick={() => { set_confirm_id(null); set_editing(null); set_error(""); set_pane("write"); }}>메모 쓰기</button>
-              </div>
+              {confirm_id && (
+                <DeleteConfirmDialog title="메모 삭제" on_cancel={() => set_confirm_id(null)} on_confirm={() => { const id = confirm_id; void run(() => delete_note(id)); }} />
+              )}
+              {/* 아래 [메모 쓰기] 버튼은 뺌 (2026-12-10 담당자: ×와 하는 일이 같아 하나만). 쓰기 화면으로는 오른쪽 위 ×·Esc */}
             </div>
           ) : (
           <form className={styles.form} onSubmit={submit} noValidate>
             <textarea
               ref={textarea}
-              rows={4}
+              // 기본 높이는 가장 작은 크기(CSS min-height 4.375rem = 70px, HOME 메모 작성 창의 입력 칸과 같음)로 연다. 더 쓰려면 오른쪽 아래를 끌어 늘린다 (2026-12-10 담당자)
+              rows={2}
               maxLength={2000}
               className={styles.input}
               aria-label="메모 내용"
               placeholder="예: 바이어가 라벨에 할랄 인증번호 추가 요청"
               value={form.content}
-              onChange={(event) => set_form({ content: event.target.value })}
+              onChange={(event) => {
+                set_form({ content: event.target.value });
+                // 글자를 치면 오류 안내('메모 내용을 입력해 주세요.' 등)를 지운다 (2026-12-10 담당자)
+                if (error) set_error("");
+              }}
             />
-            <div className={styles.row}>
-              <label className={styles.label} htmlFor={`${id}_country`}>관련 국가</label>
-              <select id={`${id}_country`} className={styles.select} value={form.country} onChange={(event) => set_form({ country: event.target.value })}>
-                <option value="">공통</option>
-                {country_options.map((code) => (
-                  <option key={code} value={code}>{country_name(code)}</option>
-                ))}
-              </select>
-            </div>
             {error && <p className={styles.error} role="alert">{error}</p>}
-            <div className={styles.actions}>
-              {editing && <button type="button" className={styles.secondary} onClick={cancel_edit}>취소</button>}
-              <button type="submit" className={styles.primary}>{editing ? "수정 저장" : "메모 남기기"}</button>
+            {/* 아랫줄(오른쪽 맞춤): 새 메모는 [전체 보기][저장], 수정 중이면 [취소][수정 저장] (2026-12-10 담당자).
+                새 메모의 [취소]는 뺌 — 닫기는 오른쪽 위 ×·Esc. [전체 보기]는 HOME 특이사항 메모 중 해결 안 된 것 보기 */}
+            <div className={styles.foot}>
+              <div className={styles.actions}>
+                {editing ? (
+                  <button type="button" className={styles.secondary} onClick={cancel_edit}>취소</button>
+                ) : (
+                  <button type="button" className={styles.view_button} onClick={() => set_pane("list")} title="HOME 특이사항 메모 전체 보기">
+                    전체 보기
+                  </button>
+                )}
+                <button type="submit" className={styles.primary} disabled={saving}>{saving ? "저장 중…" : editing ? "수정 저장" : "저장"}</button>
+              </div>
             </div>
           </form>
           )}

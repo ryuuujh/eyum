@@ -11,7 +11,10 @@ import styles from "../../app/home.module.css";
 import { place_popup } from "./popup_place";
 
 const step_minutes = 30;
-const list_height = 240;
+// 목록 높이: 약 5칸 (2026-12-10 담당자 요청 — 240px은 길고, 칸 위로 펼쳐지는 일이 잦았음)
+const list_height = 184;
+/** 칸 아래 자리가 이만큼(약 4칸)은 있으면 목록을 줄여서라도 아래로 연다 */
+const min_below = 148;
 
 const to_minutes = (value: string) => {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -96,6 +99,9 @@ export function TimeSelect({
   const [active, set_active] = useState(-1);
   // 다음 스크롤 때 강조한 칸을 목록 가운데로 둘지 (열 때·직접 입력할 때). 화살표·마우스는 보이는 만큼만 움직인다
   const center_ref = useRef(false);
+  // 방금 닫은 목록이 곧바로 다시 열리지 않게 (2026-12-10, date_select.tsx와 같은 규칙): 이름표를 눌러 닫았을 때, 다른 창에 갔다 왔을 때
+  const skip_label_click = useRef(false);
+  const skip_refocus = useRef(false);
   const start_minutes = start_from ? to_minutes(start_from) : null;
 
   const options = useMemo(() => {
@@ -115,7 +121,11 @@ export function TimeSelect({
     // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
     const rect = input.getBoundingClientRect();
     const width = Math.max(rect.width, 176);
-    const spot = place_popup(input, { width, height: list_height }, rect.left);
+    // 아래 자리가 조금 모자라면 위로 뒤집지 않고 목록을 줄여 아래로 (2026-12-10 담당자 요청: 아래로 내려오게)
+    const room_below = window.innerHeight - rect.bottom - 12;
+    const height = room_below >= min_below ? Math.min(list_height, room_below) : list_height;
+    const spot = place_popup(input, { width, height }, rect.left);
+    panel.style.maxHeight = `${height}px`;
     panel.style.left = `${spot.left}px`;
     panel.style.top = `${spot.top}px`;
     panel.style.width = `${width}px`;
@@ -193,13 +203,38 @@ export function TimeSelect({
       const target = event.target as Node;
       // 바깥을 누르면(예: [저장]) 친 글자를 버리지 않고 반영한 뒤 닫는다
       if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
+        if (target instanceof Element && target.closest("label")?.htmlFor === id) {
+          skip_label_click.current = true;
+          window.setTimeout(() => {
+            skip_label_click.current = false;
+          }, 600);
+        }
         settle();
         close_list();
       }
     };
+    // 브라우저 밖(다른 창·다른 프로그램)을 누르면 닫는다. 돌아왔을 때 목록이 도로 열리지 않게 한다
+    const on_window_blur = () => {
+      skip_refocus.current = document.activeElement === input_ref.current;
+      close_list();
+    };
     document.addEventListener("mousedown", on_down);
-    return () => document.removeEventListener("mousedown", on_down);
+    window.addEventListener("blur", on_window_blur);
+    return () => {
+      document.removeEventListener("mousedown", on_down);
+      window.removeEventListener("blur", on_window_blur);
+    };
   });
+
+  useEffect(() => {
+    const on_window_focus = () => {
+      window.setTimeout(() => {
+        skip_refocus.current = false;
+      }, 0);
+    };
+    window.addEventListener("focus", on_window_focus);
+    return () => window.removeEventListener("focus", on_window_focus);
+  }, []);
 
   const shown = draft ?? (value ? format_time_ko(value) : "");
 
@@ -218,8 +253,15 @@ export function TimeSelect({
         className={`${styles.input} ${styles.time_input}`}
         value={shown}
         placeholder="예: 오후 2:30"
-        onFocus={open_list}
-        onClick={open_list}
+        onFocus={() => {
+          if (skip_refocus.current) skip_refocus.current = false;
+          else if (!skip_label_click.current) open_list();
+        }}
+        onClick={() => {
+          // 이름표를 눌러 닫은 바로 그 클릭(이름표가 칸으로 전달한 것)만 건너뛴다
+          if (skip_label_click.current) skip_label_click.current = false;
+          else open_list();
+        }}
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();

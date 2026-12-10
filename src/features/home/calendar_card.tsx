@@ -3,34 +3,46 @@
 // ① 업무 캘린더 (월간). cursor_test CalendarCard의 막대 배치·+N 표시·날짜 선택 흐름을 E:YUM 스타일로 옮겼다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
-import { CountryFlag } from "./country_flag";
 import { CountrySelect } from "./country_select";
-import { HomeStoreError, save_prefs, useHomePrefs, type StoredEvent } from "./home_store";
-import { holiday_countries, useHolidays, type Holiday } from "./holidays";
-import { build_month_grid, format_date_ko, hidden_count_by_day, layout_week, parse_date_key, type MonthRef } from "./home_time";
+import { country_name } from "./home_constants";
+import { useHomeEvents, useHomePrefs, type StoredEvent } from "./home_store";
+import { HolidayDialog } from "./holiday_dialog";
+import { holiday_home, holiday_max, holiday_supported, useHolidays, type Holiday } from "./holidays";
+import { build_month_grid, format_date_ko, hidden_count_by_day, layout_week, month_of, parse_date_key, to_date_key, type MonthRef } from "./home_time";
 
 const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
 const number_row = 20; // 날짜 숫자 줄 (막대는 그 아래부터, CSS .calendar_bars 위치와 같게)
 const lane_height = 15; // 막대 14px + 간격 1px (CSS .calendar_bars와 같게). 최소 칸 4.125rem(66px)에서도 3줄
+const compact_number_row = 19; // 6주인 달의 촘촘한 모양: 막대 시작을 1px 올리고
+const compact_lane_height = 12; // 막대 11px + 간격 1px → 주 높이 55px에서도 3줄 (CSS .calendar[data-compact]와 같게)
 
 /**
  * 주 행의 실제 높이를 재서 들어가는 만큼 일정 줄을 보여 준다. 넘치면 +N.
  * 넓은 화면에서는 캘린더가 남은 화면 높이를 채우므로 화면이 클수록 더 많이 보인다.
  */
-function useLaneCount() {
+/** week_count: 그 달의 주 수(4~6). 주 수가 바뀌면 캘린더 높이는 같아도 한 주의 높이가 달라지므로 다시 잰다 */
+function useLaneCount(week_count: number) {
   const ref = useRef<HTMLDivElement>(null);
-  const [lanes, set_lanes] = useState(2);
+  const [fit, set_fit] = useState({ lanes: 2, compact: false });
   useEffect(() => {
     const box = ref.current;
     if (!box) return;
     const observer = new ResizeObserver(() => {
       const row = box.querySelector<HTMLElement>("[data-week]");
-      if (row) set_lanes(Math.min(6, Math.max(1, Math.floor((row.offsetHeight - number_row) / lane_height))));
+      if (!row) return;
+      const normal = Math.floor((row.offsetHeight - number_row) / lane_height);
+      // 6주인 달에 주 높이가 낮아 3줄이 안 들어가면, 막대를 얇게(촘촘하게) 해서 3줄을 유지한다 (2026-12-09 담당자 확인, home.module.css data-compact)
+      const compact = week_count === 6 && normal < 3 && Math.floor((row.offsetHeight - compact_number_row) / compact_lane_height) >= 3;
+      const lanes = compact ? 3 : Math.min(6, Math.max(1, normal));
+      set_fit((before) => (before.lanes === lanes && before.compact === compact ? before : { lanes, compact }));
     });
     observer.observe(box);
+    // 첫 주 줄도 지켜본다: 캘린더 전체 높이가 그대로여도 주 높이가 바뀌면 알 수 있게 (처음 지켜볼 때 한 번 잰다)
+    const first_row = box.querySelector<HTMLElement>("[data-week]");
+    if (first_row) observer.observe(first_row);
     return () => observer.disconnect();
-  }, []);
-  return { ref, lanes };
+  }, [week_count]);
+  return { ref, lanes: fit.lanes, compact: fit.compact };
 }
 
 export function CalendarCard({
@@ -58,22 +70,37 @@ export function CalendarCard({
   on_open_day: (day: string) => void;
 }) {
   const weeks = useMemo(() => build_month_grid(month), [month]);
-  const { ref: calendar_ref, lanes } = useLaneCount();
-  // 화면에 보이는 연도(12월·1월이 섞이면 두 해)의 대한민국·싱가포르·프랑스 공휴일
+  // [+ 일정 등록]의 기본 날짜: 이번 달을 보고 있으면 오늘, 다른 달을 보고 있으면 그 달 1일
+  // (2026-12-09 담당자 지적: 1월 화면에서 눌러도 오늘 날짜(12월)로 등록 창이 열려 12월에 등록됨)
+  const today_month = month_of(today);
+  const default_day = today_month.year === month.year && today_month.month === month.month ? today : to_date_key(month.year, month.month, 1);
+  const { ref: calendar_ref, lanes, compact } = useLaneCount(weeks.length);
+  // 화면에 보이는 연도(12월·1월이 섞이면 두 해)의 공휴일: 한국(늘 표시) + [해외 공휴일] 창에서 고른 국가 (2026-12-09, 그 전에는 싱가포르·프랑스 고정)
   const years = [...new Set([weeks[0][0], weeks[weeks.length - 1][6]].map((day) => parse_date_key(day).y))];
-  const holidays = useHolidays(years);
-  // 일정 국가를 고르면 그 나라 공휴일만. 대한민국(본사) 공휴일은 필터와 상관없이 늘 보인다
-  // 한국 공휴일은 늘 표시. [해외 공휴일](싱가포르·프랑스)을 끄면 한국만, 일정 국가를 고르면 한국 + 그 나라 (2026-12-07)
-  const show_foreign = !useHomePrefs().value.hide_foreign_holidays;
-  const shown_countries = holiday_countries.filter((code) => code === "KR" || (show_foreign && (!country_filter || code === country_filter)));
-  const toggle_foreign = () => {
-    try {
-      save_prefs({ hide_foreign_holidays: show_foreign });
-    } catch (caught) {
-      window.alert(caught instanceof HomeStoreError ? caught.message : "설정을 저장하지 못했습니다.");
-    }
-  };
-  const holidays_on = (day: string) => (holidays.by_date.get(day) ?? []).filter((holiday) => (shown_countries as readonly string[]).includes(holiday.country));
+  const prefs = useHomePrefs().value;
+  const all_events = useHomeEvents().value;
+  // 아직 고른 적이 없으면 일정에 많이 쓰인 국가부터 최대 3곳 (예전에 [해외 공휴일]을 꺼 둔 경우는 없음)
+  const saved_countries = useMemo(() => {
+    if (prefs.holiday_countries) return prefs.holiday_countries;
+    if (prefs.hide_foreign_holidays) return [];
+    const counts = new Map<string, number>();
+    all_events.forEach((event) => {
+      const code = event.country_code;
+      if (code && code !== holiday_home && holiday_supported.has(code)) counts.set(code, (counts.get(code) ?? 0) + 1);
+    });
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, holiday_max).map(([code]) => code);
+  }, [prefs.holiday_countries, prefs.hide_foreign_holidays, all_events]);
+  // 일정 국가를 고른 동안은 그 국가의 공휴일만 보인다 (2026-12-10 담당자 요청: 한 나라 일정을 볼 때 공휴일도 그 나라로).
+  // 저장해 둔 공휴일 국가는 바꾸지 않으므로 국가를 '전체'로 돌리면 원래대로. 공휴일 정보가 없는 국가·한국을 고르면 해외 공휴일 없음
+  const following = country_filter !== "";
+  const foreign_countries = useMemo(
+    () => (following ? (country_filter !== holiday_home && holiday_supported.has(country_filter) ? [country_filter] : []) : saved_countries),
+    [following, country_filter, saved_countries],
+  );
+  const holidays = useHolidays(years, [holiday_home, ...foreign_countries]);
+  const holidays_on = (day: string) => holidays.by_date.get(day) ?? [];
+  const [picking_holidays, set_picking_holidays] = useState(false);
+  const holiday_button_ref = useRef<HTMLButtonElement>(null);
 
   return (
     <section className={`${styles.card} ${styles.calendar_card}`} aria-labelledby="home_calendar_heading">
@@ -89,28 +116,52 @@ export function CalendarCard({
         </div>
         <div className={styles.card_actions}>
           {holidays.failed && (
-            <span className={styles.holiday_error} title="공휴일 정보를 받아 오지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 새로고침해 주세요.">공휴일 정보를 불러오지 못함</span>
+            <span className={styles.holiday_error} title="공휴일 정보를 받아 오지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 새로고침해 주세요.">공휴일을 불러오지 못함</span>
           )}
-          <button type="button" className={styles.holiday_toggle} aria-pressed={show_foreign} onClick={toggle_foreign}>
-            <span className={styles.holiday_toggle_box} aria-hidden="true">{show_foreign ? "✓" : ""}</span>
-            해외 공휴일
+          {/* '국가 [전체 ▾]'(일정을 국가로 거르는 칸)와 같은 모양: 이름표 + 값 상자 */}
+          <span className={styles.inline_select}>
+          <span aria-hidden="true">해외 공휴일</span>
+          <button
+            ref={holiday_button_ref}
+            type="button"
+            className={styles.holiday_toggle}
+            aria-haspopup="dialog"
+            aria-label={`해외 공휴일 국가 선택 (현재: ${foreign_countries.length ? foreign_countries.map((code) => country_name(code)).join(", ") : "없음"})`}
+            data-on={foreign_countries.length > 0 || undefined}
+            title={
+              following
+                ? `일정 국가를 고른 동안은 그 국가의 공휴일만 표시${foreign_countries.length ? "" : " (이 국가는 공휴일 정보 없음)"}. 눌러서 국가 '전체'일 때 표시할 국가 변경`
+                : foreign_countries.length
+                  ? `해외 공휴일 표시 국가: ${foreign_countries.map((code) => country_name(code)).join(", ")} (눌러서 변경, 한국 공휴일은 늘 표시)`
+                  : "해외 공휴일을 표시할 국가 선택 (한국 공휴일은 늘 표시)"
+            }
+            // 국가를 고른 동안에도 누를 수 있다 (2026-12-10 담당자: 눌리지 않아 고장처럼 보임).
+            // 창에서 바꾸는 것은 저장해 둔 설정(국가 '전체'일 때 표시)이고, 창 안에 그 안내를 보여 준다
+            data-following={following || undefined}
+            onClick={() => set_picking_holidays(true)}
+          >
+            <span className={styles.holiday_toggle_codes}>{foreign_countries.length ? foreign_countries.join("·") : following ? "없음" : "선택"}</span>
           </button>
+          </span>
+          {picking_holidays && (
+            <HolidayDialog selected={saved_countries} following={following ? country_name(country_filter) : undefined} anchor={holiday_button_ref} on_close={() => set_picking_holidays(false)} />
+          )}
           <label className={styles.inline_select}>
-            <span>일정 국가</span>
-            <CountrySelect value={country_filter} on_change={on_country_filter} empty_label="전체" />
+            <span>국가</span>
+            <CountrySelect value={country_filter} on_change={on_country_filter} empty_label="전체" only="events" />
           </label>
-          <button type="button" className={styles.button_primary_small} onClick={() => on_create(today)}>+ 일정 등록</button>
+          <button type="button" className={styles.button_primary_small} onClick={() => on_create(default_day)}>+ 일정 등록</button>
         </div>
       </div>
-      {status_text && <p className={styles.card_status}>{status_text}</p>}
+      {status_text && <p className={styles.state_line}>{status_text}</p>}
 
-      <div ref={calendar_ref} className={styles.calendar} role="table" aria-label={`${month.year}년 ${month.month}월 캘린더`}>
+      <div ref={calendar_ref} className={styles.calendar} data-weeks={weeks.length} data-compact={compact || undefined} role="table" aria-label={`${month.year}년 ${month.month}월 캘린더`}>
         <div className={styles.calendar_weekdays} role="row">
           {weekdays.map((weekday, index) => (
             <span key={weekday} role="columnheader" data-weekday={index}>{weekday}</span>
           ))}
         </div>
-        {weeks.map((week) => {
+        {weeks.map((week, week_index) => {
           const segments = layout_week(week, events);
           const hidden = hidden_count_by_day(segments, lanes);
           return (
@@ -129,16 +180,21 @@ export function CalendarCard({
                     data-today={is_today || undefined}
                     data-weekday={index}
                     data-holiday={day_holidays.length > 0 || undefined}
-                    onDoubleClick={() => on_create(day)}
+                    data-foreign-holiday={(day_holidays.length > 0 && day_holidays.every((holiday) => holiday.country !== holiday_home)) || undefined}
                   >
-                    <button
-                      type="button"
-                      className={styles.day_number}
-                      onClick={() => on_open_day(day)}
-                      aria-label={`${format_date_ko(day)}${is_today ? " 오늘" : ""} 일정 보기`}
-                    >
-                      {d}
-                    </button>
+                    {/* 날짜 숫자: 일정이 있는 날만 눌러서 그날 일정 목록. 일정 등록은 [+]로만 (2026-12-09 담당자 요청, 그 전에는 숫자·칸 두 번 누르기로도 등록) */}
+                    {segments.some((segment) => index >= segment.start_col && index < segment.start_col + segment.span) ? (
+                      <button
+                        type="button"
+                        className={styles.day_number}
+                        onClick={() => on_open_day(day)}
+                        aria-label={`${format_date_ko(day)}${is_today ? " 오늘" : ""} 일정 보기`}
+                      >
+                        {d}
+                      </button>
+                    ) : (
+                      <span className={styles.day_number} aria-label={`${format_date_ko(day)}${is_today ? " 오늘" : ""}`}>{d}</span>
+                    )}
                     {day_holidays.length > 0 && <HolidayLabel holidays={day_holidays} />}
                     {hidden[index] > 0 && (
                       <button type="button" className={styles.more_button} onClick={() => on_open_day(day)} aria-label={`${format_date_ko(day)} 일정 ${hidden[index]}건 더 보기`}>
@@ -159,6 +215,9 @@ export function CalendarCard({
                     // 마우스를 올리면 제목 전체만 (잘린 제목 확인용, 국가는 붙이지 않음 2026-12-07)
                     const label = event.title;
                     const single_timed = !event.all_day && segment.span === 1 && !segment.continues_before && !segment.continues_after;
+                    // 여러 주에 걸친 일정의 제목은 시작하는 주에만 (2026-12-09 담당자 요청: 같은 달 안에서 줄마다 되풀이할 필요 없음).
+                    // 지난달에서 넘어온 일정은 이 달 첫 줄에 제목을 보인다. 제목 없는 막대도 마우스를 올리면 제목, 누르면 상세
+                    const show_title = !segment.continues_before || week_index === 0;
                     return (
                       <button
                         key={`${event.id}-${week[0]}`}
@@ -168,12 +227,11 @@ export function CalendarCard({
                         className={single_timed ? styles.event_dot : styles.event_bar}
                         data-cont-before={segment.continues_before || undefined}
                         data-cont-after={segment.continues_after || undefined}
-                        data-deadline={event.event_type === "doc_deadline" || undefined}
                         style={{ gridColumn: `${segment.start_col + 1} / span ${segment.span}`, gridRow: segment.lane + 1 }}
                         onClick={() => on_open_event(event)}
                       >
                         {!event.all_day && !segment.continues_before && event.start_time && <span className={styles.event_time}>{event.start_time}</span>}
-                        <span className={styles.event_title}>{event.title}</span>
+                        {show_title ? <span className={styles.event_title}>{event.title}</span> : <span className={styles.event_title} aria-hidden="true">&nbsp;</span>}
                       </button>
                     );
                   })}
@@ -186,67 +244,16 @@ export function CalendarCard({
   );
 }
 
-/** 마우스를 올렸을 때 보이는 국가 이름 */
-const country_label: Record<string, string> = { KR: "한국", SG: "싱가포르", FR: "프랑스" };
 /** 같은 공휴일인데 나라마다 영어 이름이 다른 경우 한 묶음으로 */
 const same_holiday: Record<string, string> = { "Chinese New Year": "Lunar New Year" };
 
-/**
- * 날짜 옆 공휴일 표시: 같은 공휴일은 (국기)(국기)(국기) 이름 하나로 묶는다. 이름은 한국 공휴일이 있으면 한국 이름(예: 크리스마스).
- * 마우스를 올리면 나라별로 한 줄씩: "싱가포르 공휴일: 성탄절 (Christmas Day)"
- */
-/** 공휴일이 둘인 날 이름 끝에 비워 두는 폭: 마우스를 올리면 칸 여백(4px) 안쪽에 뜨는 [+](14px, 다른 날과 같은 자리)를 위한 자리.
- *  '+' 글자는 상자 가운데에 있어 상자 왼쪽 4px만큼은 겹쳐도 글자끼리 닿지 않는다. 늘 비워 두어 마우스를 올려도 이름이 바뀌지 않게 한다 */
-const plus_room = 10;
-
-/** 글자 폭 재기용 캔버스 (한 번만 만든다) */
-let measure_canvas: HTMLCanvasElement | null = null;
-
-/** text를 width 안에 넣는다. 넘치면 들어가는 만큼만 남기고 끝에 '…' */
-function fit_text(text: string, width: number, font: string) {
-  measure_canvas ??= document.createElement("canvas");
-  const context = measure_canvas.getContext("2d");
-  if (!context) return text;
-  context.font = font;
-  if (context.measureText(text).width <= width) return text;
-  const chars = [...text];
-  let low = 0;
-  let high = chars.length;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (context.measureText(`${chars.slice(0, middle).join("").trimEnd()}…`).width <= width) low = middle;
-    else high = middle - 1;
-  }
-  return `${chars.slice(0, low).join("").trimEnd()}…`;
+/** 공휴일 국가 배지는 해외만 (2026-12-09 담당자: 한국 공휴일은 날짜 숫자·이름이 빨간색이라 KR 배지가 필요 없음).
+ *  나라마다 배지를 따로 두지 않고 배지 하나에 'FR·SG·VN'으로 붙여 쓴다(머리줄 [해외 공휴일] 칸과 같은 표기):
+ *  따로 두면 셋일 때 자리가 모자라 'FR +2'·'해외 3'으로 묶어야 했고, 일정 더 보기 [+1]·[+]와 겹치거나 헷갈렸다 (같은 날 담당자 지적) */
+function badge_text(members: Holiday[]) {
+  return [...new Set(members.map((holiday) => holiday.country))].filter((code) => code !== holiday_home).join("·");
 }
 
-/** 이름마다 쓸 폭: 남는 폭을 똑같이 나누되, 짧아서 덜 쓰는 이름의 남는 폭은 다른 이름에 준다 */
-function share_width(needs: number[], total: number) {
-  const shares = needs.map(() => 0);
-  let left = total;
-  let open = needs.map((_, index) => index).sort((a, b) => needs[a] - needs[b]);
-  while (open.length) {
-    const each = left / open.length;
-    const index = open[0];
-    if (needs[index] <= each) {
-      shares[index] = needs[index];
-      left -= needs[index];
-      open = open.slice(1);
-    } else {
-      open.forEach((item) => (shares[item] = each));
-      break;
-    }
-  }
-  return shares;
-}
-
-/**
- * 날짜 옆 공휴일 표시: 같은 공휴일은 (국기)(국기)(국기) 이름 하나로 묶는다. 이름은 한국 공휴일이 있으면 한국 이름(예: 크리스마스).
- * 마우스를 올리면 나라별로 한 줄씩: "싱가포르 공휴일: 성탄절 (Christmas Day)"
- * 한 날에 서로 다른 공휴일이 둘 이상이면 공휴일마다 '국기 + 이름'(예: 🇸🇬 하리라… 🇫🇷 성령강…). 국기가 늘 자기 이름 바로 앞에 붙어 어느 나라 것인지 헷갈리지 않게.
- * 이때 이름은 칸 폭을 재서 들어가는 글자까지 자르고 '…'를 붙인다. CSS '…'는 칸을 반씩 고정해 한글이 글자 단위로 잘린 뒤 빈 곳이 남아서,
- * 잘린 이름 바로 뒤에 다음 공휴일이 이어지게 한다 (남는 폭은 짧은 이름에서 긴 이름으로 넘김).
- */
 function HolidayLabel({ holidays }: { holidays: Holiday[] }) {
   const groups = new Map<string, Holiday[]>();
   holidays.forEach((holiday) => {
@@ -254,60 +261,33 @@ function HolidayLabel({ holidays }: { holidays: Holiday[] }) {
     groups.set(key, [...(groups.get(key) ?? []), holiday]);
   });
   const full = holidays
-    .map((holiday) => `${country_label[holiday.country] ?? holiday.country} 공휴일: ${holiday.name}${holiday.original && holiday.original !== holiday.name ? ` (${holiday.original})` : ""}`)
+    .map((holiday) => `${country_name(holiday.country) || holiday.country} 공휴일: ${holiday.name}${holiday.original && holiday.original !== holiday.name ? ` (${holiday.original})` : ""}`)
     .join("\n");
   const names = [...groups.values()].map((members) => (members.find((holiday) => holiday.country === "KR") ?? members[0]).name);
   const multi = names.length > 1;
-  const names_key = names.join("\u0001");
-  const ref = useRef<HTMLSpanElement>(null);
-  const [shown, set_shown] = useState<{ key: string; names: string[] } | null>(null);
-
-  useEffect(() => {
-    const label = ref.current;
-    if (!label || !multi) return;
-    const list = names_key.split("\u0001");
-    const fit = () => {
-      const items = [...label.querySelectorAll<HTMLElement>(`.${styles.holiday_item}`)];
-      const name_elements = items.map((item) => item.querySelector<HTMLElement>(`.${styles.holiday_name}`));
-      const first_name = name_elements[0];
-      if (!first_name || items.length !== list.length) return;
-      const style = getComputedStyle(label);
-      const gap = parseFloat(style.columnGap) || 0;
-      // 이름이 아닌 부분(국기·국기와 이름 사이 간격)의 폭
-      const fixed = items.reduce((sum, item, index) => sum + item.getBoundingClientRect().width - (name_elements[index]?.getBoundingClientRect().width ?? 0), 0);
-      const total = label.clientWidth - plus_room - gap * (items.length - 1) - fixed;
-      const font = getComputedStyle(first_name).font;
-      measure_canvas ??= document.createElement("canvas");
-      const context = measure_canvas.getContext("2d");
-      if (!context) return;
-      context.font = font;
-      const shares = share_width(list.map((name) => Math.ceil(context.measureText(name).width)), Math.max(0, total));
-      // '…'로 자르면 글자 단위라 몫보다 조금 덜 쓰므로, 덜 쓴 폭은 다음 이름에 넘긴다
-      let spare = 0;
-      const next = list.map((name, index) => {
-        const room = Math.floor(shares[index] + spare);
-        const text = fit_text(name, room, font);
-        spare = Math.max(0, room - Math.ceil(context.measureText(text).width));
-        return text;
-      });
-      set_shown((before) => (before && before.key === names_key && before.names.join("\u0001") === next.join("\u0001") ? before : { key: names_key, names: next }));
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(label);
-    return () => observer.disconnect();
-  }, [multi, names_key]);
-
-  const display = multi && shown?.key === names_key ? shown.names : names;
+  // 표시 규칙 (2026-12-09 담당자와 정리): 빨간 날짜·빨간 이름 = 한국 공휴일, 배지 = 같은 날 쉬는 해외 국가.
+  // - 한국이 쉬는 날: 한국 공휴일 이름을 먼저, 그 뒤에 해외 배지 ('성탄절 FR'). 해외 배지가 앞에 있으면 그 나라만의 공휴일로 읽혔다
+  // - 해외만 쉬는 날: 배지 + 이름(회색). 서로 다른 공휴일이 겹치면 이름 없이 배지만 (다 넣으면 모두 '…'로 줄었다)
+  // 이름 전체는 마우스를 올리면 나라별로 나온다
+  const home = holidays.find((holiday) => holiday.country === holiday_home);
+  const codes = badge_text(holidays);
+  // 한국 공휴일 이름이 있는 날은 이름을 온전히 두고 배지가 줄어든다('FR·SG…'). 해외만 쉬는 날은 배지를 온전히 두고 이름이 줄어든다
+  const badges = codes ? <span className={styles.holiday_flag} data-shrink={Boolean(home) || undefined}>{codes}</span> : null;
   return (
-    <span ref={ref} className={styles.holiday_label} title={full} data-multi={multi || undefined}>
-      {[...groups].map(([key, members], index) => (
-        <span key={key} className={styles.holiday_item}>
-          {members.map((holiday) => (
-            <CountryFlag key={holiday.country} code={holiday.country} />
-          ))}
-          <span className={styles.holiday_name}>{display[index]}</span>
-        </span>
-      ))}
+    <span className={styles.holiday_label} title={full}>
+      <span className={styles.holiday_item}>
+        {home ? (
+          <>
+            <span className={styles.holiday_name}>{home.name}</span>
+            {badges}
+          </>
+        ) : (
+          <>
+            {badges}
+            {!multi && <span className={styles.holiday_name}>{names[0]}</span>}
+          </>
+        )}
+      </span>
       <span className={styles.sr_only}>{full}</span>
     </span>
   );

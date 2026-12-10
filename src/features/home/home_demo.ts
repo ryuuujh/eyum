@@ -33,10 +33,10 @@ export function demo_work_items(): WorkItem[] {
 
 export function demo_notices(): (DemoNotice & { detected_at: string })[] {
   const list: DemoNotice[] = [
-    { tab: "regulations", label: "식품 규제", id: "sfa_additive", category: "규제 변경", title: "싱가포르 SFA 식품첨가물 허용 기준 개정", message: "소르빈산 허용 기준이 바뀌었습니다. 해당 제품(컵또떡·또떡EZ)의 원료 배합을 확인하세요.", hours_ago: 1, state: "unread", link: "/regulations?country=sg" },
-    { tab: "products", label: "제품 관리", id: "hs_ez", category: "HS코드 변경", title: "또떡EZ HS코드 표준품명 변경", message: "관세청 표준품명 데이터가 바뀌어 제품의 HS코드 설명을 다시 확인해야 합니다.", hours_ago: 4, state: "unread", link: "/products?country=fr" },
-    { tab: "labels", label: "라벨링", id: "allergen_fr", category: "라벨 확인 필요", title: "냉또비 프랑스 라벨 알레르기 표시 누락 의심", message: "원재료의 밀(Blé) 표시가 굵게 강조되지 않았습니다.", hours_ago: 20, state: "unread", link: "/labels?country=fr" },
-    { tab: "regulations", label: "식품 규제", id: "eu_mrl", category: "규제 변경", title: "EU 잔류농약 기준(MRL) 개정 예고", message: "냉또비 원료(고춧가루) 관련 기준이 내년 3월부터 바뀝니다.", hours_ago: 48, state: "read", link: "/regulations?country=fr" },
+    { tab: "regulations", label: "식품 규제", id: "sfa_additive", category: "규제 변경", title: "싱가포르 SFA 식품첨가물 허용 기준 개정", message: "소르빈산 허용 기준 변경. 해당 제품(컵또떡·또떡EZ)의 원료 배합 확인 필요", hours_ago: 1, state: "unread", link: "/regulations?country=sg" },
+    { tab: "products", label: "제품 관리", id: "hs_ez", category: "HS코드 변경", title: "또떡EZ HS코드 표준품명 변경", message: "관세청 표준품명 데이터 변경. 제품의 HS코드 설명 재확인 필요", hours_ago: 4, state: "unread", link: "/products?country=fr" },
+    { tab: "labels", label: "라벨링", id: "allergen_fr", category: "라벨 확인 필요", title: "냉또비 프랑스 라벨 알레르기 표시 누락 의심", message: "원재료의 밀(Blé) 표시에 굵은 글씨 강조 누락", hours_ago: 20, state: "unread", link: "/labels?country=fr" },
+    { tab: "regulations", label: "식품 규제", id: "eu_mrl", category: "규제 변경", title: "EU 잔류농약 기준(MRL) 개정 예고", message: "냉또비 원료(고춧가루) 관련 기준, 내년 3월부터 변경", hours_ago: 48, state: "read", link: "/regulations?country=fr" },
   ];
   return list.map((notice) => ({ ...notice, detected_at: ago(notice.hours_ago) }));
 }
