@@ -26,7 +26,7 @@ import { law_store_message } from '../services/supabase_law_confirm_repository';
 import { actual_print_gate, actual_print_preview, placeholder_rows, fr_x_height_mm, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
-import { store_view, store_gate, store_notice, classify_store_error, work_store_objects, party_store_objects, type StoreKind } from '../services/store_readiness';
+import { store_view, store_gate, store_notice, classify_store_error, work_store_objects, type StoreKind } from '../services/store_readiness';
 import { useLabelAccount, account_notice, type LabelAccount } from './use_label_account';
 import { restored_area, initial_production, ensure_ids, with_product_terms, with_auto_expiry, carry_production, snapshot_on_switch, area_key_of, required_missing, expiry_on_date_change, exporter_entered as is_exporter_entered, refill_expiry } from '../services/workspace_state';
 import { fill_from_product } from '../services/source_fill';
@@ -35,7 +35,6 @@ import { note_needs_translation, note_source_text, note_entry_key, note_issue_te
 import { export_file_name, type ExportMeta, type LabelPart } from '../services/label_export';
 import { print_label_exact, validate_exact_area, type ActualRequest } from '../services/label_exact_pdf';
 import { source_references } from '../services/source_reference';
-import { party_save_message, type SavedParty } from '../services/local_party_store';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors, conditional_row_keys } from '../services/review_display';
 import { ProductionForm } from './production_form';
 import { LabelHeader, ProductTabs } from './label_header';
@@ -55,17 +54,14 @@ export function LabelWorkspace({ country_code, work_key }: { country_code?: 'fr'
   return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} />;
 }
 function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount }) {
-  // 12/8(발견 사항 34): DB 객체 준비 상태 — 확인 결과(account.stores)와 실제 시도에서 확인된 오류(runtime)를 합쳐 개인 작업 저장과 기업 공용 사업자 목록을 따로 판단한다.
-  // 막는 것은 계정 저장·이전 작업(작업 표 미적용)과 공용 목록 선택(공용 사업자 객체·조직 소속 미충족)뿐이고 제품 조회·작성·편집·미리보기·검토용 PDF·사업자 직접 입력은 그대로다. DB 오류를 브라우저 저장으로 바꾸지 않는다. mock(Supabase 미설정)은 영향 없음.
+  // 12/8(발견 사항 34): DB 객체 준비 상태 — 확인 결과(account.stores)와 실제 시도에서 확인된 오류(runtime)를 합쳐 계정 작업 저장을 판단한다.
+  // 막는 것은 계정 저장·이전 작업(작업 표 미적용)뿐이고 제품 조회·작성·편집·미리보기·검토용 PDF·사업자 직접 입력은 그대로다. DB 오류를 브라우저 저장으로 바꾸지 않는다. mock(Supabase 미설정)은 영향 없음.
+  // 2026-12-10(최유진, 담당자 결정): 현지 사업자 재사용 목록(기업 공용 label_local_parties)은 없앴다 — 수입자 정보는 따로 저장하지 않고 라벨마다 직접 입력한다.
   const [runtime_works, set_runtime_works] = useState<StoreKind | null>(null);
-  const [runtime_parties, set_runtime_parties] = useState<StoreKind | null>(null);
   const works_view = account.mode === 'db' ? store_view('works', account.stores.works, runtime_works) : null;
-  const parties_view = account.mode === 'db' ? store_view('parties', account.stores.parties, runtime_parties) : null;
   const work_repo = account.works && (works_view?.list ?? true) ? account.works : null;
   const can_save = Boolean(work_repo) && (works_view?.save ?? true);
-  const party_repo = account.parties && (parties_view?.list ?? true) ? account.parties : null;
-  const party_can_save = Boolean(party_repo) && (parties_view?.save ?? true);
-  const store_notices = [works_view?.notice, parties_view?.notice].filter(Boolean).join(' · ');
+  const store_notices = works_view?.notice ?? '';
   const [options, set_options] = useState<ProductOption[] | null>(null);
   const [list_error, set_list_error] = useState('');
   const [list_version, set_list_version] = useState(0);
@@ -88,8 +84,6 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 작업 재개(HOME 링크) 결과 안내와 한 번만 처리하기 위한 표시.
   const [resume_notice,set_resume_notice]=useState('');
   const resumed=useRef(false);
-  // 수출국별로 따로 기억한다: 늦게 도착한 이전 국가의 응답은 그 국가 칸에만 쓰여 지금 국가의 목록을 덮지 않는다.
-  const [saved_by,set_saved_by]=useState<Record<string,SavedParty[]>>({});
   // 최초 이어받기(포장 처음 전환)로 입력을 복사해 온 포장 키. 이후 포장별로 따로 관리된다는 안내에 쓴다.
   const [inherited,set_inherited]=useState<Record<string,boolean>>({});
   const [works,set_works]=useState<WorkSummary[]|null>(null); // null이면 [이전 작업] 목록 닫힘
@@ -164,13 +158,6 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     return () => controller.abort();
   }, [list_version]);
   useEffect(() => () => request.current?.abort(), []);
-  useEffect(()=>{
-    if(!country_code||!party_repo){return;}
-    let live=true;
-    const cc=country_code;
-    void party_repo.list(cc).then(list=>{if(live)set_saved_by(old=>({...old,[cc]:list}));}).catch(e=>{if(!live||e instanceof AccountChangedError)return;const kind=classify_store_error(e,party_store_objects);if(!store_gate(kind).list||!store_gate(kind).save)set_runtime_parties(kind);});   // 막는 종류(미적용·권한)만 기억 — 직접 입력은 그대로
-    return ()=>{live=false;};
-  },[country_code,party_repo]);
   // 12/3 화면 정리: "제품 정보 조회" 버튼을 없애고 제품을 고르면 바로 조회한다. 조회 로직은 그대로다.
   async function read_product(target = code) {
     if (!target || busy) return;
@@ -316,7 +303,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     if(!can_save||!work_repo||!key||!selected||!output||!original||blocked||stale||source_conflicts.length)return;
     if(state==='final'&&final_gate.length){report(final_blocker_message(final_gate));return;}   // 12/8(35): 버튼 비활성화와 별개로 실제 저장 함수에서도 다시 확인
     if(state==='final'&&(save_blocked||!reviewer.trim()))return;
-    const k=key,cc=country_code;
+    const k=key;
     try{
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
@@ -344,15 +331,6 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       const text_base=state==='final'?`저장 완료 · 확인 ${result.work.reviewer} · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`:`임시저장 · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`;
       const text=run.edited_since?`${text_base} · 저장 중 수정한 내용 미저장(다시 저장 필요)`:text_base;
       set_messages(old=>({...old,[k]:text}));
-      if(state==='final'&&cc&&party_repo&&party_can_save&&production?.input.local_parties?.length){
-        // 확인 담당자가 [저장]한 라벨의 현지 사업자를 재사용 목록에 남긴다(같은 사업자는 중복 저장 안 함). 임시저장은 저장하지 않는다.
-        // 실제 저장 결과(성공·건너뜀·한도·실패)를 받은 뒤에만 기존 상태 메시지에 붙인다 — 결과 전에는 성공이라고 표시하지 않는다. 그 사이 다른 안내로 바뀌었으면 덮지 않는다.
-        const sent=production.input.local_parties,mode=party_repo.mode??'mock';
-        const tell=(note:string)=>{if(note)set_messages(old=>old[k]===text?{...old,[k]:`${text} · ${note}`}:old);};
-        void party_repo.save_used(cc,sent,now)
-          .then(async r=>{tell(party_save_message(r,mode));if(r.failure_kind&&!store_gate(r.failure_kind).save)set_runtime_parties(r.failure_kind);try{const list=await party_repo.list(cc);set_saved_by(old=>({...old,[cc]:list}));}catch{/* 목록 갱신 실패는 사업자 저장 결과와 별개 */}})
-          .catch(e=>{if(!(e instanceof AccountChangedError))tell(`${mode==='db'?'기업 공용 사업자 목록':'재사용 목록'} 저장 실패 · 입력한 사업자는 라벨에 유지`);});
-      }
     }catch(cause){if(cause instanceof AccountChangedError)return;report(cause instanceof Error?cause.message:'저장 실패');}
   }
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
@@ -742,7 +720,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
           </div>
           {incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}
           {(carried||inherited[key])&&<p className={styles.muted}>{pack_names[other_pack]} 입력값을 이어받았습니다. 이후 이 포장의 입력은 따로 관리되어 고쳐도 {pack_names[other_pack]}에는 영향이 없습니다.</p>}
-          <ProductionForm value={context} checks={out_checks} date_period={selected?.date_period} saved_parties={country_code&&party_repo?saved_by[country_code]??[]:[]} saved_mode={party_repo?.mode??'mock'} extra={area_input&&area_key&&<div className={`${styles.field} ${styles.area_field}`}>
+          <ProductionForm value={context} checks={out_checks} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={`${styles.field} ${styles.area_field}`}>
             {/* 12/3 PM: 포장 이름은 위 포장 버튼으로 알 수 있어 빼고, 제조일·로트 번호와 한 줄에 들어가게 칸을 줄였다. */}
             <span>라벨 부착 면적 (mm)</span>
             <span className={styles.area_inputs}>

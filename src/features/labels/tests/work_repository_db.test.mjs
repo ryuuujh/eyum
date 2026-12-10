@@ -142,7 +142,7 @@ test('기존 브라우저(localStorage) 작업은 DB로 자동 이전되지 않�
 });
 test('연결·SQL 초안: 훅이 모드를 나누고 scope별로 화면을 새로 만들며, 저장 실패를 성공으로 표시하지 않고, SQL은 실행되지 않는 초안(RLS·충돌·소유자 확인)',()=>{
  const hook=src('components/use_label_account.ts'),ws=src('components/label_workspace.tsx');
- for(const t of ['status === "unconfigured"','mode: "mock"','mode: "db"','"checking" | "signed_out" | "error"','works: null; parties: null'])assert.ok(hook.includes(t),t);
+ for(const t of ['status === "unconfigured"','mode: "mock"','mode: "db"','"checking" | "signed_out" | "error"','works: null; laws: null'])assert.ok(hook.includes(t),t);
  assert.ok(ws.includes('<LabelWorkspaceBody key={account.scope}'),'계정 범위가 바뀌면 화면 상태를 모두 새로 만든다');
  assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'워크스페이스는 localStorage를 직접 쓰지 않는다(저장소 인터페이스만)');
  assert.ok(ws.includes("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")&&ws.includes('disabled={!can_save||!output'),'실패는 실패로 안내·저장소 없으면 저장 비활성');

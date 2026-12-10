@@ -1434,3 +1434,11 @@
   - 명세 0절·§81
 - 남은 점: 마이그레이션 DB 담당 검토·적용(적용 전에는 이 브라우저 기록), SG 1.5 mm(담당자 검토 중), HOME 공급자 연결(HOME 담당)·라벨 알림 주소 미구현, 로그인 상태 실제 출력 확인
 
+## 2026-12-10 / 라벨링 탭 현지 사업자 재사용 목록 삭제
+
+- 요청: "현지 사업자 목록은 뭐하는 건데" 설명 후 "수입자 정보까지 저장할 필요는 없어"
+- 바뀐 점
+  - 삭제: `local_party_store.ts`, `supabase_party_repository.ts`, `db_draft/label_local_parties.sql`, 사업자 목록 시험 2개, 모의 DB 공용 사업자 모사, `.party_origin` CSS
+  - 수정: `production_form.tsx` 직접 입력만, `label_workspace.tsx`·`use_label_account.ts`·`store_readiness.ts`에서 공용 사업자 저장소·준비 상태 제거, `LocalParty` 저장 목록 표시 필드 제거, 비로그인 안내 문구
+  - 명세 0절·§82
+- 남은 점: 없음(라벨의 사업자 줄·역할 검사는 그대로)

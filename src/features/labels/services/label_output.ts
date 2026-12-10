@@ -67,8 +67,8 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
 export type Entry = { value: string; confirmed: boolean };
 // contact: 선택 연락처(전화·이메일 등 자유 입력). 지금은 수출자에만 쓴다(12/7). 없으면 라벨에 넣지 않는다.
 export type Party = { name: Entry; address: Entry; country: string; contact?: string };
-// 12/7: saved_id·saved_fp = "저장된 사업자(재사용 목록)에서 불러온 사업자"의 표시(저장 목록 id와 불러올 때의 지문). 이 라벨에서 고쳐도 저장된 사업자는 바뀌지 않는다.
-export type LocalParty = Party & { role: string; saved_id?: string; saved_fp?: string; saved_role?: string };   // saved_role = 불러올 때의 저장된 역할(역할만 바꾼 경우를 구분)
+// 2026-12-10(최유진, 담당자 결정): 저장된 사업자 목록(재사용)을 없애 saved_id·saved_fp·saved_role 표시도 뺐다. 예전 저장본에 남아 있어도 읽을 때 쓰지 않는다.
+export type LocalParty = Party & { role: string };
 export type ProductionInput = {
  batch_id: string; product_id: string; export_id: string; country: LabelCountry; pack: LabelPack;
  manufactured_at: Entry;
