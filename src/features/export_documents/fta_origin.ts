@@ -132,7 +132,8 @@ function amount_decision(country: CountryCode | null | undefined, total: number,
 
 /** 제품 관리 원산지 값이 한국인지. 비어 있으면 true지만, 빈 품목이 있으면 fta_decision이 문안을 넣지 않는다 (#39 4차 리뷰) */
 export function is_korea_origin(v: string | null | undefined): boolean {
-  const raw = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "");
+  // 전각 괄호·문자("Korea（KR）")도 반각으로 맞춘다 (#48 75a6202 재검토 2)
+  const raw = String(v ?? "").normalize("NFKC").trim().toLowerCase().replace(/^made\s+in\s+/, "");
   const s = raw.replace(/[\s.,()\-_/]/g, "");
   // 정말 빈 값만 true. "/"·"-"처럼 기호만 있으면 어느 나라인지 알 수 없다 (#48 415ee43 검토 ②: KOREA로 찍힘)
   if (!s) return !raw;

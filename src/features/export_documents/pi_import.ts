@@ -430,6 +430,9 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   for (let r = 0; r < R; r++) {
     const { l, di, qi } = head_cols(g[r]);
     if (di < 0 || qi < 0) continue;
+    const head_sig = l.map((t) => t.replace(/\s+/g, " ").trim()).join("|").replace(/\|+$/, "");
+    /** 처음 머리글과 같은 열 제목 줄 (같은 표가 이어짐). 다른 열(Cartons 등)이면 다른 표 */
+    const same_head = (row: unknown[] | undefined) => (row ?? []).map((t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim()).join("|").replace(/\|+$/, "") === head_sig;
     const ui = l.findIndex((t) => /^(units?|uom|u\/m|단위|unit[ée])$/.test(t.trim()));
     const pr = price_column(l, [di, qi, ui]);
     // 금액 칸 (박스 수·중량 합계 칸은 제외)
@@ -448,7 +451,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     const body_rows: string[][] = [];
     for (let k = r + 1; k < R; k++) {
       const d = at(k, di), row = (g[k] ?? []).join(" ");
-      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row) || is_head_row(g[k])) break;
+      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
+      if (is_head_row(g[k])) { if (same_head(g[k])) continue; break; }
       body_rows.push(g[k] ?? []);
     }
     const style = detect_number_style(body_rows.flatMap((row) => [pr, am].filter((i) => i >= 0).map((i) => String(row[i] ?? ""))));
@@ -474,7 +478,8 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       }
       // 아래에 이어지는 다른 표(포장명세 Packing List 등)는 품목으로 더하지 않는다 (#48 415ee43 검토 ①: 10개가 20개로 합산).
       // 열 머리글이 다시 나오거나, 빈 줄 뒤에 수량 없는 제목 줄이 나오면 표가 끝난 것으로 본다. 같은 표의 빈 줄 뒤 품목은 계속 읽는다
-      if (is_head_row(g[k])) break;
+      // 같은 주문표의 열 제목이 되풀이된 줄(페이지 나눔 등)은 건너뛰고 다음 품목·합계를 계속 읽는다 (#48 75a6202 재검토 1)
+      if (is_head_row(g[k])) { if (same_head(g[k])) { blank_run = 0; continue; } break; }
       if (x.items.length && blank_run > 0 && d && q == null) break;
       blank_run = 0;
       if (!d || q == null) continue;
@@ -514,25 +519,33 @@ const company_key = (v: unknown) => String(v ?? "").toLowerCase().replace(/\b(co
  * PI 값이 지금 값과 같은지. 전화번호는 띄어쓰기·하이픈·국가번호 표기만 다른 같은 번호면 같다고 본다
  * (2026-12-10 CI/PL 실행 점검: 지금 "1 23 45 67 89"와 PI "+33 1 23 45 67 89"가 다른 값으로 보이고 숫자만 남긴 값으로 덮어쓰기가 기본 체크됨)
  */
-export function pi_same_value(path: string, old_value: unknown, new_value: unknown): boolean {
+/** country: 이 서류의 수출국. 주면 한쪽만 국가번호가 있는 전화를 그 나라 번호인지까지 본다 */
+export function pi_same_value(path: string, old_value: unknown, new_value: unknown, country?: CountryCode): boolean {
   const a = String(old_value ?? ""), b = String(new_value ?? "");
   if (a === b) return true;
   if (!/(^|\.)(phone|tel)$/.test(path)) return false;
   // "+33 (0)1 …"의 (0)은 국제 표기에서 쓰지 않는 국내 0
   const digits = (t: string) => t.replace(/\(\s*0\s*\)/g, "").replace(/\D/g, "");
-  const da = digits(a), db = digits(b);
+  const intl = (t: string) => /^\s*(\+|00)/.test(t);
+  const da = intl(a) ? digits(a).replace(/^00/, "") : digits(a), db = intl(b) ? digits(b).replace(/^00/, "") : digits(b);
   if (!da || !db) return false;
   // 둘 다 국가번호(+ 또는 00)로 시작하면 전체 번호가 같아야 같다 (#48 415ee43 검토: +1 917 555 0100 ↔ +91 91755 50100)
-  const intl = (t: string) => /^\s*(\+|00)/.test(t);
-  if (intl(a) && intl(b)) return da.replace(/^00/, "") === db.replace(/^00/, "");
+  if (intl(a) && intl(b)) return da === db;
+  // 한쪽만 국제 표기면 국가번호가 이 칸의 나라(바이어 = 수출국, 수출자 = 한국)와 같고 나머지가 국내 번호(앞 0 뺌)와 같을 때만 같다
+  // (#48 75a6202 재검토 5: 스위스 +41 22 555 01 20 ↔ 프랑스 PI 2 25 55 01 20이 뒷자리만 맞아 '동일')
+  if (country !== undefined && intl(a) !== intl(b)) {
+    const code = path.startsWith("shipper.") ? "82" : address_format(country).calling_code.replace("+", "");
+    const [i, n] = intl(a) ? [da, db] : [db, da];
+    return i.startsWith(code) && i.slice(code.length).replace(/^0/, "") === n.replace(/^0/, "");
+  }
   const [long, short] = da.length >= db.length ? [da, db] : [db, da];
   if (long === short) return true;
   // 국가번호가 붙은 쪽은 국내 번호 앞의 0이 빠진다 (+82-2-… ↔ 02-…, +33 1 … ↔ 01 …)
   return [short, short.replace(/^0/, "")].some((s) => s.length >= 6 && long.endsWith(s) && long.length - s.length <= 3);
 }
 
-export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown): boolean {
-  if (!new_value || pi_same_value(path, old_value, new_value)) return false;
+export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown, country?: CountryCode): boolean {
+  if (!new_value || pi_same_value(path, old_value, new_value, country)) return false;
   if (!path.startsWith("shipper.")) return true;
   if (String(old_value ?? "").trim()) return false;
   const oc = company_key(old_company), nc = company_key(new_company);

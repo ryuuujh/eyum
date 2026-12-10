@@ -147,17 +147,26 @@ export function load_store(owner = "local"): CiplStore {
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림. owner = store_owner_of(…) */
 export function save_store(store: CiplStore, owner = "local"): boolean {
+  const own = { ...store, owner, log: store.log.slice(0, LOG_LIMIT) };
+  // 1) 계정별 자리 먼저 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 실패하면 false → 화면이 알린다 (#48 75a6202 재검토 6: 실패해도 true였음)
+  let ok = true;
+  try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify(own)); } catch { ok = false; }
   try {
-    // 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
+    // 2) 공통 자리를 다른 계정 값 위에 덮기 전에, 그 계정 자리가 아직 없으면 옮겨 둔다
+    //    (계정별 자리가 생기기 전 판이 공통 자리에만 남긴 값, #48 75a6202 재검토 6)
+    const latest = read_json<SavedStore>(STORE_KEY);
+    if (latest && owner_of_saved(latest) !== owner && window.localStorage.getItem(owner_store_key(owner_of_saved(latest))) == null) {
+      const { drafts: _legacy, ...prev } = latest;
+      void _legacy;
+      window.localStorage.setItem(owner_store_key(owner_of_saved(latest)), JSON.stringify({ ...prev, owner: owner_of_saved(latest) }));
+    }
+  } catch { ok = false; }
+  try {
+    // 3) 공통 자리(마지막 작업 값). 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
-    const body = { ...store, owner, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(body));
-    // 계정별 자리에도 적는다 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 예전 형식 초안은 공통 자리에만 둔다
-    try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify({ ...store, owner, log: store.log.slice(0, LOG_LIMIT) })); } catch { /* 공통 자리는 저장됨 */ }
-    return true;
-  } catch {
-    return false;
-  }
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ ...own, ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) }));
+  } catch { ok = false; }
+  return ok;
 }
 
 // ---------- 등록 계좌 ----------

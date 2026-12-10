@@ -71,7 +71,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const rows = PI_FIELDS.map(([path, label]) => {
       const new_value = get_path(read, path), old_value = get_path(doc, path);
       // 수출자 칸은 이미 값이 있거나 PI 회사가 지금 Company와 다르면 기본 체크를 끈다 (#39 리뷰, pi_row_default_on)
-      return { path, label, old_value, new_value, on: pi_row_default_on(path, old_value, new_value, old_company, new_company) };
+      return { path, label, old_value, new_value, on: pi_row_default_on(path, old_value, new_value, old_company, new_company, country) };
     });
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);
@@ -186,7 +186,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
             <thead><tr><th style={{ width: 34 }} /><th style={{ width: "22%" }}>항목</th><th>현재 값</th><th>PI 값</th></tr></thead>
             <tbody>
               {review.rows.map((r, i) => {
-                const same = pi_same_value(r.path, r.old_value, r.new_value);
+                const same = pi_same_value(r.path, r.old_value, r.new_value, country);
                 return (
                   <tr key={r.path} className={same || !r.new_value ? s.dim : ""}>
                     <td><input type="checkbox" aria-label={`${r.label} 채우기`} checked={r.on} disabled={same || !r.new_value}

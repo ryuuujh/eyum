@@ -560,7 +560,7 @@ export function origin_en(v: string): string {
  * "Vietnam (VN)"·"중국(CN)"처럼 괄호 안 코드가 붙어도 찾고, 이름과 괄호 코드가 서로 다른 나라면 null (#39 5029ef8 후속 ①)
  */
 export function origin_country(v: string | null | undefined): { code: string; ko: string; en: string } | null {
-  const raw = String(v ?? "").trim().replace(/^made\s+in\s+/i, "");
+  const raw = String(v ?? "").normalize("NFKC").trim().replace(/^made\s+in\s+/i, "");
   if (!raw) return null;
   if (is_korea_origin(raw)) return { code: "kr", ko: "대한민국", en: ORIGIN };
   const find = (x: string) => {

@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { account_client, useAccount } from "@/features/login_management/account_session";
-import { AccountChangedError, ResultConflictError, account_saves, local_saves, type DocSaves, type SharedResult } from "../document_saves";
+import { AccountChangedError, DraftChangedError, ResultConflictError, account_saves, local_saves, type DocSaves, type SharedResult } from "../document_saves";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
   accessory_label, accessory_lines, buyer_check, free_origin_items, is_notice, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
@@ -71,6 +71,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [editing, set_editing] = useState<{ id: string; revision: number; title: string } | null>(null);
   // 이 화면이 마지막으로 불러오거나 저장한 내 임시 저장(그때의 save_token). 결과로 저장할 때 같은 이름 임시 저장을 지울지 판단한다
   // (#48 415ee43 검토 4: 다른 창이 더 새로 임시 저장했으면 지우지 않는다)
+  const autosave_failed = useRef(false);
   const [draft_seen, set_draft_seen] = useState<{ id: string; token: string | null } | null>(null);
   const saves_seq = useRef(0);
   const [banks, set_banks] = useState<BankAccount[]>([]);
@@ -163,7 +164,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   useEffect(() => {
     // 읽어 온 주인과 지금 로그인 계정이 같을 때만 저장한다 (계정을 바꾸는 사이 A의 값이 B 이름으로 저장되지 않게)
     if (!store || stale || store.doc === unsaved_doc || !store_for || store_for !== store_owner) return;
-    save_store(store, store_for);
+    // 자동 저장이 실패하면(브라우저 저장 공간 부족 등) 한 번 알린다. 다시 성공하면 다음 실패 때 또 알린다 (#48 75a6202 재검토 6)
+    const ok = save_store(store, store_for);
+    if (!ok && !autosave_failed.current) show("이 브라우저에 작업 중 값을 자동 저장하지 못했습니다(저장 공간 부족 등). 계정을 바꾸거나 창을 닫기 전에 [임시 저장]하세요.", 8000);
+    autosave_failed.current = !ok;
   }, [store, stale, unsaved_doc, store_for, store_owner]);
   useEffect(() => {
     if (!print_mode) return;
@@ -460,8 +464,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       } else {
         // 불러온 저장 결과를 그 사이 다른 팀원이 지웠으면, 알리고 새 문서로 저장할지 묻는다 (#48 415ee43 검토 3b: 말없이 새 ID로 되살아남)
         if (editing && !team.some((w) => w.id === editing.id)) {
-          if (!(await dialog({ title: `불러온 저장 결과 "${editing.title}"를 그 사이 다른 팀원이 삭제했습니다.`, text: "삭제된 결과는 되살리지 않습니다. 지금 화면 내용을 새 저장 결과로 저장할까요? 새 결과는 혜윰 팀원 모두의 목록에 보입니다.", ok: "새 문서로 저장", cancel: true }))) { set_editing(null); void refresh_saves(); return; }
-          set_editing(null);
+          // 취소하면 불러온 결과(지워진 것)를 그대로 기억해 다시 저장할 때도 같은 확인을 받는다 (#48 75a6202 재검토 4: 취소 뒤 다시 저장하면 말없이 새로 생김)
+          if (!(await dialog({ title: `불러온 저장 결과 "${editing.title}"를 그 사이 다른 팀원이 삭제했습니다.`, text: "삭제된 결과는 되살리지 않습니다. 지금 화면 내용을 새 저장 결과로 저장할까요? 새 결과는 혜윰 팀원 모두의 목록에 보입니다.", ok: "새 문서로 저장", cancel: true }))) { void refresh_saves(); return; }
         }
         const existing = team.find((w) => w.title === title);
         let base: { id: string; revision: number } | null = null;
@@ -479,8 +483,11 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         set_editing({ id: r.id, revision: r.revision, title: r.title });
         // 같은 이름의 내 임시 저장은 결과로 옮겨졌으므로 지운다 (예전에는 같은 문서가 임시 저장 → 저장으로 바뀌었음). 실패해도 결과 저장은 끝난 것.
         // 단, 이 화면이 본 뒤 다른 창에서 다시 임시 저장했으면 그 최신 임시 저장은 남긴다 (#48 415ee43 검토 4)
-        if (same_temp && temp_is_seen) { await saves.delete_draft(same_temp.id).catch(() => {}); set_draft_seen(null); }
-        else if (same_temp) kept_temp = true;
+        // 지우는 순간 DB 값이 이 화면이 본 표시와 같은지 다시 확인한다(덮어쓰기 확인 창을 연 사이 다른 창이 저장했을 수 있음, #48 75a6202 재검토 3)
+        if (same_temp && temp_is_seen && draft_seen) {
+          try { await saves.delete_draft(same_temp.id, draft_seen.token); set_draft_seen(null); }
+          catch (e) { if (e instanceof DraftChangedError) kept_temp = true; }
+        } else if (same_temp) kept_temp = true;
       }
     } catch (e) {
       show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. [이전 작업]에서 최신 내용을 확인한 뒤 다시 저장하세요." : save_error_text(e), 6000);
@@ -530,9 +537,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (!ok) return;
     try {
       // 목록에서 본 순번으로 지운다: 확인 창을 연 사이 다른 팀원이 고쳤으면 지우지 않고 최신 내용을 다시 보게 한다 (#48 415ee43 검토 3a)
-      if (shared) await saves.delete_result(w.id, w.revision); else await saves.delete_draft(w.id);
+      if (shared) await saves.delete_result(w.id, w.revision); else await saves.delete_draft(w.id, w.save_token ?? null);
     } catch (e) {
-      show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. 목록을 새로 불러왔으니 최신 내용을 확인한 뒤 다시 삭제하세요." : save_error_text(e), 6000);
+      show(e instanceof DraftChangedError ? "확인 창을 연 사이 다른 창에서 이 임시 저장을 다시 저장해 지우지 않았습니다. 목록을 새로 불러왔으니 최신 내용을 확인하세요."
+        : e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. 목록을 새로 불러왔으니 최신 내용을 확인한 뒤 다시 삭제하세요." : save_error_text(e), 6000);
       void refresh_saves();
       return;
     }

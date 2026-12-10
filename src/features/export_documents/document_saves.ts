@@ -25,7 +25,11 @@ export type DocSaves = {
   kind: "account" | "local";
   list_drafts: () => Promise<Draft[]>;
   save_draft: (draft: Draft) => Promise<void>;
-  delete_draft: (id: string) => Promise<void>;
+  /**
+   * token: 확인 창을 열 때(또는 이 화면이 마지막으로) 본 임시 저장 표시(save_token, 예전 임시 저장은 null).
+   * 지우는 순간 DB 값의 표시가 다르면(다른 창이 그 사이 다시 임시 저장) 지우지 않고 DraftChangedError (#48 75a6202 재검토 3)
+   */
+  delete_draft: (id: string, token: string | null) => Promise<void>;
   list_results: () => Promise<SharedResult[]>;
   /** base가 있으면 그 결과를 고친다(불러온 순번과 같을 때만), 없으면 새로 저장 */
   save_result: (draft: Draft, base: { id: string; revision: number } | null) => Promise<SharedResult>;
@@ -34,6 +38,8 @@ export type DocSaves = {
 };
 
 export class AccountChangedError extends Error { constructor() { super("account_changed"); } }
+/** 지우려던 임시 저장을 그 사이 다른 창에서 다시 저장함(또는 이미 지워짐) */
+export class DraftChangedError extends Error { constructor() { super("draft_changed"); } }
 /** 다른 팀원이 먼저 고쳤거나 지운 결과를 고치려 함 */
 export class ResultConflictError extends Error { constructor() { super("result_conflict"); } }
 
@@ -117,10 +123,13 @@ export function account_saves(client: SupabaseClient, user_id: string, owner_lab
       if (error) throw error;
       await ensure();
     },
-    async delete_draft(id) {
+    async delete_draft(id, token) {
       await ensure();
-      const { error } = await drafts().delete().eq("id", id);
+      // 지우는 순간의 DB 값으로 확인한다: 내용의 save_token이 본 값과 같을 때만 지운다
+      const q = drafts().delete().eq("id", id);
+      const { data, error } = await (token == null ? q.is("payload->>save_token", null) : q.eq("payload->>save_token", token)).select("id");
       if (error) throw error;
+      if (!(data ?? []).length) throw new DraftChangedError();
       await ensure();
     },
     async list_results() {
@@ -163,7 +172,11 @@ export function local_saves(owner: string): DocSaves {
     kind: "local",
     list_drafts: async () => load_drafts().filter((w) => w.status !== "saved" && w.owner === owner),
     save_draft: async (d) => fail(upsert_draft({ ...d, owner, status: "temp" }).ok),
-    delete_draft: async (id) => fail(remove_draft(id).ok),
+    async delete_draft(id, token) {
+      const now = load_drafts().find((w) => w.id === id && w.status !== "saved" && w.owner === owner);
+      if (!now || (now.save_token ?? null) !== token) throw new DraftChangedError();
+      fail(remove_draft(id).ok);
+    },
     list_results: async () => load_drafts().filter((w) => w.status === "saved").map(as_result),
     async save_result(d, base) {
       const w: Draft = { ...d, id: base?.id ?? d.id, owner, status: "saved" };

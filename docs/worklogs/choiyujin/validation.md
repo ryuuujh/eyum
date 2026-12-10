@@ -1227,3 +1227,12 @@
   - 고친 뒤: 검토자 시험 11건 모두 통과(Rice Cake 1줄 10개·개당 USD 2·1박스, "/"·"-"·"Vietnam (KR)"·"Vietnam (CN)" → 문안 없음·란 확인 대상, 정상 "Korea (KR)"·"Vietnam (VN)" 유지, 같은 프랑스 번호 동일, 자동 저장 ALPHA 복원). 새 시험 6건 통과(빈 줄 없이 머리글이 다시 나와도 멈춤, "Korea (VN)"·"Vietnam (KOR)"도 정할 수 없음, 불명확 원산지 → Country of Origin KOREA만·"원산지 국가 확인 필요" 막힘, "+33 (0)1 …"·"0033 …" 동일, `save_token` DB 내용·브라우저 저장소 왕복, 계정 전환 시 수출자 정보는 마지막 값). 결과 삭제 요청에 `id`·`revision` 조건
   - 일반 Node 조건 전체 473건 중 통과 472·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
 - 미검증: ③b(지워진 결과를 고쳐 저장할 때 확인 창)·④(다른 창 임시 저장을 남기는 안내) 화면 흐름은 코드·타입 검사만, 검토자 SQL 시험 `qa48_save_sql.mjs`(PGlite 미설치로 실행 안 함 — 검토 ③a는 같은 순번 조건을 가짜 클라이언트 시험으로 확인), 실제 Supabase·두 계정
+
+## 2026-12-10 / PR #48 재검토 반영 (75a6202 재검토표)
+
+- 수행 방법: 검토자 재현 시험(`qa48_pi_origin_75a6202`·`account_followup`·`account_capacity`)을 고치기 전·후로 실행, `tests/pr48_recheck_test.mts`, 일반 Node 조건 `tests/*_test.mts` 전체, `npm run typecheck`, eslint
+- 관찰한 결과
+  - 고치기 전: 이어지는 주문표에서 Rice Cake만·총액 없음, "Korea（KR）" 품목에 Non-originating, 스위스 번호와 프랑스 PI 번호 동일, 이전 판 공통 자리의 A 값이 B 편집 뒤 빈칸, 계정별 자리 쓰기 실패인데 true
+  - 고친 뒤: 검토자 시험 7건 통과(전화 시험은 비교 함수에 수출국 'fr'을 넘기게 한 줄 바꿈 — 수출국을 모르면 한쪽만 국가번호인 번호의 나라를 알 수 없음), 용량 시험 75자 복원. 새 시험 5건 통과(Packing List 다른 머리글은 여전히 멈춤, "Vietnam（KR）"은 정할 수 없음, 임시 저장 삭제 필터 `payload->>save_token`·null·0행이면 DraftChangedError, 브라우저 저장소도 표시 다르면 안 지움, 같은 나라 국내·국제 표기 동일·수출자 +82, 이전 판 값 이관)
+  - 일반 Node 조건 전체 485건 중 통과 484·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
+- 미검증: 검토자 격리 DB 시험 `qa48_save_races.mjs`(PGlite 미설치로 실행 안 함), 재검토 3·4 화면 확인 창 흐름(코드·가짜 클라이언트 시험만), 실제 Supabase에서 jsonb 경로 필터 동작

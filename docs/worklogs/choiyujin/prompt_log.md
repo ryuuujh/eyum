@@ -1406,3 +1406,16 @@
   - 바이어 전화: `pi_same_value` 두 값 모두 국가번호로 시작하면 전체 번호 비교
   - 시험: 검토자 재현 시험 3개를 `tests/qa48_*_test.mts`로 넣음, `tests/pr48_recheck_test.mts` 6건, `export_document_saves_test.mts` 삭제 순번 조건·계정별 자동 저장 기대값 갱신. 명세: PI 표 끝·전화 비교, 저장 권한 표(결과 삭제·지워진 결과 저장·임시 저장 남기기·계정별 자동 저장), 원산지 표기 판단, 검증 행
 - 남은 점: 검토자 SQL 시험(`qa48_save_sql.mjs`)은 PGlite가 없어 넣지 않음. ③b·④ 확인 창 흐름 화면 확인, 실제 Supabase 확인. 같은 feature/export_documents 브랜치에서 커밋·푸시하면 PR #48에 반영
+
+## 2026-12-10 / PR #48 재검토 반영 (75a6202 재검토표)
+
+- 요청: 머지 전 1 같은 PI의 다음 품목이 빠짐 2 한국산인데 CI에 비원산지로 찍힘 3 두 창에서 최신 임시본이 지워짐 4 삭제된 팀 결과가 취소 후 다시 생김 수정. 전화번호·자동 저장 후속 건도 함께
+- 바뀐 점
+  - 1 `pi_import.ts`: 처음 머리글과 똑같은 열 제목 줄은 건너뛰고 계속 읽음(다른 열 머리글이면 지난번처럼 멈춤) → Noodles·총액 44도 읽음
+  - 2 `fta_origin.ts`·`calc.ts`: 원산지 값을 NFKC로 반각 처리 → "Korea（KR）"도 한국, CI 국가·품목 표시·신고 란 같은 판단
+  - 3 `document_saves.ts` `delete_draft(id, token)`: 삭제 요청에 `payload->>save_token = 본 값` 조건, 0행이면 `DraftChangedError`(이 브라우저 저장소도 같은 기준). 결과 저장 뒤 같은 이름 임시 저장 지우기와 [삭제] 버튼 모두 적용, 다르면 남기고 안내
+  - 4 `cipl_screen.tsx`: 지워진 결과 안내에서 취소해도 불러온 결과를 기억 → 다시 저장해도 같은 창, [새 문서로 저장]을 골라야 저장
+  - 5 `pi_same_value(…, country)`: 한쪽만 국가번호면 그 나라(바이어 = 수출국, 수출자 = +82) 번호일 때만 동일. PI 확인 창이 수출국을 넘김
+  - 6 `storage.ts` `save_store`: 계정별 자리 먼저 쓰고 실패하면 false, 공통 자리에만 있던 다른 계정 값은 덮기 전에 그 계정 자리로 옮김. 화면은 자동 저장 실패 시 [임시 저장] 안내
+  - 시험: 검토자 시험 3개를 `tests/qa48_pi_origin_75a6202_test.mts`(전화 비교 호출에 `'fr'`만 더함)·`qa48_account_followup_test.mts`·`qa48_account_capacity_test.mts`로 넣음, `tests/pr48_recheck_test.mts` 5건 추가. 명세 PI 표·전화, 저장 권한 표, 원산지 표기, 검증 행
+- 남은 점: 검토자 격리 DB 시험 `qa48_save_races.mjs`는 PGlite가 없어 넣지 않음. 3·4 화면 흐름과 실제 Supabase의 `payload->>save_token` 필터 확인
