@@ -118,6 +118,8 @@ export function CalendarCard({
           {holidays.failed && (
             <span className={styles.holiday_error} title="공휴일 정보를 받아 오지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 새로고침해 주세요.">공휴일을 불러오지 못함</span>
           )}
+          {/* 보기 거르기 두 칸 묶음 (배치만, 바탕 없음. 2026-12-10 담당자 요청 — 회색 바탕 묶음은 뺌) */}
+          <div className={styles.calendar_filters}>
           {/* '국가 [전체 ▾]'(일정을 국가로 거르는 칸)와 같은 모양: 이름표 + 값 상자 */}
           <span className={styles.inline_select}>
           <span aria-hidden="true">해외 공휴일</span>
@@ -150,7 +152,14 @@ export function CalendarCard({
             <span>국가</span>
             <CountrySelect value={country_filter} on_change={on_country_filter} empty_label="전체" only="events" />
           </label>
-          <button type="button" className={styles.button_primary_small} onClick={() => on_create(default_day)}>+ 일정 등록</button>
+          </div>
+          <button type="button" className={styles.button_primary_small} onClick={() => on_create(default_day)}>
+            {/* '+'는 글자 대신 선 아이콘으로 (글자 '+'는 글꼴마다 굵기·높이가 달라 어긋나 보임, 2026-12-10 담당자 요청 — 깔끔하게) */}
+            <svg className={styles.add_icon} viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M6 2.25v7.5M2.25 6h7.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+            </svg>
+            일정 등록
+          </button>
         </div>
       </div>
       {status_text && <p className={styles.state_line}>{status_text}</p>}
@@ -267,7 +276,7 @@ function HolidayLabel({ holidays }: { holidays: Holiday[] }) {
   const multi = names.length > 1;
   // 표시 규칙 (2026-12-09 담당자와 정리): 빨간 날짜·빨간 이름 = 한국 공휴일, 배지 = 같은 날 쉬는 해외 국가.
   // - 한국이 쉬는 날: 한국 공휴일 이름을 먼저, 그 뒤에 해외 배지 ('성탄절 FR'). 해외 배지가 앞에 있으면 그 나라만의 공휴일로 읽혔다
-  // - 해외만 쉬는 날: 배지 + 이름(회색). 서로 다른 공휴일이 겹치면 이름 없이 배지만 (다 넣으면 모두 '…'로 줄었다)
+  // - 해외만 쉬는 날: 이름(회색) + 배지 (2026-12-10부터 한국 공휴일과 같은 순서, 그 전엔 배지가 앞). 서로 다른 공휴일이 겹치면 이름 없이 배지만 (다 넣으면 모두 '…'로 줄었다)
   // 이름 전체는 마우스를 올리면 나라별로 나온다
   const home = holidays.find((holiday) => holiday.country === holiday_home);
   const codes = badge_text(holidays);
@@ -276,17 +285,10 @@ function HolidayLabel({ holidays }: { holidays: Holiday[] }) {
   return (
     <span className={styles.holiday_label} title={full}>
       <span className={styles.holiday_item}>
-        {home ? (
-          <>
-            <span className={styles.holiday_name}>{home.name}</span>
-            {badges}
-          </>
-        ) : (
-          <>
-            {badges}
-            {!multi && <span className={styles.holiday_name}>{names[0]}</span>}
-          </>
-        )}
+        {/* 순서는 늘 '이름 · 국가' (2026-12-10 담당자 요청 — '노동절 JP'와 'JP 녹색의 날'처럼 날마다 순서가 달라 헷갈림).
+            한국 공휴일인지는 빨간 날짜·이름으로 구분한다 */}
+        {home ? <span className={styles.holiday_name}>{home.name}</span> : !multi && <span className={styles.holiday_name}>{names[0]}</span>}
+        {badges}
       </span>
       <span className={styles.sr_only}>{full}</span>
     </span>

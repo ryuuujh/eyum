@@ -6607,7 +6607,7 @@ span.day_number:hover {
    '프랑스 15:50 8시간 느림'처럼 간격이 늘 같다(전에 해 본 '각자 자리의 가운데'는 글자가 떠 보였음) */
 .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button), [data-compact]) .strip_list .clock_item {
   justify-content: center;
-  gap: .5rem;
+  gap: var(--clock_gap, .5rem);
 }
 
 .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button), [data-compact]) .strip_list .clock_item .city_name {
@@ -7178,4 +7178,216 @@ span.day_number:hover {
   .dialog textarea.input.note_textarea {
     height: 4.375rem;
   }
+}
+
+/* 일정 등록 창 [관련 국가] 목록 줄의 × (2026-12-10 담당자 요청): 줄에 마우스를 올렸을 때만 오른쪽에 보이고, 누르면 그 창 목록에서만 뺀다 (country_select.tsx) */
+@supports (appearance: base-select) {
+  .dialog select option .option_remove {
+    display: inline-grid;
+    order: 2;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-left: auto;
+    place-items: center;
+    border-radius: 999px;
+    color: var(--color_muted);
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1;
+    visibility: hidden;
+    cursor: pointer;
+  }
+
+  .dialog select option:hover .option_remove {
+    visibility: visible;
+  }
+
+  /* 마우스를 올리면 회색 원 + 진한 글자 (빨강은 지우는 것처럼 보여 쓰지 않음 — 목록에서만 빼고 일정은 그대로, 2026-12-10 담당자) */
+  .dialog select option .option_remove:hover {
+    background: #e2e8f0;
+    color: var(--color_text);
+  }
+}
+
+
+/* 현지 시각 자리 맞추기를 짧은 시차('−1h', data-compact 또는 좁은 칸)에서도 (2026-12-10 담당자 요청: 시각을 칸 정중앙에).
+   info_cards.tsx가 이름 칸·시차 칸을 같은 폭으로 재서 넘기므로, 묶음을 가운데에 두면 시각이 칸 한가운데에 온다.
+   위의 data-aligned 규칙(긴 시차 '1시간 느림')과 같은 모양을 짧은 시차에도 쓴다 */
+.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button)) .strip_list .clock_item {
+  justify-content: center;
+  gap: var(--clock_gap, .5rem); /* info_cards.tsx가 시각을 정중앙에 두려고 4~8px로 정한다 */
+}
+
+.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button)) .strip_list .clock_item .city_name {
+  flex: none;
+  width: var(--clock_name_w);
+  /* 2026-12-10 담당자 요청: 이름은 칸 왼쪽 끝과 시각 사이의 가운데 (오른쪽 붙임이면 '일본' 왼쪽이 비어 보임).
+     남는 차이는 info_cards.tsx가 재서 --clock_name_shift로 민다 */
+  text-align: center;
+  translate: var(--clock_name_shift, 0) 0;
+}
+
+.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button)) .strip_list .clock_item .clock_line {
+  flex: none;
+}
+
+.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card[data-aligned]:not(:has(.clock_item > .remove_button)) .strip_list .clock_item .clock_short {
+  flex: none;
+  width: var(--clock_diff_w);
+  text-align: left;
+}
+
+/* 캘린더 머리줄 오른쪽 간격 (2026-12-10 담당자 요청 — '해외 공휴일 [FR·JP·CN] 국가 [전체] [+ 일정 등록]'이 너무 붙어 보임).
+   이름표와 상자 사이(6 → 8px)보다 묶음 사이(8 → 20px)를 넓혀, '해외 공휴일 [ ]' · '국가 [ ]' · [+ 일정 등록]이 한 덩어리씩 읽히게 */
+.calendar_card .card_head .card_actions.card_actions {
+  column-gap: 1.25rem;
+}
+
+.calendar_card .card_head .card_actions .inline_select.inline_select {
+  gap: .5rem;
+}
+
+/* 특이사항 메모 전체 보기 창의 국가 필터 상자 (2026-12-10 담당자 요청 — '전체' 글자에 맞춰 58px로 좁아 펼친 목록이 튀어나오고,
+   '말레이시아'를 고르면 상자가 넓어지며 옆 칸이 밀렸다). 긴 국가 이름이 들어가는 폭을 기본으로 둔다 */
+.filter_row select[aria-label="메모 국가 필터"].select_small {
+  min-width: 7rem;
+}
+
+/* 캘린더 머리줄 다듬기 (2026-12-10 담당자 요청 — 배치·간격을 보기 좋게). 한때 두 거르기 칸을 옅은 회색 바탕 묶음에 넣었다가
+   담당자 요청으로 바탕을 없앰. 묶음(calendar_filters)은 배치만: '해외 공휴일 [ ]'과 '국가 [ ]' 사이 20px, 묶음과 버튼 사이도 20px.
+   이름표 글자는 원래 진하기(600, 회색) 그대로(옅게 했다가 담당자 요청으로 되돌림), 상자는 다른 칸과 같은 테두리 */
+.calendar_card .card_head .calendar_filters {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.calendar_card .card_head .calendar_filters .inline_select.inline_select {
+  gap: .5rem;
+}
+
+/* [+ 일정 등록]은 같은 줄의 [전체] 상자와 같은 크기 (2026-12-10 담당자 요청 — 같은 줄이라 통일이 깔끔): 92×26px, 공통 모서리 10px */
+.calendar_card .card_head .card_actions .button_primary_small.button_primary_small {
+  min-width: 5.75rem;
+  height: 1.625rem;
+  min-height: 1.625rem;
+  padding: 0 .75rem;
+  border-radius: var(--radius_control);
+}
+
+/* 동작 버튼은 거르기 칸들과 성격이 달라 앞을 조금 더 띄운다: 20 → 28px (2026-12-10 담당자 요청) */
+.calendar_card .card_head .card_actions .calendar_filters + .button_primary_small {
+  margin-left: .5rem;
+}
+
+/* [+ 일정 등록] 다듬기 (2026-12-10 담당자 요청 — 깔끔하고 예쁘게). 크기 92×26px·모서리는 그대로.
+   + 선 아이콘(11px)과 글자 사이 5px, 가운데 맞춤. 옅은 초록 그림자로 살짝 떠 보이게, 마우스를 올리면 조금 진하게, 누르면 1px 내려감 */
+.calendar_card .card_head .card_actions .button_primary_small.button_primary_small {
+  justify-content: center;
+  gap: .3125rem;
+  letter-spacing: -.01em;
+  box-shadow: 0 1px 2px rgb(24 91 72 / .25), inset 0 1px 0 rgb(255 255 255 / .12);
+  transition: background-color .15s, box-shadow .15s, translate .1s;
+}
+
+.calendar_card .card_head .card_actions .button_primary_small.button_primary_small:hover {
+  box-shadow: 0 2px 6px rgb(24 91 72 / .3), inset 0 1px 0 rgb(255 255 255 / .12);
+}
+
+.calendar_card .card_head .card_actions .button_primary_small.button_primary_small:active {
+  translate: 0 1px;
+  box-shadow: 0 1px 1px rgb(24 91 72 / .25);
+}
+
+.add_icon {
+  flex: none;
+  width: .6875rem;
+  height: .6875rem;
+}
+
+/* 시간 고르기: 시·분 두 줄 (2026-12-10 담당자 요청 — 분까지 고르고 깔끔하게, time_select.tsx).
+   흰 패널(다른 목록과 같은 테두리·그림자) 안에 왼쪽 시 · 오른쪽 분, 가운데 가는 구분선. 줄마다 따로 스크롤.
+   시는 '오전/오후'를 작은 회색 글자로 앞에, 숫자는 진하게. 고른 칸은 옅은 초록 바탕·초록 글자, 고를 수 없는 칸(종료가 시작보다 앞)은 흐리게 */
+.time_list.time_picker {
+  grid-template-columns: 1.15fr 1fr;
+  max-height: none;
+  padding: .3125rem;
+  overflow: hidden;
+}
+
+.time_picker .time_column {
+  min-height: 0;
+  margin: 0;
+  padding: 0 .1875rem;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+/* 열렸을 때만 두 줄 격자 (display를 늘 주면 닫힌 popover까지 보이지 않는 채로 칸 위를 덮었다) */
+.time_list.time_picker:popover-open {
+  display: grid;
+}
+
+.time_picker .time_column + .time_column {
+  border-left: 1px solid #edf1f6;
+}
+
+.time_picker .time_column li {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: .3125rem;
+  min-height: 1.875rem;
+  margin-block: 1px;
+  padding: 0 .5rem;
+  border-radius: .5rem;
+  color: var(--color_text);
+  font-size: .8125rem;
+  line-height: 1.875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color .1s;
+}
+
+.time_picker .time_column li:hover {
+  background: #f1f5f9;
+}
+
+.time_picker .time_ampm {
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 500;
+}
+
+.time_picker .time_number {
+  min-width: 2.25em;
+  font-weight: 600;
+  text-align: right;
+}
+
+.time_picker .time_column li[aria-selected="true"] {
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.time_picker .time_column li[aria-selected="true"] .time_ampm {
+  color: var(--color_primary);
+}
+
+.time_picker .time_column li[aria-selected="true"] .time_number {
+  font-weight: 750;
+}
+
+.time_picker .time_column li[aria-disabled] {
+  color: #b8c2cf;
+  cursor: default;
+}
+
+.time_picker .time_column li[aria-disabled] .time_ampm {
+  color: #c8d0db;
+}
+
+.time_picker .time_column li[aria-disabled]:hover {
+  background: none;
 }

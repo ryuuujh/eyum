@@ -10,8 +10,8 @@ import { date_key_in_zone, diff_from_seoul, format_clock, format_date_ko } from 
 export function LocalNow({ zone, place, at }: { zone: string; /** 앞에 붙는 국가 이름 (예: '싱가포르') */ place?: string; at?: Date }) {
   const now = at ?? new Date();
   const date = format_date_ko(date_key_in_zone(now, zone));
-  // 화면에서는 '서울' 대신 '한국' (시각 띠의 시간대 이름과 달리 이용자에게 익숙한 말)
-  const diff = diff_from_seoul(zone, now).replace("서울", "한국");
+  // '한국보다 N시간 느림' / '한국과 같음' (diff_from_seoul이 처음부터 '한국'으로 돌려줌)
+  const diff = diff_from_seoul(zone, now);
   return (
     <p className={styles.local_now}>
       <svg className={styles.local_now_icon} viewBox="0 0 16 16" aria-hidden="true">

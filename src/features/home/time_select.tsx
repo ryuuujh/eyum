@@ -1,6 +1,9 @@
 "use client";
 
-// 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고(고른 시간이 가운데) 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
+// 일정 시간 고르기: 칸을 누르면 시·분 두 줄 목록이 열린다(2026-12-10 담당자 요청 — 30분 단위 한 줄 목록 대신, 분까지 골라지고 깔끔하게).
+// 왼쪽 시(오전 0시~오후 11시)를 누르면 값이 바뀌고 목록은 열린 채, 오른쪽 분(5분 단위)을 누르면 값이 정해지고 닫힌다.
+// 직접 입력도 그대로 된다 ("14:30", "1430", "오후 3시", "3:15"). 5분 단위가 아닌 분(예: 10:07)을 치면 분 목록에 그 분이 끼어 보인다.
+// ↑·↓는 5분씩 바꾸고 Enter로 닫는다. Esc는 열기 전(또는 치기 전) 값으로 되돌린다.
 // 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
 // 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
 // 직접 친 글자는 Enter를 누르거나 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 같은 규칙으로 반영한다(PR #37 리뷰). Enter도 못 알아들은 글자 대신
@@ -10,9 +13,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { place_popup } from "./popup_place";
 
-const step_minutes = 30;
-// 목록 높이: 약 5칸 (2026-12-10 담당자 요청 — 240px은 길고, 칸 위로 펼쳐지는 일이 잦았음)
-const list_height = 184;
+const step_minutes = 5;
+// 목록 높이: 약 6칸 (2026-12-10 담당자 요청 — 240px은 길고, 칸 위로 펼쳐지는 일이 잦았음)
+const list_height = 196;
+const hours = Array.from({ length: 24 }, (_, hour) => hour);
+const minute_steps = Array.from({ length: 60 / step_minutes }, (_, index) => index * step_minutes);
 /** 칸 아래 자리가 이만큼(약 4칸)은 있으면 목록을 줄여서라도 아래로 연다 */
 const min_below = 148;
 
@@ -83,7 +88,7 @@ export function TimeSelect({
   on_bad_input?: (bad: boolean) => void;
 }) {
   const input_ref = useRef<HTMLInputElement>(null);
-  const panel_ref = useRef<HTMLUListElement>(null);
+  const panel_ref = useRef<HTMLDivElement>(null);
   const [open, set_open] = useState(false);
   const [draft, set_draft_state] = useState<string | null>(null);
   // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
@@ -96,23 +101,30 @@ export function TimeSelect({
     draft_ref.current = next;
     set_draft_state(next);
   };
-  const [active, set_active] = useState(-1);
-  // 다음 스크롤 때 강조한 칸을 목록 가운데로 둘지 (열 때·직접 입력할 때). 화살표·마우스는 보이는 만큼만 움직인다
+  // 다음 그리기 뒤 고른 시·분을 각 줄 가운데로 둘지 (열 때·직접 입력·↑↓). 마우스로 고를 때는 목록이 움직이지 않게 두지 않는다
   const center_ref = useRef(false);
+  // 열기 전 값 (Esc로 되돌린다)
+  const open_value_ref = useRef(value);
+  const hour_list_ref = useRef<HTMLUListElement>(null);
+  const minute_list_ref = useRef<HTMLUListElement>(null);
   // 방금 닫은 목록이 곧바로 다시 열리지 않게 (2026-12-10, date_select.tsx와 같은 규칙): 이름표를 눌러 닫았을 때, 다른 창에 갔다 왔을 때
   const skip_label_click = useRef(false);
   const skip_refocus = useRef(false);
   const start_minutes = start_from ? to_minutes(start_from) : null;
 
-  const options = useMemo(() => {
-    const all = Array.from({ length: (24 * 60) / step_minutes }, (_, index) => index * step_minutes);
-    // 종료 시간은 시작 시간 다음 칸부터 (같은 날 안에서)
-    const list = start_minutes !== null ? all.filter((minutes) => minutes > start_minutes) : all;
-    return list.map((minutes) => ({
-      value: from_minutes(minutes),
-      label: format_time_ko(from_minutes(minutes)),
-    }));
-  }, [start_minutes]);
+  // 목록에 보이는 시각: 치는 중이면 알아들은 값, 아니면 저장된 값
+  const draft_minutes = draft !== null ? to_minutes(parse_time_input(draft) ?? "") : null;
+  const current = draft_minutes ?? to_minutes(value);
+  const current_hour = current === null ? null : Math.floor(current / 60);
+  const current_minute = current === null ? null : current % 60;
+  // 종료 시간은 시작 시간보다 뒤만 (같은 날 안에서)
+  const allowed = (minutes: number) => start_minutes === null || minutes > start_minutes;
+  const minute_options = useMemo(
+    () => (current_minute !== null && current_minute % step_minutes ? [...minute_steps, current_minute].sort((a, b) => a - b) : minute_steps),
+    [current_minute],
+  );
+  /** 분을 고를 때 쓸 시: 고른 시가 없으면 시작 시간의 시(종료 칸) 또는 오전 9시 */
+  const base_hour = current_hour ?? (start_minutes !== null ? Math.floor(start_minutes / 60) : 9);
 
   function place_panel() {
     const panel = panel_ref.current;
@@ -120,12 +132,12 @@ export function TimeSelect({
     if (!panel || !input) return;
     // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
     const rect = input.getBoundingClientRect();
-    const width = Math.max(rect.width, 176);
+    const width = Math.max(rect.width, 208);
     // 아래 자리가 조금 모자라면 위로 뒤집지 않고 목록을 줄여 아래로 (2026-12-10 담당자 요청: 아래로 내려오게)
     const room_below = window.innerHeight - rect.bottom - 12;
     const height = room_below >= min_below ? Math.min(list_height, room_below) : list_height;
     const spot = place_popup(input, { width, height }, rect.left);
-    panel.style.maxHeight = `${height}px`;
+    panel.style.height = `${height}px`;
     panel.style.left = `${spot.left}px`;
     panel.style.top = `${spot.top}px`;
     panel.style.width = `${width}px`;
@@ -135,18 +147,9 @@ export function TimeSelect({
     if (open || !panel_ref.current) return;
     place_panel();
     panel_ref.current.showPopover();
+    open_value_ref.current = value;
     set_open(true);
-    // 지금 값(없으면 가장 가까운 칸)을 강조하고 목록 가운데로
-    set_active(index_near(value));
     center_ref.current = true;
-  }
-
-  /** "HH:MM"과 같거나 바로 다음인 칸 번호 (값이 없으면 0, 하루 끝을 넘으면 마지막 칸) */
-  function index_near(time: string) {
-    const current = to_minutes(time);
-    if (current === null) return 0;
-    const index = options.findIndex((option) => (to_minutes(option.value) ?? 0) >= current);
-    return index < 0 ? options.length - 1 : index;
   }
 
   function close_list() {
@@ -174,27 +177,47 @@ export function TimeSelect({
     }
   }
 
-  function commit(next: string) {
-    on_change(next);
+  function apply(minutes: number) {
+    on_change(from_minutes(minutes));
     set_draft(null);
     on_bad_input?.(false);
+  }
+
+  /** 시를 고르면 분은 그대로(종료 칸에서 시작보다 앞이 되면 그 시의 첫 가능한 분), 목록은 열어 둔다 */
+  function pick_hour(hour: number) {
+    const minute = current_minute ?? 0;
+    const first = minute_steps.find((step) => allowed(hour * 60 + step));
+    if (allowed(hour * 60 + minute)) apply(hour * 60 + minute);
+    else if (first !== undefined) apply(hour * 60 + first);
+  }
+
+  function pick_minute(minute: number) {
+    if (!allowed(base_hour * 60 + minute)) return;
+    apply(base_hour * 60 + minute);
     close_list();
   }
 
-  // 강조한 칸이 보이게 스크롤 (목록 안에서만 움직여 창은 그대로 둔다)
+  /** ↑↓: 5분씩 (5분 단위가 아니면 가까운 5분으로). 값이 없으면 시작 시간 다음(종료 칸) 또는 오전 9시부터 */
+  function step(direction: 1 | -1) {
+    const from = current ?? (start_minutes !== null ? start_minutes : 9 * 60 - direction * step_minutes);
+    const snapped = direction > 0 ? Math.floor(from / step_minutes) * step_minutes + step_minutes : Math.ceil(from / step_minutes) * step_minutes - step_minutes;
+    const next = Math.min(24 * 60 - step_minutes, Math.max(0, snapped));
+    if (!allowed(next)) return;
+    center_ref.current = true;
+    apply(next);
+  }
+
+  // 고른 시·분을 각 줄 가운데로 (목록 안에서만 움직여 창은 그대로 둔다)
   useEffect(() => {
-    const panel = panel_ref.current;
-    const item = panel?.children[active] as HTMLElement | undefined;
-    if (!open || !panel || !item) return;
-    const panel_rect = panel.getBoundingClientRect();
-    const item_rect = item.getBoundingClientRect();
-    const top = item_rect.top - panel_rect.top - panel.clientTop;
-    if (center_ref.current) {
-      center_ref.current = false;
-      panel.scrollTop += top - (panel.clientHeight - item_rect.height) / 2;
-    } else if (top < 0) panel.scrollTop += top;
-    else if (top + item_rect.height > panel.clientHeight) panel.scrollTop += top + item_rect.height - panel.clientHeight;
-  }, [open, active]);
+    if (!open || !center_ref.current) return;
+    center_ref.current = false;
+    for (const list of [hour_list_ref.current, minute_list_ref.current]) {
+      const item = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!list || !item) continue;
+      const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+      list.scrollTop += top - (list.clientHeight - item.offsetHeight) / 2;
+    }
+  });
 
   // 목록 바깥을 누르면 닫는다
   useEffect(() => {
@@ -265,32 +288,28 @@ export function TimeSelect({
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();
-          // 친 시간을 알아들으면 목록에서 그 근처를 가운데로 보여 준다 ('10' → 오전 10:00)
-          const parsed = parse_time_input(e.target.value);
-          if (parsed) {
-            set_active(index_near(parsed));
-            center_ref.current = true;
-          }
+          // 친 시간을 알아들으면 목록에서 그 시·분을 가운데로 보여 준다 ('10' → 오전 10시 · 00분)
+          if (parse_time_input(e.target.value)) center_ref.current = true;
         }}
         onBlur={settle}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             open_list();
-            set_active((index) => Math.min(options.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1))));
+            if (draft_ref.current !== null) settle();
+            step(e.key === "ArrowDown" ? 1 : -1);
           } else if (e.key === "Enter") {
             e.preventDefault();
-            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 강조한 시간으로 바꾸지 않고 오류)
-            if (draft_ref.current !== null) {
-              settle();
-              close_list();
-            } else if (open && options[active]) commit(options[active].value);
+            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 오류). 없으면 지금 값으로 닫는다
+            if (draft_ref.current !== null) settle();
+            close_list();
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();
-            const before = before_ref.current;
+            // 치기 전 값, 친 글자가 없으면 목록을 열기 전 값으로
+            const before = before_ref.current ?? open_value_ref.current;
             set_draft(null);
-            if (before !== null && before !== value) on_change(before);
+            if (before !== value) on_change(before);
             on_bad_input?.(false);
             close_list();
           } else if (e.key === "Tab") {
@@ -299,21 +318,29 @@ export function TimeSelect({
           }
         }}
       />
-      <ul ref={panel_ref} id={`${id}_list`} popover="manual" role="listbox" className={styles.time_list} aria-label="시간 선택">
-        {options.map((option, index) => (
-          <li
-            key={option.value}
-            role="option"
-            aria-selected={option.value === value}
-            data-active={index === active || undefined}
-            onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => set_active(index)}
-            onClick={() => commit(option.value)}
-          >
-            <span>{option.label}</span>
-          </li>
-        ))}
-      </ul>
+      <div ref={panel_ref} id={`${id}_list`} popover="manual" className={`${styles.time_list} ${styles.time_picker}`} onMouseDown={(e) => e.preventDefault()}>
+        <ul ref={hour_list_ref} role="listbox" aria-label="시" className={styles.time_column}>
+          {hours.map((hour) => {
+            const disabled = !minute_steps.some((minute) => allowed(hour * 60 + minute));
+            return (
+              <li key={hour} role="option" aria-selected={hour === current_hour} aria-disabled={disabled || undefined} onClick={() => !disabled && pick_hour(hour)}>
+                <span className={styles.time_ampm}>{hour < 12 ? "오전" : "오후"}</span>
+                <span className={styles.time_number}>{hour <= 12 ? hour : hour - 12}시</span>
+              </li>
+            );
+          })}
+        </ul>
+        <ul ref={minute_list_ref} role="listbox" aria-label="분" className={styles.time_column}>
+          {minute_options.map((minute) => {
+            const disabled = !allowed(base_hour * 60 + minute);
+            return (
+              <li key={minute} role="option" aria-selected={minute === current_minute} aria-disabled={disabled || undefined} onClick={() => pick_minute(minute)}>
+                <span className={styles.time_number}>{String(minute).padStart(2, "0")}분</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </>
   );
 }

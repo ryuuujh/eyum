@@ -233,6 +233,48 @@ function useNow() {
   return second === null ? null : new Date(second * 1000);
 }
 
+let ink_canvas: CanvasRenderingContext2D | null = null;
+
+/** 글자의 첫 텍스트 노드와 그 안 글자 범위 (앞뒤 빈칸 제외) */
+function text_range(element: HTMLElement, first_only: boolean) {
+  const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (text) => (text.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) }).nextNode();
+  const raw = node?.textContent ?? "";
+  const start = raw.length - raw.trimStart().length;
+  const end = first_only ? start + 1 : raw.trimEnd().length;
+  if (!node || end <= start) return null;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const rect = range.getBoundingClientRect();
+  return rect.width ? { node, text: raw.slice(start, end), rect } : null;
+}
+
+/** 글자 상자의 왼쪽·오른쪽 끝 (화면 좌표) */
+function text_box(element: HTMLElement) {
+  const found = text_range(element, false);
+  return found && { left: found.rect.left, right: found.rect.right };
+}
+
+/**
+ * 첫 글자의 칠해진 획의 왼쪽·오른쪽 끝 (화면 좌표).
+ * DOM은 글자 상자만 알려 주므로 같은 글꼴로 캔버스에서 획 끝을 재고, 고정폭 숫자처럼 상자가 더 넓으면 획이 상자 가운데 있다고 본다
+ */
+function ink_box(element: HTMLElement) {
+  const found = text_range(element, true);
+  if (!found) return null;
+  const { node, rect } = found;
+  ink_canvas ??= document.createElement("canvas").getContext("2d");
+  const style = node.parentElement ? getComputedStyle(node.parentElement) : null;
+  if (!ink_canvas || !style) return { left: rect.left, right: rect.right };
+  ink_canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  ink_canvas.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+  const metrics = ink_canvas.measureText(found.text);
+  // 대시보드를 줄여서 볼 때는 화면 좌표가 줄어 있으므로 캔버스 값(CSS 단위)에 같은 비율을 곱한다
+  const zoom = element.getBoundingClientRect().width / element.offsetWidth || 1;
+  const pad = (rect.width / zoom - metrics.width) / 2;
+  return { left: rect.left + (pad - metrics.actualBoundingBoxLeft) * zoom, right: rect.left + (pad + metrics.actualBoundingBoxRight) * zoom };
+}
+
 function RemoveCity({ zone, name, timezones, on_change }: { zone: string; name: string; timezones: string[]; on_change: (next: string[]) => void }) {
   return (
     <button
@@ -267,11 +309,15 @@ export function ClockCard({ timezones: saved, on_change, save_error }: { timezon
       delete card.dataset.aligned;
       card.style.removeProperty("--clock_name_w");
       card.style.removeProperty("--clock_diff_w");
+      card.style.removeProperty("--clock_gap");
       card.style.removeProperty("--clock_base_shift");
+      card.style.removeProperty("--clock_name_shift");
       const names = card.querySelectorAll<HTMLElement>(`.${styles.clock_item} .${styles.city_name}`);
-      if ([...names].some((name) => name.scrollWidth > name.clientWidth)) {
+      const clipped = () => [...names].some((name) => name.scrollWidth > name.clientWidth);
+      if (clipped()) {
         card.dataset.compact = "";
-        return;
+        // 짧은 시차('−1h')로 바꾼 뒤에도 이름이 잘리면 자리 맞추기를 하지 않는다. 안 잘리면 아래에서 짧은 시차로 자리를 맞춘다 (2026-12-10)
+        if (clipped()) return;
       }
       // 시각 자리 맞추기 (2026-12-09 담당자 요청: 칸마다 시각 위치가 다름): 이름 칸과 시차 칸의 폭을 모든 칸에서 가장 긴 글자에 맞춘다.
       // 이름은 시각 쪽(오른쪽)으로, 시차는 시각 쪽(왼쪽)으로 붙이므로 시각은 모든 칸에서 같은 자리, 글자 사이 간격도 같다.
@@ -280,11 +326,50 @@ export function ClockCard({ timezones: saved, on_change, save_error }: { timezon
       const shown = `.${styles.strip_list} .${styles.clock_item}`;
       const widest = (selector: string) => Math.max(0, ...[...card.querySelectorAll<HTMLElement>(`${shown} ${selector}`)].map((element) => element.offsetWidth));
       const name_width = widest(`.${styles.city_name}`);
-      const diff_width = widest(`.${styles.clock_full}`);
+      // 보이는 시차: 칸이 넉넉하면 '1시간 느림'(clock_full), 좁으면 '−1h'(clock_short)
+      const diff_width = widest(`.${styles.clock_full}`) || widest(`.${styles.clock_short}`);
       if (!name_width) return;
-      card.style.setProperty("--clock_name_w", `${name_width + 1}px`);
-      card.style.setProperty("--clock_diff_w", `${diff_width + 1}px`);
+      // 시각을 칸 정중앙에 (2026-12-10 담당자 요청 — 이름 칸이 시차 칸보다 넓어 시각이 오른쪽으로 7px 치우침):
+      // 이름 칸과 시차 칸을 둘 중 넓은 폭으로 같게 한다. 그만큼 칸 안에 들어가지 않으면 전처럼 각자 폭(시각은 모든 칸에서 같은 자리)
+      // 늘린 쪽은 빈 자리라, 글자 끝이 칸 가장자리에서 4px 이상 떨어지면 된다(칸 안쪽 여백은 조금 써도 됨). 모자라면 글자 사이 간격을 8px에서 4px까지 줄인다
+      const first_tile = card.querySelector<HTMLElement>(shown);
+      const clock = first_tile?.querySelector<HTMLElement>(`.${styles.clock_line}`);
+      const side = Math.max(name_width, diff_width) + 1;
+      const half = first_tile && clock ? first_tile.clientWidth / 2 - 4 - clock.offsetWidth / 2 - side : -1;
+      const centered_gap = Math.min(8, Math.floor(half));
+      const fits = centered_gap >= 4;
+      // 정중앙이 안 되면 간격 4px로 두고, 좁은 쪽 칸을 남는 자리만큼 늘려 가운데에 최대한 가깝게
+      const room = first_tile && clock ? first_tile.clientWidth - 8 - clock.offsetWidth - 8 - side : 0;
+      const narrow = Math.max(Math.min(name_width, diff_width) + 1, Math.min(side, Math.floor(room)));
+      // 들어가면 이름 칸·시차 칸을 칸 끝(4px 안)까지 같은 폭으로 늘린다. 이름은 그 안 가운데라 칸 왼쪽 끝과 시각 사이의 가운데에 온다
+      // (2026-12-10 담당자 요청 — '한국과 같음'처럼 시차가 길면 '일본' 왼쪽이 비어 보임)
+      const full = fits && first_tile && clock ? Math.max(side, Math.floor(first_tile.clientWidth / 2 - 4 - clock.offsetWidth / 2 - centered_gap)) : side;
+      const name_box = fits ? full : name_width >= diff_width ? side : narrow;
+      const diff_box = fits ? full : diff_width > name_width ? side : narrow;
+      card.style.setProperty("--clock_name_w", `${name_box}px`);
+      card.style.setProperty("--clock_diff_w", `${diff_box}px`);
+      card.style.setProperty("--clock_gap", `${fits ? centered_gap : 4}px`);
       card.dataset.aligned = "";
+      // 이름 글자를 '칸 왼쪽 끝 ~ 시각 첫 글자'의 정확한 가운데로 (2026-12-10 담당자 확인 — 칸 안 가운데로만 두면 왼쪽이 4px 좁았다).
+      // 그려진 글자 끝을 재서 양쪽 빈칸 차이의 절반만큼 민다. 칸마다 상자 모양이 같아 첫 칸에서 잰 값을 모두에 쓴다
+      // 글자 상자가 아니라 실제로 칠해진 획 끝으로 잰다 (2026-12-10 담당자 확인 — 시각 숫자는 폭이 고정이라 '1'은 상자 안 왼쪽이 4px쯤 비어,
+      // 상자로 맞추면 '본'~'1'이 더 넓어 보였다). 시각 숫자가 칸마다 달라 칸마다 잰다
+      card.querySelectorAll<HTMLElement>(shown).forEach((item) => {
+        item.style.removeProperty("--clock_name_shift");
+        const name_el = item.querySelector<HTMLElement>(`.${styles.city_name}`);
+        const value_el = item.querySelector<HTMLElement>(`.${styles.strip_value}`);
+        // 이름(한글)은 글자 상자와 획 끝이 1px 안으로 같고 캔버스 값이 오히려 어긋나서 상자로, 시각은 첫 숫자의 획으로 잰다
+        const name_ink = name_el && text_box(name_el);
+        const value_ink = value_el && ink_box(value_el);
+        if (!name_ink || !value_ink) return;
+        const scale = item.getBoundingClientRect().width / item.offsetWidth || 1;
+        // 왼쪽 끝은 칸 테두리 선(안쪽 그림자 1px)의 안쪽
+        const left = (name_ink.left - item.getBoundingClientRect().left) / scale - 1;
+        const right = (value_ink.left - name_ink.right) / scale;
+        // 글자와 시각 사이는 4px 이상 남긴다
+        const shift = Math.min((right - left) / 2, right - 4);
+        if (Math.abs(shift) >= .5) item.style.setProperty("--clock_name_shift", `${Math.round(shift * 10) / 10}px`);
+      });
       // 대한민국 칸의 '기준'은 시각 끝과 칸 오른쪽 끝의 가운데에 (2026-12-10 담당자 제안: 두 글자뿐이라 오른쪽이 비어 보임).
       // 시차 칸 안에서 가운데로 두고(CSS), 칸 오른쪽에 남는 여백과 글자 사이 간격의 차이 절반만큼 더 민다
       card.style.removeProperty("--clock_base_shift");
@@ -337,9 +422,10 @@ export function ClockCard({ timezones: saved, on_change, save_error }: { timezon
           const city_name = city_label(zone, custom);
           const is_seoul = zone === hq_timezone;
           const local_day = now ? date_key_in_zone(now, zone) : "";
-          const diff = now && !is_seoul ? diff_from_seoul(zone, now).replace("서울보다 ", "") : "";
+          const diff = now && !is_seoul ? diff_from_seoul(zone, now).replace("한국보다 ", "") : "";
           // 한국 칸은 시차 자리에 '기준' (다른 칸의 '1시간 느림'이 한국 기준이라는 표시, 칸이 비어 보이지 않게)
-          const short_diff = now ? (is_seoul ? "기준" : diff_short(zone, now)) : "";
+          // 한국과 시각이 같은 곳(일본 등)은 '같음' — 비워 두면 그 칸만 시차 자리가 비어 어색했음 (2026-12-10 담당자). 마우스를 올리면 '한국과 같음'
+          const short_diff = now ? (is_seoul ? "기준" : diff_short(zone, now) || "같음") : "";
           const part = now ? day_part(now, zone) : null;
           return (
             <li key={zone} className={`${styles.strip_item} ${styles.clock_item}`} data-tone={part?.tone} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}${part ? ` · ${part.label}` : ""}` : undefined}>

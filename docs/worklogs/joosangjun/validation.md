@@ -3160,3 +3160,4 @@
 ## 2026-12-10 / HOME PR #51 develop 재병합
 - `git merge --no-ff --no-commit origin/develop`: 충돌은 작업기록 두 파일뿐(검토자 말과 같음), 줄 머리의 충돌 표시 남은 곳 없음 확인.
 - 병합 상태에서 `npx tsc --noEmit -p .` 결과는 아래 줄에 적음. build·전체 시험·브라우저는 검토자가 미리 합쳐 통과했다고 함(이번에 직접 돌리지 않은 것은 미검증).
+- 결과: `npx next typegen` 뒤 `npx tsc --noEmit -p .` 통과(오류 0), `npx eslint src/features/home` 통과.

@@ -54,18 +54,18 @@ export function day_part(at: Date, time_zone: string): { label: string; tone: "d
   return { label, tone: label === "낮" ? "day" : label === "아침" || label === "저녁" ? "edge" : "off" };
 }
 
-/** "서울보다 8시간 느림" / "서울과 같음" */
+/** "한국보다 8시간 느림" / "한국과 같음" (기준 시간대는 서울이지만 화면 칸 이름이 나라라 '한국', 2026-12-10 담당자 요청) */
 export function diff_from_seoul(time_zone: string, at: Date = new Date()) {
   const diff = offset_minutes(time_zone, at) - offset_minutes(hq_timezone, at);
-  if (diff === 0) return "서울과 같음";
+  if (diff === 0) return "한국과 같음";
   const abs = Math.abs(diff);
   const hours = Math.floor(abs / 60);
   const minutes = abs % 60;
   const text = minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`;
-  return diff < 0 ? `서울보다 ${text} 느림` : `서울보다 ${text} 빠름`;
+  return diff < 0 ? `한국보다 ${text} 느림` : `한국보다 ${text} 빠름`;
 }
 
-/** 좁은 칸용 짧은 시차: "−1h" / "+2h" / "−3.5h" (서울과 같으면 ""). 한 줄 칸에 '1시간 느림'이 들어갈 자리가 없어 씀 */
+/** 좁은 칸용 짧은 시차: "−1h" / "+2h" / "−3.5h" (한국과 같으면 "" — 시각 띠는 그 자리에 '같음'을 씀). 한 줄 칸에 '1시간 느림'이 들어갈 자리가 없어 씀 */
 export function diff_short(time_zone: string, at: Date = new Date()) {
   const diff = offset_minutes(time_zone, at) - offset_minutes(hq_timezone, at);
   if (diff === 0) return "";

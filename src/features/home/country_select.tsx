@@ -7,17 +7,21 @@
 //   늘 보이는 기본 국가 없음, 맨 아래 [+ 국가 추가]로 전 세계 국가 검색.
 //   검색해 고른 국가는 그 칸에만 들어가고, 일정·메모를 저장하면 '쓰인 국가'가 되어 같은 자료(일정끼리, 메모끼리)의 다른 칸에도 보인다. 저장하지 않으면 남지 않는다.
 // - 일정·메모를 지우거나 국가를 바꿔 그 국가가 더 쓰이지 않으면 목록에서도 사라진다.
+// - 일정 등록 창의 칸(removable): 목록 줄에 마우스를 올리면 오른쪽에 ×, 누르면 그 창 목록에서만 뺀다 (2026-12-10 담당자 요청).
+//   캘린더 [국가] 필터(only="events")에는 그대로 남고, [+ 국가 추가]에서 다시 고르면 되살아난다. 뺀 국가는 HOME 화면 설정(hidden_event_countries).
+//   ×는 꾸밀 수 있는 선택 칸(appearance: base-select)을 지원하는 브라우저에서만 보인다 (아니면 목록 줄에 '×' 글자가 섞이므로 두지 않음).
 // 창은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import styles from "../../app/home.module.css";
 import { country_name } from "./home_constants";
-import { useHomeEvents } from "./home_store";
+import { save_prefs, useHomeEvents, useHomePrefs } from "./home_store";
 import { useHomeNotes } from "./notes_store";
 import { open_after_pick } from "./editable_list_select";
 import { focus_first_option, PickList } from "./pick_list";
 import { search_countries } from "./world_countries";
 
 const add_value = "__add_country__";
+const no_subscribe = () => () => {};
 const panel_width = 140; // 최소 폭. 창은 선택 칸 폭에 딱 맞춘다 (일정 국가 칸 140px, 관련 국가 칸 209px 등, 2026-12-07)
 const panel_height = 312;
 const narrow_panel_height = 216;
@@ -33,6 +37,7 @@ export function CountrySelect({
   only,
   from,
   panel_align,
+  removable = false,
   className,
   title,
   aria_label,
@@ -50,12 +55,19 @@ export function CountrySelect({
   from?: "events" | "notes";
   /** [+ 국가 추가] 창의 가로 자리: 칸이 창(140px)보다 좁을 때 기본은 오른쪽 끝을 칸에 맞추고, "left"면 왼쪽 끝을 맞춘다 (각 탭 메모 창: 창 밖 왼쪽으로 튀어나오지 않게) */
   panel_align?: "left";
+  /** 목록 줄의 ×로 이 칸 목록에서만 국가를 뺄 수 있다 (일정 등록 창의 관련 국가) */
+  removable?: boolean;
   className?: string;
   title?: string;
   aria_label?: string;
 }) {
   const events = useHomeEvents();
   const notes = useHomeNotes();
+  const prefs = useHomePrefs();
+  const hidden_all = prefs.value.hidden_event_countries;
+  const hidden = useMemo(() => (removable ? hidden_all : []), [removable, hidden_all]);
+  // ×를 보일 수 있는 브라우저인지 (꾸밀 수 있는 선택 칸). 서버 그림에는 없음(false)으로 그리고 브라우저에서 확인한다
+  const can_remove = useSyncExternalStore(no_subscribe, () => removable && CSS.supports("appearance", "base-select"), () => false);
   const select_ref = useRef<HTMLSelectElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
   const search_ref = useRef<HTMLInputElement>(null);
@@ -69,14 +81,38 @@ export function CountrySelect({
     const source = only ?? from;
     const used = [...new Set(source === "events" ? of(events.value) : source === "notes" ? of(notes.value) : [...of(events.value), ...of(notes.value)])];
     // 이름순 (쓰인 순서에 따라 자리가 바뀌지 않게). 늘 보이는 기본 국가는 두지 않는다 (2026-12-09 담당자: 싱가포르·프랑스를 기본으로 하지 않음)
-    return used.sort((a, b) => country_name(a).localeCompare(country_name(b), "ko"));
-  }, [events.value, notes.value, only, from]);
+    return used.filter((code) => !hidden.includes(code)).sort((a, b) => country_name(a).localeCompare(country_name(b), "ko"));
+  }, [events.value, notes.value, only, from, hidden]);
   // 지금 고른 국가가 목록에 없으면(방금 검색해 고른 국가, 일정이 없어진 국가 등) 그 국가도 보여 준다
   const shown = value && !listed.includes(value) && !extra_options.some((option) => option.value === value) ? [...listed, value] : listed;
 
   // 검색어를 쳐야 결과가 나온다 (처음에는 검색 칸만. 현지 시각·통화 추가 창과 같은 방식, 2026-12-09)
   const typed = query.trim() !== "";
   const matches = useMemo(() => (typed ? search_countries(query) : []), [query, typed]);
+
+  // 목록 줄의 ×: 누르면 그 줄을 고르지 않고(선택 칸의 기본 동작을 막음) 목록에서만 뺀다. 목록은 열린 채로 둔다
+  const hidden_ref = useRef(hidden);
+  useEffect(() => {
+    hidden_ref.current = hidden;
+  }, [hidden]);
+  useEffect(() => {
+    const select = select_ref.current;
+    if (!select || !can_remove) return;
+    const on_event = (event: Event) => {
+      const x = (event.target as Element | null)?.closest?.("[data-hide]");
+      if (!(x instanceof HTMLElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type !== "click") return;
+      const code = x.dataset.hide;
+      if (code && !hidden_ref.current.includes(code)) save_prefs({ hidden_event_countries: [...hidden_ref.current, code] });
+    };
+    const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+    for (const type of types) select.addEventListener(type, on_event, true);
+    return () => {
+      for (const type of types) select.removeEventListener(type, on_event, true);
+    };
+  }, [can_remove]);
 
   // 창이 열리고 닫히는 것(바깥 클릭·Esc 포함)을 따라간다
   useEffect(() => {
@@ -143,6 +179,8 @@ export function CountrySelect({
 
   /** 검색해 고른 국가를 이 칸에 넣는다 (목록에는 일정·메모를 저장할 때 자동으로 생김) */
   function choose(code: string) {
+    // ×로 뺐던 국가를 다시 고르면 일정 창 목록에 되살린다
+    if (hidden.includes(code)) save_prefs({ hidden_event_countries: hidden.filter((item) => item !== code) });
     on_change(code);
     panel_ref.current?.hidePopover();
     select_ref.current?.focus();
@@ -168,7 +206,15 @@ export function CountrySelect({
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}
         {shown.map((code) => (
-          <option key={code} value={code}>{country_name(code)}</option>
+          // label을 붙이면 Chrome이 줄 안 내용(×) 대신 label만 그리므로 두지 않는다. 고른 줄에는 ×가 없어 선택 칸 글에 ×가 섞이지 않는다
+          <option key={code} value={code}>
+            {country_name(code)}
+            {can_remove && code !== value && (
+              <span className={styles.option_remove} data-hide={code} title="이 목록에서 빼기 (캘린더 국가 목록은 그대로)" aria-hidden="true">
+                ×
+              </span>
+            )}
+          </option>
         ))}
         {!only && <option value={add_value}>+ 국가 추가</option>}
       </select>

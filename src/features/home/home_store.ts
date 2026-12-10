@@ -93,6 +93,9 @@ export type HomePrefs = {
   hide_foreign_holidays: boolean;
   /** [해외 공휴일] 창에서 고른 국가 (한국 제외, 최대 3곳). null = 아직 고른 적 없음 → 일정에 쓰인 국가를 자동으로 (calendar_card.tsx) */
   holiday_countries: string[] | null;
+  /** 일정 등록 창 [관련 국가] 목록에서 ×로 뺀 국가 (2026-12-10 담당자 요청). 그 창 목록에서만 빠지고 캘린더 [국가] 필터에는 그대로 남는다.
+   *  [+ 국가 추가]에서 그 국가를 다시 고르면 되살린다 */
+  hidden_event_countries: string[];
 };
 
 /** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
@@ -316,6 +319,7 @@ function parse_prefs(raw: unknown): HomePrefs {
     holiday_countries: Array.isArray(row.holiday_countries)
       ? [...new Set(row.holiday_countries.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))].slice(0, 3)
       : null,
+    hidden_event_countries: Array.isArray(row.hidden_event_countries) ? [...new Set(row.hidden_event_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
     hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
 }

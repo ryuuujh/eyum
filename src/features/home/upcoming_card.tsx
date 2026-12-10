@@ -9,7 +9,7 @@ import { country_name, event_type_label, hq_timezone } from "./home_constants";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { useHomePrefs, type StoredEvent } from "./home_store";
-import { add_days, d_day_label, format_date_ko, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
+import { add_days, d_day_label, diff_days, format_date_ko, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
 
 type Item = UpcomingItem<StoredEvent>;
 /** 0 = 오늘(진행 중·오늘 끝난 일정 포함), 1 = 내일, 2~6 = 그 요일(하루씩), 7 = 다음 주, 8 = 이후 */
@@ -41,8 +41,26 @@ function group_of(item: Item, today: string): GroupId {
   return item.days_until_start <= 13 - weekday_of(today) ? next_week_group : later_group;
 }
 
+/** 카드 한 줄: 여러 날 일정은 하루짜리 묶음(오늘~6일 뒤)마다 그날 줄로 되풀이한다 (2026-12-10 담당자 요청 — 12/10~12/12 일정이 12/10에만 보였음).
+ *  part: 그날이 일정의 첫날·가운데 날·마지막 날 중 어디인지 (하루짜리 일정·다음 주·이후 묶음은 single) */
+type Row = { item: Item; group: GroupId; part: "single" | "first" | "middle" | "last" };
+
+function rows_of(list: Item[], today: string): Row[] {
+  return list.flatMap((item): Row[] => {
+    const group = group_of(item, today);
+    const event = item.event;
+    if (item.status === "ended" || event.start_date === event.end_date || group >= next_week_group) return [{ item, group, part: "single" }];
+    const first = diff_days(today, event.start_date);
+    const last = Math.min(diff_days(today, event.end_date), next_week_group - 1);
+    const out: Row[] = [];
+    for (let day = group; day <= last; day++) out.push({ item, group: day, part: day === first ? "first" : day === diff_days(today, event.end_date) ? "last" : "middle" });
+    return out.length ? out : [{ item, group, part: "single" }];
+  });
+}
+
 function group_items(list: Item[], today: string) {
-  return Array.from({ length: later_group + 1 }, (_, id) => ({ id, items: list.filter((item) => group_of(item, today) === id) })).filter((group) => group.items.length > 0);
+  const rows = rows_of(list, today);
+  return Array.from({ length: later_group + 1 }, (_, id) => ({ id, rows: rows.filter((row) => row.group === id) })).filter((group) => group.rows.length > 0);
 }
 
 /** 묶음 색: 오늘 = 초록, 이번 일주일(내일~6일 뒤) = 파랑, 다음 주·이후 = 회색 (home.module.css의 data-tone) */
@@ -57,8 +75,14 @@ function is_dated(group: GroupId) {
 
 /** 제목 줄 오른쪽 끝: 하루짜리 묶음(오늘·내일·요일)은 시각(이미 시작한 여러 날 일정은 '진행 중', 종일 일정은 비움), '이후' 묶음은 날짜.
  *  처음에는 줄 왼쪽 칸에 두었는데 종일 일정이 많아 '종일'만 줄줄이 보여 오른쪽으로 옮기고 '종일'은 뺌 (2026-12-09 담당자 요청: 깔끔하게) */
-function side_of(item: Item, group: GroupId) {
+function side_of(item: Item, group: GroupId, part: Row["part"] = "single") {
   const event = item.event;
+  // 여러 날 일정을 날마다 보일 때(2026-12-10 담당자 요청 — 오른쪽에 '~12/12' 대신 시간): 날마다 '12:00~13:00'처럼 시작~끝 시간, 종일은 비움.
+  // (처음에는 첫날 '12:00~'·마지막 날 '~13:00'으로 나눴는데 시간이 끊겨 보인다는 담당자 지적으로 날마다 같은 시간)
+  if (part !== "single") {
+    if (event.all_day || !event.start_time) return "";
+    return event.end_time && event.end_time !== event.start_time ? `${event.start_time}~${event.end_time}` : event.start_time;
+  }
   const multi_day = event.start_date !== event.end_date;
   const until = multi_day ? `~${month_day(event.end_date)}` : "";
   // 하루 안에 끝나는 일정은 '10:00~11:30'처럼 끝나는 시간까지 (2026-12-09 담당자 제안). 여러 날 일정은 줄이 길어져 시작 시간과 끝나는 날짜만
@@ -136,14 +160,14 @@ export function UpcomingCard({
                 {head.date && <span className={styles.up_group_date}>{head.date}</span>}
                 {head.d_day && <span className={styles.up_group_dday}>{head.d_day}</span>}
               </li>
-              {group.items.map((item) => {
+              {group.rows.map(({ item, part }) => {
                 const event = item.event;
                 const dated = is_dated(group.id);
-                const side = side_of(item, group.id);
+                const side = side_of(item, group.id, part);
                 // 국가·유형은 줄에 보이지 않고(2026-12-09 담당자: 아랫줄 상세는 없어도 됨) 마우스를 올리거나 눌러서 상세로 확인
                 const detail = [event.country_code ? country_name(event.country_code) : "", event_type_label(event.event_type, custom_types), item.status === "ended" ? "종료" : ""].filter(Boolean).join(" · ");
                 return (
-                  <li key={event.id} data-tone={tone_of(group.id)}>
+                  <li key={`${event.id}:${group.id}`} data-tone={tone_of(group.id)}>
                     <button
                       type="button"
                       className={styles.upcoming_row}
