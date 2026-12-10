@@ -16,7 +16,18 @@ export type CompTarget = { id: string; name: string; scope?: string; current: (f
 // auto: 이름만 보고 자동으로 합친 경우. 합친 구성품에 이미 다른 값이 있는 칸은 미리 체크하지 않는다 (12/10 PR #50 리뷰: 새 'Peanut Sauce'의 원재료가
 //  기존 '사과 고추 소스'의 원재료를 덮음). 빈 칸을 채우는 값 · 같은 값은 그대로 체크한다. 사람이 합칠 곳을 직접 고른 경우(auto 아님)는 막지 않는다
 export const AUTO_MERGE_HOLD = (from: string, to: string) => `자동으로 합친 구성품(${from} → ${to})의 지금 값과 다름. 같은 구성품이 맞는지 확인하고 체크`;
-export const NEW_COMPONENT_HOLD = (name: string) => `영어 이름 새 구성품(${name})이 이미 있는 구성품과 같은지 알 수 없음. 위 '자료에 나온 새 구성품'에서 처리를 확인하고 체크`;
+const NEW_COMPONENT_HOLD_HEAD = '영어 이름 새 구성품(';
+export const NEW_COMPONENT_HOLD = (name: string) => `${NEW_COMPONENT_HOLD_HEAD}${name})이 이미 있는 구성품과 같은지 알 수 없음. 같은 구성품이면 합칠 곳을 고르고, 새 구성품이 맞으면 확인하고 체크`;
+/** 12/10 PR #50 4차(정현님): 메일 · 메모 한 건으로 읽는 화면은 구성품 합치기를 거치지 않아, 영어 이름 새 구성품이 기본 선택으로 바로 추가됐다.
+ *  → 자료를 읽은 직후(서버)에 붙인다: 한국어 구성품이 이미 있는 제품에서 영어 이름 새 구성품의 값은 미리 체크하지 않는다. 여러 파일 화면은 합치기 · 사람의 선택 뒤에 다시 계산한다 */
+export function hold_unsure_new_components(changes: Change[], known_names: string[], decided: Set<string> = new Set()): Change[] {
+  const cleared = changes.map((c) => (c.hold?.startsWith(NEW_COMPONENT_HOLD_HEAD) ? { ...c, hold: undefined } : c));
+  if (!known_names.some((n) => HANGUL.test(n))) return cleared;
+  return cleared.map((c) => {
+    const name = NEW_KEY.exec(c.key)?.[1];
+    return name && !HANGUL.test(name) && /[A-Za-z]/.test(name) && !decided.has(name) && !c.hold ? { ...c, hold: NEW_COMPONENT_HOLD(name) } : c;
+  });
+}
 const squeeze = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 export function rename_component(changes: Change[], from: string, to: CompTarget, auto = false): { changes: Change[]; rename: Map<string, string> } {
   const rename = new Map<string, string>();
@@ -121,6 +132,11 @@ export function name_match_score(en: string, ko: string): number {
   // 사전에 없는 영어 낱말(Totteok 등)은 한국어 소리와 맞는지 본다
   const ko_sound = sound(romanize(hangul));
   const ko_latin = ko.toLowerCase().replace(/[^a-z0-9]/g, '');
+  // 12/10 PR #50 4차(정현님): 'BBQ 사과 고추 소스' ⇄ 'Apple Chili Sauce'가 합쳐졌다 — 한국어 이름에 든 영문 · 숫자(BBQ)는 견주지 않았다.
+  //  → 한국어 이름에만 있는 영문 낱말(두 글자 이상) · 숫자가 있으면 합치지 않는다 (끝의 기호 글자는 위에서 따로 견줬다)
+  const ko_plain = (ck ? ko.trim().replace(new RegExp(`${ck}\\s*\\)?$`), '') : ko).toLowerCase();
+  const en_plain = en.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const w of ko_plain.match(/[a-z]{2,}|\d+/g) ?? []) if (!en_plain.includes(w)) return -Infinity;
   const heard: string[] = [];
   for (const w of words) {
     if (used.has(w) || EN_FILLER.has(w)) continue;
@@ -181,7 +197,7 @@ export function merge_english_components(files: Change[][], known: CompTarget[],
  * 합칠 구성품 id는 이미 있는 구성품 id 또는 'new~이름'(다른 자료의 새 구성품)
  */
 export function apply_component_choices(files: Change[][], known: CompTarget[], choice: Record<string, string>): { files: Change[][]; merged: { from: string; to: string; auto: boolean }[] } {
-  const auto = merge_english_components(files, known, new Set(Object.keys(choice)));
+  const auto = merge_english_components(files.map((cs) => hold_unsure_new_components(cs, [])), known, new Set(Object.keys(choice)));
   let out = auto.files;
   const manual: { from: string; to: string; auto: boolean }[] = [];
   for (const [from, id] of Object.entries(choice)) {
@@ -194,9 +210,6 @@ export function apply_component_choices(files: Change[][], known: CompTarget[], 
   }
   // 12/10 PR #50 3차: 이미 한국어 구성품이 있는 제품에 영어 이름 새 구성품이 합쳐지지 않고 남으면(Apple Chili Sauce ⇄ 꿀 사과 고추 소스),
   //  이미 있는 구성품을 가리키는지 정말 새 구성품인지 이름만으로 알 수 없다 → 사람이 처리를 고르기 전에는 미리 체크하지 않는다
-  if (known.some((k) => HANGUL.test(k.name))) {
-    const unsure = new Set(new_component_names(out.flat()).filter((n) => !HANGUL.test(n) && /[A-Za-z]/.test(n) && !(n in choice)));
-    out = out.map((cs) => cs.map((c) => { const m = NEW_KEY.exec(c.key); return m && unsure.has(m[1]) && !c.hold ? { ...c, hold: NEW_COMPONENT_HOLD(m[1]) } : c; }));
-  }
+  out = out.map((cs) => hold_unsure_new_components(cs, known.map((k) => k.name), new Set(Object.keys(choice))));
   return { files: out, merged: [...auto.merged.map((m) => ({ ...m, auto: true })), ...manual] };
 }

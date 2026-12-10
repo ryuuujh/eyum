@@ -128,7 +128,7 @@ const KNOWN_KO = new RegExp(`^(?:${alt([...SAFE_WORDS, ...SAFE_MOD])}|${TAIL}|�
 const ONLY_MOD_KO = new RegExp(`^(?:${alt(SAFE_MOD)}|${TAIL})+$`);
 const EN_PHRASE = new RegExp(`\\b(?:${[
   '(?:palm(?: kernel)?|sunflower(?: seed)?|canola|rapeseed|olive|coconut|corn|maize|rice bran|grape ?seed) oil',
-  '(?:corn|maize|potato|sweet potato|tapioca|cassava|rice) starch',
+  '(?:corn|maize|potato|sweet potato|tapioca|cassava|rice) starch', '(?:glutinous rice|sweet rice|brown rice|rice|corn|maize|potato|tapioca|cassava) flour',
   '(?:xanthan|guar|gellan|arabic|tara) gum', 'gum arabic',
   '(?:citric|lactic|ascorbic|acetic|malic|tartaric|phosphoric) acid',
   '(?:corn|glucose|fructose|rice|sugar|cane|maple) syrup', '(?:caramel|paprika) colou?r', '(?:apple|rice|cider) vinegar',
@@ -139,11 +139,13 @@ const SAFE_EN = new Set((PHRASE_TOKEN + ' water sugar salt rice corn maize potat
   + ' glutamate msg pectin carrageenan agar glucose fructose dextrose maltodextrin dextrin honey stevia'
   + ' yeast cocoa coffee coconut').split(' '));
 const MOD_EN = new Set(('purified cane brown white sea glutinous sweet green red black monosodium sodium potassium calcium magnesium chloride carbonate bicarbonate citrate phosphate'
-  + ' flour powder extract concentrate juice puree paste dried dehydrated frozen roasted ground minced organic refined and of').split(' '));
+  + ' powder extract concentrate juice puree paste dried dehydrated frozen roasted ground minced organic refined of').split(' '));
 /** 이름 전체가 '알레르기가 없는 것으로 아는 낱말'만으로 이뤄졌고, 그중 원료 낱말이 하나 이상 있는가. 낱말 하나라도 모르면 false */
 function known_free(name: string): boolean {
   // 12/10 스스로 점검: 한 줄에 여러 원료를 적으면('설탕, 분말') 한쪽의 원료 낱말로 줄 전체가 통과했다 → 쉼표 · 빗금으로 나뉜 조각마다 원료 낱말이 있어야 한다
-  const parts = name.split(/[,，/·ㆍ+&]/).filter((p) => /[가-힣A-Za-z]/.test(p));
+  // 12/10 PR #50 4차(정현님): 'Sugar and Flour'가 통과했다 — 'and'를 꾸밈말로 세고 flour를 아무 원료에나 붙는 말로 알았다.
+  //  → 'and · 및 · 와/과'도 원료를 나누는 말이고, flour는 원료가 정해진 묶음(rice flour · corn flour)으로만 안다
+  const parts = name.split(/[,，/·ㆍ+&]|\band\b|\bwith\b|\bor\b|(?<=[가-힣])\s*(?:및|또는|혹은)\s*(?=[가-힣A-Za-z])/i).filter((p) => /[가-힣A-Za-z]/.test(p));
   return parts.length > 0 && parts.every(named_free);
 }
 // 한 글자 원료(물 · 파 · 무 · 배 · 감 · 김)에 한 글자 꾸밈말만 붙은 낱말은 다른 말일 수 있다('생물') → 목록에 통째로 적힌 것만 안다

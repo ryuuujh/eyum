@@ -269,7 +269,7 @@ const squeeze = (v: string) => v.replace(/\s+/g, '').toLowerCase();
  * 자료에서 읽은 영양값(표시 영양정보 · 구성품 영양) 가운데 원문에서 근거를 찾지 못한 값에 보류 이유(hold)를 붙인다.
  * photo(기본): 사진에서 받아 적은 글이면 값과 % · 열량 계산이 안 맞는 숫자도 보류한다
  */
-export function hold_unsupported_numbers(changes: Change[], source: string, opts: { photo?: boolean } = {}): Change[] {
+export function hold_unsupported_numbers(changes: Change[], source: string, opts: { photo?: boolean; components?: (string | null | undefined)[]; products?: (string | null | undefined)[] } = {}): Change[] {
   const photo = opts.photo !== false;
   const look = photo ? '사진을 보고' : '자료를 보고';
   const clear = strip_unclear(source, ' ').normalize('NFKC');
@@ -319,6 +319,50 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
     return false;
   };
 
+  // 12/10 PR #50 4차(정현님): '구성품: 조랭이떡 / 나트륨 170 mg / 구성품: 대파 참깨 고명 / 지방 3 g'에서 고명 구역의 지방이 조랭이떡 값으로 통과했다 —
+  //  구역은 그 영양소의 값이 여러 개일 때만 봤고, 변경 목록에 없는 구성품 이름('고명')은 몰랐다.
+  //  → 구성품 값은 늘 '어느 구역에 적혔는지'를 본다. 값 위로 올라가며 처음 만나는 구역 제목이 이 구성품이면 내 구역, 다른 이름이면 다른 구역이다.
+  //    구역 제목 = 등록된 구성품 이름이 적힌 짧은 줄, 또는 '구성품: · 시료명: · Sample:' 이름표 줄(이름을 몰라도 다른 구역으로 본다). 제품 이름이 적힌 제목은 구역을 가르지 않는다
+  const comp_names = [...new Set([...scopes, ...(opts.components ?? []).map((n) => squeeze(n ?? ''))])].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const product_names = (opts.products ?? []).map((n) => squeeze(n ?? '')).filter((n) => n.length >= 2);
+  const SECTION_HEAD = /^\s*(?:[-•·*■□▶▷#[【(<]\s*)*(?:구성품|구성|시료|검체|품목|sample|component|item)\s*(?:명|name)?\s*[:：]\s*(.+?)\s*$/i;
+  // 구역을 가르지 않는 흔한 제목 줄
+  const SECTION_NEUTRAL = /시험|성적|검사|분석|결과|영양|성분|항목|단위|함량|기준|비고|참고|report|result|nutrition|analysis|test|item|unit/i;
+  const section_of = (o: Occ, mine: string): boolean | null => {
+    if (!mine) return null;
+    for (let j = o.line; j >= 0; j--) {
+      const raw = j === o.line ? lines[j].slice(0, o.at) : lines[j];
+      let text = squeeze(raw);
+      if (!text) continue;
+      const hits = new Set<string>();
+      for (const n of [...new Set([mine, ...comp_names])].sort((a, b) => b.length - a.length)) if (text.includes(n)) { hits.add(n); text = text.split(n).join('§'); }
+      const labelled = SECTION_HEAD.exec(raw);
+      // 이름표 없는 줄은 이름이 줄의 대부분일 때만 구역 제목이다 ('비고: 소스 별도 포장' 같은 문장은 아님)
+      const short = squeeze(raw).length <= [...hits].reduce((a, n) => a + n.length, 0) + 10 && !raw.match(ANY_NUTRIENT) && !/[:：]/.test(raw);
+      if (hits.has(mine) && hits.size === 1 && (labelled || short || j === o.line)) {
+        // 내 구역 제목과 값 사이에 '같은 모양의 다른 제목'이 있으면(이름을 모르는 구성품: '[조랭이떡]' … '[가상 토핑]') 그 구역의 값이다
+        if (j === o.line) return true;
+        const [pre, post] = squeeze(raw).split(mine).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\d+/g, '\\d+'));
+        const shape = new RegExp(`^${pre ?? ''}(.{1,30})${post ?? ''}$`);
+        const bare = !pre && !post;
+        for (let k = j + 1; k < o.line; k++) {
+          const line = lines[k]; const sq = squeeze(line);
+          if (!sq || sq.includes(mine) || product_names.some((p) => sq.includes(p))) continue;
+          if (line.match(ANY_NUTRIENT) || (bases_in(line).length && !/[가-힣a-z]/i.test(line.replace(BASIS_TEXT, ' ').replace(/[()（）]/g, ' '))) || /^\s*\[조각 \d+\]\s*$/.test(line)) continue;
+          if (bare ? (sq.length <= 30 && !/[:：|\t\d]/.test(line) && !/[.。]\s*$/.test(line) && !SECTION_NEUTRAL.test(line)) : shape.test(sq)) return false;
+        }
+        return true;
+      }
+      if (hits.size && (labelled || short)) return hits.has(mine) ? null : false;
+      if (labelled) {
+        const name = squeeze(labelled[1]);
+        if (product_names.some((p) => names_fit(name, p))) continue;
+        return false;
+      }
+    }
+    return null;
+  };
+
   /** 값 하나(저장될 값)의 근거를 찾는다. 근거가 있으면 null, 없으면 이유 */
   const why_not = (key: Key, value: number, basis: Basis | null, mine: string, whole: boolean, unit_read: boolean, said: string): string | null => {
     const [name, unit] = LABEL_NUT_NAMES[key];
@@ -348,6 +392,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       // '0.5 g 미만' · '5 g 이하' · '약 3 g'처럼 정확한 값이 아닌 표기는, 읽은 값에도 그 말이 있을 때만 근거다
       if (o.note && !said.includes(o.note)) { reason ||= `${shown}: 자료에는 '${o.noted}'처럼 정확한 값이 아닌 표기로 적힘`; continue; }
       if (scope_fit === false) { reason ||= `${shown}: 다른 구성품 칸의 값`; continue; }
+      if (scope_fit !== true && section_of(o, mine) === false) { reason ||= `${shown}: 다른 구성품 구역에 적힌 값`; continue; }
       // 같은 줄에 그 영양소의 다른 값이 같이 있으면(칸이 여러 개인 표) 그 값만의 기준(표 머리의 기준 칸 · 같은 칸에 적힌 기준)이나 구성품 칸으로 가려져야 한다.
       //  표 위에 한 번 적힌 기준('100g당')은 줄 전체의 기준이라 칸을 가르지 못한다 (12/10 3차: 고명 칸의 값이 '100g당'이 맞다는 이유로 통과했다)
       const row_mates = pool.filter((x) => !eq(x) && x.row === o.row);
@@ -414,7 +459,9 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       const v = key ? component_nutrient_amount(key, c.value) : '';
       if (key && v) {
         const unit_read = new RegExp(`(?:${UNIT})(?![a-z])`, 'i').test(c.value.normalize('NFKC').replace(NOT_AMOUNT, ' '));
-        const why = why_not(key, Number(v), { amount: 100, unit: 'g', kind: null }, squeeze(c.scope.replace(/\(새 구성품\)\s*$/, '')), false, unit_read, c.value.normalize('NFKC'));
+        // 12/10 PR #50 4차: 구성품 기준을 늘 100g으로 봐서 mL로 재는 구성품의 '100mL당' 자료가 보류됐다 → 칸 이름에 적힌 기준('100mL당 지방(g)')을 쓴다
+        const label_basis = /\d\s*(?:g|ml)\s*당/i.test(c.label.normalize('NFKC')) ? basis_of(c.label.normalize('NFKC').replace(/\([^)]*\)\s*$/, '')) : null;
+        const why = why_not(key, Number(v), label_basis?.amount ? { amount: label_basis.amount, unit: label_basis.unit, kind: null } : { amount: 100, unit: 'g', kind: null }, squeeze(c.scope.replace(/\(새 구성품\)\s*$/, '')), false, unit_read, c.value.normalize('NFKC'));
         if (why) reasons.push(why);
       }
     }
