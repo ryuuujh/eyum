@@ -368,7 +368,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       const result=await print_label_exact(source,checked.area,export_file_name({...meta,part},'pdf'),part);
       if(result.ok)set_exact_failures(old=>without_failure(old,ak!,part));   // 성공한 출력 대상의 기록만 지운다(다른 대상·다른 종류 오류는 그대로). 성공은 "준비"일 뿐 실제 측정·부착 검증이 아니다
       else set_exact_failures(old=>with_failure(old,ak!,part,input,result.reasons??[result.reason.replace('실규격 PDF 출력 차단 ·','').trim()]));
-      report(result.ok?`PDF ${part_titles[part]} 준비 · 입력 면적 ${checked.area.width_mm}×${checked.area.height_mm}mm · 인쇄 창에서 "PDF로 저장", 배율 100%·여백 없음 확인 필요(브라우저별 설정 차이로 크기·페이지 수는 저장 후 확인 · 실제 부착용 아님)`:'');   // 실패 안내는 부착 면적 입력 옆(exact_failures)에 보인다
+      report(result.ok?`PDF ${part_titles[part]} 준비 · ${checked.area.width_mm}×${checked.area.height_mm}mm · 저장 시 배율 100%·여백 없음 확인 · 검토본(실제 부착 불가)`:'');   // 12/10: 정상 상태 안내를 필요한 조치만 남기고 간소화   // 실패 안내는 부착 면적 입력 옆(exact_failures)에 보인다
     }catch{set_exact_failures(old=>with_failure(old,ak!,part,input,['출력 준비 중 오류 발생']));report('');}
   }
   // 12/8(34): 작업 저장소 오류를 종류별로 안내한다(미적용·권한·로그인·연결). 막는 종류(표 없음·권한 거절)만 기억하고, 그 밖은 입력 보존·다시 시도 안내.
@@ -586,7 +586,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       if(next)copy[key]=next;else delete copy[key];
       return copy;
     });
-    mark_dirty();report('자동 생성 문구로 복원');
+    mark_dirty();   // 12/10: 정상 복원 완료 안내 제거(미리보기가 바로 바뀜)
   }
   function apply_preview_edit(row_key:string,text:string,final=false){
     const base=original?.rows.find(r=>r.key===row_key);
@@ -599,7 +599,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     set_shared_links(old=>old[key]?{...old,[key]:null}:old);   // 12/10: 초기화한 입력은 이미 저장된 결과 저장본을 고치는 것이 아니라 새 작업이다
     // 빈 입력을 이 포장 값으로 남겨, 초기화 뒤 다른 포장 값을 다시 이어받지 않게 한다.
     const cleared=ensure_ids(initial_production(selected,country_code,pack));
-    set_contexts(old=>({...old,[key]:cleared}));mark_dirty();report('라벨 필수 사항 입력 초기화 완료');
+    set_contexts(old=>({...old,[key]:cleared}));mark_dirty();   // 12/10: 정상 초기화 완료 안내 제거(입력칸이 바로 비워짐)
   }
   // 수출 대상 제품이 1개면 제품 탭을 보여 주지 않는다(자동 조회).
   const single_product=options?.length===1&&!list_error;
@@ -657,7 +657,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 미리보기에서 고칠 수 있는 줄: 필수 문구 카드와 같은 줄 중 수치 줄(내용량·입수량·개별 내용량·총중량)은 뺀다.
   // 수치·단위는 제품 관리 검증값이라 미리보기에서 바꾸지 않는다. 생산분·사업자·원산지·제조원·영양 줄도 라벨 필수 사항·제품 관리 경로만 쓴다.
   // 12/4: AI 상태 안내(기존 상태 줄 한 곳). 키·모델 값은 보여 주지 않는다.
-  const ai_note=!selected||!ai_has_work?'':ai_result?(ai_result.problems.length?`AI 번역 일부 확인 필요 ${ai_result.problems.length}건 · 법령 적합성 미확인`:'AI 번역 적용 · 법령 적합성 미확인'):ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):key&&pinned[key]?'':'AI 번역 중…';
+  // 12/10: 미리보기 하단 상태 줄에는 AI 정상 적용·건수 안내(라벨 검토 결과와 중복)를 두지 않는다. 실패·미적용·진행 중만 표시.
+  const ai_note=!selected||!ai_has_work?'':ai_result?'':ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):key&&pinned[key]?'':'AI 번역 중…';
   // 12/4: 제조원은 제품 관리 원본(읽기 전용)을 건드리지 않고 라벨용 외국어 명칭만 미리보기에서 직접 입력·수정·복원할 수 있게 한다(AI는 제조원을 만들지 않음).
   const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer']);
   return <div className={styles.workspace}>

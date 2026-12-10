@@ -116,5 +116,5 @@ test('47 표시: 오류·안내는 .area_error(입력 패널 너비 안 자동 �
  const walk=d=>readdirSync(d).flatMap(n=>{const f=join(d,n);return statSync(f).isDirectory()?walk(f):[f];});
  const hits=walk(new URL('..',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1')).filter(f=>/\.(ts|tsx)$/.test(f)&&/넘칩니다|부착 면적과 표시 구성\(포장·항목\)을 확인하세요/.test(readFileSync(f,'utf8')));
  assert.deepEqual(hits.filter(f=>!f.includes('tests')),[],'구 문구가 코드에 남지 않음');
- assert.ok(src('services/label_exact_pdf.ts').includes('if (!m.fonts_ready)')&&src('services/label_exact_pdf.ts').includes('return { ok: reasons.length === 0, reasons };'),'차단 판정 구조 그대로');
+ assert.ok(src('services/label_exact_pdf.ts').includes('if (!m.fonts_ready)')&&src('services/label_exact_pdf.ts').includes('return { ok: reasons.length === 0, reasons, min_x_height_mm };'),'차단 판정 구조 그대로');
 });
