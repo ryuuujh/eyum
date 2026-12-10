@@ -58,7 +58,6 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
         </div>
         <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
-          <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
           {trashed > 0 && <Link href="/products/trash" className={cx(ui.btnSecondary)}>휴지통 {trashed}</Link>}
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
@@ -68,7 +67,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
-              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능">수출</th>
+              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능"><ExportSelectionBulk kind="product" label="수출" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} /></th>
               <th className={cx("px-4 py-3 font-medium")}>제품</th>
               <th className={cx("px-4 py-3 font-medium")}>내용량</th>
               <th className={cx("px-4 py-3 font-medium")}>구성품</th>

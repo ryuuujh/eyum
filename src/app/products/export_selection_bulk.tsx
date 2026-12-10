@@ -1,13 +1,15 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { cx, ui } from '@/components/ui';
+import { cx } from '@/components/ui';
 import { account_access_token } from '@/features/login_management/account_session';
 import { toggle_products_export_selected } from '@/features/products/save';
 import { update_accessory_selection } from '@/features/accessories/export_selection_checkbox';
 
-export function ExportSelectionBulk({ kind, rows }: { kind: 'product' | 'accessory'; rows: { id: string; selected: boolean }[] }) {
+// 12/10 채채: 버튼 대신 표 머리 첫 칸의 체크 상자(전체 선택). 일부만 고르면 '-' 표시
+export function ExportSelectionBulk({ kind, rows, label }: { kind: 'product' | 'accessory'; rows: { id: string; selected: boolean }[]; label: string }) {
+  const box = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, set_message] = useState('');
@@ -27,11 +29,14 @@ export function ExportSelectionBulk({ kind, rows }: { kind: 'product' | 'accesso
     }
     router.refresh();
   });
-  if (!rows.length) return null;
-  const all_selected = rows.every((row) => row.selected);
-  return <div className={cx("flex flex-wrap items-center gap-2")}>
-    <button type="button" aria-pressed={all_selected} disabled={pending} onClick={() => apply(!all_selected)}
-      className={cx(ui.btnSmallSecondary)} style={all_selected ? { background: 'var(--color_primary)', borderColor: 'var(--color_primary)', color: '#fff' } : undefined}>{all_selected ? '✓ 전체 선택' : '전체 선택'}</button>
+  const all_selected = rows.length > 0 && rows.every((row) => row.selected);
+  const some = rows.some((row) => row.selected) && !all_selected;
+  useEffect(() => { if (box.current) box.current.indeterminate = some; }, [some]);
+  if (!rows.length) return <>{label}</>;
+  return <label className={cx("inline-flex cursor-pointer items-center gap-2")} title={all_selected ? '모두 선택 해제' : '모두 선택'}>
+    <input ref={box} type="checkbox" aria-label={all_selected ? '모두 선택 해제' : '모두 선택'} checked={all_selected} disabled={pending} onChange={() => apply(!all_selected)}
+      style={{ accentColor: 'var(--color_primary)' }} />
+    {label}
     {message && <span role="alert" className={cx("text-xs text-rose-700")}>{message}</span>}
-  </div>;
+  </label>;
 }

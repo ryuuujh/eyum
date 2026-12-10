@@ -36,7 +36,6 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
         {items && <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
-          <ExportSelectionBulk kind="accessory" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} />
           <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>
         </div>}
       </div>
@@ -45,7 +44,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       ) : (
         <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
-            <thead className={cx("bg-slate-50")}><tr>{['서류', '물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
+            <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="서류" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {items.flatMap((a) => {
                 const opts = a.options;
