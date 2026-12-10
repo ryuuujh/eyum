@@ -35,6 +35,17 @@ function form(initial: string) {
   return { hint: text_of(hint[1]), input: input[0] };
 }
 const count_of = (hint: string) => Number(hint.match(/\((\d+)\/120자\)/)?.[1]);
+
+test('폭 없는 문자만 입력하면 빈 제목이고 글자가 있는 이모지·언어 조합은 그대로다', () => {
+  for (const blank of ['\u200b', '\u200c\u200d', ' \u2060 \ufe0f\ufeff ', '\u3164', '\u202a\u202c']) {
+    assert.equal(clean_result_title(blank), null);
+    assert.equal(count_of(form(blank).hint), 0);
+  }
+  for (const title of ['👩‍💻', '❤️', '👨‍👩‍👧 검토', '품목\u200b검토', 'می\u200cروم']) {
+    assert.equal(clean_result_title(title), title);
+    assert.equal(count_of(form(title).hint), cp(title));
+  }
+});
 // 화면의 ‘이 제목으로 저장’과 같은 경로로 한 건 저장하고, 새 저장 모듈(새로고침)로 다시 읽은 제목을 돌려준다.
 async function save_and_reopen(product_name: string, title: string) {
   const server = memory_server();

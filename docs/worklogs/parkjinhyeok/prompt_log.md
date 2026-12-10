@@ -682,7 +682,7 @@
 
 ## 2026-12-09 — 라벨링 DB 저장·팀 공유 권한(유정현 요청)
 - 작업 지시: 임시저장 본인 전용 / 결과 저장 팀원 조회·불러오기 / 타인 결과 저장본 수정·덮어쓰기·삭제 차단 / DB RLS·RPC 강제 / is_eyum_member 호환 / 정식 마이그레이션 / 대표·직원 계정 접근 테스트. 공용 사업자 권한 변경 금지, DB 적용 금지.
-- 바뀐 점: supabase/migrations/20261209000200_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
+- 바뀐 점: supabase/migrations/20261209000300_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
 - 남은 점: 실제 DB 적용·검증, 유정현 확인 요청 5건.
 
 ## 2026-12-10 — 결과 저장본 팀 공유 수정·삭제(유정현 최종 확정)

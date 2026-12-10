@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { basic_documents, classification_sources, sg_heating_row } from "./checklist";
@@ -74,10 +74,12 @@ const sections = {
   result: { no: 3, id: "review_result", title: "체크리스트", detail: "서류별 준비 상태와 남은 확인 사항" },
 } as const;
 
-function SectionHead({ section, children }: { section: (typeof sections)[keyof typeof sections]; children?: ReactNode }) {
-  return <div className={styles.section_head}>
+// 단계 제목 줄: 번호 · 제목·설명 · (임시 저장 상태) · 상태 배지. 저장 상태(status)는 배지 바로 왼쪽에 작은 회색 글씨로 둔다(2026-12-10).
+function SectionHead({ section, status, children }: { section: (typeof sections)[keyof typeof sections]; status?: ReactNode; children?: ReactNode }) {
+  return <div className={styles.section_head} data-section-head>
     <b aria-hidden="true">{section.no}</b>
     <div><h2 id={`${section.id}_title`} tabIndex={-1}>{section.title}</h2><p>{section.detail}</p></div>
+    {status}
     {children}
   </div>;
 }
@@ -188,9 +190,10 @@ export function format_time(value: string) {
   return Number.isNaN(date.getTime()) ? value : time_format.format(date);
 }
 
-// 검토 박스 맨 위의 저장 상태 한 줄. 계정에 저장하지 않는 경우(로그인 전·연결 없음)는 그렇다고 말하고, 저장 성공으로 표시하지 않는다.
-// 계정 연결 미설정(unconfigured) 안내는 이 줄에 두지 않는다. ①·② 단계 카드 맨 아래(AccountNote)와 ③ ‘검토 결과 저장’ 설명에 한 번씩 보인다.
-function SaveLine({ account, load, state, country, retry }: {
+// 단계 탭 바로 아래(본문 맨 위)에 남는, 사용자가 조치해야 할 저장 안내(2026-12-10 배치 정리): 로그인·계정 연결 안내(로그인 링크),
+// 초안 불러오기를 건너뛴 안내, 임시 저장 실패와 ‘다시 시도’. 계정 연결 미설정(unconfigured) 안내는 여기 두지 않는다
+// (①·② 단계 카드 맨 아래 AccountNote와 ③ ‘검토 결과 저장’ 설명에 한 번씩). 임시 저장 중·저장됨·첫 입력 전 안내·이어서 검토는 SaveStatus.
+function SaveAlert({ account, load, state, country, retry }: {
   account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void;
 }) {
   if (account.mode === "unconfigured") return null;
@@ -202,24 +205,140 @@ function SaveLine({ account, load, state, country, retry }: {
   if (state.status === "failed") return <span role="alert" data-save-failed>
     임시 저장하지 못했어요. 입력은 이 화면에 그대로 있어요. <button type="button" className={styles.link_button} onClick={retry}>다시 시도</button>
   </span>;
-  if (state.status === "waiting" || state.status === "saving") return <span role="status">임시 저장 중…</span>;
-  if (state.status === "saved" && state.saved_at) return <span role="status" data-saved>임시 저장됨 · {format_time(state.saved_at)}</span>;
-  return <span role="status">답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.</span>;
+  return null;
+}
+function has_alert(account: ReviewAccount, load: DraftLoad, state: SaveState) {
+  if (account.mode === "unconfigured") return false;
+  return account.mode !== "ready" || load.status === "skipped" || state.status === "failed";
 }
 
-// 단계 탭 바로 아래(본문 맨 위)의 저장 상태 줄: 이어서 검토, 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 상태·실패·다시 시도, 로그인 안내.
-// 보일 내용이 없으면(계정 연결 미설정이고 이어서 검토·재확인이 없음) 줄 자체를 그리지 않아 빈 줄·여백이 남지 않는다.
-export function SaveBar({ account, load, state, country, retry, resumed_at, recheck }: {
-  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void; resumed_at?: string; recheck?: Recheck;
+// 단계 탭 바로 아래(본문 맨 위)의 조치 안내 줄: 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 실패·다시 시도, 초안 불러오기 건너뜀, 로그인 안내.
+// 조치할 안내가 없으면 줄 자체를 그리지 않아 단계 탭과 본문 사이에 빈 줄·여백이 남지 않는다.
+export function SaveBar({ account, load, state, country, retry, recheck }: {
+  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void; recheck?: Recheck;
 }) {
-  if (account.mode === "unconfigured" && !resumed_at && !recheck?.changed && !recheck?.unmatched) return null;
+  if (!recheck?.changed && !recheck?.unmatched && !has_alert(account, load, state)) return null;
   return <div id={ids.save_line} className={styles.save_line}
     data-save-state={account.mode === "ready" && load.status === "ready" ? state.status : load.status === "skipped" ? "skipped" : account.mode}>
-    {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
     {recheck?.changed ? <span data-recheck="changed">저장한 뒤 제품 관리 정보가 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
     {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
-    <SaveLine account={account} load={load} state={state} country={country} retry={retry} />
+    <SaveAlert account={account} load={load} state={state} country={country} retry={retry} />
   </div>;
+}
+
+// 조치가 필요 없는 저장 상태(2026-12-10): ‘임시 저장 중…’·‘임시 저장됨 · 시각’(short), 첫 입력 전 자동 저장 안내(hint), ‘이어서 검토’(resumed).
+// 단계 제목 줄의 배지 바로 왼쪽에 두고, 제목·안내·배지가 한 줄에 들어가지 않으면 그 안내만 카드 맨 아래로 옮긴다(useStatusPlace).
+// 계정에 저장하지 않는 경우(로그인 전·연결 없음·불러오기 건너뜀)와 저장 실패 때는 저장 상태를 보이지 않는다(상단 SaveBar가 알린다).
+export const save_texts = {
+  saving: "임시 저장 중…",
+  saved: (at: string) => `임시 저장됨 · ${format_time(at)}`,
+  hint: "답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.",
+  resumed_label: "이어서 검토",
+  resumed: (at: string) => ` · ${format_time(at)}에 저장한 진행 상태를 불러왔어요.`,
+} as const;
+// 제목 줄 칸은 숫자 너비를 고정(tabular-nums)하므로 오전·오후 두 글만 재면 어느 시각이든 그 너비 안에 든다.
+const saved_samples = [save_texts.saved(new Date(2026, 11, 28, 22, 58).toISOString()), save_texts.saved(new Date(2026, 11, 28, 10, 58).toISOString())];
+export type StatusKind = "short" | "hint";
+export function save_status(account: ReviewAccount, load: DraftLoad, state: SaveState, resumed_at?: string) {
+  const ok = account.mode === "ready" && load.status === "ready";
+  const kind: StatusKind | null = !ok || state.status === "failed" ? null
+    : state.status === "waiting" || state.status === "saving" || (state.status === "saved" && state.saved_at) ? "short" : "hint";
+  const status = kind === null ? null
+    : state.status === "waiting" || state.status === "saving" ? <span role="status" data-save-status="saving">{save_texts.saving}</span>
+    : state.status === "saved" && state.saved_at ? <span role="status" data-saved data-save-status="saved">{save_texts.saved(state.saved_at)}</span>
+    : <span role="status" data-save-status="hint">{save_texts.hint}</span>;
+  const resumed = resumed_at ? <span data-resumed><b>{save_texts.resumed_label}</b>{save_texts.resumed(resumed_at)}</span> : null;
+  return { kind, status, resumed };
+}
+// width: 제목 줄 안내 칸에 확보할 너비(px). 저장 중과 저장됨 · 시각 중 넓은 쪽(또는 그 안내의 너비)으로 고정해 둔다.
+export type StatusPlace = { status: boolean; resumed: boolean; width: number };
+// 기본(측정 전·서버 렌더): 짧은 저장 상태는 제목 줄, 긴 안내(첫 입력 전 안내·이어서 검토)는 카드 맨 아래.
+export const default_place = (kind: StatusKind | null): StatusPlace => ({ status: kind === "short", resumed: false, width: 0 });
+
+// 글 줄 수: 요소 안 글 조각의 서로 다른 줄(세로 위치) 수.
+function line_count(element: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+  return tops.size;
+}
+// 제목 줄 안내 칸을 실제 레이아웃으로 시험해 본다(2026-12-10 후속). 지금 제목 줄의 안내 칸을 잠시 숨기고, 같은 글꼴의 시험 칸을
+// 배지 바로 앞에 넣어 ‘저장 중’과 ‘저장됨 · 시각’(가장 긴 시각) 가운데 넓은 쪽 너비로 고정한다. 그 너비에서
+//   번호·제목·안내·배지가 한 줄(줄바꿈 없음)이고, 제목과 단계 설명의 줄 수가 안내가 없을 때와 같으면 제목 줄에 둔다.
+// 아니면 카드 맨 아래. 저장 중과 저장됨은 같은 너비로 같은 판단을 하므로 바뀌어도 설명 줄 수·제목·카드 위치가 같다.
+// 모두 그리기 전(useLayoutEffect)에 하고 시험 칸은 바로 뺀다. 측정할 수 없으면 null.
+function measure_place(section_id: string, kind: StatusKind | null, resumed_at?: string): StatusPlace | null {
+  const head = document.getElementById(section_id)?.querySelector<HTMLElement>("[data-section-head]");
+  const box = head?.querySelector<HTMLElement>(":scope > div"), title = box?.querySelector<HTMLElement>("h2"), detail = box?.querySelector<HTMLElement>("p");
+  if (!head || !box || !title || !detail || !head.clientWidth) return null;
+  const badge = head.querySelector<HTMLElement>("[data-head-badge]");
+  const shown = head.querySelector<HTMLElement>("[data-save-slot=head]");
+  const shown_display = shown?.style.display ?? "";
+  if (shown) shown.style.display = "none";
+  const plain = { title: line_count(title), detail: line_count(detail) };
+  const texts = kind === "short" ? [save_texts.saving, ...saved_samples] : kind === "hint" ? [save_texts.hint] : [""];
+  // 시험 칸 하나: 이어서 검토(있으면)와 저장 상태 글. 글마다 너비를 재고 가장 넓은 너비로 고정해 한 줄인지 본다.
+  const attempt = (with_resumed: boolean, with_status: boolean) => {
+    const probe = document.createElement("span");
+    probe.className = styles.head_status;
+    probe.setAttribute("aria-hidden", "true");
+    if (with_resumed && resumed_at) {
+      const resumed = document.createElement("span"), label = document.createElement("b");
+      label.textContent = save_texts.resumed_label;
+      resumed.append(label, save_texts.resumed(resumed_at));
+      probe.append(resumed);
+    }
+    const status = document.createElement("span");
+    if (with_status) probe.append(status);
+    head.insertBefore(probe, badge);
+    let width = 0;
+    for (const text of with_status ? texts : [""]) {
+      status.textContent = text;
+      width = Math.max(width, Math.ceil(probe.getBoundingClientRect().width));
+    }
+    probe.style.minWidth = `${width}px`;
+    if (with_status) status.textContent = texts[texts.length - 1];
+    const row = box.getBoundingClientRect(), spot = probe.getBoundingClientRect(), mark = badge?.getBoundingClientRect();
+    const one_row = spot.top < row.bottom && (!mark || mark.top < row.bottom);
+    const fits = one_row && line_count(title) === plain.title && line_count(detail) === plain.detail;
+    probe.remove();
+    return fits ? width : null;
+  };
+  let place: StatusPlace = { status: false, resumed: false, width: 0 };
+  if (kind !== null) {
+    const both = resumed_at ? attempt(true, true) : null;
+    const alone = both === null ? attempt(false, true) : null;
+    if (both !== null) place = { status: true, resumed: true, width: both };
+    else if (alone !== null) place = { status: true, resumed: false, width: alone };
+  } else if (resumed_at) {
+    const alone = attempt(true, false);
+    if (alone !== null) place = { status: false, resumed: true, width: alone };
+  }
+  if (shown) shown.style.display = shown_display;
+  return place;
+}
+// 저장 상태의 자리(제목 줄 / 카드 맨 아래)와 제목 줄에 확보할 너비를 그리기 전에 정한다(useLayoutEffect). 창·글꼴이 바뀌면 다시 잰다.
+function useStatusPlace(section_id: string, kind: StatusKind | null, resumed_at?: string): StatusPlace {
+  const [place, set_place] = useState<StatusPlace>(() => default_place(kind));
+  const measure = useRef<() => void>(() => {});
+  // 렌더마다(단계·저장 상태·배지가 바뀔 때) 그리기 전에 잰다. 같은 판단이면 상태를 바꾸지 않는다.
+  useLayoutEffect(() => {
+    measure.current = () => {
+      const next = measure_place(section_id, kind, resumed_at) ?? default_place(kind);
+      set_place((old) => (old.status === next.status && old.resumed === next.resumed && old.width === next.width ? old : next));
+    };
+    measure.current();
+  });
+  useEffect(() => {
+    const run = () => measure.current();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(run);
+    const panel = document.getElementById(ids.panel);
+    if (observer && panel) observer.observe(panel);
+    void document.fonts?.ready.then(run);
+    window.addEventListener("resize", run);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", run); };
+  }, []);
+  return place;
 }
 
 // 계정 연결 미설정 안내(①·② 단계 카드 맨 아래, 작게 한 번). ③은 저장 버튼 설명(save_result_note)에 같은 문장을 둔다.
@@ -1019,6 +1138,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (hs_list_now) reveal_hs_list_title();
   });
 
+  // 임시 저장 상태의 자리(2026-12-10): 단계 제목 줄의 배지 왼쪽, 한 줄에 들어가지 않으면 카드 맨 아래.
+  const resumed_now = load.status === "ready" ? load.resumed[country.code] : undefined;
+  const inline_status = save_status(account, load, save_state, resumed_now);
+  const status_place = useStatusPlace(sections[stage].id, inline_status.kind, resumed_now);
+
   if (!active) return null;
   if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;
   if (load.status === "loading") return <p role="status" className={styles.message}>이어서 검토할 진행 상태를 불러오는 중이에요.</p>;
@@ -1057,12 +1181,19 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
     }).finally(() => { result_busy.current.delete(code); });
   }
-  const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
-  // 저장 상태 한 줄은 단계 탭 바로 아래(본문 맨 위)에 하나만 둔다. 어느 단계에서든 임시 저장 여부를 같은 자리에서 본다(계정 연결 미설정 안내는 제외).
-  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)}
-    resumed_at={resumed_at} recheck={recheck} />;
-  const account_note = <AccountNote account={account} />;
+  // 조치할 안내(재확인·저장 실패·다시 시도·불러오기 건너뜀·로그인)는 단계 탭 바로 아래 한 줄. 없으면 줄을 그리지 않는다.
+  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)} recheck={recheck} />;
+  // 임시 저장 상태·첫 입력 전 안내·이어서 검토: 제목 줄(head_status) 또는 카드 맨 아래(foot_status)에 한 번.
+  const head_items = <>{status_place.resumed && inline_status.resumed}{status_place.status && inline_status.status}</>;
+  const foot_items = <>{!status_place.resumed && inline_status.resumed}{!status_place.status && inline_status.status}</>;
+  const head_status = (status_place.resumed && inline_status.resumed) || (status_place.status && inline_status.status)
+    ? <span className={styles.head_status} data-save-slot="head" data-save-state={save_state.status}
+      style={status_place.width ? { minWidth: status_place.width } : undefined}>{head_items}</span> : null;
+  const foot_status = (!status_place.resumed && inline_status.resumed) || (!status_place.status && inline_status.status)
+    ? <p className={styles.foot_status} data-save-slot="foot" data-save-state={save_state.status}>{foot_items}</p> : null;
+  // 카드 맨 아래: 계정 연결 미설정 안내 또는 제목 줄에 들어가지 않은 저장 안내(둘은 함께 나오지 않는다)
+  const account_note = <><AccountNote account={account} />{foot_status}</>;
   // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
   const result_now = result_for(result_save, country.code, result_key);
   // 제목 입력은 연 국가에서, 저장할 수 있을 때만 보인다(저장 중·막힘·계정 없음이면 닫힌 것으로 본다).
@@ -1101,8 +1232,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   return <>
     {save_line}
     {stage === "hs" && <section id={sections.hs.id} className={styles.review_section} aria-labelledby={`${sections.hs.id}_title`}>
-      <SectionHead section={sections.hs}>
-        <span className={hs_state === "confirmed" ? styles.badge_confirmed : styles.badge_pending} data-hs-state={hs_state}>{hs_badge}</span>
+      <SectionHead section={sections.hs} status={head_status}>
+        <span className={hs_state === "confirmed" ? styles.badge_confirmed : styles.badge_pending} data-hs-state={hs_state} data-head-badge>{hs_badge}</span>
       </SectionHead>
       <div className={styles.card}>
         <div className={styles.columns}>
@@ -1149,9 +1280,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
-      <SectionHead section={sections.traits}>
+      <SectionHead section={sections.traits} status={head_status}>
         {/* 탭에서 뺀 ② 상태(2026-12-06 3안): 질문이 있으면 답변 수, 없으면 ‘추가 질문 없음’. 첫 질문을 고르는 중이면 아래 카드가 알린다. */}
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state data-head-badge>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
         view={title_of(question)} last={is_last_question(card_flow, questions, answers, next_id)} finding={finding}
@@ -1168,8 +1299,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     </section>}
 
     {stage === "result" && <section id={sections.result.id} className={styles.review_section} aria-labelledby={`${sections.result.id}_title`}>
-      <SectionHead section={sections.result}>
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
+      <SectionHead section={sections.result} status={head_status}>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-head-badge>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
       </SectionHead>
       {/* 답을 바꿔 새 질문이 생기는 등 미답 질문이 있어도 체크리스트를 그린다. 답에 의존하는 행만 판정 대기와 답이 필요한 질문으로 남는다. */}
       {unanswered.length > 0 && <div className={styles.card} data-checklist="partial" role="status">
@@ -1189,6 +1320,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
           ...(evidence_ready ? { attach: attach_evidence, retry: retry_evidence, pending: evidence_pending } : {}) }}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
+        {foot_status}
       </ChecklistResult>
     </section>}
   </>;

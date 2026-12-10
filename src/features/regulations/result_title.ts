@@ -9,6 +9,8 @@ import { countries } from "@/lib/workspace_navigation";
 export const result_title_max = 120;
 
 const pad = (value: number) => String(value).padStart(2, "0");
+// 폭 없는 공백·조합 제어 문자뿐인 값은 빈 제목이다. 실제 글자와 같이 쓰인 결합자와 이모지 변형 선택자는 보존한다.
+const has_title_text = (text: string) => /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u.test(text);
 // 기기 현지 날짜(YYYY-MM-DD). toISOString은 UTC라 한국 오전 9시 전에는 전날이 되므로 쓰지 않는다.
 export function local_date(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -16,6 +18,7 @@ export function local_date(date: Date) {
 
 // 제목 정리: 줄바꿈·탭 등 제어 문자를 공백으로 바꾸고, 연속 공백을 한 칸으로 줄이고, 앞뒤 공백을 뺀다(길이 제한은 보지 않음).
 export function normalize_result_title(text: string) {
+  if (!has_title_text(text)) return "";
   return text.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
 }
 // 정리한 제목의 글자 수(코드 포인트). 입력칸 안내와 clean_result_title이 같은 값을 쓴다.
@@ -40,9 +43,9 @@ export function clean_result_title(text: string): string | null {
   return value && [...value].length <= result_title_max ? value : null;
 }
 
-// 목록·상세에 보일 제목. 예전 이력(title 없음)은 기본 형식으로 만든다.
+// 목록·상세·PDF에서 제목이 없거나 보이는 글자가 없는 예전 이력은 기본 형식으로 보인다.
 export function title_of(summary: { title?: string | null; product_name: string; country: string; saved_at: string }) {
-  if (summary.title) return summary.title;
+  if (summary.title && has_title_text(summary.title)) return summary.title;
   const date = new Date(summary.saved_at);
   const name = countries.find((item) => item.code === summary.country)?.name ?? summary.country;
   return Number.isNaN(date.getTime()) ? `${summary.product_name} · ${name}` : default_result_title(summary.product_name, name, date);

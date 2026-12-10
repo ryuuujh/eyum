@@ -19,7 +19,7 @@ import {shared_link_of} from '../services/save_session.ts';
 import {create_fake_db} from './helpers/fake_supabase.mjs';
 import {ctx,info,demo_product} from './helpers/work_fixture.mjs';
 const src=f=>readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
-const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');
+const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000300_label_works_team_share.sql',import.meta.url),'utf8');
 function product(settings={}){
  const d=JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
  d.components=[d.components[0]];d.fields=d.fields.filter(f=>!f.component||f.component===d.components[0].name);
