@@ -37,13 +37,38 @@ export function gtin_ok(digits: string): boolean {
   return (10 - (sum % 10)) % 10 === Number(digits.at(-1));
 }
 
+const NEG = /없|아님|아니|불검출|미사용|무첨가|해당\s*없|미해당|\bnot?\b|\bnone\b|\bfree\b|without|✕|[x×]\s*$/i;
+/** 뜻으로 고르는 칸: (값, 근거 글) → 근거가 그 값을 뜻하는가 */
+const MEANING: Record<string, (value: string, text: string) => boolean> = {
+  storage_condition: (v, raw) => {
+    // '개봉 후 냉장 보관'은 뜯은 뒤의 조건이라 보관 조건이 아니다
+    const t = raw.replace(/개봉\s*(?:후|한\s*뒤)[^.,\n/]*|after\s*opening[^.,\n/]*/gi, ' ');
+    const has = { 상온: /상온|실온|room\s*temp|ambient|서늘|직사광선/i.test(t), 냉장: /냉장|chill|refrigerat|keep\s*cool|0\s*[~\-–]\s*10\s*[°℃]/i.test(t), 냉동: /냉동|frozen|freez|[-−–]\s*18\s*[°℃]/i.test(t) } as Record<string, boolean>;
+    return !!has[v] && Object.entries(has).every(([k, on]) => k === v || !on);
+  },
+  date_type: (v, t) => {
+    const use = /소비\s*기한|use\s*by|expir/i.test(t), best = /품질\s*유지\s*기한|best\s*before|best\s*by/i.test(t);
+    return v === '소비기한' ? use && !best : v === '품질유지기한' ? best && !use : true;
+  },
+  finished_country: (v, t) => {
+    // 원재료 줄의 원산지('쌀(국산)')는 완제품 제조국이 아니다
+    if (/원재료|원료|ingredient/i.test(t) && !/제조국|made\s*in|product\s*of|country\s*of\s*origin/i.test(t)) return false;
+    if (/^(?:대한민국|한국)$/.test(v)) return /대한민국|한국|국내\s*(?:제조|생산)|국산|korea/i.test(t);
+    return squeeze(t).includes(squeeze(v));
+  },
+  halal: (v, t) => /할랄|halal/i.test(t) && (v === '없음') === NEG.test(t),
+  animal_ingredient: (v, t) => (v === '없음' ? NEG.test(t) || /식물성|비건|vegan|plant[\s-]*based/i.test(t) : v === '있음' ? !NEG.test(t) : true),
+  steamed: (v, t) => /증숙|찐|쪄|steam/i.test(t) && (v === '아니오') === NEG.test(t),
+};
+
 export const GROUND_HOLD = {
   missing: '자료에서 이 값의 근거를 찾지 못함. 자료를 보고 맞으면 체크',
   number: (n: string) => `값의 숫자 ${n}이(가) 근거 문장에 없음. 자료를 보고 맞으면 체크`,
   text: (t: string) => `'${t}'이(가) 자료에 없는 글자. 자료를 보고 맞으면 체크`,
   other_component: '다른 구성품 구역에 적힌 값. 이 구성품의 값이 맞으면 체크',
-  other_product: (name: string) => `다른 제품 이름(${name}) 아래에 적힌 값. 이 제품의 값이 맞으면 체크`,
+  other_product: (name: string) => `다른 제목(${name}) 아래에 적힌 값. 이 제품의 값이 맞으면 체크`,
   rival: (label: string) => `자료의 ${label} 줄에 적힌 값. 칸이 맞는지 확인하고 체크`,
+  meaning: '근거 문장이 이 값을 뜻하는지 알 수 없음. 자료를 보고 맞으면 체크',
   gtin: '바코드 끝자리 검증이 맞지 않음. 자료를 보고 확인',
 };
 
@@ -111,6 +136,13 @@ export function hold_ungrounded(changes: Change[], sources: string[], opts: { co
       const pieces = value.split(/[,;·ㆍ/()（）[\]\n:：]|\s및\s/).map((p) => p.trim()).filter((p) => /[가-힣A-Za-z]/.test(p) && squeeze(p).length >= 2);
       const bad = pieces.find((p) => !in_source(p) && !(/산$/.test(p) && in_source(p.replace(/산$/, ''))));
       if (bad) return hold(GROUND_HOLD.text(bad.slice(0, 20)));
+    }
+    // 12/10 채채: "다른 큰 오류도 바로 수정" — 뜻으로 고르는 값(보관 조건 · 기한 종류 · 제조국 · 있음/없음)은 근거 자리만 보고 값은 보지 않았다 ('냉동 보관' 근거에 '상온').
+    //  → 근거 줄에 그 값을 뜻하는 말이 있을 때만 미리 체크한다. 뜻이 갈리거나 말이 없으면 사람이 본다
+    const meant = MEANING[field];
+    if (meant) {
+      const text = spots.map((s) => (s.main ? lines.slice(s.from, s.to + 1).join(' ') : evidence)).concat(by_evidence ? [evidence] : []).join(' ').normalize('NFKC');
+      if (!meant(value.trim(), text)) return hold(GROUND_HOLD.meaning);
     }
     if (field === 'gtin') { const d = value.replace(/\D/g, ''); if (d && !gtin_ok(d)) return hold(GROUND_HOLD.gtin); }
 

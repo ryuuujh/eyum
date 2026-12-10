@@ -2,8 +2,9 @@
 // 글자 · 숫자 덩어리만 비교하고 괄호 · 쉼표 · 띄어쓰기 같은 기호 차이는 무시한다. 화면 표시용이라 저장 · AI 호출 없음.
 export type Piece = { text: string; diff: boolean };
 
-const WORD = /\p{N}(?:[.,]?\p{N})*|\p{L}+/gu;   // 숫자 덩어리와 글자 덩어리를 따로 (250kcal → 250 · kcal)
-const key = (w: string) => w.normalize('NFKC').toLowerCase().replace(/,/g, '');
+// 12/10 PR #50 후속 6(정현님): '-18 °C' ⇄ '18 °C', '<5' ⇄ '>5'가 같은 값으로 보였다 → 숫자 앞의 부호 · 부등호는 숫자와 한 덩어리로 견준다 ('10-18'의 '-'는 범위, '- 16팩'의 '-'는 머리 기호라 붙이지 않는다)
+const WORD = /(?<![\p{L}\p{N}])(?:[-−]|[<>≤≥]\s?)\p{N}(?:[.,]?\p{N})*|\p{N}(?:[.,]?\p{N})*|\p{L}+/gu;   // 숫자 덩어리와 글자 덩어리를 따로 (250kcal → 250 · kcal)
+const key = (w: string) => w.normalize('NFKC').toLowerCase().replace(/[,\s]/g, '').replace(/−/g, '-');
 
 function split(text: string) {
   const parts: { text: string; word: boolean }[] = [];

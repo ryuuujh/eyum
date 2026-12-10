@@ -131,3 +131,67 @@ test('새 구성품의 값도 근거 자리를 본다 · 끝에 숫자가 붙은
   for (const [en, ko] of [['Leek Sesame Garnish', '대파 참깨 고명 2'], ['Sauce', '소스 12'], ['Rice Cakes', '조랭이떡 2']]) assert.equal(CM.name_match_score(en, ko), -Infinity, `${en} ⇄ ${ko}`);
   assert.ok(CM.name_match_score('Rice Cakes', '떡볶이떡-S') >= 2);
 });
+
+// 12/10 채채: "이름표 없이 꾸민 제목이 다른 제품인지 구분 못 하는 건 큰 오류 아니야?" — 제품명 이름표가 없는 제목 아래의 값
+test('이름표 없는 다른 제목(꾸민 줄 · 규격이 적힌 줄 · 혼자 선 줄) 아래의 값은 미리 체크되지 않고, 흔한 문서 제목 · 이 제품 제목 아래 값은 체크된다', async () => {
+  const titles = ['[가상 라면]', '■ 가상 라면', '2. 가상 라면', '- 가상 라면 -', '가상 라면', '가상 라면 120g', '가상 라면 120g 4입', '★ 가상 라면 ★', '가상 라면 (매운맛)', '<가상 라면 제품 정보>', '가상 라면 표시사항', '가상 라면 포장 사양', `${P} 매운맛`, `[${P} 300g]`, `${P} 2인분`, '【가상 라면 120g】', '*** 가상 라면 ***', '가상 라면 시험성적서','Virtual Ramen 120g','[Virtual Ramen]', '가상 라면:', '② 가상 라면', '가상 라면 / Virtual Ramen'];
+  const ctx: [string, (t: string) => string][] = [['A', (t) => `제품명: ${P}\n식품유형: 떡류\n\n${t}\n`], ['B', (t) => `${P}\n식품유형: 떡류\n\n${t}\n`], ['C', (t) => `${t}\n`], ['D', (t) => `안녕하세요. ${P} 자료 보내드립니다.\n보관방법: 실온 보관\n\n${t}\n`]];
+  const fs: F[] = [{ key: ':date_period', scope: P, value: '6개월', evidence: '소비기한: 6개월' }, { key: ':units_per_ctn', scope: P, value: '16', evidence: '입수: 16팩' }, { key: ':amount', scope: '조랭이떡', value: '120 g × 1', evidence: '조랭이떡 120 g' }];
+  const body = '소비기한: 6개월\n입수: 16팩\n조랭이떡 120 g\n지방 3 g';
+  for (const t of titles) for (const [cn, c] of ctx) for (const f of fs) { const r = await run(c(t) + body, [f]); assert.equal(r.selected(f.key), false, `${cn} ${t} ${f.key}`); }
+  const oks = ['[표시사항]', '■ 포장 정보', '2. 보관 및 유통', `[${P}]`, `■ ${P} 166g`, '- 물류 -', '[조랭이떡]', '■ 제품 개요', '<수출 포장 사양>', '1. 일반 사항', '[기본 정보]', '■ 박스 정보', '[CTN]', '■ 팔레트', '[Packing]', '■ Shelf life', '[담당자 확인]', '2. 납품 조건'];
+  for (const t of oks) for (const [cn, c] of ctx.filter((x) => x[0] !== 'C')) for (const f of fs.slice(0, 2)) { const r = await run(c(t) + body, [f]); assert.equal(r.selected(f.key), true, `정상 ${cn} ${t} ${f.key} ${r.holds[r.keys[0]] ?? ''}`); }
+  const body2 = '소비기한: 6개월\n입수: 16팩';
+  const docs: string[] = (() => { const body = body2; return [
+ `가상식품\n\n안녕하세요. ${P} 포장 사양 보내드립니다.\n\n${body}\n\n감사합니다.\n홍길동 드림`,
+ `가상식품 주식회사\n포장 사양서\n\n제품명: ${P}\n${body}`,
+ `${P}\n\n포장 정보\n${body}`,
+ `${P} 166g\n\n표시사항\n식품유형: 떡류\n\n유통 정보\n${body}`,
+ `[${P}] 포장 사양\n\n1) 박스\n${body}`,
+ `${P} 표시사항\n\n■ 기본\n식품유형: 떡류\n■ 유통\n${body}`,
+ `${P} (조랭이떡, 소스 포함)\n${body}`,
+ `수신: 혜윰\n제목: ${P} 자료 전달\n\n아래 내용 확인 부탁드립니다\n\n${body}`,
+ `${P}\n맛있게 매콤한 떡볶이\n${body}`,
+ `[조각 1]\n${P}\n맛있는 한 끼\n[조각 2]\n${body}`,
+ `${P} 포장 사양\n\n수출용\n${body}`,
+ `${P}\n\n확인 필요\n${body}`,
+ `${P}\n\n대한민국\n${body}`,
+ `${P}\n\n떡류\n${body}`,
+ `${P} 166g × 16\n\n${body}`,
+ `★ ${P} ★\n${body}`,
+ `제품: ${P}\n\n※ 참고\n${body}`,
+ `${P} 자료입니다.\n\n홍길동 과장\n${body}`,
+ `안녕하세요\n\n${P} 건으로 연락드립니다\n\n가상물류 담당 김철수\n\n${body}`,
+ `${P}\n\nCarton\n${body}`,
+ `${P}\n\n외박스 (16입)\n${body}`,
+ `${P}\n\n조랭이떡 120g\n고명 5g\n${body}`,
+]; })();
+  for (const d of docs) for (const f of fs.slice(0, 2)) { const r = await run(d, [f]); assert.equal(r.selected(f.key), true, `정상 자료 ${JSON.stringify(d).slice(0, 60)} ${f.key} ${r.holds[r.keys[0]] ?? ''}`); }
+});
+
+// 12/10 채채: "다른 큰 오류도 바로 수정" — 뜻으로 고르는 값
+test('보관 조건 · 기한 종류 · 제조국 · 있음/없음 값은 근거 문장이 그 값을 뜻할 때만 미리 체크된다', async () => {
+  const C = '조랭이떡';
+  const bad: [string, string, string, string, string?][] = [
+ [':storage_condition', '상온', '보관방법: 냉동 보관(-18℃ 이하)', '보관방법: 냉동 보관(-18℃ 이하)'], [':storage_condition', '냉장', '보관방법: 실온 보관. 개봉 후 냉장 보관', '보관방법: 실온 보관. 개봉 후 냉장 보관'],
+ [':storage_condition', '냉동', '보관방법: 냉장 또는 냉동 보관', '보관방법: 냉장 또는 냉동 보관'], [':storage_condition', '상온', '식품유형: 떡류', '식품유형: 떡류'], [':storage_condition', '냉장', 'Keep frozen', 'Keep frozen'],
+ [':date_type', '소비기한', '품질유지기한: 12개월', '품질유지기한: 12개월'], [':date_type', '품질유지기한', '소비기한: 6개월', '소비기한: 6개월'], [':date_type', '소비기한', '유통기한: 6개월', '유통기한: 6개월'], [':date_type', '소비기한', 'Best before: 12 months', 'Best before: 12 months'],
+ [':finished_country', '대한민국', '원재료: 쌀(국산), 정제소금', '원재료: 쌀(국산), 정제소금'], [':finished_country', '대한민국', '제조국: 베트남', '제조국: 베트남'], [':finished_country', '베트남', 'Made in Korea', 'Made in Korea'],
+ [':halal', '있음', '할랄 인증: 없음', '할랄 인증: 없음'], [':halal', '없음', 'HALAL 인증 제품', 'HALAL 인증 제품'], [':halal', '있음', '식품유형: 떡류', '식품유형: 떡류'],
+ [':animal_ingredient', '없음', '원재료: 쌀, 쇠고기 엑기스', '원재료: 쌀, 쇠고기 엑기스', C], [':animal_ingredient', '있음', '동물성 원료: 없음', '동물성 원료: 없음', C],
+ [':steamed', '예', '증숙 여부: 아니오', '증숙 여부: 아니오', C], [':steamed', '아니오', '공장에서 증숙하여 제조', '공장에서 증숙하여 제조', C], [':steamed', '예', '식품유형: 떡류', '식품유형: 떡류', C]];
+  const good: typeof bad = [
+ [':storage_condition', '상온', '보관방법: 실온 보관. 개봉 후 냉장 보관', '보관방법: 실온 보관. 개봉 후 냉장 보관'], [':storage_condition', '냉동', '보관방법: 냉동 보관(-18℃ 이하)', '보관방법: 냉동 보관(-18℃ 이하)'], [':storage_condition', '상온', '직사광선을 피해 서늘한 곳에 보관', '직사광선을 피해 서늘한 곳에 보관'], [':storage_condition', '냉장', 'Keep refrigerated (0~10℃)', 'Keep refrigerated (0~10℃)'],
+ [':date_type', '소비기한', '소비기한: 6개월', '소비기한: 6개월'], [':date_type', '품질유지기한', 'Best before: 12 months', 'Best before: 12 months'],
+ [':finished_country', '대한민국', '제조국: 대한민국', '제조국: 대한민국'], [':finished_country', '대한민국', 'Made in Korea', 'Made in Korea'], [':finished_country', '대한민국', '원산지: 한국', '원산지: 한국'],
+ [':halal', '있음', 'HALAL 인증 제품', 'HALAL 인증 제품'], [':halal', '없음', '할랄 인증: 없음', '할랄 인증: 없음'],
+ [':animal_ingredient', '없음', '동물성 원료: 없음', '동물성 원료: 없음', C], [':animal_ingredient', '있음', '동물성 원료: 쇠고기 엑기스 사용', '동물성 원료: 쇠고기 엑기스 사용', C],
+ [':steamed', '예', '공장에서 증숙하여 제조', '공장에서 증숙하여 제조', C], [':steamed', '아니오', '증숙 여부: 아니오', '증숙 여부: 아니오', C]];
+  for (const [list, want] of [[bad, false], [good, true]] as const) for (const [k, v, line, e, sc] of list) {
+    const pre = sc ? `제품명: ${P}\n구성품: ${sc}\n` : `제품명: ${P}\n`;
+    const r = await run(pre + line, [{ key: k, scope: sc ?? P, value: v, evidence: e }]);
+    // 지금 값과 같아 바뀔 내용이 없는 칸은 목록에 없다 (정상 쪽에서만 건너뜀)
+    if (want && !r.all.some((c: { key: string }) => c.key === r.keys[0])) continue;
+    assert.equal(r.selected(k), want, `${k} ${v} | ${line} | ${r.holds[r.keys[0]] ?? ''}`);
+  }
+});

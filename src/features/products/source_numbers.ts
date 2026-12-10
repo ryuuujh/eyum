@@ -14,7 +14,7 @@
 //   · 값 앞에 적힌 기준('1회 제공량당' …)이 읽은 기준('100g당')과 다르면 보류. 읽은 기준의 양(100g)이 원문 어디에도 없으면 보류
 import type { Change } from './change';
 import { check_nutrition } from './nutrition_check';
-import { strip_unclear } from './word_check';
+import { has_variant_mark, other_variant_name, same_name_base, strip_unclear } from './word_check';
 import { PRODUCT_NAME_LINE } from './read_compare';
 import { same_product_name } from './extract';
 import { LABEL_NUT_NAMES, component_nutrient_amount, label_nutrition_basis, parse_label_nutrition } from './form';
@@ -363,16 +363,77 @@ export function section_tools(lines: string[], components: (string | null | unde
 
   // 12/10 5차 뒤 스스로 점검: 한 자료에 다른 제품이 같이 적혀 있으면('제품명: 가상 라면' 아래) 그 아래 값이 이 제품 값으로 들어갔다
   const raw_products = products.filter((n): n is string => !!n?.trim());
-  /** 값 위로 올라가며 처음 만나는 제품명 줄이 다른 제품이면 그 이름 */
+  // 12/10 채채: "이름표 없이 꾸민 제목이 다른 제품인지 구분 못 하는 건 큰 오류 아니야?" — '[가상 라면]' · '■ 가상 라면' · '가상 라면 120g' 아래의 값이 345가지 모두 미리 체크됐다.
+  //  → 제품명 이름표가 없어도 '제목 자리의 줄'(꾸민 줄 · 빈 줄 뒤에 혼자 선 짧은 줄)을 본다. 흔한 문서 낱말 · 등록된 제품 · 구성품 이름으로 설명되지 않는 이름이 남으면 모르는 제목이고, 그 아래 값은 미리 체크하지 않는다.
+  //    값 위로 올라가다 이 제품 이름이 적힌 줄을 먼저 만나면 이 제품 자리다 (메일 첫 줄 '… 테스트 떡볶이 포장 사양 보내드립니다').
+  const GENERIC = /시험|성적서?|검사|분석|결과|영양|성분|항목|단위|함량|기준|비고|참고|참조|완제품|제품|상품|원재료|원료|알레르기|알러지|보관|유통|소비|품질|유지|기한|제조|포장|표시|주의|조리|정보|사항|사양|내용량?|규격|특성|일반|기타|개요|물류|수출|수입|인증|취급|사용|섭취|방법|안내|조건|납품|담당자?|확인|박스|상자|팔레트|파렛트|카톤|외박스|내박스|개별|치수|크기|중량|무게|수량|입수|적재|운송|배송|선적|라벨|디자인|전개도|문구|영문|국문|한글|번역|첨부|파일|자료|요청|회신|답변|문의|공지|메모|요약|목록|리스트|상세|세부|추가|변경|수정|최종|버전|날짜|일자|연락처|서명|바코드|코드|번호|원산지|국가|보존|해동|냉동|냉장|실온|상온|특이|공통|전체|구성품?|세트|본품|관련|대한|위한|총|순|아래|다음|기본|표\b|및|\b(?:test|report|results?|nutrition(?:al)?|analysis|items?|units?|products?|facts|ingredients?|allergens?|storage|packag(?:e|ing)|packing|labels?|general|information|info|notes?|specs?|specifications?|directions?|cautions?|warnings?|lists?|cartons?|ctn|box(?:es)?|pallets?|shelf|life|sizes?|weights?|dimensions?|details?|summary|memo|contact|dates?|export|shipping|logistics|barcode|codes?|hs|origin|country|packs?|outer|inner|quantity|qty|total|common|and|of|the|for|net|gross|kg|g|mg|ml|l|cm|mm|ea|pcs)\b/gi;
+  const leftover = (v: string) => v.normalize('NFKC').replace(BASIS_TEXT, ' ').replace(/\d+(?:[.,]\d+)?\s*(?:kg|mg|g|ml|l|cm|mm|ea|pcs|개입|개|팩|입|봉|매|장|병|캔|박스|상자|단|회|당|%)*(?![a-z])/gi, ' ').replace(/(?:^|\s)(?:당|per)(?=\s|$)/gi, ' ').replace(GENERIC, ' ').replace(/[^\p{L}]+/gu, '');
+  const COMPANY = /주식회사|㈜|\(주\)|유한회사|농업회사법인|영농조합|(?:식품|푸드|상사|물산|산업|유통|무역|컴퍼니)\s*$|\b(?:foods?|co\.?,?\s*ltd\.?|inc\.?|corp\.?|company|trading)\s*$/i;
+  // 사람 직함 · 나라 · 식품유형('떡류')처럼 혼자 적혀도 제품 이름이 아닌 줄
+  const NOT_A_NAME = /(?:과장|대리|팀장|부장|차장|사원|주임|이사|대표|실장|매니저|담당|manager)\s*$|^(?:대한민국|한국|국산|국내산|republic of korea|south korea|korea|made in [a-z ]+)$|^[가-힣]{1,6}류$/i;
+  const SENTENCE_END = /(?:니다|세요|어요|아요|해요|드림|올림|배상|님|께|요|함|음|임)\s*[.!~^)]*\s*$/;
+  const SYMBOL_EDGE = /^[\s[\]<>【】《》「」()（）■□▶▷●◆◇○#*▣◎★☆※=~\-–—·•①-⑳]+|[\s[\]<>【】《》「」()（）■□▶▷●◆◇○#*▣◎★☆※=~\-–—·•:：]+$/g;
+  const blank = (j: number) => j < 0 || j >= lines.length || !lines[j].trim();
+  /** 제목 자리의 줄이면 거기 적힌 글 (아니면 null) */
+  const title_at = (j: number): string | null => {
+    const line = lines[j];
+    if (!line.trim() || line.length > 60 || /[|\t]/.test(line) || /^\s*\[조각 \d+\]\s*$/.test(line) || /판독 불가|읽지 않은 조각/.test(line)) return null;
+    if (SECTION_HEAD.test(line) || line.match(ANY_NUTRIENT) || pure_basis(line)) return null;
+    const inner = line.replace(/^\s*\d{1,2}\s*[.)]\s*(?=[^\d\s])/, '■ ').replace(SYMBOL_EDGE, '').replace(SYMBOL_EDGE, '');
+    if (!inner || /[:：]/.test(inner)) return null;
+    const decorated = heading_name(line) != null || inner.length < line.trim().length;
+    if (decorated) return inner;
+    // 꾸미지 않은 줄: 빈 줄(또는 글의 처음) 뒤에 혼자 서 있고 바로 아래에 글이 이어지는 짧은 줄만 제목 자리로 본다
+    if (/[,，]/.test(line) || SENTENCE_END.test(line) || /[.。]\s*$/.test(line)) return null;
+    // 규격 · 맛이 적힌 줄('가상 라면 120g')은 이어 적혀 있어도 제목 자리로 본다. 그 밖의 줄은 빈 줄 뒤에 혼자 서 있을 때만
+    // 단, 바로 윗줄도 그런 줄이면 양을 늘어놓은 목록이다 ('조랭이떡 120g' / '고명 5g')
+    if (has_variant_mark(line)) return !blank(j - 1) && has_variant_mark(lines[j - 1]) && !/[:：|\t]/.test(lines[j - 1]) ? null : inner;
+    // '가상 라면 표시사항' · '가상 라면 포장 사양'처럼 문서 이름으로 끝나는 줄도 제목 자리다
+    if (!/\d/.test(line) && squeeze(line).length <= 30 && /(?:표시\s*사항|사양서?|성적서|영양\s*성분표?|영양\s*정보|제품\s*정보|라벨|전개도|스펙|spec(?:ification)?s?|label)\s*$/i.test(line)) return inner;
+    if (!blank(j - 1) || blank(j + 1) || squeeze(line).length > 20 || /\d/.test(line)) return null;
+    return inner;
+  };
+  // 제품 이름 뒤에 구성품을 적은 제목('테스트 떡볶이 (조랭이떡, 소스 포함)')은 이 제품이다
+  const part_words = [...new Set(components.flatMap((n) => [n ?? '', ...(n ?? '').split(/\s+/)]).map(squeeze).filter((w) => w.length >= 2))].sort((a, b) => b.length - a.length);
+  const without_parts = (v: string) => part_words.reduce((t, w) => t.split(w).join(''), v.toLowerCase()).replace(/포함|동봉|별첨|구성|세트/g, '');
+  /** 등록된 이름 + 내용량('테스트 떡볶이 166g')과 용량 · 묶음 수 · 맛이 어긋나는 이름인가 ('테스트 떡볶이 300g') */
+  const other_size = (name: string) => raw_products.some((p) => other_variant_name(name, p));
+  /** 값 위로 올라가며 처음 만나는 제품명 줄 · 제목 줄이 다른 제품(모르는 이름)이면 그 이름 */
   const other_product_above = (line: number): string | null => {
     if (!raw_products.length) return null;
     for (let j = line; j >= 0; j--) {
-      if (!PRODUCT_NAME_LINE.test(lines[j]) || /[|\t]/.test(lines[j])) continue;
-      const name = lines[j].replace(PRODUCT_NAME_LINE, '').trim();
-      if (!name) continue;
-      // '시료명: 조랭이떡'처럼 등록된 구성품 이름이 적힌 줄은 제품명 줄이 아니다 (구성품 구역 제목)
-      if (comp_names.some((n) => squeeze(name).includes(n))) continue;
-      return raw_products.some((p) => same_product_name(name, p)) ? null : name;
+      const raw = lines[j];
+      if (PRODUCT_NAME_LINE.test(raw) && !/[|\t]/.test(raw)) {
+        const name = raw.replace(PRODUCT_NAME_LINE, '').trim();
+        if (!name) continue;
+        // '시료명: 조랭이떡'처럼 등록된 구성품 이름이 적힌 줄은 제품명 줄이 아니다 (구성품 구역 제목)
+        if (comp_names.some((n) => squeeze(name).includes(n))) continue;
+        return raw_products.some((p) => same_product_name(name, p)) && !other_size(name) ? null : name;
+      }
+      if (j === line) continue;   // 값이 적힌 줄 자체는 제목이 아니다
+      const sq = squeeze(raw);
+      if (!sq) continue;
+      const title = title_at(j);
+      const mine = raw_products.find((p) => sq.includes(squeeze(p)));
+      if (mine) {
+        if (title == null) {
+          // 문장 속의 이 제품 이름: 바로 뒤에 맛이 붙어 있으면('테스트 떡볶이 매운맛 자료') 이 제품이라고 할 수 없어 더 위를 본다
+          const after = sq.slice(sq.indexOf(squeeze(mine)) + squeeze(mine).length);
+          if (/^[가-힣]{1,3}맛/.test(after)) continue;
+          return null;
+        }
+        if (other_size(title)) return title;
+        if (same_product_name(title, mine)) return null;
+        const rest = leftover(title.replace(new RegExp(mine.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'i'), ' '));
+        if (without_parts(rest).length < 2 && !other_variant_name(title, mine)) return null;
+        return title;
+      }
+      if (title == null) continue;
+      // 이름 몸통이 같은 제목('가상 떡볶이 100g × 2' ⇄ 등록 이름 '가상 떡볶이 100g 2팩')은 규격 · 맛이 어긋날 때만 다른 제품이다
+      if (raw_products.some((p) => same_name_base(title, p))) return other_size(title) ? title : null;
+      if (comp_names.some((n) => squeeze(title).includes(n))) continue;
+      if (COMPANY.test(title) || NOT_A_NAME.test(title.trim())) continue;
+      if (leftover(title).length >= 2) return title;
     }
     return null;
   };
@@ -464,7 +525,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       if (o.note && !said.includes(o.note)) { reason ||= `${shown}: 자료에는 '${o.noted}'처럼 정확한 값이 아닌 표기로 적힘`; continue; }
       if (scope_fit === false) { reason ||= `${shown}: 다른 구성품 칸의 값`; continue; }
       if (scope_fit !== true && section_of(o, mine) === false) { reason ||= `${shown}: 다른 구성품 구역에 적힌 값`; continue; }
-      if (other_product_above(o.line)) { reason ||= `${shown}: 다른 제품 이름(${other_product_above(o.line)!.slice(0, 30)}) 아래에 적힌 값`; continue; }
+      if (other_product_above(o.line)) { reason ||= `${shown}: 다른 제목(${other_product_above(o.line)!.slice(0, 30)}) 아래에 적힌 값`; continue; }
       if (!mine && in_component_section(o)) { reason ||= `${shown}: 구성품 구역에 적힌 값(완제품 값인지 알 수 없음)`; continue; }
       // 같은 줄에 그 영양소의 다른 값이 같이 있으면(칸이 여러 개인 표) 그 값만의 기준(표 머리의 기준 칸 · 같은 칸에 적힌 기준)이나 구성품 칸으로 가려져야 한다.
       //  표 위에 한 번 적힌 기준('100g당')은 줄 전체의 기준이라 칸을 가르지 못한다 (12/10 3차: 고명 칸의 값이 '100g당'이 맞다는 이유로 통과했다)
