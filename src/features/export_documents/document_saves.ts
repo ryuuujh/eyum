@@ -1,4 +1,4 @@
-// CI/PL 문서 저장소 (2026-12-10 대시보드 저장 권한 공지 반영, 마이그레이션 20261210000100_export_document_saves.sql)
+// CI/PL 문서 저장소 (2026-12-10 대시보드 저장 권한 공지 반영, 마이그레이션 20261210000200_export_document_saves.sql)
 //   - 임시 저장: 작성한 계정 본인만 보고 불러온다 (export_document_drafts, RLS가 본인 행만).
 //   - 저장한 결과: 혜윰 팀원 모두가 조회·불러오기·수정·삭제한다 (export_document_results). 삭제는 삭제 표시(deleted_at).
 //     고칠 때는 불러온 순번(revision)과 같을 때만 고친다 → 다른 팀원이 먼저 고쳤으면 ResultConflictError.

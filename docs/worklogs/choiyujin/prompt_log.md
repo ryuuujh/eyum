@@ -1439,3 +1439,9 @@
   - `fta_origin.ts`: "Korea, Rep."·"Rep. of Korea"·"KOREA (REP.)"도 한국(국가 확인 불가로 저장이 막히던 문제). 북한 표기는 그대로 한국 아님
   - 시험: `tests/pr48_followup_scan_test.mts` 6건. 검토자 시험 `qa48_account_followup_test.mts`의 기대값을 'old A' → 'new A'로 바꿈(A 자리 쓰기가 막힌 동안 B 저장이 실패로 알리고 공통 자리를 지켜, A가 마지막에 입력한 값으로 돌아옴). `pr48_11ad282_test.mts`의 용량 계산에 순서 표시 길이 포함. 명세 PI 표·자동 저장·임시 저장·원산지·검증 행
 - 남은 점: 화면에서 PI 파일 열기·덮어쓰기 경합 안내 확인, 실제 Supabase 조건부 update 확인, DB 마이그레이션 번호 조율(HOME #51과 같은 번호)
+
+## 2026-12-10 / PR #48 마이그레이션 번호 변경
+
+- 요청: HOME #51과 같은 마이그레이션 번호(20261210000100)를 쓰는 문제 — 우리 쪽 번호를 바꾼다
+- 바뀐 점: `supabase/migrations/20261210000100_export_document_saves.sql` → `20261210000200_export_document_saves.sql`(내용 그대로, git mv). `document_saves.ts` 머리 주석·명세 임시 저장 행의 파일 이름. HOME #51 `20261210000100_eyum_member_names.sql`과 서로 참조하지 않아 순서는 상관없음. 열린 PR(#48·#51·#52)과 원격 브랜치에 `20261210000200`을 쓰는 파일 없음
+- 남은 점: 팀 DB 적용은 DB 담당이 develop 머지 후 진행(이전 조회에서 `export_document_*` 표 없음 = 아직 적용 전이라 이름 변경으로 적용 이력이 어긋나지 않음)
