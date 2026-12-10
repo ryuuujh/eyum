@@ -14,7 +14,7 @@
 //   · 값 앞에 적힌 기준('1회 제공량당' …)이 읽은 기준('100g당')과 다르면 보류. 읽은 기준의 양(100g)이 원문 어디에도 없으면 보류
 import type { Change } from './change';
 import { check_nutrition } from './nutrition_check';
-import { has_variant_mark, other_variant_name, same_name_base, strip_unclear } from './word_check';
+import { flavors_in, has_variant_mark, other_variant_name, same_name_base, strip_unclear } from './word_check';
 import { PRODUCT_NAME_LINE } from './read_compare';
 import { same_product_name } from './extract';
 import { LABEL_NUT_NAMES, component_nutrient_amount, label_nutrition_basis, parse_label_nutrition } from './form';
@@ -295,12 +295,15 @@ export function section_tools(lines: string[], components: (string | null | unde
   /** 제목에 적힌 이름의 몸통 (기준 · 괄호 설명 · '시험성적서' 같은 말은 뺀다) */
   const core = (name: string) => squeeze(name.replace(BASIS_TEXT, ' ').replace(/[(（[][^)）\]]*[)）\]]/g, ' ').replace(/시험\s*성적서|성적서|영양\s*(?:성분|정보)(?:표)?|분석\s*결과|검사\s*결과|coa|test\s*report/gi, ' '));
   const is_product = (sq: string) => product_names.some((p) => sq.includes(p) || (sq.length >= 2 && p.includes(sq)));
+  const FINISHED = /완제품|제품\s*전체|전체\s*제품|finished\s*product|whole\s*product/i;
   const section_of = (o: { line: number; at: number }, mine: string): boolean | null => {
     if (!mine) return null;
     for (let j = o.line; j >= 0; j--) {
       const raw = j === o.line ? lines[j].slice(0, o.at) : lines[j];
       const whole = squeeze(raw);
       if (!whole) continue;
+      // 12/10 PR #50 6차(정현님): '구성품: 조랭이떡 … 완제품 영양정보 / 지방 3 g'의 지방이 떡에 들어갔다 → 완제품 제목 아래는 어느 구성품 구역도 아니다
+      if (j !== o.line && raw.length <= 40 && !raw.match(ANY_NUTRIENT) && !/[|\t]/.test(raw) && FINISHED.test(raw)) return false;
       const titled = j === o.line ? null : heading_name(raw);
       if (titled != null) {
         const name = core(titled);
@@ -396,6 +399,8 @@ export function section_tools(lines: string[], components: (string | null | unde
   // 제품 이름 뒤에 구성품을 적은 제목('테스트 떡볶이 (조랭이떡, 소스 포함)')은 이 제품이다
   const part_words = [...new Set(components.flatMap((n) => [n ?? '', ...(n ?? '').split(/\s+/)]).map(squeeze).filter((w) => w.length >= 2))].sort((a, b) => b.length - a.length);
   const without_parts = (v: string) => part_words.reduce((t, w) => t.split(w).join(''), v.toLowerCase()).replace(/포함|동봉|별첨|구성|세트/g, '');
+  /** 이름 몸통이 같고, 등록 이름에 없는 맛이 붙지 않은 이름인가 ('테스트 떡볶이 매운맛'은 아님) */
+  const same_body = (name: string, p: string) => same_name_base(name, p) && flavors_in(name).every((f) => flavors_in(p).includes(f));
   /** 등록된 이름 + 내용량('테스트 떡볶이 166g')과 용량 · 묶음 수 · 맛이 어긋나는 이름인가 ('테스트 떡볶이 300g') */
   const other_size = (name: string) => raw_products.some((p) => other_variant_name(name, p));
   /** 값 위로 올라가며 처음 만나는 제품명 줄 · 제목 줄이 다른 제품(모르는 이름)이면 그 이름 */
@@ -408,7 +413,8 @@ export function section_tools(lines: string[], components: (string | null | unde
         if (!name) continue;
         // '시료명: 조랭이떡'처럼 등록된 구성품 이름이 적힌 줄은 제품명 줄이 아니다 (구성품 구역 제목)
         if (comp_names.some((n) => squeeze(name).includes(n))) continue;
-        return raw_products.some((p) => same_product_name(name, p)) && !other_size(name) ? null : name;
+        // 이름 몸통이 같고 규격 · 맛이 어긋나지 않으면 이 제품이다 ('제품명: 단백질바' ⇄ 등록 '단백질바 100g 3팩')
+        return raw_products.some((p) => same_product_name(name, p) || same_body(name, p)) && !other_size(name) ? null : name;
       }
       if (j === line) continue;   // 값이 적힌 줄 자체는 제목이 아니다
       const sq = squeeze(raw);
@@ -430,7 +436,7 @@ export function section_tools(lines: string[], components: (string | null | unde
       }
       if (title == null) continue;
       // 이름 몸통이 같은 제목('가상 떡볶이 100g × 2' ⇄ 등록 이름 '가상 떡볶이 100g 2팩')은 규격 · 맛이 어긋날 때만 다른 제품이다
-      if (raw_products.some((p) => same_name_base(title, p))) return other_size(title) ? title : null;
+      if (raw_products.some((p) => same_name_base(title, p))) return other_size(title) || !raw_products.some((p) => same_body(title, p)) ? title : null;
       if (comp_names.some((n) => squeeze(title).includes(n))) continue;
       if (COMPANY.test(title) || NOT_A_NAME.test(title.trim())) continue;
       if (leftover(title).length >= 2) return title;

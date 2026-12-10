@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, bundle_counts, bundle_texts, ean13_ok, flavors_in, has_variant_mark, name_base, other_variant_name, same_name_base, spec_only, strip_unclear, sizes_in } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, bundle_counts, bundle_texts, ean13_ok, flavors_in, has_variant_mark, name_base, other_variant_name, same_name_base, spec_only, strip_unclear, size_marks } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -420,7 +420,11 @@ const title_cell = (label: string) => label.trim().length <= 30 && !NOT_TITLE_WO
 // 12/10 PR #50 5차(정현님): 묶음 수 · 맛만 남겨서 '단백질바 | 200g 3팩'의 200g이 사라졌다 → 용량까지 남긴다 (용량 이름표는 값 칸으로 읽히지 않게 '규격'으로 적는다)
 const CONTENT_LABEL = /내용량|중량|용량|size|contents?/i;
 const spec_crumb = (line: string) => spec_cells(line).map((c) => {
-  const crumb = [...(c.value.normalize('NFKC').match(/\d+(?:\.\d+)?\s*(?:kg|g|ml|l)(?![a-z])/gi) ?? []).filter((x) => sizes_in(x).length), ...bundle_texts(c.value), ...flavors_in(c.value)].join(' ');
+  // 12/10 PR #50 6차: '200그램'처럼 한글 단위로 적은 용량도 남긴다 (용량은 g · mL로 맞춘 표기)
+  //  '총 300g'처럼 총량이라고 적은 표시는 '총'을 같이 남긴다 (1개 용량과 구분)
+  const sizes = [...c.value.normalize('NFKC').matchAll(/((?:총|합계|total)\s*(?:내용량|중량|용량)?\s*[:：]?\s*)?(\d+(?:\.\d+)?\s*(?:kg|g|ml|l|킬로\s*그램|그램|밀리\s*리터|리터)(?![a-z]))/gi)]
+    .flatMap((m) => size_marks(m[2]).map((x) => `${m[1] ? '총 ' : ''}${x.replace(/ml$/, 'mL')}`));
+  const crumb = [...sizes, ...bundle_texts(c.value), ...flavors_in(c.value)].join(' ');
   return crumb && c.label ? `${CONTENT_LABEL.test(c.label) ? '규격' : c.label}: ${crumb}` : crumb;
 }).filter(Boolean).join(' | ');
 
@@ -531,7 +535,9 @@ export function variant_title(text: string, names: (string | null | undefined)[]
     const uncarton = (v: string) => (boxed ? v : v.replace(CARTON, ' '));
     // 한 자리에 묶음 수가 둘 이상 적혔으면 먼저 적힌 것이 안쪽 포장 수다 ('100g × 2 × 16팩'의 2, '3팩 × 2'의 3)
     const first_count = (text: string) => bundle_counts(bundle_texts(uncarton(text))[0] ?? '').slice(0, 1);
-    const item = (line: string, text: string) => ({ line, counts: first_count(text), flavors: flavors_in(text), sizes: sizes_in(text).map(String) });
+    // 12/10 PR #50 6차(정현님): '단백질바 | 300g × 3팩'이 '100g × 3팩 = 총 300g'으로 통과했고, '100mL'은 단위를 빼고 100으로 견줘 '100g'과 같게 봤다.
+    //  → 용량은 단위(g · mL)까지 견준다. 묶음 수와 같이 적힌 용량은 1개 용량이라 등록된 1개 용량과만 견주고, 총 내용량(용량 × 묶음 수)과 견주는 것은 묶음 수 없이 용량만 적혔을 때나 '총 · total'이 붙었을 때만
+    const item = (line: string, text: string) => { const counts = first_count(text); return { line, counts, flavors: flavors_in(text), sizes: size_marks(text), per_pack: counts.length > 0 && !/총|합계|total/i.test(text) }; };
     const cells = lines.flatMap((l) => spec_cells(l, mine).map((c) => ({ l, c: c.value, label: c.label })));
     const QTY_LABEL = /수량|quantity|qty/i;
     const named = (x: typeof cells[number]) => x.label !== null && !SPEC_LABEL.test(x.label);
@@ -542,13 +548,15 @@ export function variant_title(text: string, names: (string | null | undefined)[]
       cells.filter((x) => x.label === null).map((x) => item(x.l.trim(), x.c)),
     ];
     type Item = typeof tiers[number][number];
-    const my_sizes = mine.flatMap((n) => { const sz = sizes_in(n); const ct = bundle_counts(n).map((x) => Number(x.slice(1))); return [...sz, ...sz.flatMap((a) => ct.map((b) => a * b))].map(String); });
-    for (const [want, pick, upto] of [[new Set(mine.flatMap((n) => bundle_counts(n))), (f: Item) => f.counts, 4], [new Set(mine.flatMap((n) => flavors_in(n))), (f: Item) => f.flavors, 4], [new Set(my_sizes), (f: Item) => f.sizes, 2]] as const) {
+    const pack_sizes = new Set(mine.flatMap((n) => size_marks(n)));
+    const my_sizes = new Set(mine.flatMap((n) => { const ct = bundle_counts(n).map((x) => Number(x.slice(1))); return size_marks(n).flatMap((m) => { const unit = m.replace(/^[\d.]+/, ''); const a = parseFloat(m); return [m, ...ct.map((b) => `${Number((a * b).toFixed(4))}${unit}`)]; }); }));
+    for (const [want, pick, upto] of [[new Set(mine.flatMap((n) => bundle_counts(n))), (f: Item) => f.counts, 4], [new Set(mine.flatMap((n) => flavors_in(n))), (f: Item) => f.flavors, 4], [my_sizes, (f: Item) => f.sizes, 2]] as const) {
       if (!want.size) continue;
       for (const group of tiers.slice(0, upto)) {
         const seen = group.filter((f) => pick(f).length);
         if (!seen.length) continue;
-        if (!seen.some((f) => pick(f).some((x) => want.has(x)))) return seen[0].line;
+        const allowed = (f: Item) => (want === my_sizes && f.per_pack ? pack_sizes : want);
+        if (!seen.some((f) => pick(f).some((x) => allowed(f).has(x)))) return seen[0].line;
         break;
       }
     }

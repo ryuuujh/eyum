@@ -195,3 +195,48 @@ test('보관 조건 · 기한 종류 · 제조국 · 있음/없음 값은 근거
     assert.equal(r.selected(k), want, `${k} ${v} | ${line} | ${r.holds[r.keys[0]] ?? ''}`);
   }
 });
+
+
+// 12/10 PR #50 6차(정현님) + 스스로 점검: 금지 · 신청 중 · 괄호 속 다른 나라 · 단위 환산 · 같은 줄의 두 이름표 · 추가 영양성분 구역 · 숫자 순서
+test('금지 · 신청 중 · 다른 나라 · 무게가 아닌 칸의 1000배 · 다른 이름표 바로 뒤 숫자는 미리 체크되지 않고, 맞는 값은 체크된다', async () => {
+  type R = [string, string, string, string?];
+  const bad: R[] = [
+ [':storage_condition','냉장','보관방법: 냉장 불가, 실온 보관'], [':storage_condition','냉동','Do not freeze. Store at room temperature'], [':storage_condition','냉동','냉동하지 마세요'], [':storage_condition','상온','실온 보관 금지, 냉장 보관'], [':storage_condition','냉장','Do not refrigerate'],
+ [':halal','있음','할랄 인증 취득 예정'], [':halal','있음','Halal certification pending'], [':halal','있음','할랄 인증 진행 중'], [':halal','있음','할랄 심사 중'],
+ [':finished_country','대한민국','Made in Vietnam (Korean packaging)'], [':finished_country','대한민국','제조국: 베트남, 판매원: 한국'], [':finished_country','대한민국','제조국 베트남 / 포장재 한국산'], [':finished_country','대한민국','Country of origin: Vietnam; distributor Korea'],
+ [':units_per_ctn','16000','16팩/CTN'], [':units_per_ctn','1.6','16팩/CTN'], [':pallet_ctn_count','4단 28000상자','팔레트 4단 28상자'],
+ [':ctn_net_kg','3.58','G.W 3.58kg / N.W 1.76kg'], [':ctn_gross_kg','1.76','순중량 1.76kg 총중량 3.58kg'], [':ctn_net_kg','3.58','Net 1.76 kg Gross 3.58 kg'], [':ctn_gross_kg','1.76','N/W: 1.76 kg | G/W: 3.58 kg'], [':ctn_net_kg','3.58','N.W/G.W 1.76/3.58 kg'],
+];
+  const good: R[] = [
+ [':storage_condition','상온','보관방법: 냉장 불가, 실온 보관'], [':storage_condition','상온','Do not freeze. Store at room temperature'], [':storage_condition','냉장','실온 보관 금지, 냉장 보관'],
+ [':halal','있음','할랄 인증 완료'], [':halal','있음','HALAL certified'],
+ [':finished_country','베트남','Made in Vietnam (Korean packaging)'], [':finished_country','베트남','제조국: 베트남, 판매원: 한국'], [':finished_country','대한민국','제조국: 대한민국 (원료 일부 수입)'],
+ [':units_per_ctn','16','16팩/CTN'], [':ctn_net_kg','1.76','N.W 1760g'], [':ctn_gross_kg','3.58','G.W 3,580 g'],
+ [':ctn_net_kg','1.76','G.W 3.58kg / N.W 1.76kg'], [':ctn_gross_kg','3.58','순중량 1.76kg 총중량 3.58kg'], [':ctn_net_kg','1.76','Net 1.76 kg Gross 3.58 kg'], [':ctn_gross_kg','3.58','N/W: 1.76 kg | G/W: 3.58 kg'],
+];
+  for (const [list, want] of [[bad, false], [good, true]] as const) for (const [k, v, line, sc] of list) {
+    const r = await run(`제품명: ${P}\n${line}`, [{ key: k, scope: sc ?? P, value: v, evidence: line }]);
+    if (want && !r.all.some((c: { key: string }) => c.key === r.keys[0])) continue;
+    assert.equal(r.selected(k), want, `${k} ${v} | ${line} | ${r.holds[r.keys[0]] ?? ''}`);
+  }
+});
+
+test('추가 영양성분도 다른 구성품 · 완제품 · 다른 제목 아래 값이면 미리 체크되지 않는다', async () => {
+  for (const [name, rows, want] of [
+ ['완제품 아래 칼슘', ['구성품: 조랭이떡','나트륨 170 mg','완제품 영양정보','칼슘 120 mg'], false], ['[완제품] 아래', ['구성품: 조랭이떡','나트륨 170 mg','[완제품]','칼슘 120 mg'], false],
+ ['가상 라면 120g 아래', ['구성품: 조랭이떡','나트륨 170 mg','','가상 라면 120g','칼슘 120 mg'], false], ['■ 가상 토핑', ['구성품: 조랭이떡','나트륨 170 mg','■ 가상 토핑','칼슘 120 mg'], false],
+ ['떡 구역 칼슘(표)', ['구성품: 조랭이떡','나트륨 | 170 mg','칼슘 | 120 mg'], true], ['[조랭이떡] 칼슘', ['[조랭이떡]','칼슘 120 mg'], true]] as [string, string[], boolean][]) {
+    const raw = [`제품명: ${P}`, '시험성적서 (100g당)', ...rows].join('\n');
+    (globalThis as never as { __reply: unknown }).__reply = () => ({ fields: [], extra_nutrients: [{ component: '조랭이떡', name: '칼슘', value: 120, unit: 'mg', evidence: rows.at(-1)! }], new_components: [], mentioned_products: [] });
+    process.env.OPENAI_API_KEY = 'offline'; process.env.OPENAI_MODEL = 'offline';
+    let read;
+    try { read = await read_material({ form: to_form(detail) }, raw, {}, '가상.txt'); } finally { delete process.env.OPENAI_API_KEY; delete process.env.OPENAI_MODEL; }
+    const holds = find_holds([{ changes: read.changes, others: read.other_products ?? [] }])[0];
+    const ch = read.changes.find((c: { extra_nutrient?: unknown }) => c.extra_nutrient);
+    assert.ok(ch, name);
+    assert.equal(!holds[ch.key], want, `${name} ${holds[ch.key] ?? ''}`);
+  }
+  const { name_match_score } = await import('@/features/products/component_match');
+  assert.ok(name_match_score('Chili 5% Apple 2% Sauce', '고추 5% 사과 2% 소스') > 0);
+  assert.equal(name_match_score('Apple 5% Chili 2% Sauce', '사과 2% 고추 5% 소스'), -Infinity);
+});

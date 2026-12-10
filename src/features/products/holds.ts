@@ -98,6 +98,7 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     const was_out = Object.values(it.hold).some((v) => v === NAME_HOLD || v === PENDING_HOLD || v === FLAVOR_HOLD);
     // 제품을 아직 고르지 않았으면(chosen === null) 'PENDING' 보류는 그대로 둔다
     const hold = Object.fromEntries(Object.entries(it.hold).filter(([, v]) => v !== NAME_HOLD && v !== FLAVOR_HOLD && (chosen === null || v !== PENDING_HOLD)));
+    for (const c of it.result.changes) if (c.hold) hold[c.key] ??= c.hold;   // 자료를 읽을 때 붙은 보류(근거 없음 등)는 어떤 선택으로도 풀리지 않는다
     const nm = it.result.changes.find((c) => /:name_ko$/.test(c.key));
     // 제품명이 없는 구성품 자료: 파일 이름·구성품 이름의 '○○맛'이 고른 제품의 맛과 다르면 다른 제품 구성품일 수 있어 체크하지 않는다
     if (it.trusted) return { it: { ...it, hold, picked: it.picked.filter((k) => !/:name_ko$/.test(k)) }, named_out: false, released: was_out };
@@ -106,12 +107,14 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
       // 12/9 채채: 새 등록에서 구성 표가 있는 자료가 없으면 모든 구성품이 새 구성품이라 막지 않는다 (구성을 아는 경우에만 그 밖의 새 구성품을 의심)
       const unrelated_new_component = declared_components.size > 0 && it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
       if (unrelated_new_component || (mine.length && prod.length && !same_flavor(mine, prod))) {
-        for (const c of it.result.changes) hold[c.key] = FLAVOR_HOLD;
+        for (const c of it.result.changes) hold[c.key] ??= FLAVOR_HOLD;
         return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
       }
     }
     if (chosen === null || !nm || compact(nm.value) === chosen) return { it: { ...it, hold }, named_out: false, released: was_out };
-    for (const c of it.result.changes) hold[c.key] = NAME_HOLD;
+    // 12/10 PR #50 6차(정현님): 두 파일에서 제품을 고르면 처음에 근거가 없어 보류됐던 입수 77팩이 다시 체크됐다 — 제품명 보류가 칸의 원래 보류 이유를 덮어썼다가 풀리면서 사라졌다.
+    //  → 제품명 · 맛 · 제품 선택 대기 보류는 원래 보류가 없는 칸에만 붙인다 (풀려도 원래 보류는 남는다)
+    for (const c of it.result.changes) hold[c.key] ??= NAME_HOLD;
     return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
   });
   // 제품명이 달라 빠진 파일 때문에 생겼던 '값 충돌'은 사라진다: 남은 파일이 그 칸 하나뿐이면 충돌 표시를 지우고 미리 체크한다

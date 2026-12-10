@@ -141,7 +141,8 @@ export function name_match_score(en: string, ko: string): number {
   for (const w of ko_plain.match(/[a-z]{2,}/g) ?? []) if (!en_plain.includes(w)) return -Infinity;
   // 12/10 PR #50 5차(정현님): '사과 2% 고추 소스' ⇄ 'Apple 12% Chili Sauce'가 합쳐졌다 — 숫자 '2'가 '12' 안에 들어 있다고 봤다.
   //  → 두 이름에 적힌 숫자는 통째로, 개수까지 서로 같아야 한다 (끝의 기호 글자는 위에서 따로 견줬다)
-  const digits = (v: string) => (v.normalize('NFKC').match(/\d+(?:\.\d+)?/g) ?? []).map(Number).sort((a, b) => a - b).join('|');
+  // 12/10 PR #50 6차(정현님): '사과 2% 고추 5% 소스' ⇄ 'Apple 5% Chili 2% Sauce'가 합쳐졌다 (숫자 묶음만 같음) → 숫자는 적힌 순서까지 같아야 한다
+  const digits = (v: string) => (v.normalize('NFKC').match(/\d+(?:\.\d+)?/g) ?? []).map(Number).join('|');
   const en_body = ce ? en.trim().replace(new RegExp(`${ce}\\s*\\)?$`), '') : en;
   if (digits(ko_plain) !== digits(en_body)) return -Infinity;
   const heard: string[] = [];

@@ -217,7 +217,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { if (it.hold[k] !== UNIT_HOLD && it.hold[k] !== SRC_HOLD) it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
     // 파일마다 제품 이름이 다르면(2개 이상) 어느 제품인지 고를 때까지 그 파일들의 값은 모두 체크하지 않는다
     const names = new Set(next.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key)).map((c) => String(c.value ?? '').replace(/\s+/g, '')) ?? []));
-    if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, PENDING_HOLD])); } });
+    if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; const before = it.hold; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, before[c.key] ?? PENDING_HOLD])); } });
     const fixed = enforce_name(next);
     setItems(fixed);
     const ok = fixed.some((it) => it.result && (it.result.excluded_reason || it.result.changes.length > 0 || !it.result.warnings.length));
@@ -292,7 +292,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     const pick_packaging = (file: number) => setItems((cur) => enforce_name(cur.map((it, j) => {
       const is_packaging = (key: string) => packaging_keys.has(key.split(':').at(-1) ?? '');
       return { ...it, picked: [...it.picked.filter((key) => !is_packaging(key)),
-        ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key)).map((c) => c.key) ?? [] : [])] };
+        // 12/10 PR #50 6차 스스로 점검: 한 파일의 포장값을 한꺼번에 고르면 그 파일에서 근거가 없어 보류된 값(입수 77 등)도 같이 체크됐다 → 보류된 칸은 빼고 고른다
+        ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key) && (!it.hold[c.key] || it.hold[c.key] === CONFLICT_HOLD)).map((c) => c.key) ?? [] : [])] };
     })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     const known_comps = target.form.comps.filter((c) => c.name.trim());
@@ -344,7 +345,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           ...(index === i ? rows : []),
         ]);
         const checked = reason ? null : validate_import_selection(target.form, proposed);
-        const eligible = checked?.accepted[i].filter((c) => nutrition_component(c.key) === id) ?? [];
+        // 12/10 PR #50 6차 스스로 점검: '영양표 N개 선택'이 자료에서 근거를 못 찾아 보류된 값(다른 구역 · 다른 숫자)까지 한꺼번에 체크했다 → 읽을 때 보류된 값은 하나씩 체크한다
+        const eligible = checked?.accepted[i].filter((c) => nutrition_component(c.key) === id && !c.hold) ?? [];
         const exclusion = reason ?? rows.map((c) => checked?.blocked.get(c)).find(Boolean);
         const selected = accepted[i].filter((c) => nutrition_component(c.key) === id).length;
         const already_registered = target.form.comps.some((comp) => comp.id === id);

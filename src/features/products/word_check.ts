@@ -132,7 +132,7 @@ const EN_COUNT = `\\b(?:${Object.keys(EN_NUMBER).join('|')})[\\s-]*(?:packs?|pks
 const SPEC = new RegExp([
   `\\d+\\s*${TIMES}\\s*(?=\\d+(?:[.,]\\d+)?\\s*${MASS})`,                                   // 2x100g의 '2x'
   `\\d+(?:[.,]\\d+)?\\s*(?:${MASS}(?:\\b|(?=\\s*[xх]\\s*\\d))|${COUNT_UNIT})`,              // 100g · 2팩 · 2인분
-  `${TIMES_BEFORE}\\s*\\d+(?:\\s*-?\\s*(?:${BUNDLE_UNIT}))?`,                                // ×3 · x3 · ×3EA
+  `${TIMES_BEFORE}\\s*(?!\\d+(?:[.,]\\d+)?\\s*${MASS}(?![a-z]))\\d+(?:\\s*-?\\s*(?:${BUNDLE_UNIT}))?`,   // 12/10 PR #50 6차 스스로 점검: '3팩 × 300g'의 '× 300'을 묶음 수로 읽었다 → 곱하기 뒤가 용량이면 용량으로                                // ×3 · x3 · ×3EA
   `\\d+\\s*${TIMES}(?![a-zа-я\\d]|\\s*\\d)`,                                                 // 3x (뒤에 숫자 · 영문이 없을 때)
   `\\b(?:packs?|sets?|bundles?|box(?:es)?|cases?)\\s*of\\s*\\d+`,                            // pack of 3 · set of 3
   KO_COUNT, EN_COUNT,
@@ -156,6 +156,8 @@ const spec_part = (raw: string): string => {
 const KO_LOAN: Record<string, number> = { 싱글: 1, 트윈: 2, 더블: 2, 듀오: 2, 트리플: 3, 트리오: 3, 쿼드: 4 };
 const spec_text = (v: string) => v.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
   .replace(/[╳✗✘]/g, '×')
+  // 12/10 PR #50 6차(정현님): '200그램'을 용량으로 읽지 못했다 → 한글 단위를 g · kg · mL · L로
+  .replace(/(\d)\s*킬로\s*그램/g, '$1kg').replace(/(\d)\s*그램/g, '$1g').replace(/(\d)\s*밀리\s*리터/g, '$1ml').replace(/(\d)\s*리터/g, '$1l')
   .replace(new RegExp(`(${Object.keys(KO_LOAN).join('|')})(?=\\s*(?:팩|세트|번들|기획|구성|묶음|$))\\s*(?:팩|세트|번들|묶음)?`, 'g'), (_, w: string) => `${KO_LOAN[w]}팩`)
   .replace(new RegExp(`\\b(packs?|sets?|bundles?|box(?:es)?|cases?)\\s*of\\s*(${Object.keys(EN_NUMBER).join('|')})\\b`, 'gi'), (_, u: string, w: string) => `${u} of ${EN_NUMBER[w.toLowerCase()]}`)
   .replace(/(\d+)\s*per\s*(?:packs?|box(?:es)?|sets?|bundles?|cases?)\b/gi, '$1 pcs')
@@ -174,6 +176,8 @@ export const has_variant_mark = (v: string) => !!spec_of(v) || !!flavor_of(v);
 export const bundle_counts = (v: string) => spec_of(v).split('|').filter((x) => x.startsWith('×'));
 /** 글에 적힌 용량들 ('100g × 3팩' → [100], g · mL 숫자만) */
 export const sizes_in = (v: string) => spec_of(v).split('|').filter((x) => /^[\d.]+(?:g|ml)$/.test(x)).map((x) => parseFloat(x));
+/** 글에 적힌 용량을 단위까지 ('100g × 3팩' → ['100g'], '100mL' → ['100ml']) */
+export const size_marks = (v: string) => spec_of(v).split('|').filter((x) => /^[\d.]+(?:g|ml)$/.test(x));
 /** 글에 적힌 묶음 수 표기 그대로 ('100g × 3팩' → ['× 3팩']) */
 export const bundle_texts = (v: string) => (spec_text(v).match(SPEC) ?? []).filter((x) => spec_part(x).startsWith('×')).map((x) => x.trim());
 /** 글에 적힌 맛들 ('순한맛') */
