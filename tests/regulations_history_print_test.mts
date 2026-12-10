@@ -30,7 +30,7 @@ test('머리: 저장 이력 제목·저장 일시와 당시 규칙 확인일, �
   assert.match(html, /<thead><tr><th scope="col">준비할 서류<\/th><th scope="col">담당자<\/th><th scope="col">준비 시점<\/th><\/tr><\/thead>/);
   assert.match(html, /@page \{ size: A4 portrait;/);
   assert.match(html, /thead \{ display: table-header-group; \}/, '여러 쪽이면 열 제목 반복');
-  assert.equal(print_file_base(record), '수출 준비 서류 목록 - 2026-12-09 080500 - 싱가포르 A 검토 - 시험 컵떡 - 싱가포르');
+  assert.equal(print_file_base(record), '수출 준비 체크리스트 - 2026-12-09 080500 - 싱가포르 A 검토 - 시험 컵떡 - 싱가포르');
 });
 
 test('같은 날 두 번 저장한 이력의 제목·파일 이름 구분, 제목 없는 예전 이력의 기본 제목', () => {

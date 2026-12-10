@@ -51,8 +51,8 @@ test('싱가포르·프랑스 머리말: 각 이력의 국가 체크리스트·�
     const dates = header.slice(header.indexOf('<dl class="facts dates">'));
     assert.match(dates, /<dd data-print-date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<\/dd>/);
     assert.ok(dates.includes('data-print-rule-date'));
-    // 파일 이름은 그대로 ‘수출 준비 서류 목록 - …’, 구분선·공식 안내·본문 유지
-    assert.ok(print_file_base(record.summary).startsWith('수출 준비 서류 목록 - '));
+    // 저장 파일 이름과 머리말은 같은 문서명을 쓴다.
+    assert.ok(print_file_base(record.summary).startsWith('수출 준비 체크리스트 - '));
     assert.ok(html.includes(`<title>${print_file_base(record.summary)}</title>`));
     assert.ok(html.indexOf('</header>\n<div class="sheet" data-print-sheet>\n<p class="note" data-print-official>') > 0);
     assert.ok(html.includes('<table data-export-table>'));
@@ -73,7 +73,7 @@ test('싱가포르·프랑스 머리말: 각 이력의 국가 체크리스트·�
   assert.match(css, /\n\.kicker \.country \{ font-weight: 600; \}/);
 });
 
-test('로고: 대시보드 왼쪽 위 ‘E:YUM by Hyeum’과 같은 마크(SVG 경로·색)·글자·크기 비율, 외부 요청 없음', () => {
+test('로고: 대시보드 왼쪽 위 ‘E:YUM by Hyeyum’과 같은 마크(SVG 경로·색)·글자·크기 비율, 외부 요청 없음', () => {
   const frame = readFileSync(new URL('../src/components/dashboard_frame.tsx', import.meta.url), 'utf8');
   const globals = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
   const html = history_print_html({ id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, sg_ready_snapshot('A'));
@@ -84,7 +84,7 @@ test('로고: 대시보드 왼쪽 위 ‘E:YUM by Hyeum’과 같은 마크(SVG 
   assert.ok(frame.includes('<rect width="32" height="32" rx="10" fill="currentColor" />') && logo.includes('<rect width="32" height="32" rx="10" fill="#185b48" />'));
   // currentColor = --color_primary, 아래 줄 = --color_muted
   assert.ok(globals.includes('--color_primary: #185b48;') && globals.includes('--color_muted: #53647a;'));
-  assert.ok(logo.includes('aria-label="E:YUM by Hyeum"') && logo.includes('E:YUM<span class="wordmark_byline">by Hyeum</span>'));
+  assert.ok(logo.includes('aria-label="E:YUM by Hyeyum"') && logo.includes('E:YUM<span class="wordmark_byline">by Hyeyum</span>'));
   assert.ok(!/(href|url\(|https?:|<image)/.test(logo), '외부 요청 없음');
   // 크기 비율: 대시보드 rem 값(마크 1.875, 간격 .5, 글자 1.0625, 아래 줄 .75)과 굵기 750·500, 자간 -.03em
   const css = css_of(html);
@@ -92,7 +92,7 @@ test('로고: 대시보드 왼쪽 위 ‘E:YUM by Hyeum’과 같은 마크(SVG 
   // 쪽마다 꼬리말 자리: @page 아래 여백 13mm + page_frame 아래 안쪽 여백(로고 높이 5.81mm + 4.5mm)을 쪽마다 되풀이
   assert.match(css, /@page \{ size: A4 portrait; margin: 10mm 10mm 13mm; \}/);
   assert.match(css, /\.page_frame \{ padding-bottom: 10\.31mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; \}/);
-  // PDF 하단 로고는 한 줄: by Hyeum이 E:YUM 뒤에 같은 줄로(inline)
+  // PDF 하단 로고는 한 줄: by Hyeyum이 E:YUM 뒤에 같은 줄로(inline)
   assert.match(css, /\.brand_logo \.wordmark_byline \{ display: inline; margin-left: \.35em;/);
   assert.match(css, /\.brand_logo \.brand_mark \{[^}]*width: 1\.875em; height: 1\.875em; \}/);
   assert.match(css, /\.brand_logo \.wordmark_text \{ font-size: 1\.0625em; font-weight: 750; line-height: 1\.15; letter-spacing: -\.03em;/);

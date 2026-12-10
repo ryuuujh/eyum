@@ -32,8 +32,7 @@ test('③ 프랑스 봉지별 혼합 판정: 확정된 봉지의 서류는 COMP 
   assert.deepEqual(checks, ['animal', 'eu_comp|상온 치즈 분말 봉지', 'rita', 'inspection']);
   const head = text_of(html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('data-export-doc=')));
   assert.ok(head.includes('확정 · 냉장 크림 소스 봉지 / 아직 확인할 대상 · 상온 치즈 분말 봉지'));
-  // 프랑스 위쪽 목록(2026-12-10)에는 준비 시점 열과 묶음 준비 시점 안내가 없다. 서류명 아래 담당자만.
-  assert.ok(!html.includes('묶음 준비 시점'), '묶음 준비 시점 안내 없음');
+  assert.ok(head.includes(comp.timing), '혼합 판정 이력도 COMP 묶음에 저장된 준비 시점을 첫 서류 앞에 표시');
   assert.deepEqual(export_item(html, 'data-export-doc', 'eu_comp:comp_certificate'), [comp.documents!.find((doc) => doc.id === 'comp_certificate')!.name, '생산국 관할 당국 서명 · 수출자 신청']);
   assert.ok(text_of(html).includes('확인할 업무'));
 });

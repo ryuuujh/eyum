@@ -17,7 +17,7 @@ import type { ReviewSnapshot, SnapshotDocument, SnapshotRow } from "./review_sna
 import type { ResultSummary } from "./storage";
 import { countries } from "@/lib/workspace_navigation";
 
-export const print_label = "수출 준비 서류 목록";
+export const print_label = "수출 준비 체크리스트";
 const none = "—";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
@@ -87,12 +87,15 @@ export function export_list(snapshot: ReviewSnapshot): ExportList {
           const lines = row.documents.map((doc, index) => ({
             doc, line: { key: `${row.id}:${doc.id ?? index}`, name: doc.name, owner: shown(doc.owner), timing: shown(doc.timing) },
           }));
+          const group_timing = row.timing?.trim();
+          const french_comp = snapshot.country.code.toLowerCase() === "fr" && row.id === "eu_comp";
           items.push({
             kind: "bundle", row: row.id, name: row.name, official,
             docs: lines.filter(({ doc }) => !is_task(doc, row.id)).map(({ line }) => line),
             tasks: lines.filter(({ doc }) => is_task(doc, row.id)).map(({ line }) => line),
-            // 하위 자료에 준비 시점이 따로 없으면(예: 프랑스 COMP) 묶음에 저장된 준비 시점을 소제목 아래 한 번 적는다.
-            ...(row.documents.some((doc) => !doc.timing?.trim()) && row.timing?.trim() ? { timing_note: row.timing.trim() } : {}),
+            // 프랑스 COMP는 증명서 묶음 자체에 저장한 기한을 하위 자료의 시점과 별개로 안내한다.
+            ...(group_timing && group_timing !== none && (french_comp || row.documents.some((doc) => !doc.timing?.trim()))
+              ? { timing_note: group_timing } : {}),
             ...(confirmed.length && pending.length ? {
               split_note: `확정 · ${confirmed.map((unit) => unit.name).join(", ")} / 아직 확인할 대상 · ${pending.map((unit) => unit.name).join(", ")}(아래 ‘적용 여부 확인 필요’)`,
             } : {}),
@@ -129,11 +132,11 @@ ${item.tasks.map((line) => line_row(line, "data-export-task", "sub")).join("\n")
 }
 
 // 위쪽 구역(프랑스 2026-12-10, 싱가포르 2026-12-10 보완): ‘기본 선적서류’ 앞 그룹(품목별 준비 사항)은 카드 전체 너비 목록.
-//   서류명(굵게, 공식 배지)을 첫 줄에, 바로 아래 ‘담당자: …’를 작게. 준비 열과 ‘묶음 준비 시점’(행 값) 안내는 넣지 않는다.
-//   준비 시점은 묶음 안 하위 자료에 저장된 값만 쓴다(list_timing):
+//   서류명(굵게, 공식 배지)을 첫 줄에, 바로 아래 ‘담당자: …’를 작게 표시한다.
+//   싱가포르 준비 시점은 묶음 안 하위 자료에 저장된 값만 쓴다(list_timing):
 //     - 모든 하위 자료에 같은 값이 기록돼 있으면 묶음 제목 아래 ‘준비 시점: …’ 한 번.
 //     - 값이 다르거나 일부만 기록돼 있으면 기록된 자료의 담당자 아래에 그 자료의 값. 빈 값은 비워 두고 다른 자료 값으로 채우지 않는다.
-//     - 단독 행은 기록돼 있으면 담당자 아래에. 프랑스는 이 구역에서 준비 시점을 싣지 않는다(list_without_timing).
+//     - 단독 행은 기록돼 있으면 담당자 아래에. 프랑스에서는 COMP 묶음에 저장된 시점만 제목 아래 한 번 표시한다.
 const recorded = (timing: string) => timing !== none ? timing : "";
 export function list_timing(lines: ExportLine[]) {
   const values = lines.map((line) => recorded(line.timing));
@@ -142,12 +145,11 @@ export function list_timing(lines: ExportLine[]) {
 }
 const list_line = (line: ExportLine, attr: string, official?: string, timing = "") =>
   `<li ${attr}="${esc(line.key)}"><span class="name">${esc(line.name)}${tag(official)}</span><span class="owner">담당자: ${esc(line.owner)}</span>${timing ? `<span class="timing" data-export-timing>준비 시점: ${esc(timing)}</span>` : ""}</li>`;
-// 프랑스(2026-12-10 보완): 저장된 준비 시점이 있어도 위쪽 목록에는 묶음·서류·확인할 업무 어디에도 싣지 않는다(아래 3열 표는 그대로).
-const list_without_timing = new Set(["fr"]);
-const no_timing = { shared: "", each: [] as string[] };
-function list_item_html(item: ExportItem, show_timing: boolean) {
-  if (item.kind === "line") return `<ul class="lines single">${list_line(item.line, "data-export-row", item.official, show_timing ? recorded(item.line.timing) : "")}</ul>`;
-  const { shared, each } = show_timing ? list_timing([...item.docs, ...item.tasks]) : no_timing;
+function list_item_html(item: ExportItem, show_doc_timing: boolean) {
+  if (item.kind === "line") return `<ul class="lines single">${list_line(item.line, "data-export-row", item.official, show_doc_timing ? recorded(item.line.timing) : "")}</ul>`;
+  const { shared, each } = show_doc_timing
+    ? list_timing([...item.docs, ...item.tasks])
+    : { shared: item.row === "eu_comp" ? item.timing_note : undefined, each: [] };
   const docs = item.docs.map((line, index) => list_line(line, "data-export-doc", undefined, each[index]));
   const tasks = item.tasks.map((line, index) => list_line(line, "data-export-task", undefined, each[item.docs.length + index]));
   return `<div class="bundle" data-export-bundle="${esc(item.row)}">
@@ -165,9 +167,9 @@ export function split_sections(country: string, sections: ExportList["sections"]
   return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
 }
 
-// 로고(2026-12-10 꼬리말): 대시보드 왼쪽 위 ‘E:YUM by Hyeum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
+// 로고(2026-12-10 꼬리말): 대시보드 왼쪽 위 ‘E:YUM by Hyeyum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
 //   .wordmark·.brand_mark·.wordmark_byline 크기·색·자간)를 같은 비율로 줄인 크기(두 줄로 놓으면 폭 18mm가 되는 기준 8.79pt)로
-//   ‘마크 + E:YUM by Hyeum’ 한 줄. E:YUM 진녹색 굵게, by Hyeum 회색 보통, 같은 기준선.
+//   ‘마크 + E:YUM by Hyeyum’ 한 줄. E:YUM 진녹색 굵게, by Hyeyum 회색 보통, 같은 기준선.
 //   모든 쪽 오른쪽 아래 고정 꼬리말: @page 아래 여백 13mm, 로고는 position: fixed; bottom: 0으로 쪽마다 같은 자리
 //   (오른쪽 끝 = 본문 카드 오른쪽 끝, 상자 아래 끝 = 종이 아래에서 13mm)에 한 번 찍힌다(Chrome 인쇄는 fixed를 쪽마다 반복).
 //   꼬리말 자리(로고 높이 + 4.5mm)는 머리말·카드를 감싼 .page_frame의 아래 안쪽 여백으로 두고 box-decoration-break: clone으로 쪽마다
@@ -175,7 +177,7 @@ export function split_sections(country: string, sections: ExportList["sections"]
 //   (로고를 종이 여백 안으로 내리면 bottom 음수든 transform이든 Chrome이 넘친 로고를 다음 쪽에 찍어 로고만 있는 쪽이 생긴다.)
 //   스크립트·외부 요청 없음.
 export const brand_logo_name = "E:YUM";
-export const brand_logo_byline = "by Hyeum";
+export const brand_logo_byline = "by Hyeyum";
 const logo_base_pt = 8.79;
 const logo_height_mm = 1.875 * logo_base_pt * 25.4 / 72;
 const footer_gap_mm = 4.5;
@@ -263,11 +265,11 @@ tr.sub th::before { content: "· "; color: #526571; }
 `;
 
 // 머리말 첫 줄(2026-12-10): 저장 이력의 국가명 + ‘수출 준비 체크리스트’. 둘째 줄은 제품명(라벨 없이 가장 크게).
-//   PDF 기본 파일 이름은 그대로 ‘수출 준비 서류 목록 - …’(print_label).
+//   머리말과 PDF 기본 파일 이름은 같은 문서명(print_label)을 쓴다.
 const print_country = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
   snapshot?.country?.name?.trim() || country_name(summary.country);
 export const print_heading = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
-  `${print_country(summary, snapshot)} 수출 준비 체크리스트`;
+  `${print_country(summary, snapshot)} ${print_label}`;
 
 // 머리말 첫 줄 국기(2026-12-10): 외부 요청 없는 인라인 SVG(3:2, 너비 14pt), 장식이라 읽기·검색 대상에서 뺀다(aria-hidden, 글자 없음).
 //   흰 부분이 종이와 구분되도록 옅은 테두리. 모르는 국가는 국기 없이 국가명만.
@@ -295,7 +297,7 @@ export function history_print_html(summary: ResultSummary, snapshot: ReviewSnaps
   const { upper, table } = split_sections(snapshot.country.code, list.sections);
   const upper_html = upper.map((section) => `<section class="upper" data-export-upper>
 <h2 class="group_title">${esc(section.title)}</h2>
-${section.items.map((item) => list_item_html(item, !list_without_timing.has(snapshot.country.code.toLowerCase()))).join("\n")}
+${section.items.map((item) => list_item_html(item, snapshot.country.code.toLowerCase() === "sg")).join("\n")}
 </section>`).join("\n");
   const body = table.map((section) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${esc(section.title)}</th></tr></tbody>
 ${section.items.map(item_html).join("\n")}`).join("\n");
@@ -316,7 +318,7 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 <body data-print-kind="export_list">
 <div class="page_frame" data-print-frame>
 <header class="meta" data-print-meta>
-  <p class="kicker" data-print-title>${print_flag(snapshot.country?.code || summary.country)}<span><b class="country">${esc(print_country(summary, snapshot))}</b> 수출 준비 체크리스트</span></p>
+  <p class="kicker" data-print-title>${print_flag(snapshot.country?.code || summary.country)}<span><b class="country">${esc(print_country(summary, snapshot))}</b> ${print_label}</span></p>
   <h1 data-print-product>${esc(summary.product_name)}</h1>
   <dl class="facts history"><div><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div></dl>
   <dl class="facts dates">

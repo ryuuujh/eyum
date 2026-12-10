@@ -97,7 +97,7 @@ async function to_pdf(page: Browser, html: string, name: string) {
   assert.deepEqual(named, [], `${name}: PDF에 이름 있는 대체 글꼴 없음`);
   return { pages: totalPages, text: text as string[], sizes, fonts, logo };
 }
-// 실제 PDF에서 로고 글자(‘E:YUM’, ‘by Hyeum’)가 있는 쪽과 위치(mm, 종이 기준). 본문 카드 오른쪽 끝 = 종이 오른쪽에서 10mm(@page 여백).
+// 실제 PDF에서 로고 글자(‘E:YUM’, ‘by Hyeyum’)가 있는 쪽과 위치(mm, 종이 기준). 본문 카드 오른쪽 끝 = 종이 오른쪽에서 10mm(@page 여백).
 const pt_mm = 25.4 / 72;
 async function pdf_logo(proxy: Awaited<ReturnType<typeof getDocumentProxy>>) {
   const found: { page: number; count: number; body: number; right_mm: number; bottom_mm: number; top_mm: number; gap_mm: number; baseline_diff_pt: number; byline_after: boolean }[] = [];
@@ -106,7 +106,7 @@ async function pdf_logo(proxy: Awaited<ReturnType<typeof getDocumentProxy>>) {
     const [, , width] = pdf_page.view;
     const items = (await pdf_page.getTextContent()).items as { str: string; transform: number[]; width: number; height: number }[];
     const name = items.find((item) => item.str.includes('E:YUM'));
-    const byline = items.find((item) => item.str.includes('Hyeum'));
+    const byline = items.find((item) => item.str.includes('Hyeyum'));
     if (!name || !byline) continue;
     const count = items.filter((item) => item.str.includes('E:YUM')).length;
     const others = items.filter((item) => item !== name && item !== byline && item.str.trim());
@@ -135,7 +135,7 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
   const fonts: Record<string, Record<string, number>> = {};
   const sizes: Record<string, string[]> = {};
   const logos: Record<string, object> = {};
-  // 로고(2026-12-10 꼬리말): 모든 쪽 오른쪽 아래 고정 꼬리말 ‘마크 + E:YUM by Hyeum’ 한 줄. 본문이 있는 쪽마다 정확히 한 번,
+  // 로고(2026-12-10 꼬리말): 모든 쪽 오른쪽 아래 고정 꼬리말 ‘마크 + E:YUM by Hyeyum’ 한 줄. 본문이 있는 쪽마다 정확히 한 번,
   // 오른쪽 끝 = 카드 오른쪽 끝, 글자 기준선은 종이 아래에서 12~16mm, 마지막 본문 글자와 3mm 넘게 떨어짐, 로고만 있는 쪽 없음
   const check_logo = async (pdf: Awaited<ReturnType<typeof to_pdf>>, name: string) => {
     assert.deepEqual(pdf.logo.map((item) => item.page), Array.from({ length: pdf.pages }, (_, index) => index + 1), `${name}: 모든 쪽에 로고`);
@@ -146,7 +146,7 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       assert.ok(logo.right_mm > 9.3 && logo.right_mm < 10.5, `${where}: 로고 오른쪽 끝 = 카드 오른쪽 끝(종이에서 10mm)`);
       assert.ok(logo.bottom_mm >= 12 && logo.bottom_mm <= 16, `${where}: 로고 글자 기준선이 종이 아래에서 12~16mm`);
       assert.ok(logo.gap_mm > 3, `${where}: 마지막 본문 글자와 로고 사이 3mm 넘게(겹침 없음)`);
-      assert.ok(logo.baseline_diff_pt < 0.1 && logo.byline_after, `${where}: E:YUM과 by Hyeum이 한 줄·같은 기준선`);
+      assert.ok(logo.baseline_diff_pt < 0.1 && logo.byline_after, `${where}: E:YUM과 by Hyeyum이 한 줄·같은 기준선`);
     }
     const look = await page.evaluate<{ mark: number; height: number; width: number; name: string[]; byline: string[]; fixed: string[]; frame: string[] }>(`
       const mm = (px) => px * 25.4 / 96; const box = document.querySelector('[data-print-logo]');
@@ -155,12 +155,12 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       return { mark: mm(box.querySelector('.brand_mark').getBoundingClientRect().width), height: mm(box.getBoundingClientRect().height),
         width: mm(box.getBoundingClientRect().width), name: style(box.querySelector('.wordmark_text')), byline: style(box.querySelector('.wordmark_byline')),
         fixed: [c.position, c.right, c.bottom, c.transform], frame: [String(mm(parseFloat(f.paddingBottom))), f.boxDecorationBreak || f.webkitBoxDecorationBreak] };`);
-    // 크기·색은 그대로: 마크 1.875em·E:YUM 1.0625em·by Hyeum 0.75em(기준 8.79pt), 한 줄이라 폭은 18mm보다 넓다
+    // 크기·색은 그대로: 마크 1.875em·E:YUM 1.0625em·by Hyeyum 0.75em(기준 8.79pt), 한 줄이라 폭은 18mm보다 넓다
     const pt_px = (pt: number) => pt * 96 / 72;
     const at = `${name}: ${JSON.stringify(look)}`;
     assert.ok(Math.abs(look.mark - 8.79 * 1.875 * 25.4 / 72) < 0.05 && Math.abs(look.height - look.mark) < 0.05 && look.width > 18, `${at} 마크 크기 유지·한 줄`);
     assert.ok(Math.abs(parseFloat(look.name[0]) - pt_px(8.79 * 1.0625)) < 0.05 && look.name[1] === '750' && look.name[2] === 'rgb(24, 91, 72)', `${at} E:YUM 진녹색·굵게`);
-    assert.ok(Math.abs(parseFloat(look.byline[0]) - pt_px(8.79 * 0.75)) < 0.05 && look.byline[1] === '500' && look.byline[2] === 'rgb(83, 100, 122)', `${at} by Hyeum 회색·보통`);
+    assert.ok(Math.abs(parseFloat(look.byline[0]) - pt_px(8.79 * 0.75)) < 0.05 && look.byline[1] === '500' && look.byline[2] === 'rgb(83, 100, 122)', `${at} by Hyeyum 회색·보통`);
     assert.deepEqual(look.fixed, ['fixed', '0px', '0px', 'none'], `${at} 고정 꼬리말(본문 영역 오른쪽 아래)`);
     assert.ok(Math.abs(parseFloat(look.frame[0]) - (look.mark + 4.5)) < 0.05 && look.frame[1] === 'clone', `${at} 쪽마다 꼬리말 자리(로고 높이 + 4.5mm) 확보`);
   };
