@@ -232,22 +232,24 @@ export function SaveBar({ account, load, state, country, retry, recheck }: {
 export const save_texts = {
   saving: "임시 저장 중…",
   saved: (at: string) => `임시 저장됨 · ${format_time(at)}`,
-  hint: "답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.",
+  hint: "진행 상황은 자동으로 임시 저장돼요.",
   resumed_label: "이어서 검토",
-  resumed: (at: string) => ` · ${format_time(at)}에 저장한 진행 상태를 불러왔어요.`,
+  resumed: (at: string) => ` · ${format_time(at)} 저장`,
 } as const;
 // 제목 줄 칸은 숫자 너비를 고정(tabular-nums)하므로 오전·오후 두 글만 재면 어느 시각이든 그 너비 안에 든다.
 const saved_samples = [save_texts.saved(new Date(2026, 11, 28, 22, 58).toISOString()), save_texts.saved(new Date(2026, 11, 28, 10, 58).toISOString())];
 export type StatusKind = "short" | "hint";
 export function save_status(account: ReviewAccount, load: DraftLoad, state: SaveState, resumed_at?: string) {
-  const ok = account.mode === "ready" && load.status === "ready";
-  const kind: StatusKind | null = !ok || state.status === "failed" ? null
-    : state.status === "waiting" || state.status === "saving" || (state.status === "saved" && state.saved_at) ? "short" : "hint";
+  if (account.mode !== "ready" || load.status !== "ready" || state.status === "failed") {
+    return { kind: null, status: null, resumed: null };
+  }
+  const kind: StatusKind | null = state.status === "waiting" || state.status === "saving" || (state.status === "saved" && state.saved_at)
+    ? "short" : resumed_at ? null : "hint";
   const status = kind === null ? null
     : state.status === "waiting" || state.status === "saving" ? <span role="status" data-save-status="saving">{save_texts.saving}</span>
     : state.status === "saved" && state.saved_at ? <span role="status" data-saved data-save-status="saved">{save_texts.saved(state.saved_at)}</span>
     : <span role="status" data-save-status="hint">{save_texts.hint}</span>;
-  const resumed = resumed_at ? <span data-resumed><b>{save_texts.resumed_label}</b>{save_texts.resumed(resumed_at)}</span> : null;
+  const resumed = kind === null && resumed_at ? <span role="status" data-resumed><b>{save_texts.resumed_label}</b>{save_texts.resumed(resumed_at)}</span> : null;
   return { kind, status, resumed };
 }
 // width: 제목 줄 안내 칸에 확보할 너비(px). 저장 중과 저장됨 · 시각 중 넓은 쪽(또는 그 안내의 너비)으로 고정해 둔다.
@@ -306,10 +308,8 @@ function measure_place(section_id: string, kind: StatusKind | null, resumed_at?:
   };
   let place: StatusPlace = { status: false, resumed: false, width: 0 };
   if (kind !== null) {
-    const both = resumed_at ? attempt(true, true) : null;
-    const alone = both === null ? attempt(false, true) : null;
-    if (both !== null) place = { status: true, resumed: true, width: both };
-    else if (alone !== null) place = { status: true, resumed: false, width: alone };
+    const alone = attempt(false, true);
+    if (alone !== null) place = { status: true, resumed: false, width: alone };
   } else if (resumed_at) {
     const alone = attempt(true, false);
     if (alone !== null) place = { status: false, resumed: true, width: alone };
@@ -1143,7 +1143,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 임시 저장 상태의 자리(2026-12-10): 단계 제목 줄의 배지 왼쪽, 한 줄에 들어가지 않으면 카드 맨 아래.
   const resumed_now = load.status === "ready" ? load.resumed[country.code] : undefined;
   const inline_status = save_status(account, load, save_state, resumed_now);
-  const status_place = useStatusPlace(sections[stage].id, inline_status.kind, resumed_now);
+  const status_place = useStatusPlace(sections[stage].id, inline_status.kind, inline_status.resumed ? resumed_now : undefined);
 
   if (!active) return null;
   if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;

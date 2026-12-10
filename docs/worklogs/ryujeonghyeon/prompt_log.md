@@ -2072,3 +2072,8 @@
   - `review_history.tsx`: 삭제가 끝났을 때 지금 상세가 지운 이력이면(기다렸든 다시 열었든) 목록으로·안내 초점. 실패·확인 못함 안내는 같은 상세에서 기다린 경우에만. 목록 반영은 `place_items`(apply·filter·refresh)로 하고, 목록 조회(`load_list`)도 순번을 받는다.
   - `history_delete.ts`: `list_sync`(조회 시작 순번·삭제 겹침 판단), `delete_and_reload`에 삭제 뒤 조회 직전 순번을 받는 인자와 결과 `seq`.
   - 시험: `tests/regulations_history_delete_race_browser_test.mts`에 ‘같은 A 상세 다시 열기’, `tests/regulations_history_delete_test.mts`에 목록 응답 순서 3개(재현·수정·`list_sync` 경우별).
+
+## 2026-12-10 규제 단계 제목 줄의 임시 저장 안내 축약
+
+- 요청한 화면은 ③ 체크리스트에 복원 시각과 자동 저장 설명이 연이어 표시된 경우다. 이전 문구를 Git 이력에서 확인하고 ①·②·③이 공유하는 표시를 정리했다.
+- 새 검토에는 짧은 자동 저장 안내, 복원 직후에는 ‘이어서 검토 · {시각} 저장’, 변경 후에는 현재 저장 상태 한 가지만 표시한다. 저장 시각은 기존 형식을 사용한다.
