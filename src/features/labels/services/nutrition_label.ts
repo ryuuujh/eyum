@@ -29,11 +29,11 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   if (pack === 'outer') reasons.push('외박스 용도 및 영양표 적용 범위 확인 필요');
   const usable = reasons.length === 0;
   const row = (key: keyof typeof v, name: string, ko: string, unit='g') => ({key,name,ko,value: !usable || !valid(v[key]) ? null : fr ? eu_format(key,v[key]) : `${fmt(v[key],unit==='mg'?0:1)} ${unit}`});
-  const energy = {key:'energy',name:fr?'Énergie':'Energy',ko:'열량',value: usable && valid(v.kcal) ? `${fmt(v.kcal,0,fr)} kcal` : null};
+  const energy = {key:'energy',name:fr?'Énergie':'Energy',ko:'열량',value: usable && valid(v.kcal) ? `${fr && valid(result.energy_kj_supplied) ? `${fmt(result.energy_kj_supplied,0,true)} kJ / ` : ''}${fmt(v.kcal,0,fr)} kcal` : null};   // 12/8(22): FR은 원자료에 확인된 kJ가 있으면 "795 kJ / 190 kcal"(없으면 kcal만, kJ를 환산해 만들지 않음). SG는 기존 그대로
   const rows = fr ? [energy,row('fat_g','Matières grasses','지방'),row('sat_fat_g','dont acides gras saturés','포화지방'),row('carb_g','Glucides','탄수화물'),row('sugar_g','dont sucres','당류'),row('protein_g','Protéines','단백질'),{key:'salt_g',name:'Sel',ko:'소금',value:usable?eu_format('salt_g',result.salt_g_reference):null}] : [energy,row('protein_g','Protein','단백질'),row('fat_g','Total Fat','지방'),row('sat_fat_g','Saturated Fat','포화지방'),row('cholesterol_mg','Cholesterol','콜레스테롤','mg'),row('carb_g','Carbohydrate','탄수화물'),row('sugar_g','Total Sugar','당류'),row('fiber_g','Dietary Fibre','식이섬유'),row('sodium_mg','Sodium','나트륨','mg')];
   reasons.push(fr?'EU 법정 kJ 산정 및 표시 적용 조건 확인 필요':'영양표 적용 대상, 제공량 및 포장당 제공 횟수 확인 필요');
   if (rows.some(r=>r.value===null)) reasons.push('미확인 영양성분 존재');
   // 현행 API에는 확인된 음료 분류, 조제 후 100mL 및 감미료 정보 계약이 없다.
   if (!fr) reasons.push('Nutri-Grade 적용 대상 및 100mL 기준 자료 미확인 · 등급 계산 보류');
-  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:'100 g',rows,reasons,grade:null,display_ready:false as const};
+  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:result.basis==='100mL'?'100 mL':result.basis==='mixed'?'기준 확인 필요(질량·부피 혼합)':'100 g',rows,reasons,grade:null,display_ready:false as const};
 }

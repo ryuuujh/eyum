@@ -19,7 +19,8 @@ test('싱가포르 개별포장: 영어 원문은 자동 생성, 한국어 원�
  // 12/4 PR #26 의견 3: 냉동 + 상세 보관 문구가 확인돼 있으면 'Keep frozen.'으로 덮지 않고 상세 원문을 번역 필요로 둔다
  assert.equal(row(d,'storage').text,'서늘한 곳에 보관');assert.equal(row(d,'storage').status,'pending');assert.equal(row(d,'storage').source_fill.translate,true);
  const ing=row(d,'ingredients');assert.equal(ing.status,'pending');assert.equal(ing.source_fill.translate,true);
- assert.equal(ing.text,'조랭이떡: 쌀가루(태국산), 기장가루(프랑스산) / 대파 참깨 고명: 건대파(대만산), 볶은 참깨(인도산) / 사과 고추 소스: 사과 퓌레(폴란드산), 물(태국산), 고춧가루(튀르키예산)');
+ // 12/9(발견 사항 50): 모든 원재료에 유효한 등록 영문명이 있으면 AI 없이 영문명으로 후보를 만든다(구성품명·원산지는 한국어 그대로 번역 필요).
+ assert.equal(ing.text,'조랭이떡: Rice flour (태국산), Millet flour (프랑스산) / 대파 참깨 고명: Dried green onion (대만산), Roasted sesame seeds (인도산) / 사과 고추 소스: Apple puree (폴란드산), Water (태국산), Chili powder (튀르키예산)');
  assert.equal(row(d,'allergens').text,'함유: 참깨');assert.equal(row(d,'allergens').status,'pending');
  assert.equal(row(d,'precaution').text,'');
 });

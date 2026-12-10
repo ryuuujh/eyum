@@ -1,0 +1,58 @@
+// 12/9 발견 사항 52: 제품 관리 원자료가 바뀐 뒤 저장본을 열었을 때, 미리보기를 통째로 막지 않고 "줄 단위"로 비교한다.
+// 원자료 변경 감지(source_signature)를 끄거나 서명만 새로 쓰지 않는다. 저장본이 가진 "저장 당시 자동 초안(original)"의 줄별 원문과
+// 지금 원자료로 만든 자동 초안의 줄별 원문을 비교해서, 실제로 원문이 바뀐 줄만 다룬다.
+//  - 원문이 그대로인 줄: 저장본의 문구(직접 수정 포함)를 그대로 둔다.
+//  - 원문이 바뀌었고 사용자가 고치지 않은 줄: 자동 초안이 원래 제품 관리 값을 따르므로 새 값을 따른다(followed).
+//  - 원문이 바뀌었고 사용자가 직접 고친 줄: 문구를 덮어쓰지 않고 "다시 확인할 줄(conflicts)"로 남긴다 — 저장·내보내기를 막는다.
+//    사용자가 그 줄을 다시 고치거나 원본으로 되돌리면 해소된다.
+// 비교할 수 없으면(줄 구성이 다르거나 저장 당시 자동 초안이 없음) null을 돌려주고, 화면은 기존처럼 멈춘다(임의 추정 안 함).
+// 저장본·저장소는 바꾸지 않는다(화면 계산만).
+import type { DraftRow, LabelDraft } from './label_generator.ts';
+
+export type SourceReview = {
+  draft: LabelDraft;
+  original: LabelDraft;
+  followed: { key: string; label_ko: string }[];
+  conflicts: { key: string; label_ko: string }[];
+};
+
+// 줄의 "원문": AI·모의 번역이 붙은 줄은 번역 전 원문, 그 밖에는 문구 그대로. 번역 결과가 달라졌다고 원자료가 바뀐 것으로 보지 않는다.
+const source_of = (row: DraftRow): string => row.ai?.source_text ?? row.mock_translation?.source_text ?? row.text;
+const fill_of = (row: DraftRow): string => JSON.stringify(row.source_fill ? [row.source_fill.field, row.source_fill.language] : null);
+
+export function row_source_changed(saved_original: DraftRow, fresh: DraftRow): boolean {
+  return source_of(saved_original) !== fresh.text || fill_of(saved_original) !== fill_of(fresh);
+}
+
+// saved_original: 저장 당시 자동 초안 / saved_current: 저장본(직접 수정 포함) / fresh_pure: 지금 원자료로 채운 초안(번역 결과 없음) / fresh_auto: 지금의 자동 초안(번역 결과 포함)
+// loaded_edits: 저장본을 연 순간 "직접 고친 줄"의 문구(줄 키 → 문구). 이 문구에서 바뀌지 않았으면 아직 다시 확인하지 않은 줄이다. 기준이 없으면(저장본이 아니라 이번 화면에서 고친 초안) 보수적으로 모두 다시 확인할 줄로 본다.
+export function reconcile_source(
+  saved_original: LabelDraft | undefined,
+  saved_current: LabelDraft | undefined,
+  fresh_pure: LabelDraft | undefined,
+  fresh_auto: LabelDraft | undefined,
+  loaded_edits: Record<string, string> | undefined,
+): SourceReview | null {
+  if (!saved_original || !saved_current || !fresh_pure || !fresh_auto) return null;
+  if (saved_current.source_signature === fresh_auto.source_signature) return null;
+  const same_shape = (a: LabelDraft, b: LabelDraft) => a.key === b.key && a.country === b.country && a.pack === b.pack && a.rows.length === b.rows.length && a.rows.every((r, i) => r.key === b.rows[i].key);
+  if (![saved_original, fresh_pure, fresh_auto].every(d => same_shape(saved_current, d))) return null;
+  const followed: SourceReview['followed'] = [];
+  const conflicts: SourceReview['conflicts'] = [];
+  const original_rows: DraftRow[] = [];
+  const rows = saved_current.rows.map((row, i) => {
+    const old = saved_original.rows[i];
+    const changed = row_source_changed(old, fresh_pure.rows[i]);
+    if (!changed) { original_rows.push(old); return row; }
+    original_rows.push(fresh_auto.rows[i]);
+    if (row.status !== 'edited') { followed.push({ key: row.key, label_ko: row.label_ko }); return fresh_auto.rows[i]; }
+    if (!loaded_edits || loaded_edits[row.key] === row.text) conflicts.push({ key: row.key, label_ko: row.label_ko });
+    return row;
+  });
+  return {
+    draft: { ...saved_current, source_signature: fresh_auto.source_signature, rows },
+    original: { ...saved_original, source_signature: fresh_auto.source_signature, rows: original_rows },
+    followed,
+    conflicts,
+  };
+}

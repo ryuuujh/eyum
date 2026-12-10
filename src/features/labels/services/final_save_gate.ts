@@ -1,0 +1,115 @@
+// 12/8 박진혁(발견 사항 35): 미완성 라벨의 "최종 저장"(HOME 완료 처리의 근거) 차단 기준.
+// 새 법령 기준을 만들지 않는다 — 이미 화면의 "라벨 검토 결과 · 조치 필요"(review_display.label_review_result)에 있는 항목과 라벨 필수 사항 빈 칸·입력 오류 중
+// "라벨에 실제로 찍힐 문구가 비었거나 번역되지 않았거나 번역 의미가 불확실한 것"만 최종 저장을 막는다. 임시저장·미리보기·검토용 출력·실규격 PDF 차단 정책은 이 기준과 무관하다(바꾸지 않음).
+// ★ 이 검사는 클라이언트(화면·저장 세션)에서만 한다. 저장 RPC(label_work_save)에는 서버 검증이 없어(SQL 변경 금지) API를 직접 부르는 우회는 막지 못한다.
+// ★ 저장은 확인 담당자 기록일 뿐 법적 적합성 확정이 아니다(출력 모델 legal_approval·print_ready는 계속 false).
+import type { label_review_result } from './review_display';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
+
+type Result = ReturnType<typeof label_review_result>;
+export type FinalBlocker = { id: string; title: string; lines: string[] };
+
+// 최종 저장을 막는 조치 항목(label_review_result.action의 id):
+//  translate 현지어 번역 필요(제품 관리 원문이 한국어·타 언어로 남음, 직접 입력 주의 문구의 미번역·번역 실패·미승인)
+//  pending 라벨 문구 확인 필요(보류·미입력인 필수 문구 줄. 조리 방법·외박스 보관 방법 같은 조건부 항목과 선택 항목인 주의 문구는 이미 제외돼 있음)
+//  product_values 제품 수치 확인 필요(내용량 등 제품 수치 줄이 비어 있음. 제품 관리 API 미제공 "연동 대기" 줄은 이미 제외돼 있음)
+//  ai_check AI 번역 확인 필요(번역이 불확실하거나 의미 검증에서 어긋난 줄 — 해결되지 않은 번역 의미 변조 포함)
+//  input_errors 라벨 필수 사항 입력 오류(날짜 순서·사업자 소재국 등 명확한 오류)
+//  allergen_omitted 제품 관리에 "명시적으로 확인·등록된" 직접 함유 알레르기(이 나라 표시 목록에 있는 분류)가 라벨 알레르기 문구에 없음(12/8 추가 · 아래 registered_allergen_omissions)
+export const final_blocking_action_ids = ['translate', 'pending', 'product_values', 'ai_check', 'input_errors'] as const;
+// 의도적으로 막지 않는 조치 항목(화면에는 계속 "조치 필요"로 보인다 — 정책 결정 전까지 막지 않음):
+//  product_fields 제품 관리 미확인 항목(라벨 문구와 직접 연결되지 않는 것이 섞여 있음), nutrition_held 영양 계산 보류(영양표 의무는 품목·면제 조건 확인 필요),
+//  allergen_check 알레르기 확인 필요(교차접촉 미확인 등 — 12/9: 원재료명 기반 누락 의심은 아래 allergen_suspected로 따로 막는다)
+export const final_nonblocking_action_ids = ['product_fields', 'nutrition_held', 'allergen_check'] as const;
+// 12/8 보완 — 같은 세 항목을 다시 나눠 본 결과(8가지 상황과 현재 처리):
+//  1 라벨에 영향 없는 제품 관리 미확인 → 비차단.
+//  2 필수 문구와 연결된 미확인 원자료(원재료·제품명·내용량·보관 등) → 그 원자료로 채우는 라벨 줄이 비거나 보류가 되므로 pending/product_values/translate로 이미 차단됨(product_fields 자체는 비차단).
+//  3 영양표 적용 의무 미확정 / 4 적용 영양표의 필수값 누락 → 현재 구분할 수 없다: 영양표 적용 여부(품목·면제·제공량)를 시스템이 판정하지 않고 영양표는 전부 표시되거나 전부 보류된다. **정책 결정 필요**(그래서 nutrition_held는 비차단).
+//  5 원재료명만 근거로 한 알레르기 의심 → 12/9(발견 사항 49 · 채주현 PR #40 수정 요청)부터 **차단**(allergen_suspected). 함유를 확정하는 것이 아니라 "제품 관리에서 확인되지 않음"을 막는다. 풀리는 조건: 제품 관리에 같은 분류의 알레르기 등록(원재료 확인된 구성품). "해당 없음" 확인은 제품 관리에 원재료별 해당 없음 표현이 없어 팀 협의 필요.
+//  6 명시 등록 알레르기가 라벨 문구에 반영되지 않음 → 차단(allergen_omitted).
+//  7 해결되지 않은 함유·교차접촉 의미 변조 → 알레르기 줄이 "보류"가 되어 pending으로 차단(사용자가 줄을 직접 확인·수정하면 해제).
+//  8 일반 참고·법령 적용 조건 검토 → 비차단.
+
+// 12/8(발견 사항 35): 명시적으로 등록·확인된 직접 함유 알레르기가 라벨 알레르기 줄에 "직접 함유"로 표시돼 있는지 본다(원재료명 기반 "의심"은 대상이 아니다).
+// direct = allergen_summary().direct. 등록(via 'registered') + 원재료 확인됨(confirmed) + 이 나라 표시 목록(listed)인 분류만 본다. 줄 문구가 비어 있으면(이미 보류로 차단) 건너뛴다.
+// 단어가 문구에 "있는지"만 보면 May contain fish·No fish·Sans poisson 같은 혼입 가능성·미함유 표현도 통과하므로, 표시 뜻을 아래처럼 나눈다.
+//  - 문구를 문장(마침표·세미콜론·줄바꿈·" / ")으로 나누고, 문장 안은 표지어(함유 / 혼입 가능성·교차접촉 / 미함유)로 구간을 나눈다. 알레르기 분류는 자기 구간의 표지어에 따라 판단한다(문장 전체가 아님):
+//    "Contains fish, may contain milk." → 어류=직접 함유, 우유=혼입 가능성.
+//  - 직접 함유로 인정: 직접 함유 구간(Contains·Contient·함유)에 있는 분류. 직접 함유 구간 밖에서 미함유 표지가 같은 분류에도 붙으면 모순으로 본다.
+//  - 확실하지 않은 표현(표지어 없이 이름만 있음 등)도 직접 함유로 인정하지 않고 확인 필요로 막는다.
+// ★ 한국어·영어·프랑스어 표지어와 분류 낱말을 쓰는 **키워드 방식**이다. 완전한 자연어 의미 검증이나 법령 적합성 검증이 아니며, 표지어 목록에 없는 표현은 "확실하지 않음"으로 막힌다(허용 쪽으로 열리지 않음).
+type Allergen_mode = 'direct' | 'cross' | 'negative' | 'none';
+const Lb = '(?<![\\p{L}])', Rb = '(?![\\p{L}])';
+const marker_re = new RegExp([
+  `(?<negative>${Lb}(?:(?:does|do)(?:\\s+not|n['’]t)\\s+contain|not\\s+contain|contains?\\s+no|free\\s+of|without|no|ne\\s+contien(?:t|nent)\\s+pas(?:\\s+(?:de|d['’]))?|sans|pas\\s+de|exempt\\s+de)${Rb}|없음|미함유|불포함|(?:포함|함유)하지\\s*않)`,
+  `(?<cross>${Lb}(?:(?:may|might|can|could)\\s+contain|traces?\\s+of|peu(?:t|vent)\\s+contenir|contient\\s+des\\s+traces|traces?\\s+(?:éventuelles?\\s+)?d(?:e|['’])|cross[- ]?contact(?:amination)?|facility|facilities|atelier|workshop)${Rb}|교차\\s*접촉|혼입|같은\\s*시설|시설에서)`,
+  `(?<direct>${Lb}(?:contains?|contient|contiennent)${Rb}|함유|포함)`,
+].join('|'), 'giu');
+export type Allergen_clause_groups = Record<Allergen_mode, Set<string>>;
+// "X-free"·"X free"·"어류 없음"처럼 분류 낱말 뒤에 붙는 미함유 표현은 앞에 오는 표현으로 바꿔 같은 방식으로 본다.
+const normalize_negation = (text: string): string => text.normalize('NFC')
+  .replace(/([\p{L}]+)[\s-]+free(?![\p{L}])(?!\s+of(?![\p{L}]))/giu, 'no $1').replace(/([가-힣A-Za-z]+)\s*(없음|미함유|불포함)/gu, '없음 $1');
+export function allergen_clause_groups(text: string): Allergen_clause_groups {
+  const out: Allergen_clause_groups = { direct: new Set(), cross: new Set(), negative: new Set(), none: new Set() };
+  const groups_in = (span: string) => new Set<string>([...allergen_groups_in(span), ...target_allergen_groups(span)]);
+  for (const sentence of normalize_negation(text).split(/[.;\n]+|\s\/\s/u)) {
+    let mode: Allergen_mode = 'none', cursor = 0;
+    const take = (end: number) => { for (const g of groups_in(sentence.slice(cursor, end))) out[mode].add(g); };
+    for (const m of sentence.matchAll(marker_re)) {
+      take(m.index!);
+      mode = m.groups!.negative ? 'negative' : m.groups!.cross ? 'cross' : 'direct';
+      cursor = m.index! + m[0].length;
+    }
+    take(sentence.length);
+  }
+  return out;
+}
+export type AllergenOmission = { group: string; label: string; reason: 'omitted' | 'not_direct' | 'contradiction' | 'unclear' };
+export const omission_reason_text: Record<AllergenOmission['reason'], string> = {
+  omitted: '라벨 알레르기 문구에 없음',
+  not_direct: '직접 함유가 아니라 혼입 가능성·교차접촉·미함유 표현으로만 표시됨',
+  contradiction: '직접 함유 표시와 미함유 표현이 함께 있어 모순',
+  unclear: '직접 함유 표현(Contains·Contient·함유) 없이 이름만 있어 함유 여부가 확실하지 않음',
+};
+export function allergen_omission_details(direct: { group: string; listed: boolean; sources: { via: string; confirmed: boolean }[] }[], row_text: string | null | undefined, label: (group: string) => string): AllergenOmission[] {
+  const text = (row_text ?? '').trim();
+  if (!text) return [];
+  const found = allergen_clause_groups(text), out: AllergenOmission[] = [];
+  for (const g of direct) {
+    if (!(g.listed && g.sources.some(s => s.via === 'registered' && s.confirmed))) continue;
+    const reason: AllergenOmission['reason'] | null = found.direct.has(g.group) ? (found.negative.has(g.group) ? 'contradiction' : null)
+      : found.negative.has(g.group) || found.cross.has(g.group) ? 'not_direct' : found.none.has(g.group) ? 'unclear' : 'omitted';
+    if (reason) out.push({ group: g.group, label: label(g.group), reason });
+  }
+  return out;
+}
+// 호환: 라벨 이름 목록만 필요한 호출용.
+export const registered_allergen_omissions = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => o.label);
+// 차단 사유 줄(사용자에게 보이는 문구): "어류: 직접 함유가 아니라 …"
+export const allergen_omission_lines = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
+// 저장 세션이 읽는 "최신 차단 사유" 참조는 렌더 뒤에 갱신되고 다른 작업 키 화면의 값일 수 있다. 저장하려는 작업 키와 같을 때만 쓰고, 다르면 사유를 확인할 수 없는 것으로 보고 막는다.
+export function final_reasons_for(snapshot: { key: string | null; reasons: string[] }, key: string, closure: string[]): string[] {
+  if (snapshot.key !== key) return [...new Set([...closure, '최종 저장 조건 확인 불가(화면 변경) · 다시 시도'])];
+  return [...new Set([...closure, ...snapshot.reasons])];
+}
+// untranslated_rows: 미리보기·PDF 표식과 같은 판정(row_untranslated)으로 미번역인 줄의 항목명. 검토 결과의 "현지어 번역 필요"에 이미 있는 줄은 중복하지 않고, 번역 표시가 사라진 한국어 잔존·목표 언어가 아닌 문구 등 나머지를 같이 막는다(12/8 번역 2차).
+// allergen_suspicions: 원재료명에 알레르기 단서가 있는데 제품 관리에 등록(원재료 확인된 구성품의 같은 분류)되지 않은 의심(allergen_summary().unresolved). 12/9(발견 사항 49) 수정 요청으로 최종 저장을 막는다 — 라벨 문구, AI 후보, 교차접촉 등록으로는 풀리지 않는다.
+export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[]; source_conflicts?: string[] }): FinalBlocker[] {
+  const out: FinalBlocker[] = [];
+  if (input.missing_inputs.length) out.push({ id: 'required_inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
+  if (!input.result) { out.push({ id: 'not_ready', title: '라벨 검토 결과 생성 불가', lines: [] }); return out; }
+  for (const item of input.result.action) if ((final_blocking_action_ids as readonly string[]).includes(item.id)) out.push({ id: item.id, title: item.title, lines: item.lines });
+  // 12/10(6): 알레르기 줄 보류는 화면에서 "알레르기 확인 필요"로 한 번만 보이지만(라벨 문구 확인 필요에서 뺌) 최종 저장은 예전처럼 막는다.
+  if (input.result.allergen_held && !out.some(b => b.id === 'pending')) out.push({ id: 'pending', title: '알레르기 줄 확인 필요 1개(알레르기 확인 필요 항목 참고)', lines: ['알레르기'] });
+  const known = out.filter(b => b.id === 'translate').flatMap(b => b.lines);
+  const extra = (input.untranslated_rows ?? []).filter(name => !known.some(l => l.startsWith(name)));
+  if (extra.length) out.push({ id: 'untranslated', title: `번역되지 않은 문구 ${extra.length}개`, lines: extra });
+  // 12/9(발견 사항 52): 제품 관리 원자료가 바뀌었는데 직접 고친 문구를 아직 다시 확인하지 않은 줄 — 바뀐 원자료와 맞는지 확인(고치거나 원본으로 되돌리기)하기 전에는 최종 저장하지 않는다.
+  if (input.source_conflicts?.length) out.push({ id: 'source_conflict', title: `제품 관리 값 변경 줄에 직접 수정 문구 있음(${input.source_conflicts.length}줄) — 새 값과 일치 여부 재확인 필요`, lines: input.source_conflicts });
+  if (input.allergen_suspicions?.length) out.push({ id: 'allergen_suspected', title: `원재료 알레르기 확인 필요 ${input.allergen_suspicions.length}건 — 제품 관리에서 해당 원재료의 알레르기 등록 또는 "해당 없음" 확인 후 최종 저장 가능`, lines: input.allergen_suspicions });
+  if (input.allergen_omissions?.length) out.push({ id: 'allergen_omitted', title: `등록된 직접 함유 알레르기가 라벨에 직접 함유로 표시되지 않음 ${input.allergen_omissions.length}개`, lines: input.allergen_omissions });
+  return out;
+}
+export const final_blocker_message = (blockers: FinalBlocker[]): string =>
+  `최종 저장 전 해결 필요(임시저장 가능) · ${blockers.map(b => b.lines.length ? `${b.title}: ${b.lines.slice(0, 4).join(', ')}${b.lines.length > 4 ? ` 외 ${b.lines.length - 4}개` : ''}` : b.title).join(' / ')}`;
