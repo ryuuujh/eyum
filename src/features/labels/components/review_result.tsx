@@ -19,9 +19,10 @@ function AllergenReview({ summary, country }: { summary: AllergenSummary; countr
     {summary.direct.length ? <ul className={styles.check_sources}>{summary.direct.map(g => <li key={g.group}>
       <strong>{allergen_ko[g.group] ?? g.group}</strong>{!g.listed && <span className={styles.muted}> · 이 국가 지정 목록 밖</span>}
       {' — '}{g.sources.map(s => `${s.component} ${s.path} ${s.ingredient} (${via[s.via]}${s.confirmed ? '' : ' · 원재료 미확인'}${s.uncertain ? ' · 불확실' : ''})`).join(', ')}
-    </li>)}</ul> : <p className={styles.warn}>후보 없음 · 없음으로 확정하지 않음</p>}
+    </li>)}</ul> : <p className={styles.warn}>후보 없음 · 없음 확정 불가</p>}
     <p><strong>교차접촉</strong></p>
     {summary.cross.length ? <ul className={styles.check_sources}>{summary.cross.map(c => <li key={c.ref}>{c.component}: {kind[c.kind]}{c.groups.length ? ` (${c.groups.map(g => allergen_ko[g] ?? g).join(', ')})` : ''} — 원문 &ldquo;{c.source}&rdquo;</li>)}</ul> : <p className={styles.muted}>등록 원문 없음</p>}
+    {summary.non_mandatory.length>0&&<><p><strong>참고</strong> (이 나라 의무 표시 대상 아님)</p><ul className={styles.check_sources}>{summary.non_mandatory.map(x=><li key={x} className={styles.muted}>{x}</li>)}</ul></>}
     <p className={styles.warn}>완전성 미확정 · 예외·농도·교차접촉 위험 및 현지 표시 조건 확인 필요 · 법령 적합성 미확인</p>
   </div>;
 }
@@ -42,13 +43,13 @@ export function ReviewResult({ result, product, allergen, country }: { result: R
       {result.action.length ? <ul className={styles.action_list}>{result.action.map(item => <li key={item.id}>
         <strong>{item.title}</strong>{item.lines.length > 0 && <span className={styles.action_lines}>: {item.lines.join(', ')}</span>}
         {item.link === 'products' && <> · <a href={`/products/${encodeURIComponent(product.source.code)}`}>제품 관리에서 수정</a></>}
-      </li>)}</ul> : <p className={styles.muted}>지금 확인된 필수 입력·자료 문제는 없습니다. 법령 적합성은 확인되지 않았습니다(법령 최신성 미확인 · 자동 검증 미완성).</p>}
+      </li>)}</ul> : <p className={styles.muted}>확인된 필수 입력·자료 문제 없음 · 법령 적합성 미확인(법령 최신성 미확인 · 자동 검증 미완성)</p>}
       {result.notes.length > 0 && <ul className={styles.note_list}>{result.notes.map(item => <li key={item.id} className={styles.muted}><strong>참고</strong> · {item.title}{item.lines.length > 0 && <>: {item.lines.join(', ')}</>}</li>)}</ul>}
       {result.linkage.length > 0 && <ul className={styles.note_list}>{result.linkage.map(item => <li key={item.id} className={styles.muted}><strong>연동 대기</strong> · {item.title}{item.lines.length > 0 && <>: {item.lines.join(', ')}</>}</li>)}</ul>}
     </div>
 
     <details className={styles.checked_fold}>
-      <summary>알레르기·교차접촉 상세 <span className={styles.muted}>· AI 후보는 법적으로 확정된 정보가 아닙니다</span></summary>
+      <summary>알레르기·교차접촉 상세 <span className={styles.muted}>· AI 후보는 법적 확정 정보 아님</span></summary>
       <div className={styles.detail_body}>
         <AllergenReview summary={allergen} country={country} />
       </div>
