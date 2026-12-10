@@ -4,7 +4,7 @@
 //   action=detect    text              → { language }
 //   action=ocr       file              → { text }
 //   action=translate text 또는 file, source, target → { blocks, model, source_language } (source_language: AI가 판단한 원문 언어, 모르면 "unknown")
-//   action=gloss     texts(JSON 문자열 배열) → { korean } (번역문의 한국어 뜻, 같은 순서. 번역본 [한국어 함께]를 켤 때만)
+//   action=gloss     texts(JSON 문자열 배열) → { korean } (번역문의 한국어 뜻, 같은 순서. 번역본 [한국어 뜻 표시]를 켤 때만)
 // 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
 import { NextResponse } from "next/server";
 import { AiUnavailableError, ai_model, ai_status, detect_language_ai, gloss_korean, gloss_limits, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
