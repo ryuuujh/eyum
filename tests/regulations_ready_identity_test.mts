@@ -82,7 +82,7 @@ test('1-가. 프랑스 COMP 완제품 → 크림소스 봉지: 완제품에서 �
   check(review, 'fr', 'eu_comp:comp_certificate');
   check(review, 'fr', 'ci');
   const first = await saved(store, 'req-whole', review, 'fr');
-  assert.match(history_line(first, 'comp_certificate'), /· 완제품\(시험 크림떡\).*✓ 준비 완료/);
+  assert.match(history_line(first, 'comp_certificate'), /· 완제품\(시험 크림떡\).*✓완료 ·/);
 
   review.answer('fr_packaging', 'no'); // 구성품마다 따로 포장돼 있어요
   answer_unit(review, cream, '19012000');
@@ -92,9 +92,9 @@ test('1-가. 프랑스 COMP 완제품 → 크림소스 봉지: 완제품에서 �
   assert.equal(doc_of(now, 'eu_comp', 'comp_certificate')!.ready, false, '봉지 증명서는 미체크');
   assert.equal(rows_of(now).ci.ready, true, 'CI 유지');
   const second = await saved(store, 'req-bag', review, 'fr');
-  assert.match(history_line(second, 'comp_certificate'), /· 크림소스 봉지.*준비 완료 체크 안 함/);
+  assert.match(history_line(second, 'comp_certificate'), /· 크림소스 봉지.*미완료 ·/);
   // 첫 이력은 저장 당시 그대로
-  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'comp_certificate'), /· 완제품\(시험 크림떡\).*✓ 준비 완료/);
+  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'comp_certificate'), /· 완제품\(시험 크림떡\).*✓완료 ·/);
   await saver.settle(''); saver.dispose();
 });
 
@@ -227,9 +227,9 @@ test('3-가. ID 없는 구성품 교체(같은 자리 소스 A → 소스 C): �
   assert.equal(doc_of(now, 'sfa_meat_fat', 'meat_fat_origin_raw')!.ready, false, '소스 C 원산지 미체크');
   assert.equal(rows_of(now).ci.ready, true, 'CI 유지');
   const history_c = await saved(store, 'req-c', after, 'sg');
-  assert.match(history_line(history_c, 'meat_fat_origin_raw'), /\(소스 C\).*준비 완료 체크 안 함/);
-  assert.match(history_line(history_a, 'meat_fat_origin_raw'), /\(소스 A\).*✓ 준비 완료/);
-  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'meat_fat_origin_raw'), /\(소스 A\).*✓ 준비 완료/);
+  assert.match(history_line(history_c, 'meat_fat_origin_raw'), /\(소스 C\).*미완료 ·/);
+  assert.match(history_line(history_a, 'meat_fat_origin_raw'), /\(소스 A\).*✓완료 ·/);
+  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'meat_fat_origin_raw'), /\(소스 A\).*✓완료 ·/);
   await saver2.settle(''); saver2.dispose();
 });
 
@@ -372,9 +372,9 @@ test('4. ID 없는 소스 1개 → 동명 2개(대상 구별 불가) → 다시 
   assert.equal(rows_of(back.snapshot('sg')).ci.ready, true, 'CI 체크');
   // 5. 첫 이력은 당시 ‘준비 완료’ 그대로, 새 결과는 원산지 미체크
   const last = await saved(store, 'req-back', back, 'sg');
-  assert.match(history_line(first, 'meat_fat_origin_raw'), /✓ 준비 완료/);
-  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'meat_fat_origin_raw'), /✓ 준비 완료/);
-  assert.match(history_line(last, 'meat_fat_origin_raw'), /준비 완료 체크 안 함/);
+  assert.match(history_line(first, 'meat_fat_origin_raw'), /✓완료 ·/);
+  assert.match(history_line(parse_snapshot((await store.get_result('r1'))!.snapshot)!, 'meat_fat_origin_raw'), /✓완료 ·/);
+  assert.match(history_line(last, 'meat_fat_origin_raw'), /미완료 ·/);
   await saver3.settle(''); saver3.dispose();
   assert.ok(!has_origin(db.draft_of('test-legacy', 'SG').ready) && db.draft_of('test-legacy', 'SG').ready.includes('ci'));
 });
@@ -401,3 +401,55 @@ test('4-대조. 판정 대기로 원산지 서류가 잠시 보이지 않을 때
   assert.equal(doc_of(review.snapshot('sg'), 'sfa_meat_fat', 'meat_fat_origin_raw')!.ready, true);
   await saver.settle(''); saver.dispose();
 });
+
+// 2026-12-08: 준비 체크 도입 전 형식의 프랑스 COMP 이력(‘필수’, 하위 서류 있음, 서류 ID·ready 모두 없음)은 준비 상태 칸이 ‘기록 없음’이다(‘—’ 아님).
+// 같은 이력의 체크 대상이 아닌 행은 ‘—’, 도입 후 명시적으로 해제한 서류는 ‘미완료’로 구분된다. 저장 형식은 바꾸지 않고 parse_snapshot → SavedResult로 연다.
+test('5. 예전 프랑스 COMP 이력(서류 ID·ready 없음)은 ‘기록 없음’, 대상 아닌 행은 ‘—’, 도입 후 해제한 서류는 ‘미완료’', async () => {
+  const { store, saver } = setup();
+  const review = new Review(cream_tteok(), store, saver);
+  await review.load();
+  start_fr(review, [review.product.parts[1]]);
+  review.answer('fr_packaging', 'yes');
+  answer_unit(review, 'whole', '19012000');
+  const now = review.snapshot('fr'); // 도입 후 형식: 아무것도 체크하지 않음 → 체크할 수 있는 항목은 모두 ready: false
+  const comp_now = rows_of(now).eu_comp;
+  assert.equal(comp_now.status, '필수');
+  assert.ok(comp_now.documents!.length > 1 && comp_now.documents!.every((doc) => doc.id && doc.ready === false));
+  const other = now.groups.flatMap((group) => group.rows).find((row) => row.status !== '필수' && !ready_items(row).length);
+  assert.ok(other, '같은 이력에 체크 대상이 아닌 행이 있음');
+
+  // 도입 전 형식: 모든 ready 필드와 COMP 서류 ID를 뺀 JSON(예전 저장 이력과 같은 모양)
+  const old_json = JSON.parse(JSON.stringify(now, (key, value) => (key === 'ready' ? undefined : value)));
+  for (const row of old_json.groups.flatMap((group: any) => group.rows)) if (row.id === 'eu_comp') for (const doc of row.documents) delete doc.id;
+  const old = parse_snapshot(old_json)!;
+  assert.ok(old, '예전 형식도 열린다');
+  const old_comp = rows_of(old).eu_comp;
+  assert.equal(old_comp.status, '필수');
+  assert.ok(old_comp.documents!.length > 1 && old_comp.documents!.every((doc) => !doc.id && doc.ready === undefined), '파싱 뒤에도 서류 ID·ready 없음');
+
+  const render = (snapshot: ReviewSnapshot) => renderToStaticMarkup(createElement(SavedResult, { snapshot, filter: '전체', set_filter: () => {} }));
+  const cell = (html: string, id: string) => {
+    const match = html.match(new RegExp(`data-ready-cell="${id}">([^]*?)</span></div>`));
+    assert.ok(match, `준비 상태 칸 ${id}`);
+    return { html: match[1], text: text_of(match[1]) };
+  };
+  const old_html = render(old);
+  const comp_cell = cell(old_html, 'eu_comp');
+  assert.equal(comp_cell.text, `기록 없음 · ${old_comp.name}`);
+  assert.doesNotMatch(comp_cell.html, /data-ready-none|미완료|data-ready-count/);
+  assert.match(cell(old_html, other!.id).html, /data-ready-none=/, '대상 아닌 행은 ‘—’');
+  assert.match(cell(old_html, 'ci').text, /^기록 없음 · /);
+  assert.doesNotMatch(old_html, /미완료/, '예전 이력에 ‘미완료’ 없음');
+  assert.match(old_html, /data-ready-unrecorded="true"/, '기존 ‘기록 없음’ 안내 유지');
+
+  // 도입 후 형식(명시적 해제): COMP는 ‘0/n 완료’, 서류마다 ‘미완료’, 대상 아닌 행은 ‘—’
+  const new_html = render(saved_round(now));
+  const new_comp = cell(new_html, 'eu_comp');
+  assert.equal(new_comp.text, `0/${ready_items(comp_now).length} 완료 · ${comp_now.name}`);
+  assert.equal(history_line(saved_round(now), 'comp_certificate').match(/미완료 ·/g)?.length, 1);
+  assert.match(cell(new_html, other!.id).html, /data-ready-none=/);
+  assert.match(cell(new_html, 'ci').text, /^미완료 · /);
+  assert.doesNotMatch(new_html, /기록 없음/);
+  await saver.settle(''); saver.dispose();
+});
+const saved_round = (snapshot: ReviewSnapshot) => parse_snapshot(JSON.parse(JSON.stringify(snapshot)))!;

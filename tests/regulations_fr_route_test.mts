@@ -66,7 +66,7 @@ test('① 프랑스 직접 판매: 경로 질문 3개, COMP 필수 · 프랑스 
   assert.match(r.eu_comp.documents![0].name, /^EU 공식 증명서 COMP \(이행규정 \(EU\) 2020\/2235 부속서 III 제50장\) · 완제품\(시험 치즈 떡\)$/);
   assert.equal(r.eu_comp.documents![0].owner, '생산국 관할 당국 서명 · 수출자 신청');
   assert.match(r.eu_comp.documents![3].name, /프랑스 입국 BCP 검사 필요\(면제 없음\)/);
-  assert.match(r.eu_comp.owner, /^수출자·생산국 관할 당국·현지 수입자/);
+  assert.equal(r.eu_comp.owner, '수출자·생산국 관할 당국·화물 책임 사업자(현지 수입자·통관 대리인)');
   assert.match(r.eu_comp.reason, /경로: EU 판매 · 최초 입국 프랑스 · 수입통관 프랑스/);
   assert.deepEqual([r.delta.status, r.delta.owner], ['필수', '현지 수입자·신고대리인']);
   assert.match(r.delta.reason, /프랑스에서 수입통관/);

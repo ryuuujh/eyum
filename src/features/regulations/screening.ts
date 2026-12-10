@@ -108,13 +108,16 @@ export function read_product(product: ProductInput) {
     const display_name = same_name.length > 1 ? `${part.name} ${ordinal}번` : part.name;
     const label = same_name.length > 1 ? `${display_name} (${part.amount} ${part.unit} × ${part.quantity})` : part.name;
     const ingredients = component_field("ingredients");
+    // ID 없는 동명 구성품의 식품유형은 어느 구성품의 값인지 구분할 수 없다.
+    const type_field = part.id || same_name.length === 1 ? component_field("food_type_kr") : undefined;
+    const food_type_kr = confirmed(type_field) ? type_field?.value?.trim() || null : null;
     // 달걀 원료: 원재료 칸이 ‘확인됨’이고 원재료 트리의 알레르기 표시에 알류(난류)가 있을 때만 ‘있음’. 표시가 없다고 ‘없음’으로 보지 않는다.
     // 원재료 이름 글자로 추정하지 않는다(싱가포르 가공란 규칙, sg_rule_engine.ts product_fact).
     const egg = confirmed(ingredients) && has_egg_allergen(part.ingredients) ? "yes" as const : undefined;
     return {
       id: part.id, name: part.name, display_name, label, amount: part.amount, unit: part.unit, quantity: part.quantity,
       question_id: `animal_${part.id ?? index}`, animal, animal_field, ingredients,
-      egg,
+      egg, food_type_kr,
       // 제품 관리 확인값끼리의 충돌(PR #35 후속): 동물성 원료 ‘없음 · 확인됨’인데 ‘확인됨’ 원재료에 알류 표시가 있다.
       // 두 칸은 제품 관리에서 따로 입력한다. 싱가포르 검토는 어느 쪽도 먼저 적용하지 않고 이 구성품을 ‘제품 정보 불일치’로 판정 대기한다
       // (sg_rule_engine.ts product_fact, 검토자 답으로 덮어쓰지 않게 질문도 만들지 않는다). 미확인 원재료의 알류 표시는 egg가 없어 충돌이 아니다.
@@ -134,6 +137,7 @@ export function read_product(product: ProductInput) {
   return {
     code: product.code, name: product.name_ko, hs, hs6: hs.code, parts,
     storage: field("product.storage_condition"), made_in: field("product.finished_country"),
+    cooking_en: field("product.cooking_en"),
     process_example, steam_part, steam_parts,
   };
 }

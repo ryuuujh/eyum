@@ -41,8 +41,9 @@ export function result_state_key(product_code: string, country: CountryCode, inp
   });
 }
 
+// title: 이 요청의 이력 제목(2026-12-09). ‘다시 시도’는 같은 요청 ID·스냅샷·제목으로 보낸다.
 export type ResultSave = { status: "idle" }
-  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; key: string; country: CountryCode }
+  | { status: "saving" | "failed"; request_id: string; snapshot: ReviewSnapshot; key: string; country: CountryCode; title?: string }
   | { status: "saved"; summary: ResultSummary; key: string; country: CountryCode };
 
 // 국가별 저장 상태(한 제품 화면 안). 없는 국가는 idle.
@@ -58,11 +59,11 @@ export function result_for(save: ResultSave, country: CountryCode, key: string):
   return save.status === "saving" || save.key === key ? save : null;
 }
 
-// 이번에 보낼 요청: 지금 내용의 실패한 저장이면 그 요청 ID·스냅샷 그대로(다시 시도), 아니면 새 요청 ID와 지금 스냅샷.
-export function result_request(save: ResultSave, country: CountryCode, key: string, build: () => ReviewSnapshot, new_id: () => string) {
+// 이번에 보낼 요청: 지금 내용의 실패한 저장이면 그 요청 ID·스냅샷·제목 그대로(다시 시도), 아니면 새 요청 ID와 지금 스냅샷·입력한 제목.
+export function result_request(save: ResultSave, country: CountryCode, key: string, build: () => ReviewSnapshot, new_id: () => string, title?: string) {
   const shown = result_for(save, country, key);
-  if (shown?.status === "failed") return { request_id: shown.request_id, snapshot: shown.snapshot, retry: true };
-  return { request_id: new_id(), snapshot: build(), retry: false };
+  if (shown?.status === "failed") return { request_id: shown.request_id, snapshot: shown.snapshot, title: shown.title, retry: true };
+  return { request_id: new_id(), snapshot: build(), title, retry: false };
 }
 
 // 저장 한 번(화면의 버튼과 같은 순서). 막혀 있으면 요청하지 않고 null. on_state로 저장 중·저장됨·실패 상태를 알린다.
@@ -70,20 +71,20 @@ export function result_request(save: ResultSave, country: CountryCode, key: stri
 // 계정이 바뀌어 끝난 저장(AccountChangedError)은 성공·실패 어느 쪽으로도 알리지 않는다(기존 화면과 같음).
 export async function send_result_save(args: {
   store: ReviewStore | null; evidence_load: EvidenceLoad; uploading?: boolean; save: ResultSave; country: CountryCode; key: string;
-  build: () => ReviewSnapshot; new_id?: () => string; on_state: (next: ResultSave) => void;
+  build: () => ReviewSnapshot; new_id?: () => string; on_state: (next: ResultSave) => void; title?: string;
 }): Promise<ResultSave | null> {
   const { store, country, key, on_state } = args;
   if (result_block(!!store, args.evidence_load, !!args.uploading) || !store) return null;
-  const { request_id, snapshot } = result_request(args.save, country, key, args.build, args.new_id ?? (() => crypto.randomUUID()));
-  on_state({ status: "saving", request_id, snapshot, key, country });
+  const { request_id, snapshot, title } = result_request(args.save, country, key, args.build, args.new_id ?? (() => crypto.randomUUID()), args.title);
+  on_state({ status: "saving", request_id, snapshot, key, country, title });
   try {
-    const summary = await store.save_result(request_id, snapshot);
+    const summary = await store.save_result(request_id, snapshot, title);
     const next: ResultSave = { status: "saved", summary, key, country };
     on_state(next);
     return next;
   } catch (error) {
     if (error instanceof AccountChangedError) return null;
-    const next: ResultSave = { status: "failed", request_id, snapshot, key, country };
+    const next: ResultSave = { status: "failed", request_id, snapshot, key, country, title };
     on_state(next);
     return next;
   }

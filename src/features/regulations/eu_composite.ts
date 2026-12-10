@@ -724,9 +724,21 @@ export const comp_timing = {
   issue: "선적 전 발급", attestation: "선적 전 작성(배치마다)", certificate_type: "선적 전 증명서 유형 확인", cn: "선적 전 CN 코드·근거 확인",
   route: "선적 전 운송 경로 확인", other: "선적 전 확인",
 } as const;
-// 남은 확인 사항의 담당자를 한 줄로(‘현지 수입자·통관 대리인’ + ‘현지 수입자·수출자’ → ‘현지 수입자·통관 대리인·수출자’)
+// ‘화물 책임 사업자(현지 수입자·통관 대리인)’는 한 담당 표기다. 괄호 안 역할은 같은 줄에 다시 열거하지 않는다.
+export function comp_owner_list(value: string) {
+  const owners = value.split(/·(?![^()]*\))/u).map((owner) => owner.trim()).filter(Boolean);
+  const covered = new Set<string>();
+  for (const owner of owners) {
+    const cargo_roles = /^화물 책임 사업자\(([^()]+)\)$/u.exec(owner);
+    if (cargo_roles) {
+      for (const role of cargo_roles[1].split("·")) covered.add(role.trim());
+    }
+  }
+  return [...new Set(owners)].filter((owner) => !covered.has(owner)).join("·") || "—";
+}
+
 function owners_of(tasks: FollowUp[]) {
-  return [...new Set(tasks.flatMap((task) => task.owner.split("·")))].join("·") || "—";
+  return comp_owner_list(tasks.map((task) => task.owner).join("·"));
 }
 // 체크리스트 행 담당자에 쓰는 짧은 이름(서류별 담당자는 owner_of)
 const row_owner_of = { COMP: "수출자·생산국 관할 당국", "TRANSIT-COMP": "수출자·생산국 관할 당국", 사적증명서: "현지 수입자·수출자" } satisfies Record<CompCertificate, string>;

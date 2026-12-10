@@ -1,4 +1,6 @@
 import type { OutputModel } from './label_output';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import { row_meaning_plain, row_untranslated } from './meaning_display.ts';
 
 export type PdfMode = 'review' | 'proof';
 export type PdfLine = { text: string; x: number; y: number };
@@ -19,7 +21,7 @@ export function review_text(output:OutputModel):string[] {
   `근거 버전: ${output.evidence_revision}`,
   ...(output.production?[`생산분: ${output.production.input.batch_id} / 수출 건: ${output.production.input.export_id}`]:[]),
   '라벨 문구 및 검토 상태',
-  ...d.rows.flatMap(r=>[`${r.label_ko} / ${r.title}`,r.text||'미입력 / 확인 필요',`한국어 뜻: ${r.meaning??'미확인'}`,`상태: ${r.status==='candidate'?'검토 후보':r.status==='edited'?'사용자 수정':'보류'} / ${r.reason}`,...(r.mock_translation?[`모의 번역 원문: ${r.mock_translation.source_text} / ${r.mock_translation.source_field}`]:[])]),
+  ...d.rows.flatMap(r=>[`${r.label_ko} / ${r.title}`,r.text||'미입력 / 확인 필요',`한국어 뜻: ${row_meaning_plain(r)??'미확인'}`,`상태: ${r.status==='candidate'?'검토 후보':r.status==='edited'?'사용자 수정':'보류'}${row_untranslated(r)?' · 번역 필요(미번역 원문)':''} / ${r.reason}`,...(r.mock_translation?[`모의 번역 원문: ${r.mock_translation.source_text} / ${r.mock_translation.source_field}`]:[])]),
   `${output.nutrition.title} / ${output.nutrition.basis}`,
   ...output.nutrition.rows.map(r=>`${r.name} (${r.ko}): ${r.value??'미확인'}`),
   ...output.review.groups.flatMap(g=>[g.title,...g.reasons]),

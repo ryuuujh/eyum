@@ -12,10 +12,11 @@ export const works_key = 'eyum_labels_works_v1';
 const works_limit = 30; // 저장 공간(브라우저 약 5MB) 보호: 오래된 기록부터 뺀다.
 
 export type WorkState = 'temp' | 'final';
-export type SavedWork = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; saved: SavedDraft };
+// revision = 계정 저장소(DB)에서만 있는 저장 순번(같은 계정의 여러 PC가 오래된 임시저장으로 최신 저장본을 덮지 않게 하는 충돌 검사용). 브라우저 모의 저장소에는 없다.
+export type SavedWork = { id: string; state: WorkState; reviewer: string | null; product_code: string; product_name: string; saved: SavedDraft; revision?: number };
 export type WorkBackend = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
-function valid(work: unknown): work is SavedWork {
+export function is_saved_work(work: unknown): work is SavedWork {
   if (!work || typeof work !== 'object') return false;
   const w = work as Partial<SavedWork>;
   return typeof w.id === 'string' && (w.state === 'temp' || w.state === 'final') && typeof w.product_code === 'string' && typeof w.product_name === 'string'
@@ -28,7 +29,7 @@ export function create_work_store(backend: WorkBackend | null, next_id: () => st
     if (!backend) return [];
     try {
       const raw: unknown = JSON.parse(backend.getItem(works_key) ?? '[]');
-      return Array.isArray(raw) ? raw.filter(valid).sort(newest) : [];
+      return Array.isArray(raw) ? raw.filter(is_saved_work).sort(newest) : [];
     } catch { return []; }
   }
   // 저장 공간 부족·사생활 보호 모드 등으로 쓰지 못하면 ok=false. 화면 입력은 그대로 둔다.

@@ -47,6 +47,20 @@ export const field_basis = (field?: { value?: unknown; status?: unknown } | null
 export function part_basis(part: Part) {
   return hash(canonical({ name: part.name, tree: part.ingredient_tree ?? null, ingredients: field_basis(part.ingredients), animal: field_basis(part.animal_field) }));
 }
+export function steam_basis(part: Part) {
+  const state = part.steamed;
+  return hash(canonical({ kind: state.kind, value: state.kind === "confirmed" ? state.value : null,
+    field: "field" in state ? field_basis(state.field) : null }));
+}
+
+// 안전 가열 답, 해당 준비 체크, 첨부가 같은 배합·조리 지침을 가리키도록 한다.
+// 구성품 ID별 양과 근거를 함께 정렬해 제품 관리에서 순서만 바꿔도 같은 값이 된다.
+export function heating_basis(product: ReviewProduct, refs = part_refs(product)) {
+  const parts = product.parts.map((part, index) => canonical([
+    refs[index], part_basis(part), part.amount, part.unit, part.quantity, part.food_type_kr, steam_basis(part),
+  ])).sort();
+  return hash(canonical([parts, field_basis(product.storage), field_basis(product.cooking_en)]));
+}
 
 // ③ 준비 완료 체크의 대상 식별자(서류의 targets). 구성품 참조와 검토 근거를 함께 쓴다(이름이 같아도 원료 근거가 바뀌면 다른 대상).
 // kind는 판정 단위 구분(예: EU COMP의 완제품 whole·봉지 bag). 구별할 수 없는 구성품(ID 없는 동명 구성품)은 unknown_target을 넣는다.

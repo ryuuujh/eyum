@@ -429,3 +429,310 @@
 - **요청**: 실제 화면(격리 컨텍스트·mock)으로 J~P 검증, 교차검증 지적(교차접촉 null·구성품 누락, 글루텐 곡물 구분, 원산지 이름 삽입, uncertain 확정 금지, 저장본의 예전 AI 결과) 확인·최소 수정.
 - **추가 수정**: `allergen_summary` 교차접촉 응답 누락 시 원문 보존·확인 필요, `ai_checks.ts` 글루텐 곡물(밀≠보리·호밀) 구분·원재료명 원산지 삽입 검사, AI uncertain 문구·원재료는 원문 보존, `saved_ai_issues`(불러온 저장본의 예전 AI 결과를 지우지 않고 재확인 필요로 표시, 검증 표식 `ai.checks`), 상태 줄에 AI 일부 확인 필요 건수 표시. 테스트 7개 추가(360).
 - **AI 판단**: Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출 0회. 커밋·푸시 안 함.
+
+## 2026-12-06 / 개발 묶음 A — 생산분 입력 개선(Q·소재국 기본값·국가 코드·구분선·탭 숫자 안내)
+
+- **요청 및 개선 목적**: 기업 중간점검 E12·E13·E14, 채주현 C01·C04·C05·C06, 유정현 Q를 입력 화면 범위에서 반영(feature/labels-final). 제외: R·S, AI, 출력 형태, 실규격 PDF(stash 보존). Git·서버·AI 호출·.env·private_data 변경 금지.
+- **반영한 파일**: 기능 명세 25절, `services/workspace_state.ts`(기본값·exporter_entered·refill_expiry·코드 검사), `services/country_codes.ts`(신규), `services/label_output.ts`(party_text 코드 검사), `components/production_form.tsx`, `components/label_workspace.tsx`(다시 채우기·수출자 입력 판정), `components/label_header.tsx`, `app/labels/labels.module.css`, `tests/label_party_defaults.test.mjs`(신규 13건).
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근 없음. HOME 국가 목록은 재사용 가능한지 확인했으나 Node 테스트·팀 파일 결합 문제로 코드 문자열만 복사하고 일치 테스트로 보완했다. 다시 채우기에서 기간을 못 읽을 때 저장 기한을 지우지 않고 안내만 하기로 한 것은 직접 입력값 손실을 피하기 위한 판단(재확인 요청 가능).
+- **재지시·남은 질문**: R·S·AI·출력 형태는 후속 승인. 계산 불가 기한을 지울지(현재 유지+안내) 여부.
+
+## 2026-12-07 / 제조일 입력·미입력 선택(E06)
+
+- **요청 및 개선 목적**: 기업 요구(제조일 표시 여부 선택, 기본 선택)를 사용자 제안대로 제조일 옆 [직접 입력] 체크박스로 구현. LOT 선택·기한 모델 전체 개편은 제외.
+- **반영한 파일과 주요 변경**: 기능 명세 25.1절, `label_output.ts`·`workspace_state.ts`·`review_display.ts`·`production_form.tsx`·`label_workspace.tsx`·`labels.module.css`, `tests/label_manufactured_toggle.test.mjs`(신규 6건).
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근 없음. 체크 해제 시 기한 직접 입력이 필수가 되도록 한 것은 계산 기준이 없어지기 때문(제안자 확인 필요).
+- **재지시·남은 질문**: 해제 때 입력해 둔 제조일을 남길지 지울지(현재 남김), 법령상 표시 의무와의 관계는 기업·팀 협의.
+
+## 2026-12-07 / PDF A·B·A+B 선택(기업 답변 반영)
+
+- **요청 및 개선 목적**: 기업의 "프랑스 라벨 2장 분리" 답변(영양정보 기준, A=제품 정보·B=영양정보·A+B)을 현재 PDF(A4 검토용)에 반영. A·B 각각의 mm 면적과 실규격 PDF 연동은 제외.
+- **반영한 파일과 주요 변경**: 기능 명세 25.2절, `services/label_export.ts`(분할 함수·파일 이름), `components/label_sheet.tsx`(분할 표시), `label_header.tsx`·`label_workspace.tsx`(메뉴·안내), `tests/label_pdf_parts.test.mjs`(신규 6건).
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출 없음. 기업 답변 이미지를 "첫 이미지까지 A, 두 번째 이미지 B"로 해석해 영양정보 덩어리를 경계로 삼았다(해석 확인 필요).
+- **재지시·남은 질문**: A·B 각각 부착 면적, 외박스·SG 분할 필요 여부, 두 파일 동시 생성 여부.
+
+## 2026-12-07 / 엑셀(.xlsx) 내보내기 제거
+
+- **요청 및 개선 목적**: 출력 기능에서 엑셀이 필요 없다는 판단으로 화면에서 제거. 서비스 코드·패키지 삭제는 하지 않음.
+- **반영한 파일**: `label_header.tsx`(메뉴·prop), `label_workspace.tsx`(export_excel·exporting 제거), `tests/label_pdf_parts.test.mjs`(검증 갱신), 기능 명세 25.3절·개발 현황.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출 없음. 되돌릴 수 있도록 서비스 코드를 남긴 것은 제안 판단이며 완전 삭제는 사용자 결정 사항.
+- **재지시·남은 질문**: `download_label_xlsx`·`exceljs` 완전 삭제 여부.
+
+## 2026-12-07 / 기한 수동 정정·로트 표시 선택·수출자 연락처
+
+- **요청 및 개선 목적**: (1) 소비기한 수동 정정 체크, (2) 로트 번호 표시 여부 체크, (3) 수출자 연락처 항목. 사용자 강조: 모든 작업은 프랑스·싱가포르 둘 다 적용·검증.
+- **반영한 파일**: 기능 명세 25.4절, `label_output.ts`·`workspace_state.ts`·`production_form.tsx`(공통 CheckedField)·`label_workspace.tsx`(숨김 줄), `tests/label_expiry_lot_contact.test.mjs`(신규 9건, FR·SG), 기존 제조일 테스트 연결 부분 갱신.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출 없음. 연락처 라벨 접두어 "Contact"는 임의 선택(현지 표기 확인 필요). 기한 칸을 항상 보이게(잠금) 한 것은 PM 12/3 "기한은 따로 표시하지 않음" 결정의 변경이므로 사용자 확인 필요.
+- **재지시·남은 질문**: 연락처 라벨 문구, 기한 칸 항상 표시, 연락처의 AI 번역 제외 유지 여부.
+
+## 2026-12-07 / 라벨 필수 사항 UI 정리(기한 제목·세 칸 정렬)
+
+- **요청 및 개선 목적**: 기한 제목 항상 "기한", 제조일·기한·로트의 제목·체크박스·입력칸 위치·높이 통일. 로직·디자인 요소 추가 없음. FR·SG 동일.
+- **반영한 파일**: `production_form.tsx`(제목·안내 조건·미사용 상수 제거), `labels.module.css`(`checked_field`·제목 줄), `tests/label_expiry_lot_contact.test.mjs`(+1·갱신), 기능 명세 25.5절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출 없음. 기한 종류 미확인 안내는 제목이 아니라 기존 하단 문구에 두되, 자동 계산 상태에서도 보이도록 표시 조건을 넓혔다(확인 필요).
+- **재지시·남은 질문**: 세 칸 폭 9.5rem 통일로 면적 칸이 다음 줄로 내려가는 폭이면 조정 요청.
+
+## 2026-12-07 / 주의 문구(선택) 개선 — 입력 안내 변경과 연동·자동 번역 분석
+
+- **요청 및 개선 목적**: 채주현 피드백 6번. placeholder 한국어 예시 변경(구현), 제품 관리 연동·알레르기 중복·자동 번역 방안은 분석과 계획까지만(구현은 승인 후).
+- **반영한 파일**: `label_workspace.tsx`(placeholder), `tests/precaution_placeholder.test.mjs`(신규 2건), 기능 명세 26절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출·외부 전송·공유 DB 변경 없음(제품 API는 자체 개발 서버에 읽기 요청만, 필드 키 이름만 확인). 발견: 직접 입력한 주의 문구에 한글이 남아도 검토 결과에 안 뜨는 점은 한국어 안내와 결합하면 위험하므로 번역 구현 전 선행 조치로 제안.
+- **재지시·남은 질문**: 번역 구현 승인, 승인 항목 `note_max_calls` 확장 승인, 제품 관리 `caution_en` 공유 여부(팀원 협의).
+
+## 2026-12-07 / 주의 문구 자동 번역 + R·S 번역 오류 통합 개선
+
+- **요청 및 개선 목적**: 12/11 목표. 주의 문구 자동 번역(입력창 이탈 시, 원문·번역·역번역 보존, 캐시, 오래된 응답 차단), 유정현 R·S 오류와 알레르기·안전 표현 검증 보강을 구현. 제품 관리 `caution_en` 연동은 채주현 협의로 보류. 기존 승인·해시·공유 DB 차단·민감정보 검사·호출 제한 유지, 실제 AI 호출 없이 모의 응답 검증.
+- **반영한 파일**: 신규 `services/precaution_note.ts`, `app/api/labels/translate_note/route.ts`, `tests/precaution_translation.test.mjs`(20건); 수정 `services/ai_checks.ts`·`ai_translation.ts`·`label_generator.ts`·`review_display.ts`, `server/ai_access.ts`·`ai_translate_server.ts`, `components/label_workspace.tsx`·`label_sheet.tsx`, `tests/precaution_placeholder.test.mjs`, 기능 명세 27절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출·외부 전송·공유 DB 변경 없음. 브라우저 검증은 자체 서버의 미승인 응답(실경로)과 가로챈 모의 응답으로만 수행. 설계 판단: ① 승인은 문구 해시(`notes`)로 하고 `note_max_calls`는 추가 상한으로만 사용 ② 한글 없음≠대상 언어라 항상 번역 요청(AI가 같은 문구를 돌려주면 확정) ③ 프롬프트 v2로 캐시 분리 ④ 한국어 부정·온도 낱말은 대표 표현 사전(오탐 시 번역을 확정하지 않는 쪽으로 동작). 규칙 검사는 번역 정확성·안전성을 보증하지 않는다.
+- **재지시·남은 질문**: 승인 목록 `notes` 해시·`note_max_calls`를 실제로 추가해 실번역을 열지(별도 승인), 외부 전송 최소화 정책 추가 여부, 사전 보강 범위, `caution_en` 공유 협의.
+
+## 2026-12-07 / 주의 문구 번역 보완 + 제품 관리 product.caution_en 연동 준비
+
+- **요청 및 개선 목적**: 검토 지적(FR 영어 반환 확정, 보관 조건 낱말 누락 허용, 다절 부정, 재시도 경로, 오래된 응답, PDF 미번역 표시)을 보완하고 채주현의 caution_en 공유 API 추가 답변을 모의 응답으로 준비. 팀원 코드·병합·공유 DB·실제 AI 호출 금지.
+- **반영한 파일**: `services/ai_checks.ts`(대상 언어·보관 조건·이상이하·절별 부정), `ai_translation.ts`(요청에 제품 관리 주의 문구), `precaution_note.ts`(재시도·미번역·초안 적용), `source_fill.ts`, `label_export.ts`·`label_sheet.tsx`(PDF 미번역 표시), `review_display.ts`, `label_workspace.tsx`, 테스트(기존 2건 교정 + `precaution_followup.test.mjs` 신규 14건), 기능 명세 27.5절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 OpenAI 호출·외부 전송·공유 DB 변경·승인 목록/장부 변경 없음, 제품 관리 API 응답은 브라우저 경로 가로채기와 테스트 데이터로 모의. 설계 판단: ① 낱말 누락 허용은 "조건 하나 + 어울리는 온도 + 같은 값"일 때만(자체 기준, 법령 아님) ② 절별 부정은 절 수가 같을 때만 비교 ③ 재시도는 사용자 이벤트에서만, 서버 실패 기억 시간에 맞춰 2분 ④ 제품 관리 확인값만 사용·직접 입력 우선 ⑤ 승인 해시는 확인값이 있을 때만 달라짐(전송 범위 반영).
+- **재지시·남은 질문**: 병합 후 실제 필드 키·상태 값 확인, 영문 고정 필요 여부 회신(채주현), 확인값이 있는 제품의 재승인 절차, 다절 부정 한계(절 수 불일치) 보강 범위.
+
+## 2026-12-07 / 포장별 현지 사업자 독립 + 현지 사업자 재사용 목록(DB 저장 요청)
+
+- **요청 및 개선 목적**: 채주현 피드백 7·8과 기업의 "현지 사업자를 DB에 저장해 다음에 재사용" 요청. 포장별 사업자 독립 관리(최초 이어받기 유지)와 재사용 목록을 구현하되 공유 DB 테이블 생성·마이그레이션·데이터 저장은 금지, 필요한 SQL·연동은 실행하지 않은 초안으로.
+- **반영한 파일**: 신규 `services/local_party_store.ts`, `db_draft/label_local_parties.sql`(실행 안 함), `tests/local_parties.test.mjs`(18건); 수정 `workspace_state.ts`(`snapshot_on_switch`)·`label_output.ts`(`eligible_local_party`·LocalParty 표시 필드)·`production_form.tsx`·`label_workspace.tsx`·`labels.module.css`, 기능 명세 28절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출·외부 전송·공유 DB 접근·마이그레이션·팀원 코드 변경 없음. 설계 판단: ① 재사용 가능한 공통 사업자 테이블이 없어 라벨 전용 새 구조 ② 최초 이어받기를 "실시간 따라 보이기"에서 "처음 전환 때 1회 복사"로 변경(원하지 않는 전파 방지) ③ 저장은 확인 담당자 [저장] 때만(임시저장 제외, 확인 필요) ④ 목록 선택은 datalist 선택일 때만 채움(타이핑 중 덮어쓰기 방지) ⑤ 저장된 이름·주소는 수정하지 않고 바뀐 값은 새 사업자로 ⑥ 삭제 화면은 요청에 따라 만들지 않음(삭제 방법 협의 필요).
+- **재지시·남은 질문**: 포장별 독립 방식 기업·PM 확인, 저장 시점(임시저장 포함 여부), 소유 단위·삭제 방법·공용 목록 여부(유정현·채주현), 수출자 정보 한 곳 관리.
+
+## 2026-12-07 / 현지 사업자 기능 보완 + 실규격 PDF 개발본 통합
+
+- **요청 및 개선 목적**: STEP 1 현지 사업자 검토 결과 반영(저장 결과 안내, 동명 구분, 국가 전환 경쟁, 역할만 변경, 200개 한도, localStorage 한계 기록, FR·SG 브라우저 검증), STEP 2 stash의 2026-12-04 실규격 PDF 개발본 통합(A·B·A+B 독립 면적), STEP 3 검증. 공유 DB 연동 보류, stash pop·drop·clear 금지.
+- **반영한 파일**: `services/local_party_store.ts`·`label_output.ts`(saved_role)·`production_form.tsx`·`label_workspace.tsx`(STEP 1·2), 신규 `services/label_exact_pdf.ts`(stash `git show`로 가져와 A·B·A+B·미번역 표시 추가)·`tests/label_exact_pdf.test.mjs`(stash 교정)·`tests/exact_pdf_parts.test.mjs`, `label_export.ts`(`mark_untranslated`)·`label_header.tsx`(메뉴 6종)·`draft_storage.ts`·`workspace_state.ts`(부분 면적 저장·복원)·`labels.module.css`, 기능 명세 29절.
+- **AI 출력에 대한 판단**: 사용 도구 Claude Code(Claude Sonnet 5.5). 실제 AI 호출·외부 전송·공유 DB 접근·팀원 코드 변경 없음, stash 원본 변경 없음(읽기 전용 `git show`만). 판단: ① stash의 workspace·header 변경은 현재 코드와 충돌해 통째로 가져오지 않고 필요한 부분만 재작성 ② A·B 면적은 새 화면 대신 기존 면적 칸 아래 접힌 한 곳에만 추가 ③ 한도 초과 시 자동 삭제 대신 새 사업자 저장 중단 ④ 동명 구분은 이름이 중복될 때만 주소·소재국을 붙임.
+- **재지시·남은 질문**: A·B 분리 출력을 한 번에 두 파일로 만들지, 사용자 인쇄 창 저장 결과 확인, 임시 글자 크기 승인, 공유 DB 연동 협의(소유 단위·삭제 방법), 포장별 독립 방식 PM·기업 확인.
+
+## 2026-12-07 HOME 연동 및 Supabase 저장 기능 통합 개발
+- **작업 지시**: HOME '이어서 할 작업' 연동, 기업 공용 현지 사업자 Supabase 저장, 계정별 라벨 작업 Supabase 저장, 면적 키 버그 수정. 실제 DB 변경·Git 작업·실제 AI 호출 금지.
+- **바뀐 점**: `home_work_items.ts`, `work_repository.ts`, `supabase_work_repository.ts`, `supabase_party_repository.ts`, `use_label_account.ts`, `label_workspace.tsx`(저장소 인터페이스·계정 범위 remount·revision), `page.tsx`(work 키), `workspace_state.ts`(`area_key_of`), SQL 초안 `label_local_parties.sql`(v2)·`label_works.sql`, 테스트·모의 DB 도우미.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·외부 전송·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 조직·구성원 표 협의, DB 적용(유정현), 실제 DB에서 계정·PC 간 검증, HOME 쪽 `refresh_incomplete_work()` 호출(주상준).
+
+## 2026-12-07 HOME 연동 안정성 보완 및 회귀 검증
+- **작업 지시**: HOME 최종 점검에서 나온 문제(조회 실패 삼킴, 연속 호출·계정 전환 경쟁, 저장 후 목록 미갱신, 200건 한도) 보완. 팀원 코드·공유 DB·Git 변경 금지.
+- **바뀐 점**: `home_work_items.ts`(`create_home_bridge`, `HomeWorkError`, 세대 번호, `home_work_saved/removed`), `supabase_work_repository.ts`(`list_in_progress`), `work_repository.ts`(선택 메서드), `label_workspace.tsx`(저장·삭제 성공 시 목록 갱신), 모의 DB(`range`·`onAuthStateChange`·다중 정렬), 신규 `tests/home_bridge.test.mjs`.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 실제 DB·HOME 통합 검증, HOME이 다른 창 변경 시 refresh 재호출, HOME 오류 안내 표시(주상준).
+
+## 2026-12-07 HOME 연동 후속 안정성 보완 및 회귀 검증 (발견 사항 17~21)
+- **작업 지시**: 17 조회 종료 시 인증 오류 검사, 18 마지막 재조회 중 변경 경쟁, 19 정확히 1만 건 경계, 20 다른 창 변경 감지 방식 정리(구현 없음), 21 기록 날짜 정정. 팀원 코드·공유 DB·Git·Build·브라우저 자동화 금지.
+- **바뀐 점**: `home_work_items.ts`(두 번째 세션 확인 오류 전달, 변경이 있던 조회 결과 미반영·한도 도달 정책), `supabase_work_repository.ts`(`list_in_progress` 1만 건 경계·id 중복 제거), 신규 `tests/home_bridge_followup.test.mjs`, 기록 4개.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 20번 협의(주상준), 실제 DB·HOME 통합·브라우저 검증.
+
+## 2026-12-07 중간 개발본 공유 전 문서 갱신 및 Git 보안 검증
+- **작업 지시**: 기능 구현 없이 4개 담당 문서에 현황·검증 결과를 정리하고, Git 공유 전 변경 파일 분류·보안 점검을 읽기 전용으로 수행. add·commit·push, 소스 수정, 서버·브라우저·DB·AI 조작 금지.
+- **바뀐 점**: 담당 문서 4개에 추가만 함(기존 기록 삭제·덮어쓰기 없음). 신규 발견 사항 22(FR 열량 kJ 누락) 등록. 소스코드 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 22번 원인·법령 기준 검토, 05·06·11 미해결, 주상준·유정현·채주현 협의, 사용자의 Git 확인·커밋.
+
+## 2026-12-07 중간 공유 전 발견 사항 대장 최종 보완
+- **작업 지시**: 문서만 보완. 발견 사항 01~22 전체를 사용자 제공 인수인계 기록 기준으로 `feature_spec.md` §33에 반영하고, SQL 초안 공유 조건(미실행·협의용)을 명시. 소스·SQL 수정·Git·테스트 재실행 금지.
+- **바뀐 점**: `feature_spec.md` §33의 불완전한 대장을 전체 표로 교체(기존 §33의 다른 내용·역사적 기록은 유지). 나머지 문서는 §33을 참조. 소스코드·SQL 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 코드 조사 없이 사용자 제공 기록을 옮김.
+
+## 2026-12-08 발견 사항 24번 수정 및 회귀 검증
+- **작업 지시**: PR #40 검토 의견 ①(저장본에서 제조일 체크를 껐다 켜면 수동 기한이 자동 계산으로 돌아가지 않음)을 24번으로 실제 수정하고 회귀 테스트·담당 문서 갱신까지 완료. 24번 외 기능 코드·팀원 코드·SQL·DB·AI·Git·서버 변경 금지. 저장본 4개(localStorage, 제품 코드 `p-mxcwjoaf`)는 제품 mock 초기화(32번)로 복원이 보류 중이라 모의 데이터로만 검증.
+- **바뀐 점**: `services/workspace_state.ts`의 `expiry_on_date_change()`에 제조일 꺼짐→켜짐 전환 처리 추가, `tests/label_manufactured_toggle.test.mjs`에 8개 추가(수정 전 6개 실패 재현 후 통과). 문서 4개에 §34·발견 사항 23~33 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·팀원 코드 변경 없음.
+- **남은 점**: 25·26 수정, 27~31 DB 담당 협의, 32·33 협의, 23 주상준 협의, 실제 브라우저·PDF 확인(제품 복구 또는 안전한 검증 환경 필요).
+
+## 2026-12-08 발견 사항 05·25·26 번역 검증 오류 수정
+- **작업 지시**: SG 영어 주의 문구 번역 필요 오분류(05), 부정·금지 의미 반전 누락(25), 영어 원문 `May contain`과 실제 함유 구분 실패(26)를 먼저 실패 테스트로 재현한 뒤 수정. 24번 수정 보존, AI 승인·호출 한도·전송 범위·팀원 코드·SQL·DB·실제 AI·Git·서버 변경 금지.
+- **바뀐 점**: `ai_checks.ts`(부정 사전 확장, 성분별 의미 비교, 조건 보존, `clearly_english`), `ai_translation.ts`(통합 사전·역번역 보조 전달), `precaution_note.ts`·`label_workspace.tsx`(`edit_note_typed`), 신규 `tests/precaution_meaning.test.mjs`. 문서 4개에 §35 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·번역 POST·공유 DB 접근·팀원 코드 변경 없음(모의 응답 테스트만).
+- **남은 점**: 키워드 기반 한계 사례(괄호 안 성분 뒤바뀜·조건 내용 변경·사전 밖 성분), 기존 `않` 과차단, 실제 브라우저·PDF·실제 AI 확인(제품 복구 또는 안전한 환경 필요), 27~33 협의.
+
+## 2026-12-08 PR #40 SQL 임시저장 오류(27·28) 수정 및 DB 통합 검토(34)
+- **작업 지시**: 유정현·채주현의 PR #40 검토에서 `label_work_save`의 RETURN QUERY 뒤 함수 실행이 계속되는 오류(27·28)를 SQL 초안에서 최소 수정하고 구조 검증. 34번(로그인 시 DB 표 미적용·organizations 의존)은 읽기 전용 분석, 35~38은 기록만. 실제 DB 적용·SQL 실행·패키지 설치·DB 구성·AI·Git·서버 변경 금지.
+- **바뀐 점**: `db_draft/label_works.sql`에 `return;` 2줄, 신규 `tests/label_works_sql_flow.test.mjs`(구조 검사 5개). 문서 4개에 §36 기록. 기능 코드(저장소·화면) 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 검증(유정현·채주현), 채주현의 "두 줄 수정안" 전달 시 대조, 29~31·35~38 수정, 34 해결책 협의(적용 순서·개발용 저장 모드), 32 고정 ID 예시 제품 협의.
+
+## 2026-12-08 발견 사항 29~31 저장 경쟁 상태·revision 관리 수정
+- **작업 지시**: 29(동시 최초 저장 고유 제약 충돌 분류), 30(삭제 후 재저장 revision 초기화), 31(저장 중 추가 수정 시 dirty·최신 입력 보호, 최종 저장 포함)을 모의 Supabase와 지연 응답으로 재현·수정. 이전 수정(24·05·25·26·27·28)·SQL·팀원 코드·제품 코드·실제 DB·AI·Git·서버 변경 금지.
+- **바뀐 점**: `supabase_work_repository.ts`(23505 분류), 신규 `save_session.ts`(저장·삭제 상태 처리), `label_workspace.tsx`(수정 번호·중복 저장 차단·응답 반영·삭제 후 revision 초기화), 모의 DB에 임시저장 고유 제약 경쟁 훅, 신규 `work_save_race.test.mjs`, 소스 문자열 검사 2건을 새 구조에 맞게 갱신. 문서 4개에 §37 기록.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 동시 실행·다중 브라우저·화면 흐름 검증, 29의 서버(SQL) 쪽 처리 협의, 35~38 수정, 32 복구 검증(채주현 반영 후).
+
+## 2026-12-08 발견 사항 39 초안 고유 ID·revision 동시 검증
+- **작업 지시**: 유정현이 격리 PostgreSQL에서 재현한 "최종 저장 → 새 초안(revision 1) → 오래된 창의 옛 초안 저장이 새 초안을 덮음"을 수정 전 재현 후 SQL 초안·저장소·화면 연결을 ID+revision 동시 검증으로 수정, 30·31번 연계(늦은 삭제·저장 응답, 저장↔삭제 경쟁) 확인, 34번은 협의 결과만 기록. 이전 수정 보존, 실제 DB·migration·SQL 실행·팀원 코드·AI·Git·서버 변경 금지.
+- **바뀐 점**: `db_draft/label_works.sql`(`p_base_work_id`, 이전 서명 drop, 권한 서명), `work_repository.ts`·`supabase_work_repository.ts`(`WorkLink`, 인자 전달), `save_session.ts`(연결·`load_changed`·삭제 직렬화), `label_workspace.tsx`(연결 상태), 모의 DB 규칙, 신규 `work_link_39.test.mjs`, SQL 구조 테스트 확장, 기존 호출 테스트 갱신. 문서 4개에 §38 기록(유정현 의견 원문, 재검증 요청 자료 포함).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·정식 migration 생성·팀원 코드 변경 없음.
+- **남은 점**: 실제 PostgreSQL 재검증(유정현), 별도 migration PR·적용 순서, 34 단계별 기능 구현, 35~38 수정, 저장 중 AI 번역 적용 등 입력 외 경로 검증, 32 제품 복구 검증.
+
+## 2026-12-08 발견 사항 34 DB 적용 단계별 기능 활성화
+- **작업 지시**: 유정현과 합의한 3단계(표 미적용 → label_works 적용 → 조직 표 적용)에 맞춰, 로그인 환경에서 필요한 DB 객체가 없을 때 계정 저장·이전 작업·공용 사업자 목록만 '준비 중'으로 제한하고 작성·미리보기·검토용 PDF·사업자 직접 입력은 유지. 개인 작업 저장과 공용 사업자를 독립 판단, 오류 구분, DB 오류의 localStorage 자동 전환 금지, 준비 확인에 저장 함수 호출 금지. 40·41번은 기록만. SQL 초안 수정·실제 DB·migration·팀원 코드·제품 브랜치 반영·AI·Git·서버 변경 금지.
+- **바뀐 점**: 신규 `services/store_readiness.ts`, `supabase_work_repository.ts`·`supabase_party_repository.ts`(`probe()`, 오류 분류), `work_repository.ts`·`local_party_store.ts`(실패 종류·안내), `use_label_account.ts`(계정 범위당 1회 확인), `label_workspace.tsx`(단계별 제한·안내), `home_work_items.ts`(`not_ready`), 신규 `store_readiness.test.mjs`, 소스 문자열 검사 2건 갱신. 문서 4개에 §39 기록(팀원 원문 포함).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·정식 migration 생성·팀원 코드 변경·제품 브랜치 반영 없음.
+- **남은 점**: 준비 상태 확인용 DB 인터페이스·조직 소속 승인 구조 협의(유정현·채주현), 실제 PostgreSQL·PostgREST 오류 문장·UI 검증, HOME `not_ready` 표시 협의(주상준), 35~38·23·40·41 후속, 32 제품 브랜치 반영 후 실제 복원 검증.
+
+## 2026-12-08 오후 개발 재개 — 발견 사항 40·44·45·46 수정
+- **작업 지시**: 유정현 13:15 요청 3건(오래된 목록 삭제 시 revision 확인, 불러오는 중 LOT 유실, 제조일 빈 새 라벨의 수동 기한 유실)과 39번 작업의 후보 40번(저장 중 번역 결과 반영)을 수정 전 재현→수정→회귀 테스트로 처리. 42(HOME 알림 요구사항)·43(시연 제품 점검)은 기록만, 35~38·HOME 알림 구현은 후속. SQL 적용·실제 DB·팀원 코드·제품 브랜치 반영·AI·Git·서버 변경 금지.
+- **바뀐 점**: `work_repository.ts`(`WorkDeleteGuard`·`WorkConflictError`), `supabase_work_repository.ts`(조건부 단일 DELETE, `open` 계정 변경 처리), `save_session.ts`(`run_open`, 저장 대상 스냅샷 비교, 삭제 충돌), `label_workspace.tsx`(불러오기·삭제·저장 연결), `workspace_state.ts`(46), 신규 `late_response_guards.test.mjs`, 기존 테스트 호출 2건 갱신. 문서 4개에 §40 기록(팀원 피드백 원문 포함, 개인 일정 문장 제외).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·정식 migration·팀원 코드 변경·제품 브랜치 반영 없음.
+- **남은 점**: 44 실제 PostgreSQL 재검증(유정현), 호환 커밋 해시 수령 후 cherry-pick 전 보안·타입 검사와 제품 복원·source_signature 확인(32·41·43), HOME 알림 구현(42)과 DB 협의, 35~38, 실제 브라우저·PDF 검증.
+
+## 2026-12-08 오후 추가 보완 — 40·44·45·46 잔여 문제 (최종 보완 검증)
+- **작업 지시**: 직전 40·44·45·46 수정본(617/617)의 결과 검토에서 나온 잔여 사항을 같은 번호로 보완. 45(HOME 링크 자동 불러오기·현재 화면 보호·이동 후 복귀·요청 겹침), 40(저장과 무관한 때 번역 결과 반영), 46(달력 유효성 일관성·저장본 실제 값 비교), 44(삭제 실패 뒤 목록 새로고침 안내), 변경 파일 수 정정. 신규 번호 부여 없음, 35~38·HOME 알림·제품 복원 미착수. 팀원 코드·DB·SQL·AI·Git·서버 변경 금지.
+- **바뀐 점**: `save_session.ts`(`guarded_open` 공통화, `run_open_temp`, 현재 화면 키·이동 횟수 보호, 저장 지문 `fp`·`drifted_since_save`, `run_list_refresh`), `label_workspace.tsx`(HOME 자동 불러오기를 `run_open_temp`로 연결, 이동 횟수 동기 증가, 저장 지문 기록·불러오면 비움, 저장 뒤 내용 변화 미저장 표시, 목록 새로고침 번호), `workspace_state.ts`(`valid_iso_date` export), 테스트 `late_response_guards.test.mjs` 확장(+13), `work_fixture.mjs`(출력에 생산분 선택 인자), `area_key_resume.test.mjs`(소스 문자열 검사를 새 구조에 맞춤, 의도 유지). SQL·저장 RPC 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·migration·팀원 코드 변경·Git 쓰기 없음.
+- **남은 점**: 44 실제 PostgreSQL 재검증(유정현), 실제 브라우저(React 비동기 렌더링)·PDF 검증, 호환 커밋 수령 후 시연 제품 점검(32·41·43), 35~38, 42 구현.
+
+## 2026-12-08 저녁 — 발견 사항 35·36·37·38 수정 및 최신 팀원 협의(42번 추가) 기록
+- **작업 지시**: 35(미완성 라벨 최종 저장·HOME 완료 방지), 36(원재료 기반 알레르기 누락 의심), 37(SG 영문 제품명), 38(SG 영문 보관 방법)을 수정 전 재현 → 수정 → 회귀 테스트로 처리하고, 주상준 17:44·유정현 17:47·채주현 18:15 협의를 42번 추가 요구사항으로 문서화(구현 없음). 40·44·45·46 실환경 검증 필요 사항 기록. 팀원 코드·DB·SQL·외부 AI/API·Git·서버 변경 금지.
+- **바뀐 점**: 신규 `final_save_gate.ts`, `save_session.ts`(`run_save` 최종 저장 직전 재확인 'blocked'), `label_workspace.tsx`(버튼·확인 창·저장 함수 연결), `allergen_review.ts`·`ai_translation.ts`(의심 후보), `ai_checks.ts`(`english_storage_text` 추가, 기존 판별 함수 불변)·`source_fill.ts`·`ai_translation.ts`(영문 보관·cooking_en 언어 구분), 테스트 신규 `findings_35_38.test.mjs` 16개와 기존 소스 연결 검사는 불변. 37은 재현되지 않아 코드 변경 없이 회귀 테스트만 추가. SQL·저장 RPC 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경·Git 쓰기 없음.
+- **남은 점**: 알레르기 확인 필요 등 정책 결정, 영문 원재료명 SG 활용(기록상 37), 서버 측 최종 저장 검증(DB 협의), 42번 구현(HOME 알림 API·법령 변경 감지·원자료 비교 지문), 실제 DB·브라우저·PDF 검증, 시연 제품 점검(32·41·43, 호환 커밋 해시 대기).
+
+## 2026-12-08 밤 — 37번 요구사항 정정 및 35·36·22·08·09 보완
+- **작업 지시**: 37번은 영문 제품명이 아니라 SG 영문 원재료명(§36 원래 정의)이라는 정정에 따라 구현(영문 제품명 테스트는 유지). 36(분류별 확인·구성품별 덮음), 35(차단 정책·스냅샷 작업 키 일치), 22(FR kJ), 08·09(부착 면적 오류 표시·복구)를 수정 전 재현 → 수정 → 회귀 테스트. 팀원 코드·DB·SQL·외부 AI/API·Git·서버 변경 금지.
+- **바뀐 점**: `ai_translation.ts`(등록 영문 원재료명 사용·영문명 불일치 확인·`suspicions` 분리·구성품별 덮음), `allergen_review.ts`, `final_save_gate.ts`·`save_session.ts`·`label_workspace.tsx`(등록 알레르기 누락 차단·작업 키별 차단 사유), `nutrition_review.ts`·`nutrition_label.ts`(FR kJ), 신규 `exact_pdf_errors.ts`·`label_exact_pdf.ts`(사유 목록)·`label_workspace.tsx`(대상별 면적 오류), 신규 테스트 `findings_correction_37_36_35_22_08.test.mjs` 18개, 기존 테스트 2건(소스 문자열 검사)은 구조 이동에 맞춰 같은 의도로 갱신. SQL·저장 RPC·AI 요청·승인 목록 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB 접근·SQL 실행·팀원 코드 변경·Git 쓰기 없음.
+- **남은 점**: 영양표 정책(③④)·의심 후보 해결 절차(⑤)·서버 측 검증 결정, 실제 DB·브라우저·PDF 검증, 42번 구현, 시연 제품 점검(32·41·43), 40·44·45·46 실환경 검증.
+
+## 2026-12-08 최종 — 발견 사항 35 알레르기 의미 검증 보강
+- **작업 지시**: 등록·확인된 직접 함유 알레르기가 May contain·No/-free·Sans·Peut contenir·교차접촉 등으로 바뀐 최종 라벨이 저장되는 문제를 분류별 구간 판단으로 보강하고 회귀 테스트. 채주현 18:45 협의(raw 중심 비교 + usable 변경 별도 구분, status는 비교 대상으로 확정하지 않음) 기록, 발견 사항 42 미구현. 팀원 코드·SQL·외부 호출·Git 쓰기 금지.
+- **바뀐 점**: `final_save_gate.ts`(`allergen_clause_groups`·`allergen_omission_details`·`allergen_omission_lines`, `registered_allergen_omissions`는 호환 유지), `label_workspace.tsx`(차단 사유 줄 연결), 테스트 +4(`findings_correction_37_36_35_22_08.test.mjs`), 담당 문서 4개.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI 호출·공유 DB·팀원 코드·Git 쓰기 없음.
+- **남은 점**: FR 원재료 직접 편집 시 굵게 표시 소실(별도), 키워드 방식 한계, 서버 검증·의심 해결 UI·실제 브라우저 검증.
+
+## 2026-12-08 저녁 — 실제 브라우저·PDF 검증 결과 기록(문서만)
+- **작업 지시**: 사용자가 실제 브라우저에서 확인한 시연 제품 복원, 실규격 PDF 4종, 면적 초과 차단, FR kJ 결과와 최우선 요구사항(번역 품질·한국어 뜻 표시, 법령 전수 대조), 발견 사항 47(오류 안내 가림·문구 수정, 승인됨)을 담당 문서 4개에 기록. 기능 코드·`sample.ts`·팀원 파일·저장본·서버·Git 쓰기 금지, 추가 개발 시작 금지.
+- **바뀐 점**: `feature_spec.md` §44, `development_status.md`, `validation.md`, `prompt_log.md`(문서만). 기존 01~46 기록 보존, 05 재개방, 08·09·22·32·46 갱신, 47 신규.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·법령 API·공유 DB 호출 없음, 코드 변경 없음.
+- **남은 점**: AI 번역·한국어 뜻 전면 점검, 법령 전수 대조, 47 수정, HOME 알림(42), 법령 변경 감지 이식, 최종 통합 검증.
+
+## 2026-12-08 밤 — 번역·한국어 뜻 표시 1차 개선
+- **작업 지시**: 전수 점검 결과(§44.5)를 바탕으로 외부 AI·승인 해시 변경 없이 되는 개선만 구현: 한국어 뜻 순수 함수화, 마우스 오버 범위 확대, 복원 시 SG 영어 주의 문구 재판단, 미번역 표시·PDF 일관성. 팀원 코드·SQL·AI·승인 목록·장부·Git 쓰기 금지.
+- **바뀐 점**: 신규 `meaning_display.ts`, `label_sheet.tsx`·`labels.module.css`(툴팁), `source_fill.ts`·`ai_translation.ts`·`precaution_note.ts`·`label_export.ts`·`pdf_review*.ts`·`label_workspace.tsx`, 신규 테스트 `translation_meaning_first.test.mjs` 9개, 기존 테스트 2건 소스 문자열 단언 문구 갱신.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·법령 API·공유 DB 호출 없음, 승인 목록·호출 장부 변경 없음.
+- **남은 점**: 저장본 선택 번역, 영문 문구 AI 역번역(재승인), 원재료별 뜻, 실제 AI 품질 검증, 법령 전수 대조, 47번, 실제 브라우저·PDF 검증.
+
+## 2026-12-08 밤 — 번역·한국어 뜻 표시 2차 개선
+- **작업 지시**: 저장본 선택 번역, 현지어 문구 한국어 역번역, 원재료 조각별 한국어 뜻, 1차 추가 검증(상태 이름·언어 불일치·한국어 잔존·엑셀·최종 저장 차단). 신규 AI 요청·응답 검증은 구현하되 모의 응답으로만 검증, 승인 우회·자동 승인·승인 목록·호출 장부 변경·실제 AI 호출 금지.
+- **바뀐 점**: 신규 `saved_translation.ts`·`meaning_request.ts`·`server/meaning_core.ts`·`server/meaning_server.ts`·`api/labels/meaning/route.ts`, 변경 `label_generator.ts`(줄 선택 필드 back·parts)·`ai_translation.ts`(조각 뜻)·`ai_access.ts`(역번역 승인·장부 kind)·`meaning_display.ts`·`label_sheet.tsx`·`label_workspace.tsx`·`label_export.ts`·`final_save_gate.ts`·CSS, 신규 테스트 `translation_meaning_second.test.mjs` 15개, 기존 테스트 단언 변경은 `label_export.test` 1건(상태 이름)·소스 문자열 2~3건(구조 이동). 승인 목록·장부·SQL·팀원 파일 변경 없음.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·법령 API·공유 DB 호출 없음.
+- **남은 점**: 실제 AI 품질 검증(승인 후 가상 제품), 실제 브라우저·PDF 검증, 알레르기 조각 뜻, 법령 전수 대조, 47번, HOME 알림, 법령 변경 감지.
+
+## 2026-12-08 밤 — 발견 사항 47·48 수정
+- **작업 지시**: 48(선택 번역 뒤 저장 실패) 기준선 동기화 수정과 모의 저장소 검증(FR·SG × 개별포장·외박스), 47(실규격 PDF 오류 문구·표시) 수정. assert_pair 완화 금지, 팀원 코드·SQL·승인 목록·호출 장부·실제 AI·Git 쓰기 금지.
+- **바뀐 점**: `saved_translation.ts`(`sync_original_rows`), `label_workspace.tsx`(`translate_saved`: 연결 번호·원본 기준선 동기화), `label_exact_pdf.ts`(문구), `exact_pdf_errors.ts`(줄바꿈), CSS(`.area_error`), 신규 테스트 `findings_47_48.test.mjs` 6개, 기존 테스트 문구 기대값 2건(넘칩니다→넘습니다) 갱신.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·공유 DB 호출 없음.
+- **남은 점**: 실제 브라우저(선택 번역→저장·오류 문구 줄바꿈)·PDF 검증, 실제 AI 번역·역번역 품질, 법령 전수 대조, HOME 알림, 법령 변경 감지.
+
+## 2026-12-08 밤 — 사용자 핵심 요구사항 정정: 번역 자동화
+- **작업 지시**: 번역 버튼을 누르는 방식이 의도와 다르다는 정정에 따라 두 버튼 제거, 선택 번역·역번역 로직을 자동 처리로 재사용(제품·국가·포장·원자료 변경, 저장본 불러오기, 직접 입력 완료), 한국어 뜻 자동 생성·저장·재사용, 툴팁을 자연스러운 한국어 뜻으로 간소화. 자동 승인·승인 우회 금지, 실제 AI·승인 목록·호출 장부·공유 DB·팀원 파일·`sample.ts` 추가 변경·Git 쓰기 금지.
+- **바뀐 점**: `label_workspace.tsx`(버튼 제거·자동 실행·상태 문구·한국어 뜻 별도 저장소), `saved_translation.ts`(반복 방지), `meaning_request.ts`(`merge_back`), `meaning_display.ts`(툴팁), `ai_translation.ts`(조각 뜻), `save_session.ts`(뜻은 미저장 지문에서 제외), 신규 테스트 `auto_translation.test.mjs` 9개, 기존 테스트 기대값(툴팁 문구·조각 문구·요청 대상·입력창 이벤트) 갱신.
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·공유 DB 호출 없음.
+- **남은 점**: 실제 AI·브라우저·PDF 검증, 한국어 뜻 요청 승인 정책 결정, 팝업 직접 입력 한국어 줄의 자동 현지어 생성, 법령 전수 대조, HOME 알림, 법령 변경 감지.
+
+## 2026-12-09 — PR #40 추가 수정 요청 3건(발견 사항 49·50·51)
+- **작업 지시**: 채주현 12/8 21:38 요청(원문은 `feature_spec.md` §49) — ① 알레르기 의심 시 최종 저장 차단 ② AI 없이 SG 영문 원재료 후보 ③ 액상 100 mL 영양표. 착수 전 미커밋 변경을 저장소 밖에 백업(36개 파일, 해시 검증, 비밀·`private_data`·`.playwright-mcp` 제외), develop은 읽기 전용 확인만(merge 안 함). 팀원 SQL·HOME·승인 목록·호출 장부·실제 AI·Git 쓰기 금지.
+- **바뀐 점**: `final_save_gate.ts`(allergen_suspected)·`ai_translation.ts`(unresolved)·`label_workspace.tsx`, `source_fill.ts`(english_ingredient_candidate), `nutrition_review.ts`·`nutrition_label.ts`·`product_mapper.ts`(100 mL), 신규 테스트 `pr40_requests_49_50_51.test.mjs` 11개, 기존 테스트 기대값 변경(`source_fill.test` SG 원재료 1건, 35·번역 2차 소스 문자열 단언).
+- **AI 사용**: Claude Code(Claude Sonnet 5.5). 실제 AI·공유 DB 호출 없음.
+- **남은 점**: 원재료별 "해당 없음" 확인 표현(제품 관리 협의), 이미 최종 저장된 작업본의 재확인 표시(주상준 협의), 액상 영양 표시 법령 대조, develop 통합(sample.ts 원복 후 merge), 실제 AI·브라우저·PDF 검증.
+
+## 2026-12-09 — 718개 테스트 개발본 추가 검증 및 develop 통합 준비
+
+- 작업 지시: 49 원재료 단위 해소 검증, 51 부피 모드 kJ 누출·보류 사유 검증, 50 유지, develop 통합 준비(읽기 전용), 커밋 대상 확정.
+- 바뀐 점: `allergen_review.ts`·`ai_translation.ts`(원재료 경로 기준 해소), `nutrition_review.ts`·`product_mapper.ts`(부피 모드 kJ 제외, 보류 사유 필터 축소), 테스트 `verify_49_51_followup.test.mjs` 6건.
+- 남은 점: 원재료별 '해당 없음' 협의, 서버 검증 부재, 액상 영양 법령 대조, 실제 AI·DB·브라우저·PDF 미검증. sample.ts·.playwright-mcp/는 커밋 제외.
+
+## 2026-12-09 — 원재료별 allergen_status 연동 및 커밋 전 검증
+
+- 작업 지시: 채주현 합의(원재료 allergen_status)를 라벨링 영역에 선반영, 화면 의심·차단 사유 일치, 회귀 테스트, meaning_request.ts 파일 끝 빈 줄 정리, 스테이징 파일 비밀정보 검사. 합의 원문은 feature_spec.md §51에 기록.
+- 바뀐 점: product_validator.ts(Ingredient.allergen_status?), allergen_review.ts(상태 판정·의심 제외), ai_translation.ts(상태 모순 이슈, 화면 의심=차단 목록), meaning_request.ts(빈 줄), 테스트 allergen_status_49.test.mjs 신규.
+- 정정(후속 지시 "allergen_status 합의 불일치 수정"): 처음 구현의 ① 칸 누락·null일 때 등록 알레르기로 의심 해제 ② 구성품 원재료 미확인 시 confirmed 무효 처리는 채주현 합의에 없어 제거. 이제 confirmed·not_applicable만 해제. 기존 테스트 기대값 변경과 이유는 feature_spec §51. 합의에 없는 추가 조건 없음.
+- 남은 점: 제품 관리 API 구현 대기, 실제 필드 도착 미검증, 상태 도착 전에는 알레르기 단서 원재료가 최종 저장을 막음.
+
+## 2026-12-09 — 발견 사항 52: 원자료 변경 시 기존 라벨 미리보기 소실·직접 수정값 보호
+
+- 작업 지시: develop 병합 후 임시저장본 4종(SG·FR × 개별포장·외박스)의 미리보기 소실 원인 분석, 미리보기 유지, 직접 수정값 보호, 회귀 테스트, 채주현 신규 allergen_status 협의(e18562d) 기록. 원자료 변경 감지 우회·서명만 갱신 금지.
+- 바뀐 점: 신규 `services/source_reconcile.ts`(줄 단위 원문 비교), `label_workspace.tsx`(비교 결과로 미리보기 유지·충돌 시 저장·출력 차단·비교 불가 시 읽기 전용 표시), `final_save_gate.ts`(source_conflict), 테스트 `source_change_52.test.mjs` 8건, 소스 문자열 검사 6건의 기대 문자열 갱신.
+- 남은 점: 실제 브라우저 4종 재확인, e18562d는 로컬 Git에 없어 후속 검증(fetch·merge 금지), 충돌 줄 "그대로 확정" 동작 없음.
+
+## 2026-12-09 — AI 전송 승인 장치 해제
+
+- 작업 지시: "승인 절차 안전장치를 없애 달라. 라벨 내용은 AI에 올라가도 되고 OpenAI API 절약 때문에 번거롭게 하지 않아도 된다." (서버는 외부 AI 차단 없이 .env로 재시작.)
+- 바뀐 점: ai_access.ts `ai_approval_required()` 추가, translate·meaning·translate_note 라우트가 기본으로 승인 판정·호출 장부를 건너뜀. 판정 함수·기존 테스트 유지.
+- 남은 점: 실제 번역 확인 미실시, 비용 상한 없음(속도 제한만).
+
+## 2026-12-09 — PDF 메뉴 정리·AI 승인 해제·국산=한국산 규칙
+- 작업 지시: 내보내기 메뉴의 "검토용" PDF 3종 삭제, 남은 메뉴의 "(실규격)" 문구 삭제, AI 승인 장치 해제, 원재료 "(국산)"을 한국산(Korea/Corée)으로, 번역이 안 되던 원인(원산지 표기 검증·저장본 서명) 수정. 상세는 feature_spec §52 보완·§53·§54.
+
+## 2026-12-09 — 채주현 협의(원재료 allergen_status 규칙 변경) 기록
+- 전달 내용: 원재료 줄 글자가 바뀌면 값은 남고 상태가 "확인 필요"로 바뀜, 라벨은 확인됨인 값만 확정으로 사용. 라벨링 수신 규칙 변경 없음(코드 변경 없음). 원문·판단은 feature_spec §56.
+
+## 2026-12-09 — 탭 안내 문구 삭제·선반영 보류 결정
+- 탭 빨간 숫자 안내 문구 삭제. allergen_status 선반영 구현 보류(제품 관리 탭 병합 후). feature_spec §57.
+
+## 2026-12-09 — 제조일·로트 기본 입력 안 함, 소재국 입력칸 제거
+- 기업 요청 반영: 새 생산분의 제조일·로트는 회색·입력 불가(체크 시 수동 입력), 소재국 입력칸 삭제(값은 내부 검증용 기본값). feature_spec §58.
+
+## 2026-12-09 — 발견 사항 59: 제조일·LOT 국가별 규정 검토
+- 작업 지시: 제조일 선택 표시, 프랑스 LOT(일·월 기한 시 생략), 싱가포르 LOT(2026-01-30부터 의무, 대체 표시 있을 때만 생략), 체크박스 유지·미표시 항목 제외, 조건 미충족 시 경고·최종 저장 차단·임시저장 허용, 포장별 예외는 공식 법령 확인 후 반영.
+- 바뀐 점: label_output.ts(lot_alternative·국가별 판정·A09·sg_lot_mandatory_from), production_form.tsx(안내·SG 대체 표시 체크), 테스트 lot_rules_59.test.mjs 신규 6건·기존 1건 기대값 변경. 상세·법령 확인 결과는 feature_spec §59.
+- 남은 점: 포장별 예외(10 cm² 미만 등) 미반영, R412-4·SG 규정 본문 미확인, 외박스 적용 여부 미확인.
+
+## 2026-12-09 — 라벨링 DB 저장·팀 공유 권한(유정현 요청)
+- 작업 지시: 임시저장 본인 전용 / 결과 저장 팀원 조회·불러오기 / 타인 결과 저장본 수정·덮어쓰기·삭제 차단 / DB RLS·RPC 강제 / is_eyum_member 호환 / 정식 마이그레이션 / 대표·직원 계정 접근 테스트. 공용 사업자 권한 변경 금지, DB 적용 금지.
+- 바뀐 점: supabase/migrations/20261209000200_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
+- 남은 점: 실제 DB 적용·검증, 유정현 확인 요청 5건.
+
+## 2026-12-10 — 결과 저장본 팀 공유 수정·삭제(유정현 최종 확정)
+- 작업 지시: 임시저장은 작성자만, 결과 저장본은 팀원 모두 조회·불러오기·원본 수정·삭제, 수정은 기존 행 갱신(최초 작성자 보존·수정자·시각 기록·revision 충돌 방지), 삭제 확인창 문구, 대표·직원 차등 없음, 비팀원 차단 유지, 공용 사업자 변경 금지.
+- 바뀐 점: 마이그레이션 갱신(삭제 정책·수정자 열·label_work_update_final), 저장소·save_session·label_workspace, 모의 DB, 테스트 재작성. 상세 feature_spec §61.
+- 남은 점: 실제 DB 적용·검증, 유정현 확인 요청.
+
+## 2026-12-10 — 최종 개발 마무리 일괄 점검·수정(10건)
+- 작업 지시: 법적 원산지 현지어 변환, 법정 알레르기 목록 분류, 교차접촉 목록 현지어 변환, '모름'/'미확인' 미확인 처리, FR 주의 문구 부정 검증 과잉 차단, AI·알레르기 중복 경고 제거, meaning/translate_note 조회 실패, allergen_status 의심 해제, 외박스 보관·조리 원인, 개인·공유 저장 권한 점검(본인 임시저장 유실·revision 충돌).
+- 바뀐 점: ai_checks·allergen_review·ai_translation·source_fill·label_generator·review_display·final_save_gate·review_result·label_sheet·label_workspace·두 API 라우트·마이그레이션·모의 DB, 테스트 final_wrapup_10.test.mjs 신규. 상세·해결/미해결은 feature_spec §62.
+
+## 2026-12-10 PR #40 유정현 검토표 반영
+- 작업 지시: 검토표 1~5·7번 수정(재현 테스트 전후 실행), 6·8번은 협의 사항이라 변경 금지, 라벨링 화면 문구를 개조식으로 정리, 전체 회귀 테스트·문서 갱신. Commit·Push·DB 쓰기·외부 AI 호출 금지.
+- 바뀐 점: ai_checks·source_fill·workspace_state·home_work_items·label_workspace·마이그레이션·모의 DB, 문구 정리 대상 서비스·컴포넌트·서버 파일, 테스트 pr40_review_fixes.test.mjs 신규와 기존 테스트 기대 문구 갱신. 상세는 feature_spec §63.
+
+## 2026-12-10 라벨 검토 결과 문구 추가 정리
+- 작업 지시: 브라우저에서 남은 장황한 검토 결과 문구(제품 관리 미확인·LOT 번호 미입력·교차접촉 미확인)를 문제·조치 중심 개조식으로, 법령 근거는 짧게 별도 표기. FR·SG 공통, 검증·저장 차단 유지.
+- 바뀐 점: review_display·label_output(LOT 사유, 분류 접두어)·ai_translation(교차접촉·원재료 미확인 사유), 테스트 기대 문구 갱신과 신규 1건. 상세는 feature_spec §63.
+
+## 2026-12-10 FR·SG 최종 개발 점검
+- 작업 지시: Git 상태 확인, 공식 출처(EUR-Lex·Légifrance·SSO·SFA) 최신 버전 대조와 코드 점검, 미리보기 하단 안내 정리, 법령 변경 감지·실제 부착용 출력 조건 점검, 문서 갱신. 확인된 문제만 수정, 협의 사항(시설 문구·kJ) 변경 금지.
+- 바뀐 점: label_workspace 하단 상태 줄에서 AI 정상 적용 안내 제거. 나머지는 점검 결과 기록(feature_spec §64).
+
+## 2026-12-10 후속 브랜치(feature/labels-followup) 법령 대조
+- 작업 지시: develop 기준 테스트, FR·SG 공식 원문 대조, Flask 법령 변경 감지 재활용·일 1회 확인, 규격 검증, 실제 부착용 PDF 조건, 문서 갱신. DB 쓰기·유료 AI·Git 변경 금지.
+- 바뀐 점: layout_review의 SG 글자 크기 안내에 SFA 출처 보강. 나머지는 조사·기록(feature_spec §65).
+
+## 2026-12-10 법령 변경 후보 감지·실제 부착용 출력 판정 구현
+- 작업 지시: 협의 대기 없이 독립 구현. Flask V3F2 법령 조회·비교 이식(모의 저장소), 실제 부착용 PDF 출력 조건·워터마크 없는 경로, A·B·A+B 유지, 문서 갱신. DB 쓰기·유료 AI·Git 변경 금지.
+- 바뀐 점: 신규 law_monitor.ts·actual_print_gate.ts·테스트, label_exact_pdf에 gate 인자. 상세 feature_spec §66.
+
+## 2026-12-10 법령 변경 감지 보완(819건 기준)
+- 작업 지시: 고정 통합본 URL 대신 최신 버전 탐색, Légifrance·SFA RSS·SSO 비교 로직 재활용, 홈페이지 변화는 개정으로 보지 않기, 조회 성공≠승인, 후보 확인/규칙 반영 구분, FR 1.2·0.9 mm·SG 법정/자체 구분, 분리 출력 조건.
+- 바뀐 점: law_monitor.ts 재작성, actual_print_gate.ts 확장, label_exact_pdf(check_exact_fit이 최소 x-height 반환), 테스트 갱신. 상세 feature_spec §67.
+
+## 2026-12-10 실제 조회·출력 검증
+- 작업 지시: 공식 출처 실제 읽기 전용 조회, Légifrance 인증 존재 여부만 확인, SSO 조항 비교·직접 링크 재활용, 헤드리스 브라우저 PDF 검증(FR·SG·개별·외박스·A·B·A+B), 실제 부착용 출력 판정을 인쇄 호출 전에 연결, 법령 상태를 라벨 검토 결과에 표시, 문서 갱신.
+- 바뀐 점: law_monitor(항목 링크·compare_sections), label_exact_pdf(actual_request), review_result(법령 최신성), 신규 라우트 law_check, 테스트 4건 추가. 상세 feature_spec §68.
+
+## 2026-12-10 후속: Légifrance 폴더·SSO·권한·7pt·모의 승인 검증
+- 작업 지시: LEGIFRANCE_API_TEST·.env 존재만 확인(열람 금지), SSO 403 대응(수동 PDF 비교 재활용, 우회 금지), 조회 API 권한·동시 호출 점검, FR 영양표 7pt 비교, 모의 승인 브라우저 검증(승인 우회 경로 금지), 법령 상태 문구 간소화, 문서 갱신.
+- 바뀐 점: law_monitor(SSO 수동 조항 비교), law_view 신규, law_check 라우트(권한·단일 비행), label_exact_pdf(영양표 7pt), review_result(문구), 테스트. 상세 feature_spec §69.
+
+## 2026-12-10 원문 전수 대조·법령 조회 보류(유정현 요청)
+- 작업 지시: 협의 전 법령 변경 감지·SSO·Légifrance·DB/스케줄러/승인 UI·워터마크 없는 출력 보류(코드 보존), 법령 원문과 생성 규칙 전수 대조·확인된 오류 수정, 7pt/10pt 유지·PDF 파일 검증, 팀 제품 검증 절차, 하단 상태 안내 정리, 법령 조회 노출 점검, 문서 갱신.
+- 바뀐 점: 법령 조회 기본 꺼짐(law_view·review_result·law_check 라우트), SG 날짜 3 mm 안내(layout_review), 하단 상태 줄 간소화(label_workspace), 테스트 1건. 상세 feature_spec §70.
+
+## 2026-12-10 실제 팀 제품(컵또떡) 사용자 검증 후 수정
+- 작업 지시: 하단 장황한 안내 제거(렌더링 로직 확인, 저장 장애는 유지), 외박스 영양정보 누락 원인·수정(동일 완제품만 재사용), 대두 직접 함유·교차접촉 중복 검토, 외박스 보관·조리 조건부 설계 점검, 팀원 로그인인데 저장 준비 중인 원인, 사용자 검증 결과 기록.
+- 바뀐 점: store_readiness·use_label_account 안내 문구, nutrition_label(외박스 사유 순서), ai_translation(중복 알레르기 참고)·review_result 표시, 테스트 갱신·추가. 상세 feature_spec §71.
+
+## 2026-12-10 최종 사용자 재검증 기록·커밋 전 보안 검사
+- 작업 지시: 최종 재검증 결과(외박스 영양 FR 7·SG 9 표시, 하단 안내 간소화, 대두 중복 참고, "저장 가능" 안내 동시 표시는 후속 과제) 문서 기록과 커밋 직전 보안 검사. Git 변경·파일 삭제 금지.

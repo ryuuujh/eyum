@@ -5,7 +5,7 @@ import { accessory_db, accessory_reader_check, list_accessories, type Accessory 
 
 export type AccessoryRead =
   | { ok: true; list: Accessory[] }
-  | { ok: false; reason: 'login' | 'member' | 'no_db' | 'failed'; message?: string };
+  | { ok: false; reason: 'login' | 'member' | 'unavailable' | 'no_db' | 'failed'; message?: string };
 
 export async function read_accessories(token?: string): Promise<AccessoryRead> {
   if (!accessory_db()) return { ok: false, reason: 'no_db' };

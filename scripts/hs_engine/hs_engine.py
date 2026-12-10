@@ -68,7 +68,7 @@ def facts(inp, long=False):
                 dims=parse_dims(name+" "+(inp.get("numbers") or "")))
 
 # 라벨에 이 조건이 있으면 입력에서 확인돼야 하는 낱말 (확인되면 +4, 아니면 -5)
-COND=[(r"접는",r"접[는이어힌]|폴딩|조립"),(r"인쇄한것",r"인쇄"),(r"롤모양",r"롤(?![업러케링빵])"),
+COND=[(r"접는",r"접[는이어힌]|폴딩|조립"),(r"인쇄한것",r"(?<![무비])인쇄(?!\s*되지\s*않|\s*(?:가\s*)?안\s*된|\s*(?:가\s*)?없)"),(r"롤모양",r"롤(?![업러케링빵])"),
  (r"^연질",r"연질|소프트|유연|현수막|배너|직물|원단"),(r"경질",r"경질|하드|딱딱"),(r"튜브형",r"튜브"),
  (r"귀금속으로도금",r"금도금|은도금|귀금속"),(r"액체",r"액체|음료|우유|주스"),(r"^부분품",r"부품|부분품|부속품"),
  (r"세트",r"세트"),(r"몰드",r"몰드|성형|프레스"),(r"^서류상자",r"서류|문서|사무|파일"),(r"^셀룰러",r"발포|폼|기포|셀룰러|스펀지"),(r"가소제",r"연질|가소제"),(r"단매",r"단매|낱장|한\s*장|접지|리플[릿렛]|전단")]
@@ -164,10 +164,17 @@ def search(inp, use_c=True, long=False, top=30):
     if nouns and nouns[0][3]=="keyring":
         cont=[n for n in nouns if n[3] in ("bag","pouch")]
         if cont: nouns=[cont[0]]+[n for n in nouns if n is not cont[0]]
+    # 12/8 '플라스틱 병 용기'처럼 '용기'가 뒤에 붙어도 앞의 병이 물건 이름
+    if nouns and nouns[0][2]=="용기":
+        bottle=[n for n in nouns[1:] if n[3]=="bottle_pack"]
+        if bottle: nouns=[bottle[0]]+[n for n in nouns if n is not bottle[0]]
     kind=nouns[0][3] if nouns else None
     terms=[t for n in nouns[:1] for t in n[4]]
     sec=[t for n in nouns[1:] if n[3]!=kind and n[3] in ("tag","label","bag","pouch") for t in n[4]]  # 꾸밈말로 붙은 태그·지갑류만 보조 낱말로
     group=f["mats"][0][2] if f["mats"] else None
+    # 12/8 모자 · 목도리 · 담요 · 장갑 · 티셔츠의 '아크릴'은 플라스틱 판이 아니라 아크릴 섬유
+    if kind in ("headwear","scarf","blanket","glove","tshirt","socks") and f["mats"] and f["mats"][0][1]=="아크릴":
+        f["mats"]=[(f["mats"][0][0],"아크릴","synthetic",["합성섬유","인조섬유","방직용 섬유"])]+f["mats"][1:]; group="synthetic"
     pouch = kind in ("bag", "pouch") and "파우치" in name
     bag_case = BAG_CASE.search(nu) if pouch else None
     general_pouch = pouch and not bag_case and not SPECIAL_POUCH.search(nu) and GENERAL_STORAGE.search(nu)
@@ -353,6 +360,59 @@ def search(inp, use_c=True, long=False, top=30):
         preferred_prefix="482370"
     # 12/7 관세청 사례 29건 반영: 뜨개(편물) 모자는 6505.00-901x, 탁상용 작은 나무 진열 소품은 제94류 가구가 아닌 4420.90,
     # 볼체인(구슬 줄)에 장식만 단 열쇠고리는 철강 체인(7315.89)
+    # 12/8 관세청 사례 24건 반영 ─ 관세율표 구조에 따른 일반 규칙만
+    # 짚 · 종이 실 · 라피아 같은 스트립을 엮어 만든 모자는 직물 모자(6505)가 아니라 제6504호
+    if kind=="headwear" and re.search(r"밀짚|짚|라피아|왕골|파나마|엮|꼰|스트립|종이\s*실|페이퍼",nu) and not heads_override:
+        heads_override=["6504"]
+    # 나무 식탁 · 주방용품: 열대산 목재라고 적지 않았으면 4419.20이 아니라 4419.90
+    if group=="wood" and kind in ("tableware","kitchen","tray","cutlery","knife") and preferred_prefix is None and not heads_override \
+       and not re.search(r"열대|티크|마호가니|메란티|사펠리|이로코",nu+" "+(inp.get("material") or "")):
+        preferred_prefix="441990"
+    elif kind=="headwear" and group=="paper" and re.search(r"파티|고깔|일회용|위생",nu) and not heads_override:
+        heads_override=["6506","6504"]; preferred_prefix="650699"   # 엮지 않은 종이 모자는 그 밖의 재료 모자
+    # 플라스틱 칼 · 수저는 식탁 · 주방용품(3924.10)
+    if kind in ("knife","cutlery") and group in PLASTICS and preferred_prefix is None and not heads_override:
+        preferred_prefix="392410"
+    metal_group=group in ("steel","aluminium","copper","metal","zinc")
+    # 칼: 버터 · 생선용 칼은 스푼 · 포크와 같은 8215, 그 밖에는 8211 (식탁용 / 그 밖의 고정 날 / 접이식 · 커터)
+    if kind=="knife" and (metal_group or group is None) and not heads_override:
+        if re.search(r"버터|생선",nu): kind="cutlery"; heads_override=["8215"]; terms=[]; preferred_prefix="821599"
+        elif re.search(r"세트",name): preferred_prefix="821110"
+        elif re.search(r"접이|접는|폴딩|커터|주머니",nu): preferred_prefix="821193"
+        elif re.search(r"주방|식칼|과도|셰프|요리|조리|캠핑",nu): preferred_prefix="821192"
+        else: preferred_prefix="821191"
+    # 스푼 · 포크 · 젓가락을 묶은 세트는 낱개 코드가 아니라 세트(8215.20, 귀금속 도금이 있으면 8215.10)
+    if kind=="cutlery" and metal_group and re.search(r"세트",name) and preferred_prefix is None and not heads_override:
+        preferred_prefix="821510" if re.search(r"금도금|은도금|귀금속",nu) else "821520"
+    # 티셔츠(편물): 면이면 6109.10, 합성섬유면 6109.90-30
+    if kind=="tshirt" and not heads_override:
+        fibre=[m[2] for m in f["mats"] if m[2]!="knit"]
+        if fibre and fibre[0]=="cotton": preferred_prefix="6109101"
+        elif fibre and fibre[0]=="synthetic": preferred_prefix="61099030"
+    # 12/8 박람회 · 상담회 판촉물 (관세청 사례 18건 반영)
+    # 뱃지 · 핀버튼: 비금속(卑金屬) 뱃지는 모조 신변장식용품 브로치(7117.19-4000), 플라스틱 · 천 등은 7117.90
+    if kind=="badge" and not heads_override:
+        preferred_prefix="7117194" if (metal_group or group is None) else "711790"
+    # 자석 · 냉장고 마그넷: 겉이 플라스틱이어도 자석이 본질. 네오디뮴 등 금속 자석 8505.11, 고무 · 페라이트 자석 8505.19
+    if kind=="magnet" and not heads_override:
+        mtxt=nu+" "+(inp.get("material") or "")
+        preferred_prefix="8505191" if re.search(r"페라이트|산화철",mtxt) else "850519" if re.search(r"고무|시트|종이",mtxt) else "8505119"
+    # 양말: 면 6115.95, 합성섬유 6115.96, 그 밖의 섬유 6115.99
+    if kind=="socks" and not heads_override:
+        fibre=[m[2] for m in f["mats"] if m[2]!="knit"]
+        preferred_prefix={"cotton":"611595","synthetic":"611596"}.get(fibre[0] if fibre else None, "611599" if fibre else None)
+    # 수세미: 섬유 수세미는 청소용 포(6307.10), 철 수세미는 7323.10
+    if kind=="scrubber" and not heads_override:
+        if group=="steel": preferred_prefix="732310"
+        elif group in TEXTILES or group is None: preferred_prefix="630710"
+    # 마스크(얼굴 가리개): 수술용 · 보건용 · 비말차단용이라고 적지 않으면 그 밖의 안면마스크
+    if kind=="textile" and nouns and nouns[0][2]=="마스크" and not re.search(r"팩|시트",name) and not heads_override:
+        heads_override=["6307"]
+        preferred_prefix="6307904010" if re.search(r"수술|덴탈",nu) else "6307904020" if re.search(r"보건|KF|황사|방역",nu) else "6307904030" if re.search(r"비말",nu) else "6307904090"
+    # 지퍼백 · 비닐봉투: 플라스틱 포장대(3923.2). 폴리에틸렌이면 3923.21, 다른 플라스틱이라고 적으면 3923.29
+    if kind=="poly_bag" and (group in PLASTICS or group is None) and not heads_override:
+        mword=f["mats"][0][1] if f["mats"] else ""
+        preferred_prefix="392329" if mword in ("PP","폴리프로필렌","PET","PVC","폴리염화비닐","PS","폴리스티렌","EVA") else "392321"
     if kind=="headwear" and re.search(r"편물|니트|뜨개|메리야스",nu) and preferred_prefix is None and not heads_override:
         preferred_prefix="650500901"
     if small_furniture and group=="wood" and preferred_prefix is None and not heads_override:
