@@ -36,12 +36,14 @@ test('싱가포르·프랑스 머리말: 각 이력의 국가 체크리스트·�
     assert.ok(svg.includes('aria-hidden="true"') && svg.includes('width="14pt"') && svg.includes('viewBox="0 0 30 20"'), `${country}: 장식·14pt·3:2`);
     assert.ok(!/(href|url\(|https?:|<text|<image)/.test(svg), `${country}: 외부 요청·글자 없음`);
     assert.equal(svg.split('<svg').length - 1, 1);
-    assert.match(header, new RegExp(`</p>\\n  <div class="product_row"><h1 data-print-product>${record.summary.product_name}</h1><div class="brand_logo" data-print-logo`));
-    // 로고(2026-12-10): 문서 전체에 한 번, 머리말의 제품명 줄 오른쪽에만(이력 제목·날짜 dl은 product_row 밖이라 전체 너비)
-    assert.equal(html.split('data-print-logo').length - 1, 1, `${country}: 로고 한 번`);
-    const row = /<div class="product_row">([^]*?)<\/div><\/div>\n/.exec(header)![1];
-    assert.ok(row.includes('data-print-logo') && !row.includes('data-print-history-title') && !row.includes('data-print-date'));
-    assert.ok(!html.slice(html.indexOf('</header>')).includes('brand_logo"'), '본문·표 머리(thead)에 로고 없음');
+    assert.match(header, new RegExp(`</p>\\n  <h1 data-print-product>${record.summary.product_name}</h1>\\n  <dl class="facts history">`));
+    // 로고(2026-12-10 보완): 머리말에는 없고 문서 끝(카드 뒤)에 한 번, 마지막 쪽 배치 스크립트와 함께
+    assert.ok(!header.includes('brand_logo') && !header.includes('E:YUM'), `${country}: 머리말에 로고 없음`);
+    assert.equal((html.match(/<div class="brand_logo" data-print-logo /g) ?? []).length, 1, `${country}: 로고 한 번`);
+    // 고정 꼬리말: 머리말·카드를 감싼 page_frame 뒤, 문서 끝에 한 번(스크립트 없음)
+    assert.match(html, /<body data-print-kind="export_list">\n<div class="page_frame" data-print-frame>\n<header class="meta"/);
+    assert.match(html, /<\/div>\n<\/div>\n<div class="brand_logo" data-print-logo[^]*?<\/span><\/span><\/div>\n<\/body><\/html>$/);
+    assert.ok(!html.includes('<script'), `${country}: 인쇄 문서에 스크립트 없음`);
     assert.ok(header.includes(`<dd data-print-history-title>${title}</dd>`), `${country}: 이력 제목 전문`);
     assert.ok(!header.includes(other) && !header.includes('수출국') && !header.includes('<dt>제품명</dt>'), `${country}: 다른 나라·수출국·제품명 라벨 없음`);
     assert.ok(!header.includes('수출 준비 서류 목록'), '머리말에 옛 제목 없음');
@@ -86,7 +88,12 @@ test('로고: 대시보드 왼쪽 위 ‘E:YUM by Hyeum’과 같은 마크(SVG 
   assert.ok(!/(href|url\(|https?:|<image)/.test(logo), '외부 요청 없음');
   // 크기 비율: 대시보드 rem 값(마크 1.875, 간격 .5, 글자 1.0625, 아래 줄 .75)과 굵기 750·500, 자간 -.03em
   const css = css_of(html);
-  assert.match(css, /\.brand_logo \{[^}]*gap: \.5em;[^}]*color: #185b48; \}/);
+  assert.match(css, /\.brand_logo \{ position: fixed; right: 0; bottom: 0; display: flex;[^}]*gap: \.5em; font-size: 8\.79pt; color: #185b48; \}/);
+  // 쪽마다 꼬리말 자리: @page 아래 여백 13mm + page_frame 아래 안쪽 여백(로고 높이 5.81mm + 4.5mm)을 쪽마다 되풀이
+  assert.match(css, /@page \{ size: A4 portrait; margin: 10mm 10mm 13mm; \}/);
+  assert.match(css, /\.page_frame \{ padding-bottom: 10\.31mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; \}/);
+  // PDF 하단 로고는 한 줄: by Hyeum이 E:YUM 뒤에 같은 줄로(inline)
+  assert.match(css, /\.brand_logo \.wordmark_byline \{ display: inline; margin-left: \.35em;/);
   assert.match(css, /\.brand_logo \.brand_mark \{[^}]*width: 1\.875em; height: 1\.875em; \}/);
   assert.match(css, /\.brand_logo \.wordmark_text \{ font-size: 1\.0625em; font-weight: 750; line-height: 1\.15; letter-spacing: -\.03em;/);
   assert.match(css, /\.brand_logo \.wordmark_byline \{[^}]*color: #53647a; font-size: 0\.7059em; font-weight: 500; letter-spacing: normal; \}/);

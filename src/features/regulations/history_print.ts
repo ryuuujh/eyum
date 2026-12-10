@@ -165,31 +165,38 @@ export function split_sections(country: string, sections: ExportList["sections"]
   return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
 }
 
-// 첫 쪽 오른쪽 위 로고(2026-12-10): 대시보드 왼쪽 위 ‘E:YUM by Hyeum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
-//   .wordmark·.brand_mark·.wordmark_byline 크기·색·자간)를 같은 비율로 줄여 쓴다. 대시보드 1rem = 로고 기준 글자 크기(logo_base_pt).
-//   제품명 줄 오른쪽에만 두고(제품명은 남은 폭에서 줄바꿈), 로고 세로 중심을 제품명 첫 줄 중심에 맞춘다. 머리말은 첫 쪽에만 있어 로고도 한 번.
-//   외부 요청 없음(인라인 SVG, 글꼴은 본문과 같은 Pretendard). 기준 폭 약 20mm(시험에서 실제 폭을 잰다).
+// 로고(2026-12-10 꼬리말): 대시보드 왼쪽 위 ‘E:YUM by Hyeum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
+//   .wordmark·.brand_mark·.wordmark_byline 크기·색·자간)를 같은 비율로 줄인 크기(두 줄로 놓으면 폭 18mm가 되는 기준 8.79pt)로
+//   ‘마크 + E:YUM by Hyeum’ 한 줄. E:YUM 진녹색 굵게, by Hyeum 회색 보통, 같은 기준선.
+//   모든 쪽 오른쪽 아래 고정 꼬리말: @page 아래 여백 13mm, 로고는 position: fixed; bottom: 0으로 쪽마다 같은 자리
+//   (오른쪽 끝 = 본문 카드 오른쪽 끝, 상자 아래 끝 = 종이 아래에서 13mm)에 한 번 찍힌다(Chrome 인쇄는 fixed를 쪽마다 반복).
+//   꼬리말 자리(로고 높이 + 4.5mm)는 머리말·카드를 감싼 .page_frame의 아래 안쪽 여백으로 두고 box-decoration-break: clone으로 쪽마다
+//   되풀이해 먼저 비워 두므로, 서류 목록이 그 자리에 닿으면 다음 쪽으로 이어진다(표 열 제목은 thead로 반복).
+//   (로고를 종이 여백 안으로 내리면 bottom 음수든 transform이든 Chrome이 넘친 로고를 다음 쪽에 찍어 로고만 있는 쪽이 생긴다.)
+//   스크립트·외부 요청 없음.
 export const brand_logo_name = "E:YUM";
 export const brand_logo_byline = "by Hyeum";
-const logo_base_pt = 9.77;
-const logo_line_pt = 15 * 1.3;                                   // 제품명(h1) 한 줄 높이
-const logo_height_pt = Math.max(1.875, (1.0625 + 0.75) * 1.15) * logo_base_pt; // 마크와 두 줄 워드마크 중 높은 쪽
+const logo_base_pt = 8.79;
+const logo_height_mm = 1.875 * logo_base_pt * 25.4 / 72;
+const footer_gap_mm = 4.5;
+export const footer_mm = { bottom_from_paper: 13, gap: footer_gap_mm, logo_height: Number(logo_height_mm.toFixed(2)), space: Number((logo_height_mm + footer_gap_mm).toFixed(2)) };
 const brand_logo = `<div class="brand_logo" data-print-logo role="img" aria-label="${brand_logo_name} ${brand_logo_byline}">`
   + `<svg class="brand_mark" viewBox="0 0 32 32" aria-hidden="true">`
   + `<rect width="32" height="32" rx="10" fill="#185b48" />`
   + `<path d="M8 9h4v6h8v4h-8v5H8z M20 16h4v8h-4z" fill="white" />`
   + `<path d="M16 13c0-5 3.4-7 8.5-7-.5 4.7-3.3 7.5-8.5 7Z" fill="#b9efd7" />`
   + `</svg><span class="wordmark_text" aria-hidden="true">${brand_logo_name}<span class="wordmark_byline">${brand_logo_byline}</span></span></div>`;
-const logo_css = `.brand_logo { display: flex; flex: none; align-items: center; gap: .5em; margin-top: ${((logo_line_pt - logo_height_pt) / 2).toFixed(2)}pt; font-size: ${logo_base_pt}pt; color: #185b48; }
+const logo_css = `.page_frame { padding-bottom: ${footer_mm.space}mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.brand_logo { position: fixed; right: 0; bottom: 0; display: flex; width: max-content; align-items: center; gap: .5em; font-size: ${logo_base_pt}pt; color: #185b48; }
 .brand_logo .brand_mark { display: block; flex: none; width: 1.875em; height: 1.875em; }
 .brand_logo .wordmark_text { font-size: 1.0625em; font-weight: 750; line-height: 1.15; letter-spacing: -.03em; white-space: nowrap; }
-.brand_logo .wordmark_byline { display: block; color: #53647a; font-size: ${(0.75 / 1.0625).toFixed(4)}em; font-weight: 500; letter-spacing: normal; }`;
+.brand_logo .wordmark_byline { display: inline; margin-left: .35em; color: #53647a; font-size: ${(0.75 / 1.0625).toFixed(4)}em; font-weight: 500; letter-spacing: normal; }`;
 
 // 디자인(2026-12-09): ‘접힌카드 세로 A4 한장시안’(싱가포르·프랑스) 기준. Pretendard, 제목 14pt 굵게, 머리 아래 옅은 선,
 // 둥근 외곽 카드 한 장 안에 안내·표·확인 목록, 회색 그룹 제목·열 제목, 옅은 행 구분선과 넉넉한 행 여백. 준비 상태·체크 칸은 넣지 않는다.
 const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 const print_css = `
-@page { size: A4 portrait; margin: 10mm; }
+@page { size: A4 portrait; margin: 10mm 10mm ${footer_mm.bottom_from_paper}mm; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .meta { padding: 0 0 1.6mm; margin: 0 0 1.8mm; border-bottom: 1px solid #edf1f2; }
@@ -197,8 +204,6 @@ body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; 
 .kicker .flag { display: block; flex: 0 0 auto; width: 14pt; height: auto; }
 .kicker .country { font-weight: 600; }
 h1 { margin: 0 0 1.2mm; color: #203541; font-size: 15pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.product_row { display: flex; align-items: flex-start; gap: 4mm; margin: 0 0 1.2mm; }
-.product_row h1 { flex: 1 1 auto; min-width: 0; margin: 0; }
 ${logo_css}
 .facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; }
 .facts div { display: flex; gap: 2.4mm; align-items: baseline; min-width: 0; }
@@ -309,9 +314,10 @@ ${section.items.map(item_html).join("\n")}`).join("\n");
 ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : ""}
 <style>${print_css}</style></head>
 <body data-print-kind="export_list">
+<div class="page_frame" data-print-frame>
 <header class="meta" data-print-meta>
   <p class="kicker" data-print-title>${print_flag(snapshot.country?.code || summary.country)}<span><b class="country">${esc(print_country(summary, snapshot))}</b> 수출 준비 체크리스트</span></p>
-  <div class="product_row"><h1 data-print-product>${esc(summary.product_name)}</h1>${brand_logo}</div>
+  <h1 data-print-product>${esc(summary.product_name)}</h1>
   <dl class="facts history"><div><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div></dl>
   <dl class="facts dates">
     <div><dt>저장 일시</dt><dd data-print-date>${esc(saved_datetime(summary.saved_at))}</dd></div>
@@ -328,6 +334,8 @@ ${body}
 ${timing_note}
 ${checks}
 </div>
+</div>
+${brand_logo}
 </body></html>`;
 }
 

@@ -22,7 +22,7 @@ test('머리: 저장 이력 제목·저장 일시와 당시 규칙 확인일, �
   }
   const html = history_print_html(record, snapshot);
   // 머리말(2026-12-10): 국가명 체크리스트 → 제품명(가장 크게, 라벨 없음) → 이력 제목 → 저장 일시 · 규칙 확인일
-  assert.match(html, /<header class="meta" data-print-meta>\n  <p class="kicker" data-print-title><svg class="flag" data-print-flag="sg"[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg><span><b class="country">싱가포르<\/b> 수출 준비 체크리스트<\/span><\/p>\n  <div class="product_row"><h1 data-print-product>시험 컵떡<\/h1><div class="brand_logo" data-print-logo[^>]*>[^]*?<\/div><\/div>\n  <dl class="facts history"><div><dt>이력 제목<\/dt><dd data-print-history-title>싱가포르 A 검토<\/dd><\/div><\/dl>\n  <dl class="facts dates">/);
+  assert.match(html, /<header class="meta" data-print-meta>\n  <p class="kicker" data-print-title><svg class="flag" data-print-flag="sg"[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg><span><b class="country">싱가포르<\/b> 수출 준비 체크리스트<\/span><\/p>\n  <h1 data-print-product>시험 컵떡<\/h1>\n  <dl class="facts history"><div><dt>이력 제목<\/dt><dd data-print-history-title>싱가포르 A 검토<\/dd><\/div><\/dl>\n  <dl class="facts dates">/);
   for (const absent of ['<dt>제품명</dt>', '<dt>수출국</dt>', 'data-print-country']) assert.ok(!html.includes(absent), `머리말에 ${absent} 없음`);
   assert.match(html, /<dd data-print-date>2026-12-09 08:05:00<\/dd>/);
   assert.match(html, /<dd data-print-history-title>싱가포르 A 검토<\/dd>/);
