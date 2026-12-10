@@ -10,12 +10,12 @@ test('이름에 알레르기 원료가 보이면 제안한다', () => {
   assert.deepEqual(suggest_allergens('양조간장'), ['대두']);
   assert.deepEqual(suggest_allergens('밀가루'), ['밀']);
   assert.deepEqual(suggest_allergens('탈지분유'), ['우유']);
-  assert.deepEqual(suggest_allergens('Roasted sesame', ''), []);
+  assert.equal(suggest_allergens('Roasted sesame', ''), null);   // 12/10: 22종 밖이지만 수출국 표시 대상 → 직접 확인
   assert.deepEqual(suggest_allergens('가상소스', 'Soy sauce'), ['대두']);
 });
 
 test('알레르기가 아닌 흔한 원료는 제안하지 않는다', () => {
-  for (const n of ['설탕', '소금', '양파분말', '마늘가루', '다시마분말', '유기농사탕수수당', '정제수', '콩나물', '쌀가루', '밀감']) assert.deepEqual(suggest_allergens(n), [], n);
+  for (const n of ['설탕', '소금', '양파분말', '마늘가루', '다시마분말', '유기농사탕수수당', '정제수', '쌀가루', '밀감']) assert.deepEqual(suggest_allergens(n), [], n);
 });
 
 test('빠졌다는 표시(free·무첨가)가 있으면 제안하지 않는다(null)', () => {

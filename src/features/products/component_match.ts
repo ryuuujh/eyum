@@ -13,7 +13,11 @@ export function new_component_names(cs: Change[]): string[] {
 export type CompTarget = { id: string; name: string; scope?: string; current: (field: string) => string | null };
 
 /** 한 파일의 변경 목록에서 새 구성품(from) 칸을 다른 구성품(to) 칸으로 바꾼다. 같은 파일에 그 칸이 이미 있으면 먼저 읽은 값을 남긴다 */
-export function rename_component(changes: Change[], from: string, to: CompTarget): { changes: Change[]; rename: Map<string, string> } {
+// auto: 이름만 보고 자동으로 합친 경우. 합친 구성품에 이미 다른 값이 있는 칸은 미리 체크하지 않는다 (12/10 PR #50 리뷰: 새 'Peanut Sauce'의 원재료가
+//  기존 '사과 고추 소스'의 원재료를 덮음). 빈 칸을 채우는 값 · 같은 값은 그대로 체크한다. 사람이 합칠 곳을 직접 고른 경우(auto 아님)는 막지 않는다
+export const AUTO_MERGE_HOLD = (from: string, to: string) => `자동으로 합친 구성품(${from} → ${to})의 지금 값과 다름. 같은 구성품이 맞는지 확인하고 체크`;
+const squeeze = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
+export function rename_component(changes: Change[], from: string, to: CompTarget, auto = false): { changes: Change[]; rename: Map<string, string> } {
   const rename = new Map<string, string>();
   const seen = new Set(changes.map((c) => c.key));
   const out: Change[] = [];
@@ -23,7 +27,9 @@ export function rename_component(changes: Change[], from: string, to: CompTarget
     const key = `component:${to.id}:${m[2]}`;
     if (seen.has(key)) continue;   // 같은 구성품 칸을 한국어로도 이미 읽었으면 그 값을 쓴다
     seen.add(key); rename.set(c.key, key);
-    out.push({ ...c, key, scope: to.scope ?? to.name, current: to.current(m[2]) });
+    const current = to.current(m[2]);
+    const differs = auto && !c.hold && !!squeeze(current) && squeeze(current) !== squeeze(c.value ?? c.answer);
+    out.push({ ...c, key, scope: to.scope ?? to.name, current, ...(differs ? { hold: AUTO_MERGE_HOLD(from, to.name) } : {}) });
   }
   return { changes: out, rename };
 }
@@ -56,6 +62,12 @@ const WORDS: [string, string[]][] = [
   ['치즈', ['cheese']], ['어묵', ['fish cake', 'fishcake']], ['건더기', ['flake', 'garnish', 'topping']], ['후레이크', ['flake']],
   ['고추장', ['gochujang', 'chili paste', 'pepper paste']], ['짜장', ['jjajang', 'black bean']], ['카레', ['curry']], ['로제', ['rose']],
   ['참기름', ['sesame oil']], ['기름', ['oil']], ['설탕', ['sugar']], ['소금', ['salt']], ['물엿', ['syrup']], ['시럽', ['syrup']],
+  ['믹스', ['mix']], ['페이스트', ['paste']], ['토핑', ['topping']], ['필링', ['filling']], ['오일', ['oil']], ['젤리', ['jelly']], ['크림', ['cream']], ['칩', ['chip']],
+  // 12/10 PR #50 리뷰: 이름을 가르는 원료 · 맛 낱말. 한국어 이름에만 있고 영어 이름에 없으면(사과 고추 소스 ⇄ Sauce) 종류만 같은 것이라 자동으로 합치지 않는다
+  ['사과', ['apple']], ['고추', ['chili', 'chilli', 'red pepper', 'pepper']], ['마늘', ['garlic']], ['양파', ['onion']], ['토마토', ['tomato']], ['땅콩', ['peanut']], ['참깨', ['sesame']],
+  ['매운', ['spicy', 'hot']], ['매콤', ['spicy', 'hot']], ['순한', ['mild']], ['달콤', ['sweet']], ['불고기', ['bulgogi']], ['김치', ['kimchi']], ['버터', ['butter']], ['된장', ['doenjang', 'soybean paste']],
+  ['현미', ['brown rice']], ['쌀', ['rice']], ['옥수수', ['corn']], ['고구마', ['sweet potato']], ['감자', ['potato']], ['새우', ['shrimp', 'prawn']], ['해물', ['seafood']],
+  ['쇠고기', ['beef']], ['소고기', ['beef']], ['닭', ['chicken']], ['돼지', ['pork']], ['야채', ['vegetable']], ['채소', ['vegetable']], ['대파', ['green onion', 'scallion', 'leek']], ['고명', ['garnish', 'topping']],
 ];
 const INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
 const MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
@@ -71,6 +83,8 @@ export function romanize(ko: string): string {
 const sound = (x: string) => x.toLowerCase().replace(/[^a-z]/g, '').replace(/g/g, 'k').replace(/d/g, 't').replace(/b/g, 'p').replace(/r/g, 'l').replace(/(.)\1+/g, '$1');
 /** 이름 끝의 기호 글자 (또떡파우더B → B, 떡볶이떡-S → S, Powder B → B) */
 const code_of = (x: string) => /(?:^|[^A-Za-z])([A-Z0-9]{1,2})\s*\)?$/.exec(x.trim())?.[1] ?? null;
+// 이름을 가르지 않는 영어 낱말 (있어도 없어도 같은 구성품)
+const EN_FILLER = new Set(['of', 'the', 'and', 'with', 'for', 'in', 'a', 'an', 'to', 'by', 'type', 'style', 'pack', 'packet', 'sachet', 'pouch', 'bag', 'component', 'part', 'item']);
 const en_words = (x: string) => x.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(?<!s)s$/, '') : w));
 
 /** 영어 이름과 한국어 이름이 같은 구성품일 점수. 기호 글자가 서로 다르면 -Infinity */
@@ -91,10 +105,14 @@ export function name_match_score(en: string, ko: string): number {
   }
   // 사전에 없는 영어 낱말(Totteok 등)은 한국어 소리와 맞는지 본다
   const ko_sound = sound(romanize(hangul));
+  const ko_latin = ko.toLowerCase().replace(/[^a-z0-9]/g, '');
   for (const w of words) {
-    if (used.has(w) || w.length < 4) continue;
+    if (used.has(w) || EN_FILLER.has(w)) continue;
     if (WORDS.some(([, ens]) => ens.some((e) => e.split(' ').includes(w)))) { score -= 1; continue; }   // 영어엔 powder가 있는데 한국어엔 없음
-    if (ko_sound.includes(sound(w))) score += 3;
+    if (w.length >= 4 && ko_sound.includes(sound(w))) { score += 3; continue; }
+    if (w.length >= 2 && ko_latin.includes(w)) continue;   // 한국어 이름에 영문 그대로 든 낱말 (또떡EZ ⇄ EZ)
+    // 12/10 PR #50 리뷰: 한국어 이름 어디에도 이어지지 않는 영어 낱말이 남으면(Peanut Sauce ⇄ 사과 고추 소스) 종류만 같은 다른 구성품일 수 있다 → 자동으로 합치지 않는다
+    return -Infinity;
   }
   return score;
 }
@@ -128,7 +146,7 @@ export function merge_english_components(files: Change[][], known: CompTarget[],
   for (const m of matches) {
     const target: CompTarget = known.find((k) => k.id === m.to.id)
       ?? { id: m.to.id, name: m.to.name, scope: `${m.to.name} (새 구성품)`, current: () => null };
-    out = out.map((cs) => rename_component(cs, m.from, target).changes);
+    out = out.map((cs) => rename_component(cs, m.from, target, true).changes);
   }
   return { files: out, merged: matches.map((m) => ({ from: m.from, to: m.to.name })) };
 }

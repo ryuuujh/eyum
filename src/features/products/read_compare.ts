@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, ean13_ok, other_variant_name, same_name_base, strip_unclear } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, ean13_ok, has_variant_mark, other_variant_name, same_name_base, strip_unclear } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -351,10 +351,16 @@ function barcode_line(line: string): string | null {
   if (!m || !ean13_ok(digits)) return null;
   return `바코드: ${digits}`;
 }
+// 12/10 PR #50 리뷰: 사진을 받아 적는 단계(prepare_material)는 어느 제품 자료인지 아직 모른다(mine 없음). 그때 이름표 없는 제목 줄
+//  '가상 떡볶이 100g 3팩'을 조각째 비우면, 나중에 읽을 때 다른 규격 자료인지 알 길이 없어 남은 조각의 소비기한이 2팩 제품에 들어갔다.
+//  → 제품 이름을 모를 때는 '제목처럼 보이는 줄'(또렷하고 짧고, 값 줄 · 표 줄이 아니고, 규격이나 맛이 적힌 줄)을 모두 남긴다.
+//  남긴 줄은 읽을 때 variant_title이 등록된 이름과 견준다. 값 줄(내용량: 300g · 나트륨 500mg)은 남기지 않는다 — 비운 조각의 값은 쓰지 않기로 했다
+const VALUE_HEAD = /^\s*(?:[-•·*]\s*)?(?:내용량|중량|용량|총\s*내용량|1회\s*제공량|제공량|열량|에너지|나트륨|탄수화물|당류|지방|포화지방|트랜스지방|콜레스테롤|단백질|식이섬유|칼슘|net\s*w|weight|volume|serving|energy|calories|sodium|fat|protein|carbo|sugars?)/i;
+const title_like = (l: string) => l.trim().length > 0 && l.length <= 80 && !/[:：|\t]/.test(l) && !VALUE_HEAD.test(l) && !/[.。]\s*$/.test(l) && has_variant_mark(l);
 /** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
 function keep_lines(body: string[], mine: string[]): string[] {
   return body.flatMap((l) => {
-    if (!l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || mine.some((n) => l.length <= 80 && other_variant_name(l, n)))) return [l];
+    if (!l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || (mine.length ? mine.some((n) => l.length <= 80 && other_variant_name(l, n)) : title_like(l)))) return [l];
     const code = barcode_line(l);
     return code ? [code] : [];
   });

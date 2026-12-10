@@ -258,7 +258,8 @@ test('8차: 이름표 없는 제목 줄도 등록된 제품과 규격 · 맛만 
   const r = drop_heavy_pieces(text, ['가상 떡볶이 100g × 2', null]);
   assert.match(r.text, /가상 떡볶이 100g × 3/);
   assert.doesNotMatch(r.text, /내용량 300g/);
-  assert.doesNotMatch(drop_heavy_pieces(text).text, /가상 떡볶이 100g × 3/);   // 등록 이름을 모르면 이름표 있는 줄만
+  assert.match(drop_heavy_pieces(text).text, /가상 떡볶이 100g × 3/);   // 12/10 PR #50: 등록 이름을 모르면 제목처럼 보이는 줄(규격 · 맛)을 남겨, 나중에 등록 이름과 견줄 수 있게 한다
+  assert.doesNotMatch(drop_heavy_pieces(text).text, /내용량 300g/);
   assert.equal(other_variant_name('가상 떡볶이 순한맛', '가상 떡볶이 매운맛'), true);
   assert.equal(other_variant_name('가상 떡볶이 100g × 2', '가상 떡볶이 100gx2'), false);
   assert.equal(similar_name('가상떡볶이 3x100g', '가상떡볶이 2x100g'), false);

@@ -20,6 +20,40 @@ const NUTRIENT_AMOUNT = /([가-힣A-Za-z]+)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:[.,]
 const NOT_NUTRIENT = /^(?:내용량|제공량|총|기준|per|serving|pack|팩|컵|봉|개)$/i;
 const NUTRIENTS = ['포화지방', '트랜스지방', '콜레스테롤', '탄수화물', '단백질', '나트륨', '당류', '지방', '열량'];
 
+// 12/10 PR #50 리뷰: '지방 | 0.8 g' 다음 줄 '단백질 | 3 g'의 3을 지방 근거로 인정했다 (이름 줄에 늘 다음 줄을 붙여 찾았기 때문).
+//  → 영양소마다 '그 영양소의 자리'에서만 숫자를 찾는다.
+//   · 한 줄에 여러 영양소가 있으면 그 이름부터 다음 영양소 이름 앞까지 ('탄수화물 60g 지방 0.8g 단백질 3g')
+//   · 그 자리에 숫자가 없을 때만 다음 줄을 본다. 다음 줄이 다른 영양소 줄이면 보지 않고, 칸 수가 같은 표면 같은 칸만 본다 (이름 줄 아래 값 줄)
+//   · % 숫자(기준치 비율)는 양의 근거가 아니다 ('지방 | 0.8 g | 2 %'에서 '지방 2 g'은 근거 없음)
+const ANY_NUTRIENT = /포화\s*지방|트랜스\s*지방|콜레스테롤|탄수화물|단백질|나트륨|당류|지방|열량|에너지|식이\s*섬유|칼슘|칼륨|철분|비타민|saturated(?:\s*fat)?|saturates|trans(?:\s*fat)?|cholesterol|carbohydrates?|protein|sodium|sugars?|total\s*fat|fat|energy|calories|dietary\s*fib(?:er|re)|fib(?:er|re)|calcium|potassium|iron|vitamin/gi;
+const NAME_OF: Record<string, RegExp> = {
+  포화지방: /^(?:포화\s*지방|saturated(?:\s*fat)?|saturates)$/i, 트랜스지방: /^(?:트랜스\s*지방|trans(?:\s*fat)?)$/i, 콜레스테롤: /^(?:콜레스테롤|cholesterol)$/i,
+  탄수화물: /^(?:탄수화물|carbohydrates?)$/i, 단백질: /^(?:단백질|protein)$/i, 나트륨: /^(?:나트륨|sodium)$/i, 당류: /^(?:당류|sugars?)$/i, 지방: /^(?:지방|total\s*fat|fat)$/i,
+};
+const amount_numbers = (cell: string) => numbers_in(cell.replace(/(?:\d{1,3}(?:,\d{3})+|\d+)?(?:[.,]\d+)?\s*[%％]/g, ' '));
+const split_cells = (line: string) => line.split(/[|\t]/);
+/** 원문에서 한 영양소에 딸린 글 조각들 */
+function own_cells(clear: string, name: string): string[] {
+  const is_mine = NAME_OF[name];
+  const lines = clear.split(/\r?\n/);
+  const out: string[] = [];
+  lines.forEach((line, i) => {
+    const marks = [...line.matchAll(ANY_NUTRIENT)];
+    marks.forEach((m, k) => {
+      if (!is_mine.test(m[0])) return;
+      const own = line.slice(m.index + m[0].length, marks[k + 1]?.index ?? line.length);
+      if (amount_numbers(own).size) { out.push(own); return; }
+      // 이름만 있고 값이 없는 자리: 다음 줄이 값만 적힌 줄일 때 그 줄(칸 수가 같으면 같은 칸)에서 찾는다
+      const next = lines[i + 1] ?? '';
+      if (!next.trim() || next.match(ANY_NUTRIENT)) { out.push(own); return; }
+      const head = split_cells(line), below = split_cells(next);
+      const col = head.findIndex((c) => [...c.matchAll(ANY_NUTRIENT)].some((x) => is_mine.test(x[0])));
+      out.push(head.length > 1 && head.length === below.length && col >= 0 ? below[col] : marks.length > 1 ? own : next);
+    });
+  });
+  return out;
+}
+
 function amounts(value: string): { name: string; raw: string; n: string }[] {
   return [...value.matchAll(NUTRIENT_AMOUNT)].filter((m) => !NOT_NUTRIENT.test(m[1]))
     .map((m) => ({ name: m[1], raw: `${m[2]}${m[3]}`, n: num_of(m[2]) ?? m[2] }));
@@ -44,11 +78,9 @@ export function hold_unsupported_numbers(changes: Change[], source: string): Cha
     const in_lines = (a: { name: string; n: string }) => {
       // 열량은 '필요 열량에 따라' 같은 문장에도 나오고 숫자가 다른 줄에 따로 적히는 일이 많아 전체에서 찾는다
       const name = NUTRIENTS.find((k) => a.name.includes(k) && k !== '열량');
-      const re = name === '지방' ? /(?<![화스])지방/ : name ? new RegExp(name) : null;
-      // 이름 아래 줄에 값이 따로 적힌 표도 있어 바로 다음 줄까지 본다
-      const lines = clear.split(/\r?\n/);
-      const rows = re ? lines.flatMap((l, i) => (re.test(l) ? [`${l} ${lines[i + 1] ?? ''}`] : [])) : [];
-      return rows.length ? rows.some((l) => numbers_in(l).has(a.n)) : have.has(a.n);
+      if (!name) return have.has(a.n);
+      const cells = own_cells(clear, name);
+      return cells.length ? cells.some((cell) => amount_numbers(cell).has(a.n)) : have.has(a.n);
     };
     const missing = got.filter((a) => !in_lines(a));
     if (missing.length) {
