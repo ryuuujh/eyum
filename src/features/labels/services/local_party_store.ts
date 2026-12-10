@@ -6,7 +6,7 @@
 //  - 라벨에 입력한 사업자(생산분 입력)와 저장된 사업자(이 목록)는 별개다. 목록에서 불러와도 라벨 입력은 따로 수정할 수 있고, 수정해도 저장된 사업자는 바뀌지 않는다(바뀐 값은 새 사업자로 저장).
 //  - 저장은 확인 담당자가 [저장]을 누른 라벨의 현지 사업자만(임시저장은 저장 안 함). 국가(수출국)별로 조회하고, 같은 사업자는 중복 저장하지 않고 마지막 사용 시각·횟수만 갱신한다.
 //  - 사업자명·주소·소재국 코드(ISO 목록)·역할만 저장한다. AI로는 보내지 않는다(제품 원자료 요청·주의 문구 요청에 사업자가 없다).
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { eligible_local_party, operator_roles } from './label_output.ts';
 import type { LocalParty } from './label_output';
 import type { LabelCountry } from './label_generator';

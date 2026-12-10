@@ -1345,3 +1345,92 @@
   - 시험: 검토자 시험 3개 추가(`qa_recheck_origin_outputs.mts` → `_test` 붙임), `pr39_recheck_test.mts` 5건 추가·기대값 1개 변경. 명세: CI/PL Country of Origin·PI 문구·FTA 무상 품목·검증 행·7장 질문, 수출신고서 원산지국가
 - 남은 점: 회사 인증수출자 여부와 무상 품목 가액 출처(담당자 → 기업), 원산지 미입력 부속물품을 빼고 적는 방식·외국산 표기 방식 팀 확인, 원산지별 란 구분 관세사 확인
 - 연동: 다른 Claude 세션에서 고친 위 내용을 확인해 커밋. 검토자 시험 `qa_recheck_origin_outputs_test`가 저장소 공통 실행 조건(react-server)에서 열리지 않아, 다른 검토자 시험과 같은 방식(`account_session` 가짜 모듈 + 동적 import)으로 import만 바꿈
+
+## 2026-12-10 / 라벨링 탭 인계 · 정확도 1단계
+
+- 요청: 라벨링 탭(원래 박진혁 담당)을 이어받아 근거·신뢰성 점검 후 "이 탭만 믿고 나온 라벨을 그대로 쓸 수 있는 수준"으로 수정. 1단계(코드만으로 고칠 출력 오류)부터 진행
+- 바뀐 점
+  - 알레르기 구체 이름: `services/allergen_terms.ts`(새 파일) 한국어·영어 이름 → 분류·FR·SG 이름. 밀 blé/wheat, 호두 noix/walnut 등. 글루텐·견과류처럼 분류 이름만 등록되면 확인 필요(구체 이름 등록 요청). `allergen_review.ts`가 한국 22종 표기·영어 이름도 분류로 인식
+  - FR: "Contient :" 줄 삭제, 원재료 목록 안 알레르기 이름 굵게(번역 이름에 없으면 "(blé, soja)" 덧붙임). `final_save_gate.ts` `fr_ingredient_emphasis_lines`로 강조가 빠지면 최종 저장 차단, `label_workspace.tsx` 연결
+  - AI만 찾은 알레르기(제품 관리 미등록)는 알레르기 확인 필요 + 줄 보류
+  - SG 알레르기 줄 "Contains: wheat, soybean." 구체 이름
+  - 영양표: `nutrition_label.ts` FR 탄수화물 = 탄수화물 − 식이섬유, 에너지는 EU 부속서 XIV 계수로 계산(`eu_energy`), 식이섬유 없음·폴리올·알코올 원재료면 보류, 8행. SG HPB 순서 9종, 탄수화물 식이섬유 제외, 1회 제공량 자료가 API에 없어 보류. `nutrition_review.ts` 폴리올·알코올 원재료 감지, eu.kj 비교 삭제
+  - 보류 사유 표시: `label_held_reasons`를 검토 결과 "조치 필요"에 연결(브라우저 확인 중 SG 보류 이유가 안 보이는 것을 발견해 추가)
+  - 시험: `tests/label_accuracy_step1.test.mjs` 7건, `nutrition_label.test.mjs` 3건 추가, 기존 시험 기대값 갱신(7개 파일). 명세 §74
+- 남은 점: 제품 관리(채주현)에 식이섬유 값·구체 알레르기 이름·라벨 API에 1회 제공량(`serving_desc`·`servings_per_pack`) 요청. SG 원재료 목록 안 알레르기 선언 방식 원문 대조. 2단계(확인 안 된 조항 번호 정정·Triman 확인 항목), 3단계(실제 출력 경로·담당자 원문 확인 날짜), 4단계(미사용 코드·jspdf 정리, 명세 재작성)
+
+## 2026-12-10 / 라벨링 탭 정확도 2단계
+
+- 요청: 2단계 진행 — 확인 안 된 조항 번호 정정·공식 원문 근거, FR Triman 확인 항목(로고는 만들지 않고 확인 전 최종 출력 막기)
+- 바뀐 점
+  - 원문 대조: 싱가포르 식품규정(SSO 현행본)·EUR-Lex 1169/2011. 조항 요약 15개는 원문과 맞음, SG 조항 번호(5(4)(e)·8A·184C·5(4)(da)·(ea))도 모두 맞음 → 감사 때 "미확인"을 정정. `regulatory_review.ts` 참조를 세부 번호로, `regulatory_evidence.ts` SG 판본 표기·근거 버전 r2
+  - 원문에서 찾은 출력 문제 수정: SG 원재료 목록에 복합 원재료 알레르기 이름 덧붙임(5(4)(b)(vii)) + 최종 저장 검사, SG 기한 "BEST BEFORE/USE BY"(10(2)), FR PDF 글자 높이 법정 1.2 mm(제13조), FR 영양성분표 보류 시 최종 저장 차단(제9조), SG 영양정보 패널은 의무 대상 아님 확인 시 라벨에서 뺌
+  - 출력 전 확인(`services/output_checks.ts` 새 파일, 라벨 필수 사항 카드): FR Triman·Info-tri, 복합 원재료 하위 원재료, SG 영양정보 패널 의무 여부·기한 글자 3 mm, FR 작은 포장(선택). 체크 전 최종 저장 차단, 포장별 저장
+  - 시험: `label_accuracy_step2.test.mjs` 6건, 기존 시험 기대값 갱신 6개 파일. 명세 §75
+- 남은 점: 실제 팀 제품 확인, 실규격 PDF에서 FR 1.2 mm 판정, 3단계(실제 출력 경로·담당자 원문 확인 기록), 4단계(미사용 코드 정리)
+
+## 2026-12-10 / 라벨링 탭 정확도 3단계
+
+- 요청: 3단계 진행 — 실제 부착용(워터마크 없는) 출력 경로를 열고, 자동 법령 조회 대신 "담당자가 공식 원문을 확인한 날짜·이름"으로 법령 최신성을 판단
+- 바뀐 점
+  - 법령 확인 기록: `services/law_confirm.ts`(새 파일) 나라별 공식 원문 목록·기준일 2026-12-10·30일 유효·규칙 기준 변경 시 무효. 라벨 검토 결과의 자동 조회 화면(LawCheck)을 "법령 확인 기록"(원문 링크·담당자 이름·확인 체크)으로 교체. 이 브라우저에만 기록(팀 공유는 DB 담당 협의 후)
+  - 실제 부착용 PDF: 내보내기 메뉴에 "실제 부착용 PDF A+B/A/B", 출력 확인 칸(담당자·문구 대조 체크·분리 부착 확인)을 거쳐 기존 판정 함수 `actual_print_gate`로 판정 후 워터마크 없이 인쇄. 판정 입력은 법령 확인 기록·최종 저장 차단 사유·빈 줄·부착 면적·실측 글자 크기
+  - 브라우저 확인 중 발견: 시트에 "[À vérifier]"로 남은 빈 줄(제조원·조리 방법 등)이 최종 저장 검사에 없어 머리 줄이 "출력 가능"으로 보임 → `placeholder_rows`(미리 판정)와 인쇄 직전 복사본 검사(`pending_places`)로 막음. 선택 항목인 수출자는 비어 있으면 라벨에서 줄을 뺌
+  - 라벨 검토 결과 머리 줄을 고정 문구에서 실제 상태로. `actual_print_gate` 분리 출력 문구에서 "원문 대조 전" 삭제(제13조 제5항 원문 확인)
+  - 시험: `label_accuracy_step3.test.mjs` 10건, 기존 시험 3건 갱신. 명세 §76
+- 남은 점: 조건부 항목이 필요 없는 제품의 "해당 없음" 처리 결정, 실제 인쇄·PDF 파일 확인, 출력 기록 저장, 법령 확인 기록 팀 공유(DB 협의), 4단계(미사용 코드·자동 조회 코드 정리, 명세 재작성)
+
+## 2026-12-10 / 라벨링 탭 정리 4단계
+
+- 요청: 4단계 진행 — 미사용 코드 정리, 자동 법령 조회·엑셀 코드 처리(질문에 "전부 삭제"·"엑셀 부분 삭제" 선택), 명세 재작성
+- 바뀐 점
+  - 삭제: 화면에서 닿지 않던 `layout_review_panel.tsx`·`pdf_review_panel.tsx`·`phrase_list.tsx`, `layout_review.ts`·`pdf_review.ts`·`pdf_review_document.ts`·`mock_translation.ts`, 자동 법령 조회 `law_monitor.ts`·`law_view.ts`·`/api/labels/law_check` 라우트, `db_draft/label_works.sql`(안내 파일), 해당 시험 4개. `jspdf` 의존성 제거(exceljs는 CI/PL 탭이 써서 유지)
+  - `label_export.ts`: 엑셀·A4 검토본 함수 제거, PDF 파일 이름·A/B 분리·미번역 표시만 남김
+  - 추측 경로 삭제: `label_generator.ts` `known_names`(FR 제품명 고정 사전) → FR 제품명은 AI 번역·직접 입력만. `nutrition_label.ts` `beverage_grade`(미사용) 삭제
+  - 유지: `db_draft/label_local_parties.sql`(미적용 DB 초안, DB 담당 검토 대기), 저장본 호환용 `row.mock_translation` 필드
+  - CSS 미사용 규칙 40줄 삭제, 주석의 삭제된 파일 언급 정리
+  - 정리 중 발견: `mark_untranslated`가 미번역 속성을 지운 뒤 표식 문구로 바꿔서 인쇄 직전 확인(`pending_places`)이 미번역 줄을 놓칠 수 있었음 → `[data-label-review-note]`도 찾게 고침
+  - 시험: `tests/actual_print_gate.test.mjs`(새 파일, 법령 감시 시험에서 출력 판정 부분을 옮기고 30일 만료·규칙 기준 변경·삭제 파일 재생성 금지 추가), 기존 시험 15개 파일 갱신, `label_accuracy_step3.test.mjs`에 미번역 표식 사례 추가
+  - 명세: 맨 위 0절 "현재 상태 요약"(입력·AI·출력·실제 부착용 판정·법령 확인·저장·권한·검증·남은 점), §77. §1~76은 이력으로 남기고 삭제된 기능은 0절에 명시
+- 남은 점: 조건부 항목 "해당 없음" 처리 결정, 실제 부착용 출력 기록 저장 여부, 법령 확인 기록 팀 공유(DB 협의), 실제 인쇄물 실측·실제 팀 제품 확인, 역할별 출력 권한(미정)
+
+## 2026-12-10 / 라벨링 탭 조건부 항목 "해당 없음"
+
+- 요청: 4단계 보고의 결정 사항 답변 — ① 조건부 항목 "해당 없음" 체크 두기 ② 실제 부착용 출력 기록은 저장 안 함 ③ 법령 확인 기록 설명 요청 ④ 실물 실측·실제 제품 확인은 미검증으로 둠
+- 바뀐 점
+  - `services/output_checks.ts`: `na_instructions`(조리 방법)·`na_storage`(외박스 보관 방법) 선택 확인, `omitted_conditional_keys`. 비어 있는 조건부 줄에만 체크가 보이고, 체크하면 줄을 뺌. 근거 문구 EU 1169/2011 제9조 제1항 (g)·(j)·제25·27조, 싱가포르 식품규정 5(4)(fa)(SSO 현행본에서 원문 확인)
+  - `label_workspace.tsx`: 뺀 줄을 `hidden_rows`·검토 결과 줄에서 제외 → 미리보기·PDF·실제 부착용 빈 줄 판정이 같은 기준. `label_output.ts` 체크 id 타입 추가
+  - 시험: `tests/conditional_na.test.mjs` 4건. 명세 0절(결정·남은 점 갱신)·§78
+- 남은 점: 법령 확인 기록 팀 공유(DB 협의), 실물 실측·실제 팀 제품 확인(담당자), 역할별 권한(미정)
+
+## 2026-12-10 / 라벨링 탭 국가별 레퍼런스 대조
+
+- 요청: 담당자가 준 국가별 레퍼런스·자료 출처(SG 6개, FR 판매 라벨 3개·Légifrance·EUR-Lex)를 열어 라벨 이미지를 분석하고, 조사한 규제와 일치하는지·대시보드와 충돌하는지 확인해 빠진 내용 보충
+- 바뀐 점
+  - 충돌 수정: FR 기한 문구를 한국 기한 종류(소비기한→DLC 자동 변환)가 아니라 출력 전 확인의 "프랑스 기한 종류"(DDM·DLC 라디오, 필수)로 정함(EU 1169/2011 제24조 제1항). 고르기 전엔 기한 줄 보류·LOT 생략 불가. `label_output.ts`
+  - 출력 전 확인 추가(`output_checks.ts` `reference_checks`): 두 나라 제품명(설명형 명칭)·첨가물 추가 표시 문구·스티커가 기존 표시를 가리지 않음, FR QUID·급속냉동(냉동 제품). 묶음 라디오(`pick_output_check`)·묶음 사유 1회, `production_form.tsx` 라디오 표시, `label_workspace.tsx` 냉동 여부 전달, `review_display.ts` 중복 사유 제거
+  - 시험: `reference_checks.test.mjs` 5건, 기존 FR 입력 예시에 DDM 선택 추가(10개 파일). 명세 0절·§79
+- 남은 점: Shopee 레퍼런스 2개(로그인 필요) 미확인, SFA 소비자 안내 페이지의 1.5 mm 문구와 원문 충돌(원문 기준 유지, 담당자 결정), DLC 선택 시 보관 조건 배치
+
+## 2026-12-10 / 라벨링 탭 법령 출처 정리·법령 확인 패널 보충
+
+- 요청: 싱가포르·프랑스 규정을 어디서 참고하는지 출처를 한 번에 정리 → 규정 API 여부 질문 → "1번(수동 확인 유지)으로 가고 빠진 출처 패널에 추가"
+- 바뀐 점
+  - 결정: 규정 자동 조회 API는 되살리지 않음(4단계 삭제 유지), 담당자 수동 확인 유지
+  - `services/law_confirm.ts`: 코드가 인용하는데 법령 확인 패널에 없던 출처 추가 — FR 89/108/EEC·1333/2008 부속서 V·1924/2006·알레르기 고시 2017/C 428/01·소비법 R412, SG HPB 영양표시 가이드. 환경법 항목에 R541-12-17 추가·기준 문구를 실제 확인 수준(검색 결과, 원문 열람 전)으로 고침
+  - `review_result.tsx`: 출처 목록 key를 label로(같은 Légifrance 주소 2개)
+  - 시험 1건(`label_accuracy_step3.test.mjs`), 명세 0절·§80
+- 남은 점: Légifrance 환경법 원문 직접 확인(담당자), `regulatory_evidence.ts` 확인 날짜 비어 있음, 법령 확인 기록 팀 공유(DB 협의)
+
+## 2026-12-10 / 라벨링 탭 담당자 결정 반영(보관 조건 배치·로그인 출력·법령 확인 기록 팀 공유)
+
+- 요청: 결정 사항 답변 — "1 좀 더 보고. 2 DLC DDM 3. 작은 포장이 없으니까 구현하지 마 4. 걍 대체 5 한번에 커밋해 6. 법령 확인 기록 팀이 볼 수 있게 해 7. 뭐라는거야? 8. 로그인만 하면 출력하게 해 9. home이랑만 연동함"
+- 바뀐 점
+  - FR 기한 바로 뒤에 보관 방법(DDM·DLC 모두, 부속서 X 1(b)·2(b)): `label_output.storage_after_date`, `label_sheet.tsx`
+  - 실제 부착용 출력 로그인 조건: `actual_print_gate.ts` `signed_in`, `label_workspace.tsx`
+  - 법령 확인 기록 팀 공유: 마이그레이션 `supabase/migrations/20261210000100_label_law_confirms.sql`(작성만, 적용 전), `services/supabase_law_confirm_repository.ts`, `law_confirm.ts` 저장소 분리, `use_label_account.ts` `laws`, `label_workspace.tsx`·`review_result.tsx`(기록 위치·안내 표시, 로그인 전 기록 불가)
+  - 시험: `tests/law_confirm_team.test.mjs` 8건, 모의 DB에 표·함수 모사, 기존 판정 시험에 로그인 조건 추가
+  - SG Shopee 레퍼런스 → FairPrice 공개 판매 라벨 2개로 대체 대조(코드 변경 없음)
+  - 명세 0절·§81
+- 남은 점: 마이그레이션 DB 담당 검토·적용(적용 전에는 이 브라우저 기록), SG 1.5 mm(담당자 검토 중), HOME 공급자 연결(HOME 담당)·라벨 알림 주소 미구현, 로그인 상태 실제 출력 확인
+

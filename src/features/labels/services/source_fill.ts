@@ -1,12 +1,14 @@
 import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { review_allergens, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { language_guess, english_storage_text, canonical_origin, is_unknown_value, country_code_exact } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { registered_english_name, deterministic_allergen_row } from './ai_translation.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { local_name, group_name, allergen_term, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 
 // 12/3 PM 결정(기존 "제품 관리 값은 초안에 자동 입력하지 않음" 규칙 변경):
 // 빈 칸 대신 제품 관리 확인값 원문을 미리 채운다.
@@ -46,6 +48,11 @@ export function english_ingredient_candidate(product: MappedProduct): { text: st
       if (k) text += ', ';
       add(registered_english_name(item, 'sg')!, `${item.name}
 (제품 관리 등록 한국어명)`);
+      // 2026-12-10(최유진, 2단계): 등록 알레르기 이름이 영문명에 없으면 덧붙인다(싱가포르 식품규정 5(4)(b)(vii)). 확인된 등록값만.
+      const name_now = registered_english_name(item, 'sg')!;
+      const allergen_names = item.allergen_status === 'confirmed' ? [...new Set(item.allergens.map(a => local_name(a, 'sg') ?? group_name.sg[allergen_term(a)?.group as AllergenGroup] ?? null).filter((x): x is string => Boolean(x)))] : [];
+      const missing = allergen_names.filter(n => !name_variants(n).some(v => find_term(name_now, v)));
+      if (missing.length) text += ` (${missing.join(', ')})`;
       if (item.origin) { text += ' ('; add(canonical_origin(item.origin, 'sg') ?? item.origin, item.origin); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children); text += ']'; }
     });

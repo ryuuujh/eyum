@@ -43,7 +43,8 @@ test('2 법정 알레르기 목록 분류: 토마토·돼지고기 등 한국 �
   assert.ok(s.non_mandatory.some(x=>x.includes('토마토')&&x.includes('의무 표시 대상 아님')),s.non_mandatory.join('|'));
   assert.ok(!s.direct.some(g=>g.group==='tomato'));assert.ok(s.direct.some(g=>g.group==='soy'),'등록값은 그대로');
   const r=deterministic_allergen_row(p,c,{key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''});
-  assert.ok(r&&!/tomat/i.test(r.text)&&/soy|soja/i.test(r.text),r?.text);
+  // 2026-12-10: FR은 직접 함유를 원재료 목록 강조로만 밝혀 알레르기 줄이 비고, SG는 Contains: soybean.
+  assert.ok(r&&!/tomat/i.test(r.text)&&(c==='fr'?r.text==='':/soybean/i.test(r.text)),r?.text);
   // 알 수 없는 이름은 계속 분류 미확인 경고
   assert.ok(allergen_summary(solo([ing('이상한것','x',['굼벵이'])]),c,null).issues.some(x=>x.includes('분류 미확인')));
  }

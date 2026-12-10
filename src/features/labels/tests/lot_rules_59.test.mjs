@@ -16,7 +16,7 @@ import {label_review_result} from '../services/review_display.ts';
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const src=f=>readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
 const entry=(value,confirmed=true)=>({value,confirmed});
-const base=(c,over={})=>{const p=product();return {...empty_production(p,c,'unit'),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
+const base=(c,over={})=>{const p=product();return {...empty_production(p,c,'unit'),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
  local_parties:[{...empty_local_party(c),role:'importer',name:entry('Importer'),address:entry('1 Road, City')}],...over};};
 const lot_reasons=(c,over,today)=>review_production(product(),c,'unit',base(c,over),today).reasons.filter(r=>r.includes('로트'));
 const TODAY='2026-12-09';

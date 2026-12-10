@@ -8,7 +8,7 @@
 // - 글자 크기는 물리 단위(pt)로 고정해 브라우저 확대·축소·화면 크기·rem 설정에 영향받지 않는다.
 // - 글자 높이 확인은 "기술적 확인"이다. 법령상 최소 글자 높이·예외 기준은 미확정이라 법적 기준으로 쓰지 않으며, 통과해도 법령 적합성 확인이 아니다.
 // - 실제 부착용이 아닌 검토본: 비스듬한 반투명 "DRAFT - NOT FOR USE" 워터마크(별도 면적 없음)를 넣고 legal_approval·print_ready는 false 그대로다.
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { text_segments } from './text_segments.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { split_sheet_copy, mark_untranslated, type LabelPart } from './label_export.ts';
@@ -40,7 +40,8 @@ export type FitInput = {
   watermark_fits: boolean;
 };
 // 출력 전 기술 검증. 사유가 하나라도 있으면 출력하지 않는다(축소·삭제로 맞추지 않음).
-export function check_exact_fit(m: FitInput): { ok: boolean; reasons: string[]; min_x_height_mm: number | null } {
+// min_x(2026-12-10 최유진): 나라별 글자 높이 하한. FR은 EU 1169/2011 제13조 제2·3항의 법정 하한(1.2 mm, 가장 큰 면 80 cm² 미만 확인 시 0.9 mm), 없으면 기술적 하한 0.9 mm.
+export function check_exact_fit(m: FitInput, min_x: { mm: number; legal: boolean } = { mm: technical_min_x_height_mm, legal: false }): { ok: boolean; reasons: string[]; min_x_height_mm: number | null } {
   const reasons: string[] = [];
   const tol = 0.5;
   if (!m.fonts_ready) reasons.push('글꼴(Pretendard) 불러오기 실패 · 실제 출력 서식 확인 불가');
@@ -51,8 +52,10 @@ export function check_exact_fit(m: FitInput): { ok: boolean; reasons: string[]; 
   // 측정 실패(NaN·0 이하)를 추정값으로 통과시키지 않는다.
   const unmeasured = m.text.filter(t => !Number.isFinite(t.x_height_mm) || t.x_height_mm <= 0);
   if (unmeasured.length || !m.text.length) reasons.push('글자 높이(x-height) 측정 실패 · 가독성 확인 불가');
-  const small = m.text.filter(t => Number.isFinite(t.x_height_mm) && t.x_height_mm > 0 && t.x_height_mm < technical_min_x_height_mm);
-  if (small.length) reasons.push(`글자 높이(x-height) ${Math.min(...small.map(t => t.x_height_mm)).toFixed(2)}mm가 기술적 가독성 하한 ${technical_min_x_height_mm}mm 미만(법령 기준 아님)`);
+  const small = m.text.filter(t => Number.isFinite(t.x_height_mm) && t.x_height_mm > 0 && t.x_height_mm < min_x.mm);
+  if (small.length) reasons.push(min_x.legal
+    ? `글자 높이(x-height) ${Math.min(...small.map(t => t.x_height_mm)).toFixed(2)}mm가 법정 하한 ${min_x.mm}mm 미만(EU 1169/2011 제13조)`
+    : `글자 높이(x-height) ${Math.min(...small.map(t => t.x_height_mm)).toFixed(2)}mm가 기술적 가독성 하한 ${min_x.mm}mm 미만(법령 기준 아님)`);
   if (!m.watermark_fits) reasons.push('워터마크가 부착 면적을 벗어남');
   // 12/10: 측정된 가장 작은 x-height를 함께 돌려 준다(실제 부착용 판정의 FR 법정 글자 크기 확인용). 측정 실패가 있으면 null.
   const measured = m.text.map(t => t.x_height_mm);
@@ -145,8 +148,20 @@ let pending_cleanup: (() => void) | null = null;
 export const is_actual_print = (gate?: { allowed: boolean; blockers: string[] }): boolean => gate?.allowed === true && gate.blockers.length === 0;
 // 12/10(실제 부착용 연결): actual_request가 있으면 워터마크 없는 복사본을 먼저 측정하고, 같은 복사본의 측정값(치수 맞음·최소 x-height)으로 evaluate를 호출한다.
 // evaluate가 허용하지 않으면 인쇄 창을 열지 않고 차단한다(워터마크 있는 출력으로 대신하지 않음). 요청이 없으면 항상 DRAFT 워터마크 검토본이다.
+// 2026-12-10 최유진(3단계): 출력 복사본에 남은 "확인 필요" 자리표시([À vérifier]·[Confirmation required], 시트의 data-label-pending)와 미번역 표식의 위치(항목명).
+// 실제 부착용은 하나라도 있으면 막는다 — 빈 줄이 자리표시 문구로 인쇄되는 것을 판정 입력(최종 저장 차단 사유)에만 맡기지 않는다.
+export function pending_places(copy: Element): string[] {
+  const out: string[] = [];
+  // mark_untranslated가 data-label-untranslated를 지우고 [data-label-review-note] 안내를 붙이므로 둘 다 본다(4단계에서 발견·수정).
+  copy.querySelectorAll('[data-label-pending], [data-label-untranslated], [data-label-review-note]').forEach(el => {
+    const line = el.closest('tr, p');
+    const head = (line?.querySelector('th') ?? line)?.textContent?.split(':')[0]?.trim() || '항목';
+    out.push(`${head}${el.hasAttribute('data-label-untranslated') || el.hasAttribute('data-label-review-note') ? '(미번역)' : ''}`);
+  });
+  return [...new Set(out)];
+}
 export type ActualRequest = { evaluate: (measured: { fit_ok: true; min_x_height_mm: number | null }) => { allowed: boolean; blockers: string[] } };
-export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all', actual_request?: ActualRequest): Promise<{ ok: true; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] }> {
+export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all', actual_request?: ActualRequest, min_x?: { mm: number; legal: boolean }): Promise<{ ok: true; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] }> {
   // 연속 출력·이전 출력의 미정리 요소가 있으면 먼저 정리한다(중복 생성 방지, 문서 제목 복원).
   pending_cleanup?.();
   for (const id of ['label_exact_box', 'label_exact_probe', 'label_exact_style', 'label_exact_probe_style']) document.getElementById(id)?.remove();
@@ -172,8 +187,10 @@ export async function print_label_exact(source: Element, area: ExactArea, title:
   let result: { ok: true; wm_mm: number; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] };
   try {
     const wm = actual ? { mm: 0, fits: true } : fit_watermark(probe, area, rules, probe_style);
-    const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits });
+    const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits }, min_x);
     if (fit.ok && actual_request) {
+      const pending = pending_places(copy);
+      if (pending.length) { const why = `확인 필요 문구가 그대로 인쇄됨: ${pending.join(', ')} · 내용 입력(또는 해당 없음 확인) 후 출력`; return { ok: false, reason: `실제 부착용 출력 차단 · ${why}`, reasons: [why] }; }
       const gate = actual_request.evaluate({ fit_ok: true, min_x_height_mm: fit.min_x_height_mm });
       if (!is_actual_print(gate)) return { ok: false, reason: `실제 부착용 출력 차단 · ${gate.blockers.join(' ')}`, reasons: gate.blockers };
     }

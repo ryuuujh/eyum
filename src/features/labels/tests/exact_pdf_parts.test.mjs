@@ -43,8 +43,8 @@ test('print_label_exact: 나눈 복사본(split_sheet_copy)을 측정·출력하
  assert.ok(code.includes('실규격 PDF 출력 차단 · ${split.reason}'));
  assert.ok(!/legal_approval\s*[:=]\s*true|print_ready\s*[:=]\s*true/.test(code));
  const imports=[...code.replace(/\/\/.*$/gm,'').matchAll(/from\s+'([^']+)'/g)].map(m=>m[1]);assert.deepEqual(imports.filter(i=>!i.startsWith('./')),[],'외부 라이브러리 추가 없음');
- // A4 방식과 같은 표식 함수를 공유
- assert.ok(src('services/label_export.ts').includes('export function mark_untranslated')&&src('services/label_export.ts').includes('mark_untranslated(copy);'));
+ // 표식 함수는 label_export.ts에 두고 실규격 PDF가 부른다(4단계: A4 print_label 삭제)
+ assert.ok(src('services/label_export.ts').includes('export function mark_untranslated')&&code.includes('mark_untranslated(copy);'));
 });
 test('미번역 표시 공통 함수: 표식이 붙은 요소 앞에 "[번역 필요 · 미번역 원문]"을 붙이고 표식 속성을 지운다(원문 유지)',()=>{
  const prepended=[],removed=[];const el={prepend:x=>prepended.push(x.textContent),removeAttribute:n=>removed.push(n)};

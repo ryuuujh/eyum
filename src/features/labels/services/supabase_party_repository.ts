@@ -9,7 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LocalParty } from './label_output';
 import type { LabelCountry } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { label_party_fingerprint, unsaveable_party, type PartyRepository, type SavedParty, type SaveUsedResult } from './local_party_store.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';

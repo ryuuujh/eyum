@@ -10,7 +10,7 @@ import {fill_from_product} from '../services/source_fill.ts';
 import {apply_production} from '../services/label_output.ts';
 import {validate_product} from '../adapters/product_validator.ts';
 import {map_product} from '../adapters/product_mapper.ts';
-import {print_label} from '../services/label_export.ts';
+import {clean_exact_copy} from '../services/label_exact_pdf.ts';
 
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const all_keys=['net_weight','count','unit_quantity','gross','ingredients','allergens','storage','instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'];
@@ -60,18 +60,13 @@ test('여러 조항은 각각 구분(항목 하나에 조항이 여러 개일 �
  assert.deepEqual(clauses_for_row('fr','ingredients').map(x=>x.ref),['Article 18','Article 22']);
  assert.deepEqual(clauses_for_row('sg','storage').map(x=>x.ref),['Regulation 5','Regulation 10']);
 });
-test('인쇄·PDF 복사본: 항목명 클릭 속성은 지우고 글자만 남김',()=>{
+test('실규격 PDF 복사본: 항목명 클릭 속성은 지우고 글자만 남김(4단계: A4 print_label 삭제 → clean_exact_copy로 검사)',()=>{
  const make=()=>{const store={removed:[]};const el=()=>({removeAttribute:n=>store.removed.push(n)});return {store,el};};
  const {store,el}=make();
  const trig=el();
  const copy={querySelectorAll:sel=>({forEach:f=>{if(sel==='[data-law-trigger]')f(trig);}})};
- const source={cloneNode:()=>copy};
- const appended=[];
- globalThis.document={createElement:()=>({style:{},append:x=>appended.push(x),remove(){}}),head:{append(){}},body:{append(){}},title:'t'};
- globalThis.window={print(){},addEventListener(){},removeEventListener(){}};
- print_label(source,{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-04T00:00:00Z')});
- assert.deepEqual(store.removed.sort(),['aria-expanded','aria-haspopup','data-law-trigger','role','tabindex']);
- delete globalThis.document;delete globalThis.window;
+ clean_exact_copy({cloneNode:()=>copy});
+ assert.deepEqual(store.removed.sort(),['aria-describedby','aria-expanded','aria-haspopup','data-editing','data-law-trigger','role','tabindex']);
 });
 
 test('제조원 외국어 명칭 직접 입력: 제품 관리 원본 불변, 생산분 적용에 덮이지 않음, 다른 포장에 이어받음, 복원 가능, AI 요청에 제조원 없음',()=>{

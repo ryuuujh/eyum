@@ -10,7 +10,7 @@ import {generate_draft} from '../services/label_generator.ts';
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const src=file=>readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
 const entry=(value,confirmed=true)=>({value,confirmed});
-const base=(over={})=>{const p=product();return {...empty_production(p,'fr','unit'),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',lot:entry('L1'),
+const base=(over={})=>{const p=product();return {...empty_production(p,'fr','unit'),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',lot:entry('L1'),
   local_parties:[{...empty_local_party('fr'),role:'importer',name:entry('Importer SARL'),address:entry('1 rue de Paris')}],...over};};
 
 test('기본(체크 켜짐·예전 저장본처럼 값 없음)은 기존과 같다: 제조일 필수·자동 기한',()=>{
@@ -157,7 +157,7 @@ test('24-9·10 저장본을 단순히 열거나 LOT·사업자·기한 외 입�
 });
 test('24-11·12 FR·SG, 개별포장·외박스는 각자 독립: 한 입력의 전환이 다른 입력(국가·포장)을 바꾸지 않는다',()=>{
  const p=product();
- const mk=(c,k)=>({...empty_production(p,c,k),batch_id:'b',export_id:'e',manufactured_at:entry('2026-01-01'),expiry_manual:true,expiry_at:entry('2027-03-15'),manufactured_enabled:false});
+ const mk=(c,k)=>({...empty_production(p,c,k),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',manufactured_at:entry('2026-01-01'),expiry_manual:true,expiry_at:entry('2027-03-15'),manufactured_enabled:false});
  const all={fr_unit:mk('fr','unit'),fr_outer:mk('fr','outer'),sg_unit:mk('sg','unit'),sg_outer:mk('sg','outer')};
  const before=structuredClone(all);
  const changed=step(all.fr_unit,{manufactured_enabled:true},'12개월',true).input;

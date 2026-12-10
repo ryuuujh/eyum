@@ -1,7 +1,7 @@
 import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
 import type { ProductionInput, Entry, Party, LocalParty } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
@@ -156,6 +156,8 @@ export function carry_production(from:ProductionInput,pack:LabelPack):Production
  const copy=structuredClone(from);
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
+ // 2026-12-10(최유진): 출력 전 확인(Triman·복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.
+ delete copy.output_checks;
  return {...copy,pack};
 }
 // 12/7(채주현 피드백 7·8, 기업·PM 최종 확인 대상): 포장(개별포장↔외박스)을 처음 바꿀 때 한 번만 지금 포장의 생산분·현지 사업자를 새 포장으로 복사한다(최초 이어받기).

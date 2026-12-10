@@ -4,8 +4,10 @@
 // ★ 이 검사는 클라이언트(화면·저장 세션)에서만 한다. 저장 RPC(label_work_save)에는 서버 검증이 없어(SQL 변경 금지) API를 직접 부르는 우회는 막지 못한다.
 // ★ 저장은 확인 담당자 기록일 뿐 법적 적합성 확정이 아니다(출력 모델 legal_approval·print_ready는 계속 false).
 import type { label_review_result } from './review_display';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { local_name, group_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 
 type Result = ReturnType<typeof label_review_result>;
 export type FinalBlocker = { id: string; title: string; lines: string[] };
@@ -88,6 +90,37 @@ export function allergen_omission_details(direct: { group: string; listed: boole
 export const registered_allergen_omissions = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => o.label);
 // 차단 사유 줄(사용자에게 보이는 문구): "어류: 직접 함유가 아니라 …"
 export const allergen_omission_lines = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
+// 2026-12-10(최유진): FR은 알레르기를 "Contient" 줄이 아니라 원재료 목록 안 강조로 밝힌다(EU 1169/2011 제21조). 그래서 FR의 누락 검사는 원재료 줄을 본다.
+// 등록·확인된 직접 함유 분류마다 원재료 줄의 굵은 글자(emphasis) 중 하나가 그 알레르기 이름(등록값의 구체 이름 또는 분류 이름)이어야 한다.
+// 원재료 줄을 직접 고치면 강조가 사라지므로(edit_draft) 막힌다 — 자동 문구로 되돌려야 한다.
+type EmphasisRow = { text: string; status: string; emphasis?: { start: number; end: number }[] } | undefined;
+export function fr_ingredient_emphasis_lines(direct: { group: string; listed: boolean; sources: { via: string; confirmed: boolean; raw?: string }[] }[], ingredients: EmphasisRow, label: (group: string) => string): string[] {
+  if (!ingredients || !ingredients.text.trim()) return [];
+  const spans = (ingredients.emphasis ?? []).map(e => ingredients.text.slice(e.start, e.end));
+  const out: string[] = [];
+  for (const g of direct) {
+    const registered = g.sources.filter(s => s.via === 'registered' && s.confirmed);
+    if (!g.listed || !registered.length) continue;
+    const names = [...new Set([...registered.map(s => (s.raw ? local_name(s.raw, 'fr') : null)).filter((x): x is string => Boolean(x)), group_name.fr[g.group as AllergenGroup] ?? g.group])];
+    if (spans.some(span => names.some(n => { const hit = find_term(span, n); return hit !== null && hit[0] === 0 && hit[1] === span.length; }))) continue;
+    out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${names[0]}) 강조 없음${ingredients.status === 'edited' ? ' · 원재료 줄 직접 수정으로 강조가 사라짐 · 자동 문구로 복원 필요' : ''}`);
+  }
+  return out;
+}
+// 2026-12-10(최유진, 2단계): SG는 원재료에서 넘어온 과민반응 성분을 원재료 목록에 구체 이름으로 적어야 한다(싱가포르 식품규정 5(4)(b)(vii), 2026-01-30부터).
+// "Contains:" 줄은 선택 문구라 그것만으로는 부족하다 → 등록·확인된 직접 함유 분류마다 원재료 줄에 그 이름이 있어야 최종 저장된다(강조는 요구하지 않음).
+export function sg_ingredient_allergen_lines(direct: { group: string; listed: boolean; sources: { via: string; confirmed: boolean; raw?: string }[] }[], ingredients: EmphasisRow, label: (group: string) => string): string[] {
+  if (!ingredients || !ingredients.text.trim()) return [];
+  const out: string[] = [];
+  for (const g of direct) {
+    const registered = g.sources.filter(s => s.via === 'registered' && s.confirmed);
+    if (!g.listed || !registered.length) continue;
+    const names = [...new Set([...registered.map(s => (s.raw ? local_name(s.raw, 'sg') : null)).filter((x): x is string => Boolean(x)), group_name.sg[g.group as AllergenGroup] ?? g.group])];
+    if (names.some(n => name_variants(n).some(v => find_term(ingredients.text, v)))) continue;
+    out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${names[0]}) 없음 · 싱가포르 식품규정 5(4)(b)(vii)${ingredients.status === 'edited' ? ' · 원재료 줄 직접 수정 확인 필요' : ''}`);
+  }
+  return out;
+}
 // 저장 세션이 읽는 "최신 차단 사유" 참조는 렌더 뒤에 갱신되고 다른 작업 키 화면의 값일 수 있다. 저장하려는 작업 키와 같을 때만 쓰고, 다르면 사유를 확인할 수 없는 것으로 보고 막는다.
 export function final_reasons_for(snapshot: { key: string | null; reasons: string[] }, key: string, closure: string[]): string[] {
   if (snapshot.key !== key) return [...new Set([...closure, '최종 저장 조건 확인 불가(화면 변경) · 다시 시도'])];
@@ -95,7 +128,8 @@ export function final_reasons_for(snapshot: { key: string | null; reasons: strin
 }
 // untranslated_rows: 미리보기·PDF 표식과 같은 판정(row_untranslated)으로 미번역인 줄의 항목명. 검토 결과의 "현지어 번역 필요"에 이미 있는 줄은 중복하지 않고, 번역 표시가 사라진 한국어 잔존·목표 언어가 아닌 문구 등 나머지를 같이 막는다(12/8 번역 2차).
 // allergen_suspicions: 원재료명에 알레르기 단서가 있는데 제품 관리에 등록(원재료 확인된 구성품의 같은 분류)되지 않은 의심(allergen_summary().unresolved). 12/9(발견 사항 49) 수정 요청으로 최종 저장을 막는다 — 라벨 문구, AI 후보, 교차접촉 등록으로는 풀리지 않는다.
-export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[]; source_conflicts?: string[] }): FinalBlocker[] {
+// nutrition_required(2026-12-10 최유진): FR 개별포장 영양성분표 필수인데 수치를 낼 수 없는 이유(nutrition_label.label_held_reasons). 비어 있으면 막지 않는다.
+export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[]; source_conflicts?: string[]; nutrition_required?: string[] }): FinalBlocker[] {
   const out: FinalBlocker[] = [];
   if (input.missing_inputs.length) out.push({ id: 'required_inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
   if (!input.result) { out.push({ id: 'not_ready', title: '라벨 검토 결과 생성 불가', lines: [] }); return out; }
@@ -108,6 +142,7 @@ export function final_save_blockers(input: { missing_inputs: string[]; result: R
   // 12/9(발견 사항 52): 제품 관리 원자료가 바뀌었는데 직접 고친 문구를 아직 다시 확인하지 않은 줄 — 바뀐 원자료와 맞는지 확인(고치거나 원본으로 되돌리기)하기 전에는 최종 저장하지 않는다.
   if (input.source_conflicts?.length) out.push({ id: 'source_conflict', title: `제품 관리 값 변경 줄에 직접 수정 문구 있음(${input.source_conflicts.length}줄) — 새 값과 일치 여부 재확인 필요`, lines: input.source_conflicts });
   if (input.allergen_suspicions?.length) out.push({ id: 'allergen_suspected', title: `원재료 알레르기 확인 필요 ${input.allergen_suspicions.length}건 — 제품 관리에서 해당 원재료의 알레르기 등록 또는 "해당 없음" 확인 후 최종 저장 가능`, lines: input.allergen_suspicions });
+  if (input.nutrition_required?.length) out.push({ id: 'nutrition_required', title: '영양성분표 필수(EU 1169/2011 제9조 제1항(l)) — 수치 보류 이유 해결 필요', lines: input.nutrition_required });
   if (input.allergen_omissions?.length) out.push({ id: 'allergen_omitted', title: `등록된 직접 함유 알레르기가 라벨에 직접 함유로 표시되지 않음 ${input.allergen_omissions.length}개`, lines: input.allergen_omissions });
   return out;
 }

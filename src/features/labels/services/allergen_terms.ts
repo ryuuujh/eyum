@@ -1,0 +1,95 @@
+// 2026-12-10 최유진: 알레르기 물질의 나라별 표시 이름.
+// 근거
+//  - EU 1169/2011 제21조·부속서 II, 집행위 알레르기 고시 C(2017) 4864: 글루텐 함유 곡류와 견과류는 "구체적인 곡류·견과 이름"(blé, noix 등)으로 밝혀야 한다.
+//    "céréales contenant du gluten", "fruits à coque" 같은 분류 이름만으로는 부족하다. 그 밖의 분류(œufs, lait, poisson 등)는 부속서 II의 이름으로 충분하다.
+//  - 싱가포르 SFA 가이드: 원재료 목록에 알레르기를 밝히고 "Contains" 문구는 선택. 같은 원칙으로 구체 이름을 쓴다.
+// 제품 관리는 한국 표시 대상 22종 이름(밀·호두·오징어·굴 등)으로 등록한다(products/word_check.ts ALLERGENS). 영어 이름도 받는다.
+
+export type AllergenGroup = 'gluten' | 'crustacean' | 'egg' | 'fish' | 'peanut' | 'soy' | 'milk' | 'tree_nut' | 'celery' | 'mustard' | 'sesame' | 'sulphite' | 'lupin' | 'mollusc';
+type Term = { group: AllergenGroup; fr: string; sg: string; specific: boolean };
+
+const t = (group: AllergenGroup, fr: string, sg: string, specific = true): Term => ({ group, fr, sg, specific });
+// specific=false: 분류 이름만 있는 등록값. 글루텐 곡류·견과류는 이것만으로 라벨을 만들 수 없다(구체 이름 필요).
+const table: Record<string, Term> = {
+  // 글루텐 함유 곡류
+  '밀': t('gluten', 'blé', 'wheat'), '소맥': t('gluten', 'blé', 'wheat'), 'wheat': t('gluten', 'blé', 'wheat'),
+  '호밀': t('gluten', 'seigle', 'rye'), 'rye': t('gluten', 'seigle', 'rye'),
+  '보리': t('gluten', 'orge', 'barley'), 'barley': t('gluten', 'orge', 'barley'),
+  '귀리': t('gluten', 'avoine', 'oats'), 'oats': t('gluten', 'avoine', 'oats'),
+  '스펠트밀': t('gluten', 'épeautre (blé)', 'spelt (wheat)'), 'spelt': t('gluten', 'épeautre (blé)', 'spelt (wheat)'),
+  '카무트': t('gluten', 'blé khorasan', 'khorasan wheat'), 'kamut': t('gluten', 'blé khorasan', 'khorasan wheat'),
+  '글루텐': t('gluten', 'céréales contenant du gluten', 'cereals containing gluten', false), 'gluten': t('gluten', 'céréales contenant du gluten', 'cereals containing gluten', false),
+  // 갑각류
+  '새우': t('crustacean', 'crevette', 'shrimp'), 'shrimp': t('crustacean', 'crevette', 'shrimp'), 'prawn': t('crustacean', 'crevette', 'prawn'),
+  '게': t('crustacean', 'crabe', 'crab'), '꽃게': t('crustacean', 'crabe', 'crab'), 'crab': t('crustacean', 'crabe', 'crab'),
+  '랍스터': t('crustacean', 'homard', 'lobster'), 'lobster': t('crustacean', 'homard', 'lobster'),
+  '크릴': t('crustacean', 'krill', 'krill'), 'krill': t('crustacean', 'krill', 'krill'),
+  '갑각류': t('crustacean', 'crustacés', 'crustacean', false), 'crustaceans': t('crustacean', 'crustacés', 'crustacean', false),
+  // 알류
+  '알류': t('egg', 'œufs', 'egg', false), '난류': t('egg', 'œufs', 'egg', false), '계란': t('egg', 'œufs', 'egg'), '달걀': t('egg', 'œufs', 'egg'),
+  '메추리알': t('egg', 'œufs de caille', 'quail egg'), 'eggs': t('egg', 'œufs', 'egg'), 'egg': t('egg', 'œufs', 'egg'),
+  // 어류
+  '고등어': t('fish', 'maquereau', 'mackerel'), 'mackerel': t('fish', 'maquereau', 'mackerel'),
+  '어류': t('fish', 'poisson', 'fish', false), '생선': t('fish', 'poisson', 'fish', false), 'fish': t('fish', 'poisson', 'fish', false),
+  // 땅콩·대두·우유
+  '땅콩': t('peanut', 'arachide', 'peanut'), 'peanut': t('peanut', 'arachide', 'peanut'), 'peanuts': t('peanut', 'arachide', 'peanut'),
+  '대두': t('soy', 'soja', 'soybean'), '콩': t('soy', 'soja', 'soybean'), 'soybean': t('soy', 'soja', 'soybean'), 'soybeans': t('soy', 'soja', 'soybean'), 'soya': t('soy', 'soja', 'soybean'), 'soy': t('soy', 'soja', 'soybean'),
+  '우유': t('milk', 'lait', 'milk'), '유제품': t('milk', 'lait', 'milk'), 'milk': t('milk', 'lait', 'milk'), 'milk products': t('milk', 'lait', 'milk'),
+  // 견과류(부속서 II의 8종만)
+  '호두': t('tree_nut', 'noix', 'walnut'), 'walnut': t('tree_nut', 'noix', 'walnut'), 'walnuts': t('tree_nut', 'noix', 'walnut'),
+  '아몬드': t('tree_nut', 'amande', 'almond'), 'almond': t('tree_nut', 'amande', 'almond'), 'almonds': t('tree_nut', 'amande', 'almond'),
+  '헤이즐넛': t('tree_nut', 'noisette', 'hazelnut'), 'hazelnut': t('tree_nut', 'noisette', 'hazelnut'),
+  '캐슈넛': t('tree_nut', 'noix de cajou', 'cashew'), 'cashew': t('tree_nut', 'noix de cajou', 'cashew'),
+  '피칸': t('tree_nut', 'noix de pécan', 'pecan'), 'pecan': t('tree_nut', 'noix de pécan', 'pecan'),
+  '브라질너트': t('tree_nut', 'noix du Brésil', 'Brazil nut'), 'brazil nut': t('tree_nut', 'noix du Brésil', 'Brazil nut'),
+  '피스타치오': t('tree_nut', 'pistache', 'pistachio'), 'pistachio': t('tree_nut', 'pistache', 'pistachio'),
+  '마카다미아': t('tree_nut', 'noix de macadamia', 'macadamia nut'), 'macadamia': t('tree_nut', 'noix de macadamia', 'macadamia nut'),
+  '견과류': t('tree_nut', 'fruits à coque', 'tree nuts', false), 'nuts': t('tree_nut', 'fruits à coque', 'tree nuts', false), 'tree nuts': t('tree_nut', 'fruits à coque', 'tree nuts', false),
+  // EU만 의무(싱가포르 목록 밖)
+  '셀러리': t('celery', 'céleri', 'celery'), 'celery': t('celery', 'céleri', 'celery'),
+  '겨자': t('mustard', 'moutarde', 'mustard'), 'mustard': t('mustard', 'moutarde', 'mustard'),
+  '참깨': t('sesame', 'sésame', 'sesame'), 'sesame': t('sesame', 'sésame', 'sesame'), 'sesame seeds': t('sesame', 'sésame', 'sesame'),
+  '루핀': t('lupin', 'lupin', 'lupin'), '루핀콩': t('lupin', 'lupin', 'lupin'), 'lupin': t('lupin', 'lupin', 'lupin'),
+  '오징어': t('mollusc', 'calmar', 'squid'), 'squid': t('mollusc', 'calmar', 'squid'),
+  '굴': t('mollusc', 'huître', 'oyster'), 'oyster': t('mollusc', 'huître', 'oyster'),
+  '전복': t('mollusc', 'ormeau', 'abalone'), 'abalone': t('mollusc', 'ormeau', 'abalone'),
+  '홍합': t('mollusc', 'moule', 'mussel'), 'mussel': t('mollusc', 'moule', 'mussel'),
+  '조개류': t('mollusc', 'mollusques', 'molluscs', false), '연체동물': t('mollusc', 'mollusques', 'molluscs', false), '연체류': t('mollusc', 'mollusques', 'molluscs', false),
+  'molluscs': t('mollusc', 'mollusques', 'molluscs', false), 'mollusks': t('mollusc', 'mollusques', 'molluscs', false),
+  // 아황산류(EU·한국 모두 SO2 10 mg/kg 이상일 때 표시 대상)
+  '아황산류': t('sulphite', 'sulfites', 'sulphite'), '아황산염': t('sulphite', 'sulfites', 'sulphite'), '이산화황': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
+  'sulphite': t('sulphite', 'sulfites', 'sulphite'), 'sulfite': t('sulphite', 'sulfites', 'sulphite'), 'sulphites': t('sulphite', 'sulfites', 'sulphite'), 'sulfites': t('sulphite', 'sulfites', 'sulphite'),
+  'sulphur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'), 'sulfur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
+};
+// 등록값 → 분류·나라별 이름. 모르는 이름이면 null.
+export function allergen_term(raw: string): Term | null { return table[raw.normalize('NFC').trim().toLowerCase()] ?? null; }
+// 등록값에 기대지 않을 때(AI 후보 등) 쓰는 부속서 II의 분류 이름.
+export const group_name: Record<'fr' | 'sg', Record<AllergenGroup, string>> = {
+  fr: { gluten: 'céréales contenant du gluten', crustacean: 'crustacés', egg: 'œufs', fish: 'poisson', peanut: 'arachide', soy: 'soja', milk: 'lait', tree_nut: 'fruits à coque', celery: 'céleri', mustard: 'moutarde', sesame: 'sésame', sulphite: 'sulfites', lupin: 'lupin', mollusc: 'mollusques' },
+  sg: { gluten: 'cereals containing gluten', crustacean: 'crustacean', egg: 'egg', fish: 'fish', peanut: 'peanut', soy: 'soybean', milk: 'milk', tree_nut: 'tree nuts', celery: 'celery', mustard: 'mustard', sesame: 'sesame', sulphite: 'sulphite', lupin: 'lupin', mollusc: 'molluscs' },
+};
+// 분류 이름만으로는 라벨에 쓸 수 없는 분류(부속서 II가 구체 이름을 나열).
+export const needs_specific_name = (group: string): boolean => group === 'gluten' || group === 'tree_nut';
+// 등록값 하나의 표시 이름. 분류 이름만 있는 글루텐·견과류는 null(구체 이름 필요).
+export function local_name(raw: string, country: 'fr' | 'sg'): string | null {
+  const term = allergen_term(raw);
+  if (!term || (!term.specific && needs_specific_name(term.group))) return null;
+  return term[country];
+}
+const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').toLowerCase();
+// 2026-12-10(2단계): 원재료 이름에 이미 같은 물질 이름이 다른 표기로 있으면(Soy sauce의 soy 등) 덧붙이지 않는다. 표시 이름 → 같은 뜻으로 인정할 표기.
+const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean'], peanut: ['groundnut'], sulphite: ['sulfite', 'sulphur dioxide', 'sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'] };
+export const name_variants = (name: string): string[] => [name, ...(variants[name] ?? [])];
+// 원재료 문구 안에서 알레르기 이름을 찾는다(대소문자·악센트·œ/oe·복수 s 무시, 낱말 경계). 찾으면 [시작, 끝] 글자 위치.
+export function find_term(text: string, name: string): [number, number] | null {
+  // 위치를 원문 그대로 쓰려고 글자 하나씩 정규화해 비교한다(œ는 두 글자로 늘어나므로 글자 단위로 맞춘다).
+  const units: { s: string; i: number }[] = [];
+  for (let i = 0; i < text.length; i++) for (const c of strip(text[i])) units.push({ s: c, i });
+  const hay = units.map(u => u.s).join('');
+  const needle = strip(name);
+  const re = new RegExp(`(?<![\\p{L}])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\p{L}])`, 'u');
+  const m = re.exec(hay);
+  if (!m) return null;
+  const first = units[m.index], last = units[m.index + m[0].length - 1];
+  return [first.i, last.i + 1];
+}

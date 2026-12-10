@@ -5,7 +5,7 @@
 // - 호출량 제한: 요청자별 분당·전체 분당·전체 일일 상한. 입력 길이 상한. 시간 초과.
 // - 보내기 전 민감정보 검사(주입, 서버는 공용 sanitize 사용). 걸리면 호출하지 않는다.
 import { createHash } from 'node:crypto';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { ai_max_request_chars, ai_prompt_version, ai_request_has_work, ai_request_text, ai_schema_version, validate_ai_response } from '../services/ai_translation.ts';
 import type { AiRequest, AiResult } from '../services/ai_translation';
 

@@ -1,0 +1,76 @@
+// 2026-12-10 최유진: 라벨 정확도 2단계 — 공식 원문 대조 결과 반영.
+// 근거(2026-12-10 원문 대조): 싱가포르 식품규정 SSO 현행본 5(4)(b)(v)·(vii)·8A·10(2)·10(4)·184C, EUR-Lex 1169/2011 제13조 제2·3항·제9조 제1항(l)·부속서 VII Part E, 프랑스 환경법 L541-9-3(Triman).
+// 모의 제품·모의 AI 응답만 사용(실제 AI·팀 DB 미사용).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {validate_product} from '../adapters/product_validator.ts';
+import {map_product} from '../adapters/product_mapper.ts';
+import {generate_draft,edit_draft} from '../services/label_generator.ts';
+import {fill_from_product} from '../services/source_fill.ts';
+import {allergen_summary,build_ai_request,apply_ai_result} from '../services/ai_translation.ts';
+import {final_save_blockers,sg_ingredient_allergen_lines} from '../services/final_save_gate.ts';
+import {label_review_result} from '../services/review_display.ts';
+import {output_checks,output_check_problems,min_x_height_mm} from '../services/output_checks.ts';
+import {check_exact_fit,mm_to_px} from '../services/label_exact_pdf.ts';
+import {name_variants,find_term} from '../services/allergen_terms.ts';
+import {carry_production} from '../services/workspace_state.ts';
+import {review_regulations} from '../services/regulatory_review.ts';
+const base=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
+const resum=r=>{r.summary={total:r.fields.length,usable:r.fields.filter(f=>f.usable).length,needs_check:r.fields.filter(f=>f.status==='needs_check').length,missing:r.fields.filter(f=>f.status==='missing'||f.status==='on_hold').length};return r;};
+const ing=(name,en,allergens=[],status='confirmed')=>({name,name_en:en,origin:'국산',is_organic:false,is_additive:false,additive_function:null,ins_no:null,allergens,labeled_pct:null,pct_basis:null,children:[],allergen_status:status});
+// 구성품 1개, 원재료·교차접촉(해당 없음) 확인
+const one=(ings)=>{const r=base();r.components=[r.components[0]];r.fields=r.fields.filter(f=>!f.component||f.component===r.components[0].name);r.components[0].ingredients=ings;
+ for(const f of r.fields.filter(x=>x.key.endsWith('.ingredients')))Object.assign(f,{status:'confirmed',status_label:'확인됨',usable:true});
+ const cc=r.fields.find(x=>x.key.endsWith('.cross_contact'));Object.assign(cc,{status:'not_applicable',status_label:'해당 없음',usable:true,raw:null,value:null});
+ return map_product(validate_product(resum(r)));};
+const row=(d,k)=>d.rows.find(r=>r.key===k);
+// 모의 AI: 원재료 이름을 주어진 번역으로, groups는 지정한 경로만
+const ai_for=(p,c,names,groups={})=>{const q=build_ai_request(p,c);return {country:c,model:'mock',prompt_version:'v',schema_version:'v',problems:[],texts:q.texts.map(t=>({id:t.id,source:t.source,source_lang:t.source_lang,text:'X',back_ko:t.source,uncertain:false,conflict:false,note:''})),
+ components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:'Comp',name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:names[i.path]??i.name,origin_text:null,back_ko:i.name,groups:groups[i.path]??[],uncertain:false,conflict:false,note:''}))}))};};
+const bold=r=>(r.emphasis??[]).map(e=>r.text.slice(e.start,e.end));
+
+test('출력 전 확인 목록: FR 개별포장 Triman·복합 원재료(+선택 작은 포장), FR 외박스는 Triman 없음, SG 복합 원재료·기한 글자 크기 + 영양표 보류 시 패널 의무 여부',()=>{
+ // 2026-12-10(레퍼런스 대조): 공통 추가 항목(제품명·첨가물 문구·스티커, FR 기한 종류·QUID)은 뒤에 붙는다 → 2단계 항목만 앞부분으로 본다.
+ const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sticker_no_cover']);
+ const ids=(c,p,h=false)=>output_checks(c,p,{sg_nutrition_held:h}).filter(x=>!ref.has(x.id)).map(x=>`${x.id}${x.required?'':'?'}`);
+ assert.deepEqual(ids('fr','unit'),['fr_triman','compound_ingredients','fr_small_pack?']);
+ assert.deepEqual(ids('fr','outer'),['compound_ingredients','fr_small_pack?'],'외박스(가정용 포장 아님)는 Triman 대상 아님');
+ assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_date_mark']);
+ assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_not_required','sg_date_mark']);
+ assert.ok(output_checks('fr','unit',{sg_nutrition_held:false})[0].basis.includes('L541-9-3'));
+});
+test('필수 확인을 체크하지 않으면 사유(최종 저장 차단 경로) · 모두 체크하면 없음 · 선택 항목은 사유 아님',()=>{
+ const c=output_checks('fr','unit',{sg_nutrition_held:false}).filter(x=>['fr_triman','compound_ingredients','fr_small_pack'].includes(x.id))/*2단계 항목만*/;
+ const p=output_check_problems(c,undefined);assert.equal(p.length,2);assert.ok(p.every(x=>x.startsWith('출력 전 확인 필요: ')&&x.includes('근거:')),p.join('|'));
+ assert.deepEqual(output_check_problems(c,{fr_triman:true,compound_ingredients:true}),[]);
+ const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[],extra_input_errors:p});
+ const b=final_save_blockers({missing_inputs:[],result:r});assert.ok(b.some(x=>x.id==='input_errors'&&x.lines.length===2),'라벨 필수 사항 확인 필요 → 최종 저장 차단');
+});
+test('글자 높이 하한: FR 1.2 mm(가장 큰 면 80 cm² 미만 확인 시 0.9 mm, EU 1169/2011 제13조) · SG 0.9 mm는 법정 기준 아님',()=>{
+ assert.deepEqual(min_x_height_mm('fr',undefined),{mm:1.2,legal:true});assert.deepEqual(min_x_height_mm('fr',{fr_small_pack:true}),{mm:0.9,legal:true});assert.deepEqual(min_x_height_mm('sg',{}),{mm:0.9,legal:false});
+ const fit=x=>({area:{width_mm:90,height_mm:60},fonts_ready:true,box_px:{w:mm_to_px(90),h:mm_to_px(59.7)},content_px:{scroll_w:mm_to_px(90),scroll_h:mm_to_px(50),right:mm_to_px(88),bottom:mm_to_px(50)},text:[{font_px:9,x_height_mm:x}],watermark_fits:true});
+ const r=check_exact_fit(fit(1.1),min_x_height_mm('fr',undefined));assert.equal(r.ok,false);assert.match(r.reasons.join(),/법정 하한 1.2mm.*제13조/);
+ assert.equal(check_exact_fit(fit(1.1),min_x_height_mm('fr',{fr_small_pack:true})).ok,true);assert.equal(check_exact_fit(fit(1.1)).ok,true,'기본(기술 하한 0.9)은 그대로');
+});
+test('SG 원재료 목록에 복합 원재료의 알레르기 이름(식품규정 5(4)(b)(vii)) · 강조는 없음 · 이미 같은 이름(soy)이 있으면 덧붙이지 않음',()=>{
+ const p=one([ing('밀가루','Wheat flour',['밀']),ing('고추장','Gochujang',['밀','대두']),ing('간장','Soy sauce',['대두','밀'])]);
+ const d=apply_ai_result(p,fill_from_product(p,generate_draft(p,'sg','unit')),ai_for(p,'sg',{'1':'Wheat flour','2':'Gochujang','3':'Soy sauce'}));
+ const i=row(d,'ingredients');assert.ok(i.text.includes('Gochujang (wheat, soybean)'),i.text);assert.ok(i.text.includes('Soy sauce (wheat)'),i.text);assert.ok(!i.text.includes('Wheat flour (wheat'),i.text);
+ assert.deepEqual(bold(i),[],'SG는 강조 의무 없음');
+ assert.deepEqual(sg_ingredient_allergen_lines(allergen_summary(p,'sg',null).direct,i,g=>g),[]);
+ const edited=row(edit_draft(d,'ingredients','Ingredients: Rice cake: Rice flour, Gochujang'),'ingredients');
+ const lines=sg_ingredient_allergen_lines(allergen_summary(p,'sg',null).direct,edited,g=>g);assert.equal(lines.length,2,lines.join('|'));assert.ok(lines[0].includes('5(4)(b)(vii)'));
+ assert.ok(name_variants('soybean').includes('soy'));assert.deepEqual(find_term('Soy sauce','soy'),[0,3]);
+});
+test('FR 개별포장 영양성분표 필수: 보류 사유가 있으면 최종 저장 차단(EU 1169/2011 제9조 제1항(l))',()=>{
+ const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[]});
+ const b=final_save_blockers({missing_inputs:[],result:r,nutrition_required:['식이섬유 값 필요']});assert.ok(b.some(x=>x.id==='nutrition_required'&&x.lines[0]==='식이섬유 값 필요'));
+ assert.ok(!final_save_blockers({missing_inputs:[],result:r,nutrition_required:[]}).some(x=>x.id==='nutrition_required'));
+});
+test('출력 전 확인은 포장별(다른 포장으로 이어받지 않음) · SG 조항 표기는 원문 대조한 세부 번호',()=>{
+ const c=carry_production({product_id:'x',country:'fr',pack:'unit',batch_id:'b',export_id:'e',manufactured_at:{value:'',confirmed:false},expiry_at:{value:'',confirmed:false},date_type:null,lot:{value:'',confirmed:false},manufacturer:null,exporter:null,importer:null,operator:null,output_checks:{fr_triman:true}},'outer');
+ assert.equal(c.output_checks,undefined);assert.equal(c.pack,'outer');
+ const p=one([ing('밀가루','Wheat flour',['밀'])]);const refs=Object.fromEntries(review_regulations(p,'sg','unit').checks.map(x=>[x.id,x.reference]));
+ assert.equal(refs.C01,'Reg. 5(4)(b)(vii), 5(4)(ea)');assert.equal(refs.A06,'Reg. 5(4)(e)');assert.equal(refs.A08,'Reg. 5(4)(e)','수입자와 원산지가 같은 5(4)(e)에 있음(원문 확인)');assert.equal(refs.A09,'Reg. 5(4)(da), 6(4)–(5)');
+});

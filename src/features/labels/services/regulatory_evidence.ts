@@ -1,7 +1,10 @@
 import type { LabelCountry } from './label_generator';
 import type { review_regulations } from './regulatory_review';
 // V3-F2 보존 요약의 이식. 최신성이나 해당 품목의 법적 적합성을 보증하지 않는다.
-export const evidence_revision = 'legacy-v3f2-20261201-r1';
+// 2026-12-10(최유진, 2단계): 조항 요약 15개(EU 10·SG 5)를 공식 원문과 대조 — 요약 내용은 원문과 맞아 바꾸지 않았다.
+//  EU: EUR-Lex CELEX:02011R1169-20250401 HTML에서 제9·13·15·18·21·22·24·25·26·30조 확인. SG: SSO 식품규정 현행본(2026-12-10)에서 5·6·8A·9·10조 확인(SG 판본 표기를 대조한 판으로 바꿈).
+//  checked_at·latest_verified는 "담당자가 공식 원문을 확인한 기록"용이라 AI 대조로 채우지 않는다(3단계에서 담당자 확인 날짜·이름으로 바꿀 예정).
+export const evidence_revision = 'legacy-v3f2-20261210-r2';
 const catalog = {
   "fr": [
     {
@@ -110,7 +113,7 @@ const catalog = {
       "ref": "Regulation 5",
       "summary_ko": "포장식품은 영어로 식품명, 원재료, 내용량, 공장·생산 로트 식별, 수입식품의 현지 수입자 등 이름·주소 및 원산지, 지정 과민반응 성분 등을 표시해야 한다. 안전한 사용에 필요한 지침 등 조건부 항목도 있다.",
       "url": "https://sso.agc.gov.sg/SL/SFA1973-RG1",
-      "version": "2026-11-24 열람본",
+      "version": "2026-12-10 현행본",
       "institution": "Singapore Statutes Online (싱가포르 법령 사이트)",
       "law": "Food Regulations",
       "checked_at": null,
@@ -120,7 +123,7 @@ const catalog = {
       "ref": "Regulation 6",
       "summary_ko": "구매자 앞에서 계량하거나 소매점에서 느슨하게 포장한 식품 등에는 예외가 있다. 최대 면적 10 cm² 미만 포장의 일부 항목은 별도 접근 가능한 정보 제공 조건에서 면제될 수 있다. 신선한 통과채류의 로트 예외도 있다.",
       "url": "https://sso.agc.gov.sg/SL/SFA1973-RG1",
-      "version": "2026-11-24 열람본",
+      "version": "2026-12-10 현행본",
       "institution": "Singapore Statutes Online (싱가포르 법령 사이트)",
       "law": "Food Regulations",
       "checked_at": null,
@@ -130,7 +133,7 @@ const catalog = {
       "ref": "Regulation 8A",
       "summary_ko": "영양 강조표시를 하는 경우 원칙적으로 규정된 영양정보 패널이 필요하다. 특정 영양소 주장 및 작은 포장에 대한 조건부 예외가 있다.",
       "url": "https://sso.agc.gov.sg/SL/SFA1973-RG1",
-      "version": "2026-11-24 열람본",
+      "version": "2026-12-10 현행본",
       "institution": "Singapore Statutes Online (싱가포르 법령 사이트)",
       "law": "Food Regulations",
       "checked_at": null,
@@ -140,7 +143,7 @@ const catalog = {
       "ref": "Regulation 9",
       "summary_ko": "식품의 성질·구성·원산지·효과 등에 관해 허위 또는 오인시키는 표시를 금지한다. 치료·예방 등 주장도 관련 예외를 제외하고 제한된다.",
       "url": "https://sso.agc.gov.sg/SL/SFA1973-RG1",
-      "version": "2026-11-24 열람본",
+      "version": "2026-12-10 현행본",
       "institution": "Singapore Statutes Online (싱가포르 법령 사이트)",
       "law": "Food Regulations",
       "checked_at": null,
@@ -150,7 +153,7 @@ const catalog = {
       "ref": "Regulation 10",
       "summary_ko": "Second Schedule 지정 포장식품에 날짜 표시가 요구되며 품목에 따라 표시 방식과 보관 지침이 달라진다. 날짜 글자 크기, 형식 및 예외를 함께 검토해야 한다.",
       "url": "https://sso.agc.gov.sg/SL/SFA1973-RG1",
-      "version": "2026-11-24 열람본",
+      "version": "2026-12-10 현행본",
       "institution": "Singapore Statutes Online (싱가포르 법령 사이트)",
       "law": "Food Regulations",
       "checked_at": null,

@@ -4,7 +4,7 @@
 // - 응답 검증은 키워드 규칙(한글 포함·숫자 일치·부정 의미·알레르기 분류 일치)이며 의미·법령 검증 완료가 아니다. 어긋나면 불확실로 표시한다.
 import { z } from 'zod';
 import type { DraftRow, LabelDraft } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { has_hangul, row_untranslated, identity_row_keys, number_row_keys, back_ok } from './meaning_display.ts';

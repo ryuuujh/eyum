@@ -8,6 +8,7 @@ import type { DraftRow } from '../services/label_generator';
 import type { review_nutrition_label } from '../services/nutrition_label';
 import type { SourceReference } from '../services/source_reference';
 import { optional_row_keys } from '../services/review_display';
+import { storage_after_date } from '../services/label_output';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
 import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
@@ -52,7 +53,8 @@ function PartsText({ row, editing, on_open, untranslated }: { row: DraftRow; edi
 }
 // untranslated: 번역되지 않은 주의 문구 원문. 인쇄·PDF 복사본에서 "[번역 필요 · 미번역 원문]" 표시를 붙이는 데 쓰는 표식이다(label_export.print_label).
 function Pending({ text, editing, on_open, untranslated = false }: { text: string; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
-  const mark = untranslated ? { 'data-label-untranslated': '' } : {};
+  // 2026-12-10(3단계): data-label-pending — 실제 부착용 PDF는 이 표식(확인 필요 자리표시)이 하나라도 남으면 출력하지 않는다(label_exact_pdf.pending_places).
+  const mark = { 'data-label-pending': '', ...(untranslated ? { 'data-label-untranslated': '' } : {}) };
   if (!on_open) return <span className={styles.sheet_pending} {...mark}>{text}</span>;
   return <span className={`${styles.sheet_pending} ${styles.term_editable}`} {...mark} role="button" tabIndex={0} aria-haspopup="dialog" aria-expanded={editing}
     onClick={on_open} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); on_open(event); } }}>{text}</span>;
@@ -164,9 +166,9 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
       {name && <p className={styles.sheet_name}>{view(name)}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
-    {rows.filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
+    {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
-        <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? placeholder}</td></tr>)}</tbody></table>
+        <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>
         {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}
       </p>)}

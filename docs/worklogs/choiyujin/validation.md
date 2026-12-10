@@ -1183,3 +1183,90 @@
   - 화면: 수출신고서 탭이 오류 없이 열림. 지금 저장값은 수량 0이라 란이 없어 원산지국가 칸은 화면에서 못 봄
 - 미검증: 화면에서 란 원산지국가·FTA 보류 주황 안내·중량 불일치 막힘 표시(Node 시험으로만), 실제 DB 원산지·인증수출자 여부
 - 연동 확인(로컬 저장소): `qa_recheck_origin_outputs_test`의 import를 다른 검토자 시험처럼 `account_session` 가짜 모듈 + 동적 import로 바꿔 react-server 조건에서도 열리게 함(시험 내용은 그대로). 그 뒤 react-server 조건 전체 356건 중 통과 338·실패 17(`regulations_*`만)·건너뜀 1, 이 시험은 두 조건 모두 4건 통과. 타입 검사·eslint(바뀐 폴더·새 시험) 오류 0, 기존 PI·FTA 로컬 시험 15묶음 모두 통과
+
+## 2026-12-10 / 라벨링 탭 인계 · 정확도 1단계
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit`, `npx eslint src/features/labels`. 화면: 이미 떠 있던 로컬 서버(3000)에 Playwright 격리 브라우저(새 컨텍스트, 내 브라우저 저장값과 분리)로 `/labels?country=fr|sg` 열기, 제품 목록·제품 상세·번역 API를 가상 제품 QA-STEP1(쌀가루, 밀가루[밀], 고추장[밀·대두], 100 g당 탄수화물 44·식이섬유 2·지방 1.5·단백질 5)과 모의 AI 응답으로 가로챔. 실제 팀 DB·AI 호출 없음
+- 관찰한 결과
+  - 라벨 시험 847건 통과·실패 0, 타입 검사·eslint 오류 0
+  - FR: 원재료 "gâteau de riz: farine de riz (Corée), farine de blé (Corée), gochujang (blé, soja) (Corée)", 굵게 blé·blé·soja, "Contient" 줄 없음. 영양표 Énergie 871 kJ / 206 kcal(37×1.5+17×42+17×5+8×2=870.5, 9×1.5+4×42+4×5+2×2=205.5), Glucides 42 g, Sel 1,0 g
+  - SG: "Allergens: Contains: wheat, soybean.", 영양표 9행 모두 [Confirmation required]
+  - 처음 확인 때 SG 영양표 보류 이유가 검토 결과에 보이지 않음 → `label_held_reasons` 연결 후 다시 열어 "제품 관리 영양 계산 보류 1건: 1회 제공량·포장당 제공 횟수 필요(HPB 가이드 3.2)" 표시 확인
+- 미검증: 실제 팀 제품(컵또떡, 로그인 필요)·실제 AI 번역 결과에서의 강조, 최종 저장 차단(강조 삭제) 화면 동작(Node 시험으로만), PDF 출력물의 굵게 표시
+
+## 2026-12-10 / 라벨링 탭 정확도 2단계
+
+- 수행 방법: 공식 원문 열람(격리 브라우저) — SSO 식품규정 `?ProvIds=pr5-`·`pr6-`·`pr8A-`·`pr9-`·`pr10-`(현행본 2026-12-10)·목차, EUR-Lex `CELEX:02011R1169-20250401` HTML. Triman 조문은 정부·법령 사이트 검색 결과로 확인(Légifrance 직접 열람 안 함). `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit`, `npx eslint src/features/labels`. 화면: 로컬 서버(3000) + 격리 브라우저 + 가상 제품 QA-STEP1·모의 AI(실제 DB·AI 미사용)
+- 관찰한 결과
+  - 원문: SG 5(4)(e)에 수입자 이름·주소와 원산지가 함께 있음, 5(4)(b)(v)·(vii)(복합 원재료 하위 원재료·알레르기 구체 이름, 2026-01-30부터), 8A=영양정보 패널(영양 강조 시), 184C=Nutri-Grade 음료 영양정보, 10(2) 기한 문구·10(4) 글자 3 mm. EU 제13조 x-height 1.2/0.9 mm, 제21조 "contains"는 원재료 목록이 없을 때만
+  - 라벨 시험 853건 통과·실패 0(처음 실행 때 소스 문자열 검사 5건·SG 기한 1건·SG 판본 1건 실패 → 의도한 변경이라 기대값 갱신), 타입 검사·eslint 오류 0
+  - 화면 FR: 출력 전 확인 3개(필수 2·선택 1), 체크 전 "라벨 필수 사항 확인 필요 3건", 모두 체크 후 1건(LOT만). Pretendard 7pt x-height 실측 1.309 mm(FR 하한 1.2 mm 통과)
+  - 화면 SG: 원재료 "Gochujang (wheat, soybean) (Korea)", 출력 전 확인 3개, 체크 후 영양정보 패널이 미리보기에서 빠짐. 처음엔 패널을 뺀 뒤에도 "영양 계산 보류"가 조치 필요에 남아 고친 뒤 다시 확인 → 조치 필요 11건
+- 미검증: 실제 팀 제품(컵또떡), 실규격 PDF 파일 출력에서 FR 1.2 mm 차단 동작(측정 함수·단위 시험만), SG 기한 "BEST BEFORE" 화면 표시(단위 시험만), Légifrance 원문
+
+## 2026-12-10 / 라벨링 탭 정확도 3단계
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit`, `npx eslint src/features/labels`. 화면: 로컬 서버(3000) + Playwright 격리 브라우저(새 컨텍스트) + 가상 제품 QA-STEP1·모의 AI(실제 DB·AI 미사용). `window.print`를 가로채 인쇄 상자(`label_exact_box`)의 워터마크 유무와 문구만 기록. 성공 경로는 가상 제품의 기한 종류를 "소비기한"(확인됨)으로, SG는 조리방법까지 채운 변형으로 확인
+- 관찰한 결과
+  - 라벨 시험 863건 통과·실패 0(처음 실행 때 기존 소스 검사 3건 실패 → 화면이 자동 조회를 부르지 않게 된 것·워크스페이스의 브라우저 저장소 직접 사용 금지 규칙 → 저장 접근을 `law_confirm.ts`로 옮김·영양표 빈 칸 표식 추가로 기대값 갱신), 타입 검사·eslint 오류 0
+  - 법령 확인 기록: 기록 전 머리 줄 "법령 확인 기록 필요 · 실제 부착용 출력 보류(4건)", 이름·체크 전 [확인 기록] 꺼짐, 기록 후 "QA 담당 · 2026-12-10 확인 · 2027-01-09까지 유효"·보류 3건, 새로고침 뒤 유지(FR·SG 각각)
+  - 출력 확인 칸: B(분리) 출력 시 체크 4개(FR, 같은 시야 포함)·3개(SG), A+B는 1개. 사유가 남아 있으면 모두 체크해도 [출력] 꺼짐
+  - 처음 성공 경로를 돌렸을 때 머리 줄이 "실제 부착용 출력 가능"인데 시트에 "Fabricant/Exportateur/Mode d’emploi: [À vérifier]"가 남아 있음 발견. SG는 인쇄 직전 검사가 "Manufacturer, Exporter"로 막았고, FR은 실측(세로 90 mm 초과)에서 막힘 → 미리 판정에 빈 줄을 넣고 수출자(선택) 빈 줄은 라벨에서 빼도록 고친 뒤 다시 확인
+  - 고친 뒤: FR "확인 필요 문구로 인쇄될 빈 줄 2개: 조리 방법, 제조원"으로 [출력] 꺼짐. SG(제조원을 미리보기에서 직접 입력) → 인쇄 호출 1회, 워터마크 없음, 안내 "실제 부착용 PDF A+B(합본) 준비 · 100×90mm · 확인 담당자 QA 담당 …", 같은 화면 기존 "PDF A+B"는 워터마크 있음. 콘솔 오류 0
+- 미검증: 실제 인쇄 창·PDF 파일(가로채서 확인), FR 실제 부착용 성공 경로(모의 번역이 조리방법 번역을 돌려주지 않아 만들지 못함 — 판정 함수 단위 시험으로만), A·B 분리 실제 인쇄, 30일 만료·규칙 기준 변경 화면 표시(단위 시험만), 실제 팀 제품(컵또떡)
+
+## 2026-12-10 / 라벨링 탭 정리 4단계
+
+- 수행 방법: 삭제 전 `grep`으로 각 파일·함수가 화면·서버에서 쓰이는지 확인. `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`. 화면: 로컬 서버(3000) + Playwright 격리 브라우저(새 컨텍스트) + 가상 제품 QA-STEP1·모의 AI(실제 DB·AI 미사용), 3단계 성공 경로 스크립트 재실행
+- 관찰한 결과
+  - 라벨 시험 804건 통과·실패 0(3단계 863건 → 삭제한 코드 전용 시험이 빠져서 줄어듦). 타입 검사·eslint 오류 0
+  - 처음 법령 감시 시험을 잘라 옮길 때 선언이 겹쳐 실패 → 출력 판정 시험을 새 파일로 다시 작성
+  - 화면 FR: 머리 줄 "법령 확인 기록 유효(2027-01-09까지) · 실제 부착용 출력 보류(1건)", 출력 확인 칸 "확인 필요 문구로 인쇄될 빈 줄 2개: 조리 방법, 제조원", [출력] 꺼짐, 인쇄 호출 0
+  - 화면 SG: "실제 부착용 출력 가능", [출력] 후 인쇄 호출 1회·워터마크 없음, 같은 화면 검토본 "PDF A+B"는 워터마크 있음. 페이지 오류 0
+  - 3단계 결과와 같음 → 삭제로 화면 동작이 바뀌지 않음
+- 미검증: 실제 인쇄 창·PDF 파일(가로채서 확인), 실제 팀 제품(컵또떡), 실제 AI 번역에서 FR 제품명(사전 삭제 후 AI·직접 입력만 — 모의 응답으로만 확인), `npm run build`
+
+## 2026-12-10 / 라벨링 탭 조건부 항목 "해당 없음"
+
+- 수행 방법: SSO 식품규정 제5조(현행본 2026-12-10)를 격리 브라우저로 열어 5(4)(fa) 원문 확인(웹 가져오기는 403). `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`. 화면: 로컬 서버(3000) + Playwright 격리 브라우저 + 가상 제품 QA-STEP1·모의 AI(실제 DB·AI 미사용), `window.print` 가로채기
+- 관찰한 결과
+  - 5(4)(fa): "directions on the use or handling of the food, if incorrect use or handling of the food would render the food unsafe or unsuitable" — 조건부 의무 확인
+  - 라벨 시험 808건 통과·실패 0, 타입 검사·eslint 오류 0
+  - 화면 FR 개별포장: 출력 전 확인에 "조리·사용 방법이 없어도 이 식품을 적절히 사용할 수 있음 → … (선택) · EU 1169/2011 제9조 제1항 (j) · 제27조" 표시. 체크 + 제조원 미리보기 입력 후 미리보기에서 "Mode d’emploi" 줄 없음, 검토 결과 "조건부 항목" 안내 없음, 머리 줄 "실제 부착용 출력 가능", [출력] → 인쇄 호출 1회·워터마크 없음(인쇄 내용에도 Mode d’emploi 없음). 검토본 PDF 워터마크 유지, 페이지 오류 0
+- 미검증: 외박스 보관 방법 "해당 없음" 화면 동작(단위 시험만), 체크 해제 시 줄 복귀 화면 동작(단위 시험만), 실제 인쇄 창·PDF 파일, 실제 팀 제품
+
+## 2026-12-10 / 라벨링 탭 국가별 레퍼런스 대조
+
+- 수행 방법: Playwright 격리 브라우저(새 컨텍스트)로 공개 페이지 열람, PDF·상품 이미지는 작업용 임시 폴더에 내려받아 확인(저장소에 넣지 않음). Légifrance는 보안 확인 대기 후 열림. `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, 가상 제품 QA-STEP1 화면 확인(실제 DB·AI 미사용)
+- 관찰한 결과
+  - 열람: HealthHub KKH 알레르기 PDF, SFA 라벨 가이드 PDF(72쪽, 2025-11 개정), SFA 페이지 2개, Maggi 포장 이미지 4장, Tang Frères 수입 면 포장 이미지 2장, Légifrance R412-18·R412-2~10(2026-12-10 현행), EUR-Lex 1169/2011(영·불)·89/108/EEC·1333/2008
+  - Shopee 2개: 비로그인 접근 시 로그인 페이지로 이동, 공개 API도 403 → 열람 불가
+  - SFA 소비자 페이지(2026-10-27 갱신)에 "모든 필수 표시 1.5 mm 이상" 문구가 남아 있음. SFA 가이드(2025-11) p.8·11·26·68은 2026-01-30부터 1.5 mm 기준 삭제라고 명시(SSO 5조 현행본에서 삭제된 조항 번호까지는 확인 안 함)
+  - 실제 FR 라벨 3종: 설명형 명칭, QUID(%), 알레르기 굵게/밑줄, DDM "À consommer de préférence avant", "Importé par" 주소, 로트, 원산지, Triman(Maggi)
+  - 라벨 시험 813건 통과·실패 0(처음 실행 때 FR 기한·LOT 관련 24건 실패 → 의도한 동작 변경이라 입력 예시에 기한 종류 선택을 넣고 기대값 갱신), 타입 검사·eslint 오류 0
+  - 화면 FR: 기한 종류 고르기 전 기한 줄 "[À vérifier]"·[출력] 꺼짐, 처음에 같은 사유가 두 번 보여 중복 제거 후 다시 확인. DDM 선택 후 "À consommer de préférence avant le : 30/06/2027"·워터마크 없이 인쇄 1회. SG: 추가 확인 3개 표시, 인쇄 1회. 페이지 오류 0
+- 미검증: Shopee 레퍼런스 2개, DLC 선택 경로 화면(단위 시험만), 외박스에서 새 확인 항목 화면 동작(단위 시험만), 실제 팀 제품
+
+## 2026-12-10 / 라벨링 탭 법령 출처 정리·법령 확인 패널 보충
+
+- 수행 방법: Playwright 격리 브라우저(새 컨텍스트)로 EUR-Lex·HPB 공개 페이지 열람, `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, 가상 제품 QA-STEP1 화면 확인(실제 DB·AI 미사용)
+- 관찰한 결과
+  - EUR-Lex "Current consolidated version": 89/108/EEC 2013-07-01, 1333/2008 2026-11-08, 1924/2006 2014-12-13, 1169/2011 2025-04-01(변동 없음). 1333/2008 통합본(02008R1333-20261108) 부속서 V에 색소 6종(E110·E104·E122·E129·E102·E124)과 경고 문구 그대로. 89/108/EEC 제8조 프랑스어 "surgélé" 확인
+  - 알레르기 고시 52017XC1213(01): 2017-07-13 고시, 정정은 IT·HR·PL판만, 대체 표시 없음
+  - HPB 영양표시·강조표시 페이지의 가이드 PDF는 aug24판
+  - web-fetch 도구로는 EUR-Lex가 빈 응답(202) → 격리 브라우저로 열람. Légifrance는 보안 확인 화면에서 넘어가지 않아 열지 못함
+  - 라벨 시험 814건 통과·실패 0, 타입 검사·eslint 오류 0
+  - 화면: 법령 확인 기록 펼침 — FR 8개·SG 3개 출처, 모두 새 탭 링크, 페이지 오류 0
+- 미검증: Légifrance 환경법 L541-9-3·R541-12-17 원문(직접 열람 못 함), HPB 가이드 PDF 본문과 영양표 규칙 재대조(페이지의 판 번호만 확인)
+
+## 2026-12-10 / 라벨링 탭 담당자 결정 반영(보관 조건 배치·로그인 출력·법령 확인 기록 팀 공유)
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, Playwright 격리 브라우저(새 컨텍스트, 로그인 안 함, 가상 제품 QA-STEP1, 실제 DB·AI 미사용), EUR-Lex·FairPrice 공개 페이지 열람(이미지는 작업용 임시 폴더, 저장소에 넣지 않음)
+- 관찰한 결과
+  - 라벨 시험 822건 통과·실패 0(처음 실행 때 기존 화면 연결 시험 1건 실패 → 기록 버튼 조건에 `law.can_record`가 더해져 기대 문자열 갱신), 타입 검사·eslint 오류 0
+  - 모의 DB: 팀원 A 기록을 팀원 B가 조회, 확인 시각은 서버 시각, 나라별 최근 기록·이력 보존, 비팀원 조회 빈 목록·저장 거절, 표 미적용 시에만 브라우저 기록으로 대신(안내 표시), 연결 오류·계정 전환은 대신하지 않음
+  - EUR-Lex 1169/2011 통합본(2025-04-01) 부속서 X 1(b) 원문: "If need be, these particulars shall be followed by a description of the storage conditions…" 확인
+  - 화면 FR: 시트 순서 기한 → Conservation → Origine. SG는 Storage → Directions → Date marking(변경 없음). 법령 확인 기록 "로그인 후 법령 확인 기록 가능"·[확인 기록] 꺼짐, 머리 줄 "실제 부착용 출력 보류". 페이지 오류 0
+  - FairPrice: 비비고 떡볶이 뒷면은 미국용 포장(싱가포르 수입자 표시 사진에 없음), Prima Taste 삼발은 다시장 포장으로 대시보드 규칙과 일치
+- 미검증: 로그인 상태의 기록 저장·팀원 간 조회·실제 부착용 출력(실제 계정·DB 미사용), 마이그레이션 SQL 실제 실행, 부속서 X 2(b) 원문은 이번에 다시 열지 않음(§79 대조)
+

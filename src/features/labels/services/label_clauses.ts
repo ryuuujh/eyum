@@ -5,7 +5,7 @@
 // - 팝업에는 조항 번호와 한국어 요약만 보인다. 법령 전체 명칭·링크·판본·최신성은 내부 데이터(clause_catalog)에 그대로 남아 있고 팝업에는 넣지 않는다.
 // - 연결이 있다는 것은 법령 적합성 확인이 아니다(legal_approval·print_ready는 그대로 false).
 import type { LabelCountry } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { clause_catalog } from './regulatory_evidence.ts';
 
 const refs: Record<LabelCountry, Record<string, string[]>> = {

@@ -43,11 +43,11 @@ const liquid=(mut)=>mk(r=>{
  const t={};for(const k of Object.keys(V))t[k]=Math.round(V[k]*5*100)/100;
  r.nutrition={total:t,perServing:t,per100g:null,totalWeightG:null,heldReasons:['시연용 소스 한 포 실중량이 없어 100g당 계산 보류.'],eu:null};
  for(const f of r.fields.filter(x=>x.key.endsWith('.nutrition_source')))Object.assign(f,{status:'confirmed',status_label:'확인됨',usable:true});mut?.(r);});
-test('51 질량 기준 100 g의 eu.kj·salt_g가 100 mL 표에 쓰이지 않는다(FR 에너지는 kcal만)',()=>{
+test('51 질량 기준 100 g의 eu.kj·salt_g가 100 mL 표에 쓰이지 않는다(FR 에너지는 부속서 XIV 계산)',()=>{
  const p=liquid(r=>{r.nutrition.eu={kj:999,salt_g:9};});
  const n=review_nutrition_label(review_nutrition(p),'fr','unit');
  assert.equal(n.basis,'100 mL');
- assert.equal(n.rows.find(x=>x.key==='energy').value,'120 kcal','999 kJ를 쓰지 않음');
+ assert.equal(n.rows.find(x=>x.key==='energy').value,'530 kJ / 126 kcal','999 kJ를 쓰지 않음');
  assert.ok(!JSON.stringify(n.rows).includes('999'));
 });
 test('51 원자료 합계와 불일치하면 값 출력이 차단된다(모든 값 비움 + 사유)',()=>{

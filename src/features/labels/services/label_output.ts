@@ -3,7 +3,8 @@ import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
 import type { DraftReview } from './draft_review';
 import type { review_nutrition_label } from './nutrition_label';
 import type { regulatory_evidence } from './regulatory_evidence';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+import type { OutputCheckId } from './output_checks';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
 export type OutputModel = {
@@ -81,6 +82,10 @@ export type ProductionInput = {
  lot_enabled?: boolean;
  // 12/9(발견 사항 59): 싱가포르에서 별도 LOT를 표시하지 않을 때, 제품 포장에 LOT 식별 표시(배치 번호·생산 코드·제조 공장과 생산 로트를 추적할 수 있는 날짜 표시 등)가 이미 인쇄되어 있다는 사용자 확인. 이 확인 없이는 LOT 생략 불가(2026-01-30부터).
  lot_alternative?: boolean;
+ // 2026-12-10(최유진, 2단계): 출력 전 사람이 확인한 항목(services/output_checks.ts의 id → 체크 여부). 포장별로 저장하고 다른 포장으로 이어받지 않는다.
+ // 2026-12-10(최유진, 4단계 후속): na_instructions·na_storage = 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)이 이 제품·포장에 해당 없음 → 라벨에서 줄을 뺀다.
+ // 2026-12-10(최유진, 레퍼런스 대조): fr_date_ddm·fr_date_dlc = 담당자가 고른 프랑스 기한 종류(EU 제24조). 고르기 전에는 FR 기한 줄을 만들지 않는다.
+ output_checks?: Partial<Record<OutputCheckId, boolean>>;
  manufacturer: Party|null; exporter: Party|null; importer: Party|null;
  operator: (Party & {role:string})|null;
  // S2-B: 화면에서는 현지 사업자를 한 목록으로 입력한다. 사업자마다 역할을 구분하며 여러 명을 허용한다.
@@ -121,7 +126,9 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
  const type_ok=input.date_type==='best_before'||input.date_type==='use_by';
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===input.date_type;
- const fr_ok=country==='fr'&&valid_date(e)&&order_ok&&type_ok&&type_matches;
+ // 2026-12-10(레퍼런스 대조): FR 기한 줄은 EU 기한 종류를 고른 뒤에만 나오므로(review_production) LOT 생략도 그때만 허용한다(R412-4·2011/91/EU 제5조).
+ const fr_kind=input.output_checks?.fr_date_ddm===true||input.output_checks?.fr_date_dlc===true;
+ const fr_ok=country==='fr'&&fr_kind&&valid_date(e)&&order_ok&&type_ok&&type_matches;
  const sg_ok=country==='sg'&&(today<sg_lot_mandatory_from||input.lot_alternative===true);
  return fr_ok||sg_ok?null:lot_omit_reason(country);
 }
@@ -141,8 +148,13 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  if(date_on)put('production_date',valid_date(m)&&order_ok?m:'','실제 제조일 확인 필요 또는 날짜 순서 오류');else values.production_date='';
  // 기간에서 날짜를 계산하거나 미확정 기한 유형을 추정하지 않는다.
  const format=(v:string)=>v.split('-').reverse().join('/');
- const prefix=country==='fr'?(snapshot.date_type==='use_by'?'À consommer jusqu’au : ':'À consommer de préférence avant le : '):(snapshot.date_type==='use_by'?'Use by: ':'Best before: ');
- put('expiry_date',valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'','실제 기한·유형·날짜 순서 확인 필요');
+ // 2026-12-10(최유진, 2단계): SG는 식품규정 10(2)의 문구 그대로 "USE BY (일·월·년)"/"BEST BEFORE (일·월·년)"(대문자, 콜론 없음). 날짜는 일/월/년 숫자(10(7)(b): 일이 먼저면 월을 숫자로 쓸 수 있음).
+ // FR은 부속서 X "À consommer de préférence avant le …"(일 포함)·"À consommer jusqu’au …".
+ // 2026-12-10(최유진, 레퍼런스 대조): 한국 소비기한은 EU "use by"(DLC)와 같은 개념이 아니라 한국 기한 종류로 FR 문구를 정하지 않는다.
+ // 담당자가 출력 전 확인에서 고른 EU 기한 종류(output_checks.fr_date_ddm·fr_date_dlc, EU 1169/2011 제24조 제1항)로 정하고, 고르기 전에는 기한 줄을 비워 보류한다.
+ const fr_prefix=snapshot.output_checks?.fr_date_dlc===true?'À consommer jusqu’au : ':snapshot.output_checks?.fr_date_ddm===true?'À consommer de préférence avant le : ':null;
+ const prefix=country==='fr'?fr_prefix:(snapshot.date_type==='use_by'?'USE BY ':'BEST BEFORE ');
+ put('expiry_date',prefix&&valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'',country==='fr'&&!prefix?'프랑스 기한 종류(DDM·DLC) 선택 필요(출력 전 확인)':'실제 기한·유형·날짜 순서 확인 필요');
  let lot_rule_ok=true;
  if(snapshot.lot_enabled!==false)put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');
  else {
@@ -185,6 +197,16 @@ export type ProductionReview=ReturnType<typeof review_production>;
 // 직접 수정한 줄은 건드리지 않는다. 생산분 값이 비어 있고 제품 관리 값으로 미리 채운 줄(source_fill)은 그대로 둔다.
 // 입력이 없으면(production 없음) 해당 줄을 비운다.
 export const production_row_keys=['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'] as const;
+// 2026-12-10(최유진, 담당자 결정): FR은 기한 바로 뒤에 보관 조건을 둔다 — EU 1169/2011 부속서 X 1(b)(DDM: 필요하면 기한 뒤에 보관 조건)·2(b)(DLC: 기한 뒤에 보관 조건).
+// DDM·DLC 모두 같은 배치. 화면 표시 순서만 바꾸고 초안(rows) 순서·저장본은 그대로 둔다. 기한 줄이 없으면(숨김 등) 원래 순서.
+export function storage_after_date<T extends {key:string}>(rows:T[], country?:string):T[] {
+ if(country!=='fr')return rows;
+ const storage=rows.find(r=>r.key==='storage');
+ if(!storage||!rows.some(r=>r.key==='expiry_date'))return rows;
+ const rest=rows.filter(r=>r!==storage);
+ const at=rest.findIndex(r=>r.key==='expiry_date')+1;
+ return [...rest.slice(0,at),storage,...rest.slice(at)];
+}
 export function apply_production(draft:LabelDraft, production?:ProductionReview):LabelDraft {
  if(production&&(draft.source_signature!==production.source_signature||draft.country!==production.input.country||draft.pack!==production.input.pack||JSON.parse(draft.key)[0]!==production.input.product_id))throw new Error('생산분 초안 불일치');
  const keys=new Set<string>(production_row_keys);

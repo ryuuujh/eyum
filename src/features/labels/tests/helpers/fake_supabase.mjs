@@ -6,7 +6,7 @@ import {is_iso_country} from '../../services/country_codes.ts';
 
 export function create_fake_db(){
  let seq=0;const uid=()=>`00000000-0000-4000-8000-${String(++seq).padStart(12,'0')}`;
- const db={label_works:[],label_local_parties:[],members:[],calls:[],now:()=>new Date().toISOString(),inject:null,seq:()=>uid()};
+ const db={label_works:[],label_local_parties:[],label_law_confirms:[],law_deployed:true,members:[],calls:[],now:()=>new Date().toISOString(),inject:null,seq:()=>uid()};
  // 구성원 표(DB 관리자만 채움)
  db.add_member=(org_id,user_id,status='active')=>db.members.push({org_id,user_id,status});
  // 12/9: 팀원 판별(is_eyum_member) 모의 — 기본은 모두 팀원이고, set_non_member로 비팀원을 만든다. 작성자 표시(owner_label)는 로그인 계정 이메일(set_email)로 서버가 채운다.
@@ -26,6 +26,18 @@ export function create_fake_db(){
    const injected=await fail({kind:'rpc',name,args});if(injected)return {data:null,error:injected};
    const me=state.user;
    // 12/10 SQL(label_work_update_final) 모사: 팀원이면 누가 처음 저장한 결과 저장본이든 갱신(최초 작성자 보존·수정자·수정 시각 기록·revision 충돌 검사).
+   // 2026-12-10 SQL(label_law_confirm_save) 모사: 로그인·팀원 확인, 나라·이름·기준 검사, 확인 시각·계정은 서버가 정한다. 표 미적용(law_deployed=false)이면 함수도 없다.
+   if(name==='label_law_confirm_save'){
+    if(!db.law_deployed)return {data:null,error:err('PGRST202','Could not find the function public.label_law_confirm_save(p_baseline, p_country_code, p_name) in the schema cache')};
+    if(!me)return {data:null,error:err('42501','login required')};
+    if(!is_member(me))return {data:null,error:err('42501','team member required')};
+    const cc=String(args.p_country_code??'').toUpperCase(),nm=String(args.p_name??'').trim(),bl=String(args.p_baseline??'');
+    if(!['SG','FR'].includes(cc))return {data:null,error:err('22023','invalid country')};
+    if(nm.length<1||nm.length>100)return {data:null,error:err('22023','invalid name')};
+    if(bl.length<1||bl.length>100)return {data:null,error:err('22023','invalid baseline')};
+    const row={id:uid(),country_code:cc,confirmed_name:nm,baseline:bl,confirmed_by:me,confirmed_by_label:db.emails[me]??null,confirmed_at:db.now()};
+    db.label_law_confirms.push(row);return {data:[{id:row.id,confirmed_at:row.confirmed_at}],error:null};
+   }
    if(name==='label_work_update_final'){
     if(!me)return {data:null,error:err('42501','login required')};
     if(!is_member(me))return {data:null,error:err('42501','team member required')};
@@ -90,10 +102,12 @@ export function create_fake_db(){
     // 12/9 RLS 모의: 본인 행(임시저장·결과 저장) + 팀원이 보는 모든 결과 저장본(state final). 임시저장은 본인만.
     if(table==='label_works')return db.label_works.filter(w=>(w.owner_id===me&&w.state==='temp')||(w.state==='final'&&is_member(me)));   // 12/10: 본인 임시저장 + 팀원이 보는 결과 저장본(작성자 본인도 현재 팀원일 때만)
     if(table==='label_local_parties'){const orgs=orgs_of(me);return db.label_local_parties.filter(p=>orgs.includes(p.org_id));}
+    if(table==='label_law_confirms')return is_member(me)?db.label_law_confirms:[];   // 2026-12-10 RLS 모의: 현재 팀원만 조회(비팀원은 빈 목록)
     return [];
    };
    async function run(){
     const injected=await fail({kind:'from',table,op:q.op});if(injected)return {data:null,error:injected};
+    if(table==='label_law_confirms'&&!db.law_deployed)return {data:null,error:err('PGRST205',"Could not find the table 'public.label_law_confirms' in the schema cache")};
     const visible=rows_visible();if(visible===null)return {data:null,error:err('42501','permission denied')};
     let rows=visible.filter(r=>q.filters.every(([c,v])=>r[c]===v));
     if(q.op==='delete'){

@@ -10,8 +10,6 @@ import {fill_from_product} from '../services/source_fill.ts';
 import {build_ai_request,apply_ai_result,allergen_summary} from '../services/ai_translation.ts';
 import {row_tip,row_untranslated,row_meaning_plain,heading_tip,nutrition_name_tip,nutrition_title_tip} from '../services/meaning_display.ts';
 import {reclassify_saved_note,note_needs_translation,note_untranslated,edit_note_typed} from '../services/precaution_note.ts';
-import {status_name,print_label,label_sheet_rows} from '../services/label_export.ts';
-import {review_text} from '../services/pdf_review.ts';
 import {local_work_repository} from '../services/work_repository.ts';
 import {create_work_store} from '../services/label_storage.ts';
 import {ctx,info} from './helpers/work_fixture.mjs';
@@ -91,22 +89,10 @@ test('D SG 알레르기: 등록 알레르기가 이 나라 표시 목록 밖 분
  const sg=full(p,'sg'),a=row(sg,'allergens');
  assert.equal(a.text,'함유: 참깨','등록 사실 보존');assert.equal(a.status,'pending');assert.equal(row_untranslated(a),true);assert.ok(a.reason.includes('표시 목록 밖')&&a.reason.includes('확인 필요'));
  assert.ok(allergen_summary(p,'sg',ai_for(p,'sg')).direct.some(g=>g.group==='sesame'&&!g.listed),'등록 분류는 요약에 그대로');
- assert.ok(row(full(p,'fr'),'allergens').text.includes('sésame'),'FR은 목록 분류라 현지어 문구로 표시');
+ // 2026-12-10: FR은 알레르기를 원재료 목록 안 굵은 글자로 표시(별도 Contient 줄 없음).
+ { const fi=row(full(p,'fr'),'ingredients');assert.ok((fi.emphasis??[]).some(e=>fi.text.slice(e.start,e.end)==='sésame'),'FR은 목록 분류라 원재료 목록에 sésame 강조 · '+fi.text); }
 });
-test('D 화면·인쇄·검토 PDF·엑셀이 같은 판정을 쓴다: 상태 이름·검토 PDF 문구(AI 역번역 반영·미번역 표시)·인쇄 복사본 툴팁 제거',()=>{
- const p=sample(r=>{setf(r,'product.name_en','Demo Tteokbokki');});
- const frb=fill_from_product(p,generate_draft(p,'fr','unit')),fra=full(p,'fr');
- assert.equal(status_name(row(frb,'ingredients')),'번역 필요');assert.equal(status_name({...row(frb,'ingredients'),status:'candidate',source_fill:undefined,ai:undefined}),'번역 필요','한국어 잔존도 번역 필요');
- // 검토 PDF 데이터: AI 역번역이 있으면 "미확인"이 아니라 그 뜻, 미번역은 표시
- const a=ctx(p,'fr','unit');const out=a.output(fra);const lines=review_text(out).join('\n');
- assert.ok(lines.includes('한국어 뜻: 뜻(product_name)')||lines.includes('한국어 뜻: '),'AI 역번역 반영');assert.ok(!/한국어 뜻: 미확인[\s\S]*Dénomination[\s\S]{0,5}$/.test('x'));
- const before=a.output(frb);const t=review_text(before).join('\n');assert.ok(t.includes('번역 필요(미번역 원문)'),'미번역 상태 표시(검토 PDF)');
- assert.equal(label_sheet_rows(frb.rows,null,{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-08T01:00:00Z')}).lines.some(l=>l.includes('번역 필요')),true,'엑셀 상태');
- // 인쇄(A4) 복사본에서 툴팁 제거 요청, 정확 PDF 복사본 정리는 기존 규칙(role=tooltip·lang=ko 제거)
- const calls=[];const copy={querySelectorAll:sel=>{calls.push(sel);return {forEach(){}};},querySelector:()=>null,children:[]};
- globalThis.document={createElement:()=>({style:{},append(){},remove(){},setAttribute(){}}),head:{append(){}},body:{append(){}},title:'t'};globalThis.window={print(){},addEventListener(){},removeEventListener(){}};
- print_label({cloneNode:()=>copy},{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-08T00:00:00Z')});delete globalThis.document;delete globalThis.window;
- assert.ok(calls.includes('[role="tooltip"]'),'인쇄 복사본에서 툴팁 제거');
+test('D 실규격 PDF 복사본은 툴팁·한국어 뜻을 지운다(4단계: 상태 이름·A4 검토 PDF·엑셀 검사는 해당 코드 삭제로 뺌)',()=>{
  assert.ok(src('services/label_exact_pdf.ts').includes('[role="tooltip"], [lang="ko"]'),'실규격 PDF 복사본에서도 제거');
  const css=src('../../app/labels/labels.module.css');assert.ok(/\.tip\s*\{\s*visibility:\s*hidden/.test(css),'툴팁은 기본 숨김(인쇄되지 않음)');assert.ok(css.includes('.hint:hover .tip'));
  const exp=src('services/label_export.ts');assert.ok(exp.includes("data-label-review-note")&&exp.includes('[번역 필요 · 미번역 원문] '),'한국어 검토용 안내 표식은 라벨 문구와 구분');

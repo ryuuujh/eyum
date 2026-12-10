@@ -1,7 +1,7 @@
 // 12/8 STEP 3: 계정별 라벨 작업 저장소(Supabase) — 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증한다. 실제 공유 DB가 아니며 실제 계정 간·PC 간 동작은 DB 적용 이후 검증 대상이다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync} from 'node:fs';
+import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {supabase_work_repository,classify_work_error} from '../services/supabase_work_repository.ts';
 import {local_work_repository,AccountChangedError,failure_messages} from '../services/work_repository.ts';
 import {create_work_store} from '../services/label_storage.ts';
@@ -151,5 +151,5 @@ test('연결·SQL 초안: 훅이 모드를 나누고 scope별로 화면을 새�
  for(const t of ['작성만 했고 어떤 환경에도 적용하지 않았다','enable row level security','owner_id = auth.uid()',"errcode = '40001'","errcode = '42501'",'label_works_one_temp','jsonb_typeof(saved)'])assert.ok(sql.includes(t),t);
  assert.ok(!/create policy [^;]* for (insert|update)/.test(sql)&&!/service_role/i.test(sql)&&!/grant[^;]*to (anon|public)/i.test(sql));
  assert.ok(readdirSync(new URL('../../../../supabase/migrations/',import.meta.url)).some(f=>/label_works_team_share/.test(f)),'정식 마이그레이션 파일');
- assert.ok(src('db_draft/label_works.sql').includes('20261209000300_label_works_team_share.sql')&&!/create (table|policy|or replace function)/.test(src('db_draft/label_works.sql')),'예전 초안은 포인터만 남김');
+ assert.ok(!existsSync(new URL('../db_draft/label_works.sql',import.meta.url)),'예전 초안 포인터 파일은 4단계에서 삭제(정식 마이그레이션만 남김)');
 });

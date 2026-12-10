@@ -9,7 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { make_saved_draft, restore_draft, type AreaInput, type SavedDraft } from './draft_storage.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_saved_work, type SavedWork, type WorkState } from './label_storage.ts';

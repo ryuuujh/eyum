@@ -9,8 +9,10 @@ import { z } from 'zod';
 import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { local_name, group_name, needs_specific_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -200,10 +202,8 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
 }
 
 // ───── 알레르기 종합(등록값 + AI 후보 + 교차접촉) ─────
-const allergen_names: Record<'fr' | 'sg', Record<string, string>> = {
-  fr: { gluten: 'céréales contenant du gluten', crustacean: 'crustacés', egg: 'œufs', fish: 'poisson', peanut: 'arachides', soy: 'soja', milk: 'lait', tree_nut: 'fruits à coque', celery: 'céleri', mustard: 'moutarde', sesame: 'sésame', sulphite: 'sulfites', lupin: 'lupin', mollusc: 'mollusques' },
-  sg: { gluten: 'cereals containing gluten', crustacean: 'crustacean', egg: 'egg', fish: 'fish', peanut: 'peanuts', soy: 'soybean', milk: 'milk', tree_nut: 'tree nuts', celery: 'celery', mustard: 'mustard', sesame: 'sesame', sulphite: 'sulphite', lupin: 'lupin', mollusc: 'molluscs' },
-};
+// 2026-12-10(최유진): 분류 이름은 allergen_terms.ts의 group_name(부속서 II 이름)을 쓴다. 라벨에는 등록값의 구체 이름(blé·noix 등)을 우선한다.
+const allergen_names: Record<'fr' | 'sg', Record<string, string>> = group_name;
 export const allergen_ko: Record<string, string> = { gluten: '글루텐 함유 곡류(밀 등)', crustacean: '갑각류', egg: '알류', fish: '어류', peanut: '땅콩', soy: '대두', milk: '우유', tree_nut: '견과류', celery: '셀러리', mustard: '겨자', sesame: '참깨', sulphite: '아황산류', lupin: '루핀', mollusc: '연체동물' };
 // 12/10(실제 팀 제품 검증): 직접 함유(Contains/Contient)와 교차접촉(May contain/Peut contenir)에 같은 알레르기가 함께 있는 경우의 그룹 목록(참고용).
 // SFA 가이드: "Contains"는 의도적으로 들어간 알레르기, PAL("May contain")은 의도치 않은 혼입에 "필요한 경우에만" 사용하고 원재료 선언과 모순되면 안 된다. 중복이 법 위반이라는 근거는 확인되지 않았으므로
@@ -212,7 +212,7 @@ export function duplicate_cross_groups(summary: Pick<AllergenSummary, 'direct' |
   const direct = new Set(summary.direct.map(d => d.group));
   return [...new Set(summary.cross.flatMap(c => c.groups))].filter(g => direct.has(g));
 }
-export type AllergenSource = { ref: string; component: string; path: string; ingredient: string; via: 'registered' | 'ai'; confirmed: boolean; uncertain: boolean };
+export type AllergenSource = { ref: string; component: string; path: string; ingredient: string; via: 'registered' | 'ai'; confirmed: boolean; uncertain: boolean; raw?: string };
 export type AllergenSummary = {
   direct: { group: string; listed: boolean; sources: AllergenSource[] }[];
   cross: { ref: string; component: string; kind: 'none' | 'facility' | 'may_contain' | 'unclear' | 'registered'; groups: string[]; text: string | null; source: string; conflict?: boolean }[];
@@ -247,7 +247,9 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     const confirmed = c.ingredients_confirmed && c.ingredients.length > 0;
     const walk = (items: Ingredient[], parent: string) => items.forEach((item, k) => {
       const path = parent ? `${parent}.${k + 1}` : String(k + 1);
-      for (const raw of item.allergens) { registered_any = true; const g = allergen_group_of(raw); if (g) add(g, { ref: ref.ref, component: ref.label, path, ingredient: item.name, via: 'registered', confirmed, uncertain: false }); else if (non_mandatory_allergen(raw)) non_mandatory.push(`${ref.label} · ${item.name}: "${raw}" — 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`); else issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}" 분류 미확인`); }
+      for (const raw of item.allergens) { registered_any = true; const g = allergen_group_of(raw); if (g) { add(g, { ref: ref.ref, component: ref.label, path, ingredient: item.name, via: 'registered', confirmed, uncertain: false, raw });
+        // 2026-12-10: 글루텐 곡류·견과류를 분류 이름("글루텐"·"견과류")으로만 등록하면 어떤 곡류·견과인지 라벨에 쓸 수 없다(부속서 II).
+        if (allergen_listed(g, country) && needs_specific_name(g) && !local_name(raw, country)) issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}"는 분류 이름 · 구체 이름(밀·보리·호두·아몬드 등)으로 제품 관리에 등록 필요`); } else if (non_mandatory_allergen(raw)) non_mandatory.push(`${ref.label} · ${item.name}: "${raw}" — 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`); else issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}" 분류 미확인`); }
       { const st = allergen_status_of(item); if (item.allergens.length > 0 && st === 'not_applicable') issues.push(`${ref.label} · ${item.name}: 등록 알레르기 있음 · 원재료 알레르기 상태 '해당 없음'으로 불일치 · 제품 관리 확인 필요`); else if (item.allergens.length > 0 && allergen_status_unconfirmed(item)) issues.push(`${ref.label} · ${item.name}: 원재료 알레르기 상태 확인 필요(${st === 'unsupported' ? '알 수 없는 값' : st}) · 등록 알레르기 확정 불가`); }
       walk(item.children, path);
     });
@@ -265,7 +267,7 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     if (unknown) { issues.push(`교차접촉 미확인: ${ref.label} · 원문 "${text}"`); }
     else if (listed) {
       const names = allergen_names[country];
-      const label_of = (t: { raw: string; group: string }) => specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
+      const label_of = (t: { raw: string; group: string }) => local_name(t.raw, country) ?? specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
       const shown = [...new Set(listed.tokens.filter(t => allergen_listed(t.group, country)).map(label_of))];
       const hidden = listed.tokens.filter(t => !allergen_listed(t.group, country)).map(t => allergen_ko[t.group] ?? t.group);
       for (const o of listed.other) non_mandatory.push(`${ref.label} · 교차접촉 "${o}": 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`);
@@ -290,6 +292,14 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     else if (!(field?.status === 'not_applicable' && field.usable)) issues.push(`교차접촉 미확인: ${ref.label}`);
   });
   for (const g of map.values()) if (g.sources.some(s => s.via === 'ai' && s.uncertain)) issues.push(`${allergen_ko[g.group] ?? g.group}: AI 알레르기 판단 불확실`);
+  // 2026-12-10(최유진): AI만 찾고 제품 관리에 등록되지 않은 알레르기는 라벨 근거가 될 수 없다. 같은 원재료(경로)에 같은 분류가 등록돼야 풀린다.
+  for (const g of map.values()) {
+    if (!g.listed) continue;
+    for (const s of g.sources.filter(x => x.via === 'ai')) {
+      if (g.sources.some(r => r.via === 'registered' && r.ref === s.ref && r.path === s.path)) continue;
+      issues.push(`${s.component} · ${s.ingredient}: AI가 찾은 ${allergen_ko[g.group] ?? g.group} 알레르기가 제품 관리에 미등록 · 제품 관리에서 등록 또는 해당 없음 확인 필요`);
+    }
+  }
   // 12/8(36): 원재료명(한글·영문, 하위 원재료 포함)에 알레르기 분류 단서가 있는데 등록·AI 후보에 그 분류가 없으면 "누락 의심"으로만 알린다. 확정이 아니며 라벨 알레르기 문구는 바꾸지 않는다. 이미 후보에 오른 분류는 중복 경고하지 않는다.
   // 12/9 변경: 예전에는 이미 라벨에 오르는 분류(확인된 등록·AI 후보)를 덮었지만, 채주현 합의로 원재료별 allergen_status(confirmed·not_applicable)만 의심을 푼다.
   const suspicions: string[] = [];
@@ -330,7 +340,14 @@ function english_name_conflict(item: Ingredient, country: 'fr' | 'sg'): string |
 // 12/8(번역 2차): parts = 구성품명·원재료명·원산지 조각별 한국어 뜻(줄 문구의 글자 위치 기준). 한국어 뜻은 원문(등록 한국어)과 AI 역번역을 구분해 적고, 등록 영문명을 쓴 원재료는 한국어 등록명과의 일치가 확인되지 않았다고 밝힌다.
 function build_ingredients(product: MappedProduct, ai: AiResult, summary: AllergenSummary): (Built & { registered_en: number; parts: { start: number; end: number; ko: string }[] }) | null {
   const refs = component_refs(product.components);
-  const bold_paths = new Set(summary.direct.filter(g => g.listed).flatMap(g => g.sources.map(s => `${s.ref}|${s.path}`)));
+  // 2026-12-10(최유진): FR은 원재료 이름 전체가 아니라 알레르기 물질 이름(blé·soja 등)을 굵게 한다. 원재료 이름에 그 낱말이 없으면 "(blé, soja)"를 덧붙여 굵게 한다
+  // (EU 1169/2011 제21조 제1항: 원재료 목록에 부속서 II 물질 이름을 밝히고 강조). 같은 경로의 등록값 이름 우선, AI 후보는 분류 이름(어차피 미등록으로 최종 저장 차단).
+  const terms_by_path = new Map<string, string[]>();
+  for (const g of summary.direct.filter(x => x.listed)) for (const s of g.sources) {
+    const name = (s.raw ? local_name(s.raw, ai.country) : null) ?? allergen_names[ai.country][g.group as AllergenGroup] ?? g.group;
+    const key = `${s.ref}|${s.path}`, list = terms_by_path.get(key) ?? [];
+    if (!list.includes(name)) terms_by_path.set(key, [...list, name]);
+  }
   let text = '';
   let registered_en = 0;
   const parts: { start: number; end: number; ko: string }[] = [];
@@ -351,7 +368,12 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
       text += registered ?? r.name_text;   // 등록 영문명이 있으면 AI가 다른 성분명으로 바꾸지 못한다(AI 응답 검증·불확실 판정은 그대로 유지)
       parts.push({ start, end: text.length, ko: registered ? `${item.name}
 (제품 관리 등록 한국어명)` : (r.back_ko?.trim() || item.name) });
-      if (ai.country === 'fr' && bold_paths.has(`${refs[i].ref}|${path}`)) emphasis.push({ start, end: text.length });
+      // 2026-12-10(최유진, 2단계): SG도 원재료 이름에 등록 알레르기 이름이 없으면 "(wheat, soybean)"을 덧붙인다 — 싱가포르 식품규정 5(4)(b)(vii)(2026-01-30부터):
+      // 원재료에서 넘어온 과민반응 성분은 원재료 목록에 구체 이름으로 적어야 한다. SG는 강조(굵게) 의무가 없어 강조 범위는 FR만 만든다.
+      const fr = ai.country === 'fr', terms = terms_by_path.get(`${refs[i].ref}|${path}`) ?? [];
+      const missing: string[] = [];
+      for (const name of terms) { const hit = (fr ? [name] : name_variants(name)).map(n => find_term(text.slice(start), n)).find(Boolean) ?? null; if (hit) { if (fr) emphasis.push({ start: start + hit[0], end: start + hit[1] }); } else missing.push(name); }
+      if (missing.length) { text += ' ('; missing.forEach((name, n) => { if (n) text += ', '; const a = text.length; text += name; if (fr) emphasis.push({ start: a, end: text.length }); }); text += ')'; }
       if (r.origin_text) { text += ' ('; const o0 = text.length; text += r.origin_text; parts.push({ start: o0, end: text.length, ko: item.origin ?? '원산지' }); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children, path); text += ']'; }
     });
@@ -360,14 +382,28 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
   return { text, emphasis, registered_en, parts };
 }
 // 알레르기 줄: 직접 함유 요약(SG "Contains:" 시연용 형식, FR "Contient :") + 교차접촉 문장(직접 함유와 분리).
-export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
+// 2026-12-10(최유진): FR은 "Contient :" 줄을 쓰지 않는다 — 원재료 목록이 있으면 알레르기는 목록 안 강조로만 밝히고 "contains" 문구는 목록이 없을 때만 쓴다(EU 1169/2011 제21조, 집행위 알레르기 고시).
+// 알레르기 줄에는 자발적 혼입 가능 문구(Peut contenir, 제36조)만 남는다. SG는 SFA가 "Contains" 문구를 허용하므로 구체 이름으로 유지한다.
+export function direct_allergen_names(country: 'fr' | 'sg', summary: AllergenSummary): string[] {
   const names = allergen_names[country];
-  const direct = summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).map(g => names[g.group] ?? g.group);
+  return [...new Set(summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).flatMap(g => {
+    const specific = [...new Set(g.sources.filter(s => s.confirmed && s.raw).map(s => local_name(s.raw as string, country)).filter((x): x is string => Boolean(x)))];
+    return specific.length ? specific : [names[g.group] ?? g.group];
+  }))];
+}
+export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
+  const direct = country === 'fr' ? [] : direct_allergen_names(country, summary);
   const cross_texts = [...new Set(summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => (c.text ?? c.source) as string))];
   const lines: string[] = [];
-  if (direct.length) lines.push(country === 'fr' ? `Contient : ${direct.join(', ')}.` : `Contains: ${direct.join(', ')}.`);
+  if (direct.length) lines.push(`Contains: ${direct.join(', ')}.`);
   lines.push(...cross_texts);
   return lines.join('\n');
+}
+// 2026-12-10(최유진): FR에서 직접 함유 알레르기만 있고 혼입 가능 문구가 없으면 알레르기 줄은 비운다(원재료 목록 강조로 표시). 확인 문제가 있으면 보류.
+export const fr_direct_in_ingredients = (country: 'fr' | 'sg', summary: AllergenSummary): boolean => country === 'fr' && summary.direct.some(g => g.listed);
+function fr_direct_row(row: DraftRow, summary: AllergenSummary, blocked: boolean): DraftRow {
+  return { ...row, text: '', emphasis: undefined, meaning: null, status: blocked ? 'pending' : 'candidate', source_fill: undefined, ai: undefined,
+    reason: blocked ? `알레르기 확인 필요 · ${summary.issues[0] ?? '원재료 미확인'}` : '직접 함유 알레르기는 원재료 목록 안에 굵게 표시(EU 1169/2011 제21조) · 별도 "Contient" 줄 없음' };
 }
 // 12/10(최종 개발 마무리 3·8): AI 없이도 만들 수 있는 알레르기 줄 — 직접 함유 등록값 + 알레르기 이름 목록 교차접촉(예: "대두, 밀")을 현지어 문구로 바꾼다.
 // 확인된 자유 문장 교차접촉이 있으면(AI 번역 필요) null을 돌려 기존 흐름(원문 + 번역 필요)을 따른다. 모든 원재료의 알레르기 상태가 확인 완료이고 알레르기 문구가 필요 없으면(함유·교차접촉 없음) 줄을 비운 채 확인된 줄로 둔다.
@@ -377,6 +413,7 @@ export function deterministic_allergen_row(product: MappedProduct, country: 'fr'
   const all_confirmed = product.components.length > 0 && product.components.every(c => c.ingredients_confirmed && c.ingredients.length > 0);
   const text = build_allergen_line(country, summary);
   const blocked = summary.issues.length > 0 || !all_confirmed;
+  if (!text && fr_direct_in_ingredients(country, summary)) return fr_direct_row(row, summary, blocked);
   if (!text) return summary.status_cleared && !blocked
     ? { ...row, text: '', emphasis: undefined, meaning: null, status: 'candidate', reason: '원재료별 알레르기 상태 확인 완료(알레르기 해당 없음) · 라벨 알레르기 줄 생략', source_fill: undefined, ai: undefined }
     : null;
@@ -430,6 +467,7 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
       const text = build_allergen_line(draft.country, summary);
       const blocked = summary.issues.length > 0 || !all_confirmed;
       // 12/8(번역 1차 개선): 등록 알레르기가 있는데 이 나라 표시 목록 밖 분류뿐이면 라벨 문구를 만들지 않는다. 등록값(한국어 원문)은 지우지 않고 보류로 남기며(미번역 표시), 표시 필요 여부는 확인이 필요하다고 알린다.
+      if (!text && fr_direct_in_ingredients(draft.country, summary)) return fr_direct_row(row, summary, blocked);
       if (!text && summary.status_cleared && !blocked) return { ...row, text: '', emphasis: undefined, meaning: null, status: 'candidate', reason: '원재료별 알레르기 상태 확인 완료(알레르기 해당 없음) · 라벨 알레르기 줄 생략', source_fill: undefined, ai: undefined };
       if (!text) { const unlisted = summary.direct.length > 0 && !summary.direct.some(g => g.listed); return { ...row, status: 'pending', reason: [unlisted ? '등록 알레르기가 이 나라 표시 목록 밖 분류뿐 · 라벨 문구 미생성 · 등록값 한국어 원문 보존 · 표시 필요 여부 확인 필요' : null, summary.issues[0] ?? (unlisted ? null : '직접 함유 후보 없음 · 없음 확정 불가 · 확인 필요')].filter(Boolean).join(' · ') }; }
       return { ...row, text, emphasis: undefined, meaning: null, status: blocked ? 'pending' : 'candidate',

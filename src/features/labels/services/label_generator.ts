@@ -45,18 +45,14 @@ const names = {
 } as const;
 type RowKey = keyof typeof names;
 
-// 검토용 제한 어휘: 등록 원문과 일치할 때만 사용. 일반 AI 번역은 아직 연결하지 않는다.
-const known_names: Record<string, { fr: string; ko: string }> = {
-  'Test Tteokbokki': { fr: 'Tteokbokki de test', ko: '테스트 떡볶이' },
-};
 export function generate_draft(product: MappedProduct, country: LabelCountry, pack: LabelPack): LabelDraft {
   const rows: DraftRow[] = [];
   function add(key: RowKey, value = '', meaning: string | null = null, reason = '원자료 및 국가별 적용 조건 확인 필요') {
     const n = names[key]; rows.push({ key, title: n[country === 'fr' ? 0 : 1], label_ko: n[2], text: value, meaning, status: value ? 'candidate' : 'pending', reason });
   }
   const en = product.product_name.en;
-  const known = typeof en === 'string' && Object.hasOwn(known_names, en) ? known_names[en] : undefined;
-  const name = typeof en === 'string' ? (country === 'sg' ? en : known?.ko === product.product_name.ko ? known.fr : '') : '';
+  // 2026-12-10 최유진(4단계): 테스트 제품 한 개만 위한 고정 프랑스어 이름표(known_names)를 지웠다. FR 제품명은 AI 번역·직접 입력으로만 채운다.
+  const name = typeof en === 'string' && country === 'sg' ? en : '';
   add('product_name', name, name ? product.product_name.ko : null, name ? '등록 제품명 기반 검토용 문구 · 법정 식품명 확인 필요' : '확인된 제품명 또는 현지어 번역 필요');
   const raw = product.net_content.confirmed;
   const amount = raw && typeof raw === 'object' && 'value' in raw && 'unit' in raw ? raw : null;

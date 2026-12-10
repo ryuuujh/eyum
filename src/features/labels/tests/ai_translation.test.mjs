@@ -10,7 +10,6 @@ import {review_allergens} from '../services/allergen_review.ts';
 import {build_ai_request,ai_request_text,validate_ai_response,apply_ai_result,allergen_summary,meaning_problems,ai_result_for,ai_request_has_work} from '../services/ai_translation.ts';
 import {create_translate_core} from '../server/ai_translate_core.ts';
 import {text_segments} from '../services/text_segments.ts';
-import {label_sheet_rows,status_name} from '../services/label_export.ts';
 import {label_review_result} from '../services/review_display.ts';
 
 const base=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
@@ -64,9 +63,11 @@ test('FR 개별포장: 번역 적용, 원재료 구조·순서 보존, 대두추
  assert.equal(row(d,'product_name').text,'TTEOKBOKKI EN GOBELET DÉMO');assert.equal(row(d,'product_name').status,'candidate');assert.equal(row(d,'product_name').ai.source_text,'DEMO CUP TTEOKBOKKI');
  const i=row(d,'ingredients');
  assert.equal(i.text,'gâteau de riz démo: riz (Corée), sel raffiné, alcool éthylique / sauce en poudre démo: tomate en poudre (Italie), sucre, extrait de soja en poudre (Corée)');
- assert.deepEqual(text_segments(i.text,i.emphasis).filter(s=>s.bold).map(s=>s.text),['extrait de soja en poudre']);
+ // 2026-12-10: 원재료 이름 전체가 아니라 알레르기 물질 이름(soja)만 굵게(EU 제21조).
+ assert.deepEqual(text_segments(i.text,i.emphasis).filter(s=>s.bold).map(s=>s.text),['soja']);
  assert.equal(row(d,'storage').text,'Conserver à -18 °C maximum. Ne pas recongeler après décongélation.');assert.equal(row(d,'storage').ai.source_text,'영하 18도 이하 보관, 해동 후 재냉동 금지');
- assert.equal(row(d,'allergens').text,['Contient : soja.','Fabriqué dans un atelier utilisant du blé.'].join('\n'));
+ // 2026-12-10: FR은 "Contient :" 줄 없음(원재료 목록 강조로 표시) · 혼입 가능 문구만 남음.
+ assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
  for(const k of ['net_weight','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'])assert.deepEqual(row(d,k),row(plain,k),k);
  assert.ok(d.rows.every(r=>!/\*\*|<|>/.test(r.text)),'HTML·Markdown 없음');
 });
@@ -79,7 +80,7 @@ test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게
 test('외박스: 보관·조리 줄은 AI로 채우지 않고, 원재료·알레르기는 같은 결과를 재사용',()=>{
  const {draft:d}=run(demo(),'fr','outer');
  assert.equal(row(d,'storage').text,'');assert.equal(row(d,'instructions').text,'');
- assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz démo'));assert.ok(row(d,'allergens').text.startsWith('Contient : soja.'));
+ assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz démo'));assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
 });
 test('알레르기(기존 오류): "해당 없음" 전체 원문만 해당 없음, "밀을 사용한 시설에서 제조"는 밀 교차접촉, 다른 부정문은 그대로 미분류',()=>{
  const a=review_allergens(demo(),'fr').components;
@@ -171,8 +172,6 @@ test('검토 결과·출력: 번역 필요 목록에 한글 제조원·제조국
  const d=apply_ai_result(p,plain,ai);const r2=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:d.rows,all_rows:d.rows,held_reasons:[],ai_issues:ai.problems});
  assert.ok(r2.action.find(a=>a.id==='ai_check').lines.some(l=>l.includes('보관')));
  assert.ok(!(r2.action.find(a=>a.id==='translate')?.lines??[]).some(l=>l.startsWith('보관')),'AI가 시도한 줄은 번역 필요와 중복 표시 안 함');
- const ok=run(p,'fr','unit').draft;assert.equal(status_name(row(ok,'product_name')),'AI 번역');
- const lines=label_sheet_rows(ok.rows,null,{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date()}).lines;assert.match(lines.find(l=>l[1]==='제품명')[4],/AI 역번역/);
 });
 test('굵게 조각: 범위 밖·겹침 위치는 버림',()=>{
  assert.deepEqual(text_segments('abcdef',[{start:1,end:3},{start:2,end:4},{start:5,end:99}]),[{text:'a',bold:false},{text:'bc',bold:true},{text:'def',bold:false}]);

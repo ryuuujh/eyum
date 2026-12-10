@@ -145,7 +145,7 @@ test('45 화면 연결(소스 검사): 불러오기는 run_open을 거치고, �
 });
 
 // ───── 46: 제조일 없는 수동 소비기한 보존 ─────
-const production=(c='fr',k='unit',over={})=>{const p=demo_product();return {...empty_production(p,c,k),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',lot:{value:'L1',confirmed:true},
+const production=(c='fr',k='unit',over={})=>{const p=demo_product();return {...empty_production(p,c,k),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',lot:{value:'L1',confirmed:true},
  local_parties:[{...empty_local_party(c),role:'importer',name:{value:'Importer Co',confirmed:true},address:{value:c==='fr'?'1 rue de Paris, Paris':'1 Raffles Place, Singapore',confirmed:true}}],...over};};
 const entry=(value,confirmed=true)=>({value,confirmed});
 const off_with_manual=(c,k,over={})=>production(c,k,{manufactured_enabled:false,manufactured_at:entry(''),expiry_at:entry('2027-06-30'),...over});

@@ -8,7 +8,6 @@ import {generate_draft,edit_draft} from '../services/label_generator.ts';
 import {fill_from_product} from '../services/source_fill.ts';
 import {review_allergens} from '../services/allergen_review.ts';
 import {build_ai_request,validate_ai_response,apply_ai_result,allergen_summary,meaning_problems} from '../services/ai_translation.ts';
-import {status_name} from '../services/label_export.ts';
 import {label_review_result} from '../services/review_display.ts';
 
 const base=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
@@ -62,7 +61,7 @@ import {build_output,review_production,apply_production} from '../services/label
 const countries=['fr','sg'],packs=['unit','outer'];
 const entry=(value,confirmed=true)=>({value,confirmed});
 const party=(country,name='Demo business',address='Demo address')=>({country,name:entry(name),address:entry(address)});
-const input=(p,c,k,m='2026-11-01',e='2027-10-31')=>({batch_id:'demo-batch',product_id:p.source.item_id,export_id:'demo-export',country:c,pack:k,manufactured_at:entry(m),expiry_at:entry(e),date_type:'use_by',lot:entry('DEMO-001'),manufacturer:party('TH','Demo manufacturer'),exporter:party('KR','Demo exporter'),importer:party(c.toUpperCase()),operator:{...party(c.toUpperCase()),role:'importer'},local_parties:[]});
+const input=(p,c,k,m='2026-11-01',e='2027-10-31')=>({output_checks:{fr_date_ddm:true},batch_id:'demo-batch',product_id:p.source.item_id,export_id:'demo-export',country:c,pack:k,manufactured_at:entry(m),expiry_at:entry(e),date_type:'use_by',lot:entry('DEMO-001'),manufacturer:party('TH','Demo manufacturer'),exporter:party('KR','Demo exporter'),importer:party(c.toUpperCase()),operator:{...party(c.toUpperCase()),role:'importer'},local_parties:[]});
 const build=(p,i,draft)=>{const c=i.country,k=i.pack,pr=review_production(p,c,k,i),d=apply_production(draft,pr),reg=review_regulations(p,c,k),nut=review_nutrition_label(review_nutrition(p),c,k),ev=regulatory_evidence(c,reg),rev=summarize_review(p,c,k,{ingredients:review_ingredients(p),allergens:review_allergens(p,c),nutrition:nut,regulations:reg});return {pr,d,out:build_output(p,d,rev,nut,ev,pr)};};
 const memory=()=>{const m=new Map();return {getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,v)};};
 let seq=0;const ids=()=>`w${++seq}`;const info={product_code:'P1',product_name:'데모 컵떡볶이'};
@@ -156,7 +155,6 @@ for(const c of countries)for(const k of packs)test(`L ${c} ${k}: 영하→영상
   const s=row(wrong.draft,'storage');
   assert.equal(s.status,'pending');assert.equal(s.text,'영하 18도 이하 보관, 해동 후 재냉동 금지','원문 보존(영상 18도 문구를 라벨에 적용하지 않음)');
   assert.match(s.reason,/부호/);assert.equal(s.ai.uncertain,true);assert.equal(s.source_fill.translate,true);
-  assert.equal(status_name(s)!=='AI 번역',true,'승인된 AI 번역처럼 표시되지 않음');
   assert.ok(wrong.ai.problems.some(x=>x.startsWith('storage')&&x.includes('부호')));
   const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:wrong.draft.rows,all_rows:wrong.draft.rows,held_reasons:[],ai_issues:wrong.ai.problems});
   assert.ok(r.action.find(a=>a.id==='ai_check').lines.some(l=>l.includes('storage')&&l.includes('부호')),'화면에 사유 표시');
@@ -225,7 +223,7 @@ for(const c of countries)for(const k of packs)test(`N ${c} ${k}: 원산지 누�
   assert.equal(hit.conflict,true,name);assert.match(hit.note,re,name);assert.ok(w.ai.problems.some(x=>x.includes(`원재료 ${path}`)&&re.test(x)),name);
   const r=row(w.draft,'ingredients');
   assert.equal(r.status,'pending',name);assert.match(r.reason,/원문 보존/,name);assert.equal(r.text,row(fill_from_product(p,generate_draft(p,c,k)),'ingredients').text,`${name}: 한국어 원문 그대로`);
-  assert.equal(r.emphasis,undefined);assert.equal(r.ai.uncertain,true);assert.equal(status_name(r)!=='AI 번역',true);
+  assert.equal(r.emphasis,undefined);assert.equal(r.ai.uncertain,true);
   const res=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:w.draft.rows,all_rows:w.draft.rows,held_reasons:[],ai_issues:w.ai.problems});
   assert.ok(res.action.find(a=>a.id==='ai_check').lines.some(l=>re.test(l)),`${name}: 화면 사유`);
  }

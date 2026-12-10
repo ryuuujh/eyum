@@ -11,7 +11,7 @@ const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('
 const src=file=>readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
 const entry=(value,confirmed=true)=>({value,confirmed});
 const countries=['fr','sg'];
-const base=(country,over={})=>{const p=product();return {...empty_production(p,country,'unit'),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
+const base=(country,over={})=>{const p=product();return {...empty_production(p,country,'unit'),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
   local_parties:[{...empty_local_party(country),role:'importer',name:entry('Importer'),address:entry('1 Road, City')}],...over};};
 const exporter=(over={})=>({name:entry('Hyeum'),address:entry('1 Seoul-ro, Korea'),country:'KR',...over});
 
@@ -45,12 +45,17 @@ test('기한 수동 정정: 필수 빈칸(비어 있으면 기한 요구)·체�
   assert.equal(expiry_on_date_change(prev,{...prev,lot:entry('Z')},'12개월',true).input.expiry_at.value,'2027-03-15','다른 입력 변경은 수동 기한 유지');
  }
 });
-test('수동 정정한 기한이 라벨 문구가 된다: FR "À consommer jusqu’au", SG "Use by"',()=>{
+test('수동 정정한 기한이 라벨 문구가 된다: FR "À consommer jusqu’au", SG "USE BY"',()=>{
  const p=product();
- const fr=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')}));
+ // 2026-12-10(레퍼런스 대조): FR 문구는 한국 기한 종류가 아니라 담당자가 고른 EU 기한 종류(DLC·DDM)로 정한다.
+ const fr=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{fr_date_dlc:true}}));
  assert.equal(fr.values.expiry_date,'À consommer jusqu’au : 15/03/2027');
+ const fr_ddm=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{fr_date_ddm:true}}));
+ assert.equal(fr_ddm.values.expiry_date,'À consommer de préférence avant le : 15/03/2027','한국 소비기한이어도 DDM을 고르면 DDM');
+ const fr_none=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{}}));
+ assert.equal(fr_none.values.expiry_date,'');assert.ok(fr_none.reasons.some(r=>r.includes('프랑스 기한 종류(DDM·DLC) 선택 필요')));
  const sg=review_production(p,'sg','unit',base('sg',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')}));
- assert.equal(sg.values.expiry_date,'Use by: 15/03/2027');
+ assert.equal(sg.values.expiry_date,'USE BY 15/03/2027','2026-12-10(2단계): 싱가포르 식품규정 10(2) 문구 그대로');
 });
 
 // ───── 2. 로트 번호 표시 선택 ─────

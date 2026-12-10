@@ -4,7 +4,7 @@
 //   - 번역 후: row.text = 검증된 번역문, row.ai = { source_text: 원문, back_ko: 한국어 역번역, ... }
 //   - 미리보기 팝업에서 현지어 문구를 직접 확정한 줄: source_fill.translate=false (다시 번역하지 않음)
 // 번역이 실패·미승인·미검증(검증 충돌)이면 문구를 바꾸지 않는다(원문 삭제 없음). 오래된 응답은 원문이 달라져 있으면 적용하지 않는다.
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { edit_draft } from './label_generator.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { clearly_english } from './ai_checks.ts';

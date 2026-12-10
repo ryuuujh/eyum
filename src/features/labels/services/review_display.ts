@@ -2,7 +2,7 @@ import type { regulatory_evidence } from './regulatory_evidence';
 import type { DraftReview } from './draft_review';
 import type { ProductionInput, ProductionReview } from './label_output';
 import type { DraftRow } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { note_needs_translation, note_source_text } from './precaution_note.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in } from './ai_checks.ts';
@@ -51,11 +51,14 @@ export const product_value_keys = ['net_weight', 'count', 'unit_quantity', 'gros
 // 라벨 필수 사항(생산분·사업자)·제품 관리에서 채우는 줄. 빨간 칸·제품 관리 항목으로 드러나므로 문구 확인 목록에서 뺀다.
 export const form_row_keys = ['production_date', 'expiry_date', 'lot', 'origin', 'manufacturer', 'exporter', 'importer', 'operator', 'nutrition'];
 // 국가·품목별 표시 의무가 확인되지 않아 모든 제품에 강제하지 않는 선택 문구.
-export const optional_row_keys = ['precaution'];
+// 2026-12-10 최유진(3단계): 수출자도 입력 화면에서 "(선택)"이고 두 나라 모두 필수 표시 항목이 아니다(FR 제9조 제1항 (h)·SG 5(4)(e)는 식품사업자·현지 수입자) → 비어 있으면 라벨에서 줄을 뺀다(자리표시로 인쇄하지 않음).
+export const optional_row_keys = ['precaution', 'exporter'];
 // 생산분 검토 사유가 가리키는 라벨 필수 사항 영역. 그 영역에 빨간 칸이 있으면 같은 원인이라 반복하지 않는다.
 type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
 export function production_area(reason: string): Area {
   if (/수출자/.test(reason)) return 'exporter';
+  // 2026-12-10(레퍼런스 대조): FR 기한 종류 미선택은 출력 전 확인 사유(output_check_problems)가 같은 원인을 이미 보여 준다 → 한 번만 보이게 일반 안내로 분류.
+  if (/^프랑스 기한 종류/.test(reason)) return 'other';
   // 12/9(59): LOT 생략 불가 사유는 문구에 "기한"이 들어가도 기한 빈칸(빨간 칸)과 같은 원인이 아니므로 로트 영역으로 분류해 항상 표시한다.
   if (/^(?:로트 번호 생략 불가|LOT 번호 미입력)/.test(reason)) return 'lot';
   if (/제조일|기한/.test(reason)) return 'date';

@@ -14,8 +14,6 @@ import {final_save_blockers,final_reasons_for,registered_allergen_omissions} fro
 import {run_save} from '../services/save_session.ts';
 import {review_nutrition} from '../services/nutrition_review.ts';
 import {review_nutrition_label} from '../services/nutrition_label.ts';
-import {label_sheet_rows} from '../services/label_export.ts';
-import {review_text} from '../services/pdf_review.ts';
 import {local_work_repository} from '../services/work_repository.ts';
 import {create_work_store} from '../services/label_storage.ts';
 import {supabase_work_repository} from '../services/supabase_work_repository.ts';
@@ -165,36 +163,36 @@ test('35 최종 저장 판단과 저장 대상의 작업 키 일치: 저장 세�
 
 // ───── 22: FR 영양표 kJ ─────
 const mapped=()=>map_product(validate_product(raw()));
-function complete(){const p=mapped();p.components=p.components.slice(0,1);const c=p.components[0];c.amount=50;c.quantity=2;c.unit='g';c.nutrition.basis='100g';c.nutrition_source_confirmed=true;c.nutrition.values.kcal=200;c.nutrition.values.sodium_mg=400;c.nutrition.values.sugar_g=0;c.nutrition.values.fiber_g=null;p.net_content.confirmed={value:100,unit:'g'};p.source.nutrition.heldReasons=[];p.source.nutrition.total={...c.nutrition.values};p.source.nutrition.per100g={...c.nutrition.values};p.source.nutrition.totalWeightG=100;p.source.nutrition.eu={kj:837,salt_g:1};return p;}
+function complete(){const p=mapped();p.components=p.components.slice(0,1);const c=p.components[0];c.amount=50;c.quantity=2;c.unit='g';c.nutrition.basis='100g';c.nutrition_source_confirmed=true;c.nutrition.values.kcal=200;c.nutrition.values.sodium_mg=400;c.nutrition.values.sugar_g=0;c.nutrition.values.fiber_g=0;p.net_content.confirmed={value:100,unit:'g'};p.source.nutrition.heldReasons=[];p.source.nutrition.total={...c.nutrition.values};p.source.nutrition.per100g={...c.nutrition.values};p.source.nutrition.totalWeightG=100;p.source.nutrition.eu={kj:837,salt_g:1};return p;}
 const energy=(p,c,k='unit')=>review_nutrition_label(review_nutrition(p),c,k).rows.find(r=>r.key==='energy').value;
 test('22 FR 영양표 에너지: 원자료에 확인된 kJ가 있으면 "kJ / kcal"로 함께 표시하고, 없거나 어긋나면 kJ를 만들어 내지 않으며 미확인은 0으로 표시하지 않는다. SG·소수점 표시는 그대로',()=>{
- assert.equal(energy(complete(),'fr'),'837 kJ / 200 kcal');assert.equal(energy(complete(),'sg'),'200 kcal','SG는 기존 표시');
- const fr=review_nutrition_label(review_nutrition(complete()),'fr','unit');assert.deepEqual(fr.rows.map(r=>r.name),['Énergie','Matières grasses','dont acides gras saturés','Glucides','dont sucres','Protéines','Sel'.length?fr.rows[6].name:'']);
+ // 2026-12-10: FR 에너지는 원자료 kJ(837 = 200 kcal×4.184)가 아니라 부속서 XIV 재계산 37×0.7+17×44.5+17×4.6=860.6→861 kJ, 9×0.7+4×44.5+4×4.6=202.7→203 kcal. SG는 제공량 자료가 없어 보류.
+ assert.equal(energy(complete(),'fr'),'861 kJ / 203 kcal');assert.equal(energy(complete(),'sg'),null,'SG 제공량 자료 없음');
+ const fr=review_nutrition_label(review_nutrition(complete()),'fr','unit');assert.deepEqual(fr.rows.map(r=>r.name),['Énergie','Matières grasses','dont acides gras saturés','Glucides','dont sucres','Fibres alimentaires','Protéines','Sel']);
  assert.equal(fr.rows.find(r=>r.key==='sugar_g').value,'0 g','확인된 0은 0으로');assert.equal(fr.rows.find(r=>r.key==='fat_g').value!==null,true);
- const missing_kj=complete();missing_kj.source.nutrition.eu={kj:null,salt_g:1};assert.equal(energy(missing_kj,'fr'),null,'원자료 kJ 없음: 환산해 만들지 않고 표를 보류(기존 정책)');
- const no_eu=complete();no_eu.source.nutrition.eu=null;assert.equal(energy(no_eu,'fr'),null);
- const wrong=complete();wrong.source.nutrition.eu={kj:900,salt_g:1};assert.equal(energy(wrong,'fr'),null,'kcal 재계산과 어긋난 kJ는 표시하지 않음');
+ // 원자료 kJ는 라벨에 쓰지 않는다: 없거나 어긋나도 부속서 XIV 계산값을 쓴다. 원자료 kcal이 없어도 지방·탄수화물·단백질·식이섬유로 계산한다.
+ const missing_kj=complete();missing_kj.source.nutrition.eu={kj:null,salt_g:1};assert.equal(energy(missing_kj,'fr'),'861 kJ / 203 kcal');
+ const wrong=complete();wrong.source.nutrition.eu={kj:900,salt_g:1};assert.equal(energy(wrong,'fr'),'861 kJ / 203 kcal','원자료 kJ 무시');
  const no_kcal=complete();no_kcal.components[0].nutrition.values.kcal=null;no_kcal.source.nutrition.total.kcal=null;no_kcal.source.nutrition.per100g.kcal=null;
- assert.equal(energy(no_kcal,'fr'),null,'kcal 미확인은 0이 아니라 비움(kJ만 단독 표시하지 않음)');
+ assert.equal(energy(no_kcal,'fr'),'861 kJ / 203 kcal','원자료 kcal 없이도 계산');
+ const no_fat=complete();no_fat.components[0].nutrition.values.fat_g=null;no_fat.source.nutrition.total.fat_g=null;no_fat.source.nutrition.per100g.fat_g=null;
+ assert.equal(energy(no_fat,'fr'),null,'계산에 필요한 값이 없으면 0이 아니라 비움');
  assert.equal(energy(complete(),'fr','outer'),energy(complete(),'fr','unit'),'외박스는 같은 완제품의 확인된 수치만 개별포장과 동일하게 표시(12/10 실제 팀 제품 검증 반영 · 적용 범위는 확인 필요로 유지)');
  const r=review_nutrition(complete());assert.equal(r.energy_kj_supplied,837);assert.equal(r.energy_kj_estimate,836.8000000000001,'환산 추정은 참고값으로만 남음');
 });
-test('22 화면 미리보기·검토 PDF·엑셀/실규격 PDF 입력(label_sheet_rows)·저장본이 같은 영양 값을 쓴다(A+B/A/B는 같은 영양 줄을 나눌 뿐). 기존(kcal만) 저장본도 그대로 열린다',async()=>{
+test('22 화면 미리보기·저장본이 같은 영양 값을 쓴다(A+B/A/B는 같은 영양 줄을 나눌 뿐, 4단계: A4 검토 PDF·엑셀 검사는 코드 삭제로 뺌). 기존(kcal만) 저장본도 그대로 열린다',async()=>{
  const p=complete(),a=ctx(p,'fr','unit'),out=a.output();
- const e=out.nutrition.rows.find(r=>r.key==='energy');assert.equal(e.value,'837 kJ / 200 kcal');
- assert.ok(review_text(out).some(l=>l.includes('Énergie (열량): 837 kJ / 200 kcal')),'검토 PDF(A4) 데이터');
- const meta={product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-08T01:00:00Z')};
- assert.deepEqual(label_sheet_rows(out.draft.rows,out.nutrition,meta).nutrition_rows.find(r=>r[0]==='Énergie'),['Énergie','열량','837 kJ / 200 kcal'],'엑셀·실규격 PDF(A+B·A·B 나누기 이전 같은 영양정보 덩어리) 입력');
- const ws=src('components/label_sheet.tsx');assert.ok(ws.includes('<td>{n.value ?? placeholder}</td>'),'미리보기는 같은 줄 값을 그대로 표시(별도 변환 없음)');
+ const e=out.nutrition.rows.find(r=>r.key==='energy');assert.equal(e.value,'861 kJ / 203 kcal');
+ const ws=src('components/label_sheet.tsx');assert.ok(ws.includes('<td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td>'),'미리보기는 같은 줄 값을 그대로 표시(별도 변환 없음) · 2026-12-10(3단계): 빈 수치 자리표시에 실제 부착용 차단 표식만 붙임');
  // 저장·복원(모의 브라우저 저장소): 값 보존
  const m=new Map(),repo=local_work_repository(create_work_store({getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)},()=>'w1'));
  const saved=await repo.save('temp',info,a.original,out,new Date('2026-12-08T01:00:00Z'),undefined,null);const back=await repo.open(saved.work.id);
- assert.equal(back.saved.current.nutrition.rows.find(r=>r.key==='energy').value,'837 kJ / 200 kcal');
+ assert.equal(back.saved.current.nutrition.rows.find(r=>r.key==='energy').value,'861 kJ / 203 kcal');
  // 이전 형식(kcal만)으로 저장된 출력도 같은 구조라 열린다
  const old=structuredClone(out);old.nutrition.rows.find(r=>r.key==='energy').value='200 kcal';const m2=new Map(),repo2=local_work_repository(create_work_store({getItem:k=>m2.get(k)??null,setItem:(k,v)=>m2.set(k,v)},()=>'w2'));
  const s2=await repo2.save('temp',info,a.original,old,new Date('2026-12-08T01:00:00Z'),undefined,null);assert.equal((await repo2.open(s2.work.id)).saved.current.nutrition.rows.find(r=>r.key==='energy').value,'200 kcal','저장본 값은 임의로 바꾸지 않음');
  // SG 회귀
- const sg=ctx(complete(),'sg','unit').output();assert.equal(sg.nutrition.rows.find(r=>r.key==='energy').value,'200 kcal');assert.equal(sg.nutrition.rows.length,9);
+ const sg=ctx(complete(),'sg','unit').output();assert.equal(sg.nutrition.rows.find(r=>r.key==='energy').value,null,'SG 제공량 자료 없음');assert.equal(sg.nutrition.rows.length,9);
 });
 
 // ───── 08·09: 실규격 PDF 부착 면적 오류 ─────

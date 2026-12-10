@@ -1,10 +1,10 @@
 // 12/8 박진혁(번역·한국어 뜻 1차 개선): 라벨 미리보기의 한국어 뜻 표시와 "미번역" 판정을 화면(React)과 분리한 순수 함수.
-// 화면(label_sheet.tsx)·미리보기 인쇄(label_export.ts)·검토 PDF(pdf_review*.ts)·엑셀이 같은 판정을 쓰게 한다.
+// 화면(label_sheet.tsx)·실규격 PDF(label_export.ts 표식)·최종 저장 검사가 같은 판정을 쓰게 한다.
 // 원칙: 실제로 있는 한국어(등록값·한국어 원문·검증을 통과해 줄에 붙은 AI 역번역)만 보여 주고 없으면 임의로 만들지 않는다.
 //  - 직접 편집(edit_draft)은 줄의 한국어 뜻과 AI 정보를 지우므로, 줄에 AI 정보가 남아 있다면 현재 표시 문구에 대응하는 값이다(직접 입력 문구를 AI가 번역해 붙인 경우). 과거 역번역이 편집 뒤 문구에 재사용되지 않는다.
 //  - AI 역번역은 AI가 만든 값이라 법령·의미 검증 완료가 아니다(보조 확인용).
 import type { DraftRow } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { note_untranslated } from './precaution_note.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { language_guess } from './ai_checks.ts';
