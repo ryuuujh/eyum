@@ -257,7 +257,7 @@ export function EventFormDialog({
     set_submit_error("");
     set_saving(true);
     try {
-      on_saved(await (event ? update_event(event.id, form) : create_event(form, author)));
+      on_saved(await (event ? update_event(event.id, form, event.updated_at) : create_event(form, author)));
     } catch (error) {
       // 저장 실패: 성공 표시를 하지 않고 입력을 그대로 둔다
       set_submit_error(error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.");

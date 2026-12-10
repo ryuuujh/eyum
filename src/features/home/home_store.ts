@@ -10,7 +10,7 @@
 // 개발용 예시 데이터는 넣지 않는다. 비어 있으면 빈 상태를 보여 준다.
 import { useMemo, useSyncExternalStore } from "react";
 import { account_client } from "../login_management/account_session";
-import { create_team_store, HomeStoreError, new_id, normalize_event, type CustomKind, type StoredEvent, type TeamData } from "./home_db";
+import { create_team_store, edited_elsewhere, HomeStoreError, new_id, normalize_event, type CustomKind, type StoredEvent, type TeamData } from "./home_db";
 import {
   cities,
   currencies,
@@ -237,11 +237,13 @@ export async function create_event(input: EventInput, author: string): Promise<S
   return saved;
 }
 
-export async function update_event(id: string, input: EventInput): Promise<StoredEvent> {
-  if (team_mode) return team.update_event(id, input);
+/** opened_updated_at: 수정 창을 열 때 본 일정의 updated_at. 그 사이 다른 곳에서 먼저 저장했으면 덮어쓰지 않는다 (PR #51 검토) */
+export async function update_event(id: string, input: EventInput, opened_updated_at?: string): Promise<StoredEvent> {
+  if (team_mode) return team.update_event(id, input, opened_updated_at);
   const list = parse_events(parse_json(read_raw(keys.events)));
   const before = list.find((event) => event.id === id);
   if (!before) throw new HomeStoreError("이미 삭제된 일정입니다.");
+  if (opened_updated_at && before.updated_at && before.updated_at !== opened_updated_at) throw new HomeStoreError(edited_elsewhere.replace("다른 팀원이", "다른 창에서"));
   const saved: StoredEvent = { ...before, ...normalize_event(input), updated_at: new Date().toISOString() };
   write(keys.events, list.map((event) => (event.id === id ? saved : event)));
   return saved;

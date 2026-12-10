@@ -2656,3 +2656,10 @@
 - 테스트: home_team_store_test 6/6, products_nutrition_import_test 55/55(제품 관리 알림에만 토큰이 붙는 검사 포함), regulations_account_notice_test 4/4 통과.
 - 실행 중인 개발 서버에서 `/`(HOME)·`/certificates` 응답 200, `/api/products/notices` 200.
 - 미검증: 화면에서 '이어서 할 작업'에 CoA 작성 중 번역본이 실제로 뜨는지 눈으로 확인, 팀 DB 모드·로그인한 계정의 알림 토큰 전달.
+
+## 2026-12-10 / HOME PR #51 리뷰 반영
+- `git apply --check` 후 적용, 충돌 없음(HEAD e20157a).
+- `tests/home_pr51_review_test.mts` 5/5(동시 수정 멈춤·다시 열면 저장, 지운 뒤 수정, 같은 사람 연속 수정 통과, 팀원 표시 없는 계정, product_writer만 있는 계정), `tests/home_team_store_test.mts` 6/6.
+- `npx tsc --noEmit -p .`·`npx eslint src/features/home tests/home_pr51_review_test.mts` 통과.
+- `update_event` 호출처는 `event_dialogs.tsx` 한 곳뿐임을 확인, 수정 창의 일정이 열 때의 값으로 고정됨을 코드로 확인.
+- 미검증: 브라우저에서 두 계정으로 동시 수정 안내 눈으로 확인(검토자는 확인함), 실제 팀 DB, 고치기 전 코드에서 새 시험이 실패하는지(검토자 확인 내용만 있음).

@@ -14,6 +14,12 @@ import { is_note_tab } from "./note_tabs";
 
 export class HomeStoreError extends Error {}
 
+/** 수정 창을 연 뒤 다른 팀원(또는 다른 창)이 같은 일정을 먼저 저장했을 때 */
+export const edited_elsewhere = "다른 팀원이 이 일정을 먼저 고쳐 저장했습니다. 덮어쓰지 않았습니다. 창을 닫고 바뀐 내용을 확인한 뒤 다시 수정해 주세요.";
+
+/** 로그인은 했지만 혜윰 팀원 표시(app_metadata.eyum_member)가 없는 계정 */
+export const not_member_text = "혜윰 팀원으로 지정되지 않은 계정입니다. 관리자에게 팀원 지정(eyum_member)을 요청해 주세요.";
+
 export type StoredEvent = EventInput & {
   id: string;
   /** 작성자 이름 (팀 DB: 계정 ID를 이름으로 바꾼 값. 이름을 모르면 빈 글자) */
@@ -106,6 +112,8 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   let started = false;
   /** 지금 로그인한 사람 (name: 이름 조회 함수가 없거나 실패해도 내 이름은 보이게) */
   let user: { id: string; name: string } | null = null;
+  /** 로그인했지만 팀원 표시가 없는 계정: 읽지 않고 안내만 보인다 */
+  let not_member = false;
   let status: TeamStatus = "loading";
   let message = "";
   let events: Row[] = [];
@@ -224,7 +232,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   async function load() {
     const db = client;
     const who = user?.id;
-    if (!db || !who) return;
+    if (!db || !who || not_member) return;
     const token = ++load_token;
     const from_version = version;
     try {
@@ -256,7 +264,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     }
   }
 
-  function set_session(session: { user: { id: string; email?: string; user_metadata?: Record<string, unknown> } } | null) {
+  function set_session(session: { user: { id: string; email?: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> } } | null) {
     const next_id = session?.user.id ?? null;
     // 토큰만 새로 받은 경우(같은 사람)는 그대로
     if (next_id === (user?.id ?? null) && (next_id !== null || status === "signed_out")) return;
@@ -265,6 +273,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     notes = [];
     types = [];
     names = {};
+    not_member = false;
     if (!session) {
       user = null;
       status = "signed_out";
@@ -275,6 +284,16 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     const meta = session.user.user_metadata ?? {};
     const name = [meta.display_name, meta.full_name, meta.name].map((value) => text(value).trim()).find(Boolean) ?? "";
     user = { id: session.user.id, name };
+    // 팀원 표시가 없는 계정은 DB(RLS)가 빈 목록만 돌려준다. '일정 없음'으로 보이지 않게 먼저 알린다 (PR #51 검토)
+    // DB와 같은 기준(로그인 토큰의 app_metadata.eyum_member). app_metadata가 없는 세션(시험용 가짜)은 DB 판단에 맡긴다
+    const app = session.user.app_metadata;
+    not_member = Boolean(app && app.eyum_member !== true);
+    if (not_member) {
+      status = "error";
+      message = not_member_text;
+      publish();
+      return;
+    }
     status = "loading";
     message = "";
     publish();
@@ -380,13 +399,27 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
       return saved;
     },
 
-    async update_event(id: string, input: EventInput): Promise<StoredEvent> {
+    /**
+     * opened_updated_at: 수정 창을 열 때 본 일정의 updated_at. 그 사이 다른 팀원이 저장했으면(값이 다르면) 덮어쓰지 않고 멈춘다
+     * (PR #51 검토: 일정은 칸 전부를 보내므로, 그대로 두면 먼저 저장한 팀원의 수정이 말없이 사라짐)
+     */
+    async update_event(id: string, input: EventInput, opened_updated_at?: string): Promise<StoredEvent> {
       const db = await writer();
-      const row = (await send(db.from("home_events").update(event_fields(input)).eq("id", id).is("deleted_at", null).select(event_columns).maybeSingle(), "일정을 저장하지 못했습니다. 다시 시도해 주세요.")) as Row | null;
+      const fallback = "일정을 저장하지 못했습니다. 다시 시도해 주세요.";
+      let request = db.from("home_events").update(event_fields(input)).eq("id", id).is("deleted_at", null);
+      if (opened_updated_at) request = request.eq("updated_at", opened_updated_at);
+      const row = (await send(request.select(event_columns).maybeSingle(), fallback)) as Row | null;
       if (!row) {
-        // 다른 팀원이 먼저 지웠다
-        apply(() => { events = without(events, id); });
-        throw new HomeStoreError("이미 삭제된 일정입니다.");
+        // 다른 팀원이 먼저 지웠거나(목록에서 뺌) 먼저 고쳤다(새 내용으로 바꿔 보이고, 이 창의 입력은 저장하지 않음)
+        const latest = opened_updated_at
+          ? ((await send(db.from("home_events").select(`${event_columns}, deleted_at`).eq("id", id).maybeSingle(), fallback)) as Row | null)
+          : null;
+        if (!latest || latest.deleted_at) {
+          apply(() => { events = without(events, id); });
+          throw new HomeStoreError("이미 삭제된 일정입니다.");
+        }
+        apply(() => { events = replaced(events, latest); });
+        throw new HomeStoreError(edited_elsewhere);
       }
       apply(() => { events = replaced(events, row); });
       const saved = to_event(row)[0];

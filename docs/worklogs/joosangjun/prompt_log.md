@@ -2773,3 +2773,11 @@
   - `notices_card.tsx`: import는 HOME 쪽 `EmptyState`를 남김(develop의 `account_session` import는 이미 다른 줄에 있음). `fetch_source`는 develop의 `request_home_notice`를 쓰고, HOME이 계정 확인 때 받아 둔 토큰을 넘김(`async () => token`) → 로그인 토큰은 제품 관리 알림 주소에만 붙음. develop의 `NoticesCard`(계정마다 다시 그리기)는 HOME이 `NoticesBell`로 바꾸며 계정별 결과를 따로 두므로 빼고 `NoticesBell`을 남김(화면에서 `NoticesCard`를 쓰는 곳 없음).
   - `work_items_card.tsx`: develop에 `certificates/home_work_items.ts`가 들어와 꺼 두었던 CoA 번역 연결(import·목록 한 줄)을 다시 켬.
 - **남은 점**: 충돌 정리한 파일 `git add`와 병합 커밋·푸시는 담당자가 직접. 팀 DB·두 시연 계정 확인은 미검증.
+
+## 2026-12-10 / HOME PR #51 리뷰 반영 (같은 일정 동시 수정 덮어쓰기 막기, 팀원 아닌 계정 안내)
+- **요청**: PR #51 머지 전 검토(수정 후 머지)의 패치 `pr51_review_fix.patch`와 검토 문서를 읽고 반영.
+- **변경**:
+  - 검토자 패치를 그대로 적용(e20157a 기준, 충돌 없음): `home_db.ts`·`home_store.ts` `update_event`에 수정 창을 연 때의 `updated_at`을 넘겨, 그사이 다른 팀원(브라우저 저장 모드는 다른 창)이 먼저 저장했으면 덮어쓰지 않고 '다른 팀원이 이 일정을 먼저 고쳐 저장했습니다…' 안내 + 목록을 새 내용으로, 지워졌으면 '이미 삭제된 일정입니다.'. `event_dialogs.tsx`가 창을 연 일정의 `updated_at`을 넘김. 로그인 토큰의 `app_metadata.eyum_member`가 true가 아닌 계정(product_writer만 있는 계정 포함)은 DB를 읽지 않고 팀원 지정 안내. 시험 `tests/home_pr51_review_test.mts` 5개, 명세 4장 두 줄.
+  - 확인: 수정 창의 일정은 상세 창을 연 때의 값을 그대로 들고 있어(`home_dashboard.tsx` form 상태), 2분 다시 읽기가 지나도 비교 기준이 바뀌지 않음.
+  - 검토 문서 '명세와 코드가 다른 곳'을 코드에 맞춰 명세 정리: F3('내 일정 보기' 없음), F4(직접 만든 유형은 팀 DB·기본 유형 숨기기만 브라우저, 국가 목록 편집 없음), F5(늘 모든 국가·날짜 묶음·국가 코드 없음·시간은 이번 주까지), F6(팀 DB 저장), 흐름 1(국가별 '관련 일정 없음' 문구 삭제).
+- **남은 점**: 예전 브라우저 저장 일정·메모를 팀 DB로 올릴지는 담당자 결정 대기(미정 유지). PR 본문의 '줄의 국가 코드는 뺐고'는 GitHub에서 '줄 앞 국가 코드를 뺐고(국가 이름은 작은 글씨로 남음)'로 고쳐야 함. 실제 팀 DB·두 계정 확인은 미검증(검토자가 진짜 Postgres + 가짜 로그인 서버로 확인). 커밋·푸시는 담당자가 직접.
