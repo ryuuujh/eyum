@@ -541,16 +541,63 @@
 .history_confirm .actions .history_delete_go { border-color: #9b2c2c; background: #9b2c2c; color: white; }
 .history_confirm .actions button:disabled { opacity: .6; cursor: default; }
 .history_notice { padding: 8px 12px; border-radius: 6px; background: var(--reg_soft); color: var(--reg_ink); font-size: .84rem; outline: none; }
-.history_list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.history_list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 13px; border: 1px solid #d6e0e3;
-  border-radius: 8px; background: white; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.history_list button strong { grid-column: 1; overflow-wrap: anywhere; }
-.history_list button span:not([class]) { grid-column: 1; color: var(--reg_muted); font-size: .8rem; }
-.history_list button [class] { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+/* 검토 결과 보관함(2026-12-10): CoA 보관함과 같은 배치. 위 검색 줄(검색·국가·정렬)과 건수, 아래 표(제목 | 제품 | 수출국 | 저장 일시 | 판정 대기 | 작업). */
+.box_bar { display: grid; gap: 6px; }
+.box_filters { display: grid; grid-template-columns: minmax(10rem, 1.6fr) repeat(2, minmax(7.5rem, 1fr)); gap: 8px; }
+.box_input, .box_select { min-width: 0; min-height: 34px; padding: 4px 10px; border: 1px solid #cbd7d8; border-radius: 6px; background: white; color: var(--reg_ink); font: inherit; font-size: .86rem; }
+.box_count { margin: 0; color: var(--reg_muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.box_empty { display: grid; justify-items: center; gap: 8px; padding: 28px 12px; border: 1px dashed #cbd7d8; border-radius: 10px; color: var(--reg_muted); text-align: center; }
+.box_empty p { margin: 0; font-size: .88rem; }
+.box_empty button { min-height: 32px; padding: 4px 12px; border: 1px solid #b8c4c8; border-radius: 6px; background: white; color: var(--reg_ink); font: inherit; font-size: .84rem; cursor: pointer; }
+.box_table { border: 1px solid #d6e0e3; border-radius: 10px; background: white; }
+.box_row { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1.2fr) 4.5rem 9.25rem 4.75rem 9.5rem; align-items: center; gap: 10px;
+  min-height: 48px; padding: 6px 12px; }
+.box_head { min-height: 36px; border-bottom: 1px solid #d6e0e3; border-radius: 10px 10px 0 0; background: #f6f9f9; color: var(--reg_muted); font-size: .72rem; font-weight: 700; }
+.box_group + .box_group { border-top: 1px solid #e6ecee; }
+.box_group > .box_row:hover { background: #f8fbfa; }
+.box_group[data-removal] > .box_row { background: #fdf6f6; }
+.box_title { min-width: 0; }
+.box_title strong { display: block; overflow-wrap: anywhere; font-size: .86rem; font-weight: 680; line-height: 1.4; }
+.box_text { overflow: hidden; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
+.box_date { color: var(--reg_muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.box_card_only { display: none; }
+.box_actions { display: flex; align-items: center; gap: 6px; }
+/* 작업(CoA 보관함 모양): ‘열기’만 작은 테두리 버튼, PDF 출력·삭제는 배경·테두리 없는 회색 선 아이콘(툴팁·화면 읽기 이름 ‘PDF 출력’·‘삭제’).
+   ‘열기’의 테두리는 안쪽 글자 상자에 그려, 모바일에서 누르는 영역(버튼)만 44px로 키워도 모양은 같다. */
+.box_open { display: inline-flex; flex: none; align-items: center; justify-content: center; min-height: 30px; margin-right: 4px; padding: 0; border: 0; background: none;
+  font: inherit; cursor: pointer; }
+.box_open > span { display: inline-flex; align-items: center; justify-content: center; min-width: 4.5rem; min-height: 28px; padding: 0 12px;
+  border: 1px solid var(--reg_green); border-radius: 7px; background: white; color: var(--reg_green); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.box_open:hover:not(:disabled) > span { background: #f1f8f4; }
+.box_open:focus-visible { outline: none; }
+.box_open:focus-visible > span { outline: 2px solid var(--reg_green); outline-offset: 2px; }
+.box_icon { display: inline-grid; flex: none; width: 30px; height: 30px; place-items: center; padding: 0; border: 0; border-radius: 999px; background: none;
+  color: #64748b; cursor: pointer; }
+.box_icon:hover:not(:disabled) { background: #eef2f5; color: #334155; }
+.box_icon[data-danger]:hover:not(:disabled) { background: #fdecec; color: #9b2c2c; }
+.box_actions button:disabled { opacity: .55; cursor: default; }
+.box_panel { padding: 0 12px 10px; }
+.box_alert { margin: 0; font-size: .84rem; }
 @media (max-width: 550px) {
-  .history { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
+  .history { width: 100%; max-width: 100%; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
   .history_body { padding: 12px 10px 16px; }
   .history_button, .history_head .actions button, .history_delete, .history_confirm .actions button { min-height: 44px; }
+  /* 보관함: 한 건이 카드(제목 → 제품·수출국·저장 일시·판정 대기 → ‘열기 · PDF 출력 · 삭제’ 한 줄) */
+  .box_filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .box_filters .box_input { grid-column: 1 / -1; }
+  .box_input, .box_select { min-height: 44px; font-size: 1rem; }
+  .box_row.box_head { display: none; }
+  .box_row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 12px; }
+  .box_row > .box_title { flex: 1 0 100%; }
+  .box_row > .box_text, .box_row > .box_date { flex: none; color: var(--reg_muted); font-size: .8rem; }
+  .box_row > .box_text::after, .box_row > .box_date::after { content: " ·"; }
+  .box_card_only { display: inline; }
+  /* 카드: 데스크톱과 같은 순서·모양(열기 테두리 버튼 · 프린터 · 휴지통)을 한 줄에, 누르는 영역만 44×44px 이상 */
+  .box_actions { flex: 1 0 100%; gap: 2px; margin-top: 2px; }
+  .box_open { min-height: 44px; }
+  .box_open > span { min-height: 32px; font-size: .8rem; }
+  .box_icon { width: 44px; height: 44px; }
+  .box_empty button { min-height: 44px; }
 }
 /* 조치할 저장 안내 줄(재확인·저장 실패와 다시 시도·불러오기 건너뜀·로그인)은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 없으면 그리지 않는다. */
 .save_line { justify-content: flex-end; margin-top: 0; text-align: end; }

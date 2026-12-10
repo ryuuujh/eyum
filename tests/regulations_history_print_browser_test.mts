@@ -68,7 +68,7 @@ async function open_item(b: Browser, title: string) {
   await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();
     if (detail()) document.querySelector('[data-history-back]').click();
     const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
 }
 // ‘PDF 출력’ 한 번(마우스 클릭 또는 초점을 두고 Enter/Space 실제 키) → 바로 체크리스트 인쇄. 인쇄 틀의 문서와 print() 호출 수,
 // 그동안 출력 종류 메뉴가 한 번이라도 생겼는지, 인쇄 뒤 화면 상태를 돌려준다.

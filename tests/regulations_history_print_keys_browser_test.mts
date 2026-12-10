@@ -53,7 +53,7 @@ async function open_item(b: Browser, title: string) {
   await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();
     if (detail()) document.querySelector('[data-history-back]').click();
     const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => print_button()); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => print_button()); return 1;`);
 }
 // 인쇄 틀 생성과 print() 호출을 센다(헤드리스에는 인쇄 창이 없다).
 async function watch_print(b: Browser, fail_first = false) {

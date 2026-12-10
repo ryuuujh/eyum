@@ -78,7 +78,7 @@ async function open_list(b: Browser) {
 async function open_item(b: Browser, title: string) {
   await open_list(b);
   await b.evaluate(`${H} const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
 }
 // 확인 칸을 열고 ‘삭제’를 누른다.
 const press_delete = `document.querySelector('[data-history-delete]').click(); await until(() => document.querySelector('[data-history-delete-go]'));
@@ -137,7 +137,7 @@ for (const width of [1280, 390]) {
           document.querySelector('[data-history-delete]').click();
           const box = await until(() => document.querySelector('[data-history-delete-confirm="confirm"]'));
           await until(() => document.activeElement?.hasAttribute('data-history-delete-cancel'));
-          return { question: box.querySelector('#history_delete_question').innerText, focus: document.activeElement.innerText, buttons: [...box.querySelectorAll('button')].map((x) => x.innerText) };`);
+          return { question: box.querySelector('[id^="history_delete_question"]').innerText, focus: document.activeElement.innerText, buttons: [...box.querySelectorAll('button')].map((x) => x.innerText) };`);
         assert.deepEqual(asked, { question: `이력 ‘${title_a}’을 삭제할까요?`, focus: '취소', buttons: ['취소', '삭제'] });
         writeFileSync(path.join(dir, 'confirm.png'), await b.screenshot());
         const cancelled = await b.evaluate<{ detail: string; confirm: boolean; deletes: number; focus: boolean }>(`${H}

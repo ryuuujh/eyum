@@ -55,6 +55,6 @@ export function useReviewAccount(): ReviewAccount {
 export const account_notice: Record<Exclude<ReviewAccount["mode"], "ready">, string> = {
   unconfigured: "계정 연결 설정이 없어 진행 상태와 검토 결과를 계정에 저장하지 않아요. 스크리닝은 그대로 이용할 수 있어요.",
   checking: "로그인 상태를 확인하는 중이에요.",
-  signed_out: "로그인하면 진행 상태가 계정에 임시 저장되고 검토 결과를 내 검토 이력에 남길 수 있어요. 지금 입력은 이 화면에만 있어요.",
+  signed_out: "로그인하면 진행 상태가 계정에 임시 저장되고 검토 결과를 검토 결과 보관함에 남길 수 있어요. 지금 입력은 이 화면에만 있어요.",
   error: "계정 연결을 확인하지 못해 계정에 저장하지 않아요. 지금 입력은 이 화면에만 있어요.",
 };

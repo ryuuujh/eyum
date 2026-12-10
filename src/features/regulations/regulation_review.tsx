@@ -1215,10 +1215,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : block === "evidence_loading" ? "증빙 목록을 확인하는 중이에요. 확인이 끝나면 첨부한 증빙과 함께 저장할 수 있어요."
           : block === "evidence_failed" ? "증빙 목록을 불러오지 못해 결과를 저장할 수 없어요. 체크리스트의 ‘증빙 목록 다시 불러오기’를 눌러 주세요."
           : block === "evidence_uploading" ? "증빙 업로드가 끝나면 저장할 수 있어요. 올린 파일이 체크리스트에 보인 뒤 저장해 주세요."
-          : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
+          : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 검토 결과 보관함에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
           : title_open ? "이력 제목을 확인하고 ‘이 제목으로 저장’을 누르면 저장돼요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 상태·첨부한 증빙을 제목을 붙여 내 검토 이력에 한 건으로 저장합니다. 저장할 때마다 별도 이력이 남아요."}
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 상태·첨부한 증빙을 제목을 붙여 검토 결과 보관함에 한 건으로 저장합니다. 저장할 때마다 별도 이력이 남아요."}
       </p>
       {title_open && title_form && <div id={`${ids.save_result}_title`} className={styles.title_slot}>
         <ResultTitleForm key={`${title_form.country}:${title_form.initial}`} id={`${ids.save_result}_title_input`} initial={title_form.initial}

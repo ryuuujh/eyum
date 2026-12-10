@@ -56,7 +56,7 @@ async function open_item(b: Browser, title: string) {
   await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();
     if (detail()) document.querySelector('[data-history-back]').click();
     const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => document.querySelector('[data-history-print]') && filter_buttons().length); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => document.querySelector('[data-history-print]') && filter_buttons().length); return 1;`);
 }
 // 화면 상태를 바꾼 뒤 ‘PDF 출력’ 한 번 → 인쇄 틀 문서와 인쇄 전·후 화면 상태(print()는 헤드리스라 세는 것으로 바꾼다)
 async function print_in(b: Browser, setup: string) {

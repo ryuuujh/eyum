@@ -65,7 +65,7 @@ async function open_list(b: Browser) {
 async function open_item(b: Browser, title: string) {
   await open_list(b);
   await b.evaluate(`${H} const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => detail()?.querySelector('[data-history-print]')); return 1;`);
 }
 const press_delete = `document.querySelector('[data-history-delete]').click(); await until(() => document.querySelector('[data-history-delete-go]'));
   document.querySelector('[data-history-delete-go]').click();`;
