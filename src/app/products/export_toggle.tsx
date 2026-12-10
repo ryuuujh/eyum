@@ -6,7 +6,8 @@ import { toggle_export_selected } from '@/features/products/save';
 import { cx, ui } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 
-export function ExportToggle({ code, selected, label = false }: { code: string; selected: boolean; label?: boolean }) {
+// big: 제품 상세 제목 왼쪽에 둘 때 조금 큰 체크 상자 (12/9 채채)
+export function ExportToggle({ code, selected, label = false, big = false }: { code: string; selected: boolean; label?: boolean; big?: boolean }) {
   const router = useRouter();
   const [on, set_on] = useState(selected);
   const [pending, start] = useTransition();
@@ -32,7 +33,7 @@ export function ExportToggle({ code, selected, label = false }: { code: string; 
   }
   return (
     <label className={cx("inline-flex cursor-pointer items-center gap-2 text-sm")} title="체크 시 서류 탭 등에서 선택 가능">
-      <input type="checkbox" checked={on} disabled={pending} onChange={(e) => change(e.target.checked)} />
+      <input type="checkbox" aria-label="수출 대상으로 선택" checked={on} disabled={pending} onChange={(e) => change(e.target.checked)} style={big ? { width: 16, height: 16, accentColor: 'var(--color_primary)' } : undefined} />
       {failed && <span role="alert" className={cx("text-xs text-rose-700")}>수출 대상 변경 저장 실패</span>}
     </label>
   );

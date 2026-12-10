@@ -2,7 +2,9 @@
 export function pallet_carton_count(value: string): number | null {
   const text = value.trim();
   // 12/9 PR #46 9차: '28 ± 2 CTN'에서 오차 2를 상자 수로 읽지 않게 오차 표기도 막는다
-  if (/[<>≤≥~～±∓]|[+＋]\s*[\/／]?\s*[-−－]|미만|이하|이상|초과|또는|\d\s*(?:[-–—/]|부터)\s*\d/.test(text)) return null;
+  // 11차: '허용오차 2 CTN'의 2, '약 30 CTN'처럼 오차 · 범위 · 어림을 뜻하는 말이 붙은 수도 상자 수로 읽지 않는다
+  // 12/9 채채 결정: '최대 30 CTN' · 'max 30 CTN' · '30 CTN까지'처럼 한도로 적힌 수도 상자 수로 읽지 않는다
+  if (/[<>≤≥~∼～〜±∓]|[+＋]\s*[\/／]?\s*[-−－]|미만|이하|이상|초과|또는|내외|안팎|오차|편차|공차|범위|최대(?!한)|최소(?!한)|최고(?!급)|최저|상한|하한|한도|까지|이내|\b(?:max(?:imum)?|min(?:imum)?|up\s+to|limit|exceed(?:ing)?|or\s+(?:less|more|fewer)|(?:more|less|fewer|greater)\s+than)\b|(?<![가-힣])(?:약|대략)\s*\d|tolerance|deviation|\brange\b|approx|\babout\b|\baround\b|between|\d\s*(?:[-–—/]|부터|에서|to\b)\s*\d/i.test(text)) return null;
   const integer = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)';
   const plain = new RegExp(`^${integer}$`).test(text);
   const counts = [...text.matchAll(new RegExp(`(?<![\\d.,+-])(${integer})\\s*(?:CTN\\b|상자)(?!당)`, 'gi'))];

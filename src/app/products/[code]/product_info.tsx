@@ -62,7 +62,7 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra }: {
   const edit = (tab: FormTab) => `/products/${code}/edit?tab=${tab}`;
 
   return (
-    // 캔버스 시안대로: 기본 정보 · 구성품 · 영양성분은 한 열(넓게), 표시 정보 | 수출 · 물류만 넓은 화면에서 2열.
+    // 구역은 모두 한 열(넓게). 표시 정보 · 수출 · 물류도 12/9부터 전체 폭.
     <div className={cx("space-y-4")}>
       <InfoSection title="기본 정보" edit={edit('basic')}><KeyValues wide items={by_tab('basic')} /></InfoSection>
       <InfoSection title="구성품" count={components.length} edit={edit('comps')}>
@@ -96,13 +96,12 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra }: {
             </tbody>
           </table>
         </div>
-        <p className={cx(ui.hint)}>구성품 이름을 누르면 칸 전체(식품유형 · 알레르기 · 동물성 원료 등)가 펼쳐져요.</p>
+        <p className={cx(ui.hint)}>구성품 이름을 누르면 식품유형, 알레르기, 동물성 원료 같은 칸이 모두 펼쳐짐.</p>
       </InfoSection>
       <NutritionSection n={nutrition} components={components} edit={edit('nutrition')} />
-      <div className={cx("grid gap-4 lg:grid-cols-2")}>
-        <InfoSection title="표시 정보" edit={edit('label')}><KeyValues wide items={by_tab('label')} /></InfoSection>
-        <InfoSection title="수출 · 물류" edit={edit('export')}><KeyValues wide items={by_tab('export')} /></InfoSection>
-      </div>
+      {/* 12/9 채채: 반쪽 2열이면 표시 정보 글이 자주 줄바뀜 · 수출 · 물류 쪽은 비어 보임 → 둘 다 한 줄 전체 폭, 한 줄에 두 쌍 */}
+      <InfoSection title="표시 정보" edit={edit('label')}><KeyValues wide items={by_tab('label')} /></InfoSection>
+      <InfoSection title="수출 · 물류" edit={edit('export')}><KeyValues wide items={by_tab('export')} /></InfoSection>
       {labelExtra}
     </div>
   );
@@ -119,7 +118,7 @@ function NutritionSection({ n, components, edit }: { n: ProductNutrition; compon
   return (
     <InfoSection title="영양성분 · 구성품 합산" edit={edit}>
       {/* 100g당을 못 구하면 열을 숨기고 아래에 이유 한 줄만 */}
-      {components.some((c) => c.no_nutrition) && n.total.kcal == null && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{components.filter((c) => c.no_nutrition).map((c) => c.name).join(', ')}영양값이 비어 제품 전체 값 계산 불가. 영양성분 탭에서 입력.</p>}
+      {components.some((c) => c.no_nutrition) && n.total.kcal == null && <p className={cx("mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800")}>{components.filter((c) => c.no_nutrition).map((c) => c.name).join(', ')} 영양값이 비어 제품 전체 값 계산 불가. 영양성분 탭에서 입력.</p>}
       <Table head={['성분', '제품 전체', '1회 제공량', ...(n.per100g ? ['100g당'] : [])]}>
         {NUT_ROWS.map(([k, label, unit]) => (
           <tr key={k} className={cx(ui.tr)}>
@@ -132,7 +131,7 @@ function NutritionSection({ n, components, edit }: { n: ProductNutrition; compon
         {n.extra.map((row) => (
           <tr key={row.name} className={cx(ui.tr)}>
             <td className={cx(`${td} text-slate-600`)}>{row.name} ({row.unit})</td>
-            <td className={cx(td)}>{row.total ?? '합산 보류'}</td>
+            <td className={cx(td)}>{row.total ?? <span className={cx("text-slate-500")}>합산 보류 <span className={cx("text-xs")}>({row.held})</span></span>}</td>
             <td className={cx(td)}>{row.per_serving ?? '—'}</td>
             {n.per100g && <td className={cx(td)}>{row.per_100g ?? '—'}</td>}
           </tr>

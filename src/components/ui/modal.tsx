@@ -11,10 +11,18 @@ export function Modal({ title, onClose, children, wide, expanded }: { title: str
     window.addEventListener('keydown', on_key);
     return () => window.removeEventListener('keydown', on_key);
   }, [onClose]);
+  // 12/9 채채: 노트북 터치패드로 살짝 밀면 팝업이 통째로 사라졌다 — 두 손가락 가로 밀기가 브라우저 '뒤로 가기'로, 끝까지 내린 스크롤이 뒤 화면으로 번졌다
+  // → 팝업이 떠 있는 동안 화면 전체의 가로 밀기 이동 · 스크롤 번짐을 끈다
+  useEffect(() => {
+    const root = document.documentElement, body = document.body;
+    const before = [root.style.overscrollBehavior, body.style.overscrollBehavior];
+    root.style.overscrollBehavior = 'none'; body.style.overscrollBehavior = 'none';
+    return () => { root.style.overscrollBehavior = before[0]; body.style.overscrollBehavior = before[1]; };
+  }, []);
   return (
     <div className={cx("fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4")} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={title}
-        style={expanded ? { width: 'min(1040px, calc(100vw - 32px))', maxWidth: 'none' } : undefined}
+        style={{ overscrollBehavior: 'contain', ...(expanded ? { width: 'min(1040px, calc(100vw - 32px))', maxWidth: 'none' } : {}) }}
         className={cx(`max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
         <div className={cx("mb-4 flex items-start justify-between gap-3")}>
           <h2 className={cx("text-base font-bold")}>{title}</h2>
