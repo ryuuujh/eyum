@@ -65,7 +65,8 @@ export const confirmed_pages_of = (translation: Pick<CoaTranslation, "status" | 
  * 고친 사람이 새 승인자가 되지 않고, 다시 [검수 완료]를 눌러야 검수 완료가 된다. 마지막 검수 완료(approved_at·approved_by)는 남긴다
  */
 export type CoaStatus = "draft" | "review" | "needs_fix" | "approved" | "needs_rereview";
-export const status_labels: Record<CoaStatus, string> = { draft: "임시 저장", review: "검수 대기", needs_fix: "보완 필요", approved: "검수 완료", needs_rereview: "재검수 필요" };
+export const status_labels: Record<CoaStatus, string> = { draft: "임시 저장", review: "검수 대기", needs_fix: "보완 필요", approved: "검수 완료", needs_rereview: "임시 저장" };
+// needs_rereview도 화면에는 '임시 저장'으로 보인다 (2026-12-08 담당자 요청). 상태 값은 팀 공용 DB 초안과 맞춰 그대로 둔다
 
 export type HistoryEntry = { at: string; by: string; action: string };
 
@@ -94,6 +95,11 @@ export type CoaTranslation = {
   approved_at: string | null;
   approved_by: string | null;
   history: HistoryEntry[];
+  /**
+   * 끝났지만 아직 적용하지 않은 AI 다시 번역 (2026-12-09 담당자 요청). 번역 중에 다른 성적서를 열거나 언어를 바꾸면 결과를 여기에만 적어 두고
+   * 저장된 번역문(blocks)과 상태는 그대로 둔다. 이 번역본을 다시 열었을 때 [적용](화면에 넣음, 저장 전)·[버리기]로 없어진다
+   */
+  pending_ai?: { blocks: DocBlock[]; model: string; at: string };
 };
 
 const db_name = "eyum_coa";

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 정식 마이그레이션(예전 db_draft/label_works.sql 대체)
+const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000300_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 정식 마이그레이션(예전 db_draft/label_works.sql 대체)
 function body_of(text){
  const start=text.indexOf('create or replace function public.label_work_save');
  const fn=text.slice(start,text.indexOf('revoke all on function public.label_work_save'));

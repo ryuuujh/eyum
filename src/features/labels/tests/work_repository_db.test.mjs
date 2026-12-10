@@ -147,9 +147,9 @@ test('연결·SQL 초안: 훅이 모드를 나누고 scope별로 화면을 새�
  assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'워크스페이스는 localStorage를 직접 쓰지 않는다(저장소 인터페이스만)');
  assert.ok(ws.includes("if(run.kind==='failed'){report(failure_messages[run.reason]);return;}")&&ws.includes('disabled={!can_save||!output'),'실패는 실패로 안내·저장소 없으면 저장 비활성');
  assert.ok(ws.includes('base_link:links[k]??null'),'저장할 때 연결된 임시저장의 ID·revision을 함께 보냄');
- const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 예전 초안(db_draft)은 정식 마이그레이션으로 대체됨
+ const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000300_label_works_team_share.sql',import.meta.url),'utf8');   // 12/9: 예전 초안(db_draft)은 정식 마이그레이션으로 대체됨
  for(const t of ['작성만 했고 어떤 환경에도 적용하지 않았다','enable row level security','owner_id = auth.uid()',"errcode = '40001'","errcode = '42501'",'label_works_one_temp','jsonb_typeof(saved)'])assert.ok(sql.includes(t),t);
  assert.ok(!/create policy [^;]* for (insert|update)/.test(sql)&&!/service_role/i.test(sql)&&!/grant[^;]*to (anon|public)/i.test(sql));
  assert.ok(readdirSync(new URL('../../../../supabase/migrations/',import.meta.url)).some(f=>/label_works_team_share/.test(f)),'정식 마이그레이션 파일');
- assert.ok(src('db_draft/label_works.sql').includes('20261209000200_label_works_team_share.sql')&&!/create (table|policy|or replace function)/.test(src('db_draft/label_works.sql')),'예전 초안은 포인터만 남김');
+ assert.ok(src('db_draft/label_works.sql').includes('20261209000300_label_works_team_share.sql')&&!/create (table|policy|or replace function)/.test(src('db_draft/label_works.sql')),'예전 초안은 포인터만 남김');
 });

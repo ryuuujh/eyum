@@ -682,7 +682,7 @@
 
 ## 2026-12-09 — 라벨링 DB 저장·팀 공유 권한(유정현 요청)
 - 작업 지시: 임시저장 본인 전용 / 결과 저장 팀원 조회·불러오기 / 타인 결과 저장본 수정·덮어쓰기·삭제 차단 / DB RLS·RPC 강제 / is_eyum_member 호환 / 정식 마이그레이션 / 대표·직원 계정 접근 테스트. 공용 사업자 권한 변경 금지, DB 적용 금지.
-- 바뀐 점: supabase/migrations/20261209000200_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
+- 바뀐 점: supabase/migrations/20261209000300_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
 - 남은 점: 실제 DB 적용·검증, 유정현 확인 요청 5건.
 
 ## 2026-12-10 — 결과 저장본 팀 공유 수정·삭제(유정현 최종 확정)
@@ -736,3 +736,8 @@
 
 ## 2026-12-10 최종 사용자 재검증 기록·커밋 전 보안 검사
 - 작업 지시: 최종 재검증 결과(외박스 영양 FR 7·SG 9 표시, 하단 안내 간소화, 대두 중복 참고, "저장 가능" 안내 동시 표시는 후속 과제) 문서 기록과 커밋 직전 보안 검사. Git 변경·파일 삭제 금지.
+
+## 2026-12-10 PR #53 후속 — 저장 불가 상태의 "저장 가능" 안내 수정
+- 작업 지시(유정현 PR #53 검토): 저장 DB 미적용·권한 부족 등 저장 불가 상태에서 필수 입력 완료 시 저장 가능하다는 안내가 함께 뜨지 않게 수정, 입력 누락 안내는 유지, DB 정상 시 기존 안내 유지, 저장 조건 완화·우회 금지, 신규 테스트·회귀 검증, 문서 4개 갱신.
+- 바뀐 점: 신규 services/save_hint.ts(안내 문구 생성), label_workspace.tsx 상태 줄 조합 1곳, 테스트 save_hint.test.mjs. 상세는 feature_spec §73.
+- 후속: 사용자 실제 브라우저 검증 결과(컵또떡·프랑스·개별포장, 저장 DB 미적용) 반영, 확인된 미검증 항목만 완료로 변경, 커밋 전 검사. 추가 기능·DB 변경 없음.

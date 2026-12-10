@@ -14,7 +14,7 @@ import {edit_draft} from '../services/label_generator.ts';
 import {create_fake_db} from './helpers/fake_supabase.mjs';
 import {ctx,info,demo_product} from './helpers/work_fixture.mjs';
 const src=f=>readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
-const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000200_label_works_team_share.sql',import.meta.url),'utf8');
+const sql=readFileSync(new URL('../../../../supabase/migrations/20261209000300_label_works_team_share.sql',import.meta.url),'utf8');
 const CEO='user-ceo',STAFF='user-staff',OUTSIDER='user-outsider';
 const t0=new Date('2026-12-10T01:00:00Z');
 const world=()=>{const db=create_fake_db();db.set_email(CEO,'ceo@example.test');db.set_email(STAFF,'staff@example.test');db.set_non_member(OUTSIDER);

@@ -24,4 +24,12 @@ export function export_cells(html: string, attr: string, key: string) {
   if (match.length !== 1) throw new Error(`${attr}=${key} 줄 ${match.length}개`);
   return [...match[0][2].matchAll(/<t[hd]\b[^>]*>([^]*?)<\/t[hd]>/g)].map((m) => text_of(m[1]));
 }
+// 위쪽 목록(싱가포르·프랑스)의 한 항목(<li data-export-doc / -task / -row>) → [서류명, 담당자] 또는 자료별 준비 시점이 있으면 [서류명, 담당자, 준비 시점]
+export function export_item(html: string, attr: string, key: string) {
+  const match = [...html.matchAll(new RegExp(`<li ${attr}="([^"]+)"><span class="name">([^]*?)</span><span class="owner">담당자: ([^<]*?)</span>(?:<span class="timing" data-export-timing>준비 시점: ([^<]*?)</span>)?</li>`, 'g'))]
+    .filter((m) => m[1] === key);
+  if (match.length !== 1) throw new Error(`목록 ${attr}=${key} 항목 ${match.length}개`);
+  const cells = [text_of(match[0][2].replace(/ <span class="official">[^<]*<\/span>/, '')), text_of(match[0][3])];
+  return match[0][4] === undefined ? cells : [...cells, text_of(match[0][4])];
+}
 export const keys_of = (html: string, attr: string) => [...html.matchAll(new RegExp(`${attr}="([^"]+)"`, 'g'))].map((m) => m[1]);

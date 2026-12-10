@@ -149,7 +149,7 @@
 
 .field_label {
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 650;
 }
 
@@ -163,7 +163,7 @@
 
 .field_note {
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
 }
 
 .select, .input, .textarea {
@@ -208,7 +208,7 @@
   border-radius: 999px;
   background: #eef2f7;
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -233,9 +233,10 @@
   color: var(--color_primary);
 }
 
+/* 재검수 필요(needs_rereview)도 임시 저장과 같은 모양 (2026-12-08 담당자 요청) */
 .badge[data-status="needs_rereview"] {
-  background: #fff4e5;
-  color: #b45309;
+  background: #eef2f7;
+  color: #475569;
 }
 
 .badge[data-status="unsaved"] {
@@ -456,6 +457,8 @@
   display: flex;
   align-items: center;
   gap: .25rem;
+  /* 칸이 좁아 도구 줄이 제목 아랫줄로 내려가도 오른쪽 끝에 붙게 (2026-12-09 담당자 요청: 왼쪽에 붙어 오른쪽이 비어 보였음) */
+  margin-left: auto;
 }
 
 .zoom_value {
@@ -467,7 +470,7 @@
   font-weight: 650;
   cursor: pointer;
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -1307,9 +1310,10 @@
   cursor: pointer;
 }
 
+/* [자세히]·[닫기]는 표시 색(빨강·주황)과 상관없이 진한 회색 하나로 (2026-12-09 담당자 요청): 색은 상태, 회색 밑줄은 누르는 곳 */
 .issue_more {
   margin-left: .25em;
-  color: #b42318;
+  color: #475569;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1401,7 +1405,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: .25rem .5rem;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
 }
 
@@ -1416,7 +1420,8 @@
 /* 대조 자세히의 한 줄: [어디] [무엇을 어떻게 고칠지] [바로 가기] — 세 칸을 줄마다 같은 위치에 */
 .fix_rows {
   display: grid;
-  grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) auto;
+  /* 첫 칸은 가장 긴 '어디'만큼만 (짧은 이름 뒤에 빈칸이 크게 남지 않게, 2026-12-08), 길어도 8.5rem까지 */
+  grid-template-columns: fit-content(8.5rem) minmax(0, 1fr) auto;
   align-items: center;
   gap: .25rem .75rem;
   margin: .25rem 0 .5rem;
@@ -1447,6 +1452,15 @@
   text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* 한 칸의 고칠 곳이 여럿이면 한 줄에 하나씩, 앞에 점 */
+.fix_line {
+  display: block;
+}
+
+.fix_line::before {
+  content: "· ";
 }
 
 .source_amber .fix_what {
@@ -1517,19 +1531,22 @@
   cursor: help;
 }
 
-/* [바로 가기]로 이동한 칸을 잠깐 강조 */
+/* [바로 가기]로 이동한 칸을 잠깐 강조.
+   2026-12-09 담당자 요청: 칸마다 효과가 달라 보였음 — 바깥 테두리(box-shadow)는 표 칸에서 옆 칸에 가려 일부만 보였고, 빨강·주황 칸은
+   제 바탕색·안쪽 테두리로 돌아가며 색이 섞였다. 문단·표 칸·쪽 표시 모두 안쪽 노란 테두리 + 노란 바탕으로 같게, 끝에는 테두리만 옅어진다 */
 .page_mark[data-flash] span,
 .edit_block[data-flash], .edit_table td[data-flash], .edit_table th[data-flash] {
   animation: jump_flash 1.8s ease-out;
 }
 
 @keyframes jump_flash {
-  0%, 55% {
+  0%, 60% {
     background: #fff7d6;
-    box-shadow: 0 0 0 3px #f5b400;
+    box-shadow: inset 0 0 0 3px #f5b400;
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
+    background: #fff7d6;
+    box-shadow: inset 0 0 0 3px transparent;
   }
 }
 
@@ -1574,7 +1591,30 @@
   gap: .25rem;
   color: var(--color_muted);
   font-size: .75rem;
+  /* 자리가 모자라도 글자가 세로로 꺾이지 않게 (2026-12-09) */
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* 번역본 맨 위 [+ 이미지]의 안내: 버튼 아래에 잠깐 뜨는 말풍선 (머리줄 폭을 차지하지 않음) */
+.tool_anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.tool_note {
+  position: absolute;
+  top: calc(100% + .375rem);
+  left: 0;
+  z-index: 20;
+  padding: .3125rem .625rem;
+  border: 1px solid #f6d29a;
+  border-radius: .5rem;
+  background: #fff8ec;
+  box-shadow: 0 4px 12px rgb(15 23 42 / .12);
+  color: #8a4b08;
+  font-size: .75rem;
+  white-space: nowrap;
 }
 
 /* ---------------- 팝업 ---------------- */
@@ -1869,7 +1909,7 @@
 .meta_time {
   margin-left: .125rem;
   color: #94a3b8;
-  font-size: .6875rem;
+  font-size: .8em;
 }
 
 .archive_actions {
@@ -2095,7 +2135,7 @@
   background: #eef2f7;
   color: #475569;
   font: inherit;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   cursor: pointer;
 }
@@ -2112,7 +2152,7 @@
 
 .dirty_note {
   color: #c2410c;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -2277,7 +2317,7 @@
   background: none;
   color: var(--color_primary);
   font: inherit;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -2332,7 +2372,7 @@
   background: var(--color_primary_tint);
   color: var(--color_primary);
   font: inherit;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   cursor: pointer;
 }
@@ -2593,7 +2633,7 @@
   padding-left: .5rem;
   border-left: 1px solid var(--color_border);
   color: #64748b;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 500;
 }
 
@@ -2626,7 +2666,7 @@
   background: var(--color_primary_tint);
   color: var(--color_primary);
   font: inherit;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -2714,7 +2754,7 @@
   border-radius: .75rem .75rem 0 0;
   background: #f8fafc;
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
 }
 
@@ -2803,7 +2843,7 @@
   gap: .25rem;
   overflow: hidden;
   color: #64748b;
-  font-size: .6875rem;
+  font-size: .8em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2829,7 +2869,7 @@
   background: var(--color_primary_tint);
   box-shadow: inset 0 0 0 1px var(--color_primary_border);
   color: var(--color_primary);
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -2851,7 +2891,7 @@
   background: var(--color_primary_tint);
   color: var(--color_primary);
   font: inherit;
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
   cursor: pointer;
 }
@@ -3021,9 +3061,13 @@
 }
 
 /* 직접 확인 필요(주황) */
-.issue_text[data-tone="amber"],
-.issue_text[data-tone="amber"] .issue_more {
+.issue_text[data-tone="amber"] {
   color: #b45309;
+}
+
+/* 칸 아래 표시의 [자세히]·[닫기]는 그 표시 색(빨강·주황) 그대로, 위 대조 줄만 진한 회색 (2026-12-09 담당자 요청) */
+.issue_list .issue_more {
+  color: inherit;
 }
 
 /* 사람이 확인할 것만 있는 칸·자세히 창은 주황 테두리 (고칠 것이 있으면 빨강 그대로) */
@@ -3074,7 +3118,7 @@
 .lang_add_title {
   margin: 0 .25rem;
   color: var(--color_muted);
-  font-size: .6875rem;
+  font-size: .8em;
   font-weight: 700;
 }
 
@@ -3328,7 +3372,7 @@
   height: 0;
 }
 
-/* 번역본 [한국어 함께] (2026-12-08): 번역문 아래 한국어 뜻(AI 참고용). 원문(.source_hint)과 구분되게 초록 계열, 내보낸 파일에는 없음 */
+/* 번역본 [한국어 뜻 표시] (2026-12-08): 번역문 아래 한국어 뜻(AI 참고용). 원문(.source_hint)과 구분되게 초록 계열, 내보낸 파일에는 없음 */
 .gloss_hint {
   margin-top: .1em;
   padding: 0 calc(.29em + 1px);
@@ -3376,4 +3420,520 @@
   .gloss_hint {
     display: none;
   }
+}
+
+/* PDF 미리보기 (2026-12-08): 번역본 칸 위 토글, A4 한 장(인쇄용 문서를 칸 폭에 맞춰 줄임) */
+.preview_toggle {
+  padding: .125rem .625rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_primary);
+  font-size: .75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.preview_toggle:hover {
+  background: #f1f5f9;
+}
+
+.preview_toggle[aria-pressed="true"] {
+  border-color: var(--color_primary);
+  background: var(--color_primary_tint);
+}
+
+.preview_note {
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.print_preview {
+  width: 100%;
+  padding: 12px 0;
+}
+
+.print_sheet {
+  position: relative;
+  overflow: hidden;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 1px 6px rgb(15 23 42 / 12%);
+}
+
+.print_sheet iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* 빈 칸 지우기 (2026-12-08): 빈 문단을 누르면 ✕.
+   2026-12-09 담당자 요청: 칸의 오른쪽 위 모서리에 — 아래 모서리의 [＋](.block_add)와 같은 동그라미로 위아래 짝을 맞춘다 */
+.block_remove {
+  position: absolute;
+  top: -.7rem;
+  right: .4rem;
+  z-index: 3;
+  display: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.edit_block:focus-within > .block_remove {
+  display: block;
+}
+
+.block_remove:hover {
+  border-color: #b42318;
+  background: #fff1f0;
+  color: #b42318;
+}
+
+/* [자세히] 설명 (2026-12-09): 한국어 낱말 가운데서 줄이 끊기지 않게, 이유마다 옅은 상자 안에 굵은 첫 문장 + 다음 문장은 새 줄 */
+.issue_detail {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.issue_guide {
+  display: grid;
+  gap: .375rem;
+  /* 2026-12-09 담당자 요청: 안내 상자 안 여백을 줄임 */
+  padding: .375rem .5rem;
+  border-radius: .5rem;
+  background: #fff5f4;
+}
+
+.issue_detail[data-tone="amber"] .issue_guide {
+  background: #fff8ec;
+}
+
+.issue_guide p {
+  display: grid;
+  gap: .125rem;
+  margin: 0;
+}
+
+.issue_guide b {
+  color: var(--color_text);
+}
+
+.issue_guide span {
+  color: #475569;
+}
+
+.issue_hint {
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .7rem;
+}
+
+/* 맨 위 대조 [자세히] 다듬기 (2026-12-09 담당자 요청):
+   묶음마다 제 색 상자(고칠 곳은 옅은 빨강, 직접 확인은 옅은 주황), 이유는 묶음 제목으로 한 번만, 회색 범위 안내는 표시 줄 옆에 */
+.source_head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .75rem;
+}
+
+.source_detail {
+  gap: .375rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.source_detail > span {
+  display: grid;
+  gap: .125rem;
+  padding: .5rem .625rem;
+  border: 1px solid #f5c2bd;
+  border-radius: .5rem;
+  background: #fff8f7;
+}
+
+.source_detail > .source_amber {
+  border-color: #f6d29a;
+  background: #fffaf0;
+}
+
+.source_detail .fix_rows {
+  margin: .125rem 0 0;
+}
+
+/* 칸 이름만 있는 줄(이유는 제목에)에서는 이름이 줄어들지 않게 */
+.fix_rows:not(:has(.fix_what:not(:empty))) {
+  grid-template-columns: minmax(0, 1fr) 0 auto;
+}
+
+.fix_rows:not(:has(.fix_what:not(:empty))) .fix_where {
+  color: var(--color_text);
+}
+
+/* 크게 보기에서는 대조 줄·[자세히] 상자를 아래 번역본 종이 폭(--sheet)만큼 가운데에 (2026-12-09 담당자 요청 — 상자만 왼쪽 위에 작게 붙어
+   종이와 따로 놀았음). 보통 보기(화면 절반)에서는 전처럼 내용 길이만큼만 */
+.pane[data-expanded] .notice_bar > .check_bar {
+  flex: 0 1 var(--sheet, 52rem);
+  margin: 0 auto;
+}
+
+.pane[data-expanded] .check_bar > .source_check {
+  display: grid;
+  flex: 1 1 100%;
+}
+
+/* ================= 보관함 다듬기 (2026-12-09 담당자 요청: 더 예쁘고 깔끔하게) =================
+   필터·건수·표 머리줄은 제자리, 목록만 스크롤. 줄마다 반복되는 아이콘은 흐리게 두었다가 그 줄에 마우스를 올리면 진하게 */
+.dialog_fixed .dialog_body:has(> .archive) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.archive {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: .625rem;
+}
+
+.archive .filters {
+  grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(7.5rem, 1fr));
+}
+
+.archive .input, .archive .select {
+  min-height: 2.25rem;
+  border-radius: .5rem;
+}
+
+.search_box {
+  position: relative;
+  display: block;
+}
+
+.search_box svg {
+  position: absolute;
+  top: 50%;
+  left: .625rem;
+  color: #94a3b8;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search_box .input {
+  padding-left: 2rem;
+}
+
+.archive_meta {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: 0 .125rem;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.archive_meta b {
+  color: var(--color_text);
+  font-weight: 750;
+}
+
+.archive_reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color_primary);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.archive .tb {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.archive .empty_pane {
+  align-self: start;
+}
+
+.archive .tb_row {
+  min-height: 3.25rem;
+  padding: .375rem 1rem;
+}
+
+.archive .tb_head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  min-height: 2.25rem;
+  color: #64748b;
+  font-size: .71875rem;
+  font-weight: 650;
+}
+
+.archive .tb_sub {
+  min-height: 2.75rem;
+}
+
+.archive .tb_group > .tb_row:first-child:hover {
+  background: #f6f9fc;
+}
+
+/* 지금 작업 중인 성적서: 왼쪽 초록 줄 + 아주 옅은 초록 바탕 */
+.archive .tb_group[data-current] > .tb_row:first-child {
+  background: color-mix(in srgb, var(--color_primary_tint) 45%, var(--color_surface));
+}
+
+.archive .tb_name strong {
+  font-size: .84375rem;
+}
+
+/* 원본 언어: 초록 알약은 번역본 'N건'·[열기]와 겹쳐 줄마다 초록이 셋이라, 테두리 없는 옅은 회색 알약으로 */
+.archive .tb_lang {
+  background: #f1f5f9;
+  box-shadow: none;
+  color: #475569;
+}
+
+.archive .tb_none {
+  color: #cbd5e1;
+}
+
+/* 줄마다 반복되는 아이콘(다운로드·편집·삭제)과 고정 별: 흐리게 두고 그 줄에 마우스·초점이 오면 진하게 */
+.archive .icon_action {
+  color: #b6c0ce;
+  transition: color .12s, background-color .12s;
+}
+
+.archive .tb_row:hover .icon_action, .archive .tb_row:focus-within .icon_action, .archive .icon_action[aria-expanded="true"] {
+  color: #64748b;
+}
+
+.archive .tb_row .icon_action:hover {
+  color: var(--color_text);
+}
+
+.archive .tb_row .icon_action[data-danger]:hover {
+  color: #b42318;
+}
+
+.archive .tb_pin:not([aria-pressed="true"]) {
+  color: #dde3ec;
+}
+
+.archive .tb_row:hover .tb_pin:not([aria-pressed="true"]) {
+  color: #94a3b8;
+}
+
+.archive .tb_row .tb_pin:not([aria-pressed="true"]):hover {
+  color: #f59e0b;
+}
+
+.archive .tb_open {
+  min-height: 1.875rem;
+  border-radius: .5rem;
+  transition: background-color .12s, color .12s, border-color .12s;
+}
+
+@media (max-width: 62rem) {
+  .archive .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 38rem) {
+  .archive .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 팝업이 열려 있는 동안 뒤 화면은 스크롤하지 않는다 (2026-12-09 담당자 요청: 보관함 목록을 끝까지 내리거나
+   필터·제목 위에서 휠을 굴리면 뒤 전체 화면이 움직였음). 스크롤 막대 자리는 남겨 화면이 옆으로 밀리지 않게 */
+html:has(.dialog[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.dialog, .dialog_body, .archive .tb {
+  overscroll-behavior: contain;
+}
+
+/* ================= 작업 화면 다듬기 (2026-12-09 담당자 요청) =================
+   전체 다듬기를 되돌린 뒤, 담당자가 고른 두 가지만 다시 넣음 (비우기 버튼·체크박스는 이전 모양 그대로) */
+
+/* 빈 칸 안내(아직 번역본이 없습니다 등): 아이콘을 옅은 초록 원 안에 넣어 빈 화면이 덜 허전하게 */
+.no_text svg {
+  box-sizing: content-box;
+  margin-bottom: .375rem;
+  padding: .875rem;
+  border-radius: 999px;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+.no_text strong {
+  font-size: 1rem;
+}
+
+/* 원본·번역본 칸 머리줄: 흰 바탕으로 맞춰 위 파일 줄과 한 벌로 보이게, 제목은 조금 크게 */
+.pane_head {
+  padding: .5625rem .875rem;
+  background: var(--color_surface);
+}
+
+.pane_title {
+  font-size: .875rem;
+}
+
+/* 원본 파일 대조에서만 걸린 칸 (2026-12-09): 작은 원문이 원본 파일과 다르면 빨간 물결 밑줄, [자세히]의 원문 옆에도 빨간 글 */
+.source_hint[data-wrong] {
+  color: #b42318;
+  text-decoration: underline wavy #e5867d;
+  text-underline-offset: 2px;
+}
+
+.issue_wrong {
+  color: #b42318;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 맨 위 [자세히] '고칠 곳' 제목 아래의 읽는 법 한 줄 */
+.fix_hint {
+  color: var(--color_muted);
+  font-size: .6875rem;
+  line-height: 1.4;
+}
+
+/* 한 칸에 고칠 곳이 여럿인 목록: 칸과 칸 사이에 가로줄을 그어 어디까지가 한 칸인지 보이게 (2026-12-09 담당자 요청) */
+.fix_rows:has(.fix_line) {
+  column-gap: 0;
+  row-gap: 0;
+}
+
+.fix_rows:has(.fix_line) li > * {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: .3125rem .75rem .3125rem 0;
+}
+
+.fix_rows:has(.fix_line) li > .fix_go {
+  padding-right: 0;
+}
+
+.fix_rows:has(.fix_line) li + li > * {
+  border-top: 1px solid #f5c2bd;
+}
+
+.fix_rows:has(.fix_line) .fix_where {
+  color: var(--color_text);
+  font-weight: 600;
+}
+
+/* 주황 구역 안의 칸 사이 가로줄은 주황으로 */
+.source_amber .fix_rows:has(.fix_line) li + li > * {
+  border-top-color: #f6d29a;
+}
+
+/* '내가 고친 곳' 구역: 자리 이름이 잘리지 않게 첫 칸을 넓게 */
+.source_amber[data-mine] .fix_rows {
+  grid-template-columns: fit-content(18rem) minmax(0, 1fr) auto;
+}
+
+/* 줄 넣기 (2026-12-09): 칸을 누르면 그 칸 아래 테두리에 [＋](아래에 줄 추가). 표는 행의 마지막 칸에 [＋], 번역이 모두 빈 행에는 [✕] */
+.block_add, .row_tool {
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface);
+  color: var(--color_muted);
+  font-size: .75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.block_add {
+  position: absolute;
+  right: .4rem;
+  bottom: -.7rem;
+  z-index: 3;
+  display: none;
+}
+
+.edit_block:focus-within > .block_add {
+  display: block;
+}
+
+/* [＋]가 보이는 동안(칸을 누른 동안)은 같은 줄의 [✎ 펜]·[+ 이미지]를 왼쪽으로 비켜 겹치지 않게 (2026-12-09 담당자 요청) */
+.edit_block:focus-within .block_tools {
+  right: 1.6rem;
+  /* [＋]와 세로 가운데가 맞게 (도구는 칸 안쪽 여백만큼 위에 있음) */
+  bottom: calc(-.7rem - .22rem);
+}
+
+.edit_row > td, .edit_row > th {
+  position: relative;
+}
+
+.row_tools {
+  position: absolute;
+  right: .25rem;
+  bottom: -.7rem;
+  z-index: 3;
+  display: none;
+  gap: .25rem;
+}
+
+.edit_row:focus-within .row_tools {
+  display: flex;
+}
+
+.block_add:hover, .row_tool:hover {
+  border-color: var(--color_primary);
+  background: var(--color_primary_soft, #eaf5ef);
+  color: var(--color_primary);
+}
+
+.row_tool[data-remove]:hover {
+  border-color: #b42318;
+  background: #fff1f0;
+  color: #b42318;
+}
+
+@media print {
+  .block_add, .row_tools {
+    display: none !important;
+  }
+}
+
+/* 끝난 AI 번역 안내 줄의 [버리기] [적용] (2026-12-09) */
+.pending_actions {
+  display: inline-flex;
+  flex: none;
+  gap: .375rem;
+}
+
+.pending_actions button {
+  min-height: 0;
+  padding: .25rem .75rem;
+  font-size: .8125rem;
 }

@@ -203,3 +203,20 @@ test('8. 제목 없이 저장한 호출(예전 화면·시험)은 title 칸 없�
   assert.match(title_of(summary), /^컵또떡 · 싱가포르 · \d{4}-\d{2}-\d{2}$/);
   saver.dispose();
 });
+
+test('보이는 글자가 없는 제목은 직접 저장해도 쓰기 0건, 이미 저장된 제목은 목록·상세에서 기본 제목', async () => {
+  const server = memory_server();
+  const { store, saver, review } = account(server, 'demo-a');
+  const snapshot = review.snapshot('sg');
+  const invisible = '\u200b\u2060\ufe0f';
+  await assert.rejects(store.save_result('req-invalid', snapshot, invisible), /invalid_result_title/);
+  assert.equal(server.log.result_inserts.length, 0);
+  const old = await store.save_result('req-legacy', snapshot);
+  const old_row = server.tables.regulation_review_results[0];
+  old_row.title = invisible;
+  const expected = title_of(old);
+  assert.equal(title_of((await store.list_results())[0]), expected);
+  assert.equal(title_of((await store.get_result(old.id))!), expected);
+  assert.equal(old_row.title, invisible);
+  saver.dispose();
+});
