@@ -2,7 +2,9 @@ import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
 // 원본과 수정본은 별개 스냅샷. 메모리 전용으로 기업 데이터를 브라우저/공유 DB에 쓰지 않는다.
 // 12/4(PR #26 의견 2): area_input = 저장 당시 부착 면적 입력칸 값(빈칸 포함). 선택 필드라 예전 저장본에는 없고, 없으면 임의로 복원하지 않고 출력 치수(dimensions)만 쓴다.
-export type AreaInput = { w:string; h:string };
+// 12/7: parts = 실규격 PDF의 A(제품 정보)·B(영양정보) 분리 출력 면적 입력칸 값(선택, 예전 저장본에는 없음).
+export type AreaPartInput = { w:string; h:string };
+export type AreaInput = { w:string; h:string; parts?:{ info:AreaPartInput; nutrition:AreaPartInput } };
 export type SavedDraft = { schema_version:1; key:string; original:LabelDraft; current:OutputModel; saved_at:string; area_input?:AreaInput };
 function assert_pair(original:LabelDraft, current:LabelDraft) {
  if(original.edited || original.rows.some(r=>r.status==='edited') || original.key!==current.key || original.country!==current.country || original.pack!==current.pack || original.source_signature!==current.source_signature || original.production_signature!==current.production_signature) throw new Error('원본·수정본 불일치');
@@ -15,7 +17,7 @@ function assert_pair(original:LabelDraft, current:LabelDraft) {
 export function make_saved_draft(original:LabelDraft,current:OutputModel,now:Date,area_input?:AreaInput):SavedDraft {
  assert_pair(original,current.draft);
  if(current.schema_version!==1 || current.legal_approval!==false || current.print_ready!==false) throw new Error('검토용 출력 상태 불일치');
- return structuredClone({schema_version:1,key:original.key,original,current,saved_at:now.toISOString(),...(area_input?{area_input:{w:String(area_input.w),h:String(area_input.h)}}:{})});
+ return structuredClone({schema_version:1,key:original.key,original,current,saved_at:now.toISOString(),...(area_input?{area_input:{w:String(area_input.w),h:String(area_input.h),...(area_input.parts?{parts:{info:{w:String(area_input.parts.info.w),h:String(area_input.parts.info.h)},nutrition:{w:String(area_input.parts.nutrition.w),h:String(area_input.parts.nutrition.h)}}}:{})}}:{})});
 }
 export function restore_draft(saved:SavedDraft, expected_key:string, latest_source_signature:string, latest_evidence_revision:string, latest_production_signature?:string) {
  if(saved.schema_version!==1 || saved.key!==expected_key || saved.original.key!==expected_key || saved.current.draft.key!==expected_key) throw new Error('다른 제품·국가·포장 초안');

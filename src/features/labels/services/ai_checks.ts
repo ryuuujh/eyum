@@ -34,14 +34,172 @@ function target_direction(s: string): 'down' | 'up' | null {
   return down && !up ? 'down' : up && !down ? 'up' : null;
 }
 export function temperature_problems(source: string, target: string): string[] {
-  if (!temp_marker.test(source) && !temp_marker.test(target)) return [];
   const out: string[] = [];
-  if (JSON.stringify(negative_numbers(source)) !== JSON.stringify(negative_numbers(target))) out.push('온도 부호 변경(영하·영상)');
-  if (is_fahrenheit(source) !== is_fahrenheit(target)) out.push('온도 단위 변경');
-  const sd = source_direction(source), td = target_direction(target);
-  if (sd !== td) out.push(sd && td ? '이상·이하 의미 변경' : sd ? '이상·이하 의미 누락' : '원문에 없는 이상·이하 추가');
+  if (temp_marker.test(source) || temp_marker.test(target)) {
+    if (JSON.stringify(negative_numbers(source)) !== JSON.stringify(negative_numbers(target))) out.push('온도 부호 변경(영하·영상)');
+    if (is_fahrenheit(source) !== is_fahrenheit(target)) out.push('온도 단위 변경');
+    const sd = source_direction(source), td = target_direction(target);
+    if (sd !== td) out.push(sd && td ? '이상·이하 의미 변경' : sd ? '이상·이하 의미 누락' : '원문에 없는 이상·이하 추가');
+  }
+  // 12/7(S): 숫자·부호 집합이 같아도 "냉장 2°C·냉동 −18°C"가 서로 바뀌면 의미가 달라진다. 보관 조건 낱말과 온도의 짝을 따로 대조한다.
+  out.push(...storage_condition_problems(source, target));
   return out;
 }
+
+// ───── S: 보관 조건(냉동·냉장·실온)과 온도의 대응 ─────
+type Condition = 'frozen' | 'chilled' | 'ambient';
+export const condition_source: [Condition, RegExp][] = [['frozen', /냉동/g], ['chilled', /냉장/g], ['ambient', /실온|상온/g]];
+export const condition_target: [Condition, RegExp][] = [
+  ['frozen', /frozen|freez|congel|congél|surgel|surgélat/gi],
+  ['chilled', /refrigerat|réfrigér|chilled|fridge|frigo/gi],
+  ['ambient', /room temperature|ambient|température ambiante|temperature ambiante/gi],
+];
+// 온도 표현: [영하·마이너스·- 부호] 숫자 [~ [부호] 숫자] + 단위(°C·℃·℉·도·degrees·degrés). 범위(0~5℃)는 한 덩어리로 본다.
+const sign_word = '(?:영하|마이너스|minus|moins|[-−–‑])';
+const temperature_token = new RegExp(`(${sign_word}\\s*)?(\\d+(?:[.,]\\d+)?)(?:\\s*[~∼–-]\\s*(${sign_word}\\s*)?(\\d+(?:[.,]\\d+)?))?\\s*(?:°\\s*[CcFf]?|℃|℉|도(?![가-힣])|degrees?|degrés?)`, 'giu');
+function conditions_of(text: string, table: [Condition, RegExp][]): { cond: Condition; pos: number; end: number }[] {
+  return table.flatMap(([cond, re]) => [...text.matchAll(re)].map(m => ({ cond, pos: m.index ?? 0, end: (m.index ?? 0) + m[0].length }))).sort((a, b) => a.pos - b.pos);
+}
+export function temperature_values(text: string): { value: string; pos: number; end: number }[] {
+  return [...text.matchAll(temperature_token)].map(m => {
+    const num = (n: string, signed: boolean) => `${signed ? '-' : ''}${Number(n.replace(',', '.'))}`;
+    const first = num(m[2], Boolean(m[1]?.trim()));
+    return { value: m[4] ? `${first}~${num(m[4], Boolean(m[3]?.trim()))}` : first, pos: m.index ?? 0, end: (m.index ?? 0) + m[0].length };
+  });
+}
+// 각 온도를 보관 조건 낱말에 붙인다. 쉼표·세미콜론·슬래시·가운뎃점·마침표(소수점 제외)로 나눈 같은 절 안의 낱말을 먼저 쓰고,
+// 같은 절에 없으면 가장 가까운 낱말(낱말 끝~온도 시작, 또는 온도 끝~낱말 시작 사이 글자 수, 같으면 앞 낱말)을 쓴다.
+// 짝 목록은 "조건:온도:방향"을 정렬한 값이다. 방향(이하 le·이상 ge·그 밖 eq)은 온도 바로 뒤(번역문은 앞 14자도)의 표현에서 읽는다.
+const clause_break = /[,;/·\n]|\.(?!\d)/g;
+const source_le = /이하|미만/, source_ge = /이상|초과/;
+const target_le = /or below|or less|or lower|and below|\bbelow\b|\bunder\b|at most|maximum|\bmax\b|up to|not (?:more|higher|warmer) than|ou moins|ou inférieure?|inférieure?|au plus|en dessous|au-dessous|≤/i;
+const target_ge = /or above|or higher|or more|and above|\babove\b|\bover\b|at least|minimum|not (?:less|lower|colder) than|ou plus|ou supérieure?|supérieure?|au moins|au-dessus|≥/i;
+function token_direction(text: string, t: { pos: number; end: number }, tokens: { pos: number }[], is_source: boolean): 'le' | 'ge' | 'eq' {
+  const next = Math.min(t.end + 24, ...tokens.filter(o => o.pos >= t.end).map(o => o.pos), ...[...text.slice(t.end).matchAll(clause_break)].slice(0, 1).map(m => t.end + (m.index ?? 0)));
+  const after = text.slice(t.end, next), before = is_source ? '' : text.slice(Math.max(0, t.pos - 14), t.pos);
+  const [le, ge] = is_source ? [source_le.test(after), source_ge.test(after)] : [target_le.test(before + ' ' + after), target_ge.test(before + ' ' + after)];
+  return le && !ge ? 'le' : ge && !le ? 'ge' : 'eq';
+}
+export function condition_pairs(text: string, table: [Condition, RegExp][]): string[] {
+  const conds = conditions_of(text, table);
+  const breaks = [...text.matchAll(clause_break)].map(m => m.index ?? 0);
+  const clause = (pos: number) => breaks.filter(b => b < pos).length;
+  const tokens = temperature_values(text);
+  const is_source = table === condition_source;
+  return tokens.map(t => {
+    const gap = (c: { pos: number; end: number }) => c.end <= t.pos ? t.pos - c.end : c.pos >= t.end ? c.pos - t.end : 0;
+    const nearest = (list: typeof conds) => list.reduce((best, c) => gap(c) < gap(best) ? c : best);
+    const same = conds.filter(c => clause(c.pos) === clause(t.pos));
+    const near = same.length ? nearest(same) : conds.length ? nearest(conds) : null;
+    return `${near?.cond ?? 'none'}:${t.value}:${token_direction(text, t, tokens, is_source)}`;
+  }).sort();
+}
+// 조건 낱말이 번역문에서 빠져도 되는 경우는 "원문 조건이 하나뿐이고, 그 조건에 어울리는 온도 값이 그대로일 때"뿐이다(냉장 0~4℃ → entre 0 et 4 °C).
+// 조건이 둘 이상이거나 온도가 조건과 어울리지 않으면(냉동 2°C 등) 낱말 누락을 허용하지 않는다. 어울리는 범위는 자체 기준(냉장 0~10℃·냉동 −5℃ 이하·실온 10~30℃)이며 법령 기준이 아니다.
+const plausible_range: Record<Condition, (n: number) => boolean> = { chilled: n => n >= 0 && n <= 10, frozen: n => n <= -5, ambient: n => n >= 10 && n <= 30 };
+// 글 속 숫자 전체(부호 제외). "0~4℃" ↔ "entre 0 et 4 °C"처럼 범위 표기가 달라도 같은 값으로 본다. 부호는 temperature_problems의 부호 검사가 따로 본다.
+function plain_numbers(text: string): number[] {
+  return (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map(n => Number(n.replace(',', '.')));
+}
+function numbers_of(text: string): number[] {
+  return temperature_values(text).flatMap(v => v.value.split('~').map(Number));
+}
+// 번역문에 원문에 없던 보관 조건이 생기면 항상 문제. 조건 낱말이 있으면 낱말-온도-이상·이하 짝이 원문과 같은지 대조한다(냉장 2°C·냉동 −18°C가 바뀐 경우, 이하↔이상이 바뀐 경우).
+export function storage_condition_problems(source: string, target: string): string[] {
+  const src = new Set(conditions_of(source, condition_source).map(c => c.cond));
+  if (!src.size) return [];
+  const tgt = new Set(conditions_of(target, condition_target).map(c => c.cond));
+  const extra = [...tgt].filter(c => !src.has(c)), missing = [...src].filter(c => !tgt.has(c));
+  const same_numbers = (a: number[], b: number[]) => a.length > 0 && a.slice().sort((x, y) => x - y).join('|') === b.slice().sort((x, y) => x - y).join('|');
+  if (extra.length) return ['보관 조건(냉동·냉장·실온) 표기가 원문과 다름'];
+  if (missing.length) {
+    const nums = numbers_of(source), only = [...src][0];
+    const tolerated = src.size === 1 && tgt.size === 0 && nums.length > 0 && nums.every(plausible_range[only]) && same_numbers(plain_numbers(source), plain_numbers(target));
+    if (!tolerated) return ['보관 조건(냉동·냉장·실온) 낱말이 번역문에서 빠졌거나 바뀜(조건이 둘 이상이거나 온도만으로 조건을 알 수 없음)'];
+  }
+  if (!tgt.size) return [];
+  return condition_pairs(source, condition_source).join('|') === condition_pairs(target, condition_target).join('|') ? [] : ['냉장·냉동 등 보관 조건과 온도(이상·이하 포함)의 대응이 원문과 다름'];
+}
+
+// ───── R: 원문에 없는 부정 의미 추가 ─────
+// 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
+const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
+const negation_in_target = new RegExp([
+  "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non|inconnu(?:e|s)?)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
+  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
+].join('|'), 'iu');
+export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
+// 12/10: 프랑스어 "ne … que"(…뿐·…만, 예: "elle n’est due qu’à")는 부정이 아니라 한정이다 → 부정 검사에서 뺀다. 사이에 pas·jamais·plus·aucun이 있으면 진짜 부정이라 그대로 둔다.
+const restrictive_fr = /(?<![\p{L}])n(?:e|[’'])\s*(?:[\p{L}’'-]+\s+){0,4}?qu(?:e|[’'])\s*/giu;
+const target_negative = (t: string): boolean => negation_in_target.test(t.replace(restrictive_fr, m => /(?<![\p{L}])(?:pas|jamais|plus|aucun(?:e|s)?)(?![\p{L}])/iu.test(m) ? m : ' '));
+export function has_target_negation(target: string): boolean { return target_negative(target); }
+// 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
+// 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
+const clause_split = /[.;!?\n。]+|,/;
+// 12/10(검토 1): 부정된 "동작"을 비교하기 위한 동작 사전(한국어·영어·프랑스어 어간). 같은 동작 묶음끼리만 같은 동작으로 본다. 사전에 없는 동작이면 비교할 수 없어 차단 쪽으로 처리한다.
+const action_groups: [string, RegExp][] = [
+  ['eat', /먹|섭취|드시|\b(?:eat|eats|eating|consume|consuming|ingest|swallow)\b|\bmang|consomm|ing[ée]r|avale/i],
+  ['remove', /빼|제거|꺼내|버리|\b(?:remove|removing|take out|discard|throw)\b|retir|enlev|jet(?:er|ez)|supprim/i],
+  ['open', /열(?:지|어|면|기)|개봉|\b(?:open|opening)\b|ouvr/i],
+  ['heat', /가열|데우|끓|전자레인지|\b(?:heat|heating|microwave|boil)\b|chauff|r[ée]chauff|bouill|micro-?ondes/i],
+  ['use', /사용|재사용|\b(?:use|using|reuse)\b|utilis/i],
+  ['drink', /마시|\b(?:drink|drinking)\b|\bboi[rs]\b|buv/i],
+  ['store', /보관|\b(?:store|storing|keep)\b|conserv|gard(?:er|ez)/i],
+  ['freeze', /냉동|얼리|\bfreez|cong[ée]l/i],
+  ['wash', /씻|세척|\bwash|\blav(?:er|ez)/i],
+];
+function negated_actions(clauses: string[]): Set<string> {
+  return new Set(clauses.flatMap(c => action_groups.filter(([, re]) => re.test(c)).map(([g]) => g)));
+}
+export function negation_clause_problems(source: string, target: string): string[] {
+  const bad = ['절별 부정 의미가 원문과 다름(어느 절의 부정이 바뀌었거나 다른 절로 옮겨짐)'];
+  // 12/10(FR 주의 문구 과잉 차단 수정): 문장(마침표·느낌표·물음표·줄바꿈) 단위로 먼저 비교한다. 같은 문장 안에서 ";"·","로 이어진 절의 순서가 바뀐 것("remove it; do not eat" ↔ "ne pas le manger ; le retirer")은
+  // 부정이 문장 안에 같은 개수로 남아 있으면 정상 번역으로 본다. 문장 수가 다르면(번역이 문장을 합치거나 나눔) 문장 비교는 하지 않고 아래 절 비교만 한다.
+  const sentence_split = /[.!?\n。]+/;
+  const ss = source.split(sentence_split).map(x => x.trim()).filter(Boolean), gs = target.split(sentence_split).map(x => x.trim()).filter(Boolean);
+  if (ss.length >= 2 && ss.length === gs.length) {
+    const sub = (t: string) => t.split(/[;,]/).map(x => x.trim()).filter(Boolean);
+    for (let i = 0; i < ss.length; i++) {
+      const sc = sub(ss[i]), tc = sub(gs[i]);
+      const sneg = sc.filter(c => negation_in_source.test(c)), tneg = tc.filter(c => target_negative(c));
+      if (sneg.length !== tneg.length) return bad;
+      if (!sneg.length) continue;
+      // 부정이 같은 절 위치에 그대로 있으면 통과. 절 순서가 바뀌어 위치가 달라졌으면 "금지된 동작"이 같은 동작인지(먹다·제거하다·열다·가열하다 등)를 확인하고,
+      // 동작을 특정할 수 없거나 다르면 차단한다(부정 표현 개수가 같다는 것만으로 통과시키지 않음 — "Do not eat; remove it" ↔ "Mangez ; ne le retirez pas"는 금지 동작이 뒤바뀐 것).
+      if (sc.length === tc.length && sc.every((c, k) => negation_in_source.test(c) === target_negative(tc[k]))) continue;
+      const as = negated_actions(sneg), at = negated_actions(tneg);
+      if (!as.size || !at.size || [...as].some(x => !at.has(x)) || [...at].some(x => !as.has(x))) return bad;
+    }
+    return [];
+  }
+  const s = source.split(clause_split).map(x => x.trim()).filter(Boolean), g = target.split(clause_split).map(x => x.trim()).filter(Boolean);
+  if (s.length < 2 || s.length !== g.length) return [];
+  const sf = s.map(c => negation_in_source.test(c)), tf = g.map(c => target_negative(c));
+  return sf.some((v, i) => v !== tf[i]) ? bad : [];
+}
+
+// ───── 대상 언어 추정(주의 문구) ─────
+// 한글이 없다고 대상 언어는 아니다. 자주 쓰는 낱말·프랑스어 악센트로 프랑스어/영어를 "추정"만 하며 확신이 없으면 unknown(→ 확인 필요)이다.
+const english_words = new Set('the and or of to in with without not do does is are be on at an when if after before use keep store avoid may contains contain from for this that your it by as can must should never only until'.split(' '));
+const french_words = new Set('le la les un une des du de et ou au aux avec sans pas ne pour après avant dans sur en ce cette est sont peut être lors très ne plus par se sa son ses leur'.split(' '));
+export function language_guess(text: string): 'fr' | 'en' | 'unknown' {
+  const lower = text.toLowerCase(), words = lower.match(/\p{L}+/gu) ?? [];
+  const en = words.filter(w => english_words.has(w)).length;
+  const fr = words.filter(w => french_words.has(w)).length + (lower.match(/[àâçéèêëîïôùûœ]/g) ?? []).length;
+  return fr > en ? 'fr' : en > fr ? 'en' : 'unknown';
+}
+const lang_name = { fr: '프랑스어', en: '영어' } as const;
+const same_text = (a: string, b: string) => a.normalize('NFC').replace(/\s+/g, ' ').trim() === b.normalize('NFC').replace(/\s+/g, ' ').trim();
+// 번역문이 대상 언어인지 확인한다. 한글이 남았거나 다른 언어로 보이거나, 원문과 같은데 대상 언어라는 확신이 없으면 확인 필요.
+export function target_language_problems(source: string, target: string, lang: 'fr' | 'en'): string[] {
+  if (/[가-힣]/.test(target)) return ['번역문에 한글이 남아 있음'];
+  const guess = language_guess(target);
+  if (guess !== 'unknown' && guess !== lang) return [`번역문이 ${lang_name[lang]}가 아니라 ${lang_name[guess]}로 보임(번역되지 않았을 수 있음)`];
+  if (same_text(source, target) && guess !== lang) return [`번역문이 원문과 같고 ${lang_name[lang]}인지 확실하지 않음 · 확인 필요`];
+  return [];
+}
+export function negation_added(source: string, target: string): boolean { return !negation_in_source.test(source) && target_negative(target); }
+
 
 // ───── M: 교차접촉 ─────
 const none_text = /^(해당\s*없음|없음)[.。]?$/u;
@@ -86,6 +244,8 @@ function cereal_problem(source: string, target: string): string | null {
   const got = cereals(target, cereal_tgt);
   return want.join() === got.join() ? null : `글루텐 곡물 표기가 원문(${want.map(k => cereal_ko[k]).join('·')})과 다름(번역문 ${got.map(k => cereal_ko[k]).join('·') || '곡물명 없음'})`;
 }
+// 번역문(프랑스어·영어)에 나타난 알레르기 그룹 목록(주의 문구 검증에도 쓴다).
+export function target_allergen_groups(text: string): string[] { return Object.keys(target_words).filter(g => target_words[g].test(text)); }
 export type CrossResult = { text: string; kind: 'none' | 'facility' | 'may_contain' | 'unclear'; groups: string[] };
 // label: 그룹 키 → 한국어 이름(사유 문장용).
 export function cross_problems(source: string, res: CrossResult, label: (group: string) => string): string[] {
@@ -97,6 +257,7 @@ export function cross_problems(source: string, res: CrossResult, label: (group: 
     return out;
   }
   const src_groups = allergen_groups_in(src);
+  if (negation_added(src, res.text)) out.push('원문에 없는 부정 의미 추가');
   if (res.kind === 'none') out.push('교차접촉 정보를 "해당 없음"으로 변경');
   const missing = src_groups.filter(g => !res.groups.includes(g));
   if (missing.length) out.push(`교차접촉 알레르기 누락(${missing.map(label).join(', ')})`);
@@ -132,15 +293,32 @@ const country_table: [string, string[], string[]][] = [
 ];
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC').replace(/[-'’.]/g, ' ').replace(/\s+/g, ' ').trim();
 const country_aliases = country_table.flatMap(([code, ko, latin]) => [...ko, ...latin].map(name => ({ code, name: fold(name), korean: /[가-힣]/.test(name) }))).sort((a, b) => b.name.length - a.name.length);
-export function countries_in(text: string): Set<string> {
+// 12/9: AI가 원산지 칸에 나라 이름 대신 형용사형("Korean"·"French")을 쓰는 경우가 있어(국산 → Korean) 원산지 칸을 읽을 때만 형용사형도 같은 나라로 본다.
+// 원재료명(name_text)에는 쓰지 않는다 — "French fries"·"Chinese cabbage" 같은 이름을 원산지 삽입으로 오탐하지 않게.
+const demonym_table: [string, string[]][] = [
+  ['KR', ['korean', 'coreen', 'coreenne']], ['US', ['american', 'americain', 'americaine']], ['CN', ['chinese', 'chinois', 'chinoise']], ['JP', ['japanese', 'japonais', 'japonaise']],
+  ['VN', ['vietnamese', 'vietnamien']], ['TH', ['thai', 'thailandais']], ['AU', ['australian', 'australien']], ['IT', ['italian', 'italien', 'italienne']],
+  ['FR', ['french', 'francais', 'francaise']], ['DE', ['german', 'allemand']], ['ES', ['spanish', 'espagnol']], ['IN', ['indian', 'indien']],
+  ['BR', ['brazilian', 'bresilien']], ['CA', ['canadian', 'canadien']], ['MX', ['mexican', 'mexicain']], ['GB', ['british', 'britannique']],
+  // 국산·국내산의 영어·프랑스어 표현("Domestic")도 한국으로 본다(원산지 칸을 읽을 때만).
+  ['KR', ['domestic', 'domestique', 'product of korea']],
+];
+const demonym_aliases = demonym_table.flatMap(([code, names]) => names.map(name => ({ code, name: fold(name), korean: false })));
+export function countries_in(text: string, demonyms = false): Set<string> {
   let rest = ` ${fold(text)} `;
   const found = new Set<string>();
-  for (const a of country_aliases) {
+  for (const a of demonyms ? [...country_aliases, ...demonym_aliases] : country_aliases) {
     const esc = a.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(a.korean ? `(?<![가-힣])${esc}` : `(?<![a-z])${esc}(?![a-z])`, 'g');
     if (re.test(rest)) { found.add(a.code); rest = rest.replace(re, ' '); }
   }
   return found;
+}
+// 12/9 규칙(박진혁): 이 대시보드의 사용자는 한국인이므로 원재료 원산지 "(국산)"은 한국산이다. 등록 원산지가 국산·국내산·한국산·한국·대한민국이면
+// 라벨에는 나라 이름 Korea(FR: Corée)로 쓴다(AI 표현이 "Korean"·"Domestic"이어도 같다). 그 밖의 원산지는 바꾸지 않는다(null).
+export function canonical_origin(origin: string | null | undefined, country: 'fr' | 'sg'): string | null {
+  const o = origin?.trim();
+  return o && ['국산', '국내산', '한국산', '한국', '대한민국'].includes(o) ? (country === 'fr' ? 'Corée' : 'Korea') : null;
 }
 export type OriginResult = { name_text: string; origin_text: string | null };
 // source_name: 요청한 원재료명, source_origin: 제품 관리 등록 원산지(없으면 null). 완제품 제조국·법적 원산지와는 비교하지 않는다.
@@ -153,7 +331,7 @@ export function origin_problems(source_name: string, source_origin: string | nul
     else if ([...countries_in(res.name_text)].some(c => !countries_in(source_name).has(c))) out.push('원재료명에 등록되지 않은 원산지 추가');
     return out;
   }
-  const want = countries_in(registered), got = written ? countries_in(written) : new Set<string>();
+  const want = countries_in(registered), got = written ? countries_in(written, true) : new Set<string>();
   // 원재료명 안에 등록과 다른 나라를 끼워 넣은 경우(원산지 칸과 별개로 검사)
   if (want.size && [...countries_in(res.name_text)].some(c => !want.has(c) && !countries_in(source_name).has(c))) out.push('원재료명에 등록과 다른 원산지 삽입');
   if (!written) { out.push(`등록 원산지 누락(${registered})`); return out; }
@@ -161,4 +339,138 @@ export function origin_problems(source_name: string, source_origin: string | nul
   if (!got.size) { out.push(`원산지 표기(${written})를 등록 원산지(${registered})와 대조할 수 없음`); return out; }
   if ([...want].sort().join() !== [...got].sort().join()) out.push(`원산지 변경(등록 ${registered} → ${written})`);
   return out;
+}
+
+// ───── 주의 문구(직접 입력) 전용 검증 ─────
+// 알레르기 이름 누락·추가, 직접 함유 ↔ 교차접촉(시설·혼입 가능) 변경, 주요 안전 표현(화상·질식·어린이) 누락. 부정·온도·수치·단위는 meaning_problems가 따로 본다.
+// 자동 검사는 안전성과 번역 정확성을 보증하지 않는다(규칙에 걸리지 않은 오역은 사람이 확인).
+const safety_words: [RegExp, RegExp, string][] = [
+  [/화상|데일|뜨거|뜨겁/, /burn|scald|hot|brûl|chaud|échaud/i, '화상·뜨거움 주의 표현'],
+  [/질식|목에\s*걸/, /chok|suffoc|étouff/i, '질식 주의 표현'],
+  [/어린이|영유아|유아|아기/, /child|infant|baby|enfant|bébé|nourrisson/i, '어린이 관련 표현'],
+];
+// ───── 12/8(발견 사항 25·26): 성분별 함유·혼입 가능·시설·비함유 의미 비교, 조건부 금지의 조건 보존 ─────
+// 한국어·영어·프랑스어 표지를 한 번에 본다(원문이 영어일 수 있고 AI 역번역은 한국어다). 원문과 번역문을 직접 비교하는 것이 기준이고 역번역은 보조 확인에만 쓴다.
+// 알레르기 이름이 나온 부분(절)마다 종류를 정한다: none(비함유) > facility/facility_may(시설) > may(혼입·가능성; "may contain"의 contain은 함유가 아님) > direct(함유) > unknown.
+// "traces" 단어만으로 혼입 가능으로 보지 않는다(Contains traces = 실제 존재, May contain traces = 가능성). 키워드 기반이라 모든 의미 변조를 찾는다고 보증하지 않는다.
+type Claim = 'none' | 'facility' | 'facility_may' | 'may' | 'direct' | 'unknown';
+const claim_none = new RegExp([
+  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함',
+  "\\b(?:contains?|containing)\\s+no\\b", "\\bdo(?:es)?(?:\\s+not|n['’]t)\\s+(?:contain|include|use|process)", '\\bnot\\s+(?:contain|include|made\\s+with|processed)',
+  '\\bfree\\s+(?:of|from)\\b', '\\b\\w+-free\\b', '\\bwithout\\b', '\\bno\\s+(?:added\\s+)?\\w+',
+  "ne\\s+contien(?:t|nent)\\s+(?:pas|aucun)", "n['’]utilis\\w*\\s+pas", '(?<![\\p{L}])sans(?![\\p{L}])', 'exempt\\w*\\s+de',
+].join('|'), 'iu');
+const claim_facility = /시설|설비|같은\s*(?:공장|라인|설비)|라인에서|공장에서|\b(?:facility|facilities|factory|plant|premises|production\s+line|same\s+(?:line|equipment)|shared\s+(?:line|equipment|facility)|manufactured\s+in|produced\s+in|processes|processed\s+in|handles)\b|établissement|atelier|installation|usine|ligne\s+de\s+production|fabriqué\s+dans|produit\s+dans/iu;
+const claim_may = /혼입|가능성|(?:있을|들어\s*있을|포함될|함유될)\s*수|수\s*있|혼재|교차|우려|가능|\b(?:may|might|could|possibl[ey]|potential(?:ly)?|cross[- ]contact|cross[- ]contamination)\b|(?<![\p{L}])(?:peut|peuvent|pourrait|pourraient|éventuel(?:le)?s?|risque|possible|susceptible|contamination\s+croisée)(?![\p{L}])/iu;
+const claim_direct = /함유|포함|들어\s*있|들어간|사용|첨가|\b(?:contains?|containing|includes?|made\s+with)\b|(?<![\p{L}])(?:contient|contiennent|renferme|avec)(?![\p{L}])/iu;
+const claim_split = /[,，]|\bbut\b|\band\b|\bwhile\b|(?<![\p{L}])(?:et|mais|ainsi\s+que)(?![\p{L}])|\s및\s|그리고|이며|이고|하며/iu;
+function claim_kind(part: string): Claim {
+  if (claim_none.test(part)) return 'none';
+  const fac = claim_facility.test(part), may = claim_may.test(part);
+  if (fac) return may ? 'facility_may' : 'facility';
+  if (may) return 'may';
+  return claim_direct.test(part) ? 'direct' : 'unknown';
+}
+const claim_groups = (part: string): string[] => [...new Set([...allergen_groups_in(part), ...target_allergen_groups(part)])];
+// 성분 그룹 → 이 글에서 그 성분에 붙은 종류들.
+export function allergen_claims(text: string): Map<string, Set<Claim>> {
+  const out = new Map<string, Set<Claim>>();
+  for (const sentence of text.split(/[.;!?。\n]+/).map(x => x.trim()).filter(Boolean)) {
+    const parts = sentence.split(claim_split).map(x => x.trim()).filter(Boolean);
+    const kinds = parts.map(claim_kind);
+    // 표지가 없는 조각(성분 나열)은 앞 조각의 종류를, 앞이 없으면 뒤 조각의 종류를 따른다.
+    const resolved = kinds.map((k, i) => {
+      if (k !== 'unknown') return k;
+      for (let j = i - 1; j >= 0; j--) if (kinds[j] !== 'unknown') return kinds[j];
+      for (let j = i + 1; j < kinds.length; j++) if (kinds[j] !== 'unknown') return kinds[j];
+      return 'unknown' as Claim;
+    });
+    parts.forEach((part, i) => { for (const g of claim_groups(part)) { const set = out.get(g) ?? new Set<Claim>(); set.add(resolved[i]); out.set(g, set); } });
+  }
+  return out;
+}
+const claim_cross = new Set<Claim>(['may', 'facility', 'facility_may']);
+const claim_compatible = (a: Claim, b: Claim): boolean =>
+  a === b || (a === 'facility_may' && claim_cross.has(b)) || (b === 'facility_may' && claim_cross.has(a)) || (a === 'unknown' && b === 'direct') || (a === 'direct' && b === 'unknown');
+// 한 성분의 원문 종류와 번역문 종류가 서로 맞는지(한쪽에만 있는 성분의 누락·추가는 호출한 쪽이 따로 본다).
+export function claim_problems(source: string, target: string, label: (group: string) => string): string[] {
+  const s = allergen_claims(source), t = allergen_claims(target), out: string[] = [];
+  for (const [g, sk] of s) {
+    const tk = t.get(g);
+    if (!tk) continue;
+    const bad = [...sk].some(a => ![...tk].some(b => claim_compatible(a, b))) || [...tk].some(b => ![...sk].some(a => claim_compatible(a, b)));
+    if (!bad) continue;
+    const a = [...sk][0], b = [...tk][0], name = label(g);
+    if (claim_cross.has(a) && !claim_cross.has(b) && b === 'direct') out.push(`교차접촉(시설·혼입 가능)을 직접 함유 표현으로 변경(${name})`);
+    else if (a === 'direct' && claim_cross.has(b)) out.push(`직접 함유를 교차접촉(혼입 가능) 표현으로 변경(${name})`);
+    else if (a === 'none' || b === 'none') out.push(`비함유 표현과 함유·혼입 가능 표현이 서로 바뀜(${name})`);
+    else if (claim_cross.has(a) && claim_cross.has(b)) out.push(`혼입 가능 표현과 시설 기반 표현이 서로 바뀜 · 구체적 시설 정보 확인 필요(${name})`);
+    else out.push(`원문 표현으로는 함유 여부를 판별할 수 없는 성분(${name})의 함유·혼입 가능 의미가 번역에서 달라짐 · 확인 필요`);
+  }
+  return out;
+}
+// 조건부 금지: 원문에 금지와 조건(경우·시점)이 함께 있으면 번역에도 조건 표현이 있어야 한다(조건 삭제·무조건 금지로 바뀌는 것을 거른다). 조건의 내용이 바뀐 것까지는 찾지 못한다.
+const cond_source = /경우|(?:할|한|인|될|된|있을|없을)\s*때|(?:하|되|이)면(?!\s*안)|동안|(?:^|\s)(?:후|전)(?=\s|$|에|엔|는|부터|까지)|\b(?:if|when|whenever|unless|once|after|before|until|while|in case)\b|(?<![\p{L}])(?:si|lorsque|quand|après|avant|sauf|pendant)(?![\p{L}])/iu;
+const cond_target = /\b(?:if|when|whenever|unless|once|after|before|until|while|in case|should)\b|(?<![\p{L}])(?:si|s['’]il|s['’]ils|lorsque|lorsqu['’]|quand|dès|après|avant|sauf|jusqu['’]?|tant que|pendant|en cas|au cas où)(?![\p{L}])/iu;
+export function condition_problems(source: string, target: string): string[] {
+  return has_source_negation(source) && cond_source.test(source) && !cond_target.test(target) ? ['조건부 금지의 조건(경우·시점) 표현이 번역에 없음 · 확인 필요'] : [];
+}
+// 영어로 확실한 문구인가(SG 라벨에서 번역이 필요 없는 원문). 한글·악센트·영어가 아닌 로마자 언어의 흔한 낱말이 하나라도 있거나, 영어 낱말이 충분히 많지 않으면 아니다(짧은 문구는 보수적으로 false).
+const english_clear_words = new Set('the and of to with without not do does is are be if when after before use keep store avoid may contains contain from for this that your it can must should never only until package damaged consume refrigerated frozen thaw heat opening opened within days storage product suitable children'.split(' '));
+const other_latin_words = new Set(("le la les un une des du de et ou au aux avec sans pas ne pour dans sur est sont cette ce se son ses leur par plus " + 'el los las una por con del que para si es está der die das und nicht ist mit von dem den ein eine il gli per non della uma os nao da em um se').split(' '));
+export function clearly_english(text: string): boolean {
+  if (/[가-힣]/.test(text) || /[^\x00-\x7f]/.test(text)) return false;
+  const words = text.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
+  if (words.length < 4 || words.some(w => other_latin_words.has(w))) return false;
+  const hits = words.filter(w => english_clear_words.has(w)).length;
+  return hits >= 3 && hits / words.length >= 0.4;
+}
+export function precaution_problems(source: string, target: string, label: (group: string) => string, lang: 'fr' | 'en', back_ko?: string): string[] {
+  const out: string[] = [...target_language_problems(source, target, lang)];
+  const src = allergen_groups_in(source), tgt = target_allergen_groups(target);
+  const missing = src.filter(g => !tgt.includes(g)), extra = tgt.filter(g => !src.includes(g));
+  if (missing.length) out.push(`알레르기 표기 누락(${missing.map(label).join(', ')})`);
+  if (extra.length) out.push(`원문에 없는 알레르기 표기 추가(${extra.map(label).join(', ')})`);
+  if (src.includes('gluten')) { const c = cereal_problem(source, target); if (c) out.push(c); }
+  out.push(...claim_problems(source, target, label));
+  out.push(...condition_problems(source, target));
+  // 역번역은 AI가 만든 값이라 독립 검증이 아니다. 원문과 번역문의 직접 비교가 기준이고, 역번역은 어긋날 때 보조로 알리기만 한다.
+  if (back_ko?.trim()) out.push(...claim_problems(source, back_ko, label).map(m => `역번역 보조 확인: ${m}`));
+  for (const [s, tw, name] of safety_words) if (s.test(source) && !tw.test(target)) out.push(`${name} 누락`);
+  return out;
+}
+
+// 12/8(발견 사항 38): 제품 관리의 확인된 보관 방법이 "이미 영어로 쓰인 짧은 문구"인지 판별한다(예: Keep refrigerated. / Store below 25°C.).
+// clearly_english는 4단어 이상이어야 해서 짧은 보관 문구를 놓치므로, 보관 문구 전용으로 따로 둔다(공통 판별 함수는 바꾸지 않는다).
+// 한글이 섞였거나(혼합 문구), 영어 이외 문자·프랑스어·기타 라틴어로 보이거나, 보관 관련 영어 낱말이 하나도 없으면 영어로 보지 않는다(번역 필요로 둔다).
+const storage_english_words = new Set('keep store stored storage refrigerate refrigerated refrigeration freeze frozen freezer chill chilled cool cold dry place below above under room temperature ambient avoid direct sunlight heat humidity moisture away from after opening open consume within days hours once thaw thawed do not refreeze tightly sealed sealed container airtight use by best before in a at of and or to the'.split(' '));
+const storage_english_core = new Set('keep store stored storage refrigerate refrigerated refrigeration freeze frozen freezer chill chilled cool cold dry temperature ambient sunlight thaw thawed'.split(' '));
+export function english_storage_text(text: string): boolean {
+  const t = text.normalize('NFC').trim();
+  if (!t || /[가-힣ㄱ-ㆎ]/.test(t)) return false;
+  if (/[^\x00-\x7f°±·–—’]/.test(t)) return false;
+  const words = t.toLowerCase().match(/[a-z]+/g) ?? [];
+  if (!words.length || language_guess(t) === 'fr') return false;
+  if (words.some(w => other_latin_words.has(w))) return false;
+  return words.some(w => storage_english_core.has(w)) && words.every(w => storage_english_words.has(w) || w.length <= 2);
+}
+
+// 12/10(최종 개발 마무리 4): '모름'·'미확인'처럼 값이 아니라 "아직 모른다"는 표시. 번역 대상도 소비자용 표시 문구도 아니다 — 미확인 상태로 처리한다(번역 요청·라벨 문구에서 제외, 확인 경고와 저장 차단은 그대로).
+// 짧은 문구(30자 이하)에 미확인·모름·확인 중·불명·미정·알 수 없음이 들어 있거나 영어 unknown·unconfirmed·tbd·n/a만 있는 값. 긴 문장 속에 우연히 들어간 낱말은 건드리지 않는다.
+export function is_unknown_value(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/^(?:unknown|unconfirmed|unverified|tbd|n\/a|not (?:confirmed|verified))\.?$/i.test(t)) return true;
+  // 12/10(검토 2): "단독 상태값"만 거른다. 앞뒤에 공급사·제조사 같은 주체 말이나 상태·입니다 같은 말만 붙은 것은 상태값이고,
+  // "알레르기 성분이 미확인된 경우 섭취하지 마세요."처럼 실제 지시 문장은 남겨 번역한다(문장 속에 미확인이 들어 있다고 문장을 지우지 않음).
+  return /^(?:(?:공급(?:사|처|업체)|제조(?:사|원)|원료(?:사)?|거래처|협력사|업체)\s*)?(?:모름|미확인|확인\s*중|확인중|불명|미정|알\s*수\s*없(?:음|습니다)?)(?:\s*(?:임|입니다|상태))?\s*[.。]?$/.test(t);
+}
+
+// 12/10(검토 3): 나라 이름 "전체"가 표의 이름과 정확히 같을 때만 그 나라로 본다("North Korea"를 Korea로, "French Polynesia"를 France로 잘못 읽지 않게).
+// 앞의 "the"와 대소문자·악센트·하이픈 차이는 허용한다. 일치하는 나라가 하나가 아니면 null(원문 보존·확인 요청).
+export function country_code_exact(text: string): string | null {
+  const f = fold(text.trim()).replace(/^the /, '');
+  if (!f) return null;
+  const codes = new Set(country_aliases.filter(a => a.name === f).map(a => a.code));
+  return codes.size === 1 ? [...codes][0] : null;
 }

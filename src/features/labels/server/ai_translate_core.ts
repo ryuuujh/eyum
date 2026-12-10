@@ -39,19 +39,19 @@ export function create_translate_core(deps: CoreDeps) {
     return true;
   }
   async function translate(req: AiRequest, client: string, opts: TranslateOptions = {}): Promise<TranslateOutcome> {
-    if (!deps.model) return { status: 'disabled', message: 'AI 번역이 꺼져 있어요(서버 설정 없음). 원문과 번역 필요 상태를 그대로 둡니다.' };
-    if (!ai_request_has_work(req)) return { status: 'empty', message: '번역할 원문이 없어요.' };
+    if (!deps.model) return { status: 'disabled', message: 'AI 번역 꺼짐(서버 설정 없음) · 원문과 번역 필요 상태 유지' };
+    if (!ai_request_has_work(req)) return { status: 'empty', message: '번역할 원문 없음' };
     const text = ai_request_text(req);
-    if (JSON.stringify(req).length > ai_max_request_chars) return { status: 'too_large', message: '번역할 원문이 너무 길어 AI로 보내지 않았어요.' };
+    if (JSON.stringify(req).length > ai_max_request_chars) return { status: 'too_large', message: '번역할 원문 길이 초과 · AI 전송 안 함' };
     const left = deps.check_safe?.(text) ?? [];
-    if (left.length) return { status: 'unsafe', message: `민감정보로 보이는 내용(${[...new Set(left)].join(', ')})이 있어 AI로 보내지 않았어요.` };
+    if (left.length) return { status: 'unsafe', message: `민감정보로 보이는 내용(${[...new Set(left)].join(', ')}) 포함 · AI 전송 안 함` };
     const model = deps.model;
     const key = key_of(req, model);
     const hit = cache.get(key);
     if (hit && now() - hit.at < (hit.outcome.status === 'ok' ? limits.cache_ms : limits.failure_ms)) return hit.outcome.status === 'ok' ? { ...hit.outcome, cached: true } : hit.outcome;
     const running = inflight.get(key);
     if (running) return running;
-    if (!allow(client)) return { status: 'rate_limited', message: 'AI 번역 요청이 많아 잠시 멈췄어요. 잠시 뒤 다시 열어 주세요.' };
+    if (!allow(client)) return { status: 'rate_limited', message: 'AI 번역 요청 과다 · 잠시 중단 · 잠시 후 다시 열기' };
     const reserved = opts.reserve?.();
     if (reserved && !reserved.ok) return { status: 'not_approved', message: reserved.reason };
     const job = (async (): Promise<TranslateOutcome> => {
@@ -60,10 +60,10 @@ export function create_translate_core(deps: CoreDeps) {
       try {
         const raw = await deps.call_model(req, model, ctrl.signal);
         let result: AiResult;
-        try { result = validate_ai_response(req, raw, model); } catch { return { status: 'invalid', message: 'AI 응답 형식이 맞지 않아 쓰지 않았어요.' } as TranslateOutcome; }
+        try { result = validate_ai_response(req, raw, model); } catch { return { status: 'invalid', message: 'AI 응답 형식 오류 · 사용 안 함' } as TranslateOutcome; }
         return { status: 'ok', result, cached: false, key };
       } catch (e) {
-        return { status: 'failed', message: ctrl.signal.aborted ? 'AI 응답 시간이 초과됐어요.' : e instanceof Error && e.message.startsWith('AI') ? e.message : 'AI 번역에 실패했어요.' };
+        return { status: 'failed', message: ctrl.signal.aborted ? 'AI 응답 시간 초과' : e instanceof Error && e.message.startsWith('AI') ? e.message : 'AI 번역 실패' };
       } finally { clearTimeout(timer); }
     })();
     inflight.set(key, job);

@@ -18,6 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { draft_countries, draft_version, type CountryCode, type DraftPayload, type StoredDraft } from "./review_draft";
 import { snapshot_version, type ReviewSnapshot } from "./review_snapshot";
 import { evidence_types, type EvidenceFile } from "./evidence";
+import { clean_result_title } from "./result_title";
 
 export const evidence_bucket = "regulation_evidence";
 // 올릴 증빙 한 건. id는 화면이 만든 파일 ID(UUID), 다시 시도할 때도 같은 값이다.
@@ -39,7 +40,7 @@ export type ReviewStore = {
   list_results: () => Promise<ResultSummary[]>;
   get_result: (id: string) => Promise<SavedResult | null>;
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
-  // title: 이력 제목(result_title.ts clean_result_title을 거친 값). 생략하면 제목 없이(null) 저장한다.
+  // 전달한 제목은 화면과 같은 기준으로 검사한다. 생략한 예전 호출은 제목 없이 저장한다.
   save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
   // 서류별 증빙: 한 제품의 내 증빙 목록(모든 국가), 올리기(같은 id면 한 건), 열기(그 제품·국가의 내 파일일 때만 서명 주소, 아니면 null)
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
@@ -157,6 +158,11 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       return after(summary ? { ...summary, snapshot: (data as ResultRow).snapshot } : null);
     },
     async save_result(request_id, snapshot, title) {
+      if (title !== undefined) {
+        const clean = clean_result_title(title);
+        if (!clean) throw new Error("invalid_result_title");
+        title = clean;
+      }
       await ensure();
       const row = {
         owner_id: user_id, request_id, product_code: snapshot.product.code, product_name: snapshot.product.name, country_code: db_country(snapshot.country.code),

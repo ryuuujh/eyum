@@ -9,7 +9,7 @@ import { SidebarToggle } from "./sidebar_toggle";
 const common_pages = features.filter((feature) => !feature.country_scoped && feature.slug !== "login_management");
 const country_tasks = features.filter((feature) => feature.country_scoped);
 const brand_name = "E:YUM";
-const brand_byline = "by Hyeum";
+const brand_byline = "by Hyeyum";
 const dashboard_name = `${brand_name} ${brand_byline}`;
 
 type FrameProps = {
