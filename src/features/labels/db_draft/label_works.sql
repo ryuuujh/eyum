@@ -1,3 +1,3 @@
 -- [대체됨] 라벨 작업(임시저장·결과 저장) SQL은 정식 마이그레이션으로 옮겼다.
---   → supabase/migrations/20261209000200_label_works_team_share.sql
+--   → supabase/migrations/20261209000300_label_works_team_share.sql
 -- 이 파일에는 더 이상 SQL을 두지 않는다(두 곳이 어긋나는 것을 막기 위해). 팀 공유 권한(임시저장은 본인만, 결과 저장은 팀원 조회) 규칙은 그 파일 머리말을 본다.

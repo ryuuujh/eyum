@@ -682,7 +682,7 @@
 
 ## 2026-12-09 — 라벨링 DB 저장·팀 공유 권한(유정현 요청)
 - 작업 지시: 임시저장 본인 전용 / 결과 저장 팀원 조회·불러오기 / 타인 결과 저장본 수정·덮어쓰기·삭제 차단 / DB RLS·RPC 강제 / is_eyum_member 호환 / 정식 마이그레이션 / 대표·직원 계정 접근 테스트. 공용 사업자 권한 변경 금지, DB 적용 금지.
-- 바뀐 점: supabase/migrations/20261209000200_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
+- 바뀐 점: supabase/migrations/20261209000300_label_works_team_share.sql(신규), 저장소·save_session·work_repository·label_workspace(목록 표시·삭제 차단), 모의 DB, 테스트 label_works_team_share.test.mjs 신규 13건. 상세는 feature_spec §60.
 - 남은 점: 실제 DB 적용·검증, 유정현 확인 요청 5건.
 
 ## 2026-12-10 — 결과 저장본 팀 공유 수정·삭제(유정현 최종 확정)
@@ -701,3 +701,43 @@
 ## 2026-12-10 라벨 검토 결과 문구 추가 정리
 - 작업 지시: 브라우저에서 남은 장황한 검토 결과 문구(제품 관리 미확인·LOT 번호 미입력·교차접촉 미확인)를 문제·조치 중심 개조식으로, 법령 근거는 짧게 별도 표기. FR·SG 공통, 검증·저장 차단 유지.
 - 바뀐 점: review_display·label_output(LOT 사유, 분류 접두어)·ai_translation(교차접촉·원재료 미확인 사유), 테스트 기대 문구 갱신과 신규 1건. 상세는 feature_spec §63.
+
+## 2026-12-10 FR·SG 최종 개발 점검
+- 작업 지시: Git 상태 확인, 공식 출처(EUR-Lex·Légifrance·SSO·SFA) 최신 버전 대조와 코드 점검, 미리보기 하단 안내 정리, 법령 변경 감지·실제 부착용 출력 조건 점검, 문서 갱신. 확인된 문제만 수정, 협의 사항(시설 문구·kJ) 변경 금지.
+- 바뀐 점: label_workspace 하단 상태 줄에서 AI 정상 적용 안내 제거. 나머지는 점검 결과 기록(feature_spec §64).
+
+## 2026-12-10 후속 브랜치(feature/labels-followup) 법령 대조
+- 작업 지시: develop 기준 테스트, FR·SG 공식 원문 대조, Flask 법령 변경 감지 재활용·일 1회 확인, 규격 검증, 실제 부착용 PDF 조건, 문서 갱신. DB 쓰기·유료 AI·Git 변경 금지.
+- 바뀐 점: layout_review의 SG 글자 크기 안내에 SFA 출처 보강. 나머지는 조사·기록(feature_spec §65).
+
+## 2026-12-10 법령 변경 후보 감지·실제 부착용 출력 판정 구현
+- 작업 지시: 협의 대기 없이 독립 구현. Flask V3F2 법령 조회·비교 이식(모의 저장소), 실제 부착용 PDF 출력 조건·워터마크 없는 경로, A·B·A+B 유지, 문서 갱신. DB 쓰기·유료 AI·Git 변경 금지.
+- 바뀐 점: 신규 law_monitor.ts·actual_print_gate.ts·테스트, label_exact_pdf에 gate 인자. 상세 feature_spec §66.
+
+## 2026-12-10 법령 변경 감지 보완(819건 기준)
+- 작업 지시: 고정 통합본 URL 대신 최신 버전 탐색, Légifrance·SFA RSS·SSO 비교 로직 재활용, 홈페이지 변화는 개정으로 보지 않기, 조회 성공≠승인, 후보 확인/규칙 반영 구분, FR 1.2·0.9 mm·SG 법정/자체 구분, 분리 출력 조건.
+- 바뀐 점: law_monitor.ts 재작성, actual_print_gate.ts 확장, label_exact_pdf(check_exact_fit이 최소 x-height 반환), 테스트 갱신. 상세 feature_spec §67.
+
+## 2026-12-10 실제 조회·출력 검증
+- 작업 지시: 공식 출처 실제 읽기 전용 조회, Légifrance 인증 존재 여부만 확인, SSO 조항 비교·직접 링크 재활용, 헤드리스 브라우저 PDF 검증(FR·SG·개별·외박스·A·B·A+B), 실제 부착용 출력 판정을 인쇄 호출 전에 연결, 법령 상태를 라벨 검토 결과에 표시, 문서 갱신.
+- 바뀐 점: law_monitor(항목 링크·compare_sections), label_exact_pdf(actual_request), review_result(법령 최신성), 신규 라우트 law_check, 테스트 4건 추가. 상세 feature_spec §68.
+
+## 2026-12-10 후속: Légifrance 폴더·SSO·권한·7pt·모의 승인 검증
+- 작업 지시: LEGIFRANCE_API_TEST·.env 존재만 확인(열람 금지), SSO 403 대응(수동 PDF 비교 재활용, 우회 금지), 조회 API 권한·동시 호출 점검, FR 영양표 7pt 비교, 모의 승인 브라우저 검증(승인 우회 경로 금지), 법령 상태 문구 간소화, 문서 갱신.
+- 바뀐 점: law_monitor(SSO 수동 조항 비교), law_view 신규, law_check 라우트(권한·단일 비행), label_exact_pdf(영양표 7pt), review_result(문구), 테스트. 상세 feature_spec §69.
+
+## 2026-12-10 원문 전수 대조·법령 조회 보류(유정현 요청)
+- 작업 지시: 협의 전 법령 변경 감지·SSO·Légifrance·DB/스케줄러/승인 UI·워터마크 없는 출력 보류(코드 보존), 법령 원문과 생성 규칙 전수 대조·확인된 오류 수정, 7pt/10pt 유지·PDF 파일 검증, 팀 제품 검증 절차, 하단 상태 안내 정리, 법령 조회 노출 점검, 문서 갱신.
+- 바뀐 점: 법령 조회 기본 꺼짐(law_view·review_result·law_check 라우트), SG 날짜 3 mm 안내(layout_review), 하단 상태 줄 간소화(label_workspace), 테스트 1건. 상세 feature_spec §70.
+
+## 2026-12-10 실제 팀 제품(컵또떡) 사용자 검증 후 수정
+- 작업 지시: 하단 장황한 안내 제거(렌더링 로직 확인, 저장 장애는 유지), 외박스 영양정보 누락 원인·수정(동일 완제품만 재사용), 대두 직접 함유·교차접촉 중복 검토, 외박스 보관·조리 조건부 설계 점검, 팀원 로그인인데 저장 준비 중인 원인, 사용자 검증 결과 기록.
+- 바뀐 점: store_readiness·use_label_account 안내 문구, nutrition_label(외박스 사유 순서), ai_translation(중복 알레르기 참고)·review_result 표시, 테스트 갱신·추가. 상세 feature_spec §71.
+
+## 2026-12-10 최종 사용자 재검증 기록·커밋 전 보안 검사
+- 작업 지시: 최종 재검증 결과(외박스 영양 FR 7·SG 9 표시, 하단 안내 간소화, 대두 중복 참고, "저장 가능" 안내 동시 표시는 후속 과제) 문서 기록과 커밋 직전 보안 검사. Git 변경·파일 삭제 금지.
+
+## 2026-12-10 PR #53 후속 — 저장 불가 상태의 "저장 가능" 안내 수정
+- 작업 지시(유정현 PR #53 검토): 저장 DB 미적용·권한 부족 등 저장 불가 상태에서 필수 입력 완료 시 저장 가능하다는 안내가 함께 뜨지 않게 수정, 입력 누락 안내는 유지, DB 정상 시 기존 안내 유지, 저장 조건 완화·우회 금지, 신규 테스트·회귀 검증, 문서 4개 갱신.
+- 바뀐 점: 신규 services/save_hint.ts(안내 문구 생성), label_workspace.tsx 상태 줄 조합 1곳, 테스트 save_hint.test.mjs. 상세는 feature_spec §73.
+- 후속: 사용자 실제 브라우저 검증 결과(컵또떡·프랑스·개별포장, 저장 DB 미적용) 반영, 확인된 미검증 항목만 완료로 변경, 커밋 전 검사. 추가 기능·DB 변경 없음.

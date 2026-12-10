@@ -14,7 +14,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { chrome_path, launch_browser } from './browser_cdp.mts';
 import { history_print_frame_id, history_print_html } from '../src/features/regulations/history_print.ts';
 import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
-import { fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
+import { fr_both_snapshot, fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
 
 const base = process.env.REG_BROWSER_URL;
 const skip = !base ? 'REG_BROWSER_URL 없음(격리 화면을 띄운 뒤 실행)' : !chrome_path ? 'Chrome 없음' : false;
@@ -24,6 +24,8 @@ type Browser = Awaited<ReturnType<typeof launch_browser>>;
 const records: { id: string; name: string; title: string; saved_at: string; snapshot: ReviewSnapshot }[] = [
   { id: 'rec-sg-a', name: 'sg', title: '싱가포르 · 선적 전 서류 검토', saved_at: '2026-12-09T06:20:00.000Z', snapshot: sg_ready_snapshot('A') },
   { id: 'rec-fr', name: 'fr', title: '프랑스 · 복합식품 봉지별 검토', saved_at: '2026-12-09T07:40:00.000Z', snapshot: fr_mixed_snapshot() },
+  { id: 'rec-fr-both', name: 'fr_both', title: '프랑스 복합식품 검토 · 냉장 크림 소스와 상온 치즈 분말 봉지의 공식 증명서와 사적증명서, 사전통지와 국경검사 서류를 함께 확인한 기록 · 현지 수입자 및 통관 대리인 협의 반영, 포장 단위별 수입 요건 최종 검토',
+    saved_at: '2026-12-09T08:40:00.000Z', snapshot: fr_both_snapshot() },
 ];
 const squeeze = (text: string) => text.replace(/\s+/g, '');
 
@@ -84,14 +86,37 @@ async function to_pdf(page: Browser, html: string, name: string) {
   assert.deepEqual([...new Set(loaded)], ['loaded'], `${name}: Pretendard 불러옴`);
   const pdf = await page.print_pdf();
   writeFileSync(path.join(out, `${name}.pdf`), pdf);
-  const { text, totalPages } = await extractText(await getDocumentProxy(new Uint8Array(pdf)), { mergePages: false });
+  const proxy = await getDocumentProxy(new Uint8Array(pdf));
+  const logo = await pdf_logo(proxy);
+  const { text, totalPages } = await extractText(proxy, { mergePages: false });
   const sizes = await page.evaluate<string[]>(`return [...new Set([...document.querySelectorAll('tbody.single th, tbody.single td, tr.sub th, tr.sub td')].map((x) => getComputedStyle(x).fontSize))];`);
   // 글자를 실제로 그린 글꼴(문서의 모든 글자 요소, 한글 포함). PDF 안 가변 글꼴은 이름 없는 Type3이고,
   // 대체 글꼴(맑은 고딕 등)로 찍히면 /BaseFont 이름이 PDF에 남으므로 그것도 0개인지 본다.
   const fonts = await page.platform_fonts('h1, dt, dd, p, th, td, h2, li, small, b, span');
   const named = [...new Set([...pdf.toString('latin1').matchAll(/\/BaseFont\s*\/(?:[A-Z]{6}\+)?([\w-]+)/g)].map((m) => m[1]))];
   assert.deepEqual(named, [], `${name}: PDF에 이름 있는 대체 글꼴 없음`);
-  return { pages: totalPages, text: text as string[], sizes, fonts };
+  return { pages: totalPages, text: text as string[], sizes, fonts, logo };
+}
+// 실제 PDF에서 로고 글자(‘E:YUM’, ‘by Hyeyum’)가 있는 쪽과 위치(mm, 종이 기준). 본문 카드 오른쪽 끝 = 종이 오른쪽에서 10mm(@page 여백).
+const pt_mm = 25.4 / 72;
+async function pdf_logo(proxy: Awaited<ReturnType<typeof getDocumentProxy>>) {
+  const found: { page: number; count: number; body: number; right_mm: number; bottom_mm: number; top_mm: number; gap_mm: number; baseline_diff_pt: number; byline_after: boolean }[] = [];
+  for (let index = 1; index <= proxy.numPages; index += 1) {
+    const pdf_page = await proxy.getPage(index);
+    const [, , width] = pdf_page.view;
+    const items = (await pdf_page.getTextContent()).items as { str: string; transform: number[]; width: number; height: number }[];
+    const name = items.find((item) => item.str.includes('E:YUM'));
+    const byline = items.find((item) => item.str.includes('Hyeyum'));
+    if (!name || !byline) continue;
+    const count = items.filter((item) => item.str.includes('E:YUM')).length;
+    const others = items.filter((item) => item !== name && item !== byline && item.str.trim());
+    const top = name.transform[5] + name.height;
+    const lowest = Math.min(...others.map((item) => item.transform[5]));
+    found.push({ page: index, count, body: others.length, right_mm: (width - Math.max(name.transform[4] + name.width, byline.transform[4] + byline.width)) * pt_mm,
+      bottom_mm: byline.transform[5] * pt_mm, top_mm: top * pt_mm, gap_mm: (lowest - top) * pt_mm,
+      baseline_diff_pt: Math.abs(name.transform[5] - byline.transform[5]), byline_after: name === byline || byline.transform[4] > name.transform[4] });
+  }
+  return found;
 }
 
 const states: { name: string; setup: string }[] = [
@@ -109,6 +134,45 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
   const pages: Record<string, number> = {};
   const fonts: Record<string, Record<string, number>> = {};
   const sizes: Record<string, string[]> = {};
+  const logos: Record<string, object> = {};
+  // 로고(2026-12-10 꼬리말): 모든 쪽 오른쪽 아래 고정 꼬리말 ‘마크 + E:YUM by Hyeyum’ 한 줄. 본문이 있는 쪽마다 정확히 한 번,
+  // 오른쪽 끝 = 카드 오른쪽 끝, 글자 기준선은 종이 아래에서 12~16mm, 마지막 본문 글자와 3mm 넘게 떨어짐, 로고만 있는 쪽 없음
+  const check_logo = async (pdf: Awaited<ReturnType<typeof to_pdf>>, name: string) => {
+    assert.deepEqual(pdf.logo.map((item) => item.page), Array.from({ length: pdf.pages }, (_, index) => index + 1), `${name}: 모든 쪽에 로고`);
+    assert.deepEqual(pdf.text.map((page_text) => page_text.split('E:YUM').length - 1), pdf.text.map(() => 1), `${name}: 쪽마다 로고 정확히 한 번`);
+    for (const logo of pdf.logo) {
+      const where = `${name} ${logo.page}쪽 ${JSON.stringify(logo)}`;
+      assert.ok(logo.count === 1 && logo.body > 0, `${where}: 본문이 있는 쪽(로고만 있는 쪽 없음)`);
+      assert.ok(logo.right_mm > 9.3 && logo.right_mm < 10.5, `${where}: 로고 오른쪽 끝 = 카드 오른쪽 끝(종이에서 10mm)`);
+      assert.ok(logo.bottom_mm >= 12 && logo.bottom_mm <= 16, `${where}: 로고 글자 기준선이 종이 아래에서 12~16mm`);
+      assert.ok(logo.gap_mm > 3, `${where}: 마지막 본문 글자와 로고 사이 3mm 넘게(겹침 없음)`);
+      assert.ok(logo.baseline_diff_pt < 0.1 && logo.byline_after, `${where}: E:YUM과 by Hyeyum이 한 줄·같은 기준선`);
+    }
+    const look = await page.evaluate<{ mark: number; height: number; width: number; name: string[]; byline: string[]; fixed: string[]; frame: string[] }>(`
+      const mm = (px) => px * 25.4 / 96; const box = document.querySelector('[data-print-logo]');
+      const style = (el) => { const c = getComputedStyle(el); return [c.fontSize, c.fontWeight, c.color]; };
+      const c = getComputedStyle(box); const f = getComputedStyle(document.querySelector('[data-print-frame]'));
+      return { mark: mm(box.querySelector('.brand_mark').getBoundingClientRect().width), height: mm(box.getBoundingClientRect().height),
+        width: mm(box.getBoundingClientRect().width), name: style(box.querySelector('.wordmark_text')), byline: style(box.querySelector('.wordmark_byline')),
+        fixed: [c.position, c.right, c.bottom, c.transform], frame: [String(mm(parseFloat(f.paddingBottom))), f.boxDecorationBreak || f.webkitBoxDecorationBreak] };`);
+    // 크기·색은 그대로: 마크 1.875em·E:YUM 1.0625em·by Hyeyum 0.75em(기준 8.79pt), 한 줄이라 폭은 18mm보다 넓다
+    const pt_px = (pt: number) => pt * 96 / 72;
+    const at = `${name}: ${JSON.stringify(look)}`;
+    assert.ok(Math.abs(look.mark - 8.79 * 1.875 * 25.4 / 72) < 0.05 && Math.abs(look.height - look.mark) < 0.05 && look.width > 18, `${at} 마크 크기 유지·한 줄`);
+    assert.ok(Math.abs(parseFloat(look.name[0]) - pt_px(8.79 * 1.0625)) < 0.05 && look.name[1] === '750' && look.name[2] === 'rgb(24, 91, 72)', `${at} E:YUM 진녹색·굵게`);
+    assert.ok(Math.abs(parseFloat(look.byline[0]) - pt_px(8.79 * 0.75)) < 0.05 && look.byline[1] === '500' && look.byline[2] === 'rgb(83, 100, 122)', `${at} by Hyeyum 회색·보통`);
+    assert.deepEqual(look.fixed, ['fixed', '0px', '0px', 'none'], `${at} 고정 꼬리말(본문 영역 오른쪽 아래)`);
+    assert.ok(Math.abs(parseFloat(look.frame[0]) - (look.mark + 4.5)) < 0.05 && look.frame[1] === 'clone', `${at} 쪽마다 꼬리말 자리(로고 높이 + 4.5mm) 확보`);
+  };
+  // 여러 쪽 목록: 쪽마다 열 제목, 가상 서류 누락·중복 없음
+  const check_rows = (pdf: Awaited<ReturnType<typeof to_pdf>>, name: string, labels: string[]) => {
+    for (const [index, page_text] of pdf.text.entries()) {
+      if (index > 0 && !squeeze(page_text).includes(squeeze('가상 서류'))) continue;
+      assert.ok(squeeze(page_text).includes(squeeze('준비할 서류 담당자 준비 시점')), `${name} ${index + 1}쪽 열 제목`);
+    }
+    const all = squeeze(pdf.text.join(''));
+    for (const label of labels) assert.equal(all.split(squeeze(label)).length - 1, 1, `${name}: ${label} 한 번`);
+  };
   let printed_doc = '';
   try {
     await b.viewport(1280, 1000);
@@ -136,8 +200,15 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       printed_doc = docs[0];
       const pdf = await to_pdf(page, docs[0], `export_${record.name}`);
       pages[record.name] = pdf.pages;
+      // 로고(2026-12-10 보완): 마지막 쪽(=1쪽) 오른쪽 아래 한 번, 폭 18mm, 오른쪽 끝 = 카드 오른쪽 끝, 아래 끝은 종이에서 12~15mm, 본문과 겹치지 않음
+      await check_logo(pdf, record.name);
+      logos[record.name] = pdf.logo;
       const text = squeeze(pdf.text.join(''));
-      assert.ok(text.startsWith(squeeze('수출 준비 서류 목록')), `${record.name}: 문서 제목`);
+      // 머리말(2026-12-10): 첫 줄 국가명 체크리스트, 바로 다음 제품명, 이력 제목, 저장 일시 · 규칙 확인일 순서
+      const head = [`${record.snapshot.country.name} 수출 준비 체크리스트`, record.snapshot.product.name, `이력 제목${record.title}`, '저장 일시'].map(squeeze);
+      assert.ok(text.startsWith(head.slice(0, 2).join('')), `${record.name}: 국가 체크리스트 → 제품명`);
+      assert.ok(head.every((part, i) => i === 0 || text.indexOf(part) > text.indexOf(head[i - 1])), `${record.name}: 머리말 순서`);
+      assert.ok(!text.slice(0, text.indexOf(squeeze('준비할 서류'))).includes('수출국'), `${record.name}: 수출국 표시 없음`);
       const rule_date = docs[0].match(/<dd data-print-rule-date>([^<]+)<\/dd>/)?.[1];
       assert.ok(rule_date, '규칙 확인일 머리말');
       for (const expected of [record.title, record.snapshot.product.name, record.snapshot.country.name, '2026-12-09', '규칙 확인일(저장 당시)' + rule_date]) {
@@ -147,6 +218,19 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       for (const name of ['상업송장 (CI)', '포장명세서 (PL)', '적용 여부 확인 필요']) assert.ok(text.includes(squeeze(name)), `${record.name}: ${name}`);
       for (const absent of ['완료', '✓', '/5', '.pdf', '해당 없음', '자료 확인일']) assert.ok(!text.includes(absent), `${record.name}: ${absent} 없음`);
       assert.equal(pdf.pages, 1, `${record.name}: 한 장`);
+      if (record.name === 'fr_both') {
+        const comp = record.snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'eu_comp')!;
+        assert.deepEqual(comp.units?.map((unit) => unit.status), ['필수', '필수']);
+        assert.equal([...record.title].length, 120, '최대 길이의 이력 제목');
+        for (const doc of comp.documents!) assert.equal(text.split(squeeze(doc.name)).length - 1, 1, doc.name);
+        // 프랑스 위쪽 목록(2026-12-10): 실제 PDF 글자에서 서류명 바로 뒤가 그 서류의 담당자
+        for (const doc of comp.documents!) assert.ok(text.includes(squeeze(`${doc.name}담당자: ${doc.owner}`)), `${doc.name}: 담당자 짝`);
+        const table_at = text.indexOf(squeeze('준비할 서류 담당자 준비 시점'));
+        assert.ok(table_at > text.indexOf(squeeze(comp.documents!.at(-1)!.name)) && text.indexOf(squeeze('기본 선적서류'), table_at) === table_at + squeeze('준비할 서류 담당자 준비 시점').length, '열 제목은 기본 선적서류 표 시작에');
+        const last = record.snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'inspection')!;
+        assert.ok(text.includes(squeeze(last.name)), '마지막 확인 항목까지 출력');
+        assert.deepEqual(pdf.sizes, sizes.fr, '다른 프랑스 이력과 본문 글자 크기가 같다');
+      }
       assert.ok(Object.keys(pdf.fonts).length > 0 && Object.keys(pdf.fonts).every((font) => /^Pretendard/.test(font)), `${record.name}: 글자를 그린 글꼴은 Pretendard만 — ${JSON.stringify(pdf.fonts)}`);
       fonts[record.name] = pdf.fonts;
       sizes[record.name] = pdf.sizes;
@@ -162,12 +246,26 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
     const long_pdf = await to_pdf(page, long_html, 'export_long_list');
     pages.long_list = long_pdf.pages;
     assert.ok(long_pdf.pages >= 2, '여러 쪽');
+    assert.equal(long_pdf.pages, 3, '60행 예시는 3쪽');
+    await check_logo(long_pdf, 'long_list');
+    logos.long_list = long_pdf.logo;
+    // 35행(가상, 7행마다 두 줄 이름): 예전에 마지막 본문이 로고 자리까지 내려오던 사례. 모든 쪽에 로고 한 번, 서류 누락·중복 없음
+    const rows35 = sg_ready_snapshot('A');
+    rows35.groups.push({ title: '가상 긴 목록', rows: Array.from({ length: 35 }, (_, i) => ({ ...ci, id: `long_${i + 1}`, name: `가상 서류 ${i + 1}호${i % 7 === 0 ? ' · 긴 이름으로 두 줄이 되도록 설명을 덧붙인 가상 서류 이름 시험용 문구입니다 더 길게 늘려 줄바꿈' : ''}`, owner: '가상 담당자', timing: '선적별' })) });
+    const rows35_pdf = await to_pdf(page, history_print_html({ product_name: '35행 시험', country: 'sg', saved_at: '2026-12-09T00:00:00Z' } as never, rows35, font), 'export_rows_35');
+    pages.rows_35 = rows35_pdf.pages;
+    assert.ok(rows35_pdf.pages >= 2, '35행 여러 쪽');
+    await check_logo(rows35_pdf, 'rows_35');
+    logos.rows_35 = rows35_pdf.logo;
+    check_rows(rows35_pdf, 'rows_35', Array.from({ length: 35 }, (_, i) => `가상 서류 ${i + 1}호`));
+    assert.deepEqual(rows35_pdf.sizes.filter((size) => !sizes.sg.includes(size)), [], '35행도 글자 크기 그대로');
+    check_rows(long_pdf, 'long_list', []);
     for (const [index, page_text] of long_pdf.text.entries()) assert.ok(squeeze(page_text).includes(squeeze('준비할 서류 담당자 준비 시점')), `${index + 1}쪽 열 제목`);
     const all = squeeze(long_pdf.text.join(''));
     for (let i = 1; i <= 60; i += 1) assert.equal(all.split(squeeze(`가상 서류 ${String(i).padStart(2, '0')}호`)).length - 1, 1, `가상 서류 ${i}호 한 번`);
     assert.deepEqual(long_pdf.sizes.filter((size) => !sizes.sg.includes(size)), [], '긴 목록도 한 장 문서와 같은 글자 크기(축소 없음)');
   } finally {
     b.close(); page.close();
-    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify({ pages, fonts, sizes }));
+    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify({ pages, fonts, sizes, logos }));
   }
 });

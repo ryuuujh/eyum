@@ -46,8 +46,8 @@ test('34 허용 범위(store_gate)·화면 상태(store_view): 표 없음·권�
  assert.deepEqual(store_gate('not_deployed'),{list:false,save:false});assert.deepEqual(store_gate('permission'),{list:false,save:false});
  assert.deepEqual(store_gate('rpc_missing'),{list:true,save:false});assert.deepEqual(store_gate('membership'),{list:true,save:false});
  for(const k of ['checking','unverified','network','error','auth'])assert.deepEqual(store_gate(k),{list:true,save:true},k);
- const none=store_view('works','not_deployed',null);assert.equal(none.list,false);assert.equal(none.save,false);assert.ok(none.notice.includes('저장 기능 준비 중'));
- assert.ok(store_notice.works.rpc_missing.includes('저장 기능 준비 중')&&store_notice.works.rpc_missing.includes('이전 작업 조회 가능'));
+ const none=store_view('works','not_deployed',null);assert.equal(none.list,false);assert.equal(none.save,false);assert.ok(none.notice.includes('저장 DB 미적용'));   // 12/10: 정상 동작 설명을 뺀 원인·조치 문구로 변경
+ assert.ok(store_notice.works.rpc_missing.includes('저장 함수 미적용')&&store_notice.works.rpc_missing.includes('이전 작업 조회'));
  const unverified=store_view('works','unverified',null);assert.equal(unverified.kind,'unverified');assert.equal(unverified.notice,'','표만 읽혔다는 이유로 준비 완료·사용 가능 안내를 만들지 않음');
  assert.equal(store_view('works',undefined,null).kind,'checking');
  assert.equal(store_view('works','unverified','rpc_missing').kind,'rpc_missing','실제 시도의 오류가 확인 결과보다 우선');
@@ -109,8 +109,8 @@ test('34 공용 사업자 목록 오류는 개인 라벨 저장을 막거나 취
  const {db,client,works,parties}=rig(),w=work('fr','unit');
  const non_member=supabase_party_repository(db.client('user-nobody'),'user-nobody');
  for(const [name,repo,inject,kind,expect] of [
-  ['공용 사업자 객체 미적용',parties,async(op)=>op.name==='label_party_use'?F_MISSING('label_party_use'):null,'rpc_missing','연결 확인'],
-  ['조직 표 미적용',parties,async(op)=>op.name==='label_party_use'?{code:'42P01',message:'relation "public.organization_members" does not exist'}:null,'not_deployed','준비 중'],
+  ['공용 사업자 객체 미적용',parties,async(op)=>op.name==='label_party_use'?F_MISSING('label_party_use'):null,'rpc_missing','미적용'],
+  ['조직 표 미적용',parties,async(op)=>op.name==='label_party_use'?{code:'42P01',message:'relation "public.organization_members" does not exist'}:null,'not_deployed','미적용'],
   ['조직 소속 필요',non_member,null,'membership','조직 소속'],
   ['권한 거절',parties,async(op)=>op.name==='label_party_use'?{code:'42501',message:'permission denied for table label_local_parties'}:null,'permission','권한'],
   ['로그인 필요',parties,async(op)=>op.name==='label_party_use'?{status:401,message:'JWT expired'}:null,'auth','로그인'],

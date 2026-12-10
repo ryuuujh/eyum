@@ -205,6 +205,13 @@ const allergen_names: Record<'fr' | 'sg', Record<string, string>> = {
   sg: { gluten: 'cereals containing gluten', crustacean: 'crustacean', egg: 'egg', fish: 'fish', peanut: 'peanuts', soy: 'soybean', milk: 'milk', tree_nut: 'tree nuts', celery: 'celery', mustard: 'mustard', sesame: 'sesame', sulphite: 'sulphite', lupin: 'lupin', mollusc: 'molluscs' },
 };
 export const allergen_ko: Record<string, string> = { gluten: '글루텐 함유 곡류(밀 등)', crustacean: '갑각류', egg: '알류', fish: '어류', peanut: '땅콩', soy: '대두', milk: '우유', tree_nut: '견과류', celery: '셀러리', mustard: '겨자', sesame: '참깨', sulphite: '아황산류', lupin: '루핀', mollusc: '연체동물' };
+// 12/10(실제 팀 제품 검증): 직접 함유(Contains/Contient)와 교차접촉(May contain/Peut contenir)에 같은 알레르기가 함께 있는 경우의 그룹 목록(참고용).
+// SFA 가이드: "Contains"는 의도적으로 들어간 알레르기, PAL("May contain")은 의도치 않은 혼입에 "필요한 경우에만" 사용하고 원재료 선언과 모순되면 안 된다. 중복이 법 위반이라는 근거는 확인되지 않았으므로
+// 자동으로 지우거나 고치지 않고 검토 참고로만 알린다(제품 관리 원문 확인). 시설 문구 표현(협의 사항)은 건드리지 않는다.
+export function duplicate_cross_groups(summary: Pick<AllergenSummary, 'direct' | 'cross'>): string[] {
+  const direct = new Set(summary.direct.map(d => d.group));
+  return [...new Set(summary.cross.flatMap(c => c.groups))].filter(g => direct.has(g));
+}
 export type AllergenSource = { ref: string; component: string; path: string; ingredient: string; via: 'registered' | 'ai'; confirmed: boolean; uncertain: boolean };
 export type AllergenSummary = {
   direct: { group: string; listed: boolean; sources: AllergenSource[] }[];

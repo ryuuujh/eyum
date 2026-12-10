@@ -28,7 +28,7 @@ test('저장본의 빈 부착 면적은 제품 기본값으로 대체되지 않�
  const saved=restored_area(basic,{w:'95',h:'61'});assert.deepEqual(validate_exact_area(saved.w,saved.h),{ok:true,area:{width_mm:95,height_mm:61}});
 });
 test('출력 전 검증: 통과·가로/세로 넘침·글꼴 미로딩·글자 높이 미달·워터마크 불가는 각각 사유와 함께 차단',()=>{
- assert.deepEqual(check_exact_fit(good()),{ok:true,reasons:[]});
+ assert.deepEqual(check_exact_fit(good()),{ok:true,reasons:[],min_x_height_mm:1.2});   // 12/10: 최소 x-height 필드 추가(판정·사유 동일)
  assert.match(check_exact_fit(good({content_px:{scroll_w:mm_to_px(95),scroll_h:100,right:100,bottom:100}})).reasons.join(),/가로.*90mm/);
  assert.match(check_exact_fit(good({content_px:{scroll_w:100,scroll_h:mm_to_px(70),right:100,bottom:100}})).reasons.join(),/세로.*60mm.*부착 면적과 표시 구성/);assert.ok(!check_exact_fit(good({content_px:{scroll_w:100,scroll_h:mm_to_px(70),right:100,bottom:100}})).reasons.join().includes("문구를 줄이세요"));
  assert.match(check_exact_fit(good({content_px:{scroll_w:100,scroll_h:100,right:mm_to_px(91),bottom:mm_to_px(61)}})).reasons.join(),/가로[\s\S]*세로/,'글자 위치 기준 넘침도 감지');
