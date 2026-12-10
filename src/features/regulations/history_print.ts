@@ -3,6 +3,7 @@
 //   - 데이터: 이력에 저장된 스냅샷만(다시 판정·조회하지 않는다). 화면 필터·행 펼침과 무관하게 같은 이력이면 같은 목록.
 //   - 본문 ‘준비할 서류 | 담당자 | 준비 시점’: 저장 당시 ‘필수’ 항목을 준비 완료 여부와 관계없이 한 번씩.
 //     SFA처럼 하위 자료가 있는 묶음은 묶음명을 소제목으로, 요청할 자료를 한 줄씩. 서류 제출과 성격이 다른 일은 묶음 안 ‘확인할 업무’로.
+//     싱가포르·프랑스(2026-12-10) ‘기본 선적서류’ 앞 그룹은 전체 너비 목록(서류명 + 아래 ‘담당자: …’, 하위 자료 준비 시점은 list_timing), 표와 열 제목은 ‘기본 선적서류’부터.
 //   - ‘적용 여부 확인 필요’: 판정 대기·추가 조사 항목과, 봉지별 판정이 다른 행의 아직 확인할 대상(확정된 대상의 서류는 본문). 해당 없음은 싣지 않는다.
 //   - 공식 규칙 표시와 ‘시연 예시’ 안내는 체크리스트 화면과 같은 기준(official_note).
 //   - 빼는 것: 완료·미완료, 체크 칸, 진행 수(2/5), 증빙 파일명, 판단 근거·출처·질문. 담당자·준비 시점은 저장된 값만, 없으면 ‘—’.
@@ -127,6 +128,63 @@ ${item.tasks.map((line) => line_row(line, "data-export-task", "sub")).join("\n")
 </tbody>`;
 }
 
+// 위쪽 구역(프랑스 2026-12-10, 싱가포르 2026-12-10 보완): ‘기본 선적서류’ 앞 그룹(품목별 준비 사항)은 카드 전체 너비 목록.
+//   서류명(굵게, 공식 배지)을 첫 줄에, 바로 아래 ‘담당자: …’를 작게. 준비 열과 ‘묶음 준비 시점’(행 값) 안내는 넣지 않는다.
+//   준비 시점은 묶음 안 하위 자료에 저장된 값만 쓴다(list_timing):
+//     - 모든 하위 자료에 같은 값이 기록돼 있으면 묶음 제목 아래 ‘준비 시점: …’ 한 번.
+//     - 값이 다르거나 일부만 기록돼 있으면 기록된 자료의 담당자 아래에 그 자료의 값. 빈 값은 비워 두고 다른 자료 값으로 채우지 않는다.
+//     - 단독 행은 기록돼 있으면 담당자 아래에. 프랑스는 이 구역에서 준비 시점을 싣지 않는다(list_without_timing).
+const recorded = (timing: string) => timing !== none ? timing : "";
+export function list_timing(lines: ExportLine[]) {
+  const values = lines.map((line) => recorded(line.timing));
+  const shared = values.length > 0 && values.every((value) => value && value === values[0]) ? values[0] : "";
+  return { shared, each: shared ? lines.map(() => "") : values };
+}
+const list_line = (line: ExportLine, attr: string, official?: string, timing = "") =>
+  `<li ${attr}="${esc(line.key)}"><span class="name">${esc(line.name)}${tag(official)}</span><span class="owner">담당자: ${esc(line.owner)}</span>${timing ? `<span class="timing" data-export-timing>준비 시점: ${esc(timing)}</span>` : ""}</li>`;
+// 프랑스(2026-12-10 보완): 저장된 준비 시점이 있어도 위쪽 목록에는 묶음·서류·확인할 업무 어디에도 싣지 않는다(아래 3열 표는 그대로).
+const list_without_timing = new Set(["fr"]);
+const no_timing = { shared: "", each: [] as string[] };
+function list_item_html(item: ExportItem, show_timing: boolean) {
+  if (item.kind === "line") return `<ul class="lines single">${list_line(item.line, "data-export-row", item.official, show_timing ? recorded(item.line.timing) : "")}</ul>`;
+  const { shared, each } = show_timing ? list_timing([...item.docs, ...item.tasks]) : no_timing;
+  const docs = item.docs.map((line, index) => list_line(line, "data-export-doc", undefined, each[index]));
+  const tasks = item.tasks.map((line, index) => list_line(line, "data-export-task", undefined, each[item.docs.length + index]));
+  return `<div class="bundle" data-export-bundle="${esc(item.row)}">
+<p class="bundle_head"><b>${esc(item.name)}</b>${tag(item.official)}${item.split_note ? `<small>${esc(item.split_note)}</small>` : ""}</p>
+${shared ? `<p class="bundle_timing" data-export-bundle-timing>준비 시점: ${esc(shared)}</p>\n` : ""}${docs.length ? `<ul class="lines">${docs.join("\n")}</ul>` : ""}
+${tasks.length ? `<p class="task_head">확인할 업무<small>서류 제출이 아니라 사실·등록·검사 준비를 확인하는 일</small></p>
+<ul class="lines">${tasks.join("\n")}</ul>` : ""}
+</div>`;
+}
+// ‘기본 선적서류’를 기준으로 나눈다(위 = 목록, 아래 = 3열 표). 싱가포르·프랑스 모두, 그 그룹이 없는 이력은 모두 표.
+export const table_start_title = "기본 선적서류";
+const list_countries = new Set(["fr", "sg"]);
+export function split_sections(country: string, sections: ExportList["sections"]) {
+  const at = list_countries.has(country.toLowerCase()) ? sections.findIndex((section) => section.title === table_start_title) : -1;
+  return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
+}
+
+// 첫 쪽 오른쪽 위 로고(2026-12-10): 대시보드 왼쪽 위 ‘E:YUM by Hyeum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
+//   .wordmark·.brand_mark·.wordmark_byline 크기·색·자간)를 같은 비율로 줄여 쓴다. 대시보드 1rem = 로고 기준 글자 크기(logo_base_pt).
+//   제품명 줄 오른쪽에만 두고(제품명은 남은 폭에서 줄바꿈), 로고 세로 중심을 제품명 첫 줄 중심에 맞춘다. 머리말은 첫 쪽에만 있어 로고도 한 번.
+//   외부 요청 없음(인라인 SVG, 글꼴은 본문과 같은 Pretendard). 기준 폭 약 20mm(시험에서 실제 폭을 잰다).
+export const brand_logo_name = "E:YUM";
+export const brand_logo_byline = "by Hyeum";
+const logo_base_pt = 9.77;
+const logo_line_pt = 15 * 1.3;                                   // 제품명(h1) 한 줄 높이
+const logo_height_pt = Math.max(1.875, (1.0625 + 0.75) * 1.15) * logo_base_pt; // 마크와 두 줄 워드마크 중 높은 쪽
+const brand_logo = `<div class="brand_logo" data-print-logo role="img" aria-label="${brand_logo_name} ${brand_logo_byline}">`
+  + `<svg class="brand_mark" viewBox="0 0 32 32" aria-hidden="true">`
+  + `<rect width="32" height="32" rx="10" fill="#185b48" />`
+  + `<path d="M8 9h4v6h8v4h-8v5H8z M20 16h4v8h-4z" fill="white" />`
+  + `<path d="M16 13c0-5 3.4-7 8.5-7-.5 4.7-3.3 7.5-8.5 7Z" fill="#b9efd7" />`
+  + `</svg><span class="wordmark_text" aria-hidden="true">${brand_logo_name}<span class="wordmark_byline">${brand_logo_byline}</span></span></div>`;
+const logo_css = `.brand_logo { display: flex; flex: none; align-items: center; gap: .5em; margin-top: ${((logo_line_pt - logo_height_pt) / 2).toFixed(2)}pt; font-size: ${logo_base_pt}pt; color: #185b48; }
+.brand_logo .brand_mark { display: block; flex: none; width: 1.875em; height: 1.875em; }
+.brand_logo .wordmark_text { font-size: 1.0625em; font-weight: 750; line-height: 1.15; letter-spacing: -.03em; white-space: nowrap; }
+.brand_logo .wordmark_byline { display: block; color: #53647a; font-size: ${(0.75 / 1.0625).toFixed(4)}em; font-weight: 500; letter-spacing: normal; }`;
+
 // 디자인(2026-12-09): ‘접힌카드 세로 A4 한장시안’(싱가포르·프랑스) 기준. Pretendard, 제목 14pt 굵게, 머리 아래 옅은 선,
 // 둥근 외곽 카드 한 장 안에 안내·표·확인 목록, 회색 그룹 제목·열 제목, 옅은 행 구분선과 넉넉한 행 여백. 준비 상태·체크 칸은 넣지 않는다.
 const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
@@ -135,13 +193,22 @@ const print_css = `
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .meta { padding: 0 0 1.6mm; margin: 0 0 1.8mm; border-bottom: 1px solid #edf1f2; }
-h1 { margin: 0 0 1.4mm; color: #203541; font-size: 14pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
-.facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; font-size: 9.5pt; }
-.facts div { display: flex; gap: 1.4mm; align-items: baseline; }
-.facts .fact_wide { flex: 0 0 100%; min-width: 0; }
-.facts div:not(.fact_wide) + div:not(.fact_wide)::before { content: "·"; margin: 0 .4mm 0 1.8mm; color: #526571; }
+.kicker { display: flex; align-items: center; gap: 4pt; margin: 0 0 .4mm; color: #526571; font-size: 9pt; line-height: 1.35; font-weight: 500; }
+.kicker .flag { display: block; flex: 0 0 auto; width: 14pt; height: auto; }
+.kicker .country { font-weight: 600; }
+h1 { margin: 0 0 1.2mm; color: #203541; font-size: 15pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.product_row { display: flex; align-items: flex-start; gap: 4mm; margin: 0 0 1.2mm; }
+.product_row h1 { flex: 1 1 auto; min-width: 0; margin: 0; }
+${logo_css}
+.facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; }
+.facts div { display: flex; gap: 2.4mm; align-items: baseline; min-width: 0; }
 .facts dt { flex-shrink: 0; color: #526571; }
-.facts dd { min-width: 0; margin: 0; color: #526571; font-weight: 500; overflow-wrap: anywhere; }
+.facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.history { font-size: 9.5pt; }
+.history dd { color: #203541; font-weight: 400; }
+.dates { margin-top: .4mm; font-size: 8.6pt; }
+.dates dd { color: #526571; font-weight: 500; }
+.dates div + div::before { content: "·"; margin: 0 .6mm 0 2.4mm; color: #526571; }
 .sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 3mm 6mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .note { margin: 0 0 1.6mm; color: #526571; font-size: 9.5pt; }
 .timing_note { margin: 1.6mm 0 0; color: #526571; font-size: 8.6pt; text-align: right; break-before: avoid; }
@@ -165,6 +232,21 @@ tbody.group_head tr, .bundle_head, .task_head { break-after: avoid; }
 tr.sub th, tr.sub td { padding-top: .75mm; padding-bottom: .75mm; }
 tr.sub th { padding-left: 5mm; font-size: 9.8pt; font-weight: 500; }
 tr.sub th::before { content: "· "; color: #526571; }
+.upper .group_title { margin: 0; padding: 2mm 0 .9mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
+.upper .bundle_head { margin: 0; padding: 1.1mm 1mm 1mm; color: #203541; font-size: 10.2pt; break-after: avoid; }
+.upper .task_head { margin: 0; padding: 1.4mm 1mm .6mm 5mm; color: #215f4c; font-size: 8.8pt; font-weight: 600; }
+.upper .lines { margin: 0; padding: 0; list-style: none; }
+.upper .lines li { padding: .75mm 1mm .75mm 5mm; border-bottom: 1px solid #eef2f0; break-inside: avoid; }
+.upper .lines.single li { padding: 1.1mm 1mm; }
+.upper .name { display: block; color: #203541; font-size: 9.8pt; font-weight: 600; }
+.upper .lines:not(.single) .name::before { content: "· "; color: #526571; font-weight: 400; }
+.upper .lines.single .name { font-size: 10.2pt; }
+.upper .owner { display: block; margin-top: .2mm; color: #526571; font-size: 8.8pt; }
+.upper .lines:not(.single) .owner { padding-left: 2.3mm; }
+.upper .timing { display: block; color: #526571; font-size: 8.8pt; }
+.upper .lines:not(.single) .timing { padding-left: 2.3mm; }
+.upper .bundle_timing { margin: -.6mm 0 0; padding: 0 1mm .6mm; color: #526571; font-size: 8.8pt; break-after: avoid; }
+.upper + table thead th { padding-top: 3mm; }
 .checks { margin-top: 2mm; }
 .checks h2 { margin: 0; padding: 0 0 1.2mm; border-bottom: 1px solid #dce5e7; color: #8a5312; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
 .checks p { margin: 1.2mm 0 .4mm; color: #526571; font-size: 8.6pt; break-after: avoid; }
@@ -175,13 +257,46 @@ tr.sub th::before { content: "· "; color: #526571; }
 .checks small { color: #526571; font-size: 8.8pt; }
 `;
 
+// 머리말 첫 줄(2026-12-10): 저장 이력의 국가명 + ‘수출 준비 체크리스트’. 둘째 줄은 제품명(라벨 없이 가장 크게).
+//   PDF 기본 파일 이름은 그대로 ‘수출 준비 서류 목록 - …’(print_label).
+const print_country = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
+  snapshot?.country?.name?.trim() || country_name(summary.country);
+export const print_heading = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
+  `${print_country(summary, snapshot)} 수출 준비 체크리스트`;
+
+// 머리말 첫 줄 국기(2026-12-10): 외부 요청 없는 인라인 SVG(3:2, 너비 14pt), 장식이라 읽기·검색 대상에서 뺀다(aria-hidden, 글자 없음).
+//   흰 부분이 종이와 구분되도록 옅은 테두리. 모르는 국가는 국기 없이 국가명만.
+const star = (cx: number, cy: number, r: number, turn = 0) => Array.from({ length: 10 }, (_, i) => {
+  const angle = turn - Math.PI / 2 + (i * Math.PI) / 5;
+  const radius = i % 2 ? r * 0.382 : r;
+  return `${(cx + radius * Math.cos(angle)).toFixed(2)},${(cy + radius * Math.sin(angle)).toFixed(2)}`;
+}).join(" ");
+const sg_stars = Array.from({ length: 5 }, (_, i) => {
+  const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+  return `<polygon fill="#fff" points="${star(10.6 + 1.85 * Math.cos(angle), 5 + 1.85 * Math.sin(angle), 0.78)}"/>`;
+}).join("");
+const flag_body: Record<string, string> = {
+  sg: `<rect width="30" height="10" fill="#ef3340"/><rect y="10" width="30" height="10" fill="#fff"/><circle cx="7.4" cy="5" r="3.9" fill="#fff"/><circle cx="8.9" cy="5" r="3.6" fill="#ef3340"/>${sg_stars}`,
+  fr: `<rect width="10" height="20" fill="#000091"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#e1000f"/>`,
+};
+export function print_flag(code: string) {
+  const body = flag_body[code.toLowerCase()];
+  return body ? `<svg class="flag" data-print-flag="${esc(code.toLowerCase())}" viewBox="0 0 30 20" width="14pt" height="9.33pt" aria-hidden="true" focusable="false">${body}<rect x=".25" y=".25" width="29.5" height="19.5" fill="none" stroke="#c9d3d6" stroke-width=".5"/></svg>` : "";
+}
+
 // 인쇄 문서(순수 함수, 시험 가능). font.css: 규제 탭의 Pretendard 글꼴 선언(@font-face), base_href: 글꼴 주소 기준(화면 페이지 주소).
 export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; base_href?: string } = {}) {
   const list = export_list(snapshot);
-  const body = list.sections.map((section) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${esc(section.title)}</th></tr></tbody>
+  const { upper, table } = split_sections(snapshot.country.code, list.sections);
+  const upper_html = upper.map((section) => `<section class="upper" data-export-upper>
+<h2 class="group_title">${esc(section.title)}</h2>
+${section.items.map((item) => list_item_html(item, !list_without_timing.has(snapshot.country.code.toLowerCase()))).join("\n")}
+</section>`).join("\n");
+  const body = table.map((section) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${esc(section.title)}</th></tr></tbody>
 ${section.items.map(item_html).join("\n")}`).join("\n");
-  // ‘준비 시점’ 열에 ‘—’(저장된 값 없음)가 한 줄이라도 있으면 표 바로 아래에 뜻을 한 번만 적는다(문서 전체 1회).
-  const missing_timing = list.sections.some((section) => section.items.some((item) =>
+  // 표의 ‘준비 시점’ 열에 ‘—’(저장된 값 없음)가 한 줄이라도 있으면 표 바로 아래에 뜻을 한 번만 적는다(문서 전체 1회).
+  //   프랑스 위쪽 목록에는 준비 시점 열이 없으므로 세지 않는다.
+  const missing_timing = table.some((section) => section.items.some((item) =>
     item.kind === "line" ? item.line.timing === none : [...item.docs, ...item.tasks].some((line) => line.timing === none)));
   const timing_note = missing_timing ? `<p class="timing_note" data-print-timing-note>${none} 개별 준비 시점 미기록</p>` : "";
   const checks = list.checks.length ? `<section class="checks" data-export-checks>
@@ -195,18 +310,17 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 <style>${print_css}</style></head>
 <body data-print-kind="export_list">
 <header class="meta" data-print-meta>
-  <h1 data-print-title>${esc(print_label)}</h1>
-  <dl class="facts">
-    <div class="fact_wide"><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div>
-    <div><dt>제품명</dt><dd data-print-product>${esc(summary.product_name)}</dd></div>
-    <div><dt>수출국</dt><dd data-print-country>${esc(country_name(summary.country))}</dd></div>
+  <p class="kicker" data-print-title>${print_flag(snapshot.country?.code || summary.country)}<span><b class="country">${esc(print_country(summary, snapshot))}</b> 수출 준비 체크리스트</span></p>
+  <div class="product_row"><h1 data-print-product>${esc(summary.product_name)}</h1>${brand_logo}</div>
+  <dl class="facts history"><div><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div></dl>
+  <dl class="facts dates">
     <div><dt>저장 일시</dt><dd data-print-date>${esc(saved_datetime(summary.saved_at))}</dd></div>
-    <div class="fact_wide"><dt>규칙 확인일(저장 당시)</dt><dd data-print-rule-date>${esc(snapshot_rule_checked_on(snapshot))}</dd></div>
+    <div><dt>규칙 확인일(저장 당시)</dt><dd data-print-rule-date>${esc(snapshot_rule_checked_on(snapshot))}</dd></div>
   </dl>
 </header>
 <div class="sheet" data-print-sheet>
 <p class="note" data-print-official>${esc(list.official_note)}</p>
-<table data-export-table>
+${upper_html ? `${upper_html}\n` : ""}<table data-export-table>
 <colgroup><col><col class="owner"><col class="timing"></colgroup>
 <thead><tr><th scope="col">준비할 서류</th><th scope="col">담당자</th><th scope="col">준비 시점</th></tr></thead>
 ${body}

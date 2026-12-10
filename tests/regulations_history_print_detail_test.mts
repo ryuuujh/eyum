@@ -8,7 +8,7 @@ import { export_list, history_print_html, is_task } from '../src/features/regula
 import { SavedResult } from '../src/features/regulations/review_history.tsx';
 import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
 import { fr_both_snapshot, fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
-import { export_cells, keys_of, saved, text_of } from './history_print_helpers.mts';
+import { export_cells, export_item, keys_of, saved, text_of } from './history_print_helpers.mts';
 
 const rows_of = (snapshot: ReviewSnapshot) => snapshot.groups.flatMap((group) => group.rows);
 
@@ -32,9 +32,9 @@ test('③ 프랑스 봉지별 혼합 판정: 확정된 봉지의 서류는 COMP 
   assert.deepEqual(checks, ['animal', 'eu_comp|상온 치즈 분말 봉지', 'rita', 'inspection']);
   const head = text_of(html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('data-export-doc=')));
   assert.ok(head.includes('확정 · 냉장 크림 소스 봉지 / 아직 확인할 대상 · 상온 치즈 분말 봉지'));
-  assert.ok(head.includes('묶음 준비 시점 · 선적 전 발급 · 선적 전 CN 코드·근거 확인'), '하위 자료에 준비 시점이 없어 묶음 값을 한 번');
-  // 하위 자료의 준비 시점은 저장 값이 없어 ‘—’(묶음 값을 만들어 채우지 않는다)
-  assert.deepEqual(export_cells(html, 'data-export-doc', 'eu_comp:comp_certificate').slice(1), ['생산국 관할 당국 서명 · 수출자 신청', '—']);
+  // 프랑스 위쪽 목록(2026-12-10)에는 준비 시점 열과 묶음 준비 시점 안내가 없다. 서류명 아래 담당자만.
+  assert.ok(!html.includes('묶음 준비 시점'), '묶음 준비 시점 안내 없음');
+  assert.deepEqual(export_item(html, 'data-export-doc', 'eu_comp:comp_certificate'), [comp.documents!.find((doc) => doc.id === 'comp_certificate')!.name, '생산국 관할 당국 서명 · 수출자 신청']);
   assert.ok(text_of(html).includes('확인할 업무'));
 });
 
@@ -80,6 +80,9 @@ test('저장 당시 공식 규칙이 없던 이력은 전부 시연 예시 안�
 test('기존 이력 출력: 확정된 서류는 ‘품목별 준비 사항’ 아래, 미확정 항목은 ‘적용 여부 확인 필요’ 아래, 저장 원본·화면 제목은 ‘추가 확인’', async () => {
   const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
   const section = (html: string, title: string) => {
+    // 프랑스의 ‘기본 선적서류’ 앞 그룹은 표 위 목록(2026-12-10)
+    const upper = html.indexOf(`<h2 class="group_title">${title}</h2>`);
+    if (upper >= 0) return html.slice(upper, html.indexOf('</section>', upper));
     const start = html.indexOf(`<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${title}</th></tr></tbody>`);
     assert.ok(start >= 0, `그룹 ‘${title}’`);
     const next = html.indexOf('<tbody class="group_head">', start + 1);
@@ -171,8 +174,8 @@ test('프랑스 COMP: 현재 ID·ID 없는 이력·옛 ID 이력 각각 PDF에�
   ];
   // PDF 문서의 COMP 묶음 안 줄: 구역(서류/확인할 업무)별 서류명
   const lines = (html: string, attr: string) => {
-    const bundle = html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('</tbody>', html.indexOf('data-export-bundle="eu_comp"')));
-    return [...bundle.matchAll(new RegExp(`<tr ${attr}="([^"]+)"[^>]*><th scope="row">([^]*?)</th>`, 'g'))].map((m) => ({ key: m[1], name: text_of(m[2]) }));
+    const bundle = html.slice(html.indexOf('data-export-bundle="eu_comp"'), html.indexOf('</div>', html.indexOf('data-export-bundle="eu_comp"')));
+    return [...bundle.matchAll(new RegExp(`<li ${attr}="([^"]+)"><span class="name">([^]*?)</span>`, 'g'))].map((m) => ({ key: m[1], name: text_of(m[2]) }));
   };
   for (const [index, record] of records.entries()) {
     const saved_docs = comp_of(record.snapshot).documents!;
@@ -190,7 +193,7 @@ test('프랑스 COMP: 현재 ID·ID 없는 이력·옛 ID 이력 각각 PDF에�
     if (index === 2) assert.ok(!text_of(html).includes('CHED-P'));
     // 미확정 봉지는 그대로 확인 목록에만 한 번, 디자인 표시(확인할 업무 머리)는 같다
     assert.deepEqual(keys_of(html, 'data-export-check').filter((key) => key.startsWith('eu_comp')), ['eu_comp|상온 치즈 분말 봉지']);
-    assert.equal(html.split('<tr class="task_head">').length - 1, 1);
+    assert.equal(html.split('<p class="task_head">').length - 1, 1);
   }
   // 세 이력은 같은 줄을 같은 구역·같은 담당자로 낸다(현재·ID 없는 이력은 문서 본문이 줄 키 빼고 같다)
   const body = (record: typeof records[number]) => {
@@ -207,11 +210,18 @@ test('준비 시점 ‘—’ 안내: 여러 줄에 —가 있어도 표 바로 
   const timings = (html: string) => [...html.matchAll(/<tr data-export-(?:row|doc|task)="[^"]+"[^>]*>[^]*?<td>[^<]*<\/td><td>([^<]*)<\/td><\/tr>/g)].map((m) => m[1]);
   const summary = { id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never;
   const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
-  // 프랑스: COMP 하위 자료 5줄이 —(여러 행) → 1회, 위치는 표 바로 아래(적용 여부 확인 필요 앞)
+  // 프랑스(2026-12-10): COMP 하위 자료는 준비 시점 열이 없는 위쪽 목록이라 세지 않는다. 표(기본 선적서류부터)가 모두 기록이면 0회.
   const fr_html = history_print_html(fr.summary, fr.snapshot);
-  assert.ok(timings(fr_html).filter((value) => value === '—').length >= 2, '전제: 여러 줄이 —');
-  assert.equal(count(fr_html), 1);
-  assert.ok(fr_html.includes(`</table>\n${note}\n<section class="checks"`), '표 바로 아래, 확인 목록 앞');
+  assert.ok(fr.snapshot.groups[0].rows.find((row) => row.id === 'eu_comp')!.documents!.some((doc) => !doc.timing?.trim()), '전제: COMP 하위 자료 준비 시점 없음');
+  assert.ok(timings(fr_html).length > 0 && timings(fr_html).every((value) => value !== '—'), '전제: 표의 준비 시점은 모두 기록');
+  assert.equal(count(fr_html), 0);
+  // 프랑스 표에 준비 시점이 빈 행이 생기면 표 바로 아래 1회(적용 여부 확인 필요 앞)
+  const fr_blank = structuredClone(fr.snapshot);
+  fr_blank.groups[2].rows[0].timing = '';
+  const fr_blank_html = history_print_html(fr.summary, fr_blank);
+  assert.deepEqual(timings(fr_blank_html).filter((value) => value === '—').length, 1);
+  assert.equal(count(fr_blank_html), 1);
+  assert.ok(fr_blank_html.includes(`</table>\n${note}\n<section class="checks"`), '표 바로 아래, 확인 목록 앞');
   // 싱가포르 A: 준비 시점이 모두 기록 → 0회
   const sg_html = history_print_html(sg.summary, sg.snapshot);
   assert.ok(timings(sg_html).length > 0 && timings(sg_html).every((value) => value !== '—'), '전제: 모두 기록');

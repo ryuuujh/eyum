@@ -208,7 +208,7 @@ test('이력 A·B를 화면으로 만들고 ‘PDF 출력’ 한 번(클릭·Ent
     assert.deepEqual(listed(b_print.html), [...required[title_b]].sort(), 'B: 필수 항목 전부');
     for (const [pdf, title, other] of [[pa, title_a, title_b], [pb, title_b, title_a]] as const) {
       const first = pdf.text[0];
-      assert.ok(first.includes('수출 준비 서류 목록'), '첫 쪽 제목');
+      assert.ok(first.includes('싱가포르 수출 준비 체크리스트'), '첫 쪽 제목(국가명 체크리스트)');
       assert.ok(first.includes(title) && !pdf.all.includes(other), '같은 날 저장한 이력 중 해당 이력 제목만 출력');
       for (const text of ['테스트 떡볶이', '싱가포르', '준비할 서류', '담당자', '준비 시점', '상업송장 (CI)', '포장명세서 (PL)'])
         assert.ok(pdf.all.includes(text), `PDF 머리·열·서류: ${text}`);

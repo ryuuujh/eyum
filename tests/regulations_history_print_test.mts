@@ -7,7 +7,7 @@ import test from 'node:test';
 import { export_list, history_print_html, print_file_base } from '../src/features/regulations/history_print.ts';
 import type { ResultSummary } from '../src/features/regulations/storage.ts';
 import { sg_ready_snapshot } from './history_print_fixtures.mts';
-import { export_cells, keys_of, saved, text_of } from './history_print_helpers.mts';
+import { export_cells, export_item, keys_of, saved, text_of } from './history_print_helpers.mts';
 
 const summary = (patch: Partial<ResultSummary> = {}): ResultSummary => ({
   id: 'r1', request_id: 'q1', product_code: 'p1', product_name: '시험 컵떡', country: 'sg', pending_count: 0,
@@ -21,8 +21,9 @@ test('머리: 저장 이력 제목·저장 일시와 당시 규칙 확인일, �
     for (const source of [row.source, ...(row.more_sources ?? [])]) source.checked_on = '2024-06-14';
   }
   const html = history_print_html(record, snapshot);
-  assert.match(html, /<h1 data-print-title>수출 준비 서류 목록<\/h1>/);
-  assert.ok(html.includes('<dd data-print-product>시험 컵떡</dd>') && html.includes('<dd data-print-country>싱가포르</dd>'));
+  // 머리말(2026-12-10): 국가명 체크리스트 → 제품명(가장 크게, 라벨 없음) → 이력 제목 → 저장 일시 · 규칙 확인일
+  assert.match(html, /<header class="meta" data-print-meta>\n  <p class="kicker" data-print-title><svg class="flag" data-print-flag="sg"[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg><span><b class="country">싱가포르<\/b> 수출 준비 체크리스트<\/span><\/p>\n  <div class="product_row"><h1 data-print-product>시험 컵떡<\/h1><div class="brand_logo" data-print-logo[^>]*>[^]*?<\/div><\/div>\n  <dl class="facts history"><div><dt>이력 제목<\/dt><dd data-print-history-title>싱가포르 A 검토<\/dd><\/div><\/dl>\n  <dl class="facts dates">/);
+  for (const absent of ['<dt>제품명</dt>', '<dt>수출국</dt>', 'data-print-country']) assert.ok(!html.includes(absent), `머리말에 ${absent} 없음`);
   assert.match(html, /<dd data-print-date>2026-12-09 08:05:00<\/dd>/);
   assert.match(html, /<dd data-print-history-title>싱가포르 A 검토<\/dd>/);
   assert.match(html, /<dt>규칙 확인일\(저장 당시\)<\/dt><dd data-print-rule-date>2024-06-14<\/dd>/);
@@ -69,14 +70,15 @@ test('② 완료한 CI와 미완료 PL이 둘 다 실리고, 완료·미완료·
   assert.deepEqual(export_list(a.snapshot), export_list(b.snapshot));
 });
 
-test('③ SFA 묶음: 묶음명은 소제목, 요청할 자료 5개를 저장된 담당자·준비 시점으로 한 줄씩 한 번, 판정 대기는 확인 목록으로만', async () => {
+test('③ SFA 묶음: 묶음명은 소제목, 요청할 자료 5개를 저장된 담당자로 한 줄씩 한 번(같은 준비 시점은 묶음 아래 한 번), 판정 대기는 확인 목록으로만', async () => {
   const [a] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }]);
   const html = history_print_html(a.summary, a.snapshot);
   const sfa = a.snapshot.groups.flatMap((g) => g.rows).find((r) => r.id === 'sfa_meat_fat')!;
-  assert.match(html, /<tbody class="bundle" data-export-bundle="sfa_meat_fat">\n<tr class="bundle_head"><th colspan="3" scope="rowgroup"><b>SFA 평가·승인용 자료 준비 \(육류·동물성 유지 포함 식품\)<\/b> <span class="official">SFA 공식 규칙<\/span>/);
+  // 싱가포르 위쪽 목록(2026-12-10): 묶음 제목 + 공식 배지, 그 아래 공통 준비 시점 한 번
+  assert.match(html, /<div class="bundle" data-export-bundle="sfa_meat_fat">\n<p class="bundle_head"><b>SFA 평가·승인용 자료 준비 \(육류·동물성 유지 포함 식품\)<\/b> <span class="official">SFA 공식 규칙<\/span><\/p>\n<p class="bundle_timing" data-export-bundle-timing>준비 시점: 수입 전 · SFA 평가 요청 때<\/p>/);
   const docs = keys_of(html, 'data-export-doc');
   assert.deepEqual(docs, sfa.documents!.map((doc) => `sfa_meat_fat:${doc.id}`), '하위 자료 전부, 저장 순서, 한 번씩');
-  for (const doc of sfa.documents!) assert.deepEqual(export_cells(html, 'data-export-doc', `sfa_meat_fat:${doc.id}`), [doc.name, doc.owner, doc.timing]);
+  for (const doc of sfa.documents!) assert.deepEqual(export_item(html, 'data-export-doc', `sfa_meat_fat:${doc.id}`), [doc.name, doc.owner]);
   assert.deepEqual(keys_of(html, 'data-export-task'), [], 'SFA 자료는 모두 요청할 서류');
   // 필수 행 전부 한 번씩, 판정 대기는 본문에 없음
   const rows = a.snapshot.groups.flatMap((g) => g.rows);

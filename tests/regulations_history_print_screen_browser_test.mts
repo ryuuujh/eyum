@@ -111,6 +111,7 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
   const pages: Record<string, number> = {};
   const fonts: Record<string, Record<string, number>> = {};
   const sizes: Record<string, string[]> = {};
+  const logos: Record<string, object> = {};
   let printed_doc = '';
   try {
     await b.viewport(1280, 1000);
@@ -138,8 +139,23 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
       printed_doc = docs[0];
       const pdf = await to_pdf(page, docs[0], `export_${record.name}`);
       pages[record.name] = pdf.pages;
+      // 로고(2026-12-10): 첫 쪽 오른쪽 위 한 번, 폭 약 20mm, 세로 중심 = 제품명 첫 줄 중심, 제품명과 겹치지 않음, 이력 제목 줄은 전체 너비
+      const logo = await page.evaluate<{ w: number; center: number; overlap: boolean; right: number; title_full: boolean; count: number }>(`
+        const mm = (px) => px * 25.4 / 96; const box = document.querySelector('[data-print-logo]').getBoundingClientRect();
+        const h1 = document.querySelector('h1'); const hr = h1.getBoundingClientRect(); const lh = parseFloat(getComputedStyle(h1).lineHeight);
+        const range = document.createRange(); range.selectNodeContents(h1); const text_right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+        const meta = document.querySelector('header').getBoundingClientRect(); const title = document.querySelector('[data-print-history-title]').closest('dl').getBoundingClientRect();
+        return { w: mm(box.width), center: mm(box.top + box.height / 2 - (hr.top + lh / 2)), overlap: box.left < text_right, right: mm(meta.right - box.right),
+          title_full: title.width >= meta.width - 1, count: document.querySelectorAll('[data-print-logo]').length };`);
+      assert.ok(Math.abs(logo.w - 20) < 0.5 && Math.abs(logo.center) < 0.2 && !logo.overlap && Math.abs(logo.right) < 0.2 && logo.title_full && logo.count === 1, `${record.name}: 로고 ${JSON.stringify(logo)}`);
+      logos[record.name] = logo;
+      assert.ok(squeeze(pdf.text[0]).includes('E:YUMbyHyeum'), `${record.name}: 로고 글자(벡터)`);
       const text = squeeze(pdf.text.join(''));
-      assert.ok(text.startsWith(squeeze('수출 준비 서류 목록')), `${record.name}: 문서 제목`);
+      // 머리말(2026-12-10): 첫 줄 국가명 체크리스트, 바로 다음 제품명, 이력 제목, 저장 일시 · 규칙 확인일 순서
+      const head = [`${record.snapshot.country.name} 수출 준비 체크리스트`, record.snapshot.product.name, `이력 제목${record.title}`, '저장 일시'].map(squeeze);
+      assert.ok(text.startsWith(head.slice(0, 2).join('')), `${record.name}: 국가 체크리스트 → 제품명`);
+      assert.ok(head.every((part, i) => i === 0 || text.indexOf(part) > text.indexOf(head[i - 1])), `${record.name}: 머리말 순서`);
+      assert.ok(!text.slice(0, text.indexOf(squeeze('준비할 서류'))).includes('수출국'), `${record.name}: 수출국 표시 없음`);
       const rule_date = docs[0].match(/<dd data-print-rule-date>([^<]+)<\/dd>/)?.[1];
       assert.ok(rule_date, '규칙 확인일 머리말');
       for (const expected of [record.title, record.snapshot.product.name, record.snapshot.country.name, '2026-12-09', '규칙 확인일(저장 당시)' + rule_date]) {
@@ -154,6 +170,10 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
         assert.deepEqual(comp.units?.map((unit) => unit.status), ['필수', '필수']);
         assert.equal([...record.title].length, 120, '최대 길이의 이력 제목');
         for (const doc of comp.documents!) assert.equal(text.split(squeeze(doc.name)).length - 1, 1, doc.name);
+        // 프랑스 위쪽 목록(2026-12-10): 실제 PDF 글자에서 서류명 바로 뒤가 그 서류의 담당자
+        for (const doc of comp.documents!) assert.ok(text.includes(squeeze(`${doc.name}담당자: ${doc.owner}`)), `${doc.name}: 담당자 짝`);
+        const table_at = text.indexOf(squeeze('준비할 서류 담당자 준비 시점'));
+        assert.ok(table_at > text.indexOf(squeeze(comp.documents!.at(-1)!.name)) && text.indexOf(squeeze('기본 선적서류'), table_at) === table_at + squeeze('준비할 서류 담당자 준비 시점').length, '열 제목은 기본 선적서류 표 시작에');
         const last = record.snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'inspection')!;
         assert.ok(text.includes(squeeze(last.name)), '마지막 확인 항목까지 출력');
         assert.deepEqual(pdf.sizes, sizes.fr, '다른 프랑스 이력과 본문 글자 크기가 같다');
@@ -173,12 +193,13 @@ test('수출 준비 서류 목록: 화면 필터·펼침과 무관하게 같은 
     const long_pdf = await to_pdf(page, long_html, 'export_long_list');
     pages.long_list = long_pdf.pages;
     assert.ok(long_pdf.pages >= 2, '여러 쪽');
+    assert.deepEqual(long_pdf.text.map((page_text) => squeeze(page_text).includes('E:YUM')), long_pdf.text.map((_, index) => index === 0), '로고는 첫 쪽에만');
     for (const [index, page_text] of long_pdf.text.entries()) assert.ok(squeeze(page_text).includes(squeeze('준비할 서류 담당자 준비 시점')), `${index + 1}쪽 열 제목`);
     const all = squeeze(long_pdf.text.join(''));
     for (let i = 1; i <= 60; i += 1) assert.equal(all.split(squeeze(`가상 서류 ${String(i).padStart(2, '0')}호`)).length - 1, 1, `가상 서류 ${i}호 한 번`);
     assert.deepEqual(long_pdf.sizes.filter((size) => !sizes.sg.includes(size)), [], '긴 목록도 한 장 문서와 같은 글자 크기(축소 없음)');
   } finally {
     b.close(); page.close();
-    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify({ pages, fonts, sizes }));
+    writeFileSync(path.join(out, 'export_pages.json'), JSON.stringify({ pages, fonts, sizes, logos }));
   }
 });
