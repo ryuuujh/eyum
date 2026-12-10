@@ -36,8 +36,11 @@ export function check_nutrition(text: string): NutritionIssue[] {
       hits[s.k] = { value: Number(m[1].replace(',', '')), unit: m[2].toLowerCase(), raw: m[0].match(/\d+(?:[.,]\d+)?\s*(?:mg|g)/i)![0], pct: m[3] ? Number(m[3]) : null, line, text: raw };
     });
     if (!kcal) {
-      const k = /(\d{1,4}(?:\.\d+)?)\s*kcal/i.exec(plain);
-      if (k && !/2,?000\s*kcal/i.test(k[0])) kcal = { value: Number(k[1]), unit: 'kcal', raw: k[0], pct: null, line, text: raw };
+      // 12/9 밤 채채: '2,000kcal 기준'(1일 기준치 문장)을 제품 열량으로 읽지 않는다 ('2,000kcal'이 '000kcal'로 잡혀 계산 검사가 엉뚱하게 뜨던 것)
+      const k = [...plain.matchAll(/(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{1,4})(\.\d+)?\s*kcal/gi)]
+        .map((x) => ({ x, v: Number(`${x[1].replace(/,/g, '')}${x[2] ?? ''}`) }))
+        .find(({ v }) => !(v === 2000 && /기준|daily|diet/i.test(plain)));
+      if (k) kcal = { value: k.v, unit: 'kcal', raw: k.x[0], pct: null, line, text: raw };
     }
   });
   const out: NutritionIssue[] = [];

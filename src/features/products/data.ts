@@ -95,13 +95,13 @@ export function product_read_status(e: unknown) {
 /** 12/8: 제품을 읽다 실패했을 때 화면 · 통로에 보여 줄 안내. 42501(권한 없음)은 서버 키 설정 문제다 */
 export function product_read_error_message(e: unknown) {
   if (e instanceof ProductReadBlocked) {
-    return e.kind === 'login' ? '로그인한 뒤 볼 수 있습니다. 로그인하면 자동으로 다시 불러옵니다.'
-      : e.kind === 'member' ? '혜윰 팀원으로 지정된 계정만 볼 수 있습니다. 관리자에게 팀원 권한을 요청해 주세요.'
-      : '로그인 확인 서버에 잠시 연결되지 않습니다. 잠시 뒤 새로고침해 주세요.';
+    return e.kind === 'login' ? '로그인한 뒤 볼 수 있음. 로그인하면 자동으로 다시 불러옴.'
+      : e.kind === 'member' ? '혜윰 팀원으로 지정된 계정만 볼 수 있음. 관리자에게 팀원 권한을 요청 필요.'
+      : '로그인 확인 서버에 잠시 연결되지 않음. 잠시 뒤 새로고침 필요.';
   }
   const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : '';
-  if (code === '42501') return '제품을 읽을 권한이 없습니다. 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인해 주세요.';
-  return '제품 정보를 불러오지 못했습니다. DB 연결을 확인한 뒤 새로고침해 주세요.';
+  if (code === '42501') return '제품을 읽을 권한이 없음. 서버 키(PRODUCT_WRITE_SERVICE_KEY) 설정을 확인 필요.';
+  return '제품 정보를 불러오지 못함. DB 연결을 확인한 뒤 새로고침 필요.';
 }
 
 /** 팀 공유 DB에 쓰려 할 때 (로그인 연결 전이라 막아 둠) */
@@ -131,7 +131,7 @@ export function write_db() {
   if (!client && sample_write_blocked()) throw new SharedDbWriteBlocked(SAMPLE_WRITE_BLOCKED);
   if (!client) return null;
   if (product_write_restricted()) {
-    throw new SharedDbWriteBlocked('팀 공유 DB는 아직 제품 저장 · 삭제 불가. 로그인 연결 후 사용 가능. (현재는 로컬 DB에서만 저장)');
+    throw new SharedDbWriteBlocked('팀 공유 DB는 아직 제품 저장과 삭제 불가. 로그인 연결 후 사용 가능. (현재는 로컬 DB에서만 저장)');
   }
   const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
   if (service_key) return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -144,10 +144,10 @@ export async function product_editor_db(token?: string) {
   const service_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
   const client = db();
   if (!url || !service_key || !client) throw new SharedDbWriteBlocked('팀 공유 DB의 제품 저장 연결 미설정.');
-  if (!token) throw new SharedDbWriteBlocked('제품 등록 · 수정은 담당자 계정으로 로그인 필요.');
+  if (!token) throw new SharedDbWriteBlocked('제품 등록과 수정은 담당자 계정으로 로그인 필요.');
   const { data, error } = await client.auth.getUser(token);
   if (error || data.user?.app_metadata?.product_writer !== true) {
-    throw new SharedDbWriteBlocked('지정된 제품 담당자만 등록 · 수정 가능.');
+    throw new SharedDbWriteBlocked('지정된 제품 담당자만 등록과 수정 가능.');
   }
   return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
 }

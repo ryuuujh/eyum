@@ -258,7 +258,8 @@ test('8차: 이름표 없는 제목 줄도 등록된 제품과 규격 · 맛만 
   const r = drop_heavy_pieces(text, ['가상 떡볶이 100g × 2', null]);
   assert.match(r.text, /가상 떡볶이 100g × 3/);
   assert.doesNotMatch(r.text, /내용량 300g/);
-  assert.doesNotMatch(drop_heavy_pieces(text).text, /가상 떡볶이 100g × 3/);   // 등록 이름을 모르면 이름표 있는 줄만
+  assert.match(drop_heavy_pieces(text).text, /가상 떡볶이 100g × 3/);   // 12/10 PR #50: 등록 이름을 모르면 제목처럼 보이는 줄(규격 · 맛)을 남겨, 나중에 등록 이름과 견줄 수 있게 한다
+  assert.doesNotMatch(drop_heavy_pieces(text).text, /내용량 300g/);
   assert.equal(other_variant_name('가상 떡볶이 순한맛', '가상 떡볶이 매운맛'), true);
   assert.equal(other_variant_name('가상 떡볶이 100g × 2', '가상 떡볶이 100gx2'), false);
   assert.equal(similar_name('가상떡볶이 3x100g', '가상떡볶이 2x100g'), false);
@@ -305,7 +306,7 @@ test('9차: 앞에 줄을 넣으면서 원래 줄의 영문명 · 원산지까�
   assert.deepEqual(only, [{ en: 'Soy Sauce', origin: '가국', allergens: ['대두', '밀'], status: 'needs_check' }]);
 });
 
-test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다', async () => {
+test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레르기가 사라지지 않는다 (11차: 값은 남고 다시 확인)', async () => {
   const base = to_form(await read());
   const f = structuredClone(base); const c = f.comps[0];
   c.ingredients += '\n가상소스H(가국) [가상장H(가국)]';
@@ -319,7 +320,8 @@ test('9차: 상위 원료 이름만 고쳐도 하위 원료에 적어 둔 알레
   assert.ok((await save_product(f2, undefined, base2)).ok);
   const after = await read();
   const row = after.ingredients.find((i) => i.name === '가상장H')!;
-  assert.deepEqual([row.allergens, after.statuses.find((s) => s.entity_id === row.id && s.field_key === 'allergens')?.status], [['대두', '밀'], 'confirmed']);
+  // 11차: 상위 원료 줄이 달라지면 하위 원료도 값은 두고 '확인 필요' (확인됨은 줄 글자와 상위 원료 줄 글자가 모두 그대로일 때만)
+  assert.deepEqual([row.allergens, after.statuses.find((s) => s.entity_id === row.id && s.field_key === 'allergens')?.status], [['대두', '밀'], 'needs_check']);
 });
 
 test('9차: 빼는 사진 조각의 품목명 · 띄어 쓴 제품명 줄을 남기고, 이름표 없는 다른 규격 제목이면 자료를 읽지 않는다', async () => {

@@ -31,7 +31,7 @@ export default async function ProductTrashPage({ searchParams }: WorkspacePagePr
               <td className={cx("px-4 py-3")}>{p.days_left}일</td>
               <td className={cx("px-4 py-3 text-right")}>
                 <ConfirmAction label="되살리기" title={`${p.name_ko} 되살리기`} confirm="되살리기" primary action={restore_product.bind(null, p.code)} after={`/products/${p.code}`}
-                  lines={['지우기 전 값 · 확인 상태 그대로 제품 목록에 돌아옴.', '수출 체크는 풀린 채로 돌아옴. 필요하면 다시 체크.']} />
+                  lines={['지우기 전 값과 확인 상태 그대로 제품 목록에 돌아옴.', '수출 체크는 풀린 채로 돌아옴. 필요하면 다시 체크.']} />
               </td>
             </tr>
           ))}

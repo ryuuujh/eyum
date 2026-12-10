@@ -39,10 +39,11 @@ export function group_todos(refs: FieldRef[], rows: FieldStatus[], today = new D
     const row = rows.find(
       (r) => r.entity_type === ref.entity_type && r.entity_id === ref.entity_id && r.field_key === ref.field_key,
     );
-    if (row?.wait_reason && row.wait_reason !== 'unknown') {
-      const days = row.requested_at
-        ? Math.floor((today.getTime() - new Date(row.requested_at).getTime()) / 86_400_000)
-        : 0;
+    // 12/9 채채: '모름'을 골라도 지금 할 일에 그대로 남아 눌러지지 않은 것처럼 보임 → 다른 이유처럼 기다리는 중으로 (7일 지나면 다시 지금 할 일)
+    if (row?.wait_reason) {
+      // 12/10 PR #50 후속 5(정현님): 요청한 날이 비어 있는 옛 '모름' 줄은 날짜를 셀 수 없어 기다리는 중에 계속 남았다 → 마지막으로 고친 날부터 센다 (그것도 없으면 지금 할 일)
+      const since = row.requested_at ?? row.updated_at;
+      const days = since ? Math.floor((today.getTime() - new Date(since).getTime()) / 86_400_000) : WAIT_DAYS;
       const overdue = days >= WAIT_DAYS;
       if (overdue) do_now.push({ ref, status, row });
       else waiting.push({ ref, status, row, overdue });
