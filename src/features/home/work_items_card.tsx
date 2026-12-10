@@ -14,8 +14,7 @@ import { HomeDialog } from "./home_dialog";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
 import { useAccount } from "../login_management/account_session";
-// TODO(develop 병합 뒤 다시 켜기): feature/home에는 아직 이 파일이 없어 화면이 뜨지 않으므로 잠시 꺼 둠 (2026-12-09)
-// import * as coa_work from "../certificates/home_work_items";
+import * as coa_work from "../certificates/home_work_items";
 
 export const work_types = { labeling: "라벨링", ci_pl: "C/I·P/L", export_declaration: "수출신고서", coa: "CoA 번역" } as const;
 type WorkType = keyof typeof work_types;
@@ -48,8 +47,7 @@ export type WorkItem = {
 //   { label: "C/I·P/L", list_incomplete: cipl_work.list_incomplete_work },
 // CoA 번역: 브라우저 저장소(IndexedDB)를 읽으므로 refresh를 먼저 부른다. 임시 저장·재검수 필요 번역본만 온다 (검수 완료는 빠짐)
 const providers: WorkProvider[] = [
-  // TODO(develop 병합 뒤 다시 켜기): 위 import와 함께 주석을 푼다
-  // { label: "CoA 번역", list_incomplete: coa_work.list_incomplete_work, refresh: coa_work.refresh_incomplete_work },
+  { label: "CoA 번역", list_incomplete: coa_work.list_incomplete_work, refresh: coa_work.refresh_incomplete_work },
 ];
 const waiting_tabs = Object.values(work_types).join(" · ");
 const preview_count = 4;
