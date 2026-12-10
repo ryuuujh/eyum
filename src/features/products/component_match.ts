@@ -2,7 +2,6 @@
 // 12/9 채채: 새 제품이면 고를 구성품이 없어 영어 · 한국어 구성품이 계속 따로 생김 → 영어 이름 구성품은 뜻이 맞는 한국어 구성품에 자동으로 합친다
 import type { Change } from './change';
 import { NEW_COMP_PREFIX } from './apply_changes';
-import { ingredient_words } from './allergen_suggest';
 
 const NEW_KEY = new RegExp(`^component:${NEW_COMP_PREFIX.replace(/[~]/g, '\\$&')}(.+):([^:]+)$`);
 
@@ -17,6 +16,7 @@ export type CompTarget = { id: string; name: string; scope?: string; current: (f
 // auto: 이름만 보고 자동으로 합친 경우. 합친 구성품에 이미 다른 값이 있는 칸은 미리 체크하지 않는다 (12/10 PR #50 리뷰: 새 'Peanut Sauce'의 원재료가
 //  기존 '사과 고추 소스'의 원재료를 덮음). 빈 칸을 채우는 값 · 같은 값은 그대로 체크한다. 사람이 합칠 곳을 직접 고른 경우(auto 아님)는 막지 않는다
 export const AUTO_MERGE_HOLD = (from: string, to: string) => `자동으로 합친 구성품(${from} → ${to})의 지금 값과 다름. 같은 구성품이 맞는지 확인하고 체크`;
+export const NEW_COMPONENT_HOLD = (name: string) => `영어 이름 새 구성품(${name})이 이미 있는 구성품과 같은지 알 수 없음. 위 '자료에 나온 새 구성품'에서 처리를 확인하고 체크`;
 const squeeze = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 export function rename_component(changes: Change[], from: string, to: CompTarget, auto = false): { changes: Change[]; rename: Map<string, string> } {
   const rename = new Map<string, string>();
@@ -57,6 +57,8 @@ export const has_hangul = (name: string) => HANGUL.test(name);
 // 한국어 낱말 → 영어 낱말 (낱말 하나라도 겹치면 같은 뜻으로 봄). MODIFIER는 제품(요리) 이름이라 영어 구성품 이름에 없어도 된다 (떡볶이떡-S ⇄ Rice Cakes)
 // 12/10 PR #50 재검토: 고추장 · 짜장 · 카레 · 로제 · 참기름은 맛 · 원료를 가르는 말이라 뺐다 (한쪽에만 있으면 자동으로 합치지 않음)
 const MODIFIER = new Set(['떡볶이']);
+// 원료 · 맛을 가르지 않는 것으로 아는 한국어 말 (떡 모양 · 동봉 표시). 이 말만 영어 이름에 없어도 된다
+const SHAPE = ['조랭이', '가래', '동봉', '별첨', '전용'];
 const WORDS: [string, string[]][] = [
   ['떡볶이', ['tteokbokki', 'topokki', 'topokki']], ['떡', ['rice cake', 'ricecake', 'tteok', 'toppoki']],
   ['파우더', ['powder']], ['분말', ['powder']], ['가루', ['powder']], ['소스', ['sauce']], ['간장', ['soy sauce', 'soysauce']],
@@ -70,6 +72,7 @@ const WORDS: [string, string[]][] = [
   ['매운', ['spicy', 'hot']], ['매콤', ['spicy', 'hot']], ['순한', ['mild']], ['달콤', ['sweet']], ['불고기', ['bulgogi']], ['김치', ['kimchi']], ['버터', ['butter']], ['된장', ['doenjang', 'soybean paste']],
   ['현미', ['brown rice']], ['쌀', ['rice']], ['옥수수', ['corn']], ['고구마', ['sweet potato']], ['감자', ['potato']], ['새우', ['shrimp', 'prawn']], ['해물', ['seafood']],
   ['쇠고기', ['beef']], ['소고기', ['beef']], ['닭', ['chicken']], ['돼지', ['pork']], ['야채', ['vegetable']], ['채소', ['vegetable']], ['대파', ['green onion', 'scallion', 'leek']], ['고명', ['garnish', 'topping']],
+  ['꿀', ['honey']], ['허니', ['honey']], ['갈릭', ['garlic']], ['어니언', ['onion']], ['망고', ['mango']], ['레몬', ['lemon']], ['유자', ['yuja', 'yuzu', 'citron']], ['깨', ['sesame']], ['파', ['green onion', 'scallion']], ['무', ['radish']], ['김', ['seaweed', 'laver']], ['배', ['pear']], ['밤', ['chestnut']], ['잣', ['pine nut']], ['콩', ['bean', 'soybean']], ['밀', ['wheat']], ['차', ['tea']], ['술', ['liquor', 'wine']], ['맛', ['flavor', 'flavour', 'taste']],
 ];
 const INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
 const MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
@@ -127,12 +130,14 @@ export function name_match_score(en: string, ko: string): number {
     // 12/10 PR #50 리뷰: 한국어 이름 어디에도 이어지지 않는 영어 낱말이 남으면(Peanut Sauce ⇄ 사과 고추 소스) 종류만 같은 다른 구성품일 수 있다 → 자동으로 합치지 않는다
     return -Infinity;
   }
-  // 영어에 뜻이 없는 한국어 사전 낱말, 한국어 이름에 남은 원료 낱말은 영어 낱말의 소리와 이어져야 한다
-  //  (또떡파우더B ⇄ Totteok Powder B의 '떡', 망고 소스 ⇄ Mango Sauce의 '망고'). 아니면 한쪽에만 있는 낱말 → 자동으로 합치지 않는다
-  const one_sided = [...missing, ...rest.split(/\s+/).flatMap((part) => ingredient_words(part))];
-  for (const w of one_sided) {
+  // 영어에 뜻이 없는 한국어 사전 낱말과 한국어 이름에 남은 글자는 영어 낱말의 소리와 이어져야 한다
+  //  (또떡파우더B ⇄ Totteok Powder B의 '또' · '떡', 망고 소스 ⇄ Mango Sauce의 '망고'). 아니면 한쪽에만 있는 낱말 → 자동으로 합치지 않는다.
+  // 12/10 PR #50 3차(정현님): '꿀 사과 고추 소스' ⇄ 'Apple Chili Sauce'가 합쳐졌다 — 남은 글자 중 '아는 원료 낱말(두 글자 이상)'만 봐서 한 글자 원료(꿀)를 놓쳤다.
+  //  → 뒤집는다: 남은 글자는 무엇이든 한쪽에만 있는 이름으로 본다. 원료가 아닌 것으로 아는 모양 · 동봉 말(SHAPE)만 영어에 없어도 된다 (조랭이떡 ⇄ Rice Cakes)
+  const left = rest.split(/\s+/).map((part) => SHAPE.reduce((t, w) => t.replaceAll(w, ''), part)).filter(Boolean);
+  for (const w of [...missing, ...left]) {
     const s = sound(romanize(w));
-    if (!heard.some((h) => h.includes(s))) return -Infinity;
+    if (!s || !heard.some((h) => h.includes(s))) return -Infinity;
   }
   return score;
 }
@@ -186,6 +191,12 @@ export function apply_component_choices(files: Change[][], known: CompTarget[], 
     if (!target || name === from) continue;
     out = out.map((cs) => rename_component(cs, from, target).changes);
     manual.push({ from, to: target.name, auto: false });
+  }
+  // 12/10 PR #50 3차: 이미 한국어 구성품이 있는 제품에 영어 이름 새 구성품이 합쳐지지 않고 남으면(Apple Chili Sauce ⇄ 꿀 사과 고추 소스),
+  //  이미 있는 구성품을 가리키는지 정말 새 구성품인지 이름만으로 알 수 없다 → 사람이 처리를 고르기 전에는 미리 체크하지 않는다
+  if (known.some((k) => HANGUL.test(k.name))) {
+    const unsure = new Set(new_component_names(out.flat()).filter((n) => !HANGUL.test(n) && /[A-Za-z]/.test(n) && !(n in choice)));
+    out = out.map((cs) => cs.map((c) => { const m = NEW_KEY.exec(c.key); return m && unsure.has(m[1]) && !c.hold ? { ...c, hold: NEW_COMPONENT_HOLD(m[1]) } : c; }));
   }
   return { files: out, merged: [...auto.merged.map((m) => ({ ...m, auto: true })), ...manual] };
 }

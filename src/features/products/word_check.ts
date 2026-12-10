@@ -167,9 +167,15 @@ const core_of = (v: string) => spec_text(v).replace(SPEC, '').replace(/[\s\-‐-
 
 // 묶음 · 행사를 뜻하는 말은 이름 몸통이 아니다 ('가상 떡볶이 3팩 기획' · '3개 묶음' · '세트 (3개)' · 'Family Pack'도 '가상 떡볶이'의 다른 규격으로 견준다)
 const PACK_WORD = /기획(?:전|세트|상품)?|세트|묶음|번들|패키지|증정|행사|특가|한정|구성|선물|\b(?:family|value|multi|mega|bonus|promo(?:tion)?|packs?|bundles?|sets?|gift|special|edition)\b/gi;
-const name_base = (v: string) => spec_text(v).replace(/[가-힣]{1,3}\s*맛/g, '').replace(SPEC, ' ').replace(PACK_WORD, ' ').replace(/[\s\-‐-―_·.,/+()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
+export const name_base = (v: string) => spec_text(v).replace(/[가-힣]{1,3}\s*맛/g, '').replace(SPEC, ' ').replace(PACK_WORD, ' ').replace(/[\s\-‐-―_·.,/+()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
 /** 규격(100g · 3팩 · 2인분)이나 맛이 적힌 글인가 — 제품 이름을 모르는 단계에서 '제목처럼 보이는 줄'을 고를 때 쓴다 */
 export const has_variant_mark = (v: string) => !!spec_of(v) || !!flavor_of(v);
+/** 글에 적힌 묶음 수들 ('3팩' · 'x3' · '세 팩' → ['×3']) */
+export const bundle_counts = (v: string) => spec_of(v).split('|').filter((x) => x.startsWith('×'));
+/** 글에 적힌 묶음 수 표기 그대로 ('100g × 3팩' → ['× 3팩']) */
+export const bundle_texts = (v: string) => (spec_text(v).match(SPEC) ?? []).filter((x) => spec_part(x).startsWith('×')).map((x) => x.trim());
+/** 글에 적힌 맛들 ('순한맛') */
+export const flavors_in = (v: string) => flavor_of(v).split('|').filter(Boolean);
 /** 규격 · 맛만 적힌 줄인가 ('100g 3팩' · '순한맛') — 이름 줄 바로 아래에 규격을 따로 적은 제목을 이어 읽을 때 쓴다 */
 export const spec_only = (v: string) => has_variant_mark(v) && !name_base(v);
 /** 규격 · 맛을 뺀 이름 몸통이 같은가 */

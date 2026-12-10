@@ -25,7 +25,7 @@ registerHooks({ resolve(name, context, next) {
 const { get_product_detail } = await import('@/features/products/data');
 const { prepare_material, read_material, save_product } = await import('@/features/products/save');
 const F = await import('@/features/products/form');
-const { suggest_allergens, ingredient_words } = await import('@/features/products/allergen_suggest');
+const { suggest_allergens } = await import('@/features/products/allergen_suggest');
 const CM = await import('@/features/products/component_match');
 const { find_holds } = await import('@/features/products/holds');
 const { validate_import_selection } = await import('@/features/products/import_validation');
@@ -119,7 +119,6 @@ test('② 이름: 원료 · 맛 · 종류를 가르는 낱말이 한쪽에만 �
     ['Totteok Powder B', '또떡파우더B'], ['Sauce Mix S', '소스믹스S'], ['Mango Sauce', '망고 소스'], ['Lemon Sauce', '레몬 소스'], ['Gochujang Sauce', '고추장 소스'], ['Soy Sauce', '간장'], ['Sauce', '떡볶이 소스'], ['Green Onion Sesame Garnish', '대파 참깨 고명']]) {
     assert.deepEqual(merged([en], [kr]), [`${en}→${kr}`], `${en} ⇄ ${kr}`);
   }
-  assert.deepEqual(ingredient_words('복숭아 망고 소스').sort(), ['망고', '복숭아']); assert.deepEqual(ingredient_words('조랭이'), []);
 });
 
 async function read_new_component(en: string, field_key: string, value: string) {

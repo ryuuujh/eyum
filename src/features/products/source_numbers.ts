@@ -38,7 +38,7 @@ function amounts(value: string): { name: string; raw: string; n: string }[] {
 
 // ── 원문에서 영양소마다 딸린 값 찾기 ──
 // 영양소 이름. 다른 낱말의 뒷부분(글루탐산나트륨 · 유단백질 · 올리고당류)은 영양소 줄이 아니다. '총' · 성적서의 '조'는 붙어도 된다(총 지방 · 조지방 · Total Fat)
-const ANY_NUTRIENT = /(?<![가-힣])(?:총\s*|조)?(?:불포화\s*지방|포화\s*지방|트랜스\s*지방|콜레스테롤|탄수화물|단백질|나트륨|당류|첨가당|당알코올|지방|열량|칼로리|에너지|식이\s*섬유|칼슘|칼륨|철분|비타민)|(?<![a-z])(?:unsaturated\s*fat|saturated(?:\s*fat)?|saturates|trans(?:\s*fat)?|cholesterol|(?:total\s*)?carbohydrates?|protein|sodium|added\s*sugars?|(?:total\s*)?sugars?|total\s*fat|fat|energy|calories|dietary\s*fib(?:er|re)|fib(?:er|re)|calcium|potassium|iron|vitamin)/gi;
+const ANY_NUTRIENT = /(?<![가-힣])(?:총\s*|조)?(?:불포화\s*지방|포화\s*지방|트랜스\s*지방|콜레스테롤|탄수화물|단백질|나트륨|당류|첨가당|당알코올|지방|열량|칼로리|에너지|식이\s*섬유|칼슘|칼륨|철분|비타민)|(?<![a-z])(?:unsaturated\s*fat|saturated(?:\s*fat)?|saturates|trans(?:\s*fat)?|cholesterol|(?:total\s*)?carbohydrates?|protein|sodium|added\s*sugars?|(?:total\s*)?sugars?|total\s*fat|fat|energy|calories|dietary\s*fib(?:er|re)|fib(?:er|re)|calcium|potassium|iron|vitamin)(?![a-rt-z])/gi;
 const NAME_OF: Record<Key, RegExp> = {
   kcal: /^(?:열량|칼로리|에너지|energy|calories)$/i,
   sat_fat_g: /^(?:포화\s*지방|saturated(?:\s*fat)?|saturates)$/i, trans_fat_g: /^(?:트랜스\s*지방|trans(?:\s*fat)?)$/i, cholesterol_mg: /^(?:콜레스테롤|cholesterol)$/i,
@@ -56,7 +56,7 @@ const cell_count = (line: string) => split_cells(line).length;
 const col_at = (line: string, index: number) => (cell_count(line) > 1 ? split_cells(line.slice(0, index)).length - 1 : null);
 
 /** 원문의 값 하나: 저장 단위로 바꾼 값(value) · 적힌 그대로(raw) · 자리(줄 · 칸) */
-type Occ = { line: number; col: number | null; at: number; value: number | null; raw: string; kj: boolean; row: number };
+type Occ = { line: number; col: number | null; at: number; value: number | null; raw: string; kj: boolean; row: number; note?: string; noted?: string };
 
 /** 값 하나를 그 영양소의 저장 단위(kcal · g · mg)로 바꾼다. 단위가 없거나 다른 종류면 null */
 function to_field_unit(key: Key, n: number, unit: string): { value: number; kj: boolean } | null {
@@ -66,17 +66,36 @@ function to_field_unit(key: Key, n: number, unit: string): { value: number; kj: 
   return { value: (n * MASS_G[u]) / MASS_G[LABEL_NUT_NAMES[key][1]], kj: false };
 }
 
-/** 글 한 조각에서 양(숫자 + 단위)들. 단위가 없는 숫자는 hint 단위를 쓴다 */
-function amounts_in(key: Key, piece: string, hint: string, where: { line: number; col: number | null; at: number; row: number }): Occ[] {
+// 12/10 스스로 점검: 영양소 이름 뒤에 숫자만 있으면 그 영양소의 값으로 봐서 '지방 (소스 중량 3 g)' · '지방 제외 중량 3 g' · '불검출 (검출한계 5 mg)' · '지방 0.5 g 미만'이 근거가 됐다.
+//  → 뒤집는다: 이름과 숫자 사이(표에서는 값이 든 칸)에 '아는 말'(함량 · 약 · 단위 · 기준 표기 · 엑셀 열 제목)만 있을 때만 그 영양소의 값이다. 모르는 낱말이 끼면 값으로 세지 않는다.
+//    '미만 · 이하 · 약 · ±'가 붙은 값은 따로 표시해 두고(note), 읽은 값에 그 말이 없으면 근거로 인정하지 않는다
+const PLAIN_WORD = /함량|총량|값|수치|결과값?|측정값|분석값|시험\s*결과|content|amount|result|value/gi;
+const QUALIFIER = /약|최대|최소|미만|이하|이상|초과|내외|정도|전후|about|approx\.?|less\s*than|not\s*more\s*than|max\.?|min\.?|[<>≤≥±~∼]/gi;
+const UNIT_ANY = new RegExp(`(?:${UNIT})(?![a-z])`, 'gi');
+/** 이름과 숫자 사이의 글에 모르는 낱말이 없는가 */
+const clean_gap = (gap: string) => !/[가-힣A-Za-z]/.test(gap.replace(BASIS_TEXT, ' ').replace(NOT_AMOUNT, ' ').replace(PLAIN_WORD, ' ').replace(QUALIFIER, ' ').replace(UNIT_ANY, ' '));
+const qualifier_in = (text: string) => text.replace(NOT_AMOUNT, ' ').match(QUALIFIER)?.[0].trim() ?? '';
+
+/** 글 한 조각에서 양(숫자 + 단위)들. 단위가 없는 숫자는 hint 단위를 쓴다. 앞의 글에 모르는 낱말이 있는 숫자는 세지 않는다 */
+function amounts_in(key: Key, piece: string, hint: string, where: { line: number; col: number | null; at: number; row: number }, cell_label = false): Occ[] {
   const body = piece.replace(NOT_AMOUNT, (m) => ' '.repeat(m.length));
-  return [...body.matchAll(AMOUNT)].flatMap((m) => {
+  // 표의 칸은 '열 제목: 값'으로 올 수 있다 (엑셀). 열 제목은 무슨 말이든 된다
+  let from = cell_label ? (/^[^:：]*[:：]/.exec(piece)?.[0].length ?? 0) : 0;
+  const all = [...body.matchAll(AMOUNT)].filter((m) => m.index >= from);
+  return all.flatMap((m, k) => {
+    const gap = piece.slice(from, m.index);
+    const end = m.index + m[0].length;
+    from = end;
     const n = Number(num_of(m[1]) ?? NaN);
-    if (!Number.isFinite(n)) return [];
+    if (!Number.isFinite(n) || !clean_gap(gap)) return [];
     const unit = m[2] ?? hint;
     const conv = unit ? to_field_unit(key, n, unit) : null;
     // 단위가 다른 종류(열량 줄의 g · 지방 줄의 kcal)면 그 영양소의 양이 아니다
     if (unit && !conv) return [];
-    return [{ ...where, at: where.at + m.index, value: conv?.value ?? null, raw: `${m[1]}${unit ? ` ${unit}` : ''}`, kj: conv?.kj ?? false }];
+    const after = piece.slice(end, all[k + 1]?.index ?? piece.length);
+    const lead = qualifier_in(gap);
+    const note = lead || (/^\s*[)\]]?\s*(?:미만|이하|이상|초과|내외|정도|전후|[±~∼]|-\s*\d)/.exec(after)?.[0].replace(/[\s)\]]/g, '') ?? '');
+    return [{ ...where, at: where.at + m.index, value: conv?.value ?? null, raw: `${m[1]}${unit ? ` ${unit}` : ''}`, kj: conv?.kj ?? false, ...(note ? { note, noted: lead ? `${lead} ${m[0].trim()}` : `${m[0].trim()} ${note}` } : {}) }];
   });
 }
 
@@ -105,6 +124,15 @@ function header_unit(lines: string[], i: number, col: number | null): string {
   return '';
 }
 
+// 12/10 PR #50 3차: 값이 빈 '지방' 줄 아래 '소스 중량: 3 g'의 3 g을 지방 값으로 읽었다 → 다른 이름표가 붙은 숫자는 그 영양소의 값이 아니다.
+//  이름 아래 줄에서 값을 찾는 것은 그 줄(칸)이 '값만 적힌 줄'일 때뿐이고, 같은 줄에서도 이름과 숫자 사이에 다른 이름표('소스 중량:')가 있으면 세지 않는다
+const WORDLESS = new RegExp(`${NUM_SRC}|(?:${UNIT})(?![a-z])|[%％]|약|이하|미만|이상|초과|당|per|about|[\\s()\\[\\]（）/·.,~\\-–<>≤≥±:：|\\t]`, 'gi');
+const value_only = (text: string) => /\d/.test(text) && !text.replace(BASIS_TEXT, ' ').replace(WORDLESS, '').trim();
+const LEAD_WORD = /crude|total|항목명?|영양\s*(?:성분|소|정보)|성분명?|구분|(?:시험|검사|분석)\s*항목|nutrition\s*facts|nutrients?|items?|parameters?|tests?|및|중|and|of\s*which/gi;
+/** 영양소 이름 앞의 글에 모르는 낱말이 없는가 (앞에 적힌 다른 영양소와 그 값 · 열 제목 · 번호는 된다) */
+const clean_lead = (lead: string) => !/[가-힣A-Za-z]/.test(lead.replace(/^[^:：]*[:：]/, ' ').replace(ANY_NUTRIENT, ' ').replace(BASIS_TEXT, ' ').replace(NOT_AMOUNT, ' ').replace(AMOUNT, ' ')
+  .replace(LEAD_WORD, ' ').replace(PLAIN_WORD, ' ').replace(QUALIFIER, ' ').replace(UNIT_ANY, ' ').replace(/(?:^|[\s(])[가-하A-Za-z][.)]/g, ' '));
+
 /** 원문에서 한 영양소에 딸린 값들 */
 function occurrences(lines: string[], key: Key): Occ[] {
   const out: Occ[] = [];
@@ -116,7 +144,13 @@ function occurrences(lines: string[], key: Key): Occ[] {
       if (!is_mine.test(m[0].trim())) return;
       row++;
       const start = m.index + m[0].length;
-      const own = line.slice(start, marks[k + 1]?.index ?? line.length);
+      // 이름이 다른 낱말의 앞부분이면 그 영양소가 아니다 (지방산 · 나트륨염 · 단백질분해물). '함량'이 붙거나, 포화 · 트랜스지방의 '산'은 같은 영양소다
+      const tail = line.slice(start);
+      if (/^[가-힣]/.test(tail) && !/^(?:함량|총량)(?![가-힣])/.test(tail) && !((key === 'sat_fat_g' || key === 'trans_fat_g') && /^산(?![가-힣])/.test(tail))) return;
+      // 이름 앞(같은 칸 · 같은 줄)에 다른 낱말이 있으면 그 영양소의 줄이 아니다 ('지방 유래 열량 27 kcal'의 열량)
+      const cell_start = cell_count(line) > 1 ? Math.max(line.lastIndexOf('|', m.index - 1), line.lastIndexOf('\t', m.index - 1)) + 1 : 0;
+      if (!clean_lead(line.slice(cell_start, m.index))) return;
+      const own = line.slice(start + (/^산/.test(tail) ? 1 : 0), marks[k + 1]?.index ?? line.length);
       // 이름 바로 뒤 괄호의 단위('나트륨(mg/100g)'), 같은 줄의 단위만 적힌 칸('나트륨 | 173.2 | mg')
       const head = new RegExp(`^\\s*[(\\[（]\\s*(${UNIT})(?![a-z])`, 'i').exec(own)?.[1] ?? '';
       const pieces = cell_count(line) > 1 ? split_cells(own) : [own];
@@ -128,7 +162,7 @@ function occurrences(lines: string[], key: Key): Occ[] {
       const found: Occ[] = [];
       pieces.forEach((p, n) => {
         const col = name_col == null ? null : name_col + n;
-        found.push(...amounts_in(key, p, in_cell(p) || head || unit_cell || header_unit(lines, i, col), { line: i, col, at, row }));
+        found.push(...amounts_in(key, p, in_cell(p) || head || unit_cell || header_unit(lines, i, col), { line: i, col, at, row }, name_col != null && n > 0));
         at += p.length + 1;
       });
       if (found.length) { out.push(...found); return; }
@@ -138,8 +172,8 @@ function occurrences(lines: string[], key: Key): Occ[] {
       const below = split_cells(next);
       if (name_col != null && cell_count(line) === below.length) {
         const before = below.slice(0, name_col).join('|').length + (name_col ? 1 : 0);
-        out.push(...amounts_in(key, below[name_col], head, { line: i + 1, col: name_col, at: before, row }));
-      } else if (marks.length === 1) out.push(...amounts_in(key, next, head, { line: i + 1, col: null, at: 0, row }));
+        if (value_only(below[name_col])) out.push(...amounts_in(key, below[name_col], head, { line: i + 1, col: name_col, at: before, row }));
+      } else if (marks.length === 1 && value_only(next)) out.push(...amounts_in(key, next, head, { line: i + 1, col: null, at: 0, row }));
     });
   });
   if (key !== 'kcal') return out;
@@ -148,6 +182,8 @@ function occurrences(lines: string[], key: Key): Occ[] {
   lines.forEach((line, i) => {
     for (const m of line.matchAll(new RegExp(`(${NUM_SRC})\\s*(kcal|kj)(?![a-z])(?!\\s*(?:을|를)?\\s*기준)`, 'gi'))) {
       if (seen.has(`${i}:${m.index}`)) continue;
+      const cell_start = cell_count(line) > 1 ? Math.max(line.lastIndexOf('|', m.index - 1), line.lastIndexOf('\t', m.index - 1)) + 1 : 0;
+      if (!clean_lead(line.slice(cell_start, m.index))) continue;   // 다른 이름표가 붙은 열량 숫자는 세지 않는다 ('지방 유래 열량 27 kcal')
       const n = Number(num_of(m[1]) ?? NaN);
       const conv = Number.isFinite(n) ? to_field_unit('kcal', n, m[2]) : null;
       if (conv) out.push({ line: i, col: col_at(line, m.index), at: m.index, value: conv.value, raw: `${m[1]} ${m[2]}`, kj: conv.kj, row: -1 - i });
@@ -157,17 +193,18 @@ function occurrences(lines: string[], key: Key): Occ[] {
 }
 
 // ── 기준 (100g당 · 1회 제공량당 · 1팩(110g)당) ──
-type Basis = { amount: number | null; kind: 'serving' | 'total' | 'pack' | null };
+type Basis = { amount: number | null; unit?: 'g' | 'ml' | null; kind: 'serving' | 'total' | 'pack' | null };
 function basis_of(text: string): Basis | null {
   const t = text.normalize('NFKC');
   const m = /(\d+(?:\.\d+)?)\s*(g|ml)(?![a-z])/i.exec(t);
   const kind = /1\s*회|제공량|분량|serving/i.test(t) ? 'serving' : /총\s*내용량|내용량|total|whole|net/i.test(t) ? 'total' : /\d+\s*(?:개|컵|봉|팩|포|조각|인분)|per\s*(?:pack|cup|piece|bar|bag)/i.test(t) ? 'pack' : null;
-  return m || kind ? { amount: m ? Number(m[1]) : null, kind } : null;
+  return m || kind ? { amount: m ? Number(m[1]) : null, unit: m ? (m[2].toLowerCase() as 'g' | 'ml') : null, kind } : null;
 }
 /** 두 기준이 같은가. 견줄 수 없으면 null */
 function same_basis(a: Basis | null, b: Basis | null): boolean | null {
   if (!a || !b) return null;
-  if (a.amount != null && b.amount != null) return a.amount === b.amount;
+  // 12/10 PR #50 3차: 양의 숫자만 같으면 같은 기준으로 봐서 '100mL당'을 '100g당'으로 읽은 값이 통과했다 → 질량(g) · 부피(mL)도 같아야 한다
+  if (a.amount != null && b.amount != null) return a.amount === b.amount && (!a.unit || !b.unit || a.unit === b.unit);
   if (a.kind && b.kind) return a.kind === b.kind;
   // 한쪽은 양만(100g당), 다른 쪽은 말만(1회 제공량당): 100g당은 1회 제공량 · 총 내용량과 다른 기준으로 본다
   return (a.amount === 100 && b.amount == null) || (b.amount === 100 && a.amount == null) ? false : null;
@@ -175,6 +212,11 @@ function same_basis(a: Basis | null, b: Basis | null): boolean | null {
 // 기준을 적은 말 ('100g당' · '1회 제공량(30g)당' · 'per serving' · '(mg/100g)' · '1회 제공량 기준')
 const BASIS_TEXT = /(?:(?:1\s*회\s*(?:제공량|분량)|총\s*내용량|\d+\s*(?:개|컵|봉|팩|회|인분|포|조각))\s*)?(?:\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\)|\d+(?:\.\d+)?\s*(?:g|ml))\s*당|(?:1\s*회\s*(?:제공량|분량)|총\s*내용량)\s*당|\d+\s*(?:개|컵|봉|팩|포|조각)\s*당|per\s*(?:serving(?:\s*\(\s*\d+(?:\.\d+)?\s*(?:g|ml)\s*\))?|\d+(?:\.\d+)?\s*(?:g|ml)\b)|\/\s*\d+(?:\.\d+)?\s*(?:g|ml)\b|(?:1\s*회\s*)?(?:제공량|분량)\s*(?:\([^)]*\)\s*)?기준/gi;
 const bases_in = (text: string) => [...text.matchAll(BASIS_TEXT)].map((m) => basis_of(m[0])).filter((b): b is Basis => !!b);
+
+// 12/10 스스로 점검: g · mL로 적힌 기준만 알아봐서 '100cc당' · '100 밀리리터당' · '1kg당'은 기준이 없는 자료로 보고 통과시켰다.
+//  → '…당 · per …' 꼴인데 읽을 수 없는 기준, 조건이 붙은 기준은 '정할 수 없는 기준'으로 보고 미리 선택하지 않는다
+const OTHER_BASIS = /(?:\d+(?:[.,]\d+)?\s*(?:[a-z]{1,10}|[가-힣]{1,5})|[가-힣]{1,6})\s*(?:\([^)]*\)\s*)?당(?![가-힣])|\bper\s+[\w.]+|\/\s*\d+(?:\.\d+)?\s*(?!kcal|kj|cal\b)[a-z가-힣]+/i;
+const BASIS_CONDITION = /건조\s*(?:기준|물|중량)|건물\s*기준|무수물|고형분|조리\s*(?:후|전|시)|섭취\s*시|희석|물\s*(?:포함|제외)|dry\s*(?:basis|weight|matter)|as\s*(?:prepared|sold|consumed)|drained|cooked|prepared/i;
 
 /** 값이 놓인 칸의 표 머리 기준. 머리 줄에 기준 칸이 둘 이상이고 그 아래 칸들에 실제 양이 적혀 있을 때만(기준 칸이 여러 개인 표) 쓴다 */
 function column_basis(lines: string[], o: Occ, amount_cols: (line: number) => Set<number>): Basis | null | undefined {
@@ -190,14 +232,30 @@ function column_basis(lines: string[], o: Occ, amount_cols: (line: number) => Se
 }
 /** 값이 든 칸에서 값 앞까지의 글 (칸이 없는 줄이면 '') */
 const cell_before = (lines: string[], o: Occ) => (o.col == null ? '' : lines[o.line].slice(0, o.at).split(/[|\t]/).pop() ?? '');
+/** 값과 같은 칸(칸 없는 줄이면 값 바로 앞)에 적힌 기준 ('100g당: 4 g' · '1회(25g)당 1 g'). 그 값만의 기준이다 */
+function own_basis(lines: string[], o: Occ): Basis | undefined {
+  let before = cell_before(lines, o);
+  if (o.col == null) {
+    // 칸 없는 줄: 영양소 이름이나 앞의 다른 값 뒤부터 이 값 앞까지만 본다 ('지방 100g당 4 g 1회(25g)당 1 g'). 이름 앞에 몰아 적은 기준들은 어느 값의 것인지 알 수 없다
+    before = lines[o.line].slice(0, o.at);
+    let cut = 0;
+    for (const m of before.matchAll(ANY_NUTRIENT)) cut = Math.max(cut, m.index + m[0].length);
+    for (const m of before.replace(BASIS_TEXT, (t) => '§'.repeat(t.length)).matchAll(AMOUNT)) cut = Math.max(cut, m.index + m[0].length);
+    before = before.slice(cut);
+  }
+  const own = bases_in(before);
+  return own.length ? own[own.length - 1] : undefined;
+}
 /** 값 앞에서 가장 가까운 '기준을 적은 줄'의 기준. 그 줄에 기준이 둘 이상이면(칸 없이 적은 병기표) 정할 수 없다(null). 없으면 undefined */
 function basis_before(lines: string[], o: Occ): Basis | null | undefined {
-  // 값과 같은 칸에 기준이 적혀 있으면 그 기준이다 ('100g당: 4 g' · '1회(25g)당 1 g')
-  const own = bases_in(cell_before(lines, o));
-  if (own.length) return own[own.length - 1];
+  const own = own_basis(lines, o);
+  if (own) return own;
   for (let j = o.line; j >= 0 && j >= o.line - 20; j--) {
     if (/^\s*\[조각 \d+\]\s*$/.test(lines[j])) break;
-    const found = bases_in(j === o.line ? lines[j].slice(0, o.at) : lines[j]);
+    const text = j === o.line ? lines[j].slice(0, o.at) : lines[j];
+    const found = bases_in(text);
+    // 읽을 수 없는 기준('100cc당' · '1kg당' · '1큰술당')이나 조건이 붙은 기준('건조 기준' · '조리 후 100g당')은 어느 기준인지 정할 수 없다
+    if (OTHER_BASIS.test(text.replace(BASIS_TEXT, ' ')) || (found.length && BASIS_CONDITION.test(text))) return null;
     if (found.length === 1) return found[0];
     if (found.length > 1) return found.every((b) => same_basis(b, found[0]) === true) ? found[0] : null;
   }
@@ -225,21 +283,44 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
   };
   const scopes = [...new Set(changes.filter((c) => /^component:[^:]+:nutrition\./.test(c.key)).map((c) => squeeze(c.scope.replace(/\(새 구성품\)\s*$/, ''))).filter((s) => s.length >= 2))];
   /** 값이 놓인 칸의 머리가 이 구성품 이름인가 (구성품마다 칸이 나뉜 표). 다른 구성품 칸이면 false, 알 수 없으면 null */
+  // 12/10 PR #50 3차: '항목 | 조랭이떡 | 대파 참깨 고명' 표에서 고명 칸의 3 g을 조랭이떡 값으로 인정했다 — 변경 목록에 있는 구성품 이름만 알아서 '고명' 칸을 다른 구성품 칸으로 보지 못했다.
+  //  → 표 머리 줄에 이 구성품 이름이 적힌 칸이 따로 있으면, 값은 그 칸에 있어야 한다 (다른 칸의 이름을 몰라도 된다)
+  const names_fit = (cell: string, name: string) => cell === name || (cell.length >= 2 && (name.includes(cell) || cell.includes(name)));
   const scope_ok = (o: Occ, mine: string): boolean | null => {
     if (o.col == null || !mine) return null;
     // 값과 같은 칸의 열 제목('떡볶이떡-S: 0.5 g') → 위쪽 머리 줄 차례로 본다
-    for (const text of [cell_before(lines, o), ...rows_above(lines, o.line).map((j) => split_cells(lines[j])[o.col!] ?? '')]) {
-      const cell = squeeze(text).replace(/[:：]$/, '');
+    const own = squeeze(cell_before(lines, o)).replace(/[:：]$/, '');
+    const heads = [[own], ...rows_above(lines, o.line).map((j) => split_cells(lines[j]).map((c) => squeeze(c).replace(/[:：]$/, '')))];
+    for (const cells of heads) {
+      const cell = cells.length === 1 ? cells[0] : cells[o.col] ?? '';
+      if (cells.length > 1 && cells.some((c, n) => n !== o.col && names_fit(c, mine)) && !names_fit(cell, mine)) return false;
       if (cell.length < 2) continue;
-      const fits = scopes.filter((s) => s === cell || s.includes(cell) || cell.includes(s));
+      if (names_fit(cell, mine) && !scopes.some((s) => s !== mine && names_fit(cell, s) && s.length > mine.length)) return true;
+      const fits = scopes.filter((s) => names_fit(cell, s));
       if (fits.length === 1) return fits[0] === mine;
       if (fits.length > 1) return fits.includes(cell) ? cell === mine : null;
     }
+    // 같은 줄의 다른 칸에 '이 구성품 이름: 값'이 따로 있으면(엑셀 표의 '조랭이떡: 0.5 g | 대파 참깨 고명: 3 g') 이 칸은 다른 구성품 칸이다
+    const row_cells = split_cells(lines[o.line]).map((c) => squeeze(c.split(/[:：]/)[0] ?? ''));
+    if (row_cells.some((c, n) => n !== o.col && c.length >= 2 && names_fit(c, mine))) return false;
     return null;
   };
 
+  /** 값 위쪽에서 가장 가까운 '이 구성품 이름이 적힌 줄'과 값 사이에 그 영양소의 다른 줄이 없는가 (구성품마다 구역이 나뉜 자료) */
+  const in_my_section = (o: Occ, mine: string, all: Occ[]): boolean => {
+    if (!mine) return false;
+    for (let j = o.line - 1; j >= 0; j--) {
+      if (all.some((x) => x.line === j && x.row !== o.row)) return false;
+      const text = squeeze(lines[j]);
+      if (text.includes(mine)) return true;
+      // 다른 구성품 이름이 적힌 줄을 먼저 만나면 그 구성품의 구역이다
+      if (scopes.some((s) => s !== mine && text.includes(s))) return false;
+    }
+    return false;
+  };
+
   /** 값 하나(저장될 값)의 근거를 찾는다. 근거가 있으면 null, 없으면 이유 */
-  const why_not = (key: Key, value: number, basis: Basis | null, mine: string, whole: boolean, unit_read: boolean): string | null => {
+  const why_not = (key: Key, value: number, basis: Basis | null, mine: string, whole: boolean, unit_read: boolean, said: string): string | null => {
     const [name, unit] = LABEL_NUT_NAMES[key];
     const shown = `${name} ${fmt(value)}${unit}`;
     const all = occ(key);
@@ -261,15 +342,35 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
     for (const o of match) {
       const col = column_basis(lines, o, amount_cols);
       const near = col === undefined ? basis_before(lines, o) : col;
-      const basis_fit = basis && near ? same_basis(basis, near) : near === null && col !== undefined ? false : null;
+      const basis_fit = basis && near ? same_basis(basis, near) : near === null ? false : null;
       const scope_fit = scope_ok(o, mine);
-      if (basis_fit === false) { reason ||= `${shown}: 자료에 적힌 기준이 읽은 기준과 다름`; continue; }
+      if (basis_fit === false) { reason ||= near === null ? `${shown}: 자료에 적힌 기준을 정할 수 없음` : `${shown}: 자료에 적힌 기준이 읽은 기준과 다름`; continue; }
+      // '0.5 g 미만' · '5 g 이하' · '약 3 g'처럼 정확한 값이 아닌 표기는, 읽은 값에도 그 말이 있을 때만 근거다
+      if (o.note && !said.includes(o.note)) { reason ||= `${shown}: 자료에는 '${o.noted}'처럼 정확한 값이 아닌 표기로 적힘`; continue; }
       if (scope_fit === false) { reason ||= `${shown}: 다른 구성품 칸의 값`; continue; }
-      // 같은 줄(구성품 값) · 문서 전체(표시 영양정보)에 다른 값이 같이 있으면 기준이나 구성품 칸으로 가려져야 한다
-      const others = pool.filter((x) => !eq(x) && (whole || x.row === o.row));
-      if (others.length && basis_fit !== true && scope_fit !== true) {
-        reason ||= `${shown}: 자료에 ${name} 값이 여러 개(${[...new Set(pool.filter((x) => whole || x.row === o.row).map((x) => x.raw))].join(' · ')})라 어느 기준의 값인지 알 수 없음`;
+      // 같은 줄에 그 영양소의 다른 값이 같이 있으면(칸이 여러 개인 표) 그 값만의 기준(표 머리의 기준 칸 · 같은 칸에 적힌 기준)이나 구성품 칸으로 가려져야 한다.
+      //  표 위에 한 번 적힌 기준('100g당')은 줄 전체의 기준이라 칸을 가르지 못한다 (12/10 3차: 고명 칸의 값이 '100g당'이 맞다는 이유로 통과했다)
+      const row_mates = pool.filter((x) => !eq(x) && x.row === o.row);
+      const own = col === undefined ? own_basis(lines, o) : col;
+      const own_fit = basis && own ? same_basis(basis, own) === true : false;
+      if (row_mates.length && !own_fit && scope_fit !== true) {
+        reason ||= `${shown}: 자료의 같은 줄에 ${name} 값이 여러 개(${[...new Set(pool.filter((x) => x.row === o.row).map((x) => x.raw))].join(' · ')})라 어느 칸의 값인지 알 수 없음`;
         continue;
+      }
+      // 다른 줄에 그 영양소의 다른 값이 또 있으면(기준이 다른 표 · 구성품마다 나뉜 구역) 어느 줄의 값인지 가려져야 한다:
+      //  이 값의 기준이 읽은 기준과 맞고 다른 줄들은 기준이 다르다고 적혀 있거나, 구성품 칸 · 구성품 이름이 적힌 구역으로 정해질 때만 인정한다
+      // 12/10 스스로 점검: 구성품 값은 같은 줄의 다른 값만 봐서 '조랭이떡 / 지방 0.5 g / 대파 참깨 고명 / 지방 3 g'에서 아래 구역의 3 g이 조랭이떡 값으로 통과했다
+      const others = pool.filter((x) => !eq(x) && x.row !== o.row);
+      if (others.length && scope_fit !== true && !in_my_section(o, mine, all)) {
+        const told_apart = basis_fit === true && others.every((x) => {
+          const c = column_basis(lines, x, amount_cols);
+          const b = c === undefined ? basis_before(lines, x) : c;
+          return !!basis && !!b && same_basis(basis, b) === false;
+        });
+        if (!told_apart) {
+          reason ||= `${shown}: 자료에 ${name} 값이 여러 개(${[...new Set(pool.map((x) => x.raw))].join(' · ')})라 어느 ${whole ? '기준' : '줄'}의 값인지 알 수 없음`;
+          continue;
+        }
       }
       return null;
     }
@@ -279,7 +380,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
   const basis_grounded = (text: string): boolean => {
     const b = basis_of(text);
     if (!b) return true;
-    if (b.amount != null) return new RegExp(`(?<![\\d.])${String(b.amount).replace('.', '\\.')}\\s*(?:g|ml)(?![a-z])`, 'i').test(clear);
+    if (b.amount != null) return new RegExp(`(?<![\\d.])${String(b.amount).replace('.', '\\.')}\\s*(?:${b.unit ?? 'g|ml'})(?![a-z])`, 'i').test(clear);
     return b.kind === 'serving' ? /1\s*회|제공량|분량|serving/i.test(clear) : b.kind === 'total' ? /내용량|total|net/i.test(clear) : true;
   };
 
@@ -302,7 +403,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       const value_lines = c.value.normalize('NFKC').split(/\r?\n/);
       for (const k of NUTRIENT_KEYS) {
         if (!read.values[k]) continue;
-        const why = why_not(k, Number(read.values[k]), basis, '', photo, occurrences(value_lines, k).some((o) => o.value != null));
+        const why = why_not(k, Number(read.values[k]), basis, '', photo, occurrences(value_lines, k).some((o) => o.value != null), c.value.normalize('NFKC'));
         if (why) reasons.push(why);
       }
       if (!reasons.length && basis_text && !basis_grounded(basis_text)) reasons.push(`읽은 기준 '${basis_text}'이 자료에 없음`);
@@ -313,7 +414,7 @@ export function hold_unsupported_numbers(changes: Change[], source: string, opts
       const v = key ? component_nutrient_amount(key, c.value) : '';
       if (key && v) {
         const unit_read = new RegExp(`(?:${UNIT})(?![a-z])`, 'i').test(c.value.normalize('NFKC').replace(NOT_AMOUNT, ' '));
-        const why = why_not(key, Number(v), { amount: 100, kind: null }, squeeze(c.scope.replace(/\(새 구성품\)\s*$/, '')), false, unit_read);
+        const why = why_not(key, Number(v), { amount: 100, unit: 'g', kind: null }, squeeze(c.scope.replace(/\(새 구성품\)\s*$/, '')), false, unit_read, c.value.normalize('NFKC'));
         if (why) reasons.push(why);
       }
     }

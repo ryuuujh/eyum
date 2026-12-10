@@ -2,6 +2,7 @@
 // 제안만 한다: 사람이 [넣기]를 눌러야 값이 들어가고, 그래도 확인은 사람이 한 것(확인됨)으로 남는다. 저장 · AI 호출 없음.
 // 낱말이 겹치기만 하면 제안하므로 틀릴 수 있다(예: '땅콩버터향' → 땅콩). 실제 원료 사양서로 확인하는 게 원칙.
 //
+// 12/10 PR #50 3차: 꾸밈말 · 넓은 이름만 있는 줄(분말 · Starch · Oil)은 원료가 없으므로 '없음 일괄' 대상이 아니다 (known_free)
 // 12/10 PR #50 리뷰(정현님): 메밀 → 메밀 · 밀, 땅콩 → 땅콩 · 대두로 제안되고, 제안이 없는 '난류'가 [나머지 모두 없음]으로 확정됐다.
 // 사례를 하나씩 막지 않고 세 가지 규칙으로 바꾼다.
 //  ① 긴 낱말 안에 든 짧은 낱말은 세지 않는다 (메밀 속 밀 · 땅콩 속 콩 · 밀크 속 밀)
@@ -65,6 +66,7 @@ const OTHER_ALLERGEN = new RegExp([
   '갑각', '가재', '랍스터', '크릴', 'lobster', 'krill', 'crustacean', '연체', '문어', '낙지', '주꾸미', '쭈꾸미', '한치', '소라', '골뱅이', '달팽이', 'octopus', 'mollus',
   '보리', '맥아', '엿기름', '호밀', '귀리', '오트', '스펠트', 'barley', '\\bmalt(?:ed)?\\b', '\\brye\\b', '\\boats?\\b', 'spelt',
   '젤라틴', '콜라겐', '키토산', '글루코사민', '어유', '오메가', 'gelatin', 'collagen', 'chitosan', 'glucosamine', '\\bDHA\\b', '\\bEPA\\b',   // 돼지 · 소 · 생선 · 게 껍데기에서 올 수 있는 원료
+  '(?:건|건조|말린)\\s*(?:포도|살구|망고|자두|무화과|사과|대추|감|바나나|파인애플|크랜베리|블루베리|과일|과실)', '건과', '곶감', '건자두', 'dried\\s+(?:fruit|apricot|grape|mango|plum|fig|apple|date|banana|pineapple|cranberr|blueberr)', 'raisin', 'prune', 'sultana',   // 말린 과일: 아황산류를 쓴 것이 많다
   '콩나물',   // 대두 싹: 22종 표시 대상인지 원료 사양서로 확인
   '명란', '어란', '날치알', '연어알', '청어알', '캐비아', '캐비어', '알탕', '\\broe\\b', 'caviar',   // 생선 알: 가금류 알(알류)이 아니라 어류
 ].join('|'), 'i');
@@ -96,17 +98,17 @@ const SAFE_WORDS = [
   '후추', '후춧가루', '흑후추', '백후추', '통후추', '계피', '시나몬', '강황', '울금', '바질', '오레가노', '파슬리', '로즈마리', '타임', '월계수잎', '월계수', '고수', '커민', '큐민', '정향', '팔각', '산초', '초피', '카다멈', '육두구', '넛맥',
   '바닐라', '민트', '페퍼민트', '사프란', '회향', '펜넬', '올스파이스', '칠리', '할라피뇨',
   // 식초 · 주정
-  '식초', '양조식초', '사과식초', '현미식초', '주정', '발효주정', '에탄올', '에틸알코올',
+  '사과식초', '현미식초', '주정식초', '주정', '발효주정', '에탄올', '에틸알코올',
   // 식품첨가물 (용도 이름은 아황산 · 대두가 들 수 있는 산화방지제 · 보존료 · 표백제 · 유화제를 빼고)
-  '구연산', '무수구연산', '젖산', '사과산', '주석산', '푸마르산', '아디프산', '글루콘산', '빙초산', '초산', '아세트산', '인산', '비타민', '아스코르브산', '아스코르빈산', '탄산수소나트륨', '베이킹소다', '탄산나트륨', '탄산칼슘', '탄산칼륨',
+  '구연산', '무수구연산', '젖산', '사과산', '주석산', '푸마르산', '아디프산', '글루콘산', '빙초산', '초산', '아세트산', '인산', '아스코르브산', '아스코르빈산', '탄산수소나트륨', '베이킹소다', '탄산나트륨', '탄산칼슘', '탄산칼륨',
   '탄산마그네슘', '수산화나트륨', '수산화칼슘', '구연산나트륨', '구연산삼나트륨', '구연산칼륨', '젖산나트륨', '젖산칼슘', '초산나트륨', '인산나트륨', '인산칼륨', '인산칼슘', '제이인산칼륨', '제일인산칼륨', '제삼인산칼슘',
   '폴리인산나트륨', '메타인산나트륨', '피로인산나트륨', '산성피로인산나트륨', '소브산칼륨', '소르빈산칼륨', '소르빈산', '안식향산나트륨', '글루탐산나트륨', '글루타민산나트륨', '이노신산이나트륨', '구아닐산이나트륨',
   '리보뉴클레오티드이나트륨', '호박산이나트륨', '글리신', '알라닌', '잔탄검', '구아검', '카라기난', '펙틴', '한천', '젤란검', '아라비아검', '타라검', '셀룰로스', '셀룰로오스', '카복시메틸셀룰로스', '이산화규소', '글리세린',
-  '산도조절제', '증점제', '감미료', '팽창제', '착색료', '캐러멜색소', '카라멜색소', '파프리카추출색소', '파프리카색소', '치자황색소', '치자청색소', '홍국색소', '홍국적색소', '비트레드', '안나토색소', '심황색소', '베타카로틴', '이산화탄소', '질소',
+  '캐러멜색소', '카라멜색소', '파프리카추출색소', '파프리카색소', '치자황색소', '치자청색소', '홍국색소', '홍국적색소', '비트레드', '안나토색소', '심황색소', '베타카로틴', '이산화탄소', '질소',
   // 기타
-  '효모', '녹차', '홍차', '차', '커피', '코코아', '카카오',
+  '효모', '녹차', '홍차', '커피', '코코아', '카카오',
   // 알레르기 낱말(버터 · 콩 · 밀 · 밀크)이 들어 있지만 그 원료가 아닌 것으로 아는 이름
-  '코코아버터', '카카오버터', '시어버터', '완두콩', '강낭콩', '병아리콩', '렌틸콩', '커피콩', '카카오콩', '밀감', '밀랍', '코코넛밀크', '코코넛크림', '로커스트콩검',
+  '배즙', '무즙', '파채', '무채', '코코아버터', '카카오버터', '시어버터', '완두콩', '강낭콩', '병아리콩', '렌틸콩', '커피콩', '카카오콩', '밀감', '밀랍', '코코넛밀크', '코코넛크림', '로커스트콩검',
   // 원료가 정해진 기름
   '팜유', '팜올레인유', '팜핵유', '해바라기유', '해바라기씨유', '카놀라유', '채종유', '유채유', '올리브유', '포도씨유', '옥수수유', '옥배유', '미강유', '현미유', '코코넛오일', '코코넛유', '코코넛',
 ];
@@ -117,16 +119,53 @@ const SAFE_MOD = [
 ];
 const COUNTRY = '한국|대한민국|국내|국|수입|외국|중국|미국|호주|베트남|태국|인도|스페인|아르헨티나|브라질|캐나다|뉴질랜드|일본|독일|프랑스|이탈리아|터키|튀르키예|러시아|우크라이나|말레이시아|인도네시아|필리핀|페루|칠레|멕시코|이집트|네덜란드|벨기에|덴마크|폴란드|영국|그리스|파키스탄|미얀마|캄보디아';
 const by_length = (a: string, b: string) => b.length - a.length;
-const KNOWN_KO = new RegExp(`^(?:${[...SAFE_WORDS, ...SAFE_MOD].sort(by_length).join('|')}|(?:${COUNTRY})산|원산지|등|비타민[A-Za-z]?)+$`);
-const SAFE_EN = new Set(('water purified sugar cane brown white salt sea rice glutinous brown corn maize potato sweet tapioca starch garlic onion green scallion leek ginger pepper red black chili chilli paprika carrot cabbage radish spinach pumpkin mushroom shiitake'
-  + ' kelp seaweed laver apple pear lemon lime orange grape strawberry banana pineapple cinnamon turmeric vanilla vinegar ethanol alcohol citric lactic ascorbic acetic malic acid sodium potassium calcium magnesium chloride carbonate bicarbonate citrate phosphate'
-  + ' glutamate monosodium msg xanthan guar gum pectin carrageenan agar glucose fructose dextrose maltodextrin dextrin syrup honey stevia caramel color colour powder extract concentrate juice puree paste dried dehydrated frozen roasted ground minced organic refined'
-  + ' yeast cocoa coffee tea palm sunflower canola olive oil coconut and of').split(' '));
-/** 이름 전체가 '알레르기가 없는 것으로 아는 낱말'만으로 이뤄졌는가. 낱말 하나라도 모르면 false */
+const alt = (words: string[]) => [...words].sort(by_length).join('|');
+const TAIL = `(?:${COUNTRY})산|원산지|등`;
+const KNOWN_KO = new RegExp(`^(?:${alt([...SAFE_WORDS, ...SAFE_MOD])}|${TAIL}|비타민[A-Za-z]\\d*)+$`);
+// 12/10 PR #50 3차(정현님): '분말' · 'Starch' · 'Oil'이 '없음'으로 저장됐다 — 꾸밈말(분말)과 넓은 이름(starch · oil)을 아는 낱말로 세어, 원료가 하나도 없는 이름이 통과했다.
+//  → 아는 낱말을 '원료'와 '꾸밈말'로 나누고, 이름에 원료 낱말이 하나 이상 있어야 '없음 일괄' 대상이다. 가공 형태 · 넓은 이름만 있으면 직접 확인.
+//  영어의 넓은 이름(oil · starch · gum · acid · syrup · color · vinegar)은 원료가 정해진 묶음(palm oil · corn starch · citric acid)으로만 안다
+const ONLY_MOD_KO = new RegExp(`^(?:${alt(SAFE_MOD)}|${TAIL})+$`);
+const EN_PHRASE = new RegExp(`\\b(?:${[
+  '(?:palm(?: kernel)?|sunflower(?: seed)?|canola|rapeseed|olive|coconut|corn|maize|rice bran|grape ?seed) oil',
+  '(?:corn|maize|potato|sweet potato|tapioca|cassava|rice) starch',
+  '(?:xanthan|guar|gellan|arabic|tara) gum', 'gum arabic',
+  '(?:citric|lactic|ascorbic|acetic|malic|tartaric|phosphoric) acid',
+  '(?:corn|glucose|fructose|rice|sugar|cane|maple) syrup', '(?:caramel|paprika) colou?r', '(?:apple|rice|cider) vinegar',
+].join('|')})\\b`, 'gi');
+const PHRASE_TOKEN = 'knownphrase';
+const SAFE_EN = new Set((PHRASE_TOKEN + ' water sugar salt rice corn maize potato tapioca cassava garlic onion scallion leek ginger pepper chili chilli paprika carrot cabbage radish spinach pumpkin mushroom shiitake'
+  + ' kelp seaweed laver apple pear lemon lime orange grape strawberry banana pineapple cinnamon turmeric vanilla ethanol'
+  + ' glutamate msg pectin carrageenan agar glucose fructose dextrose maltodextrin dextrin honey stevia'
+  + ' yeast cocoa coffee coconut').split(' '));
+const MOD_EN = new Set(('purified cane brown white sea glutinous sweet green red black monosodium sodium potassium calcium magnesium chloride carbonate bicarbonate citrate phosphate'
+  + ' flour powder extract concentrate juice puree paste dried dehydrated frozen roasted ground minced organic refined and of').split(' '));
+/** 이름 전체가 '알레르기가 없는 것으로 아는 낱말'만으로 이뤄졌고, 그중 원료 낱말이 하나 이상 있는가. 낱말 하나라도 모르면 false */
 function known_free(name: string): boolean {
-  const tokens = name.replace(/(?<![A-Za-z가-힣])[LD]-|\d'-/g, ' ').split(/[\s,·ㆍ/()[\]{}:;+&\-–~%.'"\d]+/).filter(Boolean);
-  if (!tokens.length) return false;
-  return tokens.every((t) => (/[가-힣]/.test(t) ? KNOWN_KO.test(t) : /^[A-Za-z]+$/.test(t) && SAFE_EN.has(t.toLowerCase().replace(/(?<=[a-z]{3})e?s$/, (m) => (SAFE_EN.has(t.toLowerCase()) ? m : '')))));
+  // 12/10 스스로 점검: 한 줄에 여러 원료를 적으면('설탕, 분말') 한쪽의 원료 낱말로 줄 전체가 통과했다 → 쉼표 · 빗금으로 나뉜 조각마다 원료 낱말이 있어야 한다
+  const parts = name.split(/[,，/·ㆍ+&]/).filter((p) => /[가-힣A-Za-z]/.test(p));
+  return parts.length > 0 && parts.every(named_free);
+}
+// 한 글자 원료(물 · 파 · 무 · 배 · 감 · 김)에 한 글자 꾸밈말만 붙은 낱말은 다른 말일 수 있다('생물') → 목록에 통째로 적힌 것만 안다
+const ONE = (words: string[]) => words.filter((w) => w.length === 1).join('');
+const TINY_KO = new RegExp(`^[${ONE(SAFE_MOD)}]*[${ONE(SAFE_WORDS)}][${ONE(SAFE_MOD)}]*$`);
+const WHOLE_KO = new Set(SAFE_WORDS);
+function named_free(name: string): boolean {
+  const tokens = name.replace(/(?<![A-Za-z가-힣])[LD]-|\d'-/g, ' ').replace(EN_PHRASE, ` ${PHRASE_TOKEN} `).split(/[\s()[\]{}:;\-–~%.'"\d]+/).filter(Boolean);
+  let named = false;
+  for (const t of tokens) {
+    if (/[가-힣]/.test(t)) {
+      if (!KNOWN_KO.test(t)) return false;
+      if (t.length > 1 && TINY_KO.test(t) && !WHOLE_KO.has(t)) return false;
+      if (!ONLY_MOD_KO.test(t)) named = true;
+      continue;
+    }
+    if (!/^[A-Za-z]+$/.test(t)) return false;
+    const low = t.toLowerCase();
+    const word = SAFE_EN.has(low) || MOD_EN.has(low) ? low : low.replace(/(?<=[a-z]{3})e?s$/, '');
+    if (SAFE_EN.has(word)) named = true; else if (!MOD_EN.has(word)) return false;
+  }
+  return named;
 }
 
 /** 원재료 한 줄(이름 · 영문명)에서 알레르기 후보. 하위 원료가 있으면 그 줄에서 따로 본다.
@@ -149,19 +188,4 @@ export function suggest_allergens(name: string, name_en = ''): string[] | null {
   const own = /[가-힣A-Za-z]/.test(name) ? name : name_en;
   // (지우기 전의 원래 이름으로 읽는다 — 합성어를 지워서 이름이 사라진 줄이 '없음'이 되지 않게)
   return known_free(own.normalize('NFKC')) ? [] : null;
-}
-
-// 알레르기가 없다고 볼 수는 없지만 원료 · 맛을 가리키는 흔한 낱말 (구성품 이름을 견줄 때만 쓴다)
-const FLAVOR_WORDS = ['망고', '키위', '야채', '채소', '해물', '해산물', '고기', '양고기', '오리', '김치', '불고기', '갈비', '카레', '커리', '짜장', '로제', '마라', '바비큐', '데리야끼', '와사비', '고추냉이', '갈릭', '어니언', '허니', '트러플',
-  '초코', '초콜릿', '허브', '피자', '햄', '소시지', '어묵', '만두', '튀김', '멜론', '코코넛', '녹차', '흑당', '인절미', '콘', '유부', '곤약', '당면', '라면'];
-/** 이름에 든 원료 낱말들 (알레르기 낱말 · 수출국 표시 대상 · 아는 원료 중 두 글자 이상). 구성품 이름을 견줄 때 '한쪽에만 있는 원료 이름'을 찾는 데 쓴다 */
-export function ingredient_words(name: string): string[] {
-  const text = name.normalize('NFKC');
-  const out = new Set<string>();
-  for (const [, re] of RULES) for (const m of text.matchAll(re)) out.add(m[0]);
-  for (const m of text.matchAll(new RegExp(OTHER_ALLERGEN.source, 'gi'))) out.add(m[0]);
-  for (const w of [...SAFE_WORDS, ...FLAVOR_WORDS]) if (w.length >= 2 && text.includes(w)) out.add(w);
-  // 긴 낱말 안에 든 짧은 낱말은 뺀다 (고춧가루 속 고추 · 표고버섯 속 버섯)
-  const all = [...out];
-  return all.filter((w) => !all.some((o) => o !== w && o.includes(w)));
 }

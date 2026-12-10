@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, ean13_ok, has_variant_mark, other_variant_name, same_name_base, spec_only, strip_unclear } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, bundle_counts, bundle_texts, ean13_ok, flavors_in, has_variant_mark, name_base, other_variant_name, same_name_base, spec_only, strip_unclear } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -363,22 +363,61 @@ const VALUE_LABEL = '(?:총\\s*내용량|내용량|순\\s*중량|중량|용량|1
 const VALUE_ROW = new RegExp(`^\\s*(?:[-•·*]\\s*)?${VALUE_LABEL}(?![가-힣A-Za-z])\\s*[(（]?\\s*(?:약\\s*|about\\s*)?\\d`, 'i');
 const plain_line = (l: string) => l.trim().length > 0 && l.length <= 80 && !l.includes(MARK) && !/[:：|\t]/.test(l) && !VALUE_ROW.test(l) && !/[.。]\s*$/.test(l);
 const title_like = (l: string) => plain_line(l) && has_variant_mark(l);
-/** 이름 줄 바로 아래에 규격 · 맛만 따로 적은 제목인가 ('가상 떡볶이' 다음 줄 '100g 3팩'). 두 줄을 이어 한 제목으로 읽는다 */
-const split_title = (above: string | undefined, line: string) => !!above && plain_line(above) && above.trim().length <= 40 && /[가-힣A-Za-z]/.test(above) && !has_variant_mark(above) && plain_line(line) && spec_only(line);
+// 12/10 PR #50 3차(정현님): '단백질바 100g' / '3팩', '제품명: 단백질바' / '100g 3팩'을 한 제목으로 잇지 못했다 — 윗줄에 규격이 조금이라도 있거나 이름표가 붙으면 이름 줄로 보지 않았다.
+//  → 이름 줄의 조건을 '이름 몸통이 있는 짧은 줄'로 넓힌다 (규격 · 맛이 일부 적혀 있어도, 제품명 이름표가 붙어 있어도 된다). 아래로 이어지는 규격 · 맛만 적힌 줄은 모두 잇는다
+const name_line = (l: string | undefined) => !!l && l.trim().length <= 60 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l)
+  && (PRODUCT_NAME_LINE.test(l) ? !/[|\t]/.test(l) : plain_line(l)) && !!name_base(l.replace(PRODUCT_NAME_LINE, ''));
+const spec_line = (l: string | undefined) => !!l && plain_line(l) && spec_only(l);
+/** 이름 줄과 그 위아래에 붙은 규격 · 맛만 적힌 줄들을 이어 읽은 제목들 ('가상 떡볶이' / '100g 3팩', '단백질바 100g' / '3팩', '3팩' / '단백질바 100g').
+ *  빈 줄은 건너뛴다. start~end 줄이 한 제목 */
+function split_titles(lines: string[]): { start: number; end: number; text: string }[] {
+  const at = lines.flatMap((l, i) => (l.trim() ? [i] : []));   // 글이 있는 줄의 자리
+  const out: { start: number; end: number; text: string }[] = [];
+  let free = 0;   // 앞 제목이 쓰지 않은 첫 자리
+  for (let k = 0; k < at.length; k += 1) {
+    if (k < free || !name_line(lines[at[k]]) || spec_line(lines[at[k]])) continue;
+    let last = k;
+    while (last + 1 < at.length && last - k < 3 && spec_line(lines[at[last + 1]])) last += 1;
+    let first = k;
+    while (first - 1 >= free && k - first < 2 && spec_line(lines[at[first - 1]])) first -= 1;
+    if (first === last) continue;
+    out.push({ start: at[first], end: at[last], text: [k, ...range(first, k), ...range(k + 1, last + 1)].map((j) => lines[at[j]].trim()).join(' ') });
+    free = last + 1; k = last;
+  }
+  return out;
+}
+const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, n) => from + n);
+// 12/10 스스로 점검: 제목 줄의 모양을 하나씩 늘려도 '단백질바 | 100g 3팩'(표 칸) · '수량: 3팩' · '총 3팩' · '3팩입' · 이름과 규격 사이에 다른 줄이 낀 제목이 계속 샜다.
+//  → 줄 모양을 맞추는 대신, 사진에 '규격만 따로 적힌 자리'의 묶음 수 · 맛을 모두 모아 등록된 이름의 것과 견준다 (variant_title의 사진 검사).
+//    비우는 조각에서도 그 표기만은 남긴다 (값 줄 전체가 아니라 '3팩' 같은 표기만 — 비운 조각의 값은 쓰지 않는다)
+const SPEC_FILLER = /총|수량|내용량|구성|포장\s*단위|단위|new|입(?![가-힣])|[^\s\w가-힣×✕✖⨯*+\-()[\].,/]/gi;
+// 상자 · 팔레트에 담는 수는 제품 규격이 아니다
+const CARTON_LABEL = /입수|박스|상자|카톤|ctn|carton|case|팔레트|pallet|적재|outer|inner/i;
+/** 한 줄에서 '규격만 적힌 칸'들 (칸 구분: | · 탭 · 쌍점). 이름표가 상자 · 팔레트 수량이면 뺀다 */
+function spec_cells(line: string): string[] {
+  if (line.includes(MARK) || line.length > 80 || /^\s*\[조각 \d+\]\s*$/.test(line)) return [];
+  const cells = line.split(/[|\t:：]/);
+  return cells.filter((c, i) => c.trim() && !(i > 0 && CARTON_LABEL.test(cells[i - 1])) && !CARTON_LABEL.test(c) && spec_only(c.replace(SPEC_FILLER, ' ')));
+}
+/** 비우는 조각에 남길 규격 표기 (묶음 수 · 맛만) */
+const spec_crumb = (line: string) => spec_cells(line).flatMap((c) => [...bundle_texts(c), ...flavors_in(c)]).join(' ');
+
 /** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
 function keep_lines(body: string[], mine: string[]): string[] {
   const keep = new Set<number>();
   const code = new Map<number, string>();
   body.forEach((l, i) => {
     if (l.includes(MARK)) { const c = barcode_line(l); if (c) code.set(i, c); return; }
-    const joined = split_title(body[i - 1], l) ? `${body[i - 1].trim()} ${l.trim()}` : null;
     if (PRODUCT_NAME_LINE.test(l)) keep.add(i);
     else if (mine.length ? mine.some((n) => l.length <= 80 && other_variant_name(l, n)) : title_like(l)) keep.add(i);
     else { const c = barcode_line(l); if (c) code.set(i, c); }
-    // 이름과 규격이 두 줄로 나뉜 제목: 이름을 알면 규격 · 맛이 어긋날 때, 모르면 늘 두 줄 다 남긴다
-    if (joined && (mine.length ? mine.some((n) => other_variant_name(joined, n)) : true)) { keep.add(i - 1); keep.add(i); code.delete(i); }
   });
-  return body.flatMap((l, i) => (keep.has(i) ? [l] : code.has(i) ? [code.get(i)!] : []));
+  // 이름과 규격이 여러 줄로 나뉜 제목: 이름을 알면 규격 · 맛이 어긋날 때, 모르면 늘 모든 줄을 남긴다
+  for (const t of split_titles(body)) {
+    if (mine.length && !mine.some((n) => other_variant_name(t.text.replace(PRODUCT_NAME_LINE, ''), n))) continue;
+    for (let i = t.start; i <= t.end; i += 1) { keep.add(i); code.delete(i); }
+  }
+  return body.flatMap((l, i) => { if (keep.has(i)) return [l]; if (code.has(i)) return [code.get(i)!]; const crumb = spec_crumb(l); return crumb ? [crumb] : []; });
 }
 
 /** 12/9 채채: 두 번 읽어 '[판독 불가](보이는 글자: A 또는 B)'로 남은 자리에서 후보 하나가 등록된 이름(제품 · 구성품)이면 그 후보로 바꾼다.
@@ -439,14 +478,35 @@ export function drop_heavy_pieces(text: string, names: (string | null | undefine
 const EXTRACT_NAME_LINE = /^[ \t]*(?:적용[ \t]*제품(?:명)?|완제품명|제품명|품목명|시료명)(?:[ \t]*[:：][ \t]*|[ \t]+)/;
 /** 자료에 '등록된 제품과 이름은 같고 규격 · 맛만 어긋나는' 제목 줄이 있고, 등록된 이름 그대로인 줄은 없으면 그 줄을 돌려준다 (9차).
  *  이름표 없는 제목('가상 떡볶이 100g × 3')이나 칸 뽑기가 모르는 이름표('상품명:')는 코드로 본다. 칸 뽑기가 아는 이름표 줄은 그쪽 검사에 맡긴다 */
-export function variant_title(text: string, names: (string | null | undefined)[]): string | null {
+export function variant_title(text: string, names: (string | null | undefined)[], opts: { photo?: boolean } = {}): string | null {
   const mine = names.filter((n): n is string => !!n?.trim() && n.trim() !== '새 제품');
   if (!mine.length) return null;
   // 12/10 PR #50 재검토: 이름 줄 바로 아래에 규격 · 맛만 따로 적힌 제목('가상 떡볶이' / '100g 3팩')은 두 줄을 이어 한 제목으로 본다
+  // 12/10 PR #50 3차: 윗줄에 규격이 일부 있거나('단백질바 100g' / '3팩') 제품명 이름표가 붙어도('제품명: 단백질바' / '100g 3팩') 잇는다.
+  //  이은 제목은 칸 뽑기가 한 줄로 읽지 못하므로 이름표가 있어도 여기서 견준다
   const lines = text.split(/\r?\n/);
-  const joined = lines.flatMap((l, i) => (split_title(lines[i + 1], l) ? [] : split_title(l, lines[i + 1] ?? '') ? [`${l.trim()} ${lines[i + 1].trim()}`] : [l]));
-  const titles = joined.filter((l) => l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && !EXTRACT_NAME_LINE.test(l))
-    .map((l) => l.replace(PRODUCT_NAME_LINE, '').replace(/^\s*[^:：|]{1,12}[:：]\s*/, '').trim()).filter(Boolean);
+  const runs = split_titles(lines);
+  const in_run = new Set(runs.flatMap((t) => Array.from({ length: t.end - t.start + 1 }, (_, k) => t.start + k)));
+  const strip = (l: string) => l.replace(PRODUCT_NAME_LINE, '').replace(/^[\s|]+/, '').replace(/^\s*[^:：|]{1,12}[:：]\s*/, '').replace(/[|\t]/g, ' ').trim();
+  const titles = [
+    ...runs.map((t) => strip(t.text)),
+    // 사진에서는 칸 뽑기가 아는 이름표 줄도 같이 견준다 ('제품명 | 단백질바 100g 3팩'처럼 표 칸으로 적힌 줄은 칸 뽑기 검사가 놓친다)
+    ...lines.filter((l, i) => !in_run.has(i) && l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && (opts.photo || !EXTRACT_NAME_LINE.test(l))).map(strip),
+  ].filter(Boolean);
+  if (opts.photo) {
+    // 사진: 제목 줄로 잇지 못한 규격 표기(표 칸 · 이름표 붙은 줄 · 떨어진 줄)도 등록된 이름의 묶음 수 · 맛과 견준다.
+    //  등록된 것과 같은 표기가 하나도 없고 다른 표기만 있으면 다른 규격 자료로 본다 (같은 표기가 하나라도 있으면 포장 단위를 같이 적은 것일 수 있어 막지 않는다).
+    //  이름이 같은 제목 줄에 적힌 표기도 같이 센다 ('단백질바 100g 2팩' 아래 '1팩 100g'은 막지 않는다)
+    const found = [
+      ...titles.filter((l) => mine.some((n) => same_name_base(l, n))).map((l) => ({ line: l, counts: bundle_counts(l), flavors: flavors_in(l) })),
+      ...lines.flatMap((l) => spec_cells(l).map((c) => ({ line: l.trim(), counts: bundle_counts(c), flavors: flavors_in(c) }))),
+    ];
+    for (const [of, pick] of [[bundle_counts, (f: typeof found[number]) => f.counts], [flavors_in, (f: typeof found[number]) => f.flavors]] as const) {
+      const want = new Set(mine.flatMap((n) => of(n)));
+      const seen = found.filter((f) => pick(f).length);
+      if (want.size && seen.length && !seen.some((f) => pick(f).some((x) => want.has(x)))) return seen[0].line;
+    }
+  }
   // 등록된 이름 그대로인 줄도 있으면(두 규격을 같이 적은 자료) 여기서 막지 않는다
   if (titles.some((l) => mine.some((n) => same_name_base(l, n) && !other_variant_name(l, n)))) return null;
   return titles.find((l) => mine.some((n) => other_variant_name(l, n))) ?? null;
