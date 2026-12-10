@@ -108,7 +108,7 @@ const owner_of_saved = (saved: { owner?: unknown }) => (typeof saved.owner === "
  */
 export const owner_store_key = (owner: string) => `${STORE_KEY}:${owner}`;
 
-type SavedStore = Partial<CiplStore> & { drafts?: Draft[]; owner?: string };
+type SavedStore = Partial<CiplStore> & { drafts?: Draft[]; owner?: string; saved_ms?: number };
 
 export function load_store(owner = "local"): CiplStore {
   const base = fresh_store();
@@ -147,19 +147,28 @@ export function load_store(owner = "local"): CiplStore {
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림. owner = store_owner_of(…) */
 export function save_store(store: CiplStore, owner = "local"): boolean {
-  const own = { ...store, owner, log: store.log.slice(0, LOG_LIMIT) };
+  // saved_ms: 저장 순서. 계정 자리와 공통 자리 중 어느 쪽이 더 새 값인지 가린다 (둘 중 한쪽 쓰기만 실패할 수 있음)
+  const saved_ms = Math.max(Date.now(), (read_json<SavedStore>(STORE_KEY)?.saved_ms ?? 0) + 1);
+  const own = { ...store, owner, log: store.log.slice(0, LOG_LIMIT), saved_ms };
   // 1) 계정별 자리 먼저 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 실패하면 false → 화면이 알린다 (#48 75a6202 재검토 6: 실패해도 true였음)
   let ok = true;
   try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify(own)); } catch { ok = false; }
   let moved = true;
   try {
-    // 2) 공통 자리를 다른 계정 값 위에 덮기 전에, 그 계정 자리가 아직 없으면 옮겨 둔다
-    //    (계정별 자리가 생기기 전 판이 공통 자리에만 남긴 값, #48 75a6202 재검토 6)
+    // 2) 공통 자리를 다른 계정 값 위에 덮기 전에, 그 값이 그 계정 자리보다 새 값이면 그 계정 자리로 옮겨 둔다
+    //    - 그 계정 자리가 없음: 계정별 자리가 생기기 전 판이 공통 자리에만 남긴 값 (#48 75a6202 재검토 6)
+    //    - 공통 자리가 더 새 값(saved_ms): 계정 자리 쓰기만 실패해 옛 값이 남은 경우 (#48 11ad282 이후 점검: A가 옛 바이어로 돌아감)
+    //    반대로 공통 자리 쓰기만 실패했으면 계정 자리가 더 새 값이라 옮기지 않는다 (옛 공통 값으로 덮지 않게)
     const latest = read_json<SavedStore>(STORE_KEY);
-    if (latest && owner_of_saved(latest) !== owner && window.localStorage.getItem(owner_store_key(owner_of_saved(latest))) == null) {
-      const { drafts: _legacy, ...prev } = latest;
-      void _legacy;
-      window.localStorage.setItem(owner_store_key(owner_of_saved(latest)), JSON.stringify({ ...prev, owner: owner_of_saved(latest) }));
+    if (latest && owner_of_saved(latest) !== owner) {
+      const key = owner_store_key(owner_of_saved(latest));
+      const slot = read_json<SavedStore>(key);
+      const newer = !slot || (typeof latest.saved_ms === "number" && latest.saved_ms > (typeof slot.saved_ms === "number" ? slot.saved_ms : 0));
+      if (newer) {
+        const { drafts: _legacy, ...prev } = latest;
+        void _legacy;
+        window.localStorage.setItem(key, JSON.stringify({ ...prev, owner: owner_of_saved(latest) }));
+      }
     }
   } catch { ok = false; moved = false; }
   // 다른 계정 값을 옮기지 못했으면(저장 공간 부족 등) 공통 자리를 덮지 않는다. 덮으면 그 계정 값이 사라진다 (#48 11ad282 재확인 2)

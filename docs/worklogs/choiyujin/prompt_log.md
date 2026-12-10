@@ -1428,3 +1428,14 @@
   - 2 `storage.ts` `save_store`: 다른 계정 값을 그 계정 자리로 옮기지 못하면 공통 자리를 쓰지 않고 false. 이 계정 값은 자기 자리에 남음
   - 시험: 검토자 시험 2개를 `tests/qa48_packing_11ad282_test.mts`(CSV 파일 이름만 바꿈)·`qa48_quota_upgrade_11ad282_test.mts`로 넣음, `tests/pr48_11ad282_test.mts` 2건(제목 표기 변형, 페이지 나눔 유지, 수량 있는 "Packing List" 품목, B 값 이어 쓰기). 명세 PI 표·자동 저장 행·검증 행
 - 남은 점: 검토표의 DB 번호 조율 — #48 `20261210000100_export_document_saves.sql`과 HOME #51 `20261210000100_eyum_member_names.sql`이 같은 번호. 각 환경 적용 이력을 확인한 뒤 DB 담당과 번호를 맞춰야 해서 이번에 파일 이름은 바꾸지 않음
+
+## 2026-12-10 / PR #48 머지 전 자체 점검 (11ad282 이후)
+
+- 요청: 이번 재확인과 같은 종류의 오류가 더 없는지 머지 전에 다시 검토하고 수정
+- 바뀐 점
+  - `pi_import.ts` 표 끝 판단: 합계 줄 변형(Grand Total·Sous-total·Montant total·총계·소계)을 합계로, 다른 표 제목은 첫 글 칸이 제목으로 시작하면(번호·괄호·옆 칸 날짜 허용) 끝, Commercial Invoice·Remarks·Bank 등 다른 구역 제목도 끝, 품목 뒤 중량·부피·Total Cartons 요약 줄에서 끝, 같은 머리글 반복 뒤 첫 품목이 그대로 되풀이되면 제목 없는 다른 표로 보고 끝. 금액 칸이 없으면 합계 줄 수량을 PI Total 금액으로 읽지 않음. "Totally …"·"Boxes of …" 같은 품명은 그대로 품목
+  - `storage.ts` `save_store`: 저장 순서 `saved_ms`를 남기고, 공통 자리의 다른 계정 값이 그 계정 자리보다 새 값이면 옮김(계정 자리 쓰기만 실패한 뒤 다른 계정이 저장하면 옛 값으로 돌아가던 문제). 공통 자리 쓰기만 실패한 경우는 옮기지 않음
+  - `document_saves.ts` `save_draft(d, expect)`·`cipl_screen.tsx`: 같은 이름 임시 저장 덮어쓰기는 확인 창에서 본 `save_token`과 같을 때만(`update … payload->>save_token`), 다르면 덮지 않고 안내
+  - `fta_origin.ts`: "Korea, Rep."·"Rep. of Korea"·"KOREA (REP.)"도 한국(국가 확인 불가로 저장이 막히던 문제). 북한 표기는 그대로 한국 아님
+  - 시험: `tests/pr48_followup_scan_test.mts` 6건. 검토자 시험 `qa48_account_followup_test.mts`의 기대값을 'old A' → 'new A'로 바꿈(A 자리 쓰기가 막힌 동안 B 저장이 실패로 알리고 공통 자리를 지켜, A가 마지막에 입력한 값으로 돌아옴). `pr48_11ad282_test.mts`의 용량 계산에 순서 표시 길이 포함. 명세 PI 표·자동 저장·임시 저장·원산지·검증 행
+- 남은 점: 화면에서 PI 파일 열기·덮어쓰기 경합 안내 확인, 실제 Supabase 조건부 update 확인, DB 마이그레이션 번호 조율(HOME #51과 같은 번호)

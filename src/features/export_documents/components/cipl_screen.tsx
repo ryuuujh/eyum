@@ -459,7 +459,14 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       if (!final) {
         if (same_temp && !(await dialog({ title: `"${title}" 임시 저장 문서가 이미 있습니다.`, text: `${temp_is_seen ? "" : `이 화면에서 불러온 뒤 다른 창에서 다시 임시 저장한 내용일 수 있습니다(${same_temp.saved_at}). `}덮어쓰시겠습니까?`, ok: "덮어쓰기", cancel: true }))) return;
         const token = crypto.randomUUID(), id = same_temp?.id ?? draft.id;
-        await saves.save_draft({ ...draft, id, save_token: token });
+        // 덮어쓸 때는 확인 창에서 본 임시 저장 표시와 같을 때만 덮는다 (창을 연 사이 다른 창이 다시 저장한 최신 내용을 말없이 덮지 않게, #48 11ad282 이후 점검)
+        try { await saves.save_draft({ ...draft, id, save_token: token }, same_temp ? { token: same_temp.save_token ?? null } : undefined); }
+        catch (e) {
+          if (!(e instanceof DraftChangedError)) throw e;
+          show(`확인 창을 연 사이 다른 창에서 "${title}" 임시 저장을 다시 저장하거나 삭제해 덮어쓰지 않았습니다. 목록을 새로 불러왔으니 최신 내용을 확인한 뒤 다시 임시 저장하세요.`, 7000);
+          void refresh_saves();
+          return;
+        }
         set_draft_seen({ id, token });
       } else {
         // 불러온 저장 결과를 그 사이 다른 팀원이 지웠으면, 알리고 새 문서로 저장할지 묻는다 (#48 415ee43 검토 3b: 말없이 새 ID로 되살아남)

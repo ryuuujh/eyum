@@ -37,5 +37,6 @@ test('failure to persist per-account autosave is reported',()=>{
   a.doc.buyer.company='new A';
   const reported=save_store(a,'owner-a');
   const b=load_store('owner-b');b.doc.buyer.company='B';save_store(b,'owner-b');
-  assert.deepEqual({reported,recovered:load_store('owner-a').doc.buyer.company},{reported:false,recovered:'old A'});
+  // (#48 11ad282 이후 점검) A 자리 쓰기가 계속 막혀 있으면 B 저장도 실패로 알리고 공통 자리(A의 최신 'new A')를 덮지 않는다 → A는 마지막에 입력한 값으로 돌아온다. 검토자 원본의 기대값 'old A'를 'new A'로 바꿈
+  assert.deepEqual({reported,recovered:load_store('owner-a').doc.buyer.company},{reported:false,recovered:'new A'});
 });

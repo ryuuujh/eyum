@@ -1245,3 +1245,12 @@
   - 고친 뒤: `PI rows: [Rice Cake, 10] CI quantity: 10`, `{ ok: false, commonOwner: 'A', after: 'Original A buyer' }`. 새 시험 2건 통과
   - 일반 Node 조건 전체 489건 중 통과 488·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
 - 미검증: 화면에서 PI 파일을 열어 확인 창 행 수 확인, 실제 브라우저 저장 한도에서의 동작, DB 마이그레이션 번호 조율(담당 확인 필요)
+
+## 2026-12-10 / PR #48 머지 전 자체 점검 (11ad282 이후)
+
+- 수행 방법: 실험 스크립트(scratchpad)로 PI 표 끝 경계 사례 16개·원산지 표기 30개·전화 비교 13개·자동 저장 계정 자리 실패 순서를 돌려 보고, 틀린 것을 고친 뒤 `tests/pr48_followup_scan_test.mts`로 고정. 일반 Node 조건 `tests/*_test.mts` 전체, `npm run typecheck`, eslint, 검토자 ZIP 원본 시험 2개 재실행
+- 관찰한 결과
+  - 고치기 전: Grand Total·Sous-total·총계가 품목으로 들어감, "Packing List No. PL-001"·"PACKING LIST (포장명세)"·제목 옆 칸 날짜·"Commercial Invoice" 아래 같은 표가 합산(10 → 20), 제목 없이 같은 표를 다시 적으면 합산, Remarks 아래 "Net Weight (kg) 120"이 품목, 금액 칸 없는 PI의 수량 합계 12를 PI Total 금액으로 읽음, A 계정 자리 쓰기 실패 뒤 B 저장 → A가 "A old"로 돌아감, "Korea, Rep."·"Rep. of Korea"·"KOREA (REP.)" 국가 확인 불가. 전화 비교는 문제 없음
+  - 첫 수정(공통 자리가 다르면 항상 옮김)은 검토자 시험 `qa48_account_capacity_test.mts`에서 실패(공통 자리 쓰기만 실패한 경우 옛 공통 값이 새 계정 값을 덮음) → 저장 순서 `saved_ms`로 새 값일 때만 옮기게 바꿔 통과
+  - 고친 뒤: 새 시험 6건 통과, 검토자 ZIP 원본 `check_packing`(1행·10개)·`quota_upgrade`(ok false·공통 A·A 바이어 유지) 통과. 일반 Node 조건 전체 495건 중 통과 494·건너뜀 1·실패 0. 타입 검사·eslint 오류 0
+- 미검증: 화면에서 PI 파일 열기·임시 저장 덮어쓰기 경합 안내, 실제 Supabase에서 `update … payload->>save_token` 조건, 검토자 격리 DB 시험(PGlite 미설치)

@@ -33,7 +33,7 @@ test('2. 다른 계정 값을 옮길 공간이 없으면 공통 자리를 덮지
   const a = fresh_store(); a.doc.buyer.company = 'Original A buyer';
   local.setItem(STORE_KEY, JSON.stringify({ ...a, owner: 'A' }));
   const b = load_store('B'); b.doc.buyer.company = 'B buyer';
-  budget = used() + owner_store_key('B').length + JSON.stringify({ ...b, owner: 'B' }).length + 5;
+  budget = used() + owner_store_key('B').length + JSON.stringify({ ...b, owner: 'B', saved_ms: Date.now() }).length + 5;
   assert.equal(save_store(b, 'B'), false);
   assert.equal(JSON.parse(rows.get(STORE_KEY)!).owner, 'A');
   assert.equal(load_store('A').doc.buyer.company, 'Original A buyer');

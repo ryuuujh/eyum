@@ -24,7 +24,11 @@ export type SharedResult = Draft & {
 export type DocSaves = {
   kind: "account" | "local";
   list_drafts: () => Promise<Draft[]>;
-  save_draft: (draft: Draft) => Promise<void>;
+  /**
+   * expect가 있으면 이미 있는 임시 저장을 덮어쓴다: 덮어쓰는 순간 DB 값의 save_token이 expect.token(덮어쓰기 확인 창에서 본 값)과 같을 때만.
+   * 다르면(확인 창을 연 사이 다른 창이 다시 임시 저장했거나 지웠음) 덮지 않고 DraftChangedError (#48 11ad282 이후 점검). 없으면 새로 저장
+   */
+  save_draft: (draft: Draft, expect?: { token: string | null }) => Promise<void>;
   /**
    * token: 확인 창을 열 때(또는 이 화면이 마지막으로) 본 임시 저장 표시(save_token, 예전 임시 저장은 null).
    * 지우는 순간 DB 값의 표시가 다르면(다른 창이 그 사이 다시 임시 저장) 지우지 않고 DraftChangedError (#48 75a6202 재검토 3)
@@ -115,12 +119,18 @@ export function account_saves(client: SupabaseClient, user_id: string, owner_lab
       if (error) throw error;
       return after((data ?? []).flatMap((r) => draft_from_row(r as DraftRow, owner_label) ?? []));
     },
-    async save_draft(d) {
+    async save_draft(d, expect) {
       await ensure();
-      const { error } = await drafts().upsert({
-        id: d.id, owner_id: user_id, title: d.title, country_code: db_country(d.country), payload: payload_of(d, false), payload_version: PAYLOAD_VERSION,
-      }, { onConflict: "id" });
-      if (error) throw error;
+      const fields = { title: d.title, country_code: db_country(d.country), payload: payload_of(d, false), payload_version: PAYLOAD_VERSION };
+      if (expect) {
+        const q = drafts().update(fields).eq("id", d.id);
+        const { data, error } = await (expect.token == null ? q.is("payload->>save_token", null) : q.eq("payload->>save_token", expect.token)).select("id");
+        if (error) throw error;
+        if (!(data ?? []).length) throw new DraftChangedError();
+      } else {
+        const { error } = await drafts().upsert({ id: d.id, owner_id: user_id, ...fields }, { onConflict: "id" });
+        if (error) throw error;
+      }
       await ensure();
     },
     async delete_draft(id, token) {
@@ -171,7 +181,13 @@ export function local_saves(owner: string): DocSaves {
   return {
     kind: "local",
     list_drafts: async () => load_drafts().filter((w) => w.status !== "saved" && w.owner === owner),
-    save_draft: async (d) => fail(upsert_draft({ ...d, owner, status: "temp" }).ok),
+    async save_draft(d, expect) {
+      if (expect) {
+        const now = load_drafts().find((w) => w.id === d.id && w.status !== "saved" && w.owner === owner);
+        if (!now || (now.save_token ?? null) !== expect.token) throw new DraftChangedError();
+      }
+      fail(upsert_draft({ ...d, owner, status: "temp" }).ok);
+    },
     async delete_draft(id, token) {
       const now = load_drafts().find((w) => w.id === id && w.status !== "saved" && w.owner === owner);
       if (!now || (now.save_token ?? null) !== token) throw new DraftChangedError();

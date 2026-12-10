@@ -145,7 +145,8 @@ export function is_korea_origin(v: string | null | undefined): boolean {
   return tokens.length > 0 && tokens.some((t) => KOREA_WORDS.includes(t)) && tokens.every((t) => KOREA_WORDS.includes(t) || KOREA_EXTRA.includes(t));
 }
 const KOREA_WORDS = ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"];
-const KOREA_EXTRA = ["republic", "of", "south", "the", "r", "o"];
+// "Rep. of Korea"·"Korea, Rep."(세계은행 표기)·"KOREA (REP.)"의 rep도 Republic 줄임말로 본다 (#48 11ad282 이후 점검: 국가 확인 불가로 저장이 막힘)
+const KOREA_EXTRA = ["republic", "rep", "of", "south", "the", "r", "o"];
 
 export const NON_ORIGIN_MARK = " (Non-originating)";
 
