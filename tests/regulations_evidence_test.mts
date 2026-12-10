@@ -17,6 +17,7 @@ import { supabase_review_store, type ReviewStore } from '../src/features/regulat
 import { check_evidence_file, clean_file_name, current_evidence, type EvidenceFile } from '../src/features/regulations/evidence.ts';
 import { ChecklistView } from '../src/features/regulations/checklist_result.tsx';
 import { SavedResult } from '../src/features/regulations/review_history.tsx';
+import { history_print_html } from '../src/features/regulations/history_print.ts';
 import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
 import type { CountryCode } from '../src/features/regulations/review_draft.ts';
 import { virtual_product } from './screen_sim_helpers.mts';
@@ -54,6 +55,50 @@ const live = (snapshot: ReviewSnapshot, evidence: any = { attach: () => {}, open
   renderToStaticMarkup(createElement(ChecklistView, { snapshot, filter: '전체', set_filter: () => {}, set_ready: () => {}, evidence }));
 const history = (snapshot: ReviewSnapshot, evidence: any = { open: () => {} }) =>
   renderToStaticMarkup(createElement(SavedResult, { snapshot, filter: '전체', set_filter: () => {}, evidence }));
+
+test('팀 보관함은 작성자 스냅샷·당시 파일을 읽고 진행 중인 증빙, 저장 재시도, 삭제는 계정별로 유지한다', async () => {
+  const server = memory_server({ team_members: ['user-a', 'user-b'] });
+  const store = (user: string) => supabase_review_store(server.client_for(user), user);
+  const a = store('user-a'), b = store('user-b'), guest = store('nonmember');
+  const product = product_a();
+  const empty = snap(product, 'sg', {}, []);
+  const ci = item_for(empty, 'ci');
+  const v1 = await attach(a, product, 'sg', ci, pdf('A 원본'));
+  const scope = { product_code: product.code, country: 'sg' as const };
+  const request = crypto.randomUUID();
+  const first = await a.save_result(request, snap(product, 'sg', {}, [v1]), 'A의 저장본');
+  await attach(a, product, 'sg', ci, pdf('A 교체본'));
+  const own = await attach(b, product, 'sg', ci, pdf('B 본인 파일'));
+  const second = await b.save_result(request, empty, 'B의 저장본');
+  const external = await guest.save_result(request, empty, '외부 계정 저장본');
+  assert.equal((await b.save_result(request, empty)).id, second.id);
+  assert.deepEqual((await b.list_results()).map((row) => row.id), [second.id, first.id]);
+  assert.deepEqual((await b.list_evidence(product.code)).map((file) => file.id), [own.id]);
+  const legacy = server.client_for('user-b');
+  const previous_files = await legacy.from('regulation_evidence_files').select('id').eq('product_code', product.code);
+  assert.deepEqual(previous_files.data.map((row: { id: string }) => row.id), [own.id]);
+  const previous_retry = await legacy.from('regulation_review_results').select('id').eq('request_id', request).single();
+  assert.equal(previous_retry.data.id, second.id);
+  const shared = await b.get_result(first.id);
+  assert.ok(shared);
+  assert.equal(shared.owner_id, 'user-a');
+  const saved = parse_snapshot(shared.snapshot)!;
+  const printed = history_print_html(shared, saved);
+  assert.ok(printed.includes('A의 저장본') && !printed.includes('B의 저장본'));
+  const ref = rows_of(saved).ci.evidence!;
+  assert.equal(ref.id, v1.id);
+  const saved_scope = { ...scope, owner_id: shared.owner_id };
+  assert.equal(server.read_signed((await b.open_evidence(ref.id, saved_scope))!), 'A 원본');
+  assert.equal(await b.open_evidence(own.id, saved_scope), null);
+  assert.equal(await b.open_evidence(ref.id, scope), null);
+  assert.equal(await b.open_evidence(ref.id, { ...saved_scope, country: 'fr' }), null);
+  assert.equal(await b.open_evidence(ref.id, { ...saved_scope, product_code: 'other' }), null);
+  assert.equal(await b.delete_result(first.id), false);
+  assert.equal(await b.get_result(external.id), null);
+  assert.deepEqual((await guest.list_results()).map((row) => row.id), [external.id]);
+  assert.equal(await guest.open_evidence(ref.id, saved_scope), null);
+  assert.equal((await a.get_result(first.id))?.title, 'A의 저장본');
+});
 
 test('1. 제품 A 싱가포르 CI에 첨부 → 재접속 → 같은 파일 열기. 제품 B·프랑스 CI·다른 계정은 접근 불가', async () => {
   const { server, a, b } = stores();

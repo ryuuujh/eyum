@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
-import { basic_documents, classification_sources, sg_heating_row } from "./checklist";
+import { basic_documents, classification_source, sg_heating_row } from "./checklist";
 import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter, type EvidenceUploadState } from "./checklist_result";
 import { check_evidence_file, current_evidence, type EvidenceFile } from "./evidence";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -19,13 +19,14 @@ import { sg_processed_egg_finding } from "./sg_processed_egg";
 import {
   build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, only_heating_question, open_facts, question_fact, sheet_signature, target_of,
 } from "./sg_rule_engine";
-import { sg_facts, sg_heating_purpose, sg_rules, sg_sources } from "./sg_rules";
+import { sg_reference_for, sg_heating_purpose, type SgReference } from "./sg_rules";
 import { useSgPick } from "./use_sg_pick";
 import type { SgPickStore } from "./sg_pick_store";
 import {
-  eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, eu_residue_source, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
+  fr_comp_finding, fr_question_kind, is_fr_question,
 } from "./eu_composite";
 
+import { bundled_fr_reference, type FrReference } from "./fr_reference";
 import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
@@ -46,25 +47,6 @@ import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, show
 import { default_result_title, title_of as result_title_of } from "./result_title";
 import { ResultTitleForm } from "./result_title_form";
 import styles from "./regulations.module.css";
-
-const fr_answer_guide = {
-  residue: { reason: "직접 배합한 유제품 등은 해당 품목에 대한 생산국의 잔류물질 관리계획·등재를 확인해요.", evidence: "제품 배합표·원료 명세서·공급처 회신" },
-  processed: { reason: "가공 동물성 원료가 들어가면 EU 복합식품 증명서 검토를 이어가요.", evidence: "원료 명세서·공급처 회신" },
-  packaging: { reason: "어떤 원료가 같은 봉지에 들어가는지에 따라 증명서를 검토할 단위가 달라져요.", evidence: "구성품별 포장 사양서·실제 포장" },
-  plant: { reason: "같은 봉지에 식물성 원료도 들어가는지 확인해 복합식품 분류를 검토해요.", evidence: "해당 봉지의 원재료 표시·배합표" },
-  character: { reason: "식물성 원료가 제품의 주된 특성을 바꾸는지에 따라 복합식품 분류가 달라져요.", evidence: "제품 사양서·배합표·제조사 설명" },
-  temp: { reason: "보관과 운송에 필요한 온도에 따라 확인할 증명서 유형이 달라져요.", evidence: "제조사 보관 지침·운송 온도 조건" },
-  cn: { reason: "이 제품의 CN 코드가 규정 목록에 있는지에 따라 확인할 요건이 달라져요.", evidence: "CN 8자리와 대조한 규정 조항·수입자 또는 통관 대리인의 확인 자료" },
-  cn_exists: { reason: "형식이 맞아도 EU CN에 없는 코드면 목록 안·밖을 정할 수 없어요. 앱은 2026년 EU CN 목록만 갖고 있어요.", evidence: "수입 연도 기준 TARIC·RITA 조회 결과" },
-  meat: { reason: "상온 보관 가능 복합식품은 육제품·초유 제품이 있는지에 따라 공식 증명서(COMP)와 사적증명서가 갈려요.", evidence: "원료 명세서·공급처 회신" },
-  bone: { reason: "젤라틴·콜라겐이 반추동물 뼈에서 왔으면 COMP와 함께 TSE 요건을 따로 확인해요.", evidence: "젤라틴·콜라겐 원료 규격서·원산지 자료" },
-  minor: { reason: "가공 동물성 원료가 첨가물·향료·효소나 비타민 D3뿐이면 사적증명서가 필요 없어요(제20조(4)).", evidence: "원료 명세서" },
-  capsule: { reason: "반추동물 뼈 유래가 아닌 젤라틴 캡슐뿐이면 사적증명서가 면제돼요(2022/2292 제22조 제2항 (b)). 젤라틴·콜라겐을 원료로 쓰면 면제가 아니에요.", evidence: "캡슐 원료 규격서·배합표" },
-  transit_mode: { reason: "육상 경유와 같은 항구·공항 환적은 국경검사·CHED-P 요건이 달라요.", evidence: "포워더 운송 계획" },
-  purpose: { reason: "EU에서 판매하는지, EU를 경유해 제3국으로 가는지에 따라 반입 증명과 세관 신고가 달라져요.", evidence: "수입자와의 계약·운송 계획" },
-  first_entry: { reason: "국경검사(BCP)와 반입 사전신고(ENS)는 EU에 처음 도착하는 회원국에서 해요.", evidence: "B/L·AWB의 양하항·도착 공항, 포워더 운송 계획" },
-  clearance: { reason: "프랑스 세관 수입신고(DELTA IE)는 프랑스에서 통관할 때만 해요.", evidence: "현지 수입자·신고대리인 확인" },
-} satisfies Record<keyof typeof fr_why, { reason: string; evidence: string }>;
 
 // 규제 탭 검토 화면(2안, review_nav.ts). 한 제품의 ① HS 코드 · ② 제품 특성 · ③ 체크리스트 가운데 고른 단계 하나만 그린다.
 // 단계는 위의 단계 탭(selected_products.tsx)이나 카드 버튼(‘다음’·‘이전’·체크리스트의 질문 버튼)으로 바꾼다. 제품 특성은 한 카드에 한 질문씩 바뀐다.
@@ -353,6 +335,7 @@ function recorded(field?: SharedField) {
 function ProductFacts({ product, answers, href, country }: {
   product: ReviewProduct; answers: Answers; href: string; country: Country;
 }) {
+  const sg_facts = sg_reference_for(product).facts;
   const answer_labels: Record<string, string> = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
   const steam_reply_labels: Record<string, string> = { yes: "증숙했어요", no: "증숙하지 않았어요", unknown: "제조사에 확인할 예정" };
   const meat_fat_labels: Record<string, string> = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
@@ -411,11 +394,7 @@ type Question = ReturnType<typeof review_questions>[number];
 // id: 출처를 고유하게 식별하는 값(규칙 데이터의 출처 ID 등). 같은 주소의 서로 다른 절(SFA 분류 FAQ·분류표)이 있어 주소로는 구별할 수 없다.
 type GuideSource = { id: string; name: string; url: string };
 type QuestionGuide = { title: ReactNode; reason: string; evidence: string; sources: GuideSource[]; panel_title: ReactNode; details: ReactNode };
-const sg_source_link = (id: string): GuideSource => ({ id, name: sg_sources[id].title, url: sg_sources[id].url });
-const eu_source_links: GuideSource[] = [
-  { id: "eu_composite_source", ...eu_composite_source }, { id: "eu_composite_table", ...eu_composite_table }, { id: "eu_composite_qna", ...eu_composite_qna },
-].map(({ id, name, url }) => ({ id, name, url }));
-
+const sg_source_link = (id: string, reference: SgReference): GuideSource => ({ id, name: reference.sources[id].title, url: reference.sources[id].url });
 // 하단 상세 패널의 규칙 카드와 출처 구역. 규칙 카드는 규칙명 → 현재 판정·이유 → 적용 시 준비·확인 항목 순서이고(데스크톱은 두 규칙이 같은 줄에 맞춰 나란히),
 // 공식 출처는 패널 맨 아래 한 구역에 모아 적용 대상(규칙·질문 공통)을 붙인다. 같은 주소는 링크를 한 번만 두고, 참조한 절이 다르면 절마다 남긴다.
 type Verdict = { status: string; title: string };
@@ -474,6 +453,8 @@ function RuleCard({ id, title, picked, verdict, children }: { id: string; title:
 // 싱가포르 규칙 질문: 확인하려는 사실과, 이 사실을 쓰는 규칙마다 지금 판정·이유, 답에 따라 달라지는 준비·확인 항목(필요 조건·담당·시점).
 // 모두 규칙 데이터(sg_rules.ts)에서 가져온다. AI가 쓴 문장은 여기에 쓰지 않는다.
 function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, Verdict>, picked_rule?: string): QuestionGuide {
+  const reference = sg_reference_for(product);
+  const { facts: sg_facts, rules: sg_rules, sources: sg_sources } = reference;
   const fact = sg_facts[question_fact(product, question.id)!.fact];
   const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
   const tag = <OfficialTag label={fact.id === sg_heating_purpose ? "싱가포르 식품규정" : undefined} />;
@@ -511,7 +492,7 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
     </RuleCard>;
   });
   return {
-    title: <>왜 이걸 묻나요? {tag}</>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
+    title: <>왜 이걸 묻나요? {tag}</>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(id => sg_source_link(id, reference)),
     panel_title: <>근거 · {fact.label} {tag}</>,
     details: <>
       <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
@@ -521,25 +502,29 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
   };
 }
 
-function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>): QuestionGuide {
+function fr_rule_guide(id: string, comp: ReturnType<typeof fr_comp_finding>, reference: FrReference): QuestionGuide {
+  const { eu_composite_source, eu_composite_table, eu_composite_qna, eu_residue_source } = reference.sources;
+  const eu_source_links = [
+    { id: "eu_composite_source", ...eu_composite_source }, { id: "eu_composite_table", ...eu_composite_table }, { id: "eu_composite_qna", ...eu_composite_qna },
+  ];
   const key = fr_question_kind(id);
   const residue = key === "residue" ? [eu_residue_source] : [];
   const groups = group_sources([eu_composite_source, eu_composite_table, eu_composite_qna, ...residue].map((source) => ({
     key: source.url, url: source.url, name: short_source_name(source.name), checked_on: source.checked_on, tags: [rule_tags.eu_composite],
   })));
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...fr_answer_guide[key],
+    title: <>왜 이걸 묻나요? <OfficialTag label="EU 공식 규칙" /></>, ...reference.answer_guide[key],
     sources: key === "residue" ? [{ id: "eu_residue", ...eu_residue_source }, ...eu_source_links] : eu_source_links,
     panel_title: <>근거 · EU 복합식품 규칙 <OfficialTag label="EU 공식 규칙" /></>,
     details: <>
       <div className={styles.evidence_rules}>
         <RuleCard id="eu_composite" title="EU 복합식품 반입 증명(COMP·사적증명서·TRANSIT-COMP)" picked={false} verdict={comp}>
           <h6>판정 근거</h6>
-          <p>{fr_why[key]}</p>
+          <p>{reference.why[key]}</p>
         </RuleCard>
       </div>
       <SourceSection groups={groups} tag={<OfficialTag label="EU 공식 규칙" />}>
-        <p className={styles.note} data-unverified><small>원문 미대조: {eu_composite_unverified.map((item) => item.name).join(", ")}</small></p>
+        <p className={styles.note} data-unverified><small>원문 미대조: {reference.unverified.map((item) => item.name).join(", ")}</small></p>
       </SourceSection>
     </>,
   };
@@ -561,10 +546,12 @@ export function question_guide({ question, answer, picked_rule, steam, country, 
   sfa: ReturnType<typeof sfa_meat_fat_finding> | null; egg: ReturnType<typeof sg_processed_egg_finding> | null;
   comp: ReturnType<typeof fr_comp_finding> | null;
 }): QuestionGuide {
+  const reference = product.fr_reference ?? bundled_fr_reference;
+  const eu_composite_source = reference.sources.eu_composite_source;
   if (product.steam_parts.some((part) => steam_question_id(product, part) === question.id)) return {
     title: <>{country.name} · 가공 상태별 후보 <DemoTag /></>,
     reason: "떡의 증숙 여부로 가공 상태별 시연 후보를 좁혀요.", evidence: "해당 떡의 공장 증숙 기록·제조사 회신",
-    sources: [{ id: `classification_${country.code}`, name: classification_sources[country.code].name, url: classification_sources[country.code].url }],
+    sources: [{ id: `classification_${country.code}`, ...classification_source(country, product) }],
     panel_title: <>근거 · {country.name} 가공 상태별 후보 <DemoTag /></>,
     details: <><Candidates reply={steam} /><p>{code.title}</p></>,
   };
@@ -576,11 +563,11 @@ export function question_guide({ question, answer, picked_rule, steam, country, 
     }
     return sg_rule_guide(question, product, statuses, picked_rule);
   }
-  if (is_fr_question(question.id) && comp) return fr_rule_guide(question.id, comp);
+  if (is_fr_question(question.id) && comp) return fr_rule_guide(question.id, comp, reference);
   return {
     title: <>동물성 원료 관련 서류 <DemoTag /></>,
     reason: "동물성 원료가 있는지에 따라 이어서 확인할 원료와 서류가 달라져요.", evidence: "원료 명세서·원재료 표시·공급처 회신",
-    sources: country.code === "sg" ? [sg_source_link("sfa_classification_faq")] : [eu_source_links[0]],
+    sources: country.code === "sg" ? [sg_source_link("sfa_classification_faq", sg_reference_for(product))] : [{ id: "eu_composite_source", ...eu_composite_source }],
     panel_title: <>근거 · 동물성 원료 관련 서류 <DemoTag /></>,
     details: <>
       {answer && <p className={styles.evidence_status} aria-live="polite"><strong>{animal.status}</strong> · {animal.reason}</p>}
@@ -628,10 +615,10 @@ export function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; op
 }
 
 // 검토 중에 보는 기본 선적서류 미리보기. 체크리스트의 같은 행(basic_documents)을 간단히 보여줄 뿐 검토 단계·답은 바꾸지 않는다.
-export function BasicDocsPreview({ country, close }: { country: Country; close: () => void }) {
+export function BasicDocsPreview({ country, fr_reference, sg_reference, close }: { country: Country; fr_reference?: FrReference; sg_reference?: SgReference; close: () => void }) {
   return <div id={ids.docs_panel} className={styles.basic_docs} role="region" aria-labelledby={`${ids.docs_panel}_title`}>
     <h4 id={`${ids.docs_panel}_title`}>기본 선적서류 · 제품 특성 답과 관계없이 준비해요</h4>
-    <ul>{basic_documents(country).map((row) => <li key={row.id} data-basic-doc={row.id}>
+    <ul>{basic_documents(country, fr_reference, sg_reference).map((row) => <li key={row.id} data-basic-doc={row.id}>
       <strong>{row.name}</strong>
       <span className={styles.basic_docs_meta}><span className={styles.badge_pending} data-status={row.status}>{row.status}</span> {row.owner} · {row.timing}</span>
       <p>{row.reason}</p>
@@ -693,7 +680,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title} data-wording={view.source} data-wording-recorded={view.recorded ? "" : undefined}>{view.title}</h3>
         {view.notice && view.pick && <p className={styles.wording_notice} data-pick-by={view.notice} data-pick-rule={view.pick.rule_id}
           data-pick-fact={view.pick.fact_id} data-pick-target={view.pick.target} data-pick-source={view.pick.source_id}>
-          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">{question.id === sg_heating_purpose ? "싱가포르 식품규정" : "SFA 공식 근거"}</a>에 따라 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
+          {view.notice === "ai" ? <><a href={sg_reference_for(finding.product).sources[view.pick.source_id].url} target="_blank" rel="noreferrer">{question.id === sg_heating_purpose ? "싱가포르 식품규정" : "SFA 공식 근거"}</a>에 따라 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
             : <>AI가 다음 질문을 고르지 못해 규칙 순서의 기본 질문을 보여요. 그대로 답할 수 있어요. </>}
         </p>}
         {guide && <p role="status" className={styles.flow_guide} data-flow-guide>결과를 열기 전에 답하지 않은 질문이 있어 이 질문으로 안내했어요. 바로 확인할 수 없으면 ‘모름’이나 ‘확인할게요’를 골라도 돼요.</p>}
@@ -986,7 +973,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
   const finding = question_finding(country, product, answers, texts);
   const { steam, code } = finding;
-  const official = classification_sources[country.code];
+  const official = classification_source(country, product);
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   // HS 미등록과 ‘코드가 있지만 확인 필요’를 구분한다. 어느 쪽이든 ‘다음’으로 제품 특성 질문을 시작할 수 있다.
   const hs_state = hs_stage(product);
@@ -1099,7 +1086,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     aria-expanded={docs_open} aria-controls={docs_open ? ids.docs_panel : undefined} onClick={() => set_docs_open((open) => !open)}>
     {docs_open ? "기본 서류 미리보기 닫기" : "기본 서류 먼저 보기"}
   </button>;
-  const docs_panel = stage !== "result" && docs_open && <BasicDocsPreview country={country} close={close_docs} />;
+  const docs_panel = stage !== "result" && docs_open && <BasicDocsPreview country={country} fr_reference={product.fr_reference} sg_reference={product.sg_reference} close={close_docs} />;
 
   // 단계 탭·제품 전환 명령 처리(화면의 이벤트 처리 안에서 불린다). 진행 초안을 다 불러온 뒤(loaded)에만 바로 적용하고,
   // 불러오는 중에 온 제품 전환은 불러온 뒤 그 진행 상태 위에서 적용한다(위 불러오기 effect). 단계 탭은 불러오는 동안 화면이 막는다.

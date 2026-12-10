@@ -1,4 +1,4 @@
-// 싱가포르 규칙 데이터. 저장소 안에서 판본을 관리하며 화면·서버·시험이 같은 값을 읽는다.
+// 싱가포르 규칙 데이터의 최초 DB 적재본과 독립 시연 기본값. 팀 환경은 DB에서 읽은 판본을 화면·서버에 전달한다.
 //   - 규칙마다 안정적인 ID·판본, 적용 범위·예외, 확인할 사실(fact), 필요한 서류, 준비 주체·시점, 출처(URL·절·표·원문 인용·확인일)를 둔다.
 //   - 판정 함수(sfa_meat_fat.ts, sg_processed_egg.ts)와 AI 질문 선택(sg_rule_engine.ts)은 이 데이터의 사실 ID·서류 ID·출처 ID만 쓴다.
 //     AI가 만든 문장은 화면 제목에만 쓰고, 출처 링크·서류명·필수 여부는 항상 이 데이터에서 가져온다.
@@ -401,7 +401,29 @@ export const sg_rules: SgRule[] = [
   },
 ];
 
-export const sg_rule = (id: string) => sg_rules.find((rule) => rule.id === id);
+function source(name: string, url: string) {
+  return { name, url, checked_on: "2026-11-30" };
+}
+
+const sg_customs = "https://www.customs.gov.sg/doing-business/";
+const sfa = "https://www.sfa.gov.sg/food-import-export/";
+const sg_guides = {
+  classification: source("싱가포르 세관 · HS/CA 품목 분류", sg_customs + "business-resources/hs-classification-of-goods/find-my-harmonised-system-code/"),
+  permit: source("싱가포르 세관 · 수입허가", sg_customs + "import-operations/import-procedures/obtain-a-customs-import-permit/"),
+  food: source("싱가포르 식품청 · 식품별 수입 요건", sfa + "commercial-imports/import-requirements-for-food-food-products"),
+  clearance: source("싱가포르 세관 · 통관 서류", sg_customs + "import-operations/import-procedures/documents-for-clearance-of-goods/"),
+  licence: source("싱가포르 식품청 · 수입자 등록·면허", sfa + "licence-permit-registration/requirements-for-licence-permit-registration-for-import-export"),
+};
+export type SgReference = {
+  guides: typeof sg_guides; feedback_url: string; version: string;
+  sources: Record<string, RuleSource>; facts: Record<string, RuleFact>; rules: SgRule[];
+};
+export const bundled_sg_reference: SgReference = {
+  guides: sg_guides, feedback_url: "https://csp.sfa.gov.sg/feedback", version: sg_rules_version,
+  sources: sg_sources, facts: sg_facts, rules: sg_rules,
+};
+export const sg_reference_for = (input: { sg_reference?: SgReference }) => input.sg_reference ?? bundled_sg_reference;
+export const sg_rule = (id: string, reference = bundled_sg_reference) => reference.rules.find((rule) => rule.id === id);
 export const sg_document = (rule_id: string, doc_id: string) => sg_rule(rule_id)?.documents.find((doc) => doc.id === doc_id);
 // 사실의 묻는 순서(구성품마다 이 순서, 완제품 사실은 맨 끝). 규칙 순서대로 처음 나온 순서.
 export const sg_fact_order: string[] = [...new Set(sg_rules.flatMap((rule) => rule.facts))];

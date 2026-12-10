@@ -177,7 +177,7 @@ test('목록 재조회가 실패해도 삭제는 성공으로 보고 목록 실�
   assert.equal(server.tables.regulation_review_results.some((row) => row.id === first.id), false);
 });
 
-const summary = (id: string): ResultSummary => ({ id, product_code: 'p', product_name: '제품', country: 'sg', pending_count: 0, saved_at: '2026-12-10T00:00:00Z', title: id });
+const summary = (id: string): ResultSummary => ({ id, owner_id: 'user-a', product_code: 'p', product_name: '제품', country: 'sg', pending_count: 0, saved_at: '2026-12-10T00:00:00Z', title: id });
 const saved_as = (id: string, country: 'sg' | 'fr'): ResultSave => ({ status: 'saved', summary: { ...summary(id), country }, key: `k-${id}`, country });
 
 test('③ 저장 안내: 표시 중인 이력 ID를 지웠을 때만 그 국가를 ‘검토 결과 저장’으로. 이전 이력·다른 국가 이력을 지우면 그대로', () => {

@@ -350,13 +350,13 @@ test('실제 GET 라우트 응답: 첫 기한 전날 빈 목록, 기한일부터
   t.after(() => mock.timers.reset());
 
   mock.timers.enable({ apis: ['Date'], now: end_of(add_days(first_due, -1)).getTime() });
-  assert.deepEqual(await GET().json(), { available: true, unresolved: 0, notices: [] });
+  assert.deepEqual(await (await GET()).json(), { available: true, unresolved: 0, notices: [] });
 
   mock.timers.setTime(start_of(first_due).getTime());
-  assert.deepEqual(await GET().json(), JSON.parse(JSON.stringify(list_sg_source_notices({ now: start_of(first_due) }))));
+  assert.deepEqual(await (await GET()).json(), JSON.parse(JSON.stringify(list_sg_source_notices({ now: start_of(first_due) }))));
 
   mock.timers.setTime(start_of(last_due).getTime());
-  const response = GET();
+  const response = await GET();
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.available, true);
@@ -368,7 +368,7 @@ test('실제 GET 라우트 응답: 첫 기한 전날 빈 목록, 기한일부터
     assert.equal(notice.link, `/regulations?country=sg&recheck=${notice.due_on}`);
   }
   mock.timers.setTime(kst(`${add_days(last_due, 1)}T15:30:00`).getTime());
-  assert.deepEqual(await GET().json(), body);
+  assert.deepEqual(await (await GET()).json(), body);
 });
 
 // ── PR #45 검토(2026-12-08) 넓힌 입력 ──

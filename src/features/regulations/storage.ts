@@ -1,7 +1,7 @@
 // 규제 탭 계정 저장 모듈: 진행 초안(regulation_review_drafts)과 저장한 검토 결과(regulation_review_results).
 // 화면은 이 모듈의 ReviewStore로만 저장·조회한다(docs/db_rules.md ‘저장·불러오기 함수 모으기’).
 //   - 기존 로그인 세션(account_session.tsx의 Supabase 클라이언트)을 그대로 쓴다. 소유자는 DB가 로그인 사용자 ID(auth.uid())로 정하고
-//     RLS가 본인 행만 읽고 쓰게 한다.
+//     초안·쓰기는 개인 단위이고 보관함과 그 증빙은 같은 팀도 읽는다.
 //   - 쓰기에는 이 저장소를 만든 사용자(작성을 시작한 계정)를 owner_id로 함께 보낸다. SDK는 실제 전송 때 현재 세션을 다시 읽으므로,
 //     확인 직후 다른 계정으로 바뀌면 다른 계정의 토큰으로 나갈 수 있다. DB 트리거가 owner_id ≠ auth.uid()인 쓰기를 거절해
 //     A가 쓴 내용이 B 소유로 기록되지 않는다(마이그레이션 20261204001000). owner_id는 소유권을 주지 않고 거절 조건으로만 쓰인다.
@@ -28,8 +28,9 @@ export type EvidenceUpload = {
 };
 
 // title: 사용자가 저장할 때 정한 이력 제목(2026-12-09). 제목 칸 이전 이력은 null(화면이 result_title.ts title_of로 기본 형식을 보인다).
-export type ResultSummary = { id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string; title: string | null };
+export type ResultSummary = { id: string; owner_id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string; title: string | null };
 export type SavedResult = ResultSummary & { snapshot: unknown };
+export type EvidenceScope = { product_code: string; country: CountryCode; owner_id?: string };
 export type ReviewStore = {
   user_id: string;
   load_drafts: (product_code: string) => Promise<StoredDraft[]>;
@@ -45,10 +46,10 @@ export type ReviewStore = {
   // 내 검토 이력 한 건 삭제(2026-12-10). 저장한 결과 행 하나만 지운다(진행 초안·준비 완료 체크·증빙 연결 정보·원본 파일은 그대로).
   // true: 이 계정의 그 결과를 지웠다. false: 지운 행 없음(이미 삭제됐거나 이 계정의 결과가 아님, RLS가 다른 계정 행을 숨긴다).
   delete_result: (id: string) => Promise<boolean>;
-  // 서류별 증빙: 한 제품의 내 증빙 목록(모든 국가), 올리기(같은 id면 한 건), 열기(그 제품·국가의 내 파일일 때만 서명 주소, 아니면 null)
+  // 진행 중인 검토는 본인 증빙만 쓴다. 보관함에서는 결과 작성자·제품·국가와 일치하는 파일을 연다.
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
-  open_evidence: (id: string, expect: { product_code: string; country: CountryCode }) => Promise<string | null>;
+  open_evidence: (id: string, expect: EvidenceScope) => Promise<string | null>;
 };
 
 export class AccountChangedError extends Error {
@@ -60,9 +61,9 @@ const app_country = (code: string): CountryCode | null => {
   const lower = code.toLowerCase() as CountryCode;
   return draft_countries.includes(lower) ? lower : null;
 };
-const summary_columns = "id, product_code, product_name, country_code, pending_count, saved_at, title";
+const summary_columns = "id, owner_id, product_code, product_name, country_code, pending_count, saved_at, title";
 const evidence_columns = "id, product_code, country_code, doc_key, entry, file_name, mime_type, size_bytes, created_at";
-type EvidenceRow = { id: string; product_code: string; country_code: string; doc_key: string; entry: string; file_name: string; mime_type: string; size_bytes: number; created_at: string; object_path?: string };
+type EvidenceRow = { id: string; product_code: string; country_code: string; doc_key: string; entry: string; file_name: string; mime_type: string; size_bytes: number; created_at: string };
 function to_evidence(row: EvidenceRow): EvidenceFile | null {
   const country = app_country(row.country_code);
   return country ? { id: row.id, product_code: row.product_code, country, doc_key: row.doc_key, entry: row.entry, file_name: row.file_name,
@@ -79,11 +80,11 @@ export function evidence_body(file: Blob, mime_type: string): Blob {
   return file.type === mime_type ? file : new Blob([file], { type: mime_type });
 }
 
-type ResultRow = { id: string; product_code: string; product_name: string; country_code: string; pending_count: number; saved_at: string; title?: string | null; snapshot?: unknown };
+type ResultRow = { id: string; owner_id: string; product_code: string; product_name: string; country_code: string; pending_count: number; saved_at: string; title?: string | null; snapshot?: unknown };
 
 function to_summary(row: ResultRow): ResultSummary | null {
   const country = app_country(row.country_code);
-  return country ? { id: row.id, product_code: row.product_code, product_name: row.product_name, country, pending_count: row.pending_count, saved_at: row.saved_at,
+  return country ? { id: row.id, owner_id: row.owner_id, product_code: row.product_code, product_name: row.product_name, country, pending_count: row.pending_count, saved_at: row.saved_at,
     title: typeof row.title === "string" && row.title ? row.title : null } : null;
 }
 
@@ -110,6 +111,7 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
   }
   const drafts = () => client.from("regulation_review_drafts");
   const results = () => client.from("regulation_review_results");
+  const archive = () => client.from("regulation_review_archive");
   const evidence = () => client.from("regulation_evidence_files");
   const bucket = () => client.storage.from(evidence_bucket);
 
@@ -149,13 +151,13 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
     },
     async list_results() {
       await ensure();
-      const { data, error } = await results().select(summary_columns).order("saved_at", { ascending: false }).limit(200);
+      const { data, error } = await archive().select(summary_columns).order("saved_at", { ascending: false }).order("id", { ascending: false }).limit(200);
       if (error) throw error;
       return after((data ?? []).flatMap((row) => to_summary(row as ResultRow) ?? []));
     },
     async get_result(id) {
       await ensure();
-      const { data, error } = await results().select(`${summary_columns}, snapshot`).eq("id", id).maybeSingle();
+      const { data, error } = await archive().select(`${summary_columns}, snapshot`).eq("id", id).maybeSingle();
       if (error) throw error;
       const summary = data ? to_summary(data as ResultRow) : null;
       return after(summary ? { ...summary, snapshot: (data as ResultRow).snapshot } : null);
@@ -176,7 +178,7 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       if (inserted.error) {
         // 같은 요청이 이미 저장됐다(응답만 못 받은 재시도 등): 그 결과를 쓴다.
         if (inserted.error.code !== "23505") throw await account_or(inserted.error);
-        const existing = await results().select(summary_columns).eq("request_id", request_id).single();
+        const existing = await results().select(summary_columns).eq("owner_id", user_id).eq("request_id", request_id).single();
         if (existing.error) throw existing.error;
         data = existing.data as ResultRow;
       }
@@ -197,7 +199,7 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const files: EvidenceFile[] = [];
       const seen = new Set<string>();
       for (let from = 0; ;) {
-        const { data, error } = await evidence().select(evidence_columns).eq("product_code", product_code)
+        const { data, error } = await evidence().select(evidence_columns).eq("owner_id", user_id).eq("product_code", product_code)
           .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + evidence_page - 1);
         if (error) throw error;
         const rows = (data ?? []) as EvidenceRow[];
@@ -227,7 +229,7 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       let data = inserted.data as EvidenceRow | null;
       if (inserted.error) {
         if (inserted.error.code !== "23505") throw await account_or(inserted.error);
-        const existing = await evidence().select(evidence_columns).eq("id", upload.id).single();
+        const existing = await evidence().select(evidence_columns).eq("owner_id", user_id).eq("id", upload.id).single();
         if (existing.error) throw existing.error;
         data = existing.data as EvidenceRow;
       }
@@ -237,12 +239,21 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
     },
     async open_evidence(id, expect) {
       await ensure();
-      const { data, error } = await evidence().select(`${evidence_columns}, object_path`).eq("id", id).maybeSingle();
-      if (error) throw error;
-      const row = data as EvidenceRow | null;
-      // RLS가 다른 계정의 행을 숨긴다. 같은 계정이라도 다른 제품·국가의 서류로는 열지 않는다.
-      if (!row?.object_path || row.product_code !== expect.product_code || app_country(row.country_code) !== expect.country) return after(null);
-      const signed = await bucket().createSignedUrl(row.object_path, 60);
+      let object_path: string | null;
+      if (expect.owner_id && expect.owner_id !== user_id) {
+        const { data, error } = await client.rpc("regulation_archive_evidence_path", {
+          file_id: id, author_id: expect.owner_id, product: expect.product_code, country: db_country(expect.country),
+        });
+        if (error) throw error;
+        object_path = data;
+      } else {
+        const { data, error } = await evidence().select("object_path").eq("id", id).eq("owner_id", user_id)
+          .eq("product_code", expect.product_code).eq("country_code", db_country(expect.country)).maybeSingle();
+        if (error) throw error;
+        object_path = data?.object_path;
+      }
+      if (!object_path) return after(null);
+      const signed = await bucket().createSignedUrl(object_path, 60);
       if (signed.error) throw await account_or(signed.error);
       return after(signed.data?.signedUrl ?? null);
     },

@@ -38,7 +38,7 @@ const country_name = (code: string) => countries.find((item) => item.code === co
 type ListState = { status: "loading" } | { status: "failed"; after_delete?: boolean } | { status: "ready"; items: ResultSummary[] };
 // 지운 결과는 목록에서 뺀다(지우기 전에 보낸 목록 조회의 응답이 늦게 와도)
 const live = (items: ResultSummary[]) => items.filter((item) => !was_deleted(item.id));
-type DetailState = { status: "loading"; summary: ResultSummary } | { status: "failed" | "missing"; summary: ResultSummary }
+type DetailState = { status: "loading" | "failed" | "missing"; summary: ResultSummary }
   | { status: "ready"; summary: ResultSummary; snapshot: ReviewSnapshot };
 // 이력별 삭제 흐름: 확인 묻기 → 지우는 중 → (실패) 다시 시도. 확인은 한 번에 한 건만 묻는다.
 // 실패: 이력이 아직 있음(다시 시도) · 확인 못함: 삭제 요청이 실패했고 다시 조회도 실패(다시 시도하면 지우거나 지워졌음을 확인한다)
@@ -119,9 +119,9 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     // 그 이력의 확인 상자 안 ‘취소’(다른 이력의 ‘지우는 중’ 상자가 함께 있어도)
     if (confirming) confirm_box(confirming)?.querySelector<HTMLButtonElement>("[data-history-delete-cancel]")?.focus({ preventScroll: true });
   }, [confirming]);
-  const shown = detail?.status === "ready" ? detail.snapshot : null;
+  const shown = detail?.status === "ready" ? detail : null;
   const evidence_open = useEvidenceOpen(account.mode === "ready" ? account.store : null,
-    { product_code: shown?.product.code ?? "", country: shown?.country.code ?? "sg" });
+    { product_code: shown?.snapshot.product.code ?? "", country: shown?.snapshot.country.code ?? "sg", owner_id: shown?.summary.owner_id });
 
   function load_list() {
     if (account.mode !== "ready") return;
@@ -169,7 +169,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     account.store.get_result(summary.id).then((saved) => {
       if (id !== request.current) return;
       const snapshot = saved ? parse_snapshot(saved.snapshot) : null;
-      set_detail(snapshot ? { status: "ready", summary, snapshot } : { status: "missing", summary });
+      set_detail(snapshot && saved ? { status: "ready", summary: saved, snapshot } : { status: "missing", summary });
     }, (error) => {
       if (id === request.current && !(error instanceof AccountChangedError)) set_detail({ status: "failed", summary });
     });
@@ -234,7 +234,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   // 상세·목록 행 공통 삭제(본인 이력만: storage.ts delete_result + DB 권한·RLS)
   function remove(summary: ResultSummary) {
     const id = summary.id;
-    if (account.mode !== "ready" || removals[id] === "deleting") return;
+    if (account.mode !== "ready" || summary.owner_id !== account.user_id || removals[id] === "deleting") return;
     waiting.current.add(id);
     set_removal(id, "deleting");
     const ticket = sync.current.begin_delete();
@@ -306,14 +306,14 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         </div>
       </div>
       {account.mode !== "ready" ? <div className={styles.history_body} role="status">
-        <p>{account.mode === "signed_out" ? "검토 결과 보관함은 로그인한 계정에만 저장돼요." : account_notice[account.mode]}</p>
+        <p>{account.mode === "signed_out" ? "로그인하면 저장한 검토 결과를 볼 수 있어요." : account_notice[account.mode]}</p>
         {account.mode === "signed_out" && <Link href={workspace_href("/login_management", country)}>로그인하러 가기</Link>}
       </div> : detail ? <div className={styles.history_body} data-history-detail={detail.summary.id}>
         <div className={styles.history_title_row}>
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
             onClick={() => print(detail.summary, detail.snapshot)}>PDF 출력</button>}
-          {detail.status !== "loading" && <button type="button" className={styles.history_delete} data-history-delete
+          {detail.status !== "loading" && detail.summary.owner_id === account.user_id && <button type="button" className={styles.history_delete} data-history-delete
             disabled={removal === "deleting"} onClick={() => ask_delete(detail.summary.id)}>{delete_texts.button}</button>}
         </div>
         {(removal === "confirm" || removal === "deleting") && <DeleteConfirm id={detail.summary.id} title={title_of(detail.summary)} status={removal}
@@ -321,12 +321,13 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {(removal === "failed" || removal === "unknown") && <DeleteFailed status={removal} on_retry={() => remove(detail.summary)} />}
         {print_issue?.id === detail.summary.id && <p role="alert">{print_issue.text}</p>}
         <p className={styles.history_meta}>
+          {detail.summary.owner_id !== account.user_id && <>팀원이 저장한 결과 · </>}
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
           {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시 내용이에요. 이후 제품 정보·규칙·답이 바뀌어도 이 결과는 바뀌지 않아요.</small>
         </p>
         {detail.status === "loading" && <p role="status">결과를 불러오는 중이에요.</p>}
         {detail.status === "failed" && <p role="alert">결과를 불러오지 못했어요. <button type="button" onClick={() => show(detail.summary)}>다시 시도</button></p>}
-        {detail.status === "missing" && <p role="alert">이 결과를 열 수 없어요(삭제됐거나 이 계정의 결과가 아니에요).</p>}
+        {detail.status === "missing" && <p role="alert">이 결과가 삭제됐거나 열람 권한이 없어요.</p>}
         {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
           evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
       </div> : <div className={`${styles.history_body} ${styles.box_view}`} data-history-box>

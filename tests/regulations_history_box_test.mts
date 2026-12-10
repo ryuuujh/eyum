@@ -7,7 +7,7 @@ import { title_of } from '../src/features/regulations/result_title.ts';
 import type { ResultSummary } from '../src/features/regulations/storage.ts';
 
 const row = (id: string, title: string | null, product_name: string, country: 'sg' | 'fr', saved_at: string, pending_count = 0): ResultSummary =>
-  ({ id, title, product_name, product_code: `p_${id}`, country, saved_at, pending_count });
+  ({ id, owner_id: 'user-a', title, product_name, product_code: `p_${id}`, country, saved_at, pending_count });
 // 서버 목록 순서(저장 일시 최신순)
 const server: ResultSummary[] = [
   row('fr1', '파리 박람회 제출본', '매운 떡볶이 소스', 'fr', '2026-12-10T06:30:00.000Z', 2),

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Country } from "@/lib/workspace_navigation";
 import type { SharedProduct } from "@/features/products/share";
-import { read_product, type ReviewProduct } from "./screening";
+import { read_product, type ReviewProduct, type ReviewReferences } from "./screening";
 import { screening_requests } from "./screening_requests";
 import type { SgHsLookup } from "./sg_hs_lookup";
 import { sg_hs_view } from "./sg_hs_view";
@@ -34,8 +34,15 @@ export function useRequests<T>(keys: readonly string[], load: (key: string, sign
   return { results, reload: requests.reload };
 }
 
-export function useSelectedScreening(products: readonly { code: string }[], country?: Country) {
+export function useSelectedScreening(products: readonly { code: string }[], country?: Country, references?: ReviewReferences) {
   const details = useRequests(products.map((product) => product.code), get_detail);
+  const reviewed = useMemo(() => {
+    const entries = new Map<string, ReviewProduct>();
+    for (const [code, detail] of details.results) {
+      if (detail.status === "ready") entries.set(code, references ? { ...detail.value, ...references } : detail.value);
+    }
+    return entries;
+  }, [details.results, references]);
   const hs_codes: string[] = [];
   if (country?.code === "sg") {
     for (const { code } of products) {
@@ -46,9 +53,9 @@ export function useSelectedScreening(products: readonly { code: string }[], coun
   const candidates = useRequests(hs_codes, get_hs);
 
   function detail_for(code: string): ProductDetailState {
-    const detail = details.results.get(code);
-    if (detail?.status === "ready") return { status: "ready", product: detail.value };
-    return { status: detail?.status ?? "loading" };
+    const product = reviewed.get(code);
+    if (product) return { status: "ready", product };
+    return { status: details.results.get(code)?.status === "failed" ? "failed" : "loading" };
   }
 
   function sg_view_for(hs6: string | null) {

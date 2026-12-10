@@ -7,6 +7,7 @@
 // 로그인 확인 연동 전이라 문구 API처럼 같은 사이트 요청만 받고 호출 횟수를 제한한다.
 // TODO(로그인 연동 후): 공통 세션 확인 코드가 생기면 여기서도 확인한다. 공개 배포 전 필수.
 import { is_same_origin } from "@/features/regulations/request_origin";
+import { load_sg_reference } from "@/features/regulations/sg_reference_server";
 import { parse_fact_sheet } from "@/features/regulations/sg_rule_engine";
 import { sg_next_question } from "@/features/regulations/sg_next_question_server";
 
@@ -31,7 +32,9 @@ export async function POST(request: Request) {
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (too_many(ip)) return Response.json({ status: "failed", reason: "too_many_requests" }, { status: 429, headers });
   const body = (await request.json().catch(() => null)) as { sheet?: unknown } | null;
-  const sheet = parse_fact_sheet(body?.sheet);
+  const reference = await load_sg_reference().catch(() => null);
+  if (!reference) return Response.json({ status: "failed", reason: "rules_unavailable" }, { status: 503, headers });
+  const sheet = parse_fact_sheet(body?.sheet, reference);
   if (!sheet) return Response.json({ status: "failed", reason: "invalid_input" }, { status: 400, headers });
   return Response.json(await sg_next_question(sheet), { status: 200, headers });
 }

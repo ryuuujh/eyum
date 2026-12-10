@@ -25,8 +25,9 @@ export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code:
 //     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
 //     result_delete: 결과 삭제 실패(지우지 않음), result_delete_lost: 지우고 응답만 잃음, result_get: 결과 한 건 조회 실패.
 //     result_reply_gate: 결과 저장을 DB에 넣은 뒤 응답만 지연.
-export function memory_server(options: { max_rows?: number } = {}) {
+export function memory_server(options: { max_rows?: number; team_members?: string[] } = {}) {
   const max_rows = options.max_rows ?? 1000;
+  const members = new Set(options.team_members);
   const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
   const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
   const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
@@ -37,10 +38,15 @@ export function memory_server(options: { max_rows?: number } = {}) {
   const inserted: Record<string, number> = { regulation_review_drafts: 0, regulation_review_results: 0, regulation_evidence_files: 0 };
   const stamp = () => new Date(Date.UTC(2026, 11, 7, 10) + ++clock * 1000).toISOString();
   const client_for = (user: string): any => {
-    const query = (table: string) => {
+    const teammate = (owner: string) => members.has(user) && members.has(owner);
+    const query = (relation: string) => {
+      const archive = relation === 'regulation_review_archive';
+      const table = archive ? 'regulation_review_results' : relation;
       const q: any = { filters: [] as [string, unknown][], orders: [] as { key: string; asc: boolean }[], op: 'select' };
       const rows = () => {
-        let found = tables[table].filter((row) => row.owner_id === user && q.filters.every(([key, value]: any) => row[key] === value));
+        const team_read = q.op === 'select' && archive;
+        let found = tables[table].filter((row) => (row.owner_id === user || (team_read && teammate(row.owner_id)))
+          && q.filters.every(([key, value]: any) => row[key] === value));
         if (q.orders.length) found = [...found].sort((a, b) => {
           for (const { key, asc } of q.orders) if (a[key] !== b[key]) return (a[key] < b[key] ? -1 : 1) * (asc ? 1 : -1);
           return 0;
@@ -51,6 +57,7 @@ export function memory_server(options: { max_rows?: number } = {}) {
       };
       const run = async (mode: 'many' | 'single' | 'maybe') => {
         await Promise.resolve();
+        if (archive && q.op !== 'select') return { data: null, error: { code: '42501' } };
         if (table === 'regulation_evidence_files' && q.op === 'select' && !q.filters.some(([key]: any) => key === 'id')) {
           log.evidence_lists += 1;
           if (faults.list_gate) await faults.list_gate;
@@ -106,7 +113,8 @@ export function memory_server(options: { max_rows?: number } = {}) {
         }
         const found = rows();
         if (mode === 'many') return { data: found, error: null };
-        return { data: found[0] ?? null, error: mode === 'single' && !found[0] ? { code: 'PGRST116' } : null };
+        if (found.length > 1 || (mode === 'single' && !found.length)) return { data: null, error: { code: 'PGRST116' } };
+        return { data: found[0] ?? null, error: null };
       };
       Object.assign(q, {
         select: () => q,
@@ -139,12 +147,19 @@ export function memory_server(options: { max_rows?: number } = {}) {
         async createSignedUrl(path: string, seconds: number) {
           await Promise.resolve();
           const object = objects.get(path);
-          if (!object || object.owner !== user) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
+          const shared = object && teammate(object.owner) && tables.regulation_evidence_files.some((row) => row.object_path === path);
+          if (!object || (object.owner !== user && !shared)) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
           return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
         },
       }),
     };
-    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage };
+    const rpc = async (name: string, args: { file_id: string; author_id: string; product: string; country: string }) => {
+      if (name !== 'regulation_archive_evidence_path') throw new Error(`Unknown RPC: ${name}`);
+      const found = tables.regulation_evidence_files.find((file) => teammate(file.owner_id) && file.id === args.file_id
+        && file.owner_id === args.author_id && file.product_code === args.product && file.country_code === args.country);
+      return { data: found?.object_path ?? null, error: null };
+    };
+    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage, rpc };
   };
   // 서명 주소로 받은 파일 내용(문자열)
   const read_signed = (url: string) => {
