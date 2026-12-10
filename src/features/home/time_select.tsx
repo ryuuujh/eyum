@@ -1,5 +1,8 @@
 "use client";
 
+// 2026-12-10 담당자 요청(마지막): 휴대폰 알람 같은 휠 — '오전 | 09 : 30' 세 줄, 가운데 띠에 고른 값을 크게, 위·아래에 앞·뒤 값을 흐리게.
+//   마우스 휠 한 번 = 한 칸(오전·오후 / 1시간 / 5분), 흐린 앞·뒤 값을 누르면 그 값으로, 휠 위에 마우스를 올리고 ↑↓도 그 줄 한 칸.
+//   분은 5분 단위(10:07처럼 다른 분은 칸에 직접 친다). 아래 설명의 '시·분 두 줄 목록'·'오전·오후 세 줄 목록'을 대체한다.
 // 일정 시간 고르기: 칸을 누르면 시·분 두 줄 목록이 열린다(2026-12-10 담당자 요청 — 30분 단위 한 줄 목록 대신, 분까지 골라지고 깔끔하게).
 // 왼쪽 시(오전 0시~오후 11시)를 누르면 값이 바뀌고 목록은 열린 채, 오른쪽 분(5분 단위)을 누르면 값이 정해지고 닫힌다.
 // 직접 입력도 그대로 된다 ("14:30", "1430", "오후 3시", "3:15"). 5분 단위가 아닌 분(예: 10:07)을 치면 분 목록에 그 분이 끼어 보인다.
@@ -9,17 +12,24 @@
 // 직접 친 글자는 Enter를 누르거나 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 같은 규칙으로 반영한다(PR #37 리뷰). Enter도 못 알아들은 글자 대신
 // 목록에서 강조한 시간을 고르지 않는다(25:61 → 10:00으로 바뀌던 문제). 못 알아들으면 on_bad_input(true)로 알려 칸 아래 오류를 띄운다. 못 알아들은 글자는 칸에 남기고
 // 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버리고 치기 전 값으로 되돌린다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { place_popup } from "./popup_place";
 
 const step_minutes = 5;
-// 목록 높이: 약 6칸 (2026-12-10 담당자 요청 — 240px은 길고, 칸 위로 펼쳐지는 일이 잦았음)
-const list_height = 196;
-const hours = Array.from({ length: 24 }, (_, hour) => hour);
-const minute_steps = Array.from({ length: 60 / step_minutes }, (_, index) => index * step_minutes);
-/** 칸 아래 자리가 이만큼(약 4칸)은 있으면 목록을 줄여서라도 아래로 연다 */
-const min_below = 148;
+/** 휠 한 줄 높이(px) — 앞 · 고른 값 · 뒤 세 줄이 보인다 */
+const wheel_row = 34;
+const panel_height = wheel_row * 3 + 12 + 2; // 위·아래 여백 6px씩 + 테두리 1px씩
+// 창 폭: 입력 칸 폭과 상관없이 작게 (오전·오후 | 시 : 분)
+const panel_width = 200;
+const day_minutes = 24 * 60;
+type WheelColumn = "half" | "hour" | "minute";
+const pad2 = (value: number) => String(value).padStart(2, "0");
+/** 휠의 시 글자: 오전 0시(자정)는 00, 오후 12시(정오)는 12, 그 밖은 1~11 */
+const hour_label = (minutes: number) => {
+  const hour = Math.floor(minutes / 60);
+  return pad2(hour === 0 || hour === 12 ? hour : hour % 12);
+};
 
 const to_minutes = (value: string) => {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -101,12 +111,10 @@ export function TimeSelect({
     draft_ref.current = next;
     set_draft_state(next);
   };
-  // 다음 그리기 뒤 고른 시·분을 각 줄 가운데로 둘지 (열 때·직접 입력·↑↓). 마우스로 고를 때는 목록이 움직이지 않게 두지 않는다
-  const center_ref = useRef(false);
+  // 마우스를 올려 둔 휠 줄 (그동안 ↑↓는 그 줄 한 칸씩)
+  const hovered_ref = useRef<WheelColumn | null>(null);
   // 열기 전 값 (Esc로 되돌린다)
   const open_value_ref = useRef(value);
-  const hour_list_ref = useRef<HTMLUListElement>(null);
-  const minute_list_ref = useRef<HTMLUListElement>(null);
   // 방금 닫은 목록이 곧바로 다시 열리지 않게 (2026-12-10, date_select.tsx와 같은 규칙): 이름표를 눌러 닫았을 때, 다른 창에 갔다 왔을 때
   const skip_label_click = useRef(false);
   const skip_refocus = useRef(false);
@@ -115,16 +123,21 @@ export function TimeSelect({
   // 목록에 보이는 시각: 치는 중이면 알아들은 값, 아니면 저장된 값
   const draft_minutes = draft !== null ? to_minutes(parse_time_input(draft) ?? "") : null;
   const current = draft_minutes ?? to_minutes(value);
-  const current_hour = current === null ? null : Math.floor(current / 60);
-  const current_minute = current === null ? null : current % 60;
   // 종료 시간은 시작 시간보다 뒤만 (같은 날 안에서)
   const allowed = (minutes: number) => start_minutes === null || minutes > start_minutes;
-  const minute_options = useMemo(
-    () => (current_minute !== null && current_minute % step_minutes ? [...minute_steps, current_minute].sort((a, b) => a - b) : minute_steps),
-    [current_minute],
-  );
-  /** 분을 고를 때 쓸 시: 고른 시가 없으면 시작 시간의 시(종료 칸) 또는 오전 9시 */
-  const base_hour = current_hour ?? (start_minutes !== null ? Math.floor(start_minutes / 60) : 9);
+  /** 휠 가운데 값: 고른 시간, 없으면 시작 1시간 뒤(종료 칸) 또는 오전 9:00 — 흐리게 보이고 돌리거나 누르면 정해진다 */
+  const wheel_at = current ?? (start_minutes !== null ? Math.min(day_minutes - step_minutes, Math.ceil((start_minutes + 60) / step_minutes) * step_minutes) : 9 * 60);
+  /** 줄마다 앞(위)·뒤(아래) 값 (분 단위 시각, 없으면 null) */
+  const neighbors = (column: WheelColumn, at: number): [number | null, number | null] => {
+    if (column === "half") return [at >= 720 ? at - 720 : null, at < 720 ? at + 720 : null];
+    if (column === "hour") return [at - 60 >= 0 ? at - 60 : null, at + 60 < day_minutes ? at + 60 : null];
+    // 분: 같은 시 안에서 5분씩 돌아간다(55 → 00). 5분 단위가 아니면(10:07) 가까운 5분으로
+    const minute = at % 60;
+    const hour_start = at - minute;
+    const prev = minute % step_minutes ? Math.floor(minute / step_minutes) * step_minutes : (minute - step_minutes + 60) % 60;
+    const next = minute % step_minutes ? (Math.ceil(minute / step_minutes) * step_minutes) % 60 : (minute + step_minutes) % 60;
+    return [hour_start + prev, hour_start + next];
+  };
 
   function place_panel() {
     const panel = panel_ref.current;
@@ -132,10 +145,8 @@ export function TimeSelect({
     if (!panel || !input) return;
     // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
     const rect = input.getBoundingClientRect();
-    const width = Math.max(rect.width, 208);
-    // 아래 자리가 조금 모자라면 위로 뒤집지 않고 목록을 줄여 아래로 (2026-12-10 담당자 요청: 아래로 내려오게)
-    const room_below = window.innerHeight - rect.bottom - 12;
-    const height = room_below >= min_below ? Math.min(list_height, room_below) : list_height;
+    const width = panel_width;
+    const height = panel_height;
     const spot = place_popup(input, { width, height }, rect.left);
     panel.style.height = `${height}px`;
     panel.style.left = `${spot.left}px`;
@@ -149,7 +160,6 @@ export function TimeSelect({
     panel_ref.current.showPopover();
     open_value_ref.current = value;
     set_open(true);
-    center_ref.current = true;
   }
 
   function close_list() {
@@ -183,18 +193,17 @@ export function TimeSelect({
     on_bad_input?.(false);
   }
 
-  /** 시를 고르면 분은 그대로(종료 칸에서 시작보다 앞이 되면 그 시의 첫 가능한 분), 목록은 열어 둔다 */
-  function pick_hour(hour: number) {
-    const minute = current_minute ?? 0;
-    const first = minute_steps.find((step) => allowed(hour * 60 + step));
-    if (allowed(hour * 60 + minute)) apply(hour * 60 + minute);
-    else if (first !== undefined) apply(hour * 60 + first);
+  /** 휠 값으로 바꾼다 (고를 수 없는 값 — 종료 칸에서 시작보다 앞 — 이면 그대로). 창은 열어 둔다 */
+  function go(minutes: number | null) {
+    if (minutes === null || !allowed(minutes)) return;
+    if (draft_ref.current !== null) set_draft(null);
+    apply(minutes);
   }
 
-  function pick_minute(minute: number) {
-    if (!allowed(base_hour * 60 + minute)) return;
-    apply(base_hour * 60 + minute);
-    close_list();
+  /** 한 줄을 한 칸: 위(-1)는 앞 값, 아래(+1)는 뒤 값 */
+  function turn(column: WheelColumn, direction: 1 | -1) {
+    const [prev, next] = neighbors(column, wheel_at);
+    go(direction < 0 ? prev : next);
   }
 
   /** ↑↓: 5분씩 (5분 단위가 아니면 가까운 5분으로). 값이 없으면 시작 시간 다음(종료 칸) 또는 오전 9시부터 */
@@ -203,21 +212,34 @@ export function TimeSelect({
     const snapped = direction > 0 ? Math.floor(from / step_minutes) * step_minutes + step_minutes : Math.ceil(from / step_minutes) * step_minutes - step_minutes;
     const next = Math.min(24 * 60 - step_minutes, Math.max(0, snapped));
     if (!allowed(next)) return;
-    center_ref.current = true;
     apply(next);
   }
 
-  // 고른 시·분을 각 줄 가운데로 (목록 안에서만 움직여 창은 그대로 둔다)
+  // 마우스 휠: 한 번 굴리면 한 칸 (터치패드처럼 잘게 오는 값은 모아서 한 칸). 뒤 화면(창)이 같이 스크롤되지 않게 막는다
+  const turn_ref = useRef(turn);
   useEffect(() => {
-    if (!open || !center_ref.current) return;
-    center_ref.current = false;
-    for (const list of [hour_list_ref.current, minute_list_ref.current]) {
-      const item = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (!list || !item) continue;
-      const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
-      list.scrollTop += top - (list.clientHeight - item.offsetHeight) / 2;
-    }
+    turn_ref.current = turn;
   });
+  useEffect(() => {
+    const panel = panel_ref.current;
+    if (!panel) return;
+    let sum = 0;
+    let last = 0;
+    const on_wheel = (event: WheelEvent) => {
+      const column = (event.target as Element).closest<HTMLElement>("[data-wheel]")?.dataset.wheel as WheelColumn | undefined;
+      event.preventDefault();
+      if (!column) return;
+      if (event.timeStamp - last > 250) sum = 0;
+      last = event.timeStamp;
+      sum += event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY;
+      // 화면 배율이 크면 브라우저가 휠 값을 배율로 나눠 준다(300%면 한 번에 약 33) → 25 이상이면 한 칸
+      if (Math.abs(sum) < 25) return;
+      turn_ref.current(column, sum > 0 ? 1 : -1);
+      sum = 0;
+    };
+    panel.addEventListener("wheel", on_wheel, { passive: false });
+    return () => panel.removeEventListener("wheel", on_wheel);
+  }, []);
 
   // 목록 바깥을 누르면 닫는다
   useEffect(() => {
@@ -288,8 +310,6 @@ export function TimeSelect({
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();
-          // 친 시간을 알아들으면 목록에서 그 시·분을 가운데로 보여 준다 ('10' → 오전 10시 · 00분)
-          if (parse_time_input(e.target.value)) center_ref.current = true;
         }}
         onBlur={settle}
         onKeyDown={(e) => {
@@ -297,7 +317,9 @@ export function TimeSelect({
             e.preventDefault();
             open_list();
             if (draft_ref.current !== null) settle();
-            step(e.key === "ArrowDown" ? 1 : -1);
+            // 휠 줄 위에 마우스가 있으면 그 줄 한 칸, 아니면 5분씩
+            if (hovered_ref.current) turn(hovered_ref.current, e.key === "ArrowDown" ? 1 : -1);
+            else step(e.key === "ArrowDown" ? 1 : -1);
           } else if (e.key === "Enter") {
             e.preventDefault();
             // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 오류). 없으면 지금 값으로 닫는다
@@ -318,28 +340,45 @@ export function TimeSelect({
           }
         }}
       />
-      <div ref={panel_ref} id={`${id}_list`} popover="manual" className={`${styles.time_list} ${styles.time_picker}`} onMouseDown={(e) => e.preventDefault()}>
-        <ul ref={hour_list_ref} role="listbox" aria-label="시" className={styles.time_column}>
-          {hours.map((hour) => {
-            const disabled = !minute_steps.some((minute) => allowed(hour * 60 + minute));
-            return (
-              <li key={hour} role="option" aria-selected={hour === current_hour} aria-disabled={disabled || undefined} onClick={() => !disabled && pick_hour(hour)}>
-                <span className={styles.time_ampm}>{hour < 12 ? "오전" : "오후"}</span>
-                <span className={styles.time_number}>{hour <= 12 ? hour : hour - 12}시</span>
-              </li>
-            );
-          })}
-        </ul>
-        <ul ref={minute_list_ref} role="listbox" aria-label="분" className={styles.time_column}>
-          {minute_options.map((minute) => {
-            const disabled = !allowed(base_hour * 60 + minute);
-            return (
-              <li key={minute} role="option" aria-selected={minute === current_minute} aria-disabled={disabled || undefined} onClick={() => pick_minute(minute)}>
-                <span className={styles.time_number}>{String(minute).padStart(2, "0")}분</span>
-              </li>
-            );
-          })}
-        </ul>
+      <div ref={panel_ref} id={`${id}_list`} popover="manual" className={`${styles.time_list} ${styles.time_wheel}`} onMouseDown={(e) => e.preventDefault()}>
+        {/* 가운데 띠 (고른 값 줄) */}
+        <span className={styles.wheel_band} aria-hidden="true" />
+        {(["half", "hour", "minute"] as const).map((column) => {
+          const [prev, next] = neighbors(column, wheel_at);
+          const label = (minutes: number) => (column === "half" ? (minutes < 720 ? "오전" : "오후") : column === "hour" ? hour_label(minutes) : pad2(minutes % 60));
+          const name = column === "half" ? "오전·오후" : column === "hour" ? "시" : "분";
+          return (
+            <Fragment key={column}>
+              {column === "minute" && <span className={styles.wheel_colon} aria-hidden="true">:</span>}
+              <div
+                className={styles.wheel_column}
+                data-wheel={column}
+                role="spinbutton"
+                aria-label={name}
+                aria-valuetext={label(wheel_at)}
+                onMouseEnter={() => (hovered_ref.current = column)}
+                onMouseLeave={() => (hovered_ref.current = null)}
+              >
+                {[prev, wheel_at, next].map((minutes, index) =>
+                  minutes === null ? (
+                    <span key={index} className={styles.wheel_item} aria-hidden="true" />
+                  ) : (
+                    <span
+                      key={index}
+                      className={styles.wheel_item}
+                      data-current={index === 1 || undefined}
+                      data-empty={(index === 1 && current === null) || undefined}
+                      aria-disabled={!allowed(minutes) || undefined}
+                      onClick={() => go(minutes)}
+                    >
+                      {label(minutes)}
+                    </span>
+                  ),
+                )}
+              </div>
+            </Fragment>
+          );
+        })}
       </div>
     </>
   );

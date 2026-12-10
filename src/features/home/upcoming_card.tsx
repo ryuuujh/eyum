@@ -9,7 +9,7 @@ import { country_name, event_type_label, hq_timezone } from "./home_constants";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { useHomePrefs, type StoredEvent } from "./home_store";
-import { add_days, d_day_label, diff_days, format_date_ko, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
+import { add_days, d_day_label, diff_days, format_date_ko, multiday_day_time, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
 
 type Item = UpcomingItem<StoredEvent>;
 /** 0 = 오늘(진행 중·오늘 끝난 일정 포함), 1 = 내일, 2~6 = 그 요일(하루씩), 7 = 다음 주, 8 = 이후 */
@@ -79,10 +79,8 @@ function side_of(item: Item, group: GroupId, part: Row["part"] = "single") {
   const event = item.event;
   // 여러 날 일정을 날마다 보일 때(2026-12-10 담당자 요청 — 오른쪽에 '~12/12' 대신 시간): 날마다 '12:00~13:00'처럼 시작~끝 시간, 종일은 비움.
   // (처음에는 첫날 '12:00~'·마지막 날 '~13:00'으로 나눴는데 시간이 끊겨 보인다는 담당자 지적으로 날마다 같은 시간)
-  if (part !== "single") {
-    if (event.all_day || !event.start_time) return "";
-    return event.end_time && event.end_time !== event.start_time ? `${event.start_time}~${event.end_time}` : event.start_time;
-  }
+  // 끝 시간이 시작보다 이르면(14:00 출발 ~ 11:00 도착) 이어지는 일정: 첫날 '14:00~' · 마지막 날 '~11:00' (PR #51 3차 검토, home_time.ts)
+  if (part !== "single") return multiday_day_time(event, part);
   const multi_day = event.start_date !== event.end_date;
   const until = multi_day ? `~${month_day(event.end_date)}` : "";
   // 하루 안에 끝나는 일정은 '10:00~11:30'처럼 끝나는 시간까지 (2026-12-09 담당자 제안). 여러 날 일정은 줄이 길어져 시작 시간과 끝나는 날짜만

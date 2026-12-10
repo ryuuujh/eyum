@@ -17,8 +17,9 @@ import { single_zone_of, zone_place } from "./zone_regions";
 import { create_event, delete_event, update_event, useHomePrefs, type StoredEvent } from "./home_store";
 import {
   events_on,
-  diff_days,
   format_date_ko,
+  is_daily_time,
+  time_range_text,
   format_range,
   to_korea_view,
   validate_event,
@@ -81,18 +82,6 @@ function local_place_label(event: Pick<EventInput, "timezone" | "timezone_place"
   return zone_place(event.timezone);
 }
 
-/**
- * 'HH:MM ~ HH:MM'. 시작 날짜가 기준 날짜(상세 위 '날짜' 줄)와 다르면 시작 앞에 날짜를 붙인다.
- * 여러 날 일정(days > 0)은 날마다 같은 시간이라 끝나는 날짜 없이 '12:00 ~ 13:00' — 기간은 위 '날짜' 줄에 있다 ('매일'은 붙이지 않음, 담당자 의견)
- * (2026-12-10 담당자 지적: '12:00 ~ 12월 12일 (토) 13:00'은 이해하기 힘듦, 다가오는 일정 카드도 날마다 같은 시간).
- * 하루 일정이 시차로 자정을 넘긴 경우(한국 23:00 → 현지 다음 날)만 끝 앞에 날짜를 붙인다
- */
-function time_range_text(start_date: string, start_time: string, end_date: string, end_time: string, base_date: string, days: number) {
-  const start = start_date === base_date ? start_time : `${format_date_ko(start_date)} ${start_time}`;
-  if (days > 0) return `${start} ~ ${end_time}`;
-  const end = end_date === start_date ? end_time : `${format_date_ko(end_date)} ${end_time}`;
-  return `${start} ~ ${end}`;
-}
 
 /**
  * 현지 시간으로 넣은 시간 일정의 상세 시간: 한국 · 현지 두 줄을 같은 모양으로 (한국이 먼저, 캘린더와 같은 기준).
@@ -100,11 +89,11 @@ function time_range_text(start_date: string, start_time: string, end_date: strin
  */
 function zone_rows(event: StoredEvent, shown: StoredEvent) {
   if (event.timezone === hq_timezone || event.all_day || !event.start_time || !event.end_time || !shown.start_time || !shown.end_time) return null;
-  // 입력한(현지) 날짜 기준 며칠짜리 일정인지: 시차로 바뀐 날짜가 아니라 담당자가 고른 기간
-  const days = diff_days(event.start_date, event.end_date);
+  // 날마다 같은 시간인지는 입력한(현지) 시간으로 정한다 (시차로 바뀐 한국 시간이 아니라 담당자가 넣은 시간)
+  const daily = is_daily_time(event);
   return [
-    { label: "한국", text: time_range_text(shown.start_date, shown.start_time, shown.end_date, shown.end_time, shown.start_date, days) },
-    { label: local_place_label(event), text: time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, shown.start_date, days) },
+    { label: "한국", text: time_range_text(shown.start_date, shown.start_time, shown.end_date, shown.end_time, shown.start_date, daily) },
+    { label: local_place_label(event), text: time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, shown.start_date, daily) },
   ];
 }
 
@@ -396,7 +385,8 @@ export function event_time_text(event: StoredEvent) {
   // 현지 시간 일정은 등록할 때 체크한 말('프랑스 현지 시간') 그대로 '… · 프랑스 현지 시간 기준'
   const basis = local ? ` · ${local_place_label(event)} 현지 시간 기준` : "";
   if (event.all_day || !event.start_time || !event.end_time) return `종일${basis}`;
-  return `${event.start_time} ~ ${event.end_time}${basis || " (한국 시간)"}`;
+  // 여러 날 이어지는 일정(끝 시간이 시작보다 이름)은 끝 앞에 끝나는 날짜 (PR #51 3차 검토)
+  return `${time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, event.start_date, is_daily_time(event))}${basis || " (한국 시간)"}`;
 }
 
 export function EventDetailDialog({

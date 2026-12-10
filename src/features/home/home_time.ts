@@ -97,6 +97,39 @@ export function add_days(key: string, days: number) {
   return to_date_key(y, m, d + days);
 }
 
+/**
+ * 여러 날 시간 일정을 '날마다 같은 시간'으로 볼지 (2026-12-10, PR #51 3차 검토).
+ * 끝 시간이 시작보다 늦을 때만(예: 12/10~12/12 12:00~13:00 박람회) 날마다 그 시간. 끝 시간이 시작과 같거나 이르면
+ * (예: 12/11 14:00 출발 ~ 12/13 11:00 도착) 첫날 시작부터 마지막 날 끝까지 이어지는 일정
+ */
+export function is_daily_time(event: { start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null }) {
+  return event.start_date !== event.end_date && !event.all_day && Boolean(event.start_time) && Boolean(event.end_time) && (event.end_time ?? "") > (event.start_time ?? "");
+}
+
+/**
+ * 다가오는 일정 카드에서 여러 날 시간 일정의 그날 오른쪽 시간. 날마다 같은 시간이면 '12:00~13:00',
+ * 이어지는 일정이면 첫날 '14:00~' · 마지막 날 '~11:00' · 가운데 날 빈칸. 종일은 빈칸
+ */
+export function multiday_day_time(event: { start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null }, part: "first" | "middle" | "last") {
+  if (event.all_day || !event.start_time) return "";
+  if (is_daily_time(event)) return `${event.start_time}~${event.end_time}`;
+  if (part === "first") return `${event.start_time}~`;
+  if (part === "last") return event.end_time ? `~${event.end_time}` : "";
+  return "";
+}
+
+/**
+ * 일정 상세의 'HH:MM ~ HH:MM'. 시작 날짜가 기준 날짜(상세 위 '날짜' 줄)와 다르면 시작 앞에 날짜를 붙인다.
+ * 날마다 같은 시간(daily)이면 끝나는 날짜 없이 '12:00 ~ 13:00'(기간은 위 '날짜' 줄), 아니면 끝나는 날이 다를 때 끝 앞에 날짜
+ * ('14:00 ~ 12월 13일 (일) 11:00', 시차로 자정을 넘긴 하루 일정도)
+ */
+export function time_range_text(start_date: string, start_time: string, end_date: string, end_time: string, base_date: string, daily: boolean) {
+  const start = start_date === base_date ? start_time : `${format_date_ko(start_date)} ${start_time}`;
+  if (daily) return `${start} ~ ${end_time}`;
+  const end = end_date === start_date ? end_time : `${format_date_ko(end_date)} ${end_time}`;
+  return `${start} ~ ${end}`;
+}
+
 /** b - a (일) */
 export function diff_days(a: string, b: string) {
   const pa = parse_date_key(a);

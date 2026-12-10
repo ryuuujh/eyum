@@ -7305,89 +7305,84 @@ span.day_number:hover {
   height: .6875rem;
 }
 
-/* 시간 고르기: 시·분 두 줄 (2026-12-10 담당자 요청 — 분까지 고르고 깔끔하게, time_select.tsx).
-   흰 패널(다른 목록과 같은 테두리·그림자) 안에 왼쪽 시 · 오른쪽 분, 가운데 가는 구분선. 줄마다 따로 스크롤.
-   시는 '오전/오후'를 작은 회색 글자로 앞에, 숫자는 진하게. 고른 칸은 옅은 초록 바탕·초록 글자, 고를 수 없는 칸(종료가 시작보다 앞)은 흐리게 */
-.time_list.time_picker {
-  grid-template-columns: 1.15fr 1fr;
+/* 시간 고르기: 휠 (2026-12-10 담당자 요청 — 휴대폰 알람처럼 '오전 | 09 : 30', time_select.tsx).
+   흰 패널(다른 목록과 같은 테두리·그림자) 안에 오전·오후 | 시 : 분 세 줄. 가운데 띠(옅은 초록)에 고른 값을 크고 진하게,
+   위·아래에 앞·뒤 값을 작고 흐리게(누르면 그 값). 고를 수 없는 값(종료가 시작보다 앞)은 더 흐리게. 값이 아직 없으면 가운데도 회색 */
+.time_list.time_wheel {
+  grid-template-columns: 1fr 1fr auto 1fr;
+  align-items: center;
   max-height: none;
-  padding: .3125rem;
+  padding: 6px .5rem;
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
-.time_picker .time_column {
-  min-height: 0;
-  margin: 0;
-  padding: 0 .1875rem;
-  overflow-y: auto;
-  list-style: none;
-  scrollbar-width: none;
-}
-
-/* 열렸을 때만 두 줄 격자 (display를 늘 주면 닫힌 popover까지 보이지 않는 채로 칸 위를 덮었다) */
-.time_list.time_picker:popover-open {
+/* 열렸을 때만 격자 (display를 늘 주면 닫힌 popover까지 보이지 않는 채로 칸 위를 덮었다) */
+.time_list.time_wheel:popover-open {
   display: grid;
 }
 
-.time_picker .time_column + .time_column {
-  border-left: 1px solid #edf1f6;
+.time_wheel .wheel_band {
+  position: absolute;
+  inset: calc(6px + 34px) .375rem auto;
+  height: 34px;
+  border-radius: .5rem;
+  background: var(--color_primary_tint);
+  pointer-events: none;
 }
 
-.time_picker .time_column li {
+.time_wheel .wheel_column {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(3, 34px);
+  user-select: none;
+}
+
+.time_wheel .wheel_item {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
-  gap: .3125rem;
-  min-height: 1.875rem;
-  margin-block: 1px;
-  padding: 0 .5rem;
-  border-radius: .5rem;
-  color: var(--color_text);
+  color: #9aa6b5;
   font-size: .8125rem;
-  line-height: 1.875rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color .1s;
+  transition: color .1s;
 }
 
-.time_picker .time_column li:hover {
-  background: #f1f5f9;
-}
-
-.time_picker .time_ampm {
-  color: var(--color_muted);
-  font-size: .6875rem;
-  font-weight: 500;
-}
-
-.time_picker .time_number {
-  min-width: 2.25em;
-  font-weight: 600;
-  text-align: right;
-}
-
-.time_picker .time_column li[aria-selected="true"] {
-  background: var(--color_primary_tint);
-  color: var(--color_primary);
-}
-
-.time_picker .time_column li[aria-selected="true"] .time_ampm {
-  color: var(--color_primary);
-}
-
-.time_picker .time_column li[aria-selected="true"] .time_number {
-  font-weight: 750;
-}
-
-.time_picker .time_column li[aria-disabled] {
-  color: #b8c2cf;
+.time_wheel .wheel_item:empty {
   cursor: default;
 }
 
-.time_picker .time_column li[aria-disabled] .time_ampm {
-  color: #c8d0db;
+.time_wheel .wheel_item:not([data-current]):not(:empty):hover {
+  color: var(--color_text);
 }
 
-.time_picker .time_column li[aria-disabled]:hover {
-  background: none;
+.time_wheel .wheel_item[data-current] {
+  color: var(--color_primary);
+  font-size: 1.0625rem;
+  font-weight: 750;
+  cursor: default;
+}
+
+.time_wheel .wheel_item[data-current][data-empty] {
+  color: #8a96a6;
+  font-weight: 600;
+}
+
+.time_wheel .wheel_item[aria-disabled] {
+  color: #d3d9e1;
+  cursor: default;
+}
+
+.time_wheel .wheel_item[aria-disabled]:hover {
+  color: #d3d9e1;
+}
+
+.time_wheel .wheel_colon {
+  position: relative;
+  padding-bottom: 2px;
+  color: var(--color_primary);
+  font-size: 1.0625rem;
+  font-weight: 750;
 }
