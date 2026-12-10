@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
-import { apply_all } from '@/features/products/apply_changes';
+import { apply_all, nutrient_value } from '@/features/products/apply_changes';
 import { extract_from_text, file_to_text, to_changes, type Catalog } from '@/features/products/extract';
 import type { ProductDetail } from '@/features/products/data';
 import * as sample from '@/features/products/sample';
@@ -10,13 +10,103 @@ import { new_comp, type ProductForm } from '@/features/products/form';
 import { import_exclusions, import_value_issue, validate_import_selection } from '@/features/products/import_validation';
 import { can_confirm_with_source, review_evidence_display, review_source, review_value } from '@/features/products/check_sources';
 import type { TodoItem } from '@/features/products/view';
-import { form_issues, next_statuses, to_form, to_rows } from '@/features/products/form';
+import { form_issues, next_statuses, parse_label_nutrition, to_form, to_rows } from '@/features/products/form';
 import { keep_changed_components } from '@/features/products/component_edit_payload';
 import { merge_product_edits } from '@/features/products/merge_product_edits';
 import { IMAGE_GUIDANCE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from '@/features/products/components/upload_limits';
 import { write_zip } from '@/features/certificates/coa_zip';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { split_by_product } from '@/features/products/product_split';
+import { summary_workbook } from '@/features/products/excel';
+import { request_home_notice } from '@/features/home/notice_request';
+import { to_shared } from '@/features/products/share';
+import { accessory_lines, consignee_address } from '@/features/export_documents/calc';
+import { normalize_doc } from '@/features/export_documents/storage';
+import { map_product } from '@/features/labels/adapters/product_mapper';
+import { validate_product } from '@/features/labels/adapters/product_validator';
+
+test('음수나 퍼센트는 영양 수치로 반영하지 않고 0과 명시 단위를 보존한다', () => {
+  assert.equal(nutrient_value('sodium_mg', '-21 mg'), '');
+  assert.equal(nutrient_value('sodium_mg', '21%'), '');
+  assert.equal(nutrient_value('sodium_mg', '0 mg'), '0');
+  assert.equal(nutrient_value('sodium_mg', '1,050 µg'), '1.05');
+  assert.equal(nutrient_value('sodium_mg', '1.050 mg'), '1.05');
+  assert.equal(parse_label_nutrition('100g당 열량 −25 kcal').values.kcal, '');
+});
+
+test('100g당 열량과 1회 제공량당 나트륨은 같은 표시 영양표로 저장하지 않는다', () => {
+  const value = '100g당 열량 240 kcal\n1회 제공량당 나트륨 500 mg';
+  assert.equal(parse_label_nutrition(value).values.sodium_mg, '');
+  assert.match(import_value_issue({ key: 'product:x:label_nutrition', label: '', scope: '', current: null, value, answer: '' }) ?? '', /기준이 섞여/);
+});
+
+test('거절된 100mL당 성적서가 양이 빈 구성품의 단위를 바꾸거나 구성품을 만들지 않는다', () => {
+  const component = new_comp();
+  component.name = '가상 소스';
+  const form = { comps: [component], answers: {} } as ProductForm;
+  const invalid = (id: string) => ({
+    key: `component:${id}:nutrition.sodium_mg`, scope: '', label: '',
+    current: null, value: '21%', answer: '', material_nutrition_bases: ['mL'] as ['mL'],
+  });
+  assert.equal(apply_all(form, [invalid(component.id), invalid('new~가상 고명')]).size, 2);
+  assert.equal(component.unit, 'g');
+  assert.deepEqual(form.comps, [component]);
+});
+
+test('구성품 없는 제품의 외부 영양 엑셀에 자기 참조 합계가 없다', async () => {
+  const detail = { ...fixture(''), components: [] };
+  const result = await summary_workbook(detail, true, ['nutrition']);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  assert.equal(workbook.worksheets[0].getCell('C5').value, '—');
+});
+
+test('HOME 제품 알림에는 현재 계정 토큰만 보내고 로그아웃 뒤에는 제거한다', async () => {
+  const headers: (string | null)[] = [];
+  const fetcher: typeof fetch = async (_, init) => {
+    headers.push(new Headers(init?.headers).get('authorization'));
+    return new Response(null, { status: 204 });
+  };
+  for (const token of ['writer-a', 'reader-b', undefined]) {
+    await request_home_notice('/api/products/notices', async () => token, fetcher);
+  }
+  await request_home_notice('/api/labels/notices', async () => 'reader-b', fetcher);
+  assert.deepEqual(headers, ['Bearer writer-a', 'Bearer reader-b', null, null]);
+});
+
+test('외부 API와 엑셀에 내부 가액을 넣지 않고 라벨에는 확인된 이름만 넘긴다', async () => {
+  const detail = fixture('Review Cup Tteok 42');
+  detail.exportInfo = { unit_price: 4321.25, currency: 'EUR' } as ProductDetail['exportInfo'];
+  detail.statuses = [{ entity_type: 'product', entity_id: detail.product.id, field_key: 'name_en', status: 'confirmed' }] as ProductDetail['statuses'];
+  const external = to_shared(detail, { for: '서류', external: true });
+  assert.equal(external.fields.some((field) => field.field === 'unit_price'), false);
+  const label = map_product(validate_product(to_shared(detail, { for: '라벨', external: true })));
+  assert.equal(label.product_name.en, 'Review Cup Tteok 42');
+  const result = await summary_workbook(detail, true, ['export']);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(result.buffer);
+  assert.doesNotMatch(JSON.stringify(workbook.worksheets[0].getSheetValues()), /4321\.25|단가/);
+});
+
+test('부속물품의 다른 통화 기본가를 쓰지 않고 명시한 무상 0과 프랑스 주소를 유지한다', () => {
+  const doc = normalize_doc({ currency: 'EUR' });
+  // 12/07부터 부속물품 중량은 직접 입력하지 않고 제품 관리 CTN 값으로 계산한다 (N.W = CTN 순중량 × 개 수 ÷ CTN 입수, G.W = CTN 총중량 × 개 수 ÷ CTN 입수)
+  const accessory = { option_id: 'sample-b', name_ko: '컵', option_name: '무광', name_en: 'Cup', hs6: null, hsk10: null, units_per_ctn: 10, ctn_net_kg: 3.125, ctn_gross_kg: 3.75, ctn_size_cm: null, unit_price: 3.75, currency: 'SGD' };
+  assert.equal(accessory_lines([accessory], doc)[0].price_pending, true);
+  doc.accessories[accessory.option_id] = { qty: 4, price: 0 };
+  const [line] = accessory_lines([accessory], doc);
+  assert.deepEqual([line.price_pending, line.amt, line.nw, line.gw], [false, 0, 1.25, 1.5]);
+  assert.equal(consignee_address({ ...doc.buyer, line1: '12 bis rue des Fleurs', line2: 'Bâtiment C', postal: '69003', city: 'Lyon' }, 'fr'),
+    '12 bis rue des Fleurs, Bâtiment C, 69003 Lyon, FRANCE');
+});
+
+test('업로드 한도 경계에서 가상 파일 크기를 구분한다', () => {
+  const file = { name: 'fixture.eml', type: 'message/rfc822' };
+  assert.equal(material_file_issue({ ...file, size: 9_999_997 }), undefined);
+  assert.equal(material_file_issue({ ...file, size: 10_000_001 }), TOO_BIG);
+  assert.ok(material_file_issue({ ...file, size: 0 }));
+  assert.equal(material_file_issue({ name: 'fixture.heic', type: 'image/heic', size: 1024 }), IMAGE_GUIDANCE);
+});
 
 test('새 성적서에 다시 적힌 동일 영양값은 유지하고 자료에 없는 값은 비운다', () => {
   const component = new_comp();
@@ -144,7 +234,7 @@ test('Word 파일을 읽고 제품명이 빈 표의 행을 섞지 않는다', as
   const result = await extract_from_text(text, fixture(''), [], {}, name);
   assert.equal(result.changes.find(({ key }) => key.endsWith(':ctn_net_kg'))?.value, '3.0 kg');
   assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
-  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없어요/);
+  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없습니다/);
 });
 
 test('영문 CSV에서 선택한 행의 HS만 읽고 빈 HS를 다른 맛으로 채우지 않는다', async () => {
@@ -568,4 +658,91 @@ test('다른 사람이 바꾼 칸에는 내가 붙인 AI 근거 메모를 붙이
   const merged = merge_product_edits(base, edited, latest);
   assert.equal(merged.form.aiNotes?.[key], undefined);
   assert.ok(merged.form.aiNotes?.[`product:${base.id}:name_en`]);
+});
+
+test('양이 없는 성적서의 새 구성품도 자료 기준(/100g)으로 영양값을 받는다 (12/8)', () => {
+  const form = { comps: [], answers: {} } as unknown as ProductForm;
+  const material = '시험항목 단위 결과\n열량(kcal/100g) 기준없음 218.32\n나트륨(mg/100g) 기준없음 173.21';
+  const changes = to_changes({
+    mentioned_products: [], fields: [],
+    new_components: [{ name: '떡볶이떡-S', fields: [
+      { key: 'nutrition.kcal', value: '218.32 kcal', evidence: '열량(kcal/100g) 기준없음 218.32' },
+      { key: 'nutrition.sodium_mg', value: '173.21 mg', evidence: '나트륨(mg/100g) 기준없음 173.21' },
+    ] }],
+  } as never, [], {}, material, '떡볶이떡-s 분석.pdf');
+  assert.ok(changes.length >= 2);
+  const blocked = apply_all(form, changes);
+  assert.equal([...(blocked instanceof Map ? blocked.values() : [])].length, 0);
+  assert.equal(form.comps.length, 1);
+  assert.equal(form.comps[0].unit, 'g');
+  assert.equal(form.comps[0].amount, '');
+  assert.equal(form.comps[0].nutrition.kcal, '218.32');
+  assert.equal(form.comps[0].nutrition.sodium_mg, '173.21');
+});
+
+test('표시 영양정보: kJ · µg 단위를 바꿔 읽고, 기준이 바뀌면 이전 값을 비운다 (12/8 PR #42 리뷰)', () => {
+  const read = parse_label_nutrition('1회 제공량(110g)당 열량 840 kJ / 200 kcal, 나트륨 500 µg, 탄수화물 40 g(당류 5 g)');
+  assert.equal(read.values.kcal, '200');
+  assert.equal(read.values.sodium_mg, '0.5');
+  assert.equal(read.values.carb_g, '40');
+  assert.equal(read.values.sugar_g, '5');
+  assert.equal(parse_label_nutrition('Energy 1046 kJ').values.kcal, '250');
+  assert.equal(parse_label_nutrition('나트륨 21%').values.sodium_mg, '');
+  const form = { comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '100g당', values: { ...parse_label_nutrition('').values, kcal: '230', sodium_mg: '370' } } } as unknown as ProductForm;
+  apply_all(form, [{ key: `product:p1:label_nutrition`, scope: '', label: '표시 영양정보', current: null, value: '1컵(110g)당 250 kcal', answer: '' }]);
+  assert.equal(form.label_nut.basis, '1컵(110g)당');
+  assert.equal(form.label_nut.values.kcal, '250');
+  assert.equal(form.label_nut.values.sodium_mg, '');
+});
+
+test('동시 편집 합치기: 내가 고친 표시 영양정보 열량이 유지된다 (12/8 PR #42 리뷰)', () => {
+  const base = to_form(null);
+  base.label_nut = { basis: '1컵(110g)당', values: { ...base.label_nut.values, kcal: '250', sodium_mg: '410' } };
+  const mine = structuredClone(base); mine.label_nut.values.kcal = '300';
+  const other = structuredClone(base); other.p.name_en = 'Other edit';
+  const { form, conflicts } = merge_product_edits(base, mine, other);
+  assert.equal(form.label_nut.values.kcal, '300');
+  assert.equal(form.p.name_en, 'Other edit');
+  assert.deepEqual(conflicts, []);
+});
+
+test('사진에서 못 읽은 [판독 불가] 값은 적용하지 않는다 (12/8 PR #42 리뷰)', () => {
+  assert.match(import_value_issue({ key: 'product:p1:manufacturer_name', scope: '', label: '제조원', current: null, value: '[판독 불가]', answer: '' }) ?? '', /읽지 못한/);
+});
+
+test('표 머리에 단위 · 기준이 있는 값: 나트륨(mg/100g) 173.21은 173.21 mg (12/8 PR #42 2차 리뷰)', () => {
+  const read = parse_label_nutrition('열량(kcal/100g) 250 나트륨(mg/100g) 173.21 탄수화물(g/100g) 40');
+  assert.equal(read.basis, '100g당');
+  assert.equal(read.values.sodium_mg, '173.21');
+  assert.equal(read.values.kcal, '250');
+  assert.equal(read.values.carb_g, '40');
+  // 구성품 성적서 칸도 같은 규칙
+  assert.equal(nutrient_value('sodium_mg', '나트륨(mg/100g) 173.21'), '173.21');
+  assert.equal(nutrient_value('sodium_mg', '173.21'), '173.21');
+  assert.equal(nutrient_value('kcal', '100g당 57kcal'), '57');
+  assert.equal(nutrient_value('sodium_mg', '1.2 g'), '1200');
+});
+
+test('표시 영양정보: 1회 제공량(110g)당 기준을 읽고, 이전 100g당 값을 남기지 않는다 (12/8 PR #42 2차 리뷰)', () => {
+  assert.equal(parse_label_nutrition('1회 제공량(110g)당 열량 300 kcal').basis, '1회 제공량(110g)당');
+  const make = () => ({ comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '100g당', values: { ...parse_label_nutrition('').values, kcal: '230', sodium_mg: '370' } } } as unknown as ProductForm);
+  const form = make();
+  apply_all(form, [{ key: 'product:p1:label_nutrition', scope: '', label: '표시 영양정보', current: null, value: '1회 제공량(110g)당 열량 300 kcal', answer: '' }]);
+  assert.equal(form.label_nut.values.kcal, '300');
+  assert.equal(form.label_nut.values.sodium_mg, '');
+  // 기준을 못 읽으면 이전 기준 값과 섞지 않고 기준 칸을 비워 사람이 적게 한다
+  const unknown = to_form(null);
+  unknown.label_nut = { basis: '100g당', values: { ...unknown.label_nut.values, kcal: '230', sodium_mg: '370' } };
+  apply_all(unknown, [{ key: 'product:p1:label_nutrition', scope: '', label: '표시 영양정보', current: null, value: '열량 300 kcal', answer: '' }]);
+  assert.equal(unknown.label_nut.basis, '');
+  assert.equal(unknown.label_nut.values.sodium_mg, '');
+  assert.ok(form_issues(unknown).some((e) => /기준/.test(typeof e === 'string' ? e : e.message)));
+});
+
+test('[판독 불가]가 섞인 구성품 이름으로는 새 구성품을 만들지 않는다 (12/8 PR #42 2차 리뷰)', () => {
+  const change = { key: 'component:new~토핑 [판독 불가]:amount', scope: '토핑 [판독 불가] (새 구성품)', label: '양', current: null, value: '25 g', answer: '' as const };
+  assert.match(import_value_issue(change) ?? '', /구성품 이름/);
+  const form = { comps: [], answers: {}, p: {}, exp: {}, label_nut: { basis: '', values: parse_label_nutrition('').values } } as unknown as ProductForm;
+  apply_all(form, [change]);
+  assert.equal(form.comps.length, 0);
 });

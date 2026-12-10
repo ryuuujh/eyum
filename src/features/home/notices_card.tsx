@@ -20,6 +20,7 @@ import { hq_timezone } from "./home_constants";
 import { demo_notices } from "./home_demo";
 import { account_access_token, useAccount } from "../login_management/account_session";
 import { HomeDialog } from "./home_dialog";
+import { request_home_notice } from "./notice_request";
 import { mark_notices_done, mark_notices_read, purge_notices, unmark_notices_done, useNoticesDone, useNoticesPurged, useNoticesRead } from "./home_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
@@ -91,7 +92,8 @@ function parse_notices(json: unknown, source: Source): Notice[] | null {
 
 async function fetch_source(source: Source, token: string | undefined): Promise<SourceResult> {
   try {
-    const response = await fetch(source.url, { cache: "no-store", headers: token ? { Authorization: `Bearer ${token}` } : undefined });
+    // 로그인 토큰은 제품 관리 알림 주소에만 붙인다 (notice_request.ts). 토큰은 NoticesBell에서 계정 확인 때 미리 받아 둔 것
+    const response = await request_home_notice(source.url, async () => token);
     if (response.status === 404) return { source, status: "not_connected" };
     if (response.status === 401) return { source, status: "login_required" };
     if (!response.ok) return { source, status: "error", message: `${source.label} 알림을 불러오지 못했습니다 (${response.status})` };

@@ -148,7 +148,8 @@ test('한 나라에서 ③을 열어도 처음 방문한 다른 나라의 ③은
   const s = screen(fixture([{ name: '쌀떡', animal: '없음' }, { name: '간장 소스', animal: '없음' }]));
   s.hs_next(); assert.equal(s.stage(), 'result');
   s.country = fr; assert.equal(s.stage(), 'hs', '프랑스는 ①부터'); assert.equal(s.view(), 'hs');
-  s.hs_next(); assert.equal(s.stage(), 'result');
+  // 2026-12-07: 프랑스는 동물성 원료가 없어도 운송 경로(fr_eu_purpose)를 물어 ③을 바로 열지 않는다
+  s.hs_next(); assert.equal(s.stage(), 'traits'); assert.equal(s.card()!.id, 'fr_eu_purpose');
   const t = screen(garnish());
   t.hs_next(); t.choose('animal_1', 'no'); t.next(); assert.equal(t.stage(), 'result');
   t.country = fr; assert.equal(t.stage(), 'hs');
@@ -182,7 +183,8 @@ test('③을 처음 열 때 선택하지 않은 질문이 있으면 첫 미답 �
   assert.equal(next_question({ ...s.flow, reached: 'result' }, list, other)!.to, 'result', '이미 연 ③은 다시 막지 않는다');
   const f = screen(fixture([{ name: '떡', animal: '없음' }, { name: '치즈 소스', animal: '있음' }]), fr);
   f.hs_next();
-  for (const [id, value] of [['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ['fr_temp', 'yes'], ['fr_cn', 'yes'], ['fr_eu_entry', 'yes']] as const) {
+  // 2026-12-07 2차: 경로 질문(판매·경유 → 최초 입국 → 통관)을 단위 질문보다 먼저 묻고, CN 다음에 EU CN 조회 질문이 있다(예전: 경로가 마지막)
+  for (const [id, value] of [['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_eu_purpose', 'yes'], ['fr_first_entry', 'yes'], ['fr_clearance', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ['fr_temp', 'yes'], ['fr_cn', 'yes'], ['fr_cn_exists', 'yes']] as const) {
     assert.equal(f.card()!.id, id); f.choose(id, value); f.next();
   }
   assert.equal(f.guide, false); assert.equal(f.stage(), 'result', 'CN 코드·근거가 비어도 ③');
@@ -192,7 +194,8 @@ test('③을 처음 열 때 선택하지 않은 질문이 있으면 첫 미답 �
 test('흐름 ④: 프랑스 체크리스트의 CN 근거 입력 버튼 → 그 질문 카드와 입력란, ③은 열린 채', () => {
   const s = screen(fixture([{ name: '떡', animal: '없음' }, { name: '치즈 소스', animal: '있음' }]), fr);
   s.hs_next();
-  for (const [id, value] of [['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ['fr_temp', 'yes']] as const) {
+  // 2026-12-07 2차: 경로 질문이 단위 질문보다 먼저(예전: CN 뒤 마지막)
+  for (const [id, value] of [['fr_processed_1', 'yes'], ['fr_packaging', 'yes'], ['fr_eu_purpose', 'yes'], ['fr_first_entry', 'yes'], ['fr_clearance', 'yes'], ['fr_plant', 'yes'], ['fr_character', 'yes'], ['fr_temp', 'yes']] as const) {
     assert.equal(s.card()!.id, id, `순서대로 ${id}`);
     s.choose(id, value); s.next();
   }
@@ -202,14 +205,15 @@ test('흐름 ④: 프랑스 체크리스트의 CN 근거 입력 버튼 → 그 �
   s.type('fr_cn_code', '1901 90 99');
   assert.equal(s.input.answers.fr_cn, 'yes', '처음 채우는 코드는 범위 선택을 지우지 않는다');
   assert.ok(s.next(), '근거가 비어도 다음으로 갈 수 있다(판정 대기)');
-  assert.equal(s.card()!.id, 'fr_eu_entry'); assert.equal(s.last(), true, '마지막 질문은 ‘결과 보기’');
-  s.choose('fr_eu_entry', 'yes');
+  // 2026-12-07 2차: CN 다음은 수입 연도 EU CN 조회 질문(마지막)
+  assert.equal(s.card()!.id, 'fr_cn_exists'); assert.equal(s.last(), true, '마지막 질문은 ‘결과 보기’');
+  s.choose('fr_cn_exists', 'yes');
   assert.ok(s.next()); assert.equal(s.stage(), 'result');
   const comp = s.rows().find((row) => row.id === 'eu_comp')!;
   assert.equal(comp.status, '판정 대기');
   const [need] = row_waiting_questions(comp, [], review_questions(fixture([{ name: '떡', animal: '없음' }, { name: '치즈 소스', animal: '있음' }]), 'fr', s.input.answers));
   assert.equal(need.target, 'input_fr_cn_basis');
-  assert.equal(s.open('fr_processed_1'), false, '형식이 다른 대상은 무시'); assert.equal(s.card()!.id, 'fr_eu_entry');
+  assert.equal(s.open('fr_processed_1'), false, '형식이 다른 대상은 무시'); assert.equal(s.card()!.id, 'fr_cn_exists'); // 2026-12-07 2차: 마지막 질문이 fr_cn_exists
   // 앞 질문으로 돌아가 본 뒤 결과의 버튼을 누른 경우
   s.open('q_fr_processed_1'); assert.equal(s.card()!.id, 'fr_processed_1');
   assert.ok(s.open(need.target));

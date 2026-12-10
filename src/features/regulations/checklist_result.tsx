@@ -1,13 +1,21 @@
 import type { ReactNode } from "react";
 import type { Country } from "@/lib/workspace_navigation";
-import { checklist_split, row_matches, type ChecklistRow } from "./checklist";
+import { checklist_split, official_note, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
 import { certificate_type_note } from "./eu_composite";
-import { build_snapshot, type ReviewSnapshot } from "./review_snapshot";
+import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
+import { ready_items, ready_key, type ReadyItem, type ReadyKeys } from "./ready_checks";
+import { evidence_accept, type EvidenceRef } from "./evidence";
 import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
 
 const filters = ["전체", "필수", "판정 대기", "해당 없음"] as const;
+// 판정 단위(봉지 등)별 상태가 달라 두 개 이상의 판정 필터에 함께 걸리는 행. 화면의 겹침 안내와 이력 PDF의 건수 설명이 같이 쓴다.
+export function filter_overlaps(rows: readonly Pick<ChecklistRow, "status" | "units" | "name">[]) {
+  return rows.map((row) => ({ row, filters: filters.filter((item) => item !== "전체" && row_matches(row, item)) }))
+    .filter((item) => item.filters.length > 1);
+}
+export const overlap_name = (row: Pick<ChecklistRow, "name">) => row.name.replace(/ \(.*\)$/, "");
 export type ChecklistFilter = Applicability | "전체";
 
 export function DemoTag() {
@@ -20,29 +28,134 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 
 // ③ 체크리스트 영역(지금 검토): 지금 답으로 스냅샷(review_snapshot.ts)을 만들어 ChecklistView로 그린다.
 // 답하기 전에도 그린다. 미답 질문에 의존하는 행은 ‘답이 필요한 질문’과 그 질문으로 가는 버튼을 보인다(go_question, question_title).
-export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, children }: {
+// ready·set_ready: 이 국가 검토의 ‘준비 완료’ 체크(ready_checks.ts). 체크해도 판정(필수 등)은 그대로다.
+// evidence: 이 제품·국가의 지금 증빙(기록 → 파일)과 첨부·열기 동작(evidence.ts). 첨부해도 체크·판정은 바뀌지 않는다.
+export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
-  actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string; children: ReactNode;
+  actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string;
+  ready: ReadyKeys; set_ready: (entry: string, value: boolean) => void;
+  evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children: ReactNode;
 }) {
-  const snapshot = build_snapshot(country, product, answers, texts, question_title);
-  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question}>{children}</ChecklistView>;
+  const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current);
+  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question} set_ready={set_ready}
+    evidence={evidence}>{children}</ChecklistView>;
+}
+
+// 증빙 동작. open: 파일 열기(지금 검토·이력 모두). attach·retry·pending: 지금 검토의 로그인 사용자만(없으면 첨부 칸 없음).
+// unavailable: 지금 검토인데 첨부할 수 없는 이유(비로그인 등). 화면 위 안내에 한 번만 보인다.
+export type EvidenceUploadState = { status: "uploading" | "failed"; name: string; message?: string; retryable?: boolean };
+export type EvidenceActions = {
+  open?: (ref: EvidenceRef) => void;
+  opening?: { id: string; status: "opening" | "failed"; message?: string } | null;
+  attach?: (item: ReadyItem, file: File) => void;
+  pending?: ReadonlyMap<string, EvidenceUploadState>;
+  retry?: (entry: string) => void;
+  notice?: string;
+  // 증빙 목록을 불러오지 못했을 때 다시 조회(안내 옆 버튼). 다시 불러오기 전에는 첨부·결과 저장을 하지 않는다.
+  reload?: () => void;
+};
+
+// 서류 하나의 증빙 칸(준비 완료 칸 바로 옆). 첨부 전 ‘증빙 첨부’, 첨부 후 파일명(누르면 열기)과 ‘교체’.
+// 저장한 결과(attach 없음)는 당시 파일명과 열기만. 파일이 없는 이력은 아무것도 그리지 않는다.
+function EvidenceMark({ item, name, value, evidence }: { item: ReadyItem; name: string; value?: EvidenceRef; evidence?: EvidenceActions }) {
+  const pending = evidence?.pending?.get(item.entry);
+  const attach = evidence?.attach;
+  if (!value && !pending && !attach) return null;
+  const pick = (label: string, aria: string) => attach && <label className={result.evidence_pick}>
+    {label}<input type="file" accept={evidence_accept} className={result.sr_only} aria-label={aria}
+      onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) attach(item, file); }} />
+  </label>;
+  const opening = value && evidence?.opening?.id === value.id ? evidence.opening : null;
+  return <span className={result.evidence} data-evidence={item.key}>
+    {pending?.status === "uploading" ? <small data-evidence-state="uploading">올리는 중 · {pending.name}</small>
+      : pending?.status === "failed" ? <>
+        <small data-evidence-state="failed" role="alert">{pending.message ?? "올리지 못했어요"} · {pending.name}</small>
+        {evidence?.retry && pending.retryable !== false && <button type="button" className={result.evidence_action} onClick={() => evidence.retry!(item.entry)}>다시 시도</button>}
+      </> : null}
+    {value ? <>
+      {evidence?.open ? <button type="button" className={result.evidence_file} data-evidence-open={value.id} title={value.name}
+        aria-label={`증빙 열기 · ${value.name} · ${name}`} onClick={() => evidence.open!(value)}>{value.name}</button>
+        : <span className={result.evidence_file} title={value.name}>{value.name}</span>}
+      {opening?.status === "opening" && <small>여는 중</small>}
+      {opening?.status === "failed" && <small role="alert">{opening.message ?? "열지 못했어요"}</small>}
+      {pending?.status !== "uploading" && pick("교체", `증빙 교체 · ${name}`)}
+    </> : pending?.status !== "uploading" && pick("증빙 첨부", `증빙 첨부 · ${name}`)}
+  </span>;
+}
+
+// ‘준비 상태’ 칸 하나(2026-12-08 표시 정리). set_ready가 있으면(지금 검토) 체크 칸과 ‘미완료’/‘완료’ 글자, 없으면(저장한 결과) 저장 당시 상태를
+// 읽기 전용 상자와 글자로 보인다. 저장 당시 기록이 없는 예전 이력(value undefined)은 그리지 않는다(‘미완료’로 단정하지 않는다).
+// 체크 칸의 화면 읽기 이름은 ‘준비 완료 · 서류명(행 이름)’이라 같은 이름의 서류끼리도 구별되고, 체크 여부는 체크 칸 상태로 읽힌다(보이는 글자는 중복 낭독하지 않음).
+// 글자도 같은 label 안이라 눌러도 이 서류만 바뀐다. set_ready에는 그 항목의 기록(entry, 대상 범위 포함)을 넘긴다.
+export const ready_word = (value: boolean) => (value ? "완료" : "미완료");
+function ReadyMark({ item, name, value, set_ready }: { item: ReadyItem; name: string; value?: boolean; set_ready?: (entry: string, value: boolean) => void }) {
+  const item_key = item.key;
+  const state = value ? "done" : "open";
+  if (set_ready) return <label className={result.ready} data-ready-state={state} data-ready-item={item_key}>
+    <input type="checkbox" checked={!!value} aria-label={`준비 완료 · ${name}`} onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
+    <span aria-hidden="true">{ready_word(!!value)}</span>
+  </label>;
+  if (value === undefined) return null;
+  return <span className={result.ready_saved} data-ready-saved={state} data-ready-state={state} data-ready-item={item_key}>
+    <span className={result.ready_box} aria-hidden="true">{value ? "✓" : ""}</span>
+    <span>{ready_word(value)}</span><span className={result.sr_only}> · {name}</span>
+  </span>;
+}
+
+// 서류 단위 항목의 진행 수. 분모는 지금 체크할 수 있는 하위 서류 수(ready_items, 대상을 구별할 수 없는 서류 제외), 분자는 그중 완료 수.
+// recorded: 저장한 결과에 그 항목들의 준비 상태 기록이 하나라도 있는지(없으면 예전 이력의 ‘기록 없음’).
+function ready_progress(row: SnapshotRow, items: readonly ReadyItem[]) {
+  const ready_of = new Map((row.documents ?? []).flatMap((doc) => (doc.id ? [[ready_key(row.id, doc.id), doc.ready] as const] : [])));
+  const values = items.map((item) => ready_of.get(item.key));
+  return { done: values.filter(Boolean).length, total: items.length, recorded: values.some((value) => value !== undefined) };
+}
+
+function SfaPreparationList({ docs, row, items, shared_timing, set_ready, evidence }: {
+  docs: SnapshotDocument[]; row: SnapshotRow; items: Map<string, ReadyItem>; shared_timing?: string;
+  set_ready: (entry: string, value: boolean) => void; evidence?: EvidenceActions;
+}) {
+  const progress = ready_progress(row, [...items.values()]);
+  return <div data-doc-kind="all">
+    <div className={result.prep_heading}>
+      <h4>준비 자료 · <span data-prep-count>{progress.done}/{progress.total} 완료</span></h4>
+      {shared_timing && <small>{shared_timing}</small>}
+    </div>
+    <ul className={result.prep_list}>{docs.map((doc) => {
+      const item = doc.id ? items.get(ready_key(row.id, doc.id)) : undefined;
+      return <li key={doc.id ?? doc.name} data-doc={doc.id}>
+        {item ? <label className={result.prep_label} data-ready-state={doc.ready ? "done" : "open"} data-ready-item={item.key}>
+          <input type="checkbox" checked={!!doc.ready} aria-label={`준비 완료 · ${doc.name} (${row.name})`}
+            onChange={(event) => set_ready(item.entry, event.currentTarget.checked)} />
+          <strong>{doc.name}</strong>
+          <span className={result.prep_state} aria-hidden="true">{ready_word(!!doc.ready)}</span>
+        </label> : <strong className={result.prep_unavailable}>{doc.name}</strong>}
+        <small>{[doc.owner, shared_timing ? undefined : doc.timing, item ? undefined : "준비 필요", doc.reference].filter(Boolean).join(" · ")}</small>
+        {item && <EvidenceMark item={item} name={`${doc.name} (${row.name})`} value={doc.evidence} evidence={evidence} />}
+      </li>;
+    })}</ul>
+  </div>;
 }
 
 // 체크리스트 스냅샷을 그린다. 지금 검토와 저장한 검토 결과(내 검토 이력)가 같은 화면을 쓴다.
 // go_question이 없으면(저장한 결과) ‘답이 필요한 질문’은 버튼 대신 글로만 보인다.
-export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, children }: {
+// set_ready가 있으면(지금 검토) ‘준비 완료’를 체크 칸으로, 없으면(저장한 결과) 저장 당시 상태를 읽기 전용으로 보인다.
+export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, set_ready, evidence, children }: {
   snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
-  actions?: ReactNode; go_question?: (id: string) => void; children?: ReactNode;
+  actions?: ReactNode; go_question?: (id: string) => void; set_ready?: (entry: string, value: boolean) => void;
+  evidence?: EvidenceActions; children?: ReactNode;
 }) {
   const { groups, tasks, basis, reasons, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
-  const overlaps = rows.filter((row) => filters.filter((item) => item !== "전체" && row_matches(row, item)).length > 1);
+  const overlaps = filter_overlaps(rows);
   const unanswered = snapshot.unanswered.length;
   const source = snapshot.classification_source;
   // 판정 대기 종류가 있는 국가(싱가포르)만 3구분 요약을 보인다. 예전 스냅샷(종류 없음)과 프랑스는 그대로.
   const split = checklist_split(rows);
+  // 저장한 결과에 ‘준비 완료’ 기록이 없음(이 기능 이전의 이력): 체크할 항목이 있는데 어느 항목에도 기록이 없다.
+  const ready_unrecorded = !set_ready && rows.some((row) => ready_items(row).length)
+    && !rows.some((row) => row.ready !== undefined || row.documents?.some((doc) => doc.ready !== undefined));
 
   return <>
     <section className={styles.card}>
@@ -80,14 +193,15 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         </div>
       </div>
       {overlaps.length > 0 && <p className={`${styles.note} ${result.overlap_note}`} data-filter-overlap>
-        <small>{overlaps.map((row) => `${row.name.replace(/ \(.*\)$/, "")}: ${filters.filter((item) => item !== "전체" && row_matches(row, item)).join("·")}`).join(" / ")}
+        <small>{overlaps.map(({ row, filters: shared }) => `${overlap_name(row)}: ${shared.join("·")}`).join(" / ")}
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
-      <p className={styles.note}>{official_label
-        ? `‘${official_label}’ 표시가 있는 항목만 공식 자료로 판정했습니다. 나머지 서류 목록과 적용 상태는 시연 예시입니다.`
-        : "서류 목록과 적용 상태는 시연 예시입니다. 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룹니다."}</p>
+      <p className={styles.note}>{official_note(rows, official_label)}</p>
+      {set_ready && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
+        {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
+      {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
       {split && <div className={result.group} data-checklist-split>
-        <SplitList kind="ready" title="현재 준비할 서류" rows={split.ready} empty="지금 답으로 필수로 정해진 서류가 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
+        <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
         <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
         <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
       </div>}
@@ -96,12 +210,24 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         if (!visible.length) return null;
         return <div key={group.title} className={result.group}>
           <h3>{group.title} <span>{visible.length}</span></h3>
+          {/* 열 제목(보이는 안내만). 화면 읽기 프로그램은 각 체크 칸·버튼 이름에 서류명이 있어 열 제목 없이도 구별한다. */}
+          <div className={result.col_head} aria-hidden="true" data-col-head>
+            <span className={result.col_head_main}><span>서류·항목</span><span data-col="status">규제 판정</span><span data-col="owner">담당자</span></span>
+            <span data-col="ready">준비 상태</span>
+          </div>
           {visible.map((row) => {
             const need = row.waiting ?? [];
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
-            return <details key={row.id} className={result.row} data-row={row.id}
-              open={(row.official && row.status === "필수") || need.length ? true : undefined}>
+            const items = ready_items(row);
+            const item_of = new Map(items.map((item) => [item.key, item]));
+            const by_doc = items.length > 0 && !!row.documents?.length;
+            const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready;
+            const first_timing = row.documents?.[0]?.timing;
+            const shared_timing = compact_sfa && first_timing && row.documents?.every((doc) => doc.timing === first_timing) ? first_timing : undefined;
+            return <div key={row.id} className={result.row_line} data-row-line={row.id}>
+            <details className={result.row} data-row={row.id} data-compact-sfa={compact_sfa ? true : undefined}
+              open={(row.official && row.status === "필수") || need.length || row.conflicts?.length ? true : undefined}>
             <summary>
               <b className={result.row_name}><span className={result.arrow} aria-hidden="true">›</span>{row.name}{row.official && <OfficialTag label={row.official_label} />}</b>
               <span className={result.status} data-status={row.status}>{row.status}</span>
@@ -112,8 +238,14 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                 </small>)}
                 {need.length > 0 && <small data-need-count>답이 필요한 질문 {need.length}개</small>}
               </span>}
+              {row.conflicts?.length ? <span className={result.row_marks}><small data-conflict-mark>제품 정보 불일치 {row.conflicts.length}건</small></span> : null}
             </summary>
             <div className={result.row_detail}>
+              {/* 제품 관리 확인값 충돌: 검토 답으로 덮어쓰지 않고 제품 관리에서 고친다(질문 없음). */}
+              {row.conflicts?.length ? <div className={result.documents} data-conflicts role="note">
+                <h4>판정 대기 · 제품 정보 불일치</h4>
+                <ul>{row.conflicts.map((text) => <li key={text} data-conflict>{text}</li>)}</ul>
+              </div> : null}
               {need.length > 0 && <div className={result.documents} data-waiting-questions>
                 <h4>답이 필요한 질문 · 답하면 이 항목이 갱신돼요</h4>
                 <ul>{need.map(({ label, text, target }) => <li key={target}>
@@ -122,7 +254,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                   </button> : <span className={result.question_link} data-saved-need><small>{label}</small><span>{text}</span></span>}
                 </li>)}</ul>
               </div>}
-              <p><b>준비 시점</b> {row.timing}</p>
+              {!shared_timing && <p><b>준비 시점</b> {row.timing}</p>}
               <p>{row.reason}</p>
               {row.units && <div className={result.documents}>
                 <h4>판정 단위별 결과</h4>
@@ -135,14 +267,25 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
               </div>}
               {row.documents && <div className={result.documents}>
                 {/* 서류 종류(kind)가 있으면 제출 서류와 준비 업무를 나눠 보인다. 없으면(예전 저장 이력·육류 평가 자료) 한 목록. */}
-                {(row.documents.some((doc) => doc.kind) ? (["submit", "prep"] as const).map((kind) => ({
+                {compact_sfa ? <SfaPreparationList docs={row.documents} row={row} items={item_of} shared_timing={shared_timing} set_ready={set_ready} evidence={evidence} />
+                : (row.documents.some((doc) => doc.kind) ? (["submit", "prep"] as const).map((kind) => ({
                   kind, title: kind === "submit" ? "제출 서류 · 선적마다 동봉" : "준비 업무 · 수출 전에 확인(제출 서류 아님)",
                   docs: row.documents!.filter((doc) => (doc.kind ?? "submit") === kind),
                 })).filter((part) => part.docs.length) : [{ kind: "all", title: "준비할 자료 · 앱에서 준비 상태만 안내", docs: row.documents }]).map((part) => <div key={part.kind} data-doc-kind={part.kind}>
                   <h4>{part.title}</h4>
-                  <ul>{part.docs.map((doc) => <li key={doc.name}>
-                    <strong>{doc.name}</strong><small>{doc.owner}{doc.timing ? ` · ${doc.timing}` : ""} · 준비 필요{doc.reference ? ` · ${doc.reference}` : ""}</small>
-                  </li>)}</ul>
+                  <ul>{part.docs.map((doc) => {
+                    const item = by_doc && doc.id ? item_of.get(ready_key(row.id, doc.id)) : undefined;
+                    // 준비 완료 표시(체크 칸 또는 저장 당시 기록)가 있는 서류는 고정 문구 ‘준비 필요’를 빼고 담당자·시점·참고값만 둔다(2026-12-07).
+                    // 기록이 없는 예전 이력·체크할 수 없는 서류는 예전처럼 ‘준비 필요’를 보인다. 행의 판정 ‘필수’는 그대로다.
+                    const marked = !!item && (!!set_ready || doc.ready !== undefined);
+                    return <li key={doc.id ?? doc.name} data-doc={doc.id}>
+                      <strong>{doc.name}</strong><small>{[doc.owner, doc.timing, marked ? null : "준비 필요", doc.reference].filter(Boolean).join(" · ")}</small>
+                      {item && <span className={result.doc_marks}>
+                        <ReadyMark item={item} name={`${doc.name} (${row.name})`} value={doc.ready} set_ready={set_ready} />
+                        <EvidenceMark item={item} name={`${doc.name} (${row.name})`} value={doc.evidence} evidence={evidence} />
+                      </span>}
+                    </li>;
+                  })}</ul>
                 </div>)}
                 <p className={result.approval} role="note"><b>{row.approval_label ?? "실제 승인 여부"}</b> {row.approval}</p>
                 {row.submit && <a href={row.submit.url} target="_blank" rel="noreferrer">{row.submit.name} ↗</a>}
@@ -154,7 +297,9 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                 </p>)}
               </div>
             </div>
-          </details>;
+          </details>
+            <ReadyCell row={row} by_doc={by_doc} items={items} set_ready={set_ready} evidence={evidence} />
+          </div>;
           })}
         </div>;
       })}
@@ -164,13 +309,59 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
   </>;
 }
 
+// 행 오른쪽의 ‘준비 상태’ 칸(접힌 행에서도 보인다, 2026-12-08 표시 정리). 체크 대상은 기존 ready_items 그대로다.
+//   - 행 단위 항목(CI·PL 등): 체크 칸 + ‘미완료’/‘완료’(저장한 결과는 저장 당시 상태). 증빙 칸도 여기(준비 상태 아래)에 둔다.
+//   - 서류 단위 항목: ‘n/m 완료’만(서류별 체크 칸과 증빙은 펼친 행의 서류 목록에 있다).
+//   - 체크 대상이 없는 행(판정 대기·해당 없음 등): ‘—’. 저장한 결과에 준비 상태 기록이 없으면 ‘기록 없음’(미완료로 보이지 않는다).
+function ReadyCell({ row, by_doc, items, set_ready, evidence }: {
+  row: SnapshotRow; by_doc: boolean; items: ReadyItem[]; set_ready?: (entry: string, value: boolean) => void; evidence?: EvidenceActions;
+}) {
+  const unrecorded = <small className={result.ready_unrecorded} data-ready-unrecorded-cell={row.id}>기록 없음<span className={result.sr_only}> · {row.name}</span></small>;
+  // 준비 체크 도입 전 형식의 저장 이력: ‘필수’ 행에 하위 서류는 있지만 서류 ID·ready가 모두 없다(예: 예전 프랑스 COMP).
+  // 지금 형식의 ‘필수’ 서류는 모두 ID가 있으므로, 이 경우는 체크 대상이 아니라 기록이 없는 것으로 보고 ‘기록 없음’을 보인다(저장 데이터는 그대로).
+  if (!items.length && !set_ready && row.status === "필수" && row.documents?.length
+    && row.documents.every((doc) => !doc.id && doc.ready === undefined)) return <span className={result.ready_cell} data-ready-cell={row.id}>{unrecorded}</span>;
+  if (!items.length) return <span className={result.ready_cell} data-ready-cell={row.id}>
+    <span className={result.ready_none} data-ready-none={row.id}><span aria-hidden="true">—</span><span className={result.sr_only}>준비 상태 체크 대상 아님 · {row.name}</span></span>
+  </span>;
+  if (!by_doc) return <span className={result.ready_cell} data-ready-cell={row.id}>
+    {!set_ready && row.ready === undefined ? unrecorded : <ReadyMark item={items[0]} name={row.name} value={row.ready} set_ready={set_ready} />}
+    <EvidenceMark item={items[0]} name={row.name} value={row.evidence} evidence={evidence} />
+  </span>;
+  const progress = ready_progress(row, items);
+  if (!set_ready && !progress.recorded) return <span className={result.ready_cell} data-ready-cell={row.id}>{unrecorded}</span>;
+  return <span className={result.ready_cell} data-ready-cell={row.id}>
+    <small className={result.ready_count} data-ready-count={row.id} data-ready-state={progress.done === progress.total ? "done" : "open"}>
+      {progress.done}/{progress.total} 완료<span className={result.sr_only}> · {row.name}</span>
+    </small>
+  </span>;
+}
+
+// 저장한 결과의 행 ‘준비 상태’ 칸 값(2026-12-09, PDF 출력용). 위 ReadyCell의 저장한 결과(set_ready 없음) 분기와 같은 규칙이다
+// (회귀 시험 regulations_history_print_test.mts가 두 결과를 대조한다): 체크 대상 없음 ‘—’, 기록 없는 예전 이력 ‘기록 없음’, 행 단위 완료/미완료, 서류 단위 n/m 완료.
+export type SavedReadyCell = { kind: "none" } | { kind: "unrecorded" } | { kind: "row"; value: boolean } | { kind: "count"; done: number; total: number };
+export function saved_ready_cell(row: SnapshotRow): SavedReadyCell {
+  const items = ready_items(row);
+  if (!items.length && row.status === "필수" && row.documents?.length && row.documents.every((doc) => !doc.id && doc.ready === undefined)) return { kind: "unrecorded" };
+  if (!items.length) return { kind: "none" };
+  if (!row.documents?.length) return row.ready === undefined ? { kind: "unrecorded" } : { kind: "row", value: row.ready };
+  const progress = ready_progress(row, items);
+  return progress.recorded ? { kind: "count", done: progress.done, total: progress.total } : { kind: "unrecorded" };
+}
+// 서류 하나의 저장 당시 준비 상태(서류 단위 항목). 체크 대상이 아니면 null, 기록이 없으면 undefined.
+export function saved_doc_ready(row: SnapshotRow, doc: SnapshotDocument): boolean | undefined | null {
+  const items = ready_items(row);
+  if (!items.length || !row.documents?.length || !doc.id || !items.some((item) => item.key === ready_key(row.id, doc.id!))) return null;
+  return doc.ready;
+}
+
 // 3구분 요약의 한 묶음. 행 이름·상태만 보이고, 서류·근거는 아래 행을 펼쳐 본다.
 function SplitList({ kind, title, rows, empty }: { kind: string; title: string; rows: ChecklistRow[]; empty: string }) {
   if (!rows.length && !empty) return null;
   return <div data-split={kind}>
     <h3>{title} <span>{rows.length}</span></h3>
     {rows.length ? <ul>{rows.map((row) => <li key={row.id} data-split-row={row.id}>
-      {row.name}{row.wait_kind === "official" ? " · 현지 수입자/SFA 확인 필요" : ""}
+      {row.name}{row.wait_kind === "official" ? " · 현지 수입자/SFA 확인 필요" : row.wait_kind === "conflict" ? " · 제품 정보 불일치" : ""}
       {row.documents?.length ? <small> — {row.documents.map((doc) => doc.name).join(", ")}</small> : null}
     </li>)}</ul> : <p className={styles.note}>{empty}</p>}
   </div>;

@@ -23,7 +23,7 @@ function Upload({ code }: { code: string }) {
   return <Link href={`/products/${code}/edit?upload=1`} className={cx(ui.btnSmallPrimary)}>자료 올리기</Link>;
 }
 
-/** 11/29: 한 줄에 버튼이 너무 많아 [자료 올리기] 옆 메뉴 하나로 묶음 — 직접 입력(탭별) · 바로 못 모아요(이유 고르면 "기다리는 중", 해당 없음이면 할 일에서 빠짐) */
+/** 11/29: 한 줄에 버튼이 너무 많아 [자료 올리기] 옆 메뉴 하나로 묶음 — 직접 입력(탭별) · 바로 못 모읍니다(이유 고르면 "기다리는 중", 해당 없음이면 할 일에서 빠짐) */
 function MoreMenu({ code, keys, tabs }: { code: string; keys: string[]; tabs: FormTab[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -233,7 +233,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
           {more ? '접기' : `나머지 ${hidden}줄 더 보기`}
         </button>
       )}
-      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-amber-200 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라와요.</p>}
+      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-amber-200 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라옵니다.</p>}
     </section>
   );
 }

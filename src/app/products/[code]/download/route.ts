@@ -1,5 +1,5 @@
 // 엑셀 내려받기 (Claude): ?external=1&parts=...
-import { get_product_detail } from '@/features/products/data';
+import { get_product_detail, product_read_error_message, product_read_status } from '@/features/products/data';
 import { summary_workbook } from '@/features/products/excel';
 
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -12,7 +12,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ code: st
     });
   }
   const { code } = await params;
-  const d = await get_product_detail(code);
+  // 12/9 PR #46 리뷰: 로그인 만료 · 팀원 아님 · 인증 서버 장애를 각각 안내 (예전엔 500)
+  let d;
+  try { d = await get_product_detail(code); }
+  catch (e) {
+    return new Response(product_read_error_message(e), { status: product_read_status(e), headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
   if (!d) return new Response('제품을 찾을 수 없음', { status: 404 });
   const url = new URL(req.url);
   const external = url.searchParams.get('external') === '1';

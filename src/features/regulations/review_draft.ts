@@ -21,14 +21,24 @@
 //   - 2026-12-05 보완(선택 필드, 판본 2 그대로): shown = 답할 때 화면에 보인 질문 문구(답과 같은 키), flow.trail = ②에서 질문을 연 순서.
 //     복원할 때 문구는 복원된 답이 있는 질문에만 잇는다(비운 답의 문구는 버린다). 두 필드가 없는 예전 초안은 문구 기록 없음·방문 기록 없음으로 연다
 //     (기록되지 않은 AI 문구를 추정해 채우지 않는다).
+//   - 2026-12-06 보완(선택 필드): shown[].template = 대상 자리를 비운 AI 문장. text(답한 순간의 문장)는 순서가 바뀌어도 그대로 저장·복원하고,
+//     편집 화면 제목만 template + 지금 구성품 번호로 다시 만든다. template이 없는 기록은 그대로 열린다.
+//   - 2026-12-07 보완(선택 필드, 판본 2 그대로): ready = ③에서 ‘준비 완료’로 체크한 서류 키(ready_checks.ts). 국가별 초안마다 따로이고
+//     공통 답처럼 다른 국가 초안에 복사하지 않는다. 없으면(예전 초안·전부 해제) 미체크로 연다. 제품 정보가 바뀌어 답을 다시 묻는 경우에도
+//     체크는 그대로 둔다(판정이 ‘필수’가 아니게 된 항목은 화면·결과 저장에 보이지 않을 뿐 지우지 않는다).
+//     단, 대상 구성품·봉지가 정해지는 서류는 기록에 대상 범위가 있어 복원한 답으로 대상이 달라졌으면 그 기록만 잇지 않는다(ready_checks.ts).
 import type { Country } from "@/lib/workspace_navigation";
 import type { Answer, Answers, ReviewProduct, Texts } from "./screening";
-import { apply_choice, keep_shown, type ReviewInput, type Shown, type ShownWording } from "./review_input";
+import { apply_choice, keep_shown, recorded_wording, type ReviewInput, type Shown, type ShownWording } from "./review_input";
 import { meat_fat_question_id, review_questions, small_amount_question_id } from "./sfa_meat_fat";
-import { fr_part_question_ids, fr_product_question_ids } from "./eu_composite";
+import { fr_ids, fr_part_question_ids, fr_product_question_ids, restored_entry_choice } from "./eu_composite";
 import { steam_question_id } from "./screening";
-import { sg_facts } from "./sg_rules";
+import { sg_facts, sg_heating_purpose } from "./sg_rules";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
+import { parse_ready, prune_for, type ReadyKeys } from "./ready_checks";
+import { canonical, hash, heating_basis, part_basis, part_refs, steam_basis } from "./part_identity";
+
+export { part_basis, part_refs, steam_basis };
 
 export type CountryCode = Country["code"];
 export const draft_countries: CountryCode[] = ["sg", "fr"];
@@ -48,9 +58,13 @@ export type DraftPayload = {
   steam: string | null;
   steams?: Record<string, string>;
   composition: string;
+  // 싱가포르 안전 가열 답을 남길 때만 저장하는 제품 규격 근거 해시.
+  heating_basis?: string;
   // 구성품 참조 → ‘양|단위|수량’(2026-12-04 보완). 같은 근거의 동명 구성품끼리 양을 맞바꿔도 배합 변화를 잡는다. 없으면 예전 v2 초안.
   amounts?: Record<string, string>;
   flow: { reached: FlowStage; view: FlowStage; current: DraftKey | null; index: number; trail?: DraftKey[] };
+  // ③ ‘준비 완료’로 체크한 서류 키(2026-12-07 보완, 정렬). 없으면 미체크(예전 초안 포함).
+  ready?: string[];
   // 구성품을 구별할 수 없어 저장하지 못한 답의 수(같은 이름 구성품 · ID 없음)
   skipped: number;
   // 저장 순서(화면이 보낼 때 붙인다): 같은 페이지(client)에서 더 예전 순번의 초안은 DB가 무시한다.
@@ -61,9 +75,15 @@ export type StoredDraft = { country: CountryCode; draft: unknown; updated_at: st
 // 복원 결과. resumed: 진행한 흔적(답·단계)이 있는 국가 초안과 저장 시각.
 // recheck: 다시 확인할 답 수. changed는 제품 정보(구성품 근거·배합)가 바뀌어, unmatched는 어느 구성품의 답인지 확신할 수 없어 비운 답(질문마다 한 번).
 export type Recheck = { changed: number; unmatched: number };
+export type ReadyByCountry = Partial<Record<CountryCode, ReadyKeys>>;
 export type RestoredReview = {
   input: ReviewInput;
   flows: Partial<Record<CountryCode, ReviewFlow>>;
+  // 국가별 ‘준비 완료’ 체크(지금 답으로 대상이 바뀐 서류의 기록을 뺀 값)
+  ready: ReadyByCountry;
+  // 위 정리로 기록이 빠진 국가의 초안 값(DB에 있던 그대로). remember_loaded가 이 값을 ‘알고 있는 초안’으로 둬,
+  // 다음 자동 임시 저장이 사용자 입력 없이 정리된 초안을 그 국가에만 한 번 보낸다. 빠진 기록이 없는 국가는 넣지 않는다.
+  ready_loaded?: ReadyByCountry;
   resumed: Partial<Record<CountryCode, string>>;
   recheck: Partial<Record<CountryCode, Recheck>>;
 };
@@ -71,57 +91,13 @@ export type RestoredReview = {
 const stages: FlowStage[] = ["hs", "traits", "result"];
 const answer_values: Answer[] = ["yes", "no", "unknown", "managed"];
 
-// 구성품 참조(구성품 순서와 같은 배열). null이면 이 제품 안에서 구별할 수 없는 구성품이다.
-export function part_refs(product: Pick<ReviewProduct, "parts">): (string | null)[] {
-  const ids = new Map<string, number>();
-  const names = new Map<string, number>();
-  for (const part of product.parts) {
-    if (part.id) ids.set(part.id, (ids.get(part.id) ?? 0) + 1);
-    names.set(part.name, (names.get(part.name) ?? 0) + 1);
-  }
-  return product.parts.map((part) => {
-    if (part.id && ids.get(part.id) === 1) return `id:${part.id}`;
-    if (!part.id && names.get(part.name) === 1) return `name:${part.name}`;
-    return null;
-  });
-}
 
 // 질문 ID가 속한 국가. 공통 답이면 null.
 export function id_country(id: string): CountryCode | null {
   return id.startsWith("sg_") ? "sg" : id.startsWith("fr_") ? "fr" : null;
 }
 
-// 검토 근거 해시(53비트 FNV 계열 cyrb53). 같은 근거면 같은 값, 원문은 남기지 않는다. 키 순서를 정렬해 응답 형식(필드 순서)에 흔들리지 않게 한다.
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value as object).sort().map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value ?? null);
-}
-function hash(text: string) {
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
 type Part = ReviewProduct["parts"][number];
-// 칸의 값과 상태만 쓴다(칸 이름·구성품 ID·표시 문구는 응답 형식마다 달라 근거로 보지 않는다).
-const field_basis = (field?: { value?: unknown; status?: unknown } | null) => field ? { value: field.value ?? null, status: field.status ?? null } : null;
-// 구성품의 검토 근거: 동물성 원료·육류·유지·가공 원료 질문이 기대는 정보.
-export function part_basis(part: Part) {
-  return hash(canonical({ name: part.name, tree: part.ingredient_tree ?? null, ingredients: field_basis(part.ingredients), animal: field_basis(part.animal_field) }));
-}
-export function steam_basis(part: Part) {
-  const state = part.steamed;
-  return hash(canonical({ kind: state.kind, value: state.kind === "confirmed" ? state.value : null,
-    field: "field" in state ? field_basis(state.field) : null }));
-}
 // 배합: 구성품 근거와 양의 묶음(순서 무관). 완제품 소량 함유처럼 구성품 전체에 기대는 답의 근거.
 //   근거만으로 묶으므로 근거가 같은 구성품(이름·원재료·확인값이 같은 동명 구성품)끼리 양을 맞바꾸면 같은 값이 된다. 그래서 구성품별 양(amounts)을 따로 둔다.
 export function composition_basis(product: Pick<ReviewProduct, "parts">) {
@@ -181,7 +157,7 @@ function to_key(id: string, table: ReturnType<typeof id_table>, refs: (string | 
 }
 
 // 지금 화면의 입력에서 한 국가의 초안을 만든다. 공통 답 + 그 국가의 답·글자 입력 + 그 국가의 진행 위치.
-export function encode_draft(product: ReviewProduct, country: CountryCode, input: ReviewInput, flow: ReviewFlow = start_flow): DraftPayload {
+export function encode_draft(product: ReviewProduct, country: CountryCode, input: ReviewInput, flow: ReviewFlow = start_flow, ready?: ReadyKeys): DraftPayload {
   const refs = part_refs(product);
   const table = id_table(product);
   let skipped = 0;
@@ -209,14 +185,16 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
     const owner = id_country(id);
     if (owner && owner !== country) return [];
     const key = to_key(id, table, refs);
-    return key ? [{ ...key, text: wording.text, by: wording.by }] : [];
+    return key ? [{ ...key, ...recorded_wording(wording) }] : [];
   });
   const trail = (flow.trail ?? []).flatMap((id) => { const key = to_key(id, table, refs); return key ? [key] : []; });
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), ...(shown.length ? { shown } : {}), parts,
     steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product), amounts,
+    ...(country === "sg" && input.answers[sg_heating_purpose] ? { heating_basis: heating_basis(product, refs) } : {}),
     flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, table, refs) ?? null : null, index: flow.index,
       ...(trail.length ? { trail } : {}) },
+    ...(ready?.length ? { ready: [...new Set(ready)].sort() } : {}),
     skipped,
   };
 }
@@ -234,26 +212,50 @@ export function parse_draft(value: unknown): DraftPayload | null {
   if (typeof draft.composition !== "string" || !draft.parts || typeof draft.parts !== "object") return null;
   const flow = draft.flow;
   if (!flow || !stages.includes(flow.reached) || !stages.includes(flow.view) || typeof flow.index !== "number") return null;
+  const ready = parse_ready(draft.ready);
   return {
     v: 2,
     answers: draft.answers.filter((item) => is_key(item) && answer_values.includes(item.value)),
     texts: draft.texts.filter((item) => is_key(item) && typeof item.value === "string"),
     ...(Array.isArray(draft.shown) ? { shown: draft.shown.filter((item) => is_key(item) && typeof item.text === "string" && item.text.length <= 300
-      && (item.by === "ai" || item.by === "base")).map(({ q, part, text, by }) => ({ q, ...(part !== undefined ? { part } : {}), text, by })) } : {}),
+      && (item.by === "ai" || item.by === "base") && (item.template === undefined || (typeof item.template === "string" && item.template.length <= 300)))
+      .map(({ q, part, text, by, template }) => ({ q, ...(part !== undefined ? { part } : {}), ...recorded_wording({ text, by, template }) })) } : {}),
     parts: Object.fromEntries(Object.entries(draft.parts).filter(([, v]) => typeof v === "string")),
     steam: typeof draft.steam === "string" ? draft.steam : null,
     ...(draft.steams && typeof draft.steams === "object" ? { steams: Object.fromEntries(Object.entries(draft.steams).filter(([, v]) => typeof v === "string")) } : {}),
     composition: draft.composition,
+    ...(typeof draft.heating_basis === "string" ? { heating_basis: draft.heating_basis } : {}),
     ...(draft.amounts && typeof draft.amounts === "object" ? { amounts: Object.fromEntries(Object.entries(draft.amounts).filter(([, v]) => typeof v === "string")) } : {}),
     flow: { reached: flow.reached, view: flow.view, current: is_key(flow.current) ? flow.current : null, index: Math.max(0, Math.floor(flow.index)),
       ...(Array.isArray(flow.trail) ? { trail: flow.trail.filter(is_key).slice(0, 200) } : {}) },
+    ...(ready?.length ? { ready } : {}),
     skipped: typeof draft.skipped === "number" ? draft.skipped : 0,
   };
 }
 
+// 예전 프랑스 경로 답(fr_eu_entry, 2026-12-07 이전) 옮기기. 그 질문은 ‘프랑스로 처음 들어와 EU에서 판매’ 하나로 물어
+// ‘아니에요’가 다른 회원국 최초 입국(판매)인지 경유인지 구별할 수 없다.
+//   - 예 → EU 판매(fr_eu_purpose 예) + 프랑스 최초 입국(fr_first_entry 예)으로 옮기고, 그때 묻지 않은 수입통관 회원국(fr_clearance)만 다시 묻는다.
+//   - 아니에요·모름 → 옮기지 않고 EU 판매·경유(fr_eu_purpose)부터 다시 묻는다.
+//   - 다른 답·글자 입력·준비 완료 체크는 그대로 둔다. 예전 질문 문구 기록은 새 질문에 붙이지 않는다(저장된 이력 스냅샷은 그대로라 저장 당시 문구로 보인다).
+// recheck: 다시 물을 질문 ID(없으면 null).
+export function migrate_legacy_route(draft: DraftPayload): { draft: DraftPayload; recheck: string | null } {
+  const legacy = draft.answers.find((item) => item.q === fr_ids.legacy_entry && !item.part);
+  if (!legacy) return { draft, recheck: null };
+  const answers = draft.answers.filter((item) => item.q !== fr_ids.legacy_entry);
+  const has = (q: string) => answers.some((item) => item.q === q && !item.part);
+  if (legacy.value === "yes") {
+    if (!has(fr_ids.purpose)) answers.push({ q: fr_ids.purpose, value: "yes" });
+    if (!has(fr_ids.first_entry)) answers.push({ q: fr_ids.first_entry, value: "yes" });
+  }
+  const shown = draft.shown?.filter((item) => item.q !== fr_ids.legacy_entry);
+  const recheck = legacy.value === "yes" ? (has(fr_ids.clearance) ? null : fr_ids.clearance) : (has(fr_ids.purpose) ? null : fr_ids.purpose);
+  return { draft: { ...draft, answers, ...(shown ? { shown } : {}) }, recheck };
+}
+
 // 진행한 흔적이 있는 초안인지(① 첫 화면 그대로면 ‘이어서 검토’ 안내를 하지 않는다).
 export function has_progress(draft: DraftPayload) {
-  return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs";
+  return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs" || (draft.ready?.length ?? 0) > 0;
 }
 
 // 한 답의 의존 답을 비운다(그 답은 그대로 둔다). 답 변경 함수(apply_choice)가 비우는 범위와 같다.
@@ -286,7 +288,8 @@ function resolver(product: ReviewProduct, refs: (string | null)[]) {
 }
 
 // 구성품 답에 의존하는 완제품 답: 배합(구성품 구성·양)이 바뀌면 다시 확인한다.
-const composition_dependents = new Set([small_amount_question_id, ...sg_product_kinds, "fr_plant", "fr_character"]);
+//   프랑스 완제품의 원료 종류 답(육제품·첨가물·뼈 유래·젤라틴 캡슐, 2026-12-07 2차)도 구성품이 바뀌면 다시 묻는다(예: 치즈 소스 → 새 ID의 육가공 소스).
+const composition_dependents = new Set([small_amount_question_id, ...sg_product_kinds, "fr_plant", "fr_character", "fr_meat", "fr_minor", "fr_bone", "fr_capsule", "fr_residue"]);
 
 type DraftRead = {
   decode: <T>(items: (DraftKey & { value: T })[], keep: (id: string) => boolean) => Record<string, T>;
@@ -342,6 +345,7 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
     if (!item.part) {
       if (product_question_ids.has(item.q)) {
         if (composition_changed && composition_dependents.has(item.q)) { dropped.add(item.q); return null; }
+        if (item.q === sg_heating_purpose && draft.heating_basis !== heating_basis(product, refs)) { dropped.add(item.q); return null; }
         return item.q;
       }
       // 구성품 참조 없이 질문 종류·순번만 남은 답(예: steam, animal_0): 주인을 알 수 없어 잇지 않고 다시 묻는다.
@@ -396,8 +400,10 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   const drafts = stored
     .map((row) => ({ country: row.country, updated_at: row.updated_at, draft: parse_draft(row.draft) }))
     .filter((row): row is { country: CountryCode; updated_at: string; draft: DraftPayload } => !!row.draft && draft_countries.includes(row.country))
+    // 예전 프랑스 경로 답을 새 경로 질문으로 옮긴다(migrate_legacy_route). 다시 물을 질문은 아래에서 재확인으로 센다.
+    .map((row) => { const moved = migrate_legacy_route(row.draft); return { ...row, draft: moved.draft, route_recheck: moved.recheck }; })
     .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
-  const restored: RestoredReview = { input: { answers: {}, texts: {} }, flows: {}, resumed: {}, recheck: {} };
+  const restored: RestoredReview = { input: { answers: {}, texts: {} }, flows: {}, ready: {}, resumed: {}, recheck: {} };
   if (!drafts.length) return restored;
 
   // 공통 답: 가장 최근 초안의 것. 지금 제품 관리가 확인한 구성품의 동물성 원료 답은 제품 관리 값이 우선하므로 지운다.
@@ -412,12 +418,18 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   const texts: Texts = {};
   // 문구: 공통 답의 문구는 가장 최근 초안에서, 국가별 답의 문구는 그 국가 초안에서. 마지막에 복원된 답이 있는 질문만 남긴다.
   const shown: Shown = {};
-  for (const [id, wording] of Object.entries(latest_read.decode(shown_items(latest), (id) => id_country(id) === null))) shown[id] = { text: wording.text, by: wording.by };
+  for (const [id, wording] of Object.entries(latest_read.decode(shown_items(latest), (id) => id_country(id) === null))) shown[id] = recorded_wording(wording);
   const reviews: { country: CountryCode; draft: DraftPayload; current: string | null; dropped: Set<string>; unmatched: Set<string> }[] = [];
-  for (const { country, updated_at, draft } of drafts) {
+  for (const { country, updated_at, draft, route_recheck } of drafts) {
     const read = draft === latest ? latest_read : read_one(product, refs, draft);
     const own_answers = read.decode(draft.answers, (id) => id_country(id) === country);
     const own_texts = read.decode(draft.texts, (id) => id_country(id) === country);
+    const entry = own_texts[fr_ids.first_entry_state];
+    if (entry !== undefined) {
+      const choice = restored_entry_choice(entry);
+      if (choice) own_texts[fr_ids.first_entry_state] = choice;
+      else delete own_texts[fr_ids.first_entry_state];
+    }
     const then_common = read.decode(draft.answers, (id) => id_country(id) === null);
     let local: ReviewInput = { answers: { ...common_answers, ...own_answers }, texts: own_texts };
     const before = { ...local.answers };
@@ -445,12 +457,14 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
         for (const id of Object.values(part_question_ids(product, product.parts[index]))) if (asked.has(id) && local.answers[id] === undefined) dropped.add(id);
       }
     }
+    if (route_recheck && country === "fr") dropped.add(route_recheck);
     for (const id of unmatched) dropped.delete(id);
     for (const [id, value] of Object.entries(local.answers)) if (id_country(id) === country) answers[id] = value;
     for (const [id, value] of Object.entries(local.texts)) if (id_country(id) === country) texts[id] = value;
-    for (const [id, wording] of Object.entries(read.decode(shown_items(draft), (id) => id_country(id) === country))) shown[id] = { text: wording.text, by: wording.by };
+    for (const [id, wording] of Object.entries(read.decode(shown_items(draft), (id) => id_country(id) === country))) shown[id] = recorded_wording(wording);
     restored.flows[country] = { reached: draft.flow.reached, view: draft.flow.view, current: read.current, index: draft.flow.index,
       ...(read.trail.length ? { trail: read.trail } : {}) };
+    if (draft.ready?.length) restored.ready[country] = draft.ready;
     if (has_progress(draft)) restored.resumed[country] = updated_at;
     reviews.push({ country, draft, current: read.current, dropped, unmatched });
   }
@@ -472,11 +486,19 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
   }
   const kept = keep_shown(shown, answers) ?? {};
   restored.input = Object.keys(kept).length ? { answers, texts, shown: kept } : { answers, texts };
+  // 준비 완료 체크: 복원한 답으로 대상이 바뀐 서류의 기록은 잇지 않는다(ready_checks.ts prune_for). 되살아나지 않도록 다음 자동 저장에서 초안에서도 빠진다.
+  for (const code of Object.keys(restored.ready) as CountryCode[]) {
+    const loaded = restored.ready[code]!;
+    const keys = prune_for(code, product, answers, texts, loaded);
+    if (keys === loaded) continue;
+    (restored.ready_loaded ??= {})[code] = loaded;
+    if (keys.length) restored.ready[code] = keys; else delete restored.ready[code];
+  }
   return restored;
 }
 
 // 문구 기록을 답과 같은 디코더로 읽는 형태로(키는 답과 같다)
-const shown_items = (draft: DraftPayload) => (draft.shown ?? []).map(({ text, by, ...key }) => ({ ...key, value: { text, by } as ShownWording }));
+const shown_items = (draft: DraftPayload) => (draft.shown ?? []).map(({ text, by, template, ...key }) => ({ ...key, value: recorded_wording({ text, by, template }) }));
 
 function without_answers(input: ReviewInput, ids: Set<string>): ReviewInput {
   if (![...ids].some((id) => id in input.answers)) return input;
@@ -498,4 +520,29 @@ export function restart_country(input: ReviewInput, country: CountryCode, other_
   for (const [id, value] of Object.entries(input.texts)) if (keep(id)) texts[id] = value;
   const shown = keep_shown(input.shown, answers);
   return shown && Object.keys(shown).length ? { answers, texts, shown } : { answers, texts };
+}
+
+// 자동 임시 저장(화면의 persist)이 보낼 국가별 초안. 진행 상태가 있거나 이미 알고 있는(불러오거나 맡긴) 국가 가운데, 마지막으로 알고 있는 값(known)과
+// 다른 초안만 고르고 known을 그 값으로 바꾼다. 같은 값이면 보내지 않는다. 화면과 시험이 같은 함수를 거친다(2026-12-06 분리).
+// ready: 국가별 ‘준비 완료’ 체크. 답을 바꾸지 않고 체크만 바꿔도 그 국가 초안이 달라져 저장된다.
+export function changed_drafts(product: ReviewProduct, input: ReviewInput, flows: Partial<Record<CountryCode, ReviewFlow>>,
+  known: Map<CountryCode, string>, ready: ReadyByCountry = {}): { country: CountryCode; payload: DraftPayload }[] {
+  const out: { country: CountryCode; payload: DraftPayload }[] = [];
+  for (const country of draft_countries) {
+    if (!flows[country] && !known.has(country) && !ready[country]?.length) continue;
+    const payload = encode_draft(product, country, input, flows[country], ready[country]);
+    const json = JSON.stringify(payload);
+    if (known.get(country) === json) continue;
+    known.set(country, json);
+    out.push({ country, payload });
+  }
+  return out;
+}
+// 불러온 초안을 known에 기록한다(불러온 값 그대로면 다시 보내지 않게). 복원한 답·진행 상태로 다시 만든 값을 쓴다.
+// ready: 복원 중 대상이 바뀌어 체크가 빠진 국가는 DB에 있던 체크(ready_loaded)로 기억해, 화면의 다음 자동 임시 저장이 그 국가 초안만 다시 보낸다.
+export function remember_loaded(product: ReviewProduct, rows: StoredDraft[], restored: RestoredReview, known: Map<CountryCode, string>) {
+  for (const row of rows) {
+    const ready = restored.ready_loaded?.[row.country] ?? restored.ready[row.country];
+    known.set(row.country, JSON.stringify(encode_draft(product, row.country, restored.input, restored.flows[row.country], ready)));
+  }
 }

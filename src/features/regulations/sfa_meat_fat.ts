@@ -12,10 +12,11 @@
 import type { Country } from "@/lib/workspace_navigation";
 import { fr_dependents, fr_review_questions } from "./eu_composite";
 import {
-  field_note, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
+  conflict_follow_up, conflict_note, field_note, part_label, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
 import { build_fact_sheet, fact_question_id, is_askable, product_fact, product_target, target_of } from "./sg_rule_engine";
-import { sg_fact_order, sg_facts, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
+import { sg_fact_order, sg_facts, sg_heating_purpose, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
+import { ready_targets } from "./part_identity";
 
 const faq = sg_sources.sfa_classification_faq;
 export const sfa_meat_fat_source = { name: faq.title, url: faq.url, checked_on: faq.checked_on, page_updated_on: faq.page_updated_on!, section: faq.section };
@@ -89,9 +90,10 @@ export function sfa_meat_fat_question(part: Part, answers: Answers): Question | 
   const known = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. `
     : !part.animal && part.egg === "yes" ? "제품 관리의 원재료(확인됨)에 알류 표시가 있어 동물성 원료가 있는 구성품이에요. " : "";
   return {
-    id: meat_fat_question_id(part), label: `${part.label}의 동물성 원료 종류 · 싱가포르 SFA`,
-    title: `${part.label}의 동물성 원료에 육류나 동물성 유지가 들어가나요?`,
-    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. 닭기름·라드·소기름·고기 분말처럼 육류나 동물성 지방·기름이 있으면 ‘들어가요’, 우유·달걀·꿀처럼 육류·유지가 아닌 원료만 있으면 ‘들어가지 않아요’입니다. 소량 함유 사례인지는 마지막에 완제품 기준으로 한 번 확인해요.`,
+    id: meat_fat_question_id(part), ...part_label(part.label, "동물성 원료 종류 · 싱가포르 SFA"),
+    // 제목·도움말은 규칙 데이터의 검토된 기본 질문 그대로(AI가 이 사실을 골라도 문장은 이것이다, sg_rules.ts wording reviewed)
+    title: sg_facts.meat_or_animal_fat.default_question.replace("{대상}", part.label),
+    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. ${sg_facts.meat_or_animal_fat.help}`,
     options: meat_fat_options,
   };
 }
@@ -114,11 +116,16 @@ export function sfa_small_amount_question(product: ReviewProduct, answers: Answe
 // 가공란 규칙 등 데이터로 만드는 구성품 질문(제목·도움말·선택지는 규칙 데이터의 기본값)
 function data_question(product: ReviewProduct, fact: RuleFact, part: Part | null): Question {
   const name = part ? part.label : product.name;
+  const heating = fact.id === sg_heating_purpose;
+  const label = `${fact.label} · ${heating ? "싱가포르 식품규정" : "싱가포르 SFA"}`;
+  const animal_free = heating && product.parts.length > 0
+    && product.parts.every((item) => product_fact(item, "animal_ingredient") === "no");
   return {
     id: part ? fact_question_id(product, fact.id, target_of(product.parts.indexOf(part)))! : fact.question_kind,
-    label: `${part ? `${part.label} · ` : ""}${fact.label} · 싱가포르 SFA`,
+    ...(part ? part_label(part.label, label, " · ") : { label }),
     title: fact.default_question.replace("{대상}", name).replace("{제품}", product.name),
-    help: fact.help, options: fact.options,
+    help: animal_free ? `제품 관리에서 모든 구성품의 동물성 원료가 ‘없음’으로 확인됐습니다. ${fact.help}` : fact.help,
+    options: fact.options,
   };
 }
 
@@ -160,20 +167,23 @@ export function review_questions(product: ReviewProduct, country_code: Country["
 
 // reference는 참고값일 뿐 제출용 자료가 확인됐다는 뜻이 아니다. 모든 자료는 ‘준비 필요’로 표시한다.
 // kind: submit = 제출·동봉 서류, prep = 준비 업무(시설 승인 확인·표시 준수 등). 없으면 예전 형식(준비할 자료 한 목록).
-export type SfaDocument = { id?: string; kind?: "submit" | "prep"; name: string; owner: string; timing?: string; reference?: string };
+// targets: 이 서류가 다루는 구성품(part_identity.ts ready_targets: 구성품 참조 + 검토 근거, 순번·표시명은 쓰지 않음). 있으면 ③ ‘준비 완료’ 체크는 이 대상 묶음에 대한 기록이다(ready_checks.ts).
+export type SfaDocument = { id?: string; kind?: "submit" | "prep"; name: string; owner: string; timing?: string; reference?: string; targets?: string[] };
 export type SfaMeatFatFinding = {
   status: Applicability; title: string; reason: string; follow_ups: FollowUp[];
   present: string[]; documents: SfaDocument[];
 };
 
 // 준비 자료 5종: 규칙 데이터(sg_meat_fat_small_amount)의 서류명·준비 주체 그대로. 원료 원산지에는 육류·유지가 든 구성품 이름을 붙인다.
-function documents(product: ReviewProduct, present: string[]): SfaDocument[] {
+// 원료 원산지는 육류·유지가 든 구성품마다 다른 자료라 그 구성품들을 대상(targets)으로 둔다. 나머지 4종은 완제품·수입자 단위다.
+function documents(product: ReviewProduct, present: string[], targets: string[]): SfaDocument[] {
   // product.finished_country는 완제품 제조국이다. SFA 제출용 완제품 원산지와 같다고 보지 않고 참고값으로만 붙인다.
   const made_in = product.made_in?.status === "confirmed" && product.made_in.usable && product.made_in.value
     ? `제조국 참고값 · ${product.made_in.value} (제출용 원산지는 별도 확인)` : undefined;
   return sg_rule("sg_meat_fat_small_amount")!.documents.map((doc) => ({
     id: doc.id, name: doc.id === "meat_fat_origin_raw" ? `${doc.name.replace(/의 원산지$/, "")}의 원산지 (${present.join(", ")})` : doc.name,
     owner: doc.owner, timing: doc.timing, reference: doc.id === "meat_fat_origin_final" ? made_in : undefined,
+    ...(doc.id === "meat_fat_origin_raw" ? { targets } : {}),
   }));
 }
 
@@ -183,10 +193,13 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
       reason: "등록된 구성품이 없어 육류·동물성 유지 포함 여부를 판단할 수 없습니다.",
       follow_ups: [{ owner: "제품 담당자", action: "제품 관리에 구성품을 등록해 육류·동물성 유지 포함 여부를 확인할 수 있게 하세요." }] };
   }
-  const present = meat_fat_parts(product, answers).map((part) => part.display_name);
+  const present_parts = meat_fat_parts(product, answers);
+  const present = present_parts.map((part) => part.display_name);
   const animal_unknown: string[] = []; // 동물성 원료 유무 미확인
   const kind_unknown: string[] = [];   // 동물성 원료는 있지만 육류·유지인지 미확인
+  const conflict: Part[] = [];         // 제품 관리 확인값끼리 충돌(동물성 원료 없음 + 확인된 원재료의 알류)
   for (const part of product.parts) {
+    if (part.animal_egg_conflict) { conflict.push(part); continue; }
     const animal = animal_answer(part, answers);
     if (animal === "no") continue;
     if (animal !== "yes") animal_unknown.push(part.display_name);
@@ -194,8 +207,8 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
   }
 
   // 아직 확인할 구성품. 완제품 판정이 나와도 함께 남긴다.
-  const reasons: string[] = [];
-  const pending: FollowUp[] = [];
+  const reasons: string[] = conflict.map(conflict_note);
+  const pending: FollowUp[] = conflict.length ? [conflict_follow_up(conflict)] : [];
   if (animal_unknown.length) {
     reasons.push(`${animal_unknown.join(", ")}은(는) 동물성 원료 유무가 확인되지 않았습니다.`);
     pending.push({ owner: "원료 공급처", action: `${animal_unknown.join(", ")}에 동물성 원료가 있다면 육류·동물성 유지(예: 닭기름)인지도 함께 확인하세요.` });
@@ -208,7 +221,7 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
 
   if (!present.length) {
     if (pending.length) {
-      return { present, documents: [], status: "판정 대기", title: "육류·동물성 유지 포함 여부 확인 필요",
+      return { present, documents: [], status: "판정 대기", title: conflict.length ? "제품 정보 불일치 · 판정 대기" : "육류·동물성 유지 포함 여부 확인 필요",
         reason: `${reasons.join(" ")} 확인되면 이 SFA 평가 규칙의 적용 여부가 정해집니다.`, follow_ups: pending };
     }
     return { present, documents: [], status: "해당 없음", title: "육류·동물성 유지 없음",
@@ -220,7 +233,7 @@ export function sfa_meat_fat_finding(product: ReviewProduct, answers: Answers): 
   const scope = answers[small_amount_question_id];
   if (scope === "yes") {
     return {
-      status: "필수", title: "SFA 평가·승인용 자료 준비", present, documents: documents(product, present),
+      status: "필수", title: "SFA 평가·승인용 자료 준비", present, documents: documents(product, present, ready_targets(product, present_parts)),
       reason: `${names}에 육류·동물성 유지가 들어가고, 완제품이 SFA FAQ의 소량 함유 사례에 해당한다고 확인했습니다. SFA는 이런 제품이 SFA의 평가·승인을 받아야 한다고 안내합니다. 아래 자료를 근거 서류와 함께 SFA Online Feedback Form으로 제출합니다. 자료 준비는 승인이 아닙니다. 승인 여부는 SFA 회신으로만 확인합니다.${later ? `${later} 확인 결과에 따라 자료 범위가 늘어날 수 있습니다.` : ""}`,
       follow_ups: [
         // 준비 자료는 5종(documents)이고, 담당자별로 나눠 지시한다: 수출자·제조사 4종 + 현지 수입자 UEN·SFA 면허번호와 제출.

@@ -1,0 +1,46 @@
+// Reviewed with Node 24 from app root. No shared DB or network.
+import assert from 'node:assert/strict';
+import {registerHooks,createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+for (const key of ['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','PRODUCT_WRITE_SERVICE_KEY','OPENAI_API_KEY']) delete process.env[key];
+process.env.PRODUCT_SAMPLE_MODE='1';
+registerHooks({resolve(name,c,next){
+ if (name.endsWith('/account_session')) return {shortCircuit:true,url:'data:text/javascript,export async function account_access_token(){return undefined}'};
+ return next(name,c);
+}});
+const {build_document_option}=await import('@/features/accessories/document_fields');
+const {to_shared}=await import('@/features/products/share');
+const {get_product_detail}=await import('@/features/products/data');
+const {load_source}=await import('@/features/export_documents/source');
+const {accessory_lines,product_lines,form_data,cipl_issues,cipl_blockers}=await import('@/features/export_documents/calc');
+const {normalize_doc}=await import('@/features/export_documents/storage');
+const {download_cipl_xlsx}=await import('@/features/export_documents/excel_export');
+const detail=structuredClone(await get_product_detail('demo-tteokbokki'));
+const keys=['units_per_ctn','ctn_net_kg','ctn_gross_kg','unit_gross_g'];
+detail.exportInfo={...detail.exportInfo,product_id:detail.product.id,units_per_ctn:16,ctn_net_kg:2.4,ctn_gross_kg:3.58,unit_gross_g:180};
+detail.statuses=detail.statuses.filter(s=>!keys.includes(s.field_key));
+for(const key of keys)detail.statuses.push({entity_type:'product',entity_id:detail.product.id,field_key:key,status:'confirmed'});
+const product=to_shared(detail,{for:'서류'});
+const option={accessory_id:'A',option_id:'B',item_name:'가상 컵',item_name_en:'Virtual cup',hs6:'392490',units_per_ctn:10,ctn_net_kg:3.125,ctn_gross_kg:3.75,unit_weight_g:null};
+let accInput;
+const prepare=(vars={},statuses={})=>{const o={...option,...vars}; const flags=Object.keys(o).map(field=>({field_key:field,entity_type:['item_name','item_name_en'].includes(field)?'accessory':'accessory_option',entity_id:['item_name','item_name_en'].includes(field)?'A':'B',status:statuses[field]??'confirmed'}));return build_document_option(o,flags,false)};
+globalThis.fetch=async url=> new Response(JSON.stringify(url.toString().includes('accessories')?[accInput]:url.toString().includes('selected=1')?[{code:product.code,name_ko:'가상 제품'}]:product));
+async function calc(acc){accInput=acc;const so=await load_source();const doc=normalize_doc({items:{[product.code]:{pack:24,price:2}},accessories:{B:{qty:4,price:0}},acc_boxes:2,shipper:{name:'TEST',reg:'000',addr:'TEST',attn:'TEST',tel:'0100',email:'test@example.com'}});const lp=product_lines(so.products,doc),la=accessory_lines(so.accessories,doc);return {doc,d:form_data(doc,'sg',lp,la),lp,la,issues:cipl_issues(doc,'sg',lp,la),block:cipl_blockers(doc,lp,la,{...so,country:'sg'})}}
+const reg=await calc(prepare());
+assert.deepEqual([reg.la[0].nw,reg.la[0].gw,reg.la[0].ctn],[1.25,1.5,2]);
+assert.deepEqual([reg.lp[0].full,reg.lp[0].part,reg.lp[0].part_gw],[1,8,2.14]);
+assert.deepEqual(reg.d.pl[0].parts.map(p=>p.gw),[3.58,2.14]);
+assert.deepEqual((await calc(prepare({unit_weight_g:330}))).la.map(l=>[l.nw,l.gw]),[[1.25,1.32]]);
+assert.equal((await calc(prepare({}, {ctn_net_kg:'needs_check'}))).block.some(x=>x.includes('중량 미등록')),true);
+const bad=await calc(prepare({unit_weight_g:250}));console.log(JSON.stringify({normal:[reg.lp[0].part_gw,reg.la[0].nw,reg.la[0].gw],warn:bad.issues.filter(x=>x.includes('총중량 <')),block:bad.block,nw:bad.la[0].nw,gw:bad.la[0].gw}));
+if (bad.la[0].gw < bad.la[0].nw && bad.block.length === 0) {
+let xlsx;globalThis.URL.createObjectURL=b=>(xlsx=b,'blob:simulated');globalThis.document={createElement:()=>({style:{},click(){},remove(){}}),body:{appendChild(){}}};
+const timeout=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...rest)=>{const t=timeout(fn,ms,...rest);if(ms===60000)t.unref();return t;};
+await download_cipl_xlsx(bad.d);const require=createRequire(pathToFileURL(process.cwd()+'/package.json')); const Excel=require('exceljs'); const book=new Excel.Workbook();await book.xlsx.load(await xlsx.arrayBuffer());
+const pl=book.getWorksheet('PL');const rows=[];pl.eachRow((row,i)=>{if(i>=23&&i<=26)rows.push([i,row.getCell(11).value,row.getCell(12).value]);});console.log('Serialized N.W/G.W:',JSON.stringify(rows));
+assert.equal(rows[2][1],1.25);assert.equal(rows[2][2],1);
+
+
+assert.fail('총중량이 순중량보다 작은 부속물품을 엑셀 출력 전에 확인해 주세요.');
+}
+

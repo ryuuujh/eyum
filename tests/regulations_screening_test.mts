@@ -112,7 +112,7 @@ test('HS 미등록 안내: 공통 문구 + 싱가포르 후보 조회 조건 / �
   const { sg_hs_view } = await import('../src/features/regulations/sg_hs_view.ts');
   const product = fixture([{ name: '조랭이떡', value: '없음' }]);
   assert.equal(product.hs6, null); // 후보 조회 키 없음 → 두 나라 모두 싱가포르 후보 요청 0건
-  assert.equal(hs_missing_notice, '제품 관리에 등록된 HS 6자리가 없습니다. 기본 서류와 원료 검토는 계속할 수 있어요.');
+  assert.equal(hs_missing_notice, '제품 관리에 HS 6자리가 아직 등록되지 않았어요. 기본 서류와 원료 검토는 계속할 수 있어요.');
   const sg = classification(product, undefined, 'sg'), fr = classification(product, undefined, 'fr');
   assert.equal(sg.title, 'HS 6자리 미등록');
   assert.equal(fr.title, 'HS 6자리 미등록');

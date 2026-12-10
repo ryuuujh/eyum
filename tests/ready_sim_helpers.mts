@@ -1,0 +1,205 @@
+// 준비 완료 체크 시험의 공용 흉내(2026-12-07 분리): 메모리 가짜 Supabase(초안·결과 두 테이블)와 화면 한 제품 검토(RegulationReview)의 상태·함수.
+// 실제 팀 DB·계정·OpenAI 호출 없음. regulations_ready_checks_test.mts·regulations_ready_identity_test.mts가 쓴다.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReviewProduct } from '../src/features/regulations/screening.ts';
+import { apply_choice, apply_text, empty_input, type ReviewInput } from '../src/features/regulations/review_input.ts';
+import { start_flow, type ReviewFlow } from '../src/features/regulations/review_flow.ts';
+import { changed_drafts, remember_loaded, restore_drafts, type CountryCode, type ReadyByCountry } from '../src/features/regulations/review_draft.ts';
+import { no_ready, prune_for, toggle_ready, type ReadyKeys } from '../src/features/regulations/ready_checks.ts';
+import { build_snapshot } from '../src/features/regulations/review_snapshot.ts';
+import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
+import { supabase_review_store, type ReviewStore } from '../src/features/regulations/storage.ts';
+import { ChecklistView } from '../src/features/regulations/checklist_result.tsx';
+
+export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code: 'fr', name: '프랑스' } } as const;
+
+// ── 메모리 DB: regulation_review_drafts(upsert·조회)와 regulation_review_results(insert·목록·단건). 값은 JSON으로 복사해 jsonb처럼 저장한다. ──
+// 여러 계정이 함께 쓰는 메모리 서버. 테이블 행·버킷 파일은 owner_id/경로 첫 폴더로 계정마다 나눠 보인다(RLS·Storage 정책 흉내).
+//   - regulation_evidence_files 추가 전에 트리거처럼 경로(‘<소유자>/<id>’)·파일 존재·소유자를 검사한다. 같은 id는 23505.
+//   - 버킷: 같은 경로를 다시 올리면 409(덮어쓰지 않음). 다른 계정 폴더에 올리거나 다른 계정 파일의 서명 주소를 만들면 거절.
+//   - faults로 다음 요청을 일부러 실패시킨다(업로드 실패·재시도 시험). log에 요청을 남긴다.
+//   - 조회는 PostgREST처럼 order(여러 번 = 앞의 것부터 우선)·limit·range를 적용하고, 한 번에 max_rows(Supabase 기본 1000)건까지만 준다.
+//     list_gate를 정하면 증빙 목록 조회가 그 약속이 끝날 때까지 기다린다(응답 지연 시험). results_lost: DB에는 넣고 응답만 잃는다.
+//     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
+export function memory_server(options: { max_rows?: number } = {}) {
+  const max_rows = options.max_rows ?? 1000;
+  const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
+  const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
+  const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
+    upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null };
+  const log = { uploads: [] as string[], evidence_inserts: [] as string[], evidence_lists: 0, result_inserts: [] as string[] };
+  let clock = 0;
+  const stamp = () => new Date(Date.UTC(2026, 11, 7, 10) + ++clock * 1000).toISOString();
+  const client_for = (user: string): any => {
+    const query = (table: string) => {
+      const q: any = { filters: [] as [string, unknown][], orders: [] as { key: string; asc: boolean }[], op: 'select' };
+      const rows = () => {
+        let found = tables[table].filter((row) => row.owner_id === user && q.filters.every(([key, value]: any) => row[key] === value));
+        if (q.orders.length) found = [...found].sort((a, b) => {
+          for (const { key, asc } of q.orders) if (a[key] !== b[key]) return (a[key] < b[key] ? -1 : 1) * (asc ? 1 : -1);
+          return 0;
+        });
+        if (q.span) found = found.slice(q.span[0], q.span[1] + 1);
+        if (q.limit_n !== undefined) found = found.slice(0, q.limit_n);
+        return found.slice(0, max_rows).map((row) => JSON.parse(JSON.stringify(row)));
+      };
+      const run = async (mode: 'many' | 'single' | 'maybe') => {
+        await Promise.resolve();
+        if (table === 'regulation_evidence_files' && q.op === 'select' && !q.filters.some(([key]: any) => key === 'id')) {
+          log.evidence_lists += 1;
+          if (faults.list_gate) await faults.list_gate;
+          if (faults.evidence_list > 0) { faults.evidence_list -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
+        }
+        const at_time = stamp();
+        if (q.op === 'upsert') {
+          const payload = JSON.parse(JSON.stringify(q.payload));
+          if (payload.owner_id !== user) return { data: null, error: { code: '42501' } };
+          const list = tables[table];
+          const at = list.findIndex((row) => row.owner_id === payload.owner_id && row.product_code === payload.product_code && row.country_code === payload.country_code);
+          const row = { ...payload, updated_at: at_time };
+          if (at >= 0) list[at] = row; else list.push(row);
+          return { data: { updated_at: at_time }, error: null };
+        }
+        if (q.op === 'insert') {
+          const payload = JSON.parse(JSON.stringify(q.payload));
+          if (payload.owner_id !== user) return { data: null, error: { code: '42501', message: 'owner mismatch' } };
+          if (table === 'regulation_evidence_files') {
+            log.evidence_inserts.push(payload.id);
+            if (faults.evidence_insert > 0) { faults.evidence_insert -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
+            if (tables[table].some((row) => row.id === payload.id)) return { data: null, error: { code: '23505' } };
+            if (payload.object_path !== `${user}/${payload.id}`) return { data: null, error: { code: '22023', message: 'object path mismatch' } };
+            if (!objects.has(payload.object_path)) return { data: null, error: { code: '22023', message: 'object missing' } };
+            const row = { ...payload, created_at: at_time };
+            tables[table].push(row);
+            return { data: JSON.parse(JSON.stringify(row)), error: null };
+          }
+          if (table === 'regulation_review_results') { log.result_inserts.push(payload.request_id); if (faults.result_gate) await faults.result_gate; }
+          if (tables[table].some((row) => row.owner_id === user && row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
+          const row = { ...payload, id: `r${tables[table].length + 1}`, saved_at: at_time };
+          tables[table].push(row);
+          if (table === 'regulation_review_results' && faults.results_lost > 0) { faults.results_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
+          return { data: JSON.parse(JSON.stringify(row)), error: null };
+        }
+        const found = rows();
+        if (mode === 'many') return { data: found, error: null };
+        return { data: found[0] ?? null, error: mode === 'single' && !found[0] ? { code: 'PGRST116' } : null };
+      };
+      Object.assign(q, {
+        select: () => q,
+        order: (key: string, opts?: { ascending?: boolean }) => { q.orders.push({ key, asc: opts?.ascending !== false }); return q; },
+        limit: (n: number) => { q.limit_n = n; return q; },
+        range: (from: number, to: number) => { q.span = [from, to]; return q; },
+        eq: (key: string, value: unknown) => { q.filters.push([key, value]); return q; },
+        upsert: (payload: any) => { q.op = 'upsert'; q.payload = payload; return q; },
+        insert: (payload: any) => { q.op = 'insert'; q.payload = payload; return q; },
+        single: () => run('single'), maybeSingle: () => run('maybe'),
+        then: (resolve: any, reject: any) => run('many').then(resolve, reject),
+      });
+      return q;
+    };
+    const storage = {
+      from: (bucket: string) => ({
+        async upload(path: string, body: Blob, options: { contentType?: string; upsert?: boolean }) {
+          await Promise.resolve();
+          log.uploads.push(path);
+          if (faults.upload_gate) await faults.upload_gate;
+          if (bucket !== 'regulation_evidence') return { data: null, error: { statusCode: '404', message: 'Bucket not found' } };
+          if (faults.upload > 0) { faults.upload -= 1; return { data: null, error: { statusCode: '500', message: 'network (모의 실패)' } }; }
+          if (path.split('/')[0] !== user) return { data: null, error: { statusCode: '403', message: 'new row violates row-level security policy' } };
+          if (objects.has(path)) return { data: null, error: { statusCode: '409', message: 'The resource already exists' } };
+          if (options.upsert) return { data: null, error: { statusCode: '403', message: 'update not allowed' } };
+          objects.set(path, { owner: user, bytes: new Uint8Array(await body.arrayBuffer()), type: options.contentType ?? '' });
+          return { data: { path }, error: null };
+        },
+        async createSignedUrl(path: string, seconds: number) {
+          await Promise.resolve();
+          const object = objects.get(path);
+          if (!object || object.owner !== user) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
+          return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
+        },
+      }),
+    };
+    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage };
+  };
+  // 서명 주소로 받은 파일 내용(문자열)
+  const read_signed = (url: string) => {
+    const path = url.replace(/^memory:\/\/signed\//, '').replace(/\?.*$/, '');
+    const object = objects.get(path);
+    return object ? new TextDecoder().decode(object.bytes) : null;
+  };
+  const draft_of = (product_code: string, country: 'SG' | 'FR', user = 'user-a') =>
+    tables.regulation_review_drafts.find((row) => row.owner_id === user && row.product_code === product_code && row.country_code === country)?.draft;
+  return { client_for, tables, objects, faults, log, read_signed, draft_of };
+}
+export function memory_db(user = 'user-a') {
+  const server = memory_server();
+  return { ...server, client: server.client_for(user), draft_of: (product_code: string, country: 'SG' | 'FR') => server.draft_of(product_code, country, user) };
+}
+
+// ── 화면의 한 제품 검토(RegulationReview)와 같은 상태·함수. 국가별 체크(ready), 답(input), 국가별 진행(flows), 마지막으로 맡긴 초안(known). ──
+type Saver = ReturnType<typeof create_draft_saver<any>>;
+export class Review {
+  input: ReviewInput = empty_input;
+  flows: Partial<Record<CountryCode, ReviewFlow>> = {};
+  ready: ReadyByCountry = {};
+  known = new Map<CountryCode, string>();
+  product: ReviewProduct;
+  store: ReviewStore;
+  saver: Saver;
+  constructor(product: ReviewProduct, store: ReviewStore, saver: Saver) { this.product = product; this.store = store; this.saver = saver; }
+  // 불러오기 effect: 저장 대기열이 끝난 뒤 그 제품의 국가별 초안을 불러와 답·진행·체크를 되돌린다.
+  async load() {
+    await this.saver.settle(`${this.product.code}:`);
+    const rows = await this.store.load_drafts(this.product.code);
+    const restored = restore_drafts(this.product, rows);
+    remember_loaded(this.product, rows, restored, this.known);
+    this.input = restored.input;
+    this.flows = restored.flows;
+    this.ready = restored.ready;
+    return restored;
+  }
+  // persist effect(렌더마다): 바뀐 국가 초안만 대기열에 넣는다.
+  persist() {
+    for (const { country, payload } of changed_drafts(this.product, this.input, this.flows, this.known, this.ready)) {
+      this.saver.schedule(`${this.product.code}:${country}`, (draft) => this.store.save_draft(this.product.code, country, draft), payload, 'choice');
+    }
+  }
+  // ③ 탭을 연다(그 국가의 진행 상태가 생긴다).
+  open_result(country: CountryCode) {
+    this.flows = { ...this.flows, [country]: { ...(this.flows[country] ?? start_flow), view: 'result' } };
+    this.persist();
+  }
+  // 화면의 change_ready
+  check(country: CountryCode, key: string, value: boolean) {
+    this.ready = { ...this.ready, [country]: toggle_ready(this.ready[country] ?? no_ready, key, value) };
+    this.persist();
+  }
+  answer(id: string, value: 'yes' | 'no' | 'unknown') { this.input = apply_choice(this.input, id, value); this.render_prune(); this.persist(); }
+  text(id: string, value: string) { this.input = apply_text(this.input, id, value); this.render_prune(); this.persist(); }
+  // 화면 렌더 중 정리(regulation_review.tsx: 모든 국가 체크를 지금 답으로 prune_for). 답이 바뀐 뒤 렌더마다 일어난다.
+  render_prune() {
+    for (const code of Object.keys(this.ready) as CountryCode[]) {
+      const keys = this.ready[code];
+      if (!keys) continue;
+      const kept = prune_for(code, this.product, this.input.answers, this.input.texts, keys);
+      if (kept !== keys) this.ready = { ...this.ready, [code]: kept };
+    }
+  }
+  ready_of(country: CountryCode): ReadyKeys { return this.ready[country] ?? no_ready; }
+  // 화면의 save_result: 누른 순간의 답·체크로 스냅샷을 만든다(자동 임시 저장 응답을 기다리지 않는다).
+  snapshot(country: CountryCode) {
+    return build_snapshot(countries[country], this.product, this.input.answers, this.input.texts, undefined, undefined, this.ready_of(country));
+  }
+  // 체크리스트 화면(지금 검토)의 렌더링
+  render(country: CountryCode) {
+    return renderToStaticMarkup(createElement(ChecklistView, { snapshot: this.snapshot(country), filter: '전체', set_filter: () => {}, set_ready: () => {} }));
+  }
+}
+export function setup() {
+  const db = memory_db();
+  const store = supabase_review_store(db.client, 'user-a');
+  const saver = create_draft_saver<any>();
+  return { db, store, saver };
+}
