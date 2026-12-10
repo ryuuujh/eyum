@@ -1,6 +1,6 @@
 // 2026-12-10 최유진: 알레르기 물질의 나라별 표시 이름.
 // 근거
-//  - EU 1169/2011 제21조·부속서 II, 집행위 알레르기 고시 C(2017) 4864: 글루텐 함유 곡류와 견과류는 "구체적인 곡류·견과 이름"(blé, noix 등)으로 밝혀야 한다.
+//  - EU 1169/2011 제21조·부속서 II, 집행위 알레르기 고시 2017/C 428/01(2017-07-13): 글루텐 함유 곡류와 견과류는 "구체적인 곡류·견과 이름"(blé, noix 등)으로 밝혀야 한다.
 //    "céréales contenant du gluten", "fruits à coque" 같은 분류 이름만으로는 부족하다. 그 밖의 분류(œufs, lait, poisson 등)는 부속서 II의 이름으로 충분하다.
 //  - 싱가포르 SFA 가이드: 원재료 목록에 알레르기를 밝히고 "Contains" 문구는 선택. 같은 원칙으로 구체 이름을 쓴다.
 // 제품 관리는 한국 표시 대상 22종 이름(밀·호두·오징어·굴 등)으로 등록한다(products/word_check.ts ALLERGENS). 영어 이름도 받는다.
@@ -16,8 +16,9 @@ const table: Record<string, Term> = {
   '호밀': t('gluten', 'seigle', 'rye'), 'rye': t('gluten', 'seigle', 'rye'),
   '보리': t('gluten', 'orge', 'barley'), 'barley': t('gluten', 'orge', 'barley'),
   '귀리': t('gluten', 'avoine', 'oats'), 'oats': t('gluten', 'avoine', 'oats'),
-  '스펠트밀': t('gluten', 'épeautre (blé)', 'spelt (wheat)'), 'spelt': t('gluten', 'épeautre (blé)', 'spelt (wheat)'),
-  '카무트': t('gluten', 'blé khorasan', 'khorasan wheat'), 'kamut': t('gluten', 'blé khorasan', 'khorasan wheat'),
+  // 고시 9항: 스펠트·호라산은 'wheat'(blé)를 반드시 밝힌다 — 예시 "wheat (spelt)"·"spelt wheat". 부속서 II 불어: "blé (comme épeautre et blé de Khorasan)".
+  '스펠트밀': t('gluten', 'blé (épeautre)', 'wheat (spelt)'), 'spelt': t('gluten', 'blé (épeautre)', 'wheat (spelt)'),
+  '카무트': t('gluten', 'blé de Khorasan', 'khorasan wheat'), 'kamut': t('gluten', 'blé de Khorasan', 'khorasan wheat'),
   '글루텐': t('gluten', 'céréales contenant du gluten', 'cereals containing gluten', false), 'gluten': t('gluten', 'céréales contenant du gluten', 'cereals containing gluten', false),
   // 갑각류
   '새우': t('crustacean', 'crevette', 'shrimp'), 'shrimp': t('crustacean', 'crevette', 'shrimp'), 'prawn': t('crustacean', 'crevette', 'prawn'),

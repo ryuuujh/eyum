@@ -29,8 +29,8 @@ const na_checks = (country: LabelCountry, pack: LabelPack): { key: string; check
   ...(pack === 'outer' ? [{ key: 'storage', check: { id: 'na_storage' as const, title: '외박스 보관 방법 표시 해당 없음', required: false,
     label: country === 'fr'
       ? '이 외박스 라벨에 특별한 보관 조건 표시가 필요 없음 → 비어 있는 보관 방법 줄을 라벨에서 뺌(냉동·냉장 등 특별한 보관 조건이 있으면 체크하지 말고 입력)'
-      : '보관·취급을 잘못해도 식품이 안전하지 않거나 부적합해지지 않음 → 비어 있는 보관 방법 줄을 라벨에서 뺌(냉동·냉장 등 보관 조건이 있으면 체크하지 말고 입력)',
-    basis: country === 'fr' ? 'EU 1169/2011 제9조 제1항 (g) · 제25조' : '싱가포르 식품규정 5(4)(fa)' } }] : []),
+      : '보관·취급을 잘못해도 식품이 안전하지 않거나 부적합해지지 않고, 기한이 특정 보관 조건을 지켜야만 유효한 식품도 아님 → 비어 있는 보관 방법 줄을 라벨에서 뺌(냉동·냉장 등 보관 조건이 있거나 기한이 보관 조건에 달려 있으면 체크하지 말고 입력)',
+    basis: country === 'fr' ? 'EU 1169/2011 제9조 제1항 (g) · 제25조' : '싱가포르 식품규정 5(4)(fa) · 10(3) · 10A(c)' } }] : []),
 ];
 // 비어 있고 "해당 없음"을 체크한 조건부 항목 키 → 라벨·출력에서 줄을 뺀다(label_workspace의 hidden_rows).
 export function omitted_conditional_keys(country: LabelCountry, pack: LabelPack, rows: { key: string; text: string }[] | undefined, state: CheckState): string[] {
@@ -45,12 +45,12 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
     basis: '프랑스 환경법 L541-9-3 · R541-12-17(AGEC) · 가정용 포장 의무' });
   out.push({ id: 'compound_ingredients', title: '복합 원재료의 하위 원재료 표시', required: true,
     label: country === 'fr'
-      ? '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료가 제품 관리에 등록되어 원재료 줄에 나옴 · 완제품의 2% 미만인 복합 원재료는 첨가물·알레르기 외 생략 가능'
+      ? '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료가 제품 관리에 등록되어 원재료 줄에 나옴 · 하위 원재료 생략은 (a) EU 법령이 구성을 정한 복합 원재료로 완제품의 2% 미만, (b) 향신료·허브 혼합물로 2% 미만, (c) 원재료 목록이 필요 없는 식품일 때만 가능(첨가물·알레르기는 생략 불가) · 고추장·간장 등은 생략 대상 아님'
       : '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료가 제품 관리에 등록되어 원재료 줄에 나옴',
     basis: country === 'fr' ? 'EU 1169/2011 제18조 · 부속서 VII Part E' : '싱가포르 식품규정 5(4)(b)(v), 2026-01-30부터' });
   if (country === 'sg' && ctx.sg_nutrition_held) out.push({ id: 'sg_nip_not_required', title: '영양정보 패널 의무 대상 아님', required: true,
     label: '영양 강조·건강 강조 표시 없음, 식용 유지·특수용도 식품·Nutri-Grade 음료 아님 → 영양정보 패널 의무 대상 아님(체크하면 라벨에서 영양정보 패널을 뺌)',
-    basis: '싱가포르 식품규정 8A · 184C · HPB 영양표시 가이드 3' });
+    basis: '싱가포르 식품규정 8A · 79(2) · 184C · SFA 라벨 가이드 (C)5 · HPB 영양표시 가이드 3' });
   if (country === 'sg') out.push({ id: 'sg_date_mark', title: '기한 표시 대상 여부·글자 높이 3 mm', required: true,
     label: '기한 표시 대상 식품(식품규정 Second Schedule)이면 포장에 기한이 글자 높이 3 mm 이상으로 표시됨 · 대상이 아니면 대상 아님을 확인',
     basis: '싱가포르 식품규정 10(4)' });
@@ -92,8 +92,8 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   }
   out.push({ id: 'additive_statements', title: '첨가물 추가 표시 문구', required: true,
     label: country === 'fr'
-      ? '감미료("avec édulcorant(s)")·아스파탐("contient une source de phénylalanine")·폴리올 10% 초과·보호 가스 포장, 색소 E110·E104·E122·E129·E102·E124("peut avoir des effets indésirables sur l’activité et l’attention chez les enfants")가 있으면 해당 문구를 넣음 · 없으면 해당 없음을 확인'
-      : '타르트라진은 원재료 줄에 "tartrazine" 또는 "colour (102)"로, 아스파탐은 "Phenylketonurics: Contains phenylalanine", 로열젤리는 경고 문구, 지정 감미료 음료·과일 통조림은 어린이 섭취 권고 문구를 넣음 · 없으면 해당 없음을 확인',
+      ? '감미료가 있으면 제품명에 "avec édulcorant(s)"(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐을 E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" · 폴리올 10% 초과면 "Une consommation excessive peut avoir des effets laxatifs." · 보호 가스 포장이면 "conditionné sous atmosphère protectrice" · 색소 E110·E104·E122·E129·E102·E124가 있으면 "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III의 다른 항목에 해당하면 그 원문 문구 · 모두 없으면 해당 없음을 확인'
+      : '타르트라진은 원재료 줄에 "tartrazine" 또는 "colour (102)"로, 아스파탐은 "Phenylketonurics: Contains phenylalanine", 로열젤리는 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS.", 지정 감미료 음료·과일 통조림은 어린이 섭취 권고 문구를 넣음 · 없으면 해당 없음을 확인',
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
   out.push({ id: 'sticker_no_cover', title: '스티커가 기존 표시를 가리지 않음', required: true,
     label: country === 'fr'

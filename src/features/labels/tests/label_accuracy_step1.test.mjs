@@ -1,5 +1,5 @@
 // 2026-12-10 최유진: 라벨 정확도 1단계 — 알레르기 구체 이름·FR 원재료 목록 강조(Contient 줄 없음)·AI 단독 알레르기 차단·한국어 이름 보완.
-// 근거: EU 1169/2011 제21조·부속서 II, 집행위 알레르기 고시 C(2017) 4864, SFA 표시 가이드. 모의 제품·모의 AI 응답만 사용(실제 AI·브라우저 미검증).
+// 근거: EU 1169/2011 제21조·부속서 II, 집행위 알레르기 고시 2017/C 428/01, SFA 표시 가이드. 모의 제품·모의 AI 응답만 사용(실제 AI·브라우저 미검증).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

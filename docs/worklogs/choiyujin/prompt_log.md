@@ -1442,3 +1442,18 @@
   - 수정: `production_form.tsx` 직접 입력만, `label_workspace.tsx`·`use_label_account.ts`·`store_readiness.ts`에서 공용 사업자 저장소·준비 상태 제거, `LocalParty` 저장 목록 표시 필드 제거, 비로그인 안내 문구
   - 명세 0절·§82
 - 남은 점: 없음(라벨의 사업자 줄·역할 검사는 그대로)
+
+## 2026-12-10 / 라벨링 탭 출처 재검토와 문구·근거 바로잡기
+
+- 요청: "지금 내가 수정한 것중에 규정에 어긋나거나 사실 확인, 출처(나라 공식 사이트 등 신뢰성 있는 출처) 확인이 되지 않은 내용이 있는지 다시 꼼꼼히 검토해" → 검토 결과 보고 후 "1~7 다 고쳐"
+- 바뀐 점
+  - `output_checks.ts`
+    - FR 복합 원재료 생략 조건을 부속서 VII Part E 2 (a)·(b)·(c)로 좁힘
+    - FR 첨가물 문구를 부속서 III·1333/2008 부속서 V 불어 원문대로: 아스파탐 두 문구, 당류+감미료, 폴리올, 보호 가스, 색소 이름 접두
+    - SG 로열젤리를 151A(2) 문구와 위치대로
+    - 근거 추가: SG 보관 10(3)·10A(c), SG 영양정보 패널 79(2)·SFA (C)5
+  - `allergen_terms.ts`·`ai_translation.ts`: 스펠트밀 "blé (épeautre)"·"wheat (spelt)", 카무트 "blé de Khorasan", 고시 번호 2017/C 428/01
+  - 시험 `tests/source_audit.test.mjs` 5건, `label_accuracy_step1.test.mjs` 주석의 고시 번호, 명세 §83
+- 남은 점
+  - Légifrance R412-4·R412-9 재확인
+  - 담당자 결정 대기: SG 영양표 kJ 병기, EU 유기산 열량, FR 기한 문구 콜론

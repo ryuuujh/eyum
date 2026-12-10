@@ -228,7 +228,7 @@ export type AllergenSummary = {
   status_cleared: boolean;
 };
 // 12/10: 곡류는 이름이 구체적으로 적힌 경우(밀·호밀·보리·귀리) 그 이름을 쓴다(그룹 이름 "글루텐 함유 곡류"만 쓰면 어떤 곡류인지 사라짐).
-const specific_cereal: Record<string, { fr: string; sg: string }> = { '밀': { fr: 'blé', sg: 'wheat' }, '호밀': { fr: 'seigle', sg: 'rye' }, '보리': { fr: 'orge', sg: 'barley' }, '귀리': { fr: 'avoine', sg: 'oats' }, '스펠트밀': { fr: 'épeautre', sg: 'spelt' } };
+const specific_cereal: Record<string, { fr: string; sg: string }> = { '밀': { fr: 'blé', sg: 'wheat' }, '호밀': { fr: 'seigle', sg: 'rye' }, '보리': { fr: 'orge', sg: 'barley' }, '귀리': { fr: 'avoine', sg: 'oats' }, '스펠트밀': { fr: 'blé (épeautre)', sg: 'wheat (spelt)' } };
 function all_ingredients(items: Ingredient[]): Ingredient[] { return items.flatMap(i => [i, ...all_ingredients(i.children)]); }
 // 12/10(8): 모든 구성품의 모든 원재료(하위 포함)가 알레르기 상태 확인 완료(confirmed·not_applicable)인지.
 export function ingredient_status_cleared(product: MappedProduct): boolean { return product.components.length > 0 && product.components.every(c => c.ingredients.length > 0 && all_ingredients(c.ingredients).every(allergen_status_clears)); }

@@ -1,0 +1,44 @@
+// 2026-12-10 최유진: 출처 재검토(공식 원문 대조)로 고친 문구·근거가 되돌아가지 않게 확인한다.
+// 원문: EUR-Lex 1169/2011 부속서 II·III·VII Part E(영·불), 1333/2008 부속서 V(불), 집행위 고시 2017/C 428/01 9항,
+//       SSO 식품규정 10(3)·10A·79(2)·151A(2), SFA 라벨 가이드 (C)5(2025-11판).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {output_checks} from '../services/output_checks.ts';
+import {local_name} from '../services/allergen_terms.ts';
+
+const find=(country,pack,id,ctx={sg_nutrition_held:true,empty_conditional:['storage','instructions']})=>output_checks(country,pack,ctx).find(c=>c.id===id);
+
+test('FR 복합 원재료: 2% 생략은 부속서 VII Part E 2 (a)·(b)·(c)일 때만', ()=>{
+  const c=find('fr','unit','compound_ingredients');
+  assert.doesNotMatch(c.label,/2% 미만인 복합 원재료는 첨가물·알레르기 외 생략 가능/);
+  assert.match(c.label,/\(a\) EU 법령이 구성을 정한/);
+  assert.match(c.label,/\(b\) 향신료·허브 혼합물/);
+  assert.match(c.label,/\(c\) 원재료 목록이 필요 없는 식품/);
+  assert.match(c.label,/고추장·간장 등은 생략 대상 아님/);
+});
+
+test('FR 첨가물 문구: 부속서 III·1333/2008 부속서 V 불어 원문 그대로', ()=>{
+  const l=find('fr','unit','additive_statements').label;
+  for(const w of ['"avec édulcorant(s)"','"avec sucre(s) et édulcorant(s)"','"Contient de l’aspartame (source de phénylalanine)"','"Contient une source de phénylalanine"',
+    '"Une consommation excessive peut avoir des effets laxatifs."','"conditionné sous atmosphère protectrice"','(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants','réglisse'])
+    assert.ok(l.includes(w),w);
+});
+
+test('SG 로열젤리: 151A(2) 문구와 위치(제품명 바로 뒤)', ()=>{
+  const l=find('sg','unit','additive_statements').label;
+  assert.ok(l.includes('제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS."'));
+});
+
+test('알레르기 이름: 스펠트·호라산은 밀(blé·wheat)을 앞에 밝힘(고시 9항·부속서 II 불어)', ()=>{
+  assert.equal(local_name('스펠트밀','fr'),'blé (épeautre)');
+  assert.equal(local_name('스펠트밀','sg'),'wheat (spelt)');
+  assert.equal(local_name('카무트','fr'),'blé de Khorasan');
+  assert.equal(local_name('kamut','sg'),'khorasan wheat');
+});
+
+test('근거 표기: SG 외박스 보관 10(3)·10A(c), SG 영양정보 패널 79(2)·SFA (C)5', ()=>{
+  const s=find('sg','outer','na_storage');
+  assert.match(s.basis,/5\(4\)\(fa\) · 10\(3\) · 10A\(c\)/);
+  assert.match(s.label,/기한이 보관 조건에 달려 있으면 체크하지 말고 입력/);
+  assert.match(find('sg','unit','sg_nip_not_required').basis,/8A · 79\(2\) · 184C · SFA 라벨 가이드 \(C\)5/);
+});

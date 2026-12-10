@@ -1765,3 +1765,23 @@ V3-E3 운영 정책(독립형 기본값):
 - **영향 없음**: 라벨의 수입자·책임사업자 줄, 역할 검사, 계정 작업 저장(`label_works`) — 저장본에는 그 라벨에 입력한 사업자가 라벨 내용으로 그대로 남는다.
 - **테스트**: 라벨 테스트 785건 통과(사업자 목록 시험 2개 파일 삭제, 준비 상태 시험은 작업 저장만 남김), 타입 검사·eslint 오류 0. 격리 브라우저(가상 제품, 로그인 안 함): FR·SG 사업자 직접 입력 → 시트 "Importateur / Opérateur responsable: QA Importer SAS…"·"Importer / Responsible operator: …" 표시, 저장 목록(datalist) 없음, 페이지 오류 0.
 
+
+## 83. 2026-12-10 — 출처 재검토로 문구·근거 바로잡기(최유진)
+- **요청**: 오늘 바꾼 내용 가운데 규정과 어긋나거나 공식 출처로 확인되지 않은 것을 다시 검토하고, 찾은 ①~⑦을 모두 고친다.
+- **대조한 원문(격리 브라우저)**: EUR-Lex 1169/2011 통합본(2025-04-01, 영·불) 부속서 II·III·VII Part E·X, 제9·13·18·24조 / 1333/2008 통합본 부속서 V(불) / 지침 2011/91 제5조 / 89/108 통합본 제8조(영·불) / 집행위 고시 2017/C 428/01. SSO 식품규정 5·6·7·8A·10·10A·11·15·28·79·151A·184C(현행본). SFA 라벨 가이드 2025-11판, HPB 영양표시 가이드 2024-08판(PDF 본문).
+- **수정**
+  - ① FR 복합 원재료(`compound_ingredients`): "2% 미만이면 생략 가능"을 부속서 VII Part E 2의 세 경우((a) EU 법령이 구성을 정한 것 2% 미만, (b) 향신료·허브 혼합물 2% 미만, (c) 원재료 목록이 필요 없는 식품)로 좁힘. 첨가물·알레르기는 생략할 수 없고, 고추장·간장 등은 생략 대상이 아님을 명시.
+  - ② FR 첨가물 문구(`additive_statements`): 부속서 III 불어 원문으로 바꿈. 아스파탐은 E번호로만 적었을 때 «Contient de l’aspartame (source de phénylalanine)», 이름으로 적었을 때 «Contient une source de phénylalanine». 추가한 문구는 «avec sucre(s) et édulcorant(s)», 폴리올 «Une consommation excessive peut avoir des effets laxatifs.», 보호 가스 «conditionné sous atmosphère protectrice». 색소는 1333/2008 부속서 V대로 앞에 색소 이름 또는 E번호를 붙임. 감초·고카페인·식물 스테롤 등 부속서 III의 다른 항목도 확인하도록 안내.
+  - ③ SG 로열젤리: 151A(2)대로 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS."
+  - ④ 알레르기 이름(`allergen_terms.ts`·`ai_translation.ts`): 스펠트밀은 FR "blé (épeautre)", SG "wheat (spelt)"로 바꿈(고시 9항: 밀을 반드시 밝힘, 예시 "wheat (spelt)"). 카무트는 FR "blé de Khorasan"(부속서 II 불어 표기).
+  - ⑤ 알레르기 고시 번호 표기: "C(2017) 4864"는 EUR-Lex 원문에서 찾을 수 없어, 원문에 실린 "2017/C 428/01"로 바꿈.
+  - ⑥ SG 외박스 보관 방법 "해당 없음"(`na_storage`): 근거에 SSO 10(3)(기한이 보관 조건에 달린 식품은 보관 방법 필수)과 10A(c)(표시한 보관 조건과 다르게 보관한 식품 판매 금지)를 더함. 기한이 보관 조건에 달려 있으면 체크하지 말고 입력하도록 안내.
+  - ⑦ SG 영양정보 패널 의무 대상 아님(`sg_nip_not_required`): 근거에 SSO 79(2)(식용 유지)와 SFA 가이드 (C)5를 더함.
+- **원문과 맞는 것으로 확인(변경 없음)**: SG 알레르기 목록(참깨·셀러리·연체동물은 SG 목록 밖, 아황산 10 mg/kg), SG 기한 문구와 날짜 형식(10(2)·(7)), FR DDM·DLC 문구와 기한 뒤 보관 조건(부속서 X), 로트 생략(2011/91 제5조), 급속냉동 «ne pas recongeler après décongélation»(89/108 제8조 (d)), x-height 1.2/0.9 mm(제13조 제2·3항), HPB 기본 영양소 9종·탄수화물에서 식이섬유 제외·반올림·제공량 표시, 스티커 라벨(SFA 가이드, 10A).
+- **테스트**: `tests/source_audit.test.mjs` 5건 추가 — 라벨 테스트 790건 통과, 타입 검사·eslint 오류 0.
+- **미검증·남은 점**
+  - Légifrance 소비법 R412-4·R412-9 재열람 불가(보안 확인 화면에 막힘), 환경법 L541-9-3·R541-12-17은 원문 미열람.
+  - SG 영양표 열량 단위(HPB 예시 "kcal (kJ)", Twelfth Schedule 원문 미확인). SG 영양표는 현재 보류 상태.
+  - EU 열량 계산에 유기산 환산계수(부속서 XIV) 미반영.
+  - FR 기한 문구 뒤 콜론(부속서 X 원문에는 없음).
+  - 이 네 가지는 담당자 결정 대기. 바뀐 안내 문구의 화면 표시는 확인하지 않음.
