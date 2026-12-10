@@ -67,7 +67,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         {!only && <p className={cx(ui.hint)}>재질과 용도는 옵션마다 다름. 옵션 줄의 [HS 찾기]에서 고름.</p>}
         {only && locked(only)
           ? <p className={cx(ui.hint)}>재질과 용도는 HS를 정한 값이라 아래 [HS 다시 찾기]에서 바꿈. 물품 이름을 바꾸면 HS를 다시 확인해야 함.</p>
-          : <p className={cx(ui.hint)}>물품 이름, 재질, 용도를 바꾸면 확정한 HS는 &ldquo;HS 다시 확인&rdquo;으로 바뀜. 영문 이름, 설명, 입수, 중량은 바꿔도 그대로.</p>}
+          : <p className={cx(ui.hint)}>물품 이름, 재질, 용도를 바꾸면 확정한 HS는 &ldquo;HS 다시 확인&rdquo;으로 바뀜. 영문 이름, 설명, 입수, 중량: 바꿔도 그대로.</p>}
 
         {/* 12/7 채채: HS와 박스(CTN) 입수 · 중량을 한 표에, 저장은 한 번 */}
         <div id="weights" style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #e1e5ed' }}>

@@ -301,7 +301,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
-            <p className={cx(ui.hint)}>이 코드는 한국 수출신고용 10자리. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인 필요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출이나 일시 수출입(ATA 까르네) 대상인지도 포워더나 관세사에게 문의 권장.</p>
+            <p className={cx(ui.hint)}>이 코드: 한국 수출신고용 10자리. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인 필요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출이나 일시 수출입(ATA 까르네) 대상인지도 포워더나 관세사에게 문의 권장.</p>
           </div>
           {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
