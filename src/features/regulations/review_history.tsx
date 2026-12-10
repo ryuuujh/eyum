@@ -3,8 +3,8 @@
 // 검토 결과 보관함(2026-12-10, 예전 ‘내 검토 이력’): 로그인한 사용자가 ‘검토 결과 저장’으로 남긴 결과 목록과 저장 당시 결과.
 //   - 규제 탭 제목 옆 ‘검토 결과 보관함’ 버튼으로 연다. 제품을 고르지 않아도 열 수 있다. 화면 위에 뜨는 창(dialog)이라 열고 닫아도 작성 중인 검토는 그대로다.
 //   - 목록(CoA 보관함과 같은 배치): 위에 ‘제목·제품명 검색’·국가(모든 국가·싱가포르·프랑스)·저장일 정렬(최신순·오래된순)과 결과 건수,
-//     아래 표(이력 제목 | 제품 | 수출국 | 저장 일시 | 판정 대기 | 작업). 작업은 ‘열기’·‘PDF 출력’·‘삭제’(데스크톱은 휴지통 아이콘, 이름은 ‘삭제’).
-//     550px 이하에서는 한 건이 카드가 되고 제목·저장 정보 아래에 세 버튼이 한 줄로 놓인다. 검색·필터·정렬은 history_box.ts.
+//     아래 표(이력 제목 | 제품 | 수출국 | 저장 일시 | 판정 대기 | 작업). 작업 칸은 ‘열기’ 하나다(2026-12-11, PDF 출력·삭제는 상세).
+//     550px 이하에서는 한 건이 카드가 되고 제목·저장 정보 아래에 ‘열기’가 놓인다. 검색·필터·정렬은 history_box.ts.
 //     조건은 창을 연 동안 유지된다(상세에서 돌아오기·인쇄·삭제 뒤에도). 창을 새로 열면 기본(모든 국가·최신순·검색어 없음).
 //   - 제목은 저장할 때 정한 값이고, 제목 칸 이전 이력은 ‘제품명 · 수출국명 · 저장일’ 형식으로 보인다(result_title.ts title_of, 2026-12-09).
 //     같은 제품·국가를 여러 번 저장하면 각각 따로 보인다. 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
@@ -17,7 +17,7 @@
 //     취소(또는 Esc)는 같은 자리에 머문다. 삭제에 성공하면 목록(같은 조건)에서 그 건만 빠지고 건수가 바뀐다. 실패하면 그 자리에 ‘다시 시도’.
 //     저장한 결과 한 건만 지운다. 진행 초안·준비 완료 체크·증빙 파일은 그대로라 같은 파일을 가리키는 다른 이력의 증빙도 계속 열린다.
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { countries, workspace_href, type Country } from "@/lib/workspace_navigation";
 import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./checklist_result";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -47,23 +47,9 @@ type RemovalStatus = "confirm" | "deleting" | "failed" | "unknown";
 type PrintIssue = { id: string; text: string } | null;
 const print_texts = {
   failed: "인쇄 창을 열지 못했습니다. ‘PDF 출력’을 다시 눌러 주세요.",
-  missing: "이 결과를 열 수 없어요(삭제됐거나 이 계정의 결과가 아니에요).",
 };
 
-// 목록 행의 아이콘 작업(CoA 보관함과 같은 모양: 배경·테두리 없는 회색 선 아이콘). 마우스 툴팁(title)과 화면 읽기 이름(aria-label)이 같다.
-function IconAction({ label, kind, disabled, described_by, on_click, children }: {
-  label: string; kind: "print" | "delete"; disabled: boolean; described_by: string; on_click: () => void; children: ReactNode;
-}) {
-  return <button type="button" className={styles.box_icon} data-danger={kind === "delete" || undefined} {...{ [`data-history-item-${kind}`]: "" }}
-    title={label} aria-label={label} aria-describedby={described_by} disabled={disabled} onClick={on_click}>
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {children}
-    </svg>
-  </button>;
-}
-
-// 삭제 확인(상세·목록 행 공통). 다른 이력의 삭제가 진행 중이면 그 이력의 확인 상자(지우는 중)도 함께 보이므로
-// 제목·설명 id와 초점 대상은 이력 ID로 나눈다(data-history-delete-for).
+// 삭제 확인(이력 상세). 제목·설명 id와 초점 대상은 이력 ID로 나눈다(data-history-delete-for: 어느 이력의 확인인지 화면과 시험이 같이 본다).
 function DeleteConfirm({ id, title, status, on_cancel, on_go }: { id: string; title: string; status: "confirm" | "deleting"; on_cancel: () => void; on_go: () => void }) {
   const key = id.replace(/[^\w-]/g, "_");
   return <div className={styles.history_confirm} role="alertdialog" aria-labelledby={`history_delete_question_${key}`}
@@ -80,7 +66,7 @@ function DeleteConfirm({ id, title, status, on_cancel, on_go }: { id: string; ti
 }
 
 function DeleteFailed({ status, on_retry }: { status: "failed" | "unknown"; on_retry: () => void }) {
-  return <p role="alert" className={styles.box_alert} data-history-delete-failed={status}>
+  return <p role="alert" data-history-delete-failed={status}>
     {status === "failed" ? delete_texts.failed : delete_texts.unknown}{" "}
     <button type="button" data-history-delete-retry onClick={on_retry}>다시 시도</button></p>;
 }
@@ -120,12 +106,10 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     if (status) next[id] = status;
     return next;
   });
-  // 그 이력의 버튼(상세면 상세의 버튼, 목록이면 그 행의 버튼)
+  // 그 이력 상세의 버튼(지금 그 상세를 보고 있을 때만)
   const button_of = (id: string, kind: "delete" | "print") => {
-    const host = dialog.current;
-    if (!host) return null;
-    if (detail_id.current === id) return host.querySelector<HTMLButtonElement>(kind === "delete" ? "[data-history-delete]" : "[data-history-print]");
-    return host.querySelector<HTMLButtonElement>(`[data-history-item="${CSS.escape(id)}"] [data-history-item-${kind}]`);
+    if (detail_id.current !== id) return null;
+    return dialog.current?.querySelector<HTMLButtonElement>(kind === "delete" ? "[data-history-delete]" : "[data-history-print]") ?? null;
   };
   useEffect(() => { detail_id.current = detail?.summary.id ?? null; }, [detail]);
   useEffect(() => {
@@ -190,24 +174,15 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       if (id === request.current && !(error instanceof AccountChangedError)) set_detail({ status: "failed", summary });
     });
   }
-  // PDF 출력: 상세(읽어 둔 스냅샷) 또는 목록 행(그 행의 결과를 읽어). 같은 저장 스냅샷 인쇄(history_print.ts).
-  async function print(summary: ResultSummary, snapshot?: ReviewSnapshot) {
+  // PDF 출력(이력 상세): 읽어 둔 저장 스냅샷으로 인쇄(history_print.ts). 목록 행에는 없다(2026-12-11).
+  async function print(summary: ResultSummary, snapshot: ReviewSnapshot) {
     if (account.mode !== "ready" || printing.current) return;
-    const store = account.store;
-    const from_list = !snapshot;
     printing.current = true;
     set_print_issue(null);
-    // 같은 자리에 있는지: 상세에서 눌렀으면 같은 상세, 목록에서 눌렀으면 목록(조건은 그대로 유지된다)
-    const here = () => !!dialog.current?.open && detail_id.current === (from_list ? null : summary.id);
+    const here = () => !!dialog.current?.open && detail_id.current === summary.id;
     try {
-      let shot = snapshot;
-      if (!shot) {
-        const saved = await store.get_result(summary.id);
-        shot = saved ? parse_snapshot(saved.snapshot) ?? undefined : undefined;
-        if (!shot) { if (here()) set_print_issue({ id: summary.id, text: print_texts.missing }); return; }
-      }
       // 저장 스냅샷으로 만든 ‘수출 준비 서류 목록’(화면 필터·펼침과 무관)
-      await open_history_print(summary, shot, dialog.current);
+      await open_history_print(summary, snapshot, dialog.current);
     } catch (error) {
       if (here() && !(error instanceof AccountChangedError)) set_print_issue({ id: summary.id, text: print_texts.failed });
     } finally {
@@ -309,20 +284,14 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
 
   const removal = detail ? removals[detail.summary.id] : undefined;
   const items = list.status === "ready" ? box_items(list.items, box) : [];
-  // 확인 중인 이력이 지금 보이는지(상세면 그 상세, 목록이면 검색·국가 조건을 통과한 행). 보이지 않는 확인은 Esc를 가로채지 않는다.
-  const confirm_shown = !!confirming && (detail ? detail.summary.id === confirming : items.some((item) => item.id === confirming));
-  // 검색·국가·정렬을 바꿀 때: 확인 중인 행이 새 조건에서 사라지면 그 확인을 해제한다
-  // (다시 보이게 해도 확인은 열리지 않음 → Esc 한 번에 보관함이 닫힌다). 지우는 중·실패 표시는 그대로 둔다.
-  function change_box(next: BoxFilter) {
-    set_box(next);
-    if (confirming && list.status === "ready" && !box_items(list.items, next).some((item) => item.id === confirming)) set_removal(confirming, null);
-  }
+  // 확인 중인 이력이 지금 보이는지(삭제 확인은 이력 상세에만 있다). 보이지 않는 확인은 Esc를 가로채지 않는다.
+  const confirm_shown = !!confirming && detail?.summary.id === confirming;
   const filtered = box_filtered(box);
   const empty = list.status === "ready" ? box_empty(list.items.length, items.length) : null;
 
   return <>
     <button type="button" ref={opener} className={styles.history_button} data-history-open data-account-mode={account.mode} onClick={open}>{box_texts.name}</button>
-    <dialog ref={dialog} className={styles.history} aria-labelledby="review_history_title"
+    <dialog ref={dialog} className={styles.history} data-view={account.mode === "ready" && !detail ? "box" : "other"} aria-labelledby="review_history_title"
       onCancel={(event) => { if (confirming && confirm_shown) { event.preventDefault(); cancel_delete(confirming); } }}
       onClose={() => {
         // close 이벤트는 닫은 뒤 따로 온다. 그사이 다시 열었으면(닫기 직후 다시 누름) 새로 연 창의 요청을 버리지 않는다.
@@ -360,32 +329,34 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {detail.status === "missing" && <p role="alert">이 결과를 열 수 없어요(삭제됐거나 이 계정의 결과가 아니에요).</p>}
         {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
           evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
-      </div> : <div className={styles.history_body} data-history-box>
-        {list_notice && <p ref={notice_line} tabIndex={-1} role="status" className={styles.history_notice} data-history-notice>{list_notice.text}</p>}
-        {list.status === "loading" && <p role="status">이력을 불러오는 중이에요.</p>}
-        {list.status === "failed" && <p role="alert" data-history-list-failed>{list.after_delete ? delete_texts.list_failed : "이력을 불러오지 못했어요."}{" "}
-          <button type="button" onClick={load_list}>다시 시도</button></p>}
+      </div> : <div className={`${styles.history_body} ${styles.box_view}`} data-history-box>
         {list.status === "ready" && list.items.length > 0 && <div className={styles.box_bar}>
           <div className={styles.box_filters} role="search">
             {/* type="search"는 Esc를 검색어 지우기에 먼저 써서 보관함이 한 번에 닫히지 않는다 → 글자 칸 + 검색 역할 */}
             <input type="text" role="searchbox" enterKeyHint="search" className={styles.box_input} value={box.query} placeholder={box_texts.search} aria-label={box_texts.search}
-              data-history-search onChange={(event) => change_box({ ...box, query: event.target.value })} />
+              data-history-search onChange={(event) => set_box({ ...box, query: event.target.value })} />
             <select className={styles.box_select} value={box.country} aria-label="수출국" data-history-country
-              onChange={(event) => change_box({ ...box, country: event.target.value as BoxFilter["country"] })}>
+              onChange={(event) => set_box({ ...box, country: event.target.value as BoxFilter["country"] })}>
               <option value="">{box_texts.all_countries}</option>
               {countries.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
             </select>
             <select className={styles.box_select} value={box.sort} aria-label="저장일 정렬" data-history-sort
-              onChange={(event) => change_box({ ...box, sort: event.target.value as BoxFilter["sort"] })}>
+              onChange={(event) => set_box({ ...box, sort: event.target.value as BoxFilter["sort"] })}>
               <option value="new">{box_texts.sort_new}</option>
               <option value="old">{box_texts.sort_old}</option>
             </select>
           </div>
           <p className={styles.box_count} aria-live="polite" data-history-count>{box_texts.count(items.length, list.items.length, filtered)}</p>
         </div>}
+        {/* 데스크톱: 제목·닫기, 검색 줄·건수(·삭제 안내)는 제자리에 두고 이 칸(목록)만 세로로 스크롤한다 */}
+        {list_notice && <p ref={notice_line} tabIndex={-1} role="status" className={styles.history_notice} data-history-notice>{list_notice.text}</p>}
+        <div className={styles.box_scroll} data-history-scroll>
+        {list.status === "loading" && <p role="status">이력을 불러오는 중이에요.</p>}
+        {list.status === "failed" && <p role="alert" data-history-list-failed>{list.after_delete ? delete_texts.list_failed : "이력을 불러오지 못했어요."}{" "}
+          <button type="button" onClick={load_list}>다시 시도</button></p>}
         {empty && <div className={styles.box_empty} data-history-empty={empty.kind}>
           <p role="status">{empty.text}</p>
-          {empty.kind === "no_match" && <button type="button" data-history-reset onClick={() => change_box(box_default)}>{box_texts.reset}</button>}
+          {empty.kind === "no_match" && <button type="button" data-history-reset onClick={() => set_box(box_default)}>{box_texts.reset}</button>}
         </div>}
         {items.length > 0 && <div className={styles.box_table} role="table" aria-label={`${box_texts.name} 목록`}>
           <div className={`${styles.box_row} ${styles.box_head}`} role="row">
@@ -397,10 +368,9 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
             <span role="columnheader">작업</span>
           </div>
           {items.map((item) => {
-            const status = removals[item.id];
-            const busy = status === "deleting";
             const title_id = `history_box_title_${item.id}`;
-            return <div key={item.id} className={styles.box_group} data-history-item={item.id} data-removal={status}>
+            // 작업 칸은 ‘열기’ 하나(2026-12-11). PDF 출력·삭제는 이력 상세에서 한다.
+            return <div key={item.id} className={styles.box_group} data-history-item={item.id}>
               <div className={styles.box_row} role="row">
                 <span role="cell" className={styles.box_title}><strong id={title_id} data-history-item-title>{title_of(item)}</strong></span>
                 <span role="cell" className={styles.box_text} data-history-item-product>{item.product_name}</span>
@@ -409,24 +379,14 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
                 <span role="cell"><span className={item.pending_count ? styles.badge_pending : styles.badge_confirmed}>
                   <span className={styles.box_card_only}>판정 대기 </span>{item.pending_count}건</span></span>
                 <span role="cell" className={styles.box_actions} data-history-actions>
-                  <button type="button" className={styles.box_open} data-history-item-open aria-describedby={title_id} disabled={busy}
+                  <button type="button" className={styles.box_open} data-history-item-open aria-describedby={title_id}
                     onClick={() => show(item)}><span>열기</span></button>
-                  <IconAction label="PDF 출력" kind="print" described_by={title_id} disabled={busy} on_click={() => print(item)}>
-                    <path d="M7 9V3h10v6" /><path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" /><path d="M7 14h10v7H7z" />
-                  </IconAction>
-                  <IconAction label="삭제" kind="delete" described_by={title_id} disabled={busy} on_click={() => ask_delete(item.id)}>
-                    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                  </IconAction>
                 </span>
               </div>
-              {(status === "confirm" || status === "deleting") && <div className={styles.box_panel}>
-                <DeleteConfirm id={item.id} title={title_of(item)} status={status} on_cancel={() => cancel_delete(item.id)} on_go={() => remove(item)} /></div>}
-              {(status === "failed" || status === "unknown") && <div className={styles.box_panel}>
-                <DeleteFailed status={status} on_retry={() => remove(item)} /></div>}
-              {print_issue?.id === item.id && <div className={styles.box_panel}><p role="alert" className={styles.box_alert}>{print_issue.text}</p></div>}
             </div>;
           })}
         </div>}
+        </div>
       </div>}
     </dialog>
   </>;
