@@ -2064,3 +2064,11 @@
   - 마이그레이션 `20261210000300` 주석: 0건은 실패가 아니라 ‘이미 삭제됐거나 이 계정의 이력이 아님’ 안내와 목록 재조회(내용·권한 변경 없음).
   - 시험: `tests/regulations_history_delete_race_browser_test.mts`(새), `tests/regulations_history_delete_test.mts` 3개 추가(15개), `tests/ready_sim_helpers.mts`에 저장 응답 지연(`result_reply_gate`), 삭제 브라우저 시험의 목록 열기 대기 보강(이전 목록이 남은 순간을 보지 않게). `tests/regulations_history_print_keys_browser_test.mts`도 계정 복원 뒤 누르게 고침.
   - 격리 사본 전용(저장소 밖): 가짜 클라이언트에 `eyum_fake_result_reply_delay_ms`(넣은 뒤 응답 지연)·`eyum_fake_fail_lists`(목록 조회 실패). 삭제 지연은 기존 `eyum_fake_delete_delay_ms`.
+
+## 2026-12-10 내 검토 이력 삭제 4차 보완(커밋 전)
+
+- 지시: ① A 삭제 중 창을 닫았다가 같은 A 상세를 다시 열면 삭제가 끝나도 상세·‘PDF 출력’이 남음 → 지금 보는 상세가 A면 목록으로, 다른 이력 B면 B 상세·키보드 초점 유지. ② 이력 202건에서 A·B를 연달아 지우고 A 직후 조회한 목록 응답이 B의 것보다 늦게 오면 199건만 보임 → 순서를 재현하고, 두 삭제가 끝나면 창을 다시 열지 않아도 서버의 200건과 화면 목록의 ID·순서가 일치하게. ①은 격리 브라우저, ②는 목록 응답 순서를 제어한 시험. 공유 DB·Storage 사용 없음.
+- 반영
+  - `review_history.tsx`: 삭제가 끝났을 때 지금 상세가 지운 이력이면(기다렸든 다시 열었든) 목록으로·안내 초점. 실패·확인 못함 안내는 같은 상세에서 기다린 경우에만. 목록 반영은 `place_items`(apply·filter·refresh)로 하고, 목록 조회(`load_list`)도 순번을 받는다.
+  - `history_delete.ts`: `list_sync`(조회 시작 순번·삭제 겹침 판단), `delete_and_reload`에 삭제 뒤 조회 직전 순번을 받는 인자와 결과 `seq`.
+  - 시험: `tests/regulations_history_delete_race_browser_test.mts`에 ‘같은 A 상세 다시 열기’, `tests/regulations_history_delete_test.mts`에 목록 응답 순서 3개(재현·수정·`list_sync` 경우별).
