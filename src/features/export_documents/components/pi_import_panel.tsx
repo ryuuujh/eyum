@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, is_tbd_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_price_plan, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, is_tbd_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_price_plan, pi_row_default_on, pi_same_value, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -186,7 +186,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
             <thead><tr><th style={{ width: 34 }} /><th style={{ width: "22%" }}>항목</th><th>현재 값</th><th>PI 값</th></tr></thead>
             <tbody>
               {review.rows.map((r, i) => {
-                const same = r.new_value === r.old_value;
+                const same = pi_same_value(r.path, r.old_value, r.new_value);
                 return (
                   <tr key={r.path} className={same || !r.new_value ? s.dim : ""}>
                     <td><input type="checkbox" aria-label={`${r.label} 채우기`} checked={r.on} disabled={same || !r.new_value}

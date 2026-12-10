@@ -237,6 +237,12 @@ export const weight_mismatch = (l: { nw: number; gw: number; part_nw?: number; p
   (l.nw > 0 && l.gw < l.nw) || (!!l.part_nw && l.part_nw > 0 && (l.part_gw ?? 0) < l.part_nw);
 const product_gross_known = (l: ProductLine) => l.p.ctn_gross_kg != null;
 const acc_gross_known = (l: AccessoryLine) => !!l.a.unit_gross_g || l.a.ctn_gross_kg != null;
+const ORIGIN_NOTICE = "Country of Origin: 제품 관리 원산지에 따라 ";
+/**
+ * 누락·불일치 목록 중 화면에서 고칠 수 없는 안내 (외국산 품목이 있어 Country of Origin을 품목 원산지로 적었다는 알림).
+ * [저장]을 막지 않는다 — 막으면 외국산 품목이 있는 송장은 엑셀·PDF는 나가는데 저장(완료)만 영영 못 함 (2026-12-10 CI/PL 실행 점검)
+ */
+export const is_notice = (issue: string) => issue.startsWith(ORIGIN_NOTICE);
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const bc = buyer_check(doc, country);
@@ -258,7 +264,7 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   ] as [string, string][]).filter(([, v]) => !v).map(([label]) => label);
   if (ship_empty.length) out.push(`선적 정보 미입력: ${ship_empty.join(", ")}`);
   const org = doc_origin(doc, lines, acc);
-  if (org !== doc.origin) out.push(`Country of Origin: 제품 관리 원산지에 따라 "${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
+  if (org !== doc.origin) out.push(`${ORIGIN_NOTICE}"${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
   const no_origin = origin_undecided(lines, acc).missing;
   if (no_origin.length) out.push(`Country of Origin: 원산지가 입력되지 않은 품목(${no_origin.join(", ")})은 넣지 않았습니다 (제품 관리에서 원산지 입력)`);
   lines.forEach((l) => {

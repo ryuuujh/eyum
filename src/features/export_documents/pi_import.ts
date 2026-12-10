@@ -446,6 +446,7 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       body_rows.push(g[k] ?? []);
     }
     const style = detect_number_style(body_rows.flatMap((row) => [pr, am].filter((i) => i >= 0).map((i) => String(row[i] ?? ""))));
+    let blank_run = 0;   // 연달아 나온 완전히 빈 줄 수
     for (let k = r + 1; k < R; k++) {
       const d = at(k, di), row = (g[k] ?? []).join(" ");
       if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) {
@@ -458,7 +459,14 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
       // 계산값 없는 수식("=B2*600")은 숫자로 읽지 않는다 (수식 글자에서 숫자만 뽑으면 2600 같은 틀린 값이 됨)
       const is_formula_text = (s: string) => s.trim().startsWith("=");
       const q = is_formula_text(at(k, qi)) ? null : parse_qty(at(k, qi), style);
-      if (!d && q == null) { if (x.items.length) break; continue; }
+      // 품목 사이의 완전히 빈 줄(띄어 쓴 줄)은 건너뛴다 (2026-12-10 CI/PL 실행 점검: 빈 줄 1개 뒤 품목이 말없이 빠짐).
+      // 품명·수량 없이 다른 글이 있는 줄(은행·비고 등 다음 구역)이나 빈 줄 3개가 이어지면 표가 끝난 것으로 본다
+      if (!d && q == null) {
+        if ((g[k] ?? []).every((c) => !String(c ?? "").trim())) { if (x.items.length && ++blank_run >= 3) break; continue; }
+        if (x.items.length) break;
+        continue;
+      }
+      blank_run = 0;
       if (!d || q == null) continue;
       // 단위: 단위 칸 → 수량 칸의 글자("30 CTN", "30박스", "30개") → 수량 머리글. 한글 단위도 읽는다
       const unit = (ui >= 0 ? at(k, ui) : (at(k, qi).match(/[a-z가-힣]+/i) ?? [""])[0] || qty_head_unit) || "EA";
@@ -492,8 +500,24 @@ const norm = (t: string | null | undefined) =>
  * 담당자가 확인 창에서 직접 체크하면 반영된다
  */
 const company_key = (v: unknown) => String(v ?? "").toLowerCase().replace(/\b(co|ltd|inc|corp|corporation|company|llc|limited)\b|주식회사|\(주\)|㈜/g, "").replace(/[^a-z0-9가-힣]/g, "");
+/**
+ * PI 값이 지금 값과 같은지. 전화번호는 띄어쓰기·하이픈·국가번호 표기만 다른 같은 번호면 같다고 본다
+ * (2026-12-10 CI/PL 실행 점검: 지금 "1 23 45 67 89"와 PI "+33 1 23 45 67 89"가 다른 값으로 보이고 숫자만 남긴 값으로 덮어쓰기가 기본 체크됨)
+ */
+export function pi_same_value(path: string, old_value: unknown, new_value: unknown): boolean {
+  const a = String(old_value ?? ""), b = String(new_value ?? "");
+  if (a === b) return true;
+  if (!/(^|\.)(phone|tel)$/.test(path)) return false;
+  const da = a.replace(/\D/g, ""), db = b.replace(/\D/g, "");
+  if (!da || !db) return false;
+  const [long, short] = da.length >= db.length ? [da, db] : [db, da];
+  if (long === short) return true;
+  // 국가번호가 붙은 쪽은 국내 번호 앞의 0이 빠진다 (+82-2-… ↔ 02-…, +33 1 … ↔ 01 …)
+  return [short, short.replace(/^0/, "")].some((s) => s.length >= 6 && long.endsWith(s) && long.length - s.length <= 3);
+}
+
 export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown): boolean {
-  if (!new_value || new_value === old_value) return false;
+  if (!new_value || pi_same_value(path, old_value, new_value)) return false;
   if (!path.startsWith("shipper.")) return true;
   if (String(old_value ?? "").trim()) return false;
   const oc = company_key(old_company), nc = company_key(new_company);

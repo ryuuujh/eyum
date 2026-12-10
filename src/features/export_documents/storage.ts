@@ -88,12 +88,29 @@ function keep_company_only(doc: CiplDoc): CiplDoc {
   return { ...fresh_doc(), shipper: { ...doc.shipper }, bank: { ...doc.bank }, bank_id: doc.bank_id };
 }
 
-export function load_store(): CiplStore {
+/**
+ * 작업 중 값(자동 저장)의 주인 (2026-12-10 저장 권한 공지: 자동 저장·임시 저장은 로그인한 본인만 이어서 작업).
+ * 로그인 확인 중이면 null(아직 읽지 않는다). 연결 설정이 없는 개발 환경은 "local", 로그아웃·확인 오류는 "guest", 로그인하면 사용자 ID
+ */
+export function store_owner_of(status: "unconfigured" | "loading" | "ready" | "error", user_id: string | null): string | null {
+  if (status === "loading") return null;
+  if (status === "unconfigured") return "local";
+  return user_id ?? "guest";
+}
+
+/** 저장값의 주인. 주인 표시가 없는 예전 저장값은 연결 설정이 없던 때의 값("local")으로 본다 */
+const owner_of_saved = (saved: { owner?: unknown }) => (typeof saved.owner === "string" && saved.owner ? saved.owner : "local");
+
+export function load_store(owner = "local"): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
-  const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
+  const saved = read_json<Partial<CiplStore> & { drafts?: Draft[]; owner?: string }>(STORE_KEY);
   const first = first_open_in_tab();
   if (!saved) return { ...base, doc: with_default_bank(base.doc) };
+  // 다른 계정이 이 브라우저에서 작업하던 값: 바이어·품목·기록은 보이지 않고 수출자·은행 정보만 이어 쓴다 (저장은 담당자가 고칠 때 이 계정 이름으로)
+  if (owner_of_saved(saved) !== owner) {
+    return { ...base, doc: with_default_bank(keep_company_only(normalize_doc(saved.doc))) };
+  }
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
     write_drafts(saved.drafts);
@@ -108,16 +125,16 @@ export function load_store(): CiplStore {
   if (!first) return store;
   // 비운 값을 바로 저장해 둔다. 같은 탭에서 수출신고서 탭으로 가도 예전 바이어·품목이 다시 보이지 않게
   const cleared = { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
-  save_store(cleared);
+  save_store(cleared, owner);
   return cleared;
 }
 
-/** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */
-export function save_store(store: CiplStore): boolean {
+/** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림. owner = store_owner_of(…) */
+export function save_store(store: CiplStore, owner = "local"): boolean {
   try {
     // 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
-    const body = { ...store, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
+    const body = { ...store, owner, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
     window.localStorage.setItem(STORE_KEY, JSON.stringify(body));
     return true;
   } catch {

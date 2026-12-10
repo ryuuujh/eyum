@@ -391,7 +391,9 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     ws.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (c) => {
         if (c.master && c.master.address !== c.address) return;
-        if (table && Number(c.row) >= table.row) return;   // 품목 표 아래는 표에서 처리 (합계 줄 포함)
+        // 품목 표(머리글 ~ 빈 줄 ~ 합계 줄)는 표에서 처리. 그 아래의 라벨(Country of Origin·Shipping Marks 등)은 채운다
+        // (2026-12-10 CI/PL 실행 점검: 표 아래 줄을 모두 건너뛰어 하단 "Country of Origin" 칸이 비어 나감)
+        if (table && Number(c.row) >= table.row && Number(c.row) <= (total_row || table.row + capacity)) return;
         const raw = text_of(c), t = norm(raw);
         if (!t || t.length > 60) return;
         let f = FIELDS.find((x) => x.re.test(t));

@@ -1,21 +1,23 @@
 "use client";
 // CI/PL 탭 화면 (Claude, 11/30). 데모 cipl_decl.html의 CI/PL 화면을 옮겼다.
-// 제품·부속물품은 제품 관리 탭 통로에서 읽고, 입력값은 이 브라우저(localStorage)에 자동 저장한다.
+// 제품·부속물품은 제품 관리 탭 통로에서 읽고, 입력값은 이 브라우저(localStorage)에 계정별로 자동 저장한다.
+// 2026-12-10 저장 권한 공지: [임시 저장]은 작성한 계정 본인만, [저장]한 결과는 혜윰 팀원 모두가 조회·불러오기·수정·삭제 (document_saves.ts)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
-import { useAccount } from "@/features/login_management/account_session";
+import { account_client, useAccount } from "@/features/login_management/account_session";
+import { AccountChangedError, ResultConflictError, account_saves, local_saves, type DocSaves, type SharedResult } from "../document_saves";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, free_origin_items, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, buyer_check, free_origin_items, is_notice, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
 import { download_cipl_xlsx, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
 import { fta_decision, load_krw_rates, needs_rates, type RatesState } from "../fta_origin";
-import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, draft_owner, load_banks, load_drafts, load_store, normalize_doc, remove_draft, save_banks, save_store, upsert_draft } from "../storage";
+import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, draft_owner, load_banks, load_store, normalize_doc, save_banks, save_store, store_owner_of } from "../storage";
 import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, RestoreMissing } from "../types";
 import { BankFields } from "./bank_section";
 import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi } from "./template_fill_panel";
@@ -28,14 +30,46 @@ import s from "../cipl.module.css";
 
 type Ask = { title: string; text?: string; input?: string; ok: string; cancel: boolean; resolve: (v: string | boolean | null) => void };
 
+// 나라 이름 뒤 조사 (2026-12-10 CI/PL 실행 점검: "일본라"·"미국라"). 받침 있으면 이라·으로, 없거나 ㄹ 받침이면 라·로
+const final_consonant = (w: string) => { const c = w.trim().charCodeAt(w.trim().length - 1); return c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : 0; };
+const with_ira = (w: string) => w + (final_consonant(w) ? "이라" : "라");
+const with_ro = (w: string) => w + (final_consonant(w) && final_consonant(w) !== 8 ? "으로" : "로");
+
+/** 저장소 오류 → 안내 문구 */
+function save_error_text(e: unknown): string {
+  if (e instanceof AccountChangedError) return "로그인 계정이 바뀌어 저장하지 않았습니다. 지금 계정으로 다시 시도하세요.";
+  const x = (typeof e === "object" && e !== null ? e : {}) as { code?: unknown; message?: unknown };
+  const msg = String(x.message ?? "");
+  if (msg === "local_storage_failed") return "저장에 실패했습니다. 브라우저 저장 공간을 확인하세요.";
+  if (x.code === "42501" || /row-level security|permission denied/i.test(msg)) return "권한이 없어 처리하지 못했습니다. 혜윰 팀원 계정으로 로그인했는지 확인하세요.";
+  if (x.code === "42P01" || x.code === "PGRST205") return "CI/PL 저장 표가 아직 DB에 없습니다. DB 담당자에게 마이그레이션 적용을 요청하세요.";
+  return "처리하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.";
+}
+const DELETE_SHARED = "삭제하면 모든 팀원의 목록에서 사라집니다. 삭제할까요?";   // 저장 권한 공지(2026-12-10)의 확인 문구 그대로
+
 export function CiplScreen({ country, initial_view, initial_draft }: { country: CountryCode | null; initial_view?: "CI" | "PL"; initial_draft?: string }) {
   const router = useRouter();
-  const { profile, status: account_status } = useAccount();
+  const { profile, status: account_status, user_id } = useAccount();
   const who = profile?.name || "담당자";
   const owner = draft_owner(profile?.email);
+  // 작업 중 값(자동 저장)의 주인: 로그인 확인 중이면 null. store_for = 지금 화면 값을 읽어 온 주인 (계정이 바뀌면 다시 읽기 전까지 화면을 감춤)
+  const store_owner = store_owner_of(account_status, user_id);
+  const [store_for, set_store_for] = useState<string | null>(null);
+  const store_for_ref = useRef<string | null>(null);
+  // 문서 저장소: 연결 설정이 없으면 이 브라우저, 로그인하면 계정 DB, 로그아웃·확인 중이면 없음(저장 버튼 막힘)
+  const saves = useMemo<DocSaves | null>(() => {
+    if (account_status === "unconfigured") return local_saves(owner);
+    const client = account_status === "ready" && user_id ? account_client() : null;
+    return client && user_id ? account_saves(client, user_id, owner) : null;
+  }, [account_status, user_id, owner]);
 
   const [store, set_store] = useState<CiplStore | null>(null);
-  const [drafts, set_drafts] = useState<Draft[]>([]);
+  const [drafts, set_drafts] = useState<Draft[]>([]);   // 내 임시 저장
+  const [results, set_results] = useState<SharedResult[]>([]);   // 팀이 저장한 결과
+  const [saves_error, set_saves_error] = useState("");
+  // 지금 화면에 불러온 저장 결과 (그 결과를 고쳐 저장할 때 다른 팀원이 먼저 고쳤는지 순번으로 확인)
+  const [editing, set_editing] = useState<{ id: string; revision: number; title: string } | null>(null);
+  const saves_seq = useRef(0);
   const [banks, set_banks] = useState<BankAccount[]>([]);
   const [bank_manage, set_bank_manage] = useState(false);
   const [seen_country, set_seen_country] = useState<CountryCode | null>(null);
@@ -75,18 +109,29 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     set_source_error("");
     load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했습니다."));
   };
+  // 내 임시 저장·팀 저장 결과 목록을 다시 받는다 (마지막 요청만 반영)
+  async function refresh_saves(from: DocSaves | null = saves) {
+    const id = ++saves_seq.current;
+    if (!from) { set_drafts([]); set_results([]); set_saves_error(""); return; }
+    try {
+      const [d, r] = await Promise.all([from.list_drafts(), from.list_results()]);
+      if (id === saves_seq.current) { set_drafts(d); set_results(r); set_saves_error(""); }
+    } catch (e) {
+      if (id === saves_seq.current) set_saves_error(save_error_text(e));
+    }
+  }
   // 저장값은 브라우저에만 있으므로 화면이 뜬 뒤 읽는다
   useEffect(() => {
-    // 연 것만으로는 저장하지 않는다 (1순위 계좌 기본값 등이 다른 탭을 "예전 내용"으로 만들지 않게). 담당자가 고치면 저장
-    queueMicrotask(() => { const st = load_store(); set_unsaved_doc(st.doc); set_store(st); set_drafts(load_drafts()); set_banks(load_banks()); });
+    queueMicrotask(() => set_banks(load_banks()));
     load_source().then(set_source).catch((e: unknown) => set_source_error(e instanceof Error ? e.message : "제품 정보를 불러오지 못했습니다."));
     // 다른 탭에서 고친 값·초안을 받아 온다 (먼저 열어 둔 탭이 예전 값으로 덮어쓰지 않게)
     const on_storage = (e: StorageEvent) => {
-      if (e.key === DRAFTS_KEY) set_drafts(load_drafts());
       if (e.key === BANKS_KEY) set_banks(load_banks());
       if (e.key === STORE_KEY && e.newValue) {
         try {
-          const other = JSON.stringify(normalize_doc((JSON.parse(e.newValue) as { doc?: CiplDoc }).doc));
+          const raw = JSON.parse(e.newValue) as { doc?: CiplDoc; owner?: string };
+          if ((raw.owner || "local") !== store_for_ref.current) return;   // 다른 계정의 작업 값은 이 화면과 무관 (계정이 바뀌면 아래에서 다시 읽는다)
+          const other = JSON.stringify(normalize_doc(raw.doc));
           if (other !== JSON.stringify(normalize_doc(JSON.parse(doc_json.current || "null") as CiplDoc | null))) set_stale(true);
         } catch { set_stale(true); }
       }
@@ -94,10 +139,29 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     window.addEventListener("storage", on_storage);
     return () => window.removeEventListener("storage", on_storage);
   }, []);
+  // 로그인 계정이 정해지면(바뀌면) 그 계정의 작업 값을 읽는다. 다른 계정 값이면 수출자·은행 정보만 이어 쓴다 (storage.ts load_store)
   useEffect(() => {
-    if (!store || stale || store.doc === unsaved_doc) return;
-    save_store(store);
-  }, [store, stale, unsaved_doc]);
+    if (store_owner === null) return;
+    // 연 것만으로는 저장하지 않는다 (1순위 계좌 기본값 등이 다른 탭을 "예전 내용"으로 만들지 않게). 담당자가 고치면 저장
+    queueMicrotask(() => {
+      const st = load_store(store_owner);
+      store_for_ref.current = store_owner;
+      set_unsaved_doc(st.doc); set_store(st); set_store_for(store_owner); set_stale(false); set_editing(null); set_seen_country(null);
+    });
+  }, [store_owner]);
+  // 문서 목록: 저장소가 정해지면(계정이 바뀌면) 다시 받는다. 이 브라우저 저장소면 다른 탭의 변경도 받는다
+  useEffect(() => {
+    queueMicrotask(() => void refresh_saves(saves));
+    if (saves?.kind !== "local") return;
+    const on_drafts = (e: StorageEvent) => { if (e.key === DRAFTS_KEY) void refresh_saves(saves); };
+    window.addEventListener("storage", on_drafts);
+    return () => window.removeEventListener("storage", on_drafts);
+  }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // 읽어 온 주인과 지금 로그인 계정이 같을 때만 저장한다 (계정을 바꾸는 사이 A의 값이 B 이름으로 저장되지 않게)
+    if (!store || stale || store.doc === unsaved_doc || !store_for || store_for !== store_owner) return;
+    save_store(store, store_for);
+  }, [store, stale, unsaved_doc, store_for, store_owner]);
   useEffect(() => {
     if (!print_mode) return;
     // PDF 파일 이름 = 문서 제목. 인쇄 창이 바로 돌아오지 않는 브라우저(파이어폭스 등)도 있어 제목은 인쇄가 끝난 뒤(afterprint) 되돌린다
@@ -162,6 +226,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (priced) {
       const ok = await dialog({
         title: `CI 통화를 ${old}에서 ${cur}로 바꿀까요?`,
+        // 2026-12-10 CI/PL 실행 점검: 제목만 있어 [바꾸기]를 누르면 단가가 말없이 비워짐
+        text: `지금 ${old}로 넣은 단가 ${priced}개가 비워집니다 (무상 0은 유지). 환율로 바꾸지 않으니 ${cur} 단가를 다시 입력하세요.`,
         ok: "바꾸기", cancel: true,
       });
       if (ok !== true) return;
@@ -188,19 +254,21 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   // HOME '이어서 할 작업'에서 ?draft=<id> 로 왔으면 그 초안을 불러온다 (home_work_items.ts). 빠진 품목 확인에 제품 정보가 필요해 불러온 뒤에 연다.
   // 불러오기 확인 창은 그대로 띄운다(지금 작성 중인 내용이 바뀌므로). 끝나면 주소에서 draft를 지워 새로 고침해도 다시 묻지 않게 한다
   useEffect(() => {
-    // 로그인 정보를 받기 전이면 기다린다 (그 사이 소유자는 "이 브라우저"라 본인 문서도 다른 사람 문서로 보임)
-    if (!initial_draft || draft_opened.current || !store || !source || !country || account_status === "loading") return;
+    // 로그인 정보를 받기 전이면 기다린다. 이 계정의 작업 값을 읽은 뒤에 연다 (읽기 전에 열면 계정 값 읽기가 불러온 문서를 덮음)
+    if (!initial_draft || draft_opened.current || !store || !source || !country || account_status === "loading" || store_for !== store_owner) return;
     draft_opened.current = true;
-    // 본인 문서만 연다 (#39 4차 리뷰: 주소의 draft id만 맞으면 같은 브라우저의 다른 사람 초안도 열렸음). [이전 작업] 목록과 같은 기준(draft_owner)
-    const found = load_drafts().find((d) => d.id === initial_draft);
-    const w = found && found.owner === owner ? found : undefined;
+    // 본인 임시 저장만 연다 (#39 4차 리뷰, 2026-12-10 저장 권한 공지). 계정 DB는 본인 행만 돌려주고, 이 브라우저 저장소는 local_saves가 소유자로 거른다
     void (async () => {
+      let w: Draft | undefined;
+      let failed = false;
+      try { w = saves ? (await saves.list_drafts()).find((d) => d.id === initial_draft) : undefined; } catch { failed = true; }
       const ok = w ? await load_draft(w) : false;
-      if (found && !w) show("다른 사람이 저장한 문서라 열지 않았습니다. 본인 문서만 이어서 열 수 있습니다.", 5000);
-      else if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 브라우저에서 저장한 문서일 수 있습니다.", 5000);
+      if (!saves) show("로그인한 뒤 본인이 임시 저장한 문서를 이어서 열 수 있습니다.", 5000);
+      else if (failed) show("임시 저장 목록을 받지 못했습니다. [이전 작업]에서 다시 열어 주세요.", 5000);
+      else if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 계정이 임시 저장한 문서일 수 있습니다 (임시 저장은 본인만 열 수 있음).", 5000);
       router.replace(`/export_documents?country=${ok && w ? w.country : country}`, { scroll: false });
     })();
-  }, [initial_draft, store, source, country, account_status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initial_draft, store, source, country, account_status, store_for, store_owner, saves]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // FTA 원산지신고 문안 (12/08): EU·영국·튀르키예 건은 6,000유로 이하인지 봐야 해서, CI 통화가 EUR가 아니면 환율(HOME과 같은 수출입은행 매매기준율)을 받는다
   const [rates, set_rates] = useState<RatesState | null>(null);
@@ -222,7 +290,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       </section>
     );
   }
-  if (!store || !source) return <section className={`${s.card} ${s.notice}`} role="status">제품 정보를 불러오는 중…</section>;
+  if (!store || !source || store_for !== store_owner) return <section className={`${s.card} ${s.notice}`} role="status">{source ? "작업 내용을 불러오는 중…" : "제품 정보를 불러오는 중…"}</section>;
   const failed = source.failed_products;
   const failed_box = failed.length > 0 && (
     <section className={s.alert_fail} role="alert">
@@ -245,6 +313,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const ac = addr_country(doc.addr_raw);
   const addr_mismatch = ac && ac !== country ? ac : null;   // 주소에 적힌 국가가 수출국과 다름
   const issues = [...failed.map((n) => `${n}: 제품 정보 조회 실패 (다시 불러오기 필요)`), ...cipl_issues(doc, country, lines, acc)];
+  const save_issues = issues.filter((x) => !is_notice(x)).length;   // 고칠 수 없는 안내는 [저장]을 막지 않음
   // 서류(엑셀·PDF)에 틀린 값이 나가지 않게, 아래 중 하나라도 있으면 저장을 막고 이유를 보여 준다
   const saved_acc = saved_accessory_count(doc);
   const gap = restore_gap(doc, source);   // 불러온 문서에서 빠진 품목 (누락 안내·제외 버튼에 쓴다)
@@ -266,7 +335,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const notes = [...blockers.map((text) => ({ text, block: true })), ...issues.filter((x) => !block_topics.has(topic(x))).map((text) => ({ text, block: false }))];
   const block_count = blockers.length;
   const ci_total = [...lines, ...acc].reduce((a, x) => a + x.amt, 0);
-  const fta = fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), {
+  // 수량을 넣은 품목이 하나도 없으면 판단하지 않는다 (2026-12-10 CI/PL 실행 점검: 처음 화면 € 0.00에 문안 체크 칸이 보이고 켜면 빈 범위가 저장됨)
+  const shipped = lines.some((l) => l.qty || l.ctn) || acc.some((l) => l.qty);
+  const fta = !shipped ? null : fta_decision(country, ci_total, doc_currency(doc), rates, origin_unknown(lines, acc), {
     // 켤 때의 품목·원산지 범위와 다르면 끈 것으로 보고 다시 확인하게 한다 (#39 7차 재확인 2)
     on_for: fta_on_for(doc, lines, acc),
     scope_changed: fta_scope_changed(doc, lines, acc), all_foreign: origin_all_foreign(lines, acc), free_origin: free_origin_items(lines, acc) });
@@ -346,13 +417,14 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     );
   };
 
-  // ---------- 초안 ----------
-  const my_drafts = drafts.filter((w) => w.owner === owner);
-  // 임시 저장: 누락이 있어도 저장. 저장: 누락·저장 불가 사유가 없을 때만, 확인 담당자 이름을 받아 저장
+  // ---------- 임시 저장·저장 결과 ----------
+  // 임시 저장: 누락이 있어도 저장, 작성한 계정 본인만 본다. 저장: 누락·저장 불가 사유가 없을 때만, 확인 담당자 이름을 받아 팀 공유 결과로 저장
+  // (2026-12-10 저장 권한 공지). 같은 이름이 있으면 덮어쓸지 묻는다: 임시 저장은 내 것 중에서, 결과는 팀 전체 결과 중에서
   async function save_draft(status: "temp" | "saved") {
+    if (!saves) { show("로그인한 뒤 저장할 수 있습니다."); return; }
     const final = status === "saved";
-    const fallback = `${doc.inv_no || "CI/PL"} · ${country_name(country!)}`;
-    const typed = await dialog({ title: "문서 이름", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
+    const fallback = (final && editing?.title) || `${doc.inv_no || "CI/PL"} · ${country_name(country!)}`;
+    const typed = await dialog({ title: "문서 이름", text: final ? "저장한 결과는 혜윰 팀원 모두가 조회·불러오기·수정·삭제할 수 있습니다." : "임시 저장은 이 계정에서만 보이고 본인만 이어서 작업합니다.", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
     let checked_by = "";
@@ -362,21 +434,49 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       checked_by = String(name).trim();
       if (!checked_by) { show("확인 담당자 이름을 입력하세요."); return; }
     }
-    const existing = load_drafts().find((w) => w.title === title && w.owner === owner);
-    if (existing && !(await dialog({ title: `"${title}" 문서가 이미 존재합니다.`, text: "덮어쓰시겠습니까?", ok: "덮어쓰기", cancel: true }))) return;
+    // 덮어쓸 대상은 최신 목록에서 찾는다 (다른 팀원이 방금 저장·삭제한 결과까지)
+    let mine: Draft[], team: SharedResult[];
+    try { [mine, team] = await Promise.all([saves.list_drafts(), final ? saves.list_results() : Promise.resolve([])]); }
+    catch (e) { show(save_error_text(e), 5000); return; }
     const draft: Draft = {
-      id: existing?.id ?? crypto.randomUUID(), title, country: country!, owner, saved_at: new Date().toLocaleString("ko-KR"),
+      id: crypto.randomUUID(), title, country: country!, owner, saved_at: new Date().toLocaleString("ko-KR"),
       status, ...(final ? { checked_by, snapshot: structuredClone(D) } : {}),
       doc: structuredClone(doc), product_codes: products.map((p) => p.code), option_ids: accessories.map((a) => a.option_id),
       item_names: Object.fromEntries([...products.map((p) => [p.code, p.name_ko]), ...accessories.map((a) => [a.option_id, accessory_label(a)])]),
     };
-    const saved = upsert_draft(draft);
-    set_drafts(saved.drafts);
-    if (!saved.ok) { show("저장에 실패했습니다. 브라우저 저장 공간을 확인하세요."); return; }
+    const same_temp = mine.find((w) => w.title === title);
+    try {
+      if (!final) {
+        if (same_temp && !(await dialog({ title: `"${title}" 임시 저장 문서가 이미 있습니다.`, text: "덮어쓰시겠습니까?", ok: "덮어쓰기", cancel: true }))) return;
+        await saves.save_draft({ ...draft, id: same_temp?.id ?? draft.id });
+      } else {
+        const existing = team.find((w) => w.title === title);
+        let base: { id: string; revision: number } | null = null;
+        if (existing) {
+          // 불러온 뒤 다른 팀원이 먼저 고쳤으면 그 사실을 함께 알린다
+          const changed = editing?.id === existing.id && editing.revision !== existing.revision;
+          const by = existing.updated_by_name || existing.created_by_name || "다른 팀원";
+          const text = changed
+            ? `불러온 뒤 ${by}님이 이 결과를 먼저 고쳤습니다(${existing.saved_at}). 덮어쓰면 그 내용 대신 지금 화면 내용이 모든 팀원에게 보입니다.`
+            : `${existing.mine ? "" : `${existing.created_by_name || "다른 팀원"}님이 저장한 결과입니다. `}덮어쓰면 고친 내용이 모든 팀원에게 보입니다.`;
+          if (!(await dialog({ title: `"${title}" 저장 결과가 이미 있습니다. 덮어쓰시겠습니까?`, text, ok: "덮어쓰기", cancel: true }))) return;
+          base = { id: existing.id, revision: existing.revision };
+        }
+        const r = await saves.save_result(draft, base);
+        set_editing({ id: r.id, revision: r.revision, title: r.title });
+        // 같은 이름의 내 임시 저장은 결과로 옮겨졌으므로 지운다 (예전에는 같은 문서가 임시 저장 → 저장으로 바뀌었음). 실패해도 결과 저장은 끝난 것
+        if (same_temp) await saves.delete_draft(same_temp.id).catch(() => {});
+      }
+    } catch (e) {
+      show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. [이전 작업]에서 최신 내용을 확인한 뒤 다시 저장하세요." : save_error_text(e), 6000);
+      void refresh_saves();
+      return;
+    }
+    void refresh_saves();
     set_store((prev) => prev && { ...prev, log: [log_entry(final ? `저장: ${title} (확인: ${checked_by})` : `임시 저장: ${title}`), ...prev.log].slice(0, 60) });
-    show(final ? `"${title}" 저장되었습니다. (확인: ${checked_by})` : `"${title}" 임시 저장되었습니다.`);
+    show(final ? `"${title}" 저장되었습니다. 혜윰 팀원 모두의 목록에 보입니다. (확인: ${checked_by})` : `"${title}" 임시 저장되었습니다. (본인만 보임)`);
   }
-  async function load_draft(w: Draft): Promise<boolean> {
+  async function load_draft(w: Draft | SharedResult): Promise<boolean> {
     if (!(await dialog({ title: `"${w.title}" 문서를 불러오시겠습니까?`, text: "현재 작성 중인 내용이 불러온 문서 내용으로 대체됩니다.", ok: "불러오기", cancel: true }))) return false;
     // 문서에 수량이 있던 제품·부속물품 중 지금 수출 선택에 없는 것은 CI에서 빠지므로 알리고 저장을 막는다
     // (부속물품을 못 불러온 상태면 기존 "저장된 부속물품 조회 실패"가 막는다)
@@ -386,6 +486,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       ...(source?.accessories_available ? Object.entries(w.doc.accessories).filter(([id, e]) => Number(e.qty) > 0 && !accessories.some((a) => a.option_id === id)).map(([id]) => ({ kind: "accessory" as const, id, name: name(id) })) : []),
     ];
     set_store((prev) => prev && { ...prev, doc: { ...normalize_doc(structuredClone(w.doc)), dest_country: w.country, restore_missing: missing.length ? missing : null }, log: [log_entry(`문서 불러오기: ${w.title}`), ...prev.log].slice(0, 60) });
+    // 팀 저장 결과를 불러왔으면 그 결과와 순번을 기억한다 (고쳐 저장할 때 그 결과를 덮어씀). 임시 저장을 불러오면 지운다
+    set_editing("revision" in w ? { id: w.id, revision: w.revision, title: w.title } : null);
     set_works_open(false);
     // 저장본을 불러와 고치는 경우: 지금 제품 정보로 다시 계산한 값이 저장 당시와 다르면 알린다 (저장본 서류는 이전 작업에서 그대로 받을 수 있음)
     if (w.snapshot) {
@@ -400,11 +502,58 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (w.country !== country) router.push(`?country=${w.country}`, { scroll: false });
     return true;
   }
-  async function delete_draft(w: Draft) {
-    if (!(await dialog({ title: `"${w.title}" 문서를 삭제하시겠습니까?`, ok: "삭제", cancel: true }))) return;
-    set_drafts(remove_draft(w.id).drafts);
-    set_store((prev) => prev && { ...prev, log: [log_entry(`문서 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
+  async function delete_draft(w: Draft | SharedResult) {
+    if (!saves) { show("로그인한 뒤 삭제할 수 있습니다."); return; }
+    const shared = "revision" in w;
+    // 팀 공유 결과는 공지의 확인 문구로 묻는다 (2026-12-10)
+    const ok = shared
+      ? await dialog({ title: DELETE_SHARED, text: `"${w.title}"${w.mine ? "" : ` · ${w.created_by_name || "다른 팀원"}님이 저장한 결과`}`, ok: "삭제", cancel: true })
+      : await dialog({ title: `"${w.title}" 임시 저장 문서를 삭제하시겠습니까?`, ok: "삭제", cancel: true });
+    if (!ok) return;
+    try {
+      if (shared) await saves.delete_result(w.id); else await saves.delete_draft(w.id);
+    } catch (e) {
+      show(e instanceof ResultConflictError ? "이미 다른 팀원이 삭제한 결과입니다." : save_error_text(e), 5000);
+      void refresh_saves();
+      return;
+    }
+    if (shared && editing?.id === w.id) set_editing(null);
+    void refresh_saves();
+    set_store((prev) => prev && { ...prev, log: [log_entry(`${shared ? "저장 결과" : "임시 저장"} 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
   }
+
+  // [이전 작업] 한 줄: 임시 저장(본인)과 저장 결과(팀 공유)를 같은 모양으로, 결과에는 저장한 사람·최근 수정한 사람을 붙인다
+  const work_row = (w: Draft | SharedResult) => {
+    const shared = "revision" in w;
+    return (
+      <div key={w.id} className={s.work}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <b>{w.title}</b> <span className={`${s.badge} ${shared ? s.badge_good : s.badge_warn}`}>{shared ? "저장" : "임시 저장"}</span>
+          {shared && editing?.id === w.id && <span className={s.muted}> · 지금 불러온 결과</span>}
+          <div className={s.muted}>
+            {w.saved_at}{shared && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}
+            {shared && ` · 저장 ${w.mine ? "나" : w.created_by_name || "-"}${w.revision > 1 && w.updated_by_name ? ` · 최근 수정 ${w.updated_by_name}` : ""}`}
+          </div>
+          {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {money_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0), w.snapshot.currency)}</div>}
+          <dl>
+            <dt>국가</dt><dd>{country_name(w.country)}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
+            <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
+            <dt>Invoice</dt><dd>{w.doc.inv_no || "-"}</dd>
+          </dl>
+        </div>
+        <div style={{ display: "grid", gap: 6 }}>
+          <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
+          {w.snapshot && (
+            <>
+              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
+              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_mode("BOTH"); }}>저장본 PDF</button>
+            </>
+          )}
+          <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
+        </div>
+      </div>
+    );
+  };
 
   function apply_pi(a: PiApply) {
     if (a.fields.some(([path]) => path === "addr_raw")) split_seq.current++;   // 진행 중인 [주소 분리] 결과는 버린다
@@ -458,10 +607,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           <b>다른 탭에서 이 CI/PL이 수정되었습니다.</b>
           <div className={s.row} style={{ marginTop: 6 }}>
             <span>현재 탭의 내용이 최신이 아니어서 자동 저장과 엑셀·PDF 저장이 중지되었습니다. 적용할 내용을 선택하세요.</span>
-            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store()); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
+            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store(store_for ?? "local")); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={async () => {
               if (!(await dialog({ title: "현재 탭 내용으로 저장하시겠습니까?", text: "다른 탭에서 수정한 내용은 현재 탭 내용으로 대체됩니다.", ok: "현재 탭 내용으로 저장", cancel: true }))) return;
-              save_store(store); set_stale(false);
+              save_store(store, store_for ?? "local"); set_stale(false);
             }}>현재 탭 내용으로 저장</button>
           </div>
         </section>
@@ -512,7 +661,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
             </div>
             {addr_mismatch && (
               <div className={s.alert_fail} role="alert" style={{ marginTop: 6 }}>
-                <b>{country_name(addr_mismatch)} 주소</b>입니다. 지금 수출국은 {country_name(country)}라 주소를 나누지 않고, 확인 전 엑셀·PDF 저장 불가 (상단 [국가 선택]에서 {country_name(addr_mismatch)}(으)로 바꾸거나 Address 확인)
+                <b>{country_name(addr_mismatch)} 주소</b>입니다. 지금 수출국은 {with_ira(country_name(country))} 주소를 나누지 않고, 확인 전 엑셀·PDF 저장 불가 (상단 [국가 선택]에서 {with_ro(country_name(addr_mismatch))} 바꾸거나 Address 확인)
               </div>
             )}
           </div>
@@ -707,40 +856,28 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       )}
 
       <div className={s.row}>
-        <button type="button" className={s.btn} onClick={() => set_works_open(true)}>이전 작업 ({my_drafts.length})</button>
+        <button type="button" className={s.btn} onClick={() => { set_works_open(true); void refresh_saves(); }}>이전 작업 ({drafts.length + results.length})</button>
+        {editing && <span className={s.muted}>불러온 저장 결과: {editing.title}</span>}
         <div className={s.spacer} />
-        <button type="button" className={s.btn} onClick={() => void save_draft("temp")}>임시 저장</button>
-        <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={blocked || issues.length > 0}
-          title={blocked || issues.length > 0 ? "누락·불일치 항목을 해결한 후 저장할 수 있습니다." : undefined}
+        <button type="button" className={s.btn} disabled={!saves} title={saves ? "이 계정에서만 보입니다" : "로그인한 뒤 저장할 수 있습니다."}
+          onClick={() => void save_draft("temp")}>임시 저장</button>
+        <button type="button" className={`${s.btn} ${s.btn_primary}`} disabled={!saves || blocked || save_issues > 0}
+          title={!saves ? "로그인한 뒤 저장할 수 있습니다." : blocked || save_issues > 0 ? "누락·불일치 항목을 해결한 후 저장할 수 있습니다." : "혜윰 팀원 모두가 조회·불러오기할 수 있게 저장합니다"}
           onClick={() => void save_draft("saved")}>저장</button>
       </div>
 
       {works_open && (
         <Modal title="이전 작업" wide onClose={() => set_works_open(false)}>
-          {my_drafts.length ? my_drafts.map((w) => (
-            <div key={w.id} className={s.work}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{w.title}</b> <span className={`${s.badge} ${w.status === "saved" ? s.badge_good : s.badge_warn}`}>{w.status === "saved" ? "저장" : "임시 저장"}</span>
-                <div className={s.muted}>{w.saved_at}{w.status === "saved" && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}</div>
-                {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {money_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0), w.snapshot.currency)}</div>}
-                <dl>
-                  <dt>국가</dt><dd>{country_name(w.country)}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
-                  <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
-                  <dt>Invoice</dt><dd>{w.doc.inv_no || "-"}</dd>
-                </dl>
-              </div>
-              <div style={{ display: "grid", gap: 6 }}>
-                <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
-                {w.snapshot && (
-                  <>
-                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
-                    <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_mode("BOTH"); }}>저장본 PDF</button>
-                  </>
-                )}
-                <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
-              </div>
-            </div>
-          )) : <p className={s.muted}>저장된 문서가 없습니다.</p>}
+          {!saves && <p className={s.muted}>로그인한 뒤 본인의 임시 저장과 팀이 저장한 결과를 볼 수 있습니다.</p>}
+          {saves_error && <p className={s.muted} role="alert">{saves_error}</p>}
+          {saves && (
+            <>
+              <h3 className={s.works_head}>내 임시 저장 <span className={s.muted}>· 이 계정에서만 보입니다</span></h3>
+              {drafts.length ? drafts.map(work_row) : <p className={s.muted}>임시 저장한 문서가 없습니다.</p>}
+              <h3 className={s.works_head}>저장한 결과 <span className={s.muted}>· 혜윰 팀원 모두가 조회·불러오기·수정·삭제할 수 있습니다</span></h3>
+              {results.length ? results.map(work_row) : <p className={s.muted}>저장한 결과가 없습니다.</p>}
+            </>
+          )}
         </Modal>
       )}
 
