@@ -138,23 +138,23 @@ def shared_why(hs_engine, d, primary, spread, alternatives, item_cases, noun):
     lines = []
     mats = [m[1] for m in (d.get("facts") or {}).get("mats", [])]
     if noun:
-        lines.append(f"품명에서 '{noun}'을(를) 보고 물품 종류를 정했어요.")
+        lines.append(f"물품 종류: {noun}")
     if spread:
-        lines.append("재질을 몰라서, 이 물품에 흔한 재질별로 한 줄씩 보여 줘요. 재질을 고르면 하나로 좁혀져요.")
+        lines.append("재질 모름: 흔한 재질별로 한 줄씩 표시, 재질을 고르면 하나로 좁혀짐")
     elif mats and primary:
-        lines.append(f"재질 '{mats[0]}' → 제{primary[:2]}류 {primary[:4]}호({heading_name(hs_engine, primary)}).")
+        lines.append(f"재질: {mats[0]} (제{primary[:2]}류 {primary[:4]}호 {heading_name(hs_engine, primary)})")
         others = [f"{a['material']} {a['hs4']}" for a in alternatives if a["hs4"] != primary[:4]]
         if others:
-            lines.append("재질이 다르면 호가 바뀌어요: " + " · ".join(others[:4]) + ".")
+            lines.append("재질이 다르면: " + " · ".join(others[:4]))
     if primary and item_cases:
         top = item_cases[0]
         if top["hsk10"][:4] != primary[:4] and top["count"] >= 2:
-            lines.append(f"주의: '{noun}' 결정 사례는 {top['hsk10'][:4]}호가 가장 많아요({top['count']}건). 아래 사례 이름과 우리 물품을 비교해 보세요.")
+            lines.append(f"주의: 관세청 결정 사례는 {top['hsk10'][:4]}호가 가장 많음({top['count']}건), 아래 사례와 비교 필요")
     return lines
 
 
 def note_of(code):
-    return "이 호 안에 물품 이름이 따로 있는 줄이 없어 '기타'로 갔어요." if code.endswith("9000") else None
+    return "이 호에 따로 적힌 품목명이 없어 '기타'" if code.endswith("9000") else None
 
 
 def material_alternatives(hs_engine, inp, kind):
@@ -312,9 +312,9 @@ def use_question_key(noun, kind, inp):
 
 # 관세청 결정 사례를 아직 모으지 못해 관세율표 일반 기준으로만 고르는 품목 (관세사 확인 권장)
 BROKER_KINDS = {
-    "ice_pack": "아이스팩은 내용물(젤·냉매제·물)에 따라 결정이 갈리고, 모아 둔 관세청 사례가 없어요.",
-    "cushioning": "완충재는 모아 둔 관세청 사례가 없어 관세율표 일반 기준으로만 골랐어요.",
-    "headwear": "위생모·모자는 모아 둔 관세청 사례가 없어 관세율표 일반 기준으로만 골랐어요.",
+    "ice_pack": "아이스팩은 내용물(젤·냉매제·물)에 따라 결정이 갈리고 관세청 사례가 없음",
+    "cushioning": "완충재는 관세청 사례가 없어 관세율표 일반 기준으로만 고름",
+    "headwear": "위생모·모자는 관세청 사례가 없어 관세율표 일반 기준으로만 고름",
 }
 
 
@@ -520,13 +520,13 @@ def main():
     if d.get("kind") in BROKER_KINDS:
         broker = {"reason": BROKER_KINDS[d.get("kind")]}
     if said_unknown and ask:
-        broker = {"reason": "질문에 '모르겠음'으로 답하셨어요. 이 답에 따라 코드가 달라질 수 있어요."}
+        broker = {"reason": "질문에 '모르겠음'으로 답함. 이 답에 따라 코드가 달라질 수 있음."}
     elif broker is None and len(split_heads) >= 2:
-        broker = {"reason": f"같은 물품이 관세청에서 {', '.join(h[:2] + '.' + h[2:] for h in split_heads)}호로 나뉘어 결정된 적이 있어요."}
+        broker = {"reason": f"같은 물품이 관세청에서 {', '.join(h[:2] + '.' + h[2:] for h in split_heads)}호로 나뉘어 결정된 적이 있음."}
     return {"candidates": out, "primary": d.get("primary"), "held": bool(d.get("held")),
             "question": d.get("question"), "version_id": version,
             "material_choices": MATERIAL_CHOICES.get(d.get("kind")), "item_cases": item_cases,
-            "why": ["고리와 장식의 재질이 다를 수 있어, 어떤 부분이 물품의 주된 기능을 하는지 먼저 확인해요."] if keyring_check
+            "why": ["고리와 장식의 재질이 다를 수 있어 주된 부분을 먼저 확인"] if keyring_check
                 else shared_why(hs_engine, d, picked[0] if picked else None, spread, alts, item_cases, next(iter(words), None)),
             "item_word": next(iter(words), None), "ask": ask, "answers": answers, "broker": broker,
             # 이름 · 재질이 가장 닮은 관세청 사례의 코드 (엔진 후보에 없을 때만, 화면이 후보 하나로 더한다)

@@ -7,7 +7,7 @@ import { cx, PageHeader, StatusText, ui } from '@/components/ui';
 import { DeleteButton } from '@/components/ui/modal';
 import { format_hs_code } from '@/features/products/hs_format';
 import { delete_accessory, save_accessory_info } from '../actions';
-import { MATERIALS, PURPOSES } from '../hs_reasons';
+import { MATERIALS, PURPOSES, REVIEW_LABEL, review_reason_of } from '../hs_reasons';
 import { ComboInput } from './combo_input';
 import { AccessoryInfoForm } from './accessory_info_form';
 import { AccessoryReadNote, useAccessories } from './use_accessories';
@@ -33,6 +33,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
   if (!a) return <p className={cx(`mt-6 ${ui.note}`)}>부속물품을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. <Link href="/products#accessories" className={cx("text-primary hover:underline")}>목록으로</Link></p>;
   const only = a.options.length === 1 ? a.options[0] : null;
   const two = 'grid gap-x-9 gap-y-3 lg:grid-cols-2';
+  const locked = (o: (typeof a.options)[number]) => !!o.hs6 && o.state !== 'on_hold' && o.state !== 'needs_review';
 
   return (
     <>
@@ -40,7 +41,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         actions={<DeleteButton title={`${a.name} 삭제`} after="/products#accessories" action={delete_accessory.bind(null, a.id)}
           lines={[`물품${a.options.length > 1 ? `과 옵션 ${a.options.length}개` : ''}를 지웁니다.`, '목록과 서류 탭에서 빠집니다.', 'HS 확정 기록은 남겨 두어, 다음에 같은 물품을 찾으면 바로 후보로 나옵니다.']} />} />
 
-      <AccessoryInfoForm action={save_accessory_info.bind(null, a.id)} className={cx(`mt-6 ${ui.card}`)}>
+      <AccessoryInfoForm action={save_accessory_info.bind(null, a.id)} className={cx(`mt-6 ${ui.card}`)} hs_locked={a.options.some(locked)}>
         <h2 className={cx("mb-4 text-base font-bold")}>물품 정보</h2>
         <Base name="name" value={a.name} /><Base name="nameEn" value={a.nameEn} /><Base name="description" value={a.description} />
         {only && <><Base name="material" value={only.material} /><Base name="purpose" value={only.purpose} /></>}
@@ -48,7 +49,14 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         <div className={cx(two)}>
           <Row label="물품 이름"><input name="name" required defaultValue={a.name} className={cx(ui.input)} /></Row>
           <Row label="영문 이름" need={!a.nameEn.trim()}><input name="nameEn" required defaultValue={a.nameEn} className={cx(ui.input)} placeholder="예: Product catalog (PL과 CI에 들어갑니다)" /></Row>
-          {only ? (
+          {only && locked(only) ? (
+            <>
+              {/* 12/10 채채: HS 찾기에서 정한 재질 · 용도를 상세에서 고치면 'HS 다시 확인'이 떠 당황스럽다 → HS가 정해진 뒤엔 보여 주기만 하고, 바꾸는 곳은 [HS 다시 찾기] 한 곳 */}
+              <input type="hidden" name="material" value={only.material} /><input type="hidden" name="purpose" value={only.purpose} />
+              <Row label="재질" optional><p className={cx("py-2 text-sm")}>{only.material || '—'}</p></Row>
+              <Row label="용도" optional><p className={cx("py-2 text-sm")}>{only.purpose || '—'}</p></Row>
+            </>
+          ) : only ? (
             <>
               {/* HS 찾기 · 옵션 추가와 같은 목록에서 고르거나 직접 적기 */}
               <Row label="재질" optional><ComboInput name="material" options={MATERIALS} defaultValue={only.material} placeholder="목록에서 고르거나 직접 입력" /></Row>
@@ -57,7 +65,9 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
           <Row label="설명" optional full><textarea name="description" rows={2} defaultValue={a.description} className={cx(ui.input)} /></Row>
         </div>
         {!only && <p className={cx(ui.hint)}>재질과 용도는 옵션마다 다릅니다. 옵션 줄의 [HS 찾기]에서 고릅니다.</p>}
-        <p className={cx(ui.hint)}>이름, 재질, 용도를 바꾸면 확정한 HS는 &ldquo;재검토 필요&rdquo;가 됩니다.</p>
+        {only && locked(only)
+          ? <p className={cx(ui.hint)}>재질과 용도는 HS를 정한 값이라 아래 [HS 다시 찾기]에서 바꿉니다. 물품 이름을 바꾸면 HS를 다시 확인해야 합니다.</p>
+          : <p className={cx(ui.hint)}>물품 이름, 재질, 용도를 바꾸면 확정한 HS는 &ldquo;HS 다시 확인&rdquo;으로 바뀝니다. 영문 이름, 설명, 입수, 중량은 바꿔도 그대로입니다.</p>}
 
         {/* 12/7 채채: HS와 박스(CTN) 입수 · 중량을 한 표에, 저장은 한 번 */}
         <div id="weights" style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #e1e5ed' }}>
@@ -79,7 +89,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
                 <tr key={o.optionId} className={cx(ui.tr)}>
                   {a.options.length > 1 && <td className={cx(ui.td)}>{o.optionName || '기본'}</td>}
                   <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
-                  <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>재검토 필요</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
+                  <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>{REVIEW_LABEL}{review_reason_of(o) && <span className={cx("text-slate-500")}> ({review_reason_of(o)})</span>}</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
                     {o.hsConfirmedBy && <span className={cx("text-slate-400")}> · {o.hsConfirmedBy} {o.hsCheckedAt}</span>}</td>
                   <td className={cx(ui.td)}><input name={`units_${o.optionId}`} type="number" min="1" step="1" defaultValue={o.unitsPerCtn ?? ''} className={cx(ui.input)} style={{ width: 120 }} aria-label="입수" /></td>
                   <td className={cx(ui.td)}><input name={`net_${o.optionId}`} type="number" min="0" step="any" defaultValue={o.ctnNetKg ?? ''} className={cx(ui.input)} style={{ width: 120 }} aria-label="순중량" /></td>
