@@ -12,6 +12,7 @@ import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, resolve_known_unc
 import { strip_unclear } from './word_check';
 import { far_tolerance_warning, widen_nutrition_evidence } from './import_validation';
 import { hold_unsupported_numbers } from './source_numbers';
+import { hold_ungrounded } from './grounding';
 import { hold_unsure_new_components } from './component_match';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
@@ -248,7 +249,9 @@ export async function read_material(target: { code: string } | { form: ProductFo
     // 12/9 채채 결정: 값에서 멀리 떨어져 따로 적힌 오차 · 범위는 막지 않고, 해당할 수 있는 숫자 칸 값을 짚어 안내만 남긴다
     // 12/9 채채: 사진 자료의 영양값에 원문에 없는 숫자(AI가 반올림 · 지어냄)나 %와 안 맞는 숫자가 있으면 미리 체크하지 않는다
     const comp_names = d.components.map((c) => c.component.name).filter(Boolean);
-    const kept = hold_unsure_new_components(hold_unsupported_numbers(scope_changes(changes, scope), heavy.text, { photo: from_image, components: comp_names, products: [d.product.name_ko, d.product.name_en] }), comp_names);
+    const names = { components: comp_names, products: [d.product.name_ko, d.product.name_en] };
+    // 12/10 채채: 영양값이 아닌 칸도 자료의 어느 줄에서 나온 값인지 다시 찾아, 근거가 없거나 다른 자리(다른 구성품 · 구성품 구역 · 다른 제품)의 값이면 미리 체크하지 않는다
+    const kept = hold_unsure_new_components(hold_ungrounded(hold_unsupported_numbers(scope_changes(changes, scope), heavy.text, { photo: from_image, ...names }), [heavy.text], names), comp_names);
     const far = far_tolerance_warning(kept, [heavy.text]);
     return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: kept };
   } catch (e) {
