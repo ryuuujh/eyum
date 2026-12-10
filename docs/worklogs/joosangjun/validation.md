@@ -2663,3 +2663,7 @@
 - `npx tsc --noEmit -p .`·`npx eslint src/features/home tests/home_pr51_review_test.mts` 통과.
 - `update_event` 호출처는 `event_dialogs.tsx` 한 곳뿐임을 확인, 수정 창의 일정이 열 때의 값으로 고정됨을 코드로 확인.
 - 미검증: 브라우저에서 두 계정으로 동시 수정 안내 눈으로 확인(검토자는 확인함), 실제 팀 DB, 고치기 전 코드에서 새 시험이 실패하는지(검토자 확인 내용만 있음).
+
+## 2026-12-10 / HOME '이어서 할 작업' 예시 데이터 없애기
+- `demo_work_items`·`waiting_tabs`를 쓰는 곳이 남지 않음(검색), `npx tsc --noEmit -p .`·`npx eslint src/features/home` 통과, HOME 시험 11/11, 개발 서버 HOME 200.
+- 미검증: 화면에서 카드 모양을 눈으로 확인.

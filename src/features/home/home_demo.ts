@@ -1,35 +1,12 @@
-// HOME 시연용 예시 데이터 (2026-12-05 담당자 요청: 기업 담당자에게 HOME을 보여 줄 때 '이어서 할 작업'·'확인할 알림'이 비어 있지 않게,
-// 팀원 누구의 컴퓨터에서 열어도 보이게).
-// 실제 데이터가 아직 없을 때만 쓴다: 작업을 저장하는 탭(공급자)이 하나도 없을 때, 알림 주소가 모두 '연결 전'일 때.
+// HOME 시연용 예시 데이터 (2026-12-05 담당자 요청: 기업 담당자에게 HOME을 보여 줄 때 '확인할 알림'이 비어 있지 않게,
+// 팀원 누구의 컴퓨터에서 열어도 보이게). '이어서 할 작업' 예시는 2026-12-10 담당자 요청으로 없앰.
+// 실제 데이터가 아직 없을 때만 쓴다: 알림 주소가 모두 '연결 전'일 때.
 // 탭이 실제 작업·알림을 내보내기 시작하면 그 카드는 자동으로 실제 데이터만 보인다. 저장소·다른 탭에는 영향이 없다.
 // 모든 제품·문서 이름은 가상이다. 시각은 '지금'에서 거꾸로 세어 늘 최근으로 보이게 한다.
 // 모든 탭이 연결되면 이 파일과 쓰는 곳을 지운다.
-import type { WorkItem } from "./work_items_card";
-
 export type DemoNotice = { tab: string; label: string; id: string; category: string; title: string; message: string; hours_ago: number; state: "unread" | "read"; link: string };
 
 const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-
-export function demo_work_items(): WorkItem[] {
-  const item = (work_id: string, work_type: WorkItem["work_type"], product_name: string, country_code: string, hours: number, resume_url: string): WorkItem => ({
-    work_id: `demo_${work_id}`,
-    work_type,
-    title: null,
-    product_name,
-    country_code,
-    status: "in_progress",
-    last_action: null,
-    last_saved_at: ago(hours),
-    resume_url,
-  });
-  return [
-    item("coa_cup", "coa", "컵또떡", "SG", 0.4, "/certificates?country=sg"),
-    item("label_cold", "labeling", "냉또비", "SG", 2.5, "/labels?country=sg"),
-    item("cipl_ez", "ci_pl", "또떡EZ", "FR", 5, "/export_documents?country=fr"),
-    item("decl_cup", "export_declaration", "컵또떡", "SG", 26, "/export_declaration?country=sg"),
-    item("coa_cold", "coa", "냉또비", "FR", 50, "/certificates?country=fr"),
-  ];
-}
 
 export function demo_notices(): (DemoNotice & { detected_at: string })[] {
   const list: DemoNotice[] = [

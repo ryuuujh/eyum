@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { EmptyState } from "./empty_state";
 import { country_name, hq_timezone } from "./home_constants";
-import { demo_work_items } from "./home_demo";
 import { HomeDialog } from "./home_dialog";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
@@ -49,7 +48,6 @@ export type WorkItem = {
 const providers: WorkProvider[] = [
   { label: "CoA 번역", list_incomplete: coa_work.list_incomplete_work, refresh: coa_work.refresh_incomplete_work },
 ];
-const waiting_tabs = Object.values(work_types).join(" · ");
 const preview_count = 4;
 /** HOME 창으로 돌아오면 바로 다시 받는다. 창을 바꿀 때 신호(focus·visibilitychange)가 연달아 오는 것만 거르는 간격 */
 const return_refresh_ms = 1_500;
@@ -107,10 +105,8 @@ function WorkRow({ item }: { item: WorkItem }) {
 }
 
 export function WorkItemsCard() {
-  // 작업을 저장하는 탭이 아직 없으면 시연용 예시 작업을 보인다 (home_demo.ts, 제목 옆 '예시')
-  const demo = providers.length === 0;
+  // 시연용 예시 작업은 없앰 (2026-12-10 담당자 요청 — 연결된 탭(CoA)의 실제 작업만 보인다)
   const [show_all, set_show_all] = useState(false);
-  const [demo_items] = useState(() => (demo ? demo_work_items() : []));
   // 실제 공급자 목록: 화면이 뜬 뒤 읽는다 (null = 확인 중)
   const [loaded, set_loaded] = useState<WorkLoad | null>(null);
   const [retry, set_retry] = useState(0);
@@ -120,7 +116,7 @@ export function WorkItemsCard() {
   const account_key = account.status === "loading" ? null : (account.user_id ?? "guest");
 
   useEffect(() => {
-    if (demo || account_key === null) return;
+    if (account_key === null) return;
     let last_run = 0;
     const run = () => {
       const id = ++sequence.current;
@@ -144,10 +140,10 @@ export function WorkItemsCard() {
       window.removeEventListener("focus", on_return);
       document.removeEventListener("visibilitychange", on_return);
     };
-  }, [demo, account_key, retry]);
+  }, [account_key, retry]);
 
-  const items = prepare_work_items(demo ? demo_items : (loaded?.items ?? []));
-  const failed = demo ? [] : (loaded?.failed ?? []);
+  const items = prepare_work_items(loaded?.items ?? []);
+  const failed = loaded?.failed ?? [];
 
   const retry_load = () => {
     set_loaded(null);
@@ -160,7 +156,6 @@ export function WorkItemsCard() {
         <h2 id="home_work_heading">
           이어서 할 작업
           {items.length > 0 && <span className={styles.count}> {items.length}건</span>}
-          {demo && <span className={styles.demo_chip} title={`시연용 예시 데이터입니다. ${waiting_tabs} 탭이 임시 저장을 시작하면 실제 작업으로 바뀝니다.`}>예시</span>}
         </h2>
         {/* 작업이 있으면 항상 오른쪽 위에 [전체 보기] (카드에는 일부만 보일 수 있어서) */}
         {items.length > 0 && (
@@ -169,7 +164,7 @@ export function WorkItemsCard() {
           </div>
         )}
       </div>
-      {!demo && loaded === null ? (
+      {loaded === null ? (
         <EmptyState title="작업 불러오는 중…" />
       ) : items.length === 0 ? (
         failed.length === 0 ? (
