@@ -93,7 +93,8 @@ export function label_amount(key: keyof Nutrition, segment: string): string | nu
   // 12/8 통합 검토 1번: '0,5 g'를 5 g로, '10~20 mg'를 20 mg로 넣던 문제 → 천 단위 쉼표(1,050)만 지우고, 소수 쉼표 · 범위는 넣지 않는다(직접 확인)
   const body = strip_thousands(head ? segment.slice(head[0].length) : segment).replace(BASIS_IN_SEGMENT, ' ');
   if (/\d,\d/.test(body) || NUMBER_RANGE.test(body)) return null;
-  const pairs = [...body.matchAll(new RegExp(`([+−-]?\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
+  // 12/10: '.85 g'처럼 0을 빼고 적은 소수를 85로 읽던 것 → 0.85로 읽는다
+  const pairs = [...body.matchAll(new RegExp(`([+−-]?(?:\\d+(?:\\.\\d+)?|(?<![\\d.])\\.\\d+))\\s*(${MASS_UNIT}|%)?`, 'gi'))]
     .map((m) => ({ n: Number(m[1].replace('−', '-')), unit: m[2] ? unit_key(m[2]) : head_unit }));
   if (pairs.some(({ n }) => n < 0)) return null;
   const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';

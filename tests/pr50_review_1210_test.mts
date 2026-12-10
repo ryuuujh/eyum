@@ -52,8 +52,10 @@ test("① 이름만으로 알 수 없는 줄은 null(직접 확인): 22종 밖 �
     '젤라틴', '어유', '가상소스', '복합조미식품', '합성향료', '어묵', '게맛살', '라면사리', '카레분', '마가린', '글루텐프리 믹스', '유당 무첨가 크림']) assert.equal(suggest_allergens(n), null, n);
   for (const en of ['Roasted sesame', 'Hazelnut paste', 'Fish sauce', 'Mustard', 'Barley malt', 'Seasoning mix', 'Wheat Free Sauce']) assert.equal(suggest_allergens('가상원료', en), null, en);
   // 흔한 단순 원료는 그대로 '없음 일괄' 대상([])이다
-  for (const n of ['정제수', '설탕', '소금', '양파분말', '마늘가루', '다시마분말', '쌀가루', '고춧가루', '옥수수전분', '식용유', '당면', '말토덱스트린']) assert.deepEqual(suggest_allergens(n), [], n);
-  assert.deepEqual(suggest_allergens('가상원료', 'Maltodextrin'), []); assert.deepEqual(suggest_allergens('가상원료', 'Eggplant'), []);
+  for (const n of ['정제수', '설탕', '소금', '양파분말', '마늘가루', '다시마분말', '쌀가루', '고춧가루', '옥수수전분', '말토덱스트린']) assert.deepEqual(suggest_allergens(n), [], n);
+  // 12/10 재검토: 원료가 정해지지 않는 넓은 이름(식용유 · 당면)과 모르는 이름(가상원료)은 '없음 일괄' 대상이 아니다 → tests/pr50_review2_1210_test.mts
+  for (const n of ['식용유', '당면', '가상원료']) assert.equal(suggest_allergens(n), null, n);
+  assert.deepEqual(suggest_allergens('', 'Maltodextrin'), []); assert.equal(suggest_allergens('가상원료', 'Maltodextrin'), null);
 });
 
 // 입력 화면의 실제 코드(AllergenChecks)를 그대로 돌린다 (React 그리기만 단순화) — 정현님 재현 시험과 같은 방법
@@ -206,12 +208,13 @@ test('④ 영양값 숫자는 그 영양소의 자리에서만 근거를 찾는�
   assert.equal(held(v, '지방 0.8g(3%)\n단백질 3g(5%)'), true, '괄호 안 %');
   assert.equal(held(v, '단백질 | 3 g\n지방 | 0.8 g'), true, '순서가 바뀐 표');
   assert.equal(held(v, 'Total Fat | 0.8 g\nProtein | 3 g'), true, '영문 표');
-  assert.equal(held(v, 'Total Fat | 3 g\nSaturated Fat | 0 g\nProtein | 3 g'), false);
+  assert.equal(held(v, 'per 100 g\nTotal Fat | 3 g\nSaturated Fat | 0 g\nProtein | 3 g'), false);
   assert.equal(held('100g당 지방 3 g, 포화지방 0 g, 단백질 3 g', '지방 | 0.8 g\n포화지방 | 3 g\n단백질 | 3 g'), true, '포화지방의 3은 지방의 근거가 아니다');
   // 이름 줄 아래에 값이 따로 적힌 표는 계속 읽는다 (칸 수가 같으면 같은 칸만)
-  assert.equal(held(v, '지방\n3 g\n단백질\n3 g'), false);
+  // (12/10 재검토: 읽은 기준 '100g당'이 원문에 있어야 한다 → 원문에 기준 줄을 넣음)
+  assert.equal(held(v, '100g당\n지방\n3 g\n단백질\n3 g'), false);
   assert.equal(held(v, '지방\n0.8 g\n단백질\n3 g'), true);
-  assert.equal(held(v, '탄수화물 | 지방 | 단백질\n60 g | 3 g | 3 g'), false);
+  assert.equal(held(v, '100g당\n탄수화물 | 지방 | 단백질\n60 g | 3 g | 3 g'), false);
   assert.equal(held(v, '탄수화물 | 지방 | 단백질\n60 g | 0.8 g | 3 g'), true, '머리 줄 아래 값 줄: 같은 칸만');
   // 구성품 영양값(칸 하나)도 같다
   const comp: Change = { key: 'component:c1:nutrition.fat', scope: '', label: '지방', current: null, value: '3', answer: '', evidence: '' };

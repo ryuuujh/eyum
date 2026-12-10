@@ -5,7 +5,7 @@
 // 칸 값에서 빼기(strip_unclear)를 그대로 쓴다. 한쪽에만 있는 줄(다른 쪽이 빠뜨린 것)은 표시하지 않는다.
 // AI를 부르지 않는다.
 
-import { ALLERGENS, CERTS, ORIGINS, ean13_ok, has_variant_mark, other_variant_name, same_name_base, strip_unclear } from './word_check';
+import { ALLERGENS, CERTS, ORIGINS, ean13_ok, has_variant_mark, other_variant_name, same_name_base, spec_only, strip_unclear } from './word_check';
 
 const MARK = '[판독 불가]';
 const HINT = '(보이는 글자:';
@@ -355,15 +355,30 @@ function barcode_line(line: string): string | null {
 //  '가상 떡볶이 100g 3팩'을 조각째 비우면, 나중에 읽을 때 다른 규격 자료인지 알 길이 없어 남은 조각의 소비기한이 2팩 제품에 들어갔다.
 //  → 제품 이름을 모를 때는 '제목처럼 보이는 줄'(또렷하고 짧고, 값 줄 · 표 줄이 아니고, 규격이나 맛이 적힌 줄)을 모두 남긴다.
 //  남긴 줄은 읽을 때 variant_title이 등록된 이름과 견준다. 값 줄(내용량: 300g · 나트륨 500mg)은 남기지 않는다 — 비운 조각의 값은 쓰지 않기로 했다
-const VALUE_HEAD = /^\s*(?:[-•·*]\s*)?(?:내용량|중량|용량|총\s*내용량|1회\s*제공량|제공량|열량|에너지|나트륨|탄수화물|당류|지방|포화지방|트랜스지방|콜레스테롤|단백질|식이섬유|칼슘|net\s*w|weight|volume|serving|energy|calories|sodium|fat|protein|carbo|sugars?)/i;
-const title_like = (l: string) => l.trim().length > 0 && l.length <= 80 && !/[:：|\t]/.test(l) && !VALUE_HEAD.test(l) && !/[.。]\s*$/.test(l) && has_variant_mark(l);
+// 12/10 PR #50 재검토: 제목 '단백질바 100g 3팩'이 영양소 이름 '단백질'로 시작한다고 값 줄로 보고 지웠다 (값 줄인지를 줄 머리 낱말만으로 판단).
+//  → 값 줄은 '이름표가 낱말로 끝나고 바로 숫자가 오는 줄'만이다 ('단백질 3 g' · '내용량 300g' · 'Net Wt. 300 g').
+//    이름표 글자가 더 긴 낱말의 앞부분이거나(단백질바 · 에너지바) 이름표와 숫자 사이에 다른 낱말이 있으면(단백질 쉐이크 250ml 6입 · Fat Free Milk 1L) 제목이다
+const VALUE_LABEL = '(?:총\\s*내용량|내용량|순\\s*중량|중량|용량|1\\s*회\\s*제공량|제공량|열량|에너지|나트륨|탄수화물|당류|포화\\s*지방|트랜스\\s*지방|지방|콜레스테롤|단백질|식이\\s*섬유|칼슘'
+  + '|net\\s*(?:wt\\.?|weight)|weight|volume|serving(?:\\s*size)?|energy|calories|sodium|(?:total\\s*|saturated\\s*|trans\\s*)?fat|protein|carbohydrates?|carbs?|(?:total\\s*)?sugars?|cholesterol|calcium)';
+const VALUE_ROW = new RegExp(`^\\s*(?:[-•·*]\\s*)?${VALUE_LABEL}(?![가-힣A-Za-z])\\s*[(（]?\\s*(?:약\\s*|about\\s*)?\\d`, 'i');
+const plain_line = (l: string) => l.trim().length > 0 && l.length <= 80 && !l.includes(MARK) && !/[:：|\t]/.test(l) && !VALUE_ROW.test(l) && !/[.。]\s*$/.test(l);
+const title_like = (l: string) => plain_line(l) && has_variant_mark(l);
+/** 이름 줄 바로 아래에 규격 · 맛만 따로 적은 제목인가 ('가상 떡볶이' 다음 줄 '100g 3팩'). 두 줄을 이어 한 제목으로 읽는다 */
+const split_title = (above: string | undefined, line: string) => !!above && plain_line(above) && above.trim().length <= 40 && /[가-힣A-Za-z]/.test(above) && !has_variant_mark(above) && plain_line(line) && spec_only(line);
 /** 비우는 조각에서 남길 줄: 또렷한 제품명 줄과 바코드 줄 */
 function keep_lines(body: string[], mine: string[]): string[] {
-  return body.flatMap((l) => {
-    if (!l.includes(MARK) && (PRODUCT_NAME_LINE.test(l) || (mine.length ? mine.some((n) => l.length <= 80 && other_variant_name(l, n)) : title_like(l)))) return [l];
-    const code = barcode_line(l);
-    return code ? [code] : [];
+  const keep = new Set<number>();
+  const code = new Map<number, string>();
+  body.forEach((l, i) => {
+    if (l.includes(MARK)) { const c = barcode_line(l); if (c) code.set(i, c); return; }
+    const joined = split_title(body[i - 1], l) ? `${body[i - 1].trim()} ${l.trim()}` : null;
+    if (PRODUCT_NAME_LINE.test(l)) keep.add(i);
+    else if (mine.length ? mine.some((n) => l.length <= 80 && other_variant_name(l, n)) : title_like(l)) keep.add(i);
+    else { const c = barcode_line(l); if (c) code.set(i, c); }
+    // 이름과 규격이 두 줄로 나뉜 제목: 이름을 알면 규격 · 맛이 어긋날 때, 모르면 늘 두 줄 다 남긴다
+    if (joined && (mine.length ? mine.some((n) => other_variant_name(joined, n)) : true)) { keep.add(i - 1); keep.add(i); code.delete(i); }
   });
+  return body.flatMap((l, i) => (keep.has(i) ? [l] : code.has(i) ? [code.get(i)!] : []));
 }
 
 /** 12/9 채채: 두 번 읽어 '[판독 불가](보이는 글자: A 또는 B)'로 남은 자리에서 후보 하나가 등록된 이름(제품 · 구성품)이면 그 후보로 바꾼다.
@@ -427,7 +442,10 @@ const EXTRACT_NAME_LINE = /^[ \t]*(?:적용[ \t]*제품(?:명)?|완제품명|제
 export function variant_title(text: string, names: (string | null | undefined)[]): string | null {
   const mine = names.filter((n): n is string => !!n?.trim() && n.trim() !== '새 제품');
   if (!mine.length) return null;
-  const titles = text.split(/\r?\n/).filter((l) => l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && !EXTRACT_NAME_LINE.test(l))
+  // 12/10 PR #50 재검토: 이름 줄 바로 아래에 규격 · 맛만 따로 적힌 제목('가상 떡볶이' / '100g 3팩')은 두 줄을 이어 한 제목으로 본다
+  const lines = text.split(/\r?\n/);
+  const joined = lines.flatMap((l, i) => (split_title(lines[i + 1], l) ? [] : split_title(l, lines[i + 1] ?? '') ? [`${l.trim()} ${lines[i + 1].trim()}`] : [l]));
+  const titles = joined.filter((l) => l.trim() && l.length <= 80 && !l.includes(MARK) && !/^\s*\[조각 \d+\]\s*$/.test(l) && !EXTRACT_NAME_LINE.test(l))
     .map((l) => l.replace(PRODUCT_NAME_LINE, '').replace(/^\s*[^:：|]{1,12}[:：]\s*/, '').trim()).filter(Boolean);
   // 등록된 이름 그대로인 줄도 있으면(두 규격을 같이 적은 자료) 여기서 막지 않는다
   if (titles.some((l) => mine.some((n) => same_name_base(l, n) && !other_variant_name(l, n)))) return null;

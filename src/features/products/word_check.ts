@@ -170,6 +170,8 @@ const PACK_WORD = /기획(?:전|세트|상품)?|세트|묶음|번들|패키지|�
 const name_base = (v: string) => spec_text(v).replace(/[가-힣]{1,3}\s*맛/g, '').replace(SPEC, ' ').replace(PACK_WORD, ' ').replace(/[\s\-‐-―_·.,/+()[\]×✕✖⨯x*\d]+/gi, '').toLowerCase();
 /** 규격(100g · 3팩 · 2인분)이나 맛이 적힌 글인가 — 제품 이름을 모르는 단계에서 '제목처럼 보이는 줄'을 고를 때 쓴다 */
 export const has_variant_mark = (v: string) => !!spec_of(v) || !!flavor_of(v);
+/** 규격 · 맛만 적힌 줄인가 ('100g 3팩' · '순한맛') — 이름 줄 바로 아래에 규격을 따로 적은 제목을 이어 읽을 때 쓴다 */
+export const spec_only = (v: string) => has_variant_mark(v) && !name_base(v);
 /** 규격 · 맛을 뺀 이름 몸통이 같은가 */
 export const same_name_base = (line: string, mine: string) => !!name_base(mine) && name_base(line) === name_base(mine);
 /** 이름은 같은데 규격(용량 · 묶음 수 · 인분)이나 맛이 서로 어긋나는 줄인가 (8차: [판독 불가]가 몰려 빼는 사진 조각에서 '다른 제품 이름' 줄을 찾을 때).

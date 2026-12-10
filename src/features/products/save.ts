@@ -246,7 +246,7 @@ export async function read_material(target: { code: string } | { form: ProductFo
     const changes = widen_nutrition_evidence(r.changes, from_image ? [heavy.text, strip_unclear(heavy.text, '[판독 불가]')] : [heavy.text]);
     // 12/9 채채 결정: 값에서 멀리 떨어져 따로 적힌 오차 · 범위는 막지 않고, 해당할 수 있는 숫자 칸 값을 짚어 안내만 남긴다
     // 12/9 채채: 사진 자료의 영양값에 원문에 없는 숫자(AI가 반올림 · 지어냄)나 %와 안 맞는 숫자가 있으면 미리 체크하지 않는다
-    const kept = from_image ? hold_unsupported_numbers(scope_changes(changes, scope), heavy.text) : scope_changes(changes, scope);
+    const kept = hold_unsupported_numbers(scope_changes(changes, scope), heavy.text, { photo: from_image });
     const far = far_tolerance_warning(kept, [heavy.text]);
     return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: kept };
   } catch (e) {

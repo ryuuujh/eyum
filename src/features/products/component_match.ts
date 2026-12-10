@@ -2,6 +2,7 @@
 // 12/9 채채: 새 제품이면 고를 구성품이 없어 영어 · 한국어 구성품이 계속 따로 생김 → 영어 이름 구성품은 뜻이 맞는 한국어 구성품에 자동으로 합친다
 import type { Change } from './change';
 import { NEW_COMP_PREFIX } from './apply_changes';
+import { ingredient_words } from './allergen_suggest';
 
 const NEW_KEY = new RegExp(`^component:${NEW_COMP_PREFIX.replace(/[~]/g, '\\$&')}(.+):([^:]+)$`);
 
@@ -53,8 +54,9 @@ export function move_new_component<T extends { result?: { changes: Change[] }; p
 // ── 영어 이름 ↔ 한국어 이름 맞추기 ──
 const HANGUL = /[가-힣]/;
 export const has_hangul = (name: string) => HANGUL.test(name);
-// 한국어 낱말 → 영어 낱말 (낱말 하나라도 겹치면 같은 뜻으로 봄). MODIFIER는 맛 · 요리 이름이라 영어에 없어도 감점하지 않는다
-const MODIFIER = new Set(['떡볶이', '고추장', '짜장', '카레', '로제', '참기름']);
+// 한국어 낱말 → 영어 낱말 (낱말 하나라도 겹치면 같은 뜻으로 봄). MODIFIER는 제품(요리) 이름이라 영어 구성품 이름에 없어도 된다 (떡볶이떡-S ⇄ Rice Cakes)
+// 12/10 PR #50 재검토: 고추장 · 짜장 · 카레 · 로제 · 참기름은 맛 · 원료를 가르는 말이라 뺐다 (한쪽에만 있으면 자동으로 합치지 않음)
+const MODIFIER = new Set(['떡볶이']);
 const WORDS: [string, string[]][] = [
   ['떡볶이', ['tteokbokki', 'topokki', 'topokki']], ['떡', ['rice cake', 'ricecake', 'tteok', 'toppoki']],
   ['파우더', ['powder']], ['분말', ['powder']], ['가루', ['powder']], ['소스', ['sauce']], ['간장', ['soy sauce', 'soysauce']],
@@ -87,32 +89,50 @@ const code_of = (x: string) => /(?:^|[^A-Za-z])([A-Z0-9]{1,2})\s*\)?$/.exec(x.tr
 const EN_FILLER = new Set(['of', 'the', 'and', 'with', 'for', 'in', 'a', 'an', 'to', 'by', 'type', 'style', 'pack', 'packet', 'sachet', 'pouch', 'bag', 'component', 'part', 'item']);
 const en_words = (x: string) => x.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(?<!s)s$/, '') : w));
 
-/** 영어 이름과 한국어 이름이 같은 구성품일 점수. 기호 글자가 서로 다르면 -Infinity */
+// 12/10 PR #50 재검토(정현님): 'Peanut Apple Chili Sauce'가 '사과 고추 소스'에 자동으로 합쳐져 교차접촉 값이 기존 소스의 빈 칸에 들어갔다
+//  (apple · chili · sauce 세 낱말이 맞아 점수가 높았고, 남은 peanut은 1점만 깎았다).
+//  → 점수로 봐주지 않는다. 원료 · 맛 · 종류를 가르는 낱말이 한쪽에만 있으면 자동으로 합치지 않고(-Infinity) 사람이 고르게 둔다:
+//   · 영어 이름의 낱말은 모두 한국어 이름과 이어져야 한다 (사전 뜻 · 소리 · 영문 그대로). 사전에 있는 낱말이 남아도 마찬가지
+//   · 한국어 이름의 사전 낱말은 모두 영어 이름에 있어야 한다 (제품 이름 '떡볶이'만 예외)
+//   · 한국어 이름에 남은 글자에 원료 낱말(알레르기 낱말 · 흔한 원재료 이름)이 있으면 영어 이름에 소리로라도 이어져야 한다 (복숭아 소스 ⇄ Sauce는 합치지 않음)
+//  상표 · 모양 말(조랭이 · 또떡)처럼 원료가 아닌 한국어 글자는 영어에 없어도 된다 (조랭이떡 ⇄ Rice Cakes)
+/** 영어 이름과 한국어 이름이 같은 구성품일 점수. 기호 글자가 서로 다르거나 한쪽에만 있는 원료 · 맛 · 종류 낱말이 있으면 -Infinity */
 export function name_match_score(en: string, ko: string): number {
   const ce = code_of(en); const ck = code_of(ko);
   if (ce && ck && ce !== ck) return -Infinity;
+  // 기호가 영어 이름에만 있으면('Sauce 2' · 'Powder B' ⇄ 기호 없는 구성품) 어느 것을 가리키는지 알 수 없다. 한국어 이름에만 있는 것(떡볶이떡-S ⇄ Rice Cakes)은 후보가 하나일 때 합친다
+  if (ce && !ck) return -Infinity;
   const words = en_words(ce ? en.trim().replace(new RegExp(`${ce}\\s*\\)?$`), '') : en);
   const joined = words.join(' ');
   const hangul = ko.replace(/[^가-힣]/g, '');
   let score = ce && ck ? 2 : 0;
   const used = new Set<string>();
+  const missing: string[] = [];
   let rest = hangul;
   for (const [k, ens] of WORDS) {
     if (!rest.includes(k)) continue;
     rest = rest.replace(k, ' ');
     const hit = ens.find((e) => (e.includes(' ') ? joined.includes(e) : words.includes(e)));
-    if (hit) { score += 2; hit.split(' ').forEach((w) => used.add(w)); } else if (!MODIFIER.has(k)) score -= 2;   // 한국어엔 '파우더'가 있는데 영어엔 powder가 없으면 다른 구성품일 가능성
+    if (hit) { score += 2; hit.split(' ').forEach((w) => used.add(w)); } else if (!MODIFIER.has(k)) missing.push(k);   // 한국어엔 '파우더' · '땅콩'이 있는데 영어엔 없음 (아래에서 소리로 이어지는지 본다)
   }
   // 사전에 없는 영어 낱말(Totteok 등)은 한국어 소리와 맞는지 본다
   const ko_sound = sound(romanize(hangul));
   const ko_latin = ko.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const heard: string[] = [];
   for (const w of words) {
     if (used.has(w) || EN_FILLER.has(w)) continue;
-    if (WORDS.some(([, ens]) => ens.some((e) => e.split(' ').includes(w)))) { score -= 1; continue; }   // 영어엔 powder가 있는데 한국어엔 없음
-    if (w.length >= 4 && ko_sound.includes(sound(w))) { score += 3; continue; }
+    if (WORDS.some(([, ens]) => ens.some((e) => e.split(' ').includes(w)))) return -Infinity;   // 영어엔 powder · peanut이 있는데 한국어엔 없음
+    if (w.length >= 4 && ko_sound.includes(sound(w))) { score += 3; heard.push(sound(w)); continue; }
     if (w.length >= 2 && ko_latin.includes(w)) continue;   // 한국어 이름에 영문 그대로 든 낱말 (또떡EZ ⇄ EZ)
     // 12/10 PR #50 리뷰: 한국어 이름 어디에도 이어지지 않는 영어 낱말이 남으면(Peanut Sauce ⇄ 사과 고추 소스) 종류만 같은 다른 구성품일 수 있다 → 자동으로 합치지 않는다
     return -Infinity;
+  }
+  // 영어에 뜻이 없는 한국어 사전 낱말, 한국어 이름에 남은 원료 낱말은 영어 낱말의 소리와 이어져야 한다
+  //  (또떡파우더B ⇄ Totteok Powder B의 '떡', 망고 소스 ⇄ Mango Sauce의 '망고'). 아니면 한쪽에만 있는 낱말 → 자동으로 합치지 않는다
+  const one_sided = [...missing, ...rest.split(/\s+/).flatMap((part) => ingredient_words(part))];
+  for (const w of one_sided) {
+    const s = sound(romanize(w));
+    if (!heard.some((h) => h.includes(s))) return -Infinity;
   }
   return score;
 }
