@@ -85,7 +85,19 @@ const flavors = (s: string) => [...s.matchAll(/([가-힣]{1,6})맛/g)].map((m) =
 const same_flavor = (a: string[], b: string[]) => a.some((x) => b.some((y) => x.endsWith(y) || y.endsWith(x)));
 
 // trusted: 담당자가 '이 제품 자료가 맞아요'로 푼 파일 (12/8 채채). 제품명 · 맛 검사로 다시 막지 않고, 값이 다르면 충돌로 보여 사람이 고르게 한다
-export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string>; trusted?: boolean }>(xs: T[]): T[] {
+/** 12/10 PR #50 머지 전(정현님): 자료를 다시 정리할 때(구성품 연결 등) 담당자가 체크를 푼 칸은 같은 파일 · 같은 값이면 계속 풀어 둔다 */
+export function keep_unpicks<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; unpicked?: string[] }>(prev: T[] | undefined, next: T[]): T[] {
+  if (!prev?.length) return next;
+  return next.map((it) => {
+    const old = prev.find((p) => p.name === it.name && p.result);
+    if (!old?.unpicked?.length || !it.result) return it;
+    const same = (k: string) => { const a = old.result!.changes.find((c) => c.key === k), b = it.result!.changes.find((c) => c.key === k); return !!a && !!b && comparable_change_value(a) === comparable_change_value(b); };
+    const unpicked = old.unpicked.filter(same);
+    return unpicked.length ? { ...it, unpicked, picked: it.picked.filter((k) => !unpicked.includes(k)) } : it;
+  });
+}
+
+export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string>; trusted?: boolean; unpicked?: string[] }>(xs: T[]): T[] {
   const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
   const chosen = pick ? compact(pick.value) : null;
   const declared_components = new Set(xs.flatMap((it) => {
@@ -136,10 +148,13 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
       const sources = left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key));
       const values = new Set(sources.flatMap((o) => o.it.result!.changes.filter((x) => x.key === c.key).map(comparable_change_value)));
       if (values.size <= 1) {
+        // 12/10 PR #50 머지 전(정현님): 충돌이 사라져도 읽을 때 붙은 보류(근거에 없는 77팩 등)는 남긴다
+        if (c.hold) { hold[c.key] = c.hold; continue; }
         delete hold[c.key];
         if (sources[0]?.it === it && !picked.includes(c.key)) picked.push(c.key);
       }
     }
-    return { ...it, hold, picked };
+    // 담당자가 직접 푼 칸은 어떤 계산으로도 다시 체크하지 않는다
+    return { ...it, hold, picked: picked.filter((k) => !(it.unpicked ?? []).includes(k)) };
   });
 }

@@ -13,7 +13,7 @@ import { PICK_ONE, import_exclusions, import_value_issue, validate_import_select
 import type { CompForm, ProductForm } from '@/features/products/form';
 import { apply_component_choices, has_hangul, new_component_names } from '@/features/products/component_match';
 import type { FormTab } from '@/features/products/fields';
-import { comparable_change_value, CONFLICT_HOLD, fill_summary, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { comparable_change_value, CONFLICT_HOLD, keep_unpicks, fill_summary, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
@@ -26,6 +26,7 @@ type Item = {
   name: string; original: string; clean: string; masks: Record<string, string>; removed: string[]; manual: string[]; warnings: string[];
   // state ask: 사진 · 스캔본이라 AI로 보내기 전 담당자 확인 대기 (12/7)
   state: 'prep' | 'ask' | 'ready' | 'failed'; result?: { changes: Change[]; warnings: string[]; excluded_reason?: string; excluded_kind?: 'product' }; picked: string[]; hold: Record<string, string>;
+  unpicked?: string[];   // 12/10 PR #50 머지 전: 담당자가 직접 체크를 푼 칸. 다른 동작(제품 고르기 · 구성품 연결 · 묶음 고르기)으로 다시 체크되지 않는다
   trusted?: boolean;   // 담당자가 '이 제품 자료가 맞아요'로 푼 파일 (12/8): 제품명 검사로 막지 않고 값이 다르면 고르게 함
   selected_product?: number;
   confirmed: boolean;   // 가린 글을 사람이 확인함 (가림 0곳이면 확인 없이 읽음)
@@ -113,7 +114,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   // 같은 이름 파일이 여러 개면 '(2번째)'를 붙여 구분한다. 내부에서는 이름이 아니라 순서로만 다룬다
   const shown_name = (xs: { name: string }[], i: number) => (xs.filter((x) => x.name === xs[i].name).length > 1 ? `${xs[i].name} (${xs.slice(0, i + 1).filter((x) => x.name === xs[i].name).length}번째)` : xs[i].name);
   const enforce_name = enforce_product_name<Item>;
-  const patch = (i: number, p: Partial<Item>) => setItems((xs) => { const ys = xs.map((x, j) => (j === i ? { ...x, ...p } : x)); return p.picked ? enforce_name(ys) : ys; });
+  // 체크를 바꾸면 담당자가 푼 칸(unpicked)을 기억하고, 다시 체크한 칸은 지운다
+  const patch = (i: number, p: Partial<Item>) => setItems((xs) => { const ys = xs.map((x, j) => (j === i ? { ...x, ...p, ...(p.picked ? { unpicked: [...new Set([...(x.unpicked ?? []), ...x.picked])].filter((k) => !p.picked!.includes(k)) } : {}) } : x)); return p.picked ? enforce_name(ys) : ys; });
 
   // 파일을 하나씩 코드로 가린다 (AI는 아직 안 부름)
   useEffect(() => {
@@ -214,12 +216,13 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     // 같은 칸에 값이 서로 다른 파일이 둘 이상이면 어느 쪽도 미리 체크하지 않고, 위쪽 '충돌' 안내에서 고르게 한다
     const vals = new Map<string, Set<string>>(); const cnt = new Map<string, number>();
     next.forEach((it) => it.result?.changes.forEach((c) => { vals.set(c.key, (vals.get(c.key) ?? new Set()).add(comparable_change_value(c))); cnt.set(c.key, (cnt.get(c.key) ?? 0) + 1); }));
-    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { if (it.hold[k] !== UNIT_HOLD && it.hold[k] !== SRC_HOLD) it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
+    next.forEach((it) => { if (!it.result) return; const bad = it.result.changes.filter((c) => (cnt.get(c.key) ?? 0) > 1 && (vals.get(c.key)?.size ?? 0) > 1).map((c) => c.key); it.picked = it.picked.filter((k) => !bad.includes(k)); bad.forEach((k) => { if (!it.hold[k] || it.hold[k] === '같은 칸이 앞 파일에도 있음') if (it.hold[k] !== UNIT_HOLD && it.hold[k] !== SRC_HOLD) it.hold = { ...it.hold, [k]: CONFLICT_HOLD }; }); });
     // 파일마다 제품 이름이 다르면(2개 이상) 어느 제품인지 고를 때까지 그 파일들의 값은 모두 체크하지 않는다
     const names = new Set(next.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key)).map((c) => String(c.value ?? '').replace(/\s+/g, '')) ?? []));
     if (names.size >= 2) next.forEach((it) => { if (it.result?.changes.some((c) => /:name_ko$/.test(c.key))) { it.picked = []; const before = it.hold; it.hold = Object.fromEntries(it.result.changes.map((c) => [c.key, before[c.key] ?? PENDING_HOLD])); } });
     const fixed = enforce_name(next);
-    setItems(fixed);
+    // 12/10 PR #50 머지 전(정현님): 입수를 직접 풀고 다른 파일의 구성품을 연결하면 처음부터 다시 계산해 입수가 다시 체크됐다 → 같은 파일 · 같은 값의 칸은 담당자가 푼 상태를 이어 간다
+    setItems((cur) => keep_unpicks(cur, fixed));
     const ok = fixed.some((it) => it.result && (it.result.excluded_reason || it.result.changes.length > 0 || !it.result.warnings.length));
     if (!ok) { setNotice([...new Set(fixed.flatMap((it) => it.result?.warnings ?? []))]); return; }   // AI를 못 불렀으면(키 없음 · 차단) 안내만 보여 준다
     show_file(null);
@@ -283,7 +286,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
     })();
     const name_key = (it: Item) => it.result?.changes.find((x) => /:name_ko$/.test(x.key))?.key;
     const picked_group = groups.findIndex((g) => g.idx.some((j) => { const k = name_key(items[j]); return !!k && items[j].picked.includes(k); }));
-    const pick_group = (gi: number) => setItems((cur) => enforce_name(cur.map((it, j) => { const k = name_key(it); if (!k) return it; return groups[gi].idx.includes(j) ? { ...it, picked: [...new Set([...it.picked, k])] } : { ...it, picked: it.picked.filter((x) => x !== k) }; })));
+    const pick_group = (gi: number) => setItems((cur) => enforce_name(cur.map((it, j) => { const k = name_key(it); if (!k) return it; return groups[gi].idx.includes(j) ? { ...it, picked: [...new Set([...it.picked, k])], unpicked: (it.unpicked ?? []).filter((x) => x !== k) } : { ...it, picked: it.picked.filter((x) => x !== k) }; })));
     const need_product = groups.length >= 2 && picked_group < 0;
     const conflicts = need_product ? [] : dups.filter((d) => d.differ && !/:name_ko$/.test(d.key) && !shown.some((it) => it.hold[d.key] === UNIT_HOLD || it.hold[d.key] === SRC_HOLD));   // 단위가 바뀐 구성품의 영양값 · 출처는 충돌 화면에서 고르지 못하게 한다 (기준 선택으로만)
     const packaging_keys = new Set(['units_per_ctn', 'unit_gross_g', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_size', 'pallet_ctn_count']);
@@ -293,7 +296,9 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       const is_packaging = (key: string) => packaging_keys.has(key.split(':').at(-1) ?? '');
       return { ...it, picked: [...it.picked.filter((key) => !is_packaging(key)),
         // 12/10 PR #50 6차 스스로 점검: 한 파일의 포장값을 한꺼번에 고르면 그 파일에서 근거가 없어 보류된 값(입수 77 등)도 같이 체크됐다 → 보류된 칸은 빼고 고른다
-        ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key) && (!it.hold[c.key] || it.hold[c.key] === CONFLICT_HOLD)).map((c) => c.key) ?? [] : [])] };
+        ...(j === file ? it.result?.changes.filter((c) => is_packaging(c.key) && !c.hold && (!it.hold[c.key] || it.hold[c.key] === CONFLICT_HOLD)).map((c) => c.key) ?? [] : [])],
+        // 담당자가 이 파일의 포장값을 직접 골랐으니 그 칸의 '직접 해제' 기억은 지운다
+        unpicked: j === file ? (it.unpicked ?? []).filter((key) => !is_packaging(key)) : it.unpicked };
     })));
     const both = dups.filter((d) => d.differ && shown.filter((it) => it.picked.includes(d.key)).length > 1);
     const known_comps = target.form.comps.filter((c) => c.name.trim());
@@ -358,6 +363,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
           picked: keys.length || index === i
             ? file.picked.filter((key) => nutrition_component(key) !== id).concat(index === i ? keys : [])
             : file.picked,
+          // 영양표를 직접 골랐으니 고른 칸의 '직접 해제' 기억은 지운다
+          unpicked: index === i ? (file.unpicked ?? []).filter((key) => !keys.includes(key)) : file.unpicked,
         }))));
         const action = eligible.length > 0 ? (
             <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => choose(selected === eligible.length ? [] : eligible.map((c) => c.key))}>
@@ -533,7 +540,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             <div className={styles.pick_list}>
               {conflicts.map((d) => {
                 const chosen = d.files.find((f) => items[f.idx].picked.includes(d.key))?.idx ?? -1;
-                const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []) }))));
+                const pick = (idx: number | null) => setItems((cur) => enforce_name(cur.map((it, j) => ({ ...it, picked: it.picked.filter((k) => k !== d.key).concat(idx === j ? [d.key] : []), unpicked: (it.unpicked ?? []).filter((k) => k !== d.key) }))));
                 const group = `conflict_${d.key}`;
                 // 제품 칸은 '새 제품' 같은 제품 이름을 따로 안 보이고, 구성품 칸만 어느 구성품인지 적는다
                 const comp_scope = d.key.startsWith('component:') ? d.scope.replace(/\s*\(새 구성품\)$/, '') : '';
