@@ -46,7 +46,8 @@ async function seed(b: Browser) {
   await b.open(`${base}/regulations?country=sg&demo_user=a`);
   await b.evaluate(`localStorage.clear(); localStorage.setItem('eyum_fake_db', ${JSON.stringify(JSON.stringify({ regulation_review_drafts: [], regulation_review_results: rows, regulation_evidence_files: [] }))}); return 1;`);
   await b.open(`${base}/regulations?country=sg&demo_user=a`);
-  await b.until(`(() => { const x = document.querySelector('[data-history-open]'); return x && Object.keys(x).some((k) => k.startsWith('__reactProps$')); })()`, 90000);
+  // 계정 복원이 끝나 ready 계정으로 다시 그려진 ‘내 검토 이력’ 버튼을 누른다(복원 전 버튼은 계정이 바뀌며 새로 만들어져 열린 창이 사라진다).
+  await b.until(`(() => { const x = document.querySelector('[data-history-open][data-account-mode="ready"]'); return x && Object.keys(x).some((k) => k.startsWith('__reactProps$')); })()`, 90000);
 }
 async function open_item(b: Browser, title: string) {
   await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();

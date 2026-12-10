@@ -42,6 +42,9 @@ export type ReviewStore = {
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
   // 전달한 제목은 화면과 같은 기준으로 검사한다. 생략한 예전 호출은 제목 없이 저장한다.
   save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
+  // 내 검토 이력 한 건 삭제(2026-12-10). 저장한 결과 행 하나만 지운다(진행 초안·준비 완료 체크·증빙 연결 정보·원본 파일은 그대로).
+  // true: 이 계정의 그 결과를 지웠다. false: 지운 행 없음(이미 삭제됐거나 이 계정의 결과가 아님, RLS가 다른 계정 행을 숨긴다).
+  delete_result: (id: string) => Promise<boolean>;
   // 서류별 증빙: 한 제품의 내 증빙 목록(모든 국가), 올리기(같은 id면 한 건), 열기(그 제품·국가의 내 파일일 때만 서명 주소, 아니면 null)
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
@@ -180,6 +183,13 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const summary = data ? to_summary(data) : null;
       if (!summary) throw new Error("result_save_failed");
       return after(summary);
+    },
+    async delete_result(id) {
+      await ensure();
+      // id와 소유자를 함께 건다(RLS가 본인 행만 허용하고, 화면 쪽에서도 다른 계정 행을 고르지 않게). 지운 행을 돌려받아 0건을 구분한다.
+      const { data, error } = await results().delete().eq("id", id).eq("owner_id", user_id).select("id");
+      if (error) throw await account_or(error);
+      return after((data ?? []).length > 0);
     },
     async list_evidence(product_code) {
       await ensure();

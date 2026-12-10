@@ -528,6 +528,19 @@
 .history_print { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid var(--reg_green); border-radius: 6px; background: white; color: var(--reg_green);
   font-size: .8rem; font-weight: 650; cursor: pointer; }
 .history_meta small { color: var(--reg_muted); }
+/* 이력 삭제(2026-12-10): 상세 제목 줄의 작은 버튼, 그 아래 확인 칸(취소·삭제), 목록 위 삭제 결과 한 줄 */
+.history_delete { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid #b8c4c8; border-radius: 6px; background: white; color: #9b2c2c;
+  font-size: .8rem; font-weight: 650; cursor: pointer; }
+.history_delete:disabled { opacity: .55; cursor: default; }
+.history_confirm { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid #e2b8b8; border-radius: 8px; background: #fdf6f6; }
+.history_confirm p { margin: 0; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; }
+.history_confirm p + p { color: var(--reg_muted); font-size: .8rem; }
+.history_confirm .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
+.history_confirm .actions button { min-height: 34px; padding: 4px 14px; border: 1px solid #b8c4c8; border-radius: 6px; background: white; color: var(--reg_ink); font: inherit;
+  font-size: .82rem; font-weight: 650; cursor: pointer; }
+.history_confirm .actions .history_delete_go { border-color: #9b2c2c; background: #9b2c2c; color: white; }
+.history_confirm .actions button:disabled { opacity: .6; cursor: default; }
+.history_notice { padding: 8px 12px; border-radius: 6px; background: var(--reg_soft); color: var(--reg_ink); font-size: .84rem; outline: none; }
 .history_list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .history_list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 13px; border: 1px solid #d6e0e3;
   border-radius: 8px; background: white; color: inherit; font: inherit; text-align: start; cursor: pointer; }
@@ -537,7 +550,7 @@
 @media (max-width: 550px) {
   .history { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
   .history_body { padding: 12px 10px 16px; }
-  .history_button, .history_head .actions button { min-height: 44px; }
+  .history_button, .history_head .actions button, .history_delete, .history_confirm .actions button { min-height: 44px; }
 }
 /* 조치할 저장 안내 줄(재확인·저장 실패와 다시 시도·불러오기 건너뜀·로그인)은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 없으면 그리지 않는다. */
 .save_line { justify-content: flex-end; margin-top: 0; text-align: end; }

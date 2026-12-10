@@ -34,7 +34,7 @@ import { changed_drafts, draft_countries, id_country, remember_loaded, restart_c
 import { no_ready, prune_countries, toggle_ready, type ReadyItem } from "./ready_checks";
 import { build_snapshot, numbered_name } from "./review_snapshot";
 import { AccountChangedError } from "./storage";
-import { result_block, result_for, result_state_key, save_of, send_result_save, with_save, type EvidenceLoad, type ResultSaves } from "./result_save";
+import { apply_result_state, forget_deleted, on_result_deleted, result_block, result_for, result_state_key, save_of, send_result_save, with_save, type EvidenceLoad, type ResultSaves } from "./result_save";
 import type { SaveState } from "./draft_saver";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import {
@@ -925,6 +925,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 결과 저장 상태는 국가마다 따로(result_save.ts ResultSaves). 응답은 요청을 시작한 국가에만 넣는다. 보내는 중 표시도 국가별.
   const [result_saves, set_result_saves] = useState<ResultSaves>({});
   const result_save = save_of(result_saves, country.code);
+  // 내 검토 이력에서 ③이 표시 중인 결과를 지우면 그 국가의 ‘저장됨’ 안내를 거둔다(다른 결과를 지우면 그대로, result_save.ts forget_deleted).
+  useEffect(() => on_result_deleted((id) => set_result_saves((old) => forget_deleted(old, id))), []);
   const result_busy = useRef(new Set<CountryCode>());
   // ‘검토 결과 저장’을 눌러 연 이력 제목 입력(2026-12-09). 연 국가에서만 보이고, 국가를 바꾸거나 ‘새 검토 시작’을 누르면 닫는다.
   // initial은 연 순간의 기본 제목(제품명 · 수출국명 · 그날 날짜)이다.
@@ -1176,7 +1178,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     // 준비 완료는 누른 순간 화면의 체크 상태(ready_now)다. 자동 임시 저장의 응답을 기다리지 않는다.
     void send_result_save({
       store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key, title,
-      on_state: (next) => set_result_saves((old) => (next.status === "idle" ? old : with_save(old, next.country, next))),
+      // 이미 지운 결과의 늦은 ‘저장됨’ 응답은 ‘검토 결과 저장’으로 둔다(result_save.ts apply_result_state)
+      on_state: (next) => set_result_saves((old) => apply_result_state(old, next)),
       build: () => build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
         (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
     }).finally(() => { result_busy.current.delete(code); });

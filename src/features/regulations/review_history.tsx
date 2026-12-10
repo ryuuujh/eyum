@@ -9,8 +9,11 @@
 //     공유용 ‘수출 준비 서류 목록’을 만든다(history_print.ts, 화면 필터·펼침과 무관). 저장 요청은 없고, 인쇄 창을 닫으면
 //     같은 상세로 돌아와 ‘PDF 출력’ 버튼에 초점을 둔다.
 //   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
+//   - 이력 삭제(2026-12-10): 상세의 ‘이력 삭제’ → 같은 상세 안에 “이력 ‘제목’을 삭제할까요?”와 ‘취소’·‘삭제’. 취소(또는 Esc)는 같은 상세에 머문다.
+//     삭제에 성공하면 목록으로 돌아가 그 건만 뺀다(남은 이력이 없으면 빈 목록 안내). 실패하면 상세에 머물며 ‘다시 시도’를 보인다.
+//     저장한 결과 한 건만 지운다. 진행 초안·준비 완료 체크·증빙 파일은 그대로라 같은 파일을 가리키는 다른 이력의 증빙도 계속 열린다.
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { countries, workspace_href, type Country } from "@/lib/workspace_navigation";
 import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./checklist_result";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -19,14 +22,22 @@ import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import { AccountChangedError, type ResultSummary } from "./storage";
 import { title_of } from "./result_title";
 import { open_history_print } from "./history_print";
+import { delete_and_reload, delete_texts, delete_view, list_sync, type DeleteOutcome } from "./history_delete";
+import { announce_result_deleted, was_deleted } from "./result_save";
 import { account_notice, type ReviewAccount } from "./use_review_account";
 import styles from "./regulations.module.css";
 
 const country_name = (code: string) => countries.find((item) => item.code === code)?.name ?? code;
 
-type ListState = { status: "loading" } | { status: "failed" } | { status: "ready"; items: ResultSummary[] };
+// failed.after_delete: 삭제는 끝났고 목록 재조회만 실패(‘목록을 불러오지 못했어요’)
+type ListState = { status: "loading" } | { status: "failed"; after_delete?: boolean } | { status: "ready"; items: ResultSummary[] };
+// 지운 결과는 목록에서 뺀다(지우기 전에 보낸 목록 조회의 응답이 늦게 와도)
+const live = (items: ResultSummary[]) => items.filter((item) => !was_deleted(item.id));
 type DetailState = { status: "loading"; summary: ResultSummary } | { status: "failed" | "missing"; summary: ResultSummary }
   | { status: "ready"; summary: ResultSummary; snapshot: ReviewSnapshot };
+// 상세의 삭제 흐름: 확인 묻기 → 지우는 중 → (실패) 다시 시도
+// 실패: 이력이 아직 있음(다시 시도) · 확인 못함: 삭제 요청이 실패했고 다시 조회도 실패(다시 시도하면 지우거나 지워졌음을 확인한다)
+type RemovalState = { status: "confirm" | "deleting" | "failed" | "unknown" } | null;
 
 export function ReviewHistory({ account, country }: { account: ReviewAccount; country?: Country }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,6 +50,25 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   // 인쇄 흐름 중 다시 누른 것은 무시한다(한 번 누르면 인쇄 창 한 번)
   const printing = useRef(false);
   const [print_failed, set_print_failed] = useState(false);
+  const [removal, set_removal] = useState<RemovalState>(null);
+  // 목록 위 한 줄 안내(삭제 결과). 목록으로 돌아오면 이 안내에 초점을 둔다.
+  const [list_notice, set_list_notice] = useState<string | null>(null);
+  const delete_button = useRef<HTMLButtonElement>(null);
+  const cancel_button = useRef<HTMLButtonElement>(null);
+  const notice_line = useRef<HTMLParagraphElement>(null);
+  // 삭제 흐름(3차 보완): 화면이 결과를 기다리는 삭제의 이력 ID(창을 닫거나 다른 화면으로 가면 비운다), 지금 상세의 이력 ID,
+  // 목록 재조회에 성공하면 바꿔 보일 안내, 안내에 초점을 둘지(같은 상세에서 기다린 삭제만).
+  const waiting = useRef<string | null>(null);
+  const detail_id = useRef<string | null>(null);
+  const reload_note = useRef<string | null>(null);
+  const focus_notice = useRef(false);
+  // 목록 응답 순서(4차): 나중에 시작한 조회만 보이고, 겹친 삭제는 마지막에 서버 목록을 새로 읽는다(history_delete.ts list_sync)
+  const sync = useRef(list_sync());
+  useEffect(() => { detail_id.current = detail?.summary.id ?? null; }, [detail]);
+  useEffect(() => {
+    if (list_notice && !detail && focus_notice.current) { focus_notice.current = false; notice_line.current?.focus({ preventScroll: true }); }
+  }, [list_notice, detail]);
+  useEffect(() => { if (removal?.status === "confirm") cancel_button.current?.focus({ preventScroll: true }); }, [removal?.status]);
   const shown = detail?.status === "ready" ? detail.snapshot : null;
   const evidence_open = useEvidenceOpen(account.mode === "ready" ? account.store : null,
     { product_code: shown?.product.code ?? "", country: shown?.country.code ?? "sg" });
@@ -46,26 +76,43 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   function load_list() {
     if (account.mode !== "ready") return;
     const id = ++request.current;
+    const seq = sync.current.begin_read();
     set_list({ status: "loading" });
     account.store.list_results().then(
-      (items) => { if (id === request.current) set_list({ status: "ready", items }); },
-      (error) => { if (id === request.current && !(error instanceof AccountChangedError)) set_list({ status: "failed" }); },
+      (items) => {
+        if (id !== request.current || !sync.current.accept(seq)) return;
+        set_list({ status: "ready", items: live(items) });
+        // 삭제 뒤 목록 재조회에 실패했던 경우: 이번에 읽었으므로 ‘목록을 새로 불러왔어요’로 바꾼다
+        if (reload_note.current) { set_list_notice(reload_note.current); reload_note.current = null; }
+      },
+      (error) => {
+        if (id === request.current && !(error instanceof AccountChangedError)) set_list((old) => ({ status: "failed", after_delete: old.status === "failed" && old.after_delete }));
+      },
     );
   }
   function open() {
+    waiting.current = null;
+    reload_note.current = null;
     set_detail(null);
+    set_removal(null);
+    set_list_notice(null);
     dialog.current?.showModal();
     load_list();
   }
+  // 닫기·Esc는 삭제 중에도 된다. 삭제는 계속되고, 끝나면 다시 연 목록에서 빠진다(remove).
   function close() {
     request.current += 1;
+    waiting.current = null;
     dialog.current?.close();
   }
   function show(summary: ResultSummary) {
     if (account.mode !== "ready") return;
     const id = ++request.current;
+    waiting.current = null;
     set_filter("전체");
     set_print_failed(false);
+    set_removal(null);
+    set_list_notice(null);
     set_detail({ status: "loading", summary });
     account.store.get_result(summary.id).then((saved) => {
       if (id !== request.current) return;
@@ -92,18 +139,95 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   }
   function back() {
     request.current += 1;
+    waiting.current = null;
     set_detail(null);
+    set_removal(null);
     load_list();
   }
+  function cancel_delete() {
+    set_removal(null);
+    delete_button.current?.focus({ preventScroll: true });
+  }
+  // 삭제가 끝난 뒤 목록에 넣기(4차). apply: 그 삭제 뒤 읽은 목록(더 나중에 시작한 조회가 이미 보였으면 버림), filter: 지금 목록에서 지운 항목만 뺌,
+  // refresh: 겹친 삭제의 마지막 → 지운 항목을 뺀 뒤 서버 목록을 새로 읽어 바꾼다(창을 다시 열지 않아도 서버의 최근 200건과 같아진다).
+  // failed_view: 목록을 보여 줄 차례인데 다시 읽지 못했을 때 목록 칸을 실패 안내로 둘지(같은 상세에서 기다린 삭제).
+  function place_items(next: "apply" | "filter" | "refresh", outcome: Extract<DeleteOutcome, { status: "deleted" }>, failed_view: boolean) {
+    const items = outcome.items;
+    if (next === "apply" && items) {
+      if (outcome.seq !== undefined && sync.current.accept(outcome.seq)) set_list({ status: "ready", items: live(items) });
+      return;
+    }
+    if (next === "apply" && failed_view) { set_list({ status: "failed", after_delete: true }); return; }
+    set_list((old) => (old.status === "ready" ? { status: "ready", items: live(old.items) } : old));
+    if (next !== "refresh" || account.mode !== "ready") return;
+    const seq = sync.current.begin_read();
+    account.store.list_results().then(
+      (fresh) => {
+        if (!sync.current.accept(seq)) return;
+        set_list({ status: "ready", items: live(fresh) });
+        if (reload_note.current) { set_list_notice(reload_note.current); reload_note.current = null; }
+      },
+      (error) => {
+        if (!(error instanceof AccountChangedError) && failed_view) set_list((old) => (old.status === "ready" ? old : { status: "failed", after_delete: true }));
+      },
+    );
+  }
+  function remove() {
+    if (account.mode !== "ready" || !detail || removal?.status === "deleting") return;
+    const summary = detail.summary;
+    waiting.current = summary.id;
+    set_removal({ status: "deleting" });
+    const ticket = sync.current.begin_delete();
+    // 이 이력의 상세를 보고 있는지(창이 열려 있음). 닫았다가 같은 상세를 다시 열었어도 같은 이력이면 참.
+    const on_this = () => !!dialog.current?.open && detail_id.current === summary.id;
+    const done = (outcome: DeleteOutcome) => {
+      const next = sync.current.end_delete(ticket);
+      // 지워졌으면(이 요청이 지웠거나 이미 없음) 기억해 두고 ③의 ‘저장됨’ 안내가 이 결과를 가리킬 때 거둔다. 화면을 떠났어도 알린다.
+      if (outcome.status === "deleted") announce_result_deleted(summary.id);
+      const waited = waiting.current === summary.id && on_this();
+      if (waited) waiting.current = null;
+      if (outcome.status !== "deleted") {
+        // 실패·확인 못함은 같은 상세에서 기다린 경우에만 보인다(창을 닫았다 다시 열었으면 삭제 버튼을 다시 누를 수 있다)
+        if (waited) set_removal({ status: outcome.status === "kept" ? "failed" : "unknown" });
+        return;
+      }
+      const view = delete_view(outcome, title_of(summary));
+      if (on_this()) {
+        // 지금 보고 있는 상세가 지운 이력이면(기다렸든, 닫았다 같은 상세를 다시 열었든) 목록으로 돌아가 안내에 초점
+        request.current += 1;
+        set_detail(null);
+        set_removal(null);
+        focus_notice.current = true;
+        reload_note.current = view.after_reload;
+        set_list_notice(view.notice);
+        place_items(next, outcome, true);
+        return;
+      }
+      // 창을 닫았거나 다른 화면: 보이는 상세와 초점은 건드리지 않는다. 목록을 보고 있으면 안내만(초점 그대로).
+      if (dialog.current?.open && detail_id.current === null) set_list_notice(view.notice);
+      place_items(next, outcome, false);
+    };
+    delete_and_reload(account.store, summary.id, sync.current.begin_read).then(done, (error) => {
+      sync.current.end_delete(ticket);
+      if (waiting.current === summary.id && on_this() && !(error instanceof AccountChangedError)) { waiting.current = null; set_removal({ status: "unknown" }); }
+    });
+  }
+
+
 
   return <>
-    <button type="button" ref={opener} className={styles.history_button} data-history-open onClick={open}>내 검토 이력</button>
+    <button type="button" ref={opener} className={styles.history_button} data-history-open data-account-mode={account.mode} onClick={open}>내 검토 이력</button>
     <dialog ref={dialog} className={styles.history} aria-labelledby="review_history_title"
-      onClose={() => { request.current += 1; opener.current?.focus({ preventScroll: true }); }}>
+      onCancel={(event) => { if (removal?.status === "confirm") { event.preventDefault(); cancel_delete(); } }}
+      onClose={() => {
+        // close 이벤트는 닫은 뒤 따로 온다. 그사이 다시 열었으면(닫기 직후 다시 누름) 새로 연 창의 요청을 버리지 않는다.
+        if (dialog.current?.open) return;
+        request.current += 1; waiting.current = null; set_removal(null); opener.current?.focus({ preventScroll: true });
+      }}>
       <div className={styles.history_head}>
         <h2 id="review_history_title">{detail ? "저장한 검토 결과" : "내 검토 이력"}</h2>
         <div className={styles.actions}>
-          {detail && <button type="button" data-history-back onClick={back}>목록으로</button>}
+          {detail && <button type="button" data-history-back onClick={back} disabled={removal?.status === "deleting"}>목록으로</button>}
           <button type="button" data-history-close onClick={close}>닫기</button>
         </div>
       </div>
@@ -115,7 +239,23 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
           {detail.status === "ready" && <button type="button" ref={print_button} className={styles.history_print} data-history-print
             onClick={print}>PDF 출력</button>}
+          {detail.status !== "loading" && <button type="button" ref={delete_button} className={styles.history_delete} data-history-delete
+            disabled={removal?.status === "deleting"} onClick={() => set_removal({ status: "confirm" })}>{delete_texts.button}</button>}
         </div>
+        {(removal?.status === "confirm" || removal?.status === "deleting") && <div className={styles.history_confirm} role="alertdialog" aria-labelledby="history_delete_question"
+          aria-describedby="history_delete_scope" data-history-delete-confirm={removal.status}>
+          <p id="history_delete_question"><strong>{delete_texts.confirm(title_of(detail.summary))}</strong></p>
+          <p id="history_delete_scope">{delete_texts.scope}</p>
+          <div className={styles.actions}>
+            <button type="button" ref={cancel_button} data-history-delete-cancel disabled={removal.status === "deleting"} onClick={cancel_delete}>취소</button>
+            <button type="button" className={styles.history_delete_go} data-history-delete-go disabled={removal.status === "deleting"} onClick={remove}>
+              {removal.status === "deleting" ? "삭제하는 중…" : "삭제"}</button>
+          </div>
+          {removal.status === "deleting" && <p role="status">{delete_texts.deleting}</p>}
+        </div>}
+        {(removal?.status === "failed" || removal?.status === "unknown") && <p role="alert" data-history-delete-failed={removal.status}>
+          {removal.status === "failed" ? delete_texts.failed : delete_texts.unknown}{" "}
+          <button type="button" data-history-delete-retry onClick={remove}>다시 시도</button></p>}
         {print_failed && <p role="alert">인쇄 창을 열지 못했습니다. ‘PDF 출력’을 다시 눌러 주세요.</p>}
         <p className={styles.history_meta}>
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
@@ -127,8 +267,10 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
           evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
       </div> : <div className={styles.history_body}>
+        {list_notice && <p ref={notice_line} tabIndex={-1} role="status" className={styles.history_notice} data-history-notice>{list_notice}</p>}
         {list.status === "loading" && <p role="status">이력을 불러오는 중이에요.</p>}
-        {list.status === "failed" && <p role="alert">이력을 불러오지 못했어요. <button type="button" onClick={load_list}>다시 시도</button></p>}
+        {list.status === "failed" && <p role="alert" data-history-list-failed>{list.after_delete ? delete_texts.list_failed : "이력을 불러오지 못했어요."}{" "}
+          <button type="button" onClick={load_list}>다시 시도</button></p>}
         {list.status === "ready" && (list.items.length ? <ol className={styles.history_list}>{list.items.map((item) => <li key={item.id}>
           <button type="button" data-history-item={item.id} onClick={() => show(item)}>
             <strong data-history-item-title>{title_of(item)}</strong>

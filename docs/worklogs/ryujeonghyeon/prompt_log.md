@@ -2032,3 +2032,35 @@
 - 요청: 외부에 공유한 PDF에서도 프랑스 COMP의 준비 기한을 읽을 수 있게 하고, 문서명과 혜윰 영문 철자를 대조한다.
 - 반영: 저장한 COMP 묶음의 준비 시점을 제목 아래 한 번 표시한다. 묶음 시점이 비어 있는 이력은 하위 자료 시점으로 채우지 않는다. PDF의 기본 파일 이름과 머리말은 ‘수출 준비 체크리스트’를 함께 사용한다.
 - 표기 근거: 혜윰 공식 홈페이지의 ‘혜윰 (Hyeyum)’과 영문 수출 서류의 ‘HYEYUM’을 대조해 PDF와 대시보드의 로고를 ‘E:YUM by Hyeyum’으로 통일했다. https://www.hyeyumkorea.com/index.html
+
+## 2026-12-10 내 검토 이력 한 건 삭제
+
+- 지시: ‘내 검토 이력’에 이력 한 건 삭제 추가. 로그인한 모든 계정(관리자·일반 구분 없음)이 본인 이력만 삭제하고, 다른 사람 이력은 ID를 알아도 DB 권한·RLS로 차단. 상세에 ‘이력 삭제’ → “이력 ‘제목’을 삭제할까요?”·취소·삭제, 취소는 같은 상세, 성공은 목록에서 그 건만 사라짐, 마지막 건은 빈 목록 안내, 실패는 상세에서 재시도. 선택한 이력 한 건만 삭제(진행 초안·준비 완료 체크·증빙 원본 파일 유지, 같은 파일을 쓰는 다른 이력의 증빙은 계속 열림). 격리 DB 두 일반 계정·다른 계정·비로그인 회귀 시험, 격리 브라우저 확인. 마이그레이션은 새 번호. 공유 DB 적용·스테이징·커밋·푸시는 담당자가 한다.
+- 반영
+  - 마이그레이션 `20261210000300_regulation_review_result_delete.sql`: `authenticated`에 결과 `delete`, RLS 정책 `regulation_review_results_own_delete`(본인 행). 초안·증빙 테이블·버킷에는 삭제 권한을 주지 않는다.
+  - `storage.ts`: `delete_result(id)`(id + owner_id 조건, 지운 행 수로 true/false).
+  - `review_history.tsx`·`regulations.module.css`: 상세 ‘이력 삭제’, 확인 칸(취소 초점, Esc는 확인 칸만 닫음), 지우는 중 잠금, 실패 안내·다시 시도, 성공 뒤 목록에서 그 건만 빼고 안내(초점), `delete_texts`.
+  - 시험: `tests/regulations_history_delete_test.mts`(새), `tests/regulations_history_delete_browser_test.mts`(새), `tests/ready_sim_helpers.mts` 메모리 서버에 삭제(계정별 행, 결과 테이블만, 실패 주입) 추가.
+  - 격리 사본 전용(저장소 밖): 가짜 클라이언트에 삭제·실패 주입(`eyum_fake_fail_deletes`). 지난 커밋에서 바뀐 `history_print.ts`·`dashboard_frame.tsx`를 격리 사본에 맞췄다.
+
+## 2026-12-10 내 검토 이력 삭제 보완(커밋 전)
+
+- 지시: ① 마이그레이션 번호를 최신 원격에서 다시 확인해 비어 있으면 `20261210000300`으로(100은 HOME, 200은 서류 브랜치와 겹침), 명세·기록·시험 참조도 맞춤. ② ③에서 방금 저장한 이력을 지우면 ‘저장됨’이 남는 문제: 지운 ID가 ③ 표시 중 ID와 같을 때만 ‘검토 결과 저장’으로, 이전·다른 제품·국가 이력 삭제는 유지(시험). ③ 삭제 성공 뒤 서버에서 최신 목록 재조회(201건 중 하나 삭제 → 200건, 다른 창에서 저장한 B 유지 시험). ④ 삭제 응답 유실: 그 ID를 다시 조회해 없으면 목록, 있으면 상세 재시도, 재조회도 실패하면 ‘삭제 결과를 확인하지 못했어요’(세 경우 시험). 기존 삭제 브라우저 시험은 새로고침 뒤 계정 복원이 끝난 다음 ‘내 검토 이력’을 누르도록, 1280px·390px 실행, 본인 이력만 삭제·다른 이력 증빙 열기 재확인.
+- 반영
+  - `git fetch` 뒤 원격 브랜치 확인: `20261210000100`(origin/feature/home), `20261210000200`(origin/feature/export_documents)만 있고 300은 비어 있음 → `20261210000300_regulation_review_result_delete.sql`로 이름 변경(내용 그대로), 명세·기록 참조 변경.
+  - `history_delete.ts`(새): `delete_and_reload`(삭제 → 실패 시 ID 재조회 → 지워졌으면 최신 목록 재조회), `delete_texts` 이동·‘확인 못함’ 문구.
+  - `review_history.tsx`: 위 함수 사용, 실패(아직 있음)·확인 못함 두 안내, 성공 시 서버 목록으로 교체, 지워졌으면 `announce_result_deleted`. ‘내 검토 이력’ 버튼에 `data-account-mode`.
+  - `result_save.ts`: `forget_deleted`·`announce_result_deleted`·`on_result_deleted`. `regulation_review.tsx`: 알림을 받아 표시 중인 ‘저장됨’만 거둠.
+  - 시험: `tests/regulations_history_delete_test.mts` 8개 추가(12개), `tests/regulations_history_delete_browser_test.mts` 다시 작성(1280·390, 이력 A·B·C·D와 다른 계정 이력), `tests/ready_sim_helpers.mts` 메모리 서버에 응답 유실·단건 조회 실패 주입, 결과 id를 추가 순번으로(삭제 뒤 겹침 방지, 삭제가 없으면 예전과 같은 값). `tests/regulations_history_print_screen_browser_test.mts`도 계정 복원(`data-account-mode=ready`)을 기다린 뒤 누르게 고침.
+  - 격리 사본 전용(저장소 밖): 가짜 클라이언트에 `eyum_fake_lost_deletes`(지우고 응답만 잃음)·`eyum_fake_fail_gets`, 격리 사본에 빠져 있던 `public/fonts`·`public/images` 파일 복사.
+
+## 2026-12-10 내 검토 이력 삭제 3차 보완(커밋 전)
+
+- 지시: ① 삭제 중 창을 닫고 바로 다시 열면 삭제가 끝나도 목록에 남음 → 닫기·Esc는 유지, 삭제가 끝나면 다시 연 목록에 반영, 그사이 다른 상세를 열었으면 그 상세·초점 유지. ② 서버에 저장된 A를 지운 뒤 A의 저장 응답이 늦게 오면 ③에 ‘저장됨’이 다시 뜸 → ‘검토 결과 저장’ 유지, 이후 새 B·다른 제품·국가 상태는 각각 올바르게. ③ 이미 삭제된 이력 + 목록 재조회 실패면 ‘목록을 새로 불러왔어요’와 실패 안내가 함께 뜸 → ‘목록을 불러오지 못했어요’·‘다시 시도’, 재조회 성공 때만 갱신 안내. 마이그레이션의 ‘삭제 0건이면 실패로 알린다’ 주석을 실제 동작에 맞춤. 각 문제를 수정 전 코드에서 먼저 재현하고 같은 조건으로 회귀 시험. 공유 DB·Storage 접속 없음.
+- 반영
+  - `review_history.tsx`: 삭제 결과를 기다리는 화면(같은 상세에 머묾)일 때만 상세→목록 전환·안내 초점. 아니면 상세·초점은 그대로 두고 목록에서만 뺀다(다시 연 목록을 보고 있으면 삭제 뒤 다시 읽은 목록으로 바꾸고 안내). 목록 응답은 지운 ID를 뺀다. `onClose`는 그사이 다시 열린 창이면 아무것도 하지 않는다(닫기 직후 다시 열면 목록이 ‘불러오는 중’에 멈추던 문제도 함께 재현·수정). 삭제 뒤 목록 실패는 ‘목록을 불러오지 못했어요’, 재조회 성공 때 안내 교체.
+  - `history_delete.ts`: `delete_view`, `gone_unloaded`·`list_failed` 문구.
+  - `result_save.ts`: 지운 ID 기억(`was_deleted`), `apply_result_state`(지운 결과의 늦은 ‘저장됨’ 응답은 idle). `regulation_review.tsx` 저장 응답 반영에 사용.
+  - 마이그레이션 `20261210000300` 주석: 0건은 실패가 아니라 ‘이미 삭제됐거나 이 계정의 이력이 아님’ 안내와 목록 재조회(내용·권한 변경 없음).
+  - 시험: `tests/regulations_history_delete_race_browser_test.mts`(새), `tests/regulations_history_delete_test.mts` 3개 추가(15개), `tests/ready_sim_helpers.mts`에 저장 응답 지연(`result_reply_gate`), 삭제 브라우저 시험의 목록 열기 대기 보강(이전 목록이 남은 순간을 보지 않게). `tests/regulations_history_print_keys_browser_test.mts`도 계정 복원 뒤 누르게 고침.
+  - 격리 사본 전용(저장소 밖): 가짜 클라이언트에 `eyum_fake_result_reply_delay_ms`(넣은 뒤 응답 지연)·`eyum_fake_fail_lists`(목록 조회 실패). 삭제 지연은 기존 `eyum_fake_delete_delay_ms`.
