@@ -124,8 +124,16 @@ export function CoaArchive({
 
   return (
     <CoaDialog title="CoA 보관함" on_close={on_close} wide fixed_height>
+      {/* 필터·건수·표 머리줄은 제자리에 두고 목록만 스크롤한다 (2026-12-09 담당자 요청: 보관함을 더 깔끔하게) */}
+      <div className={styles.archive}>
       <div className={styles.filters}>
-        <input className={styles.input} type="search" value={filter.query} placeholder="파일명 검색" aria-label="보관함 검색" onChange={(event) => on_filter({ ...filter, query: event.target.value })} />
+        <label className={styles.search_box}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input className={styles.input} type="search" data-autofocus="" value={filter.query} placeholder="검색" title="성적서 이름·파일 이름·LOT로 찾습니다" aria-label="보관함 검색" onChange={(event) => on_filter({ ...filter, query: event.target.value })} />
+        </label>
         <select className={styles.select} value={filter.product} aria-label="제품으로 찾기" onChange={(event) => on_filter({ ...filter, product: event.target.value })}>
           <option value="">모든 제품</option>
           {products.map(([code, name]) => (
@@ -143,11 +151,16 @@ export function CoaArchive({
           <option value="old">등록일 오래된순</option>
         </select>
       </div>
+      <div className={styles.archive_meta}>
+        <span>
+          성적서 <b>{list.length}</b>건{filtered && ` (전체 ${originals.length}건 중)`}
+        </span>
+        {filtered && <button type="button" className={styles.archive_reset} onClick={() => on_filter(empty_filter)}>필터 초기화</button>}
+      </div>
 
       {list.length === 0 ? (
         <div className={styles.empty_pane} style={{ minHeight: "8rem" }}>
           <p>{originals.length === 0 ? "보관함에 저장된 CoA가 없습니다." : "조건에 맞는 CoA가 없습니다."}</p>
-          {filtered && <button type="button" className={styles.button} onClick={() => on_filter(empty_filter)}>필터 초기화</button>}
         </div>
       ) : (
         // 업무용 표: 열 제목 한 줄 + 원본 한 줄씩. 번역본은 원본 아래로 펼친다
@@ -307,6 +320,7 @@ export function CoaArchive({
           })}
         </div>
       )}
+      </div>
       {editing && <EditOriginal original={editing} on_close={() => set_editing(null)} on_save={on_edit_original} />}
       {editing_translation && <EditTranslation {...editing_translation} on_close={() => set_editing_translation(null)} on_save={on_edit_translation} />}
       {export_node}
