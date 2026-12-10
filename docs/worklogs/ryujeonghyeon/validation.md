@@ -2968,3 +2968,9 @@
 - ESLint와 `git diff --check`는 통과했고, `tsc`는 기존 jspdf 1건뿐이다.
 - 부분 캡처(작업 칸 2배율)는 작업 폴더 밖 임시 폴더의 1280/actions.png, 390/actions.png이다. 두 확인 상자가 동시에 보이는 화면도 confirm_two.png로 찍었다.
 - 미검증: 실제 화면 읽기 프로그램 낭독, 터치 기기에서 남는 hover 색, Safari·Firefox, 실제 Supabase, 빌드.
+
+## 2026-12-10 라벨 작업 저장 마이그레이션 팀 DB 적용
+
+- 적용 전 팀 DB에서 `public.label_works`와 라벨 저장 함수 두 개, 해당 버전의 적용 기록이 없음을 확인했다. 공식 CLI가 실제로 적용한 마이그레이션은 `20261209000300_label_works_team_share.sql` 한 건이었다.
+- 적용 후 별도 읽기 전용 연결에서 `public.label_works`와 `public.label_work_save`, `public.label_work_update_final`의 정확한 인자 형식을 확인했다. 테이블 RLS가 활성화되었고 마이그레이션 원장에 버전과 이름이 기록됐다.
+- 시연 계정의 라벨 임시저장과 HOME ‘이어서 할 작업’에서 다시 열기는 후속 화면 검증으로 남긴다.

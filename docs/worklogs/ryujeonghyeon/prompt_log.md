@@ -2121,3 +2121,7 @@
     - `tests/regulations_history_box_browser_test.mts`: 모양·크기 검사와 부분 캡처, 확인창 시험(1280·390)을 더했다.
     - `tests/browser_cdp.mts`에 `shot_area`를 더했다.
     - `tests/regulations_history_delete_browser_test.mts`는 확인 질문을 id 앞부분으로 찾게 바꿨다.
+
+## 2026-12-10 라벨 작업 저장 마이그레이션 팀 DB 적용
+
+- 요청에 따라 `develop`에서 검토한 `20261209000300_label_works_team_share.sql` 한 건을 팀 개발 DB에 적용했다. 적용 전에 저장소 파일과 대조하고, 공식 Supabase CLI의 사전 점검에서 대기 파일이 한 건인 것을 확인했다.
