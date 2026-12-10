@@ -17,7 +17,7 @@ test('엑셀 내용: 기본 정보·줄별 문구·상태·영양표, 검토용 
  assert.deepEqual(d.info.map(r=>r[0]),['제품','수출국','포장','라벨 부착 면적','내보낸 시각','비고']);
  assert.equal(d.info[3][1],'90 × 60 mm');assert.equal(d.info[4][1],'2026-12-03 15:07');assert.match(d.info[5][1],/검토용 초안/);
  assert.equal(d.lines.length,draft.rows.length);
- const prec=d.lines.find(l=>l[1]==='주의 문구');assert.deepEqual(prec.slice(3),['Keep away','','직접 수정']);
+ const prec=d.lines.find(l=>l[1]==='주의 문구');assert.deepEqual(prec.slice(3),['Keep away','','번역 필요']);   // 12/8(번역 2차): 직접 입력했지만 아직 번역되지 않은(영어로 확신할 수 없는 짧은 문구) 주의 문구는 미리보기·PDF 표식과 같은 판정으로 "번역 필요"(이전: "직접 수정"으로 판정 불일치)
  const lot=d.lines.find(l=>l[1]==='LOT');assert.equal(lot[5],'미입력');
  const nut=d.lines.find(l=>l[1]==='영양성분');assert.equal(nut[3],'아래 영양표');
  assert.equal(d.nutrition_rows.length,nutrition.rows.length);assert.match(d.nutrition_title,/검토용/);

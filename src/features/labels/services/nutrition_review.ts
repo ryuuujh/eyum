@@ -12,53 +12,73 @@ const round = (v:number,digits:number) => Math.round(v * 10 ** digits) / 10 ** d
 const near = (a: number,b: number,tolerance: number) => Math.abs(a-b) <= tolerance;
 
 // V3-F2 team_nutrition.py의 질량 기준 검토를 이식한다. 국가별 최종 표시값은 아니다.
+// 12/9(발견 사항 51): 질량(g·kg, 영양 기준 100g)과 부피(mL·L, 영양 기준 100mL)를 구분한다. 구성품이 모두 부피 기준이고 내용량도 부피(예: 0.5 L)이면 100 mL당으로 계산한다.
+// 밀도 정보가 없으므로 mL와 g을 서로 환산하지 않는다 — 질량·부피가 섞이거나 단위와 영양 기준이 다르면 어느 쪽도 계산하지 않고 정확한 보류 사유를 남긴다. 확인되지 않은 값은 0으로 바꾸지 않는다.
+type Kind = 'mass' | 'volume' | 'mismatch' | 'none';
+const kind_of = (c: MappedProduct['components'][number]): Kind => {
+  if (!c.nutrition) return 'none';
+  if (['g','kg'].includes(c.unit) && c.nutrition.basis === '100g') return 'mass';
+  if (['mL','L'].includes(c.unit) && c.nutrition.basis === '100mL') return 'volume';
+  return 'mismatch';
+};
+const to_base = (c: MappedProduct['components'][number]) => c.amount * c.quantity * (c.unit === 'kg' || c.unit === 'L' ? 1000 : 1);   // g 또는 mL
 export function review_nutrition(product: MappedProduct) {
   const reasons: string[] = [];
   const differences: string[] = [];
   const total = empty();
-  const per100g = empty();
+  const per100g = empty();      // 이름은 그대로(기존 호출자) — 값은 "기준량(100g 또는 100mL)당"
   let weight = 0;
   if (!product.components.length) reasons.push('구성품 없음');
   // 12/4: 같은 이름 구성품은 검토 사유에서 "소스 (1)"처럼 순번으로 구분한다(component_ref.ts).
   const labels = component_refs(product.components);
+  const kinds = product.components.map(kind_of);
+  const mass = kinds.length > 0 && kinds.every(k => k === 'mass'), volume = kinds.length > 0 && kinds.every(k => k === 'volume');
+  const basis: '100g' | '100mL' | 'mixed' = volume ? '100mL' : mass ? '100g' : kinds.some(k => k === 'volume') && !kinds.some(k => k === 'mass') ? '100mL' : kinds.some(k => k === 'mass') && kinds.some(k => k === 'volume') ? 'mixed' : '100g';
+  const unit_label = volume ? '부피' : '질량';
   for (const [index, c] of product.components.entries()) {
-    const name = labels[index].label;
-    if (!['g','kg'].includes(c.unit) || c.nutrition?.basis !== '100g') {
-      reasons.push(`${name}: 질량 기준 환산 보류`); continue;
-    }
-    const mass = c.amount * c.quantity * (c.unit === 'kg' ? 1000 : 1);
-    if (!valid(mass) || mass === 0) { reasons.push(`${name}: 질량 확인 필요`); continue; }
-    weight += mass;
+    const name = labels[index].label, k = kinds[index];
+    if (k === 'none') { reasons.push(`${name}: 영양자료 없음 · ${unit_label} 기준 환산 보류`); continue; }
+    if (k === 'mismatch') { reasons.push(`${name}: 단위(${c.unit})와 영양 기준(${c.nutrition?.basis})이 달라 환산하지 않음(밀도 정보 없이 mL와 g을 바꾸지 않음)`); continue; }
+    if (mass !== true && volume !== true) { reasons.push(`${name}: 질량 기준(100g)과 부피 기준(100mL) 구성품이 섞여 있어 환산하지 않음(밀도 정보 없음)`); continue; }
+    const mass_of = to_base(c);
+    if (!valid(mass_of) || mass_of === 0) { reasons.push(`${name}: ${unit_label} 확인 필요`); continue; }
+    weight += mass_of;
     if (!c.nutrition_source_confirmed) reasons.push(`${name}: 영양자료 확인 필요`);
   }
   const net = product.net_content.confirmed;
-  if (!net || typeof net !== 'object' || !('value' in net) || !('unit' in net) || !valid(net.value) || net.value === 0 || !['g','kg'].includes(String(net.unit))) {
-    reasons.push('확인된 질량 기준 내용량 필요');
-  } else if (!near(weight, net.value * (net.unit === 'kg' ? 1000 : 1), 1e-8)) reasons.push('구성품 합계와 등록 내용량 불일치');
+  const net_units = volume ? ['mL','L'] : ['g','kg'], net_scale = (u: string) => (u === 'kg' || u === 'L' ? 1000 : 1);
+  if (!net || typeof net !== 'object' || !('value' in net) || !('unit' in net) || !valid(net.value) || net.value === 0 || !net_units.includes(String(net.unit))) {
+    reasons.push(volume || basis === '100mL' ? '확인된 부피 기준 내용량 필요(완제품 내용량 단위가 mL·L가 아님)' : '확인된 질량 기준 내용량 필요');
+  } else if (!near(weight, net.value * net_scale(String(net.unit)), 1e-8)) reasons.push('구성품 합계와 등록 내용량 불일치');
   const ref = product.source.nutrition;
-  if (Array.isArray(ref.heldReasons) && ref.heldReasons.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
-  if (!valid(weight) || weight === 0) reasons.push('총 질량 확인 필요');
-  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, weight_g: null, energy_kj_estimate: null, salt_g_reference: null, reasons: [...new Set(reasons)], differences, display_ready: false as const };
+  // 부피 기준 제품은 제품 관리가 "실중량이 없어 100g당 계산 보류"를 항상 남기므로(밀도 없이 환산하지 않음) 그 사유는 보류 사유로 보지 않는다. 그 밖의 보류 사유는 그대로 확인 필요.
+  const held = Array.isArray(ref.heldReasons) ? (ref.heldReasons as string[]).filter(r => !(volume && /실중량이 없어 100g당 계산 보류/.test(r))) : [];
+  if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
+  if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
+  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, reasons: [...new Set(reasons)], differences, display_ready: false as const };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
     for (const c of product.components) {
       const value = c.nutrition?.values[k];
       if (!valid(value)) { complete = false; break; }
-      sum += value * ((c.amount * c.quantity * (c.unit === 'kg' ? 1000 : 1)) / 100);
+      sum += value * (to_base(c) / 100);
     }
     if (!complete || !valid(sum) || !valid(sum * 100 / weight)) continue;
     total[k] = round(sum,2); per100g[k] = round((total[k] / weight) * 100,2);
-    for (const [scope,value] of [['total',total[k]],['per100g',per100g[k]]] as const) {
+    // 제품 관리가 전달한 합계와 대조한다. 100g당 값(per100g)은 제품 관리가 실중량이 있을 때만 계산하므로 부피 기준에서는 합계만 대조한다.
+    for (const [scope,value] of (volume ? [['total',total[k]]] : [['total',total[k]],['per100g',per100g[k]]]) as readonly (readonly ['total' | 'per100g', number])[]) {
       const supplied = ref[scope] as Record<string,unknown> | null;
       if (!valid(supplied?.[k]) || !near(value, supplied[k], 1e-8)) differences.push(`${scope}.${k}`);
     }
   }
-  if (!valid(ref.totalWeightG) || !near(weight,ref.totalWeightG,0.00500001)) differences.push('totalWeightG');
+  if (!volume && (!valid(ref.totalWeightG) || !near(weight,ref.totalWeightG,0.00500001))) differences.push('totalWeightG');
   const energy_kj_estimate = per100g.kcal === null ? null : per100g.kcal * 4.184;
   const salt_g_reference = per100g.sodium_mg === null ? null : per100g.sodium_mg * 0.0025;
   const eu = ref.eu as Record<string,unknown> | null;
-  if (energy_kj_estimate !== null && (!valid(eu?.kj) || !near(round(energy_kj_estimate,0),eu.kj,1e-8))) differences.push('eu.kj');
-  if (salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
-  return { source_signature:JSON.stringify(product.source), total, per100g, weight_g: weight, energy_kj_estimate, salt_g_reference, reasons, differences, display_ready: false as const };
+  if (!volume && energy_kj_estimate !== null && (!valid(eu?.kj) || !near(round(energy_kj_estimate,0),eu.kj,1e-8))) differences.push('eu.kj');
+  if (!volume && salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
+  // 12/8(발견 사항 22): 제품 관리가 전달한 kJ(nutrition.eu.kj)가 kcal 기준 재계산(kcal × 4.184, 반올림)과 일치할 때만 FR 영양표 에너지에 kJ를 함께 표시한다. 원자료에 kJ가 없거나 어긋나면(차이 'eu.kj') 값을 만들어 내지 않는다.
+  const energy_kj_supplied = !volume && valid(eu?.kj) && !differences.includes('eu.kj') ? eu.kj : null;
+  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, reasons, differences, display_ready: false as const };
 }
