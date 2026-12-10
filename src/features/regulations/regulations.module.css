@@ -474,7 +474,7 @@
 /* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
 .flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }
 
-/* 계정 저장: 검토 박스 맨 위의 저장 상태 한 줄(이어서 검토·임시 저장됨·실패 시 다시 시도·로그인 안내) */
+/* 계정 저장: 검토 박스 맨 위의 조치 안내 줄(재확인·실패 시 다시 시도·불러오기 건너뜀·로그인 안내). 임시 저장 상태는 .head_status·.foot_status */
 .save_line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; margin: 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; }
 .save_line b { color: var(--reg_green); }
 .save_line a { color: var(--reg_green); font-weight: 620; }
@@ -484,6 +484,13 @@
 /* ③의 ‘검토 결과 저장’ 안내: 버튼 줄 아래 한 줄 전체 */
 .save_note { flex-basis: 100%; margin: 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
 .save_note:empty { display: none; }
+/* 임시 저장 상태(2026-12-10): 단계 제목 줄의 상태 배지 바로 왼쪽에 작은 회색 글씨 한 줄. 줄바꿈하지 않는다(들어가지 않으면 화면이 카드 아래로 옮긴다).
+   화면이 ‘임시 저장 중…’과 ‘임시 저장됨 · 시각’ 중 넓은 쪽 너비를 min-width로 확보하고 글은 오른쪽(배지 쪽)에 붙인다.
+   그래서 바뀌어도 단계 설명의 줄 수·제목·카드 위치가 같다(2026-12-10 후속). */
+.head_status { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 0 10px; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.head_status b, .foot_status b { color: var(--reg_green); }
+/* 제목 줄에 들어가지 않는 저장 안내(긴 문구·좁은 화면): 카드 맨 아래(세부 내용 다음)에 한 번 */
+.foot_status { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 10px 0 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
 /* 계정 연결 미설정 안내. ①·② 단계 카드 맨 아래에 작게 한 번(②는 이전·다음 줄 아래). */
 .account_note { margin: 10px 0 0; color: var(--reg_muted); font-size: .74rem; line-height: 1.5; }
 /* ③에서는 ‘검토 결과 저장’ 버튼의 설명 자리를 그대로 쓰고, 데스크톱은 버튼 옆, 좁은 화면은 버튼 아래 줄로 내린다. */
@@ -532,7 +539,7 @@
   .history_body { padding: 12px 10px 16px; }
   .history_button, .history_head .actions button { min-height: 44px; }
 }
-/* 저장 상태 줄은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 어느 단계에서든 같은 자리다. */
+/* 조치할 저장 안내 줄(재확인·저장 실패와 다시 시도·불러오기 건너뜀·로그인)은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 없으면 그리지 않는다. */
 .save_line { justify-content: flex-end; margin-top: 0; text-align: end; }
 @container (max-width: 550px) {
   .save_line { justify-content: flex-start; text-align: start; }
