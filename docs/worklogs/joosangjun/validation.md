@@ -2667,3 +2667,10 @@
 ## 2026-12-10 / HOME '이어서 할 작업' 예시 데이터 없애기
 - `demo_work_items`·`waiting_tabs`를 쓰는 곳이 남지 않음(검색), `npx tsc --noEmit -p .`·`npx eslint src/features/home` 통과, HOME 시험 11/11, 개발 서버 HOME 200.
 - 미검증: 화면에서 카드 모양을 눈으로 확인.
+
+## 2026-12-10 / HOME PR #51 재검토 반영
+- develop(c9d3745) 병합 충돌 없음, 2차 패치 `git apply --check` 통과 후 적용.
+- 시험: home_cipl_link 2/2(내 임시 초안만·저장한 초안과 다른 사람 초안 제외·로그인 전 '이 브라우저'·주소), home_pr51_labels_link 2/2, home_pr51_review 5/5, home_team_store 6/6, 라벨 HOME 시험(home_bridge 16·home_bridge_followup 10·home_work_items 10) 모두 통과.
+- `npx tsc --noEmit -p .`, `npx eslint src/features/home` + 새 시험 2개, `npx next build` 통과.
+- 화면 없는 Chrome(브라우저 저장 모드, 로그인 전): C/I·P/L 초안 2건(이 브라우저·다른 사람) → '이어서 할 작업 1건 · 시험 송장 · C/I·P/L · 프랑스 · 이어서', 링크 `/export_documents?country=fr&draft=hx1`.
+- 미검증: 팀 DB 모드에서 라벨링·C/I·P/L 줄(로그인 계정), 팀 DB의 라벨 작업 표 적용 여부.

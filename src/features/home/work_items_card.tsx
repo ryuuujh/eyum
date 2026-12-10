@@ -2,7 +2,7 @@
 
 // ⑤ 이어서 할 작업. 각 서류 탭이 저장한 작업 상태를 HOME은 조회만 한다 (cursor_test work-items 계약).
 // 탭마다 home_work_items.ts의 list_incomplete_work()(필요하면 refresh_incomplete_work())를 공급자(providers)에 한 줄씩 넣는다.
-// 공급자가 하나도 없으면 시연용 예시 작업을 보인다. 목록은 화면이 뜬 뒤 브라우저에서 읽는다
+// 공급자가 없거나 작업이 없으면 빈 상태(시연용 예시는 2026-12-10 없앰). 목록은 화면이 뜬 뒤 브라우저에서 읽는다
 // (탭이 브라우저 저장을 읽으므로 서버가 그린 화면과 어긋나지 않게). 계정이 바뀔 때·다른 창에서 저장할 때·HOME 창으로 돌아올 때(바로) 다시 받는다.
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,8 @@ import { date_key_in_zone, format_date_time_ko } from "./home_time";
 import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
 import { useAccount } from "../login_management/account_session";
 import * as coa_work from "../certificates/home_work_items";
+import * as labels_work from "../labels/home_work_items";
+import * as cipl_work from "../export_documents/home_work_items";
 
 export const work_types = { labeling: "라벨링", ci_pl: "C/I·P/L", export_declaration: "수출신고서", coa: "CoA 번역" } as const;
 type WorkType = keyof typeof work_types;
@@ -39,15 +41,24 @@ export type WorkItem = {
   resume_url: string;
 };
 
-// 연결 예 (탭 코드가 저장소에 올라오면):
-//   import * as labels_work from "../labels/home_work_items";
-//   import * as cipl_work from "../export_documents/home_work_items";
-//   { label: "라벨링", list_incomplete: labels_work.list_incomplete_work, refresh: labels_work.refresh_incomplete_work },
-//   { label: "C/I·P/L", list_incomplete: cipl_work.list_incomplete_work },
+// 연결 예 (탭 코드가 저장소에 올라오면): import * as 탭_work from "../<탭>/home_work_items"; 다음 아래 목록에 한 줄
+//   { label: "탭 이름", list_incomplete: 탭_work.list_incomplete_work, refresh: (DB를 읽는 탭만) }
+// 수출신고서는 함수가 아직 저장소에 없어 연결 전.
 // CoA 번역: 브라우저 저장소(IndexedDB)를 읽으므로 refresh를 먼저 부른다. 임시 저장·재검수 필요 번역본만 온다 (검수 완료는 빠짐)
 const providers: WorkProvider[] = [
+  // 라벨링: develop에 들어온 labels/home_work_items.ts(박진혁). refresh가 목록을 돌려줘서(HOME은 Promise<void>) 감싸 부른다 (PR #51 검토 2026-12-10에 연결)
+  { label: "라벨링", list_incomplete: labels_work.list_incomplete_work, refresh: async () => { await labels_work.refresh_incomplete_work(); } },
   { label: "CoA 번역", list_incomplete: coa_work.list_incomplete_work, refresh: coa_work.refresh_incomplete_work },
 ];
+/**
+ * C/I·P/L(최유진, develop의 export_documents/home_work_items.ts): 이 브라우저의 초안 중 로그인한 사람의 것만 돌려주므로
+ * CI/PL 화면과 같은 기준(draft_owner(로그인 이메일), 로그인 전이면 '이 브라우저')의 소유자를 넘긴다 → 계정마다 공급자를 만든다.
+ * (PR #51 재검토 뒤 같은 문제 점검 2026-12-10: 라벨링처럼 develop에 들어왔는데 연결이 빠져 있었음)
+ */
+const cipl_provider = (email: string | null | undefined): WorkProvider => ({
+  label: "C/I·P/L",
+  list_incomplete: () => cipl_work.list_incomplete_work(cipl_work.draft_owner(email)),
+});
 const preview_count = 4;
 /** HOME 창으로 돌아오면 바로 다시 받는다. 창을 바꿀 때 신호(focus·visibilitychange)가 연달아 오는 것만 거르는 간격 */
 const return_refresh_ms = 1_500;
@@ -114,6 +125,7 @@ export function WorkItemsCard() {
   // 로그인 계정이 바뀌면(로그인·로그아웃·다른 계정) DB에서 다시 받는다
   const account = useAccount();
   const account_key = account.status === "loading" ? null : (account.user_id ?? "guest");
+  const email = account.profile?.email ?? null;
 
   useEffect(() => {
     if (account_key === null) return;
@@ -121,7 +133,7 @@ export function WorkItemsCard() {
     const run = () => {
       const id = ++sequence.current;
       last_run = Date.now();
-      void load_work_items(providers).then((result) => {
+      void load_work_items([...providers, cipl_provider(email)]).then((result) => {
         if (id === sequence.current) set_loaded(result);
       });
     };
@@ -140,7 +152,7 @@ export function WorkItemsCard() {
       window.removeEventListener("focus", on_return);
       document.removeEventListener("visibilitychange", on_return);
     };
-  }, [account_key, retry]);
+  }, [account_key, email, retry]);
 
   const items = prepare_work_items(loaded?.items ?? []);
   const failed = loaded?.failed ?? [];
