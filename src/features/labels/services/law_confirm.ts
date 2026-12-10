@@ -23,6 +23,8 @@ export const law_confirm_sources: Record<LabelCountry, LawConfirmSource[]> = {
   sg: [
     { label: '싱가포르 식품규정(Food Regulations)', url: 'https://sso.agc.gov.sg/SL/SFA1973-RG1', baseline: '현행본 2026-12-10(S 92/2025 반영)', how: '"Current version as at" 날짜와 Timeline에 기준일 이후 개정(S 번호)이 있는지' },
     { label: 'SFA 식품 표시 요건 안내', url: 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food', baseline: '표시 가이드 2025-11 개정판', how: '새 개정판·시행 예정 공지가 있는지' },
+    // 2026-12-10: 2026-01-30 시행 개정(Food (Amendment) Regulations 2025, S 92/2025)의 SFA 설명 자료. 넣은 물·LOT·원산지 문구·소형 포장·금지 강조·글루텐 프리 기준.
+    { label: 'SFA 표시 개정 브리핑 자료(Amendments to Labelling Requirements for Prepacked Food)', url: 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-amendments-to-the-food-regulations', baseline: '41쪽판(2026-12-10 원문 대조, PDF)', how: '링크의 PDF가 새 판으로 바뀌었는지, 2026-01-30 이후 추가 개정 안내가 있는지' },
     { label: 'HPB 영양표시 가이드(A guide to nutrition labelling for food products)', url: 'https://www.hpb.gov.sg/healthy-living/food-beverage/nutrition-labelling-and-claims', baseline: '2024-08판(aug24)', how: '페이지의 가이드 PDF가 2024-08판보다 새 판인지(영양표 항목·반올림·1회 제공량)' },
   ],
 };

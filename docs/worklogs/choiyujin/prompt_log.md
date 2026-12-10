@@ -1457,3 +1457,15 @@
 - 남은 점
   - Légifrance R412-4·R412-9 재확인
   - 담당자 결정 대기: SG 영양표 kJ 병기, EU 유기산 열량, FR 기한 문구 콜론
+
+## 2026-12-10 / 라벨링 탭 SFA 표시 개정 브리핑 자료 대조
+
+- 요청
+  - "싱가포르에서 labelling-amendments-to-the-food-regulations 이건 참고 안한거야?"
+  - 대조 결과 보고 후 "ㅇㅇ 지금 고쳐"(1~3)
+- 바뀐 점
+  - `output_checks.ts`: SG 출력 전 확인에 넣은 물 표시(`sg_added_water`, 5(4)(b)(iv) 예외 4가지) 추가
+  - `law_confirm.ts`: SG 출처에 SFA 개정 브리핑 자료 추가
+  - 명세 §65 기록 정정(근거 파일이 KKH 알레르기 PDF였음)·§84
+  - 시험 2건(`source_audit.test.mjs`), `label_accuracy_step2.test.mjs`의 참고 항목 목록에 새 항목 추가
+- 남은 점: First Schedule 일반 명칭 검사(담당자 결정 대기)

@@ -42,3 +42,23 @@ test('근거 표기: SG 외박스 보관 10(3)·10A(c), SG 영양정보 패널 7
   assert.match(s.label,/기한이 보관 조건에 달려 있으면 체크하지 말고 입력/);
   assert.match(find('sg','unit','sg_nip_not_required').basis,/8A · 79\(2\) · 184C · SFA 라벨 가이드 \(C\)5/);
 });
+
+// SFA 개정 브리핑(Amendments to Labelling Requirements for Prepacked Food, 41쪽)·SSO 5(4)(b)(iv) 대조.
+test('SG 넣은 물: 개별포장·외박스 모두 필수 확인, 예외는 5(4)(b)(iv) (A)~(D)뿐 · FR에는 없음', async ()=>{
+  const {output_check_problems}=await import('../services/output_checks.ts');
+  for(const pack of ['unit','outer']){
+    const c=find('sg',pack,'sg_added_water');
+    assert.ok(c&&c.required,pack);
+    assert.match(c.basis,/5\(4\)\(b\)·\(b\)\(iv\)/);
+    for(const w of ['(A) 물이 소금물·시럽·육수','(B) 제조 중 물이 증발','(C) 물이 완제품의 5% 미만','(D) 건조 원재료']) assert.ok(c.label.includes(w),w);
+    assert.ok(output_check_problems([c],{}).some(x=>x.includes('넣은 물')),'체크 전에는 출력 전 확인 필요');
+  }
+  assert.equal(find('fr','unit','sg_added_water'),undefined);
+});
+
+test('법령 확인 패널 SG 출처에 SFA 개정 브리핑 자료', async ()=>{
+  const {law_confirm_sources}=await import('../services/law_confirm.ts');
+  const s=law_confirm_sources.sg.find(x=>x.label.startsWith('SFA 표시 개정 브리핑 자료'));
+  assert.ok(s);
+  assert.match(s.url,/^https:\/\/www\.sfa\.gov\.sg\/.*labelling-amendments-to-the-food-regulations$/);
+});

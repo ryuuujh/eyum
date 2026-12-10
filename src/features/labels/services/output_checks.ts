@@ -7,7 +7,7 @@ import type { LabelCountry, LabelPack } from './label_generator';
 import { conditional_row_keys } from './review_display.ts';
 
 export type OutputCheckId = 'fr_triman' | 'compound_ingredients' | 'sg_nip_not_required' | 'sg_date_mark' | 'fr_small_pack' | 'na_instructions' | 'na_storage'
-  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'sticker_no_cover' | 'additive_statements';
+  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'sticker_no_cover' | 'additive_statements' | 'sg_added_water';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 export type OutputCheck = { id: OutputCheckId; title: string; label: string; basis: string; required: boolean; group?: string };
 // empty_conditional = 지금 비어 있는 조건부 항목 키(conditional_row_keys 중 문구가 없는 줄). 이 줄만 "해당 없음" 확인을 보인다.
@@ -90,6 +90,11 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       label: '급속냉동 제품이면 명칭에 "surgelé", 소비자 보관 기간·보관 온도(또는 냉동고 등급), "Ne pas recongeler après décongélation" 문구를 넣음 · 급속냉동이 아니면 그 사실을 확인 · 해동해서 팔면 "décongelé"',
       basis: '지침 89/108/EEC 제8조 · EU 1169/2011 부속서 VI Part A 1·2' });
   }
+  // 2026-12-10(최유진, SFA 개정 브리핑 대조): SG는 2026-01-30부터 넣은 물도 원재료 목록에 적는다. 예외는 식품규정 5(4)(b)(iv) (A)~(D)뿐(SSO 현행본 원문 확인).
+  // 넣은 물은 제품 관리 원재료 등록에 달려 있어 자료로 판정할 수 없으므로 담당자가 확인한다.
+  if (country === 'sg') out.push({ id: 'sg_added_water', title: '넣은 물(added water) 표시', required: true,
+    label: '물을 넣은 제품이면 원재료 줄에 물(water)이 무게 순서대로 있음(없으면 제품 관리 원재료에 등록) · 생략은 (A) 물이 소금물·시럽·육수 등의 일부이고 그 원재료를 하위 원재료와 함께 적은 경우, (B) 제조 중 물이 증발한 경우, (C) 물이 완제품의 5% 미만(액체는 부피, 점성 식품은 무게), (D) 건조 원재료를 말릴 때 뺀 만큼만 물로 되살린 경우에만 가능 · 물을 넣지 않았으면 해당 없음을 확인',
+    basis: '싱가포르 식품규정 5(4)(b)·(b)(iv), 2026-01-30부터 · SFA 개정 브리핑 자료 · SFA 라벨 가이드 (A)2(d)' });
   out.push({ id: 'additive_statements', title: '첨가물 추가 표시 문구', required: true,
     label: country === 'fr'
       ? '감미료가 있으면 제품명에 "avec édulcorant(s)"(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐을 E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" · 폴리올 10% 초과면 "Une consommation excessive peut avoir des effets laxatifs." · 보호 가스 포장이면 "conditionné sous atmosphère protectrice" · 색소 E110·E104·E122·E129·E102·E124가 있으면 "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III의 다른 항목에 해당하면 그 원문 문구 · 모두 없으면 해당 없음을 확인'
