@@ -274,3 +274,60 @@
   .lg__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lg__grid-cols-_minmax0_c1fr_300px{grid-template-columns:minmax(0,1fr) 300px}
 }
+/* ---- 12/10 제품 관리 8번 화면 규칙 (Claude). 손으로 쓴 부분: build_products_ui_css.py가 그대로 뒤에 붙인다.
+   .scope(ProductsScreen 안)에서만 켜져서 같은 부품을 쓰는 다른 탭 화면은 바뀌지 않는다. ---- */
+.scope{--color_primary:#3f6e4a;--color_primary_tint:#e6efe7;--color_primary_border:#c9dccb;--color_border:#eceeed;--color_text:#1c211f;--color_muted:#5d6461;--radius_control:10px;font-size:14px}
+/* 색: 파란 기운 회색을 홈과 같은 중립 회색으로 */
+.scope .bg-slate-50,.scope .hover__bg-slate-50:hover{background-color:#f6f7f6}
+.scope .bg-slate-100,.scope .hover__bg-slate-100:hover{background-color:#f1f2f1}
+.scope .border-slate-100{border-color:#eceeed}
+.scope .border-slate-200{border-color:#eceeed}
+.scope .border-slate-300,.scope .hover__border-slate-300:hover{border-color:#dcdedc}
+.scope .border-slate-400{border-color:#bfc3c0}
+.scope .text-slate-400{color:#9aa09c}
+.scope .text-slate-600{color:#3d4440}
+.scope .text-slate-700,.scope .hover__text-slate-700:hover{color:#2c332d}
+.scope .bg-emerald-50{background-color:#e6efe7}
+.scope .hover__bg-primary_dark:hover{background-color:#335a3c}
+/* 제목 */
+.scope h1{font-size:24px;line-height:1.35;font-weight:800;letter-spacing:-.4px;color:#1c211f}
+.scope h2{font-size:16px;font-weight:800}
+/* 흰 카드: 테두리 없이 둥글게 */
+.scope .k_card{background:#fff;border:0;box-shadow:none;border-radius:24px;padding:18px 20px}
+.scope .rounded-lg{border-radius:16px}
+.scope .ring-1{box-shadow:none;border:1px solid var(--ring_color,#eceeed)}
+/* 버튼: 알약 */
+.scope .k_btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 18px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;line-height:1}
+.scope .k_btn_pri{background:var(--color_primary);color:#fff;border:0;font-weight:700}
+.scope .k_btn_pri:hover{background:#335a3c}
+.scope .k_btn_sec{background:#fff;color:#1c211f;border:1px solid #dcdedc}
+.scope .k_btn_sec:hover{background:#f6f7f6}
+.scope .k_btn_sm{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;line-height:1;background:#fff}
+.scope .k_btn_sm.border-slate-300,.scope .k_btn_sm:not(.border-primary){border-color:#dcdedc}
+/* 입력 칸 */
+.scope .k_input{min-height:38px;border-radius:10px;border-color:#dcdedc;font-size:14px}
+.scope .k_input:focus{border-color:var(--color_primary);box-shadow:0 0 0 1px var(--color_primary)}
+/* 표 */
+.scope table{font-size:14px}
+.scope thead{background:transparent}
+.scope th{vertical-align:middle;padding:6px 12px;font-size:12px;font-weight:600;color:#5d6461;text-align:left;background:transparent}
+.scope td:not([colspan]){padding:11px 12px;vertical-align:middle}
+.scope tbody tr{border-color:#eceeed}
+.scope tbody tr:hover{background:transparent}
+.scope input[type=checkbox]{width:16px;height:16px;accent-color:var(--color_primary)}
+/* 개수 알약 · 상태 칩 */
+.scope .k_tag{display:inline-block;font-size:12px;font-weight:600;color:#5d6461;background:#f1f2f1;border-radius:99px;padding:2px 9px;margin-left:8px;line-height:1.5}
+.scope .k_chip{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.scope .k_table{border:0;border-radius:24px;background:#fff;padding:8px 8px 4px}
+.scope .k_s_confirmed{background:#e6efe7;color:#1c211f}
+.scope .k_s_needs_check,.scope .k_s_missing,.scope .k_s_on_hold{background:#f6ead0;color:#1c211f}
+.scope .k_s_not_applicable{background:#f1f2f1;color:#5d6461}
+.scope .k_s_needs_review{background:#f6ead0;color:#1c211f}
+.scope thead[class]{background:transparent}
+.scope :is(button,a).rounded-md{border-radius:999px}
+.scope .k_modal{border-radius:24px;padding:24px 26px}
+/* 12/10: 제품 관리 화면에서만 바탕을 홈과 같은 연회색으로, 위 여백을 줄이고 100%에서 90% 크기로 보이게 */
+:global(.app_shell):has(.scope){background:#f1f2f1}
+:global(.main_content):has(.scope){padding:20px 28px 32px}
+.scope{zoom:.9}
+.scope .k_card + .k_card{margin-top:18px}
