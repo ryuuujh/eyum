@@ -12,6 +12,7 @@ import type { Country } from "@/lib/workspace_navigation";
 
 export type EvidenceRef = { id: string; name: string };
 export type EvidenceFile = {
+  detached?: boolean;
   id: string; product_code: string; country: Country["code"];
   // doc_key: 행·서류 식별자(ready_key), entry: 대상 범위까지 붙은 기록(체크와 같은 값)
   doc_key: string; entry: string;
@@ -62,6 +63,11 @@ export function current_evidence(files: readonly EvidenceFile[], product_code: s
     const old = latest.get(file.entry);
     if (!old || old.created_at < file.created_at || (old.created_at === file.created_at && old.id < file.id)) latest.set(file.entry, file);
   }
-  return new Map([...latest].map(([entry, file]) => [entry, { id: file.id, name: file.file_name }]));
+  // 최신 파일을 먼저 정해야 삭제 뒤에 이전 판이 다시 나타나지 않는다.
+  const current = new Map<string, EvidenceRef>();
+  for (const [entry, file] of latest) {
+    if (!file.detached) current.set(entry, { id: file.id, name: file.file_name });
+  }
+  return current;
 }
 

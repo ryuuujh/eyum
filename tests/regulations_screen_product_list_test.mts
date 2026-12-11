@@ -41,7 +41,7 @@ test('제품 관리에서 A·B만 체크하고 C는 체크하지 않으면 목�
     assert.match(html, /<select id="review_product"[^>]*>/);
     assert.ok(!html.includes('가상 제품 C'));
     assert.match(html, /검토 제품/);
-    assert.match(html, /내 검토 이력/);
+    assert.match(html, /검토 결과 보관함/);
     // 여러 개면 첫 제품을 연다. 단계 탭 세 개가 항상 보인다.
     assert.match(html, /<option value="V-A-001" selected="">/);
     for (const name of ['HS 코드', '제품 특성', '체크리스트']) assert.match(html, new RegExp(`role="tab"[^>]*>.*?${name}`));

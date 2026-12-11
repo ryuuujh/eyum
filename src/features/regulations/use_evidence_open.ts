@@ -1,16 +1,15 @@
 "use client";
 
-// 증빙 파일 열기(지금 검토·내 검토 이력 공통). 그 제품·국가의 내 파일일 때만 60초짜리 서명 주소를 받아 새 탭으로 연다(storage.ts open_evidence).
+// 증빙 파일 열기(현재 검토·팀 보관함). 저장된 결과는 그 결과 작성자의 파일을 60초짜리 서명 주소로 연다.
 //   - 팝업 차단을 피하려고 누른 순간 빈 탭을 먼저 열고, 주소를 받은 뒤 그 탭을 이동한다. 새 탭은 이 화면(opener)에 접근하지 못하게 끊는다.
-//   - 열 수 없으면(다른 계정·다른 제품·국가, 파일 없음) 빈 탭을 닫고 그 파일 옆에 안내를 보인다.
+//   - 열람 권한이 없거나 제품·국가·파일이 일치하지 않으면 빈 탭을 닫고 해당 파일 옆에 안내한다.
 import { useState } from "react";
-import type { Country } from "@/lib/workspace_navigation";
 import type { EvidenceRef } from "./evidence";
-import { AccountChangedError, type ReviewStore } from "./storage";
+import { AccountChangedError, type EvidenceScope, type ReviewStore } from "./storage";
 
 export type EvidenceOpening = { id: string; status: "opening" | "failed"; message?: string } | null;
 
-export function useEvidenceOpen(store: ReviewStore | null, expect: { product_code: string; country: Country["code"] }) {
+export function useEvidenceOpen(store: ReviewStore | null, expect: EvidenceScope) {
   const [opening, set_opening] = useState<EvidenceOpening>(null);
   function open(ref: EvidenceRef) {
     if (!store) return;
@@ -20,7 +19,7 @@ export function useEvidenceOpen(store: ReviewStore | null, expect: { product_cod
     store.open_evidence(ref.id, expect).then((url) => {
       if (!url) {
         tab?.close();
-        set_opening({ id: ref.id, status: "failed", message: "이 계정의 이 제품·국가 파일이 아니라 열 수 없어요." });
+        set_opening({ id: ref.id, status: "failed", message: "이 검토에 연결된 증빙을 열 수 없어요. 파일과 열람 권한을 확인해 주세요." });
         return;
       }
       if (tab) tab.location.href = url; else window.location.assign(url);

@@ -2,43 +2,30 @@
 // 국가별 공식 데이터 연동과 서류 판정은 다음 작업에서 다룬다. 출처는 수동으로 확인한 안내 페이지다.
 import type { Country } from "@/lib/workspace_navigation";
 import { animal_finding, conflict_note, conflict_parts, type Answers, type Applicability, type FollowUp, type ReviewProduct, type Texts } from "./screening";
-import { sfa_feedback_form, sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
+import { sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
 import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
 import { heating_purpose_applies } from "./sg_rule_engine";
-import { sg_heating_purpose, sg_rule, sg_rules_version, sg_sources } from "./sg_rules";
+import { sg_heating_purpose, sg_rule, bundled_sg_reference, sg_reference_for, type SgCommercialCheck, type SgReference } from "./sg_rules";
 import { heating_basis, part_refs, unknown_target } from "./part_identity";
-import { eu_composite_qna, eu_composite_source, eu_composite_table, eu_residue_source, fr_comp_finding, fr_ids, fr_route, unnamed_reason, type CompUnitResult } from "./eu_composite";
+import { fr_comp_finding, fr_ids, fr_route, unnamed_reason, type CompUnitResult } from "./eu_composite";
+
+import { bundled_fr_reference, type FrReference } from "./fr_reference";
 
 // section·note: 규칙 데이터의 출처(절·표 이름, 읽을 때의 한계). 사람이 공식 자료와 대조할 수 있게 함께 보인다.
 export type Source = { name: string; url: string; checked_on: string; section?: string; note?: string };
 // 규칙 데이터(sg_rules.ts)의 출처 → 체크리스트 출처
-export function rule_source(id: string): Source {
-  const item = sg_sources[id];
+export function rule_source(id: string, reference = bundled_sg_reference): Source {
+  const item = reference.sources[id];
   return { name: item.title, url: item.url, checked_on: item.checked_on, section: item.section, ...(item.note ? { note: item.note } : {}) };
 }
-function source(name: string, url: string): Source {
-  return { name, url, checked_on: "2026-11-30" };
-}
-
-const sg_customs = "https://www.customs.gov.sg/doing-business/";
-const sfa = "https://www.sfa.gov.sg/food-import-export/";
-const fr_customs = "https://www.douane.gouv.fr/services-en-ligne/";
-const eu_customs = "https://taxation-customs.ec.europa.eu/";
-const eu_food = "https://food.ec.europa.eu/horizontal-topics/";
-const eu_trade = "https://trade.ec.europa.eu/access-to-markets/en/content/";
 export const classification_sources: Record<Country["code"], Source> = {
-  sg: source("싱가포르 세관 · HS/CA 품목 분류", sg_customs + "business-resources/hs-classification-of-goods/find-my-harmonised-system-code/"),
-  fr: source("EU 집행위원회 · TARIC 품목 분류", eu_customs + "online-services/online-services-and-databases-customs/eu-customs-tariff-taric_en"),
+  sg: bundled_sg_reference.guides.classification,
+  fr: bundled_fr_reference.sources.taric,
 };
 
-const sg_permit = source("싱가포르 세관 · 수입허가", sg_customs + "import-operations/import-procedures/obtain-a-customs-import-permit/");
-const sg_food = source("싱가포르 식품청 · 식품별 수입 요건", sfa + "commercial-imports/import-requirements-for-food-food-products");
-const sg_clearance = source("싱가포르 세관 · 통관 서류", sg_customs + "import-operations/import-procedures/documents-for-clearance-of-goods/");
-const eu_clearance = source("EU Access2Markets · 수입 절차", eu_trade + "guide-import-goods");
-const eu_packing = source("EU Access2Markets · 포장명세서", eu_trade + "additional-customs-clearance-documents");
-const eu_composite = source("EU 집행위원회 · 복합식품 반입 요건", eu_food + "international-affairs/eu-entry-conditions/composite-products_en");
-const eu_controls = source("EU 집행위원회 · 비동물성 식품 공식 검사", eu_food + "official-controls-and-enforcement/imported-products/contact-details-bcps-and-cps-food-and-feed-non-animal-origin_en");
-const fr_rita = source("프랑스 세관 · RITA", fr_customs + "tarif-douanier-communautaire-et-national-rita");
+export function classification_source(country: Country, product: ReviewProduct) {
+  return country.code === "fr" ? (product.fr_reference ?? bundled_fr_reference).sources.taric : sg_reference_for(product).guides.classification;
+}
 
 export type ChecklistRow = {
   id: string; name: string; status: Applicability; owner: string; timing: string;
@@ -117,23 +104,31 @@ export function checklist_split(rows: ChecklistRow[]): ChecklistSplit | null {
   };
 }
 
-const sg_required: ChecklistRow[] = [
-  { id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
-    reason: "싱가포르로 상업용 식품을 반입하기 전에 TradeNet에서 해당 화물의 수입허가를 신청합니다.", source: sg_permit },
-  { id: "uen", name: "수입자 UEN", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
-    reason: "수입허가를 신청하기 전에 사업자 식별번호(UEN)를 발급받고 세관 계정을 활성화합니다.", source: sg_permit },
-  { id: "sfa", name: "SFA 수입자 등록·면허", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
-    reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.",
-    source: source("싱가포르 식품청 · 수입자 등록·면허", sfa + "licence-permit-registration/requirements-for-licence-permit-registration-for-import-export") },
-];
+function sg_required(reference: SgReference): ChecklistRow[] {
+  const checks = reference.commercial_checks;
+  const official_row = (id: string, check: SgCommercialCheck): ChecklistRow => ({
+    id, name: check.title, status: "필수", owner: check.owner, timing: check.timing,
+    reason: check.instruction, source: rule_source(check.source_id, reference), official: true,
+  });
+  const rows: ChecklistRow[] = [
+    checks ? official_row("ccp", checks.permit_codes) : {
+      id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
+      reason: "싱가포르로 상업용 식품을 반입하기 전에 TradeNet에서 해당 화물의 수입허가를 신청합니다.", source: reference.guides.permit,
+    },
+    { id: "uen", name: "수입자 UEN", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+      reason: "수입허가를 신청하기 전에 사업자 식별번호(UEN)를 발급받고 세관 계정을 활성화합니다.", source: reference.guides.permit },
+    { id: "sfa", name: "SFA 수입자 등록·면허", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+      reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.", source: reference.guides.licence },
+  ];
+  if (checks) rows.push(official_row("sg_retail_label", checks.prepacked_label));
+  return rows;
+}
 // 프랑스 서류·절차(2026-12-07): 운송 경로 답(eu_composite.ts fr_route)에 따라 판정·담당자를 정한다. 경로가 미정이면 누가 무엇을 확인할지 판정 대기로 둔다.
 //   - DELTA IE: 프랑스에서 수입통관(자유유통 반출)할 때만 필수. 다른 회원국 통관·EU 경유는 해당 없음(그 회원국·경유 절차를 따로 안내).
 //   - ENS(ICS2): EU로 들어오거나 EU를 경유하는 모든 화물에 도착 전 신고. 최초 입국 회원국 기준. 신고자는 운송인이 원칙이고 계약에 따라 다른 경제운영자가 낼 수 있다.
 //   - EORI: EU에서 세관 신고(수입·경유·ENS)를 하는 경제운영자. 판매면 수입신고인, 경유면 경유 신고인·운송인.
-const delta_source = source("프랑스 세관 · DELTA IE", fr_customs + "declaration-en-douane-import-et-export-delta-ie");
-const ens_source = source("EU 집행위원회 · ICS2", eu_customs + "customs/customs-security/import-control-system-2_en");
-const eori_source = source("EU 집행위원회 · EORI", eu_customs + "customs/customs-procedures-import-and-export/customs-operations/economic-operators-registration-and-identification-number-eori_en");
-export function fr_route_rows(answers: Answers, texts: Texts = {}): ChecklistRow[] {
+export function fr_route_rows(answers: Answers, texts: Texts = {}, reference: FrReference = bundled_fr_reference): ChecklistRow[] {
+  const { delta_source, ens_source, eori_source } = reference.sources;
   const route = fr_route(answers, texts);
   const open_needs = (id: string) => (answers[id] ? undefined : [id]);
   const first_known = route.first === "fr" || route.first === "other";
@@ -190,9 +185,10 @@ export function fr_route_rows(answers: Answers, texts: Texts = {}): ChecklistRow
 
 // 기본 선적서류(CI·PL·B/L 또는 AWB). 제품 특성 답에 의존하지 않아 답하기 전에도 같은 결과다.
 // 체크리스트의 ‘기본 선적서류’ 묶음과 검토 중의 ‘기본 서류 먼저 보기’가 같은 행을 쓴다.
-export function basic_documents(country: Country): ChecklistRow[] {
+export function basic_documents(country: Country, fr_reference: FrReference = bundled_fr_reference, sg_reference = bundled_sg_reference): ChecklistRow[] {
+  const { eu_clearance, eu_packing } = fr_reference.sources;
   const fr = country.code === "fr";
-  const clearance = fr ? eu_clearance : sg_clearance;
+  const clearance = fr ? eu_clearance : sg_reference.guides.clearance;
   return [
     { id: "ci", name: "상업송장 (CI)", status: "필수", owner: "수출자", timing: "선적별",
       reason: "품명·수량과 거래 금액을 기재하는 상업 수출의 기본 서류입니다.", source: clearance },
@@ -206,12 +202,13 @@ export function basic_documents(country: Country): ChecklistRow[] {
 // 완제품의 섭취 방법은 제조 단계의 증숙과 별개다. 이 행의 '필수'는 적용 기준 대조 업무를 가리킨다.
 export function sg_heating_row(product: ReviewProduct, answers: Answers): ChecklistRow | null {
   if (!heating_purpose_applies(product)) return null;
-  const rule = sg_rule("sg_rte_heating")!;
+  const reference = sg_reference_for(product);
+  const rule = sg_rule("sg_rte_heating", reference)!;
   const base = {
     id: rule.id, name: rule.title, official: true, official_label: "싱가포르 식품규정",
-    rule: { id: rule.id, version: rule.version, data_version: sg_rules_version },
+    rule: { id: rule.id, version: rule.version, data_version: reference.version },
     owner: "제조사·현지 수입자", timing: "수입 전 확인",
-    source: rule_source("sg_food_reg_35"), more_sources: [rule_source("sg_food_schedule_11")],
+    source: rule_source("sg_food_reg_35", reference), more_sources: [rule_source("sg_food_schedule_11", reference)],
   };
   switch (answers[sg_heating_purpose]) {
     case "no": {
@@ -239,7 +236,10 @@ export function sg_heating_row(product: ReviewProduct, answers: Answers): Checkl
 
 export function build_checklist(country: Country, product: ReviewProduct, answers: Answers, texts: Texts = {}): ChecklistGroup[] {
   const fr = country.code === "fr";
-  const common = basic_documents(country);
+  const fr_reference = product.fr_reference ?? bundled_fr_reference;
+  const { eu_composite, eu_composite_source, eu_composite_qna, eu_composite_table, eu_residue_source, fr_rita, eu_controls } = fr_reference.sources;
+  const reference = sg_reference_for(product);
+  const common = basic_documents(country, fr_reference, reference);
   const sg = country.code === "sg";
   const { unknown: animal_unknown, conflict: animal_conflict, ...animal } = animal_finding(product, answers, sg);
   // 싱가포르 제품 관리 확인값 충돌: 관련 행(동물성 원료·육류·유지·가공란)에 같은 안내를 붙인다. 판정 대기면 종류는 ‘제품 정보 불일치’.
@@ -254,7 +254,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     id: "animal", name: fr ? "동물성 원료 관련 기타 위생 요건 (COMP 외)" : "동물성 원료 관련 서류·평가 자료",
     ...animal, owner: animal.status === "해당 없음" ? "—" : "공급처·현지 수입자",
     reason: fr ? `복합식품 공식 증명서(COMP)는 ‘EU 공식 증명서(COMP) 준비’ 항목에서 판단합니다. 이 항목은 그 밖의 동물성 원료 위생 요건(시연 예시)입니다. ${animal.reason}` : animal.reason,
-    timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : sg_food, ...animal_wait,
+    timing: animal.status === "해당 없음" ? "—" : "선적 전 확인", source: fr ? eu_composite : reference.guides.food, ...animal_wait,
     ...(conflicts.length ? { conflicts } : {}),
   }];
   if (fr) {
@@ -283,39 +283,39 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   }
   if (!fr) {
     const sfa = sfa_meat_fat_finding(product, answers);
-    const meat_rule = sg_rule("sg_meat_fat_small_amount")!;
+    const meat_rule = sg_rule("sg_meat_fat_small_amount", reference)!;
     additional.push({
       id: "sfa_meat_fat", name: "SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품)", official: true,
-      status: sfa.status, reason: sfa.reason, follow_ups: sfa.follow_ups, source: rule_source("sfa_classification_faq"),
-      more_sources: [rule_source("sfa_classification_table")],
+      status: sfa.status, reason: sfa.reason, follow_ups: sfa.follow_ups, source: rule_source("sfa_classification_faq", reference),
+      more_sources: [rule_source("sfa_classification_table", reference)],
       owner: sfa.status === "해당 없음" ? "—" : "수출자·제조사·현지 수입자",
       timing: sfa.status === "해당 없음" ? "—" : "수입 전 평가 요청",
       documents: sfa.documents.length ? sfa.documents : undefined,
       approval: sfa.status === "필수" ? "SFA 승인 · 아직 확인되지 않음 (SFA 회신 전)" : undefined,
-      submit: { name: "SFA Online Feedback Form (제출 창구)", url: sfa_feedback_form },
+      submit: { name: "SFA Online Feedback Form (제출 창구)", url: reference.feedback_url },
       ...(sfa.status === "판정 대기" ? { wait_kind: "info" as const } : {}),
       ...conflict_of(sfa.status),
-      rule: { id: meat_rule.id, version: meat_rule.version, data_version: sg_rules_version },
+      rule: { id: meat_rule.id, version: meat_rule.version, data_version: reference.version },
     });
     const egg = sg_processed_egg_finding(product, answers);
-    const egg_rule = sg_rule("sg_processed_egg")!;
+    const egg_rule = sg_rule("sg_processed_egg", reference)!;
     additional.push({
       id: "sfa_processed_egg", name: "가공란 승인 출처·위생증명서 (달걀 자체 형태가 든 식품)", official: true,
-      status: egg.status, reason: egg.reason, follow_ups: egg.follow_ups, source: rule_source("sfa_import_eggs"),
-      more_sources: ["sfa_classification_table", "sfa_overseas_accreditation", "sfa_approved_countries", "sfa_import_overview"].map(rule_source),
+      status: egg.status, reason: egg.reason, follow_ups: egg.follow_ups, source: rule_source("sfa_import_eggs", reference),
+      more_sources: ["sfa_classification_table", "sfa_overseas_accreditation", "sfa_approved_countries", "sfa_import_overview"].map(id => rule_source(id, reference)),
       owner: egg.status === "해당 없음" ? "—" : "제조사·수출국 관할 당국·현지 수입자",
       timing: egg.status === "해당 없음" ? "—" : egg.status === "필수" ? "첫 수입 전·선적별" : "선적 전 확인",
       documents: egg.documents.length ? egg.documents : undefined, approval: egg.approval, approval_label: "실제 승인·발급 여부",
       ...(egg.wait_kind ? { wait_kind: egg.wait_kind } : {}),
       ...(conflicts.length ? { conflicts } : {}),
-      rule: { id: egg_rule.id, version: egg_rule.version, data_version: sg_rules_version },
+      rule: { id: egg_rule.id, version: egg_rule.version, data_version: reference.version },
     });
     const heating = sg_heating_row(product, answers);
     if (heating) additional.push(heating);
     const uncovered = sg_uncovered_animal(product, answers);
     if (uncovered.length) additional.push({
       id: "sg_uncovered_animal", name: "수록 규칙 밖 동물성 원료 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
-      owner: "수출 담당자·현지 수입자", timing: "선적 전 확인", source: sg_food,
+      owner: "수출 담당자·현지 수입자", timing: "선적 전 확인", source: reference.guides.food,
       reason: `${uncovered.join(", ")}에 동물성 원료가 있지만 육류·동물성 유지도, 달걀도 아니라고 답했습니다. 이 원료에는 별도 품목 요건을 확인해야 합니다(예: 수산물이면 Fish & Fish Products 요건, 유제품이면 가공식품 요건).`,
       follow_ups: [{ owner: "수출 담당자·현지 수입자", action: `${uncovered.join(", ")}의 동물성 원료 종류(수산물·유제품 등)를 확인하고 SFA 품목별 수입 요건에서 해당 품목을 대조하세요.` }],
     });
@@ -334,7 +334,7 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품과 비동물성 원료의 CN·원산지를 수입 예정일 기준 2019/1793 부속서 판본과 대조하세요." }],
   } : {
     id: "inspection", name: "수록 범위 밖 SFA 품목 요건 · 추가 조사 필요", status: "판정 대기", wait_kind: "research",
-    owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: sg_food,
+    owner: "현지 수입자·수출 담당자", timing: "선적 전 확인", source: reference.guides.food,
     reason: "싱가포르 검토 범위는 소량 육류·동물성 유지 평가, 가공란 요건, 떡류 구성품이 확인된 완제품의 섭취 전 가열 목적과 미생물 기준 확인입니다. 수산물, 신선 과일·채소, 쌀, 곤충, 신규 식품, 식품첨가물, 유전자변형 식품 등의 품목별 수입 요건은 추가 조사가 필요합니다.",
     follow_ups: [{ owner: "현지 수입자·수출 담당자", action: "제품의 원료·품목을 SFA 품목별 수입 요건(수록 범위 밖 품목)과 대조하세요." }],
   });
@@ -342,6 +342,6 @@ export function build_checklist(country: Country, product: ReviewProduct, answer
   return [
     { title: "추가 확인", rows: additional },
     { title: "기본 선적서류", rows: common },
-    { title: `${country.name} 서류·절차`, rows: fr ? fr_route_rows(answers, texts) : sg_required },
+    { title: `${country.name} 서류·절차`, rows: fr ? fr_route_rows(answers, texts, fr_reference) : sg_required(reference) },
   ];
 }

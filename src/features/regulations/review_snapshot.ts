@@ -9,7 +9,7 @@
 //     남긴다. 파일 내용·저장 경로는 넣지 않는다. 이력은 이 ID로 당시 파일을 연다(파일은 바뀌지 않는다). 첨부가 없으면 필드도 없다.
 import type { Country } from "@/lib/workspace_navigation";
 import type { SharedField } from "@/features/products/share";
-import { build_checklist, classification_sources, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
+import { build_checklist, classification_source, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
 import {
   animal_finding, classification, input_value_label, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
@@ -19,7 +19,7 @@ import { meat_fat_question_id, review_questions, sfa_meat_fat_finding, small_amo
 import { fr_comp_finding } from "./eu_composite";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import { fact_question_id, target_of } from "./sg_rule_engine";
-import { sg_facts, sg_heating_purpose } from "./sg_rules";
+import { sg_reference_for, sg_heating_purpose } from "./sg_rules";
 import { ready_items, ready_key, type ReadyKeys } from "./ready_checks";
 import type { SfaDocument } from "./sfa_meat_fat";
 import type { EvidenceRef } from "./evidence";
@@ -76,6 +76,7 @@ export const numbered_name = (part: ReviewProduct["parts"][number]) => part.disp
 export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,
   title_of: (question: Question) => string = (question) => question.title,
   wording_of?: (question: Question) => SnapshotWording, ready?: ReadyKeys, evidence?: ReadonlyMap<string, EvidenceRef>): ReviewSnapshot {
+  const sg_facts = sg_reference_for(product).facts;
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
   const code = classification(product, steam_answer(product, answers), country.code);
@@ -172,7 +173,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     hs: { stage: hs_stage(product), text: hs_text(product) },
     basis,
     reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(egg ? [egg.reason] : []), ...(heating ? [heating.reason] : []), ...(comp ? [comp.reason] : [])],
-    classification_source: classification_sources[country.code],
+    classification_source: classification_source(country, product),
     tasks,
     facts: [
       { label: "HS 6자리", value: product.hs.kind === "registered" ? `${product.hs.value} · ${product.hs.status_label}` : hs6_state_label(product.hs) },

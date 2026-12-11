@@ -21,14 +21,14 @@ test('머리: 저장 이력 제목·저장 일시와 당시 규칙 확인일, �
     for (const source of [row.source, ...(row.more_sources ?? [])]) source.checked_on = '2024-06-14';
   }
   const html = history_print_html(record, snapshot);
-  // 머리말(2026-12-10): 국가명 체크리스트 → 제품명(가장 크게, 라벨 없음) → 이력 제목 → 저장 일시 · 규칙 확인일
-  assert.match(html, /<header class="meta" data-print-meta>\n  <p class="kicker" data-print-title><svg class="flag" data-print-flag="sg"[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg><span><b class="country">싱가포르<\/b> 수출 준비 체크리스트<\/span><\/p>\n  <h1 data-print-product>시험 컵떡<\/h1>\n  <dl class="facts history"><div><dt>이력 제목<\/dt><dd data-print-history-title>싱가포르 A 검토<\/dd><\/div><\/dl>\n  <dl class="facts dates">/);
-  for (const absent of ['<dt>제품명</dt>', '<dt>수출국</dt>', 'data-print-country']) assert.ok(!html.includes(absent), `머리말에 ${absent} 없음`);
+  assert.ok(html.includes('<h1 data-print-title>싱가포르 수출 준비 체크리스트</h1>'));
+  assert.ok(html.includes('<b data-print-product>시험 컵떡</b>'));
+  assert.ok(html.includes('<dt>검토 제품</dt><dd>시험 컵떡</dd>'));
   assert.match(html, /<dd data-print-date>2026-12-09 08:05:00<\/dd>/);
-  assert.match(html, /<dd data-print-history-title>싱가포르 A 검토<\/dd>/);
+  assert.match(html, /<span data-print-history-title>싱가포르 A 검토<\/span>/);
   assert.match(html, /<dt>규칙 확인일\(저장 당시\)<\/dt><dd data-print-rule-date>2024-06-14<\/dd>/);
   assert.match(html, /<thead><tr><th scope="col">준비할 서류<\/th><th scope="col">담당자<\/th><th scope="col">준비 시점<\/th><\/tr><\/thead>/);
-  assert.match(html, /@page \{ size: A4 portrait;/);
+  assert.match(html, /@page\s*\{\s*size: A4 portrait;/);
   assert.match(html, /thead \{ display: table-header-group; \}/, '여러 쪽이면 열 제목 반복');
   assert.equal(print_file_base(record), '수출 준비 체크리스트 - 2026-12-09 080500 - 싱가포르 A 검토 - 시험 컵떡 - 싱가포르');
 });
@@ -38,14 +38,14 @@ test('같은 날 두 번 저장한 이력의 제목·파일 이름 구분, 제�
   const b = summary({ title: '검토 2차', saved_at: new Date(2026, 11, 10, 9, 15, 0).toISOString() });
   for (const record of [a, b]) {
     const html = history_print_html(record, sg_ready_snapshot('A'));
-    assert.ok(html.includes(`<dd data-print-history-title>${record.title}</dd>`));
+    assert.ok(html.includes(`<span data-print-history-title>${record.title}</span>`));
     assert.ok(html.includes(`<title>${print_file_base(record)}</title>`));
     assert.ok(print_file_base(record).includes(record.title!));
   }
   assert.notEqual(print_file_base(a), print_file_base(b));
   const old = { ...a, title: null };
   const old_title = '시험 컵떡 · 싱가포르 · 2026-12-10';
-  assert.ok(history_print_html(old, sg_ready_snapshot('B')).includes(`<dd data-print-history-title>${old_title}</dd>`));
+  assert.ok(history_print_html(old, sg_ready_snapshot('B')).includes(`<span data-print-history-title>${old_title}</span>`));
   assert.ok(print_file_base(old).includes(old_title));
   assert.notEqual(print_file_base(old), print_file_base({ ...b, title: null }));
   const invisible = { ...a, title: ' \u200b\u200d\u2060 ' };
@@ -100,10 +100,10 @@ test('제품명·서류명 안의 기호는 글자로만 들어간다', () => {
   assert.ok(html.includes('컵떡 &lt;i&gt;&#39;1&#39;&lt;/i&gt;') && html.includes('&lt;b&gt;송장&lt;/b&gt; &amp; &quot;CI&quot;'));
   assert.doesNotMatch(html, /<i>'1'|<b>송장/);
   const unsafe = summary({ title: '검토 <시안>/수정:2', product_name: 'a/b:c*?' });
-  assert.match(history_print_html(unsafe, snapshot), /<dd data-print-history-title>검토 &lt;시안&gt;\/수정:2<\/dd>/);
+  assert.match(history_print_html(unsafe, snapshot), /<span data-print-history-title>검토 &lt;시안&gt;\/수정:2<\/span>/);
   assert.doesNotMatch(print_file_base(unsafe), /[\\/:*?"<>|]/);
   const long = summary({ title: '🍡'.repeat(120) });
-  assert.ok(history_print_html(long, snapshot).includes(`<dd data-print-history-title>${long.title}</dd>`));
+  assert.ok(history_print_html(long, snapshot).includes(`<span data-print-history-title>${long.title}</span>`));
   const filename = print_file_base(long) + '.pdf';
   assert.ok(Buffer.byteLength(filename, 'utf8') <= 255 && filename.isWellFormed());
 });

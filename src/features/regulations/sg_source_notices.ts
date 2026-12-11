@@ -53,7 +53,7 @@ function hq_date_key(now: Date) {
 const tracking_param = (name: string) => /^(utm_|fbclid$|gclid$|mc_)/i.test(name);
 
 /**
- * 싱가포르 식품청(sfa.gov.sg 및 하위 도메인) 공식 자료만. 다른 기관·국가 출처는 null.
+ * 싱가포르 식품청 웹사이트와 AskGov의 SFA 공식 답변을 같은 원문 단위로 묶는다.
  * 같은 원문인지 가리는 키: #쪽 표시·로그인 정보(user@)·추적 꼬리(utm_ 등)·www.·끝의 / 를 뺀 주소(PR #45 검토, 2026-12-08)
  */
 function sfa_document_key(raw: string) {
@@ -67,12 +67,13 @@ function sfa_document_key(raw: string) {
   return key.toString();
 }
 
-/** 여는 주소: 원래 주소(PDF #page 유지)에서 로그인 정보와 추적 꼬리만 지운다. SFA가 아니면 null */
+/** SFA 사이트와 정부 AskGov의 SFA 질문 페이지에 한해 주소를 연다. */
 function sfa_open_url(raw: string) {
   try {
     const url = new URL(raw.trim());
     const host = url.hostname.toLowerCase();
-    if (url.protocol !== "https:" || (host !== sfa_host && !host.endsWith(`.${sfa_host}`))) return null;
+    const sfa_question = host === "ask.gov.sg" && /^\/sfa\/questions\/[a-z0-9]+\/?$/.test(url.pathname);
+    if (url.protocol !== "https:" || (host !== sfa_host && !host.endsWith(`.${sfa_host}`) && !sfa_question)) return null;
     url.username = "";
     url.password = "";
     for (const name of [...url.searchParams.keys()]) if (tracking_param(name)) url.searchParams.delete(name);
