@@ -7,10 +7,9 @@ import test from 'node:test';
 import { history_print_html, list_timing } from '../src/features/regulations/history_print.ts';
 import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
 import { sg_ready_snapshot } from './history_print_fixtures.mts';
-import { export_cells, export_item, keys_of, saved, text_of } from './history_print_helpers.mts';
+import { export_cells, export_item, keys_of, saved, table_sections, text_of } from './history_print_helpers.mts';
 
 const thead = '<thead><tr><th scope="col">준비할 서류</th><th scope="col">담당자</th><th scope="col">준비 시점</th></tr></thead>';
-const group_head = (title: string) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${title}</th></tr></tbody>`;
 const sfa_of = (snapshot: ReviewSnapshot) => snapshot.groups.flatMap((group) => group.rows).find((row) => row.id === 'sfa_meat_fat')!;
 const summary = { id: 'r', request_id: 'r', product_code: 'p', product_name: '시험 컵떡', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never;
 const upper_of = (html: string) => html.slice(html.indexOf('<section class="upper" data-export-upper>'), html.indexOf('<table data-export-table>'));
@@ -68,16 +67,13 @@ test('② 시점이 서로 다르거나 일부만 기록되면 기록된 자료�
 test('③ ‘기본 선적서류’(CI·PL)부터 3열 표와 열 제목, 국가 그룹·확인 목록·공식 배지 유지', async () => {
   const [record] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }]);
   const html = history_print_html(record.summary, record.snapshot);
-  const table = html.slice(html.indexOf('<table data-export-table>'), html.indexOf('</table>') + 8);
-  assert.equal(html.split('<thead>').length - 1, 1);
-  assert.ok(table.includes(`${thead}\n${group_head('기본 선적서류')}`), '열 제목 바로 아래 기본 선적서류');
-  assert.ok(html.indexOf('data-export-upper') < html.indexOf('<table data-export-table>'));
+  const sections = table_sections(html);
   const [basic, local] = record.snapshot.groups.slice(1);
-  assert.ok(table.indexOf(group_head(basic.title)) < table.indexOf(group_head(local.title)));
-  for (const row of basic.rows) assert.deepEqual(export_cells(table, 'data-export-row', row.id), [row.name, row.owner, row.timing]);
-  assert.deepEqual(export_cells(table, 'data-export-row', 'ci').slice(0, 1), ['상업송장 (CI)']);
-  assert.deepEqual(export_cells(table, 'data-export-row', 'pl').slice(0, 1), ['포장명세서 (PL)']);
-  for (const row of local.rows.filter((row) => row.status === '필수' && !row.documents?.length)) assert.equal(export_cells(table, 'data-export-row', row.id)[0], text_of(row.name + (row.official ? ' ' + (row.official_label ?? 'SFA 공식 규칙') : '')));
+  assert.deepEqual(sections.map((group) => group.title), [basic.title, local.title]);
+  assert.ok(html.indexOf('data-export-upper') < html.indexOf('<table data-export-table>'));
+  for (const section of sections) assert.ok(section.table.includes(thead), section.title + ': 열 제목');
+  for (const row of basic.rows) assert.deepEqual(export_cells(sections[0].table, 'data-export-row', row.id), [row.name, row.owner, row.timing]);
+  for (const row of local.rows.filter((row) => row.status === '필수' && !row.documents?.length)) assert.equal(export_cells(sections[1].table, 'data-export-row', row.id)[0], text_of(row.name + (row.official ? ' ' + (row.official_label ?? 'SFA 공식 규칙') : '')));
   // 확인 목록은 표 아래, 판정 대기 항목·배지 그대로
   const checks = html.slice(html.indexOf('<section class="checks"'));
   assert.ok(html.indexOf('<section class="checks"') > html.indexOf('</table>'));
