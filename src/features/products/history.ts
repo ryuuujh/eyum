@@ -18,7 +18,7 @@ export type HistoryRow = { id: string; created_at: string; change_kind: 'save' |
 
 /** DB에 이 마이그레이션이 아직 없으면 (함수 · 표 없음) */
 export class TrashHistoryMissing extends Error {
-  constructor() { super('DB에 휴지통과 변경 기록 기능이 아직 없음. DB 담당자에게 마이그레이션(20261209000100_product_trash_history) 적용 요청 필요.'); }
+  constructor() { super('DB에 휴지통 기능이 아직 없어 지울 수 없음 (DB 담당자에게 마이그레이션 20261209000100 적용 요청)'); }
 }
 const missing = (e: unknown) => {
   const code = e && typeof e === 'object' && 'code' in e ? (e as { code?: string }).code : undefined;

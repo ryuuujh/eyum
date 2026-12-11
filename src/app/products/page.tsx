@@ -93,8 +93,8 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
                   {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
-                    note={`${TRASH_DAYS}일 안에는 휴지통에서 되살리기 가능. 그 뒤 완전 삭제.`}
-                    lines={['제품 목록과 규제, 라벨, 서류 탭에서 빠짐. 수출 체크도 해제.', `완전 삭제 때 이 제품에만 쓰인 구성품도 함께 삭제(구성품 ${components}개 중). 다른 제품과 같이 쓰는 구성품은 유지.`, 'HS 확인 기록은 유지.']} />}
+                    note={`${TRASH_DAYS}일 동안 휴지통에서 되살릴 수 있음`}
+                    lines={['목록과 규제·라벨·서류 탭에서 빠지고 수출 체크도 풀림', '이 제품에만 쓰인 구성품은 완전히 지울 때 함께 지워짐']} />}
                 </td>
               </tr>
             ))}
