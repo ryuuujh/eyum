@@ -17,7 +17,7 @@ export class HomeStoreError extends Error {}
 /** 수정 창을 연 뒤 다른 팀원(또는 다른 창)이 같은 일정을 먼저 저장했을 때 */
 export const edited_elsewhere = "다른 팀원이 이 일정을 먼저 고쳐 저장했습니다. 덮어쓰지 않았습니다. 창을 닫고 바뀐 내용을 확인한 뒤 다시 수정해 주세요.";
 
-/** 색 표가 아직 팀 DB에 없을 때 (supabase/migrations/20261211000100_home_event_type_colors.sql 적용 전) */
+/** 색 표가 아직 팀 DB에 없을 때 (supabase/migrations/20261211000700_home_event_type_colors.sql 적용 전) */
 export const colors_missing_text = "팀 DB에 일정 유형 설정 표가 아직 없습니다. 담당자가 DB 변경(일정 유형 색·목록)을 적용한 뒤 바꿀 수 있습니다.";
 
 /** 로그인은 했지만 혜윰 팀원 표시(app_metadata.eyum_member)가 없는 계정 */
@@ -112,7 +112,7 @@ function error_text(error: unknown, fallback: string) {
   const message = text(db.message);
   if (db.code === "42501" || /row-level security|permission denied/i.test(message)) return "저장 권한이 없습니다. 혜윰 팀원 계정인지 관리자에게 확인해 주세요.";
   if (/too many custom types/i.test(message)) return "직접 만든 항목은 30개까지 저장할 수 있습니다. 안 쓰는 항목을 지운 뒤 다시 추가해 주세요.";
-  // 새 기본 유형(선적·물류 logistics)을 DB가 아직 모를 때 (20261211000100 마이그레이션 적용 전)
+  // 새 기본 유형(선적·물류 logistics)을 DB가 아직 모를 때 (20261211000700 마이그레이션 적용 전)
   if (/home_events_event_type_check/i.test(message)) return "팀 DB에 새 일정 유형(선적·물류)이 아직 적용되지 않았습니다. 담당자가 DB 변경을 적용한 뒤 저장할 수 있습니다.";
   if (/unknown custom type/i.test(message)) return "지워진 유형입니다. 다른 유형을 골라 주세요.";
   if (/unknown time zone/i.test(message)) return "시간대를 확인할 수 없습니다. 지역을 다시 골라 주세요.";
@@ -404,7 +404,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   }
 
   /**
-   * 저장할 유형 값. 선적·물류(logistics)는 2026-12-11에 생긴 값이라 DB 변경(20261211000100) 적용 전에는 DB가 거절한다:
+   * 저장할 유형 값. 선적·물류(logistics)는 2026-12-11에 생긴 값이라 DB 변경(20261211000700) 적용 전에는 DB가 거절한다:
    * 그때는 같은 이름의 직접 만든 유형(담당자가 전에 만든 선적·물류)이 있으면 그 값으로 저장한다 (화면에서는 같은 유형으로 보임)
    */
   const stored_type = (type: string) => {
