@@ -619,7 +619,6 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                         <select className={cx(ct('steamed', c.steamed))} value={c.steamed} onChange={(e) => set_c(i, { steamed: e.target.value as CompForm['steamed'] })}>
                           <option value="미확인">고르기</option><option value="예">예 (공장에서 쪄서 만든 떡)</option><option value="아니오">아니오</option>
                         </select>
-                        <p className={cx("mt-1 text-xs text-slate-500")}>식품유형이 떡인 경우 입력. 떡 제조사 사양서나 답변으로 확인. 상세 제조법은 불필요.</p>
                       </div>
                     </Row>
                   )}
@@ -649,7 +648,6 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         {tab === 'nutrition' && (
           <div>
             {f.comps.some(unit_moved) && <p className={cx("mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위가 바뀐 구성품({f.comps.filter(unit_moved).map((c) => c.name || '구성품').join(', ')})영양값을 새 기준으로 입력하거나 비워 둠.</p>}
-            <p className={cx("mb-4 text-sm text-slate-500")}>구성품별 100g(액체 100mL)당 값을 입력하면 제품 전체 값 자동 합산. 포장에 적힌 영양정보가 따로 있으면 오른쪽 포장 표시값 열에 입력.</p>
             <div className={cx("mb-4 max-w-xl")}>
               <Row label="표시 기준" tag={<Tag entity="product" id={f.id} k="label_nutrition" value={label_nut_text} />}>
                 <input id="product-field-label_nutrition" className={cx(tone('product', f.id, 'label_nutrition', label_nut_text))} value={f.label_nut.basis} placeholder="예: 1컵(110g)당, 최종 포장 영양정보 기준"
@@ -705,7 +703,6 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
             {nutrition_preview.heldReasons.length > 0 && <p className={cx("mt-3 text-xs text-amber-700")}>100g당 값 보류: {nutrition_preview.heldReasons.join(' / ')}</p>}
             <section className={cx("mt-5 space-y-3")} aria-label="추가 영양성분">
               <h3 className={cx("font-semibold")}>추가 영양성분</h3>
-              <p className={cx(ui.hint)}>모든 구성품의 값과 환산 기준을 확인할 수 있을 때 제품 전체 값에 합산함.</p>
               {f.comps.map((component, i) => (
                 <fieldset key={component.id} className={cx("space-y-2 rounded-md border border-slate-200 p-3")}>
                   <legend className={cx("px-1 text-sm font-medium")}>{component.name || `구성품 ${i + 1}`}</legend>
@@ -754,7 +751,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <div className={cx("grid")} style={{ alignContent: 'start', rowGap: '2.25rem' }}>
                 <PText k="storage_text" label="보관 방법" area />
                 <Multi label="포장 크기 (mm)" k="pack_size" cols={['pack_w_mm', 'pack_d_mm', 'pack_h_mm']} names={['가로', '세로', '높이']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
-                <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} examples={['100', '60']} note="현지어 스티커를 붙일 빈 면의 크기. 전개도에서 글 없는 면을 자로 재서 적기" value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
+                <Multi label="라벨 부착 면적 (mm)" k="label_size" cols={['label_w_mm', 'label_h_mm']} names={['가로', '세로']} examples={['100', '60']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} />
               </div>
               <PText k="cooking_en" label="조리방법" area />
               <PText k="caution_en" label="주의 문구" area full />
@@ -780,7 +777,6 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <Multi label="외박스 라벨 면적 (mm)" k="outer_label_size" cols={['outer_label_w_mm', 'outer_label_h_mm']} names={['가로', '세로']} value={f.p} set={(c, v) => set_p(c as keyof Form['p'], v)} tracked={false} />
               <div className={cx("lg:col-span-2")}>
                 <div className={cx("mb-1 text-sm font-medium text-slate-700")}>기존 라벨 문구</div>
-                <p className={cx("mb-2 text-xs text-slate-500")}>기존 라벨(영어, 중국어 등)의 문구를 항목별로 붙여 넣기. 라벨 탭이 번역과 비교에 씀. 제조원, 수출자, 수입자 문구(주소)는 외부 공유와 AI 전송에서 빠짐.</p>
                 {f.labels.map((x, i) => {
                   const set_l = (patch: Partial<Form['labels'][number]>) => setF((y) => ({ ...y, labels: y.labels.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
                   return (

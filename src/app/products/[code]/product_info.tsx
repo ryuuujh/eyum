@@ -96,7 +96,6 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra }: {
             </tbody>
           </table>
         </div>
-        <p className={cx(ui.hint)}>구성품 이름을 누르면 식품유형, 알레르기, 동물성 원료 같은 칸이 모두 펼쳐짐.</p>
       </InfoSection>
       <NutritionSection n={nutrition} components={components} edit={edit('nutrition')} />
       {/* 12/9 채채: 반쪽 2열이면 표시 정보 글이 자주 줄바뀜 · 수출 · 물류 쪽은 비어 보임 → 둘 다 한 줄 전체 폭, 한 줄에 두 쌍 */}
