@@ -1,0 +1,109 @@
+// 원본 테두리 상자 (2026-12-11)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { apply_frames, column_source_align, frame_runs, without_frame, type DocBlock } from "../src/features/certificates/coa_document.ts";
+
+test("표 원문 줄 정렬: 열 본문 칸이 모두 같은 정렬이면 그 정렬, 칸 하나만 바꾼 것·머리 행은 표 정렬", () => {
+  const cell = (source: string, align?: "left" | "center" | "right") => ({ source, target: source, ...(align ? { align } : {}) });
+  const block: DocBlock = {
+    id: "t",
+    kind: "table",
+    align: "center",
+    rows: [
+      { header: true, cells: [cell("항목"), cell("결과")] },
+      { header: false, cells: [cell("수분", "left"), cell("5", "left")] },
+      { header: false, cells: [cell("pH", "left"), cell("6")] },
+    ],
+  };
+  assert.equal(column_source_align(block, 1, 0), "left");
+  assert.equal(column_source_align(block, 1, 1), null);
+  assert.equal(column_source_align(block, 0, 0), null);
+});
+import { blocks_html, blocks_xml, auto_col_pct } from "../src/features/certificates/coa_export.ts";
+
+const p = (id: string, extra: Partial<DocBlock> = {}): DocBlock => ({ id, kind: "paragraph", source: id, target: id, ...extra }) as DocBlock;
+const table = (id: string): DocBlock => ({ id, kind: "table", rows: [{ header: false, cells: [{ source: "a", target: "a" }] }] });
+
+test("AI 상자 범위를 칸에 붙이고 이어진 칸을 한 상자로", () => {
+  const blocks = apply_frames([p("a"), p("b"), p("c"), p("d")], [{ first: 1, last: 2, shaded: false }, { first: 4, last: 4, shaded: true }]);
+  assert.deepEqual(blocks.map((block) => block.frame ?? null), [1, 1, null, 2]);
+  assert.equal(blocks[3].frame_fill, true);
+  assert.deepEqual(frame_runs(blocks), [{ start: 0, end: 1, fill: false }, { start: 3, end: 3, fill: true }]);
+});
+
+test("잘못된 범위·겹치는 범위·표 하나뿐인 상자는 버린다", () => {
+  const blocks = apply_frames([p("a"), table("t"), p("c")], [
+    { first: 0, last: 1, shaded: false },
+    { first: 3, last: 9, shaded: false },
+    { first: 2, last: 2, shaded: false },
+    { first: 1, last: 3, shaded: false },
+    { first: 3, last: 3, shaded: false },
+  ]);
+  assert.deepEqual(blocks.map((block) => block.frame ?? null), [1, 1, 1]);
+});
+
+test("쪽 나누기에서 상자를 나누고, 상자 빼기는 그 상자만", () => {
+  const blocks = [p("a", { frame: 1 }), p("b", { frame: 1, page_break_before: true }), p("c", { frame: 2 })];
+  assert.deepEqual(frame_runs(blocks), [{ start: 0, end: 0, fill: false }, { start: 1, end: 1, fill: false }, { start: 2, end: 2, fill: false }]);
+  const removed = without_frame([p("a", { frame: 1 }), p("b", { frame: 1 }), p("c", { frame: 2 })], 1);
+  assert.deepEqual(removed.map((block) => block.frame ?? null), [null, null, 2]);
+});
+
+test("PDF: 상자 칸을 frame으로 감싸고 첫 칸 위 빈 줄은 상자 밖", () => {
+  const html = blocks_html([p("a"), p("b", { frame: 1, frame_fill: true, space_before: 1 }), p("c", { frame: 1 }), p("d")], "ko");
+  assert.match(html, /<div class="space_lines"[^>]*><\/div><div class="frame frame_fill"><p>b<\/p><p>c<\/p><\/div><p>d<\/p>/);
+});
+
+test("쪽 나누기 뒤 빈 줄은 새 쪽 맨 위에 (PDF·Word, 2026-12-11)", () => {
+  const html = blocks_html([p("a"), p("b", { page_break_before: true, space_before: 2 })], "ko");
+  assert.match(html, /<div class="page_break"><\/div><div class="space_lines" style="height:3em"><\/div>/);
+  const xml = blocks_xml([p("a"), p("b", { page_break_before: true, space_before: 2 })], "ko", []);
+  const page = xml.indexOf('<w:br w:type="page"/>');
+  assert.ok(page > 0 && page < xml.indexOf(">b<"));
+  // 쪽 나누기 글자는 첫 빈 단락 안에, 그 뒤 빈 단락 하나 더, 그다음 b
+  const after = xml.slice(page);
+  assert.equal((after.slice(0, after.indexOf(">b<")).match(/<w:p>/g) ?? []).length, 2);
+  // 빈 줄이 없으면 예전처럼 b 단락 맨 앞에
+  const plain = blocks_xml([p("a"), p("b", { page_break_before: true })], "ko", []);
+  assert.match(plain, /<w:r><w:br w:type="page"\/><\/w:r>.*>b</);
+});
+
+test("Word 표 열 넓이: 정하지 않았으면 PDF처럼 글 양에 따라 (2026-12-11)", () => {
+  const look = { body_pt: 9.5, head_pt: 9.5, pad_pt: 10.6, avail_pt: 510 };
+  // 다 들어가면 가장 긴 줄 비율로: 긴 칸이 있는 열이 넓다, 합은 100%
+  const roomy = auto_col_pct([{ header: true, cells: ["Item", "Limit", "Result"] }, { cells: ["Moisture (loss on drying, 105 C)", "16 % max", "5.9 %"] }], 3, look);
+  assert.ok(roomy[0] > roomy[1] && roomy[1] > roomy[2]);
+  assert.ok(Math.abs(roomy.reduce((total, value) => total + value, 0) - 100) < 0.01);
+  // 모자라면 가장 긴 낱말은 지키고 남는 폭을 나눈다: 어느 열도 가장 긴 낱말 폭보다 좁지 않다
+  const long = "word ".repeat(80).trim();
+  const tight = auto_col_pct([{ cells: [long, "unbreakablelongword", long] }], 3, look);
+  assert.ok((tight[1] / 100) * look.avail_pt >= "unbreakablelongword".length * 0.55 * 9.5 + 10.6 - 0.01);
+  assert.ok(Math.abs(tight.reduce((total, value) => total + value, 0) - 100) < 0.01);
+  assert.ok(Math.abs(tight[0] - tight[2]) < 0.01);
+  // 합친 칸은 재지 않는다
+  const spans = { spans: new Map([["0:0", { rows: 1, cols: 2 }]]), hidden: new Set(["0:1"]), origin: new Map([["0:1", [0, 0] as [number, number]]]) };
+  const merged = auto_col_pct([{ cells: ["a very very very long merged heading", "", "x"] }, { cells: ["a", "b", "c"] }], 3, { ...look, spans });
+  assert.ok(Math.abs(merged[0] - merged[1]) < 0.01);
+});
+
+test("Word 표: 열 넓이 고정, 표·상자 아래 간격은 PDF와 같은 10pt·8pt, 본문 9.5pt (2026-12-11)", () => {
+  const table: DocBlock = { id: "t", kind: "table", source: "", target: "", rows: [{ header: true, cells: [{ source: "", target: "Item" }, { source: "", target: "Result of the long test" }] }] } as DocBlock;
+  const xml = blocks_xml([table, p("a", { frame: 1 }), p("b")], "ko", []);
+  assert.match(xml, /<w:tblLayout w:type="fixed"\/>/);
+  const grid = [...xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map((found) => Number(found[1]));
+  assert.ok(grid[1] > grid[0]);
+  assert.equal(grid[0] + grid[1] > 10200 && grid[0] + grid[1] < 10212, true);
+  // 표 아래 10pt(200), 상자 아래 8pt(160) 높이만 차지하는 단락
+  assert.match(xml, /<\/w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="200" w:lineRule="exact"\/><\/w:pPr><\/w:p>/);
+  assert.match(xml, /<\/w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"\/><\/w:pPr><\/w:p>/);
+  // 표 칸 글자 9.5pt(sz 19), 줄 높이 고정
+  assert.match(xml, /<w:sz w:val="19"\/>/);
+});
+
+test("본문 줄 굵기: AI가 판단한 것도 원본 파일에서 읽은 것도 번역문에 옮기지 않는다 (2026-12-11)", () => {
+  const blocks = [p("a", { bold: "all" }), { ...p("b", { bold: "label" }), target: "Name: value" }, p("c", { bold: "all", bold_exact: true }), { ...p("d", { bold: "label", bold_exact: true }), target: "Name: value" }];
+  assert.doesNotMatch(blocks_html(blocks, "ko"), /font-weight:700|<b>|<strong>/);
+  assert.doesNotMatch(blocks_xml(blocks, "ko", []), /<w:b\/>/);
+  // 소제목은 그대로 굵게
+  assert.match(blocks_xml([{ ...p("h"), kind: "heading" } as DocBlock], "ko", []), /<w:b\/>/);
+});

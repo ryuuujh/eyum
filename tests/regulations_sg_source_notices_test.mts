@@ -252,16 +252,20 @@ test('가상 출처: 싱가포르 SFA 이외 출처와 확인일 없는 출처�
     look_alike: base('look_alike', 'https://sfa.gov.sg.example.com/page'),
     look_alike2: base('look_alike2', 'https://notsfa.gov.sg/page'),
     plain_http: base('plain_http', 'http://www.sfa.gov.sg/page'),
+    other_agency: base('other_agency', 'https://ask.gov.sg/muis/questions/example'),
+    other_path: base('other_path', 'https://ask.gov.sg/sfa/topics/example'),
+    ask_look_alike: base('ask_look_alike', 'https://ask.gov.sg.example.com/sfa/questions/example'),
     bad_url: base('bad_url', 'sfa.gov.sg/page'),
     no_date: base('no_date', 'https://www.sfa.gov.sg/a', ''),
     bad_date: base('bad_date', 'https://www.sfa.gov.sg/b', '2026-02-30'),
     // checked_on 칸 자체가 없는 출처(기본값이 끼지 않게 직접 만든다)
     missing_date: { id: 'missing_date', title: '시험 출처', url: 'https://www.sfa.gov.sg/c', section: '', quote: [] } as unknown as RuleSource,
     sfa_sub: base('sfa_sub', 'https://go.sfa.gov.sg/x'),
+    sfa_ask: base('sfa_ask', 'https://ask.gov.sg/sfa/questions/example'),
   };
   const list = list_sg_source_notices({ now: day90, sources });
   assert.equal(list.notices.length, 1);
-  assert.deepEqual(list.notices[0].documents.map((d) => d.source_ids), [['sfa_sub']]);
+  assert.deepEqual(list.notices[0].documents.flatMap(d => d.source_ids).sort(), ['sfa_ask', 'sfa_sub']);
   assert.equal(list.notices[0].documents[0].last_checked_on, '2026-01-01');
   assert.equal(list.notices[0].detected_at, '2026-03-31T15:00:00.000Z');
   assert.deepEqual(list_sg_source_notices({ now: day90, sources: {} }), { available: true, unresolved: 0, notices: [] });
@@ -308,9 +312,12 @@ test('운영 규칙 데이터: 현재 확인일 기준으로 예정일별 묶음
     assert.equal(notice.id, `sg_sfa_recheck:${notice.due_on}`);
     assert.equal(notice.category, `SFA 출처 ${notice.documents.length}건 재확인`);
     assert.deepEqual(quoted_names(notice.message), notice.documents.map((d) => d.name));
-    for (const doc of notice.documents) assert.equal(new URL(doc.url).hostname, 'www.sfa.gov.sg');
+    for (const doc of notice.documents) assert.match(doc.url, /^https:\/\/(?:www\.sfa\.gov\.sg\/|ask\.gov\.sg\/sfa\/questions\/[a-z0-9]+$)/);
   }
   const notice_documents = all.notices.flatMap((notice) => notice.documents);
+  for (const id of ['sfa_prepacked_labelling', 'sfa_permit_codes']) {
+    assert.equal(notice_documents.filter(doc => doc.source_ids.includes(id)).length, 1, id);
+  }
   for (const id of new Set(sg_rules.flatMap((rule) => rule.sources))) {
     const hostname = new URL(sg_sources[id].url).hostname;
     const is_sfa = hostname === 'sfa.gov.sg' || hostname.endsWith('.sfa.gov.sg');
@@ -350,13 +357,13 @@ test('실제 GET 라우트 응답: 첫 기한 전날 빈 목록, 기한일부터
   t.after(() => mock.timers.reset());
 
   mock.timers.enable({ apis: ['Date'], now: end_of(add_days(first_due, -1)).getTime() });
-  assert.deepEqual(await GET().json(), { available: true, unresolved: 0, notices: [] });
+  assert.deepEqual(await (await GET()).json(), { available: true, unresolved: 0, notices: [] });
 
   mock.timers.setTime(start_of(first_due).getTime());
-  assert.deepEqual(await GET().json(), JSON.parse(JSON.stringify(list_sg_source_notices({ now: start_of(first_due) }))));
+  assert.deepEqual(await (await GET()).json(), JSON.parse(JSON.stringify(list_sg_source_notices({ now: start_of(first_due) }))));
 
   mock.timers.setTime(start_of(last_due).getTime());
-  const response = GET();
+  const response = await GET();
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.available, true);
@@ -368,7 +375,7 @@ test('실제 GET 라우트 응답: 첫 기한 전날 빈 목록, 기한일부터
     assert.equal(notice.link, `/regulations?country=sg&recheck=${notice.due_on}`);
   }
   mock.timers.setTime(kst(`${add_days(last_due, 1)}T15:30:00`).getTime());
-  assert.deepEqual(await GET().json(), body);
+  assert.deepEqual(await (await GET()).json(), body);
 });
 
 // ── PR #45 검토(2026-12-08) 넓힌 입력 ──

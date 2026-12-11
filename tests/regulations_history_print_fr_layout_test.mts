@@ -6,11 +6,10 @@ import test from 'node:test';
 import { history_print_html } from '../src/features/regulations/history_print.ts';
 import type { ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
 import { fr_both_snapshot, fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
-import { export_cells, export_item, keys_of, saved, text_of } from './history_print_helpers.mts';
+import { export_cells, export_item, keys_of, saved, table_sections, text_of } from './history_print_helpers.mts';
 
 const rows_of = (snapshot: ReviewSnapshot) => snapshot.groups.flatMap((group) => group.rows);
 const thead = '<thead><tr><th scope="col">준비할 서류</th><th scope="col">담당자</th><th scope="col">준비 시점</th></tr></thead>';
-const group_head = (title: string) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${title}</th></tr></tbody>`;
 
 test('프랑스 두 봉지 필수: 위쪽 목록은 저장 순서대로 서류명·담당자가 짝지어지고, 표·열 제목은 기본 선적서류부터', async () => {
   const [record] = await saved([{ snapshot: fr_both_snapshot(), title: '프랑스 · 두 봉지 필수' }]);
@@ -37,12 +36,10 @@ test('프랑스 두 봉지 필수: 위쪽 목록은 저장 순서대로 서류�
   assert.ok(comp.timing.includes('선적 전 발급'));
   assert.ok(upper.includes(`</p>\n<p class="bundle_timing" data-export-bundle-timing>준비 시점: ${comp.timing}</p>\n<ul class="lines">`));
   for (const absent of ['<table', '<thead', 'data-export-timing', '<td>']) assert.ok(!upper.includes(absent), `위쪽에 ${absent} 없음`);
-  // 아래: 열 제목이 표 시작에 한 번, 그 바로 다음이 ‘기본 선적서류’, 이어서 국가 그룹
-  const table = html.slice(table_start, html.indexOf('</table>') + 8);
-  assert.equal(html.split('<thead>').length - 1, 1);
-  assert.ok(table.includes(`${thead}\n${group_head('기본 선적서류')}`), '열 제목 바로 아래 기본 선적서류');
-  assert.ok(table.indexOf(group_head('기본 선적서류')) < table.indexOf(group_head('프랑스 서류·절차')));
-  for (const row of record.snapshot.groups[1].rows) assert.deepEqual(export_cells(table, 'data-export-row', row.id), [row.name, row.owner, row.timing]);
+  const sections = table_sections(html);
+  assert.deepEqual(sections.map((group) => group.title), ['기본 선적서류', '프랑스 서류·절차']);
+  for (const section of sections) assert.ok(section.table.includes(thead), section.title + ': 열 제목');
+  for (const row of record.snapshot.groups[1].rows) assert.deepEqual(export_cells(sections[0].table, 'data-export-row', row.id), [row.name, row.owner, row.timing]);
   // 표 준비 시점이 모두 기록이라 미기록 안내 없음, 확인 목록은 표 아래 그대로
   assert.ok(!html.includes('data-print-timing-note'));
   assert.ok(html.indexOf('<section class="checks"') > html.indexOf('</table>'));
@@ -63,12 +60,14 @@ test('‘기본 선적서류’ 그룹이 없는 프랑스·싱가포르 이력�
   sg.groups = sg.groups.filter((group) => group.title !== '기본 선적서류');
   const sg_html = history_print_html({ id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'sg', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, sg);
   assert.ok(!sg_html.includes('data-export-upper'));
-  assert.ok(sg_html.includes(`${thead}\n${group_head('품목별 준비 사항')}`));
+  assert.equal(table_sections(sg_html)[0].title, '품목별 준비 사항');
+  assert.ok(table_sections(sg_html)[0].table.includes(thead));
   const fr = fr_both_snapshot();
   fr.groups = fr.groups.filter((group) => group.title !== '기본 선적서류');
   const fr_html = history_print_html({ id: 'r', request_id: 'r', product_code: 'p', product_name: '시험', country: 'fr', pending_count: 0, saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, fr);
   assert.ok(!fr_html.includes('data-export-upper'));
-  assert.ok(fr_html.includes(`${thead}\n${group_head('품목별 준비 사항')}`));
+  assert.equal(table_sections(fr_html)[0].title, '품목별 준비 사항');
+  assert.ok(table_sections(fr_html)[0].table.includes(thead));
 });
 
 test('프랑스 품목별 준비 사항에서 COMP 이외의 묶음과 단독 행은 준비 시점 없이 서류와 담당자를 표시', () => {
@@ -114,8 +113,9 @@ for (const [label, setup, value] of [
       assert.deepEqual(export_item(upper, attr, `eu_comp:${doc.id}`), [doc.name, doc.owner]);
     }
     // 아래 3열 표는 열 제목과 저장 준비 시점 그대로
-    const table = html.slice(html.indexOf('<table data-export-table>'), html.indexOf('</table>'));
-    assert.ok(table.includes(`${thead}\n${group_head('기본 선적서류')}`));
+    const [{ title, table }] = table_sections(html);
+    assert.equal(title, '기본 선적서류');
+    assert.ok(table.includes(thead));
     for (const row of record.snapshot.groups[1].rows) assert.deepEqual(export_cells(table, 'data-export-row', row.id), [row.name, row.owner, row.timing]);
     assert.ok(!html.includes('data-print-timing-note'));
   });

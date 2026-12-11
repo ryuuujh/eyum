@@ -46,13 +46,14 @@ async function seed(b: Browser) {
   await b.open(`${base}/regulations?country=sg&demo_user=a`);
   await b.evaluate(`localStorage.clear(); localStorage.setItem('eyum_fake_db', ${JSON.stringify(JSON.stringify({ regulation_review_drafts: [], regulation_review_results: rows, regulation_evidence_files: [] }))}); return 1;`);
   await b.open(`${base}/regulations?country=sg&demo_user=a`);
-  await b.until(`(() => { const x = document.querySelector('[data-history-open]'); return x && Object.keys(x).some((k) => k.startsWith('__reactProps$')); })()`, 90000);
+  // 계정 복원이 끝나 ready 계정으로 다시 그려진 ‘내 검토 이력’ 버튼을 누른다(복원 전 버튼은 계정이 바뀌며 새로 만들어져 열린 창이 사라진다).
+  await b.until(`(() => { const x = document.querySelector('[data-history-open][data-account-mode="ready"]'); return x && Object.keys(x).some((k) => k.startsWith('__reactProps$')); })()`, 90000);
 }
 async function open_item(b: Browser, title: string) {
   await b.evaluate(`${H} if (!document.querySelector('dialog[open]')) document.querySelector('[data-history-open]').click();
     if (detail()) document.querySelector('[data-history-back]').click();
     const item = await until(() => [...document.querySelectorAll('[data-history-item]')].find((x) => x.querySelector('[data-history-item-title]').innerText === ${JSON.stringify(title)}));
-    item.click(); await until(() => print_button()); return 1;`);
+    item.querySelector('[data-history-item-open]').click(); await until(() => print_button()); return 1;`);
 }
 // 인쇄 틀 생성과 print() 호출을 센다(헤드리스에는 인쇄 창이 없다).
 async function watch_print(b: Browser, fail_first = false) {

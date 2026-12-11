@@ -8,7 +8,11 @@ import styles from "../../app/home.module.css";
 const gap = 4;
 const margin = 8;
 
-export function place_popup(input: HTMLElement, size: { width: number; height: number }, left: number) {
+/**
+ * below_first: 화면 안에 들어가면 늘 칸 아래 (2026-12-11 담당자 요청 — 종료 시간 휠이 칸 위로 떠서 헷갈림). 시간 휠은 낮아서(116px)
+ * 아래 버튼 줄 위쪽 끝만 조금 덮고, 보이는 버튼 부분을 누르면 휠이 닫히며 그 버튼이 눌린다
+ */
+export function place_popup(input: HTMLElement, size: { width: number; height: number }, left: number, below_first = false) {
   const rect = input.getBoundingClientRect();
   const below = rect.bottom + gap;
   const above = rect.top - gap - size.height;
@@ -20,7 +24,7 @@ export function place_popup(input: HTMLElement, size: { width: number; height: n
   const covers = (top: number, x: number) =>
     buttons.some((box) => top < box.bottom + margin && top + size.height > box.top - margin && x < box.right + margin && x + size.width > box.left - margin);
 
-  if (fits_below && !covers(below, left)) return { top: below, left };
+  if (fits_below && (below_first || !covers(below, left))) return { top: below, left };
   if (fits_above && !covers(above, left)) return { top: above, left };
   const fallback = fits_below ? below : Math.max(margin, above);
   if (buttons.length) {

@@ -2,20 +2,24 @@
 
 // 일정 등록·수정, 일정 상세(수정·삭제), 날짜별 일정 목록. cursor_test의 EventFormModal·EventDetailModal 흐름을 따른다.
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { delete_shared_text } from "./delete_confirm";
 import styles from "../../app/home.module.css";
+import { EmptyState } from "./empty_state";
 import { CountrySelect } from "./country_select";
 import { DateSelect } from "./date_select";
 import { format_time_ko, TimeSelect } from "./time_select";
-import { city_of, country_name, event_type_keys, event_type_label, hq_timezone, type EventTypeId } from "./home_constants";
+import { city_of, country_name, event_type_keys, event_type_label, hq_timezone, type_color_vars, type EventTypeId } from "./home_constants";
 import { EventTypeSelect } from "./event_type_select";
 import { HomeDialog } from "./home_dialog";
 import { RegionPicker } from "./region_picker";
 import { LocalNow } from "./local_now";
 import { single_zone_of, zone_place } from "./zone_regions";
-import { create_event, delete_event, update_event, useHomePrefs, type StoredEvent } from "./home_store";
+import { create_event, delete_event, update_event, useEventTypeColors, useHomePrefs, type StoredEvent } from "./home_store";
 import {
   events_on,
   format_date_ko,
+  is_daily_time,
+  time_range_text,
   format_range,
   to_korea_view,
   validate_event,
@@ -56,7 +60,7 @@ function initial_input(event: StoredEvent | null, date: string, country_code: st
   };
 }
 
-/** 현지 시간으로 넣을 수 있는 관련 국가 (한국·선택 안 함이면 null) */
+/** 현지 시간으로 넣을 수 있는 관련 국가 (한국·공통(고르지 않음)이면 null) */
 /** 직접 친 글자를 알아듣지 못할 수 있는 칸과 그때 보이는 안내 */
 const bad_fields = ["start_date", "end_date", "start_time", "end_time"] as const;
 type BadField = (typeof bad_fields)[number];
@@ -78,12 +82,6 @@ function local_place_label(event: Pick<EventInput, "timezone" | "timezone_place"
   return zone_place(event.timezone);
 }
 
-/** 'HH:MM ~ HH:MM'. 시작 날짜가 기준 날짜(상세 위 '날짜' 줄)와 다르면 시작 앞에, 끝나는 날이 다르면 끝 앞에 날짜를 붙인다 */
-function time_range_text(start_date: string, start_time: string, end_date: string, end_time: string, base_date: string) {
-  const start = start_date === base_date ? start_time : `${format_date_ko(start_date)} ${start_time}`;
-  const end = end_date === start_date ? end_time : `${format_date_ko(end_date)} ${end_time}`;
-  return `${start} ~ ${end}`;
-}
 
 /**
  * 현지 시간으로 넣은 시간 일정의 상세 시간: 한국 · 현지 두 줄을 같은 모양으로 (한국이 먼저, 캘린더와 같은 기준).
@@ -91,9 +89,11 @@ function time_range_text(start_date: string, start_time: string, end_date: strin
  */
 function zone_rows(event: StoredEvent, shown: StoredEvent) {
   if (event.timezone === hq_timezone || event.all_day || !event.start_time || !event.end_time || !shown.start_time || !shown.end_time) return null;
+  // 날마다 같은 시간인지는 입력한(현지) 시간으로 정한다 (시차로 바뀐 한국 시간이 아니라 담당자가 넣은 시간)
+  const daily = is_daily_time(event);
   return [
-    { label: "한국", text: time_range_text(shown.start_date, shown.start_time, shown.end_date, shown.end_time, shown.start_date) },
-    { label: local_place_label(event), text: time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, shown.start_date) },
+    { label: "한국", text: time_range_text(shown.start_date, shown.start_time, shown.end_date, shown.end_time, shown.start_date, daily) },
+    { label: local_place_label(event), text: time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, shown.start_date, daily) },
   ];
 }
 
@@ -140,6 +140,8 @@ export function EventFormDialog({
   const local_country = local_country_of(form.country_code);
   const local_single = local_country ? single_zone_of(local_country) : null;
   const [submit_error, set_submit_error] = useState("");
+  // 팀 DB에 저장하는 동안 (두 번 눌러 두 건이 생기지 않게 [저장]을 잠근다)
+  const [saving, set_saving] = useState(false);
   // 직접 친 날짜·시간을 알아듣지 못한 칸 (Enter를 눌러도 강조한 값으로 바꾸지 않고, 고칠 때까지 오류를 띄우고 저장을 막는다)
   const [bad_inputs, set_bad_inputs] = useState<Partial<Record<BadField, boolean>>>({});
 
@@ -190,20 +192,16 @@ export function EventFormDialog({
     mark_bad("end_time", false);
   }
 
-  /** 시작 시간을 바꾸면 종료 시간도 원래 걸리는 시간만큼 함께 옮긴다 (같은 날 일정, 자정을 넘기지 않는 범위).
-   *  시작 칸이 잘못된 글자로 잠시 비어 있었으면 마지막으로 올바르던 시작 시간 기준, 종료 칸에 잘못된 글자가 있으면 옮기지 않음 */
+  /** 시작 시간을 정하면 종료 시간은 늘 시작 + 1시간 (2026-12-11 담당자 요청 — 원래 걸리던 시간과 상관없이).
+   *  같은 날 일정만, 자정을 넘기지 않는 범위(23:59까지). 종료 칸에 잘못된 글자가 있는 동안에는 종료를 건드리지 않음 */
   function change_start_time(value: string) {
     set_form((current) => {
+      if (current.start_time && /^\d{2}:\d{2}$/.test(current.start_time)) last_start_ref.current = current.start_time;
       const next = { ...current, start_time: value };
-      const minutes = (time: string | null) => (time && /^\d{2}:\d{2}$/.test(time) ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null);
-      if (minutes(current.start_time) !== null) last_start_ref.current = current.start_time;
-      const old_start = minutes(current.start_time) ?? minutes(last_start_ref.current);
-      const old_end = minutes(current.end_time);
-      const new_start = minutes(value);
-      if (current.start_date === current.end_date && new_start !== null && !bad_end_ref.current) {
-        const length = old_start !== null && old_end !== null && old_end > old_start ? old_end - old_start : 60;
-        const end = Math.min(new_start + length, 23 * 60 + 59);
-        if (end > new_start) next.end_time = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+      if (current.start_date === current.end_date && /^\d{2}:\d{2}$/.test(value) && !bad_end_ref.current) {
+        const start = Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+        const end = Math.min(start + 60, 23 * 60 + 59);
+        if (end > start) next.end_time = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
       }
       return next;
     });
@@ -223,7 +221,7 @@ export function EventFormDialog({
     });
   }
 
-  /** 관련 국가를 바꾸면: 현지 기준일 때 새 나라 시간대로 (한국·선택 안 함이면 한국 시간으로 돌아감) */
+  /** 관련 국가를 바꾸면: 현지 기준일 때 새 나라 시간대로 (한국·공통(고르지 않음)이면 한국 시간으로 돌아감) */
   function change_country(code: string | null) {
     const local = local_country_of(code);
     if (basis === "local" && !local) set_basis("kr");
@@ -239,8 +237,9 @@ export function EventFormDialog({
     set_form((current) => ({ ...current, event_type: type }));
   }
 
-  function submit(submit_event: FormEvent) {
+  async function submit(submit_event: FormEvent) {
     submit_event.preventDefault();
+    if (saving) return;
     const found = validate_event(form);
     // 못 알아들은 날짜·시간은 '입력해 주세요' 대신 그 칸의 안내 (시간은 종일이 아닐 때만)
     for (const field of bad_fields) {
@@ -250,19 +249,22 @@ export function EventFormDialog({
     set_errors(found);
     if (Object.keys(found).length) return;
     set_submit_error("");
+    set_saving(true);
     try {
-      on_saved(event ? update_event(event.id, form) : create_event(form, author));
+      on_saved(await (event ? update_event(event.id, form, event.updated_at) : create_event(form, author)));
     } catch (error) {
       // 저장 실패: 성공 표시를 하지 않고 입력을 그대로 둔다
       set_submit_error(error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      set_saving(false);
     }
   }
 
   // 현지 시간이면 그곳 지금 시각과 서울과의 시차만 짧게 보여 준다 (국가 추가 창과 같은 모양)
   const local_ready = basis === "local" && Boolean(form.timezone);
   const local_name = local_country ? (form.timezone_place ? `${country_name(local_country)}(${form.timezone_place})` : country_name(local_country)) : "";
-  // 체크 바로 아래 안내 한 줄(local_now.tsx): '싱가포르 날짜 기준 · 현재 09:58 · 한국보다 1시간 느림'
-  const local_basis = local_ready && local_name ? `${local_name} ${form.all_day ? "날짜" : "시간"} 기준` : "";
+  // 체크 바로 아래 안내 한 줄(local_now.tsx): '싱가포르 현재 12월 9일 (수) 09:58 · 한국보다 1시간 느림'
+  const local_place = local_ready && local_name ? local_name : "";
   // 현지 시간으로 시작·종료 시간을 넣으면 시간 칸 아래에 한국 시간으로 바꾼 값 (캘린더에 들어갈 시간을 미리 보여 줌)
   const korea_time = (() => {
     if (!local_ready || form.all_day || form.timezone === hq_timezone || !form.start_time || !form.end_time) return null;
@@ -281,7 +283,7 @@ export function EventFormDialog({
       footer={
         <>
           <button type="button" className={styles.button_secondary} onClick={on_close}>취소</button>
-          <button type="submit" form="home_event_form" className={styles.button_primary}>저장</button>
+          <button type="submit" form="home_event_form" className={styles.button_primary} disabled={saving}>{saving ? "저장 중…" : "저장"}</button>
         </>
       }
     >
@@ -294,7 +296,7 @@ export function EventFormDialog({
             <EventTypeSelect id="event_type" className={styles.input} value={form.event_type} on_change={change_type} />
           </Field>
           <Field label="관련 국가" html_for="event_country">
-            <CountrySelect id="event_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => change_country(code || null)} empty_label="선택 안 함" />
+            <CountrySelect id="event_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => change_country(code || null)} empty_label="공통" from="events" removable />
           </Field>
         </div>
         <div className={styles.form_row}>
@@ -320,7 +322,7 @@ export function EventFormDialog({
               </label>
             )}
           </div>
-          {local_basis && <LocalNow zone={form.timezone} basis={local_basis} />}
+          {local_place && <LocalNow zone={form.timezone} place={local_place} />}
         </div>
         {basis === "local" && local_country && !local_single && (
           <Field label={`${country_name(local_country)} 지역`} html_for="event_region" required error={errors.timezone}>
@@ -366,7 +368,7 @@ export function EventFormDialog({
           </div>
         )}
         <Field label="상세 메모" html_for="event_memo" error={errors.memo}>
-          <textarea id="event_memo" rows={3} className={styles.input} value={form.memo} maxLength={5000} placeholder="부스 번호, 담당 바이어, 준비물 등" onChange={(e) => set("memo", e.target.value)} />
+          <textarea id="event_memo" rows={1} className={`${styles.input} ${styles.auto_grow}`} value={form.memo} maxLength={5000} placeholder="부스 번호, 담당 바이어, 준비물 등" onChange={(e) => set("memo", e.target.value)} />
         </Field>
         {submit_error && <p className={styles.alert_error} role="alert">{submit_error}</p>}
       </form>
@@ -379,7 +381,8 @@ export function event_time_text(event: StoredEvent) {
   // 현지 시간 일정은 등록할 때 체크한 말('프랑스 현지 시간') 그대로 '… · 프랑스 현지 시간 기준'
   const basis = local ? ` · ${local_place_label(event)} 현지 시간 기준` : "";
   if (event.all_day || !event.start_time || !event.end_time) return `종일${basis}`;
-  return `${event.start_time} ~ ${event.end_time}${basis || " (한국 시간)"}`;
+  // 여러 날 이어지는 일정(끝 시간이 시작보다 이름)은 끝 앞에 끝나는 날짜 (PR #51 3차 검토)
+  return `${time_range_text(event.start_date, event.start_time, event.end_date, event.end_time, event.start_date, is_daily_time(event))}${basis || " (한국 시간)"}`;
 }
 
 export function EventDetailDialog({
@@ -395,18 +398,24 @@ export function EventDetailDialog({
 }) {
   const [confirming, set_confirming] = useState(false);
   const [error, set_error] = useState("");
+  const [deleting, set_deleting] = useState(false);
   const custom_types = useHomePrefs().value.custom_event_types;
+  const color_of = useEventTypeColors().color_of;
   // 날짜·시간은 캘린더와 같은 한국 시간 기준(현지 시간 일정은 바꾼 값), 현지 시간은 아래 작은 줄로
   const shown = to_korea_view(event);
   const rows = zone_rows(event, shown);
 
-  function remove() {
+  async function remove() {
+    if (deleting) return;
+    set_deleting(true);
     try {
-      delete_event(event.id);
+      await delete_event(event.id);
       on_deleted();
     } catch (failure) {
       set_error(failure instanceof Error ? failure.message : "삭제하지 못했습니다.");
       set_confirming(false);
+    } finally {
+      set_deleting(false);
     }
   }
 
@@ -417,9 +426,9 @@ export function EventDetailDialog({
       footer={
         confirming ? (
           <>
-            <span className={styles.confirm_text}>이 일정을 삭제할까요? 되돌릴 수 없습니다.</span>
+            <span className={styles.confirm_text}>{delete_shared_text}</span>
             <button type="button" className={styles.button_secondary} onClick={() => set_confirming(false)}>취소</button>
-            <button type="button" className={styles.button_danger} onClick={remove}>삭제</button>
+            <button type="button" className={styles.button_danger} onClick={remove} disabled={deleting}>{deleting ? "삭제 중…" : "삭제"}</button>
           </>
         ) : (
           <>
@@ -429,7 +438,13 @@ export function EventDetailDialog({
         )
       }
     >
-      <p className={styles.type_chip}>{event_type_label(event.event_type, custom_types)}</p>
+      {/* 모양 다듬기 (2026-12-10 담당자 요청): 유형·국가는 제목 위 칩 한 줄, 날짜·시간은 옅은 상자 안에 */}
+      <p className={styles.detail_chips}>
+        {/* 유형 칩은 캘린더 막대와 같은 유형 색 (2026-12-11) */}
+        <span className={styles.type_chip} style={type_color_vars(color_of(event.event_type))}>{event_type_label(event.event_type, custom_types)}</span>
+        {/* 관련 국가는 늘 보여 준다. 고르지 않은 일정은 '공통' (업무 메모의 국가 표시와 같은 말) */}
+        <span className={styles.detail_country}><span className={styles.sr_only}>관련 국가 </span>{event.country_code ? country_name(event.country_code) : "공통"}</span>
+      </p>
       <h3 className={styles.detail_title}>{event.title}</h3>
       <dl className={styles.detail_list}>
         <dt>날짜</dt>
@@ -453,9 +468,6 @@ export function EventDetailDialog({
               시간 일정은 위에 한국·현지 시간이 다 있어 넣지 않음 */}
           {event.all_day && event.timezone !== hq_timezone && <LocalNow zone={event.timezone} />}
         </dd>
-        {/* 관련 국가는 늘 보여 준다. 고르지 않은 일정은 '공통' (업무 메모의 국가 표시와 같은 말) */}
-        <dt>관련 국가</dt>
-        <dd>{event.country_code ? country_name(event.country_code) : "공통"}</dd>
       </dl>
       {event.memo && <p className={styles.detail_memo}>{event.memo}</p>}
       {error && <p className={styles.alert_error} role="alert">{error}</p>}
@@ -469,24 +481,22 @@ export function DayDialog({
   events,
   on_close,
   on_open,
-  on_create,
 }: {
   day: string;
   events: StoredEvent[];
   on_close: () => void;
   on_open: (event: StoredEvent) => void;
-  on_create: (day: string) => void;
 }) {
   const list = events_on(events, day);
   const custom_types = useHomePrefs().value.custom_event_types;
+  const color_of = useEventTypeColors().color_of;
   return (
     <HomeDialog
       title={format_date_ko(day, true)}
       on_close={on_close}
-      footer={<button type="button" className={styles.button_primary} onClick={() => on_create(day)}>이 날짜에 일정 등록</button>}
     >
       {list.length === 0 ? (
-        <p className={styles.empty_text}>이 날짜에 등록된 일정이 없습니다.</p>
+        <EmptyState title="등록된 일정 없음" />
       ) : (
         <ul className={styles.plain_list}>
           {list.map((event) => (
@@ -494,6 +504,7 @@ export function DayDialog({
               <button type="button" className={styles.list_button} onClick={() => on_open(event)}>
                 <span className={styles.list_title}>{event.title}</span>
                 <span className={styles.list_meta}>
+                  <span className={styles.type_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
                   {event_type_label(event.event_type, custom_types)} · {event_time_text(event)}
                   {event.start_date !== event.end_date && ` · ${format_range(event.start_date, event.end_date)}`}
                   {event.country_code && ` · ${country_name(event.country_code)}`}

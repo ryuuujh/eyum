@@ -40,15 +40,36 @@ export function format_clock(at: Date, time_zone: string) {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: time_zone, hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
 }
 
-/** "서울보다 8시간 느림" / "서울과 같음" */
+/**
+ * 그 시간대의 지금이 하루 중 언제인지 (현지 시각에서 바로 나오는 사실만. '업무 중'처럼 알 수 없는 것은 말하지 않는다, 2026-12-09).
+ * 토·일은 '주말', 평일은 새벽(0~6시) · 아침(6~9시) · 낮(9~18시) · 저녁(18~22시) · 밤(22~24시).
+ * tone: 화면 색 — day(평일 낮, 초록) · edge(아침·저녁, 주황) · off(새벽·밤·주말, 회색)
+ */
+export function day_part(at: Date, time_zone: string): { label: string; tone: "day" | "edge" | "off" } {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: time_zone, weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(at);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  if (["Sat", "Sun"].includes(get("weekday"))) return { label: "주말", tone: "off" };
+  const hour = Number(get("hour"));
+  const label = hour < 6 ? "새벽" : hour < 9 ? "아침" : hour < 18 ? "낮" : hour < 22 ? "저녁" : "밤";
+  return { label, tone: label === "낮" ? "day" : label === "아침" || label === "저녁" ? "edge" : "off" };
+}
+
+/** "한국보다 8시간 느림" / "한국과 같음" (기준 시간대는 서울이지만 화면 칸 이름이 나라라 '한국', 2026-12-10 담당자 요청) */
 export function diff_from_seoul(time_zone: string, at: Date = new Date()) {
   const diff = offset_minutes(time_zone, at) - offset_minutes(hq_timezone, at);
-  if (diff === 0) return "서울과 같음";
+  if (diff === 0) return "한국과 같음";
   const abs = Math.abs(diff);
   const hours = Math.floor(abs / 60);
   const minutes = abs % 60;
   const text = minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`;
-  return diff < 0 ? `서울보다 ${text} 느림` : `서울보다 ${text} 빠름`;
+  return diff < 0 ? `한국보다 ${text} 느림` : `한국보다 ${text} 빠름`;
+}
+
+/** 좁은 칸용 짧은 시차: "−1h" / "+2h" / "−3.5h" (한국과 같으면 "" — 시각 띠는 그 자리에 '같음'을 씀). 한 줄 칸에 '1시간 느림'이 들어갈 자리가 없어 씀 */
+export function diff_short(time_zone: string, at: Date = new Date()) {
+  const diff = offset_minutes(time_zone, at) - offset_minutes(hq_timezone, at);
+  if (diff === 0) return "";
+  return `${diff < 0 ? "−" : "+"}${Math.round((Math.abs(diff) / 60) * 100) / 100}h`;
 }
 
 export function is_valid_time_zone(time_zone: string) {
@@ -74,6 +95,39 @@ export function to_date_key(y: number, m: number, d: number) {
 export function add_days(key: string, days: number) {
   const { y, m, d } = parse_date_key(key);
   return to_date_key(y, m, d + days);
+}
+
+/**
+ * 여러 날 시간 일정을 '날마다 같은 시간'으로 볼지 (2026-12-10, PR #51 3차 검토).
+ * 끝 시간이 시작보다 늦을 때만(예: 12/10~12/12 12:00~13:00 박람회) 날마다 그 시간. 끝 시간이 시작과 같거나 이르면
+ * (예: 12/11 14:00 출발 ~ 12/13 11:00 도착) 첫날 시작부터 마지막 날 끝까지 이어지는 일정
+ */
+export function is_daily_time(event: { start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null }) {
+  return event.start_date !== event.end_date && !event.all_day && Boolean(event.start_time) && Boolean(event.end_time) && (event.end_time ?? "") > (event.start_time ?? "");
+}
+
+/**
+ * 다가오는 일정 카드에서 여러 날 시간 일정의 그날 오른쪽 시간. 날마다 같은 시간이면 '12:00~13:00',
+ * 이어지는 일정이면 첫날 '14:00~' · 마지막 날 '~11:00' · 가운데 날 빈칸. 종일은 빈칸
+ */
+export function multiday_day_time(event: { start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null }, part: "first" | "middle" | "last") {
+  if (event.all_day || !event.start_time) return "";
+  if (is_daily_time(event)) return `${event.start_time}~${event.end_time}`;
+  if (part === "first") return `${event.start_time}~`;
+  if (part === "last") return event.end_time ? `~${event.end_time}` : "";
+  return "";
+}
+
+/**
+ * 일정 상세의 'HH:MM ~ HH:MM'. 시작 날짜가 기준 날짜(상세 위 '날짜' 줄)와 다르면 시작 앞에 날짜를 붙인다.
+ * 날마다 같은 시간(daily)이면 끝나는 날짜 없이 '12:00 ~ 13:00'(기간은 위 '날짜' 줄), 아니면 끝나는 날이 다를 때 끝 앞에 날짜
+ * ('14:00 ~ 12월 13일 (일) 11:00', 시차로 자정을 넘긴 하루 일정도)
+ */
+export function time_range_text(start_date: string, start_time: string, end_date: string, end_time: string, base_date: string, daily: boolean) {
+  const start = start_date === base_date ? start_time : `${format_date_ko(start_date)} ${start_time}`;
+  if (daily) return `${start} ~ ${end_time}`;
+  const end = end_date === start_date ? end_time : `${format_date_ko(end_date)} ${end_time}`;
+  return `${start} ~ ${end}`;
 }
 
 /** b - a (일) */
@@ -183,7 +237,7 @@ export function build_month_grid({ year, month }: MonthRef) {
   return weeks;
 }
 
-export type SpanLike = { id: string; start_date: string; end_date: string };
+export type SpanLike = { id: string; start_date: string; end_date: string; all_day?: boolean; start_time?: string | null };
 
 export type WeekSegment<T extends SpanLike> = {
   event: T;
@@ -194,18 +248,27 @@ export type WeekSegment<T extends SpanLike> = {
   continues_after: boolean;
 };
 
-/** 한 주 안의 일정 막대 배치. 여러 날 일정은 이어진 막대 하나, 겹치면 아래 줄로 */
+/** 하루 안에 끝나는 시간 일정 (캘린더에서 막대가 아니라 '● 10:00 제목'으로 보이는 것) */
+function is_timed_single(event: SpanLike) {
+  return event.all_day === false && event.start_date === event.end_date;
+}
+
+/** 한 주 안의 일정 막대 배치. 여러 날 일정은 이어진 막대 하나, 겹치면 아래 줄로.
+ *  하루 안의 시간 일정은 그날의 막대(종일·여러 날)보다 항상 아래, 시작 시간 순서 (2026-12-09 담당자 요청: 날마다 위아래가 섞이지 않게) */
 export function layout_week<T extends SpanLike>(week: string[], events: T[]): WeekSegment<T>[] {
   const week_start = week[0];
   const week_end = week[6];
-  const in_week = events
-    .filter((event) => event.start_date <= week_end && event.end_date >= week_start)
+  const in_week = events.filter((event) => event.start_date <= week_end && event.end_date >= week_start);
+  const bars = in_week
+    .filter((event) => !is_timed_single(event))
     .sort((a, b) => {
       if (a.start_date !== b.start_date) return a.start_date < b.start_date ? -1 : 1;
       return diff_days(b.start_date, b.end_date) - diff_days(a.start_date, a.end_date);
     });
   const lane_ends: number[] = [];
-  return in_week.map((event) => {
+  // 날짜(열)마다 막대가 차지한 가장 아래 줄 다음 줄: 시간 일정은 여기부터 쌓는다
+  const next_lane = [0, 0, 0, 0, 0, 0, 0];
+  const placed = bars.map((event) => {
     const start = event.start_date < week_start ? week_start : event.start_date;
     const end = event.end_date > week_end ? week_end : event.end_date;
     const start_col = diff_days(week_start, start);
@@ -217,6 +280,7 @@ export function layout_week<T extends SpanLike>(week: string[], events: T[]): We
     } else {
       lane_ends[lane] = end_col;
     }
+    for (let col = start_col; col <= end_col; col += 1) next_lane[col] = Math.max(next_lane[col], lane + 1);
     return {
       event,
       start_col,
@@ -226,6 +290,21 @@ export function layout_week<T extends SpanLike>(week: string[], events: T[]): We
       continues_after: event.end_date > week_end,
     };
   });
+  const timed = in_week
+    .filter(is_timed_single)
+    .sort((a, b) => {
+      if (a.start_date !== b.start_date) return a.start_date < b.start_date ? -1 : 1;
+      const a_time = a.start_time ?? "";
+      const b_time = b.start_time ?? "";
+      return a_time < b_time ? -1 : a_time > b_time ? 1 : 0;
+    })
+    .map((event) => {
+      const col = diff_days(week_start, event.start_date);
+      const lane = next_lane[col];
+      next_lane[col] += 1;
+      return { event, start_col: col, span: 1, lane, continues_before: false, continues_after: false };
+    });
+  return [...placed, ...timed];
 }
 
 /** 표시 줄 수를 넘는 일정 개수 (날짜별) */
@@ -349,6 +428,8 @@ export function select_upcoming<T extends TimedSpan>(events: T[], today: string,
       days_until_start: Math.max(0, diff_days(today, span.start_key)),
       days_until_end: Math.max(0, diff_days(today, span.end_key)),
     }));
+  // 그날 시작하는 시간 일정은 "10:00" 같은 시작 시간(글자 순서 = 시간 순서), 종일·전날부터 이어지는 일정은 그 뒤로 가도록 "~"
+  const clock_rank = (row: (typeof rows)[number]) => (row.status !== "ongoing" && !row.event.all_day && row.event.start_time ? row.event.start_time : "~");
   // 아직 남은 일정: 진행 중은 오늘 시작한 것으로 보고 가까운 순, 같은 날이면 먼저 끝나는 일정 우선. 한도(limit)는 이 일정들만 쓴다
   const active = rows
     .filter((row) => row.status !== "ended")
@@ -356,6 +437,10 @@ export function select_upcoming<T extends TimedSpan>(events: T[], today: string,
       const ka = a.status === "ongoing" ? today : a.start_key;
       const kb = b.status === "ongoing" ? today : b.start_key;
       if (ka !== kb) return ka < kb ? -1 : 1;
+      // 같은 날 안에서는 시간이 정해진 일정이 위(시작 시간 순), 종일·이어지는 일정은 그 아래 (2026-12-10 담당자 요청)
+      const ta = clock_rank(a);
+      const tb = clock_rank(b);
+      if (ta !== tb) return ta < tb ? -1 : 1;
       return a.end_key < b.end_key ? -1 : a.end_key > b.end_key ? 1 : 0;
     })
     .slice(0, limit);

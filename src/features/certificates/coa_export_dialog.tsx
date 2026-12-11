@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { CoaDialog } from "./coa_dialog";
 import { clean_file_base, download_docx, open_print, type ExportData } from "./coa_export";
+import { fill_scale } from "./coa_page_lines";
 import styles from "./coa.module.css";
 
 export type ExportKind = "docx" | "pdf";
@@ -18,8 +19,14 @@ export function useExportName() {
   const [name, set_name] = useState("");
   const cleaned = clean_file_base(name);
 
+  // 원본 쪽 채우기 배율을 재서 PDF·Word에만 적용 (2026-12-11 담당자 요청, 편집 화면은 그대로). 못 재면 1
+  const with_fill = async (next: ExportData): Promise<ExportData> => ({ ...next, size_scale: await fill_scale(next.blocks, next.target_lang) });
+
   const export_as = (kind: ExportKind, next: ExportData) => {
-    if (kind === "pdf") return open_print(next);
+    if (kind === "pdf") {
+      void with_fill(next).then(open_print);
+      return;
+    }
     set_name(next.file_base);
     set_data(next);
   };
@@ -27,7 +34,7 @@ export function useExportName() {
   const finish = () => {
     if (!data || !cleaned) return;
     set_data(null);
-    download_docx({ ...data, file_base: cleaned });
+    void with_fill({ ...data, file_base: cleaned }).then(download_docx);
   };
 
   const node = data ? (

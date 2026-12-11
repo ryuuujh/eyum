@@ -11,6 +11,7 @@ import { ReviewHistory } from "./review_history";
 import { useReviewAccount, type ReviewAccount } from "./use_review_account";
 import { expire_entry, note_user_edit, note_user_step, note_view, pick_product, start_nav, steps, type ScreenNav } from "./review_nav";
 import type { FlowStage } from "./review_flow";
+import type { ReviewReferences } from "./screening";
 import styles from "./regulations.module.css";
 
 type ProductOption = { code: string; name_ko: string };
@@ -34,7 +35,8 @@ function option_label(item: ProductOption, same_name: boolean) {
 //   - 제품마다 검토(RegulationReview)를 마운트해 둬 답·단계·질문을 보관하고, 열린 제품만 그린다.
 //   - 제품을 바꾸면 enter 명령, 단계 탭을 누르면 step 명령을 그 제품의 검토에 등록된 함수로 바로 넘긴다(이벤트 처리 안).
 //     검토는 진행 초안을 다 불러온 뒤에 명령을 적용한다(불러오는 동안의 빈 ① 상태가 저장된 초안을 덮어쓰지 않게). 그동안 단계 탭은 누를 수 없다.
-function ScreeningList({ products, country, account, opened_code, nav }: {
+function ScreeningList({ products, country, account, opened_code, nav, references }: {
+  references?: ReviewReferences;
   products: ProductOption[]; country?: Country; account: ReviewAccount; opened_code: string;
   nav: {
     entry: StepCommand | null; register: (code: string, handler: (command: StepCommand) => void) => () => void; step: (stage: FlowStage) => void;
@@ -43,7 +45,7 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
   };
 }) {
   const active = products.find((item) => item.code === opened_code) ?? products[0];
-  const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country);
+  const { detail_for, sg_view_for, reload_detail, retry_hs } = useSelectedScreening(country ? products : [], country, references);
   const active_detail = detail_for(active.code);
   // 싱가포르 ‘다음 질문’ 요청 보관소: 제품코드 + 사실표가 키라 제품끼리 결과를 섞지 않는다(sg_pick_store.ts).
   const picks = useSgPickStore();
@@ -117,7 +119,9 @@ function ScreeningList({ products, country, account, opened_code, nav }: {
 }
 
 // 계정이 바뀌면 key로 새로 만든다(이전 사용자의 답·이력·화면 이동 기록이 남지 않게). 렌더링 시험이 목록 상태를 직접 넣어 그린다.
-export function RegulationsWorkspace({ list, retry, country, account }: { list: ListState; retry: () => void; country?: Country; account: ReviewAccount }) {
+export function RegulationsWorkspace({ list, retry, country, account, references }: {
+  list: ListState; retry: () => void; country?: Country; account: ReviewAccount; references?: ReviewReferences | null;
+}) {
   const product_link = workspace_href("/products", country);
   const products = list.status === "ready" ? list.products : [];
   const [opened, set_opened] = useState<string | null>(null);
@@ -174,6 +178,11 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
   function user_edit() { nav.current = note_user_edit(nav.current); }
 
   function body() {
+    if (references === null) return <section role="alert" className={styles.card}>
+      <h2>검토에 필요한 규제 자료를 불러오지 못했어요</h2>
+      <p>새 검토를 시작하려면 다시 불러와 주세요. 저장한 결과는 보관함에서 열 수 있어요.</p>
+      <a href={workspace_href("/regulations", country)}>다시 불러오기</a>
+    </section>;
     if (list.status === "loading") return <p role="status" className={styles.card}>수출할 제품을 불러오는 중입니다.</p>;
     if (list.status === "failed") return <div role="alert" className={styles.card}>
       <h2>제품 목록을 불러오지 못했습니다</h2>
@@ -187,7 +196,7 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
       <p className={styles.note}>제품 관리에서 ‘수출할 제품’을 체크하면 이곳에서 검토를 시작해요.</p>
       <div className={styles.actions}><Link href={product_link}>제품 관리에서 선택하기</Link></div>
     </section>;
-    return <ScreeningList products={products} country={country} account={account} opened_code={opened_code}
+    return <ScreeningList products={products} country={country} account={account} opened_code={opened_code} references={references}
       nav={{ entry, register, step, report, user_step, user_edit, reported: reported?.code === opened_code ? reported : null, ready_session }} />;
   }
 
@@ -210,7 +219,7 @@ export function RegulationsWorkspace({ list, retry, country, account }: { list: 
   </div>;
 }
 
-export function SelectedProducts({ country }: { country?: Country }) {
+export function SelectedProducts({ country, references }: { country?: Country; references?: ReviewReferences | null }) {
   // 계정 저장(진행 초안·내 검토 이력). 사용자가 바뀌면 key가 달라져 검토 목록과 이력 창을 새로 만든다(이전 사용자의 답·이력이 남지 않게).
   const account = useReviewAccount();
   const [attempt, set_attempt] = useState(0);
@@ -229,6 +238,6 @@ export function SelectedProducts({ country }: { country?: Country }) {
     return () => controller.abort();
   }, [attempt]);
 
-  return <RegulationsWorkspace key={account.key} list={list} country={country} account={account}
+  return <RegulationsWorkspace key={account.key} list={list} country={country} account={account} references={references}
     retry={() => { set_list({ status: "loading" }); set_attempt((n) => n + 1); }} />;
 }

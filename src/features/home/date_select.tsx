@@ -10,10 +10,9 @@
 // 값을 비워 저장할 때 날짜 오류로 막는다(예전 값이 몰래 저장되지 않게). 종료일이 시작일보다 앞이면 그대로 넘겨 저장 때 안내한다.
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
-import { place_popup } from "./popup_place";
 import { add_days, build_month_grid, diff_days, format_date_ko, parse_date_key, shift_month, to_date_key, today_key, type MonthRef } from "./home_time";
 
-const panel_height = 330;
+const min_panel_width = 200; // 달력이 들어가는 최소 폭 (칸이 이보다 좁을 때만)
 const weekday_names = ["일", "월", "화", "수", "목", "금", "토"];
 const date_re = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -70,6 +69,12 @@ export function DateSelect({
   const draft_ref = useRef<string | null>(null);
   // 치기 시작하기 전 값 (Esc로 친 글자를 버리면 이 값으로 되돌린다. 못 알아들은 글자로 값이 비워진 뒤에도)
   const before_ref = useRef<string | null>(null);
+  // 방금 닫은 달력이 곧바로 다시 열리지 않게 (2026-12-10): 이름표를 눌러 닫으면 그 클릭이 칸으로 전달되고,
+  // 다른 창에 갔다 오면 칸이 다시 포커스를 받아 달력이 도로 열리던 것을 막는다. 칸을 직접 누르거나 글자를 치면 바로 열린다
+  const skip_label_click = useRef(false);
+  const skip_refocus = useRef(false);
+  // 칸을 누르기 시작할 때 달력이 이미 열려 있었는지 (열린 상태에서 다시 누르면 닫기)
+  const open_at_down = useRef(false);
   const set_draft = (next: string | null) => {
     if (next !== null && draft_ref.current === null) before_ref.current = value;
     if (next === null) before_ref.current = null;
@@ -80,11 +85,9 @@ export function DateSelect({
   const [active, set_active] = useState("");
   const [month, set_month] = useState<MonthRef>(() => month_of_key(date_re.test(value) ? value : today_key()));
   const today = today_key();
-  // 늘 6주를 보여 준다 (달마다 줄 수가 달라 달력 크기가 바뀌지 않게, 브라우저 기본 달력과 같음)
-  const days = useMemo(() => {
-    const first = build_month_grid(month)[0][0];
-    return Array.from({ length: 42 }, (_, index) => add_days(first, index));
-  }, [month]);
+  // 그 달 날짜가 있는 주만 보여 준다 (2026-12-11 담당자 요청 — 다음 달 날짜뿐인 맨 아래 줄은 달력만 길게 해서 뺌. 달마다 4~6줄,
+  // 위 [‹ ›]·요일 줄은 그대로라 달을 넘길 때 단추 자리는 안 바뀌고 아래 끝만 오르내린다)
+  const days = useMemo(() => build_month_grid(month).flat(), [month]);
   const valid_min = min && date_re.test(min) ? min : null;
   // 연도 없이 친 날짜('12/7')를 어느 해로 볼지 정하는 기준 날짜
   const base = date_re.test(value) ? value : today;
@@ -94,11 +97,14 @@ export function DateSelect({
     const panel = panel_ref.current;
     const input = input_ref.current;
     if (!panel || !input) return;
-    // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
+    // 늘 칸 바로 아래에, 칸과 같은 폭으로 연다 (2026-12-09: 시작·종료 날짜 달력이 서로 다른 방향으로 열리던 것을 통일).
+    // 아래 자리가 달력 높이보다 좁으면 그 자리만큼만 열고 달력 안에서 스크롤
     const rect = input.getBoundingClientRect();
-    const spot = place_popup(input, { width: 264, height: Math.max(panel_height, panel.offsetHeight) }, Math.min(rect.left, window.innerWidth - 272));
-    panel.style.left = `${spot.left}px`;
-    panel.style.top = `${spot.top}px`;
+    const width = Math.max(rect.width, min_panel_width);
+    panel.style.width = `${width}px`;
+    panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    panel.style.top = `${rect.bottom + 4}px`;
+    panel.style.maxHeight = `${Math.max(160, window.innerHeight - rect.bottom - 12)}px`;
   }
 
   function open_list() {
@@ -157,13 +163,40 @@ export function DateSelect({
       const target = event.target as Node;
       // 바깥을 누르면(예: [저장]) 친 글자를 버리지 않고 반영한 뒤 닫는다
       if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
+        // 이 칸의 이름표를 누른 것이면 뒤따르는 클릭이 칸으로 전달되어도 다시 열지 않는다 (이름표로 닫기)
+        if (target instanceof Element && target.closest("label")?.htmlFor === id) {
+          skip_label_click.current = true;
+          window.setTimeout(() => {
+            skip_label_click.current = false;
+          }, 600);
+        }
         settle();
         close_list();
       }
     };
+    // 브라우저 밖(다른 창·다른 프로그램)을 누르면 닫는다. 친 글자는 그대로 두고, 돌아왔을 때 달력이 도로 열리지 않게 한다
+    const on_window_blur = () => {
+      skip_refocus.current = document.activeElement === input_ref.current;
+      close_list();
+    };
     document.addEventListener("mousedown", on_down);
-    return () => document.removeEventListener("mousedown", on_down);
+    window.addEventListener("blur", on_window_blur);
+    return () => {
+      document.removeEventListener("mousedown", on_down);
+      window.removeEventListener("blur", on_window_blur);
+    };
   });
+
+  // 돌아온 뒤 칸이 포커스를 다시 받지 않은 경우(다른 곳을 눌러 돌아옴)에는 표시를 지운다
+  useEffect(() => {
+    const on_window_focus = () => {
+      window.setTimeout(() => {
+        skip_refocus.current = false;
+      }, 0);
+    };
+    window.addEventListener("focus", on_window_focus);
+    return () => window.removeEventListener("focus", on_window_focus);
+  }, []);
 
   const shown = draft ?? (date_re.test(value) ? format_date_ko(value, true) : "");
   // 종료 날짜 칸: 시작 ~ 고른 날(또는 키보드로 가리킨 날)을 옅게 잇는다
@@ -184,8 +217,28 @@ export function DateSelect({
         className={`${styles.input} ${styles.date_input}`}
         value={shown}
         placeholder="예: 2026-12-07"
-        onFocus={open_list}
-        onClick={open_list}
+        onFocus={() => {
+          // 다른 창에 갔다 돌아와 다시 받은 포커스면 열지 않는다
+          if (skip_refocus.current) skip_refocus.current = false;
+          else if (!skip_label_click.current) open_list();
+        }}
+        onMouseDown={(e) => {
+          open_at_down.current = open;
+          // 달력이 열린 채 칸을 누르거나(닫기) 빠르게 두 번 누르면 글자가 파랗게 선택되지 않게 (2026-12-11 담당자 요청)
+          if ((open || e.detail > 1) && document.activeElement === e.currentTarget) e.preventDefault();
+        }}
+        onClick={() => {
+          // 이름표를 눌러 닫은 바로 그 클릭(이름표가 칸으로 전달한 것)만 건너뛴다
+          if (skip_label_click.current) skip_label_click.current = false;
+          // 열려 있을 때 칸을 다시 누르면 닫는다 (2026-12-11 담당자 요청 — 일정 유형 칸처럼). 친 글자는 반영
+          else if (open_at_down.current) {
+            open_at_down.current = false;
+            settle();
+            close_list();
+            // 닫으면서 칸 선택도 풀어 파란 테두리를 끈다 (2026-12-11 담당자 요청). 다시 누르면 열림
+            input_ref.current?.blur();
+          } else open_list();
+        }}
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();
@@ -271,11 +324,8 @@ export function DateSelect({
             );
           })}
         </div>
-        <div className={styles.date_foot}>
-          <button type="button" className={styles.date_today} disabled={blocked(today)} onClick={() => commit(today)}>
-            오늘 · {format_date_ko(today)}
-          </button>
-        </div>
+        {/* 맨 아래 [오늘 · 날짜] 줄은 뺐다 (2026-12-11 담당자 요청 — 달력만 길어짐. 오늘은 초록 테두리로 보이고, 달력은 고른 날·오늘이 있는 달로 열림) */}
+
       </div>
     </div>
   );

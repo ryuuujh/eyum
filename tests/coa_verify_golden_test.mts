@@ -12,7 +12,7 @@
 // 규칙을 바꿔 결과가 달라지면 이 파일에서 바로 드러난다. 새 실제 사례가 생기면 가상 문구로 바꿔 아래에 추가한다.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { absent_pages, check_against_source, insert_lost_line, insert_row, remove_row, verify_blocks, verify_pair, without_judgement_words, word_checks_enabled, type DocBlock, type VerifyIssue } from "../src/features/certificates/coa_document.ts";
+import { absent_pages, check_against_source, file_fix_key, insert_lost_line, insert_row, remove_row, verify_blocks, verify_pair, without_judgement_words, word_checks_enabled, type DocBlock, type VerifyIssue } from "../src/features/certificates/coa_document.ts";
 
 type Kind = VerifyIssue["kind"];
 type Case = { name: string; source: string; target: string; kinds?: Kind[]; fix?: string };
@@ -357,4 +357,15 @@ test("원본 전체: 판정이 바뀐 번역본도 낱말 기준 표시가 꺼�
   assert.deepEqual(verify_blocks(flipped, "fr").get("p3") ?? [], []);
   const number = document(rows.map((row) => row.map((cell_of) => ({ ...cell_of, target: cell_of.target.replace("0.02", "0.2") }))));
   assert.ok(check_against_source(source_text, number).count > 0);
+});
+
+// 칸에서 무시한 원본 파일 대조 경고 (2026-12-10): 현지 표기(0,2)처럼 일부러 다르게 적은 값은 무시하면 원본 대조에서도 빠지고, 값이 또 바뀌면 다시 걸린다
+test("원본 전체: 칸에서 무시한 고칠 곳은 원본 대조에서도 빠지고, 값이 또 바뀌면 다시 걸림", () => {
+  const source = "Lead (Pb) ≤ 0.2 mg/kg";
+  const block = (target: string, ignored?: string[]): DocBlock[] => [{ id: "b1", kind: "paragraph", source, target, ignored }];
+  const before = check_against_source(source, block("Plomb (Pb) ≤ 0,2 mg/kg"));
+  assert.equal(before.count, 1);
+  const keys = before.fixes.map((fix) => file_fix_key(fix.text));
+  assert.equal(check_against_source(source, block("Plomb (Pb) ≤ 0,2 mg/kg", keys)).count, 0);
+  assert.equal(check_against_source(source, block("Plomb (Pb) ≤ 0,3 mg/kg", keys)).count, 1);
 });

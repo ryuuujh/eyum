@@ -23,6 +23,9 @@ export function sg_hs_view(hs6: string | null, lookup: SgHsLookup | "loading" | 
     return { kind: "request_failed", title: "후보 조회 요청이 실패했습니다", note: "잠시 후 다시 시도하세요. 후보가 없다는 뜻이 아닙니다." };
   }
   if (lookup.status === "unavailable") {
+    if (lookup.reason === "database_unavailable") {
+      return { kind: "unavailable", title: "후보 자료를 읽을 수 없습니다", note: "팀 DB의 싱가포르 HS 자료를 확인해 주세요." };
+    }
     return { kind: "unavailable", title: "후보 자료를 읽을 수 없습니다",
       note: lookup.reason === "file_missing"
         ? "로컬 ‘HS codes only’ 자료(private_data/sg_hs/sg_hs_codes.json)가 없습니다. 후보가 없다는 뜻이 아닙니다."
