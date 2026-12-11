@@ -125,7 +125,8 @@ export function LoginChecking() {
   );
 }
 
-export function LoginCheckFailed() {
+/** on_retry는 화면을 새로 고치지 않고 다시 확인한다(작성 중이던 내용 보존). 확인 중에는 login_gate가 확인 중 화면으로 바꾼다 */
+export function LoginCheckFailed({ on_retry }: { on_retry: () => void }) {
   return (
     <LoginFrame>
       <div className={styles.heading}>
@@ -133,7 +134,7 @@ export function LoginCheckFailed() {
         <p role="alert">잠시 후 다시 시도</p>
       </div>
       <div className={styles.form}>
-        <button className={styles.submit} type="button" onClick={() => window.location.reload()}>다시 시도</button>
+        <button className={styles.submit} type="button" onClick={on_retry}>다시 시도</button>
       </div>
     </LoginFrame>
   );

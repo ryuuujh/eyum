@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 // position: 직급(예: 대리). 관리자가 Supabase 계정 정보(app_metadata 또는 user_metadata의 position)에 넣는다. 없으면 빈 글자.
 type AccountProfile = { name: string; position: string; team: string; email: string };
@@ -22,6 +22,8 @@ type AccountContext = AccountState & {
   sign_in: (email: string, password: string) => Promise<void>;
   sign_out: () => Promise<void>;
   change_password: (current_password: string, new_password: string) => Promise<void>;
+  /** 로그인 상태 확인이 실패했을 때 화면을 새로 고치지 않고 다시 확인한다 */
+  recheck: () => Promise<void>;
 };
 
 const account_context = createContext<AccountContext | null>(null);
@@ -138,13 +140,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     status: configured ? "loading" : "unconfigured",
   });
 
+  // 다시 확인하는 함수는 아래 effect 안의 값(revision 등)을 쓰므로 ref로 꺼내 둔다.
+  const recheck_ref = useRef<(() => Promise<void>) | undefined>(undefined);
+  const recheck = useCallback(() => recheck_ref.current?.() ?? Promise.resolve(), []);
+
   useEffect(() => {
     if (!configured) return;
     let revision = 0;
     let verified_user_id: string | undefined;
     let active = true;
 
-    async function verify_user(access_token: string, request_revision: number) {
+    async function verify_user(access_token: string, request_revision: number, retried = false) {
       try {
         const { data, error } = await get_client().auth.getUser(access_token);
         if (!active || request_revision !== revision) return;
@@ -158,10 +164,40 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         set_account({ profile: account_profile(data.user), user_id: data.user.id, status: "ready" });
       } catch {
         if (!active || request_revision !== revision) return;
+        // 이미 확인된 계정의 재확인이 한 번 실패하면(잠깐의 네트워크 문제 등) 화면을 막기 전에 조용히 한 번 더 확인한다.
+        if (verified_user_id && !retried) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (!active || request_revision !== revision) return;
+          await verify_user(access_token, request_revision, true);
+          return;
+        }
         verified_user_id = undefined;
         set_account({ profile: null, user_id: null, status: "error" });
       }
     }
+
+    // 12/11 PR #58 리뷰: 확인 실패 화면의 [다시 시도]. 페이지를 새로 고치지 않아 탭에서 작성 중이던 내용이 남는다.
+    recheck_ref.current = async () => {
+      const request_revision = ++revision;
+      set_account({ profile: null, user_id: null, status: "loading" });
+      try {
+        const { data, error } = await get_client().auth.getSession();
+        // 토큰이 새로 발급되면 onAuthStateChange가 revision을 올리고 직접 확인하므로 여기서는 그만둔다.
+        if (!active || request_revision !== revision) return;
+        if (error) throw error;
+        if (!data.session) {
+          verified_user_id = undefined;
+          write_access_cookie(undefined);
+          set_account({ profile: null, user_id: null, status: "ready" });
+          return;
+        }
+        write_access_cookie(data.session.access_token, data.session.expires_at);
+        await verify_user(data.session.access_token, request_revision);
+      } catch {
+        if (!active || request_revision !== revision) return;
+        set_account({ profile: null, user_id: null, status: "error" });
+      }
+    };
 
     try {
       const { data } = get_client().auth.onAuthStateChange((event, session) => {
@@ -191,7 +227,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <account_context.Provider value={{ ...account, sign_in, sign_out, change_password }}>
+    <account_context.Provider value={{ ...account, sign_in, sign_out, change_password, recheck }}>
       {children}
     </account_context.Provider>
   );
