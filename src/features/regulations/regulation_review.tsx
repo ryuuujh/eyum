@@ -28,6 +28,8 @@ import {
 
 import { bundled_fr_reference, type FrReference } from "./fr_reference";
 import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
+import { FrCnPanel, FrCnSummary, request_fr_cn } from "./fr_cn_panel";
+import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
@@ -977,7 +979,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const stage: FlowStage = flow.view;
   // 후보 목록 패널은 이 제품이 화면에 보이고 ① 단계일 때만 열린다. 제품·국가·HS가 바뀌거나 단계를 떠나면 접힌 상태로 돌아간다
   // (렌더 중 상태 조정). 그래서 다시 돌아와도 이전에 펼친 목록이 따라오지 않는다.
-  const hs_list_key = sg_hs_list_key(country.code, product.code, sg_view);
+  const fr_hs = country.code === "fr" && active && stage === "hs" ? product.hs6 : null;
+  const fr_candidates = useRequests(fr_hs ? [fr_hs] : [], request_fr_cn);
+  const fr_response = fr_hs ? fr_candidates.results.get(fr_hs) : undefined;
+  const fr_rows = fr_response?.status === "ready" ? fr_response.value : undefined;
+  const hs_list_key = fr_rows?.length ? `fr:${product.code}:${fr_hs}` : sg_hs_list_key(country.code, product.code, sg_view);
   const hs_list_now = sg_hs_list_open(hs_list, hs_list_key, active && stage === "hs");
   if (hs_list.open && !hs_list_now) set_hs_list({ key: hs_list_key, open: false });
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
@@ -1276,6 +1282,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             {hs_state !== "confirmed" && <p className={styles.next_hint} data-hs-hint>{hs_hint}</p>}
           </div>
           <aside className={styles.aside}>
+            {country.code === "fr" && <FrCnSummary rows={fr_rows} hs6={product.hs6} failed={fr_response?.status === "failed"}
+              retry={() => { if (fr_hs) fr_candidates.reload(fr_hs); }} ids={sg_hs_ids} open={hs_list_now} toggle={toggle_hs_list} />}
             {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} open={hs_list_now}
               toggle={toggle_hs_list} ids={sg_hs_ids} />}
             {product.process_example ? <>
@@ -1284,13 +1292,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
               {product.steam_parts.map((part) => <p key={part.question_id} data-steam-record>제품 관리 · {steam_part_label(product, part)} 공장 증숙 여부 · {steam_label(part.steamed)}</p>)}
               <p>{code.title}</p>
               <p>{code.reason}</p>
-            </> : product.hs6 ? (country.code === "sg" ? null : <>
-              <h4>현지 품목 분류 확인 필요</h4>
-              <p>HS {product.hs6}에 대응하는 {country.name} 세부 분류는 현지 자료로 확인하세요.</p>
-            </>) : <>
+            </> : product.hs6 || country.code === "fr" ? null : <>
               <h4>먼저 확인할 자료</h4>
-              <p>{country.code === "sg" ? "싱가포르는 HS 8자리와 관할기관(CA)을 확인합니다."
-                : `프랑스는 EU CN 8자리와 TARIC 10자리를 확인합니다. ${hs_country_notice.fr}`}</p>
+              <p>싱가포르는 HS 8자리와 관할기관(CA)을 확인합니다.</p>
             </>}
             <a href={official.url} target="_blank" rel="noreferrer">{official.name} ↗</a>
           </aside>
@@ -1307,7 +1311,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         {account_note}
       </div>
       {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(기본 서류·제품 관리·다음)은 펼쳐도 같은 자리다. */}
-      {hs_list_key !== null && <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />}
+      {hs_list_key !== null && (country.code === "fr" && fr_rows
+        ? <FrCnPanel rows={fr_rows} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />
+        : <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />)}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
