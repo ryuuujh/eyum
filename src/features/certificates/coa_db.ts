@@ -17,6 +17,15 @@ import type { CoaOriginal, CoaStatus, CoaTranslation, HistoryEntry, ReadMethod }
 export class CoaStoreError extends Error {}
 /** 로그인하지 않아 팀 보관함을 읽거나 쓸 수 없음 */
 export class CoaLoginRequired extends CoaStoreError {}
+/**
+ * 일을 시작한 계정과 쓰는 순간의 계정이 다르거나 계정을 확인할 수 없어 쓰지 않음 (PR #56 4차 리뷰 — 다른 화면으로 옮겨 간 뒤 끝난 AI 번역을
+ * 저장하는 도중에 계정이 바뀌면 앞 계정의 번역이 새 계정의 초안으로 들어갈 수 있었음)
+ */
+export class CoaAccountChanged extends CoaStoreError {
+  constructor() {
+    super("작업 중에 계정이 바뀌어 저장하지 않았습니다.");
+  }
+}
 
 export const coa_bucket = "coa_files";
 /** 버킷·표가 받는 파일 형식 (마이그레이션과 같은 목록) */
@@ -142,6 +151,21 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
     const meta = (user.user_metadata ?? {}) as Row;
     const name = [meta.display_name, meta.full_name, meta.name].map((value) => text(value).trim()).find(Boolean) ?? "";
     return { db, user_id: user.id, name };
+  }
+
+  /**
+   * expected(일을 시작한 계정 ID)가 주어지면, 지금 로그인한 계정이 그 계정일 때만 지나간다. 다르거나 확인할 수 없으면(로그아웃·오류·빈 값) CoaAccountChanged.
+   * 쓰기 요청 바로 앞마다 부른다. 주어지지 않으면(undefined) 확인하지 않는다 (담당자가 직접 누른 저장)
+   */
+  async function same_account(expected: string | null | undefined) {
+    if (expected === undefined) return;
+    let now: string | null = null;
+    try {
+      now = (await get_client()?.auth.getSession())?.data.session?.user.id ?? null;
+    } catch {
+      now = null;
+    }
+    if (!expected || now !== expected) throw new CoaAccountChanged();
   }
 
   async function send(request: PromiseLike<Result>, fallback: string): Promise<unknown> {
@@ -408,8 +432,11 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
      * 번역본 저장 (없으면 추가, 있으면 고침). 검수 완료로 저장하면 먼저 내용을 저장한 뒤 검수 완료 함수를 부른다.
      * reviewed_file_id: 검수한 사람이 화면에서 대조한 원본 파일 ID (그사이 원본 파일이 바뀌었으면 DB가 거절)
      */
-    async save_translation(record: CoaTranslation, reviewed_file_id: string | null): Promise<CoaTranslation> {
+    async save_translation(record: CoaTranslation, reviewed_file_id: string | null, expected_user?: string | null): Promise<CoaTranslation> {
+      // expected_user: 이 저장을 시작한 계정 (끝난 AI 번역의 백그라운드 저장). 처음과 쓰기 요청 바로 앞마다 확인한다
+      await same_account(expected_user);
       const me = await session();
+      if (expected_user !== undefined && me.user_id !== expected_user) throw new CoaAccountChanged();
       const name_of = namer(me);
       const fallback = "번역본을 저장하지 못했습니다. 다시 시도해 주세요.";
       const gone = "그사이 삭제된 번역본입니다. 저장되지 않았습니다. 새로고침해 주세요.";
@@ -426,6 +453,7 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
         // 검수 완료 전 임시 저장: 번역 칸은 저장하고, 작업 기록('검수 완료' 줄)과 상태는 검수 완료 함수가 정한다
         if (approving) delete fields.history;
         else fields.status = record.status;
+        await same_account(expected_user);
         const row = await send(db_update(me.db, "coa_translations", fields, target).eq("shared", false).eq("created_by", me.user_id).select("id").maybeSingle(), fallback);
         return Boolean(row);
       };
@@ -434,6 +462,7 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
         // 검수 완료로 처음 저장: 이번 저장의 작업 기록 줄('… → 검수 완료', 맨 끝)은 검수 완료 함수가 성공할 때만 적힌다
         // (2차 리뷰 — 검수가 실패해도 임시 저장본 작업 기록에 '검수 완료'가 남았음)
         if (approving && Array.isArray(fields.history)) fields.history = fields.history.slice(0, -1);
+        await same_account(expected_user);
         await send(
           me.db.from("coa_translations").insert({ id: target, original_id: record.original_id, target_lang: record.target_lang, ...fields, status: approving ? "draft" : record.status }).select("id").single(),
           fallback,
@@ -467,6 +496,7 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
         // 내 임시 저장본을 저장한 결과에 덮어쓰고(없으면 이 번역본이 저장한 결과가 됨) 임시 저장본은 삭제 표시된다 (DB 함수가 한 번에)
         const draft_id = id;
         let published: unknown;
+        await same_account(expected_user);
         try {
           published = await send(
             me.db.rpc("coa_approve_translation", { p_id: draft_id, p_blocks: record.blocks, p_file_id: reviewed_file_id, p_pages_confirmed: record.pages_confirmed ?? [], p_history: record.history }),
@@ -500,8 +530,10 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
     },
 
     /** 번역본의 일부만 바꾼다 (DB의 최신 값 기준, 지워졌으면 null). 검수 완료로는 바꿀 수 없다(save_translation) */
-    async update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>): Promise<CoaTranslation | null> {
+    async update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>, expected_user?: string | null): Promise<CoaTranslation | null> {
+      await same_account(expected_user);
       const me = await session();
+      if (expected_user !== undefined && me.user_id !== expected_user) throw new CoaAccountChanged();
       const name_of = namer(me);
       const found = await read_translation(me.db, id, name_of);
       if (!found) return null;
@@ -516,6 +548,7 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
       // 읽을 때 내 임시 저장본이었으면 쓰는 순간에도 내 임시 저장본일 때만 (그사이 저장한 결과가 됐으면 고치지 않음 → null)
       const update = db_update(me.db, "coa_translations", fields, id);
       const guarded = found.shared === true ? update : update.eq("shared", false).eq("created_by", me.user_id);
+      await same_account(expected_user);
       const row = (await send(guarded.select(translation_columns).maybeSingle(), "번역본을 저장하지 못했습니다. 다시 시도해 주세요.")) as Row | null;
       if (!row) return null;
       on_changed();

@@ -21,7 +21,11 @@ export async function deliver_ai_result<T>(options: {
   show: (body: T) => void;
   store: (body: T, still_mine: () => Promise<boolean>) => Promise<"stored" | "skipped" | "account_changed">;
 }): Promise<AiDelivery> {
-  const still_mine = async () => (await options.who()) === options.started_by;
+  // 계정을 확인할 수 없으면(null) 같다고 보지 않는다 (PR #56 4차 리뷰)
+  const still_mine = async () => {
+    const now = await options.who();
+    return now !== null && now === options.started_by;
+  };
   // 준비하기 전에도 본다 (계정이 이미 바뀌었으면 원본 파일을 읽지 않는다)
   if (!(await still_mine())) return "account_changed";
   const body = await options.prepare();

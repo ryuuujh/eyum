@@ -4640,3 +4640,13 @@
   - `coa_workspace.tsx`: `run_ai_translate`가 응답 뒤 처리를 `deliver_ai_result`로. `store_finished_translation`은 끝난 AI 번역 적기·새 초안 저장 바로 앞에서 계정을 다시 확인. 원본 언어 채우기(`fill_source_lang`)도 첫 확인 뒤에 실행.
   - `tests/coa_ai_job_test.mts`(새 파일): 시험 4개.
 - **남은 점**: 확인과 DB 쓰기 사이의 아주 짧은 틈(확인 직후 계정 전환)은 화면 쪽에서 더 줄일 수 없음 — 팀 DB는 쓰는 순간의 로그인 계정으로 행을 만들고 행 보안으로 막음. 화면에 넣는 쪽은 확인 뒤 기다림 없이 바로 넣음. 실제 브라우저에서 계정을 바꿔 보는 확인은 하지 않음.
+
+## 2026-12-11 / PR #56 4차 리뷰: 백그라운드 저장에 시작한 계정 ID 전달, 삭제된 번역본 안내
+- **요청**: (리뷰어) "① 번역을 시작한 계정 ID를 저장 함수 끝까지 전달해서, 저장 도중 계정이 바뀌거나 계정을 확인할 수 없으면 기록을 멈춰 주세요. ② 저장 전에 대상 번역본이 삭제되면 지금은 '완료·다시 열어 적용'으로 나오는데, 이때는 저장되지 않았다고 안내해 주세요." + (담당자) CoA DB 담당자에게 요청할 메시지.
+- **바뀐 점**:
+  - `coa_db.ts`: `CoaAccountChanged` 오류. `save_translation`·`update_translation`에 `expected_user`(선택) — 처음과 쓰기 요청 바로 앞마다 지금 로그인 계정과 비교, 다르거나 확인할 수 없으면(로그아웃·오류·빈 값) 쓰지 않고 오류.
+  - `coa_storage.ts`: 두 함수가 `expected_user`를 팀 DB 함수로 넘김. 이 브라우저에 적는 끝난 AI 번역(`pending_set`)도 같은 확인(기록 키에 계정 ID가 들어가므로).
+  - `coa_workspace.tsx`: `store_finished_translation`이 시작한 계정 ID를 받아 저장 함수에 넘김(모르면 저장하지 않음), `CoaAccountChanged`면 '번역 중에 계정이 바뀌어…' 안내. 끝난 AI 번역을 적을 번역본이 그사이 삭제됐으면 '…삭제되어, 끝난 번역 결과는 저장되지 않았습니다' 안내.
+  - `coa_ai_job.ts`: 계정을 확인할 수 없으면(null) 같다고 보지 않음.
+  - 시험: `tests/coa_team_store_test.mts` 4개, `tests/coa_ai_job_test.mts` 1개.
+- **남은 점**: 마지막 확인과 DB 요청 사이의 틈은 화면 코드로 없앨 수 없음 — 새 초안 추가는 DB가 쓰는 순간의 로그인 계정으로 작성자를 정함(`coa_stamp_row`). DB에서 '보낸 작성자 ID가 로그인 계정과 다르면 거절'하도록 DB 담당자에게 요청하기로 함(메시지 전달, DB 변경은 하지 않음). ②의 화면 안내는 코드로만 확인.

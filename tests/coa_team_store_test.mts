@@ -2,7 +2,7 @@
 // node --import ./tests/ts_resolve_hook.mjs --test tests/coa_team_store_test.mts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CoaLoginRequired, CoaStoreError, create_coa_db } from "../src/features/certificates/coa_db.ts";
+import { CoaAccountChanged, CoaLoginRequired, CoaStoreError, create_coa_db } from "../src/features/certificates/coa_db.ts";
 import { pending_key, pending_of } from "../src/features/certificates/coa_pending.ts";
 
 type Row = Record<string, unknown>;
@@ -409,4 +409,65 @@ test("2차 리뷰: 새 초안의 검수가 실패하면 임시 저장본 작업 
   f.fail.rpc = undefined;
   const done = await db.save_translation({ ...seen, status: "approved", history: [...seen.history, entry] } as never, original.file_id!);
   assert.deepEqual([done.status, done.history.map((one) => one.action)], ["approved", [before.action, entry.action]]);
+});
+
+// ---- PR #56 4차 리뷰: 일을 시작한 계정 ID를 저장 함수 끝까지 넘겨, 쓰는 순간에 계정이 다르거나 확인할 수 없으면 쓰지 않는다 ----
+
+/** 계정 확인(getSession)이 n번째로 불릴 때 먼저 change를 실행한다 — 저장 도중(조회 뒤, 쓰기 바로 앞)에 계정을 바꾸는 흉내 */
+function during_save(f: ReturnType<typeof fake>, n: number, change: () => void) {
+  const auth = f.client.auth as { getSession: () => Promise<unknown> };
+  const real = auth.getSession;
+  let calls = 0;
+  auth.getSession = async () => {
+    calls += 1;
+    if (calls === n) change();
+    return real();
+  };
+}
+
+test("4차 리뷰: 새 초안 저장 도중(조회 뒤, 쓰기 직전) 계정이 바뀌면 쓰지 않는다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  // 처음 확인 → 로그인 정보 읽기 → (조회) → 쓰기 직전 확인: 세 번째에서 바뀜
+  during_save(f, 3, () => f.sign_in("u2", "유정현"));
+  await assert.rejects(db.save_translation(translation_of("t1", "o1") as never, null, "u1"), CoaAccountChanged);
+  assert.equal(f.tables.coa_translations.length, 0, "바뀐 계정의 초안으로 들어가지 않는다");
+  assert.ok(f.log.some((line) => line.startsWith("select coa_translations")), "조회까지는 진행된 뒤(저장 도중)에 멈췄다");
+  assert.ok(!f.log.some((line) => line.startsWith("insert coa_translations")));
+});
+
+test("4차 리뷰: 저장 도중 로그아웃해 계정을 확인할 수 없으면 쓰지 않고, 시작한 계정을 모르면(null) 처음부터 쓰지 않는다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  during_save(f, 3, () => f.sign_out());
+  await assert.rejects(db.save_translation(translation_of("t1", "o1") as never, null, "u1"), CoaAccountChanged);
+  assert.equal(f.tables.coa_translations.length, 0);
+  const g = fake();
+  const other = create_coa_db(() => g.client as never, () => {});
+  await other.register_original(original_of("o1") as never);
+  await assert.rejects(other.save_translation(translation_of("t1", "o1") as never, null, null), CoaAccountChanged);
+  assert.equal(g.tables.coa_translations.length, 0);
+});
+
+test("4차 리뷰: 일부만 고치기도 쓰기 직전에 계정이 바뀌면 고치지 않고, 계정이 그대로면 저장한다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  const saved = await db.save_translation(translation_of("t1", "o1") as never, null, "u1");
+  assert.equal(f.tables.coa_translations.length, 1, "계정이 그대로면 저장된다");
+  assert.equal((await db.update_translation(saved.id, () => ({ label: "그대로" }), "u1"))?.label, "그대로");
+  during_save(f, 3, () => f.sign_in("u2", "유정현"));
+  await assert.rejects(db.update_translation(saved.id, () => ({ label: "바뀐 계정" }), "u1"), CoaAccountChanged);
+  assert.equal(f.tables.coa_translations[0].label, "그대로");
+});
+
+test("4차 리뷰: 그사이 삭제된 번역본은 일부만 고치기가 null을 돌려준다 (화면은 '저장되지 않았습니다'로 안내)", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  const saved = await db.save_translation(translation_of("t1", "o1") as never, null);
+  await db.delete_translation(saved.id);
+  assert.equal(await db.update_translation(saved.id, () => ({}), "u1"), null);
 });

@@ -22,6 +22,7 @@ import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
 import { LanguageSelect } from "./coa_target_select";
 import {
+  CoaAccountChanged,
   CoaStoreError,
   file_pending,
   original_file,
@@ -537,7 +538,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   /** 화면이 바뀐 뒤 끝난 AI 번역 (지금 화면은 건드리지 않음): 저장된 번역본이 있으면 덮어쓰지 않고 '끝난 AI 번역'으로 적어 두고, 처음 번역이면 '임시 저장'으로 넣는다 */
   // still_mine: 번역을 요청한 계정이 지금도 로그인해 있는지 — 쓰기 바로 앞에서 다시 본다 (PR #56 3차 리뷰, coa_ai_job.ts)
-  async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }, still_mine: () => Promise<boolean>): Promise<"stored" | "skipped" | "account_changed"> {
+  async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }, still_mine: () => Promise<boolean>, started_by: string | null): Promise<"stored" | "skipped" | "account_changed"> {
+    // started_by: 번역을 시작한 계정 ID — 저장 함수 끝까지 넘겨, 쓰는 순간에 계정이 다르거나 확인할 수 없으면 저장소가 쓰지 않는다 (PR #56 4차 리뷰)
+    if (!started_by) return "account_changed";
+    try {
+      return await store_finished_as(job, body, still_mine, started_by);
+    } catch (failure) {
+      if (failure instanceof CoaAccountChanged) return "account_changed";
+      throw failure;
+    }
+  }
+
+  async function store_finished_as(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }, still_mine: () => Promise<boolean>, started_by: string): Promise<"stored" | "skipped" | "account_changed"> {
     if (!(await get_original(job.original.id))) {
       set_message({ kind: "error", text: `"${job.original.title}" 원본이 번역 중에 삭제되어, 끝난 번역 결과는 저장하지 않았습니다.` });
       return "skipped";
@@ -549,7 +561,13 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 끝난 번역은 pending_ai에만 적어 두고, 그 번역본을 다시 열면 [적용]·[버리기]를 고른다. 번역문·상태·수정 시각은 그대로
     if (existing) {
       if (!(await still_mine())) return "account_changed";
-      await update_translation(existing.id, () => ({ pending_ai: { blocks: body.blocks, model: body.model, at: now } }));
+      const written = await update_translation(existing.id, () => ({ pending_ai: { blocks: body.blocks, model: body.model, at: now } }), started_by);
+      // 그사이 그 번역본이 삭제됐으면 적히지 않는다: '완료 · 열어 적용'이 아니라 저장되지 않았다고 알린다 (PR #56 4차 리뷰)
+      if (!written) {
+        set_message({ kind: "error", text: `"${job.original.title}" ${language_label(job.lang)} 번역본이 번역 중에 삭제되어, 끝난 번역 결과는 저장되지 않았습니다. 필요하면 다시 번역해 주세요.` });
+        await refresh();
+        return "skipped";
+      }
       set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 저장된 번역본은 그대로 · 그 번역본을 열어 새 번역 적용 또는 버리기 선택` });
       await refresh();
       return "stored";
@@ -575,7 +593,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           history: [entry],
     };
     if (!(await still_mine())) return "account_changed";
-    await save_translation(record);
+    await save_translation(record, null, started_by);
     set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 그 번역본에 임시 저장(지금 화면에는 미반영) · 보관함에서 열어 확인` });
     return "stored";
   }
@@ -716,7 +734,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           // 완료 알림은 토스트 (2026-12-10 담당자 요청, 저장 버튼 옆 '저장 전' 칩은 같은 날 담당자 요청으로 뺌 — 저장할 것이 있으면 [임시저장]이 켜짐). 원본 언어를 AI가 정했으면 틀렸는지 봐야 하므로 그때만 위쪽 줄에 남긴다
           set_message(lang_note ? { kind: "ok", text: `AI 번역 초안 완성${lang_note}` } : { kind: "ok", text: "AI 번역 초안 완성", toast: true });
         },
-        store: (body, still_mine) => store_finished_translation(job, body, still_mine),
+        store: (body, still_mine) => store_finished_translation(job, body, still_mine, started_by),
       });
       if (delivered === "account_changed") set_message({ kind: "error", text: `"${job.original.title}" 번역 중에 계정이 바뀌어, 끝난 번역 결과는 넣지 않았습니다. 필요하면 다시 번역해 주세요.` });
     } catch (failure) {

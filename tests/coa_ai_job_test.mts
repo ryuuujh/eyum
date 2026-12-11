@@ -68,3 +68,10 @@ test("3차 리뷰: 계정이 그대로면 열려 있는 화면에는 넣고, 옮
   assert.deepEqual(away.state.written, ["u1이 요청한 번역"]);
   assert.deepEqual(away.state.shown, []);
 });
+
+test("4차 리뷰: 계정을 확인할 수 없으면(null) 시작한 계정도 null이어도 넣지 않는다", async () => {
+  const shown: string[] = [];
+  const result = await deliver_ai_result<string>({ started_by: null, who: async () => null, prepare: async () => "번역", on_screen: () => true, show: (body) => shown.push(body), store: async () => "stored" });
+  assert.equal(result, "account_changed");
+  assert.deepEqual(shown, []);
+});

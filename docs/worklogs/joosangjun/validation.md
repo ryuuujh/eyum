@@ -4241,3 +4241,13 @@
 - `node --import ./tests/ts_resolve_hook.mjs --test tests/coa_*_test.mts`: 148개 통과, 실패 0. 새 `tests/coa_ai_job_test.mts` 4개: 원본 파일·표 서식을 읽는 동안 계정 전환 → 화면에 넣지 않음 / 다른 화면으로 옮긴 뒤 초안에 쓰기 직전 계정 전환 → 쓰지 않음 / 읽는 동안 로그아웃, 응답 때 이미 바뀐 경우(원본 파일 읽지 않음) / 계정이 그대로면 화면에 넣거나 초안에 씀.
 - `npx tsc --noEmit -p .`(자동 생성 `.next` 제외), `npx eslint src/features/certificates` 통과.
 - 미검증: 실제 브라우저·실제 팀 DB에서 번역 중 계정 전환(시험은 순서를 정하는 함수만 가짜 계정으로 확인, `coa_workspace.tsx`의 연결은 타입 검사와 코드 읽기로만), 실제 AI 번역 한 번 돌려 보기.
+
+## 2026-12-11 / PR #56 4차 리뷰: 백그라운드 저장에 시작한 계정 ID 전달, 삭제된 번역본 안내
+- `node --import ./tests/ts_resolve_hook.mjs --test tests/coa_*_test.mts`: 153개 통과, 실패 0. 새 시험(가짜 Supabase, 실제 DB 연결 없음):
+  - 새 초안 저장 도중(조회 뒤, 쓰기 직전 확인에서) 계정 전환 → `CoaAccountChanged`, 추가된 행 0개, 조회 기록은 있고 추가 기록은 없음.
+  - 저장 도중 로그아웃 → 같은 오류·행 0개. 시작한 계정이 null이면 처음부터 쓰지 않음.
+  - 일부만 고치기: 계정이 그대로면 저장, 쓰기 직전 계정 전환이면 오류이고 값 그대로.
+  - 삭제된 번역본의 일부만 고치기는 null.
+  - `deliver_ai_result`: 계정을 확인할 수 없으면(null) 넣지 않음.
+- `npx tsc --noEmit -p .`(자동 생성 `.next` 제외), `npx eslint src/features/certificates` 통과.
+- 미검증: 실제 브라우저·실제 팀 DB에서의 계정 전환, 이 브라우저에 적는 끝난 AI 번역(`pending_set`)의 확인(IndexedDB라 시험 없음, 코드로만), 삭제된 번역본 안내 문구가 화면에 뜨는 모습(코드로만).

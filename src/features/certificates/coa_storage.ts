@@ -9,7 +9,7 @@
 //    전처럼 이 브라우저의 IndexedDB('eyum_coa')에 저장한다(team_mode = false, 다른 기기·팀원과 공유되지 않음).
 //  - '끝난 AI 번역'(pending_ai: 다른 화면에 가 있는 동안 끝나 아직 적용하지 않은 번역)은 팀 DB에 열이 없어 이 브라우저에만 둔다.
 import { account_client } from "../login_management/account_session";
-import { CoaLoginRequired, CoaStoreError, create_coa_db } from "./coa_db";
+import { CoaAccountChanged, CoaLoginRequired, CoaStoreError, create_coa_db } from "./coa_db";
 import type { DocBlock } from "./coa_document";
 import { pending_key, pending_of, type CoaPending, type PendingRecord } from "./coa_pending";
 
@@ -122,7 +122,7 @@ const db_name = "eyum_coa";
 const change_event = "eyum_coa:change";
 export const last_key = "eyum_coa:last";
 
-export { CoaLoginRequired, CoaStoreError };
+export { CoaAccountChanged, CoaLoginRequired, CoaStoreError };
 
 /** 팀 DB 연결 설정이 있으면 true (팀 보관함). 없으면 이 브라우저에 저장 */
 export const team_mode = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim());
@@ -213,8 +213,16 @@ async function pending_all(): Promise<Map<string, Pending>> {
   }
 }
 
-async function pending_set(id: string, pending: Pending | undefined) {
-  const user_id = await team.user_id();
+// expected_user: 일을 시작한 계정 (주어지면 그 계정으로 로그인해 있을 때만 적는다 — 기록 키에 계정 ID가 들어가므로, 확인 없이 적으면 바뀐 계정 것으로 적힌다)
+async function pending_set(id: string, pending: Pending | undefined, expected_user?: string | null) {
+  let user_id: string;
+  try {
+    user_id = await team.user_id();
+  } catch (failure) {
+    if (expected_user !== undefined) throw new CoaAccountChanged();
+    throw failure;
+  }
+  if (expected_user !== undefined && (!expected_user || user_id !== expected_user)) throw new CoaAccountChanged();
   const key = pending_key(user_id, id);
   if (pending) await run("translations", "readwrite", (s) => s.put({ id: key, original_id: "", pending_only: true, user_id, translation_id: id, pending_ai: pending } satisfies PendingRecord));
   else await run("translations", "readwrite", (s) => s.delete(key));
@@ -286,8 +294,12 @@ export async function update_original(id: string, change: (current: CoaOriginal)
   return next;
 }
 
-/** 번역본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null) */
-export async function update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>) {
+/**
+ * 번역본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null).
+ * expected_user: 이 일을 시작한 계정 ID (account_id() 값). 주어지면 쓰는 순간에도 그 계정일 때만 쓰고, 다르거나 확인할 수 없으면 CoaAccountChanged
+ * (PR #56 4차 리뷰). 이 브라우저 저장(team_mode 아님)은 계정이 없어 보지 않는다
+ */
+export async function update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>, expected_user?: string | null) {
   if (team_mode) {
     // 끝난 AI 번역(pending_ai)은 이 브라우저에, 나머지는 팀 DB에
     const pending = await pending_all();
@@ -299,11 +311,11 @@ export async function update_translation(id: string, change: (current: CoaTransl
         delete patch.pending_ai;
       }
       return patch;
-    });
+    }, expected_user);
     if (!next) return null;
     const found = pending_change as { value: Pending | undefined } | null;
     if (!found) return with_pending(next, pending);
-    await pending_set(id, found.value);
+    await pending_set(id, found.value, expected_user);
     notify();
     return found.value ? { ...next, pending_ai: found.value } : next;
   }
@@ -323,11 +335,12 @@ export async function list_translations(): Promise<CoaTranslation[]> {
 /**
  * 번역본 저장. 저장된 기록을 돌려준다 (팀 보관함은 DB가 정한 상태·사람·시각).
  * reviewed_file_id: 검수 완료로 저장할 때, 화면에서 대조한 원본 파일 ID (CoaOriginal.file_id). 브라우저 저장에는 쓰지 않는다
+ * expected_user: update_translation과 같음 (끝난 AI 번역의 백그라운드 저장에서 넘긴다)
  */
-export async function save_translation(translation: CoaTranslation, reviewed_file_id: string | null = null): Promise<CoaTranslation> {
+export async function save_translation(translation: CoaTranslation, reviewed_file_id: string | null = null, expected_user?: string | null): Promise<CoaTranslation> {
   if (team_mode) {
     const { pending_ai, ...record } = translation;
-    const stored = await team.save_translation(record, reviewed_file_id);
+    const stored = await team.save_translation(record, reviewed_file_id, expected_user);
     return pending_ai ? { ...stored, pending_ai } : stored;
   }
   await run("translations", "readwrite", (s) => s.put(translation));
