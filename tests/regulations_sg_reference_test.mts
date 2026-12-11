@@ -103,6 +103,7 @@ test('configured routes use database notices, report missing rules and require a
   const calls = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.equal(url.hostname, 'team.example.invalid');
+    if (url.searchParams.get('reference_key') === 'eq.confirmed_changes') return Response.json([]);
     assert.equal(url.searchParams.get('reference_key'), 'eq.rules');
     return Response.json(row === null ? [] : [row]);
   });

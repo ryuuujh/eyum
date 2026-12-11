@@ -2,6 +2,23 @@
 
 담당자 유정현 · 최종 수정일 2026-12-11
 
+### HOME 규정 변경 알림
+
+- 규제 담당자가 싱가포르·프랑스의 수입 요건 또는 제출 서류 변경을 공식 원문에서 확인한 뒤 팀 DB의 `regulation_reference_data`에 국가별로 등록한다. `reference_key = 'confirmed_changes'`의 JSON 배열이 입력이다. 이 키가 없으면 공지 0건이다. 기존 DB 관리 권한으로 등록하고 HOME과 규제 상세는 조회만 한다.
+- 각 원소에는 국가 안에서 변하지 않는 `id`(영문 소문자·숫자·밑줄), `status: "confirmed"`, `topic`(수입 요건은 `import_requirement`, 제출 서류는 `required_document`), `title`, `before`, `after`, `effective_on`(시행일), `confirmed_on`(실제 원문 대조일), `source_name`(문서명·조항), `source_url`(관할 기관의 HTTPS 원문)을 넣는다. 날짜는 YYYY-MM-DD다. 시행일이 미래여도 확인일부터 알리며, 재조회해도 알림 ID와 감지 시각을 유지한다. 후속 개정은 새 ID로 등록한다.
+- 기록 추가는 기존 국가 배열에 한 건씩 추가하는 데이터 마이그레이션으로 한다. 처음 등록하면 해당 키의 배열을 만든다. 제품 정보 수정, 규칙 판본 갱신, SFA 출처 재확인일 변경만으로 규정 변경을 생성하지 않는다.
+- HOME ‘확인할 알림’에 국가·규정 변경·대상을 표시하고 선택하면 해당 국가의 변경 전후·시행일·공식 원문 상세를 연다. 검증은 두 국가, 90일 재확인과의 동시 표시, 미확인·불완전한 자료 제외, 같은 ID 재조회와 상세 링크를 포함한다.
+
+등록 SQL의 입력은 국가 코드(`$1`)와 확인된 변경 한 건의 JSON(`$2`)이다. 같은 ID로 재실행해도 기존 기록을 보존한다.
+
+```sql
+insert into public.regulation_reference_data as existing (country_code, reference_key, payload)
+values ($1, 'confirmed_changes', jsonb_build_array($2::jsonb))
+on conflict (country_code, reference_key) do update
+set payload = existing.payload || excluded.payload
+where not existing.payload @> jsonb_build_array(jsonb_build_object('id', ($2::jsonb)->>'id'));
+```
+
 ### 프랑스 ① EU CN 후보 (2026-12-11)
 
 - 다섯 후보의 한국어 칸에는 품명과 ‘세부 설명’을 각각 적는다. 세부 설명의 함량 기준과 제외 품목은 같은 행의 영문 세부 설명과 대조할 수 있다.
@@ -1512,7 +1529,7 @@ HS 코드 옆에서 한국어 참고 번역을 먼저 읽고 같은 후보의 �
 
 규제 담당자가 SFA 공식 원문을 마지막으로 확인한 날부터 90일이 지나면 HOME ‘확인할 알림’ 카드에 재확인 알림을 낸다. 90일은 공식 자료를 다시 확인하는 팀 내부 주기다. 알림은 ‘다시 확인할 시점’이라는 뜻이며 법령·요건이 바뀌었다는 뜻이 아니다. HOME 카드 코드는 바꾸지 않고 기존 응답 형식과 읽음 저장 방식(`탭:알림 id:감지 시각`)을 그대로 쓴다. 담당자 지정·확인일 편집 화면·DB 마이그레이션은 범위 밖이다.
 
-- 주소: `GET /api/regulations/notices` (`src/app/api/regulations/notices/route.ts`, 계산 `src/features/regulations/sg_source_notices.ts`). 조회 전용, `force-dynamic`. 요청 매개변수 없음. 로그인·권한 없음(공개 출처 이름·주소·확인일만 내보냄). DB·Storage·OpenAI·환경변수 사용 없음.
+- 주소: `GET /api/regulations/notices`. 조회 전용이며 요청 매개변수는 없다. 팀 환경은 기준자료 DB에서 SFA 출처와 확인된 국가별 변경 기록을 읽는다. 재확인 알림 계산은 `sg_source_notices.ts`, 규정 변경 알림은 위 ‘HOME 규정 변경 알림’ 절을 따른다.
 - 입력: 규칙 데이터 `sg_rules.ts`의 `sg_sources[*].url`·`checked_on`·`document`(같은 원문을 여러 항목이 가리킬 때의 자료 이름, 선택). 기준 날짜는 본사(Asia/Seoul) 날짜.
 - 새 출처의 `checked_on`에는 담당자가 해당 원문을 실제로 읽은 날짜를 기록한다.
 - 대상은 HTTPS를 사용하는 `sfa.gov.sg`와 그 하위 도메인의 자료, 정부 AskGov의 `ask.gov.sg/sfa/questions/<질문 ID>`에 게시된 SFA 답변이다. 규칙 데이터에 유효한 확인일이 있는 출처를 센다.

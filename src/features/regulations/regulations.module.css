@@ -618,6 +618,9 @@
 .recheck_back { color: var(--reg_green); font-size: .8rem; font-weight: 620; }
 .recheck_meta { margin: 0; color: var(--reg_muted); font-size: .86rem; }
 .recheck_meta strong { color: var(--reg_ink); font-variant-numeric: tabular-nums; }
+.change_comparison { display: grid; grid-template-columns: max-content 1fr; gap: 12px 16px; margin: 0; }
+.change_comparison dt { font-weight: 650; }
+.change_comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .recheck_list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: recheck; }
 .recheck_item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; padding: 10px 14px;
   background: var(--reg_soft); border: 1px solid var(--reg_line); border-radius: 8px; counter-increment: recheck; }

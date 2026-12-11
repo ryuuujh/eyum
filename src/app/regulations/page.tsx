@@ -1,6 +1,7 @@
 import { FeatureScreen } from "../../components/feature_screen";
 import { SelectedProducts } from "../../features/regulations/selected_products";
 import { SgRecheckList } from "../../features/regulations/sg_recheck_list";
+import { RegulationChangeDetail } from "../../features/regulations/regulation_change_detail";
 import { get_regulation_reference, regulation_reference_configured } from "../../features/regulations/reference_store";
 import { parse_fr_reference } from "../../features/regulations/fr_reference";
 import { load_sg_reference } from "../../features/regulations/sg_reference_server";
@@ -8,7 +9,7 @@ import type { ReviewReferences } from "../../features/regulations/screening";
 import { find_country, type CountryQuery } from "../../lib/workspace_navigation";
 
 // recheck: HOME ‘SFA 출처 재확인’ 알림이 붙이는 재확인 예정일(싱가포르에서만). 있으면 제품 검토 대신 그 날짜의 공식 자료 목록을 보인다.
-type RegulationsQuery = CountryQuery & { recheck?: string | string[] };
+type RegulationsQuery = CountryQuery & { recheck?: string | string[]; change?: string | string[] };
 
 async function current_references(country: "sg" | "fr" | undefined, recheck_only: boolean): Promise<ReviewReferences | null | undefined> {
   if (!country || !regulation_reference_configured()) return undefined;
@@ -25,6 +26,11 @@ async function current_references(country: "sg" | "fr" | undefined, recheck_only
 export default async function RegulationsPage({ searchParams }: { searchParams: Promise<RegulationsQuery> }) {
   const query = await searchParams;
   const country = find_country(query.country);
+  if (country && query.change !== undefined) {
+    return <FeatureScreen slug="regulations" searchParams={searchParams} show_heading={false}>
+      <RegulationChangeDetail country={country} id={typeof query.change === "string" ? query.change : ""} />
+    </FeatureScreen>;
+  }
   const recheck = typeof query.recheck === "string" ? query.recheck : undefined;
   const show_recheck = country?.code === "sg" && recheck !== undefined;
   const references = await current_references(country?.code, show_recheck);
