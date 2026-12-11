@@ -19,7 +19,9 @@ async function inflate_raw(data: Uint8Array, max_bytes: number) {
 }
 
 /** ZIP 안의 파일 이름 → 꺼내는 함수. ZIP이 아니면 null */
-export function read_zip(bytes: Uint8Array, max_entry_bytes = Number.POSITIVE_INFINITY): Map<string, () => Promise<Uint8Array>> | null {
+export function read_zip(bytes: Uint8Array, max_entry_bytes = Number.POSITIVE_INFINITY, max_total_bytes = max_entry_bytes * 4): Map<string, () => Promise<Uint8Array>> | null {
+  // 꺼낸 파일 크기 합 상한 (파일 하나마다 상한 안이어도 시트 수백 개로 메모리가 바닥나지 않게, 2026-12-11 무작위 시험)
+  let total = 0;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i -= 1) {
@@ -43,16 +45,20 @@ export function read_zip(bytes: Uint8Array, max_entry_bytes = Number.POSITIVE_IN
     const local = view.getUint32(offset + 42, true);
     const name = text_decoder.decode(bytes.subarray(offset + 46, offset + 46 + name_length));
     entries.set(name, async () => {
-      if (expanded_size > max_entry_bytes || (method === 0 && compressed_size > max_entry_bytes)) {
+      const room = Math.min(max_entry_bytes, max_total_bytes - total);
+      if (expanded_size > room || (method === 0 && compressed_size > room)) {
         throw new Error("압축을 푼 파일이 너무 큽니다.");
       }
       const local_name = view.getUint16(local + 26, true);
       const local_extra = view.getUint16(local + 28, true);
       const start = local + 30 + local_name + local_extra;
       const data = bytes.subarray(start, start + compressed_size);
-      if (method === 0) return data;
-      if (method === 8) return inflate_raw(data, max_entry_bytes);
-      throw new Error("지원하지 않는 압축 방식입니다.");
+      let out: Uint8Array;
+      if (method === 0) out = data;
+      else if (method === 8) out = await inflate_raw(data, room);
+      else throw new Error("지원하지 않는 압축 방식입니다.");
+      total += out.byteLength;
+      return out;
     });
     offset += 46 + name_length + extra_length + comment_length;
   }

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SidebarProvider } from "../components/sidebar_toggle";
 import { TabNoteButton } from "../features/home/tab_note_button";
 import { AccountProvider } from "../features/login_management/account_session";
+import { LoginGate } from "../features/login_management/login_gate";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,9 +16,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="ko">
       <body>
         <AccountProvider>
-          <SidebarProvider>{children}</SidebarProvider>
-          {/* 각 탭 오른쪽 아래 메모 아이콘 (HOME 담당, HOME·내 계정 화면에는 안 보임). 코드는 src/features/home/에서 관리 */}
-          <TabNoteButton />
+          {/* 팀 DB 설정이 있으면 로그인 전에는 로그인 화면만 보인다 (12/11, src/features/login_management/login_gate.tsx). 개발 모드는 그대로 열림 */}
+          <LoginGate>
+            <SidebarProvider>{children}</SidebarProvider>
+            {/* 각 탭 오른쪽 아래 메모 아이콘 (HOME 담당, HOME·내 계정 화면에는 안 보임). 코드는 src/features/home/에서 관리 */}
+            <TabNoteButton />
+          </LoginGate>
         </AccountProvider>
       </body>
     </html>

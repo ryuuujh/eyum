@@ -1,7 +1,8 @@
 "use client";
 
 // 언어 목록 (원본 언어 칸·번역 언어 칸·보관함 '모든 언어' 필터가 같은 목록을 쓴다).
-// 처음에는 기본 언어(target_languages)가 보이고, 맨 아래 [+ 언어 추가]로 넣고 [✎ 목록 편집]으로 뺀다.
+// 처음에는 기본 언어(target_languages)가 보이고, 맨 아래 [+ 언어 추가]로 넣고 줄 오른쪽 ×로 뺀다 (2026-12-11 담당자 요청 — [✎ 목록 편집] 창을 없앰, HOME 일정 유형 목록과 같은 방식).
+// ×는 꾸밀 수 있는 선택 칸(appearance: base-select)을 지원하는 브라우저에서만 보이고, 아니면 [+ 언어 추가] 창 아래 [목록에서 빼기]로 뺀다.
 // 언어 추가는 검색: 한국어·영어 이름이나 코드로 목록(all_languages, 약 60개)에서 찾고, 목록에 없으면 적은 이름 그대로 넣는다('x:이름').
 // 목록은 이 브라우저에 기억한다(eyum_coa:target_langs:v2, 보이는 언어 순서). 빼도 그 언어로 저장된 원본·번역본은 그대로 남고,
 // 지금 고른 언어·그 원본에 번역본이 있는 언어는 목록에서 빼도 칸에 보인다.
@@ -13,11 +14,13 @@ const storage_key = "eyum_coa:target_langs:v2";
 /** 예전 저장(추가한 언어만) — 읽어서 기본 언어 뒤에 붙인다 */
 const old_key = "eyum_coa:target_langs:v1";
 const add_value = "__add_lang__";
-const edit_value = "__edit_langs__";
 const default_codes = target_languages.map((language) => language.code);
 /** 목록의 언어 또는 직접 적은 언어를 화면용으로 */
 const option_of = (code: string): LanguageOption | null =>
   all_languages.find((language) => language.code === code) ?? (code.startsWith(custom_language_prefix) && is_known_language(code) ? { code, label: language_label(code), english: language_label(code) } : null);
+
+/** ×를 그릴 수 있는 브라우저인지는 화면이 떠 있는 동안 바뀌지 않는다 */
+const no_subscribe = () => () => undefined;
 
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -93,9 +96,9 @@ export function LanguageSelect({
   const select = useRef<HTMLSelectElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  /** add: [+ 언어 추가] — 검색해 넣고 고른 언어로 바로 바꾼다 / edit: [✎ 목록 편집] — 보이는 언어 빼기만 */
-  const [mode, set_mode] = useState<"add" | "edit">("edit");
   const [query, set_query] = useState("");
+  // 줄의 ×를 보일 수 있는 브라우저인지. 서버 그림에는 없음(false)으로 그리고 브라우저에서 확인한다
+  const can_remove = useSyncExternalStore(no_subscribe, () => CSS.supports("appearance", "base-select"), () => false);
 
   const shown_codes = shown.map((language) => language.code);
   const kept = [...new Set([...keep, value])].filter((code) => code !== "unknown" && !shown_codes.includes(code)).flatMap((code) => option_of(code) ?? []);
@@ -113,7 +116,7 @@ export function LanguageSelect({
     if (!element || !anchor) return;
     const rect = anchor.getBoundingClientRect();
     element.style.top = `${rect.bottom + 4}px`;
-    element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 260))}px`;
+    element.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - element.offsetWidth - 8))}px`;
   }
 
   useEffect(() => {
@@ -122,7 +125,7 @@ export function LanguageSelect({
     let frame = 0;
     const follow = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(place_panel);
+      frame = requestAnimationFrame(() => place_panel());
     };
     const on_toggle = (event: Event) => {
       const open = (event as ToggleEvent).newState === "open";
@@ -144,14 +147,12 @@ export function LanguageSelect({
     };
   }, []);
 
-  function open_panel(next: "add" | "edit") {
+  function open_panel() {
     const element = panel.current;
     if (!element || !select.current) return;
-    set_mode(next);
     set_query("");
     place_panel();
     element.showPopover();
-    // 검색 칸은 [+ 언어 추가]일 때만 그려지므로 그린 뒤에 커서를 둔다
     requestAnimationFrame(() => input.current?.focus());
   }
 
@@ -167,6 +168,30 @@ export function LanguageSelect({
     write(shown_codes.filter((item) => item !== code));
   }
 
+  // 목록 줄의 ×: 누르면 그 줄을 고르지 않고(선택 칸의 기본 동작을 막음) 목록에서만 뺀다. 목록은 열린 채로 둔다 (HOME 일정 유형 목록과 같음)
+  const remove_ref = useRef(remove);
+  useEffect(() => {
+    remove_ref.current = remove;
+  });
+  useEffect(() => {
+    const element = select.current;
+    if (!element || !can_remove) return;
+    const on_event = (event: Event) => {
+      const x = (event.target as Element | null)?.closest?.("[data-remove]");
+      if (!(x instanceof HTMLElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type !== "click") return;
+      const code = x.dataset.remove;
+      if (code) remove_ref.current(code);
+    };
+    const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+    for (const type of types) element.addEventListener(type, on_event, true);
+    return () => {
+      for (const type of types) element.removeEventListener(type, on_event, true);
+    };
+  }, [can_remove]);
+
   return (
     <>
       <select
@@ -175,8 +200,9 @@ export function LanguageSelect({
         aria-label={aria_label}
         value={value}
         onChange={(event) => {
-          if (event.target.value === add_value) open_panel("add");
-          else if (event.target.value === edit_value) open_panel("edit");
+          // 꾸민 펼친 목록(appearance: base-select)은 고르는 순간 아직 열려 있어, 그때 창을 열면 목록이 닫히면서 창도 같이 닫혔다
+          // (2026-12-10 담당자 지적). 목록이 닫힌 다음 차례에 연다
+          if (event.target.value === add_value) window.setTimeout(() => open_panel(), 0);
           else on_change(event.target.value);
         }}
       >
@@ -184,36 +210,17 @@ export function LanguageSelect({
         {options.map((language) => (
           <option key={language.code} value={language.code}>
             {language.label}
+            {/* 고른 줄·목록 밖 언어(번역본이 있어 남긴 언어)에는 ×가 없다. 언어는 하나는 남긴다 */}
+            {can_remove && language.code !== value && shown_codes.includes(language.code) && shown_codes.length > 1 && (
+              <span className={styles.option_remove} data-remove={language.code} title="목록에서 빼기 (저장된 원본·번역본은 지워지지 않습니다)" aria-hidden="true">
+                ×
+              </span>
+            )}
           </option>
         ))}
         <option value={add_value}>+ 언어 추가</option>
-        <option value={edit_value}>✎ 목록 편집</option>
       </select>
-      <div ref={panel} popover="auto" className={styles.lang_add_panel} role="dialog" aria-label={mode === "add" ? `${aria_label} 추가` : "언어 목록 편집"}>
-        {mode === "edit" && (
-          <>
-            <p className={styles.lang_add_title}>목록 편집</p>
-            <ul className={styles.lang_edit_rows}>
-              {shown.map((language) => (
-                <li key={language.code} className={styles.lang_edit_row} data-current={language.code === value || undefined}>
-                  <span>{language.label}</span>
-                  <button
-                    type="button"
-                    className={styles.lang_added_remove}
-                    onClick={() => remove(language.code)}
-                    disabled={shown_codes.length <= 1}
-                    aria-label={`${language.label} 목록에서 빼기`}
-                    title={shown_codes.length <= 1 ? "언어가 하나는 있어야 합니다" : "목록에서 빼기 (저장된 원본·번역본은 지워지지 않습니다)"}
-                  >
-                    ✕
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {/* 언어 넣기는 [+ 언어 추가]에서만 (목록 편집에는 빼기만) */}
-        {mode === "add" && (
+      <div ref={panel} popover="auto" className={styles.lang_add_panel} data-mode="add" role="dialog" aria-label={`${aria_label} 추가`}>
           <>
             <p className={styles.lang_add_title}>언어 추가</p>
             <input
@@ -232,21 +239,65 @@ export function LanguageSelect({
                 else if (can_add_typed) add(typed_code);
               }}
             />
-            <div className={styles.lang_results} role="list">
-              {results.map((language) => (
-                <button key={language.code} type="button" role="listitem" className={styles.lang_add_option} onClick={() => add(language.code)} title={language.english}>
-                  {language.label}
-                </button>
-              ))}
-              {can_add_typed && (
-                <button type="button" role="listitem" className={`${styles.lang_add_option} ${styles.lang_add_typed}`} onClick={() => add(typed_code)} title="목록에 없는 언어 — 적은 이름 그대로 AI에 전합니다">
-                  ‘{typed}’ 직접 추가
-                </button>
-              )}
-              {!results.length && !can_add_typed && <p className={styles.lang_add_empty}>{typed ? "찾는 언어가 없습니다." : "더 추가할 수 있는 언어가 없습니다."}</p>}
+            {/* HOME [+ 국가 추가] 창과 같은 모양 (2026-12-10 담당자 요청): 치기 전에는 검색 칸만, 치면 그 아래에 코드 배지 + 이름 한 줄씩 */}
+            {typed && (
+              <div className={styles.lang_results} role="list">
+                {results.map((language) => (
+                  <button key={language.code} type="button" role="listitem" className={styles.lang_add_option} onClick={() => add(language.code)} title={language.english}>
+                    <span className={styles.lang_code}>{language.code.toUpperCase()}</span>
+                    <span className={styles.lang_name}>{language.label}</span>
+                  </button>
+                ))}
+                {can_add_typed && (
+                  <button type="button" role="listitem" className={`${styles.lang_add_option} ${styles.lang_add_typed}`} onClick={() => add(typed_code)} title="목록에 없는 언어 — 적은 이름 그대로 AI에 전합니다">
+                    <span className={styles.lang_code}>+</span>
+                    <span className={styles.lang_name}>‘{typed}’ 직접 추가</span>
+                  </button>
+                )}
+                {!results.length && !can_add_typed && <p className={styles.lang_add_empty}>찾는 언어가 없습니다.</p>}
+              </div>
+            )}
+            <div className={styles.lang_add_foot}>
+              <button type="button" className={styles.lang_foot_button} onClick={() => panel.current?.hidePopover()}>
+                닫기
+              </button>
+              {/* [추가] = 맨 위 결과(없으면 적은 이름) 넣기, Enter와 같음 */}
+              <button
+                type="button"
+                className={`${styles.lang_foot_button} ${styles.lang_foot_primary}`}
+                disabled={!(typed && (results[0] || can_add_typed))}
+                onClick={() => {
+                  if (results[0]) add(results[0].code);
+                  else if (can_add_typed) add(typed_code);
+                }}
+              >
+                추가
+              </button>
             </div>
+            {/* ×를 그릴 수 없는 브라우저: 여기서 뺀다 */}
+            {!can_remove && (
+              <>
+                <p className={styles.lang_add_title}>목록에서 빼기</p>
+                <ul className={styles.lang_edit_rows}>
+                  {shown.map((language) => (
+                    <li key={language.code} className={styles.lang_edit_row} data-current={language.code === value || undefined}>
+                      <span>{language.label}</span>
+                      <button
+                        type="button"
+                        className={styles.lang_added_remove}
+                        onClick={() => remove(language.code)}
+                        disabled={shown_codes.length <= 1}
+                        aria-label={`${language.label} 목록에서 빼기`}
+                        title={shown_codes.length <= 1 ? "언어가 하나는 있어야 합니다" : "목록에서 빼기 (저장된 원본·번역본은 지워지지 않습니다)"}
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </>
-        )}
       </div>
     </>
   );
