@@ -1752,3 +1752,14 @@
 - 요청(검토 의견 전달): "#48은 먼저 머지하고 나머지는 후속으로 고치기로 했어요. 머지 전에 마이그레이션 파일 이름만 20261211001000_export_document_saves.sql로 바꿔 주세요. 팀 DB에도 먼저 적용돼 있어야 해요. PL PDF 넘침, 팔레트 켰을 때 SUM 수식 양식 막힘, HOME refresh 한 줄, 이름 200자 제한은 후속 PR로"
 - 바뀐 점: `supabase/migrations/20261210000200_export_document_saves.sql` → `20261211001000_export_document_saves.sql`(내용 그대로, git mv, develop의 20261211000700 뒤 순서). `document_saves.ts` 머리 주석·명세 임시 저장 줄의 파일 이름 갱신
 - 남은 점: 팀 DB 적용(DB 담당 확인 필요, AI는 팀 DB에 접속하지 않음). 후속 PR — PL PDF 넘침, 팔레트 켰을 때 SUM 수식 양식 막힘, HOME refresh 한 줄, 이름 200자 제한
+
+## 2026-12-11 / CI/PL 탭 PR #48 후속 수정 (PL PDF 넘침 · SUM 수식 양식 · 이름 200자)
+
+- 요청(검토 의견 전달): "PL을 가로로 바꾼 뒤 PDF가 넘쳐요 … 개별 PL이 2쪽 … 통합은 빈 쪽 1장을 포함해 4쪽", "팔레트 적재를 켜면 합계 줄이 SUM 수식인 다른 PL 양식을 내려받을 수 없어요 … 수식 합계 양식도 받을 수 있게", "HOME의 '이어서 할 작업'에 CI/PL 임시 저장이 나오지 않아요 … refresh: cipl_work.refresh_incomplete_work 한 줄", "저장 이름이 200자를 넘으면 '인터넷 연결을 확인하고 다시 시도하세요' … 200자로 자르거나 '이름이 너무 깁니다'라고 알려 주면 좋겠어요"
+- 바뀐 점:
+  - PL PDF: 새 `print_fit.ts` — 인쇄 직전 PL 높이를 가로 A4 인쇄 영역(190mm, 여유 3%)과 비교해 넘치면 줄임(70%까지, 그보다 길면 여러 쪽). 통합 PDF는 따로 있던 쪽 나눔 칸을 없애고 PL 묶음에 쪽 나눔을 걸어 빈 쪽 제거
+  - 다른 양식(`template_fill.ts`): 팔레트 켬 + 합계 G.W가 수식이면 품목 다음 빈 줄에 "EMPTY PALLET (N PLT)"·빈 팔레트 무게 합을 넣어 수식 결과 = CI 합계. 빈 줄이 없으면 지금처럼 막고 줄을 더 만들라고 안내
+  - 이름 200자(`document_saves.ts` `TITLE_MAX`·`fit_title`, `cipl_screen.tsx`): 자동 이름은 200자로 자르고, 직접 넣은 이름이 길면 저장 전에 "문서 이름이 너무 깁니다 (N자)…". DB가 길이 검사(23514)로 거절해도 같은 안내
+  - 시험 `tests/pr48_merge_fix_1211_test.mts`, 명세 갱신
+  - HOME refresh(담당자 "ㅇㅇ 합치고 넣어"): origin/develop을 이 브랜치에 합침(충돌 없음, 합치기 커밋 beae7a5) → `home/work_items_card.tsx` `cipl_provider`에 `refresh: cipl_work.refresh_incomplete_work` 한 줄(리뷰어 요청 HOME 파일 수정)
+- 남은 점: 실제 Excel 복구 창·실제 Chrome 인쇄 창·팀 DB(마이그레이션 적용·로그인 상태 HOME 목록) 확인은 담당자 몫

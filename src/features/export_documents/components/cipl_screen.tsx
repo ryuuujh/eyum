@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { account_client, useAccount } from "@/features/login_management/account_session";
-import { AccountChangedError, DraftChangedError, ResultConflictError, account_saves, local_saves, type DocSaves, type SharedResult } from "../document_saves";
+import { AccountChangedError, DraftChangedError, ResultConflictError, TITLE_MAX, account_saves, fit_title, local_saves, type DocSaves, type SharedResult } from "../document_saves";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
   accessory_label, accessory_lines, doc_title, buyer_check, free_origin_items, is_notice, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
@@ -22,6 +22,7 @@ import type { BankAccount, Buyer, CiplDoc, CiplStore, CountryCode, Draft, Restor
 import { BankFields } from "./bank_section";
 import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
+import { fit_pl_page } from "../print_fit";
 import { DateField, MarkMissing, TextArea, TextField } from "./fields";
 import { AccessoryCard, PalletCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
@@ -42,6 +43,7 @@ function save_error_text(e: unknown): string {
   const msg = String(x.message ?? "");
   if (msg === "local_storage_failed") return "저장에 실패했습니다. 브라우저 저장 공간을 확인하세요.";
   if (x.code === "42501" || /row-level security|permission denied/i.test(msg)) return "권한이 없어 처리하지 못했습니다. 혜윰 팀원 계정으로 로그인했는지 확인하세요.";
+  if (x.code === "23514" && /title/i.test(msg)) return `문서 이름이 너무 깁니다. ${TITLE_MAX}자 이하로 줄여 주세요.`;
   if (x.code === "42P01" || x.code === "PGRST205") return "CI/PL 저장 표가 아직 DB에 없습니다. DB 담당자에게 마이그레이션 적용을 요청하세요.";
   return "처리하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.";
 }
@@ -183,6 +185,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     document.title = base
       ? (part ? `${base} - ${part}` : base)
       : `${safe_name(print_data?.inv_no || store?.doc.inv_no || "") || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode === "TPL" ? tpl_api?.file || "양식" : print_mode}`;
+    // PR #48 검토(12/11): 가로 A4에서 PL이 조금 넘쳐 2쪽(꼬리말만)이 되던 것 — 인쇄 직전에 높이를 재 한 쪽에 맞춘다
+    if (print_mode === "PL" || print_mode === "BOTH") fit_pl_page(document.querySelector<HTMLElement>(`.${s.print_target} .${s.pl_land}`));
     window.print();
     return () => { window.removeEventListener("afterprint", done); document.title = title; };
   }, [print_mode, print_data, store?.doc.inv_no]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -437,10 +441,13 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (!saves) { show("로그인한 뒤 저장할 수 있습니다."); return; }
     const final = status === "saved";
     // 이름 기본값: "날짜 - 국가 - 제품" 영어로 (12/11 요청). 불러온 저장 결과를 다시 저장할 때는 그 이름
-    const fallback = (final && editing?.title) || doc_title(doc, country!, lines);
+    const fallback = fit_title((final && editing?.title) || doc_title(doc, country!, lines));
     const typed = await dialog({ title: "문서 이름", text: final ? "저장한 결과는 혜윰 팀원 모두가 조회·불러오기·수정·삭제할 수 있습니다." : "임시 저장은 이 계정에서만 보이고 본인만 이어서 작업합니다.", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
+    // PR #48 리뷰: 200자 넘는 이름은 DB가 거절해 "인터넷 연결" 안내로 실패했다 → 저장 전에 알린다
+    const title_len = Array.from(title).length;
+    if (title_len > TITLE_MAX) { show(`문서 이름이 너무 깁니다 (${title_len}자). ${TITLE_MAX}자 이하로 줄여 주세요.`, 5000); return; }
     let checked_by = "";
     if (final) {
       const name = await dialog({ title: "확인 담당자", text: "서류 내용을 확인한 담당자 이름을 입력하세요.", input: profile?.name ?? "", ok: "저장", cancel: true });
@@ -892,9 +899,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       {print_mode && print_mode !== "TPL" && createPortal(
         <div className={s.print_target} aria-hidden="true">
           {print_mode !== "PL" && <CiPreview d={print_data ?? D} />}
-          {print_mode === "BOTH" && <div className={s.page_break} />}
-          {/* PL은 가로 A4 (12/11 요청). CI·PL 통합이면 CI 쪽은 세로, PL 쪽만 가로 (CSS 이름 붙인 페이지 pl_land) */}
-          {print_mode !== "CI" && <div className={s.pl_land}><PlPreview d={print_data ?? D} /></div>}
+          {/* PL은 가로 A4 (12/11 요청). CI·PL 통합이면 CI 쪽은 세로, PL 쪽만 가로 (CSS 이름 붙인 페이지 pl_land)
+              PR #48 검토(12/11): 통합에서 빈 쪽 구분 칸(page_break) + 페이지 이름 바뀜으로 쪽이 두 번 넘어가 빈 쪽이 생겼다 → PL 감싸개 하나에서 한 번만 넘긴다 */}
+          {print_mode !== "CI" && <div className={`${s.pl_land} ${print_mode === "BOTH" ? s.page_break : ""}`}><PlPreview d={print_data ?? D} /></div>}
         </div>,
         document.body,
       )}

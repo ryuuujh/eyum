@@ -1557,3 +1557,10 @@
 - 수행 방법: 옛 파일 이름 참조 검색(src·supabase·tests), git 이름 바꾸기 확인, 타입 검사
 - 관찰한 결과: 코드·시험에서 옛 이름 참조 0건(작업 기록의 과거 항목만 남김), 파일 내용 변화 없음(git 이름 변경 100%), develop 최신 마이그레이션(20261211000700)보다 뒤 순서
 - 미검증: 팀 DB에 이 마이그레이션이 적용됐는지(접속하지 않음)
+
+## 2026-12-11 / CI/PL 탭 PR #48 후속 수정 (PL PDF 넘침 · SUM 수식 양식 · 이름 200자)
+
+- 수행 방법: 격리 브라우저(새 컨텍스트, 로그인 안 함, 제품·부속물품·환율·저장 API 가짜 응답, Supabase 차단)에서 가상 제품 1개 + 부속물품 2개 + 수출자·바이어·Remarks 채운 문서로 PDF 쪽수 비교(`page.pdf`, 고치기 전·후). `tests/pr48_merge_fix_1211_test.mts`(SUM 양식 빈 줄 있음·없음·팔레트 끔, 맞춤 비율, 이름 200자), export_documents 관련 시험 34개 파일, `tsc --noEmit`, eslint
+- 관찰한 결과: 고치기 전 개별 PL 2쪽·통합 3쪽(빈 쪽 포함, 검토 의견의 넘침 재현) → 고친 뒤 PL 1쪽(비율 0.902)·통합 2쪽·CI 1쪽, 페이지 오류 0. 통합 PDF를 열어 PL이 가로 한 쪽에 전부 들어간 것 확인. SUM 양식: 품목 4줄 양식 수식 결과 382.2 = CI 382.2(빈 팔레트 60kg 줄), 빈 줄 없는 양식은 "≠ CI 382.2"로 막히고 안내. 시험 200건 통과(places_1211은 react-server 조건 없이 따로 실행해 4건 통과 — 원래 그 조건에서 실패하는 시험, 이번 변경과 무관), 타입 오류 0(기존 labels `jspdf` 모듈 오류 제외), eslint 오류 0
+- HOME refresh(develop 합친 뒤): 시험에 CI/PL 공급자 `refresh` 줄 확인과 연결 설정 없을 때 `load_work_items`가 실패 없이 끝나는지 추가 — 6건 통과. develop의 `tests/home_cipl_link_test.mts` 2건 통과(그 파일 첫 줄 명령으로). 합친 뒤 export_documents·home 관련 시험 39개 파일 222건 중 220 통과, 실패 2건은 이번 변경과 무관: `home_cipl_link_test`는 react-server 조건에서만 실패(첫 줄 명령으로 통과), `home_type_colors_test`는 옛 마이그레이션 이름(`20261211000100_home_event_type_colors.sql`, 지금은 `20261211000700_…`)을 읽다가 실패 — 변경을 빼고 돌려도 같음(HOME 담당 확인 필요). 합친 뒤 타입 오류 0(labels `jspdf` 제외), eslint(export_documents·home) 오류 0
+- 미검증: 실제 Chrome 인쇄 창의 PDF(자동화의 `page.pdf`로만 확인), 70%로도 안 들어가는 긴 PL의 여러 쪽 모양, 이름 200자 안내를 화면에서 직접 본 것(코드·시험으로만), DB 길이 검사 오류 문구(팀 DB 미접속), 로그인 상태 HOME에 CI/PL 임시 저장이 실제로 나오는지(화면·팀 DB 미확인), 실제 Excel 복구 창

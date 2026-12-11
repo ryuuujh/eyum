@@ -48,6 +48,10 @@ export class DraftChangedError extends Error { constructor() { super("draft_chan
 export class ResultConflictError extends Error { constructor() { super("result_conflict"); } }
 
 export const PAYLOAD_VERSION = 1;
+/** 문서 이름 최대 길이: DB check (char_length(title) between 1 and 200)와 같다 (PR #48 리뷰: 200자 넘으면 네트워크 오류 안내로 실패) */
+export const TITLE_MAX = 200;
+/** 자동으로 만든 이름은 200자에 맞춰 자른다 (직접 입력한 이름은 화면에서 "너무 깁니다"로 알림) */
+export const fit_title = (t: string) => Array.from(t.trim()).slice(0, TITLE_MAX).join("").trim();
 const db_country = (c: string) => c.toUpperCase();
 const app_country = (c: unknown) => { const v = String(c ?? "").toLowerCase(); return is_country_code(v) ? v : null; };
 const ko_time = (iso: string) => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? iso : t.toLocaleString("ko-KR"); };

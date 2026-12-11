@@ -502,6 +502,18 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
         put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
       }
     }
+    // PR #48 검토(12/11): 팔레트 적재를 켜면 빈 팔레트 무게가 합계 G.W에만 더해져, 합계 줄이 =SUM(품목 줄) 수식인 양식은
+    // "양식 수식 결과 235.2 ≠ CI 295.2"로 막혔다. 합계 G.W 칸이 수식이면 품목 다음 빈 줄에 빈 팔레트 줄(품명·G.W)을 넣어
+    // 양식 수식이 팔레트 무게까지 더하게 한다. 빈 줄이 없거나 수식이 그 줄을 더하지 않으면 아래 수식 비교에서 그대로 막고 이유를 알린다.
+    const gw_cell = total_row && cols.gw ? ws.getCell(total_row, cols.gw) : null;
+    if (kind !== "CI" && d.pallet_kg && complete && gw_cell && is_formula(gw_cell.master ?? gw_cell)) {
+      if (n < capacity) {
+        const r = table.row + 1 + n;
+        put(r, "desc", `EMPTY PALLET${d.pallet_total ? ` (${d.pallet_total} PLT)` : ""}`, "빈 팔레트 줄 품명");
+        put(r, "gw", d.pallet_kg, "빈 팔레트 줄 G.W");
+        notes.push(`합계 G.W가 양식 수식이라 품목 다음 줄에 빈 팔레트 무게 ${d.pallet_kg}kg 줄을 넣었습니다.`);
+      } else notes.push(`빈 팔레트 무게 ${d.pallet_kg}kg을 넣을 빈 줄이 없어 합계 G.W 수식이 CI와 다릅니다. 양식에 줄을 하나 더 만든 뒤 다시 올리세요.`);
+    }
     if (total_row && complete) {
       const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
       if (kind !== "PL" && money_ok) put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
