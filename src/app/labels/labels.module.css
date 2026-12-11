@@ -3,9 +3,17 @@
 .workspace { display: grid; gap: var(--space_4); min-width: 0; margin-top: calc(var(--space_6) * -1); }
 .card { min-width: 0; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: var(--space_4) var(--space_5); box-shadow: var(--shadow_card); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
-.segment { display: inline-flex; border: 1px solid var(--color_border); border-radius: var(--radius_control); overflow: hidden; }
-.segment button { min-height: 2.5rem; padding: .5rem .9rem; border: 0; background: var(--color_surface); color: var(--color_muted); font: inherit; font-weight: 600; cursor: pointer; }
-.segment button[aria-pressed="true"] { background: var(--color_primary); color: #fff; }
+.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e6ebf3; }
+.segment button { min-height: 2rem; padding: .3rem .9rem; border: 0; border-radius: 7px; background: transparent; color: var(--color_muted); font: inherit; font-size: .9rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, box-shadow .12s; }
+.segment button:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); }
+.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_primary); box-shadow: 0 1px 2px rgb(15 23 42 / .08), 0 0 0 1px rgb(15 23 42 / .04); }
+.segment button:focus-visible, .export_btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 2px; }
+/* 2026-12-11(최유진, 담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄. 포장 구분은 회색 바탕 위 흰 알약(선택), [내보내기]는 포장 구분과 같은 높이(2.4375rem)의 얇은 테두리 버튼, 제품 탭은 줄 아래 선에 밑줄이 붙는다. */
+.export_btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.4375rem; padding: .3rem .85rem; border: 1px solid var(--color_border); border-radius: 10px; background: var(--color_surface); color: var(--color_text); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
+.export_btn:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
+.export_btn:disabled { opacity: .5; cursor: not-allowed; }
+.export_btn svg { transition: transform .15s; }
+.export_btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .menu_wrap { position: relative; margin-left: auto; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: grid; min-width: 12rem; padding: var(--space_1); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 6px 18px rgb(0 0 0 / .12); }
 .menu_item { padding: .5rem .75rem; border: 0; border-radius: 4px; background: none; color: var(--color_text); font: inherit; text-align: left; cursor: pointer; }
@@ -17,14 +25,15 @@
 .btn_outline:hover:not(:disabled), .btn_small:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
 :is(.btn_fill, .btn_outline, .btn_small, .segment button):disabled { opacity: .55; cursor: not-allowed; }
 /* 2026-12-11: 제품 탭(왼쪽)과 포장 구분·[내보내기](오른쪽)를 한 줄에 둔다. 아래 구분선은 줄 전체에 긋고, 좁으면 헤더가 다음 줄로 내려간다. */
-.top_row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space_2) var(--space_4); box-shadow: inset 0 -1px var(--color_border); }
-.top_row > .tabs { flex: 1 1 auto; min-width: 0; box-shadow: none; }
-.top_row > .toolbar { flex-wrap: nowrap; margin: 0 0 var(--space_2) auto; }
+.top_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2) var(--space_4); min-height: 3.5rem; box-shadow: inset 0 -1px var(--color_border); }
+.top_row > .tabs { flex: 1 1 auto; align-self: stretch; min-width: 0; box-shadow: none; }
+.top_row > .toolbar { flex-wrap: nowrap; gap: var(--space_3); margin: 0 0 0 auto; padding-block: var(--space_2); }
 .tabs { display: flex; gap: var(--space_5); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
-.tab { display: inline-flex; align-items: center; gap: var(--space_2); padding: .5rem .1rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--color_muted); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_primary); }
+.tab { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .15rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: 0; background: none; color: var(--color_muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .12s, border-color .12s; }
+.tab:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); border-bottom-color: var(--color_border); }
+.tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_text); font-weight: 700; }
 .tab:disabled { cursor: progress; }
-.tab_badge { min-width: 1.4rem; padding: 0 .4rem; border-radius: 999px; background: #fde8e8; color: #b42318; font-size: var(--text_label); line-height: 1.4rem; text-align: center; }
+.tab_badge { min-width: 1.25rem; padding: 0 .35rem; border-radius: 999px; background: #fde8e8; color: #b42318; font-size: .72rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
 .reg_box { padding: var(--space_4) var(--space_5); border-radius: var(--radius_card); background: #fdf3dc; }
 .workspace .reg_box details { margin-top: var(--space_2); padding-top: var(--space_2); border-top-color: #f0dfb4; }
 .workspace .reg_box summary { margin-bottom: 0; font-size: var(--text_label); }

@@ -23,7 +23,7 @@ export function LabelHeader({ pack, on_pack, can_export, on_pdf_actual }: {
       <button type="button" aria-pressed={pack === 'outer'} onClick={() => on_pack('outer')}>외박스 (OUTER BOX)</button>
     </div>
     <div className={styles.menu_wrap} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) set_open(false); }} onKeyDown={e => { if (e.key === 'Escape') set_open(false); }}>
-      <button type="button" className={styles.btn_outline} aria-haspopup="menu" aria-expanded={open} disabled={!can_export} onClick={() => set_open(v => !v)}>내보내기 ▾</button>
+      <button type="button" className={styles.export_btn} aria-haspopup="menu" aria-expanded={open} disabled={!can_export} onClick={() => set_open(v => !v)}>내보내기<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button>
       {open && can_export && <div role="menu" aria-label="내보내기 형식" className={styles.menu}>
         {/* 12/7(기업 답변): A(제품 정보)·B(영양정보)·A+B(전체) 중에서 고른다. 모두 인쇄 창에서 "PDF로 저장". */}
         {/* 12/7 실규격 통합: 12/9: 예전 A4 인쇄용 3종은 메뉴에서 뺐다(박진혁). 실규격(입력한 부착 면적 크기의 1페이지)만 남긴다. 엑셀은 복원하지 않는다. */}

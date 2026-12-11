@@ -165,3 +165,13 @@ test('처음 들어오면 첫 제품을 바로 연다(HOME 이어서 링크는 �
  assert.ok(!ws.includes('start_view')&&!css.includes('.start {'),'시작 카드는 없앰');
  assert.ok(ws.includes('<span role="status" className={styles.muted}>{status_text}</span>'));
 });
+
+// 2026-12-11(담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄.
+test('상단 줄: 포장 구분은 회색 바탕 위 흰 선택, 내보내기는 같은 높이 버튼(화살표 아이콘), 탭 밑줄은 줄 아래 선에',()=>{
+ assert.ok(css.includes('.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e6ebf3; }'));
+ assert.ok(css.includes('.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_primary);'));
+ assert.ok(css.includes('.export_btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.4375rem;'));
+ assert.ok(css.includes('.top_row > .tabs { flex: 1 1 auto; align-self: stretch;'));
+ const header=src('components/label_header.tsx');
+ assert.ok(header.includes('className={styles.export_btn} aria-haspopup="menu"')&&!header.includes('>내보내기 ▾<'));
+});
