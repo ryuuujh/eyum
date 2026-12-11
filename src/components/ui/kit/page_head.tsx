@@ -5,8 +5,11 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import s from './kit.module.css';
 
-export function PageHead({ title, desc, back, chip, pickers, actions }: {
-  title: ReactNode; desc?: ReactNode; back?: { href: string; label: string }; chip?: ReactNode;
+export function PageHead({ title, desc, back, before, chip, pickers, actions }: {
+  title: ReactNode; desc?: ReactNode; back?: { href: string; label: string };
+  /** 제목 왼쪽에 붙일 것 (예: 제품 상세의 수출 대상 체크) */
+  before?: ReactNode;
+  chip?: ReactNode;
   /** 수출국 · 검토 제품 <Select> */
   pickers?: ReactNode;
   actions?: ReactNode;
@@ -16,7 +19,7 @@ export function PageHead({ title, desc, back, chip, pickers, actions }: {
       {back && <Link href={back.href} className={s.back}>← {back.label}</Link>}
       <div className={s.head}>
         <div>
-          <div className={s.title_row}><h1 className={s.title}>{title}</h1>{chip}</div>
+          <div className={s.title_row}>{before}<h1 className={s.title}>{title}</h1>{chip}</div>
           {desc && <p className={s.desc}>{desc}</p>}
         </div>
         {(pickers || actions) && (

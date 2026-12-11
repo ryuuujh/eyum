@@ -41,7 +41,7 @@
 .icon_btn { width: 32px; padding: 0; color: var(--kit_text_sub, #5d6461); font-size: 18px; }
 
 /* ---- 상태 칩 ---- */
-.chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; box-sizing: border-box; vertical-align: middle; border-radius: 6px; padding: 0 8px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .count { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; color: var(--kit_text_sub, #5d6461); background: var(--kit_inner_bg, #f1f2f1); font-variant-numeric: tabular-nums; }
 
 /* ---- 입력 칸 ---- */
@@ -70,7 +70,7 @@ select.input { appearance: none; padding-right: 32px; cursor: pointer;
 /* ---- 목록 상자 (드롭다운 · 내려받기 · ⋯ 공통) ---- */
 .menu_wrap { position: relative; display: inline-flex; }
 .menu {
-  position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; min-width: 200px;
+  position: absolute; z-index: 70; top: calc(100% + 6px); right: 0; min-width: 200px; font-family: "Noto Sans KR", var(--font_body, system-ui), sans-serif;
   background: #fff; border-radius: 14px; padding: 6px; box-shadow: 0 8px 24px rgba(28,33,31,.14), 0 0 0 1px rgba(28,33,31,.05);
   display: flex; flex-direction: column; gap: 2px;
 }
@@ -90,7 +90,7 @@ select.input { appearance: none; padding-right: 32px; cursor: pointer;
 /* ---- 팝업 ---- */
 .overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(28,33,31,.45); }
 .modal { width: 100%; max-width: 440px; max-height: 85vh; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
-  background: #fff; border-radius: 24px; padding: 22px 24px; box-shadow: 0 12px 32px rgba(0,0,0,.18); color: var(--kit_text, #1c211f); }
+  background: #fff; border-radius: 24px; padding: 22px 24px; box-shadow: 0 12px 32px rgba(0,0,0,.18); color: var(--kit_text, #1c211f); text-align: left; font-weight: 400; }
 .modal_lg { max-width: 720px; }
 .modal_head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .modal_title { margin: 0; font-size: 18px; font-weight: 800; }
