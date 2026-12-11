@@ -3,7 +3,15 @@
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-type AccountProfile = { name: string; team: string; email: string };
+// position: 직급(예: 대리). 관리자가 Supabase 계정 정보(app_metadata 또는 user_metadata의 position)에 넣는다. 없으면 빈 글자.
+type AccountProfile = { name: string; position: string; team: string; email: string };
+// 비밀번호 바꾸기 실패 이유. 화면이 이 값으로 안내 문구를 고른다.
+export type PasswordChangeFailure = "wrong_password" | "same_password" | "weak_password" | "failed";
+export class PasswordChangeError extends Error {
+  constructor(public reason: PasswordChangeFailure) { super(reason); }
+}
+// 로그인 화면의 '이메일 저장'에 쓰는 값(이메일만. 비밀번호 · 토큰은 저장하지 않는다).
+export type LastAccount = { email: string };
 type AccountState = {
   profile: AccountProfile | null;
   // 서버(Auth)에서 확인한 사용자 고유 ID. 확인 전·로그아웃·오류이면 null. 탭별 계정 저장의 소유자 확인에 쓴다.
@@ -13,6 +21,7 @@ type AccountState = {
 type AccountContext = AccountState & {
   sign_in: (email: string, password: string) => Promise<void>;
   sign_out: () => Promise<void>;
+  change_password: (current_password: string, new_password: string) => Promise<void>;
 };
 
 const account_context = createContext<AccountContext | null>(null);
@@ -47,7 +56,31 @@ function account_profile(user: User): AccountProfile {
   const name = profile_text(metadata.display_name) || profile_text(metadata.full_name) ||
     profile_text(metadata.name) || email || "사용자";
   const team = profile_text(metadata.team) || profile_text(metadata.department);
-  return { name, team, email };
+  const position = profile_text(user.app_metadata?.position) || profile_text(metadata.position);
+  return { name, position, team, email };
+}
+
+export const last_account_key = "eyum_last_account";
+
+export function read_last_account(): LastAccount | null {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(last_account_key) ?? "null");
+    if (!saved || typeof saved !== "object") return null;
+    const { email } = saved as Record<string, unknown>;
+    return typeof email === "string" && email ? { email } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forget_last_account() {
+  try { window.localStorage.removeItem(last_account_key); } catch { /* 저장소를 못 쓰는 브라우저에서는 지울 것도 없다 */ }
+}
+
+/** 로그인 화면에서 '이메일 저장'을 체크하고 로그인했을 때만 부른다 */
+export function remember_last_account(email: string) {
+  if (!email) return;
+  try { window.localStorage.setItem(last_account_key, JSON.stringify({ email })); } catch { /* 저장 실패는 로그인에 영향 없음 */ }
 }
 
 // 12/8 (제품 관리): 서버 화면 · 통로가 "로그인한 팀원인지" 확인할 수 있게 로그인 토큰을 쿠키에도 적어 둔다.
@@ -60,6 +93,11 @@ function write_access_cookie(token: string | undefined, expires_at?: number) {
   if (!token) { document.cookie = `${access_cookie}=; Path=/; Max-Age=0; SameSite=Lax${secure}`; return; }
   const max_age = expires_at ? Math.max(60, Math.floor(expires_at - Date.now() / 1000)) : 3600;
   document.cookie = `${access_cookie}=${encodeURIComponent(token)}; Path=/; Max-Age=${max_age}; SameSite=Lax${secure}`;
+}
+
+/** 서버로 보낼 로그인 쿠키가 지금 브라우저에 있는지. 로그인 뒤 서버 화면을 다시 불러올지 정할 때 쓴다 */
+export function has_access_cookie() {
+  return typeof document !== "undefined" && document.cookie.split("; ").some((item) => item.startsWith(`${access_cookie}=`));
 }
 
 export async function account_access_token() {
@@ -77,6 +115,20 @@ async function sign_in(email: string, password: string) {
 async function sign_out() {
   const { error } = await get_client().auth.signOut({ scope: "local" });
   if (error) throw error;
+}
+
+// 지금 비밀번호로 한 번 더 로그인해 본인인지 확인한 뒤 새 비밀번호를 Supabase Auth에 저장한다.
+// 비밀번호는 Supabase에만 전달하고 이 앱의 DB · 기록 · 브라우저 저장소에는 남기지 않는다.
+async function change_password(current_password: string, new_password: string) {
+  const client = get_client();
+  const { data, error: session_error } = await client.auth.getSession();
+  const email = data.session?.user.email;
+  if (session_error || !email) throw new PasswordChangeError("failed");
+  const { error: check_error } = await client.auth.signInWithPassword({ email, password: current_password });
+  if (check_error) throw new PasswordChangeError(check_error.code === "invalid_credentials" ? "wrong_password" : "failed");
+  const { error } = await client.auth.updateUser({ password: new_password, current_password });
+  if (!error) return;
+  throw new PasswordChangeError(error.code === "same_password" ? "same_password" : error.code === "weak_password" ? "weak_password" : "failed");
 }
 
 export function AccountProvider({ children }: { children: ReactNode }) {
@@ -139,7 +191,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <account_context.Provider value={{ ...account, sign_in, sign_out }}>
+    <account_context.Provider value={{ ...account, sign_in, sign_out, change_password }}>
       {children}
     </account_context.Provider>
   );
