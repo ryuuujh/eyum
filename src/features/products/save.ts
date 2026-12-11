@@ -8,6 +8,7 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
+import { hold_blurry_piece_values, hold_unclear_ingredients } from './holds';
 import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, resolve_known_unclear, skipped_pieces, variant_title } from './read_compare';
 import { strip_unclear } from './word_check';
 import { far_tolerance_warning, widen_nutrition_evidence } from './import_validation';
@@ -255,7 +256,8 @@ export async function read_material(target: { code: string } | { form: ProductFo
     // 12/10 채채: 영양값이 아닌 칸도 자료의 어느 줄에서 나온 값인지 다시 찾아, 근거가 없거나 다른 자리(다른 구성품 · 구성품 구역 · 다른 제품)의 값이면 미리 체크하지 않는다
     const kept = hold_unsure_new_components(hold_ungrounded(hold_unsupported_numbers(scope_changes(changes, scope), heavy.text, { photo: from_image, ...names }), [heavy.text], names), comp_names);
     const far = far_tolerance_warning(kept, [heavy.text]);
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: kept };
+    const safe = hold_unclear_ingredients(from_image ? hold_blurry_piece_values(kept, heavy.text) : kept);
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: safe };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }
