@@ -58,7 +58,11 @@ const money_text = (n: number, cur: string) => {
   return `${cur} ${n.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 };
 
-export function fill_values(d: DocData, origin: string): FillValues {
+// 팔레트별 PL(12/11)은 줄 순서가 CI와 달라, 업로드 양식은 CI 줄과 같은 순서인 지금 형식 줄(pl_plain)로 채운다
+const plain_pl = (d: DocData): DocData => (d.pl_plain ? { ...d, pl: d.pl_plain } : d);
+
+export function fill_values(d0: DocData, origin: string): FillValues {
+  const d = plain_pl(d0);
   const block = (pairs: [string, string][]) => {
     const [name, , addr, attn, tel, email] = pairs.map(([, v]) => v);
     return [name, addr, attn && `Attn: ${attn}`, tel && `Tel: ${tel}`, email && `E-mail: ${email}`].filter(Boolean).join("\n");
@@ -73,7 +77,7 @@ export function fill_values(d: DocData, origin: string): FillValues {
     bank: [pairs_value(d.bank, "Bank: "), pairs_value(d.bank, "Branch")].filter(Boolean).join(", "),
     account_name: pairs_value(d.bank, "Account Name"), account_no: pairs_value(d.bank, "Account No"), swift: pairs_value(d.bank, "SWIFT"),
     total_amount: money_text(round_money(d.ci.reduce((a, x) => a + x.amt, 0), cur), cur),
-    total_nw: kg(sum((x) => x.nw)), total_gw: kg(sum((x) => x.gw)), currency: cur,
+    total_nw: kg(sum((x) => x.nw)), total_gw: kg(sum((x) => x.gw) + (d.pallet_kg ?? 0)), currency: cur,
   };
 }
 
@@ -330,7 +334,8 @@ function find_table(ws: Worksheet): Table | null {
   return best;
 }
 
-export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData, doc_kind: TemplateKind = "CIPL"): Promise<Scan> {
+export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData, doc_kind: TemplateKind = "CIPL"): Promise<Scan> {
+  const d = plain_pl(d0);
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
@@ -391,7 +396,9 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     ws.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (c) => {
         if (c.master && c.master.address !== c.address) return;
-        if (table && Number(c.row) >= table.row) return;   // 품목 표 아래는 표에서 처리 (합계 줄 포함)
+        // 품목 표(머리글 ~ 빈 줄 ~ 합계 줄)는 표에서 처리. 그 아래의 라벨(Country of Origin·Shipping Marks 등)은 채운다
+        // (2026-12-10 CI/PL 실행 점검: 표 아래 줄을 모두 건너뛰어 하단 "Country of Origin" 칸이 비어 나감)
+        if (table && Number(c.row) >= table.row && Number(c.row) <= (total_row || table.row + capacity)) return;
         const raw = text_of(c), t = norm(raw);
         if (!t || t.length > 60) return;
         let f = FIELDS.find((x) => x.re.test(t));
@@ -452,12 +459,12 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     const complete = n <= capacity;
     if (!complete && total_row) notes.push("빈 줄이 부족해 합계 줄은 채우지 않습니다.");
     // 부속물품은 혼합 박스에 섞어 담아 품목별 박스 수가 없다. 박스 단위 수량 표("Quantity (CTN)")에서는 그 칸에 박스 수만 넣는다:
-    // 첫 부속물품 줄에 혼합 박스 수(단위 CTN), 나머지 부속물품 줄은 비우고, 개 수는 품명 뒤 "(100 PCS, mixed carton)", 단가는 비우고 금액만
+    // 첫 부속물품 줄에 혼합 박스 수(단위 CTN), 나머지 부속물품 줄은 비우고, 개 수는 품명 뒤 "(100 EA, mixed carton)", 단가는 비우고 금액만
     // (#39 4차 리뷰: 같은 칸에 박스 수와 개 수(PCS)가 섞이고 칸 합계가 총 박스 수와 안 맞음. 12/08 담당자 선택)
     const loose = (pl: DocData["pl"][number] | undefined) => !!pl && pl.acc && typeof pl.pks !== "number";
     const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc && x.box_span ? Number(x.box) || 0 : 0), 0);
     const mixed = table.box_qty && kind !== "PL";
-    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 첫 부속물품 줄에 혼합 박스 수만 넣고, 개 수는 품명 뒤 "(N PCS, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
+    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 첫 부속물품 줄에 혼합 박스 수만 넣고, 개 수는 품명 뒤 "(N EA, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
     const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
@@ -473,7 +480,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
     for (let i = 0; i < Math.min(n, capacity); i++) {
       const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
       put(r, "no", i + 1, `품목 ${i + 1} No.`);
-      const pcs = mixed && loose(pl) ? ` (${(ci?.qty ?? pl!.pack).toLocaleString("en-US")} PCS, mixed carton)` : "";
+      const pcs = mixed && loose(pl) ? ` (${(ci?.qty ?? pl!.pack).toLocaleString("en-US")} EA, mixed carton)` : "";
       put(r, "desc", (ci?.desc ?? pl?.desc ?? "") + pcs, `품목 ${i + 1} 품명`);
       put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
@@ -495,6 +502,18 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
         put(r, "gw", pl?.gw ?? "", `품목 ${i + 1} G.W`);
       }
     }
+    // PR #48 검토(12/11): 팔레트 적재를 켜면 빈 팔레트 무게가 합계 G.W에만 더해져, 합계 줄이 =SUM(품목 줄) 수식인 양식은
+    // "양식 수식 결과 235.2 ≠ CI 295.2"로 막혔다. 합계 G.W 칸이 수식이면 품목 다음 빈 줄에 빈 팔레트 줄(품명·G.W)을 넣어
+    // 양식 수식이 팔레트 무게까지 더하게 한다. 빈 줄이 없거나 수식이 그 줄을 더하지 않으면 아래 수식 비교에서 그대로 막고 이유를 알린다.
+    const gw_cell = total_row && cols.gw ? ws.getCell(total_row, cols.gw) : null;
+    if (kind !== "CI" && d.pallet_kg && complete && gw_cell && is_formula(gw_cell.master ?? gw_cell)) {
+      if (n < capacity) {
+        const r = table.row + 1 + n;
+        put(r, "desc", `EMPTY PALLET${d.pallet_total ? ` (${d.pallet_total} PLT)` : ""}`, "빈 팔레트 줄 품명");
+        put(r, "gw", d.pallet_kg, "빈 팔레트 줄 G.W");
+        notes.push(`합계 G.W가 양식 수식이라 품목 다음 줄에 빈 팔레트 무게 ${d.pallet_kg}kg 줄을 넣었습니다.`);
+      } else notes.push(`빈 팔레트 무게 ${d.pallet_kg}kg을 넣을 빈 줄이 없어 합계 G.W 수식이 CI와 다릅니다. 양식에 줄을 하나 더 만든 뒤 다시 올리세요.`);
+    }
     if (total_row && complete) {
       const tot = (f: (i: number) => number) => Math.round(Array.from({ length: n }, (_, i) => f(i)).reduce((a, x) => a + x, 0) * 100) / 100;
       if (kind !== "PL" && money_ok) put(total_row, "amount", tot((i) => d.ci[i]?.amt ?? 0), "합계 금액");
@@ -502,7 +521,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d: DocData,
       if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (boxed(d.pl[i]) ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       if (kind !== "CI") {
         put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
-        put(total_row, "gw", tot((i) => d.pl[i]?.gw ?? 0), "합계 G.W");
+        put(total_row, "gw", Math.round((tot((i) => d.pl[i]?.gw ?? 0) + (d.pallet_kg ?? 0)) * 100) / 100, "합계 G.W");   // 빈 팔레트 무게는 합계에만 (12/11)
       }
     }
 
