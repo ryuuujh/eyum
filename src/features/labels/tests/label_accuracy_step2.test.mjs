@@ -30,28 +30,31 @@ const ai_for=(p,c,names,groups={})=>{const q=build_ai_request(p,c);return {count
  components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:'Comp',name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:names[i.path]??i.name,origin_text:null,back_ko:i.name,groups:groups[i.path]??[],uncertain:false,conflict:false,note:''}))}))};};
 const bold=r=>(r.emphasis??[]).map(e=>r.text.slice(e.start,e.end));
 
-test('출력 전 확인 목록: FR 개별포장 Triman·복합 원재료(+선택 작은 포장), FR 외박스는 Triman 없음, SG 복합 원재료·기한 글자 크기 + 영양표 보류 시 패널 의무 여부',()=>{
- // 2026-12-10(레퍼런스 대조): 공통 추가 항목(제품명·첨가물 문구·스티커, FR 기한 종류·QUID)은 뒤에 붙는다 → 2단계 항목만 앞부분으로 본다.
- const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sticker_no_cover','sg_added_water']);
+test('출력 전 확인 목록: 두 나라 복합 원재료, SG 기한 글자 크기 + 영양표 보류 시 패널 의무 여부 · Triman·80 cm² 확인 없음(2026-12-11)',()=>{
+ // 2026-12-10(레퍼런스 대조): 공통 추가 항목(제품명·첨가물 문구, FR 기한 종류·QUID)은 뒤에 붙는다 → 2단계 항목만 앞부분으로 본다.
+ // 2026-12-11(최유진, 담당자 요청): Triman(포장 인쇄물, 라벨에서 만들지 않음)·가장 큰 면 80 cm² 미만(혜윰 포장 해당 없음)·스티커 가림 확인을 뺐다.
+ const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sg_added_water']);
  const ids=(c,p,h=false)=>output_checks(c,p,{sg_nutrition_held:h}).filter(x=>!ref.has(x.id)).map(x=>`${x.id}${x.required?'':'?'}`);
- assert.deepEqual(ids('fr','unit'),['fr_triman','compound_ingredients','fr_small_pack?']);
- assert.deepEqual(ids('fr','outer'),['compound_ingredients','fr_small_pack?'],'외박스(가정용 포장 아님)는 Triman 대상 아님');
+ assert.deepEqual(ids('fr','unit'),['compound_ingredients']);
+ assert.deepEqual(ids('fr','outer'),['compound_ingredients']);
  assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_date_mark']);
  assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_not_required','sg_date_mark']);
- assert.ok(output_checks('fr','unit',{sg_nutrition_held:false})[0].basis.includes('L541-9-3'));
+ for(const c of ['fr','sg'])for(const p of ['unit','outer']){const all=output_checks(c,p,{sg_nutrition_held:true,frozen:true}).map(x=>x.id);for(const gone of ['fr_triman','fr_small_pack','sticker_no_cover'])assert.ok(!all.includes(gone),`${c} ${p} ${gone}`);}
+ assert.ok(!output_checks('fr','unit',{sg_nutrition_held:false}).some(x=>x.basis.includes('L541-9-3')));
 });
 test('필수 확인을 체크하지 않으면 사유(최종 저장 차단 경로) · 모두 체크하면 없음 · 선택 항목은 사유 아님',()=>{
- const c=output_checks('fr','unit',{sg_nutrition_held:false}).filter(x=>['fr_triman','compound_ingredients','fr_small_pack'].includes(x.id))/*2단계 항목만*/;
- const p=output_check_problems(c,undefined);assert.equal(p.length,2);assert.ok(p.every(x=>x.startsWith('출력 전 확인 필요: ')&&x.includes('근거:')),p.join('|'));
- assert.deepEqual(output_check_problems(c,{fr_triman:true,compound_ingredients:true}),[]);
+ const c=output_checks('fr','outer',{sg_nutrition_held:false,empty_conditional:['instructions']}).filter(x=>['compound_ingredients','food_name','na_instructions'].includes(x.id));
+ assert.equal(c.find(x=>x.id==='na_instructions').required,false,'해당 없음은 선택');
+ const p=output_check_problems(c,undefined);assert.equal(p.length,2);assert.ok(p.every(x=>x.startsWith('미리보기 [확인] 필요: ')&&x.includes('근거:')),p.join('|'));
+ assert.deepEqual(output_check_problems(c,{compound_ingredients:true,food_name:true}),[]);
  const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[],extra_input_errors:p});
  const b=final_save_blockers({missing_inputs:[],result:r});assert.ok(b.some(x=>x.id==='input_errors'&&x.lines.length===2),'라벨 필수 사항 확인 필요 → 최종 저장 차단');
 });
-test('글자 높이 하한: FR 1.2 mm(가장 큰 면 80 cm² 미만 확인 시 0.9 mm, EU 1169/2011 제13조) · SG 0.9 mm는 법정 기준 아님',()=>{
- assert.deepEqual(min_x_height_mm('fr',undefined),{mm:1.2,legal:true});assert.deepEqual(min_x_height_mm('fr',{fr_small_pack:true}),{mm:0.9,legal:true});assert.deepEqual(min_x_height_mm('sg',{}),{mm:0.9,legal:false});
+test('글자 높이 하한: FR은 늘 1.2 mm(EU 1169/2011 제13조 제2항, 80 cm² 미만 0.9 mm 완화는 2026-12-11 뺌) · SG 0.9 mm는 법정 기준 아님',()=>{
+ assert.deepEqual(min_x_height_mm('fr'),{mm:1.2,legal:true});assert.deepEqual(min_x_height_mm('sg'),{mm:0.9,legal:false});
  const fit=x=>({area:{width_mm:90,height_mm:60},fonts_ready:true,box_px:{w:mm_to_px(90),h:mm_to_px(59.7)},content_px:{scroll_w:mm_to_px(90),scroll_h:mm_to_px(50),right:mm_to_px(88),bottom:mm_to_px(50)},text:[{font_px:9,x_height_mm:x}],watermark_fits:true});
- const r=check_exact_fit(fit(1.1),min_x_height_mm('fr',undefined));assert.equal(r.ok,false);assert.match(r.reasons.join(),/법정 하한 1.2mm.*제13조/);
- assert.equal(check_exact_fit(fit(1.1),min_x_height_mm('fr',{fr_small_pack:true})).ok,true);assert.equal(check_exact_fit(fit(1.1)).ok,true,'기본(기술 하한 0.9)은 그대로');
+ const r=check_exact_fit(fit(1.1),min_x_height_mm('fr'));assert.equal(r.ok,false);assert.match(r.reasons.join(),/법정 하한 1.2mm.*제13조/);
+ assert.equal(check_exact_fit(fit(1.1)).ok,true,'기본(기술 하한 0.9)은 그대로');
 });
 test('SG 원재료 목록에 복합 원재료의 알레르기 이름(식품규정 5(4)(b)(vii)) · 강조는 없음 · 이미 같은 이름(soy)이 있으면 덧붙이지 않음',()=>{
  const p=one([ing('밀가루','Wheat flour',['밀']),ing('고추장','Gochujang',['밀','대두']),ing('간장','Soy sauce',['대두','밀'])]);

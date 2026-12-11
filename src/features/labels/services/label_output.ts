@@ -154,7 +154,7 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  // 담당자가 출력 전 확인에서 고른 EU 기한 종류(output_checks.fr_date_ddm·fr_date_dlc, EU 1169/2011 제24조 제1항)로 정하고, 고르기 전에는 기한 줄을 비워 보류한다.
  const fr_prefix=snapshot.output_checks?.fr_date_dlc===true?'À consommer jusqu’au : ':snapshot.output_checks?.fr_date_ddm===true?'À consommer de préférence avant le : ':null;
  const prefix=country==='fr'?fr_prefix:(snapshot.date_type==='use_by'?'USE BY ':'BEST BEFORE ');
- put('expiry_date',prefix&&valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'',country==='fr'&&!prefix?'프랑스 기한 종류(DDM·DLC) 선택 필요(출력 전 확인)':'실제 기한·유형·날짜 순서 확인 필요');
+ put('expiry_date',prefix&&valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'',country==='fr'&&!prefix?'프랑스 기한 종류(DDM·DLC) 선택 필요(미리보기 기한 줄 [확인])':'실제 기한·유형·날짜 순서 확인 필요');
  let lot_rule_ok=true;
  if(snapshot.lot_enabled!==false)put('lot',text(snapshot.lot),'실제 로트 번호 확인 필요');
  else {

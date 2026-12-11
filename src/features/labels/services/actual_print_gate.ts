@@ -1,13 +1,11 @@
 // 12/10 실제 부착용 PDF(워터마크 없음) 출력 허용 판정. 순수 함수이며 기본값은 모두 "차단"이다.
-// 허용 조건(모두 충족): ⓪ 로그인(2026-12-10 담당자 결정, 역할 구분 없음) ① 국가별 담당자 공식 원문 확인 기록이 유효(law_confirm — 30일·규칙 기준 일치, 2026-12-10 3단계에서 자동 조회 승인 대신)
+// 허용 조건(모두 충족): ⓪ 로그인(2026-12-10 담당자 결정, 역할 구분 없음)
+//  (① 법령 확인 기록은 2026-12-11 담당자 요청 "법령 확인 기록은 일단 빼"로 조건에서 뺐다. law_confirm.ts 서비스는 남김.)
 //  ② 필수 정보·번역 완료 ③ 확인된 부착 치수·실규격 측정 통과 ④ 글자 크기 법정 기준(FR) 충족 ⑤ 분리 출력(A 또는 B)이면 전체 필수 표시사항 충족 확인 ⑥ 확인 담당자 ⑦ 담당자 법령 확인 명시.
 // 이 판정은 법령 적합성을 보증하지 않는다. 검토용 PDF는 이 판정과 무관하게 항상 DRAFT 워터마크를 유지한다.
 
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (review_display.ts와 같은 방식)
 import { optional_row_keys } from './review_display.ts';
-
-// 법령 확인 상태(law_confirm.law_confirm_status 결과의 필요한 부분만 받는다).
-export type LawStatusLike = { fresh: boolean; blockers: string[] };
 
 // 글자 크기: FR은 EU 1169/2011 제13조(일반 x-height 1.2 mm, 최대 면 80 cm² 미만으로 "확인된" 소형 포장은 0.9 mm). 최대 면 면적이 확인되지 않으면 일반 기준을 쓴다.
 // SG는 2026-01-30부터 일반 법정 최소 글자 높이가 없고(SFA 가이드: 명확한 가독성), 1.5 mm·0.9 mm는 자체 가독성 목표다 → 법정 판정에 쓰지 않는다.
@@ -31,7 +29,6 @@ export type SplitConfirmation = { same_pack: boolean; covers_all_mandatory: bool
 export type ActualPrintInput = {
   country: 'fr' | 'sg';
   signed_in: boolean;                    // 2026-12-10(최유진, 담당자 결정): 실제 부착용 출력은 로그인한 사용자만. 역할 구분은 없다(로그인만 하면 출력).
-  law: LawStatusLike | null;
   content_blockers: string[];            // 필수 정보·번역·영양 미확인 사유(print_blockers의 법적 승인 문구 제외)
   dimensions_confirmed: boolean;
   fit_ok: boolean | null;                // 실규격 측정(check_exact_fit) 통과 여부, 미측정 null
@@ -56,7 +53,7 @@ export function placeholder_rows(rows: { key: string; text: string; status?: str
   }
   return out;
 }
-// 2026-12-10(최유진, 3단계): 화면(label_workspace)에서 실제로 부른다. law는 담당자 공식 원문 확인 기록(law_confirm.law_confirm_status), content_blockers는 최종 저장 차단 사유와 같다.
+// 2026-12-10(최유진, 3단계): 화면(label_workspace)에서 실제로 부른다. content_blockers는 최종 저장 차단 사유와 같다.
 // 측정 전 미리보기(출력 창에서 막힘 사유를 먼저 보여 줌)는 actual_print_preview로 본다 — 측정·담당자 확인 항목은 출력 시점에 다시 판정한다.
 export function actual_print_preview(input: Omit<ActualPrintInput, 'fit_ok' | 'min_x_height_mm' | 'reviewer' | 'legal_check_confirmed' | 'split'>): string[] {
   const g = actual_print_gate({ ...input, fit_ok: true, min_x_height_mm: Number.MAX_VALUE, reviewer: 'preview', legal_check_confirmed: true, split: { same_pack: true, covers_all_mandatory: true, name_and_quantity_same_view: true } });
@@ -65,8 +62,6 @@ export function actual_print_preview(input: Omit<ActualPrintInput, 'fit_ok' | 'm
 export function actual_print_gate(input: ActualPrintInput): ActualPrintGate {
   const blockers: string[] = [], notes: string[] = [];
   if (input.signed_in !== true) blockers.push('로그인 필요(PDF 출력은 로그인한 사용자만)');
-  if (!input.law) blockers.push('법령 확인 기록 없음');
-  else if (!input.law.fresh) blockers.push(...input.law.blockers.map(b => `법령: ${b}`));
   blockers.push(...input.content_blockers);
   if (!input.dimensions_confirmed) blockers.push('확인된 라벨 부착 치수 필요');
   if (input.fit_ok !== true) blockers.push(input.fit_ok === false ? '실규격 측정 미통과' : '실규격 측정 미실시');

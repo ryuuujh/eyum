@@ -8,15 +8,16 @@ import {output_checks,output_check_problems,pick_output_check,fr_date_prefix} fr
 const src=p=>readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
 const ids=list=>list.map(c=>c.id);
 
-test('추가 항목: 두 나라 공통(제품명·첨가물 문구·스티커) + FR(기한 종류·QUID, 냉동이면 급속냉동)', ()=>{
+test('추가 항목: 두 나라 공통(제품명·첨가물 문구) + FR(기한 종류·QUID, 냉동이면 급속냉동)', ()=>{
   const fr=output_checks('fr','unit',{sg_nutrition_held:false});
-  for(const id of ['food_name','fr_date_ddm','fr_date_dlc','fr_quid','additive_statements','sticker_no_cover']) assert.ok(ids(fr).includes(id),id);
+  for(const id of ['food_name','fr_date_ddm','fr_date_dlc','fr_quid','additive_statements']) assert.ok(ids(fr).includes(id),id);
+  for(const c of ['fr','sg']) assert.ok(!ids(output_checks(c,'unit',{sg_nutrition_held:false})).includes('sticker_no_cover'),'2026-12-11: 스티커 가림 확인 뺌');
   assert.ok(!ids(fr).includes('fr_quick_frozen'),'냉동 아니면 급속냉동 확인 없음');
   assert.ok(ids(output_checks('fr','outer',{sg_nutrition_held:false,frozen:true})).includes('fr_quick_frozen'));
   const sg=output_checks('sg','unit',{sg_nutrition_held:false,frozen:true});
-  for(const id of ['food_name','additive_statements','sticker_no_cover']) assert.ok(ids(sg).includes(id),id);
+  for(const id of ['food_name','additive_statements']) assert.ok(ids(sg).includes(id),id);
   assert.ok(!ids(sg).some(id=>id.startsWith('fr_')),'SG에는 FR 항목 없음');
-  for(const c of [...fr,...sg].filter(c=>['food_name','fr_quid','additive_statements','sticker_no_cover','fr_date_ddm'].includes(c.id))) assert.equal(c.required,true,c.id);
+  for(const c of [...fr,...sg].filter(c=>['food_name','fr_quid','additive_statements','fr_date_ddm'].includes(c.id))) assert.equal(c.required,true,c.id);
 });
 
 test('근거 표기: 원문 대조한 조항', ()=>{
@@ -26,9 +27,7 @@ test('근거 표기: 원문 대조한 조항', ()=>{
   assert.match(by('fr','fr_quid'),/제22조 · 부속서 VIII/);
   assert.match(by('fr','fr_quick_frozen'),/89\/108\/EEC 제8조/);
   assert.match(by('fr','additive_statements'),/부속서 III · 규칙 1333\/2008 부속서 V/);
-  assert.match(by('fr','sticker_no_cover'),/제13조 제1항/);
   assert.match(by('sg','food_name'),/5\(4\)\(a\)/);
-  assert.match(by('sg','sticker_no_cover'),/10A/);
 });
 
 test('FR 기한 종류는 하나만 고른다 · 고르기 전에는 사유 1건 · 고르면 문구가 정해진다', ()=>{
@@ -46,8 +45,9 @@ test('FR 기한 종류는 하나만 고른다 · 고르기 전에는 사유 1건
 });
 
 test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 조건, FR 기한 문구는 담당자 선택', ()=>{
-  const form=src('components/production_form.tsx');
-  assert.ok(form.includes("type={c.group?'radio':'checkbox'}")&&form.includes('pick_output_check(checks,value.output_checks,c.id,e.target.checked)'));
+  // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 묶음 라디오는 미리보기 [확인] 팝업에만 있다.
+  const sheet=src('components/label_sheet.tsx'),form=src('components/production_form.tsx');
+  assert.ok(sheet.includes("type={c.group ? 'radio' : 'checkbox'}")&&!form.includes('pick_output_check'));
   const ws=src('components/label_workspace.tsx');
   assert.ok(ws.includes("frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동')"));
   const out=src('services/label_output.ts');
@@ -57,7 +57,7 @@ test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 
 
 test('FR 기한 종류 미선택 사유는 출력 전 확인 사유와 겹쳐 한 번만 보인다', async ()=>{
   const {production_area,production_input_errors}=await import('../services/review_display.ts');
-  const reason='프랑스 기한 종류(DDM·DLC) 선택 필요(출력 전 확인)';
+  const reason='프랑스 기한 종류(DDM·DLC) 선택 필요(미리보기 기한 줄 [확인])';
   assert.equal(production_area(reason),'other');
   assert.deepEqual(production_input_errors([],[reason]),[]);
 });

@@ -160,7 +160,7 @@ test('35 화면 연결(소스 검사): 최종 저장 버튼·확인 창·저장 
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required})')/*2026-12-10(2단계): FR 영양성분표 필수 사유 추가*/&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
  assert.ok(ws.includes('disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked}'),'[저장] 버튼');
- assert.ok(ws.includes('{reviewer_open&&output&&!stale&&!final_blocked&&<form'),'확인 담당자 입력 창');
+ assert.ok(ws.includes("{reviewer_open&&output&&!stale&&!final_blocked&&<ReviewerDialog value={reviewer} on_change={set_reviewer} on_submit={()=>void save_work('final')}"),'확인 담당자 입력 창(2026-12-11 모달 창)');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));
  assert.ok(save.indexOf("state==='final'&&final_gate.length")>=0&&save.indexOf("state==='final'&&final_gate.length")<save.indexOf('await run_save'),'저장 함수 안에서 다시 확인');
  assert.ok(save.includes('final_blockers:kk=>final_reasons_for(')&&save.indexOf("run.kind==='blocked'")>save.indexOf('await run_save')&&save.indexOf("run.kind==='blocked'")<save.indexOf('home_work_saved'),'차단되면 HOME 목록 갱신 전에 반환');

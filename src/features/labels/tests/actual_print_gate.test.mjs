@@ -1,5 +1,6 @@
 // 실제 부착용 PDF 출력 판정(actual_print_gate)과 인쇄 연결 순서. 12/10 박진혁 작성(law_monitor_print_gate.test.mjs)에서 옮김.
 // 2026-12-10 최유진(4단계): 자동 법령 조회(law_monitor) 삭제에 따라 법령 상태는 담당자 공식 원문 확인 기록(law_confirm)으로 만든다.
+// 2026-12-11(최유진, 담당자 요청 "법령 확인 기록은 일단 빼"): 출력 조건에서 법령 확인 기록을 뺐다(입력 항목 law 없음).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,25 +8,19 @@ import fs from 'node:fs';
 import { actual_print_gate, legal_font_check } from '../services/actual_print_gate.ts';
 // @ts-expect-error -- 확장자 명시
 import { is_actual_print } from '../services/label_exact_pdf.ts';
-// @ts-expect-error -- 확장자 명시
-import { law_confirm_status, new_law_confirm } from '../services/law_confirm.ts';
 
-const T0 = new Date('2026-12-10T00:00:00Z');
-const confirmed = (country) => law_confirm_status(new_law_confirm(country, '확인자', T0), country, T0);
-const ready = (country, over = {}) => ({ country, signed_in: true, law: confirmed(country), content_blockers: [], dimensions_confirmed: true, fit_ok: true, min_x_height_mm: 1.3, largest_surface_cm2: null, part: 'all', split: null, reviewer: '확인자', legal_check_confirmed: true, ...over });
+const ready = (country, over = {}) => ({ country, signed_in: true, content_blockers: [], dimensions_confirmed: true, fit_ok: true, min_x_height_mm: 1.3, largest_surface_cm2: null, part: 'all', split: null, reviewer: '확인자', legal_check_confirmed: true, ...over });
 
 for (const country of ['fr', 'sg']) {
-  test(`${country} 실제 부착용: 법령 확인 기록·모든 조건 충족 시에만 허용`, () => {
+  test(`${country} 실제 부착용: 모든 조건 충족 시에만 허용(법령 확인 기록은 조건 아님)`, () => {
     const g = actual_print_gate(ready(country));
     assert.deepEqual([g.allowed, g.blockers], [true, []]);
     assert.equal(is_actual_print(g), true);
   });
   test(`${country} 실제 부착용: 조건 하나라도 빠지면 차단`, () => {
     const cases = {
-      '로그인 안 함': { signed_in: false }, '법령 기록 없음': { law: null }, '번역·필수 정보 미완료': { content_blockers: ['미확인 표시 문구 존재'] }, '치수 미확인': { dimensions_confirmed: false },
+      '로그인 안 함': { signed_in: false }, '번역·필수 정보 미완료': { content_blockers: ['미확인 표시 문구 존재'] }, '치수 미확인': { dimensions_confirmed: false },
       '실규격 측정 미통과': { fit_ok: false }, '실규격 측정 미실시': { fit_ok: null }, '담당자 없음': { reviewer: ' ' }, '법령 확인 미완료': { legal_check_confirmed: false },
-      '법령 기록 30일 경과': { law: law_confirm_status(new_law_confirm(country, '확인자', T0), country, new Date(T0.getTime() + 31 * 864e5)) },
-      '규칙 기준 변경': { law: law_confirm_status({ ...new_law_confirm(country, '확인자', T0), baseline: 'old' }, country, T0) },
     };
     for (const [name, over] of Object.entries(cases)) { const g = actual_print_gate(ready(country, over)); assert.equal(g.allowed, false, name); assert.equal(is_actual_print(g), false, name); }
   });
@@ -81,8 +76,9 @@ test('실제 부착용 연결: 인쇄 호출 전에 같은 복사본 측정값�
   assert.ok(!fn.slice(0, fn.indexOf('actual_request.evaluate')).includes('window.print()'));
 });
 
-test('자동 법령 조회 코드는 삭제됨(4단계): 서비스·라우트 없음, 화면은 담당자 확인 기록만', () => {
+test('자동 법령 조회 코드는 삭제됨(4단계): 서비스·라우트 없음 · 2026-12-11 담당자 확인 기록 화면도 뺌', () => {
   for (const p of ['../services/law_monitor.ts', '../services/law_view.ts', '../../../app/api/labels/law_check/route.ts']) assert.equal(fs.existsSync(new URL(p, import.meta.url)), false, p);
   const ui = fs.readFileSync(new URL('../components/review_result.tsx', import.meta.url), 'utf8');
-  assert.ok(!ui.includes('law_check') && ui.includes('LawConfirmPanel'));
+  assert.ok(!ui.includes('law_check') && !ui.includes('<LawConfirmPanel') && !ui.includes('법령 확인 기록 {'));
+  assert.ok(!fs.readFileSync(new URL('../services/actual_print_gate.ts', import.meta.url), 'utf8').includes('법령 확인 기록 없음'));
 });

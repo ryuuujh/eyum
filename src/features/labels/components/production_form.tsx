@@ -1,8 +1,8 @@
 'use client';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { fit_tip } from './fit_tip';
 import { cx, ui } from '../../../components/ui';
 import type { Entry, LocalParty, Party, ProductionInput } from '../services/label_output';
-import { output_check_problems, pick_output_check, type OutputCheck } from '../services/output_checks';
 import { empty_party, empty_local_party, exporter_default_country, exporter_missing, expiry_is_manual, parse_period, period_note } from '../services/workspace_state';
 import styles from '../../../app/labels/labels.module.css';
 // 칸 폭은 내용 길이에 맞춘 고정 폭 클래스(w_*)로 정한다. 12/3 PM 요청: 가로폭이 과하게 길지 않게.
@@ -22,18 +22,21 @@ function PartyInput({title,party,required=false,default_country='',with_contact=
  return <fieldset className={styles.party}><legend>{title}</legend><div className={styles.row_fields}><EntryInput title="사업자명" width="w_name" required={required} entry={p.name} onChange={name=>onChange({...p,name})}/><EntryInput title="주소" width="w_addr" required={required} entry={p.address} onChange={address=>onChange({...p,address})}/>
   {with_contact&&<label className={`${styles.field} ${styles.w_addr}`}>연락처 (선택)<input className={cx(ui.input)} value={p.contact??''} maxLength={60} placeholder="전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></label>}</div></fieldset>;
 }
-// 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통). 체크를 끄면 칸이 잠기고(입력해 둔 값은 남김), locked면 체크를 바꿀 수 없다(제품 관리 기간을 읽을 수 없어 기한을 꼭 직접 입력해야 하는 경우 등).
-function CheckedField({title,type='text',checked,locked=false,lock_note,entry,onCheck,onChange}:{title:string;type?:'text'|'date';checked:boolean;locked?:boolean;lock_note?:string;entry:Entry;onCheck:(on:boolean)=>void;onChange:(v:Entry)=>void}) {
- const missing=checked&&!entry.value.trim();
+// 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통)이었다.
+// 2026-12-11(최유진, 담당자 요청 "직접 입력 버튼 다 빼고 회색으로 채우지도 말고"): 체크·잠금(회색)을 없앴다. 칸은 항상 입력할 수 있고,
+//  값이 있으면 라벨에 표시, 비워 두면 표시하지 않는다(workspace_state.with_entry_flags). 필수인데 비어 있으면 CI/PL 탭과 같은 빨간 칸(missing).
+//  설명은 제목 옆 ⓘ(info)에 둔다.
+function DateLotField({title,type='text',missing=false,info,entry,onChange}:{title:string;type?:'text'|'date';missing?:boolean;info?:string;entry:Entry;onChange:(v:Entry)=>void}) {
  return <div className={`${styles.field} ${styles.checked_field}`}>
-  <span className={styles.date_title}>{title} <label className={styles.date_toggle} title={locked?lock_note:undefined}><input type="checkbox" checked={checked} disabled={locked} onChange={e=>onCheck(e.target.checked)}/>직접 입력</label></span>
-  <input className={`${cx(ui.input)} ${missing?styles.missing_input:''}`} aria-label={title} aria-invalid={missing?true:undefined} type={type} disabled={!checked} value={entry.value} onChange={e=>onChange({value:e.target.value,confirmed:e.target.value.trim()!==''})}/>
+  <span className={styles.date_title}>{title}{info&&<Info text={info}/>}</span>
+  <input className={`${cx(ui.input)} ${missing?styles.missing_input:''}`} aria-label={title} aria-invalid={missing?true:undefined} type={type} value={entry.value} onChange={e=>onChange({value:e.target.value,confirmed:e.target.value.trim()!==''})}/>
  </div>;
 }
 // S2-B: 수입자와 현지 책임사업자를 한 목록으로 입력한다. 사업자마다 역할을 고르며 여러 명을 추가할 수 있다.
 // 2026-12-10(최유진, 담당자 결정): 현지 사업자는 라벨마다 직접 입력한다. 저장된 사업자 목록(재사용)은 두지 않는다 — 수입자 정보는 따로 저장하지 않는다.
 // 2026-12-11(최유진, 담당자 결정): 역할 선택을 없애고(라벨에는 사업자 이름·주소만 필요 — label_output 참고), 상자(fieldset) 대신 제조일 칸처럼 제목 + 입력칸으로 둔다.
-// 제목은 두 나라 공통 "현지 사업자 (수입자·유통업자·대리인)". 사업자가 없으면 제목을 빨갛게 표시한다(필수).
+// 제목은 두 나라 공통 "현지 사업자 (수입자·유통업자·대리인)". 2026-12-11(담당자 요청 "현지사업자 저거 왜 빨간색으로"): 제목은 빨갛게 하지 않고,
+//  CI/PL 탭처럼 빈 칸 테두리만 빨갛게 표시한다.
 // 2026-12-11(최유진, 담당자 결정 "한줄로 고정하고 추가 빼기 버튼 다 빼"): 법정 표시는 현지 책임 사업자 한 곳의 이름·주소다
 //  (EU 1169/2011 제8조 제1항·제9조 제1항 (h), 싱가포르 식품규정 5(4)(e)). 사업자명·주소 한 줄로 고정하고 [현지 사업자 추가]·[빼기]를 없앴다.
 //  저장 형식(local_parties 배열)은 그대로 두고 첫 한 곳만 쓴다 — 예전에 여러 명이 저장됐어도 화면·라벨(label_output)·필수 검사(workspace_state) 모두 첫 한 곳.
@@ -41,7 +44,7 @@ function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['
  const p=parties[0]??empty_local_party(country);
  const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],empty=!e.value.trim();return <input className={`${cx(ui.input)} ${styles[width]} ${empty?styles.missing_input:''}`} aria-label={`현지 사업자 ${label}`} aria-invalid={empty?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange([{...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}}])}/>;};
  return <div className={styles.local_parties}>
-  <span className={`${styles.local_title} ${parties.length?'':styles.check_left}`}>현지 사업자 (수입자·유통업자·대리인)</span>
+  <span className={styles.local_title}>현지 사업자 (수입자·유통업자·대리인)</span>
   <div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}</div>
  </div>;
 }
@@ -50,43 +53,36 @@ function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['
 // 완제품 제조원은 PM 결정으로 입력받지 않는다(항상 혜윰). 라벨의 제조원 줄은 필수 문구에서 직접 수정한다.
 // extra: 첫 줄(제조일·기한·로트) 끝에 붙일 칸. 라벨 탭 부착 면적 입력에 쓴다.
 // 2026-12-11(최유진): 출력 전 확인 설명·근거는 ⓘ에 마우스를 올리거나 초점을 주면 보인다(항목은 짧은 제목 한 줄).
-const Info=({text}:{text:string})=><span className={`${styles.hint} ${styles.info_mark}`} tabIndex={0} aria-label={text}>ⓘ<span role="tooltip" lang="ko" className={styles.tip}>{text}</span></span>;
-// sheet_checks: 미리보기 줄 옆 [확인] 표시로 옮긴 확인(rows = 표시가 붙은 줄 수, left = 남은 필수 확인 수). checks는 왼쪽에 남는 확인만.
-// lot_problem: LOT 생략 조건 미충족 사유(label_output.lot_omission_problem). 2026-12-11부터 라벨 검토 결과 대신 로트 번호 칸 아래에 보인다.
-export function ProductionForm({value,checks=[],sheet_checks,lot_problem,date_period,extra,onChange}:{value:ProductionInput;checks?:OutputCheck[];sheet_checks?:{rows:number;left:number};lot_problem?:string|null;date_period?:unknown;extra?:ReactNode;onChange:(v:ProductionInput)=>void}) {
+// 2026-12-11(담당자 요청 "가독성 좋게 가로로 길게"): 안내 상자를 넓게 펴고, 화면 오른쪽 밖으로 넘치면 넘친 만큼 왼쪽으로 당긴다.
+// 넘침 보정(fit_tip)은 라벨 미리보기 툴팁과 함께 쓰려고 components/fit_tip.ts로 옮겼다.
+const Info=({text}:{text:string})=><span className={`${styles.hint} ${styles.info_mark}`} tabIndex={0} aria-label={text} onMouseEnter={e=>fit_tip(e.currentTarget)} onFocus={e=>fit_tip(e.currentTarget)}>ⓘ<span role="tooltip" lang="ko" className={styles.tip}>{text}</span></span>;
+// lot_problem: LOT 생략 조건 미충족 사유(label_output.lot_omission_problem). 2026-12-11(담당자 요청): 칸 아래 문장은 빼고, 생략 조건·근거는 로트 번호 ⓘ에만 두며
+//  미충족이면 로트 칸 빨간 테두리로만 보인다(최종 저장·출력 차단은 그대로).
+export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{value:ProductionInput;lot_problem?:string|null;date_period?:unknown;extra?:ReactNode;onChange:(v:ProductionInput)=>void}) {
  const set=(v:Partial<ProductionInput>)=>onChange({...value,...v});
  const exporter_gap=exporter_missing(value.exporter);
- const date_on=value.manufactured_enabled!==false;
+ const date_on=value.manufactured_at.value.trim()!=='';
  const auto=Boolean(parse_period(date_period))&&date_on;
- const expiry_manual=expiry_is_manual(value,date_period); // 기한 칸이 직접 입력 상태인지
- const expiry_forced=!auto; // 체크와 상관없이 직접 입력이어야 하는 경우(잠김)
+ const expiry_missing=expiry_is_manual(value,date_period)&&!value.expiry_at.value.trim();
+ const lot_empty=!value.lot.value.trim();
+ const lot_info=value.country==='fr'
+  ?'생략 조건(프랑스): 일·월이 명확히 표시된 기한(DDM·DLC 선택)이 라벨에 있을 때만 가능 · 근거: Directive 2011/91/EU 제5조 · 소비자법 R412-4'
+  :'생략 조건(싱가포르): 제조 공장·생산 로트를 식별하는 표시(배치 번호·생산 코드·추적 가능한 날짜 표시 등)가 포장에 이미 인쇄되어 있을 때만 가능(칸 아래 확인 체크) · 근거: 식품규정 5(4)(da), 2026-01-30부터 의무';
  return <div className={styles.production_form}>
  <div className={styles.row_fields}>
- {/* 12/7: 제조일·기한·로트 번호 모두 제목 옆 [직접 입력] 체크(기본: 제조일·로트는 체크, 기한은 제품 관리 기간으로 자동 계산).
-     - 제조일 체크를 끄면 제조일을 입력하지 않고 라벨에서도 뺀다(기한은 직접 입력).
-     - 기한 체크를 켜면 자동 계산 대신 직접 정정한 기한을 쓴다. 기간을 못 읽거나 제조일을 입력하지 않으면 켜진 채 잠긴다.
-     - 로트 번호 체크를 끄면 로트를 입력하지 않고 라벨에서도 뺀다. */}
- <CheckedField title="제조일" type="date" checked={date_on} entry={value.manufactured_at} onCheck={on=>set({manufactured_enabled:on})} onChange={manufactured_at=>set({manufactured_at})}/>
- <CheckedField title="기한" type="date" checked={expiry_manual} locked={expiry_forced} lock_note={expiry_forced?(date_on?'제품 관리 기간 확인 불가 · 기한 직접 입력 필요':'제조일 미입력 · 기한 직접 입력 필요'):undefined} entry={value.expiry_at} onCheck={on=>set({expiry_manual:on})} onChange={expiry_at=>set({expiry_at})}/>
- <CheckedField title="로트 번호" checked={value.lot_enabled!==false} entry={value.lot} onCheck={on=>set({lot_enabled:on})} onChange={lot=>set({lot})}/>{extra}</div>
- {/* 12/9(발견 사항 59): LOT를 입력하지 않기로 했을 때 국가별 생략 조건 안내. 프랑스는 일·월이 표시된 기한이 있으면 생략 가능, 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 라벨 검토 결과와 최종 저장에서 알린다. */}
- {lot_problem&&<p role="alert" className={`${styles.expiry_hint} ${styles.check_left}`}>{lot_problem}</p>}
- {value.lot_enabled===false&&(value.country==='fr'
-  ?(lot_problem?null:<p className={styles.expiry_hint}>로트 번호 생략 조건(프랑스): 일·월이 명확히 표시된 기한이 라벨에 있을 때 생략 가능(Directive 2011/91/EU 제5조)</p>)
-  :<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>)}
- {/* 12/4(PR #26 의견): 직접 입력 사유는 칸 제목에 길게 넣지 않고(칸 정렬 깨짐) 한 줄 안내로 따로 둔다. 기한 종류가 비어 있으면 제품 관리에서 확인 필요. */}
- {/* 12/7: 칸 제목은 항상 "기한"이다. 기한 종류(소비기한·품질유지기한) 확인이 필요하면 이 안내와 라벨 검토 결과가 알린다. */}
- {(!auto||!value.date_type)&&<p className={styles.expiry_hint}>{!auto?(date_on?period_note(date_period):'제조일 미입력 · 기한 자동 계산 불가 · 기한 직접 입력 필요'):''}{value.date_type?'':`${auto?'':' '}기한 종류도 제품 관리에서 확인 필요`}</p>}
+ {/* 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크 삭제. 제조일·로트 번호는 비워 두면 라벨에서 빠지고(값 유무로 판단), 기한은 제조일 + 제품 관리 기간으로 자동 계산한다.
+     기한을 직접 고치면 그 날짜를 쓰고(expiry_manual), 지우면 다시 자동 계산한다. 계산할 수 없으면(제조일 없음·기간 해석 불가) 직접 입력 필수(빨간 칸).
+     로트 번호 생략 조건은 제목 옆 ⓘ. 조건을 채우지 못한 채 비워 두면 빨간 칸 + 사유. */}
+ <DateLotField title="제조일" type="date" info="선택 표시 · 비워 두면 라벨에서 뺌(이때 기한은 직접 입력)" entry={value.manufactured_at} onChange={manufactured_at=>set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})}/>
+ <DateLotField title="기한" type="date" missing={expiry_missing} info={auto?'제조일 + 제품 관리 기간으로 자동 계산 · 직접 고치면 그 날짜 사용 · 지우면 다시 자동 계산':date_on?`${period_note(date_period)}`:'제조일이 없어 자동 계산 불가 · 기한 직접 입력'} entry={value.expiry_at} onChange={expiry_at=>set({expiry_at,expiry_manual:auto&&expiry_at.value.trim()!==''})}/>
+ <DateLotField title="로트 번호" missing={lot_empty&&Boolean(lot_problem)} info={lot_info} entry={value.lot} onChange={lot=>set({lot,lot_enabled:lot.value.trim()!==''})}/>{extra}</div>
+ {/* 12/9(발견 사항 59): LOT를 비워 둘 때 국가별 생략 조건. 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 빨간 칸·사유·최종 저장에서 알린다. */}
+ {lot_empty&&value.country==='sg'&&<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>}
+ {/* 2026-12-11: 기한 자동 계산 불가 사유는 기한 제목 옆 ⓘ로 옮겼다. 기한 종류(소비기한·품질유지기한)가 비어 있으면 제품 관리에서 확인 필요. */}
+ {!value.date_type&&<p className={styles.expiry_hint}>기한 종류는 제품 관리에서 확인 필요</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
- {/* 2026-12-10(최유진, 2단계): 출력 전 확인 — 시스템이 자료로 판정할 수 없는 법정 조건. 필수 항목을 체크해야 최종 저장이 열린다(임시저장은 가능). 근거는 항목 아래 작은 글씨. */}
- {(checks.length>0||Boolean(sheet_checks?.rows))&&<fieldset className={`${styles.party} ${output_check_problems(checks,value.output_checks).length||sheet_checks?.left?styles.missing_group:''}`}><legend>출력 전 확인</legend>
-  {Boolean(sheet_checks?.rows)&&<p className={styles.expiry_hint}>라벨 미리보기 줄 옆 <strong>[확인]</strong> {sheet_checks!.rows}곳 · {sheet_checks!.left?<strong className={styles.check_left}>{sheet_checks!.left}개 남음</strong>:'모두 확인'}</p>}
-  {/* 2026-12-10(레퍼런스 대조): 묶음(group) 항목은 하나만 고르는 라디오(예: 프랑스 기한 종류 DDM·DLC). 묶음 제목은 첫 항목 위에 한 번만 보인다.
-      2026-12-11: 한 줄 = 짧은 제목(묶음은 선택지 앞부분) + ⓘ(설명·근거). */}
-  {/* 2026-12-11: 아직 체크하지 않은 필수 항목(묶음은 아무것도 안 고름)은 제목을 빨갛게 — 라벨 검토 결과에서 옮겨 온 사유. */}
-  {checks.map((c,i)=>{const todo=c.required&&(c.group?!checks.some(o=>o.group===c.group&&value.output_checks?.[o.id]===true):value.output_checks?.[c.id]!==true);
-   return <Fragment key={c.id}>{c.group&&checks.findIndex(o=>o.group===c.group)===i&&<p className={styles.expiry_hint}><strong className={todo?styles.check_left:undefined}>{c.title}</strong> <Info text={`근거: ${c.basis}`}/></p>}<div className={styles.check_row}><label className={`${styles.expiry_hint} ${todo&&!c.group?styles.check_left:''}`}><input type={c.group?'radio':'checkbox'} name={c.group} checked={value.output_checks?.[c.id]===true} onChange={e=>set({output_checks:pick_output_check(checks,value.output_checks,c.id,e.target.checked)})}/> {c.group?c.label.split(' — ')[0]:c.title}{c.required||c.group?'':' (선택)'}</label> <Info text={c.group?c.label:`${c.label}\n근거: ${c.basis}`}/></div></Fragment>;})}
- </fieldset>}
+ {/* 2026-12-10(2단계)~2026-12-11: 여기 있던 "출력 전 확인" 상자는 담당자 요청("출력 전 확인 저거 그냥 빼 어차피 확인이라고 라벨 미리보기에 있잖아")으로 없앴다.
+     모든 확인은 미리보기 줄 옆 [확인](output_checks.split_output_checks)에서 하고, 체크 값·최종 저장 차단 사유는 그대로다. */}
  {/* 12/3 PM: 수출자는 선택 항목이라 접어 둔다. */}
  <details><summary>수출자 (선택){value.exporter&&(value.exporter.name.value||value.exporter.address.value)?` · ${value.exporter.name.value||'입력됨'}`:''}{exporter_gap.length>0&&<span className={styles.warn}> · {exporter_gap.map(g=>g.replace('수출자 ','')).join('·')} 필요</span>}</summary><PartyInput title="수출자" party={value.exporter} default_country={exporter_default_country} with_contact required={exporter_gap.length>0} onChange={exporter=>set({exporter})}/></details></div>;
 }

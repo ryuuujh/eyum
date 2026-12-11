@@ -61,11 +61,12 @@ test('초안 적용: 끄면 제조일 줄 문구가 비고(화면이 줄을 숨�
  const on=apply_production(draft,review_production(p,'fr','unit',base({manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')})));
  assert.equal(on.rows.find(r=>r.key==='production_date').text,'2026-01-01');
 });
-test('화면 연결: 제조일 옆 [직접 입력] 체크(기본 체크), 끄면 제조일 입력 잠금·기한 직접 입력, 미리보기·엑셀·PDF 행에서 제조일 제외',()=>{
+test('화면 연결: 제조일은 비워 두면 표시 안 함(2026-12-11 [직접 입력] 체크 삭제), 미리보기·엑셀·PDF 행에서 제조일 제외',()=>{
  const form=src('components/production_form.tsx');
- // 12/7: 제조일·기한·로트가 공통 CheckedField(제목 옆 [직접 입력] 체크, 끄면 칸 잠금)를 쓴다.
- assert.ok(form.includes('<CheckedField title="제조일"')&&form.includes('직접 입력</label>')&&form.includes('manufactured_enabled!==false'),'기본 체크');
- assert.ok(form.includes('disabled={!checked}')&&form.includes('const expiry_forced=!auto')&&form.includes('set({manufactured_enabled:on})'));
+ // 12/7: 제조일·기한·로트가 공통 CheckedField(제목 옆 [직접 입력] 체크, 끄면 칸 잠금)를 썼다. 2026-12-11: 체크·잠금 삭제, 값 유무로 표시 여부.
+ assert.ok(form.includes('<DateLotField title="제조일"')&&!form.includes('직접 입력</label>')&&!form.includes('disabled={!checked}'));
+ assert.ok(form.includes("manufactured_enabled:manufactured_at.value.trim()!==''"));
+ assert.ok(src('services/workspace_state.ts').includes('export function with_entry_flags')&&src('components/label_workspace.tsx').includes('with_term(with_entry_flags(with_product_terms('),'예전 저장본도 보이는 값 기준');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("context?.manufactured_enabled===false")&&ws.includes("without_date((output?.draft??live_draft??draft).rows)")&&ws.includes('const export_rows=without_date('));
  const out=src('services/label_output.ts');
@@ -190,7 +191,7 @@ test('24-13·14 미리보기·출력 모델·임시저장·재복원의 기한�
 test('24-15 화면 연결: 모든 입력 변경이 expiry_on_date_change를 거치고(저장본 여부 전달) 생산분 입력만 바꾼다',()=>{
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key]))'));
- assert.ok(src('components/production_form.tsx').includes('set({manufactured_enabled:on})'),'체크 변경은 생산분 입력의 manufactured_enabled만 바꿈');
+ assert.ok(src('components/production_form.tsx').includes("set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})"),'제조일 입력은 생산분 입력의 제조일·표시 여부만 바꿈(2026-12-11)');
  const fn=src('services/workspace_state.ts').slice(src('services/workspace_state.ts').indexOf('export function expiry_on_date_change'));
  assert.ok(fn.includes('manufactured_enabled')&&!fn.slice(0,fn.indexOf('\n}\n')).includes('lot'),'사업자·LOT·면적·주의 문구를 다루지 않음');
 });

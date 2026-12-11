@@ -247,3 +247,40 @@ test('같은 사이트 확인: Origin 호스트와 요청 Host 비교(127.0.0.1�
  assert.equal(is_same_origin(null,'127.0.0.1:3100'),false);
  assert.equal(is_same_origin('null','127.0.0.1:3100'),false);
 });
+
+// 2026-12-11(최유진, 담당자 요청 "AI 번역 확인 필요는 발견되면 자동으로 번역에 반영돼 재번역"): 모의 응답으로만 검증(실제 OpenAI 호출 없음).
+test('자동 재번역: 확인 필요 사항이 있으면 그 내용을 붙여 1회 다시 번역하고, 줄었을 때만 쓴다',async()=>{
+ const {ai_findings,ai_retranslate_max}=await import('../server/ai_translate_core.ts');
+ const p=demo(),req=build_ai_request(p,'fr');
+ const bad={text:{storage:'Conserver à -18 °C maximum.'}};   // 재냉동 금지(부정) 누락 → 검사 문제
+ assert.ok(ai_findings(validate_ai_response(req,mock(req,bad),'m')).length>0,'문제 있는 응답');
+ assert.deepEqual(ai_findings(validate_ai_response(req,mock(req),'m')),[],'정상 응답은 확인 필요 없음');
+ assert.equal(ai_retranslate_max,1);
+ // ① 첫 응답 문제 → findings를 붙여 재번역 → 고쳐진 결과 사용
+ const seen=[];const fixed=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r,m,s,findings)=>{seen.push(findings??null);return findings?mock(r):mock(r,bad);}});
+ const a=await fixed.translate(req,'a');
+ assert.equal(a.status,'ok');assert.equal(seen.length,2);assert.equal(seen[0],null);
+ assert.ok(seen[1].some(f=>f.startsWith('storage:')),'재번역 요청에 확인 필요 사항(storage) 포함');
+ assert.deepEqual(ai_findings(a.result),[],'고쳐진 재번역 결과 사용');
+ assert.equal((await fixed.translate(req,'a')).cached,true);assert.equal(seen.length,2,'캐시는 재번역 결과');
+ // ② 재번역이 나아지지 않으면 첫 결과 유지, 재번역은 1회뿐
+ let n=0;const same=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{n++;return mock(r,bad);}});
+ const b=await same.translate(req,'a');assert.equal(n,2,'재번역 1회만');assert.ok(ai_findings(b.result).length>0,'남은 확인 필요는 그대로(화면 AI 번역 확인 필요)');
+ // ③ 재번역 실패(예외)여도 첫 결과로 ok
+ let k=0;const flaky=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r,m,s,f)=>{k++;if(f)throw new Error('boom');return mock(r,bad);}});
+ const c=await flaky.translate(req,'a');assert.equal(c.status,'ok');assert.equal(k,2);
+ // ④ 호출량 제한·승인 장부가 막으면 재번역하지 않는다
+ let q=0;const limited=create_translate_core({model:'m',check_safe:()=>[],limits:{per_client_per_min:1},call_model:async(r)=>{q++;return mock(r,bad);}});
+ assert.equal((await limited.translate(req,'a')).status,'ok');assert.equal(q,1,'분당 제한이면 재번역 안 함');
+ let r2=0,res=0;const ledger=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{r2++;return mock(r,bad);}});
+ await ledger.translate(req,'a',{reserve:()=>(++res===1?{ok:true}:{ok:false,reason:'한도'})});assert.equal(r2,1,'승인 장부가 막으면 재번역 안 함');assert.equal(res,2);
+ // ⑤ 정상 응답이면 재번역 없음
+ let z=0;const clean=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{z++;return mock(r);}});
+ await clean.translate(req,'a');assert.equal(z,1);
+});
+test('자동 재번역 연결(소스 검사): 서버는 review_findings로만 넘기고 지시문에 고치는 규칙, 지시 버전 v4',()=>{
+ const server=readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8');
+ assert.ok(server.includes("...(findings?.length ? { review_findings: findings } : {})"));
+ assert.ok(server.includes('If the input has review_findings')&&server.includes('Never add content to satisfy a finding.'));
+ assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v4'"));
+});

@@ -22,6 +22,14 @@ export function initial_production(product:MappedProduct,country:LabelCountry,pa
  return {...empty_production(product,country,pack),manufactured_enabled:false,lot_enabled:false};
 }
 
+// 2026-12-11(최유진, 담당자 요청 "제조일 로트 번호에서 직접 입력 버튼 다 빼고 회색으로 채우지도 말고"): [직접 입력] 체크를 없앴다.
+// 표시 여부(manufactured_enabled·lot_enabled)는 값으로 정한다 — 값이 있으면 라벨에 표시, 비워 두면 표시하지 않음(로트는 생략 조건 확인, label_output.lot_omission_problem).
+// 예전 저장본의 "체크 켬 + 빈 값"·"체크 끔 + 값 남음"도 화면에 보이는 값 기준으로 맞춘다(화면에 없는 값이 인쇄되거나, 끌 수 없는 빈 필수 칸이 남지 않게).
+export function with_entry_flags(input:ProductionInput):ProductionInput {
+ const manufactured_enabled=input.manufactured_at.value.trim()!=='',lot_enabled=input.lot.value.trim()!=='';
+ return input.manufactured_enabled===manufactured_enabled&&input.lot_enabled===lot_enabled?input:{...input,manufactured_enabled,lot_enabled};
+}
+
 // S2-B: 내부 식별자는 화면에 입력받지 않고 자동 발급한다. 이미 있는 식별자는 절대 다시 만들지 않는다.
 export function make_id(prefix:string):string {
  const random=typeof globalThis.crypto?.randomUUID==='function'?globalThis.crypto.randomUUID():`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`;
@@ -156,7 +164,7 @@ export function carry_production(from:ProductionInput,pack:LabelPack):Production
  const copy=structuredClone(from);
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
- // 2026-12-10(최유진): 출력 전 확인(Triman·복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.
+ // 2026-12-10(최유진): 출력 전 확인(복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.
  delete copy.output_checks;
  return {...copy,pack};
 }

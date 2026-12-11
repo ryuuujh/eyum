@@ -9,28 +9,37 @@ const src=p=>readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
 const ids=list=>list.map(c=>c.id);
 const all_keys=['product_name','ingredients','allergens','expiry_date','storage','nutrition'];
 
-test('FR 개별포장: 제품명·원재료·기한 줄 확인은 미리보기로, 포장 실물 확인은 왼쪽에 남음', ()=>{
+test('FR 개별포장: 제품명·원재료·기한 줄 확인은 미리보기로, 왼쪽에 남는 확인 없음(2026-12-11 Triman·80 cm²·스티커 확인 뺌)', ()=>{
   const checks=output_checks('fr','unit',{sg_nutrition_held:false,frozen:true});
   const {rows,panel}=split_output_checks(checks,all_keys);
   assert.deepEqual(ids(rows.product_name),['food_name','fr_quick_frozen']);
   assert.deepEqual(ids(rows.ingredients).sort(),['additive_statements','compound_ingredients','fr_quid']);
   assert.deepEqual(ids(rows.expiry_date),['fr_date_ddm','fr_date_dlc']);
-  assert.deepEqual(ids(panel).sort(),['fr_small_pack','fr_triman','sticker_no_cover']);
+  assert.deepEqual(ids(panel),[]);
   assert.equal(ids(Object.values(rows).flat()).length+panel.length,checks.length,'빠지거나 겹치는 항목 없음');
 });
 
-test('SG: 넣은 물은 원재료 줄, 기한 표시는 기한 줄, 영양정보 패널 생략은 왼쪽(체크하면 줄이 빠지므로)', ()=>{
+test('SG: 넣은 물은 원재료 줄, 기한 표시는 기한 줄, 영양정보 패널 생략은 영양정보 패널 옆(2026-12-11 왼쪽 목록 없앰)', ()=>{
   const checks=output_checks('sg','unit',{sg_nutrition_held:true});
   const {rows,panel}=split_output_checks(checks,all_keys);
   assert.ok(ids(rows.ingredients).includes('sg_added_water'));
   assert.deepEqual(ids(rows.expiry_date),['sg_date_mark']);
-  assert.ok(ids(panel).includes('sg_nip_not_required'));
+  assert.deepEqual(ids(rows.nutrition),['sg_nip_not_required']);
+  assert.deepEqual(panel,[]);
 });
 
-test('대상 줄이 미리보기에 없거나 미리보기를 쓸 수 없으면 모두 왼쪽 목록', ()=>{
+test('대상 줄이 미리보기에 없으면(줄이 빠졌거나 아직 없음) 제품명 줄 [확인]으로 · 미리보기를 쓸 수 없을 때만 panel', ()=>{
   const checks=output_checks('fr','unit',{sg_nutrition_held:false});
   const no_date=split_output_checks(checks,['product_name','ingredients']);
-  assert.ok(!no_date.rows.expiry_date&&ids(no_date.panel).includes('fr_date_ddm')&&ids(no_date.panel).includes('fr_date_dlc'),'기한 줄이 없으면 기한 종류는 왼쪽');
+  assert.ok(!no_date.rows.expiry_date&&ids(no_date.rows.product_name).includes('fr_date_ddm')&&ids(no_date.rows.product_name).includes('fr_date_dlc')&&!no_date.panel.length,'기한 줄이 없으면 기한 종류는 제품명 줄');
+  // "해당 없음"을 체크해 줄이 빠져도 제품명 줄에서 다시 끌 수 있다.
+  const na=output_checks('fr','outer',{sg_nutrition_held:false,empty_conditional:['instructions','storage']});
+  const shown=split_output_checks(na,[...all_keys,'instructions']);
+  assert.deepEqual(ids(shown.rows.instructions),['na_instructions']);assert.deepEqual(ids(shown.rows.storage),['na_storage']);
+  const hidden=split_output_checks(na,all_keys.filter(k=>k!=='storage'));
+  assert.ok(ids(hidden.rows.product_name).includes('na_instructions')&&ids(hidden.rows.product_name).includes('na_storage'));
+  const no_name=split_output_checks(checks,['ingredients']);
+  assert.ok(ids(no_name.rows.ingredients).includes('food_name'),'제품명 줄도 없으면 첫 줄');
   const none=split_output_checks(checks,null);
   assert.deepEqual(none.rows,{});assert.equal(none.panel.length,checks.length);
 });
@@ -42,13 +51,16 @@ test('차단 사유는 나눠도 그대로(줄 쪽 남은 수 + 왼쪽 남은 �
   assert.equal(output_check_problems(Object.values(rows).flat(),state).length+output_check_problems(panel,state).length,output_check_problems(checks,state).length);
 });
 
-test('화면 연결: 줄 옆 표시는 인쇄·PDF 복사본에서 지워지는 button, 팝업은 시트 밖, 왼쪽은 남는 항목만', ()=>{
+test('화면 연결: 줄 옆 표시는 인쇄·PDF 복사본에서 지워지는 button, 팝업은 시트 밖, 왼쪽 출력 전 확인 상자 없음', ()=>{
   const sheet=src('components/label_sheet.tsx');
   assert.ok(sheet.includes('<button type="button" lang="ko" data-check-trigger=""'),'표시는 lang=ko button');
   assert.ok(src('services/label_exact_pdf.ts').includes("copy.querySelectorAll('[role=\"tooltip\"], [lang=\"ko\"], button, input, textarea, select').forEach(el => el.remove());"),'복사본은 button·lang=ko를 지움');
   assert.ok(sheet.indexOf('<CheckPopup')>sheet.lastIndexOf('</div>\n    {law &&'),'팝업은 data-label-sheet 밖');
   const ws=src('components/label_workspace.tsx');
-  assert.ok(ws.includes('checks={split_checks.panel}')&&ws.includes('checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}'));
+  assert.ok(!ws.includes('checks={split_checks.panel}')&&ws.includes('checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}'));
+  const form=src('components/production_form.tsx');
+  assert.ok(!form.includes('<legend>출력 전 확인</legend>')&&!form.includes('sheet_checks'),'2026-12-11: 왼쪽 출력 전 확인 상자 삭제');
+  assert.ok(sheet.includes("{badge('nutrition')}"),'영양정보 패널 옆 [확인](SG 패널 생략)');
   assert.ok(ws.includes('pick_output_check(out_checks,context.output_checks,id,on)'),'묶음(라디오) 처리는 전체 확인 목록 기준');
   assert.ok(ws.includes('const check_problems=output_check_problems(out_checks,context?.output_checks)'),'최종 저장 차단은 전체 확인 기준 그대로');
 });
@@ -72,9 +84,9 @@ test('라벨 검토 결과: 입력칸에 보이는 사유는 요약 한 줄, 다
   assert.equal(plain.display,undefined,'입력칸 사유가 없으면 기존 표시');
 });
 
-test('화면 연결: LOT 사유는 로트 번호 칸 아래, 검토 결과는 display를 먼저 씀, 미체크 필수 항목은 빨강', ()=>{
+test('화면 연결: LOT 사유는 로트 번호 ⓘ·빨간 테두리로(칸 아래 문장 없음), 검토 결과는 display를 먼저 씀, 미체크 필수 항목은 빨강', ()=>{
   const form=src('components/production_form.tsx'),ws=src('components/label_workspace.tsx'),rr=src('components/review_result.tsx');
-  assert.ok(form.includes("{lot_problem&&<p role=\"alert\" className={`${styles.expiry_hint} ${styles.check_left}`}>{lot_problem}</p>}"));
+  assert.ok(!form.includes('{lot_problem&&<p')&&form.includes('missing={lot_empty&&Boolean(lot_problem)}'),'2026-12-11: LOT 사유 문장은 칸 아래에서 빼고 ⓘ·빨간 테두리로만');
   assert.ok(ws.includes('lot_problem={lot_problem}')&&ws.includes('inline_input_errors:inline_errors')&&ws.includes('extra_input_errors:extra_errors'));
   assert.ok(rr.includes('(item.display ?? item.lines).join'));
 });

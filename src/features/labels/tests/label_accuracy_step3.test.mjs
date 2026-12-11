@@ -49,18 +49,18 @@ test('공식 원문 목록: 두 나라 모두 https 공식 출처와 확인 방�
 
 test('공식 원문 목록: 코드가 인용하는 법령·고시·가이드가 모두 있고 화면 key(label)가 겹치지 않음', ()=>{
   const fr=law_confirm_sources.fr.map(s=>s.label+' '+s.url).join('\n'), sg=law_confirm_sources.sg.map(s=>s.label+' '+s.url).join('\n');
-  for(const k of ['32011R1169','32011L0091','31989L0108','32008R1333','32006R1924','52017XC1213(01)','R412-','L541-9-3','R541-12-17'])assert.ok(fr.includes(k),k);
+  for(const k of ['32011R1169','32011L0091','31989L0108','32008R1333','32006R1924','52017XC1213(01)','R412-'])assert.ok(fr.includes(k),k);
+  assert.ok(!fr.includes('L541-9-3'),'2026-12-11: Triman(환경법)은 라벨에서 확인하지 않아 목록에서 뺌');
   for(const k of ['SFA1973-RG1','sfa.gov.sg','hpb.gov.sg'])assert.ok(sg.includes(k),k);
   for(const c of ['fr','sg']){const labels=law_confirm_sources[c].map(s=>s.label);assert.equal(new Set(labels).size,labels.length,c);}
 });
 
-const ready=(country,over={})=>({country,signed_in:true,law:law_confirm_status(new_law_confirm(country,'담당자',now),country,now),content_blockers:[],dimensions_confirmed:true,fit_ok:true,min_x_height_mm:1.3,largest_surface_cm2:null,part:'all',split:null,reviewer:'담당자',legal_check_confirmed:true,...over});
+const ready=(country,over={})=>({country,signed_in:true,content_blockers:[],dimensions_confirmed:true,fit_ok:true,min_x_height_mm:1.3,largest_surface_cm2:null,part:'all',split:null,reviewer:'담당자',legal_check_confirmed:true,...over});
 
-test('실제 부착용 판정: 법령 확인 기록·내용·치수·실측·글자 크기·담당자·문구 대조가 모두 있어야 허용', ()=>{
+test('실제 부착용 판정: 내용·치수·실측·글자 크기·담당자·문구 대조가 모두 있어야 허용(2026-12-11 법령 확인 기록은 조건에서 뺌)', ()=>{
   for(const c of ['fr','sg'])assert.equal(actual_print_gate(ready(c)).allowed,true,c);
   const cases=[
     [{signed_in:false},/로그인 필요/],
-    [{law:law_confirm_status(null,'fr',now)},/법령: 담당자 공식 원문 확인 기록 없음/],
     [{content_blockers:['라벨 필수 사항 미입력 1개: 로트 번호']},/로트 번호/],
     [{dimensions_confirmed:false},/부착 치수/],
     [{fit_ok:false},/실규격 측정 미통과/],
@@ -83,14 +83,14 @@ test('실제 부착용 분리 출력: 같은 포장·전체 필수 표시 확인
 });
 
 test('실제 부착용 미리 판정: 측정·담당자 확인 전에 이미 막는 사유만 보인다', ()=>{
-  const base={country:'fr',signed_in:true,law:law_confirm_status(null,'fr',now),content_blockers:['번역되지 않은 문구 1개: 보관 방법'],dimensions_confirmed:false,largest_surface_cm2:null,part:'info'};
+  const base={country:'fr',signed_in:true,content_blockers:['번역되지 않은 문구 1개: 보관 방법'],dimensions_confirmed:false,largest_surface_cm2:null,part:'info'};
   const pre=actual_print_preview(base);
-  assert.ok(pre.some(b=>b.includes('법령'))&&pre.some(b=>b.includes('보관 방법'))&&pre.some(b=>b.includes('부착 치수')));
+  assert.ok(!pre.some(b=>b.includes('법령'))&&pre.some(b=>b.includes('보관 방법'))&&pre.some(b=>b.includes('부착 치수')));
   assert.ok(!pre.some(b=>/측정|담당자 기록|법령 확인 미완료|분리 부착/.test(b)),'측정·담당자·분리 확인은 출력 시점에 본다');
-  assert.deepEqual(actual_print_preview({...base,law:law_confirm_status(new_law_confirm('fr','가',now),'fr',now),content_blockers:[],dimensions_confirmed:true}),[]);
+  assert.deepEqual(actual_print_preview({...base,content_blockers:[],dimensions_confirmed:true}),[]);
 });
 
-test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 판정, 검토 결과 머리 줄과 법령 확인 기록', ()=>{
+test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 판정, 검토 결과 머리 줄(2026-12-11 법령 확인 기록 삭제)', ()=>{
   const head=src('components/label_header.tsx');
   for(const p of ['all','info','nutrition'])assert.ok(head.includes(`on_pdf_actual('${p}')`),p);
   // 2026-12-11: 실제 부착용만 남겨 메뉴 이름에서 "실제 부착용"을 뺐다.
@@ -104,7 +104,8 @@ test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 �
   assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'브라우저 저장소는 서비스(law_confirm)에서만');
   const rr=src('components/review_result.tsx');
   assert.ok(!rr.includes('법령 적합성 미확인 · 법령 최신성 미확인 · 실제 부착용 출력 보류'),'고정 문구 대신 실제 상태');
-  assert.ok(rr.includes('법령 확인 기록 {law.status.fresh')&&rr.includes('disabled={!by.trim() || !checked || !law.can_record}'));
+  assert.ok(!rr.includes('법령 확인 기록 {law.status.fresh')&&!rr.includes('<LawConfirmPanel')&&rr.includes('PDF 출력 {actual_blockers.length'),'법령 확인 기록 화면 삭제 · PDF 출력 상태는 유지');
+  assert.ok(!ws.includes('law_repo')&&!ws.includes('law_load')&&!ws.includes('on_law_confirm'),'법령 확인 기록 불러오기·기록 삭제');
   assert.ok(src('services/label_exact_pdf.ts').includes('if (!actual) box.append(watermark)'),'워터마크는 실제 부착용 판정을 통과한 경우에만 빠진다');
 });
 

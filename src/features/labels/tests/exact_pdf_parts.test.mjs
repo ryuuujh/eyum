@@ -66,14 +66,16 @@ test('A·B 분리 면적 저장·복원: 저장본에 부분 면적이 남고(�
  assert.equal(typeof make_saved_draft,'function');
  const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('set_areas(old=>({...old,[area_key_of(work.product_code,saved_draft.country,saved_draft.pack)]:restored_area(dim,work.saved.area_input)}))'),'불러오기가 부분 면적도 복원');
 });
-test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 접힌 "분리 출력 면적" 한 곳',()=>{
+test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 "분리 출력 면적" 한 곳(2026-12-11 접힘 없이 라벨 부착 면적 오른쪽)',()=>{
  const header=src('components/label_header.tsx');
  for(const label of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
  for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&!header.includes(`on_pdf_exact('${p}')`)&&header.includes(`on_pdf_actual('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거 · 2026-12-11: 정보용(DRAFT) 메뉴도 제거, 실제 부착용만
  assert.ok(!/>\s*(엑셀|Excel)/.test(header));
  const ws=src('components/label_workspace.tsx');
  for(const l of ['A 부착 면적 가로 mm','A 부착 면적 세로 mm','B 부착 면적 가로 mm','B 부착 면적 세로 mm'].map(x=>x.replace(/^(\w) /,'${tag} ')))assert.ok(ws.includes('`${tag} 부착 면적'),l);
- assert.ok(ws.includes('분리 출력 면적 (A·B)')&&ws.includes('<details className={styles.area_parts}>'));
+ assert.ok(ws.includes('<span>분리 출력 면적 (mm)</span>')&&ws.indexOf('<span>라벨 부착 면적 (mm)</span>')<ws.indexOf('<span>분리 출력 면적 (mm)</span>'),'부착 면적 다음(오른쪽)');
+ // 2026-12-11(담당자 요청 "분리 출력 면적 토글로 … AB를 나란히"): 제목 옆 스위치로 켜고 끄며, 켜면 A·B 칸이 한 줄(area_parts, flex)에 나란히. 끄면 A·B 값을 지운다.
+ assert.ok(ws.includes('role="switch"')&&ws.includes('{on&&<div className={styles.area_parts}>')&&ws.includes('if(!next&&area_input.parts)'),'분리 출력 스위치');
  assert.ok(!ws.includes('print_label(source,{...meta,part})'),'12/9: A4 검토용 출력 제거');
 });
 for(const c of countries)for(const k of packs)test(`${c} ${k}: A·B 분리 규칙(영양정보 덩어리 기준)은 두 나라·두 포장에 같다 — 나누기는 문구를 바꾸지 않고, B에 영양정보가 없으면 거부`,()=>{

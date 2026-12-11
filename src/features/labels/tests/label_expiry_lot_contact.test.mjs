@@ -110,10 +110,12 @@ test('수출자 연락처: 필수가 아니고, 연락처만으로 수출자 줄
 });
 
 // ───── 화면 연결 ─────
-test('화면 연결: 제조일·기한·로트 공통 체크 입력칸, 수출자 연락처 칸, 숨김 줄(제조일·로트)',()=>{
+test('화면 연결: 제조일·기한·로트 공통 입력칸(2026-12-11 [직접 입력] 체크 삭제 — 값 유무로 표시), 수출자 연락처 칸, 숨김 줄(제조일·로트)',()=>{
  const form=src('components/production_form.tsx');
- assert.ok(form.includes('function CheckedField')&&form.includes('<CheckedField title="제조일"')&&form.includes('<CheckedField title="로트 번호"')&&form.includes('<CheckedField title="기한"'));
- assert.ok(form.includes('set({expiry_manual:on})')&&form.includes('set({lot_enabled:on})')&&form.includes('set({manufactured_enabled:on})'));
+ assert.ok(form.includes('function DateLotField')&&form.includes('<DateLotField title="제조일"')&&form.includes('<DateLotField title="로트 번호"')&&form.includes('<DateLotField title="기한"'));
+ assert.ok(!form.includes('function CheckedField')&&!form.includes('직접 입력</label>')&&!form.includes('disabled={!checked}'),'체크·잠금(회색) 없음');
+ assert.ok(form.includes("set({lot,lot_enabled:lot.value.trim()!==''})")&&form.includes("set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})")&&form.includes("set({expiry_at,expiry_manual:auto&&expiry_at.value.trim()!==''})"),'값으로 표시 여부·직접 정정 판단');
+ assert.ok(form.includes('info={lot_info}')&&form.includes('생략 조건(프랑스)')&&form.includes('생략 조건(싱가포르)'),'로트 번호 생략 조건은 제목 옆 ⓘ');
  assert.ok(form.includes('with_contact')&&form.includes('연락처 (선택)'));
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("context?.lot_enabled===false?['lot']:[]")&&ws.includes('hidden_rows.has(r.key)'));
@@ -121,10 +123,10 @@ test('화면 연결: 제조일·기한·로트 공통 체크 입력칸, 수출�
 test('UI(12/7): 기한 칸 제목은 기한 종류와 무관하게 항상 "기한", 세 칸 같은 폭·높이 클래스, 종류 확인 안내는 하단 문구로, 소비기한·품질유지기한 구분 로직은 그대로',()=>{
  const form=src('components/production_form.tsx');
  assert.ok(!form.includes('date_type_names')&&!form.includes('expiry_title'),'종류별 제목 제거');
- assert.equal((form.match(/<CheckedField /g)||[]).length,3);
- assert.ok(form.includes('(!auto||!value.date_type)&&<p className={styles.expiry_hint}>')&&form.includes('기한 종류도 제품 관리에서 확인 필요'));
+ assert.equal((form.match(/<DateLotField /g)||[]).length,3);
+ assert.ok(form.includes('{!value.date_type&&<p className={styles.expiry_hint}>기한 종류는 제품 관리에서 확인 필요</p>}'),'2026-12-11: 기한 자동 계산 불가 사유는 ⓘ로, 종류 확인 안내만 하단');
  const css=src('../../app/labels/labels.module.css');
- assert.ok(/\.checked_field\s*\{[^}]*width:\s*9\.5rem/.test(css)&&/\.checked_field input\[type="date"\][^{]*\{[^}]*height:\s*2\.75rem/.test(css)&&/\.date_title\s*\{[^}]*nowrap/.test(css));
+ assert.ok(/\.checked_field\s*\{[^}]*width:\s*9\.5rem/.test(css)&&css.includes('.workspace input:not([type=checkbox],[type=radio],[type=file]) { min-height: 38px;')/*2026-12-11: 세 칸 높이는 CI/PL과 같은 38px 공통 규칙*/&&/\.date_title\s*\{[^}]*nowrap/.test(css));
  // 구분 로직(기한 종류 검증)은 그대로: 종류가 제품 관리와 다르면 기한 문구를 만들지 않는다(FR·SG)
  const p=product();
  for(const c of countries){

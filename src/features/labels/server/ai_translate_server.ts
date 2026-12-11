@@ -18,7 +18,8 @@ Rules:
 - Mark uncertain=true and explain in note when the source is ambiguous or you are not sure of the translation.
 - Product name (text id "product_name"): keep brand names, abbreviations and codes exactly as written (for example keep GF and EZ as GF and EZ; romanize Korean brand words). Never expand an abbreviation or add explanations, glosses, claims or words in parentheses that are not in the source (for example never turn "GF" into "Sans Gluten" or "Gluten Free"). If the source itself contains the generic description, translate it.
 - Use the established label wording for these Korean terms: 글루텐 프리 / 글루텐프리 / 무글루텐 = "sans gluten" (French) or "gluten-free" (English); 주정 (food-grade ethyl alcohol used as an ingredient or processing aid) = "alcool éthylique" (French) or "ethyl alcohol" (English); 탈산소제 = "absorbeur d'oxygène" (French) or "oxygen absorber" (English). These are not uncertain translations.
-- Text id "precaution" is a caution text written by a person (any language). Translate it into the target language. If it is already in the target language, return it unchanged and say so in note. Never soften, drop or add warnings, negations, allergens, numbers, units, temperatures or storage conditions (keep each storage condition paired with its own temperature). Do not add any facts or advice.`;
+- Text id "precaution" is a caution text written by a person (any language). Translate it into the target language. If it is already in the target language, return it unchanged and say so in note. Never soften, drop or add warnings, negations, allergens, numbers, units, temperatures or storage conditions (keep each storage condition paired with its own temperature). Do not add any facts or advice.
+- If the input has review_findings, they are problems an automatic checker found in your previous answer for the same input (written in Korean or English). Fix each one in this answer while following every rule above. If a finding cannot be fixed faithfully, keep uncertain=true and explain why in note. Never add content to satisfy a finding.`;
 
 export const ai_model = process.env.OPENAI_MODEL?.trim() || null;
 // 12/4: 라벨 전용 키 변수(선택). 시연 서버는 공용 OPENAI_API_KEY를 빈 값으로 띄워 다른 기능(제품 자료 읽기·CoA 등)의 AI 호출을 막고,
@@ -27,12 +28,13 @@ const api_key = process.env.LABELS_OPENAI_API_KEY?.trim() || process.env.OPENAI_
 const enabled = Boolean(api_key && ai_model);
 const client = enabled ? new OpenAI({ apiKey: api_key, timeout: default_limits.timeout_ms, maxRetries: 0 }) : null;
 
-async function call_model(req: AiRequest, model: string, signal: AbortSignal): Promise<unknown> {
+async function call_model(req: AiRequest, model: string, signal: AbortSignal, findings?: string[]): Promise<unknown> {
   if (!client) throw new Error('AI 번역이 꺼져 있어요.');
   const res = await client.responses.parse({
     model,
     instructions,
-    input: JSON.stringify({ target_language: req.target_lang === 'fr' ? 'French (France)' : 'English (Singapore)', texts: req.texts, components: req.components }),
+    // 2026-12-11: 자동 재번역이면 이전 응답의 확인 필요 사항(review_findings)을 함께 보낸다. 원문 외 새 정보는 없다(검사 결과 문장뿐).
+    input: JSON.stringify({ target_language: req.target_lang === 'fr' ? 'French (France)' : 'English (Singapore)', texts: req.texts, components: req.components, ...(findings?.length ? { review_findings: findings } : {}) }),
     text: { format: zodTextFormat(ai_response_schema, 'label_translation') },
     max_output_tokens: 6000,
     store: false,                         // 보낸 원문을 OpenAI 쪽에 저장하지 않음

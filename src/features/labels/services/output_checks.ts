@@ -1,13 +1,15 @@
 // 2026-12-10 최유진(라벨 정확도 2단계): 출력 전 사람이 확인해야 하는 항목.
 // 시스템이 자료로 판정할 수 없는 법정 조건을 추측하지 않고, 담당자가 실물·제품 자료를 보고 체크해야 최종 저장이 열린다.
 // 체크 값은 생산분 입력(ProductionInput.output_checks)에 포장별로 저장된다(포장마다 실물이 달라 다른 포장으로 이어받지 않음).
-// 근거는 2026-12-10에 공식 원문과 대조했다: EUR-Lex 1169/2011 통합본(2025-04-01), 싱가포르 식품규정(SSO 2026-12-10 현행본), 프랑스 환경법 L541-9-3.
+// 근거는 2026-12-10에 공식 원문과 대조했다: EUR-Lex 1169/2011 통합본(2025-04-01), 싱가포르 식품규정(SSO 2026-12-10 현행본).
 import type { LabelCountry, LabelPack } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { conditional_row_keys } from './review_display.ts';
 
-export type OutputCheckId = 'fr_triman' | 'compound_ingredients' | 'sg_nip_not_required' | 'sg_date_mark' | 'fr_small_pack' | 'na_instructions' | 'na_storage'
-  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'sticker_no_cover' | 'additive_statements' | 'sg_added_water';
+// 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
+//  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
+export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_date_mark' | 'na_instructions' | 'na_storage'
+  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 export type OutputCheck = { id: OutputCheckId; title: string; label: string; basis: string; required: boolean; group?: string };
 // empty_conditional = 지금 비어 있는 조건부 항목 키(conditional_row_keys 중 문구가 없는 줄). 이 줄만 "해당 없음" 확인을 보인다.
@@ -40,9 +42,6 @@ export function omitted_conditional_keys(country: LabelCountry, pack: LabelPack,
 
 export function output_checks(country: LabelCountry, pack: LabelPack, ctx: OutputCheckContext): OutputCheck[] {
   const out: OutputCheck[] = [];
-  if (country === 'fr' && pack === 'unit') out.push({ id: 'fr_triman', title: 'Triman 로고·Info-tri 분리배출 안내 포장 표시', required: true,
-    label: '포장에 Triman 로고와 분리배출 안내(Info-tri)가 인쇄되어 있음 · 안내 문구는 Citeo 등 포장재 생산자책임 기관 기준(이 라벨에서 만들지 않음)',
-    basis: '프랑스 환경법 L541-9-3 · R541-12-17(AGEC) · 가정용 포장 의무' });
   out.push({ id: 'compound_ingredients', title: '복합 원재료의 하위 원재료 표시', required: true,
     label: country === 'fr'
       ? '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료가 제품 관리에 등록되어 원재료 줄에 나옴 · 하위 원재료 생략은 (a) EU 법령이 구성을 정한 복합 원재료로 완제품의 2% 미만, (b) 향신료·허브 혼합물로 2% 미만, (c) 원재료 목록이 필요 없는 식품일 때만 가능(첨가물·알레르기는 생략 불가) · 고추장·간장 등은 생략 대상 아님'
@@ -54,9 +53,6 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
   if (country === 'sg') out.push({ id: 'sg_date_mark', title: '기한 표시 대상 여부·글자 높이 3 mm', required: true,
     label: '기한 표시 대상 식품(식품규정 Second Schedule)이면 포장에 기한이 글자 높이 3 mm 이상으로 표시됨 · 대상이 아니면 대상 아님을 확인',
     basis: '싱가포르 식품규정 10(4)' });
-  if (country === 'fr') out.push({ id: 'fr_small_pack', title: '가장 큰 면 80 cm² 미만', required: false,
-    label: '포장의 가장 큰 면 면적이 80 cm² 미만(체크하면 PDF 글자 높이 하한이 1.2 mm에서 0.9 mm로)',
-    basis: 'EU 1169/2011 제13조 제3항' });
   out.push(...reference_checks(country, ctx));
   for (const n of na_checks(country, pack)) if (ctx.empty_conditional?.includes(n.key)) out.push(n.check);
   return out;
@@ -100,11 +96,6 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       ? '감미료가 있으면 제품명에 "avec édulcorant(s)"(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐을 E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" · 폴리올 10% 초과면 "Une consommation excessive peut avoir des effets laxatifs." · 보호 가스 포장이면 "conditionné sous atmosphère protectrice" · 색소 E110·E104·E122·E129·E102·E124가 있으면 "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III의 다른 항목에 해당하면 그 원문 문구 · 모두 없으면 해당 없음을 확인'
       : '타르트라진은 원재료 줄에 "tartrazine" 또는 "colour (102)"로, 아스파탐은 "Phenylketonurics: Contains phenylalanine", 로열젤리는 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS.", 지정 감미료 음료·과일 통조림은 어린이 섭취 권고 문구를 넣음 · 없으면 해당 없음을 확인',
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
-  out.push({ id: 'sticker_no_cover', title: '스티커가 기존 표시를 가리지 않음', required: true,
-    label: country === 'fr'
-      ? '라벨이 단단히 붙고, 원래 포장의 필수 표시(기한·로트 등)를 가리거나 끊지 않음'
-      : '스티커가 늘 단단히 붙어 있고, 원래 포장의 기한 표시·다른 필수 표시를 가리지 않음(원래 기한 표시를 가리거나 고치면 위반)',
-    basis: country === 'fr' ? 'EU 1169/2011 제13조 제1항' : '싱가포르 식품규정 10A · SFA 라벨 가이드 (A) 스티커 라벨' });
   return out;
 }
 // 필수 확인 중 체크되지 않은 것 → "라벨 필수 사항 확인 필요"(최종 저장 차단) 사유. 묶음(group)은 하나라도 고르면 통과.
@@ -113,8 +104,8 @@ export function output_check_problems(checks: OutputCheck[], state: Partial<Reco
   for (const c of checks.filter(c => c.required)) {
     if (c.group) {
       if (seen.has(c.group)) continue; seen.add(c.group);
-      if (!checks.some(o => o.group === c.group && state?.[o.id] === true)) out.push(`출력 전 확인 필요: ${c.title} · 근거: ${c.basis}`);
-    } else if (state?.[c.id] !== true) out.push(`출력 전 확인 필요: ${c.title} · 근거: ${c.basis}`);
+      if (!checks.some(o => o.group === c.group && state?.[o.id] === true)) out.push(`미리보기 [확인] 필요: ${c.title} · 근거: ${c.basis}`);
+    } else if (state?.[c.id] !== true) out.push(`미리보기 [확인] 필요: ${c.title} · 근거: ${c.basis}`);
   }
   return out;
 }
@@ -126,18 +117,25 @@ export function pick_output_check(checks: OutputCheck[], state: CheckState, id: 
   return next;
 }
 // 2026-12-11(최유진, 담당자 요청 "출력 전 확인이 너무 길다, 미리보기에 녹여"): 특정 라벨 줄의 문구를 보고 판단하는 확인은
-// 미리보기 그 줄 옆 [확인] 표시에서 체크한다. 포장 실물(Triman·스티커·면적)·"해당 없음"(체크하면 줄이 빠짐)·영양정보 패널 생략은 왼쪽 목록에 남긴다.
-// 대상 줄이 미리보기에 없으면(예: 기한 줄이 아직 없음, 미리보기가 저장 당시 화면) 왼쪽 목록으로 돌린다 → 어느 확인도 화면에서 사라지지 않는다.
+// 미리보기 그 줄 옆 [확인] 표시에서 체크한다.
+// 같은 날 담당자 요청("출력 전 확인 저거 그냥 빼 어차피 확인이라고 라벨 미리보기에 있잖아"): 왼쪽 "출력 전 확인" 목록을 없앴다 → 모든 확인이 미리보기 [확인]으로 간다.
+//  - "해당 없음"(조리·보관 방법)·SG 영양정보 패널 생략도 그 줄(패널) 옆 [확인]에 붙는다.
+//  - 체크해서 그 줄이 라벨에서 빠지면(또는 대상 줄이 아직 없으면) 제품명 줄 [확인]으로 옮겨 붙는다 → 다시 끌 수 있고 어느 확인도 화면에서 사라지지 않는다.
+//  - 미리보기를 쓸 수 없으면(sheet_keys = null: 저장 당시 화면·입력 상태 확인 불가) panel로 돌려준다. 이때 저장·출력은 다른 사유로 막혀 있고, 남은 필수 확인은 최종 저장 차단 사유로 보인다.
 export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
   food_name: 'product_name', fr_quick_frozen: 'product_name',
   compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients',
   fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
+  na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition',
 };
+export const check_fallback_row = 'product_name';
 export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] | null): { rows: Record<string, OutputCheck[]>; panel: OutputCheck[] } {
   const rows: Record<string, OutputCheck[]> = {}, panel: OutputCheck[] = [];
+  const fallback = sheet_keys?.includes(check_fallback_row) ? check_fallback_row : sheet_keys?.[0];
   for (const c of checks) {
     const k = check_row_keys[c.id];
-    if (k && sheet_keys?.includes(k)) (rows[k] ??= []).push(c); else panel.push(c);
+    const at = k && sheet_keys?.includes(k) ? k : fallback;
+    if (at) (rows[at] ??= []).push(c); else panel.push(c);
   }
   return { rows, panel };
 }
@@ -145,8 +143,9 @@ export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] 
 export function fr_date_prefix(state: CheckState): string | null {
   return state?.fr_date_dlc === true ? 'À consommer jusqu’au : ' : state?.fr_date_ddm === true ? 'À consommer de préférence avant le : ' : null;
 }
-// EU 1169/2011 제13조 제2·3항: 필수 표시 글자의 x-height 1.2 mm 이상, 가장 큰 면이 80 cm² 미만이면 0.9 mm 이상. SG는 일반 최소 크기가 없다(2026-01-30 삭제).
-export function min_x_height_mm(country: LabelCountry, state: Partial<Record<OutputCheckId, boolean>> | undefined): { mm: number; legal: boolean } {
-  if (country === 'fr') return { mm: state?.fr_small_pack === true ? 0.9 : 1.2, legal: true };
+// EU 1169/2011 제13조 제2항: 필수 표시 글자의 x-height 1.2 mm 이상. SG는 일반 최소 크기가 없다(2026-01-30 삭제).
+// 2026-12-11(최유진, 담당자 판단): 가장 큰 면 80 cm² 미만 포장의 0.9 mm 완화(제13조 제3항)는 혜윰 포장에 해당 없어 쓰지 않는다 → FR은 늘 1.2 mm.
+export function min_x_height_mm(country: LabelCountry): { mm: number; legal: boolean } {
+  if (country === 'fr') return { mm: 1.2, legal: true };
   return { mm: 0.9, legal: false };
 }

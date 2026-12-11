@@ -89,14 +89,14 @@ test('FR 표시 순서: 기한 바로 뒤에 보관 조건(부속서 X 1(b)·2(b
  assert.deepEqual(rows.map(r=>r.key)[2],'storage','원래 배열은 바꾸지 않음');
 });
 
-test('화면 연결: 팀 공유 저장소·로그인 조건·기록 위치 표시·FR 보관 조건 배치', ()=>{
+test('화면 연결: 팀 공유 저장소·로그인 조건·FR 보관 조건 배치 (2026-12-11 법령 확인 기록 화면은 뺌 — 저장소 코드는 남김)', ()=>{
  const ws=src('components/label_workspace.tsx'),acc=src('components/use_label_account.ts'),rr=src('components/review_result.tsx'),sheet=src('components/label_sheet.tsx');
  assert.ok(acc.includes('supabase_law_confirm_repository(client, ready, storage_law_repository(browser_backend()))'));
  assert.ok(acc.includes('laws: storage_law_repository(backend)'),'개발 환경(mock)은 이 브라우저');
  assert.ok(ws.includes("signed_in:account.mode==='db'||account.mode==='mock'"));
- assert.ok(ws.includes("law_repo=account.mode==='db'||account.mode==='mock'?account.laws:null"));
+ assert.ok(!ws.includes('account.laws'),'2026-12-11(담당자 요청 "법령 확인 기록은 일단 빼"): 화면에서 기록을 불러오거나 쓰지 않는다');
  assert.ok(!/load_law_confirms|save_law_confirm\b/.test(ws),'브라우저 직접 기록 제거');
- assert.ok(rr.includes("law.where ?? '로그인 후 기록'")&&!rr.includes('팀 공유는 DB 담당 협의 후'));
+ assert.ok(!rr.includes("law.where ?? '로그인 후 기록'")&&!rr.includes('팀 공유는 DB 담당 협의 후'));
  assert.ok(sheet.includes('storage_after_date(rows, country_code)'));
  assert.deepEqual(law_where_text,{team:'팀 공유 기록(혜윰 팀원 모두 조회)',browser:'이 브라우저에만 기록'});
  const sql=readFileSync(new URL('../../../../supabase/migrations/20261210000100_label_law_confirms.sql',import.meta.url),'utf8');

@@ -4,6 +4,10 @@
 // - 같은 키 요청이 동시에 오면 한 번만 호출(진행 중 Promise 공유). 실패도 짧게 기억해 반복 호출을 막는다(무제한 재시도 없음).
 // - 호출량 제한: 요청자별 분당·전체 분당·전체 일일 상한. 입력 길이 상한. 시간 초과.
 // - 보내기 전 민감정보 검사(주입, 서버는 공용 sanitize 사용). 걸리면 호출하지 않는다.
+// - 2026-12-11(최유진, 담당자 요청 "AI 번역 확인 필요는 이런 내용이 발견됐을 때 자동으로 번역에 반영돼서 재번역할 수 있게"):
+//   첫 응답을 검사(validate_ai_response)해 확인 필요 사항(검사 문제·AI 불확실·원문 충돌)이 있으면, 그 내용을 review_findings로 붙여 같은 요청을 한 번 더 번역시킨다(자동 재번역 1회).
+//   재번역 결과도 같은 검사를 거치고, 확인 필요 사항이 줄었을 때만 쓴다(아니면 첫 결과 유지). 재번역도 호출량 제한·승인 장부(reserve)를 그대로 거치며, 막히면 첫 결과를 쓴다.
+//   남은 확인 필요 사항은 지금처럼 라벨 검토 결과 "AI 번역 확인 필요"로 보이고 그 줄은 확정 문구로 쓰지 않는다(원문 보존).
 import { createHash } from 'node:crypto';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { ai_max_request_chars, ai_prompt_version, ai_request_has_work, ai_request_text, ai_schema_version, validate_ai_response } from '../services/ai_translation.ts';
@@ -16,12 +20,22 @@ export type TranslateOutcome =
 export type TranslateOptions = { reserve?: () => { ok: true } | { ok: false; reason: string } };
 export type CoreDeps = {
   model: string | null;                                   // null이면 AI 꺼짐(키·모델 없음)
-  call_model: (req: AiRequest, model: string, signal: AbortSignal) => Promise<unknown>;
+  call_model: (req: AiRequest, model: string, signal: AbortSignal, findings?: string[]) => Promise<unknown>;   // findings: 자동 재번역 때 이전 응답의 확인 필요 사항
   check_safe?: (text: string) => string[];                // 민감정보 흔적 이름 목록(비면 안전)
   now?: () => number;
   limits?: Partial<typeof default_limits>;
 };
 export const default_limits = { per_client_per_min: 6, global_per_min: 20, global_per_day: 200, timeout_ms: 45000, cache_ms: 24 * 3600 * 1000, failure_ms: 2 * 60 * 1000, max_cache: 200 };
+
+// 자동 재번역에 넘길 확인 필요 사항(= 화면의 "AI 번역 확인 필요"·원문 보존 사유가 되는 것). 비면 재번역하지 않는다.
+export function ai_findings(r: AiResult): string[] {
+  return [...new Set([
+    ...r.problems,
+    ...r.texts.filter(t => t.uncertain || t.conflict).map(t => `${t.id}: ${t.note || (t.conflict ? 'conflicts with source' : 'uncertain')}`),
+    ...r.components.flatMap(c => c.ingredients.filter(i => i.uncertain || i.conflict).map(i => `ingredient ${i.path} (${i.source}): ${i.note || (i.conflict ? 'conflicts with source' : 'uncertain')}`)),
+  ])];
+}
+export const ai_retranslate_max = 1;   // 자동 재번역 횟수 상한(무제한 재시도 없음)
 
 export function create_translate_core(deps: CoreDeps) {
   const limits = { ...default_limits, ...(deps.limits ?? {}) };
@@ -57,14 +71,27 @@ export function create_translate_core(deps: CoreDeps) {
     const job = (async (): Promise<TranslateOutcome> => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), limits.timeout_ms);
+      let result: AiResult;
       try {
         const raw = await deps.call_model(req, model, ctrl.signal);
-        let result: AiResult;
         try { result = validate_ai_response(req, raw, model); } catch { return { status: 'invalid', message: 'AI 응답 형식 오류 · 사용 안 함' } as TranslateOutcome; }
-        return { status: 'ok', result, cached: false, key };
       } catch (e) {
         return { status: 'failed', message: ctrl.signal.aborted ? 'AI 응답 시간 초과' : e instanceof Error && e.message.startsWith('AI') ? e.message : 'AI 번역 실패' };
       } finally { clearTimeout(timer); }
+      // 자동 재번역: 확인 필요 사항을 붙여 다시 번역하고, 줄었을 때만 바꾼다. 실패·시간 초과·제한이면 첫 결과를 그대로 쓴다.
+      for (let round = 0; round < ai_retranslate_max; round++) {
+        const findings = ai_findings(result);
+        if (!findings.length || !allow(client)) break;
+        const again = opts.reserve?.();
+        if (again && !again.ok) break;
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), limits.timeout_ms);
+        try {
+          const next = validate_ai_response(req, await deps.call_model(req, model, ctrl2.signal, findings), model);
+          if (ai_findings(next).length < findings.length) result = next; else break;
+        } catch { break; } finally { clearTimeout(timer2); }
+      }
+      return { status: 'ok', result, cached: false, key };
     })();
     inflight.set(key, job);
     try {

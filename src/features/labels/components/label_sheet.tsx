@@ -13,6 +13,7 @@ import { storage_after_date } from '../services/label_output';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
 import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
+import { fit_tip_at } from './fit_tip';
 import styles from '../../../app/labels/labels.module.css';
 
 type Nutrition = ReturnType<typeof review_nutrition_label>;
@@ -126,9 +127,10 @@ function LawPopup({ law, on_close }: { law: Law; on_close: () => void }) {
 
 // 줄 옆 확인 표시: 남은 필수 확인 수(묶음은 하나로 셈). 모두 확인하면 [확인됨].
 function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[]; state: SheetChecks['state']; active: boolean; on_open: (event: MouseEvent<HTMLElement>) => void }) {
-  const left = output_check_problems(checks, state).length;
-  return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : styles.check_badge_done}`}
-    aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : '확인됨'}</button>;
+  // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 선택 확인("해당 없음" 등)도 여기 붙는다. 체크하지 않은 선택 확인만 남으면 "확인됨"이 아니라 "선택 n".
+  const left = output_check_problems(checks, state).length, optional = checks.filter(c => !c.required && state?.[c.id] !== true).length;
+  return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : optional ? styles.check_badge_optional : styles.check_badge_done}`}
+    aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : optional ? `선택 ${optional}` : '확인됨'}</button>;
 }
 function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpen; checks: OutputCheck[]; state: SheetChecks['state']; on_pick: SheetChecks['on_pick']; on_close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -139,7 +141,7 @@ function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpe
     return () => document.removeEventListener('mousedown', down);
   }, [on_close]);
   // 묶음(예: FR 기한 종류 DDM·DLC)은 제목·근거를 한 번만 보이고 하나만 고르는 라디오로 둔다.
-  return <div ref={ref} role="dialog" aria-label="출력 전 확인" tabIndex={-1} className={styles.check_popup} style={{ top: open.top, left: open.left }} lang="ko"
+  return <div ref={ref} role="dialog" aria-label="라벨 확인" tabIndex={-1} className={styles.check_popup} style={{ top: open.top, left: open.left }} lang="ko"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
     {checks.map((c, i) => <Fragment key={c.id}>
       {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><strong>{c.title}</strong><span className={styles.muted}>근거: {c.basis}</span></p>}
@@ -212,13 +214,15 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   const view = (row: DraftRow) => row.text
     ? (row_parts(row) ? <PartsText row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} />)
     : <Pending text={placeholder} editing={open?.key === row.key} on_open={opener_for(row)} />;
-  return <div ref={wrap} className={styles.sheet_wrap}>
+  // 2026-12-11(최유진): 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 화면 밖으로 넘치지 않게, 마우스·초점이 들어온 곳의 툴팁을 왼쪽으로 당긴다(fit_tip.ts).
+  const fit = (event: { target: EventTarget | null }) => { if (wrap.current) fit_tip_at(event.target, wrap.current); };
+  return <div ref={wrap} className={styles.sheet_wrap} onMouseOver={fit} onFocus={fit}>
     <div className={styles.sheet} data-label-sheet="" lang={country_code === 'fr' ? 'fr' : 'en'}>
       {name && <p className={styles.sheet_name}>{view(name)}{badge('product_name')}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
     {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
-        <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
+        <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span>{badge('nutrition')}</p>
         <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>
         {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}{badge(row.key)}
