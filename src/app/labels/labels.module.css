@@ -16,6 +16,10 @@
 .btn_small { padding: .3rem .7rem; border: 1px solid var(--color_border); background: var(--color_surface); color: var(--color_text); font-size: var(--text_label); }
 .btn_outline:hover:not(:disabled), .btn_small:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
 :is(.btn_fill, .btn_outline, .btn_small, .segment button):disabled { opacity: .55; cursor: not-allowed; }
+/* 2026-12-11: 제품 탭(왼쪽)과 포장 구분·[내보내기](오른쪽)를 한 줄에 둔다. 아래 구분선은 줄 전체에 긋고, 좁으면 헤더가 다음 줄로 내려간다. */
+.top_row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space_2) var(--space_4); box-shadow: inset 0 -1px var(--color_border); }
+.top_row > .tabs { flex: 1 1 auto; min-width: 0; box-shadow: none; }
+.top_row > .toolbar { flex-wrap: nowrap; margin: 0 0 var(--space_2) auto; }
 .tabs { display: flex; gap: var(--space_5); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
 .tab { display: inline-flex; align-items: center; gap: var(--space_2); padding: .5rem .1rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--color_muted); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_primary); }
@@ -50,10 +54,10 @@
 .workspace .reg_box .checked_fold > summary { font-weight: 700; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space_4); align-items: start; }
 .left { display: grid; gap: var(--space_4); min-width: 0; }
-.right { position: sticky; top: var(--space_4); min-width: 0; max-height: calc(100vh - 2 * var(--space_4)); overflow-y: auto; overscroll-behavior: contain; }
+/* 2026-12-11(최유진, 담당자 요청 "미리보기 안에서 스크롤되는 거 다 고쳐, 그냥 쭉 나오게"): 오른쪽 칸을 화면 높이로 자르고 안에서 스크롤하던 sticky·max-height·overflow를 없앴다. 페이지 스크롤 하나로 끝까지 본다. */
+.right { min-width: 0; }
 @media (max-width: 1100px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .right { position: static; max-height: none; overflow: visible; }
 }
 .section_head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
 .section_head .muted { font-size: var(--text_label); }
@@ -186,3 +190,19 @@
 
 /* 12/4 라벨 검토 결과: 참고·연동 대기 안내(조치 아님) */
 .note_list { margin: var(--space_2) 0 0; padding-inline-start: 1.1rem; font-size: var(--text_label); }
+/* 2026-12-11(최유진): 출력 전 확인을 미리보기 줄 옆 [확인] 표시·팝업으로. 표시는 <button>이라 인쇄·PDF 복사본에서 지워진다. */
+.check_badge { margin-left: .35rem; padding: 0 .5rem; border: 1px solid; border-radius: 999px; font: inherit; font-size: .72rem; font-weight: 700; line-height: 1.55; letter-spacing: 0; vertical-align: .1em; white-space: nowrap; cursor: pointer; }
+.check_badge_todo { border-color: #f04438; background: #fef3f2; color: #b42318; }
+.check_badge_done { border-color: #75e0a7; background: #ecfdf3; color: #067647; }
+.check_popup { position: absolute; z-index: 20; display: grid; gap: var(--space_2); width: min(420px, 100%); box-sizing: border-box; padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 10px 28px rgb(0 0 0 / .18); color: var(--color_text); font-size: var(--text_label); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; outline: none; }
+.check_popup p { margin: 0; }
+.check_popup_group { display: grid; gap: 2px; padding-top: var(--space_1); }
+.check_popup_item { display: flex; align-items: flex-start; gap: var(--space_2); cursor: pointer; }
+.check_popup_item input { margin-top: .2rem; flex: none; }
+.check_popup_item > span { display: grid; gap: 2px; }
+.check_popup_desc { display: block; }
+/* 왼쪽 출력 전 확인: 한 줄 = 짧은 제목 + ⓘ(설명·근거) */
+.check_row { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
+.info_mark { color: var(--color_muted); font-size: var(--text_label); }
+.info_mark .tip { left: auto; right: 0; }
+.check_left { color: #b42318; }

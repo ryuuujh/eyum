@@ -17,7 +17,10 @@ export const law_confirm_sources: Record<LabelCountry, LawConfirmSource[]> = {
     { label: 'EU 식품첨가물 규칙 1333/2008 부속서 V(색소 경고)', url: 'https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32008R1333', baseline: '통합본 2026-11-08', how: '첨가물 허가 때문에 통합본이 자주 바뀐다. 최신 통합본의 부속서 V(E110·E104·E122·E129·E102·E124 경고 문구)가 바뀌었는지만 확인' },
     { label: 'EU 영양·건강 강조표시 규칙 1924/2006', url: 'https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32006R1924', baseline: '통합본 2014-12-13', how: '"Current consolidated version"이 2014-12-13보다 새로운지' },
     { label: 'EU 알레르기 정보 고시 2017/C 428/01', url: 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:52017XC1213(01)', baseline: '2017-07-13 고시(이탈리아어·크로아티아어·폴란드어판 정정만)', how: '이 고시를 대체하는 새 알레르기 고시가 나왔는지' },
-    { label: '프랑스 소비법 R412-2~R412-10·R412-18(기한·로트)', url: 'https://www.legifrance.gouv.fr/', baseline: '2026-12-10 현행본 대조', how: 'Code de la consommation에서 R412-4(로트)·R412-9(기한)·R412-18을 검색해 기준일 이후 개정(Version en vigueur 날짜)이 있는지' },
+    // 2026-12-11(출처 재검토): R412-18은 기한·로트 조항이 아니라 EU 시행규칙을 국내에 적용하는 조항이라 따로 뺐다. 범위는 output_checks와 같은 R412-3~R412-10.
+    // 링크는 조항(또는 그 조항이 든 장) 주소로. 환경법 두 조항은 조항 주소를 확인하지 못해 Légifrance 첫 화면을 유지한다.
+    { label: '프랑스 소비법 R412-3~R412-10(로트·프랑스어·순내용량·DLC 경과 판매 금지)', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032807810/', baseline: '2026-12-10 현행본 대조', how: '링크의 제2장 "Mesures d\'application"(R412-1~R412-48)에서 R412-4(로트)·R412-7(프랑스어)·R412-8(순내용량)·R412-9(DLC 경과 판매 금지)를 열어 기준일 이후 개정(Version en vigueur 날짜)이 있는지' },
+    { label: '프랑스 소비법 R412-18(EU 원산지·글루텐 시행규칙 적용)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042662555', baseline: '2020-12-12 시행본(시행령 2020-1562)', how: '조항의 Version en vigueur 날짜가 2020-12-12보다 새로운지, 인용하는 EU 시행규칙(1337/2013·828/2014·2018/775) 목록이 바뀌었는지' },
     { label: '프랑스 환경법 L541-9-3·R541-12-17(Triman·Info-tri)', url: 'https://www.legifrance.gouv.fr/', baseline: '2026-12-10 검색 결과로 확인(원문 직접 열람 전)', how: 'Code de l\'environnement에서 L541-9-3·R541-12-17을 검색해 기준일 이후 개정(Version en vigueur 날짜)이 있는지' },
   ],
   sg: [

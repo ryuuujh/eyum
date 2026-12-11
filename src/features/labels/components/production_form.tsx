@@ -50,7 +50,11 @@ function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['
 // 기한은 제품 관리 기한(기간)을 읽을 수 있으면 자동 계산값을 보여 주고(workspace의 with_auto_expiry), 못 읽으면 직접 입력받는다.
 // 완제품 제조원은 PM 결정으로 입력받지 않는다(항상 혜윰). 라벨의 제조원 줄은 필수 문구에서 직접 수정한다.
 // extra: 첫 줄(제조일·기한·로트) 끝에 붙일 칸. 라벨 탭 부착 면적 입력에 쓴다.
-export function ProductionForm({value,checks=[],date_period,extra,onChange}:{value:ProductionInput;checks?:OutputCheck[];date_period?:unknown;extra?:ReactNode;onChange:(v:ProductionInput)=>void}) {
+// 2026-12-11(최유진): 출력 전 확인 설명·근거는 ⓘ에 마우스를 올리거나 초점을 주면 보인다(항목은 짧은 제목 한 줄).
+const Info=({text}:{text:string})=><span className={`${styles.hint} ${styles.info_mark}`} tabIndex={0} aria-label={text}>ⓘ<span role="tooltip" lang="ko" className={styles.tip}>{text}</span></span>;
+// sheet_checks: 미리보기 줄 옆 [확인] 표시로 옮긴 확인(rows = 표시가 붙은 줄 수, left = 남은 필수 확인 수). checks는 왼쪽에 남는 확인만.
+// lot_problem: LOT 생략 조건 미충족 사유(label_output.lot_omission_problem). 2026-12-11부터 라벨 검토 결과 대신 로트 번호 칸 아래에 보인다.
+export function ProductionForm({value,checks=[],sheet_checks,lot_problem,date_period,extra,onChange}:{value:ProductionInput;checks?:OutputCheck[];sheet_checks?:{rows:number;left:number};lot_problem?:string|null;date_period?:unknown;extra?:ReactNode;onChange:(v:ProductionInput)=>void}) {
  const set=(v:Partial<ProductionInput>)=>onChange({...value,...v});
  const exporter_gap=exporter_missing(value.exporter);
  const date_on=value.manufactured_enabled!==false;
@@ -67,17 +71,22 @@ export function ProductionForm({value,checks=[],date_period,extra,onChange}:{val
  <CheckedField title="기한" type="date" checked={expiry_manual} locked={expiry_forced} lock_note={expiry_forced?(date_on?'제품 관리 기간 확인 불가 · 기한 직접 입력 필요':'제조일 미입력 · 기한 직접 입력 필요'):undefined} entry={value.expiry_at} onCheck={on=>set({expiry_manual:on})} onChange={expiry_at=>set({expiry_at})}/>
  <CheckedField title="로트 번호" checked={value.lot_enabled!==false} entry={value.lot} onCheck={on=>set({lot_enabled:on})} onChange={lot=>set({lot})}/>{extra}</div>
  {/* 12/9(발견 사항 59): LOT를 입력하지 않기로 했을 때 국가별 생략 조건 안내. 프랑스는 일·월이 표시된 기한이 있으면 생략 가능, 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 라벨 검토 결과와 최종 저장에서 알린다. */}
+ {lot_problem&&<p role="alert" className={`${styles.expiry_hint} ${styles.check_left}`}>{lot_problem}</p>}
  {value.lot_enabled===false&&(value.country==='fr'
-  ?<p className={styles.expiry_hint}>로트 번호 생략 조건(프랑스): 일·월이 명확히 표시된 기한이 라벨에 있을 때 생략 가능(Directive 2011/91/EU 제5조)</p>
+  ?(lot_problem?null:<p className={styles.expiry_hint}>로트 번호 생략 조건(프랑스): 일·월이 명확히 표시된 기한이 라벨에 있을 때 생략 가능(Directive 2011/91/EU 제5조)</p>)
   :<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>)}
  {/* 12/4(PR #26 의견): 직접 입력 사유는 칸 제목에 길게 넣지 않고(칸 정렬 깨짐) 한 줄 안내로 따로 둔다. 기한 종류가 비어 있으면 제품 관리에서 확인 필요. */}
  {/* 12/7: 칸 제목은 항상 "기한"이다. 기한 종류(소비기한·품질유지기한) 확인이 필요하면 이 안내와 라벨 검토 결과가 알린다. */}
  {(!auto||!value.date_type)&&<p className={styles.expiry_hint}>{!auto?(date_on?period_note(date_period):'제조일 미입력 · 기한 자동 계산 불가 · 기한 직접 입력 필요'):''}{value.date_type?'':`${auto?'':' '}기한 종류도 제품 관리에서 확인 필요`}</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
  {/* 2026-12-10(최유진, 2단계): 출력 전 확인 — 시스템이 자료로 판정할 수 없는 법정 조건. 필수 항목을 체크해야 최종 저장이 열린다(임시저장은 가능). 근거는 항목 아래 작은 글씨. */}
- {checks.length>0&&<fieldset className={`${styles.party} ${output_check_problems(checks,value.output_checks).length?styles.missing_group:''}`}><legend>출력 전 확인</legend>
-  {/* 2026-12-10(레퍼런스 대조): 묶음(group) 항목은 하나만 고르는 라디오(예: 프랑스 기한 종류 DDM·DLC). 묶음 제목은 첫 항목 위에 한 번만 보인다. */}
-  {checks.map((c,i)=><Fragment key={c.id}>{c.group&&checks.findIndex(o=>o.group===c.group)===i&&<p className={styles.expiry_hint}><strong>{c.title}</strong> <span className={styles.muted}>· {c.basis}</span></p>}<label className={styles.expiry_hint}><input type={c.group?'radio':'checkbox'} name={c.group} checked={value.output_checks?.[c.id]===true} onChange={e=>set({output_checks:pick_output_check(checks,value.output_checks,c.id,e.target.checked)})}/> {c.label}{c.required||c.group?'':' (선택)'}{c.group?'':<> <span className={styles.muted}>· {c.basis}</span></>}</label></Fragment>)}
+ {(checks.length>0||Boolean(sheet_checks?.rows))&&<fieldset className={`${styles.party} ${output_check_problems(checks,value.output_checks).length||sheet_checks?.left?styles.missing_group:''}`}><legend>출력 전 확인</legend>
+  {Boolean(sheet_checks?.rows)&&<p className={styles.expiry_hint}>라벨 미리보기 줄 옆 <strong>[확인]</strong> {sheet_checks!.rows}곳 · {sheet_checks!.left?<strong className={styles.check_left}>{sheet_checks!.left}개 남음</strong>:'모두 확인'}</p>}
+  {/* 2026-12-10(레퍼런스 대조): 묶음(group) 항목은 하나만 고르는 라디오(예: 프랑스 기한 종류 DDM·DLC). 묶음 제목은 첫 항목 위에 한 번만 보인다.
+      2026-12-11: 한 줄 = 짧은 제목(묶음은 선택지 앞부분) + ⓘ(설명·근거). */}
+  {/* 2026-12-11: 아직 체크하지 않은 필수 항목(묶음은 아무것도 안 고름)은 제목을 빨갛게 — 라벨 검토 결과에서 옮겨 온 사유. */}
+  {checks.map((c,i)=>{const todo=c.required&&(c.group?!checks.some(o=>o.group===c.group&&value.output_checks?.[o.id]===true):value.output_checks?.[c.id]!==true);
+   return <Fragment key={c.id}>{c.group&&checks.findIndex(o=>o.group===c.group)===i&&<p className={styles.expiry_hint}><strong className={todo?styles.check_left:undefined}>{c.title}</strong> <Info text={`근거: ${c.basis}`}/></p>}<div className={styles.check_row}><label className={`${styles.expiry_hint} ${todo&&!c.group?styles.check_left:''}`}><input type={c.group?'radio':'checkbox'} name={c.group} checked={value.output_checks?.[c.id]===true} onChange={e=>set({output_checks:pick_output_check(checks,value.output_checks,c.id,e.target.checked)})}/> {c.group?c.label.split(' — ')[0]:c.title}{c.required||c.group?'':' (선택)'}</label> <Info text={c.group?c.label:`${c.label}\n근거: ${c.basis}`}/></div></Fragment>;})}
  </fieldset>}
  {/* 12/3 PM: 수출자는 선택 항목이라 접어 둔다. */}
  <details><summary>수출자 (선택){value.exporter&&(value.exporter.name.value||value.exporter.address.value)?` · ${value.exporter.name.value||'입력됨'}`:''}{exporter_gap.length>0&&<span className={styles.warn}> · {exporter_gap.map(g=>g.replace('수출자 ','')).join('·')} 필요</span>}</summary><PartyInput title="수출자" party={value.exporter} default_country={exporter_default_country} with_contact required={exporter_gap.length>0} onChange={exporter=>set({exporter})}/></details></div>;

@@ -125,6 +125,22 @@ export function pick_output_check(checks: OutputCheck[], state: CheckState, id: 
   if (c?.group && on) for (const o of checks) if (o.group === c.group && o.id !== id) next[o.id] = false;
   return next;
 }
+// 2026-12-11(최유진, 담당자 요청 "출력 전 확인이 너무 길다, 미리보기에 녹여"): 특정 라벨 줄의 문구를 보고 판단하는 확인은
+// 미리보기 그 줄 옆 [확인] 표시에서 체크한다. 포장 실물(Triman·스티커·면적)·"해당 없음"(체크하면 줄이 빠짐)·영양정보 패널 생략은 왼쪽 목록에 남긴다.
+// 대상 줄이 미리보기에 없으면(예: 기한 줄이 아직 없음, 미리보기가 저장 당시 화면) 왼쪽 목록으로 돌린다 → 어느 확인도 화면에서 사라지지 않는다.
+export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
+  food_name: 'product_name', fr_quick_frozen: 'product_name',
+  compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients',
+  fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
+};
+export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] | null): { rows: Record<string, OutputCheck[]>; panel: OutputCheck[] } {
+  const rows: Record<string, OutputCheck[]> = {}, panel: OutputCheck[] = [];
+  for (const c of checks) {
+    const k = check_row_keys[c.id];
+    if (k && sheet_keys?.includes(k)) (rows[k] ??= []).push(c); else panel.push(c);
+  }
+  return { rows, panel };
+}
 // FR 기한 문구: 담당자가 고른 EU 기한 종류. 고르기 전이면 null(기한 줄을 만들지 않음).
 export function fr_date_prefix(state: CheckState): string | null {
   return state?.fr_date_dlc === true ? 'À consommer jusqu’au : ' : state?.fr_date_ddm === true ? 'À consommer de préférence avant le : ' : null;

@@ -122,11 +122,14 @@ export function storage_condition_problems(source: string, target: string): stri
 }
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────
+// 2026-12-11(최유진, 담당자 "번역 자체를 제대로 해"): "글루텐 프리·글루텐프리"(…프리, 뒤에 한글이 붙는 프리미엄·프리믹스 제외)·무글루텐·논알코올·"gluten free"도 원문의 '없음' 표현으로 본다.
+//  이전에는 이를 몰라 정상 번역 "Sans gluten"을 "원문에 없는 부정 의미 추가"로 막았다. 번역문 쪽도 "gluten free"(붙임표 없음)를 '없음'으로 본다.
+//  연결형 금지(먹지 마시고·먹지 말고·먹지 마라)도 부정으로 본다(이전에는 문장 끝 '마세요·마십시오'만 알아 "Ne pas manger"를 막았음).
 // 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
-const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
+const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b|프리(?![가-힣])|무(?:글루텐|설탕|색소|보존료|방부제|알코올)|논\s*(?:알코올|GMO)|\b\w+\s+free\b|지\s*마시|지\s*말(?:고|아|것|며)|지\s*마(?:라|요)?(?![가-힣])/i;
 const negation_in_target = new RegExp([
   "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non|inconnu(?:e|s)?)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
-  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
+  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\b\\w+\\s+free\\b", "\\bfree\\s+(?:of|from)\\b",
 ].join('|'), 'iu');
 export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
 // 12/10: 프랑스어 "ne … que"(…뿐·…만, 예: "elle n’est due qu’à")는 부정이 아니라 한정이다 → 부정 검사에서 뺀다. 사이에 pas·jamais·plus·aucun이 있으면 진짜 부정이라 그대로 둔다.
@@ -135,7 +138,10 @@ const target_negative = (t: string): boolean => negation_in_target.test(t.replac
 export function has_target_negation(target: string): boolean { return target_negative(target); }
 // 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
 // 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
-const clause_split = /[.;!?\n。]+|,/;
+const clause_split = /[.;!?\n。]+|,|(?<=(?:마시고|말고|마시며))\s+/;
+// 2026-12-11: 한국어 "먹지 마시고 빼 주세요"처럼 부정 명령 뒤 연결(마시고·말고·마시며)은 절 경계로 본다. 번역은 보통 "Ne pas manger … ; retirez-le"처럼 두 절로 나누므로
+// 한 절로 두면 금지 동작(먹다)과 지시 동작(빼다)이 섞여 정상 번역을 "금지 동작이 바뀜"으로 막았다.
+const sub_split = /[;,]|(?<=(?:마시고|말고|마시며))\s+/;
 // 12/10(검토 1): 부정된 "동작"을 비교하기 위한 동작 사전(한국어·영어·프랑스어 어간). 같은 동작 묶음끼리만 같은 동작으로 본다. 사전에 없는 동작이면 비교할 수 없어 차단 쪽으로 처리한다.
 const action_groups: [string, RegExp][] = [
   ['eat', /먹|섭취|드시|\b(?:eat|eats|eating|consume|consuming|ingest|swallow)\b|\bmang|consomm|ing[ée]r|avale/i],
@@ -158,7 +164,7 @@ export function negation_clause_problems(source: string, target: string): string
   const sentence_split = /[.!?\n。]+/;
   const ss = source.split(sentence_split).map(x => x.trim()).filter(Boolean), gs = target.split(sentence_split).map(x => x.trim()).filter(Boolean);
   if (ss.length >= 2 && ss.length === gs.length) {
-    const sub = (t: string) => t.split(/[;,]/).map(x => x.trim()).filter(Boolean);
+    const sub = (t: string) => t.split(sub_split).map(x => x.trim()).filter(Boolean);
     for (let i = 0; i < ss.length; i++) {
       const sc = sub(ss[i]), tc = sub(gs[i]);
       const sneg = sc.filter(c => negation_in_source.test(c)), tneg = tc.filter(c => target_negative(c));
@@ -355,7 +361,7 @@ const safety_words: [RegExp, RegExp, string][] = [
 // "traces" 단어만으로 혼입 가능으로 보지 않는다(Contains traces = 실제 존재, May contain traces = 가능성). 키워드 기반이라 모든 의미 변조를 찾는다고 보증하지 않는다.
 type Claim = 'none' | 'facility' | 'facility_may' | 'may' | 'direct' | 'unknown';
 const claim_none = new RegExp([
-  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함',
+  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함', '프리(?![가-힣])', '무글루텐', '\\b\\w+\\s+free\\b',   // 2026-12-11: 글루텐 프리·gluten free = 비함유
   "\\b(?:contains?|containing)\\s+no\\b", "\\bdo(?:es)?(?:\\s+not|n['’]t)\\s+(?:contain|include|use|process)", '\\bnot\\s+(?:contain|include|made\\s+with|processed)',
   '\\bfree\\s+(?:of|from)\\b', '\\b\\w+-free\\b', '\\bwithout\\b', '\\bno\\s+(?:added\\s+)?\\w+',
   "ne\\s+contien(?:t|nent)\\s+(?:pas|aucun)", "n['’]utilis\\w*\\s+pas", '(?<![\\p{L}])sans(?![\\p{L}])', 'exempt\\w*\\s+de',

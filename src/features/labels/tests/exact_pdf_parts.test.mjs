@@ -69,7 +69,7 @@ test('A·B 분리 면적 저장·복원: 저장본에 부분 면적이 남고(�
 test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 접힌 "분리 출력 면적" 한 곳',()=>{
  const header=src('components/label_header.tsx');
  for(const label of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
- for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&header.includes(`on_pdf_exact('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거(on_pdf 연결 없음)
+ for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&!header.includes(`on_pdf_exact('${p}')`)&&header.includes(`on_pdf_actual('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거 · 2026-12-11: 정보용(DRAFT) 메뉴도 제거, 실제 부착용만
  assert.ok(!/>\s*(엑셀|Excel)/.test(header));
  const ws=src('components/label_workspace.tsx');
  for(const l of ['A 부착 면적 가로 mm','A 부착 면적 세로 mm','B 부착 면적 가로 mm','B 부착 면적 세로 mm'].map(x=>x.replace(/^(\w) /,'${tag} ')))assert.ok(ws.includes('`${tag} 부착 면적'),l);

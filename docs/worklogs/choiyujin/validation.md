@@ -1329,3 +1329,84 @@
 - 미검증
   - 넣은 물 확인을 체크한 뒤의 최종 저장·실제 부착용 출력(단위 시험의 사유 생성만 확인)
   - 브리핑 자료 링크가 브라우저에서 PDF로 바로 내려받아지는지(사용자 브라우저 동작)
+
+## 2026-12-11 / 라벨링 탭 법령 확인 패널 프랑스 소비법 출처 바로잡기
+
+- 수행 방법
+  - 원문 조회: EUR-Lex는 자동 조회에 빈 응답(202), Légifrance는 403. Playwright 브라우저는 다른 세션이 사용 중이라 못 씀 → 웹 검색으로 교차 확인
+  - `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`
+- 관찰한 결과
+  - R412-18: Légifrance 조항 페이지(LEGIARTI000042662555)·Lexbase 검색 결과로 EU 시행규칙(1337/2013·828/2014·2018/775) 적용 조항, 2020-12-12 시행본임을 확인
+  - R412-4 로트(2차 자료 번역), R412-9 DLC 경과 판매 금지(Hauts-de-Seine 도청 자료), 로트는 "R412-3 이하"(같은 자료)
+  - 소비법 제2장 "Mesures d'application (Articles R412-1 à R412-48)" 목록 주소(LEGISCTA000032807810)가 검색 결과에 있음
+  - 1333/2008 "Current consolidated version: 08/11/2026" 검색 결과로 일치
+  - 1169/2011: 검색 결과는 대부분 현행 통합본 2025-04-01, 다만 `eli/reg/2011/1169/2026-08-18` 주소가 검색 결과에 한 번 보임(내용 미확인)
+  - 라벨 시험 792건 통과·실패 0, 타입 검사·eslint 오류 0
+- 미검증
+  - 새 링크 두 개를 브라우저로 직접 열기, 패널 화면 표시(단위 시험만)
+  - 1169/2011 2026-08-18 통합본 존재 여부
+  - 2011/91·89/108·1924/2006 통합본 날짜, 2017/C 428/01 정정 언어, 환경법 두 조항 원문
+
+## 2026-12-11 / 라벨링 탭 미리보기 칸 안쪽 스크롤 없애기
+
+- 수행 방법
+  - 라벨 CSS·컴포넌트에서 overflow·max-height 검색 → 미리보기 쪽 안쪽 스크롤은 `.right` 하나뿐(globals.css의 overflow는 사이드바 메뉴)
+  - `node --test src/features/labels/tests/*.test.mjs`
+  - 실행 중인 `next dev`(localhost:3000)의 `/labels` CSS 청크 확인
+- 관찰한 결과
+  - 라벨 시험 792건 통과·실패 0
+  - 서버 CSS의 `.labels-module__…__right` 규칙이 `min-width: 0`만 남음
+- 미검증: 브라우저 화면(Playwright 브라우저를 다른 세션이 사용 중)
+
+## 2026-12-11 / 라벨링 탭 포장 구분·내보내기 줄을 제품 탭 줄로 올리기
+
+- 수행 방법: `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, `node --test src/features/labels/tests/*.test.mjs`, 개발 서버 CSS 청크 확인
+- 관찰한 결과: 타입 검사·eslint 오류 0, 라벨 시험 792건 통과·실패 0, 서버 CSS에 `.top_row` 규칙 있음
+- 미검증: 브라우저 화면 배치(탭 많을 때·좁은 화면 줄바꿈 포함) — Playwright 브라우저를 다른 세션이 사용 중
+
+## 2026-12-11 / 라벨링 탭 출력 전 확인을 미리보기 줄에 녹이기
+
+- 수행 방법: `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, `node --test src/features/labels/tests/*.test.mjs`, 개발 서버 `/labels` 응답·CSS 청크 확인
+- 관찰한 결과
+  - 타입 검사·eslint 오류 0
+  - 라벨 시험 797건 통과·실패 0(새 `sheet_checks.test.mjs` 5건 포함)
+  - `/labels` 200, 서버 CSS에 `check_badge_todo` 규칙 있음
+- 미검증
+  - 브라우저 화면 전부(Playwright 브라우저를 다른 세션이 사용 중): 표시·팝업 위치, ⓘ 툴팁 위치, 체크 후 표시 색 변화, 기한 종류 라디오 선택 뒤 기한 줄 문구 변화
+  - 실제 부착용·검토본 PDF에 [확인] 표시가 나오지 않는지(단위 시험은 복사본이 button·lang=ko를 지우는 코드만 확인)
+
+## 2026-12-11 / 라벨링 탭 라벨 필수 사항 확인 사유를 입력칸에 녹이기
+
+- 수행 방법: `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, `node --test src/features/labels/tests/*.test.mjs`, 개발 서버 `/labels` 응답
+- 관찰한 결과
+  - 타입 검사·eslint 오류 0, 라벨 시험 799건 통과·실패 0
+  - 시험: 검토 결과 요약 줄 "로트 번호 1건 · 출력 전 확인 1건 · 미리보기 [확인] n건 — 해당 입력칸에 표시", 다른 입력 오류는 그대로, 최종 저장 차단 사유 수 그대로
+  - `/labels` 200
+- 미검증: 브라우저 화면(로트 번호 칸 아래 빨간 사유, 빨간 제목, 검토 결과 요약 줄) — Playwright 브라우저를 다른 세션이 사용 중
+
+## 2026-12-11 / 라벨링 탭 AI 번역 확인 과잉 차단 고치기·번역 지시 보강
+
+- 수행 방법: 실제 사유 문장으로 원인 재현(작업용 임시 스크립트로 절별 부정 판정 출력), `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, 개발 서버 `/labels` 응답
+- 관찰한 결과
+  - 재현: "탈산소제는 먹지 마시고 …" 원문이 부정 없음으로 판정되어 "Ne pas manger …"를 절별 부정 불일치로 막음 → 수정 후 문제 없음
+  - 시험: 글루텐 프리 ↔ Sans gluten·gluten-free·gluten free 통과, "또떡 GF" → "Sans Gluten" 추가는 계속 차단, 글루텐 프리 → Contient du gluten 차단, 프리미엄·프리믹스·남아프리카는 부정 아님
+  - 라벨 시험 805건 통과·실패 0, 타입 검사·eslint 오류 0, `/labels` 200
+- 미검증
+  - 실제 AI 재번역(키·실제 제품 원문 미사용) — 새 지시로 제품명·주정이 기대대로 나오는지
+  - 주정 "alcool éthylique"·탈산소제 "absorbeur d'oxygène"의 공식 표기 대조
+
+## 2026-12-11 / 라벨링 탭 수입자·책임사업자 빈 줄 한 줄로 합치기
+
+- 수행 방법
+  - 법령 확인: EU 1169/2011 제8조 제1항·제9조 제1항 (h)는 legislation.gov.uk(영국 이관본, 같은 문구)로, SG 5(4)(e)는 SFA ask.gov.sg 답변·라벨 가이드로 확인. EUR-Lex 원문은 자동 조회가 막혀 이번에 직접 열지 못함(12/10 원문 대조 기록 있음)
+  - `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, `/labels` 응답
+- 관찰한 결과: 라벨 시험 806건 통과·실패 0, 타입 검사·eslint 오류 0, `/labels` 200
+- 미검증: 브라우저 화면·PDF에서 한 줄 표시
+
+## 2026-12-11 / 라벨링 탭 내보내기 메뉴를 실제 부착용 PDF만 남기기
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, Playwright 격리 브라우저(새 컨텍스트, 로그인 안 함, 가상 제품 QA-STEP1, 실제 DB·AI 미사용)
+- 관찰한 결과
+  - 라벨 시험 806건 통과·실패 0(처음 실행 때 메뉴 검사 1건 실패 → 주석의 "실제 부착용 PDF"까지 잡던 검사를 메뉴 글자(`>실제 부착용 PDF`)만 보도록 고침), 타입 검사·eslint 오류 0
+  - 화면 FR: [내보내기 ▾] 메뉴 3개 "PDF A+B", "PDF A (제품 정보)", "PDF B (영양정보)", 구분선 0. "PDF A+B" → "PDF A+B(합본) 출력 확인", 사유 "로그인 필요(PDF 출력은 로그인한 사용자만)" 등. 화면에 "실제 부착용" 0건, 페이지 오류 0
+- 미검증: 로그인 상태에서 출력 조건을 모두 갖춘 뒤의 실제 인쇄 창(실제 계정 미사용)

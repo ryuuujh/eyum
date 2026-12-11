@@ -67,13 +67,13 @@ export function ReviewResult({ result, product, allergen, country, law, actual_b
   return <section className={styles.reg_box} aria-labelledby="label_review_title">
     <div className={styles.section_head}>
       <h2 id="label_review_title" className={styles.reg_title}>라벨 검토 결과</h2>
-      <span className={styles.reg_meta}>법령 확인 기록 {law.status.fresh ? `유효(${law.status.expires}까지)` : '필요'} · 실제 부착용 출력 {actual_blockers.length ? `보류(${actual_blockers.length}건)` : '가능(출력 직전 실측·담당자 확인)'} · 법령 적합성 판정 아님</span>
+      <span className={styles.reg_meta}>법령 확인 기록 {law.status.fresh ? `유효(${law.status.expires}까지)` : '필요'} · PDF 출력 {actual_blockers.length ? `보류(${actual_blockers.length}건)` : '가능(출력 직전 실측·담당자 확인)'} · 법령 적합성 판정 아님</span>
     </div>
 
     <div className={styles.result_group}>
       <h3 className={styles.action_head}><span className={styles.alert_icon} aria-hidden="true">!</span>조치 필요 {result.action_count}건</h3>
       {result.action.length ? <ul className={styles.action_list}>{result.action.map(item => <li key={item.id}>
-        <strong>{item.title}</strong>{item.lines.length > 0 && <span className={styles.action_lines}>: {item.lines.join(', ')}</span>}
+        <strong>{item.title}</strong>{(item.display ?? item.lines).length > 0 && <span className={styles.action_lines}>: {(item.display ?? item.lines).join(', ')}</span>}
         {item.link === 'products' && <> · <a href={`/products/${encodeURIComponent(product.source.code)}`}>제품 관리에서 수정</a></>}
       </li>)}</ul> : <p className={styles.muted}>확인된 필수 입력·자료 문제 없음 · 법령 적합성 판정 아님</p>}
       {result.notes.length > 0 && <ul className={styles.note_list}>{result.notes.map(item => <li key={item.id} className={styles.muted}><strong>참고</strong> · {item.title}{item.lines.length > 0 && <>: {item.lines.join(', ')}</>}</li>)}</ul>}

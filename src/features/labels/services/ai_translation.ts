@@ -19,7 +19,8 @@ import { allergen_groups, allergen_group_of, allergen_listed, suspect_allergens,
 import { temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
 
 // v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
-export const ai_prompt_version = 'labels-ai-prompt-v2';
+// 2026-12-11: v3 — 제품명 약어·브랜드 유지(GF를 Sans Gluten으로 풀지 않음), 글루텐 프리·주정·탈산소제 번역어 지정. 버전이 바뀌면 서버 캐시의 예전 번역을 쓰지 않는다.
+export const ai_prompt_version = 'labels-ai-prompt-v3';
 export const ai_schema_version = 'labels-ai-schema-v1';
 export const ai_max_request_chars = 8000;
 

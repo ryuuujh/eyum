@@ -93,7 +93,9 @@ test('실제 부착용 미리 판정: 측정·담당자 확인 전에 이미 막
 test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 판정, 검토 결과 머리 줄과 법령 확인 기록', ()=>{
   const head=src('components/label_header.tsx');
   for(const p of ['all','info','nutrition'])assert.ok(head.includes(`on_pdf_actual('${p}')`),p);
-  assert.ok(head.includes('>실제 부착용 PDF A+B<'));
+  // 2026-12-11: 실제 부착용만 남겨 메뉴 이름에서 "실제 부착용"을 뺐다.
+  for(const l of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(head.includes(l),l);
+  assert.ok(!head.includes('>실제 부착용 PDF')&&!head.includes('on_pdf_exact'),'정보용 PDF 메뉴 없음');
   const ws=src('components/label_workspace.tsx');
   assert.ok(ws.includes('legal_check_confirmed:c.content')&&ws.includes('reviewer:by')&&ws.includes('fit_ok:measured.fit_ok,min_x_height_mm:measured.min_x_height_mm'));
   assert.ok(ws.includes("const ready=!pre.length&&Boolean(actual_by.trim())&&c.content"),'담당자 이름과 문구 대조 확인 전에는 출력 버튼이 꺼진다');

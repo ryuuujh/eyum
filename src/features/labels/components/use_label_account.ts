@@ -58,6 +58,6 @@ export function useLabelAccount(): LabelAccount {
 // 저장소가 없을 때 화면에 보일 안내(저장하지 않는 이유).
 export const account_notice: Record<"checking" | "signed_out" | "error", string> = {
   checking: "로그인 확인 중",
-  signed_out: "로그인 시 계정 저장·실제 부착용 출력 가능 · 현재 입력은 이 화면에만 유지",
+  signed_out: "로그인 시 계정 저장·PDF 출력 가능 · 현재 입력은 이 화면에만 유지",
   error: "계정 연결 확인 실패 · 저장 안 됨",
 };

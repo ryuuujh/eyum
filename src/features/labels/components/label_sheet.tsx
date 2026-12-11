@@ -3,11 +3,12 @@
 // 한국어 뜻은 초안 줄 단위 값(row.meaning)이다.
 // 12/3 박진혁: 미리보기 직접 수정. 수정 가능한 문구를 누르면 툴팁을 바로 닫고 작은 편집 팝업을 띄운다.
 // 팝업은 시트 위에 겹쳐 띄워(absolute) 라벨 배치·크기를 바꾸지 않는다. 적용·복원은 workspace의 기존 편집 처리(edit_draft·restore_row)로 넘긴다.
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { DraftRow } from '../services/label_generator';
+import { output_check_problems, type OutputCheck, type OutputCheckId } from '../services/output_checks';
 import type { review_nutrition_label } from '../services/nutrition_label';
 import type { SourceReference } from '../services/source_reference';
-import { optional_row_keys } from '../services/review_display';
+import { optional_row_keys, local_rows_merged } from '../services/review_display';
 import { storage_after_date } from '../services/label_output';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
@@ -21,6 +22,10 @@ export type SheetEdit = { editable: Set<string>; originals?: Record<string, Draf
 type Open = { key: string; top: number; left: number; text: string };
 // 12/4: 굵은 항목명 클릭 → 관련 법령 조항 팝업(조항 번호·한국어 요약만). 라벨 문구(값) 클릭의 원문·수정 팝업과 따로 동작한다.
 type Law = { id: string; title: string; top: number; left: number; clauses: RowClause[] };
+// 2026-12-11(최유진): 출력 전 확인 중 특정 줄을 보고 판단하는 항목(output_checks.split_output_checks). 줄 옆 [확인 n]/[확인됨] 표시를 누르면 확인 팝업이 뜬다.
+// 표시는 <button lang="ko">라 인쇄·PDF 복사본(clean_exact_copy)에서 지워진다. 팝업은 시트 밖(sheet_wrap)에 띄워 복사 대상이 아니다.
+export type SheetChecks = { rows: Record<string, OutputCheck[]>; state: Partial<Record<OutputCheckId, boolean>> | undefined; on_pick: (id: OutputCheckId, on: boolean) => void };
+type CheckOpen = { key: string; top: number; left: number };
 
 // 12/8: 한국어 뜻 문구 결정은 services/meaning_display.ts(row_tip, 순수 함수·테스트 있음)로 옮겼다.
 function Term({ row, editing, on_open, untranslated = false }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
@@ -119,19 +124,49 @@ function LawPopup({ law, on_close }: { law: Law; on_close: () => void }) {
   </div>;
 }
 
+// 줄 옆 확인 표시: 남은 필수 확인 수(묶음은 하나로 셈). 모두 확인하면 [확인됨].
+function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[]; state: SheetChecks['state']; active: boolean; on_open: (event: MouseEvent<HTMLElement>) => void }) {
+  const left = output_check_problems(checks, state).length;
+  return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : styles.check_badge_done}`}
+    aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : '확인됨'}</button>;
+}
+function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpen; checks: OutputCheck[]; state: SheetChecks['state']; on_pick: SheetChecks['on_pick']; on_close: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const down = (event: globalThis.MouseEvent) => { const t = event.target as Element | null; if (!ref.current?.contains(t) && !t?.closest('[data-check-trigger]')) on_close(); };
+    document.addEventListener('mousedown', down);
+    return () => document.removeEventListener('mousedown', down);
+  }, [on_close]);
+  // 묶음(예: FR 기한 종류 DDM·DLC)은 제목·근거를 한 번만 보이고 하나만 고르는 라디오로 둔다.
+  return <div ref={ref} role="dialog" aria-label="출력 전 확인" tabIndex={-1} className={styles.check_popup} style={{ top: open.top, left: open.left }} lang="ko"
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
+    {checks.map((c, i) => <Fragment key={c.id}>
+      {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><strong>{c.title}</strong><span className={styles.muted}>근거: {c.basis}</span></p>}
+      <label className={styles.check_popup_item}>
+        <input type={c.group ? 'radio' : 'checkbox'} name={c.group ? `sheet_${c.group}` : undefined} checked={state?.[c.id] === true} onChange={event => on_pick(c.id, event.target.checked)} />
+        <span>{!c.group && <strong>{c.title}</strong>}<span className={styles.check_popup_desc}>{c.label}</span>{!c.group && <span className={styles.muted}>근거: {c.basis}</span>}</span>
+      </label>
+    </Fragment>)}
+    <div className={styles.edit_popup_actions}><button type="button" className={styles.btn_small} onClick={on_close}>닫기</button></div>
+  </div>;
+}
+
 // 12/3 PM 결정: 영양성분 줄은 제품 관리 영양값으로 만든 영양표를 시트 안에 그린다(국가별 기준 검증 전 · 검토용). 문구(row.text)는 바꾸지 않는다.
-export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: DraftRow[]; country_code?: 'fr' | 'sg'; nutrition?: Nutrition | null; edit?: SheetEdit }) {
+export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { rows: DraftRow[]; country_code?: 'fr' | 'sg'; nutrition?: Nutrition | null; edit?: SheetEdit; checks?: SheetChecks }) {
   const placeholder = country_code === 'fr' ? '[À vérifier]' : '[Confirmation required]';
   const wrap = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [open, set_open] = useState<Open | null>(null);
   const [law, set_law] = useState<Law | null>(null);
   const law_opener = useRef<HTMLElement | null>(null);
+  const [check, set_check] = useState<CheckOpen | null>(null);
+  const check_opener = useRef<HTMLElement | null>(null);
   const name = rows.find(row => row.key === 'product_name');
   // 12/3 PM: 수입자와 책임사업자가 같은 사업자면 라벨에 한 줄로 합쳐 보여 준다(화면 표시만, 초안·출력 데이터는 두 줄 그대로).
   const importer = rows.find(row => row.key === 'importer');
   const operator = rows.find(row => row.key === 'operator');
-  const merged = Boolean(importer && operator && importer.text.trim() && importer.text === operator.text);
+  const merged = local_rows_merged(importer, operator);   // 2026-12-11: 둘 다 비어 있어도 한 줄(자리표시 하나)
   // 팝업 위치: 누른 문구 바로 아래, 시트 안쪽 기준. 시트 너비를 넘지 않게 왼쪽 위치를 맞춘다.
   const opener_for = (row: DraftRow) => edit?.editable.has(row.key) ? (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const target = event.currentTarget, box = wrap.current;
@@ -140,6 +175,7 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
     const width = Math.min(360, w.width);
     opener.current = target;
     set_law(null);
+    set_check(null);
     set_open({ key: row.key, text: row.text, top: r.bottom - w.top + 6, left: Math.max(0, Math.min(r.left - w.left, w.width - width)) });
   } : undefined;
   const close = () => { set_open(null); opener.current?.focus({ preventScroll: true }); };
@@ -153,8 +189,23 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
     const width = Math.min(340, w.width);
     law_opener.current = target;
     set_open(null);
+    set_check(null);
     set_law({ ...next, top: r.bottom - w.top + 6, left: Math.max(0, Math.min(r.left - w.left, w.width - width)) });
   };
+  // 확인 팝업: 누른 [확인] 표시 바로 아래. 같은 표시를 다시 누르면 닫는다.
+  const close_check = () => { set_check(null); check_opener.current?.focus({ preventScroll: true }); };
+  const open_check = (key: string) => (event: MouseEvent<HTMLElement>) => {
+    const target = event.currentTarget, box = wrap.current;
+    if (!box) return;
+    if (check?.key === key) { close_check(); return; }
+    const r = target.getBoundingClientRect(), w = box.getBoundingClientRect();
+    const width = Math.min(420, w.width);
+    check_opener.current = target;
+    set_open(null);
+    set_law(null);
+    set_check({ key, top: r.bottom - w.top + 6, left: Math.max(0, Math.min(r.left - w.left, w.width - width)) });
+  };
+  const badge = (key: string) => checks?.rows[key]?.length ? <> <CheckBadge checks={checks.rows[key]} state={checks.state} active={check?.key === key} on_open={open_check(key)} /></> : null;
   const heading = (id: string, title: string, keys: string[], colon = true, hint?: string) => <Heading id={id} title={title} colon={colon} hint={hint} clauses={country_code ? clauses_for_rows(country_code, keys) : []} active={law?.id === id} on_open={open_law} />;
   const open_row = open ? rows.find(row => row.key === open.key) : undefined;
   // 12/7: 번역 전 주의 문구(사용자가 쓴 원문)는 정상 번역문처럼 보이지 않게 보류 색으로 보인다(원문은 그대로 유지).
@@ -163,17 +214,18 @@ export function LabelSheet({ rows, country_code, nutrition, edit }: { rows: Draf
     : <Pending text={placeholder} editing={open?.key === row.key} on_open={opener_for(row)} />;
   return <div ref={wrap} className={styles.sheet_wrap}>
     <div className={styles.sheet} data-label-sheet="" lang={country_code === 'fr' ? 'fr' : 'en'}>
-      {name && <p className={styles.sheet_name}>{view(name)}</p>}
+      {name && <p className={styles.sheet_name}>{view(name)}{badge('product_name')}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
     {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span></p>
         <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>
-        {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}
+        {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}{badge(row.key)}
       </p>)}
     </div>
     {law && <LawPopup law={law} on_close={close_law} />}
+    {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check} />}
     {open && open_row && edit && <EditPopup row={open_row} original={edit.originals?.[open_row.key]} references={edit.references?.[open_row.key] ?? []} open={open} lang={country_code === 'fr' ? 'fr' : 'en'}
       on_text={text => set_open({ ...open, text })}
       on_apply={() => { if (open.text !== open_row.text) edit.on_apply(open_row.key, open.text); close(); }}

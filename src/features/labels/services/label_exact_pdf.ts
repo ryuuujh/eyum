@@ -190,9 +190,9 @@ export async function print_label_exact(source: Element, area: ExactArea, title:
     const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits }, min_x);
     if (fit.ok && actual_request) {
       const pending = pending_places(copy);
-      if (pending.length) { const why = `확인 필요 문구가 그대로 인쇄됨: ${pending.join(', ')} · 내용 입력(또는 해당 없음 확인) 후 출력`; return { ok: false, reason: `실제 부착용 출력 차단 · ${why}`, reasons: [why] }; }
+      if (pending.length) { const why = `확인 필요 문구가 그대로 인쇄됨: ${pending.join(', ')} · 내용 입력(또는 해당 없음 확인) 후 출력`; return { ok: false, reason: `PDF 출력 차단 · ${why}`, reasons: [why] }; }
       const gate = actual_request.evaluate({ fit_ok: true, min_x_height_mm: fit.min_x_height_mm });
-      if (!is_actual_print(gate)) return { ok: false, reason: `실제 부착용 출력 차단 · ${gate.blockers.join(' ')}`, reasons: gate.blockers };
+      if (!is_actual_print(gate)) return { ok: false, reason: `PDF 출력 차단 · ${gate.blockers.join(' ')}`, reasons: gate.blockers };
     }
     result = fit.ok ? { ok: true, wm_mm: wm.mm, min_x_height_mm: fit.min_x_height_mm } : { ok: false, reason: `실규격 PDF 출력 차단 · ${fit.reasons.join(' ')}`, reasons: fit.reasons };   // reasons: 사유별 목록(화면이 면적 관련 사유와 그 밖의 사유를 따로 다룸 · 08·09)
   } finally { probe.remove(); probe_style.remove(); }

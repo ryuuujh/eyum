@@ -51,7 +51,7 @@ test('B 요청인데 영양정보가 없으면 나누기 실패 사유를 돌려
 test('화면 연결: 시트 영양정보에 표시, 메뉴 A+B·A·B(엑셀 없음), 상태 안내',()=>{
  assert.ok(src('components/label_sheet.tsx').includes('data-label-part="nutrition"'));
  const head=src('components/label_header.tsx');
- for(const t of ["on_pdf_exact('all')","on_pdf_exact('info')","on_pdf_exact('nutrition')",'>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(head.includes(t),t);assert.ok(!head.includes("on_pdf('")&&!head.includes('검토용'),'12/9: A4 검토용 메뉴 3종 제거');
+ for(const t of ["on_pdf_actual('all')","on_pdf_actual('info')","on_pdf_actual('nutrition')",'>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(head.includes(t),t);assert.ok(!head.includes("on_pdf('")&&!head.includes('검토용'),'12/9: A4 검토용 메뉴 3종 제거');
  assert.ok(!/>\s*엑셀/.test(head)&&!head.includes('on_excel'),'엑셀 메뉴 없음(12/7 제거)');
  const ws=src('components/label_workspace.tsx');
  assert.ok(!ws.includes('print_label(source,{...meta,part})')&&!ws.includes('download_label_xlsx')&&!ws.includes('export_excel'),'12/9: A4 검토용 출력 연결 제거·워크스페이스에서 엑셀 연결 없음');

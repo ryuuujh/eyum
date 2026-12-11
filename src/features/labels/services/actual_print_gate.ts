@@ -64,7 +64,7 @@ export function actual_print_preview(input: Omit<ActualPrintInput, 'fit_ok' | 'm
 }
 export function actual_print_gate(input: ActualPrintInput): ActualPrintGate {
   const blockers: string[] = [], notes: string[] = [];
-  if (input.signed_in !== true) blockers.push('로그인 필요(실제 부착용 출력은 로그인한 사용자만)');
+  if (input.signed_in !== true) blockers.push('로그인 필요(PDF 출력은 로그인한 사용자만)');
   if (!input.law) blockers.push('법령 확인 기록 없음');
   else if (!input.law.fresh) blockers.push(...input.law.blockers.map(b => `법령: ${b}`));
   blockers.push(...input.content_blockers);

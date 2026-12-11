@@ -157,7 +157,10 @@ for(const c of countries)for(const k of packs)test(`L ${c} ${k}: 영하→영상
   assert.match(s.reason,/부호/);assert.equal(s.ai.uncertain,true);assert.equal(s.source_fill.translate,true);
   assert.ok(wrong.ai.problems.some(x=>x.startsWith('storage')&&x.includes('부호')));
   const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:wrong.draft.rows,all_rows:wrong.draft.rows,held_reasons:[],ai_issues:wrong.ai.problems});
-  assert.ok(r.action.find(a=>a.id==='ai_check').lines.some(l=>l.includes('storage')&&l.includes('부호')),'화면에 사유 표시');
+  // 2026-12-11: 같은 사유의 내부 키 줄("storage: …")은 줄 단위 안내와 중복이라 빼고, 한국어 이름 줄(보관 방법 …)에 사유가 보인다.
+  const ai_lines=r.action.find(a=>a.id==='ai_check').lines;
+  assert.ok(ai_lines.some(l=>l.startsWith(row(wrong.draft,'storage').label_ko)&&l.includes('부호')),'화면에 사유 표시');
+  assert.ok(!ai_lines.some(l=>l.startsWith('storage:')),'내부 키 이름 중복 줄 없음');
  } else assert.equal(row(wrong.draft,'storage').text,'','외박스는 보관 문구를 AI로 채우지 않음');
  // 정상 항목은 유지: 원재료·알레르기 줄은 그대로 적용
  assert.equal(row(wrong.draft,'ingredients').text,row(good.draft,'ingredients').text);

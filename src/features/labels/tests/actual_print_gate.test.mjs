@@ -68,14 +68,15 @@ test('기본 호출(gate 없음)·거짓 객체는 워터마크 유지, 화면�
   const caller = fs.readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
   assert.ok(!/print_label_exact\([^)]*gate/.test(caller));
   // 2026-12-10(3단계): 실제 부착용은 "실제 부착용 PDF" 메뉴 → 출력 확인 칸 → actual.request로만 넘긴다. 기존 PDF 메뉴는 actual 없이 부른다(항상 DRAFT).
-  assert.ok(caller.includes('part,actual?.request,') && caller.includes('on_pdf_exact={part=>void export_pdf_exact(part)}'));
+  // 2026-12-11(담당자 결정): 정보용(DRAFT) PDF 메뉴를 뺐다 → 메뉴는 출력 확인 칸(actual)만 연다. 워터마크 경로(actual 없음)는 함수에 남아 있지만 메뉴에서 부르지 않는다.
+  assert.ok(caller.includes('part,actual?.request,') && !caller.includes('on_pdf_exact=') && caller.includes('on_pdf_actual={part=>{if(!key)return;set_actual_open('));
 });
 
 test('실제 부착용 연결: 인쇄 호출 전에 같은 복사본 측정값으로 판정하고, 불허면 인쇄 창을 열지 않는다', () => {
   const src = fs.readFileSync(new URL('../services/label_exact_pdf.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function print_label_exact'));
   assert.ok(fn.indexOf('actual_request.evaluate') > 0 && fn.indexOf('actual_request.evaluate') < fn.indexOf('window.print()'));
-  assert.ok(fn.includes('if (!is_actual_print(gate)) return { ok: false, reason: `실제 부착용 출력 차단'));
+  assert.ok(fn.includes('if (!is_actual_print(gate)) return { ok: false, reason: `PDF 출력 차단'));
   assert.ok(fn.indexOf('check_exact_fit(') < fn.indexOf('actual_request.evaluate'), '측정 통과 후 판정');
   assert.ok(!fn.slice(0, fn.indexOf('actual_request.evaluate')).includes('window.print()'));
 });
