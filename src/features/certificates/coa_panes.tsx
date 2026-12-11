@@ -12,7 +12,9 @@ import { label_tab_stops } from "./coa_label_tabs";
 /** 원문·한국어 뜻 줄 글자 크기 (번역문 대비, coa.module.css .source_hint·.gloss_hint의 .86em) */
 const hint_scale = 0.86;
 import { InkLayer, PenBar, PenOverlay, type PenState } from "./coa_ink";
-import { is_image_mime } from "./coa_files";
+import { docx_mime, is_image_mime, xlsx_mime } from "./coa_files";
+import { apply_docx_layout, read_docx_layout } from "./coa_docx_layout";
+import { apply_xlsx_layout, read_xlsx_layout } from "./coa_xlsx_layout";
 import { fetch_gloss, gloss_key_of, load_gloss, needs_gloss, save_gloss, type GlossMap } from "./coa_gloss";
 import { open_pdf, pdf_max_pages, render_pdf_page, type PdfDoc } from "./coa_pdf_render";
 import { print_html } from "./coa_export";
@@ -194,14 +196,25 @@ export function DocView({ blocks, side }: { blocks: DocBlock[]; side: "source" |
   const body = (block: DocBlock) => {
     if (block.kind === "table") {
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+      const widths = col_widths_of(block);
       return (
-        <table className={styles.doc_table}>
+        <table className={styles.doc_table} style={widths ? { tableLayout: "fixed" } : undefined}>
+          {widths && (
+            <colgroup>
+              {widths.map((width, c) => (
+                <col key={c} style={{ width: `${width}%` }} />
+              ))}
+            </colgroup>
+          )}
           <tbody>
             {block.rows.map((row, r) => (
               <tr key={r}>
                 {Array.from({ length: columns }, (_, c) => {
                   const Cell = row.header ? "th" : "td";
-                  return <Cell key={c}>{row.cells[c] ? text(row.cells[c]) : ""}</Cell>;
+                  const cell = row.cells[c];
+                  // 원본 파일에서 읽은 칸 정렬 (Word·Excel 원본, 없으면 왼쪽)
+                  const align = cell ? cell_align_of(block, cell) : null;
+                  return <Cell key={c} style={align ? { textAlign: align } : undefined}>{cell ? text(cell) : ""}</Cell>;
                 })}
               </tr>
             ))}
@@ -213,10 +226,13 @@ export function DocView({ blocks, side }: { blocks: DocBlock[]; side: "source" |
     // 문장 끝에 넣은 이미지는 그 글 바로 뒤 같은 단락에
     const image = side === "target" ? block_image_of(block) : null;
     const tail = image && image_place(block, image) === "inline" ? <> <DocImage image={image} extra={styles.image_inline} /></> : null;
-    if (block.kind === "title") return <p className={styles.doc_title}>{value}{tail}</p>;
-    if (block.kind === "heading") return <p className={styles.doc_heading}>{value}{tail}</p>;
-    if (block.kind === "bullet") return <p className={styles.doc_bullet}>• {value}{tail}</p>;
-    return <p className={styles.doc_para}>{value}{tail}</p>;
+    // 원본 파일에서 읽은 줄 정렬 (없으면 그 줄 종류의 기본)
+    const line_align = text_align_of(block);
+    const look = line_align ? { textAlign: line_align } : undefined;
+    if (block.kind === "title") return <p className={styles.doc_title} style={look}>{value}{tail}</p>;
+    if (block.kind === "heading") return <p className={styles.doc_heading} style={look}>{value}{tail}</p>;
+    if (block.kind === "bullet") return <p className={styles.doc_bullet} style={look}>• {value}{tail}</p>;
+    return <p className={styles.doc_para} style={look}>{value}{tail}</p>;
   };
   return (
     <>
@@ -447,6 +463,25 @@ function FitImage({ url, title, zoom }: { url: string; title: string; zoom: numb
 const a4_px = 794; // 210mm (96dpi)
 const a4_height_px = 1123; // 297mm
 const print_page_gap = 12;
+
+// Word·Excel 원본을 A4 종이 모양으로 (2026-12-11 담당자 요청 — "별로면 다시 삭제할 거야"라 시험 삼아 넣음).
+// 빼려면 source_paper_mimes를 빈 배열로 하거나, 이 컴포넌트와 원본 칸의 SourcePaper 줄, coa.module.css의 .source_paper 묶음을 지운다.
+// 파일에서 읽은 글·표를 A4 폭(210mm, 여백 15mm) 종이에 놓고 칸 폭에 맞춰 줄인 것이라, 쪽 경계선(297mm마다)은 실제 Word 쪽 나눔과 다를 수 있다
+const source_paper_mimes = [docx_mime, xlsx_mime];
+function SourcePaper({ zoom, children }: { zoom: number; children: ReactNode }) {
+  const { ref, width } = useBoxSize<HTMLDivElement>();
+  const scale = width ? (Math.min(width - page_gap * 2, max_sheet) / a4_px) * zoom : 0;
+  return (
+    <div ref={ref} className={styles.source_paper_box}>
+      {scale > 0 && (
+        <div className={styles.source_paper} style={{ zoom: scale }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string; zoom: number }) {
   const { ref, width } = useBoxSize<HTMLDivElement>();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -545,7 +580,27 @@ export function OriginalPane({
       }, 1000));
     };
   }, [url]);
-  const blocks = useMemo(() => (source_text ? blocks_from_text(source_text) : []), [source_text]);
+  const text_blocks = useMemo(() => (source_text ? blocks_from_text(source_text) : []), [source_text]);
+  // Word·Excel 원본: 파일 안에 적힌 정렬·열 넓이를 읽어 원본 칸에도 보인다 (2026-12-11 담당자 지적 — 원본 칸은 늘 왼쪽 정렬로 그려,
+  // 파일에서 가운데 정렬인 표가 왼쪽으로 보여 번역문 정렬이 틀린 것처럼 보였음). 못 읽으면 읽은 글자 그대로
+  const [shaped, set_shaped] = useState<{ from: DocBlock[]; blocks: DocBlock[] } | null>(null);
+  useEffect(() => {
+    if (!file || !text_blocks.length || (mime !== docx_mime && mime !== xlsx_mime)) return;
+    let live = true;
+    void (async () => {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const next = mime === docx_mime ? apply_docx_layout(text_blocks, (await read_docx_layout(bytes))!) : apply_xlsx_layout(text_blocks, (await read_xlsx_layout(bytes))!);
+        if (live) set_shaped({ from: text_blocks, blocks: next });
+      } catch {
+        // 모양 없이 그대로
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [file, mime, text_blocks]);
+  const blocks = shaped?.from === text_blocks ? shaped.blocks : text_blocks;
   const is_pdf = mime === "application/pdf";
   const is_image = is_image_mime(mime);
   const has_file_view = is_pdf || is_image;
@@ -576,6 +631,12 @@ export function OriginalPane({
         <PdfPages key={url} file={file} url={url} pages={pages ?? 1} title={title} zoom={zoom.zoom} />
       ) : showing === "file" && is_image && url ? (
         <FitImage url={url} title={title} zoom={zoom.zoom} />
+      ) : blocks.length && source_paper_mimes.includes(mime) ? (
+        <SourcePaper zoom={zoom.zoom}>
+          <div className={[styles.doc, styles.source_paper_doc].join(" ")}>
+            <DocView blocks={blocks} side="source" />
+          </div>
+        </SourcePaper>
       ) : blocks.length ? (
         <div className={styles.doc} style={{ ["--zoom" as string]: zoom.zoom }}>
           <DocView blocks={blocks} side="source" />

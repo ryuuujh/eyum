@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CoaLoginRequired, CoaStoreError, create_coa_db } from "../src/features/certificates/coa_db.ts";
+import { pending_key, pending_of } from "../src/features/certificates/coa_pending.ts";
 
 type Row = Record<string, unknown>;
 function fake() {
@@ -70,7 +71,7 @@ function fake() {
         if (o.current_file_id !== args!.p_file_id) return { data: null, error: { code: "40001", message: "original file changed" } };
         // 내 임시 저장본이면 같은 원본·언어의 저장한 결과에 덮어쓰고 임시 저장본은 삭제 표시 (없으면 이 행이 저장한 결과)
         const target = t.shared === true ? t : (tables.coa_translations.find((row) => row.shared === true && !row.deleted_at && row.original_id === t.original_id && row.target_lang === t.target_lang) ?? t);
-        Object.assign(target, { blocks: args!.p_blocks, pages_confirmed: args!.p_pages_confirmed, status: "approved", shared: true, history: args!.p_history, label: t.label, note: t.note, country_code: t.country_code, approved_by: me(), approved_at: stamp(), updated_by: me() });
+        Object.assign(target, { blocks: args!.p_blocks, pages_confirmed: args!.p_pages_confirmed, status: "approved", shared: true, history: args!.p_history, label: t.label, note: t.note, country_code: t.country_code, ai_model: t.ai_model, approved_by: me(), approved_at: stamp(), updated_by: me() });
         if (target !== t) t.deleted_at = stamp();
         return { data: target.id, error: null };
       }
@@ -155,18 +156,20 @@ test("번역본: 처음 저장·고침·검수 완료·원본 파일이 바뀌�
   const insert = f.log.find((line) => line.startsWith("insert coa_translations"))!;
   assert.ok(!insert.includes("pages_confirmed") && !insert.includes("approved"), "쪽 확인·승인 열은 직접 보내지 않는다");
   assert.ok(f.log.indexOf("rpc coa_approve_translation") > f.log.indexOf(insert));
-  // 이미 있는 번역본을 검수 완료: 칸·기록은 함수로만
+  // 저장한 결과를 다시 검수 완료: 저장한 결과는 직접 고치지 않고, 내 임시 저장본에 넣은 뒤 함수가 덮어쓴다 (PR #56 리뷰 ②)
   f.log.length = 0;
   await db.save_translation({ ...translation_of("t2", "o1", "approved"), label: "새 이름" } as never, original.file_id!);
-  const update = f.log.find((line) => line.startsWith("update coa_translations"))!;
-  assert.ok(update.includes("label") && !update.includes("blocks") && !update.includes("status"), update);
+  assert.equal(f.log.some((line) => line.startsWith("update coa_translations")), false, "저장한 결과를 직접 고치지 않는다");
+  assert.ok(f.log.indexOf("rpc coa_approve_translation") > f.log.findIndex((line) => line.startsWith("insert coa_translations")));
+  const live = f.tables.coa_translations.filter((row) => !row.deleted_at);
+  assert.deepEqual(live.map((row) => [row.id, row.shared, row.label]), [["t2", true, "새 이름"]]);
   // 그사이 원본 파일이 바뀜
   f.tables.coa_originals[0].current_file_id = "other";
   await assert.rejects(db.save_translation(translation_of("t2", "o1", "approved") as never, original.file_id!), /원본 파일을 바꿨습니다/);
   await assert.rejects(db.save_translation(translation_of("t2", "o1", "approved") as never, null), CoaStoreError);
-  // 같은 언어의 내 임시 저장본이 이미 있는데 새로 또 만들려 함 (다른 창에서 만든 경우)
+  // 같은 언어의 내 임시 저장본이 이미 있는데 새로 또 만들려 함 (위에서 거절된 검수의 고친 내용이 내 임시 저장본으로 남아 있음. 다른 창에서 만든 경우도 같음)
   f.tables.coa_originals[0].current_file_id = original.file_id;
-  await db.save_translation(translation_of("t3", "o1") as never, null);
+  assert.equal(f.tables.coa_translations.filter((row) => row.shared !== true && !row.deleted_at).length, 1);
   await assert.rejects(db.save_translation(translation_of("t4", "o1") as never, null), /같은 언어의 내 임시 저장본이 이미/);
 });
 
@@ -237,4 +240,87 @@ test("PM 저장 기준: 임시 저장은 나만, 검수 완료 저장한 결과�
   await a.delete_translation("t1");
   f.sign_in("u2", "유정현");
   assert.equal((await b.list_translations()).length, 0, "삭제하면 모든 팀원의 목록에서 사라짐");
+});
+
+// ---- PR #56 리뷰 (2026-12-11): 재현 시험 review56_storage_probe.mts의 세 경우를 고친 뒤의 기대값으로 ----
+test("리뷰 ①: 조회 뒤 다른 창에서 삭제된 초안은 '임시 저장 완료'가 아니라 실패", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  const draft = translation_of("t1", "o1");
+  await db.save_translation(draft as never, null);
+  // 저장 함수가 있는지 조회한 뒤, 고치기 직전에 다른 창에서 삭제
+  const from = f.client.from;
+  f.client.from = (table: string) => {
+    const query = from(table);
+    const update = query.update as (values: Row) => unknown;
+    query.update = (values: Row) => {
+      if (table === "coa_translations") f.tables.coa_translations[0].deleted_at = "deleted-in-other-tab";
+      return update(values);
+    };
+    return query;
+  };
+  const changed = { ...draft, blocks: [{ ...draft.blocks[0], target: "NEW" }] };
+  await assert.rejects(db.save_translation(changed as never, null), /삭제된 번역본입니다. 저장되지 않았습니다/);
+  assert.equal((f.tables.coa_translations[0].blocks as Row[])[0].target, "A");
+});
+
+test("리뷰 ②: 기존 초안 검수 실패 — 안내대로 고친 내용이 임시 저장본에 있다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  const original = await db.register_original(original_of("o1") as never);
+  const draft = translation_of("t1", "o1");
+  await db.save_translation(draft as never, null);
+  f.fail.rpc = "coa_approve_translation";
+  f.fail.message = "Internal Server Error";
+  const changed = { ...draft, status: "approved", blocks: [{ ...draft.blocks[0], target: "NEW" }], history: [...draft.history, { at: "y", by: "주상준", action: "검수 완료" }] };
+  await assert.rejects(db.save_translation(changed as never, original.file_id!), /검수 완료하지 못했습니다.*임시 저장본에 저장됐고/);
+  const [stored] = await db.list_translations();
+  // 본문은 저장됐고, 상태는 초안 그대로, 작업 기록에 '검수 완료' 줄은 없다
+  assert.deepEqual([stored.blocks[0].target, stored.status, stored.history.length], ["NEW", "draft", 1]);
+});
+
+test("리뷰 ②: 검수 거절 — 저장한 결과는 본문·AI 모델 모두 그대로, 고친 내용은 내 임시 저장본에", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  const original = await db.register_original(original_of("o1") as never);
+  const old = { ...translation_of("t1", "o1", "approved"), ai_model: "old-model" };
+  await db.save_translation(old as never, original.file_id!);
+  f.tables.coa_originals[0].current_file_id = "new-file";
+  const changed = { ...old, ai_model: "new-model", blocks: [{ ...old.blocks[0], target: "NEW" }] };
+  await assert.rejects(db.save_translation(changed as never, original.file_id!), /원본 파일을 바꿨습니다.*저장한 결과는 그대로/);
+  const shared = f.tables.coa_translations.find((row) => row.shared === true && !row.deleted_at)!;
+  assert.deepEqual([shared.ai_model, (shared.blocks as Row[])[0].target, shared.status], ["old-model", "A", "approved"]);
+  const mine = f.tables.coa_translations.find((row) => row.shared !== true && !row.deleted_at)!;
+  assert.deepEqual([mine.ai_model, (mine.blocks as Row[])[0].target, mine.created_by], ["new-model", "NEW", "u1"]);
+  // 다른 팀원에게는 저장한 결과만 그대로 보인다
+  f.sign_in("u2", "유정현");
+  const [seen] = await create_coa_db(() => f.client as never, () => {}).list_translations();
+  assert.deepEqual([seen.ai_model, seen.blocks[0].target], ["old-model", "A"]);
+});
+
+test("리뷰 ②: 원본 파일을 모르면 아무것도 쓰지 않고 멈춘다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  await db.register_original(original_of("o1") as never);
+  f.log.length = 0;
+  await assert.rejects(db.save_translation(translation_of("t1", "o1", "approved") as never, null), /원본 파일을 확인하지 못해/);
+  assert.equal(f.tables.coa_translations.length, 0);
+  assert.equal(f.log.some((line) => /^(insert|update|rpc coa_approve)/.test(line)), false);
+});
+
+test("리뷰 ③: 끝난 AI 번역은 계정별로 — 같은 브라우저에서 계정을 바꿔도 섞이지 않는다", () => {
+  const pending = (model: string) => ({ blocks: [], model, at: "x" });
+  const rows = [
+    { id: pending_key("u1", "t1"), original_id: "", pending_only: true, user_id: "u1", translation_id: "t1", pending_ai: pending("u1 것") },
+    { id: pending_key("u2", "t1"), original_id: "", pending_only: true, user_id: "u2", translation_id: "t1", pending_ai: pending("u2 것") },
+    // 계정 표시 없이 적힌 예전 기록, 보통 번역본 기록
+    { id: "t1", original_id: "", pending_only: true, pending_ai: pending("예전") },
+    { id: "t9", original_id: "o1", blocks: [] },
+  ];
+  assert.notEqual(pending_key("u1", "t1"), pending_key("u2", "t1"));
+  assert.deepEqual([...pending_of(rows, "u1")].map(([id, one]) => [id, one.model]), [["t1", "u1 것"]]);
+  assert.deepEqual([...pending_of(rows, "u2")].map(([id, one]) => [id, one.model]), [["t1", "u2 것"]]);
+  assert.equal(pending_of(rows, "u3").size, 0);
+  assert.equal(pending_of(rows, "").size, 0);
 });

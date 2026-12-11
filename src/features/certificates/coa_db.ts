@@ -412,50 +412,80 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
       const me = await session();
       const name_of = namer(me);
       const fallback = "번역본을 저장하지 못했습니다. 다시 시도해 주세요.";
+      const gone = "그사이 삭제된 번역본입니다. 저장되지 않았습니다. 새로고침해 주세요.";
       const approving = record.status === "approved";
+      // 원본 파일을 모르면 아무것도 쓰기 전에 멈춘다 (안내 '검수 완료하지 못했습니다'와 실제가 같게)
+      if (approving && !reviewed_file_id) throw new CoaStoreError("원본 파일을 확인하지 못해 검수 완료하지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.");
       const exists = (await send(me.db.from("coa_translations").select("id, status, deleted_at, shared").eq("id", record.id).maybeSingle(), fallback)) as Row | null;
-      if (exists?.deleted_at) throw new CoaStoreError("그사이 삭제된 번역본입니다. 새로고침해 주세요.");
+      if (exists?.deleted_at) throw new CoaStoreError(gone);
+      // 내 임시 저장본 한 행 고치기. 고쳐진 행이 없으면(조회 뒤 다른 창에서 삭제 등) 저장 성공으로 알리지 않는다 (PR #56 리뷰 ①)
+      const put = async (target: string) => {
+        const fields = translation_fields(record);
+        // 검수 완료 전 임시 저장: 번역 칸은 저장하고, 작업 기록('검수 완료' 줄)과 상태는 검수 완료 함수가 정한다
+        if (approving) delete fields.history;
+        else fields.status = record.status;
+        const row = await send(db_update(me.db, "coa_translations", fields, target).select("id").maybeSingle(), fallback);
+        if (!row) throw new CoaStoreError(gone);
+      };
+      const add = async (target: string) => {
+        await send(
+          me.db.from("coa_translations").insert({ id: target, original_id: record.original_id, target_lang: record.target_lang, ...translation_fields(record), status: approving ? "draft" : record.status }).select("id").single(),
+          fallback,
+        );
+      };
+      // 고친 내용은 늘 내 임시 저장본에 먼저 넣는다. 팀원 모두가 보는 저장한 결과는 검수 완료 함수만 바꾼다
+      // (PR #56 리뷰 ② — 전에는 검수 완료로 저장할 때 저장한 결과의 AI 모델·이름을 먼저 고쳐, 검수가 거절돼도 그 값만 바뀌어 남았음)
       let id = record.id;
-      if (exists?.shared === true && !approving) {
-        // 팀원 모두가 보는 저장한 결과를 고쳐 임시 저장 → 내 임시 저장본에 (없으면 새로). 저장한 결과는 그대로 (PM 저장 기준)
+      if (exists?.shared === true) {
         const mine = (await send(
           me.db.from("coa_translations").select("id").eq("original_id", record.original_id).eq("target_lang", record.target_lang).eq("shared", false).eq("created_by", me.user_id).is("deleted_at", null).maybeSingle(),
           fallback,
         )) as Row | null;
         if (mine) {
           id = text(mine.id);
-          await send(db_update(me.db, "coa_translations", { ...translation_fields(record), status: record.status }, id).select("id").maybeSingle(), fallback);
+          await put(id);
         } else {
           id = crypto.randomUUID();
-          await send(me.db.from("coa_translations").insert({ id, original_id: record.original_id, target_lang: record.target_lang, ...translation_fields(record), status: record.status }).select("id").single(), fallback);
+          await add(id);
         }
       } else if (!exists) {
         // 처음 저장: 검수 완료로 저장하더라도 먼저 임시 저장본으로 넣는다 (검수 완료는 함수로만)
-        await send(
-          me.db.from("coa_translations").insert({ id: record.id, original_id: record.original_id, target_lang: record.target_lang, ...translation_fields(record), status: approving ? "draft" : record.status }).select("id").single(),
-          fallback,
-        );
-      } else {
-        const fields = translation_fields(record);
-        if (approving) {
-          // 번역 칸·작업 기록은 검수 완료 함수가 저장한다. 여기서는 이름·메모·국가 등만
-          delete fields.blocks;
-          delete fields.history;
-        } else fields.status = record.status;
-        if (Object.keys(fields).length) await send(db_update(me.db, "coa_translations", fields, record.id).select("id").maybeSingle(), fallback);
-      }
+        await add(id);
+      } else await put(id);
       if (approving) {
-        if (!reviewed_file_id) throw new CoaStoreError("원본 파일을 확인하지 못해 검수 완료하지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.");
-        // 내 임시 저장본이면 저장한 결과에 덮어쓰고(없으면 이 번역본이 저장한 결과가 됨) 임시 저장본은 삭제 표시된다
-        const published = await send(
-          me.db.rpc("coa_approve_translation", { p_id: id, p_blocks: record.blocks, p_file_id: reviewed_file_id, p_pages_confirmed: record.pages_confirmed ?? [], p_history: record.history }),
-          "검수 완료하지 못했습니다. 번역 내용은 임시 저장됐습니다. 다시 시도해 주세요.",
-        );
+        // 내 임시 저장본을 저장한 결과에 덮어쓰고(없으면 이 번역본이 저장한 결과가 됨) 임시 저장본은 삭제 표시된다 (DB 함수가 한 번에)
+        const draft_id = id;
+        let published: unknown;
+        try {
+          published = await send(
+            me.db.rpc("coa_approve_translation", { p_id: draft_id, p_blocks: record.blocks, p_file_id: reviewed_file_id, p_pages_confirmed: record.pages_confirmed ?? [], p_history: record.history }),
+            "검수 완료하지 못했습니다. 다시 시도해 주세요.",
+          );
+        } catch (error) {
+          if (!(error instanceof CoaStoreError)) throw error;
+          on_changed();
+          // 안내는 실제 저장 결과대로: 임시 저장본이 남아 있는지 다시 읽어 본다 (못 읽으면 덧붙이지 않음)
+          let kept: Row | null | undefined;
+          try {
+            kept = (await send(me.db.from("coa_translations").select("id").eq("id", draft_id).is("deleted_at", null).maybeSingle(), fallback)) as Row | null;
+          } catch {
+            kept = undefined;
+          }
+          const note = kept === undefined ? "" : kept ? " 고친 내용은 나만 보는 임시 저장본에 저장됐고, 팀이 보는 저장한 결과는 그대로입니다." : " 고친 내용은 저장되지 않았습니다.";
+          throw new CoaStoreError(`${error.message}${note}`);
+        }
         if (typeof published === "string" && published) id = published;
       }
       on_changed();
       const shown = (await read_visible(me, record.original_id, record.target_lang, name_of)) ?? (await read_translation(me.db, id, name_of));
-      return shown ? with_shared_id(me, shown) : record;
+      // 저장한 행을 다시 읽지 못하면(그사이 삭제) 성공으로 돌려주지 않는다
+      if (!shown) throw new CoaStoreError(gone);
+      return with_shared_id(me, shown);
+    },
+
+    /** 로그인한 팀원 ID (이 브라우저에만 두는 자료를 계정별로 나누는 데 쓴다) */
+    async user_id() {
+      return (await session()).user_id;
     },
 
     /** 번역본의 일부만 바꾼다 (DB의 최신 값 기준, 지워졌으면 null). 검수 완료로는 바꿀 수 없다(save_translation) */

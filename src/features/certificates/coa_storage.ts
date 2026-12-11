@@ -11,6 +11,7 @@
 import { account_client } from "../login_management/account_session";
 import { CoaLoginRequired, CoaStoreError, create_coa_db } from "./coa_db";
 import type { DocBlock } from "./coa_document";
+import { pending_key, pending_of, type CoaPending, type PendingRecord } from "./coa_pending";
 
 export type ReadMethod = "pdf_text" | "office_text" | "plain_text" | "ai_ocr" | "manual";
 
@@ -107,7 +108,7 @@ export type CoaTranslation = {
    * 끝났지만 아직 적용하지 않은 AI 다시 번역 (2026-12-09 담당자 요청). 번역 중에 다른 성적서를 열거나 언어를 바꾸면 결과를 여기에만 적어 두고
    * 저장된 번역문(blocks)과 상태는 그대로 둔다. 이 번역본을 다시 열었을 때 [적용](화면에 넣음, 저장 전)·[버리기]로 없어진다
    */
-  pending_ai?: { blocks: DocBlock[]; model: string; at: string };
+  pending_ai?: CoaPending;
   /**
    * 팀 보관함(PM 저장 기준, 2026-12-10): true = [검수 완료 저장]한 결과(팀원 모두 보고 고치고 지움), false = 나만 보는 임시 저장본.
    * 브라우저 보관함에는 없다(나 혼자 쓰므로)
@@ -184,14 +185,15 @@ export function on_change(callback: () => void) {
 export const new_id = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 // ---------------- 끝난 AI 번역 (팀 보관함일 때 이 브라우저에만 둔다) ----------------
-// IndexedDB 'translations'에 { id: 번역본 ID, pending_only: true, pending_ai }로 적는다 (예전 브라우저 보관함 기록과 ID가 겹치지 않음)
-type Pending = NonNullable<CoaTranslation["pending_ai"]>;
-type PendingRecord = { id: string; original_id: string; pending_only: true; pending_ai: Pending };
+// IndexedDB 'translations'에 { id: 'pending:계정 ID:번역본 ID', pending_only: true, user_id, translation_id, pending_ai }로 적는다.
+// 계정별로 나눈다 (PR #56 리뷰 ③ — 번역본 ID만으로 적어, 같은 브라우저에서 계정을 바꾸면 앞 계정의 끝난 AI 번역이
+// 팀원 모두가 보는 번역본에 섞여 보였음). 계정 표시 없이 적힌 예전 기록은 누구 것인지 알 수 없어 보이지 않는다.
+type Pending = CoaPending;
 
 async function pending_all(): Promise<Map<string, Pending>> {
   try {
-    const rows = await run<unknown[]>("translations", "readonly", (s) => s.getAll());
-    return new Map((rows as Partial<PendingRecord>[]).flatMap((row) => (row && row.pending_only === true && typeof row.id === "string" && row.pending_ai ? [[row.id, row.pending_ai] as const] : [])));
+    const user_id = await team.user_id();
+    return pending_of(await run<unknown[]>("translations", "readonly", (s) => s.getAll()), user_id);
   } catch {
     // 이 브라우저 저장소를 못 써도 팀 보관함은 보인다
     return new Map();
@@ -199,8 +201,10 @@ async function pending_all(): Promise<Map<string, Pending>> {
 }
 
 async function pending_set(id: string, pending: Pending | undefined) {
-  if (pending) await run("translations", "readwrite", (s) => s.put({ id, original_id: "", pending_only: true, pending_ai: pending } satisfies PendingRecord));
-  else await run("translations", "readwrite", (s) => s.delete(id));
+  const user_id = await team.user_id();
+  const key = pending_key(user_id, id);
+  if (pending) await run("translations", "readwrite", (s) => s.put({ id: key, original_id: "", pending_only: true, user_id, translation_id: id, pending_ai: pending } satisfies PendingRecord));
+  else await run("translations", "readwrite", (s) => s.delete(key));
 }
 
 const with_pending = (translation: CoaTranslation, pending: Map<string, Pending>): CoaTranslation => {

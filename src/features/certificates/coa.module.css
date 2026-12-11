@@ -5506,3 +5506,29 @@ html:has(.dialog[open]) {
 .delete_warn svg {
   flex: none;
 }
+
+
+/* Word·Excel 원본을 A4 종이 모양으로 (2026-12-11 담당자 요청, 시험 삼아 — 빼려면 이 묶음과 coa_panes.tsx의 SourcePaper를 지운다) */
+.source_paper_box {
+  padding: 12px 0;
+}
+
+.source_paper {
+  box-sizing: border-box;
+  width: 794px; /* 210mm */
+  min-height: 1123px; /* 297mm */
+  margin: 0 auto;
+  padding: 57px; /* 15mm */
+  background-color: #fff;
+  /* 297mm마다 쪽 경계선 (어림 — 실제 Word 쪽 나눔과 다를 수 있음) */
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 1122px, #cbd5e1 1122px, #cbd5e1 1123px);
+  box-shadow: 0 1px 6px rgb(15 23 42 / 12%);
+}
+
+.source_paper_doc {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 9.5pt;
+}
