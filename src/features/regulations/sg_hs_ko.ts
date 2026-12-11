@@ -5,7 +5,7 @@
 //   코드와 해시가 모두 같을 때만 번역을 붙인다(sg_hs_lookup.ts attach_sg_ko). 영문이 한 글자라도 바뀌면 영문만 보인다.
 // - 화면을 열 때 번역 API를 부르지 않는다. 새 HS 6자리를 추가할 때는 영문을 대조해 이 표에 행을 더한다.
 // - 원문의 ‘(KGM)’은 원문 끝에 붙은 단위 표기라 번역에도 그대로 둔다.
-export type SgHsKo = { code: string; en_sha256: string; ko: string; guide?: { prepared_reason: string; check: string } };
+export type SgHsKo = { code: string; en_sha256: string; ko: string; guide?: { short_name: string; prepared_reason: string; check: string } };
 
 export const sg_hs_ko_meta = { file_name: "AllHSCode20261201091125.xls", file_checked_on: "2026-12-01", reviewed_on: "2026-12-08" } as const;
 
@@ -32,8 +32,9 @@ export const sg_hs_ko: readonly SgHsKo[] = [
     ko: "따로 분류되지 않은 그 밖의 의료용 식품으로서, 영유아용으로 적합하지 않은 것 (KGM)" },
   { code: "19019099", en_sha256: "1f506a334f12f69e8774694c01d7cfbba9e166c6e1691a8c70ae51910de1331d",
     guide: {
-      prepared_reason: "같은 HS 6자리에서 곡분·전분 등을 바탕으로 만든 기타 조제 식료품을 다루는 후보예요. 완제품 규격서와 이 품명을 먼저 대조하세요.",
-      check: "완제품이 곡분·부순 곡물·거친 가루·전분 또는 맥아 추출물을 바탕으로 한 조제품인지 확인하세요. 코코아가 없거나 완전 탈지 기준 중량의 40% 미만인지, 영유아용으로 적합하지 않다는 조건에 해당하는지도 확인하세요.",
+      short_name: "곡분·전분 등으로 만든 기타 조제 식료품",
+      prepared_reason: "같은 HS 6자리에서 곡분·전분 등을 바탕으로 만든 조제 식료품의 조건을 먼저 대조할 수 있어요.",
+      check: "완제품이 곡분·부순 곡물·거친 가루·전분 또는 맥아 추출물을 바탕으로 한 조제품인지\n코코아가 없거나 완전 탈지 기준 중량의 40% 미만인지\n영유아용으로 적합하지 않은 제품인지",
     },
     ko: "고운 가루·부순 곡물·거친 가루·전분 또는 맥아 추출물로 만든 그 밖의 조제 식료품으로서, 코코아를 함유하지 않거나 완전 탈지 기준 중량으로 코코아 40% 미만을 함유하고, 영유아용으로 적합하지 않은 것 (KGM)" },
 ];

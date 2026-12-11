@@ -143,7 +143,7 @@ test("프랑스 즉석조리식품은 91·99부터 대조하되 함량 미확정
   const [specific, other, extract, other_extract, powder] = result.rows;
   for (const row of [specific, other]) assert.match(row.first_reason!, /확인된 완제품 식품유형은 ‘즉석조리식품’/);
   for (const word of ["유지방", "자당", "이소글루코스", "포도당", "전분", "코코아"]) assert.ok(specific.composition_check!.includes(word));
-  assert.match(other.composition_check!, /40%.*5%.*1901.90.91·95/);
+  assert.match(other.composition_check!, /40%.*5%.*1901\.90\.91·95/s);
   assert.match(extract.composition_check!, /건조 추출물.*90% 이상/);
   assert.match(other_extract.composition_check!, /건조 추출물.*90% 미만/);
   assert.match(powder.composition_check!, /분말 혼합물.*30% 이하/);

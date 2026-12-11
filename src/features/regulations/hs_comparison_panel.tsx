@@ -1,9 +1,64 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Comparison } from "./hs_comparison";
+import type { Comparison, ComparisonRow } from "./hs_comparison";
 import { format_sg_code } from "./sg_hs_view";
 import styles from "./regulations.module.css";
+
+function CandidateList({ rows }: { rows: ComparisonRow[] }) {
+  return <ul className={styles.hs_cards}>{rows.map(row => {
+    const why = row.first_reason || (row.evidence && row.reason);
+    const conditions = row.composition_check || (row.status === "우선 검토"
+      ? "공식 품명 전체를 완제품 규격서와 대조하세요." : row.reason);
+    return <li key={row.code} className={styles.hs_card}>
+      <h5 className={styles.hs_candidate_title}>
+        <span>{format_sg_code(row.code)}</span>
+        <span lang={row.short_name || row.label_ko ? "ko" : "en"}>{row.short_name || row.label_ko || row.official}</span>
+      </h5>
+      <div className={why ? styles.hs_pair : undefined}>
+        {why && <div className={styles.hs_reason}>
+          <strong>먼저 대조하는 이유</strong><p>{why}</p>
+          {row.evidence && <p>{row.evidence}</p>}
+        </div>}
+        <div className={styles.hs_checks}>
+          <strong>규격서에서 확인할 조건</strong>
+          <ul>{conditions.split("\n").map(line => <li key={line}>{line}</li>)}</ul>
+        </div>
+      </div>
+      {row.ingredient && <p className={styles.note}>등록된 원료 · {row.ingredient}</p>}
+      <details className={styles.hs_source}>
+        <summary>{row.label_ko ? "공식 품명과 참고 번역" : "공식 품명"}</summary>
+        <dl>
+          <dt>영문 원문</dt><dd lang="en">{row.official}</dd>
+          {row.label_ko && <><dt>한국어 참고 번역</dt><dd>{row.label_ko}</dd></>}
+        </dl>
+      </details>
+    </li>;
+  })}</ul>;
+}
+
+export function ComparisonResult({ result }: { result: Comparison }) {
+  const first: ComparisonRow[] = [];
+  const rest: ComparisonRow[] = [];
+  for (const row of result.rows) {
+    if (row.first_reason || row.status === "우선 검토") first.push(row);
+    else rest.push(row);
+  }
+  return <>
+    <div className={styles.hs_result_head}>
+      <h4>먼저 대조할 후보 {first.length}개</h4>
+      <p role="status"><span>최종 코드 미확정</span>전체 후보 {result.rows.length}개</p>
+    </div>
+    {result.unavailable && <p>AI 응답을 받지 못했어요. 결과를 접고 다시 비교할 수 있어요.</p>}
+    {first.length > 0
+      ? <CandidateList rows={first} />
+      : <p>{rest.length ? "현재 정보로는 먼저 대조할 후보를 좁히기 어려워요." : "비교할 후보가 없어요."}</p>}
+    {rest.length > 0 && <details className={styles.hs_remaining}>
+      <summary>{first.length ? "나머지" : "전체"} 후보 {rest.length}개 보기</summary>
+      <CandidateList rows={rest} />
+    </details>}
+  </>;
+}
 
 export function HsComparison({ country, product_code, hs6, signed_in, source_url }: {
   country: "sg" | "fr"; product_code: string; hs6: string; signed_in: boolean; source_url: string;
@@ -45,27 +100,15 @@ export function HsComparison({ country, product_code, hs6, signed_in, source_url
     }
   }
 
-  const first_count = result?.rows.filter(row => row.first_reason).length ?? 0;
   return <div className={styles.hs_comparison}>
     <button type="button" className={styles.evidence_toggle} disabled={!signed_in || loading}
       aria-expanded={!!result} onClick={() => result ? set_result(null) : void compare()}>
       {loading ? "후보 비교 중…" : result ? "비교 결과 접기" : "제품 정보로 후보 비교"}
     </button>
-    <p className={styles.note}>{signed_in ? "AI가 확인된 완제품 식품유형·영문 제품명과 공식 품목표를 비교해요." : "로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요."}</p>
-    <span role="status">{error || (result && `후보 ${result.rows.length}개 비교 · 우선 검토 ${result.rows.filter(row => row.status === "우선 검토").length}개`)}
-      {first_count > 0 && ` · 완제품 유형으로 먼저 대조 ${first_count}개`}</span>
+    {!result && <p className={styles.note}>{signed_in ? "AI가 확인된 완제품 식품유형·영문 제품명과 공식 품목표를 비교해요." : "로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요."}</p>}
+    {error && <p role="alert">{error}</p>}
     {result && <>
-      {result.unavailable && <p>AI 응답을 받지 못해 후보를 추가 확인으로 표시했어요. 결과를 접고 다시 비교할 수 있어요.</p>}
-      <ul>{result.rows.map(row => <li key={row.code}>
-        <strong>{format_sg_code(row.code)}</strong>{" "}
-        <span className={row.status === "우선 검토" ? styles.badge_confirmed : styles.badge_pending}>{row.status}</span>
-        {row.label_ko && <p>{row.label_ko}</p>}
-        {row.first_reason && <p><strong>완제품 유형으로 먼저 대조</strong> · {row.first_reason}</p>}
-        {row.composition_check ? <p><strong>확인할 조건</strong> · {row.composition_check}</p> : <p>{row.reason}</p>}
-        {row.evidence && <p>{row.evidence}</p>}
-        {row.ingredient && <p>등록된 원료 · {row.ingredient}</p>}
-        <p>공식 원문 · <span lang="en">{row.official}</span></p>
-      </li>)}</ul>
+      <ComparisonResult result={result} />
       <a href={source_url} target="_blank" rel="noreferrer">{country === "fr" ? "2026 EU CN 세부 설명" : "싱가포르 세관 공식 품목표"} ↗</a>
     </>}
   </div>;

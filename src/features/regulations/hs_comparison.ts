@@ -8,6 +8,7 @@ export type ComparisonRow = {
   code: string; status: "우선 검토" | "추가 확인 필요"; official: string;
   label_ko?: string; evidence: string | null; ingredient: string | null; reason: string;
   first_reason?: string;
+  short_name?: string;
   composition_check?: string;
 };
 export type Comparison = { rows: ComparisonRow[]; unavailable: boolean };
@@ -121,8 +122,8 @@ export async function compare_candidates(facts: Facts, rows: OfficialCandidate[]
     return { code: row.code, status: priority ? "우선 검토" : "추가 확인 필요",
       official, label_ko: row.ko,
       evidence: priority && value && p && p.field !== "none" ? identity_labels[p.field] + " · " + value : null,
-      ingredient, reason, composition_check: guide?.check,
-      first_reason: first_reason ? `확인된 완제품 식품유형은 ‘${facts.identity.food_type}’예요. ${first_reason}` : undefined };
+      ingredient, reason, short_name: guide?.short_name, composition_check: guide?.check,
+      first_reason: first_reason ? `확인된 완제품 식품유형은 ‘${facts.identity.food_type}’입니다. ${first_reason}` : undefined };
   });
   // 분류 상태를 올리지 않고 먼저 읽을 행만 앞으로 옮긴다. 그룹 안에서는 공식 품목표 순서다.
   if (compared.some(row => row.first_reason)) {
