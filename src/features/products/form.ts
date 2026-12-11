@@ -208,7 +208,7 @@ export const PRODUCT_TEXT_KEYS = [
 ] as const;
 export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
-  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count',
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count', 'pallet_h_cm', 'pallet_kg',
 ] as const;
 export const PRODUCT_NUMBER_LABELS: Record<string, string> = {
   net_content_value: '총 내용량', servings_per_pack: '포장당 제공 횟수',
@@ -926,7 +926,7 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
 export const COPY_CLEARED_PRODUCT = ['name_ko', 'name_en', 'gtin', 'report_no', 'net_content_value', 'servings_per_pack',
   'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm'] as const;
 export const COPY_CLEARED_EXPORT = ['unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
-  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count'] as const;
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count', 'pallet_h_cm', 'pallet_kg'] as const;
 export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()): ProductForm {
   const from = to_form(d);
   const old_id = from.id;

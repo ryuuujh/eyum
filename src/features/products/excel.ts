@@ -185,7 +185,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
       ['CTN 순중량 / 총중량 (kg)', join([e?.ctn_net_kg, e?.ctn_gross_kg], ' / ')],
       ['CTN 규격 (cm)', join([e?.ctn_l_cm, e?.ctn_w_cm, e?.ctn_h_cm], ' × ')],
       ['1개당 포장 포함 중량 (g)', e?.unit_gross_g],
-      ['팔레트 적재', e?.pallet_ctn_count != null ? `${join([e.pallet_l_cm, e.pallet_w_cm], ' × ', 'cm') ?? ''} ${e.pallet_layers ? `${e.pallet_layers}단 ` : ''}${e.pallet_ctn_count}상자`.trim() : null],
+      ['팔레트 적재', e?.pallet_ctn_count != null ? `${join([e.pallet_l_cm, e.pallet_w_cm, e.pallet_h_cm ?? null], ' × ', 'cm') ?? ''} ${e.pallet_layers ? `${e.pallet_layers}단 ` : ''}${e.pallet_ctn_count}상자${e.pallet_kg != null ? ` ${e.pallet_kg}kg` : ''}`.trim() : null],
     ], [34, 56]);
   }
 

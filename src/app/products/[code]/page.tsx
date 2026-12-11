@@ -8,7 +8,8 @@ import { basis_mismatch, calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals } from '@/features/products/extra_nutrition';
 import { TodoBox } from './todo_box';
 import { ProductInfo } from './product_info';
-import { cx, PageHeader, Table, ui } from '@/components/ui';
+import { cx, Table, ui } from '@/components/ui';
+import { PageHead, kit_button_class } from '@/components/ui/kit';
 import { ProductsScreen } from '@/components/ui/products_screen';
 import { DownloadMenu } from './download_menu';
 import { OriginStatementLink } from '@/features/export_documents/components/origin_statement_link';
@@ -31,7 +32,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
     return (
       <ProductsScreen searchParams={searchParams}>
         <RefreshOnAccountChange />
-        <PageHeader back={{ href: '/products', label: '제품 목록' }} title="제품 상세" />
+        <PageHead back={{ href: '/products', label: '제품 목록' }} title="제품 상세" />
         <p role="alert" className={cx(ui.note)}>{product_read_error_message(e)}{e.kind === 'login' && <RefreshOnLogin />}</p>
       </ProductsScreen>
     );
@@ -45,20 +46,21 @@ export default async function ProductDetailPage({ params, searchParams }: { para
   return (
     <ProductsScreen searchParams={searchParams}>
       <RefreshOnAccountChange />
-      <PageHeader
+      <PageHead
         back={{ href: '/products', label: '제품 목록' }}
         title={p.name_ko}
-        titleBefore={<ExportToggle code={p.code} selected={p.export_selected} big />}
-        sub={[p.net_content_value && `${p.net_content_value}${p.net_content_unit ?? ''}`, p.serving_desc && `${p.serving_desc} × ${p.servings_per_pack ?? '?'}`,
+        before={<ExportToggle code={p.code} selected={p.export_selected} big />}
+        desc={[p.net_content_value && `${p.net_content_value}${p.net_content_unit ?? ''}`, p.serving_desc && `${p.serving_desc} × ${p.servings_per_pack ?? '?'}`,
           d.components.map((c) => c.component.name).join(' · ')].filter(Boolean).join('  |  ')}
         actions={<>
           {/* 12/9 채채: 수출 대상은 제품 이름 왼쪽 체크, 복사해서 새로 등록 단추는 뺌 */}
-          <Link href={`/products/${p.code}/edit?upload=1`} className={cx(ui.btnPrimary)}>자료 올리기</Link>
+          {/* 12/11 화면 규격: 주 버튼은 맨 끝 */}
+          <OriginStatementLink code={p.code} className={kit_button_class('secondary')} />
           <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
-          <OriginStatementLink code={p.code} />
+          <Link href={`/products/${p.code}/edit?upload=1`} className={kit_button_class('primary')}>자료 올리기</Link>
         </>}
       />
-      <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '수출 대상으로 선택됨. 라벨링과 CI/PL에서 고를 수 있음.' : '식품 규제는 바로 조회 가능. 라벨링과 CI/PL에 쓰려면 이름 왼쪽을 체크.'} 수출신고서는 같은 국가의 CI/PL과 확정 HSK 10자리 필요.</p>
+      <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링과 CI/PL에서 고를 수 있음' : '라벨링과 CI/PL에 쓰려면 이름 왼쪽 체크'}</p>
       <TodoBox code={code} view={view} />
       <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, extra_nutrition: c.component.extra_nutrition, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
         labelExtra={d.labelTexts.length > 0 && (

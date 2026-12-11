@@ -52,6 +52,7 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     if (error?.code === '42703' || error?.code === 'PGRST204') throw new ExtraNutritionColumnMissing();
     if (error) throw error;
   }
+  await check_pallet_columns(r, client);
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
   const steamed_status = (id: string) => r.statuses.some((x) => x.entity_id === id && x.field_key === 'steamed' && (x.status !== 'missing' || x.wait_reason));
   const lost = has_col ? [] : r.components.filter((c) => (c.steamed && c.steamed !== '미확인') || steamed_status(c.id)).map((c) => c.name);
@@ -67,6 +68,27 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     : expected_updated_at || component_revisions.length
     ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions })
     : await client.rpc('save_product', { payload });
+  if (error) throw error;
+  await save_pallet_extra(r, product_id, client);
+}
+
+/** 12/11 팔레트 높이 · 무게: 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없으면(마이그레이션 전) 값이 있을 때만 알림 */
+export class PalletColumnMissing extends Error {
+  constructor() { super('DB에 팔레트 높이 · 무게 칸이 아직 없어 그 두 값은 저장 안 됨 (DB 담당자에게 마이그레이션 20261211000900 적용 요청). 나머지는 저장됨'); }
+}
+async function save_pallet_extra(r: SaveRows, product_id: string, client: NonNullable<ReturnType<typeof write_db>>) {
+  const e = r.exportInfo as (SaveRows['exportInfo'] & { pallet_h_cm?: number | null; pallet_kg?: number | null }) | null;
+  if (!e || !('pallet_h_cm' in e || 'pallet_kg' in e)) return;
+  const values = { pallet_h_cm: e.pallet_h_cm ?? null, pallet_kg: e.pallet_kg ?? null };
+  const { error } = await client.from('product_export').update(values).eq('product_id', product_id);
+  if (error?.code === '42703' || error?.code === 'PGRST204') return;   // 값이 있으면 저장 전에 이미 막음 (아래 check_pallet_columns)
+  if (error) throw error;
+}
+async function check_pallet_columns(r: SaveRows, client: NonNullable<ReturnType<typeof write_db>>) {
+  const e = r.exportInfo as (SaveRows['exportInfo'] & { pallet_h_cm?: number | null; pallet_kg?: number | null }) | null;
+  if (e?.pallet_h_cm == null && e?.pallet_kg == null) return;
+  const { error } = await client.from('product_export').select('pallet_h_cm, pallet_kg').limit(0);
+  if (error?.code === '42703' || error?.code === 'PGRST204') throw new PalletColumnMissing();
   if (error) throw error;
 }
 

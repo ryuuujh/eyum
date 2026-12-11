@@ -8,6 +8,7 @@ import { build_detail_view } from './view';
 import { calc_nutrition, type NutritionResult } from './nutrition';
 import { COMPONENT_FIELDS, EXPORT_FIELDS, is_rice_cake, type UseTab } from './fields';
 import { FOOD_DOC_KEYS, type DocKey } from './doc_keys';
+import { ko_text_of } from './ko_text';
 
 export type SharedField = {
   key: string;                 // 'product.name_en' · 'component.<구성품 ID>.ingredients' · 'export.hs6' (구성품 칸 key는 이름이 아니라 구성품 ID. 같은 이름 구성품을 구별하려고 12/4부터 ID 사용)
@@ -18,6 +19,7 @@ export type SharedField = {
   doc_key: DocKey | null;      // 서류 탭 공통 이름 (제품 · 부속물품이 같음, doc_keys.ts). 서류에 안 쓰는 칸은 null
   label: string;               // 화면 이름
   value: string | null;        // 보여 줄 값 (화면용 글자, 예: "1902.30" · "166g" · "150 × 90 × 60 mm"). 없으면 null
+  value_ko?: string | null;    // 12/11 조리방법 · 주의 문구만: 한국어 값 (원문이 한국어면 그대로, 영어면 저장된 AI 번역). 번역 전이면 null. 라벨 탭은 이 값에서 외국어로 번역
   raw: unknown;                // 계산용 원값 (숫자, HS는 숫자만 "190230", 묶은 칸은 { w, d, h, unit } 객체). 없으면 null
   status: FieldStatusValue;    // confirmed · needs_check · missing · on_hold · not_applicable
   status_label: string;
@@ -55,7 +57,7 @@ export type SharedProduct = {
 export type SharedPacks = {
   unit: { net_content: number | null; net_unit: string | null; gross_g: number | null; size_mm: { w: number | null; d: number | null; h: number | null } | null; label_area_mm: { w: number | null; h: number | null } | null };
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null; label_area_mm: { w: number | null; h: number | null } | null };
-  pallet: { l_cm: number | null; w_cm: number | null; layers: number | null; ctn_count: number | null };
+  pallet: { l_cm: number | null; w_cm: number | null; h_cm: number | null; layers: number | null; ctn_count: number | null; gross_kg: number | null };   // h_cm · gross_kg 12/11 추가 (전체 높이 · 상자 포함 무게)
 };
 
 export type SharedLabelText = { language: string; pack_level: LabelPackLevel; pack_label: string; item_key: LabelItemKey; item_label: string; text: string; source: string | null };
@@ -73,6 +75,8 @@ function tree(list: Ingredient[], statuses: FieldStatus[], parent: string | null
     allergens: i.allergens, allergen_status: allergen_status_of(i, statuses), labeled_pct: i.labeled_pct, pct_basis: i.pct_basis, children: tree(list, statuses, i.id),
   }));
 }
+
+const KO_FIELD_KEY: Record<string, 'cooking' | 'caution'> = { cooking_en: 'cooking', caution_en: 'caution' };
 
 export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external?: boolean } = {}): SharedProduct {
   const tab = opt.for ?? null;
@@ -98,6 +102,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       fields.push({
         key: comp ? `component.${id}.${field}` : `${scope}.${field}`,
         scope, ...(comp ? { component_id: id } : {}), component: comp?.name ?? null, field, doc_key: comp ? null : FOOD_DOC_KEYS[field] ?? null, label: t.def.label, value,
+        ...(scope === 'product' && field in KO_FIELD_KEY ? { value_ko: value == null ? null : ko_text_of(d.product, KO_FIELD_KEY[field])?.text ?? null } : {}),
         raw: value == null ? null : t.raw,
         status: t.status, status_label: STATUS_LABEL[t.status],
         usable: t.status === 'confirmed' || t.status === 'not_applicable',
@@ -178,7 +183,7 @@ function packs_of(d: ProductDetail): SharedPacks {
       size_cm: obj({ l: n(e?.ctn_l_cm), w: n(e?.ctn_w_cm), h: n(e?.ctn_h_cm) }),
       label_area_mm: obj({ w: n(p.outer_label_w_mm), h: n(p.outer_label_h_mm) }),
     },
-    pallet: { l_cm: n(e?.pallet_l_cm), w_cm: n(e?.pallet_w_cm), layers: n(e?.pallet_layers), ctn_count: n(e?.pallet_ctn_count) },
+    pallet: { l_cm: n(e?.pallet_l_cm), w_cm: n(e?.pallet_w_cm), h_cm: n(e?.pallet_h_cm), layers: n(e?.pallet_layers), ctn_count: n(e?.pallet_ctn_count), gross_kg: n(e?.pallet_kg) },
   };
 }
 

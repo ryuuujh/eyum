@@ -100,7 +100,7 @@ export function HsFinder({ target }: { target?: Target }) {
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
-    } catch { setMessage('저장 결과를 확인하지 못함. 입력은 유지됨. 부속물품 목록에서 저장 여부를 확인 필요.'); }
+    } catch { setMessage('저장됐는지 확인 못 함, 부속물품 목록에서 확인 필요'); }
   });
 
   const cur: HsHit | undefined = sel >= 0 ? hits[sel] : undefined;
@@ -150,7 +150,7 @@ export function HsFinder({ target }: { target?: Target }) {
       {step === 'ai' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
           <h2 className={cx("text-base font-bold")}>재질과 용도로도 맞는 후보가 없음</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품. 아래 내용을 AI에게 보내 후보를 받을 수 있음. 보내기 전에 고쳐도 됨.</p>
+          <p className={cx("mt-1 text-sm text-slate-600")}>아래 내용을 AI에게 보내 후보 받기 (보내기 전에 고쳐도 됨)</p>
           <div className={cx("mt-4 grid gap-x-6 gap-y-3 lg:grid-cols-2")}>
             {([['물품 이름', name, setName], ['재질', material, setMaterial], ['용도', purpose, setPurpose]] as const).map(([l, v, set]) => (
               <label key={l} className={cx("block")}><span className={cx(`block ${ui.label}`)}>{l}</span><input className={cx(ui.input)} value={v} onChange={(e) => set(e.target.value)} /></label>
@@ -299,7 +299,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
-            <p className={cx(ui.hint)}>이 코드: 한국 수출신고용 10자리. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인 필요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출이나 일시 수출입(ATA 까르네) 대상인지도 포워더나 관세사에게 문의 권장.</p>
+            <p className={cx(ui.hint)}>한국 수출신고용 10자리라 수입국 코드와 관세율은 현지 바이어나 통관사에 확인 필요</p>
           </div>
           {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>

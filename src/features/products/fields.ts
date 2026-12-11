@@ -46,7 +46,7 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'gtin', label: '바코드', uses: ['라벨'], request: 'package_label', hint: '포장의 바코드 아래 13자리 숫자' },
   { key: 'halal', label: '할랄 인증', uses: ['규제', '라벨'], request: 'package_label' },
   { key: 'storage_text', label: '보관 방법', uses: ['라벨'], request: 'package_label', hint: '예: 직사광선을 피해 서늘한 곳에 보관' },
-  { key: 'cooking_en', label: '조리방법 (영문)', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 영문 라벨의 조리 방법 (Add the rice cakes …)' },
+  { key: 'cooking_en', label: '조리방법', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 라벨의 조리 방법 (한국어나 영어, 칸 이름은 옛 이름 cooking_en 유지)' },
   // 12/7 라벨 탭 요청: 주의 문구도 통로로 넘김. 라벨 탭이 확인된 값만 쓰므로 선택 칸에서 뺌 (없는 제품은 "해당 없음"으로 답)
   { key: 'caution_en', label: '주의 문구', uses: ['라벨'], request: 'package_label', hint: '예: 라벨의 주의 문구 (한국어나 영어, 칸 이름은 옛 이름 caution_en 유지)' },
   { key: 'packaging', label: '포장 재질', uses: ['라벨'], request: 'package_label' },

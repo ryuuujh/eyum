@@ -2,7 +2,7 @@
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, editor_label, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
-import { ExtraNutritionColumnMissing, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
+import { ExtraNutritionColumnMissing, PalletColumnMissing, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
@@ -21,6 +21,7 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
+import { needs_ko_fill, save_ko_texts, type KoTexts } from './ko_text';
 import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, trash_product } from './history';
 import { detached_components, history_base, rows_from_snapshot } from './history_view';
 const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
@@ -131,7 +132,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     catch (e) { if (typeof recorded === 'string') await settle_history(f.id, recorded, false, client); throw e; }
     if (typeof recorded === 'string') await settle_history(f.id, recorded, true, client);
   } catch (e) {
-    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing || e instanceof PalletColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
     if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없음. DB 담당자에게 마이그레이션 적용을 요청 필요. 입력값은 유지됨.'] };
     if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없음. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인 요청 필요. 입력값은 유지됨.'] };
@@ -139,6 +140,9 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없음. 제품 목록과 입력값을 확인 필요.'] };
     throw e;
   }
+  // 12/11 채채: 조리방법 · 주의 문구 한국어 값 저장 (라벨 탭용). 실패해도 저장은 그대로 (목록 화면에서 빠진 것 다시 채움)
+  await save_ko_texts(client, { id: f.id, cooking_en: f.p.cooking_en ?? null, caution_en: f.p.caution_en ?? null, ko_texts: before?.product.ko_texts ?? null },
+    [f.p.name_ko, f.p.name_en, ...f.comps.map((c) => c.name)].filter((n): n is string => !!n)).catch(() => false);
   revalidatePath('/products');
   revalidatePath(`/products/${f.code}`);
   return { ok: true, code: f.code };
@@ -419,4 +423,23 @@ export async function restore_version(code: string, history_id: string, base?: s
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
   return { ok: true, code };
+}
+
+/** 12/11 채채: 이미 등록된 제품도 조리방법 · 주의 문구 한국어 값 채우기. 목록 화면이 한 번 부름 (빠진 것만, 영어 원문만 AI) → 채운 제품 수 */
+export async function fill_missing_ko_texts(token?: string): Promise<number> {
+  let client: Awaited<ReturnType<typeof product_editor_db>>;
+  try { client = await product_editor_db(token); } catch { return 0; }
+  if (!client) return 0;
+  const { data, error } = await client.from('products').select('id, name_ko, name_en, cooking_en, caution_en, ko_texts').neq('status', 'archived');
+  if (error || !data) return 0;   // 마이그레이션 전(ko_texts 칸 없음)이면 조용히 끝
+  let n = 0;
+  for (const row of data as { id: string; name_ko: string | null; name_en: string | null; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null }[]) {
+    const raw = { ...row, ko_texts: row.ko_texts ?? null };
+    const empty_old = !row.ko_texts && !row.cooking_en && !row.caution_en;
+    if (empty_old) continue;
+    if (!needs_ko_fill(raw) && row.ko_texts) continue;
+    if (await save_ko_texts(client, raw, [row.name_ko, row.name_en].filter((x): x is string => !!x))) n += 1;
+  }
+  if (n) revalidatePath('/products');
+  return n;
 }

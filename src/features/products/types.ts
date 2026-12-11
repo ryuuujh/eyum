@@ -60,6 +60,7 @@ export interface Product {
   storage_text: string | null;
   cooking_en: string | null;
   caution_en: string | null;
+  ko_texts?: import('./ko_text').KoTexts | null;   // 조리방법 · 주의 문구 한국어 값 (12/11, 마이그레이션 전엔 없음)
   claims: string | null;
   pack_w_mm: number | null; pack_d_mm: number | null; pack_h_mm: number | null;
   label_w_mm: number | null; label_h_mm: number | null;
@@ -147,6 +148,7 @@ export interface ProductExport {
   unit_gross_g: number | null;
   pallet_l_cm: number | null; pallet_w_cm: number | null;
   pallet_layers: number | null; pallet_ctn_count: number | null;
+  pallet_h_cm?: number | null; pallet_kg?: number | null;   // 12/11 팔레트 높이 · 무게 (마이그레이션 20261211000900 전엔 없음)
 }
 
 /** 기존 라벨 문구 (원문 그대로 보관, 라벨 탭이 번역 · 비교에 씀) */

@@ -13,12 +13,12 @@ import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
 import { product_write_access, save_product } from '@/features/products/save';
-import { translate_to_korean } from '@/features/products/translate';
 import { suggest_allergens } from '@/features/products/allergen_suggest';
 import { apply_all } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/change';
 import { ReadMaterialsModal } from './read_flow';
 import { useFormDraft } from './use_form_draft';
+import { KoreanMeaning } from './korean_meaning';
 
 type TabKey = FormTab;
 const TABS = Object.entries(FORM_TAB_LABEL) as [TabKey, string][];
@@ -61,15 +61,17 @@ function useTone() {
 }
 
 /** 오른쪽 표시: 읽은 값 · 빈 칸 · 확인 필요(확정 체크) */
-function Tag({ entity, id, k, value }: { entity: Ent; id: string; k: string; value: string }) {
+function Tag({ entity, id, k, value, optional }: { entity: Ent; id: string; k: string; value: string; optional?: boolean }) {
   const { f, hints, setA } = useCtx();
   const key = status_key(entity, id, k);
+  // 12/11 채채: 선택 칸도 '확인 필요' 값이면 체크가 보이게. 비어 있음 · 자료에서 읽음 표시는 선택 칸엔 안 함
+  if (optional && hints[key]?.status !== 'needs_check') return null;
   if (!value.trim() || value === '미확인') return <span className={cx("text-xs text-amber-700")}>비어 있음</span>;
   if (f.aiNotes?.[key]) return <span className={cx("text-xs text-sky-900")}>자료에서 읽음</span>;
   if (hints[key]?.status === 'needs_check') {
     return (
-      <label className={cx("inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-amber-800")} title={hints[key].note ? `확인할 점: ${hints[key].note}` : undefined}>
-        <input type="checkbox" checked={f.answers[key] === 'confirm'} onChange={(e) => setA(key, e.target.checked ? 'confirm' : '')} />확인 필요, 맞으면 체크
+      <label className={cx("inline-flex cursor-pointer gap-1.5 text-xs font-medium text-amber-800")} style={{ alignItems: 'center', whiteSpace: 'nowrap' }} title={hints[key].note ? `확인 필요, 맞으면 체크 (확인할 점: ${hints[key].note})` : '확인 필요, 맞으면 체크'}>
+        <input type="checkbox" checked={f.answers[key] === 'confirm'} onChange={(e) => setA(key, e.target.checked ? 'confirm' : '')} style={{ marginTop: 1, flexShrink: 0 }} />확인
       </label>
     );
   }
@@ -126,7 +128,7 @@ function AllergenChecks({ comp, onChange, suggest }: { comp: CompForm; onChange:
       <p style={{ fontSize: 12, fontWeight: 600, color: '#334155', margin: '0 0 0.25rem' }}>
         원재료별 알레르기 <span style={{ fontWeight: 400, color: done === list.length ? '#166534' : '#b45309' }}>{done}/{list.length} 확인</span>
       </p>
-      <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 0.5rem' }}>위 단추로 채우고 남은 줄은 직접 확인. 제안은 원재료 이름으로 짐작한 값이라 원료 사양서와 다르면 그 줄만 수정. 구성품 교차접촉은 아래 칸에 따로 입력.</p>
+      <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 0.5rem' }}>제안은 원재료 이름으로 짐작한 값이라 원료 사양서와 다르면 그 줄만 수정</p>
       {(suggest || open_rows.length > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem', margin: '0 0 0.5rem', minHeight: '1.6rem' }}>
         {with_hint.length > 0 && <button type="button" style={small_btn} onClick={() => fill_many(with_hint, (x) => ({ allergens: hint(x).join(', '), none: false }))}>제안 {with_hint.length}줄 넣기</button>}
         {no_hint.length > 0 && <button type="button" style={small_btn} title="원료 사양서 등으로 알레르기가 없는 걸 확인한 뒤에 누르기" onClick={() => fill_many(no_hint, () => ({ allergens: '', none: true }))}>나머지 {no_hint.length}줄 모두 &apos;없음&apos;</button>}
@@ -202,7 +204,7 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
   const required = k === 'name_ko';
   const c = DEF[k] || required ? tone('product', f.id, k, f.p[k]) : input;
   const tag = required ? (f.p[k].trim() ? null : <span className={cx("text-xs font-semibold text-amber-800")}>꼭 필요</span>)
-    : DEF[k] && !DEF[k].optional ? <Tag entity="product" id={f.id} k={k} value={f.p[k]} /> : null;
+    : DEF[k] ? <Tag entity="product" id={f.id} k={k} value={f.p[k]} optional={!!DEF[k].optional} /> : null;
   return (
     <Row label={label} full={full} tag={tag}>
       {/* 12/9 채채: 한국어 해석은 입력 상자 밖이 아니라 상자 안에서 점선으로 나눠 아래에 */}
@@ -223,46 +225,6 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
 }
 /** 영문 문구 아래 연한 점선 + 한국어 해석 (12/8 채채). 12/9: 누르지 않아도 바로 보임.
  * 화면을 열 때 · 글을 고치고 1.5초 멈추면 AI로 해석하고, 같은 글은 이 브라우저에 기억해 다시 부르지 않는다. 저장하지 않는다. */
-const MEANING_CACHE = 'eyum_ko_meaning2:';   // 12/9: 이름표를 같이 보내게 바뀌어 예전에 기억한 해석(예: '토떡 분말')은 쓰지 않음
-const meaning_memory = new Map<string, string>();
-function cached_meaning(text: string): string | undefined {
-  if (meaning_memory.has(text)) return meaning_memory.get(text);
-  try { const v = window.localStorage.getItem(MEANING_CACHE + text); if (v) meaning_memory.set(text, v); return v ?? undefined; } catch { return undefined; }
-}
-function remember_meaning(text: string, ko: string) {
-  meaning_memory.set(text, ko);
-  try { window.localStorage.setItem(MEANING_CACHE + text, ko); } catch { /* 저장 못 해도 화면엔 보임 */ }
-}
-function KoreanMeaning({ text, names }: { text: string; names: string[] }) {
-  const [got, setGot] = useState<{ for: string; text?: string; error?: string } | null>(null);
-  const [pending, start] = useTransition();
-  const has_en = /[A-Za-z]/.test(text);
-  const ask = (t: string) => start(async () => {
-    const r = await translate_to_korean(t, await account_access_token().catch(() => undefined), names.filter(Boolean)).catch(() => ({ ok: false as const, error: '해석 실패. 다시 시도' }));
-    if (r.ok) remember_meaning(t, r.text);
-    setGot(r.ok ? { for: t, text: r.text } : { for: t, error: r.error });
-  });
-  useEffect(() => {
-    if (!has_en) return;
-    const hit = cached_meaning(text);
-    const timer = window.setTimeout(() => (hit ? setGot({ for: text, text: hit }) : ask(text)), hit ? 0 : 1500);
-    return () => window.clearTimeout(timer);
-  }, [text, has_en]);
-  if (!has_en) return null;
-  const stale = got && got.for !== text;
-  const link = { background: 'none', border: 0, padding: 0, color: '#185b48', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' } as const;
-  return (
-    <div style={{ padding: '0.375rem 0.75rem 0.5rem', borderTop: '1px dashed #cfd8d3', background: '#f7faf8', borderRadius: '0 0 0.375rem 0.375rem', fontSize: '0.8125rem', lineHeight: 1.55, color: '#55615b' }}>
-      {got?.text && <p style={{ margin: 0, whiteSpace: 'pre-wrap', opacity: stale ? 0.5 : 1 }}>{got.text}</p>}
-      {got?.error && !stale && <p style={{ margin: 0, color: '#92520c', fontSize: '0.75rem' }}>{got.error}</p>}
-      {!got && <p style={{ margin: 0, color: '#8a958f', fontSize: '0.75rem' }}>한국어 해석 준비 중…</p>}
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.25rem' }}>
-        <span style={{ fontSize: '0.75rem', color: '#8a958f' }}>{pending ? '해석하는 중…' : stale ? '글이 바뀌어 곧 다시 해석' : '확인용 한국어 해석 (저장 안 됨)'}</span>
-        {got?.error && !pending && <button type="button" style={link} onClick={() => ask(text)}>다시 해석</button>}
-      </div>
-    </div>
-  );
-}
 function PSelect({ k, label, options }: { k: keyof Form['p']; label: string; options: string[] }) {
   const { f, setP } = useCtx();
   const tone = useTone();
@@ -279,7 +241,7 @@ function ENum({ k, label, unit }: { k: keyof Form['exp']; label: string; unit?: 
   const tone = useTone();
   const tracked = !!DEF[k] && !DEF[k].optional;
   return (
-    <Row label={label} invalidKeys={[k]} tag={tracked ? <Tag entity="product" id={f.id} k={k} value={f.exp[k]} /> : null}>
+    <Row label={label} invalidKeys={[k]} tag={DEF[k] ? <Tag entity="product" id={f.id} k={k} value={f.exp[k]} optional={!tracked} /> : null}>
       <div className={cx("relative")}>
         <input {...export_input_error(exportIssues, k)} className={cx(`${tracked ? tone('product', f.id, k, f.exp[k]) : input} ${unit ? 'pr-12' : ''}`)} inputMode="decimal" value={f.exp[k]} onChange={(e) => setE(k, e.target.value)} />
         {unit && <span className={cx("pointer-events-none absolute right-3 top-0 bottom-0 flex items-center text-sm text-slate-400")}>{unit}</span>}
@@ -595,7 +557,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   </Row>
                   <Row label="식품유형" tag={tag('food_type_kr', c.food_type_kr)}><input className={cx(ct('food_type_kr', c.food_type_kr))} value={c.food_type_kr} placeholder="예: 떡류" onChange={(e) => set_c(i, { food_type_kr: e.target.value })} /></Row>
                   <Row label="품목보고번호" tag={tag('report_no', c.report_no)}><input className={cx(ct('report_no', c.report_no))} value={c.report_no} placeholder="예: 2023012345-001" onChange={(e) => set_c(i, { report_no: e.target.value })} /></Row>
-                  {unit_moved(c) && <p className={cx("col-span-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위를 {orig_unit[c.id]}에서 {c.unit}로 변경됨. 새 단위의 양 확인 필요. 영양값은 100{c.unit}당 자료로 새로 입력하거나 비워 둠.</p>}
+                  {unit_moved(c) && <p className={cx("col-span-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800")}>단위가 {orig_unit[c.id]}에서 {c.unit}로 바뀌어 양과 100{c.unit}당 영양값 다시 확인 필요</p>}
                   {c.unit === 'mL' && (
                     <Row label="한 포 실중량 (g)" tag={tag('unit_weight_g', c.unit_weight_g)}><input id={`component-field-${c.id}-unit_weight_g`} className={cx(ct('unit_weight_g', c.unit_weight_g))} inputMode="decimal" value={c.unit_weight_g} onChange={(e) => set_c(i, { unit_weight_g: e.target.value })} /></Row>
                   )}
@@ -816,9 +778,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <ENum k="ctn_gross_kg" label="CTN 총중량" unit="kg" />
               <Multi label="CTN 크기 (cm)" k="ctn_size" cols={['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm']} names={['가로', '세로', '높이']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} />
             </div>
-            <Optional names={['팔레트 적재', '팔레트 크기와 단수']}>
+            <Optional names={['팔레트 적재', '팔레트 크기와 단수', '팔레트 무게']}>
               <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
-              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_layers']} names={['가로', '세로', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
+              <ENum k="pallet_kg" label="팔레트 무게" unit="kg" />
+              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_h_cm', 'pallet_layers']} names={['가로', '세로', '높이', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
             </Optional>
           </>
         )}

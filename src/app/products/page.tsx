@@ -7,12 +7,14 @@ import { AccessoryList } from '@/features/accessories/components/accessory_list'
 import { HsVersionBox } from '@/features/products/hs_data_banner';
 import { ExportToggle } from './export_toggle';
 import { ExportSelectionBulk } from './export_selection_bulk';
-import { DeleteButton } from '@/components/ui/modal';
+import { PageHead, CountPill, kit_button_class } from '@/components/ui/kit';
+import { ProductRowMenu } from '@/features/products/components/product_row_menu';
 import { delete_product } from '@/features/products/save';
 import { TRASH_DAYS, get_trashed_products } from '@/features/products/history';
 import { cx, ui } from '@/components/ui';
 import { ProductReadBlocked, get_product_detail, get_products, product_read_error_message, product_writer_now, sample_write_blocked, SAMPLE_WRITE_BLOCKED } from '@/features/products/data';
 import { build_detail_view } from '@/features/products/view';
+import { KoTextFill } from '@/features/products/components/ko_text_fill';
 import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
 export const dynamic = 'force-dynamic';
@@ -43,24 +45,19 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
   return (
     <ProductsScreen searchParams={searchParams}>
     <RefreshOnAccountChange />
-    <div className={cx("mb-4 flex flex-wrap items-center justify-between gap-3")}>
-      <div className={cx("flex flex-wrap items-center gap-3")}>
-        <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
-        <span className={cx("text-xs text-slate-500")}>체크한 제품과 부속물품만 서류 등 다른 탭에서 선택 가능</span>
-      </div>
-      <HsVersionBox />
-    </div>
+    <KoTextFill enabled={can_delete} />
+    {/* 12/11 화면 규격: 제목 22 + 아래 설명, 오른쪽에 화면 전체 동작(주 버튼은 맨 끝) */}
+    <PageHead title="제품 관리" desc="체크한 제품과 부속물품만 서류 등 다른 탭에서 선택 가능"
+      actions={<>
+        <HsVersionBox />
+        {trashed > 0 && <Link href="/products/trash" className={kit_button_class('secondary')}>휴지통 {trashed}</Link>}
+        <Link href="/products/new" className={kit_button_class('primary')}>+ 새 제품 등록</Link>
+      </>} />
     {/* 12/9: 운영 모드인데 DB 설정이 빠졌으면 예시 제품이 보이고 저장은 막힌다는 걸 맨 위에 알린다 */}
     {sample_write_blocked() && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.625rem 0.75rem', border: '1px solid #f1c27d', borderRadius: '0.375rem', background: '#fff7e6', color: '#8a4b00', fontSize: '0.875rem', fontWeight: 600 }}>지금 보이는 제품은 예시 데이터. {SAMPLE_WRITE_BLOCKED}</p>}
     <section className={cx("k_card")}>
-      <div className={cx("mb-3 flex items-center justify-between gap-3")}>
-        <div className={cx("flex flex-wrap items-center gap-3")}>
-          <h2 className={cx("text-base font-bold")}>제품 <span className={cx("k_tag ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
-        </div>
-        <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
-          {trashed > 0 && <Link href="/products/trash" className={cx(ui.btnSecondary)}>휴지통 {trashed}</Link>}
-          <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
-        </div>
+      <div className={cx("mb-3 flex items-center gap-2")}>
+        <h2 className={cx("text-base font-bold")}>제품</h2><CountPill>{rows.length}개</CountPill>
       </div>
       {failed ? <p role="alert" className={cx(ui.note)}>{failed}{need_login && <RefreshOnLogin />}</p> : (
       <div className={cx("overflow-x-auto")}>
@@ -69,7 +66,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
             <tr>
               <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능"><ExportSelectionBulk kind="product" label="수출" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} /></th>
               <th className={cx("px-4 py-3 font-medium")}>제품</th>
-              <th className={cx("px-4 py-3 font-medium")}>내용량</th>
+              <th className={cx("px-4 py-3 font-medium text-right")}>내용량</th>
               <th className={cx("px-4 py-3 font-medium")}>구성품</th>
               <th className={cx("px-4 py-3 font-medium")}>남은 할 일</th>
               <th className={cx("px-4 py-3 font-medium")}>수정일</th>
@@ -84,7 +81,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                   <Link href={`/products/${p.code}`} className={cx("font-semibold text-primary hover:underline")}>{p.name_ko}</Link>
                   {p.name_en && <div className={cx("text-xs text-slate-500")}>{p.name_en}</div>}
                 </td>
-                <td className={cx("px-4 py-3")}>{p.net_content_value ? `${p.net_content_value}${p.net_content_unit ?? ''}` : '—'}</td>
+                <td className={cx("px-4 py-3 text-right")}>{p.net_content_value ? `${p.net_content_value}${p.net_content_unit ?? ''}` : '—'}</td>
                 <td className={cx("px-4 py-3")}>{components}개</td>
                 <td className={cx("px-4 py-3")}>
                   {total === 0 ? <span className={cx("text-slate-400")}>—</span> : <span className={cx("font-semibold")}>{total}개</span>}
@@ -92,7 +89,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 </td>
                 <td className={cx("px-4 py-3 text-slate-500")}>{p.updated_at.slice(0, 10)}</td>
                 <td className={cx("px-4 py-3 text-right")}>
-                  {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
+                  {can_delete && <ProductRowMenu name={p.name_ko} action={delete_product.bind(null, p.code)}
                     note={`${TRASH_DAYS}일 동안 휴지통에서 되살릴 수 있음`}
                     lines={['목록과 규제·라벨·서류 탭에서 빠지고 수출 체크도 풀림', '이 제품에만 쓰인 구성품은 완전히 지울 때 함께 지워짐']} />}
                 </td>
