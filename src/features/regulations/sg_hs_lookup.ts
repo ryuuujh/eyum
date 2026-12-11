@@ -1,6 +1,5 @@
 // 싱가포르 HS 8자리 후보 조회 (규제 탭 HS 코드 단계).
-// 자료: Git 밖 로컬 파일 private_data/sg_hs/sg_hs_codes.json
-//   (GoBusiness ‘HS codes only’ 엑셀을 scripts/build_sg_hs_codes.py로 변환한 것)
+// 팀 DB에는 자료 판본·출처와 HS 6자리별 행이 있다. Git 밖의 로컬 파일은 가져오기와 독립 시연에 사용한다.
 // 서버에서만 읽는다. 브라우저 코드는 아래 타입만 가져다 쓴다.
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -14,14 +13,14 @@ export type SgHsData = SgHsSource & { sha256: string; row_count: number; rows: S
 
 // 파일을 읽지 못한 경우(unavailable)와 읽었지만 후보가 없는 경우(ok + 빈 목록)를 구분한다.
 export type SgHsLookup =
-  | { status: "unavailable"; reason: "file_missing" | "file_invalid" }
+  | { status: "unavailable"; reason: "file_missing" | "file_invalid" | "database_unavailable" }
   | ({ status: "ok"; hs6: string; candidates: SgHsRow[] } & SgHsSource);
 
 export const SG_HS_FILE = path.join(process.cwd(), "private_data", "sg_hs", "sg_hs_codes.json");
 
 function is_row(value: unknown): value is SgHsRow {
   const row = value as SgHsRow;
-  return !!row && /^\d{8}$/.test(String(row.code)) && typeof row.description === "string" && typeof row.unit === "string";
+  return !!row && typeof row.code === "string" && /^\d{8}$/.test(row.code) && typeof row.description === "string" && typeof row.unit === "string";
 }
 
 export function parse_sg_hs_data(value: unknown): SgHsData | null {
@@ -71,4 +70,25 @@ export async function lookup_sg_hs(hs6: string, file = SG_HS_FILE): Promise<SgHs
   }
   if (!data) return { status: "unavailable", reason: "file_invalid" };
   return find_sg_candidates(data, hs6);
+}
+
+export async function lookup_sg_hs_database(hs6: string, read: (key: string) => Promise<unknown>): Promise<SgHsLookup> {
+  const meta = await read("hs:metadata") as (SgHsSource & { version: string; row_count: number; prefixes: Record<string, number> }) | null;
+  if (!meta || !/^[a-f0-9]{64}$/.test(meta.version) || !meta.prefixes || typeof meta.prefixes !== "object"
+    || ![meta.source_name, meta.file_name, meta.source_url, meta.checked_on].every(item => typeof item === "string" && item)
+    || !meta.source_url.startsWith("https://") || !/^\d{4}-\d{2}-\d{2}$/.test(meta.checked_on)
+    || !Number.isSafeInteger(meta.row_count) || meta.row_count <= 0) throw new Error("invalid_sg_hs_manifest");
+  let total = 0;
+  for (const [prefix, size] of Object.entries(meta.prefixes)) {
+    if (!/^\d{6}$/.test(prefix) || !Number.isInteger(size) || size < 1 || size > 100) throw new Error("invalid_sg_hs_manifest");
+    total += size;
+  }
+  if (total !== meta.row_count) throw new Error("incomplete_sg_hs_manifest");
+  const count = meta.prefixes[hs6];
+  const rows = count === undefined ? [] : await read(`hs:${meta.version}:${hs6}`);
+  if (!Array.isArray(rows) || rows.length !== (count ?? 0) || !rows.every(row => is_row(row) && row.code.startsWith(hs6))
+    || new Set(rows.map(row => row.code)).size !== rows.length) throw new Error("invalid_sg_hs_group");
+  const { source_name, source_url, file_name, checked_on } = meta;
+  return { status: "ok", hs6, source_name, source_url, file_name, checked_on,
+    candidates: attach_sg_ko(rows.sort((a, b) => a.code.localeCompare(b.code))) };
 }

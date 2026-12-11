@@ -1,12 +1,24 @@
-// [식품 규제] 싱가포르 SFA 공식 출처 재확인 알림 (HOME ‘확인할 알림’ 카드용, 조회만)
-// GET /api/regulations/notices → { available: true, unresolved, notices: [...] } (제품 관리 알림과 같은 모양)
-// 재확인할 자료가 없으면 notices: []. 계산 방식은 src/features/regulations/sg_source_notices.ts
+// HOME에서 읽는 확인된 규정 변경과 SFA 90일 재확인 알림.
 import { NextResponse } from "next/server";
+import { countries } from "@/lib/workspace_navigation";
+import type { TabNotice } from "@/features/products/notice_passage";
+import { load_regulation_changes, regulation_change_notice } from "@/features/regulations/regulation_changes";
 import { list_sg_source_notices } from "@/features/regulations/sg_source_notices";
+import { load_sg_reference } from "@/features/regulations/sg_reference_server";
 
 // 오늘 날짜로 계산하므로 빌드 때 고정하지 않는다
 export const dynamic = "force-dynamic";
 
-export function GET() {
-  return NextResponse.json(list_sg_source_notices());
+export async function GET() {
+  const feeds = await Promise.allSettled([
+    load_sg_reference().then(({ sources }) => list_sg_source_notices({ sources }).notices),
+    ...countries.map(async country => (await load_regulation_changes(country.code))
+      .map(change => regulation_change_notice(country, change))),
+  ]);
+  const notices: TabNotice[] = [];
+  for (const feed of feeds) if (feed.status === "fulfilled") notices.push(...feed.value);
+  const partial = feeds.some(feed => feed.status === "rejected");
+  const available = !partial || notices.length > 0;
+  return NextResponse.json({ available, unresolved: notices.length, notices, ...(partial && available ? { partial } : {}) },
+    { status: available ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }

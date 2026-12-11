@@ -17,10 +17,12 @@ import { supabase_review_store, type ReviewStore } from '../src/features/regulat
 import { check_evidence_file, clean_file_name, current_evidence, type EvidenceFile } from '../src/features/regulations/evidence.ts';
 import { ChecklistView } from '../src/features/regulations/checklist_result.tsx';
 import { SavedResult } from '../src/features/regulations/review_history.tsx';
+import { history_print_html } from '../src/features/regulations/history_print.ts';
 import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
 import type { CountryCode } from '../src/features/regulations/review_draft.ts';
 import { virtual_product } from './screen_sim_helpers.mts';
 import { countries, memory_server, Review } from './ready_sim_helpers.mts';
+import { fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
 
 const product_a = () => virtual_product('test-evidence-a', '시험 증빙 떡 A', [{ name: '떡', animal: '없음', id: 'rice' }, { name: '시험 소스', animal: '없음', id: 'sauce' }]);
 const product_b = () => virtual_product('test-evidence-b', '시험 증빙 떡 B', [{ name: '떡', animal: '없음', id: 'rice-b' }]);
@@ -54,6 +56,109 @@ const live = (snapshot: ReviewSnapshot, evidence: any = { attach: () => {}, open
   renderToStaticMarkup(createElement(ChecklistView, { snapshot, filter: '전체', set_filter: () => {}, set_ready: () => {}, evidence }));
 const history = (snapshot: ReviewSnapshot, evidence: any = { open: () => {} }) =>
   renderToStaticMarkup(createElement(SavedResult, { snapshot, filter: '전체', set_filter: () => {}, evidence }));
+
+test('증빙 삭제는 현재 서류만 비우고 교체 전 파일을 되살리지 않으며 저장한 이력의 파일을 보존한다', async () => {
+  const { a, b } = stores();
+  const p = product_a();
+  const ci = { key: 'ci', entry: 'ci' };
+  await attach(a, p, 'sg', ci, pdf('first'));
+  const second = await attach(a, p, 'sg', ci, pdf('second'));
+  const pl = await attach(a, p, 'sg', { key: 'pl', entry: 'pl' }, pdf('other'));
+  const snapshot = snap(p, 'sg', {}, await a.list_evidence(p.code), ['ci']);
+  const saved = await a.save_result(crypto.randomUUID(), snapshot);
+  assert.match(live(snapshot, { attach() {}, detach() {} }), /증빙 삭제 ·/);
+  assert.doesNotMatch(history(snapshot), /증빙 삭제 ·/);
+  await assert.rejects(b.detach_evidence(second.id));
+  await a.detach_evidence(second.id);
+  await a.detach_evidence(second.id);
+  const current = snap(p, 'sg', {}, await a.list_evidence(p.code), ['ci']);
+  assert.equal(rows_of(current).ci.evidence, undefined);
+  assert.equal(rows_of(current).ci.ready, true);
+  assert.equal(rows_of(current).pl.evidence?.id, pl.id);
+  const archived = parse_snapshot((await a.get_result(saved.id))?.snapshot);
+  assert.ok(archived);
+  const archived_file = rows_of(archived).ci.evidence;
+  assert.equal(archived_file?.id, second.id);
+  assert.ok(await a.open_evidence(archived_file.id, { product_code: p.code, country: 'sg' }));
+  const third = await attach(a, p, 'sg', ci, pdf('new'));
+  await a.detach_evidence(second.id);
+  assert.equal(current_evidence(await a.list_evidence(p.code), p.code, 'sg').get('ci')?.id, third.id);
+});
+
+test('단일 서류의 증빙은 준비 상태 바로 다음 칸에, SFA·COMP 증빙은 해당 하위 서류 안에 한 번만 보인다', () => {
+  const sg = sg_ready_snapshot('A');
+  const saved = history(sg);
+  const current = live(sg);
+  for (const html of [current, saved]) {
+    assert.ok(/data-col="ready">준비 상태<\/span>\s*<span[^>]*data-col="evidence">증빙<\/span>/.test(html));
+    const after_ready = html.split('data-ready-cell="ci">')[1];
+    const cells = after_ready?.match(/^([\s\S]*?)<\/span>\s*<div[^>]*data-row-evidence="ci">([\s\S]*?)<\/div>/);
+    assert.ok(cells, 'CI 준비 상태 오른쪽의 증빙 칸');
+    assert.ok(cells[1].includes('data-ready-item="ci"') && !cells[1].includes('data-evidence='));
+    assert.ok(cells[2].includes('data-evidence-open="file-a-ci"') && !cells[2].includes('data-ready-item='));
+  }
+  assert.ok(/data-row-evidence="pl"><span[^>]*data-evidence="pl">/.test(current));
+  assert.ok(!saved.includes('type="file"'), '이력의 증빙은 읽기 전용');
+
+  const fr = fr_mixed_snapshot();
+  for (const [snapshot, row_id] of [[sg, 'sfa_meat_fat'], [fr, 'eu_comp']] as const) {
+    const html = live(snapshot);
+    const items = ready_items(rows_of(snapshot)[row_id]);
+    assert.ok(items.length > 1);
+    assert.ok(!html.includes(`data-row-evidence="${row_id}"`), '묶음 제목에는 중복 첨부 칸이 없다');
+    const documents = new Map([...html.matchAll(/<li[^>]*data-doc="([^"]+)"[^>]*>([\s\S]*?)<\/li>/g)].map((m) => [m[1], m[2]]));
+    for (const { key } of items) {
+      const doc = documents.get(key.split(':')[1]);
+      const evidence_mark = `data-evidence="${key}"`;
+      assert.ok(doc?.includes(`data-ready-item="${key}"`) && doc.includes(evidence_mark), key);
+      assert.equal(html.split(evidence_mark).length - 1, 1, key);
+    }
+  }
+});
+
+test('팀 보관함은 작성자 스냅샷·당시 파일을 읽고 진행 중인 증빙, 저장 재시도, 삭제는 계정별로 유지한다', async () => {
+  const server = memory_server({ team_members: ['user-a', 'user-b'] });
+  const store = (user: string) => supabase_review_store(server.client_for(user), user);
+  const a = store('user-a'), b = store('user-b'), guest = store('nonmember');
+  const product = product_a();
+  const empty = snap(product, 'sg', {}, []);
+  const ci = item_for(empty, 'ci');
+  const v1 = await attach(a, product, 'sg', ci, pdf('A 원본'));
+  const scope = { product_code: product.code, country: 'sg' as const };
+  const request = crypto.randomUUID();
+  const first = await a.save_result(request, snap(product, 'sg', {}, [v1]), 'A의 저장본');
+  await attach(a, product, 'sg', ci, pdf('A 교체본'));
+  const own = await attach(b, product, 'sg', ci, pdf('B 본인 파일'));
+  const second = await b.save_result(request, empty, 'B의 저장본');
+  const external = await guest.save_result(request, empty, '외부 계정 저장본');
+  assert.equal((await b.save_result(request, empty)).id, second.id);
+  assert.deepEqual((await b.list_results()).map((row) => row.id), [second.id, first.id]);
+  assert.deepEqual((await b.list_evidence(product.code)).map((file) => file.id), [own.id]);
+  const legacy = server.client_for('user-b');
+  const previous_files = await legacy.from('regulation_evidence_files').select('id').eq('product_code', product.code);
+  assert.deepEqual(previous_files.data.map((row: { id: string }) => row.id), [own.id]);
+  const previous_retry = await legacy.from('regulation_review_results').select('id').eq('request_id', request).single();
+  assert.equal(previous_retry.data.id, second.id);
+  const shared = await b.get_result(first.id);
+  assert.ok(shared);
+  assert.equal(shared.owner_id, 'user-a');
+  const saved = parse_snapshot(shared.snapshot)!;
+  const printed = history_print_html(shared, saved);
+  assert.ok(printed.includes('A의 저장본') && !printed.includes('B의 저장본'));
+  const ref = rows_of(saved).ci.evidence!;
+  assert.equal(ref.id, v1.id);
+  const saved_scope = { ...scope, owner_id: shared.owner_id };
+  assert.equal(server.read_signed((await b.open_evidence(ref.id, saved_scope))!), 'A 원본');
+  assert.equal(await b.open_evidence(own.id, saved_scope), null);
+  assert.equal(await b.open_evidence(ref.id, scope), null);
+  assert.equal(await b.open_evidence(ref.id, { ...saved_scope, country: 'fr' }), null);
+  assert.equal(await b.open_evidence(ref.id, { ...saved_scope, product_code: 'other' }), null);
+  assert.equal(await b.delete_result(first.id), false);
+  assert.equal(await b.get_result(external.id), null);
+  assert.deepEqual((await guest.list_results()).map((row) => row.id), [external.id]);
+  assert.equal(await guest.open_evidence(ref.id, saved_scope), null);
+  assert.equal((await a.get_result(first.id))?.title, 'A의 저장본');
+});
 
 test('1. 제품 A 싱가포르 CI에 첨부 → 재접속 → 같은 파일 열기. 제품 B·프랑스 CI·다른 계정은 접근 불가', async () => {
   const { server, a, b } = stores();
@@ -227,11 +332,11 @@ test('6. 화면 표시: 비로그인(첨부 동작 없음)·옛 이력(증빙 �
   const snapshot = snap(product, 'sg', {}, []);
   // 비로그인: attach 없이 안내만
   const html = live(snapshot, { notice: '증빙 첨부는 로그인한 계정에서 쓸 수 있어요.' });
-  assert.doesNotMatch(html, /data-evidence=/);
+  assert.doesNotMatch(html, /data-evidence=|data-col="evidence"|data-row-evidence=/);
   assert.match(html, /증빙 첨부는 로그인한 계정에서 쓸 수 있어요\./);
   // 옛 이력: 증빙 필드가 없으면 아무것도 그리지 않는다(열린다)
   const old = parse_snapshot(JSON.parse(JSON.stringify(build_snapshot(countries.sg, product, {}, {}, undefined, undefined, ['ci']))))!;
-  assert.doesNotMatch(history(old), /data-evidence=/);
+  assert.doesNotMatch(history(old), /data-evidence=|data-col="evidence"|data-row-evidence=/);
   // 대상 구별 불가(ID 없는 동명 소스 2개 중 하나만 육류): 원산지 서류에 첨부 칸 없음
   const twins = virtual_product('test-evidence-twins', '시험 동명 소스', [{ name: '떡', animal: '없음' }, { name: '소스', animal: '있음' }, { name: '소스', animal: '있음' }]);
   const [, s1, s2] = twins.parts;

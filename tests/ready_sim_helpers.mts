@@ -15,7 +15,7 @@ import { ChecklistView } from '../src/features/regulations/checklist_result.tsx'
 
 export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code: 'fr', name: '프랑스' } } as const;
 
-// ── 메모리 DB: regulation_review_drafts(upsert·조회)와 regulation_review_results(insert·목록·단건). 값은 JSON으로 복사해 jsonb처럼 저장한다. ──
+// ── 메모리 DB: regulation_review_drafts(upsert·조회)와 regulation_review_results(insert·목록·단건·삭제). 값은 JSON으로 복사해 jsonb처럼 저장한다. ──
 // 여러 계정이 함께 쓰는 메모리 서버. 테이블 행·버킷 파일은 owner_id/경로 첫 폴더로 계정마다 나눠 보인다(RLS·Storage 정책 흉내).
 //   - regulation_evidence_files 추가 전에 트리거처럼 경로(‘<소유자>/<id>’)·파일 존재·소유자를 검사한다. 같은 id는 23505.
 //   - 버킷: 같은 경로를 다시 올리면 409(덮어쓰지 않음). 다른 계정 폴더에 올리거나 다른 계정 파일의 서명 주소를 만들면 거절.
@@ -23,20 +23,30 @@ export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code:
 //   - 조회는 PostgREST처럼 order(여러 번 = 앞의 것부터 우선)·limit·range를 적용하고, 한 번에 max_rows(Supabase 기본 1000)건까지만 준다.
 //     list_gate를 정하면 증빙 목록 조회가 그 약속이 끝날 때까지 기다린다(응답 지연 시험). results_lost: DB에는 넣고 응답만 잃는다.
 //     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
-export function memory_server(options: { max_rows?: number } = {}) {
+//     result_delete: 결과 삭제 실패(지우지 않음), result_delete_lost: 지우고 응답만 잃음, result_get: 결과 한 건 조회 실패.
+//     result_reply_gate: 결과 저장을 DB에 넣은 뒤 응답만 지연.
+export function memory_server(options: { max_rows?: number; team_members?: string[] } = {}) {
   const max_rows = options.max_rows ?? 1000;
+  const members = new Set(options.team_members);
   const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
   const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
   const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
-    upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null };
-  const log = { uploads: [] as string[], evidence_inserts: [] as string[], evidence_lists: 0, result_inserts: [] as string[] };
+    upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null, result_delete: 0, result_delete_lost: 0, result_get: 0,
+    result_reply_gate: null as Promise<void> | null };
+  const log = { uploads: [] as string[], evidence_inserts: [] as string[], evidence_lists: 0, result_inserts: [] as string[], result_deletes: [] as string[] };
   let clock = 0;
+  const inserted: Record<string, number> = { regulation_review_drafts: 0, regulation_review_results: 0, regulation_evidence_files: 0 };
   const stamp = () => new Date(Date.UTC(2026, 11, 7, 10) + ++clock * 1000).toISOString();
   const client_for = (user: string): any => {
-    const query = (table: string) => {
+    const teammate = (owner: string) => members.has(user) && members.has(owner);
+    const query = (relation: string) => {
+      const archive = relation === 'regulation_review_archive';
+      const table = archive ? 'regulation_review_results' : relation;
       const q: any = { filters: [] as [string, unknown][], orders: [] as { key: string; asc: boolean }[], op: 'select' };
       const rows = () => {
-        let found = tables[table].filter((row) => row.owner_id === user && q.filters.every(([key, value]: any) => row[key] === value));
+        const team_read = q.op === 'select' && archive;
+        let found = tables[table].filter((row) => (row.owner_id === user || (team_read && teammate(row.owner_id)))
+          && q.filters.every(([key, value]: any) => row[key] === value));
         if (q.orders.length) found = [...found].sort((a, b) => {
           for (const { key, asc } of q.orders) if (a[key] !== b[key]) return (a[key] < b[key] ? -1 : 1) * (asc ? 1 : -1);
           return 0;
@@ -47,6 +57,7 @@ export function memory_server(options: { max_rows?: number } = {}) {
       };
       const run = async (mode: 'many' | 'single' | 'maybe') => {
         await Promise.resolve();
+        if (archive && q.op !== 'select') return { data: null, error: { code: '42501' } };
         if (table === 'regulation_evidence_files' && q.op === 'select' && !q.filters.some(([key]: any) => key === 'id')) {
           log.evidence_lists += 1;
           if (faults.list_gate) await faults.list_gate;
@@ -77,14 +88,33 @@ export function memory_server(options: { max_rows?: number } = {}) {
           }
           if (table === 'regulation_review_results') { log.result_inserts.push(payload.request_id); if (faults.result_gate) await faults.result_gate; }
           if (tables[table].some((row) => row.owner_id === user && row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
-          const row = { ...payload, id: `r${tables[table].length + 1}`, saved_at: at_time };
+          // 추가한 순번(삭제 뒤에도 겹치지 않음. 삭제가 없으면 예전과 같은 r1, r2 …)
+          const row = { ...payload, id: `r${++inserted[table]}`, saved_at: at_time };
           tables[table].push(row);
+          // result_reply_gate: DB에는 넣고 응답만 그 약속이 끝날 때까지 늦춘다
+          if (table === 'regulation_review_results' && faults.result_reply_gate) await faults.result_reply_gate;
           if (table === 'regulation_review_results' && faults.results_lost > 0) { faults.results_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
           return { data: JSON.parse(JSON.stringify(row)), error: null };
         }
+        if (q.op === 'delete') {
+          // RLS 흉내: 이 계정의 행 중 조건에 맞는 것만 지운다(다른 계정 행은 보이지 않아 0건). 결과 테이블에만 삭제 권한이 있다(나머지 42501).
+          if (table !== 'regulation_review_results') return { data: null, error: { code: '42501', message: 'permission denied' } };
+          log.result_deletes.push(q.filters.find(([key]: any) => key === 'id')?.[1] as string);
+          if (faults.result_delete > 0) { faults.result_delete -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
+          const gone = rows();
+          tables[table] = tables[table].filter((row) => !gone.some((item) => item.id === row.id && item.owner_id === row.owner_id));
+          // result_delete_lost: DB에서는 지우고 응답만 잃는다
+          if (faults.result_delete_lost > 0) { faults.result_delete_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
+          return { data: gone, error: null };
+        }
+        // result_get: 결과 한 건 조회(id 지정) 실패
+        if (table === 'regulation_review_results' && q.filters.some(([key]: any) => key === 'id') && faults.result_get > 0) {
+          faults.result_get -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } };
+        }
         const found = rows();
         if (mode === 'many') return { data: found, error: null };
-        return { data: found[0] ?? null, error: mode === 'single' && !found[0] ? { code: 'PGRST116' } : null };
+        if (found.length > 1 || (mode === 'single' && !found.length)) return { data: null, error: { code: 'PGRST116' } };
+        return { data: found[0] ?? null, error: null };
       };
       Object.assign(q, {
         select: () => q,
@@ -94,6 +124,7 @@ export function memory_server(options: { max_rows?: number } = {}) {
         eq: (key: string, value: unknown) => { q.filters.push([key, value]); return q; },
         upsert: (payload: any) => { q.op = 'upsert'; q.payload = payload; return q; },
         insert: (payload: any) => { q.op = 'insert'; q.payload = payload; return q; },
+        delete: () => { q.op = 'delete'; return q; },
         single: () => run('single'), maybeSingle: () => run('maybe'),
         then: (resolve: any, reject: any) => run('many').then(resolve, reject),
       });
@@ -116,12 +147,25 @@ export function memory_server(options: { max_rows?: number } = {}) {
         async createSignedUrl(path: string, seconds: number) {
           await Promise.resolve();
           const object = objects.get(path);
-          if (!object || object.owner !== user) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
+          const shared = object && teammate(object.owner) && tables.regulation_evidence_files.some((row) => row.object_path === path);
+          if (!object || (object.owner !== user && !shared)) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
           return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
         },
       }),
     };
-    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage };
+    const rpc = async (name: string, args: { file_id: string; author_id: string; product: string; country: string }) => {
+      if (name === 'detach_regulation_evidence') {
+        const file = tables.regulation_evidence_files.find((row) => row.id === args.file_id && row.owner_id === user);
+        if (!file) return { error: { code: '42501' } };
+        file.detached = true;
+        return { error: null };
+      }
+      if (name !== 'regulation_archive_evidence_path') throw new Error(`Unknown RPC: ${name}`);
+      const found = tables.regulation_evidence_files.find((file) => teammate(file.owner_id) && file.id === args.file_id
+        && file.owner_id === args.author_id && file.product_code === args.product && file.country_code === args.country);
+      return { data: found?.object_path ?? null, error: null };
+    };
+    return { auth: { getSession: async () => ({ data: { session: { user: { id: user }, access_token: `t-${user}` } } }) }, from: query, storage, rpc };
   };
   // 서명 주소로 받은 파일 내용(문자열)
   const read_signed = (url: string) => {

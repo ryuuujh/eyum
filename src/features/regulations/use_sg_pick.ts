@@ -13,7 +13,7 @@ export const pick_request_ms = 12_000;
 async function get_pick(sheet: FactSheet, signal: AbortSignal): Promise<PickResult> {
   const response = await fetch("/api/regulations/sg_next_question", {
     method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sheet }),
+    body: JSON.stringify({ sheet: { v: sheet.v, targets: sheet.targets, known: sheet.known, heating_scope: sheet.heating_scope } }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(pick_request_ms)]),
   });
   if (!response.ok) throw new Error("pick_unavailable");

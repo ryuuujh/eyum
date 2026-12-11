@@ -1,4 +1,6 @@
 import type { SharedField, SharedProduct } from "@/features/products/share";
+import type { FrReference } from "./fr_reference";
+import type { SgReference } from "./sg_rules";
 import { hs_country_notice, hs_missing_notice, read_hs6, type HsNoticeCountry } from "./hs6";
 
 // 규제 탭 3단계 화면(HS 코드 → 제품 특성 → 체크리스트)에 쓰는 제품 읽기와 시연용 판단.
@@ -142,7 +144,8 @@ export function read_product(product: ProductInput) {
   };
 }
 
-export type ReviewProduct = ReturnType<typeof read_product>;
+export type ReviewReferences = { fr_reference?: FrReference; sg_reference?: SgReference };
+export type ReviewProduct = ReturnType<typeof read_product> & ReviewReferences;
 
 /** 질문 ID 형식: 동물성 원료 `animal_<구성품ID>`, 증숙 `steam`(1개) · `steam_<구성품ID>`(2개 이상). 옛 형식 `animal_0`(순번)은 같은 이름 구성품에서 다른 구성품에 붙을 수 있어 자동으로 옮기지 않고, 저장된 답 중 현재 질문에 없는 ID를 이 함수로 찾아 안내한다 (12/4 리뷰) */
 export function stale_answer_ids(product: ReviewProduct, answers: Answers): string[] {

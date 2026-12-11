@@ -67,8 +67,25 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
       await ensure();
       return error ? classify_store_error(error, ['label_works']) : 'unverified';
     },
-    async list() {
+    async list(retail_target) {
       await ensure();
+      if (retail_target) {
+        const found = new Map<string, WorkSummary>();
+        let offset = 0;
+        for (;;) {
+          const { data, error } = await works().select(summary_columns).eq('state', 'final').eq('pack', 'unit')
+            .eq('product_code', retail_target.product_code).eq('country_code', retail_target.country.toUpperCase())
+            .order('saved_at', { ascending: false }).order('id', { ascending: true }).range(offset, offset + list_limit - 1);
+          if (error) throw error;
+          await ensure();
+          if (!data?.length) return [...found.values()];
+          for (const raw of data) {
+            const summary = to_summary(raw as SummaryRow, user_id);
+            if (summary) found.set(summary.id, summary);
+          }
+          offset += data.length;
+        }
+      }
       const { data, error } = await works().select(summary_columns).order('saved_at', { ascending: false }).limit(list_limit);
       if (error) throw error;
       return after((data ?? []).flatMap(r => to_summary(r as SummaryRow, user_id) ?? []));

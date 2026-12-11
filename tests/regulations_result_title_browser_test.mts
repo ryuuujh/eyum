@@ -86,7 +86,7 @@ async function history_titles(b: Browser) {
   return b.evaluate<{ items: string[]; detail: string }>(`${H} document.querySelector('[data-history-open]').click();
     await until(() => document.querySelector('[data-history-item]'));
     const items = [...document.querySelectorAll('[data-history-item-title]')].map((x) => x.innerText);
-    document.querySelector('[data-history-item]').click(); const d = await until(() => document.querySelector('[data-history-title]'));
+    document.querySelector('[data-history-item] [data-history-item-open]').click(); const d = await until(() => document.querySelector('[data-history-title]'));
     const detail = d.innerText; document.querySelector('[data-history-close]').click(); await wait(150); return { items, detail };`);
 }
 

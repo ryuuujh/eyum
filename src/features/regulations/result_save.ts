@@ -53,6 +53,38 @@ export const save_of = (saves: ResultSaves, country: CountryCode): ResultSave =>
 // 한 국가의 저장 상태만 바꾼다(다른 국가 상태는 그대로).
 export const with_save = (saves: ResultSaves, country: CountryCode, next: ResultSave): ResultSaves => ({ ...saves, [country]: next });
 
+// 내 검토 이력에서 지운 결과(2026-12-10 보완). ③이 표시 중인 ‘저장됨’ 결과의 ID와 같을 때만 그 국가를 ‘검토 결과 저장’(idle)으로 돌린다.
+// 이전 이력·다른 제품·다른 국가의 결과를 지우면 지금 저장 안내는 그대로다(바뀐 것이 없으면 같은 객체를 돌려준다).
+export function forget_deleted(saves: ResultSaves, id: string): ResultSaves {
+  let next: ResultSaves | null = null;
+  for (const [code, save] of Object.entries(saves) as [CountryCode, ResultSave | undefined][]) {
+    if (save?.status === "saved" && save.summary.id === id) (next ??= { ...saves })[code] = idle_save;
+  }
+  return next ?? saves;
+}
+// 지운 결과 알림: 이력 창(review_history.tsx)이 알리고, 제품마다 만들어지는 검토 화면이 각자 받는다.
+// 지운 결과 ID는 이 페이지가 열려 있는 동안 기억한다(3차 보완). 지운 뒤에 늦게 도착한 저장 응답(apply_result_state)과
+// 지우기 전에 보낸 목록 조회 응답(review_history.tsx)이 지운 결과를 되살리지 않게 한다. ID는 UUID라 다른 결과와 겹치지 않는다.
+const deleted_listeners = new Set<(id: string) => void>();
+const deleted_ids = new Set<string>();
+export const was_deleted = (id: string) => deleted_ids.has(id);
+export function announce_result_deleted(id: string) {
+  deleted_ids.add(id);
+  for (const listener of [...deleted_listeners]) listener(id);
+}
+// 저장 응답을 국가별 저장 상태에 넣는다(화면의 on_state). idle은 무시(기존과 같음).
+// 이미 지운 결과의 ‘저장됨’ 응답이면(저장은 DB에 들어갔는데 응답이 삭제 뒤에 옴) 그 국가는 ‘검토 결과 저장’(idle)으로 둔다.
+// 다른 국가·다른 결과의 상태는 그대로다.
+export function apply_result_state(saves: ResultSaves, next: ResultSave): ResultSaves {
+  if (next.status === "idle") return saves;
+  if (next.status === "saved" && was_deleted(next.summary.id)) return with_save(saves, next.country, idle_save);
+  return with_save(saves, next.country, next);
+}
+export function on_result_deleted(listener: (id: string) => void) {
+  deleted_listeners.add(listener);
+  return () => { deleted_listeners.delete(listener); };
+}
+
 // 지금 화면(국가·내용 열쇠)에 해당하는 저장 상태. 저장 중은 그대로, 실패·저장됨은 내용이 같을 때만 보인다.
 export function result_for(save: ResultSave, country: CountryCode, key: string): Exclude<ResultSave, { status: "idle" }> | null {
   if (save.status === "idle" || save.country !== country) return null;

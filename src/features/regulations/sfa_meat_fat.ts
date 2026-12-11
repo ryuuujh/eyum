@@ -15,7 +15,7 @@ import {
   conflict_follow_up, conflict_note, field_note, part_label, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
 import { build_fact_sheet, fact_question_id, is_askable, product_fact, product_target, target_of } from "./sg_rule_engine";
-import { sg_fact_order, sg_facts, sg_heating_purpose, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
+import { bundled_sg_reference, sg_reference_for, sg_facts, sg_heating_purpose, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
 import { ready_targets } from "./part_identity";
 
 const faq = sg_sources.sfa_classification_faq;
@@ -85,16 +85,16 @@ export function apply_answer(answers: Answers, id: string, value: Answer): Answe
 
 
 // 싱가포르 전용 질문 ①(구성품별): 동물성 원료가 ‘있음’으로 확인되거나 그렇게 답한 구성품만 묻는다.
-export function sfa_meat_fat_question(part: Part, answers: Answers): Question | null {
+export function sfa_meat_fat_question(part: Part, answers: Answers, reference = bundled_sg_reference): Question | null {
   if (animal_answer(part, answers) !== "yes") return null;
   const known = part.animal === "yes" ? `제품 관리에서 ‘동물성 원료 있음’(${field_note(part.animal_field)})으로 확인된 구성품이에요. `
     : !part.animal && part.egg === "yes" ? "제품 관리의 원재료(확인됨)에 알류 표시가 있어 동물성 원료가 있는 구성품이에요. " : "";
   return {
     id: meat_fat_question_id(part), ...part_label(part.label, "동물성 원료 종류 · 싱가포르 SFA"),
     // 제목·도움말은 규칙 데이터의 검토된 기본 질문 그대로(AI가 이 사실을 골라도 문장은 이것이다, sg_rules.ts wording reviewed)
-    title: sg_facts.meat_or_animal_fat.default_question.replace("{대상}", part.label),
-    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. ${sg_facts.meat_or_animal_fat.help}`,
-    options: meat_fat_options,
+    title: reference.facts.meat_or_animal_fat.default_question.replace("{대상}", part.label),
+    help: `${known}원료 명세서나 원재료 표시에서 확인하세요. ${reference.facts.meat_or_animal_fat.help}`,
+    options: reference.facts.meat_or_animal_fat.options,
   };
 }
 
@@ -105,11 +105,12 @@ export const meat_fat_options: Question["options"] = sg_facts.meat_or_animal_fat
 export function sfa_small_amount_question(product: ReviewProduct, answers: Answers): Question | null {
   const parts = meat_fat_parts(product, answers);
   if (!parts.length) return null;
+  const fact = sg_reference_for(product).facts.small_amount_case;
   return {
-    id: small_amount_question_id, label: "완제품의 SFA 소량 함유 사례 여부 · 싱가포르 SFA",
-    title: `이 완제품(${product.name})이 SFA FAQ의 ‘소량 함유’ 사례에 해당하나요?`,
-    help: `육류·유지가 들어간 구성품은 ${parts.map((part) => part.display_name).join(", ")}이에요. 완제품 배합표에서 이 원료들이 완제품에서 차지하는 비율을 확인하고, 공식 FAQ의 예시(닭기름이 든 즉석면)와 비교해 답하세요. 원문에는 수치 기준이 없습니다. 판단이 어려우면 ‘아직 판단하지 못했어요’를 고르고 현지 수입자를 통해 SFA에 확인하세요.`,
-    options: sg_facts.small_amount_case.options,
+    id: small_amount_question_id, label: `${fact.label} · 싱가포르 SFA`,
+    title: fact.default_question.replace("{제품}", product.name),
+    help: `육류·유지가 들어간 구성품은 ${parts.map(part => part.display_name).join(", ")}이에요. ${fact.help}`,
+    options: fact.options,
   };
 }
 
@@ -143,7 +144,8 @@ export function review_questions(product: ReviewProduct, country_code: Country["
   const part_ids = new Set(product.parts.map((part) => part.question_id));
   const questions = base.filter((question) => !part_ids.has(question.id));
   const sheet = build_fact_sheet(product, answers);
-  const order = sg_fact_order.map((id) => sg_facts[id]);
+  const reference = sg_reference_for(product);
+  const order = [...new Set(reference.rules.flatMap(rule => rule.facts))].map(id => reference.facts[id]);
   product.parts.forEach((part, index) => {
     const target = target_of(index);
     for (const fact of order) {
@@ -155,7 +157,7 @@ export function review_questions(product: ReviewProduct, country_code: Country["
         continue;
       }
       if (product_fact(part, fact.id) || !is_askable(sheet, fact.id, target)) continue;
-      questions.push(fact.id === "meat_or_animal_fat" ? sfa_meat_fat_question(part, answers)! : data_question(product, fact, part));
+      questions.push(fact.id === "meat_or_animal_fat" ? sfa_meat_fat_question(part, answers, reference)! : data_question(product, fact, part));
     }
   });
   for (const fact of order) {
@@ -180,7 +182,7 @@ function documents(product: ReviewProduct, present: string[], targets: string[])
   // product.finished_country는 완제품 제조국이다. SFA 제출용 완제품 원산지와 같다고 보지 않고 참고값으로만 붙인다.
   const made_in = product.made_in?.status === "confirmed" && product.made_in.usable && product.made_in.value
     ? `제조국 참고값 · ${product.made_in.value} (제출용 원산지는 별도 확인)` : undefined;
-  return sg_rule("sg_meat_fat_small_amount")!.documents.map((doc) => ({
+  return sg_rule("sg_meat_fat_small_amount", sg_reference_for(product))!.documents.map((doc) => ({
     id: doc.id, name: doc.id === "meat_fat_origin_raw" ? `${doc.name.replace(/의 원산지$/, "")}의 원산지 (${present.join(", ")})` : doc.name,
     owner: doc.owner, timing: doc.timing, reference: doc.id === "meat_fat_origin_final" ? made_in : undefined,
     ...(doc.id === "meat_fat_origin_raw" ? { targets } : {}),
