@@ -2,11 +2,9 @@
 import { Fragment, type ReactNode } from 'react';
 import { cx, ui } from '../../../components/ui';
 import type { Entry, LocalParty, Party, ProductionInput } from '../services/label_output';
-import { operator_roles } from '../services/label_output';
 import { output_check_problems, pick_output_check, type OutputCheck } from '../services/output_checks';
 import { empty_party, empty_local_party, exporter_default_country, exporter_missing, expiry_is_manual, parse_period, period_note } from '../services/workspace_state';
 import styles from '../../../app/labels/labels.module.css';
-const role_names:Record<string,string>={importer:'수입자',food_business_operator:'식품사업자',distributor:'유통업자',agent:'대리인'};
 // 칸 폭은 내용 길이에 맞춘 고정 폭 클래스(w_*)로 정한다. 12/3 PM 요청: 가로폭이 과하게 길지 않게.
 type Width = 'w_date'|'w_short'|'w_mid'|'w_name'|'w_addr';
 // 12/3 화면 정리(PM): "자료 확인" 체크를 모두 없앴다. 모든 칸은 값을 입력하면 확인한 값으로 본다(빈 칸은 미확인). 날짜·사업자 검증은 review_production이 그대로 한다.
@@ -34,17 +32,18 @@ function CheckedField({title,type='text',checked,locked=false,lock_note,entry,on
 }
 // S2-B: 수입자와 현지 책임사업자를 한 목록으로 입력한다. 사업자마다 역할을 고르며 여러 명을 추가할 수 있다.
 // 2026-12-10(최유진, 담당자 결정): 현지 사업자는 라벨마다 직접 입력한다. 저장된 사업자 목록(재사용)은 두지 않는다 — 수입자 정보는 따로 저장하지 않는다.
+// 2026-12-11(최유진, 담당자 결정): 역할 선택을 없애고(라벨에는 사업자 이름·주소만 필요 — label_output 참고), 상자(fieldset) 대신 제조일 칸처럼 제목 + 입력칸으로 둔다.
+// 제목은 두 나라 공통 "현지 사업자 (수입자·유통업자·대리인)". 사업자가 없으면 제목을 빨갛게 표시한다(필수).
+// 2026-12-11(최유진, 담당자 결정 "한줄로 고정하고 추가 빼기 버튼 다 빼"): 법정 표시는 현지 책임 사업자 한 곳의 이름·주소다
+//  (EU 1169/2011 제8조 제1항·제9조 제1항 (h), 싱가포르 식품규정 5(4)(e)). 사업자명·주소 한 줄로 고정하고 [현지 사업자 추가]·[빼기]를 없앴다.
+//  저장 형식(local_parties 배열)은 그대로 두고 첫 한 곳만 쓴다 — 예전에 여러 명이 저장됐어도 화면·라벨(label_output)·필수 검사(workspace_state) 모두 첫 한 곳.
 function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['country'];parties:LocalParty[];onChange:(list:LocalParty[])=>void}) {
- const roles=operator_roles[country];
- const update=(index:number,next:LocalParty)=>onChange(parties.map((p,i)=>i===index?next:p));
- return <fieldset className={`${styles.party} ${parties.length?'':styles.missing_group}`}><legend>현지 사업자 (수입자·책임사업자)</legend>
-  {parties.map((p,i)=><div key={i} className={`${styles.row_fields} ${i>0?styles.party_sep:''}`}>
-   <label className={`${styles.field} ${styles.w_mid}`}>역할<select className={`${cx(ui.input)} ${p.role?'':styles.missing_input}`} value={p.role} onChange={e=>update(i,{...p,role:e.target.value})}><option value="">미확인</option>{roles.map(role=><option key={role} value={role}>{role_names[role]}</option>)}</select></label>
-   <EntryInput title="사업자명" width="w_name" required entry={p.name} onChange={name=>update(i,{...p,name})}/><EntryInput title="주소" width="w_addr" required entry={p.address} onChange={address=>update(i,{...p,address})}/>
-   <button type="button" className={styles.btn_small} onClick={()=>{if(window.confirm('이 현지 사업자 입력을 목록에서 뺄까요?'))onChange(parties.filter((_,j)=>j!==i));}}>빼기</button>
-  </div>)}
-  <button type="button" className={styles.btn_small} onClick={()=>onChange([...parties,empty_local_party(country)])}>현지 사업자 추가</button>
- </fieldset>;
+ const p=parties[0]??empty_local_party(country);
+ const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],empty=!e.value.trim();return <input className={`${cx(ui.input)} ${styles[width]} ${empty?styles.missing_input:''}`} aria-label={`현지 사업자 ${label}`} aria-invalid={empty?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange([{...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}}])}/>;};
+ return <div className={styles.local_parties}>
+  <span className={`${styles.local_title} ${parties.length?'':styles.check_left}`}>현지 사업자 (수입자·유통업자·대리인)</span>
+  <div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}</div>
+ </div>;
 }
 // 12/3 화면 정리(PM): 안내 문단·기한 유형 줄·"다른 생산분으로 전환"·접힘을 없앴다. 기한 칸 이름은 제품 관리의 기한 종류를 따른다.
 // 기한은 제품 관리 기한(기간)을 읽을 수 있으면 자동 계산값을 보여 주고(workspace의 with_auto_expiry), 못 읽으면 직접 입력받는다.

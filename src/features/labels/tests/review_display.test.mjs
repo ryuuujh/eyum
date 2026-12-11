@@ -65,7 +65,7 @@ test('생산분 요약: 미입력·확인 전·확인됨과 사업자 수',()=>{
  assert.deepEqual(e,before);
  const i={...e,manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-01-01',false),lot:entry('L-1'),local_parties:[{country:'FR',name:entry('A'),address:entry('B'),role:'importer'},{country:'DE',name:entry('C'),address:entry('D'),role:'food_business_operator'}],exporter:{country:'KR',name:entry('X'),address:entry('Y')}};
  const s=production_summary(i);
- assert.ok(s.includes('제조일 확인됨'));assert.ok(s.includes('실제 기한 확인 전'));assert.ok(s.includes('LOT 확인됨'));assert.ok(s.includes('현지 사업자 2명'));assert.ok(s.includes('수출자 입력됨'));
+ assert.ok(s.includes('제조일 확인됨'));assert.ok(s.includes('실제 기한 확인 전'));assert.ok(s.includes('LOT 확인됨'));assert.ok(s.includes('현지 사업자 1명'),'2026-12-11: 한 곳만 사용');assert.ok(s.includes('수출자 입력됨'));
  const legacy={...e,importer:{country:'FR',name:entry('A'),address:entry('B')},operator:{country:'FR',name:entry('A'),address:entry('B'),role:'importer'}};
  assert.ok(production_summary(legacy).includes('현지 사업자 2명'));
  const pr=review_production(p,'fr','unit',{...i,batch_id:'B',export_id:'E'});

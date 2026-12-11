@@ -163,7 +163,6 @@
 .area_parts summary { cursor: pointer; font-size: var(--text_label); font-weight: 600; }
 .area_part_row { display: flex; align-items: center; gap: .4rem; margin-top: var(--space_1); font-weight: 400; font-size: var(--text_label); }
 .area_part_row > span { min-width: 6rem; }
-.party_sep { margin-top: var(--space_1); padding-top: var(--space_3); border-top: 1px solid var(--color_border); }
 .w_mid { width: 7.5rem; }
 .w_name { flex: 1 1 9rem; max-width: 14rem; }
 .w_addr { flex: 2 1 12rem; max-width: 20rem; }
@@ -206,3 +205,8 @@
 .info_mark { color: var(--color_muted); font-size: var(--text_label); }
 .info_mark .tip { left: auto; right: 0; }
 .check_left { color: #b42318; }
+/* 2026-12-11(최유진): 현지 사업자 — 상자 없이 제조일 칸처럼 제목 + 입력칸(사업자명·주소). */
+.local_parties { display: grid; gap: var(--space_1); min-width: 0; }
+.local_title { font-size: var(--text_label); font-weight: 600; }
+.local_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2); min-width: 0; }
+.local_row > input { box-sizing: border-box; }

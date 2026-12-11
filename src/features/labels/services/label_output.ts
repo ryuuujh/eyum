@@ -44,7 +44,7 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
  if(production) {
   const {values,reasons}=production;
   const updates:Record<string,{status:'review'|'input_needed';reason:string}>={
-   A06:{status:values.operator?'review':'input_needed',reason:values.operator?'책임사업자 정보 입력됨 · 실제 소재지 및 법적 역할 확인 필요':'대상 시장 책임사업자 정보 확인 필요'},
+   A06:{status:values.operator?'review':'input_needed',reason:values.operator?'현지 사업자 정보 입력됨 · 실제 소재지 확인 필요':'대상 시장 현지 사업자 정보 확인 필요'},
    A09:production.input.lot_enabled===false?(production.lot_rule_ok?{status:'review',reason:lot_omit_note(production.input.country)}:{status:'input_needed',reason:lot_omit_reason(production.input.country)}):{status:values.lot?'review':'input_needed',reason:values.lot?'실제 로트 입력됨 · 생산분 식별 및 포장별 표시 조건 확인 필요':'실제 로트 및 생산분 정보 확인 필요'},
    A10:{status:values.expiry_date?'review':'input_needed',reason:values.expiry_date?'실제 기한 입력됨 · 날짜 형식·품목별 의무 및 예외 검토':'실제 기한·유형·날짜 순서 확인 필요'},
   };
@@ -54,7 +54,7 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
    Object.assign(check,update);
    for(const group of output_review.groups)group.reasons=group.reasons.map(r=>r===before?`${check.topic}: ${check.reason} (${check.reference})`:r);
   }
-  output_review.groups.push({id:'production',title:'생산분·책임사업자',rows:['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'],reasons:[...reasons,'실제 표시 의무·현지어·사업자 역할은 별도 검토 필요']});
+  output_review.groups.push({id:'production',title:'생산분·책임사업자',rows:['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'],reasons:[...reasons,'실제 표시 의무·현지어는 별도 검토 필요']});
  }
  const evidence_revision=evidence.revision;
  if (!evidence_revision.trim()) throw new Error('근거 버전 누락');
@@ -174,16 +174,22 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  put('exporter',exporter_base&&contact?`${exporter_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:exporter_base,'수출자 이름·주소 확인 필요');
  const eligible=(p:Party|null)=>eligible_local_party(country,p);
  const roles=operator_roles[country] as readonly string[];
- const locals=snapshot.local_parties??[];
+ // 2026-12-11(담당자 결정): 현지 사업자는 한 곳만 입력한다(production_form). 예전에 여러 명이 저장됐어도 화면에 보이는 첫 한 곳만 표시한다.
+ const locals=(snapshot.local_parties??[]).slice(0,1);
  if(locals.length){
   // 한 목록 방식과 기존 단일 입력을 동시에 쓰면 어느 쪽이 맞는지 알 수 없으므로 거부한다.
   if(snapshot.importer||snapshot.operator)throw new Error('현지 사업자 입력 방식 중복');
-  // 하나라도 역할·소재지·주소가 확인되지 않으면 일부만 표시하지 않고 전체를 보류한다.
-  const valid=locals.every(p=>eligible(p)&&roles.includes(p.role)&&party_text(p));
+  // 하나라도 소재지·주소가 확인되지 않으면 일부만 표시하지 않고 전체를 보류한다.
+  // 2026-12-11(최유진, 담당자 결정): 역할 선택을 없앴다. 법정 표시는 현지 책임 사업자 한 곳의 이름·주소다
+  //  (EU 1169/2011 제8조 제1항·제9조 제1항 (h) — EU 밖 제조면 EU 수입자 / SG 식품규정 5(4)(e) — 현지 수입자·유통업자·대리인). 역할 이름은 표시 의무가 없다.
+  //  예전에는 FR에서 "식품사업자"를 고르면 수입자 줄이 비어 출력이 막혔다. 이제 수입자·책임사업자 두 줄에 같은 목록을 넣고 미리보기·출력에서 한 줄로 합친다(review_display.local_rows_merged).
+  //  예전 저장본의 role 값은 읽지 않는다(지우지도 않음).
+  const valid=locals.every(p=>eligible(p)&&party_text(p));
   const unique=(list:LocalParty[])=>[...new Set(list.map(p=>party_text(p)))].join('\n\n');
-  if(!valid)reasons.push('현지 사업자 중 역할·소재지·주소 확인이 필요한 항목 있음');
-  put('importer',valid?unique(locals.filter(p=>p.role==='importer')):'','대상 시장 수입자 정보 확인 필요');
-  put('operator',valid?unique(locals):'','대상 시장 책임사업자 역할·소재지·주소 확인 필요');
+  if(!valid)reasons.push('현지 사업자 중 소재지·주소 확인이 필요한 항목 있음');
+  const all=valid?unique(locals):'';
+  put('importer',all,'대상 시장 현지 사업자 정보 확인 필요');
+  put('operator',all,'대상 시장 현지 사업자 정보 확인 필요');
  } else {
   put('importer',eligible(snapshot.importer)?party_text(snapshot.importer):'','대상 시장 수입자 정보 확인 필요');
   const op=snapshot.operator;

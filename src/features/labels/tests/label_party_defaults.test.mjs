@@ -66,7 +66,10 @@ test('기본값은 새 입력칸에만: 빈 생산분·기존 사업자는 그�
  assert.ok(required_missing(empty,'12개월',true).includes('현지 사업자'),'사업자 미입력은 계속 필수 빈칸');
  const only_default=empty_local_party('fr');
  const miss=required_missing({...empty,manufactured_at:entry('2026-11-01'),lot:entry('L'),local_parties:[only_default]},'12개월',true);
- assert.deepEqual(miss,['현지 사업자 역할','현지 사업자 사업자명','현지 사업자 주소'],'소재국 기본값만으로는 등록 완료가 아님');
+ assert.deepEqual(miss,['현지 사업자 사업자명','현지 사업자 주소'],'소재국 기본값만으로는 등록 완료가 아님(2026-12-11: 역할 선택 삭제)');
+ // 2026-12-11(한 줄 고정): 예전 저장본에 두 번째 사업자가 빈 채로 남아 있어도 첫 한 곳만 검사한다(화면·라벨에 첫 한 곳만 나옴).
+ const filled={...only_default,name:entry('Importer SARL'),address:entry('1 rue de Paris')};
+ assert.deepEqual(required_missing({...empty,manufactured_at:entry('2026-11-01'),lot:entry('L'),local_parties:[filled,empty_local_party('fr')]},'12개월',true),[],'두 번째 빈 사업자는 사유 아님');
  // 기존(저장본) 사업자의 비어 있는 소재국은 덮어쓰지 않는다 — 기본값은 empty_local_party에서만 만든다.
  const legacy={...empty_party(),role:'importer',name:entry('X'),address:entry('Y')};
  assert.equal(legacy.country,'');
@@ -127,13 +130,14 @@ test('잘못된 소재국 코드는 빈칸 목록·저장 제한·출력(수출�
 });
 
 // ───── A04·A05·A06 화면 연결 ─────
-test('화면 연결: 국가 코드 목록·도움말·구분선·기본값 사용, 기존 추가·삭제 버튼 유지',()=>{
+test('화면 연결: 국가 코드 목록·도움말·기본값 사용, 현지 사업자 한 줄 고정(추가·빼기·구분선 없음)',()=>{
  const form=src('components/production_form.tsx');
  assert.ok(!form.includes('label_country_codes')&&!form.includes('CountryInput'),'12/9: 소재국 입력칸 제거(라벨에 인쇄되지 않음 · 기본값만 내부 검증에 사용)');
  assert.ok(form.includes('empty_local_party(country)')&&form.includes('default_country={exporter_default_country}'));
- assert.ok(form.includes('i>0?styles.party_sep:')&&form.includes('현지 사업자 추가')&&form.includes('빼기')&&form.includes('window.confirm'),'추가·빼기 동작 유지');
+ // 2026-12-11(담당자 결정): 사업자명·주소 한 줄로 고정 — [현지 사업자 추가]·[빼기]·확인 창·구분선을 없앴다.
+ assert.ok(!form.includes('party_sep')&&!form.includes('>현지 사업자 추가<')&&!form.includes('>빼기<')&&!form.includes('window.confirm'),'추가·빼기 없음');
  const css=src('../../app/labels/labels.module.css');
- assert.ok(/\.party_sep\s*\{[^}]*border-top/.test(css));
+ assert.ok(!/\.party_sep\s*\{/.test(css)&&!/\.local_add\s*\{/.test(css),'쓰지 않는 구분선·추가 버튼 스타일 삭제');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('missing_count={selected?.missing_fields.length??0}'),'탭 숫자 집계(제품 관리 미확인 항목 수)는 그대로');
  const head=src('components/label_header.tsx');

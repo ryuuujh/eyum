@@ -91,3 +91,15 @@ test('수입자·책임사업자 한 줄: 같은 사업자이거나 둘 다 비�
   const sheet=src('components/label_sheet.tsx');
   assert.ok(sheet.includes('const merged = local_rows_merged(importer, operator);')&&sheet.includes("!(merged && row.key === 'operator')"));
 });
+
+// 2026-12-11(담당자 "현지 사업자 (수입자·유통업자·대리인) 로 ㄱㄱ, 칸 안에 두지 말고 제조일처럼 밖으로"): 역할 선택 삭제·상자 없는 입력칸.
+test('현지 사업자 입력: 공통 제목, 역할 선택 없음, 상자(fieldset) 없음, 사업자명·주소 필수 표시', ()=>{
+  const form=src('components/production_form.tsx');
+  const block=form.slice(form.indexOf('function LocalPartiesInput'),form.indexOf('// 12/3 화면 정리(PM): 안내 문단'));
+  assert.ok(block.includes('현지 사업자 (수입자·유통업자·대리인)'));
+  assert.ok(!block.includes('<select')&&!block.includes('역할')&&!form.includes('operator_roles')&&!form.includes('role_names'),'역할 선택 없음');
+  assert.ok(!block.includes('<fieldset'),'상자 없음');
+  // 2026-12-11(담당자 결정): 한 줄 고정 — 사업자명·주소 입력칸 2개, 추가·빼기 버튼 없음.
+  assert.ok(block.includes("empty?styles.missing_input:''")&&!block.includes('현지 사업자 추가')&&!block.includes('빼기')&&!block.includes('parties.map'));
+  assert.equal((block.match(/input\('(name|address)'/g)||[]).length,2,'입력칸 2개');
+});

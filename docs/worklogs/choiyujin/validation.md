@@ -1410,3 +1410,34 @@
   - 라벨 시험 806건 통과·실패 0(처음 실행 때 메뉴 검사 1건 실패 → 주석의 "실제 부착용 PDF"까지 잡던 검사를 메뉴 글자(`>실제 부착용 PDF`)만 보도록 고침), 타입 검사·eslint 오류 0
   - 화면 FR: [내보내기 ▾] 메뉴 3개 "PDF A+B", "PDF A (제품 정보)", "PDF B (영양정보)", 구분선 0. "PDF A+B" → "PDF A+B(합본) 출력 확인", 사유 "로그인 필요(PDF 출력은 로그인한 사용자만)" 등. 화면에 "실제 부착용" 0건, 페이지 오류 0
 - 미검증: 로그인 상태에서 출력 조건을 모두 갖춘 뒤의 실제 인쇄 창(실제 계정 미사용)
+
+## 2026-12-11 / 라벨링 탭 확인 팝업 제목 줄 삭제
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels`
+- 관찰한 결과: 라벨 시험 806건 통과·실패 0, 타입 검사·eslint 오류 0
+- 미검증: 브라우저 화면
+
+## 2026-12-11 / 라벨링 탭 현지 사업자 역할 선택 삭제·입력칸을 상자 밖으로
+
+- 수행 방법: `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`, `/labels` 응답
+- 관찰한 결과
+  - 변경 직후 실패 3건(역할로 수입자 줄을 나누던 예전 동작·역할 빈칸 기대값) → 새 결정에 맞게 기대값 갱신. 소재지·주소 보류 규칙 검사는 유지
+  - 라벨 시험 807건 통과·실패 0, 타입 검사·eslint 오류 0, `/labels` 200
+- 미검증: 브라우저 화면(입력칸 배치·폭·빨간 표시)
+
+## 2026-12-11 / 라벨링 탭 현지 사업자 한 줄 고정
+
+- 수행 방법
+  - `node --test src/features/labels/tests/*.test.mjs`, `npx tsc --noEmit -p .`, `npx eslint src/features/labels src/app/labels`
+  - Playwright 격리 브라우저(새 컨텍스트, 로그인 안 함, 가상 제품 QA-STEP1, 실제 DB·AI 미사용)
+- 관찰한 결과
+  - 라벨 시험 807건 통과·실패 0
+    - 처음 실행 때 1건 실패: 화면 소스 검사가 주석의 "[현지 사업자 추가]" 글자까지 잡음 → 버튼 글자(`>현지 사업자 추가<`)만 보도록 고침
+  - 타입 검사·eslint 오류 0
+  - 화면 FR·SG 공통
+    - [현지 사업자 추가]·[빼기] 버튼 0개
+    - 입력칸 "현지 사업자 사업자명"·"현지 사업자 주소" 각 1개, 비었을 때 aria-invalid=true
+    - 입력 후 입력칸 수 그대로 2개, 필수 표시 해제
+  - 미리보기: FR "Importateur / Opérateur responsable: QA Importer FR", SG "Importer / Responsible operator: QA Importer SG" — 각 1회
+  - 페이지 오류 0
+- 미검증: 예전에 여러 명이 저장된 실제 작업을 불러온 화면(단위 시험으로 첫 한 곳만 표시·검사 확인), 로그인 상태 저장

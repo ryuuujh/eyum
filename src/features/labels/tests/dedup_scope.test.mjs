@@ -77,23 +77,28 @@ test('제조원 이름은 제품 관리 확인값만 사용',()=>{
  i.manufacturer.address.confirmed=false;assert.equal(review_production(q,'fr','unit',i).values.manufacturer,'');
 });
 
-test('FR 현지 사업자 목록: 수입자와 식품사업자 복수 표기',()=>{
+// 2026-12-11(담당자 결정): 역할 선택 삭제 — 역할과 관계없이 현지 사업자 모두를 수입자·책임사업자 두 줄에 같게 넣는다(미리보기·출력은 한 줄로 합침).
+// 2026-12-11(담당자 결정 "한줄로 고정"): 현지 사업자는 한 곳만. 예전 저장본에 여러 명이 있어도 화면에 보이는 첫 한 곳만 두 줄에 같게 넣는다.
+test('FR 현지 사업자: 역할과 관계없이 첫 한 곳을 두 줄에 같게 표기(나머지는 표시 안 함)',()=>{
  const p=product(),i={...base(p),local_parties:[local('importer','FR','Importer FR'),local('food_business_operator','DE','Operator DE')]},v=review_production(p,'fr','unit',i).values;
- assert.match(v.importer,/Importer FR/);assert.doesNotMatch(v.importer,/Operator DE/);
- assert.match(v.operator,/Importer FR/);assert.match(v.operator,/Operator DE/);
+ assert.match(v.importer,/Importer FR/);assert.match(v.operator,/Importer FR/);
+ assert.ok(!/Operator DE/.test(v.importer)&&!/Operator DE/.test(v.operator),'두 번째 사업자는 인쇄하지 않음');
+ assert.equal(v.importer,v.operator);
+ const only_operator=review_production(p,'fr','unit',{...base(p),local_parties:[local('food_business_operator','FR','Brand SAS')]}).values;
+ assert.match(only_operator.importer,/Brand SAS/,'예전에는 수입자 줄이 비어 출력이 막혔음');
 });
-test('SG 현지 사업자 목록: 수입자·유통업자·대리인 복수 표기와 중복 제거',()=>{
+test('SG 현지 사업자: 첫 한 곳만 표기(예전 저장본의 나머지는 표시 안 함)',()=>{
  const p=product(),dup=local('importer','SG','Importer SG'),i={...base(p,'sg'),local_parties:[dup,structuredClone(dup),local('distributor','SG','Distributor SG'),local('agent','SG','Agent SG')]},v=review_production(p,'sg','unit',i).values;
  assert.equal(v.importer.split('Importer SG').length-1,1);
- for(const n of ['Importer SG','Distributor SG','Agent SG'])assert.match(v.operator,new RegExp(n));
+ for(const n of ['Distributor SG','Agent SG'])assert.ok(!new RegExp(n).test(v.operator),n);
+ assert.equal(v.importer,v.operator);
 });
-test('국가별 역할·소재지 규칙 유지: 하나라도 맞지 않으면 전체 보류',()=>{
+test('국가별 소재지·주소 규칙 유지: 하나라도 맞지 않으면 전체 보류(역할은 보지 않음)',()=>{
  const p=product();
+ for(const [c,list] of [['fr',[local('importer','FR','A'),local('agent','FR','B')]],['sg',[local('','SG','A')]]]){const v=review_production(p,c,'unit',{...base(p,c),local_parties:list}).values;assert.ok(v.importer&&v.operator,`역할 없이도 표시: ${c}`);}
  const cases=[
-  [ 'fr',[local('importer','FR','A'),local('agent','FR','B')] ],
   [ 'fr',[local('importer','SG','A')] ],
   [ 'sg',[local('importer','FR','A')] ],
-  [ 'sg',[local('','SG','A')] ],
   [ 'fr',[{...local('importer','FR','A'),address:entry('Seoul, Korea')}] ],
   [ 'fr',[{...local('importer','FR','A'),address:entry('Paris',false)}] ],
  ];

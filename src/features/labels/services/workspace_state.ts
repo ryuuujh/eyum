@@ -191,15 +191,15 @@ export function required_missing(input:ProductionInput|null,period:unknown,area_
  if((input?expiry_is_manual(input,period):!parse_period(period))&&(!input||empty(input.expiry_at)))out.push('기한');
  if((!input||input.lot_enabled!==false)&&(!input||empty(input.lot)))out.push('로트 번호'); // 12/7: 로트를 넣지 않기로 했으면 필수가 아니다.
  if(!area_ok)out.push('라벨 부착 면적');
- const parties=input?.local_parties??[];
+ // 2026-12-11(담당자 결정): 현지 사업자는 한 곳만(첫 번째) 검사한다 — 화면에 한 줄만 있고 라벨에도 첫 한 곳만 나온다(label_output).
+ const parties=(input?.local_parties??[]).slice(0,1);
  if(!parties.length)out.push('현지 사업자');
- parties.forEach((p,i)=>{
-  const n=parties.length>1?` ${i+1}`:'';
-  if(!p.role)out.push(`현지 사업자${n} 역할`);
-  if(empty(p.name))out.push(`현지 사업자${n} 사업자명`);
-  if(empty(p.address))out.push(`현지 사업자${n} 주소`);
-  if(!p.country.trim())out.push(`현지 사업자${n} 소재국`);
-  else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자${n} 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
+ parties.forEach(p=>{
+  // 2026-12-11: 역할 선택 삭제(label_output 참고) → 역할은 빈칸이 아니다.
+  if(empty(p.name))out.push(`현지 사업자 사업자명`);
+  if(empty(p.address))out.push(`현지 사업자 주소`);
+  if(!p.country.trim())out.push(`현지 사업자 소재국`);
+  else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
  });
  out.push(...exporter_missing(input?.exporter??null));
  return out;

@@ -205,7 +205,8 @@ export function evidence_header(checks: Check[]) {
 // R3: 생산분·현지 사업자 입력 상태를 한 줄로 요약한다. 확인 체크된 값만 "확인됨"으로 센다.
 export function production_summary(input: ProductionInput, review?: ProductionReview): string[] {
   const state = (entry: { value: string; confirmed: boolean }) => !entry.value.trim() ? '미입력' : entry.confirmed ? '확인됨' : '확인 전';
-  const parties = (input.local_parties ?? []).length + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
+  // 2026-12-11: 목록 방식은 첫 한 곳만 쓴다(0 또는 1명). 예전 단일 입력(importer·operator)은 그대로 센다.
+  const parties = Math.min((input.local_parties ?? []).length, 1) + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
   const address = input.manufacturer ? state(input.manufacturer.address) : '미입력';
   const items = [`제조일 ${input.manufactured_enabled===false?'표시 안 함':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
   if (input.exporter) items.push('수출자 입력됨');
