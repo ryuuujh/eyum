@@ -17,6 +17,9 @@ type AccountState = {
   // 서버(Auth)에서 확인한 사용자 고유 ID. 확인 전·로그아웃·오류이면 null. 탭별 계정 저장의 소유자 확인에 쓴다.
   user_id: string | null;
   status: "unconfigured" | "loading" | "ready" | "error";
+  // 마지막으로 확인된 계정. 같은 계정을 다시 확인하는 중 · 확인이 실패한 동안에도 남는다(login_gate가 그 계정의 탭 화면을 가린 채 유지).
+  // 로그아웃 · 인증 만료 · 다른 계정의 로그인이 들어오면 바로 null.
+  kept_user_id: string | null;
 };
 type AccountContext = AccountState & {
   sign_in: (email: string, password: string) => Promise<void>;
@@ -138,6 +141,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     profile: null,
     user_id: null,
     status: configured ? "loading" : "unconfigured",
+    kept_user_id: null,
   });
 
   // 다시 확인하는 함수는 아래 effect 안의 값(revision 등)을 쓰므로 ref로 꺼내 둔다.
@@ -148,6 +152,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     if (!configured) return;
     let revision = 0;
     let verified_user_id: string | undefined;
+    let kept_user_id: string | null = null;
+    const publish = (state: Omit<AccountState, "kept_user_id">) => {
+      if (state.user_id) kept_user_id = state.user_id;
+      set_account({ ...state, kept_user_id });
+    };
     let active = true;
 
     async function verify_user(access_token: string, request_revision: number, retried = false) {
@@ -156,12 +165,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (!active || request_revision !== revision) return;
         if (error?.status === 401 || error?.status === 403) {
           verified_user_id = undefined;
-          set_account({ profile: null, user_id: null, status: "ready" });
+          kept_user_id = null;
+          publish({ profile: null, user_id: null, status: "ready" });
           return;
         }
         if (error || !data.user) throw new Error("사용자 정보를 확인할 수 없습니다.");
         verified_user_id = data.user.id;
-        set_account({ profile: account_profile(data.user), user_id: data.user.id, status: "ready" });
+        publish({ profile: account_profile(data.user), user_id: data.user.id, status: "ready" });
       } catch {
         if (!active || request_revision !== revision) return;
         // 이미 확인된 계정의 재확인이 한 번 실패하면(잠깐의 네트워크 문제 등) 화면을 막기 전에 조용히 한 번 더 확인한다.
@@ -172,14 +182,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           return;
         }
         verified_user_id = undefined;
-        set_account({ profile: null, user_id: null, status: "error" });
+        publish({ profile: null, user_id: null, status: "error" });
       }
     }
 
     // 12/11 PR #58 리뷰: 확인 실패 화면의 [다시 시도]. 페이지를 새로 고치지 않아 탭에서 작성 중이던 내용이 남는다.
     recheck_ref.current = async () => {
       const request_revision = ++revision;
-      set_account({ profile: null, user_id: null, status: "loading" });
+      publish({ profile: null, user_id: null, status: "loading" });
       try {
         const { data, error } = await get_client().auth.getSession();
         // 토큰이 새로 발급되면 onAuthStateChange가 revision을 올리고 직접 확인하므로 여기서는 그만둔다.
@@ -187,15 +197,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (error) throw error;
         if (!data.session) {
           verified_user_id = undefined;
+          kept_user_id = null;
           write_access_cookie(undefined);
-          set_account({ profile: null, user_id: null, status: "ready" });
+          publish({ profile: null, user_id: null, status: "ready" });
           return;
+        }
+        // 그 사이 다른 계정의 세션으로 바뀌었으면 앞 계정의 탭 화면을 바로 없앤다.
+        if (kept_user_id && data.session.user.id !== kept_user_id) {
+          kept_user_id = null;
+          publish({ profile: null, user_id: null, status: "loading" });
         }
         write_access_cookie(data.session.access_token, data.session.expires_at);
         await verify_user(data.session.access_token, request_revision);
       } catch {
         if (!active || request_revision !== revision) return;
-        set_account({ profile: null, user_id: null, status: "error" });
+        publish({ profile: null, user_id: null, status: "error" });
       }
     };
 
@@ -206,11 +222,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         write_access_cookie(event === "SIGNED_OUT" ? undefined : session?.access_token, session?.expires_at);
         if (event === "SIGNED_OUT" || !session) {
           verified_user_id = undefined;
-          set_account({ profile: null, user_id: null, status: "ready" });
+          kept_user_id = null;
+          publish({ profile: null, user_id: null, status: "ready" });
           return;
         }
         if (verified_user_id !== session.user.id) {
-          set_account({ profile: null, user_id: null, status: "loading" });
+          if (kept_user_id !== session.user.id) kept_user_id = null;
+          publish({ profile: null, user_id: null, status: "loading" });
         }
         // Auth notifies subscribers under a lock. Start verification after the callback returns.
         queueMicrotask(() => void verify_user(session.access_token, request_revision));
@@ -221,7 +239,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       };
     } catch {
       // Invalid connection settings must still allow the public dashboard to render.
-      queueMicrotask(() => { if (active) set_account({ profile: null, user_id: null, status: "error" }); });
+      queueMicrotask(() => { if (active) publish({ profile: null, user_id: null, status: "error" }); });
       return () => { active = false; };
     }
   }, []);
@@ -231,6 +249,19 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       {children}
     </account_context.Provider>
   );
+}
+
+/** login_gate가 탭 화면을 감싸는 틀 (12/11 PR #58 리뷰).
+ *  같은 계정을 다시 확인하는 중이거나 확인이 실패해 탭 화면이 가려진 동안에는, 안쪽 탭에 마지막으로 확인된 계정 정보를 그대로 준다.
+ *  그래서 라벨링 · 식품 규제처럼 계정 상태가 바뀌면 편집 화면을 새로 만드는 탭도 입력을 잃지 않는다.
+ *  그동안 탭 화면은 가려져 있고 조작할 수 없다(inert). 다른 계정 · 로그아웃이면 login_gate가 이 틀을 통째로 없앤다. */
+export function KeptAccountScope({ children }: { children: ReactNode }) {
+  const live = useAccount();
+  const confirmed = live.status === "ready" && Boolean(live.user_id);
+  const [last, set_last] = useState<AccountContext | null>(confirmed ? live : null);
+  if (confirmed && (last?.user_id !== live.user_id || last?.profile !== live.profile)) set_last(live);
+  const value = confirmed ? live : last ?? live;
+  return <account_context.Provider value={value}>{children}</account_context.Provider>;
 }
 
 export function useAccount() {

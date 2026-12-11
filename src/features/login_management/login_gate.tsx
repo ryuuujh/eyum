@@ -7,19 +7,18 @@
 // - 12/11 PR #58 리뷰 ①: 로그아웃 화면을 거치지 않고 계정이 바뀌어도(다른 창에서 다른 계정으로 로그인 등) 탭 화면을 새로 만들고 서버 화면을 다시 불러온다.
 // - 12/11 PR #58 리뷰 ②: 로그인 재확인 중이거나 재확인이 실패한 동안에는 탭 화면을 없애지 않고 가려만 둔다.
 //   같은 계정으로 다시 확인되면 작성 중이던 내용이 그대로 나오고, 다른 계정이면 새로 만든다. 로그아웃하면 없앤다.
+//   가려진 동안 안쪽 탭은 마지막으로 확인된 계정 정보를 그대로 받는다(KeptAccountScope). 계정 상태에 따라 편집 화면을 새로 만드는 탭(라벨링 · 식품 규제)도 입력이 남는다.
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { has_access_cookie, useAccount } from "./account_session";
+import { has_access_cookie, KeptAccountScope, useAccount } from "./account_session";
 import { server_refresh_needed } from "./login_gate_rules";
 import { LoginCheckFailed, LoginChecking, LoginScreen } from "./login_screen";
 
 export function LoginGate({ children }: { children: ReactNode }) {
-  const { status, user_id, recheck } = useAccount();
+  const { status, user_id, kept_user_id, recheck } = useAccount();
   const router = useRouter();
   const [, start_refresh] = useTransition();
-  // 마지막으로 확인된 계정. 재확인 중 · 실패 동안에도 남겨서 그 계정의 탭 화면을 가린 채 유지한다. 로그아웃이 확인되면 null.
-  const [kept_user_id, set_kept_user_id] = useState<string | null>(null);
-  if (status === "ready" && kept_user_id !== user_id) set_kept_user_id(user_id);
+  // kept_user_id = 마지막으로 확인된 계정(account_session.tsx). 같은 계정의 재확인 중 · 실패 동안에만 남아서 그 계정의 탭 화면을 가린 채 유지한다.
   // 서버가 로그인 쿠키 없이 그린 화면이면(로그인 전이었거나 쿠키가 만료됨) 로그인이 확인된 뒤 서버 화면을 한 번 다시 불러온다.
   // undefined = 아직 안 봄. 이 effect는 계정 확인(AccountProvider effect)보다 먼저 돌아서 처음 값이 '서버가 받은 쿠키'와 같다.
   const drawn_without_cookie = useRef<boolean | undefined>(undefined);
@@ -59,7 +58,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
       )}
       {/* 처음 만들 때는 항상 보이는 상태로 만든다(가려진 채 만들면 크기를 재는 화면이 0으로 잰다). 가리는 것은 이미 만든 뒤의 재확인 때뿐 */}
       {tab_user_id && tab_user_id === server_user_id && (
-        <div key={tab_user_id} style={{ display: visible ? "contents" : "none" }} inert={!visible}>{children}</div>
+        <div key={tab_user_id} style={{ display: visible ? "contents" : "none" }} inert={!visible}><KeptAccountScope>{children}</KeptAccountScope></div>
       )}
     </>
   );
