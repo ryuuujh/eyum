@@ -166,15 +166,7 @@ export function split_sections(country: string, sections: ExportList["sections"]
   return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
 }
 
-// 저장 이력 출력 전용 워드마크. 외부 이미지 요청 없이 대시보드의 벡터 마크를 사용한다.
-export const brand_logo_name = "E:YUM";
-export const brand_logo_byline = "by Hyeyum";
-const brand_logo = `<div class="brand_logo" data-print-logo role="img" aria-label="${brand_logo_name} ${brand_logo_byline}">`
-  + `<svg class="brand_mark" viewBox="0 0 32 32" aria-hidden="true">`
-  + `<rect width="32" height="32" rx="10" fill="#185b48" />`
-  + `<path d="M8 9h4v6h8v4h-8v5H8z M20 16h4v8h-4z" fill="white" />`
-  + `<path d="M16 13c0-5 3.4-7 8.5-7-.5 4.7-3.3 7.5-8.5 7Z" fill="#b9efd7" />`
-  + `</svg><span class="wordmark_text" aria-hidden="true">${brand_logo_name}<span class="wordmark_byline">${brand_logo_byline}</span></span></div>`;
+const brand_logo = `<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM">`;
 const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 const print_css = `
 @page {
@@ -199,10 +191,7 @@ body { margin: 0; color: #18242a; font-family: ${print_font}; font-size: 9.5pt; 
 .running { display: flex; align-items: center; justify-content: space-between; padding: 6.6mm 0 2.8mm; border-bottom: .6pt solid #d3dfd7; font-size: 8pt; font-weight: 600; }
 .running span { color: #50655b; font-weight: 450; }
 h1 { margin: 9.5mm 0 4.6mm; font-size: 25pt; font-weight: 420; letter-spacing: normal; line-height: 1.13; }
-.brand_logo { display: flex; align-items: center; width: max-content; gap: 2.4mm; color: #185b48; }
-.brand_mark { width: 11.3mm; height: 11.3mm; }
-.wordmark_text { font-size: 24pt; line-height: 1; font-weight: 450; letter-spacing: -.03em; }
-.wordmark_byline { margin-left: 1.6mm; color: #53647a; font-size: 11pt; font-weight: 500; letter-spacing: normal; }
+.brand_logo { display: block; width: 44.2mm; height: 11.3mm; object-fit: contain; }
 .history { margin: 2.6mm 0 5.7mm; color: #263931; font-size: 13pt; }
 .history b { font-weight: 550; }
 .facts { display: grid; grid-template-columns: 30.5% 38.5% 31%; margin: 0; border: .6pt solid #ccdcd2; border-radius: 1.8mm; }
