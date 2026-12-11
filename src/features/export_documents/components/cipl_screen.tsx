@@ -10,11 +10,11 @@ import { account_client, useAccount } from "@/features/login_management/account_
 import { AccountChangedError, DraftChangedError, ResultConflictError, account_saves, local_saves, type DocSaves, type SharedResult } from "../document_saves";
 import { INCOTERM_CODES, address_format, country_name, dest_options, is_known, ORIGIN, POL_OPTIONS, blank_buyer, incoterm_code } from "../defaults";
 import {
-  accessory_label, accessory_lines, buyer_check, free_origin_items, is_notice, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
+  accessory_label, accessory_lines, doc_title, buyer_check, free_origin_items, is_notice, fta_on_for, fta_scope, fta_scope_changed, origin_all_foreign, origin_unknown, chosen_dest, cipl_blockers, cipl_issues, restore_gap, saved_accessory_count, dest_city, dest_default, dest_full, currency_info, doc_currency, form_data, pod_default, product_lines, round_money, terms_field, terms_place_check, type DocData,
 } from "../calc";
 import { addr_country, split_address } from "../address";
 import { match_places, usePlaces } from "../places";
-import { download_cipl_xlsx, safe_name } from "../excel_export";
+import { download_cipl_xlsx, file_base, safe_name } from "../excel_export";
 import { load_source, type SourceData } from "../source";
 import { fta_decision, load_krw_rates, needs_rates, type RatesState } from "../fta_origin";
 import { BANKS_KEY, DRAFTS_KEY, STORE_KEY, bank_of, draft_owner, load_banks, load_store, normalize_doc, save_banks, save_store, store_owner_of } from "../storage";
@@ -23,7 +23,7 @@ import { BankFields } from "./bank_section";
 import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi } from "./template_fill_panel";
 import { CiPreview, PlPreview } from "./doc_preview";
 import { DateField, MarkMissing, TextArea, TextField } from "./fields";
-import { AccessoryCard, ProductTable } from "./item_tables";
+import { AccessoryCard, PalletCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
 import { pi_price_check_after } from "../pi_import";
 import s from "../cipl.module.css";
@@ -88,6 +88,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [tpl_on, set_tpl_on] = useState(false);
   const [tpl_api, set_tpl_api] = useState<TemplateApi | null>(null);   // 업로드 양식 탭에서 [엑셀 내보내기]·[PDF 저장]이 쓰는 값
   const [print_data, set_print_data] = useState<DocData | null>(null);   // 저장본(스냅숏) 인쇄 시 그 값, 아니면 지금 화면 값
+  const [print_name, set_print_name] = useState<string | null>(null);   // 저장본 PDF 파일 이름 = 저장한 이름
   const [pdf_menu, set_pdf_menu] = useState(false);
   const toast_timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // 다른 탭이 같은 CI/PL을 고치면 이 탭은 "예전 내용"이 된다. 자동으로 받아오지 않고(다른 국가 값이 섞이지 않게)
@@ -173,10 +174,15 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (!print_mode) return;
     // PDF 파일 이름 = 문서 제목. 인쇄 창이 바로 돌아오지 않는 브라우저(파이어폭스 등)도 있어 제목은 인쇄가 끝난 뒤(afterprint) 되돌린다
     const title = document.title;
-    const done = () => { document.title = title; delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); };
+    const done = () => { document.title = title; delete document.body.dataset.printing; set_print_mode(null); set_print_data(null); set_print_name(null); };
     window.addEventListener("afterprint", done, { once: true });
     document.body.dataset.printing = "cipl";
-    document.title = `${safe_name(print_data?.inv_no || store?.doc.inv_no || "") || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode === "TPL" ? tpl_api?.file || "양식" : print_mode}`;
+    // 12/11 요청: 저장 이름과 같은 "날짜 - 국가 - 바이어 - 제품". 통합은 그대로, 개별은 " - CI" · " - PL", 다른 양식은 " - 양식 파일 이름"
+    const base = file_base(print_name ?? (store && country ? doc_title(store.doc, country, lines) : ""));
+    const part = print_mode === "BOTH" ? "" : print_mode === "TPL" ? file_base((tpl_api?.file || "양식").replace(/\.xlsx$/i, "")) : print_mode;
+    document.title = base
+      ? (part ? `${base} - ${part}` : base)
+      : `${safe_name(print_data?.inv_no || store?.doc.inv_no || "") || "HYEYUM"}_${print_mode === "BOTH" ? "CI_PL" : print_mode === "TPL" ? tpl_api?.file || "양식" : print_mode}`;
     window.print();
     return () => { window.removeEventListener("afterprint", done); document.title = title; };
   }, [print_mode, print_data, store?.doc.inv_no]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -393,7 +399,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     if (!options.length && city) {
       const places = path === "dest" ? dest_places : pod_places;
       return <TextField label={label} value={current}
-        suggest={places.length ? (typed) => match_places(places, typed) : undefined}
+        suggest={places.length ? (typed) => match_places(places, typed, 20, country) : undefined}
         onCommit={(v) => update((d) => { d[path] = dest_city(v.trim().toUpperCase(), country); d.dest_country = country; if (d.legacy_terms && terms_field(incoterm_code(d.legacy_terms)) === path) d.legacy_terms = ""; }, `CI/PL 수정: ${label}`)} />;
     }
     const list = options.includes(current) || !current ? options : [...options, current];
@@ -430,7 +436,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   async function save_draft(status: "temp" | "saved") {
     if (!saves) { show("로그인한 뒤 저장할 수 있습니다."); return; }
     const final = status === "saved";
-    const fallback = (final && editing?.title) || `${doc.inv_no || "CI/PL"} · ${country_name(country!)}`;
+    // 이름 기본값: "날짜 - 국가 - 제품" 영어로 (12/11 요청). 불러온 저장 결과를 다시 저장할 때는 그 이름
+    const fallback = (final && editing?.title) || doc_title(doc, country!, lines);
     const typed = await dialog({ title: "문서 이름", text: final ? "저장한 결과는 혜윰 팀원 모두가 조회·불러오기·수정·삭제할 수 있습니다." : "임시 저장은 이 계정에서만 보이고 본인만 이어서 작업합니다.", input: fallback, ok: final ? "다음" : "임시 저장", cancel: true });
     if (typed === null || typed === false) return;
     const title = String(typed).trim() || fallback;
@@ -580,8 +587,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
           {w.snapshot && (
             <>
-              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
-              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_mode("BOTH"); }}>저장본 PDF</button>
+              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap, w.title).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
+              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_name(w.title); set_print_mode("BOTH"); }}>저장본 PDF</button>
             </>
           )}
           <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
@@ -622,7 +629,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
 
   async function export_xlsx() {
     try {
-      const name = await download_cipl_xlsx(D);
+      const name = await download_cipl_xlsx(D, country ? doc_title(doc, country, lines) : "");
       set_store((prev) => prev && { ...prev, log: [log_entry(`엑셀 내보내기: ${name}`), ...prev.log].slice(0, 60) });
     } catch {
       void dialog({ title: "엑셀 파일 생성에 실패했습니다.", text: "네트워크 연결을 확인한 후 다시 시도하세요. 입력한 내용은 유지됩니다.", ok: "확인", cancel: false });
@@ -790,7 +797,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         </div>
       </details>
 
-      <ProductTable lines={lines} update={update} currency={doc_currency(doc)} onCurrency={(c) => void change_currency(c)} />
+      <ProductTable lines={lines} update={update} currency={doc_currency(doc)} onCurrency={(c) => void change_currency(c)} pallet_on={doc.pallet.on} />
+      <PalletCard doc={doc} lines={lines} update={update} />
       <AccessoryCard lines={acc} doc={doc} available={source.accessories_available} update={update}
         ack={doc.no_accessories_ok} saved_count={saved_acc} onRetry={reload_source}
         onAck={(v) => update((d) => { d.no_accessories_ok = v; }, v ? "이 송장은 부속물품 없이 작성 확인" : "부속물품 없이 작성 확인 취소")} />
@@ -885,7 +893,8 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         <div className={s.print_target} aria-hidden="true">
           {print_mode !== "PL" && <CiPreview d={print_data ?? D} />}
           {print_mode === "BOTH" && <div className={s.page_break} />}
-          {print_mode !== "CI" && <PlPreview d={print_data ?? D} />}
+          {/* PL은 가로 A4 (12/11 요청). CI·PL 통합이면 CI 쪽은 세로, PL 쪽만 가로 (CSS 이름 붙인 페이지 pl_land) */}
+          {print_mode !== "CI" && <div className={s.pl_land}><PlPreview d={print_data ?? D} /></div>}
         </div>,
         document.body,
       )}

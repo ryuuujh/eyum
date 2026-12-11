@@ -23,6 +23,14 @@ export type SourceProduct = {
   ctn_gross_kg: number | null;
   ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
   unit_gross_g?: number | null;   // 팩당 포장 포함 중량(g). 덜 찬 박스 총중량 = 팩 수 × 이 값 + 빈 상자 무게
+  // 팔레트 (12/11 요청: 어느 팔레트에 몇 박스, 몇 팔레트). 제품 관리 "팔레트 적재"(팔레트 1개당 박스 수) 값 그대로 (확인 상태는 보지 않음).
+  // 가로·세로·단수는 참고로만 보여 준다 (팔레트 수 계산에는 적재 박스 수만 씀)
+  pallet_ctn?: number | null;
+  pallet_size_cm?: { l: number | null; w: number | null } | null;
+  pallet_layers?: number | null;
+  // 팔레트 자체(빈 팔레트) 높이 cm · 무게 kg (12/11 제품 관리 packs.pallet.h_cm · weight_kg). CI/PL 팔레트 칸을 비우면 이 값
+  pallet_h_cm?: number | null;
+  pallet_kg?: number | null;
 };
 
 /** 부속물품 탭에서 "수출 선택"한 옵션 */
@@ -106,6 +114,9 @@ export type CiplDoc = {
   currency: string;                              // CI 통화 (단가·금액 모두 이 통화, 기본 USD)
   items: Record<string, ItemEntry>;              // 제품 code → 박스 수·단가
   accessories: Record<string, AccessoryEntry>;   // 부속물품 option_id → 수량(PCS)·단가
+  // 팔레트로 선적 (12/11 요청): on이면 PL CBM을 팔레트 부피(가로 × 세로 × 적재 높이)로, 팔레트 무게를 G.W에 더한다.
+  // l·w: 팔레트 크기(cm, 비우면 제품 관리 팔레트 크기), h: 빈 팔레트 높이(cm), kg: 빈 팔레트 1개 무게. 송장마다 따로
+  pallet: PalletInfo;
   acc_boxes: number;   // 부속물품을 섞어 담는 박스 수 (45×30×30cm, 기본 1, 12/08). 부속물품 품목별 박스는 없음
   // FTA 원산지신고 문안을 켠 협정 이름 (예: "한-EU FTA"). null = 끔 (기본, 담당자가 원산지 기준 확인 후 켬. #39 6차 리뷰 C2).
   // 협정 이름으로 저장해 수출국을 바꿔 협정이 달라지면 자동으로 꺼진다 — 같은 협정 안(프랑스 → 독일)에서는 유지 (#39 7차 리뷰 ②). 송장·초안마다 따로
@@ -115,6 +126,8 @@ export type CiplDoc = {
 };
 
 import type { DocData } from "./calc";
+
+export type PalletInfo = { on: boolean; l: number | null; w: number | null; h: number | null; kg: number | null };
 
 export type RestoreMissing = { kind: "product" | "accessory"; id: string; name: string };
 

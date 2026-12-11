@@ -155,7 +155,7 @@ export function build_declaration({ doc, country, lines, acc, cipl_blocked }: De
   const D = form_data(doc, country, lines, acc);
   const total = Math.round(D.ci.reduce((a, x) => a + x.amt, 0) * 100) / 100;
   const cur = currency_info(D.currency);   // CI 통화 (CI/PL 단가 머리글에서 고름, #20 리뷰: KRW 송장이 USD로 나옴)
-  const gw = Math.round(D.pl.reduce((a, x) => a + x.gw, 0) * 100) / 100;
+  const gw = Math.round((D.pl.reduce((a, x) => a + x.gw, 0) + (D.pallet_kg ?? 0)) * 100) / 100;   // 팔레트 적재 시 빈 팔레트 무게 포함 (PL TOTAL G.W와 같게, 12/11)
   const boxes = D.pl.reduce((a, x) => a + (Number(x.box) || 0), 0);
   const gaps = { c1: [] as string[], c2: [] as string[], lan: [] as string[] };
   if (cipl_blocked) { gaps.c1.push("CI/PL 저장 막힘 (금액·수량)"); gaps.c2.push("CI/PL 저장 막힘 (중량·포장)"); gaps.lan.push("CI/PL 저장 막힘 (란 값)"); }

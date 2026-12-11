@@ -22,7 +22,7 @@ async function workbook_origins(data) {
     await download_cipl_xlsx(data);
     const excel=await load_exceljs(), wb=new excel.Workbook();
     await wb.xlsx.load(await xlsx.arrayBuffer());
-    return [['CI','D8'],['PL','F9']].map(([sheet,cell])=>wb.getWorksheet(sheet).getCell(cell).text.split('COUNTRY OF ORIGIN: ')[1].split('\n')[0]);
+    return [['CI','D8'],['PL','H9']].map(([sheet,cell])=>wb.getWorksheet(sheet).getCell(cell).text.split('COUNTRY OF ORIGIN: ')[1].split('\n')[0]);
   } finally {
     globalThis.document=original.doc; globalThis.setTimeout=original.time; URL.createObjectURL=original.url;
   }

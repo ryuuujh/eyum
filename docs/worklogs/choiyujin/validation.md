@@ -1260,3 +1260,294 @@
 - 수행 방법: 원격 모든 브랜치와 열린 PR(#48·#51·#52)의 `supabase/migrations` 파일 이름 조회, 저장소 안 참조 검색, 일반 Node 조건 `tests/*_test.mts` 전체
 - 관찰한 결과: 20261210으로 시작하는 파일은 #51 `20261210000100_eyum_member_names.sql`과 우리 파일뿐. 바꾼 뒤 우리 파일 이름을 가리키는 곳은 작업 기록의 지난 항목만 남음(당시 기록이라 그대로 둠). 일반 Node 조건 전체 495건 중 통과 494·건너뜀 1·실패 0
 - 미검증: 팀 DB 적용(문법·RLS) — DB 담당 적용 대상
+
+## 2026-12-11 / 수출 제품 팔레트 구성
+
+- 수행 방법: `node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/pallet_plan_1211_test.mts` (새 시험 4건), 기존 CI/PL 시험 `qa_pl_weight_test`·`cipl_walkthrough_test`·`qa_packing_zero_test`, `npx tsc --noEmit`, `eslint src/features/export_documents`
+- 관찰한 결과: 새 시험 4건 통과 — 91박스·팔레트당 40 → #1–#2 40 CTN(640 EA) + #3 11 CTN(168 EA, 덜 참), 다음 제품 #4부터 / 20박스·팔레트당 10·마지막 박스 4개 → #1 160 EA, #2 148 EA / 적재 미등록·확인 필요 제품은 계산 제외 + 이유 / 통로에서 확인됨일 때만 적재 박스 수를 읽음. 기존 시험 7건 통과, 타입 검사·eslint 오류 0
+- 미검증: 브라우저 화면(표 폭·Pallet 칸 모양), 실제 팀 DB 제품의 팔레트 적재 값으로 확인
+
+## 2026-12-11 / 팔레트 적재 '확인 필요' 없애기
+
+- 수행 방법: 팀 DB 읽기 조회(`product_export.pallet_ctn_count`, `field_status`), 개발 서버 기록, `npm run typecheck`, `eslint src/features/export_documents`, `node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/pallet_plan_1211_test.mts tests/qa_pl_weight_test.mts tests/cipl_walkthrough_test.mts tests/qa_packing_zero_test.mts`
+- 관찰한 결과: 팔레트 적재가 있는 4개 제품(컵또떡·컵또·컵또떡2·또떡GF, 모두 28) 상태가 모두 needs_check였음. 수정 후 타입 검사 통과, eslint 오류 0, 시험 11건 통과·실패 0. `product_form.tsx`는 git 기준 원래대로
+- 후속(`no_check`): 타입 검사 통과, eslint 오류 0, 제품·팔레트·CI/PL 시험 78건 통과·실패 0
+- 미검증: 브라우저 제품 상세에서 '확인 필요' 사라짐, 서류 탭에서 위 제품의 Pallet 칸·팔레트 구성 표시
+
+## 2026-12-11 / 팔레트에 제품 섞기
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents tests/pallet_plan_1211_test.mts`, `node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/pallet_plan_1211_test.mts tests/qa_pl_weight_test.mts tests/cipl_walkthrough_test.mts tests/qa_packing_zero_test.mts`
+- 관찰한 결과: 새 시험 — A(적재 40)·50박스, B(20)·30박스, C(10)·6박스 → #1 A 40, #2 B 20, #3 A 10 + B 10 + C 2(0.05 남아 덜 참), #4 C 4, 총 4 PLT, C 번호 "#3–#4". 기존 91박스 예시는 #1–#2 A, #3 B, #4 A 11(168 EA). 시험 12건 통과·실패 0, 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 팔레트 구성 표(혼합 줄 rowSpan 모양)
+
+## 2026-12-11 / 팔레트 구성 가독성
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, 팔레트·CI/PL 시험, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 적재율 시험 추가(#1 100 · #2 100 · #3 95 · #4 40%), 시험 12건 통과·실패 0, 타입 검사 통과, eslint 오류 0, 페이지 200·컴파일 오류 없음
+- 미검증: 브라우저 화면 모양(로그인 필요해 직접 못 봄)
+
+## 2026-12-11 / PL에 팔레트 구성
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, `tests/pallet_plan_1211_test.mts`(엑셀 PL 시트를 만들어 exceljs로 다시 읽음), 전체 `node --import ./tests/ts_resolve_hook.mjs --test tests/*_test.mts`
+- 관찰한 결과: pl_pallets — A(적재 40·50박스, 110×110)·B(20·30박스) → #1 A 40/640, #2 B 20/320, #3 혼합 A 10/160 + B 10/160(크기 110×110). 엑셀 PL에 "PALLET DETAILS (Total: 3 Pallets)", 머리글 7칸, "Mixed pallet"·"#3". 전체 822건 중 통과 806·건너뜀 16·실패 0, 타입 검사 통과, eslint 오류 0
+- 미검증: 브라우저 PL 미리보기·PDF 인쇄 모양(쪽 넘김 포함), 엑셀 파일을 엑셀 프로그램에서 연 모양
+
+## 2026-12-11 / 수출 제품 표 Pallet 칸 정렬
+
+- 수행 방법: `npx tsc --noEmit`, `eslint item_tables.tsx`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입 오류 0, eslint 오류 0, 페이지 200
+- 미검증: 브라우저 화면 모양
+
+## 2026-12-11 / PL 제품 Pack에 EA, Box에 CTNS
+
+- 수행 방법: 타입 검사, eslint, 전체 `tests/*_test.mts`
+- 관찰한 결과: 엑셀 PALLET DETAILS Pack 640 칸 서식 `#,##0 "EA"`, Box 40 칸 서식 `#,##0 "CTNS"`. 전체 822건 중 통과 806·건너뜀 16·실패 0, 타입·eslint 오류 0
+- 미검증: 브라우저 PL 미리보기·PDF, 엑셀 프로그램에서 연 모양
+
+## 2026-12-11 / 수출 제품 표 입력칸 폭
+
+- 수행 방법: `npx tsc --noEmit`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입 오류 0, 페이지 200
+- 미검증: 브라우저에서 칸 폭·여섯 자리 숫자·소수 단가가 잘리지 않는지
+
+## 2026-12-11 / 수출 제품 표 칸 간격
+
+- 수행 방법: `npx tsc --noEmit`, `eslint item_tables.tsx`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 칸 간격, 좁은 화면에서 가로 스크롤
+- 후속(머리글·TOTAL·박스 종류 줄 오른쪽 끝 맞춤): `npx tsc --noEmit`·eslint 오류 0, 페이지 200. 미검증: 브라우저 정렬 모양
+- 후속(입력칸 안 숫자 정렬): `npx tsc --noEmit`·eslint 오류 0, 페이지 200, `marginRight: -9` 남은 곳 0. 미검증: 브라우저 정렬 모양
+
+## 2026-12-11 / PL 단위는 TOTAL에만
+
+- 수행 방법: 타입 검사, eslint, 전체 `tests/*_test.mts`
+- 관찰한 결과: 엑셀 PALLET DETAILS Box·Pack 서식 `#,##0`, TOTAL만 CTNS·EA 서식. 전체 822건 중 통과 806·건너뜀 16·실패 0, 타입·eslint 오류 0
+- 미검증: 브라우저 PL 미리보기·PDF, 엑셀 프로그램에서 연 모양
+
+## 2026-12-11 / 팔레트 구성 표를 수출 제품 표에 녹이기
+
+- 수행 방법: `npx tsc --noEmit`, `eslint src/features/export_documents`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 Pallet 칸 여러 줄 모양·마우스 설명
+
+## 2026-12-11 / 팔레트 번호 순서와 팔레트별 PL
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents tests/pallet_plan_1211_test.mts`, `tests/pallet_plan_1211_test.mts`(fresh_doc으로 form_data → 엑셀 PL 시트를 다시 읽음), 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: 이어 채움 — A(적재 40) 91박스·B(50) 50박스 → #1–#2 A 40, #3 A 11 + B 36, #4 B 14 / A 50·B 30·C 6(적재 40·20·10) → #1 A 40, #2 A 10 + B 15, #3 B 15 + C 2(95%), #4 C 4. 팔레트별 PL — #1–#2 A 80/1280, #3(3줄 병합) A 10/152(9/144 + 1/8) + B 15/240, #4 B 15/240, "-" C 2/32, pallet_total 4, Box·Pack 합계는 지금 형식과 같음, 팔레트 적재가 없으면 pl_by_pallet 없음. 엑셀 A22 "Pallet No.", A열 #1–#2 · #3 · #4 · -, A24:A26 병합, TOTAL "4 PLT". 전체 822건 중 통과 806·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 PL 미리보기·PDF 모양, 엑셀 프로그램에서 연 모양
+
+## 2026-12-11 / 단위 EA 통일 · PL Box·Pks/box 자리
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, CI/PL 관련 시험(react-server 조건) 79건, 전체 `tests/*_test.mts`
+- 관찰한 결과: 타입·eslint 오류 0, CI/PL 관련 79건 통과, 전체 822건 중 통과 806·건너뜀 16·실패 0
+- 미검증: 브라우저 CI/PL 미리보기·PDF, 엑셀 프로그램에서 연 열 순서·병합 모양(부속물품 혼합 박스 Box 병합이 F열로 옮겨진 것 포함)
+
+## 2026-12-11 / 수출 제품 표 Pallet를 Box 앞으로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저에서 본 열 간격·정렬
+
+## 2026-12-11 / Pallet 칸 한 줄로
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저에서 본 한 줄 모양·마우스 설명
+
+## 2026-12-11 / 수출 제품 표 열 간격
+
+- 수행 방법: `npm run typecheck`, `eslint src/features/export_documents`, 개발 서버 `/export_documents` 요청
+- 관찰한 결과: 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저에서 본 실제 간격
+
+## 2026-12-11 / 팔레트별 PL 품목 No. · GF 중량 검사
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_plan_1211_test.mts`(엑셀 B22 "No.", C22 품명, B열 1·1·2·2·3), `tests/weight_conflict_1211_test.mts`, CI/PL 관련 시험(react-server 조건), 전체 `tests/*_test.mts`, 제품 관리 값 읽기 전용 조회
+- 관찰한 결과: 또떡GF DB 값이 컵또떡과 같음(순 1.76·총 3.58·개당 180g·45×30×30). 처음 ①도 저장을 막게 했더니 기존 시험 7건(가상 제품 100g × 10인데 순중량 2kg)이 막혀 ①은 안내로 바꿈. CI/PL 관련 82건 통과, 전체 825건 중 통과 809·건너뜀 16·실패 0, 타입·eslint 오류 0
+- 미검증: 브라우저 누락 카드 문구, 팔레트별 PL 미리보기·PDF·엑셀 프로그램 모양
+
+## 2026-12-11 / 팔레트로 선적 (팔레트 CBM·무게)
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_ship_1211_test.mts`(form_data → 엑셀 PL 다시 읽기), CI/PL 관련 시험(react-server 조건), 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: 120×100 팔레트·빈 높이 15·무게 20, 박스 40×30×20 — A 80박스(적재 40, 한 단 9개 → 5단) #1–#2 120×100×115 · 2.76 CBM, B 10박스(적재 20 · 4단 → 한 단 5개, 2단) #3 120×100×55 · 0.66, 빈 팔레트 줄 #1–#3 G.W 60, G.W 합계 = 끈 상태 + 60, 끄면 박스 CBM 1.92·0.24. 엑셀 I·J열 팔레트 값, 빈 팔레트 줄 H·K "-", TOTAL CBM 3.42. 높이·무게 비움 → "팔레트 정보 미입력: 빈 팔레트 높이, 팔레트 1개 무게", 박스 크기 없음 → 높이 계산 불가. CI/PL 관련 94건 통과, 전체 828건 중 통과 812·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 팔레트 카드 입력·표시, PL 미리보기·PDF, 엑셀 프로그램에서 연 병합 모양, 업로드 양식에 빈 팔레트 줄이 들어간 모양
+
+## 2026-12-11 / PL Box를 팔레트 1개당으로
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_plan_1211_test.mts`·`tests/pallet_ship_1211_test.mts`(엑셀 다시 읽기), CI/PL 관련 시험, 전체 `tests/*_test.mts`
+- 관찰한 결과: 엑셀 F22 "Box / PLT", #1–#2 (2 PLT) 줄 F23 = 40, H23 수식 `2*F23*G23`, TOTAL Box 수식 `SUM(F23:F28)+1*F23` 결과 122(지금 형식 합계와 같음). CI/PL 관련 94건 통과, 전체 828건 중 통과 812·건너뜀 16·실패 0, 타입·eslint 오류 0
+- 미검증: 브라우저 PL 미리보기·PDF, 엑셀 프로그램에서 연 모양(Pallet No. 칸 줄바꿈 포함)
+
+## 2026-12-11 / 팔레트 적재 체크를 수출 제품 제목 줄로
+
+- 수행 방법: `npm run typecheck`, eslint, CI/PL 관련 시험, 개발 서버 `/export_documents`
+- 관찰한 결과: 타입·eslint 오류 0, CI/PL 관련 94건 통과, 페이지 200
+- 미검증: 브라우저 제목 줄 체크 위치·카드 열림
+
+## 2026-12-11 / 팔레트 적재를 끄면 팔레트 표시 모두 빼기
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_plan_1211_test.mts`(켬 → 팔레트별 PL, 끔 → 팔레트 적재가 있어도 지금 형식), CI/PL 관련 시험, 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: CI/PL 관련 94건 통과, 전체 828건 중 통과 812·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저에서 체크를 끄고 켤 때 Pallet 칸이 빠지고 생기는 모습
+
+## 2026-12-11 / 팔레트 체크 시 바로 팔레트 Dimension · Pallet No. 줄바꿈 · Box/PLT
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_ship_1211_test.mts`(높이·무게 비움 → 120×100×100 · 2.4 / 120×100×40 · 0.48, 빈 팔레트 줄 없음, 저장 막힘), `tests/pallet_plan_1211_test.mts`(Pallet No. "#1–#2\n(2 PLT)", 엑셀 F22 "Box/PLT"), CI/PL 관련 시험, 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: CI/PL 관련 95건 통과, 전체 829건 중 통과 813·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 PL 미리보기·PDF, 엑셀 프로그램에서 Pallet No. 칸 줄바꿈 모양
+
+## 2026-12-11 / 팔레트 적재 글씨 크기
+
+- 수행 방법: `tsc --noEmit`
+- 관찰한 결과: 타입 오류 0
+- 미검증: 브라우저에서 본 크기
+
+## 2026-12-11 / HS Code–Pallet 간격
+
+- 수행 방법: 값 변경 확인(grep)
+- 관찰한 결과: `PALLET_CELL` paddingLeft 24
+- 미검증: 브라우저에서 본 간격
+
+## 2026-12-11 / PL 중량 머리글
+
+- 수행 방법: `npm run typecheck`, CI/PL 관련 시험(react-server 조건)
+- 관찰한 결과: 타입 오류 0, 95건 통과
+- 미검증: 미리보기·PDF·엑셀 프로그램에서 머리글 줄바꿈 모양
+
+## 2026-12-11 / 팔레트별 PL No. 칸 너비
+
+- 수행 방법: `npm run typecheck`, eslint, CI/PL 관련 시험
+- 관찰한 결과: 타입·eslint 오류 0, 95건 통과
+- 미검증: 미리보기·PDF·엑셀 프로그램에서 본 너비와 위쪽 칸 줄바꿈
+
+## 2026-12-11 / Box/plt
+
+- 수행 방법: `npm run typecheck`, 팔레트 시험 2파일
+- 관찰한 결과: 타입 오류 0, 10건 통과(엑셀 F22 "Box/plt")
+- 미검증: 미리보기·PDF 모양
+
+## 2026-12-11 / PL에서 팔레트 줄 빼기
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_ship_1211_test.mts`(form_data → 엑셀 다시 읽기), CI/PL 관련 시험, 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: 팔레트 20kg — #1–#2 G.W 286.4 + 40 = 326.4, #3 35.8 + 20 = 55.8, 팔레트 줄 없음(엑셀 B25 빈칸), TOTAL G.W = 끈 상태 + 60, 업로드 양식용 줄 G.W 합계 같음. CI/PL 관련 95건 통과, 전체 829건 중 통과 813·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 미리보기·PDF·엑셀 프로그램 모양
+
+## 2026-12-11 / 팔레트 무게는 TOTAL G.W에만
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_ship_1211_test.mts`(form_data → 엑셀 다시 읽기, build_declaration 총중량), CI/PL 관련 시험, 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: 품목 G.W 286.4·35.8 그대로, pallet_kg 60, 엑셀 TOTAL G.W 수식 `SUM(L23:L24)+60` 결과 382.2, 수출신고서 총중량 켬 382.20 · 끔 322.20, 팔레트 무게 미입력이면 더하지 않음. CI/PL 관련 96건 통과, 전체 830건 중 통과 814·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 미리보기·PDF·엑셀 프로그램 모양, 업로드 양식 합계 G.W
+
+## 2026-12-11 / TOTAL 단위를 단위 줄로 통일
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_ship_1211_test.mts`(엑셀 단위 줄 F·H·J·K·L, TOTAL F 서식), CI/PL 관련 시험, 전체 `tests/*_test.mts`
+- 관찰한 결과: 단위 줄 CTNS · EA · CBM · KGS · KGS, TOTAL Box 서식 `#,##0`. CI/PL 관련 96건 통과, 전체 830건 중 통과 814·건너뜀 16·실패 0, 타입·eslint 오류 0
+- 미검증: 미리보기·PDF·엑셀 프로그램 모양
+
+## 2026-12-11 / 팔레트별 PL 품명 칸 좁히기
+
+- 수행 방법: `npm run typecheck`, CI/PL·팔레트·양식 시험
+- 관찰한 결과: 타입 오류 0, 25건 통과
+- 미검증: 미리보기·PDF·엑셀 프로그램에서 본 너비, 위쪽 선적 정보 칸 줄바꿈
+
+## 2026-12-11 / 팔레트별 PL 칸 배치 50:50 · 머리글 대소문자
+
+- 수행 방법: `npm run typecheck`, eslint, `tests/pallet_plan_1211_test.mts`(엑셀 A2:G7 · H2:L2 · D16:G16 병합, 왼쪽 7칸 너비 합 = 오른쪽 5칸, 머리글 D22~H22, I22 → H22 병합, Pack 수식 2*E23*F23, TOTAL Box SUM(E23:E28)+1*E23), `tests/pallet_ship_1211_test.mts`(Dimension H:I, 단위 줄 E·G·J·K·L), CI/PL 관련 시험, 전체 `tests/*_test.mts`, 개발 서버 `/export_documents`
+- 관찰한 결과: CI/PL 관련 96건 통과, 전체 830건 중 통과 814·건너뜀 16·실패 0, 타입·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 미리보기·PDF·엑셀 프로그램에서 본 배치(테두리·줄바꿈 포함)
+
+## 2026-12-11 / PL 머리글 Box → CTN
+
+- 수행 방법: `npm run typecheck`, CI/PL 관련 시험(엑셀 E22 · F22 머리글)
+- 관찰한 결과: 타입 오류 0, 96건 통과
+- 미검증: 미리보기·PDF 모양
+
+## 2026-12-11 / 화면 수출 제품 표 머리글 CTN
+
+- 수행 방법: `tsc --noEmit`
+- 관찰한 결과: 타입 오류 0
+- 미검증: 브라우저 표 머리글 모양
+
+## 2026-12-11 / 외부 2차 검토 반영
+
+- 수행 방법: DB 읽기 조회(products·product_export), `tsc --noEmit`, CI/PL 관련 시험, 전체 시험, 페이지 요청
+- 관찰한 결과: 또떡GF·컵또떡 product_export 포장값 동일. 새 시험(혼합 팔레트 9+1+18 = 4단, 박스 높이 다르면 따로, 엑셀 E23 값 40·표시 `#,##0" × 2"`, 팔레트 무게 내역 줄, GF 저장 막힘 3개) 통과. CI/PL 관련 97건 통과, 전체 831건 중 통과 815·건너뜀 16·실패 0, 타입 오류 0, 페이지 200. 처음엔 순중량 5% 부족도 막았다가 샘플 제품(166g × 16 = 2.66kg, 박스 2.4kg)이 막혀 20%로 바꿈
+- 미검증: 브라우저 미리보기·PDF·엑셀 프로그램에서 본 "28 × 3"·내역 줄 모양, 실제 GF 송장 다시 만든 결과
+
+## 2026-12-11 / 수출 제품 표 HS Code–Pallet 간격
+
+- 수행 방법: `tsc --noEmit`
+- 관찰한 결과: 타입 오류 0
+- 미검증: 브라우저 표 간격
+
+## 2026-12-11 / PL Pks/CTN · Pack 오른쪽, "28 × 3" 뺌
+
+- 수행 방법: `tsc --noEmit`, CI/PL 관련 시험(엑셀 F7 · G2 · F16 병합, 왼쪽 6열 = 오른쪽 6열 너비, E23 표시 형식 `#,##0`)
+- 관찰한 결과: 타입 오류 0, 97건 통과
+- 미검증: 미리보기·PDF·엑셀 프로그램에서 본 배치
+
+## 2026-12-11 / 제품 관리 빈 팔레트 높이·무게 연결
+
+- 수행 방법: origin/feature/products의 share.ts에서 필드 이름 확인(h_cm · weight_kg), `tsc --noEmit`, CI/PL 관련 시험(통로 읽기 3경우, 송장 칸 비움 → 제품 값 15cm · 20kg로 높이 115/55 · pallet_kg 60 · 저장 막힘 없음, 송장 값 우선, 제품마다 무게 다르면 첫 값 + 안내), 전체 시험
+- 관찰한 결과: CI/PL 관련 99건 통과, 전체 833건 중 통과 817 · 건너뜀 16 · 실패 0, 타입 · eslint 오류 0
+- 미검증: 실제 제품 관리 통로(feature/products 병합 후), 브라우저 팔레트 카드 문구
+
+## 2026-12-11 / PL TOTAL 단위 · SIGNED BY, 나라별 도착지 후보
+
+- 수행 방법: places API 요청(스크립트 실행 전후), `tsc --noEmit`, CI/PL 관련 시험(엑셀 TOTAL 표시 형식 · 단위 줄 · 내역 줄 없음), 전체 시험
+- 관찰한 결과: 실행 전 jp · us · vn 모두 available:false · 빈 목록, 실행 후 jp 항구 목록 응답. 타입 · eslint 오류 0, CI/PL 관련 99건 통과, 전체 833건 중 통과 817 · 건너뜀 16 · 실패 0
+- 미검증: 브라우저에서 나라를 바꾼 뒤 후보 표시, 엑셀 프로그램에서 TOTAL · SIGNED BY 모양
+
+## 2026-12-11 / 도착지·양하항 빈 칸 후보
+
+- 수행 방법: `tests/places_1211_test.mts` 4건(빈 칸 유명한 곳 순서·목록 없는 나라 순서·입력 순서·코드 검색·유명한 곳 이름이 실제 UN/LOCODE 목록에 모두 있음), `tsc --noEmit`, eslint, 전체 시험
+- 관찰한 결과: 4건 통과. 타입·eslint 오류 0. 전체 837건 중 통과 821 · 건너뜀 16 · 실패 0
+- 미검증: 브라우저에서 빈 칸 클릭 시 목록이 열리는지
+
+## 2026-12-11 / PL 열 너비·머리글 통일·계산 설명
+
+- 수행 방법: `tsc --noEmit`, eslint, CI/PL 관련 시험(엑셀 머리글 · 열 너비 · 계산 설명 문구 — 팔레트 CBM/Dimension/N.W., 박스 CBM, 덜 찬 박스 N.W./G.W.), 전체 시험, 페이지 요청
+- 관찰한 결과: 타입 · eslint 오류 0, CI/PL 관련 100건 통과, 전체 838건 중 통과 822 · 건너뜀 16 · 실패 0, 페이지 200
+- 미검증: 브라우저에서 칸을 눌렀을 때 설명 상자 위치·모양, 엑셀 프로그램에서 본 열 너비
+
+## 2026-12-11 / 팔레트 적재를 끈 PL 엑셀 비율·열 너비
+
+- 수행 방법: `tsc --noEmit`, 새 시험(지금 형식 엑셀 병합 칸 F7 · G2 · L2 · C16 · F16, 머리글, 열 최소 너비, 위쪽 왼쪽 비율 44~50%), 전체 시험
+- 관찰한 결과: 처음 실행에서 검토자 시험 3건이 PL!F9(Remarks)를 읽다 실패 → 칸이 G9로 옮겨진 것이라 주소만 고침. 이후 pallet_ship 9건 통과, 전체 839건 중 통과 823 · 건너뜀 16 · 실패 0, eslint 오류 0
+- 미검증: 엑셀 프로그램에서 본 모양
+
+## 2026-12-11 / 엑셀 머리글 잘림 방지·지금 형식 PL 배치·화면 TOTAL 줄바꿈
+
+- 수행 방법: 표본 데이터로 계산 너비 출력("Dimension (CM)" 20.2 · "12,345.67 KGS" 18.6 · "Q'TY/CTN" 13.8 필요), 시험(지금 형식 엑셀 22행 머리글 · 26행 TOTAL 글자 폭 ≤ 열 너비, 병합 칸 G7 · H2 · L2 · D16 · G16, 위쪽 비율), `tsc --noEmit`, eslint, 전체 시험
+- 관찰한 결과: 처음엔 반올림으로 Dimension 열이 필요 폭보다 0.005 좁아 실패 → 올림으로 고침. 검토자 시험 3건 Remarks 칸 주소 실패 → H9로. 이후 전체 839건 중 통과 823 · 건너뜀 16 · 실패 0, 타입 오류 0
+- 미검증: 엑셀 프로그램에서 실제 글자가 안 잘리는지(글자 폭 추정), 브라우저 화면 TOTAL 칸
+
+## 2026-12-11 / 저장 문서 이름 기본값
+
+- 수행 방법: `tests/doc_title_1211_test.mts` 2건, `tsc --noEmit`, eslint, 전체 시험
+- 관찰한 결과: 2건 통과("2026-12-20 - FRANCE - TOTTEOK GF, CUP-TOTTEOK", 수량 0 제품 제외, 날짜 없으면 오늘, 넷 이상 "+1"). 전체 841건 중 통과 825 · 건너뜀 16 · 실패 0, 타입 · eslint 오류 0
+- 미검증: 브라우저 저장 창
+
+## 2026-12-11 / 엑셀 복구 창 조사 · PL 가로
+
+- 수행 방법: 생성 엑셀 XML 검사 스크립트(병합 겹침 · ht ≤ 409 · width ≤ 255 · NaN/Infinity/undefined · 행·칸 순서), exceljs 제어 문자 처리 확인, 시험(PL 시트 landscape · CI portrait), `tsc --noEmit`, 전체 시험
+- 관찰한 결과: 검사한 파일 18개 모두 문제 없음, exceljs는 \u000b 같은 제어 문자를 지움. 전체 841건 중 통과 825 · 건너뜀 16 · 실패 0, 타입 · eslint 오류 0
+- 미검증: Excel 프로그램에서 실제 복구 창 원인(재현 못 함), 브라우저 PDF 가로 저장(Chrome · Edge 이름 붙인 페이지)
+
+## 2026-12-11 저장 문서 이름에 바이어 추가
+
+- 확인 방법: `tests/doc_title_1211_test.mts`(바이어 있을 때·없을 때), `tsc --noEmit`
+- 관찰한 결과: 시험 2건 통과, 타입 오류 0
+- 미검증: 브라우저에서 저장 창 기본 이름 직접 확인
+
+## 2026-12-11 엑셀·PDF 파일 이름도 문서 이름으로
+
+- 확인 방법: `tests/doc_title_1211_test.mts`에 `file_base` 시험 추가, `tsc --noEmit`, eslint, 전체 시험
+- 관찰한 결과: 전체 842건 중 통과 826 · 건너뜀 16 · 실패 0, 타입 · eslint 오류 0
+- 미검증: 브라우저에서 실제 내려받은 엑셀 파일 이름, 인쇄 창 PDF 기본 이름
+
+## 2026-12-11 엑셀 복구 창 원인 수정
+
+- 확인 방법: Excel 16(COM, 숨김 창)으로 다운로드 파일·생성 파일 열기와 임시 폴더 복구 기록(error*.xml) 확인, 빈 조각 유무 비교 파일, `tests/excel_repair_1211_test.mts`(빈 새 문서·제품 있는 문서), 전체 시험, eslint
+- 관찰한 결과: 고치기 전 3개 파일 모두 일반 열기 실패·복구 기록 1건. 고친 뒤 팔레트 켬·끔·빈 새 문서 3개 모두 정상 열림, 복구 기록 0. 새 시험은 고치기 전 코드에서 실패, 고친 뒤 통과. 전체 844건 중 통과 828 · 건너뜀 16 · 실패 0, eslint 오류 0
+- 미검증: 브라우저에서 내려받은 실제 파일(같은 코드로 만든 파일은 확인), 다른 양식 채우기 결과 파일

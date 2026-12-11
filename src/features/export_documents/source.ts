@@ -9,6 +9,7 @@ type Field = { doc_key: string | null; field: string; raw: unknown; usable?: boo
 type Packs = {
   unit: { net_content: number | null; net_unit: string | null; gross_g?: number | null };
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null };
+  pallet?: { l_cm: number | null; w_cm: number | null; layers: number | null; ctn_count: number | null };
 };
 type SharedProduct = { code: string; name_ko: string; fields: Field[]; packs: Packs };
 type SharedAccessory = { option_id: string; name_ko: string; option_name: string | null; fields: Field[]; packs?: Packs };
@@ -57,6 +58,27 @@ export function to_source_product(p: SharedProduct): SourceProduct {
     ctn_gross_kg: confirmed(p.fields, "ctn_gross_kg") ? p.packs.outer.gross_kg : null,
     ctn_size_cm: confirmed(p.fields, "ctn_size") ? p.packs.outer.size_cm : null,
     ...origin_of(p.fields),
+    ...pallet_of(p),
+  };
+}
+
+/**
+ * 팔레트 (12/11 요청): 팔레트 1개당 박스 수는 제품 관리 "팔레트 적재" 값을 그대로 쓴다.
+ * 12/11 후속 요청: 확인 상태(확인됨·확인 필요)는 보지 않는다 — 선택 칸이라 제품 관리에 확인 체크가 없어 '확인 필요'를 풀 수 없었음.
+ * 가로·세로·단수는 적재 박스 수를 쓸 때만 참고로 같이 보여 준다
+ */
+function pallet_of(p: SharedProduct): Pick<SourceProduct, "pallet_ctn" | "pallet_size_cm" | "pallet_layers" | "pallet_h_cm" | "pallet_kg"> {
+  // h_cm · weight_kg는 제품 관리 통로에 12/11 추가(빈 팔레트 높이·무게). 예전 통로에는 없어서 없으면 null
+  const pal = p.packs.pallet as (SharedProduct["packs"]["pallet"] & { h_cm?: number | null; weight_kg?: number | null }) | undefined;
+  const pos = (v: unknown) => { const x = number(v); return x != null && x > 0 ? x : null; };
+  const count = number(pal?.ctn_count ?? field_of(p.fields, "pallet_ctn_count")?.raw);
+  const ok = count != null && count > 0 && Number.isInteger(count);
+  return {
+    pallet_ctn: ok ? count : null,
+    pallet_size_cm: ok && (pal?.l_cm || pal?.w_cm) ? { l: pal?.l_cm ?? null, w: pal?.w_cm ?? null } : null,
+    pallet_layers: ok ? pal?.layers ?? null : null,
+    pallet_h_cm: ok ? pos(pal?.h_cm) : null,
+    pallet_kg: ok ? pos(pal?.weight_kg) : null,
   };
 }
 

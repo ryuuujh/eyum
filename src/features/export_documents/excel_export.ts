@@ -3,6 +3,7 @@
 import type { Border, CellRichTextValue, CellValue, Worksheet } from "exceljs";
 import { currency_info, type DocData } from "./calc";
 import { decl_lines } from "./fta_origin";
+import { ci_widths, pl_widths } from "./col_widths";
 
 const XV = { name: "Verdana", size: 10 };
 const THIN: Partial<Border> = { style: "thin" };
@@ -17,6 +18,8 @@ const whole = (v: number, dp: number) => Math.abs(v * 10 ** dp - Math.round(v * 
 const FMT_INT = "#,##0";
 const FMT_2 = "#,##0.00";
 const FMT_3 = "0.000";
+// TOTAL 칸은 숫자와 단위를 한 칸에 한 줄로 (12/11 요청: "76 CTNS" · "1,700 EA" · "3.420 CBM" · "KGS"). 값은 숫자, 단위는 표시 형식이라 합계 수식 그대로
+const FMT_CTNS = '#,##0" CTNS"', FMT_EA = '#,##0" EA"', FMT_CBM = '0.000" CBM"', FMT_KGS = '#,##0.00" KGS"';
 
 type Opt = { font?: { bold?: boolean; size?: number }; wrap?: boolean; v?: "top" | "middle" | "bottom"; h?: "left" | "center" | "right"; fmt?: string };
 
@@ -30,6 +33,12 @@ const label = (t: string, v: string): CellRichTextValue => ({ richText: [{ text:
 
 function put(ws: Worksheet, ref: string, val: CellValue, o: Opt = {}) {
   const c = ws.getCell(ref);
+  // 서식 있는 글자의 빈 조각(text "")은 빼고 쓴다. 빈 조각이 하나라도 있으면 Excel이 "내용에 문제가 있습니다… 복구하시겠습니까?"를 띄우고
+  // sharedStrings의 문자열 속성을 복구한다 (12/11 Excel 16 실제 확인: 빈 조각 있는 파일만 열기 실패, 빼면 정상)
+  if (val && typeof val === "object" && "richText" in val) {
+    const runs = val.richText.filter((x) => x.text !== "");
+    val = runs.length ? { richText: runs } : "";
+  }
   c.value = val;
   c.font = { ...XV, ...(o.font ?? {}) };
   c.alignment = { wrapText: o.wrap !== false, vertical: o.v ?? "top", horizontal: o.h ?? "left" };
@@ -58,7 +67,8 @@ const joined = (pairs: [string, string][]) => pairs.map(([l, v]) => l + (v || ""
 
 function build_ci(ws: Worksheet, d: DocData) {
   // 품명(B) 오른쪽에 HS Code(C). 품명 칸 폭을 나눠 전체 폭(149.8)은 그대로, 위쪽 칸은 왼쪽 A~C · 오른쪽 D~G
-  [9.2, 63, 18.2, 10.7, 11.8, 17.7, 19.2].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  // 열 너비: 머리글·값이 잘리지 않게 글자 폭으로 계산 (12/11 요청, col_widths.ts)
+  ci_widths(d).forEach((w, i) => (ws.getColumn(i + 1).width = w));
   merge(ws, "A1:G1", "COMMERCIAL INVOICE", { font: { size: 24, bold: true }, h: "center", v: "middle" });
   ws.getRow(1).height = 30;
   merge(ws, "A2:C3", joined(d.shipper));
@@ -79,7 +89,7 @@ function build_ci(ws: Worksheet, d: DocData) {
     .forEach(([r, h]) => (ws.getRow(r).height = h));
   const c = currency_info(d.currency), tag = c.code !== "USD" ? ` (${c.code})` : "";
   const FMT_MONEY = fmt_money(c.code);
-  ["No.", "Description of goods", "HS Code", "Unit", "Qty", `Unit Price${tag}`, `Line Total${tag}`].forEach((t, i) => {
+  ["No.", "Description of Goods", "HS Code", "Unit", "Q'TY", `Unit Price${tag}`, `Amount${tag}`].forEach((t, i) => {
     put(ws, ws.getCell(10, i + 1).address, t, { font: { bold: true }, h: "center", v: "middle" });
     box(ws, 10, i + 1, 10, i + 1);
   });
@@ -119,61 +129,80 @@ function build_ci(ws: Worksheet, d: DocData) {
 }
 
 function build_pl(ws: Worksheet, d: DocData) {
-  // CI와 전체 너비(149.8)를 맞춘다. 오른쪽 7칸: Pks/box · Box · Pack · Dimension · CBM · N/kgs · G/Kgs (12/04: 박스 크기·부피 추가)
-  const widths = [9, 16, 14, 13.7, 13, 10.5, 9, 11, 16.5, 11, 13, 13];
-  const k = 149.8 / widths.reduce((a, b) => a + b);
-  widths.forEach((w, i) => (ws.getColumn(i + 1).width = Number((w * k).toFixed(2))));
+  // CI와 전체 너비(149.8)를 맞춘다. 오른쪽 7칸: CTN · Q'TY/CTN · Q'TY (EA) · Dimension · CBM · N.W. (KGS) · G.W. (KGS) (12/04: 박스 크기·부피 추가, 12/11 머리글 통일)
+  // 열 너비 (12/11 요청): 수량 칸을 넓히고 Dimension · 중량 칸을 줄임. 팔레트별은 위쪽 왼쪽 · 오른쪽이 반반이 아니어도 됨
+  // 팔레트별 PL(12/11 요청): 위쪽 왼쪽(SHIPPER·CONSIGNEE 등, A:F)과 오른쪽(Packing List No. 등, G:L)을 50:50,
+  // 왼쪽 아래에 Pallet No.·No.·품명·HS Code·CTN/PLT·Pks/CTN, 오른쪽 아래에 Pack·Dimension(H:I)·CBM·N.W.·G.W. (12/11 후속 요청)
+  // Port of Loading | Final Destination 등은 A:C | D:F
+  const pal = !!d.pl_by_pallet;
+  // 열 너비: 머리글("Dimension (CM)")·값·TOTAL이 절대 잘리지 않게 글자 폭으로 계산하고 남는 폭은 품명 칸 (12/11 요청, col_widths.ts)
+  const widths = pl_widths(d);
+  // 위쪽 왼쪽 칸 끝 · 오른쪽 칸 시작. 팔레트별은 A:F | G:L (12/11 후속 요청: Q'TY/CTN까지 왼쪽, Q'TY (EA)부터 오른쪽)
+  // 지금 형식은 A:G | H:L (12/11 요청: 팔레트 적재를 안 할 때도 Q'TY/CTN까지 왼쪽 칸)
+  const LE = pal ? "F" : "G", le = pal ? 6 : 7, RS = pal ? "G" : "H", rs = pal ? 7 : 8;
+  const C = pal ? { box: 5, pks: 6, pack: 7, dim: 8, dim2: 9 } : { box: 6, pks: 7, pack: 8, dim: 9, dim2: 9 };
+  const col = (c: number) => ws.getColumn(c).letter;
+  const BX = col(C.box), PK = col(C.pks), PA = col(C.pack);
+  // Port of Loading | Final Destination 나누는 곳: 팔레트별 A:C | D:F, 지금 형식 A:D | E:G (품명 칸 끝에서 나눠 거의 반반)
+  const half = pal ? { l: "C", r: "D", l_end: 3 } : { l: "D", r: "E", l_end: 4 };
+  widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
   const head: Opt = { font: { bold: true }, v: "middle" };
   merge(ws, "A1:L1", "PACKING LIST", { font: { size: 24, bold: true }, h: "center", v: "middle" });
   ws.getRow(1).height = 30;
-  merge(ws, "A2:E7", rich(d.pl_shipper), { v: "middle" });
+  merge(ws, `A2:${LE}7`, rich(d.pl_shipper), { v: "middle" });
   // 칸 제목·값은 칸 너비 전체로 병합하고 줄바꿈 없이
-  merge(ws, "F2:L2", "Packing List No. & Date ;", { ...head, wrap: false, h: "center" }, "");
-  merge(ws, "F3:L3", d.pl_no, { wrap: false, h: "center", v: "middle" }, "");
-  merge(ws, "F4:L4", d.pl_date, { wrap: false, h: "center", v: "middle" }, "");
-  merge(ws, "F5:L5", "Terms of Payment ;", { ...head, wrap: false, h: "center" }, "");
-  merge(ws, "F6:L7", d.payment, { v: "middle" }, "");
-  box(ws, 2, 6, 4, 12);
-  box(ws, 5, 6, 7, 12);
-  merge(ws, "A8:E13", rich(d.consignee), { v: "middle" });
+  merge(ws, `${RS}2:L2`, "Packing List No. & Date ;", { ...head, wrap: false, h: "center" }, "");
+  merge(ws, `${RS}3:L3`, d.pl_no, { wrap: false, h: "center", v: "middle" }, "");
+  merge(ws, `${RS}4:L4`, d.pl_date, { wrap: false, h: "center", v: "middle" }, "");
+  merge(ws, `${RS}5:L5`, "Terms of Payment ;", { ...head, wrap: false, h: "center" }, "");
+  merge(ws, `${RS}6:L7`, d.payment, { v: "middle" }, "");
+  box(ws, 2, rs, 4, 12);
+  box(ws, 5, rs, 7, 12);
+  merge(ws, `A8:${LE}13`, rich(d.consignee), { v: "middle" });
   // SHIPPER(2~7행)·CONSIGNEE(8~13행) 높이를 내용 줄 수에 맞춘다 (10pt 한 줄 ≈ 13.5pt, A~E 폭 ≈ 60자)
-  const lines = (pairs: [string, string][]) => pairs.reduce((n, [l, v]) => n + Math.max(1, Math.ceil((l + (v || "")).length / 60)), 0);
+  const lines = (pairs: [string, string][]) => pairs.reduce((n, [l, v]) => n + Math.max(1, Math.ceil((l + (v || "")).length / 68)), 0);
   ([[2, 7, d.pl_shipper], [8, 13, d.consignee]] as const).forEach(([r1, r2, p]) => {
     const h = Math.max(14, (lines(p) * 13.5 + 8) / (r2 - r1 + 1));
     for (let r = r1; r <= r2; r++) ws.getRow(r).height = Number(h.toFixed(2));
   });
-  merge(ws, "F8:L8", "Remarks ;", { ...head, wrap: false, h: "center" }, "");
-  merge(ws, "F9:L21", d.pl_remark, {}, "");
-  box(ws, 8, 6, 21, 12);
-  merge(ws, "A14:E14", "Notify Party ;", { ...head, wrap: false }, "");
-  merge(ws, "A15:E15", d.notify, {}, "");
-  box(ws, 14, 1, 15, 5);
-  merge(ws, "A16:B16", "Port of Loading ;", { ...head, wrap: false }, "");
-  merge(ws, "C16:E16", "Final Destination ;", { ...head, wrap: false }, "");
-  merge(ws, "A17:B17", d.pol, { v: "middle", wrap: false }, "");
-  merge(ws, "C17:E17", d.dest, { v: "middle", wrap: false }, "");
-  merge(ws, "A18:B18", "Vessel/Flight ;", { ...head, wrap: false }, "");
-  merge(ws, "C18:E18", "Sailing on or about ;", { ...head, wrap: false }, "");
-  merge(ws, "A19:B19", d.vessel, { v: "middle", wrap: false }, "");
-  merge(ws, "C19:E19", d.sailing, { v: "middle", wrap: false }, "");
-  merge(ws, "A20:B20", "Port of Discharge ;", { ...head, wrap: false }, "");
-  merge(ws, "A21:B21", d.pod, { v: "middle", wrap: false }, "");
-  merge(ws, "C20:E20", "Marks & Numbers ;", { ...head, wrap: false }, "");
-  merge(ws, "C21:E21", d.marks, { v: "middle" }, "");
-  ([[16, 1, 17, 2], [16, 3, 17, 5], [18, 1, 19, 2], [18, 3, 19, 5], [20, 1, 21, 2], [20, 3, 21, 5]] as const).forEach(([a, b, c, e]) => box(ws, a, b, c, e));
-  put(ws, "A22", "No.", { ...head, h: "center" });
-  merge(ws, "B22:D22", "Description of Goods", head, "lt");
-  put(ws, "E22", "HS Code", { ...head, h: "center" });
-  box(ws, 22, 5, 22, 5, "lt");
-  ["Pks/box", "Box", "Pack", "Dimension (cm)", "CBM", "N/kgs", "G/Kgs"].forEach((t, i) => {
-    put(ws, ws.getCell(22, 6 + i).address, t, { ...head, h: "center" });
-    box(ws, 22, 6 + i, 22, 6 + i, "lrt");
+  merge(ws, `${RS}8:L8`, "Remarks ;", { ...head, wrap: false, h: "center" }, "");
+  merge(ws, `${RS}9:L21`, d.pl_remark, {}, "");
+  box(ws, 8, rs, 21, 12);
+  merge(ws, `A14:${LE}14`, "Notify Party ;", { ...head, wrap: false }, "");
+  merge(ws, `A15:${LE}15`, d.notify, {}, "");
+  box(ws, 14, 1, 15, le);
+  merge(ws, `A16:${half.l}16`, "Port of Loading ;", { ...head, wrap: false }, "");
+  merge(ws, `${half.r}16:${LE}16`, "Final Destination ;", { ...head, wrap: false }, "");
+  merge(ws, `A17:${half.l}17`, d.pol, { v: "middle", wrap: false }, "");
+  merge(ws, `${half.r}17:${LE}17`, d.dest, { v: "middle", wrap: false }, "");
+  merge(ws, `A18:${half.l}18`, "Vessel/Flight ;", { ...head, wrap: false }, "");
+  merge(ws, `${half.r}18:${LE}18`, "Sailing on or about ;", { ...head, wrap: false }, "");
+  merge(ws, `A19:${half.l}19`, d.vessel, { v: "middle", wrap: false }, "");
+  merge(ws, `${half.r}19:${LE}19`, d.sailing, { v: "middle", wrap: false }, "");
+  merge(ws, `A20:${half.l}20`, "Port of Discharge ;", { ...head, wrap: false }, "");
+  merge(ws, `A21:${half.l}21`, d.pod, { v: "middle", wrap: false }, "");
+  merge(ws, `${half.r}20:${LE}20`, "Marks & Numbers ;", { ...head, wrap: false }, "");
+  merge(ws, `${half.r}21:${LE}21`, d.marks, { v: "middle" }, "");
+  [16, 18, 20].forEach((a) => { box(ws, a, 1, a + 1, half.l_end); box(ws, a, half.l_end + 1, a + 1, le); });
+  put(ws, "A22", d.pl_by_pallet ? "Pallet No." : "No.", { ...head, h: "center" });
+  // 팔레트별 PL(12/11): B 품목 No.(CI 번호), C 품명, D HS Code, E Box/PLT
+  if (pal) {
+    ([[2, "No."], [3, "Description of Goods"], [4, "HS Code"]] as const).forEach(([c, t]) => { put(ws, ws.getCell(22, c).address, t, { ...head, h: c === 3 ? "left" : "center" }); box(ws, 22, c, 22, c, "lt"); });
+  } else {
+    merge(ws, "B22:D22", "Description of Goods", head, "lt");
+    put(ws, "E22", "HS Code", { ...head, h: "center" });
+    box(ws, 22, 5, 22, 5, "lt");
+  }
+  ([[C.box, pal ? "CTN/PLT" : "CTN"], [C.pks, "Q'TY/CTN"], [C.pack, "Q'TY (EA)"], [C.dim, "Dimension (CM)"], [10, "CBM"], [11, "N.W. (KGS)"], [12, "G.W. (KGS)"]] as const).forEach(([c, t]) => {
+    if (c === C.dim && C.dim2 > C.dim) merge(ws, `${col(c)}22:${col(C.dim2)}22`, t, { ...head, h: "center" }, "lrt");
+    else { put(ws, ws.getCell(22, c).address, t, { ...head, h: "center", wrap: false }); box(ws, 22, c, 22, c, "lrt"); }
   });
   box(ws, 22, 1, 22, 5, "lt");
 
   let r = 23;
   const first = r;
   const product_rows: number[] = [];
+  const box_extra: string[] = [];   // 묶은 팔레트 줄: TOTAL Box에 (팔레트 수 − 1) × Box/PLT를 더함
   // 덜 찬 박스가 있는 품목은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적고 (12/04 요청),
   // 같은 품목의 No. · Description of Goods · HS Code는 세로로 병합한다 (12/07 요청)
   d.pl.forEach((x, i) => {
@@ -183,30 +212,52 @@ function build_pl(ws: Worksheet, d: DocData) {
       if (r1 === r0 && c1 === c2) { put(ws, ws.getCell(r0, c1).address, val, o); box(ws, r0, c1, r0, c1); }
       else merge(ws, `${ws.getCell(r0, c1).address}:${ws.getCell(r1, c2).address}`, val, o);
     };
-    span(1, 1, i + 1, { h: "center", v: "middle" });
-    span(2, 4, x.desc, { v: "middle" });
+    // 팔레트별 PL(12/11): 맨 왼쪽 칸은 팔레트 번호, 그 팔레트의 줄 전체를 세로로 합침 (합쳐지는 아래 줄은 건너뜀). 아니면 품목 번호
+    if (!d.pl_by_pallet) span(1, 1, i + 1, { h: "center", v: "middle" });
+    else if (x.pallet_rows) {
+      const p1 = r0 + x.pallet_rows - 1;
+      if (p1 === r0) { put(ws, "A" + r0, x.pallet_no ?? "", { h: "center", v: "middle" }); box(ws, r0, 1, r0, 1); }
+      else merge(ws, `A${r0}:A${p1}`, x.pallet_no ?? "", { h: "center", v: "middle" });
+    }
+    if (pal) { span(2, 2, x.item_no ?? "", { h: "center", v: "middle" }); span(3, 3, x.desc, { v: "middle" }); }   // 품목 No.(CI 번호) (12/11)
+    else span(2, 4, x.desc, { v: "middle" });
     // HS가 아직 없으면 비워 둔다 (바이어·세관에 가는 서류에 한글 "(미확정)"이 찍히지 않게. 화면 미리보기에만 표시)
-    span(5, 5, x.hs || "", { h: "center", v: "middle" });
+    span(pal ? 4 : 5, pal ? 4 : 5, x.hs || "", { h: "center", v: "middle" });
     // 부속물품 혼합 박스(12/08): 첫 부속물품 줄의 Box·Dimension·CBM을 아래 부속물품 줄까지 세로로 병합 (아래 줄은 비워 둠)
     const merged = !!x.box_merged, span_rows = x.box_span ?? 1;
-    const tall = (c: number, val: CellValue, o: Opt) => {
-      if (span_rows > 1) merge(ws, `${ws.getCell(r, c).address}:${ws.getCell(r + span_rows - 1, c).address}`, val, o);
-      else put(ws, ws.getCell(r, c).address, val, o);
+    // 칸 c1~c2 · 줄 ra~rb에 값 (한 칸이면 그대로, 여러 칸이면 병합)
+    const area = (c1: number, c2: number, ra: number, rb: number, val: CellValue, o: Opt) => {
+      if (ra === rb && c1 === c2) { put(ws, ws.getCell(ra, c1).address, val, o); box(ws, ra, c1, ra, c1); }
+      else merge(ws, `${ws.getCell(ra, c1).address}:${ws.getCell(rb, c2).address}`, val, o);
     };
+    const tall = (c: number, val: CellValue, o: Opt, c2 = c) => area(c, c2, r, r + span_rows - 1, val, o);
     rows.forEach((p) => {
-      put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
-      if (!merged) tall(7, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
+      // 팔레트별 PL(12/11): Box는 팔레트 1개당 박스 수, 묶은 줄은 Pack = 팔레트 수 × Box/PLT × Pks/box, TOTAL Box에 팔레트 수만큼 더함
+      const n_pal = x.pallet_count ?? 1;
+      if (n_pal > 1) box_extra.push(`${n_pal - 1}*${BX}${r}`);
+      // 묶은 줄도 팔레트 1개당 박스 수만 ("28 × 3" 표기는 12/11 요청으로 뺌)
+      if (!merged) tall(C.box, p.box === "" ? "-" : Number(p.box) / n_pal, { h: "center", v: "middle", fmt: FMT_INT, wrap: false });
+      put(ws, PK + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
       if (!x.acc) product_rows.push(r);
-      // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
-      put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
+      // 단위 EA는 TOTAL Pack에만 (12/11 요청, 부속물품 줄도 숫자만)
+      put(ws, PA + r, x.acc ? p.pack : { formula: n_pal > 1 ? `${n_pal}*${BX}${r}*${PK}${r}` : `${BX}${r}*${PK}${r}`, result: p.pack }, { h: "center", v: "middle", fmt: FMT_INT });
       const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
-      if (!merged) {
-        tall(9, dim, { h: "center", v: "middle" });
+      // 팔레트로 선적(12/11): 팔레트 묶음 첫 줄에 팔레트 크기·부피, 그 팔레트 줄 전체를 세로로 병합 (병합된 아래 줄은 건너뜀)
+      const pal_dim = x.dim_span != null || !!x.dim_merged;
+      if (pal_dim) {
+        if (r === r0 && x.dim_span) {
+          const r9 = r0 + x.dim_span - 1, o9: Opt = { h: "center", v: "middle" }, c3 = x.cbm ? Number(x.cbm.toFixed(3)) : "";
+          area(C.dim, C.dim2, r0, r9, x.dim ?? "", o9);
+          area(10, 10, r0, r9, c3, { ...o9, fmt: FMT_3 });
+        }
+      } else if (!merged) {
+        tall(C.dim, dim, { h: "center", v: "middle" }, C.dim2);
         tall(10, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
       }
       put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
       put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-      for (let c = 6; c <= 12; c++) if (!((merged || span_rows > 1) && (c === 7 || c === 9 || c === 10))) box(ws, r, c, r, c);
+      // Box · Dimension · CBM은 area()가 테두리까지 그린다 (병합된 아래 줄은 위 칸이 덮음). 나머지 칸에 테두리
+      for (let c = C.box; c <= 12; c++) if (c !== C.box && !(c >= C.dim && c <= 10)) box(ws, r, c, r, c);
       ws.getRow(r).height = 20.5;
       r++;
     });
@@ -216,24 +267,27 @@ function build_pl(ws: Worksheet, d: DocData) {
   const sum = (k: "box" | "nw" | "gw" | "cbm") => d.pl.reduce((a, x) => a + (Number(x[k]) || 0), 0);
   const pack_sum = d.pl.filter((x) => !x.acc).reduce((a, x) => a + x.pack, 0);
   put(ws, "B" + r, "TOTAL", { font: { bold: true }, v: "middle" });
+  if (d.pl_by_pallet && d.pallet_total) put(ws, "A" + r, `${d.pallet_total} PLT`, { font: { bold: true }, h: "center", v: "middle", wrap: false });
   const has_rows = last >= first;
-  ([["G", "box", FMT_INT, 2], ["J", "cbm", FMT_3, 3], ["K", "nw", FMT_2, 2], ["L", "gw", FMT_2, 2]] as const).forEach(([c, key, f, dp]) =>
-    put(ws, c + r, { formula: has_rows ? `SUM(${c}${first}:${c}${last})` : "0", result: Number(sum(key).toFixed(dp)) }, { font: { bold: true }, h: "center", v: "middle", fmt: f }));
-  put(ws, "H" + r, { formula: product_rows.length ? `SUM(${product_rows.map((x) => "H" + x).join(",")})` : "0", result: pack_sum },
-    { font: { bold: true }, h: "center", v: "middle", fmt: FMT_INT });
-  box(ws, r, 7, r, 12, "t");
-  r++;
-  put(ws, "J" + r, "CBM", { h: "center" });
-  put(ws, "K" + r, "KGS", { h: "center" });
-  put(ws, "L" + r, "KGS", { h: "center" });
+  // TOTAL G.W에는 빈 팔레트 무게 합을 더한다 (품목 줄에는 없음, 12/11)
+  const pal_kg = d.pallet_kg ?? 0;
+  const extra = (c: string) => (c === BX && box_extra.length ? `+${box_extra.join("+")}` : c === "L" && pal_kg ? `+${pal_kg}` : "");
+  ([[BX, "box", FMT_CTNS, 2], ["J", "cbm", FMT_CBM, 3], ["K", "nw", FMT_KGS, 2], ["L", "gw", FMT_KGS, 2]] as const).forEach(([c, key, f, dp]) =>
+    put(ws, c + r, { formula: has_rows ? `SUM(${c}${first}:${c}${last})${extra(c)}` : pal_kg && c === "L" ? String(pal_kg) : "0", result: Number((sum(key) + (c === "L" ? pal_kg : 0)).toFixed(dp)) }, { font: { bold: true }, h: "center", v: "middle", fmt: f, wrap: false }));
+  put(ws, PA + r, { formula: product_rows.length ? `SUM(${product_rows.map((x) => PA + x).join(",")})` : "0", result: pack_sum },
+    { font: { bold: true }, h: "center", v: "middle", fmt: FMT_EA, wrap: false });
+  box(ws, r, C.box, r, 12, "t");
+  // 단위 줄·팔레트 무게 내역 줄 없음 (12/11 요청: 단위는 TOTAL 숫자 옆, 팔레트 무게는 TOTAL G.W.에 팔레트 수만큼 더해 계산만)
   r += 2;
-  put(ws, "E" + (r + 2), "SIGNED BY", { h: "center", v: "middle" });
+  // SIGNED BY는 D:E 두 칸에 오른쪽 정렬·줄바꿈 없이 (12/11 요청: 팔레트별 PL에서 E열(CTN/PLT)이 좁아 줄바꿈됨)
+  merge(ws, `D${r + 2}:E${r + 2}`, "SIGNED BY", { h: "right", v: "middle", wrap: false }, "");
   merge(ws, `F${r}:L${r + 4}`, "", {}, "");
   r += 5;
   box(ws, 23, 1, r - 1, 12, "lr");
   merge(ws, `A${r}:L${r}`, d.footer, { h: "center", v: "middle" }, "lrb");
   ws.getRow(r).height = 36;
-  ws.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  // PL은 가로 A4 (12/11 요청: PDF와 같게)
+  ws.pageSetup = { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 }
 
 export async function load_exceljs() {
@@ -242,6 +296,8 @@ export async function load_exceljs() {
 
 /** 파일 이름에 쓸 수 없는 글자를 바꾼다 */
 export const safe_name = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
+/** 내려받는 파일 이름(확장자 앞): 저장 이름과 같은 "날짜 - 국가 - 바이어 - 제품" (12/11 요청). 너무 길면 150자에서 자른다 */
+export const file_base = (title: string) => safe_name(title).replace(/\s+/g, " ").slice(0, 150).replace(/[\s.]+$/, "");
 
 /**
  * 엑셀 파일 내려받기. 링크를 문서에 붙였다가 떼고, 주소는 넉넉히 뒤에 해제한다
@@ -259,8 +315,8 @@ export function save_xlsx(buf: ArrayBuffer | Uint8Array, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** {Invoice No.}_CI_PL.xlsx 를 내려받는다 */
-export async function download_cipl_xlsx(d: DocData) {
+/** {문서 이름}.xlsx 를 내려받는다. 이름이 없으면 {Invoice No.}_CI_PL.xlsx */
+export async function download_cipl_xlsx(d: DocData, title = "") {
   const ExcelJS = await load_exceljs();
   const wb = new ExcelJS.Workbook();
   // 열 때 수식을 다시 계산한다. exceljs는 결과 0(무상 줄 금액 등)을 파일에 적지 않아, 재계산하지 않는 뷰어에서 빈칸으로 보일 수 있음
@@ -268,7 +324,7 @@ export async function download_cipl_xlsx(d: DocData) {
   build_ci(wb.addWorksheet("CI"), d);
   build_pl(wb.addWorksheet("PL"), d);
   const buf = await wb.xlsx.writeBuffer();
-  const name = `${safe_name(d.inv_no) || "HYEYUM"}_CI_PL.xlsx`;
+  const name = `${file_base(title) || `${safe_name(d.inv_no) || "HYEYUM"}_CI_PL`}.xlsx`;
   save_xlsx(buf, name);
   return name;
 }
