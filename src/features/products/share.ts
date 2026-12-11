@@ -57,7 +57,7 @@ export type SharedProduct = {
 export type SharedPacks = {
   unit: { net_content: number | null; net_unit: string | null; gross_g: number | null; size_mm: { w: number | null; d: number | null; h: number | null } | null; label_area_mm: { w: number | null; h: number | null } | null };
   outer: { units_per_ctn: number | null; net_kg: number | null; gross_kg: number | null; size_cm: { l: number | null; w: number | null; h: number | null } | null; label_area_mm: { w: number | null; h: number | null } | null };
-  pallet: { l_cm: number | null; w_cm: number | null; h_cm: number | null; layers: number | null; ctn_count: number | null; gross_kg: number | null };   // h_cm · gross_kg 12/11 추가 (전체 높이 · 상자 포함 무게)
+  pallet: { l_cm: number | null; w_cm: number | null; h_cm: number | null; layers: number | null; ctn_count: number | null; weight_kg: number | null };   // h_cm · weight_kg 12/11 추가 (팔레트 자체 높이 · 무게, 빈 팔레트)
 };
 
 export type SharedLabelText = { language: string; pack_level: LabelPackLevel; pack_label: string; item_key: LabelItemKey; item_label: string; text: string; source: string | null };
@@ -183,7 +183,7 @@ function packs_of(d: ProductDetail): SharedPacks {
       size_cm: obj({ l: n(e?.ctn_l_cm), w: n(e?.ctn_w_cm), h: n(e?.ctn_h_cm) }),
       label_area_mm: obj({ w: n(p.outer_label_w_mm), h: n(p.outer_label_h_mm) }),
     },
-    pallet: { l_cm: n(e?.pallet_l_cm), w_cm: n(e?.pallet_w_cm), h_cm: n(e?.pallet_h_cm), layers: n(e?.pallet_layers), ctn_count: n(e?.pallet_ctn_count), gross_kg: n(e?.pallet_kg) },
+    pallet: { l_cm: n(e?.pallet_l_cm), w_cm: n(e?.pallet_w_cm), h_cm: n(e?.pallet_h_cm), layers: n(e?.pallet_layers), ctn_count: n(e?.pallet_ctn_count), weight_kg: n(e?.pallet_kg) },
   };
 }
 

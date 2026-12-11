@@ -148,7 +148,7 @@ export interface ProductExport {
   unit_gross_g: number | null;
   pallet_l_cm: number | null; pallet_w_cm: number | null;
   pallet_layers: number | null; pallet_ctn_count: number | null;
-  pallet_h_cm?: number | null; pallet_kg?: number | null;   // 12/11 팔레트 높이 · 무게 (마이그레이션 20261211000900 전엔 없음)
+  pallet_h_cm?: number | null; pallet_kg?: number | null;   // 12/11 팔레트 자체 높이 · 무게 (빈 팔레트) (마이그레이션 20261211000900 전엔 없음)
 }
 
 /** 기존 라벨 문구 (원문 그대로 보관, 라벨 탭이 번역 · 비교에 씀) */

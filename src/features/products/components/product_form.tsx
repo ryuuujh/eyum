@@ -778,10 +778,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <ENum k="ctn_gross_kg" label="CTN 총중량" unit="kg" />
               <Multi label="CTN 크기 (cm)" k="ctn_size" cols={['ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm']} names={['가로', '세로', '높이']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} />
             </div>
-            <Optional names={['팔레트 적재', '팔레트 크기와 단수', '팔레트 무게']}>
+            <Optional names={['팔레트 적재', '팔레트 크기와 단수', '팔레트 자체 무게']}>
               <ENum k="pallet_ctn_count" label="팔레트 적재" unit="상자" />
-              <ENum k="pallet_kg" label="팔레트 무게" unit="kg" />
-              <Multi label="팔레트 (cm · 단)" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_h_cm', 'pallet_layers']} names={['가로', '세로', '높이', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
+              <ENum k="pallet_kg" label="팔레트 자체 무게" unit="kg" />
+              <Multi label="팔레트 자체 크기 (cm) · 단" k="pallet" cols={['pallet_l_cm', 'pallet_w_cm', 'pallet_h_cm', 'pallet_layers']} names={['가로', '세로', '높이', '단수']} value={f.exp} set={(c, v) => set_e(c as keyof Form['exp'], v)} sep="·" tracked={false} />
             </Optional>
           </>
         )}

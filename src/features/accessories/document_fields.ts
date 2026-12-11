@@ -85,7 +85,7 @@ export function build_document_option(option: DocumentOption, statuses: StatusRo
     unit: { net_content: null, net_unit: null, gross_g: n("unit_weight_g"), size_mm: null, label_area_mm: null },
     outer: { units_per_ctn: n("units_per_ctn"), net_kg: n("ctn_net_kg"), gross_kg: n("ctn_gross_kg"),
       size_cm: Object.values(size).every(v => v == null) ? null : size, label_area_mm: null },
-    pallet: { l_cm: null, w_cm: null, h_cm: null, layers: null, ctn_count: null, gross_kg: null },
+    pallet: { l_cm: null, w_cm: null, h_cm: null, layers: null, ctn_count: null, weight_kg: null },
   };
   return { item_type: "accessory" as const, item_id: option.option_id,
     id: option.option_id, option_id: option.option_id, accessory_id: option.accessory_id,
