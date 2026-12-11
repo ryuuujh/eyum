@@ -11,6 +11,7 @@ import type { Country } from "@/lib/workspace_navigation";
 import type { SharedField } from "@/features/products/share";
 import { build_checklist, classification_source, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
+import { read_hs_notes, type HsReviewNote } from "./hs_review_notes";
 import {
   animal_finding, classification, input_value_label, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
   type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
@@ -35,6 +36,7 @@ export type ReviewSnapshot = {
   product: { code: string; name: string };
   country: { code: Country["code"]; name: string };
   hs: { stage: HsStage; text: string };
+  hs_notes?: HsReviewNote[];
   // 검토에 사용한 정보(현지 품목코드·동물성 원료·SFA·COMP 요약)와 판단 근거
   basis: SnapshotFact[];
   reasons: string[];
@@ -75,7 +77,7 @@ export const numbered_name = (part: ReviewProduct["parts"][number]) => part.disp
 // ready: 이 국가 검토에서 ‘준비 완료’로 체크한 키(화면 상태 그대로). 없으면 준비 상태를 기록하지 않는다(시험·예전 호출).
 export function build_snapshot(country: Country, product: ReviewProduct, answers: Answers, texts: Texts,
   title_of: (question: Question) => string = (question) => question.title,
-  wording_of?: (question: Question) => SnapshotWording, ready?: ReadyKeys, evidence?: ReadonlyMap<string, EvidenceRef>): ReviewSnapshot {
+  wording_of?: (question: Question) => SnapshotWording, ready?: ReadyKeys, evidence?: ReadonlyMap<string, EvidenceRef>, hs_notes?: HsReviewNote[]): ReviewSnapshot {
   const sg_facts = sg_reference_for(product).facts;
   const groups = build_checklist(country, product, answers, texts);
   const rows = groups.flatMap((group) => group.rows);
@@ -171,6 +173,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     product: { code: product.code, name: product.name },
     country: { code: country.code, name: country.name },
     hs: { stage: hs_stage(product), text: hs_text(product) },
+    ...(hs_notes?.length ? { hs_notes: read_hs_notes(hs_notes, product.hs6 ?? null) } : {}),
     basis,
     reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(egg ? [egg.reason] : []), ...(heating ? [heating.reason] : []), ...(comp ? [comp.reason] : [])],
     classification_source: classification_source(country, product),
@@ -200,5 +203,5 @@ export function parse_snapshot(value: unknown): ReviewSnapshot | null {
   const item = value as ReviewSnapshot;
   if (!item || typeof item !== "object" || item.v !== 1 || !item.product || !item.country || !Array.isArray(item.groups)) return null;
   if (!item.groups.every((group) => group && typeof group.title === "string" && Array.isArray(group.rows))) return null;
-  return item;
+  return item.hs_notes === undefined ? item : { ...item, hs_notes: read_hs_notes(item.hs_notes) };
 }

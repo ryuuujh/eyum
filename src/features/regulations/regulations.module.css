@@ -635,6 +635,12 @@
 .hs_result_head p { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--reg_muted); font-size: .8rem; }
 .hs_result_head p span { border: 1px solid var(--reg_line); border-radius: 5px; padding: 2px 6px; }
 .hs_cards { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.hs_choice { display: grid; gap: 8px; border-top: 1px solid var(--reg_line); padding-top: 10px; }
+.hs_choice label { display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.hs_choice input { accent-color: var(--reg_green); }
+.hs_choice .hs_memo { display: grid; gap: 4px; }
+.hs_memo textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 8px; border: 1px solid var(--reg_line); border-radius: 5px; font: inherit; font-weight: 400; color: inherit; }
+.hs_saved_memo { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .hs_card { display: grid; gap: 14px; min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--reg_line); border-radius: 8px; word-break: keep-all; overflow-wrap: anywhere; }
 .hs_candidate_title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 0; font-size: 1rem; }
 .hs_candidate_title span:first-child { color: var(--reg_green); font-size: 1.22rem; font-variant-numeric: tabular-nums; }

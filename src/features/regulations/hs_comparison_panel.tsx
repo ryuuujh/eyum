@@ -2,10 +2,26 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Comparison, ComparisonRow } from "./hs_comparison";
+import type { HsReviewNote } from "./hs_review_notes";
 import { format_sg_code } from "./sg_hs_view";
 import styles from "./regulations.module.css";
 
-function CandidateList({ rows }: { rows: ComparisonRow[] }) {
+type CandidateSelection = { notes: HsReviewNote[]; change: (code: string, memo: string | null) => void };
+
+function CandidateChoice({ code, selection }: { code: string; selection: CandidateSelection }) {
+  const note = selection.notes.find(item => item.code === code);
+  const formatted = format_sg_code(code);
+  return <div className={styles.hs_choice}>
+    <label><input type="checkbox" checked={!!note} aria-label={formatted + " 검토 후보로 선택"}
+      onChange={event => selection.change(code, event.target.checked ? "" : null)} /> 검토 후보로 선택</label>
+    {note && <label className={styles.hs_memo}>검토 메모 (선택)
+      <textarea aria-label={formatted + " 검토 메모"} value={note.memo} rows={2}
+        onChange={event => selection.change(code, event.target.value)} />
+    </label>}
+  </div>;
+}
+
+function CandidateList({ rows, selection }: { rows: ComparisonRow[]; selection?: CandidateSelection }) {
   return <ul className={styles.hs_cards}>{rows.map(row => {
     const why = row.first_reason || (row.evidence && row.reason);
     const conditions = row.composition_check || (row.status === "우선 검토"
@@ -43,11 +59,12 @@ function CandidateList({ rows }: { rows: ComparisonRow[] }) {
           {row.label_ko && <><dt>한국어 참고 번역</dt><dd>{row.label_ko}</dd></>}
         </dl>
       </details>
+      {selection && <CandidateChoice code={row.code} selection={selection} />}
     </li>;
   })}</ul>;
 }
 
-export function ComparisonResult({ result }: { result: Comparison }) {
+export function ComparisonResult({ result, selection }: { result: Comparison; selection?: CandidateSelection }) {
   const first: ComparisonRow[] = [];
   const rest: ComparisonRow[] = [];
   for (const row of result.rows) {
@@ -64,17 +81,18 @@ export function ComparisonResult({ result }: { result: Comparison }) {
     {!result.imports_unavailable && result.rows.length > 0 && !result.rows.some(row => row.customs_cases?.length) &&
       <p className={styles.note}>이 후보에 연결된 세관 결정이나 실제 수입 기록은 아직 없어요.</p>}
     {first.length > 0
-      ? <CandidateList rows={first} />
+      ? <CandidateList rows={first} selection={selection} />
       : <p>{rest.length ? "현재 정보로는 먼저 대조할 후보를 좁히기 어려워요." : "비교할 후보가 없어요."}</p>}
     {rest.length > 0 && <details className={styles.hs_remaining}>
       <summary>{first.length ? "나머지" : "전체"} 후보 {rest.length}개 보기</summary>
-      <CandidateList rows={rest} />
+      <CandidateList rows={rest} selection={selection} />
     </details>}
   </>;
 }
 
-export function HsComparison({ country, product_code, hs6, signed_in, source_url }: {
+export function HsComparison({ country, product_code, hs6, signed_in, source_url, selection }: {
   country: "sg" | "fr"; product_code: string; hs6: string; signed_in: boolean; source_url: string;
+  selection: CandidateSelection;
 }) {
   const [result, set_result] = useState<Comparison | null>(null);
   const [loading, set_loading] = useState(false);
@@ -120,8 +138,14 @@ export function HsComparison({ country, product_code, hs6, signed_in, source_url
     </button>
     {!result && <p className={styles.note}>{signed_in ? "AI가 확인된 완제품 식품유형·영문 제품명과 공식 품목표를 비교해요." : "로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요."}</p>}
     {error && <p role="alert">{error}</p>}
+    {!result && selection.notes.length > 0 && <details className={styles.hs_source}>
+      <summary>검토 중인 HS 후보 {selection.notes.length}개</summary>
+      {selection.notes.map(note => <div key={note.code}>
+        <strong>{format_sg_code(note.code)}</strong><CandidateChoice code={note.code} selection={selection} />
+      </div>)}
+    </details>}
     {result && <>
-      <ComparisonResult result={result} />
+      <ComparisonResult result={result} selection={selection} />
       <a href={source_url} target="_blank" rel="noreferrer">{country === "fr" ? "2026 EU CN 세부 설명" : "싱가포르 세관 공식 품목표"} ↗</a>
     </>}
   </div>;

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { format_sg_code } from "./sg_hs_view";
 import type { Country } from "@/lib/workspace_navigation";
 import { checklist_split, official_note, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
@@ -30,14 +31,15 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 // 답하기 전에도 그린다. 미답 질문에 의존하는 행은 ‘답이 필요한 질문’과 그 질문으로 가는 버튼을 보인다(go_question, question_title).
 // ready·set_ready: 이 국가 검토의 ‘준비 완료’ 체크(ready_checks.ts). 체크해도 판정(필수 등)은 그대로다.
 // evidence: 이 제품·국가의 지금 증빙(기록 → 파일)과 첨부·열기 동작(evidence.ts). 첨부해도 체크·판정은 바뀌지 않는다.
-export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, children }: {
+export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, hs_notes, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
   actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string;
   ready: ReadyKeys; set_ready: (entry: string, value: boolean) => void;
-  evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children: ReactNode;
+  hs_notes?: ReviewSnapshot["hs_notes"];
+  evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children?: ReactNode;
 }) {
-  const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current);
+  const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current, hs_notes);
   return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question} set_ready={set_ready}
     evidence={evidence}>{children}</ChecklistView>;
 }
@@ -181,6 +183,12 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           <dl className={styles.facts}>
             {basis.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
           </dl>
+          {!!snapshot.hs_notes?.length && <details className={styles.evidence} open>
+            <summary>검토 중인 HS 후보 {snapshot.hs_notes.length}개</summary>
+            <dl className={styles.facts}>{snapshot.hs_notes.map(note => <div key={note.code}>
+              <dt>{format_sg_code(note.code)}</dt><dd className={styles.hs_saved_memo}>{note.memo || "메모 없음"}</dd>
+            </div>)}</dl>
+          </details>}
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
             {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>

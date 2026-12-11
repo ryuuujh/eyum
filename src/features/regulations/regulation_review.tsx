@@ -30,6 +30,8 @@ import { bundled_fr_reference, type FrReference } from "./fr_reference";
 import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
 import { FrCnPanel, FrCnSummary, request_fr_cn } from "./fr_cn_panel";
 import { HsComparison } from "./hs_comparison_panel";
+import type { NotesByCountry } from "./review_draft";
+import { update_hs_notes } from "./hs_review_notes";
 import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
@@ -763,6 +765,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const pruned_ready = prune_countries(product, input.answers, input.texts, ready);
   if (pruned_ready !== ready) set_ready(pruned_ready);
   const ready_now = pruned_ready[country.code] ?? no_ready;
+  const [hs_notes, set_hs_notes] = useState<NotesByCountry>({});
+  const notes_now = (hs_notes[country.code] ?? []).filter(note => !!product.hs6 && note.code.startsWith(product.hs6));
   const [docs_open, set_docs_open] = useState(false);
   // ① 싱가포르 HS 후보 목록 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다(sg_hs_view.ts sg_hs_list_key).
   const [hs_list, set_hs_list] = useState<SgHsListState>({ key: null, open: false });
@@ -822,6 +826,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       const pending_entry = waiting_entry.current ?? (now.active ? now.entry : null);
       waiting_entry.current = null;
       set_input(restored.input);
+      set_hs_notes(restored.hs_notes ?? {});
       set_ready_state(restored.ready); // 로그인 사용자(초안에서 복원): 화면 보관소는 쓰지 않는다
       set_flows(pending_entry?.kind === "enter"
         ? loaded_flows(restored.flows, pending_entry, { code: product.code, country: now.country, active: now.active, latest: now.entry })
@@ -834,9 +839,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     return () => { live = false; };
   }, [store, load.status, product]);
   // 지금 답·진행 위치·준비 완료 체크를 국가별 초안으로 저장 대기열에 넣는다(바뀐 국가만).
-  function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, next_ready: ReadyByCountry, kind: "choice" | "text") {
+  function persist(next_input: ReviewInput, next_flows: Partial<Record<CountryCode, ReviewFlow>>, next_ready: ReadyByCountry, kind: "choice" | "text", notes = hs_notes) {
     if (!store) return;
-    for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current, next_ready)) {
+    for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current, next_ready, notes)) {
       // 순번(seq)과 이 페이지의 ID(client): 페이지를 떠날 때의 요청과 보내던 요청이 뒤바뀌어 도착해도 DB가 예전 값으로 덮지 않는다(마이그레이션 트리거).
       const ordered = { ...payload, seq: next_seq(), client: page_id };
       store.saver.schedule(`${product.code}:${code}`, (draft) => store.store.save_draft(product.code, code, draft), ordered, kind,
@@ -1089,6 +1094,12 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     user_edit();
   }
 
+  function change_candidate(code: string, memo: string | null) {
+    change_kind.current = memo !== null && notes_now.some(item => item.code === code) ? "text" : "choice";
+    set_hs_notes(old => ({ ...old, [country.code]: update_hs_notes(old[country.code] ?? [], code, memo) }));
+    user_edit();
+  }
+
   // ‘새 검토 시작’: 지금 제품·국가의 진행 초안만 처음부터(review_draft.ts restart_country). 그 국가의 준비 완료 체크도 비운다. 저장한 결과 이력은 그대로다.
   function restart() {
     const other = draft_countries.filter((code) => code !== country.code);
@@ -1098,12 +1109,15 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     const next_flows = { ...flows, [country.code]: start_flow };
     const next_ready: ReadyByCountry = { ...pruned_ready };
     delete next_ready[country.code];
+    const next_notes = { ...hs_notes };
+    delete next_notes[country.code];
+    set_hs_notes(next_notes);
     set_input(next_input);
     set_ready(next_ready);
     set_filter(null);
     set_flows(next_flows);
     // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
-    if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice");
+    if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice", next_notes);
     set_result_saves((old) => with_save(old, country.code, { status: "idle" }));
     set_title_form(null);
     if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
@@ -1192,7 +1206,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   </div>;
 
   // 지금 제품·국가의 저장 내용 열쇠(답·입력·문구, 준비 완료 체크, 증빙 파일 ID). 국가를 오가며 새로 만든 Map이어도 내용이 같으면 같다.
-  const result_key = result_state_key(product.code, country.code, input, ready_now, evidence_now);
+  const result_key = result_state_key(product.code, country.code, input, ready_now, evidence_now, notes_now);
   // 지금 제품·국가에서 올리는 중인 증빙(이 화면은 이 제품만 다룬다). 다른 국가의 업로드는 막지 않는다.
   const uploading_now = Object.values(uploads).some((upload) => upload.country === country.code && upload.status === "uploading");
   const block = result_block(!!store, evidence_load, uploading_now || removing_now);
@@ -1215,7 +1229,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       // 이미 지운 결과의 늦은 ‘저장됨’ 응답은 ‘검토 결과 저장’으로 둔다(result_save.ts apply_result_state)
       on_state: (next) => set_result_saves((old) => apply_result_state(old, next)),
       build: () => build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
-        (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
+        (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now, notes_now),
     }).finally(() => { result_busy.current.delete(code); });
   }
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
@@ -1318,6 +1332,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       {product.hs6 && (country.code === "fr" ? !!fr_rows?.length : sg_view.kind === "list" && sg_view.hs6 === product.hs6) &&
         <HsComparison key={JSON.stringify([product.code, country.code, product.hs6, product.updated_at])}
           country={country.code} product_code={product.code} hs6={product.hs6} signed_in={account.mode === "ready"}
+          selection={{ notes: notes_now, change: change_candidate }}
           source_url={country.code === "sg" && sg_view.kind === "list" ? sg_view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx"} />}
     </section>}
 
@@ -1358,6 +1373,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
         actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}
         ready={ready_now} set_ready={change_ready}
+        hs_notes={notes_now}
         evidence={{ current: evidence_now, open: evidence_open.open, opening: evidence_open.opening, notice: evidence_notice,
           ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
           ...(evidence_ready ? { attach: attach_evidence, detach: detach_evidence, removal: removal_now, retry: retry_evidence, pending: evidence_pending } : {}) }}>
