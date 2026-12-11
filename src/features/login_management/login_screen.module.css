@@ -24,6 +24,25 @@
   place-items: center;
 }
 
+/* 탭 화면을 가려 둔 채 띄우는 화면의 틀. 화면 전체를 덮는 맨 위 층 (login_screen.tsx LoginCover) */
+.cover {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  background: #dedfde;
+}
+
+.cover::backdrop {
+  background: transparent;
+}
+
 .board {
   display: flex;
   width: min(100%, 80rem, (100dvh - 3.5rem) * 1.42);

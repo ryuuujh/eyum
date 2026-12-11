@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { useRouter } from "next/navigation";
 import { has_access_cookie, KeptAccountScope, useAccount } from "./account_session";
 import { server_refresh_needed } from "./login_gate_rules";
-import { LoginCheckFailed, LoginChecking, LoginScreen } from "./login_screen";
+import { LoginCheckFailed, LoginChecking, LoginCover, LoginScreen } from "./login_screen";
 
 export function LoginGate({ children }: { children: ReactNode }) {
   const { status, user_id, kept_user_id, recheck } = useAccount();
@@ -49,15 +49,17 @@ export function LoginGate({ children }: { children: ReactNode }) {
   if (status === "unconfigured") return children;
   const visible = confirmed && !switched;
   const tab_user_id = status === "ready" ? user_id : kept_user_id;
+  // 탭 화면을 가린 채 남겨 두는 동안인지(같은 계정의 재확인 중 · 실패)
+  const keeping = Boolean(tab_user_id) && tab_user_id === server_user_id;
+  const screen = status === "error" ? <LoginCheckFailed on_retry={() => void recheck()} />
+    : status === "ready" && !user_id ? <LoginScreen />
+      : <LoginChecking />;
   return (
     <>
-      {!visible && (
-        status === "error" ? <LoginCheckFailed on_retry={() => void recheck()} />
-          : status === "ready" && !user_id ? <LoginScreen />
-            : <LoginChecking />
-      )}
+      {/* 가려 둔 탭에 팝업이 열려 있어도 [다시 시도]를 누를 수 있게, 그동안의 화면은 맨 위 층(LoginCover)에 올린다 */}
+      {!visible && (keeping ? <LoginCover>{screen}</LoginCover> : screen)}
       {/* 처음 만들 때는 항상 보이는 상태로 만든다(가려진 채 만들면 크기를 재는 화면이 0으로 잰다). 가리는 것은 이미 만든 뒤의 재확인 때뿐 */}
-      {tab_user_id && tab_user_id === server_user_id && (
+      {keeping && (
         <div key={tab_user_id} style={{ display: visible ? "contents" : "none" }} inert={!visible}><KeptAccountScope>{children}</KeptAccountScope></div>
       )}
     </>

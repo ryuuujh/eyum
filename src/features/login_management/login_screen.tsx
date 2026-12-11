@@ -3,7 +3,7 @@
 // 로그인 화면 (12/11 채채 확정: 왼쪽은 캔버스 H-3b의 소개 판과 아래 카드 세 장, 오른쪽은 '로그인 H 색 1'의 로그인 칸과 이메일 저장).
 // 팀 DB 설정이 있고 로그인하지 않았을 때 login_gate.tsx가 탭 화면 대신 보여 준다.
 import Image from "next/image";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { forget_last_account, read_last_account, remember_last_account, useAccount } from "./account_session";
 import styles from "./login_screen.module.css";
 
@@ -113,6 +113,35 @@ export function LoginScreen() {
         <p className={styles.help}>계정이 없나요? <strong>관리자에게 요청</strong></p>
       </form>
     </LoginFrame>
+  );
+}
+
+/** 탭 화면을 가려 둔 채 띄우는 화면(확인 중 · 확인 실패)의 틀 (12/11 PR #58 리뷰).
+ *  탭에 열려 있던 팝업(<dialog> showModal, 예: 비밀번호 바꾸기)은 화면 맨 위 층을 잡고 그 밖을 누르지 못하게 한다.
+ *  그래서 이 화면도 맨 위 층에 더 늦게 올려 [다시 시도]를 누를 수 있게 한다. 이 틀이 사라지면 앞 팝업은 내용 그대로 다시 쓰인다. */
+export function LoginCover({ children }: { children: ReactNode }) {
+  const cover = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    const dialog = cover.current;
+    if (!dialog) return;
+    mounted.current = true;
+    if (!dialog.open) dialog.showModal();
+    // Esc로는 닫지 않는다. Esc를 연달아 누르면 브라우저가 이 틀을 억지로 닫고 그 아래 탭의 팝업까지 닫아 입력이 사라지므로, 이 틀이 떠 있는 동안에는 Esc 자체를 막는다.
+    const block_escape = (event: KeyboardEvent) => { if (event.key === "Escape") event.preventDefault(); };
+    window.addEventListener("keydown", block_escape, true);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("keydown", block_escape, true);
+      if (dialog.open) dialog.close();
+    };
+  }, []);
+  // closedby="none": Esc · 바깥 클릭으로 닫히지 않게 하는 브라우저 속성. 그래도 닫히면 탭 화면이 가려진 채 빈 화면이 되므로 다시 띄운다.
+  return (
+    <dialog ref={cover} className={styles.cover} aria-label="로그인 상태 확인" {...{ closedby: "none" }} onCancel={(event) => event.preventDefault()}
+      onClose={() => { if (mounted.current && cover.current && !cover.current.open) cover.current.showModal(); }}>
+      {children}
+    </dialog>
   );
 }
 
