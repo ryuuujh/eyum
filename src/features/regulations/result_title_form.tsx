@@ -36,7 +36,7 @@ export function ResultTitleForm({ id, initial, on_submit, on_cancel }: {
       onChange={(event) => { set_value(event.currentTarget.value); set_error(null); }} />
     <small id={`${id}_hint`} className={error || over ? styles.title_error : undefined} role={error ? "alert" : undefined} data-result-title-hint
       data-result-title-length={length}>
-      {error ?? (over ? over_text : `내 검토 이력에 이 제목으로 남아요. 저장할 때마다 별도 이력이 돼요. (${length}/${result_title_max}자)`)}
+      {error ?? (over ? over_text : `검토 결과 보관함에 이 제목으로 남아요. 저장할 때마다 별도 이력이 돼요. (${length}/${result_title_max}자)`)}
     </small>
     <div className={styles.title_actions}>
       <button type="button" onClick={on_cancel} data-result-title-cancel>취소</button>

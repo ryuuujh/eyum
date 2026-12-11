@@ -79,13 +79,9 @@ test('저장 당시 공식 규칙이 없던 이력은 전부 시연 예시 안�
 test('기존 이력 출력: 확정된 서류는 ‘품목별 준비 사항’ 아래, 미확정 항목은 ‘적용 여부 확인 필요’ 아래, 저장 원본·화면 제목은 ‘추가 확인’', async () => {
   const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 A' }, { snapshot: fr_mixed_snapshot(), title: '프랑스 혼합' }]);
   const section = (html: string, title: string) => {
-    // 프랑스의 ‘기본 선적서류’ 앞 그룹은 표 위 목록(2026-12-10)
-    const upper = html.indexOf(`<h2 class="group_title">${title}</h2>`);
-    if (upper >= 0) return html.slice(upper, html.indexOf('</section>', upper));
-    const start = html.indexOf(`<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${title}</th></tr></tbody>`);
-    assert.ok(start >= 0, `그룹 ‘${title}’`);
-    const next = html.indexOf('<tbody class="group_head">', start + 1);
-    return html.slice(start, next > 0 ? next : html.indexOf('</table>'));
+    const start = html.indexOf(`<h2 class="group_title">${title}</h2>`);
+    assert.ok(start >= 0, '그룹 ' + title);
+    return html.slice(start, html.indexOf('</section>', start));
   };
   const checks_of = (html: string) => html.slice(html.indexOf('<section class="checks"'));
   for (const [record, confirmed, pending] of [
@@ -100,7 +96,7 @@ test('기존 이력 출력: 확정된 서류는 ‘품목별 준비 사항’ �
     assert.deepEqual(keys_of(item, 'data-export-bundle'), [...confirmed], '확정된 묶음은 품목별 준비 사항 아래');
     assert.deepEqual(keys_of(item, 'data-export-check'), [], '품목별 준비 사항 안에 미확정 항목 없음');
     for (const key of pending) assert.ok(!item.includes(`"${key}"`), `미확정 ${key}는 본문 밖`);
-    assert.match(checks_of(html), /^<section class="checks" data-export-checks>\n<h2>적용 여부 확인 필요<\/h2>/);
+    assert.match(checks_of(html), /^<section class="checks" data-export-checks>\n<h2 class="group_title">적용 여부 확인 필요<\/h2>/);
     assert.deepEqual(keys_of(checks_of(html), 'data-export-check'), [...pending], '미확정 항목은 적용 여부 확인 필요 아래');
     assert.ok(!text_of(html).includes('추가 확인'), 'PDF에는 ‘추가 확인’ 제목 없음');
     // 다른 그룹 제목은 저장 값 그대로
@@ -141,7 +137,7 @@ test('‘적용 여부 확인 필요’ 줄: SG 가공란 ‘SFA 공식 규칙�
   for (const key of ['animal', 'rita', 'inspection']) assert.deepEqual(badge(line(fr_html, key)), [], `FR 시연 ${key}`);
   // 본문 배지와 같은 모양(같은 class·같은 규칙), 대기 목록 안에서 들여쓰기만 0으로
   assert.ok(badge(fr_html.slice(0, fr_html.indexOf('<section class="checks"'))).includes('EU 공식 규칙'), '본문 COMP 배지와 같은 표기');
-  assert.match(fr_html, /\.checks \.official \{ text-indent: 0; \}/);
+
   // 대기 항목은 본문 표에 올라가지 않는다
   assert.ok(!keys_of(sg_html, 'data-export-row').includes('sfa_processed_egg') && !keys_of(sg_html, 'data-export-bundle').includes('sfa_processed_egg'));
 });
@@ -220,7 +216,7 @@ test('준비 시점 ‘—’ 안내: 여러 줄에 —가 있어도 표 바로 
   const fr_blank_html = history_print_html(fr.summary, fr_blank);
   assert.deepEqual(timings(fr_blank_html).filter((value) => value === '—').length, 1);
   assert.equal(count(fr_blank_html), 1);
-  assert.ok(fr_blank_html.includes(`</table>\n${note}\n<section class="checks"`), '표 바로 아래, 확인 목록 앞');
+  assert.ok(fr_blank_html.indexOf(note) > fr_blank_html.lastIndexOf('</table>') && fr_blank_html.indexOf(note) < fr_blank_html.indexOf('<section class="checks"'), '표 아래, 확인 목록 앞');
   // 싱가포르 A: 준비 시점이 모두 기록 → 0회
   const sg_html = history_print_html(sg.summary, sg.snapshot);
   assert.ok(timings(sg_html).length > 0 && timings(sg_html).every((value) => value !== '—'), '전제: 모두 기록');

@@ -14,13 +14,134 @@
  * align: 이 칸만의 글 정렬 (없으면 표 정렬). 가운데·오른쪽 정렬 칸의 글 맨 앞에서 Backspace를 누르면 그 칸을 'left'로 바꾸고
  *   보이던 앞 여백을 띄어쓰기로 채워, 지울 때마다 글이 한 칸씩 왼쪽으로 온다 (2026-12-08 담당자 요청 — Word처럼 앞 여백을 지우기)
  */
-export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; align?: "left" | "center" | "right" };
+/** merge: 원본에서 합쳐진 칸에 가려진 칸 (left = 왼쪽 칸에 합침, up = 위 칸에 합침). 표는 칸 수를 그대로 두고 그릴 때만 합친다 (table_spans, 2026-12-10 담당자 요청) */
+export type DocCell = { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; align?: "left" | "center" | "right"; merge?: "left" | "up" };
 export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signature";
 /** page: 원본 PDF의 몇 쪽에 있던 블록인지 (AI가 원본 파일을 직접 읽어 번역할 때만 채움). 번역본 화면에 '2쪽' 구분선을 그리는 데 쓴다
  *  (2026-12-05 담당자 요청: 그림으로 된 쪽이 번역본 어디서부터인지 보이게). 내보낸 Word·PDF에는 넣지 않는다 */
+/** space_before: 이 칸 위에 띄운 빈 줄 수 (칸 사이를 눌러 Enter로 늘리고 Backspace로 줄인다, 2026-12-10 담당자 요청). 번역문 글자와 따로 저장해 대조·재번역에 섞이지 않는다
+ *  page_break_before: 이 칸부터 다음 쪽 (2026-12-10 칸 사이 Ctrl+Enter → 2026-12-11 Ctrl+Enter는 빼고 원본 쪽이 바뀌는 곳에 자동, 칸 사이 Backspace로 뺌). Word는 쪽 나누기, PDF는 다음 쪽에서 시작. 새 쪽 맨 위라 띄운 빈 줄은 내보낼 때 넣지 않는다 */
+/** frame: 원본에서 테두리 상자로 둘러싸인 칸 묶음 번호 (이어진 칸이 같은 번호면 한 상자, 2026-12-11 담당자 요청). frame_fill: 그 상자 바탕이 회색 */
 export type DocBlock =
-  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean }
-  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign };
+  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; space_before?: number; page_break_before?: boolean; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
+  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
+
+/**
+ * 원본 쪽이 바뀌는 칸에 쪽 나누기를 넣는다 (2026-12-11 담당자 요청 — 번역본도 원본과 같은 자리에서 쪽이 바뀌게).
+ * 쪽 번호(page)가 있는 칸만 보고, 앞에서 본 가장 큰 쪽보다 큰 쪽이 처음 나오는 칸에만 넣는다 (AI가 쪽 번호를 오락가락 줘도 쪽 나누기가 줄줄이 생기지 않게).
+ * 첫 칸은 이미 첫 쪽 맨 위라 넣지 않는다. 쪽 번호가 없는 번역(읽어 낸 글자로 번역·사진)은 그대로. 담당자는 칸 사이 Backspace로 뺄 수 있다
+ */
+export function break_at_source_pages(blocks: DocBlock[]): DocBlock[] {
+  let top = 0;
+  return blocks.map((block, index) => {
+    const page = block.page;
+    if (!page) return block;
+    const starts = index > 0 && top > 0 && page > top;
+    top = Math.max(top, page);
+    return starts && !block.page_break_before ? { ...block, page_break_before: true } : block;
+  });
+}
+
+/**
+ * 원본 테두리 상자 (2026-12-11 담당자 요청 — 원문 제목 둘레·'견본' 안내 둘레의 사각형 선이 번역문에는 없었음).
+ * AI는 상자마다 첫 칸·끝 칸 순서(1부터)만 문서 끝에 한 번 적는다 (칸마다 필드를 두지 않아 비용이 거의 늘지 않음).
+ * 잘못된 범위, 앞 상자와 겹치는 범위, 표 하나뿐인 상자(표 테두리와 같음)는 버린다. 상자 번호는 1부터 다시 매긴다
+ */
+export function apply_frames<T extends DocBlock>(blocks: T[], frames: readonly { first: number; last: number; shaded: boolean }[]): T[] {
+  const marks = new Map<number, { n: number; fill: boolean }>();
+  let used = 0;
+  let n = 0;
+  const sorted = [...frames].filter((frame) => Number.isInteger(frame.first) && Number.isInteger(frame.last)).sort((a, b) => a.first - b.first);
+  for (const frame of sorted) {
+    if (frame.first < 1 || frame.last < frame.first || frame.last > blocks.length || frame.first <= used) continue;
+    if (frame.first === frame.last && blocks[frame.first - 1]?.kind === "table") continue;
+    n += 1;
+    used = frame.last;
+    for (let at = frame.first; at <= frame.last; at += 1) marks.set(at - 1, { n, fill: frame.shaded === true });
+  }
+  if (!marks.size) return blocks;
+  return blocks.map((block, index) => {
+    const mark = marks.get(index);
+    return mark ? { ...block, frame: mark.n, ...(mark.fill ? { frame_fill: true } : {}) } : block;
+  });
+}
+
+/** 상자 하나 = 같은 frame 번호로 이어진 칸들 [start, end] (칸 index). 쪽 나누기가 있으면 거기서 나눈다 */
+export type FrameRun = { start: number; end: number; fill: boolean };
+export function frame_runs(blocks: readonly DocBlock[]): FrameRun[] {
+  const runs: FrameRun[] = [];
+  blocks.forEach((block, index) => {
+    const n = block.frame;
+    if (typeof n !== "number" || !Number.isFinite(n)) return;
+    const last = runs[runs.length - 1];
+    if (last && last.end === index - 1 && blocks[index - 1]?.frame === n && !breaks_before(blocks as DocBlock[], index)) last.end = index;
+    else runs.push({ start: index, end: index, fill: block.frame_fill === true });
+  });
+  return runs;
+}
+
+/** 상자에서 빼기: 그 칸이 든 상자의 모든 칸에서 frame을 지운다 */
+export function without_frame<T extends DocBlock>(blocks: T[], index: number): T[] {
+  const run = frame_runs(blocks).find((item) => index >= item.start && index <= item.end);
+  if (!run) return blocks;
+  return blocks.map((block, at) => {
+    if (at < run.start || at > run.end) return block;
+    const rest = { ...block };
+    delete rest.frame;
+    delete rest.frame_fill;
+    return rest;
+  });
+}
+
+/**
+ * 표 하나만 남은 상자는 뺀다 (apply_frames가 처음부터 받지 않는 모양). 상자 [표, 서명 줄]에서 서명 줄이
+ * 표 안으로 되돌아가면(restore_table_cells) 표 혼자 상자로 남던 것 (2026-12-11 무작위 시험)
+ */
+export function without_lone_table_frames<T extends DocBlock>(blocks: T[]): T[] {
+  let out = blocks;
+  for (const run of frame_runs(blocks)) if (run.start === run.end && blocks[run.start].kind === "table") out = without_frame(out, run.start);
+  return out;
+}
+
+/**
+ * 표 칸 위 원문 줄(편집 화면)의 정렬 (2026-12-11 담당자 지적 — 원본에서 왼쪽인 열의 원문 줄이 표 정렬(가운데)을 따라 가운데로 나왔음).
+ * 그 열의 머리 행이 아닌 칸(원문 있는 칸)이 모두 같은 칸 정렬이면 원본의 열 정렬로 보고 그 정렬, 아니면 null(표 정렬 그대로).
+ * 담당자가 칸 하나만 Backspace로 왼쪽으로 만든 경우는 열 전체가 같지 않으므로 원문 줄은 그대로 남는다. 머리 행은 늘 표 정렬
+ */
+export function column_source_align(block: DocBlock, row: number, column: number): "left" | "center" | "right" | null {
+  if (block.kind !== "table" || block.rows[row]?.header) return null;
+  const cells = block.rows.filter((item) => !item.header).map((item) => item.cells[column]).filter((cell): cell is DocCell => Boolean(cell && cell.source.trim()));
+  if (cells.length < 2) return null;
+  const first = cells[0].align;
+  return first && cells.every((cell) => cell.align === first) ? first : null;
+}
+
+/** 원본 쪽 채우기 (PDF·Word, 2026-12-11): 원본 쪽마다 번역문이 쪽 글 높이의 이 비율까지 차도록 키운다 */
+export const fill_target = 0.88;
+/** fits(배율) = 그 배율에서 모든 원본 쪽이 목표 높이 안에 드는지. 1에서도 안 들면 1, 아니면 max 이하에서 드는 가장 큰 배율(0.01 단위 내림) */
+export function pick_fill_scale(fits: (scale: number) => boolean, max: number) {
+  if (!(max > 1) || !fits(1)) return 1;
+  if (fits(max)) return max;
+  let low = 1;
+  let high = max;
+  for (let step = 0; step < 8; step += 1) {
+    const mid = (low + high) / 2;
+    if (fits(mid)) low = mid;
+    else high = mid;
+  }
+  return Math.floor(low * 100) / 100;
+}
+
+/** 칸 위 빈 줄 수 (0~space_lines_max, 이상한 값은 0) */
+export const space_lines_max = 30;
+/** 이 칸 앞에서 쪽을 나누는지 (첫 칸은 이미 첫 쪽 맨 위라 나누지 않는다) */
+export function breaks_before(blocks: DocBlock[], index: number) {
+  return index > 0 && blocks[index]?.page_break_before === true;
+}
+export function space_lines(block: DocBlock) {
+  const value = block.space_before;
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(space_lines_max, Math.round(value))) : 0;
+}
 
 /** 원문을 읽을 수 없는 부분 표시 (OCR·AI·담당자 공통) */
 export const unclear_mark = "[원문 확인 필요]";
@@ -33,6 +154,17 @@ export const signature_note = "[서명·직인 — 원본 참조]";
  * 예전 번역본에 저장된 표시(signature_note)는 그대로 두고, 보일 때 번역 언어의 서명 이름표('Signature/Seal:')로 바꾼다
  */
 const signature_labels: Record<string, string> = { ko: "서명·직인", en: "Signature/Seal", fr: "Signature/Cachet", zh: "签名/印章", ja: "署名・印", vi: "Chữ ký/Con dấu" };
+
+/**
+ * 값 없는 서명·직인 이름표 줄('Signature et cachet :', 'Signature / Stamp', '서명:' 등)인지 (2026-12-11 담당자 지적 — 원본은 보통 글씨인데
+ * AI가 소제목으로 보내 번역본에서만 굵게 나왔음). 이런 줄은 소제목이 아니고 굵게 하지 않는다. 이름 뒤에 값(사람 이름·날짜)이 있는 줄은 해당 없음
+ */
+const signature_word = /signature|\bsign(ed)?\b|cachet|stamp|\bseal\b|firma|sello|unterschrift|stempel|assinatura|carimbo|서명|직인|날인|签名|签字|印章|盖章|署名|捺印|chữ\s*ký|con\s*dấu|ลายเซ็น|ตราประทับ/i;
+export function signature_label_line(source: string) {
+  const line = source.trim();
+  const label = line.replace(/[\s:：_.…\-–—]+$/u, "");
+  return Boolean(label) && label.length <= 40 && !/[:：]/.test(label) && signature_word.test(label);
+}
 
 /**
  * 번역본 이미지 (2026-12-07 서명 칸 회사 직인·서명 → 2026-12-08 모든 칸으로: 로고·인증 마크·제품 사진 등을 문단 사이 아무 곳에).
@@ -136,19 +268,226 @@ export function cell_align_of(block: DocBlock, cell: DocCell): TableAlign | null
   return table_align_of(block);
 }
 
+/** 글 줄 정렬 (원본 모양, 2026-12-10 담당자 요청): null = 그 줄 종류의 기본(제목 가운데, 다른 줄 왼쪽). 서명 칸은 밑줄 자리를 재므로 늘 기본 */
+export function text_align_of(block: DocBlock): "left" | "center" | "right" | null {
+  if (block.kind === "table" || block.kind === "signature" || block.tab_right) return null;
+  const align = block.align;
+  if (align !== "left" && align !== "center" && align !== "right") return null;
+  return align === (block.kind === "title" ? "center" : "left") ? null : align;
+}
+
+/** 제목·소제목 글자 크기 상한(pt) (2026-12-11 담당자 요청 — 원본 제목이 아주 크면 번역문 제목이 30pt 가까이 커져 너무 컸음).
+ *  원본 비율은 그대로 따르되 이보다 크면 줄인다. 그릴 때 적용하므로 이미 번역된 문서도 바로 줄어든다 (편집 화면·PDF·Word 같음) */
+export const title_pt_max = 20;
+export const heading_pt_max = 14;
+
+/** 저장된 글자 크기(pt). 이상한 값은 없는 것으로. 제목·소제목은 상한까지 */
+export function font_pt_of(block: DocBlock): number | null {
+  if (block.kind === "signature") return null;
+  const pt = block.font_pt;
+  if (!(typeof pt === "number" && Number.isFinite(pt) && pt >= 6 && pt <= 30)) return null;
+  if (block.kind === "title") return Math.min(pt, title_pt_max);
+  if (block.kind === "heading") return Math.min(pt, heading_pt_max);
+  return pt;
+}
+/** 번역문 본문 글자 크기(pt) — 편집 화면 A4 종이·PDF 본문과 같다. font_pt는 이 크기에 대한 비율로 화면에 그린다 */
+export const body_pt = 9.5;
+
+/**
+ * 원본 글자 크기 → 번역문 글자 크기 (2026-12-10 담당자 요청). AI가 사진에서 잰 pt 숫자 자체는 들쭉날쭉하므로,
+ * 원본 본문 크기(문단·글머리표 줄에서 가장 흔한 크기, 같으면 작은 쪽)와의 비율만 옮긴다 — 번역문 본문은 늘 9.5pt,
+ * 원본에서 본문의 1.5배였던 줄은 14.25pt (0.5pt 단위, 6~30pt). 본문 크기를 모르면(원본을 못 봄·크기 0) 옮기지 않는다
+ */
+/** 원본 글자 크기 pt → 번역문 크기 (원본 본문 body가 번역문 본문 9.5pt가 되게, 0.5pt 단위, 6~30pt) */
+export const scale_to_body = (pt: number, body: number) => Math.min(30, Math.max(6, Math.round(((pt * body_pt) / body) * 2) / 2));
+/** 그 줄 종류의 기본 크기(pt) — 번역문에서 font_pt가 없을 때 찍히는 크기 (PDF·편집 화면 기준) */
+export const usual_pt = (kind: DocBlock["kind"], plain = false) => (kind === "title" ? 15 : kind === "heading" ? 11.5 : kind === "table" && plain ? 10.5 : body_pt);
+
+export function original_font_scale(items: readonly { kind: string; font_pt: number }[]) {
+  const usable = (pt: number) => Number.isFinite(pt) && pt >= 4 && pt <= 48;
+  const counts = new Map<number, number>();
+  for (const item of items) {
+    if ((item.kind === "paragraph" || item.kind === "bullet") && usable(item.font_pt)) {
+      const pt = Math.round(item.font_pt * 2) / 2;
+      counts.set(pt, (counts.get(pt) ?? 0) + 1);
+    }
+  }
+  const body = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? null;
+  return {
+    body,
+    scaled: (pt: number) => (body && usable(pt) ? scale_to_body(pt, body) : null),
+    /** 본문보다 눈에 띄게 큰가 (1.15배 이상) */
+    larger: (pt: number) => body !== null && usable(pt) && pt >= body * 1.15,
+  };
+}
+
+/** 글 줄 글자 크기 ÷ 본문 크기 (원본 크기 font_pt, 없으면 작게·크게 size, 없으면 1) — 이름·값 열 맞추기 탭 자리를 본문 기준으로 맞출 때 쓴다 */
+export function text_scale_of(block: DocBlock): number {
+  if (block.kind === "table") return 1;
+  const pt = font_pt_of(block);
+  if (pt) return pt / body_pt;
+  return block.size ? text_size_scale[block.size] : 1;
+}
+
+/** 표 열 넓이 비율(%) — 열 수와 맞을 때만 */
+export function col_widths_of(block: DocBlock): number[] | null {
+  if (block.kind !== "table" || !block.col_widths?.length) return null;
+  const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+  const widths = block.col_widths;
+  if (widths.length !== columns || !widths.every((value) => Number.isFinite(value) && value > 0)) return null;
+  const sum = widths.reduce((total, value) => total + value, 0);
+  return widths.map((value) => (value / sum) * 100);
+}
+
+/**
+ * 합친 칸 (2026-12-10 담당자 요청 — 원본처럼 두 칸에 걸친 머리줄 등). 칸마다 merge 표시(left·up)를 따라 맨 왼쪽 위 칸(origin)을 찾고,
+ * 가려진 칸이 직사각형을 꽉 채울 때만 합친다 (어긋나면 합치지 않고 칸을 따로 보인다). 가려진 칸에 글이 있으면 합치지 않는다.
+ * hidden: 그리지 않는 칸 'r:c', spans: 합친 칸 'r:c' → 열·행 수, origin: 가려진 칸 → 합친 칸 [r, c]
+ */
+/** AI가 알려 준 표 모양 (열 수·행 수, 열 넓이%, 열마다 본문 칸 정렬, 칸마다 합침 표시) */
+export type TableLayout = { columns: number; row_count: number; widths: number[]; col_align: ("left" | "center" | "right")[]; merges: ("none" | "left" | "up")[][] };
+/**
+ * 표에 열 넓이·열 정렬·합친 칸을 넣는다 (2026-12-10 담당자 요청). 칸 되돌리기(빈칸 다시 넣기 등)로 칸 수·행 수가 AI가 준 것과 달라진 표는 넣지 않는다.
+ * 열 정렬은 머리 행이 아닌 칸에, 표 정렬과 다를 때만 칸 정렬(align)로 넣는다 (담당자가 칸 앞 여백을 Backspace로 지우는 기능과 같은 자리)
+ */
+export function with_table_layout(blocks: DocBlock[], layouts: Map<string, TableLayout>): DocBlock[] {
+  return blocks.map((block) => {
+    const layout = layouts.get(block.id);
+    if (block.kind !== "table" || !layout) return block;
+    const same = block.rows.length === layout.row_count && block.rows.every((row, r) => row.cells.length === layout.columns && (layout.merges[r]?.length ?? 0) === layout.columns);
+    if (!same) return block;
+    const base = table_align_of(block) ?? "left";
+    const rows = block.rows.map((row, r) => ({
+      ...row,
+      cells: row.cells.map((cell, c): DocCell => {
+        const merge = layout.merges[r][c];
+        const want = row.header ? undefined : layout.col_align[c];
+        return {
+          ...cell,
+          ...((merge === "left" || merge === "up") && !cell.source.trim() && !cell.target.trim() ? { merge } : {}),
+          ...(want && want !== base ? { align: want } : {}),
+        };
+      }),
+    }));
+    const sum = layout.widths.reduce((total, value) => total + value, 0);
+    const widths = layout.widths.length === layout.columns && sum > 0 ? layout.widths.map((value) => Math.round((value / sum) * 1000) / 10) : null;
+    return { ...block, rows, ...(widths ? { col_widths: widths } : {}) };
+  });
+}
+
+export type TableSpans = { hidden: Set<string>; spans: Map<string, { cols: number; rows: number }>; origin: Map<string, [number, number]> };
+export function table_spans(block: DocBlock): TableSpans {
+  const out: TableSpans = { hidden: new Set(), spans: new Map(), origin: new Map() };
+  if (block.kind !== "table") return out;
+  const rows = block.rows;
+  const memo = new Map<string, [number, number]>();
+  const find = (r: number, c: number, depth = 0): [number, number] => {
+    const key = `${r}:${c}`;
+    const known = memo.get(key);
+    if (known) return known;
+    const cell = rows[r]?.cells[c];
+    let at: [number, number] = [r, c];
+    if (cell && depth < 400 && !cell.source.trim() && !cell.target.trim()) {
+      if (cell.merge === "left" && c > 0 && rows[r].cells[c - 1]) at = find(r, c - 1, depth + 1);
+      else if (cell.merge === "up" && r > 0 && rows[r - 1].cells[c]) at = find(r - 1, c, depth + 1);
+    }
+    memo.set(key, at);
+    return at;
+  };
+  const groups = new Map<string, [number, number][]>();
+  rows.forEach((row, r) =>
+    row.cells.forEach((_, c) => {
+      const [r0, c0] = find(r, c);
+      if (r0 === r && c0 === c) return;
+      const key = `${r0}:${c0}`;
+      groups.set(key, [...(groups.get(key) ?? []), [r, c]]);
+    }),
+  );
+  for (const [key, members] of groups) {
+    const [r0, c0] = key.split(":").map(Number);
+    const r1 = Math.max(r0, ...members.map(([r]) => r));
+    const c1 = Math.max(c0, ...members.map(([, c]) => c));
+    const inside = new Set(members.map(([r, c]) => `${r}:${c}`));
+    let full = inside.size === (r1 - r0 + 1) * (c1 - c0 + 1) - 1;
+    for (let r = r0; full && r <= r1; r += 1) for (let c = c0; full && c <= c1; c += 1) if ((r !== r0 || c !== c0) && !inside.has(`${r}:${c}`)) full = false;
+    if (!full) continue;
+    out.spans.set(key, { cols: c1 - c0 + 1, rows: r1 - r0 + 1 });
+    for (const member of inside) {
+      out.hidden.add(member);
+      out.origin.set(member, [r0, c0]);
+    }
+  }
+  return out;
+}
+
 /** 이미지를 끌어 옮긴 거리(mm, 원래 자리에서 오른쪽·아래가 +). 한 쪽 크기 안에서만 (2026-12-08) */
 export const image_offset_limit_mm = 300;
 const image_offset_ok = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value !== 0 && Math.abs(value) <= image_offset_limit_mm;
 /** 옮긴 거리 (없으면 0) */
+/** PDF 본문 한 줄 높이(mm): 9.5pt × 1.5 (본문이 쪽 틀 표 칸 안이라 9.5pt), 단락 아래 여백 4pt (coa_export.ts print_html) */
+const print_line_mm = 5.03;
+const print_gap_mm = 1.41;
+
+/**
+ * AI 번역 때 원본에서 옮겨 온 떠 있는 그림(서명·직인)이 위·아래 줄 글자에 겹치지 않게, 그림이 차지하는 높이만큼 칸 사이에 빈 줄을 넣는다
+ * (2026-12-10 담당자 지적 — 편집 화면은 칸 사이가 넓어 그림이 줄 사이에 들어갔는데 PDF는 좁아 글자에 겹쳤다).
+ * 빈 줄은 보통 빈 줄과 같아 화면·PDF·Word에 똑같이 나오고, 그림을 옮겨도 글이 따라 움직이지 않는다(그림이 자리를 차지하면 옮길 때 글이 같이 움직였음)
+ */
+export function with_free_image_space(blocks: DocBlock[], ids: Set<string>): DocBlock[] {
+  const need = new Map<number, number>();
+  blocks.forEach((block, index) => {
+    if (!ids.has(block.id)) return;
+    const image = block_image_of(block);
+    if (!image || image.position !== "free") return;
+    const { y } = image_offset(image);
+    const { height } = signature_image_mm(image);
+    const above = -y;
+    const below = y + height - print_line_mm - print_gap_mm;
+    if (above > 0.5 && index > 0) need.set(index, Math.max(need.get(index) ?? 0, Math.ceil(above / print_line_mm)));
+    if (below > 0.5 && index + 1 < blocks.length) need.set(index + 1, Math.max(need.get(index + 1) ?? 0, Math.ceil(below / print_line_mm)));
+  });
+  if (!need.size) return blocks;
+  return blocks.map((block, index) => {
+    const lines = need.get(index);
+    if (!lines || breaks_before(blocks, index)) return block;
+    return { ...block, space_before: Math.min(space_lines_max, Math.max(space_lines(block), lines)) };
+  });
+}
+
 export function image_offset(image: SignatureImage) {
   return { x: image_offset_ok(image.offset_x_mm) ? image.offset_x_mm : 0, y: image_offset_ok(image.offset_y_mm) ? image.offset_y_mm : 0 };
 }
 
-export type SignatureImage = { data_url: string; width: number; height: number; name: string; width_mm?: number; position?: "above" | "below" | "inline" | "line"; align?: "center" | "right"; offset_x_mm?: number; offset_y_mm?: number; height_mm?: number };
-export type ImagePlace = "line" | "above" | "below" | "inline";
+export type SignatureImage = { data_url: string; width: number; height: number; name: string; width_mm?: number; position?: "above" | "below" | "inline" | "line" | "free"; align?: "center" | "right"; offset_x_mm?: number; offset_y_mm?: number; height_mm?: number };
+/**
+ * free(2026-12-10 담당자 요청 — 이미지를 칸에 구애받지 않고 자유롭게 옮기고 배치): 칸 자리를 차지하지 않고 떠 있는 그림.
+ * 자리 = 붙은 칸(펜 획과 같은 상자) 왼쪽 위에서 offset_x_mm·offset_y_mm. 붙은 칸은 놓은 자리 아래 칸으로 저절로 바뀐다(담당자가 고르지 않음)
+ */
+export type ImagePlace = "line" | "above" | "below" | "inline" | "free";
 
 /** 밑줄 위에 겹칠 때: 이미지 아래 끝이 글 줄 기준선보다 이만큼(mm) 아래로 내려와 밑줄에 걸친다 */
 export const signature_line_drop_mm = 1.5;
+
+/**
+ * 밑줄 위 이미지가 칸 위에 비워 둘 높이(mm, 글 한 줄 3.5mm는 빼고). 끌어 옮긴 이미지는 칸 밖으로도 떠 다니므로 칸을 넓히지 않는다
+ * (2026-12-10 담당자 요청 — 옮긴 이미지 크기를 키우면 칸 빈자리가 같이 커졌음). Word는 줄 높이 기준이 달라 base_mm를 넘긴다
+ */
+export function signature_room_mm(image: SignatureImage, base_mm = 3.5) {
+  if (image.position === "free") return 0;
+  const shift = image_offset(image);
+  if (shift.x || shift.y) return 0;
+  return Math.max(0, signature_image_mm(image).height - base_mm);
+}
+
+/** 이미지를 바꾼 뒤(옮기기·크기) 칸 빈자리가 달라진 만큼 세로 옮긴 거리를 고쳐, 화면에서 놓은 자리에 그대로 있게 한다 */
+export function keep_image_spot(before: SignatureImage, next: SignatureImage): SignatureImage {
+  const diff = signature_room_mm(before) - signature_room_mm(next);
+  if (!diff) return next;
+  const y = Math.round(((next.offset_y_mm ?? 0) + diff) * 2) / 2;
+  const fixed = { ...next };
+  delete fixed.offset_y_mm;
+  return image_offset_ok(y) ? { ...fixed, offset_y_mm: y } : fixed;
+}
 
 /** 서명 글을 첫 밑줄(___, 3개 이상) 앞·밑줄·뒤로 나눈다. 밑줄이 없으면 글 끝에 이미지를 붙이도록 blank는 빈 글 */
 export function split_signature_blank(text: string) {
@@ -162,19 +501,25 @@ export function split_signature_blank(text: string) {
  * 2026-12-08 담당자 요청('크기 제한 없이 자유자재로'): 15~120 → 2~170. 2mm 아래는 안 보일 만큼 작고,
  * 170mm는 내보낸 Word 쪽의 글 폭(A4 210mm − 좌우 여백 20mm씩), 세로 250mm는 쪽의 글 높이(297 − 위아래 20mm씩)를 넘지 않게
  */
-export const signature_width_range = { min: 2, max: 170, step: 1 } as const;
+// 최대 190mm (2026-12-10): 서명과 쪽 오른쪽 끝 직인을 한 그림으로 옮기면 PDF 글 폭(A4 − 15mm×2 = 180mm)만큼 넓어진다
+export const signature_width_range = { min: 2, max: 190, step: 1 } as const;
 const signature_max_height_mm = 250;
 /** 세로를 따로 정할 때 범위(mm) — 있으면 비율과 상관없이 그 높이로 늘이거나 줄인다 (2026-12-08 담당자 요청: 높이·너비 따로) */
 export const signature_height_range = { min: 2, max: signature_max_height_mm, step: 1 } as const;
 const height_ok = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= signature_height_range.min && value <= signature_height_range.max;
 
 const image_data_re = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** base64 길이가 풀 수 있는 모양인지 (채움 '='이 있으면 4의 배수, 없으면 4로 나눈 나머지가 1이 아님) — 깨진 저장 이미지로 Word 내보내기가 멈추지 않게 (2026-12-11 무작위 시험) */
+const base64_length_ok = (data_url: string) => {
+  const body = data_url.slice(data_url.indexOf(",") + 1);
+  return body.includes("=") ? body.length % 4 === 0 : body.length % 4 !== 1;
+};
 
 /** 칸(블록)에 넣은 이미지가 쓸 수 있는 모양인지 (깨졌거나 다른 형식이면 null: 화면·내보내기에서 빼고 글만) */
 export function block_image_of(block: DocBlock): SignatureImage | null {
   if (!block.image) return null;
   const { data_url, width, height, name, width_mm, position, align, offset_x_mm, offset_y_mm } = block.image;
-  if (typeof data_url !== "string" || !image_data_re.test(data_url)) return null;
+  if (typeof data_url !== "string" || !image_data_re.test(data_url) || !base64_length_ok(data_url)) return null;
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
   const sized = typeof width_mm === "number" && Number.isFinite(width_mm) && width_mm >= signature_width_range.min && width_mm <= signature_width_range.max;
   return {
@@ -183,7 +528,7 @@ export function block_image_of(block: DocBlock): SignatureImage | null {
     height,
     name: typeof name === "string" ? name : "",
     ...(sized ? { width_mm } : {}),
-    ...(position === "above" || position === "below" || position === "inline" || position === "line" ? { position } : {}),
+    ...(position === "above" || position === "below" || position === "inline" || position === "line" || position === "free" ? { position } : {}),
     ...(align === "center" || align === "right" ? { align } : {}),
     ...(height_ok(block.image.height_mm) ? { height_mm: block.image.height_mm } : {}),
     ...(image_offset_ok(offset_x_mm) ? { offset_x_mm } : {}),
@@ -193,6 +538,7 @@ export function block_image_of(block: DocBlock): SignatureImage | null {
 
 /** 이미지가 들어갈 자리: 서명 칸은 밑줄 위(기본)·글 위·글 아래, 다른 글 칸은 칸 아래(기본)·문장 끝·칸 위, 표는 칸 아래(기본)·칸 위 */
 export function image_place(block: DocBlock, image: SignatureImage): ImagePlace {
+  if (image.position === "free") return "free";
   if (block.kind === "signature") return image.position === "above" || image.position === "below" || image.position === "inline" ? image.position : "line";
   if (image.position === "above") return "above";
   if (image.position === "inline" && block.kind !== "table") return "inline";
@@ -620,6 +966,36 @@ export function without_judgement_words<T>(off: boolean, run: () => T): T {
   }
 }
 
+/**
+ * 아랍어 숫자·단위를 같은 값의 라틴 표기로 (2026-12-11 담당자 지적 — 아랍어 원문의 '131.3 غ'(그램)를 단위로 읽지 못해,
+ * 바르게 옮긴 번역 '131.3 g'에 'g → (지우기)'가 떴음). 글자 수를 그대로 두어(빈칸으로 채움) 읽은 자리가 어긋나지 않게 한다.
+ * 숫자 ٠-٩·۰-۹, 소수점 ٫, 자릿점 ٬, 퍼센트 ٪, 숫자나 '/' 뒤에 홀로 쓴 단위(غ·جم·غرام = g, كغ·كجم = kg, مغ·ملغ·ملجم = mg, مل = mL, لتر = L, °م = °C)
+ */
+const arabic_units: Record<string, string> = {
+  ملجم: "mg", ملغ: "mg", مغ: "mg",
+  كيلوغرام: "kg", كجم: "kg", كلغ: "kg", كغ: "kg",
+  غرام: "g", جرام: "g", غم: "g", جم: "g", غ: "g",
+  ملل: "mL", مل: "mL",
+  لتر: "L",
+};
+const arabic_unit_re = /(?<=[\d/]\s?)(كيلوغرام|ملجم|ملغ|مغ|كجم|كلغ|كغ|غرام|جرام|غم|جم|غ|ملل|مل|لتر)(?!\p{L})/gu;
+export function arabic_as_latin(text: string): string {
+  if (!/[؀-ۿ]/u.test(text)) return text;
+  const pad = (value: string, length: number) => (value.length >= length ? value : value + " ".repeat(length - value.length));
+  return text
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫(?=\d)/g, ".")
+    .replace(/٬(?=\d)/g, ",")
+    .replace(/٪/g, "%")
+    .replace(/°\s?م(?!\p{L})/gu, (word) => pad("°C", word.length))
+    .replace(arabic_unit_re, (word) => {
+      const latin = arabic_units[word] ?? word;
+      // 라틴 표기는 늘 아랍어 낱말보다 짧거나 같다 — 남는 자리는 빈칸으로
+      return latin.length <= word.length ? pad(latin, word.length) : word;
+    });
+}
+
 function read_tokens(text: string, with_prose: boolean): Token[] {
   let masked = text
     .replaceAll(unclear_mark, " ".repeat(unclear_mark.length))
@@ -631,9 +1007,14 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
     .replace(/％/g, "%")
     .replace(/．/g, ".")
     .replace(/，(?=\d)/g, ",");
+  masked = arabic_as_latin(masked);
   const out: Token[] = [];
+  // 찾은 값 자리를 빈칸으로 가린다. 한 번 찾기가 끝난 뒤 한꺼번에 가린다 — 찾을 때마다 글 전체를 새로 만들면
+  // 큰 표(2,500행)에서 몇 초씩 걸렸다 (2026-12-11 속도 시험). 같은 찾기 안에서 앞 값 자리를 다시 보는 식이 아니면 결과는 같다
+  // (무작위 문서로 전과 결과가 같은지 비교함)
   const take = (kind: TokenKind, re: RegExp, value: (m: RegExpExecArray) => string | null, mask = true) => {
     re.lastIndex = 0;
+    const hide: [number, number][] = [];
     for (let m = re.exec(masked); m; m = re.exec(masked)) {
       if (!m[0]) {
         re.lastIndex += 1;
@@ -641,8 +1022,16 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
       }
       const v = value(m);
       if (v !== null) out.push({ kind, value: v, index: m.index });
-      if (mask && v !== null) masked = masked.slice(0, m.index) + " ".repeat(m[0].length) + masked.slice(m.index + m[0].length);
+      if (mask && v !== null) hide.push([m.index, m[0].length]);
     }
+    if (!hide.length) return;
+    let next = "";
+    let from = 0;
+    for (const [at, length] of hide) {
+      next += masked.slice(from, at) + " ".repeat(length);
+      from = at + length;
+    }
+    masked = next + masked.slice(from);
   };
   for (const pattern of date_patterns) take("date", pattern.re, pattern.value);
   // 판정 낱말 (Negative·음성·Not detected·적합 등) — 판정은 보통 표 칸이나 '결과: 음성'처럼 짧은 값으로 쓴다.
@@ -734,7 +1123,9 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
   take("unit", new RegExp(unit_cell_re.source, unit_cell_re.flags), (m) => (before_judgment.slice(m.index, m.index + m[0].length) === m[0] ? m[1].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C") : null));
   take("unit", new RegExp(unit_re.source, unit_re.flags), (m) => m[0].replace(/\s/g, "").replace("μ", "µ").replace("℃", "°C"));
   // 코드·LOT 안의 숫자(CT2611-03의 2611, 03)는 코드로만 대조한다 (같은 불일치가 수치로 한 번 더 잡히지 않게)
-  take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) ? m[0] : null));
+  // 지수 표기 '2.3x10^2'의 '3x10'은 코드가 아니라 숫자다: 띄어 쓴 '2.3 x 10^2'와 같게 읽는다 (2026-12-11 무작위 시험)
+  const exponent_at = (m: RegExpExecArray) => /^\d+[xX]10$/.test(m[0]) && /^(?:\^|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻])/u.test(m.input.slice(m.index + m[0].length));
+  take("code", new RegExp(code_re.source, code_re.flags), (m) => (is_code(m[0]) && !exponent_at(m) ? m[0] : null));
   take("comparator", new RegExp(comparator_re.source, comparator_re.flags), (m) => normalize_comparator(m[0]), false);
   // 낱말 비교 표현 (긴 문장 속 낱말은 판정과 같이 prose 표시)
   for (let re = new RegExp(prefix_word_re.source, prefix_word_re.flags), m = re.exec(masked); m; m = re.exec(masked)) {
@@ -770,7 +1161,8 @@ function read_tokens(text: string, with_prose: boolean): Token[] {
   take("detection", new RegExp(detection_re.source, detection_re.flags), (m) => m[0].toUpperCase().replace(/^N\.D$/, "N.D."));
   // 위첨자 지수(1.0×10³, 10⁻²)도 숫자로 본다: 10³ → 10⁴가 경고 없이 지나가지 않게. 10^3과 같은 값(10, 3)으로 읽는다
   take("number", /⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => [...m[0]].map((char) => (char === "⁻" ? "-" : String("⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(char)))).join(""));
-  take("number", new RegExp(number_re.source, number_re.flags), (m) => m[0].replace("−", "-"));
+  // 숫자는 지우지 않고 읽는다: 지우면 범위의 다음 숫자(962-1489의 1489) 앞 '-'가 빈칸 뒤에 있는 것으로 보여 음수로 읽혔다 (2026-12-11 무작위 시험)
+  take("number", new RegExp(number_re.source, number_re.flags), (m) => m[0].replace("−", "-"), false);
   return out.filter((token) => with_prose || !token.prose).sort((a, b) => a.index - b.index);
 }
 
@@ -1364,6 +1756,69 @@ function text_results(source_text: string): PairIssue[] {
  * AI가 돌려준 표에서 빈칸이 빠져 값이 옆 칸으로 밀렸으면, 업로드 원문의 같은 줄(탭으로 나눈 칸)을 보고 빈칸을 제자리에 다시 넣는다.
  * 빈칸이 아닌 칸의 원문이 순서대로 같을 때만 고친다 (확실하지 않으면 그대로 둔다).
  */
+/**
+ * 표 안 서명 칸 되돌리기 (2026-12-10 담당자 지적 — 원본 표 'Approved by | ___ | Signature / date | ___'에서 AI가 서명 규칙 때문에
+ * 'Signature / date ___'를 표 밖 줄로 빼고 표 칸은 비워 둠). 읽어 낸 원문 줄로 판단한다:
+ * 표 행의 글이 있는 칸이 원문 줄 앞부분과 같고 원문 줄에 칸이 더 있는데, 표 바로 뒤(3줄 안) 서명·문단 줄이 그 남은 칸들을 이은 글이면
+ * 그 줄을 지우고 행의 빈칸(없으면 뒤에)에 남은 칸을 넣는다. 남은 칸은 1칸 또는 '이름표 + 빈 자리(____·....)' 2칸일 때만.
+ * 원문 글자가 없는(파일을 AI가 직접 읽은) 번역은 지시문으로만 막는다
+ */
+export function restore_table_cells(blocks: DocBlock[], source_text: string | null): DocBlock[] {
+  if (!source_text) return blocks;
+  const norm = (value: string) => value.replace(/[_.…]{3,}/g, "___").replace(/\s+/g, " ").trim().toLowerCase();
+  const blank = /^[_.…]{3,}$/;
+  const lines = source_text
+    .split("\n")
+    .filter((line) => line.includes("\t"))
+    .map((line) => line.split("\t").map((cell) => cell.trim()).filter(Boolean));
+  const out = [...blocks];
+  for (let index = 0; index < out.length; index += 1) {
+    const table = out[index];
+    if (table.kind !== "table") continue;
+    let rows = table.rows;
+    for (let r = 0; r < rows.length; r += 1) {
+      const row = rows[r];
+      const filled = row.cells.filter((cell) => cell.source.trim());
+      if (!filled.length) continue;
+      const line = lines.find((cells) => cells.length > filled.length && filled.every((cell, i) => norm(cell.source) === norm(cells[i])));
+      if (!line) continue;
+      const rest = line.slice(filled.length);
+      if (rest.length > 2 || (rest.length === 2 && !blank.test(rest[1]))) continue;
+      const want = norm(rest.join(" "));
+      let found = -1;
+      for (let j = index + 1; j < Math.min(out.length, index + 4); j += 1) {
+        const block = out[j];
+        if (block.kind === "table") break;
+        if ((block.kind === "signature" || block.kind === "paragraph") && !block.added && norm(block.source) === want) {
+          found = j;
+          break;
+        }
+      }
+      if (found < 0) continue;
+      const stray = out[found];
+      if (stray.kind === "table") continue;
+      const label_target = rest.length === 2 ? stray.target.replace(/\s*[_.…]{3,}\s*$/, "").trim() : stray.target;
+      const moved = rest.length === 2 ? [{ source: rest[0], target: label_target }, { source: rest[1], target: rest[1] }] : [{ source: rest[0], target: label_target }];
+      // 마지막 글 칸 뒤의 빈칸부터 채운다
+      let last = -1;
+      row.cells.forEach((cell, i) => {
+        if (cell.source.trim()) last = i;
+      });
+      const cells = [...row.cells];
+      let at = last + 1;
+      for (const cell of moved) {
+        if (at < cells.length && !cells[at].source.trim() && !cells[at].target.trim()) cells[at] = cell;
+        else cells.splice(at, 0, cell);
+        at += 1;
+      }
+      rows = rows.map((item, i) => (i === r ? { ...item, cells } : item));
+      out.splice(found, 1);
+    }
+    out[index] = { ...table, rows };
+  }
+  return out;
+}
+
 export function align_tables_to_source(blocks: DocBlock[], source_text: string | null): DocBlock[] {
   if (!source_text) return blocks;
   const norm = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
@@ -1371,27 +1826,56 @@ export function align_tables_to_source(blocks: DocBlock[], source_text: string |
     .split("\n")
     .filter((line) => line.includes("\t"))
     .map((line) => line.replace(/\s+$/, "").split("\t").map((cell) => cell.trim()));
+  const is_blank = (value: string) => !value.trim() || /^[-–—]$/.test(value.trim());
+  // 앞 행(앞 표)이 짝지어진 원문 줄 다음부터 먼저 찾는다: 같은 구분 행 이름('Microbiology | -')이 다른 표에도 있으면
+  // 문서 첫 줄과 짝지어 2열 표의 행이 4칸이 되던 것 (2026-12-11 무작위 시험)
+  let cursor = 0;
+  const match_of = (filled: DocCell[]) => {
+    const fits = (cells: string[]) => {
+      const non_empty = cells.filter((cell) => !is_blank(cell));
+      return non_empty.length === filled.length && non_empty.length > 0 && non_empty.every((cell, i) => norm(cell) === norm(filled[i].source));
+    };
+    for (const from of [cursor, 0]) {
+      for (let k = from; k < lines.length; k += 1) {
+        if (!fits(lines[k])) continue;
+        cursor = k + 1;
+        return lines[k];
+      }
+    }
+    return null;
+  };
   return blocks.map((block) => {
     if (block.kind !== "table") return block;
     return {
       ...block,
       rows: block.rows.map((row) => {
-        const filled = row.cells.filter((cell) => cell.source.trim() && !/^[-–—]$/.test(cell.source.trim()));
-        const line = lines.find((cells) => {
-          const non_empty = cells.filter((cell) => cell && !/^[-–—]$/.test(cell));
-          return non_empty.length === filled.length && non_empty.length > 0 && non_empty.every((cell, i) => norm(cell) === norm(filled[i].source));
-        });
-        if (!line || line.length <= row.cells.length) return row;
+        const filled = row.cells.filter((cell) => !is_blank(cell.source));
+        const line = match_of(filled);
+        if (!line) return row;
+        // 칸 수가 같아도 글 칸 자리가 원문과 다르면 고친다 ('Lead | 0.01 | (빈칸)' → 'Lead | (빈칸) | 0.01'). 끝의 내용 없는 빈칸은 세지 않는다
+        let size = row.cells.length;
+        while (size > line.length && !row.cells[size - 1].source.trim() && !row.cells[size - 1].target.trim() && !row.cells[size - 1].merge) size -= 1;
+        if (size > line.length) return row;
+        if (size === line.length && line.every((cell, i) => is_blank(cell) === is_blank(row.cells[i].source))) return row;
         let next = 0;
+        const used = new Set<number>();
         const cells = line.map((cell) => {
-          if (!cell || /^[-–—]$/.test(cell)) {
-            // 원문이 빈칸(또는 -)이면 AI 칸 중 같은 표시가 있으면 쓰고, 없으면 빈칸
-            const same = row.cells[next] && norm(row.cells[next].source) === norm(cell) && cell ? row.cells[next++] : null;
-            return same ?? { source: cell, target: cell };
+          if (is_blank(cell)) {
+            // 원문이 빈칸(또는 -)이면 AI 칸 중 같은 표시(번역문이 적힌 빈 원문 칸 포함)가 그 자리에 있으면 쓰고, 없으면 빈칸
+            if (next < row.cells.length && norm(row.cells[next].source) === norm(cell)) {
+              used.add(next);
+              return row.cells[next++];
+            }
+            return { source: cell, target: cell };
           }
-          while (next < row.cells.length && !(row.cells[next].source.trim() && !/^[-–—]$/.test(row.cells[next].source.trim()))) next += 1;
+          while (next < row.cells.length && is_blank(row.cells[next].source)) next += 1;
+          if (next < row.cells.length) used.add(next);
           return row.cells[next++] ?? { source: cell, target: "" };
         });
+        // 건너뛴 칸에 번역문이 있으면 지우게 되므로 고치지 않는다
+        if (row.cells.some((cell, i) => !used.has(i) && cell.target.trim() && cell.target.trim() !== cell.source.trim())) return row;
+        // 원문 줄 끝의 빈칸은 잘려 있으므로(줄 끝 공백 지움) 행이 원래보다 짧아지지 않게 빈칸으로 채운다
+        while (cells.length < row.cells.length) cells.push({ source: "", target: "" });
         return { ...row, cells };
       }),
     };
@@ -1513,7 +1997,16 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
   const unverified: PairIssue[] = [];
   const signature = (cells: string[]) => cells.flatMap((cell) => (cell_values(cell) ? cell_values(cell).split(" ") : [])).sort().join(" ");
   const show_line = (cells: string[]) => cells.map((cell) => cell.trim() || "(빈칸)").join(" | ");
-  const target_meta = blocks.flatMap((block) => (block.kind === "table" ? block.rows.map((row, r) => ({ id: block.id, r, cells: row.cells.map((cell) => cell.target) })) : []));
+  // 가로로 합친 칸에 가려진 칸은 뺀다 (2026-12-10): 원문(Word 칸·PDF 글자 간격)에는 합친 칸이 칸 하나라, 넣으면 뒤 칸 값이 한 칸씩 밀려 보인다.
+  // 위로 합친 칸의 맨 왼쪽 칸은 남긴다 (Word 원문에도 세로로 이어지는 빈 칸이 있음). columns: 남긴 칸의 실제 칸 번호 ([바로 가기]용)
+  const target_meta = blocks.flatMap((block) => {
+    if (block.kind !== "table") return [];
+    const spans = table_spans(block);
+    return block.rows.map((row, r) => {
+      const columns = row.cells.map((_, c) => c).filter((c) => !spans.hidden.has(`${r}:${c}`) || spans.origin.get(`${r}:${c}`)?.[1] === c);
+      return { id: block.id, r, cells: columns.map((c) => row.cells[c].target), columns, full: row.cells.map((cell) => cell.target) };
+    });
+  });
   const target_rows = target_meta.map((row) => row.cells);
   // 번역 표 줄마다 값 묶음을 한 번만 만든다 (원문 줄마다 모든 번역 줄을 다시 읽지 않게)
   const target_signatures = target_rows.map((cells) => signature(cells));
@@ -1537,7 +2030,11 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
     if (found === -1) continue;
     used.add(found);
     cursor = found + 1;
-    const target = target_rows[found];
+    // 엑셀 원문은 합친 칸에 가려진 칸도 빈 칸('-')으로 남으므로, 원문 칸 수가 가린 칸까지 센 수와 같으면 그쪽과 비교한다
+    const meta = target_meta[found];
+    const use_full = meta.full.length === cells.length && meta.cells.length !== cells.length;
+    const target = use_full ? meta.full : target_rows[found];
+    const column_of = (j: number) => (use_full ? j : (meta.columns[j] ?? j));
     // 칸 수가 다를 때: 칸 구조가 확실한 원문(CSV·엑셀·Word)이면 뒤를 빈칸으로 채워 같은 칸끼리 비교하고(칸이 줄거나 늘어 값이 밀리면 경고),
     // 칸 구분이 어림인 원문(PDF 글자 간격)이면 위치를 판단하지 않는다 (값·짝 대조는 따로 함)
     if (cells.length !== target.length && !strict_columns) continue;
@@ -1552,7 +2049,7 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
     moved.push({
       source: show_line(cells),
       target: `${show_line(target)} — ${diff.map((j) => `${label(j)} 칸: 원문 ${cells[j] || "(빈칸)"} → 번역 ${target[j]?.trim() || "(빈칸)"}`).join(", ")}`,
-      at: cell_key(target_meta[found].id, target_meta[found].r, at_column),
+      at: cell_key(meta.id, meta.r, column_of(at_column)),
     });
   }
   return { moved, unverified };
@@ -1564,6 +2061,10 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
  */
 export type SourceItem = { kind: TokenKind; value: string; line: string; place?: string | null; at?: string | null };
 /** 고칠 곳 한 줄: '번역의 글자 → 원문대로 고친 글자', 그 값이 있던 줄, 번역본에서 그 칸(문단)의 위치(바로 가기) */
+/** 원본 파일 대조 경고를 칸에서 무시할 때 그 칸 ignored에 적는 키 (고침 글이 같을 때만 숨는다) */
+export const file_fix_key = (text: string) => `file:${text}`;
+/** '다른 칸에 들어간 값'을 칸에서 무시할 때의 키 */
+export const file_column_key = "file:column";
 export type SourceFix = { text: string; line: string; at: string | null; /** 낱말 목록으로 읽은 것(판정·낱말 비교 표현) → 주황 '직접 확인' */ soft?: boolean };
 
 /**
@@ -2010,9 +2511,16 @@ function find_missing_lines(source_text: string, blocks: DocBlock[]) {
     // 이 앱이 넣는 표시('[서명·직인 — 원본 참조]'·'[원문 확인 필요]')는 원본 내용이 아니므로 빼고 본다.
     // 예전 내보내기 파일(서명 칸이 'Signature & Seal:: [서명·직인 — 원본 참조]')을 원본으로 다시 올렸을 때 줄이 빠졌다고 잘못 알리지 않게 (2026-12-08 담당자 요청)
     const content = line.split(signature_note).join(" ").split(unclear_mark).join(" ").trim();
-    if ((content.match(/\p{L}{2,}/gu) ?? []).length < 2 || page_line_re.test(content)) continue;
+    // 낱말 2개 기준의 예외 (2026-12-11 무작위 시험):
+    // - 띄어쓰기 없는 한자·가나·태국 문자 줄은 문장 전체가 한 낱말로 세져 통째로 빠져도 못 잡았다 → 그 글자가 있으면 글자 수(6자)로만 본다
+    // - 시험 이름이 낱말 하나인 표 행(Moisture | ≤ 16 % | 5.9 %)이 빠지면 '빠진 줄' 대신 흩어진 고칠 곳이 됐다 → 칸으로 나뉘고 값이 있는 줄도 본다
+    const words = (content.match(/\p{L}{2,}/gu) ?? []).length;
+    const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(content);
+    const value_row = raw.includes("\t") && /\d/.test(content) && words >= 1;
+    if ((words < 2 && !unspaced && !value_row) || page_line_re.test(content)) continue;
     const key = letters(content);
-    if (key.length < 6 || ai_plain.includes(key) || out.includes(line)) continue;
+    // 값이 있는 표 행은 이름이 짧아도(钠·pH·수분) 본다: 6자 기준이면 통째로 빠진 행이 흩어진 고칠 곳이 되고, 빠진 기호가 맞는 칸을 빨갛게 했다
+    if (key.length < (value_row ? 2 : 6) || ai_plain.includes(key) || out.includes(line)) continue;
     out.push(line);
   }
   return out;
@@ -2033,29 +2541,54 @@ function ordered_diff(a: Token[], b: Token[]) {
     if (!ids.has(key)) ids.set(key, ids.size);
     return ids.get(key)!;
   };
-  const ka = Int32Array.from(a, id_of);
-  const kb = Int32Array.from(b, id_of);
-  const n = a.length;
-  const m = b.length;
-  const table = new Uint16Array((n + 1) * (m + 1));
+  const all_a = Int32Array.from(a, id_of);
+  const all_b = Int32Array.from(b, id_of);
+  // 앞뒤로 같은 값은 표 없이 짝짓는다: 2,500행 표에서 (n+1)(m+1) 표가 수백 MB·수 초가 되던 것 (2026-12-11 무작위 시험)
+  let head = 0;
+  while (head < all_a.length && head < all_b.length && all_a[head] === all_b[head]) head += 1;
+  let tail = 0;
+  while (tail < all_a.length - head && tail < all_b.length - head && all_a[all_a.length - 1 - tail] === all_b[all_b.length - 1 - tail]) tail += 1;
+  const ka = all_a.subarray(head, all_a.length - tail);
+  const kb = all_b.subarray(head, all_b.length - tail);
+  const n = ka.length;
+  const m = kb.length;
+  const only_a: Token[] = [];
+  const only_b: Token[] = [];
+  // 가운데가 아직 너무 크면 순서 없이 개수로만 맞춘다 (문서가 통째로 다른 경우라 어느 값이 빠졌는지 자리는 덜 정확해도 된다)
+  if ((n + 1) * (m + 1) > 4_000_000) {
+    const left = new Map<number, number>();
+    for (const id of kb) left.set(id, (left.get(id) ?? 0) + 1);
+    ka.forEach((id, k) => {
+      const count = left.get(id) ?? 0;
+      if (count > 0) left.set(id, count - 1);
+      else only_a.push(a[head + k]);
+    });
+    const right = new Map<number, number>();
+    for (const id of ka) right.set(id, (right.get(id) ?? 0) + 1);
+    kb.forEach((id, k) => {
+      const count = right.get(id) ?? 0;
+      if (count > 0) right.set(id, count - 1);
+      else only_b.push(b[head + k]);
+    });
+    return { only_a, only_b };
+  }
+  const table = new Uint32Array((n + 1) * (m + 1));
   for (let i = n - 1; i >= 0; i -= 1) {
     for (let j = m - 1; j >= 0; j -= 1) {
       table[i * (m + 1) + j] = ka[i] === kb[j] ? table[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
     }
   }
-  const only_a: Token[] = [];
-  const only_b: Token[] = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
     if (ka[i] === kb[j]) {
       i += 1;
       j += 1;
-    } else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) only_a.push(a[i++]);
-    else only_b.push(b[j++]);
+    } else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) only_a.push(a[head + i++]);
+    else only_b.push(b[head + j++]);
   }
-  while (i < n) only_a.push(a[i++]);
-  while (j < m) only_b.push(b[j++]);
+  while (i < n) only_a.push(a[head + i++]);
+  while (j < m) only_b.push(b[head + j++]);
   return { only_a, only_b };
 }
 
@@ -2194,7 +2727,19 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
   // 낱말로 읽은 비교 표현(고침 글에 부등호가 있는 soft)은 방향이 반대인 것만 남긴다. 판정 낱말 고침('양성 → 음성')은 그대로
   const soft_fixes = fresh(fixes.filter((fix) => fix.soft && (!comparator_symbol_re.test(fix.text) || reversed_comparator(fix.text))));
   fixes = fixes.filter((fix) => !fix.soft);
-  const kept = { missing: fresh(missing), extra: fresh(extra), fixes: fresh(fixes), ai_source: fresh(ai_source), mismatch: fresh(pairs.mismatch), columns: fresh(pairs.columns), unverified: fresh(pairs.unverified), manual: fresh(manual) };
+  // 칸에서 [이 경고 무시](또는 [이 변경 맞음])한 원본 파일 대조 경고는 뺀다: 같은 고침 글일 때만 (값이 또 바뀌면 다시 뜬다).
+  // 2026-12-10 담당자 요청: 현지 표기(0,2)처럼 일부러 다르게 적은 값을 끌 수 없었음
+  const ignored_of = (at: string | null | undefined) => {
+    if (!at) return [];
+    const [id, r, c] = at.split(":");
+    const block = blocks.find((item) => item.id === id);
+    if (block?.kind === "table") return block.rows[Number(r)]?.cells[Number(c)]?.ignored ?? [];
+    return (block as { ignored?: string[] } | undefined)?.ignored ?? [];
+  };
+  fixes = fixes.filter((fix) => !ignored_of(fix.at).includes(file_fix_key(fix.text)));
+  const columns_left = pairs.columns.filter((item) => !ignored_of(item.at).includes(file_column_key));
+  const ai_left = ai_source.filter((item) => !ignored_of(item.at).includes(file_fix_key(`ai:${item.value}`)));
+  const kept = { missing: fresh(missing), extra: fresh(extra), fixes: fresh(fixes), ai_source: fresh(ai_left), mismatch: fresh(pairs.mismatch), columns: fresh(columns_left), unverified: fresh(pairs.unverified), manual: fresh(manual) };
   return {
     available: true,
     partial,
@@ -2211,7 +2756,8 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
     lost_rows: [],
     // 고칠 곳 한 줄 = 한 곳: 같은 자리에서 바뀐 값은 한 줄(0.01 → 0.1 = 1곳), 자리가 다르면 따로(24 빠짐 + 241 생김 = 2곳)
     // 시험명과 결과의 짝(pair_mismatch)은 시험 이름 목록으로 읽은 것이라 세지 않는다 (주황 '직접 확인')
-    count: kept.fixes.length + kept.columns.length,
+    // 다른 칸에 들어간 값 가운데 같은 칸이 이미 고칠 곳에 나온 것은 세지 않는다: 화면도 그 줄을 보이지 않아 '고칠 곳 3'인데 목록은 2줄이었다 (2026-12-11 캡처 점검)
+    count: kept.fixes.length + kept.columns.filter((item) => !kept.fixes.some((fix) => fix.at !== null && item.at != null && (fix.at === item.at || fix.at.startsWith(`${item.at}:`) || item.at.startsWith(`${fix.at}:`)))).length,
   };
 }
 
@@ -2276,20 +2822,42 @@ const shift_ink = (ink: InkStroke[], from: number, by: 1 | -1) =>
     return [{ ...stroke, cell: [stroke.cell[0] + by, stroke.cell[1]] }];
   });
 
-/** 표의 r번째 자리에 행을 넣는다 (그 자리와 아래 행은 한 칸씩 밀림) */
+const without_merge = (cell: DocCell): DocCell => {
+  if (!cell.merge) return cell;
+  const { merge: _merge, ...rest } = cell;
+  void _merge;
+  return rest;
+};
+
+/**
+ * 표의 r번째 자리에 행을 넣는다 (그 자리와 아래 행은 한 칸씩 밀림).
+ * 세로로 합친 칸의 가운데에 넣으면 새 행의 빈 칸도 합친 칸에 이어 붙인다 — 전에는 합침이 풀리고 새 빈 칸끼리 합쳐졌다 (2026-12-11 무작위 시험)
+ */
 export function insert_row(blocks: DocBlock[], id: string, r: number, cells: DocCell[], added = false): DocBlock[] {
-  return blocks.map((block) =>
-    block.id === id && block.kind === "table"
-      ? { ...block, rows: [...block.rows.slice(0, r), { header: false, cells, ...(added ? { added: true } : {}) }, ...block.rows.slice(r)], ...(block.ink ? { ink: shift_ink(block.ink, r, 1) } : {}) }
-      : block,
-  );
+  return blocks.map((block) => {
+    if (block.id !== id || block.kind !== "table") return block;
+    const below = block.rows[r];
+    const joined = cells.map((cell, c) => (below?.cells[c]?.merge === "up" && !cell.source && !cell.target ? { ...cell, merge: "up" as const } : without_merge(cell)));
+    return { ...block, rows: [...block.rows.slice(0, r), { header: false, cells: joined, ...(added ? { added: true } : {}) }, ...block.rows.slice(r)], ...(block.ink ? { ink: shift_ink(block.ink, r, 1) } : {}) };
+  });
 }
 
-/** 표의 r번째 행을 뺀다 */
+/**
+ * 표의 r번째 행을 뺀다.
+ * 세로로 합친 칸의 맨 위 행을 빼면 바로 아래 행이 합친 칸의 맨 위가 된다 — 전에는 아래 칸의 '위와 합침'이 그 위의 다른 칸(머리 칸 등)에 붙었다 (2026-12-11 무작위 시험)
+ */
 export function remove_row(blocks: DocBlock[], id: string, r: number): DocBlock[] {
-  return blocks.map((block) =>
-    block.id === id && block.kind === "table" ? { ...block, rows: block.rows.filter((_, index) => index !== r), ...(block.ink ? { ink: shift_ink(block.ink, r, -1) } : {}) } : block,
-  );
+  return blocks.map((block) => {
+    if (block.id !== id || block.kind !== "table") return block;
+    const gone = block.rows[r];
+    const rows = block.rows.flatMap((row, index) => {
+      if (index === r) return [];
+      if (index !== r + 1 || !gone) return [row];
+      // 뺀 행이 합친 칸의 맨 위(위와 합치지 않은 칸)였던 열: 아래 칸이 그 자리를 이어받는다 (가로로 합친 칸이면 '왼쪽과 합침'도 이어받음)
+      return [{ ...row, cells: row.cells.map((cell, c) => (cell.merge === "up" && gone.cells[c]?.merge !== "up" ? (gone.cells[c]?.merge === "left" ? { ...cell, merge: "left" as const } : without_merge(cell)) : cell)) }];
+    });
+    return { ...block, rows, ...(block.ink ? { ink: shift_ink(block.ink, r, -1) } : {}) };
+  });
 }
 
 /**
@@ -2692,6 +3260,131 @@ export function without_signature_kind(blocks: DocBlock[], lang: string): DocBlo
 }
 
 /** AI 번역 결과를 받을 때: 칸(문단)마다 지금 번역을 '처음 번역'으로 적어 둔다 */
+// ---------------- '항목 이름 · 값' 줄 열 맞추기 (2026-12-10 담당자 요청) ----------------
+// 원본의 'Product name   Seasoned Laver' / 'LOT No.   GS-…'처럼 이름과 값이 열로 맞춰진 줄을, AI는 띄어쓰기 몇 칸으로만 띄워
+// 번역문에서는 값이 줄마다 다른 자리에서 시작했다. 이름과 값 사이(탭·두 칸 이상 빈칸)를 탭 하나로 바꾸고,
+// 이어진 줄끼리는 화면·PDF·Word에서 같은 자리(가장 긴 이름 뒤)에 값을 놓는다
+
+const label_gap_re = /^([^\t\n]{1,40}?)(?:[  ]*\t[  \t]*| {2,}| {2,})(\S[^\t\n]*)$/u;
+
+/** 한 줄 '이름<간격>값'이면 [이름, 값]. 이름이 문장 끝(. ! ?)으로 끝나거나 값에 또 간격이 있으면 아님 */
+export function split_label(text: string): [string, string] | null {
+  const match = label_gap_re.exec(text.replace(/\s+$/u, ""));
+  if (!match) return null;
+  const label = match[1].trim();
+  const value = match[2].trim();
+  // 이름이 문장(네 낱말 넘고 . ! ?로 끝남)이면 아님 — 'LOT No.'처럼 짧은 이름의 마침표는 괜찮다
+  if (!label || !value || (/[.!?。]$/u.test(label) && label.split(/\s+/u).length > 4) || / {2,}|\t/u.test(value)) return null;
+  return [label, value];
+}
+
+/** 이름과 값 사이 간격을 탭 하나로 (아니면 그대로) */
+export function tidy_label_gap(text: string) {
+  const parts = split_label(text);
+  return parts ? `${parts[0]}\t${parts[1]}` : text;
+}
+
+/** 번역문이 '이름<간격>값'인 문단의 원문·번역문·기준 글을 모두 탭 하나로 맞춘다 (기준 글도 같이 바꿔 '고친 곳'으로 잡히지 않게) */
+export function with_label_tabs(blocks: DocBlock[]): DocBlock[] {
+  return blocks.map((block) => {
+    if (block.kind !== "paragraph" || !split_label(block.target)) return block;
+    const next = { ...block, source: tidy_label_gap(block.source), target: tidy_label_gap(block.target) };
+    for (const key of ["ai_target", "saved_target", "approved_target"] as const) {
+      const value = block[key];
+      if (value !== undefined) next[key] = tidy_label_gap(value);
+    }
+    return next;
+  });
+}
+
+/**
+ * 원본에서 한 줄인 '승인자: 품질 책임자    서명·직인: ____'를 AI가 문단 + 서명 칸 둘로 나눴으면 서명 칸 하나로 합친다
+ * (2026-12-10 담당자 요청 — 원문은 서명이 같은 줄 오른쪽인데 번역문은 아래 따로). 원본 글자에서 두 원문이 같은 줄에 차례로 있을 때만,
+ * 앞 문단에 이미지·펜 획·쪽 나누기가 없을 때만. 두 부분 사이는 탭
+ */
+export function with_signature_lines(blocks: DocBlock[], source_text: string | null | undefined): DocBlock[] {
+  if (!source_text?.trim()) return blocks;
+  const lines = source_text.split(/\r?\n/u).map((line) => line.replace(/\s+/gu, " ").trim());
+  const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
+  const out: DocBlock[] = [];
+  for (const block of blocks) {
+    const before = out.at(-1);
+    // 서명 칸은 불러올 때 보통 문단이 되므로(without_signature_kind) 문단 둘을 본다. 너무 짧은 글(3자 미만)은 다른 줄에도 흔해 합치지 않는다
+    if (
+      (block.kind === "signature" || block.kind === "paragraph") &&
+      before?.kind === "paragraph" &&
+      flat(before.source).length >= 3 &&
+      flat(block.source).replace(/_+$/u, "").trim().length >= 3 &&
+      !block.target.includes("\n") &&
+      !before.target.includes("\n") &&
+      !before.image &&
+      !before.ink?.length &&
+      !block.page_break_before &&
+      block.target !== signature_note &&
+      before.source.trim() &&
+      block.source.trim() &&
+      // 두 글이 원문에서 저마다 한 줄이면 원래 다른 줄이다: 'Sample'·'Received' 두 줄이 아래 'Sample Received Date:' 줄 때문에 합쳐지던 것 (2026-12-11 무작위 시험)
+      !(lines.includes(flat(before.source)) && lines.includes(flat(block.source))) &&
+      lines.some((line) => {
+        const at = line.indexOf(flat(before.source));
+        return at >= 0 && line.indexOf(flat(block.source).replace(/_+$/u, "").trim(), at + flat(before.source).length) >= 0;
+      })
+    ) {
+      const join = (a: string | undefined, b: string | undefined) => (a === undefined || b === undefined ? undefined : `${a.trim()}\t${b.trim()}`);
+      const merged: DocBlock = { ...block, source: `${before.source.trim()}\t${block.source.trim()}`, target: `${before.target.trim()}\t${block.target.trim()}`, ...(before.page_break_before ? { page_break_before: true } : {}), ...(before.space_before ? { space_before: before.space_before } : {}) };
+      for (const key of ["ai_target", "saved_target", "approved_target"] as const) {
+        const value = join(before[key] ?? (key === "ai_target" ? undefined : before.target), block[key]);
+        if (value !== undefined) merged[key] = value;
+        else delete merged[key];
+      }
+      out[out.length - 1] = merged;
+      continue;
+    }
+    out.push(block);
+  }
+  return out;
+}
+
+/** 글자 크기 배율 (본문 1) */
+export const text_size_scale = { small: 0.85, large: 1.3 } as const;
+
+/** 이름만 굵게인 줄: [굵게 할 이름, 나머지]. 탭 앞, 없으면 첫 ':' 까지 (못 나누면 null) */
+/**
+ * 번역문에 보일 본문 줄 굵기 — 지금은 늘 보통 굵기 (2026-12-11 담당자 요청: AI가 판단한 굵기는 자주 틀려서 빼고, 이어서 Word·Excel 파일에서 읽은 굵기도 빼 달라고 함).
+ * 굵기 정보(bold, bold_exact)는 번역본에 계속 적어 두므로, 다시 보이게 하려면 여기만 바꾸면 된다. 제목·소제목·표 머리 행 굵기는 칸 종류에 따른 것이라 그대로
+ */
+export function shown_bold(block: DocBlock): "all" | "label" | undefined {
+  void block;
+  return undefined;
+}
+
+export function bold_label_split(text: string): [string, string] | null {
+  const tab = text.indexOf("\t");
+  if (tab > 0) return [text.slice(0, tab), text.slice(tab)];
+  const colon = text.search(/[:：]/u);
+  if (colon > 0 && colon < 60) return [text.slice(0, colon + 1), text.slice(colon + 1)];
+  return null;
+}
+
+/** 값을 같은 자리에 맞출 줄 묶음: 이어진 '이름<탭>값' 문단들 (칸 id 목록) */
+export function label_groups(blocks: DocBlock[]) {
+  const groups: string[][] = [];
+  let current: string[] = [];
+  for (const block of blocks) {
+    // 오른쪽 끝으로 미는 줄(tab_right)은 값 열 맞추기에서 뺀다.
+    // 번역에서 값을 지워도 원문이 '이름<탭>값' 줄이면 묶음에 남긴다 (2026-12-11 담당자 지적 — 한 줄의 값을 지우자 묶음이 둘로 갈려
+    // 그 줄과 아래 줄들의 원문·한국어 뜻 값 자리가 왼쪽으로 옮겨졌음)
+    const label_line = block.kind === "paragraph" && !block.tab_right && Boolean(split_label(block.target) || split_label(block.source));
+    if (label_line && !block.page_break_before) current.push(block.id);
+    else {
+      if (current.length) groups.push(current);
+      current = label_line ? [block.id] : [];
+    }
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
 export function with_ai_baseline(blocks: DocBlock[]): DocBlock[] {
   return blocks.map((block) =>
     block.kind === "table"
@@ -2716,10 +3409,18 @@ export function unread_places(blocks: DocBlock[]) {
  * 원본 대조 결과를 'AI가 못 읽은 곳'과 나머지로 나눈다. AI가 못 읽은 칸의 고칠 곳(빠진 값)은 그 칸을 채울 값이므로
  * '원본 파일과 다른 값' 수에서 빼고 'AI가 못 읽은 곳'에 함께 보여 준다 (한 곳을 두 번 세지 않게)
  */
+/** 고침이 빠진 값을 채우는 것('(빠짐) → 0.01')인지 */
+export const is_missing_fix = (text: string) => text.startsWith("(빠짐) →");
+
+/** 값 경고의 고침이 모두 빠진 값 채우기인지 (고침 목록이 없으면 그렇다고 본다: 못 읽은 칸에서는 예전처럼 주황) */
+export const only_missing_fixes = (issue: VerifyIssue) => !issue.fixes?.length || issue.fixes.every(is_missing_fix);
+
 export function split_unread(check: SourceCheck, blocks: DocBlock[]) {
   const places = unread_places(blocks);
-  const unread_fixes = check.fixes.filter((fix) => fix.at !== null && places.has(fix.at));
-  const fixes = check.fixes.filter((fix) => !(fix.at !== null && places.has(fix.at)));
+  // 못 읽은 칸이라도 '0.08 → 0.05'처럼 적힌 값이 틀린 것은 빨강으로 남긴다 (빠진 값 '(빠짐) → …'만 그 칸을 채울 값)
+  const unread_fix = (fix: SourceFix) => fix.at !== null && places.has(fix.at) && is_missing_fix(fix.text);
+  const unread_fixes = check.fixes.filter(unread_fix);
+  const fixes = check.fixes.filter((fix) => !unread_fix(fix));
   return { places: [...places], unread_fixes, fixes, count: check.count - unread_fixes.length };
 }
 
@@ -2730,10 +3431,15 @@ export function summarize_checks(checks: Map<string, VerifyIssue[]>) {
   let manual = 0;
   let edited = 0;
   let saved_edited = 0;
+  let mine = 0;
   for (const issues of checks.values()) {
     // AI가 못 읽은 칸([원문 확인 필요])은 그 자리 값이 빠져 '원문과 다름'도 같이 걸리므로 'AI가 못 읽은 곳'으로만 센다
+    // 단, 적힌 값이 틀린 고침('0.08 → 0.05')이 있으면 못 읽은 칸이어도 '원문과 다름'으로 센다
     const unread = issues.some((issue) => issue.kind === "unclear");
-    if (!unread && issues.some((issue) => is_value_issue(issue) && !issue.soft)) mismatch += 1;
+    const red_values = issues.filter((issue) => is_value_issue(issue) && !issue.soft && !(unread && only_missing_fixes(issue)));
+    // 내가 고쳐서 생긴 값 경고만 있는 칸(mark_my_edits)은 화면처럼 주황 '내가 고친 곳'으로 센다
+    if (red_values.length && red_values.every((issue) => issue.mine)) mine += 1;
+    else if (red_values.length) mismatch += 1;
     // 같은 칸에 원문과 다른 값도 있으면 그쪽으로만 센다 (한 번의 수정을 두 번 세지 않게)
     const changed = issues.find((issue) => issue.kind === "edited");
     if (changed && !issues.some((issue) => is_value_issue(issue) && !issue.soft)) {
@@ -2744,7 +3450,55 @@ export function summarize_checks(checks: Map<string, VerifyIssue[]>) {
     if (issues.some((issue) => issue.kind === "unclear")) unclear += 1;
     if (issues.some((issue) => issue.kind === "pair_check" || issue.soft)) manual += 1;
   }
-  return { mismatch, empty, unclear, manual, edited, saved_edited, total: checks.size };
+  return { mismatch, empty, unclear, manual, edited, saved_edited, mine, total: checks.size };
+}
+
+/** 칸마다 번역을 처음 번역(없으면 번역본을 열 때의 글)으로 되돌린 문서 */
+export function first_version(blocks: DocBlock[]): DocBlock[] {
+  const first = <T extends { target: string; ai_target?: string; saved_target?: string }>(item: T): T => {
+    const was = item.ai_target ?? item.saved_target;
+    return was === undefined || was === item.target ? item : { ...item, target: was };
+  };
+  return blocks.map((block) => (block.kind === "table" ? { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map(first) })) } : block.kind === "signature" ? block : first(block)));
+}
+
+/** 칸(문단) 키의 원문·번역 글 */
+export function block_text_at(blocks: DocBlock[], at: string, side: "source" | "target"): string {
+  const [id, r, c] = at.split(":");
+  const block = blocks.find((item) => item.id === id);
+  if (block?.kind === "table") return block.rows[Number(r)]?.cells[Number(c)]?.[side] ?? "";
+  return block && side in block ? ((block as { source?: string; target?: string })[side] ?? "") : "";
+}
+
+const red_value = (issue: VerifyIssue) => is_value_issue(issue) && !issue.soft;
+
+/**
+ * 칸 경고에 '내가 고쳐서 생긴 값'(mine) 표시를 붙인다: 처음 번역에서는 같은 종류의 값 경고가 없었고 그 칸의 글이 바뀌었으면 mine.
+ * 처음 번역부터 원본 파일과 달랐던 칸(first_source.fixes)은 AI가 틀린 것으로 둔다. 화면(coa_panes)과 검수 완료 창이 같이 쓴다
+ */
+export function mark_my_edits(checks: Map<string, VerifyIssue[]>, blocks: DocBlock[], first_blocks: DocBlock[], first_checks: Map<string, VerifyIssue[]>, first_source: SourceCheck | null) {
+  const out = new Map(checks);
+  const first_wrong = new Set((first_source?.fixes ?? []).map((fix) => fix.at));
+  for (const [at, issues] of out) {
+    if (!issues.some(red_value) || first_wrong.has(at) || block_text_at(blocks, at, "target") === block_text_at(first_blocks, at, "target")) continue;
+    const first = first_checks.get(at) ?? [];
+    out.set(at, issues.map((issue) => (red_value(issue) && !first.some((was) => was.kind === issue.kind) ? { ...issue, mine: true } : issue)));
+  }
+  return out;
+}
+
+/** 원본 파일 대조에 걸린 칸 가운데 내가 고쳐서 생긴 것 (처음 번역은 원본 파일과 같았고, 칸 검사에도 AI가 틀린 값이 없음) */
+export function my_edit_places(source_check: SourceCheck, first_source: SourceCheck | null, blocks: DocBlock[], first_blocks: DocBlock[], checks: Map<string, VerifyIssue[]>) {
+  const out = new Set<string>();
+  if (!first_source) return out;
+  const first_wrong = new Set(first_source.fixes.map((fix) => fix.at));
+  for (const fix of source_check.fixes) {
+    if (!fix.at || first_wrong.has(fix.at) || block_text_at(blocks, fix.at, "target") === block_text_at(first_blocks, fix.at, "target")) continue;
+    const values = (checks.get(fix.at) ?? []).filter(red_value);
+    if (values.length && !values.every((issue) => issue.mine)) continue;
+    out.add(fix.at);
+  }
+  return out;
 }
 
 /** 읽어 낸 원문에서 찾은 LOT 번호 (보관함 검색용. 문서에 없으면 만들지 않는다) */

@@ -91,13 +91,15 @@ export const all_languages: LanguageOption[] = [...source_languages, ...more_lan
 export const custom_language_prefix = "x:";
 export const custom_language_name_max = 30;
 export function custom_language_code(name: string) {
-  return `${custom_language_prefix}${name.trim().replace(/\s+/g, " ").slice(0, custom_language_name_max)}`;
+  // 글자 단위로 자른다 (UTF-16 단위로 자르면 확장 문자가 반쪽으로 남아 [추가]가 꺼졌다, 2026-12-11 무작위 시험)
+  return `${custom_language_prefix}${Array.from(name.trim().replace(/\s+/g, " ")).slice(0, custom_language_name_max).join("")}`;
 }
 /** 화면·서버에서 받아들이는 언어 코드인지 (목록의 언어 또는 글자로 된 직접 입력 이름) */
 export function is_known_language(code: string) {
   if (all_languages.some((language) => language.code === code)) return true;
   const name = code.startsWith(custom_language_prefix) ? code.slice(custom_language_prefix.length) : "";
-  return name.length > 0 && name.length <= custom_language_name_max && /^[\p{L}\p{M}][\p{L}\p{M} ()'-]*$/u.test(name);
+  const count = Array.from(name).length;
+  return count > 0 && count <= custom_language_name_max && /^[\p{L}\p{M}][\p{L}\p{M} ()'-]*$/u.test(name);
 }
 
 /**

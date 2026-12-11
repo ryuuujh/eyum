@@ -72,7 +72,7 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
               </Link>
             ))}
             <hr className="menu_divider" />
-            <SidebarAccount href={workspace_href("/login_management", country)} active={active?.slug === "login_management"} />
+            <SidebarAccount />
           </div>
         </nav>
       </aside>

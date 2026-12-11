@@ -1,11 +1,17 @@
 "use client";
 
-// CoA 저장소 (팀 규칙: 탭별 저장 함수 모으기).
-// E:YUM 공용 DB(Supabase)는 아직 연결 전이고 이번 작업에서 DB 구조를 바꿀 수 없어서,
-// 원본 파일과 번역본을 이 브라우저의 IndexedDB('eyum_coa')에 실제로 저장한다.
-//  - 새로고침·재접속(같은 브라우저)에는 남는다. 다른 기기·다른 팀원과는 공유되지 않는다 (화면에 표시).
-//  - 공용 DB가 생기면 이 파일의 함수만 바꾸면 된다. 화면 코드는 그대로 쓴다.
+// CoA 저장소 (팀 규칙: 탭별 저장 함수 모으기). 화면은 이 파일의 함수로만 읽고 쓴다.
+// 원본 파일·원본·번역본을 팀 DB(Supabase eyum_dev)에 저장한다 (2026-12-10 연결, coa_db.ts).
+//  - 원본과 [검수 완료 저장]한 번역본은 팀원 모두에게 보인다. [임시 저장]한 번역본은 저장한 사람에게만 보인다 (PM 저장 기준).
+//  - 로그인하지 않으면 읽지도 쓰지도 않는다 (CoaLoginRequired 안내).
+//  - 원본 파일은 목록을 읽을 때 받지 않는다. 쓰기 전에 original_file()로 받는다.
+//  - 팀 DB 연결 설정(.env.local의 NEXT_PUBLIC_SUPABASE_URL·NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)이 없는 개발 PC에서는
+//    전처럼 이 브라우저의 IndexedDB('eyum_coa')에 저장한다(team_mode = false, 다른 기기·팀원과 공유되지 않음).
+//  - '끝난 AI 번역'(pending_ai: 다른 화면에 가 있는 동안 끝나 아직 적용하지 않은 번역)은 팀 DB에 열이 없어 이 브라우저에만 둔다.
+import { account_client } from "../login_management/account_session";
+import { CoaAccountChanged, CoaLoginRequired, CoaStoreError, create_coa_db } from "./coa_db";
 import type { DocBlock } from "./coa_document";
+import { pending_key, pending_of, type CoaPending, type PendingRecord } from "./coa_pending";
 
 export type ReadMethod = "pdf_text" | "office_text" | "plain_text" | "ai_ocr" | "manual";
 
@@ -24,7 +30,10 @@ export type CoaOriginal = {
   missing_pages?: number[];
   /** 원본 읽기 규칙 버전. 2 = 그림 결과표 쪽 확인(PR #18). 낮으면 열 때 다시 확인한다 */
   read_version?: number;
+  /** 원본 파일. 팀 DB에서는 목록을 읽을 때 받지 않아 빈 Blob일 수 있다 → 쓰기 전에 original_file()로 받는다 */
   file: Blob;
+  /** 팀 DB의 지금 파일 ID (coa_files). 검수 완료 때 '이 파일과 대조했다'로 보낸다. 브라우저 저장에는 없음 */
+  file_id?: string;
   /** 같은 파일 중복 등록을 막는 내용 지문 (SHA-256) */
   file_hash: string;
   source_lang: string;
@@ -99,14 +108,25 @@ export type CoaTranslation = {
    * 끝났지만 아직 적용하지 않은 AI 다시 번역 (2026-12-09 담당자 요청). 번역 중에 다른 성적서를 열거나 언어를 바꾸면 결과를 여기에만 적어 두고
    * 저장된 번역문(blocks)과 상태는 그대로 둔다. 이 번역본을 다시 열었을 때 [적용](화면에 넣음, 저장 전)·[버리기]로 없어진다
    */
-  pending_ai?: { blocks: DocBlock[]; model: string; at: string };
+  pending_ai?: CoaPending;
+  /**
+   * 팀 보관함(PM 저장 기준, 2026-12-10): true = [검수 완료 저장]한 결과(팀원 모두 보고 고치고 지움), false = 나만 보는 임시 저장본.
+   * 브라우저 보관함에는 없다(나 혼자 쓰므로)
+   */
+  shared?: boolean;
+  /** 팀 보관함: 같은 원본·언어의 저장한 결과 ID (저장한 결과면 자기 ID, 내 임시 저장본 뒤에 있으면 그 ID, 없으면 null) */
+  shared_id?: string | null;
 };
 
 const db_name = "eyum_coa";
 const change_event = "eyum_coa:change";
 export const last_key = "eyum_coa:last";
 
-export class CoaStoreError extends Error {}
+export { CoaAccountChanged, CoaLoginRequired, CoaStoreError };
+
+/** 팀 DB 연결 설정이 있으면 true (팀 보관함). 없으면 이 브라우저에 저장 */
+export const team_mode = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim());
+const team = create_coa_db(account_client, () => notify());
 
 let db_promise: Promise<IDBDatabase> | null = null;
 
@@ -148,20 +168,94 @@ function notify() {
 
 export function on_change(callback: () => void) {
   window.addEventListener(change_event, callback);
-  return () => window.removeEventListener(change_event, callback);
+  // 팀 보관함: 이 창으로 돌아오면 다른 팀원이 바꾼 내용을 다시 읽게 알린다 (15초 안에 알렸으면 생략)
+  let last = Date.now();
+  const on_focus = () => {
+    if (!team_mode || document.visibilityState === "hidden" || Date.now() - last < 15_000) return;
+    last = Date.now();
+    callback();
+  };
+  window.addEventListener("focus", on_focus);
+  return () => {
+    window.removeEventListener(change_event, callback);
+    window.removeEventListener("focus", on_focus);
+  };
 }
 
 export const new_id = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export function list_originals() {
+// ---------------- 끝난 AI 번역 (팀 보관함일 때 이 브라우저에만 둔다) ----------------
+// IndexedDB 'translations'에 { id: 'pending:계정 ID:번역본 ID', pending_only: true, user_id, translation_id, pending_ai }로 적는다.
+// 계정별로 나눈다 (PR #56 리뷰 ③ — 번역본 ID만으로 적어, 같은 브라우저에서 계정을 바꾸면 앞 계정의 끝난 AI 번역이
+// 팀원 모두가 보는 번역본에 섞여 보였음). 계정 표시 없이 적힌 예전 기록은 누구 것인지 알 수 없어 보이지 않는다.
+type Pending = CoaPending;
+
+/**
+ * 지금 로그인한 계정 ID (팀 보관함이 아니면 늘 "local", 로그인하지 않았으면 null).
+ * 오래 걸리는 일(AI 번역)을 시작한 계정과 끝났을 때의 계정이 같은지 볼 때 쓴다 (PR #56 2차 리뷰)
+ */
+export async function account_id(): Promise<string | null> {
+  if (!team_mode) return "local";
+  try {
+    return await team.user_id();
+  } catch {
+    return null;
+  }
+}
+
+async function pending_all(): Promise<Map<string, Pending>> {
+  try {
+    const user_id = await team.user_id();
+    return pending_of(await run<unknown[]>("translations", "readonly", (s) => s.getAll()), user_id);
+  } catch {
+    // 이 브라우저 저장소를 못 써도 팀 보관함은 보인다
+    return new Map();
+  }
+}
+
+// expected_user: 일을 시작한 계정 (주어지면 그 계정으로 로그인해 있을 때만 적는다 — 기록 키에 계정 ID가 들어가므로, 확인 없이 적으면 바뀐 계정 것으로 적힌다)
+async function pending_set(id: string, pending: Pending | undefined, expected_user?: string | null) {
+  let user_id: string;
+  try {
+    user_id = await team.user_id();
+  } catch (failure) {
+    if (expected_user !== undefined) throw new CoaAccountChanged();
+    throw failure;
+  }
+  if (expected_user !== undefined && (!expected_user || user_id !== expected_user)) throw new CoaAccountChanged();
+  const key = pending_key(user_id, id);
+  if (pending) await run("translations", "readwrite", (s) => s.put({ id: key, original_id: "", pending_only: true, user_id, translation_id: id, pending_ai: pending } satisfies PendingRecord));
+  else await run("translations", "readwrite", (s) => s.delete(key));
+}
+
+const with_pending = (translation: CoaTranslation, pending: Map<string, Pending>): CoaTranslation => {
+  const found = pending.get(translation.id);
+  return found ? { ...translation, pending_ai: found } : translation;
+};
+
+// ---------------- 읽기·쓰기 (팀 DB 또는 이 브라우저) ----------------
+
+export function list_originals(): Promise<CoaOriginal[]> {
+  if (team_mode) return team.list_originals();
   return run<CoaOriginal[]>("originals", "readonly", (s) => s.getAll());
 }
 
-export function get_original(id: string) {
+export function get_original(id: string): Promise<CoaOriginal | undefined> {
+  if (team_mode) return team.get_original(id);
   return run<CoaOriginal | undefined>("originals", "readonly", (s) => s.get(id));
 }
 
-export async function save_original(original: CoaOriginal) {
+/** 원본 파일 (팀 보관함은 처음 쓸 때 받아 온다) */
+export function original_file(original: CoaOriginal): Promise<Blob> {
+  return team_mode ? team.original_file(original) : Promise.resolve(original.file);
+}
+
+/** 원본 파일을 아직 받지 않았는지 (팀 보관함 목록의 원본) */
+export const file_pending = (original: Pick<CoaOriginal, "file" | "size">) => team_mode && original.file.size === 0 && original.size > 0;
+
+/** 새 원본 등록. 저장된 기록을 돌려준다 (팀 보관함은 DB가 정한 시각·파일 ID 포함) */
+export async function save_original(original: CoaOriginal): Promise<CoaOriginal> {
+  if (team_mode) return team.register_original(original);
   await run("originals", "readwrite", (s) => s.put(original));
   notify();
   return original;
@@ -194,35 +288,79 @@ function update_record<T extends { id: string }>(store: "originals" | "translati
 
 /** 원본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null) */
 export async function update_original(id: string, change: (current: CoaOriginal) => Partial<CoaOriginal>) {
+  if (team_mode) return team.update_original(id, change);
   const next = await update_record<CoaOriginal>("originals", id, change);
   if (next) notify();
   return next;
 }
 
-/** 번역본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null) */
-export async function update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>) {
+/**
+ * 번역본의 일부만 바꾼다 (최신 기록 기준, 지워졌으면 null).
+ * expected_user: 이 일을 시작한 계정 ID (account_id() 값). 주어지면 쓰는 순간에도 그 계정일 때만 쓰고, 다르거나 확인할 수 없으면 CoaAccountChanged
+ * (PR #56 4차 리뷰). 이 브라우저 저장(team_mode 아님)은 계정이 없어 보지 않는다
+ */
+export async function update_translation(id: string, change: (current: CoaTranslation) => Partial<CoaTranslation>, expected_user?: string | null) {
+  if (team_mode) {
+    // 끝난 AI 번역(pending_ai)은 이 브라우저에, 나머지는 팀 DB에
+    const pending = await pending_all();
+    let pending_change: { value: Pending | undefined } | null = null;
+    const next = await team.update_translation(id, (current) => {
+      const patch = { ...change(with_pending(current, pending)) };
+      if ("pending_ai" in patch) {
+        pending_change = { value: patch.pending_ai };
+        delete patch.pending_ai;
+      }
+      return patch;
+    }, expected_user);
+    if (!next) return null;
+    const found = pending_change as { value: Pending | undefined } | null;
+    if (!found) return with_pending(next, pending);
+    await pending_set(id, found.value, expected_user);
+    notify();
+    return found.value ? { ...next, pending_ai: found.value } : next;
+  }
   const next = await update_record<CoaTranslation>("translations", id, change);
   if (next) notify();
   return next;
 }
 
-export function list_translations() {
+export async function list_translations(): Promise<CoaTranslation[]> {
+  if (team_mode) {
+    const [list, pending] = await Promise.all([team.list_translations(), pending_all()]);
+    return list.map((translation) => with_pending(translation, pending));
+  }
   return run<CoaTranslation[]>("translations", "readonly", (s) => s.getAll());
 }
 
-export async function save_translation(translation: CoaTranslation) {
+/**
+ * 번역본 저장. 저장된 기록을 돌려준다 (팀 보관함은 DB가 정한 상태·사람·시각).
+ * reviewed_file_id: 검수 완료로 저장할 때, 화면에서 대조한 원본 파일 ID (CoaOriginal.file_id). 브라우저 저장에는 쓰지 않는다
+ * expected_user: update_translation과 같음 (끝난 AI 번역의 백그라운드 저장에서 넘긴다)
+ */
+export async function save_translation(translation: CoaTranslation, reviewed_file_id: string | null = null, expected_user?: string | null): Promise<CoaTranslation> {
+  if (team_mode) {
+    const { pending_ai, ...record } = translation;
+    const stored = await team.save_translation(record, reviewed_file_id, expected_user);
+    return pending_ai ? { ...stored, pending_ai } : stored;
+  }
   await run("translations", "readwrite", (s) => s.put(translation));
   notify();
   return translation;
 }
 
 export async function delete_translation(id: string) {
+  if (team_mode) {
+    await team.delete_translation(id);
+    await pending_set(id, undefined).catch(() => undefined);
+    return;
+  }
   await run("translations", "readwrite", (s) => s.delete(id));
   notify();
 }
 
-/** 원본과 그 원본의 번역본을 모두 지운다 */
+/** 원본과 그 원본의 번역본을 모두 지운다 (팀 보관함: 원본에 삭제 표시, 번역본은 함께 숨김) */
 export async function delete_original(id: string) {
+  if (team_mode) return team.delete_original(id);
   const translations = (await list_translations()).filter((translation) => translation.original_id === id);
   for (const translation of translations) await run("translations", "readwrite", (s) => s.delete(translation.id));
   await run("originals", "readwrite", (s) => s.delete(id));
