@@ -2,7 +2,7 @@
 
 // 신규 CoA 등록: 필수는 제품 선택과 원본 파일 두 가지. 성적서 이름은 선택(비우면 파일 이름).
 // 발행기관·LOT·시험일 같은 수동 입력은 받지 않는다 (CoA 양식이 제각각이라 입력을 최소화).
-// 등록하면 원본을 보관함(이 브라우저)에 저장하고 제품과 연결한 뒤, 작업 화면에 바로 연다.
+// 등록하면 원본을 보관함(팀 DB, 연결 설정이 없으면 이 브라우저)에 저장하고 제품과 연결한 뒤, 작업 화면에 바로 연다.
 import { useEffect, useRef, useState } from "react";
 import { find_lot } from "./coa_document";
 import { CoaDialog } from "./coa_dialog";
@@ -136,8 +136,8 @@ export function NewCoaDialog({
         created_by: author,
         updated_at: now,
       };
-      await save_original(original);
-      on_created(original);
+      // 저장된 기록으로 연다 (팀 보관함은 DB가 정한 시각·파일 ID가 들어 있다)
+      on_created(await save_original(original));
     } catch (failure) {
       set_error(failure instanceof Error ? failure.message : "등록하지 못했습니다. 다시 시도해 주세요.");
       set_progress("");
@@ -171,7 +171,7 @@ export function NewCoaDialog({
           <p className={styles.alert}>제품 관리 탭에 등록된 제품이 없습니다. 제품을 먼저 등록해 주세요.</p>
         ) : (
           <select id="coa_product" className={styles.select} value={product_code} onChange={(event) => set_product_code(event.target.value)}>
-            <option value="" disabled>제품을 고르세요</option>
+            <option value="" disabled>제품 선택</option>
             {products.map((product) => (
               <option key={product.code} value={product.code}>{product.name_ko}</option>
             ))}
@@ -206,13 +206,17 @@ export function NewCoaDialog({
           </svg>
           {file ? (
             <>
-              <strong title={`${file.name} (${format_bytes(file.size)})`}>{file.name}</strong>
-              <span>다른 파일로 바꾸려면 다시 누르세요</span>
+              <span className={styles.picked_text}>
+                <strong title={file.name}>{file.name}</strong>
+                <span>
+                  {format_bytes(file.size)} · <span className={styles.picked_change}>변경</span>
+                </span>
+              </span>
             </>
           ) : (
             <>
-              <strong>파일 선택 또는 끌어놓기</strong>
-              <span>PDF · Word · Excel · 이미지 · TXT/CSV (최대 20MB)</span>
+              <strong>파일 끌어다 놓기 또는 눌러서 선택</strong>
+              <span>PDF, Word, Excel, 이미지(PNG·JPG) · 최대 20MB</span>
             </>
           )}
         </label>
@@ -224,7 +228,7 @@ export function NewCoaDialog({
           성적서 이름 <span className={styles.optional}>(선택)</span>
         </label>
         <input id="coa_title" className={styles.input} maxLength={200} value={title} placeholder={file ? base_name(file.name) : "예: 컵떡볶이 베트남 CoA"} onChange={(event) => set_title(event.target.value)} />
-        <p className={styles.hint}>보관함에 보일 이름입니다. 비워 두면 올린 파일 이름으로 저장됩니다.</p>
+        <p className={styles.hint}>보관함에 표시되는 이름 · 비워 두면 파일 이름으로 저장</p>
       </div>
 
       {progress && (

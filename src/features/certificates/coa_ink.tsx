@@ -5,7 +5,7 @@
 // 한 획은 그 획이 시작된 칸(없으면 가장 가까운 칸)에 붙여 그 칸 왼쪽 위에서 잰 자리로 저장해, 앞 글이 늘어 칸이 밀려도 따라간다.
 // 표 안에서 시작한 획은 그 표 칸(행·열)에 붙인다 — 화면과 인쇄·Word의 행 높이가 달라도 같은 칸에 남게 (PR #44 리뷰).
 // 단위는 번역본 본문 글자 크기(=1)라 확대·축소에 글과 같이 커진다. 내보낸 Word·PDF에도 같은 칸 같은 자리에 겹쳐 들어간다.
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { ink_cell_of, ink_path, type InkStroke } from "./coa_document";
 import styles from "./coa.module.css";
 
@@ -77,7 +77,12 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
     latest.current = { ink_of, on_ink };
   });
 
+  // 획 단위(px): 칸에 획을 그리는 단위(--ink_unit, InkLayer)를 그대로 잰다 (2026-12-11 담당자 지적 — 전에는 문서 글자 크기로 재어,
+  // 편집 화면의 단위(글자 크기 × 1.105)와 달라 손을 떼면 획이 칸 왼쪽 위에서 먼 만큼 오른쪽 아래로 밀렸다. 확대하면 더 크게)
+  const probe = useRef<HTMLSpanElement>(null);
   const unit = () => {
+    const measured = probe.current?.getBoundingClientRect().width ?? 0;
+    if (measured > 0) return measured;
     const doc = layer.current?.parentElement;
     return doc ? parseFloat(getComputedStyle(doc).fontSize) || 13 : 13;
   };
@@ -214,6 +219,7 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
 
   return (
     <div ref={layer} className={styles.pen_overlay} data-tool={pen.tool} onPointerDown={start} aria-label="번역본 위에 펜으로 그리기">
+      <span ref={probe} className={styles.pen_unit} aria-hidden="true" />
       <svg className={styles.pen_live} aria-hidden="true">
         <path ref={live} d="" fill="none" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -223,14 +229,24 @@ export function PenOverlay({ pen, ink_of, on_ink }: { pen: PenState; ink_of: (id
 
 /** 펜 도구 줄: 펜·지우개, 색, 굵기, 되돌리기, 모두 지우기, 펜 끄기 */
 export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_close }: { pen: PenState; on_pen: (pen: PenState) => void; can_undo: boolean; on_undo: () => void; has_ink: boolean; on_clear: () => void; on_close: () => void }) {
-  // 켤 때 도구 줄의 제자리(누른 칸 바로 아래)가 보이게 조금만 스크롤 — 화면이 짧으면 아래에 붙은 도구 줄이 그 칸을 가리지 않게
-  const end = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
+  // 도구 줄은 번역본 위쪽(대조 줄 아래)에 끼어들어 붙는다 (2026-12-10). 끼어든 높이만큼 문서가 밀리므로,
+  // 이미 아래로 스크롤해 보던 중이면 그만큼 스크롤을 내려 보던 자리가 그대로 보이게 (끌 때는 되돌림)
+  const bar_ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = bar_ref.current;
+    let scroller = bar?.parentElement ?? null;
+    while (scroller && !(["auto", "scroll"].includes(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+    if (!bar || !scroller || scroller.scrollTop <= 0) return;
+    const style = getComputedStyle(bar);
+    const shift = bar.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+    const box = scroller;
+    box.scrollTop += shift;
+    return () => {
+      box.scrollTop = Math.max(0, box.scrollTop - shift);
+    };
   }, []);
   return (
-    <>
-    <div className={styles.pen_bar} role="toolbar" aria-label="펜 도구">
+    <div ref={bar_ref} className={styles.pen_bar} role="toolbar" aria-label="펜 도구">
       <span className={styles.pen_bar_group}>
         <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen"} onClick={() => on_pen({ ...pen, tool: "pen" })}>
           ✎ 펜
@@ -241,9 +257,8 @@ export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_c
       </span>
       <span className={styles.pen_bar_group}>
         {pen_colors.map((item) => (
-          <button key={item.value} type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen" && pen.color === item.value} onClick={() => on_pen({ ...pen, tool: "pen", color: item.value })}>
+          <button key={item.value} type="button" className={`${styles.button_ghost} ${styles.pen_color}`} aria-pressed={pen.tool === "pen" && pen.color === item.value} onClick={() => on_pen({ ...pen, tool: "pen", color: item.value })} title={item.label} aria-label={item.label}>
             <span className={styles.pen_swatch} style={{ background: item.value }} />
-            {item.label}
           </button>
         ))}
       </span>
@@ -261,12 +276,13 @@ export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_c
         <button type="button" className={styles.button_ghost} disabled={!has_ink} onClick={on_clear}>
           모두 지우기
         </button>
+      </span>
+      {/* 그리기를 끝내는 단추는 다른 동작과 떼어 줄 오른쪽 끝에 */}
+      <span className={`${styles.pen_bar_group} ${styles.pen_bar_close}`}>
         <button type="button" className={styles.button_ghost} onClick={on_close} title="Esc">
           펜 끄기
         </button>
       </span>
     </div>
-    <span ref={end} className={styles.pen_bar_end} aria-hidden="true" />
-    </>
   );
 }

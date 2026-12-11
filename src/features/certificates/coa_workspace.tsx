@@ -1,24 +1,31 @@
 "use client";
 
 // CoA 등록 및 번역 작업 화면.
-// [상단] 제목 · CoA 보관함 · 신규 CoA 등록
+// [상단] 제목 줄은 없음 (2026-12-10). [보관함]·[+ 신규]는 임시로 첫 줄 왼쪽에
 // [현재 작업 카드] 원본 파일 · 제품 · 원본 언어 · 번역 언어 · 사용 국가 · 번역본 상태 / 오른쪽 아래 AI 번역 · 임시 저장 · 검수 완료 · 내보내기
 // [비교] 왼쪽 50% 원본 미리보기, 오른쪽 50% 번역본 편집 (각각 스크롤·확대·전체화면)
 // AI 결과는 검수 전 초안이다. 검수 완료는 회사 담당자의 번역 확인이며 규제 적합성·공식 승인이 아니다.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, align_tables_to_source, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
 import { useExportName } from "./coa_export_dialog";
-import { ai_readable_mimes, original_accept } from "./coa_files";
+import { ai_readable_mimes, docx_mime, original_accept, xlsx_mime } from "./coa_files";
+import { apply_docx_layout, read_docx_layout } from "./coa_docx_layout";
+import { apply_xlsx_layout, read_xlsx_layout } from "./coa_xlsx_layout";
+import { apply_pdf_table_align, read_pdf_segments } from "./coa_pdf_layout";
 import { detect_language, language_label, source_languages, suggested_country, target_languages, unjudged_languages } from "./coa_languages";
 import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
 import { LanguageSelect } from "./coa_target_select";
 import {
   CoaStoreError,
+  file_pending,
+  original_file,
+  team_mode,
   delete_original,
   delete_translation,
   last_key,
@@ -42,7 +49,9 @@ import styles from "./coa.module.css";
 
 type Work = { blocks: DocBlock[]; country: string | null; label: string; ai_model: string | null };
 type AiInfo = { enabled: boolean; model: string; reason: string | null };
-type Message = { kind: "ok" | "error"; text: string } | null;
+/** toast: 끝났다는 알림 — 화면을 밀지 않고 아래쪽에 잠깐 떴다가 저절로 사라진다. 오류와 할 일이 남은 알림은 위쪽 줄에 남는다 (2026-12-10 담당자 요청) */
+type Message = { kind: "ok" | "error"; text: string; toast?: boolean } | null;
+const toast_ms = 3000;
 
 
 /** "2026.12.03" (한국 시간) */
@@ -75,10 +84,65 @@ function type_label(mime: string) {
   return "텍스트";
 }
 
+/** 되돌리기 한 단계: 바뀌기 전 블록과 그때 글 커서 자리 */
+type FocusSpot = { loc: string; index: number; start: number; end: number };
+type HistoryStep = { blocks: DocBlock[]; merge: string | null; at: number; focus: FocusSpot | null };
+
+/** 번역본 글 칸에 커서가 있으면 그 칸(data-loc)과 칸 안 몇 번째 글 칸인지, 선택 범위 */
+function focus_spot(): FocusSpot | null {
+  const area = document.activeElement;
+  if (!(area instanceof HTMLTextAreaElement) || !area.closest("[data-undo-doc]")) return null;
+  const host = area.closest<HTMLElement>("[data-loc]");
+  if (!host?.dataset.loc) return null;
+  return { loc: host.dataset.loc, index: [...host.querySelectorAll("textarea")].indexOf(area), start: area.selectionStart, end: area.selectionEnd };
+}
+
+/** 되돌린 뒤 그 변경 때의 글 칸·커서로 (칸이 없어졌으면 그대로) */
+function restore_focus(spot: FocusSpot | null) {
+  if (!spot) return;
+  requestAnimationFrame(() => {
+    const host = document.querySelector(`[data-undo-doc] [data-loc="${CSS.escape(spot.loc)}"]`);
+    const area = host?.querySelectorAll("textarea")[spot.index];
+    if (!area) return;
+    area.focus({ preventScroll: false });
+    const end = Math.min(spot.end, area.value.length);
+    area.setSelectionRange(Math.min(spot.start, end), end);
+  });
+}
+
 function default_target(source: string, top_country: string | null) {
   const preferred = top_country === "FR" ? "fr" : "en";
   if (preferred !== source) return preferred;
   return target_languages.find((language) => language.code !== source)?.code ?? "en";
+}
+
+/** 끝났다는 알림: 화면 아래에 작게 떴다가 3초 뒤 저절로 닫힌다 (마우스를 올리고 있는 동안은 남는다).
+ *  가로 자리는 원본·번역본 두 칸의 가운데(두 칸 사이) — 2026-12-10 담당자 요청. 두 칸이 없으면(처음 화면) 화면 가운데 */
+function Toast({ text, on_close }: { text: string; on_close: () => void }) {
+  const [held, set_held] = useState(false);
+  const [center, set_center] = useState<number | null>(null);
+  useEffect(() => {
+    if (held) return;
+    const timer = window.setTimeout(on_close, toast_ms);
+    return () => window.clearTimeout(timer);
+  }, [text, held, on_close]);
+  useEffect(() => {
+    const place = () => {
+      const box = document.querySelector(`.${styles.compare}`)?.getBoundingClientRect();
+      set_center(box && box.width > 0 ? Math.round(box.left + box.width / 2) : null);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [text]);
+  return (
+    <div className={styles.toast} role="status" style={center === null ? undefined : { left: center }} onMouseEnter={() => set_held(true)} onMouseLeave={() => set_held(false)}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m5 12.5 4.5 4.5L19 7.5" />
+      </svg>
+      <span>{text}</span>
+    </div>
+  );
 }
 
 /** 안내·오류 문구 상자. 오른쪽 X로 닫는다 */
@@ -89,6 +153,34 @@ function MessageBox({ message, on_close }: { message: NonNullable<Message>; on_c
       <button type="button" className={styles.message_close} onClick={on_close} aria-label="안내 닫기" title="닫기">
         ×
       </button>
+    </div>
+  );
+}
+
+/** 팀원 모두에게 보이는 자료를 지울 때의 확인 문구 (PM 유정현, 2026-12-10 — 모든 탭 같은 문구) */
+const shared_delete_text = "삭제하면 모든 팀원의 목록에서 사라집니다. 삭제할까요?";
+
+/** 삭제 확인 창 내용 (2026-12-11 담당자 요청 — 한 문장으로 늘어놓던 것을 지울 자료 카드 + 경고 한 줄로) */
+function DeleteMessage({ name, detail, warn }: { name: string; detail: string; warn: string }) {
+  return (
+    <div className={styles.delete_message}>
+      <div className={styles.delete_target}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5" />
+        </svg>
+        <span>
+          <b title={name}>{name}</b>
+          <small>{detail}</small>
+        </span>
+      </div>
+      <p className={styles.delete_warn}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3 2 20h20z" />
+          <path d="M12 10v4M12 17v.5" />
+        </svg>
+        {warn}
+      </p>
     </div>
   );
 }
@@ -111,8 +203,74 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const [doc_gen, set_doc_gen] = useState(0);
   const [saved, set_saved] = useState<CoaTranslation | null>(null);
   const [dirty, set_dirty] = useState(false);
+
+  // ---- 번역본 전체 되돌리기·다시 하기 (2026-12-10 담당자 요청 — 어떤 변경이든 Ctrl+Z) ----
+  // 번역본 칸의 모든 변경(글·행·줄·칸 지우기·이미지·펜·칸 사이 빈 줄·경고 무시·AI 다시 번역·끝난 AI 번역 적용)을 바뀌기 전 블록으로 쌓는다.
+  // 같은 칸 글을 이어 치는 것은 1.2초 넘게 멈출 때까지 한 단계. 다른 번역본을 열거나 닫으면(doc_gen이 바뀌면) 기록을 비운다
+  const history = useRef<{ gen: number; past: HistoryStep[]; future: HistoryStep[] }>({ gen: 0, past: [], future: [] });
+  const [history_size, set_history_size] = useState({ gen: 0, past: 0, future: 0 });
+  const work_ref = useRef(work);
+  useEffect(() => {
+    work_ref.current = work;
+  }, [work]);
+  const history_now = () => {
+    if (history.current.gen !== doc_gen) history.current = { gen: doc_gen, past: [], future: [] };
+    return history.current;
+  };
+  const history_sync = () => {
+    const h = history_now();
+    set_history_size({ gen: h.gen, past: h.past.length, future: h.future.length });
+  };
+  /** 바뀌기 전 블록을 기록한다. merge가 바로 앞 단계와 같고 1.2초 안이면 앞 단계에 묶는다 */
+  const remember = (before: DocBlock[], merge?: string) => {
+    const h = history_now();
+    const now = Date.now();
+    const last = h.past.at(-1);
+    if (merge && last && last.merge === merge && now - last.at < 1200 && !h.future.length) last.at = now;
+    else {
+      h.past.push({ blocks: before, merge: merge ?? null, at: now, focus: focus_spot() });
+      if (h.past.length > 300) h.past.shift();
+    }
+    h.future = [];
+    history_sync();
+  };
+  const step_history = (back: boolean) => {
+    const h = history_now();
+    const step = (back ? h.past : h.future).pop();
+    if (!step) return;
+    (back ? h.future : h.past).push({ blocks: work_ref.current.blocks, merge: null, at: 0, focus: focus_spot() });
+    work_ref.current = { ...work_ref.current, blocks: step.blocks };
+    set_work((current) => ({ ...current, blocks: step.blocks }));
+    set_dirty(true);
+    history_sync();
+    restore_focus(step.focus);
+  };
+  const can_undo = history_size.gen === doc_gen && history_size.past > 0;
+  // Ctrl+Z(⌘Z) 되돌리기, Ctrl+Y·Ctrl+Shift+Z 다시 하기: 번역본 칸 안(글 칸 포함)이나 아무 칸에도 초점이 없을 때. 다른 입력 칸(검색·이름 등)은 그 칸의 되돌리기
+  const step_ref = useRef(step_history);
+  useEffect(() => {
+    step_ref.current = step_history;
+  });
+  useEffect(() => {
+    const on_key = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
+      const redo = event.code === "KeyY" || (event.code === "KeyZ" && event.shiftKey);
+      if (event.code !== "KeyZ" && !redo) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const free = !target || target === document.body;
+      const in_doc = Boolean(target?.closest("section")?.querySelector("[data-undo-doc]")) && !(target?.matches("input, select, textarea") && !target.closest("[data-undo-doc]"));
+      if (!free && !in_doc) return;
+      // 열린 창이 있으면(숨겨 둔 창은 빼고) 문서를 되돌리지 않는다
+      if (free && [...document.querySelectorAll<HTMLElement>("[role=dialog], dialog[open]")].some((box) => box.offsetParent !== null || box.getClientRects().length > 0)) return;
+      event.preventDefault();
+      step_ref.current(!redo);
+    };
+    window.addEventListener("keydown", on_key, true);
+    return () => window.removeEventListener("keydown", on_key, true);
+  }, []);
   const [busy, set_busy] = useState("");
   const [message, set_message] = useState<Message>(null);
+  const close_message = useCallback(() => set_message(null), []);
 
   const [show_new, set_show_new] = useState(false);
   const [new_file, set_new_file] = useState<File | null>(null);
@@ -127,6 +285,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const original = originals.find((item) => item.id === current_id) ?? null;
 
   // 상단 수출국은 새 번역 언어를 추천할 때만 쓴다. 바뀌어도 열려 있는 성적서·번역문을 다시 불러오지 않는다 (미저장 번역 보호)
+  // 공통 위쪽 줄(보관함 버튼을 끼워 넣을 곳). 화면이 붙은 뒤에 찾는다
+  const [top_bar, set_top_bar] = useState<Element | null>(null);
+  const page_ref = useCallback((node: HTMLDivElement | null) => set_top_bar(node ? document.querySelector(".top_bar") : null), []);
   const top_country_ref = useRef(top_country);
   useEffect(() => {
     top_country_ref.current = top_country;
@@ -144,7 +305,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     (async () => {
       try {
         const form = new FormData();
-        form.append("file", new File([target.file], target.file_name, { type: target.mime }));
+        form.append("file", new File([await original_file(target)], target.file_name, { type: target.mime }));
         const response = await fetch("/certificates/api/extract", { method: "POST", body: form });
         if (!response.ok) return;
         const read = (await response.json()) as { status?: CoaOriginal["read_status"]; method?: CoaOriginal["read_method"]; text?: string | null; missing_pages?: number[]; note?: string; pages?: number };
@@ -172,6 +333,33 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       }
     })();
   }, [original]);
+
+  // 팀 보관함: 연 원본의 파일을 받아 온다 (목록에는 파일이 없다). 받으면 목록을 다시 읽어 미리보기에 넣는다
+  const file_wanted = original && file_pending(original) ? original : null;
+  const file_wanted_key = file_wanted ? `${file_wanted.id}/${file_wanted.file_id ?? ""}` : "";
+  const file_wanted_ref = useRef(file_wanted);
+  useEffect(() => {
+    file_wanted_ref.current = file_wanted;
+  });
+  useEffect(() => {
+    const target = file_wanted_ref.current;
+    if (!file_wanted_key || !target) return;
+    let active = true;
+    original_file(target).then(
+      async () => {
+        if (!active) return;
+        try {
+          set_originals(await list_originals());
+        } catch {
+          // 목록을 다시 못 읽어도 다음 새로고침 때 보인다
+        }
+      },
+      (failure) => active && set_message({ kind: "error", text: failure instanceof Error ? failure.message : "원본 파일을 받지 못했습니다." }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [file_wanted_key]);
 
   // 지금 화면에 열린 성적서·번역 언어 (AI 번역이 끝났을 때 결과를 어디에 넣을지 판단)
   const view_ref = useRef({ id: current_id, lang: target_lang });
@@ -204,7 +392,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_target_lang(chosen);
       set_saved(record);
       // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
-      set_work(record ? { blocks: with_saved_baseline(without_signature_kind(record.status === "approved" ? record.blocks : strip_approved_baseline(record.blocks), chosen)), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      set_work(record ? { blocks: with_label_tabs(with_signature_lines(with_saved_baseline(without_signature_kind(record.status === "approved" ? record.blocks : strip_approved_baseline(record.blocks), chosen)), item.source_text)), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
       set_doc_gen((n) => n + 1);
       set_dirty(false);
       set_message(null);
@@ -298,16 +486,34 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     set_show_new(true);
   }
 
-  async function leave_ok() {
-    if (!dirty) return true;
-    return ask({ title: "저장하지 않은 수정", message: "저장하지 않은 번역 수정이 있습니다. 저장하지 않고 이동하면 수정 내용이 사라집니다.", confirm: "저장하지 않고 이동", danger: true });
+  /** 작업 화면 파일 이름 옆 [변경]: 신규 CoA 등록 창을 연다 (2026-12-10 담당자 요청, 전에는 보관함). 등록하면 그 원본으로 넘어가므로 저장 전 수정이 있으면 먼저 묻는다 */
+  async function change_file() {
+    if (!(await leave_ok())) return;
+    set_new_file(null);
+    set_show_new(true);
   }
 
-  async function open(original_id: string, lang?: string) {
+  async function leave_ok() {
+    if (!dirty) return true;
+    return ask({ title: "저장하지 않은 수정", message: "저장하지 않고 이동하면 수정한 번역 내용 삭제", confirm: "저장하지 않고 이동", danger: true });
+  }
+
+  /** 보관함 [열기]. lang이 null이면 원본만 연다 (2026-12-10 담당자 요청: 원본 줄 [열기]는 저장된 번역본을 열지 않음) —
+   *  아직 번역본이 없는 번역 언어(평소 기본 언어 먼저)를 골라 번역본 칸을 비워 둔다. 모든 언어에 번역본이 있으면 평소처럼 최근 번역본 */
+  async function open(original_id: string, lang?: string | null) {
     if (!(await leave_ok())) return;
     const lists = await refresh();
     const item = lists?.next_originals.find((entry) => entry.id === original_id);
-    if (item && lists) load(item, lang, lists.next_translations);
+    if (item && lists) {
+      let chosen = lang ?? undefined;
+      if (lang === null) {
+        const done = new Set(lists.next_translations.filter((translation) => translation.original_id === item.id).map((translation) => translation.target_lang));
+        const first = default_target(item.source_lang, top_country_ref.current);
+        const order = [first, ...target_languages.map((language) => language.code).filter((code) => code !== first)];
+        chosen = order.find((code) => code !== item.source_lang && !done.has(code));
+      }
+      load(item, chosen, lists.next_translations);
+    }
     set_show_archive(false);
   }
 
@@ -340,7 +546,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 끝난 번역은 pending_ai에만 적어 두고, 그 번역본을 다시 열면 [적용]·[버리기]를 고른다. 번역문·상태·수정 시각은 그대로
     if (existing) {
       await update_translation(existing.id, () => ({ pending_ai: { blocks: body.blocks, model: body.model, at: now } }));
-      set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역이 끝났습니다. 저장된 번역본은 그대로 두었습니다. 그 번역본을 열면 새 번역을 적용하거나 버릴 수 있습니다.` });
+      set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 저장된 번역본은 그대로 · 그 번역본을 열어 새 번역 적용 또는 버리기 선택` });
       await refresh();
       return;
     }
@@ -365,24 +571,25 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           history: [entry],
     };
     await save_translation(record);
-    set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역이 끝나 그 번역본에 임시 저장했습니다. 지금 화면에는 넣지 않았습니다. 보관함에서 열어 확인해 주세요.` });
+    set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 그 번역본에 임시 저장(지금 화면에는 미반영) · 보관함에서 열어 확인` });
   }
 
   /**
-   * AI가 번역하며 알려 준 원문 언어로 '미확인' 원본 언어를 채운다 (사진 PDF처럼 등록 때 글자가 없어 못 정한 경우).
-   * 담당자가 고른 언어나 이미 정해진 언어는 바꾸지 않는다 (최신 기록 기준으로 확인). 화면 안내에 붙일 문구를 돌려준다.
+   * AI가 번역하며 알려 준 원문 언어를 원본 언어로 삼는다 (미확인·등록 때 규칙으로 짐작한 언어 모두 덮어씀, 2026-12-10부터).
+   * 예전에 담당자가 직접 고른 언어는 바꾸지 않는다 (최신 기록 기준으로 확인). 화면 안내에 붙일 문구를 돌려준다.
    */
   async function fill_source_lang(job: { original: CoaOriginal; lang: string }, code: string | undefined) {
     if (!code || code === "unknown" || !source_languages.some((language) => language.code === code)) return "";
     let filled = false;
     const next = await update_original(job.original.id, (current) => {
-      if (current.source_lang !== "unknown" || current.lang_by === "person") return {};
+      // 2026-12-10 담당자 요청: 원본 언어는 고르는 칸 없이 AI 판단을 따른다 — 등록 때 규칙으로 정한 언어도 AI 판단으로 덮어씀(예전에 담당자가 고른 언어만 그대로)
+      if (current.lang_by === "person" || (current.source_lang === code && current.lang_by === "ai")) return {};
       filled = true;
       return { source_lang: code, lang_by: "ai", updated_at: new Date().toISOString() };
     });
     if (!next || !filled) return "";
-    const same = code === job.lang ? ` 원문이 번역 언어와 같은 ${language_label(code)}입니다. 번역 언어를 확인해 주세요.` : "";
-    return ` 원본 언어는 AI가 '${language_label(code)}'로 판단해 채웠습니다. 틀리면 원본 언어 칸에서 바꾸세요.${same}`;
+    const same = code === job.lang ? ` · 원문이 번역 언어와 같은 ${language_label(code)} — 번역 언어 확인 필요` : "";
+    return same;
   }
 
   /** 끝난 AI 번역 적용: 화면에 넣기만 한다 (그 화면에서 번역이 끝났을 때와 같이 '아직 저장 전') */
@@ -390,24 +597,27 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const pending = saved?.pending_ai;
     if (!saved || !pending || busy) return;
     if (dirty) {
-      const ok = await ask({ title: "끝난 AI 번역 적용", message: "저장하지 않은 수정이 있습니다. 적용하면 지금 화면의 번역문이 새 AI 번역으로 모두 바뀝니다.", confirm: "적용", danger: true });
+      const ok = await ask({ title: "끝난 AI 번역 적용", message: "저장하지 않은 수정 있음 · 적용하면 화면의 번역문이 새 AI 번역으로 모두 교체", confirm: "적용", danger: true });
       if (!ok) return;
     }
     const next = await update_translation(saved.id, () => ({ pending_ai: undefined }));
     if (next) set_saved(next);
+    // 적용 전 번역문으로 Ctrl+Z 되돌리기 가능
+    remember(work_ref.current.blocks);
     set_work((current) => ({ ...current, blocks: pending.blocks, ai_model: pending.model }));
-    set_doc_gen((n) => n + 1);
     set_dirty(true);
-    set_message({ kind: "ok", text: "끝난 AI 번역을 화면에 넣었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)" });
+    // 적용 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — '끝난 AI 번역' 줄이 사라지고 번역문이 바뀌는 것으로 보임). 남아 있던 안내 줄만 지운다
+    set_message(null);
   }
 
   async function drop_pending() {
     if (!saved?.pending_ai || busy) return;
-    const ok = await ask({ title: "끝난 AI 번역 버리기", message: "적용하지 않은 새 AI 번역을 지웁니다. 지금 번역본은 그대로입니다.", confirm: "버리기", danger: true });
+    const ok = await ask({ title: "끝난 AI 번역 버리기", message: "적용하지 않은 새 AI 번역 삭제 · 지금 번역본은 그대로 유지", confirm: "버리기", danger: true });
     if (!ok) return;
     const next = await update_translation(saved.id, () => ({ pending_ai: undefined }));
     if (next) set_saved(next);
-    set_message({ kind: "ok", text: "끝난 AI 번역을 버렸습니다. 번역본은 그대로입니다." });
+    // 버림 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — 확인 창에서 직접 골랐고 '끝난 AI 번역' 줄이 사라지는 것으로 보임)
+    set_message(null);
   }
 
   async function run_ai_translate() {
@@ -416,15 +626,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 글자를 못 읽었거나 일부 쪽(그림 결과표 등)이 확인 필요면, 또는 담당자가 원하면 원본 파일을 AI가 직접 읽는다
     const use_file = !original.source_text || Boolean(original.missing_pages?.length);
     if (use_file && !ai_readable_mimes.includes(original.mime)) return set_message({ kind: "error", text: "이 문서는 글자를 읽지 못해 번역할 수 없습니다. 원문을 직접 입력해 주세요." });
-    if (has_any_target(work.blocks)) {
-      const ok = await ask({
-        title: "AI 다시 번역",
-        message: `지금 번역문이 새 AI 번역 결과로 모두 바뀝니다. 직접 수정한 글과 넣은 이미지·펜으로 그린 것도 모두 사라집니다.${saved?.status === "approved" ? " 검수 완료된 번역본이므로, 저장하면 '임시 저장' 상태가 되어 다시 검수 완료해야 합니다." : ""}`,
-        confirm: "다시 번역",
-        danger: true,
-      });
-      if (!ok) return;
-    }
+    // 다시 번역 확인 창은 두지 않는다 (2026-12-10 담당자 요청 — 버튼을 누르면 바로 번역). 번역 중 [취소]하면 지금 번역문이 그대로 남고,
+    // 끝나도 화면에만 들어가 '저장 전'이므로 저장하지 않고 나가면 저장된 번역본은 그대로다
     // 번역을 요청한 성적서·언어 (도중에 다른 성적서를 열거나 언어를 바꿔도 결과는 여기에만 저장한다)
     const job = { original, lang: target_lang };
     // 적용하지 않은 앞선 번역이 있으면 버린다 (새 번역이 그것을 대신함)
@@ -441,24 +644,64 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       form.append("action", "translate");
       form.append("source", original.source_lang);
       form.append("target", job.lang);
-      if (use_file) form.append("file", new File([original.file], original.file_name, { type: original.mime }));
-      else form.append("text", original.source_text ?? "");
+      if (use_file) form.append("file", new File([await original_file(original)], original.file_name, { type: original.mime }));
+      else {
+        form.append("text", original.source_text ?? "");
+        // 글자를 읽은 PDF도 원본 파일을 같이 보내 AI가 모양(가로선·표 선·굵기·크기·정렬)을 보게 한다. 글은 읽어 낸 글자 기준
+        // (2026-12-10 담당자 요청 — 원본의 가로선이 빠지고, 선 없는 항목 칸이 선 있는 표로 나왔음).
+        // 등록 때 AI 글자 인식으로 글자를 읽어 둔 사진(PNG·JPEG·WebP)도 같이 보낸다 (2026-12-10 담당자 확인 — 그림 원본도 열 넓이·합친 칸 등을 옮기게)
+        if (ai_readable_mimes.includes(original.mime)) form.append("file", new File([await original_file(original)], original.file_name, { type: original.mime }));
+      }
       const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string; source_language?: string };
       const lang_note = await fill_source_lang(job, reply.source_language);
+      // 원본 서명·직인을 누끼 따서 자동으로 넣던 단계(2026-12-10)는 2026-12-11 담당자 요청으로 뺐다 — 원본에 따라 잘리거나 인쇄 글자가 남았음.
+      // 서명 칸은 글만, 서명·직인 이미지는 담당자가 [이미지 넣기]·Ctrl+V로 넣는다
+      let marked = reply.blocks;
+      // Word 원본: 파일 안에 적힌 모양(정렬·글자 크기·굵기·열 넓이·합친 칸·표 선)을 직접 읽어 넣는다 (2026-12-10 담당자 요청, coa_docx_layout.ts — AI 비용 없음).
+      // 못 읽으면 번역은 그대로
+      if (job.original.mime === docx_mime) {
+        try {
+          const layout = await read_docx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
+          if (layout) marked = apply_docx_layout(marked, layout);
+        } catch {
+          // 모양 없이 그대로
+        }
+      }
+      // 엑셀 원본도 같은 방식 (칸 서식·열 넓이·합친 칸, coa_xlsx_layout.ts)
+      if (job.original.mime === xlsx_mime) {
+        try {
+          const layout = await read_xlsx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
+          if (layout) marked = apply_xlsx_layout(marked, layout);
+        } catch {
+          // 모양 없이 그대로
+        }
+      }
+      // 글자 PDF 원본: 표 칸 정렬을 PDF 안 글자 자리로 정한다 (2026-12-11 담당자 요청, coa_pdf_layout.ts — AI가 왼쪽 정렬 표를 가운데로 알려 줄 때가 있었음).
+      // 글자가 없는 스캔 PDF나 못 읽은 파일은 AI가 알려 준 정렬 그대로
+      if (job.original.mime === "application/pdf") {
+        try {
+          marked = apply_pdf_table_align(marked, await read_pdf_segments(await original_file(job.original)));
+        } catch {
+          // 모양 없이 그대로
+        }
+      }
       // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
       // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
-      const body = { blocks: with_ai_baseline(without_signature_kind(align_tables_to_source(reply.blocks, job.original.source_text), job.lang)), model: reply.model };
+      const body = { blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(align_tables_to_source(marked, job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
       if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
         // 다시 번역하면 처음부터: 고친 글·넣은 이미지·펜 그림을 모두 새 AI 번역으로 바꾼다 (2026-12-08 담당자 요청 — 넣은 그림이 남아 리셋이 안 된 것처럼 보임)
+        // 다시 번역도 Ctrl+Z로 앞 번역문으로 되돌릴 수 있게 기록한다 (처음 번역은 빈 문서라 기록하지 않음)
+        if (has_any_target(work_ref.current.blocks)) remember(work_ref.current.blocks);
         set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
-        set_doc_gen((n) => n + 1);
         set_dirty(true);
-        set_message({ kind: "ok", text: `AI 번역 초안을 만들었습니다. 원본과 대조해 확인한 뒤 저장해 주세요. (아직 저장 전)${lang_note}` });
+        // 완료 알림은 토스트 (2026-12-10 담당자 요청, 저장 버튼 옆 '저장 전' 칩은 같은 날 담당자 요청으로 뺌 — 저장할 것이 있으면 [임시저장]이 켜짐). 원본 언어를 AI가 정했으면 틀렸는지 봐야 하므로 그때만 위쪽 줄에 남긴다
+        set_message(lang_note ? { kind: "ok", text: `AI 번역 초안 완성${lang_note}` } : { kind: "ok", text: "AI 번역 초안 완성", toast: true });
       } else {
         await store_finished_translation(job, body);
       }
     } catch (failure) {
-      if (failure instanceof DOMException && failure.name === "AbortError") set_message({ kind: "ok", text: "AI 번역을 취소했습니다. 기존 번역문은 그대로입니다." });
+      // 취소 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — 흐리던 번역문이 그대로 돌아오는 것으로 보임)
+      if (failure instanceof DOMException && failure.name === "AbortError") set_message(null);
       else set_message({ kind: "error", text: `AI 번역 실패: ${failure instanceof Error ? failure.message : "다시 시도해 주세요."} 기존 번역문은 그대로입니다.` });
     } finally {
       ai_abort.current = null;
@@ -476,20 +719,6 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (!next) return set_message({ kind: "error", text: "원본이 삭제되어 저장하지 못했습니다." });
     // 새로 판단한 원본 언어가 번역 언어와 같으면 번역 언어를 다른 언어로 바꾼다 (예: 영어 → 영어 방지)
     if (source_lang === target_lang && !dirty) load(next, default_target(source_lang, top_country), translations);
-  }
-
-  async function change_source_lang(code: string) {
-    if (!original) return;
-    try {
-      await update_original(original.id, () => ({ source_lang: code, lang_by: "person", updated_at: new Date().toISOString() }));
-      if (code === target_lang) {
-        const next_target = default_target(code, top_country);
-        if (!(await leave_ok())) return;
-        load({ ...original, source_lang: code }, next_target, translations);
-      }
-    } catch (failure) {
-      set_message({ kind: "error", text: failure instanceof Error ? failure.message : "원본 언어를 저장하지 못했습니다." });
-    }
   }
 
   async function change_target(lang: string) {
@@ -540,72 +769,89 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       history: [...(stored?.history ?? []), { at: now, by: author, action: `${action} → ${status_labels[next_status]}` }].slice(-50),
     };
     try {
-      await save_translation(record);
-      await update_original(original.id, () => ({ updated_at: now }));
-      set_saved(record);
+      // 저장된 기록을 화면 기준으로 삼는다 (팀 보관함은 DB가 상태·사람·시각을 정한다). 검수 완료는 화면에서 대조한 원본 파일 ID와 함께
+      const stored_record = await save_translation(record, original.file_id ?? null);
+      await update_original(original.id, () => ({ updated_at: now })).catch(() => null);
+      set_saved(stored_record);
       set_dirty(false);
       // 화면에도 바로 반영해 검수 완료 직후 경고가 사라지게 한다
       if (next_status === "approved") set_work((current) => ({ ...current, blocks: with_approved_baseline(current.blocks) }));
       else set_work((current) => ({ ...current, blocks: strip_approved_baseline(current.blocks) }));
+      // 되돌리기 기록의 앞 번역문에는 검수 완료 표시(경고 숨김)를 남기지 않는다 — 되돌린 글은 검수 받은 글이 아니므로 경고를 다시 보인다
+      const kept = history_now();
+      for (const step of [...kept.past, ...kept.future]) step.blocks = strip_approved_baseline(step.blocks);
       try {
         window.localStorage.setItem(last_key, JSON.stringify({ id: original.id, lang: target_lang }));
       } catch {
         // 무시
       }
-      return record;
+      return stored_record;
     } catch (failure) {
       set_message({ kind: "error", text: `${failure instanceof CoaStoreError ? failure.message : "저장하지 못했습니다."} 수정 내용은 화면에 그대로 있습니다. 다시 저장해 주세요.` });
+      // 팀 보관함: 내용 저장은 됐는데 검수 완료만 거절된 경우 등 — 저장된 번역본을 이 화면의 번역본으로 잡아, 다시 저장할 때 새 번역본을 또 만들지 않게 한다
+      if (team_mode && !saved) {
+        const lists = await refresh();
+        const now_saved = lists?.next_translations.find((translation) => translation.original_id === original.id && translation.target_lang === target_lang);
+        if (now_saved) set_saved(now_saved);
+      }
       return null;
     }
   }
 
   async function save_draft() {
     const record = await save(undefined, "임시 저장");
-    if (record) set_message({ kind: "ok", text: `임시 저장했습니다 — 보관함에 들어갔습니다. (${status_labels[record.status]})` });
+    if (record) set_message({ kind: "ok", text: team_mode ? "임시 저장 완료 · 나만 보는 임시 저장본" : "임시 저장 완료 · 보관함에서 다시 열기 가능", toast: true });
   }
 
   async function approve() {
     // 판정 낱말을 읽지 못하는 언어면 화면과 같게 판정 낱말은 대조하지 않는다
     const no_judge = unjudged_languages([original?.source_lang, target_lang]).length > 0;
-    const summary = summarize_checks(without_judgement_words(no_judge, () => verify_blocks(work.blocks, target_lang)));
-    const source = original ? without_judgement_words(no_judge, () => check_against_source(original.source_text, work.blocks, Boolean(original.missing_pages?.length), strict_columns_of(original))) : null;
-    // AI가 못 읽은 칸의 빠진 값은 아래 '원문 확인 필요'로 세므로 '업로드한 원문과 다른 곳'에서는 뺀다
-    const source_left = source ? split_unread(source, work.blocks).count : 0;
+    // 화면과 같게: 처음 AI 번역에서는 맞았는데 내가 고쳐서 원문과 달라진 값은 빨강이 아니라 주황 '내가 고친 곳' (2026-12-11 담당자 지적 —
+    // 화면은 '직접 확인 1'인데 이 창은 빨강 '원본과 다른 곳 남음'이었음)
+    const partial = Boolean(original?.missing_pages?.length);
+    const strict = original ? strict_columns_of(original) : false;
+    const first_blocks = first_version(work.blocks);
+    const first_checks = without_judgement_words(no_judge, () => verify_blocks(first_blocks, target_lang));
+    const checks = without_judgement_words(no_judge, () => verify_blocks(work.blocks, target_lang));
+    const source = original ? without_judgement_words(no_judge, () => check_against_source(original.source_text, work.blocks, partial, strict)) : null;
+    const first_source = original && source?.available ? without_judgement_words(no_judge, () => check_against_source(original.source_text, first_blocks, partial, strict)) : null;
+    const marked = mark_my_edits(checks, work.blocks, first_blocks, first_checks, first_source);
+    const summary = summarize_checks(marked);
+    // AI가 못 읽은 칸의 빠진 값은 아래 '원문 확인 필요'로 세므로 '업로드한 원문과 다른 곳'에서는 뺀다. 내가 고친 칸의 고칠 곳도 뺀다
+    const mine_at = source ? my_edit_places(source, first_source, work.blocks, first_blocks, marked) : new Set<string>();
+    const split = source ? split_unread(source, work.blocks) : null;
+    const source_left = split ? split.count - split.fixes.filter((fix) => fix.at !== null && mine_at.has(fix.at)).length : 0;
     // 빨강(고칠 곳): 원본 파일과 다른 값(값이 있는 줄이 통째로 빠진 것 포함), 번역본에 빠진 줄, 저장한 뒤 바뀐 숫자. 주황(직접 확인): 짝 확인·빈 칸·AI가 못 읽은 칸
     const to_fix = source_left > 0 || summary.mismatch > 0 || Boolean(source?.missing_lines.length) || absent_pages(work.blocks, original?.pages).length > 0;
     // 낱말 목록으로 읽은 것이 다름(판정·낱말 비교 표현·시험명과 결과의 짝)은 주황: 칸 검사의 summary.manual(칸에서 [이 경고 무시]한 것은 빠진다)과 원본 대조의 pair_mismatch
-    const to_check = Boolean(source && (source.pair_unverified.length || source.pair_mismatch.length)) || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0;
+    // 낱말만 고친 칸(화면 '내가 고친 곳 — 실수인지 확인', 위 '직접 확인'에 셈)도 주황 (2026-12-11 캡처에서 화면은 '직접 확인 1'인데 창은 상자 없음)
+    const to_check = Boolean(source && (source.pair_unverified.length || source.pair_mismatch.length)) || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.mine > 0 || mine_at.size > 0 || summary.edited > 0 || summary.saved_edited > 0;
     const ok = await ask({
       title: "검수 완료 저장",
       message: (
         <>
-          <p>현재 번역본을 &lsquo;검수 완료&rsquo; 상태로 저장합니다.</p>
-          {/* 남은 표시는 숫자·종류를 늘어놓지 않고 번역본 칸 위 표시 이름(고칠 곳·직접 확인)으로 한 줄씩만 알린다 (2026-12-05 담당자 요청).
-              자세한 내용은 번역본 칸 위 [자세히]에서 본다 */}
-          {to_fix && (
-            <p className={styles.alert} style={{ marginTop: ".5rem" }}>
-              원본과 다른 곳이 남아 있습니다. 번역본 위 &lsquo;고칠 곳&rsquo;과 &lsquo;직접 확인&rsquo;을 먼저 확인해 주세요.
+          {/* 남은 표시가 있으면 상자 하나로만 알린다: 무엇이 남았는지 한 줄, 어디서 보는지·저장하면 어떻게 되는지 한 줄 (2026-12-10 담당자 요청 — 줄이 많아 복잡했음).
+              검수 완료 = 검수가 끝남: 남은 표시는 확인한 것으로 기록되어 다시 열 때 숨는다 (그 뒤 고친 칸은 다시 표시). 자세한 내용은 번역본 칸 위 [자세히]에서 본다 */}
+          {to_fix || to_check ? (
+            <p className={styles.alert} style={to_fix ? undefined : { background: "#fff7ed", color: "#b45309", borderColor: "#fed7aa" }}>
+              {/* 문구는 담당자 시안대로 (2026-12-11): 색(빨강 고칠 곳·주황 직접 확인만)은 그대로, 글은 두 경우 같게 */}
+              <b style={{ display: "block" }}>확인이 필요한 항목이 남아 있습니다</b>
+              <span style={{ display: "block", marginTop: ".125rem", fontSize: ".8125rem" }}>번역본에서 표시된 항목을 확인해 주세요.</span>
             </p>
+          ) : (
+            <p>현재 번역본을 &lsquo;검수 완료&rsquo; 상태로 저장</p>
           )}
-          {to_check && (
-            <p className={styles.alert} style={{ marginTop: ".5rem", background: "#fff7ed", color: "#b45309" }}>
-              직접 확인할 곳이 남아 있습니다. 번역본 위 &lsquo;직접 확인&rsquo;을 봐 주세요.
-            </p>
-          )}
-          {/* 검수 완료 = 검수가 끝남: 남은 표시는 확인한 것으로 기록되어 다시 열 때 숨는다 (그 뒤 고친 칸은 다시 표시) */}
-          {(to_fix || to_check) && <p className={styles.hint} style={{ marginTop: ".5rem" }}>저장하면 이 표시는 확인한 것으로 보고, 다시 열 때 보이지 않습니다. 저장 뒤 고친 칸은 다시 표시됩니다.</p>}
         </>
       ),
       // 창 제목·안내 문장이 이미 '검수 완료'를 말하므로 버튼은 짧게 (2026-12-05 담당자 요청)
       confirm: "저장",
-      check: "시험 결과, 기준값, 단위, LOT 번호, 날짜를 원본과 대조했습니다.",
+      check: "원본과 번역본의 모든 항목을 대조하고 확인했습니다.",
       // 원본에 '확인 필요' 쪽(그림 결과표)이 있으면 그 쪽을 원본 PDF와 직접 대조했다는 확인을 따로 받는다
       checks: original?.missing_pages?.length ? [`원본 ${original.missing_pages.join(", ")}쪽(그림으로 된 결과표)을 원본 PDF와 직접 대조했습니다.`] : undefined,
-      note: "내부 확인용 상태이며, 공식 인증이나 해외 기관의 승인이 아닙니다.",
     });
     if (!ok) return;
     const record = await save("approved", "검수 완료", { pages_confirmed: original?.missing_pages ?? [] });
-    if (record) set_message({ kind: "ok", text: "검수 완료로 저장했습니다. 보관함에서 다시 열고 내보낼 수 있습니다." });
+    if (record) set_message({ kind: "ok", text: team_mode ? "검수 완료 저장 · 모든 팀원의 보관함에 공유" : "검수 완료 저장 · 보관함에서 다시 열기·내보내기 가능", toast: true });
   }
 
   async function do_export(kind: "docx" | "pdf") {
@@ -613,12 +859,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (!original) return;
     let record = saved;
     if (dirty || !record) {
-      const ok = await ask({ title: "저장 후 내보내기", message: "화면의 번역본을 먼저 저장해야 내보낼 수 있습니다. 임시 저장하고 내보낼까요?", confirm: "저장하고 내보내기" });
+      const ok = await ask({ title: "저장 후 내보내기", message: "화면의 번역본을 임시 저장한 뒤 내보내기 진행", confirm: "내보내기" });
       if (!ok) return;
       record = await save(undefined, "내보내기 전 저장");
       if (!record) return;
-      // 저장했으므로 앞의 '(아직 저장 전)' 안내를 그대로 두지 않는다
-      set_message({ kind: "ok", text: `임시 저장했습니다 — 보관함에 들어갔습니다. (${status_labels[record.status]})` });
+      // 저장했으므로 앞의 안내(원본 언어 판단 등)를 그대로 두지 않는다. 저장 알림은 띄우지 않음 (2026-12-10 담당자 요청 — 바로 앞 '저장하고 내보내기'를 직접 골랐고 곧 내보내기가 열림)
+      set_message(null);
     }
     export_as(kind, export_data(original, record));
   }
@@ -642,9 +888,20 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   async function remove_original(item: CoaOriginal) {
     const count = translations.filter((translation) => translation.original_id === item.id).length;
-    const ok = await ask({ title: "원본 삭제", message: `"${item.title}" 원본${count ? `과 번역본 ${count}건` : ""}을 이 브라우저 보관함에서 삭제합니다. 되돌릴 수 없습니다.`, confirm: "삭제", danger: true });
+    // 팀 보관함: 원본은 팀원 모두의 자료 → PM이 정한 확인 문구 그대로 (2026-12-10)
+    const ok = await ask({
+      title: "원본 삭제",
+      message: <DeleteMessage name={item.title} detail={count ? `원본과 번역본 ${count}건 함께 삭제` : "원본 삭제"} warn={team_mode ? shared_delete_text : "지우면 되돌릴 수 없습니다."} />,
+      confirm: "삭제",
+      danger: true,
+    });
     if (!ok) return;
-    await delete_original(item.id);
+    try {
+      await delete_original(item.id);
+    } catch (failure) {
+      set_message({ kind: "error", text: failure instanceof Error ? failure.message : "원본을 삭제하지 못했습니다." });
+      return;
+    }
     if (item.id === current_id) {
       set_current_id(null);
       set_saved(null);
@@ -655,14 +912,30 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   }
 
   async function remove_translation(item: CoaTranslation) {
-    const ok = await ask({ title: "번역본 삭제", message: `${language_label(item.target_lang)} 번역본을 삭제합니다. 원본은 그대로 남습니다. 되돌릴 수 없습니다.`, confirm: "삭제", danger: true });
+    // 팀 보관함: 저장한 결과는 PM 확인 문구, 내 임시 저장본은 나만 보던 자료라 지워도 다른 팀원 목록은 그대로
+    const lang = language_label(item.target_lang);
+    const message = !team_mode ? (
+      <DeleteMessage name={`${lang} 번역본`} detail="번역본만 삭제 · 원본은 그대로" warn="지우면 되돌릴 수 없습니다." />
+    ) : item.shared ? (
+      <DeleteMessage name={`${lang} 번역본`} detail="팀 보관함의 저장 결과" warn={shared_delete_text} />
+    ) : (
+      <DeleteMessage name={`${lang} 내 임시 저장본`} detail={item.shared_id ? "팀원 모두가 보는 저장 결과는 그대로" : "다른 팀원에게는 보이지 않던 자료"} warn="지우면 되돌릴 수 없습니다." />
+    );
+    const ok = await ask({ title: item.shared || !team_mode ? "번역본 삭제" : "임시 저장본 삭제", message, confirm: "삭제", danger: true });
     if (!ok) return;
-    await delete_translation(item.id);
+    try {
+      await delete_translation(item.id);
+    } catch (failure) {
+      set_message({ kind: "error", text: failure instanceof Error ? failure.message : "번역본을 삭제하지 못했습니다." });
+      return;
+    }
     if (saved?.id === item.id) {
       set_saved(null);
       set_work((current) => ({ ...current, blocks: [] }));
       set_doc_gen((n) => n + 1);
       set_dirty(false);
+      // 내 임시 저장본을 지웠고 뒤에 팀의 저장 결과가 있으면 그것을 다시 연다
+      if (team_mode && !item.shared && item.shared_id) void open(item.original_id, item.target_lang);
     }
   }
 
@@ -670,30 +943,36 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   // 원본의 '확인 필요' 쪽 중 지금 번역본에서 아직 대조 확인하지 않은 쪽 (검수 완료본이어도 다시 확인해 저장할 수 있게)
   const unconfirmed_pages = original ? (original.missing_pages ?? []).filter((page) => !confirmed_pages_of(saved).includes(page)) : [];
 
+  // 맨 위 제목 줄('CoA 등록 및 번역' · [CoA 보관함] · [+ 신규 CoA 등록])은 뺐다 (2026-12-10 담당자).
+  // [보관함]은 공통 위쪽 줄 오른쪽(국가 선택을 가린 자리)에 둔다. 공통 틀 파일은 고치지 않고, CoA 화면이 그 줄 안에 버튼을 끼워 넣는다
+  // — 공통 틀에 `.top_bar`가 없으면 버튼이 나오지 않으므로 틀이 바뀌면 함께 확인할 것
+  const archive_button = top_bar
+    ? createPortal(
+        <button type="button" className={styles.top_archive} onClick={() => set_show_archive(true)} title="CoA 보관함 열기">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l1.8 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
+          보관함
+          {originals.length > 0 && <span className={styles.top_archive_count}>{originals.length}</span>}
+        </button>,
+        top_bar,
+      )
+    : null;
+  // [+ 신규]는 뺐다 (2026-12-10 담당자): 새로 등록하려면 작업 화면 비우기(휴지통)로 처음 화면에 돌아가 올리기 칸을 쓴다
+
   return (
-    <div className={styles.page}>
-      <div className={styles.top_bar}>
-        <h1>CoA 등록 및 번역</h1>
-        <div className={styles.top_actions}>
-          <button type="button" className={styles.button} onClick={() => set_show_archive(true)}>CoA 보관함{originals.length ? ` (${originals.length})` : ""}</button>
-          <button
-            type="button"
-            className={styles.button_primary}
-            onClick={async () => {
-              if (await leave_ok()) set_show_new(true);
-            }}
-          >
-            + 신규 CoA 등록
-          </button>
-        </div>
-      </div>
+    <div className={styles.page} ref={page_ref}>
+      {archive_button}
+      {message?.toast && <Toast text={message.text} on_close={close_message} />}
+      {/* 화면 제목은 화면 읽기 프로그램용으로만 남긴다 */}
+      <h1 className={styles.sr_only}>CoA 등록 및 번역</h1>
 
       {!loaded ? (
         <p className={styles.hint}>보관함 불러오는 중…</p>
       ) : !original ? (
         <>
           {/* 초기 화면: 파일을 끌어다 놓거나 고르면 그 파일이 들어간 등록 창이 열린다 (제품만 고르면 등록) */}
-          <section className={styles.card} style={{ padding: ".375rem" }} aria-label="원본 올리기">
+          <section className={`${styles.card} ${styles.first_upload}`} aria-label="원본 올리기">
             <label
               className={styles.upload_drop}
               data-over={drop_over || undefined}
@@ -718,8 +997,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </svg>
               </span>
               <span className={styles.upload_text}>
-                <strong>{originals.length ? "보관함에서 열거나 새 CoA를 올려 주세요" : "아직 등록된 CoA가 없습니다"}</strong>
-                <span>파일을 이 칸에 끌어다 놓거나, 칸을 눌러 고르세요 · PDF · Word · Excel · 이미지 · TXT/CSV · 최대 20MB</span>
+                <strong>{originals.length ? "새 CoA 등록 또는 보관함에서 열기" : "새 CoA 등록"}</strong>
+                <span>파일 끌어다 놓기 또는 눌러서 선택 · PDF, Word, Excel, 이미지(PNG·JPG) · 최대 20MB</span>
               </span>
               <input
                 ref={file_input_ref}
@@ -735,27 +1014,30 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               />
             </label>
           </section>
-          {message && <MessageBox message={message} on_close={() => set_message(null)} />}
-          <div className={styles.compare}>
+          {message && !message.toast && <MessageBox message={message} on_close={() => set_message(null)} />}
+          <div className={`${styles.compare} ${styles.compare_first}`}>
             {[
-              { title: "원본", note: "올린 시험성적서가 여기에 그대로 표시됩니다" },
-              { title: "번역본", note: "번역된 성적서가 원본과 같은 양식으로 표시됩니다" },
+              { title: "원본", kind: "source", note: "새로 등록하거나 보관함에서 연 CoA 표시" },
+              { title: "번역본", kind: "target", note: "원본과 같은 양식의 번역본 표시" },
             ].map((pane) => (
               <section key={pane.title} className={styles.pane} aria-label={`${pane.title} (비어 있음)`}>
                 <div className={styles.pane_head}>
                   <div className={styles.pane_title}>{pane.title}</div>
                 </div>
-                <div className={styles.pane_body} style={{ background: "var(--color_surface)", padding: ".75rem" }}>
-                  <div className={styles.placeholder}>
-                    <span className={styles.placeholder_lines} aria-hidden="true">
-                      <i style={{ width: "40%" }} />
-                      <i />
-                      <i style={{ width: "85%" }} />
-                      <i />
-                      <i style={{ width: "70%" }} />
-                    </span>
-                    <span>{pane.note}</span>
-                  </div>
+                {/* 빈 칸: 꾸밈 없이 안내 글 한 줄만 */}
+                <div className={`${styles.pane_body} ${styles.first_body}`}>
+                  <span className={styles.first_icon} aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                      {pane.kind === "source" ? (
+                        <path d="M9 13h6M9 16.5h4" />
+                      ) : (
+                        <path d="m9 17 3-6.5 3 6.5M10 15h4" />
+                      )}
+                    </svg>
+                  </span>
+                  <span className={styles.first_note}>{pane.note}</span>
                 </div>
               </section>
             ))}
@@ -776,7 +1058,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               <div className={styles.work_file_text}>
                 <span className={styles.file_line}>
                   <span className={styles.file_name} title={`${original.title} (${original.file_name}) · ${original.product_name}`}>{original.file_name}</span>
-                  <button type="button" className={styles.change_link} onClick={() => set_show_archive(true)} title="보관함에서 다른 CoA 열기">변경</button>
+                  <button type="button" className={styles.change_link} onClick={() => void change_file()} title="새 CoA 등록 (다른 원본 파일 올리기)">변경</button>
                 </span>
                 <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
@@ -788,13 +1070,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <span className={styles.top_sep} aria-hidden="true" />
 
             <div className={styles.top_langs}>
-              <label className={styles.lang_field} title={`원본 언어 — ${original.lang_by === "person" ? "담당자가 지정한 언어입니다." : original.lang_by === "ai" ? "AI 번역 때 AI가 판단한 언어입니다. 틀리면 바꾸세요." : "등록할 때 자동으로 판단한 언어입니다. 틀리면 바꾸세요."}`}>
-                <span className={styles.select_with_badge}>
-                  {/* 번역 언어 칸과 같은 목록·[+ 언어 추가]·[✎ 목록 편집]. 자동 판단으로 목록 밖 언어가 정해졌으면 그 언어도 함께 둔다 */}
-                  <LanguageSelect className={styles.select} aria_label="원본 언어" value={original.source_lang} on_change={(code) => change_source_lang(code)} unknown_label="미확인 — 골라 주세요" />
-                  {original.source_lang !== "unknown" && original.lang_by !== "person" && <span className={styles.auto_badge}>{original.lang_by === "ai" ? "AI 판단" : "자동 감지"}</span>}
-                </span>
-              </label>
+              {/* 원본 언어: 고르는 목록 없이 상자에 '원문'만 (2026-12-10 담당자 요청). [AI 번역]을 하면 '원문' 대신 AI가 판단한 언어 이름('영어')만.
+                  등록 때 규칙으로 짐작한 언어는 화면에 내지 않고 번역 언어 목록에서 빼는 데만 쓴다 */}
+              <span className={styles.lang_field}>
+              <span
+                className={`${styles.select} ${styles.source_box}`}
+                role="note"
+                aria-label="원본 언어"
+                title={original.lang_by === "ai" || original.lang_by === "person" ? `원문 언어: ${language_label(original.source_lang)} (${original.lang_by === "ai" ? "AI 번역 때 AI가 판단" : "담당자가 지정"})` : "원문 언어는 [AI 번역] 때 AI가 판단합니다"}
+              >
+                {(original.lang_by === "ai" || original.lang_by === "person") && original.source_lang !== "unknown" ? language_label(original.source_lang) : "원문"}
+              </span>
+              </span>
               <span className={styles.lang_arrow} aria-hidden="true">→</span>
               <label className={styles.lang_field} title="번역 언어 — 언어마다 번역본이 따로 저장됩니다">
                 <LanguageSelect
@@ -807,7 +1094,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 />
               </label>
               <button type="button" className={`${styles.button_ai} ${styles.top_ai}`} onClick={() => run_ai_translate()} disabled={Boolean(busy) || !ai?.enabled || (!original.source_text && !ai_readable_mimes.includes(original.mime))} title={ai?.enabled ? `${language_label(original.source_lang)} → ${language_label(target_lang)}${original.source_text ? "" : " · 스캔본이라 AI가 원본 파일을 직접 읽어 번역합니다"} · AI 모델: ${ai.model}` : ai?.reason ?? "AI 상태 확인 중"}>
-                <span aria-hidden="true">✦</span> {has_any_target(work.blocks) ? "AI 다시 번역" : "AI 번역"}
+                <span aria-hidden="true">✦</span> AI 번역
               </button>
             </div>
 
@@ -842,7 +1129,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             </div>
           </section>
 
-          {((busy && !job_here) || message) && (
+          {((busy && !job_here) || (message && !message.toast)) && (
             <div aria-live="polite">
               {busy && !job_here ? (
                 <div className={styles.progress_row}>
@@ -858,7 +1145,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                     </button>
                   )}
                 </div>
-              ) : message ? (
+              ) : message && !message.toast ? (
                 <MessageBox message={message} on_close={() => set_message(null)} />
               ) : null}
             </div>
@@ -881,7 +1168,18 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             </div>
           )}
           <div className={`${styles.compare} ${styles.compare_tall}`}>
-            <OriginalPane
+{file_pending(original) ? (
+              // 팀 보관함: 원본 파일을 받아 오는 동안
+              <section className={styles.pane} aria-label="원본 (불러오는 중)">
+                <div className={styles.pane_head}>
+                  <div className={styles.pane_title}>원본</div>
+                </div>
+                <div className={styles.pane_body} style={{ background: "var(--color_surface)", padding: ".75rem" }}>
+                  <p className={styles.hint}>원본 파일 불러오는 중…</p>
+                </div>
+              </section>
+            ) : (
+                        <OriginalPane
               key={original.id}
               file={original.file}
               pages={original.pages ?? null}
@@ -894,19 +1192,23 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </div>
               }
             />
+            )}
             <TranslationPane
               key={`${original.id}:${target_lang}`}
               target_lang={target_lang}
               source_lang={original.source_lang}
               blocks={work.blocks}
-              doc_gen={doc_gen}
+              can_undo={can_undo}
+              on_undo={() => step_history(true)}
               source_text={original.source_text}
               missing_pages={original.missing_pages}
               unconfirmed_pages={unconfirmed_pages}
               total_pages={original.pages}
               strict_columns={strict_columns_of(original)}
               unjudged_langs={unjudged_languages([original.source_lang, target_lang])}
-              on_change={(blocks) => {
+              on_change={(blocks, merge) => {
+                remember(work_ref.current.blocks, merge);
+                work_ref.current = { ...work_ref.current, blocks };
                 set_work((current) => ({ ...current, blocks }));
                 set_dirty(true);
               }}
@@ -944,8 +1246,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                         <path d="M14 3v5h5" />
                         <path d="M9 13h6M9 17h4" />
                       </svg>
-                      <strong>아직 번역본이 없습니다.</strong>
-                      <span>상단의 &lsquo;AI 번역&rsquo;을 눌러 번역을 시작해 주세요.</span>
+                      <strong>번역본 없음</strong>
+                      <span>위쪽 [AI 번역]으로 번역 시작</span>
                     </div>
                     {/* 번역본은 AI 번역으로만 만든다 (AI 처음 번역 기록이 없는 번역본이 보관함에 들어가지 않게 — 담당자 요청으로 [직접 번역 시작] 삭제) */}
                     {!ai?.enabled && ai && <p className={styles.hint}>{ai.reason}</p>}
@@ -1003,12 +1305,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           originals={originals}
           translations={translations}
           current_id={current_id}
-          current_langs={original ? [original.source_lang, target_lang] : []}
           filter={filter}
           on_filter={set_filter}
           on_close={() => set_show_archive(false)}
           on_open={(id, lang) => open(id, lang)}
-          on_pin={(item) => update_original(item.id, (current) => ({ pinned: !current.pinned }))}
+          on_pin={(item) => void update_original(item.id, (current) => ({ pinned: !current.pinned })).catch((failure) => set_message({ kind: "error", text: failure instanceof Error ? failure.message : "저장하지 못했습니다." }))}
           on_edit_original={async (item, changes) => {
             await update_original(item.id, () => ({ ...changes, updated_at: new Date().toISOString() }));
           }}

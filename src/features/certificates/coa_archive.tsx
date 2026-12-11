@@ -13,7 +13,7 @@ import { useLanguageList } from "./coa_target_select";
 import { status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import styles from "./coa.module.css";
 
-/** lang: 이 언어의 번역본이 있는 원본만 ('' 모든 언어) */
+/** lang: 원본 언어가 이 언어이거나 이 언어의 번역본이 있는 원본만 ('' 모든 언어) */
 export type ArchiveFilter = { query: string; product: string; lang: string; sort: "new" | "old" };
 export const empty_filter: ArchiveFilter = { query: "", product: "", lang: "", sort: "new" };
 
@@ -64,17 +64,15 @@ export function CoaArchive({
   on_edit_translation,
   on_delete_original,
   on_delete_translation,
-  current_langs = [],
 }: {
-  /** 작업 화면의 원본·번역 언어 칸에 지금 보이는 언어 (목록에서 뺐어도 칸에 남은 지금 언어까지 필터에 보이게) */
-  current_langs?: string[];
   originals: CoaOriginal[];
   translations: CoaTranslation[];
   current_id: string | null;
   filter: ArchiveFilter;
   on_filter: (filter: ArchiveFilter) => void;
   on_close: () => void;
-  on_open: (original_id: string, target_lang?: string) => void;
+  /** target_lang이 null이면 원본만 연다(번역본 칸은 빈 채로) */
+  on_open: (original_id: string, target_lang?: string | null) => void;
   on_pin: (original: CoaOriginal) => void;
   /** 원본 편집 저장: 성적서 이름·비고만 바뀐다 (제품·원본 파일은 그대로) */
   on_edit_original: (original: CoaOriginal, changes: { title: string; note: string }) => Promise<void>;
@@ -112,15 +110,26 @@ export function CoaArchive({
 
   const list = originals
     .filter((original) => !filter.product || original.product_code === filter.product)
-    .filter((original) => !filter.lang || by_original(original.id).some((translation) => translation.target_lang === filter.lang))
+    .filter((original) => !filter.lang || original.source_lang === filter.lang || by_original(original.id).some((translation) => translation.target_lang === filter.lang))
     .filter((original) => !query || [original.title, original.file_name, original.lot ?? ""].some((value) => value.toLowerCase().includes(query)))
     .sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : filter.sort === "new" ? b.created_at.localeCompare(a.created_at) : a.created_at.localeCompare(b.created_at)));
 
   const filtered = Boolean(filter.query || filter.product || filter.lang);
-  // 언어 필터 목록: 원본·번역 언어 칸의 [+ 언어 추가] 위에 보이는 언어를 목록을 고쳐도 늘 모두 보인다
-  // (같은 목록 + 지금 작업의 언어 + 목록에서 뺐어도 번역본이 있는 언어)
-  const lang_codes = [...shown_langs.map((language) => language.code), ...current_langs, ...translations.map((translation) => translation.target_lang)];
-  const lang_options = [...new Set(lang_codes)].filter((code) => code && code !== "unknown");
+  // 언어 필터 목록: 보관함에 있는 원본의 언어와 번역본의 언어만 (2026-12-10 담당자 요청 — 자료가 없는 언어를 골라 빈 목록이 나오지 않게).
+  // 순서는 언어 칸 목록 순서, 목록에 없는 언어는 뒤에 이름순. 지금 고른 언어는 번역본이 지워져도 남겨 '모든 언어'로 되돌릴 수 있게 한다
+  const live_ids = new Set(originals.map((original) => original.id));
+  const used = new Set([
+    ...originals.map((original) => original.source_lang),
+    ...translations.filter((translation) => live_ids.has(translation.original_id)).map((translation) => translation.target_lang),
+  ]);
+  if (filter.lang) used.add(filter.lang);
+  used.delete("");
+  used.delete("unknown");
+  const order = shown_langs.map((language) => language.code);
+  const lang_options = [
+    ...order.filter((code) => used.has(code)),
+    ...[...used].filter((code) => !order.includes(code)).sort((a, b) => language_label(a).localeCompare(language_label(b), "ko")),
+  ];
 
   return (
     <CoaDialog title="CoA 보관함" on_close={on_close} wide fixed_height>
@@ -140,7 +149,7 @@ export function CoaArchive({
             <option key={code} value={code}>{name}</option>
           ))}
         </select>
-        <select className={styles.select} value={filter.lang} aria-label="번역 언어로 찾기" onChange={(event) => on_filter({ ...filter, lang: event.target.value })}>
+        <select className={styles.select} value={filter.lang} aria-label="언어로 찾기" title="원본 언어 또는 번역 언어로 찾습니다" onChange={(event) => on_filter({ ...filter, lang: event.target.value })}>
           <option value="">모든 언어</option>
           {lang_options.map((code) => (
             <option key={code} value={code}>{language_label(code)}</option>
@@ -219,8 +228,8 @@ export function CoaArchive({
                     )}
                   </span>
                   <span role="cell" className={styles.tb_actions}>
-                    <button type="button" className={styles.tb_open} onClick={() => on_open(original.id)}>원본 열기</button>
-                    <IconAction label="원본 다운로드" onClick={() => download_original(original)}>
+                    <button type="button" className={styles.tb_open} onClick={() => on_open(original.id, null)} title="원본만 열기 (번역본은 아래 번역본 줄의 [열기])">열기</button>
+                    <IconAction label="원본 다운로드" onClick={() => void download_original(original).catch((failure) => window.alert(failure instanceof Error ? failure.message : "원본 파일을 받지 못했습니다."))}>
                       <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
                     </IconAction>
                     <IconAction label="편집 (성적서 이름·비고)" onClick={() => set_editing(original)}>
@@ -356,9 +365,12 @@ function EditOriginal({ original, on_close, on_save }: { original: CoaOriginal; 
         </>
       }
     >
-      <p className={styles.info_box}>
-        제품: <strong>{original.product_name}</strong> · 원본 파일 <strong>{original.file_name}</strong>은(는) 바뀌지 않습니다.
-      </p>
+      <dl className={`${styles.info_box} ${styles.info_pairs}`}>
+        <dt>제품</dt>
+        <dd>{original.product_name}</dd>
+        <dt>원본 파일</dt>
+        <dd>{original.file_name}</dd>
+      </dl>
       <div className={styles.form_field}>
         <label htmlFor="edit_title">
           성적서 이름 <span className={styles.required}>*</span>
@@ -367,7 +379,7 @@ function EditOriginal({ original, on_close, on_save }: { original: CoaOriginal; 
       </div>
       <div className={styles.form_field}>
         <label htmlFor="edit_note">비고</label>
-        <textarea id="edit_note" className={styles.textarea} maxLength={1000} value={note} onChange={(event) => set_note(event.target.value)} />
+        <textarea id="edit_note" className={`${styles.textarea} ${styles.note_textarea}`} rows={2} maxLength={1000} value={note} onChange={(event) => set_note(event.target.value)} />
       </div>
       {error && <p className={styles.alert}>{error}</p>}
     </CoaDialog>
@@ -411,9 +423,12 @@ function EditTranslation({
         </>
       }
     >
-      <p className={styles.info_box}>
-        원본: <strong>{original.title}</strong> · <strong>{language_label(translation.target_lang)} 번역본</strong>의 번역 내용과 검수 상태는 바뀌지 않습니다.
-      </p>
+      <dl className={`${styles.info_box} ${styles.info_pairs}`}>
+        <dt>원본</dt>
+        <dd>{original.title}</dd>
+        <dt>번역본</dt>
+        <dd>{language_label(translation.target_lang)}</dd>
+      </dl>
       <div className={styles.form_field}>
         <label htmlFor="edit_label">
           번역본 이름 <span className={styles.optional}>(선택)</span>
@@ -423,7 +438,7 @@ function EditTranslation({
       </div>
       <div className={styles.form_field}>
         <label htmlFor="edit_translation_note">비고</label>
-        <textarea id="edit_translation_note" className={styles.textarea} maxLength={1000} value={note} onChange={(event) => set_note(event.target.value)} />
+        <textarea id="edit_translation_note" className={`${styles.textarea} ${styles.note_textarea}`} rows={2} maxLength={1000} value={note} onChange={(event) => set_note(event.target.value)} />
       </div>
       {error && <p className={styles.alert}>{error}</p>}
     </CoaDialog>
