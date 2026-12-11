@@ -94,8 +94,8 @@ test('1-SG. 소스 A → A·B: 원료 원산지 체크만 해제, CI·공정도�
   assert.doesNotMatch(doc_line(live, 'meat_fat_origin_raw').html, /checked/);
   assert.match(doc_line(live, 'meat_fat_flow_chart').html, /checked/);
   // 이력: 첫 결과는 ‘소스 A’ 원산지가 준비 완료, 두 번째는 ‘소스 A, 소스 B’ 원산지가 체크 안 함
-  assert.match(doc_line(history_html(first), 'meat_fat_origin_raw').text, /^육류·동물성 유지 원료의 원산지 \(소스 A\).*✓ 준비 완료/);
-  assert.match(doc_line(history_html(second), 'meat_fat_origin_raw').text, /^육류·동물성 유지 원료의 원산지 \(소스 A, 소스 B\).*준비 완료 체크 안 함/);
+  assert.match(doc_line(history_html(first), 'meat_fat_origin_raw').text, /^육류·동물성 유지 원료의 원산지 \(소스 A\).*✓완료 ·/);
+  assert.match(doc_line(history_html(second), 'meat_fat_origin_raw').text, /^육류·동물성 유지 원료의 원산지 \(소스 A, 소스 B\).*미완료 ·/);
 
   // 해제된 체크는 되살아나지 않는다: (가) 정리 전 기록이 초안에 남아 있어도 복원하면 빠진다. (나) 대상이 A로 돌아와도 되살아나지 않는다.
   const restored = restore_drafts(product, [{ country: 'sg', draft: JSON.parse(JSON.stringify(encode_draft(product, 'sg', both, flow, keys))), updated_at: '2026-12-07T01:00:00Z' }]);
@@ -179,11 +179,11 @@ test('3. 현재 SFA 목록은 서류명·담당·참고값을 한 번씩 보여 
   assert.match(doc_line(live, 'meat_fat_origin_final').text, /제조국 참고값 · 대한민국 \(제출용 원산지는 별도 확인\)/);
   // 저장 이력: 한 줄 전체
   const history = doc_line(history_html(saved(snapshot)), 'meat_fat_flow_chart');
-  assert.equal(history.text, `${head}✓ 준비 완료 · 열처리 온도와 시간이 담긴 제조 공정도 (SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품))`);
+  assert.equal(history.text, `${head}✓완료 · 열처리 온도와 시간이 담긴 제조 공정도 (SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품))`);
   // 미체크 서류도 같은 줄에 ‘준비 필요’를 두지 않는다(체크 칸·‘체크 안 함’이 상태를 말한다). 참고값은 그대로.
   const origin_final = doc_line(history_html(saved(snapshot)), 'meat_fat_origin_final');
   assert.doesNotMatch(origin_final.text, /준비 필요/);
-  assert.match(origin_final.text, /^완제품 원산지수출자 · 수입 전 · SFA 평가 요청 때 · 제조국 참고값 · 대한민국 \(제출용 원산지는 별도 확인\)준비 완료 체크 안 함/);
+  assert.match(origin_final.text, /^완제품 원산지수출자 · 수입 전 · SFA 평가 요청 때 · 제조국 참고값 · 대한민국 \(제출용 원산지는 별도 확인\)미완료 ·/);
   // 준비 상태 기록이 없는 옛 이력: 그대로 열리고 예전처럼 ‘준비 필요’만 보인다(저장 데이터는 바꾸지 않는다).
   const old = saved(build_snapshot(countries.sg, product, input.answers, input.texts));
   const old_line = doc_line(history_html(old), 'meat_fat_flow_chart');
@@ -196,7 +196,7 @@ test('4. SFA 서류의 준비 시점이 다르면 각 서류에 해당 시점을
   const docs = rows_of(snapshot).sfa_meat_fat.documents!;
   docs.find((doc) => doc.id === 'meat_fat_importer')!.timing = '가상 제출일';
   const live = live_html(snapshot);
-  const heading = live.match(/<h4>준비 자료 0\/5<\/h4>([\s\S]*?)<ul\b/);
+  const heading = live.match(/<h4>준비 자료 · <span data-prep-count="true">0\/5 완료<\/span><\/h4>([\s\S]*?)<ul\b/);
   assert.ok(heading);
   assert.doesNotMatch(text_of(heading[1]), /수입 전 · SFA 평가 요청 때|가상 제출일/);
   for (const doc of docs) {

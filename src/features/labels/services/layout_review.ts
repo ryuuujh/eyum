@@ -24,7 +24,9 @@ export function review_layout(product:MappedProduct, output:OutputModel, measure
  if(!dimensions)reasons.push('확인된 라벨 부착 너비·높이 필요');
  reasons.push('포장 형상·최대 표면 면적 및 부착 위치 확인 필요');
  if(country==='fr')reasons.push('순내용량 숫자 높이·동일 시야 및 소형 포장 예외 별도 검토 필요');
- else reasons.push('1.5 mm는 자체 x-height 목표이며 일반 법정 최소치가 아님 · 개별 표시 조건 확인 필요');
+ else reasons.push('1.5 mm는 자체 x-height 목표이며 법정 최소치가 아님 · SFA 가이드: 2026-01-30부터 1.5 mm 최소 크기 삭제, 명확한 가독성 필요 · 개별 표시 조건 확인 필요');
+ // 12/10: SFA 가이드(C.1 Date-marking): 기한 표시 대상 식품(표 3)의 날짜는 영구 표시하고 글자 높이 3 mm 이상. 이 식품이 표 3에 해당하는지는 자동 판정하지 않는다(확인 필요).
+ if(country==='sg')reasons.push('SG 기한 표시 대상 식품(SFA 가이드 표 3)은 날짜 글자 높이 3 mm 이상 필요 · 해당 여부 확인 필요');
  const margin_mm=2, line_gap_mm=0.7;
  const width=dimensions?dimensions.width_mm-2*margin_mm:0;
  const height=dimensions?dimensions.height_mm-2*margin_mm:0;

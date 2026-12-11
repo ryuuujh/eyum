@@ -43,7 +43,7 @@ function row_html(html: string, id: string) {
   throw new Error('행 끝을 찾지 못함');
 }
 const text_of = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const checked_items = (html: string) => [...html.matchAll(/data-ready-item="([^"]+)"><input type="checkbox"( checked="")?/g)].map((m) => [m[1], !!m[2]] as const);
+const checked_items = (html: string) => [...html.matchAll(/data-ready-item="([^"]+)"><input type="checkbox"([^>]*)>/g)].map((m) => [m[1], /\bchecked=""/.test(m[2])] as const);
 const rows_of = (snapshot: ReviewSnapshot) => Object.fromEntries(snapshot.groups.flatMap((group) => group.rows).map((row) => [row.id, row]));
 
 test('1. 서류별 독립성: 미답 질문이 있어도 CI만 체크된다. 판정은 ‘필수’ 그대로, 해제해도 다른 서류·답은 그대로', () => {
@@ -66,8 +66,14 @@ test('1. 서류별 독립성: 미답 질문이 있어도 CI만 체크된다. 판
   const html = review.render('sg');
   const ci = row_html(html, 'ci');
   assert.match(ci, /data-status="필수">필수</);
-  assert.match(text_of(ci), /준비 완료 · 상업송장 \(CI\)/);
-  assert.match(text_of(row_html(html, 'pl')), /준비 완료 · 포장명세서 \(PL\)/);
+  // 2026-12-08 표시 정리: 체크 칸 이름 ‘준비 완료 · 서류명’, 보이는 글자는 체크 여부에 따라 ‘완료’/‘미완료’
+  assert.match(ci, /aria-label="준비 완료 · 상업송장 \(CI\)"/);
+  assert.match(row_html(html, 'pl'), /aria-label="준비 완료 · 포장명세서 \(PL\)"/);
+  assert.match(text_of(ci), /필수수출자[\s\S]*완료$/);
+  assert.doesNotMatch(text_of(ci), /미완료/);
+  assert.match(text_of(row_html(html, 'pl')), /미완료$/);
+  assert.match(ci, /data-ready-state="done" data-ready-item="ci"/);
+  assert.match(row_html(html, 'pl'), /data-ready-state="open" data-ready-item="pl"/);
   const items = Object.fromEntries(checked_items(html));
   assert.equal(items.ci, true);
   assert.equal(items.pl, false);
@@ -82,6 +88,19 @@ test('1. 서류별 독립성: 미답 질문이 있어도 CI만 체크된다. 판
   assert.equal(rows.pl.ready, true);
   assert.equal(rows.ci.status, '필수');
   assert.equal(review.input, answers_before, '답(입력)은 체크로 바뀌지 않음');
+  // 화면: CI는 미완료로 돌아오고 PL만 완료, 두 행 모두 ‘필수’. 체크 대상이 없는 판정 대기 행은 ‘—’
+  const after_html = review.render('sg');
+  const ready_text = (id: string) => text_of(row_html(after_html, id).match(/data-ready-cell="[^"]+">([\s\S]*)<\/span><\/div>$/)![1]);
+  assert.equal(ready_text('ci'), '미완료');
+  assert.equal(ready_text('pl'), '완료');
+  assert.deepEqual(Object.fromEntries(checked_items(after_html)).ci, false);
+  assert.deepEqual(Object.fromEntries(checked_items(after_html)).pl, true);
+  assert.match(row_html(after_html, 'ci'), /data-status="필수">필수</);
+  assert.match(row_html(after_html, 'pl'), /data-status="필수">필수</);
+  assert.equal(ready_text('animal'), '—준비 상태 체크 대상 아님 · ' + rows.animal.name);
+  assert.doesNotMatch(row_html(after_html, 'animal'), /checkbox|data-ready-count/);
+  // 열 제목
+  assert.match(after_html, /data-col-head[^>]*>[\s\S]*?서류·항목[\s\S]*?규제 판정[\s\S]*?담당자[\s\S]*?준비 상태/);
   saver.dispose();
 });
 
@@ -106,10 +125,14 @@ test('1-2. 한 규칙의 여러 준비 서류(SFA 평가 자료 5종)는 서류�
   assert.equal(after.ready, undefined, '서류 단위 행은 행 체크가 없다');
   const html = row_html(review.render('sg'), 'sfa_meat_fat');
   const detail = html.match(/<details\b[^>]*>([\s\S]*?)<\/details>/)![1];
-  assert.match(detail, /<h4>준비 자료 1\/5<\/h4>/);
+  assert.match(text_of(detail.match(/<h4>[\s\S]*?<\/h4>/)![0]), /^준비 자료 · 1\/5 완료$/);
+  // 접힌 행에서도 보이는 상위 칸은 진행 수만(체크 칸 없음). 분모는 체크할 수 있는 하위 서류 수
+  const cell = html.match(/data-ready-cell="sfa_meat_fat">([\s\S]*?)<\/span><\/div>$/)![1];
+  assert.equal(text_of(cell), '1/5 완료 · SFA 평가·승인용 자료 준비 (육류·동물성 유지 포함 식품)');
+  assert.doesNotMatch(cell, /checkbox/);
   assert.equal(text_of(detail).split('수입 전 · SFA 평가 요청 때').length - 1, 1);
   const labels = [...detail.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)];
-  assert.deepEqual(labels.map(([, content]) => text_of(content)), after.documents!.map((doc) => doc.name));
+  assert.deepEqual(labels.map(([, content]) => text_of(content)), after.documents!.map((doc) => `${doc.name}${doc.ready ? '완료' : '미완료'}`));
   for (const [index, [, content]] of labels.entries()) {
     const doc = after.documents![index];
     const input = content.match(/<input\b[^>]*>/)?.[0];
@@ -120,6 +143,12 @@ test('1-2. 한 규칙의 여러 준비 서류(SFA 평가 자료 5종)는 서류�
     assert.ok(accessible_name.includes(doc.name), `체크 칸 이름에 전체 서류명 포함: ${doc.name}`);
   }
   assert.doesNotMatch(text_of(detail), /준비 완료/);
+  // 하나 더 체크 → 2/5, 해제 → 1/5(상위 칸과 펼친 목록 제목이 같은 수)
+  const count_of = () => { const h = row_html(review.render('sg'), 'sfa_meat_fat'); return [text_of(h.match(/data-ready-count="sfa_meat_fat"[^>]*>([\s\S]*?)<span/)![1]), text_of(h.match(/data-prep-count[^>]*>([\s\S]*?)<\/span>/)![1])]; };
+  review.check('sg', 'sfa_meat_fat:meat_fat_importer', true);
+  assert.deepEqual(count_of(), ['2/5 완료', '2/5 완료']);
+  review.check('sg', 'sfa_meat_fat:meat_fat_importer', false);
+  assert.deepEqual(count_of(), ['1/5 완료', '1/5 완료']);
   saver.dispose();
 });
 
@@ -252,12 +281,12 @@ test('5. 저장 이력: CI 체크 직후(임시 저장 응답 전) 첫 결과, �
   const ci_second = text_of(row_html(second_html, 'ci'));
   // 화면에 보이는 CI 한 줄 전체(행 이름·판정·담당·준비 시점·사유·출처 + 준비 완료 표시)
   const ci_line = '›상업송장 (CI)필수수출자준비 시점 선적별품명·수량과 거래 금액을 기재하는 상업 수출의 기본 서류입니다.싱가포르 세관 · 통관 서류 ↗ · 자료 확인일 2026-11-30';
-  assert.equal(ci_first, `${ci_line}✓ 준비 완료 · 상업송장 (CI)`);
-  assert.equal(ci_second, `${ci_line}준비 완료 체크 안 함 · 상업송장 (CI)`);
+  assert.equal(ci_first, `${ci_line}✓완료 · 상업송장 (CI)`);
+  assert.equal(ci_second, `${ci_line}미완료 · 상업송장 (CI)`);
   assert.doesNotMatch(ci_second, /✓/);
   // 읽기 전용: 이력에는 체크 칸이 없다
   assert.doesNotMatch(first_html, /type="checkbox"/);
-  assert.match(text_of(row_html(first_html, 'pl')), /준비 완료 체크 안 함 · 포장명세서 \(PL\)$/);
+  assert.match(text_of(row_html(first_html, 'pl')), /미완료 · 포장명세서 \(PL\)$/);
   // 이후 같은 서류를 다시 체크해도 이전 이력은 그대로
   review.check('sg', 'ci', true);
   assert.equal(text_of(row_html(await show(second.id), 'ci')), ci_second);
@@ -290,12 +319,16 @@ test('6. 이전 자료 호환: ready 필드가 없는 초안·이력이 열리�
   const strip = (snapshot: ReviewSnapshot) => snapshot.groups.flatMap((group) => group.rows).map((row) => [row.id, row.status]);
   assert.deepEqual(strip(old_snapshot), strip(new_snapshot), '판정은 같다');
   const html = renderToStaticMarkup(createElement(SavedResult, { snapshot: old_snapshot, filter: '전체', set_filter: () => {} }));
-  assert.doesNotMatch(html, /준비 완료 체크 안 함|✓ 준비 완료|type="checkbox"|data-ready-count/);
+  assert.doesNotMatch(html, /미완료|✓|type="checkbox"|data-ready-count|data-ready-state/);
   assert.match(html, /data-ready-unrecorded/);
+  // 체크할 수 있던 행은 ‘기록 없음’, 체크 대상이 아닌 행은 ‘—’
+  assert.match(text_of(row_html(html, 'ci')), /기록 없음 · 상업송장 \(CI\)$/);
+  assert.match(row_html(html, 'animal'), /data-ready-none="animal"/);
   assert.match(text_of(row_html(html, 'ci')), /필수/);
   // 새 이력에는 기록 없음 안내가 없다
   const new_html = renderToStaticMarkup(createElement(SavedResult, { snapshot: new_snapshot, filter: '전체', set_filter: () => {} }));
   assert.doesNotMatch(new_html, /data-ready-unrecorded/);
+  assert.match(text_of(row_html(new_html, 'ci')), /미완료 · 상업송장 \(CI\)$/);
 });
 
 test('7. 키 형식: 체크는 표시 이름이 아닌 행·서류 ID이고, 같은 키를 두 번 체크해도 하나다', () => {

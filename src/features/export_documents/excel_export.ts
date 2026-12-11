@@ -2,6 +2,7 @@
 // 금액·합계는 엑셀 수식이라 파일에서 단가를 고쳐도 다시 계산된다. 브라우저에서 만든다 (exceljs는 필요할 때 불러옴).
 import type { Border, CellRichTextValue, CellValue, Worksheet } from "exceljs";
 import { currency_info, type DocData } from "./calc";
+import { decl_lines } from "./fta_origin";
 
 const XV = { name: "Verdana", size: 10 };
 const THIN: Partial<Border> = { style: "thin" };
@@ -17,7 +18,7 @@ const FMT_INT = "#,##0";
 const FMT_2 = "#,##0.00";
 const FMT_3 = "0.000";
 
-type Opt = { font?: { bold?: boolean; size?: number }; wrap?: boolean; v?: "top" | "middle"; h?: "left" | "center" | "right"; fmt?: string };
+type Opt = { font?: { bold?: boolean; size?: number }; wrap?: boolean; v?: "top" | "middle" | "bottom"; h?: "left" | "center" | "right"; fmt?: string };
 
 function rich(pairs: [string, string][], bold_values = false): CellRichTextValue {
   return { richText: pairs.flatMap(([l, v], i) => [
@@ -101,8 +102,15 @@ function build_ci(ws: Worksheet, d: DocData) {
   r++;
   merge(ws, `A${r}:G${r}`, "", {}, "lrt");
   r++;
+  // FTA 원산지신고 문안 (12/08): 제목 없이 문안만 따옴표·굵게·가운데. 장소와 날짜는 서류에 이미 있어 적지 않는다. 서명은 아래 SIGNED BY 칸에 손으로, 서명자 성명은 그 칸 아래쪽
+  const od = d.origin_decl;
+  if (od) {
+    merge(ws, `A${r}:G${r}`, decl_lines(od.text).filter(Boolean).join("\n"), { font: { bold: true }, h: "center", v: "middle" }, "lr");
+    ws.getRow(r).height = 44;
+    r++;
+  }
   merge(ws, `A${r}:C${r}`, "SIGNED BY", { h: "right", v: "middle" }, "l");
-  merge(ws, `D${r}:G${r}`, "", {}, "r");
+  merge(ws, `D${r}:G${r}`, od ? { richText: [{ text: "Name: ", font: { ...XV, bold: true } }, { text: od.name, font: XV }] } : "", { h: "center", v: "bottom" }, "r");
   ws.getRow(r).height = 104.5;
   r++;
   merge(ws, `A${r}:G${r}`, d.footer, { h: "center", v: "middle" }, "lrb");
@@ -166,26 +174,43 @@ function build_pl(ws: Worksheet, d: DocData) {
   let r = 23;
   const first = r;
   const product_rows: number[] = [];
-  // 덜 찬 박스가 있는 제품은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적는다 (No.는 첫 줄에만, 12/04 요청)
-  d.pl.forEach((x, i) => (x.parts ?? [x]).forEach((p, j) => {
-    put(ws, "A" + r, j === 0 ? i + 1 : "", { h: "center", v: "middle" });
-    merge(ws, `B${r}:D${r}`, x.desc, { v: "middle" }, "");
+  // 덜 찬 박스가 있는 품목은 가득 찬 박스 줄 · 덜 찬 박스 줄로 나눠 적고 (12/04 요청),
+  // 같은 품목의 No. · Description of Goods · HS Code는 세로로 병합한다 (12/07 요청)
+  d.pl.forEach((x, i) => {
+    const rows = x.parts ?? [x];
+    const r0 = r, r1 = r + rows.length - 1;
+    const span = (c1: number, c2: number, val: CellValue, o: Opt) => {
+      if (r1 === r0 && c1 === c2) { put(ws, ws.getCell(r0, c1).address, val, o); box(ws, r0, c1, r0, c1); }
+      else merge(ws, `${ws.getCell(r0, c1).address}:${ws.getCell(r1, c2).address}`, val, o);
+    };
+    span(1, 1, i + 1, { h: "center", v: "middle" });
+    span(2, 4, x.desc, { v: "middle" });
     // HS가 아직 없으면 비워 둔다 (바이어·세관에 가는 서류에 한글 "(미확정)"이 찍히지 않게. 화면 미리보기에만 표시)
-    put(ws, "E" + r, x.hs || "", { h: "center", v: "middle" });
-    put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
-    put(ws, "G" + r, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
-    if (!x.acc) product_rows.push(r);
-    // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
-    put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
-    const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
-    put(ws, "I" + r, dim, { h: "center", v: "middle" });
-    put(ws, "J" + r, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
-    put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-    put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
-    ([[1, 1], [2, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9], [10, 10], [11, 11], [12, 12]] as const).forEach(([c1, c2]) => box(ws, r, c1, r, c2));
-    ws.getRow(r).height = 20.5;
-    r++;
-  }));
+    span(5, 5, x.hs || "", { h: "center", v: "middle" });
+    // 부속물품 혼합 박스(12/08): 첫 부속물품 줄의 Box·Dimension·CBM을 아래 부속물품 줄까지 세로로 병합 (아래 줄은 비워 둠)
+    const merged = !!x.box_merged, span_rows = x.box_span ?? 1;
+    const tall = (c: number, val: CellValue, o: Opt) => {
+      if (span_rows > 1) merge(ws, `${ws.getCell(r, c).address}:${ws.getCell(r + span_rows - 1, c).address}`, val, o);
+      else put(ws, ws.getCell(r, c).address, val, o);
+    };
+    rows.forEach((p) => {
+      put(ws, "F" + r, p.pks === "" ? "-" : p.pks, { h: "center", v: "middle" });
+      if (!merged) tall(7, p.box === "" ? "-" : p.box, { h: "center", v: "middle", fmt: FMT_INT });
+      if (!x.acc) product_rows.push(r);
+      // 부속물품은 낱개 수(PCS)라 숫자 뒤에 단위를 붙여 제품 Pack 수와 구분한다 (미리보기와 같게, TOTAL Pack에는 넣지 않음)
+      put(ws, "H" + r, x.acc ? p.pack : { formula: `F${r}*G${r}`, result: p.pack }, { h: "center", v: "middle", fmt: x.acc ? `${FMT_INT} "${x.unit || "PCS"}"` : FMT_INT });
+      const dim = ("dim" in p ? p.dim : x.dim) ?? "", cbm = ("cbm" in p ? p.cbm : x.cbm) ?? 0;
+      if (!merged) {
+        tall(9, dim, { h: "center", v: "middle" });
+        tall(10, cbm ? Number(cbm.toFixed(3)) : "", { h: "center", v: "middle", fmt: FMT_3 });
+      }
+      put(ws, "K" + r, Number(p.nw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
+      put(ws, "L" + r, Number(p.gw.toFixed(2)), { h: "center", v: "middle", fmt: FMT_2 });
+      for (let c = 6; c <= 12; c++) if (!((merged || span_rows > 1) && (c === 7 || c === 9 || c === 10))) box(ws, r, c, r, c);
+      ws.getRow(r).height = 20.5;
+      r++;
+    });
+  });
   const last = r - 1;
   r++;
   const sum = (k: "box" | "nw" | "gw" | "cbm") => d.pl.reduce((a, x) => a + (Number(x[k]) || 0), 0);

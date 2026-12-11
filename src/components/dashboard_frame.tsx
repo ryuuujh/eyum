@@ -9,7 +9,7 @@ import { SidebarToggle } from "./sidebar_toggle";
 const common_pages = features.filter((feature) => !feature.country_scoped && feature.slug !== "login_management");
 const country_tasks = features.filter((feature) => feature.country_scoped);
 const brand_name = "E:YUM";
-const brand_byline = "by Hyeum";
+const brand_byline = "by Hyeyum";
 const dashboard_name = `${brand_name} ${brand_byline}`;
 
 type FrameProps = {
@@ -89,7 +89,8 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
           <span className="breadcrumb_chevron" aria-hidden="true" />
           <strong>{active?.title ?? "홈"}</strong>
         </span>
-        <CountrySelect country_code={country?.code} />
+        {/* 자기 국가 선택을 쓰는 탭(country_picker: "own")은 이 자리에 탭 화면이 버튼을 띄운다 (CI/PL [국가 선택], 12/08) */}
+        {active?.country_picker === "own" ? <div id="top_bar_tools" /> : active?.country_picker === "none" ? null : <CountrySelect country_code={country?.code} />}
       </header>
       <main id="main_content" className="main_content">{children}</main>
     </div>

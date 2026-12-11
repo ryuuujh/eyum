@@ -36,15 +36,18 @@ export function extra_nutrition_totals(components: ProductComponent[], servings:
   const rounded = (value: number) => Number(value.toPrecision(10));
   return [...nutrients].map(([key, row]) => {
     let total: number | null = 0;
+    const no_value: string[] = [], no_weight: string[] = [];   // 합산 보류 이유: 값이 없는 구성품, 중량을 못 구하는 구성품
     for (const pc of components) {
       const data = pc.component.extra_nutrition?.find((item) => nutrient_name_key(item.name) === key);
-      if (!data || !extra_nutrient_valid(data) || data.value == null) { total = null; break; }
+      if (!data || !extra_nutrient_valid(data) || data.value == null) { total = null; no_value.push(pc.component.name); continue; }
       const amount = data.basis === `100${pc.unit}` ? pc.amount
         : pc.unit === 'mL' && data.basis === '100g' ? pc.component.unit_weight_g : null;
-      if (amount == null || amount <= 0) { total = null; break; }
-      total += data.value * (scales[data.unit] / scales[row.unit]) * amount * pc.quantity / 100;
+      if (amount == null || amount <= 0) { total = null; no_weight.push(pc.component.name); continue; }
+      if (total != null) total += data.value * (scales[data.unit] / scales[row.unit]) * amount * pc.quantity / 100;
     }
-    return { name: row.name, unit: row.unit, total: total == null ? null : rounded(total),
+    const held = total != null ? null
+      : [no_value.length ? `${no_value.join(', ')} 값 없음` : '', no_weight.length ? `${no_weight.join(', ')} 중량 없음` : ''].filter(Boolean).join(', ');
+    return { name: row.name, unit: row.unit, total: total == null ? null : rounded(total), held,
       per_serving: total != null && servings ? rounded(total / servings) : null,
       per_100g: total != null && weight ? rounded(total * 100 / weight) : null };
   });

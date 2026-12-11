@@ -1,5 +1,5 @@
 import { decimal_value, EXPORT_NUM, PRODUCT_NUMBER_LABELS, type CompForm, type ProductForm } from './form';
-import { COMPONENT_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS } from './fields';
+import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS } from './fields';
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const same_number = (a: unknown, b: unknown) =>
@@ -114,12 +114,20 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     if (entity === 'component') {
       const part = form.comps.find((c) => c.id === id) as unknown as Record<string, unknown> | undefined;
       if (!part) return undefined;
+      // 12/8 통합 검토 2번: '영양성분 자료' 확인은 자료 이름만이 아니라 그 구성품의 영양 수치 · 기준까지 본 것이다.
+      // 자료 이름은 그대로인데 다른 담당자가 300 → 400 kcal로 고친 값을 옛 화면에서 확정하지 않게 수치 · 단위 · 기준도 같이 비교한다
+      if (field === 'nutrition_source') return [part.nutrition_source, part.unit, part.stored_nutrition_basis ?? null, part.nutrition, part.extra_nutrition ?? null];
       return field in part ? part[field] : [part.amount, part.unit, part.quantity, part.nutrition, part.nutrition_source];
     }
     const rec = (form.p as unknown as Record<string, unknown>), exp = (form.exp as unknown as Record<string, unknown>);
+    // 칸 이름이 폼에 그대로 없는 칸은 그 칸이 보여 주는 값만 비교한다 (전에는 제품 정보 전체를 비교해, 표시 영양정보가 바뀌어도 모르고 제품명만 바뀌어도 막았다)
+    if (field === 'label_nutrition') return form.label_nut;
+    if (field === 'packaging') return form.packaging;
+    if (field in COMPOSITE_FIELDS) return COMPOSITE_FIELDS[field].cols.map((col) => rec[col] ?? exp[col] ?? null);
+    if (field === 'net_content_value') return [rec.net_content_value, rec.net_content_unit, rec.net_content_note];
     return field in rec ? rec[field] : field in exp ? exp[field] : [form.p, form.exp, form.packaging];
   };
-  // '맞아요'(확정)를 새로 누른 칸의 값이 내가 열어 본 뒤 다른 사람 저장으로 바뀌었으면, 바뀐 값을 확정하지 않고 다시 확인하게 한다 (12/4 리뷰)
+  // '맞습니다'(확정)를 새로 누른 칸의 값이 내가 열어 본 뒤 다른 사람 저장으로 바뀌었으면, 바뀐 값을 확정하지 않고 다시 확인하게 한다 (12/4 리뷰)
   const confirmed_label = (key: string) => field_labels.get(key.split(':')[2]) ?? key.split(':')[2];
   for (const key of Object.keys(edited.answers)) {
     if (edited.answers[key] !== 'confirm' || base.answers[key] === 'confirm') continue;
@@ -148,6 +156,10 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
       exp,
       comps,
       packaging,
+      // 완제품 표시 영양정보 (12/8 PR #42 리뷰: 빠져 있어서 고친 열량이 최신 저장값으로 되돌아감). 기준이 바뀌었으면 기준과 값을 한 덩어리로 고른다
+      label_nut: base.label_nut.basis === edited.label_nut.basis && base.label_nut.basis === latest.label_nut.basis
+        ? { basis: latest.label_nut.basis, values: fields(base.label_nut.values, edited.label_nut.values, latest.label_nut.values, '완제품 표시 영양정보', () => true) }
+        : pick(base.label_nut, edited.label_nut, latest.label_nut, '완제품 표시 영양정보 기준'),
       labels: pick(base.labels, edited.labels, latest.labels, '표시 문구'),
       answers: fields(base.answers, edited.answers, latest.answers, '항목 확인 상태'),
       aiNotes: keep_notes(edited.aiNotes),

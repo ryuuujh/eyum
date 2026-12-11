@@ -64,10 +64,19 @@ export interface Product {
   pack_w_mm: number | null; pack_d_mm: number | null; pack_h_mm: number | null;
   label_w_mm: number | null; label_h_mm: number | null;
   outer_label_w_mm: number | null; outer_label_h_mm: number | null;   // 외박스 라벨 부착 면적
+  food_type_kr: string | null;        // 완제품 식품유형 (예: 즉석조리식품). 구성품 식품유형과 따로 (12/7)
+  report_no: string | null;           // 완제품 품목보고번호 (12/7)
+  label_nutrition: LabelNutrition | null;   // 최종 포장에 적힌 영양정보 (구성품 합산과 다를 수 있음, 12/7)
   export_selected: boolean;           // 다른 탭(서류 등)으로 넘길 수출 제품인지 (목록 · 상세에서 체크)
   status: ProductStatus;
   created_at: string;
   updated_at: string;
+}
+
+/** 완제품 표시 영양정보: 포장(슬리브 등)에 실제로 적힌 값. basis 예: '1컵(110g)당' */
+export interface LabelNutrition {
+  basis: string | null;
+  values: Partial<Record<keyof Nutrition, number | null>>;
 }
 
 export interface Nutrition {

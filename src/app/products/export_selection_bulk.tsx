@@ -1,13 +1,15 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { cx, ui } from '@/components/ui';
+import { cx } from '@/components/ui';
 import { account_access_token } from '@/features/login_management/account_session';
 import { toggle_products_export_selected } from '@/features/products/save';
 import { update_accessory_selection } from '@/features/accessories/export_selection_checkbox';
 
-export function ExportSelectionBulk({ kind, rows }: { kind: 'product' | 'accessory'; rows: { id: string; selected: boolean }[] }) {
+// 12/10 채채: 버튼 대신 표 머리 첫 칸의 체크 상자(전체 선택). 일부만 고르면 '-' 표시
+export function ExportSelectionBulk({ kind, rows, label }: { kind: 'product' | 'accessory'; rows: { id: string; selected: boolean }[]; label: string }) {
+  const box = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, set_message] = useState('');
@@ -20,17 +22,21 @@ export function ExportSelectionBulk({ kind, rows }: { kind: 'product' | 'accesso
       else {
         const results = await Promise.allSettled(ids.map((id) => update_accessory_selection(id, selected)));
         const failed = results.filter(({ status }) => status === 'rejected').length;
-        if (failed) set_message(`${ids.length}개 중 ${failed}개를 저장하지 못했어요. 목록에서 상태를 확인하고 다시 시도해 주세요.`);
+        if (failed) set_message(`${ids.length}개 중 ${failed}개를 저장하지 못함. 목록에서 상태를 확인하고 다시 시도 필요.`);
       }
     } catch {
-      set_message('선택 상태를 저장하지 못했어요. 저장 연결과 권한을 확인해 주세요.');
+      set_message('선택 상태를 저장하지 못함. 저장 연결과 권한을 확인 필요.');
     }
     router.refresh();
   });
-  if (!rows.length) return null;
-  return <div className={cx("flex flex-wrap items-center gap-2")}>
-    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={pending || rows.every((row) => row.selected)} onClick={() => apply(true)}>전체 선택</button>
-    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={pending || rows.every((row) => !row.selected)} onClick={() => apply(false)}>전체 해제</button>
+  const all_selected = rows.length > 0 && rows.every((row) => row.selected);
+  const some = rows.some((row) => row.selected) && !all_selected;
+  useEffect(() => { if (box.current) box.current.indeterminate = some; }, [some]);
+  if (!rows.length) return <>{label}</>;
+  return <label className={cx("inline-flex cursor-pointer items-center gap-2")} title={all_selected ? '모두 선택 해제' : '모두 선택'}>
+    <input ref={box} type="checkbox" aria-label={all_selected ? '모두 선택 해제' : '모두 선택'} checked={all_selected} disabled={pending} onChange={() => apply(!all_selected)}
+      style={{ accentColor: 'var(--color_primary)' }} />
+    {label}
     {message && <span role="alert" className={cx("text-xs text-rose-700")}>{message}</span>}
-  </div>;
+  </label>;
 }

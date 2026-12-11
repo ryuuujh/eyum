@@ -27,6 +27,9 @@ const LABELS: Label[] = [
   { re: /^포장\s*재질/, key: 'packaging', scope: 'product', cont: true },
   { re: /^포장\s*크기/, key: 'pack_size', scope: 'product' },
   { re: /^라벨\s*부착\s*면적/, key: 'label_size', scope: 'product' },
+  { re: /^완제품\s*식품\s*유형/, key: 'food_type_kr', scope: 'product' },
+  { re: /^완제품\s*품목(?:제조)?보고번호/, key: 'report_no', scope: 'product' },
+  { re: /^(?:완제품\s*)?(?:표시\s*)?영양\s*정보/, key: 'label_nutrition', scope: 'product' },
   { re: /^식품\s*유형/, key: 'food_type_kr', scope: 'component' },
   { re: /^품목(?:제조)?보고번호/, key: 'report_no', scope: 'component' },
   { re: /^원재료(?!명)/, key: 'ingredients', scope: 'component', cont: true },
@@ -107,9 +110,7 @@ export function demo_read(text: string, catalog: Catalog, product_name: string):
   // HS 번호 (엑셀 비고 · 메일 본문 어디든)
   const hs = text.match(/\bHS\s*(?:코드)?\s*[:：]?\s*(\d{4}\.?\d{1,2})(?![\d.])/i);   // 자리가 모자라도 읽어서 저장할 때 'HS 6자리' 안내가 뜨게 함
   if (hs) hits.push({ scope: 'export', key: 'hs6', value: hs[1].replace('.', ''), evidence: hs[0] });
-  // 메일 속 단가는 가린 표시([금액1])만 넘긴다. 서버가 원래 값으로 되돌린다
-  const price = text.match(/단가[^\n[]{0,20}(\[금액\d+\])/);
-  if (price) hits.push({ scope: 'export', key: 'unit_price', value: price[1], evidence: price[0].slice(0, 40) });
+  // 12/8 채채: 단가는 제품 관리에서 받지 않는다 (CI · PL은 서류 탭이 따로 받음)
 
   // 이 자료가 말하는 구성품 이름: 사양서 · 영양성분표의 제품명 · 시료명, 메모라면 이미 있는 구성품 이름 중 글에 나온 것
   const comp_scopes = [...new Set(catalog.filter((c) => c.key.startsWith('component:')).map((c) => c.scope))];

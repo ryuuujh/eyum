@@ -1,6 +1,8 @@
 'use client';
 // 제품 등록 · 수정 화면 자동 임시 저장 (Claude, 11/28 채채 요청)
 // 이 브라우저(localStorage)에만 남는다. 서버 · 다른 사람 · AI로 가지 않는다.
+// 12/9 팀 저장 기준: 임시 저장은 로그인한 본인만 이어서 작업 → 계정(user id)마다 따로 둔다. 같은 브라우저에서 다른 계정으로 들어가도 안 보임.
+// 로그인 확인 중(owner null)에는 읽지도 쓰지도 않는다. 계정 구분 전의 옛 임시 저장본(앞에 계정 없는 것)은 누구 것인지 몰라 보여 주지 않는다.
 // 입력이 멈추면 잠시 뒤, 그리고 화면을 나갈 때(다른 화면 이동 · 탭 닫기) 저장한다. 저장에 성공하면 지운다.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
@@ -21,10 +23,11 @@ const remove = (key: string) => {
 };
 const noop_subscribe = () => () => {};
 
-export function useFormDraft<T>(key: string, initial: T, form: T, sources: string[], baseline: T | null) {
+export function useFormDraft<T>(draft_key: string, owner: string | null, initial: T, form: T, sources: string[], baseline: T | null) {
+  const key = owner ? `${owner}:${draft_key}` : null;
   const raw = useSyncExternalStore(
     noop_subscribe,
-    () => { if (!opened.has(key)) opened.set(key, read(key)); return opened.get(key) ?? null; },
+    () => { if (!key) return null; if (!opened.has(key)) opened.set(key, read(key)); return opened.get(key) ?? null; },
     () => null,
   );
   const [choice, setChoice] = useState<'restored' | 'discarded' | null>(null);
@@ -45,7 +48,7 @@ export function useFormDraft<T>(key: string, initial: T, form: T, sources: strin
 
   const flush = useCallback(() => {
     const { form: f, sources: s, baseline: b, active: on, done } = latest.current;
-    if (!on || done) return;
+    if (!on || done || !key) return;
     if (JSON.stringify(f) === initial_json) { remove(key); return; }
     write(key, JSON.stringify({ savedAt: new Date().toISOString(), form: f, sources: s, baseline: b } satisfies Draft<T>));
   }, [key, initial_json]);
@@ -60,15 +63,15 @@ export function useFormDraft<T>(key: string, initial: T, form: T, sources: strin
   // 화면을 나갈 때 저장 (탭 닫기 · 새로 고침 · 다른 화면으로 이동)
   useEffect(() => {
     window.addEventListener('pagehide', flush);
-    return () => { window.removeEventListener('pagehide', flush); flush(); opened.delete(key); };
+    return () => { window.removeEventListener('pagehide', flush); flush(); if (key) opened.delete(key); };
   }, [flush, key]);
 
   return {
     dirty: JSON.stringify(form) !== initial_json,
     draft: active ? null : found,
     restore: () => { setChoice('restored'); return found; },
-    discard: () => { remove(key); setChoice('discarded'); },
+    discard: () => { if (key) remove(key); setChoice('discarded'); },
     /** 저장에 성공했을 때: 임시 저장본을 지우고 나갈 때도 다시 쓰지 않는다 */
-    clear: () => { latest.current.done = true; remove(key); opened.delete(key); },
+    clear: () => { latest.current.done = true; if (key) { remove(key); opened.delete(key); } },
   };
 }

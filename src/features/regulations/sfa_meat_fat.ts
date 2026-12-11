@@ -15,7 +15,7 @@ import {
   conflict_follow_up, conflict_note, field_note, part_label, product_questions, type Answer, type Answers, type Applicability, type FollowUp, type Question, type ReviewProduct,
 } from "./screening";
 import { build_fact_sheet, fact_question_id, is_askable, product_fact, product_target, target_of } from "./sg_rule_engine";
-import { sg_fact_order, sg_facts, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
+import { sg_fact_order, sg_facts, sg_heating_purpose, sg_rule, sg_sources, type RuleFact } from "./sg_rules";
 import { ready_targets } from "./part_identity";
 
 const faq = sg_sources.sfa_classification_faq;
@@ -116,11 +116,16 @@ export function sfa_small_amount_question(product: ReviewProduct, answers: Answe
 // 가공란 규칙 등 데이터로 만드는 구성품 질문(제목·도움말·선택지는 규칙 데이터의 기본값)
 function data_question(product: ReviewProduct, fact: RuleFact, part: Part | null): Question {
   const name = part ? part.label : product.name;
+  const heating = fact.id === sg_heating_purpose;
+  const label = `${fact.label} · ${heating ? "싱가포르 식품규정" : "싱가포르 SFA"}`;
+  const animal_free = heating && product.parts.length > 0
+    && product.parts.every((item) => product_fact(item, "animal_ingredient") === "no");
   return {
     id: part ? fact_question_id(product, fact.id, target_of(product.parts.indexOf(part)))! : fact.question_kind,
-    ...(part ? part_label(part.label, `${fact.label} · 싱가포르 SFA`, " · ") : { label: `${fact.label} · 싱가포르 SFA` }),
+    ...(part ? part_label(part.label, label, " · ") : { label }),
     title: fact.default_question.replace("{대상}", name).replace("{제품}", product.name),
-    help: fact.help, options: fact.options,
+    help: animal_free ? `제품 관리에서 모든 구성품의 동물성 원료가 ‘없음’으로 확인됐습니다. ${fact.help}` : fact.help,
+    options: fact.options,
   };
 }
 

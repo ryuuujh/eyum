@@ -3,7 +3,8 @@
 // ③ 같은 칸이 앞 파일에도 있으면 뒤 파일 값은 체크하지 않음
 import type { Change } from './change';
 import { normalize_hs6 } from './hs_format';
-import { pallet_carton_count } from './packaging_values';
+import { pallet_carton_count, weight_value } from './packaging_values';
+import { storage_condition_of } from './form';
 
 const unit_of = (s?: string | null) => s?.match(/(g|mL)\b/)?.[1] ?? null;
 export const UNIT_HOLD = '구성품 단위가 변경되어 영양 기준(100g당 · 100mL당) 확인 불가';
@@ -24,6 +25,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   return files.map((f) => {
     const hold: Record<string, string> = {};
     for (const c of f.changes) {
+      if (c.hold) { hold[c.key] = c.hold; continue; }
       if (/^component:[^:]+:nutrition\.[a-z_]+$/.test(c.key) && has_condition(c.value)) { hold[c.key] = COND_HOLD; continue; }
       if (!f.others.length && /^component:[^:]+:nutrition_source$/.test(c.key) && unit_changed.has(comp_id(c.key))) { hold[c.key] = SRC_HOLD; continue; }
       // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다
@@ -39,29 +41,63 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
 
 export const CONFLICT_HOLD = '다른 파일과 값이 다름: 위에서 값 선택';
 export const PENDING_HOLD = '위에서 제품 먼저 선택';
-export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름 · 적용 제품 확인 필요';
+export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름과 적용 제품 확인 필요';
 export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
+/** 담당자가 '이 제품 자료가 맞아요'로 푼 자료의 값: 미리 체크하지 않고 지금 값 · 새 값 중 사람이 고른다 (12/8 채채) */
+export const TRUST_HOLD = '제품명이 다른 자료. 지금 값과 새 값을 비교하고 체크하면 새 값 적용';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
+/** 입수 값 뒤에 붙는 낱개 단위 (개 · 팩 · 봉 · 컵 · 입 · EA · pcs …)와 '/ CTN' · '/박스'. 띄어쓰기는 있어도 없어도 됨 (12/8 채채: '16팩 / CTN'이 적용 제외됨) */
+export const UNITS_PER_CTN_SUFFIX = '(?:\\s*(?:개|팩|봉|컵|입|병|캔|포|ea|pcs?|units?|bags?|packs?|cups?))?(?:\\s*/\\s*(?:ctn|carton|박스|상자|box))?';
+
 export function comparable_change_value(c: Change): string {
-  const raw = compact(c.value ?? c.answer);
   const field = c.key.split(':').at(-1);
+  const raw = compact(field === 'ctn_size' ? String(c.value ?? c.answer ?? '').replace(/\s*\([^)]*\)\s*$/, '') : (c.value ?? c.answer));
   if (field === 'hs6') return normalize_hs6(c.value ?? '') ?? raw;
   if (field === 'pallet_ctn_count') return String(pallet_carton_count(c.value ?? '') ?? raw);
   if (field === 'ctn_size' && /^\d+(?:\.\d+)?(?:[×xX*]\d+(?:\.\d+)?){2}(?:cm)?$/i.test(raw)) {
     return raw.replace(/cm$/i, '').split(/[×xX*]/).map(Number).join('×');
   }
-  const suffix = field === 'units_per_ctn' ? '(?:개(?:/CTN)?)?'
-    : field === 'ctn_net_kg' || field === 'ctn_gross_kg' ? '(?:kg)?' : field === 'unit_gross_g' ? 'g?' : null;
+  if (field === 'ctn_net_kg' || field === 'ctn_gross_kg') return weight_value(String(c.value ?? ''), 'kg') ?? raw;
+  if (field === 'unit_gross_g') return weight_value(String(c.value ?? ''), 'g') ?? raw;
+  if (field === 'storage_condition') return storage_condition_of(String(c.value ?? '')) ?? raw;   // '실온 보관' = '상온'
+  const suffix = field === 'units_per_ctn' ? UNITS_PER_CTN_SUFFIX : null;
   const value = suffix && raw.match(new RegExp(`^(\\d+(?:\\.\\d+)?)${suffix}$`, 'i'))?.[1];
   return value ? String(Number(value)) : raw;
+}
+
+/** 읽은 값이 빈 칸을 새로 채우는지, 이미 있는 값과 같은지, 다른 값으로 바꾸는지 (12/8 채채: 같은 자료를 또 올리면 빈 칸이 안 줄어드는 걸 알려 주기) */
+export function fill_kind(c: Change): 'new' | 'same' | 'changed' {
+  if (!String(c.current ?? '').trim()) return 'new';
+  const now = comparable_change_value({ ...c, value: c.current, answer: '' });
+  return now === comparable_change_value(c) ? 'same' : 'changed';
+}
+
+/** 파일 하나가 빈 칸을 몇 개 새로 채우는지 등 한 줄 요약 */
+export function fill_summary(cs: Change[]): { new: number; same: number; changed: number } {
+  const n = { new: 0, same: 0, changed: 0 };
+  for (const c of cs) n[fill_kind(c)] += 1;
+  return n;
 }
 
 /** 체크한 제품명과 다른 제품명이 적힌 파일의 값은 모두 체크를 풀고 이유를 적는다. 제품명을 고를 때마다 다시 계산한다 */
 const flavors = (s: string) => [...s.matchAll(/([가-힣]{1,6})맛/g)].map((m) => m[0]);
 const same_flavor = (a: string[], b: string[]) => a.some((x) => b.some((y) => x.endsWith(y) || y.endsWith(x)));
 
-export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string> }>(xs: T[]): T[] {
+// trusted: 담당자가 '이 제품 자료가 맞아요'로 푼 파일 (12/8 채채). 제품명 · 맛 검사로 다시 막지 않고, 값이 다르면 충돌로 보여 사람이 고르게 한다
+/** 12/10 PR #50 머지 전(정현님): 자료를 다시 정리할 때(구성품 연결 등) 담당자가 체크를 푼 칸은 같은 파일 · 같은 값이면 계속 풀어 둔다 */
+export function keep_unpicks<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; unpicked?: string[] }>(prev: T[] | undefined, next: T[]): T[] {
+  if (!prev?.length) return next;
+  return next.map((it) => {
+    const old = prev.find((p) => p.name === it.name && p.result);
+    if (!old?.unpicked?.length || !it.result) return it;
+    const same = (k: string) => { const a = old.result!.changes.find((c) => c.key === k), b = it.result!.changes.find((c) => c.key === k); return !!a && !!b && comparable_change_value(a) === comparable_change_value(b); };
+    const unpicked = old.unpicked.filter(same);
+    return unpicked.length ? { ...it, unpicked, picked: it.picked.filter((k) => !unpicked.includes(k)) } : it;
+  });
+}
+
+export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string>; trusted?: boolean; unpicked?: string[] }>(xs: T[]): T[] {
   const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
   const chosen = pick ? compact(pick.value) : null;
   const declared_components = new Set(xs.flatMap((it) => {
@@ -74,18 +110,23 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     const was_out = Object.values(it.hold).some((v) => v === NAME_HOLD || v === PENDING_HOLD || v === FLAVOR_HOLD);
     // 제품을 아직 고르지 않았으면(chosen === null) 'PENDING' 보류는 그대로 둔다
     const hold = Object.fromEntries(Object.entries(it.hold).filter(([, v]) => v !== NAME_HOLD && v !== FLAVOR_HOLD && (chosen === null || v !== PENDING_HOLD)));
+    for (const c of it.result.changes) if (c.hold) hold[c.key] ??= c.hold;   // 자료를 읽을 때 붙은 보류(근거 없음 등)는 어떤 선택으로도 풀리지 않는다
     const nm = it.result.changes.find((c) => /:name_ko$/.test(c.key));
     // 제품명이 없는 구성품 자료: 파일 이름·구성품 이름의 '○○맛'이 고른 제품의 맛과 다르면 다른 제품 구성품일 수 있어 체크하지 않는다
+    if (it.trusted) return { it: { ...it, hold, picked: it.picked.filter((k) => !/:name_ko$/.test(k)) }, named_out: false, released: was_out };
     if (chosen !== null && !nm && pick && it.result.changes.length > 0 && it.result.changes.every((c) => c.key.startsWith('component:'))) {
       const mine = flavors(`${it.name ?? ''} ${it.result.changes.map((c) => c.scope).join(' ')}`); const prod = flavors(String(pick.value ?? ''));
-      const unrelated_new_component = it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
+      // 12/9 채채: 새 등록에서 구성 표가 있는 자료가 없으면 모든 구성품이 새 구성품이라 막지 않는다 (구성을 아는 경우에만 그 밖의 새 구성품을 의심)
+      const unrelated_new_component = declared_components.size > 0 && it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
       if (unrelated_new_component || (mine.length && prod.length && !same_flavor(mine, prod))) {
-        for (const c of it.result.changes) hold[c.key] = FLAVOR_HOLD;
+        for (const c of it.result.changes) hold[c.key] ??= FLAVOR_HOLD;
         return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
       }
     }
     if (chosen === null || !nm || compact(nm.value) === chosen) return { it: { ...it, hold }, named_out: false, released: was_out };
-    for (const c of it.result.changes) hold[c.key] = NAME_HOLD;
+    // 12/10 PR #50 6차(정현님): 두 파일에서 제품을 고르면 처음에 근거가 없어 보류됐던 입수 77팩이 다시 체크됐다 — 제품명 보류가 칸의 원래 보류 이유를 덮어썼다가 풀리면서 사라졌다.
+    //  → 제품명 · 맛 · 제품 선택 대기 보류는 원래 보류가 없는 칸에만 붙인다 (풀려도 원래 보류는 남는다)
+    for (const c of it.result.changes) hold[c.key] ??= NAME_HOLD;
     return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
   });
   // 제품명이 달라 빠진 파일 때문에 생겼던 '값 충돌'은 사라진다: 남은 파일이 그 칸 하나뿐이면 충돌 표시를 지우고 미리 체크한다
@@ -99,6 +140,7 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
       const clash = left.some((o) => o.it !== it && o.it.result?.changes.some((x) => x.key === c.key && comparable_change_value(x) !== comparable_change_value(c)));
       const first = left.find((o) => o.it.result?.changes.some((x) => x.key === c.key));
       if (clash && !/:name_ko$/.test(c.key)) hold[c.key] = CONFLICT_HOLD;
+      else if (it.trusted) hold[c.key] = TRUST_HOLD;
       else if (first?.it === it && !picked.includes(c.key)) picked.push(c.key);
     }
     for (const c of it.result.changes) {
@@ -106,10 +148,13 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
       const sources = left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key));
       const values = new Set(sources.flatMap((o) => o.it.result!.changes.filter((x) => x.key === c.key).map(comparable_change_value)));
       if (values.size <= 1) {
+        // 12/10 PR #50 머지 전(정현님): 충돌이 사라져도 읽을 때 붙은 보류(근거에 없는 77팩 등)는 남긴다
+        if (c.hold) { hold[c.key] = c.hold; continue; }
         delete hold[c.key];
         if (sources[0]?.it === it && !picked.includes(c.key)) picked.push(c.key);
       }
     }
-    return { ...it, hold, picked };
+    // 담당자가 직접 푼 칸은 어떤 계산으로도 다시 체크하지 않는다
+    return { ...it, hold, picked: picked.filter((k) => !(it.unpicked ?? []).includes(k)) };
   });
 }

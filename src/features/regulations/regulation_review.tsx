@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { SharedField } from "@/features/products/share";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
-import { basic_documents, classification_sources } from "./checklist";
+import { basic_documents, classification_sources, sg_heating_row } from "./checklist";
 import { ChecklistResult, DemoTag, OfficialTag, type ChecklistFilter, type EvidenceUploadState } from "./checklist_result";
 import { check_evidence_file, current_evidence, type EvidenceFile } from "./evidence";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -17,17 +17,17 @@ import {
 import { meat_fat_question_id, review_questions, small_amount_question_id, sfa_meat_fat_finding } from "./sfa_meat_fat";
 import { sg_processed_egg_finding } from "./sg_processed_egg";
 import {
-  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, open_facts, question_fact, sheet_signature, target_of,
+  build_fact_sheet, default_pick, fact_question_id, is_sg_rule_question, only_heating_question, open_facts, question_fact, sheet_signature, target_of,
 } from "./sg_rule_engine";
-import { sg_facts, sg_rules, sg_sources } from "./sg_rules";
+import { sg_facts, sg_heating_purpose, sg_rules, sg_sources } from "./sg_rules";
 import { useSgPick } from "./use_sg_pick";
 import type { SgPickStore } from "./sg_pick_store";
 import {
   eu_composite_qna, eu_composite_source, eu_composite_table, eu_composite_unverified, eu_residue_source, fr_comp_finding, fr_question_kind, fr_why, is_fr_question,
 } from "./eu_composite";
 
-import { SgHsCandidates } from "./sg_hs_candidates";
-import type { SgHsView } from "./sg_hs_view";
+import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
+import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
 import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
@@ -43,6 +43,8 @@ import {
   type FlowMove, type FlowStage, type FlowTarget, type ReviewFlow,
 } from "./review_flow";
 import { entered_flows, loaded_flows, open_step, seen_question, shown_flow, shown_to_record } from "./review_nav";
+import { default_result_title, title_of as result_title_of } from "./result_title";
+import { ResultTitleForm } from "./result_title_form";
 import styles from "./regulations.module.css";
 
 const fr_answer_guide = {
@@ -72,10 +74,12 @@ const sections = {
   result: { no: 3, id: "review_result", title: "체크리스트", detail: "서류별 준비 상태와 남은 확인 사항" },
 } as const;
 
-function SectionHead({ section, children }: { section: (typeof sections)[keyof typeof sections]; children?: ReactNode }) {
-  return <div className={styles.section_head}>
+// 단계 제목 줄: 번호 · 제목·설명 · (임시 저장 상태) · 상태 배지. 저장 상태(status)는 배지 바로 왼쪽에 작은 회색 글씨로 둔다(2026-12-10).
+function SectionHead({ section, status, children }: { section: (typeof sections)[keyof typeof sections]; status?: ReactNode; children?: ReactNode }) {
+  return <div className={styles.section_head} data-section-head>
     <b aria-hidden="true">{section.no}</b>
     <div><h2 id={`${section.id}_title`} tabIndex={-1}>{section.title}</h2><p>{section.detail}</p></div>
+    {status}
     {children}
   </div>;
 }
@@ -86,18 +90,38 @@ const ids = {
   save_line: "review_save_line", save_result: "review_save_result", panel: "product_regulation_review", bar: "review_step_bar",
   evidence_toggle: "review_evidence_toggle", evidence_panel: "review_evidence", evidence_title: "review_evidence_title",
 } as const;
+// ① 싱가포르 HS 8자리 후보 목록(오른쪽 칸의 펼치기 토글 → 카드 아래 패널)
+const sg_hs_ids: SgHsListIds = { toggle: "sg_hs_list_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
 
 function reduced_motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 // 근거 패널을 연 뒤: 패널 제목이 화면(탭 줄 아래 ~ 화면 아래)에 다 보이면 움직이지 않고, 밖에 있을 때만 제목을 탭 줄 바로 아래로 스크롤한다.
-function show_evidence_title() {
-  const title = document.getElementById(ids.evidence_title);
-  if (!title) return;
+// 스크롤했으면 true. 초점은 옮기지 않는다(② 근거 패널은 초점이 펼치기 버튼에 남는다).
+function show_evidence_title(id: string = ids.evidence_title) {
+  const title = document.getElementById(id);
+  if (!title) return false;
   const rect = title.getBoundingClientRect();
   const top = bar_bottom() + 8;
-  if (rect.top >= top && rect.bottom <= window.innerHeight) return;
+  if (rect.top >= top && rect.bottom <= window.innerHeight) return false;
   window.scrollBy({ top: rect.top - top, behavior: reduced_motion() ? "auto" : "smooth" });
+  return true;
+}
+// ① HS 후보 패널을 연 뒤(2026-12-08): 제목이 화면 밖이라 스크롤할 때만 제목(tabIndex -1)에 초점도 옮긴다. 그래야 Tab이 패널의 ‘닫기’로 간다.
+// 스크롤은 위 함수가 하므로 초점은 preventScroll로 옮긴다. 제목이 이미 보이면 화면·초점(펼치기 버튼)을 그대로 둔다.
+export function reveal_hs_list_title() {
+  if (!show_evidence_title(sg_hs_ids.title)) return false;
+  document.getElementById(sg_hs_ids.title)?.focus({ preventScroll: true });
+  return true;
+}
+
+// 패널 안 ‘닫기’ 뒤: 초점을 펼치기 버튼으로 돌리고, 그 버튼이 탭 줄에 가렸거나 화면 밖이면 화면 가운데로 옮긴다.
+function return_focus(id: string) {
+  const button = document.getElementById(id);
+  if (!button) return;
+  button.focus({ preventScroll: true });
+  const rect = button.getBoundingClientRect();
+  if (rect.top < bar_bottom() + 8 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: "center", behavior: reduced_motion() ? "auto" : "smooth" });
 }
 
 // 단계 탭 줄(화면 상단에 고정)의 아래 끝(px). 이 위로 올라간 요소는 탭 줄에 가려 보이지 않는다.
@@ -166,9 +190,10 @@ export function format_time(value: string) {
   return Number.isNaN(date.getTime()) ? value : time_format.format(date);
 }
 
-// 검토 박스 맨 위의 저장 상태 한 줄. 계정에 저장하지 않는 경우(로그인 전·연결 없음)는 그렇다고 말하고, 저장 성공으로 표시하지 않는다.
-// 계정 연결 미설정(unconfigured) 안내는 이 줄에 두지 않는다. ①·② 단계 카드 맨 아래(AccountNote)와 ③ ‘검토 결과 저장’ 설명에 한 번씩 보인다.
-function SaveLine({ account, load, state, country, retry }: {
+// 단계 탭 바로 아래(본문 맨 위)에 남는, 사용자가 조치해야 할 저장 안내(2026-12-10 배치 정리): 로그인·계정 연결 안내(로그인 링크),
+// 초안 불러오기를 건너뛴 안내, 임시 저장 실패와 ‘다시 시도’. 계정 연결 미설정(unconfigured) 안내는 여기 두지 않는다
+// (①·② 단계 카드 맨 아래 AccountNote와 ③ ‘검토 결과 저장’ 설명에 한 번씩). 임시 저장 중·저장됨·첫 입력 전 안내·이어서 검토는 SaveStatus.
+function SaveAlert({ account, load, state, country, retry }: {
   account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void;
 }) {
   if (account.mode === "unconfigured") return null;
@@ -180,24 +205,140 @@ function SaveLine({ account, load, state, country, retry }: {
   if (state.status === "failed") return <span role="alert" data-save-failed>
     임시 저장하지 못했어요. 입력은 이 화면에 그대로 있어요. <button type="button" className={styles.link_button} onClick={retry}>다시 시도</button>
   </span>;
-  if (state.status === "waiting" || state.status === "saving") return <span role="status">임시 저장 중…</span>;
-  if (state.status === "saved" && state.saved_at) return <span role="status" data-saved>임시 저장됨 · {format_time(state.saved_at)}</span>;
-  return <span role="status">답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.</span>;
+  return null;
+}
+function has_alert(account: ReviewAccount, load: DraftLoad, state: SaveState) {
+  if (account.mode === "unconfigured") return false;
+  return account.mode !== "ready" || load.status === "skipped" || state.status === "failed";
 }
 
-// 단계 탭 바로 아래(본문 맨 위)의 저장 상태 줄: 이어서 검토, 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 상태·실패·다시 시도, 로그인 안내.
-// 보일 내용이 없으면(계정 연결 미설정이고 이어서 검토·재확인이 없음) 줄 자체를 그리지 않아 빈 줄·여백이 남지 않는다.
-export function SaveBar({ account, load, state, country, retry, resumed_at, recheck }: {
-  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void; resumed_at?: string; recheck?: Recheck;
+// 단계 탭 바로 아래(본문 맨 위)의 조치 안내 줄: 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 실패·다시 시도, 초안 불러오기 건너뜀, 로그인 안내.
+// 조치할 안내가 없으면 줄 자체를 그리지 않아 단계 탭과 본문 사이에 빈 줄·여백이 남지 않는다.
+export function SaveBar({ account, load, state, country, retry, recheck }: {
+  account: ReviewAccount; load: DraftLoad; state: SaveState; country: Country; retry: () => void; recheck?: Recheck;
 }) {
-  if (account.mode === "unconfigured" && !resumed_at && !recheck?.changed && !recheck?.unmatched) return null;
+  if (!recheck?.changed && !recheck?.unmatched && !has_alert(account, load, state)) return null;
   return <div id={ids.save_line} className={styles.save_line}
     data-save-state={account.mode === "ready" && load.status === "ready" ? state.status : load.status === "skipped" ? "skipped" : account.mode}>
-    {resumed_at && <span data-resumed><b>이어서 검토</b> · {format_time(resumed_at)}에 저장한 진행 상태를 불러왔어요.</span>}
-    {recheck?.changed ? <span data-recheck="changed">제품 관리 정보(구성품 원재료·배합)가 저장 뒤 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
+    {recheck?.changed ? <span data-recheck="changed">저장한 뒤 제품 관리 정보가 바뀌어 다시 확인할 답 {recheck.changed}개가 있어요. 답하기 전에는 관련 판정이 ‘판정 대기’예요.</span> : null}
     {recheck?.unmatched ? <span data-recheck="unmatched">어느 구성품의 답인지 확신할 수 없어 복원하지 않은 답 {recheck.unmatched}개는 다시 확인해 주세요(같은 이름 구성품 등).</span> : null}
-    <SaveLine account={account} load={load} state={state} country={country} retry={retry} />
+    <SaveAlert account={account} load={load} state={state} country={country} retry={retry} />
   </div>;
+}
+
+// 조치가 필요 없는 저장 상태(2026-12-10): ‘임시 저장 중…’·‘임시 저장됨 · 시각’(short), 첫 입력 전 자동 저장 안내(hint), ‘이어서 검토’(resumed).
+// 단계 제목 줄의 배지 바로 왼쪽에 두고, 제목·안내·배지가 한 줄에 들어가지 않으면 그 안내만 카드 맨 아래로 옮긴다(useStatusPlace).
+// 계정에 저장하지 않는 경우(로그인 전·연결 없음·불러오기 건너뜀)와 저장 실패 때는 저장 상태를 보이지 않는다(상단 SaveBar가 알린다).
+export const save_texts = {
+  saving: "임시 저장 중…",
+  saved: (at: string) => `임시 저장됨 · ${format_time(at)}`,
+  hint: "답하거나 단계를 넘기거나 ③에서 준비 완료를 체크하면 계정에 자동으로 임시 저장돼요.",
+  resumed_label: "이어서 검토",
+  resumed: (at: string) => ` · ${format_time(at)}에 저장한 진행 상태를 불러왔어요.`,
+} as const;
+// 제목 줄 칸은 숫자 너비를 고정(tabular-nums)하므로 오전·오후 두 글만 재면 어느 시각이든 그 너비 안에 든다.
+const saved_samples = [save_texts.saved(new Date(2026, 11, 28, 22, 58).toISOString()), save_texts.saved(new Date(2026, 11, 28, 10, 58).toISOString())];
+export type StatusKind = "short" | "hint";
+export function save_status(account: ReviewAccount, load: DraftLoad, state: SaveState, resumed_at?: string) {
+  const ok = account.mode === "ready" && load.status === "ready";
+  const kind: StatusKind | null = !ok || state.status === "failed" ? null
+    : state.status === "waiting" || state.status === "saving" || (state.status === "saved" && state.saved_at) ? "short" : "hint";
+  const status = kind === null ? null
+    : state.status === "waiting" || state.status === "saving" ? <span role="status" data-save-status="saving">{save_texts.saving}</span>
+    : state.status === "saved" && state.saved_at ? <span role="status" data-saved data-save-status="saved">{save_texts.saved(state.saved_at)}</span>
+    : <span role="status" data-save-status="hint">{save_texts.hint}</span>;
+  const resumed = resumed_at ? <span data-resumed><b>{save_texts.resumed_label}</b>{save_texts.resumed(resumed_at)}</span> : null;
+  return { kind, status, resumed };
+}
+// width: 제목 줄 안내 칸에 확보할 너비(px). 저장 중과 저장됨 · 시각 중 넓은 쪽(또는 그 안내의 너비)으로 고정해 둔다.
+export type StatusPlace = { status: boolean; resumed: boolean; width: number };
+// 기본(측정 전·서버 렌더): 짧은 저장 상태는 제목 줄, 긴 안내(첫 입력 전 안내·이어서 검토)는 카드 맨 아래.
+export const default_place = (kind: StatusKind | null): StatusPlace => ({ status: kind === "short", resumed: false, width: 0 });
+
+// 글 줄 수: 요소 안 글 조각의 서로 다른 줄(세로 위치) 수.
+function line_count(element: HTMLElement) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+  return tops.size;
+}
+// 제목 줄 안내 칸을 실제 레이아웃으로 시험해 본다(2026-12-10 후속). 지금 제목 줄의 안내 칸을 잠시 숨기고, 같은 글꼴의 시험 칸을
+// 배지 바로 앞에 넣어 ‘저장 중’과 ‘저장됨 · 시각’(가장 긴 시각) 가운데 넓은 쪽 너비로 고정한다. 그 너비에서
+//   번호·제목·안내·배지가 한 줄(줄바꿈 없음)이고, 제목과 단계 설명의 줄 수가 안내가 없을 때와 같으면 제목 줄에 둔다.
+// 아니면 카드 맨 아래. 저장 중과 저장됨은 같은 너비로 같은 판단을 하므로 바뀌어도 설명 줄 수·제목·카드 위치가 같다.
+// 모두 그리기 전(useLayoutEffect)에 하고 시험 칸은 바로 뺀다. 측정할 수 없으면 null.
+function measure_place(section_id: string, kind: StatusKind | null, resumed_at?: string): StatusPlace | null {
+  const head = document.getElementById(section_id)?.querySelector<HTMLElement>("[data-section-head]");
+  const box = head?.querySelector<HTMLElement>(":scope > div"), title = box?.querySelector<HTMLElement>("h2"), detail = box?.querySelector<HTMLElement>("p");
+  if (!head || !box || !title || !detail || !head.clientWidth) return null;
+  const badge = head.querySelector<HTMLElement>("[data-head-badge]");
+  const shown = head.querySelector<HTMLElement>("[data-save-slot=head]");
+  const shown_display = shown?.style.display ?? "";
+  if (shown) shown.style.display = "none";
+  const plain = { title: line_count(title), detail: line_count(detail) };
+  const texts = kind === "short" ? [save_texts.saving, ...saved_samples] : kind === "hint" ? [save_texts.hint] : [""];
+  // 시험 칸 하나: 이어서 검토(있으면)와 저장 상태 글. 글마다 너비를 재고 가장 넓은 너비로 고정해 한 줄인지 본다.
+  const attempt = (with_resumed: boolean, with_status: boolean) => {
+    const probe = document.createElement("span");
+    probe.className = styles.head_status;
+    probe.setAttribute("aria-hidden", "true");
+    if (with_resumed && resumed_at) {
+      const resumed = document.createElement("span"), label = document.createElement("b");
+      label.textContent = save_texts.resumed_label;
+      resumed.append(label, save_texts.resumed(resumed_at));
+      probe.append(resumed);
+    }
+    const status = document.createElement("span");
+    if (with_status) probe.append(status);
+    head.insertBefore(probe, badge);
+    let width = 0;
+    for (const text of with_status ? texts : [""]) {
+      status.textContent = text;
+      width = Math.max(width, Math.ceil(probe.getBoundingClientRect().width));
+    }
+    probe.style.minWidth = `${width}px`;
+    if (with_status) status.textContent = texts[texts.length - 1];
+    const row = box.getBoundingClientRect(), spot = probe.getBoundingClientRect(), mark = badge?.getBoundingClientRect();
+    const one_row = spot.top < row.bottom && (!mark || mark.top < row.bottom);
+    const fits = one_row && line_count(title) === plain.title && line_count(detail) === plain.detail;
+    probe.remove();
+    return fits ? width : null;
+  };
+  let place: StatusPlace = { status: false, resumed: false, width: 0 };
+  if (kind !== null) {
+    const both = resumed_at ? attempt(true, true) : null;
+    const alone = both === null ? attempt(false, true) : null;
+    if (both !== null) place = { status: true, resumed: true, width: both };
+    else if (alone !== null) place = { status: true, resumed: false, width: alone };
+  } else if (resumed_at) {
+    const alone = attempt(true, false);
+    if (alone !== null) place = { status: false, resumed: true, width: alone };
+  }
+  if (shown) shown.style.display = shown_display;
+  return place;
+}
+// 저장 상태의 자리(제목 줄 / 카드 맨 아래)와 제목 줄에 확보할 너비를 그리기 전에 정한다(useLayoutEffect). 창·글꼴이 바뀌면 다시 잰다.
+function useStatusPlace(section_id: string, kind: StatusKind | null, resumed_at?: string): StatusPlace {
+  const [place, set_place] = useState<StatusPlace>(() => default_place(kind));
+  const measure = useRef<() => void>(() => {});
+  // 렌더마다(단계·저장 상태·배지가 바뀔 때) 그리기 전에 잰다. 같은 판단이면 상태를 바꾸지 않는다.
+  useLayoutEffect(() => {
+    measure.current = () => {
+      const next = measure_place(section_id, kind, resumed_at) ?? default_place(kind);
+      set_place((old) => (old.status === next.status && old.resumed === next.resumed && old.width === next.width ? old : next));
+    };
+    measure.current();
+  });
+  useEffect(() => {
+    const run = () => measure.current();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(run);
+    const panel = document.getElementById(ids.panel);
+    if (observer && panel) observer.observe(panel);
+    void document.fonts?.ready.then(run);
+    window.addEventListener("resize", run);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", run); };
+  }, []);
+  return place;
 }
 
 // 계정 연결 미설정 안내(①·② 단계 카드 맨 아래, 작게 한 번). ③은 저장 버튼 설명(save_result_note)에 같은 문장을 둔다.
@@ -282,7 +423,7 @@ type SourceUse = { key: string; name: string; section?: string; checked_on: stri
 type SourceGroup = { url: string; name: string; uses: SourceUse[] };
 
 // 출처 구역의 적용 대상 표시(화면 문구). 규칙 데이터에 없는 규칙은 규칙명을 그대로 쓴다.
-const rule_tags: Record<string, string> = { sg_meat_fat_small_amount: "육류·유지", sg_processed_egg: "가공란", eu_composite: "COMP" };
+const rule_tags: Record<string, string> = { sg_meat_fat_small_amount: "육류·유지", sg_processed_egg: "가공란", sg_rte_heating: "섭취 전 가열", eu_composite: "COMP" };
 const common_tag = "질문 공통";
 // 자료명에서 반복되는 기관명 접두사를 빼 짧게 보인다(링크·절·확인일은 그대로).
 const short_source_name = (name: string) => name.replace(/^싱가포르 식품청\(SFA\) · /, "").replace(/^EU 집행위원회 · /, "");
@@ -335,6 +476,7 @@ function RuleCard({ id, title, picked, verdict, children }: { id: string; title:
 function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Record<string, Verdict>, picked_rule?: string): QuestionGuide {
   const fact = sg_facts[question_fact(product, question.id)!.fact];
   const rules = sg_rules.filter((rule) => rule.facts.includes(fact.id));
+  const tag = <OfficialTag label={fact.id === sg_heating_purpose ? "싱가포르 식품규정" : undefined} />;
   const use_of = (id: string, tags: string[]) => {
     const source = sg_sources[id];
     return { key: id, url: source.url, name: short_source_name(source.title), section: source.section, checked_on: source.checked_on, tags };
@@ -369,12 +511,12 @@ function sg_rule_guide(question: Question, product: ReviewProduct, statuses: Rec
     </RuleCard>;
   });
   return {
-    title: <>왜 이걸 묻나요? <OfficialTag /></>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
-    panel_title: <>근거 · {fact.label} <OfficialTag /></>,
+    title: <>왜 이걸 묻나요? {tag}</>, reason: fact.why, evidence: fact.evidence, sources: fact.source_ids.map(sg_source_link),
+    panel_title: <>근거 · {fact.label} {tag}</>,
     details: <>
       <p data-why-fact={fact.id}><b>확인하려는 사실</b> · {fact.ask}</p>
       <div className={styles.evidence_rules}>{cards}</div>
-      <SourceSection groups={group_sources(all)} tag={<OfficialTag />} />
+      <SourceSection groups={group_sources(all)} tag={tag} />
     </>,
   };
 }
@@ -427,7 +569,12 @@ export function question_guide({ question, answer, picked_rule, steam, country, 
     details: <><Candidates reply={steam} /><p>{code.title}</p></>,
   };
   if (country.code === "sg" && sfa && egg && is_sg_rule_question(product, question.id)) {
-    return sg_rule_guide(question, product, { sg_meat_fat_small_amount: sfa, sg_processed_egg: egg }, picked_rule);
+    const statuses: Record<string, Verdict> = { sg_meat_fat_small_amount: sfa, sg_processed_egg: egg };
+    if (question.id === sg_heating_purpose) {
+      const row = sg_heating_row(product, { [sg_heating_purpose]: answer });
+      if (row) statuses[row.id] = { status: row.status, title: row.reason };
+    }
+    return sg_rule_guide(question, product, statuses, picked_rule);
   }
   if (is_fr_question(question.id) && comp) return fr_rule_guide(question.id, comp);
   return {
@@ -502,7 +649,7 @@ export function BasicDocsPreview({ country, close }: { country: Country; close: 
 export function QuestionWaitingCard({ docs_toggle, docs_panel, status }: { docs_toggle: ReactNode; docs_panel: ReactNode; status: ReactNode }) {
   return <div id={ids.card} className={styles.card} data-question-waiting role="status">
     <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중입니다.</h3>
-    <p className={styles.note}>SFA 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
+    <p className={styles.note}>싱가포르 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
     <div className={`${styles.actions} ${styles.flow_actions}`}>{docs_toggle}</div>
     {/* 카드 본문·버튼 → 기본 서류 미리보기(열렸을 때) → 계정 연결 미설정 안내(마지막) */}
     {docs_panel}
@@ -536,11 +683,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
   }
   function close_evidence() {
     set_evidence({ key: guide_key, open: false });
-    const button = document.getElementById(ids.evidence_toggle);
-    if (!button) return;
-    button.focus({ preventScroll: true });
-    const rect = button.getBoundingClientRect();
-    if (rect.top < bar_bottom() + 8 || rect.bottom > window.innerHeight) button.scrollIntoView({ block: "center", behavior: reduced_motion() ? "auto" : "smooth" });
+    return_focus(ids.evidence_toggle);
   }
   const guide_view = question_guide({ question, answer, picked_rule: view.pick?.rule_id, ...finding });
   return <><div id={ids.card} data-question={question.id} className={`${styles.card} ${styles.question_block}`} data-answered={!!answer}>
@@ -550,7 +693,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title} data-wording={view.source} data-wording-recorded={view.recorded ? "" : undefined}>{view.title}</h3>
         {view.notice && view.pick && <p className={styles.wording_notice} data-pick-by={view.notice} data-pick-rule={view.pick.rule_id}
           data-pick-fact={view.pick.fact_id} data-pick-target={view.pick.target} data-pick-source={view.pick.source_id}>
-          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">SFA 공식 근거</a>를 바탕으로 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
+          {view.notice === "ai" ? <><a href={sg_sources[view.pick.source_id].url} target="_blank" rel="noreferrer">{question.id === sg_heating_purpose ? "싱가포르 식품규정" : "SFA 공식 근거"}</a>에 따라 AI가 고른 다음 질문이에요.{view.reviewed ? " 질문 문장은 검토된 기본 문구를 써요." : ""} </>
             : <>AI가 다음 질문을 고르지 못해 규칙 순서의 기본 질문을 보여요. 그대로 답할 수 있어요. </>}
         </p>}
         {guide && <p role="status" className={styles.flow_guide} data-flow-guide>결과를 열기 전에 답하지 않은 질문이 있어 이 질문으로 안내했어요. 바로 확인할 수 없으면 ‘모름’이나 ‘확인할게요’를 골라도 돼요.</p>}
@@ -631,6 +774,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   if (pruned_ready !== ready) set_ready(pruned_ready);
   const ready_now = pruned_ready[country.code] ?? no_ready;
   const [docs_open, set_docs_open] = useState(false);
+  // ① 싱가포르 HS 후보 목록 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다(sg_hs_view.ts sg_hs_list_key).
+  const [hs_list, set_hs_list] = useState<SgHsListState>({ key: null, open: false });
+  const hs_list_opened = useRef(false);
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
   const [guide, set_guide] = useState<{ country: Country["code"]; id: string | null } | null>(null);
   // 이동 직후 한 번만 할 스크롤·초점. 렌더가 끝난 뒤 실행한다(AI 문구 도착 등 다른 렌더에는 아무것도 하지 않는다).
@@ -780,31 +926,44 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const [result_saves, set_result_saves] = useState<ResultSaves>({});
   const result_save = save_of(result_saves, country.code);
   const result_busy = useRef(new Set<CountryCode>());
+  // ‘검토 결과 저장’을 눌러 연 이력 제목 입력(2026-12-09). 연 국가에서만 보이고, 국가를 바꾸거나 ‘새 검토 시작’을 누르면 닫는다.
+  // initial은 연 순간의 기본 제목(제품명 · 수출국명 · 그날 날짜)이다.
+  const [title_form, set_title_form] = useState<{ country: CountryCode; initial: string } | null>(null);
+  // 국가를 떠나는 순간 연 제목 입력을 닫는다(2026-12-09 후속). 돌아와도 다시 열리지 않고, 버튼을 눌러야 그때의 기본 제목으로 새로 연다.
+  // 제목 입력만 닫는다: 국가별 검토 초안·결과 저장 상태(실패한 저장의 ‘다시 시도’ 포함)는 그대로다.
+  if (title_form && title_form.country !== country.code) set_title_form(null);
   // 싱가포르 ‘다음 질문’: 지금 제품·답의 익명 사실표로 서버에 요청한다(제품코드 + 사실표가 키, 제품 간에 섞지 않음).
   // 서버가 관련 규칙 후보와 열린 사실을 찾고, 모델이 그중 하나를 골라 질문을 쓴다. 실패하면 규칙 순서의 기본 질문.
   // 진행 초안을 불러오는 동안에는 요청하지 않는다(불러온 답으로 사실표가 바뀌므로).
   const sg = country.code === "sg";
   const sheet = build_fact_sheet(product, answers);
   const open = sg ? open_facts(sheet) : [];
+  const heating_only = only_heating_question(open);
+  const request_pick = open.length > 0 && !heating_only;
   const pick_key = `${product.code}|${sheet_signature(sheet)}`;
   const pick_state = useSgPick(picks, pick_key, sheet,
-    active && sg && open.length > 0 && account.mode !== "checking" && load.status !== "loading");
+    active && request_pick && account.mode !== "checking" && load.status !== "loading");
 
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 계산한다.
   const questions = review_questions(product, country.code, answers);
   const unanswered = questions.filter((question) => !answers[question.id]);
   // 지금 본문에 그리는 단계(2안: 한 단계만). ② 탭을 눌러 첫 질문을 기다리는 중이어도 ②.
   const stage: FlowStage = flow.view;
+  // 후보 목록 패널은 이 제품이 화면에 보이고 ① 단계일 때만 열린다. 제품·국가·HS가 바뀌거나 단계를 떠나면 접힌 상태로 돌아간다
+  // (렌더 중 상태 조정). 그래서 다시 돌아와도 이전에 펼친 목록이 따라오지 않는다.
+  const hs_list_key = sg_hs_list_key(country.code, product.code, sg_view);
+  const hs_list_now = sg_hs_list_open(hs_list, hs_list_key, active && stage === "hs");
+  if (hs_list.open && !hs_list_now) set_hs_list({ key: hs_list_key, open: false });
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
   const local_default = (reason: string) => {
     const pick = default_pick(sheet);
     return pick ? { pick, by: "default" as const, fallback: reason } : null;
   };
-  const chosen = !sg || !open.length ? null
+  const chosen = !request_pick ? null
     : pick_state.status === "ready" ? (pick_state.result.status === "ok" ? pick_state.result : local_default("done_mismatch"))
       : pick_state.status === "failed" ? local_default("request_failed") : null;
-  const chosen_id = chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
-  const pick_waiting = sg && open.length > 0 && pick_state.status === "waiting";
+  const chosen_id = heating_only ? sg_heating_purpose : chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
+  const pick_waiting = request_pick && pick_state.status === "waiting";
   // 다음으로 열 질문: 규칙 밖 미답 질문(시연 증숙 질문)이 있으면 그 질문, 아니면 고른 다음 질문. 프랑스는 목록 순서(undefined).
   const other_open = questions.find((item) => !answers[item.id] && !is_sg_rule_question(product, item.id));
   const next_id = !sg ? undefined : other_open ? other_open.id : chosen_id ?? null;
@@ -910,6 +1069,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     // 아래 reload_detail이 이 화면을 다시 만들므로 effect를 기다리지 않고 바로 저장을 맡긴다(다시 만든 화면은 저장이 끝난 뒤 불러온다).
     if (load.status === "ready") persist(next_input, next_flows, next_ready, "choice");
     set_result_saves((old) => with_save(old, country.code, { status: "idle" }));
+    set_title_form(null);
     if (load.status === "ready") set_load({ ...load, resumed: { ...load.resumed, [country.code]: undefined }, recheck: { ...load.recheck, [country.code]: undefined } });
     set_guide(null);
     set_docs_open(false);
@@ -919,6 +1079,14 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     requestAnimationFrame(() => keep_top(document.getElementById(ids.panel)));
   }
 
+  function toggle_hs_list() {
+    hs_list_opened.current = !hs_list_now;
+    set_hs_list({ key: hs_list_key, open: !hs_list_now });
+  }
+  function close_hs_list() {
+    set_hs_list({ key: hs_list_key, open: false });
+    return_focus(sg_hs_ids.toggle);
+  }
   function close_docs() {
     set_docs_open(false);
     document.getElementById(ids.docs_toggle)?.focus({ preventScroll: true });
@@ -963,6 +1131,17 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (active && loaded) report({ stage, ready: true, blocked });
   });
   useEffect(() => register(product.code, (command) => handle.current(command)), [register, product.code]);
+  // 후보 목록을 펼친 뒤: 패널 제목이 화면 밖이면 제목을 탭 줄 바로 아래로 옮기고 제목에 초점을 둔다(reveal_hs_list_title).
+  useEffect(() => {
+    if (!hs_list_opened.current) return;
+    hs_list_opened.current = false;
+    if (hs_list_now) reveal_hs_list_title();
+  });
+
+  // 임시 저장 상태의 자리(2026-12-10): 단계 제목 줄의 배지 왼쪽, 한 줄에 들어가지 않으면 카드 맨 아래.
+  const resumed_now = load.status === "ready" ? load.resumed[country.code] : undefined;
+  const inline_status = save_status(account, load, save_state, resumed_now);
+  const status_place = useStatusPlace(sections[stage].id, inline_status.kind, resumed_now);
 
   if (!active) return null;
   if (account.mode === "checking") return <p role="status" className={styles.message}>{account_notice.checking}</p>;
@@ -981,33 +1160,50 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 지금 제품·국가에서 올리는 중인 증빙(이 화면은 이 제품만 다룬다). 다른 국가의 업로드는 막지 않는다.
   const uploading_now = Object.values(uploads).some((upload) => upload.country === country.code && upload.status === "uploading");
   const block = result_block(!!store, evidence_load, uploading_now);
-  function save_result() {
+  // 버튼: 실패한 저장의 ‘다시 시도’는 같은 요청 ID·스냅샷·제목으로 바로 보낸다. 그 밖에는 제목 입력을 연다(저장은 제목을 정한 뒤).
+  function open_title() {
+    if (!store || block || result_busy.current.has(country.code)) return;
+    if (result_now?.status === "failed") { save_result(); return; }
+    set_title_form({ country: country.code, initial: default_result_title(product.name, country.name, new Date()) });
+  }
+  function save_result(title?: string) {
     const code = country.code;
     if (!store || block || result_busy.current.has(code)) return;
+    set_title_form(null);
     result_busy.current.add(code);
     // 지금 내용의 실패한 저장이면 그 요청 ID·스냅샷으로 다시 보낸다(result_save.ts result_request). 아니면 새 요청 ID.
     // 이력의 답한 질문 문장은 답한 순간의 기록(history_title), 미답 질문은 지금 제목.
     // 준비 완료는 누른 순간 화면의 체크 상태(ready_now)다. 자동 임시 저장의 응답을 기다리지 않는다.
     void send_result_save({
-      store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key,
+      store: store.store, evidence_load, uploading: uploading_now, save: result_save, country: code, key: result_key, title,
       on_state: (next) => set_result_saves((old) => (next.status === "idle" ? old : with_save(old, next.country, next))),
       build: () => build_snapshot(country, product, answers, texts, (item) => history_title(item, input, chosen, chosen_id, product),
         (item) => shown_wording(input, item.id)?.by ?? "unrecorded", ready_now, evidence_now),
     }).finally(() => { result_busy.current.delete(code); });
   }
-  const resumed_at = load.status === "ready" ? load.resumed[country.code] : undefined;
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
-  // 저장 상태 한 줄은 단계 탭 바로 아래(본문 맨 위)에 하나만 둔다. 어느 단계에서든 임시 저장 여부를 같은 자리에서 본다(계정 연결 미설정 안내는 제외).
-  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)}
-    resumed_at={resumed_at} recheck={recheck} />;
-  const account_note = <AccountNote account={account} />;
+  // 조치할 안내(재확인·저장 실패·다시 시도·불러오기 건너뜀·로그인)는 단계 탭 바로 아래 한 줄. 없으면 줄을 그리지 않는다.
+  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)} recheck={recheck} />;
+  // 임시 저장 상태·첫 입력 전 안내·이어서 검토: 제목 줄(head_status) 또는 카드 맨 아래(foot_status)에 한 번.
+  const head_items = <>{status_place.resumed && inline_status.resumed}{status_place.status && inline_status.status}</>;
+  const foot_items = <>{!status_place.resumed && inline_status.resumed}{!status_place.status && inline_status.status}</>;
+  const head_status = (status_place.resumed && inline_status.resumed) || (status_place.status && inline_status.status)
+    ? <span className={styles.head_status} data-save-slot="head" data-save-state={save_state.status}
+      style={status_place.width ? { minWidth: status_place.width } : undefined}>{head_items}</span> : null;
+  const foot_status = (!status_place.resumed && inline_status.resumed) || (!status_place.status && inline_status.status)
+    ? <p className={styles.foot_status} data-save-slot="foot" data-save-state={save_state.status}>{foot_items}</p> : null;
+  // 카드 맨 아래: 계정 연결 미설정 안내 또는 제목 줄에 들어가지 않은 저장 안내(둘은 함께 나오지 않는다)
+  const account_note = <><AccountNote account={account} />{foot_status}</>;
   // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
   const result_now = result_for(result_save, country.code, result_key);
+  // 제목 입력은 연 국가에서, 저장할 수 있을 때만 보인다(저장 중·막힘·계정 없음이면 닫힌 것으로 본다).
+  const title_open = !!title_form && title_form.country === country.code && !!store && !block && result_now?.status !== "saving";
   // 저장 버튼과 그 설명(aria-describedby). 계정 연결 미설정이면 두 요소를 한 줄로 묶어 설명을 버튼 바로 옆에 둔다(좁으면 버튼 아래로 줄바꿈).
   const save_button = <>
       <button type="button" className={styles.primary} id={ids.save_result} data-save-result={result_now?.status ?? "idle"}
         disabled={!!block || result_now?.status === "saving"} aria-describedby={`${ids.save_result}_note`}
-        onClick={save_result}>
+        aria-expanded={result_now?.status === "failed" ? undefined : title_open} aria-controls={title_open ? `${ids.save_result}_title` : undefined}
+        onClick={() => (title_open ? set_title_form(null) : open_title())}>
         {result_now?.status === "saving" ? "저장 중…" : result_now?.status === "failed" ? "다시 시도" : result_now?.status === "saved" ? "다시 저장" : "검토 결과 저장"}
       </button>
       <p id={`${ids.save_result}_note`} className={styles.save_note} role="status" data-result-note data-account-notice={account.mode === "unconfigured" ? "unconfigured" : undefined}>
@@ -1016,10 +1212,16 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : block === "evidence_loading" ? "증빙 목록을 확인하는 중이에요. 확인이 끝나면 첨부한 증빙과 함께 저장할 수 있어요."
           : block === "evidence_failed" ? "증빙 목록을 불러오지 못해 결과를 저장할 수 없어요. 체크리스트의 ‘증빙 목록 다시 불러오기’를 눌러 주세요."
           : block === "evidence_uploading" ? "증빙 업로드가 끝나면 저장할 수 있어요. 올린 파일이 체크리스트에 보인 뒤 저장해 주세요."
-          : result_now?.status === "saved" ? `저장됨 · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
+          : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 내 검토 이력에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 완료 체크·첨부한 증빙을 내 검토 이력에 한 건으로 저장합니다."}
+          : title_open ? "이력 제목을 확인하고 ‘이 제목으로 저장’을 누르면 저장돼요."
+          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 상태·첨부한 증빙을 제목을 붙여 내 검토 이력에 한 건으로 저장합니다. 저장할 때마다 별도 이력이 남아요."}
       </p>
+      {title_open && title_form && <div id={`${ids.save_result}_title`} className={styles.title_slot}>
+        <ResultTitleForm key={`${title_form.country}:${title_form.initial}`} id={`${ids.save_result}_title_input`} initial={title_form.initial}
+          on_submit={(title) => save_result(title)}
+          on_cancel={() => { set_title_form(null); document.getElementById(ids.save_result)?.focus({ preventScroll: true }); }} />
+      </div>}
   </>;
   const result_actions = <>
     {questions.length > 0 && <button type="button" data-flow="edit" onClick={() => { const target = edit_target(questions, answers); if (target) go_target(target); }}>답변 수정</button>}
@@ -1030,8 +1232,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   return <>
     {save_line}
     {stage === "hs" && <section id={sections.hs.id} className={styles.review_section} aria-labelledby={`${sections.hs.id}_title`}>
-      <SectionHead section={sections.hs}>
-        <span className={hs_state === "confirmed" ? styles.badge_confirmed : styles.badge_pending} data-hs-state={hs_state}>{hs_badge}</span>
+      <SectionHead section={sections.hs} status={head_status}>
+        <span className={hs_state === "confirmed" ? styles.badge_confirmed : styles.badge_pending} data-hs-state={hs_state} data-head-badge>{hs_badge}</span>
       </SectionHead>
       <div className={styles.card}>
         <div className={styles.columns}>
@@ -1043,7 +1245,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
             {hs_state !== "confirmed" && <p className={styles.next_hint} data-hs-hint>{hs_hint}</p>}
           </div>
           <aside className={styles.aside}>
-            {country.code === "sg" && <SgHsCandidates view={sg_view} retry={retry_hs} />}
+            {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} open={hs_list_now}
+              toggle={toggle_hs_list} ids={sg_hs_ids} />}
             {product.process_example ? <>
               <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
               <Candidates reply={steam} />
@@ -1072,12 +1275,14 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         <ProductFacts product={product} answers={answers} href={href} country={country} />
         {account_note}
       </div>
+      {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(기본 서류·제품 관리·다음)은 펼쳐도 같은 자리다. */}
+      {hs_list_key !== null && <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
-      <SectionHead section={sections.traits}>
+      <SectionHead section={sections.traits} status={head_status}>
         {/* 탭에서 뺀 ② 상태(2026-12-06 3안): 질문이 있으면 답변 수, 없으면 ‘추가 질문 없음’. 첫 질문을 고르는 중이면 아래 카드가 알린다. */}
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state data-head-badge>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
         view={title_of(question)} last={is_last_question(card_flow, questions, answers, next_id)} finding={finding}
@@ -1094,8 +1299,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     </section>}
 
     {stage === "result" && <section id={sections.result.id} className={styles.review_section} aria-labelledby={`${sections.result.id}_title`}>
-      <SectionHead section={sections.result}>
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed}>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
+      <SectionHead section={sections.result} status={head_status}>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-head-badge>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
       </SectionHead>
       {/* 답을 바꿔 새 질문이 생기는 등 미답 질문이 있어도 체크리스트를 그린다. 답에 의존하는 행만 판정 대기와 답이 필요한 질문으로 남는다. */}
       {unanswered.length > 0 && <div className={styles.card} data-checklist="partial" role="status">
@@ -1115,6 +1320,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
           ...(evidence_ready ? { attach: attach_evidence, retry: retry_evidence, pending: evidence_pending } : {}) }}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
+        {foot_status}
       </ChecklistResult>
     </section>}
   </>;

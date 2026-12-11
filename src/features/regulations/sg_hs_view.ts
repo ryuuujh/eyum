@@ -37,3 +37,17 @@ export function sg_hs_view(hs6: string | null, lookup: SgHsLookup | "loading" | 
       : `자료에서 HS ${hs6}로 시작하는 싱가포르 8자리 코드를 찾지 못했습니다.`,
   };
 }
+
+// 후보 목록 패널(① 카드 아래, 카드 전체 너비)을 둘 수 있는지와 그 열쇠. 후보가 2개 이상인 목록일 때만 패널을 둔다
+// (HS 미등록·조회 중·실패·후보 0개면 null → 패널을 만들지 않는다. 후보 1개는 오른쪽 요약 칸에 바로 보인다).
+// 열쇠에 제품·국가·HS를 넣어, 펼친 목록이 다른 제품·국가·HS로 따라가지 않게 한다.
+export function sg_hs_list_key(country: string, product_code: string, view: SgHsView): string | null {
+  if (country !== "sg" || view.kind !== "list" || view.candidates.length < 2) return null;
+  return `${country}:${product_code}:${view.hs6}`;
+}
+
+export type SgHsListState = { key: string | null; open: boolean };
+// 지금 패널이 열려 있는지: 펼칠 때의 열쇠와 지금 열쇠가 같고, 이 제품이 화면에 보이며(shown) ① 단계일 때만.
+export function sg_hs_list_open(state: SgHsListState, key: string | null, shown: boolean) {
+  return shown && key !== null && state.open && state.key === key;
+}

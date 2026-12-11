@@ -168,21 +168,6 @@
 }
 .pending_list small { color: var(--reg_muted); font-size: .74rem; }
 .pending_list span { font-size: .84rem; font-weight: 620; }
-.disclosure {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  margin-top: 2px;
-  padding: 4px 11px;
-  border: 1px solid var(--color_primary_border, #b9d3c4);
-  border-radius: 6px;
-  background: #f1f8f4;
-  color: var(--reg_green);
-  font-size: .79rem;
-  font-weight: 640;
-  cursor: pointer;
-}
 
 .card, .message {
   min-width: 0;
@@ -378,6 +363,44 @@
 .sg_hs_list strong { font-variant-numeric: tabular-nums; }
 .sg_hs_source { font-size: .76rem; color: var(--reg_muted); }
 .sg_hs_source time { white-space: nowrap; }
+/* ① 후보 목록은 카드 아래 전체 너비를 쓰고 페이지 스크롤로 읽는다. */
+.sg_hs_panel .note { max-width: none; margin: 0 0 8px; }
+/* 표 감싸개가 컨테이너다. 화면 폭이 아니라 실제 패널(표) 너비로 넓은 표 ↔ 쌓기 배치를 바꾼다. */
+.sg_hs_table_wrap { container: sg_hs_table / inline-size; min-width: 0; }
+.sg_hs_table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; background: white; border: 1px solid var(--reg_line);
+  border-radius: 8px; overflow: hidden; }
+.sg_hs_table th, .sg_hs_table td { padding: 8px 12px; border-top: 1px solid var(--reg_line); text-align: start; vertical-align: top; }
+.sg_hs_table thead th { border-top: 0; background: #f4f7f6; color: var(--reg_muted); font-size: .74rem; font-weight: 650; }
+.sg_hs_table .sg_hs_code { width: 1%; white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sg_hs_table .sg_hs_desc, .sg_hs_table .sg_hs_ko_cell { overflow-wrap: anywhere; white-space: normal; }
+/* 3열(번역 없음): 영문이 남은 폭 전부. 4열(나란히 비교): 코드·단위는 좁게, 영문·한국어가 반씩. */
+.sg_hs_table[data-sg-hs-columns="3"] .sg_hs_desc { width: auto; }
+.sg_hs_table[data-sg-hs-columns="4"] :is(.sg_hs_desc, .sg_hs_ko_cell) { width: 49%; }
+.sg_hs_table .sg_hs_unit { width: 1%; white-space: nowrap; color: var(--reg_muted); }
+.sg_hs_unit_label { display: none; }
+.sg_hs_en, .sg_hs_ko { display: block; overflow-wrap: anywhere; }
+/* 한국어 번역: 글자 크기·색은 그대로. 넓은 표에서는 같은 행 위쪽에 맞춘 별도 칸이라 장식이 없고,
+   쌓기 배치(좁은 패널)와 후보 1개 요약 칸에서는 번역만 옅은 회녹색 배경으로 감싼다. 번역 없는 행에는 이 요소가 없다. */
+.sg_hs_ko { color: #33505c; font-size: .8rem; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+.sg_hs_list .sg_hs_ko { margin-bottom: 6px; padding: 5px 8px; border-radius: 5px; background: #edf4f0; }
+@container sg_hs_table (max-width: 720px) {
+  /* 첫 줄은 코드·단위. 아래의 품명 칸은 표와 같은 순서로 쌓이고 빈 번역 칸은 자리를 차지하지 않는다. */
+  .sg_hs_table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sg_hs_table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 11px; border-top: 1px solid var(--reg_line); }
+  .sg_hs_table tbody tr:first-child { border-top: 0; }
+  .sg_hs_table :is(th, td) { width: auto !important; padding: 0; border-top: 0; }
+  .sg_hs_table .sg_hs_code { grid-column: 1; grid-row: 1; }
+  .sg_hs_table .sg_hs_unit { grid-column: 2; grid-row: 1; justify-self: end; }
+  .sg_hs_table .sg_hs_desc, .sg_hs_table .sg_hs_ko_cell { grid-column: 1 / -1; }
+  .sg_hs_table .sg_hs_desc { font-size: .82rem; }
+  .sg_hs_table .sg_hs_ko_cell:empty { display: none; }
+  .sg_hs_table .sg_hs_ko { margin-bottom: 4px; padding: 5px 8px; border-radius: 5px; background: #edf4f0; }
+  .sg_hs_unit_label { display: inline; }
+}
+.sg_hs_ko_note { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: #eef4f7; color: #33505c; font-size: .76rem; line-height: 1.5; }
+.sg_hs_ko_note strong { color: var(--reg_ink); font-weight: 650; }
+.aside .sg_hs_ko_note { margin: 6px 0; }
+.sg_hs_panel .sg_hs_source { margin: 8px 0 0; }
 .aside .sfa_now { padding: 8px; background: white; border: 1px solid var(--reg_line); border-radius: 7px; }
 .source_links { display: grid; gap: .3rem; justify-items: start; }
 .text_input { display: grid; gap: .3rem; margin-top: 12px; }
@@ -421,7 +444,7 @@
   .section_head p { flex-basis: 100%; }
   .columns { gap: 12px; }
   .aside { padding: 12px; }
-  .options label, .actions :is(a, button), .disclosure, .evidence_toggle, .evidence_head button { min-height: 44px; }
+  .options label, .actions :is(a, button), .evidence_toggle, .evidence_head button { min-height: 44px; }
   .evidence_panel { padding: 13px 13px 15px; }
 }
 
@@ -451,7 +474,7 @@
 /* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
 .flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }
 
-/* 계정 저장: 검토 박스 맨 위의 저장 상태 한 줄(이어서 검토·임시 저장됨·실패 시 다시 시도·로그인 안내) */
+/* 계정 저장: 검토 박스 맨 위의 조치 안내 줄(재확인·실패 시 다시 시도·불러오기 건너뜀·로그인 안내). 임시 저장 상태는 .head_status·.foot_status */
 .save_line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; margin: 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; }
 .save_line b { color: var(--reg_green); }
 .save_line a { color: var(--reg_green); font-weight: 620; }
@@ -461,12 +484,30 @@
 /* ③의 ‘검토 결과 저장’ 안내: 버튼 줄 아래 한 줄 전체 */
 .save_note { flex-basis: 100%; margin: 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
 .save_note:empty { display: none; }
+/* 임시 저장 상태(2026-12-10): 단계 제목 줄의 상태 배지 바로 왼쪽에 작은 회색 글씨 한 줄. 줄바꿈하지 않는다(들어가지 않으면 화면이 카드 아래로 옮긴다).
+   화면이 ‘임시 저장 중…’과 ‘임시 저장됨 · 시각’ 중 넓은 쪽 너비를 min-width로 확보하고 글은 오른쪽(배지 쪽)에 붙인다.
+   그래서 바뀌어도 단계 설명의 줄 수·제목·카드 위치가 같다(2026-12-10 후속). */
+.head_status { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 0 10px; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.head_status b, .foot_status b { color: var(--reg_green); }
+/* 제목 줄에 들어가지 않는 저장 안내(긴 문구·좁은 화면): 카드 맨 아래(세부 내용 다음)에 한 번 */
+.foot_status { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 10px 0 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
 /* 계정 연결 미설정 안내. ①·② 단계 카드 맨 아래에 작게 한 번(②는 이전·다음 줄 아래). */
 .account_note { margin: 10px 0 0; color: var(--reg_muted); font-size: .74rem; line-height: 1.5; }
 /* ③에서는 ‘검토 결과 저장’ 버튼의 설명 자리를 그대로 쓰고, 데스크톱은 버튼 옆, 좁은 화면은 버튼 아래 줄로 내린다. */
 .save_pair { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 9px; }
 .save_pair > button { flex: none; }
 .save_note[data-account-notice="unconfigured"] { flex: 1 1 11rem; text-align: start; line-height: 1.45; }
+/* ‘검토 결과 저장’ 이력 제목 입력(2026-12-09): 버튼 줄 아래 한 줄 전체. 좁은 자리에서도 입력칸은 그 줄 너비를 넘지 않는다. */
+.title_slot { flex-basis: 100%; min-width: 0; }
+.title_form { display: grid; gap: 5px; min-width: 0; padding: 10px 11px; border: 1px solid var(--reg_line); border-radius: 8px; background: #f7f9f8; text-align: start; }
+.title_form label { color: var(--reg_ink); font-size: .8rem; font-weight: 650; }
+.title_form input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 9px; border: 1px solid #b9c8c1; border-radius: 6px;
+  background: #fff; color: var(--reg_ink); font: inherit; font-size: .85rem; }
+.title_form input:focus-visible { outline: 2px solid var(--reg_green); outline-offset: 1px; }
+.title_form input[aria-invalid="true"] { border-color: #a5372b; }
+.title_form small { color: var(--reg_muted); font-size: .74rem; line-height: 1.45; overflow-wrap: anywhere; }
+.title_form small.title_error { color: #a5372b; }
+.title_form .title_actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0; }
 
 /* 내 검토 이력: 제목 옆 버튼과 화면 위에 뜨는 창(dialog). 열어도 아래 검토 화면은 그대로다. */
 .history_button { flex: none; min-height: 32px; padding: 4px 11px; border: 1px solid var(--color_primary_border, #b9d3c4); border-radius: 6px;
@@ -480,12 +521,17 @@
 .history_head .actions { margin: 0; }
 .history_body { display: grid; gap: 14px; padding: 14px 16px 18px; }
 .history_body > p { margin: 0; }
+.history_title { margin: 0 0 2px; font-size: .95rem; font-weight: 680; line-height: 1.45; overflow-wrap: anywhere; }
 .history_meta { margin: 0; font-size: .85rem; line-height: 1.55; }
+.history_title_row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.history_title_row .history_title { flex: 1 1 16rem; min-width: 0; margin: 0; }
+.history_print { flex: none; min-height: 32px; padding: 4px 12px; border: 1px solid var(--reg_green); border-radius: 6px; background: white; color: var(--reg_green);
+  font-size: .8rem; font-weight: 650; cursor: pointer; }
 .history_meta small { color: var(--reg_muted); }
 .history_list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .history_list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; padding: 10px 13px; border: 1px solid #d6e0e3;
   border-radius: 8px; background: white; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.history_list button strong { grid-column: 1; }
+.history_list button strong { grid-column: 1; overflow-wrap: anywhere; }
 .history_list button span:not([class]) { grid-column: 1; color: var(--reg_muted); font-size: .8rem; }
 .history_list button [class] { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 @media (max-width: 550px) {
@@ -493,8 +539,21 @@
   .history_body { padding: 12px 10px 16px; }
   .history_button, .history_head .actions button { min-height: 44px; }
 }
-/* 저장 상태 줄은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 어느 단계에서든 같은 자리다. */
+/* 조치할 저장 안내 줄(재확인·저장 실패와 다시 시도·불러오기 건너뜀·로그인)은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 없으면 그리지 않는다. */
 .save_line { justify-content: flex-end; margin-top: 0; text-align: end; }
 @container (max-width: 550px) {
   .save_line { justify-content: flex-start; text-align: start; }
 }
+
+/* 재확인할 SFA 공식 자료(HOME 재확인 알림 → /regulations?country=sg&recheck=예정일, 2026-12-08) */
+.recheck { display: grid; gap: 10px; min-width: 0; }
+.recheck_back { color: var(--reg_green); font-size: .8rem; font-weight: 620; }
+.recheck_meta { margin: 0; color: var(--reg_muted); font-size: .86rem; }
+.recheck_meta strong { color: var(--reg_ink); font-variant-numeric: tabular-nums; }
+.recheck_list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: recheck; }
+.recheck_item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; padding: 10px 14px;
+  background: var(--reg_soft); border: 1px solid var(--reg_line); border-radius: 8px; counter-increment: recheck; }
+.recheck_item a { min-width: 0; color: var(--reg_green); font-weight: 640; text-decoration: underline; text-underline-offset: 3px; }
+.recheck_item a::before { content: counter(recheck) ". "; color: var(--reg_muted); font-weight: 600; }
+.recheck_checked { color: var(--reg_muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.recheck_empty { margin: 0; padding: 12px 14px; background: var(--reg_soft); border: 1px dashed var(--reg_line); border-radius: 8px; color: var(--reg_muted); }

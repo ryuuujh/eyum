@@ -9,7 +9,7 @@ export class SteamedColumnMissing extends Error {
   constructor(names: string[]) { super(`이 DB에 공장 증숙 여부 칸이 없어 저장하지 않음(${names.join(', ')}). DB 업데이트(20261130000200_component_steamed) 적용 후 다시 저장`); }
 }
 export class ExtraNutritionColumnMissing extends Error {
-  constructor() { super('이 DB에는 추가 영양성분을 저장할 칸이 없어요. DB 업데이트(20261205000100_product_extra_nutrition)를 적용한 뒤 다시 저장해 주세요.'); }
+  constructor() { super('이 DB에는 추가 영양성분을 저장할 칸이 없음. DB 업데이트(20261205000100_product_extra_nutrition)를 적용한 뒤 다시 저장 필요.'); }
 }
 
 export async function persist_confirmed_fields(product_id: string, items: TodoItem[], client: ReturnType<typeof write_db>) {
@@ -89,6 +89,9 @@ function save_to_sample(r: SaveRows, product_id: string) {
   const ids = r.components.map((c) => c.id);
   replace(S.sample_components, (c) => !ids.includes(c.id), r.components.map((component) => ({ ...component, updated_at: now })));
   replace(S.sample_links, (l) => l.product_id !== product_id, r.links);
+  // DB처럼: 다시 넣는 구성품의 옛 원재료 상태 줄은 지운다 (원재료 행 삭제 트리거와 같게, 12/9)
+  const old_ing = new Set(S.sample_ingredients.filter((i) => ids.includes(i.component_id)).map((i) => i.id));
+  replace(S.sample_status, (x) => !(x.entity_type === 'ingredient' && old_ing.has(x.entity_id)), []);
   replace(S.sample_ingredients, (i) => !ids.includes(i.component_id), r.ingredients);
   for (const n of r.nutrition) { const { component_id, ...v } = n; S.sample_nutrition[component_id] = v; }
   replace(S.sample_packaging, (x) => x.product_id !== product_id, r.packaging.map((x) => ({ ...x, product_id: product_id })));

@@ -71,7 +71,7 @@ test('모호한 기한은 자동 계산하지 않고 직접 입력값을 그대�
  for(const bad of ['1.5년','개봉 후 3개월','6~12개월'])assert.equal(with_auto_expiry(base,bad),base,bad);
  assert.equal(period_note('12개월'),null);
  assert.match(period_note('1.5년'),/“1\.5년”.*모호.*직접/);
- assert.match(period_note(null),/기한\(기간\)이 없어/);
+ assert.match(period_note(null),/기한\(기간\) 없음/);
  assert.ok(period_note('가'.repeat(60)).includes('…'),'긴 원문은 잘라 보여 줌');
 });
 test('저장본 부착 면적 복원: 저장 때 값이 있으면 그 값, 비어 있었으면 빈칸(기본값으로 채우지 않음)',()=>{
