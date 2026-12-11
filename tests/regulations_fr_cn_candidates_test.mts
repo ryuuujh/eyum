@@ -55,3 +55,35 @@ test('미등록·매칭 없음·자료 오류를 구분하고 재시도와 펼�
   assert.match(summary('190190', undefined, true), /다시 시도/);
   assert.match(summary('010121', await lookup_fr_cn('010121', read)), /후보 목록 펼치기/);
 });
+
+test('190190 다섯 행의 한국어와 영문을 같은 행에 표시하고 Other 두 품목군을 구분', async () => {
+  const rows = await lookup_fr_cn('190190', read);
+  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows, ids, open:true, close() {} }));
+  const cells = [...html.matchAll(/<tr><th scope="row"[^>]*>(.*?)<\/th><td[^>]*><div lang="ko"[^>]*><span>(.*?)<\/span><div[^>]*>세부 설명 · (.*?)<\/div><\/div><\/td><td[^>]*><span lang="en">(.*?)<\/span>/g)];
+  assert.deepEqual(cells.map(cell => cell[1].replaceAll('.', '')), rows.map(row => row.code));
+  assert.match(cells[0][2], /90% 이상/);
+  assert.equal(cells[1][2], '기타 맥아 추출물');
+  assert.match(cells[1][3], /90% 미만/);
+  assert.match(cells[2][2], /1.5% 미만.*5% 미만/);
+  assert.match(cells[3][2], /30% 이하/);
+  assert.equal(cells[4][2], '기타 조제 식료품');
+  assert.match(cells[4][3], /40% 미만.*5% 미만.*맥아 추출물 자체.*1901.90.91.*1901.90.95.*제외/);
+  assert.deepEqual(cells.map(cell => cell[3]), rows.map(row => row.detail_ko));
+  assert.equal(cells[1][4], 'Other');
+  assert.equal(cells[4][4], 'Other');
+  assert.equal(html.split('한국어 참고 번역').length - 1, 1);
+});
+
+test('품명이나 세부 설명이 달라진 행은 번역을 숨기고 대조된 번역이 없으면 열·안내를 생략', async () => {
+  for (const field of ['description', 'detail']) {
+    const rows = await lookup_fr_cn('190190', async () => catalog['1901'].map((row: {code:string}) =>
+      row.code === '19019019' ? { ...row, [field]: 'New text' } : row));
+    assert.equal(rows[1].ko, undefined);
+    assert.equal(rows[1].detail_ko, undefined);
+    assert.equal(rows.filter(row => row.ko).length, 4);
+  }
+  const rows = await lookup_fr_cn('010121', read);
+  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows, ids, open:true, close() {} }));
+  assert.match(html, /공식 영문 품명/);
+  assert.doesNotMatch(html, /한국어 번역|한국어 참고 번역/);
+});

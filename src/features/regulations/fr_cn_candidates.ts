@@ -1,6 +1,7 @@
 import { eu_cn_2026 } from "./eu_cn_2026";
+import { with_fr_cn_translation } from "./fr_cn_ko";
 
-export type FrCnRow = { code: string; description: string; detail: string };
+export type FrCnRow = { code: string; description: string; detail: string; ko?: string; detail_ko?: string };
 
 export async function lookup_fr_cn(hs6: string, read: (heading: string) => Promise<unknown>): Promise<FrCnRow[]> {
   if (!/^\d{6}$/.test(hs6)) throw new Error("invalid_hs6");
@@ -13,5 +14,5 @@ export async function lookup_fr_cn(hs6: string, read: (heading: string) => Promi
     if (row?.code !== expected[index] || typeof row.description !== "string" || !row.description.trim()
       || typeof row.detail !== "string" || !row.detail.trim()) throw new Error("cn_catalog_invalid");
   }
-  return rows.filter(row => row.code.startsWith(hs6));
+  return rows.filter(row => row.code.startsWith(hs6)).map(with_fr_cn_translation);
 }

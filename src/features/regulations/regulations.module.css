@@ -375,7 +375,7 @@
 .sg_hs_table .sg_hs_desc, .sg_hs_table .sg_hs_ko_cell { overflow-wrap: anywhere; white-space: normal; }
 /* 3열(번역 없음): 영문이 남은 폭 전부. 4열(나란히 비교): 코드·단위는 좁게, 영문·한국어가 반씩. */
 .sg_hs_table[data-sg-hs-columns="3"] .sg_hs_desc { width: auto; }
-.sg_hs_table[data-sg-hs-columns="4"] :is(.sg_hs_desc, .sg_hs_ko_cell) { width: 49%; }
+.sg_hs_table:is([data-sg-hs-columns="4"], [data-fr-cn-bilingual="true"]) :is(.sg_hs_desc, .sg_hs_ko_cell) { width: 49%; }
 .sg_hs_table .sg_hs_unit { width: 1%; white-space: nowrap; color: var(--reg_muted); }
 .sg_hs_unit_label { display: none; }
 .sg_hs_en, .sg_hs_ko { display: block; overflow-wrap: anywhere; }
