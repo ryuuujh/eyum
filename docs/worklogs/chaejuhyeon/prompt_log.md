@@ -922,3 +922,7 @@
 - 바뀐 점: product_export.pallet_h_cm · pallet_kg(마이그레이션 20261211000900). save_product가 고칠 때 이 칸을 덮지 않아 persist.ts가 저장 직후 따로 고침, DB에 칸이 없는데 값을 넣으면 저장 전에 막고 알림. 등록 화면 팔레트 (가로 · 세로 · 높이 · 단수) + 팔레트 무게. 통로 packs.pallet.h_cm · gross_kg, 엑셀 정리본 팔레트 줄. 확인 체크 글자 '확인'으로 줄임.
 
 - 12/11 정정(채채): 높이 · 무게는 상자 쌓은 전체가 아니라 팔레트 자체(빈 팔레트) 값 → 화면 이름 '팔레트 자체 크기 · 무게', 통로 packs.pallet.weight_kg(gross_kg에서 이름 변경).
+
+## 2026-12-11 사이드바 로고 교체
+- 요청: 코드의 사이드바 로고도 캔버스의 새 E:YUM 로고로 바꾸기.
+- 변경: src/components/dashboard_frame.tsx 기존 svg 표시+글자 대신 public/images/eyum_wordmark.png(376×96, 화면 높이 24). 접힌 사이드바에서는 기존처럼 숨김.

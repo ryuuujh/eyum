@@ -806,3 +806,7 @@
 
 - tsc 새 오류 0. 시험 pr46_review5 · 12 · 13, product_save_grounding_1210, label_nutrition_clean, qa_pl_weight 51 통과.
 - 미검증: 팀 DB 적용, 브라우저 저장, CI · PL 연결(서류 담당 몫).
+
+## 2026-12-11 사이드바 로고 교체
+- eslint(dashboard_frame.tsx) 통과, tsc 새 오류 0(클라우드 같은 파일).
+- 클라우드 개발 서버 /products 화면에서 로고 표시 확인. PC 화면 확인은 채채.
