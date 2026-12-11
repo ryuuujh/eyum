@@ -977,7 +977,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const href = workspace_href(`/products/${encodeURIComponent(product.code)}`, country);
   // HS 미등록과 ‘코드가 있지만 확인 필요’를 구분한다. 어느 쪽이든 ‘다음’으로 제품 특성 질문을 시작할 수 있다.
   const hs_state = hs_stage(product);
-  const hs_badge = { confirmed: "확인된 코드", needs_check: "코드 있음 · 확인 필요", missing: "HS 미등록" }[hs_state];
+  const hs_badge = { confirmed: "제품 HS 6자리 확인됨", needs_check: "코드 있음 · 확인 필요", missing: "HS 미등록" }[hs_state];
   const hs_title = {
     confirmed: "제품에 저장된 HS 코드로 1차 검토했습니다.",
     // 국가 공통 제목. 자동 조회 보류는 싱가포르 HS 카드(조회 대기)에서만 말한다.
