@@ -16,7 +16,7 @@ export function useEvidenceOpen(store: ReviewStore | null, expect: EvidenceScope
     const tab = typeof window !== "undefined" ? window.open("", "_blank") : null;
     if (tab) tab.opener = null;
     set_opening({ id: ref.id, status: "opening" });
-    store.open_evidence(ref.id, expect).then((url) => {
+    store.open_evidence(ref.id, expect, ref.archive).then((url) => {
       if (!url) {
         tab?.close();
         set_opening({ id: ref.id, status: "failed", message: "이 검토에 연결된 증빙을 열 수 없어요. 파일과 열람 권한을 확인해 주세요." });

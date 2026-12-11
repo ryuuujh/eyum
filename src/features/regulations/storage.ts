@@ -19,6 +19,8 @@ import { draft_countries, draft_version, type CountryCode, type DraftPayload, ty
 import { snapshot_version, type ReviewSnapshot } from "./review_snapshot";
 import { evidence_types, type EvidenceFile } from "./evidence";
 import { clean_result_title } from "./result_title";
+import type { ArchiveValue, ArchiveChange } from "./archive_preparation";
+import { check_evidence_file, type EvidenceRef } from "./evidence";
 
 export const evidence_bucket = "regulation_evidence";
 // 올릴 증빙 한 건. id는 화면이 만든 파일 ID(UUID), 다시 시도할 때도 같은 값이다.
@@ -50,7 +52,10 @@ export type ReviewStore = {
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
   detach_evidence: (id: string) => Promise<void>;
-  open_evidence: (id: string, expect: EvidenceScope) => Promise<string | null>;
+  open_evidence: (id: string, expect: EvidenceScope, archive_file?: boolean) => Promise<string | null>;
+  list_archive_changes: (id: string) => Promise<ArchiveChange[]>;
+  upload_archive_file: (id: string, file: File) => Promise<EvidenceRef>;
+  edit_archive_item: (id: string, request_id: string, key: string, field: ArchiveChange["field"], previous: ArchiveValue, next: ArchiveValue) => Promise<unknown>;
 };
 
 export class AccountChangedError extends Error {
@@ -244,11 +249,39 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       if (error) throw await account_or(error);
       await ensure();
     },
-    async open_evidence(id, expect) {
+    async list_archive_changes(id) {
+      await ensure();
+      const changes: ArchiveChange[] = [];
+      for (;;) {
+        const { data, error } = await client.from("regulation_archive_changes")
+          .select("id,actor_name,changed_at,item_name,field,previous_value,next_value").eq("result_id", id)
+          .order("id", { ascending: true }).gt("id", changes.at(-1)?.id ?? 0).limit(200);
+        if (error) throw error;
+        if (!data?.length) return after(changes.reverse());
+        changes.push(...data as ArchiveChange[]);
+      }
+    },
+    async upload_archive_file(id, file) {
+      const checked = check_evidence_file(file);
+      if (!checked.ok) throw new Error(checked.message);
+      await ensure();
+      const put = await bucket().upload(`${user_id}/${id}`, evidence_body(file, checked.type), { upsert: false });
+      if (put.error && !already_uploaded(put.error as never)) throw await account_or(put.error);
+      return after({ id, name: checked.name, archive: true });
+    },
+    async edit_archive_item(id, request_id, key, field, previous, next) {
+      await ensure();
+      const { data, error } = await client.rpc("edit_regulation_archive_item", {
+        result_key: id, actor: user_id, request_key: request_id, item_key: key, field_name: field, expected: previous, replacement: next,
+      });
+      if (error) throw await account_or(error);
+      return after(data);
+    },
+    async open_evidence(id, expect, archive_file) {
       await ensure();
       let object_path: string | null;
-      if (expect.owner_id && expect.owner_id !== user_id) {
-        const { data, error } = await client.rpc("regulation_archive_evidence_path", {
+      if (archive_file || (expect.owner_id && expect.owner_id !== user_id)) {
+        const { data, error } = await client.rpc(archive_file ? "regulation_collaboration_file_path" : "regulation_archive_evidence_path", {
           file_id: id, author_id: expect.owner_id, product: expect.product_code, country: db_country(expect.country),
         });
         if (error) throw error;

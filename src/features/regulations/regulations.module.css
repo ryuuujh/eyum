@@ -521,6 +521,7 @@
 .history_head .actions { margin: 0; }
 .history_body { display: grid; gap: 14px; padding: 14px 16px 18px; }
 .history_body > p { margin: 0; }
+.archive_checklist { display: grid; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .history_title { margin: 0 0 2px; font-size: .95rem; font-weight: 680; line-height: 1.45; overflow-wrap: anywhere; }
 .history_meta { margin: 0; font-size: .85rem; line-height: 1.55; }
 .history_title_row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }

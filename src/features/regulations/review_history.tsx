@@ -23,7 +23,9 @@ import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./che
 import { useEvidenceOpen } from "./use_evidence_open";
 import { format_time } from "./regulation_review";
 import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
-import { AccountChangedError, type ResultSummary } from "./storage";
+import { AccountChangedError, type ResultSummary, type ReviewStore } from "./storage";
+import { archive_item, archive_value, prepare_archive_copy, with_archive_checks, type ArchiveChange } from "./archive_preparation";
+import { check_evidence_file } from "./evidence";
 import { title_of } from "./result_title";
 import { open_history_print } from "./history_print";
 import { delete_and_reload, delete_texts, delete_view, list_sync, type DeleteOutcome } from "./history_delete";
@@ -323,13 +325,16 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <p className={styles.history_meta}>
           {detail.summary.owner_id !== account.user_id && <>팀원이 저장한 결과 · </>}
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
-          {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시 내용이에요. 이후 제품 정보·규칙·답이 바뀌어도 이 결과는 바뀌지 않아요.</small>
+          {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시의 제품 정보와 규제 판정이에요.</small>
         </p>
         {detail.status === "loading" && <p role="status">결과를 불러오는 중이에요.</p>}
         {detail.status === "failed" && <p role="alert">결과를 불러오지 못했어요. <button type="button" onClick={() => show(detail.summary)}>다시 시도</button></p>}
         {detail.status === "missing" && <p role="alert">이 결과가 삭제됐거나 열람 권한이 없어요.</p>}
-        {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
-          evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
+        {detail.status === "ready" && <ArchivePreparation key={detail.summary.id} snapshot={detail.snapshot} summary={detail.summary}
+          store={account.store} filter={filter} set_filter={set_filter} evidence={evidence_open}
+          on_copy={(saved) => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(saved); }}
+          on_change={(snapshot) => set_detail(current => current?.status === "ready" && current.summary.id === detail.summary.id ? { ...current, snapshot } : current)}
+          reload={() => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(detail.summary); }} />}
       </div> : <div className={`${styles.history_body} ${styles.box_view}`} data-history-box>
         {list.status === "ready" && list.items.length > 0 && <div className={styles.box_bar}>
           <div className={styles.box_filters} role="search">
@@ -397,10 +402,119 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
 // 검토에 사용한 답변(2026-12-06): 질문 원문(답변 당시)·질문 분류·문구 출처·‘결과 저장 시점 구성품’·답을 한 행에 둔다. 구성품 표시는 저장한 스냅샷 값이라
 // 이후 제품 순서가 바뀌어도 그대로다. 구성품 표시가 없는 행(완제품 질문, 예전 이력)은 라벨을 예전처럼 보인다.
 // evidence: 저장 당시 증빙 파일 열기(없으면 파일명만 보인다).
-export function SavedResult({ snapshot, filter, set_filter, evidence }: {
-  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void; evidence?: EvidenceActions;
+function ChangeLog({ store, id, evidence }: { store: ReviewStore; id: string; evidence: EvidenceActions }) {
+  const [changes, set_changes] = useState<ArchiveChange[] | null>(null);
+  const [failed, set_failed] = useState(false);
+  function load() {
+    set_failed(false);
+    store.list_archive_changes(id).then(set_changes, () => set_failed(true));
+  }
+  const value = (v: ArchiveChange["previous_value"], field: ArchiveChange["field"]) =>
+    v && typeof v === "object" && evidence.open
+      ? <button type="button" onClick={() => evidence.open?.(v)}>{v.name}</button> : archive_value(v, field);
+  return <details className={styles.evidence} onToggle={e => { if (e.currentTarget.open) load(); }}>
+    <summary>준비 상태·증빙 변경 이력</summary>
+    {failed ? <p role="alert">변경 이력을 불러오지 못했어요. <button type="button" onClick={load}>다시 시도</button></p>
+      : changes === null ? <p role="status">불러오는 중…</p> : changes.length ? <ul>{changes.map(c => <li key={c.id}>
+        <strong>{c.item_name}</strong> · {value(c.previous_value, c.field)} → {value(c.next_value, c.field)}
+        <small> · {c.actor_name} · {format_time(c.changed_at)}</small>
+      </li>)}</ul> : <p>기록된 변경이 없어요.</p>}
+  </details>;
+}
+
+function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evidence, on_copy, on_change, reload }: {
+  store: ReviewStore; summary: ResultSummary; snapshot: ReviewSnapshot; filter: ChecklistFilter;
+  set_filter: (value: ChecklistFilter) => void; evidence: EvidenceActions;
+  on_copy: (summary: ResultSummary) => void; on_change: (snapshot: ReviewSnapshot) => void; reload: () => void;
 }) {
-  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence}>
+  const mine = summary.owner_id === store.user_id;
+  const [editing, set_editing] = useState(false);
+  const [edits, set_edits] = useState(new Map<string, boolean>());
+  const [busy, set_busy] = useState(false);
+  const [message, set_message] = useState("");
+  const [error, set_error] = useState("");
+  const [revision, set_revision] = useState(0);
+  const lock = useRef(false);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const [retry, set_retry] = useState<(() => Promise<void>) | null>(null);
+  const copy_request = useRef<{ id: string; snapshot?: ReviewSnapshot } | null>(null);
+  const preview = with_archive_checks(snapshot, edits);
+
+  async function run(action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    set_busy(true); set_error(""); set_message(""); set_retry(null);
+    try { await action(); }
+    catch (err) {
+      if (active.current && !(err instanceof AccountChangedError)) {
+        const conflict = (err as { code?: string })?.code === "40001";
+        set_error(conflict ? "다른 팀원이 이 서류를 먼저 바꿨어요. 최신 이력을 열어 확인해 주세요." : "저장을 확인하지 못했어요.");
+        if (!conflict) set_retry(() => action);
+      }
+    } finally { lock.current = false; if (active.current) set_busy(false); }
+  }
+  function team_change(entry: string, change: boolean | File) {
+    const found = archive_item(snapshot, entry);
+    if (!found || mine) return;
+    if (typeof change !== "boolean") {
+      const checked = check_evidence_file(change);
+      if (!checked.ok) { set_retry(null); set_error(checked.message); return; }
+    }
+    const id = crypto.randomUUID();
+    const field = typeof change === "boolean" ? "ready" : "evidence";
+    const previous = found.target[field] ?? null;
+    void run(async () => {
+      const next = typeof change === "boolean" ? change : await store.upload_archive_file(id, change);
+      const saved = parse_snapshot(await store.edit_archive_item(summary.id, id, found.item.key, field, previous, next));
+      if (!saved) throw new Error("invalid_snapshot");
+      if (active.current) {
+        on_change(saved); set_revision(v => v + 1);
+        set_message(`${found.item.name} · ${archive_value(next, field)} 저장됨`);
+      }
+    });
+  }
+  function change_ready(entry: string, value: boolean) {
+    if (!mine) return team_change(entry, value);
+    copy_request.current = null; set_retry(null); set_error("");
+    const next = new Map(edits);
+    if (value === !!archive_item(snapshot, entry)?.target.ready) next.delete(entry); else next.set(entry, value);
+    set_edits(next);
+  }
+  function copy() {
+    if (!mine || !edits.size) return;
+    const request = copy_request.current ?? { id: crypto.randomUUID() };
+    copy_request.current = request;
+    void run(async () => {
+      request.snapshot ??= await prepare_archive_copy(store, summary.id, snapshot, edits);
+      const saved = await store.save_result(request.id, request.snapshot, title_of(summary));
+      if (active.current) on_copy(saved);
+    });
+  }
+  return <>
+    {mine ? <div className={styles.actions}>{editing ? <>
+      <button type="button" disabled={busy || !edits.size} onClick={copy}>새 이력으로 저장</button>
+      <button type="button" disabled={busy} onClick={() => { set_edits(new Map()); set_editing(false); set_error(""); set_retry(null); }}>취소</button>
+      <small>변경한 서류 {edits.size}건</small>
+    </> : <button type="button" onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
+      : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
+    {busy && <p role="status">저장 중…</p>}
+    {message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error} {retry && <button type="button" onClick={() => void run(retry)}>다시 시도</button>}
+      <button type="button" onClick={reload}>이력 다시 열기</button></p>}
+    <ChangeLog key={revision} store={store} id={summary.id} evidence={evidence} />
+    <fieldset className={styles.archive_checklist} disabled={busy} aria-label="저장된 검토 결과">
+      <SavedResult snapshot={preview} filter={filter} set_filter={set_filter} set_ready={editing || !mine ? change_ready : undefined}
+        evidence={mine ? evidence : { ...evidence, attach: (item, file) => team_change(item.entry, file) }} />
+    </fieldset>
+  </>;
+}
+
+export function SavedResult({ snapshot, filter, set_filter, evidence, set_ready }: {
+  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void; evidence?: EvidenceActions;
+  set_ready?: (entry: string, value: boolean) => void;
+}) {
+  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence} set_ready={set_ready} archived>
     <details className={styles.evidence} open>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>
