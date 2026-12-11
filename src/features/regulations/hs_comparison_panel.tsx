@@ -26,6 +26,16 @@ function CandidateList({ rows }: { rows: ComparisonRow[] }) {
         </div>
       </div>
       {row.ingredient && <p className={styles.note}>등록된 원료 · {row.ingredient}</p>}
+      {row.customs_cases?.map(item => item.kind === "ruling"
+        ? <details key={item.reference} className={styles.hs_source}>
+          <summary>유사 제품의 EU 세관 결정 · {item.reference}</summary>
+          <p>{item.description}</p><p>{item.compare}</p>
+          <a href={item.url} target="_blank" rel="noreferrer">{item.issuer} 결정 원문 ↗</a>
+          <span> · 원문 확인 {item.checked_on}</span>
+        </details>
+        : <p key={[item.kind, item.reference, item.document_on].join("/")} className={styles.note}>
+          이 제품의 과거 {item.kind === "customs_clearance" ? "수입 통관" : "수입 신고"} · {item.document_on} · {item.reference} · 원본 확인 {item.checked_on}
+        </p>)}
       <details className={styles.hs_source}>
         <summary>{row.label_ko ? "공식 품명과 참고 번역" : "공식 품명"}</summary>
         <dl>
@@ -50,6 +60,9 @@ export function ComparisonResult({ result }: { result: Comparison }) {
       <p role="status"><span>최종 코드 미확정</span>전체 후보 {result.rows.length}개</p>
     </div>
     {result.unavailable && <p>AI 응답을 받지 못했어요. 결과를 접고 다시 비교할 수 있어요.</p>}
+    {result.imports_unavailable && <p>이 제품의 과거 수입 신고·통관 기록을 불러오지 못했어요.</p>}
+    {!result.imports_unavailable && result.rows.length > 0 && !result.rows.some(row => row.customs_cases?.length) &&
+      <p className={styles.note}>이 후보에 연결된 세관 결정이나 실제 수입 기록은 아직 없어요.</p>}
     {first.length > 0
       ? <CandidateList rows={first} />
       : <p>{rest.length ? "현재 정보로는 먼저 대조할 후보를 좁히기 어려워요." : "비교할 후보가 없어요."}</p>}

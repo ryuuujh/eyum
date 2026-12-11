@@ -21,6 +21,7 @@ test("비교 POST · 잘못된 출처·HS·국가와 비로그인 요청은 제�
 });
 
 test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실제 SDK에 전달하고 비팀원·변경된 HS는 차단", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-11T03:00:00Z") });
   const defaults = { NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "example-public",
     PRODUCT_WRITE_SERVICE_KEY: "example-server", OPENAI_API_KEY: "example-model", OPENAI_MODEL: "example", OPENAI_BASE_URL: "https://model.example/v1" };
   const previous = { ...process.env };
@@ -33,6 +34,7 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
 
   let team_member = true;
   let prepared_meal = false;
+  let imports_offline = false;
   const version = "a".repeat(64);
   const seen: { country: string; identity: unknown; rows: { code: string; description: string; detail?: string }[] }[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,13 +52,20 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
     assert.equal(req.method, "GET");
     if (url.pathname === "/auth/v1/user") return Response.json({ id: "user", aud: "authenticated", created_at: "", app_metadata: { eyum_member: team_member } });
     const table = url.pathname.replace("/rest/v1/", "");
-    if (table === "products") return Response.json([{ ...source_product, name_en: prepared_meal ? "Cup meal" : "Malt extract",
+    if (table === "products") return Response.json([{ ...source_product, name_en: prepared_meal ? "CUP-TOTTEOK" : "Malt extract",
       food_type_kr: prepared_meal ? "즉석조리식품" : null }]);
     if (table === "product_export") return Response.json([{ product_id: source_product.id, hs6: body.hs6 }]);
     if (table === "field_status") return Response.json([...sample_status, { ...sample_status[0], field_key: "hs6" },
       { ...sample_status[0], field_key: "food_type_kr" }]);
     if (table === "regulation_reference_data") {
       const key = url.searchParams.get("reference_key");
+      if (key === "eq.verified_imports:" + source_product.id) {
+        if (imports_offline) return Response.json({}, { status: 400 });
+        const country = url.searchParams.get("country_code")?.slice(3);
+        return Response.json([{ payload: [{ product_id: source_product.id, country,
+          code: country === "fr" ? "19019099" : "19019020", kind: "import_declaration", reference: "EXAMPLE-A",
+          verified: true, document_on: "2025-02-01", checked_on: "2025-02-02", private_note: "not for clients" }] }]);
+      }
       const refs = {
         "eq.hs:metadata": { version, source_name: "Test", source_url: "https://source.example", file_name: "sample", checked_on: "2026-12-01", row_count: 1, prefixes: { "190190": 1 } },
         ["eq.hs:" + version + ":190190"]: [{ code: "19019020", description: "MALT EXTRACT (KGM)", unit: "KGM" }],
@@ -73,6 +82,10 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
     assert.equal(result.status, 200);
     const value = await result.json();
     assert.equal(value.unavailable, false);
+    const imports = value.rows.flatMap(r => r.customs_cases ?? []);
+    assert.deepEqual(imports.map(item => item.reference), ["EXAMPLE-A"]);
+    assert.ok(!JSON.stringify(value).includes("not for clients"));
+    assert.ok(!JSON.stringify(seen).includes("EXAMPLE-A"));
     assert.equal(value.rows.length, country === "sg" ? 1 : 5);
     assert.equal(value.rows.filter(r => r.status === "우선 검토").length, country === "sg" ? 1 : 0);
     assert.deepEqual(seen.at(-1)?.identity, { item_name_en: "Malt extract" });
@@ -80,9 +93,12 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
   }
   assert.equal((await POST(make_request({ ...body, hs6: "190230" }))).status, 409);
   prepared_meal = true;
+  imports_offline = true;
   const meal = await POST(make_request({ ...body, country: "fr" }));
   assert.equal(meal.status, 200);
-  const { rows } = await meal.json();
+  const { rows, imports_unavailable } = await meal.json();
+  assert.equal(imports_unavailable, true);
+  assert.deepEqual(rows.flatMap(row => row.customs_cases ?? []).map(item => item.reference), ["DEBTI36418/25-1"]);
   assert.deepEqual(rows.filter(r => r.first_reason).map(r => r.code), ["19019091", "19019099"]);
   assert.equal(rows[0].code, "19019091");
   assert.ok(rows.every(r => r.status === "추가 확인 필요" && r.composition_check));

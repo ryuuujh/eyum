@@ -2,6 +2,7 @@ import type { SharedProduct, SharedIngredient } from "../products/share";
 import { prepare_for_ai } from "../../lib/sanitize";
 import { reviewed_fr_cn } from "./fr_cn_ko";
 import { reviewed_sg_guide } from "./sg_hs_lookup";
+import type { CustomsCase } from "./hs_customs_cases";
 
 export type OfficialCandidate = { code: string; description: string; detail?: string; unit?: string; ko?: string; detail_ko?: string };
 export type ComparisonRow = {
@@ -10,8 +11,9 @@ export type ComparisonRow = {
   first_reason?: string;
   short_name?: string;
   composition_check?: string;
+  customs_cases?: CustomsCase[];
 };
-export type Comparison = { rows: ComparisonRow[]; unavailable: boolean };
+export type Comparison = { rows: ComparisonRow[]; unavailable: boolean; imports_unavailable?: boolean };
 const identity_labels = { food_type: "완제품 식품유형", item_name_en: "완제품 영문명" };
 type IdentityKey = keyof typeof identity_labels;
 

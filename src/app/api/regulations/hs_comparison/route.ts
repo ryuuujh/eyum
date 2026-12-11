@@ -5,6 +5,8 @@ import { comparison_model } from "@/features/regulations/hs_comparison_server";
 import { read_fr_candidates, read_sg_candidates } from "@/features/regulations/hs_catalog_server";
 import { is_same_origin } from "@/features/regulations/request_origin";
 import { read_hs6 } from "@/features/regulations/hs6";
+import { attach_customs_cases } from "@/features/regulations/hs_customs_cases";
+import { get_regulation_reference } from "@/features/regulations/reference_store";
 
 const headers = { "Cache-Control": "private, no-store" };
 const fail = (status: number) => Response.json({ error: true }, { status, headers });
@@ -41,7 +43,16 @@ export async function POST(request: Request) {
     recent.set(data.user.id, [...times, now]);
     const rows = await candidates(body.country, body.hs6);
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45000)]);
-    return Response.json(await compare_candidates(comparison_facts(product), rows, comparison_model(body.country, signal), body.country), { headers });
+    const facts = comparison_facts(product);
+    const [result, imports] = await Promise.all([
+      compare_candidates(facts, rows, comparison_model(body.country, signal), body.country),
+      get_regulation_reference(body.country, "verified_imports:" + product.item_id)
+        .then(records => ({ records, unavailable: records !== null && !Array.isArray(records) }))
+        .catch(() => ({ records: null, unavailable: true })),
+    ]);
+    const comparison = attach_customs_cases(result, body.country, product.item_id, facts.identity, imports.records);
+    if (imports.unavailable) comparison.imports_unavailable = true;
+    return Response.json(comparison, { headers });
   } catch (error) {
     return fail(product_read_status(error));
   }
