@@ -166,7 +166,7 @@ export function split_sections(country: string, sections: ExportList["sections"]
   return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
 }
 
-const brand_logo = `<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM">`;
+const brand_logo = `<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM" onerror="this.remove()">`;
 const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 const print_css = `
 @page {

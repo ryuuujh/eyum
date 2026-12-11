@@ -42,7 +42,7 @@ test('싱가포르·프랑스 머리말: 각 이력의 국가 체크리스트·�
 test('PDF 머리말은 제공된 로고의 E:YUM 영역만 인쇄한다', () => {
   const html = history_print_html({ id: 'r', product_name: '시험', country: 'sg', saved_at: '2026-12-09T00:00:00Z', title: 't' } as never, sg_ready_snapshot('A'));
   const header = header_of(html);
-  assert.ok(header.includes('<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM">'));
+  assert.ok(header.includes('<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM" onerror="this.remove()">'));
   assert.ok(header.indexOf('data-print-title') < header.indexOf('data-print-logo'));
   assert.ok(header.indexOf('data-print-logo') < header.indexOf('data-print-product'));
   assert.doesNotMatch(header, /by\s+hyeyum/i);
