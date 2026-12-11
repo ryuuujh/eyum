@@ -5,10 +5,10 @@
 // 날짜별 묶음(2026-12-09 담당자 요청): 오늘 / 내일 / 요일별(모레~6일 뒤) / 이후. 줄마다 '오늘' 배지와 날짜를 되풀이하지 않고 묶음 제목에 한 번만.
 import { Fragment, useState } from "react";
 import styles from "../../app/home.module.css";
-import { country_name, event_type_label, hq_timezone } from "./home_constants";
+import { country_name, event_type_label, hq_timezone, type_color_vars } from "./home_constants";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
-import { useHomePrefs, type StoredEvent } from "./home_store";
+import { useEventTypeColors, useHomePrefs, type StoredEvent } from "./home_store";
 import { add_days, d_day_label, diff_days, format_date_ko, multiday_day_time, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
 
 type Item = UpcomingItem<StoredEvent>;
@@ -63,7 +63,7 @@ function group_items(list: Item[], today: string) {
   return Array.from({ length: later_group + 1 }, (_, id) => ({ id, rows: rows.filter((row) => row.group === id) })).filter((group) => group.rows.length > 0);
 }
 
-/** 묶음 색: 오늘 = 초록, 이번 일주일(내일~6일 뒤) = 파랑, 다음 주·이후 = 회색 (home.module.css의 data-tone) */
+/** 묶음 구분 (home.module.css의 data-tone). 2026-12-11부터 묶음 제목은 모두 진한 글자, '오늘'만 초록 글자 */
 function tone_of(group: GroupId) {
   return group === 0 ? "today" : group < next_week_group ? "week" : "later";
 }
@@ -73,24 +73,21 @@ function is_dated(group: GroupId) {
   return group >= next_week_group;
 }
 
-/** 제목 줄 오른쪽 끝: 하루짜리 묶음(오늘·내일·요일)은 시각(이미 시작한 여러 날 일정은 '진행 중', 종일 일정은 비움), '이후' 묶음은 날짜.
- *  처음에는 줄 왼쪽 칸에 두었는데 종일 일정이 많아 '종일'만 줄줄이 보여 오른쪽으로 옮기고 '종일'은 뺌 (2026-12-09 담당자 요청: 깔끔하게) */
+/** 제목 줄 오른쪽 끝(회색): 하루짜리 묶음(오늘·내일·요일)은 시작 시각, 다음 주·이후 묶음은 날짜. 종일 일정은 비움('종일' 글자 없음, 2026-12-09 담당자 요청).
+ *  2026-12-11: 시각을 제목 앞에 두었다가 제목 시작 자리가 줄마다 어긋나 다시 오른쪽으로(담당자 결정). 같은 날 담당자 요청으로 끝 시간까지('10:00~11:00') */
 function side_of(item: Item, group: GroupId, part: Row["part"] = "single") {
   const event = item.event;
-  // 여러 날 일정을 날마다 보일 때(2026-12-10 담당자 요청 — 오른쪽에 '~12/12' 대신 시간): 날마다 '12:00~13:00'처럼 시작~끝 시간, 종일은 비움.
-  // (처음에는 첫날 '12:00~'·마지막 날 '~13:00'으로 나눴는데 시간이 끊겨 보인다는 담당자 지적으로 날마다 같은 시간)
-  // 끝 시간이 시작보다 이르면(14:00 출발 ~ 11:00 도착) 이어지는 일정: 첫날 '14:00~' · 마지막 날 '~11:00' (PR #51 3차 검토, home_time.ts)
-  if (part !== "single") return multiday_day_time(event, part);
-  const multi_day = event.start_date !== event.end_date;
-  const until = multi_day ? `~${month_day(event.end_date)}` : "";
-  // 하루 안에 끝나는 일정은 '10:00~11:30'처럼 끝나는 시간까지 (2026-12-09 담당자 제안). 여러 날 일정은 줄이 길어져 시작 시간과 끝나는 날짜만
-  const start = !event.all_day && event.start_time ? event.start_time : "";
-  const time = start && !multi_day && event.end_time && event.end_time !== start ? `${start}~${event.end_time}` : start;
+  const until = event.start_date !== event.end_date ? `~${month_day(event.end_date)}` : "";
+  if (!is_dated(group)) {
+    // 여러 날 일정을 날마다 보일 때: '12:00~13:00'처럼 시작~끝, 끝 시간이 시작보다 이르면 첫날 '14:00~' · 마지막 날 '~11:00' (PR #51 3차 검토, home_time.ts)
+    if (part !== "single") return multiday_day_time(event, part);
+    const start = !event.all_day && event.start_time ? event.start_time : "";
+    // 하루 안에 끝나는 일정은 '10:00~11:00'처럼 끝 시간까지 (2026-12-11 담당자 요청). 끝 시간이 없거나 시작과 같으면 시작만
+    const time = start && !until && event.end_time && event.end_time !== start ? `${start}~${event.end_time}` : start;
+    return [time, until].filter(Boolean).join(" ");
+  }
   // 다음 주·이후 묶음은 날짜만(여러 날이면 ~끝나는 날) — 날짜·시간·D-n이 한 줄에 몰려 제목이 잘렸음 (2026-12-10 담당자 요청). 시간은 눌러서 여는 상세와 [전체 보기]에서
-  if (is_dated(group)) return [short_date(event.start_date), until].filter(Boolean).join(" ");
-  // '진행 중' 글자는 쓰지 않는다 (2026-12-10 담당자 요청): 오늘 하루짜리 종일 일정에는 안 붙고 전날 시작한 일정에만 붙어 헷갈림.
-  // 이어지는 일정은 진한 초록 띠와 '~끝나는 날'로 구분된다
-  return [time, until].filter(Boolean).join(" ");
+  return [short_date(event.start_date), until].filter(Boolean).join(" ");
 }
 
 /** [전체 보기] 창의 줄 맨 앞 칩: 오늘 / D-n / 종료 */
@@ -132,6 +129,8 @@ export function UpcomingCard({
 }) {
   const remaining = items.filter((item) => item.status !== "ended").length;
   const custom_types = useHomePrefs().value.custom_event_types;
+  // 줄 앞 점은 캘린더와 같은 일정 유형 색 (2026-12-11 담당자 요청)
+  const { color_of } = useEventTypeColors();
   const [show_all, set_show_all] = useState(false);
   const card_items = [...items.filter((item) => item.status !== "ended").slice(0, card_limit), ...items.filter((item) => item.status === "ended")];
 
@@ -155,7 +154,7 @@ export function UpcomingCard({
             <Fragment key={group.id}>
               <li className={styles.up_group} data-today={group.id === 0 || undefined} data-tone={tone_of(group.id)}>
                 <span className={styles.up_group_label}>{head.label}</span>
-                {head.date && <span className={styles.up_group_date}>{head.date}</span>}
+                {head.date && <span className={styles.up_group_date}><span aria-hidden="true">· </span>{head.date}</span>}
                 {head.d_day && <span className={styles.up_group_dday}>{head.d_day}</span>}
               </li>
               {group.rows.map(({ item, part }) => {
@@ -177,8 +176,8 @@ export function UpcomingCard({
                         on_open(event);
                       }}
                     >
-                      {/* 전날부터 이어지는 일정도 띠·글자 색을 따로 두지 않는다 (2026-12-10 담당자 확인: '진행 중' 구분을 없앴으므로) */}
-                      <span className={styles.up_dot} aria-hidden="true" />
+                      {/* 점 = 일정 유형 색 (2026-12-11 담당자 요청: 묶음 색 띠 대신 캘린더와 같은 유형 색 점) */}
+                      <span className={styles.up_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
                       {/* 국가 코드(SG·VN)는 줄에서 뺌 (2026-12-10 담당자 요청: 국가 없는 일정의 줄표(–)가 많고 제목에 나라가 들어 있는 경우가 많음).
                           국가는 마우스 올림·상세에서 확인(이 목록은 캘린더 국가 필터와 상관없이 전체 국가) */}
                       <span className={styles.up_line}>

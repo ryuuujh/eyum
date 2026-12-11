@@ -73,6 +73,8 @@ export function DateSelect({
   // 다른 창에 갔다 오면 칸이 다시 포커스를 받아 달력이 도로 열리던 것을 막는다. 칸을 직접 누르거나 글자를 치면 바로 열린다
   const skip_label_click = useRef(false);
   const skip_refocus = useRef(false);
+  // 칸을 누르기 시작할 때 달력이 이미 열려 있었는지 (열린 상태에서 다시 누르면 닫기)
+  const open_at_down = useRef(false);
   const set_draft = (next: string | null) => {
     if (next !== null && draft_ref.current === null) before_ref.current = value;
     if (next === null) before_ref.current = null;
@@ -83,11 +85,9 @@ export function DateSelect({
   const [active, set_active] = useState("");
   const [month, set_month] = useState<MonthRef>(() => month_of_key(date_re.test(value) ? value : today_key()));
   const today = today_key();
-  // 늘 6주를 보여 준다 (달마다 줄 수가 달라 달력 크기가 바뀌지 않게, 브라우저 기본 달력과 같음)
-  const days = useMemo(() => {
-    const first = build_month_grid(month)[0][0];
-    return Array.from({ length: 42 }, (_, index) => add_days(first, index));
-  }, [month]);
+  // 그 달 날짜가 있는 주만 보여 준다 (2026-12-11 담당자 요청 — 다음 달 날짜뿐인 맨 아래 줄은 달력만 길게 해서 뺌. 달마다 4~6줄,
+  // 위 [‹ ›]·요일 줄은 그대로라 달을 넘길 때 단추 자리는 안 바뀌고 아래 끝만 오르내린다)
+  const days = useMemo(() => build_month_grid(month).flat(), [month]);
   const valid_min = min && date_re.test(min) ? min : null;
   // 연도 없이 친 날짜('12/7')를 어느 해로 볼지 정하는 기준 날짜
   const base = date_re.test(value) ? value : today;
@@ -222,10 +222,22 @@ export function DateSelect({
           if (skip_refocus.current) skip_refocus.current = false;
           else if (!skip_label_click.current) open_list();
         }}
+        onMouseDown={(e) => {
+          open_at_down.current = open;
+          // 달력이 열린 채 칸을 누르거나(닫기) 빠르게 두 번 누르면 글자가 파랗게 선택되지 않게 (2026-12-11 담당자 요청)
+          if ((open || e.detail > 1) && document.activeElement === e.currentTarget) e.preventDefault();
+        }}
         onClick={() => {
           // 이름표를 눌러 닫은 바로 그 클릭(이름표가 칸으로 전달한 것)만 건너뛴다
           if (skip_label_click.current) skip_label_click.current = false;
-          else open_list();
+          // 열려 있을 때 칸을 다시 누르면 닫는다 (2026-12-11 담당자 요청 — 일정 유형 칸처럼). 친 글자는 반영
+          else if (open_at_down.current) {
+            open_at_down.current = false;
+            settle();
+            close_list();
+            // 닫으면서 칸 선택도 풀어 파란 테두리를 끈다 (2026-12-11 담당자 요청). 다시 누르면 열림
+            input_ref.current?.blur();
+          } else open_list();
         }}
         onChange={(e) => {
           set_draft(e.target.value);
@@ -312,11 +324,8 @@ export function DateSelect({
             );
           })}
         </div>
-        <div className={styles.date_foot}>
-          <button type="button" className={styles.date_today} disabled={blocked(today)} onClick={() => commit(today)}>
-            오늘 · {format_date_ko(today)}
-          </button>
-        </div>
+        {/* 맨 아래 [오늘 · 날짜] 줄은 뺐다 (2026-12-11 담당자 요청 — 달력만 길어짐. 오늘은 초록 테두리로 보이고, 달력은 고른 날·오늘이 있는 달로 열림) */}
+
       </div>
     </div>
   );

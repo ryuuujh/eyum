@@ -122,19 +122,29 @@ export function currency_of(code: string) {
   return currencies.find((currency) => currency.code === code);
 }
 
+/**
+ * 일정 유형 (2026-12-11 담당자 결정: 담당자가 쓰던 목록을 기본으로 — 전시회·상담회 / 바이어 미팅 / 결제·대금 / 선적·물류 / 서류·인증 / 기타).
+ * 값(키)은 일정에 저장되므로 지우거나 바꾸지 않는다: 서류는 이름만 서류·인증으로(값 doc_deadline 그대로), 선적·물류는 새 값 logistics.
+ * 해외 출장(trip)은 목록에서 빠지고 예전 일정의 이름으로만 남는다.
+ */
 export const event_types = {
   fair: "전시회·상담회",
-  trip: "해외 출장",
   buyer_meeting: "바이어 미팅",
-  doc_deadline: "서류",
   payment: "결제·대금",
+  logistics: "선적·물류",
+  doc_deadline: "서류·인증",
   other: "기타",
+  trip: "해외 출장",
 } as const;
 export type EventType = keyof typeof event_types;
-export const event_type_keys = Object.keys(event_types) as EventType[];
+/** 목록에 보이는 기본 유형 (이 순서) */
+export const event_type_keys: EventType[] = ["fair", "buyer_meeting", "payment", "logistics", "doc_deadline", "other"];
+/** 일정에 저장될 수 있는 기본 유형 값 전부 (목록에서 빠진 trip 포함, DB 허용 값과 같게) */
+export const all_event_type_keys = Object.keys(event_types) as EventType[];
 
 /**
- * 일정 유형 목록은 회사마다 다르게 쓴다: 기본 유형 중 안 쓰는 것은 숨기고(기타는 숨길 수 없음), 필요한 유형은 직접 만든다.
+ * 일정 유형 목록은 회사마다 다르게 쓴다: 안 쓰는 유형은 목록에서 빼고(기타는 뺄 수 없음), 필요한 유형은 추가한다.
+ * 팀 DB 연결 시 기본 유형 빼기도 직접 만든 유형처럼 팀 공용 (2026-12-11 담당자 요청: 기본·직접 만든 유형을 구분하지 않음, 그 전에는 각자 브라우저).
  * 직접 만든 유형의 값은 'custom:<id>'. 목록에서 지워도(hidden) 이름은 남아, 그 유형으로 저장된 예전 일정에 이름이 그대로 보인다.
  */
 export type CustomTypeId = `custom:${string}`;
@@ -145,12 +155,108 @@ export type CustomEventType = CustomListItem;
 export const custom_type_max = 30;
 export const custom_label_max = 20;
 export const is_custom_type = (value: unknown): value is CustomTypeId => typeof value === "string" && /^custom:[a-z0-9-]{1,40}$/.test(value);
-export const is_event_type = (value: unknown): value is EventTypeId => (typeof value === "string" && (event_type_keys as string[]).includes(value)) || is_custom_type(value);
+export const is_event_type = (value: unknown): value is EventTypeId => (typeof value === "string" && (all_event_type_keys as string[]).includes(value)) || is_custom_type(value);
+/** 이름 비교 기준 (공백·대소문자 무시, 편집 창·DB home_label_key와 같게) */
+export const label_key = (text: string) => text.replace(/\s+/g, "").toLowerCase();
+/**
+ * 기본 유형과 이름이 같은 직접 만든 유형 → 그 기본 유형 (2026-12-11: 담당자가 직접 만들어 쓰던 선적·물류·서류·인증이 기본 유형이 되어 하나로 합침).
+ * 그 유형으로 저장된 일정은 기본 유형으로 보이고, 목록·편집 창에는 기본 유형 하나만 보인다. DB에 저장된 일정 값은 바꾸지 않는다
+ */
+export function builtin_aliases(custom: readonly { id: string; label: string }[]): Map<string, EventType> {
+  const by_label = new Map(event_type_keys.map((key) => [label_key(event_types[key]), key] as const));
+  const found = new Map<string, EventType>();
+  for (const item of custom) {
+    const key = by_label.get(label_key(item.label));
+    if (key) found.set(item.id, key);
+  }
+  return found;
+}
 
 /** 일정 유형 이름 (직접 만든 유형은 이름을, 찾을 수 없으면 '기타') */
 export function event_type_label(type: string, custom: CustomEventType[]) {
-  if ((event_type_keys as string[]).includes(type)) return event_types[type as EventType];
+  if ((all_event_type_keys as string[]).includes(type)) return event_types[type as EventType];
   return custom.find((item) => item.id === type)?.label ?? event_types.other;
+}
+
+/**
+ * 일정 유형 색 (2026-12-11 담당자 결정: 유형마다 색. 같은 날 색 고르기는 빼고 겹치지 않게 자동으로).
+ * 쓰는 색은 이 8가지뿐: 모두 옅은 바탕 + 같은 계열 진한 글자로 글자가 잘 읽히게 맞춘 값.
+ * 바탕은 아주 연하게 두고 유형은 주로 글자 색으로 구분한다 (같은 날 바탕을 진하게 바꿔 봤다가 담당자가 원래의 가벼운 느낌을 골라 되돌림).
+ * 바탕이 비슷한 두 쌍만 글자·점 색을 벌림: 초록 글자는 더 초록(#1f6a35)·청록 글자는 더 푸르게(#0a5f7a) → 글자 색 차이 17.7 → 50.4,
+ * 보라 글자는 더 붉은 보라(#6b3aa6) → 파랑과 26.4 → 34.6. 글자 대비는 바탕에서 5.5 이상, 마우스 올림 바탕에서 5.2 이상.
+ * 빨강은 쓰지 않는다(일요일·한국 공휴일 글자). 파랑은 옅은 바탕이라 토요일 숫자와 겹치지 않는다.
+ * bg 막대 바탕 / hover 마우스 올림 바탕 / fg 막대 글자 / dot 시간 일정 점·색 고르기 점
+ */
+export const type_colors = {
+  // 초록 바탕은 화면 공용 옅은 초록과 같은 계열 (그 전 막대 색)
+  green: { name: "초록", bg: "#e6f4ed", hover: "#d5ebdf", fg: "#1f6a35", dot: "#46a05c" },
+  blue: { name: "파랑", bg: "#e6eefb", hover: "#d5e2f7", fg: "#24569e", dot: "#4a7fd0" },
+  purple: { name: "보라", bg: "#efeafb", hover: "#e2d9f6", fg: "#6b3aa6", dot: "#8466cf" },
+  orange: { name: "주황", bg: "#fdefdf", hover: "#f9e0c4", fg: "#94470b", dot: "#e08a2e" },
+  teal: { name: "청록", bg: "#e1f3f4", hover: "#cce9eb", fg: "#0a5f7a", dot: "#2b93b0" },
+  pink: { name: "분홍", bg: "#fbe9f1", hover: "#f5d6e4", fg: "#9e3362", dot: "#d9669a" },
+  yellow: { name: "노랑", bg: "#faf3d2", hover: "#f3e7b3", fg: "#735800", dot: "#c9a10f" },
+  gray: { name: "회색", bg: "#eef1f5", hover: "#e1e6ee", fg: "#55607a", dot: "#8a94a8" },
+} as const;
+export type TypeColor = keyof typeof type_colors;
+export const type_color_keys = Object.keys(type_colors) as TypeColor[];
+export const is_type_color = (value: unknown): value is TypeColor => typeof value === "string" && (type_color_keys as string[]).includes(value);
+/** 처음 색 (아무도 고르지 않았을 때). 기타는 회색, 해외 출장(예전 일정만)은 노랑 */
+export const default_type_colors: Record<EventType, TypeColor> = { fair: "green", buyer_meeting: "purple", payment: "teal", logistics: "blue", doc_deadline: "orange", other: "gray", trip: "yellow" };
+/**
+ * 직접 만든 유형의 처음 색: 만든 순서대로 이 차례 (2026-12-11 담당자 지적 — 직접 만든 유형이 모두 회색이라 구분이 안 됨).
+ * 기본 유형이 안 쓰는 분홍·노랑부터, 그다음은 기본 유형 색을 다시 쓴다(빼 둔 기본 유형 색이 빌 수 있음). 회색은 기타 몫이라 넣지 않는다.
+ * 순서는 팀 공용 목록(만든 시각 순, 지운 유형 포함)이라 팀원 모두 같은 색이고, 하나를 지워도 다른 유형 색이 바뀌지 않는다
+ */
+export const custom_type_color_order: TypeColor[] = ["pink", "yellow", "blue", "orange", "teal", "purple", "green"];
+/** 유형 → 색 (고른 색 → 처음 색: 기본 유형은 정해 둔 색, 직접 만든 유형은 만든 순서 차례 → 회색). custom_ids: 직접 만든 유형 ID (만든 순서, 지운 것 포함) */
+export function event_type_color(type: string, picked: Record<string, TypeColor>, custom_ids: readonly string[] = []): TypeColor {
+  if (picked[type]) return picked[type];
+  if (type in default_type_colors) return default_type_colors[type as EventType];
+  const index = custom_ids.indexOf(type);
+  return index >= 0 ? custom_type_color_order[index % custom_type_color_order.length] : "gray";
+}
+/**
+ * 새로 넣거나 다시 넣는 유형에 줄 색 (2026-12-11 담당자 요청 — 색 고르기를 빼고 겹치지 않게 자동으로):
+ * 지금 목록에서 아무도 안 쓰는 색을 custom_type_color_order 차례로, 회색(기타 몫)은 마지막. 다 쓰였으면 가장 적게 쓰인 색
+ */
+export function free_type_color(used: readonly TypeColor[]): TypeColor {
+  const order: TypeColor[] = [...custom_type_color_order, ...type_color_keys.filter((color) => !custom_type_color_order.includes(color))];
+  const count = (color: TypeColor) => used.filter((item) => item === color).length;
+  return order.find((color) => count(color) === 0) ?? order.reduce((best, color) => (count(color) < count(best) ? color : best), order[0]);
+}
+/**
+ * 목록에서 색이 겹치는 유형을 정리한다: 앞(목록 위쪽)에 있는 유형은 그대로 두고, 뒤에서 같은 색을 쓰는 유형에 안 쓰는 색을 준다.
+ * keys: 보이는 순서(기타 포함), of: 지금 색. 바꿀 [유형, 새 색] 목록을 돌려준다 (겹치지 않으면 빈 목록)
+ */
+export function dedupe_type_colors(keys: readonly string[], of: (key: string) => TypeColor): [string, TypeColor][] {
+  const used: TypeColor[] = [];
+  const changes: [string, TypeColor][] = [];
+  // 기타(회색)는 늘 그대로이므로 먼저 자리를 잡는다
+  const ordered = [...keys.filter((key) => key === "other"), ...keys.filter((key) => key !== "other")];
+  for (const key of ordered) {
+    const color = of(key);
+    if (!used.includes(color) || key === "other" || used.length >= type_color_keys.length) {
+      used.push(color);
+      continue;
+    }
+    const next = free_type_color(used);
+    changes.push([key, next]);
+    used.push(next);
+  }
+  return changes;
+}
+/**
+ * 아직 안 끝난 일정(끝나는 날이 오늘 이후)이 남아 있는 유형. 이 유형들의 색은 목록에서 빠졌어도 새 유형에 주지 않는다 (2026-12-11 담당자 요청).
+ * 지난 일정까지 세면 쓰던 유형 색이 계속 묶여 색이 모자라므로 끝난 일정은 세지 않는다. today·end_date는 'YYYY-MM-DD'
+ */
+export function types_with_remaining_events(events: readonly { event_type: string; end_date: string }[], today: string): string[] {
+  return [...new Set(events.filter((event) => event.end_date >= today).map((event) => event.event_type))];
+}
+/** 막대·칩·점이 같이 쓰는 CSS 변수 (home.module.css의 --type_bg·--type_hover·--type_fg·--type_dot) */
+export function type_color_vars(color: TypeColor) {
+  const value = type_colors[color];
+  return { "--type_bg": value.bg, "--type_hover": value.hover, "--type_fg": value.fg, "--type_dot": value.dot } as Record<string, string>;
 }
 
 /**

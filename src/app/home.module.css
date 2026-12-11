@@ -1263,8 +1263,9 @@ a.notice_dialog_row:hover {
   font-size: .8125rem;
 }
 
+/* 이어서 할 작업 칩은 서류 종류(CoA 번역·라벨링·CI/PL·수출신고서, 2026-12-11). 폭을 같게 해 제품명이 한 세로줄에 맞음 */
 .work_row .status_chip {
-  width: 3.75rem;
+  width: 4rem;
   padding: .0625rem 0;
   font-size: .6875rem;
 }
@@ -3021,34 +3022,6 @@ textarea.input {
 
 .date_day:disabled::before {
   background: transparent;
-}
-
-.date_foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: .375rem;
-  padding-top: .375rem;
-  border-top: 1px solid var(--color_border);
-}
-
-.date_today {
-  padding: .25rem .5rem;
-  border: 0;
-  border-radius: .375rem;
-  background: transparent;
-  color: var(--color_primary);
-  font-size: .8125rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.date_today:hover {
-  background: var(--color_primary_tint);
-}
-
-.date_today:disabled {
-  color: #c8d0db;
-  cursor: not-allowed;
 }
 
 /* 환율 칸을 누르면 상세 창: 버튼 상자는 없애고(칸 배치 그대로) 칸 전체가 눌리는 곳 */
@@ -5342,7 +5315,8 @@ dialog .country_panel[data-fit] .pick_list_compact {
 /* 날짜 달력 높이 줄이기 (2026-12-09 담당자 요청: 너무 김, 약 321px → 약 265px)
    6주는 그대로 보이고(달마다 크기가 바뀌지 않게), 줄 높이·머리·아래 줄의 여백만 줄인다 */
 .date_panel.date_panel {
-  padding-block: .375rem .25rem;
+  /* 아래 [오늘] 줄을 뺀 뒤(2026-12-11) 마지막 주 아래 여백을 위와 같게 */
+  padding-block: .375rem;
 }
 
 .date_panel .date_head {
@@ -5371,16 +5345,6 @@ dialog .country_panel[data-fit] .pick_list_compact {
 .date_panel .date_day::before {
   width: 1.5rem;
   height: 1.5rem;
-}
-
-.date_panel .date_foot {
-  margin-top: .1875rem;
-  padding-top: .125rem;
-}
-
-.date_panel .date_today {
-  padding: .1875rem .375rem;
-  font-size: .75rem;
 }
 
 /* 쓰는 만큼 늘어나는 글 칸 (2026-12-09, 일정 등록 창의 상세 메모): 처음에는 한 줄, 줄이 바뀌면 칸이 아래로 늘어난다.
@@ -6435,6 +6399,140 @@ span.day_number:hover {
   min-width: 0;
 }
 
+/* ================= 다가오는 일정: 유형 색 점 + 진한 묶음 제목 (2026-12-11 담당자 요청) =================
+   - 묶음 제목: 색 칩 대신 모두 진한 글자 '오늘 · 12월 11일 (금) ─────', '오늘'만 초록 글자
+   - 줄: [일정 유형 색 점] 제목 ……… 오른쪽 끝 회색 시작 시각(종일은 비움). 시각을 제목 앞에 두었다가 제목 자리가 어긋나 오른쪽으로(같은 날 담당자 결정)
+   - D-n 칩: 묶음과 상관없이 같은 옅은 회색 */
+.upcoming_card.upcoming_card .up_list .up_group .up_group_label {
+  margin-left: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color_text);
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group[data-tone="today"] .up_group_label {
+  color: var(--color_primary);
+}
+
+.upcoming_card.upcoming_card .up_list .up_group_date {
+  color: var(--color_muted);
+  font-weight: 500;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group::after,
+.upcoming_card.upcoming_card .up_list .up_group[data-tone="week"]::after {
+  background: #e9edf3;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group[data-tone="today"]::after {
+  background: var(--color_primary_border);
+}
+
+.upcoming_card.upcoming_card .up_list .up_group .up_group_dday,
+.upcoming_card.upcoming_card .up_list .up_dday {
+  background: #f1f4f8;
+  color: #55607a;
+}
+
+.upcoming_card.upcoming_card .up_list li .up_dot,
+.upcoming_card.upcoming_card .up_list li .up_dot[data-ongoing] {
+  display: block;
+  flex: none;
+  width: .4375rem;
+  height: .4375rem;
+  margin: 0 .0625rem 0 0;
+  border-radius: 999px;
+  background: var(--type_dot, #b9c4d3);
+}
+
+.upcoming_card.upcoming_card .up_list .upcoming_row[data-ended] .up_dot {
+  background: var(--type_dot, #b9c4d3);
+  opacity: .55;
+}
+
+.upcoming_card.upcoming_card .up_list .up_line {
+  gap: .375rem;
+}
+
+.upcoming_card.upcoming_card .up_list .up_side {
+  margin-left: .125rem;
+}
+
+/* ================= 다가오는 일정 다듬기 (2026-12-11 담당자 요청: 더 예쁘고 보기 좋게) =================
+   1. 마우스 올림 바탕: 초록 → 옅은 회색 (유형 색 점과 부딪치지 않게)
+   2. 묶음 제목과 첫 줄은 붙이고 묶음 사이는 벌려, 선·색 없이도 묶음이 나뉘게
+   3. '오늘' 묶음 일정 제목만 한 단계 굵게 (색을 더 쓰지 않고 강조)
+   4. 점 7px → 8px
+   5. D-n 칩 글자 한 단계 연하게 (#636e82, 칩 바탕 대비 4.66) */
+.upcoming_card.upcoming_card .up_list .upcoming_row:hover {
+  background: #f3f5f8;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group {
+  margin-top: 1.125rem;
+  padding-bottom: 0;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group:first-child {
+  margin-top: 0;
+}
+
+.upcoming_card.upcoming_card .up_list .upcoming_row {
+  padding-block: .3125rem;
+}
+
+.upcoming_card.upcoming_card .up_list li[data-tone="today"] .list_title {
+  font-weight: 600;
+}
+
+.upcoming_card.upcoming_card .up_list li .up_dot,
+.upcoming_card.upcoming_card .up_list li .up_dot[data-ongoing] {
+  width: .5rem;
+  height: .5rem;
+}
+
+.upcoming_card.upcoming_card .up_list .up_group .up_group_dday,
+.upcoming_card.upcoming_card .up_list .up_dday {
+  color: #636e82;
+  font-weight: 500;
+}
+
+/* 다가오는 일정 시간 범위 '10:00~11:00' (2026-12-11 담당자 요청: 몇 시~몇 시 다 나오게)
+   숫자 폭을 맞춰 줄마다 시간 열이 세로로 맞고, 오른쪽 끝은 묶음 제목의 D-n 칩과 같은 자리 */
+.upcoming_card.upcoming_card .up_list .up_side {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+/* 줄을 누른 뒤 키보드 초점 테두리(globals.css, 3px 바깥)가 목록 오른쪽 끝에서 잘리던 문제: 줄 안쪽에 그린다 */
+.upcoming_card.upcoming_card .up_list .upcoming_row:focus-visible {
+  outline-offset: -3px;
+}
+
+/* '오늘' 묶음 제목만 옅은 초록 알약 (2026-12-11 담당자 요청: 묶음 제목이 조용해 오늘이 덜 보임)
+   알약 안쪽 여백만큼 왼쪽으로 당겨 글자는 다른 묶음 제목과 같은 열, 알약 왼쪽 끝은 줄의 마우스 올림 바탕 끝과 같은 자리 */
+.upcoming_card.upcoming_card .up_list .up_group[data-tone="today"] .up_group_label {
+  margin-left: -.375rem;
+  padding: 0 .375rem;
+  border-radius: .375rem;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+}
+
+/* 내일~6일 뒤(요일) 묶음 제목은 옅은 회색 알약 (2026-12-11 담당자 결정): 오늘 = 초록 알약 / 이번 주 = 회색 알약 / 다음 주·이후 = 글자만.
+   파랑은 일정 유형 색(선적·물류 등)과 겹쳐 쓰지 않음. 정렬은 '오늘' 알약과 같게 */
+.upcoming_card.upcoming_card .up_list .up_group[data-tone="week"] .up_group_label {
+  margin-left: -.375rem;
+  padding: 0 .375rem;
+  border-radius: .375rem;
+  background: #eef1f5;
+  color: var(--color_text);
+}
+
 /* ================= 다가오는 일정 [전체 보기] 창: D-n 순서 한 줄 목록 (2026-12-09 담당자 제안) =================
    칩(진행 중·오늘·D-n·종료) · 제목 · 국가·유형 ……… 날짜·시간. 칩 색은 카드의 묶음 색과 같은 기준 */
 .up_flat .upcoming_row {
@@ -7207,6 +7305,13 @@ span.day_number:hover {
     background: #e2e8f0;
     color: var(--color_text);
   }
+
+  /* 고른 줄의 ✓를 ×와 같은 폭(1.25rem) 칸 가운데에 두어 세로로 한 줄에 맞춘다 (2026-12-11 담당자 요청) */
+  .card select option::checkmark, .dialog select option::checkmark, .select option::checkmark, .select_small option::checkmark {
+    display: inline-flex;
+    width: 1.25rem;
+    justify-content: center;
+  }
 }
 
 
@@ -7325,6 +7430,7 @@ span.day_number:hover {
 .time_wheel .wheel_band {
   position: absolute;
   inset: calc(6px + 34px) .375rem auto;
+
   height: 34px;
   border-radius: .5rem;
   background: var(--color_primary_tint);
@@ -7362,7 +7468,8 @@ span.day_number:hover {
   color: var(--color_primary);
   font-size: 1.0625rem;
   font-weight: 750;
-  cursor: default;
+  /* 누르면 그 시간으로 정하고 닫힘 (2026-12-11) */
+  cursor: pointer;
 }
 
 .time_wheel .wheel_item[data-current][data-empty] {
@@ -7385,4 +7492,181 @@ span.day_number:hover {
   color: var(--color_primary);
   font-size: 1.0625rem;
   font-weight: 750;
+}
+
+/* ================= 이어서 할 작업 서류 종류 칩을 메모 칩과 같은 회색으로 (2026-12-11 담당자 결정) =================
+   바로 옆 메모 카드의 'CoA 번역' 칩(회색)과 같은 말이 다른 색으로 보이던 것을 맞춤. 홈의 초록은 캘린더 일정·[+ 일정 등록]처럼
+   지금 할 일·누르는 것에만 남긴다. 크기(폭 64px·높이 20px·11px·굵기 700)는 그대로 */
+.work_row.work_row .status_chip {
+  background: #eef1f5;
+  color: #55607a;
+}
+
+/* ================= 일정 유형 색 (2026-12-11 담당자 요청: 막대가 모두 초록이라 단조로움 → 유형마다 색, 팀이 고름) =================
+   색 값은 home_constants.ts type_colors 8가지 하나. 화면 코드가 요소에 --type_bg·--type_hover·--type_fg·--type_dot을 넣는다.
+   변수가 없으면 그 전 초록 그대로. 쓰는 곳: 캘린더 막대·시간 일정 점, 일정 상세 유형 칩, 날짜 일정 목록·유형 선택 목록·유형 편집 창의 색 점 */
+.calendar_card.calendar_card.calendar_card .event_bar {
+  background: var(--type_bg, var(--color_primary_tint));
+  color: var(--type_fg, var(--color_primary));
+}
+
+.calendar_card.calendar_card.calendar_card .event_bar:hover {
+  background: var(--type_hover, #d5ebdf);
+}
+
+.calendar_card.calendar_card.calendar_card .event_dot::before {
+  background: var(--type_dot, #3d9b78);
+}
+
+.detail_chips.detail_chips .type_chip {
+  background: var(--type_bg, var(--color_primary_tint));
+  color: var(--type_fg, var(--color_primary));
+}
+
+/* 유형 이름 앞 색 점 (선택 목록·날짜 일정 목록) */
+.type_dot {
+  display: inline-block;
+  flex: none;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 999px;
+  background: var(--type_dot, #3d9b78);
+  vertical-align: .0625rem;
+}
+
+.list_meta .type_dot {
+  margin-right: .3125rem;
+}
+
+/* 유형 편집 창: 줄 맨 앞 색 점(누르면 아래에 8가지 색), 지금 색은 테두리 */
+.type_row .type_color_button {
+  display: inline-grid;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: .25rem;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.type_row .type_color_button:hover, .type_row .type_color_button:focus-visible, .type_row .type_color_button[aria-expanded="true"] {
+  outline: 0;
+  background: #e2e8f0;
+}
+
+.type_row .type_color_button:disabled {
+  cursor: default;
+}
+
+.type_row .type_color_button:disabled:hover {
+  background: transparent;
+}
+
+.type_row .type_row_label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.type_palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3125rem;
+  margin: .125rem 0 .25rem;
+  padding: .375rem .5rem;
+  border-radius: .5rem;
+  background: #f4f7fb;
+  list-style: none;
+}
+
+.type_palette button {
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0;
+  border: 2px solid var(--color_surface);
+  border-radius: 999px;
+  background: var(--type_dot);
+  box-shadow: 0 0 0 1px #d3dae4;
+  cursor: pointer;
+}
+
+.type_palette button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--type_fg);
+}
+
+.type_palette button:focus-visible {
+  outline: 2px solid var(--color_primary);
+  outline-offset: 2px;
+}
+
+.type_palette_note {
+  margin: 0 0 .25rem;
+  padding: 0 .5rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  line-height: 1.4;
+}
+
+/* 유형 추가·편집 창: 줄이 많으면 목록만 스크롤하고 아래 [새 유형 | 추가] 줄은 늘 보이게 (2026-12-11 담당자 요청).
+   창 높이 상한은 editable_list_select.tsx(panel_max_height 320px, 화면 자리가 더 좁으면 그만큼) */
+.type_panel.type_panel:popover-open {
+  overflow: hidden;
+}
+
+.type_panel.type_panel > * {
+  flex-shrink: 0;
+}
+
+.type_panel.type_panel > .type_rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* ===== 일정 유형·관련 업무 [+ 추가] 창 (2026-12-11 담당자 요청 — 관련 국가 칸처럼 줄의 ×로 빼고, 맨 아래 [+ 추가]로 이 창) =====
+   맨 위 이름 칸 → (줄의 ×가 없는 브라우저만) [목록에서 빼기]. [다시 넣기] 줄은 같은 날 뺌. 색은 고르지 않고 자동 (같은 날 색 고르기 뺌) */
+.type_panel.type_panel[data-add-panel] .type_add {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+
+.type_manage_toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: .125rem;
+  padding: .375rem .5rem .25rem;
+  border: 0;
+  border-top: 1px solid var(--color_border);
+  background: transparent;
+  color: var(--color_muted);
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.type_manage_toggle:hover,
+.type_manage_toggle:focus-visible {
+  outline: 0;
+  color: var(--color_text);
+}
+
+/* ================= 캘린더 시간 일정에 옅은 유형 색 바탕 (2026-12-11 담당자 결정: 중간안) =================
+   종일 일정 막대처럼 꽉 채우면 종일·시간 일정 구분이 사라지고 칸이 무거워져, 막대 바탕의 절반 세기만 깐다.
+   점·시각·제목(진한 글자)은 그대로, 마우스를 올리면 막대와 같은 세기 */
+.calendar_card.calendar_card.calendar_card .event_dot {
+  background: color-mix(in srgb, var(--type_bg, var(--color_primary_tint)) 50%, transparent);
+}
+
+.calendar_card.calendar_card.calendar_card .event_dot:hover {
+  background: var(--type_bg, var(--color_primary_tint));
 }

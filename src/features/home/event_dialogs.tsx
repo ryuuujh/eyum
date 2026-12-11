@@ -8,13 +8,13 @@ import { EmptyState } from "./empty_state";
 import { CountrySelect } from "./country_select";
 import { DateSelect } from "./date_select";
 import { format_time_ko, TimeSelect } from "./time_select";
-import { city_of, country_name, event_type_keys, event_type_label, hq_timezone, type EventTypeId } from "./home_constants";
+import { city_of, country_name, event_type_keys, event_type_label, hq_timezone, type_color_vars, type EventTypeId } from "./home_constants";
 import { EventTypeSelect } from "./event_type_select";
 import { HomeDialog } from "./home_dialog";
 import { RegionPicker } from "./region_picker";
 import { LocalNow } from "./local_now";
 import { single_zone_of, zone_place } from "./zone_regions";
-import { create_event, delete_event, update_event, useHomePrefs, type StoredEvent } from "./home_store";
+import { create_event, delete_event, update_event, useEventTypeColors, useHomePrefs, type StoredEvent } from "./home_store";
 import {
   events_on,
   format_date_ko,
@@ -192,20 +192,16 @@ export function EventFormDialog({
     mark_bad("end_time", false);
   }
 
-  /** 시작 시간을 바꾸면 종료 시간도 원래 걸리는 시간만큼 함께 옮긴다 (같은 날 일정, 자정을 넘기지 않는 범위).
-   *  시작 칸이 잘못된 글자로 잠시 비어 있었으면 마지막으로 올바르던 시작 시간 기준, 종료 칸에 잘못된 글자가 있으면 옮기지 않음 */
+  /** 시작 시간을 정하면 종료 시간은 늘 시작 + 1시간 (2026-12-11 담당자 요청 — 원래 걸리던 시간과 상관없이).
+   *  같은 날 일정만, 자정을 넘기지 않는 범위(23:59까지). 종료 칸에 잘못된 글자가 있는 동안에는 종료를 건드리지 않음 */
   function change_start_time(value: string) {
     set_form((current) => {
+      if (current.start_time && /^\d{2}:\d{2}$/.test(current.start_time)) last_start_ref.current = current.start_time;
       const next = { ...current, start_time: value };
-      const minutes = (time: string | null) => (time && /^\d{2}:\d{2}$/.test(time) ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null);
-      if (minutes(current.start_time) !== null) last_start_ref.current = current.start_time;
-      const old_start = minutes(current.start_time) ?? minutes(last_start_ref.current);
-      const old_end = minutes(current.end_time);
-      const new_start = minutes(value);
-      if (current.start_date === current.end_date && new_start !== null && !bad_end_ref.current) {
-        const length = old_start !== null && old_end !== null && old_end > old_start ? old_end - old_start : 60;
-        const end = Math.min(new_start + length, 23 * 60 + 59);
-        if (end > new_start) next.end_time = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+      if (current.start_date === current.end_date && /^\d{2}:\d{2}$/.test(value) && !bad_end_ref.current) {
+        const start = Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+        const end = Math.min(start + 60, 23 * 60 + 59);
+        if (end > start) next.end_time = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
       }
       return next;
     });
@@ -404,6 +400,7 @@ export function EventDetailDialog({
   const [error, set_error] = useState("");
   const [deleting, set_deleting] = useState(false);
   const custom_types = useHomePrefs().value.custom_event_types;
+  const color_of = useEventTypeColors().color_of;
   // 날짜·시간은 캘린더와 같은 한국 시간 기준(현지 시간 일정은 바꾼 값), 현지 시간은 아래 작은 줄로
   const shown = to_korea_view(event);
   const rows = zone_rows(event, shown);
@@ -443,7 +440,8 @@ export function EventDetailDialog({
     >
       {/* 모양 다듬기 (2026-12-10 담당자 요청): 유형·국가는 제목 위 칩 한 줄, 날짜·시간은 옅은 상자 안에 */}
       <p className={styles.detail_chips}>
-        <span className={styles.type_chip}>{event_type_label(event.event_type, custom_types)}</span>
+        {/* 유형 칩은 캘린더 막대와 같은 유형 색 (2026-12-11) */}
+        <span className={styles.type_chip} style={type_color_vars(color_of(event.event_type))}>{event_type_label(event.event_type, custom_types)}</span>
         {/* 관련 국가는 늘 보여 준다. 고르지 않은 일정은 '공통' (업무 메모의 국가 표시와 같은 말) */}
         <span className={styles.detail_country}><span className={styles.sr_only}>관련 국가 </span>{event.country_code ? country_name(event.country_code) : "공통"}</span>
       </p>
@@ -491,6 +489,7 @@ export function DayDialog({
 }) {
   const list = events_on(events, day);
   const custom_types = useHomePrefs().value.custom_event_types;
+  const color_of = useEventTypeColors().color_of;
   return (
     <HomeDialog
       title={format_date_ko(day, true)}
@@ -505,6 +504,7 @@ export function DayDialog({
               <button type="button" className={styles.list_button} onClick={() => on_open(event)}>
                 <span className={styles.list_title}>{event.title}</span>
                 <span className={styles.list_meta}>
+                  <span className={styles.type_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
                   {event_type_label(event.event_type, custom_types)} · {event_time_text(event)}
                   {event.start_date !== event.end_date && ` · ${format_range(event.start_date, event.end_date)}`}
                   {event.country_code && ` · ${country_name(event.country_code)}`}

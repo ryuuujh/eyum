@@ -89,7 +89,7 @@ function NoteFormDialog({
         <div className={styles.form_row}>
           <div className={styles.field}>
             <label htmlFor="note_country">관련 국가</label>
-            <CountrySelect id="note_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => set_form((current) => ({ ...current, country_code: code || null }))} empty_label="공통" from="notes" />
+            <CountrySelect id="note_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => set_form((current) => ({ ...current, country_code: code || null }))} empty_label="공통" from="notes" removable />
           </div>
           <div className={styles.field}>
             <label htmlFor="note_category">관련 업무</label>

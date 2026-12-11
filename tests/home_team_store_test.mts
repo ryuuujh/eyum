@@ -5,9 +5,11 @@ import { test } from "node:test";
 import { create_team_store, HomeStoreError } from "../src/features/home/home_db.ts";
 
 type Row = Record<string, unknown>;
-function fake(options: { member?: boolean; names?: boolean } = {}) {
+function fake(options: { member?: boolean; names?: boolean; colors?: boolean } = {}) {
   const member = options.member ?? true;
   const tables: Record<string, Row[]> = { home_events: [], home_notes: [], home_custom_types: [] };
+  // 일정 유형 색 표 (20261211000100 마이그레이션). colors: false면 적용 전처럼 표가 없다
+  if (options.colors !== false) tables.home_event_type_colors = [];
   const log: string[] = [];
   let session: { user: { id: string; user_metadata: Row } } | null = null;
   let auth_listener: ((event: string, session: unknown) => void) | null = null;
@@ -17,6 +19,7 @@ function fake(options: { member?: boolean; names?: boolean } = {}) {
     const run = () => {
       log.push(`${state.op} ${table}`);
       if (!session) return { data: null, error: { code: "42501", message: "permission denied" } };
+      if (!tables[table]) return { data: null, error: { code: "42P01", message: `relation "public.${table}" does not exist` } };
       if (state.op === "insert") {
         if (!member) return { data: null, error: { code: "42501", message: "new row violates row-level security policy" } };
         const row = { ...state.values, created_by: session.user.id, updated_by: session.user.id, created_at: stamp(), updated_at: stamp(), deleted_at: null, resolved_by: null, resolved_at: null };
@@ -42,6 +45,7 @@ function fake(options: { member?: boolean; names?: boolean } = {}) {
       is(column: string, value: unknown) { state.filters.push((row) => (row[column] ?? null) === value); return builder; },
       order() { return builder; },
       range(from: number, to: number) { state.range = [from, to]; return builder; },
+      limit() { return builder; },
       single() { state.single = "single"; return builder; },
       maybeSingle() { state.single = "maybe"; return builder; },
       then(resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) { return Promise.resolve().then(run).then(resolve, reject); },
@@ -63,7 +67,28 @@ function fake(options: { member?: boolean; names?: boolean } = {}) {
         tables.home_custom_types.push({ id: args!.new_id, kind: args!.type_kind, label: args!.type_label, deleted_at: null });
         return Promise.resolve({ data: args!.new_id, error: null });
       }
-      return Promise.resolve({ data: null, error: { message: "unknown rpc" } });
+      if (name === "home_set_event_type_color" && tables.home_event_type_colors) {
+        const list = tables.home_event_type_colors;
+        const before = list.find((row) => row.type_id === args!.p_type_id);
+        if (before) before.color = args!.p_color;
+        else list.push({ type_id: args!.p_type_id, color: args!.p_color });
+        return Promise.resolve({ data: null, error: null });
+      }
+      if (name === "home_set_event_type_order" && tables.home_event_type_colors) {
+        const list = tables.home_event_type_colors;
+        const ids = args!.p_type_ids as string[];
+        for (const row of list) if (!ids.includes(String(row.type_id))) row.sort_order = null;
+        ids.forEach((id, index) => { const row = list.find((item) => item.type_id === id); if (row) row.sort_order = index; else list.push({ type_id: id, color: null, hidden: false, sort_order: index }); });
+        return Promise.resolve({ data: null, error: null });
+      }
+      if (name === "home_set_event_type_hidden" && tables.home_event_type_colors) {
+        const list = tables.home_event_type_colors;
+        const before = list.find((row) => row.type_id === args!.p_type_id);
+        if (before) before.hidden = args!.p_hidden;
+        else list.push({ type_id: args!.p_type_id, color: null, hidden: args!.p_hidden });
+        return Promise.resolve({ data: null, error: null });
+      }
+      return Promise.resolve({ data: null, error: { code: "PGRST202", message: "unknown rpc" } });
     },
     auth: {
       onAuthStateChange(listener: (event: string, session: unknown) => void) { auth_listener = listener; queueMicrotask(() => listener("INITIAL_SESSION", session)); return { data: { subscription: { unsubscribe() {} } } }; },
@@ -216,5 +241,75 @@ test("저장 중에 끝난 옛 읽기는 목록을 덮어쓰지 않는다", asyn
   await reading;
   await settle();
   assert.deepEqual(store.get().notes.map((note) => note.content), ["새 메모"]);
+  store.stop();
+});
+
+test("일정 유형 색: 팀 표에서 읽고 고르면 팀 공용으로 저장, 표가 없으면(적용 전) 처음 색·고르기 막음", async () => {
+  const f = fake();
+  f.tables.home_event_type_colors.push({ type_id: "fair", color: "yellow" }, { type_id: "nope", color: "blue" }, { type_id: "trip", color: "red" });
+  const store = create_team_store(() => f.client as never);
+  store.subscribe(() => {});
+  f.sign_in("u1", "주상준");
+  await settle();
+  assert.equal(store.get().type_colors_ready, true);
+  assert.deepEqual(store.get().type_colors, { fair: "yellow" }, "모르는 유형·고를 수 없는 색은 버린다");
+  await store.set_event_type_color("custom:ship1", "pink");
+  await store.set_event_type_color("fair", "green");
+  assert.deepEqual(store.get().type_colors, { fair: "green", "custom:ship1": "pink" });
+  assert.deepEqual(f.tables.home_event_type_colors.filter((row) => ["fair", "custom:ship1"].includes(String(row.type_id))).map((row) => [row.type_id, row.color]), [["fair", "green"], ["custom:ship1", "pink"]]);
+  store.stop();
+
+  const before = fake({ colors: false });
+  const old = create_team_store(() => before.client as never);
+  old.subscribe(() => {});
+  before.sign_in("u1", "주상준");
+  await settle();
+  assert.equal(old.get().status, "ready", "색 표가 없어도 일정·메모는 읽는다");
+  assert.equal(old.get().type_colors_ready, false);
+  assert.deepEqual(old.get().type_colors, {});
+  await assert.rejects(old.set_event_type_color("fair", "blue"), /설정 표가 아직 없습니다/);
+  old.stop();
+});
+test("기본 유형 빼기는 팀 공용, 적용 전 선적·물류는 같은 이름의 직접 만든 유형으로 저장", async () => {
+  const f = fake();
+  const store = create_team_store(() => f.client as never);
+  store.subscribe(() => {});
+  f.sign_in("u1", "주상준");
+  await settle();
+  await store.set_event_type_hidden("payment", true);
+  assert.deepEqual(store.get().hidden_types, ["payment"]);
+  await store.set_event_type_color("payment", "pink");
+  assert.deepEqual([store.get().hidden_types, store.get().type_colors.payment], [["payment"], "pink"], "색을 골라도 빼기는 그대로");
+  await store.set_event_type_hidden("payment", false);
+  assert.deepEqual(store.get().hidden_types, []);
+  const ok = await store.create_event({ ...event_input, event_type: "logistics" } as never);
+  assert.equal(ok.event_type, "logistics", "적용 뒤에는 새 값 그대로");
+  store.stop();
+
+  const before = fake({ colors: false });
+  before.tables.home_custom_types.push({ id: "custom:ship1", kind: "event", label: "선적·물류", deleted_at: null });
+  const old = create_team_store(() => before.client as never);
+  old.subscribe(() => {});
+  before.sign_in("u1", "주상준");
+  await settle();
+  const saved = await old.create_event({ ...event_input, event_type: "logistics" } as never);
+  assert.equal(before.tables.home_events.at(-1)!.event_type, "custom:ship1", "DB가 아직 logistics를 모르면 전에 만든 같은 이름 유형으로");
+  assert.equal(saved.event_type, "custom:ship1");
+  await assert.rejects(old.set_event_type_hidden("payment", true), /설정 표가 아직 없습니다/);
+  old.stop();
+});
+test("일정 유형 순서: 팀 공용으로 저장·읽기, 목록에 없는 유형은 순서를 비움", async () => {
+  const f = fake();
+  f.tables.home_event_type_colors.push({ type_id: "trip", color: null, hidden: false, sort_order: 0 }, { type_id: "fair", color: "pink", hidden: false, sort_order: 1 });
+  const store = create_team_store(() => f.client as never);
+  store.subscribe(() => {});
+  f.sign_in("u1", "주상준");
+  await settle();
+  assert.deepEqual(store.get().type_order, ["trip", "fair"]);
+  await store.set_event_type_order(["payment", "fair", "buyer_meeting"]);
+  assert.deepEqual(store.get().type_order, ["payment", "fair", "buyer_meeting"]);
+  assert.equal(store.get().type_colors.fair, "pink", "색은 그대로");
+  await store.refresh();
+  assert.deepEqual(store.get().type_order, ["payment", "fair", "buyer_meeting"], "다시 읽어도 같은 순서");
   store.stop();
 });

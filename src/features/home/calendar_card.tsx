@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
-import { country_name } from "./home_constants";
-import { useHomeEvents, useHomePrefs, type StoredEvent } from "./home_store";
+import { country_name, type_color_vars } from "./home_constants";
+import { useEventTypeColors, useHomeEvents, useHomePrefs, type StoredEvent } from "./home_store";
 import { HolidayDialog } from "./holiday_dialog";
 import { holiday_home, holiday_max, holiday_supported, useHolidays, type Holiday } from "./holidays";
 import { build_month_grid, format_date_ko, hidden_count_by_day, layout_week, month_of, parse_date_key, to_date_key, type MonthRef } from "./home_time";
@@ -78,6 +78,7 @@ export function CalendarCard({
   // 화면에 보이는 연도(12월·1월이 섞이면 두 해)의 공휴일: 한국(늘 표시) + [해외 공휴일] 창에서 고른 국가 (2026-12-09, 그 전에는 싱가포르·프랑스 고정)
   const years = [...new Set([weeks[0][0], weeks[weeks.length - 1][6]].map((day) => parse_date_key(day).y))];
   const prefs = useHomePrefs().value;
+  const color_of = useEventTypeColors().color_of;
   const all_events = useHomeEvents().value;
   // 아직 고른 적이 없으면 일정에 많이 쓰인 국가부터 최대 3곳 (예전에 [해외 공휴일]을 꺼 둔 경우는 없음)
   const saved_countries = useMemo(() => {
@@ -236,7 +237,8 @@ export function CalendarCard({
                         className={single_timed ? styles.event_dot : styles.event_bar}
                         data-cont-before={segment.continues_before || undefined}
                         data-cont-after={segment.continues_after || undefined}
-                        style={{ gridColumn: `${segment.start_col + 1} / span ${segment.span}`, gridRow: segment.lane + 1 }}
+                        // 유형 색 (2026-12-11): 막대 바탕·글자, 시간 일정 점 (home.module.css --type_*)
+                        style={{ gridColumn: `${segment.start_col + 1} / span ${segment.span}`, gridRow: segment.lane + 1, ...type_color_vars(color_of(event.event_type)) }}
                         onClick={() => on_open_event(event)}
                       >
                         {!event.all_day && !segment.continues_before && event.start_time && <span className={styles.event_time}>{event.start_time}</span>}

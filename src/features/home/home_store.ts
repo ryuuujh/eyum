@@ -10,7 +10,7 @@
 // 개발용 예시 데이터는 넣지 않는다. 비어 있으면 빈 상태를 보여 준다.
 import { useMemo, useSyncExternalStore } from "react";
 import { account_client } from "../login_management/account_session";
-import { create_team_store, edited_elsewhere, HomeStoreError, new_id, normalize_event, type CustomKind, type StoredEvent, type TeamData } from "./home_db";
+import { colors_missing_text, create_team_store, edited_elsewhere, HomeStoreError, new_id, normalize_event, type CustomKind, type StoredEvent, type TeamData } from "./home_db";
 import {
   cities,
   currencies,
@@ -32,6 +32,10 @@ import {
   type NoteCategory,
   hq_timezone,
   type EventType,
+  is_type_color,
+  event_type_color,
+  builtin_aliases,
+  type TypeColor,
 } from "./home_constants";
 import { is_valid_time_zone, type EventInput } from "./home_time";
 import { world_country_codes } from "./world_countries";
@@ -96,6 +100,13 @@ export type HomePrefs = {
   /** 일정 등록 창 [관련 국가] 목록에서 ×로 뺀 국가 (2026-12-10 담당자 요청). 그 창 목록에서만 빠지고 캘린더 [국가] 필터에는 그대로 남는다.
    *  [+ 국가 추가]에서 그 국가를 다시 고르면 되살린다 */
   hidden_event_countries: string[];
+  /** 메모 작성·수정 창 [관련 국가] 목록에서 ×로 뺀 국가 (2026-12-11 담당자 요청). 일정 창 목록·메모 [국가] 필터에는 영향 없음.
+   *  [+ 국가 추가]에서 그 국가를 다시 고르면 되살린다 */
+  hidden_note_countries: string[];
+  /** 일정 유형 색 (팀 DB 연결 설정이 없는 PC만 여기에. 연결 시에는 팀 공용 표 home_event_type_colors, 2026-12-11) */
+  event_type_colors: Record<string, TypeColor>;
+  /** 일정 유형 목록 순서 (앞부터 유형 ID, 기타 제외). 팀 DB 연결 시 팀 공용 (home_event_type_colors.sort_order), 2026-12-11 */
+  event_type_order: string[];
 };
 
 /** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
@@ -219,16 +230,27 @@ function parse_events(raw: unknown): StoredEvent[] {
   });
 }
 
+/** 기본 유형과 이름이 같은 직접 만든 유형으로 저장된 일정은 기본 유형으로 보인다 (home_constants builtin_aliases, DB 값은 그대로) */
+function merge_event_types(list: StoredEvent[], custom: CustomEventType[]): StoredEvent[] {
+  const aliases = builtin_aliases(custom);
+  if (aliases.size === 0) return list;
+  return list.map((event) => (aliases.has(event.event_type) ? { ...event, event_type: aliases.get(event.event_type)! } : event));
+}
+
 export function useHomeEvents(): StoreState<StoredEvent[]> {
   // team_mode는 화면이 떠 있는 동안 바뀌지 않으므로 훅 순서가 늘 같다
   if (team_mode) {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const data = useTeamData();
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    return useMemo(() => ({ status: data.status, value: data.events, message: data.message }), [data]);
+    return useMemo(() => ({ status: data.status, value: merge_event_types(data.events, data.event_types), message: data.message }), [data]);
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return useStored(keys.events, parse_events);
+  const stored = useStored(keys.events, parse_events);
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const custom = useStored(keys.prefs, parse_prefs).value.custom_event_types;
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useMemo(() => ({ ...stored, value: merge_event_types(stored.value, custom) }), [stored, custom]);
 }
 
 /** 일정 저장. 작성자는 팀 DB가 로그인한 사람으로 정한다 (author는 이 브라우저에 저장할 때만 쓴다) */
@@ -284,6 +306,13 @@ function parse_editable<K extends string>(row: Record<string, unknown>, names: {
   return { hidden, deleted, custom: custom.slice(0, custom_type_max) };
 }
 
+function parse_type_colors(raw: unknown): Record<string, TypeColor> {
+  const found: Record<string, TypeColor> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return found;
+  for (const [type, color] of Object.entries(raw as Record<string, unknown>)) if (is_event_type(type) && is_type_color(color)) found[type] = color;
+  return found;
+}
+
 function parse_prefs(raw: unknown): HomePrefs {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const zones = Array.isArray(row.timezones) ? [...new Set(row.timezones.filter((zone): zone is string => typeof zone === "string" && is_valid_time_zone(zone)))] : [];
@@ -320,21 +349,39 @@ function parse_prefs(raw: unknown): HomePrefs {
       ? [...new Set(row.holiday_countries.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))].slice(0, 3)
       : null,
     hidden_event_countries: Array.isArray(row.hidden_event_countries) ? [...new Set(row.hidden_event_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
+    hidden_note_countries: Array.isArray(row.hidden_note_countries) ? [...new Set(row.hidden_note_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
+    event_type_colors: parse_type_colors(row.event_type_colors),
+    event_type_order: Array.isArray(row.event_type_order) ? [...new Set(row.event_type_order.filter((type): type is string => is_event_type(type) && type !== "other"))] : [],
     hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
 }
 
-/** 화면 설정. 직접 만든 일정 유형·메모 관련 업무는 팀 DB 연결 시 팀 공용 목록(home_custom_types)으로 바꿔 준다 */
+/** 기본 유형과 이름이 같은 직접 만든 유형은 목록·편집 창에서 뺀다 (기본 유형 하나만 보이게, 2026-12-11) */
+const without_aliases = (custom: CustomEventType[]) => {
+  const aliases = builtin_aliases(custom);
+  return aliases.size === 0 ? custom : custom.map((item) => (aliases.has(item.id) ? { ...item, hidden: true, deleted: true } : item));
+};
+
+/**
+ * 화면 설정. 팀 DB 연결 시 일정 유형 목록은 팀 공용으로 바꿔 준다:
+ * 직접 만든 일정 유형·메모 관련 업무는 home_custom_types, 기본 일정 유형 빼기는 home_event_type_colors.hidden (2026-12-11부터, 각자 브라우저에 뺀 값은 쓰지 않음)
+ */
 export function useHomePrefs(): StoreState<HomePrefs> {
   const stored = useStored(keys.prefs, parse_prefs);
-  if (!team_mode) return stored;
+  if (!team_mode) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useMemo(() => ({ ...stored, value: { ...stored.value, custom_event_types: without_aliases(stored.value.custom_event_types) } }), [stored]);
+  }
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const data = useTeamData();
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return useMemo(
-    () => ({ ...stored, value: { ...stored.value, custom_event_types: data.event_types, custom_note_categories: data.note_types } }),
-    [stored, data.event_types, data.note_types],
-  );
+  return useMemo(() => {
+    const hidden = data.hidden_types.filter((key): key is EventType => (event_type_keys as string[]).includes(key) && key !== "other");
+    return {
+      ...stored,
+      value: { ...stored.value, hidden_event_types: hidden, deleted_event_types: hidden, custom_event_types: without_aliases(data.event_types), custom_note_categories: data.note_types, event_type_order: data.type_order },
+    };
+  }, [stored, data.hidden_types, data.event_types, data.note_types, data.type_order]);
 }
 
 export function save_prefs(patch: Partial<HomePrefs>) {
@@ -351,6 +398,50 @@ export function save_prefs(patch: Partial<HomePrefs>) {
 export const add_custom_type = (kind: CustomKind, label: string, wanted_id: CustomTypeId) => team.add_custom_type(kind, label, wanted_id);
 /** 직접 만든 유형 지우기·복구 (팀 DB, 팀 전체 목록에 반영) */
 export const set_custom_type_deleted = (id: string, deleted: boolean) => team.set_custom_type_deleted(id, deleted);
+/** 기본 일정 유형 빼기·되살리기 (팀 DB, 팀 전체 목록에 반영 — 직접 만든 유형과 같게, 2026-12-11) */
+export const set_event_type_hidden = (id: string, hidden: boolean) => team.set_event_type_hidden(id, hidden);
+
+// ---------------- 일정 유형 색 (2026-12-11) ----------------
+
+/**
+ * 고른 색 (유형 ID → 색 이름, 고르지 않은 유형은 없음 → home_constants의 event_type_color가 처음 색으로).
+ * can_pick: 지금 색을 고를 수 있는지 (팀 DB에 색 표가 없으면 false, why에 안내)
+ */
+export function useEventTypeColors(): { colors: Record<string, TypeColor>; color_of: (type: string) => TypeColor; can_pick: boolean; why: string } {
+  const stored = useStored(keys.prefs, parse_prefs);
+  // 직접 만든 유형의 처음 색은 만든 순서로 정한다 (팀 DB 연결 시 팀 공용 목록 순서)
+  // 기본 유형과 이름이 같아 합쳐진 유형은 그 기본 유형 색, 차례에서도 뺀다
+  const resolver = (custom: CustomEventType[], colors: Record<string, TypeColor>) => {
+    const aliases = builtin_aliases(custom);
+    const ids = custom.filter((item) => !aliases.has(item.id)).map((item) => item.id);
+    return (type: string) => event_type_color(aliases.get(type) ?? type, colors, ids);
+  };
+  if (!team_mode) {
+    const colors = stored.value.event_type_colors;
+    return { colors, color_of: resolver(stored.value.custom_event_types, colors), can_pick: stored.status === "ready", why: "" };
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const data = useTeamData();
+  return {
+    colors: data.type_colors,
+    color_of: resolver(data.event_types, data.type_colors),
+    can_pick: data.status === "ready" && data.type_colors_ready,
+    why: data.status !== "ready" ? "로그인한 뒤 색을 고를 수 있습니다." : data.type_colors_ready ? "" : colors_missing_text,
+  };
+}
+
+/** 일정 유형 목록 순서 저장 (앞부터 유형 ID, 기타 제외): 팀 DB 연결 시 팀 공용, 아니면 이 브라우저 */
+export async function set_event_type_order(type_ids: string[]): Promise<void> {
+  if (team_mode) return team.set_event_type_order(type_ids);
+  save_prefs({ event_type_order: type_ids });
+}
+
+/** 색 고르기: 팀 DB 연결 시 팀 공용(팀원 모두 같은 색), 아니면 이 브라우저 */
+export async function set_event_type_color(type: string, color: TypeColor): Promise<void> {
+  if (team_mode) return team.set_event_type_color(type, color);
+  const prefs = parse_prefs(parse_json(read_raw(keys.prefs)));
+  save_prefs({ event_type_colors: { ...prefs.event_type_colors, [type]: color } });
+}
 
 // ---------------- 확인할 알림: HOME에서 [확인](읽음)·[지우기](숨김)한 알림 ----------------
 // HOME에서만 적용한다. 각 탭의 읽음·처리 완료 상태는 바꾸지 않는다 (탭 알림 주소는 조회만).

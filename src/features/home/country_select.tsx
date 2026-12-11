@@ -64,7 +64,9 @@ export function CountrySelect({
   const events = useHomeEvents();
   const notes = useHomeNotes();
   const prefs = useHomePrefs();
-  const hidden_all = prefs.value.hidden_event_countries;
+  // 일정 창과 메모 창은 뺀 국가를 따로 저장한다 (메모에서 빼도 일정 창 목록은 그대로, 2026-12-11)
+  const hidden_key = from === "notes" ? "hidden_note_countries" : "hidden_event_countries";
+  const hidden_all = prefs.value[hidden_key];
   const hidden = useMemo(() => (removable ? hidden_all : []), [removable, hidden_all]);
   // ×를 보일 수 있는 브라우저인지 (꾸밀 수 있는 선택 칸). 서버 그림에는 없음(false)으로 그리고 브라우저에서 확인한다
   const can_remove = useSyncExternalStore(no_subscribe, () => removable && CSS.supports("appearance", "base-select"), () => false);
@@ -92,9 +94,11 @@ export function CountrySelect({
 
   // 목록 줄의 ×: 누르면 그 줄을 고르지 않고(선택 칸의 기본 동작을 막음) 목록에서만 뺀다. 목록은 열린 채로 둔다
   const hidden_ref = useRef(hidden);
+  const hidden_key_ref = useRef(hidden_key);
   useEffect(() => {
     hidden_ref.current = hidden;
-  }, [hidden]);
+    hidden_key_ref.current = hidden_key;
+  }, [hidden, hidden_key]);
   useEffect(() => {
     const select = select_ref.current;
     if (!select || !can_remove) return;
@@ -105,7 +109,7 @@ export function CountrySelect({
       event.stopPropagation();
       if (event.type !== "click") return;
       const code = x.dataset.hide;
-      if (code && !hidden_ref.current.includes(code)) save_prefs({ hidden_event_countries: [...hidden_ref.current, code] });
+      if (code && !hidden_ref.current.includes(code)) save_prefs({ [hidden_key_ref.current]: [...hidden_ref.current, code] });
     };
     const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
     for (const type of types) select.addEventListener(type, on_event, true);
@@ -180,7 +184,7 @@ export function CountrySelect({
   /** 검색해 고른 국가를 이 칸에 넣는다 (목록에는 일정·메모를 저장할 때 자동으로 생김) */
   function choose(code: string) {
     // ×로 뺐던 국가를 다시 고르면 일정 창 목록에 되살린다
-    if (hidden.includes(code)) save_prefs({ hidden_event_countries: hidden.filter((item) => item !== code) });
+    if (hidden.includes(code)) save_prefs({ [hidden_key]: hidden.filter((item) => item !== code) });
     on_change(code);
     panel_ref.current?.hidePopover();
     select_ref.current?.focus();

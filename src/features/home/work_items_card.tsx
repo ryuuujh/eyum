@@ -14,23 +14,24 @@ import { date_key_in_zone, format_date_time_ko } from "./home_time";
 import { load_work_items, type WorkLoad, type WorkProvider } from "./work_items_load";
 import { useAccount } from "../login_management/account_session";
 import * as coa_work from "../certificates/home_work_items";
+import { language_label } from "../certificates/coa_languages";
 import * as labels_work from "../labels/home_work_items";
 import * as cipl_work from "../export_documents/home_work_items";
 
-export const work_types = { labeling: "라벨링", ci_pl: "C/I·P/L", export_declaration: "수출신고서", coa: "CoA 번역" } as const;
+/** 이어서 할 작업을 받는 탭은 이 세 개뿐 (2026-12-11 담당자 확인). 수출신고서는 받지 않는다 — 다른 종류로 온 작업은 prepare_work_items에서 뺀다 */
+export const work_types = { labeling: "라벨링", ci_pl: "CI/PL", coa: "CoA 번역" } as const;
 type WorkType = keyof typeof work_types;
 
 /**
  * 상태는 두 가지만: 각 탭에서 [임시 저장]을 누르면 in_progress('작성 중'), 문서를 끝내면 completed.
- * HOME에는 '작성 중'만 보이고, completed는 뺀다.
+ * HOME에는 '작성 중'만 보이고, completed는 뺀다. 줄마다 같은 말이라 '작성 중' 칩은 두지 않는다 (2026-12-11 담당자 결정, 칩 자리에 서류 종류)
  */
 type WorkStatus = "in_progress" | "completed";
-const in_progress_label = "작성 중";
 
 export type WorkItem = {
   work_id: string;
   work_type: WorkType;
-  /** 탭이 붙인 문서 이름. 화면 제목은 쓰지 않고 '제품명 + 서류 종류'로 만든다 (제품명이 없을 때만 대신 씀) */
+  /** 탭이 붙인 문서 이름. 화면 제목은 제품명 (제품명이 없을 때만 대신 씀) */
   title: string | null;
   product_name: string | null;
   country_code: string | null;
@@ -43,7 +44,7 @@ export type WorkItem = {
 
 // 연결 예 (탭 코드가 저장소에 올라오면): import * as 탭_work from "../<탭>/home_work_items"; 다음 아래 목록에 한 줄
 //   { label: "탭 이름", list_incomplete: 탭_work.list_incomplete_work, refresh: (DB를 읽는 탭만) }
-// 수출신고서는 함수가 아직 저장소에 없어 연결 전.
+// 수출신고서는 이어서 할 작업을 받지 않는다 (2026-12-11 담당자 결정, 연결하지 않음).
 // CoA 번역: 브라우저 저장소(IndexedDB)를 읽으므로 refresh를 먼저 부른다. 임시 저장·재검수 필요 번역본만 온다 (검수 완료는 빠짐)
 const providers: WorkProvider[] = [
   // 라벨링: develop에 들어온 labels/home_work_items.ts(박진혁). refresh가 목록을 돌려줘서(HOME은 Promise<void>) 감싸 부른다 (PR #51 검토 2026-12-10에 연결)
@@ -56,7 +57,7 @@ const providers: WorkProvider[] = [
  * (PR #51 재검토 뒤 같은 문제 점검 2026-12-10: 라벨링처럼 develop에 들어왔는데 연결이 빠져 있었음)
  */
 const cipl_provider = (email: string | null | undefined): WorkProvider => ({
-  label: "C/I·P/L",
+  label: "CI/PL",
   list_incomplete: () => cipl_work.list_incomplete_work(cipl_work.draft_owner(email)),
 });
 const preview_count = 4;
@@ -65,11 +66,11 @@ const return_refresh_ms = 1_500;
 
 const safe_url = (url: string) => url.startsWith("/") && !url.startsWith("//");
 
-/** 작성 중·안전한 경로만, 같은 작업은 최근 저장 1건만, 최근 저장순 */
+/** 작성 중·안전한 경로·받는 서류 종류(work_types)만, 같은 작업은 최근 저장 1건만, 최근 저장순 */
 export function prepare_work_items(items: WorkItem[]) {
   const latest = new Map<string, WorkItem>();
   for (const item of items) {
-    if (item.status !== "in_progress" || !safe_url(item.resume_url)) continue;
+    if (item.status !== "in_progress" || !safe_url(item.resume_url) || !Object.hasOwn(work_types, item.work_type)) continue;
     const key = `${item.work_type}:${item.work_id}`;
     const before = latest.get(key);
     if (!before || before.last_saved_at < item.last_saved_at) latest.set(key, item);
@@ -84,24 +85,42 @@ function stamp(iso: string) {
 }
 
 /**
- * 화면 제목 규칙 (팀 결정): 제품명 + 서류 종류 (예: 떡볶이 소스 CoA 번역).
+ * 화면 제목 규칙: 제품명 (예: 떡볶이 소스). 서류 종류는 줄 맨 앞 칩에 있으므로 제목에 붙이지 않는다
+ * (2026-12-11 담당자 결정 — 그 전 팀 규칙은 '제품명 + 서류 종류', 예: 떡볶이 소스 CoA 번역).
  * 임시 저장 때 이름을 따로 받지 않으므로 탭마다 다르게 짓지 않고 HOME이 같은 규칙으로 만든다.
- * 제품명이 없으면 탭이 보낸 제목, 그것도 없으면 서류 종류만
+ * 제품명이 없으면 탭이 보낸 제목, 그것도 없으면 '제목 없음'
  */
 export function work_display_title(item: Pick<WorkItem, "work_type" | "title" | "product_name">) {
-  const type = work_types[item.work_type];
   const product = item.product_name?.trim();
-  if (product) return `${product} ${type}`;
-  return item.title?.trim() || type;
+  if (product) return product;
+  // 탭이 보낸 제목 끝의 서류 종류는 칩과 겹치므로 뗀다 (예: CI/PL 초안 '유자차 CI/PL' → '유자차')
+  const type_names = [work_types[item.work_type], ...(item.work_type === "ci_pl" ? ["C/I·P/L", "CI·PL", "CIPL"] : [])];
+  let title = item.title?.trim() ?? "";
+  for (const name of type_names) {
+    if (title.toLowerCase().endsWith(name.toLowerCase())) title = title.slice(0, -name.length).trim();
+  }
+  return title || "제목 없음";
+}
+
+/**
+ * CoA 번역본의 번역 언어 이름 (2026-12-11 담당자 요청: CoA 번역 오른쪽에 번역어).
+ * CoA 공급자가 이어서 열 주소에 넣는 lang 값(coa_resume_url)을 읽고, 이름은 CoA 화면과 같은 language_label로 만든다 (CoA 파일은 바꾸지 않음)
+ */
+export function coa_target_language(item: Pick<WorkItem, "work_type" | "resume_url">) {
+  if (item.work_type !== "coa") return null;
+  const lang = new URLSearchParams(item.resume_url.split("?")[1] ?? "").get("lang");
+  return lang ? language_label(lang) : null;
 }
 
 function WorkRow({ item }: { item: WorkItem }) {
-  // 제품명·서류 종류는 제목에 있으므로 제목 오른쪽에 나라만 (제품명이 없으면 서류 종류도).
+  // 맨 앞 칩에 서류 종류, 제목은 제품명, 제목 오른쪽에 나라.
+  // CoA 번역은 나라 대신 번역 언어만 (2026-12-11 담당자 요청 — '프랑스어 · 프랑스'처럼 겹쳐 보임)
   // 마지막 작업 내용(last_action)은 탭마다 적는 방식이 달라 작업을 구분하는 데 도움이 안 돼 보이지 않는다 (담당자 결정)
-  const meta = [item.product_name?.trim() ? null : work_types[item.work_type], country_name(item.country_code)].filter(Boolean).join(" · ");
+  const language = coa_target_language(item);
+  const meta = language ?? country_name(item.country_code);
   return (
     <li className={styles.work_row}>
-      <span className={styles.status_chip}>{in_progress_label}</span>
+      <span className={styles.status_chip}>{work_types[item.work_type]}</span>
       <span className={styles.row_text}>
         {/* 제목 오른쪽에 나라 (한 줄). 제목이 길면 제목만 말줄임 */}
         <span className={styles.work_title_line}>
