@@ -12,7 +12,7 @@ import { CoaDialog } from "./coa_dialog";
 import { image_offset, image_offset_limit_mm, keep_image_spot, signature_room_mm, signature_height_range, signature_image_mm, signature_line_drop_mm, signature_width_range, split_signature_blank, type ImagePlace, type InkStroke, type SignatureImage } from "./coa_document";
 import { InkLayer } from "./coa_ink";
 import { pdf_geometry } from "./coa_page_lines";
-import { add_seal, image_file_of, list_seals, max_seals, paste_hint, pasted_kind, read_seal_image, remove_seal, seal_accept, SealError, type Seal } from "./coa_seal";
+import { add_seal, auto_seal_image, image_file_of, list_seals, max_seals, paste_hint, pasted_kind, read_seal_image, remove_seal, seal_accept, SealError, type Seal, type SealCrop } from "./coa_seal";
 import styles from "./coa.module.css";
 
 /** 크기 바꾸기: 가로(mm), 세로를 따로 정하면 height_mm */
@@ -607,7 +607,8 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
   const layer_ref = useRef<HTMLDivElement>(null);
   // PDF 칸 자리를 새로 재면 떠 있는 그림 자리를 다시 맞춘다
   const [, set_geometry_tick] = useState(0);
-  const floating = Boolean(image) && place === "free";
+  // 떠 있는 이미지는 편집 화면에 그리지 않으므로(아래) 이 층은 늘 비어 있다 — 예전 화면 계산은 그대로 둠
+  const floating = false;
   useEffect(() => {
     if (!floating) return;
     const again = () => set_geometry_tick((tick) => tick + 1);
@@ -659,7 +660,15 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
     observer.observe(host);
     return () => observer.disconnect();
   });
-  const picture = image && <DocImage image={image} signature={signature} extra={place === "free" ? styles.free_image : undefined} on_resize={set_size} on_move={set_offset} on_remove={() => on_change(null)} on_drop={on_drop} />;
+  // 떠 있는 이미지는 편집 화면에서 보이기만 한다 (2026-12-11 담당자 요청 — 옮기기·크기·빼기는 PDF 미리보기에서만: 편집 화면은 줄바꿈이 PDF와 달라
+  // 여기서 놓은 자리가 PDF에서 어긋났음). 자리는 PDF 칸 자리에 맞춘 대략의 자리이고, 아래 글을 고칠 수 있게 누르기는 통과시킨다
+  const picture =
+    image &&
+    (place === "free" ? (
+      <DocImage image={image} signature={signature} extra={styles.free_image} />
+    ) : (
+      <DocImage image={image} signature={signature} on_resize={set_size} on_move={set_offset} on_remove={() => on_change(null)} on_drop={on_drop} />
+    ));
   return (
     // data-ink: 펜으로 그린 획이 붙는 칸 (획 자리는 이 상자 왼쪽 위 기준)
     <div ref={host_ref} className={styles.block_image} data-ink={ink_id}>
@@ -679,12 +688,8 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
         children
       )}
       {image && place === "below" && picture}
-      {/* 떠 있는 이미지: 칸 자리를 차지하지 않고 칸 왼쪽 위에서 옮긴 만큼 (다른 칸 위에도 겹쳐 보임) */}
-      {image && place === "free" && (
-        <div ref={layer_ref} className={styles.free_layer}>
-          {picture}
-        </div>
-      )}
+      {/* 떠 있는 이미지(서명·직인)는 편집 화면에 그리지 않는다 (2026-12-11 담당자 요청 — 편집 화면은 줄바꿈이 PDF와 달라 어디에 그려도 자리가 애매함).
+          들어가 있다는 것은 머리줄 [PDF 미리보기 · 서명·직인 N개]로 알리고, 보기·옮기기·빼기는 PDF 미리보기에서 */}
       {/* 이미지 도구 줄([이미지 바꾸기]·[이미지 빼기]·[원래대로])은 뺐다 (2026-12-10 담당자 요청 — 옮길 때 남아 거슬림).
           빼기는 이미지를 누르고 Delete·Backspace, 바꾸기는 빼고 맨 위 [+ 이미지]로 다시 넣는다 */}
     </div>
@@ -694,8 +699,7 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
 export function SealDialog({ signature, on_close, on_pick }: { signature: boolean; on_close: () => void; on_pick: (image: SignatureImage) => void }) {
   const [seals, set_seals] = useState<Seal[]>(() => list_seals());
   const [register, set_register] = useState(true);
-  // 흰 배경 투명하게 (2026-12-11 담당자 요청, 기본 켬): 스캔·캡처 서명을 밑줄 위에 겹쳐도 흰 네모가 글을 가리지 않게. 흰 부분이 있는 로고는 끄고 넣는다
-  const [clear_white, set_clear_white] = useState(true);
+  // '흰 배경 투명하게' 체크는 뺐다 (2026-12-11 담당자 요청 — [서명만 남기기]와 헷갈림): [넣기]는 올린 그대로(고른 부분만), 배경 지우기는 [서명만 남기기]로
   const [error, set_error] = useState("");
   const [busy, set_busy] = useState(false);
   const file_ref = useRef<HTMLInputElement>(null);
@@ -713,17 +717,77 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
     on_pick(image);
   }
 
-  async function upload(file: File) {
+  // 올린 이미지는 바로 넣지 않고 창 안 미리보기에 먼저 보인다 (2026-12-11 담당자 요청 — 책상 위 공책을 찍은 사진에서 서명만 쓰게):
+  // 미리보기에서 서명·직인 부분만 끌어 고르고 [넣기]. 고르지 않으면 전처럼 그림 전체
+  const [draft, set_draft] = useState<{ file: File; url: string } | null>(null);
+  const [crop, set_crop] = useState<SealCrop | null>(null);
+  const crop_start = useRef<{ x: number; y: number } | null>(null);
+  // 서명만 남기기 (2026-12-11 담당자 요청 — 한 번 눌러 서명·직인만): 결과를 창 안에서 먼저 보이고, 맞으면 [넣기]. 틀리면 [원본으로] 돌아가 끌어서 고른다
+  const [auto, set_auto] = useState<SignatureImage | null>(null);
+  useEffect(() => {
+    if (!draft) return;
+    return () => URL.revokeObjectURL(draft.url);
+  }, [draft]);
+
+  function upload(file: File) {
+    if (file_ref.current) file_ref.current.value = "";
+    if (!seal_accept.split(",").includes(file.type)) return set_error("PNG·JPG·WEBP 이미지만 넣을 수 있습니다.");
+    set_error("");
+    set_crop(null);
+    set_auto(null);
+    set_draft({ file, url: URL.createObjectURL(file) });
+  }
+
+  async function insert() {
+    if (!draft) return;
     set_error("");
     set_busy(true);
     try {
-      finish(await read_seal_image(file, { clear_white }));
+      finish(auto ?? (await read_seal_image(draft.file, { crop })));
     } catch (failure) {
       set_error(failure instanceof SealError ? failure.message : "이미지를 넣지 못했습니다.");
     } finally {
       set_busy(false);
-      if (file_ref.current) file_ref.current.value = "";
     }
+  }
+
+  async function keep_only() {
+    if (!draft) return;
+    set_error("");
+    set_busy(true);
+    try {
+      set_auto(await auto_seal_image(draft.file, crop));
+    } catch (failure) {
+      set_error(failure instanceof SealError ? failure.message : "서명만 남기지 못했습니다.");
+    } finally {
+      set_busy(false);
+    }
+  }
+
+  /** 미리보기 그림 안에서의 위치(0~1) */
+  const spot_of = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const unit = (value: number) => Math.min(1, Math.max(0, value));
+    return { x: unit((event.clientX - rect.left) / (rect.width || 1)), y: unit((event.clientY - rect.top) / (rect.height || 1)) };
+  };
+  function crop_down(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || busy || auto) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    crop_start.current = spot_of(event);
+    set_crop(null);
+  }
+  function crop_move(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = crop_start.current;
+    if (!start) return;
+    const now = spot_of(event);
+    set_crop({ x: Math.min(start.x, now.x), y: Math.min(start.y, now.y), width: Math.abs(now.x - start.x), height: Math.abs(now.y - start.y) });
+  }
+  function crop_up() {
+    if (!crop_start.current) return;
+    crop_start.current = null;
+    // 그냥 누르기만 했거나 너무 작게 고르면 선택 없음(그림 전체)
+    set_crop((now) => (now && now.width >= 0.03 && now.height >= 0.03 ? now : null));
   }
 
   // 창이 열린 동안 Ctrl+V·끌어 놓기로도 받는다 (2026-12-11 담당자 요청 — 메일·카톡으로 받은 서명 이미지를 파일로 저장하지 않고 바로).
@@ -736,7 +800,7 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
   useEffect(() => {
     const take = (data: DataTransfer | null) => {
       const file = image_file_of(data);
-      if (file) return void upload_ref.current(file);
+      if (file) return upload_ref.current(file);
       const kind = pasted_kind(data);
       set_error(paste_hint[kind === "image" ? "none" : kind]);
     };
@@ -773,13 +837,13 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
   }, []);
 
   return (
-    <CoaDialog title={signature ? "서명 칸 이미지" : "이미지 넣기"} on_close={on_close}>
+    <CoaDialog title={signature ? "서명 칸 이미지" : "서명·직인 넣기"} on_close={on_close}>
       {/* 안내는 두 줄: 넣는 방법 / 내보내기·주의 (2026-12-10 담당자: 문장마다 줄을 바꾸되 네 줄은 창이 너무 길어짐) */}
       <ul className={styles.seal_hint}>
         {(signature
           ? ["서명 칸 글 끝 기본 배치(글 위·아래로 이동 가능) · Word·PDF 내보내기 시 포함", "번역본 직인 사용 전 회사 규정 확인 필요"]
           : // 2026-12-10 담당자 요청: 바뀐 동작대로 (칸을 고르지 않고 화면 가운데에 넣어 어디든 옮김, 도구 줄 대신 Delete로 빼기)
-            ["번역본 화면 가운데에 넣음 · 끌어서 어디든 이동, 모서리·변으로 크기 조절, 누르고 Delete로 빼기", "Word·PDF에 화면과 같은 자리로 포함 · 원본에 없는 인증 마크는 회사 규정 확인"]
+            ["넣은 뒤 끌어서 옮기고, 모서리로 크기 조절, Delete로 삭제", "미리보기에 보이는 자리 그대로 PDF·Word에 들어감"]
         ).map((line) => (
           <li key={line}>{line}</li>
         ))}
@@ -825,21 +889,51 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void upload(file);
+            if (file) upload(file);
           }}
         />
         <button type="button" className={styles.button} disabled={busy} onClick={() => file_ref.current?.click()}>
-          {busy ? "이미지 읽는 중…" : "새 이미지 올리기"}
+          {draft ? "다른 이미지 올리기" : "새 이미지 올리기"}
         </button>
         <label className={styles.seal_register}>
           <input type="checkbox" checked={register} onChange={(event) => set_register(event.target.checked)} />
           자주 쓰는 이미지로 등록 (회사 직인·로고 등)
         </label>
-        <label className={styles.seal_register} title="스캔·캡처한 서명·직인의 흰(종이) 바탕을 투명하게 바꿉니다. 이 브라우저 안에서만 처리합니다. 흰 부분이 있는 로고는 끄고 넣으세요.">
-          <input type="checkbox" checked={clear_white} onChange={(event) => set_clear_white(event.target.checked)} />
-          흰 배경 투명하게
-        </label>
       </div>
+      {draft && (
+        <div className={styles.seal_crop}>
+          <p className={styles.seal_crop_hint}>
+            {auto ? "서명·직인만 남긴 결과 (맞으면 넣기)" : crop ? "고른 부분만 넣음" : "서명·직인 부분만 끌어서 고르기 (고르지 않으면 그림 전체)"}
+            {auto ? (
+              <button type="button" className={styles.seal_crop_reset} onClick={() => set_auto(null)}>
+                원본으로
+              </button>
+            ) : (
+              <button type="button" className={styles.seal_crop_auto} disabled={busy} onClick={() => void keep_only()} title="배경과 서명이 아닌 것(볼펜·그림자 등)을 지우고 서명·직인만 남깁니다. 결과를 보고 넣을 수 있습니다. 이 브라우저 안에서만 처리합니다.">
+                {busy ? "찾는 중…" : "서명만 남기기"}
+              </button>
+            )}
+            {crop && !auto && (
+              <button type="button" className={styles.seal_crop_reset} onClick={() => set_crop(null)}>
+                선택 지우기
+              </button>
+            )}
+          </p>
+          <div className={styles.seal_crop_box} data-auto={auto ? "" : undefined} onPointerDown={crop_down} onPointerMove={crop_move} onPointerUp={crop_up} onPointerCancel={crop_up}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- 방금 올린 파일의 미리보기(object URL) 또는 서명만 남긴 결과(data URL) */}
+            <img src={auto ? auto.data_url : draft.url} alt={auto ? "서명만 남긴 결과" : "올린 이미지 미리보기"} draggable={false} />
+            {crop && !auto && <span className={styles.seal_crop_pick} style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.width * 100}%`, height: `${crop.height * 100}%` }} />}
+          </div>
+          <div className={styles.seal_crop_actions}>
+            <button type="button" className={styles.button} disabled={busy} onClick={() => { set_auto(null); set_draft(null); }}>
+              취소
+            </button>
+            <button type="button" className={`${styles.button} ${styles.button_primary}`} disabled={busy} onClick={() => void insert()}>
+              {busy ? "이미지 읽는 중…" : "넣기"}
+            </button>
+          </div>
+        </div>
+      )}
       {error && (
         <p className={styles.alert} role="alert">
           {error}

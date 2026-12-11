@@ -1235,6 +1235,9 @@
   right: .25rem;
   width: 1.375rem;
   height: 1.375rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid var(--color_border);
   border-radius: 999px;
   background: var(--color_surface);
@@ -1896,6 +1899,8 @@
 .check_help_row b[data-tone="red"] { background: #fdecea; color: #b42318; }
 .check_help_row b[data-tone="amber"] { background: #fff4e0; color: #a15c00; }
 .check_help_row b[data-tone="green"] { background: #e9f6ed; color: #1e7a3c; }
+/* 회색 범위 안내(.check_scope: '이미지 원본: …'·'N쪽 이미지: …'·'폴란드어: 판정은 …')의 뜻 (2026-12-11 담당자 요청 — 색 뜻 풍선에 회색이 없었음) */
+.check_help_row b[data-tone="gray"] { background: #f1f4f8; color: #64748b; }
 
 .check_help_foot {
   margin-top: .125rem;
@@ -5531,4 +5536,161 @@ html:has(.dialog[open]) {
   padding: 0;
   background: none;
   font-size: 9.5pt;
+}
+
+/* 이미지 창 미리보기: 올린 그림에서 서명·직인 부분만 끌어 고르기 (2026-12-11 담당자 요청) */
+.seal_crop {
+  display: grid;
+  gap: .5rem;
+  justify-items: start;
+}
+
+.seal_crop_hint {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  color: var(--color_muted);
+  font-size: .75rem;
+}
+
+.seal_crop_reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color_muted);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* 상자 크기 = 그림 크기 (고른 자리를 그림 비율로 읽으므로). 고른 부분 밖은 어둡게 */
+.seal_crop_box {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  max-width: 100%;
+  border: 1px solid var(--color_border);
+  border-radius: 6px;
+  line-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.seal_crop_box img {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  pointer-events: none;
+}
+
+.seal_crop_pick {
+  position: absolute;
+  border: 2px solid var(--color_primary);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / .4);
+  pointer-events: none;
+}
+
+/* 서명만 남기기: 누르는 곳임이 보이게 초록 글 단추, 결과는 투명한 곳이 보이게 바둑판 바탕 */
+.seal_crop_auto {
+  padding: .15rem .55rem;
+  border: 1px solid var(--color_primary);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--color_primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seal_crop_auto:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+.seal_crop_box[data-auto] {
+  background: repeating-conic-gradient(#e8eaed 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+  cursor: default;
+}
+
+.seal_crop_actions {
+  display: flex;
+  gap: .5rem;
+  justify-self: end;
+}
+
+/* PDF 미리보기의 떠 있는 이미지 층 (2026-12-11 담당자 요청 — 이미지는 미리보기에서만 넣고 옮김): 종이 위에 PDF와 같은 자리·크기로 그리고,
+   누르면 초록 테두리와 손잡이(모서리 넷 = 비율 그대로, 오른쪽 변 = 가로, 아래 변 = 세로) */
+.preview_drop {
+  outline: none;
+}
+
+.preview_image {
+  position: absolute;
+  z-index: 2;
+  cursor: move;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.preview_image[data-fixed] {
+  cursor: default;
+  pointer-events: none;
+}
+
+.preview_image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.preview_image:hover,
+.preview_image:focus-visible {
+  box-shadow: 0 0 0 1px rgb(30 122 60 / .45);
+}
+
+.preview_image[data-selected] {
+  box-shadow: 0 0 0 1.5px var(--color_primary);
+}
+
+.preview_grip {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color_primary);
+  border-radius: 2px;
+  background: #fff;
+}
+
+.preview_grip[data-grip="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
+.preview_grip[data-grip="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
+.preview_grip[data-grip="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.preview_grip[data-grip="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.preview_grip[data-grip="e"] { top: calc(50% - 5px); right: -5px; cursor: ew-resize; }
+.preview_grip[data-grip="s"] { bottom: -5px; left: calc(50% - 5px); cursor: ns-resize; }
+
+/* 편집 화면의 떠 있는 이미지는 보이기만 (옮기기는 PDF 미리보기에서). 아래 글을 누를 수 있게 통과 */
+.free_layer[data-static] {
+  pointer-events: none;
+}
+
+/* [PDF 미리보기] 뒤에 붙는 글 (2026-12-11 담당자 요청): 없으면 회색 '· 서명·직인 넣기'(단추 이름의 일부처럼),
+   들어가 있으면 '모두 일치'와 같은 옅은 초록 이름표 '✓ 서명·직인 N' — 세로선으로 나누면 탭 두 개처럼 보여 상태 표시로 읽히지 않았음 */
+.preview_toggle_more {
+  margin-left: .3125rem;
+  color: var(--color_muted);
+  font-weight: 500;
+}
+
+.preview_toggle_more[data-has] {
+  margin-left: .4375rem;
+  padding: .0625rem .4375rem;
+  border-radius: 999px;
+  background: #e9f6ed;
+  color: #1e7a3c;
+  font-size: .75rem;
+  font-weight: 700;
 }

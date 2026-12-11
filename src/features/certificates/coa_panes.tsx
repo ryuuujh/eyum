@@ -2,8 +2,8 @@
 
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
-import { column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset_limit_mm, image_place, signature_image_mm, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SealDialog, SignatureLine, pdf_spot, remember_view_nudge, text_origin, view_only_plain, type ImageSize } from "./coa_seal_picker";
 import { fill_scale, page_cuts, preview_pages, type PageCut } from "./coa_page_lines";
 import { image_file_of, read_seal_image, SealError } from "./coa_seal";
@@ -463,6 +463,8 @@ function FitImage({ url, title, zoom }: { url: string; title: string; zoom: numb
 const a4_px = 794; // 210mm (96dpi)
 const a4_height_px = 1123; // 297mm
 const print_page_gap = 12;
+// 쪽 본문 높이: 297mm − 위·아래 여백 15mm씩. 마지막 쪽은 글이 끝난 아래도 종이 끝까지 보인다 (글 아래에 놓은 서명·직인 이미지가 잘리지 않게, 2026-12-11)
+const print_body_px = ((297 - 30) * 96) / 25.4;
 
 // Word·Excel 원본을 A4 종이 모양으로 (2026-12-11 담당자 요청 — "별로면 다시 삭제할 거야"라 시험 삼아 넣음).
 // 빼려면 source_paper_mimes를 빈 배열로 하거나, 이 컴포넌트와 원본 칸의 SourcePaper 줄, coa.module.css의 .source_paper 묶음을 지운다.
@@ -482,7 +484,25 @@ function SourcePaper({ zoom, children }: { zoom: number; children: ReactNode }) 
   );
 }
 
-function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string; zoom: number }) {
+/** 미리보기 안 칸 자리 (인쇄용 문서 px, 96dpi): 떠 있는 이미지의 기준점 = 칸 글이 시작하는 왼쪽 위 (print_html의 .ink_host와 같은 자리) */
+type PreviewHost = { id: string; left: number; top: number; bottom: number };
+type PreviewRect = { left: number; top: number; width: number; height: number };
+type PreviewGrip = "move" | "nw" | "ne" | "sw" | "se" | "e" | "s";
+const preview_grips: Exclude<PreviewGrip, "move">[] = ["nw", "ne", "sw", "se", "e", "s"];
+const preview_px_per_mm = 96 / 25.4;
+const free_image_of = (block: DocBlock) => {
+  const image = block_image_of(block);
+  return image && image_place(block, image) === "free" ? image : null;
+};
+
+// 떠 있는 이미지는 PDF 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청 — 편집 화면은 글 폭·줄바꿈이 PDF와 달라, 거기서 놓은 자리를
+// 계산으로 PDF에 옮기면 문서에 따라 서명 줄에서 벗어났음. 미리보기는 내려받을 PDF 그대로라 보이는 자리가 곧 결과).
+// - 인쇄용 문서는 떠 있는 이미지를 빼고 그리고(이미지는 칸 자리를 차지하지 않아 글 자리는 같다), 이미지는 그 위 층에 같은 계산
+//   (칸 글 시작점 + 옮긴 mm × 쪽 채우기 배율)으로 그린다 — 옮겨도 문서를 다시 읽지 않아 깜빡이지 않는다
+// - 누르면 선택, 끌어 옮기기, 모서리(비율 그대로)·오른쪽 변(가로)·아래 변(세로)으로 크기, Delete로 빼기, 화살표 1mm(Shift 5mm)
+// - 놓으면 그림과 세로로 가장 많이 겹치는 칸(이미지가 없는 칸)에 다시 붙인다 — 글을 고쳐 줄이 밀려도 그 줄을 따라가게
+// pending: 이미지 창·붙여넣기로 받은 이미지 → 보이는 쪽 가운데에 넣는다
+function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_note }: { blocks: DocBlock[]; lang: string; zoom: number; on_change?: (blocks: DocBlock[]) => void; pending?: SignatureImage | null; on_placed?: () => void; on_note?: (note: string) => void }) {
   const { ref, width } = useBoxSize<HTMLDivElement>();
   const frame = useRef<HTMLIFrameElement>(null);
   // 원본 쪽 채우기 배율 (2026-12-11 담당자 요청): 내려받을 PDF와 같게 미리보기에도. 재는 동안은 앞 배율로
@@ -496,16 +516,46 @@ function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string
       live = false;
     };
   }, [blocks, lang]);
-  const html = useMemo(() => print_html({ blocks, file_base: "PDF 미리보기", target_lang: lang, size_scale }), [blocks, lang, size_scale]);
+  // 칸마다 data-b로 감싼 문서(모양은 같음)로 그려 칸 자리를 잰다. 떠 있는 이미지만 바뀌면 글자가 같은 문서라 틀을 다시 읽지 않는다
+  const html = useMemo(
+    () =>
+      print_html(
+        {
+          blocks: blocks.map((block) => {
+            if (!free_image_of(block)) return block;
+            const rest = { ...block };
+            delete rest.image;
+            return rest;
+          }),
+          file_base: "PDF 미리보기",
+          target_lang: lang,
+          size_scale,
+        },
+        true,
+      ),
+    [blocks, lang, size_scale],
+  );
   const [content_height, set_content_height] = useState(a4_height_px);
   const [paged, set_paged] = useState<{ top: number; pages: { from: number; to: number }[] } | null>(null);
+  const [layout, set_layout] = useState<{ hosts: PreviewHost[]; s: number } | null>(null);
   const measure = () => {
     const doc = frame.current?.contentDocument;
-    if (!doc?.documentElement) return;
+    const view = doc?.defaultView;
+    if (!doc?.documentElement || !view) return;
     doc.documentElement.style.overflow = "hidden";
     set_content_height(Math.max(a4_height_px, doc.documentElement.scrollHeight));
     void preview_pages(doc).then((next) => {
       if (next && next.pages.length) set_paged(next);
+      if (!doc.defaultView) return;
+      // 칸 글이 시작하는 자리: 칸 위 빈 줄·쪽 나누기·가로선은 뺀다 (coa_page_lines save_geometry와 같은 기준)
+      const hosts = Array.from(doc.querySelectorAll<HTMLElement>("[data-b]")).flatMap((wrap): PreviewHost[] => {
+        const rects = Array.from(wrap.children)
+          .filter((child) => !child.matches(".space_lines, .page_break, hr.rule"))
+          .map((part) => part.getBoundingClientRect());
+        if (!rects.length) return [];
+        return [{ id: wrap.dataset.b ?? "", left: Math.min(...rects.map((rect) => rect.left)), top: Math.min(...rects.map((rect) => rect.top)) + view.scrollY, bottom: Math.max(...rects.map((rect) => rect.bottom)) + view.scrollY }];
+      });
+      set_layout({ hosts, s: parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue("--s")) || 1 });
     });
   };
   const scale = width ? (Math.min(width - page_gap * 2, max_sheet) / a4_px) * zoom : 0;
@@ -513,10 +563,222 @@ function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string
   // 글을 고치면 앞 쪽 나눔대로 다시 그리고, 첫 쪽 틀이 다시 열리면 새로 잰다 (한 장으로 돌아갔다 오며 깜빡이지 않게)
   const pages = paged ? paged.pages : null;
   const sheet_width = Math.round(a4_px * scale);
+
+  // ---- 떠 있는 이미지 층 ----
+  const unit = preview_px_per_mm * (layout?.s ?? 1);
+  const images = blocks.flatMap((block) => {
+    const image = free_image_of(block);
+    const host = image && layout?.hosts.find((item) => item.id === block.id);
+    if (!image || !host) return [];
+    const mm = signature_image_mm(image);
+    const offset = image_offset(image);
+    return [{ id: block.id, image, rect: { left: host.left + offset.x * unit, top: host.top + offset.y * unit, width: mm.width * unit, height: mm.height * unit } as PreviewRect }];
+  });
+  const [selected, set_selected] = useState<string | null>(null);
+  const [live, set_live] = useState<{ id: string; rect: PreviewRect } | null>(null);
+  // rect: 끄는 중의 자리 — 놓는 순간에는 화면 상태(live)가 마지막 움직임을 아직 못 받았을 수 있어 여기 값을 쓴다
+  const drag = useRef<{ id: string; grip: PreviewGrip; x: number; y: number; from: PreviewRect; moved: boolean; rect: PreviewRect } | null>(null);
+  const round = (value: number) => Math.round(value * 10) / 10;
+  // 놓은 뒤 다른 칸에 붙으면 그 그림이 새로 그려져 초점을 잃는다 → 다시 초점을 줘 Delete·화살표가 이어서 먹게
+  const focus_next = useRef<{ id: string; tries: number } | null>(null);
+  useEffect(() => {
+    const want = focus_next.current;
+    if (!want) return;
+    // 새 칸에 붙은 그림은 문서가 바뀐 뒤에야 그려진다 — 그려질 때까지 몇 번 기다린다 (문서와 선택이 따로 그려질 수 있음)
+    const box = Array.from(ref.current?.querySelectorAll<HTMLElement>("[data-preview-image]") ?? []).find((el) => el.dataset.previewImage === want.id);
+    if (!box) {
+      want.tries += 1;
+      if (want.tries > 20) focus_next.current = null;
+      return;
+    }
+    focus_next.current = null;
+    box.focus({ preventScroll: true });
+  });
+  const select = (id: string) => {
+    focus_next.current = { id, tries: 0 };
+    set_selected(id);
+  };
+  /** 그림 자리(문서 px)가 붙을 칸과 그 칸에서 옮긴 mm. own = 지금 붙어 있는 칸(그 칸에는 다시 붙을 수 있다) */
+  const spot_of = (rect: PreviewRect, own: string | null) => {
+    if (!layout) return null;
+    const bottom = rect.top + rect.height;
+    const middle = rect.top + rect.height / 2;
+    const free = layout.hosts
+      .filter((host) => host.id === own || !block_image_of(blocks.find((block) => block.id === host.id) ?? { id: "", kind: "paragraph", source: "", target: "" }))
+      .map((host) => ({ host, overlap: Math.max(0, Math.min(bottom, host.bottom) - Math.max(rect.top, host.top)), gap: middle < host.top ? host.top - middle : middle > host.bottom ? middle - host.bottom : 0 }))
+      .sort((a, b) => b.overlap - a.overlap || a.gap - b.gap);
+    for (const { host } of free) {
+      const x_mm = round((rect.left - host.left) / unit);
+      const y_mm = round((rect.top - host.top) / unit);
+      if (Math.abs(x_mm) <= image_offset_limit_mm && Math.abs(y_mm) <= image_offset_limit_mm) return { id: host.id, x_mm, y_mm };
+    }
+    return null;
+  };
+  /** 그림을 rect 자리·크기로 (from = 지금 붙은 칸, 새 이미지면 null). sized = 크기도 바꿈(free = 가로·세로 따로) */
+  const put = (from: string | null, image: SignatureImage, rect: PreviewRect, sized: "ratio" | "free" | null) => {
+    const spot = spot_of(rect, from);
+    if (!spot || !on_change) return null;
+    const next: SignatureImage = { ...image, position: "free" };
+    delete next.align;
+    delete next.offset_x_mm;
+    delete next.offset_y_mm;
+    if (spot.x_mm) next.offset_x_mm = spot.x_mm;
+    if (spot.y_mm) next.offset_y_mm = spot.y_mm;
+    if (sized) {
+      next.width_mm = round(rect.width / unit);
+      if (sized === "free" || image.height_mm !== undefined) next.height_mm = round(rect.height / unit);
+    }
+    on_change(
+      blocks.map((block) => {
+        if (block.id === spot.id) return { ...block, image: next };
+        if (block.id !== from) return block;
+        const rest = { ...block };
+        delete rest.image;
+        return rest;
+      }),
+    );
+    return spot.id;
+  };
+  const remove = (id: string) => {
+    on_change?.(
+      blocks.map((block) => {
+        if (block.id !== id) return block;
+        const rest = { ...block };
+        delete rest.image;
+        return rest;
+      }),
+    );
+    set_selected(null);
+  };
+  const grip_rect = (grip: PreviewGrip, from: PreviewRect, dx: number, dy: number): PreviewRect => {
+    if (grip === "move") return { ...from, left: from.left + dx, top: from.top + dy };
+    const min_w = signature_width_range.min * unit;
+    const max_w = signature_width_range.max * unit;
+    const min_h = signature_height_range.min * unit;
+    const max_h = signature_height_range.max * unit;
+    const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+    if (grip === "e") return { ...from, width: clamp(from.width + dx, min_w, max_w) };
+    if (grip === "s") return { ...from, height: clamp(from.height + dy, min_h, max_h) };
+    // 모서리: 비율 그대로, 누른 모서리의 반대쪽 모서리는 제자리
+    const ratio = from.height / from.width;
+    const wide = clamp(from.width + (grip === "nw" || grip === "sw" ? -dx : dx), Math.max(min_w, min_h / ratio), Math.min(max_w, max_h / ratio));
+    const high = wide * ratio;
+    return { left: grip === "nw" || grip === "sw" ? from.left + from.width - wide : from.left, top: grip === "nw" || grip === "ne" ? from.top + from.height - high : from.top, width: wide, height: high };
+  };
+  const down = (event: ReactPointerEvent<HTMLElement>, id: string, grip: PreviewGrip, from: PreviewRect) => {
+    if (event.button !== 0 || !on_change) return;
+    event.preventDefault();
+    event.stopPropagation();
+    (event.currentTarget.closest<HTMLElement>("[data-preview-image]") ?? event.currentTarget).focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    set_selected(id);
+    drag.current = { id, grip, x: event.clientX, y: event.clientY, from, moved: false, rect: from };
+  };
+  const move = (event: ReactPointerEvent<HTMLElement>) => {
+    const now = drag.current;
+    if (!now || !scale) return;
+    const dx = (event.clientX - now.x) / scale;
+    const dy = (event.clientY - now.y) / scale;
+    if (!now.moved && Math.abs(dx) + Math.abs(dy) < 2 / scale) return;
+    now.moved = true;
+    now.rect = grip_rect(now.grip, now.from, dx, dy);
+    set_live({ id: now.id, rect: now.rect });
+  };
+  const up = () => {
+    const now = drag.current;
+    drag.current = null;
+    set_live(null);
+    if (!now || !now.moved) return;
+    const item = images.find((entry) => entry.id === now.id);
+    if (!item) return;
+    const id = put(now.id, item.image, now.rect, now.grip === "move" ? null : now.grip === "e" || now.grip === "s" ? "free" : "ratio");
+    if (id) select(id);
+    else on_note?.("이미지를 놓을 자리가 없습니다 — 다른 이미지가 없는 줄 근처에 놓아 주세요");
+  };
+  const key = (event: ReactKeyboardEvent<HTMLElement>, id: string, image: SignatureImage, rect: PreviewRect) => {
+    if (event.key === "Escape") return set_selected(null);
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      return remove(id);
+    }
+    const step = (event.shiftKey ? 5 : 1) * unit;
+    const by = event.key === "ArrowLeft" ? [-step, 0] : event.key === "ArrowRight" ? [step, 0] : event.key === "ArrowUp" ? [0, -step] : event.key === "ArrowDown" ? [0, step] : null;
+    if (!by) return;
+    event.preventDefault();
+    const next = put(id, image, { ...rect, left: rect.left + by[0], top: rect.top + by[1] }, null);
+    if (next) select(next);
+  };
+  // 다른 곳을 누르면 선택 풀림
+  useEffect(() => {
+    if (!selected) return;
+    const away = (event: PointerEvent) => {
+      if ((event.target as HTMLElement | null)?.closest?.("[data-preview-image]")) return;
+      focus_next.current = null;
+      set_selected(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [selected]);
+  // 새 이미지: 지금 보이는 쪽의 가운데에
+  useEffect(() => {
+    const root = ref.current;
+    if (!pending || !layout || !scale || !root || !on_change) return;
+    const view = root.closest<HTMLElement>(`.${styles.pane_body}`) ?? root.parentElement ?? root;
+    const seen = view.getBoundingClientRect();
+    const middle = (seen.top + seen.bottom) / 2;
+    const sheets = Array.from(root.querySelectorAll<HTMLElement>("[data-preview-from]")).map((el) => ({ from: Number(el.dataset.previewFrom) || 0, box: el.getBoundingClientRect() }));
+    const sheet = sheets.find((item) => middle >= item.box.top && middle <= item.box.bottom) ?? sheets.sort((a, b) => Math.abs((a.box.top + a.box.bottom) / 2 - middle) - Math.abs((b.box.top + b.box.bottom) / 2 - middle))[0];
+    if (sheet) {
+      const mm = signature_image_mm(pending);
+      const size = { width: mm.width * unit, height: mm.height * unit };
+      const y = Math.min(Math.max(middle, sheet.box.top), sheet.box.bottom);
+      const rect = { left: Math.max(0, (a4_px - size.width) / 2), top: Math.max(sheet.from, sheet.from + (y - sheet.box.top) / scale - size.height / 2), ...size };
+      const base = { ...pending };
+      delete base.offset_x_mm;
+      delete base.offset_y_mm;
+      const id = put(null, base, rect, null);
+      if (id) {
+        select(id);
+        on_note?.("");
+      } else on_note?.("이미지를 더 넣을 자리가 없습니다 — 있는 이미지를 누르고 Delete로 뺀 뒤 넣으세요");
+    }
+    on_placed?.();
+    // pending이 생겼을 때 한 번만 (그때의 칸 자리·배율로)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, layout, scale]);
+
+  /** 한 쪽(문서 높이 from부터 보이는 창) 위의 이미지 층 */
+  const layer = (from: number) =>
+    images.map(({ id, image, rect }) => {
+      const shown = live?.id === id ? live.rect : rect;
+      const on = selected === id;
+      return (
+        <div
+          key={id}
+          className={styles.preview_image}
+          data-preview-image={id}
+          data-selected={on ? "" : undefined}
+          data-fixed={on_change ? undefined : ""}
+          tabIndex={on_change ? 0 : undefined}
+          role={on_change ? "button" : undefined}
+          aria-label={on_change ? `이미지${image.name ? `: ${image.name}` : ""} — 끌어서 옮기기, 모서리로 크기, Delete로 빼기` : undefined}
+          style={{ left: `${shown.left * scale}px`, top: `${(shown.top - from) * scale}px`, width: `${shown.width * scale}px`, height: `${shown.height * scale}px` }}
+          onPointerDown={(event) => down(event, id, "move", rect)}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onKeyDown={(event) => key(event, id, image, rect)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- 번역본에 넣은 data URL 이미지 */}
+          <img src={image.data_url} alt="" draggable={false} />
+          {on && on_change && preview_grips.map((grip) => <span key={grip} className={styles.preview_grip} data-grip={grip} onPointerDown={(event) => down(event, id, grip, rect)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />)}
+        </div>
+      );
+    });
   return (
     <div ref={ref} className={styles.print_preview}>
       {scale > 0 && !pages && (
-        <div className={styles.print_sheet} style={{ width: `${sheet_width}px`, height: `${Math.round(content_height * scale)}px` }}>
+        <div className={styles.print_sheet} data-preview-from={0} style={{ width: `${sheet_width}px`, height: `${Math.round(content_height * scale)}px` }}>
           <iframe
             ref={frame}
             srcDoc={html}
@@ -525,6 +787,7 @@ function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string
             tabIndex={-1}
             style={{ width: `${a4_px}px`, height: `${content_height}px`, transform: `scale(${scale})` }}
           />
+          {layer(0)}
         </div>
       )}
       {scale > 0 &&
@@ -532,7 +795,7 @@ function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string
         paged &&
         pages.map((page, index) => (
           <div key={index} className={styles.print_sheet} style={{ width: `${sheet_width}px`, height: `${Math.round(a4_height_px * scale)}px`, marginBottom: index < pages.length - 1 ? `${print_page_gap}px` : undefined }} aria-label={`${index + 1}쪽`}>
-            <div className={styles.print_clip} style={{ top: `${paged.top * scale}px`, height: `${Math.max(0, page.to - page.from) * scale}px` }}>
+            <div className={styles.print_clip} data-preview-from={page.from} style={{ top: `${paged.top * scale}px`, height: `${(index === pages.length - 1 ? print_body_px : Math.max(0, page.to - page.from)) * scale}px` }}>
               <iframe
                 ref={index === 0 ? frame : undefined}
                 srcDoc={html}
@@ -541,6 +804,7 @@ function PrintPreview({ blocks, lang, zoom }: { blocks: DocBlock[]; lang: string
                 tabIndex={-1}
                 style={{ width: `${a4_px}px`, height: `${content_height}px`, transform: `scale(${scale}) translateY(${-page.from}px)` }}
               />
+              {layer(page.from)}
             </div>
           </div>
         ))}
@@ -2300,7 +2564,10 @@ export function TranslationPane({
   // 펜·이미지를 시작할 곳이 없었다. 맨 위에서 켜고, 이미지는 마지막으로 누른 칸(표는 그 표)에 넣는다 — 넣은 뒤 끌어서 옮긴다
   const last_at = useRef<string | null>(null);
   // 이미지를 넣을 칸과 그 칸 왼쪽 위에서 잰 화면 가운데 자리(mm) — 칸은 담당자가 고르지 않고 화면 가운데 칸
-  const [image_for, set_image_for] = useState<{ id: string; x_mm: number; y_mm: number } | null>(null);
+  // 이미지는 PDF 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청): [+ 이미지]·붙여넣기·끌어 놓기 모두 미리보기 안에서만, 보이는 쪽 가운데에.
+  // 편집 화면에는 [+ 이미지]가 없고 붙여넣기·끌어 놓기는 안내만 한다
+  const [image_dialog, set_image_dialog] = useState(false);
+  const [pending_image, set_pending_image] = useState<SignatureImage | null>(null);
   const [tool_note, set_tool_note] = useState("");
   useEffect(() => {
     if (!tool_note) return;
@@ -2309,18 +2576,12 @@ export function TranslationPane({
   }, [tool_note]);
   // 맨 위 [굵게] 단추는 2026-12-11 담당자 요청으로 뺌 (같은 날 넣었던 것). AI가 정한 줄 굵기 표시·Word·PDF 출력은 그대로
   // 맨 위 [+ 이미지] (2026-12-10 담당자 요청 — 칸을 고르지 않고): 번역본 화면 가운데에 떠 있는 이미지로 넣고, 끌어서 아무 데나 옮긴다
+  const image_in_preview_note = "서명·직인은 [PDF 미리보기]에서 넣을 수 있습니다";
+  // 들어가 있는 서명·직인(떠 있는 이미지) 수 — 편집 화면에는 그리지 않고 머리줄 단추에 수로 알린다
+  const seal_count = blocks.filter((block) => free_image_of(block)).length;
   const top_image = () => {
-    const doc = pane_el?.querySelector<HTMLElement>("[data-doc]");
-    const view = doc?.closest<HTMLElement>(`.${styles.pane_body}`) ?? doc?.parentElement;
-    if (!doc || !view) return;
-    const seen = view.getBoundingClientRect();
-    const box = doc.getBoundingClientRect();
-    const x = (Math.max(seen.left, box.left) + Math.min(seen.right, box.right)) / 2;
-    const y = (Math.max(seen.top, box.top) + Math.min(seen.bottom, box.bottom)) / 2;
-    const spot = spot_at(new DOMRect(x, y, 0, 0), null);
-    if (!spot) return set_tool_note("이미지를 더 넣을 자리가 없습니다 — 있는 이미지를 누르고 Delete로 뺀 뒤 넣으세요");
     set_tool_note("");
-    set_image_for(spot);
+    set_image_dialog(true);
   };
   const write_ink = (id: string, strokes: InkStroke[]) => {
     const next = latest_blocks.current.map((block) => {
@@ -2412,25 +2673,36 @@ export function TranslationPane({
       }),
     );
   };
-  // 붙여 넣거나 끌어 놓은 이미지 파일 → 떠 있는 이미지 (이미지 창 올리기와 같은 처리: 긴 변 600px로 줄임. '자주 쓰는 이미지'에는 등록하지 않음).
-  // rect_of(그림 폭 px, 높이 px) = 그림을 둘 화면 자리(왼쪽 위). 그 아래 이미지 없는 칸에 붙인다
-  // clear_white: 흰 배경을 투명하게. Ctrl+V는 원본 그대로(2026-12-11 담당자 요청 — 캡처 그림의 흰 바탕까지 지워져서), 끌어 놓기는 투명하게
-  const paste_image = async (file: File, rect_of: (width_px: number, height_px: number) => DOMRect, clear_white: boolean) => {
+  // (미리보기에서) 붙여 넣거나 끌어 놓은 이미지 파일 → 보이는 쪽 가운데에 떠 있는 이미지로
+  // (이미지 창 올리기와 같은 처리: 긴 변 600px로 줄임. '자주 쓰는 이미지'에는 등록하지 않음)
+  // clear_white: 흰 배경을 투명하게. Ctrl+V는 원본 그대로(2026-12-11 담당자 요청 — 캡처 그림의 흰 바탕까지 지워져서), 끌어 놓기도 원본 그대로(같은 날 담당자 요청 — '흰 배경 투명하게'를 빼고 배경 지우기는 [서명만 남기기] 하나로)
+  const paste_image = async (file: File, clear_white: boolean) => {
     let picked: SignatureImage;
     try {
       picked = await read_seal_image(file, { clear_white });
     } catch (failure) {
       return set_tool_note(failure instanceof SealError ? failure.message : "이미지를 넣지 못했습니다.");
     }
-    const mm = signature_image_mm(picked);
-    const px_per_mm = (96 / 25.4) * doc_zoom;
-    const spot = spot_at(rect_of(mm.width * px_per_mm, mm.height * px_per_mm), null);
-    if (!spot) return set_tool_note("이미지를 넣을 자리가 없습니다 — 이미지가 없는 줄 근처에 넣거나, 있는 이미지를 누르고 Delete로 뺀 뒤 넣으세요");
     set_tool_note("");
-    const image: SignatureImage = { ...picked, position: "free", ...(spot.x_mm ? { offset_x_mm: spot.x_mm } : {}), ...(spot.y_mm ? { offset_y_mm: spot.y_mm } : {}) };
-    // 이미지를 읽는 동안 고친 글이 있어도 지워지지 않게 가장 최근 문서에 넣는다
-    on_change(latest_blocks.current.map((block) => (block.id === spot.id ? { ...block, image } : block)));
+    set_pending_image({ ...picked, position: "free" });
   };
+  // 미리보기에서는 어디를 누른 상태든 Ctrl+V로 받는다 (미리보기에는 글 칸이 없어 초점이 문서 밖에 있음). 이미지 창이 열려 있으면 창이 받는다
+  const paste_ref = useRef(paste_image);
+  useLayoutEffect(() => {
+    paste_ref.current = paste_image;
+  });
+  useEffect(() => {
+    if (!preview || image_dialog) return;
+    const on_paste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || (event.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return;
+      const file = image_file_of(event.clipboardData);
+      if (!file) return;
+      event.preventDefault();
+      void paste_ref.current(file, false);
+    };
+    document.addEventListener("paste", on_paste);
+    return () => document.removeEventListener("paste", on_paste);
+  }, [preview, image_dialog]);
   const set_image = (id: string, image: SignatureImage | null) =>
     on_change(
       blocks.map((block) => {
@@ -2563,6 +2835,9 @@ export function TranslationPane({
             </span>
             <span className={styles.check_help_row}>
               <b data-tone="green">모두 일치</b>원본과 값이 모두 같음
+            </span>
+            <span className={styles.check_help_row}>
+              <b data-tone="gray">회색 글</b>원본이 그림·스캔인 곳 (직접 확인)
             </span>
             <span className={styles.check_help_foot}>판정(음성·적합 등)은 [한국어 뜻]으로 직접 확인</span>
           </>
@@ -2756,28 +3031,49 @@ export function TranslationPane({
       extra={
         blocks.length ? (
           <>
-            <button
-              type="button"
-              className={styles.preview_toggle}
-              aria-pressed={preview}
-              onClick={() => {
-                set_pen(null);
-                set_preview((value) => !value);
-              }}
-              title={preview ? "PDF 미리보기 중 — 다시 누르면 편집 화면으로 돌아갑니다" : "내려받을 PDF와 같은 모양으로 봅니다 (원문·한국어 줄과 대조 표시는 빠짐)"}
-            >
-              {/* 켜져 있어도 이름은 'PDF 미리보기'(눌린 모양으로 켜짐 표시), 아래 안내 띠는 없앰 (2026-12-10 담당자 요청) */}
-              PDF 미리보기
-            </button>
-            {!preview && (<>
-            {/* [✎ 펜]은 2026-12-11 담당자 요청으로 뺌. 예전에 그린 획은 화면·내보낸 파일에 그대로 */}
+            {/* 편집 화면에는 [PDF 미리보기]만, [+ 이미지]는 미리보기 안에서만 (2026-12-11 담당자 요청 — 편집 화면에서는 이미지를 못 넣게) */}
             {/* 안내는 버튼 아래에 띄운다: 머리줄 안에 글로 넣으면 줄이 넘쳐 [원문 표시] 등이 세로로 꺾였다 (2026-12-09 담당자 요청) */}
             <span className={styles.tool_anchor}>
-              <button type="button" className={styles.preview_toggle} onClick={top_image} title="이미지 넣기 — 직인·서명·로고·인증 마크 등. 화면 가운데에 들어가고, 끌어서 칸과 상관없이 아무 데나 옮기고 모서리로 크기를 바꿉니다">
-                + 이미지
+              <button
+                type="button"
+                className={styles.preview_toggle}
+                aria-pressed={preview}
+                onClick={() => {
+                  set_pen(null);
+                  set_tool_note("");
+                  set_image_dialog(false);
+                  set_pending_image(null);
+                  set_preview((value) => !value);
+                }}
+                title={preview ? "PDF 미리보기 중 — 다시 누르면 편집 화면으로 돌아갑니다" : "내려받을 PDF와 같은 모양으로 봅니다 (원문·한국어 줄과 대조 표시는 빠짐). 서명·직인 이미지는 여기서 넣고 옮기며, 편집 화면에는 보이지 않습니다"}
+              >
+                {/* 켜져 있어도 이름은 'PDF 미리보기'(눌린 모양으로 켜짐 표시), 아래 안내 띠는 없앰 (2026-12-10 담당자 요청) */}
+                {/* 편집 화면에서는 뒤에 '· 서명·직인 넣기'(회색 글), 들어가 있으면 초록 이름표 '✓ 서명·직인 N'을 붙인다 (세로선으로 나누면 탭 두 개처럼 보여 뺌) (2026-12-11 담당자 요청 — 어디서 넣는지,
+                    들어가 있는지가 이름만으로 보이게. 편집 화면에는 서명·직인 이미지를 그리지 않음). 미리보기에서는 옆에 [+ 서명·직인]이 있어 붙이지 않는다 */}
+                PDF 미리보기
+                {!preview && <span className={styles.preview_toggle_more} data-has={seal_count ? "" : undefined}>{seal_count ? `✓ 서명·직인 ${seal_count}` : "· 서명·직인 넣기"}</span>}
               </button>
-              {tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
+              {!preview && tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
             </span>
+            {preview && (
+              <span className={styles.tool_anchor}>
+                <button type="button" className={styles.preview_toggle} onClick={top_image} title="서명·직인 넣기 — 로고·인증 마크도 됩니다. 보이는 쪽 가운데에 들어갑니다. 끌어서 옮기고 모서리로 크기를 바꿉니다 (PDF에 보이는 그대로 나옴)">
+                  + 서명·직인
+                </button>
+                {tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
+              </span>
+            )}
+            {image_dialog && (
+              <SealDialog
+                signature={false}
+                on_close={() => set_image_dialog(false)}
+                on_pick={(picked) => {
+                  set_image_dialog(false);
+                  set_pending_image({ ...picked, position: "free" });
+                }}
+              />
+            )}
+            {!preview && (<>
             <label className={styles.check_label} title="번역문 위에 원문을 작게 보여 줍니다">
               <input type="checkbox" checked={show_source} onChange={(event) => set_show_source(event.target.checked)} />
               원문
@@ -2800,7 +3096,35 @@ export function TranslationPane({
       {!blocks.length ? (
         <div className={styles.empty_pane}>{working ?? empty}</div>
       ) : preview ? (
-        <PrintPreview blocks={blocks} lang={target_lang} zoom={zoom.zoom} />
+        // 이미지 파일을 끌어 놓으면(원본 그대로) 보이는 쪽 가운데에 넣는다. 붙여넣기는 위 paste 처리. 이미지 창이 열려 있으면 창이 받는다
+        <div
+          className={styles.preview_drop}
+          onDragOver={(event) => {
+            if (image_dialog || !event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(event) => {
+            if (image_dialog || !event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            const file = image_file_of(event.dataTransfer);
+            if (!file) return set_tool_note("PNG·JPG·WEBP 이미지만 넣을 수 있습니다.");
+            void paste_image(file, false);
+          }}
+        >
+          <PrintPreview
+            blocks={blocks}
+            lang={target_lang}
+            zoom={zoom.zoom}
+            on_change={(next) => {
+              latest_blocks.current = next;
+              on_change(next);
+            }}
+            pending={image_dialog ? null : pending_image}
+            on_placed={() => set_pending_image(null)}
+            on_note={set_tool_note}
+          />
+        </div>
       ) : (
         <>
           {/* 대조 줄: 보여 줄 표시가 있을 때만 (원본 글자를 읽지 못했고 칸 경고도 없으면 줄을 비워 두지 않는다) */}
@@ -2846,20 +3170,6 @@ export function TranslationPane({
           </div>
           {pen && <PenBar pen={pen} on_pen={set_pen} can_undo={can_undo} on_undo={() => on_undo?.()} has_ink={has_ink} on_clear={clear_ink} on_close={() => set_pen(null)} />}
           </div>
-          {image_for && (
-            <SealDialog
-              signature={false}
-              on_close={() => set_image_for(null)}
-              on_pick={(picked) => {
-                // 떠 있는 이미지로, 그림 가운데가 화면 가운데에 오게 (2026-12-10 담당자 요청 — 칸을 고르지 않고 자유롭게 배치)
-                const mm = signature_image_mm(picked);
-                const x = Math.round((image_for.x_mm - mm.width / 2) * 2) / 2;
-                const y = Math.round((image_for.y_mm - mm.height / 2) * 2) / 2;
-                set_image(image_for.id, { ...picked, position: "free", ...(x ? { offset_x_mm: x } : {}), ...(y ? { offset_y_mm: y } : {}) });
-                set_image_for(null);
-              }}
-            />
-          )}
           <div
             className={`${styles.doc} ${styles.doc_sheet}${pen ? ` ${styles.doc_pen}` : ""}`}
             data-doc=""
@@ -2875,8 +3185,7 @@ export function TranslationPane({
               const file = image_file_of(event.clipboardData);
               if (!file) return;
               event.preventDefault();
-              const line = (event.target as HTMLElement).getBoundingClientRect();
-              void paste_image(file, (width, height) => new DOMRect(line.left, line.top, width, height), false);
+              set_tool_note(image_in_preview_note);
             }}
             onDragOver={(event) => {
               if (pen || !event.dataTransfer.types.includes("Files")) return;
@@ -2887,10 +3196,7 @@ export function TranslationPane({
               if (pen || !event.dataTransfer.types.includes("Files")) return;
               event.preventDefault();
               const file = image_file_of(event.dataTransfer);
-              if (!file) return set_tool_note("PNG·JPG·WEBP 이미지만 넣을 수 있습니다.");
-              const { clientX: x, clientY: y } = event;
-              // 놓은 자리가 그림 가운데가 되게
-              void paste_image(file, (width, height) => new DOMRect(x - width / 2, y - height / 2, width, height), true);
+              set_tool_note(file ? image_in_preview_note : "PNG·JPG·WEBP 이미지만 넣을 수 있습니다.");
             }}
             onFocusCapture={(event) => {
               // 마지막으로 누른 칸 (표 칸은 그 표): 맨 위 [+ 이미지]가 넣을 자리

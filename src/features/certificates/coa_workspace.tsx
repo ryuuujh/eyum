@@ -46,6 +46,7 @@ import {
   confirmed_pages_of,
   account_id,
 } from "./coa_storage";
+import { deliver_ai_result } from "./coa_ai_job";
 import styles from "./coa.module.css";
 
 type Work = { blocks: DocBlock[]; country: string | null; label: string; ai_model: string | null };
@@ -535,10 +536,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   }
 
   /** 화면이 바뀐 뒤 끝난 AI 번역 (지금 화면은 건드리지 않음): 저장된 번역본이 있으면 덮어쓰지 않고 '끝난 AI 번역'으로 적어 두고, 처음 번역이면 '임시 저장'으로 넣는다 */
-  async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }) {
+  // still_mine: 번역을 요청한 계정이 지금도 로그인해 있는지 — 쓰기 바로 앞에서 다시 본다 (PR #56 3차 리뷰, coa_ai_job.ts)
+  async function store_finished_translation(job: { original: CoaOriginal; lang: string }, body: { blocks: DocBlock[]; model: string }, still_mine: () => Promise<boolean>): Promise<"stored" | "skipped" | "account_changed"> {
     if (!(await get_original(job.original.id))) {
       set_message({ kind: "error", text: `"${job.original.title}" 원본이 번역 중에 삭제되어, 끝난 번역 결과는 저장하지 않았습니다.` });
-      return;
+      return "skipped";
     }
     const all = await list_translations();
     const existing = all.find((translation) => translation.original_id === job.original.id && translation.target_lang === job.lang) ?? null;
@@ -546,10 +548,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 저장된 번역본이 있으면 덮어쓰지 않는다 (2026-12-09 담당자 요청 — 아무것도 누르지 않았는데 이전 번역본이 새 번역으로 바뀌고 검수 완료가 풀렸음).
     // 끝난 번역은 pending_ai에만 적어 두고, 그 번역본을 다시 열면 [적용]·[버리기]를 고른다. 번역문·상태·수정 시각은 그대로
     if (existing) {
+      if (!(await still_mine())) return "account_changed";
       await update_translation(existing.id, () => ({ pending_ai: { blocks: body.blocks, model: body.model, at: now } }));
       set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 저장된 번역본은 그대로 · 그 번역본을 열어 새 번역 적용 또는 버리기 선택` });
       await refresh();
-      return;
+      return "stored";
     }
     // 처음 번역(저장된 번역본이 없음)은 덮어쓸 것이 없으므로 바로 임시 저장으로 넣는다
     const next_status: CoaStatus = "draft";
@@ -571,8 +574,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           approved_by: null,
           history: [entry],
     };
+    if (!(await still_mine())) return "account_changed";
     await save_translation(record);
     set_message({ kind: "ok", text: `"${job.original.title}" ${language_label(job.lang)} 번역 완료 · 그 번역본에 임시 저장(지금 화면에는 미반영) · 보관함에서 열어 확인` });
+    return "stored";
   }
 
   /**
@@ -657,56 +662,63 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
         if (ai_readable_mimes.includes(original.mime)) form.append("file", new File([await original_file(original)], original.file_name, { type: original.mime }));
       }
       const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string; source_language?: string };
-      if ((await account_id()) !== started_by) {
-        set_message({ kind: "error", text: `"${job.original.title}" 번역 중에 계정이 바뀌어, 끝난 번역 결과는 넣지 않았습니다. 필요하면 다시 번역해 주세요.` });
-        return;
-      }
-      const lang_note = await fill_source_lang(job, reply.source_language);
-      // 원본 서명·직인을 누끼 따서 자동으로 넣던 단계(2026-12-10)는 2026-12-11 담당자 요청으로 뺐다 — 원본에 따라 잘리거나 인쇄 글자가 남았음.
-      // 서명 칸은 글만, 서명·직인 이미지는 담당자가 [이미지 넣기]·Ctrl+V로 넣는다
-      let marked = reply.blocks;
-      // Word 원본: 파일 안에 적힌 모양(정렬·글자 크기·굵기·열 넓이·합친 칸·표 선)을 직접 읽어 넣는다 (2026-12-10 담당자 요청, coa_docx_layout.ts — AI 비용 없음).
-      // 못 읽으면 번역은 그대로
-      if (job.original.mime === docx_mime) {
-        try {
-          const layout = await read_docx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
-          if (layout) marked = apply_docx_layout(marked, layout);
-        } catch {
-          // 모양 없이 그대로
-        }
-      }
-      // 엑셀 원본도 같은 방식 (칸 서식·열 넓이·합친 칸, coa_xlsx_layout.ts)
-      if (job.original.mime === xlsx_mime) {
-        try {
-          const layout = await read_xlsx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
-          if (layout) marked = apply_xlsx_layout(marked, layout);
-        } catch {
-          // 모양 없이 그대로
-        }
-      }
-      // 글자 PDF 원본: 표 칸 정렬을 PDF 안 글자 자리로 정한다 (2026-12-11 담당자 요청, coa_pdf_layout.ts — AI가 왼쪽 정렬 표를 가운데로 알려 줄 때가 있었음).
-      // 글자가 없는 스캔 PDF나 못 읽은 파일은 AI가 알려 준 정렬 그대로
-      if (job.original.mime === "application/pdf") {
-        try {
-          marked = apply_pdf_table_align(marked, await read_pdf_segments(await original_file(job.original)));
-        } catch {
-          // 모양 없이 그대로
-        }
-      }
-      // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
-      // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
-      const body = { blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(align_tables_to_source(marked, job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
-      if (view_ref.current.id === job.original.id && view_ref.current.lang === job.lang) {
-        // 다시 번역하면 처음부터: 고친 글·넣은 이미지·펜 그림을 모두 새 AI 번역으로 바꾼다 (2026-12-08 담당자 요청 — 넣은 그림이 남아 리셋이 안 된 것처럼 보임)
-        // 다시 번역도 Ctrl+Z로 앞 번역문으로 되돌릴 수 있게 기록한다 (처음 번역은 빈 문서라 기록하지 않음)
-        if (has_any_target(work_ref.current.blocks)) remember(work_ref.current.blocks);
-        set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
-        set_dirty(true);
-        // 완료 알림은 토스트 (2026-12-10 담당자 요청, 저장 버튼 옆 '저장 전' 칩은 같은 날 담당자 요청으로 뺌 — 저장할 것이 있으면 [임시저장]이 켜짐). 원본 언어를 AI가 정했으면 틀렸는지 봐야 하므로 그때만 위쪽 줄에 남긴다
-        set_message(lang_note ? { kind: "ok", text: `AI 번역 초안 완성${lang_note}` } : { kind: "ok", text: "AI 번역 초안 완성", toast: true });
-      } else {
-        await store_finished_translation(job, body);
-      }
+      // 화면에 넣거나 초안에 쓰는 순간까지 요청한 계정인지 본다 (PR #56 3차 리뷰 — 응답 직후에만 확인해, 그 뒤 원본 파일·표 서식을 읽는 동안
+      // 계정이 바뀌면 앞 계정의 번역이 새 계정에 들어갈 수 있었음). 확인 순서는 coa_ai_job.ts
+      const delivered = await deliver_ai_result({
+        started_by,
+        who: account_id,
+        prepare: async () => {
+          const lang_note = await fill_source_lang(job, reply.source_language);
+          // 원본 서명·직인을 누끼 따서 자동으로 넣던 단계(2026-12-10)는 2026-12-11 담당자 요청으로 뺐다 — 원본에 따라 잘리거나 인쇄 글자가 남았음.
+          // 서명 칸은 글만, 서명·직인 이미지는 담당자가 [이미지 넣기]·Ctrl+V로 넣는다
+          let marked = reply.blocks;
+          // Word 원본: 파일 안에 적힌 모양(정렬·글자 크기·굵기·열 넓이·합친 칸·표 선)을 직접 읽어 넣는다 (2026-12-10 담당자 요청, coa_docx_layout.ts — AI 비용 없음).
+          // 못 읽으면 번역은 그대로
+          if (job.original.mime === docx_mime) {
+            try {
+              const layout = await read_docx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
+              if (layout) marked = apply_docx_layout(marked, layout);
+            } catch {
+              // 모양 없이 그대로
+            }
+          }
+          // 엑셀 원본도 같은 방식 (칸 서식·열 넓이·합친 칸, coa_xlsx_layout.ts)
+          if (job.original.mime === xlsx_mime) {
+            try {
+              const layout = await read_xlsx_layout(new Uint8Array(await (await original_file(job.original)).arrayBuffer()));
+              if (layout) marked = apply_xlsx_layout(marked, layout);
+            } catch {
+              // 모양 없이 그대로
+            }
+          }
+          // 글자 PDF 원본: 표 칸 정렬을 PDF 안 글자 자리로 정한다 (2026-12-11 담당자 요청, coa_pdf_layout.ts — AI가 왼쪽 정렬 표를 가운데로 알려 줄 때가 있었음).
+          // 글자가 없는 스캔 PDF나 못 읽은 파일은 AI가 알려 준 정렬 그대로
+          if (job.original.mime === "application/pdf") {
+            try {
+              marked = apply_pdf_table_align(marked, await read_pdf_segments(await original_file(job.original)));
+            } catch {
+              // 모양 없이 그대로
+            }
+          }
+          // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
+          // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
+          const body = { lang_note, blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(align_tables_to_source(marked, job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
+          return body;
+        },
+        on_screen: () => view_ref.current.id === job.original.id && view_ref.current.lang === job.lang,
+        show: (body) => {
+          const lang_note = body.lang_note;
+          // 다시 번역하면 처음부터: 고친 글·넣은 이미지·펜 그림을 모두 새 AI 번역으로 바꾼다 (2026-12-08 담당자 요청 — 넣은 그림이 남아 리셋이 안 된 것처럼 보임)
+          // 다시 번역도 Ctrl+Z로 앞 번역문으로 되돌릴 수 있게 기록한다 (처음 번역은 빈 문서라 기록하지 않음)
+          if (has_any_target(work_ref.current.blocks)) remember(work_ref.current.blocks);
+          set_work((current) => ({ ...current, blocks: body.blocks, ai_model: body.model }));
+          set_dirty(true);
+          // 완료 알림은 토스트 (2026-12-10 담당자 요청, 저장 버튼 옆 '저장 전' 칩은 같은 날 담당자 요청으로 뺌 — 저장할 것이 있으면 [임시저장]이 켜짐). 원본 언어를 AI가 정했으면 틀렸는지 봐야 하므로 그때만 위쪽 줄에 남긴다
+          set_message(lang_note ? { kind: "ok", text: `AI 번역 초안 완성${lang_note}` } : { kind: "ok", text: "AI 번역 초안 완성", toast: true });
+        },
+        store: (body, still_mine) => store_finished_translation(job, body, still_mine),
+      });
+      if (delivered === "account_changed") set_message({ kind: "error", text: `"${job.original.title}" 번역 중에 계정이 바뀌어, 끝난 번역 결과는 넣지 않았습니다. 필요하면 다시 번역해 주세요.` });
     } catch (failure) {
       // 취소 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — 흐리던 번역문이 그대로 돌아오는 것으로 보임)
       if (failure instanceof DOMException && failure.name === "AbortError") set_message(null);
