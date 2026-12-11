@@ -965,11 +965,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const sg = country.code === "sg";
   const sheet = build_fact_sheet(product, answers);
   const open = sg ? open_facts(sheet) : [];
-  const heating_only = only_heating_question(open);
-  const request_pick = open.length > 0 && !heating_only;
+  const request_pick = account.mode === "ready" && open.length > 0 && !only_heating_question(open);
   const pick_key = `${product.code}|${sheet_signature(sheet)}`;
   const pick_state = useSgPick(picks, pick_key, sheet,
-    active && request_pick && account.mode !== "checking" && load.status !== "loading");
+    active && request_pick && load.status !== "loading");
 
   // 국가별 질문. 답에 따라 이어지는 질문(SFA·COMP)이 목록에 더해지고, 국가를 바꾸면 그 나라의 질문으로 다시 계산한다.
   const questions = review_questions(product, country.code, answers);
@@ -989,7 +988,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const chosen = !request_pick ? null
     : pick_state.status === "ready" ? (pick_state.result.status === "ok" ? pick_state.result : local_default("done_mismatch"))
       : pick_state.status === "failed" ? local_default("request_failed") : null;
-  const chosen_id = heating_only ? sg_heating_purpose : chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
+  // 비로그인·로컬 시연 또는 가열 목적 단독 질문은 규칙 순서의 첫 질문을 즉시 연다.
+  const local_first = !request_pick ? open[0] : undefined;
+  const chosen_id = local_first ? fact_question_id(product, local_first.fact, local_first.target)
+    : chosen ? fact_question_id(product, chosen.pick.fact_id, chosen.pick.target) : null;
   const pick_waiting = request_pick && pick_state.status === "waiting";
   // 다음으로 열 질문: 규칙 밖 미답 질문(시연 증숙 질문)이 있으면 그 질문, 아니면 고른 다음 질문. 프랑스는 목록 순서(undefined).
   const other_open = questions.find((item) => !answers[item.id] && !is_sg_rule_question(product, item.id));
