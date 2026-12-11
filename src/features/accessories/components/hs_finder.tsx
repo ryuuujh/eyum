@@ -7,12 +7,11 @@ import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
 import { format_hs_code } from '@/features/products/hs_format';
 import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
-import { account_access_token } from '@/features/login_management/account_session';
+import { account_access_token, useAccount } from '@/features/login_management/account_session';
 import { evidence_links, MATERIALS, PURPOSES, reasons_of, split_label, type HsHit, type HsPreview, type HsQuery } from '../hs_reasons';
 
 type Target = { id: string; optionId: string; name: string; material: string; purpose: string; hs6?: string | null; hsk10?: string | null; state?: string };
 type Step = 'name' | 'results' | 'attr' | 'ai';
-const BY_KEY = 'eyum_hs_confirmed_by';
 
 function Pills({ label, items, value, onChange }: { label: string; items: string[]; value: string; onChange: (v: string) => void }) {
   return (
@@ -34,6 +33,8 @@ export function HsFinder({ target }: { target?: Target }) {
   const [material, setMaterial] = useState(target?.material ?? '');
   const [purpose, setPurpose] = useState(target?.purpose ?? '');
   const [answers, setAnswers] = useState<string[]>([]);
+  // 12/10 채채: 재질 질문에서 고른 답(예: 뱃지 → 금속)을 그대로 옵션 재질로 남긴다 (엔진 안쪽 이름 '폴리프로필렌' 등 대신)
+  const [picked_material, setPickedMaterial] = useState('');
   const [free, setFree] = useState('');
   const [step, setStep] = useState<Step>('name');
   const [hits, setHits] = useState<HsHit[]>([]);
@@ -41,7 +42,10 @@ export function HsFinder({ target }: { target?: Target }) {
   const [by_attr, setByAttr] = useState(false);
   const [sel, setSel] = useState(0);
   const [all_hits, setAllHits] = useState(false);
-  const [by, setBy] = useState('');
+  // 12/9 채채: '확인한 사람'은 로그인한 계정 이름이 미리 채워지고 고칠 수만 있게 (예전엔 브라우저에 마지막 이름을 기억해 계정을 바꿔도 남았음)
+  const { profile } = useAccount();
+  const [by_input, setBy] = useState<string | null>(null);
+  const by = by_input ?? (profile && profile.name !== '사용자' ? profile.name : '');
   const [ai, setAi] = useState({ shape: '', description: '' });
   const [message, setMessage] = useState('');
   // AI 의견 (12/8 채채): 필수 질문이 끝나 후보가 정해지면 자동으로 한 번 받는다. 후보 순서는 바꾸지 않고, 다시 찾으면 지운다.
@@ -51,6 +55,7 @@ export function HsFinder({ target }: { target?: Target }) {
   const opinion_seq = useRef(0);
   // [AI 의견 다시 받기]: 같은 내용으로 다시 물으면 같은 답이라, 더 알려 줄 특징을 적게 한다
   const [extra, setExtra] = useState('');
+  const [show_extra, setShowExtra] = useState(false); // 12/10 채채: 특징 칸은 '맞는 후보가 없습니다'를 누른 뒤에만
   const [opinion, setOpinion] = useState<{ hsk10: string; reason: string } | null>(null);
   const [pending, start] = useTransition();
 
@@ -61,7 +66,7 @@ export function HsFinder({ target }: { target?: Target }) {
     account_access_token().catch(() => undefined)
       .then((token) => accessory_hs_ai_opinion(query, more, token))
       .then((r) => { if (n !== opinion_seq.current) return; if (r.ok) setOpinion({ hsk10: r.hsk10, reason: r.reason }); else { setOpinion(null); setOpinionMsg(r.message); } })
-      .catch(() => { if (n === opinion_seq.current) setOpinionMsg('AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.'); })
+      .catch(() => { if (n === opinion_seq.current) setOpinionMsg('AI 의견을 받지 못함. 후보는 그대로이니 근거를 보고 고르기.'); })
       .finally(() => { if (n === opinion_seq.current) setOpinionBusy(false); });
   };
   const search = (attrs: boolean, m = material, p = purpose, a = answers) => start(async () => {
@@ -72,10 +77,10 @@ export function HsFinder({ target }: { target?: Target }) {
       const found = r.hits ?? [];
       setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null, ai_ready: !!r.ai_ready });
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
-      setSel(r.question?.required ? -1 : 0); setByAttr(attrs);
+      setSel(r.question?.required ? -1 : 0); setShowExtra(false); setByAttr(attrs);
       setStep(found.length || r.question ? 'results' : attrs ? 'ai' : 'attr');
       if (r.ai_ready && !r.question?.required && found.filter((h) => h.hsk10).length >= 2) fetch_opinion(q(attrs, m, p, a));
-    } catch { setMessage('후보를 찾지 못했습니다. 공식 HS 코드표가 들어 있는지 확인해 주세요.'); }
+    } catch { setMessage('후보를 찾지 못함. 공식 HS 코드표가 들어 있는지 확인 필요.'); }
   });
   // 처음 [HS 찾기]로 들어온 옵션은 바로 찾는다
   useEffect(() => { if (target) search(!!(target.material || target.purpose)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -83,20 +88,19 @@ export function HsFinder({ target }: { target?: Target }) {
   const finish = (pick: Pick) => start(async () => {
     setMessage('');
     if (pick && meta.question?.required) {
-      setMessage('필수 질문에 답한 뒤 HS를 확정해 주세요. 답을 모르면 HS를 보류할 수 있습니다.');
+      setMessage('필수 질문에 답한 뒤 HS를 확정 필요. 답을 모르면 HS를 보류할 수 있음.');
       return;
     }
-    if (pick) { try { localStorage.setItem(BY_KEY, pick.by); } catch { /* 무시 */ } }
     try {
       // 질문에 답해서 정해진 재질 · 용도도 옵션에 남긴다 (PR #12 리뷰 4)
       const base = q(by_attr || step === 'ai');
-      const qq: HsQuery = answers.length ? { ...base, material: base.material || material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
+      const qq: HsQuery = answers.length ? { ...base, material: base.material || material || picked_material || meta.material_used || '', purpose: base.purpose || purpose || meta.use_used || '' } : base;
       const token = await account_access_token().catch(() => undefined);
       const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId, base: { material: target.material, purpose: target.purpose, name: target.name, hs6: target.hs6 ?? null, hsk10: target.hsk10 ?? null, state: target.state } } : undefined, token);
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
-    } catch { setMessage('저장 결과를 확인하지 못했습니다. 입력은 유지됩니다. 부속물품 목록에서 저장 여부를 확인해 주세요.'); }
+    } catch { setMessage('저장 결과를 확인하지 못함. 입력은 유지됨. 부속물품 목록에서 저장 여부를 확인 필요.'); }
   });
 
   const cur: HsHit | undefined = sel >= 0 ? hits[sel] : undefined;
@@ -106,8 +110,9 @@ export function HsFinder({ target }: { target?: Target }) {
   const engine = hits.find((h) => h.source === 'engine' && (h.why?.length || h.item_cases?.length));
   // 품목마다 결정 질문 하나 (12/1 채채): 버튼으로 고르고, 없으면 직접 입력. 고른 답은 차례로 쌓여 다시 찾는다
   const question = meta.question;
+  const can_extra = meta.ai_ready && !question?.required && hits.filter((h) => h.hsk10).length >= 2;
   const broker = meta.broker;
-  const answer = (v: string) => { const a = [...answers.filter((x) => x !== '모르겠음'), v.trim()]; setAnswers(a); setFree(''); search(by_attr, material, purpose, a); };
+  const answer = (v: string) => { const a = [...answers.filter((x) => x !== '모르겠음'), v.trim()]; setAnswers(a); if (/재질/.test(meta.question?.text ?? '') && v.trim() && v.trim() !== '모르겠음') setPickedMaterial(v.trim()); setFree(''); search(by_attr, material, purpose, a); };
   const why = cur ? reasons_of(cur, q(by_attr), by_attr) : null;
   const trusted = cur?.source === 'hyeyum_library';
   const ask_opinion = () => fetch_opinion(q(by_attr), extra);
@@ -122,18 +127,18 @@ export function HsFinder({ target }: { target?: Target }) {
         <div className={cx("flex flex-wrap items-end gap-3")}>
           <label className={cx("block min-w-0 flex-1")}>
             <span className={cx(`block ${ui.label}`)}>물품 이름</span>
-            <input className={cx(ui.input)} value={name} disabled={!!target} placeholder="예: 제품 카탈로그 · 에코백 · 키링"
-              onChange={(e) => { setName(e.target.value); setStep('name'); setAnswers([]); }} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) search(false); }} />
+            <input className={cx(ui.input)} value={name} disabled={!!target} placeholder="예: 제품 카탈로그, 에코백, 키링"
+              onChange={(e) => { setName(e.target.value); setStep('name'); setAnswers([]); setPickedMaterial(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) search(false); }} />
           </label>
           {!target && <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()} onClick={() => search(false)}>{pending && step === 'name' ? '찾는 중…' : 'HS 찾기'}</button>}
         </div>
-        {!target && step === 'name' && <p className={cx(ui.hint)}>이름만 넣으면 공식 코드표에서 HS 후보를 찾습니다. 영문 이름 · 설명은 등록한 뒤 상세에서 넣어도 됩니다.</p>}
+        {!target && step === 'name' && <p className={cx(ui.hint)}>이름만 넣으면 공식 코드표에서 HS 후보를 찾음. 영문 이름과 설명은 등록한 뒤 상세에서 넣어도 됨.</p>}
       </div>
 
       {step === 'attr' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
-          <h2 className={cx("text-base font-bold")}>코드표에서 &ldquo;{name}&rdquo;을(를) 못 찾았습니다</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표에는 다른 말로 적혀 있을 수 있습니다. 재질 · 용도를 고르면 그걸로 다시 찾아볼게요.</p>
+          <h2 className={cx("text-base font-bold")}>코드표에서 못 찾음: &ldquo;{name}&rdquo;</h2>
+          <p className={cx("mt-1 text-sm text-slate-600")}>코드표에는 다른 말로 적혀 있을 수 있음. 재질과 용도를 고르면 그걸로 다시 찾음.</p>
           <Pills label="재질" items={material_items} value={material} onChange={setMaterial} />
           <Pills label="용도" items={PURPOSES} value={purpose} onChange={setPurpose} />
           <div className={cx("mt-4 flex justify-end gap-2")}>
@@ -145,18 +150,18 @@ export function HsFinder({ target }: { target?: Target }) {
 
       {step === 'ai' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
-          <h2 className={cx("text-base font-bold")}>재질 · 용도로도 맞는 후보가 없습니다</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품입니다. 아래 내용을 AI에게 보내 후보를 받을 수 있습니다. 보내기 전에 고쳐도 됩니다.</p>
+          <h2 className={cx("text-base font-bold")}>재질과 용도로도 맞는 후보가 없음</h2>
+          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품. 아래 내용을 AI에게 보내 후보를 받을 수 있음. 보내기 전에 고쳐도 됨.</p>
           <div className={cx("mt-4 grid gap-x-6 gap-y-3 lg:grid-cols-2")}>
             {([['물품 이름', name, setName], ['재질', material, setMaterial], ['용도', purpose, setPurpose]] as const).map(([l, v, set]) => (
               <label key={l} className={cx("block")}><span className={cx(`block ${ui.label}`)}>{l}</span><input className={cx(ui.input)} value={v} onChange={(e) => set(e.target.value)} /></label>
             ))}
             <label className={cx("block")}><span className={cx(`block ${ui.label}`)}>모양 · 크기 <span className={cx("font-normal text-slate-400")}>(선택)</span></span>
-              <input className={cx(ui.input)} value={ai.shape} placeholder="예: 지름 4cm 원형 · 고리 달림" onChange={(e) => setAi({ ...ai, shape: e.target.value })} /></label>
+              <input className={cx(ui.input)} value={ai.shape} placeholder="예: 지름 4cm 원형, 고리 달림" onChange={(e) => setAi({ ...ai, shape: e.target.value })} /></label>
             <label className={cx("block lg:col-span-2")}><span className={cx(`block ${ui.label}`)}>더 알릴 것 <span className={cx("font-normal text-slate-400")}>(선택)</span></span>
               <textarea rows={2} className={cx(ui.input)} value={ai.description} placeholder="예: 제품 로고 인쇄, 판매하지 않고 무료로 나눠 줌" onChange={(e) => setAi({ ...ai, description: e.target.value })} /></label>
           </div>
-          <p className={cx(ui.hint)}>단가 · 공급처 · 주소는 적어도 보내지 않고 막습니다.</p>
+          <p className={cx(ui.hint)}>단가, 공급처, 주소는 적어도 AI로 보내지 않음.</p>
           <div className={cx("mt-4 flex justify-end gap-2")}>
             <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
             <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()}
@@ -168,18 +173,18 @@ export function HsFinder({ target }: { target?: Target }) {
       {step === 'results' && (
         <div className={cx("mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]")}>
           <div className={cx(ui.card)}>
-            <h2 className={cx("text-base font-bold")}>HS 후보 {hits.length}개 <span className={cx("ml-1 text-sm font-normal text-slate-500")}>{by_attr ? `재질 · 용도(${[material, purpose].filter(Boolean).join(' · ')})로 찾았습니다` : '이름으로 찾았습니다'}</span></h2>
+            <h2 className={cx("text-base font-bold")}>HS 후보 {hits.length}개 <span className={cx("ml-1 text-sm font-normal text-slate-500")}>{by_attr ? `재질 · 용도(${[material, purpose].filter(Boolean).join(' · ')})로 찾음` : '이름으로 찾음'}</span></h2>
             {(question || answers.length > 0) && (
               <div className={cx(`mt-2 rounded-md px-3 py-2 text-sm ${question?.required ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200'}`)}>
                 {answers.length > 0 && (
                   <p className={cx("mb-1 text-xs")}>고른 답: <b>{answers.join(' → ')}</b>
-                    <button type="button" className={cx("ml-2 underline")} onClick={() => { setAnswers([]); search(by_attr, material, purpose, []); }}>처음부터 다시 고르기</button></p>
+                    <button type="button" className={cx("ml-2 underline")} onClick={() => { setAnswers([]); setPickedMaterial(''); search(by_attr, material, purpose, []); }}>처음부터 다시 고르기</button></p>
                 )}
                 {question && (<>
-                  <p><b>{question.required ? '먼저 답해 주세요' : '더 정확하게'}</b> · {question.text}</p>
+                  <p><b>{question.required ? '먼저 답하기' : '더 정확하게'}</b> · {question.text}</p>
                   {question.unknown
-                    ? <p className={cx("mt-1")}><b>&lsquo;모르겠음&rsquo;으로 답하셨습니다.</b> 이 답에 따라 코드가 달라져서 1위를 정하지 않았습니다. 지금은 HS를 보류해 두고, 제조사나 수출신고를 맡기는 포워더 · 관세사에게 확인한 뒤 다시 찾아 답을 골라 주세요.</p>
-                    : question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있습니다. 답을 모르면 &lsquo;모르겠음&rsquo;을 눌러 주세요.</p>}
+                    ? <p className={cx("mt-1")}><b>&lsquo;모르겠음&rsquo;을 고름.</b> 이 답에 따라 코드가 달라져서 1위를 정하지 않았음. 지금은 HS를 보류해 두고, 제조사나 수출신고를 맡기는 포워더, 관세사에게 확인한 뒤 다시 찾아 답을 고르기.</p>
+                    : question.required && <p className={cx("mt-1")}>답을 고른 뒤 HS를 확정할 수 있음. 답을 모르면 &lsquo;모르겠음&rsquo;을 누르기.</p>}
                   {question.options.length > 0 && (
                     <div className={cx("mt-2 flex flex-wrap gap-2")}>
                       {question.options.map((o) => (
@@ -190,7 +195,7 @@ export function HsFinder({ target }: { target?: Target }) {
                   )}
                   {question.free && (
                     <div className={cx("mt-2 flex flex-wrap items-center gap-2")}>
-                      <input className={cx(`${ui.input} max-w-xs`)} value={free} placeholder={question.options.length ? '해당하는 게 없으면 직접 적기' : '예: 32×40×12'}
+                      <input className={cx(`${ui.input} max-w-xs`)} value={free} placeholder={question.options.length ? '해당하는 게 없으면 직접 적기' : /크기|용량|수치/.test(question.text) ? '예: 32×40×12' : /재질/.test(question.text) ? '예: 종이, 플라스틱, 면' : '예: 손에 들고 쓰는 선풍기 · 나눠 주는 판촉물'}
                         onChange={(e) => setFree(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && free.trim()) answer(free); }} />
                       <button type="button" className={cx(ui.btnSecondary)} disabled={pending || !free.trim()} onClick={() => answer(free)}>이 답으로 다시 찾기</button>
                     </div>
@@ -200,11 +205,11 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             {engine && (
               <div className={cx("mt-2 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200")}>
-                <b className={cx("block text-slate-800")}>이렇게 골랐습니다</b>
+                <b className={cx("block text-slate-800")}>고른 근거</b>
                 <ul className={cx("mt-1 list-disc pl-5 text-xs leading-relaxed")}>{(engine.why ?? []).map((l) => <li key={l} className={cx(l.startsWith('주의') ? 'font-semibold text-amber-700' : '')}>{l}</li>)}</ul>
                 {!!engine.item_cases?.length && (
                   <div className={cx("mt-2")}>
-                    <b className={cx("block text-xs text-slate-800")}>관세청이 &apos;{engine.item_word}&apos;을(를) 결정한 사례</b>
+                    <b className={cx("block text-xs text-slate-800")}>관세청 결정 사례: {engine.item_word}</b>
                     <table className={cx("mt-1 w-full text-xs")}><tbody>
                       {engine.item_cases.map((g) => {
                         const at = hits.findIndex((h) => h.hsk10 === g.hsk10);
@@ -230,7 +235,7 @@ export function HsFinder({ target }: { target?: Target }) {
               const pick = split_label(hits[at].label);
               return (
                 <div className={cx("mt-3 flex flex-wrap items-center gap-2 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-slate-200")}>
-                  <span style={{ flex: '1 1 18rem', minWidth: 0 }}><b>AI는 맨 위 후보와 다른 코드를 골랐습니다.</b> {format_hs_code(opinion.hsk10)} {pick.leaf}{pick.of ? ` (${pick.of})` : ''} · {opinion.reason} 두 후보의 근거를 비교해 보세요.</span>
+                  <span style={{ flex: '1 1 18rem', minWidth: 0 }}><b>AI는 맨 위 후보와 다른 코드를 고름.</b> {format_hs_code(opinion.hsk10)} {pick.leaf}{pick.of ? ` (${pick.of})` : ''} · {opinion.reason} 두 후보의 근거를 비교 필요.</span>
                   {sel !== at && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setSel(at)}>그 후보 보기</button>}
                 </div>
               );
@@ -267,27 +272,28 @@ export function HsFinder({ target }: { target?: Target }) {
                 {all_hits ? '위 3개만 보기' : `다른 후보 ${Math.min(hits.length, 8) - 3}개 더 보기`}
               </button>
             )}
-            {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없습니다. 위 질문에 답하면 다시 찾아볼게요.</p>}
-            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있습니다.' : '후보 하나를 골라 주세요.'}</p>}
-            {meta.ai_ready && !question?.required && hits.filter((h) => h.hsk10).length >= 2 && (
+            {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없음. 위 질문에 답하면 다시 찾음.</p>}
+            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있음.' : '후보 하나 고르기.'}</p>}
+            {can_extra && show_extra && (
               <div className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600")}>
-                <input className={cx(ui.input)} style={{ flex: '1 1 16rem', maxWidth: '26rem' }} value={extra} maxLength={200} placeholder="AI에게 더 알려 줄 특징 (예: 뚜껑 있음 · 손잡이 달림)" aria-label="AI에게 더 알려 줄 특징"
+                <input className={cx(ui.input)} style={{ flex: '1 1 16rem', maxWidth: '26rem' }} value={extra} maxLength={200} placeholder="AI에게 더 알려 줄 특징 (예: 뚜껑 있음, 손잡이 달림)" aria-label="AI에게 더 알려 줄 특징"
                   onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && extra.trim() && !opinion_busy) ask_opinion(); }} />
                 <button type="button" className={cx(ui.btnSecondary)} disabled={pending || opinion_busy || !extra.trim()} onClick={ask_opinion}>{opinion_busy ? 'AI 의견 받는 중…' : 'AI 의견 다시 받기'}</button>
-                <span style={{ flexBasis: '100%' }}>{opinion_msg || '특징을 적으면 AI 의견만 다시 받습니다. 후보 순서는 바뀌지 않습니다.'}</span>
+                <span style={{ flexBasis: '100%' }}>{opinion_msg || '특징을 적으면 AI 의견만 다시 받음. 후보 순서는 바뀌지 않음.'}</span>
               </div>
             )}
-            <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>맞는 후보가 없습니다 →</button>
+            {can_extra && !show_extra
+              ? <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setShowExtra(true)}>맞는 후보가 없음 →</button>
+              : <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>{can_extra ? '그래도 없으면 재질·용도로 다시 찾기 →' : '맞는 후보가 없음 →'}</button>}
             {broker && !trusted && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
-                <b>한 번 더 확인 권장</b> · {broker.reason} 수출신고를 맡기는 포워더 · 관세사나 관세청 고객지원센터(125)에 이 코드가 맞는지 물어봐 주세요.
+                <b>한 번 더 확인 권장</b> · {broker.reason} 수출신고를 맡기는 포워더나 관세사, 관세청 고객지원센터(125)에 이 코드가 맞는지 문의 권장.
               </p>
             )}
             <div className={cx("mt-4 flex flex-wrap items-end justify-end gap-2 border-t border-slate-100 pt-4")}>
               <label className={cx("mr-auto block")}>
                 <span className={cx(`block ${ui.label}`)}>확인한 사람</span>
-                <input className={cx(`${ui.input} max-w-xs`)} value={by} placeholder="이름" onChange={(e) => setBy(e.target.value)}
-                  onFocus={() => { if (!by) { try { setBy(localStorage.getItem(BY_KEY) ?? ''); } catch { /* 저장소를 못 쓰면 비워 둔다 */ } } }} />
+                <input className={cx(`${ui.input} max-w-xs`)} value={by} placeholder="이름" onChange={(e) => setBy(e.target.value)} />
               </label>
               <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
               <button className={cx(ui.btnPrimary)} disabled={pending || question?.required || !by.trim() || !cur || !why}
@@ -295,7 +301,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
-            <p className={cx(ui.hint)}>이 코드는 한국 수출신고용 10자리입니다. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인해 주세요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출 · 일시 수출입(ATA 까르네) 대상인지도 포워더 · 관세사에게 물어보세요.</p>
+            <p className={cx(ui.hint)}>이 코드: 한국 수출신고용 10자리. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인 필요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출이나 일시 수출입(ATA 까르네) 대상인지도 포워더나 관세사에게 문의 권장.</p>
           </div>
           {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
@@ -317,7 +323,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}
-            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열립니다.</p>
+            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열림.</p>
           </aside>}
         </div>
       )}

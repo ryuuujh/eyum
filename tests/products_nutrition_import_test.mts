@@ -173,9 +173,10 @@ test('추가 성분 합산은 단위를 환산하고 미측정 구성품 또는 
   items[1] = { ...items[1], amount: 25, unit: 'mL', component: { ...items[1].component, extra_nutrition: [{ ...calcium, name: 'Calcium', value: 0.2, unit: 'g' }] } };
   assert.equal(extra_nutrition_totals(items, 1, null)[0].total, null);
   items[1].component.unit_weight_g = 20;
-  assert.deepEqual(extra_nutrition_totals(items, 1, 70)[0], { name: '칼슘', unit: 'mg', total: 100, per_serving: 100, per_100g: 142.8571429 });
+  assert.deepEqual(extra_nutrition_totals(items, 1, 70)[0], { name: '칼슘', unit: 'mg', total: 100, held: null, per_serving: 100, per_100g: 142.8571429 });
   items[1].component.extra_nutrition = [];
   assert.equal(extra_nutrition_totals(items, 1, 70)[0].total, null);
+  assert.equal(extra_nutrition_totals(items, 1, 70)[0].held, `${items[1].component.name} 값 없음`);
 });
 
 test('다중 제품 자료에서 선택한 영문 제품의 구간만 읽는다', async () => {
@@ -234,7 +235,7 @@ test('Word 파일을 읽고 제품명이 빈 표의 행을 섞지 않는다', as
   const result = await extract_from_text(text, fixture(''), [], {}, name);
   assert.equal(result.changes.find(({ key }) => key.endsWith(':ctn_net_kg'))?.value, '3.0 kg');
   assert.ok(result.warnings.some((warning) => warning.includes('제품명이 비어 있는 행')));
-  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없습니다/);
+  await assert.rejects(file_to_text(name, new ArrayBuffer(0)), /Word 파일을 열 수 없음/);
 });
 
 test('영문 CSV에서 선택한 행의 HS만 읽고 빈 HS를 다른 맛으로 채우지 않는다', async () => {

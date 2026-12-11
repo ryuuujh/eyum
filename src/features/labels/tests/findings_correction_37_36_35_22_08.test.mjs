@@ -176,7 +176,7 @@ test('22 FR 영양표 에너지: 원자료에 확인된 kJ가 있으면 "kJ / kc
  const wrong=complete();wrong.source.nutrition.eu={kj:900,salt_g:1};assert.equal(energy(wrong,'fr'),null,'kcal 재계산과 어긋난 kJ는 표시하지 않음');
  const no_kcal=complete();no_kcal.components[0].nutrition.values.kcal=null;no_kcal.source.nutrition.total.kcal=null;no_kcal.source.nutrition.per100g.kcal=null;
  assert.equal(energy(no_kcal,'fr'),null,'kcal 미확인은 0이 아니라 비움(kJ만 단독 표시하지 않음)');
- assert.equal(energy(complete(),'fr','outer'),null,'외박스 영양표 보류 정책 유지');
+ assert.equal(energy(complete(),'fr','outer'),energy(complete(),'fr','unit'),'외박스는 같은 완제품의 확인된 수치만 개별포장과 동일하게 표시(12/10 실제 팀 제품 검증 반영 · 적용 범위는 확인 필요로 유지)');
  const r=review_nutrition(complete());assert.equal(r.energy_kj_supplied,837);assert.equal(r.energy_kj_estimate,836.8000000000001,'환산 추정은 참고값으로만 남음');
 });
 test('22 화면 미리보기·검토 PDF·엑셀/실규격 PDF 입력(label_sheet_rows)·저장본이 같은 영양 값을 쓴다(A+B/A/B는 같은 영양 줄을 나눌 뿐). 기존(kcal만) 저장본도 그대로 열린다',async()=>{

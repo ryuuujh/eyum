@@ -2,19 +2,21 @@
 
 // HOME 업무 대시보드 배치와 상태 연결.
 //   상단: 환율 (약 55%) | 현지 시각 (약 45%)
-//   왼쪽(약 75%): 업무 캘린더, 그 아래 확인할 알림 | 이어서 할 작업
-//   오른쪽(가운데 줄 폭의 22.5%, 사이드바를 접으면 같은 비율로 넓어짐): 다가오는 일정(내용만큼), 그 아래 특이사항 메모(맨 아래까지)
-import { useMemo, useState, useSyncExternalStore } from "react";
+//   넓은 화면 (2026-12-09 배치 변경): 왼쪽 = 업무 캘린더, 그 아래 이어서 할 작업 | 특이사항 메모 / 오른쪽(22.5%) = 다가오는 일정(맨 아래까지)
+//   확인할 알림은 카드 대신 상단바 오른쪽의 종 버튼(top_bar_slot.tsx)으로 연다.
+//   메모는 코드에서는 오른쪽 칸(side_column)에 그대로 두고, 넓은 화면에서만 CSS 격자(home.module.css 맨 아래)로 아래 줄에 놓는다.
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import styles from "../../app/home.module.css";
+import { EmptyState } from "./empty_state";
 import { useAccount } from "../login_management/account_session";
 import { CalendarCard } from "./calendar_card";
 import { DayDialog, EventDetailDialog, EventFormDialog } from "./event_dialogs";
-import { country_name } from "./home_constants";
-import { save_prefs, useHomeEvents, useHomePrefs, type HomePrefs, type StoredEvent } from "./home_store";
+import { save_prefs, store_notice, useHomeEvents, useHomePrefs, type HomePrefs, type StoredEvent } from "./home_store";
 import { month_distance, month_of, select_upcoming, shift_month, to_korea_view, today_key } from "./home_time";
 import { ClockCard, RatesCard } from "./info_cards";
-import { NoticesCard } from "./notices_card";
+import { NoticesBell } from "./notices_card";
 import { NotesCard } from "./notes_card";
+import { TopBarSlot } from "./top_bar_slot";
 import { UpcomingCard } from "./upcoming_card";
 import { WorkItemsCard } from "./work_items_card";
 
@@ -26,6 +28,66 @@ function subscribe_minute(callback: () => void) {
 /** 한국 시간 기준 오늘. 자정이 지나면 30초 안에 바뀐다. 서버 렌더 때는 null */
 function useToday() {
   return useSyncExternalStore(subscribe_minute, () => today_key(), () => null);
+}
+
+/** 대시보드가 들어갈 최소 폭 (home.module.css `.dashboard { min-width: 56rem }`와 같게) */
+const design_min_rem = 56;
+/** 펼친 사이드바의 폭 (공통 틀 globals.css `.app_shell { grid-template-columns: 14rem … }`) */
+const sidebar_open_rem = 14;
+/** 이보다 더 줄이면 글자를 읽기 어려워, 그 아래로는 줄이지 않고 스크롤로 본다 */
+const min_zoom = 0.6;
+
+/** 확대하거나 창이 좁아 본문 폭이 최소 폭보다 작아지면, 대시보드 전체를 그 비율만큼 줄여 항상 한 화면에 맞춘다
+ *  (2026-12-09 담당자 요청: 확대·축소해도 100%와 같은 배치, 스크롤 없이 한 화면). 넉넉하면 아무것도 하지 않는다.
+ *  줄인 비율은 `--home_zoom`으로도 넘겨 화면 높이 계산(home.module.css)에 쓴다 */
+function useFitZoom() {
+  return useCallback((element: HTMLDivElement | null) => {
+    const parent = element?.parentElement;
+    if (!element || !parent) return;
+    // 사이드바를 접어서 본문이 넓어진 만큼(px). 이 폭은 오른쪽 '다가오는 일정' 열에만 준다 (home.module.css `--home_side_extra`)
+    let extra_width = 0;
+    const set_zoom = (zoom: number) => {
+      // 줄여서 볼 때는 줄어든 뒤의 폭이 extra_width가 되도록
+      element.style.setProperty("--home_side_extra", `${extra_width / Math.min(1, zoom)}px`);
+      if (zoom < 1) {
+        element.style.setProperty("zoom", String(zoom));
+        element.style.setProperty("--home_zoom", String(zoom));
+      } else {
+        element.style.removeProperty("zoom");
+        element.style.removeProperty("--home_zoom");
+      }
+    };
+    const apply = () => {
+      // ① 폭: 본문 폭이 최소 폭보다 좁으면 그 비율로
+      const style = getComputedStyle(parent);
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // 사이드바를 접어도 캘린더·아래 카드는 펼쳤을 때와 같은 크기로 둔다 (2026-12-10 담당자 요청: 펼친 상태의 화면 비율이 가장 보기 좋음).
+      // 펼쳤을 때 폭 = 화면 폭 − 사이드바 14rem − 본문 좌우 여백. 본문에 최대 폭이 걸린 넓은 화면에서는 본문 폭이 더 작으므로 둘 중 작은 값.
+      // 접어서 더 생긴 폭은 좌우 여백으로 두지 않고 오른쪽 열(다가오는 일정)을 넓히는 데 쓴다
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const full_width = parent.clientWidth - padding;
+      const available = Math.min(full_width, document.documentElement.clientWidth - sidebar_open_rem * rem - padding);
+      extra_width = Math.max(0, full_width - available);
+      const needed = design_min_rem * rem;
+      let zoom = Math.min(1, Math.max(min_zoom, Math.floor((available / needed) * 1000) / 1000));
+      set_zoom(zoom);
+      // ② 높이: 그래도 화면 아래로 넘치면(캘린더 주 높이가 더는 못 줄 때) 넘친 만큼 더 줄인다
+      const overflow = document.documentElement.scrollHeight - window.innerHeight;
+      const height = element.getBoundingClientRect().height;
+      if (overflow > 0 && height > overflow) {
+        zoom = Math.max(min_zoom, Math.floor(((zoom * (height - overflow)) / height) * 1000) / 1000);
+        set_zoom(zoom);
+      }
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(parent);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", apply);
+    };
+  }, []);
 }
 
 export function HomeDashboard({ export_country }: { export_country: string | null }) {
@@ -54,16 +116,21 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
   // 다가오는 일정은 현지 종료 시각으로 끝났는지 본다. 30초마다 다시 계산해 끝난 일정이 빠지게 한다
   // 한도 없이 모두 구하고, 카드는 앞 20건만·[전체 보기] 창은 전부 보인다 (upcoming_card.tsx)
   const minute = useSyncExternalStore(subscribe_minute, () => Math.floor(Date.now() / 30_000), () => 0);
-  const upcoming = useMemo(() => (today && minute ? select_upcoming(shown, today, new Date(minute * 30_000), Infinity) : []), [shown, today, minute]);
+  // 다가오는 일정은 캘린더의 국가 선택과 상관없이 항상 전체 국가 (2026-12-10 담당자 확인: 한 나라만 보는 중에도 다른 나라의 급한 일정을 놓치지 않게. 줄마다 국가 코드가 있음)
+  const all_shown = useMemo(() => events.value.map(to_korea_view), [events.value]);
+  const upcoming = useMemo(() => (today && minute ? select_upcoming(all_shown, today, new Date(minute * 30_000), Infinity) : []), [all_shown, today, minute]);
+
+  const fit_ref = useFitZoom();
 
   if (!today) {
-    return <p className={styles.card_status}>HOME 불러오는 중…</p>;
+    return <EmptyState title="불러오는 중…" />;
   }
 
   const base_month = month_of(today);
   const month = shift_month(base_month, month_offset);
-  const event_status =
-    events.status === "loading" ? "일정 불러오는 중…" : events.status === "unavailable" ? "이 브라우저의 저장소를 쓸 수 없어 일정을 불러오지 못했습니다." : null;
+  // 캘린더 위 한 줄 안내: 불러오는 중 · 로그인 전(로그인하면 팀 일정 표시) · 불러오지 못함
+  const event_notice = store_notice(events, "일정");
+  const event_status = event_notice ? [event_notice.title, event_notice.sub].filter(Boolean).join(" · ") : null;
 
   function change_prefs(field: keyof HomePrefs, next: string[]) {
     try {
@@ -75,9 +142,12 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
   }
 
   return (
-    <div className={styles.dashboard}>
+    <div className={styles.dashboard} ref={fit_ref}>
       {/* 화면에는 보이지 않는 제목 (스크린 리더용) */}
       <h1 className={styles.sr_only}>홈</h1>
+      <TopBarSlot>
+        <NoticesBell />
+      </TopBarSlot>
 
       <div className={styles.top_row}>
         <RatesCard selected={prefs.value.currencies} on_change={(next) => change_prefs("currencies", next)} save_error={pref_error?.field === "currencies" ? pref_error.message : ""} />
@@ -99,12 +169,11 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
             on_open_day={set_day}
           />
           <div className={styles.bottom_row}>
-            <NoticesCard />
             <WorkItemsCard />
           </div>
         </div>
         <div className={styles.side_column}>
-          <UpcomingCard items={upcoming} status_text={event_status} country_label={country_filter ? country_name(country_filter) : null} on_open={open_detail} />
+          <UpcomingCard items={upcoming} today={today} status_text={event_status} on_open={open_detail} />
           <NotesCard default_country={export_country} author={author} />
         </div>
       </div>
@@ -117,10 +186,6 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           on_open={(event) => {
             set_day(null);
             open_detail(event);
-          }}
-          on_create={(date) => {
-            set_day(null);
-            set_form({ event: null, date, key: Date.now() });
           }}
         />
       )}
@@ -141,7 +206,8 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           key={form.key}
           event={form.event}
           default_date={form.date}
-          default_country={export_country}
+          // 새 일정의 관련 국가는 비운 채('공통', 2026-12-10에 '선택 안 함'에서 이름만 바꿈)로 시작 (2026-12-09 담당자 요청: 상단 수출국이 미리 들어가 있지 않게). 메모는 그대로 수출국이 기본
+          default_country={null}
           author={author}
           on_close={() => set_form(null)}
           on_saved={(saved) => {

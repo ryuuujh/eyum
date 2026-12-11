@@ -45,7 +45,7 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
       <button type="button" onClick={show} className={cx("whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-primary hover:text-primary")}>+ 옵션</button>
       {open && (
         <Modal title={`${name}에 옵션 추가`} onClose={() => !pending && setOpen(false)}>
-          <p className={cx("mb-4 text-sm text-slate-600")}>재질 · 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눕니다. 옵션마다 HS를 따로 정합니다.</p>
+          <p className={cx("mb-4 text-sm text-slate-600")}>재질이나 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눔. 옵션마다 HS를 따로 정함.</p>
           <div className={cx("space-y-3")}>
             {first && (
               <div className={cx(`${box} bg-slate-50`)}>
@@ -53,7 +53,7 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
                 {about && <div className={cx("mt-0.5 text-xs text-slate-500")}>{about}</div>}
                 <label className={cx("mt-3 block")}><span className={cx(`block ${ui.label}`)}>목록에서 부를 이름</span>
                   <input className={cx(ui.input)} value={v.defaultName} placeholder="예: 종이" onChange={(e) => setV({ ...v, defaultName: e.target.value })} /></label>
-                <p className={cx("mt-1 text-xs text-slate-500")}>옵션이 둘이 되면 목록에 &quot;└ {v.defaultName || '이 이름'}&quot;처럼 따로 표시됩니다. HS는 그대로입니다.</p>
+                <p className={cx("mt-1 text-xs text-slate-500")}>옵션이 둘이 되면 목록에 &quot;└ {v.defaultName || '이 이름'}&quot;처럼 따로 표시됨. HS: 그대로.</p>
               </div>
             )}
             <div className={cx(box)}>
@@ -61,7 +61,7 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
               <div className={cx("mt-3")}><div className={cx(ui.label)}>재질 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{materials.map((x) => pill('material', x))}</div>
                 <input className={cx(`${ui.input} mt-2`)} value={custom} placeholder="목록에 없으면 직접 입력" onChange={(e) => { setCustom(e.target.value); const x = e.target.value.trim(); setV((p) => ({ ...p, material: x, optionName: !p.optionName || p.optionName === p.material ? x : p.optionName })); }} /></div>
               <label className={cx("mt-3 block")}><span className={cx(`block ${ui.label}`)}>목록에서 부를 이름</span>
-                <input className={cx(ui.input)} value={v.optionName} placeholder="예: 플라스틱 (재질을 고르면 자동으로 채워집니다)" onChange={(e) => setV({ ...v, optionName: e.target.value })} /></label>
+                <input className={cx(ui.input)} value={v.optionName} placeholder="예: 플라스틱 (재질을 고르면 자동으로 채워짐)" onChange={(e) => setV({ ...v, optionName: e.target.value })} /></label>
               <div className={cx("mt-3")}><div className={cx(ui.label)}>용도 <span className={cx("font-normal text-slate-400")}>(선택)</span></div><div className={cx("flex flex-wrap gap-2")}>{PURPOSES.map((x) => pill('purpose', x))}</div></div>
             </div>
           </div>

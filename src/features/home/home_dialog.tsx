@@ -46,12 +46,30 @@ export function HomeDialog({
     if (!dialog.open) dialog.showModal();
     // 창 안에서 처음 입력할 칸(data-autofocus)에 커서를 둔다.
     // React autoFocus는 창이 열리기 전에 실행돼 커서가 들어가지 않는다(창을 연 버튼·선택 칸에 그대로 남음)
-    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    const first_input = dialog.querySelector<HTMLElement>("[data-autofocus]");
+    if (first_input) first_input.focus();
+    else {
+      // 입력 칸이 없는 창(목록·상세)은 브라우저가 × 버튼에 초점을 두어 열자마자 굵은 테두리가 보인다.
+      // 창 자체에 초점을 두면 테두리 없이 열리고, Tab을 누르면 ×부터 차례로 간다 (2026-12-10 창 점검)
+      dialog.tabIndex = -1;
+      dialog.focus();
+    }
     const on_cancel = (event: Event) => {
       event.preventDefault();
       close_ref.current();
     };
     dialog.addEventListener("cancel", on_cancel);
+    // 칸의 이름표(글자 오른쪽 빈 곳, 칸 바로 위 포함)를 눌러도 칸이 선택되거나 목록·달력이 열리지 않게 한다 (2026-12-10 담당자).
+    // 이름표가 클릭을 칸으로 전달해, 빈 곳을 눌러 닫은 드롭다운이 도로 열리고 칸 밖을 눌렀는데도 파란 테두리가 생겼다.
+    // 체크 칸의 이름표('종일 일정' 등)만 그대로(누르면 체크). 화면 읽기 프로그램의 이름표 연결(for)은 바뀌지 않는다
+    const on_label_click = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const control = event.target.closest("label")?.control;
+      if (!control || control.contains(event.target)) return;
+      if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) return;
+      event.preventDefault();
+    };
+    dialog.addEventListener("click", on_label_click, true);
     const place = () => place_dialog(dialog, anchor_ref.current?.current);
     place();
     window.addEventListener("resize", place);
@@ -60,6 +78,7 @@ export function HomeDialog({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
       dialog.removeEventListener("cancel", on_cancel);
+      dialog.removeEventListener("click", on_label_click, true);
       if (dialog.open) dialog.close();
       if (opener?.isConnected) opener.focus();
     };

@@ -128,3 +128,15 @@ test('라벨 검토 결과 LOT 사유: 개조식 + 국가별 법령 근거, 분�
     assert.equal(production_area(p), 'lot');
   }
 });
+
+// 12/10 실제 팀 제품 검증: 직접 함유와 교차접촉의 같은 알레르기 중복은 참고로만 알리고 자동 변경하지 않는다.
+// @ts-expect-error -- 확장자 명시
+import { duplicate_cross_groups } from '../services/ai_translation.ts';
+test('직접 함유·교차접촉 같은 알레르기(대두) 중복: 참고 목록만 만들고 원본은 바꾸지 않는다', () => {
+  const summary = { direct: [{ group: 'soy', listed: true, sources: [] }], cross: [{ ref: 'c1', component: 'A', kind: 'may_contain', groups: ['soy', 'gluten'], text: null, source: '대두, 밀' }] };
+  const before = JSON.stringify(summary);
+  assert.deepEqual(duplicate_cross_groups(summary), ['soy']);
+  assert.equal(JSON.stringify(summary), before, '입력 변경 없음');
+  assert.deepEqual(duplicate_cross_groups({ direct: [], cross: summary.cross }), []);
+  assert.deepEqual(duplicate_cross_groups({ direct: summary.direct, cross: [] }), []);
+});

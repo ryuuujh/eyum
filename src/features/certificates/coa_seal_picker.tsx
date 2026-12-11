@@ -374,7 +374,8 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
       {/* 칸 오른쪽 아래 도구 (칸에 마우스를 올리거나 고칠 때, 이미지를 선택했을 때만 보임 — 평소에는 이미지·펜 그림만 보이게, 2026-12-08)
           [✎ 펜] 번역본 위에 펜으로 그리기, 이미지가 없으면 [+ 이미지], 있으면 [이미지 바꾸기]·[이미지 빼기]·[원래대로](옮겼거나 크기를 바꿨을 때) */}
       {/* 2026-12-08 담당자 요청: 마우스를 올리면 나오는 [✎ 펜]·[+ 이미지]는 서명 칸에만. 다른 칸은 이미 넣은 이미지가 있을 때 그 이미지를 눌러 선택한 동안만 도구가 보임 */}
-      {(signature || image) && (
+      {/* 2026-12-09 담당자 요청: 서명 칸 아래의 [✎ 펜]·[+ 이미지]도 없앰 — 번역본 맨 위 버튼으로 시작한다. 이 줄은 이미지가 있는 칸의 도구만 */}
+      {image && (
       <span className={`${styles.block_tools}${signature ? "" : ` ${styles.block_tools_selected_only}`}`} data-image-tools="">
         {on_pen && (
           <button type="button" className={`${styles.block_image_add} ${styles.block_pen}`} onClick={on_pen} title="번역문 위 어디든 펜으로 그리기 (내보낸 Word·PDF에도 같은 자리에)">
@@ -417,7 +418,7 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
   );
 }
 
-function SealDialog({ signature, on_close, on_pick }: { signature: boolean; on_close: () => void; on_pick: (image: SignatureImage) => void }) {
+export function SealDialog({ signature, on_close, on_pick }: { signature: boolean; on_close: () => void; on_pick: (image: SignatureImage) => void }) {
   const [seals, set_seals] = useState<Seal[]>(() => list_seals());
   const [register, set_register] = useState(true);
   const [error, set_error] = useState("");

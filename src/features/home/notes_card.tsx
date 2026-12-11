@@ -4,13 +4,15 @@
 // 각 탭의 메모 아이콘(tab_note_button.tsx)으로 쓴 메모도 여기 모아 보여 준다 (저장소: notes_store.ts).
 // 탭에서 쓴 메모는 초록 칩(관련 업무 자리)에 탭 이름이 보이고, 누르면 그 탭으로 이동한다.
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "../../app/home.module.css";
+import { EmptyState } from "./empty_state";
 import { CountrySelect } from "./country_select";
 import { NoteCategorySelect } from "./event_type_select";
 import { country_name, hq_timezone, note_category_label } from "./home_constants";
-import { useHomePrefs } from "./home_store";
+import { store_notice, useHomePrefs } from "./home_store";
 import { HomeDialog } from "./home_dialog";
+import { DeleteConfirmDialog } from "./delete_confirm";
 import { NoteIcon } from "./note_icons";
 import { note_tab_href, note_tabs } from "./note_tabs";
 import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
@@ -38,17 +40,23 @@ function NoteFormDialog({
   // 수정 창을 연 때의 값: 저장할 때 이 창에서 실제로 바꾼 항목만 저장하는 데 쓴다 (탭에서 같은 메모를 따로 고쳤을 때 되돌리지 않게)
   const [before] = useState<NoteInput>(form);
   const [error, set_error] = useState("");
+  // 팀 DB에 저장하는 동안 (두 번 눌러 두 건이 생기지 않게 [저장]을 잠근다)
+  const [saving, set_saving] = useState(false);
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     if (!form.content.trim()) return set_error("메모 내용을 입력해 주세요.");
     if (form.content.trim().length > 2000) return set_error("메모는 2000자 이내로 입력해 주세요.");
+    set_saving(true);
     try {
-      if (note) update_note(note.id, before, form);
-      else create_note(form, author);
+      if (note) await update_note(note.id, before, form);
+      else await create_note(form, author);
       on_close();
     } catch (failure) {
       set_error(failure instanceof Error ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      set_saving(false);
     }
   }
 
@@ -59,7 +67,7 @@ function NoteFormDialog({
       footer={
         <>
           <button type="button" className={styles.button_secondary} onClick={on_close}>취소</button>
-          <button type="submit" form="home_note_form" className={styles.button_primary}>{note ? "저장" : "메모 남기기"}</button>
+          <button type="submit" form="home_note_form" className={styles.button_primary} disabled={saving}>{saving ? "저장 중…" : "저장"}</button>
         </>
       }
     >
@@ -68,26 +76,29 @@ function NoteFormDialog({
           <label htmlFor="note_content">메모 내용<span className={styles.required}> *</span></label>
           <textarea
             id="note_content"
-            rows={4}
+            // 기본 높이 70px(CSS .note_textarea, 약 2줄 반). 더 쓰려면 오른쪽 아래를 끌어 늘린다 (2026-12-10 담당자: 전에는 4줄 114px)
+            rows={2}
             maxLength={2000}
-            className={styles.input}
+            className={`${styles.input} ${styles.note_textarea}`}
             placeholder="예: 싱가포르 바이어가 라벨에 할랄 인증번호 추가 요청"
             value={form.content}
-            autoFocus
+            data-autofocus /* 창이 열리면 여기에 커서 (React autoFocus는 창이 열리기 전에 실행돼 닫기 버튼에 커서가 갔음, home_dialog.tsx) */
             onChange={(e) => set_form((current) => ({ ...current, content: e.target.value }))}
           />
         </div>
         <div className={styles.form_row}>
           <div className={styles.field}>
             <label htmlFor="note_country">관련 국가</label>
-            <CountrySelect id="note_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => set_form((current) => ({ ...current, country_code: code || null }))} empty_label="공통" />
+            <CountrySelect id="note_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => set_form((current) => ({ ...current, country_code: code || null }))} empty_label="공통" from="notes" removable />
           </div>
           <div className={styles.field}>
             <label htmlFor="note_category">관련 업무</label>
             {note?.source_tab ? (
               // 탭에서 쓴 메모는 관련 업무가 그 탭 이름으로 고정
-              <p id="note_category" className={styles.fixed_value}>
-                <span className={styles.category_chip}>{note_tabs[note.source_tab]}</span> 탭에서 작성
+              // 옆의 관련 국가 칸과 같은 높이·모서리의 상자에 넣되, 바꿀 수 없는 값이라 옅은 바탕 (2026-12-10 담당자: 칩만 떠 있어 균형이 안 맞음)
+              <p id="note_category" className={`${styles.input} ${styles.fixed_value}`}>
+                <span className={styles.fixed_value_name}>{note_tabs[note.source_tab]}</span>
+                <span className={styles.fixed_value_hint}>탭에서 작성</span>
               </p>
             ) : (
               <NoteCategorySelect id="note_category" className={styles.input} value={form.work_category} on_change={(next) => set_form((current) => ({ ...current, work_category: next }))} />
@@ -97,6 +108,37 @@ function NoteFormDialog({
         {error && <p className={styles.alert_error} role="alert">{error}</p>}
       </form>
     </HomeDialog>
+  );
+}
+
+// 메모 내용 한 줄. 잘려서 '…'가 붙은 메모만 눌러서 펼친다.
+// 한 줄에 다 보이는 메모는 눌러도 그대로 둔다 (펼치면 내용이 아래 줄로 내려가기만 해서, 2026-12-09 담당자 요청).
+function NoteContent({ content, expanded, on_toggle }: { content: string; expanded: boolean; on_toggle?: () => void }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [clipped, set_clipped] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return;
+    const measure = () => set_clipped(element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [content, expanded]);
+
+  const can_toggle = Boolean(on_toggle) && (clipped || expanded);
+  return (
+    <p
+      ref={ref}
+      className={styles.note_content}
+      data-expanded={expanded || undefined}
+      data-clipped={clipped || undefined}
+      onClick={can_toggle ? on_toggle : undefined}
+      title={can_toggle && !expanded ? "눌러서 전체 보기" : undefined}
+    >
+      {content}
+    </p>
   );
 }
 
@@ -124,20 +166,22 @@ export function NotesCard({ default_country, author }: { default_country: string
     .sort(by_order);
   const open_count = notes.value.filter((note) => note.status === "open").length;
   const resolved_count = notes.value.length - open_count;
+  const notice = store_notice(notes, "메모");
 
-  function run(action: () => void) {
+  // 해결·삭제는 팀 DB에 저장이 끝난 뒤 목록에 반영된다. 실패하면 목록은 그대로 두고 안내만 띄운다
+  async function run(action: () => Promise<void>) {
     set_action_error("");
+    set_confirm_id(null);
     try {
-      action();
+      await action();
     } catch (failure) {
       set_action_error(failure instanceof Error ? failure.message : "처리하지 못했습니다.");
     }
-    set_confirm_id(null);
   }
 
   const filters = (
     <div className={styles.filter_row}>
-      <CountrySelect aria_label="메모 국가 필터" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="전체" />
+      <CountrySelect aria_label="메모 국가 필터" only="notes" className={styles.select_small} value={filter_country} on_change={set_filter_country} empty_label="전체" />
       <NoteScopeFilter value={filter_scope} on_change={set_filter_scope} />
       <label className={styles.check_label}>
         <input type="checkbox" checked={show_resolved} onChange={(e) => set_show_resolved(e.target.checked)} />
@@ -150,14 +194,15 @@ export function NotesCard({ default_country, author }: { default_country: string
   const render_body = (full: boolean) => (
     <>
       {action_error && <p className={styles.alert_error} role="alert">{action_error}</p>}
-      {notes.status === "loading" ? (
-        <p className={styles.card_status}>메모 불러오는 중…</p>
-      ) : notes.status === "unavailable" ? (
-        <p className={styles.alert_error}>이 브라우저의 저장소를 쓸 수 없어 메모를 불러오지 못했습니다.</p>
+      {notice ? (
+        // 불러오는 중 · 로그인 전(로그인하면 팀 메모 표시) · 불러오지 못함
+        <EmptyState alert={notice.alert} title={notice.title} sub={notice.sub} />
       ) : (full ? full_list : card_list).length === 0 ? (
-        <p className={styles.empty_text}>
-          {notes.value.length === 0 ? "등록된 특이사항이 없습니다." : full ? "조건에 맞는 메모가 없습니다." : "미해결 메모가 없습니다. 해결된 메모는 '전체 보기'에서 볼 수 있습니다."}
-        </p>
+        // 비어 있을 때: 짧은 한 줄 + 작은 안내 한 줄 (카드에서는 남는 자리 가운데, 2026-12-09)
+        <EmptyState
+          title={notes.value.length === 0 ? "등록된 메모 없음" : full ? "조건에 맞는 메모 없음" : "미해결 메모 없음"}
+          sub={notes.value.length === 0 ? "[+ 메모 작성]으로 추가" : full ? undefined : "해결된 메모는 [전체 보기]에서 확인"}
+        />
       ) : (
         <ul className={full ? styles.plain_list : `${styles.plain_list} ${styles.scroll_list}`}>
           {(full ? full_list : card_list).map((note) => {
@@ -183,13 +228,8 @@ export function NotesCard({ default_country, author }: { default_country: string
                     </span>
                   )}
                   <span className={styles.note_actions}>
-                    {confirm_id === note.id ? (
-                      // 질문 글자 없이 버튼 두 개만 (좁은 메모 칸에서 날짜 글자와 겹치지 않게). 화면 낭독기에는 묶음 이름으로 알린다
-                      <span className={styles.note_confirm} role="group" aria-label="이 메모를 삭제할까요?">
-                        <button type="button" className={styles.note_confirm_delete} onClick={() => run(() => delete_note(note.id))}>삭제</button>
-                        <button type="button" className={styles.note_confirm_cancel} onClick={() => set_confirm_id(null)}>취소</button>
-                      </span>
-                    ) : (
+                    {/* 삭제 확인은 줄 안이 좁아 아래 확인 창으로 ('모든 팀원의 목록에서 사라집니다' 문구, 2026-12-10 PM 기준) */}
+                    {(
                       <>
                         <button type="button" className={styles.note_icon} data-tone="resolve" onClick={() => run(() => set_note_resolved(note.id, !resolved, author))} aria-label={resolved ? "미해결로 되돌리기" : "해결 완료"} title={resolved ? "미해결로 되돌리기" : "해결 완료"}>
                           <NoteIcon name={resolved ? "reopen" : "resolve"} />
@@ -204,18 +244,18 @@ export function NotesCard({ default_country, author }: { default_country: string
                     )}
                   </span>
                 </div>
-                <p
-                  className={styles.note_content}
-                  data-expanded={full || expanded === note.id || undefined}
-                  onClick={full ? undefined : () => set_expanded((current) => (current === note.id ? null : note.id))}
-                  title={full || expanded === note.id ? undefined : "눌러서 전체 보기"}
-                >
-                  {note.content}
-                </p>
+                <NoteContent
+                  content={note.content}
+                  expanded={full || expanded === note.id}
+                  on_toggle={full ? undefined : () => set_expanded((current) => (current === note.id ? null : note.id))}
+                />
               </li>
             );
           })}
         </ul>
+      )}
+      {confirm_id && (
+        <DeleteConfirmDialog title="메모 삭제" on_cancel={() => set_confirm_id(null)} on_confirm={() => { const id = confirm_id; void run(() => delete_note(id)); }} />
       )}
     </>
   );
@@ -238,7 +278,7 @@ export function NotesCard({ default_country, author }: { default_country: string
       {/* 카드에는 필터 없이 미해결 메모만. 국가·업무 필터와 해결된 메모 보기는 '전체 보기' 창에 있다 */}
       {render_body(false)}
       {show_all && (
-        <HomeDialog title="특이사항 메모 전체" on_close={() => set_show_all(false)} wide>
+        <HomeDialog title="특이사항 메모 전체" on_close={() => set_show_all(false)} wide class_name={styles.notes_full_dialog}>
           <div className={styles.dialog_stack}>
             {filters}
             {render_body(true)}

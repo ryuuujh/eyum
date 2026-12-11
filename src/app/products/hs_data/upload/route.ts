@@ -11,17 +11,17 @@ const back = (req: Request, q: Record<string, string>) =>
   NextResponse.redirect(new URL(`/products/hs_data?${new URLSearchParams(q)}#update`, req.url), 303);
 
 export async function POST(req: Request) {
-  if (!hs_refresh_enabled()) return back(req, { error: '갱신 작업자가 꺼져 있습니다' });
+  if (!hs_refresh_enabled()) return back(req, { error: '갱신 작업자가 꺼져 있음' });
   const form = await req.formData();
   const files = (['hsk', 'standard'] as const)
     .map((key) => [key, form.get(key)] as const)
     .filter((e): e is readonly ['hsk' | 'standard', File] => e[1] instanceof File && e[1].size > 0);
-  if (files.length === 0) return back(req, { error: '올릴 파일을 하나 이상 골라 주세요' });
-  if (files.some(([, f]) => f.size > MAX)) return back(req, { error: '파일 하나는 20MB까지 올릴 수 있습니다' });
-  if (files.some(([, f]) => !f.name.toLowerCase().endsWith('.xlsx'))) return back(req, { error: '엑셀(.xlsx) 파일만 올릴 수 있습니다' });
+  if (files.length === 0) return back(req, { error: '올릴 파일을 하나 이상 고르기' });
+  if (files.some(([, f]) => f.size > MAX)) return back(req, { error: '파일 하나는 20MB까지 올릴 수 있음' });
+  if (files.some(([, f]) => !f.name.toLowerCase().endsWith('.xlsx'))) return back(req, { error: '엑셀(.xlsx) 파일만 올릴 수 있음' });
   const notice = String(form.get('notice') ?? '') || null;
   const by = String(form.get('by') ?? '').trim();
-  if (notice && !by) return back(req, { error: '알림을 같이 처리하려면 확인한 사람 이름을 적어 주세요' });
+  if (notice && !by) return back(req, { error: '알림을 같이 처리하려면 확인한 사람 이름을 적기' });
 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'heyum-hs-'));
   try {

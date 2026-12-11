@@ -46,7 +46,6 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     <div className={cx("mb-6 flex flex-wrap items-center justify-between gap-3")}>
       <div>
         <h1 className={cx("text-2xl font-bold text-slate-900")}>제품 관리</h1>
-        <p className={cx("mt-1 text-sm text-slate-500")}>체크한 제품 · 부속물품만 다른 탭(서류 등)에서 선택 가능.</p>
       </div>
       <HsVersionBox />
     </div>
@@ -58,7 +57,6 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
           <h2 className={cx("text-base font-bold")}>제품 <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{rows.length}개</span></h2>
         </div>
         <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
-          <ExportSelectionBulk kind="product" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} />
           {trashed > 0 && <Link href="/products/trash" className={cx(ui.btnSecondary)}>휴지통 {trashed}</Link>}
           <Link href="/products/new" className={cx(ui.btnPrimary)}>+ 새 제품 등록</Link>
         </div>
@@ -68,7 +66,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
-              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능">수출</th>
+              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능"><ExportSelectionBulk kind="product" label="수출" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} /></th>
               <th className={cx("px-4 py-3 font-medium")}>제품</th>
               <th className={cx("px-4 py-3 font-medium")}>내용량</th>
               <th className={cx("px-4 py-3 font-medium")}>구성품</th>
@@ -95,7 +93,7 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                 <td className={cx("px-4 py-3 text-right")}>
                   {can_delete && <DeleteButton title={`${p.name_ko} 삭제`} action={delete_product.bind(null, p.code)} confirm="휴지통으로"
                     note={`휴지통에서 ${TRASH_DAYS}일 안에 되살릴 수 있음. ${TRASH_DAYS}일이 지나면 완전히 지워짐.`}
-                    lines={['목록과 다른 탭(규제 · 라벨 · 서류)에서 빠지고, 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둬요.']} />}
+                    lines={['목록과 규제, 라벨, 서류 탭에서 빠지고 수출 체크도 풀림.', `${TRASH_DAYS}일이 지나 완전히 지울 때 구성품 ${components}개 중 이 제품에만 쓰인 구성품도 같이 지움 (다른 제품과 같이 쓰는 구성품은 남김).`, 'HS 확인 기록은 지우지 않고 남겨 둠.']} />}
                 </td>
               </tr>
             ))}
