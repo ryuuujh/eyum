@@ -266,6 +266,10 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
               </div>}
               {!shared_timing && <p><b>준비 시점</b> {row.timing}</p>}
               <p>{row.reason}</p>
+              {set_ready && row.id === "sg_retail_label" && snapshot.country.code === "sg" &&
+                <p><a href={`/labels?country=sg&product=${encodeURIComponent(snapshot.product.code)}`} target="_blank" rel="noreferrer">
+                  라벨링에서 이 제품의 저장된 영문 라벨 확인 (새 탭) ↗
+                </a></p>}
               {row.units && <div className={result.documents}>
                 <h4>판정 단위별 결과</h4>
                 <ul>{row.units.map((unit) => <li key={unit.name} data-unit={unit.name}>

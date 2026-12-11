@@ -29,10 +29,12 @@ const rule = z.object({
   expected: z.object({ questions: text, documents: text, exceptions: text }),
 });
 const guide = z.object({ name: text, url: z.url({ protocol: /^https$/ }), checked_on: z.iso.date() });
+const commercial_check = z.object({ title: text, owner: text, timing: text, instruction: text, source_id: text });
 const reference_schema = z.object({
   guides: z.object({ classification: guide, permit: guide, food: guide, clearance: guide, licence: guide }),
   feedback_url: z.url({ protocol: /^https$/ }),
   version: text, sources: z.record(text, source), facts: z.record(text, fact), rules: z.array(rule),
+  commercial_checks: z.object({ prepacked_label: commercial_check, permit_codes: commercial_check }).optional(),
 });
 
 // Stored drafts encode the fact IDs, scopes and question kinds. The deployed evaluator also
@@ -41,8 +43,17 @@ export function parse_sg_reference(input: unknown): SgReference {
   const data = reference_schema.parse(input);
   const expected = bundled_sg_reference;
   const same_ids = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id)) && new Set(a).size === a.length;
+  // The original DB edition is still readable during rollout. Never invent new tasks
+  // from local defaults when its DB materials have not been published yet.
+  const check_source_ids = ["sfa_prepacked_labelling", "sfa_permit_codes"];
+  const original_edition = data.version === "2026-12-08.1" && !data.commercial_checks
+    && check_source_ids.every(id => !Object.hasOwn(data.sources, id));
+  const required_sources = Object.keys(expected.sources).filter(id => !original_edition || !check_source_ids.includes(id));
   const compatible = Object.entries(data.sources).every(([id, s]) => id === s.id)
-    && Object.keys(expected.sources).every(id => Object.hasOwn(data.sources, id))
+    && required_sources.every(id => Object.hasOwn(data.sources, id))
+    && (original_edition || (data.commercial_checks
+      && data.commercial_checks.prepacked_label.source_id === "sfa_prepacked_labelling"
+      && data.commercial_checks.permit_codes.source_id === "sfa_permit_codes"))
     && same_ids(Object.keys(data.facts), Object.keys(expected.facts))
     && Object.entries(data.facts).every(([id, current]) => {
       const base = expected.facts[id];

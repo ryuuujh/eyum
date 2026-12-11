@@ -17,7 +17,16 @@ const sg = { code: 'sg', name: '싱가포르' } as const;
 
 test('DB seed retains reviewed SG rules, sources, facts and links; invalid contracts fail closed', () => {
   const sql = readFileSync(new URL('../supabase/migrations/20261211000400_regulation_sg_reference.sql', import.meta.url), 'utf8');
-  assert.deepEqual(parse_sg_reference(JSON.parse(sql.split('$sg_rules$')[1])), bundled_sg_reference);
+  const original = parse_sg_reference(JSON.parse(sql.split('$sg_rules$')[1]));
+  assert.equal(original.commercial_checks, undefined);
+  const update = readFileSync(new URL('../supabase/migrations/20261211000600_regulation_sg_commercial_checks.sql', import.meta.url), 'utf8');
+  const change = JSON.parse(update.split('$sg_changes$')[1]);
+  const migrated = { ...original, ...change, sources: { ...original.sources, ...change.sources } };
+  assert.deepEqual(parse_sg_reference(migrated), bundled_sg_reference);
+  assert.throws(() => parse_sg_reference({ ...migrated, commercial_checks: undefined }));
+  const missing_source = structuredClone(migrated);
+  delete missing_source.sources.sfa_prepacked_labelling;
+  assert.throws(() => parse_sg_reference(missing_source));
   const broken = structuredClone(bundled_sg_reference);
   delete broken.sources.sfa_classification_faq;
   assert.throws(() => parse_sg_reference(broken));

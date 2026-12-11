@@ -5,7 +5,7 @@ import { animal_finding, conflict_note, conflict_parts, type Answers, type Appli
 import { sfa_meat_fat_finding, type SfaDocument } from "./sfa_meat_fat";
 import { sg_processed_egg_finding, sg_uncovered_animal, type WaitKind } from "./sg_processed_egg";
 import { heating_purpose_applies } from "./sg_rule_engine";
-import { sg_heating_purpose, sg_rule, bundled_sg_reference, sg_reference_for } from "./sg_rules";
+import { sg_heating_purpose, sg_rule, bundled_sg_reference, sg_reference_for, type SgCommercialCheck, type SgReference } from "./sg_rules";
 import { heating_basis, part_refs, unknown_target } from "./part_identity";
 import { fr_comp_finding, fr_ids, fr_route, unnamed_reason, type CompUnitResult } from "./eu_composite";
 
@@ -104,15 +104,25 @@ export function checklist_split(rows: ChecklistRow[]): ChecklistSplit | null {
   };
 }
 
-const sg_required = (reference: typeof bundled_sg_reference): ChecklistRow[] => [
-  { id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
-    reason: "싱가포르로 상업용 식품을 반입하기 전에 TradeNet에서 해당 화물의 수입허가를 신청합니다.", source: reference.guides.permit },
-  { id: "uen", name: "수입자 UEN", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
-    reason: "수입허가를 신청하기 전에 사업자 식별번호(UEN)를 발급받고 세관 계정을 활성화합니다.", source: reference.guides.permit },
-  { id: "sfa", name: "SFA 수입자 등록·면허", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
-    reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.",
-    source: reference.guides.licence },
-];
+function sg_required(reference: SgReference): ChecklistRow[] {
+  const checks = reference.commercial_checks;
+  const official_row = (id: string, check: SgCommercialCheck): ChecklistRow => ({
+    id, name: check.title, status: "필수", owner: check.owner, timing: check.timing,
+    reason: check.instruction, source: rule_source(check.source_id, reference), official: true,
+  });
+  const rows: ChecklistRow[] = [
+    checks ? official_row("ccp", checks.permit_codes) : {
+      id: "ccp", name: "수입허가 (CCP)", status: "필수", owner: "현지 수입자·신고대리인", timing: "선적별",
+      reason: "싱가포르로 상업용 식품을 반입하기 전에 TradeNet에서 해당 화물의 수입허가를 신청합니다.", source: reference.guides.permit,
+    },
+    { id: "uen", name: "수입자 UEN", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+      reason: "수입허가를 신청하기 전에 사업자 식별번호(UEN)를 발급받고 세관 계정을 활성화합니다.", source: reference.guides.permit },
+    { id: "sfa", name: "SFA 수입자 등록·면허", status: "필수", owner: "현지 수입자", timing: "사업자 단위",
+      reason: "취급 식품의 분류에 맞는 수입자 등록 또는 면허를 갖췄는지 확인합니다.", source: reference.guides.licence },
+  ];
+  if (checks) rows.push(official_row("sg_retail_label", checks.prepacked_label));
+  return rows;
+}
 // 프랑스 서류·절차(2026-12-07): 운송 경로 답(eu_composite.ts fr_route)에 따라 판정·담당자를 정한다. 경로가 미정이면 누가 무엇을 확인할지 판정 대기로 둔다.
 //   - DELTA IE: 프랑스에서 수입통관(자유유통 반출)할 때만 필수. 다른 회원국 통관·EU 경유는 해당 없음(그 회원국·경유 절차를 따로 안내).
 //   - ENS(ICS2): EU로 들어오거나 EU를 경유하는 모든 화물에 도착 전 신고. 최초 입국 회원국 기준. 신고자는 운송인이 원칙이고 계약에 따라 다른 경제운영자가 낼 수 있다.

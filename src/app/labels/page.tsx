@@ -1,17 +1,21 @@
 import { FeatureScreen, type WorkspacePageProps } from "../../components/feature_screen";
 import { find_country } from "../../lib/workspace_navigation";
 import { LabelWorkspace } from "../../features/labels/components/label_workspace";
+import { SavedRetailLabels } from "../../features/labels/components/saved_retail_labels";
 
 // 12/8: HOME [이어서] 링크 /labels?country=SG&work=<작업 키>. 국가 코드는 대문자(SG·FR)도 받아 소문자로 맞춘다(기존 화면은 소문자 코드). work는 문자열 하나일 때만 쓴다.
 export default async function LabelsPage({ searchParams }: WorkspacePageProps) {
-  const query = (await searchParams) as { country?: string | string[]; work?: string | string[] };
+  const query = (await searchParams) as { country?: string | string[]; work?: string | string[]; product?: string | string[] };
   const raw_country = Array.isArray(query.country) ? query.country[0] : query.country;
   const normalized = typeof raw_country === "string" ? raw_country.toLowerCase() : raw_country;
   const country = find_country(normalized as never);
   const work_key = typeof query.work === "string" && query.work.length > 0 && query.work.length <= 600 ? query.work : undefined;
   return (
     <FeatureScreen slug="labels" searchParams={Promise.resolve({ ...query, country: normalized } as never)} show_heading={false}>
-      <LabelWorkspace country_code={country?.code} work_key={work_key} />
+      {query.product === undefined || work_key ? <LabelWorkspace country_code={country?.code} work_key={work_key} />
+        : (country?.code === "sg" && typeof query.product === "string" && query.product.trim() && query.product.length <= 200)
+          ? <SavedRetailLabels product_code={query.product} />
+          : <p role="alert">저장된 영문 라벨을 확인할 제품과 수출국을 확인해 주세요.</p>}
     </FeatureScreen>
   );
 }
