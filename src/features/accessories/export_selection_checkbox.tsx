@@ -39,6 +39,6 @@ export function ExportSelectionCheckbox({ option_id, selected, archived, label }
     <input type="checkbox" aria-label={`${label} 서류에 포함`}
       checked={!archived && (saved ?? selected)} disabled={archived || busy}
       onChange={event => void update_selection(event.target.checked)} />
-    {error && <span role="alert">서류 선택을 저장하지 못했습니다.</span>}
+    {error && <span role="alert">서류 선택을 저장하지 못함.</span>}
   </>;
 }

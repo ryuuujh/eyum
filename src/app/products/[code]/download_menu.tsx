@@ -26,7 +26,7 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
       <button onClick={() => setOpen((x) => !x)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm")}>내려받기 ▾</button>
       {open && (
         <div className={cx("absolute right-0 z-10 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg")}>
-          <p className={cx("text-xs text-slate-500")}>사내 관리 · 보관용 정리본. 모은 값만 정리, 확인 상태 · 메모 제외.</p>
+          <p className={cx("text-xs text-slate-500")}>사내 보관용 정리본. 모은 값만 담고 확인 상태와 메모는 뺌.</p>
 
           <div className={cx("mt-3 border-t border-slate-100 pt-3")}>
             <div className={cx("mb-2 flex items-center justify-between")}>
@@ -55,7 +55,7 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
             <input type="checkbox" className={cx("mt-0.5")} checked={external} onChange={(e) => setExternal(e.target.checked)} />
             <span>
               <span className={cx("font-medium")}>외부 공유용으로 내려받기</span>
-              <span className={cx("mt-0.5 block text-xs text-slate-500")}>단가 · 라벨에 없는 위탁 제조사 이름 제외. 바이어 · 인증기관 등 외부 전달용.</span>
+              <span className={cx("mt-0.5 block text-xs text-slate-500")}>단가와 라벨에 없는 위탁 제조사 이름은 뺌. 바이어나 인증기관에 보낼 때 사용.</span>
             </span>
           </label>
 

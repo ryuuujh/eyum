@@ -39,9 +39,11 @@ export const ui = {
 } as const;
 
 // ---- 화면 머리 ----
-export function PageHeader({ back, title, sub, actions, titleAction }: {
+export function PageHeader({ back, title, sub, actions, titleAction, titleBefore }: {
   back?: { href: string; label: string; onNavigate?: ComponentProps<typeof Link>['onNavigate'] };
   title: string; sub?: ReactNode; actions?: ReactNode; titleAction?: ReactNode;
+  /** 제목 왼쪽에 붙일 것(예: 제품 상세의 수출 대상 체크) */
+  titleBefore?: ReactNode;
 }) {
   return (
     <div className={cx('mb-6')}>
@@ -49,6 +51,7 @@ export function PageHeader({ back, title, sub, actions, titleAction }: {
       <div className={cx(`${back ? 'mt-2' : ''} flex flex-wrap items-end justify-between gap-3`)}>
         <div>
           <div className={cx('flex flex-wrap items-center gap-3')}>
+            {titleBefore}
             <h1 className={cx(ui.h1)}>{title}</h1>
             {titleAction}
           </div>

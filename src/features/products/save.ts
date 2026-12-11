@@ -8,9 +8,12 @@ import type { Change } from './change';
 import { apply_all } from './apply_changes';
 import { MaterialReadError, ScannedPdfError, extract_from_text, file_to_text } from './extract';
 import { is_image_name, transcribe_material } from './image_reader';
-import { drop_heavy_pieces, variant_title } from './read_compare';
+import { SKIPPED_PIECE, blank_heavy_pieces, drop_heavy_pieces, resolve_known_unclear, skipped_pieces, variant_title } from './read_compare';
 import { strip_unclear } from './word_check';
-import { widen_nutrition_evidence } from './import_validation';
+import { far_tolerance_warning, widen_nutrition_evidence } from './import_validation';
+import { hold_unsupported_numbers } from './source_numbers';
+import { hold_ungrounded } from './grounding';
+import { hold_unsure_new_components } from './component_match';
 import { IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, TOO_BIG, material_file_issue } from './components/upload_limits';
 import { find_leftovers, mask_for_ai } from '@/lib/sanitize';
 import { can_confirm_with_source, review_snapshot, review_source, type ReviewSnapshot } from './check_sources';
@@ -63,7 +66,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   // 같은 한글 제품명이 이미 있으면 저장하지 않는다 (새 제품이거나 이름을 바꿀 때만 비교)
   if (f.isNew || name_key(before?.product.name_ko) !== name_key(f.p.name_ko)) {
     const same = (await get_products()).find((p) => p.code !== f.code && name_key(p.name_ko) === name_key(f.p.name_ko));
-    if (same) return { ok: false, errors: [`같은 이름의 제품이 있습니다: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
+    if (same) return { ok: false, errors: [`같은 이름의 제품이 있음: ${same.name_ko}. 제품명을 바꾸거나 기존 제품을 수정`], duplicate: { code: same.code, name: same.name_ko } };
   }
   const moved = [...unit_move_errors(f, before), ...nutrition_final_errors(f, before)];
   if (moved.length) return { ok: false, errors: moved };
@@ -129,10 +132,10 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   } catch (e) {
     if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
-    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없습니다. DB 담당자에게 마이그레이션 적용을 요청해 주세요. 입력값은 유지됩니다.'] };
-    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없습니다. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인해 달라고 요청해 주세요. 입력값은 유지됩니다.'] };
-    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됩니다.'] };
-    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없습니다. 제품 목록과 입력값을 확인해 주세요.'] };
+    if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없음. DB 담당자에게 마이그레이션 적용을 요청 필요. 입력값은 유지됨.'] };
+    if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없음. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인 요청 필요. 입력값은 유지됨.'] };
+    if (code === '23514') return { ok: false, errors: ['DB가 받지 않는 값이 있어 저장 못 함(보관 조건 · 기한 종류 · 단위 등 고르는 칸 확인). 입력값은 유지됨.'] };
+    if (code === '23505') return { ok: false, errors: ['이미 등록된 코드나 값과 중복돼 저장할 수 없음. 제품 목록과 입력값을 확인 필요.'] };
     throw e;
   }
   revalidatePath('/products');
@@ -169,17 +172,18 @@ export async function prepare_material(data: FormData) {
   const pieces = data.getAll('piece').filter((x): x is File => x instanceof File);
   let piece_texts: string[] = [];
   if (pieces.length && image_ok) {
-    if (pieces.length > 6) return { ...empty, warnings: ['조각은 6개까지 보낼 수 있습니다.'] };
+    if (pieces.length > 6) return { ...empty, warnings: ['조각은 6개까지 보낼 수 있음.'] };
     try {
       piece_texts = await Promise.all(pieces.map(async (piece) => {
         const issue = material_file_issue(piece);
-        if (issue || !is_image_name(piece.name)) throw new MaterialReadError(issue ?? '조각은 사진만 보낼 수 있습니다.');
+        if (issue || !is_image_name(piece.name)) throw new MaterialReadError(issue ?? '조각은 사진만 보낼 수 있음.');
         return transcribe_material(piece.name, await piece.arrayBuffer());
       }));
     } catch (e) {
-      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못했습니다. 다시 시도'] };
+      return { ...empty, warnings: [e instanceof MaterialReadError ? e.message : '조각을 받아 적지 못함. 다시 시도'] };
     }
-    text = piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n');
+    // 12/9 채채: [판독 불가]가 몰린 조각은 받아 적은 글을 화면에 두지 않고 '읽지 않은 조각' 한 줄만 남긴다 (사람이 지울 필요 없게)
+    text = blank_heavy_pieces(piece_texts.map((t, i) => `[조각 ${i + 1}]\n${t}`).join('\n\n'));
     from_image = true;
   } else if (file instanceof File) {
     const issue = material_file_issue(file);
@@ -223,11 +227,17 @@ export async function read_material(target: { code: string } | { form: ProductFo
   if (!d) return { changes: [] as Change[], warnings: ['제품을 찾을 수 없음'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   try {
     // 12/9 채채 결정: 사진 조각 중 [판독 불가]가 몰린 조각(10곳 이상 · 줄 30% 이상)은 칸 뽑기에 보내지 않고 직접 입력 안내만 남긴다
-    const heavy = from_image ? drop_heavy_pieces(clean, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
-    const heavy_warnings = heavy.dropped.map((h) => `조각 ${h.piece}: [판독 불가]가 ${h.count}곳이라 값을 읽지 않음. 필요한 값(바코드 등)은 직접 입력`);
+    // 받아 적을 때 이미 비운 조각('읽지 않은 조각' 줄)은 그 줄을 빼고 같은 안내를 남긴다
+    // 12/9 채채: '[판독 불가](보이는 글자: A 또는 B)' 후보 중 등록된 이름(제품 · 구성품 · 제조원)이 있으면 그 후보로 읽는다
+    const known_names = [d.product.name_ko, d.product.name_en, d.product.manufacturer_name, ...d.components.flatMap((c) => [c.component.name, c.component.manufacturer_name])];
+    if (from_image) clean = resolve_known_unclear(clean, known_names);
+    const skipped = from_image ? skipped_pieces(clean) : [];
+    const unmarked = clean.replace(SKIPPED_PIECE, '');
+    const heavy = from_image ? drop_heavy_pieces(unmarked, [d.product.name_ko, d.product.name_en]) : { text: clean, dropped: [] as { piece: number; count: number }[] };
+    const heavy_warnings = [...skipped, ...heavy.dropped].map((h) => `조각 ${h.piece}: 흐린 글자가 많아(판독 불가 ${h.count}곳) 값을 읽지 않음. 필요한 값(바코드 등)은 사진을 보고 직접 입력`);
     // 12/9 PR #46 9차: 이름표 없는 제목 줄이 등록된 제품과 규격 · 맛만 다르면(가상 떡볶이 100g × 3 ⇄ × 2) 다른 제품 자료로 보고 읽지 않는다.
     // 담당자가 '이 제품 자료가 맞아요'로 다시 읽을 수 있다 (excluded_kind 'product')
-    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en]);
+    const other = trust_product === true ? null : variant_title(heavy.text, [d.product.name_ko, d.product.name_en], { photo: from_image });
     if (other) {
       const reason = `자료에 적힌 이름(${other})이 현재 제품(${d.product.name_ko})과 규격 · 맛이 달라 제외. 다른 제품 자료는 해당 제품에서 업로드`;
       return { changes: [] as Change[], warnings: [...heavy_warnings, reason], removed: [] as string[], other_products: [] as string[], excluded_reason: reason as string | undefined, excluded_kind: 'product' as 'product' | undefined };
@@ -236,7 +246,16 @@ export async function read_material(target: { code: string } | { form: ProductFo
     // 탭 안에서 올린 자료는 그 탭 칸의 값만 남긴다 (팝업 탭 범위)
     // 9차: 근거를 잘라 적어 오차 · 조건 표시가 빠진 영양값은 자료 줄 전체를 근거로 바꿔 보류 검사에 걸리게 한다
     const changes = widen_nutrition_evidence(r.changes, from_image ? [heavy.text, strip_unclear(heavy.text, '[판독 불가]')] : [heavy.text]);
-    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings], changes: scope_changes(changes, scope) };
+    // 12/9 채채 결정: 값에서 멀리 떨어져 따로 적힌 오차 · 범위는 막지 않고, 해당할 수 있는 숫자 칸 값을 짚어 안내만 남긴다
+    // 12/9 채채: 사진 자료의 영양값에 원문에 없는 숫자(AI가 반올림 · 지어냄)나 %와 안 맞는 숫자가 있으면 미리 체크하지 않는다
+    const comp_names = d.components.map((c) => c.component.name).filter(Boolean);
+    // 내용량을 붙인 이름도 넘긴다 — 자료의 제목이 '테스트 떡볶이 300g'처럼 용량만 다른 제품인지 견준다
+    const sized = d.product.net_content_value != null && d.product.net_content_unit ? `${d.product.name_ko} ${d.product.net_content_value}${d.product.net_content_unit}` : null;
+    const names = { components: comp_names, products: [d.product.name_ko, d.product.name_en, sized] };
+    // 12/10 채채: 영양값이 아닌 칸도 자료의 어느 줄에서 나온 값인지 다시 찾아, 근거가 없거나 다른 자리(다른 구성품 · 구성품 구역 · 다른 제품)의 값이면 미리 체크하지 않는다
+    const kept = hold_unsure_new_components(hold_ungrounded(hold_unsupported_numbers(scope_changes(changes, scope), heavy.text, { photo: from_image, ...names }), [heavy.text], names), comp_names);
+    const far = far_tolerance_warning(kept, [heavy.text]);
+    return { other_products: [] as string[], excluded_reason: undefined as string | undefined, excluded_kind: undefined as 'product' | undefined, ...r, warnings: [...heavy_warnings, ...r.warnings, ...(far ? [far] : [])], changes: kept };
   } catch (e) {
     return { changes: [] as Change[], warnings: [e instanceof Error ? e.message : 'AI 읽기 실패.'], removed: [] as string[], other_products: [] as string[], excluded_reason: undefined, excluded_kind: undefined };
   }

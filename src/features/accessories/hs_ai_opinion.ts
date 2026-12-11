@@ -34,11 +34,11 @@ const SCHEMA = {
 export async function ask_hs_ai_opinion(
   item: { name: string; material: string; purpose: string; answers?: string[]; extra?: string }, candidates: OpinionCandidate[], blocked: string[],
 ): Promise<HsAiOpinion> {
-  if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있습니다.' };
-  if (candidates.length < 2) return { ok: false, message: '비교할 후보가 2개 이상일 때만 AI 의견을 받을 수 있습니다.' };
+  if (!hs_ai_opinion_enabled()) return { ok: false, message: 'AI 의견은 꺼져 있음.' };
+  if (candidates.length < 2) return { ok: false, message: '비교할 후보가 2개 이상일 때만 AI 의견을 받을 수 있음.' };
   const safe = prepare_for_ai({ item_type: 'accessory', fields: { item_name: item.name, material: item.material, purpose: item.purpose, description: (item.answers ?? []).join(' / '), shape: item.extra ?? '' } });
   if (!safe.ok || Object.keys(safe.removed).length) {
-    return { ok: false, message: '물품 이름 · 재질 · 용도 · 고른 답에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 AI에게 보내지 않았습니다.' };
+    return { ok: false, message: '물품 이름 · 재질 · 용도 · 고른 답에 단가 · 공급처 · 주소 같은 정보가 섞여 있어 AI에게 보내지 않았음.' };
   }
   const text = `물품 이름: ${safe.fields.item_name ?? ''}\n재질: ${safe.fields.material || '(적지 않음)'}\n용도: ${safe.fields.purpose || '(적지 않음)'}\n질문에서 고른 답: ${safe.fields.description || '(없음)'}\n직원이 더 적은 특징: ${safe.fields.shape || '(없음)'}\n\n후보:\n`
     + candidates.map((c, i) => `${i + 1}. ${c.hsk10} | ${c.label}${c.cases.length ? ` | 사례: ${c.cases.map((n) => `"${n}"`).join(', ')}` : ''}`).join('\n');
@@ -52,16 +52,16 @@ export async function ask_hs_ai_opinion(
     });
     answer = JSON.parse(res.output_text);
   } catch (e) {
-    return { ok: false, message: e instanceof OpenAI.AuthenticationError ? 'AI 키가 맞지 않아 의견을 받지 못했습니다. 환경 설정의 OPENAI_API_KEY를 확인해 주세요.'
-      : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도에 걸렸습니다. 잠시 뒤 다시 눌러 주세요.'
-      : 'AI 의견을 받지 못했습니다. 후보는 그대로이니 근거를 보고 골라 주세요.' };
+    return { ok: false, message: e instanceof OpenAI.AuthenticationError ? 'AI 키가 맞지 않아 의견을 받지 못함. 환경 설정의 OPENAI_API_KEY를 확인 필요.'
+      : e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도에 걸림. 잠시 뒤 다시 누르기.'
+      : 'AI 의견을 받지 못함. 후보는 그대로이니 근거를 보고 고르기.' };
   }
   const pick = String(answer.pick ?? '').replace(/\D/g, '');
   const reason = String(answer.reason ?? '').trim().slice(0, 200);
-  if (!pick) return { ok: false, message: `AI가 후보 중 하나를 고르지 못했습니다.${reason ? ` (${reason})` : ''}` };
-  if (!candidates.some((c) => c.hsk10 === pick)) return { ok: false, message: 'AI가 후보에 없는 코드를 답해 의견을 표시하지 않았습니다.' };
+  if (!pick) return { ok: false, message: `AI가 후보 중 하나를 고르지 못함.${reason ? ` (${reason})` : ''}` };
+  if (!candidates.some((c) => c.hsk10 === pick)) return { ok: false, message: 'AI가 후보에 없는 코드를 답해 의견을 표시하지 않았음.' };
   if (blocked.some((p) => pick.startsWith(p))) {
-    return { ok: false, message: 'AI가 적어 주신 재질과 다른 재질의 코드를 골라 의견을 표시하지 않았습니다. 엔진 후보와 근거를 보고 골라 주세요.' };
+    return { ok: false, message: 'AI가 적어 주신 재질과 다른 재질의 코드를 골라 의견을 표시하지 않았음. 엔진 후보와 근거를 보고 고르기.' };
   }
-  return { ok: true, hsk10: pick, reason: reason || '이유를 받지 못했습니다.' };
+  return { ok: true, hsk10: pick, reason: reason || '이유를 받지 못함.' };
 }

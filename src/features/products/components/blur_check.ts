@@ -55,4 +55,4 @@ export function measure_sharpness(bitmap: ImageBitmap): number | null {
   return sharpness_of(gray, W, H);
 }
 
-export const BLUR_NOTICE = '사진이 흐려 보입니다. 흐린 글씨는 AI가 비슷한 다른 말로 잘못 적을 수 있습니다. 가능하면 디자인 원본 파일이나 초점이 맞은 사진으로 다시 올려 주세요. 이 사진을 그대로 쓰신다면 자르지 말고 사진 전체로 보내는 편이 더 정확합니다.';
+export const BLUR_NOTICE = '사진이 흐려 보임. 흐린 글씨는 AI가 비슷한 다른 말로 잘못 적을 수 있음. 가능하면 디자인 원본 파일이나 초점이 맞은 사진으로 다시 올리기. 이 사진을 그대로 쓸 때는 자르지 말고 사진 전체로 보내는 편이 더 정확함.';

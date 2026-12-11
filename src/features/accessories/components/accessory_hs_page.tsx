@@ -9,11 +9,11 @@ export function AccessoryHsPage({ id, option, stamp }: { id: string; option?: st
   if (!read?.ok) return <div className={cx("mt-6")}><AccessoryReadNote read={read} /></div>;
   const a = read.list.find((x) => x.id === id);
   const o = a?.options.find((x) => x.optionId === option) ?? a?.options.find((x) => x.isDefault);
-  if (!a || !o) return <p className={cx(`mt-6 ${ui.note}`)}>부속물품 옵션을 찾을 수 없습니다. 이미 지워졌을 수 있습니다.</p>;
+  if (!a || !o) return <p className={cx(`mt-6 ${ui.note}`)}>부속물품 옵션을 찾을 수 없음. 이미 지워졌을 수 있음.</p>;
   return (
     <>
       <PageHeader back={{ href: '/products#accessories', label: '제품 목록' }} title={`HS 찾기 · ${a.name}${o.optionName ? ` (${o.optionName})` : ''}`}
-        sub={o.hs6 ? '지금 확정한 HS가 있습니다. 새로 고르면 이전 기록은 남고 새 코드로 바뀝니다.' : undefined} />
+        sub={o.hs6 ? '지금 확정한 HS가 있음. 새로 고르면 이전 기록은 남고 새 코드로 바뀜.' : undefined} />
       <HsFinder key={o.optionId} target={{ id: a.id, optionId: o.optionId, name: a.name, material: o.material, purpose: o.purpose, hs6: o.hs6, hsk10: o.hsk10, state: o.state }} />
     </>
   );
