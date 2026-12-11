@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import test from "node:test";
+import { POST } from "../src/app/api/regulations/hs_comparison/route.ts";
+import { sample_products, sample_status } from "../src/features/products/sample.ts";
+
+const origin = "https://dashboard.example";
+const make_request = (body: object, from = origin) => new Request(origin + "/api/regulations/hs_comparison", {
+  method: "POST", headers: { origin: from, "content-type": "application/json" }, body: JSON.stringify(body),
+});
+const source_product = sample_products[0];
+const body = { country: "sg", hs6: "190190", product_code: source_product.code };
+const catalog = JSON.parse(readFileSync(new URL("../src/features/regulations/data/fr_cn_2026_en.json", import.meta.url), "utf8"));
+
+test("비교 POST · 잘못된 출처·HS·국가와 비로그인 요청은 제품 조회 전에 거부", async () => {
+  assert.equal((await POST(make_request(body, "https://different.example"))).status, 403);
+  assert.equal((await POST(make_request({ ...body, hs6: "0000" }))).status, 400);
+  assert.equal((await POST(make_request({ ...body, country: "unknown" }))).status, 400);
+  assert.equal((await POST(make_request(body))).status, 401);
+});
+
+test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실제 SDK에 전달하고 비팀원·변경된 HS는 차단", async t => {
+  const defaults = { NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "example-public",
+    PRODUCT_WRITE_SERVICE_KEY: "example-server", OPENAI_API_KEY: "example-model", OPENAI_MODEL: "example", OPENAI_BASE_URL: "https://model.example/v1" };
+  const previous = { ...process.env };
+  for (const [key, value] of Object.entries(defaults)) process.env[key] = value;
+  t.after(() => { for (const key of Object.keys(defaults)) { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; } });
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    return specifier === "next/headers" ? { shortCircuit: true, url: "data:text/javascript,export async function headers(){return new Headers({authorization:'Bearer test'})}" } : next(specifier, context);
+  } });
+  t.after(() => hook.deregister());
+
+  let team_member = true;
+  let prepared_meal = false;
+  const version = "a".repeat(64);
+  const seen: { country: string; identity: unknown; rows: { code: string; description: string; detail?: string }[] }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.origin === "https://model.example") {
+      const data = await req.json();
+      assert.equal(data.store, false);
+      const comparison = JSON.parse(data.input);
+      seen.push(comparison);
+      const rows = comparison.rows.map(r => ({ code: r.code, status: "match", field: "item_name_en", condition: "identity", quote: r.detail || r.description }));
+      return Response.json({ output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ rows }) }] }] });
+    }
+    assert.equal(url.origin, defaults.NEXT_PUBLIC_SUPABASE_URL);
+    assert.equal(req.method, "GET");
+    if (url.pathname === "/auth/v1/user") return Response.json({ id: "user", aud: "authenticated", created_at: "", app_metadata: { eyum_member: team_member } });
+    const table = url.pathname.replace("/rest/v1/", "");
+    if (table === "products") return Response.json([{ ...source_product, name_en: prepared_meal ? "Cup meal" : "Malt extract",
+      food_type_kr: prepared_meal ? "즉석조리식품" : null }]);
+    if (table === "product_export") return Response.json([{ product_id: source_product.id, hs6: body.hs6 }]);
+    if (table === "field_status") return Response.json([...sample_status, { ...sample_status[0], field_key: "hs6" },
+      { ...sample_status[0], field_key: "food_type_kr" }]);
+    if (table === "regulation_reference_data") {
+      const key = url.searchParams.get("reference_key");
+      const refs = {
+        "eq.hs:metadata": { version, source_name: "Test", source_url: "https://source.example", file_name: "sample", checked_on: "2026-12-01", row_count: 1, prefixes: { "190190": 1 } },
+        ["eq.hs:" + version + ":190190"]: [{ code: "19019020", description: "MALT EXTRACT (KGM)", unit: "KGM" }],
+        "eq.cn_2026_en_1901": catalog["1901"],
+      };
+      assert.ok(key && key in refs);
+      return Response.json([{ payload: refs[key] }]);
+    }
+    return Response.json([]);
+  });
+
+  for (const country of ["sg", "fr"]) {
+    const result = await POST(make_request({ ...body, country, fields: { item_name_en: "forged" }, rows: [{ code: "00000000" }] }));
+    assert.equal(result.status, 200);
+    const value = await result.json();
+    assert.equal(value.unavailable, false);
+    assert.equal(value.rows.length, country === "sg" ? 1 : 5);
+    assert.equal(value.rows.filter(r => r.status === "우선 검토").length, country === "sg" ? 1 : 0);
+    assert.deepEqual(seen.at(-1)?.identity, { item_name_en: "Malt extract" });
+    assert.equal(seen.at(-1)?.country, country);
+  }
+  assert.equal((await POST(make_request({ ...body, hs6: "190230" }))).status, 409);
+  prepared_meal = true;
+  const meal = await POST(make_request({ ...body, country: "fr" }));
+  assert.equal(meal.status, 200);
+  const { rows } = await meal.json();
+  assert.deepEqual(rows.filter(r => r.first_reason).map(r => r.code), ["19019091", "19019099"]);
+  assert.equal(rows[0].code, "19019091");
+  assert.ok(rows.every(r => r.status === "추가 확인 필요" && r.composition_check));
+  team_member = false;
+  assert.equal((await POST(make_request(body))).status, 403);
+  assert.equal(seen.length, 3);
+});

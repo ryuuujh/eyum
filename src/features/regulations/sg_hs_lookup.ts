@@ -36,6 +36,11 @@ export function sg_en_sha256(description: string) {
   return createHash("sha256").update(description, "utf8").digest("hex");
 }
 
+export function reviewed_sg_guide({ code, description }: Pick<SgHsRow, "code" | "description">) {
+  const entry = sg_hs_ko.find(item => item.code === code);
+  return entry?.guide && entry.en_sha256 === sg_en_sha256(description) ? entry.guide : undefined;
+}
+
 // 번역 붙이기: 코드와 영문 해시가 모두 같을 때만. 코드·영문·단위·순서는 그대로 두고 ko만 더한다.
 export function attach_sg_ko(rows: SgHsRow[], table: readonly SgHsKo[] = sg_hs_ko): SgHsRow[] {
   const by_code = new Map(table.map((item) => [item.code, item]));

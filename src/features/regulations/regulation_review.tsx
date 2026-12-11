@@ -29,6 +29,7 @@ import {
 import { bundled_fr_reference, type FrReference } from "./fr_reference";
 import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
 import { FrCnPanel, FrCnSummary, request_fr_cn } from "./fr_cn_panel";
+import { HsComparison } from "./hs_comparison_panel";
 import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
@@ -1314,6 +1315,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       {hs_list_key !== null && (country.code === "fr" && fr_rows
         ? <FrCnPanel rows={fr_rows} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />
         : <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />)}
+      {product.hs6 && (country.code === "fr" ? !!fr_rows?.length : sg_view.kind === "list" && sg_view.hs6 === product.hs6) &&
+        <HsComparison key={JSON.stringify([product.code, country.code, product.hs6, product.updated_at])}
+          country={country.code} product_code={product.code} hs6={product.hs6} signed_in={account.mode === "ready"}
+          source_url={country.code === "sg" && sg_view.kind === "list" ? sg_view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx"} />}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
