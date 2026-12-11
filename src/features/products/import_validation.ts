@@ -7,7 +7,7 @@ import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count, weight_value } from './packaging_values';
 
 const field_of = (change: Change) => change.key.split(':')[2];
-const ENGLISH_FIELDS = new Set(['name_en', 'cooking_en', 'caution_en']);
+const ENGLISH_FIELDS = new Set(['name_en', 'cooking_en']);   // 12/11 채채: 주의 문구는 한국어로도 받음
 export type ImportExclusion = { key: string; reason: string };
 /** 같은 칸에 다른 값이 둘 다 체크된 경우. 이때만 체크를 남겨 둬서 사람이 하나를 풀 수 있게 한다 */
 export const PICK_ONE = '서로 다른 값이 함께 선택됨. 적용할 자료 하나만 선택';

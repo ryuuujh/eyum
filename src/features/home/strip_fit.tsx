@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "../../app/home.module.css";
 
-const desktop_query = "(min-width: 75.01rem)";
+// 확대·축소해도 100%와 같은 한 줄 배치를 쓰므로 항상 참 (2026-12-09, home.module.css의 `@media (min-width: 0)`와 같게)
+const desktop_query = "(min-width: 0)";
 const more_width = 50; // [+N] 버튼(42px, +1 ~ +99 같은 폭) + 간격 자리
 
 export function StripFit<K extends string>({
@@ -46,7 +47,10 @@ export function StripFit<K extends string>({
         return;
       }
       const gap = parseFloat(getComputedStyle(measure).columnGap) || 0;
-      const widths = [...measure.children].map((item) => item.getBoundingClientRect().width);
+      // 대시보드를 줄여서 볼 때(home_dashboard.tsx의 useFitZoom)는 getBoundingClientRect가 줄어든 크기를 돌려준다.
+      // clientWidth(줄이기 전 단위)와 같은 단위로 맞추려고 그 비율로 되돌린다
+      const scale = box.offsetWidth ? box.getBoundingClientRect().width / box.offsetWidth || 1 : 1;
+      const widths = [...measure.children].map((item) => item.getBoundingClientRect().width / scale);
       const available = box.clientWidth;
       // 보이는 칸은 폭을 똑같이 나눠 가지므로, 가장 넓은 항목이 한 칸에 들어가는 만큼만 보여 준다.
       // 고정 항목은 폭과 상관없이 항상 보인다 (좁으면 CSS가 칸 안 내용을 줄인다)

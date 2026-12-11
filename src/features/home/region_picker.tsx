@@ -2,7 +2,7 @@
 
 // 지역마다 시각이 다른 나라(미국·캐나다 등)에서 지역을 고르는 검색 칸.
 // 시간대 지역(같은 시각 묶음, 예: 시카고)과 그 나라의 주·섬·도시(world_cities.ts, 예: 텍사스·휴스턴)를 한 목록에 가나다순으로 보여 주고,
-// 치면 그 안에서 찾는다. 결과 목록은 창 위에 겹쳐 띄운다(popover). 표에 없으면 안내와 지역 목록.
+// 치면 그 안에서 찾는다. 결과 목록은 검색어를 쳤을 때만 창 위에 겹쳐 띄운다(popover, 빈 칸에서는 안 보임). 표에 없으면 안내와 지역 목록.
 // 국가 추가 창(city_dialog.tsx)과 일정 등록 창(event_dialogs.tsx)이 함께 쓴다. 나라가 바뀌면 key로 새로 만든다.
 // 지역은 결과 목록에서 골라야(누르거나 Enter) 확정된다(PR #37 리뷰). 칸 글자를 고치면 확정이 풀려 저장할 때 '지역 선택 필요'로 막힌다
 // (수정 창에서 저장된 지역도 처음부터 확정된 것으로 본다). Enter는 검색어에 맞는 결과가 있을 때만 고르고(같은 이름이 있으면 그것),
@@ -40,7 +40,7 @@ export function RegionPicker({
   const now = useMemo(() => new Date(), []);
   const list_id = `${id}_list`;
 
-  useEffect(() => toggle_list(list_ref.current, input_ref.current, open), [open]);
+
 
   const regions = useMemo(() => country_regions(country_zones(country)), [country]);
   const text = query.trim();
@@ -57,6 +57,9 @@ export function RegionPicker({
       .filter((item) => !region_matches.some((region) => region.place === item.name));
   }, [search, country, region_matches]);
   const none = Boolean(search) && region_matches.length === 0 && places.length === 0;
+  // 검색어를 쳐야 결과 목록이 열린다 (빈 칸·이미 고른 이름에서는 긴 전체 목록을 띄우지 않음, 2026-12-09)
+  const shown = open && Boolean(search);
+  useEffect(() => toggle_list(list_ref.current, input_ref.current, shown), [shown]);
   const options: RegionOption[] = useMemo(() => {
     const list: RegionOption[] = [
       ...(none ? regions : region_matches).map((item) => ({ key: `zone:${item.zone}`, name: item.place, zone: item.zone, region: item })),
@@ -83,12 +86,12 @@ export function RegionPicker({
         type="search"
         className={`${styles.input} ${styles.city_country_search}`}
         value={query}
-        placeholder="지역·도시·주 검색"
+        placeholder="지역·도시·주 이름 입력"
         aria-label="지역 또는 도시"
         aria-invalid={invalid || undefined}
         autoComplete="off"
         role="combobox"
-        aria-expanded={open}
+        aria-expanded={shown}
         aria-controls={list_id}
         onChange={(e) => {
           set_query(e.target.value);
@@ -108,7 +111,7 @@ export function RegionPicker({
             const exact = options.find((item) => item.name.toLowerCase() === search.toLowerCase());
             const target = exact ?? options[0];
             if (target) pick(target);
-          } else if (e.key === "Escape" && open) {
+          } else if (e.key === "Escape" && shown) {
             e.preventDefault();
             e.stopPropagation();
             set_open(false);

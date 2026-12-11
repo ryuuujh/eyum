@@ -6,13 +6,19 @@
 // 알림 모양은 제품 관리 TabNoticeList와 같다: { available, unresolved, notices: [{ id, source_tab, title, message, detected_at, state, link }] }
 // 읽음·처리 완료는 각 탭 화면에서 한다. HOME의 [확인]은 빨간 점(안 읽음)만 끄고, [지우기]는 HOME 목록에서만 숨긴다.
 // 둘 다 탭의 상태는 바꾸지 않는다 (이 브라우저에 기억). 지운 알림은 [전체 보기] 아래에서 되돌린다.
+// 로그인 (2026-12-08 유정현·채주현 협의): 로그인했으면 Authorization: Bearer <로그인 토큰>을 함께 보낸다.
+// 로그아웃 상태면 조회하지 않고 '로그인하면 보입니다'로 둔다. 로그인했는데 탭이 401(토큰 만료 등)을 주면 그 탭만 '로그인 필요'.
+// 제품 관리 알림은 로그인한 팀원이면 조회 가능 (제품 수정 권한 product_writer 불필요, 2026-12-08 PM 안내).
+// 로그인 연결 설정이 없는 로컬 개발 환경(unconfigured)은 토큰 없이 조회한다 (제품 관리 로컬 DB는 로그인 없이 읽힘).
 // 카드에는 큰 틀(예: HS코드 변경)만 한 줄로, [전체 보기]에서 구체적인 제목·설명과 [확인]·[지우기].
+// 2026-12-09: 화면 아래 카드 대신 상단바 오른쪽의 종 버튼으로 연다 (빨간 숫자 = 새 알림 수). 누르면 같은 카드가 종 아래에 작게 펼쳐진다.
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
-import { account_access_token, useAccount } from "../login_management/account_session";
+import { EmptyState } from "./empty_state";
 import { hq_timezone } from "./home_constants";
 import { demo_notices } from "./home_demo";
+import { account_access_token, useAccount } from "../login_management/account_session";
 import { HomeDialog } from "./home_dialog";
 import { request_home_notice } from "./notice_request";
 import { mark_notices_done, mark_notices_read, purge_notices, unmark_notices_done, useNoticesDone, useNoticesPurged, useNoticesRead } from "./home_store";
@@ -21,7 +27,14 @@ import { date_key_in_zone, format_date_time_ko } from "./home_time";
 type NoticeState = "unread" | "read" | "resolved";
 type Notice = { key: string; done_key: string; source: string; kind_label: string; title: string; message: string; detected_at: string; state: NoticeState; link: string | null };
 type Source = { tab: string; label: string; url: string };
-type SourceResult = { source: Source; status: "ok"; notices: Notice[] } | { source: Source; status: "not_connected" } | { source: Source; status: "error"; message: string };
+type SourceResult =
+  | { source: Source; status: "ok"; notices: Notice[] }
+  | { source: Source; status: "not_connected" }
+  | { source: Source; status: "login_required" }
+  | { source: Source; status: "error"; message: string };
+/** 로그아웃 상태라 조회하지 않음 */
+const signed_out = "signed_out" as const;
+type Results = SourceResult[] | typeof signed_out;
 
 /** 알림을 내보내는 탭. 다른 탭이 같은 모양의 주소를 열면 한 줄 추가한다 */
 const sources: Source[] = [
@@ -40,6 +53,8 @@ const str = (value: unknown) => (typeof value === "string" ? value : "");
  */
 const kind_labels: Record<string, string> = {
   hs_data: "HS코드 변경", // 제품 관리: HSK·표준품명 데이터 변경 감지·자동 확인 실패
+  hs_review: "HS 다시 확인", // 제품 관리: HS 다시 확인이 필요한 부속물품 N건 (공유 DB·배포에서도, 해당 물품이 있을 때만)
+  hs_hold: "HS 보류", // 제품 관리: HS를 보류해 둔 부속물품 N건 (공유 DB·배포에서도, 해당 물품이 있을 때만)
 };
 /** 앱 내부 경로만 허용 */
 const safe_link = (value: unknown) => (typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : null);
@@ -75,10 +90,12 @@ function parse_notices(json: unknown, source: Source): Notice[] | null {
   });
 }
 
-async function fetch_source(source: Source): Promise<SourceResult> {
+async function fetch_source(source: Source, token: string | undefined): Promise<SourceResult> {
   try {
-    const response = await request_home_notice(source.url, account_access_token);
+    // 로그인 토큰은 제품 관리 알림 주소에만 붙인다 (notice_request.ts). 토큰은 NoticesBell에서 계정 확인 때 미리 받아 둔 것
+    const response = await request_home_notice(source.url, async () => token);
     if (response.status === 404) return { source, status: "not_connected" };
+    if (response.status === 401) return { source, status: "login_required" };
     if (!response.ok) return { source, status: "error", message: `${source.label} 알림을 불러오지 못했습니다 (${response.status})` };
     const notices = parse_notices(await response.json(), source);
     return notices ? { source, status: "ok", notices } : { source, status: "not_connected" };
@@ -213,13 +230,30 @@ function demo_results(): SourceResult[] {
   }));
 }
 
-export function NoticesCard() {
-  const { user_id, status } = useAccount();
-  return <AccountNoticesCard key={user_id ?? status} />;
-}
-
-function AccountNoticesCard() {
-  const [results, set_results] = useState<SourceResult[] | null>(null);
+export function NoticesBell() {
+  const account = useAccount();
+  // 종 아래 작은 목록을 펼쳤는지. 바깥을 누르거나 Esc를 누르면 닫는다
+  const [open, set_open] = useState(false);
+  const wrap_ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const on_down = (event: MouseEvent) => {
+      if (!wrap_ref.current?.contains(event.target as Node)) set_open(false);
+    };
+    const on_key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") set_open(false);
+    };
+    document.addEventListener("mousedown", on_down);
+    document.addEventListener("keydown", on_key);
+    return () => {
+      document.removeEventListener("mousedown", on_down);
+      document.removeEventListener("keydown", on_key);
+    };
+  }, [open]);
+  // 조회 기준: 로그인 확인 중이면 기다림(null), 설정 없는 로컬은 "local", 로그인했으면 사용자 ID, 아니면 로그아웃
+  const account_key = account.status === "loading" ? null : account.status === "unconfigured" ? "local" : (account.user_id ?? signed_out);
+  // 결과가 어느 계정으로 조회한 것인지 함께 둔다 (계정이 바뀌면 이전 계정의 알림을 보이지 않게)
+  const [fetched, set_fetched] = useState<{ key: string; results: Results } | null>(null);
   const [show_all, set_show_all] = useState(false);
   const [show_done, set_show_done] = useState(false);
   const done_store = useNoticesDone();
@@ -230,25 +264,49 @@ function AccountNoticesCard() {
   // 예시는 처음 한 번만 만든다 (시각이 바뀌면 [확인]·[지우기] 기록이 풀리므로). 새로고침하면 처음 상태로
   const [demo_list] = useState(demo_results);
   const fetch_all = useCallback(
-    () => Promise.all(sources.map(fetch_source)).then((next) => (next.every((result) => result.status === "not_connected") ? demo_list : next)),
+    async (key: string): Promise<Results> => {
+      if (key === signed_out) return signed_out;
+      // 설정 없는 로컬은 토큰 없음. 로그인 상태인데 세션(토큰)을 못 얻으면 로그아웃으로 보고 조회하지 않는다
+      const token = key === "local" ? undefined : await account_access_token().catch(() => undefined);
+      if (key !== "local" && !token) return signed_out;
+      const next = await Promise.all(sources.map((source) => fetch_source(source, token)));
+      return next.every((result) => result.status === "not_connected") ? demo_list : next;
+    },
     [demo_list],
   );
-  const load = useCallback(() => fetch_all().then(set_results), [fetch_all]);
+  // 지금 계정으로 늦게 도착한 결과만 받는다
+  const key_ref = useRef(account_key);
+  useEffect(() => {
+    key_ref.current = account_key;
+  }, [account_key]);
+  const load = useCallback(() => {
+    const key = key_ref.current;
+    if (key === null) return;
+    set_fetched(null);
+    void fetch_all(key).then((next) => {
+      if (key_ref.current === key) set_fetched({ key, results: next });
+    });
+  }, [fetch_all]);
 
   useEffect(() => {
+    if (account_key === null) return;
     let active = true;
     const run = () => {
-      fetch_all().then((next) => {
-        if (active) set_results(next);
+      fetch_all(account_key).then((next) => {
+        if (active) set_fetched({ key: account_key, results: next });
       });
     };
     run();
-    const id = window.setInterval(run, refresh_ms);
+    // 로그아웃 상태면 주기 조회도 하지 않는다 (로그인하면 account_key가 바뀌어 다시 시작)
+    const id = account_key === signed_out ? undefined : window.setInterval(run, refresh_ms);
     return () => {
       active = false;
-      window.clearInterval(id);
+      if (id !== undefined) window.clearInterval(id);
     };
-  }, [fetch_all]);
+  }, [fetch_all, account_key]);
+  const current = fetched && fetched.key === account_key ? fetched.results : null;
+  const need_login = current === signed_out;
+  const results = current === signed_out ? [] : current;
 
   // HOME에서 [확인]한 알림은 읽음으로 본다 (빨간 점·새 알림 수에서 빠짐)
   const read_keys = new Set(read_store.value);
@@ -260,18 +318,35 @@ function AccountNoticesCard() {
     .map((notice): Notice => (notice.state === "unread" && read_keys.has(notice.done_key) ? { ...notice, state: "read" } : notice));
   // HOME에서 [확인]한 알림은 빼고 보여 준다. 저장소를 읽기 전(loading)에는 숨긴 것이 잠깐 보이지 않게 목록을 비워 둔다
   const done_keys = new Set(done_store.value);
-  const loading = results === null || done_store.status === "loading" || read_store.status === "loading" || purged_store.status === "loading";
+  const loading = current === null || done_store.status === "loading" || read_store.status === "loading" || purged_store.status === "loading";
   const notices = loading ? [] : sort_notices(all_notices.filter((notice) => !done_keys.has(notice.done_key)));
   const done_notices = loading ? [] : sort_notices(all_notices.filter((notice) => done_keys.has(notice.done_key)));
   const restore_all = () => save_or_alert(() => unmark_notices_done(done_notices.map((notice) => notice.done_key)));
   const errors = (results ?? []).flatMap((result) => (result.status === "error" ? [result] : []));
   const connected = (results ?? []).filter((result) => result.status === "ok").map((result) => result.source.label);
   const waiting = (results ?? []).filter((result) => result.status === "not_connected").map((result) => result.source.label);
+  // 로그인했는데 401(토큰 만료 등)을 준 탭. 그 탭 알림만 '로그인 필요'로 안내한다
+  const login_needed = (results ?? []).filter((result) => result.status === "login_required").map((result) => result.source.label);
   const unread = notices.filter((notice) => notice.state === "unread").length;
-  const demo = results !== null && results === demo_list;
+  const demo = current === demo_list;
 
   return (
-    <section className={`${styles.card} ${styles.notices_card}`} aria-labelledby="home_notices_heading">
+    <div ref={wrap_ref} className={styles.bell_wrap}>
+      <button
+        type="button"
+        className={styles.bell_button}
+        aria-expanded={open}
+        aria-label={`확인할 알림 ${notices.length}건${unread > 0 ? `, 새 알림 ${unread}건` : ""}`}
+        title="확인할 알림"
+        onClick={() => set_open((value) => !value)}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.5a2 2 0 0 0 4 0" />
+        </svg>
+        {unread > 0 && <span className={styles.bell_badge} aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
+      </button>
+      {open && (
+    <section className={`${styles.card} ${styles.notices_card} ${styles.bell_panel}`} aria-labelledby="home_notices_heading">
       <div className={styles.card_head}>
         <h2 id="home_notices_heading">
           확인할 알림
@@ -281,30 +356,61 @@ function AccountNoticesCard() {
         {/* 알림이 있으면(확인해 숨긴 것만 있어도 되돌릴 수 있게) 오른쪽 위에 [전체 보기] */}
         {all_notices.length > 0 && !loading && (
           <div className={styles.card_actions}>
-            <button type="button" className={styles.link_button} onClick={() => set_show_all(true)}>전체 보기</button>
+            <button
+              type="button"
+              className={styles.link_button}
+              onClick={() => {
+                set_open(false);
+                set_show_all(true);
+              }}
+            >
+              전체 보기
+            </button>
           </div>
         )}
       </div>
       {loading ? (
-        <p className={styles.card_status}>알림 확인 중…</p>
+        <EmptyState title="알림 불러오는 중…" />
+      ) : need_login ? (
+        <EmptyState title="로그인 필요" sub="로그인하면 알림 표시" />
       ) : notices.length > 0 ? (
         <ul className={`${styles.plain_list} ${styles.scroll_list}`}>
           {notices.map((notice) => (
             <NoticeCardRow key={notice.key} notice={notice} show_dot={unread > 0} />
           ))}
         </ul>
-      ) : errors.length === 0 ? (
-        <p className={styles.empty_text}>
-          {connected.length > 0 ? "현재 확인할 알림이 없습니다." : `알림이 아직 연결되지 않았습니다 (${waiting.join(" · ")}). 각 탭의 알림이 연결되면 표시됩니다.`}
-          {done_notices.length > 0 && ` 지운 알림 ${done_notices.length}건은 [전체 보기]에서 되돌릴 수 있습니다.`}
+      ) : errors.length === 0 && login_needed.length === 0 ? (
+        <EmptyState
+          title={connected.length > 0 ? "확인할 알림 없음" : "알림 연결 전"}
+          sub={connected.length === 0 ? `${waiting.join(" · ")} 탭 연결 후 표시` : done_notices.length > 0 ? `지운 알림 ${done_notices.length}건은 [전체 보기]에서 되돌리기` : undefined}
+        />
+      ) : errors.length > 0 ? (
+        // 보여 줄 알림이 하나도 없고 실패한 탭만 있을 때: 가운데에 한 번만 안내 (로그인이 풀린 탭이 섞여 있으면 아랫줄에 같이)
+        <EmptyState
+          alert
+          title="알림을 불러오지 못함"
+          sub={[errors.map((result) => result.source.label).join(" · "), login_needed.length > 0 ? `다시 로그인 필요: ${login_needed.join(" · ")}` : ""].filter(Boolean).join(" / ")}
+          action={{ label: "다시 시도", on_click: load }}
+        />
+      ) : (
+        // 보여 줄 알림이 없고 로그인이 풀린 탭만 있을 때도 다른 안내와 같은 가운데 모양으로 (2026-12-10: 이 경우만 왼쪽 한 줄이었음)
+        <EmptyState title="다시 로그인 필요" sub={login_needed.join(" · ")} action={{ label: "다시 시도", on_click: load }} />
+      )}
+      {/* 일부 탭만 문제일 때: 목록 아래에 한 줄씩 (색 없이, [다시 시도]만) */}
+      {!loading && notices.length > 0 && login_needed.length > 0 && (
+        <p className={styles.state_line} title="로그인이 만료되었을 수 있습니다. 다시 로그인하면 알림을 볼 수 있습니다.">
+          {login_needed.join(" · ")} 알림: 다시 로그인 필요
+          <button type="button" className={styles.link_button} onClick={load}>다시 시도</button>
         </p>
-      ) : null}
-      {errors.map((result) => (
-        <p key={result.source.tab} className={styles.alert_warn}>
-          {result.message}
-          <button type="button" className={styles.link_button} onClick={() => { set_results(null); load(); }}>다시 시도</button>
+      )}
+      {notices.length > 0 && errors.map((result) => (
+        <p key={result.source.tab} className={styles.state_line} title={result.message}>
+          {result.source.label} 알림을 불러오지 못함
+          <button type="button" className={styles.link_button} onClick={load}>다시 시도</button>
         </p>
       ))}
+    </section>
+      )}
       {show_all && (
         <HomeDialog title={`확인할 알림 전체 (${notices.length}${unread > 0 ? ` · 새 알림 ${unread}` : ""})`} on_close={() => set_show_all(false)} wide>
           {/* 많으면 목록 안에서 스크롤 (팝업이 화면 밖으로 길어지지 않게) */}
@@ -315,7 +421,7 @@ function AccountNoticesCard() {
               ))}
             </ul>
           ) : (
-            <p className={styles.empty_text}>현재 확인할 알림이 없습니다.</p>
+            <EmptyState title="확인할 알림 없음" />
           )}
           {/* [지우기]는 HOME에서만 숨기므로, 펼쳐서 하나씩 또는 모두 되돌릴 수 있게 */}
           {done_notices.length > 0 && (
@@ -337,6 +443,6 @@ function AccountNoticesCard() {
           )}
         </HomeDialog>
       )}
-    </section>
+    </div>
   );
 }
