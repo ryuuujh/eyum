@@ -49,6 +49,8 @@ export type EvidenceActions = {
   open?: (ref: EvidenceRef) => void;
   opening?: { id: string; status: "opening" | "failed"; message?: string } | null;
   attach?: (item: ReadyItem, file: File) => void;
+  detach?: (item: ReadyItem, file: EvidenceRef) => void;
+  removal?: ReadonlyMap<string, "busy" | "failed">;
   pending?: ReadonlyMap<string, EvidenceUploadState>;
   retry?: (entry: string) => void;
   notice?: string;
@@ -61,6 +63,7 @@ export type EvidenceActions = {
 function EvidenceMark({ item, name, value, evidence }: { item: ReadyItem; name: string; value?: EvidenceRef; evidence?: EvidenceActions }) {
   const pending = evidence?.pending?.get(item.entry);
   const attach = evidence?.attach;
+  const removal = evidence?.removal?.get(item.entry);
   if (!value && !pending && !attach) return null;
   const pick = (label: string, aria: string) => attach && <label className={result.evidence_pick}>
     {label}<input type="file" accept={evidence_accept} className={result.sr_only} aria-label={aria}
@@ -79,7 +82,12 @@ function EvidenceMark({ item, name, value, evidence }: { item: ReadyItem; name: 
         : <span className={result.evidence_file} title={value.name}>{value.name}</span>}
       {opening?.status === "opening" && <small>여는 중</small>}
       {opening?.status === "failed" && <small role="alert">{opening.message ?? "열지 못했어요"}</small>}
-      {pending?.status !== "uploading" && pick("교체", `증빙 교체 · ${name}`)}
+      {pending?.status !== "uploading" && (removal === "busy" ? <small role="status">삭제 중…</small> : attach && <span className={result.evidence_buttons}>
+        {pick("교체", `증빙 교체 · ${name}`)}
+        {evidence?.detach && <button type="button" className={`${result.evidence_action} ${result.evidence_delete}`} aria-label={`증빙 삭제 · ${name}`}
+          onClick={() => { if (window.confirm(`‘${value.name}’을 현재 체크리스트에서 삭제할까요? 저장한 이력에서는 계속 열 수 있어요.`)) evidence.detach!(item, value); }}>삭제</button>}
+      </span>)}
+      {removal === "failed" && <small role="alert">삭제를 확인하지 못했어요. 다시 시도해 주세요.</small>}
     </> : pending?.status !== "uploading" && pick("증빙 첨부", `증빙 첨부 · ${name}`)}
   </span>;
 }
@@ -206,27 +214,29 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
       </div>}
       {groups.map((group) => {
-        const visible = group.rows.filter((row) => row_matches(row, filter));
+        const visible = group.rows.filter((row) => row_matches(row, filter)).map((row) => ({ row, items: ready_items(row) }));
         if (!visible.length) return null;
-        return <div key={group.title} className={result.group}>
+        const evidence_column = visible.some(({ row, items }) => !row.documents?.length && items[0]
+          && (row.evidence || evidence?.attach || evidence?.pending?.has(items[0].entry)));
+        return <div key={group.title} className={result.group} data-evidence-column={evidence_column || undefined}>
           <h3>{group.title} <span>{visible.length}</span></h3>
           {/* 열 제목(보이는 안내만). 화면 읽기 프로그램은 각 체크 칸·버튼 이름에 서류명이 있어 열 제목 없이도 구별한다. */}
           <div className={result.col_head} aria-hidden="true" data-col-head>
             <span className={result.col_head_main}><span>서류·항목</span><span data-col="status">규제 판정</span><span data-col="owner">담당자</span></span>
             <span data-col="ready">준비 상태</span>
+            {evidence_column && <span data-col="evidence">증빙</span>}
           </div>
-          {visible.map((row) => {
+          {visible.map(({ row, items }) => {
             const need = row.waiting ?? [];
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
-            const items = ready_items(row);
             const item_of = new Map(items.map((item) => [item.key, item]));
             const by_doc = items.length > 0 && !!row.documents?.length;
             const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready;
             const first_timing = row.documents?.[0]?.timing;
             const shared_timing = compact_sfa && first_timing && row.documents?.every((doc) => doc.timing === first_timing) ? first_timing : undefined;
             return <div key={row.id} className={result.row_line} data-row-line={row.id}>
-            <details className={result.row} data-row={row.id} data-compact-sfa={compact_sfa ? true : undefined}
+            <details className={result.row} data-row={row.id} data-doc-list={by_doc || undefined} data-compact-sfa={compact_sfa ? true : undefined}
               open={(row.official && row.status === "필수") || need.length || row.conflicts?.length ? true : undefined}>
             <summary>
               <b className={result.row_name}><span className={result.arrow} aria-hidden="true">›</span>{row.name}{row.official && <OfficialTag label={row.official_label} />}</b>
@@ -298,7 +308,10 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
               </div>
             </div>
           </details>
-            <ReadyCell row={row} by_doc={by_doc} items={items} set_ready={set_ready} evidence={evidence} />
+            <ReadyCell row={row} by_doc={by_doc} items={items} set_ready={set_ready} />
+            {evidence_column && !by_doc && items[0] && <div className={result.row_evidence} data-row-evidence={row.id}>
+              <EvidenceMark item={items[0]} name={row.name} value={row.evidence} evidence={evidence} />
+            </div>}
           </div>;
           })}
         </div>;
@@ -310,11 +323,11 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
 }
 
 // 행 오른쪽의 ‘준비 상태’ 칸(접힌 행에서도 보인다, 2026-12-08 표시 정리). 체크 대상은 기존 ready_items 그대로다.
-//   - 행 단위 항목(CI·PL 등): 체크 칸 + ‘미완료’/‘완료’(저장한 결과는 저장 당시 상태). 증빙 칸도 여기(준비 상태 아래)에 둔다.
+//   - 행 단위 항목(CI·PL 등): 체크 칸 + ‘미완료’/‘완료’(저장한 결과는 저장 당시 상태). 증빙은 오른쪽 독립 열에 둔다.
 //   - 서류 단위 항목: ‘n/m 완료’만(서류별 체크 칸과 증빙은 펼친 행의 서류 목록에 있다).
 //   - 체크 대상이 없는 행(판정 대기·해당 없음 등): ‘—’. 저장한 결과에 준비 상태 기록이 없으면 ‘기록 없음’(미완료로 보이지 않는다).
-function ReadyCell({ row, by_doc, items, set_ready, evidence }: {
-  row: SnapshotRow; by_doc: boolean; items: ReadyItem[]; set_ready?: (entry: string, value: boolean) => void; evidence?: EvidenceActions;
+function ReadyCell({ row, by_doc, items, set_ready }: {
+  row: SnapshotRow; by_doc: boolean; items: ReadyItem[]; set_ready?: (entry: string, value: boolean) => void;
 }) {
   const unrecorded = <small className={result.ready_unrecorded} data-ready-unrecorded-cell={row.id}>기록 없음<span className={result.sr_only}> · {row.name}</span></small>;
   // 준비 체크 도입 전 형식의 저장 이력: ‘필수’ 행에 하위 서류는 있지만 서류 ID·ready가 모두 없다(예: 예전 프랑스 COMP).
@@ -326,7 +339,6 @@ function ReadyCell({ row, by_doc, items, set_ready, evidence }: {
   </span>;
   if (!by_doc) return <span className={result.ready_cell} data-ready-cell={row.id}>
     {!set_ready && row.ready === undefined ? unrecorded : <ReadyMark item={items[0]} name={row.name} value={row.ready} set_ready={set_ready} />}
-    <EvidenceMark item={items[0]} name={row.name} value={row.evidence} evidence={evidence} />
   </span>;
   const progress = ready_progress(row, items);
   if (!set_ready && !progress.recorded) return <span className={result.ready_cell} data-ready-cell={row.id}>{unrecorded}</span>;

@@ -861,12 +861,27 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const [evidence_files, set_evidence_files] = useState<EvidenceFile[]>([]);
   const [evidence_load, set_evidence_load] = useState<EvidenceLoad>("loading");
   const [uploads, set_uploads] = useState<Record<string, EvidenceUpload>>({});
+  const [removals, set_removals] = useState<ReadonlyMap<string, "busy" | "failed">>(new Map());
+  function set_removal(key: string, status?: "busy" | "failed") {
+    set_removals((old) => {
+      const next = new Map(old);
+      if (status) next.set(key, status); else next.delete(key);
+      return next;
+    });
+  }
   useEffect(() => {
     if (!store || evidence_load !== "loading") return;
     let live = true;
     store.store.list_evidence(product.code).then((files) => {
       if (!live) return;
-      set_evidence_files(files);
+      set_evidence_files((local) => {
+        // 파일 행은 추가만 되고 해제는 단방향이다. 재조회 중 끝난 다른 첨부·삭제도 유지한다.
+        const merged = new Map(local.map((file) => [file.id, file]));
+        for (const file of files) {
+          if (!merged.get(file.id)?.detached) merged.set(file.id, file);
+        }
+        return [...merged.values()];
+      });
       set_evidence_load("ready");
     }, (error) => {
       if (live && !(error instanceof AccountChangedError)) set_evidence_load("failed");
@@ -891,12 +906,13 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 파일 고르기(첨부·교체). 같은 서류에 올리는 중이면 기다린다. 형식·크기가 맞지 않으면 올리지 않고 그 서류 옆에 이유를 보인다(다시 시도 없음).
   function attach_evidence(item: ReadyItem, file: File) {
     const key = upload_key(country.code, item.entry);
-    if (uploads[key]?.status === "uploading") return;
+    if (uploads[key]?.status === "uploading" || removals.get(key) === "busy") return;
     const checked = check_evidence_file(file);
     if (!checked.ok) {
       set_uploads((old) => ({ ...old, [key]: { id: "", file, item, country: country.code, mime_type: "", status: "failed", name: file.name, message: checked.message, retryable: false } }));
       return;
     }
+    set_removal(key);
     send_upload({ id: crypto.randomUUID(), file, item, country: country.code, mime_type: checked.type, status: "uploading", name: checked.name });
   }
   function retry_evidence(entry: string) {
@@ -905,6 +921,28 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   }
   const evidence_pending = new Map(Object.values(uploads).filter((upload) => upload.country === country.code).map((upload) => [upload.item.entry, upload] as const));
   const evidence_ready = !!store && evidence_load === "ready";
+  async function detach_evidence(item: ReadyItem, file: { id: string }) {
+    const key = upload_key(country.code, item.entry);
+    if (!store || !evidence_ready || removals.get(key) === "busy" || uploads[key]?.status === "uploading") return;
+    set_removal(key, "busy");
+    set_uploads((old) => { const next = { ...old }; delete next[key]; return next; });
+    try {
+      await store.store.detach_evidence(file.id);
+      set_evidence_files((old) => old.map((row) => row.id === file.id ? { ...row, detached: true } : row));
+      set_removal(key);
+    } catch (error) {
+      if (!(error instanceof AccountChangedError)) {
+        set_removal(key, "failed");
+        // 응답만 유실됐을 수도 있다. 저장을 다시 허용하기 전에 서버 값을 대조한다.
+        set_evidence_load("loading");
+      }
+    }
+  }
+  const removal_now = new Map<string, "busy" | "failed">();
+  for (const [key, status] of removals) {
+    if (key.startsWith(country.code + "|")) removal_now.set(key.slice(country.code.length + 1), status);
+  }
+  const removing_now = [...removal_now.values()].includes("busy");
   const evidence_notice = !store ? (account.mode === "signed_out" ? "증빙 첨부는 로그인한 계정에서 쓸 수 있어요." : "계정 연결이 없어 증빙을 첨부할 수 없어요.")
     : evidence_load === "failed" ? "증빙 목록을 불러오지 못해 지금은 첨부하거나 결과를 저장할 수 없어요."
     : evidence_load === "loading" ? "증빙 목록을 불러오는 중이에요." : undefined;
@@ -1148,7 +1186,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const result_key = result_state_key(product.code, country.code, input, ready_now, evidence_now);
   // 지금 제품·국가에서 올리는 중인 증빙(이 화면은 이 제품만 다룬다). 다른 국가의 업로드는 막지 않는다.
   const uploading_now = Object.values(uploads).some((upload) => upload.country === country.code && upload.status === "uploading");
-  const block = result_block(!!store, evidence_load, uploading_now);
+  const block = result_block(!!store, evidence_load, uploading_now || removing_now);
   // 버튼: 실패한 저장의 ‘다시 시도’는 같은 요청 ID·스냅샷·제목으로 바로 보낸다. 그 밖에는 제목 입력을 연다(저장은 제목을 정한 뒤).
   function open_title() {
     if (!store || block || result_busy.current.has(country.code)) return;
@@ -1201,6 +1239,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : result_now?.status === "saving" ? "검토 결과를 저장하는 중이에요."
           : block === "evidence_loading" ? "증빙 목록을 확인하는 중이에요. 확인이 끝나면 첨부한 증빙과 함께 저장할 수 있어요."
           : block === "evidence_failed" ? "증빙 목록을 불러오지 못해 결과를 저장할 수 없어요. 체크리스트의 ‘증빙 목록 다시 불러오기’를 눌러 주세요."
+          : block === "evidence_uploading" && removing_now ? "증빙 삭제가 확인되면 저장할 수 있어요."
           : block === "evidence_uploading" ? "증빙 업로드가 끝나면 저장할 수 있어요. 올린 파일이 체크리스트에 보인 뒤 저장해 주세요."
           : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 검토 결과 보관함에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
@@ -1308,7 +1347,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         ready={ready_now} set_ready={change_ready}
         evidence={{ current: evidence_now, open: evidence_open.open, opening: evidence_open.opening, notice: evidence_notice,
           ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
-          ...(evidence_ready ? { attach: attach_evidence, retry: retry_evidence, pending: evidence_pending } : {}) }}>
+          ...(evidence_ready ? { attach: attach_evidence, detach: detach_evidence, removal: removal_now, retry: retry_evidence, pending: evidence_pending } : {}) }}>
         <ProductFacts product={product} answers={answers} href={href} country={country} />
         {foot_status}
       </ChecklistResult>

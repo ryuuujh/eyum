@@ -154,6 +154,12 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
       }),
     };
     const rpc = async (name: string, args: { file_id: string; author_id: string; product: string; country: string }) => {
+      if (name === 'detach_regulation_evidence') {
+        const file = tables.regulation_evidence_files.find((row) => row.id === args.file_id && row.owner_id === user);
+        if (!file) return { error: { code: '42501' } };
+        file.detached = true;
+        return { error: null };
+      }
       if (name !== 'regulation_archive_evidence_path') throw new Error(`Unknown RPC: ${name}`);
       const found = tables.regulation_evidence_files.find((file) => teammate(file.owner_id) && file.id === args.file_id
         && file.owner_id === args.author_id && file.product_code === args.product && file.country_code === args.country);

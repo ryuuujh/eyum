@@ -55,25 +55,37 @@
 }
 .filters button[aria-pressed="true"] { color: #154d34; background: #e8f3ea; border-color: #91b7a1; }
 
-/* --ready_col: 오른쪽 ‘준비 상태’ 열 너비. 행마다 따로인 grid라 고정 너비로 두어 체크 칸·‘n/m 완료’·‘—’·열 제목의 왼쪽 시작선을 맞춘다. */
-.group { --ready_col: 7.6rem; margin-top: .92rem; }
+/* 머리글과 행이 같은 열을 쓴다. 단일 서류의 증빙을 표시하는 그룹에만 마지막 열을 둔다. */
+.group {
+  --ready_col: 7.6rem;
+  --row_gap: .4rem;
+  --row_columns: minmax(0, 1fr) var(--ready_col);
+  --summary_end: calc(var(--ready_col) + var(--row_gap));
+  margin-top: .92rem;
+}
+.group[data-evidence-column] {
+  --ready_col: 5.5rem;
+  --evidence_col: 8rem;
+  --row_columns: minmax(0, 1fr) var(--ready_col) var(--evidence_col);
+  --summary_end: calc(var(--ready_col) + var(--evidence_col) + 2 * var(--row_gap));
+}
 .group + .group { margin-top: 1rem; }
 .group h3 { margin: 0 0 .32rem; color: var(--reg_muted); font-size: .825rem; font-weight: 650; }
 .group h3 span { margin-left: .2rem; font-size: .74rem; font-weight: 500; }
-/* 행 한 줄: 펼치는 행(details) + 오른쪽 ‘준비 상태’ 칸. 체크 칸은 summary 밖에 두어 누를 때 행이 접히거나 펼쳐지지 않는다. */
+/* 체크와 증빙 버튼은 summary 밖에 둔다. */
 .row_line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--ready_col);
+  grid-template-columns: var(--row_columns);
   align-items: start;
-  gap: .4rem;
+  gap: var(--row_gap);
   border-bottom: 1px solid #e0e6e2;
 }
 .row { min-width: 0; }
 /* 열 제목: 행과 같은 열 구성(바깥 grid = 행 줄, 안쪽 grid = summary) */
 .col_head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--ready_col);
-  gap: .4rem;
+  grid-template-columns: var(--row_columns);
+  gap: var(--row_gap);
   padding: .2rem 0 .25rem;
   border-bottom: 1px solid #e0e6e2;
   color: var(--reg_muted);
@@ -82,7 +94,8 @@
   line-height: 1.4;
 }
 .col_head_main { display: grid; grid-template-columns: minmax(0, 1fr) 76px minmax(7rem, 24%); gap: .6rem; padding: 0 .1rem; }
-.ready_cell { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .2rem; min-width: 0; min-height: 40px; padding: .43rem 0; }
+.ready_cell, .row_evidence { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; min-height: 40px; padding: .43rem 0; }
+.row_evidence { overflow-wrap: anywhere; }
 .ready_cell small { color: var(--reg_muted); font-size: .74rem; font-weight: 600; }
 /* 완료 상태에만 진녹색. 미완료·‘—’·기록 없음은 회색 글자 */
 .ready {
@@ -160,10 +173,10 @@
 .documents li strong { display: block; color: var(--reg_ink); }
 .documents small { font-size: .76rem; }
 .documents small[data-cn] { display: block; font-variant-numeric: tabular-nums; }
-/* 펼친 SFA 평가 자료 행은 서류 목록에 행 전체 너비를 쓰고, ‘n/m 완료’ 칸은 같은 자리(첫 줄 오른쪽)에 겹쳐 남긴다. */
-.row[data-compact-sfa][open] { grid-column: 1 / -1; grid-row: 1; }
-.row[data-compact-sfa][open] + .ready_cell { grid-column: 2; grid-row: 1; }
-.row[data-compact-sfa][open] > summary { padding-inline-end: calc(var(--ready_col) + .4rem); }
+/* 펼친 묶음은 서류 목록에 전체 너비를 쓰고, 합계는 머리글 아래에 남긴다. */
+.row[data-compact-sfa][open], .group[data-evidence-column] .row[data-doc-list][open] { grid-column: 1 / -1; grid-row: 1; }
+.row[data-compact-sfa][open] + .ready_cell, .group[data-evidence-column] .row[data-doc-list][open] + .ready_cell { grid-column: 2; grid-row: 1; }
+.row[data-compact-sfa][open] > summary, .group[data-evidence-column] .row[data-doc-list][open] > summary { padding-inline-end: var(--summary_end); }
 .prep_heading {
   display: flex;
   align-items: baseline;
@@ -211,6 +224,7 @@
 @container (max-width: 700px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .list_head { align-items: flex-start; }
+  .group[data-evidence-column] { --ready_col: 4.6rem; --evidence_col: 5.4rem; }
 }
 
 @container (max-width: 450px) {
@@ -222,12 +236,12 @@
   .row_marks { padding-inline-start: 1rem; }
   .row_detail { padding-inline-start: 6px; }
   /* 좁은 화면도 오른쪽 열은 고정 너비(행마다 시작선이 같다). 이름이 여러 줄이어도 상태는 그 행 첫 줄 높이에서 시작하고, 행 아래 선까지가 한 행이다. */
-  .group { --ready_col: 5.3rem; }
-  .row_line { gap: .3rem; }
+  .group { --ready_col: 5.3rem; --row_gap: .3rem; }
+  .group[data-evidence-column] { --ready_col: 4rem; --evidence_col: 4.7rem; }
+  .group[data-evidence-column] .row > summary { grid-template-columns: minmax(0, 1fr); }
   .col_head_main { grid-template-columns: minmax(0, 1fr); }
   .col_head_main [data-col] { display: none; }
-  .ready_cell { min-height: 40px; padding: .5rem 0; }
-  .ready_cell .evidence_file { max-width: var(--ready_col); }
+  .ready_cell, .row_evidence { padding: .5rem 0; }
 }
 
 /* 서류별 증빙(2026-12-07): 준비 완료 바로 옆·아래에 한 줄로. 파일명은 한 줄로 줄이고 전체 이름은 title로 본다. */
@@ -242,9 +256,14 @@
   display: inline-block; max-width: 14rem; overflow: hidden; padding: 0; border: 0; background: none;
   color: #1f5d8f; font: inherit; font-weight: 620; text-align: left; text-decoration: underline; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
-.ready_cell .evidence_file { max-width: 7.4rem; }
+.row_evidence .evidence_file { max-width: 100%; }
+.evidence_buttons { display: inline-flex; gap: 3px; }
+.evidence_buttons > .evidence_pick, .evidence_buttons > .evidence_action { padding-inline: .28rem; white-space: nowrap; }
 .evidence_pick, .evidence_action {
   position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 .45rem;
   border: 1px solid var(--reg_line); border-radius: 5px; background: #fff; color: var(--reg_ink); font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer;
 }
 .evidence_pick:focus-within, .evidence_action:focus-visible, .evidence_file:focus-visible { outline: 2px solid var(--reg_green); outline-offset: 2px; }
+.evidence_delete { color: #a5372b; border-color: #d6a6a0; }
+.evidence_delete:hover, .evidence_delete:focus-visible { background: #fff3f1; border-color: #a5372b; }
+.evidence_delete:focus-visible { outline-color: #a5372b; }

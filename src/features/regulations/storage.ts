@@ -49,6 +49,7 @@ export type ReviewStore = {
   // 진행 중인 검토는 본인 증빙만 쓴다. 보관함에서는 결과 작성자·제품·국가와 일치하는 파일을 연다.
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
+  detach_evidence: (id: string) => Promise<void>;
   open_evidence: (id: string, expect: EvidenceScope) => Promise<string | null>;
 };
 
@@ -62,12 +63,12 @@ const app_country = (code: string): CountryCode | null => {
   return draft_countries.includes(lower) ? lower : null;
 };
 const summary_columns = "id, owner_id, product_code, product_name, country_code, pending_count, saved_at, title";
-const evidence_columns = "id, product_code, country_code, doc_key, entry, file_name, mime_type, size_bytes, created_at";
+const evidence_columns = "id, product_code, country_code, doc_key, entry, file_name, mime_type, size_bytes, created_at, detached";
 type EvidenceRow = { id: string; product_code: string; country_code: string; doc_key: string; entry: string; file_name: string; mime_type: string; size_bytes: number; created_at: string };
-function to_evidence(row: EvidenceRow): EvidenceFile | null {
+function to_evidence(row: EvidenceRow & { detached?: boolean }): EvidenceFile | null {
   const country = app_country(row.country_code);
   return country ? { id: row.id, product_code: row.product_code, country, doc_key: row.doc_key, entry: row.entry, file_name: row.file_name,
-    mime_type: row.mime_type, size: row.size_bytes, created_at: row.created_at } : null;
+    mime_type: row.mime_type, size: row.size_bytes, created_at: row.created_at, detached: row.detached === true } : null;
 }
 // Storage의 ‘이미 있는 파일’ 응답(같은 파일 ID로 다시 올림)
 const already_uploaded = (error: { statusCode?: string | number; status?: number; message?: string }) =>
@@ -236,6 +237,12 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const file = data ? to_evidence(data) : null;
       if (!file) throw new Error("evidence_save_failed");
       return after(file);
+    },
+    async detach_evidence(id) {
+      await ensure();
+      const { error } = await client.rpc("detach_regulation_evidence", { file_id: id });
+      if (error) throw await account_or(error);
+      await ensure();
     },
     async open_evidence(id, expect) {
       await ensure();
