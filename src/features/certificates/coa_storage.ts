@@ -190,6 +190,19 @@ export const new_id = () => (typeof crypto !== "undefined" && "randomUUID" in cr
 // 팀원 모두가 보는 번역본에 섞여 보였음). 계정 표시 없이 적힌 예전 기록은 누구 것인지 알 수 없어 보이지 않는다.
 type Pending = CoaPending;
 
+/**
+ * 지금 로그인한 계정 ID (팀 보관함이 아니면 늘 "local", 로그인하지 않았으면 null).
+ * 오래 걸리는 일(AI 번역)을 시작한 계정과 끝났을 때의 계정이 같은지 볼 때 쓴다 (PR #56 2차 리뷰)
+ */
+export async function account_id(): Promise<string | null> {
+  if (!team_mode) return "local";
+  try {
+    return await team.user_id();
+  } catch {
+    return null;
+  }
+}
+
 async function pending_all(): Promise<Map<string, Pending>> {
   try {
     const user_id = await team.user_id();

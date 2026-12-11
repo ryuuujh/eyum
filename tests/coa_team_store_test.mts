@@ -324,3 +324,89 @@ test("리뷰 ③: 끝난 AI 번역은 계정별로 — 같은 브라우저에서
   assert.equal(pending_of(rows, "u3").size, 0);
   assert.equal(pending_of(rows, "").size, 0);
 });
+
+// ---- PR #56 2차 리뷰 (2026-12-11): review56_round2_probe.mts의 두 경우를 고친 뒤의 기대값으로 ----
+test("2차 리뷰: 임시 저장의 조회와 쓰기 사이에 다른 창이 검수 완료 — 임시 수정은 저장한 결과에 들어가지 않고 내 임시 저장본에", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  const original = await db.register_original(original_of("o1") as never);
+  const draft = translation_of("t1", "o1");
+  await db.save_translation(draft as never, null);
+  // 첫 고치기(update)를 쓰기 직전에 멈춰 두고, 그사이 다른 창이 같은 초안을 검수 완료한다
+  const from = f.client.from;
+  let pause = true;
+  let resume!: () => void;
+  let reached!: () => void;
+  const released = new Promise<void>((resolve) => (resume = resolve));
+  const at_write = new Promise<void>((resolve) => (reached = resolve));
+  f.client.from = (table: string) => {
+    const query = from(table);
+    const update = query.update as (values: Row) => unknown;
+    query.update = (values: Row) => {
+      if (pause && table === "coa_translations") {
+        pause = false;
+        const then = query.then as (ok: (value: unknown) => unknown, bad: (reason: unknown) => unknown) => unknown;
+        query.then = async (ok: (value: unknown) => unknown, bad: (reason: unknown) => unknown) => {
+          reached();
+          await released;
+          return then(ok, bad);
+        };
+      }
+      return update(values);
+    };
+    return query;
+  };
+  const saving = db.save_translation({ ...draft, blocks: [{ ...draft.blocks[0], target: "임시 수정" }] } as never, null);
+  await at_write;
+  await db.save_translation({ ...draft, status: "approved" } as never, original.file_id!);
+  resume();
+  const mine = await saving;
+  // 내게는 내 임시 저장본(임시 수정)이 보이고, 저장한 결과는 검수한 내용 그대로
+  assert.deepEqual([mine.blocks[0].target, mine.shared === true], ["임시 수정", false]);
+  const shared = f.tables.coa_translations.find((row) => row.shared === true && !row.deleted_at)!;
+  assert.deepEqual([shared.id, (shared.blocks as Row[])[0].target, shared.status], ["t1", "A", "approved"]);
+  const own = f.tables.coa_translations.filter((row) => row.shared !== true && !row.deleted_at);
+  assert.deepEqual(own.map((row) => [(row.blocks as Row[])[0].target, row.created_by]), [["임시 수정", "u1"]]);
+  // 다른 팀원에게는 저장한 결과만
+  f.sign_in("u2", "검토자");
+  const seen = await db.list_translations();
+  assert.deepEqual(seen.map((one) => [one.shared, one.blocks[0].target]), [[true, "A"]]);
+});
+
+test("2차 리뷰: 일부만 고치기도 그사이 저장한 결과가 된 초안은 건드리지 않는다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  const original = await db.register_original(original_of("o1") as never);
+  const draft = translation_of("t1", "o1");
+  await db.save_translation(draft as never, null);
+  let approved = false;
+  const result = await db.update_translation("t1", () => {
+    // 읽은 뒤 쓰기 전에 다른 창이 검수 완료
+    if (!approved) {
+      approved = true;
+      const row = f.tables.coa_translations[0];
+      Object.assign(row, { shared: true, status: "approved" });
+    }
+    return { label: "임시 이름" };
+  });
+  assert.equal(result, null);
+  assert.equal(f.tables.coa_translations[0].label, "");
+  void original;
+});
+
+test("2차 리뷰: 새 초안의 검수가 실패하면 임시 저장본 작업 기록에 '검수 완료' 줄이 없다", async () => {
+  const f = fake();
+  const db = create_coa_db(() => f.client as never, () => {});
+  const original = await db.register_original(original_of("o1") as never);
+  const before = { at: "x", by: "주상준", action: "AI 번역 → 초안" };
+  const entry = { at: "now", by: "주상준", action: "검수 완료 → 검수 완료" };
+  f.fail.rpc = "coa_approve_translation";
+  f.fail.message = "Internal Server Error";
+  await assert.rejects(db.save_translation({ ...translation_of("t1", "o1", "approved"), history: [before, entry] } as never, original.file_id!), /임시 저장본에 저장됐고/);
+  const [seen] = await db.list_translations();
+  assert.deepEqual([seen.status, seen.history.map((one) => one.action)], ["draft", [before.action]]);
+  // 검수가 성공하면 작업 기록에 '검수 완료' 줄까지 적힌다
+  f.fail.rpc = undefined;
+  const done = await db.save_translation({ ...seen, status: "approved", history: [...seen.history, entry] } as never, original.file_id!);
+  assert.deepEqual([done.status, done.history.map((one) => one.action)], ["approved", [before.action, entry.action]]);
+});

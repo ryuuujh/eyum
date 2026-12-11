@@ -44,6 +44,7 @@ import {
   read_rules_version,
   strict_columns_of,
   confirmed_pages_of,
+  account_id,
 } from "./coa_storage";
 import styles from "./coa.module.css";
 
@@ -630,6 +631,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 끝나도 화면에만 들어가 '저장 전'이므로 저장하지 않고 나가면 저장된 번역본은 그대로다
     // 번역을 요청한 성적서·언어 (도중에 다른 성적서를 열거나 언어를 바꿔도 결과는 여기에만 저장한다)
     const job = { original, lang: target_lang };
+    // 번역을 요청한 계정 (끝났을 때 계정이 바뀌어 있으면 결과를 버린다 — PR #56 2차 리뷰: 같은 브라우저에서 번역 중에 계정을 바꾸면
+    // 앞 계정이 요청한 결과가 새 계정의 화면·임시 저장본·끝난 AI 번역으로 들어갈 수 있었음)
+    const started_by = await account_id();
     // 적용하지 않은 앞선 번역이 있으면 버린다 (새 번역이 그것을 대신함)
     if (saved?.pending_ai) {
       const cleared = await update_translation(saved.id, () => ({ pending_ai: undefined }));
@@ -653,6 +657,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
         if (ai_readable_mimes.includes(original.mime)) form.append("file", new File([await original_file(original)], original.file_name, { type: original.mime }));
       }
       const reply = (await post_ai(form)) as { blocks: DocBlock[]; model: string; source_language?: string };
+      if ((await account_id()) !== started_by) {
+        set_message({ kind: "error", text: `"${job.original.title}" 번역 중에 계정이 바뀌어, 끝난 번역 결과는 넣지 않았습니다. 필요하면 다시 번역해 주세요.` });
+        return;
+      }
       const lang_note = await fill_source_lang(job, reply.source_language);
       // 원본 서명·직인을 누끼 따서 자동으로 넣던 단계(2026-12-10)는 2026-12-11 담당자 요청으로 뺐다 — 원본에 따라 잘리거나 인쇄 글자가 남았음.
       // 서명 칸은 글만, 서명·직인 이미지는 담당자가 [이미지 넣기]·Ctrl+V로 넣는다

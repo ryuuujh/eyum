@@ -419,39 +419,50 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
       const exists = (await send(me.db.from("coa_translations").select("id, status, deleted_at, shared").eq("id", record.id).maybeSingle(), fallback)) as Row | null;
       if (exists?.deleted_at) throw new CoaStoreError(gone);
       // 내 임시 저장본 한 행 고치기. 고쳐진 행이 없으면(조회 뒤 다른 창에서 삭제 등) 저장 성공으로 알리지 않는다 (PR #56 리뷰 ①)
+      // 쓰는 순간에도 '내 비공개 임시 저장본'인 행만 고친다 (PR #56 2차 리뷰 — 조회와 쓰기 사이에 다른 창이 그 초안을 검수 완료하면
+      // 같은 행이 팀이 보는 저장한 결과가 되어, 임시 수정 내용이 저장한 결과에 들어갔음). 고쳐진 행이 없으면 false
       const put = async (target: string) => {
         const fields = translation_fields(record);
         // 검수 완료 전 임시 저장: 번역 칸은 저장하고, 작업 기록('검수 완료' 줄)과 상태는 검수 완료 함수가 정한다
         if (approving) delete fields.history;
         else fields.status = record.status;
-        const row = await send(db_update(me.db, "coa_translations", fields, target).select("id").maybeSingle(), fallback);
-        if (!row) throw new CoaStoreError(gone);
+        const row = await send(db_update(me.db, "coa_translations", fields, target).eq("shared", false).eq("created_by", me.user_id).select("id").maybeSingle(), fallback);
+        return Boolean(row);
       };
       const add = async (target: string) => {
+        const fields = translation_fields(record);
+        // 검수 완료로 처음 저장: 이번 저장의 작업 기록 줄('… → 검수 완료', 맨 끝)은 검수 완료 함수가 성공할 때만 적힌다
+        // (2차 리뷰 — 검수가 실패해도 임시 저장본 작업 기록에 '검수 완료'가 남았음)
+        if (approving && Array.isArray(fields.history)) fields.history = fields.history.slice(0, -1);
         await send(
-          me.db.from("coa_translations").insert({ id: target, original_id: record.original_id, target_lang: record.target_lang, ...translation_fields(record), status: approving ? "draft" : record.status }).select("id").single(),
+          me.db.from("coa_translations").insert({ id: target, original_id: record.original_id, target_lang: record.target_lang, ...fields, status: approving ? "draft" : record.status }).select("id").single(),
           fallback,
         );
       };
-      // 고친 내용은 늘 내 임시 저장본에 먼저 넣는다. 팀원 모두가 보는 저장한 결과는 검수 완료 함수만 바꾼다
-      // (PR #56 리뷰 ② — 전에는 검수 완료로 저장할 때 저장한 결과의 AI 모델·이름을 먼저 고쳐, 검수가 거절돼도 그 값만 바뀌어 남았음)
-      let id = record.id;
-      if (exists?.shared === true) {
+      /** 저장한 결과는 그대로 두고 내 임시 저장본에 넣는다 (있으면 고치고, 없으면 새로) */
+      const to_my_draft = async () => {
         const mine = (await send(
           me.db.from("coa_translations").select("id").eq("original_id", record.original_id).eq("target_lang", record.target_lang).eq("shared", false).eq("created_by", me.user_id).is("deleted_at", null).maybeSingle(),
           fallback,
         )) as Row | null;
-        if (mine) {
-          id = text(mine.id);
-          await put(id);
-        } else {
-          id = crypto.randomUUID();
-          await add(id);
-        }
-      } else if (!exists) {
+        if (mine && (await put(text(mine.id)))) return text(mine.id);
+        const fresh = crypto.randomUUID();
+        await add(fresh);
+        return fresh;
+      };
+      // 고친 내용은 늘 내 임시 저장본에 먼저 넣는다. 팀원 모두가 보는 저장한 결과는 검수 완료 함수만 바꾼다
+      // (PR #56 리뷰 ② — 전에는 검수 완료로 저장할 때 저장한 결과의 AI 모델·이름을 먼저 고쳐, 검수가 거절돼도 그 값만 바뀌어 남았음)
+      let id = record.id;
+      if (exists?.shared === true) id = await to_my_draft();
+      else if (!exists) {
         // 처음 저장: 검수 완료로 저장하더라도 먼저 임시 저장본으로 넣는다 (검수 완료는 함수로만)
         await add(id);
-      } else await put(id);
+      } else if (!(await put(id))) {
+        // 고쳐진 행이 없다: 그사이 삭제됐거나, 다른 창이 이 초안을 검수 완료해 저장한 결과가 됐다
+        const now = (await send(me.db.from("coa_translations").select("id, shared, deleted_at").eq("id", id).maybeSingle(), fallback)) as Row | null;
+        if (!now || now.deleted_at || now.shared !== true) throw new CoaStoreError(gone);
+        id = await to_my_draft();
+      }
       if (approving) {
         // 내 임시 저장본을 저장한 결과에 덮어쓰고(없으면 이 번역본이 저장한 결과가 됨) 임시 저장본은 삭제 표시된다 (DB 함수가 한 번에)
         const draft_id = id;
@@ -502,7 +513,10 @@ export function create_coa_db(get_client: () => SupabaseClient | null, on_change
         if (!("updated_at" in patch)) return current;
         fields = { label: current.label };
       }
-      const row = (await send(db_update(me.db, "coa_translations", fields, id).select(translation_columns).maybeSingle(), "번역본을 저장하지 못했습니다. 다시 시도해 주세요.")) as Row | null;
+      // 읽을 때 내 임시 저장본이었으면 쓰는 순간에도 내 임시 저장본일 때만 (그사이 저장한 결과가 됐으면 고치지 않음 → null)
+      const update = db_update(me.db, "coa_translations", fields, id);
+      const guarded = found.shared === true ? update : update.eq("shared", false).eq("created_by", me.user_id);
+      const row = (await send(guarded.select(translation_columns).maybeSingle(), "번역본을 저장하지 못했습니다. 다시 시도해 주세요.")) as Row | null;
       if (!row) return null;
       on_changed();
       const next = to_translation(row, name_of);
