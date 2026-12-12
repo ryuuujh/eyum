@@ -2,7 +2,7 @@
 // - 이 탭의 생성 규칙은 기준일(rules_baseline.date)에 공식 원문과 대조했다(feature_spec §75). 담당자는 아래 원문에서 기준일 이후 개정·시행 예정 공지가 없음을 확인하고 기록한다.
 // - 기록은 나라별로 하나이며 확인일로부터 law_confirm_valid_days일 동안 유효하다. 기준(rules_baseline.id)이 바뀌면(규칙 갱신) 이전 기록은 무효다.
 // - 기록 자체는 법령 적합성 판정이 아니라 "사람이 원문을 확인했다"는 기록이다. 개정이 있으면 확인하지 말고 개발 담당에게 알린다.
-// - 저장 위치: 로그인하면 팀 공유 DB(label_law_confirms, 마이그레이션 20261210000100 — DB 담당 검토·적용 전). 개발 환경(mock)·DB 미적용 때는 이 브라우저(localStorage).
+// - 저장 위치: 로그인하면 팀 공유 DB(label_law_confirms, 마이그레이션 20261211001100 — DB 담당 검토·적용 전). 개발 환경(mock)·DB 미적용 때는 이 브라우저(localStorage).
 import type { LabelCountry } from './label_generator';
 
 export const rules_baseline = { id: 'labels-rules-20261210', date: '2026-12-10' } as const;

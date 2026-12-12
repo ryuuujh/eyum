@@ -1,5 +1,5 @@
 // 2026-12-10 최유진(담당자 결정): ① 법령 확인 기록 팀 공유 ② 실제 부착용 출력은 로그인한 사용자만 ③ FR 기한 뒤 보관 조건 배치.
-// 팀 공유 저장소는 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증한다. 실제 공유 DB는 마이그레이션 20261210000100 적용 이후 검증 대상이다.
+// 팀 공유 저장소는 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증한다. 실제 공유 DB는 마이그레이션 20261211001100 적용 이후 검증 대상이다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -99,7 +99,7 @@ test('화면 연결: 팀 공유 저장소·로그인 조건·FR 보관 조건 �
  assert.ok(!rr.includes("law.where ?? '로그인 후 기록'")&&!rr.includes('팀 공유는 DB 담당 협의 후'));
  assert.ok(sheet.includes('storage_after_date(rows, country_code)'));
  assert.deepEqual(law_where_text,{team:'팀 공유 기록(혜윰 팀원 모두 조회)',browser:'이 브라우저에만 기록'});
- const sql=readFileSync(new URL('../../../../supabase/migrations/20261210000100_label_law_confirms.sql',import.meta.url),'utf8');
+ const sql=readFileSync(new URL('../../../../supabase/migrations/20261211001100_label_law_confirms.sql',import.meta.url),'utf8');
  for(const k of ['create table if not exists public.label_law_confirms','enable row level security','label_law_confirms_team_select','public.is_eyum_member()','security definer','confirmed_at       timestamptz not null default now()'])assert.ok(sql.includes(k),k);
  assert.ok(!/grant (insert|update|delete)/i.test(sql),'직접 쓰기 권한 없음');
 });

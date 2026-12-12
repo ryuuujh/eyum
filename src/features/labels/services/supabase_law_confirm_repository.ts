@@ -1,5 +1,5 @@
 // 2026-12-10 최유진(담당자 결정 "법령 확인 기록 팀이 볼 수 있게"): 라벨 법령 확인 기록의 팀 공유 저장소(Supabase).
-// DB: supabase/migrations/20261210000100_label_law_confirms.sql — 작성만 했고 적용 전이다(DB 담당 검토 후 적용). 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증했다.
+// DB: supabase/migrations/20261211001100_label_law_confirms.sql — 작성만 했고 적용 전이다(DB 담당 검토 후 적용). 모의 DB(tests/helpers/fake_supabase.mjs)로만 검증했다.
 // 규칙:
 //   - 나라별 가장 최근 기록 하나로 판단한다(30일 유효·규칙 기준 일치는 law_confirm_status). 확인 시각·기록 계정은 DB 함수가 정한다(화면 날짜를 믿지 않음).
 //   - 표가 아직 없을 때(not_deployed)만 이 브라우저 기록으로 대신하고 화면에 그 사실을 알린다. DB 적용 전에도 실제 부착용 출력이 멈추지 않게 하려는 임시 경로다.
