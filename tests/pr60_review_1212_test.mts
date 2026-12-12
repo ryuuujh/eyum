@@ -1,7 +1,7 @@
 // node --conditions=react-server --import ./tests/ts_resolve_hook.mjs --test tests/pr60_review_1212_test.mts
 // 12/12 PR #60 리뷰(정현님) 머지 전 두 가지. 가상 값만 (팀 DB · AI 연결 없음)
 // 규칙 1: 조리방법 · 주의 문구를 줄로 나눌 때 글머리표만 떼고, 값의 부호(-18℃)는 그대로 둔다
-// 규칙 2: 팔레트 높이 · 무게는 제품 저장 함수가 함께 쓰는 DB에서는 따로 고치지 않는다 (따로 고치면 다른 사람 저장이 되돌림). 그 전 DB에서만 전처럼 따로
+// 규칙 2: 팔레트 높이 · 무게는 제품 저장 함수가 함께 쓰는 DB에서는 따로 고치지 않는다 (따로 고치면 다른 사람 저장이 되돌림). 그 전 DB에서는 변경을 차단한다
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
@@ -45,13 +45,17 @@ function fake(features: unknown, calls: Call[]) {
 }
 const rows = (exportInfo: Record<string, unknown> | null) => ({ product: { id: 'p1' }, components: [], links: [], ingredients: [], nutrition: [], packaging: [], labelTexts: [], exportInfo, statuses: [] }) as never;
 
-test('규칙 2: 저장 함수가 팔레트 칸을 함께 쓰는 DB면 따로 고치지 않고, 그 전 DB에서만 따로 고친다', async () => {
-  // 순서가 중요: 함께 쓰는 것을 확인하면 그 뒤로는 다시 묻지 않으므로, 옛 DB 경우를 먼저 본다
+test('규칙 2: 팔레트 변경과 삭제는 제품과 함께 저장할 수 있을 때만 허용한다', async () => {
   for (const old of [null, [], ['other']]) {
+    for (const values of [{ pallet_h_cm: 15, pallet_kg: 20 }, { pallet_h_cm: null, pallet_kg: null }]) {
+      const calls: Call[] = [];
+      await assert.rejects(persist(rows(values), 'p1', fake(old, calls), 'v1', [], [], { pallet_kg: 30 }), /20261212000500/);
+      assert.deepEqual(calls.filter(c => c.startsWith('update ') || c.startsWith('rpc save_product')), []);
+    }
     const calls: Call[] = [];
-    await persist(rows({ pallet_h_cm: 15, pallet_kg: 20 }), 'p1', fake(old, calls), '2026-12-12T00:00:00Z');
-    assert.equal(calls.filter((c) => c.startsWith('update product_export')).length, 1, `옛 DB ${JSON.stringify(old)}: ${calls.join(' / ')}`);
-    assert.ok(calls.indexOf('rpc save_product_at_revision') < calls.findIndex((c) => c.startsWith('update product_export')));
+    await persist(rows({ pallet_kg: 30, pallet_h_cm: null }), 'p1', fake(old, calls), 'v1', [], [], { pallet_kg: 30 });
+    assert.ok(calls.includes('rpc save_product_at_revision'));
+    assert.ok(!calls.some(c => c.startsWith('update ')));
   }
   // 12/12 재검토 2차: 목록 모양이 아닌 답은 '옛 DB'로 보지 않는다. 다시 묻고 계속 그러면 저장하지 않는다 (정상 답은 ['pallet'])
   for (const odd of ['pallet', { pallet: true }]) {

@@ -720,7 +720,7 @@ export function nutrition_value_issues(c: CompForm): Partial<Record<keyof Nutrit
   return issues;
 }
 
-export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition' | 'export'; field?: string; component_id?: string };
+export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition' | 'label' | 'export'; field?: string; component_id?: string };
 
 export function form_issues(f: ProductForm): FormIssue[] {
   const e: FormIssue[] = [];
@@ -749,6 +749,11 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const value = f.p[key as keyof ProductForm['p']];
     if (value.trim() && !(decimal_value(value) > 0)) e.push({ message: `${label}을(를) 0보다 큰 숫자로 입력 소수점은 점(.) 사용`, tab: 'basic', field: key });
   }
+  f.packaging.forEach((row, i) => {
+    if (!row.part.trim() && (row.material.trim() || row.separable)) {
+      e.push({ tab: 'label', message: `포장 재질 ${i + 1}행: 포장 부위 입력 필요. 안 쓰는 행은 재질과 분리 여부 비우기` });
+    }
+  });
   const bad_label = NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '' && !(decimal_value(f.label_nut.values[k]) >= 0));
   if (bad_label.length) e.push({ message: `완제품 표시 영양정보는 0 이상의 숫자만 가능 (${bad_label.map((k) => LABEL_NUT_NAMES[k][0]).join(', ')}).`, tab: 'nutrition' });
   if (NUTRIENT_KEYS.some((k) => f.label_nut.values[k].trim() !== '') && !f.label_nut.basis.trim()) e.push({ message: '완제품 표시 영양정보의 기준 입력 (예: 1컵(110g)당)', tab: 'nutrition' });

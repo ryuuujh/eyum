@@ -136,7 +136,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     // 6차: 저장이 실패하면 방금 남긴 기록을 지우고, 성공했을 때만 오래된 기록을 정리한다 (실패한 저장이 정상 기록을 밀어내지 않게)
     const recorded = before ? await record_history(before, 'save', await editor_label(token), client) : 'missing';
     if (recorded === false) return { ok: false, errors: [HISTORY_FAILED] };
-    try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions); }
+    try { await persist(r, f.id, client, before?.product.updated_at, component_revisions, status_revisions, before?.exportInfo ?? null); }
     catch (e) { if (typeof recorded === 'string') await settle_history(f.id, recorded, false, client); throw e; }
     if (typeof recorded === 'string') await settle_history(f.id, recorded, true, client);
   } catch (e) {
@@ -420,11 +420,11 @@ export async function restore_version(code: string, history_id: string, base?: s
     // 되돌리기 전 값을 먼저 남긴다. 남기지 못하면 되돌리지 않는다 (되돌린 뒤 다시 되돌릴 수 없게 되지 않게)
     const recorded = await record_history(now, 'restore', await editor_label(token), client);
     if (recorded === false) return { ok: false, errors: [HISTORY_FAILED] };
-    try { await persist(rows, now.product.id, client, now.product.updated_at, component_revisions, status_revisions); }
+    try { await persist(rows, now.product.id, client, now.product.updated_at, component_revisions, status_revisions, now.exportInfo); }
     catch (e) { if (typeof recorded === 'string') await settle_history(now.product.id, recorded, false, client); throw e; }
     if (typeof recorded === 'string') await settle_history(now.product.id, recorded, true, client);
   } catch (e) {
-    if (e instanceof SharedDbWriteBlocked) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SaveFeatureCheckFailed || e instanceof PalletColumnMissing) return { ok: false, errors: [e.message] };
     if (e && typeof e === 'object' && 'message' in e && e.message === 'stale_product_edit') return { ok: false, errors: ['그 사이 다른 저장이 있었음. 화면 새로고침 후 다시 되돌리기'] };
     throw e;
   }
