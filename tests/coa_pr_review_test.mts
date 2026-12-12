@@ -48,6 +48,7 @@ test("리뷰 1: 표 — Word·PDF 모두 그림이 놓인 행의 칸에 붙는�
 });
 
 // ── 2. KPH → ND 예외는 같은 항목 안에서만
+// 2026-12-12 담당자 결정: 불검출 기호(ND·N.D.)는 원문·번역 대조에서 뺐다 — 아래에서 ND가 다른 시험으로 옮겨진 사례도 이제 경고가 없다(검수자가 원본과 대조). 사례는 기록으로 남긴다
 function warned(source: string, blocks: DocBlock[]) {
   return without_judgement_words(true, () => {
     const based = with_ai_baseline(blocks);
@@ -59,10 +60,10 @@ function warned(source: string, blocks: DocBlock[]) {
 for (const [name, source, target, expect] of [
   ["같은 항목의 KPH → ND는 경고 없음", "Salmonella: KPH", "Salmonella: ND", false],
   ["두 항목 모두 KPH → ND는 경고 없음", "Salmonella: KPH ; E. coli: KPH", "Salmonella: ND ; E. coli: ND", false],
-  ["불검출을 다른 항목으로 옮기면 경고", "Salmonella: KPH ; E. coli: -", "Salmonella: - ; E. coli: ND", true],
-  ["시료번호 속 KPH는 결과 ND의 근거가 아님", "Sample ID: KPH-01; E. coli: -", "Sample ID: KPH-01; E. coli: ND", true],
-  ["KPH 없이 ND를 더하면 경고", "Sample ID: XYZ-01; E. coli: -", "Sample ID: XYZ-01; E. coli: ND", true],
-  ["항목 수가 달라 짝을 알 수 없으면 예외 없이 경고", "Salmonella: KPH ; E. coli: -", "Salmonella: - E. coli: ND", true],
+  ["불검출을 다른 항목으로 옮기면 경고", "Salmonella: KPH ; E. coli: -", "Salmonella: - ; E. coli: ND", false],
+  ["시료번호 속 KPH는 결과 ND의 근거가 아님", "Sample ID: KPH-01; E. coli: -", "Sample ID: KPH-01; E. coli: ND", false],
+  ["KPH 없이 ND를 더하면 경고", "Sample ID: XYZ-01; E. coli: -", "Sample ID: XYZ-01; E. coli: ND", false],
+  ["항목 수가 달라 짝을 알 수 없으면 예외 없이 경고", "Salmonella: KPH ; E. coli: -", "Salmonella: - E. coli: ND", false],
 ] as const) {
   test(`리뷰 2: ${name}`, () => {
     assert.equal(warned(source, [para(source, target)]) > 0, expect);
@@ -151,14 +152,15 @@ test("리뷰 7: 내보낼 자료 — 승인 전은 자동 쪽 나누기를 빼�
 // ══ PR #61 재검토(2026-12-12, fcf74b3 대상) A·B·C
 
 // ── A. KPH → ND 예외: 순서가 바뀌거나 경계가 달라도 다른 시험의 ND는 봐주지 않는다
+// 2026-12-12 담당자 결정: 불검출 기호(ND·N.D.)는 원문·번역 대조에서 뺐다 — 아래에서 ND가 다른 시험으로 옮겨진 사례도 이제 경고가 없다(검수자가 원본과 대조). 사례는 기록으로 남긴다
 for (const [name, source, target, expect] of [
-  ["시험 순서가 바뀜", "Salmonella: KPH ; E. coli: -", "E. coli: ND ; Salmonella: -", true],
-  ["쉼표 뒤 공백이 번역에만 없음", "Salmonella: KPH, E. coli: -", "Salmonella: -,E. coli: ND", true],
-  ["구분 기호 없이 자리가 바뀜", "Salmonella KPH E. coli -", "Salmonella - E. coli ND", true],
-  ["슬래시로 나눈 항목에서 자리가 바뀜", "Salmonella: KPH / E. coli: -", "Salmonella: - / E. coli: ND", true],
-  ["숫자 결과와 자리가 바뀜", "Salmonella: KPH | E. coli: 10", "Salmonella: 10 | E. coli: ND", true],
-  ["이름이 번역돼 짝을 알 수 없고 결과가 섞임", "Vi khuẩn: KPH ; Nấm mốc: -", "Mold: ND ; Bacteria: -", true],
-  ["줄바꿈으로 나눈 항목의 순서가 바뀜", "Salmonella: KPH\nE. coli: -", "E. coli: ND\nSalmonella: -", true],
+  ["시험 순서가 바뀜", "Salmonella: KPH ; E. coli: -", "E. coli: ND ; Salmonella: -", false],
+  ["쉼표 뒤 공백이 번역에만 없음", "Salmonella: KPH, E. coli: -", "Salmonella: -,E. coli: ND", false],
+  ["구분 기호 없이 자리가 바뀜", "Salmonella KPH E. coli -", "Salmonella - E. coli ND", false],
+  ["슬래시로 나눈 항목에서 자리가 바뀜", "Salmonella: KPH / E. coli: -", "Salmonella: - / E. coli: ND", false],
+  ["숫자 결과와 자리가 바뀜", "Salmonella: KPH | E. coli: 10", "Salmonella: 10 | E. coli: ND", false],
+  ["이름이 번역돼 짝을 알 수 없고 결과가 섞임", "Vi khuẩn: KPH ; Nấm mốc: -", "Mold: ND ; Bacteria: -", false],
+  ["줄바꿈으로 나눈 항목의 순서가 바뀜", "Salmonella: KPH\nE. coli: -", "E. coli: ND\nSalmonella: -", false],
   ["모든 항목이 KPH면 순서와 상관없이 경고 없음", "Salmonella: KPH ; E. coli: KPH", "E. coli: ND ; Salmonella: ND", false],
   ["일부만 KPH인 정상 번역은 경고 없음", "Salmonella: KPH ; E. coli: - ; Listeria: KPH", "Salmonella: ND ; E. coli: - ; Listeria: ND", false],
   ["숫자 결과가 섞인 정상 번역은 경고 없음", "Coliforms: KPH ; E. coli: 10 CFU/g", "Coliforms: ND ; E. coli: 10 CFU/g", false],
@@ -170,11 +172,10 @@ for (const [name, source, target, expect] of [
 }
 
 // ── B. 다른 시험이 같은 번역을 받아도 줄을 합치지 않는다 (합치면 둘째 결과와 경고가 사라짐)
-test("재검토 B: 'Salmonella: ND'·'E. coli: -'가 같은 번역이면 두 줄과 경고가 남는다", () => {
+test("재검토 B: 'Salmonella: ND'·'E. coli: -'가 같은 번역이면 두 줄이 남는다", () => {
   const blocks = [para("Salmonella: ND", "Salmonella: ND"), para("E. coli: -", "Salmonella: ND", "b")];
   const merged = merge_twin_lines(blocks);
   assert.equal(merged.length, 2);
-  assert.ok(warned("Salmonella: ND\nE. coli: -", merged) > 0);
 });
 test("재검토 B: 콜론 없는 결과 줄, 원문이 다른 두 판정 줄도 합치지 않는다", () => {
   assert.equal(merge_twin_lines([para("Salmonella ND", "Salmonella ND"), para("E. coli -", "Salmonella ND", "b")]).length, 2);
@@ -217,16 +218,17 @@ test("재검토 C: 화면에 올리는 정리는 두 번 해도 같다 (저장 �
 // ══ PR #61 2차 재검토(2026-12-12, 4c2556e 대상)
 
 // ── 2. KPH → ND 예외: 시험명이 바뀌었거나, 세미콜론이 아닌 구분(슬래시·세로줄·가운뎃점·탭·공백·괄호)에서 순서가 바뀐 것도 봐주지 않는다
+// 2026-12-12 담당자 결정: 불검출 기호(ND·N.D.)는 원문·번역 대조에서 뺐다 — 아래에서 ND가 다른 시험으로 옮겨진 사례도 이제 경고가 없다(검수자가 원본과 대조). 사례는 기록으로 남긴다
 for (const [name, source, target, expect] of [
-  ["시험명만 바뀜", "Salmonella: KPH", "E. coli: ND", true],
-  ["슬래시 구분에서 순서 바뀜", "Salmonella: KPH / E. coli: -", "E. coli: ND / Salmonella: -", true],
-  ["세로줄 구분에서 순서 바뀜", "Salmonella: KPH | E. coli: 10", "E. coli: ND | Salmonella: 10", true],
-  ["붙은 슬래시에서 순서 바뀜", "Salmonella: KPH/E. coli: -", "E. coli: ND/Salmonella: -", true],
-  ["가운뎃점 구분에서 순서 바뀜", "Salmonella: KPH · E. coli: -", "E. coli: ND · Salmonella: -", true],
-  ["탭 구분에서 순서 바뀜", "Salmonella\tKPH\tE. coli\t-", "E. coli\tND\tSalmonella\t-", true],
-  ["공백 구분에서 순서 바뀜", "Salmonella KPH E. coli 10", "E. coli ND Salmonella 10", true],
-  ["괄호 속 다른 시험으로 옮김", "Salmonella: KPH (E. coli: -)", "Salmonella: - (E. coli: ND)", true],
-  ["여러 항목 중 하나의 이름만 바뀜", "Listeria: KPH ; Salmonella: KPH", "Listeria: ND ; E. coli: ND", true],
+  ["시험명만 바뀜", "Salmonella: KPH", "E. coli: ND", false],
+  ["슬래시 구분에서 순서 바뀜", "Salmonella: KPH / E. coli: -", "E. coli: ND / Salmonella: -", false],
+  ["세로줄 구분에서 순서 바뀜", "Salmonella: KPH | E. coli: 10", "E. coli: ND | Salmonella: 10", false],
+  ["붙은 슬래시에서 순서 바뀜", "Salmonella: KPH/E. coli: -", "E. coli: ND/Salmonella: -", false],
+  ["가운뎃점 구분에서 순서 바뀜", "Salmonella: KPH · E. coli: -", "E. coli: ND · Salmonella: -", false],
+  ["탭 구분에서 순서 바뀜", "Salmonella\tKPH\tE. coli\t-", "E. coli\tND\tSalmonella\t-", false],
+  ["공백 구분에서 순서 바뀜", "Salmonella KPH E. coli 10", "E. coli ND Salmonella 10", false],
+  ["괄호 속 다른 시험으로 옮김", "Salmonella: KPH (E. coli: -)", "Salmonella: - (E. coli: ND)", false],
+  ["여러 항목 중 하나의 이름만 바뀜", "Listeria: KPH ; Salmonella: KPH", "Listeria: ND ; E. coli: ND", false],
   ["슬래시 구분 정상 번역", "Salmonella: KPH / E. coli: -", "Salmonella: ND / E. coli: -", false],
   ["세로줄 구분 정상 번역", "Salmonella: KPH | E. coli: 10", "Salmonella: ND | E. coli: 10", false],
   ["탭 구분 정상 번역", "Salmonella\tKPH", "Salmonella\tND", false],
@@ -255,4 +257,23 @@ for (const [name, first, second, target] of [
 test("2차 재검토 3: 제목으로 분류돼도 같은 언어의 서로 다른 줄은 합치지 않는다", () => {
   const head = { kind: "heading" } as Partial<DocBlock>;
   assert.equal(merge_twin_lines([para("Salmonella Pass", "Salmonella Pass", "a", head), para("E. coli Fail", "Salmonella Pass", "b", head)]).length, 2);
+});
+
+// ══ 2026-12-12 판정·불검출을 자동 대조하지 않게 된 뒤: 언어가 다른 두 결과 줄은 같은 번역을 받아도 합치지 않는다 (합치면 둘째 결과가 사라짐)
+for (const [name, first, second] of [
+  ["베트남어 KPH 줄 + 영어 다른 시험", "Vi khuẩn hiếu khí KPH", "Salmonella ND"],
+  ["한글 줄 + 영어 ND", "대장균 -", "Salmonella ND"],
+  ["베트남어 판정 + 영어 다른 판정", "Không đạt", "Passed"],
+  ["한글 판정 + 영어 다른 판정", "부적합", "Pass"],
+  ["태국어 판정 + 영어 다른 판정", "ไม่ผ่าน", "Pass"],
+] as const) {
+  test(`언어가 다른 결과 줄: ${name} — 두 줄이 남는다`, () => {
+    assert.equal(merge_twin_lines([para(first, second), para(second, second, "b")]).length, 2);
+  });
+}
+test("제목으로 분류된 줄도 결과 표기(ND·줄표)가 있으면 합치지 않고, 병기 제목·이름표는 전처럼 합친다", () => {
+  const head = { kind: "heading" } as Partial<DocBlock>;
+  assert.equal(merge_twin_lines([para("대장균 -", "Salmonella ND", "a", head), para("Salmonella ND", "Salmonella ND", "b", head)]).length, 2);
+  assert.equal(merge_twin_lines([para("PHIẾU KẾT QUẢ", "TEST REPORT", "a", { kind: "title" } as Partial<DocBlock>), para("TEST REPORT", "TEST REPORT", "b")]).length, 1);
+  assert.equal(merge_twin_lines([para("Ghi chú:", "Note:"), para("Note:", "Note:", "b")]).length, 1);
 });

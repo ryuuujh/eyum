@@ -12,8 +12,10 @@ test("KPH → ND·Not detected·KPH 그대로는 모두 경고 없음", () => {
   assert.deepEqual(messages("KPH (LOD: 10)", "KPH (LOD: 10)"), []);
 });
 
-test("KPH가 없는 원문에 생긴 ND, KPH 수보다 많은 ND는 전처럼 경고", () => {
-  assert.deepEqual(messages("Không phát hiện", "ND"), ["원문과 다름 — ND → (지우기)"]);
-  assert.equal(messages("KPH", "ND ND").length, 1);
+test("불검출 기호(ND)는 대조하지 않는다 (2026-12-12 담당자 결정) — 숫자는 전처럼 본다", () => {
+  assert.deepEqual(messages("Không phát hiện", "ND"), []);
+  assert.deepEqual(messages("KPH", "ND ND"), []);
+  assert.deepEqual(messages("Salmonella: KPH", "E. coli: ND"), []);
   assert.equal(messages("KPH (LOD: 10)", "ND (LOD: 1)").length, 1);
+  assert.equal(messages("Pb: 0.5 mg/kg", "Pb: ND").length, 2);
 });

@@ -170,9 +170,14 @@ export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
       before && before.kind !== "table" && block.kind !== "table" && text_kind(before) && text_kind(block) &&
       key(block.target).length > 0 && key(block.target).length <= 80 && /\p{L}/u.test(block.target) &&
       key(before.target) === key(block.target) && key(before.source) !== key(block.source) &&
-      // 병기 줄로 볼 수 있는 것만: 한 줄이 이미 번역 언어로 쓰여 있거나(원문 = 번역문), 둘 다 제목·소제목일 때.
-      // 원문이 다른 두 문단이 같은 번역을 받은 것만으로는 합치지 않는다 ('Đạt'·'Không đạt'가 둘 다 'Passed'면 둘째 결과가 사라진다)
-      (key(before.source) === key(block.target) || key(block.source) === key(block.target) || (before.kind !== "paragraph" && block.kind !== "paragraph")) &&
+      // 병기 줄로 볼 수 있는 것만: 둘 다 제목·소제목이거나, 한 줄이 이미 번역 언어로 쓰여 있고(원문 = 번역문) 한쪽이 제목·소제목이거나 둘 다 ':'로 끝나는 이름표('Ghi chú:'·'Note:')일 때.
+      // 그 밖의 문단은 합치지 않는다 (2026-12-12 — 판정·불검출을 자동 대조하지 않게 되면서, 'Không đạt'·'Passed'나 '대장균 -'·'Salmonella ND'처럼
+      // 언어가 다른 두 결과 줄이 같은 번역을 받으면 아래 verify_pair로는 가릴 수 없어 둘째 결과가 사라졌다). 같은 글이 두 번 나오면 검수자가 한 줄을 지운다
+      ((before.kind !== "paragraph" && block.kind !== "paragraph") ||
+        ((key(before.source) === key(block.target) || key(block.source) === key(block.target)) &&
+          (before.kind !== "paragraph" || block.kind !== "paragraph" || [before.source, block.source, block.target].every((text) => /[:：]\s*$/u.test(text))))) &&
+      // 결과 표기(ND·KPH·줄표)나 탭으로 나눈 값이 든 줄은 제목으로 분류됐어도 합치지 않는다
+      ![before.source, block.source, block.target].some((text) => /(?<![\p{L}\p{N}])(?:N\.?D\.?|KPH|[-–—])(?![\p{L}\p{N}])|\t/u.test(text)) &&
       // 두 원문이 서로 다른 언어로 보일 때만 병기다 (2026-12-12 재검토 3 — 'Salmonella〈탭〉ND'·'E. coli〈탭〉KPH', 'Salmonella Pass'·'E. coli Fail'처럼
       // 같은 글자 체계로 쓴 서로 다른 결과 줄이 같은 번역을 받으면 합쳐져 둘째 시험이 번역에서 사라졌음). 글자 체계가 같으면 병기인지 알 수 없어 그대로 둔다
       letter_kinds(before.source) !== letter_kinds(block.source) &&
@@ -1548,6 +1553,9 @@ function comparator_bind_fixes(source: string, target: string) {
   });
 }
 
+/** 불검출 기호(ND·N.D.): 원문·번역 대조에서 빼는 값 (2026-12-12 담당자 결정) */
+const is_nd = (token: Token) => token.kind === "detection" && (token.value === "ND" || token.value === "N.D.");
+
 /** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT·판정이 같은지 */
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {
   if (!source.trim()) return [];
@@ -1556,81 +1564,11 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
   const issues: VerifyIssue[] = [];
   if (target.includes(unclear_mark) || source.includes(unclear_mark)) issues.push({ kind: "unclear", message: "원문 확인 필요 표시가 있습니다", key: "unclear" });
   const aside = set_aside_unsure(ordered_tokens(source, true), ordered_tokens(target, true));
-  const s_all = aside.source;
-  // 베트남어 줄임말 KPH(Không phát hiện = 불검출)를 번역에서 ND로 옮긴 것은 맞는 번역이다 (2026-12-12 담당자 지적 — 'Ghi chú: KPH - Không phát hiện' →
-  // 'Note: ND - Not detected'가 'ND → (지우기)' 빨강으로 떴음: KPH는 검출 표기 목록에 없어 번역의 ND가 원문에 없는 것으로 보였다).
-  // 같은 항목 안에서만: 원문 항목의 KPH 수만큼, 그 항목에서 원문보다 많은 번역의 ND·N.D.는 세지 않는다. KPH를 그대로 두거나 'Not detected'로 푼 번역은 전처럼 경고 없음.
-  // 항목 = ';'·줄바꿈으로 나눈 조각이고 원문·번역의 조각 수가 같을 때 n번째끼리 짝짓는다 (PR 리뷰 2026-12-12 — 칸 전체의 KPH 수로 세어
-  // 'Salmonella: KPH ; E. coli: -' → 'Salmonella: - ; E. coli: ND'처럼 다른 시험에 생긴 ND까지 통과했음). 조각 수가 달라 짝을 알 수 없으면 예외 없이 경고한다.
-  // 시료번호 같은 코드 속 KPH(KPH-01)는 결과 표기가 아니므로 세지 않는다
-  const nd_like = (token: Token) => token.kind === "detection" && (token.value === "ND" || token.value === "N.D.");
-  const kph_spared = new Set<Token>();
-  const kph_word = /(?<![\p{L}\p{N}]|[\p{L}\p{N}][-_/.])KPH(?![\p{L}\p{N}]|[-_/.][\p{L}\p{N}])/gu;
-  if (kph_word.test(source)) {
-    const parts_of = (text: string, cut: RegExp) => {
-      const out: { from: number; to: number; text: string }[] = [];
-      let from = 0;
-      for (const hit of text.matchAll(cut)) {
-        out.push({ from, to: hit.index, text: text.slice(from, hit.index) });
-        from = hit.index + hit[0].length;
-      }
-      out.push({ from, to: text.length, text: text.slice(from) });
-      return out;
-    };
-    // 항목 경계: 세미콜론·줄바꿈·쉼표(숫자 사이 소수점 쉼표는 아님 — 쉼표 뒤 공백이 한쪽에만 없어도 같은 경계).
-    // 양쪽 항목 수가 다르면 짝을 알 수 없어 봐주지 않는다 (2026-12-12 재검토 A)
-    // 슬래시(양쪽 공백)·세로줄도 항목 경계 (2026-12-12 재검토 2 — 'A: KPH / B: -'·'A: KPH | B: 10'의 순서가 바뀐 번역을 놓쳤음). 'CFU/g'처럼 붙은 슬래시는 아님
-    const cut = /[;\n|]|,(?!\d)|\s\/\s/g;
-    const s_parts = parts_of(source, cut);
-    const t_parts = parts_of(target, cut);
-    if (s_parts.length === t_parts.length) {
-      const inside = (part: { from: number; to: number }) => (token: Token) => token.index >= part.from && token.index < part.to;
-      // 다른 결과 값: 글자·숫자에 붙지 않은 줄표('-' = 해당 없음)와 숫자. KPH·ND 앞에 이런 값이 몇 개 있는지로 한 항목 안에서 자리가 바뀐 것을 가린다
-      // ('A KPH B -' → 'A - B ND', 'A: KPH | B: 10' → 'A: 10 | B: ND')
-      const dashes_before = (text: string, upto: number) => (text.slice(0, upto).match(/(?<![\p{L}\p{N}])[-–—](?![\p{L}\p{N}])|\p{N}+(?:[.,]\p{N}+)*/gu) ?? []).length;
-      // 항목 이름(첫 ':' 앞, 없으면 전체)의 낱말: 양쪽에 그대로 남은 낱말(학명·약어 등)로 같은 항목인지 본다
-      const result_words = new Set(["kph", "not", "detected", "non"]);
-      const name_words = (text: string) => new Set((text.split(/[:：]/u)[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((word) => !result_words.has(word)));
-      // 번역해도 그대로 남는 이름(학명·영문 시험명: 'Salmonella'·'Coliforms' — 로마자만으로 된 4자 이상 낱말)이 번역의 같은 항목에 없으면 다른 시험으로 바뀐 것이다
-      // ('Salmonella: KPH' → 'E. coli: ND'). 앞 5자가 같으면 같은 이름으로 본다('Coliforms'·'Coliformes'). 로마자만으로 쓰이는 흔한 베트남어 낱말은 뺀다
-      const plain_vi = new Set(["trong", "theo", "sinh", "chung", "cung", "thanh", "khoang", "nhanh", "hoac", "khong", "phat", "hien", "nghia", "duoi", "phuong", "phap"]);
-      const kept_word = (word: string) => word.length >= 4 && /^[a-z]+$/.test(word) && !plain_vi.has(word) && !result_words.has(word);
-      const kept_names = (text: string) => [...name_words(text)].filter(kept_word);
-      const kept_names_in = (text: string) => (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(kept_word);
-      const has_name = (text: string, word: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((other) => other.slice(0, 5) === word.slice(0, 5));
-      const picked = s_parts.map((s_part, at) => {
-        const t_part = t_parts[at];
-        const kph = [...s_part.text.matchAll(new RegExp(kph_word.source, kph_word.flags))];
-        const nd = aside.target.filter(nd_like).filter(inside(t_part));
-        const room = Math.min(kph.length, Math.max(0, nd.length - s_all.filter(nd_like).filter(inside(s_part)).length));
-        const spared = nd.slice(0, room);
-        // 한 항목 안에서 KPH와 ND의 자리가 같아야 한다 ('A KPH B -' → 'A - B ND'는 다른 시험에 붙은 것)
-        const same_slot = spared.every((token, nth) => dashes_before(s_part.text, kph[nth].index) === dashes_before(t_part.text, token.index - t_part.from));
-        // KPH 바로 앞의 '그대로 남는 이름'이 ND 앞에도 있어야 한다 — 구분 기호를 몰라 한 항목으로 본 글에서도 다른 시험에 붙은 ND를 가린다
-        // ('Salmonella: KPH/E. coli: -' → 'E. coli: ND/Salmonella: -'). 모든 항목이 KPH뿐이면(아래 only_kph) 어느 ND든 맞으므로 보지 않는다
-        const same_lead = spared.every((token, nth) => {
-          const last = kept_names_in(s_part.text.slice(0, kph[nth].index)).pop();
-          return !last || has_name(t_part.text.slice(0, token.index - t_part.from), last);
-        });
-        const s_names = name_words(s_part.text);
-        const t_names = name_words(t_part.text);
-        return { s_text: s_part.text, t_text: t_part.text, same_lead, spared: same_slot ? spared : [], broken: !same_slot, named: [...s_names].some((word) => t_names.has(word)), s_names, t_names, shape: `${kph.length}/${dashes_before(s_part.text, s_part.text.length)}` };
-      });
-      // 항목이 여럿이고 결과가 서로 다르면(일부만 KPH) 순서가 바뀐 번역일 수 있다: 봐주는 항목마다 이름이 양쪽에 그대로 있어야 하고,
-      // 한쪽 항목의 이름이 다른 자리의 항목에 가 있으면(순서 바뀜) 칸 전체를 봐주지 않는다. 결과가 모두 같으면 순서와 상관없다
-      const mixed = new Set(picked.map((part) => part.shape)).size > 1;
-      const moved = picked.some((part, at) => picked.some((other, to) => to !== at && [...part.s_names].some((word) => other.t_names.has(word) && !part.t_names.has(word))));
-      // 항목 결과가 서로 다르면 같은 자리의 항목에서, 모두 같으면(순서 무관) 번역 어디에서든 그 이름이 남아 있어야 한다
-      const renamed = (part: (typeof picked)[number]) => kept_names(part.s_text).some((word) => !has_name(mixed ? part.t_text : target, word));
-      if (!picked.some((part) => part.broken) && !(mixed && moved))
-      {
-        // 모든 항목의 결과가 KPH 하나뿐(다른 결과 값 없음)이면 순서가 달라도 ND가 맞다
-        const only_kph = picked.length > 1 && picked.every((part) => /^[1-9]\d*\/0$/.test(part.shape));
-        for (const part of picked) if ((!mixed || part.named) && !renamed(part) && (only_kph || part.same_lead)) part.spared.forEach((token) => kph_spared.add(token));
-      }
-    }
-  }
-  const t_all = aside.target.filter((token) => !kph_spared.has(token));
+  // 불검출 기호(ND·N.D.)는 원문과 번역을 대조하지 않는다 (2026-12-12 담당자 결정). 나라마다 줄임말이 달라(베트남어 KPH 등) 맞는 번역인지
+  // 다른 시험에 붙은 것인지 규칙으로 가릴 수 없었고(PR #61 재검토에서 순서·구분 기호·원소 기호 사례가 이어짐), 언어가 늘수록 더 헷갈린다.
+  // 양쪽에서 모두 빼고 본다 — 불검출 표기가 맞는지는 검수자가 원본과 대조한다. LOD·LOQ 같은 다른 검출 표기와 숫자·단위는 그대로 본다
+  const s_all = aside.source.filter((token) => !is_nd(token));
+  const t_all = aside.target.filter((token) => !is_nd(token));
   // 시험명을 결과로 옮긴 것만이면 '시험명 직접 확인', 그 밖은 '부정 범위 직접 확인'
   const name_only = aside.unsure.length > 0 && aside.unsure.every((item) => item.reason === "test_name");
   if (aside.unsure.length) issues.push({ kind: "pair_check", message: name_only ? "시험명 직접 확인" : "부정 범위 직접 확인", key: `${name_only ? "name_check" : "neg_check"}:${aside.unsure.map((item) => `${item.side}:${item.token.value}`).join(",")}` });
@@ -2891,8 +2829,9 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
     const at = source_spot(s_token).place;
     return at !== null && at === spot_of(t_token, target).place;
   });
-  const original_all = aside.source;
-  const target_all = aside.target;
+  // 불검출 기호(ND·N.D.)는 원본·번역 대조에서도 뺀다 (verify_pair와 같은 결정). 원본과 AI가 읽은 원문의 대조(아래 ai)는 같은 언어라 그대로 본다
+  const original_all = aside.source.filter((token) => !is_nd(token));
+  const target_all = aside.target.filter((token) => !is_nd(token));
   const original = original_all.filter((token) => !token.prose);
   const diff = ordered_diff(original, target_all.filter((token) => !token.prose));
   // 긴 문장 속 판정·비교 낱말: 뒤바뀐 경우(음성 → 양성)만 더한다. 원본 일부 쪽을 읽지 못했으면 번역에만 있는 값을 볼 수 없어 더하지 않는다

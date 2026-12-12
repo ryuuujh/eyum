@@ -215,6 +215,15 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const work_ref = useRef(work);
   const image_fix = useRef<ImageFix | null>(null);
   const exporting = useRef(false);
+  // 화면의 문서가 통째로 바뀐 횟수(다른 성적서·언어를 열거나 닫음). 기다리는 일(저장·확인 창)이 끝났을 때 아직 같은 문서인지 가리는 데 쓴다.
+  // 화면 상태(doc_gen)는 다시 그려져야 바뀌므로, 바뀌는 그 자리에서 바로 올리는 값을 따로 둔다
+  const doc_token = useRef(0);
+  // 진행 중인 저장. 저장이 끝나기 전에는 다른 저장을 받지 않고, 문서를 바꾸는 일(열기·언어 바꾸기·닫기·지우기)은 저장이 끝나기를 기다린다
+  const saving = useRef<Promise<unknown> | null>(null);
+  const dirty_ref = useRef(dirty);
+  useEffect(() => {
+    dirty_ref.current = dirty;
+  }, [dirty]);
   useEffect(() => {
     work_ref.current = work;
   }, [work]);
@@ -398,6 +407,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_saved(record);
       // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
       set_work(record ? { blocks: opened_blocks(record.blocks, record.status === "approved", chosen, item.source_text), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      doc_token.current += 1;
       set_doc_gen((n) => n + 1);
       set_dirty(false);
       set_message(null);
@@ -498,8 +508,15 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     set_show_new(true);
   }
 
+  /** 진행 중인 저장이 끝나기를 기다린다 (저장 도중 문서가 바뀌거나 지워지지 않게) */
+  async function wait_save() {
+    while (saving.current) await saving.current.catch(() => null);
+  }
+
   async function leave_ok() {
-    if (!dirty) return true;
+    // 저장이 끝난 뒤의 상태로 묻는다 (저장 중에 누르면 방금 저장한 수정을 '저장하지 않은 수정'으로 묻지 않게)
+    await wait_save();
+    if (!dirty_ref.current) return true;
     return ask({ title: "저장하지 않은 수정", message: "저장하지 않고 이동하면 수정한 번역 내용 삭제", confirm: "저장하지 않고 이동", danger: true });
   }
 
@@ -626,7 +643,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       const ok = await ask({ title: "끝난 AI 번역 적용", message: "저장하지 않은 수정 있음 · 적용하면 화면의 번역문이 새 AI 번역으로 모두 교체", confirm: "적용", danger: true });
       if (!ok) return;
     }
+    const token = doc_token.current;
     const next = await update_translation(saved.id, () => ({ pending_ai: undefined }));
+    // 기다리는 사이 다른 문서를 열었으면 그 화면에는 넣지 않는다
+    if (doc_token.current !== token) return;
     if (next) set_saved(next);
     // 적용 전 번역문으로 Ctrl+Z 되돌리기 가능
     remember(work_ref.current.blocks);
@@ -640,7 +660,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (!saved?.pending_ai || busy) return;
     const ok = await ask({ title: "끝난 AI 번역 버리기", message: "적용하지 않은 새 AI 번역 삭제 · 지금 번역본은 그대로 유지", confirm: "버리기", danger: true });
     if (!ok) return;
+    const token = doc_token.current;
     const next = await update_translation(saved.id, () => ({ pending_ai: undefined }));
+    if (doc_token.current !== token) return;
     if (next) set_saved(next);
     // 버림 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — 확인 창에서 직접 골랐고 '끝난 AI 번역' 줄이 사라지는 것으로 보임)
     set_message(null);
@@ -661,8 +683,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const started_by = await account_id();
     // 적용하지 않은 앞선 번역이 있으면 버린다 (새 번역이 그것을 대신함)
     if (saved?.pending_ai) {
+      const token = doc_token.current;
       const cleared = await update_translation(saved.id, () => ({ pending_ai: undefined }));
-      if (cleared) set_saved(cleared);
+      if (cleared && doc_token.current === token) set_saved(cleared);
     }
     set_busy("AI가 원본 양식대로 번역하는 중… (30초~2분)");
     set_ai_job({ id: original.id, lang: target_lang, title: original.title });
@@ -764,12 +787,42 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   async function change_target(lang: string) {
     if (!original || lang === target_lang) return;
     if (!(await leave_ok())) return;
-    load(original, lang, translations);
+    // 방금 저장한 번역본이 목록에 아직 없을 수 있어 새로 읽는다 (옛 목록으로 열면 저장본을 못 찾아 빈 칸으로 열리고, 다시 저장할 때 번역본이 하나 더 생긴다)
+    const lists = await refresh();
+    load(original, lang, lists?.next_translations ?? translations);
   }
 
   /** 번역본 저장. status를 주지 않으면 지금 상태 유지 (처음이면 '임시 저장', 검수 완료본을 고쳐 저장하면 '재검수 필요' — PR #44 리뷰) */
   async function save(status?: CoaStatus, action = "임시 저장", extra: Partial<CoaTranslation> = {}) {
-    if (!original || !work_ref.current.blocks.length) return null;
+    // 저장이 끝나기 전에 다시 누른 저장은 받지 않는다 (같은 번역본이 두 개 생기거나, 앞 저장 결과를 모르는 채 덮어쓰지 않게)
+    if (saving.current) {
+      set_message({ kind: "error", text: "저장하는 중입니다. 저장이 끝난 뒤 다시 눌러 주세요." });
+      return null;
+    }
+    const run = save_now(status, action, extra);
+    saving.current = run;
+    try {
+      return await run;
+    } finally {
+      saving.current = null;
+    }
+  }
+
+  async function save_now(status: CoaStatus | undefined, action: string, extra: Partial<CoaTranslation>) {
+    // 저장할 문서는 저장을 누른 이 순간 화면의 것으로 못 박는다. 아래 확인을 기다리는 사이 언어를 바꾸거나 화면을 비워도 그 문서는 섞이지 않는다
+    // (PR #61 3차 리뷰 2026-12-12 — 기다린 뒤에 화면을 읽어, 검수 완료 저장 중 언어를 바꾸면 다른 언어 글이 이 번역본의 승인본으로 들어가고
+    //  화면을 비우면 빈 문서가 검수 완료로 저장됐음)
+    const work = work_ref.current;
+    const token = doc_token.current;
+    const same_doc = () => doc_token.current === token;
+    if (!original || !work.blocks.length) return null;
+    // 이 함수가 아는 성적서·언어(original·target_lang·saved)와 화면의 문서가 같은 것일 때만 저장한다
+    if (view_ref.current.id !== original.id || view_ref.current.lang !== target_lang) return null;
+    // 번역문이 하나도 없는 문서는 검수 완료로 저장하지 않는다
+    if (status === "approved" && !has_any_target(work.blocks)) {
+      set_message({ kind: "error", text: "번역문이 없어 검수 완료로 저장할 수 없습니다." });
+      return null;
+    }
     // 그사이 원본이 지워졌으면 저장하지 않는다 (지운 원본의 번역본이 남지 않게)
     if (!(await get_original(original.id))) {
       set_message({ kind: "error", text: "원본이 삭제되어 저장할 수 없습니다." });
@@ -781,8 +834,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const next_status: CoaStatus = status ?? (!saved ? "draft" : saved.status === "approved" ? "needs_rereview" : saved.status);
     // 검수 완료로 저장하면 칸마다 지금 글을 검수 완료 글로 적는다 (다시 열 때 그대로인 칸의 경고는 숨김)
     // 검수 완료가 아니면(임시 저장 등) 검수 완료 글 기준을 빼서, 검수 때 넘긴 경고도 다시 보이게 한다 (2026-12-08 담당자 요청)
-    // 저장할 문서는 지금 이 순간 화면의 것 (앞의 확인을 기다리는 사이 고친 것도 들어가게). 저장을 기다리는 동안 더 고치면 아래에서 '저장 필요'로 남긴다
-    const work = work_ref.current;
+    // 저장을 기다리는 동안 더 고치면 아래에서 '저장 필요'로 남긴다
     const blocks = strip_saved_baseline(next_status === "approved" ? with_approved_baseline(work.blocks) : strip_approved_baseline(work.blocks));
     // 이미 저장된 번역본의 내용을 바꿔 저장할 때만 '수정' 시각을 남긴다 (처음 저장·상태만 바꾼 저장은 그대로). 검수 완료 글 기록은 내용 수정으로 치지 않는다
     const edited_at = stored && targets_of(stored.blocks) !== targets_of(blocks) ? now : stored?.edited_at;
@@ -814,10 +866,15 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       // 저장된 기록을 화면 기준으로 삼는다 (팀 보관함은 DB가 상태·사람·시각을 정한다). 검수 완료는 화면에서 대조한 원본 파일 ID와 함께
       const stored_record = await save_translation(record, original.file_id ?? null);
       await update_original(original.id, () => ({ updated_at: now })).catch(() => null);
+      // 그사이 다른 문서가 화면에 올라왔으면(막아 두었지만 혹시라도) 그 화면의 상태는 건드리지 않는다 — 저장된 기록만 돌려준다
+      if (!same_doc()) return stored_record;
       set_saved(stored_record);
       // 저장을 기다리는 사이 더 고쳤으면 그 글은 아직 저장되지 않았다 — '저장 필요'로 남긴다 (2026-12-12 재검토 1 — 전에는 임시저장이 꺼져 나중 입력이 저장된 것처럼 보였음)
       const now_work = work_ref.current;
-      set_dirty(now_work.blocks !== work.blocks || now_work.country !== work.country || now_work.label !== work.label || now_work.ai_model !== work.ai_model);
+      const still_dirty = now_work.blocks !== work.blocks || now_work.country !== work.country || now_work.label !== work.label || now_work.ai_model !== work.ai_model;
+      set_dirty(still_dirty);
+      // 저장이 끝나기를 기다리던 일(언어 바꾸기·닫기)이 화면이 다시 그려지기 전에 이어지므로, 그쪽이 보는 값도 바로 맞춘다
+      dirty_ref.current = still_dirty;
       // 화면에도 바로 반영해 검수 완료 직후 경고가 사라지게 한다
       // (저장을 기다리는 사이 더 고쳤으면 검수 완료 글로 적지 않는다 — 고친 글은 검수 받은 글이 아니다)
       if (next_status === "approved") set_work((current) => (current.blocks === work.blocks ? { ...current, blocks: with_approved_baseline(current.blocks) } : current));
@@ -832,12 +889,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       }
       return stored_record;
     } catch (failure) {
-      set_message({ kind: "error", text: `${failure instanceof CoaStoreError ? failure.message : "저장하지 못했습니다."} 수정 내용은 화면에 그대로 있습니다. 다시 저장해 주세요.` });
+      if (same_doc()) set_message({ kind: "error", text: `${failure instanceof CoaStoreError ? failure.message : "저장하지 못했습니다."} 수정 내용은 화면에 그대로 있습니다. 다시 저장해 주세요.` });
       // 팀 보관함: 내용 저장은 됐는데 검수 완료만 거절된 경우 등 — 저장된 번역본을 이 화면의 번역본으로 잡아, 다시 저장할 때 새 번역본을 또 만들지 않게 한다
       if (team_mode && !saved) {
         const lists = await refresh();
         const now_saved = lists?.next_translations.find((translation) => translation.original_id === original.id && translation.target_lang === target_lang);
-        if (now_saved) set_saved(now_saved);
+        if (now_saved && same_doc()) set_saved(now_saved);
       }
       return null;
     }
@@ -849,6 +906,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   }
 
   async function approve() {
+    const token = doc_token.current;
+    const checked_blocks = work_ref.current.blocks;
     // 판정 낱말을 읽지 못하는 언어면 화면과 같게 판정 낱말은 대조하지 않는다
     const no_judge = unjudged_languages([original?.source_lang, target_lang]).length > 0;
     // 화면과 같게: 처음 AI 번역에서는 맞았는데 내가 고쳐서 원문과 달라진 값은 빨강이 아니라 주황 '내가 고친 곳' (2026-12-11 담당자 지적 —
@@ -895,6 +954,11 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       checks: original?.missing_pages?.length ? [`원본 ${original.missing_pages.join(", ")}쪽(그림으로 된 결과표)을 원본 PDF와 직접 대조했습니다.`] : undefined,
     });
     if (!ok) return;
+    // 검수 완료로 저장하는 것은 위에서 확인한 바로 그 문서여야 한다 (확인 창이 떠 있는 사이 끝난 AI 번역 등으로 화면이 바뀌었으면 다시 확인)
+    if (doc_token.current !== token || work_ref.current.blocks !== checked_blocks) {
+      set_message({ kind: "error", text: "확인하는 사이 번역본이 바뀌었습니다. 내용을 확인한 뒤 [검수 완료]를 다시 눌러 주세요." });
+      return;
+    }
     const record = await save("approved", "검수 완료", { pages_confirmed: original?.missing_pages ?? [] });
     if (record) set_message({ kind: "ok", text: team_mode ? "검수 완료 저장 · 모든 팀원의 보관함에 공유" : "검수 완료 저장 · 보관함에서 다시 열기·내보내기 가능", toast: true });
   }
@@ -941,6 +1005,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     set_current_id(null);
     set_saved(null);
     set_work({ blocks: [], country: null, label: "", ai_model: null });
+    doc_token.current += 1;
     set_doc_gen((n) => n + 1);
     set_dirty(false);
     set_message(null);
@@ -962,6 +1027,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       danger: true,
     });
     if (!ok) return;
+    // 진행 중인 저장이 끝난 뒤에 지운다 (지운 뒤에 저장이 끝나 번역본이 되살아나지 않게)
+    await wait_save();
     try {
       await delete_original(item.id);
     } catch (failure) {
@@ -972,6 +1039,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_current_id(null);
       set_saved(null);
       set_work({ blocks: [], country: null, label: "", ai_model: null });
+      doc_token.current += 1;
       set_doc_gen((n) => n + 1);
       set_dirty(false);
     }
@@ -989,6 +1057,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     );
     const ok = await ask({ title: item.shared || !team_mode ? "번역본 삭제" : "임시 저장본 삭제", message, confirm: "삭제", danger: true });
     if (!ok) return;
+    await wait_save();
     try {
       await delete_translation(item.id);
     } catch (failure) {
@@ -998,6 +1067,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (saved?.id === item.id) {
       set_saved(null);
       set_work((current) => ({ ...current, blocks: [] }));
+      doc_token.current += 1;
       set_doc_gen((n) => n + 1);
       set_dirty(false);
       // 내 임시 저장본을 지웠고 뒤에 팀의 저장 결과가 있으면 그것을 다시 연다
