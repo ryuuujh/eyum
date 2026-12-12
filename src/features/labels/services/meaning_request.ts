@@ -4,7 +4,7 @@
 // - 응답 검증은 키워드 규칙(한글 포함·숫자 일치·부정 의미·알레르기 분류 일치)이며 의미·법령 검증 완료가 아니다. 어긋나면 불확실로 표시한다.
 import { z } from 'zod';
 import type { DraftRow, LabelDraft } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { has_hangul, row_untranslated, identity_row_keys, number_row_keys, back_ok } from './meaning_display.ts';
@@ -12,18 +12,20 @@ import { has_hangul, row_untranslated, identity_row_keys, number_row_keys, back_
 export type MeaningItem = { id: string; text: string; lang: 'en' | 'fr' };
 export type MeaningRequest = { country: 'fr' | 'sg'; items: MeaningItem[] };
 export const meaning_max_items = 12;
-export const meaning_max_chars = 600;
-export const meaning_prompt_version = 'meaning-1';
+// 2026-12-13: AI 번역 줄(주의 문구·원재료 등)도 독립 재번역을 받도록 문구 한도를 600자에서 1200자로 올렸다(FR 주의 문구가 560자 안팎).
+export const meaning_max_chars = 1200;
+export const meaning_prompt_version = 'meaning-3';   // 2026-12-13 meaning-2: 원문 없이 직역(독립 재번역) · meaning-3: 직역 예시를 A안 표기로
 // 역번역을 요청하지 않는 줄: 식별 정보·수치·영양표·제조원(상호는 번역하지 않고 보존).
 const skip_keys = [...identity_row_keys, ...number_row_keys, 'nutrition', 'manufacturer'];
 
 export const back_valid = back_ok;
-const ai_meaning_valid = (row: DraftRow): boolean => Boolean(row.ai && !row.ai.uncertain && row.ai.back_ko?.trim());
+// 2026-12-13: AI 번역 줄의 back_ko는 번역과 같은 호출에서 한국어 원문을 보며 쓴 값이라 원문을 그대로 베끼는 경우가 많다(독립 확인이 아님).
+// 그래서 AI 번역 줄도 번역문만 보낸 별도 호출(의미 확인)로 독립 재번역(back)을 받는다. back_ko는 자동 검사의 보조로만 쓴다.
 // 한국어 뜻을 새로 받을 줄: 목표 언어로 이미 쓰인(미번역·한국어 아님) 문구이고, 현재 문구에 대응하는 AI 한국어 뜻이 아직 없는 줄.
 // 12/8(자동 번역): 제품명·제조국처럼 제품 관리에 등록된 한국어 값이 있는 줄은 그 등록값을 한국어 뜻으로 쓰므로(툴팁에 "제품 관리 등록값" 표시) AI 역번역을 요청하지 않는다.
 const registered_meaning_keys = ['product_name', 'origin'];
 export function rows_needing_meaning(draft: LabelDraft): DraftRow[] {
-  return draft.rows.filter(r => r.text.trim() && !skip_keys.includes(r.key) && !(registered_meaning_keys.includes(r.key) && r.meaning?.trim()) && !has_hangul(r.text) && !row_untranslated(r, draft.country) && !back_valid(r) && !ai_meaning_valid(r)
+  return draft.rows.filter(r => r.text.trim() && !skip_keys.includes(r.key) && !(registered_meaning_keys.includes(r.key) && r.meaning?.trim()) && !has_hangul(r.text) && !row_untranslated(r, draft.country) && !back_valid(r)
     && r.text.length <= meaning_max_chars).slice(0, meaning_max_items);
 }
 export function build_meaning_request(draft: LabelDraft): MeaningRequest {
@@ -83,7 +85,7 @@ export function apply_meaning_results(draft: LabelDraft, req: MeaningRequest, re
     if (!item || !res) return row;
     if (draft.country !== req.country) { skipped.push({ id: row.key, reason: 'country' }); return row; }
     if (row.text !== item.text) { skipped.push({ id: row.key, reason: 'text_changed' }); return row; }          // 요청 뒤 문구가 바뀜 → 오래된 응답
-    if (back_valid(row) || ai_meaning_valid(row)) { skipped.push({ id: row.key, reason: 'already' }); return row; }
+    if (back_valid(row)) { skipped.push({ id: row.key, reason: 'already' }); return row; }
     applied.push(row.key);
     return { ...row, back: { for_text: row.text, ko: res.ko, model, uncertain: res.uncertain, note: res.note } };
   });
@@ -97,7 +99,7 @@ export function merge_back(draft: LabelDraft, store: Record<string, NonNullable<
   let changed = false;
   const rows = draft.rows.map(r => {
     const b = store[r.key];
-    if (!b || skip_keys.includes(r.key) || b.for_text !== r.text || back_valid(r) || ai_meaning_valid(r)) return r;
+    if (!b || skip_keys.includes(r.key) || b.for_text !== r.text || back_valid(r)) return r;
     changed = true;
     return { ...r, back: b };
   });

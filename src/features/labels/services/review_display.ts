@@ -2,7 +2,7 @@ import type { regulatory_evidence } from './regulatory_evidence';
 import type { DraftReview } from './draft_review';
 import type { ProductionInput, ProductionReview } from './label_output';
 import type { DraftRow } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { note_needs_translation, note_source_text } from './precaution_note.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in } from './ai_checks.ts';
@@ -41,7 +41,8 @@ export function display_review_groups(review: DraftReview, evidence: Evidence | 
 // - 주의 문구는 국가·품목별 의무가 확인되지 않아 조치 필요로 강제하지 않는다(라벨 필수 사항 아래 선택 입력). 출력 보류 조건은 그대로.
 export type ReviewField = { key: string; label: string; component?: string | null; status_label: string };
 // 12/4(최유진 PM 요청): count = 실제 조치 항목 수(경고 종류 수가 아님). 조치 필요 집계는 count의 합이다.
-export type ActionItem = { id: string; title: string; lines: string[]; count: number; link?: 'products' };
+// display: 화면에 보일 줄(없으면 lines). lines는 최종 저장 차단 사유 그대로 둔다(final_save_gate가 씀).
+export type ActionItem = { id: string; title: string; lines: string[]; count: number; link?: 'products'; display?: string[] };
 // 12/4: 조치가 아닌 안내. notes = 일반 확인 권고·조건부 항목(조건이 확인될 때만 입력), linkage = 제품 관리 API 미연동(사용자가 입력할 것이 아님).
 export type NoteItem = { id: string; title: string; lines: string[] };
 // 조건이 확인되지 않은 항목은 비어 있어도 필수 조치로 세지 않는다. 조리 방법은 제품에 따라 다르고, 외박스의 보관·조리는 개별포장 기준 값이라 외박스 표시 조건이 확인될 때만 필요하다.
@@ -51,11 +52,19 @@ export const product_value_keys = ['net_weight', 'count', 'unit_quantity', 'gros
 // 라벨 필수 사항(생산분·사업자)·제품 관리에서 채우는 줄. 빨간 칸·제품 관리 항목으로 드러나므로 문구 확인 목록에서 뺀다.
 export const form_row_keys = ['production_date', 'expiry_date', 'lot', 'origin', 'manufacturer', 'exporter', 'importer', 'operator', 'nutrition'];
 // 국가·품목별 표시 의무가 확인되지 않아 모든 제품에 강제하지 않는 선택 문구.
-export const optional_row_keys = ['precaution'];
+// 2026-12-10 최유진(3단계): 수출자도 입력 화면에서 "(선택)"이고 두 나라 모두 필수 표시 항목이 아니다(FR 제9조 제1항 (h)·SG 5(4)(e)는 식품사업자·현지 수입자) → 비어 있으면 라벨에서 줄을 뺀다(자리표시로 인쇄하지 않음).
+export const optional_row_keys = ['precaution', 'exporter'];
+// 미리보기에서 수입자·책임사업자를 한 줄로 합치는지. 같은 사업자면 합친다(12/3 PM).
+// 2026-12-11(최유진, 담당자 결정): 둘 다 비어 있을 때도 "Importateur / Opérateur responsable: [À vérifier]" 한 줄.
+// 법정 표시는 책임 식품사업자 한 곳(EU 1169/2011 제8조 제1항·제9조 제1항 (h): EU 밖 제조면 EU 수입자 / SG 식품규정 5(4)(e): 현지 수입자·유통업자·대리인)이라 빈 자리표시 두 줄은 불필요.
+// 자리표시는 그대로 남아 실제 부착용 출력을 막는다(필수 항목, 숨기지 않음). 초안·저장 데이터는 두 줄 그대로.
+export const local_rows_merged = (importer?: { text: string }, operator?: { text: string }): boolean => Boolean(importer && operator && importer.text.trim() === operator.text.trim());
 // 생산분 검토 사유가 가리키는 라벨 필수 사항 영역. 그 영역에 빨간 칸이 있으면 같은 원인이라 반복하지 않는다.
 type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
 export function production_area(reason: string): Area {
   if (/수출자/.test(reason)) return 'exporter';
+  // 2026-12-10(레퍼런스 대조): FR 기한 종류 미선택은 출력 전 확인 사유(output_check_problems)가 같은 원인을 이미 보여 준다 → 한 번만 보이게 일반 안내로 분류.
+  if (/^프랑스 기한 종류/.test(reason)) return 'other';
   // 12/9(59): LOT 생략 불가 사유는 문구에 "기한"이 들어가도 기한 빈칸(빨간 칸)과 같은 원인이 아니므로 로트 영역으로 분류해 항상 표시한다.
   if (/^(?:로트 번호 생략 불가|LOT 번호 미입력)/.test(reason)) return 'lot';
   if (/제조일|기한/.test(reason)) return 'date';
@@ -80,6 +89,8 @@ export function label_review_result(input: {
   caution_unconfirmed?: string | null;
   // 12/9(59 보완): 생산분 검토가 아직 돌지 않는 기본 상태에서도 보여야 하는 입력 오류(LOT 생략 조건 미충족). 생산분 검토 사유와 같으면 한 번만 보인다.
   extra_input_errors?: string[];
+  // 2026-12-11(최유진, 담당자 요청): 입력칸·미리보기에 이미 빨갛게 보이는 사유(place = 보이는 곳). 검토 결과에서는 긴 문장 대신 "어디에 몇 건"만 보인다.
+  inline_input_errors?: { text: string; place: string }[];
 }) {
   const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];
   const rows = input.rows.filter(r => !form_row_keys.includes(r.key));
@@ -111,11 +122,18 @@ export function label_review_result(input: {
   if (values.length) action.push({ id: 'product_values', title: `제품 수치 확인 필요 ${values.length}개`, lines: condense(values.map(r => [`${r.label_ko}${r.text.trim() ? '' : ' (미입력)'}`, r.reason.replace(/ · [^·]*검토 사항 참조$/, '')])).map(([names, reason]) => `${names} — ${reason}`), count: values.length, link: 'products' });
   // 라벨 필수 사항 입력 오류: 생산분 검토 사유 중 빨간 칸으로 드러나지 않는 것만(예: 날짜 순서 오류, 대상국이 아닌 사업자 소재국).
   const input_errors = [...new Set([...production_input_errors(input.missing_inputs, input.review?.groups.find(g => g.id === 'production')?.reasons ?? [], input.exporter_entered), ...(input.extra_input_errors ?? [])])];
-  if (input_errors.length) action.push({ id: 'input_errors', title: `라벨 필수 사항 확인 필요 ${input_errors.length}건`, lines: input_errors, count: input_errors.length });
+  const inline = (input.inline_input_errors ?? []).filter(e => input_errors.includes(e.text));
+  const inline_texts = new Set(inline.map(e => e.text)), places = [...new Set(inline.map(e => e.place))];
+  const display = inline.length ? [...input_errors.filter(l => !inline_texts.has(l)), `${places.map(p => `${p} ${inline.filter(e => e.place === p).length}건`).join(' · ')} — 해당 입력칸에 표시`] : undefined;
+  if (input_errors.length) action.push({ id: 'input_errors', title: `라벨 필수 사항 확인 필요 ${input_errors.length}건`, lines: input_errors, count: input_errors.length, ...(display ? { display } : {}) });
   // 12/4: 알레르기 확인 필요(미확인 원재료·분류 미확인 교차접촉·원재료별 정보 없음·AI 불확실)와 AI 번역 확인 필요(불확실·형식 문제).
   if (allergen_issues.length) action.push({ id: 'allergen_check', title: `알레르기 확인 필요 ${allergen_issues.length}건`, lines: allergen_issues, count: allergen_issues.length, link: 'products' });
   const ai_uncertain = (input.all_rows ?? input.rows).filter(r => r.ai?.uncertain && r.status !== 'edited' && r.key !== 'allergens').map(r => `${r.label_ko}${r.ai?.note ? ` (${r.ai.note})` : ''}`);
-  const ai_lines = [...new Set([...ai_uncertain, ...(input.ai_issues ?? [])])];
+  // 2026-12-11: AI 결과 문제 목록의 "product_name: 사유" 같은 문구 줄 사유는 위 줄 단위 안내(한국어 이름·사유·AI 후보)에 이미 있으면 뺀다(내부 키 이름으로 한 번 더 보이던 중복).
+  const ai_rows = (input.all_rows ?? input.rows).filter(r => r.ai?.uncertain && r.status !== 'edited' && r.key !== 'allergens');
+  const already_shown = (issue: string) => { const m = /^([a-z_]+): (.+)$/.exec(issue); return Boolean(m && ai_rows.some(r => r.key === m[1] && m[2].split(', ').every(part => (r.ai?.note ?? '').includes(part)))); };
+  const named = (issue: string) => { const m = /^([a-z_]+): (.+)$/.exec(issue), r = m && (input.all_rows ?? input.rows).find(x => x.key === m[1]); return m && r ? `${r.label_ko}: ${m[2]}` : issue; };
+  const ai_lines = [...new Set([...ai_uncertain, ...(input.ai_issues ?? []).filter(i => !already_shown(i)).map(named)])];
   if (ai_lines.length) action.push({ id: 'ai_check', title: `AI 번역 확인 필요 ${ai_lines.length}건`, lines: ai_lines, count: ai_lines.length });
   // 일반 확인 권고(필수 조치 아님): 직접 수정한 문구, 조건이 확인되지 않은 항목. 직접 입력한 제조원 외국어 명칭은 공식 명칭 확인·법령 검증이 끝났다는 뜻이 아니다.
   const notes: NoteItem[] = [];
@@ -187,9 +205,10 @@ export function evidence_header(checks: Check[]) {
 // R3: 생산분·현지 사업자 입력 상태를 한 줄로 요약한다. 확인 체크된 값만 "확인됨"으로 센다.
 export function production_summary(input: ProductionInput, review?: ProductionReview): string[] {
   const state = (entry: { value: string; confirmed: boolean }) => !entry.value.trim() ? '미입력' : entry.confirmed ? '확인됨' : '확인 전';
-  const parties = (input.local_parties ?? []).length + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
+  // 2026-12-11: 목록 방식은 첫 한 곳만 쓴다(0 또는 1명). 예전 단일 입력(importer·operator)은 그대로 센다.
+  const parties = Math.min((input.local_parties ?? []).length, 1) + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
   const address = input.manufacturer ? state(input.manufacturer.address) : '미입력';
-  const items = [`제조일 ${input.manufactured_enabled===false?'표시 안 함':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
+  const items = [`제조일 ${input.manufactured_enabled===false?'미입력':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
   if (input.exporter) items.push('수출자 입력됨');
   if (review) items.push(`검토 사항 ${review.reasons.length}건`);
   return items;

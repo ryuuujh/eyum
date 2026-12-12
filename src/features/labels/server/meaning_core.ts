@@ -1,7 +1,7 @@
 // 12/8 박진혁(번역 2차): 한국어 역번역(현지어 문구 → 한국어 뜻) 호출 관리(서버 전용 로직, 모델 호출 함수는 주입 — 테스트는 모의 call_model만 사용한다).
 // translate_core와 같은 원칙: 키·모델이 없으면 꺼짐, 민감정보 검사, 길이 상한, 요청자별·전체 호출 제한, 호출 직전 승인 호출 횟수 예약(reserve), 시간 초과, 응답 형식·내용 재검증.
 // 승인 대조(check_meaning_access)는 route가 이 함수를 부르기 전에 한다. 이 파일은 승인 목록·호출 장부를 직접 읽거나 쓰지 않는다(reserve 주입).
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { meaning_request_has_work, meaning_request_text, validate_meaning_response } from '../services/meaning_request.ts';
 import type { MeaningRequest, MeaningResult } from '../services/meaning_request';
 
@@ -15,7 +15,7 @@ export type MeaningDeps = {
   now?: () => number;
   limits?: Partial<typeof meaning_limits>;
 };
-export const meaning_limits = { per_client_per_min: 4, global_per_min: 10, global_per_day: 100, timeout_ms: 45000, max_chars: 4000 };
+export const meaning_limits = { per_client_per_min: 4, global_per_min: 10, global_per_day: 100, timeout_ms: 45000, max_chars: 8000 };   // 2026-12-13: AI 번역 줄도 독립 재번역 대상이 되어 4000 → 8000
 
 export function create_meaning_core(deps: MeaningDeps) {
   const limits = { ...meaning_limits, ...(deps.limits ?? {}) };

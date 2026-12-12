@@ -11,7 +11,7 @@ import {final_save_blockers} from '../services/final_save_gate.ts';
 import {ctx} from './helpers/work_fixture.mjs';
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const entry=(value,confirmed=true)=>({value,confirmed});
-const input=(p,c,k,over={})=>({...empty_production(p,c,k),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_enabled:false,manufactured_at:entry(''),expiry_at:entry('2026-12-31'),expiry_manual:true,lot_enabled:false,lot:entry(''),
+const input=(p,c,k,over={})=>({...empty_production(p,c,k),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_enabled:false,manufactured_at:entry(''),expiry_at:entry('2026-12-31'),expiry_manual:true,lot_enabled:false,lot:entry(''),
  local_parties:[{...empty_local_party(c),role:c==='fr'?'importer':'importer',name:entry('Importer'),address:entry('1 Road, City')}],...over});
 // 화면과 같은 순서: review_production → apply_production → build_output → active_review(output.review) → label_review_result
 const screen=(c,k,over)=>{
@@ -25,7 +25,7 @@ for(const k of ['unit','outer']){
  test(`SG ${k}: LOT 끄고 대체 표시 확인이 없으면 라벨 검토 결과(조치 필요)에 뜨고 최종 저장을 막는다 · 확인하면 사라진다`,()=>{
   const bad=screen('sg',k);
   assert.ok(bad.errors.some(x=>x.includes('LOT 번호 미입력')),bad.errors.join('|'));
-  const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('2026-01-30')),JSON.stringify(item));
+  const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('제4항(da)')),JSON.stringify(item));
   assert.ok(final_save_blockers({missing_inputs:bad.missing,result:bad.result}).some(b=>b.id==='input_errors'));
   const ok=screen('sg',k,{lot_alternative:true});
   assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));assert.ok(!ok.result.action.some(a=>a.lines.some(x=>x.includes('LOT 번호 미입력'))));
@@ -59,12 +59,14 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k}: 새 
  const item=result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.includes(problem));
  assert.ok(final_save_blockers({missing_inputs:missing,result}).some(b=>b.id==='input_errors'));
  // 충족하면 없음: FR=유효 기한, SG=포장 식별 표시 확인 / LOT를 켜면 없음
- const ok=c==='fr'?{...inp,expiry_at:entry('2026-12-31')}:{...inp,lot_alternative:true};
+ // 2026-12-10(레퍼런스 대조): FR은 EU 기한 종류(DDM·DLC)를 골라야 기한 줄이 나오므로 그 전에는 LOT 생략도 불가.
+ const ok=c==='fr'?{...inp,expiry_at:entry('2026-12-31'),output_checks:{fr_date_ddm:true}}:{...inp,lot_alternative:true};
  assert.equal(lot_omission_problem(p,c,ok,'2026-12-09'),null);
+ if(c==='fr')assert.ok(lot_omission_problem(p,c,{...ok,output_checks:{}},'2026-12-09'),'기한 종류 미선택이면 LOT 생략 불가');
  assert.equal(lot_omission_problem(p,c,{...inp,lot_enabled:true},'2026-12-09'),null);
 });
 test('화면 연결(소스): 기본 상태 LOT 경고를 라벨 검토 결과와 저장 제한이 같은 기준으로 쓴다',()=>{
  const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
- assert.ok(ws.includes('lot_omission_problem(selected,country_code,context)')&&ws.includes('extra_input_errors:lot_problem?[lot_problem]:[]'));
- assert.ok(ws.includes('...(lot_problem?[lot_problem]:[])'),'저장 제한(save_blocked)에도 합침');
+ assert.ok(ws.includes('lot_omission_problem(selected,country_code,context)')&&ws.includes('const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems]')&&ws.includes('extra_input_errors:extra_errors')/*2026-12-10(2단계): 출력 전 확인 사유와 함께 묶음*/);
+ assert.ok(ws.includes('...extra_errors])]'),'저장 제한(save_blocked)에도 합침');
 });

@@ -3,7 +3,7 @@
 // - M: 교차접촉(시설 사용·혼입 가능)과 직접 함유를 따로 검사. 알레르기 누락·임의 추가·해당 없음으로 변경.
 // - N: 원재료별 등록 원산지 대조(누락·임의 추가·다른 국가·교환). 한국어·프랑스어·영어 국가명과 정상 동의 표현은 같은 나라로 본다.
 // 문제 목록이 비면 통과. 문제가 있어도 문구를 고쳐 쓰지 않는다(호출한 쪽이 원문을 보존하고 확인 필요로 둔다).
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_alias_list } from './allergen_review.ts';
 
 // ───── L: 온도 ─────
@@ -33,6 +33,22 @@ function target_direction(s: string): 'down' | 'up' | null {
   const up = /\b(?:or above|or higher|or more|and above|above|over|at least|minimum|not (?:less|lower|colder) than)\b|ou plus|ou supérieure?|supérieure?|au moins|minimum|au-dessus|≥/i.test(t);
   return down && !up ? 'down' : up && !down ? 'up' : null;
 }
+// 2026-12-13(담당자): 방향이 같아도 경계값 포함 여부가 바뀌면 뜻이 달라진다 — 실제 OpenAI가 "-18℃ 이하"를 "below -18℃"(-18℃ 제외, 미만)로 옮긴 사례.
+// 원문: 이하·이상 = 경계값 포함, 미만·초과 = 경계값 제외. 번역문: or below·or less·at most·≤·ou moins·au plus·inférieure ou égale 등 = 포함,
+// below·under·less than·above·over·more than·<·>·en dessous de·au-dessous de·inférieure à·moins de 등 = 제외.
+// 원문이 모두 포함(또는 모두 제외)인데 번역문에 반대 쪽 표현이 있으면 확인 필요로 둔다. 원문에 두 종류가 섞여 있으면 판정하지 않는다.
+const inclusive_target = /\b(?:or below|or less|or lower|and below|or above|or more|or higher|and above|at most|at least|no (?:more|less|higher|lower|warmer|colder) than|not (?:more|less|higher|lower|warmer|colder) than|not (?:exceeding|exceed|above|below))\b|\bmaximum\b|\bminimum\b|\bmax\.?(?=\s|$)|\bmin\.?(?=\s|$)|≤|≥|=<|>=|ou moins|ou plus|ou inférieure?s?|ou supérieure?s?|au plus|au moins|au maximum|au minimum|inférieure?s? ou égale?s?|supérieure?s? ou égale?s?|ne dépassant pas|sans dépasser/gi;
+const exclusive_target = /\b(?:below|under|less than|lower than|colder than|above|over|more than|higher than|warmer than)\b|[<>]|en dessous de|au-dessous de|au-dessus de|inférieure?s? à|supérieure?s? à|moins de|plus de/gi;
+export function boundary_problems(source: string, target: string): string[] {
+  const si = (source.match(/이하|이상/g) ?? []).length, se = (source.match(/미만|초과/g) ?? []).length;
+  if (!si === !se) return [];
+  // 영하를 뜻하는 below zero 등은 경계가 아니라 부호다. 포함 표현을 먼저 지워야 "inférieure ou égale"의 "inférieure"가 제외로 세지지 않는다.
+  const t = target.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi, ' ');
+  const ti = (t.match(inclusive_target) ?? []).length, te = (t.replace(inclusive_target, ' ').match(exclusive_target) ?? []).length;
+  if (si && te) return ['이하·이상(경계값 포함)이 미만·초과(경계값 제외)처럼 번역됨 — 예: "-18℃ 이하"는 "at or below -18℃"·"à -18 °C ou moins"'];
+  if (se && ti) return ['미만·초과(경계값 제외)가 이하·이상(경계값 포함)처럼 번역됨'];
+  return [];
+}
 export function temperature_problems(source: string, target: string): string[] {
   const out: string[] = [];
   if (temp_marker.test(source) || temp_marker.test(target)) {
@@ -40,6 +56,7 @@ export function temperature_problems(source: string, target: string): string[] {
     if (is_fahrenheit(source) !== is_fahrenheit(target)) out.push('온도 단위 변경');
     const sd = source_direction(source), td = target_direction(target);
     if (sd !== td) out.push(sd && td ? '이상·이하 의미 변경' : sd ? '이상·이하 의미 누락' : '원문에 없는 이상·이하 추가');
+    else if (sd) out.push(...boundary_problems(source, target));
   }
   // 12/7(S): 숫자·부호 집합이 같아도 "냉장 2°C·냉동 −18°C"가 서로 바뀌면 의미가 달라진다. 보관 조건 낱말과 온도의 짝을 따로 대조한다.
   out.push(...storage_condition_problems(source, target));
@@ -122,11 +139,14 @@ export function storage_condition_problems(source: string, target: string): stri
 }
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────
+// 2026-12-11(최유진, 담당자): "글루텐 프리·글루텐프리"(…프리, 뒤에 한글이 붙는 프리미엄·프리믹스 제외)·무글루텐·논알코올·"gluten free"도 원문의 '없음' 표현으로 본다.
+//  이전에는 이를 몰라 정상 번역 "Sans gluten"을 "원문에 없는 부정 의미 추가"로 막았다. 번역문 쪽도 "gluten free"(붙임표 없음)를 '없음'으로 본다.
+//  연결형 금지(먹지 마시고·먹지 말고·먹지 마라)도 부정으로 본다(이전에는 문장 끝 '마세요·마십시오'만 알아 "Ne pas manger"를 막았음).
 // 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
-const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b/i;
+const negation_in_source = /금지|않|없|미(?:확인|등록|사용|정|표시|함유|포함|첨가|지정|승인|인증|제공|검증|완)|말\s*것|마십시오|마세요|마시오|하지\s*마|아니|불가|못\s|무첨가|무가당|\bnot\b|\bno\b|\bnever\b|n['’]t\b|\bavoid\b|\bwithout\b|\bfree\s+(?:of|from)\b|\w-free\b|금물|삼가|안\s*(?:됩|돼)|불허|금하|불포함|비함유|\bprohibit(?:ed|s)?\b|\bforbidden\b|\bcannot\b|프리(?![가-힣])|무(?:글루텐|설탕|색소|보존료|방부제|알코올)|논\s*(?:알코올|GMO)|\b\w+\s+free\b|지\s*마시|지\s*말(?:고|아|것|며)|지\s*마(?:라|요)?(?![가-힣])/i;
 const negation_in_target = new RegExp([
   "(?<![\\p{L}])(?:ne|pas|jamais|sans|aucun(?:e|s)?|interdit(?:e|s)?|éviter|évitez|ni|non|inconnu(?:e|s)?)(?![\\p{L}])", "(?<![\\p{L}])n['’](?=\\p{L})",
-  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\bfree\\s+(?:of|from)\\b",
+  "\\b(?:not|no|none|never|nothing|without|avoid|cannot|prohibited|forbidden)\\b", "\\bun(?:confirmed|verified|known|registered|checked|specified|available|declared)\\b", "n['’]t\\b", "\\b\\w+-free\\b", "\\b\\w+\\s+free\\b", "\\bfree\\s+(?:of|from)\\b",
 ].join('|'), 'iu');
 export function has_source_negation(source: string): boolean { return negation_in_source.test(source); }
 // 12/10: 프랑스어 "ne … que"(…뿐·…만, 예: "elle n’est due qu’à")는 부정이 아니라 한정이다 → 부정 검사에서 뺀다. 사이에 pas·jamais·plus·aucun이 있으면 진짜 부정이라 그대로 둔다.
@@ -135,7 +155,10 @@ const target_negative = (t: string): boolean => negation_in_target.test(t.replac
 export function has_target_negation(target: string): boolean { return target_negative(target); }
 // 부정이 여러 절에 있을 때 절마다 부정 여부가 같은 순서로 대응하는지 본다(절 수가 같을 때만 비교 — 번역이 절을 합치거나 나누면 비교하지 않는다).
 // 예: "열지 마세요. 가열하세요." → "Ouvrir. Ne pas chauffer."처럼 부정이 다른 절로 옮겨 간 경우를 잡는다. 전체에 부정이 있는지는 meaning_problems가 따로 본다.
-const clause_split = /[.;!?\n。]+|,/;
+const clause_split = /[.;!?\n。]+|,|(?<=(?:마시고|말고|마시며))\s+/;
+// 2026-12-11: 한국어 "먹지 마시고 빼 주세요"처럼 부정 명령 뒤 연결(마시고·말고·마시며)은 절 경계로 본다. 번역은 보통 "Ne pas manger … ; retirez-le"처럼 두 절로 나누므로
+// 한 절로 두면 금지 동작(먹다)과 지시 동작(빼다)이 섞여 정상 번역을 "금지 동작이 바뀜"으로 막았다.
+const sub_split = /[;,]|(?<=(?:마시고|말고|마시며))\s+/;
 // 12/10(검토 1): 부정된 "동작"을 비교하기 위한 동작 사전(한국어·영어·프랑스어 어간). 같은 동작 묶음끼리만 같은 동작으로 본다. 사전에 없는 동작이면 비교할 수 없어 차단 쪽으로 처리한다.
 const action_groups: [string, RegExp][] = [
   ['eat', /먹|섭취|드시|\b(?:eat|eats|eating|consume|consuming|ingest|swallow)\b|\bmang|consomm|ing[ée]r|avale/i],
@@ -148,6 +171,13 @@ const action_groups: [string, RegExp][] = [
   ['freeze', /냉동|얼리|\bfreez|cong[ée]l/i],
   ['wash', /씻|세척|\bwash|\blav(?:er|ez)/i],
 ];
+// 2026-12-13(실제 제품 FR 주의 문구 확인): 번역이 "먹지 말고 / 제거하십시오"를 "Ne mangez pas … et retirez-le"처럼 접속사로 이은 한 절로 쓰면,
+// 절 전체에서 동작을 찾아 금지되지 않은 동작(retirez = 제거)까지 금지 동작으로 셌다. 번역문의 부정 절은 et·puis·and·then에서 나눠 부정이 있는 조각만 동작 비교에 쓴다.
+const target_conj = /\s+(?:et|puis|and|then)\s+/iu;
+function negated_part(clause: string): string[] {
+  const parts = clause.split(target_conj).map(x => x.trim()).filter(Boolean), neg = parts.filter(p => target_negative(p));
+  return neg.length ? neg : [clause];
+}
 function negated_actions(clauses: string[]): Set<string> {
   return new Set(clauses.flatMap(c => action_groups.filter(([, re]) => re.test(c)).map(([g]) => g)));
 }
@@ -158,7 +188,7 @@ export function negation_clause_problems(source: string, target: string): string
   const sentence_split = /[.!?\n。]+/;
   const ss = source.split(sentence_split).map(x => x.trim()).filter(Boolean), gs = target.split(sentence_split).map(x => x.trim()).filter(Boolean);
   if (ss.length >= 2 && ss.length === gs.length) {
-    const sub = (t: string) => t.split(/[;,]/).map(x => x.trim()).filter(Boolean);
+    const sub = (t: string) => t.split(sub_split).map(x => x.trim()).filter(Boolean);
     for (let i = 0; i < ss.length; i++) {
       const sc = sub(ss[i]), tc = sub(gs[i]);
       const sneg = sc.filter(c => negation_in_source.test(c)), tneg = tc.filter(c => target_negative(c));
@@ -167,7 +197,7 @@ export function negation_clause_problems(source: string, target: string): string
       // 부정이 같은 절 위치에 그대로 있으면 통과. 절 순서가 바뀌어 위치가 달라졌으면 "금지된 동작"이 같은 동작인지(먹다·제거하다·열다·가열하다 등)를 확인하고,
       // 동작을 특정할 수 없거나 다르면 차단한다(부정 표현 개수가 같다는 것만으로 통과시키지 않음 — "Do not eat; remove it" ↔ "Mangez ; ne le retirez pas"는 금지 동작이 뒤바뀐 것).
       if (sc.length === tc.length && sc.every((c, k) => negation_in_source.test(c) === target_negative(tc[k]))) continue;
-      const as = negated_actions(sneg), at = negated_actions(tneg);
+      const as = negated_actions(sneg), at = negated_actions(tneg.flatMap(negated_part));
       if (!as.size || !at.size || [...as].some(x => !at.has(x)) || [...at].some(x => !as.has(x))) return bad;
     }
     return [];
@@ -181,6 +211,10 @@ export function negation_clause_problems(source: string, target: string): string
 // ───── 대상 언어 추정(주의 문구) ─────
 // 한글이 없다고 대상 언어는 아니다. 자주 쓰는 낱말·프랑스어 악센트로 프랑스어/영어를 "추정"만 하며 확신이 없으면 unknown(→ 확인 필요)이다.
 const english_words = new Set('the and or of to in with without not do does is are be on at an when if after before use keep store avoid may contains contain from for this that your it by as can must should never only until'.split(' '));
+// 2026-12-13(유정현 추가 검증 → 조리방법도 이 추정을 쓰게 되면서): 짧은 영어 조리 문구("Add hot water.")가 unknown이 되지 않게 조리 낱말을 더한다("Hot" 한 단어처럼 뜻이 불확실한 형용사 hot은 넣지 않음).
+// 프랑스어와 철자가 같은 낱말(minutes·sauce·place·pour 등)은 넣지 않는다 — 번역문 언어 확인(target_language_problems)이 프랑스어 문장을 영어로 오인하지 않게.
+const english_cooking_words = 'add water heat reheat boil boiling cook cooking stir microwave oven pan serve mix remove open cover drain fry bake warm cold cool thaw defrost seconds into over then well'.split(' ');
+for (const w of english_cooking_words) english_words.add(w);
 const french_words = new Set('le la les un une des du de et ou au aux avec sans pas ne pour après avant dans sur en ce cette est sont peut être lors très ne plus par se sa son ses leur'.split(' '));
 export function language_guess(text: string): 'fr' | 'en' | 'unknown' {
   const lower = text.toLowerCase(), words = lower.match(/\p{L}+/gu) ?? [];
@@ -197,6 +231,43 @@ export function target_language_problems(source: string, target: string, lang: '
   if (guess !== 'unknown' && guess !== lang) return [`번역문이 ${lang_name[lang]}가 아니라 ${lang_name[guess]}로 보임(번역되지 않았을 수 있음)`];
   if (same_text(source, target) && guess !== lang) return [`번역문이 원문과 같고 ${lang_name[lang]}인지 확실하지 않음 · 확인 필요`];
   return [];
+}
+// 2026-12-13(담당자 결정):
+//  - 또떡(브랜드, 또떡파우더B 같은 이름 안도 포함) → 모든 언어에서 Totteok.
+//  - 떡(일반 명사) → 영어 rice cake(s). "tteok"으로 쓰지 않는다.
+//  - 떡볶이는 요리 이름이라 tteokbokki 그대로(떡볶이떡 = tteokbokki rice cake).
+// 2026-12-13 프랑스어 보완(담당자 결정, A안):
+//  - 검토 의견: 프랑스에서 "gâteau de riz"만 쓰면 쌀푸딩 디저트로 읽혀 오인 표시가 될 수 있다(EU 1169/2011 제7조, 제17조 설명형 명칭).
+//    근거는 담당자가 받은 검토 의견이며, 조항 원문 대조는 담당자 확인 전이다.
+//  - 프랑스 판매처 표기 조사(대형마트 법정 판매명 "Gâteaux de riz avec une sauce pimentée", "Gâteaux de riz en bâtonnets" 등)에서
+//    중심 낱말은 gâteaux de riz였고 "bâtonnets de riz" 단독은 드물었다 → 담당자가 A안으로 결정.
+//  - A안: 떡 = gâteaux de riz coréens(단수 gâteau de riz coréen). 한 문구에서 처음 나올 때 coréen을 붙이고, 같은 문구에서 반복될 때는 gâteaux de riz로 줄여 쓸 수 있다.
+//    떡볶이떡 = gâteaux de riz coréens en bâtonnets, 떡국떡 = gâteaux de riz coréens en tranches.
+//  - 검사(FR): 첫 gâteau de riz에 coréen이 없거나, bâtonnets de riz·영어 rice cake·tteok 단독이 있으면 확인 필요.
+const generic_tteok = /(?<!또)떡(?!볶이)/u;
+const tteok_word = /(?<![\p{L}])tteoks?(?![\p{L}])/iu;
+const fr_gateau = /g[âa]teaux? de riz((?: gluant)? cor[ée]en)?/iu;   // 첫 번째 gâteau de riz와 그 뒤 coréen 여부
+const fr_wrong_name = /b[âa]tonnets? de riz|rice[\s-]?cakes?/iu;   // A안이 아닌 이름(bâtonnets de riz 단독, 영어)
+export function term_problems(source: string, target: string, lang: 'fr' | 'en'): string[] {
+  const out: string[] = [];
+  if (source.includes('또떡') && !/(?<![\p{L}])totteok/iu.test(target)) out.push('또떡은 Totteok으로 번역(브랜드 이름)');
+  if (!generic_tteok.test(source)) return out;
+  if (lang === 'en') {
+    if (tteok_word.test(target) || !/rice[\s-]?cakes?/i.test(target)) out.push('떡은 rice cake로 번역(tteok으로 쓰지 않음)');
+    return out;
+  }
+  const first = fr_gateau.exec(target);
+  if (!first || !first[1] || fr_wrong_name.test(target) || tteok_word.test(target))
+    out.push('떡은 gâteaux de riz coréens로 번역(처음 나올 때 coréens, 반복은 gâteaux de riz · 떡볶이떡은 gâteaux de riz coréens en bâtonnets · bâtonnets de riz·rice cake·tteok 금지)');
+  return out;
+}
+// 2026-12-13(실제 FR 번역 확인): "le absorbeur"처럼 모음 앞 축약(l'·d'·n'·qu' 등)이 빠진 번역이 확인 필요 없이 통과했다.
+// 모음으로 시작하는 낱말 앞의 le·la·de·ne·que·je·me·te·se·ce를 찾는다. h(유음·무음 구분 불가)와 y, 축약하지 않는 낱말(oui·onze·ouate·ouistiti),
+// 명령형 뒤 대명사(retirez-le avant)는 보지 않는다.
+const fr_no_elision = /(?<![\p{L}'’-])(le|la|de|ne|que|je|me|te|se|ce)\s+(?!(?:oui|onz|ouat|ouistiti))([aeiouàâäéèêëîïôöùûü]\p{L}*)/giu;
+export function fr_elision_problems(target: string): string[] {
+  const hits = [...target.matchAll(fr_no_elision)].map(m => `${m[1]} ${m[2]}`);
+  return hits.length ? [`프랑스어 모음 앞 축약 누락(${[...new Set(hits)].slice(0, 3).join(', ')} → l'·d'·n'·qu' 등으로 축약)`] : [];
 }
 export function negation_added(source: string, target: string): boolean { return !negation_in_source.test(source) && target_negative(target); }
 
@@ -355,7 +426,7 @@ const safety_words: [RegExp, RegExp, string][] = [
 // "traces" 단어만으로 혼입 가능으로 보지 않는다(Contains traces = 실제 존재, May contain traces = 가능성). 키워드 기반이라 모든 의미 변조를 찾는다고 보증하지 않는다.
 type Claim = 'none' | 'facility' | 'facility_may' | 'may' | 'direct' | 'unknown';
 const claim_none = new RegExp([
-  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함',
+  '불포함', '(?:함유|포함|사용|첨가|들어\\s*있|들어가)\\s*(?:되)?지\\s*않', '무첨가', '(?:함유|포함)\\s*안\\s*함', '프리(?![가-힣])', '무글루텐', '\\b\\w+\\s+free\\b',   // 2026-12-11: 글루텐 프리·gluten free = 비함유
   "\\b(?:contains?|containing)\\s+no\\b", "\\bdo(?:es)?(?:\\s+not|n['’]t)\\s+(?:contain|include|use|process)", '\\bnot\\s+(?:contain|include|made\\s+with|processed)',
   '\\bfree\\s+(?:of|from)\\b', '\\b\\w+-free\\b', '\\bwithout\\b', '\\bno\\s+(?:added\\s+)?\\w+',
   "ne\\s+contien(?:t|nent)\\s+(?:pas|aucun)", "n['’]utilis\\w*\\s+pas", '(?<![\\p{L}])sans(?![\\p{L}])', 'exempt\\w*\\s+de',

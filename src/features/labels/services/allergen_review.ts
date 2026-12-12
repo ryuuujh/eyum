@@ -1,7 +1,9 @@
 import type { map_product } from '../adapters/product_mapper';
 import type { Ingredient } from '../adapters/product_validator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { allergen_term } from './allergen_terms.ts';
 
 // 기존 V3-F2 분류를 검토 후보로만 이식한다. 예외·농도·법적 적용은 별도 판정한다.
 const groups = [
@@ -20,7 +22,8 @@ const fr_only = new Set(['celery','mustard','sesame','lupin','mollusc']);
 export const allergen_groups = groups.map(([key]) => key);
 // 12/4: 원문(교차접촉 등) 안에서 알레르기 이름을 찾을 때 쓰는 이름 목록(ai_checks.ts). 분류 기준은 위 목록 그대로.
 export const allergen_alias_list: [string, string][] = [...aliases.entries()];
-export function allergen_group_of(raw: string): string | null { return aliases.get(raw.trim().toLowerCase()) ?? null; }
+// 2026-12-10: 나라별 표시 이름 표(allergen_terms.ts)에 있는 이름(오징어·굴·고등어·아황산류 등)도 같은 분류로 본다.
+export function allergen_group_of(raw: string): string | null { return aliases.get(raw.trim().toLowerCase()) ?? allergen_term(raw)?.group ?? null; }
 export function allergen_listed(group: string, country: 'fr' | 'sg'): boolean { return allergen_groups.includes(group) && !(country === 'sg' && fr_only.has(group)); }
 // 12/4 박진혁(PR #26 추가 확인): 교차접촉 원문이 정확히 "해당 없음"(·"없음"·"해당없음")일 때만 '해당 없음'으로 본다. 다른 부정·복합 문장은 그대로 미분류 후보.
 const none_text = /^(해당\s*없음|없음)[.。]?$/u;
@@ -32,7 +35,7 @@ const facility_patterns = [
 const facility_split = /[·ㆍ,、/]|\s+및\s+/u;
 export function review_allergens(product: ReturnType<typeof map_product>, country: 'fr' | 'sg') {
   const classify = (raw: string) => {
-    const group = aliases.get(raw.trim().toLowerCase()) ?? null;
+    const group = allergen_group_of(raw);
     return { raw, group, category: group === null ? 'unknown' as const : country === 'sg' && fr_only.has(group) ? 'outside_list' as const : 'listed_candidate' as const };
   };
   // 12/4: 같은 이름 구성품은 "소스 (1)"처럼 구분(component_ref.ts). ref는 AI 결과 연결용.

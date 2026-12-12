@@ -74,7 +74,8 @@ function SavedRetailSheet({ id, product_code, repo, retry }: { id: string; produ
   if (failed) return <p role="alert">선택한 저장본을 열 수 없어요. <button type="button" onClick={retry}>목록 다시 불러오기</button></p>;
   if (!work) return <p role="status">저장본을 여는 중…</p>;
   const { draft, nutrition, production } = work.saved.current;
-  const rows = draft.rows.filter(row => !(row.key === "production_date" && production?.input.manufactured_enabled === false)
+  // 2026-12-12: 제조일은 기한 자동 계산용이라 예전 저장본도 라벨에 보이지 않게 뺀다.
+  const rows = draft.rows.filter(row => row.key !== "production_date" && row.key !== "manufacturer"
     && !(row.key === "lot" && production?.input.lot_enabled === false));
   return <LabelSheet rows={rows} country_code="sg" nutrition={nutrition} />;
 }

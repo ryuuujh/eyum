@@ -9,15 +9,18 @@ import { z } from 'zod';
 import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { local_name, group_name, needs_specific_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
+import { fr_elision_problems, term_problems, temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
 
 // v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
-export const ai_prompt_version = 'labels-ai-prompt-v2';
+// 2026-12-11: v3 — 제품명 약어·브랜드 유지(GF를 Sans Gluten으로 풀지 않음), 글루텐 프리·주정·탈산소제 번역어 지정. 버전이 바뀌면 서버 캐시의 예전 번역을 쓰지 않는다.
+export const ai_prompt_version = 'labels-ai-prompt-v14';   // 2026-12-11 v4: 자동 재번역(review_findings) 지시 추가 · 2026-12-12 v5: 구성품 이름 규칙(원재료 이름으로 바꾸지 않음) · 2026-12-13 v6: 이하·이상·미만·초과 경계값 규칙 · v7: 번역문에 한글 남기지 않음(떡 = tteok), 고친 지적을 note에 옮겨 적지 않음 · v8: 고정 용어(또떡 = Totteok, 떡 = rice cake·gâteau de riz, 떡볶이 = tteokbokki) · v9: 프랑스어 떡은 coréen을 붙인 설명형 이름(gâteau de riz 단독 금지) · v10: 프랑스 라벨 구성품 이름도 프랑스어, 프랑스어 모음 앞 축약 · v11: 고정 용어를 언어별 줄로 나누고 프랑스어에 영어 rice cake 금지 · v12: 떡볶이 구성품이 있으면 그 요청의 떡은 bâtonnets de riz · v13: 괄호 표기(gâteau(x)) 없이 단수·복수를 풀어 쓰고 예문 추가 · v14: 프랑스어 떡 = gâteaux de riz coréens(A안, 떡볶이떡 = … en bâtonnets)
 export const ai_schema_version = 'labels-ai-schema-v1';
 export const ai_max_request_chars = 8000;
 
@@ -31,6 +34,25 @@ function confirmed_text(product: MappedProduct, key: string): string | null {
   const f = product.source.fields.find(x => x.key === key);
   // 12/10: '모름'·'미확인' 같은 값은 확인된 문구가 아니다(번역 요청·라벨 문구에서 제외).
   return f?.status === 'confirmed' && f.usable && typeof f.raw === 'string' && f.raw.trim() && !is_unknown_value(f.raw) ? f.raw.trim() : null;
+}
+// 2026-12-12(최유진, 유정현 안내 · 담당자 결정):
+// 조리방법·주의 문구의 번역 원문을 고른다(제품 관리 PR #60). value_ko = 원문이 한국어면 원문, 영어면 제품 담당자 확인 뒤 만든 한국어 번역, 번역 전이면 null.
+//  - SG + 영어 원문: 번역 없이 그대로(value_ko는 한국어 뜻으로만).
+//  - 한국어 원문: 그 한국어를 번역.
+//  - 그 밖(FR의 영어 원문, SG에서 영어로 확신 못 하는 원문 — 조리방법·주의 문구 모두): value_ko가 있으면 value_ko를 번역, 없으면(번역 전·예전 응답) 지금처럼 원문을 영어로 보고 번역.
+export type FreeTextSource = { text: string; language: 'ko' | 'en'; ko: string | null; translate: boolean; from_value_ko: boolean };
+export function free_text_source(product: MappedProduct, key: 'product.cooking_en' | 'product.caution_en', country: 'fr' | 'sg'): FreeTextSource | null {
+  const raw = confirmed_text(product, key);
+  if (!raw) return null;
+  const value_ko = product.source.fields.find(x => x.key === key)?.value_ko;
+  const ko = typeof value_ko === 'string' && value_ko.trim() && !is_unknown_value(value_ko) ? value_ko.trim() : null;
+  if (has_hangul(raw)) return { text: raw, language: 'ko', ko: raw, translate: true, from_value_ko: false };
+  // 2026-12-13(유정현 추가 검증 "조리방법은 한글이 없으면 영어로 처리 … 조리방법도 동일하게 언어를 확인"): 예전에는 조리방법만 한글이 없으면 무조건 영어로 봐서
+  // 프랑스어·일본어 조리방법이 SG 라벨에 그대로 들어가고 번역 요청에서도 빠졌다 → 주의 문구와 같은 언어 판별을 쓴다(영어로 보일 때만 원문 그대로).
+  const english = language_guess(raw) === 'en';
+  if (country === 'sg' && english) return { text: raw, language: 'en', ko, translate: false, from_value_ko: false };
+  if (ko) return { text: ko, language: 'ko', ko, translate: true, from_value_ko: true };
+  return { text: raw, language: 'en', ko: null, translate: true, from_value_ko: false };
 }
 function flatten(items: Ingredient[], parent: string, out: AiIngredient[]) {
   items.forEach((item, i) => {
@@ -48,13 +70,14 @@ export function build_ai_request(product: MappedProduct, country: 'fr' | 'sg'): 
   const storage = confirmed_text(product, 'product.storage_text');
   // 12/8(38): 이미 영어로 쓰인 보관 문구는 싱가포르 라벨에 그대로 쓰므로 번역 요청에 넣지 않는다(최소 전송). 프랑스 라벨은 영어 원문도 번역 대상(원문 언어를 영어로 표시).
   if (storage && !(country === 'sg' && english_storage_text(storage))) texts.push({ id: 'storage', source: storage, source_lang: has_hangul(storage) ? 'ko' : english_storage_text(storage) ? 'en' : 'ko' });
-  const cooking = confirmed_text(product, 'product.cooking_en');
   // cooking_en: 프랑스 라벨은 번역 대상. 싱가포르는 영어 그대로 쓰지만 한글이 섞여 있으면(영어로 쓸 수 없음) 한국어 원문으로 번역 요청한다.
-  if (cooking && (country === 'fr' || has_hangul(cooking))) texts.push({ id: 'instructions', source: cooking, source_lang: has_hangul(cooking) ? 'ko' : 'en' });
+  // 2026-12-12: 영어 원문을 번역할 때 value_ko가 있으면 value_ko를 보낸다(free_text_source).
+  const cooking = free_text_source(product, 'product.cooking_en', country);
+  if (cooking?.translate) texts.push({ id: 'instructions', source: cooking.text, source_lang: cooking.language });
   // 12/7: 제품 관리 "주의 문구"(product.caution_en, 확인됨 값만). 입력 언어는 강제하지 않으므로 SG에서 이미 영어로 보이는 값은 번역 없이 쓰고 보내지 않는다(제품명 영문과 같은 최소 전송).
   // 이 필드가 응답에 없거나 확인 전이면 요청이 이전과 완전히 같아 기존 승인 해시도 그대로다. 확인된 값이 생기면 요청 내용이 달라져 해시가 달라지므로 다시 승인해야 전송된다.
-  const caution = confirmed_text(product, 'product.caution_en');
-  if (caution && !(country === 'sg' && language_guess(caution) === 'en')) texts.push({ id: 'precaution', source: caution, source_lang: has_hangul(caution) ? 'ko' : 'en' });
+  const caution = free_text_source(product, 'product.caution_en', country);
+  if (caution?.translate) texts.push({ id: 'precaution', source: caution.text, source_lang: caution.language });
   const refs = component_refs(product.components);
   const components = product.components.map((c, i) => {
     const ingredients: AiIngredient[] = [];
@@ -128,12 +151,15 @@ export function meaning_problems(source: string, target: string, lang: 'fr' | 'e
   out.push(...negation_clause_problems(source, target)); // 12/7: 여러 절의 부정이 절마다 대응하는지
   // 12/4(PR #26 추가 수정 L): 영하↔영상 부호·온도 단위·이상/이하 의미(ai_checks.ts). 숫자만 같은 번역을 통과시키지 않는다.
   out.push(...temperature_problems(source, target));
+  out.push(...term_problems(source, target, lang)); // 2026-12-13: 또떡 = Totteok, 떡 = rice cake·gâteaux de riz coréens
+  if (lang === 'fr') out.push(...fr_elision_problems(target)); // 2026-12-13: 모음 앞 축약 누락(le absorbeur)
   return out;
 }
 // conflict = 원문과 코드 대조에서 충돌이 확인된 항목(온도·숫자·부정·원산지·교차접촉 등). AI가 스스로 불확실하다고 한 것(uncertain)과 구분해, 충돌 항목은 번역문을 라벨에 적용하지 않고 원문을 보존한다.
 export type AiTextResult = { id: AiText['id']; source: string; source_lang: 'ko' | 'en'; text: string; back_ko: string; uncertain: boolean; conflict: boolean; note: string };
 export type AiIngredientResult = { path: string; source: string; name_text: string; origin_text: string | null; back_ko: string; groups: string[]; uncertain: boolean; conflict: boolean; note: string };
-export type AiComponentResult = { ref: string; source_name: string; name_text: string; name_back_ko: string; ingredients: AiIngredientResult[]; complete: boolean;
+// name_conflict(2026-12-12): 구성품 이름 번역이 원문 이름이 아니라 그 구성품의 원재료 이름으로 바뀐 경우의 사유(예: 또떡파우더B → Tomato Powder). 있으면 원재료 줄은 원문 보존·확인 필요.
+export type AiComponentResult = { ref: string; source_name: string; name_text: string; name_back_ko: string; ingredients: AiIngredientResult[]; complete: boolean; name_conflict?: string;
   cross: { source: string; text: string; back_ko: string; kind: 'none' | 'facility' | 'may_contain' | 'unclear'; groups: string[]; uncertain: boolean; conflict: boolean; note: string } | null };
 export type AiResult = { country: 'fr' | 'sg'; model: string; prompt_version: string; schema_version: string; texts: AiTextResult[]; components: AiComponentResult[]; problems: string[] };
 
@@ -152,6 +178,8 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
     const p = meaning_problems(t.source, h.text, lang);
     // 12/7: 직접 입력한 주의 문구는 알레르기 누락·추가, 직접 함유↔교차접촉, 안전 표현 누락도 따로 본다(자동 검사는 안전성 보증이 아님).
     if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang, h.back_ko));
+    // 2026-12-13(실제 제품 FR 조리방법 확인): "Mettez le 떡 … poudre de 또떡"처럼 한글이 남은 번역이 uncertain=false로 통과했다. 주의 문구 말고 다른 문구(조리방법·보관 방법·제품명)도 한글이 남으면 확인 필요.
+    else if (has_hangul(h.text)) p.push('번역문에 한글이 남아 있음');
     if (p.length) problems.push(`${t.id}: ${p.join(', ')}`);
     texts.push({ id: t.id, source: t.source, source_lang: t.source_lang, text: h.text.trim(), back_ko: h.back_ko.trim(), uncertain: h.uncertain || p.length > 0, conflict: p.length > 0, note: [h.note.trim(), ...p].filter(Boolean).join(' · ') });
   }
@@ -192,7 +220,9 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
       }
     }
     if (!h.name_text.trim() || markup.test(h.name_text)) { complete = false; problems.push(`구성품 ${c.name}: 이름 번역 문제`); }
-    components.push({ ref: c.ref, source_name: c.name, name_text: h.name_text.trim(), name_back_ko: h.name_back_ko.trim(), ingredients, complete, cross });
+    const name_conflict = component_name_problem(c.name, h.name_text, c.ingredients.map(i => ({ source: i.name, text: ingredients.find(x => x.path === i.path)?.name_text ?? '' }))) ?? (term_problems(c.name, h.name_text, lang)[0] || undefined);
+    if (name_conflict) problems.push(`구성품 ${c.name}: ${name_conflict}`);
+    components.push({ ref: c.ref, source_name: c.name, name_text: h.name_text.trim(), name_back_ko: h.name_back_ko.trim(), ingredients, complete, cross, ...(name_conflict ? { name_conflict } : {}) });
   }
   const unknown_refs = res.components.filter(x => !req.components.some(c => c.ref === x.ref));
   if (unknown_refs.length) problems.push(`요청하지 않은 구성품 ${unknown_refs.length}개 무시`);
@@ -200,10 +230,8 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
 }
 
 // ───── 알레르기 종합(등록값 + AI 후보 + 교차접촉) ─────
-const allergen_names: Record<'fr' | 'sg', Record<string, string>> = {
-  fr: { gluten: 'céréales contenant du gluten', crustacean: 'crustacés', egg: 'œufs', fish: 'poisson', peanut: 'arachides', soy: 'soja', milk: 'lait', tree_nut: 'fruits à coque', celery: 'céleri', mustard: 'moutarde', sesame: 'sésame', sulphite: 'sulfites', lupin: 'lupin', mollusc: 'mollusques' },
-  sg: { gluten: 'cereals containing gluten', crustacean: 'crustacean', egg: 'egg', fish: 'fish', peanut: 'peanuts', soy: 'soybean', milk: 'milk', tree_nut: 'tree nuts', celery: 'celery', mustard: 'mustard', sesame: 'sesame', sulphite: 'sulphite', lupin: 'lupin', mollusc: 'molluscs' },
-};
+// 2026-12-10(최유진): 분류 이름은 allergen_terms.ts의 group_name(부속서 II 이름)을 쓴다. 라벨에는 등록값의 구체 이름(blé·noix 등)을 우선한다.
+const allergen_names: Record<'fr' | 'sg', Record<string, string>> = group_name;
 export const allergen_ko: Record<string, string> = { gluten: '글루텐 함유 곡류(밀 등)', crustacean: '갑각류', egg: '알류', fish: '어류', peanut: '땅콩', soy: '대두', milk: '우유', tree_nut: '견과류', celery: '셀러리', mustard: '겨자', sesame: '참깨', sulphite: '아황산류', lupin: '루핀', mollusc: '연체동물' };
 // 12/10(실제 팀 제품 검증): 직접 함유(Contains/Contient)와 교차접촉(May contain/Peut contenir)에 같은 알레르기가 함께 있는 경우의 그룹 목록(참고용).
 // SFA 가이드: "Contains"는 의도적으로 들어간 알레르기, PAL("May contain")은 의도치 않은 혼입에 "필요한 경우에만" 사용하고 원재료 선언과 모순되면 안 된다. 중복이 법 위반이라는 근거는 확인되지 않았으므로
@@ -212,10 +240,11 @@ export function duplicate_cross_groups(summary: Pick<AllergenSummary, 'direct' |
   const direct = new Set(summary.direct.map(d => d.group));
   return [...new Set(summary.cross.flatMap(c => c.groups))].filter(g => direct.has(g));
 }
-export type AllergenSource = { ref: string; component: string; path: string; ingredient: string; via: 'registered' | 'ai'; confirmed: boolean; uncertain: boolean };
+export type AllergenSource = { ref: string; component: string; path: string; ingredient: string; via: 'registered' | 'ai'; confirmed: boolean; uncertain: boolean; raw?: string };
 export type AllergenSummary = {
   direct: { group: string; listed: boolean; sources: AllergenSource[] }[];
-  cross: { ref: string; component: string; kind: 'none' | 'facility' | 'may_contain' | 'unclear' | 'registered'; groups: string[]; text: string | null; source: string; conflict?: boolean }[];
+  // items = 알레르기 이름 목록 교차접촉(AI 없이 변환)에서 라벨에 넣을 수 있는 이름(분류·현지어·한국어 원문). 직접 함유와 겹치는 이름은 text에서 뺀다(2026-12-12).
+  cross: { ref: string; component: string; kind: 'none' | 'facility' | 'may_contain' | 'unclear' | 'registered'; groups: string[]; text: string | null; source: string; conflict?: boolean; items?: { group: string; name: string; ko: string }[] }[];
   issues: string[];
   // 12/8(36): 원재료명 기반 누락 의심 후보 문구. 확정 정보가 아니라 issues(알레르기 줄 보류 판단)와 따로 둔다 — 의심만으로 알레르기 줄을 "보류"로 바꾸지 않고, 화면에서는 알레르기 확인 필요로만 보인다.
   suspicions: string[];
@@ -228,7 +257,7 @@ export type AllergenSummary = {
   status_cleared: boolean;
 };
 // 12/10: 곡류는 이름이 구체적으로 적힌 경우(밀·호밀·보리·귀리) 그 이름을 쓴다(그룹 이름 "글루텐 함유 곡류"만 쓰면 어떤 곡류인지 사라짐).
-const specific_cereal: Record<string, { fr: string; sg: string }> = { '밀': { fr: 'blé', sg: 'wheat' }, '호밀': { fr: 'seigle', sg: 'rye' }, '보리': { fr: 'orge', sg: 'barley' }, '귀리': { fr: 'avoine', sg: 'oats' }, '스펠트밀': { fr: 'épeautre', sg: 'spelt' } };
+const specific_cereal: Record<string, { fr: string; sg: string }> = { '밀': { fr: 'blé', sg: 'wheat' }, '호밀': { fr: 'seigle', sg: 'rye' }, '보리': { fr: 'orge', sg: 'barley' }, '귀리': { fr: 'avoine', sg: 'oats' }, '스펠트밀': { fr: 'blé (épeautre)', sg: 'wheat (spelt)' } };
 function all_ingredients(items: Ingredient[]): Ingredient[] { return items.flatMap(i => [i, ...all_ingredients(i.children)]); }
 // 12/10(8): 모든 구성품의 모든 원재료(하위 포함)가 알레르기 상태 확인 완료(confirmed·not_applicable)인지.
 export function ingredient_status_cleared(product: MappedProduct): boolean { return product.components.length > 0 && product.components.every(c => c.ingredients.length > 0 && all_ingredients(c.ingredients).every(allergen_status_clears)); }
@@ -247,7 +276,9 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     const confirmed = c.ingredients_confirmed && c.ingredients.length > 0;
     const walk = (items: Ingredient[], parent: string) => items.forEach((item, k) => {
       const path = parent ? `${parent}.${k + 1}` : String(k + 1);
-      for (const raw of item.allergens) { registered_any = true; const g = allergen_group_of(raw); if (g) add(g, { ref: ref.ref, component: ref.label, path, ingredient: item.name, via: 'registered', confirmed, uncertain: false }); else if (non_mandatory_allergen(raw)) non_mandatory.push(`${ref.label} · ${item.name}: "${raw}" — 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`); else issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}" 분류 미확인`); }
+      for (const raw of item.allergens) { registered_any = true; const g = allergen_group_of(raw); if (g) { add(g, { ref: ref.ref, component: ref.label, path, ingredient: item.name, via: 'registered', confirmed, uncertain: false, raw });
+        // 2026-12-10: 글루텐 곡류·견과류를 분류 이름("글루텐"·"견과류")으로만 등록하면 어떤 곡류·견과인지 라벨에 쓸 수 없다(부속서 II).
+        if (allergen_listed(g, country) && needs_specific_name(g) && !local_name(raw, country)) issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}"는 분류 이름 · 구체 이름(밀·보리·호두·아몬드 등)으로 제품 관리에 등록 필요`); } else if (non_mandatory_allergen(raw)) non_mandatory.push(`${ref.label} · ${item.name}: "${raw}" — 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`); else issues.push(`${ref.label} · ${item.name}: 등록 알레르기 "${raw}" 분류 미확인`); }
       { const st = allergen_status_of(item); if (item.allergens.length > 0 && st === 'not_applicable') issues.push(`${ref.label} · ${item.name}: 등록 알레르기 있음 · 원재료 알레르기 상태 '해당 없음'으로 불일치 · 제품 관리 확인 필요`); else if (item.allergens.length > 0 && allergen_status_unconfirmed(item)) issues.push(`${ref.label} · ${item.name}: 원재료 알레르기 상태 확인 필요(${st === 'unsupported' ? '알 수 없는 값' : st}) · 등록 알레르기 확정 불가`); }
       walk(item.children, path);
     });
@@ -265,12 +296,13 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     if (unknown) { issues.push(`교차접촉 미확인: ${ref.label} · 원문 "${text}"`); }
     else if (listed) {
       const names = allergen_names[country];
-      const label_of = (t: { raw: string; group: string }) => specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
-      const shown = [...new Set(listed.tokens.filter(t => allergen_listed(t.group, country)).map(label_of))];
+      const label_of = (t: { raw: string; group: string }) => local_name(t.raw, country) ?? specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
+      const items = listed.tokens.filter(t => allergen_listed(t.group, country)).map(t => ({ group: t.group, name: label_of(t), ko: t.raw }));
+      const shown = [...new Set(items.map(i => i.name))];
       const hidden = listed.tokens.filter(t => !allergen_listed(t.group, country)).map(t => allergen_ko[t.group] ?? t.group);
       for (const o of listed.other) non_mandatory.push(`${ref.label} · 교차접촉 "${o}": 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`);
       for (const h of [...new Set(hidden)]) non_mandatory.push(`${ref.label} · 교차접촉 "${h}": ${country === 'fr' ? '프랑스' : '싱가포르'} 표시 목록 밖 분류 · 라벨 알레르기 줄 제외(참고)`);
-      cross.push({ ref: ref.ref, component: ref.label, kind: 'may_contain', groups: listed.groups, text: shown.length ? (country === 'fr' ? `Peut contenir : ${shown.join(', ')}.` : `May contain: ${shown.join(', ')}.`) : null, source: text as string });
+      cross.push({ ref: ref.ref, component: ref.label, kind: 'may_contain', groups: listed.groups, text: may_contain_text(country, shown), source: text as string, items });
     }
     else if (ac?.cross) {
       // 12/4(M): 원문과 충돌한 교차접촉은 AI 문구·분류를 쓰지 않고 원문을 보존(등록 원문 그대로)하며 확인 필요로 남긴다.
@@ -289,7 +321,20 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     }
     else if (!(field?.status === 'not_applicable' && field.usable)) issues.push(`교차접촉 미확인: ${ref.label}`);
   });
+  // 2026-12-12(담당자 지적): 이미 직접 함유로 표시하는 알레르기를 혼입 가능(PAL)에 다시 쓰면
+  // 원재료 선언과 모순된다(SFA 가이드: PAL은 필요한 경우에만, 원재료 선언과 모순되면 안 됨). 알레르기 이름 목록 교차접촉에서 확인된 직접 함유 분류는 뺀다(12/10 "자동 변경 없음" 결정을 바꿈).
+  // 자유 문장 교차접촉(AI 번역)은 문장을 바꾸지 않는다. 겹친 분류는 groups에 남아 검토 결과 참고(duplicate_cross_groups)로 보인다.
+  const declared = new Set([...map.values()].filter(g => g.listed && g.sources.some(s => s.confirmed)).map(g => g.group));
+  for (const c of cross) if (c.items) c.text = may_contain_text(country, [...new Set(c.items.filter(i => !declared.has(i.group)).map(i => i.name))]);
   for (const g of map.values()) if (g.sources.some(s => s.via === 'ai' && s.uncertain)) issues.push(`${allergen_ko[g.group] ?? g.group}: AI 알레르기 판단 불확실`);
+  // 2026-12-10(최유진): AI만 찾고 제품 관리에 등록되지 않은 알레르기는 라벨 근거가 될 수 없다. 같은 원재료(경로)에 같은 분류가 등록돼야 풀린다.
+  for (const g of map.values()) {
+    if (!g.listed) continue;
+    for (const s of g.sources.filter(x => x.via === 'ai')) {
+      if (g.sources.some(r => r.via === 'registered' && r.ref === s.ref && r.path === s.path)) continue;
+      issues.push(`${s.component} · ${s.ingredient}: AI가 찾은 ${allergen_ko[g.group] ?? g.group} 알레르기가 제품 관리에 미등록 · 제품 관리에서 등록 또는 해당 없음 확인 필요`);
+    }
+  }
   // 12/8(36): 원재료명(한글·영문, 하위 원재료 포함)에 알레르기 분류 단서가 있는데 등록·AI 후보에 그 분류가 없으면 "누락 의심"으로만 알린다. 확정이 아니며 라벨 알레르기 문구는 바꾸지 않는다. 이미 후보에 오른 분류는 중복 경고하지 않는다.
   // 12/9 변경: 예전에는 이미 라벨에 오르는 분류(확인된 등록·AI 후보)를 덮었지만, 채주현 합의로 원재료별 allergen_status(confirmed·not_applicable)만 의심을 푼다.
   const suspicions: string[] = [];
@@ -330,7 +375,14 @@ function english_name_conflict(item: Ingredient, country: 'fr' | 'sg'): string |
 // 12/8(번역 2차): parts = 구성품명·원재료명·원산지 조각별 한국어 뜻(줄 문구의 글자 위치 기준). 한국어 뜻은 원문(등록 한국어)과 AI 역번역을 구분해 적고, 등록 영문명을 쓴 원재료는 한국어 등록명과의 일치가 확인되지 않았다고 밝힌다.
 function build_ingredients(product: MappedProduct, ai: AiResult, summary: AllergenSummary): (Built & { registered_en: number; parts: { start: number; end: number; ko: string }[] }) | null {
   const refs = component_refs(product.components);
-  const bold_paths = new Set(summary.direct.filter(g => g.listed).flatMap(g => g.sources.map(s => `${s.ref}|${s.path}`)));
+  // 2026-12-10(최유진): FR은 원재료 이름 전체가 아니라 알레르기 물질 이름(blé·soja 등)을 굵게 한다. 원재료 이름에 그 낱말이 없으면 "(blé, soja)"를 덧붙여 굵게 한다
+  // (EU 1169/2011 제21조 제1항: 원재료 목록에 부속서 II 물질 이름을 밝히고 강조). 같은 경로의 등록값 이름 우선, AI 후보는 분류 이름(어차피 미등록으로 최종 저장 차단).
+  const terms_by_path = new Map<string, string[]>();
+  for (const g of summary.direct.filter(x => x.listed)) for (const s of g.sources) {
+    const name = (s.raw ? local_name(s.raw, ai.country) : null) ?? allergen_names[ai.country][g.group as AllergenGroup] ?? g.group;
+    const key = `${s.ref}|${s.path}`, list = terms_by_path.get(key) ?? [];
+    if (!list.includes(name)) terms_by_path.set(key, [...list, name]);
+  }
   let text = '';
   let registered_en = 0;
   const parts: { start: number; end: number; ko: string }[] = [];
@@ -351,7 +403,12 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
       text += registered ?? r.name_text;   // 등록 영문명이 있으면 AI가 다른 성분명으로 바꾸지 못한다(AI 응답 검증·불확실 판정은 그대로 유지)
       parts.push({ start, end: text.length, ko: registered ? `${item.name}
 (제품 관리 등록 한국어명)` : (r.back_ko?.trim() || item.name) });
-      if (ai.country === 'fr' && bold_paths.has(`${refs[i].ref}|${path}`)) emphasis.push({ start, end: text.length });
+      // 2026-12-10(최유진, 2단계): SG도 원재료 이름에 등록 알레르기 이름이 없으면 "(wheat, soybean)"을 덧붙인다 — 싱가포르 식품규정 5(4)(b)(vii)(2026-01-30부터):
+      // 원재료에서 넘어온 과민반응 성분은 원재료 목록에 구체 이름으로 적어야 한다. SG는 강조(굵게) 의무가 없어 강조 범위는 FR만 만든다.
+      const fr = ai.country === 'fr', terms = terms_by_path.get(`${refs[i].ref}|${path}`) ?? [];
+      const missing: string[] = [];
+      for (const name of terms) { const hit = (fr ? [name] : name_variants(name)).map(n => find_term(text.slice(start), n)).find(Boolean) ?? null; if (hit) { if (fr) emphasis.push({ start: start + hit[0], end: start + hit[1] }); } else missing.push(name); }
+      if (missing.length) { text += ' ('; missing.forEach((name, n) => { if (n) text += ', '; const a = text.length; text += name; if (fr) emphasis.push({ start: a, end: text.length }); }); text += ')'; }
       if (r.origin_text) { text += ' ('; const o0 = text.length; text += r.origin_text; parts.push({ start: o0, end: text.length, ko: item.origin ?? '원산지' }); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children, path); text += ']'; }
     });
@@ -360,14 +417,49 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
   return { text, emphasis, registered_en, parts };
 }
 // 알레르기 줄: 직접 함유 요약(SG "Contains:" 시연용 형식, FR "Contient :") + 교차접촉 문장(직접 함유와 분리).
-export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
+// 2026-12-10(최유진): FR은 "Contient :" 줄을 쓰지 않는다 — 원재료 목록이 있으면 알레르기는 목록 안 강조로만 밝히고 "contains" 문구는 목록이 없을 때만 쓴다(EU 1169/2011 제21조, 집행위 알레르기 고시).
+// 알레르기 줄에는 자발적 혼입 가능 문구(Peut contenir, 제36조)만 남는다. SG는 SFA가 "Contains" 문구를 허용하므로 구체 이름으로 유지한다.
+export function direct_allergen_names(country: 'fr' | 'sg', summary: AllergenSummary): string[] {
   const names = allergen_names[country];
-  const direct = summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).map(g => names[g.group] ?? g.group);
+  return [...new Set(summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).flatMap(g => {
+    const specific = [...new Set(g.sources.filter(s => s.confirmed && s.raw).map(s => local_name(s.raw as string, country)).filter((x): x is string => Boolean(x)))];
+    return specific.length ? specific : [names[g.group] ?? g.group];
+  }))];
+}
+const may_contain_text = (country: 'fr' | 'sg', names: string[]): string | null => names.length ? (country === 'fr' ? `Peut contenir : ${names.join(', ')}.` : `May contain: ${names.join(', ')}.`) : null;
+// 2026-12-12: 알레르기 줄의 한국어 뜻은 라벨에 실제로 나오는 내용만 적는다(표시 목록 밖 토마토 등·직접 함유와 겹친 혼입 가능은 뺌 — 검토 결과 참고에 남음).
+// 2026-12-12: 편집 창 "한국어 원문 (제품 관리)"에 이미 번역된 라벨 문구("Contains: soybean.")가 나오던 문제 — 제품 관리 등록값(직접 함유 등록 알레르기·교차접촉 원문)으로 만든다.
+export function allergen_source_ko(summary: AllergenSummary): string {
+  const direct = [...new Set(summary.direct.flatMap(g => g.sources.filter(s => s.via === 'registered' && s.raw).map(s => s.raw as string)))];
+  const cross = [...new Set(summary.cross.map(c => c.source).filter(Boolean))];
+  return [direct.length ? `함유: ${direct.join(', ')}` : '', cross.length ? `교차접촉: ${cross.join(' / ')}` : ''].filter(Boolean).join(' / ');
+}
+export function allergen_meaning_ko(country: 'fr' | 'sg', summary: AllergenSummary): string {
+  const direct = country === 'fr' ? [] : [...new Set(summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).map(g => allergen_ko[g.group] ?? g.group))];
+  const declared = new Set(summary.direct.filter(g => g.listed && g.sources.some(s => s.confirmed)).map(g => g.group));
+  const cross = summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => c.items ? `혼입 가능: ${[...new Set(c.items.filter(i => !declared.has(i.group)).map(i => i.ko))].join(', ')}` : c.source);
+  return [direct.length ? `함유: ${direct.join(', ')}` : '', ...new Set(cross)].filter(Boolean).join(' / ');
+}
+// 2026-12-12(담당자 지적): AI가 구성품 이름(또떡파우더B 같은 고유·내부 이름)을 그 구성품의 원재료 이름(Tomato Powder)으로 바꾸면 잡는다.
+// 원문 구성품 이름과 원재료 원문 이름이 같은 경우(구성품이 곧 그 원재료)는 정상으로 본다. 대소문자·공백만 다른 경우도 같은 이름으로 본다.
+export function component_name_problem(source: string, name_text: string, ingredients: { source: string; text: string }[]): string | null {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const hit = ingredients.find(i => i.text.trim() && norm(i.text) === norm(name_text) && norm(i.source) !== norm(source));
+  return hit ? `구성품 이름이 원재료 이름(${hit.text})으로 바뀜 · 원문 구성품 이름(${source})을 번역·로마자 표기해야 함` : null;
+}
+export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
+  const direct = country === 'fr' ? [] : direct_allergen_names(country, summary);
   const cross_texts = [...new Set(summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => (c.text ?? c.source) as string))];
   const lines: string[] = [];
-  if (direct.length) lines.push(country === 'fr' ? `Contient : ${direct.join(', ')}.` : `Contains: ${direct.join(', ')}.`);
+  if (direct.length) lines.push(`Contains: ${direct.join(', ')}.`);
   lines.push(...cross_texts);
   return lines.join('\n');
+}
+// 2026-12-10(최유진): FR에서 직접 함유 알레르기만 있고 혼입 가능 문구가 없으면 알레르기 줄은 비운다(원재료 목록 강조로 표시). 확인 문제가 있으면 보류.
+export const fr_direct_in_ingredients = (country: 'fr' | 'sg', summary: AllergenSummary): boolean => country === 'fr' && summary.direct.some(g => g.listed);
+function fr_direct_row(row: DraftRow, summary: AllergenSummary, blocked: boolean): DraftRow {
+  return { ...row, text: '', emphasis: undefined, meaning: null, status: blocked ? 'pending' : 'candidate', source_fill: undefined, ai: undefined,
+    reason: blocked ? `알레르기 확인 필요 · ${summary.issues[0] ?? '원재료 미확인'}` : '직접 함유 알레르기는 원재료 목록 안에 굵게 표시(EU 1169/2011 제21조) · 별도 "Contient" 줄 없음' };
 }
 // 12/10(최종 개발 마무리 3·8): AI 없이도 만들 수 있는 알레르기 줄 — 직접 함유 등록값 + 알레르기 이름 목록 교차접촉(예: "대두, 밀")을 현지어 문구로 바꾼다.
 // 확인된 자유 문장 교차접촉이 있으면(AI 번역 필요) null을 돌려 기존 흐름(원문 + 번역 필요)을 따른다. 모든 원재료의 알레르기 상태가 확인 완료이고 알레르기 문구가 필요 없으면(함유·교차접촉 없음) 줄을 비운 채 확인된 줄로 둔다.
@@ -377,6 +469,7 @@ export function deterministic_allergen_row(product: MappedProduct, country: 'fr'
   const all_confirmed = product.components.length > 0 && product.components.every(c => c.ingredients_confirmed && c.ingredients.length > 0);
   const text = build_allergen_line(country, summary);
   const blocked = summary.issues.length > 0 || !all_confirmed;
+  if (!text && fr_direct_in_ingredients(country, summary)) return fr_direct_row(row, summary, blocked);
   if (!text) return summary.status_cleared && !blocked
     ? { ...row, text: '', emphasis: undefined, meaning: null, status: 'candidate', reason: '원재료별 알레르기 상태 확인 완료(알레르기 해당 없음) · 라벨 알레르기 줄 생략', source_fill: undefined, ai: undefined }
     : null;
@@ -405,7 +498,8 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
     };
     if (row.key === 'product_name' && (row.source_fill?.translate || !row.text.trim())) return from_text('product_name');
     if (row.key === 'storage' && unit && (row.source_fill?.translate || !row.text.trim())) return from_text('storage');
-    if (row.key === 'instructions' && unit && row.source_fill?.translate) return from_text('instructions');
+    // 2026-12-12: 외박스도 개별포장과 같은 조리 방법을 채우므로(source_fill) 번역도 같이 적용한다. 보관은 그대로 개별포장만.
+    if (row.key === 'instructions' && row.source_fill?.translate) return from_text('instructions');
     // 12/7: 제품 관리 주의 문구(번역 필요로 채워진 줄)만. 라벨 탭에서 직접 입력·수정한 줄(edited)은 위에서 이미 건드리지 않고 돌려준다.
     if (row.key === 'precaution' && row.source_fill?.field === 'product.caution_en' && row.source_fill.translate) return from_text('precaution');
     if (row.key === 'ingredients' && all_confirmed) {
@@ -415,7 +509,7 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
       const source = product.components.map(c => c.name).join(' / ');
       // 12/4(O): 한국어 원문은 처음 채운 원문(row.ai.source_text)을 계속 쓴다. 이미 AI 문구가 들어간 줄을 다시 적용할 때 row.text(프랑스어)를 원문으로 착각하지 않는다.
       const korean = row.ai?.source_text ?? (row.text || source);
-      const bad = ai.components.flatMap(c => c.ingredients.filter(i => i.conflict || i.uncertain).map(i => `${i.source}: ${i.note || 'AI가 불확실로 응답'}`));
+      const bad = [...ai.components.filter(c => c.name_conflict).map(c => `${c.source_name}: ${c.name_conflict}`), ...ai.components.flatMap(c => c.ingredients.filter(i => i.conflict || i.uncertain).map(i => `${i.source}: ${i.note || 'AI가 불확실로 응답'}`))];
       const flat = (items: Ingredient[]): Ingredient[] => items.flatMap(i => [i, ...flat(i.children)]);
       const en_conflicts = ai.country === 'sg' ? product.components.flatMap(c => flat(c.ingredients)).filter(i => registered_english_name(i, 'sg')).map(i => english_name_conflict(i, 'sg')).filter((x): x is string => x !== null) : [];
       if (en_conflicts.length && !bad.length) return { ...row, emphasis: undefined, status: 'pending', reason: `등록 영문 원재료명 확인 필요(원문 보존) · ${en_conflicts[0]}${en_conflicts.length > 1 ? ` 외 ${en_conflicts.length - 1}건` : ''}`,
@@ -430,12 +524,13 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
       const text = build_allergen_line(draft.country, summary);
       const blocked = summary.issues.length > 0 || !all_confirmed;
       // 12/8(번역 1차 개선): 등록 알레르기가 있는데 이 나라 표시 목록 밖 분류뿐이면 라벨 문구를 만들지 않는다. 등록값(한국어 원문)은 지우지 않고 보류로 남기며(미번역 표시), 표시 필요 여부는 확인이 필요하다고 알린다.
+      if (!text && fr_direct_in_ingredients(draft.country, summary)) return fr_direct_row(row, summary, blocked);
       if (!text && summary.status_cleared && !blocked) return { ...row, text: '', emphasis: undefined, meaning: null, status: 'candidate', reason: '원재료별 알레르기 상태 확인 완료(알레르기 해당 없음) · 라벨 알레르기 줄 생략', source_fill: undefined, ai: undefined };
       if (!text) { const unlisted = summary.direct.length > 0 && !summary.direct.some(g => g.listed); return { ...row, status: 'pending', reason: [unlisted ? '등록 알레르기가 이 나라 표시 목록 밖 분류뿐 · 라벨 문구 미생성 · 등록값 한국어 원문 보존 · 표시 필요 여부 확인 필요' : null, summary.issues[0] ?? (unlisted ? null : '직접 함유 후보 없음 · 없음 확정 불가 · 확인 필요')].filter(Boolean).join(' · ') }; }
       return { ...row, text, emphasis: undefined, meaning: null, status: blocked ? 'pending' : 'candidate',
         reason: blocked ? `알레르기 확인 필요 · ${summary.issues[0] ?? '원재료 미확인'}` : `${base_reason} · 알레르기는 등록값·AI 후보 · 국가 목록 잠정 분류`,
         source_fill: { field: 'components.allergens·cross_contact', language: 'ko', translate: false },
-        ai: { source_text: row.ai?.source_text ?? (row.text || summary.cross.map(c => c.source).join(' / ')), source_lang: 'ko', back_ko: summary.direct.map(g => allergen_ko[g.group] ?? g.group).join(', ') + (summary.cross.length ? ` / 교차접촉: ${summary.cross.map(c => c.source).join(' / ')}` : ''), model: ai.model, uncertain: blocked, note: summary.issues.join(' · '), checks: 2 } };
+        ai: { source_text: allergen_source_ko(summary), source_lang: 'ko', back_ko: allergen_meaning_ko(draft.country, summary), model: ai.model, uncertain: blocked, note: summary.issues.join(' · '), checks: 2 } };
     }
     return row;
   });

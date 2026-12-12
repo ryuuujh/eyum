@@ -1,7 +1,7 @@
 import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
 import type { ProductionInput, Entry, Party, LocalParty } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
@@ -20,6 +20,14 @@ export function empty_production(product:MappedProduct,country:LabelCountry,pack
 // empty_production 자체는 예전 저장본과 같은 의미(값 없음 = 입력함)를 유지한다(기존 저장본·검토 로직 호환).
 export function initial_production(product:MappedProduct,country:LabelCountry,pack:LabelPack):ProductionInput {
  return {...empty_production(product,country,pack),manufactured_enabled:false,lot_enabled:false};
+}
+
+// 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크를 없앴다.
+// 표시 여부(manufactured_enabled·lot_enabled)는 값으로 정한다 — 값이 있으면 라벨에 표시, 비워 두면 표시하지 않음(로트는 생략 조건 확인, label_output.lot_omission_problem).
+// 예전 저장본의 "체크 켬 + 빈 값"·"체크 끔 + 값 남음"도 화면에 보이는 값 기준으로 맞춘다(화면에 없는 값이 인쇄되거나, 끌 수 없는 빈 필수 칸이 남지 않게).
+export function with_entry_flags(input:ProductionInput):ProductionInput {
+ const manufactured_enabled=input.manufactured_at.value.trim()!=='',lot_enabled=input.lot.value.trim()!=='';
+ return input.manufactured_enabled===manufactured_enabled&&input.lot_enabled===lot_enabled?input:{...input,manufactured_enabled,lot_enabled};
 }
 
 // S2-B: 내부 식별자는 화면에 입력받지 않고 자동 발급한다. 이미 있는 식별자는 절대 다시 만들지 않는다.
@@ -156,6 +164,8 @@ export function carry_production(from:ProductionInput,pack:LabelPack):Production
  const copy=structuredClone(from);
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
+ // 2026-12-10(최유진): 출력 전 확인(복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.
+ delete copy.output_checks;
  return {...copy,pack};
 }
 // 12/7(채주현 피드백 7·8, 기업·PM 최종 확인 대상): 포장(개별포장↔외박스)을 처음 바꿀 때 한 번만 지금 포장의 생산분·현지 사업자를 새 포장으로 복사한다(최초 이어받기).
@@ -189,15 +199,15 @@ export function required_missing(input:ProductionInput|null,period:unknown,area_
  if((input?expiry_is_manual(input,period):!parse_period(period))&&(!input||empty(input.expiry_at)))out.push('기한');
  if((!input||input.lot_enabled!==false)&&(!input||empty(input.lot)))out.push('로트 번호'); // 12/7: 로트를 넣지 않기로 했으면 필수가 아니다.
  if(!area_ok)out.push('라벨 부착 면적');
- const parties=input?.local_parties??[];
+ // 2026-12-11(담당자 결정): 현지 사업자는 한 곳만(첫 번째) 검사한다 — 화면에 한 줄만 있고 라벨에도 첫 한 곳만 나온다(label_output).
+ const parties=(input?.local_parties??[]).slice(0,1);
  if(!parties.length)out.push('현지 사업자');
- parties.forEach((p,i)=>{
-  const n=parties.length>1?` ${i+1}`:'';
-  if(!p.role)out.push(`현지 사업자${n} 역할`);
-  if(empty(p.name))out.push(`현지 사업자${n} 사업자명`);
-  if(empty(p.address))out.push(`현지 사업자${n} 주소`);
-  if(!p.country.trim())out.push(`현지 사업자${n} 소재국`);
-  else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자${n} 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
+ parties.forEach(p=>{
+  // 2026-12-11: 역할 선택 삭제(label_output 참고) → 역할은 빈칸이 아니다.
+  if(empty(p.name))out.push(`현지 사업자 사업자명`);
+  if(empty(p.address))out.push(`현지 사업자 주소`);
+  if(!p.country.trim())out.push(`현지 사업자 소재국`);
+  else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
  });
  out.push(...exporter_missing(input?.exporter??null));
  return out;

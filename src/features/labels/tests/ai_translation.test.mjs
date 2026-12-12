@@ -10,7 +10,6 @@ import {review_allergens} from '../services/allergen_review.ts';
 import {build_ai_request,ai_request_text,validate_ai_response,apply_ai_result,allergen_summary,meaning_problems,ai_result_for,ai_request_has_work} from '../services/ai_translation.ts';
 import {create_translate_core} from '../server/ai_translate_core.ts';
 import {text_segments} from '../services/text_segments.ts';
-import {label_sheet_rows,status_name} from '../services/label_export.ts';
 import {label_review_result} from '../services/review_display.ts';
 
 const base=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
@@ -37,7 +36,7 @@ function demo({ids=false,same_name=false,confirmed=true,cross=['해당 없음','
  return map_product(validate_product(d));
 }
 // 요청을 그대로 받아 만든 모의 응답(번역 사전). opts로 문제를 주입한다.
-const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz démo','데모 분말소스':'sauce en poudre démo'},
+const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz coréen démo','데모 분말소스':'sauce en poudre démo'},
  en:{'쌀':'rice','정제소금':'refined salt','주정':'ethanol','토마토분말':'tomato powder','설탕':'sugar','대두추출분말':'soybean extract powder','국산':'Korea','이탈리아산':'Italy','데모 쌀떡':'demo rice cake','데모 분말소스':'demo sauce powder'}};
 function mock(req,o={}){
  const L=req.target_lang,D=dict[L];
@@ -63,10 +62,12 @@ test('FR 개별포장: 번역 적용, 원재료 구조·순서 보존, 대두추
  const p=demo(),plain=fill_from_product(p,generate_draft(p,'fr','unit'));const {draft:d}=run(p,'fr','unit');
  assert.equal(row(d,'product_name').text,'TTEOKBOKKI EN GOBELET DÉMO');assert.equal(row(d,'product_name').status,'candidate');assert.equal(row(d,'product_name').ai.source_text,'DEMO CUP TTEOKBOKKI');
  const i=row(d,'ingredients');
- assert.equal(i.text,'gâteau de riz démo: riz (Corée), sel raffiné, alcool éthylique / sauce en poudre démo: tomate en poudre (Italie), sucre, extrait de soja en poudre (Corée)');
- assert.deepEqual(text_segments(i.text,i.emphasis).filter(s=>s.bold).map(s=>s.text),['extrait de soja en poudre']);
+ assert.equal(i.text,'gâteau de riz coréen démo: riz (Corée), sel raffiné, alcool éthylique / sauce en poudre démo: tomate en poudre (Italie), sucre, extrait de soja en poudre (Corée)');
+ // 2026-12-10: 원재료 이름 전체가 아니라 알레르기 물질 이름(soja)만 굵게(EU 제21조).
+ assert.deepEqual(text_segments(i.text,i.emphasis).filter(s=>s.bold).map(s=>s.text),['soja']);
  assert.equal(row(d,'storage').text,'Conserver à -18 °C maximum. Ne pas recongeler après décongélation.');assert.equal(row(d,'storage').ai.source_text,'영하 18도 이하 보관, 해동 후 재냉동 금지');
- assert.equal(row(d,'allergens').text,['Contient : soja.','Fabriqué dans un atelier utilisant du blé.'].join('\n'));
+ // 2026-12-10: FR은 "Contient :" 줄 없음(원재료 목록 강조로 표시) · 혼입 가능 문구만 남음.
+ assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
  for(const k of ['net_weight','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'])assert.deepEqual(row(d,k),row(plain,k),k);
  assert.ok(d.rows.every(r=>!/\*\*|<|>/.test(r.text)),'HTML·Markdown 없음');
 });
@@ -76,10 +77,10 @@ test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게
  assert.equal(row(d,'ingredients').emphasis.length,0);
  assert.equal(row(d,'instructions').text.startsWith('Add 60 ml'),true,'SG 조리법은 영문 원문 그대로(번역 대상 아님)');
 });
-test('외박스: 보관·조리 줄은 AI로 채우지 않고, 원재료·알레르기는 같은 결과를 재사용',()=>{
- const {draft:d}=run(demo(),'fr','outer');
- assert.equal(row(d,'storage').text,'');assert.equal(row(d,'instructions').text,'');
- assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz démo'));assert.ok(row(d,'allergens').text.startsWith('Contient : soja.'));
+test('외박스: 보관 줄은 AI로 채우지 않고, 조리 방법·원재료·알레르기는 개별포장과 같은 결과(2026-12-12 조리 방법 외박스 적용)',()=>{
+ const {draft:d}=run(demo(),'fr','outer'),{draft:u}=run(demo(),'fr','unit');
+ assert.equal(row(d,'storage').text,'');assert.ok(row(d,'instructions').text);assert.equal(row(d,'instructions').text,row(u,'instructions').text);
+ assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz coréen démo'));assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
 });
 test('알레르기(기존 오류): "해당 없음" 전체 원문만 해당 없음, "밀을 사용한 시설에서 제조"는 밀 교차접촉, 다른 부정문은 그대로 미분류',()=>{
  const a=review_allergens(demo(),'fr').components;
@@ -171,8 +172,6 @@ test('검토 결과·출력: 번역 필요 목록에 한글 제조원·제조국
  const d=apply_ai_result(p,plain,ai);const r2=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:d.rows,all_rows:d.rows,held_reasons:[],ai_issues:ai.problems});
  assert.ok(r2.action.find(a=>a.id==='ai_check').lines.some(l=>l.includes('보관')));
  assert.ok(!(r2.action.find(a=>a.id==='translate')?.lines??[]).some(l=>l.startsWith('보관')),'AI가 시도한 줄은 번역 필요와 중복 표시 안 함');
- const ok=run(p,'fr','unit').draft;assert.equal(status_name(row(ok,'product_name')),'AI 번역');
- const lines=label_sheet_rows(ok.rows,null,{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date()}).lines;assert.match(lines.find(l=>l[1]==='제품명')[4],/AI 역번역/);
 });
 test('굵게 조각: 범위 밖·겹침 위치는 버림',()=>{
  assert.deepEqual(text_segments('abcdef',[{start:1,end:3},{start:2,end:4},{start:5,end:99}]),[{text:'a',bold:false},{text:'bc',bold:true},{text:'def',bold:false}]);
@@ -247,4 +246,57 @@ test('같은 사이트 확인: Origin 호스트와 요청 Host 비교(127.0.0.1�
  assert.equal(is_same_origin('http://127.0.0.1:3101','127.0.0.1:3100'),false);
  assert.equal(is_same_origin(null,'127.0.0.1:3100'),false);
  assert.equal(is_same_origin('null','127.0.0.1:3100'),false);
+});
+
+// 2026-12-11(최유진, 담당자 요청): 모의 응답으로만 검증(실제 OpenAI 호출 없음).
+test('자동 재번역: 확인 필요 사항이 있으면 그 내용을 붙여 1회 다시 번역하고, 줄었을 때만 쓴다',async()=>{
+ const {ai_findings,ai_retranslate_max}=await import('../server/ai_translate_core.ts');
+ const p=demo(),req=build_ai_request(p,'fr');
+ const bad={text:{storage:'Conserver à -18 °C maximum.'}};   // 재냉동 금지(부정) 누락 → 검사 문제
+ assert.ok(ai_findings(validate_ai_response(req,mock(req,bad),'m')).length>0,'문제 있는 응답');
+ assert.deepEqual(ai_findings(validate_ai_response(req,mock(req),'m')),[],'정상 응답은 확인 필요 없음');
+ assert.equal(ai_retranslate_max,1);
+ // ① 첫 응답 문제 → findings를 붙여 재번역 → 고쳐진 결과 사용
+ const seen=[];const fixed=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r,m,s,findings)=>{seen.push(findings??null);return findings?mock(r):mock(r,bad);}});
+ const a=await fixed.translate(req,'a');
+ assert.equal(a.status,'ok');assert.equal(seen.length,2);assert.equal(seen[0],null);
+ assert.ok(seen[1].some(f=>f.startsWith('storage:')),'재번역 요청에 확인 필요 사항(storage) 포함');
+ assert.deepEqual(ai_findings(a.result),[],'고쳐진 재번역 결과 사용');
+ assert.equal((await fixed.translate(req,'a')).cached,true);assert.equal(seen.length,2,'캐시는 재번역 결과');
+ // ② 재번역이 나아지지 않으면 첫 결과 유지, 재번역은 1회뿐
+ let n=0;const same=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{n++;return mock(r,bad);}});
+ const b=await same.translate(req,'a');assert.equal(n,2,'재번역 1회만');assert.ok(ai_findings(b.result).length>0,'남은 확인 필요는 그대로(화면 AI 번역 확인 필요)');
+ // ③ 재번역 실패(예외)여도 첫 결과로 ok
+ let k=0;const flaky=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r,m,s,f)=>{k++;if(f)throw new Error('boom');return mock(r,bad);}});
+ const c=await flaky.translate(req,'a');assert.equal(c.status,'ok');assert.equal(k,2);
+ // ④ 호출량 제한·승인 장부가 막으면 재번역하지 않는다
+ let q=0;const limited=create_translate_core({model:'m',check_safe:()=>[],limits:{per_client_per_min:1},call_model:async(r)=>{q++;return mock(r,bad);}});
+ assert.equal((await limited.translate(req,'a')).status,'ok');assert.equal(q,1,'분당 제한이면 재번역 안 함');
+ let r2=0,res=0;const ledger=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{r2++;return mock(r,bad);}});
+ await ledger.translate(req,'a',{reserve:()=>(++res===1?{ok:true}:{ok:false,reason:'한도'})});assert.equal(r2,1,'승인 장부가 막으면 재번역 안 함');assert.equal(res,2);
+ // ⑤ 정상 응답이면 재번역 없음
+ let z=0;const clean=create_translate_core({model:'m',check_safe:()=>[],call_model:async(r)=>{z++;return mock(r);}});
+ await clean.translate(req,'a');assert.equal(z,1);
+});
+test('자동 재번역 연결(소스 검사): 서버는 review_findings로만 넘기고 지시문에 고치는 규칙, 지시 버전 v4',()=>{
+ const server=readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8');
+ assert.ok(server.includes("...(findings?.length ? { review_findings: findings } : {})"));
+ assert.ok(server.includes('If the input has review_findings')&&server.includes('Never add content to satisfy a finding.'));
+ assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v14'"));
+});
+
+// 2026-12-12(담당자 지적): 구성품 이름이 그 구성품의 원재료 이름으로 바뀌면 잡아서 원문 보존·확인 필요·자동 재번역 사유로 남긴다.
+test('구성품 이름을 원재료 이름으로 바꾼 AI 번역은 쓰지 않는다',()=>{
+ const p=demo(),req=build_ai_request(p,'sg');
+ const res=mock(req);const sauce=res.components.find(c=>c.ingredients.some(i=>i.name_text==='tomato powder'));
+ sauce.name_text='Tomato Powder';
+ const ai=validate_ai_response(req,res,'test-model');
+ const comp=ai.components.find(c=>c.name_text==='Tomato Powder');
+ assert.match(comp.name_conflict,/원재료 이름\(tomato powder\)으로 바뀜/);
+ assert.ok(ai.problems.some(x=>x.includes('원재료 이름(tomato powder)으로 바뀜')),'자동 재번역 사유(problems)에 포함');
+ const d=apply_ai_result(p,fill_from_product(p,generate_draft(p,'sg','unit')),ai);
+ const r=row(d,'ingredients');assert.equal(r.status,'pending');assert.ok(!r.text.includes('Tomato Powder:'),r.text);assert.match(r.reason,/원재료 이름/);
+ // 정상(구성품 이름 번역) 응답은 문제 없음
+ assert.ok(validate_ai_response(req,mock(req),'test-model').components.every(c=>!c.name_conflict));
+ assert.ok(readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8').includes('Never replace a component name with one of its ingredients'));
 });

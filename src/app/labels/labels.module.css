@@ -3,9 +3,18 @@
 .workspace { display: grid; gap: var(--space_4); min-width: 0; margin-top: calc(var(--space_6) * -1); }
 .card { min-width: 0; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: var(--space_4) var(--space_5); box-shadow: var(--shadow_card); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
-.segment { display: inline-flex; border: 1px solid var(--color_border); border-radius: var(--radius_control); overflow: hidden; }
-.segment button { min-height: 2.5rem; padding: .5rem .9rem; border: 0; background: var(--color_surface); color: var(--color_muted); font: inherit; font-weight: 600; cursor: pointer; }
-.segment button[aria-pressed="true"] { background: var(--color_primary); color: #fff; }
+/* 2026-12-12(담당자 요청): 포장 구분·내보내기를 같은 높이(34px)의 작은 컨트롤로 낮추고, 내보내기는 채운 기본 버튼 하나로 */
+.segment { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(15 23 42 / .055); }
+.segment button { height: 1.875rem; padding: 0 .8rem; border: 0; border-radius: 6px; background: transparent; color: var(--color_muted); font: inherit; font-size: .8125rem; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, box-shadow .12s; }
+.segment button:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); }
+.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_text); box-shadow: 0 1px 2px rgb(15 23 42 / .1), 0 0 0 .5px rgb(15 23 42 / .06); }
+.segment button:focus-visible, .export_btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 2px; }
+/* 2026-12-11(최유진, 담당자 요청): 제품 탭·포장 구분·[내보내기] 줄. 포장 구분은 회색 바탕 위 흰 알약(선택), [내보내기]는 포장 구분과 같은 높이(2.4375rem)의 얇은 테두리 버튼, 제품 탭은 줄 아래 선에 밑줄이 붙는다. */
+.export_btn { display: inline-flex; align-items: center; gap: .3rem; height: 2.125rem; padding: 0 .7rem 0 .85rem; border: 0; border-radius: 8px; background: var(--color_primary); color: #fff; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; transition: background .12s; }
+.export_btn:hover:not(:disabled) { background: #134b3b; }
+.export_btn:disabled { background: rgb(15 23 42 / .07); color: var(--color_muted); cursor: not-allowed; }
+.export_btn svg { transition: transform .15s; }
+.export_btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .menu_wrap { position: relative; margin-left: auto; }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: grid; min-width: 12rem; padding: var(--space_1); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 6px 18px rgb(0 0 0 / .12); }
 .menu_item { padding: .5rem .75rem; border: 0; border-radius: 4px; background: none; color: var(--color_text); font: inherit; text-align: left; cursor: pointer; }
@@ -16,24 +25,26 @@
 .btn_small { padding: .3rem .7rem; border: 1px solid var(--color_border); background: var(--color_surface); color: var(--color_text); font-size: var(--text_label); }
 .btn_outline:hover:not(:disabled), .btn_small:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
 :is(.btn_fill, .btn_outline, .btn_small, .segment button):disabled { opacity: .55; cursor: not-allowed; }
-.tabs { display: flex; gap: var(--space_5); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
-.tab { display: inline-flex; align-items: center; gap: var(--space_2); padding: .5rem .1rem; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--color_muted); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_primary); }
+/* 2026-12-11: 제품 탭(왼쪽)과 포장 구분·[내보내기](오른쪽)를 한 줄에 둔다. 아래 구분선은 줄 전체에 긋고, 좁으면 헤더가 다음 줄로 내려간다. */
+.top_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2) var(--space_4); min-height: 3.25rem; box-shadow: inset 0 -1px var(--color_border); }
+.top_row > .tabs { flex: 1 1 auto; align-self: stretch; min-width: 0; box-shadow: none; }
+.top_row > .toolbar { flex-wrap: nowrap; gap: var(--space_2); margin: 0 0 0 auto; padding-block: .5rem; }
+.tabs { display: flex; gap: var(--space_4); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
+.tab { display: inline-flex; align-items: center; gap: .375rem; padding: .5rem .125rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: 0; background: none; color: var(--color_muted); font: inherit; font-size: .9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .12s, border-color .12s; }
+.tab:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); border-bottom-color: var(--color_border); }
+.tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_text); font-weight: 700; }
 .tab:disabled { cursor: progress; }
-.tab_badge { min-width: 1.4rem; padding: 0 .4rem; border-radius: 999px; background: #fde8e8; color: #b42318; font-size: var(--text_label); line-height: 1.4rem; text-align: center; }
-.missing_box { margin-bottom: var(--space_3); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); }
+.tab_badge { display: inline-grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding: 0 .3rem; border-radius: 999px; background: #fdecec; color: #c0362c; font-size: .6875rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .reg_box { padding: var(--space_4) var(--space_5); border-radius: var(--radius_card); background: #fdf3dc; }
 .workspace .reg_box details { margin-top: var(--space_2); padding-top: var(--space_2); border-top-color: #f0dfb4; }
 .workspace .reg_box summary { margin-bottom: 0; font-size: var(--text_label); }
 .reg_title { margin: 0; font-size: var(--text_body); font-weight: 750; }
-.reg_list { display: grid; gap: 2px; margin: var(--space_1) 0 0; padding: 0; list-style: none; }
 .reg_meta { margin-top: var(--space_1); color: var(--color_muted); font-size: var(--text_label); }
 /* 12/3 박진혁: 라벨 검토 결과(조치 필요 → 검토 필요 → 자료 확인됨 접힘). 노란 상자(reg_box)는 최유진 PM 디자인 그대로. */
 .reg_box > .section_head { margin-bottom: var(--space_2); }
 .result_group { margin-top: var(--space_3); }
 .action_head, .review_head { display: flex; align-items: center; gap: var(--space_2); margin: 0 0 var(--space_1); font-size: var(--text_label); font-weight: 750; }
 .action_head { color: #b42318; }
-.review_head { color: #8a5a00; }
 .alert_icon { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: #d92d20; color: #fff; font-size: .75rem; font-weight: 800; line-height: 1; }
 .action_list, .review_list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .action_list > li { color: #b42318; overflow-wrap: anywhere; }
@@ -41,15 +52,9 @@
 .action_lines, .action_list .check_body, .action_list .detail { color: var(--color_text); }
 .action_list .check_body a { color: var(--color_primary); }
 /* 12/3 박진혁(최유진 PM 의견): 공통 법령 근거 줄과 토글 안 본문. 테두리 상자 대신 들여쓰기만. */
-.law_head { margin-top: var(--space_1); color: var(--color_muted); font-size: var(--text_label); }
-.law_head p { margin: 0; }
-.law_head a { color: var(--color_text); text-decoration: underline; }
-.check_body { margin: var(--space_1) 0 var(--space_2) 1.1rem; font-size: var(--text_label); }
-.check_body_head { margin: 0 0 2px; color: var(--color_muted); font-weight: 650; }
 .check_sources { display: grid; gap: 2px; margin: 0; padding-inline-start: 1.1rem; }
 .check_sources a { text-decoration: underline; }
 .detail_body { margin-top: var(--space_2); font-size: var(--text_label); }
-.detail_head { margin: var(--space_3) 0 var(--space_1); font-size: var(--text_label); font-weight: 700; }
 .workspace .reg_box .detail_body .detail { margin: 0; padding: 0 0 var(--space_1); border: 0; }
 .workspace .reg_box .detail_body .detail .detail { margin-top: var(--space_2); padding-left: var(--space_3); }
 .workspace .reg_box .check_item > .detail { margin: var(--space_1) 0 var(--space_2) 1.1rem; padding: 0; border: 0; font-size: var(--text_label); }
@@ -59,10 +64,10 @@
 .workspace .reg_box .checked_fold > summary { font-weight: 700; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space_4); align-items: start; }
 .left { display: grid; gap: var(--space_4); min-width: 0; }
-.right { position: sticky; top: var(--space_4); min-width: 0; max-height: calc(100vh - 2 * var(--space_4)); overflow-y: auto; overscroll-behavior: contain; }
+/* 2026-12-11(최유진, 담당자 요청): 오른쪽 칸을 화면 높이로 자르고 안에서 스크롤하던 sticky·max-height·overflow를 없앴다. 페이지 스크롤 하나로 끝까지 본다. */
+.right { min-width: 0; }
 @media (max-width: 1100px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .right { position: static; max-height: none; overflow: visible; }
 }
 .section_head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
 .section_head .muted { font-size: var(--text_label); }
@@ -74,24 +79,14 @@
 .section_toggle > summary .section_title::before { content: "▸"; display: inline-block; width: 1.1rem; color: var(--color_muted); transition: transform .15s; }
 .section_toggle[open] > summary .section_title::before { transform: rotate(90deg); }
 .workspace .section_toggle[open] > summary { margin-bottom: var(--space_3); }
-.tool_row { display: flex; flex-wrap: wrap; gap: var(--space_2); margin-block: var(--space_2); }
-.phrase_list { display: grid; gap: var(--space_4); margin: 0; padding: 0; list-style: none; }
-.phrase_head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2); margin-bottom: var(--space_1); }
-.info_btn { width: 1.5rem; height: 1.5rem; border: 1px solid var(--color_primary_border); border-radius: 999px; background: var(--color_primary_tint); color: var(--color_primary); font-size: .8rem; font-weight: 700; cursor: pointer; }
-.info_btn[aria-expanded="true"] { background: var(--color_primary); color: #fff; }
-.phrase_title { font-weight: 600; }
-.phrase_ko { margin-left: .4rem; color: var(--color_muted); font-weight: 400; }
 .badge { padding: .1rem .55rem; border-radius: 999px; font-size: var(--text_label); font-weight: 650; }
 .badge_auto { background: #fdf3dc; color: #8a5a00; }
 .badge_pending { background: #fde8e8; color: #b42318; }
-.badge_edited { background: var(--color_info_tint); color: var(--color_info); }
-.badge_mock { background: #f1e9fe; color: #6b3fa0; }
-.phrase_info { display: grid; gap: var(--space_1); margin-bottom: var(--space_2); padding: var(--space_2) var(--space_3); border-radius: var(--radius_control); background: var(--color_background); font-size: var(--text_label); overflow-wrap: anywhere; }
 .phrase_input { width: 100%; min-height: 2.75rem; field-sizing: content; padding: .6rem .8rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); font: inherit; resize: vertical; }
 .precaution_field { margin-top: var(--space_3); max-width: 32rem; }
-.phrase_input:focus { border-color: var(--color_primary); outline: 1px solid var(--color_primary); }
+.phrase_input:focus { border-color: var(--color_primary); outline: none; }
 .phrase_input::placeholder { color: var(--color_muted); }
-.sheet { display: grid; gap: var(--space_2); margin-top: var(--space_3); padding: var(--space_5); border: 2px solid #222; border-radius: 4px; background: #fffdf8; color: #111; line-height: 1.6; overflow-wrap: anywhere; }
+.sheet { display: grid; gap: var(--space_2); margin-top: var(--space_3); padding: var(--space_5); border: 2px solid #222; border-radius: 4px; background: #fff; color: #111; line-height: 1.6; overflow-wrap: anywhere; }
 .sheet_name { margin-bottom: var(--space_1); padding-bottom: var(--space_2); border-bottom: 1px solid #222; font-size: 1.35rem; font-weight: 800; }
 .sheet_line { white-space: pre-wrap; }
 .sheet_nutrition { border-top: 1px solid #222; padding-top: var(--space_2); }
@@ -99,20 +94,28 @@
 .sheet_nutrition th, .sheet_nutrition td { padding: 2px 0; border-bottom: 1px solid #ccc; text-align: left; font-weight: 400; }
 .sheet_nutrition td { text-align: right; }
 .sheet_basis { font-size: var(--text_label); }
+/* 2026-12-12(담당자 요청, HPB 영양표시 가이드 그림 1): 숫자 열 머리글 "Per 100 g"(오른쪽 정렬·굵게), 하위 항목(포화지방·당류)은 들여쓰기. */
+.sheet_nutrition thead th { text-align: right; font-weight: 700; border-bottom: 1px solid #222; }
+.sheet_nutrition thead td { border-bottom: 1px solid #222; }
+.sheet_nutrition th.nut_sub { padding-left: 1em; }
 .sheet_review_tag { margin-left: var(--space_1); padding: 0 .4rem; border-radius: 999px; background: #fdf3dc; color: #8a5a00; font-size: .75rem; }
 .sheet_pending { color: #8a5a00; }
-.term { position: relative; border-bottom: 1px dotted #555; cursor: help; }
+/* 2026-12-12(담당자 요청): 점선 밑줄 낱말·ⓘ에 쓰던 도움말 커서(물음표 모양)를 모두 뺐다(설명은 그대로 뜬다) */
+.term { position: relative; border-bottom: 1px dotted #555; }
 .term:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
-.tip { visibility: hidden; opacity: 0; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: pre-line; }
+.tip { visibility: hidden; opacity: 0; display: none; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: pre-line; }
 /* 12/3 박진혁: 툴팁은 마우스를 올린 뒤 약 400ms 후 표시(키보드 초점도 같음). 편집 팝업이 열린 문구(data-editing)는 툴팁을 바로 숨긴다. */
-.term:hover .tip, .term:focus-visible .tip { visibility: visible; opacity: 1; transition: opacity .12s ease 400ms, visibility 0s linear 400ms; }
+.term:hover .tip, .term:focus-visible .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
 /* 12/8: 항목명·영양성분명 한국어 뜻(.hint). 툴팁(.tip)은 기본 숨김이라 인쇄되지 않고, 인쇄·PDF 복사본에서는 role=tooltip 요소를 제거한다. */
-.part { position: relative; border-bottom: 1px dotted #555; cursor: help; }
+.part { position: relative; border-bottom: 1px dotted #555; }
 .part:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
-.part:hover > .tip, .part:focus-visible > .tip { visibility: visible; opacity: 1; transition: opacity .12s ease 400ms, visibility 0s linear 400ms; }
-.hint { position: relative; cursor: help; }
-.hint:hover .tip, .hint:focus-within .tip { visibility: visible; opacity: 1; transition: opacity .12s ease 400ms, visibility 0s linear 400ms; }
-.term[data-editing] .tip { visibility: hidden; opacity: 0; transition: none; }
+.part:hover > .tip, .part:focus-visible > .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
+.hint { position: relative; }
+.hint:hover .tip, .hint:focus-within .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
+.term[data-editing] .tip { visibility: hidden; opacity: 0; display: none; animation: none; }
+/* 2026-12-11(최유진, 담당자 요청): 숨은 툴팁도 visibility만 숨기면 자리를 차지해, 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 페이지를 가로로 넓혔다.
+   숨김은 display: none으로 바꾸고, 400ms 뒤 나타나는 효과는 transition 대신 animation(지연 동안 from 상태 유지)으로 둔다. 보일 때 화면 밖으로 넘치면 fit_tip.ts가 왼쪽으로 당긴다. */
+@keyframes tip_in { from { visibility: hidden; opacity: 0; } }
 .term_editable { cursor: pointer; border-radius: 2px; }
 .term_editable:hover, .term_editable[aria-expanded="true"] { background: rgb(31 41 55 / .07); }
 /* 12/3 박진혁: 미리보기 직접 수정 팝업. 시트 위에 겹쳐 띄워 라벨 배치·크기를 바꾸지 않는다. */
@@ -123,7 +126,7 @@
 .edit_popup_ref { padding: var(--space_2); border-radius: 4px; background: var(--color_background); overflow-wrap: anywhere; white-space: pre-wrap; }
 .edit_popup_label { display: grid; gap: var(--space_1); font-weight: 600; }
 .edit_popup_input { width: 100%; min-height: 4.5rem; padding: .4rem .55rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); font: inherit; font-weight: 400; resize: vertical; }
-.edit_popup_input:focus { border-color: var(--color_primary); outline: 1px solid var(--color_primary); }
+.edit_popup_input:focus { border-color: var(--color_primary); outline: none; }
 .edit_popup_more > summary { cursor: pointer; color: var(--color_muted); }
 .edit_popup_more ul { margin: var(--space_1) 0 0; padding-inline-start: 1.1rem; overflow-wrap: anywhere; }
 .edit_popup_actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space_2); }
@@ -134,6 +137,15 @@
 .reviewer_form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space_2); margin-bottom: var(--space_3); }
 .reviewer_form label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
 .reviewer_input { width: 10rem; min-height: 2.5rem; padding: .4rem .6rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); font: inherit; }
+/* 2026-12-10 최유진(3단계): 법령 확인 기록 입력과 실제 부착용 PDF 출력 확인 */
+.law_confirm_form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space_2); margin-block: var(--space_2); }
+.law_confirm_form > label:first-child { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
+.check_line { display: flex; align-items: center; gap: var(--space_1); font-size: var(--text_label); }
+.actual_form { display: grid; gap: var(--space_2); margin-bottom: var(--space_3); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); }
+.actual_form label:not(.check_line) { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
+.actual_form ul { margin: 0; padding-inline-start: 1.1rem; font-size: var(--text_label); }
+.actual_actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space_2); }
+.menu_sep { height: 1px; margin-block: var(--space_1); background: var(--color_border); }
 .works_panel { margin-bottom: var(--space_3); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); }
 .works_list { display: grid; gap: var(--space_2); margin: 0; padding: 0; list-style: none; }
 .works_list li { display: flex; align-items: center; gap: var(--space_2); }
@@ -141,51 +153,44 @@
 .works_open:hover:not(:disabled) { border-color: var(--color_primary); }
 .visually_hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .right > .sheet, .right > .empty_sheet { margin-top: 0; }
+/* 2026-12-12(담당자 요청): 라벨 미리보기 테두리 윗선을 왼쪽 입력 카드 윗선과 같은 높이에.
+   미리보기는 #label_print_source > .sheet_wrap > .sheet 안에 있어 위 규칙이 닿지 않았다(margin-top 12px만큼 내려가 있었음).
+   위에 안내 문단(p)이 있을 때만 그 아래 간격을 둔다. */
+.right .sheet_wrap > .sheet { margin-top: 0; }
+.right > p + div { margin-top: var(--space_3); }
 .right > .card { margin-top: var(--space_2); }
 .empty_sheet { margin-top: var(--space_3); padding: var(--space_6); border: 1px dashed var(--color_border); border-radius: var(--radius_control); color: var(--color_muted); text-align: center; }
 .field { display: grid; min-width: 0; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
-.columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space_5); align-items: start; }
 .notice { margin-block: var(--space_3); padding: var(--space_3); background: var(--color_info_tint); color: var(--color_text); border-radius: var(--radius_control); }
 .muted { color: var(--color_muted); }
 .warn { color: #9a5a06; }
 .workspace details { margin-top: var(--space_4); border-top: 1px solid var(--color_border); padding-top: var(--space_3); }
 .workspace summary { font-weight: 650; cursor: pointer; margin-bottom: var(--space_2); }
-.table_wrap { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; font-size: var(--text_label); }
-.table th,.table td { padding: var(--space_2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--color_border); overflow-wrap: anywhere; }
-.table th { background: var(--color_background); }
 .detail { margin-top: var(--space_3); padding: var(--space_2); border-bottom: 1px solid var(--color_border); overflow-wrap: anywhere; }
-.ingredients { padding-inline-start: 1.25rem; margin-block: var(--space_2); }
-.values { margin-block: var(--space_2); }
-.values > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space_2); padding: var(--space_2) 0; border-bottom: 1px solid var(--color_border); }
-.values dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 1050px) { .columns { grid-template-columns: minmax(0,1fr); } }
-.table th:last-child,.table td:last-child { white-space: nowrap; width: 5.5rem; }
 .production_form { display: grid; gap: var(--space_3); }
-.production_grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space_3); }
-.production_grid input:not([type=checkbox]), .production_grid select { display: block; width: 100%; min-width: 0; }
 .row_fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3); }
 .row_fields > button { align-self: flex-start; margin-top: 1.4rem; }
 .w_date { width: 9rem; }
 .expiry_hint { margin: 0; font-size: var(--text_label); color: var(--color_muted); overflow-wrap: anywhere; }
 .w_short { width: 4.5rem; }
 /* 12/6 개발 묶음 A: 소재국 코드 아래 국가 이름(작게), 복수 현지 사업자 사이 구분선 */
-.country_hint { overflow: hidden; font-weight: 400; font-size: var(--text_label); color: var(--color_muted); text-overflow: ellipsis; white-space: nowrap; }
 .country_hint.warn { color: #b42318; }
 .date_title { display: flex; flex-wrap: nowrap; align-items: center; gap: .1rem .5rem; min-height: 1.5rem; white-space: nowrap; }
 /* 12/7: 제조일·기한·로트 번호 세 칸의 제목 줄·체크박스·입력칸 위치와 높이를 같게 한다. */
 .checked_field { width: 9.5rem; align-content: start; }
-.checked_field input[type="text"], .checked_field input[type="date"] { height: 2.75rem; min-height: 2.75rem; box-sizing: border-box; }
 /* 12/9: 제조일·로트는 기본이 "입력 안 함"이라 체크 전에는 회색으로 잠근다. */
-.checked_field input:disabled { background: #eceef1; color: #8b919b; cursor: not-allowed; }
-.date_toggle { display: inline-flex; align-items: center; gap: .25rem; font-weight: 400; cursor: pointer; white-space: nowrap; }
-.area_parts { grid-column: 1 / -1; margin-top: var(--space_1); }
-.area_parts summary { cursor: pointer; font-size: var(--text_label); font-weight: 600; }
-.area_part_row { display: flex; align-items: center; gap: .4rem; margin-top: var(--space_1); font-weight: 400; font-size: var(--text_label); }
-.area_part_row > span { min-width: 6rem; }
-.party_origin { flex-basis: 100%; margin: 0; font-size: var(--text_label); color: var(--color_muted); }
-.party_sep { margin-top: var(--space_1); padding-top: var(--space_3); border-top: 1px solid var(--color_border); }
-.tab_hint { margin: var(--space_1) 0 0; font-size: var(--text_label); color: var(--color_muted); }
+.area_part_row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 400; font-size: var(--text_label); }
+/* 2026-12-11(최유진, 담당자 요청): A·B 면적 칸을 한 줄에 나란히(좁으면 줄바꿈), 제목 옆 켜고 끄는 스위치. */
+/* 2026-12-11(담당자 요청): 두 칸 사이 가로 여백 .75rem → 1.5rem(줄 사이는 그대로). */
+.area_group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3) var(--space_6); }
+.area_parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_1) var(--space_3); }
+.split_switch { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; cursor: pointer; }
+.area_title { display: flex; align-items: center; min-height: 1.5rem; }
+.split_switch input { appearance: none; position: relative; width: 2rem; height: 1.125rem; margin: 0; border-radius: 999px; background: var(--color_border); cursor: pointer; transition: background .15s; flex: none; }
+.split_switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.125rem - 4px); height: calc(1.125rem - 4px); border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
+.split_switch input:checked { background: var(--color_primary); }
+.split_switch input:checked::after { transform: translateX(.875rem); }
+.split_switch input:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 2px; }
 .w_mid { width: 7.5rem; }
 .w_name { flex: 1 1 9rem; max-width: 14rem; }
 .w_addr { flex: 2 1 12rem; max-width: 20rem; }
@@ -193,22 +198,28 @@
 /* 12/8(발견 사항 47): 실규격 PDF 면적 오류·안내는 .area_field의 nowrap을 덮어 입력 패널 너비 안에서 줄바꿈하고(문장 사이 줄바꿈은 pre-line) 오른쪽 미리보기로 넘치거나 잘리지 않게 한다. */
 .area_error { display: block; grid-column: 1 / -1; box-sizing: border-box; max-width: 100%; white-space: pre-line; overflow-wrap: anywhere; word-break: keep-all; margin-top: var(--space_1); }
 .area_inputs { display: inline-flex; align-items: center; gap: var(--space_1); }
-.area_input { width: 3.75rem; min-height: 2.375rem; padding: 0 .6rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); font: inherit; font-weight: 400; }
-.area_input:focus { border-color: var(--color_primary); outline: 1px solid var(--color_primary); }
-.workspace .missing_input { border-color: #d92d20; box-shadow: 0 0 0 1px #d92d20; }
-.workspace .missing_group { border-color: #d92d20; }
-.badge_translate { background: #fff1e0; color: #a14a00; }
-.party { min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: var(--space_3); display: grid; gap: var(--space_2); align-content: start; }
-.party legend { font-weight: 650; }
-.party button, .detail > button { justify-self: start; }
-.evidence_card { border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: var(--space_3); margin-block: var(--space_3); overflow-wrap: anywhere; }
-.evidence_card h4 { margin-block: var(--space_3) var(--space_1); }
-.evidence_source { border-top: 1px solid var(--color_border); padding-block: var(--space_2); }
-.evidence_source a { text-decoration: underline; }
-@media (max-width: 650px) { .production_grid { grid-template-columns: minmax(0,1fr); } }
+.area_input { width: 3.25rem; min-height: 2.375rem; padding: 0 .6rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); font: inherit; font-weight: 400; }
+.area_input:focus { border-color: var(--color_primary); outline: none; }
+/* 2026-12-11(최유진, 담당자 요청): 라벨 탭은 공통 모양(ui.module.css의 .scope) 밖이라
+   ui.input의 테두리 종류가 브라우저 기본(inset)으로 남아 위·왼쪽은 어둡고 아래·오른쪽은 밝은 입체 테두리로 보였다.
+   CI/PL 화면 입력칸(cipl.module.css .input·.missing, 읽기만 함)과 같은 값으로 라벨 탭 글 입력칸·글 상자를 맞춘다(체크박스·라디오 제외). */
+.workspace :is(input:not([type=checkbox],[type=radio],[type=file]),textarea) { box-sizing: border-box; border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: 7px 10px; background: #fff; font: inherit; font-size: 14px; font-weight: 400; color: var(--color_text); box-shadow: none; }
+.workspace input:not([type=checkbox],[type=radio],[type=file]) { min-height: 38px; line-height: 1.3; }
+.workspace :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):hover { border-color: #c9ced6; }
+.workspace :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):focus { outline: none; border-color: var(--color_primary); box-shadow: 0 0 0 3px var(--color_primary_tint); }
+.workspace :is(input:not([type=checkbox],[type=radio],[type=file]),textarea):disabled { background: var(--color_background); color: var(--color_muted); }
+.workspace :is(input,textarea)::placeholder { color: var(--color_muted); }
+/* 빈 필수 칸 = CI/PL .missing과 같은 빨간 테두리·연한 빨간 바탕 */
+.workspace .missing_input { border-color: #c62f2f !important; background: #fdeaea !important; }
+.workspace .missing_group { border-color: #c62f2f; }
+/* 2026-12-11(최유진, 담당자 요청): 면적 칸(라벨 부착·A·B)은 폭 3.25rem·좌우 여백 8px(숫자 4자리까지 보임). 위 공통 여백(10px)보다 뒤에 둔다. */
+.workspace input.area_input { padding-left: 8px; padding-right: 8px; }
+.detail > button { justify-self: start; }
 /* 12/3 PM: PDF 내보내기(인쇄)에서는 화면용 한국어 뜻 점선 밑줄을 뺀다. */
 /* 12/4 항목명 법령 팝업: 조항 번호(굵게)와 한국어 요약만. 문단 사이 빈 줄 없이 행간만, 한국어는 단어 단위로 줄바꿈하고 너비는 시트 안으로 제한한다. */
 .law_term { cursor: pointer; border-radius: 2px; }
+/* 2026-12-12: 제품명 줄 [확인] 창 맨 위 포괄 조항(체크 항목 아님) */
+.check_popup_law { margin: 0 0 .5rem; padding: 0 0 .5rem; border-bottom: 1px solid #e5e7eb; }
 .law_term:hover, .law_term[aria-expanded="true"] { background: rgb(31 41 55 / .07); }
 .law_term:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 1px; }
 .law_popup { position: absolute; z-index: 20; width: min(340px, 100%); max-width: 100%; box-sizing: border-box; padding: var(--space_2) var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 10px 28px rgb(0 0 0 / .18); color: var(--color_text); font-size: var(--text_label); font-weight: 400; line-height: 1.5; word-break: keep-all; overflow-wrap: break-word; overflow-x: hidden; outline: none; }
@@ -218,3 +229,66 @@
 
 /* 12/4 라벨 검토 결과: 참고·연동 대기 안내(조치 아님) */
 .note_list { margin: var(--space_2) 0 0; padding-inline-start: 1.1rem; font-size: var(--text_label); }
+/* 2026-12-11(최유진): 출력 전 확인을 미리보기 줄 옆 [확인] 표시·팝업으로. 표시는 <button>이라 인쇄·PDF 복사본에서 지워진다. */
+.check_badge { margin-left: .35rem; padding: 0 .5rem; border: 1px solid; border-radius: 999px; font: inherit; font-size: .72rem; font-weight: 700; line-height: 1.55; letter-spacing: 0; vertical-align: .1em; white-space: nowrap; cursor: pointer; }
+.check_badge_todo { border-color: #f04438; background: #fef3f2; color: #b42318; }
+.check_badge_done { border-color: #75e0a7; background: #ecfdf3; color: #067647; }
+/* 2026-12-11: 체크하지 않은 선택 확인("해당 없음" 등)만 남으면 "선택 n"(회색) — 필수가 아니라 빨강도 초록도 아님. */
+.check_badge_optional { border-color: var(--color_border); background: var(--color_background); color: var(--color_muted); }
+.check_popup { position: absolute; z-index: 20; display: grid; gap: var(--space_2); width: min(420px, 100%); box-sizing: border-box; padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); box-shadow: 0 10px 28px rgb(0 0 0 / .18); color: var(--color_text); font-size: var(--text_label); line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; outline: none; }
+.check_popup p { margin: 0; }
+.check_popup_group { display: grid; gap: 2px; padding-top: var(--space_1); }
+.check_popup_item { display: flex; align-items: flex-start; gap: var(--space_2); cursor: pointer; }
+.check_popup_item input { margin-top: .2rem; flex: none; }
+.check_popup_item > span { display: grid; gap: 2px; }
+/* 2026-12-12: 제목과 [출처↗]를 한 줄에(그리드 칸 하나로 묶음) */
+.check_popup_head { display: block; }
+.check_popup_desc { display: block; }
+/* 2026-12-12: 설명은 " · " 조각마다 한 줄씩 */
+.check_line { display: block; }
+/* 2026-12-12(담당자 요청): 확인 항목 설명 줄마다 글머리표, 줄이 넘어가면 글머리표 뒤에 맞춰 들여쓰기. 회색 note에는 붙이지 않는다. */
+.check_popup_desc > .check_line { position: relative; padding-left: .9em; }
+.check_popup_desc > .check_line::before { content: '•'; position: absolute; left: .1em; }
+/* 2026-12-12: 근거는 제목 옆 [출처↗] → 누르면 아래에 출처 목록(누르면 공식 원문 새 탭) */
+/* 2026-12-12: 확인 창 예시·추가 설명 펼치기 [+]/[−] */
+.note_toggle { display: inline-flex; align-items: center; justify-content: center; width: 1.1rem; height: 1.1rem; margin-left: .25rem; padding: 0; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #64748b; font: inherit; font-size: .8rem; font-weight: 700; line-height: 1; vertical-align: .05em; cursor: pointer; }
+.note_toggle:hover, .note_toggle[aria-expanded="true"] { border-color: var(--color_primary); color: var(--color_primary); }
+.basis_wrap { display: inline; }
+.basis_btn { border: 0; background: none; padding: 0 2px; margin-left: 2px; font: inherit; font-size: .75rem; font-weight: 500; color: #98a2b3; cursor: pointer; vertical-align: baseline; }
+.basis_btn:hover, .basis_btn[aria-expanded="true"] { color: var(--color_primary); }
+.basis_menu { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 6px; padding: 4px; border: 1px solid rgb(15 23 42 / .08); border-radius: 8px; background: #f8fafc; }
+.basis_menu > a, .basis_menu > span { padding: 4px 8px; border-radius: 6px; font-size: .8125rem; font-weight: 400; line-height: 1.4; color: var(--color_text); text-decoration: none; }
+.basis_menu > a:hover { background: rgb(15 23 42 / .05); color: var(--color_primary); }
+.basis_menu > a::after { content: " ↗"; color: #98a2b3; }
+.basis_menu > span { color: #98a2b3; }
+/* 2026-12-12: 근거·예외는 설명보다 연하게. 근거 조각은 공식 원문 링크(밑줄은 올렸을 때만) */
+.check_basis { color: #98a2b3; font-size: .8125rem; line-height: 1.45; }
+.check_basis a { color: inherit; text-decoration: underline dotted; text-decoration-color: rgb(152 162 179 / .5); text-underline-offset: 2px; }
+.check_basis a:hover, .check_basis a:focus-visible { color: var(--color_primary); text-decoration-style: solid; text-decoration-color: currentColor; }
+/* 왼쪽 출력 전 확인: 한 줄 = 짧은 제목 + ⓘ(설명·근거) */
+.check_row { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
+/* 2026-12-11(최유진, 담당자 요청):
+   ⓘ 위에서도 기본 화살표 커서(물음표 커서 없음), 안내 상자는 글 길이만큼 가로로 넓게(최대 34rem·화면 폭 안). */
+.workspace .info_mark { color: var(--color_muted); font-size: var(--text_label); cursor: default; }
+.info_mark .tip { left: 0; right: auto; width: max-content; min-width: 0; max-width: min(34rem, calc(100vw - 2rem)); white-space: pre-line; }
+.check_left { color: #b42318; }
+/* 2026-12-11(최유진): 현지 사업자 — 상자 없이 제조일 칸처럼 제목 + 입력칸(사업자명·주소). */
+.local_parties { display: grid; gap: var(--space_1); min-width: 0; }
+.local_title { font-size: var(--text_label); font-weight: 600; }
+.local_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2); min-width: 0; }
+.local_row > input { box-sizing: border-box; }
+/* 2026-12-12(담당자 요청): 수출자·주의 문구 선택 체크. 체크하면 아래에 입력칸이 나온다(토글 스위치·접기 대신) */
+.opt_check { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; font-size: var(--text_label); font-weight: 600; cursor: pointer; }
+.opt_check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color_primary); cursor: pointer; }
+.opt_check:has(input:disabled) { cursor: default; color: var(--color_muted); }
+
+/* 2026-12-11(최유진): [입력 초기화]는 입력 카드 맨 아래 오른쪽. */
+.card_foot { display: flex; justify-content: flex-end; margin-top: var(--space_3); }
+/* 2026-12-11(최유진, 담당자 요청): [저장] → 확인 담당자 창(모달 dialog). */
+.reviewer_dialog { width: min(22rem, calc(100vw - 2rem)); padding: var(--space_4, 1.25rem); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); box-shadow: 0 10px 28px rgb(0 0 0 / .18); }
+.reviewer_dialog::backdrop { background: rgb(0 0 0 / .35); }
+.reviewer_dialog form { display: grid; gap: var(--space_3); }
+.reviewer_dialog h2 { margin: 0; font-size: var(--text_body); }
+.reviewer_dialog label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
+.reviewer_dialog .reviewer_input { width: 100%; box-sizing: border-box; }
+.dialog_actions { display: flex; justify-content: flex-end; gap: var(--space_2); }

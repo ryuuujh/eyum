@@ -1,10 +1,12 @@
 // 12/8 박진혁(번역·한국어 뜻 1차 개선): 라벨 미리보기의 한국어 뜻 표시와 "미번역" 판정을 화면(React)과 분리한 순수 함수.
-// 화면(label_sheet.tsx)·미리보기 인쇄(label_export.ts)·검토 PDF(pdf_review*.ts)·엑셀이 같은 판정을 쓰게 한다.
+// 화면(label_sheet.tsx)·실규격 PDF(label_export.ts 표식)·최종 저장 검사가 같은 판정을 쓰게 한다.
 // 원칙: 실제로 있는 한국어(등록값·한국어 원문·검증을 통과해 줄에 붙은 AI 역번역)만 보여 주고 없으면 임의로 만들지 않는다.
 //  - 직접 편집(edit_draft)은 줄의 한국어 뜻과 AI 정보를 지우므로, 줄에 AI 정보가 남아 있다면 현재 표시 문구에 대응하는 값이다(직접 입력 문구를 AI가 번역해 붙인 경우). 과거 역번역이 편집 뒤 문구에 재사용되지 않는다.
 //  - AI 역번역은 AI가 만든 값이라 법령·의미 검증 완료가 아니다(보조 확인용).
+//  - 2026-12-13: AI 번역 줄의 back_ko(번역과 같은 호출, 원문을 보며 씀)는 원문을 베끼는 경우가 많아 한국어 뜻으로 보여 주지 않는다.
+//    번역문만 보낸 별도 호출의 직역(back)을 보여 주고, 아직 없으면 한국어 원문임을 밝혀 보여 준다.
 import type { DraftRow } from './label_generator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { note_untranslated } from './precaution_note.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { language_guess } from './ai_checks.ts';
@@ -45,14 +47,17 @@ const no_meaning = '한국어 뜻 확보 실패 · 검토 필요';
 export function row_tip(row: DraftRow): string {
   if (identity_row_keys.includes(row.key)) return '식별 정보(상호·주소·LOT·날짜): 번역 없이 입력값 그대로 표시';
   if (number_row_keys.includes(row.key)) return '수치·단위: 제품 관리 값 그대로 표시';
-  if (row.ai) {
-    const ko = row.ai.back_ko?.trim();
-    if (!ko) return no_meaning;
-    return row.ai.uncertain ? `${ko}
-(번역 확인 필요)` : ko;
+  if (back_ok(row)) {
+    const extra = [row.ai?.uncertain ? '번역 확인 필요' : '', row.back!.uncertain ? `재번역 확인 필요${row.back!.note ? ` · ${row.back!.note}` : ''}` : ''].filter(Boolean).join(' · ');
+    return extra ? `${row.back!.ko}
+(${extra})` : row.back!.ko;
   }
-  if (back_ok(row)) return row.back!.uncertain ? `${row.back!.ko}
-(확인 필요${row.back!.note ? ` · ${row.back!.note}` : ''})` : row.back!.ko;
+  if (row.ai) {
+    const src = row.ai.source_text?.trim();
+    if (!src) return no_meaning;
+    return `${src}
+(${row.ai.source_lang === 'ko' ? '한국어' : '영문'} 원문 · 번역문의 독립 재번역 없음${row.ai.uncertain ? ' · 번역 확인 필요' : ''})`;
+  }
   if (row.status === 'edited') return has_hangul(row.text) ? `${row.text}
 (한국어 문구 · 현지어 문구로 바꿔야 해요)` : no_meaning;
   if (row.meaning?.trim()) {
@@ -71,7 +76,7 @@ export const nutrition_name_tip = (ko: string): string => ko;
 // 검토 PDF·엑셀용 평문 한국어 뜻(툴팁과 같은 규칙: AI 역번역이 있으면 그것).
 export function row_meaning_plain(row: DraftRow): string | null {
   if (back_ok(row)) return row.back!.ko;
-  if (row.ai && row.ai.back_ko?.trim()) return row.ai.back_ko;
+  if (row.ai) return row.ai.source_text?.trim() ? `${row.ai.source_text} (${row.ai.source_lang === 'ko' ? '한국어' : '영문'} 원문 · 번역문의 독립 재번역 없음)` : null;
   if (row.status === 'edited' && !row.ai) return null;
   if (!row.meaning?.trim()) return null;
   // 등록 한국어가 지금 표시 문구와 같은 뜻인지는 확인되지 않았다(한국어 원문이 줄 문구 자체인 경우만 그대로).

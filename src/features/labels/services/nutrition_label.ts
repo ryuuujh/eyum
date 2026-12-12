@@ -11,32 +11,72 @@ export function eu_format(key: string, v: number | null): string | null {
   const limit = key === 'sat_fat_g' ? 0.1 : 0.5;
   return v <= limit ? `<${String(limit).replace('.', ',')} g` : `${fmt(v, v >= 10 ? 0 : 1, true)} g`;
 }
-// 기존 V3-F2 음료 계산의 제한된 이식. 적용 대상 및 100mL 원자료 확인이 선행되어야 한다.
-export type BeverageInput = { confirmed: boolean; basis: '100mL'; sugar: number; saturated_fat: number; substitute: boolean; lactose_declared: number; galactose_declared: number };
-export function beverage_grade(input: BeverageInput | null) {
-  if (!input || input.confirmed !== true || input.basis !== '100mL' || typeof input.substitute !== 'boolean') return null;
-  const {sugar, saturated_fat, lactose_declared, galactose_declared} = input;
-  if (![sugar,saturated_fat,lactose_declared,galactose_declared].every(valid) || sugar < lactose_declared + galactose_declared) return null;
-  const s = round(round(sugar,1)-round(lactose_declared,1)-round(galactose_declared,1),1), f = round(saturated_fat,2);
-  if (!valid(s) || !valid(f)) return null;
-  const index = Math.max([1,5,10].filter(x=>s>x).length,[0.7,1.2,2.8].filter(x=>f>x).length,Number(input.substitute));
-  return { grade:'ABCD'[index], sugar_g_100ml:s, saturated_fat_g_100ml:f, sugar_percent:round(s,0), mark_candidate:index>=2 };
+// 2026-12-10 최유진(4단계): 화면에서 쓰지 않던 Nutri-Grade 음료 등급 계산(beverage_grade, V3-F2 이식)을 지웠다. 음료 제품을 다루게 되면 184A~D 원문과 함께 다시 만든다.
+// 2026-12-10(최유진) 국가별 영양표 기준
+//  FR(EU 1169/2011): 탄수화물(Glucides)은 "사람이 대사하는 탄수화물"(부속서 I 제8호)로 식이섬유를 포함하지 않는다. 한국 "탄수화물"은 식이섬유를 포함하므로 식이섬유를 뺀다.
+//    에너지는 제31조·부속서 XIV 환산계수로 다시 계산한다(지방 37/9, 탄수화물 17/4, 단백질 17/4, 식이섬유 8/2 kJ/kcal per g). 한국 라벨의 kcal·kcal×4.184는 쓰지 않는다.
+//    식이섬유 값이 없거나 폴리올·알코올 원재료가 있으면(양을 모름) 계산하지 않고 보류한다. 표시 순서는 부속서 XV(식이섬유는 자발 표시, 단백질 앞).
+//  SG(HPB "A guide to nutrition labelling for food products", 2024-08): 기본 목록 9종·탄수화물은 식이섬유 제외(부록 I)·열량·콜레스테롤·나트륨은 정수, 나머지는 소수 첫째 자리.
+//    2026-12-12(담당자 요청, SSO 식품규정 8A·Twelfth Schedule 원문 확인): 패널 형식은 "Per Serving 또는 Per 100 g (or 100 ml)"이고
+//    포장당 제공 횟수·1회 제공량에는 "* Applicable only if the nutrients are declared on a per serving basis." 주석이 붙어 있다 → 100 g(100 mL) 기준만 표시하면 1회 제공량이 필요 없다.
+//    예전 "1회 제공량 필요" 보류를 없앴다(라벨 API에 제공량이 없어 1회 제공량 열은 만들지 않는다). 필수 항목: 열량(kcal·kJ·둘 다)·단백질·지방·탄수화물 + 강조 표시 영양소·그 밖에 표시하는 영양소(8A(1)).
+//  FR 반올림(eu_format)은 EU 집행위 허용오차 지침(2012-12) Table 4와 같다: 열량 1 kJ/kcal, 지방·탄수화물·당류·단백질·식이섬유 10 g 이상 1 g·0.5 g 초과 0.1 g·0.5 g 이하 "<0,5 g",
+//    포화지방 0.1 g 이하 "<0,1 g", 소금 1 g 이상 0.1 g·0.0125 g 초과 0.01 g·이하 "<0,01 g"(2026-12-12 원문 대조).
+export const fr_energy_factors = { fat_g: [37, 9], carb_g: [17, 4], protein_g: [17, 4], fiber_g: [8, 2] } as const;
+export function eu_energy(v: { fat_g: number; carb_g: number; protein_g: number; fiber_g: number }): { kj: number; kcal: number } {
+  const sum = (i: 0 | 1) => (Object.keys(fr_energy_factors) as (keyof typeof fr_energy_factors)[]).reduce((a, k) => a + v[k] * fr_energy_factors[k][i], 0);
+  return { kj: sum(0), kcal: sum(1) };
 }
+export const sg_kj_per_kcal = 4.184;
+// 영양표 한 줄. sub = 바로 위 항목의 하위 항목(포화지방은 지방, 당류는 탄수화물 아래 — 들여써 표시, HPB 그림 1·EU 부속서 XV "dont").
+export type NutritionRow = { key: string; name: string; ko: string; value: string | null; sub?: boolean };
 export function review_nutrition_label(result: ReturnType<typeof review_nutrition>, country: 'fr'|'sg', pack: 'unit'|'outer') {
   const fr = country === 'fr', v = result.per100g;
   const reasons = [...result.reasons];
   if (result.differences.length) reasons.push('API 전달값과 독립 재계산값 확인 필요');
-  // 12/10(실제 팀 제품 검증): 영양 수치는 제품 단위(같은 완제품의 확인된 구성품 영양자료·내용량·독립 재계산)로 만들어져 포장(개별·외박스)과 무관하다.
-  // 그래서 외박스도 개별포장과 같은 조건(사유 없음)을 충족할 때만 같은 수치를 보여 준다. 새 수치를 만들거나 확인 상태를 올리지 않는다.
-  // 외박스에 영양표를 붙여야 하는지(적용 범위)는 별도로 확인 필요 사유로 남기며, 사유가 있으므로 표시 준비 상태(display_ready)는 계속 false다.
+  const fiber = v.fiber_g;
+  // 식이섬유를 뺀 탄수화물(두 나라 공통 정의)
+  const carb_net = valid(v.carb_g) && valid(fiber) ? round(v.carb_g - fiber, 6) : null;
+  if (!valid(fiber)) reasons.push(`식이섬유 값 필요 · ${fr ? 'EU' : '싱가포르'} 탄수화물은 식이섬유를 뺀 값이라 계산 불가 · 제품 관리에 구성품별 식이섬유(0 포함) 입력`);
+  else if (valid(v.carb_g) && v.carb_g < fiber) reasons.push('식이섬유가 탄수화물보다 큼 · 제품 관리 영양자료 확인');
+  if (carb_net !== null && carb_net >= 0 && valid(v.sugar_g) && v.sugar_g > carb_net + 1e-9) reasons.push('당류가 식이섬유를 뺀 탄수화물보다 큼 · 제품 관리 영양자료 확인');
+  const unknown = (result as { energy_unknown?: string[] }).energy_unknown ?? [];
+  if (fr && unknown.length) reasons.push(`폴리올·알코올 원재료 있음(${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ' 외' : ''}) · 양을 몰라 EU 에너지·탄수화물 계산 불가`);
+  // 12/10(실제 팀 제품 검증): 외박스도 같은 조건을 충족할 때만 같은 제품 단위 수치를 보여 준다. 적용 범위는 별도 확인 사유.
   const usable = reasons.length === 0;
+  // 2026-12-10(최유진): 영양표가 통째로 보류된 이유(식이섬유 없음·1회 제공량 미제공 등)를 검토 결과 "조치 필요"에 보이도록 따로 돌려준다.
+  const label_held_reasons = usable ? [] : [...reasons];
   if (pack === 'outer') reasons.push('외박스 용도 및 영양표 적용 범위 확인 필요');
-  const row = (key: keyof typeof v, name: string, ko: string, unit='g') => ({key,name,ko,value: !usable || !valid(v[key]) ? null : fr ? eu_format(key,v[key]) : `${fmt(v[key],unit==='mg'?0:1)} ${unit}`});
-  const energy = {key:'energy',name:fr?'Énergie':'Energy',ko:'열량',value: usable && valid(v.kcal) ? `${fr && valid(result.energy_kj_supplied) ? `${fmt(result.energy_kj_supplied,0,true)} kJ / ` : ''}${fmt(v.kcal,0,fr)} kcal` : null};   // 12/8(22): FR은 원자료에 확인된 kJ가 있으면 "795 kJ / 190 kcal"(없으면 kcal만, kJ를 환산해 만들지 않음). SG는 기존 그대로
-  const rows = fr ? [energy,row('fat_g','Matières grasses','지방'),row('sat_fat_g','dont acides gras saturés','포화지방'),row('carb_g','Glucides','탄수화물'),row('sugar_g','dont sucres','당류'),row('protein_g','Protéines','단백질'),{key:'salt_g',name:'Sel',ko:'소금',value:usable?eu_format('salt_g',result.salt_g_reference):null}] : [energy,row('protein_g','Protein','단백질'),row('fat_g','Total Fat','지방'),row('sat_fat_g','Saturated Fat','포화지방'),row('cholesterol_mg','Cholesterol','콜레스테롤','mg'),row('carb_g','Carbohydrate','탄수화물'),row('sugar_g','Total Sugar','당류'),row('fiber_g','Dietary Fibre','식이섬유'),row('sodium_mg','Sodium','나트륨','mg')];
-  reasons.push(fr?'EU 법정 kJ 산정 및 표시 적용 조건 확인 필요':'영양표 적용 대상, 제공량 및 포장당 제공 횟수 확인 필요');
-  if (rows.some(r=>r.value===null)) reasons.push('미확인 영양성분 존재');
+  const ok = (x: number | null): x is number => usable && valid(x);
+  const show = (key: string, x: number | null, unit = 'g') => !ok(x) ? null : fr ? eu_format(key, x) : `${fmt(x, unit === 'mg' ? 0 : 1)} ${unit}`;
+  let energy_value: string | null = null;
+  if (fr) {
+    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber }) : null;
+    energy_value = e ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : null;
+  // 2026-12-12(담당자 요청, HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
+  // HPB 가이드·식품규정에 kJ 환산 계수가 따로 없어 칼로리 정의값 1 kcal = 4.184 kJ로 환산하고 정수로 반올림한다.
+  } else energy_value = ok(v.kcal) ? `${fmt(v.kcal, 0)} kcal (${fmt(v.kcal * sg_kj_per_kcal, 0)} kJ)` : null;
+  const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: energy_value };
+  const rows: NutritionRow[] = fr
+    ? [energy, { key: 'fat_g', name: 'Matières grasses', ko: '지방', value: show('fat_g', v.fat_g) }, { key: 'sat_fat_g', name: 'dont acides gras saturés', ko: '포화지방', value: show('sat_fat_g', v.sat_fat_g), sub: true },
+       { key: 'carb_g', name: 'Glucides', ko: '탄수화물(식이섬유 제외)', value: show('carb_g', carb_net) }, { key: 'sugar_g', name: 'dont sucres', ko: '당류', value: show('sugar_g', v.sugar_g), sub: true },
+       { key: 'fiber_g', name: 'Fibres alimentaires', ko: '식이섬유', value: show('fiber_g', fiber) }, { key: 'protein_g', name: 'Protéines', ko: '단백질', value: show('protein_g', v.protein_g) },
+       { key: 'salt_g', name: 'Sel', ko: '소금', value: usable ? eu_format('salt_g', result.salt_g_reference) : null }]
+    : [energy, { key: 'protein_g', name: 'Protein', ko: '단백질', value: show('protein_g', v.protein_g) }, { key: 'fat_g', name: 'Total Fat', ko: '지방', value: show('fat_g', v.fat_g) },
+       { key: 'sat_fat_g', name: 'Saturated Fat', ko: '포화지방', value: show('sat_fat_g', v.sat_fat_g), sub: true }, { key: 'cholesterol_mg', name: 'Cholesterol', ko: '콜레스테롤', value: show('cholesterol_mg', v.cholesterol_mg, 'mg') },
+       { key: 'carb_g', name: 'Carbohydrate', ko: '탄수화물(식이섬유 제외)', value: show('carb_g', carb_net) }, { key: 'sugar_g', name: 'Total Sugar', ko: '당류', value: show('sugar_g', v.sugar_g), sub: true },
+       { key: 'fiber_g', name: 'Dietary Fibre', ko: '식이섬유', value: show('fiber_g', fiber) }, { key: 'sodium_mg', name: 'Sodium', ko: '나트륨', value: show('sodium_mg', v.sodium_mg, 'mg') }];
+  // 2026-12-12: SG 필수 항목은 열량·단백질·지방·탄수화물뿐(식품규정 8A(1)·Twelfth Schedule) — 수치를 낼 수 있는 패널에서 값이 없는 선택 항목(콜레스테롤 등)은 줄을 빼고
+  // "[Confirmation required]"로 인쇄하지 않는다. 필수 항목 값이 없거나 패널 전체가 보류면 지금처럼 모든 줄을 확인 필요로 둔다. FR은 부속서 XV 필수 7종 + 식이섬유(탄수화물 계산에 필요) 그대로.
+  const sg_required = ['energy', 'protein_g', 'fat_g', 'carb_g'];
+  const shown_rows = !fr && usable && sg_required.every(k => rows.find(r => r.key === k)?.value !== null) ? rows.filter(r => r.value !== null) : rows;
+  if (shown_rows.some(r => r.value === null)) reasons.push('미확인 영양성분 존재');
   // 현행 API에는 확인된 음료 분류, 조제 후 100mL 및 감미료 정보 계약이 없다.
-  if (!fr) reasons.push('Nutri-Grade 적용 대상 및 100mL 기준 자료 미확인 · 등급 계산 보류');
-  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:result.basis==='100mL'?'100 mL':result.basis==='mixed'?'기준 확인 필요(질량·부피 혼합)':'100 g',rows,reasons,grade:null,display_ready:false as const};
+  // 2026-12-12: Nutri-Grade(식품규정 184A~D)는 포장 음료 대상 — 100 mL 기준(액체) 제품만 확인 사유로 남긴다.
+  if (!fr && result.basis === '100mL') reasons.push('Nutri-Grade 적용 대상 및 100mL 기준 자료 미확인 · 등급 계산 보류');
+  return {country,pack,source_signature:result.source_signature,title:fr?'Déclaration nutritionnelle':'NUTRITION INFORMATION',basis:result.basis==='100mL'?'100 mL':result.basis==='mixed'?'기준 확인 필요(질량·부피 혼합)':'100 g',
+    // 2026-12-12(담당자 요청, Twelfth Schedule·HPB 그림 1 "Per 100 g (100 ml)" / EU 제32조 "pour 100 g"): 숫자 열 머리글. 질량·부피가 섞여 기준을 정할 수 없으면 null(제목 옆 basis로 확인 필요 표시).
+    column:result.basis==='mixed'?null:`${fr?'Pour':'Per'} ${result.basis==='100mL'?'100 ml':'100 g'}`,rows:shown_rows,reasons,label_held_reasons,grade:null,
+    // 2026-12-12: 국가별 기준(FR 부속서 XIV 열량·Table 4 반올림·부속서 XV 순서 / SG Twelfth Schedule 필수 항목·100 g 기준)으로 모든 값을 냈고 남은 확인 사유가 없으면 검증 완료(미리보기 "검토용" 표시 없음).
+    display_ready:reasons.length===0&&result.basis!=='mixed'};
 }

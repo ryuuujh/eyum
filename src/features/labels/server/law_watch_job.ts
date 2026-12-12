@@ -1,0 +1,49 @@
+// 2026-12-12 최유진: 라벨 근거 자료 자동 확인의 실행 순서(저장된 결과 읽기 → 때가 됐는지 → SG·FR 확인 → 결과·알림 저장).
+// DB·외부 요청은 주입받는다(시험은 가짜로). 실제 연결은 law_watch_store.ts(server-only)가 한다.
+import type { LawWatchChange, LawWatchSnapshot } from '../services/law_watch';
+import type { FrWatchChange, FrWatchSnapshot } from '../services/law_watch_fr';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { notice_rows, previous_snapshots, state_rows, watch_due } from '../services/law_watch_notices.ts';
+import type { WatchNoticeRow, WatchStateRow } from '../services/law_watch_notices';
+
+type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
+export type LawWatchJobDeps = {
+  load_states: () => Promise<WatchStateRow[]>;
+  save_states: (rows: WatchStateRow[]) => Promise<void>;
+  /** 같은 (출처, 종류, change_key)는 무시하고 새로 남긴 알림 수를 돌려준다 */
+  insert_notices: (rows: WatchNoticeRow[]) => Promise<number>;
+  check_sg: (prev: Partial<Record<string, LawWatchSnapshot>>) => Promise<Run<LawWatchSnapshot, LawWatchChange>>;
+  check_fr: (prev: Partial<Record<string, FrWatchSnapshot>>) => Promise<Run<FrWatchSnapshot, FrWatchChange>>;
+  hash: (text: string) => string;
+  now?: () => Date;
+};
+export type LawWatchJobResult =
+  | { ran: false; reason: 'not_due' }
+  | { ran: true; checked: number; failed: number; changes: number; new_notices: number };
+
+export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: boolean } = {}): Promise<LawWatchJobResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const states = await deps.load_states();
+  if (!opts.force && !watch_due(states, now)) return { ran: false, reason: 'not_due' };
+  // 두 나라는 서로 다른 사이트라 함께 확인한다. 한 나라 전체가 실패해도(예외) 다른 나라 결과는 저장한다.
+  const [sg, fr] = await Promise.allSettled([
+    deps.check_sg(previous_snapshots<LawWatchSnapshot>(states, 'SG')),
+    deps.check_fr(previous_snapshots<FrWatchSnapshot>(states, 'FR')),
+  ]);
+  const keep = (country: 'SG' | 'FR') => Object.fromEntries(states.filter(s => s.country_code === country && s.snapshot).map(s => [s.source_id, s.snapshot as unknown as { checked_at: string }]));
+  const failed_all = (country: 'SG' | 'FR', reason: unknown): Run<{ checked_at: string }, LawWatchChange | FrWatchChange> => ({
+    snapshots: keep(country),
+    changes: [{ source_id: country === 'SG' ? 'sfa_label_guide' : 'eu_1169', label: '근거 자료 전체', kind: 'unreadable', summary: `확인 실행 실패(${reason instanceof Error ? reason.message.slice(0, 200) : '알 수 없는 오류'}) · 다음 날 다시 확인`, sections: [], url: '' } as LawWatchChange],
+  });
+  const sg_run = sg.status === 'fulfilled' ? sg.value : failed_all('SG', sg.reason);
+  const fr_run = fr.status === 'fulfilled' ? fr.value : failed_all('FR', fr.reason);
+  const rows = [...state_rows('SG', sg_run.snapshots, now), ...state_rows('FR', fr_run.snapshots, now)];
+  await deps.save_states(rows);
+  const notices = [...notice_rows('SG', sg_run.changes, now, deps.hash), ...notice_rows('FR', fr_run.changes, now, deps.hash)];
+  const new_notices = notices.length ? await deps.insert_notices(notices) : 0;
+  const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
+  // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
+  const before = new Map(states.map(s => [s.source_id, s.checked_at]));
+  const checked = rows.filter(r => r.checked_at && r.checked_at !== before.get(r.source_id)).length;
+  return { ran: true, checked, failed, changes: notices.length, new_notices };
+}

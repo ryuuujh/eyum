@@ -17,7 +17,6 @@ import {untranslated_row_keys,make_guard,apply_selective_translation} from '../s
 import {rows_needing_meaning,build_meaning_request,prepare_meaning_request,validate_meaning_response,apply_meaning_results,meaning_max_items} from '../services/meaning_request.ts';
 import {create_meaning_core} from '../server/meaning_core.ts';
 import {check_meaning_access,reserve_ai_call,ai_request_hash} from '../server/ai_access.ts';
-import {status_name,label_sheet_rows} from '../services/label_export.ts';
 import {final_save_blockers} from '../services/final_save_gate.ts';
 import {label_review_result} from '../services/review_display.ts';
 import {local_work_repository} from '../services/work_repository.ts';
@@ -94,7 +93,7 @@ test('2 요청 정리(서버): 형식·개수·길이·한국어 포함·중복�
  const bad=b=>prepare_meaning_request(b).ok;
  assert.equal(bad(null),false);assert.equal(bad({code:'p',country:'kr',items:[]}),false);assert.equal(bad({code:'p',country:'sg',items:[]}),false);
  assert.equal(bad({code:'p',country:'sg',items:[{id:'lot',text:'ABC'}]}),false,'식별 정보 줄');assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'냉장 보관'}]}),false,'한국어');
- assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'a'},{id:'storage',text:'b'}]}),false,'중복 id');assert.equal(prepare_meaning_request({code:'p',country:'sg',items:[{id:'storage',text:'x'.repeat(700)}]}).status,'too_large');
+ assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'a'},{id:'storage',text:'b'}]}),false,'중복 id');assert.equal(prepare_meaning_request({code:'p',country:'sg',items:[{id:'storage',text:'x'.repeat(1300)}]}).status,'too_large');
  assert.equal(prepare_meaning_request({code:'p',country:'sg',items:Array.from({length:meaning_max_items+1},(_,i)=>({id:`k${i}`,text:'a'}))}).status,'too_large');
 });
 test('2 응답 검증: id가 요청과 정확히 일치해야 하고, 한국어 아님·숫자·부정·알레르기 분류가 어긋나면 불확실로 표시한다(번역문은 바꾸지 않음)',()=>{
@@ -190,7 +189,7 @@ test('3 조각 뜻 무효화·중첩: 줄을 직접 고치거나 문구가 바�
  assert.equal(row_parts({...r,parts:undefined}),null,'조각 정보가 없는 이전 저장본은 줄 전체 툴팁으로 폴백');assert.ok(row_tip(r).length>0&&!row_tip(r).includes('검토 필요'),'폴백 줄 툴팁도 유지(AI 한국어 뜻)');
  const sheet=src('components/label_sheet.tsx'),css=src('../../app/labels/labels.module.css');
  assert.ok(sheet.includes('function PartsText')&&sheet.includes('row_parts(row) ? <PartsText')&&sheet.includes('role="tooltip" lang="ko"'),'화면 연결(소스 검사)');assert.ok(css.includes('.part:hover > .tip'),'조각 툴팁은 조각에만');
- assert.ok(src('services/label_exact_pdf.ts').includes('[role="tooltip"], [lang="ko"]')&&src('services/label_export.ts').includes('[role="tooltip"]'),'PDF 복사본에서 조각 툴팁 제거');
+ assert.ok(src('services/label_exact_pdf.ts').includes('[role="tooltip"], [lang="ko"]'),'PDF 복사본에서 조각 툴팁 제거');
 });
 
 // ───── 4. 1차 개선 추가 검증 ─────
@@ -198,15 +197,9 @@ test('4 직접 수정 문구의 미번역 판정과 상태 이름이 같다 / �
  const p=product(),fr=fresh(p,'fr'),sg=fresh(p,'sg');
  const wrong=[['fr',edit_draft(fr,'storage','Keep refrigerated.'),'storage',true],['fr',edit_draft(fr,'storage','Conserver au frais.'),'storage',false],['sg',edit_draft(sg,'storage','À conserver au frais.'),'storage',true],['sg',edit_draft(sg,'storage','Keep refrigerated.'),'storage',false],['fr',edit_draft(fr,'instructions','Add the rice cakes to water.'),'instructions',true]];
  for(const [c,d,k,expected] of wrong){const r=row(d,k);assert.equal(row_untranslated(r,c),expected,`${c} ${k} ${r.text}`);}
- for(const r of [...fr.rows,...sg.rows,row(edit_note_typed(sg,'Keep out'),'precaution'),row(edit_draft(sg,'precaution','어린이'),'precaution')])if(row_untranslated(r))assert.equal(status_name(r),'번역 필요',`${r.key}: 판정·상태 이름 일치`);
- const leftover=full(p,'sg',a=>{a.texts.find(t=>t.id==='storage').text='서늘한 곳 Store dry.';});const ls=row(leftover,'storage');assert.equal(row_untranslated(ls,'sg'),true,'AI 줄이어도 한국어 잔존은 미번역');assert.equal(status_name(ls),'번역 필요');
+ const leftover=full(p,'sg',a=>{a.texts.find(t=>t.id==='storage').text='서늘한 곳 Store dry.';});const ls=row(leftover,'storage');assert.equal(row_untranslated(ls,'sg'),true,'AI 줄이어도 한국어 잔존은 미번역');
  const names=final_save_blockers({missing_inputs:[],result:label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[]}),untranslated_rows:['보관 방법']});assert.ok(names.some(b=>b.id==='untranslated'&&b.lines.includes('보관 방법')),'최종 저장 차단');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts})'),'차단 조건이 미리보기와 같은 판정');
- const meta={product_name:'x',country:'sg',pack:'unit',area:null,now:new Date('2026-12-08T01:00:00Z')};
- const lines=label_sheet_rows(sg.rows,null,meta).lines,pd=lines.find(l=>l[2]==='Product name')??lines[0];assert.ok(String(pd[4]).includes('등록 한국어 · 표시 문구와 같은 뜻인지는 확인되지 않음'),String(pd));
- const withback=sg.rows.map(r=>r.key==='instructions'?{...r,back:{for_text:r.text,ko:'뜨거운 물을 넣으세요.',model:'m',uncertain:false,note:''}}:r);
- assert.equal(label_sheet_rows(withback,null,meta).lines.find(l=>l[2]==='Directions')[4],'뜨거운 물을 넣으세요.');
- assert.equal(label_sheet_rows(sg.rows.map(r=>r.key==='instructions'?{...r,meaning:null}:r),null,meta).lines.find(l=>l[2]==='Directions')[4],'');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required})'),'차단 조건이 미리보기와 같은 판정');
 });
 test('4 승인 해시 영향: 기존 번역 요청(build_ai_request)의 구조는 그대로이고, 신규 역번역 요청만 별도 승인 대상이다',()=>{
  const p=product(),req=build_ai_request(p,'sg');assert.deepEqual(Object.keys(req).sort(),['components','country','target_lang','texts']);assert.ok(!JSON.stringify(req).includes('meaning'));

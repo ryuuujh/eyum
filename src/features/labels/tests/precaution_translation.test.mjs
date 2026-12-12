@@ -24,7 +24,8 @@ const raw=(text,over={})=>({texts:[{id:'precaution',text,back_ko:'개봉 후 즉
 const typed=(c,pack,text=SRC)=>edit_draft(fill_from_product(product(),generate_draft(product(),c,pack)),'precaution',text);
 const row=d=>d.rows.find(r=>r.key==='precaution');
 // 모의 호출 함수로 코어를 만들고 번역 결과(검증 포함)를 돌려준다.
-function core_with(handler,opts={}){const calls=[];const core=create_translate_core({model:'mock-model',call_model:async(req,model)=>{calls.push(req);return handler(req,model);},...opts});return {core,calls};}
+// 2026-12-11: calls = 첫 번역 호출만(자동 재번역 = findings가 붙은 호출은 retries에 따로 기록).
+function core_with(handler,opts={}){const calls=[],retries=[];const core=create_translate_core({model:'mock-model',call_model:async(req,model,signal,findings)=>{(findings?retries:calls).push(req);return handler(req,model,findings);},...opts});return {core,calls,retries};}
 const text_result=out=>out.result.texts.find(t=>t.id==='precaution');
 
 // ───── 요청 만들기·입력 검증 ─────

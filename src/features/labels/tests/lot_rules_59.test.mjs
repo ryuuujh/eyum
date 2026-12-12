@@ -16,7 +16,7 @@ import {label_review_result} from '../services/review_display.ts';
 const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
 const src=f=>readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
 const entry=(value,confirmed=true)=>({value,confirmed});
-const base=(c,over={})=>{const p=product();return {...empty_production(p,c,'unit'),batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
+const base=(c,over={})=>{const p=product();return {...empty_production(p,c,'unit'),output_checks:{fr_date_ddm:true},batch_id:'b',export_id:'e',date_type:product_date_type(p)??'use_by',manufactured_at:entry('2026-01-01'),expiry_at:entry('2026-12-31'),lot:entry('L1'),
  local_parties:[{...empty_local_party(c),role:'importer',name:entry('Importer'),address:entry('1 Road, City')}],...over};};
 const lot_reasons=(c,over,today)=>review_production(product(),c,'unit',base(c,over),today).reasons.filter(r=>r.includes('로트'));
 const TODAY='2026-12-09';
@@ -42,7 +42,7 @@ test('프랑스 LOT: 끄면 일·월이 있는 유효한 기한일 때만 생략
 });
 test('싱가포르 LOT: 2026-01-30부터 의무 — 끄면 대체 표시 확인이 있을 때만 생략 가능, 시행일 전에는 의무 사유 없음',()=>{
  assert.equal(sg_lot_mandatory_from,'2026-01-30');
- assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('LOT 번호 미입력')&&x.includes('2026-01-30')&&x.includes('LOT 식별 표시')));
+ assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('LOT 번호 미입력')&&x.includes('제4항(da)')&&!x.includes('부터')&&x.includes('LOT 식별 표시')));
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false,lot_alternative:true},TODAY),[],'대체 표시 확인 → 생략 가능');
  assert.ok(lot_reasons('sg',{lot_enabled:false,lot_alternative:false},TODAY).length>0);
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false},'2026-01-29'),[],'시행일 전');
@@ -73,7 +73,7 @@ test('조건 미충족은 "라벨 필수 사항 확인 필요" 입력 오류로 
 });
 test('표시하지 않는 항목은 미리보기·PDF에서 제외된다(소스 검사) · 화면에 국가별 안내와 SG 대체 표시 확인이 있다',()=>{
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes("context?.manufactured_enabled===false?['production_date']")&&ws.includes("context?.lot_enabled===false?['lot']"));
+ assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date',")&&ws.includes("context?.lot_enabled===false?['lot']"));
  const form=src('components/production_form.tsx');
  assert.ok(form.includes('lot_alternative')&&form.includes('Directive 2011/91/EU'));
  // 12/9 문구 확정(박진혁): SG 체크박스·안내 문구, 별도 입력란 없음(체크만)

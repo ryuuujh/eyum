@@ -1,5 +1,5 @@
 import type { MappedProduct } from '../adapters/product_api';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
 
 const keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
@@ -22,6 +22,15 @@ const kind_of = (c: MappedProduct['components'][number]): Kind => {
   return 'mismatch';
 };
 const to_base = (c: MappedProduct['components'][number]) => c.amount * c.quantity * (c.unit === 'kg' || c.unit === 'L' ? 1000 : 1);   // g 또는 mL
+// 2026-12-10(최유진): EU 에너지는 부속서 XIV 환산계수(지방 37·탄수화물 17·단백질 17·식이섬유 8·폴리올 10·알코올 29·유기산 13 kJ/g)로 계산한다.
+// 제품 관리 영양자료에는 폴리올·알코올·유기산 양이 없다. 원재료 이름에 폴리올·알코올이 보이면 그 양을 모르므로 EU 에너지·탄수화물을 계산하지 않고 보류한다.
+const energy_unknown_terms = ['말티톨','소르비톨','솔비톨','자일리톨','에리스리톨','이소말트','락티톨','만니톨','폴리글리시톨','주정','에탄올','알코올','청주','소주','맛술','미림','와인','맥주','maltitol','sorbitol','xylitol','erythritol','isomalt','lactitol','mannitol','polyglycitol','ethanol','alcohol','mirin','wine','beer','sake'];
+export function energy_unknown_ingredients(product: MappedProduct): string[] {
+  const out: string[] = [];
+  const walk = (items: MappedProduct['components'][number]['ingredients']) => items.forEach(i => { const name = `${i.name} ${i.name_en ?? ''}`.toLowerCase(); const hit = energy_unknown_terms.find(t => name.includes(t)); if (hit) out.push(`${i.name}(${hit})`); walk(i.children); });
+  product.components.forEach(c => walk(c.ingredients));
+  return [...new Set(out)];
+}
 export function review_nutrition(product: MappedProduct) {
   const reasons: string[] = [];
   const differences: string[] = [];
@@ -55,7 +64,7 @@ export function review_nutrition(product: MappedProduct) {
   const held = Array.isArray(ref.heldReasons) ? (ref.heldReasons as string[]).filter(r => !(volume && /실중량이 없어 100g당 계산 보류/.test(r))) : [];
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
-  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, reasons: [...new Set(reasons)], differences, display_ready: false as const };
+  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, energy_unknown: energy_unknown_ingredients(product), reasons: [...new Set(reasons)], differences, display_ready: false as const };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
@@ -76,9 +85,9 @@ export function review_nutrition(product: MappedProduct) {
   const energy_kj_estimate = per100g.kcal === null ? null : per100g.kcal * 4.184;
   const salt_g_reference = per100g.sodium_mg === null ? null : per100g.sodium_mg * 0.0025;
   const eu = ref.eu as Record<string,unknown> | null;
-  if (!volume && energy_kj_estimate !== null && (!valid(eu?.kj) || !near(round(energy_kj_estimate,0),eu.kj,1e-8))) differences.push('eu.kj');
+  // 2026-12-10(최유진): EU 열량은 nutrition_label이 부속서 XIV 환산계수로 직접 계산한다. 제품 관리 eu.kj(kcal×4.184)는 라벨에 쓰지 않으므로 대조하지 않는다.
   if (!volume && salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
   // 12/8(발견 사항 22): 제품 관리가 전달한 kJ(nutrition.eu.kj)가 kcal 기준 재계산(kcal × 4.184, 반올림)과 일치할 때만 FR 영양표 에너지에 kJ를 함께 표시한다. 원자료에 kJ가 없거나 어긋나면(차이 'eu.kj') 값을 만들어 내지 않는다.
-  const energy_kj_supplied = !volume && valid(eu?.kj) && !differences.includes('eu.kj') ? eu.kj : null;
-  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, reasons, differences, display_ready: false as const };
+  const energy_kj_supplied = !volume && valid(eu?.kj) ? eu.kj : null;   // 참고값(라벨에 쓰지 않음)
+  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, energy_unknown: energy_unknown_ingredients(product), reasons, differences, display_ready: false as const };
 }

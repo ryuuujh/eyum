@@ -13,8 +13,6 @@ import {label_review_result} from '../services/review_display.ts';
 import {row_untranslated,row_parts,row_tip} from '../services/meaning_display.ts';
 import {review_nutrition} from '../services/nutrition_review.ts';
 import {review_nutrition_label} from '../services/nutrition_label.ts';
-import {label_sheet_rows} from '../services/label_export.ts';
-import {review_text} from '../services/pdf_review.ts';
 import {run_save} from '../services/save_session.ts';
 import {work_status} from '../home_work_items.ts';
 import {local_work_repository} from '../services/work_repository.ts';
@@ -89,7 +87,7 @@ test('49 임시저장은 유지되고 최종 저장만 막히며 저장소·HOME
  assert.equal(work_status('temp'),'in_progress');assert.equal(work_status('final'),'completed','HOME 완료는 최종 저장 행에만 근거(기존 연동 경로)');
  const m=new Map(),local=local_work_repository(create_work_store({getItem:x=>m.get(x)??null,setItem:(x,v)=>m.set(x,v)},()=>'w1'));const sv=await local.save('temp',info,a.original,a.output(),NOW,undefined,null);assert.equal(sv.ok,true);
  await local.open(sv.work.id);assert.equal(allergen_summary(p,'sg',null).unresolved.length,2,'복원 뒤에도 저장본이 아니라 최신 제품 원자료로 재평가');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_summary(selected,country_code,ai_result).unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts}'),'화면 연결(소스 검사)');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_summary(selected,country_code,ai_result).unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required}'),'화면 연결(소스 검사)');
 });
 test('49 기존 정책 유지: 다른 알레르기 확인 필요(교차접촉 미확인 등)는 여전히 최종 저장을 막지 않고, 의심 후보가 없으면 차단 사유가 없다',()=>{
  const clean=mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour')];});const {s,blockers}=gate(clean,'sg','Contains: sesame.');assert.equal(s.unresolved.length,0);assert.ok(!blockers.some(x=>x.id==='allergen_suspected'));
@@ -134,8 +132,8 @@ test('50 후보를 만들지 않는 경우: 일부 영문명 누락·공란·한
 test('50 다른 정보 보존·AI와의 관계: 알레르기 등록값은 영문 후보와 무관하게 그대로이고, 나중에 AI 결과가 오면 기존 AI 합성으로 대체되며(영문명 유지), 원산지·알레르기 원문은 지워지지 않는다',()=>{
  const p=eleven(r=>{r.components[2].ingredients[0].allergens=['대두','밀'];});const d=fresh(p,'sg');
  const q=build_ai_request(p,'sg'),ai={country:'sg',model:'mock',prompt_version:'v',schema_version:'v',problems:[],texts:q.texts.map(t=>({id:t.id,source:t.source,source_lang:t.source_lang,text:'Store in a cool dry place.',back_ko:t.source,uncertain:false,conflict:false,note:''})),components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:'Comp-'+x.ref,name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:'AI-'+i.path,origin_text:i.origin?'Domestic':null,back_ko:'역-'+i.name,groups:[],uncertain:false,conflict:false,note:''}))}))};
- const after=apply_ai_result(p,d,ai),r=row(after,'ingredients');assert.ok(r.text.includes('Soy sauce (Domestic)')&&r.text.includes('Comp-')&&!/[가-힣]/.test(r.text),'AI가 오면 구성품명·원산지까지 영어로, 원재료는 등록 영문명 유지');assert.equal(row_untranslated(r,'sg'),false);
- const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'Contains: soybean, cereals containing gluten.','등록 알레르기 줄은 영문 원재료 후보와 무관하게 그대로(12/10: AI 없이 현지어 문구로 변환)');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
+ const after=apply_ai_result(p,d,ai),r=row(after,'ingredients');/*2026-12-10(2단계): SG 원재료 목록에 등록 알레르기 이름(식품규정 5(4)(b)(vii)) — Soy sauce에 soy는 이미 있고 wheat만 덧붙음*/assert.ok(r.text.includes('Soy sauce (wheat) (Domestic)')&&r.text.includes('Comp-')&&!/[가-힣]/.test(r.text),'AI가 오면 구성품명·원산지까지 영어로, 원재료는 등록 영문명 유지');assert.equal(row_untranslated(r,'sg'),false);
+ const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'Contains: soybean, wheat.','등록 알레르기 줄은 영문 원재료 후보와 무관하게 그대로(2026-12-10: 곡류는 구체 이름 wheat)');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
 });
 
 // ───── 51: 액상 100 mL 영양표 ─────
@@ -151,18 +149,20 @@ test('51 0.5 L 완제품 / 100 mL 영양정보: 수정 전에는 머리가 "100 
   const p=liquid(),res=review_nutrition(p),n=review_nutrition_label(res,c,'unit');
   assert.equal(res.basis,'100mL');assert.equal(res.volume_ml,500);assert.equal(res.weight_g,null,'질량으로 환산하지 않음');assert.deepEqual(res.differences,[]);
   assert.equal(n.basis,'100 mL');
-  const energy=n.rows.find(r=>r.key==='energy').value;assert.equal(energy,'120 kcal','kJ는 원자료에 없어 만들지 않음(질량 기준 kJ 계산과 별개)');
+  // 2026-12-10: FR 에너지는 부속서 XIV로 다시 계산(37×4+17×(20−1)+17×3+8×1=530 kJ, 9×4+4×19+4×3+2×1=126 kcal). SG는 1회 제공량 자료가 없어 보류.
+  const want=c==='fr'?'530 kJ / 126 kcal':'120 kcal (502 kJ)';   // 2026-12-12: SG도 100 mL 기준 표시(Twelfth Schedule, 1회 제공량 불필요)
+  const energy=n.rows.find(r=>r.key==='energy').value;assert.equal(energy,want);
   assert.equal(n.rows.find(r=>r.key==='fat_g').value,c==='fr'?'4,0 g':'4.0 g');
+  if(c==='fr')assert.equal(n.rows.find(r=>r.key==='carb_g').value,'19 g','Glucides = 탄수화물 − 식이섬유');else assert.ok(n.reasons.some(x=>x.includes('Nutri-Grade'))&&!n.display_ready,'100 mL(음료)는 Nutri-Grade 확인 사유로 검토용: '+n.reasons.join('|'));
   assert.ok(!n.reasons.some(x=>/질량 기준|총 질량|100g당 계산 보류/.test(x)),'보류 사유 없음: '+n.reasons.join('|'));
-  const a=ctx(p,c,'unit'),out=a.output();assert.equal(out.nutrition.basis,'100 mL');assert.equal(out.nutrition.rows.find(r=>r.key==='energy').value,'120 kcal');
-  assert.ok(review_text(out).some(l=>l.includes('100 mL')),'검토 PDF');assert.equal(label_sheet_rows(out.draft.rows,out.nutrition,{product_name:'x',country:c,pack:'unit',area:null,now:NOW}).nutrition_title.includes('100 mL'),true,'엑셀·실규격 PDF 입력');
+  const a=ctx(p,c,'unit'),out=a.output();assert.equal(out.nutrition.basis,'100 mL');assert.equal(out.nutrition.rows.find(r=>r.key==='energy').value,want);
   const m=new Map(),repo=local_work_repository(create_work_store({getItem:x=>m.get(x)??null,setItem:(x,v)=>m.set(x,v)},()=>'w1'));
-  const s=await repo.save('temp',info,a.original,out,NOW,undefined,null);assert.equal(s.ok,true);const back=(await repo.open(s.work.id)).saved.current.nutrition;assert.equal(back.basis,'100 mL');assert.equal(back.rows.find(r=>r.key==='energy').value,'120 kcal','저장 복원 뒤 기준 단위 유지');
+  const s=await repo.save('temp',info,a.original,out,NOW,undefined,null);assert.equal(s.ok,true);const back=(await repo.open(s.work.id)).saved.current.nutrition;assert.equal(back.basis,'100 mL');assert.equal(back.rows.find(r=>r.key==='energy').value,want,'저장 복원 뒤 기준 단위 유지');
  }
  // 제품 관리 영양 보류 사유("100g당 환산 보류")는 부피 기준에서 정상이라 라벨 보류 사유로 올리지 않는다
  assert.ok(!liquid().nutrition.held_reasons.some(x=>x.includes('100g당')),'매퍼 보류 사유');
  // 같은 값의 500 mL 표기(단위 mL)도 같은 결과
- const ml=liquid(r=>{conf(r,'product.net_content_value',{value:500,unit:'mL'});r.packs.unit.net_content=500;r.packs.unit.net_unit='mL';});assert.equal(review_nutrition_label(review_nutrition(ml),'sg','unit').rows.find(r=>r.key==='energy').value,'120 kcal');
+ const ml=liquid(r=>{conf(r,'product.net_content_value',{value:500,unit:'mL'});r.packs.unit.net_content=500;r.packs.unit.net_unit='mL';});assert.equal(review_nutrition_label(review_nutrition(ml),'fr','unit').rows.find(r=>r.key==='energy').value,'530 kJ / 126 kcal');
 });
 test('51 보류 사유를 정확히 표시한다: 단위와 영양 기준 불일치·질량/부피 혼합·밀도 없이 환산하지 않음·내용량 단위·영양정보 미등록·원자료 합계 불일치 — 값은 0이 아니라 비운다',()=>{
  const held=(p,c='sg')=>{const n=review_nutrition_label(review_nutrition(p),c,'unit');assert.ok(n.rows.every(r=>r.value===null),'확인되지 않은 값은 비움(0 아님)');return n;};
@@ -176,11 +176,12 @@ test('51 보류 사유를 정확히 표시한다: 단위와 영양 기준 불일
  assert.equal(nul.rows.find(r=>r.key==='fiber_g')?.value??null,null,'미확인 값은 0이 아니라 비움');assert.ok(!nul.rows.some(r=>r.value==='0 g'&&r.key==='fiber_g'));
  assert.ok(nul.reasons.some(x=>x.includes('미확인 영양성분')),'미확인 영양성분 사유 표시');
 });
-test('51 기존 고형 100 g 표시·FR kJ/kcal은 그대로다(질량 기준 구성품 + g 내용량)',()=>{
+test('51 기존 고형 100 g 표시·FR kJ/kcal(2026-12-10: 부속서 XIV 재계산)(질량 기준 구성품 + g 내용량)',()=>{
  const mapped=()=>map_product(validate_product(base()));
- const complete=()=>{const p=mapped();p.components=p.components.slice(0,1);const c=p.components[0];c.amount=50;c.quantity=2;c.unit='g';c.nutrition.basis='100g';c.nutrition_source_confirmed=true;c.nutrition.values.kcal=200;c.nutrition.values.sodium_mg=400;c.nutrition.values.sugar_g=0;c.nutrition.values.fiber_g=null;p.net_content.confirmed={value:100,unit:'g'};p.source.nutrition.heldReasons=[];p.source.nutrition.total={...c.nutrition.values};p.source.nutrition.per100g={...c.nutrition.values};p.source.nutrition.totalWeightG=100;p.source.nutrition.eu={kj:837,salt_g:1};return p;};
+ const complete=()=>{const p=mapped();p.components=p.components.slice(0,1);const c=p.components[0];c.amount=50;c.quantity=2;c.unit='g';c.nutrition.basis='100g';c.nutrition_source_confirmed=true;c.nutrition.values.kcal=200;c.nutrition.values.sodium_mg=400;c.nutrition.values.sugar_g=0;c.nutrition.values.fiber_g=0;p.net_content.confirmed={value:100,unit:'g'};p.source.nutrition.heldReasons=[];p.source.nutrition.total={...c.nutrition.values};p.source.nutrition.per100g={...c.nutrition.values};p.source.nutrition.totalWeightG=100;p.source.nutrition.eu={kj:837,salt_g:1};return p;};
  const r=review_nutrition(complete());assert.equal(r.basis,'100g');assert.equal(r.weight_g,100);assert.equal(r.volume_ml,null);
- assert.equal(review_nutrition_label(r,'fr','unit').basis,'100 g');assert.equal(review_nutrition_label(r,'fr','unit').rows.find(x=>x.key==='energy').value,'837 kJ / 200 kcal');assert.equal(review_nutrition_label(r,'sg','unit').rows.find(x=>x.key==='energy').value,'200 kcal');
+ assert.equal(review_nutrition_label(r,'fr','unit').basis,'100 g');// 원자료 kcal(200)·eu.kj(837=200×4.184)가 아니라 37×0.7+17×44.5+17×4.6=860.6 kJ, 9×0.7+4×44.5+4×4.6=202.7 kcal. SG는 제공량 자료가 없어 보류.
+ assert.equal(review_nutrition_label(r,'fr','unit').rows.find(x=>x.key==='energy').value,'861 kJ / 203 kcal');assert.equal(review_nutrition_label(r,'sg','unit').rows.find(x=>x.key==='energy').value,'200 kcal (837 kJ)','2026-12-12: SG 100 g 기준 표시');
  // 부피 기준에서 질량 값(totalWeightG 등) 대조는 적용하지 않지만 고형은 그대로 대조한다
  const bad=complete();bad.source.nutrition.totalWeightG=90;assert.ok(review_nutrition(bad).differences.includes('totalWeightG'));
 });
