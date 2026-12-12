@@ -116,14 +116,14 @@ test('실패: 요청 실패·PDF 링크 없음은 그 출처만 unreadable, 이�
   assert.equal(compare_snapshot(law_watch_sources[2], null, base.sfa_consultation).length, 0);
 });
 
-test('서버 연결: server-only · 일반 요청(브라우저 흉내 없음) · unpdf 쪽별 글자 · SHA-256 · 아직 어디서도 부르지 않음(예약 실행·DB·알림 미정)', () => {
+test('서버 연결: server-only · 일반 요청(브라우저 흉내 없음) · unpdf 쪽별 글자 · SHA-256 · DB 저장 파일(law_watch_store.ts)만 부름(2026-12-12 §104)', () => {
   const src = readFileSync(new URL('../server/law_watch_server.ts', import.meta.url), 'utf8');
   assert.match(src, /^import 'server-only';/m);
   assert.ok(!/user-agent/i.test(src), 'User-Agent를 바꾸지 않는다');
   assert.match(src, /mergePages: false/);
   assert.match(src, /createHash\('sha256'\)/);
   const root = new URL('../../../', import.meta.url);
-  const users = readdirSync(root, { recursive: true }).filter(f => /\.(ts|tsx)$/.test(f) && !/law_watch_(server|core)\.ts$/.test(f))
+  const users = readdirSync(root, { recursive: true }).filter(f => /\.(ts|tsx)$/.test(f) && !/law_watch_(fr_)?(server|core)\.ts$/.test(f))
     .filter(f => readFileSync(new URL(f, root), 'utf8').includes('law_watch_server'));
-  assert.deepEqual(users, [], '연결 전(미정)');
+  assert.deepEqual(users.map(f => f.replaceAll('\\', '/')), ['features/labels/server/law_watch_store.ts'], '실행은 DB 저장 파일을 거쳐서만');
 });

@@ -1,11 +1,13 @@
 import type { map_product } from '../adapters/product_mapper';
 import type { LabelCountry, LabelPack } from './label_generator';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { eu_doc, eurlex_txt, source_urls } from './source_urls.ts';
 // 일반 표시 검토만 지원한다. 품목별 의무, 예외, 법적 승인 및 최신성 자동 판정은 하지 않는다.
 // 2026-12-10(최유진, 2단계): 조항 번호를 공식 원문과 대조했다 — EUR-Lex 1169/2011 통합본(2025-04-01), 싱가포르 식품규정 SSO 현행본(2026-12-10, S 92/2025 개정 포함).
 //  SG 5(4)(e)는 현지 수입자 이름·주소와 원산지를 한 항목에서 함께 요구한다(A06·A08 모두 맞음). 8A=영양정보 패널(영양 강조 시), 184C=Nutri-Grade 음료 영양정보, 10=기한 표시(Second Schedule)는 원문에 있음.
 export const regulation_sources = {
-  fr: 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02011R1169-20250401',
-  sg: 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food',
+  fr: eurlex_txt(eu_doc.eu_1169_consolidated),
+  sg: source_urls.sfa_labelling_page,
 };
 export type ReviewStatus = 'input_present' | 'input_needed' | 'review';
 export function review_regulations(product: ReturnType<typeof map_product>, country: LabelCountry, pack: LabelPack) {

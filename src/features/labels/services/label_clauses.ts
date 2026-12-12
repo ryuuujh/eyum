@@ -45,7 +45,8 @@ export type RowClause = { ref: string; summary: string };
 // (같은 날 담당자 요청 "법령 버튼 말고 그냥 제목 확인 버튼 맨 위에 넣어줘"). 출처 링크는 [출처↗](basis_links).
 // 줄 연결(refs)은 기록으로 남기고, 줄 팝업에서만 뺀다. 포괄 조항만 연결된 줄은 줄 팝업이 없다.
 export const sheet_clause_refs: Record<LabelCountry, string[]> = { fr: ['Article 9'], sg: ['Regulation 5'] };
-export const sheet_clause_basis: Record<LabelCountry, string> = { fr: 'EU 1169/2011 제9조', sg: '싱가포르 식품규정 5' };
+// 2026-12-12(FR 출처 정리 §101): FR 제품명 [확인] 맨 위에 핵심 묶음(법령 · 집행위 해설 · DGCCRF 요약)을 한 번에 보인다.
+export const sheet_clause_basis: Record<LabelCountry, string> = { fr: 'EU 1169/2011 제9조 · 집행위 Q&A 고시 · DGCCRF 표시 안내', sg: '싱가포르 식품규정 5' };
 function clause_of(country: LabelCountry, ref: string): RowClause[] {
   const list = (clause_catalog as Record<LabelCountry, readonly { ref: string; summary_ko: string }[]>)[country];
   const c = list.find(x => x.ref === ref);

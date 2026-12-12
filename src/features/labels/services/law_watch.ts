@@ -9,9 +9,12 @@
 // - 이 파일은 순수 계산(문서 읽기·비교)만 한다. 내려받기·지문 계산은 server/law_watch_core.ts, 저장(DB)·월 1회 실행·HOME 알림은 DB·개발환경 담당과 협의 후(미정).
 // - 첫 실행(이전 기록 없음)은 기준만 남기고 알리지 않는다. 자동 반영은 없다 — 알림을 받으면 개발 담당이 바뀐 내용을 읽고 라벨 규칙을 고친다.
 
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { source_urls } from './source_urls.ts';
+
 export const law_watch_interval_days = 30;
-const SFA_LABELLING_PAGE = 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food';
-const SFA_CONSULTATION_PAGE = 'https://www.sfa.gov.sg/public-consultation/proposed-amendments-to-legislation';
+const SFA_LABELLING_PAGE = source_urls.sfa_labelling_page;
+const SFA_CONSULTATION_PAGE = source_urls.sfa_consultation_page;
 
 export type LawWatchSourceId = 'sfa_label_guide' | 'sfa_briefing' | 'sfa_consultation';
 export type LawWatchSource = { id: LawWatchSourceId; country: 'sg'; label: string; page_url: string; kind: 'pdf' | 'page'; link_label?: RegExp };

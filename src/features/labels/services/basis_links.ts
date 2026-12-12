@@ -6,24 +6,36 @@
 //  - SSO 식품규정: 규정은 Part별로 나눠 열린다(ProvIds). 5·8A·10·10A는 Part III, 79·151A·184C는 Part IV에서 pr{번호}- 확인.
 //    세부 항 id(예: 5(4)(b)(iv) = pr5-ps4-p1b-p2iv-)도 있지만 SSO가 열 때 규정 단위(pr{번호}-)로만 스크롤해 줘서(직접 확인: #pr10-·#pr151A-는 그 위치로,
 //    #pr5-ps4-p1b-p2iv-는 맨 위에 머묾) 모두 규정 위치까지 연결한다. 5(4)(b)(iv)처럼 세부 항은 규정 5에서 조금 내려 읽는다.
-//  - Légifrance는 자동 열람을 막아 조항 id를 확인하지 못했다 → 법령 확인 기록에 쓰는 R412 절(section) 주소로.
+//  - Légifrance는 자동 열람을 막아 조항 id를 확인하지 못했다 → 법령 확인 기록에 쓰는 R412 절(section) 주소로(2026-12-12 Légifrance API로 제2절 …816 확인).
 //  - SFA 라벨 가이드, HPB 영양표시 가이드는 안내 페이지, SFA 개정 브리핑은 PDF(문서 안 위치 없음).
+// 주소 자체는 source_urls.ts 한 곳에만 둔다(2026-12-12). 여기서는 근거 문구 → 주소·조항 위치만 정한다.
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { eu_doc, eurlex_html, source_urls } from './source_urls.ts';
 export type BasisPart = { text: string; href: string | null };
 
-const EU1169 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02011R1169-20250401';
-const R1333 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32008R1333';
-const D89 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:31989L0108';
+const EU1169 = eurlex_html(eu_doc.eu_1169_consolidated);
+const R1333 = eurlex_html(eu_doc.eu_1333);
+const D89 = eurlex_html(eu_doc.eu_89_108);
 // 규칙 828/2014(글루텐 무함유·저함유 표시): 부속서 id anx_1 확인(2026-12-12).
-const R828 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32014R0828';
+const R828 = eurlex_html(eu_doc.eu_828);
 // 규칙 1924/2006(영양·건강 강조 표시): 문서 열림 확인(2026-12-12).
-const R1924 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32006R1924';
-const SSO = 'https://sso.agc.gov.sg/SL/SFA1973-RG1';
-const LEGIFRANCE_R412 = 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032807810/';
-const SFA_GUIDE = 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food';
+const R1924 = eurlex_html(eu_doc.eu_1924);
+const SSO = source_urls.sg_food_regulations;
+// 2026-12-12: 장 전체(…810) 대신 표시 조항만 모은 제2절(…816, R412-2~R412-10·D412-7-1)로. R412-18은 제4절이라 조항 주소로 바로 연다(Légifrance API 목차로 확인).
+const LEGIFRANCE_R412 = source_urls.fr_consumer_code_label_section;
+const LEGIFRANCE_R412_18 = source_urls.fr_r412_18;
+const SFA_GUIDE = source_urls.sfa_labelling_page;
 // 2026-12-12: 예전 안내 페이지 주소가 404가 됐다. SFA 표시 요건 페이지(SFA_GUIDE)에 "Briefing Deck for Amendments to Labelling Requirements for Prepacked Food" PDF로 옮겨져 있어 그 PDF 주소로 바꿨다.
 // SFA가 PDF를 새로 올리면 주소(asset id)가 바뀔 수 있다 → 월 1회 자동 확인(law_watch.ts)이 페이지의 PDF 주소 변경도 알린다.
-const SFA_AMEND = 'https://www.sfa.gov.sg/api/assets/6a989757-2d83-4ba9-8fac-9e0e543beffe';
-const HPB = 'https://www.hpb.gov.sg/healthy-living/food-and-beverage/nutrition-labelling-and-claims/';
+const SFA_AMEND = source_urls.sfa_amendment_briefing;
+const HPB = source_urls.hpb_nutrition_labelling;
+// 2026-12-12(FR 출처 정리 §101): 집행위 공식 해설 고시·주원료 원산지 시행규칙·DGCCRF 안내. EUR-Lex 원문은 이날 브라우저로 열어 제목·판본 확인(문서 안 위치 없음 → 문서 첫머리).
+const EC_QA = eurlex_html(eu_doc.ec_qa);
+const EC_ALLERGEN = eurlex_html(eu_doc.ec_allergen);
+const EC_QUID = eurlex_html(eu_doc.ec_quid);
+const EC_ORIGIN = eurlex_html(eu_doc.ec_origin);
+const R775 = eurlex_html(eu_doc.eu_2018_775);
+const DGCCRF = source_urls.dgccrf_labelling;
 
 // 확인한 규정 → SSO Part. 목록에 없는 규정은 위치 없이 규정 전체 주소.
 // 250B(글루텐 프리)는 Part IV에서 pr250B- 확인(2026-12-12). 9·9A·9B(금지 표현)는 Part III 본문에 있음 확인(2026-12-12).
@@ -44,6 +56,12 @@ export function basis_links(basis: string): BasisPart[] {
     if (/^SFA 라벨 가이드/.test(t)) { doc = null; return { text, href: SFA_GUIDE }; }
     if (/^SFA 개정 브리핑/.test(t)) { doc = null; return { text, href: SFA_AMEND }; }
     if (/^HPB 영양표시 가이드/.test(t)) { doc = null; return { text, href: HPB }; }
+    if (/^집행위 Q&A 고시/.test(t)) { doc = null; return { text, href: EC_QA }; }
+    if (/^집행위 알레르기 고시/.test(t)) { doc = null; return { text, href: EC_ALLERGEN }; }
+    if (/^집행위 QUID 고시/.test(t)) { doc = null; return { text, href: EC_QUID }; }
+    if (/^집행위 주원료 원산지 고시/.test(t)) { doc = null; return { text, href: EC_ORIGIN }; }
+    if (/^(?:시행)?규칙 2018\/775/.test(t)) { doc = null; return { text, href: R775 }; }
+    if (/^DGCCRF/.test(t)) { doc = null; return { text, href: DGCCRF }; }
     if (/1169\/2011/.test(t)) doc = 'eu1169';
     else if (/1333\/2008/.test(t)) doc = 'r1333';
     else if (/89\/108\/EEC/.test(t)) doc = 'd89';
@@ -57,7 +75,7 @@ export function basis_links(basis: string): BasisPart[] {
     if (doc === 'd89') return { text, href: D89 };
     if (doc === 'r1924') return { text, href: R1924 };
     if (doc === 'r828') return { text, href: /부속서/.test(t) ? `${R828}#anx_1` : R828 };
-    if (doc === 'fr') return { text, href: LEGIFRANCE_R412 };
+    if (doc === 'fr') return { text, href: /R412-18\b/.test(t) ? LEGIFRANCE_R412_18 : LEGIFRANCE_R412 };
     // Second Schedule(기한 표시 대상 식품 목록): ProvIds=Sc2- 로 그 부칙만 열리는 것을 2026-12-12 확인.
     if (doc === 'sg' && /Second Schedule/.test(t)) return { text, href: `${SSO}?ProvIds=Sc2-` };
     if (doc === 'sg') { const reg = /^(?:싱가포르 )?(?:식품규정 )?(\d+[A-Z]?)/.exec(t); return { text, href: reg ? sso(reg[1]) : SSO }; }

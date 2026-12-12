@@ -66,7 +66,7 @@ function ingredient_names_check(country: LabelCountry): OutputCheck {
     ? { id: 'fr_ingredient_names', title: '원재료 순서·이름', required: true,
       label: '원재료: 제조 시 투입 무게가 많은 순서로 기재(넣은 물 포함) · 첨가물: 기능명 + 이름 또는 E 번호로 기재(예: "acidifiant : acide citrique", "acidifiant : E330") · 다르면 제품 관리 원재료 또는 미리보기에서 수정',
       note: '넣은 물: 완제품 무게 기준 순서, 완제품 무게의 5% 이하면 생략 가능(고기·생선·조개류 등 제외) · 일반 명칭: 부속서 VII Part B 범주명만 사용 가능 · 식물성 기름: 식물 이름 병기(예: huile végétale (colza))',
-      basis: 'EU 1169/2011 제18조 · 부속서 VII Part A·B·C' }
+      basis: 'EU 1169/2011 제18조 · 부속서 VII Part A·B·C · DGCCRF 표시 안내' }
     : { id: 'sg_ingredient_names', title: '원재료 순서·이름', required: true,
     label: '원재료: 제조 시 투입 무게가 많은 순서로, 실제 이름으로 기재 · 첨가물: 화학명(예: citric acid) 또는 INS 번호(예: INS 330)로 기재 · 다르면 제품 관리 원재료 또는 미리보기에서 수정',
     note: '일반 명칭(vegetable oil·sugar·emulsifier·colouring 등): 식품규정 First Schedule 명칭만 실제 이름·번호 대신 사용 가능 · 예: "emulsifier (INS 322(i)), citric acid (INS 330)" 또는 "emulsifier, INS 330"',
@@ -157,7 +157,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   if (country === 'fr') {
     // 한국 "소비기한"은 EU "use by"(DLC)와 같은 개념이 아니다. EU는 미생물학적으로 쉽게 상해 곧 위험해지는 식품만 DLC, 나머지는 DDM.
     // 실제 프랑스 라벨 3종 모두 DDM("À consommer de préférence avant …"). 선택 전에는 기한 줄을 만들지 않는다(label_output).
-    const basis = 'EU 1169/2011 제24조 제1항 · 부속서 X · 프랑스 소비법 R412-9';
+    const basis = 'EU 1169/2011 제24조 제1항 · 부속서 X · 프랑스 소비법 R412-9 · DGCCRF 표시 안내';
     out.push({ id: 'fr_date_ddm', group: 'fr_date_kind', title: '프랑스 기한 종류(DDM·DLC) 선택', required: true, basis,
       label: 'DDM "À consommer de préférence avant le" · 일반 식품(상온·냉동 등) · 한국 소비기한 제품 대부분 해당',
       note: '예: 상온 떡·과자·소스, 냉동 떡볶이' });
@@ -168,7 +168,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
     out.push({ id: 'fr_quid', title: '원재료 함량(%) 표시(QUID)', required: true,
       label: '제품명에 나오거나 그림·문구로 강조한 원재료(예: 명칭의 "riz")의 함량(%)을 원재료 줄에 기재 · 없으면 미리보기에서 직접 추가 · 해당 원재료 없으면 해당 없음 확인 후 체크',
       note: '표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "gâteaux de riz 65 %"',
-      basis: 'EU 1169/2011 제22조 · 부속서 VIII' });
+      basis: 'EU 1169/2011 제22조 · 부속서 VIII · 집행위 QUID 고시' });
     if (ctx.frozen) out.push({ id: 'fr_quick_frozen', title: '급속냉동(surgelé) 표시', required: true,
       label: '급속냉동 제품: 명칭에 "surgelé" 기재 · 소비자 보관 기간·보관 온도(또는 냉동고 등급) 기재 · "Ne pas recongeler après décongélation" 기재 · 해동 판매 시 "décongelé" 기재 · 급속냉동 아니면 확인 후 체크',
       note: '표기 예: "Gâteaux de riz surgelés" · "À conserver à -18 °C ou moins." · "Ne pas recongeler après décongélation."',

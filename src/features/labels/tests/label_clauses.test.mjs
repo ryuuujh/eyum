@@ -95,5 +95,5 @@ test('제품명(제목) 줄 [확인] 창 맨 위에 포괄 조항, 별도 [법�
  assert.ok(sheet.includes("law={check.key === 'product_name' && country_code ? { basis: sheet_clause_basis[country_code], clauses: sheet_clauses(country_code) } : undefined}"));
  assert.ok(sheet.indexOf('styles.check_popup_law')<sheet.indexOf('{checks.map((c, i) =>'),'체크 항목보다 위');
  assert.ok(!sheet.includes('sheet_law_btn')&&!readFileSync(new URL('../../../app/labels/labels.module.css',import.meta.url),'utf8').includes('sheet_law_btn'));
- assert.deepEqual(sheet_clause_basis,{fr:'EU 1169/2011 제9조',sg:'싱가포르 식품규정 5'});
+ assert.deepEqual(sheet_clause_basis,{fr:'EU 1169/2011 제9조 · 집행위 Q&A 고시 · DGCCRF 표시 안내',sg:'싱가포르 식품규정 5'});   // 2026-12-12 FR 핵심 묶음(§101)
 });
