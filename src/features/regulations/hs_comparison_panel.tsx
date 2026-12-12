@@ -23,7 +23,9 @@ function CandidateList({ rows, selection, priority = false }: { rows: Comparison
   return <div className={styles.hs_matrix}>
     <div className={styles.hs_columns} aria-hidden="true"><span>검토 후보</span><span>{reason_label}</span><span>규격서에서 확인할 조건</span></div>
     <ul className={styles.hs_cards}>{rows.map(row => {
-      const why = row.first_reason || (row.composition_check || priority ? row.reason : "현재 제품 정보로는 이 후보를 좁히기 어려워요.");
+      const why = row.first_reason || (priority || row.composition_check ? row.reason
+        : row.conditions?.length ? "등록된 완제품 정보만으로 이 품목에 해당하는지 판단하기 어려워요."
+        : "현재 제품 정보로는 이 후보를 좁히기 어려워요.");
       const conditions = row.composition_check || (row.status === "우선 검토"
         ? "공식 품명 전체를 완제품 규격서와 대조하세요." : row.reason);
       const name = row.short_name || row.label_ko || row.official;
@@ -38,7 +40,12 @@ function CandidateList({ rows, selection, priority = false }: { rows: Comparison
         </div>
         <div className={styles.hs_checks}>
           <strong className={styles.hs_cell_label}>규격서에서 확인할 조건</strong>
-          <ul>{conditions.split("\n").map(line => <li key={line}>{line}</li>)}</ul>
+          <ul>{row.conditions?.length
+            ? row.conditions.map(item => <li key={item.quote}>
+                {item.check_ko}
+                <span className={styles.hs_condition_quote} lang="en">{item.quote}</span>
+              </li>)
+            : conditions.split("\n").map(line => <li key={line}>{line}</li>)}</ul>
         </div>
         <div className={styles.hs_sources}>
           {row.ingredient && <p className={styles.note}>등록된 원료 · {row.ingredient}</p>}
@@ -55,8 +62,10 @@ function CandidateList({ rows, selection, priority = false }: { rows: Comparison
           <details className={styles.hs_source}>
             <summary>{row.label_ko ? "공식 품명과 참고 번역" : "공식 품명"}</summary>
             <dl>
-              <dt>영문 원문</dt><dd lang="en">{row.official}</dd>
+              <dt>영문 원문</dt><dd lang="en">{row.description || row.official}</dd>
               {row.label_ko && <><dt>한국어 참고 번역</dt><dd>{row.label_ko}</dd></>}
+              {row.description && <><dt>공식 세부 설명</dt><dd lang="en">{row.official}</dd></>}
+              {row.detail_ko && <><dt>세부 설명 참고 번역</dt><dd>{row.detail_ko}</dd></>}
             </dl>
           </details>
         </div>
@@ -77,7 +86,9 @@ export function ComparisonResult({ result, selection }: { result: Comparison; se
       <h4>먼저 대조할 후보 {first.length}개</h4>
       <p role="status"><span>최종 코드 미확정</span>전체 후보 {result.rows.length}개</p>
     </div>
-    {result.unavailable && <p>AI 응답을 받지 못했어요. 결과를 접고 다시 비교할 수 있어요.</p>}
+    {result.unavailable && <p role="status">AI 비교를 완료하지 못한 후보가 있어요. 결과를 접고 다시 비교할 수 있어요.</p>}
+    {result.rows.some(row => row.conditions?.length) &&
+      <p className={styles.note}>AI가 정리한 확인 항목은 아래 영문 원문과 함께 검토하세요. 제품이 조건을 충족하는지는 규격서에서 확인해야 해요.</p>}
     {result.imports_unavailable && <p>이 제품의 과거 수입 신고·통관 기록을 불러오지 못했어요.</p>}
     {!result.imports_unavailable && result.rows.length > 0 && !result.rows.some(row => row.customs_cases?.length) &&
       <p className={styles.note}>이 후보에 연결된 세관 결정이나 실제 수입 기록은 아직 없어요.</p>}
@@ -137,7 +148,7 @@ export function HsComparison({ country, product_code, hs6, signed_in, source_url
       aria-expanded={!!result} onClick={() => result ? set_result(null) : void compare()}>
       {loading ? "후보 비교 중…" : result ? "비교 결과 접기" : "제품 정보로 후보 비교"}
     </button>
-    {!result && <p className={styles.note}>{signed_in ? "AI가 확인된 완제품 식품유형·영문 제품명과 공식 품목표를 비교해요." : "로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요."}</p>}
+    {!result && <p className={styles.note}>{signed_in ? "AI가 확인된 완제품 식품유형·영문 제품명을 공식 품명과 대조하고, 따로 확인할 조건을 정리해요." : "로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요."}</p>}
     {error && <p role="alert">{error}</p>}
     {!result && selection.notes.length > 0 && <details className={styles.hs_source}>
       <summary>검토 중인 HS 후보 {selection.notes.length}개</summary>

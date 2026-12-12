@@ -653,6 +653,7 @@
 .hs_reason p + p { margin-top: 4px; color: var(--reg_muted); }
 .hs_checks ul { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.1em; list-style: disc; }
 .hs_checks li::marker { color: var(--reg_green); }
+.hs_condition_quote { display: block; margin: 2px 0 4px; font-size: .8rem; color: var(--reg_muted); line-height: 1.45; }
 .hs_sources { grid-column: 1 / -1; min-width: 0; }
 .hs_sources .hs_source { border: 0; }
 .hs_sources .hs_source summary { padding-top: 4px; }

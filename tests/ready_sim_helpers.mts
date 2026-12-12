@@ -153,7 +153,17 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
         },
       }),
     };
-    const rpc = async (name: string, args: { file_id: string; author_id: string; product: string; country: string }) => {
+    const rpc = async (name: string, args: Record<string, string>) => {
+      if (name === 'delete_regulation_archive_result') {
+        if (args.actor !== user) return { error: { code: '42501' } };
+        log.result_deletes.push(args.result_key);
+        if (faults.result_delete > 0) { faults.result_delete--; return { error: { code: '08006' } }; }
+        const list = tables.regulation_review_results;
+        const at = list.findIndex(row => row.id === args.result_key && (row.owner_id === user || teammate(row.owner_id)));
+        if (at >= 0) list.splice(at, 1);
+        if (faults.result_delete_lost > 0) { faults.result_delete_lost--; return { error: { code: '08006' } }; }
+        return { data: at >= 0, error: null };
+      }
       if (name === 'detach_regulation_evidence') {
         const file = tables.regulation_evidence_files.find((row) => row.id === args.file_id && row.owner_id === user);
         if (!file) return { error: { code: '42501' } };

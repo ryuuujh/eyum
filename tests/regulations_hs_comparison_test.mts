@@ -7,7 +7,8 @@ import { attach_sg_ko, lookup_sg_hs, SG_HS_FILE } from "../src/features/regulati
 import type { SharedProduct } from "../src/features/products/share.ts";
 
 const malt = attach_sg_ko([{ code: "19019020", description: "MALT EXTRACT (KGM)", unit: "KGM" }])[0];
-const malt_proposal: CandidateProposal = { code: malt.code, status: "match", condition: "identity", field: "item_name_en", quote: "MALT EXTRACT" };
+const malt_proposal: CandidateProposal = { code: malt.code, status: "match", conditions: [], field: "item_name_en",
+  product_quote: "Malt extract", quote: "MALT EXTRACT" };
 const optimistic: CompareModel = async () => [malt_proposal];
 function product(name: string, confirmed = true) {
   return {
@@ -75,7 +76,7 @@ test("FR · 실제 CN 190190 다섯 후보 순서와 Other 두 행의 서로 다
 test("FR · 다른 HS에서도 완제품 품명과 구분 조건이 일치하면 우선 검토", async () => {
   const row = { code: "04061050", description: "Example cheese", detail: "Example cheese" };
   const result = await compare_candidates(comparison_facts(product("Example cheese")), [row], async () =>
-    [{ ...malt_proposal, code: row.code, quote: row.detail }]);
+    [{ ...malt_proposal, code: row.code, product_quote: "Example cheese", quote: row.detail }]);
   assert.equal(result.rows[0].status, "우선 검토");
 });
 

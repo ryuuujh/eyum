@@ -116,7 +116,7 @@ test('단일 서류의 증빙은 준비 상태 바로 다음 칸에, SFA·COMP �
   }
 });
 
-test('팀 보관함은 작성자 스냅샷·당시 파일을 읽고 진행 중인 증빙, 저장 재시도, 삭제는 계정별로 유지한다', async () => {
+test('팀원 이력 한 건을 삭제해도 증빙과 다른 이력은 보존되고, 비팀원 이력은 삭제할 수 없다', async () => {
   const server = memory_server({ team_members: ['user-a', 'user-b'] });
   const store = (user: string) => supabase_review_store(server.client_for(user), user);
   const a = store('user-a'), b = store('user-b'), guest = store('nonmember');
@@ -153,11 +153,16 @@ test('팀 보관함은 작성자 스냅샷·당시 파일을 읽고 진행 중�
   assert.equal(await b.open_evidence(ref.id, scope), null);
   assert.equal(await b.open_evidence(ref.id, { ...saved_scope, country: 'fr' }), null);
   assert.equal(await b.open_evidence(ref.id, { ...saved_scope, product_code: 'other' }), null);
+  assert.equal(await guest.delete_result(first.id), false);
+  assert.equal(await b.delete_result(external.id), false);
+  assert.equal(await b.delete_result(first.id), true);
   assert.equal(await b.delete_result(first.id), false);
+  assert.equal(await a.get_result(first.id), null);
+  assert.equal((await b.get_result(second.id))?.title, 'B의 저장본');
+  assert.equal(server.read_signed((await a.open_evidence(ref.id, scope))!), 'A 원본');
   assert.equal(await b.get_result(external.id), null);
   assert.deepEqual((await guest.list_results()).map((row) => row.id), [external.id]);
   assert.equal(await guest.open_evidence(ref.id, saved_scope), null);
-  assert.equal((await a.get_result(first.id))?.title, 'A의 저장본');
 });
 
 test('1. 제품 A 싱가포르 CI에 첨부 → 재접속 → 같은 파일 열기. 제품 B·프랑스 CI·다른 계정은 접근 불가', async () => {

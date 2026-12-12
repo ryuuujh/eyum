@@ -233,10 +233,10 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       },
     );
   }
-  // 상세·목록 행 공통 삭제(본인 이력만: storage.ts delete_result + DB 권한·RLS)
+  // 삭제 시점의 본인·팀 권한은 DB에서 다시 확인한다.
   function remove(summary: ResultSummary) {
     const id = summary.id;
-    if (account.mode !== "ready" || summary.owner_id !== account.user_id || removals[id] === "deleting") return;
+    if (account.mode !== "ready" || removals[id] === "deleting") return;
     waiting.current.add(id);
     set_removal(id, "deleting");
     const ticket = sync.current.begin_delete();
@@ -315,7 +315,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
             onClick={() => print(detail.summary, detail.snapshot)}>PDF 출력</button>}
-          {detail.status !== "loading" && detail.summary.owner_id === account.user_id && <button type="button" className={styles.history_delete} data-history-delete
+          {(detail.status === "ready" || (detail.status !== "loading" && detail.summary.owner_id === account.user_id)) && <button type="button" className={styles.history_delete} data-history-delete
             disabled={removal === "deleting"} onClick={() => ask_delete(detail.summary.id)}>{delete_texts.button}</button>}
         </div>
         {(removal === "confirm" || removal === "deleting") && <DeleteConfirm id={detail.summary.id} title={title_of(detail.summary)} status={removal}

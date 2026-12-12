@@ -11,6 +11,7 @@
 //   - 인쇄는 이력 창(dialog) 안의 보이지 않는 틀(iframe)에 문서를 넣고 그 틀만 인쇄한다. 저장 요청은 보내지 않는다.
 import { local_date, normalize_result_title, title_of } from "./result_title";
 import { snapshot_rule_checked_on } from "./snapshot_rule_dates";
+import { format_sg_code } from "./sg_hs_view";
 import { official_labels, official_note, type ChecklistRow } from "./checklist";
 import { comp_owner_list } from "./eu_composite";
 import type { ReviewSnapshot, SnapshotDocument, SnapshotRow } from "./review_snapshot";
@@ -203,6 +204,10 @@ h1 { margin: 9.5mm 0 4.6mm; font-size: 25pt; font-weight: 420; letter-spacing: n
 .facts dd { font-size: 9.1pt; }
 .sheet { counter-reset: section; }
 .note { margin: 1.5mm 0 0; font-size: 8.4pt; color: #52645b; }
+.hs_candidates { margin: 3mm 0; }
+.hs_candidates h2 { margin: 0; padding: 1mm 2.2mm; background: #e9f5ee; color: #21684f; font-size: 10pt; break-after: avoid; }
+.hs_candidates ul { margin: 0; padding: 0; list-style: none; }
+.hs_candidates li { display: grid; grid-template-columns: 25mm 1fr; gap: 2mm; padding: 1mm 2.2mm; border-bottom: .5pt solid #d5e0d9; break-inside: avoid; }
 .group_title { display: flex; align-items: baseline; gap: 2mm; margin: 3.4mm 0 1.6mm; font-size: 14pt; line-height: 1.15; font-weight: 550; break-after: avoid; counter-increment: section; }
 .group_title::before { content: counter(section, decimal-leading-zero); background: #367e60; color: white; min-width: 6mm; border-radius: 1.6mm; padding: .3mm 1mm; text-align: center; font: 600 8.6pt/1.15 ${print_font}; }
 .official { display: inline-block; margin-left: 1.4mm; padding: .12mm 1.4mm; border-radius: 3mm; color: #17553d; background: #d7ebdc; font-size: 8.1pt; font-weight: 600; white-space: nowrap; }
@@ -266,6 +271,10 @@ export const print_heading = (summary: Pick<ResultSummary, "country">, snapshot?
 // 인쇄 문서(순수 함수, 시험 가능). font.css: 규제 탭의 Pretendard 글꼴 선언(@font-face), base_href: 글꼴 주소 기준(화면 페이지 주소).
 export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; base_href?: string } = {}) {
   const list = export_list(snapshot);
+  const candidates = snapshot.hs_notes?.length ? `<section class="hs_candidates" data-print-hs-candidates>
+<h2>검토 중인 후보</h2>
+<ul>${snapshot.hs_notes.map(({ code, name }) => `<li><strong>${esc(format_sg_code(code))}</strong>${name ? `<span>${esc(name)}</span>` : ""}</li>`).join("")}</ul>
+</section>` : "";
   const { upper, table } = split_sections(snapshot.country.code, list.sections);
   const upper_html = upper.map((section) => `<section class="upper" data-export-upper>
 <h2 class="group_title">${esc(section.title)}</h2>
@@ -307,6 +316,7 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 </header>
 <div class="sheet" data-print-sheet>
 <p class="note" data-print-official>${esc(list.official_note)}</p>
+${candidates}
 ${upper_html}
 ${body}
 ${timing_note}

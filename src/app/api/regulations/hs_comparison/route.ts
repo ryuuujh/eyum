@@ -1,6 +1,6 @@
 import { db, product_read_status, request_access_token } from "@/features/products/data";
 import { get_shared_product } from "@/features/products/share";
-import { compare_candidates, comparison_facts } from "@/features/regulations/hs_comparison";
+import { compare_candidates, comparison_facts, comparison_timeout_ms } from "@/features/regulations/hs_comparison";
 import { comparison_model } from "@/features/regulations/hs_comparison_server";
 import { read_fr_candidates, read_sg_candidates } from "@/features/regulations/hs_catalog_server";
 import { is_same_origin } from "@/features/regulations/request_origin";
@@ -42,7 +42,8 @@ export async function POST(request: Request) {
     if (times.length >= 10) return fail(429);
     recent.set(data.user.id, [...times, now]);
     const rows = await candidates(body.country, body.hs6);
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45000)]);
+    // 후보가 많으면 동시 요청 수를 제한한 채 여러 차례에 나누어 처리한다.
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(comparison_timeout_ms(rows.length))]);
     const facts = comparison_facts(product);
     const [result, imports] = await Promise.all([
       compare_candidates(facts, rows, comparison_model(body.country, signal), body.country),

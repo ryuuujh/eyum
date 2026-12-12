@@ -34,6 +34,7 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
 
   let team_member = true;
   let prepared_meal = false;
+  let pasta = false;
   let imports_offline = false;
   const version = "a".repeat(64);
   const seen: { country: string; identity: unknown; rows: { code: string; description: string; detail?: string }[] }[] = [];
@@ -45,16 +46,25 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
       assert.equal(data.store, false);
       const comparison = JSON.parse(data.input);
       seen.push(comparison);
-      const rows = comparison.rows.map(r => ({ code: r.code, status: "match", field: "item_name_en", condition: "identity", quote: r.detail || r.description }));
+      const rows = comparison.rows.map(r => {
+        if (r.code === "19023010") return { code: r.code, status: "review", field: "food_type",
+          product_quote: "건조 파스타", quote: "Dried, prepared pasta", conditions: [
+            { kind: "processing", quote: "Dried", check_ko: "건조 제품인지" },
+            { kind: "exclusion", quote: "excl. stuffed", check_ko: "속을 채운 제품은 제외되는지" },
+          ] };
+        if (r.code === "19023090") return { code: r.code, status: "check", field: "none", product_quote: "", quote: "", conditions: [] };
+        return { code: r.code, status: "match", field: "item_name_en",
+          product_quote: comparison.identity.item_name_en, conditions: [], quote: r.detail || r.description };
+      });
       return Response.json({ output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ rows }) }] }] });
     }
     assert.equal(url.origin, defaults.NEXT_PUBLIC_SUPABASE_URL);
     assert.equal(req.method, "GET");
     if (url.pathname === "/auth/v1/user") return Response.json({ id: "user", aud: "authenticated", created_at: "", app_metadata: { eyum_member: team_member } });
     const table = url.pathname.replace("/rest/v1/", "");
-    if (table === "products") return Response.json([{ ...source_product, name_en: prepared_meal ? "CUP-TOTTEOK" : "Malt extract",
-      food_type_kr: prepared_meal ? "즉석조리식품" : null }]);
-    if (table === "product_export") return Response.json([{ product_id: source_product.id, hs6: body.hs6 }]);
+    if (table === "products") return Response.json([{ ...source_product, name_en: pasta ? null : prepared_meal ? "CUP-TOTTEOK" : "Malt extract",
+      food_type_kr: pasta ? "건조 파스타" : prepared_meal ? "즉석조리식품" : null }]);
+    if (table === "product_export") return Response.json([{ product_id: source_product.id, hs6: pasta ? "190230" : body.hs6 }]);
     if (table === "field_status") return Response.json([...sample_status, { ...sample_status[0], field_key: "hs6" },
       { ...sample_status[0], field_key: "food_type_kr" }]);
     if (table === "regulation_reference_data") {
@@ -70,6 +80,7 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
         "eq.hs:metadata": { version, source_name: "Test", source_url: "https://source.example", file_name: "sample", checked_on: "2026-12-01", row_count: 1, prefixes: { "190190": 1 } },
         ["eq.hs:" + version + ":190190"]: [{ code: "19019020", description: "MALT EXTRACT (KGM)", unit: "KGM" }],
         "eq.cn_2026_en_1901": catalog["1901"],
+        "eq.cn_2026_en_1902": catalog["1902"],
       };
       assert.ok(key && key in refs);
       return Response.json([{ payload: refs[key] }]);
@@ -102,7 +113,16 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
   assert.deepEqual(rows.filter(r => r.first_reason).map(r => r.code), ["19019091", "19019099"]);
   assert.equal(rows[0].code, "19019091");
   assert.ok(rows.every(r => r.status === "추가 확인 필요" && r.composition_check));
+  pasta = true;
+  const compared = await POST(make_request({ ...body, hs6: "190230", country: "fr", conditions: ["무시할 값"] }));
+  assert.equal(compared.status, 200);
+  const result = await compared.json();
+  assert.equal(result.unavailable, false);
+  assert.deepEqual(seen.at(-1)?.identity, { food_type: "건조 파스타" });
+  assert.deepEqual(result.rows.filter(r => r.first_reason).map(r => r.code), ["19023010"]);
+  assert.deepEqual(result.rows[0].conditions.map(c => c.quote), ["Dried", "excl. stuffed"]);
+  assert.ok(!JSON.stringify(seen).includes("무시할 값"));
   team_member = false;
   assert.equal((await POST(make_request(body))).status, 403);
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 4);
 });

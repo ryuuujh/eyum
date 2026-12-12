@@ -62,7 +62,7 @@ test('본인 이력 한 건 삭제: 그 건만 사라지고 진행 초안·준�
   assert.equal(server.objects.size, 1);
 });
 
-test('다른 계정의 이력은 ID를 알아도 지우지 못한다(0건 → false). 요청에 소유자 조건을 함께 건다', async () => {
+test('팀원이 아닌 계정은 다른 계정 이력의 ID를 알아도 삭제할 수 없다', async () => {
   const { server, a, b, first, other } = await setup();
   assert.equal(await b.delete_result(first.id), false);
   assert.equal(await a.delete_result(other.id), false);

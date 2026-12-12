@@ -3,6 +3,7 @@ import { prepare_for_ai } from "../../lib/sanitize";
 import { reviewed_fr_cn } from "./fr_cn_ko";
 import { reviewed_sg_guide } from "./sg_hs_lookup";
 import type { CustomsCase } from "./hs_customs_cases";
+import { positive_phrase, verified_conditions, type HsCondition } from "./hs_conditions";
 
 export type OfficialCandidate = { code: string; description: string; detail?: string; unit?: string; ko?: string; detail_ko?: string };
 export type ComparisonRow = {
@@ -11,6 +12,9 @@ export type ComparisonRow = {
   first_reason?: string;
   short_name?: string;
   composition_check?: string;
+  conditions?: HsCondition[];
+  description?: string;
+  detail_ko?: string;
   customs_cases?: CustomsCase[];
 };
 export type Comparison = { rows: ComparisonRow[]; unavailable: boolean; imports_unavailable?: boolean };
@@ -43,19 +47,11 @@ export function comparison_facts(product: Pick<SharedProduct, "fields" | "compon
 }
 
 export type CandidateProposal = {
-  code: string; status: "match" | "check"; field: "food_type" | "item_name_en" | "none";
-  quote: string; condition: "identity" | "composition" | "processing" | "use" | "other";
+  code: string; status: "match" | "review" | "check"; field: IdentityKey | "none";
+  product_quote: string; quote: string; conditions: HsCondition[];
 };
 type Facts = ReturnType<typeof comparison_facts>;
 export type CompareModel = (identity: Facts["identity"], rows: {code: string; description: string; detail?: string}[]) => Promise<CandidateProposal[]>;
-
-const checks = {
-  identity: "완제품 자체가 이 품명에 해당하는지 확인하세요.",
-  composition: "공식 품명의 성분·함량 조건을 제품 규격서에서 확인하세요.",
-  processing: "완제품의 가공 방법과 최종 형태를 확인하세요.",
-  use: "완제품의 용도와 판매 포장 조건을 확인하세요.",
-  other: "공식 품명의 구분 조건을 확인할 자료가 더 필요해요.",
-};
 
 function normalize_name(value: string, unit?: string) {
   let name = value.trim().toLowerCase();
@@ -64,28 +60,67 @@ function normalize_name(value: string, unit?: string) {
   return name.replace(/[\s-]+/g, "");
 }
 
-// 모델은 완제품 필드만 본다. 원료명 일치 표시는 모델 판정이 끝난 뒤 서버에서만 추가한다.
-export async function compare_candidates(facts: Facts, rows: OfficialCandidate[], model: CompareModel | null, country?: "sg" | "fr"): Promise<Comparison> {
-  if (!rows.length) return { rows: [], unavailable: false };
-  let unavailable = false;
+const generic = /^(?:other|others|기타|식품|즉석조리식품|기타가공품|가공식품|food|processed food|(?:other )?(?:food )?preparations?|products?|goods|mixtures?)$/i;
+
+function supports_type(p: CandidateProposal, value: string, facts: Facts) {
+  const product = p.product_quote.trim();
+  const phrase = p.quote.trim();
+  if (generic.test(product) || generic.test(value)) return false;
+  // 원료만 지목하거나 원료와 완제품 유형이 충돌하면 AI가 대조를 제안해도 보류한다.
+  const named_ingredient = facts.ingredients.some(item => [phrase, product].some(
+    text => normalize_name(item) === normalize_name(text)));
+  if (named_ingredient && (normalize_name(value) !== normalize_name(phrase) ||
+    Object.values(facts.identity).some(name => normalize_name(name) !== normalize_name(value)))) return false;
+  if (p.field === "food_type") return product === value;
+  // 영문명 중 'Malt extract rice cakes'의 'Malt extract'처럼 다른 제품을 수식하는 말은 제외한다.
+  const words = (s: string) => s.toLowerCase().match(/[a-z]+/g)?.map(w => w.replace(/s$/, "")) ?? [];
+  const name = value.split(/\b(?:with|containing|flavou?red with)\b/i)[0].replace(/\s*\d+(?:\.\d+)?\s*(?:kg|g|ml|l)$/i, "");
+  const head = words(name).at(-1);
+  const registered = words(product);
+  const tariff = words(phrase);
+  // 둘 다 sauce로 끝난다고 해서 Fish sauce를 Chilli sauce와 연결하지 않는다.
+  return !!head && head === registered.at(-1) && tariff.includes(head) &&
+    (registered.every(word => tariff.includes(word)) || tariff.every(word => registered.includes(word)));
+}
+
+const batch_size = 10;
+const concurrent_batches = 3;
+
+export function comparison_timeout_ms(count: number) {
+  return count > batch_size * concurrent_batches ? 105000 : 45000;
+}
+
+async function collect_proposals(facts: Facts, rows: OfficialCandidate[], model: CompareModel | null) {
   const proposals = new Map<string, CandidateProposal>();
-  if (Object.keys(facts.identity).length) {
-    try {
-      if (!model) throw new Error("model_unavailable");
-      // 긴 후보 목록도 순서대로 모두 처리하며 응답에서 누락되거나 중복된 코드는 채택하지 않는다.
-      for (let i = 0; i < rows.length; i += 12) {
-        const batch = rows.slice(i, i + 12).map(({ code, description, detail }) => ({ code, description, detail }));
-        const result = await model(facts.identity, batch);
+  let unavailable = false;
+  if (!Object.keys(facts.identity).length) return { proposals, unavailable };
+  if (!model) return { proposals, unavailable: true };
+  // 전체 후보를 한 번씩만 요청한다. 느린 한 묶음 때문에 앞서 검증한 다른 결과를 버리지 않는다.
+  let next = 0;
+  async function worker(compare: CompareModel) {
+    while (next < rows.length) {
+      const batch = rows.slice(next, next + batch_size).map(({ code, description, detail }) => ({ code, description, detail }));
+      next += batch_size;
+      try {
+        const result = await compare(facts.identity, batch);
         for (const { code } of batch) {
           const matches = result.filter(p => p.code === code);
           if (matches.length === 1) proposals.set(code, matches[0]);
+          else unavailable = true;
         }
+      } catch {
+        unavailable = true;
       }
-    } catch {
-      unavailable = true;
-      proposals.clear();
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrent_batches, Math.ceil(rows.length / batch_size)) }, () => worker(model)));
+  return { proposals, unavailable };
+}
+
+// 모델은 완제품 필드만 본다. 원료명 일치 표시는 모델 판정이 끝난 뒤 서버에서만 추가한다.
+export async function compare_candidates(facts: Facts, rows: OfficialCandidate[], model: CompareModel | null, country?: "sg" | "fr"): Promise<Comparison> {
+  if (!rows.length) return { rows: [], unavailable: false };
+  const { proposals, unavailable } = await collect_proposals(facts, rows, model);
   const finished_type = facts.identity.food_type?.replace(/\s+/g, "");
   const prepared_type = finished_type === "즉석조리식품" || finished_type === "떡류";
   // 완제품 이름 자체가 추출물·분말 또는 이 행들의 제외 용도를 나타내면 넓은 식품유형만으로 순서를 정하지 않는다.
@@ -94,11 +129,16 @@ export async function compare_candidates(facts: Facts, rows: OfficialCandidate[]
   const compared = rows.map<ComparisonRow>(row => {
     const p = proposals.get(row.code);
     const official = row.detail || row.description;
-    const quote = p?.quote.trim();
-    const valid_quote = !!quote && quote.length >= 3 && !/^(other|others|기타)$/i.test(quote) && official.includes(quote);
     const value = p && p.field !== "none" ? facts.identity[p.field] : undefined;
+    const { conditions, invalid, incomplete } = verified_conditions([official, row.description], p?.conditions ?? []);
+    if (p && incomplete) {
+      conditions.push({ kind: "other", check_ko: "원문에서 수치·제외 조건을 직접 확인하세요.", quote: incomplete });
+    }
+    const valid_pair = !!(p && value && !invalid && !generic.test(p.quote.trim()) &&
+      positive_phrase(official, p.quote.trim()) && positive_phrase(value, p.product_quote.trim()));
     // 배합·함량을 수집하지 않으므로 수치 조건이 있는 행을 이름 일치만으로 올리지 않는다.
     const numeric_condition = /%|per cent|percent/i.test(official + " " + row.description);
+    const restricted = numeric_condition || /\d|\b(?:excl|excluding|except|other than|not|without)\b/i.test(official + " " + row.description);
     const texts = [row.description, row.detail, row.ko, row.detail_ko].filter(Boolean).join(" ").toLowerCase();
     const ingredient = facts.ingredients.find(name => texts.includes(name.toLowerCase())) ?? null;
     // AI가 원료나 상표 일부를 완제품과 연결해도 승격하지 않는다. 공식 품명 전체 또는
@@ -108,24 +148,35 @@ export async function compare_candidates(facts: Facts, rows: OfficialCandidate[]
     const direct_identity = !!value && labels.includes(normalize_name(value, row.unit));
     const ambiguous_ingredient = !!ingredient && Object.values(facts.identity)
       .some(name => !labels.includes(normalize_name(name, row.unit)));
-    const generic_type = !!value && /^(식품|즉석조리식품|기타가공품|가공식품|food|processed food|food preparation)$/i.test(value);
     const residual = /^(other|others)\b/i.test(row.description.trim());
-    const priority = !!(p?.status === "match" && p.condition === "identity" && value && valid_quote &&
-      !numeric_condition && !residual && direct_identity && !ambiguous_ingredient && !generic_type);
+    const priority = !!(p?.status === "match" && value && valid_pair && !generic.test(value) &&
+      !restricted && !conditions.length && !residual && direct_identity && !ambiguous_ingredient);
+    // 식품 종류만 대조된 경우는 우선 검토로 판정하지 않고 먼저 볼 순서와 근거만 제공한다.
+    const review = !priority && p && p.status !== "check" && value && valid_pair && !incomplete && (!restricted || conditions.length > 0) &&
+      supports_type(p, value, facts);
     const reason = priority ? "확인된 완제품 정보와 공식 품명이 대응해 먼저 검토할 후보예요."
       : !Object.keys(facts.identity).length ? "제품 관리에서 완제품 식품유형 또는 영문 제품명을 확인해 주세요."
-      : numeric_condition ? checks.composition
       : ambiguous_ingredient ? "등록된 원료와 품명 일부가 겹쳐요. 완제품 자체의 유형을 확인하세요."
       : residual ? "같은 상위 분류의 다른 후보와 세부 설명의 제외 조건을 확인하세요."
-      : checks[valid_quote && p ? p.condition : "identity"];
+      : numeric_condition ? "공식 품명의 성분·함량 조건을 제품 규격서에서 확인하세요."
+      : "완제품 자체가 이 품명에 해당하는지 확인하세요.";
     const guide = country === "sg" ? reviewed_sg_guide(row)
       : country === "fr" && row.detail ? reviewed_fr_cn({ ...row, detail: row.detail }) : undefined;
-    const first_reason = prepared_type && !conflicting_form && !sg_special_type ? guide?.prepared_reason : undefined;
+    const prepared_reason = prepared_type && !conflicting_form && !sg_special_type ? guide?.prepared_reason : undefined;
+    let first_reason: string | undefined;
+    if (prepared_reason) {
+      first_reason = `확인된 완제품 식품유형은 ‘${facts.identity.food_type}’입니다. ${prepared_reason}`;
+    } else if (review && p.field !== "none" && value) {
+      first_reason = normalize_name(value) === normalize_name(p.quote)
+        ? `‘${value}’가 ${identity_labels[p.field]}과 공식 품명에 모두 나와요.`
+        : `${identity_labels[p.field]} ‘${value}’와 공식 품명의 ‘${p.quote.trim()}’가 같은 제품군을 가리켜요.`;
+    }
     return { code: row.code, status: priority ? "우선 검토" : "추가 확인 필요",
-      official, label_ko: row.ko,
+      official, label_ko: row.ko, detail_ko: row.detail_ko,
+      description: row.detail && row.description !== row.detail ? row.description : undefined,
       evidence: priority && value && p && p.field !== "none" ? identity_labels[p.field] + " · " + value : null,
-      ingredient, reason, short_name: guide?.short_name, composition_check: guide?.check,
-      first_reason: first_reason ? `확인된 완제품 식품유형은 ‘${facts.identity.food_type}’입니다. ${first_reason}` : undefined };
+      ingredient, reason, short_name: guide?.short_name, composition_check: guide?.check, first_reason,
+      conditions: !guide?.check && conditions.length ? conditions : undefined };
   });
   // 분류 상태를 올리지 않고 먼저 읽을 행만 앞으로 옮긴다. 그룹 안에서는 공식 품목표 순서다.
   if (compared.some(row => row.first_reason)) {
