@@ -373,7 +373,10 @@ test("불검출 기호(N.D.)는 대조하지 않는다: 빠지거나 낱말로 �
   const kinds = (source: string, target: string) => verify_pair(source, target).map((issue) => issue.kind);
   assert.ok(!kinds("Salmonella N.D./25g", "Salmonella /25g").includes("detection"));
   assert.ok(!kinds("Salmonella N.D.", "살모넬라 불검출").includes("detection"));
-  // 다른 검출 표기(LOD)와 숫자는 전처럼 본다
-  assert.ok(kinds("LOD 0.01 mg/kg", "0.01 mg/kg").includes("detection"));
+  // 검출한계 표기(LOD·낱말)도 대조하지 않는다 — 언어마다 줄임말·표현이 다르다. 숫자는 전처럼 본다
+  assert.deepEqual(kinds("LOD 0.01 mg/kg", "0.01 mg/kg"), []);
+  assert.deepEqual(kinds("ขีดจำกัดการตรวจวัด 0.01 mg/kg", "Limit of detection 0.01 mg/kg"), []);
+  assert.deepEqual(kinds("LOD 0.01 mg/kg", "LD 0.01 mg/kg"), []);
+  assert.ok(kinds("LOD 0.01 mg/kg", "LOD 0.1 mg/kg").includes("number"));
   assert.ok(kinds("Lead 0.5 mg/kg", "Lead ND").includes("number"));
 });

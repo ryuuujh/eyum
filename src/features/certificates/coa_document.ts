@@ -1553,8 +1553,12 @@ function comparator_bind_fixes(source: string, target: string) {
   });
 }
 
-/** 불검출 기호(ND·N.D.): 원문·번역 대조에서 빼는 값 (2026-12-12 담당자 결정) */
-const is_nd = (token: Token) => token.kind === "detection" && (token.value === "ND" || token.value === "N.D.");
+/**
+ * 검출 표기(ND·N.D.·LOD·LOQ·MDL·LOR, 낱말로 쓴 검출한계): 원문·번역 대조에서 빼는 값 (2026-12-12 담당자 결정).
+ * 처음에는 ND·N.D.만 뺐으나, 검출한계도 언어마다 줄임말·표현이 달라(프랑스어 LD·LQ, 목록에 없는 언어의 낱말) 번역 언어를 추가하면
+ * 맞는 번역에 빨강 '(빠짐) → LOD'·'LOD → (지우기)'가 떴다 → 검출 표기 전체를 뺀다. 판정·검출 표기는 [한국어 뜻]으로 사람이 확인한다. 함께 적힌 숫자·단위는 그대로 본다
+ */
+const is_nd = (token: Token) => token.kind === "detection";
 
 /** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT·판정이 같은지 */
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {

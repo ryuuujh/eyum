@@ -523,8 +523,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   /** 보관함 [열기]. lang이 null이면 원본만 연다 (2026-12-10 담당자 요청: 원본 줄 [열기]는 저장된 번역본을 열지 않음) —
    *  아직 번역본이 없는 번역 언어(평소 기본 언어 먼저)를 골라 번역본 칸을 비워 둔다. 모든 언어에 번역본이 있으면 평소처럼 최근 번역본 */
   async function open(original_id: string, lang?: string | null) {
-    if (!(await leave_ok())) return;
+    // 목록을 먼저 읽고, 떠나도 되는지는 문서를 바꾸기 바로 앞에서 묻는다 — 묻고 나서 목록을 기다리면 그 사이 고친 글이 경고 없이 사라진다
+    // (PR #61 4차 리뷰 2026-12-12). leave_ok와 load 사이에는 기다림을 두지 않는다
     const lists = await refresh();
+    if (!(await leave_ok())) return;
     const item = lists?.next_originals.find((entry) => entry.id === original_id);
     if (item && lists) {
       let chosen = lang ?? undefined;
@@ -781,14 +783,19 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const next = await update_original(original.id, (current) => ({ source_text: text, read_status: "extracted", read_method: method, read_note: note, source_lang, lot: current.lot ?? find_lot(text), updated_at: new Date().toISOString() }));
     if (!next) return set_message({ kind: "error", text: "원본이 삭제되어 저장하지 못했습니다." });
     // 새로 판단한 원본 언어가 번역 언어와 같으면 번역 언어를 다른 언어로 바꾼다 (예: 영어 → 영어 방지)
-    if (source_lang === target_lang && !dirty) load(next, default_target(source_lang, top_country), translations);
+    if (source_lang === target_lang && !dirty_ref.current && view_ref.current.id === next.id) load(next, default_target(source_lang, top_country), translations);
   }
 
   async function change_target(lang: string) {
     if (!original || lang === target_lang) return;
-    if (!(await leave_ok())) return;
     // 방금 저장한 번역본이 목록에 아직 없을 수 있어 새로 읽는다 (옛 목록으로 열면 저장본을 못 찾아 빈 칸으로 열리고, 다시 저장할 때 번역본이 하나 더 생긴다)
+    // 목록을 읽은 뒤에 묻는다: 목록을 기다리는 사이 고친 글이 있으면 '저장하지 않은 수정'을 묻고, 답을 들은 바로 그 자리에서 언어를 바꾼다
+    // (PR #61 4차 리뷰 2026-12-12 — 묻고 나서 목록을 기다려, 그 사이 고친 글이 경고 없이 사라졌음)
+    const token = doc_token.current;
     const lists = await refresh();
+    if (!(await leave_ok())) return;
+    // 기다리는 사이 다른 성적서를 열었거나 화면을 비웠으면 그만둔다 (옛 성적서로 되돌아가지 않게)
+    if (doc_token.current !== token) return;
     load(original, lang, lists?.next_translations ?? translations);
   }
 
@@ -1430,9 +1437,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             set_new_file(null);
           }}
           on_created={async (item) => {
+            // 등록 창은 목록을 읽은 뒤에 닫는다 (창이 닫힌 뒤 목록을 기다리는 사이 고친 글이 사라지지 않게)
+            const lists = await refresh();
             set_show_new(false);
             set_new_file(null);
-            const lists = await refresh();
             load(item, undefined, lists?.next_translations ?? []);
           }}
         />
