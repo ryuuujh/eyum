@@ -39,36 +39,43 @@ test('체크 끔: 직접 입력한 기한을 자동 계산·다시 채우기가 
  // 다시 체크하면 자동 계산으로 돌아간다
  assert.deepEqual(with_auto_expiry({...off,manufactured_enabled:true},'12개월').expiry_at,{value:'2026-12-31',confirmed:true});
 });
-test('출력 검토: 끄면 제조일 값·사유가 없고(입력해 둔 값도 쓰지 않음), 기한은 정상 표시. 켜져 있고 비면 기존 사유',()=>{
+// 2026-12-12(담당자 결정 "제조일을 입력해도 라벨에는 넣지 마. 그냥 기한 자동계산용"): 제조일 값·사유는 항상 없음, 날짜 순서 검사는 기한 줄에 남음
+test('출력 검토: 제조일은 입력 여부와 관계없이 라벨 값·사유가 없고, 기한은 정상 표시, 제조일 > 기한이면 기한 보류',()=>{
  const p=product();
  const off=review_production(p,'fr','unit',base({manufactured_enabled:false,manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')}));
  assert.equal(off.values.production_date,'');
  assert.ok(!off.reasons.some(r=>r.includes('제조일')),off.reasons.join());
  assert.ok(off.values.expiry_date.endsWith('15/03/2027'),off.values.expiry_date);
  const on_empty=review_production(p,'fr','unit',base({manufactured_at:entry(''),expiry_at:entry('2027-03-15')}));
- assert.ok(on_empty.reasons.some(r=>r.includes('제조일')));
- const on=review_production(p,'fr','unit',base({manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')}));
- assert.equal(on.values.production_date,'2026-01-01');
+ assert.ok(!on_empty.reasons.some(r=>r.includes('제조일')),'비어도 사유 없음');
+ for (const c of ['fr','sg']) {
+  const on=review_production(p,c,'unit',base({country:c,manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')}));
+  assert.equal(on.values.production_date,'','입력해도 라벨 값 없음');assert.ok(!on.reasons.some(r=>r.includes('제조일')));
+ }
+ const on_order=review_production(p,'fr','unit',base({manufactured_at:entry('2030-01-01'),expiry_at:entry('2027-03-15')}));
+ assert.equal(on_order.values.expiry_date,'');assert.ok(on_order.reasons.some(r=>r.includes('날짜 순서')));
  // 제조일을 껐을 때는 제조일 > 기한 순서 오류도 만들지 않는다
  const off_order=review_production(p,'fr','unit',base({manufactured_enabled:false,manufactured_at:entry('2030-01-01'),expiry_at:entry('2027-03-15')}));
  assert.ok(off_order.values.expiry_date);
 });
-test('초안 적용: 끄면 제조일 줄 문구가 비고(화면이 줄을 숨김), 켜면 제조일이 들어간다',()=>{
+test('초안 적용: 제조일 줄 문구는 입력해도 비어 있다(화면이 줄을 항상 숨김)',()=>{
  const p=product();
  const draft=generate_draft(p,'fr','unit');
  const off=apply_production(draft,review_production(p,'fr','unit',base({manufactured_enabled:false,expiry_at:entry('2027-03-15')})));
  assert.equal(off.rows.find(r=>r.key==='production_date').text,'');
  const on=apply_production(draft,review_production(p,'fr','unit',base({manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')})));
- assert.equal(on.rows.find(r=>r.key==='production_date').text,'2026-01-01');
+ assert.equal(on.rows.find(r=>r.key==='production_date').text,'');
 });
-test('화면 연결: 제조일은 비워 두면 표시 안 함(2026-12-11 [직접 입력] 체크 삭제), 미리보기·엑셀·PDF 행에서 제조일 제외',()=>{
+test('화면 연결: 제조일은 기한 자동 계산용 — 미리보기·엑셀·PDF·저장본 보기 행에서 항상 제외',()=>{
  const form=src('components/production_form.tsx');
  // 12/7: 제조일·기한·로트가 공통 CheckedField(제목 옆 [직접 입력] 체크, 끄면 칸 잠금)를 썼다. 2026-12-11: 체크·잠금 삭제, 값 유무로 표시 여부.
  assert.ok(form.includes('<DateLotField title="제조일"')&&!form.includes('직접 입력</label>')&&!form.includes('disabled={!checked}'));
  assert.ok(form.includes("manufactured_enabled:manufactured_at.value.trim()!==''"));
  assert.ok(src('services/workspace_state.ts').includes('export function with_entry_flags')&&src('components/label_workspace.tsx').includes('with_term(with_entry_flags(with_product_terms('),'예전 저장본도 보이는 값 기준');
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes("context?.manufactured_enabled===false")&&ws.includes("without_date((output?.draft??live_draft??draft).rows)")&&ws.includes('const export_rows=without_date('));
+ assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date',")&&ws.includes("without_date((output?.draft??live_draft??draft).rows)")&&ws.includes('const export_rows=without_date('));
+ assert.ok(src('components/saved_retail_labels.tsx').includes('draft.rows.filter(row => row.key !== "production_date"'),'예전 저장본 보기도 제외');
+ assert.ok(form.includes('기한 자동 계산용(라벨에는 표시 안 함)'));
  const out=src('services/label_output.ts');
  assert.ok(/manufactured_enabled\?: boolean/.test(out));
 });

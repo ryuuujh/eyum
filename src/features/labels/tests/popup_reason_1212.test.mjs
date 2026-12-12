@@ -85,8 +85,10 @@ test('제품명 확인은 개조식(~기재)으로, 설명·note는 " · "마다
   for (const c of ['fr', 'sg']) for (const k of ['unit', 'outer']) for (const x of output_checks(c, k, { sg_nutrition_held: true, empty_conditional: ['instructions', 'storage'], frozen: true }))
     assert.ok(!/부터/.test(x.basis), `${x.id} 근거에 시행일 문구 없음`);
   const sheet = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
-  assert.ok(sheet.includes("c.label.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)"));
-  assert.ok(sheet.includes("c.note.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)"));
+  // 2026-12-12: 설명·note 줄바꿈은 CheckDesc가 맡는다(note는 [+]로 펼침).
+  assert.ok(sheet.includes("const lines = label.split(' · ');") && sheet.includes('{lines.map((line, i) => <span key={i} className={styles.check_line}>{line}'));
+  assert.ok(sheet.includes("note.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)"));
+  assert.ok(sheet.includes('<CheckDesc label={c.label} note={c.note} />'));
   const css = readFileSync(new URL('../../../app/labels/labels.module.css', import.meta.url), 'utf8');
   assert.match(css, /\.check_line \{ display: block; \}/);
   const form = readFileSync(new URL('../components/production_form.tsx', import.meta.url), 'utf8');

@@ -29,9 +29,9 @@ test('프랑스: 영어 원문도 번역 필요로 채움 (모의 번역 사전�
  for(const k of ['product_name','instructions','ingredients'])assert.equal(row(d,k).source_fill?.translate,true,k);
  assert.equal(row(d,'product_name').text,'Cup Tteokbokki');assert.equal(row(d,'product_name').status,'pending');
 });
-test('외박스에는 개별포장 기준 보관·조리 문구를 채우지 않음',()=>{
- const p=ready(),d=fill_from_product(p,generate_draft(p,'sg','outer'));
- assert.equal(row(d,'instructions').text,'');assert.equal(row(d,'storage').text,'');
+test('외박스: 보관 문구는 채우지 않고, 조리 방법은 개별포장과 같은 값(2026-12-12)',()=>{
+ const p=ready(),d=fill_from_product(p,generate_draft(p,'sg','outer')),u=fill_from_product(p,generate_draft(p,'sg','unit'));
+ assert.equal(row(d,'instructions').text,'Add hot water and stir.');assert.equal(row(d,'instructions').text,row(u,'instructions').text);assert.equal(row(d,'storage').text,'');
  assert.ok(row(d,'ingredients').text);
 });
 test('확인되지 않은 원재료가 있으면 원재료 줄을 채우지 않음',()=>{
@@ -68,7 +68,7 @@ test('라벨 필수 사항 바로 반영: 입력하면 채우고, 비우면 비�
  const input={...empty_production(p,'sg','unit'),batch_id:'B',export_id:'E',manufactured_at:entry('2026-11-01'),lot:entry('L-1')};
  const pr=review_production(p,'sg','unit',input);
  const live=apply_production(base,pr);
- assert.equal(row(live,'lot').text,'L-1');assert.equal(row(live,'production_date').text,'2026-11-01');assert.equal(live.production_signature,pr.signature);
+ assert.equal(row(live,'lot').text,'L-1');assert.equal(row(live,'production_date').text,'','2026-12-12: 제조일은 라벨에 넣지 않음');assert.equal(live.production_signature,pr.signature);
  assert.equal(row(live,'manufacturer').text,'Hyeum Co., Ltd.','생산분 제조원 값이 비면 미리 채운 이름 유지');
  const cleared=apply_production(live);assert.equal(row(cleared,'lot').text,'');assert.equal(cleared.production_signature,undefined);
  const edited=apply_production(edit_draft(base,'lot','MY-LOT'),pr);assert.equal(row(edited,'lot').text,'MY-LOT');

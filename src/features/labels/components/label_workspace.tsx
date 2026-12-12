@@ -283,7 +283,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const draft_rows=(output?.draft??live_draft??draft)?.rows;
   const empty_conditional=conditional_row_keys(pack).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),sg_allergen_line:Boolean(draft_rows?.find(r=>r.key==='allergens')?.text.trim())}):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:context?.output_checks?.sg_nip_duty_none===true,empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -328,10 +328,12 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
   // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
   // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
-  const sg_nip_omitted=country_code==='sg'&&Boolean(nutrition?.label_held_reasons.length)&&context?.output_checks?.sg_nip_not_required===true;
+  const sg_nip_omitted=country_code==='sg'&&context?.output_checks?.sg_nip_duty_none===true&&context?.output_checks?.sg_nip_not_required===true;   /* 2026-12-12: "표시 의무 없음"을 고르고 [영양정보 패널 빼기]도 체크했을 때만 뺀다(의무 없음만 고르면 그대로 표시) */
   // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
-  const sg_optional_hidden=country_code==='sg'?[...(draft_rows?.some(r=>r.key==='manufacturer'&&!r.text.trim())?['manufacturer']:[]),...(context?.output_checks?.sg_allergen_line_omit===true?['allergens']:[])]:[];
-  const hidden_rows=new Set<string>([...(context?.manufactured_enabled===false?['production_date']:[]),...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted,...sg_optional_hidden]);
+  // 2026-12-12(담당자 결정 "알레르기는 원재료 줄에 있어도 따로 빼야되는게 맞음"): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
+  // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
+  // 2026-12-12: 제조원은 두 나라 모두 선택 표시·입력 칸 없음 → 라벨에서 항상 뺀다(제품 관리에서 미리 채운 이름 포함).
+  const hidden_rows=new Set<string>(['production_date','manufacturer',...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
   const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
   const export_rows=without_date((output?.draft??live_draft)?.rows);
   // 2026-12-11(최유진): 출력 전 확인을 미리보기 줄([확인] 표시)과 왼쪽 목록으로 나눈다. 미리보기가 저장 당시 화면(stale)이거나 조작이 막혔으면 모두 왼쪽에 둔다.
@@ -675,7 +677,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const gate_rows=(output?.draft??live_draft??draft)?.rows;
   // 2026-12-10(2단계): SG도 원재료 목록에 알레르기 이름이 있어야 한다(식품규정 5(4)(b)(vii)) — Contains 줄 검사와 함께 본다.
   const allergen_omissions=selected&&country_code?(country_code==='fr'?fr_ingredient_emphasis_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g):[...allergen_omission_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text,g=>allergen_ko[g]??g),...sg_ingredient_allergen_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g)]):[];
-  const untranslated_rows=country_code?((output?.draft??live_draft??draft)?.rows??[]).filter(r=>!form_rows.has(r.key)||r.key==='manufacturer'||r.key==='origin').filter(r=>row_untranslated(r,country_code)).map(r=>r.label_ko):[];
+  const untranslated_rows=country_code?((output?.draft??live_draft??draft)?.rows??[]).filter(r=>!form_rows.has(r.key)||r.key==='origin')   /* 2026-12-12: 제조원은 라벨에서 빼므로 번역 확인 대상 아님 */.filter(r=>row_untranslated(r,country_code)).map(r=>r.label_ko):[];
   const allergen_suspicions=selected&&country_code?allergen_summary(selected,country_code,ai_result).unresolved:[];
   // 2026-12-10(2단계): FR 개별포장은 영양성분표가 필수(EU 1169/2011 제9조 제1항(l)) → 수치를 낼 수 없으면 최종 저장을 막는다(부속서 V 면제는 자동 판정하지 않음).
   const nutrition_required=country_code==='fr'&&pack==='unit'?nutrition?.label_held_reasons??[]:[];

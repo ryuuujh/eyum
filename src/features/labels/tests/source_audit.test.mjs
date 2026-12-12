@@ -42,7 +42,7 @@ test('근거 표기: SG 외박스 보관 10(3)·10A(c), SG 영양정보 패널 7
   const s=find('sg','outer','na_storage');
   assert.match(s.basis,/5\(4\)\(fa\) · 10\(3\) · 10A\(c\)/);
   assert.match(s.label,/기한이 보관 조건에 좌우되면 체크 대신 직접 입력/);
-  assert.match(find('sg','unit','sg_nip_not_required').basis,/8A · 79\(2\) · 184C · SFA 라벨 가이드 \(C\)5/);
+  assert.match(find('sg','unit','sg_nip_duty_none').basis,/8A · 79\(2\) · 184C · SFA 라벨 가이드 \(C\)5/);
 });
 
 // SFA 개정 브리핑(Amendments to Labelling Requirements for Prepacked Food, 41쪽)·SSO 5(4)(b)(iv) 대조.

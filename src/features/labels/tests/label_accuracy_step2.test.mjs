@@ -33,12 +33,13 @@ const bold=r=>(r.emphasis??[]).map(e=>r.text.slice(e.start,e.end));
 test('출력 전 확인 목록: 두 나라 복합 원재료, SG 기한 글자 크기 + 영양표 보류 시 패널 의무 여부 · Triman·80 cm² 확인 없음(2026-12-11)',()=>{
  // 2026-12-10(레퍼런스 대조): 공통 추가 항목(제품명·첨가물 문구, FR 기한 종류·QUID)은 뒤에 붙는다 → 2단계 항목만 앞부분으로 본다.
  // 2026-12-11(최유진, 담당자 요청): Triman(포장 인쇄물, 라벨에서 만들지 않음)·가장 큰 면 80 cm² 미만(혜윰 포장 해당 없음)·스티커 가림 확인을 뺐다.
- const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sg_added_water','sg_ingredient_names','fr_ingredient_names','sg_drained_weight','sg_prohibited_claims','fr_prohibited_claims','sg_allergen_line_omit']);
+ const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sg_added_water','sg_ingredient_names','fr_ingredient_names','sg_drained_weight','sg_prohibited_claims','fr_prohibited_claims']);
  const ids=(c,p,h=false)=>output_checks(c,p,{sg_nutrition_held:h}).filter(x=>!ref.has(x.id)).map(x=>`${x.id}${x.required?'':'?'}`);
  assert.deepEqual(ids('fr','unit'),['compound_ingredients']);
  assert.deepEqual(ids('fr','outer'),['compound_ingredients']);
- assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_date_mark']);
- assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_not_required','sg_date_mark']);
+ // 2026-12-12(담당자 요청 "선택이 아니라 그냥 확인?으로 두고 표시 의무 없음 하고 빼기는 다른 체크 넣어"): SG는 표시 의무 묶음(필수)이 늘 있고, 빼기는 "의무 없음"을 고른 뒤에만.
+ assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark']);
+ assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark']);
  for(const c of ['fr','sg'])for(const p of ['unit','outer']){const all=output_checks(c,p,{sg_nutrition_held:true,frozen:true}).map(x=>x.id);for(const gone of ['fr_triman','fr_small_pack','sticker_no_cover'])assert.ok(!all.includes(gone),`${c} ${p} ${gone}`);}
  assert.ok(!output_checks('fr','unit',{sg_nutrition_held:false}).some(x=>x.basis.includes('L541-9-3')));
 });

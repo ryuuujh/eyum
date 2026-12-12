@@ -208,7 +208,7 @@ export function production_summary(input: ProductionInput, review?: ProductionRe
   // 2026-12-11: 목록 방식은 첫 한 곳만 쓴다(0 또는 1명). 예전 단일 입력(importer·operator)은 그대로 센다.
   const parties = Math.min((input.local_parties ?? []).length, 1) + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
   const address = input.manufacturer ? state(input.manufacturer.address) : '미입력';
-  const items = [`제조일 ${input.manufactured_enabled===false?'표시 안 함':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
+  const items = [`제조일 ${input.manufactured_enabled===false?'미입력':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
   if (input.exporter) items.push('수출자 입력됨');
   if (review) items.push(`검토 사항 ${review.reasons.length}건`);
   return items;

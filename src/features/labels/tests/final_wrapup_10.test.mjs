@@ -8,7 +8,7 @@ import {validate_product} from '../adapters/product_validator.ts';
 import {map_product} from '../adapters/product_mapper.ts';
 import {generate_draft} from '../services/label_generator.ts';
 import {fill_from_product} from '../services/source_fill.ts';
-import {allergen_summary,build_ai_request,ai_issues,deterministic_allergen_row} from '../services/ai_translation.ts';
+import {allergen_summary,build_ai_request,ai_issues,deterministic_allergen_row,allergen_meaning_ko,allergen_source_ko,duplicate_cross_groups} from '../services/ai_translation.ts';
 import {meaning_problems} from '../services/ai_translation.ts';
 import {has_target_negation,is_unknown_value,precaution_problems} from '../services/ai_checks.ts';
 import {parse_cross_list} from '../services/allergen_review.ts';
@@ -122,12 +122,14 @@ test('8 allergen_status 확인 완료: 모든 원재료가 confirmed·not_applic
  // 화면: 비운 알레르기 줄은 미리보기에 표시하지 않는다(소스 검사)
  assert.ok(src('components/label_sheet.tsx').includes("!(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())"));
 });
-test('9 외박스 보관·조리: 제품 관리 값은 개별포장 기준이라 외박스에 자동 적용하지 않으며(임의 확정 금지) 이유를 분명히 안내하고 개별포장에는 그대로 채운다',()=>{
+// 2026-12-12(담당자 결정): 조리 방법은 외박스에도 개별포장과 같은 값을 채운다. 보관은 그대로 외박스 직접 입력.
+test('9 외박스 보관·조리: 보관은 개별포장 기준 값이라 외박스에 자동 적용하지 않고 이유를 안내, 조리 방법은 외박스에도 같은 값',()=>{
  const p=mk(r=>{conf(r,'product.storage_text','Store in a cool, dry place.');conf(r,'product.cooking_en','Add hot water.');});
  for(const c of ['fr','sg']){
   const u=fresh(p,c,'unit'),o=fresh(p,c,'outer');
   assert.ok(row(u,'storage').text&&row(u,'instructions').text,'개별포장에는 채움');
-  for(const k of ['storage','instructions']){assert.equal(row(o,k).text,'');assert.ok(row(o,k).reason.includes('개별포장 기준 값')&&row(o,k).reason.includes('직접 입력'),row(o,k).reason);}
+  assert.equal(row(o,'storage').text,'');assert.ok(row(o,'storage').reason.includes('개별포장 기준 값')&&row(o,'storage').reason.includes('직접 입력'),row(o,'storage').reason);
+  assert.equal(row(o,'instructions').text,row(u,'instructions').text,'조리 방법은 외박스에도 같은 값');
  }
 });
 test('7 meaning·translate_note API: 제품 조회 실패(로그인 필요·팀원 아님·연결 장애)는 500이 아니라 안내로 돌려준다(translate와 같은 처리, 소스 검사)',()=>{
@@ -135,4 +137,32 @@ test('7 meaning·translate_note API: 제품 조회 실패(로그인 필요·팀�
   const s=readFileSync(new URL(`../../../app/api/labels/${f}/route.ts`,import.meta.url),'utf8');
   assert.ok(s.includes('ProductReadBlocked')&&s.includes('product_read_status(e)')&&s.includes("'login_required'")&&s.includes("'member_required'")&&s.includes("'read_failed'"),f);
  }
+});
+
+// 2026-12-12(담당자 지적 "번역이 너무 잘못됐잖아" — "Contains: soybean. / May contain: soybean.", 뜻 "대두 / 교차접촉: 대두, 토마토")
+test('직접 함유와 겹치는 혼입 가능은 라벨에서 빼고, 한국어 뜻은 라벨에 나오는 내용만',()=>{
+ const blank={key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''};
+ const only=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 토마토'));
+ const s=allergen_summary(only,'sg',null);
+ assert.equal(s.cross[0].text,null,'대두는 이미 Contains, 토마토는 SG 표시 목록 밖');
+ assert.equal(deterministic_allergen_row(only,'sg',blank).text,'Contains: soybean.');
+ assert.equal(allergen_meaning_ko('sg',s),'함유: 대두');
+ assert.deepEqual(duplicate_cross_groups(s),['soy'],'검토 결과 참고는 남김');
+ assert.ok(s.non_mandatory.some(x=>x.includes('토마토')));
+ const mixed=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 밀'));
+ const m=allergen_summary(mixed,'sg',null),f=allergen_summary(mixed,'fr',null);
+ assert.equal(deterministic_allergen_row(mixed,'sg',blank).text,'Contains: soybean.\nMay contain: wheat.');
+ assert.equal(f.cross[0].text,'Peut contenir : blé.','FR도 원재료에 있는 soja는 뺌');
+ assert.equal(allergen_meaning_ko('sg',m),'함유: 대두 / 혼입 가능: 밀');
+ assert.equal(allergen_meaning_ko('fr',f),'혼입 가능: 밀','FR 직접 함유는 원재료 줄 굵게라 알레르기 줄 뜻에 없음');
+});
+
+// 2026-12-12: 편집 창 "한국어 원문 (제품 관리)"는 등록값(직접 함유 등록 알레르기·교차접촉 원문)
+test('알레르기 줄 한국어 원문은 번역된 라벨 문구가 아니라 제품 관리 등록값',()=>{
+ const p=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 토마토'));
+ assert.equal(allergen_source_ko(allergen_summary(p,'sg',null)),'함유: 대두 / 교차접촉: 대두, 토마토');
+ assert.ok(src('services/ai_translation.ts').includes('ai: { source_text: allergen_source_ko(summary),'));
+ const sheet=src('components/label_sheet.tsx');
+ const m=sheet.match(/export const shown_title = \(row: \{ key: string; text: string; title: string \}\): string => (.+);/);assert.ok(m);
+ assert.ok(sheet.includes('라벨 문구 ({shown_title(row)})')&&sheet.includes('<span className={styles.muted}>{shown_title(row)}</span>'));
 });

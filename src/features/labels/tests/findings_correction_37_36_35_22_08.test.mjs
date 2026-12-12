@@ -167,7 +167,7 @@ function complete(){const p=mapped();p.components=p.components.slice(0,1);const 
 const energy=(p,c,k='unit')=>review_nutrition_label(review_nutrition(p),c,k).rows.find(r=>r.key==='energy').value;
 test('22 FR 영양표 에너지: 원자료에 확인된 kJ가 있으면 "kJ / kcal"로 함께 표시하고, 없거나 어긋나면 kJ를 만들어 내지 않으며 미확인은 0으로 표시하지 않는다. SG·소수점 표시는 그대로',()=>{
  // 2026-12-10: FR 에너지는 원자료 kJ(837 = 200 kcal×4.184)가 아니라 부속서 XIV 재계산 37×0.7+17×44.5+17×4.6=860.6→861 kJ, 9×0.7+4×44.5+4×4.6=202.7→203 kcal. SG는 제공량 자료가 없어 보류.
- assert.equal(energy(complete(),'fr'),'861 kJ / 203 kcal');assert.equal(energy(complete(),'sg'),null,'SG 제공량 자료 없음');
+ assert.equal(energy(complete(),'fr'),'861 kJ / 203 kcal');assert.equal(energy(complete(),'sg'),'200 kcal','2026-12-12: SG 100 g 기준 표시(1회 제공량 불필요)');
  const fr=review_nutrition_label(review_nutrition(complete()),'fr','unit');assert.deepEqual(fr.rows.map(r=>r.name),['Énergie','Matières grasses','dont acides gras saturés','Glucides','dont sucres','Fibres alimentaires','Protéines','Sel']);
  assert.equal(fr.rows.find(r=>r.key==='sugar_g').value,'0 g','확인된 0은 0으로');assert.equal(fr.rows.find(r=>r.key==='fat_g').value!==null,true);
  // 원자료 kJ는 라벨에 쓰지 않는다: 없거나 어긋나도 부속서 XIV 계산값을 쓴다. 원자료 kcal이 없어도 지방·탄수화물·단백질·식이섬유로 계산한다.
@@ -192,7 +192,7 @@ test('22 화면 미리보기·저장본이 같은 영양 값을 쓴다(A+B/A/B�
  const old=structuredClone(out);old.nutrition.rows.find(r=>r.key==='energy').value='200 kcal';const m2=new Map(),repo2=local_work_repository(create_work_store({getItem:k=>m2.get(k)??null,setItem:(k,v)=>m2.set(k,v)},()=>'w2'));
  const s2=await repo2.save('temp',info,a.original,old,new Date('2026-12-08T01:00:00Z'),undefined,null);assert.equal((await repo2.open(s2.work.id)).saved.current.nutrition.rows.find(r=>r.key==='energy').value,'200 kcal','저장본 값은 임의로 바꾸지 않음');
  // SG 회귀
- const sg=ctx(complete(),'sg','unit').output();assert.equal(sg.nutrition.rows.find(r=>r.key==='energy').value,null,'SG 제공량 자료 없음');assert.equal(sg.nutrition.rows.length,9);
+ const sg=ctx(complete(),'sg','unit').output();assert.equal(sg.nutrition.rows.find(r=>r.key==='energy').value,'200 kcal','2026-12-12: SG 100 g 기준 표시');assert.ok(sg.nutrition.rows.length>=4&&sg.nutrition.rows.every(r=>r.value!==null),'값 없는 선택 항목은 줄 없음');
 });
 
 // ───── 08·09: 실규격 PDF 부착 면적 오류 ─────

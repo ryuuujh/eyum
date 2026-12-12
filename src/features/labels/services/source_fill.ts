@@ -166,9 +166,10 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     ...(unit ? {
       // 12/8(38): 확인된 보관 방법이 이미 영어로 쓰인 짧은 문구면 영어 원문으로 본다(SG는 번역 없이 자동 생성, FR은 프랑스어 번역 필요). 한글이 섞인 문구·판별이 불확실한 문구는 기존처럼 한국어 원문 + 번역 필요.
       storage: { text: storage_text, field: 'product.storage_text', language: storage_text && english_storage_text(storage_text) ? 'en' as const : 'ko' as const },
-      // cooking_en은 영어 칸이지만 한글이 섞여 있으면 한국어 원문으로 본다(그대로 영어 라벨에 넣지 않음).
-      instructions: { text: cooking_en, field: 'product.cooking_en', language: cooking_en && hangul.test(cooking_en) ? 'ko' as const : 'en' as const },
     } : {}),
+    // cooking_en은 영어 칸이지만 한글이 섞여 있으면 한국어 원문으로 본다(그대로 영어 라벨에 넣지 않음).
+    // 2026-12-12(담당자 결정): 외박스에도 개별포장과 같은 조리 방법을 채운다(외박스가 소비자 판매 포장일 수 있음 · 운송용이면 미리보기에서 지우거나 고침).
+    instructions: { text: cooking_en, field: 'product.cooking_en', language: cooking_en && hangul.test(cooking_en) ? 'ko' as const : 'en' as const },
   };
   const outer = unit ? null : outer_values(product, draft.country);
   const en_list = sg ? english_ingredient_candidate(product) : null;

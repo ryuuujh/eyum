@@ -24,7 +24,9 @@ test('SG: 넣은 물은 원재료 줄, 기한 표시는 기한 줄, 영양정보
   const {rows,panel}=split_output_checks(checks,all_keys);
   assert.ok(ids(rows.ingredients).includes('sg_added_water'));
   assert.deepEqual(ids(rows.expiry_date),['sg_date_mark']);
-  assert.deepEqual(ids(rows.nutrition),['sg_nip_not_required']);
+  // 2026-12-12: 표시 의무 묶음(없음/있음)이 패널 옆, 빼기는 "의무 없음"을 고른 뒤에만 같은 자리에 붙는다.
+  assert.deepEqual(ids(rows.nutrition),['sg_nip_duty_none','sg_nip_duty_yes']);
+  assert.deepEqual(ids(split_output_checks(output_checks('sg','unit',{sg_nutrition_held:true,sg_nip_duty_none:true}),all_keys).rows.nutrition),['sg_nip_duty_none','sg_nip_duty_yes','sg_nip_not_required']);
   assert.deepEqual(panel,[]);
 });
 

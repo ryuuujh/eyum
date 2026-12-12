@@ -11,7 +11,7 @@ import type { SourceReference } from '../services/source_reference';
 import { optional_row_keys, local_rows_merged } from '../services/review_display';
 import { storage_after_date } from '../services/label_output';
 import { text_segments } from '../services/text_segments';
-import { clauses_for_rows, type RowClause } from '../services/label_clauses';
+import { clauses_for_rows, sheet_clauses, sheet_clause_basis, type RowClause } from '../services/label_clauses';
 import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
 import { fit_tip_at } from './fit_tip';
 import { basis_links } from '../services/basis_links';
@@ -31,8 +31,7 @@ export type SheetChecks = { rows: Record<string, OutputCheck[]>; state: Partial<
 type CheckOpen = { key: string; top: number; left: number };
 
 // 12/8: 한국어 뜻 문구 결정은 services/meaning_display.ts(row_tip, 순수 함수·테스트 있음)로 옮겼다.
-function Term({ row, editing, on_open, untranslated = false }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean }) {
-  const tip_id = `label_tip_${row.key}`;
+function Term({ row, editing, on_open, untranslated = false, tip_id = `label_tip_${row.key}` }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated?: boolean; tip_id?: string }) {
   const key_down = (event: KeyboardEvent<HTMLElement>) => { if (on_open && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); on_open(event); } };
   // untranslated: 번역되지 않은 원문이 라벨 문구 자리에 있음 → 보류 색으로 표시하고 인쇄·PDF 복사본에 "[번역 필요 · 미번역 원문]" 표식을 붙이는 표지(label_export.mark_untranslated). 한국어 뜻 툴팁은 그대로 보인다.
   return <span className={`${styles.term} ${on_open ? styles.term_editable : ''} ${untranslated ? styles.sheet_pending : ''}`} {...(untranslated ? { 'data-label-untranslated': '' } : {})} tabIndex={0} aria-describedby={editing ? undefined : tip_id}
@@ -79,7 +78,7 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
   const can_restore = Boolean(original && original.text.trim() && original.text !== row.text);
   return <div role="dialog" aria-label={`${row.label_ko} 문구 수정`} className={styles.edit_popup} style={{ top: open.top, left: open.left }}
     lang="ko" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
-    <p className={styles.edit_popup_title}><strong>{row.label_ko}</strong> <span className={styles.muted}>{row.title}</span></p>
+    <p className={styles.edit_popup_title}><strong>{row.label_ko}</strong> <span className={styles.muted}>{shown_title(row)}</span></p>
     <p className={styles.edit_popup_ref}><span className={styles.muted}>{ref_label}</span><br />{ref_text ?? <span className={styles.muted}>확인 필요</span>}</p>
     {ai && <p className={styles.edit_popup_ref}><span className={styles.muted}>AI 재번역 (검토용)</span><br />{ai.back_ko || <span className={styles.muted}>없음</span>}</p>}
     {row.status === 'edited' && original && <p className={styles.edit_popup_ref}><span className={styles.muted}>자동 생성 문구</span><br />{original.text || <span className={styles.muted}>미입력</span>}</p>}
@@ -90,7 +89,7 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
     {row.mock_translation && <p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}
     {row.key === 'manufacturer' && <p className={styles.muted}>제품 관리의 제조원 원본은 바뀌지 않아요. 라벨에 쓸 외국어 명칭은 공식 명칭을 확인해 직접 입력하세요(AI가 만들지 않음 · 입력해도 공식 명칭 확인·법령 검증 완료가 아님).</p>}
     {popup_reason(row.reason) && <p className={styles.muted}>{popup_reason(row.reason)}</p>}
-    <label className={styles.edit_popup_label}>라벨 문구 ({row.title})
+    <label className={styles.edit_popup_label}>라벨 문구 ({shown_title(row)})
       <textarea autoFocus className={styles.edit_popup_input} rows={3} value={open.text} lang={lang} onChange={event => on_text(event.target.value)} />
     </label>
     <div className={styles.edit_popup_actions}>
@@ -130,7 +129,7 @@ function LawPopup({ law, on_close }: { law: Law; on_close: () => void }) {
 // 줄 옆 확인 표시: 남은 필수 확인 수(묶음은 하나로 셈). 모두 확인하면 [확인됨].
 function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[]; state: SheetChecks['state']; active: boolean; on_open: (event: MouseEvent<HTMLElement>) => void }) {
   // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 선택 확인("해당 없음" 등)도 여기 붙는다. 체크하지 않은 선택 확인만 남으면 "확인됨"이 아니라 "선택 n".
-  const left = output_check_problems(checks, state).length, optional = checks.filter(c => !c.required && state?.[c.id] !== true).length;
+  const left = output_check_problems(checks, state).length, optional = checks.filter(c => !c.required && !c.quiet && state?.[c.id] !== true).length;   // 2026-12-12: quiet(SG 패널 빼기)는 하지 않아도 끝난 상태라 세지 않는다
   return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : optional ? styles.check_badge_optional : styles.check_badge_done}`}
     aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : optional ? `선택 ${optional}` : '확인됨'}</button>;
 }
@@ -148,7 +147,18 @@ function Basis({ text }: { text: string }) {
       : <span key={i} role="listitem">{b.text}</span>)}</span>}
   </span>;
 }
-function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpen; checks: OutputCheck[]; state: SheetChecks['state']; on_pick: SheetChecks['on_pick']; on_close: () => void }) {
+// 2026-12-12(담당자 요청 "회색 추가 표시들 … 처음부터 표시하지 말고 … 토글 기호라든가 + 기호 누르면 밑에 예시나 추가 설명 나오게 해봐 지금 너무 길어"):
+// 예시·추가 설명(note)은 접어 두고, 설명 마지막 줄 끝 [+]를 누르면 아래에 펼친다(다시 누르면 [−]로 접힘). 체크 상자 라벨 안이라 눌러도 체크는 바뀌지 않는다.
+function CheckDesc({ label, note }: { label: string; note?: string }) {
+  const [open, set_open] = useState(false);
+  const lines = label.split(' · ');
+  return <>
+    <span className={styles.check_popup_desc}>{lines.map((line, i) => <span key={i} className={styles.check_line}>{line}{note && i === lines.length - 1 && <> <button type="button" className={styles.note_toggle} aria-expanded={open} aria-label={open ? '예시·추가 설명 접기' : '예시·추가 설명 보기'}
+      onClick={event => { event.preventDefault(); event.stopPropagation(); set_open(v => !v); }}>{open ? '−' : '+'}</button></>}</span>)}</span>
+    {note && open && <span className={styles.check_basis}>{note.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)}</span>}
+  </>;
+}
+function CheckPopup({ open, checks, state, on_pick, on_close, law }: { open: CheckOpen; checks: OutputCheck[]; state: SheetChecks['state']; on_pick: SheetChecks['on_pick']; on_close: () => void; law?: { basis: string; clauses: RowClause[] } }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -159,17 +169,33 @@ function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpe
   // 묶음(예: FR 기한 종류 DDM·DLC)은 제목·근거를 한 번만 보이고 하나만 고르는 라디오로 둔다.
   return <div ref={ref} role="dialog" aria-label="라벨 확인" tabIndex={-1} className={styles.check_popup} style={{ top: open.top, left: open.left }} lang="ko"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
+    {/* 2026-12-12: 제품명(제목) 줄 [확인] 맨 위 — 라벨 전체 필수 표시 사항 포괄 조항(SG Regulation 5·FR Article 9). 체크 항목 아님. */}
+    {law && law.clauses.length > 0 && <div className={styles.check_popup_law}><span className={styles.check_popup_head}><strong>라벨 전체 필수 표시 사항</strong> <Basis text={law.basis} /></span>
+      {law.clauses.map(c => <span key={c.ref} className={styles.check_basis}>{c.summary}</span>)}</div>}
     {checks.map((c, i) => <Fragment key={c.id}>
       {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span></p>}
       <label className={styles.check_popup_item}>
         <input type={c.group ? 'radio' : 'checkbox'} name={c.group ? `sheet_${c.group}` : undefined} checked={state?.[c.id] === true} onChange={event => on_pick(c.id, event.target.checked)} />
-        <span>{!c.group && <span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span>}<span className={styles.check_popup_desc}>{c.label.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)}</span>{c.note && <span className={styles.check_basis}>{c.note.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)}</span>}</span>
+        <span>{!c.group && <span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span>}<CheckDesc label={c.label} note={c.note} /></span>
       </label>
     </Fragment>)}
     <div className={styles.edit_popup_actions}><button type="button" className={styles.btn_small} onClick={on_close}>닫기</button></div>
   </div>;
 }
 
+// 2026-12-12(담당자 요청 "Allergens: Contains: soybean. 이걸 그냥 Contains: soybean. 으로 쓰면 안되나"): 알레르기 줄 문구가 이미 "Contains:"·"May contain:"·"Contient"·"Peut contenir"로
+// 시작하면 항목명("Allergens:"·"Allergènes :")을 붙이지 않는다(미리보기·PDF 같음 — PDF는 이 화면을 복사). 시설 문구처럼 그 말로 시작하지 않으면 항목명을 그대로 둔다.
+export const self_titled = (row: { key: string; text: string }): boolean => row.key === 'allergens' && /^(contains|may contain|contient|peut contenir)\b/i.test(row.text.trim());
+// 같은 날 담당자 요청 "Contains: 이거 다른 항목명이랑 똑같이 굵게 처리해야지" · "밑줄하고 링크 지워야지": 항목명을 뺀 알레르기 줄은 줄마다 머리말("Contains:"·"May contain:" 등)을
+// 다른 항목명처럼 굵은 글자로만 두고(밑줄·클릭 편집·툴팁 없음), 뒤의 알레르기 이름만 문구(밑줄·클릭 편집·한국어 뜻)로 그린다.
+export function allergen_line_heads(text: string): { head: string | null; rest: string }[] {
+  return text.split('\n').map(line => { const m = line.match(/^((?:contains|may contain|contient|peut contenir)\s*:)\s*(.*)$/i); return m ? { head: m[1], rest: m[2] } : { head: null, rest: line }; });
+}
+// 같은 날 담당자 요청 "라벨 문구 (Allergens) 이 아니라 라벨 문구 (Contains) 겠지": 항목명을 뺀 줄은 편집 창 제목도 라벨에 보이는 머리말("Contains"·"Contains / May contain")로.
+export const shown_title = (row: { key: string; text: string; title: string }): string => self_titled(row) ? [...new Set(allergen_line_heads(row.text).map(l => l.head?.replace(/\s*:$/, '')).filter((h): h is string => Boolean(h)))].join(' / ') : row.title;
+function AllergenLines({ row, editing, on_open, untranslated }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated: boolean }) {
+  return <>{allergen_line_heads(row.text).map((l, i) => <Fragment key={i}>{i > 0 && '\n'}{l.head && <><strong>{l.head}</strong> </>}<Term row={{ ...row, text: l.rest, emphasis: undefined }} tip_id={`label_tip_${row.key}_${i}`} editing={editing} on_open={on_open} untranslated={untranslated} /></Fragment>)}</>;
+}
 // 12/3 PM 결정: 영양성분 줄은 제품 관리 영양값으로 만든 영양표를 시트 안에 그린다(국가별 기준 검증 전 · 검토용). 문구(row.text)는 바꾸지 않는다.
 export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { rows: DraftRow[]; country_code?: 'fr' | 'sg'; nutrition?: Nutrition | null; edit?: SheetEdit; checks?: SheetChecks }) {
   const placeholder = country_code === 'fr' ? '[À vérifier]' : '[Confirmation required]';
@@ -228,7 +254,7 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   const open_row = open ? rows.find(row => row.key === open.key) : undefined;
   // 12/7: 번역 전 주의 문구(사용자가 쓴 원문)는 정상 번역문처럼 보이지 않게 보류 색으로 보인다(원문은 그대로 유지).
   const view = (row: DraftRow) => row.text
-    ? (row_parts(row) ? <PartsText row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} />)
+    ? self_titled(row) ? <AllergenLines row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} /> : (row_parts(row) ? <PartsText row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} /> : <Term row={row} editing={open?.key === row.key} on_open={opener_for(row)} untranslated={row_untranslated(row, country_code)} />)
     : <Pending text={placeholder} editing={open?.key === row.key} on_open={opener_for(row)} />;
   // 2026-12-11(최유진): 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 화면 밖으로 넘치지 않게, 마우스·초점이 들어온 곳의 툴팁을 왼쪽으로 당긴다(fit_tip.ts).
   const fit = (event: { target: EventTarget | null }) => { if (wrap.current) fit_tip_at(event.target, wrap.current); };
@@ -238,14 +264,15 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
     {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
-        <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span> <span className={styles.sheet_review_tag} lang="ko">검토용</span>{badge('nutrition')}</p>
+        <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} <span className={styles.sheet_basis}>{nutrition.basis}</span>{!nutrition.display_ready && <> <span className={styles.sheet_review_tag} lang="ko" title={nutrition.reasons.join(' · ')}>검토용</span></>}{badge('nutrition')}</p>
         <table><tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row"><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : <p key={row.key} className={styles.sheet_line}>
-        {merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} {view(row)}{badge(row.key)}
+        {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} </>}{view(row)}{badge(row.key)}
       </p>)}
     </div>
     {law && <LawPopup law={law} on_close={close_law} />}
-    {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check} />}
+    {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check}
+      law={check.key === 'product_name' && country_code ? { basis: sheet_clause_basis[country_code], clauses: sheet_clauses(country_code) } : undefined} />}
     {open && open_row && edit && <EditPopup row={open_row} original={edit.originals?.[open_row.key]} references={edit.references?.[open_row.key] ?? []} open={open} lang={country_code === 'fr' ? 'fr' : 'en'}
       on_text={text => set_open({ ...open, text })}
       on_apply={() => { if (open.text !== open_row.text) edit.on_apply(open_row.key, open.text); close(); }}

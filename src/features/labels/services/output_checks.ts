@@ -8,16 +8,17 @@ import { conditional_row_keys } from './review_display.ts';
 
 // 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
 //  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
-export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_date_mark' | 'na_instructions' | 'na_storage'
-  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims' | 'sg_allergen_line_omit';
+export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage'
+  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 // note: 설명(label)을 짧게 두고 세부 예외는 근거 아래 작은 글씨로 보인다(2026-12-12, SG 넣은 물).
-export type OutputCheck = { id: OutputCheckId; title: string; label: string; basis: string; required: boolean; group?: string; note?: string };
+// quiet = 선택 확인이지만 줄 옆 표시에서 "선택 n"으로 세지 않는다(하지 않아도 끝난 상태인 확인: SG 영양정보 패널 빼기).
+export type OutputCheck = { id: OutputCheckId; title: string; label: string; basis: string; required: boolean; group?: string; note?: string; quiet?: boolean };
 // empty_conditional = 지금 비어 있는 조건부 항목 키(conditional_row_keys 중 문구가 없는 줄). 이 줄만 "해당 없음" 확인을 보인다.
 // frozen = 제품 관리 보관 조건이 냉동(FR 급속냉동 표시 확인을 보인다).
 // gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(gluten·글루텐·"GF")가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
-// sg_allergen_line = SG 알레르기 줄에 문구가 있음 → 별도 알레르기 줄 빼기 확인(선택)을 보인다.
-export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_allergen_line?: boolean };
+// sg_nip_duty_none = 담당자가 SG 영양정보 패널 "표시 의무 없음"을 골랐음 → 이때만 "영양정보 패널 빼기" 확인을 보인다.
+export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean };
 // 2026-12-12(담당자 질문 "또떡GF가 글루텐 프리인데 주의사항으로 넣어야하는거 아니야?"): "GF" 같은 약어도 글루텐 프리 표시로 본다.
 export function gluten_free_claim(names: unknown[]): boolean {
   return names.some(n => typeof n === 'string' && /gluten|글루텐|\bGF\b/i.test(n));
@@ -81,12 +82,25 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
       ? '표기 예: "Gochujang (sirop de glucose, piment rouge en poudre, riz, sel)" · 하위 원재료 생략 가능: (a) EU 법령이 구성을 정한 복합 원재료로 완제품의 2% 미만 · (b) 향신료·허브 혼합물로 완제품의 2% 미만 · (c) 원재료 목록이 필요 없는 식품 · 첨가물·알레르기는 생략 불가'
       : '표기 예: "Gochujang (glucose syrup, red pepper powder, rice, salt)"',
     basis: country === 'fr' ? 'EU 1169/2011 제18조 · 부속서 VII Part E' : '싱가포르 식품규정 5(4)(b)(v)' });
-  if (country === 'sg' && ctx.sg_nutrition_held) out.push({ id: 'sg_nip_not_required', title: '영양정보 패널 의무 대상 아님', required: true,
-    label: '영양 강조·건강 강조 표시 없음 · 식용 유지·특수용도 식품·Nutri-Grade 음료 아님 · 위 조건 모두 충족 시 영양정보 패널 의무 대상 아님 · 체크 시 라벨에서 영양정보 패널 제외',
-    note: '영양 강조 예: "Low fat", "High in fibre", "No added sugar" · 건강 강조 예: "Calcium helps build strong bones" · 특수용도 식품 예: 영유아 식품·체중 조절용 식품 · Nutri-Grade 음료 예: 탄산음료·주스·우유 음료·커피·차 음료 등 포장 음료 · 식용 유지 예: 식용유·마가린',
-    basis: '싱가포르 식품규정 8A · 79(2) · 184C · SFA 라벨 가이드 (C)5 · HPB 영양표시 가이드 3' });
-  if (country === 'sg') out.push({ id: 'sg_date_mark', title: '기한 표시 대상 여부·글자 높이 3 mm', required: true,
-    label: '기한 표시 대상 식품(식품규정 Second Schedule): 기한을 글자 높이 3 mm 이상으로 표시 · 대상 아니면 대상 아님 확인 후 체크',
+  // 2026-12-12(담당자 질문 "NUTRITION INFORMATION 100 g 이거 이제 필수야? 왜 빼는거 없어" → "의무 대상이 아니더라도 안뺼수있잖아" →
+  // "선택이 아니라 그냥 확인?으로 두고 표시 의무 없음 하고 빼기는 다른 체크 넣어"): SG 패널은 강조 표시 등이 있을 때만 의무(8A·184C).
+  //  ① 표시 의무 여부(필수 묶음, 줄 옆 [확인]): "표시 의무 없음" / "표시 의무 있음" 중 하나를 고른다.
+  //  ② 영양정보 패널 빼기(별도 체크): "표시 의무 없음"을 골랐을 때만 보인다. 의무가 없어도 넣어 둘 수 있어 체크하지 않아도 끝난 상태(quiet).
+  //     수치를 낼 수 없으면(보류) 넣을 수 없으므로 필수 — 제품 관리 영양 자료를 보완하면 보류가 풀려 선택으로 돌아간다.
+  //  저장 id: 빼기는 예전과 같은 sg_nip_not_required(예전 저장본의 "빼기" 체크 호환), 의무 여부는 새 id.
+  if (country === 'sg') {
+    const basis = '싱가포르 식품규정 8A · 79(2) · 184C · SFA 라벨 가이드 (C)5 · HPB 영양표시 가이드 3';
+    out.push({ id: 'sg_nip_duty_none', group: 'sg_nip_duty', title: '영양정보 패널 표시 의무', required: true, basis,
+      label: '표시 의무 없음: 영양 강조·건강 강조 표시 없음, 식용 유지·특수용도 식품·Nutri-Grade 음료 아님',
+      note: '영양 강조 예: "Low fat", "High in fibre", "No added sugar" · 건강 강조 예: "Calcium helps build strong bones" · 특수용도 식품 예: 영유아 식품·체중 조절용 식품 · Nutri-Grade 음료 예: 탄산음료·주스·우유 음료·커피·차 음료 등 포장 음료 · 식용 유지 예: 식용유·마가린' });
+    out.push({ id: 'sg_nip_duty_yes', group: 'sg_nip_duty', title: '영양정보 패널 표시 의무', required: true, basis,
+      label: '표시 의무 있음: 위 표시·식품 중 하나라도 해당 · 영양정보 패널 필수(뺄 수 없음)' });
+    if (ctx.sg_nip_duty_none) out.push({ id: 'sg_nip_not_required', title: '영양정보 패널 빼기', required: ctx.sg_nutrition_held, quiet: !ctx.sg_nutrition_held, basis,
+      label: ctx.sg_nutrition_held ? '영양 수치 없음: 제품 관리 영양 자료를 보완해 넣거나 체크해서 빼기' : '체크 시 라벨에서 영양정보 패널 제외 · 넣어 두려면 체크하지 않음' });
+  }
+  // 2026-12-12(담당자 확인): 기한 줄은 대상 여부와 관계없이 항상 표시(필수 입력)한다. 이 확인은 글자 높이 3 mm 대상인지만 본다 — 체크해도 기한 줄은 빠지지 않는다.
+  if (country === 'sg') out.push({ id: 'sg_date_mark', title: '기한 글자 높이 3 mm 대상 여부', required: true,
+    label: 'Second Schedule 대상 식품이면 글자 높이 3 mm 이상',
     // 2026-12-12(담당자 요청 "기한 표시 대상 식품이 예시가 뭔지도 좀 알려줘"): SSO 식품규정 Second Schedule(19종, 2026-12-12 원문 확인)의 주요 항목.
     // 8번 "냉장 온도로 보관해야 내구 기간이 유지되는 식품"에 냉장 유통 떡·소스가 들어간다(냉동·상온 식품은 목록에 없음).
     note: '대상 예: 냉장 보관이 필요한 식품(손질 과일·채소, 냉장 유통 떡·소스 등) · 두부류(유부 주머니·건두부 막대 제외) · 살균 우유·발효유·요구르트·크림·액상 유제품 · 살균·비타민 첨가 과일·채소 주스 · 밀가루·식용유·마요네즈·샐러드드레싱 · 초콜릿류·시리얼(캔 제외)·건포도·영유아 식품 · 목록에 없는 식품(냉동식품·상온 떡 등)은 대상 아님',
@@ -98,12 +112,6 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
     note: '표기 예(물에 담긴 떡): "Net weight: 500 g", "Drained weight: 350 g" · 액체 범위: 물, 설탕·소금 수용액, 과일·채소 통조림의 주스, 식초 · 떡볶이 소스처럼 함께 먹는 소스는 해당 없음',
     basis: '싱가포르 식품규정 5(4)(d)' });
   out.push(...reference_checks(country, ctx));
-  // 2026-12-12(담당자 결정 "알레르기 줄 숨김 가능"): SG는 알레르기 표시 의무(식품규정 5(4)(ea))가 있지만 형식은 정해져 있지 않아,
-  // 원재료 줄에 구체 이름이 모두 나오면 별도 "Contains" 줄은 중복이다. 선택 확인 — 체크하면 라벨에서 알레르기 줄을 뺀다(label_workspace hidden_rows).
-  if (country === 'sg' && ctx.sg_allergen_line) out.push({ id: 'sg_allergen_line_omit', title: '알레르기 별도 줄 빼기', required: false,
-    label: '원재료 줄에 알레르기 성분이 모두 구체 이름으로 기재됨 확인 · 체크 시 별도 알레르기 줄 라벨에서 제외 · 교차 접촉 문구(May contain)도 함께 빠지므로 필요하면 체크하지 않음',
-    note: '표기 예(원재료 줄): "Rice flour, gochujang (wheat, soybean), salt" · 별도 줄 예: "Contains: wheat, soybean."',
-    basis: '싱가포르 식품규정 5(4)(ea)' });
   for (const n of na_checks(country, pack)) if (ctx.empty_conditional?.includes(n.key)) out.push(n.check);
   return out;
 }
@@ -206,11 +214,10 @@ export function pick_output_check(checks: OutputCheck[], state: CheckState, id: 
 //  - 미리보기를 쓸 수 없으면(sheet_keys = null: 저장 당시 화면·입력 상태 확인 불가) panel로 돌려준다. 이때 저장·출력은 다른 사유로 막혀 있고, 남은 필수 확인은 최종 저장 차단 사유로 보인다.
 export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
   food_name: 'product_name', fr_quick_frozen: 'product_name', gluten_free_claim: 'product_name', sg_prohibited_claims: 'product_name', fr_prohibited_claims: 'product_name',
-  sg_allergen_line_omit: 'allergens',
   sg_drained_weight: 'net_weight',
   compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients', sg_ingredient_names: 'ingredients', fr_ingredient_names: 'ingredients',
   fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
-  na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition',
+  na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition', sg_nip_duty_none: 'nutrition', sg_nip_duty_yes: 'nutrition',
 };
 export const check_fallback_row = 'product_name';
 export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] | null): { rows: Record<string, OutputCheck[]>; panel: OutputCheck[] } {

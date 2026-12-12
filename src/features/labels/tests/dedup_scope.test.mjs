@@ -73,8 +73,8 @@ test('제조원 이름은 제품 관리 확인값만 사용',()=>{
  const q=product(with_master());assert.equal(product_manufacturer_name(q),'Demo Maker');
  const i=with_product_terms({...base(q),manufacturer:party('TH','Other name')},q);
  assert.equal(i.manufacturer.name.value,'Demo Maker');
- assert.match(review_production(q,'fr','unit',i).values.manufacturer,/^Demo Maker\n/);
- i.manufacturer.address.confirmed=false;assert.equal(review_production(q,'fr','unit',i).values.manufacturer,'');
+ // 2026-12-12(담당자 결정): 제조원은 두 나라 모두 라벨에 넣지 않는다(법정 필수 아님·입력 칸 없음) — 확인값이 있어도 값·사유 없음.
+ for(const c of ['fr','sg']){const r=review_production(q,c,'unit',{...i,country:c});assert.equal(r.values.manufacturer,'');assert.ok(!r.reasons.some(x=>x.includes('제조원')),r.reasons.join('|'));}
 });
 
 // 2026-12-11(담당자 결정): 역할 선택 삭제 — 역할과 관계없이 현지 사업자 모두를 수입자·책임사업자 두 줄에 같게 넣는다(미리보기·출력은 한 줄로 합침).

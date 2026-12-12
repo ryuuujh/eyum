@@ -74,7 +74,7 @@ export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{v
  {/* 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크 삭제. 제조일·로트 번호는 비워 두면 라벨에서 빠지고(값 유무로 판단), 기한은 제조일 + 제품 관리 기간으로 자동 계산한다.
      기한을 직접 고치면 그 날짜를 쓰고(expiry_manual), 지우면 다시 자동 계산한다. 계산할 수 없으면(제조일 없음·기간 해석 불가) 직접 입력 필수(빨간 칸).
      로트 번호 생략 조건은 제목 옆 ⓘ. 조건을 채우지 못한 채 비워 두면 빨간 칸 + 사유. */}
- <DateLotField title="제조일" type="date" info="선택 표시 · 비워 두면 라벨에서 뺌(이때 기한은 직접 입력)" entry={value.manufactured_at} onChange={manufactured_at=>set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})}/>
+ <DateLotField title="제조일" type="date" info="선택 입력 · 기한 자동 계산용(라벨에는 표시 안 함) · 비우면 기한 직접 입력" entry={value.manufactured_at} onChange={manufactured_at=>set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})}/>
  <DateLotField title="기한" type="date" missing={expiry_missing} info={auto?'제조일 + 제품 관리 기간으로 자동 계산 · 직접 고치면 그 날짜 사용 · 지우면 다시 자동 계산':date_on?`${period_note(date_period)}`:'제조일이 없어 자동 계산 불가 · 기한 직접 입력'} entry={value.expiry_at} onChange={expiry_at=>set({expiry_at,expiry_manual:auto&&expiry_at.value.trim()!==''})}/>
  <DateLotField title="로트 번호" missing={lot_empty&&Boolean(lot_problem)} info={lot_info} entry={value.lot} onChange={lot=>set({lot,lot_enabled:lot.value.trim()!==''})}/>{extra}</div>
  {/* 12/9(발견 사항 59): LOT를 비워 둘 때 국가별 생략 조건. 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 빨간 칸·사유·최종 저장에서 알린다. */}

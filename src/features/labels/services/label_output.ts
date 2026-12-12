@@ -144,8 +144,9 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const type_ok= snapshot.date_type==='best_before'||snapshot.date_type==='use_by';
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===snapshot.date_type;
- // 제조일을 입력하지 않기로 했으면 값도 사유도 만들지 않는다(라벨에서 제조일 줄을 뺌). 이 선택이 법령상 표시 의무 면제를 뜻하지는 않는다.
- if(date_on)put('production_date',valid_date(m)&&order_ok?m:'','실제 제조일 확인 필요 또는 날짜 순서 오류');else values.production_date='';
+ // 2026-12-12(담당자 결정 "제조일이 필수가 아니면 제조일을 입력해도 라벨에는 넣지 마. 그냥 기한 자동계산용이지."): FR(EU 1169/2011 제9조)·SG(식품규정 5(4)) 모두 제조일은 표시 의무가 아니다.
+ // 제조일은 기한 자동 계산(workspace_state.with_auto_expiry)과 날짜 순서 검사(order_ok → 기한 줄)에만 쓰고, 라벨 값·검토 사유는 만들지 않는다.
+ values.production_date='';
  // 기간에서 날짜를 계산하거나 미확정 기한 유형을 추정하지 않는다.
  const format=(v:string)=>v.split('-').reverse().join('/');
  // 2026-12-10(최유진, 2단계): SG는 식품규정 10(2)의 문구 그대로 "USE BY (일·월·년)"/"BEST BEFORE (일·월·년)"(대문자, 콜론 없음). 날짜는 일/월/년 숫자(10(7)(b): 일이 먼저면 월을 숫자로 쓸 수 있음).
@@ -165,14 +166,10 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
   lot_rule_ok=!lot_problem;if(lot_problem)reasons.push(lot_problem);
  }
  // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
- const master=product.fields.find(f=>f.key==='product.manufacturer_name');
- const master_name=master?.status==='confirmed'&&master.usable&&typeof master.raw==='string'?master.raw.trim():null;
- const mf=snapshot.manufacturer;
- const mf_text=mf&&master_name&&text(mf.name)===master_name?party_text(mf):'';
- // 2026-12-12(담당자 결정): SG 수입 식품의 법정 표시는 현지 수입자·유통업자·대리인과 원산지다(식품규정 5(4)(e) 원문 확인 — 제조원은 국내 생산 식품일 때만).
- // SG 제조원은 선택 표시: 비어 있으면 사유를 만들지 않고 라벨에서 줄을 뺀다(label_workspace hidden_rows). FR은 그대로.
- if(country==='sg'&&!mf_text)values.manufacturer='';
- else put('manufacturer',mf_text,master_name?'제조원 주소·소재국 확인 필요 (이름은 제품 관리 확인값)':'제품 관리의 완제품 제조원 확인 필요');
+ // 2026-12-12(담당자 결정 "Manufacturer: HYEYUM 이건 필수도 아니고 입력창도 없는데 왜나오는겨"): 제조원은 두 나라 모두 법정 필수가 아니다
+ // (SG 식품규정 5(4)(e) — 수입 식품은 현지 수입자·유통업자·대리인과 원산지, 제조원은 국내 생산 식품만 / FR EU 1169/2011 제9조 제1항 (h)·제8조 — 책임사업자).
+ // 입력 칸도 없으므로 라벨에 넣지 않는다: 값·검토 사유를 만들지 않고, 미리보기·출력에서 줄을 뺀다(label_workspace hidden_rows, saved_retail_labels).
+ values.manufacturer='';
  // 12/7: 수출자 연락처(선택)는 이름·주소가 라벨에 쓰일 때만 한 줄 덧붙인다(연락처만으로 수출자 줄을 만들지 않음).
  const exporter_base=party_text(snapshot.exporter),contact=snapshot.exporter?.contact?.trim()??'';
  put('exporter',exporter_base&&contact?`${exporter_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:exporter_base,'수출자 이름·주소 확인 필요');

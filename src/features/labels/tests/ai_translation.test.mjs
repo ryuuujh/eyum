@@ -77,9 +77,9 @@ test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게
  assert.equal(row(d,'ingredients').emphasis.length,0);
  assert.equal(row(d,'instructions').text.startsWith('Add 60 ml'),true,'SG 조리법은 영문 원문 그대로(번역 대상 아님)');
 });
-test('외박스: 보관·조리 줄은 AI로 채우지 않고, 원재료·알레르기는 같은 결과를 재사용',()=>{
- const {draft:d}=run(demo(),'fr','outer');
- assert.equal(row(d,'storage').text,'');assert.equal(row(d,'instructions').text,'');
+test('외박스: 보관 줄은 AI로 채우지 않고, 조리 방법·원재료·알레르기는 개별포장과 같은 결과(2026-12-12 조리 방법 외박스 적용)',()=>{
+ const {draft:d}=run(demo(),'fr','outer'),{draft:u}=run(demo(),'fr','unit');
+ assert.equal(row(d,'storage').text,'');assert.ok(row(d,'instructions').text);assert.equal(row(d,'instructions').text,row(u,'instructions').text);
  assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz démo'));assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
 });
 test('알레르기(기존 오류): "해당 없음" 전체 원문만 해당 없음, "밀을 사용한 시설에서 제조"는 밀 교차접촉, 다른 부정문은 그대로 미분류',()=>{
@@ -282,5 +282,21 @@ test('자동 재번역 연결(소스 검사): 서버는 review_findings로만 �
  const server=readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8');
  assert.ok(server.includes("...(findings?.length ? { review_findings: findings } : {})"));
  assert.ok(server.includes('If the input has review_findings')&&server.includes('Never add content to satisfy a finding.'));
- assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v4'"));
+ assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v5'"));
+});
+
+// 2026-12-12(담당자 지적 "또떡파우더가 tomato powder로 번역되면 어떡하냐"): 구성품 이름이 그 구성품의 원재료 이름으로 바뀌면 잡아서 원문 보존·확인 필요·자동 재번역 사유로 남긴다.
+test('구성품 이름을 원재료 이름으로 바꾼 AI 번역은 쓰지 않는다',()=>{
+ const p=demo(),req=build_ai_request(p,'sg');
+ const res=mock(req);const sauce=res.components.find(c=>c.ingredients.some(i=>i.name_text==='tomato powder'));
+ sauce.name_text='Tomato Powder';
+ const ai=validate_ai_response(req,res,'test-model');
+ const comp=ai.components.find(c=>c.name_text==='Tomato Powder');
+ assert.match(comp.name_conflict,/원재료 이름\(tomato powder\)으로 바뀜/);
+ assert.ok(ai.problems.some(x=>x.includes('원재료 이름(tomato powder)으로 바뀜')),'자동 재번역 사유(problems)에 포함');
+ const d=apply_ai_result(p,fill_from_product(p,generate_draft(p,'sg','unit')),ai);
+ const r=row(d,'ingredients');assert.equal(r.status,'pending');assert.ok(!r.text.includes('Tomato Powder:'),r.text);assert.match(r.reason,/원재료 이름/);
+ // 정상(구성품 이름 번역) 응답은 문제 없음
+ assert.ok(validate_ai_response(req,mock(req),'test-model').components.every(c=>!c.name_conflict));
+ assert.ok(readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8').includes('Never replace a component name with one of its ingredients'));
 });

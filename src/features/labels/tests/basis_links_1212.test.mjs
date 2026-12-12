@@ -123,24 +123,114 @@ test('SG 체크리스트 보충: 고형물 중량(내용량 줄)·금지 표현(
   assert.equal(split_output_checks(output_checks('fr', 'unit', { sg_nutrition_held: false }), ['product_name', 'ingredients', 'expiry_date']).rows.ingredients[0].id, 'fr_ingredient_names');
 });
 
-// 2026-12-12(담당자 결정: 제조원 선택 전환·알레르기 줄 숨김 가능·FR 금지 표현 넣기)
-test('SG 제조원은 비어 있으면 사유 없이 줄 뺌, SG 알레르기 별도 줄 빼기(선택) 확인, FR 금지 표현 확인', () => {
+// 2026-12-12(담당자 결정: 제조원 선택 전환·알레르기 별도 줄은 항상 유지·FR 금지 표현 넣기)
+test('제조원은 FR·SG 모두 라벨에서 뺌(2026-12-12 담당자 결정), 알레르기 별도 줄 빼기 확인 없음, FR 금지 표현 확인', () => {
   const sg = (ctx) => output_checks('sg', 'unit', { sg_nutrition_held: false, ...ctx });
-  assert.ok(!sg({}).some(x => x.id === 'sg_allergen_line_omit'), '알레르기 줄이 비면 안 보임');
-  const omit = sg({ sg_allergen_line: true }).find(x => x.id === 'sg_allergen_line_omit');
-  assert.equal(omit.required, false);
-  assert.match(omit.label, /체크 시 별도 알레르기 줄 라벨에서 제외/); assert.match(omit.label, /May contain/);
-  assert.deepEqual(href(omit.basis), [`${SSO}?ProvIds=P1III-#pr5-`]);
-  assert.ok(!output_checks('fr', 'unit', { sg_nutrition_held: false, sg_allergen_line: true }).some(x => x.id === 'sg_allergen_line_omit'));
+  for (const pack of ['unit', 'outer']) assert.ok(!output_checks('sg', pack, { sg_nutrition_held: false }).some(x => x.id === 'sg_allergen_line_omit'), '알레르기 줄 빼기 확인 없음');
   const fr = output_checks('fr', 'unit', { sg_nutrition_held: false }).find(x => x.id === 'fr_prohibited_claims');
   assert.ok(fr.required); assert.match(fr.label, /질병 예방·치료·완화 효과 표현 불가/); assert.match(fr.note, /1924\/2006/);
   const eu = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=';
   assert.deepEqual(href(fr.basis), [`${eu}CELEX:02011R1169-20250401#art_7`, `${eu}CELEX:32006R1924`]);
   assert.ok(!sg({}).some(x => x.id === 'fr_prohibited_claims'));
   const out = readFileSync(new URL('../services/label_output.ts', import.meta.url), 'utf8');
-  assert.ok(out.includes("if(country==='sg'&&!mf_text)values.manufacturer='';"), 'SG 빈 제조원은 사유 없음');
+  assert.ok(out.includes(" values.manufacturer='';") && !out.includes("put('manufacturer'"), '제조원 값·사유 없음');
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
-  assert.ok(ws.includes("draft_rows?.some(r=>r.key==='manufacturer'&&!r.text.trim())?['manufacturer']:[]"), 'SG 빈 제조원 줄 숨김');
-  assert.ok(ws.includes("context?.output_checks?.sg_allergen_line_omit===true?['allergens']:[]"), '체크하면 알레르기 줄 숨김');
-  assert.ok(ws.includes("sg_allergen_line:Boolean(draft_rows?.find(r=>r.key==='allergens')?.text.trim())"));
+  assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date','manufacturer',"), '제조원 줄 항상 숨김');
+  assert.ok(readFileSync(new URL('../components/saved_retail_labels.tsx', import.meta.url), 'utf8').includes('row.key !== "manufacturer"'), '저장본 보기도 제외');
+  assert.ok(!ws.includes('sg_allergen_line'), '알레르기 줄은 숨김 대상 아님');
+});
+
+// 2026-12-12(담당자 결정 "기한은 모든 제품에 표시 · 이거는 빼자"): 기한 줄은 항상 표시, 확인은 글자 높이 대상 여부만
+test('SG 기한 확인은 글자 높이 3 mm 대상 여부만 묻는다(기한 줄을 빼는 확인이 아님)', () => {
+  const c = output_checks('sg', 'unit', { sg_nutrition_held: false }).find(x => x.id === 'sg_date_mark');
+  assert.equal(c.title, '기한 글자 높이 3 mm 대상 여부');
+  assert.equal(c.label, 'Second Schedule 대상 식품이면 글자 높이 3 mm 이상');
+  assert.ok(c.required); assert.doesNotMatch(c.label, /모든 제품|대상 아님/);
+});
+
+test('제품명 줄 [확인] 맨 위 포괄 조항 출처 링크: SG 식품규정 5, FR 1169/2011 제9조', () => {
+  assert.deepEqual(href('싱가포르 식품규정 5'), [`${SSO}?ProvIds=P1III-#pr5-`]);
+  assert.deepEqual(href('EU 1169/2011 제9조'), ['https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02011R1169-20250401#art_9']);
+});
+
+// 2026-12-12(담당자 요청): "Allergens: Contains: soybean." → "Contains: soybean."
+test('알레르기 줄은 Contains·May contain·Contient·Peut contenir로 시작하면 항목명 없이', () => {
+  const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
+  assert.ok(s.includes("{self_titled(row) ? null : <>"), '항목명 생략 연결');
+  const m = s.match(/export const self_titled = \(row: \{ key: string; text: string \}\): boolean => (.+);/);
+  const self_titled = new Function('row', `return ${m[1]};`);
+  for (const t of ['Contains: soybean.', 'May contain: wheat.', 'Contains: soybean.\nMay contain: wheat.', 'Peut contenir : blé.', 'Contient : soja.']) assert.equal(self_titled({ key: 'allergens', text: t }), true, t);
+  for (const [k, t] of [['allergens', 'Fabriqué dans un atelier utilisant du blé.'], ['allergens', ''], ['ingredients', 'Contains: x']]) assert.equal(self_titled({ key: k, text: t }), false, t);
+});
+
+// 2026-12-12(담당자 요청 "Contains: 이거 다른 항목명이랑 똑같이 굵게 처리해야지" · "밑줄하고 링크 지워야지")
+test('항목명을 뺀 알레르기 줄은 줄마다 머리말(Contains: 등)을 굵은 글자로만, 이름만 문구(밑줄·클릭)로', () => {
+  const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
+  const body = s.match(/export function allergen_line_heads\(text: string\): \{ head: string \| null; rest: string \}\[\] \{\n([\s\S]*?)\n\}/)[1];
+  const f = new Function('text', body);
+  assert.deepEqual(f('Contains: soybean.\nMay contain: wheat.'), [{ head: 'Contains:', rest: 'soybean.' }, { head: 'May contain:', rest: 'wheat.' }]);
+  assert.deepEqual(f('Peut contenir : blé.'), [{ head: 'Peut contenir :', rest: 'blé.' }]);
+  assert.deepEqual(f('Soybean contains: x'), [{ head: null, rest: 'Soybean contains: x' }]);
+  assert.ok(s.includes('{l.head && <><strong>{l.head}</strong> </>}<Term row={{ ...row, text: l.rest, emphasis: undefined }}'), '머리말은 Term(밑줄·클릭) 밖');
+  assert.ok(s.includes('? self_titled(row) ? <AllergenLines'), '미리보기에 적용(PDF는 화면 복사)');
+  const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
+  assert.ok(!ws.includes("r.key==='manufacturer'||r.key==='origin'"), '제조원은 번역 확인 대상 아님');
+});
+
+// 2026-12-12(담당자 요청 "라벨 문구 (Allergens) 이 아니라 라벨 문구 (Contains) 겠지")
+test('항목명을 뺀 알레르기 줄의 편집 창 제목은 머리말', () => {
+  const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
+  const heads = s.match(/export function allergen_line_heads\(text: string\): \{ head: string \| null; rest: string \}\[\] \{\n([\s\S]*?)\n\}/)[1];
+  const st = s.match(/export const self_titled = \(row: \{ key: string; text: string \}\): boolean => (.+);/)[1];
+  const sh = s.match(/export const shown_title = \(row: \{ key: string; text: string; title: string \}\): string => (.+);/)[1].replace('(h): h is string =>', '(h) =>');   // 타입 표기 제거
+  const f = new Function('row', 'const allergen_line_heads = text => { ' + heads + ' }; const self_titled = row => ' + st + '; return ' + sh + ';');
+  assert.equal(f({ key: 'allergens', text: 'Contains: soybean.', title: 'Allergens' }), 'Contains');
+  assert.equal(f({ key: 'allergens', text: 'Contains: soybean.\nMay contain: wheat.', title: 'Allergens' }), 'Contains / May contain');
+  assert.equal(f({ key: 'allergens', text: 'Peut contenir : blé.', title: 'Allergènes' }), 'Peut contenir');
+  assert.equal(f({ key: 'allergens', text: 'Made in a facility...', title: 'Allergens' }), 'Allergens');
+  assert.equal(f({ key: 'storage', text: 'Keep frozen.', title: 'Storage' }), 'Storage');
+});
+
+// 2026-12-12(담당자 요청 "회색 추가 표시들 … + 기호 누르면 밑에 예시나 추가 설명 나오게 해봐 지금 너무 길어")
+test('확인 창 예시·추가 설명은 접어 두고 설명 끝 [+]로 펼침(체크는 바뀌지 않음)', () => {
+  const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
+  assert.ok(s.includes('const [open, set_open] = useState(false);') && s.includes("{note && open && <span className={styles.check_basis}>"), '기본 접힘');
+  assert.ok(s.includes("{note && i === lines.length - 1 && <> <button type=\"button\" className={styles.note_toggle} aria-expanded={open}"), '마지막 설명 줄 끝에 버튼');
+  assert.ok(s.includes("onClick={event => { event.preventDefault(); event.stopPropagation(); set_open(v => !v); }}>{open ? '−' : '+'}</button>"), '체크 상자 라벨 기본 동작 막음');
+  assert.match(readFileSync(new URL('../../../app/labels/labels.module.css', import.meta.url), 'utf8'), /\.note_toggle \{/);
+});
+
+// 2026-12-12(담당자 요청 "제목과 구분되게 설명에는 • 이런 표시를 붙여줘")
+test('확인 항목 설명 줄마다 글머리표(•), note에는 없음', () => {
+  const css = readFileSync(new URL('../../../app/labels/labels.module.css', import.meta.url), 'utf8');
+  assert.match(css, /\.check_popup_desc > \.check_line::before \{ content: '•';/);
+  assert.match(css, /\.check_popup_desc > \.check_line \{ position: relative; padding-left: \.9em; \}/);
+  assert.ok(!/\.check_basis[^{]*::before/.test(css), 'note(.check_basis)에는 글머리표 없음');
+});
+
+test('SG 영양정보 패널: 수치가 있어도 [확인]에서 빼기 가능(선택), 체크하면 라벨에서 패널 숨김 · 보류 조건 없음(2026-12-12)',()=>{
+  const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
+  const line=ws.split('\n').find(l=>l.includes('const sg_nip_omitted='));
+  assert.ok(line&&line.includes("sg_nip_not_required===true"),line);
+  assert.ok(!line.includes('label_held_reasons'),'보류일 때만 빼던 조건 삭제');
+  assert.match(ws,/\.\.\.\(sg_nip_omitted\?\['nutrition'\]:\[\]\)/);
+});
+
+test('SG 영양정보 패널: 표시 의무 묶음(필수 [확인]) + "의무 없음"일 때만 별도 빼기 체크 · 빼기는 선택 수에 안 셈(2026-12-12)',()=>{
+  const get=(ctx)=>output_checks('sg','unit',{sg_nutrition_held:false,...ctx});
+  const duty=get({}).filter(c=>c.group==='sg_nip_duty');
+  assert.deepEqual(duty.map(c=>[c.id,c.required,c.title]),[['sg_nip_duty_none',true,'영양정보 패널 표시 의무'],['sg_nip_duty_yes',true,'영양정보 패널 표시 의무']]);
+  assert.match(duty[0].label,/^표시 의무 없음: /); assert.match(duty[1].label,/^표시 의무 있음: .*뺄 수 없음/);
+  assert.ok(!get({}).some(c=>c.id==='sg_nip_not_required'),'의무 여부를 고르기 전에는 빼기 없음');
+  const off=get({sg_nip_duty_none:true}).find(c=>c.id==='sg_nip_not_required');
+  assert.deepEqual([off.title,off.required,off.quiet],['영양정보 패널 빼기',false,true]);
+  assert.match(off.label,/체크 시 라벨에서 영양정보 패널 제외 · 넣어 두려면 체크하지 않음/);
+  const held=get({sg_nutrition_held:true,sg_nip_duty_none:true}).find(c=>c.id==='sg_nip_not_required');
+  assert.deepEqual([held.required,held.quiet],[true,false]); assert.match(held.label,/^영양 수치 없음: /);
+  assert.ok(!output_checks('fr','unit',{sg_nutrition_held:false,sg_nip_duty_none:true}).some(c=>c.id.startsWith('sg_nip')));
+  const sheet=readFileSync(new URL('../components/label_sheet.tsx',import.meta.url),'utf8');
+  assert.match(sheet,/!c\.required && !c\.quiet && state\?\.\[c\.id\] !== true/);
+  const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
+  assert.match(ws,/sg_nip_duty_none:context\?\.output_checks\?\.sg_nip_duty_none===true/);
+  assert.match(ws,/const sg_nip_omitted=country_code==='sg'&&context\?\.output_checks\?\.sg_nip_duty_none===true&&context\?\.output_checks\?\.sg_nip_not_required===true/);
 });

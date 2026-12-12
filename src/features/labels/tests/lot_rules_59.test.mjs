@@ -73,7 +73,7 @@ test('조건 미충족은 "라벨 필수 사항 확인 필요" 입력 오류로 
 });
 test('표시하지 않는 항목은 미리보기·PDF에서 제외된다(소스 검사) · 화면에 국가별 안내와 SG 대체 표시 확인이 있다',()=>{
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes("context?.manufactured_enabled===false?['production_date']")&&ws.includes("context?.lot_enabled===false?['lot']"));
+ assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date',")&&ws.includes("context?.lot_enabled===false?['lot']"));
  const form=src('components/production_form.tsx');
  assert.ok(form.includes('lot_alternative')&&form.includes('Directive 2011/91/EU'));
  // 12/9 문구 확정(박진혁): SG 체크박스·안내 문구, 별도 입력란 없음(체크만)
