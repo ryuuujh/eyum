@@ -35,7 +35,7 @@ export const PRODUCT_FIELDS: FieldDef[] = [
   { key: 'net_content_value', label: '총 내용량', uses: ['라벨', '서류'], request: 'package_label' },
   // 12/7 채채 결정: 완제품 식품유형 · 품목보고번호 (구성품 식품유형과 따로). 보고번호는 규제 참고용 선택 칸
   { key: 'food_type_kr', label: '완제품 식품유형', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 즉석조리식품 · 포장 표시면 "식품유형"' },
-  { key: 'report_no', label: '완제품 품목보고번호', uses: ['규제'], request: 'package_label', optional: true, hint: '예: 202403737284 · 포장 표시면 "품목보고번호"' },
+  { key: 'report_no', label: '완제품 품목보고번호', uses: ['규제'], request: 'package_label', hint: '예: 202403737284 · 포장 표시면 "품목보고번호"' },
   // 12/7: 포장에 적힌 영양정보. 비어 있으면 다른 탭은 구성품 합산값(nutrition)을 쓴다
   { key: 'label_nutrition', label: '완제품 표시 영양정보', uses: ['라벨', '규제'], request: 'package_label', optional: true, hint: '예: 1컵(110g)당 열량 250 kcal · 최종 포장(슬리브)의 영양정보 표' },
   { key: 'storage_condition', label: '보관 조건', uses: ['규제', '라벨'], request: 'package_label', hint: '예: 상온 · 상온 / 냉장 / 냉동 중 하나, 포장의 보관 방법' },

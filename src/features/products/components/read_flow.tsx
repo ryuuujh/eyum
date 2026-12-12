@@ -12,7 +12,7 @@ import { BatchFlow, type Prepared } from './batch_flow';
 import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
 import { ImageCropper, type Piece } from './image_cropper';
-import { fill_summary, find_holds, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { fill_summary, find_holds, bulk_caution, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import { PICK_ONE, import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
@@ -240,9 +240,16 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const hard_issue = (c: Change) => { const issue = blocked.get(c) ?? import_value_issue(c); return issue && issue !== PICK_ONE ? issue : undefined; };
   // 전체 선택: 담당자가 푼 자료(TRUST_HOLD)도 포함, 적용 제외 줄은 뺀다 (12/8 채채)
   const selectable = (c: Change) => (!hold[c.key] || hold[c.key] === TRUST_HOLD) && !hard_issue(c);
+  // 12/12 채채: 주의 문구가 붙은 줄은 전체 선택에 안 들어가 하나하나 눌러야 했다 → 따로 한 번에 고르는 단추
+  const caution_keys = changes.filter((c) => bulk_caution(hold[c.key]) && !hard_issue(c)).map((c) => c.key);
+  const caution_all = caution_keys.length > 0 && caution_keys.every((key) => picked.includes(key));
   return (
     <div>
-      <h3 className={cx("mb-2 text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
+      <div className={cx("mb-2 flex flex-wrap items-center justify-between gap-2")}>
+      <h3 className={cx("text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
+      {caution_keys.length > 0 && <button type="button" title="주의 문구를 읽고 값이 맞을 때 선택" className={cx(ui.btnSmallSecondary)}
+        onClick={() => setPicked((x) => [...x.filter((key) => !caution_keys.includes(key)), ...(caution_all ? [] : caution_keys)])}>{caution_all ? `주의 줄 ${caution_keys.length}개 선택 해제` : `주의 줄 ${caution_keys.length}개도 선택`}</button>}
+      </div>
       {changes.length === 0 ? (
         <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값 없음</p>
       ) : (

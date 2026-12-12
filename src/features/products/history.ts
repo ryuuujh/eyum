@@ -69,6 +69,21 @@ export async function restore_trashed(code: string, client: Client) {
   if (error) { if (missing(error)) throw new TrashHistoryMissing(); throw error; }
 }
 
+/** 휴지통 [영구 삭제] (12/12 채채). 휴지통에 있는 제품만 지운다. 이 제품에만 쓰인 구성품 · 변경 기록도 같이 지워지고 되살릴 수 없다 */
+export async function purge_trashed(code: string, client: Client) {
+  if (!client) {
+    const p = S.sample_products.find((x) => x.code === code && x.status === 'archived');
+    if (!p || !sample_trash.has(p.id)) throw new Error('Product not in trash');
+    await remove_product(code, null); sample_trash.delete(p.id);
+    return;
+  }
+  // 지우기 직전에 휴지통에 있는지 다시 본다 (그 사이 다른 사람이 되살린 제품은 지우지 않음)
+  const { data, error } = await client.from('products').select('id').eq('code', code).eq('status', 'archived').not('trashed_at', 'is', null).maybeSingle();
+  if (error) { if (missing(error)) throw new TrashHistoryMissing(); throw error; }
+  if (!data) throw new Error('Product not in trash');
+  await remove_product(code, client);
+}
+
 /** 휴지통 목록 (최근 지운 순). 30일이 지난 것은 보이지 않는다 */
 export async function get_trashed_products(): Promise<TrashedProduct[]> {
   const left = (at: string) => Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - Date.parse(at)) / DAY));

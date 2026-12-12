@@ -47,6 +47,10 @@ export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. �
 export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 /** 담당자가 '이 제품 자료가 맞아요'로 푼 자료의 값: 미리 체크하지 않고 지금 값 · 새 값 중 사람이 고른다 (12/8 채채) */
 export const TRUST_HOLD = '제품명이 다른 자료. 지금 값과 새 값을 비교하고 체크하면 새 값 적용';
+/** 주의 문구가 붙어 미리 체크하지 않은 줄 가운데 [주의 줄도 선택]으로 한 번에 고를 수 있는 줄인지 (12/12 채채: 주의 줄이 많은 자료는 하나하나 눌러야 했다).
+ *  값을 위에서 골라야 하는 줄 · 제품을 먼저 골라야 하는 줄 · 다른 제품 자료로 막힌 파일 · 영양 기준 줄 · 앞 파일과 겹치는 칸은 넣지 않는다 */
+const NOT_BULK = [CONFLICT_HOLD, PENDING_HOLD, FLAVOR_HOLD, NAME_HOLD, TRUST_HOLD, UNIT_HOLD, COND_HOLD, SRC_HOLD, '같은 칸이 앞 파일에도 있음'];
+export const bulk_caution = (hold?: string) => Boolean(hold) && !NOT_BULK.includes(hold!);
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 /** 입수 값 뒤에 붙는 낱개 단위 (개 · 팩 · 봉 · 컵 · 입 · EA · pcs …)와 '/ CTN' · '/박스'. 띄어쓰기는 있어도 없어도 됨 (12/8 채채: '16팩 / CTN'이 적용 제외됨) */

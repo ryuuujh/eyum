@@ -1025,3 +1025,14 @@
 ## 2026-12-12 PR60 통합 패치 안내 문구 말투
 - 지시: 새 안내 문구를 다른 화면과 같은 말투로.
 - 바뀐 점: form.ts 포장 부위 안내, persist.ts 팔레트 저장 불가 안내 2개를 명사형 한 줄로. 동작은 그대로.
+
+## 2026-12-12 제품 관리 화면 다듬기 5가지
+- 지시: ① 휴지통에 영구 삭제 ② 빈 칸 많은 제품의 할 일 상자가 너무 큼 ③ 자료를 올린 뒤 표에서 전체 선택이 안 되고 하나하나 눌러야 하는 줄이 있음(떡볶이떡 S 시험성적서에서 더 심함) ④ 완제품 품목보고번호가 필수인데 선택 토글 안에 있음 ⑤ 기존 구성품 불러오기에 삭제된 제품의 구성품이 나옴.
+- 바뀐 점:
+  - ① history.ts purge_trashed, save.ts purge_product, 휴지통 화면에 [영구 삭제](확인 창). 새 마이그레이션 없음(기존 delete_product 사용).
+  - ② todo_box.tsx: 모아야 할 자료 줄의 칸 이름을 한 문단으로, 제목 옆 '빈 칸 N개'.
+  - ③ holds.ts bulk_caution, batch_flow.tsx · read_flow.tsx에 [주의 줄 N개도 선택]. 표 머리 전체 선택 규칙은 그대로.
+  - ④ fields.ts report_no의 optional 삭제, product_form.tsx에서 필수 칸 자리로 옮김.
+  - ⑤ data.ts LibraryComponent.trashed_only, library.ts에서 뺌.
+  - 시험 tests/products_ux_1212_test.mts 4개, 명세 갱신.
+- 남은 점: ③은 실제 떡볶이떡 S 시험성적서로 확인하지 못해 어떤 주의 문구 때문인지는 추정. ④로 기존 제품마다 할 일이 1개씩 늘 수 있음.

@@ -22,7 +22,7 @@ import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
 import { needs_ko_fill, save_ko_texts, type KoTexts } from './ko_text';
-import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, trash_product } from './history';
+import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, purge_trashed, trash_product } from './history';
 import { detached_components, history_base, rows_from_snapshot } from './history_view';
 const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
 import { scope_changes } from './scope';
@@ -364,6 +364,19 @@ export async function delete_product(code: string, token?: string): Promise<Save
   // 저장과 같은 권한 확인을 거친다. 팀 공유 DB에서는 담당자 로그인이 없으면 안내만 하고 지우지 않는다 (12/4 리뷰)
   try { await trash_product(code, await editor_label(token), await product_editor_db(token)); }
   catch (e) { if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] }; throw e; }
+  revalidatePath('/products');
+  revalidatePath('/products/trash');
+  return { ok: true, code };
+}
+
+/** 휴지통 [영구 삭제] (12/12 채채). 되살리기와 같은 권한 확인을 거친다 */
+export async function purge_product(code: string, token?: string): Promise<SaveResult> {
+  try { await purge_trashed(code, await product_editor_db(token)); }
+  catch (e) {
+    if (e instanceof SharedDbWriteBlocked || e instanceof TrashHistoryMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof Error && /not in trash/i.test(e.message)) return { ok: false, errors: ['휴지통에 없는 제품. 화면 새로고침'] };
+    throw e;
+  }
   revalidatePath('/products');
   revalidatePath('/products/trash');
   return { ok: true, code };

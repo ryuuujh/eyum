@@ -257,7 +257,10 @@ function sample_detail(code: string): ProductDetail | null {
   };
 }
 
-export type LibraryComponent = { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses: FieldStatus[]; usedBy: { code: string; name: string }[] };
+export type LibraryComponent = { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses: FieldStatus[]; usedBy: { code: string; name: string }[]; trashed_only: boolean };
+
+/** 쓰는 제품이 모두 휴지통에 있는 구성품인지 (12/12 채채: 기존 구성품 불러오기에 안 보이게). 어느 제품에도 안 쓰인 구성품은 해당 없음 */
+const trashed_only = (statuses: (string | undefined)[]) => statuses.length > 0 && statuses.every((s) => s === 'archived');
 
 /** 등록된 모든 구성품 (기존 구성품 불러오기 · 같이 쓰는 제품 안내용) */
 export async function get_component_library(): Promise<LibraryComponent[]> {
@@ -270,6 +273,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
       statuses: S.sample_status.filter((s) => (s.entity_type === 'component' && s.entity_id === c.id)
         || (s.entity_type === 'ingredient' && S.sample_ingredients.some((i) => i.id === s.entity_id && i.component_id === c.id))),
       usedBy: S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)!).filter((p) => p && p.status !== 'archived').map((p) => ({ code: p.code, name: p.name_ko })),
+      trashed_only: trashed_only(S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)?.status)),
     }));
   }
   const [comps, links, ing, st] = await Promise.all([
@@ -286,6 +290,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
     statuses: ((st.data ?? []) as FieldStatus[]).filter((s) => s.entity_id === c.id
       || (s.entity_type === 'ingredient' && ((ing.data ?? []) as Ingredient[]).some((i) => i.id === s.entity_id && i.component_id === c.id))),
     usedBy: ((links.data ?? []) as unknown as L[]).filter((l) => l.component_id === c.id && l.product && l.product.status !== 'archived').map((l) => ({ code: l.product!.code, name: l.product!.name_ko })),
+    trashed_only: trashed_only(((links.data ?? []) as unknown as L[]).filter((l) => l.component_id === c.id).map((l) => l.product?.status)),
   }));
 }
 

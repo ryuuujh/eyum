@@ -13,7 +13,7 @@ import { PICK_ONE, import_exclusions, import_value_issue, validate_import_select
 import type { CompForm, ProductForm } from '@/features/products/form';
 import { apply_component_choices, has_hangul, new_component_names } from '@/features/products/component_match';
 import type { FormTab } from '@/features/products/fields';
-import { comparable_change_value, CONFLICT_HOLD, keep_unpicks, fill_summary, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { comparable_change_value, CONFLICT_HOLD, keep_unpicks, fill_summary, bulk_caution, enforce_product_name, FLAVOR_HOLD, find_holds, NAME_HOLD, PENDING_HOLD, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import { split_by_product } from '@/features/products/product_split';
 import { IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, READ_FAILED, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
@@ -326,6 +326,10 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       // 12/8 채채: 담당자가 푼 파일(TRUST_HOLD)도 전체 선택으로 한 번에 고를 수 있게. 적용 제외 · 충돌 · 단위 보류 줄은 빼고 고른다
       const general_keys = cs.filter((c) => (!it.hold[c.key] || it.hold[c.key] === TRUST_HOLD) && !import_value_issue(c) && !blocked.get(c)
         && !nutrition_ids.includes(nutrition_component(c.key) ?? '')).map((c) => c.key);
+      // 12/12 채채: 주의 문구가 붙은 줄은 전체 선택에 안 들어가 하나하나 눌러야 했다 → 따로 한 번에 고르는 단추
+      const caution_keys = cs.filter((c) => bulk_caution(it.hold[c.key]) && !import_value_issue(c) && !blocked.get(c)
+        && !nutrition_ids.includes(nutrition_component(c.key) ?? '')).map((c) => c.key);
+      const caution_all = caution_keys.length > 0 && caution_keys.every((key) => it.picked.includes(key));
       const is_open = active_file === i;
       const issues = cs.flatMap((change) => {
         const reason = blocked.get(change) ?? import_value_issue(change);
@@ -425,6 +429,8 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
             <h4 className={cx("text-sm font-bold")}>{shown_name(items, i)}</h4>
             <div className={cx("flex flex-wrap justify-end gap-2")}>
               {only_issues && <button type="button" className={cx(ui.btnSmallSecondary)} onClick={() => setOnlyIssues(false)}>전체 항목 보기</button>}
+              {!only_issues && caution_keys.length > 0 && <button type="button" title="주의 문구를 읽고 값이 맞을 때 선택" className={cx(ui.btnSmallSecondary)}
+                onClick={() => patch(i, { picked: [...it.picked.filter((key) => !caution_keys.includes(key)), ...(caution_all ? [] : caution_keys)] })}>{caution_all ? `주의 줄 ${caution_keys.length}개 선택 해제` : `주의 줄 ${caution_keys.length}개도 선택`}</button>}
               <button type="button" aria-label="파일 상세 닫기" className={cx(ui.btnSmallSecondary)} onClick={() => show_file(null)}>닫기</button>
             </div>
           </div>
