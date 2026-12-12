@@ -10,7 +10,7 @@ import { HsCandidatePanel } from '../src/features/regulations/hs_comparison_pane
 
 const catalog = JSON.parse(readFileSync(new URL('../src/features/regulations/data/fr_cn_2026_en.json', import.meta.url), 'utf8'));
 const read = async (heading: string) => catalog[heading];
-const ids = { toggle: 'toggle', panel: 'panel', title: 'title' };
+const ids = { ai: 'ai', toggle: 'toggle', panel: 'panel', title: 'title' };
 
 test('2026년 CN 전 품목의 모든 HS 6자리로 해당 8자리 코드만 순서대로 조회', async () => {
   const groups = new Map<string, string[]>();
@@ -37,7 +37,8 @@ test('190190의 다섯 코드와 공식 품명, 서로 다른 Other의 설명이
   assert.equal(rows[4].description, 'Other');
   assert.notEqual(rows[1].detail, rows[4].detail);
   const render = (open: boolean) => renderToStaticMarkup(createElement(HsCandidatePanel, {
-    catalog: { country: 'fr', rows }, product_code: 'P-1', hs6: '190190', ids, open, close() {},
+    catalog: { country: 'fr', rows }, ids, active_view: open ? 'all' : null, close() {},
+    comparison: { result: null, loading: false, error: '', async compare() {}, remaining_open: false, set_remaining_open() {} },
   }));
   assert.doesNotMatch(render(false), /<table/);
   const html = render(true);
@@ -53,11 +54,15 @@ test('미등록·매칭 없음·자료 오류를 구분하고 재시도와 펼�
   await assert.rejects(lookup_fr_cn('190190', async () => []), /unavailable/);
   await assert.rejects(lookup_fr_cn('190190', async () => catalog['1901'].map((row: object) => ({...row, description:''}))), /invalid/);
   const summary = (hs6: string | null, rows?: Awaited<ReturnType<typeof lookup_fr_cn>>, failed = false) =>
-    renderToStaticMarkup(createElement(FrCnSummary, { hs6, rows, failed, ids, open:false, toggle() {}, retry() {} }));
+    renderToStaticMarkup(createElement(FrCnSummary, { hs6, rows, failed, ids, active_view: null, ai_status: 'idle', toggle() {}, retry() {} }));
   assert.match(summary(null), /등록하면/);
   assert.match(summary('999999', []), /찾지 못했어요/);
   assert.match(summary('190190', undefined, true), /다시 시도/);
-  assert.match(summary('010121', await lookup_fr_cn('010121', read)), /후보 조회 · AI 비교 펼치기/);
+  const ready = summary('010121', await lookup_fr_cn('010121', read));
+  assert.match(ready, /전체 후보 보기/);
+  assert.match(ready, /✨<\/span> AI 후보 추천/);
+  assert.equal(ready.match(/aria-controls="panel"/g)?.length, 2);
+  assert.doesNotMatch(summary('999999', []), /data-hs-view/);
 });
 
 test('190190 다섯 행의 한국어와 영문을 같은 행에 표시하고 Other 두 품목군을 구분', async () => {

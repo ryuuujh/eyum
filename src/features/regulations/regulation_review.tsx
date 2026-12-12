@@ -29,8 +29,8 @@ import {
 import { bundled_fr_reference, type FrReference } from "./fr_reference";
 import { SgHsSummary } from "./sg_hs_candidates";
 import { FrCnSummary, request_fr_cn } from "./fr_cn_panel";
-import { HsCandidatePanel } from "./hs_comparison_panel";
-import { MissingCandidates, type HsListIds } from "./hs_candidate_controls";
+import { HsCandidatePanel, useHsComparison } from "./hs_comparison_panel";
+import { MissingCandidates, type HsListIds, type HsToggleProps, type HsView } from "./hs_candidate_controls";
 import type { NotesByCountry } from "./review_draft";
 import { select_hs_candidate } from "./hs_review_notes";
 import { useRequests } from "./use_selected_screening";
@@ -79,7 +79,7 @@ const ids = {
   evidence_toggle: "review_evidence_toggle", evidence_panel: "review_evidence", evidence_title: "review_evidence_title",
 } as const;
 // ① 두 나라가 쓰는 후보 조회·AI 비교 패널. 기존 키보드 이동용 ID를 유지한다.
-const sg_hs_ids: HsListIds = { toggle: "sg_hs_list_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
+const sg_hs_ids: HsListIds = { toggle: "sg_hs_list_toggle", ai: "sg_hs_ai_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
 
 function reduced_motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -770,7 +770,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const notes_now = (hs_notes[country.code] ?? []).filter(note => !!product.hs6 && note.code.startsWith(product.hs6));
   const [docs_open, set_docs_open] = useState(false);
   // ① 후보 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다.
-  const [hs_list, set_hs_list] = useState<SgHsListState>({ key: null, open: false });
+  const [hs_list, set_hs_list] = useState<SgHsListState & { view: HsView }>({ key: null, open: false, view: "all" });
   const hs_list_opened = useRef(false);
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
   const [guide, set_guide] = useState<{ country: Country["code"]; id: string | null } | null>(null);
@@ -996,9 +996,17 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     : sg_catalog ? { country: "sg" as const, view: sg_catalog } : null;
   const hs_list_key = fr_rows?.length ? `fr:${product.code}:${fr_hs}`
     : sg_catalog && sg_hs_list_key(country.code, product.code, sg_catalog);
-  const selection = account.mode === "ready" ? { notes: notes_now, change: change_candidate } : undefined;
-  const hs_list_now = sg_hs_list_open(hs_list, hs_list_key, active && stage === "hs");
-  if (hs_list.open && !hs_list_now) set_hs_list({ key: hs_list_key, open: false });
+  const can_compare = account.mode === "ready";
+  const selection = can_compare ? { notes: notes_now, change: change_candidate } : undefined;
+  const hs_scope = hs_list_key && active && stage === "hs" ? JSON.stringify([account.key, hs_list_key, product.updated_at]) : null;
+  const comparison = useHsComparison(can_compare ? hs_scope : null, country.code, product.code, product.hs6);
+  const hs_list_now = sg_hs_list_open(hs_list, hs_scope, active && stage === "hs");
+  if (hs_list.open && !hs_list_now) set_hs_list({ ...hs_list, open: false });
+  const hs_buttons: HsToggleProps = {
+    ids: sg_hs_ids, active_view: hs_list_now ? hs_list.view : null,
+    toggle: toggle_hs_list, selected: notes_now.length,
+    ai_status: !can_compare ? "disabled" : comparison.loading ? "loading" : comparison.result ? "ready" : "idle",
+  };
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
   const local_default = (reason: string) => {
     const pick = default_pick(sheet);
@@ -1136,13 +1144,18 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     requestAnimationFrame(() => keep_top(document.getElementById(ids.panel)));
   }
 
-  function toggle_hs_list() {
-    hs_list_opened.current = !hs_list_now;
-    set_hs_list({ key: hs_list_key, open: !hs_list_now });
+  function toggle_hs_list(view: HsView) {
+    if (!hs_scope || (view === "ai" && !can_compare)) return;
+    const open = !hs_list_now || hs_list.view !== view;
+    hs_list_opened.current = open;
+    set_hs_list({ key: hs_scope, open, view });
+    if (open && view === "ai" && !comparison.loading && !comparison.result && !comparison.error) {
+      void comparison.compare();
+    }
   }
   function close_hs_list() {
-    set_hs_list({ key: hs_list_key, open: false });
-    return_focus(sg_hs_ids.toggle);
+    set_hs_list({ ...hs_list, open: false });
+    return_focus(hs_list.view === "ai" ? sg_hs_ids.ai : sg_hs_ids.toggle);
   }
   function close_docs() {
     set_docs_open(false);
@@ -1305,9 +1318,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           </div>
           <aside className={styles.aside}>
             {country.code === "fr" && <FrCnSummary rows={fr_rows} hs6={product.hs6} failed={fr_response?.status === "failed"}
-              retry={() => { if (fr_hs) fr_candidates.reload(fr_hs); }} ids={sg_hs_ids} open={hs_list_now} toggle={toggle_hs_list} selected={notes_now.length} />}
-            {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} open={hs_list_now}
-              toggle={toggle_hs_list} ids={sg_hs_ids} selected={notes_now.length} />}
+              retry={() => { if (fr_hs) fr_candidates.reload(fr_hs); }} {...hs_buttons} />}
+            {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} {...hs_buttons} />}
             {official_rows && <MissingCandidates rows={official_rows} selection={selection} />}
             {product.process_example ? <>
               <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
@@ -1335,9 +1347,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       </div>
       {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(기본 서류·제품 관리·다음)은 펼쳐도 같은 자리다. */}
       {hs_list_key && product.hs6 && catalog &&
-        <HsCandidatePanel key={JSON.stringify([account.key, product.code, country.code, product.hs6, product.updated_at])}
-          ids={sg_hs_ids} open={hs_list_now} close={close_hs_list}
-          catalog={catalog} product_code={product.code} hs6={product.hs6} selection={selection} />}
+        <HsCandidatePanel ids={sg_hs_ids} active_view={hs_buttons.active_view} close={close_hs_list}
+          catalog={catalog} comparison={comparison} selection={selection} />}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>

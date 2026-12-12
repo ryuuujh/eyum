@@ -9,7 +9,6 @@ import { chrome_path, launch_browser } from './browser_cdp.mts';
 const base = process.env.REG_HS_SWITCH_URL;
 const skip = !base ? 'REG_HS_SWITCH_URL 격리 서버 없음' : !chrome_path ? 'Chrome 없음' : false;
 const panel = '#sg_hs_list';
-const toggle = '#sg_hs_list_toggle';
 const all = '[data-hs-view="all"]';
 const ai = '[data-hs-view="ai"]';
 const result = '[data-hs-result]';
@@ -21,7 +20,8 @@ async function open(b: Browser, country: string, width: number) {
   assert.match(base!, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
   await b.viewport(width, width === 390 ? 844 : 900);
   await b.open(`${base}/regulations?country=${country}`);
-  await b.until(`document.querySelector('${toggle}') && document.querySelector('#review_product option[value="hs-many"]')`, 60000);
+  await b.until(`document.querySelector('${all}') && document.querySelector('${ai}:enabled') && document.querySelector('#review_product option[value="hs-many"]')`, 60000);
+  await check_buttons(b, 'AI 후보 추천', null);
   // 지연 시간을 추정하지 않고 응답 시점을 지정한다. 중복·취소된 요청도 전부 기록한다.
   await b.evaluate(`
     window.hs_calls = [];
@@ -35,24 +35,44 @@ async function open(b: Browser, country: string, width: number) {
   `);
 }
 
+async function check_buttons(b: Browser, label: string, active: 'ai' | 'all' | null) {
+  const state = await b.evaluate(`
+    const buttons = [...document.querySelectorAll('[data-hs-view]')];
+    const group = buttons[0].closest('aside');
+    const rects = buttons.map(button => button.getBoundingClientRect());
+    return {
+      one_panel: document.querySelectorAll('[data-sg-hs-panel]').length === 1
+        && document.querySelector('${panel}').hidden === ${active === null},
+      in_card: !!group && buttons.every(button => group.contains(button) && button.checkVisibility()),
+      touch_height: innerWidth > 720 || rects.every(rect => rect.height >= 44),
+      side_by_side: Math.abs(rects[0].top - rects[1].top) < 1 && rects[0].right < rects[1].left,
+      controls: buttons.map(button => button.getAttribute('aria-controls')),
+      names: buttons.map(button => button.textContent.replace(/[▲▼]/g, '').trim()),
+      expanded: buttons.filter(button => button.getAttribute('aria-expanded') === 'true').map(button => button.dataset.hsView)
+    };`);
+  assert.deepEqual(state, { one_panel: true, in_card: true, side_by_side: true, touch_height: true, controls: ['sg_hs_list', 'sg_hs_list'],
+    names: ['전체 후보 보기', '✨ ' + label], expanded: active ? [active] : [] });
+}
+
 async function click(b: Browser, selector: string) {
   await b.until(`document.querySelector('${selector}')?.checkVisibility() && !document.querySelector('${selector}').disabled`, 5000);
   await b.evaluate(`document.querySelector('${selector}').click()`);
 }
 async function view(b: Browser, selector: string) {
   await click(b, selector);
-  await b.until(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`, 5000);
+  await b.until(`document.querySelector('${selector}').getAttribute('aria-expanded') === 'true'`, 5000);
 }
 async function reopen(b: Browser) {
+  const selected = await b.evaluate<string>(`return document.querySelector('[data-hs-view][aria-expanded="true"]').id;`);
   await click(b, '[data-sg-hs-close]');
   await b.until(`document.querySelector('${panel}').hidden`);
-  await click(b, toggle);
-  await b.until(`!document.querySelector('${panel}').hidden`);
+  await b.until(`document.activeElement.id === '${selected}'`, 3000);
+  await view(b, '#' + selected);
 }
 async function switch_product(b: Browser) {
   await b.evaluate(`const p = document.querySelector('#review_product'); p.value = 'hs-many'; p.dispatchEvent(new Event('change', { bubbles: true }));`);
   await b.until(`document.querySelector('#product_regulation_review')?.dataset.product === 'hs-many'`);
-  await click(b, toggle);
+  await view(b, all);
 }
 function displayed(code: string) {
   return [code.slice(0, 4), code.slice(4, 6), code.slice(6)].join('.');
@@ -99,7 +119,7 @@ async function check_rows(b: Browser, mode: 'all' | 'ai', expected: string[], ch
   assert.ok(state.overflow <= 1, `${mode} 가로 넘침 ${state.overflow}px`);
 }
 
-async function capture(b: Browser, name: string) {
+async function capture(b: Browser, name: string, target = panel) {
   const dir = process.env.REG_HS_SCREENSHOTS;
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
@@ -112,7 +132,7 @@ async function capture(b: Browser, name: string) {
     const rect = await b.evaluate<{ x: number; y: number; width: number; height: number }>(`
       scrollTo({ top: 0, behavior: 'instant' });
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const r = document.querySelector('${panel}').getBoundingClientRect();
+      const r = document.querySelector('${target}').getBoundingClientRect();
       return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };`);
     writeFileSync(path.join(dir, name + '.png'), await b.shot_area(rect, 1));
   } finally { await b.viewport(width, height); }
@@ -120,6 +140,31 @@ async function capture(b: Browser, name: string) {
 const pick = (b: Browser, code: string) => click(b, `${panel} input[aria-label="${displayed(code)} 검토 후보로 선택"]`);
 
 for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [390, 'sg', 9693], [390, 'fr', 9694]] as const) {
+  test(`${country} ${width} ● 추천을 먼저 열고 분석 중 접어도 버튼에 완료 표시, 다시 열면 같은 결과`, { skip, timeout: 120000 }, async () => {
+    const b = await launch_browser(port + 10);
+    try {
+      await open(b, country, width);
+      await capture(b, country + '-' + width + '-before', 'aside:has([data-hs-view])');
+      await view(b, ai);
+      await check_buttons(b, 'AI 분석 중…', 'ai');
+      await click(b, ai);
+      await b.until(`document.querySelector('${panel}').hidden`);
+      const list = codes(country === 'sg' ? 10 : 5);
+      await resolve_ai(b, list, 1);
+      await b.until(`document.querySelector('${ai}').textContent.includes('AI 추천 결과')`);
+      await check_buttons(b, 'AI 추천 결과', null);
+      await view(b, ai);
+      await check_rows(b, 'ai', list.slice(0, 1), [], false);
+      await check_buttons(b, 'AI 추천 결과', 'ai');
+      await pick(b, list[0]);
+      await capture(b, country + '-' + width + '-after', 'aside:has([data-hs-view])');
+      await view(b, all);
+      await check_rows(b, 'all', list, [list[0]]);
+      await check_buttons(b, 'AI 추천 결과', 'all');
+      assert.equal(await b.evaluate('return hs_calls.length;'), 1);
+    } finally { b.close(); }
+  });
+
   for (const many of [false, true]) {
     const hs6 = many ? '190191' : '190190';
     const list = codes(many ? 23 : country === 'sg' ? 10 : 5, hs6);
@@ -135,7 +180,7 @@ for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [3
       try {
         await open(b, country, width);
         if (many) await switch_product(b);
-        else await click(b, toggle);
+        else await view(b, all);
         await check_rows(b, 'all', list, []);
         await pick(b, selected[0]);
         assert.equal(await b.evaluate('return hs_calls.length;'), 0);
@@ -143,6 +188,7 @@ for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [3
         // 응답 대기 중 보기를 바꾸고 접었다가 열어도 새 요청을 보내거나 결과가 보기를 바꾸지 않는다.
         await view(b, ai);
         await b.until('hs_calls.length > 0');
+        await check_buttons(b, 'AI 분석 중…', 'ai');
         await view(b, all);
         await view(b, ai);
         await reopen(b);
@@ -150,6 +196,7 @@ for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [3
         await check_rows(b, 'all', list, [selected[0]]);
         assert.equal(await b.evaluate('return hs_calls.length;'), 1);
         await resolve_ai(b, reversed, priority);
+        await check_buttons(b, 'AI 추천 결과', 'all');
         await check_rows(b, 'all', list, [selected[0]]);
         await view(b, ai);
         await b.until(`document.querySelector('${result}')`, 5000);
@@ -198,6 +245,7 @@ test('프랑스 ● 오류는 직접 재시도로만 갱신, 우선 후보 0개�
     await view(b, ai);
     await resolve_ai(b, [], 0, 503);
     await b.until("document.querySelector('[data-hs-retry]')");
+    await check_buttons(b, 'AI 후보 추천', 'ai');
     await view(b, all);
     await view(b, ai);
     await reopen(b);
@@ -219,7 +267,7 @@ test('싱가포르 ● A 선택 및 응답 대기 중 B로 바꾸면 늦은 A �
   const b = await launch_browser(9696);
   try {
     await open(b, 'sg', 1280);
-    await click(b, toggle);
+    await view(b, all);
     await pick(b, '19019001');
     await view(b, ai);
     await switch_product(b);

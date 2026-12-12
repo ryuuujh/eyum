@@ -7,16 +7,30 @@ export type CandidateSelection = {
   change: (code: string, checked: boolean, name?: string) => void;
 };
 
-export type HsListIds = { toggle: string; panel: string; title: string };
-export type HsToggleProps = { ids: HsListIds; open: boolean; toggle: () => void; selected?: number };
+export type HsView = "all" | "ai";
+export type HsListIds = { toggle: string; ai: string; panel: string; title: string };
+export type HsToggleProps = {
+  ids: HsListIds;
+  active_view: HsView | null;
+  toggle: (view: HsView) => void;
+  ai_status: "disabled" | "idle" | "loading" | "ready";
+  selected?: number;
+};
 
-export function HsPanelToggle({ ids, open, toggle, selected }: HsToggleProps) {
+export function HsPanelToggle({ ids, active_view, toggle, selected, ai_status }: HsToggleProps) {
   return <div className={styles.hs_trigger}>
-    <button type="button" id={ids.toggle} className={styles.evidence_toggle} aria-expanded={open}
-      aria-controls={ids.panel} onClick={toggle} data-sg-hs-toggle>
-      후보 조회 · AI 비교 {open ? "접기" : "펼치기"}<span aria-hidden="true">{open ? "▲" : "▼"}</span>
-    </button>
+    <div className={styles.hs_buttons} role="group" aria-label="HS 후보 보기">
+      <button type="button" id={ids.toggle} aria-expanded={active_view === "all"} aria-controls={ids.panel}
+        onClick={() => toggle("all")} data-hs-view="all" data-sg-hs-toggle>
+        전체 후보 보기<span aria-hidden="true">{active_view === "all" ? "▲" : "▼"}</span>
+      </button>
+      <button type="button" id={ids.ai} aria-expanded={active_view === "ai"} aria-controls={ids.panel}
+        disabled={ai_status === "disabled"} onClick={() => toggle("ai")} data-hs-view="ai">
+        <span aria-hidden="true">✨</span> {ai_status === "loading" ? "AI 분석 중…" : ai_status === "ready" ? "AI 추천 결과" : "AI 후보 추천"}
+      </button>
+    </div>
     {!!selected && <span>검토 중 {selected}개</span>}
+    {ai_status === "disabled" && <p className={styles.note}>로그인하면 AI 후보 추천을 이용할 수 있어요.</p>}
   </div>;
 }
 

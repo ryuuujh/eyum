@@ -16,13 +16,13 @@ import { SgHsListPanel, SgHsSummary } from '../src/features/regulations/sg_hs_ca
 
 const codes_190190 = ['19019011', '19019019', '19019020', '19019031', '19019032', '19019039', '19019041', '19019049', '19019091', '19019099'];
 const ko = (code: string) => sg_hs_ko.find((item) => item.code === code)!.ko;
-const ids = { toggle: 't', panel: 'p', title: 'pt' };
+const ids = { ai: 'ai', toggle: 't', panel: 'p', title: 'pt' };
 const noop = () => {};
 const meta = { source_name: '시험 자료', source_url: 'https://example.invalid/sg-hs', file_name: 'virtual.xls', sha256: 'x', checked_on: '2026-12-01' };
 const decode = (html: string) => html.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
 const count = (html: string, text: string) => html.split(text).length - 1;
 const panel_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsListPanel, { view })));
-const summary_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel: false, open: false, toggle: noop, ids })));
+const summary_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel: false, active_view: null, ai_status: 'idle', toggle: noop, ids })));
 
 test('번역 표: 190190 10개 코드, 코드 중복 없음, 해시 64자리', () => {
   assert.deepEqual(sg_hs_ko.map((item) => item.code), codes_190190, '코드·순서');

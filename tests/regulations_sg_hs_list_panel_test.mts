@@ -1,5 +1,5 @@
 // ① 싱가포르 HS 8자리 후보 목록 패널 회귀 시험(2026-12-08)
-//   - 오른쪽 요약 칸: 후보 수·안내·출처·‘후보 조회 · AI 비교 펼치기’(표는 없음). 펼친 표는 카드 밖 패널에 있다.
+//   - 오른쪽 요약 칸: 후보 수·안내·출처·전체 후보와 AI 추천 버튼(표는 없음). 펼친 표는 카드 밖 패널에 있다.
 //   - 후보 수·순서·코드·품명·단위·출처를 조회 결과 그대로 보인다.
 //   - 제품·국가·HS를 바꾸거나 ① 단계를 떠나면 열린 목록이 따라오지 않는다(sg_hs_list_key·sg_hs_list_open).
 //   - HS 미등록·조회 중·실패·자료 없음·후보 0개면 패널을 만들지 않는다. 후보 1개는 요약 칸에서도 바로 보인다.
@@ -21,28 +21,30 @@ export const virtual_rows = Array.from({ length: 10 }, (_, i) => ({
   unit: i % 2 ? 'KGM' : 'LTR',
 }));
 const ok = (candidates: typeof virtual_rows) => ({ status: 'ok' as const, hs6: '190190', candidates, ...source });
-const ids = { toggle: 't', panel: 'p', title: 'pt' };
+const ids = { ai: 'ai', toggle: 't', panel: 'p', title: 'pt' };
 const noop = () => {};
 const summary = (view: ReturnType<typeof sg_hs_view>, has_panel: boolean, open = false) =>
-  renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel, open, toggle: noop, ids }));
+  renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel, active_view: open ? 'all' : null, ai_status: 'disabled', toggle: noop, ids }));
 const panel = (view: ReturnType<typeof sg_hs_view>, open: boolean) => view.kind !== 'list' ? '' :
-  renderToStaticMarkup(createElement(HsCandidatePanel, { catalog: { country: 'sg', view }, product_code: 'P-1', hs6: view.hs6, open, close: noop, ids }));
+  renderToStaticMarkup(createElement(HsCandidatePanel, { catalog: { country: 'sg', view }, active_view: open ? 'all' : null, close: noop, ids,
+    comparison: { result: null, loading: false, error: '', async compare() {}, remaining_open: false, set_remaining_open() {} } }));
 const decode = (html: string) => html.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
 
-test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 제목에 실제 개수', () => {
+test('후보 10개: 요약 칸에는 표가 없고 두 버튼만, 패널 제목에 실제 개수', () => {
   const view = sg_hs_view('190190', ok(virtual_rows));
   const key = sg_hs_list_key('sg', 'P-1', view);
   assert.equal(key, 'sg:P-1:190190');
   const closed = summary(view, true, false);
   assert.match(closed, /후보 10개/);
-  assert.match(closed, /후보 조회 · AI 비교 펼치기/);
-  assert.match(closed, /aria-expanded="false"/);
-  assert.match(closed, /aria-controls="p"/);
+  assert.match(closed, /전체 후보 보기/);
+  assert.match(closed, /✨<\/span> AI 후보 추천/);
+  assert.equal(closed.match(/aria-expanded="false" aria-controls="p"/g)?.length, 2);
+  assert.match(closed, /disabled="" data-hs-view="ai"/, '로그인 전 추천 불가');
   assert.match(closed, /href="https:\/\/example.invalid\/sg-hs"/, '요약 칸에 출처 링크');
   assert.doesNotMatch(closed, /<table|<ol/, '요약 칸에 후보 표·목록 없음');
   const opened = summary(view, true, true);
-  assert.match(opened, /후보 조회 · AI 비교 접기/);
-  assert.match(opened, /aria-expanded="true"/);
+  assert.match(opened, /aria-expanded="true" aria-controls="p" data-hs-view="all"/);
+  assert.match(opened, /aria-expanded="false" aria-controls="p" disabled="" data-hs-view="ai"/);
   // 펼치기 전후 요약 칸의 요소 구성이 같다(글자만 바뀜) → 오른쪽 칸 높이·카드 안 버튼 위치가 바뀌지 않는다.
   const shape = (html: string) => html.replace(/>[^<]*</g, '><').replace(/aria-expanded="(true|false)"/, '');
   assert.equal(shape(closed), shape(opened));
@@ -53,8 +55,7 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
   const shown = panel(view, true);
   assert.match(shown, /싱가포르 HS 8자리 후보 <!-- -->10<!-- -->개|싱가포르 HS 8자리 후보 10개/);
   assert.match(shown, /data-sg-hs-close/);
-  assert.match(shown, /data-hs-view="all" aria-pressed="true"/);
-  assert.match(shown, /data-hs-view="ai" aria-pressed="false" disabled=""/, '로그인 전 비교 불가');
+  assert.doesNotMatch(shown, /data-hs-view/, '패널 안에 보기 전환 버튼을 중복하지 않는다');
   assert.doesNotMatch(shown, /<select|data-hs-page-size|HS 후보 표시 개수/);
   assert.equal(shown.split('data-sg-hs-row=').length - 1, 10);
   assert.doesNotMatch(shown, /data-hs-next|data-hs-prev/);
@@ -109,7 +110,7 @@ test('HS 미등록·조회 중·실패·자료 없음·후보 0개: 패널·토�
     assert.equal(key, null, `${label}: 패널 열쇠 없음`);
     assert.equal(sg_hs_list_open({ key: 'sg:P-1:190190', open: true }, key, true), false, `${label}: 이전 열림 상태가 남지 않음`);
     const html = summary(view, key !== null);
-    assert.doesNotMatch(html, /후보 조회 · AI 비교 펼치기|aria-controls/, `${label}: 토글 없음`);
+    assert.doesNotMatch(html, /전체 후보 보기|AI 후보 추천|aria-controls/, `${label}: 토글 없음`);
   }
   const empty = sg_hs_view('190190', ok([]));
   assert.equal(panel(empty, true), '', '후보 0개 패널은 그리지 않음');
@@ -123,7 +124,7 @@ test('후보 1개: 요약 칸에서도 보이고 패널에서 페이지 이동 �
   const html = decode(summary(view, true));
   assert.match(html, /1901\.90\.11/);
   assert.ok(html.includes(virtual_rows[0].description));
-  assert.match(html, /후보 조회 · AI 비교 펼치기/);
+  assert.match(html, /전체 후보 보기/);
   assert.doesNotMatch(panel(view, true), /data-hs-next|data-hs-prev/);
 });
 

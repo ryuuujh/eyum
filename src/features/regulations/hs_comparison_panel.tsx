@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Comparison, ComparisonRow } from "./hs_comparison";
-import { CandidateChoice, type CandidateSelection, type HsListIds } from "./hs_candidate_controls";
+import { CandidateChoice, type CandidateSelection, type HsListIds, type HsView } from "./hs_candidate_controls";
 import type { FrCnRow } from "./fr_cn_candidates";
 import { FrCnPanel } from "./fr_cn_panel";
 import { SgHsListPanel } from "./sg_hs_candidates";
@@ -104,24 +104,28 @@ export function ComparisonResult({ result, selection, remaining_open = false, on
 type Catalog = { country: "fr"; rows: FrCnRow[] }
   | { country: "sg"; view: Extract<SgHsView, { kind: "list" | "empty" }> };
 
-export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, open, close }: {
-  catalog: Catalog; product_code: string; hs6: string; selection?: CandidateSelection;
-  ids: HsListIds; open: boolean; close: () => void;
-}) {
-  const country = catalog.country;
-  const count = catalog.country === "sg" ? catalog.view.candidates.length : catalog.rows.length;
-  const source_url = catalog.country === "sg" ? catalog.view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx";
-  // 패널을 접어도 이 컴포넌트는 유지한다. 응답은 선택한 보기나 패널의 열림 상태를 바꾸지 않는다.
-  const [view, set_view] = useState<"all" | "ai">("all");
+// 두 버튼과 패널은 같은 요청을 공유한다. 보기 전환이나 접기는 요청을 취소하지 않는다.
+export function useHsComparison(key: string | null, country: string, product_code: string, hs6: string | null) {
+  const [scope, set_scope] = useState(key);
   const [remaining_open, set_remaining_open] = useState(false);
   const [result, set_result] = useState<Comparison | null>(null);
   const [loading, set_loading] = useState(false);
   const [error, set_error] = useState("");
   const current = useRef<AbortController | null>(null);
-  useEffect(() => () => current.current?.abort(), []);
+  if (scope !== key) {
+    set_scope(key);
+    set_remaining_open(false);
+    set_result(null);
+    set_loading(false);
+    set_error("");
+  }
+  useEffect(() => () => {
+    current.current?.abort();
+    current.current = null;
+  }, [key]);
 
   async function compare() {
-    if (!selection || current.current) return;
+    if (!key || !hs6 || current.current) return;
     const controller = new AbortController();
     current.current = controller;
     set_loading(true);
@@ -149,33 +153,35 @@ export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, o
     } catch {
       if (!controller.signal.aborted) set_error("후보를 비교하지 못했어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.");
     } finally {
-      if (!controller.signal.aborted) set_loading(false);
-      current.current = null;
+      if (current.current === controller) {
+        current.current = null;
+        set_loading(false);
+      }
     }
   }
 
-  function show_comparison() {
-    set_view("ai");
-    if (!loading && !result && !error) void compare();
-  }
+  return { result, loading, error, compare, remaining_open, set_remaining_open };
+}
 
-  return <section id={ids.panel} className={styles.hs_comparison} aria-labelledby={ids.title} hidden={!open} data-sg-hs-panel>
+export function HsCandidatePanel({ catalog, selection, ids, active_view, close, comparison }: {
+  catalog: Catalog; selection?: CandidateSelection; ids: HsListIds;
+  active_view: HsView | null; close: () => void; comparison: ReturnType<typeof useHsComparison>;
+}) {
+  const country = catalog.country;
+  const count = catalog.country === "sg" ? catalog.view.candidates.length : catalog.rows.length;
+  const source_url = catalog.country === "sg" ? catalog.view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx";
+  const { result, loading, error, compare, remaining_open, set_remaining_open } = comparison;
+
+  return <section id={ids.panel} className={styles.hs_comparison} aria-labelledby={ids.title} hidden={!active_view} data-sg-hs-panel>
     <div className={styles.evidence_head}>
-      <h4 id={ids.title} tabIndex={-1}>{country === "sg" ? "싱가포르 HS" : "2026년 EU CN"} 8자리 후보 {count}개</h4>
-      <button type="button" onClick={close} data-sg-hs-close>닫기</button>
-    </div>
-    {open && <>
-      <div className={styles.hs_toolbar}>
-        <div className={styles.hs_switch} role="group" aria-label="HS 후보 보기">
-          <button type="button" data-hs-view="all" aria-pressed={view === "all"} onClick={() => set_view("all")}>전체 후보 {count}개</button>
-          <button type="button" data-hs-view="ai" aria-pressed={view === "ai"} disabled={!selection} onClick={show_comparison}>
-            {loading ? "AI 비교 중…" : "AI 비교"}
-          </button>
-        </div>
+      <h4 id={ids.title} tabIndex={-1}>{country === "sg" ? "싱가포르 HS" : "2026년 EU CN"} 8자리 후보 {count}개{active_view === "ai" && " · AI 추천"}</h4>
+      <div className={styles.hs_panel_actions}>
         {selection && <span role="status">검토 중 {selection.notes.length}개</span>}
+        <button type="button" onClick={close} data-sg-hs-close>닫기</button>
       </div>
-      {!selection && <p className={styles.note}>로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요.</p>}
-      {view === "all" ? (
+    </div>
+    {active_view && <>
+      {active_view === "all" ? (
         catalog.country === "fr"
           ? <FrCnPanel rows={catalog.rows} selection={selection} />
           : <SgHsListPanel view={catalog.view} selection={selection} />
