@@ -82,9 +82,9 @@ test("4 '모름'·'미확인'은 번역 대상이 아닌 미확인 상태: 번�
 test('5 FR 주의 문구: 정상 번역(절 순서 변경·ne … que 한정)은 부정 검증에서 차단하지 않고, 실제 의미 왜곡(부정 누락·추가·다른 문장으로 이동)은 계속 차단한다',()=>{
  const src_en='Consume immediately after opening. Do not eat the oxygen absorber packed with the rice cakes; remove it before cooking. A slight alcohol odor may occur after opening, but it is from food-grade alcohol use';
  for(const t of [
-  'Consommer immédiatement après ouverture. Retirer l’absorbeur d’oxygène emballé avec les gâteaux de riz avant la cuisson ; ne pas le manger. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle provient d’alcool de qualité alimentaire.',
-  'Consommer immédiatement après ouverture. Ne mangez pas l’absorbeur d’oxygène emballé avec les gâteaux de riz ; retirez-le avant la cuisson. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle n’est due qu’à l’utilisation d’alcool de qualité alimentaire.',
-  'Consommer immédiatement après ouverture. Ne pas manger l’absorbeur d’oxygène emballé avec les gâteaux de riz. Le retirer avant la cuisson. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle provient d’alcool de qualité alimentaire.',
+  'Consommer immédiatement après ouverture. Retirer l’absorbeur d’oxygène emballé avec les bâtonnets de riz coréens avant la cuisson ; ne pas le manger. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle provient d’alcool de qualité alimentaire.',
+  'Consommer immédiatement après ouverture. Ne mangez pas l’absorbeur d’oxygène emballé avec les bâtonnets de riz coréens ; retirez-le avant la cuisson. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle n’est due qu’à l’utilisation d’alcool de qualité alimentaire.',
+  'Consommer immédiatement après ouverture. Ne pas manger l’absorbeur d’oxygène emballé avec les bâtonnets de riz coréens. Le retirer avant la cuisson. Une légère odeur d’alcool peut apparaître après l’ouverture, mais elle provient d’alcool de qualité alimentaire.',
  ]){assert.deepEqual(meaning_problems(src_en,t,'fr'),[],t);assert.deepEqual(precaution_problems(src_en,t,g=>g,'fr',src_en),[],t);}
  assert.equal(has_target_negation('elle n’est due qu’à l’alcool'),false,'ne … que는 한정(부정 아님)');
  assert.equal(has_target_negation('elle ne provient pas que de l’alcool'),true,'pas가 있으면 진짜 부정');

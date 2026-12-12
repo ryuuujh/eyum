@@ -32,6 +32,8 @@ export function ai_findings(r: AiResult): string[] {
   return [...new Set([
     ...r.problems,
     ...r.texts.filter(t => t.uncertain || t.conflict).map(t => `${t.id}: ${t.note || (t.conflict ? 'conflicts with source' : 'uncertain')}`),
+    // 2026-12-13: 구성품 이름 충돌(name_conflict)도 재번역에 넘긴다. 빠져 있어 재번역에서도 같은 이름이 나왔다.
+    ...r.components.filter(c => c.name_conflict).map(c => `component name ${c.source_name} (${c.name_text}): ${c.name_conflict}`),
     ...r.components.flatMap(c => c.ingredients.filter(i => i.uncertain || i.conflict).map(i => `ingredient ${i.path} (${i.source}): ${i.note || (i.conflict ? 'conflicts with source' : 'uncertain')}`)),
   ])];
 }

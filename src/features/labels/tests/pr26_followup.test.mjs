@@ -34,7 +34,7 @@ function demo({ids=false,same_name=false,confirmed=true,cross=['해당 없음','
  return map_product(validate_product(d));
 }
 // 요청을 그대로 받아 만든 모의 응답(번역 사전). opts로 문제를 주입한다.
-const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz démo','데모 분말소스':'sauce en poudre démo'},
+const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz coréen démo','데모 분말소스':'sauce en poudre démo'},
  en:{'쌀':'rice','정제소금':'refined salt','주정':'ethanol','토마토분말':'tomato powder','설탕':'sugar','대두추출분말':'soybean extract powder','국산':'Korea','이탈리아산':'Italy','데모 쌀떡':'demo rice cake','데모 분말소스':'demo sauce powder'}};
 function mock(req,o={}){
  const L=req.target_lang,D=dict[L];

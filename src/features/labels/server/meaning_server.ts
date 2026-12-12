@@ -4,7 +4,7 @@ import 'server-only';
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { find_leftovers } from '@/lib/sanitize';
-import { meaning_response_schema, type MeaningRequest } from '../services/meaning_request';
+import { meaning_prompt_version, meaning_response_schema, type MeaningRequest } from '../services/meaning_request';
 import { create_meaning_core, meaning_limits } from './meaning_core';
 
 const instructions = `You give the Korean meaning of food label texts that are already written in the label language (English or French). Return only the JSON format.
@@ -31,5 +31,9 @@ async function call_model(req: MeaningRequest, model: string, signal: AbortSigna
   if (!res.output_parsed) throw new Error('AI 답을 읽지 못했어요.');
   return res.output_parsed;
 }
-const G = globalThis as unknown as { __labels_meaning_core?: ReturnType<typeof create_meaning_core> };
-export const meaning_core = G.__labels_meaning_core ??= create_meaning_core({ model: enabled ? model_name : null, call_model, check_safe: text => find_leftovers(text, { allowPercent: true }).map(l => l.name) });
+// 개발 서버가 모듈을 다시 읽어도 호출량 제한·캐시를 유지하려고 globalThis에 둔다.
+// 지시문이나 모델이 바뀌면 새로 만든다(바꾸기 전 지시문으로 계속 응답하지 않도록, 번역 엔진과 같은 방식).
+const meaning_core_version = `${meaning_prompt_version}|${model_name ?? ''}|${instructions}`;
+const G = globalThis as unknown as { __labels_meaning_core_v?: { version: string; core: ReturnType<typeof create_meaning_core> } };
+if (G.__labels_meaning_core_v?.version !== meaning_core_version) G.__labels_meaning_core_v = { version: meaning_core_version, core: create_meaning_core({ model: enabled ? model_name : null, call_model, check_safe: text => find_leftovers(text, { allowPercent: true }).map(l => l.name) }) };
+export const meaning_core = G.__labels_meaning_core_v.core;

@@ -36,7 +36,7 @@ function demo({ids=false,same_name=false,confirmed=true,cross=['해당 없음','
  return map_product(validate_product(d));
 }
 // 요청을 그대로 받아 만든 모의 응답(번역 사전). opts로 문제를 주입한다.
-const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz démo','데모 분말소스':'sauce en poudre démo'},
+const dict={fr:{'쌀':'riz','정제소금':'sel raffiné','주정':'alcool éthylique','토마토분말':'tomate en poudre','설탕':'sucre','대두추출분말':'extrait de soja en poudre','국산':'Corée','이탈리아산':'Italie','데모 쌀떡':'gâteau de riz coréen démo','데모 분말소스':'sauce en poudre démo'},
  en:{'쌀':'rice','정제소금':'refined salt','주정':'ethanol','토마토분말':'tomato powder','설탕':'sugar','대두추출분말':'soybean extract powder','국산':'Korea','이탈리아산':'Italy','데모 쌀떡':'demo rice cake','데모 분말소스':'demo sauce powder'}};
 function mock(req,o={}){
  const L=req.target_lang,D=dict[L];
@@ -62,7 +62,7 @@ test('FR 개별포장: 번역 적용, 원재료 구조·순서 보존, 대두추
  const p=demo(),plain=fill_from_product(p,generate_draft(p,'fr','unit'));const {draft:d}=run(p,'fr','unit');
  assert.equal(row(d,'product_name').text,'TTEOKBOKKI EN GOBELET DÉMO');assert.equal(row(d,'product_name').status,'candidate');assert.equal(row(d,'product_name').ai.source_text,'DEMO CUP TTEOKBOKKI');
  const i=row(d,'ingredients');
- assert.equal(i.text,'gâteau de riz démo: riz (Corée), sel raffiné, alcool éthylique / sauce en poudre démo: tomate en poudre (Italie), sucre, extrait de soja en poudre (Corée)');
+ assert.equal(i.text,'gâteau de riz coréen démo: riz (Corée), sel raffiné, alcool éthylique / sauce en poudre démo: tomate en poudre (Italie), sucre, extrait de soja en poudre (Corée)');
  // 2026-12-10: 원재료 이름 전체가 아니라 알레르기 물질 이름(soja)만 굵게(EU 제21조).
  assert.deepEqual(text_segments(i.text,i.emphasis).filter(s=>s.bold).map(s=>s.text),['soja']);
  assert.equal(row(d,'storage').text,'Conserver à -18 °C maximum. Ne pas recongeler après décongélation.');assert.equal(row(d,'storage').ai.source_text,'영하 18도 이하 보관, 해동 후 재냉동 금지');
@@ -80,7 +80,7 @@ test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게
 test('외박스: 보관 줄은 AI로 채우지 않고, 조리 방법·원재료·알레르기는 개별포장과 같은 결과(2026-12-12 조리 방법 외박스 적용)',()=>{
  const {draft:d}=run(demo(),'fr','outer'),{draft:u}=run(demo(),'fr','unit');
  assert.equal(row(d,'storage').text,'');assert.ok(row(d,'instructions').text);assert.equal(row(d,'instructions').text,row(u,'instructions').text);
- assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz démo'));assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
+ assert.ok(row(d,'ingredients').text.startsWith('gâteau de riz coréen démo'));assert.equal(row(d,'allergens').text,'Fabriqué dans un atelier utilisant du blé.');
 });
 test('알레르기(기존 오류): "해당 없음" 전체 원문만 해당 없음, "밀을 사용한 시설에서 제조"는 밀 교차접촉, 다른 부정문은 그대로 미분류',()=>{
  const a=review_allergens(demo(),'fr').components;
@@ -282,7 +282,7 @@ test('자동 재번역 연결(소스 검사): 서버는 review_findings로만 �
  const server=readFileSync(new URL('../server/ai_translate_server.ts',import.meta.url),'utf8');
  assert.ok(server.includes("...(findings?.length ? { review_findings: findings } : {})"));
  assert.ok(server.includes('If the input has review_findings')&&server.includes('Never add content to satisfy a finding.'));
- assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v8'"));
+ assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v13'"));
 });
 
 // 2026-12-12(담당자 지적): 구성품 이름이 그 구성품의 원재료 이름으로 바뀌면 잡아서 원문 보존·확인 필요·자동 재번역 사유로 남긴다.

@@ -2383,3 +2383,78 @@ V3-E3 운영 정책(독립형 기본값):
     - 또떡GF FR 주의 문구에 "le absorbeur"(맞는 표기는 "l'absorbeur")가 나왔다. AI 문법 오류이고 검사 대상은 아니다.
     - 구성품 이름의 대소문자가 제품마다 다르다(예: "Gâteau de Riz pour Tteokbokki s").
     - 프랑스어 "gâteau de riz" 해석은 담당자 확인이 필요하다.
+
+## 109. 2026-12-13 — 프랑스어 떡 번역: coréen을 붙인 설명형 이름(최유진)
+
+- **작업 지시**: 프랑스어 떡 번역에서 "gâteau de riz"를 단독으로 쓰지 않도록 보완.
+- **근거**:
+  - 프랑스에서 "gâteau de riz"는 쌀을 우유·설탕에 익혀 굳힌 디저트(쌀푸딩)를 뜻한다. 단독으로 쓰면 소비자가 다른 식품으로 오인할 수 있다.
+  - EU 1169/2011 제7조(오인 표시 금지), 제17조(법정명칭이 없으면 관용명칭 또는 설명형 명칭).
+- **규칙** (프랑스어만 해당, 영어 rice cake 규칙은 §108 그대로):
+  - 떡볶이떡: "bâtonnets de riz coréens". 구성품 이름은 "Tteok – bâtonnets de riz coréens".
+  - 떡국떡: "tranches de riz coréennes".
+  - 그 밖의 떡: "gâteau(x) de riz coréen(s)". 찹쌀떡은 "gâteau de riz gluant coréen …"으로 쓴다.
+  - 이름 맨 앞의 "Tteok – 설명형 이름"은 허용한다. 그 밖의 tteok 단독 표기는 계속 막는다.
+- **바뀐 곳**:
+  - 번역 지시문의 고정 용어 줄을 위 규칙으로 바꿨다. `ai_prompt_version`은 v9다.
+  - `services/ai_checks.ts` `term_problems`(프랑스어):
+    - 번역문에 "(gâteau|bâtonnet|tranche)(s) de riz (gluant) coréen(ne)(s)"가 없으면 확인 필요다.
+    - "Tteok – " 뒤에 설명형 이름이 오는 경우만 빼고, tteok이 있으면 확인 필요다.
+  - 시험 자료의 프랑스어 표기("gâteau de riz démo", "les gâteaux de riz")를 새 규칙에 맞게 바꿨다.
+- **검증 기준** (`tests/real_product_1213.test.mjs`):
+  - 통과: bâtonnets de riz coréens, gâteaux de riz coréens, Tteok – gâteau de riz gluant coréen …, Tteok – tranches de riz coréennes pour soupe, Tteok – bâtonnets de riz coréens s.
+  - 막음: gâteaux de riz(단독), Gâteau de riz pour tteokbokki s, 설명형 이름 앞이 아닌 tteok.
+  - 지시문 v9.
+- **남은 점**:
+  - 라벨의 제품명 줄은 등록 제품명(예: CUP-TOTTEOK)이다. 현지어 법정 식품명(판매명)은 이번 범위가 아니고, 기존 검토 항목 A01 그대로 별도 검토한다.
+  - 최종 판매명은 현지 수입업체나 프랑스 소비자보호청(DGCCRF) 기준으로 확인이 필요하다.
+- **실제 확인**: v9 실제 번역에서 구성품 이름이 프랑스 라벨에 영어("Tteokbokki Rice Cake")로 나와, §110에서 v13까지 보완했다.
+
+## 110. 2026-12-13 — 프랑스어 번역 보완(v10~v13), 축약 검사, 자동 재번역에 구성품 이름 충돌 전달, 의미 확인 엔진 버전 고정(최유진)
+
+- **작업 지시**: v9 실제 번역 확인 → 커밋·푸시, 프랑스어 모음 앞 축약 누락 처리, 의미 확인 엔진의 버전 고정.
+- **실제 번역에서 나온 문제와 고친 점** (컵또떡·또떡GF, FR):
+  - v9:
+    - 구성품 이름이 영어("Tteokbokki Rice Cake")로 나왔다. 검사가 막아 원재료 줄은 원문 보존.
+    - 자동 재번역에 구성품 이름 충돌(`name_conflict`)이 전달되지 않았다. → `ai_findings`에 더했다(`server/ai_translate_core.ts`).
+  - v10:
+    - 지시문에 두 규칙을 더했다: 프랑스 라벨은 구성품 이름도 프랑스어로 쓴다, 프랑스어 모음 앞에서는 축약한다(l'absorbeur, d'eau).
+    - 그런데 컵또떡 문장에 영어 "rice cakes"가 나왔다.
+  - v11: 고정 용어를 언어별 줄로 나누고 "프랑스어에 영어 rice cake 금지"를 명시했다. 컵또떡은 "gâteaux de riz" 단독으로 나왔다.
+  - v12:
+    - 같은 요청의 구성품 이름에 떡볶이가 있으면 그 요청의 떡은 모두 bâtonnets de riz로 쓴다.
+    - 검사를 조정했다:
+      - bâtonnets·tranches de riz는 다시 나올 때 coréen을 줄여 써도 통과한다.
+      - gâteau de riz는 coréen 없이 한 번이라도 나오면 확인 필요다.
+      - 프랑스어 문장 안의 영어 rice cake는 확인 필요다.
+    - 그런데 컵또떡에서 지시문의 괄호 표기를 베낀 "gâteau(x) de riz"가 나왔다.
+  - v13:
+    - 괄호 표기 없이 단수·복수를 풀어 쓰고, 예문을 더했다(컵에 떡을 넣고 → "Mettez les bâtonnets de riz coréens dans le gobelet").
+    - 결과: FR·SG 두 제품 모두 확인 필요 0건.
+- **프랑스어 모음 앞 축약 검사** (`services/ai_checks.ts` `fr_elision_problems`, `meaning_problems`에서 FR일 때 실행):
+  - 모음으로 시작하는 낱말 앞의 le·la·de·ne·que·je·me·te·se·ce를 확인 필요로 낸다(예: le absorbeur, de eau).
+  - 보지 않는 것: h로 시작하는 낱말(유음·무음 구분 불가), y로 시작하는 낱말, 축약하지 않는 낱말(oui·onze·ouate·ouistiti), 명령형 뒤 대명사(retirez-le avant).
+  - 처음 구현에서 기존 정상 문구 "retirez-le avant"를 잡아, 붙임표 뒤는 제외했다.
+- **의미 확인 엔진** (`server/meaning_server.ts`):
+  - globalThis에 고정한 엔진을 지시문 내용·모델·`meaning_prompt_version`이 바뀌면 새로 만든다. 번역 엔진과 같은 방식이다.
+  - 그전에는 개발 서버에서 바꾸기 전 지시문으로 계속 응답할 수 있었다.
+- **검증 기준** (`tests/real_product_1213.test.mjs`):
+  - 축약 검사의 통과·차단 짝.
+  - 자동 재번역 정보에 구성품 이름 충돌이 들어가는지.
+  - 지시문 v13 문구와 괄호 표기 없음.
+  - 의미 확인 엔진의 버전 고정.
+- **실제 확인 결과 (v13)**:
+  - FR 컵또떡:
+    - 조리방법: "Mettez les bâtonnets de riz coréens dans le gobelet …".
+    - 주의 문구: "l'absorbeur d'oxygène … avec les bâtonnets de riz coréens".
+    - 구성품 이름: "Totteok – poudre B", "Tteok – bâtonnets de riz coréens".
+  - FR 또떡GF: 같은 방식으로 나왔고, 구성품 이름은 "Tteok – bâtonnets de riz coréens s"다.
+  - SG: rice cakes, Totteok Powder B, Tteokbokki Rice Cake.
+  - 네 경우 모두 확인 필요 0건, 페이지 오류 0건.
+- **남은 점**:
+  - 제품마다 실제 번역은 한 번씩만 확인했다. AI 응답은 매번 달라 같은 결과가 계속 나온다고 보장할 수 없고, 어긋나면 검사가 막아 원문을 보존한다.
+  - 구성품 이름 표기가 일정하지 않다:
+    - 프랑스어: "Totteok – poudre B"처럼 붙임표가 들어간다.
+    - SG 컵또떡: "Totteok – Powder B"처럼 붙임표가 들어간다.
+    - 대소문자도 제품마다 다르다.
+  - 밀떡 제품이 생기면 프랑스어 이름(예: bâtonnets de blé)을 따로 정해야 한다.

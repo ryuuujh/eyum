@@ -33,7 +33,7 @@ test('프리미엄·프리믹스·아프리카는 없음 표현이 아님', ()=>
 
 test('실제 주의 문구 형태: 글루텐 프리 첫 문장 + 금지·주의 문장들이 정상 번역이면 통과', ()=>{
   const ko='글루텐 프리. 개봉 후 바로 드세요. 떡과 함께 들어 있는 탈산소제는 먹지 마시고 조리 전에 빼 주세요. 전자레인지 조리 후 용기가 뜨거울 수 있으니 주의하세요.';
-  const fr="Sans gluten. Consommer immédiatement après ouverture. Ne pas manger l'absorbeur d'oxygène emballé avec les gâteaux de riz ; retirez-le avant la cuisson. Faites attention car le récipient peut devenir chaud après le passage au micro-ondes.";
+  const fr="Sans gluten. Consommer immédiatement après ouverture. Ne pas manger l'absorbeur d'oxygène emballé avec les bâtonnets de riz coréens ; retirez-le avant la cuisson. Faites attention car le récipient peut devenir chaud après le passage au micro-ondes.";
   assert.deepEqual(negation_clause_problems(ko,fr),[]);
   assert.deepEqual(negation_issues(precaution_problems(ko,fr,label,'fr')),[]);
 });
@@ -42,7 +42,7 @@ test('번역 지시: 제품명 약어·브랜드 유지(GF를 풀지 않음), �
   const server=src('server/ai_translate_server.ts');
   assert.ok(server.includes('never turn "GF" into "Sans Gluten"'));
   assert.ok(server.includes('"sans gluten" (French)')&&server.includes('"alcool éthylique" (French)')&&server.includes('"absorbeur d\'oxygène" (French)'));
-  assert.ok(src('services/ai_translation.ts').includes("export const ai_prompt_version = 'labels-ai-prompt-v8';"));
+  assert.ok(src('services/ai_translation.ts').includes("export const ai_prompt_version = 'labels-ai-prompt-v13';"));
 });
 
 test('AI 번역 확인 필요: 줄 단위 안내에 이미 있는 사유는 내부 키 줄로 다시 보이지 않고, 남는 줄은 한국어 이름', async ()=>{
