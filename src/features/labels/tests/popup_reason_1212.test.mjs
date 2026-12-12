@@ -84,7 +84,7 @@ test('SG 내용량 줄 제목은 "Net weight"(액체 mL·L는 "Net volume"), FR�
 test('제품명 확인은 개조식(~기재)으로, 설명·note는 " · "마다 줄바꿈, 근거·LOT 안내에 시행일 문구 없음', () => {
   const by = (c) => output_checks(c, 'unit', { sg_nutrition_held: false }).find(x => x.id === 'food_name').label;
   assert.equal(by('sg'), '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재');
-  assert.match(by('fr'), /^법정·관용 명칭 또는 설명형 명칭으로 기재/);
+  assert.match(by('fr'), /^프랑스어로 기재 · 명칭 순서: 법정 명칭/);
   for (const c of ['fr', 'sg']) for (const k of ['unit', 'outer']) for (const x of output_checks(c, k, { sg_nutrition_held: true, empty_conditional: ['instructions', 'storage'], frozen: true }))
     assert.ok(!/부터/.test(x.basis), `${x.id} 근거에 시행일 문구 없음`);
   const sheet = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');

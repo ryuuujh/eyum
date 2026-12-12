@@ -140,15 +140,37 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
 function reference_checks(country: LabelCountry, ctx: OutputCheckContext): OutputCheck[] {
   const out: OutputCheck[] = [];
   // 제품명: 실제 프랑스 수입 라벨은 상표·고유 이름 옆에 설명형 명칭("Préparation alimentaire à base de blé tendre")을 둔다.
-  out.push({ id: 'food_name', title: '제품명 = 식품의 실체를 알 수 있는 명칭', required: true,
+  // 2026-12-13(담당자 요청 — 제품명 원문 대조): FR은 제품명을 쓸 때 알아야 할 조건을 한 확인에 모두 보인다(SG 과민반응 식품 확인과 같은 방식).
+  //  원문 확인(EUR-Lex 1169/2011 통합본 2025-04-01, 영·불): 제2조 제2항 (n)(o)(p), 제7조 제1항 (a)(d), 제9조 제1항 (a), 제13조 제2·5항, 제15조, 제17조 제1~5항,
+  //  제22조 제1항 (a), 제26조 제3항, 부속서 VI Part A 1~7. 프랑스가 자국어 표시를 정한 국내법(Loi Toubon 제2조)은 Légifrance 접속 차단으로 원문 미확인.
+  //  제17조 제2·3항(생산 회원국 명칭)은 EU 회원국 사이 거래에만 해당해 넣지 않았다. 부속서 VI A 5~7은 육류·수산 가공품에만 해당해 note에 둔다.
+  out.push({ id: 'food_name', title: country === 'fr' ? '제품명(식품 명칭) 확인' : '제품명 = 식품의 실체를 알 수 있는 명칭', required: true,
     label: country === 'fr'
       // 2026-12-12(담당자 요청): 모든 확인 설명을 개조식(~기재·~확인·~제외)으로. 화면은 " · "마다 줄을 바꾼다(label_sheet CheckPopup).
-      ? '법정·관용 명칭 또는 설명형 명칭으로 기재(예: "Gâteaux de riz coréens à la sauce pimentée") · 상표·브랜드·고유 이름(예: Tteokbokki)만 있으면 설명형 명칭 추가 기재 · 냉동·건조 등 상태 누락 시 오해 소지가 있으면 명칭에 상태 기재'
+      ? [
+        '프랑스어로 기재',
+        '명칭 순서: 법정 명칭(법령이 정한 이름)이 있으면 그 이름, 없으면 관용 명칭(프랑스 소비자가 통상 아는 이름), 둘 다 없으면 설명형 명칭으로 기재',
+        '설명형 명칭은 무엇인지 알 수 있고 비슷한 다른 식품과 구별될 만큼 구체적으로 기재(예: "Gâteaux de riz coréens à la sauce pimentée")',
+        '상표·브랜드·고유 이름(예: TOTTEOK, Tteokbokki)은 명칭을 대신할 수 없음, 함께 쓰더라도 설명형 명칭 별도 기재',
+        '빼면 오해할 수 있는 상태·처리는 명칭에 함께 기재(예: surgelé·en poudre·fumé·lyophilisé)',
+        '냉동했다가 해동해 판매하면 "décongelé" 기재(냉동이 제조에 꼭 필요한 공정이거나 해동해도 안전·품질에 영향이 없으면 제외)',
+        '방사선 조사 식품이면 "irradié" 또는 "traité par rayonnements ionisants" 기재',
+        '소비자가 기대하는 원재료를 다른 것으로 바꿨으면(예: 치즈 대신 식물성 유지 가공품) 바꾼 원재료를 제품명 바로 옆에 제품명 글자 높이의 75% 이상(1.2 mm 이상)으로 기재',
+        '명칭·그림이 들어 있지 않은 원재료를 암시하지 않음',
+        '명칭에 원재료 이름(예: riz·fromage)이 들어가면 원재료 줄에 그 함량(%) 기재(원재료 줄 [확인] 원재료 함량 표시)',
+        '명칭에 나라 이름(예: coréens)이 들어가면 실제 원산지와 맞는지 확인, 주원료가 다른 나라 것이면 원산지 줄에 주원료 원산지 기재(원산지 줄 [확인])',
+        '명칭에 "GF"·"sans gluten" 등 글루텐 프리 표시를 넣으면 글루텐 프리 표시 요건 충족 필요("GF"만으로는 표시 불가)',
+        '제품명과 순중량은 한 번에 보이는 같은 면에 기재',
+        '글자 높이(x-height) 1.2 mm 이상',
+        '모두 맞으면 체크',
+      ].join(' · ')
       : '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재',
     note: country === 'fr'
-      ? '표기 예: "Tteokbokki – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée"'
+      ? '표기 예: "TOTTEOK – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée" · 원재료 대체 예: 제품명 옆 "Préparation à base de matière grasse végétale" · 육류·수산 가공품(어묵 등)이 제품 자체이면 추가 조건: 다른 동물 단백질을 넣으면 명칭에 그 단백질과 동물 종 기재, 조각을 붙여 만든 제품은 "viande reconstituée"·"poisson reconstitué" 기재'
       : '표기 예: "Tteokbokki – Rice cake in spicy sauce" · "Cheese Tteokbokki – Rice cake with cheese in spicy sauce"',
-    basis: country === 'fr' ? 'EU 1169/2011 제17조 제1·4항 · 부속서 VI Part A 1' : '싱가포르 식품규정 5(4)(a) · SFA 라벨 가이드 (A)1' });
+    basis: country === 'fr'
+      ? 'EU 1169/2011 제17조 제1·4항 · 제2조 제2항 (n)(o)(p) · 제7조 제1항 (a)(d) · 제13조 제2·5항 · 제15조 · 제22조 제1항 (a) · 부속서 VI Part A'
+      : '싱가포르 식품규정 5(4)(a) · SFA 라벨 가이드 (A)1' });
   // 2026-12-12(SFA 라벨 가이드 체크리스트 Step 4 7 금지 표현): 식품규정 9(1)~(3) 원문 확인. 예외는 9A(Fourteenth Schedule 허용 강조 등)·9B.
   if (country === 'sg') out.push({ id: 'sg_prohibited_claims', title: '금지 표현 없음', required: true,
     label: '라벨·포장에 금지 표현 없음 확인 · 질병 예방·완화·치료, 치료·예방 효과 암시 표현 불가 · 먹으면 건강·체력이 좋아진다는 암시 표현 불가 · 다른 식품·허가 원료가 위험하다는 암시 표현 불가 · 허가되지 않은 첨가물·금지 물질 무첨가 강조 불가 · 의학적 조언으로 읽힐 표현 불가',
