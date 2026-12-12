@@ -42,7 +42,7 @@ test('번역 지시: 제품명 약어·브랜드 유지(GF를 풀지 않음), �
   const server=src('server/ai_translate_server.ts');
   assert.ok(server.includes('never turn "GF" into "Sans Gluten"'));
   assert.ok(server.includes('"sans gluten" (French)')&&server.includes('"alcool éthylique" (French)')&&server.includes('"absorbeur d\'oxygène" (French)'));
-  assert.ok(src('services/ai_translation.ts').includes("export const ai_prompt_version = 'labels-ai-prompt-v5';"));
+  assert.ok(src('services/ai_translation.ts').includes("export const ai_prompt_version = 'labels-ai-prompt-v6';"));
 });
 
 test('AI 번역 확인 필요: 줄 단위 안내에 이미 있는 사유는 내부 키 줄로 다시 보이지 않고, 남는 줄은 한국어 이름', async ()=>{

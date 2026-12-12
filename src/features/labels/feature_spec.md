@@ -2284,3 +2284,34 @@ V3-E3 운영 정책(독립형 기본값):
   - SG + 프랑스어·일본어·독일어 조리방법 + value_ko → value_ko를 영어로 번역 요청하고, 원문을 확정 후보로 쓰지 않음
   - value_ko가 없으면 원문을 번역 요청
   - 흔한 영어 조리 문구 5개는 지금처럼 그대로 씀
+
+## 106. 2026-12-13 — 번역문 경계값 검사(이하·이상 ↔ 미만·초과)(최유진)
+
+- **작업 지시**: §105 실제 OpenAI 확인에서 value_ko "-18℃ 이하"가 "below -18℃"로 옮겨졌는데 검사에 걸리지 않았다. 담당자에게 "확인 필요로 표시하는 검사를 추가할까요?"라고 물었고, 담당자가 "응 추가해"라고 답했다.
+- **문제**:
+  - "이하"는 경계값을 포함하고(같거나 낮음), "below"는 경계값을 뺀다(미만).
+  - 보관 온도처럼 법정 표시 값의 뜻이 바뀌는데도 AI 결과가 uncertain=false라 그대로 확정될 수 있었다.
+- **바뀐 곳**:
+  - `services/ai_checks.ts` `boundary_problems(source, target)`(새로 내보냄):
+    - 원문 이하·이상(포함) → 번역문이 below·under·above·over·en dessous de·inférieure à·< 같은 경계 제외 표현이면 확인 필요.
+    - 원문 미만·초과(제외) → 번역문이 or below·or less·at most·ou moins·inférieure ou égale·≤ 같은 경계 포함 표현이면 확인 필요.
+    - 다음 경우는 건너뛴다(잘못 막지 않기 위해).
+      - 원문에 포함·제외 표현이 섞여 있음.
+      - 원문에 경계 표현이 없음.
+      - 번역문에 경계 표현이 없음.
+      - "below zero"처럼 숫자 경계가 아닌 표현(먼저 지움).
+  - `temperature_problems`: 온도 방향(이하↔이상)이 같을 때만 경계값 검사를 더한다. 방향이 뒤집히면 기존 방향 오류 하나만 낸다.
+  - 결과는 기존 `meaning_problems` → `validate_ai_response` 경로로 들어가 해당 문구를 확인 필요로 바꾼다.
+  - 번역 지시문(`server/ai_translate_server.ts`)에 경계값 규칙 한 줄을 더했다.
+    - 이하 = "or below"/"or less"(FR "ou moins"·"inférieure ou égale à"), 이상 = "or above"/"or more"
+    - 미만 = "below"/"less than", 초과 = "above"/"more than"
+    - 예: "-18℃ 이하" = "at or below -18℃"
+  - `ai_prompt_version`을 `labels-ai-prompt-v6`로 올렸다. 저장된 번역 캐시는 새 지시문으로 다시 번역된다.
+- **검증 기준** (`tests/boundary_1213.test.mjs` 8건):
+  - 이하 → below·en dessous de·inférieure à: 확인 필요.
+  - 이하 → or below·ou moins·at or below: 통과.
+  - 이상 → above(확인 필요)·or above(통과).
+  - 미만 → or below(확인 필요)·below(통과).
+  - 건너뛰는 경우, 방향 뒤집힘과의 관계, `validate_ai_response` 결과.
+  - 지시문 v6 규칙.
+- **미검증**: v6 지시문으로 실제 OpenAI 재번역(이번에는 다시 부르지 않았다).

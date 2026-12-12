@@ -33,6 +33,22 @@ function target_direction(s: string): 'down' | 'up' | null {
   const up = /\b(?:or above|or higher|or more|and above|above|over|at least|minimum|not (?:less|lower|colder) than)\b|ou plus|ou supérieure?|supérieure?|au moins|minimum|au-dessus|≥/i.test(t);
   return down && !up ? 'down' : up && !down ? 'up' : null;
 }
+// 2026-12-13(담당자 "응 추가해"): 방향이 같아도 경계값 포함 여부가 바뀌면 뜻이 달라진다 — 실제 OpenAI가 "-18℃ 이하"를 "below -18℃"(-18℃ 제외, 미만)로 옮긴 사례.
+// 원문: 이하·이상 = 경계값 포함, 미만·초과 = 경계값 제외. 번역문: or below·or less·at most·≤·ou moins·au plus·inférieure ou égale 등 = 포함,
+// below·under·less than·above·over·more than·<·>·en dessous de·au-dessous de·inférieure à·moins de 등 = 제외.
+// 원문이 모두 포함(또는 모두 제외)인데 번역문에 반대 쪽 표현이 있으면 확인 필요로 둔다. 원문에 두 종류가 섞여 있으면 판정하지 않는다.
+const inclusive_target = /\b(?:or below|or less|or lower|and below|or above|or more|or higher|and above|at most|at least|no (?:more|less|higher|lower|warmer|colder) than|not (?:more|less|higher|lower|warmer|colder) than|not (?:exceeding|exceed|above|below))\b|\bmaximum\b|\bminimum\b|\bmax\.?(?=\s|$)|\bmin\.?(?=\s|$)|≤|≥|=<|>=|ou moins|ou plus|ou inférieure?s?|ou supérieure?s?|au plus|au moins|au maximum|au minimum|inférieure?s? ou égale?s?|supérieure?s? ou égale?s?|ne dépassant pas|sans dépasser/gi;
+const exclusive_target = /\b(?:below|under|less than|lower than|colder than|above|over|more than|higher than|warmer than)\b|[<>]|en dessous de|au-dessous de|au-dessus de|inférieure?s? à|supérieure?s? à|moins de|plus de/gi;
+export function boundary_problems(source: string, target: string): string[] {
+  const si = (source.match(/이하|이상/g) ?? []).length, se = (source.match(/미만|초과/g) ?? []).length;
+  if (!si === !se) return [];
+  // 영하를 뜻하는 below zero 등은 경계가 아니라 부호다. 포함 표현을 먼저 지워야 "inférieure ou égale"의 "inférieure"가 제외로 세지지 않는다.
+  const t = target.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi, ' ');
+  const ti = (t.match(inclusive_target) ?? []).length, te = (t.replace(inclusive_target, ' ').match(exclusive_target) ?? []).length;
+  if (si && te) return ['이하·이상(경계값 포함)이 미만·초과(경계값 제외)처럼 번역됨 — 예: "-18℃ 이하"는 "at or below -18℃"·"à -18 °C ou moins"'];
+  if (se && ti) return ['미만·초과(경계값 제외)가 이하·이상(경계값 포함)처럼 번역됨'];
+  return [];
+}
 export function temperature_problems(source: string, target: string): string[] {
   const out: string[] = [];
   if (temp_marker.test(source) || temp_marker.test(target)) {
@@ -40,6 +56,7 @@ export function temperature_problems(source: string, target: string): string[] {
     if (is_fahrenheit(source) !== is_fahrenheit(target)) out.push('온도 단위 변경');
     const sd = source_direction(source), td = target_direction(target);
     if (sd !== td) out.push(sd && td ? '이상·이하 의미 변경' : sd ? '이상·이하 의미 누락' : '원문에 없는 이상·이하 추가');
+    else if (sd) out.push(...boundary_problems(source, target));
   }
   // 12/7(S): 숫자·부호 집합이 같아도 "냉장 2°C·냉동 −18°C"가 서로 바뀌면 의미가 달라진다. 보관 조건 낱말과 온도의 짝을 따로 대조한다.
   out.push(...storage_condition_problems(source, target));

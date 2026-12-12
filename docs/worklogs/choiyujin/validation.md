@@ -2273,3 +2273,19 @@
   - 페이지 오류 0건.
   - 별도 발견(이번 수정과 무관, AI 번역 품질): value_ko "-18℃ 이하"를 AI가 "below -18℃"로 옮겨 "이하(같거나 낮음)"가 "미만"처럼 바뀌었다. AI 결과는 uncertain=false라 자동 검사에 걸리지 않았다 → 담당자 확인 필요.
 - 미검증: 제품 관리 value_ko 코드와 합친 뒤 실제 제품 경로(`/api/products/[code]`→`/api/labels/translate`)로 확인, 로그인 상태 화면.
+
+## 2026-12-13 / 번역문 경계값 검사(이하·이상 ↔ 미만·초과)
+
+- 수행 방법:
+  - `boundary_problems`에 원문·번역문 짝을 넣어 확인했다.
+    - 이하: below, en dessous de, inférieure à, or below, ou moins
+    - 이상: above, or above
+    - 미만: below, or below
+    - 건너뛰기: 섞인 원문, below zero, 경계 표현 없음
+  - 라벨 시험 전체, `tsc --noEmit`, eslint를 실행했다.
+- 관찰한 결과:
+  - §105에서 실제로 나온 "-18℃ 이하에서 냉동 보관하세요." → "Store in the freezer below -18℃."는 확인 필요로 표시됐다.
+  - "at or below -18℃"와 "à -18 °C ou moins"는 통과했다.
+  - 방향이 뒤집힌 번역(이하 → above)은 기존 방향 오류 하나만 나고, 경계값 오류가 겹쳐 나오지 않았다.
+  - 최종: 시험 930건 통과, tsc·eslint 오류 0.
+- 미검증: v6 지시문으로 실제 OpenAI 재번역, 화면 확인.
