@@ -861,7 +861,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 저장을 기다리는 동안 더 고치면 아래에서 '저장 필요'로 남긴다
     const blocks = strip_saved_baseline(next_status === "approved" ? with_approved_baseline(work.blocks) : strip_approved_baseline(work.blocks));
     // 검수 완료한 적이 있는 번역본의 내용을 바꿔 저장할 때만 '수정' 시각을 남긴다 (처음 저장·임시저장본을 고친 저장·상태만 바꾼 저장은 그대로,
-    // 2026-12-13 담당자 요청). 검수 완료 글 기록은 내용 수정으로 치지 않는다. 팀 보관함은 DB가 이 값을 따로 적으므로 보일 때 coa_edit_mark.ts가 가린다
+    // 2026-12-13 담당자 요청). 검수 완료 글 기록은 내용 수정으로 치지 않는다. 이 값은 지금 화면에 보이지 않는다(보관함 '수정' 표시를 뺌)
     const edited_at = stored?.approved_at && targets_of(stored.blocks) !== targets_of(blocks) ? now : stored?.edited_at;
     const record: CoaTranslation = {
       id: saved?.id ?? new_id(),

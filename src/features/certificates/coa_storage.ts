@@ -98,10 +98,7 @@ export type CoaTranslation = {
   created_by: string;
   updated_at: string;
   updated_by: string;
-  /**
-   * 번역 내용을 고쳐 저장한 마지막 시각. 보관함 '수정' 표시는 이 값이 마지막 검수 완료와 같은 때이거나 그 뒤일 때만 (coa_edit_mark.ts).
-   * 브라우저 보관함: 검수 완료한 적이 있는 번역본의 내용을 고쳐 저장할 때만 적는다. 팀 보관함: DB가 번역 칸이 바뀔 때마다 적는다(임시저장본 포함)
-   */
+  /** 번역 내용을 고쳐 저장한 마지막 시각. 화면에는 보이지 않는다 (2026-12-13 보관함 '수정' 표시를 뺌). 팀 보관함은 DB가 번역 칸이 바뀔 때마다 적는다 */
   edited_at?: string;
   /** 마지막 검수 완료 시각·사람. 재검수 필요가 되어도 남는다 (지금 검수 완료인지는 status로 본다) */
   approved_at: string | null;

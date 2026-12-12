@@ -4572,3 +4572,19 @@
 - `node --import ./tests/ts_resolve_hook.mjs --test tests/coa_*_test.mts` 239개 통과(새 테스트 6개 포함: 임시저장본·수정 없음·수정이 검수 완료보다 앞 → 표시 없음, 같은 시각·뒤 → 표시, 팀 DB 시각 모양, 읽을 수 없는 시각). `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
 - 팀 보관함에서 두 시각의 앞뒤(임시저장본 내용 저장이 먼저, 검수 완료가 뒤 / 저장한 결과를 덮는 검수 완료는 같은 시각)는 마이그레이션 `20261210000200_coa_private_drafts.sql`과 `coa_db.ts` 저장 순서를 읽어 판단. 실제 DB에서 확인하지 않음.
 - 미검증: 화면에서 실제 표시(팀 보관함·브라우저 보관함 모두), 이미 '수정'이 찍힌 기존 번역본이 가려지는지.
+
+## 2026-12-13 / 보관함 임시 저장본에 저장 시각
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0, `tests/coa_*_test.mts` 239개 통과.
+- 미검증: 화면에서 실제 표시.
+
+## 2026-12-13 / 보관함 검수 완료본에도 저장 시각
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0, `tests/coa_*_test.mts` 239개 통과.
+- 미검증: 화면에서 실제 표시.
+
+## 2026-12-13 / 보관함 번역본 줄 시각에서 '저장' 낱말 빼기
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
+- 미검증: 화면에서 실제 표시.
+
+## 2026-12-13 / 보관함 '수정' 낱말 빼기
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0, `tests/coa_*_test.mts` 239개 통과(쓰이지 않게 된 `coa_edit_mark` 테스트 6개 포함).
+- 미검증: 화면에서 실제 표시.

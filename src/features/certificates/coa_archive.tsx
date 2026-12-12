@@ -5,7 +5,6 @@
 // 원본은 국가와 무관하게 한 번만 등록하고, 국가는 번역본을 어디에 쓰는지 기록하는 값이다 (그 나라 기준에 맞는다는 뜻이 아님).
 import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
-import { shows_edited } from "./coa_edit_mark";
 import { download_original, export_data } from "./coa_export";
 import { useExportName } from "./coa_export_dialog";
 import { language_label } from "./coa_languages";
@@ -262,12 +261,11 @@ export function CoaArchive({
                           )}
                         </strong>
                         <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
-                        {/* 검수 완료한 번역본의 내용을 고쳐 저장했을 때만 마지막 수정 시각. 임시저장 단계에서 고친 것은 보이지 않는다 (coa_edit_mark.ts) */}
-                        {shows_edited(translation) && (
-                          <span className={styles.tb_sub_meta}>
-                            수정 {short_time(translation.edited_at ?? null)}
-                          </span>
-                        )}
+                        {/* 배지 옆에 마지막으로 저장한 시각: 검수 완료는 검수 완료로 저장한 시각, 그 밖(임시 저장)은 마지막 저장 시각.
+                            '수정' 낱말은 쓰지 않는다 (2026-12-13 담당자 요청) */}
+                        <span className={styles.tb_sub_meta}>
+                          {short_time(translation.status === "approved" ? (translation.approved_at ?? translation.updated_at) : translation.updated_at)}
+                        </span>
                         {translation.note && (
                           <small className={styles.tb_note}>
                             <NoteIcon />
