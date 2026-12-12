@@ -220,8 +220,9 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 2026-12-13(원문 확인: EU 1169/2011 제26조 제3항·제2조 제2항 (q), 시행규칙 2018/775 제2·3조): FR 원산지 줄(Origine : Corée)을 표시하므로
   // 주원료 원산지가 한국과 다르면 주원료 원산지도 밝혀야 한다. 주원료 판단(50% 초과·제품명과 연결)과 실제 원산지는 담당자가 확인한다.
   if (country === 'fr') out.push({ id: 'fr_primary_origin', title: '주원료 원산지 표시', required: true,
-    label: '주원료(완제품의 50% 초과 또는 제품명에 나오는 원재료, 예: 떡의 쌀) 원산지가 한국이 아니면 원산지 줄에 주원료 원산지 함께 기재 · 원산지 줄과 같은 시야, 원산지 글자 x-height의 75% 이상 크기 · 주원료가 한국산이면 확인 후 체크',
-    note: '표기 예: "Origine : Corée. Riz : États-Unis" · "Riz : hors UE" · "Le riz ne provient pas de Corée"',
+    // 2026-12-13(담당자 결정): 주원료 판단과 문구는 담당자가 원산지 줄을 눌러 직접 넣는다(자동으로 붙이지 않음).
+    label: '제품이 한국에서 가공돼 원산지가 한국이어도, 주원료(완제품의 50% 초과 또는 제품명에 나오는 원재료, 예: 떡의 쌀)가 다른 나라 것이면 그 원산지도 함께 기재 · 원산지 줄을 눌러 직접 추가 · 같은 줄에 같은 크기로 쓰면 크기 요건(원산지 글자 x-height의 75% 이상) 충족 · 주원료 원산지를 추가했거나 주원료가 한국산이면 체크',
+    note: '표기 예(원산지 줄): "Corée du Sud. Riz : États-Unis" · "Corée du Sud. Riz : hors UE" · "Corée du Sud. Le riz ne provient pas de Corée du Sud" · 주원료 원산지는 원재료 줄의 등록 원산지(예: Riz (États-Unis))로 확인',
     basis: 'EU 1169/2011 제26조 제3항 · 제2조 제2항 (q) · 시행규칙 2018/775 제2·3조' });
   out.push({ id: 'additive_statements', title: '첨가물 추가 표시 문구', required: true,
     label: country === 'fr'

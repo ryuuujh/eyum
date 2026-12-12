@@ -705,7 +705,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 12/10: 미리보기 하단 상태 줄에는 AI 정상 적용·건수 안내(라벨 검토 결과와 중복)를 두지 않는다. 실패·미적용·진행 중만 표시.
   const ai_note=!selected||!ai_has_work?'':ai_result?'':ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):'';
   // 12/4: 제조원은 제품 관리 원본(읽기 전용)을 건드리지 않고 라벨용 외국어 명칭만 미리보기에서 직접 입력·수정·복원할 수 있게 한다(AI는 제조원을 만들지 않음).
-  const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer']);
+  // 2026-12-13(담당자 결정): FR 원산지 줄은 미리보기에서 직접 고칠 수 있다 — 주원료 원산지(EU 1169/2011 제26조 제3항)를 담당자가 덧붙인다(자동으로 붙이지 않음).
+  const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer',...(country_code==='fr'?['origin']:[])]);
   // 2026-12-11(최유진, 담당자 요청): 나눈 목록(split_checks, 위)을 폼·미리보기에 연결. 체크 값·차단 사유(check_problems)는 그대로.
   const change_production=(value:ProductionInput)=>{if(!context||!key)return;try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=changed.input;set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}};
   const pick_sheet_check=(id:OutputCheckId,on:boolean)=>{if(context)change_production({...context,output_checks:pick_output_check(out_checks,context.output_checks,id,on)});};
