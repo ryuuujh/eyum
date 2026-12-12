@@ -2552,3 +2552,76 @@ V3-E3 운영 정책(독립형 기본값):
 - **남은 점**:
   - 한도에 걸렸을 때 자동으로 다시 요청하는지는 확인하지 않았다.
   - 등록 구성품 이름의 내부 표기("B", " s")가 라벨에 그대로 나온다. 담당자의 원문 대조 항목(부속서 VII Part E)이다.
+
+## 114. 2026-12-13 — SG 과민반응 식품 표시 검사를 식품규정 5(4)(ea) 원문에 맞춤(최유진)
+
+- **원문** (Singapore Statutes Online, Food Regulations 5(4)(ea), 2026-12-13 현행본 직접 확인):
+  - (i) cereals containing gluten, i.e. wheat, rye, barley, oats, spelt or their hybridised strains and their products
+  - (ii) crustacea and crustacean products, (iii) eggs and egg products, (iv) fish and fish products
+  - (v) peanuts, soybeans and their products, (vi) milk and milk products (including lactose), (vii) tree nuts and nut products
+  - (viii) sulphites in concentrations of 10 mg/kg or more
+  - 관련 문장: 가공보조제라도 (ea) 식품은 원재료 목록에서 뺄 수 없다((b)(ii)(C)). 원재료에서 넘어온 (ea) 식품은 구체 이름으로 적는다((b)(vii)).
+  - 원문은 표시 의무만 정하고 "Contains:" 같은 별도 줄 형식은 정하지 않는다. 형식은 SFA 안내서 확인 전(미확인)이다.
+- **기존 검사(유지)**:
+  - SG 표시 대상 그룹은 9개다((v)를 땅콩·대두로 나눔). 셀러리·겨자·참깨·루핀·연체동물은 빠진다. 원문과 일치한다.
+    - **같은 날 §115에서 정정**: SFA 안내서 Table 2가 (iv) 어류에 연체동물을 포함한다. 그래서 SG에서는 연체동물을 어류로 묶어 표시 대상에 넣었다(그룹 수는 9개 그대로).
+  - 등록·확인된 직접 함유 알레르기는 알레르기 줄의 Contains 부분(`allergen_omission_lines`)과 원재료 목록(`sg_ingredient_allergen_lines`)에 있어야 최종 저장된다.
+  - 원재료 이름에 단서가 있는데 등록이 없으면 확인 필요로 최종 저장을 막는다(`suspect_groups_in`).
+- **바뀐 점**:
+  - 원재료 이름 단서에 원문 항목 중 빠져 있던 말을 더했다.
+    - (i): 귀리·스펠트·oat·oats·oatmeal, 이름이 정확히 "밀"인 원재료.
+    - (vi): 유당·lactose·버터·butter·크림·cream.
+    - 예외(우유 아님): 식물성 크림, 코코넛·아몬드·귀리·쌀·땅콩 크림, 땅콩·코코아·카카오·시어 버터, cream of tartar.
+  - 12/8에 "버터는 단서로 보지 않음"으로 정했던 것을 바꿨다. 버터는 우유 제품이라 확인 필요 후보로 본다(함유 단정은 아님).
+  - `allergen_review.ts`에 원문 8개 항목과 조항 번호를 주석으로 남기고, `sg_hypersensitivity_groups`를 두었다. 시험이 `allergen_listed`의 SG 판정과 같은지 확인한다.
+  - 원재료 이름 단서는 FR에도 같이 쓰인다. 귀리·유당 등은 EU 부속서 II에도 해당하는 것으로 알고 있지만, 부속서 II 원문은 이번에 열지 않았다.
+- **보류**: (viii) 아황산류 10 mg/kg 기준. 제품 관리에 농도 정보가 없어 판정하지 않는다. 원재료 이름 단서(아황산·이산화황 등)도 이번에 더하지 않았다. 처리 방식은 담당자가 정한다.
+- **시험**: `tests/sg_hypersensitivity_1213.test.mjs`(5건).
+  - 그룹 목록이 원문과 같은지.
+  - 그룹마다 Contains 누락·혼입 가능으로만 표시된 경우 사유가 나오는지.
+  - 새 단서와 예외.
+  - 원재료 이름에만 귀리·유당이 있을 때 최종 저장이 막히는지.
+- **남은 점**:
+  - 실제 화면 확인은 하지 않았다. 팀 제품 원재료에 크림·버터 등이 있으면 새로 확인 필요가 뜰 수 있다.
+  - SFA 안내서의 알레르기 표시 형식(Contains 줄, May contain)은 원문 대조 전이다.
+
+## 115. 2026-12-13 — SFA 안내서 알레르기 부분 대조: SG 연체동물 포함, Contains 형식, 구체 이름 인식(최유진)
+
+- **확인한 자료**: SFA "A Guide to Food Labelling and Advertisements"(2025-11 개정판) 20~26쪽. `source_urls.ts`의 `sfa_amendment_briefing` 주소에서 받은 PDF가 이 안내서였다(주석 정정).
+- **안내서 내용**:
+  - Table 2 (iv) 어류: "This group includes fish and molluscs such as oysters, clams, scallops and their products."
+  - Table 2의 다른 설명:
+    - (ii) 갑각류: crayfish·prawns·shrimps·lobsters·crabs
+    - (iii) 알류: 오리·메추리 등의 알 포함
+    - (v) 땅콩은 groundnuts, 대두는 soya·soy로 적어도 된다.
+    - (vi) 우유: 소·물소·염소젖
+    - (vii) 견과: almond·hazelnut·walnut·cashew·pecan·Brazil nut·pistachio·macadamia
+  - 알레르기는 원재료 목록에 반드시 적는다(필수). 포괄 명칭은 쓸 수 없다.
+  - "Contains" 문구는 선택(Optional)이다.
+    - 쓰면 원재료 목록 바로 뒤에 둔다.
+    - 원재료 목록과 모순되면 안 되고, 목록에 없는 원재료를 더하는 데 쓰면 안 된다.
+    - 예: "Contains: peanut, egg", "Contains wheat".
+  - 비의도적 혼입(교차오염)은 "Contains"로 적으면 안 된다.
+    - 혼입 가능 표시(PAL: "May contain …" 등)는 업체가 쓰는 문구다.
+    - 철저한 위해 평가를 거쳐 필요한 경우에만 쓴다. 국제 기준은 없다.
+- **코드와 대조**:
+  - 연체동물: 코드가 SG에서 표시 대상에서 빼고 있었다. 안내서와 다르다.
+    - **정정**: SG에서는 별도 분류를 두지 않고 원문 (iv) "fish and fish products"처럼 어류로 묶는다(`country_group`). FR은 지금처럼 연체동물(부속서 II 14번)이다.
+    - 오징어·굴 등은 SG에서 어류 분류로 Contains·원재료 목록 검사와 원재료 이름 단서 대상이 된다. 라벨 문구는 등록값의 구체 이름(squid·oyster 등)을 그대로 쓰고, 한국어 안내는 "어류"로 나온다.
+    - Contains 누락 검사는 SG일 때 문구에서 찾은 연체동물 이름을 어류로 맞춰 본다(`allergen_omission_details`의 country 인자).
+  - Contains 위치·형식: 알레르기 줄은 원재료 줄 바로 다음이다(`label_generator.ts`). 형식은 "Contains: soybean."이다. 직접 함유만 Contains에, 교차접촉은 "May contain"에 쓴다. 안내서와 일치한다.
+  - 원재료 목록과 일치: 등록 직접 함유가 원재료 목록에도 있어야 최종 저장된다(`sg_ingredient_allergen_lines`, §114). 안내서의 무모순 요건과 같은 방향이다.
+  - 분류 이름: 안내서는 원재료 목록에 포괄 명칭을 금지한다. 코드는 글루텐 곡류·견과류가 분류 이름으로만 등록되면 확인 필요로 막는다(기존).
+  - 혼입 가능 표시: 안내서상 필수가 아니다. 위해 평가 근거는 제품 관리 등록값(교차접촉)에 맡기고, 코드는 등록된 것만 옮긴다.
+- **함께 고친 기존 버그**:
+  - 생성기는 등록값의 구체 이름으로 문구를 만든다. 그런데 Contains 누락 검사는 그 이름을 분류로 알아보지 못했다.
+  - 고치기 전 코드로 재현했다: "Contains: mackerel."(어류)과 "Contains: lobster."(갑각류)가 누락으로 판정됐다. "Brazil nut"은 nuts로 잡혀 통과했다.
+  - 이제 `allergen_terms.ts`의 나라별 이름 전체(`local_names_by_group`)를 번역문 알레르기 검사(`ai_checks.ts`)가 같은 분류로 본다.
+- **원재료 이름 단서 추가**: 메추리알·오리알, 산양유, 브라질너트·brazil nut.
+- **시험**:
+  - `sg_hypersensitivity_1213.test.mjs`에 2건을 더했다. SG 연체동물의 어류 묶음, 구체 이름 인식.
+  - 기존 2건(`label_accuracy_step1`, `findings_35_38`)의 "SG 연체동물 제외"를 정정했다.
+- **남은 점**:
+  - FR 프랑스어 이름 "moule"(홍합)은 틀(moule à gâteau)과 철자가 같다. 번역문 검사에서 오탐이 날 수 있다.
+  - 실제 화면 확인은 하지 않았다.
+  - 아황산류 10 mg/kg(안내서: 총 이산화황 환산)은 보류다.

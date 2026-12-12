@@ -30,7 +30,7 @@ test('한국어 등록 이름 → 분류·나라별 구체 이름(곡류·견과
  assert.equal(local_name('글루텐','fr'),null);assert.equal(local_name('견과류','sg'),null,'분류 이름만으로는 라벨 불가');
  assert.equal(local_name('알류','fr'),'œufs','알류는 부속서 II 이름으로 충분');
  for(const [ko,g] of [['오징어','mollusc'],['굴','mollusc'],['전복','mollusc'],['홍합','mollusc'],['조개류','mollusc'],['고등어','fish'],['아황산류','sulphite'],['메추리알','egg']])assert.equal(allergen_group_of(ko),g,ko);
- assert.equal(allergen_listed('mollusc','fr'),true);assert.equal(allergen_listed('mollusc','sg'),false,'싱가포르 목록 밖');
+ assert.equal(allergen_listed('mollusc','fr'),true);assert.equal(allergen_listed('mollusc','sg'),true,'2026-12-13 정정: SFA 안내서 Table 2가 SG (iv) 어류에 연체동물을 포함(SG에서는 어류로 묶음)');
  assert.equal(allergen_term('잣'),null,'잣은 EU 견과 8종 아님(비의무 처리는 기존 규칙)');
 });
 test('find_term: 대소문자·악센트·œ/oe·복수 s 무시, 낱말 경계',()=>{

@@ -7,6 +7,8 @@ import type { label_review_result } from './review_display';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { country_group } from './allergen_review.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 
 type Result = ReturnType<typeof label_review_result>;
@@ -74,10 +76,12 @@ export const omission_reason_text: Record<AllergenOmission['reason'], string> = 
   contradiction: '직접 함유 표시와 미함유 표현이 함께 있어 모순',
   unclear: '직접 함유 표현(Contains·Contient·함유) 없이 이름만 있어 함유 여부가 확실하지 않음',
 };
-export function allergen_omission_details(direct: { group: string; listed: boolean; sources: { via: string; confirmed: boolean }[] }[], row_text: string | null | undefined, label: (group: string) => string): AllergenOmission[] {
+// country를 주면 문구에서 찾은 분류를 그 나라 분류로 맞춘다(SG: "Contains: squid."의 연체동물 → 어류, 2026-12-13).
+export function allergen_omission_details(direct: { group: string; listed: boolean; sources: { via: string; confirmed: boolean }[] }[], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): AllergenOmission[] {
   const text = (row_text ?? '').trim();
   if (!text) return [];
-  const found = allergen_clause_groups(text), out: AllergenOmission[] = [];
+  const raw_found = allergen_clause_groups(text), out: AllergenOmission[] = [];
+  const found = country ? Object.fromEntries(Object.entries(raw_found).map(([k, v]) => [k, new Set([...v].map(g => country_group(g, country)))])) as Allergen_clause_groups : raw_found;
   for (const g of direct) {
     if (!(g.listed && g.sources.some(s => s.via === 'registered' && s.confirmed))) continue;
     const reason: AllergenOmission['reason'] | null = found.direct.has(g.group) ? (found.negative.has(g.group) ? 'contradiction' : null)
@@ -87,9 +91,9 @@ export function allergen_omission_details(direct: { group: string; listed: boole
   return out;
 }
 // 호환: 라벨 이름 목록만 필요한 호출용.
-export const registered_allergen_omissions = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => o.label);
+export const registered_allergen_omissions = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): string[] => allergen_omission_details(direct, row_text, label, country).map(o => o.label);
 // 차단 사유 줄(사용자에게 보이는 문구): "어류: 직접 함유가 아니라 …"
-export const allergen_omission_lines = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string): string[] => allergen_omission_details(direct, row_text, label).map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
+export const allergen_omission_lines = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): string[] => allergen_omission_details(direct, row_text, label, country).map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
 // 2026-12-10(최유진): FR은 알레르기를 "Contient" 줄이 아니라 원재료 목록 안 강조로 밝힌다(EU 1169/2011 제21조). 그래서 FR의 누락 검사는 원재료 줄을 본다.
 // 등록·확인된 직접 함유 분류마다 원재료 줄의 굵은 글자(emphasis) 중 하나가 그 알레르기 이름(등록값의 구체 이름 또는 분류 이름)이어야 한다.
 // 원재료 줄을 직접 고치면 강조가 사라지므로(edit_draft) 막힌다 — 자동 문구로 되돌려야 한다.

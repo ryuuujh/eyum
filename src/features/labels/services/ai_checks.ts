@@ -5,6 +5,8 @@
 // 문제 목록이 비면 통과. 문제가 있어도 문구를 고쳐 쓰지 않는다(호출한 쪽이 원문을 보존하고 확인 필요로 둔다).
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_alias_list } from './allergen_review.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { local_names_by_group } from './allergen_terms.ts';
 
 // ───── L: 온도 ─────
 const temp_marker = /℃|℉|°|\d\s*도(?![가-힣])|degrees?|degrés?|celsius|fahrenheit|영하|영상|마이너스|below zero|sous zéro/i;
@@ -288,7 +290,7 @@ export function allergen_groups_in(text: string): string[] {
 // 번역문(프랑스어·영어)에서 알레르기 그룹을 가리키는 말.
 // 단어 경계(\b)는 é·è 같은 글자 뒤에서 동작하지 않아, 글자(\p{L}) 기준 경계를 직접 쓴다. stem=true면 단어 앞 경계만 본다.
 const word = (words: string, stem = false) => new RegExp(`(?<![\\p{L}])(?:${words})${stem ? '' : '(?![\\p{L}])'}`, 'iu');
-const target_words: Record<string, RegExp> = {
+const base_target_words: Record<string, RegExp> = {
   gluten: word('blé|gluten|céréales?|cereals?|seigle|orge|avoine|épeautre|wheat|rye|barley|oats?|spelt|kamut'),
   crustacean: word('crustac|crevettes?|crabes?|shrimps?|prawns?|crabs?', true),
   egg: word('œufs?|oeufs?|eggs?'),
@@ -304,6 +306,13 @@ const target_words: Record<string, RegExp> = {
   lupin: word('lupin'),
   mollusc: word('mollusques?|molluscs?|mollusks?'),
 };
+// 2026-12-13: 라벨 생성기가 등록값의 구체 이름(mackerel·squid·calmar·huître 등)으로 문구를 만들므로, 그 이름도 같은 분류로 알아본다.
+// 예전에는 "Contains: squid."·"Contains: mackerel."이 어느 분류로도 잡히지 않아 직접 함유 누락으로 잘못 막혔다.
+const esc_name = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const target_words: Record<string, RegExp> = Object.fromEntries(Object.entries(base_target_words).map(([g, re]) => {
+  const names = (local_names_by_group[g] ?? []).map(n => esc_name(n.normalize('NFC')));
+  return [g, names.length ? new RegExp(`${re.source}|(?<![\\p{L}])(?:${names.join('|')})s?(?![\\p{L}])`, 'iu') : re];
+}));
 // 글루텐 함유 곡류는 같은 그룹이라도 곡물이 다르면 다른 문구다(밀 ≠ 보리·호밀 등). 원문이 특정 곡물이면 번역문의 곡물이 같아야 하고, 총칭(글루텐·곡류)이면 아무 곡물 표기도 허용한다.
 const cereal_src: Record<string, RegExp> = { wheat: /(?<![가-힣])밀(?![봉폐도접착])|소맥|wheat/i, rye: /호밀|rye/i, barley: /보리|barley/i, oats: /귀리|oats?/i, spelt: /스펠트/, kamut: /카무트|kamut/i };
 const cereal_tgt: Record<string, RegExp> = { wheat: word('blé|froment|wheat'), rye: word('seigle|rye'), barley: word('orge|barley'), oats: word('avoine|oats?'), spelt: word('épeautre|spelt'), kamut: word('kamut') };

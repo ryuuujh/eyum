@@ -14,7 +14,7 @@ import { component_refs } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, needs_specific_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { allergen_groups, allergen_group_of, allergen_listed, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
+import { allergen_groups, allergen_group_of, allergen_listed, country_group, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { fr_elision_problems, term_problems, temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
 
@@ -265,7 +265,8 @@ export function ingredient_status_cleared(product: MappedProduct): boolean { ret
 export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', ai: AiResult | null): AllergenSummary {
   const refs = component_refs(product.components);
   const map = new Map<string, AllergenSummary['direct'][number]>();
-  const add = (group: string, src: AllergenSource) => { const g = map.get(group) ?? { group, listed: allergen_listed(group, country), sources: [] }; g.sources.push(src); map.set(group, g); };
+  // 2026-12-13: SG는 연체동물을 원문 (iv)처럼 어류로 묶는다(country_group).
+  const add = (found: string, src: AllergenSource) => { const group = country_group(found, country); const g = map.get(group) ?? { group, listed: allergen_listed(group, country), sources: [] }; g.sources.push(src); map.set(group, g); };
   const issues: string[] = [];
   const cross: AllergenSummary['cross'] = [];
   let registered_any = false;
@@ -297,18 +298,18 @@ export function allergen_summary(product: MappedProduct, country: 'fr' | 'sg', a
     else if (listed) {
       const names = allergen_names[country];
       const label_of = (t: { raw: string; group: string }) => local_name(t.raw, country) ?? specific_cereal[t.raw]?.[country] ?? names[t.group] ?? t.group;
-      const items = listed.tokens.filter(t => allergen_listed(t.group, country)).map(t => ({ group: t.group, name: label_of(t), ko: t.raw }));
+      const items = listed.tokens.filter(t => allergen_listed(t.group, country)).map(t => ({ group: country_group(t.group, country), name: label_of(t), ko: t.raw }));
       const shown = [...new Set(items.map(i => i.name))];
       const hidden = listed.tokens.filter(t => !allergen_listed(t.group, country)).map(t => allergen_ko[t.group] ?? t.group);
       for (const o of listed.other) non_mandatory.push(`${ref.label} · 교차접촉 "${o}": 한국 표시 대상이나 ${country === 'fr' ? '프랑스' : '싱가포르'} 의무 표시 대상 아님 · 라벨 알레르기 줄 제외(참고)`);
       for (const h of [...new Set(hidden)]) non_mandatory.push(`${ref.label} · 교차접촉 "${h}": ${country === 'fr' ? '프랑스' : '싱가포르'} 표시 목록 밖 분류 · 라벨 알레르기 줄 제외(참고)`);
-      cross.push({ ref: ref.ref, component: ref.label, kind: 'may_contain', groups: listed.groups, text: may_contain_text(country, shown), source: text as string, items });
+      cross.push({ ref: ref.ref, component: ref.label, kind: 'may_contain', groups: [...new Set(listed.groups.map(g => country_group(g, country)))], text: may_contain_text(country, shown), source: text as string, items });
     }
     else if (ac?.cross) {
       // 12/4(M): 원문과 충돌한 교차접촉은 AI 문구·분류를 쓰지 않고 원문을 보존(등록 원문 그대로)하며 확인 필요로 남긴다.
       if (ac.cross.conflict) { cross.push({ ref: ref.ref, component: ref.label, kind: 'registered', groups: [], text: null, source: ac.cross.source, conflict: true }); issues.push(`${ref.label}: 교차접촉 번역 불일치 · 원문 유지 · ${ac.cross.note} · 원문 "${ac.cross.source}"`); }
       else {
-        cross.push({ ref: ref.ref, component: ref.label, kind: ac.cross.kind, groups: ac.cross.groups, text: ac.cross.text, source: ac.cross.source });
+        cross.push({ ref: ref.ref, component: ref.label, kind: ac.cross.kind, groups: [...new Set(ac.cross.groups.map(g => country_group(g, country)))], text: ac.cross.text, source: ac.cross.source });
         if (ac.cross.uncertain) issues.push(`교차접촉 판정 불확실: ${ref.label} · 원문 "${ac.cross.source}"`);
       }
     } else if (text && !field_ok) {

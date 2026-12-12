@@ -53,7 +53,8 @@ export const source_urls = {
   sg_food_regulations: 'https://sso.agc.gov.sg/SL/SFA1973-RG1',
   sfa_labelling_page: 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food',
   sfa_consultation_page: 'https://www.sfa.gov.sg/public-consultation/proposed-amendments-to-legislation',
-  // SFA 표시 개정 브리핑 PDF. SFA가 PDF를 새로 올리면 주소(asset id)가 바뀔 수 있다 → law_watch.ts가 바뀐 주소를 알린다.
+  // SFA PDF. 이름은 개정 브리핑이지만 2026-12-13에 내려받아 보니 내용은 "A Guide to Food Labelling and Advertisements"(2025-11 개정판)였다.
+  // SFA가 PDF를 새로 올리면 주소(asset id)가 바뀔 수 있다 → law_watch.ts가 바뀐 주소를 알린다.
   sfa_amendment_briefing: 'https://www.sfa.gov.sg/api/assets/6a989757-2d83-4ba9-8fac-9e0e543beffe',
   // 2026-12-12: 두 파일이 food-beverage(옛 주소)·food-and-beverage로 달랐다. 옛 주소는 이 주소로 넘어가서(격리 브라우저 확인) 이 주소로 맞췄다.
   hpb_nutrition_labelling: 'https://www.hpb.gov.sg/healthy-living/food-and-beverage/nutrition-labelling-and-claims/',

@@ -76,8 +76,9 @@ test('36 오탐 방지: 비슷한 글자·다른 의미의 낱말(메밀·코코
  assert.equal(suspect_groups_in('땅콩버터','Peanut butter','sg').some(s=>s.group==='milk'),false,'땅콩버터는 유제품 아님');
  assert.equal(suspect_groups_in('땅콩버터',null,'sg').some(s=>s.group==='peanut'),true);
  assert.deepEqual(suspect_groups_in('게',null,'sg').map(s=>s.group),['crustacean'],'한 글자 "게"는 이름 전체일 때만');assert.deepEqual(suspect_groups_in('게시판',null,'sg'),[]);
- // SG에서 목록 밖인 분류(참깨·셀러리·겨자·연체류)는 후보를 만들지 않고 FR은 만든다(기존 국가별 범위 유지)
- for(const [name,group] of [['참기름','sesame'],['셀러리','celery'],['겨자','mustard'],['오징어','mollusc']]){assert.deepEqual(suspect_groups_in(name,null,'sg'),[],`SG: ${name}`);assert.equal(suspect_groups_in(name,null,'fr')[0]?.group,group,`FR: ${name}`);}
+ // SG에서 목록 밖인 분류(참깨·셀러리·겨자)는 후보를 만들지 않고 FR은 만든다. 2026-12-13 정정: 연체동물은 SFA 안내서 Table 2에 따라 SG에서 어류 후보다.
+ assert.equal(suspect_groups_in('오징어',null,'sg')[0]?.group,'fish','SG: 오징어는 어류');assert.equal(suspect_groups_in('오징어',null,'fr')[0]?.group,'mollusc','FR: 오징어는 연체동물');
+ for(const [name,group] of [['참기름','sesame'],['셀러리','celery'],['겨자','mustard']]){assert.deepEqual(suspect_groups_in(name,null,'sg'),[],`SG: ${name}`);assert.equal(suspect_groups_in(name,null,'fr')[0]?.group,group,`FR: ${name}`);}
  assert.equal(suspect_groups_in('건어묵',null,'sg')[0].group,'fish');assert.equal(suspect_groups_in('Tuna','Tuna','sg')[0].group,'fish');assert.equal(suspect_groups_in('밀가루',null,'sg')[0].group,'gluten');
  // 데모 제품(쌀가루·기장가루·참깨 등 기존 사례)은 새 경고를 만들지 않는다
  assert.equal(suspect_lines(product(),'sg').length,0,'기존 데모 제품 sg');

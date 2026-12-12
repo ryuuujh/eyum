@@ -89,7 +89,7 @@ test('36 분류별 확인: 메밀≠밀가루, 코코넛밀크≠우유, 땅콩�
  const groups=(ko,en,c='fr')=>suspect_groups_in(ko,en,c).map(s=>s.group).sort();
  assert.deepEqual(groups('메밀가루','Buckwheat flour'),[],'메밀은 밀과 구분');assert.deepEqual(groups('메밀과 밀가루',null),['gluten'],'밀가루가 따로 있으면 후보');
  assert.deepEqual(groups('코코넛밀크','Coconut milk'),[],'코코넛밀크는 우유 아님');assert.deepEqual(groups('우유',null),['milk']);assert.deepEqual(groups(null?'':'탈지분유',null),['milk']);
- assert.deepEqual(groups('땅콩버터','Peanut butter'),['peanut'],'땅콩 후보 유지, 유제품 오분류 없음');assert.deepEqual(groups('버터',null),[],'단순 "버터"는 이번 단서 목록에 없음(유제품 단정 안 함)');
+ assert.deepEqual(groups('땅콩버터','Peanut butter'),['peanut'],'땅콩 후보 유지, 유제품 오분류 없음');assert.deepEqual(groups('버터',null),['milk'],'2026-12-13 변경: 버터는 우유 제품이라 확인 필요 후보(함유 단정은 아님 · SG 5(4)(ea)(vi))');
  assert.deepEqual(groups('가지','Eggplant'),[],'eggplant는 egg 아님');assert.deepEqual(groups('계란','Egg'),['egg']);
  assert.deepEqual(groups('건어묵',null),['fish']);assert.deepEqual(groups('쌀가루','Rice flour'),[]);
 });

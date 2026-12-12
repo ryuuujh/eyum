@@ -46,11 +46,12 @@ const table: Record<string, Term> = {
   '피스타치오': t('tree_nut', 'pistache', 'pistachio'), 'pistachio': t('tree_nut', 'pistache', 'pistachio'),
   '마카다미아': t('tree_nut', 'noix de macadamia', 'macadamia nut'), 'macadamia': t('tree_nut', 'noix de macadamia', 'macadamia nut'),
   '견과류': t('tree_nut', 'fruits à coque', 'tree nuts', false), 'nuts': t('tree_nut', 'fruits à coque', 'tree nuts', false), 'tree nuts': t('tree_nut', 'fruits à coque', 'tree nuts', false),
-  // EU만 의무(싱가포르 목록 밖)
+  // EU만 의무(싱가포르 목록 밖): 셀러리·겨자·참깨·루핀
   '셀러리': t('celery', 'céleri', 'celery'), 'celery': t('celery', 'céleri', 'celery'),
   '겨자': t('mustard', 'moutarde', 'mustard'), 'mustard': t('mustard', 'moutarde', 'mustard'),
   '참깨': t('sesame', 'sésame', 'sesame'), 'sesame': t('sesame', 'sésame', 'sesame'), 'sesame seeds': t('sesame', 'sésame', 'sesame'),
   '루핀': t('lupin', 'lupin', 'lupin'), '루핀콩': t('lupin', 'lupin', 'lupin'), 'lupin': t('lupin', 'lupin', 'lupin'),
+  // 연체동물: EU 의무, SG는 어류로 묶어 표시 대상(SFA 안내서 Table 2가 (iv) 어류 항목에 연체동물 포함 · 2026-12-13 확인)
   '오징어': t('mollusc', 'calmar', 'squid'), 'squid': t('mollusc', 'calmar', 'squid'),
   '굴': t('mollusc', 'huître', 'oyster'), 'oyster': t('mollusc', 'huître', 'oyster'),
   '전복': t('mollusc', 'ormeau', 'abalone'), 'abalone': t('mollusc', 'ormeau', 'abalone'),
@@ -62,6 +63,8 @@ const table: Record<string, Term> = {
   'sulphite': t('sulphite', 'sulfites', 'sulphite'), 'sulfite': t('sulphite', 'sulfites', 'sulphite'), 'sulphites': t('sulphite', 'sulfites', 'sulphite'), 'sulfites': t('sulphite', 'sulfites', 'sulphite'),
   'sulphur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'), 'sulfur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
 };
+// 2026-12-13: 라벨 문구에 실제로 나오는 나라별 이름(mackerel·squid·calmar 등). 번역문 알레르기 검사(ai_checks.ts)가 이 이름도 그 분류로 알아보게 한다.
+export const local_names_by_group: Record<string, string[]> = Object.values(table).reduce((acc, term) => { for (const n of [term.fr, term.sg]) if (!(acc[term.group] ??= []).includes(n)) acc[term.group].push(n); return acc; }, {} as Record<string, string[]>);
 // 등록값 → 분류·나라별 이름. 모르는 이름이면 null.
 export function allergen_term(raw: string): Term | null { return table[raw.normalize('NFC').trim().toLowerCase()] ?? null; }
 // 등록값에 기대지 않을 때(AI 후보 등) 쓰는 부속서 II의 분류 이름.
