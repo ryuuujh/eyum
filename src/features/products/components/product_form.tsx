@@ -13,6 +13,7 @@ import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
 import { product_write_access, save_product, type SaveConflict } from '@/features/products/save';
+import { resolve_conflict } from '@/features/products/merge_product_edits';
 import { suggest_allergens } from '@/features/products/allergen_suggest';
 import { apply_all } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/change';
@@ -423,6 +424,16 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
     router.refresh();
   });
 
+  // 충돌 안내의 두 단추. 안내 뒤에 고친 입력도 살리도록, 누르는 순간의 화면 입력(f)을 최신 저장본과 다시 합친다 (12/12 재검토)
+  const choose_conflict = (choice: 'latest' | 'mine') => {
+    if (!conflict || !baseline) return;
+    const form = resolve_conflict(baseline, f, conflict.latest, choice);
+    if (!form) { setConflict(null); setErrors([{ message: '구성품 구성이나 확인하려던 값이 바뀜. 입력 내용 확인 후 최신 제품을 다시 열어 수정' }]); return; }
+    const latest = conflict.latest;
+    setF(form); setBaseline(latest); setErrors([]); setConflict(null);
+    if (choice === 'mine') submit({ form, baseline: latest });
+  };
+
   const tone = (entity: Ent, id: string, k: string, value: string) =>
     `${bare} ${!value.trim() || value === '미확인' ? TONE.empty : f.aiNotes?.[status_key(entity, id, k)] ? TONE.read : TONE.plain}`;
   const set_pack = (i: number, patch: Partial<Form['packaging'][number]>) => setF((y) => ({ ...y, packaging: y.packaging.map((z, j) => (j === i ? { ...z, ...patch } : z)) }));
@@ -797,14 +808,12 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
             : issue.message}</li>
         ))}</ul>
       )}
-      {conflict && (
+      {conflict?.overridable && (
         <div className={cx("mt-2 flex items-center justify-end gap-2")}>
           <button type="button" disabled={pending} className={cx("rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-60")}
-            onClick={() => { setF(conflict.use_latest); setBaseline(conflict.latest); setErrors([]); setConflict(null); }}>최신 값 쓰기</button>
-          {conflict.use_mine && (
-            <button type="button" disabled={pending} className={cx("rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-60")}
-              onClick={() => { const next = { form: conflict.use_mine!, baseline: conflict.latest }; setF(next.form); setBaseline(next.baseline); submit(next); }}>내 값으로 저장</button>
-          )}
+            onClick={() => choose_conflict('latest')}>최신 값 쓰기</button>
+          <button type="button" disabled={pending} className={cx("rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-60")}
+            onClick={() => choose_conflict('mine')}>내 값으로 저장</button>
         </div>
       )}
       <div className={cx("mt-4 flex items-center justify-end gap-3")}>

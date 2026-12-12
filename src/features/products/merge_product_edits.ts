@@ -28,7 +28,6 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
   const conflicts: string[] = [];
   // 칸 값이 아닌 충돌(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값)은 내 값으로 덮어쓸 수 없다
   let overridable = true;
-  const stale_confirms: string[] = [];
   const conflict_details: string[] = [];
   const pick = <T>(before: T, after: T, current: T, label: string, matches = equal): T => {
     if (matches(before, after)) return current;
@@ -151,7 +150,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     const numeric = Object.hasOwn(PRODUCT_NUMBER_LABELS, field) || EXPORT_NUM.has(field as keyof ProductForm['exp']);
     if (!(numeric ? same_number(seen, now) : equal(seen, now))) {
       const label = confirmed_label(key);
-      overridable = false; stale_confirms.push(key);
+      overridable = false;
       conflicts.push(`${label} 확인`);
       conflict_details.push(`${label} · 확인하려던 값 ‘${describe(seen)}’ · 최신 저장값 ‘${describe(now)}’ (확인하는 사이 값이 바뀜)`);
     }
@@ -184,6 +183,14 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     conflicts: [...new Set(conflicts)],
     conflict_details: [...new Set(conflict_details)],
     overridable,
-    stale_confirms,
   };
+}
+
+/**
+ * 충돌 안내에서 고른 길대로 '지금 화면의 입력'을 최신 저장본과 합친다 (12/12 리뷰: 안내 뒤에 고친 값이 버려지지 않게 누를 때 다시 합침).
+ * 값이 아닌 충돌(구성품 삭제 · 같은 이름 구성품 추가 · 확인하는 사이 바뀐 값)이 있으면 null: 고를 수 없고 최신 제품을 다시 열어야 한다
+ */
+export function resolve_conflict(base: ProductForm, edited: ProductForm, latest: ProductForm, choice: 'latest' | 'mine'): ProductForm | null {
+  const merged = merge_product_edits(base, edited, latest, choice);
+  return merged.overridable ? merged.form : null;
 }

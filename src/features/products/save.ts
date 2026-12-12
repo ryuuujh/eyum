@@ -2,7 +2,7 @@
 // 제품 저장 (Claude). Supabase가 있으면 DB에, 없으면 예시 데이터(서버 메모리)에 저장한다.
 import { revalidatePath } from 'next/cache';
 import { SharedDbWriteBlocked, editor_label, product_editor_db, get_component_library, get_product_detail, get_products, set_export_selected, set_products_export_selected, type ProductDetail } from './data';
-import { ExtraNutritionColumnMissing, PalletColumnMissing, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
+import { ExtraNutritionColumnMissing, PalletColumnMissing, SaveFeatureCheckFailed, persist, persist_confirmed_fields, SteamedColumnMissing } from './persist';
 import { nutrition_final_errors, to_form, to_rows, unit_move_errors, validate, type Answer, type ProductForm } from './form';
 import type { Change } from './change';
 import { apply_all } from './apply_changes';
@@ -28,8 +28,9 @@ const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
-/** 충돌 안내에서 고를 수 있는 두 길 (12/12). latest = 새 기준, use_latest = 충돌 칸만 최신 값, use_mine = 충돌 칸만 내 값(덮어쓸 수 없는 충돌이면 null) */
-export type SaveConflict = { latest: ProductForm; use_latest: ProductForm; use_mine: ProductForm | null };
+/** 충돌 안내에서 고를 길의 재료 (12/12). latest = 최신 저장본(새 기준). overridable이 false면(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값) 고를 수 없고 다시 열어야 한다.
+ *  합친 폼은 여기서 만들어 두지 않는다: 안내 뒤에 고친 입력이 버려지지 않게 화면이 누를 때 resolve_conflict로 합친다 */
+export type SaveConflict = { latest: ProductForm; overridable: boolean };
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string }; conflict?: SaveConflict };
 
 /** 제품명 비교용: 띄어쓰기 · 대소문자 차이는 같은 이름으로 본다 */
@@ -61,14 +62,12 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
       return { ok: false, errors: ['이 편집의 시작 정보 확인 불가. 입력 내용 확인 후 최신 제품을 다시 열어 수정'] };
     }
     const latest = to_form(before);
-    const { form, conflict_details, overridable, stale_confirms } = merge_product_edits(baseline, f, latest);
+    const { form, conflict_details, overridable } = merge_product_edits(baseline, f, latest);
     if (conflict_details.length) {
-      // 확인하는 사이 값이 바뀐 칸은 최신 값을 다시 보고 확인하도록 내 '확인' 표시를 뺀다
-      const answers = { ...form.answers };
-      for (const key of stale_confirms) { if (key in latest.answers) answers[key] = latest.answers[key]; else delete answers[key]; }
-      return { ok: false, errors: conflict_details.map((detail) =>
+      return { ok: false, errors: [...conflict_details.map((detail) =>
         `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요`),
-        conflict: { latest, use_latest: { ...form, answers }, use_mine: overridable ? merge_product_edits(baseline, f, latest, 'mine').form : null } };
+        ...(overridable ? [] : ['구성품 구성이나 확인하려던 값이 바뀜. 입력 내용 확인 후 최신 제품을 다시 열어 수정'])],
+        conflict: { latest, overridable } };
     }
     f = form;
   }
@@ -141,7 +140,7 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     catch (e) { if (typeof recorded === 'string') await settle_history(f.id, recorded, false, client); throw e; }
     if (typeof recorded === 'string') await settle_history(f.id, recorded, true, client);
   } catch (e) {
-    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing || e instanceof PalletColumnMissing) return { ok: false, errors: [e.message] };
+    if (e instanceof SharedDbWriteBlocked || e instanceof SteamedColumnMissing || e instanceof ExtraNutritionColumnMissing || e instanceof PalletColumnMissing || e instanceof SaveFeatureCheckFailed) return { ok: false, errors: [e.message] };
     const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
     if (code === 'PGRST202' || code === '42883') return { ok: false, errors: ['DB에 현재 버전의 제품 저장 함수가 없음. DB 담당자에게 마이그레이션 적용을 요청 필요. 입력값은 유지됨.'] };
     if (code === '42501') return { ok: false, errors: ['제품 저장 함수 실행 권한이 없음. DB 담당자에게 제품 쓰기 권한과 서버 연결 설정을 확인 요청 필요. 입력값은 유지됨.'] };

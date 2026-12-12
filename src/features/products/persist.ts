@@ -81,9 +81,19 @@ async function pallet_saved_with_product(r: SaveRows, client: NonNullable<Return
   const e = r.exportInfo as Record<string, unknown> | null;
   if (!e || !('pallet_h_cm' in e || 'pallet_kg' in e)) return true;   // 보낼 팔레트 값이 없으면 따로 고칠 것도 없다
   if (pallet_in_save) return true;
-  const { data, error } = await client.rpc('product_save_features');
-  pallet_in_save = !error && Array.isArray(data) && data.includes('pallet');
-  return pallet_in_save;
+  // 12/12 재검토(정현님): 조회가 잠깐 실패했을 때 옛 방식(따로 고치기)으로 가면 다른 사람 저장을 덮는다.
+  // 함수가 없다고 확인된 때만 옛 방식. 그 밖의 오류는 다시 묻고, 계속 실패하면 아무것도 저장하지 않고 멈춘다
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await client.rpc('product_save_features');
+    if (!error) { pallet_in_save = Array.isArray(data) && data.includes('pallet'); return pallet_in_save; }
+    if (function_missing(error)) return false;
+  }
+  throw new SaveFeatureCheckFailed();
+}
+const function_missing = (error: { code?: string; message?: string }) =>
+  error.code === 'PGRST202' || error.code === '42883' || /could not find the function|function .* does not exist/i.test(error.message ?? '');
+export class SaveFeatureCheckFailed extends Error {
+  constructor() { super('DB 저장 기능 확인 실패로 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장'); }
 }
 
 /** 12/11 팔레트 높이 · 무게: (마이그레이션 20261212000500 전 DB에서만) 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없는데 값을 넣었으면 저장 전에 막고 알림(아무것도 저장하지 않음) */
