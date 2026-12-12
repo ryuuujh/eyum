@@ -1000,3 +1000,13 @@
   - ③ persist.ts: 조회 오류는 3번까지 다시 묻고 계속 실패하면 SaveFeatureCheckFailed로 저장 전 중지. 함수 없음(PGRST202 · 42883)이 확인된 때만 옛 방식.
   - 시험 tests/pr60_conflict_choice_1212_test.mts를 새 규칙으로 다시 씀(8개).
 - 남은 점: 구성품 충돌을 자동으로 합치는 일은 하지 않음(다시 열어 수정). 정현님 qa_conflict_components_test.mts는 없어진 use_mine · use_latest 칸을 보므로 그대로는 돌지 않음(같은 두 상황을 '고를 길 없음 · 최신 저장본 유지' 시험으로 옮김).
+
+## 2026-12-12 PR #60 재검토 2차(정현님, 95f9d43) 두 가지
+
+- 지시: ① 10kg에서 A가 30kg 저장, B가 40kg으로 충돌한 뒤 10kg으로 되돌려 [내 값으로 저장]을 누르면 30kg이 남음 ② 무게 충돌 안내 뒤 높이까지 새로 충돌하면 안내 없이 상대 높이를 덮어씀. 충돌 대상이 달라지면 저장 전에 다시 보여 주고 고르게.
+- 바뀐 점:
+  - ① merge_product_edits에 keep_mine(안내에 떴던 칸 목록): [내 값으로 저장]은 그 칸의 지금 입력을 그대로 씀.
+  - ② conflict_recheck: 누르는 순간 충돌을 다시 계산해 안내에 없던 칸이 있으면 저장하지 않고 안내를 새 목록으로 바꿈. SaveConflict에 conflicts(보여 준 칸 목록) 추가, resolve_conflict는 보여 준 목록을 받음.
+  - 곁들여: product_save_features가 오류 없이 목록이 아닌 답(null 등)을 주면 옛 방식으로 가지 않고 다시 묻다가 멈춤.
+  - 시험: pr60_conflict_choice_1212_test.mts에 3개 추가(모두 11개), pr60_review_1212_test.mts의 '목록이 아닌 답 → 옛 방식' 기대를 새 규칙(멈춤)으로 바꿈.
+- 남은 점: 정현님 qa_conflict_after_edit_test.mts는 resolve_conflict를 인자 4개로 불러 그대로는 맞지 않음(같은 세 상황을 우리 시험으로 옮김).

@@ -30,7 +30,7 @@ import type { FormTab } from './fields';
 
 /** 충돌 안내에서 고를 길의 재료 (12/12). latest = 최신 저장본(새 기준). overridable이 false면(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값) 고를 수 없고 다시 열어야 한다.
  *  합친 폼은 여기서 만들어 두지 않는다: 안내 뒤에 고친 입력이 버려지지 않게 화면이 누를 때 resolve_conflict로 합친다 */
-export type SaveConflict = { latest: ProductForm; overridable: boolean };
+export type SaveConflict = { latest: ProductForm; overridable: boolean; conflicts: string[] };
 export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string }; conflict?: SaveConflict };
 
 /** 제품명 비교용: 띄어쓰기 · 대소문자 차이는 같은 이름으로 본다 */
@@ -62,12 +62,12 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
       return { ok: false, errors: ['이 편집의 시작 정보 확인 불가. 입력 내용 확인 후 최신 제품을 다시 열어 수정'] };
     }
     const latest = to_form(before);
-    const { form, conflict_details, overridable } = merge_product_edits(baseline, f, latest);
+    const { form, conflicts, conflict_details, overridable } = merge_product_edits(baseline, f, latest);
     if (conflict_details.length) {
       return { ok: false, errors: [...conflict_details.map((detail) =>
         `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요`),
         ...(overridable ? [] : ['구성품 구성이나 확인하려던 값이 바뀜. 입력 내용 확인 후 최신 제품을 다시 열어 수정'])],
-        conflict: { latest, overridable } };
+        conflict: { latest, overridable, conflicts } };
     }
     f = form;
   }

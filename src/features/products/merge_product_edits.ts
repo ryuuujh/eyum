@@ -24,12 +24,14 @@ const extra_labels: Record<string, string> = {
  * on_conflict: 같은 칸을 둘 다 바꿨을 때 합친 폼에 넣을 값. 'latest'(기본)는 최신 저장값, 'mine'은 내 입력 (12/12 충돌 안내의 [내 값으로 저장]).
  * 어느 쪽이든 충돌 목록은 똑같이 돌려준다.
  */
-export function merge_product_edits(base: ProductForm, edited: ProductForm, latest: ProductForm, on_conflict: 'latest' | 'mine' = 'latest') {
+export function merge_product_edits(base: ProductForm, edited: ProductForm, latest: ProductForm, on_conflict: 'latest' | 'mine' = 'latest', keep_mine?: ReadonlySet<string>) {
   const conflicts: string[] = [];
   // 칸 값이 아닌 충돌(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값)은 내 값으로 덮어쓸 수 없다
   let overridable = true;
   const conflict_details: string[] = [];
   const pick = <T>(before: T, after: T, current: T, label: string, matches = equal): T => {
+    // 충돌 안내에 떴던 칸은 [내 값으로 저장]을 누른 순간의 입력이 답이다. 처음 값으로 되돌려 적었어도 '안 고친 칸'으로 보지 않는다 (12/12 재검토 2차)
+    if (keep_mine?.has(label)) return after;
     if (matches(before, after)) return current;
     if (matches(before, current) || matches(current, after)) return after;
     conflicts.push(label);
@@ -190,7 +192,19 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
  * 충돌 안내에서 고른 길대로 '지금 화면의 입력'을 최신 저장본과 합친다 (12/12 리뷰: 안내 뒤에 고친 값이 버려지지 않게 누를 때 다시 합침).
  * 값이 아닌 충돌(구성품 삭제 · 같은 이름 구성품 추가 · 확인하는 사이 바뀐 값)이 있으면 null: 고를 수 없고 최신 제품을 다시 열어야 한다
  */
-export function resolve_conflict(base: ProductForm, edited: ProductForm, latest: ProductForm, choice: 'latest' | 'mine'): ProductForm | null {
-  const merged = merge_product_edits(base, edited, latest, choice);
-  return merged.overridable ? merged.form : null;
+export function resolve_conflict(base: ProductForm, edited: ProductForm, latest: ProductForm, choice: 'latest' | 'mine', shown: readonly string[]): ProductForm | null {
+  if (conflict_recheck(base, edited, latest, shown)) return null;
+  return merge_product_edits(base, edited, latest, choice, choice === 'mine' ? new Set(shown) : undefined).form;
+}
+
+/**
+ * 단추를 누르는 순간의 입력으로 충돌을 다시 계산해, 안내에 보여 준 충돌 칸(shown)에 없던 칸이 새로 충돌하면 그 목록을 돌려준다 (12/12 재검토 2차).
+ * 돌려준 것이 있으면 저장하지 않고 안내를 이 목록으로 바꿔 다시 고르게 한다: 보지 못한 남의 값을 덮어쓰지 않게.
+ * 안내에 있던 칸이 충돌에서 빠진 것(입력을 최신 값이나 처음 값으로 바꿈)은 다시 묻지 않는다
+ */
+export function conflict_recheck(base: ProductForm, edited: ProductForm, latest: ProductForm, shown: readonly string[]): { conflicts: string[]; conflict_details: string[]; overridable: boolean } | null {
+  const now = merge_product_edits(base, edited, latest);
+  const seen = new Set(shown);
+  if (now.overridable && now.conflicts.every((label) => seen.has(label))) return null;
+  return { conflicts: now.conflicts, conflict_details: now.conflict_details, overridable: now.overridable };
 }

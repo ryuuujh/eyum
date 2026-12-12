@@ -13,7 +13,7 @@ import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
 import { product_write_access, save_product, type SaveConflict } from '@/features/products/save';
-import { resolve_conflict } from '@/features/products/merge_product_edits';
+import { conflict_recheck, resolve_conflict } from '@/features/products/merge_product_edits';
 import { suggest_allergens } from '@/features/products/allergen_suggest';
 import { apply_all } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/change';
@@ -427,8 +427,18 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   // 충돌 안내의 두 단추. 안내 뒤에 고친 입력도 살리도록, 누르는 순간의 화면 입력(f)을 최신 저장본과 다시 합친다 (12/12 재검토)
   const choose_conflict = (choice: 'latest' | 'mine') => {
     if (!conflict || !baseline) return;
-    const form = resolve_conflict(baseline, f, conflict.latest, choice);
-    if (!form) { setConflict(null); setErrors([{ message: '구성품 구성이나 확인하려던 값이 바뀜. 입력 내용 확인 후 최신 제품을 다시 열어 수정' }]); return; }
+    // 안내 뒤에 고친 입력 때문에 안내에 없던 칸이 새로 충돌하면 저장하지 않고, 지금 입력과 최신 값을 다시 보여 준 뒤 고르게 한다 (12/12 재검토 2차)
+    const changed = conflict_recheck(baseline, f, conflict.latest, conflict.conflicts);
+    if (changed) {
+      setErrors([
+        ...changed.conflict_details.map((detail) => ({ message: `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요` })),
+        { message: changed.overridable ? '충돌 항목이 달라져 저장하지 않음. 값 확인 후 다시 선택' : '구성품 구성이나 확인하려던 값이 바뀜. 입력 내용 확인 후 최신 제품을 다시 열어 수정' },
+      ]);
+      setConflict({ latest: conflict.latest, overridable: changed.overridable, conflicts: changed.conflicts });
+      return;
+    }
+    const form = resolve_conflict(baseline, f, conflict.latest, choice, conflict.conflicts);
+    if (!form) return;
     const latest = conflict.latest;
     setF(form); setBaseline(latest); setErrors([]); setConflict(null);
     if (choice === 'mine') submit({ form, baseline: latest });

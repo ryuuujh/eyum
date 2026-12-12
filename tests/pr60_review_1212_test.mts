@@ -47,11 +47,17 @@ const rows = (exportInfo: Record<string, unknown> | null) => ({ product: { id: '
 
 test('규칙 2: 저장 함수가 팔레트 칸을 함께 쓰는 DB면 따로 고치지 않고, 그 전 DB에서만 따로 고친다', async () => {
   // 순서가 중요: 함께 쓰는 것을 확인하면 그 뒤로는 다시 묻지 않으므로, 옛 DB 경우를 먼저 본다
-  for (const old of [null, [], ['other'], 'pallet', { pallet: true }]) {
+  for (const old of [null, [], ['other']]) {
     const calls: Call[] = [];
     await persist(rows({ pallet_h_cm: 15, pallet_kg: 20 }), 'p1', fake(old, calls), '2026-12-12T00:00:00Z');
     assert.equal(calls.filter((c) => c.startsWith('update product_export')).length, 1, `옛 DB ${JSON.stringify(old)}: ${calls.join(' / ')}`);
     assert.ok(calls.indexOf('rpc save_product_at_revision') < calls.findIndex((c) => c.startsWith('update product_export')));
+  }
+  // 12/12 재검토 2차: 목록 모양이 아닌 답은 '옛 DB'로 보지 않는다. 다시 묻고 계속 그러면 저장하지 않는다 (정상 답은 ['pallet'])
+  for (const odd of ['pallet', { pallet: true }]) {
+    const calls: Call[] = [];
+    await assert.rejects(persist(rows({ pallet_h_cm: 15, pallet_kg: 20 }), 'p1', fake(odd, calls), '2026-12-12T00:00:00Z'), /저장 기능 확인 실패/);
+    assert.deepEqual(calls.filter((c) => c !== 'rpc product_save_features' && !c.startsWith('select ')), [], `${JSON.stringify(odd)}: ${calls.join(' / ')}`);
   }
   for (const values of [{ pallet_h_cm: 15, pallet_kg: 20 }, { pallet_h_cm: null, pallet_kg: null }, { pallet_kg: 0.5 }, { pallet_h_cm: 14.5 }]) {
     const calls: Call[] = [];

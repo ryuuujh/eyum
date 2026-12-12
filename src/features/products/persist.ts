@@ -85,8 +85,9 @@ async function pallet_saved_with_product(r: SaveRows, client: NonNullable<Return
   // 함수가 없다고 확인된 때만 옛 방식. 그 밖의 오류는 다시 묻고, 계속 실패하면 아무것도 저장하지 않고 멈춘다
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data, error } = await client.rpc('product_save_features');
-    if (!error) { pallet_in_save = Array.isArray(data) && data.includes('pallet'); return pallet_in_save; }
-    if (function_missing(error)) return false;
+    // 오류가 없어도 목록 모양이 아니면(null 등) 답을 못 받은 것으로 보고 다시 묻는다 (정상 답은 ['pallet'])
+    if (!error && Array.isArray(data)) { pallet_in_save = data.includes('pallet'); return pallet_in_save; }
+    if (error && function_missing(error)) return false;
   }
   throw new SaveFeatureCheckFailed();
 }
