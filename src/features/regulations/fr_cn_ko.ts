@@ -49,5 +49,5 @@ export function reviewed_fr_cn({ code, description, detail }: Pick<FrCnRow, "cod
 export function with_fr_cn_translation({ code, description, detail }: FrCnRow): FrCnRow {
   const row = { code, description, detail };
   const entry = reviewed_fr_cn(row);
-  return entry ? { ...row, ko: entry.ko, detail_ko: entry.detail_ko } : row;
+  return entry ? { ...row, ko: entry.ko, detail_ko: entry.detail_ko, ...(entry.short_name && { short_name: entry.short_name }) } : row;
 }

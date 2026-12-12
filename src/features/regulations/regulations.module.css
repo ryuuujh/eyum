@@ -364,7 +364,7 @@
 .sg_hs_source { font-size: .76rem; color: var(--reg_muted); }
 .sg_hs_source time { white-space: nowrap; }
 /* ① 후보 목록은 카드 아래 전체 너비를 쓰고 페이지 스크롤로 읽는다. */
-.sg_hs_panel .note { max-width: none; margin: 0 0 8px; }
+.hs_comparison .note { max-width: none; margin: 0 0 8px; }
 /* 표 감싸개가 컨테이너다. 화면 폭이 아니라 실제 패널(표) 너비로 넓은 표 ↔ 쌓기 배치를 바꾼다. */
 .sg_hs_table_wrap { container: sg_hs_table / inline-size; min-width: 0; }
 .sg_hs_table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; background: white; border: 1px solid var(--reg_line);
@@ -400,7 +400,7 @@
 .sg_hs_ko_note { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: #eef4f7; color: #33505c; font-size: .76rem; line-height: 1.5; }
 .sg_hs_ko_note strong { color: var(--reg_ink); font-weight: 650; }
 .aside .sg_hs_ko_note { margin: 6px 0; }
-.sg_hs_panel .sg_hs_source { margin: 8px 0 0; }
+.hs_comparison .sg_hs_source { margin: 8px 0 0; }
 .aside .sfa_now { padding: 8px; background: white; border: 1px solid var(--reg_line); border-radius: 7px; }
 .source_links { display: grid; gap: .3rem; justify-items: start; }
 .text_input { display: grid; gap: .3rem; margin-top: 12px; }
@@ -629,9 +629,24 @@
 .recheck_item a::before { content: counter(recheck) ". "; color: var(--reg_muted); font-weight: 600; }
 .recheck_checked { color: var(--reg_muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .recheck_empty { margin: 0; padding: 12px 14px; background: var(--reg_soft); border: 1px dashed var(--reg_line); border-radius: 8px; color: var(--reg_muted); }
-.hs_comparison { container: hs_compare / inline-size; margin-top: 10px; padding: clamp(14px, 2vw, 24px); background: white; border: 1px solid var(--reg_line); border-radius: 10px; }
-.hs_comparison > button { margin-top: 0; }
-.hs_result_head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 18px 0 12px; }
+.hs_trigger, .hs_toolbar, .hs_pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hs_trigger { margin-top: 9px; }
+.hs_trigger .evidence_toggle { margin-top: 0; }
+.hs_trigger > span, .hs_toolbar > span { color: var(--reg_green); font-size: .8rem; font-weight: 650; }
+.hs_comparison { container: hs_compare / inline-size; min-width: 0; padding: clamp(14px, 2vw, 24px); background: white; border: 1px solid var(--reg_line); border-radius: 10px; overflow-wrap: anywhere; }
+.hs_comparison[hidden] { display: none; }
+.hs_comparison .evidence_head h4 { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
+.hs_toolbar { justify-content: space-between; margin-block: 12px 16px; }
+.hs_switch { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--reg_soft); }
+.hs_switch button, .hs_pager button { padding: 6px 14px; min-height: 34px; border-radius: 7px; border: 0;
+  font: inherit; font-weight: 650; color: var(--reg_green); background: transparent; cursor: pointer; }
+.hs_switch button[aria-pressed="true"] { background: var(--reg_green); color: white; }
+.hs_switch button:disabled, .hs_pager button:disabled { color: var(--reg_muted); opacity: .6; cursor: default; }
+.hs_switch button[aria-pressed="false"]:enabled:hover, .hs_pager button:enabled:hover { background: #e3f0ea; }
+.hs_pager { justify-content: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--reg_line);
+  font-variant-numeric: tabular-nums; font-size: .8rem; }
+.hs_pager button { border: 1px solid var(--reg_line); }
+.hs_result_head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin: 0 0 12px; }
 .hs_result_head h4 { margin: 0; font-size: 1.1rem; }
 .hs_result_head p { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--reg_muted); font-size: .8rem; }
 .hs_result_head p span { border: 1px solid var(--reg_line); border-radius: 5px; padding: 2px 6px; }
@@ -665,6 +680,9 @@
 .hs_source dd { margin: 0 0 6px; max-width: 86ch; }
 .hs_remaining { margin: 8px 0; }
 @container hs_compare (max-width: 720px) {
+  .hs_switch button, .hs_pager button { min-height: 44px; padding-inline: 10px; }
+  .hs_switch button { font-size: .8rem; }
+  .hs_choice { min-height: 36px; }
   .hs_columns { display: none; }
   .hs_card { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .hs_cell_label { position: static; display: block; inline-size: auto; block-size: auto; clip-path: none; margin-bottom: 3px; font-size: .85rem; color: var(--reg_green); }

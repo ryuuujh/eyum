@@ -1,8 +1,8 @@
 // ① 싱가포르 HS 8자리 후보 목록 패널 회귀 시험(2026-12-08)
-//   - 오른쪽 요약 칸: 후보 수·안내·출처·‘후보 목록 펼치기’만(표는 없음). 펼친 표는 카드 밖 패널에 있다(번역 없는 이 가상 목록은 HS 코드 | 영문 원문 | 단위 3열).
+//   - 오른쪽 요약 칸: 후보 수·안내·출처·‘후보 조회 · AI 비교 펼치기’(표는 없음). 펼친 표는 카드 밖 패널에 있다.
 //   - 후보 수·순서·코드·품명·단위·출처를 조회 결과 그대로 보인다.
 //   - 제품·국가·HS를 바꾸거나 ① 단계를 떠나면 열린 목록이 따라오지 않는다(sg_hs_list_key·sg_hs_list_open).
-//   - HS 미등록·조회 중·실패·자료 없음·후보 0개면 패널을 만들지 않는다. 후보 1개는 요약 칸에 바로 보인다.
+//   - HS 미등록·조회 중·실패·자료 없음·후보 0개면 패널을 만들지 않는다. 후보 1개는 요약 칸에서도 바로 보인다.
 // 긴 영문 품명이 있는 가상 후보 10개(실제 기업 자료·로컬 HS 파일을 쓰지 않음). 외부 호출 없음.
 // node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_sg_hs_list_panel_test.mts
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { sg_hs_list_key, sg_hs_list_open, sg_hs_view, type SgHsListState } from '../src/features/regulations/sg_hs_view.ts';
 import { SgHsListPanel, SgHsSummary } from '../src/features/regulations/sg_hs_candidates.tsx';
+import { HsCandidatePanel } from '../src/features/regulations/hs_comparison_panel.tsx';
 
 const source = { source_name: '시험 자료', source_url: 'https://example.invalid/sg-hs', file_name: 'virtual_hs.xls', checked_on: '2026-12-01' };
 const long = 'Other food preparations of flour, groats, meal, starch or malt extract, not containing cocoa or containing less than 40 % by weight of cocoa calculated on a totally defatted basis, not elsewhere specified or included';
@@ -24,7 +25,8 @@ const ids = { toggle: 't', panel: 'p', title: 'pt' };
 const noop = () => {};
 const summary = (view: ReturnType<typeof sg_hs_view>, has_panel: boolean, open = false) =>
   renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel, open, toggle: noop, ids }));
-const panel = (view: ReturnType<typeof sg_hs_view>, open: boolean) => renderToStaticMarkup(createElement(SgHsListPanel, { view, open, close: noop, ids }));
+const panel = (view: ReturnType<typeof sg_hs_view>, open: boolean) => view.kind !== 'list' ? '' :
+  renderToStaticMarkup(createElement(HsCandidatePanel, { catalog: { country: 'sg', view }, product_code: 'P-1', hs6: view.hs6, open, close: noop, ids }));
 const decode = (html: string) => html.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
 
 test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 제목에 실제 개수', () => {
@@ -33,13 +35,13 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
   assert.equal(key, 'sg:P-1:190190');
   const closed = summary(view, true, false);
   assert.match(closed, /후보 10개/);
-  assert.match(closed, /후보 목록 펼치기/);
+  assert.match(closed, /후보 조회 · AI 비교 펼치기/);
   assert.match(closed, /aria-expanded="false"/);
   assert.match(closed, /aria-controls="p"/);
   assert.match(closed, /href="https:\/\/example.invalid\/sg-hs"/, '요약 칸에 출처 링크');
   assert.doesNotMatch(closed, /<table|<ol/, '요약 칸에 후보 표·목록 없음');
   const opened = summary(view, true, true);
-  assert.match(opened, /후보 목록 접기/);
+  assert.match(opened, /후보 조회 · AI 비교 접기/);
   assert.match(opened, /aria-expanded="true"/);
   // 펼치기 전후 요약 칸의 요소 구성이 같다(글자만 바뀜) → 오른쪽 칸 높이·카드 안 버튼 위치가 바뀌지 않는다.
   const shape = (html: string) => html.replace(/>[^<]*</g, '><').replace(/aria-expanded="(true|false)"/, '');
@@ -51,6 +53,10 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
   const shown = panel(view, true);
   assert.match(shown, /싱가포르 HS 8자리 후보 <!-- -->10<!-- -->개|싱가포르 HS 8자리 후보 10개/);
   assert.match(shown, /data-sg-hs-close/);
+  assert.match(shown, /data-hs-view="all" aria-pressed="true"/);
+  assert.match(shown, /data-hs-view="ai" aria-pressed="false" disabled=""/, '로그인 전 비교 불가');
+  assert.equal(shown.split('data-sg-hs-row=').length - 1, 5);
+  assert.match(shown, /1 \/ 2/);
   assert.match(shown, /<th scope="col">HS 코드<\/th><th scope="col">영문 원문<\/th><th scope="col">단위<\/th>/, '번역이 없는 목록은 3열 머리 줄');
   assert.match(shown, /data-sg-hs-columns="3"/);
   assert.doesNotMatch(shown, /한국어 번역|data-sg-hs-ko/, '번역 열·안내 없음');
@@ -58,7 +64,9 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
 
 test('패널 표는 조회 결과의 수·순서·코드·품명(긴 품명 전체)·단위·출처를 그대로 보인다', () => {
   const view = sg_hs_view('190190', ok(virtual_rows));
-  const html = decode(panel(view, true));
+  const pages = [0, 1].map(page => decode(renderToStaticMarkup(createElement(SgHsListPanel, { view, page }))));
+  for (const html of pages) assert.equal(html.split('data-sg-hs-row=').length - 1, 5);
+  const html = pages.join('');
   const rows = [...html.matchAll(/<tr data-sg-hs-row="(\d{8})"><th[^>]*>([^<]+)<\/th><td[^>]*><span lang="en"[^>]*>([^<]+)<\/span><\/td><td[^>]*><span[^>]*>단위 <\/span>([^<]+)<\/td><\/tr>/g)];
   assert.equal(rows.length, 10, '후보 10행');
   rows.forEach((row, i) => {
@@ -102,7 +110,7 @@ test('HS 미등록·조회 중·실패·자료 없음·후보 0개: 패널·토�
     assert.equal(key, null, `${label}: 패널 열쇠 없음`);
     assert.equal(sg_hs_list_open({ key: 'sg:P-1:190190', open: true }, key, true), false, `${label}: 이전 열림 상태가 남지 않음`);
     const html = summary(view, key !== null);
-    assert.doesNotMatch(html, /후보 목록 펼치기|aria-controls/, `${label}: 토글 없음`);
+    assert.doesNotMatch(html, /후보 조회 · AI 비교 펼치기|aria-controls/, `${label}: 토글 없음`);
   }
   const empty = sg_hs_view('190190', ok([]));
   assert.equal(panel(empty, true), '', '후보 0개 패널은 그리지 않음');
@@ -110,13 +118,14 @@ test('HS 미등록·조회 중·실패·자료 없음·후보 0개: 패널·토�
   assert.match(summary(empty, false), /href="https:\/\/example.invalid\/sg-hs"/, '0개도 출처는 요약 칸에');
 });
 
-test('후보 1개: 요약 칸에 바로 보이고 패널은 없다', () => {
+test('후보 1개: 요약 칸에서도 보이고 패널에서 페이지 이동 없이 비교 가능', () => {
   const view = sg_hs_view('190190', ok(virtual_rows.slice(0, 1)));
-  assert.equal(sg_hs_list_key('sg', 'P-1', view), null);
-  const html = decode(summary(view, false));
+  assert.equal(sg_hs_list_key('sg', 'P-1', view), 'sg:P-1:190190');
+  const html = decode(summary(view, true));
   assert.match(html, /1901\.90\.11/);
   assert.ok(html.includes(virtual_rows[0].description));
-  assert.doesNotMatch(html, /후보 목록 펼치기/);
+  assert.match(html, /후보 조회 · AI 비교 펼치기/);
+  assert.doesNotMatch(panel(view, true), /data-hs-next|data-hs-prev/);
 });
 
 // 펼친 뒤 초점(2026-12-08 보완): 화면 객체를 흉내 내 reveal_hs_list_title만 시험한다. 실제 Enter·Tab 입력은

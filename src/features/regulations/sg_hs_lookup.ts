@@ -7,7 +7,7 @@ import path from "node:path";
 import { sg_hs_ko, type SgHsKo } from "./sg_hs_ko";
 
 // ko: 검토한 한국어 참고 번역(sg_hs_ko.ts). 코드와 대조 당시 영문 해시가 모두 같을 때만 붙고, 아니면 없다(영문만 표시).
-export type SgHsRow = { code: string; description: string; unit: string; ko?: string };
+export type SgHsRow = { code: string; description: string; unit: string; ko?: string; short_name?: string };
 export type SgHsSource = { source_name: string; source_url: string; file_name: string; checked_on: string };
 export type SgHsData = SgHsSource & { sha256: string; row_count: number; rows: SgHsRow[] };
 
@@ -41,13 +41,14 @@ export function reviewed_sg_guide({ code, description }: Pick<SgHsRow, "code" | 
   return entry?.guide && entry.en_sha256 === sg_en_sha256(description) ? entry.guide : undefined;
 }
 
-// 번역 붙이기: 코드와 영문 해시가 모두 같을 때만. 코드·영문·단위·순서는 그대로 두고 ko만 더한다.
+// 공식 표에서 선택해도 AI 비교와 같은 이름을 저장한다. 번역과 짧은 품명은 원문 해시가 일치할 때만 붙인다.
 export function attach_sg_ko(rows: SgHsRow[], table: readonly SgHsKo[] = sg_hs_ko): SgHsRow[] {
   const by_code = new Map(table.map((item) => [item.code, item]));
-  return rows.map((row) => {
-    const { ko: _old, ...plain } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const item = by_code.get(row.code);
-    return item && item.en_sha256 === sg_en_sha256(row.description) ? { ...plain, ko: item.ko } : plain;
+  return rows.map(({ code, description, unit }) => {
+    const plain = { code, description, unit };
+    const item = by_code.get(code);
+    if (!item || item.en_sha256 !== sg_en_sha256(description)) return plain;
+    return { ...plain, ko: item.ko, ...(item.guide && { short_name: item.guide.short_name }) };
   });
 }
 

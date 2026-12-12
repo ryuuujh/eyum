@@ -27,9 +27,10 @@ import {
 } from "./eu_composite";
 
 import { bundled_fr_reference, type FrReference } from "./fr_reference";
-import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates";
-import { FrCnPanel, FrCnSummary, request_fr_cn } from "./fr_cn_panel";
-import { HsComparison } from "./hs_comparison_panel";
+import { SgHsSummary } from "./sg_hs_candidates";
+import { FrCnSummary, request_fr_cn } from "./fr_cn_panel";
+import { HsCandidatePanel } from "./hs_comparison_panel";
+import { MissingCandidates, type HsListIds } from "./hs_candidate_controls";
 import type { NotesByCountry } from "./review_draft";
 import { select_hs_candidate } from "./hs_review_notes";
 import { useRequests } from "./use_selected_screening";
@@ -77,8 +78,8 @@ const ids = {
   save_line: "review_save_line", save_result: "review_save_result", panel: "product_regulation_review", bar: "review_step_bar",
   evidence_toggle: "review_evidence_toggle", evidence_panel: "review_evidence", evidence_title: "review_evidence_title",
 } as const;
-// ① 싱가포르 HS 8자리 후보 목록(오른쪽 칸의 펼치기 토글 → 카드 아래 패널)
-const sg_hs_ids: SgHsListIds = { toggle: "sg_hs_list_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
+// ① 두 나라가 쓰는 후보 조회·AI 비교 패널. 기존 키보드 이동용 ID를 유지한다.
+const sg_hs_ids: HsListIds = { toggle: "sg_hs_list_toggle", panel: "sg_hs_list", title: "sg_hs_list_title" };
 
 function reduced_motion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -768,7 +769,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const [hs_notes, set_hs_notes] = useState<NotesByCountry>({});
   const notes_now = (hs_notes[country.code] ?? []).filter(note => !!product.hs6 && note.code.startsWith(product.hs6));
   const [docs_open, set_docs_open] = useState(false);
-  // ① 싱가포르 HS 후보 목록 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다(sg_hs_view.ts sg_hs_list_key).
+  // ① 후보 패널. 펼친 제품·국가·HS의 열쇠와 함께 둔다.
   const [hs_list, set_hs_list] = useState<SgHsListState>({ key: null, open: false });
   const hs_list_opened = useRef(false);
   // 첫 미답 질문으로 안내한 경우(그 국가·질문). 다음 이동에서 지운다.
@@ -989,7 +990,13 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const fr_candidates = useRequests(fr_hs ? [fr_hs] : [], request_fr_cn);
   const fr_response = fr_hs ? fr_candidates.results.get(fr_hs) : undefined;
   const fr_rows = fr_response?.status === "ready" ? fr_response.value : undefined;
-  const hs_list_key = fr_rows?.length ? `fr:${product.code}:${fr_hs}` : sg_hs_list_key(country.code, product.code, sg_view);
+  const sg_catalog = sg && "candidates" in sg_view && sg_view.hs6 === product.hs6 ? sg_view : null;
+  const official_rows = sg_catalog?.candidates ?? fr_rows;
+  const catalog = fr_rows ? { country: "fr" as const, rows: fr_rows }
+    : sg_catalog ? { country: "sg" as const, view: sg_catalog } : null;
+  const hs_list_key = fr_rows?.length ? `fr:${product.code}:${fr_hs}`
+    : sg_catalog && sg_hs_list_key(country.code, product.code, sg_catalog);
+  const selection = account.mode === "ready" ? { notes: notes_now, change: change_candidate } : undefined;
   const hs_list_now = sg_hs_list_open(hs_list, hs_list_key, active && stage === "hs");
   if (hs_list.open && !hs_list_now) set_hs_list({ key: hs_list_key, open: false });
   // 지금 고른 다음 질문(싱가포르). 응답 전이면 null이고 ‘다음’을 잠시 막는다. 요청 실패면 같은 규칙 순서의 기본 질문(default_pick).
@@ -1298,9 +1305,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           </div>
           <aside className={styles.aside}>
             {country.code === "fr" && <FrCnSummary rows={fr_rows} hs6={product.hs6} failed={fr_response?.status === "failed"}
-              retry={() => { if (fr_hs) fr_candidates.reload(fr_hs); }} ids={sg_hs_ids} open={hs_list_now} toggle={toggle_hs_list} />}
+              retry={() => { if (fr_hs) fr_candidates.reload(fr_hs); }} ids={sg_hs_ids} open={hs_list_now} toggle={toggle_hs_list} selected={notes_now.length} />}
             {country.code === "sg" && <SgHsSummary view={sg_view} retry={retry_hs} has_panel={hs_list_key !== null} open={hs_list_now}
-              toggle={toggle_hs_list} ids={sg_hs_ids} />}
+              toggle={toggle_hs_list} ids={sg_hs_ids} selected={notes_now.length} />}
+            {official_rows && <MissingCandidates rows={official_rows} selection={selection} />}
             {product.process_example ? <>
               <h4>{country.name} · 가공 상태별 후보 <DemoTag /></h4>
               <Candidates reply={steam} />
@@ -1326,14 +1334,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         {account_note}
       </div>
       {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(기본 서류·제품 관리·다음)은 펼쳐도 같은 자리다. */}
-      {hs_list_key !== null && (country.code === "fr" && fr_rows
-        ? <FrCnPanel rows={fr_rows} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />
-        : <SgHsListPanel view={sg_view} open={hs_list_now} close={close_hs_list} ids={sg_hs_ids} />)}
-      {product.hs6 && (country.code === "fr" ? !!fr_rows?.length : sg_view.kind === "list" && sg_view.hs6 === product.hs6) &&
-        <HsComparison key={JSON.stringify([product.code, country.code, product.hs6, product.updated_at])}
-          country={country.code} product_code={product.code} hs6={product.hs6} signed_in={account.mode === "ready"}
-          selection={{ notes: notes_now, change: change_candidate }}
-          source_url={country.code === "sg" && sg_view.kind === "list" ? sg_view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx"} />}
+      {hs_list_key && product.hs6 && catalog &&
+        <HsCandidatePanel key={JSON.stringify([account.key, product.code, country.code, product.hs6, product.updated_at])}
+          ids={sg_hs_ids} open={hs_list_now} close={close_hs_list}
+          catalog={catalog} product_code={product.code} hs6={product.hs6} selection={selection} />}
     </section>}
 
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>

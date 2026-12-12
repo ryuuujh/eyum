@@ -92,6 +92,21 @@ function meal_product(name = "Cup meal", type_confirmed = true) {
 const sg_preparation = { code: "19019099", unit: "KGM", description:
   "OTHER FOOD PREPARATIONS OF FLOUR GROATS MEAL STARCH OR MALT EXTRACT NOT CONTAINING COCOA OR CONTAINING LESS THAN 40% COCOA BY WEIGHT ON A TOTALLY DEFATTED BASIS NOT SUITABLE FOR INFANTS OR YOUNG CHILDREN (KGM)" };
 
+test("양국 공식 목록과 AI 비교에서 같은 원문에 같은 짧은 품명을 사용하고 원문 변경 시에는 제외한다", async () => {
+  const facts = comparison_facts(meal_product());
+  const sg = attach_sg_ko([sg_preparation]);
+  const fr = await fr_rows();
+  for (const [country, rows] of [["sg", sg], ["fr", fr]] as const) {
+    const compared = await compare_candidates(facts, rows, null, country);
+    const names = rows.filter(row => row.short_name);
+    assert.equal(names.length, country === "sg" ? 1 : 2);
+    for (const row of names) assert.equal(row.short_name, compared.rows.find(r => r.code === row.code)?.short_name);
+  }
+  assert.equal(attach_sg_ko([{ ...sg[0], description: "Revised" }])[0].short_name, undefined);
+  const revised = await lookup_fr_cn("190190", async heading => fr_catalog[heading].map((row: { detail: string }) => ({ ...row, detail: "Revised" })));
+  assert.ok(revised.every(row => !row.short_name));
+});
+
 test("SG · 완제품 유형으로 기타 조제 식료품부터 대조하되 코코아·용도는 미확인으로 유지한다", async () => {
   const facts = comparison_facts(meal_product());
   assert.ok(facts.ingredients.includes("Malt extract"));
