@@ -39,7 +39,7 @@ function confirmed_text(product: MappedProduct, key: string): string | null {
 // 조리방법·주의 문구의 번역 원문을 고른다(제품 관리 PR #60). value_ko = 원문이 한국어면 원문, 영어면 제품 담당자 확인 뒤 만든 한국어 번역, 번역 전이면 null.
 //  - SG + 영어 원문: 번역 없이 그대로(value_ko는 한국어 뜻으로만).
 //  - 한국어 원문: 그 한국어를 번역.
-//  - 그 밖(FR의 영어 원문, SG에서 영어로 확신 못 하는 원문): value_ko가 있으면 value_ko를 번역, 없으면(번역 전·예전 응답) 지금처럼 원문을 영어로 보고 번역.
+//  - 그 밖(FR의 영어 원문, SG에서 영어로 확신 못 하는 원문 — 조리방법·주의 문구 모두): value_ko가 있으면 value_ko를 번역, 없으면(번역 전·예전 응답) 지금처럼 원문을 영어로 보고 번역.
 export type FreeTextSource = { text: string; language: 'ko' | 'en'; ko: string | null; translate: boolean; from_value_ko: boolean };
 export function free_text_source(product: MappedProduct, key: 'product.cooking_en' | 'product.caution_en', country: 'fr' | 'sg'): FreeTextSource | null {
   const raw = confirmed_text(product, key);
@@ -47,7 +47,9 @@ export function free_text_source(product: MappedProduct, key: 'product.cooking_e
   const value_ko = product.source.fields.find(x => x.key === key)?.value_ko;
   const ko = typeof value_ko === 'string' && value_ko.trim() && !is_unknown_value(value_ko) ? value_ko.trim() : null;
   if (has_hangul(raw)) return { text: raw, language: 'ko', ko: raw, translate: true, from_value_ko: false };
-  const english = key === 'product.caution_en' ? language_guess(raw) === 'en' : true;
+  // 2026-12-13(유정현 추가 검증 "조리방법은 한글이 없으면 영어로 처리 … 조리방법도 동일하게 언어를 확인"): 예전에는 조리방법만 한글이 없으면 무조건 영어로 봐서
+  // 프랑스어·일본어 조리방법이 SG 라벨에 그대로 들어가고 번역 요청에서도 빠졌다 → 주의 문구와 같은 언어 판별을 쓴다(영어로 보일 때만 원문 그대로).
+  const english = language_guess(raw) === 'en';
   if (country === 'sg' && english) return { text: raw, language: 'en', ko, translate: false, from_value_ko: false };
   if (ko) return { text: ko, language: 'ko', ko, translate: true, from_value_ko: true };
   return { text: raw, language: 'en', ko: null, translate: true, from_value_ko: false };

@@ -155,13 +155,13 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
   const origin = confirmed_text(product, 'product.finished_country');
   const origin_mapped = localized_origin(origin, draft.country);
   // ko: 등록된 한국어(제품명·제조국). 라벨 문구가 영어·프랑스어여도 "한국어 뜻"으로 보여 줄 수 있는 신뢰 가능한 대응 원문이다(없으면 만들지 않음).
-  const sources: Record<string, { text: string | null; field: string; language: 'ko' | 'en'; ko?: string | null; from_value_ko?: boolean }> = {
+  const sources: Record<string, { text: string | null; field: string; language: 'ko' | 'en'; ko?: string | null; from_value_ko?: boolean; translate?: boolean }> = {
     // 12/4(P): 등록 영문명이 있으면 그것을 우선(제품 관리 원본). 없으면 한글 제품명을 원문으로 두고 번역 필요로 표시한다(빈칸·임의 생성 금지).
     product_name: name_en ? { text: name_en, field: 'product.name_en', language: 'en', ko: typeof product.source.name_ko === 'string' && product.source.name_ko.trim() ? product.source.name_ko.trim() : null } : { text: typeof product.source.name_ko === 'string' && product.source.name_ko.trim() ? product.source.name_ko.trim() : null, field: 'product.name_ko', language: 'ko' },
     ingredients: { text: ingredient_text(product), field: 'components.ingredients', language: 'ko' },
     allergens: { text: allergen_text(product, draft.country), field: 'components.allergens·cross_contact', language: 'ko' },
     // 제조원은 이름만(주소는 회사 정보 저장 위치 미정). 한글이 있으면 번역 필요.
-    precaution: { text: caution?.text ?? null, field: 'product.caution_en', language: caution?.language ?? 'ko', ko: caution?.ko ?? null, from_value_ko: caution?.from_value_ko },
+    precaution: { text: caution?.text ?? null, field: 'product.caution_en', language: caution?.language ?? 'ko', ko: caution?.ko ?? null, from_value_ko: caution?.from_value_ko, translate: caution?.translate },
     manufacturer: { text: manufacturer, field: 'product.manufacturer_name', language: manufacturer && !hangul.test(manufacturer) ? 'en' : 'ko' },
     origin: origin_mapped ? { text: origin_mapped, field: 'product.finished_country', language: 'en', ko: origin && hangul.test(origin) ? origin : null } : { text: origin, field: 'product.finished_country', language: 'ko' },
     ...(unit ? {
@@ -170,7 +170,7 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     } : {}),
     // cooking_en은 영어 칸이지만 한글이 섞여 있으면 한국어 원문으로 본다(그대로 영어 라벨에 넣지 않음).
     // 2026-12-12(담당자 결정): 외박스에도 개별포장과 같은 조리 방법을 채운다(외박스가 소비자 판매 포장일 수 있음 · 운송용이면 미리보기에서 지우거나 고침).
-    instructions: { text: cooking?.text ?? null, field: 'product.cooking_en', language: cooking?.language ?? 'en', ko: cooking?.ko ?? null, from_value_ko: cooking?.from_value_ko },
+    instructions: { text: cooking?.text ?? null, field: 'product.cooking_en', language: cooking?.language ?? 'en', ko: cooking?.ko ?? null, from_value_ko: cooking?.from_value_ko, translate: cooking?.translate },
   };
   const outer = unit ? null : outer_values(product, draft.country);
   const en_list = sg ? english_ingredient_candidate(product) : null;
@@ -188,10 +188,11 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
     if (row.key === 'allergens' && row.status === 'pending' && !row.text.trim()) { const det = deterministic_allergen_row(product, draft.country, row); if (det) return det; }
     const source = sources[row.key];
     if (!source?.text || row.text.trim() || row.status !== 'pending') return row;
-    const ready = (sg && source.language === 'en' && (row.key !== 'precaution' || language_guess(source.text) === 'en')) || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');
+    // 2026-12-13(유정현 추가 검증): 조리방법·주의 문구는 free_text_source의 판단(translate)을 그대로 따른다 — 예전에는 주의 문구만 언어를 확인해 외국어 조리방법이 SG 라벨에 원문 그대로 들어갔다.
+    const ready = (sg && source.language === 'en' && source.translate !== true) || (row.key === 'origin' && Boolean(origin_mapped)) || (row.key === 'manufacturer' && source.language === 'en');
     return ready
       ? { ...row, text: source.text, meaning: source.ko ?? null, status: 'candidate', reason: `제품 관리 확인값(${source.field}) ${row.key === 'origin' ? '완제품 제조국 기준 · 법적 원산지 기업 확인 필요' : '원문 · 표시 기준 확인 필요'}`, source_fill: { field: source.field, language: source.language, translate: false } }
-      : { ...row, text: source.text, meaning: source.language === 'ko' ? source.text : source.ko ?? null, status: 'pending', reason: `제품 관리 확인값(${source.field}) ${source.from_value_ko ? '한국어 값(value_ko, 영어 원문의 확인된 번역)' : source.language === 'ko' ? '한국어 원문' : '영어 원문'} · ${sg ? '영어' : '프랑스어'} 번역 필요`, source_fill: { field: source.field, language: source.language, translate: true } };
+      : { ...row, text: source.text, meaning: source.language === 'ko' ? source.text : source.ko ?? null, status: 'pending', reason: `제품 관리 확인값(${source.field}) ${source.from_value_ko ? '한국어 값(value_ko, 영어 원문의 확인된 번역)' : source.language === 'ko' ? '한국어 원문' : source.translate && language_guess(source.text) !== 'en' ? '원문(영어로 보이지 않음 · 한국어 값 없음)' : '영어 원문'} · ${sg ? '영어' : '프랑스어'} 번역 필요`, source_fill: { field: source.field, language: source.language, translate: true } };
   });
   return { ...draft, rows };
 }

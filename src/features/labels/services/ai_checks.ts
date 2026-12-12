@@ -187,6 +187,10 @@ export function negation_clause_problems(source: string, target: string): string
 // ───── 대상 언어 추정(주의 문구) ─────
 // 한글이 없다고 대상 언어는 아니다. 자주 쓰는 낱말·프랑스어 악센트로 프랑스어/영어를 "추정"만 하며 확신이 없으면 unknown(→ 확인 필요)이다.
 const english_words = new Set('the and or of to in with without not do does is are be on at an when if after before use keep store avoid may contains contain from for this that your it by as can must should never only until'.split(' '));
+// 2026-12-13(유정현 추가 검증 → 조리방법도 이 추정을 쓰게 되면서): 짧은 영어 조리 문구("Add hot water.")가 unknown이 되지 않게 조리 낱말을 더한다("Hot" 한 단어처럼 뜻이 불확실한 형용사 hot은 넣지 않음).
+// 프랑스어와 철자가 같은 낱말(minutes·sauce·place·pour 등)은 넣지 않는다 — 번역문 언어 확인(target_language_problems)이 프랑스어 문장을 영어로 오인하지 않게.
+const english_cooking_words = 'add water heat reheat boil boiling cook cooking stir microwave oven pan serve mix remove open cover drain fry bake warm cold cool thaw defrost seconds into over then well'.split(' ');
+for (const w of english_cooking_words) english_words.add(w);
 const french_words = new Set('le la les un une des du de et ou au aux avec sans pas ne pour après avant dans sur en ce cette est sont peut être lors très ne plus par se sa son ses leur'.split(' '));
 export function language_guess(text: string): 'fr' | 'en' | 'unknown' {
   const lower = text.toLowerCase(), words = lower.match(/\p{L}+/gu) ?? [];

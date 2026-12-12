@@ -2247,3 +2247,29 @@
   - 로그인한 팀원 계정으로 HOME 종 알림에 라벨 알림이 뜨는 화면.
   - 예약 실행기 연결.
   - Légifrance 운영 주소.
+
+## 2026-12-13 / 조리방법도 주의 문구와 같은 언어 판별(유정현 추가 검증)
+
+- 수행 방법:
+  - `language_guess`로 조리 문구 8개(영어 5, 프랑스어·일본어·독일어 각 1)를 확인했다.
+  - 라벨 시험 전체, `tsc --noEmit`, eslint를 실행했다.
+- 관찰한 결과:
+  - 영어 5개는 en, 외국어 3개는 en이 아니었다.
+  - "Add hot water."는 처음 고친 직후 unknown이 되어 기존 시험 2건이 실패했다. 조리 낱말을 더해 en이 됐다.
+  - "Hot"을 넣으면 "Hot" 한 단어가 en이 되어 다른 기존 시험 2건이 실패했다. hot을 빼서 unknown을 유지했다.
+  - 최종: 시험 922건 통과, tsc·eslint 오류 0.
+- 화면·실제 OpenAI 확인(추가):
+  - 방법:
+    - 격리 복사본(`.env` 파일 없음)에 서버 환경변수로 `OPENAI_API_KEY`·`OPENAI_MODEL` 두 값만 넣었다(값은 출력하지 않음). Supabase 값이 없어 팀 DB에는 붙지 않는다.
+    - feature/labels에는 제품 관리 value_ko 코드(PR #60)가 아직 합쳐지지 않았다. 그래서 복사본에만 임시 주소를 두어, 가상 제품 JSON을 실제 번역 경로(`build_ai_request` → `translate_core` → OpenAI)로 보냈다.
+    - 격리 브라우저(로그인 안 함, 가상 제품 QA-STEP1)에서 SG 라벨을 열었다. 확인이 끝난 뒤 서버를 끄고 복사본을 지웠다.
+  - 경우 A(조리방법 프랑스어 + value_ko, 주의 문구 프랑스어 + value_ko):
+    - 번역 요청에 조리방법·주의 문구 모두 value_ko(한국어)가 들어갔다.
+    - gpt-4o-mini 결과: Directions "Boil 300 mL of water, then add the rice cakes and sauce, stirring for 4 minutes." · Precautions "Store in the freezer below -18℃. Do not refreeze after thawing."
+    - 라벨에 프랑스어 원문이 남지 않았다.
+  - 경우 B(조리방법 일본어 + value_ko, 주의 문구 영어):
+    - 조리방법만 value_ko로 번역 요청됐다. 결과: "Boil 300 mL of water, then add the rice cake and sauce, and heat while stirring for 4 minutes."
+    - 영어 주의 문구는 원문 그대로("Keep frozen at -18℃ or below …").
+  - 페이지 오류 0건.
+  - 별도 발견(이번 수정과 무관, AI 번역 품질): value_ko "-18℃ 이하"를 AI가 "below -18℃"로 옮겨 "이하(같거나 낮음)"가 "미만"처럼 바뀌었다. AI 결과는 uncertain=false라 자동 검사에 걸리지 않았다 → 담당자 확인 필요.
+- 미검증: 제품 관리 value_ko 코드와 합친 뒤 실제 제품 경로(`/api/products/[code]`→`/api/labels/translate`)로 확인, 로그인 상태 화면.

@@ -79,3 +79,34 @@ test('요청과 줄 채우기가 같은 규칙(free_text_source 한 곳)',()=>{
  assert.equal((s('ai_translation.ts').match(/confirmed_text\(product, 'product\.(cooking|caution)_en'\)/g)??[]).length,0);
  assert.equal(free_text_source(mk(EN_COOK,KO_COOK,EN_CAUT,KO_CAUT),'product.cooking_en','fr').from_value_ko,true);
 });
+
+// 2026-12-13 유정현 추가 검증: "프랑스어와 일본어 조리방법에 한국어 번역값을 넣어 SG 라벨을 생성해 보니, 주의 문구는 한국어 기준 번역 요청이 들어가는데
+// 조리방법은 외국어 원문이 그대로 들어가고 번역 요청에서도 제외" → 조리방법도 주의 문구와 같은 언어 판별을 쓴다(ai_translation.ts·source_fill.ts).
+const FR_COOK='Faire bouillir 5 minutes dans l\'eau.', JA_COOK='電子レンジで2分温めてください。', DE_COOK='Mikrowelle 2 Minuten erhitzen.';
+const FR_CAUT='Conserver au congélateur à -18℃.';
+for(const [name,cook] of [['프랑스어',FR_COOK],['일본어',JA_COOK],['독일어',DE_COOK]]){
+ test(`SG + ${name} 조리방법 + value_ko → value_ko(한국어)를 영어로 번역 요청 · 원문을 라벨에 그대로 넣지 않음(주의 문구와 같음)`,()=>{
+  const p=mk(cook,KO_COOK,FR_CAUT,KO_CAUT);
+  assert.deepEqual(req_text(p,'sg','instructions'),{id:'instructions',source:KO_COOK,source_lang:'ko'});
+  assert.deepEqual(req_text(p,'sg','precaution'),{id:'precaution',source:KO_CAUT,source_lang:'ko'},'주의 문구는 원래대로');
+  const r=row(p,'sg','instructions');
+  assert.equal(r.status,'pending'); assert.notEqual(r.text,cook,'외국어 원문을 확정 후보로 쓰지 않음');
+  assert.equal(r.text,KO_COOK); assert.match(r.reason,/한국어 값\(value_ko, 영어 원문의 확인된 번역\) · 영어 번역 필요/);
+  assert.deepEqual(r.source_fill,{field:'product.cooking_en',language:'ko',translate:true});
+  assert.deepEqual(free_text_source(p,'product.cooking_en','sg'),{text:KO_COOK,language:'ko',ko:KO_COOK,translate:true,from_value_ko:true});
+ });
+}
+test('SG + 외국어 조리방법 + value_ko 없음 → 그대로 쓰지 않고 원문을 번역 요청 · 이유에 "영어로 보이지 않음"',()=>{
+ const p=mk(JA_COOK,null,EN_CAUT,KO_CAUT);
+ assert.deepEqual(req_text(p,'sg','instructions'),{id:'instructions',source:JA_COOK,source_lang:'en'});
+ const r=row(p,'sg','instructions');
+ assert.equal(r.status,'pending'); assert.match(r.reason,/원문\(영어로 보이지 않음 · 한국어 값 없음\) · 영어 번역 필요/);
+ assert.equal(row(p,'sg','precaution').status,'candidate','영어 주의 문구는 그대로');
+});
+test('SG + 흔한 영어 조리방법은 지금처럼 그대로(번역 요청 없음)',()=>{
+ for(const cook of ['Add hot water.','Microwave for 2 minutes.','Boil water, add rice cake and sauce, stir 3 min.','Heat in microwave 1 min 30 sec.','Cook in pan 3-4 min.']){
+  const p=mk(cook,KO_COOK,EN_CAUT,KO_CAUT);
+  assert.equal(req_text(p,'sg','instructions'),undefined,cook);
+  assert.equal(row(p,'sg','instructions').status,'candidate',cook);
+ }
+});
