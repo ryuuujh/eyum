@@ -108,7 +108,7 @@ export function ImageCropper({ file, notice, busy, onSend, onCancel }: {
   return <div>
     {notice && <p className={styles.notice}>{notice}</p>}
     {blurry && <p className={styles.blur} role="status"><b>흐린 사진</b> {BLUR_NOTICE}</p>}
-    <p className={styles.help}>읽을 부분을 끌어서 네모로 자르기(최대 {MAX_PIECES}개). 글이 옆으로 누워 있으면 아래 조각에서 ⟲ ⟳로 바로 세우기. 자르지 않으면 사진 전체를 보냄.</p>
+    <p className={styles.help}>읽을 부분을 끌어서 자르기 (최대 {MAX_PIECES}개, 누운 글은 ⟲ ⟳로 세우기)</p>
     <div className={styles.stage}>
       {url && <div className={styles.frame} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
