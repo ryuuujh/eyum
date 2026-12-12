@@ -4,7 +4,7 @@
 // 명세 5장 합의: 수출 제품 선택은 제품 관리 탭에서만 한다 → PI 품목은 지금 고른 제품에만 연결하고, 선택 목록은 바꾸지 않는다.
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
-import { combine_pi_rows, is_tbd_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_price_plan, pi_row_default_on, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
+import { combine_pi_rows, is_tbd_price, grid_from_csv, grid_from_xlsx, match_product, parse_pi, pi_price_plan, pi_row_default_on, pi_same_value, sample_pi_xlsx, type PiGrid, type PiItem, type PiResult } from "../pi_import";
 import { country_name } from "../defaults";
 import type { CiplDoc, CountryCode, SourceProduct } from "../types";
 import { doc_currency, line_amount, money_price, round_money } from "../calc";
@@ -71,7 +71,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
     const rows = PI_FIELDS.map(([path, label]) => {
       const new_value = get_path(read, path), old_value = get_path(doc, path);
       // 수출자 칸은 이미 값이 있거나 PI 회사가 지금 Company와 다르면 기본 체크를 끈다 (#39 리뷰, pi_row_default_on)
-      return { path, label, old_value, new_value, on: pi_row_default_on(path, old_value, new_value, old_company, new_company) };
+      return { path, label, old_value, new_value, on: pi_row_default_on(path, old_value, new_value, old_company, new_company, country) };
     });
     const prods = x.items.map((it) => { const code = match_product(it.name, products); return { ...it, code, on: !!code }; });
     set_scan(null);
@@ -186,7 +186,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
             <thead><tr><th style={{ width: 34 }} /><th style={{ width: "22%" }}>항목</th><th>현재 값</th><th>PI 값</th></tr></thead>
             <tbody>
               {review.rows.map((r, i) => {
-                const same = r.new_value === r.old_value;
+                const same = pi_same_value(r.path, r.old_value, r.new_value, country);
                 return (
                   <tr key={r.path} className={same || !r.new_value ? s.dim : ""}>
                     <td><input type="checkbox" aria-label={`${r.label} 채우기`} checked={r.on} disabled={same || !r.new_value}
@@ -269,7 +269,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
                       <tr key={x.code}>
                         <td>{products.find((p) => p.code === x.code)?.name_ko}</td>
                         <td>{x.pack != null ? <b>{x.pack.toLocaleString("en-US")}개{x.ctn ? ` (${x.ctn}박스)` : " (박스당 입수 미등록, 박스 수 계산 불가)"}</b> : "미반영"}</td>
-                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price || !x.price_unresolved ? (switch_to ? "비워짐 (통화 변경 · 직접 입력)" : "지금 단가 유지") : "미반영"}</td>
+                        <td>{x.price === 0 ? <b>F.O.C ({money_price(0, ci_cur)})</b> : x.price != null ? <b>{money_price(x.price, ci_cur)}</b> : keep_price || !x.price_unresolved ? (switch_to ? (doc.items[x.code]?.price === 0 ? `F.O.C 유지 (${money_price(0, ci_cur)})` : "비워짐 (통화 변경 · 직접 입력)") : "지금 단가 유지") : "미반영"}</td>
                         <td className={x.notes.length ? s.sub_name_fail : s.sub_name}>{x.notes.join(" · ") || "—"}</td>
                       </tr>
                     ))}

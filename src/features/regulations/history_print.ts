@@ -3,7 +3,7 @@
 //   - 데이터: 이력에 저장된 스냅샷만(다시 판정·조회하지 않는다). 화면 필터·행 펼침과 무관하게 같은 이력이면 같은 목록.
 //   - 본문 ‘준비할 서류 | 담당자 | 준비 시점’: 저장 당시 ‘필수’ 항목을 준비 완료 여부와 관계없이 한 번씩.
 //     SFA처럼 하위 자료가 있는 묶음은 묶음명을 소제목으로, 요청할 자료를 한 줄씩. 서류 제출과 성격이 다른 일은 묶음 안 ‘확인할 업무’로.
-//     싱가포르·프랑스(2026-12-10) ‘기본 선적서류’ 앞 그룹은 전체 너비 목록(서류명 + 아래 ‘담당자: …’, 하위 자료 준비 시점은 list_timing), 표와 열 제목은 ‘기본 선적서류’부터.
+//     싱가포르·프랑스 ‘기본 선적서류’ 앞 그룹은 서류와 담당자를 나란히, 나머지 그룹은 준비 시점을 포함한 세 열로 표시한다.
 //   - ‘적용 여부 확인 필요’: 판정 대기·추가 조사 항목과, 봉지별 판정이 다른 행의 아직 확인할 대상(확정된 대상의 서류는 본문). 해당 없음은 싣지 않는다.
 //   - 공식 규칙 표시와 ‘시연 예시’ 안내는 체크리스트 화면과 같은 기준(official_note).
 //   - 빼는 것: 완료·미완료, 체크 칸, 진행 수(2/5), 증빙 파일명, 판단 근거·출처·질문. 담당자·준비 시점은 저장된 값만, 없으면 ‘—’.
@@ -131,8 +131,7 @@ ${item.tasks.map((line) => line_row(line, "data-export-task", "sub")).join("\n")
 </tbody>`;
 }
 
-// 위쪽 구역(프랑스 2026-12-10, 싱가포르 2026-12-10 보완): ‘기본 선적서류’ 앞 그룹(품목별 준비 사항)은 카드 전체 너비 목록.
-//   서류명(굵게, 공식 배지)을 첫 줄에, 바로 아래 ‘담당자: …’를 작게 표시한다.
+// 품목별 준비 사항은 서류명·공식 배지와 담당자를 두 열로 표시한다.
 //   싱가포르 준비 시점은 묶음 안 하위 자료에 저장된 값만 쓴다(list_timing):
 //     - 모든 하위 자료에 같은 값이 기록돼 있으면 묶음 제목 아래 ‘준비 시점: …’ 한 번.
 //     - 값이 다르거나 일부만 기록돼 있으면 기록된 자료의 담당자 아래에 그 자료의 값. 빈 값은 비워 두고 다른 자료 값으로 채우지 않는다.
@@ -144,19 +143,19 @@ export function list_timing(lines: ExportLine[]) {
   return { shared, each: shared ? lines.map(() => "") : values };
 }
 const list_line = (line: ExportLine, attr: string, official?: string, timing = "") =>
-  `<li ${attr}="${esc(line.key)}"><span class="name">${esc(line.name)}${tag(official)}</span><span class="owner">담당자: ${esc(line.owner)}</span>${timing ? `<span class="timing" data-export-timing>준비 시점: ${esc(timing)}</span>` : ""}</li>`;
+  `<li ${attr}="${esc(line.key)}"><span class="name">${esc(line.name)}${tag(official)}</span><span class="owner">${attr === "data-export-row" ? "담당자: " : ""}${esc(line.owner)}</span>${timing ? `<span class="timing" data-export-timing>준비 시점: ${esc(timing)}</span>` : ""}</li>`;
 function list_item_html(item: ExportItem, show_doc_timing: boolean) {
   if (item.kind === "line") return `<ul class="lines single">${list_line(item.line, "data-export-row", item.official, show_doc_timing ? recorded(item.line.timing) : "")}</ul>`;
   const { shared, each } = show_doc_timing
     ? list_timing([...item.docs, ...item.tasks])
     : { shared: item.row === "eu_comp" ? item.timing_note : undefined, each: [] };
+  const line_head = (label: string) => `<li class="column_names"><span>${label}</span><span>담당자</span></li>`;
   const docs = item.docs.map((line, index) => list_line(line, "data-export-doc", undefined, each[index]));
   const tasks = item.tasks.map((line, index) => list_line(line, "data-export-task", undefined, each[item.docs.length + index]));
   return `<div class="bundle" data-export-bundle="${esc(item.row)}">
 <p class="bundle_head"><b>${esc(item.name)}</b>${tag(item.official)}${item.split_note ? `<small>${esc(item.split_note)}</small>` : ""}</p>
-${shared ? `<p class="bundle_timing" data-export-bundle-timing>준비 시점: ${esc(shared)}</p>\n` : ""}${docs.length ? `<ul class="lines">${docs.join("\n")}</ul>` : ""}
-${tasks.length ? `<p class="task_head">확인할 업무<small>서류 제출이 아니라 사실·등록·검사 준비를 확인하는 일</small></p>
-<ul class="lines">${tasks.join("\n")}</ul>` : ""}
+${shared ? `<p class="bundle_timing" data-export-bundle-timing>준비 시점: ${esc(shared)}</p>\n` : ""}${docs.length ? `<ul class="lines">${line_head("준비할 자료")}${docs.join("\n")}</ul>` : ""}
+${tasks.length ? `<ul class="lines"><li class="column_names"><p class="task_head">확인할 업무<small>서류 제출이 아니라 사실·등록·검사 준비를 확인하는 일</small></p><span>담당자</span></li>${tasks.join("\n")}</ul>` : ""}
 </div>`;
 }
 // ‘기본 선적서류’를 기준으로 나눈다(위 = 목록, 아래 = 3열 표). 싱가포르·프랑스 모두, 그 그룹이 없는 이력은 모두 표.
@@ -167,129 +166,102 @@ export function split_sections(country: string, sections: ExportList["sections"]
   return at > 0 ? { upper: sections.slice(0, at), table: sections.slice(at) } : { upper: [], table: sections };
 }
 
-// 로고(2026-12-10 꼬리말): 대시보드 왼쪽 위 ‘E:YUM by Hyeyum’(dashboard_frame.tsx의 brand_mark SVG + 워드마크, globals.css의
-//   .wordmark·.brand_mark·.wordmark_byline 크기·색·자간)를 같은 비율로 줄인 크기(두 줄로 놓으면 폭 18mm가 되는 기준 8.79pt)로
-//   ‘마크 + E:YUM by Hyeyum’ 한 줄. E:YUM 진녹색 굵게, by Hyeyum 회색 보통, 같은 기준선.
-//   모든 쪽 오른쪽 아래 고정 꼬리말: @page 아래 여백 13mm, 로고는 position: fixed; bottom: 0으로 쪽마다 같은 자리
-//   (오른쪽 끝 = 본문 카드 오른쪽 끝, 상자 아래 끝 = 종이 아래에서 13mm)에 한 번 찍힌다(Chrome 인쇄는 fixed를 쪽마다 반복).
-//   꼬리말 자리(로고 높이 + 4.5mm)는 머리말·카드를 감싼 .page_frame의 아래 안쪽 여백으로 두고 box-decoration-break: clone으로 쪽마다
-//   되풀이해 먼저 비워 두므로, 서류 목록이 그 자리에 닿으면 다음 쪽으로 이어진다(표 열 제목은 thead로 반복).
-//   (로고를 종이 여백 안으로 내리면 bottom 음수든 transform이든 Chrome이 넘친 로고를 다음 쪽에 찍어 로고만 있는 쪽이 생긴다.)
-//   스크립트·외부 요청 없음.
-export const brand_logo_name = "E:YUM";
-export const brand_logo_byline = "by Hyeyum";
-const logo_base_pt = 8.79;
-const logo_height_mm = 1.875 * logo_base_pt * 25.4 / 72;
-const footer_gap_mm = 4.5;
-export const footer_mm = { bottom_from_paper: 13, gap: footer_gap_mm, logo_height: Number(logo_height_mm.toFixed(2)), space: Number((logo_height_mm + footer_gap_mm).toFixed(2)) };
-const brand_logo = `<div class="brand_logo" data-print-logo role="img" aria-label="${brand_logo_name} ${brand_logo_byline}">`
-  + `<svg class="brand_mark" viewBox="0 0 32 32" aria-hidden="true">`
-  + `<rect width="32" height="32" rx="10" fill="#185b48" />`
-  + `<path d="M8 9h4v6h8v4h-8v5H8z M20 16h4v8h-4z" fill="white" />`
-  + `<path d="M16 13c0-5 3.4-7 8.5-7-.5 4.7-3.3 7.5-8.5 7Z" fill="#b9efd7" />`
-  + `</svg><span class="wordmark_text" aria-hidden="true">${brand_logo_name}<span class="wordmark_byline">${brand_logo_byline}</span></span></div>`;
-const logo_css = `.page_frame { padding-bottom: ${footer_mm.space}mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.brand_logo { position: fixed; right: 0; bottom: 0; display: flex; width: max-content; align-items: center; gap: .5em; font-size: ${logo_base_pt}pt; color: #185b48; }
-.brand_logo .brand_mark { display: block; flex: none; width: 1.875em; height: 1.875em; }
-.brand_logo .wordmark_text { font-size: 1.0625em; font-weight: 750; line-height: 1.15; letter-spacing: -.03em; white-space: nowrap; }
-.brand_logo .wordmark_byline { display: inline; margin-left: .35em; color: #53647a; font-size: ${(0.75 / 1.0625).toFixed(4)}em; font-weight: 500; letter-spacing: normal; }`;
-
-// 디자인(2026-12-09): ‘접힌카드 세로 A4 한장시안’(싱가포르·프랑스) 기준. Pretendard, 제목 14pt 굵게, 머리 아래 옅은 선,
-// 둥근 외곽 카드 한 장 안에 안내·표·확인 목록, 회색 그룹 제목·열 제목, 옅은 행 구분선과 넉넉한 행 여백. 준비 상태·체크 칸은 넣지 않는다.
+const brand_logo = `<img class="brand_logo" data-print-logo src="/images/eyum_print_logo.png" alt="E:YUM" onerror="this.remove()">`;
 const print_font = `"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif`;
 const print_css = `
-@page { size: A4 portrait; margin: 10mm 10mm ${footer_mm.bottom_from_paper}mm; }
+@page {
+  size: A4 portrait; margin: 9mm 0 15mm;
+  @bottom-left {
+    content: "E:YUM  ·  식품 규제"; width: 50%; border-top: .5pt solid #cfdcd5;
+    margin: 3mm 0 4mm 17mm; vertical-align: middle; font: 8pt ${print_font}; color: #576d61;
+  }
+  @bottom-right {
+    content: counter(page, decimal-leading-zero) " / " counter(pages, decimal-leading-zero);
+    width: 50%; margin: 3mm 17mm 4mm 0; border-top: .5pt solid #cfdcd5;
+    vertical-align: middle; text-align: right; font: 8.5pt ${print_font}; color: #263c31;
+  }
+}
+@page :first { margin-top: 0; }
+* { box-sizing: border-box; }
+.page_frame { padding: 0 17mm; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; color: #203541; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
-.meta { padding: 0 0 1.6mm; margin: 0 0 1.8mm; border-bottom: 1px solid #edf1f2; }
-.kicker { display: flex; align-items: center; gap: 4pt; margin: 0 0 .4mm; color: #526571; font-size: 9pt; line-height: 1.35; font-weight: 500; }
-.kicker .flag { display: block; flex: 0 0 auto; width: 14pt; height: auto; }
-.kicker .country { font-weight: 600; }
-h1 { margin: 0 0 1.2mm; color: #203541; font-size: 15pt; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
-${logo_css}
-.facts { display: flex; flex-wrap: wrap; row-gap: .3mm; margin: 0; color: #526571; }
-.facts div { display: flex; gap: 2.4mm; align-items: baseline; min-width: 0; }
-.facts dt { flex-shrink: 0; color: #526571; }
-.facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.history { font-size: 9.5pt; }
-.history dd { color: #203541; font-weight: 400; }
-.dates { margin-top: .4mm; font-size: 8.6pt; }
-.dates dd { color: #526571; font-weight: 500; }
-.dates div + div::before { content: "·"; margin: 0 .6mm 0 2.4mm; color: #526571; }
-.sheet { border: 1px solid #dce5e7; border-radius: 3mm; padding: 3mm 6mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.note { margin: 0 0 1.6mm; color: #526571; font-size: 9.5pt; }
-.timing_note { margin: 1.6mm 0 0; color: #526571; font-size: 8.6pt; text-align: right; break-before: avoid; }
-.official { display: inline-block; margin-left: 1.6mm; padding: .3mm 2.1mm; border-radius: 3mm; background: #e7f4ec; color: #22654e; font-size: 8.7pt; font-weight: 600; line-height: 1.35; white-space: nowrap; }
-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+body { margin: 0; color: #18242a; font-family: ${print_font}; font-size: 9.5pt; line-height: 1.32; word-break: keep-all; overflow-wrap: anywhere; }
+.meta { break-inside: avoid; }
+.meta::before { content: ""; display: block; margin: 0 -17mm; height: 2.1mm; background: linear-gradient(90deg, #73b399, #a0d6c0 62%, #d9ebac); }
+.running { display: flex; align-items: center; justify-content: space-between; padding: 6.6mm 0 2.8mm; border-bottom: .6pt solid #d3dfd7; font-size: 8pt; font-weight: 600; }
+.running span { color: #50655b; font-weight: 450; }
+h1 { margin: 9.5mm 0 4.6mm; font-size: 25pt; font-weight: 420; letter-spacing: normal; line-height: 1.13; }
+.brand_logo { display: block; width: 44.2mm; height: 11.3mm; object-fit: contain; }
+.history { margin: 2.6mm 0 5.7mm; color: #263931; font-size: 13pt; }
+.history b { font-weight: 550; }
+.facts { display: grid; grid-template-columns: 30.5% 38.5% 31%; margin: 0; border: .6pt solid #ccdcd2; border-radius: 1.8mm; }
+.facts div { min-width: 0; display: grid; grid-template-rows: auto 1fr; }
+.facts dt, .facts dd { margin: 0; padding: 3mm 3mm; }
+.facts dt { background: #e9f5ee; color: #21684f; font-size: 9pt; font-weight: 550; }
+.facts div:first-child dt { border-top-left-radius: 1.8mm; }
+.facts div:last-child dt { border-top-right-radius: 1.8mm; }
+.facts dd { font-size: 9.1pt; }
+.sheet { counter-reset: section; }
+.note { margin: 1.5mm 0 0; font-size: 8.4pt; color: #52645b; }
+.group_title { display: flex; align-items: baseline; gap: 2mm; margin: 3.4mm 0 1.6mm; font-size: 14pt; line-height: 1.15; font-weight: 550; break-after: avoid; counter-increment: section; }
+.group_title::before { content: counter(section, decimal-leading-zero); background: #367e60; color: white; min-width: 6mm; border-radius: 1.6mm; padding: .3mm 1mm; text-align: center; font: 600 8.6pt/1.15 ${print_font}; }
+.official { display: inline-block; margin-left: 1.4mm; padding: .12mm 1.4mm; border-radius: 3mm; color: #17553d; background: #d7ebdc; font-size: 8.1pt; font-weight: 600; white-space: nowrap; }
+.upper .bundle_head { margin: 0; padding: 1.4mm 2.2mm; background: #e9f5ee; border-radius: 1.8mm; font-size: 10pt; break-after: avoid; }
+.upper .bundle_head:has(+ .bundle_timing) { padding-bottom: 0; border-radius: 1.8mm 1.8mm 0 0; }
+.upper .bundle_timing { margin: 0; padding: .7mm 2.2mm 1.2mm; background: #e9f5ee; border-radius: 0 0 1.8mm 1.8mm; color: #395649; font-size: 8.8pt; break-after: avoid; }
+.bundle_head small { display: block; margin-top: .4mm; font-size: 8.6pt; font-weight: 400; }
+.task_head { color: #205c45; font-weight: 650; break-after: avoid; }
+.upper .task_head { margin: 0; font-size: 9.5pt; }
+.task_head small { margin-left: 1.5mm; font-size: 8.5pt; color: #516258; font-weight: 400; }
+.upper .lines { margin: .8mm 0 0; padding: 0; list-style: none; }
+.upper .lines li { display: grid; grid-template-columns: 2.4fr 1.15fr; gap: 0 3mm; padding: .75mm 2.2mm; border: .5pt solid #d5e0d9; border-top: 0; break-inside: avoid; }
+.upper .lines li:nth-child(odd):where(:not(.column_names)) { background: #f5f8f6; }
+.upper .lines li:first-child { border-top: .5pt solid #d5e0d9; border-radius: 1.6mm 1.6mm 0 0; }
+.upper .lines li:last-child { border-radius: 0 0 1.6mm 1.6mm; }
+.upper .lines .column_names { color: #21684f; background: #e9f5ee; font-size: 8.6pt; font-weight: 600; break-after: avoid; }
+.upper .name { font-size: 9.5pt; font-weight: 480; }
+.upper .owner, .upper .timing { font-size: 9pt; color: #41544a; }
+.upper .timing { grid-column: 2; }
+table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 col.owner { width: 27%; } col.timing { width: 19%; }
 thead { display: table-header-group; }
-thead th { padding: 2.4mm 1mm 1.2mm; text-align: left; color: #526571; border-bottom: 1px solid #dce5e7; font-size: 8.6pt; font-weight: 600; }
 tr { break-inside: avoid; }
-th, td { text-align: left; vertical-align: top; }
-tbody th, tbody td { padding: 1.1mm 1mm; border-bottom: 1px solid #eef2f0; }
-tbody th { color: #203541; font-size: 10.2pt; font-weight: 600; }
-tbody td { color: #526571; font-size: 9.5pt; }
-tbody.group_head th { padding: 2mm 0 .9mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; }
-tbody.group_head tr, .bundle_head, .task_head { break-after: avoid; }
-.bundle_head th { padding-bottom: 1mm; border-bottom: 0; }
-.bundle_head b { font-weight: 600; }
-.bundle_head small { display: block; margin-top: .5mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
-.task_head th { padding: 1.4mm 1mm .6mm 5mm; border-bottom: 0; color: #215f4c; font-size: 8.8pt; font-weight: 600; }
-.task_head small { margin-left: 2mm; color: #526571; font-size: 8.6pt; font-weight: 400; }
-tr.sub th, tr.sub td { padding-top: .75mm; padding-bottom: .75mm; }
-tr.sub th { padding-left: 5mm; font-size: 9.8pt; font-weight: 500; }
-tr.sub th::before { content: "· "; color: #526571; }
-.upper .group_title { margin: 0; padding: 2mm 0 .9mm; border-bottom: 1px solid #dce5e7; color: #526571; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
-.upper .bundle_head { margin: 0; padding: 1.1mm 1mm 1mm; color: #203541; font-size: 10.2pt; break-after: avoid; }
-.upper .task_head { margin: 0; padding: 1.4mm 1mm .6mm 5mm; color: #215f4c; font-size: 8.8pt; font-weight: 600; }
-.upper .lines { margin: 0; padding: 0; list-style: none; }
-.upper .lines li { padding: .75mm 1mm .75mm 5mm; border-bottom: 1px solid #eef2f0; break-inside: avoid; }
-.upper .lines.single li { padding: 1.1mm 1mm; }
-.upper .name { display: block; color: #203541; font-size: 9.8pt; font-weight: 600; }
-.upper .lines:not(.single) .name::before { content: "· "; color: #526571; font-weight: 400; }
-.upper .lines.single .name { font-size: 10.2pt; }
-.upper .owner { display: block; margin-top: .2mm; color: #526571; font-size: 8.8pt; }
-.upper .lines:not(.single) .owner { padding-left: 2.3mm; }
-.upper .timing { display: block; color: #526571; font-size: 8.8pt; }
-.upper .lines:not(.single) .timing { padding-left: 2.3mm; }
-.upper .bundle_timing { margin: -.6mm 0 0; padding: 0 1mm .6mm; color: #526571; font-size: 8.8pt; break-after: avoid; }
-.upper + table thead th { padding-top: 3mm; }
-.checks { margin-top: 2mm; }
-.checks h2 { margin: 0; padding: 0 0 1.2mm; border-bottom: 1px solid #dce5e7; color: #8a5312; font-size: 9.9pt; font-weight: 600; break-after: avoid; }
-.checks p { margin: 1.2mm 0 .4mm; color: #526571; font-size: 8.6pt; break-after: avoid; }
+th, td { padding: .8mm 2.2mm; border-bottom: .5pt solid #d5e0d9; text-align: left; vertical-align: top; }
+tr > :first-child { border-left: .5pt solid #d5e0d9; }
+tr > :last-child { border-right: .5pt solid #d5e0d9; }
+thead th { border-top: .5pt solid #d5e0d9; color: #21684f; background: #e9f5ee; font-size: 8.6pt; font-weight: 600; }
+thead th:first-child { border-top-left-radius: 1.6mm; }
+thead th:last-child { border-top-right-radius: 1.6mm; }
+tbody:last-child tr:last-child > :first-child { border-bottom-left-radius: 1.6mm; }
+tbody:last-child tr:last-child > :last-child { border-bottom-right-radius: 1.6mm; }
+tbody.single:nth-of-type(even) tr, tr.sub:nth-child(odd) { background: #f5f8f6; }
+tbody th { font-size: 9.6pt; font-weight: 480; }
+tbody td { font-size: 9.2pt; color: #394e43; }
+.bundle_head, .task_head { break-after: avoid; }
+.bundle_head th { background: #f0f7f2; }
+.timing_note { margin: .8mm 0 0; font-size: 8.5pt; text-align: right; color: #52645b; break-before: avoid; }
+.checks p { margin: 0 0 .7mm; font-size: 8.5pt; color: #53615a; break-after: avoid; }
 .checks ul { margin: 0; padding: 0; list-style: none; }
-.checks li { padding: 1.2mm 0 1.2mm 4mm; border-bottom: 1px solid #eef2f0; text-indent: -4mm; font-size: 9.8pt; break-inside: avoid; }
+.checks li { padding: .65mm 1mm; border-bottom: .5pt solid #d5e0d9; font-size: 9.3pt; break-inside: avoid; }
 .checks li::before { content: "· "; color: #8a5312; }
-.checks .official { text-indent: 0; }
-.checks small { color: #526571; font-size: 8.8pt; }
+.checks small { color: #52645b; font-size: 8.7pt; }
+/* 서류와 확인 업무를 함께 담는 묶음은 긴 서류명에 더 많은 폭을 배정한다. */
+.page_frame:has([data-export-task]) .meta h1 { margin-block: 6.4mm 4.2mm; }
+.page_frame:has([data-export-task]) .history { margin-bottom: 5.2mm; font-size: 12pt; }
+.page_frame:has([data-export-task]) .facts :is(dt, dd) { padding-block: 2mm; }
+.sheet:has([data-export-task]) { margin-inline: -3mm; line-height: 1.25; }
+.sheet:has([data-export-task]) .upper .lines li { grid-template-columns: 2.22fr 1fr; padding-block: .45mm; }
+.sheet:has([data-export-task]) .group_title { margin-block: 2.4mm 1mm; }
+.sheet:has([data-export-task]) th, .sheet:has([data-export-task]) td { padding-block: .52mm; }
+
 `;
 
-// 머리말 첫 줄(2026-12-10): 저장 이력의 국가명 + ‘수출 준비 체크리스트’. 둘째 줄은 제품명(라벨 없이 가장 크게).
+// 저장 이력의 국가명으로 문서 제목을 만든다.
 //   머리말과 PDF 기본 파일 이름은 같은 문서명(print_label)을 쓴다.
 const print_country = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
   snapshot?.country?.name?.trim() || country_name(summary.country);
 export const print_heading = (summary: Pick<ResultSummary, "country">, snapshot?: Pick<ReviewSnapshot, "country">) =>
   `${print_country(summary, snapshot)} ${print_label}`;
-
-// 머리말 첫 줄 국기(2026-12-10): 외부 요청 없는 인라인 SVG(3:2, 너비 14pt), 장식이라 읽기·검색 대상에서 뺀다(aria-hidden, 글자 없음).
-//   흰 부분이 종이와 구분되도록 옅은 테두리. 모르는 국가는 국기 없이 국가명만.
-const star = (cx: number, cy: number, r: number, turn = 0) => Array.from({ length: 10 }, (_, i) => {
-  const angle = turn - Math.PI / 2 + (i * Math.PI) / 5;
-  const radius = i % 2 ? r * 0.382 : r;
-  return `${(cx + radius * Math.cos(angle)).toFixed(2)},${(cy + radius * Math.sin(angle)).toFixed(2)}`;
-}).join(" ");
-const sg_stars = Array.from({ length: 5 }, (_, i) => {
-  const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
-  return `<polygon fill="#fff" points="${star(10.6 + 1.85 * Math.cos(angle), 5 + 1.85 * Math.sin(angle), 0.78)}"/>`;
-}).join("");
-const flag_body: Record<string, string> = {
-  sg: `<rect width="30" height="10" fill="#ef3340"/><rect y="10" width="30" height="10" fill="#fff"/><circle cx="7.4" cy="5" r="3.9" fill="#fff"/><circle cx="8.9" cy="5" r="3.6" fill="#ef3340"/>${sg_stars}`,
-  fr: `<rect width="10" height="20" fill="#000091"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#e1000f"/>`,
-};
-export function print_flag(code: string) {
-  const body = flag_body[code.toLowerCase()];
-  return body ? `<svg class="flag" data-print-flag="${esc(code.toLowerCase())}" viewBox="0 0 30 20" width="14pt" height="9.33pt" aria-hidden="true" focusable="false">${body}<rect x=".25" y=".25" width="29.5" height="19.5" fill="none" stroke="#c9d3d6" stroke-width=".5"/></svg>` : "";
-}
 
 // 인쇄 문서(순수 함수, 시험 가능). font.css: 규제 탭의 Pretendard 글꼴 선언(@font-face), base_href: 글꼴 주소 기준(화면 페이지 주소).
 export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; base_href?: string } = {}) {
@@ -299,15 +271,20 @@ export function history_print_html(summary: ResultSummary, snapshot: ReviewSnaps
 <h2 class="group_title">${esc(section.title)}</h2>
 ${section.items.map((item) => list_item_html(item, snapshot.country.code.toLowerCase() === "sg")).join("\n")}
 </section>`).join("\n");
-  const body = table.map((section) => `<tbody class="group_head"><tr><th colspan="3" scope="rowgroup">${esc(section.title)}</th></tr></tbody>
-${section.items.map(item_html).join("\n")}`).join("\n");
+  const body = table.map((section) => `<section class="table_section">
+<h2 class="group_title">${esc(section.title)}</h2>
+<table data-export-table>
+<colgroup><col><col class="owner"><col class="timing"></colgroup>
+<thead><tr><th scope="col">준비할 서류</th><th scope="col">담당자</th><th scope="col">준비 시점</th></tr></thead>
+${section.items.map(item_html).join("\n")}
+</table></section>`).join("\n");
   // 표의 ‘준비 시점’ 열에 ‘—’(저장된 값 없음)가 한 줄이라도 있으면 표 바로 아래에 뜻을 한 번만 적는다(문서 전체 1회).
   //   프랑스 위쪽 목록에는 준비 시점 열이 없으므로 세지 않는다.
   const missing_timing = table.some((section) => section.items.some((item) =>
     item.kind === "line" ? item.line.timing === none : [...item.docs, ...item.tasks].some((line) => line.timing === none)));
   const timing_note = missing_timing ? `<p class="timing_note" data-print-timing-note>${none} 개별 준비 시점 미기록</p>` : "";
   const checks = list.checks.length ? `<section class="checks" data-export-checks>
-<h2>적용 여부 확인 필요</h2>
+<h2 class="group_title">적용 여부 확인 필요</h2>
 <p>아직 적용 여부가 정해지지 않아 위 목록에 넣지 않았습니다. 확인 결과에 따라 준비할 서류가 늘 수 있습니다.</p>
 <ul>${list.checks.map((check) => `<li data-export-check="${esc(check.key)}">${esc(check.name)}${tag(check.official)} <small>· 확인 · ${esc(check.owner)}${check.why ? ` · ${esc(check.why)}` : ""}</small></li>`).join("")}</ul>
 </section>` : "";
@@ -318,26 +295,24 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 <body data-print-kind="export_list">
 <div class="page_frame" data-print-frame>
 <header class="meta" data-print-meta>
-  <p class="kicker" data-print-title>${print_flag(snapshot.country?.code || summary.country)}<span><b class="country">${esc(print_country(summary, snapshot))}</b> ${print_label}</span></p>
-  <h1 data-print-product>${esc(summary.product_name)}</h1>
-  <dl class="facts history"><div><dt>이력 제목</dt><dd data-print-history-title>${esc(title_of(summary))}</dd></div></dl>
-  <dl class="facts dates">
+  <div class="running">E:YUM / HYEYUM<span>식품 규제 · ${esc(print_country(summary, snapshot))}</span></div>
+  <h1 data-print-title>${esc(print_heading(summary, snapshot))}</h1>
+  ${brand_logo}
+  <p class="history"><b data-print-product>${esc(summary.product_name)}</b> · <span data-print-history-title>${esc(title_of(summary))}</span></p>
+  <dl class="facts">
+    <div><dt>검토 제품</dt><dd>${esc(summary.product_name)}</dd></div>
     <div><dt>저장 일시</dt><dd data-print-date>${esc(saved_datetime(summary.saved_at))}</dd></div>
     <div><dt>규칙 확인일(저장 당시)</dt><dd data-print-rule-date>${esc(snapshot_rule_checked_on(snapshot))}</dd></div>
   </dl>
 </header>
 <div class="sheet" data-print-sheet>
 <p class="note" data-print-official>${esc(list.official_note)}</p>
-${upper_html ? `${upper_html}\n` : ""}<table data-export-table>
-<colgroup><col><col class="owner"><col class="timing"></colgroup>
-<thead><tr><th scope="col">준비할 서류</th><th scope="col">담당자</th><th scope="col">준비 시점</th></tr></thead>
+${upper_html}
 ${body}
-</table>
 ${timing_note}
 ${checks}
 </div>
 </div>
-${brand_logo}
 </body></html>`;
 }
 

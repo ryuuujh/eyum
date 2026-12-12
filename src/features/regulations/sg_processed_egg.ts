@@ -17,7 +17,7 @@
 //   - 서류명·준비 주체·시점·종류(제출/준비)·출처는 규칙 데이터에서 가져온다. 원문에 없는 함량 기준은 쓰지 않는다.
 import { conflict_follow_up, conflict_note, type Answers, type Applicability, type FollowUp, type ReviewProduct } from "./screening";
 import { build_fact_sheet, fact_value, product_target, target_of } from "./sg_rule_engine";
-import { sg_rule, sg_sources } from "./sg_rules";
+import { sg_rule, sg_reference_for, type RuleSource } from "./sg_rules";
 import { ready_targets } from "./part_identity";
 import type { SfaDocument } from "./sfa_meat_fat";
 
@@ -29,8 +29,7 @@ export type SgEggFinding = {
   documents: SfaDocument[]; present: string[]; approval?: string;
 };
 
-const rule = () => sg_rule("sg_processed_egg")!;
-const approved = sg_sources.sfa_approved_countries;
+
 
 // 완제품 제조국(제품 관리 ‘확인됨’ 값)으로 본 생산국. 한국 전용 안내는 korea일 때만 붙인다.
 export type EggOrigin = { kind: "korea" | "other" | "unknown"; value?: string };
@@ -40,7 +39,7 @@ export function egg_origin(product: Pick<ReviewProduct, "made_in">): EggOrigin {
   if (!value) return { kind: "unknown" };
   return /^(대한민국|한국|남한|korea|republic of korea|south korea|kr|kor)$/i.test(value) ? { kind: "korea", value } : { kind: "other", value };
 }
-function origin_note(origin: EggOrigin, column: "processed" | "salted") {
+function origin_note(origin: EggOrigin, column: "processed" | "salted", approved: RuleSource) {
   if (origin.kind === "korea") {
     return column === "processed"
       ? `SFA 승인 수출국 목록(${approved.page_updated_on} 갱신)에서 한국 가공란 열이 ‘A1’(최소 열처리 조건)로 읽힘 · 열 정렬은 원본 대조 전 · 현지 수입자/SFA 확인 필요`
@@ -52,6 +51,8 @@ function origin_note(origin: EggOrigin, column: "processed" | "salted") {
 }
 
 export function sg_processed_egg_finding(product: ReviewProduct, answers: Answers): SgEggFinding {
+  const reference = sg_reference_for(product);
+  const approved = reference.sources.sfa_approved_countries;
   if (!product.parts.length) {
     return { status: "판정 대기", wait_kind: "info", title: "구성품 정보 필요", documents: [], present: [],
       reason: "등록된 구성품이 없어 달걀 원료와 그 형태를 판단할 수 없습니다.",
@@ -137,14 +138,14 @@ export function sg_processed_egg_finding(product: ReviewProduct, answers: Answer
   // 여기부터 egg_form이 있으면 독립 품목(unit yes) 또는 아직 미답(unit undefined)이다.
   if (item_form.length && unit === "yes") {
     const names = item_form.join(", ");
-    const official: FollowUp[] = preserved.length ? [{ owner: "현지 수입자", action: `${preserved.join(", ")}의 염장·보존 달걀은 승인 수출국 목록의 별도 열이에요. ${origin_note(origin, "salted")}. 수입 가능 여부를 SFA에 먼저 확인하세요.` }] : [];
+    const official: FollowUp[] = preserved.length ? [{ owner: "현지 수입자", action: `${preserved.join(", ")}의 염장·보존 달걀은 승인 수출국 목록의 별도 열이에요. ${origin_note(origin, "salted", approved)}. 수입 가능 여부를 SFA에 먼저 확인하세요.` }] : [];
     const origin_task: FollowUp = origin.kind === "korea"
-      ? { owner: "현지 수입자", action: `위생증명서 등 요건을 갖춘 뒤 선적별 수입허가(TradeNet)를 신청하세요. ${origin_note(origin, "processed")}.` }
-      : { owner: "수출 담당자·현지 수입자", action: `위생증명서 등 요건을 갖춘 뒤 선적별 수입허가(TradeNet)를 신청하세요. ${origin_note(origin, "processed")}.` };
+      ? { owner: "현지 수입자", action: `위생증명서 등 요건을 갖춘 뒤 선적별 수입허가(TradeNet)를 신청하세요. ${origin_note(origin, "processed", approved)}.` }
+      : { owner: "수출 담당자·현지 수입자", action: `위생증명서 등 요건을 갖춘 뒤 선적별 수입허가(TradeNet)를 신청하세요. ${origin_note(origin, "processed", approved)}.` };
     return {
       status: "필수", title: "가공란 위생증명서 제출 · 승인 시설·표시 준비", present: item_form,
-      documents: rule().documents.map((doc) => ({ id: doc.id, kind: doc.kind ?? "submit", name: doc.name, owner: doc.owner, timing: doc.timing,
-        reference: doc.id === "egg_accredited_source" ? origin_note(origin, "processed") : undefined,
+      documents: sg_rule("sg_processed_egg", reference)!.documents.map((doc) => ({ id: doc.id, kind: doc.kind ?? "submit", name: doc.name, owner: doc.owner, timing: doc.timing,
+        reference: doc.id === "egg_accredited_source" ? origin_note(origin, "processed", approved) : undefined,
         // 위생증명서·승인 시설 확인은 달걀 자체 형태 구성품에 대한 서류다. 표시 요건 확인은 제품 단위로 둔다.
         ...(doc.id === "egg_health_certificate" || doc.id === "egg_accredited_source" ? { targets: ready_targets(product, item_form_parts) } : {}) })),
       approval: "SFA 승인 시설 등록·위생증명서 발급 · 아직 확인되지 않음 (수출국 관할 당국·SFA 확인 전)",
@@ -160,8 +161,8 @@ export function sg_processed_egg_finding(product: ReviewProduct, answers: Answer
   if (preserved.length && unit === "yes") {
     return {
       status: "판정 대기", wait_kind: "official", title: "염장·보존 달걀 · 수입 가능 여부 현지 수입자/SFA 확인 필요", present: preserved, documents: [],
-      reason: `${preserved.join(", ")}에 염장·보존 달걀이 들어가고 독립 품목으로 수입한다고 확인했습니다. SFA 분류표는 염장·보존 달걀도 가공란으로 들지만, 승인 수출국 목록은 염장·보존 달걀을 별도 열로 나눕니다(${origin_note(origin, "salted")}). 수입 가능 여부와 필요한 서류를 현지 수입자를 통해 SFA에 확인해야 합니다.${later}`,
-      follow_ups: [{ owner: "현지 수입자", action: `${preserved.join(", ")}의 염장·보존 달걀 수입 가능 여부를 SFA에 먼저 확인하세요. ${origin_note(origin, "salted")}.` }, ...pending, ...mixed_note],
+      reason: `${preserved.join(", ")}에 염장·보존 달걀이 들어가고 독립 품목으로 수입한다고 확인했습니다. SFA 분류표는 염장·보존 달걀도 가공란으로 들지만, 승인 수출국 목록은 염장·보존 달걀을 별도 열로 나눕니다(${origin_note(origin, "salted", approved)}). 수입 가능 여부와 필요한 서류를 현지 수입자를 통해 SFA에 확인해야 합니다.${later}`,
+      follow_ups: [{ owner: "현지 수입자", action: `${preserved.join(", ")}의 염장·보존 달걀 수입 가능 여부를 SFA에 먼저 확인하세요. ${origin_note(origin, "salted", approved)}.` }, ...pending, ...mixed_note],
     };
   }
   if (pending.length) {

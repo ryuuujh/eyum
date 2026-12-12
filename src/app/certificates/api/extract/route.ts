@@ -17,8 +17,8 @@ export async function POST(request: Request) {
   const file = form.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "파일이 없습니다." }, { status: 400 });
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const problem = check_file(file.name, file.size, bytes.subarray(0, 16));
+  const problem = check_file(file.name, file.size, bytes.subarray(0, 16), true);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-  const result = await extract_original(bytes, mime_for(file.name)!);
+  const result = await extract_original(bytes, mime_for(file.name, true)!);
   return NextResponse.json(result);
 }

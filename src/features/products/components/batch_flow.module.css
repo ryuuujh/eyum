@@ -87,3 +87,98 @@
     background: white;
   }
 }
+
+/* 12/9 채채: '자료마다 값이 다릅니다' 고르는 화면. 항목 이름 칸은 좁게, 값 카드는 한 줄에 하나씩 길게(줄바꿈 적게) */
+.pick_list {
+  margin: 0;
+  border-top: 1px solid #e2e8f0;
+}
+
+.pick_row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 7.5rem) minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.pick_label {
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pick_scope {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #64748b;
+}
+
+.pick_options {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.pick_option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.pick_option[data-on='true'] {
+  border-color: #185b48;
+  background: #eef6f2;
+}
+
+/* 보류: 추천처럼 보이지 않게 점선 · 회색 */
+.pick_option[data-keep='true'] {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: 0.8125rem;
+  border-style: dashed;
+  background: transparent;
+  color: #64748b;
+}
+
+.pick_option[data-keep='true'][data-on='true'] {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.pick_value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.pick_file {
+  max-width: 16rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: #64748b;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pick_row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pick_option {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .pick_file {
+    grid-column: 2;
+    max-width: none;
+  }
+}

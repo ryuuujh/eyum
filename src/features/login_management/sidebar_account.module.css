@@ -1,0 +1,309 @@
+/* 사이드바 계정 줄과 계정 메뉴 (12/11 캔버스 '계정 메뉴' 시안). 색은 앱 공통 변수(globals.css)를 쓴다. */
+.account {
+  min-width: 0;
+}
+
+.trigger, .guest {
+  display: flex;
+  align-items: center;
+  gap: var(--space_2);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .375rem;
+  border: 0;
+  border-radius: var(--radius_control);
+  background: transparent;
+  color: var(--color_text);
+  text-align: left;
+}
+
+.trigger {
+  cursor: pointer;
+}
+
+.trigger:hover, .trigger[aria-expanded="true"] {
+  background: var(--color_background);
+}
+
+.avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--color_primary_tint);
+  color: var(--color_primary);
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.avatar[data-large] {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.avatar[data-guest] {
+  background: var(--color_background);
+  color: var(--color_muted);
+}
+
+.avatar svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.text > *, .name_line > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name_line {
+  display: flex;
+  align-items: baseline;
+  gap: .3125rem;
+  min-width: 0;
+  font-size: .875rem;
+}
+
+.name_line > strong {
+  font-weight: 700;
+}
+
+/* 직급: 이름 옆에 이름보다 조금 작게 */
+.position {
+  flex: 0 0 auto;
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.detail {
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  width: .875rem;
+  height: .875rem;
+  color: var(--color_muted);
+}
+
+/* 접힌 사이드바: 아바타만 가운데에 */
+:global(.sidebar:has(.sidebar_toggle[aria-expanded="false"])) :is(.trigger, .guest) {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.menu {
+  position: fixed;
+  z-index: 60;
+  width: 13.5rem;
+  max-width: calc(100vw - 1rem);
+  padding: var(--space_2);
+  border-radius: .875rem;
+  background: var(--color_surface);
+  box-shadow: 0 12px 32px rgb(24 42 69 / 16%), 0 0 0 1px var(--color_border);
+  color: var(--color_text);
+  font-size: .875rem;
+}
+
+.menu_head {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: var(--space_2) .625rem .625rem;
+}
+
+.menu_line {
+  height: 1px;
+  margin: .25rem;
+  border: 0;
+  background: var(--color_border);
+}
+
+.menu_item {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 .625rem;
+  border: 0;
+  border-radius: var(--space_2);
+  background: transparent;
+  color: var(--color_text);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu_item:hover, .menu_item:focus-visible {
+  background: var(--color_background);
+}
+
+.menu_item:focus-visible {
+  outline-offset: -2px;
+}
+
+.menu_item:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.menu_item svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color_muted);
+}
+
+.menu_error {
+  margin: .25rem .625rem;
+  color: #9a3029;
+  font-size: var(--text_label);
+}
+
+/* 비밀번호 바꾸기 팝업 */
+.dialog {
+  width: min(25rem, calc(100vw - 2rem));
+  padding: var(--space_6);
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--color_surface);
+  color: var(--color_text);
+  box-shadow: 0 24px 64px rgb(24 42 69 / 24%);
+}
+
+.dialog::backdrop {
+  background: rgb(24 42 69 / 36%);
+}
+
+.dialog_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_3);
+  margin-bottom: var(--space_5);
+}
+
+.dialog_head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.dialog_close {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--space_2);
+  background: transparent;
+  color: var(--color_muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dialog_close:hover {
+  background: var(--color_background);
+  color: var(--color_text);
+}
+
+.dialog_form {
+  display: grid;
+  gap: var(--space_4);
+}
+
+.field {
+  display: grid;
+  gap: .375rem;
+  font-size: var(--text_label);
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  height: 2.875rem;
+  padding: 0 .875rem;
+  border: 1px solid transparent;
+  border-radius: .75rem;
+  background: var(--color_background);
+  color: var(--color_text);
+  font-size: var(--text_body);
+  font-weight: 400;
+}
+
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--color_primary);
+  box-shadow: 0 0 0 3px var(--color_primary_tint);
+}
+
+.field_hint {
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.dialog_error {
+  margin: 0;
+  padding: .625rem .875rem;
+  border-radius: .75rem;
+  background: #fcecec;
+  color: #8e3b31;
+  font-size: var(--text_label);
+  font-weight: 500;
+}
+
+.dialog_done {
+  margin: 0;
+  font-size: var(--text_body);
+}
+
+.dialog_actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space_2);
+  margin-top: var(--space_2);
+}
+
+.button, .button_soft {
+  min-height: 2.5rem;
+  padding: 0 1.125rem;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button {
+  background: var(--color_primary);
+  color: var(--color_surface);
+}
+
+.button_soft {
+  background: var(--color_background);
+  color: var(--color_text);
+}
+
+.button:disabled, .button_soft:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.hidden_field {
+  display: none;
+}

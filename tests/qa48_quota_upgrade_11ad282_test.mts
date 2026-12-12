@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {fresh_store} from "@/features/export_documents/defaults";
+import {load_store, save_store, STORE_KEY, owner_store_key} from "@/features/export_documents/storage";
+const rows=new Map();
+let budget=Infinity;
+const used=()=>Array.from(rows.entries()).reduce((sum,[k,v])=>sum+k.length+v.length,0);
+const local={getItem:k=>rows.get(k)??null,setItem(k,v){const before=rows.get(k);rows.set(k,String(v));if(used()<=budget)return;if(before===undefined)rows.delete(k);else rows.set(k,before);throw new DOMException("Full","QuotaExceededError")}};
+globalThis.window={localStorage:local,sessionStorage:{getItem:()=>"1"}};
+const a=fresh_store();a.doc.buyer.company="Original A buyer";
+local.setItem(STORE_KEY,JSON.stringify({...a,owner:"A"}));
+const b=load_store("B");b.doc.buyer.company="B";
+const bOwnerSize=owner_store_key("B").length+JSON.stringify({...b,owner:"B"}).length;
+budget=used()+bOwnerSize+5;
+const ok=save_store(b,"B");
+console.log({ok,commonOwner:JSON.parse(local.getItem(STORE_KEY)).owner,after:load_store("A").doc.buyer.company});
+assert.equal(load_store("A").doc.buyer.company,"Original A buyer");

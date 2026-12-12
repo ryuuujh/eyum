@@ -4,11 +4,11 @@
 //   - 사실 값은 yes / no / unknown(‘확인할게요·모름’도 답이다). 값이 없으면 아직 묻지 않은 사실이다.
 //   - 열린 사실(open fact): 값이 없고 선행 조건(requires)을 만족하는 사실. 이 중 하나를 다음 질문으로 고른다.
 import type { Answers, ReviewProduct } from "./screening";
-import { sg_fact_order, sg_facts, sg_heating_purpose, sg_rules, sg_sources, type FactValue, type RuleFact } from "./sg_rules";
+import { bundled_sg_reference, sg_reference_for, sg_heating_purpose, type SgReference, type FactValue, type RuleFact } from "./sg_rules";
 
 export const product_target = "product";
 export type FactRecord = { fact: string; target: string; value: FactValue; from: "product" | "answer" };
-export type FactSheet = { v: 1; targets: string[]; known: FactRecord[]; heating_scope?: true };
+export type FactSheet = { v: 1; targets: string[]; known: FactRecord[]; heating_scope?: true; sg_reference?: SgReference };
 export type OpenFact = { fact: string; target: string; rule_ids: string[] };
 
 type Part = ReviewProduct["parts"][number];
@@ -17,7 +17,8 @@ export const target_of = (index: number) => `c${index + 1}`;
 const fact_values: FactValue[] = ["yes", "no", "unknown"];
 
 // 화면 질문 ID ↔ (사실, 대상). 구성품 동물성 원료는 공통 질문 ID(animal_<구성품>)를 그대로 쓴다(프랑스와 같은 답).
-export function fact_question_id(product: Pick<ReviewProduct, "parts">, fact_id: string, target: string): string | null {
+export function fact_question_id(product: Pick<ReviewProduct, "parts" | "sg_reference">, fact_id: string, target: string): string | null {
+  const sg_facts = sg_reference_for(product).facts;
   const fact = sg_facts[fact_id];
   if (!fact) return null;
   if (fact.scope === "product") return target === product_target ? fact.question_kind : null;
@@ -26,7 +27,8 @@ export function fact_question_id(product: Pick<ReviewProduct, "parts">, fact_id:
   const part = product.parts[index];
   return fact.question_kind === "animal" ? part.question_id : `${fact.question_kind}_${part_no(part)}`;
 }
-export function question_fact(product: Pick<ReviewProduct, "parts">, id: string): { fact: string; target: string } | null {
+export function question_fact(product: Pick<ReviewProduct, "parts" | "sg_reference">, id: string): { fact: string; target: string } | null {
+  const sg_facts = sg_reference_for(product).facts;
   for (const fact of Object.values(sg_facts)) {
     if (fact.scope === "product") { if (id === fact.question_kind) return { fact: fact.id, target: product_target }; continue; }
     const index = product.parts.findIndex((_, at) => fact_question_id(product, fact.id, target_of(at)) === id);
@@ -35,7 +37,7 @@ export function question_fact(product: Pick<ReviewProduct, "parts">, id: string)
   return null;
 }
 // 싱가포르 규칙의 질문인지(공통 동물성 원료 질문 포함)
-export function is_sg_rule_question(product: Pick<ReviewProduct, "parts">, id: string) {
+export function is_sg_rule_question(product: Pick<ReviewProduct, "parts" | "sg_reference">, id: string) {
   return question_fact(product, id) !== null;
 }
 
@@ -54,12 +56,13 @@ export function product_fact(part: Part, fact_id: string): FactValue | undefined
 }
 
 // 이 검토의 최초 구현 범위다. 식품유형은 질문을 열 뿐, 섭취 전 가열 목적을 알려주지는 않는다.
-export function heating_purpose_applies(product: Pick<ReviewProduct, "parts">) {
+export function heating_purpose_applies(product: Pick<ReviewProduct, "parts" | "sg_reference">) {
   return product.parts.some((part) => part.food_type_kr === "떡류");
 }
 
 // 화면의 제품·답 → 사실표. 제품 관리 값이 있으면 답보다 우선한다.
-export function build_fact_sheet(product: Pick<ReviewProduct, "parts">, answers: Answers): FactSheet {
+export function build_fact_sheet(product: Pick<ReviewProduct, "parts" | "sg_reference">, answers: Answers): FactSheet {
+  const sg_facts = sg_reference_for(product).facts;
   const known: FactRecord[] = [];
   const heating_scope = heating_purpose_applies(product);
   const add = (fact: string, target: string, value: unknown, from: FactRecord["from"]) => {
@@ -78,7 +81,7 @@ export function build_fact_sheet(product: Pick<ReviewProduct, "parts">, answers:
     if (fact.id === sg_heating_purpose && !heating_scope) continue;
     if (fact.scope === "product") add(fact.id, product_target, answers[fact.question_kind], "answer");
   }
-  return { v: 1, targets: product.parts.map((_, index) => target_of(index)), known, ...(heating_scope && { heating_scope: true }) };
+  return { ...(product.sg_reference && { sg_reference: product.sg_reference }), v: 1, targets: product.parts.map((_, index) => target_of(index)), known, ...(heating_scope && { heating_scope: true }) };
 }
 
 const key = (fact: string, target: string) => `${fact}@${target}`;
@@ -90,37 +93,39 @@ function askable(fact: RuleFact, target: string, sheet: FactSheet, known: Map<st
   if (fact.id === sg_heating_purpose) return target === product_target && sheet.heating_scope === true;
   const need = fact.requires;
   if (!need) return true;
-  const parent = sg_facts[need.fact];
+  const parent = sg_reference_for(sheet).facts[need.fact];
   const targets = need.any ? sheet.targets : [target];
   return targets.some((item) => known.get(key(need.fact, item)) === need.value && askable(parent, item, sheet, known));
 }
 // 지금 물을 수 있는 사실인지(답했는지와 무관). 화면 질문 목록이 이 조건으로 질문을 넣는다.
 export function is_askable(sheet: FactSheet, fact_id: string, target: string) {
-  const fact = sg_facts[fact_id];
+  const fact = sg_reference_for(sheet).facts[fact_id];
   return !!fact && askable(fact, target, sheet, values(sheet));
 }
 // 지금 유효한 사실 값(선행 조건이 깨진 값은 쓰지 않는다)
 export function fact_value(sheet: FactSheet, fact_id: string, target: string): FactValue | undefined {
   const known = values(sheet);
-  const fact = sg_facts[fact_id];
+  const fact = sg_reference_for(sheet).facts[fact_id];
   return fact && askable(fact, target, sheet, known) ? known.get(key(fact_id, target)) : undefined;
 }
 
-const rules_of = (fact_id: string) => sg_rules.filter((rule) => rule.facts.includes(fact_id)).map((rule) => rule.id);
+const rules_of = (fact_id: string, rules: SgReference["rules"]) => rules.filter((rule) => rule.facts.includes(fact_id)).map((rule) => rule.id);
 
 // 열린 사실(묻는 순서): 구성품마다 사실 순서대로, 완제품 사실은 맨 끝. 화면의 싱가포르 질문 목록과 같은 순서다.
 export function open_facts(sheet: FactSheet): OpenFact[] {
   const known = values(sheet);
+  const { rules, facts: sg_facts } = sg_reference_for(sheet);
+  const sg_fact_order = [...new Set(rules.flatMap(rule => rule.facts))];
   const open: OpenFact[] = [];
   const component = sg_fact_order.filter((id) => sg_facts[id].scope === "component");
   const product = sg_fact_order.filter((id) => sg_facts[id].scope === "product");
   for (const target of sheet.targets) {
     for (const id of component) {
-      if (!known.has(key(id, target)) && askable(sg_facts[id], target, sheet, known)) open.push({ fact: id, target, rule_ids: rules_of(id) });
+      if (!known.has(key(id, target)) && askable(sg_facts[id], target, sheet, known)) open.push({ fact: id, target, rule_ids: rules_of(id, rules) });
     }
   }
   for (const id of product) {
-    if (!known.has(key(id, product_target)) && askable(sg_facts[id], product_target, sheet, known)) open.push({ fact: id, target: product_target, rule_ids: rules_of(id) });
+    if (!known.has(key(id, product_target)) && askable(sg_facts[id], product_target, sheet, known)) open.push({ fact: id, target: product_target, rule_ids: rules_of(id, rules) });
   }
   return open;
 }
@@ -131,7 +136,7 @@ export function only_heating_question(open: OpenFact[]) {
 // 관련 규칙 후보: 열린 사실을 가진 규칙
 export function candidate_rules(sheet: FactSheet): string[] {
   const ids = new Set(open_facts(sheet).flatMap((item) => item.rule_ids));
-  return sg_rules.filter((rule) => ids.has(rule.id)).map((rule) => rule.id);
+  return sg_reference_for(sheet).rules.filter((rule) => ids.has(rule.id)).map((rule) => rule.id);
 }
 
 // 모델 응답이 없거나 검사를 통과하지 못했을 때의 기본 선택: 첫 열린 사실, 그 사실을 가진 첫 규칙과 첫 출처, 기본 질문.
@@ -140,6 +145,7 @@ export type QuestionPick = { rule_id: string; source_id: string; fact_id: string
 export function default_pick(sheet: FactSheet): QuestionPick | null {
   const first = open_facts(sheet)[0];
   if (!first) return null;
+  const { facts: sg_facts, rules: sg_rules } = sg_reference_for(sheet);
   const fact = sg_facts[first.fact];
   const rule = sg_rules.find((item) => item.id === first.rule_ids[0])!;
   const source_id = fact.source_ids.find((id) => rule.sources.includes(id)) ?? rule.sources[0];
@@ -165,7 +171,8 @@ export const pick_instructions = [
 
 // 열린 사실마다 서버 검증을 통과하는 (규칙, 출처) 쌍. 모델이 규칙과 출처를 따로 맞추다 어긋나 기본 질문으로 떨어지는 일을 줄인다
 // (격리 브라우저에서 발견: 두 규칙에 걸친 동물성 원료 사실에서 다른 규칙의 출처를 고르면 source_mismatch).
-export function rule_source_pairs(item: OpenFact): { rule_id: string; source_id: string }[] {
+export function rule_source_pairs(item: OpenFact, reference = bundled_sg_reference): { rule_id: string; source_id: string }[] {
+  const { facts: sg_facts, rules: sg_rules } = reference;
   const fact = sg_facts[item.fact];
   return item.rule_ids.flatMap((rule_id) => {
     const rule = sg_rules.find((entry) => entry.id === rule_id)!;
@@ -174,6 +181,8 @@ export function rule_source_pairs(item: OpenFact): { rule_id: string; source_id:
 }
 
 export function pick_input(sheet: FactSheet): string {
+  const reference = sg_reference_for(sheet);
+  const { facts: sg_facts, rules: sg_rules, sources: sg_sources } = reference;
   const open = open_facts(sheet);
   const rule_ids = new Set(open.flatMap((item) => item.rule_ids));
   return JSON.stringify({
@@ -184,7 +193,7 @@ export function pick_input(sheet: FactSheet): string {
     })),
     open_facts: open.map((item) => {
       const fact = sg_facts[item.fact];
-      return { fact_id: fact.id, target: item.target, rule_ids: item.rule_ids, choices: rule_source_pairs(item), ask: fact.ask, evidence: fact.evidence,
+      return { fact_id: fact.id, target: item.target, rule_ids: item.rule_ids, choices: rule_source_pairs(item, reference), ask: fact.ask, evidence: fact.evidence,
         source_ids: fact.source_ids, options: fact.options.map((option) => option.label), base_question: model_template(fact), wording: fact.wording.mode };
     }),
     known_facts: sheet.known.filter((item) => fact_value(sheet, item.fact, item.target) !== undefined)
@@ -243,6 +252,7 @@ export function check_question(fact: RuleFact, target: string, value: unknown): 
 //     wording_reason에 거부 이유를 남긴다. 이때 wording은 reviewed라 화면·저장 이력은 ‘기본 문구’로 기록한다(AI 생성 문구가 아님).
 export function check_pick(sheet: FactSheet, raw: unknown): PickCheck {
   if (!raw || typeof raw !== "object") return { ok: false, reason: "not_object" };
+  const { facts: sg_facts, rules: sg_rules } = sg_reference_for(sheet);
   const item = raw as Record<string, unknown>;
   const fact = typeof item.fact_id === "string" ? sg_facts[item.fact_id] : undefined;
   if (!fact) return { ok: false, reason: "unknown_fact" };
@@ -268,7 +278,8 @@ export type PickResult =
   | { status: "ok"; pick: QuestionPick; by: "ai" | "default"; fallback?: string };
 
 // 서버가 받는 사실표 검사(형식·크기). 통과하지 못하면 400.
-export function parse_fact_sheet(value: unknown): FactSheet | null {
+export function parse_fact_sheet(value: unknown, reference?: SgReference): FactSheet | null {
+  const sg_facts = (reference ?? bundled_sg_reference).facts;
   const sheet = value as FactSheet;
   if (!sheet || typeof sheet !== "object" || sheet.v !== 1 || !Array.isArray(sheet.targets) || !Array.isArray(sheet.known)) return null;
   if (sheet.targets.length > 40 || sheet.known.length > 400) return null;
@@ -285,10 +296,10 @@ export function parse_fact_sheet(value: unknown): FactSheet | null {
     if (seen.has(id)) return null;
     seen.add(id);
   }
-  return { v: 1, targets: [...sheet.targets], known: sheet.known.map(({ fact, target, value, from }) => ({ fact, target, value, from })), ...(sheet.heating_scope && { heating_scope: true }) };
+  return { ...(reference && { sg_reference: reference }), v: 1, targets: [...sheet.targets], known: sheet.known.map(({ fact, target, value, from }) => ({ fact, target, value, from })), ...(sheet.heating_scope && { heating_scope: true }) };
 }
 
 // 같은 사실표인지 가르는 키(화면의 제품별 요청 캐시). 사실표만으로 정하며 문장·제품명은 들어가지 않는다.
 export function sheet_signature(sheet: FactSheet) {
-  return `${sheet.targets.length}|${sheet.known.map((item) => `${key(item.fact, item.target)}=${item.value}:${item.from[0]}`).sort().join(",")}${sheet.heating_scope ? "|heating" : ""}`;
+  return `${sheet.sg_reference ? sheet.sg_reference.version + "|" : ""}${sheet.targets.length}|${sheet.known.map((item) => `${key(item.fact, item.target)}=${item.value}:${item.from[0]}`).sort().join(",")}${sheet.heating_scope ? "|heating" : ""}`;
 }

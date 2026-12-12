@@ -98,11 +98,31 @@ export async function launch_browser(port: number) {
       const { data } = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
       return Buffer.from(data, 'base64');
     },
-    async screenshot(): Promise<Buffer> {
-      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+    // 화면 읽기 프로그램이 읽는 이름·역할(Chrome 접근성 트리). selector는 문서에서 하나를 가리켜야 한다.
+    async ax(selector: string): Promise<{ name: string; role: string }> {
+      const { root } = await send('DOM.getDocument', { depth: 0 });
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      if (!nodeId) throw new Error(`없음: ${selector}`);
+      const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+      const node = nodes[0];
+      return { name: node?.name?.value ?? '', role: node?.role?.value ?? '' };
+    },
+    // 실제 마우스 왼쪽 클릭(CSS px, 화면 좌표). 그 자리에 실제로 보이는 요소가 눌린다.
+    async mouse_click(x: number, y: number) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    },
+    // beyond=false: 지금 화면(뷰포트)만 그대로 찍는다(전체 페이지 캡처가 좁은 화면에서 레이아웃을 바꿔 찍히는 일을 피함)
+    async screenshot(beyond = true): Promise<Buffer> {
+      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: beyond });
       return Buffer.from(data, 'base64');
     },
     // 화면의 한 영역(CSS px, 페이지 기준 좌표)만 찍는다. 스크롤 상자 안 요소는 창을 충분히 키워 다 보이게 한 뒤 찍는다.
+    async shot_area(area: { x: number; y: number; width: number; height: number }, scale = 2): Promise<Buffer> {
+      const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { ...area, scale } });
+      return Buffer.from(data, 'base64');
+    },
     // 키보드·입력기로 글자를 넣는 경로(Input.insertText). 초점이 있는 입력칸의 선택 영역에 넣는다.
     insert_text: (text: string) => send('Input.insertText', { text }),
     async until(condition: string, ms = 20000) {

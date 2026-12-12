@@ -6,9 +6,13 @@
 // 초안 하나가 깨져 있어도(형식이 다른 값·빈 칸) 그 한 건만 빼고 나머지는 돌려준다. 이 함수는 오류를 던지지 않는다
 // (오류가 나면 HOME에서 C/I·P/L 작업이 통째로 빠져 보이므로, 12/07 HOME 담당 요청). CI/PL 화면에서 열 수 없는 초안은 HOME에도 띄우지 않는다.
 // 저장소는 읽기만 하고 고치지 않는다.
+// 2026-12-10 저장 권한 공지: 임시 저장은 계정 DB(export_document_drafts, 본인 행만)에 둔다. Supabase 연결 설정이 있으면 HOME 공급자에
+// refresh: refresh_incomplete_work 를 함께 넣는다 → 로그인 계정의 임시 저장만 받아 list_incomplete_work가 돌려준다(로그아웃이면 빈 목록).
+// 연결 설정이 없는 개발 환경은 예전처럼 이 브라우저 저장소에서 읽는다. 저장한 결과(팀 공유)는 완료 문서라 HOME에 띄우지 않는다.
 import type { WorkItem } from "@/features/home/work_items_card";
 import { is_country_code } from "./countries";
-import { parse_draft, raw_drafts } from "./storage";
+import { account_saves } from "./document_saves";
+import { draft_owner, parse_draft, raw_drafts } from "./storage";
 export { draft_owner } from "./storage";
 
 type Obj = Record<string, unknown>;
@@ -79,7 +83,24 @@ function work_item_of(raw: unknown, owner: string): WorkItem | null {
   };
 }
 
-export function list_incomplete_work(owner: string): WorkItem[] {
+// 계정 DB에서 받은 내 임시 저장 (null = 연결 설정이 없어 이 브라우저 저장소에서 읽음)
+let account_items: WorkItem[] | null = null;
+
+/** 로그인 계정의 임시 저장을 DB에서 받아 둔다. 실패하면 오류를 던진다(HOME이 C/I·P/L만 실패로 표시) */
+export async function refresh_incomplete_work(): Promise<void> {
+  const { account_client } = await import("@/features/login_management/account_session");
+  const client = account_client();
+  if (!client) { account_items = null; return; }
+  const { data } = await client.auth.getSession();
+  const user = data.session?.user;
+  if (!user) { account_items = []; return; }   // 로그아웃: 보일 임시 저장 없음
+  const label = draft_owner(user.email);
+  const drafts = await account_saves(client, user.id, label).list_drafts();
+  account_items = drafts.flatMap((d) => { try { return work_item_of(d, label) ?? []; } catch { return []; } });
+}
+
+export function list_incomplete_work(owner: string = draft_owner()): WorkItem[] {
+  if (account_items) return account_items;
   const out: WorkItem[] = [];
   let list: unknown[] = [];
   try { list = raw_drafts(); } catch { return []; }

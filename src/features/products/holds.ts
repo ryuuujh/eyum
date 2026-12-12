@@ -25,6 +25,7 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
   return files.map((f) => {
     const hold: Record<string, string> = {};
     for (const c of f.changes) {
+      if (c.hold) { hold[c.key] = c.hold; continue; }
       if (/^component:[^:]+:nutrition\.[a-z_]+$/.test(c.key) && has_condition(c.value)) { hold[c.key] = COND_HOLD; continue; }
       if (!f.others.length && /^component:[^:]+:nutrition_source$/.test(c.key) && unit_changed.has(comp_id(c.key))) { hold[c.key] = SRC_HOLD; continue; }
       // 이미 있는 구성품의 영양값(component:<id>:nutrition.*)은 그 구성품 자체의 값이라 다른 제품이 같이 적힌 표여도 보류하지 않는다
@@ -40,10 +41,10 @@ export function find_holds(files: { changes: Change[]; others: string[] }[]): Re
 
 export const CONFLICT_HOLD = '다른 파일과 값이 다름: 위에서 값 선택';
 export const PENDING_HOLD = '위에서 제품 먼저 선택';
-export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름 · 적용 제품 확인 필요';
+export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. 구성품 이름과 적용 제품 확인 필요';
 export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 /** 담당자가 '이 제품 자료가 맞아요'로 푼 자료의 값: 미리 체크하지 않고 지금 값 · 새 값 중 사람이 고른다 (12/8 채채) */
-export const TRUST_HOLD = '제품명이 다른 자료: 지금 값 · 새 값 비교 후 체크하면 새 값 적용';
+export const TRUST_HOLD = '제품명이 다른 자료. 지금 값과 새 값을 비교하고 체크하면 새 값 적용';
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 /** 입수 값 뒤에 붙는 낱개 단위 (개 · 팩 · 봉 · 컵 · 입 · EA · pcs …)와 '/ CTN' · '/박스'. 띄어쓰기는 있어도 없어도 됨 (12/8 채채: '16팩 / CTN'이 적용 제외됨) */
@@ -84,7 +85,19 @@ const flavors = (s: string) => [...s.matchAll(/([가-힣]{1,6})맛/g)].map((m) =
 const same_flavor = (a: string[], b: string[]) => a.some((x) => b.some((y) => x.endsWith(y) || y.endsWith(x)));
 
 // trusted: 담당자가 '이 제품 자료가 맞아요'로 푼 파일 (12/8 채채). 제품명 · 맛 검사로 다시 막지 않고, 값이 다르면 충돌로 보여 사람이 고르게 한다
-export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string>; trusted?: boolean }>(xs: T[]): T[] {
+/** 12/10 PR #50 머지 전(정현님): 자료를 다시 정리할 때(구성품 연결 등) 담당자가 체크를 푼 칸은 같은 파일 · 같은 값이면 계속 풀어 둔다 */
+export function keep_unpicks<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; unpicked?: string[] }>(prev: T[] | undefined, next: T[]): T[] {
+  if (!prev?.length) return next;
+  return next.map((it) => {
+    const old = prev.find((p) => p.name === it.name && p.result);
+    if (!old?.unpicked?.length || !it.result) return it;
+    const same = (k: string) => { const a = old.result!.changes.find((c) => c.key === k), b = it.result!.changes.find((c) => c.key === k); return !!a && !!b && comparable_change_value(a) === comparable_change_value(b); };
+    const unpicked = old.unpicked.filter(same);
+    return unpicked.length ? { ...it, unpicked, picked: it.picked.filter((k) => !unpicked.includes(k)) } : it;
+  });
+}
+
+export function enforce_product_name<T extends { name?: string; result?: { changes: Change[] }; picked: string[]; hold: Record<string, string>; trusted?: boolean; unpicked?: string[] }>(xs: T[]): T[] {
   const pick = xs.flatMap((it) => it.result?.changes.filter((c) => /:name_ko$/.test(c.key) && it.picked.includes(c.key)) ?? [])[0];
   const chosen = pick ? compact(pick.value) : null;
   const declared_components = new Set(xs.flatMap((it) => {
@@ -97,19 +110,23 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     const was_out = Object.values(it.hold).some((v) => v === NAME_HOLD || v === PENDING_HOLD || v === FLAVOR_HOLD);
     // 제품을 아직 고르지 않았으면(chosen === null) 'PENDING' 보류는 그대로 둔다
     const hold = Object.fromEntries(Object.entries(it.hold).filter(([, v]) => v !== NAME_HOLD && v !== FLAVOR_HOLD && (chosen === null || v !== PENDING_HOLD)));
+    for (const c of it.result.changes) if (c.hold) hold[c.key] ??= c.hold;   // 자료를 읽을 때 붙은 보류(근거 없음 등)는 어떤 선택으로도 풀리지 않는다
     const nm = it.result.changes.find((c) => /:name_ko$/.test(c.key));
     // 제품명이 없는 구성품 자료: 파일 이름·구성품 이름의 '○○맛'이 고른 제품의 맛과 다르면 다른 제품 구성품일 수 있어 체크하지 않는다
     if (it.trusted) return { it: { ...it, hold, picked: it.picked.filter((k) => !/:name_ko$/.test(k)) }, named_out: false, released: was_out };
     if (chosen !== null && !nm && pick && it.result.changes.length > 0 && it.result.changes.every((c) => c.key.startsWith('component:'))) {
       const mine = flavors(`${it.name ?? ''} ${it.result.changes.map((c) => c.scope).join(' ')}`); const prod = flavors(String(pick.value ?? ''));
-      const unrelated_new_component = it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
+      // 12/9 채채: 새 등록에서 구성 표가 있는 자료가 없으면 모든 구성품이 새 구성품이라 막지 않는다 (구성을 아는 경우에만 그 밖의 새 구성품을 의심)
+      const unrelated_new_component = declared_components.size > 0 && it.result.changes.some((c) => comp_id(c.key).startsWith('new~') && !declared_components.has(comp_id(c.key)));
       if (unrelated_new_component || (mine.length && prod.length && !same_flavor(mine, prod))) {
-        for (const c of it.result.changes) hold[c.key] = FLAVOR_HOLD;
+        for (const c of it.result.changes) hold[c.key] ??= FLAVOR_HOLD;
         return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
       }
     }
     if (chosen === null || !nm || compact(nm.value) === chosen) return { it: { ...it, hold }, named_out: false, released: was_out };
-    for (const c of it.result.changes) hold[c.key] = NAME_HOLD;
+    // 12/10 PR #50 6차(정현님): 두 파일에서 제품을 고르면 처음에 근거가 없어 보류됐던 입수 77팩이 다시 체크됐다 — 제품명 보류가 칸의 원래 보류 이유를 덮어썼다가 풀리면서 사라졌다.
+    //  → 제품명 · 맛 · 제품 선택 대기 보류는 원래 보류가 없는 칸에만 붙인다 (풀려도 원래 보류는 남는다)
+    for (const c of it.result.changes) hold[c.key] ??= NAME_HOLD;
     return { it: { ...it, hold, picked: [] as string[] }, named_out: true, released: false };
   });
   // 제품명이 달라 빠진 파일 때문에 생겼던 '값 충돌'은 사라진다: 남은 파일이 그 칸 하나뿐이면 충돌 표시를 지우고 미리 체크한다
@@ -131,10 +148,13 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
       const sources = left.filter((o) => o.it.result?.changes.some((x) => x.key === c.key));
       const values = new Set(sources.flatMap((o) => o.it.result!.changes.filter((x) => x.key === c.key).map(comparable_change_value)));
       if (values.size <= 1) {
+        // 12/10 PR #50 머지 전(정현님): 충돌이 사라져도 읽을 때 붙은 보류(근거에 없는 77팩 등)는 남긴다
+        if (c.hold) { hold[c.key] = c.hold; continue; }
         delete hold[c.key];
         if (sources[0]?.it === it && !picked.includes(c.key)) picked.push(c.key);
       }
     }
-    return { ...it, hold, picked };
+    // 담당자가 직접 푼 칸은 어떤 계산으로도 다시 체크하지 않는다
+    return { ...it, hold, picked: picked.filter((k) => !(it.unpicked ?? []).includes(k)) };
   });
 }

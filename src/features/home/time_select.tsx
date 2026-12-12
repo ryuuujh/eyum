@@ -1,17 +1,35 @@
 "use client";
 
-// 일정 시간 고르기: 칸을 누르면 30분 단위 시간 목록이 열리고(고른 시간이 가운데) 한 번에 고른다. 직접 입력도 된다 ("14:30", "1430", "오후 3시", "3:15").
+// 2026-12-10 담당자 요청(마지막): 휴대폰 알람 같은 휠 — '오전 | 09 : 30' 세 줄, 가운데 띠에 고른 값을 크게, 위·아래에 앞·뒤 값을 흐리게.
+//   마우스 휠 한 번 = 한 칸(오전·오후 / 1시간 / 5분), 흐린 앞·뒤 값을 누르면 그 값으로, 휠 위에 마우스를 올리고 ↑↓도 그 줄 한 칸.
+//   분은 5분 단위(10:07처럼 다른 분은 칸에 직접 친다 — "1007", "10:07", "오전 10시 7분"). 아래 설명의 '시·분 두 줄 목록'·'오전·오후 세 줄 목록'을 대체한다.
+// 일정 시간 고르기: 칸을 누르면 시·분 두 줄 목록이 열린다(2026-12-10 담당자 요청 — 30분 단위 한 줄 목록 대신, 분까지 골라지고 깔끔하게).
+// 왼쪽 시(오전 0시~오후 11시)를 누르면 값이 바뀌고 목록은 열린 채, 오른쪽 분(5분 단위)을 누르면 값이 정해지고 닫힌다.
+// 직접 입력도 그대로 된다 ("14:30", "1430", "오후 3시", "3:15"). 5분 단위가 아닌 분(예: 10:07)을 치면 분 목록에 그 분이 끼어 보인다.
+// ↑·↓는 5분씩 바꾸고 Enter로 닫는다. Esc는 열기 전(또는 치기 전) 값으로 되돌린다.
 // 브라우저 기본 시간 선택(시·분 휠)은 고르기 어려워서 바꿨다. 값은 그대로 "HH:MM" (24시간)으로 저장한다.
 // 목록은 브라우저 popover(맨 위 층)로 띄워 대화 상자 안에서도 잘리지 않는다.
 // 직접 친 글자는 Enter를 누르거나 칸을 벗어날 때(Tab·다른 곳 클릭·[저장] 클릭) 같은 규칙으로 반영한다(PR #37 리뷰). Enter도 못 알아들은 글자 대신
 // 목록에서 강조한 시간을 고르지 않는다(25:61 → 10:00으로 바뀌던 문제). 못 알아들으면 on_bad_input(true)로 알려 칸 아래 오류를 띄운다. 못 알아들은 글자는 칸에 남기고
 // 값을 비워 저장할 때 시간 오류로 막는다(예전 값이 몰래 저장되지 않게). Esc는 친 글자를 버리고 치기 전 값으로 되돌린다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { place_popup } from "./popup_place";
 
-const step_minutes = 30;
-const list_height = 240;
+const step_minutes = 5;
+/** 휠 한 줄 높이(px) — 앞 · 고른 값 · 뒤 세 줄이 보인다 */
+const wheel_row = 34;
+const panel_height = wheel_row * 3 + 12 + 2; // 위·아래 여백 6px씩 + 테두리 1px씩
+// 창 최소 폭 (보통은 입력 칸 폭에 맞춤, 2026-12-11)
+const panel_width = 200;
+const day_minutes = 24 * 60;
+type WheelColumn = "half" | "hour" | "minute";
+const pad2 = (value: number) => String(value).padStart(2, "0");
+/** 휠의 시 글자: 오전 0시(자정)는 00, 오후 12시(정오)는 12, 그 밖은 1~11 */
+const hour_label = (minutes: number) => {
+  const hour = Math.floor(minutes / 60);
+  return pad2(hour === 0 || hour === 12 ? hour : hour % 12);
+};
 
 const to_minutes = (value: string) => {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -80,7 +98,7 @@ export function TimeSelect({
   on_bad_input?: (bad: boolean) => void;
 }) {
   const input_ref = useRef<HTMLInputElement>(null);
-  const panel_ref = useRef<HTMLUListElement>(null);
+  const panel_ref = useRef<HTMLDivElement>(null);
   const [open, set_open] = useState(false);
   const [draft, set_draft_state] = useState<string | null>(null);
   // 칸 밖을 누를 때 처리가 화면 갱신보다 먼저 올 수 있어, 친 글자는 ref로도 들고 있는다
@@ -93,29 +111,55 @@ export function TimeSelect({
     draft_ref.current = next;
     set_draft_state(next);
   };
-  const [active, set_active] = useState(-1);
-  // 다음 스크롤 때 강조한 칸을 목록 가운데로 둘지 (열 때·직접 입력할 때). 화살표·마우스는 보이는 만큼만 움직인다
-  const center_ref = useRef(false);
+  // 마우스를 올려 둔 휠 줄 (그동안 ↑↓는 그 줄 한 칸씩)
+  const hovered_ref = useRef<WheelColumn | null>(null);
+  // 열기 전 값 (Esc로 되돌린다)
+  const open_value_ref = useRef(value);
+  // 방금 닫은 목록이 곧바로 다시 열리지 않게 (2026-12-10, date_select.tsx와 같은 규칙): 이름표를 눌러 닫았을 때, 다른 창에 갔다 왔을 때
+  const skip_label_click = useRef(false);
+  const skip_refocus = useRef(false);
+  // 칸을 누르기 시작할 때 목록이 이미 열려 있었는지 (열린 상태에서 다시 누르면 닫기)
+  const open_at_down = useRef(false);
   const start_minutes = start_from ? to_minutes(start_from) : null;
 
-  const options = useMemo(() => {
-    const all = Array.from({ length: (24 * 60) / step_minutes }, (_, index) => index * step_minutes);
-    // 종료 시간은 시작 시간 다음 칸부터 (같은 날 안에서)
-    const list = start_minutes !== null ? all.filter((minutes) => minutes > start_minutes) : all;
-    return list.map((minutes) => ({
-      value: from_minutes(minutes),
-      label: format_time_ko(from_minutes(minutes)),
-    }));
-  }, [start_minutes]);
+  // 목록에 보이는 시각: 치는 중이면 알아들은 값, 아니면 저장된 값
+  const draft_minutes = draft !== null ? to_minutes(parse_time_input(draft) ?? "") : null;
+  const current = draft_minutes ?? to_minutes(value);
+  // 종료 시간은 시작 시간보다 뒤만 (같은 날 안에서)
+  const allowed = (minutes: number) => start_minutes === null || minutes > start_minutes;
+  /** 휠 가운데 값: 고른 시간, 없으면 시작 1시간 뒤(종료 칸) 또는 오전 9:00 — 흐리게 보이고 돌리거나 누르면 정해진다 */
+  const wheel_at = current ?? (start_minutes !== null ? Math.min(day_minutes - step_minutes, Math.ceil((start_minutes + 60) / step_minutes) * step_minutes) : 9 * 60);
+  /** 줄마다 앞(위)·뒤(아래) 값 (분 단위 시각, 없으면 null) */
+  const neighbors = (column: WheelColumn, at: number): [number | null, number | null] => {
+    // 시·분은 끝없이 돈다 (2026-12-11 담당자 요청 — 오후 11시 아래가 비어 있었음).
+    // 오전·오후는 두 값뿐인 휠(오전이면 아래에 오후, 오후면 위에 오전). 시를 굴려도 고른 오전·오후는 그대로(2026-12-11 담당자 요청 '독립적'):
+    // 시는 같은 오전·오후 안에서만 돈다(오후 11 → 12 → 1, 오전 11 → 00)
+    if (column === "half") return [at >= 720 ? at - 720 : null, at < 720 ? at + 720 : null];
+    if (column === "hour") {
+      const half_start = at >= 720 ? 720 : 0;
+      const in_half = at - half_start;
+      return [half_start + ((in_half + 660) % 720), half_start + ((in_half + 60) % 720)];
+    }
+    // 분: 같은 시 안에서 5분씩 돌아간다(55 → 00). 5분 단위가 아니면(10:07) 가까운 5분으로.
+    // 2026-12-11 담당자: 1분 휠을 써 본 뒤 5분으로 되돌림(자주 쓰는 :00·:30에 빨리 닿게). 1분 단위는 칸에 직접 친다
+    const minute = at % 60;
+    const hour_start = at - minute;
+    const prev = minute % step_minutes ? Math.floor(minute / step_minutes) * step_minutes : (minute - step_minutes + 60) % 60;
+    const next = minute % step_minutes ? (Math.ceil(minute / step_minutes) * step_minutes) % 60 : (minute + step_minutes) % 60;
+    return [hour_start + prev, hour_start + next];
+  };
 
   function place_panel() {
     const panel = panel_ref.current;
     const input = input_ref.current;
     if (!panel || !input) return;
-    // 칸 아래(넘치면 위). 창 안이면 [저장] 등 버튼 줄을 덮지 않는 자리 (popup_place.ts)
+    // 칸 아래 (화면을 넘칠 때만 위, 2026-12-11 담당자 요청 — 버튼 줄을 조금 덮더라도 아래). popup_place.ts
     const rect = input.getBoundingClientRect();
-    const width = Math.max(rect.width, 176);
-    const spot = place_popup(input, { width, height: list_height }, rect.left);
+    // 폭은 입력 칸과 같게 (2026-12-11 담당자 요청 — 날짜 달력 등 다른 목록처럼). 칸이 좁으면 최소 200px
+    const width = Math.max(rect.width, panel_width);
+    const height = panel_height;
+    const spot = place_popup(input, { width, height }, rect.left, true);
+    panel.style.height = `${height}px`;
     panel.style.left = `${spot.left}px`;
     panel.style.top = `${spot.top}px`;
     panel.style.width = `${width}px`;
@@ -125,18 +169,8 @@ export function TimeSelect({
     if (open || !panel_ref.current) return;
     place_panel();
     panel_ref.current.showPopover();
+    open_value_ref.current = value;
     set_open(true);
-    // 지금 값(없으면 가장 가까운 칸)을 강조하고 목록 가운데로
-    set_active(index_near(value));
-    center_ref.current = true;
-  }
-
-  /** "HH:MM"과 같거나 바로 다음인 칸 번호 (값이 없으면 0, 하루 끝을 넘으면 마지막 칸) */
-  function index_near(time: string) {
-    const current = to_minutes(time);
-    if (current === null) return 0;
-    const index = options.findIndex((option) => (to_minutes(option.value) ?? 0) >= current);
-    return index < 0 ? options.length - 1 : index;
   }
 
   function close_list() {
@@ -164,27 +198,65 @@ export function TimeSelect({
     }
   }
 
-  function commit(next: string) {
-    on_change(next);
+  function apply(minutes: number) {
+    on_change(from_minutes(minutes));
     set_draft(null);
     on_bad_input?.(false);
-    close_list();
   }
 
-  // 강조한 칸이 보이게 스크롤 (목록 안에서만 움직여 창은 그대로 둔다)
+  /** 휠 값으로 바꾼다 (고를 수 없는 값 — 종료 칸에서 시작보다 앞 — 이면 그대로). 창은 열어 둔다 */
+  function go(minutes: number | null) {
+    if (minutes === null || !allowed(minutes)) return;
+    if (draft_ref.current !== null) set_draft(null);
+    apply(minutes);
+  }
+
+  /** 가운데 띠 누름: 보이는 시간으로 정하고 닫는다 (값이 없어 흐리게 보이던 기본 시간도 이때 정해진다) */
+  function choose_current() {
+    if (!allowed(wheel_at)) return;
+    apply(wheel_at);
+    close_list();
+  }
+  /** 한 줄을 한 칸: 위(-1)는 앞 값, 아래(+1)는 뒤 값 */
+  function turn(column: WheelColumn, direction: 1 | -1) {
+    const [prev, next] = neighbors(column, wheel_at);
+    go(direction < 0 ? prev : next);
+  }
+
+  /** ↑↓: 5분씩 (5분 단위가 아니면 가까운 5분으로). 값이 없으면 시작 시간 다음(종료 칸) 또는 오전 9시부터 */
+  function step(direction: 1 | -1) {
+    const from = current ?? (start_minutes !== null ? start_minutes : 9 * 60 - direction * step_minutes);
+    const snapped = direction > 0 ? Math.floor(from / step_minutes) * step_minutes + step_minutes : Math.ceil(from / step_minutes) * step_minutes - step_minutes;
+    const next = Math.min(24 * 60 - step_minutes, Math.max(0, snapped));
+    if (!allowed(next)) return;
+    apply(next);
+  }
+
+  // 마우스 휠: 한 번 굴리면 한 칸 (터치패드처럼 잘게 오는 값은 모아서 한 칸). 뒤 화면(창)이 같이 스크롤되지 않게 막는다
+  const turn_ref = useRef(turn);
+  useEffect(() => {
+    turn_ref.current = turn;
+  });
   useEffect(() => {
     const panel = panel_ref.current;
-    const item = panel?.children[active] as HTMLElement | undefined;
-    if (!open || !panel || !item) return;
-    const panel_rect = panel.getBoundingClientRect();
-    const item_rect = item.getBoundingClientRect();
-    const top = item_rect.top - panel_rect.top - panel.clientTop;
-    if (center_ref.current) {
-      center_ref.current = false;
-      panel.scrollTop += top - (panel.clientHeight - item_rect.height) / 2;
-    } else if (top < 0) panel.scrollTop += top;
-    else if (top + item_rect.height > panel.clientHeight) panel.scrollTop += top + item_rect.height - panel.clientHeight;
-  }, [open, active]);
+    if (!panel) return;
+    let sum = 0;
+    let last = 0;
+    const on_wheel = (event: WheelEvent) => {
+      const column = (event.target as Element).closest<HTMLElement>("[data-wheel]")?.dataset.wheel as WheelColumn | undefined;
+      event.preventDefault();
+      if (!column) return;
+      if (event.timeStamp - last > 250) sum = 0;
+      last = event.timeStamp;
+      sum += event.deltaMode === 1 ? event.deltaY * 40 : event.deltaY;
+      // 화면 배율이 크면 브라우저가 휠 값을 배율로 나눠 준다(300%면 한 번에 약 33) → 25 이상이면 한 칸
+      if (Math.abs(sum) < 25) return;
+      turn_ref.current(column, sum > 0 ? 1 : -1);
+      sum = 0;
+    };
+    panel.addEventListener("wheel", on_wheel, { passive: false });
+    return () => panel.removeEventListener("wheel", on_wheel);
+  }, []);
 
   // 목록 바깥을 누르면 닫는다
   useEffect(() => {
@@ -193,13 +265,38 @@ export function TimeSelect({
       const target = event.target as Node;
       // 바깥을 누르면(예: [저장]) 친 글자를 버리지 않고 반영한 뒤 닫는다
       if (!panel_ref.current?.contains(target) && !input_ref.current?.contains(target)) {
+        if (target instanceof Element && target.closest("label")?.htmlFor === id) {
+          skip_label_click.current = true;
+          window.setTimeout(() => {
+            skip_label_click.current = false;
+          }, 600);
+        }
         settle();
         close_list();
       }
     };
+    // 브라우저 밖(다른 창·다른 프로그램)을 누르면 닫는다. 돌아왔을 때 목록이 도로 열리지 않게 한다
+    const on_window_blur = () => {
+      skip_refocus.current = document.activeElement === input_ref.current;
+      close_list();
+    };
     document.addEventListener("mousedown", on_down);
-    return () => document.removeEventListener("mousedown", on_down);
+    window.addEventListener("blur", on_window_blur);
+    return () => {
+      document.removeEventListener("mousedown", on_down);
+      window.removeEventListener("blur", on_window_blur);
+    };
   });
+
+  useEffect(() => {
+    const on_window_focus = () => {
+      window.setTimeout(() => {
+        skip_refocus.current = false;
+      }, 0);
+    };
+    window.addEventListener("focus", on_window_focus);
+    return () => window.removeEventListener("focus", on_window_focus);
+  }, []);
 
   const shown = draft ?? (value ? format_time_ko(value) : "");
 
@@ -218,37 +315,52 @@ export function TimeSelect({
         className={`${styles.input} ${styles.time_input}`}
         value={shown}
         placeholder="예: 오후 2:30"
-        onFocus={open_list}
-        onClick={open_list}
+        onFocus={() => {
+          if (skip_refocus.current) skip_refocus.current = false;
+          else if (!skip_label_click.current) open_list();
+        }}
+        onMouseDown={(e) => {
+          open_at_down.current = open;
+          // 목록이 열린 채 칸을 누르거나(닫기) 빠르게 두 번 누르면 글자가 파랗게 선택되지 않게 (2026-12-11 담당자 요청)
+          if ((open || e.detail > 1) && document.activeElement === e.currentTarget) e.preventDefault();
+        }}
+        onClick={() => {
+          // 이름표를 눌러 닫은 바로 그 클릭(이름표가 칸으로 전달한 것)만 건너뛴다
+          if (skip_label_click.current) skip_label_click.current = false;
+          // 열려 있을 때 칸을 다시 누르면 닫는다 (2026-12-11 담당자 요청 — 일정 유형 칸처럼). 친 글자는 반영
+          else if (open_at_down.current) {
+            open_at_down.current = false;
+            settle();
+            close_list();
+            // 닫으면서 칸 선택도 풀어 파란 테두리를 끈다 (2026-12-11 담당자 요청). 다시 누르면 열림
+            input_ref.current?.blur();
+          } else open_list();
+        }}
         onChange={(e) => {
           set_draft(e.target.value);
           open_list();
-          // 친 시간을 알아들으면 목록에서 그 근처를 가운데로 보여 준다 ('10' → 오전 10:00)
-          const parsed = parse_time_input(e.target.value);
-          if (parsed) {
-            set_active(index_near(parsed));
-            center_ref.current = true;
-          }
         }}
         onBlur={settle}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             open_list();
-            set_active((index) => Math.min(options.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1))));
+            if (draft_ref.current !== null) settle();
+            // 휠 줄 위에 마우스가 있으면 그 줄 한 칸, 아니면 5분씩
+            if (hovered_ref.current) turn(hovered_ref.current, e.key === "ArrowDown" ? 1 : -1);
+            else step(e.key === "ArrowDown" ? 1 : -1);
           } else if (e.key === "Enter") {
             e.preventDefault();
-            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 강조한 시간으로 바꾸지 않고 오류)
-            if (draft_ref.current !== null) {
-              settle();
-              close_list();
-            } else if (open && options[active]) commit(options[active].value);
+            // 친 글자가 있으면 칸을 벗어날 때와 같이 (못 알아들으면 오류). 없으면 지금 값으로 닫는다
+            if (draft_ref.current !== null) settle();
+            close_list();
           } else if (e.key === "Escape" && open) {
             e.preventDefault();
             e.stopPropagation();
-            const before = before_ref.current;
+            // 치기 전 값, 친 글자가 없으면 목록을 열기 전 값으로
+            const before = before_ref.current ?? open_value_ref.current;
             set_draft(null);
-            if (before !== null && before !== value) on_change(before);
+            if (before !== value) on_change(before);
             on_bad_input?.(false);
             close_list();
           } else if (e.key === "Tab") {
@@ -257,21 +369,47 @@ export function TimeSelect({
           }
         }}
       />
-      <ul ref={panel_ref} id={`${id}_list`} popover="manual" role="listbox" className={styles.time_list} aria-label="시간 선택">
-        {options.map((option, index) => (
-          <li
-            key={option.value}
-            role="option"
-            aria-selected={option.value === value}
-            data-active={index === active || undefined}
-            onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => set_active(index)}
-            onClick={() => commit(option.value)}
-          >
-            <span>{option.label}</span>
-          </li>
-        ))}
-      </ul>
+      <div ref={panel_ref} id={`${id}_list`} popover="manual" className={`${styles.time_list} ${styles.time_wheel}`} onMouseDown={(e) => e.preventDefault()}>
+        {/* 가운데 띠 (고른 값 줄) */}
+        <span className={styles.wheel_band} aria-hidden="true" />
+        {(["half", "hour", "minute"] as const).map((column) => {
+          const [prev, next] = neighbors(column, wheel_at);
+          const label = (minutes: number) => (column === "half" ? (minutes < 720 ? "오전" : "오후") : column === "hour" ? hour_label(minutes) : pad2(minutes % 60));
+          const name = column === "half" ? "오전·오후" : column === "hour" ? "시" : "분";
+          return (
+            <Fragment key={column}>
+              {column === "minute" && <span className={styles.wheel_colon} aria-hidden="true">:</span>}
+              <div
+                className={styles.wheel_column}
+                data-wheel={column}
+                role="spinbutton"
+                aria-label={name}
+                aria-valuetext={label(wheel_at)}
+                onMouseEnter={() => (hovered_ref.current = column)}
+                onMouseLeave={() => (hovered_ref.current = null)}
+              >
+                {[prev, wheel_at, next].map((minutes, index) =>
+                  minutes === null ? (
+                    <span key={index} className={styles.wheel_item} aria-hidden="true" />
+                  ) : (
+                    <span
+                      key={index}
+                      className={styles.wheel_item}
+                      data-current={index === 1 || undefined}
+                      data-empty={(index === 1 && current === null) || undefined}
+                      aria-disabled={!allowed(minutes) || undefined}
+                      // 가운데 초록 띠(지금 값)를 누르면 그 시간으로 정하고 닫는다 (2026-12-11 담당자 요청). 앞·뒤 흐린 값은 그 값으로 바꾸고 열어 둔다
+                      onClick={() => (index === 1 ? choose_current() : go(minutes))}
+                    >
+                      {label(minutes)}
+                    </span>
+                  ),
+                )}
+              </div>
+            </Fragment>
+          );
+        })}
+      </div>
     </>
   );
 }

@@ -51,10 +51,10 @@
 .pick_value { position: absolute; left: 11px; right: 30px; top: 50%; transform: translateY(-50%); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; color: var(--color_text); }
 .textarea { min-height: 60px; resize: vertical; }
 .missing { border-color: #c62f2f !important; background: #fdeaea !important; }
-.num_input { width: 84px; text-align: right; -moz-appearance: textfield; }
+.num_input { width: 84px; text-align: right; -moz-appearance: textfield; padding-left: 8px !important; padding-right: 8px !important; }   /* 12/11: 수량·단가 칸을 좁혀도 여섯 자리가 들어가게 좌우 여백을 줄임 */
 .num_input::-webkit-inner-spin-button, .num_input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* 표 숫자 칸: 입력 칸 안 숫자의 오른쪽 끝을 입력 칸 없는 칸 숫자와 같은 선에 (칸 안쪽 여백 10px + 테두리 1px만큼 바깥으로) */
-.table td.num .num_input:last-child { margin-right: -11px; }
+.table td.num .num_input:last-child { padding-right: 8px !important; }   /* 표 숫자 칸 입력: 입력칸 테두리를 머리글 · 아래 숫자 · TOTAL 오른쪽 끝에 맞추고, 안 숫자는 8px 안쪽 (12/11 요청) */
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
@@ -97,7 +97,7 @@
 /* 제품 아래 박스 종류별 줄 (100개 든 박스 10개 / 50개 든 박스 1개) */
 .table .sub_row td { font-size: 12.5px; color: var(--color_muted); padding-top: 3px; padding-bottom: 3px; border-bottom-style: dashed; }
 .table .sub_row td:first-child { padding-left: 18px; }
-.table .num { text-align: right; }
+.table .num { text-align: right; white-space: nowrap; }   /* 숫자는 줄바꿈하지 않음 (12/11: TOTAL CTN 300이 "30 / 0"으로 갈라짐) */
 /* 표 머리글 안 통화 선택: 작은 알약 모양 칩 (누르면 통화 목록) */
 .th_select {
   appearance: none; -webkit-appearance: none; vertical-align: middle; margin-left: 6px;
@@ -149,6 +149,8 @@
 .work { border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: 12px 14px; display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
 .work dl { display: grid; grid-template-columns: 60px 1fr; gap: 2px 8px; margin: 8px 0 0; font-size: 13px; }
 .work dt { color: var(--color_muted); }
+.works_head { font-size: 14px; margin: 14px 0 8px; }
+.works_head:first-child { margin-top: 0; }
 .work dd { margin: 0; }
 
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--color_text); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px; z-index: 60; }
@@ -204,6 +206,9 @@
   .print_target .tpl td.tpl_filled { background: none !important; box-shadow: none !important; }
 }
 @page { size: A4; margin: 10mm; }
+/* PL PDF는 가로 A4 (12/11 요청). Chrome · Edge는 이 이름의 페이지만 가로로 찍는다 (CI는 세로 그대로) */
+@page pl_land { size: A4 landscape; margin: 10mm; }
+.pl_land { page: pl_land; }
 
 /* ---------- 날짜 칸 달력 (브라우저 기본 달력 대신, 12/04) ---------- */
 .date_wrap { position: relative; }
@@ -240,3 +245,8 @@
 .country_code { font-variant-numeric: tabular-nums; }
 .country_confirm { margin: 12px 2px 0; font-size: 14px; }
 .country_actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* PL 계산 설명 (12/11 요청): Dimension · CBM · N.W. · G.W. 칸을 누르면 그 칸 아래에 뜨는 작은 상자. 인쇄에서는 .screen_only로 숨김 */
+.how_pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 30; display: block; width: max-content; max-width: 340px;
+  margin-top: 2px; padding: 6px 9px; background: #fff; border: 1px solid #9aa4b2; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; color: #1f2937; }

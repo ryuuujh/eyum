@@ -32,7 +32,8 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
   const empty = !disabled && !draft.trim();
   const mark = useContext(MarkMissing);
   const bad = mark ? !!error || empty : !!error && !empty;   // 표시 전에는 빈 칸의 "미입력"은 숨기고 값의 형식 오류만
-  const options = suggest && draft !== value ? suggest(draft) : [];   // 이미 반영된 값에는 후보를 띄우지 않는다
+  // 이미 반영된 값에는 후보를 띄우지 않는다. 빈 칸이면 눌렀을 때 후보(유명한 곳)가 뜨게 빈 입력으로도 부른다 (12/11 요청)
+  const options = suggest && (draft !== value || !draft.trim()) ? suggest(draft) : [];
   return (
     <div className={s.field}>
       <label htmlFor={id}>

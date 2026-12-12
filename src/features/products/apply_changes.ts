@@ -88,7 +88,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
     }
     const no_amount = !!comp && !(Number(comp.amount.replace(/,/g, '')) > 0);
     if (!comp || (no_amount && !basis_unit)) {
-      blocked.set(c, '구성품 목록에서 양 · 단위(g 또는 mL) 먼저 지정');
+      blocked.set(c, '구성품 목록에서 양과 단위(g 또는 mL) 먼저 지정');
       continue;
     }
     const groups = nutrition.get(comp) ?? new Map<string | number, Change[]>();
@@ -115,7 +115,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       if (incompatible || unknown_basis || !values.length || (needs_source && (!source || bases.size !== 1))) {
         const reason = bases.size > 1 ? '자료에 100g당과 100mL당 기준이 섞여 수치 적용 불가.'
           : unknown_basis ? '자료 원문에서 100g당 · 100mL당 기준 확인 불가.'
-          : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 다릅니다.`
+          : incompatible ? `자료의 100${[...bases][0]}당 기준이 구성품의 100${comp.unit}당 기준과 다름.`
           : needs_source ? `새 기준을 적용하려면 출처와 100${comp.unit}당 영양값을 함께 선택`
           : '적용할 영양 수치가 없어 자료 출처 유지.';
         changes.forEach((c) => blocked.set(c, reason));
@@ -158,7 +158,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
     const matches = f.comps.filter((comp) => id?.startsWith(NEW_COMP_PREFIX)
       ? same_name(comp.name, id.slice(NEW_COMP_PREFIX.length)) : comp.id === id);
     if (matches.length !== 1 || !extra_nutrient_valid(row)) {
-      blocked.set(change, '추가 영양성분의 구성품, 수치, 단위, 기준 또는 출처를 확인해 주세요.');
+      blocked.set(change, '추가 영양성분의 구성품, 수치, 단위, 기준 또는 출처를 확인 필요.');
       continue;
     }
     matches[0].extra_nutrition = set_extra_nutrient(matches[0].extra_nutrition ?? [], row);
@@ -242,6 +242,9 @@ export function apply_change(f: ProductForm, c: Change, ai_note?: string) {
     f.packaging = split_list(v).map((p) => {
       const at = p.search(/[:：]/);
       if (at > 0) return { part: p.slice(0, at).trim(), material: p.slice(at + 1).trim(), separable: (/분리\s*불가/.test(p) ? '붙어 있음' : '') as '' | '붙어 있음' };
+      // 12/9 채채: '뚜껑-PP'가 부위 '뚜껑-PP' · 재질 빈 칸으로 들어감 → 한글 부위 뒤 '-'(대시)로 이어 쓴 재질은 나눈다
+      const dash = p.match(/^([가-힣]+(?:\s[가-힣]+)?)\s*[-–—]\s*(\S.*)$/);
+      if (dash) return { part: dash[1], material: dash[2].trim(), separable: '' as const };
       const [part, ...m] = p.split(/\s+/); return { part, material: m.join(' '), separable: '' as const };
     });
   } else if (field === 'label_nutrition') {

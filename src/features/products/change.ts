@@ -12,4 +12,5 @@ export type Change = {
   answer: Answer;             // 값이 없을 때의 답변
   evidence?: string;          // AI가 읽은 근거 (자료 속 문장)
   restored?: true;            // 가린 값([주소1] 등)을 서버에서 원래 값으로 되돌림
+  hold?: string;              // 12/9 채채: 서버가 붙인 '미리 체크하지 않을' 이유 (사진 영양값 숫자가 원문에 없음 · %와 안 맞음)
 };

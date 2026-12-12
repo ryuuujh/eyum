@@ -52,9 +52,9 @@ async function accessory_hs_notices(): Promise<TabNotice[] | null> {
   const base = { source_tab: '제품 관리', state: 'unread' as const, link: '/products#accessories' };
   return [
     ...(review.length ? [{ ...base, ...stable_notice('hs_review', review, times), kind: 'hs_review', title: `HS 다시 확인이 필요한 부속물품 ${review.length}건`,
-      message: '이름 · 재질 · 용도가 바뀌었거나 HS 기준 자료가 바뀌어 확정한 HS를 다시 봐야 합니다. 부속물품 목록에서 [HS 다시 찾기]를 눌러 주세요.' }] : []),
+      message: '이름 · 재질 · 용도가 바뀌었거나 HS 기준 자료가 바뀌어 확정한 HS를 다시 봐야 함. 부속물품 목록에서 [HS 다시 찾기]를 누르기.' }] : []),
     ...(hold.length ? [{ ...base, ...stable_notice('hs_hold', hold, times), kind: 'hs_hold', title: `HS를 보류해 둔 부속물품 ${hold.length}건`,
-      message: 'HS 코드를 정하지 않고 보류한 물품입니다. 서류에 쓰기 전에 부속물품 목록에서 [HS 찾기]로 정해 주세요.' }] : []),
+      message: 'HS 코드를 정하지 않고 보류한 물품. 서류에 쓰기 전에 부속물품 목록에서 [HS 찾기]로 정하기.' }] : []),
   ];
 }
 

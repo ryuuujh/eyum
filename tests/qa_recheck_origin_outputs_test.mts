@@ -38,7 +38,7 @@ async function workbook(data){
   globalThis.setTimeout=(fn,ms,...args)=>ms===60000?0:original.time(fn,ms,...args);
   await download_cipl_xlsx(data);const excel=await load_exceljs();const wb=new excel.Workbook();await wb.xlsx.load(await file.arrayBuffer());
   const extract = text=>text.split('COUNTRY OF ORIGIN: ')[1].split('\n')[0];
-  return [extract(wb.getWorksheet('CI').getCell('D8').text),extract(wb.getWorksheet('PL').getCell('F9').text)];
+  return [extract(wb.getWorksheet('CI').getCell('D8').text),extract(wb.getWorksheet('PL').getCell('H9').text)];
  }finally{globalThis.document=original.doc;globalThis.setTimeout=original.time;URL.createObjectURL=original.url;}
 }
 test('FTA 화면의 새 동의와 저장본에 대해 국가·품목 변경을 구분한다',()=>{

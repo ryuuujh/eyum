@@ -93,7 +93,8 @@ export function label_amount(key: keyof Nutrition, segment: string): string | nu
   // 12/8 통합 검토 1번: '0,5 g'를 5 g로, '10~20 mg'를 20 mg로 넣던 문제 → 천 단위 쉼표(1,050)만 지우고, 소수 쉼표 · 범위는 넣지 않는다(직접 확인)
   const body = strip_thousands(head ? segment.slice(head[0].length) : segment).replace(BASIS_IN_SEGMENT, ' ');
   if (/\d,\d/.test(body) || NUMBER_RANGE.test(body)) return null;
-  const pairs = [...body.matchAll(new RegExp(`([+−-]?\\d+(?:\\.\\d+)?)\\s*(${MASS_UNIT}|%)?`, 'gi'))]
+  // 12/10: '.85 g'처럼 0을 빼고 적은 소수를 85로 읽던 것 → 0.85로 읽는다
+  const pairs = [...body.matchAll(new RegExp(`([+−-]?(?:\\d+(?:\\.\\d+)?|(?<![\\d.])\\.\\d+))\\s*(${MASS_UNIT}|%)?`, 'gi'))]
     .map((m) => ({ n: Number(m[1].replace('−', '-')), unit: m[2] ? unit_key(m[2]) : head_unit }));
   if (pairs.some(({ n }) => n < 0)) return null;
   const want = key === 'kcal' ? 'kcal' : key.endsWith('_mg') ? 'mg' : 'g';
@@ -235,7 +236,9 @@ export type CompForm = {
 
 /** 원재료 한 줄의 알레르기 입력 (12/9 라벨 담당 요청: 알레르기 없음도 사람이 확인했는지 구분).
  *  confirmed_line: 이 값을 확인했을 때의 원재료 줄. 지금 줄과 다르면(원재료를 고쳤으면) 다시 '확인 필요' */
-export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean; line?: string; id?: string; full?: string };
+/** full: 확인했을 때의 줄 글자(영문명까지). under: 그때 이 줄이 달려 있던 상위 원료 줄 글자(상위 원료가 없으면 ''). 11차: 같은 이름의 하위 원료가
+ *  서로 다른 상위 원료('베이스(한국산)' · '베이스(태국산)') 아래에 있으면 하위 줄 글자만으로는 어느 줄인지 알 수 없다 */
+export type AllergenEntry = { allergens: string; none: boolean; confirmed_line: string | null; needs_check?: boolean; line?: string; id?: string; full?: string; under?: string };
 export const ALLERGEN_FIELD = 'allergens';
 export const allergen_key = (parent: string | null | undefined, name: string, nth = 1) => `${parent ?? ''}>${name}${nth > 1 ? `#${nth}` : ''}`;
 /** 원재료 줄마다 알레르기 키 (12/9 PR #46 5차: 같은 이름 줄이 두 개면 '간장', '간장#2'처럼 나눠서 서로 덮지 않게).
@@ -265,29 +268,48 @@ export function allergen_status(e: AllergenEntry | undefined, line: string): Fie
   return split_allergens(e.allergens).length ? 'confirmed' : 'not_applicable';
 }
 /** 저장된 원재료 → 알레르기 입력칸. 상태 줄이 없는데 알레르기가 적혀 있으면 '확인 필요'(누가 확인했는지 모름) */
-function stored_allergen(i: Ingredient, row: FieldStatus | undefined): AllergenEntry {
+function stored_allergen(i: Ingredient, row: FieldStatus | undefined, under: string): AllergenEntry {
   const ok = row?.status === 'confirmed' || row?.status === 'not_applicable';
   const e: AllergenEntry = { allergens: (i.allergens ?? []).join(', '), none: row?.status === 'not_applicable' && !(i.allergens ?? []).length, confirmed_line: ok ? allergen_line(i) : null };
   // id · full(영문명까지 든 줄): 같은 이름 · 같은 원산지 줄이 둘일 때 어느 줄의 값인지 가리는 데 쓴다 (12/9 PR #46 7차)
-  return { ...e, line: allergen_line(i), id: i.id, full: ingredient_line(i), ...(row?.status === 'needs_check' ? { needs_check: true } : {}) };
+  return { ...e, line: allergen_line(i), id: i.id, full: ingredient_line(i), under, ...(row?.status === 'needs_check' ? { needs_check: true } : {}) };
 }
+/** 이 줄이 달린 상위 원료 줄 글자. 상위 원료가 없는 줄은 '' */
+const allergen_under = (i: Pick<Ingredient, 'parent_id'>, list: Ingredient[]): string => {
+  const parent = i.parent_id ? list.find((x) => x.id === i.parent_id) : undefined;
+  return parent ? ingredient_line(parent) : '';
+};
 /** 원재료 줄마다 알레르기 입력을 찾는다. 입력 화면(AllergenChecks)과 저장(to_rows)이 같은 글 · 같은 입력으로 이 함수 하나만 쓴다.
  *  12/9 PR #46 10차: 화면은 글만 보고, 저장은 저장된 줄 ID를 물려받은 줄에 옛 값을 붙여서 '화면은 확인 필요, 저장하면 확인됨'이 됐다.
  *  이제 글자만 본다 (저장된 줄 ID는 보지 않음). '확인됨 · 없음 확인'이 남는 길은 ① 하나뿐이다:
  *  ① 확인했을 때의 줄 글자(영문명 · 원산지 · INS · 용도까지, full)와 지금 줄 글자가 완전히 같은 입력만 상태 그대로.
+ *     11차: 하위 원료는 상위 원료 줄 글자(under)까지 같아야 같은 줄이다. '베이스(한국산)[조미분말]' · '베이스(태국산)[조미분말]'의 두 베이스 순서만
+ *     바꿨을 때, 하위 줄 글자가 같다고 줄 순서대로 이어 한국산의 '밀'과 태국산의 '없음 확인'이 서로 바뀌던 것.
  *     똑같은 줄이 여럿인데 줄 수와 입력 수가 다르고 값도 서로 다르면 어느 줄이 남았는지 알 수 없다 → ③처럼 비우고 확인 필요.
+ *  ①-2 줄 글자는 그대로인데 상위 원료 줄만 달라진 하위 원료(상위 원료의 이름 · 원산지 · 영문명을 고침): 상위 원료가 달라졌으니 다시 확인한다.
+ *     그런 줄 하나 ↔ 그런 입력 하나이거나 입력들의 값이 모두 같을 때만 값을 옮기고 '확인 필요'. 아니면 어느 상위 원료의 값인지 알 수 없다 → 비우고 확인 필요.
  *  ② 글자가 달라진 줄(영문명만 고쳐도): 같은 이름의 남은 줄 하나 ↔ 남은 입력 하나일 때만 값을 옮기고 '확인 필요'.
  *  ③ 그 밖(줄을 더하거나 지우면서 고쳐 줄 수와 입력 수가 안 맞음)은 어느 줄 값인지 알 수 없다 → 값도 옮기지 않고 그 이름의 남은 줄을 모두 빈 값 '확인 필요'.
- *  ④ 상위 원료 이름만 바뀐 하위 원료: 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐이면 잇는다 (글자가 같으므로 ①과 같은 기준).
+ *  ④ 상위 원료 이름이 바뀐 하위 원료(키 '상위>이름'이 달라짐): 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐이면 값을 옮기고 ①-2처럼 '확인 필요'
+ *     (상위 원료 줄을 적지 않은 옛 입력만 전처럼 상태 그대로).
  *  돌려주는 값은 지금 줄 순서의 키로 다시 정리한 것 */
-export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined; full: string }> {
+export function allergen_entries(list: Ingredient[], checks: Record<string, AllergenEntry> | undefined): Map<string, { key: string; entry: AllergenEntry | undefined; full: string; under: string }> {
   const keys = allergen_keys(list);
   const base = (k: string) => k.replace(/#\d+$/, '');
   const nth = (k: string) => Number(k.match(/#(\d+)$/)?.[1] ?? 1);
   const pool = Object.entries(checks ?? {}).sort((a, b) => nth(a[0]) - nth(b[0]));
   const taken = new Set<string>(); const got = new Map<string, AllergenEntry>();
+  const unders = new Map(list.map((i) => [i.id, allergen_under(i, list)]));
   const unsure = (e?: AllergenEntry): AllergenEntry => ({ allergens: '', none: false, ...e, confirmed_line: null, needs_check: true });
   const value = (e: AllergenEntry) => `${allergen_status(e, e.line ?? e.confirmed_line ?? '')}|${split_allergens(e.allergens).sort().join(',')}`;
+  type Pair = [string, AllergenEntry];
+  const same_value = (es: Pair[]) => new Set(es.map(([, e]) => value(e))).size === 1;
+  /** 글자가 같은 줄들 ↔ 그 줄의 입력들. 줄 수와 입력 수가 같거나 값이 모두 같으면 차례로 잇고, 아니면 어느 줄이 남았는지 모르므로 비우고 확인 필요 */
+  const give = (ls: Ingredient[], es: Pair[], clear = ls.length === es.length || same_value(es), recheck = false) => {
+    if (!ls.length || !es.length) return;
+    ls.forEach((i, n) => { if (!clear) got.set(i.id, unsure()); else if (es[n]) got.set(i.id, recheck ? unsure(es[n][1]) : es[n][1]); });
+    for (const [k] of es) taken.add(k);
+  };
   for (const b of new Set(list.map((i) => base(keys.get(i.id)!)))) {
     const lines = list.filter((i) => base(keys.get(i.id)!) === b).sort((x, y) => nth(keys.get(x.id)!) - nth(keys.get(y.id)!));
     const entries = pool.filter(([k]) => base(k) === b);
@@ -296,9 +318,15 @@ export function allergen_entries(list: Ingredient[], checks: Record<string, Alle
       const same_lines = lines.filter((i) => ingredient_line(i) === full);
       const same = entries.filter(([, e]) => e.full === full);
       if (!same.length) continue;
-      const clear = same_lines.length === same.length || new Set(same.map(([, e]) => value(e))).size === 1;
-      same_lines.forEach((i, n) => { if (clear ? same[n] : true) got.set(i.id, clear ? same[n][1] : unsure()); });
-      for (const [k] of same) taken.add(k);
+      // 상위 원료 줄까지 같은 것끼리 먼저 (상위 원료 줄을 적지 않은 옛 입력은 그다음에 전처럼 차례로)
+      for (const under of new Set(same_lines.map((i) => unders.get(i.id)!))) give(same_lines.filter((i) => unders.get(i.id) === under), same.filter(([, e]) => e.under === under));
+      // 상위 원료 줄을 적지 않은 옛 입력(11차 전에 브라우저에 남은 임시 저장): 줄들이 서로 다른 상위 원료 아래에 있고 값이 다르면
+      // 어느 상위 원료의 값인지 알 수 없다 → 차례로 잇지 않고 비운 뒤 확인 필요 (12/9 스스로 점검: 옛 입력에서는 상위 원료 순서를 바꾸면 여전히 값이 바뀜)
+      const old_lines = same_lines.filter((i) => !got.has(i.id)); const old = same.filter(([k, e]) => e.under == null && !taken.has(k));
+      give(old_lines, old, (old_lines.length === old.length && new Set(old_lines.map((i) => unders.get(i.id))).size <= 1) || same_value(old));
+      // ①-2 상위 원료 줄만 달라진 하위 원료
+      const moved_lines = same_lines.filter((i) => !got.has(i.id)); const moved = same.filter(([k]) => !taken.has(k));
+      give(moved_lines, moved, (moved_lines.length === 1 && moved.length === 1) || (moved_lines.length <= moved.length && same_value(moved)), true);
     }
     // 줄 글자(full)를 적지 않은 옛 입력: 이 이름의 줄 수와 입력 수가 같을 때만 같은 자리(키) 줄에 잇는다. 상태는 allergen_status가 확인했을 때의 줄로 판단
     if (lines.length === entries.length) for (const i of lines) {
@@ -308,25 +336,27 @@ export function allergen_entries(list: Ingredient[], checks: Record<string, Alle
     // ② · ③ 글자가 달라진 줄
     const rest_lines = lines.filter((i) => !got.has(i.id));
     const rest = entries.filter(([k]) => !taken.has(k));
-    if (!rest.length) continue;
+    // 남은 줄이 없으면 남은 입력은 그대로 둔다 → 상위 원료 이름이 바뀌어 다른 키가 된 줄(④)이 찾아 쓸 수 있게
+    if (!rest.length || !rest_lines.length) continue;
     const one = rest_lines.length === 1 && rest.length === 1;
     for (const i of rest_lines) got.set(i.id, one ? unsure(rest[0][1]) : unsure());
     for (const [k] of rest) taken.add(k);
   }
-  // ④ 상위 원료 이름만 고치면 하위 원료의 키('상위>이름')가 바뀐다 (9차). 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐일 때만 잇는다
+  // ④ 상위 원료 이름을 고치면 하위 원료의 키('상위>이름')가 바뀐다 (9차). 줄 글자가 완전히 같은 입력이 하나, 그런 줄도 하나뿐일 때만 잇는다.
+  //    11차: 상위 원료 줄이 달라진 것이므로 값은 옮기되 '확인 필요' (상위 원료 줄을 적지 않은 옛 입력은 전처럼)
   for (const i of list) {
     if (got.has(i.id)) continue;
     const full = ingredient_line(i);
     const rest = pool.filter(([k, e]) => !taken.has(k) && base(k).slice(base(k).indexOf('>') + 1) === i.name && e.full === full);
     if (rest.length !== 1 || list.filter((j) => !got.has(j.id) && j.name === i.name && ingredient_line(j) === full).length !== 1) continue;
-    taken.add(rest[0][0]); got.set(i.id, rest[0][1]);
+    taken.add(rest[0][0]); got.set(i.id, rest[0][1].under != null && rest[0][1].under !== unders.get(i.id) ? unsure(rest[0][1]) : rest[0][1]);
   }
-  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id), full: ingredient_line(i) }]));
+  return new Map(list.map((i) => [i.id, { key: keys.get(i.id)!, entry: got.get(i.id), full: ingredient_line(i), under: unders.get(i.id)! }]));
 }
 export function allergen_checks_of(list: Ingredient[], statuses: FieldStatus[]): Record<string, AllergenEntry> {
   const keys = allergen_keys(list);
   return Object.fromEntries(list.map((i) => [keys.get(i.id)!,
-    stored_allergen(i, statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === ALLERGEN_FIELD))]));
+    stored_allergen(i, statuses.find((r) => r.entity_type === 'ingredient' && r.entity_id === i.id && r.field_key === ALLERGEN_FIELD), allergen_under(i, list))]));
 }
 
 export type ProductForm = {
@@ -705,7 +735,7 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const extras = c.extra_nutrition ?? [];
     if (extras.length > 50 || extras.some((row) => !extra_nutrient_valid(row))
       || new Set(extras.map(({ name }) => nutrient_name_key(name))).size !== extras.length) {
-      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인해 주세요. 같은 성분은 한 번만 입력할 수 있습니다.`, tab: 'nutrition' });
+      e.push({ message: `${label}의 추가 영양성분 이름·수치·단위·기준·출처를 확인 필요. 같은 성분은 한 번만 입력할 수 있음.`, tab: 'nutrition' });
     }
     if (!(decimal_value(c.amount) > 0)) issue('amount', `${label}의 양은 0보다 큰 숫자 소수점은 점(.) 사용`);
     const quantity = decimal_value(c.quantity);
@@ -769,7 +799,7 @@ export function nutrition_final_errors(f: ProductForm, before: ProductDetail | n
     const source_unit = bases.size === 1 ? [...bases][0] : null;
     if (has && source_unit && source_unit !== c.unit) e.push(`${nm}: 영양 자료(${c.nutrition_source.trim()})는 100${source_unit}당인데 구성품 단위는 ${c.unit}임. 단위에 맞는 영양값 재입력 또는 자료 출처 수정 필요.`);
     if (has && !source_unit && old && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g')) {
-      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 다릅니다. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
+      e.push(`${nm}: 기존 영양 기준이 구성품 단위와 다름. ${c.unit === 'mL' ? '100mL' : '100g'}당 값 확인 후 자료에 기준 입력`);
     }
     if (has && old && old.unit === c.unit && old.component.nutrition_basis !== (c.unit === 'mL' ? '100mL' : '100g') && !c.nutrition_replaced) {
       e.push(`${nm}: 이전 기준 수치가 섞이지 않게 영양성분 탭에서 새 기준으로 재입력`);
@@ -876,7 +906,7 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
       status = 'missing';
       base.wait_reason = answer;
       base.wait_who = row?.wait_reason === answer ? row.wait_who : answer === 'asking_supplier' ? `${t.scope} 제조사` : answer === 'undecided' ? '혜윰' : null;
-      base.requested_at = row?.wait_reason === answer ? row.requested_at : answer === 'unknown' ? null : day;
+      base.requested_at = row?.wait_reason === answer ? (row.requested_at ?? row.updated_at?.slice(0, 10) ?? day) : day;   // 12/9: 모름도 고른 날을 남겨 7일 뒤 다시 지금 할 일로
     } else if (f.import_exclusions?.[key] && !row?.wait_reason) {
       status = 'missing';
       base.note = `자료에 있었으나 제외 · ${f.import_exclusions[key].slice(0, 200)}`;

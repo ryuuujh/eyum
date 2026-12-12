@@ -29,9 +29,13 @@ export type WorkSummary = { id: string; state: WorkState; reviewer: string | nul
   mine?: boolean; owner_label?: string | null; edited_by_label?: string | null; edited_at?: string | null };
 export const summary_of = (w: SavedWork): WorkSummary => ({ id: w.id, state: w.state, reviewer: w.reviewer, product_code: w.product_code, product_name: w.product_name, key: w.saved.key,
   country: w.saved.current.draft.country, pack: w.saved.current.draft.pack, saved_at: w.saved.saved_at, ...(w.revision !== undefined ? { revision: w.revision } : {}) });
+export type RetailLabelTarget = Pick<WorkSummary, 'product_code' | 'country'>;
+export function matches_retail_label(work: WorkSummary, target: RetailLabelTarget): boolean {
+  return work.state === 'final' && work.pack === 'unit' && work.country === target.country && work.product_code === target.product_code;
+}
 export type WorkRepository = {
   mode: WorkMode;
-  list(): Promise<WorkSummary[]>;
+  list(retail_target?: RetailLabelTarget): Promise<WorkSummary[]>;
   // 12/8 HOME 이어서 하기용(DB만): 작성 중(임시저장)만 쪽 나누어 모두 읽는다. 최종 저장 이력이 많아도 오래된 임시저장이 누락되지 않는다. 없으면 list()로 대신한다.
   list_in_progress?(): Promise<WorkSummary[]>;
   // 12/8(34): 준비 상태 확인용 읽기 전용 조회(저장·삭제 함수 호출 없음). DB 저장소만 가진다. 표를 읽을 수 있으면 'unverified'(저장 함수까지 확인된 것은 아님).
@@ -63,7 +67,10 @@ export const failure_messages: Record<WorkFailure, string> = {
 export function local_work_repository(store: ReturnType<typeof create_work_store>): WorkRepository {
   return {
     mode: 'mock',
-    list: async () => store.list().map(summary_of),
+    list: async retail_target => {
+      const rows = store.list().map(summary_of);
+      return retail_target ? rows.filter(row => matches_retail_label(row, retail_target)) : rows;
+    },
     async save(state, info, original, current, now, area_input) {
       try {
         const r = state === 'final' ? store.save_final({ ...info, reviewer: info.reviewer ?? '' }, original, current, now, area_input) : store.save_temp(info, original, current, now, area_input);

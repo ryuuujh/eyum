@@ -79,7 +79,7 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
               </Link>
             ))}
             <hr className="menu_divider" />
-            <SidebarAccount href={workspace_href("/login_management", country)} active={active?.slug === "login_management"} />
+            <SidebarAccount />
           </div>
         </nav>
       </aside>
@@ -90,7 +90,7 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
           <strong>{active?.title ?? "홈"}</strong>
         </span>
         {/* 자기 국가 선택을 쓰는 탭(country_picker: "own")은 이 자리에 탭 화면이 버튼을 띄운다 (CI/PL [국가 선택], 12/08) */}
-        {active?.country_picker === "own" ? <div id="top_bar_tools" /> : <CountrySelect country_code={country?.code} />}
+        {active?.country_picker === "own" ? <div id="top_bar_tools" /> : active?.country_picker === "none" ? null : <CountrySelect country_code={country?.code} />}
       </header>
       <main id="main_content" className="main_content">{children}</main>
     </div>

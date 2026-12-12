@@ -5,13 +5,15 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { block_image_of, block_ink_of, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_text, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage } from "./coa_document";
-import type { CoaOriginal, CoaTranslation } from "./coa_storage";
+import { block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
+import { original_file, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
+import { label_tab_stops, text_em } from "./coa_label_tabs";
 
 export const format_time = (iso: string | null) => (iso ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "-");
 
-export type ExportData = { blocks: DocBlock[]; file_base: string; target_lang: string };
+/** size_scale: 원본 쪽 채우기 배율 (PDF·Word에만, 1 = 그대로). coa_page_lines의 fill_scale로 구한다 */
+export type ExportData = { blocks: DocBlock[]; file_base: string; target_lang: string; size_scale?: number };
 
 /** 파일 이름에 쓸 수 없는 글자를 '_'로 바꾼다. 내보내기 창에서 담당자가 고친 이름에도 같은 규칙을 쓴다 */
 export function clean_file_base(name: string) {
@@ -43,8 +45,9 @@ function download(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function download_original(original: CoaOriginal) {
-  download(original.file, original.file_name);
+/** 원본 파일 내려받기 (팀 보관함은 파일을 먼저 받아 온다. 못 받으면 오류) */
+export async function download_original(original: CoaOriginal) {
+  download(await original_file(original), original.file_name);
 }
 
 // ---------------- Word (.docx) ----------------
@@ -55,35 +58,138 @@ const xml_escape = (value: string) =>
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * 원본 쪽 채우기 배율 (2026-12-11 담당자 요청 — 원본은 한 쪽을 채우는데 내보낸 번역문은 한 쪽에 한참 못 미침).
+ * 편집 화면은 그대로 두고 PDF(미리보기·저장)·Word에서만 글자 크기·단락 간격을 같은 비율로 키운다. 1~fill_scale_max, 이상한 값은 1
+ */
+export const fill_scale_max = 1.3;
+export const clean_fill_scale = (value: number | undefined) => (typeof value === "number" && Number.isFinite(value) ? Math.min(fill_scale_max, Math.max(1, value)) : 1);
+const fill_scale_css = (value: number | undefined) => String(Math.round(clean_fill_scale(value) * 1000) / 1000);
+/** Word를 만드는 동안만 쓰는 배율 (download_docx가 정하고 끝나면 1로) */
+let word_scale = 1;
+const word_scaled = (value: number) => Math.round(value * word_scale);
+/** Word 본문 글자 크기(반 pt): PDF 본문과 같은 9.5pt (2026-12-11 담당자 요청 — 10pt라 줄바꿈 자리가 PDF와 달라 서명·직인 그림이 다른 줄·행에 걸렸음) */
+const word_body_half_pt = Math.round(body_pt * 2);
+
 function run_xml(text: string, options: { bold?: boolean; size?: number; color?: string } = {}) {
-  const props = `${options.bold ? "<w:b/>" : ""}${options.color ? `<w:color w:val="${options.color}"/>` : ""}${options.size ? `<w:sz w:val="${options.size}"/>` : ""}`;
+  const props = `${options.bold ? "<w:b/>" : ""}${options.color ? `<w:color w:val="${options.color}"/>` : ""}${options.size ? `<w:sz w:val="${word_scaled(options.size)}"/>` : ""}`;
   return text
     .split("\n")
-    .map((line, index) => `${index ? "<w:r><w:br/></w:r>" : ""}<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:t xml:space="preserve">${xml_escape(line)}</w:t></w:r>`)
+    // 탭(이름과 값 사이)은 Word 탭으로 — 글 안의 탭 글자는 Word가 탭으로 보지 않는다
+    .map((line, index) => `${index ? "<w:r><w:br/></w:r>" : ""}${line.split("\t").map((part, at) => `${at ? `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:tab/></w:r>` : ""}<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}<w:t xml:space="preserve">${xml_escape(part)}</w:t></w:r>`).join("")}`)
     .join("");
 }
 
 /** tail: 글 뒤에 붙일 run(문장 끝 그림 등) */
-function paragraph_xml(text: string, options: { bold?: boolean; size?: number; color?: string; align?: "center" | "right"; bullet?: boolean; space?: number } = {}, tail = "") {
-  const props = `${options.align ? `<w:jc w:val="${options.align}"/>` : ""}<w:spacing w:after="${options.space ?? 80}"/>${options.bullet ? '<w:ind w:left="360" w:hanging="240"/>' : ""}`;
-  return `<w:p><w:pPr>${props}</w:pPr>${run_xml(options.bullet ? `• ${text}` : text, options)}${tail}</w:p>`;
+function paragraph_xml(text: string, options: { bold?: boolean; size?: number; color?: string; align?: "center" | "right"; bullet?: boolean; space?: number; /** 값이 시작할 탭 위치 (twips) */ tab?: number; /** 이름만 굵게 (원본 모양) */ label_bold?: boolean; /** 탭 뒤 글을 오른쪽 끝에 */ tab_right?: boolean } = {}, tail = "") {
+  // 줄 높이는 PDF처럼 글자 크기의 1.5배로 고정 (2026-12-11 담당자 요청 — Word는 맑은 고딕 기본 줄 간격이 넓어 서명 그림이 PDF와 다른 줄 자리에 왔음).
+  // 글 뒤에 그림을 붙인 단락(tail)은 그림이 잘리지 않게 그대로
+  const line = tail ? "" : ` w:line="${Math.round(word_scaled(options.size ?? word_body_half_pt) * 15)}" w:lineRule="exact"`;
+  const props = `${options.tab_right ? `<w:tabs><w:tab w:val="right" w:pos="${word_column_twips}"/></w:tabs>` : options.tab ? `<w:tabs><w:tab w:val="left" w:pos="${word_scaled(options.tab)}"/></w:tabs>` : ""}${options.align ? `<w:jc w:val="${options.align}"/>` : ""}<w:spacing w:after="${word_scaled(options.space ?? 80)}"${line}/>${options.bullet ? '<w:ind w:left="360" w:hanging="240"/>' : ""}`;
+  const shown = options.bullet ? `• ${text}` : text;
+  const split = options.label_bold && !options.bold ? bold_label_split(shown) : null;
+  const runs = split ? run_xml(split[0], { ...options, bold: true }) + run_xml(split[1], options) : run_xml(shown, options);
+  return `<w:p><w:pPr>${props}</w:pPr>${runs}${tail}</w:p>`;
 }
 
 /** cell_tail(행, 열): 그 표 칸 단락 끝에 붙일 run (그 칸에 그린 펜 그림 등). cell_align(행, 열): 그 칸 정렬(없으면 표 정렬 align) */
-function table_xml(rows: { header?: boolean; cells: string[] }[], widths?: number[], align?: "center" | "right", cell_tail?: (row: number, column: number) => string, cell_align?: (row: number, column: number) => "center" | "right" | undefined) {
+/** 원본 글자 크기(pt, 번역문 본문 9.5pt 기준) → Word 크기(반 pt). Word 본문도 9.5pt라 그대로 (2026-12-11) */
+const word_size = (pt: number) => Math.round(pt * 2);
+
+/** 표 선 모양: all 모든 칸 선, horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음(Word 원본의 선 없는 표), plain 선·바탕 없음(값 행 아래 옅은 선, 이름 칸 작게) */
+type TableLook = "all" | "horizontal" | "outer" | "none" | "plain";
+const table_look_of = (block: DocBlock): TableLook => (block.kind !== "table" ? "all" : block.plain ? "plain" : block.borders === "horizontal" || block.borders === "outer" || block.borders === "none" ? block.borders : "all");
+
+/** 글 없이 높이만 차지하는 단락 (표·테두리 상자 아래 간격을 PDF와 같은 pt로) */
+const gap_xml = (twips: number) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${word_scaled(twips)}" w:lineRule="exact"/></w:pPr></w:p>`;
+
+/** 낱말 안에서도 줄이 바뀌는 글자 (한글·한자·가나·전각) */
+const breaks_anywhere = /(?<=[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef])|(?=[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef])/;
+
+/**
+ * 열 넓이를 정하지 않은 표의 열 넓이(%). PDF는 브라우저가 글 양에 따라 열을 나누는데(자동 표 배치) Word는 똑같이 나눠서,
+ * 긴 칸이 Word에서만 두 줄이 되어 행 높이가 달라지고 표 위 서명·직인 그림이 다른 행에 걸렸다 (2026-12-11 담당자 요청).
+ * 브라우저와 같은 방식으로 계산: 열마다 가장 좁게(가장 긴 낱말)·가장 넓게(가장 긴 줄) 필요한 폭을 재고,
+ * 다 들어가면 넓게 필요한 폭 비율로, 모자라면 좁게 필요한 폭에 남는 폭을 (넓게 − 좁게) 비율로 나눈다. 합친 칸은 재지 않는다.
+ */
+export function auto_col_pct(rows: { header?: boolean; cells: string[] }[], columns: number, look: { body_pt: number; head_pt: number; pad_pt: number; avail_pt: number; spans?: TableSpans }, family = '"Malgun Gothic", sans-serif') {
+  const narrow = Array.from({ length: columns }, () => 0);
+  const wide = Array.from({ length: columns }, () => 0);
+  rows.forEach((row, r) =>
+    row.cells.forEach((text, c) => {
+      const key = `${r}:${c}`;
+      if (c >= columns || look.spans?.hidden.has(key) || (look.spans?.spans.get(key)?.cols ?? 1) > 1) return;
+      const pt = row.header ? look.head_pt : look.body_pt;
+      for (const line of (text ?? "").split("\n")) {
+        wide[c] = Math.max(wide[c], text_em(line, family, !!row.header) * pt);
+        for (const word of line.split(/[ \t]+/)) for (const piece of word.split(breaks_anywhere)) if (piece) narrow[c] = Math.max(narrow[c], text_em(piece, family, !!row.header) * pt);
+      }
+    }),
+  );
+  const sum = (list: number[]) => list.reduce((total, value) => total + value, 0);
+  const low = narrow.map((value) => value + look.pad_pt);
+  const high = wide.map((value, i) => Math.max(value, narrow[i]) + look.pad_pt);
+  const room = look.avail_pt;
+  let widths: number[];
+  if (sum(high) <= room) widths = high.map((value) => (value / sum(high)) * room);
+  else if (sum(low) <= room) {
+    const stretch = sum(high) - sum(low);
+    widths = low.map((value, i) => value + ((room - sum(low)) * (high[i] - value)) / (stretch || 1));
+  } else widths = low.map((value) => (value / sum(low)) * room);
+  return widths.map((value) => (value / room) * 100);
+}
+
+/**
+ * Word 표. widths_pct: 열 넓이(%), spans: 합친 칸(가로는 gridSpan, 세로는 vMerge — 2026-12-10 담당자 요청), size: 본문 칸 글자 크기(반 pt)
+ */
+function table_xml(rows: { header?: boolean; cells: string[] }[], options: { widths_pct?: number[] | null; align?: "center" | "right"; cell_tail?: (row: number, column: number) => string; cell_align?: (row: number, column: number) => "center" | "right" | undefined; look?: TableLook; spans?: TableSpans; size?: number } = {}) {
+  // 행이 없는 표는 넣지 않는다 (w:tr 없는 w:tbl은 Word가 손상 파일로 볼 수 있음, 2026-12-11 무작위 시험)
+  if (!rows.length) return "";
+  const { align, cell_tail, cell_align, spans } = options;
+  const look = options.look ?? "all";
+  const plain = look === "plain";
   const columns = Math.max(1, ...rows.map((row) => row.cells.length));
-  const width = Math.floor(9600 / columns);
-  const border = '<w:tblBorders><w:top w:val="single" w:sz="4" w:color="A3AFC0"/><w:left w:val="single" w:sz="4" w:color="A3AFC0"/><w:bottom w:val="single" w:sz="4" w:color="A3AFC0"/><w:right w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideH w:val="single" w:sz="4" w:color="A3AFC0"/><w:insideV w:val="single" w:sz="4" w:color="A3AFC0"/></w:tblBorders>';
-  const grid = `<w:tblGrid>${Array.from({ length: columns }, (_, i) => `<w:gridCol w:w="${widths?.[i] ?? width}"/>`).join("")}</w:tblGrid>`;
+  // 글자 크기: PDF 표 글자와 같게(9.5pt, 선 없는 표 값 10.5pt·이름 8.5pt) — 행 높이·줄바꿈이 PDF와 같아 표 위 그림이 같은 행에 오게
+  // (2026-12-11 담당자 요청 — 전에는 9pt·칸 위아래 여백 0이라 Word 행이 PDF보다 낮았음). 원본 크기를 받았으면 그 크기, 선 없는 표 이름은 그 0.85배
+  const body_size = options.size ?? (plain ? 21 : 19);
+  const head_size = plain ? Math.round((body_size * 17) / 21) : body_size;
+  // 열 넓이: 받은 값, 없으면 PDF(브라우저)가 글 양에 따라 나누는 것과 같게 계산. 칸 좌우 여백은 PDF와 같은 5pt씩(+선), 선 없는 표는 오른쪽 8pt
+  const pct = options.widths_pct ?? auto_col_pct(rows, columns, { body_pt: (body_size / 2) * word_scale, head_pt: (head_size / 2) * word_scale, pad_pt: plain ? 8 : 10.6, avail_pt: word_table_width / 20, spans });
+  const widths = Array.from({ length: columns }, (_, i) => Math.round(((pct[i] ?? 100 / columns) / 100) * word_table_width));
+  const span_width = (from: number, count: number) => widths.slice(from, from + count).reduce((total, value) => total + value, 0);
+  const sides = plain || look === "none" ? [] : look === "horizontal" ? ["top", "bottom", "insideH"] : look === "outer" ? ["top", "left", "bottom", "right"] : ["top", "left", "bottom", "right", "insideH", "insideV"];
+  const border = `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((side) => (sides.includes(side) ? `<w:${side} w:val="single" w:sz="4" w:color="A3AFC0"/>` : `<w:${side} w:val="nil"/>`)).join("")}</w:tblBorders>`;
+  const grid = `<w:tblGrid>${widths.map((value) => `<w:gridCol w:w="${value}"/>`).join("")}</w:tblGrid>`;
+  // 선 없는 표: 머리 칸 바탕 없이 값 행 아래에만 옅은 선 (원본의 '이름 위·값 아래' 항목 칸). 이름 칸은 PDF처럼 아래 여백 없이
+  const cell_props = (width: number, cols: number) =>
+    `<w:tcW w:w="${width}" w:type="dxa"/>${cols > 1 ? `<w:gridSpan w:val="${cols}"/>` : ""}`;
+  const cell_look = (header: boolean | undefined) => (plain ? (header ? '<w:tcMar><w:bottom w:w="0" w:type="dxa"/></w:tcMar>' : '<w:tcBorders><w:bottom w:val="single" w:sz="4" w:color="E3E7ED"/></w:tcBorders>') : header && look !== "none" ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : "");
   const body = rows
     .map((row, r) => {
-      const cells = Array.from({ length: columns }, (_, i) => row.cells[i] ?? "");
-      return `<w:tr>${row.header ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells
-        .map((cell, i) => `<w:tc><w:tcPr><w:tcW w:w="${widths?.[i] ?? width}" w:type="dxa"/>${row.header ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : ""}</w:tcPr>${paragraph_xml(cell, { bold: row.header, size: 18, space: 0, align: cell_align ? cell_align(r, i) : align }, cell_tail?.(r, i) ?? "")}</w:tc>`)
-        .join("")}</w:tr>`;
+      let cells = "";
+      for (let c = 0; c < columns; c += 1) {
+        const key = `${r}:${c}`;
+        if (spans?.hidden.has(key)) {
+          // 세로로 합친 칸의 아래쪽 행: 합친 칸 맨 왼쪽 열에만 '이어짐' 칸 (가로 폭은 합친 칸과 같게)
+          const [r0, c0] = spans.origin.get(key) ?? [r, c];
+          const span = spans.spans.get(`${r0}:${c0}`);
+          if (r0 < r && c0 === c && span) cells += `<w:tc><w:tcPr>${cell_props(span_width(c, span.cols), span.cols)}<w:vMerge/>${cell_look(row.header)}</w:tcPr><w:p/></w:tc>`;
+          continue;
+        }
+        const span = spans?.spans.get(key);
+        const cols = span?.cols ?? 1;
+        const merge_down = span && span.rows > 1 ? '<w:vMerge w:val="restart"/>' : "";
+        cells += `<w:tc><w:tcPr>${cell_props(span_width(c, cols), cols)}${merge_down}${cell_look(row.header)}</w:tcPr>${paragraph_xml(row.cells[c] ?? "", { bold: row.header, size: row.header ? head_size : body_size, space: 0, align: cell_align ? cell_align(r, c) : align }, cell_tail?.(r, c) ?? "")}</w:tc>`;
+      }
+      return `<w:tr>${row.header && !plain ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${cells}</w:tr>`;
     })
     .join("");
-  return `<w:tbl><w:tblPr><w:tblW w:w="9600" w:type="dxa"/>${border}<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${body}</w:tbl>${paragraph_xml("", { space: 80 })}`;
+  // 칸 위아래 여백: PDF 칸 여백 3pt와 같게
+  const pad = `<w:top w:w="${word_scaled(60)}" w:type="dxa"/><w:bottom w:w="${word_scaled(60)}" w:type="dxa"/>`;
+  const margins = plain ? `<w:tblCellMar>${pad}<w:left w:w="0" w:type="dxa"/><w:right w:w="160" w:type="dxa"/></w:tblCellMar>` : `<w:tblCellMar>${pad}<w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>`;
+  // 정한 열 넓이를 Word가 글 양에 따라 바꾸지 않게 고정. 표 아래 간격은 PDF와 같은 10pt
+  const fixed = '<w:tblLayout w:type="fixed"/>';
+  return `<w:tbl><w:tblPr><w:tblW w:w="${word_table_width}" w:type="dxa"/>${border}${fixed}${margins}</w:tblPr>${grid}${body}</w:tbl>${gap_xml(200)}`;
 }
 
 /** data URL(base64) → 바이트 */
@@ -111,12 +217,16 @@ function register_image(image: SignatureImage, media: WordMedia[], size?: { widt
   return { n, mm, cx, cy, graphic };
 }
 
-/** Word 글 단 폭(mm): A4 210 − 좌우 여백 20mm×2 */
-const word_column_mm = 170;
+/** Word 글 단 폭(mm): A4 210 − 좌우 여백 15mm×2 */
+// PDF와 같은 쪽 여백 15mm (2026-12-11 담당자 지적 — Word만 20mm라 글 자리가 가로·세로 1cm 좁아, PDF에서 한 쪽인 번역본이 Word에서 2쪽이 됐음)
+const word_margin_twips = 850;
+const word_column_mm = 180;
+/** 같은 폭(twips, A4 11906 − 좌우 여백 850×2) — 오른쪽 끝 탭 자리 */
+const word_column_twips = 11906 - word_margin_twips * 2;
 
 /** 떠 있는 그림(글 앞, 글 밀어내지 않음) */
-function anchor_run(n: number, cx: number, cy: number, graphic: string, h: { from: string; mm: number }, v: { from: string; mm: number }) {
-  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${h.from}"><wp:posOffset>${Math.round(h.mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${v.from}"><wp:posOffset>${Math.round(v.mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${graphic}</wp:anchor></w:drawing></w:r>`;
+function anchor_run(n: number, cx: number, cy: number, graphic: string, h: { from: string; mm: number }, v: { from: string; mm: number }, wrap: "none" | "topAndBottom" = "none") {
+  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${h.from}"><wp:posOffset>${Math.round(h.mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${v.from}"><wp:posOffset>${Math.round(v.mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>${wrap === "topAndBottom" ? "<wp:wrapTopAndBottom/>" : "<wp:wrapNone/>"}${graphic}</wp:anchor></w:drawing></w:r>`;
 }
 
 /** 칸 위·아래에 따로 두는 그림 단락 (정렬 반영). 칸 위에 둘 때는 다음 단락(그 칸 글)과 같은 쪽에 붙인다.
@@ -159,7 +269,7 @@ function signature_on_line_xml(text: string, image: SignatureImage, media: WordM
   const { before, blank, after } = split_signature_blank(text);
   const shift = image_offset(image);
   const top_mm = word_baseline_mm + signature_line_drop_mm - mm.height + shift.y;
-  const room_twips = Math.max(0, Math.round((mm.height - word_baseline_mm) * 56.7));
+  const room_twips = Math.round(signature_room_mm(image, word_baseline_mm) * 56.7);
   const anchor = `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="character"><wp:posOffset>${Math.round(shift.x * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="line"><wp:posOffset>${Math.round(top_mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${graphic}</wp:anchor></w:drawing></w:r>`;
   return `<w:p><w:pPr>${align ? `<w:jc w:val="${align}"/>` : ""}<w:spacing w:before="${room_twips}" w:after="240"/></w:pPr>${before ? run_xml(before, style) : ""}${anchor}${blank ? run_xml(blank, style) : ""}${after ? run_xml(after, style) : ""}</w:p>`;
 }
@@ -200,6 +310,25 @@ function ink_anchor_xml(strokes: InkStroke[], media: WordMedia[], in_cell = fals
   return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="${in_cell ? 1 : 0}" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(png.left_mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(png.top_mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${graphic}</wp:anchor></w:drawing></w:r>`;
 }
 
+/** 떠 있는 이미지(free): 붙은 칸 첫 단락에 붙은 떠 있는 그림 — 펜 획과 같은 기준(가로 글 단 왼쪽, 세로 그 단락 위) */
+// 원본 쪽 채우기 배율(word_scale)로 글이 커지면 그림 크기·자리도 같이 (2026-12-11 담당자 지적 — 글만 커져 서명이 서명 줄에서 벗어났음)
+function free_image_xml(image: SignatureImage, media: WordMedia[]) {
+  const mm = signature_image_mm(image);
+  const unit = word_scale;
+  const { n, cx, cy, graphic } = register_image(image, media, { width: mm.width * unit, height: mm.height * unit });
+  const { x, y } = image_offset(image);
+  return anchor_run(n, cx, cy, graphic, { from: "column", mm: x * unit }, { from: "paragraph", mm: y * unit });
+}
+
+/** 칸 Word XML의 첫 단락 머리에 떠 있는 그림을 붙인다 */
+function with_anchor_xml(xml: string, anchor: string) {
+  // 표로 시작하는 칸: 표 바로 앞 높이 1pt 단락에 붙인다 (2026-12-11 — 표 첫 칸 단락에 붙이면 Word가 세로 자리를 따르지 않아 그림이 표 맨 위로 갔음)
+  if (xml.startsWith("<w:tbl>") && anchor) return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${anchor}</w:p>${xml}`;
+  const at = xml.indexOf("</w:pPr>");
+  if (at < 0 || !anchor) return xml;
+  return xml.slice(0, at + 8) + anchor + xml.slice(at + 8);
+}
+
 /** 칸 Word XML의 첫 단락에 펜 그림을 붙인다 (표 칸에 붙은 획은 표를 만들 때 그 칸에 따로 넣는다) */
 function with_ink_xml(block: DocBlock, xml: string, media: WordMedia[]) {
   const strokes = ink_at(block_ink_of(block), "");
@@ -224,7 +353,8 @@ function with_ink_html(block: DocBlock, html: string) {
   return `<div class="ink_host">${html}${ink_svg(strokes)}</div>`;
 }
 
-function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
+export function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
+  const word_stops = label_tab_stops(blocks, '"Malgun Gothic", sans-serif');
   const body = (block: DocBlock, tail = "") => {
     if (block.kind === "table") {
       // 표 칸에 그린 펜 획은 그 칸 단락에 (행 높이가 화면과 달라도 같은 칸에 남게, PR #44 리뷰)
@@ -238,20 +368,32 @@ function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
         const cell = block.rows[r]?.cells[c];
         return (cell ? cell_align_of(block, cell) : table_align_of(block)) ?? undefined;
       };
-      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), undefined, table_align_of(block) ?? undefined, cell_tail, cell_align);
+      const pt = font_pt_of(block);
+      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), { widths_pct: col_widths_of(block), align: table_align_of(block) ?? undefined, cell_tail, cell_align, look: table_look_of(block), spans: table_spans(block), ...(pt ? { size: word_size(pt) } : {}) });
     }
-    if (block.kind === "title") return paragraph_xml(block.target, { bold: true, size: 32, align: "center", space: 160 }, tail);
-    if (block.kind === "heading") return paragraph_xml(block.target, { bold: true, size: 24, space: 100 }, tail);
-    if (block.kind === "bullet") return paragraph_xml(block.target, { bullet: true }, tail);
-    return paragraph_xml(block.target, {}, tail);
+    // 원본 줄 정렬·글자 크기 (2026-12-10 담당자 요청)
+    const align = text_align_of(block);
+    const pt = font_pt_of(block);
+    const jc = align === "center" || align === "right" ? align : undefined;
+    if (block.kind === "title") return paragraph_xml(block.target, { bold: true, size: pt ? word_size(pt) : 30, align: align === "left" ? undefined : (jc ?? "center"), space: 160 }, tail);
+    if (block.kind === "heading") return paragraph_xml(block.target, { bold: true, size: pt ? word_size(pt) : 23, align: jc, space: 80 }, tail);
+    // 원본 글 굵기·크기 (AI가 원본을 보고 알려 준 것): 본문 9.5pt = sz 19
+    const look = { ...(shown_bold(block) === "all" ? { bold: true } : shown_bold(block) === "label" ? { label_bold: true } : {}), ...(pt ? { size: word_size(pt) } : block.size ? { size: Math.round(word_body_half_pt * text_size_scale[block.size]) } : {}), ...(jc ? { align: jc } : {}) };
+    if (block.kind === "bullet") return paragraph_xml(block.target, { bullet: true, ...look }, tail);
+    // '이름<탭>값' 줄 묶음은 값을 같은 탭 위치에 (본문 9.5pt: 1em = 190 twips)
+    const stop = word_stops.get(block.id);
+    return paragraph_xml(block.target, { ...(block.tab_right ? { tab_right: true } : stop ? { tab: stop * word_body_half_pt * 10 } : {}), ...look }, tail);
   };
   const one = (block: DocBlock): string => {
       const image = block_image_of(block);
+      // 떠 있는 이미지: 칸은 이미지 없이, 그림은 그 칸 첫 단락에 붙여 띄운다
+      if (image && image_place(block, image) === "free") return with_anchor_xml(one({ ...block, image: undefined }), free_image_xml(image, media));
       // 서명 칸: 담당자가 고친 글, 아니면 번역 언어의 빈 자리 '서명·직인: ____'. 원문 이름표(원본 언어)는 넣지 않는다
       // 서명 칸 이미지(직인·서명)는 고른 자리(밑줄 위 기본·글 위·글 아래)에
       if (block.kind === "signature") {
         const text = signature_text(block.target, lang);
-        if (!image) return paragraph_xml(text, { color: "53647A", space: 240 });
+        // 줄 아래 간격은 PDF(4pt)와 같게 (2026-12-11 — 12pt라 Word에서만 아래 줄이 내려가 그림이 다른 줄에 걸렸음)
+        if (!image) return paragraph_xml(text, { color: "53647A" });
         const place = image_place(block, image);
         if (place === "below") return `${paragraph_xml(text, { color: "53647A", space: 60 })}${image_xml(image, media, false)}`;
         if (place === "above") return `${image_xml(image, media, true)}${paragraph_xml(text, { color: "53647A", space: 240 })}`;
@@ -265,13 +407,74 @@ function blocks_xml(blocks: DocBlock[], lang: string, media: WordMedia[]) {
       if (place === "inline") return body(block, inline_image_run(image, media));
       // 다른 글 칸도 밑줄(___) 위에 겹치기 (2026-12-08)
       if (place === "line" && block.kind !== "table") {
-        if (block.kind === "title") return signature_on_line_xml(block.target, image, media, { bold: true, size: 32 }, "center");
-        if (block.kind === "heading") return signature_on_line_xml(block.target, image, media, { bold: true, size: 24 });
+        if (block.kind === "title") return signature_on_line_xml(block.target, image, media, { bold: true, size: 30 }, "center");
+        if (block.kind === "heading") return signature_on_line_xml(block.target, image, media, { bold: true, size: 23 });
         return signature_on_line_xml(block.kind === "bullet" ? `• ${block.target}` : block.target, image, media, {});
       }
       return place === "above" ? `${image_xml(image, media, true)}${body(block)}` : `${body(block)}${image_xml(image, media, false)}`;
     };
-  return blocks.map((block) => with_ink_xml(block, one(block), media)).join("");
+  // 칸 위 빈 줄(space_before)은 빈 단락으로 (Enter로 띄운 것과 같게).
+  // 쪽 나누기(page_break_before): 칸 첫 단락 맨 앞에 쪽 나누기 글자(빈 줄이 있으면 첫 빈 단락 앞, 빈 줄은 새 쪽 맨 위). 표로 시작하면 높이 1pt 단락에 넣는다
+  const piece = (block: DocBlock, index: number, with_lead = true) => {
+      // 원본의 가로 구분선: 칸 앞에 아래 테두리만 있는 얇은 빈 단락 (2026-12-10 담당자 요청)
+      const rule = block.rule_above ? '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="C5CCD6"/></w:pBdr><w:spacing w:before="60" w:after="120" w:line="120" w:lineRule="exact"/></w:pPr></w:p>' : "";
+      const xml = rule + with_ink_xml(block, one(block), media);
+      if (!with_lead) return xml;
+      if (!breaks_before(blocks, index)) return lead_xml(block) + xml;
+      // 쪽 나누기 + 빈 줄(2026-12-11 담당자 요청 — 새 쪽에서 서명 줄 등을 아래로 내리기): 첫 빈 단락 맨 앞에 쪽 나누기 글자, 빈 줄은 새 쪽 맨 위에
+      if (space_lines(block)) return lead_xml(block).replace("</w:pPr>", '</w:pPr><w:r><w:br w:type="page"/></w:r>') + xml;
+      // 단락 설정(pageBreakBefore) 대신 단락 맨 앞에 쪽 나누기 글자를 넣는다 (2026-12-10 담당자 요청 — 설정으로 하면 Word가
+      // 편집 기호를 켰을 때 새 쪽 첫 줄 앞에 검은 점(■)을 띄움). 새 쪽에 빈 줄은 생기지 않는다
+      const page_run = '<w:r><w:br w:type="page"/></w:r>';
+      if (xml.startsWith("<w:p><w:pPr>")) return xml.replace("</w:pPr>", `</w:pPr>${page_run}`);
+      if (xml.startsWith("<w:p>")) return xml.replace("<w:p>", `<w:p>${page_run}`);
+      // 표로 시작하면 높이 1pt 단락에 넣는다
+      return `<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${page_run}</w:p>${xml}`;
+  };
+  // 원본 테두리 상자 (2026-12-11 담당자 요청): 이어진 칸을 테두리 있는 한 칸짜리 표 안에. 첫 칸 위 빈 줄·쪽 나누기는 상자 밖에
+  const runs = new Map(frame_runs(blocks).map((run) => [run.start, run]));
+  let out = "";
+  for (let index = 0; index < blocks.length; index += 1) {
+    const run = runs.get(index);
+    if (!run) {
+      out += piece(blocks[index], index);
+      continue;
+    }
+    const first = blocks[run.start];
+    out += breaks_before(blocks, run.start)
+      ? space_lines(first)
+        ? lead_xml(first).replace("</w:pPr>", '</w:pPr><w:r><w:br w:type="page"/></w:r>')
+        : '<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>'
+      : lead_xml(first);
+    // 상자 안 표는 상자 안쪽 폭에 맞게 줄인다
+    word_table_width = word_frame_inner;
+    let inner = "";
+    try {
+      // 상자 안 둘째 칸부터는 칸 위 빈 줄을 넣는다 (PDF와 같게 — 2026-12-11 무작위 시험에서 Word만 빠졌음). 상자는 쪽 나누기에서 나뉘므로 여기엔 쪽 나누기가 없다
+      for (let at = run.start; at <= run.end; at += 1) inner += piece(blocks[at], at, at > run.start);
+    } finally {
+      word_table_width = word_full_width;
+    }
+    out += frame_xml(inner, run.fill);
+    index = run.end;
+  }
+  return out;
+}
+
+/** 칸 위 빈 줄(space_before) → 빈 단락 */
+const lead_xml = (block: DocBlock) => `<w:p><w:pPr><w:spacing w:after="0" w:line="${Math.round(word_scaled(word_body_half_pt) * 15)}" w:lineRule="exact"/></w:pPr></w:p>`.repeat(space_lines(block));
+
+/** Word 표 폭(twips): 글 단 전체, 상자 안(상자 칸 좌우 여백 120씩 + 테두리 뺌) */
+const word_full_width = word_column_twips;
+const word_frame_inner = word_column_twips - 350;
+let word_table_width = word_full_width;
+
+/** 테두리 상자: 한 칸짜리 표 (바탕 회색이면 칸 음영). 칸 안 마지막은 단락이어야 해서 표로 끝나면 빈 단락이 이미 붙어 있다 */
+function frame_xml(inner: string, fill: boolean) {
+  const border = `<w:tblBorders>${["top", "left", "bottom", "right"].map((side) => `<w:${side} w:val="single" w:sz="6" w:color="4A5A70"/>`).join("")}<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>`;
+  const shade = fill ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF1F5"/>' : "";
+  const body = inner.endsWith("</w:p>") ? inner : `${inner}<w:p/>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${word_full_width}" w:type="dxa"/>${border}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${word_scaled(80)}" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="${word_scaled(40)}" w:type="dxa"/><w:right w:w="160" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${word_full_width}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${word_full_width}" w:type="dxa"/>${shade}</w:tcPr>${body}</w:tc></w:tr></w:tbl>${gap_xml(160)}`;
 }
 
 // 번역 언어별 글꼴·언어 표시: 중국어·일본어 글자를 한국어 글꼴(맑은 고딕)로 찍으면 한자 모양이 그 나라 글자와 달라진다
@@ -287,7 +490,15 @@ export function download_docx(data: ExportData) {
   const font = `<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="${east.font}" w:cs="Arial"/>`;
   // 본문 = 번역본 블록만 (번역본 화면과 같은 순서·양식)
   const media: WordMedia[] = [];
-  const body = blocks_xml(data.blocks, data.target_lang, media);
+  word_scale = clean_fill_scale(data.size_scale);
+  let body = "";
+  try {
+    body = blocks_xml(data.blocks, data.target_lang, media);
+  } finally {
+    word_scale = 1;
+  }
+  // 크기를 적지 않은 글(본문·빈 줄)은 문서 기본 크기(9.5pt)를 따르므로 기본 크기에도 배율
+  const default_size = Math.round(word_body_half_pt * clean_fill_scale(data.size_scale));
   const media_rels = media.map((item) => `<Relationship Id="${item.rel}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${item.file}"/>`).join("");
   const files: ({ name: string; text: string } | { name: string; data: Uint8Array })[] = [
     {
@@ -304,11 +515,11 @@ export function download_docx(data: ExportData) {
     },
     {
       name: "word/styles.xml",
-      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="20"/><w:lang w:val="${data.target_lang}" w:eastAsia="${east.lang}"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
+      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${ns}><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="${default_size}"/><w:lang w:val="${data.target_lang}" w:eastAsia="${east.lang}"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`,
     },
     {
       name: "word/document.xml",
-      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ns}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+      text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ns}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${word_margin_twips}" w:right="${word_margin_twips}" w:bottom="${word_margin_twips}" w:left="${word_margin_twips}" w:header="425" w:footer="425" w:gutter="0"/></w:sectPr></w:body></w:document>`,
     },
     ...media.map((item) => ({ name: `word/${item.file}`, data: item.bytes })),
   ];
@@ -337,13 +548,16 @@ function image_html(image: SignatureImage, above: boolean) {
 function on_line_html(tag: string, class_name: string, text: string, image: SignatureImage) {
   const mm = signature_image_mm(image);
   const { before, blank, after } = split_signature_blank(text);
-  return `<${tag} class="${class_name}" style="padding-top:${Math.max(0, mm.height - 3.5)}mm">${html_escape(before)}<span class="signature_blank">${html_escape(blank)}<img class="signature_overlay" src="${image.data_url}" alt="" style="width:${mm.width}mm;height:${mm.height}mm;bottom:-${signature_line_drop_mm - 0.9}mm${offset_css(image)}"></span>${html_escape(after)}</${tag}>`;
+  return `<${tag} class="${class_name}" style="padding-top:${signature_room_mm(image)}mm">${html_escape(before)}<span class="signature_blank">${html_escape(blank)}<img class="signature_overlay" src="${image.data_url}" alt="" style="width:${mm.width}mm;height:${mm.height}mm;bottom:-${signature_line_drop_mm - 0.9}mm${offset_css(image)}"></span>${html_escape(after)}</${tag}>`;
 }
 
 /** 번역 문서 블록 → HTML (인쇄용, 화면 미리보기와 같은 순서·구조) */
-export function blocks_html(blocks: DocBlock[], lang: string) {
+export function blocks_html(blocks: DocBlock[], lang: string, measure = false) {
+  const print_stops = label_tab_stops(blocks, `${east_of(lang).css}"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif`);
   const body = (block: DocBlock, tail = "") => {
     if (block.kind === "table") {
+      // 행이 없는 표는 Word와 같이 넣지 않는다
+      if (!block.rows.length) return "";
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
       const align = table_align_of(block);
       // 표 칸에 그린 펜 획은 그 칸 글 위에 (행 높이가 화면과 달라도 같은 칸에 남게, PR #44 리뷰)
@@ -353,23 +567,58 @@ export function blocks_html(blocks: DocBlock[], lang: string) {
         const here = ink_at(strokes, `${r}:${i}`);
         return here.length ? `<div class="ink_host">${text}${ink_svg(here)}</div>` : text;
       };
-      return `<table${align ? ` class="align_${align}"` : ""}>${block.rows
+      // 선 모양·열 넓이·합친 칸·글자 크기 (원본 모양, 2026-12-10 담당자 요청)
+      const look = table_look_of(block);
+      const widths = col_widths_of(block);
+      const spans = table_spans(block);
+      const pt = font_pt_of(block);
+      const classes = [...(align ? [`align_${align}`] : []), ...(look === "plain" ? ["plain"] : look === "all" ? [] : [`lines_${look}`]), ...(widths ? ["fixed"] : []), ...(pt ? ["sized"] : [])].join(" ");
+      const cols = widths ? `<colgroup>${widths.map((width) => `<col style="width:${width.toFixed(2)}%">`).join("")}</colgroup>` : "";
+      return `<table${classes ? ` class="${classes}"` : ""}${pt ? ` style="--cell_pt:calc(${pt}pt * var(--s))"` : ""}>${cols}${block.rows
         .map((row, r) => `<tr>${Array.from({ length: columns }, (_, i) => {
+          if (spans.hidden.has(`${r}:${i}`)) return "";
           const tag = row.header ? "th" : "td";
-          // 이 칸만 정렬을 바꾼 경우 (앞 여백을 Backspace로 지워 왼쪽 정렬이 된 칸 등)
+          // 이 칸만 정렬을 바꾼 경우 (앞 여백을 Backspace로 지워 왼쪽 정렬이 된 칸, 원본에서 열마다 정렬이 다른 칸 등)
           const cell = row.cells[i];
           const own = cell?.align ? ` style="text-align:${cell_align_of(block, cell) ?? "left"}"` : "";
-          return `<${tag}${own}>${cell_html(r, i)}</${tag}>`;
+          const span = spans.spans.get(`${r}:${i}`);
+          const merged = span ? `${span.cols > 1 ? ` colspan="${span.cols}"` : ""}${span.rows > 1 ? ` rowspan="${span.rows}"` : ""}` : "";
+          return `<${tag}${merged}${own}>${cell_html(r, i)}</${tag}>`;
         }).join("")}</tr>`)
         .join("")}</table>`;
     }
-    if (block.kind === "title") return `<h1>${html_escape(block.target)}${tail}</h1>`;
-    if (block.kind === "heading") return `<h2>${html_escape(block.target)}${tail}</h2>`;
-    if (block.kind === "bullet") return `<p class="bullet">• ${html_escape(block.target)}${tail}</p>`;
-    return `<p>${html_escape(block.target)}${tail}</p>`;
+    // 원본 줄 정렬·글자 크기 (2026-12-10 담당자 요청)
+    const align = text_align_of(block);
+    const pt = font_pt_of(block);
+    const place = `${align ? `text-align:${align};` : ""}${pt ? `font-size:calc(${pt}pt * var(--s));` : ""}`;
+    if (block.kind === "title") return `<h1${place ? ` style="${place}"` : ""}>${html_escape(block.target)}${tail}</h1>`;
+    if (block.kind === "heading") return `<h2${place ? ` style="${place}"` : ""}>${html_escape(block.target)}${tail}</h2>`;
+    // 원본 글 굵기·크기 (AI가 원본을 보고 알려 준 것): 줄 전체 굵게·크기는 단락에, 이름만 굵게는 이름을 <b>로
+    const look = `${shown_bold(block) === "all" ? "font-weight:700;" : ""}${pt ? "" : block.size ? `font-size:${text_size_scale[block.size]}em;` : ""}${place}`;
+    const words = (text: string) => {
+      const split = shown_bold(block) === "label" ? bold_label_split(text) : null;
+      return split ? `<b>${html_escape(split[0])}</b>${html_escape(split[1])}` : html_escape(text);
+    };
+    if (block.kind === "bullet") return `<p class="bullet"${look ? ` style="${look}"` : ""}>${words(`• ${block.target}`)}${tail}</p>`;
+    // '이름<탭>값' 줄 묶음은 값을 같은 자리에 (탭 폭 = 묶음에서 가장 긴 이름 + 간격)
+    // 왼쪽·오른쪽 끝으로 나뉜 줄: 마지막 탭 뒤 글을 오른쪽 끝에 (2026-12-10 담당자 요청)
+    if (block.tab_right && block.target.includes("\t")) {
+      const at = block.target.lastIndexOf("\t");
+      return `<p class="right_line"${look ? ` style="${look}"` : ""}><span>${words(block.target.slice(0, at))}</span><span>${html_escape(block.target.slice(at + 1))}</span>${tail}</p>`;
+    }
+    const stop = print_stops.get(block.id);
+    if (stop) return `<p class="label_line" style="tab-size:${Math.round((stop / text_scale_of(block)) * 1000) / 1000}em;${look}">${words(block.target)}${tail}</p>`;
+    return `<p${look ? ` style="${look}"` : ""}>${words(block.target)}${tail}</p>`;
   };
   const one = (block: DocBlock): string => {
       const image = block_image_of(block);
+      // 떠 있는 이미지: 칸은 이미지 없이, 그림은 칸 왼쪽 위에서 잰 자리에 (펜 획과 같은 기준)
+      if (image && image_place(block, image) === "free") {
+        const mm = signature_image_mm(image);
+        const { x, y } = image_offset(image);
+        // 원본 쪽 채우기 배율(--s)로 글이 커지면 그림 크기·자리도 같이 (2026-12-11 담당자 지적 — 글만 커져 서명이 서명 줄에서 벗어났음)
+        return `<div class="ink_host">${one({ ...block, image: undefined })}<img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s));top:calc(${y}mm * var(--s))"></div>`;
+      }
       if (block.kind === "signature") {
         const text = signature_text(block.target, lang);
         if (!image) return `<p class="signature">${html_escape(text)}</p>`;
@@ -397,42 +646,88 @@ export function blocks_html(blocks: DocBlock[], lang: string) {
       }
       return place === "above" ? `${image_html(image, true)}${body(block)}` : `${body(block)}${image_html(image, false)}`;
     };
-  return blocks.map((block) => with_ink_html(block, one(block))).join("");
+  // 칸 위 빈 줄(space_before): 한 줄 = 본문 줄 높이(1.5em), 화면과 같은 비율. 쪽 나누기면 다음 쪽 맨 위에 빈 줄을 두고 시작.
+  // measure: 쪽 경계 계산용 — 칸마다 data-b로 감싼다 (감싼 div는 여백·테두리가 없어 자리는 같다)
+  const parts = blocks.map((block, index) => {
+    // 쪽 나누기 뒤 빈 줄은 새 쪽 맨 위에 (2026-12-11 담당자 요청)
+    const lead = (breaks_before(blocks, index) ? '<div class="page_break"></div>' : "") + (space_lines(block) ? `<div class="space_lines" style="height:${space_lines(block) * 1.5}em"></div>` : "");
+    // 원본의 가로 구분선 (2026-12-10 담당자 요청)
+    const html = (block.rule_above ? '<hr class="rule">' : "") + with_ink_html(block, one(block));
+    return { lead, html, id: block.id };
+  });
+  const wrap = (part: (typeof parts)[number], with_lead = true) => {
+    const html = (with_lead ? part.lead : "") + part.html;
+    return measure ? `<div data-b="${html_escape(part.id)}">${html}</div>` : html;
+  };
+  // 원본 테두리 상자 (2026-12-11 담당자 요청): 이어진 칸을 한 상자로. 첫 칸 위 쪽 나누기·빈 줄은 상자 밖에
+  const runs = new Map(frame_runs(blocks).map((run) => [run.start, run]));
+  let out = "";
+  for (let index = 0; index < parts.length; index += 1) {
+    const run = runs.get(index);
+    if (!run) {
+      out += wrap(parts[index]);
+      continue;
+    }
+    const inner = parts.slice(run.start, run.end + 1).map((part, at) => wrap(part, at > 0)).join("");
+    out += `${parts[index].lead}<div class="frame${run.fill ? " frame_fill" : ""}">${inner}</div>`;
+    index = run.end;
+  }
+  return out;
 }
 
-/** PDF로 저장할 인쇄용 문서 (번역본 블록만) */
-export function print_html(data: ExportData) {
+/** PDF로 저장할 인쇄용 문서 (번역본 블록만). measure: 쪽 경계 계산용(칸마다 data-b로 감쌈, 모양은 같음) */
+export function print_html(data: ExportData, measure = false) {
   // 본문 = 번역본 블록만. 쪽 여백을 0으로 두면 브라우저가 날짜·파일 이름·주소·쪽 번호(머리글·바닥글)를 찍을 자리가 없어 빠진다.
   // 대신 위·아래 여백은 바깥 표의 thead·tfoot(쪽마다 반복되는 빈 칸)으로, 좌우 여백은 본문 안쪽 여백으로 만든다
   const html = `<!doctype html><html lang="${data.target_lang}"><head><meta charset="utf-8"><title>${html_escape(data.file_base)}</title><style>
 @page { size: A4; margin: 0; }
-body { margin: 0; padding: 0 15mm; font-family: ${east_of(data.target_lang).css}"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: 10.5pt; line-height: 1.5; }
+:root { --s: ${fill_scale_css(data.size_scale)}; }
+body { margin: 0; padding: 0 15mm; font-family: ${east_of(data.target_lang).css}"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans", Arial, sans-serif; color: #182a45; font-size: calc(10.5pt * var(--s)); line-height: 1.5; }
 table.page { width: 100%; margin: 0; border-collapse: collapse; }
 table.page > thead > tr > td, table.page > tbody > tr > td, table.page > tfoot > tr > td { padding: 0; border: 0; }
 .page_space { height: 15mm; }
-table { width: 100%; border-collapse: collapse; margin: 4pt 0 10pt; page-break-inside: auto; }
+table { width: 100%; border-collapse: collapse; margin: calc(4pt * var(--s)) 0 calc(10pt * var(--s)); page-break-inside: auto; }
 tr { page-break-inside: avoid; }
-th, td { border: 0.6pt solid #a3afc0; padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: 9.5pt; }
+th, td { border: 0.6pt solid #a3afc0; padding: calc(3pt * var(--s)) 5pt; text-align: left; vertical-align: top; font-size: calc(9.5pt * var(--s)); }
 table:not(.page) :is(th, td) { white-space: pre-wrap; }
 table.align_center th, table.align_center td { text-align: center; }
 table.align_right th, table.align_right td { text-align: right; }
 th { background: #eef2f7; }
-h1 { text-align: center; font-size: 15pt; margin: 6pt 0 8pt; }
-h2 { font-size: 11.5pt; margin: 8pt 0 4pt; }
-p { margin: 0 0 4pt; white-space: normal; }
+h1 { text-align: center; font-size: calc(15pt * var(--s)); margin: calc(6pt * var(--s)) 0 calc(8pt * var(--s)); }
+h2 { font-size: calc(11.5pt * var(--s)); margin: calc(8pt * var(--s)) 0 calc(4pt * var(--s)); }
+p { margin: 0 0 calc(4pt * var(--s)); white-space: normal; }
 .bullet { padding-left: 10pt; }
-.signature { color: #53647a; }
+.signature { color: #53647a; white-space: pre-wrap; tab-size: 4; }
 .signature_image { display: block; margin: 2pt 0 10pt; page-break-inside: avoid; }
 .signature_image.above { margin: 6pt 0 1pt; page-break-after: avoid; break-after: avoid; }
 .on_line { page-break-inside: avoid; break-inside: avoid; }
 .signature_blank { position: relative; white-space: pre; }
 .signature_overlay { position: absolute; left: 0; max-width: none; }
 .ink_host { position: relative; }
+.space_lines { margin: 0; }
+.label_line { white-space: pre-wrap; }
+.right_line { display: flex; justify-content: space-between; gap: 1em; white-space: pre-wrap; }
+.page_break { height: 0; margin: 0; break-before: page; page-break-before: always; }
+.frame { border: 0.75pt solid #4a5a70; padding: calc(4pt * var(--s)) 8pt calc(2pt * var(--s)); margin: calc(2pt * var(--s)) 0 calc(8pt * var(--s)); }
+.frame_fill { background: #eef1f5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+hr.rule { height: 0; margin: 6pt 0; border: 0; border-top: 0.75pt solid #c5ccd6; }
+table.plain th, table.plain td { border: 0; background: none; padding: calc(3pt * var(--s)) 8pt calc(3pt * var(--s)) 0; font-size: calc(10.5pt * var(--s)); }
+table.plain th { padding-bottom: 0; font-size: calc(8.5pt * var(--s)); font-weight: 700; }
+table.plain tr:not(:has(th)) td { border-bottom: 0.6pt solid #e3e7ed; }
+table.fixed { table-layout: fixed; }
+table.fixed :is(th, td) { overflow-wrap: anywhere; }
+table.lines_horizontal th, table.lines_horizontal td { border-left: 0; border-right: 0; }
+table.lines_outer { border: 0.6pt solid #a3afc0; }
+table.lines_outer th, table.lines_outer td { border: 0; }
+table.lines_none th, table.lines_none td { border: 0; background: none; }
+table.sized th, table.sized td { font-size: var(--cell_pt); }
+table.plain.sized th { font-size: calc(var(--cell_pt) * .85); }
+.free_image { position: absolute; z-index: 1; max-width: none; margin: 0; }
 .ink { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .inline_image { display: inline-block; vertical-align: baseline; max-width: 100%; }
 </style></head><body>
 <table class="page"><thead><tr><td><div class="page_space"></div></td></tr></thead><tfoot><tr><td><div class="page_space"></div></td></tr></tfoot><tbody><tr><td>
-${blocks_html(data.blocks, data.target_lang)}
+${blocks_html(data.blocks, data.target_lang, measure)}
 </td></tr></tbody></table>
 </body></html>`;
   return html;
