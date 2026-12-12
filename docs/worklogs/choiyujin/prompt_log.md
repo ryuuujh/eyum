@@ -1763,3 +1763,30 @@
   - 시험 `tests/pr48_merge_fix_1211_test.mts`, 명세 갱신
   - HOME refresh(담당자 "ㅇㅇ 합치고 넣어"): origin/develop을 이 브랜치에 합침(충돌 없음, 합치기 커밋 beae7a5) → `home/work_items_card.tsx` `cipl_provider`에 `refresh: cipl_work.refresh_incomplete_work` 한 줄(리뷰어 요청 HOME 파일 수정)
 - 남은 점: 실제 Excel 복구 창·실제 Chrome 인쇄 창·팀 DB(마이그레이션 적용·로그인 상태 HOME 목록) 확인은 담당자 몫
+
+## 2026-12-12 / CI/PL Final Destination·Port of Discharge 후보 목록을 칸 아래 앱 목록으로
+
+- 작업 지시: "이거 밑으로 뜨게 해 달라니까. 그리고 UI좀 예쁘게 하고. 그리고 도시 선택하면 SHANGHAI, CHINA 이렇게 뜨게 해달라니까" (중국 Port of Discharge 후보가 칸 오른쪽에 브라우저 기본 목록으로 뜨는 화면)
+- 바뀐 점:
+  - `components/fields.tsx`: 후보가 있는 칸(`suggest`)을 브라우저 기본 목록(datalist) 대신 앱 모양 목록(`SuggestField`)으로. 목록은 항상 칸 바로 아래, 둥근 카드·그림자, 항목 오른쪽에 종류(항구·공항) 꼬리표, 고른 값 강조, ↑↓·Enter·Esc, 바깥 누르면 닫힘, 오른쪽 화살표 버튼. 이미 고른 값이면 처음 후보(유명한 곳)부터 보여 줌. 후보 없는 일반 칸은 그대로(`PlainField`)
+  - `components/cipl_screen.tsx`: 선택지 없는 나라의 도착지·양하항 칸에 "SHANGHAI, CHINA"처럼 국가명을 붙여 보여 주고 후보도 같은 모양. 저장값은 지금처럼 도시만(반영할 때 ", 국가명"을 뗌), 서류 표기는 그대로
+  - `cipl.module.css`: `combo*` 스타일 추가
+- 남은 점: 화면에서 직접 보는 확인은 담당자 몫
+
+## 2026-12-12 / CI/PL 부속물품 표를 박스 번호(CTN No.)별 줄로
+
+- 작업 지시: "혼합 박스 1개 · 45×30×30cm · 0.041 CBM 이 칸을 빼 그냥", "부속물품 hscode 옆에 CTN을 추가하고", "박스 크기는 그냥 45×30×30cm 고정", "팔레트 넣지 말고 CTN만 넣어서, 입수량은 굳이 제품관리에서 넣지 말고, 부속물품 탭에서 직접 이 박스에 이거 몇개 들어갔는지 넣을 수 있도록 해줘 혼합도 가능하게", "차라리 처음부터 맨 왼쪽에 CTN No. 칸 만들어놓고 그다음에 물품명, hscode 이렇게 해서 그 박스에 무슨 제품이 몇개 들어갔는지 알수있게", "Q'TY/CTN 이걸 빼라고" (중간에 만든 Q'TY/CTN · 혼합 박스 자동 수 방식은 이 요청으로 걷어냄)
+- 바뀐 점:
+  - `types.ts`·`defaults.ts`·`storage.ts`: 송장에 `acc_cartons`(CTN No. · 옵션 ID · 개 수). 예전 `acc_boxes`(혼합 박스 수)는 버림
+  - `calc.ts`: `parse_ctn_no`("13", "1-12", "1, 3, 5-7")·`ctn_no_text`·`acc_carton_rows`(저장된 줄 + 줄 없는 물품은 CTN No. 빈 줄)·`acc_box_total`(서로 다른 박스 번호 수)·`acc_ctn_overlaps`. 물품 수량 = 줄 수량 합. PL 부속물품 줄을 박스 번호 순서 줄로(품명 뒤 "(C/No. N)", 같은 번호 묶음은 Box·Dimension·CBM 병합), 업로드 양식용 `pl_plain`은 물품별 줄
+  - `item_tables.tsx`: 부속물품 표 CTN No. · 물품명(고르기) · HS Code · Q'TY · 단가(물품마다 하나) · 금액 · N.W · G.W · 줄 삭제, [+ 줄 추가], TOTAL "N CTN", 형식 오류·빈 번호·겹침 빨간 표시. 표 아래 혼합 박스 줄 삭제
+  - 시험 `tests/acc_carton_1212_test.mts`, `tests/qa_pl_weight_test.mts`의 `acc_boxes:2`를 `acc_cartons`로, 명세 갱신
+- 후속 지시: "카톤 넘버 같으면 같은칸으로 합쳐야지" → 화면 줄을 박스 번호 순서로 놓고(빈·틀린 번호는 뒤) 같은 CTN No. 줄은 CTN No. 칸을 세로로 합침. 합친 칸에서 번호를 고치면 묶음 전체가 바뀜, "혼합 N종" 표시, [+ 물품]으로 그 박스에 물품 줄 추가
+- 후속 지시: "너무 이상하잖아 깔끔하게 하라고 물품명 드롭다운으로 하지 말고 카톤 넘버 넣는것도 입력창 폭이 너무 넓잖아" → 물품명은 글자로, CTN No. 칸 64px, 칸 아래 글(N CTN·혼합 N종·+ 물품·형식 안내)과 표 아래 [+ 줄 추가] 삭제(형식 오류는 빨간 칸 + 마우스 설명), 줄 끝 [+](그 물품을 다음 번호 박스에 나눠 담기)·[×]
+- 남은 점: CTN No. 빈 칸·겹침은 화면 표시만(저장·엑셀은 막지 않음). 부속물품 중량은 지금처럼 제품 관리 CTN 중량 ÷ 입수. 빈 박스 무게 0(기업 확인 미정). 화면 확인은 담당자 몫
+
+## 2026-12-12 / CI/PL 엑셀 위쪽 칸 글자 잘림
+
+- 작업 지시: "다운받았더니 왜이렇게떠 칸이 좁잖아" (CI 엑셀 SHIPPER·CONSIGNEE·Bank·Notify Party·Port of Loading 등 칸의 마지막 줄이 잘린 화면)
+- 바뀐 점: `excel_export.ts` — CI 2~8행이 고정 높이(28.75·63.5·97.25 …)라 긴 주소·여러 줄이 잘렸음. `text_lines`·`text_height`(칸 너비와 글자 수로 단어 단위 줄바꿈을 세고, 한 줄 15pt + 여백 6pt)로 행마다 왼쪽·오른쪽 칸 중 긴 쪽에 맞춤. SHIPPER(2~3행)는 두 행 합으로. PL SHIPPER·CONSIGNEE 높이도 같은 계산으로(예전 68자 고정 추정은 잘렸음). 시험 `tests/excel_row_height_1212_test.mts`
+- 남은 점: 실제 내려받은 파일은 담당자 확인

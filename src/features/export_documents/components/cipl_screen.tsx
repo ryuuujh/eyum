@@ -402,8 +402,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     // 선택지가 없는 나라(싱가포르·프랑스 외, 12/08): 입력하면 후보(UN/LOCODE)가 뜨고, 후보에 없는 값도 그대로. 예시 글씨 없음(12/08 요청). 서류에는 ", 국가명"을 붙인다
     if (!options.length && city) {
       const places = path === "dest" ? dest_places : pod_places;
-      return <TextField label={label} value={current}
-        suggest={places.length ? (typed) => match_places(places, typed, 20, country) : undefined}
+      // 칸에는 서류와 같이 "SHANGHAI, CHINA"로 보인다 (12/12 요청). 저장값은 도시만 (onCommit에서 ", 국가명"을 뗀다)
+      const full = (c: string) => (c ? `${c}, ${address_format(country).country}` : "");
+      return <TextField label={label} value={full(current)}
+        suggest={places.length ? (typed) => match_places(places, dest_city(typed, country), 20, country).map((o) => ({ ...o, value: full(o.value) })) : undefined}
         onCommit={(v) => update((d) => { d[path] = dest_city(v.trim().toUpperCase(), country); d.dest_country = country; if (d.legacy_terms && terms_field(incoterm_code(d.legacy_terms)) === path) d.legacy_terms = ""; }, `CI/PL 수정: ${label}`)} />;
     }
     const list = options.includes(current) || !current ? options : [...options, current];

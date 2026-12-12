@@ -1564,3 +1564,23 @@
 - 관찰한 결과: 고치기 전 개별 PL 2쪽·통합 3쪽(빈 쪽 포함, 검토 의견의 넘침 재현) → 고친 뒤 PL 1쪽(비율 0.902)·통합 2쪽·CI 1쪽, 페이지 오류 0. 통합 PDF를 열어 PL이 가로 한 쪽에 전부 들어간 것 확인. SUM 양식: 품목 4줄 양식 수식 결과 382.2 = CI 382.2(빈 팔레트 60kg 줄), 빈 줄 없는 양식은 "≠ CI 382.2"로 막히고 안내. 시험 200건 통과(places_1211은 react-server 조건 없이 따로 실행해 4건 통과 — 원래 그 조건에서 실패하는 시험, 이번 변경과 무관), 타입 오류 0(기존 labels `jspdf` 모듈 오류 제외), eslint 오류 0
 - HOME refresh(develop 합친 뒤): 시험에 CI/PL 공급자 `refresh` 줄 확인과 연결 설정 없을 때 `load_work_items`가 실패 없이 끝나는지 추가 — 6건 통과. develop의 `tests/home_cipl_link_test.mts` 2건 통과(그 파일 첫 줄 명령으로). 합친 뒤 export_documents·home 관련 시험 39개 파일 222건 중 220 통과, 실패 2건은 이번 변경과 무관: `home_cipl_link_test`는 react-server 조건에서만 실패(첫 줄 명령으로 통과), `home_type_colors_test`는 옛 마이그레이션 이름(`20261211000100_home_event_type_colors.sql`, 지금은 `20261211000700_…`)을 읽다가 실패 — 변경을 빼고 돌려도 같음(HOME 담당 확인 필요). 합친 뒤 타입 오류 0(labels `jspdf` 제외), eslint(export_documents·home) 오류 0
 - 미검증: 실제 Chrome 인쇄 창의 PDF(자동화의 `page.pdf`로만 확인), 70%로도 안 들어가는 긴 PL의 여러 쪽 모양, 이름 200자 안내를 화면에서 직접 본 것(코드·시험으로만), DB 길이 검사 오류 문구(팀 DB 미접속), 로그인 상태 HOME에 CI/PL 임시 저장이 실제로 나오는지(화면·팀 DB 미확인), 실제 Excel 복구 창
+
+## 2026-12-12 / CI/PL Final Destination·Port of Discharge 후보 목록을 칸 아래 앱 목록으로
+
+- 수행 방법: `tsc --noEmit`, 바뀐 두 파일 eslint, 개발 서버에서 `/export_documents?country=cn` 요청
+- 관찰한 결과: 타입 오류 0, eslint 오류 0, 페이지 200·서버 로그 오류 0
+- 미검증: 브라우저 화면에서 목록 위치·모양, 후보 클릭·키보드 선택, "SHANGHAI, CHINA" 표시와 엑셀·PDF 표기(로직상 서류 표기는 바뀌지 않음)
+
+## 2026-12-12 / CI/PL 부속물품 표를 박스 번호(CTN No.)별 줄로
+
+- 수행 방법: `tests/acc_carton_1212_test.mts`(CTN No. 읽기·표기, 1-12 + 13 혼합 → 물품 수량 200·50, 13 CTN, PL 줄 순서·병합, pl_plain 물품별, 겹침, 예전 acc_boxes 저장값), export_documents 관련 시험(react-server 조건), `tsc --noEmit`, eslint, 개발 서버 `/export_documents?country=fr` 요청
+- 관찰한 결과: 새 시험 4건 통과. 관련 시험 204건 중 처음 1건 실패(`qa_pl_weight_test`가 예전 acc_boxes:2로 박스 2를 기대) → acc_cartons "1-2"로 바꾼 뒤 통과. `home_cipl_link_test`·`places_1211_test`는 react-server 조건에서만 실패하는 기존 시험이라 빼고 돌림(조건 없이 6건 통과). 타입 오류 0, eslint 오류 0, 페이지 200
+- 같은 CTN No. 칸 합치기(후속): `tsc --noEmit`·eslint 오류 0, 페이지 200
+- 표 정리(후속, 물품명 글자·CTN No. 칸 좁힘·줄 끝 +/×): `tsc --noEmit`·eslint 오류 0, 페이지 200
+- 미검증: 브라우저 화면(같은 번호 칸 합치기·줄 순서, 줄 추가·삭제, 물품 고르기, 빨간 표시), 엑셀·PDF에서 부속물품 박스 번호 줄 모양, 다른 양식 채우기 결과
+
+## 2026-12-12 / CI/PL 엑셀 위쪽 칸 글자 잘림
+
+- 수행 방법: 긴 주소(가상 값) 문서로 엑셀 생성 → Excel 16(COM, 숨김 창)으로 열어 CI·PL 위쪽을 그림으로 내보내 눈으로 확인, `tests/excel_row_height_1212_test.mts`·`excel_repair_1211_test.mts`, `tsc --noEmit`, eslint
+- 관찰한 결과: 고치기 전 PL SHIPPER·CONSIGNEE 첫 줄·마지막 줄 잘림(같은 파일로 재현) → 고친 뒤 CI 2~8행·PL SHIPPER·CONSIGNEE 모두 전부 보임. 시험 3건 통과, 타입·eslint 오류 0. 참고: 파일의 행 높이(ht)는 넣은 값 그대로인데 숨김 Excel이 RowHeight를 0.8배로 보고함(화면 배율 영향으로 보임) — 그 상태에서도 잘리지 않음
+- 미검증: 브라우저에서 실제 내려받은 파일, 다른 화면 배율의 Excel

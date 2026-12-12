@@ -21,19 +21,92 @@ type TextProps = {
   label: ReactNode; value: string; onCommit: (v: string) => void;
   placeholder?: string; type?: "text" | "date" | "email" | "tel"; error?: string; showErrorBadge?: boolean; disabled?: boolean;
   prefix?: string; prefix_title?: string;   // 칸 안 왼쪽에 고정으로 보이는 회색 글자 (예: 전화 국가번호 +33). 값에는 들어가지 않음
-  // 입력하는 대로 아래에 뜨는 후보 (12/08 Final Destination·Port of Discharge). 후보를 고르면 바로 반영, 후보에 없는 값도 그대로 입력된다
+  // 입력하는 대로 칸 아래에 뜨는 후보 (12/08 Final Destination·Port of Discharge, 12/12 앱 모양 목록). 후보를 고르면 바로 반영, 후보에 없는 값도 그대로 입력된다
   suggest?: (typed: string) => { value: string; label?: string }[];
 };
 
-export function TextField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title, suggest }: TextProps) {
+export function TextField(props: TextProps) {
+  return props.suggest ? <SuggestField {...props} suggest={props.suggest} /> : <PlainField {...props} />;
+}
+
+/**
+ * 후보가 뜨는 칸 (12/12 요청: 브라우저 기본 목록은 칸 옆에 뜨고 모양을 바꿀 수 없어 앱 모양 목록으로).
+ * 목록은 항상 칸 바로 아래. 칸을 누르면 열리고, 입력하는 대로 좁혀진다. 이미 고른 값이면 처음 후보(유명한 곳)부터 보여 준다.
+ * ↑↓로 움직이고 Enter로 고른다. Esc·바깥 누르기로 닫는다. 후보에 없는 값도 그대로 입력된다.
+ */
+function SuggestField({ label, value, onCommit, placeholder, error, showErrorBadge, disabled, suggest }: TextProps & { suggest: NonNullable<TextProps["suggest"]> }) {
+  const [draft, set_draft] = useDraft(value);
+  const id = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const list_ref = useRef<HTMLUListElement>(null);
+  const [open, set_open] = useState(false);
+  const [active, set_active] = useState(-1);
+  const empty = !disabled && !draft.trim();
+  const mark = useContext(MarkMissing);
+  const bad = mark ? !!error || empty : !!error && !empty;
+  const options = open ? suggest(draft === value ? "" : draft) : [];
+  const commit = () => { if (draft !== value) onCommit(draft); };
+  const choose = (v: string) => { set_draft(v); set_open(false); set_active(-1); if (v !== value) onCommit(v); };
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) set_open(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  // 키보드로 움직인 후보가 목록 밖이면 보이게 스크롤
+  useEffect(() => { list_ref.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" }); }, [active]);
+
+  return (
+    <div className={s.field}>
+      <label htmlFor={id}>
+        {label}
+        {bad && error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
+      </label>
+      <div className={s.combo} ref={wrap}>
+        <input
+          id={id} className={`${s.input} ${s.combo_input} ${bad ? s.missing : ""}`} value={draft} placeholder={placeholder} disabled={disabled} autoComplete="off"
+          title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
+          role="combobox" aria-expanded={open && options.length > 0} aria-controls={`${id}_list`} aria-autocomplete="list"
+          aria-activedescendant={open && active >= 0 ? `${id}_o${active}` : undefined}
+          onChange={(e) => { set_draft(e.target.value); set_open(true); set_active(-1); }}
+          onClick={() => set_open(true)} onFocus={() => set_open(true)}
+          onBlur={() => { commit(); set_open(false); }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); if (!open) set_open(true); else set_active((a) => Math.min(a + 1, options.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); set_active((a) => Math.max(a - 1, 0)); }
+            else if (e.key === "Enter") { e.preventDefault(); if (open && active >= 0 && options[active]) choose(options[active].value); else { commit(); set_open(false); } }
+            else if (e.key === "Escape" && open) { e.stopPropagation(); set_open(false); }
+          }}
+        />
+        <button type="button" className={s.combo_icon} tabIndex={-1} aria-label={`${typeof label === "string" ? label : ""} 후보 ${open ? "닫기" : "열기"}`} disabled={disabled}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => { set_open((o) => !o); document.getElementById(id)?.focus(); }}>
+          <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ transform: open ? "rotate(180deg)" : undefined }}><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+        {open && options.length > 0 && (
+          <ul id={`${id}_list`} ref={list_ref} className={s.combo_list} role="listbox" onMouseDown={(e) => e.preventDefault()}>
+            {options.map((o, i) => (
+              <li key={`${o.value}_${i}`} id={`${id}_o${i}`} data-i={i} role="option" aria-selected={i === active || o.value === value}
+                className={`${s.combo_option} ${i === active ? s.combo_active : ""} ${o.value === value ? s.combo_on : ""}`}
+                onMouseEnter={() => set_active(i)} onClick={() => choose(o.value)}>
+                <span className={s.combo_name}>{o.value}</span>
+                {o.label && <span className={s.combo_tag}>{o.label}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlainField({ label, value, onCommit, placeholder, type = "text", error, showErrorBadge, disabled, prefix, prefix_title }: TextProps) {
   const [draft, set_draft] = useDraft(value);
   const id = useId();
   const commit = () => { if (draft !== value) onCommit(draft); };
   const empty = !disabled && !draft.trim();
   const mark = useContext(MarkMissing);
   const bad = mark ? !!error || empty : !!error && !empty;   // 표시 전에는 빈 칸의 "미입력"은 숨기고 값의 형식 오류만
-  // 이미 반영된 값에는 후보를 띄우지 않는다. 빈 칸이면 눌렀을 때 후보(유명한 곳)가 뜨게 빈 입력으로도 부른다 (12/11 요청)
-  const options = suggest && (draft !== value || !draft.trim()) ? suggest(draft) : [];
   return (
     <div className={s.field}>
       <label htmlFor={id}>
@@ -45,21 +118,10 @@ export function TextField({ label, value, onCommit, placeholder, type = "text", 
           <input
             id={id} className={`${s.input} ${bad ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
             title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
-            list={suggest ? `${id}_list` : undefined} autoComplete={suggest ? "off" : undefined}
-            onChange={(e) => {
-              const v = e.target.value;
-              set_draft(v);
-              // 후보 목록에서 고르면(글자 입력이 아님) 칸을 벗어나지 않아도 바로 반영
-              const typed = (e.nativeEvent as InputEvent).inputType;
-              if (suggest && (!typed || typed === "insertReplacementText") && options.some((o) => o.value === v) && v !== value) onCommit(v);
-            }}
+            onChange={(e) => set_draft(e.target.value)}
             onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
           />
         );
-        const list = suggest && (
-          <datalist id={`${id}_list`}>{options.map((o, i) => <option key={`${o.value}_${i}`} value={o.value} label={o.label} />)}</datalist>
-        );
-        if (list) return <>{input}{list}</>;
         return prefix ? <div className={s.affix}><label htmlFor={id} className={s.affix_pre} title={prefix_title}>{prefix}</label>{input}</div> : input;
       })()}
     </div>

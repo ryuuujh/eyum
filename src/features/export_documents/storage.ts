@@ -48,9 +48,13 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
     return [id, { qty: Number(x.qty) || 0, price: x.price == null || !Number.isFinite(Number(x.price)) ? null : Number(x.price) }];
   }));
   delete (doc as Partial<Record<string, unknown>>).cases;
-  // 부속물품 혼합 박스 수: 예전 저장값(품목별 박스)에는 없음 → 1 (12/08)
-  const ab = raw?.acc_boxes;
-  doc.acc_boxes = typeof ab === "number" && Number.isInteger(ab) && ab >= 1 ? ab : 1;
+  // 부속물품 박스 번호별 줄 (12/12). 예전 저장값(acc_boxes 혼합 박스 수)에는 없음 → 빈 목록 (물품마다 CTN No. 빈 줄로 보임)
+  const ac: unknown[] = Array.isArray(raw?.acc_cartons) ? raw.acc_cartons : [];
+  doc.acc_cartons = ac.flatMap((r) => {
+    const x = (r ?? {}) as Partial<Record<string, unknown>>;
+    return typeof x.id === "string" && x.id ? [{ id: x.id, ctn: typeof x.ctn === "string" ? x.ctn : "", qty: Math.max(0, Math.round(Number(x.qty) || 0)) }] : [];
+  });
+  delete (doc as Partial<Record<string, unknown>>).acc_boxes;
   // 팔레트 선적 (12/11): 예전 저장값에는 없음 → 끔. 숫자는 0보다 큰 값만
   const pr = (raw?.pallet ?? {}) as Partial<Record<string, unknown>>;
   const pos = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);

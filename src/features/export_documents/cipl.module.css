@@ -211,6 +211,22 @@
 .pl_land { page: pl_land; }
 
 /* ---------- 날짜 칸 달력 (브라우저 기본 달력 대신, 12/04) ---------- */
+/* 후보가 뜨는 칸 (12/12: Final Destination·Port of Discharge). 목록은 칸 바로 아래, 칸과 같은 너비 이상 */
+.combo { position: relative; }
+.input.combo_input { padding-right: 32px; }
+.combo_icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color_muted); cursor: pointer; }
+.combo_icon:hover { background: var(--color_background); color: var(--color_text); }
+.combo_icon svg { transition: transform 0.15s ease; }
+.combo_list {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: 360px; max-height: 288px; overflow-y: auto;
+  margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid var(--color_border); border-radius: 12px; box-shadow: 0 10px 30px rgba(16, 24, 40, 0.14);
+}
+.combo_option { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; color: var(--color_text); }
+.combo_active { background: var(--color_background); }
+.combo_on { color: var(--color_primary); font-weight: 600; }
+.combo_name { white-space: nowrap; }
+.combo_tag { flex: none; padding: 2px 7px; border-radius: 999px; background: var(--color_primary_tint); color: var(--color_primary); font-size: 11px; font-weight: 500; }
+
 .date_wrap { position: relative; }
 .input.date_input { padding-right: 30px; }
 .date_icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--color_muted); cursor: pointer; }
@@ -250,3 +266,13 @@
 .how_pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 30; display: block; width: max-content; max-width: 340px;
   margin-top: 2px; padding: 6px 9px; background: #fff; border: 1px solid #9aa4b2; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; color: #1f2937; }
+
+/* 부속물품 CTN 칸 (12/12): 부속물품 줄 전체를 세로로 합친 혼합 박스 수 */
+/* 부속물품 박스 번호별 표 (12/12) */
+.input.ctn_no_input { width: 64px; padding-left: 6px; padding-right: 6px; text-align: center; }
+.row_actions { display: inline-flex; gap: 2px; white-space: nowrap; }
+.row_btn { width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--color_muted); font-size: 17px; line-height: 1; cursor: pointer; }
+.row_btn:hover { background: var(--color_primary_tint); color: var(--color_primary); }
+.row_btn_del:hover { background: #fdeaea; color: #c62f2f; }
+.table td.acc_ctn_cell { vertical-align: middle; }
+.table tr.acc_mixed_row td { border-top-style: dashed; }

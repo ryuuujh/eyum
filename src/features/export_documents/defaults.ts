@@ -134,7 +134,7 @@ export function fresh_doc(): CiplDoc {
     no_accessories_ok: false,
     review_on: false,
     currency: "USD",
-    items: {}, accessories: {}, acc_boxes: 1, pallet: { on: false, l: null, w: null, h: null, kg: null },
+    items: {}, accessories: {}, acc_cartons: [], pallet: { on: false, l: null, w: null, h: null, kg: null },
     fta_decl_for: null, fta_decl_scope: null,
   };
 }

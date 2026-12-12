@@ -76,7 +76,9 @@ export type BankAccount = Bank & { id: string; label: string };
 // pack: 개 수(EA)로 넣었고 박스당 입수로 나누어떨어지지 않을 때만 둔다 → 가득 찬 박스 + 덜 찬 박스 1개 (ctn = 올림한 박스 수, 12/04 요청)
 export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean; pack?: number };
 // 부속물품: 개 수(PCS)와 CI 통화 단가만 입력. 박스 수·N.W·G.W·CBM은 제품 관리 CTN 값으로 계산 (12/07, 예전 박스 번호·중량 직접 입력은 없앰)
-export type AccessoryEntry = { qty: number; price: number | null };
+export type AccessoryEntry = { qty: number; price: number | null };   // qty: 부속물품 표 줄(acc_cartons) 수량의 합 (12/12)
+/** 부속물품 표 한 줄 (12/12): 박스 번호("13", "1-12") · 물품(option_id) · 그 박스(들)에 든 개 수. 같은 번호 여러 줄 = 혼합 박스 */
+export type AccCarton = { ctn: string; id: string; qty: number };
 
 export type CiplDoc = {
   dest_country: CountryCode | null;    // dest·pod를 고른 국가 (국가가 바뀌면 비움)
@@ -117,7 +119,7 @@ export type CiplDoc = {
   // 팔레트로 선적 (12/11 요청): on이면 PL CBM을 팔레트 부피(가로 × 세로 × 적재 높이)로, 팔레트 무게를 G.W에 더한다.
   // l·w: 팔레트 크기(cm, 비우면 제품 관리 팔레트 크기), h: 빈 팔레트 높이(cm), kg: 빈 팔레트 1개 무게. 송장마다 따로
   pallet: PalletInfo;
-  acc_boxes: number;   // 부속물품을 섞어 담는 박스 수 (45×30×30cm, 기본 1, 12/08). 부속물품 품목별 박스는 없음
+  acc_cartons: AccCarton[];   // 부속물품 박스 번호별 줄 (45×30×30cm, 12/12). 없는 물품은 CTN No. 빈 줄로 보임
   // FTA 원산지신고 문안을 켠 협정 이름 (예: "한-EU FTA"). null = 끔 (기본, 담당자가 원산지 기준 확인 후 켬. #39 6차 리뷰 C2).
   // 협정 이름으로 저장해 수출국을 바꿔 협정이 달라지면 자동으로 꺼진다 — 같은 협정 안(프랑스 → 독일)에서는 유지 (#39 7차 리뷰 ②). 송장·초안마다 따로
   fta_decl_for: string | null;

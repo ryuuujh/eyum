@@ -64,6 +64,23 @@ function merge(ws: Worksheet, range: string, val: CellValue, o: Opt = {}, sides 
   if (sides) box(ws, Number(s.row), Number(s.col), Number(e.row), Number(e.col), sides);
 }
 const joined = (pairs: [string, string][]) => pairs.map(([l, v]) => l + (v || "")).join("\n");
+// 칸 높이 (pt): Verdana 10pt 한 줄 15pt(엑셀이 화면 배율에 따라 더 높게 그려도 잘리지 않게 여유), 위아래 여백 6pt.
+// 열 너비 1 = 기본 글꼴 글자 1개 폭이고 Verdana는 그보다 넓어(굵은 글씨·대문자 포함) 글자당 1.2로 센다. 단어 중간에서 끊기지 않는 몫까지 한 줄 더
+const LINE_PT = 15, PAD_PT = 6;
+export function text_lines(text: string, width: number): number {
+  const per = Math.max(1, Math.floor((width - 1) / 1.2));
+  return String(text ?? "").split("\n").reduce((n, line) => {
+    if (line.length <= per) return n + 1;
+    let rows = 1, used = 0;
+    for (const word of line.split(" ")) {
+      const len = word.length + (used ? 1 : 0);
+      if (used + len <= per) used += len;
+      else { rows += Math.ceil(Math.max(1, word.length) / per); used = word.length > per ? word.length % per || per : word.length; }
+    }
+    return n + rows;
+  }, 0);
+}
+export const text_height = (text: string, width: number) => Number((text_lines(text, width) * LINE_PT + PAD_PT).toFixed(2));
 
 function build_ci(ws: Worksheet, d: DocData) {
   // 품명(B) 오른쪽에 HS Code(C). 품명 칸 폭을 나눠 전체 폭(149.8)은 그대로, 위쪽 칸은 왼쪽 A~C · 오른쪽 D~G
@@ -85,8 +102,20 @@ function build_ci(ws: Worksheet, d: DocData) {
   merge(ws, "A8:C8", "");
   merge(ws, "D8:G8", label("Remark", d.remark));
   merge(ws, "A9:G9", "");
-  ([[2, 28.75], [3, 63.5], [4, 97.25], [5, 29.5], [6, 27.5], [7, 41.5], [8, Math.max(55.25, 14 * (d.remark.split("\n").length + 1))]] as const)
-    .forEach(([r, h]) => (ws.getRow(r).height = h));
+  // 위쪽 칸 높이 (12/12 요청: 고정 높이라 긴 주소·여러 줄이 잘렸음): 칸 너비와 글자 수로 줄 수를 세어 내용이 다 보이게
+  const w_left = [1, 2, 3].reduce((a, c) => a + (ws.getColumn(c).width ?? 10), 0);
+  const w_right = [4, 5, 6, 7].reduce((a, c) => a + (ws.getColumn(c).width ?? 10), 0);
+  const fit = (text: string, width: number) => text_height(text, width);
+  const h2 = fit(joined([["Invoice No: ", d.inv_no], ["Invoice Date: ", d.inv_date]]), w_right);
+  const h3 = Math.max(fit(`Method and term of payment\n${d.payment}`, w_right), fit(joined(d.shipper), w_left) - h2);
+  ([
+    [2, h2], [3, h3],
+    [4, Math.max(fit(joined(d.consignee), w_left), fit(joined(d.bank), w_right))],
+    [5, Math.max(fit(`Notify Party\n${d.notify}`, w_left), fit(`Terms of delivery\n${d.terms}`, w_right))],
+    [6, Math.max(fit(`Port of Loading\n${d.pol}`, w_left), fit(`Final Destination\n${d.dest}`, w_right))],
+    [7, Math.max(fit(`Vessel\n${d.vessel}`, w_left), fit(`Sailing on or about\n${d.sailing}`, w_right))],
+    [8, fit(`Remark\n${d.remark}`, w_right)],
+  ] as const).forEach(([r, h]) => (ws.getRow(r).height = h));
   const c = currency_info(d.currency), tag = c.code !== "USD" ? ` (${c.code})` : "";
   const FMT_MONEY = fmt_money(c.code);
   ["No.", "Description of Goods", "HS Code", "Unit", "Q'TY", `Unit Price${tag}`, `Amount${tag}`].forEach((t, i) => {
@@ -159,10 +188,10 @@ function build_pl(ws: Worksheet, d: DocData) {
   box(ws, 2, rs, 4, 12);
   box(ws, 5, rs, 7, 12);
   merge(ws, `A8:${LE}13`, rich(d.consignee), { v: "middle" });
-  // SHIPPER(2~7행)·CONSIGNEE(8~13행) 높이를 내용 줄 수에 맞춘다 (10pt 한 줄 ≈ 13.5pt, A~E 폭 ≈ 60자)
-  const lines = (pairs: [string, string][]) => pairs.reduce((n, [l, v]) => n + Math.max(1, Math.ceil((l + (v || "")).length / 68)), 0);
+  // SHIPPER(2~7행)·CONSIGNEE(8~13행) 높이를 내용 줄 수에 맞춘다 (12/12: 칸 너비로 줄바꿈을 세어, CI 위쪽 칸과 같은 방식. 예전 68자 고정은 잘렸음)
+  const w_pl_left = Array.from({ length: le }, (_, i) => ws.getColumn(i + 1).width ?? 10).reduce((a, b) => a + b, 0);
   ([[2, 7, d.pl_shipper], [8, 13, d.consignee]] as const).forEach(([r1, r2, p]) => {
-    const h = Math.max(14, (lines(p) * 13.5 + 8) / (r2 - r1 + 1));
+    const h = Math.max(14, text_height(joined(p), w_pl_left) / (r2 - r1 + 1));
     for (let r = r1; r <= r2; r++) ws.getRow(r).height = Number(h.toFixed(2));
   });
   merge(ws, `${RS}8:L8`, "Remarks ;", { ...head, wrap: false, h: "center" }, "");
