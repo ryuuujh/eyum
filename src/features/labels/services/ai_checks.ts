@@ -238,6 +238,7 @@ export function target_language_problems(source: string, target: string, lang: '
 //  - 떡볶이는 요리 이름이라 tteokbokki 그대로(떡볶이떡 = tteokbokki rice cake).
 // 2026-12-13 프랑스어 보완(담당자 결정):
 //  - 프랑스에서 "gâteau de riz"만 쓰면 쌀푸딩 디저트로 읽혀 오인 표시가 될 수 있다(EU 1169/2011 제7조, 제17조 설명형 명칭).
+//    근거는 담당자가 받은 검토 의견이며, 조항 원문 대조는 담당자 확인 전이다.
 //  - 그래서 설명형 이름을 쓴다:
 //    떡볶이떡 = bâtonnets de riz coréens, 떡국떡 = tranches de riz coréennes, 그 밖의 떡 = gâteau(x) de riz coréen(s).
 //  - 검사: bâtonnets·tranches de riz는 다시 나올 때 coréen을 줄여 써도 통과한다(쌀푸딩으로 읽히지 않음).

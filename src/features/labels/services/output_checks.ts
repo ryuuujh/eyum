@@ -125,10 +125,10 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   out.push({ id: 'food_name', title: '제품명 = 식품의 실체를 알 수 있는 명칭', required: true,
     label: country === 'fr'
       // 2026-12-12(담당자 요청): 모든 확인 설명을 개조식(~기재·~확인·~제외)으로. 화면은 " · "마다 줄을 바꾼다(label_sheet CheckPopup).
-      ? '법정·관용 명칭 또는 설명형 명칭으로 기재(예: "Gâteaux de riz à la sauce pimentée") · 상표·브랜드·고유 이름(예: Tteokbokki)만 있으면 설명형 명칭 추가 기재 · 냉동·건조 등 상태 누락 시 오해 소지가 있으면 명칭에 상태 기재'
+      ? '법정·관용 명칭 또는 설명형 명칭으로 기재(예: "Bâtonnets de riz coréens à la sauce pimentée") · 상표·브랜드·고유 이름(예: Tteokbokki)만 있으면 설명형 명칭 추가 기재 · 냉동·건조 등 상태 누락 시 오해 소지가 있으면 명칭에 상태 기재'
       : '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재',
     note: country === 'fr'
-      ? '표기 예: "Tteokbokki – Gâteaux de riz à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz surgelés à la sauce pimentée"'
+      ? '표기 예: "Tteokbokki – Bâtonnets de riz coréens à la sauce pimentée" · 냉동 제품 예: "Bâtonnets de riz coréens surgelés à la sauce pimentée"'
       : '표기 예: "Tteokbokki – Rice cake in spicy sauce" · "Cheese Tteokbokki – Rice cake with cheese in spicy sauce"',
     basis: country === 'fr' ? 'EU 1169/2011 제17조 제1·4항 · 부속서 VI Part A 1' : '싱가포르 식품규정 5(4)(a) · SFA 라벨 가이드 (A)1' });
   // 2026-12-12(SFA 라벨 가이드 체크리스트 Step 4 7 금지 표현): 식품규정 9(1)~(3) 원문 확인. 예외는 9A(Fourteenth Schedule 허용 강조 등)·9B.
@@ -149,7 +149,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       ? '완제품 글루텐 20 mg/kg 이하 확인(시험 성적서 등) · 표시 문구: "sans gluten"(약어 "GF"만으로 표시 불가) · 귀리 사용 시 오염 방지 특수 생산 귀리(글루텐 20 mg/kg 이하)만 사용 · 밀·보리 등 원료가 있으면 원재료 줄 기재·알레르기 강조 유지'
       : '완제품 글루텐 20 mg/kg 이하 확인(시험 성적서 등) · 밀·보리·귀리·호밀 원료를 가공해 글루텐을 낮췄어도 원재료 줄에 해당 곡물 기재 · 본래 글루텐 없는 식품(쌀떡 등): "special dietary" 등 특수 식이 표현 사용 불가 · 다른 식품과 함께 포장 시 "gluten-free"를 해당 식품 이름 바로 앞이나 뒤에 기재',
     note: country === 'fr'
-      ? '허용 문구는 "sans gluten"(20 mg/kg 이하)·"très faible teneur en gluten"(특수 가공 곡물 원료, 100 mg/kg 이하)뿐 · 표기 예: "Tteokbokki sans gluten – Gâteaux de riz à la sauce pimentée"'
+      ? '허용 문구는 "sans gluten"(20 mg/kg 이하)·"très faible teneur en gluten"(특수 가공 곡물 원료, 100 mg/kg 이하)뿐 · 표기 예: "Tteokbokki sans gluten – Bâtonnets de riz coréens à la sauce pimentée"'
       // 2026-12-12(담당자 요청 — 식품규정 250B(1) "gluten-free food" 정의 (a)·(b)): 정의를 note 맨 앞에.
       : '글루텐 프리 정의: (a) 특정 곡물이 없고 글루텐 20 mg/kg 이하 · (b) 특정 곡물이 있으나 가공으로 글루텐 20 mg/kg 이하 · 제품명 "GF" 등 약어도 글루텐 프리 표시로 보고 같은 요건 확인 · 본래 글루텐 없는 식품 가능 문구: "this food is by its nature gluten-free" · 20 초과 100 mg/kg 이하(특정 곡물 가공품): "reduced gluten"만 가능 · 특정 곡물: 밀(듀럼·호라산·스펠트 등)·보리·귀리·호밀과 그 교배종·가공품',
     basis: country === 'fr' ? '규칙 828/2014 부속서' : '싱가포르 식품규정 250B · SFA 라벨 가이드(글루텐 프리·글루텐 저감 식품)' });
@@ -166,11 +166,11 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
     // QUID: Tang Frères 라벨 "Farine de blé tendre 88,5%"(명칭에 blé tendre), Maggi "Nouilles rissolées 73,3%".
     out.push({ id: 'fr_quid', title: '원재료 함량(%) 표시(QUID)', required: true,
       label: '제품명에 나오거나 그림·문구로 강조한 원재료(예: 명칭의 "riz")의 함량(%)을 원재료 줄에 기재 · 없으면 미리보기에서 직접 추가 · 해당 원재료 없으면 해당 없음 확인 후 체크',
-      note: '표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "gâteaux de riz 65 %"',
+      note: '표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "bâtonnets de riz coréens 65 %"',
       basis: 'EU 1169/2011 제22조 · 부속서 VIII · 집행위 QUID 고시' });
     if (ctx.frozen) out.push({ id: 'fr_quick_frozen', title: '급속냉동(surgelé) 표시', required: true,
       label: '급속냉동 제품: 명칭에 "surgelé" 기재 · 소비자 보관 기간·보관 온도(또는 냉동고 등급) 기재 · "Ne pas recongeler après décongélation" 기재 · 해동 판매 시 "décongelé" 기재 · 급속냉동 아니면 확인 후 체크',
-      note: '표기 예: "Gâteaux de riz surgelés" · "À conserver à -18 °C ou moins." · "Ne pas recongeler après décongélation."',
+      note: '표기 예: "Bâtonnets de riz coréens surgelés" · "À conserver à -18 °C ou moins." · "Ne pas recongeler après décongélation."',
       basis: '지침 89/108/EEC 제8조 · EU 1169/2011 부속서 VI Part A 1·2' });
   }
   // 2026-12-10(최유진, SFA 개정 브리핑 대조): SG는 2026-01-30부터 넣은 물도 원재료 목록에 적는다. 예외는 식품규정 5(4)(b)(iv) (A)~(D)뿐(SSO 현행본 원문 확인).
