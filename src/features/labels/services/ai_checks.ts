@@ -232,6 +232,19 @@ export function target_language_problems(source: string, target: string, lang: '
   if (same_text(source, target) && guess !== lang) return [`번역문이 원문과 같고 ${lang_name[lang]}인지 확실하지 않음 · 확인 필요`];
   return [];
 }
+// 2026-12-13(담당자 결정 "또떡파우더 등의 '또떡'은 totteok으로 번역하고, 조리 방법 등의 '떡'은 rice cake 라고 번역해"):
+//  - 또떡(브랜드, 또떡파우더B 같은 이름 안도 포함) → 모든 언어에서 Totteok.
+//  - 떡(일반 명사) → 영어 rice cake(s), 프랑스어 gâteau(x) de riz(프랑스 라벨은 프랑스어여야 해서 rice cake의 프랑스어). "tteok"으로 쓰지 않는다.
+//  - 떡볶이는 요리 이름이라 tteokbokki 그대로(떡볶이떡 = tteokbokki rice cake). 
+const generic_tteok = /(?<!또)떡(?!볶이)/u;
+const tteok_word = /(?<![\p{L}])tteoks?(?![\p{L}])/iu;
+const rice_cake: Record<'fr' | 'en', RegExp> = { en: /rice[\s-]?cakes?/i, fr: /g[âa]teaux? de riz/i };
+export function term_problems(source: string, target: string, lang: 'fr' | 'en'): string[] {
+  const out: string[] = [];
+  if (source.includes('또떡') && !/(?<![\p{L}])totteok/iu.test(target)) out.push('또떡은 Totteok으로 번역(브랜드 이름)');
+  if (generic_tteok.test(source) && (tteok_word.test(target) || !rice_cake[lang].test(target))) out.push(`떡은 ${lang === 'fr' ? 'gâteau de riz' : 'rice cake'}로 번역(tteok으로 쓰지 않음)`);
+  return out;
+}
 export function negation_added(source: string, target: string): boolean { return !negation_in_source.test(source) && target_negative(target); }
 
 

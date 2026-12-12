@@ -61,5 +61,5 @@ test('번역 지시문 v6: 경계값 규칙(이하 = or below, 미만 = below)',
   const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
   assert.ok(server.includes('Never translate 이하 as a plain "below"'));
   assert.ok(server.includes('"-18℃ 이하" = "at or below -18℃"'));
-  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v7'"));
+  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v8'"));
 });

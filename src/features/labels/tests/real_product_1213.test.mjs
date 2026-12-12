@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 // @ts-expect-error -- Node 시험에서 .ts 직접 import
 import { validate_ai_response } from '../services/ai_translation.ts';
 // @ts-expect-error -- Node 시험에서 .ts 직접 import
-import { negation_clause_problems } from '../services/ai_checks.ts';
+import { negation_clause_problems, term_problems } from '../services/ai_checks.ts';
 
 const COOK_KO = '1. 컵에 떡을 넣고 표시선까지 끓는 물 50 ml를 부어 주세요. 2. 잘 섞어 주세요. 3. 뚜껑을 덮고 전자레인지에서 700W로 1분간 조리해 주세요.';
 const req = (id, source) => ({ country: 'fr', target_lang: 'fr', texts: [{ id, source, source_lang: 'ko' }], components: [] });
@@ -17,7 +17,7 @@ test('조리방법·보관 방법·제품명 번역문에 한글이 남으면 �
   const bad = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le 떡 dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
   assert.equal(bad.texts[0].conflict, true);
   assert.match(bad.texts[0].note, /한글이 남아/);
-  const ok = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le tteok dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
+  const ok = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le gâteau de riz dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
   assert.equal(ok.texts[0].conflict, false, ok.texts[0].note);
   const st = validate_ai_response(req('storage', '직사광선을 피하고 서늘한 곳에 보관'), answer('storage', 'Conserver dans un endroit 서늘한.', ''), 'm');
   assert.match(st.texts[0].note, /한글이 남아/);
@@ -42,7 +42,7 @@ test('번역 지시문 v7: 한글을 남기지 않음(떡 = tteok), 고친 지�
   const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
   assert.ok(server.includes('Never leave Korean (Hangul) characters in any translated text'));
   assert.ok(server.includes('Do not copy findings you have fixed into note'));
-  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v7'"));
+  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v8'"));
 });
 
 test('개발 서버: 지시문·응답 형식 버전이 바뀌면 globalThis에 고정한 번역 엔진을 새로 만든다(예전 지시문 응답 방지)', () => {
@@ -50,4 +50,37 @@ test('개발 서버: 지시문·응답 형식 버전이 바뀌면 globalThis에 
   assert.ok(server.includes('const core_version = `${ai_prompt_version}|${ai_schema_version}`'));
   assert.ok(server.includes('if (G.__labels_ai_core_v?.version !== core_version)'));
   assert.ok(!/__labels_ai_core\s*\?\?=/.test(server), '버전 없이 한 번만 만드는 고정은 없어야 함');
+});
+
+test('고정 용어(담당자 결정): 또떡 = Totteok, 떡 = rice cake(영어)·gâteau de riz(프랑스어), 떡볶이 = tteokbokki', () => {
+  // 통과
+  assert.deepEqual(term_problems('또떡 분말을 넣고 떡과 잘 섞어 주세요.', 'Add the Totteok powder and mix well with the rice cakes.', 'en'), []);
+  assert.deepEqual(term_problems('또떡 분말을 넣고 떡과 잘 섞어 주세요.', 'Ajouter la poudre de Totteok et bien mélanger avec les gâteaux de riz.', 'fr'), []);
+  assert.deepEqual(term_problems('또떡파우더B', 'Totteok Powder B', 'fr'), []);
+  assert.deepEqual(term_problems('떡볶이떡 s', 'Tteokbokki rice cake s', 'en'), []);
+  assert.deepEqual(term_problems('떡볶이떡 s', 'Gâteau de riz pour tteokbokki s', 'fr'), []);
+  assert.deepEqual(term_problems('떡볶이 소스', 'Tteokbokki sauce', 'en'), [], '떡볶이만 있으면 떡 규칙 없음');
+  // 막음
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec le tteok.', 'fr').join(), /gâteau de riz/);
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mix well with the rice cakes (tteok).', 'en').join(), /rice cake/, 'tteok 병기도 막음');
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec les rice cakes.', 'fr').join(), /gâteau de riz/, '프랑스어 라벨에 영어 rice cake');
+  assert.match(term_problems('또떡 분말', 'Ttotteok powder', 'en').join(), /Totteok/);
+  assert.deepEqual(term_problems('컵또떡', 'CUP-TOTTEOK', 'fr'), [], '제품명 대문자·붙임표');
+});
+
+test('고정 용어는 번역 검사(validate_ai_response)에서 조리방법·구성품 이름 모두 확인 필요로 바뀜', () => {
+  const t = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le tteok dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
+  assert.equal(t.texts[0].conflict, true);
+  assert.match(t.texts[0].note, /gâteau de riz/);
+  const creq = { country: 'en', target_lang: 'en', texts: [], components: [{ ref: 'c1', name: '떡볶이떡 s', ingredients: [], cross_contact: null }] };
+  const bad = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'tteokBokkiTteok s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
+  assert.match(bad.components[0].name_conflict ?? '', /rice cake/);
+  const ok = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'Tteokbokki rice cake s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
+  assert.equal(ok.components[0].name_conflict, undefined);
+});
+
+test('번역 지시문 v8: 고정 용어 규칙', () => {
+  const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
+  assert.ok(server.includes('또떡 is a brand (also inside names such as 또떡파우더B) = "Totteok" in every language'));
+  assert.ok(server.includes('떡 (generic) = "rice cake(s)" in English and "gâteau(x) de riz" in French; never write "tteok"'));
 });

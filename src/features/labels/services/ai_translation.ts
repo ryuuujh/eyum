@@ -16,11 +16,11 @@ import { local_name, group_name, needs_specific_name, find_term, name_variants, 
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
+import { term_problems, temperature_problems, cross_problems, origin_problems, canonical_origin, is_unknown_value, negation_added, negation_clause_problems, precaution_problems, language_guess, english_storage_text, has_source_negation, has_target_negation } from './ai_checks.ts';
 
 // v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
 // 2026-12-11: v3 — 제품명 약어·브랜드 유지(GF를 Sans Gluten으로 풀지 않음), 글루텐 프리·주정·탈산소제 번역어 지정. 버전이 바뀌면 서버 캐시의 예전 번역을 쓰지 않는다.
-export const ai_prompt_version = 'labels-ai-prompt-v7';   // 2026-12-11 v4: 자동 재번역(review_findings) 지시 추가 · 2026-12-12 v5: 구성품 이름 규칙(원재료 이름으로 바꾸지 않음) · 2026-12-13 v6: 이하·이상·미만·초과 경계값 규칙 · v7: 번역문에 한글 남기지 않음(떡 = tteok), 고친 지적을 note에 옮겨 적지 않음
+export const ai_prompt_version = 'labels-ai-prompt-v8';   // 2026-12-11 v4: 자동 재번역(review_findings) 지시 추가 · 2026-12-12 v5: 구성품 이름 규칙(원재료 이름으로 바꾸지 않음) · 2026-12-13 v6: 이하·이상·미만·초과 경계값 규칙 · v7: 번역문에 한글 남기지 않음(떡 = tteok), 고친 지적을 note에 옮겨 적지 않음 · v8: 고정 용어(또떡 = Totteok, 떡 = rice cake·gâteau de riz, 떡볶이 = tteokbokki)
 export const ai_schema_version = 'labels-ai-schema-v1';
 export const ai_max_request_chars = 8000;
 
@@ -151,6 +151,7 @@ export function meaning_problems(source: string, target: string, lang: 'fr' | 'e
   out.push(...negation_clause_problems(source, target)); // 12/7: 여러 절의 부정이 절마다 대응하는지
   // 12/4(PR #26 추가 수정 L): 영하↔영상 부호·온도 단위·이상/이하 의미(ai_checks.ts). 숫자만 같은 번역을 통과시키지 않는다.
   out.push(...temperature_problems(source, target));
+  out.push(...term_problems(source, target, lang)); // 2026-12-13: 또떡 = Totteok, 떡 = rice cake·gâteau de riz
   return out;
 }
 // conflict = 원문과 코드 대조에서 충돌이 확인된 항목(온도·숫자·부정·원산지·교차접촉 등). AI가 스스로 불확실하다고 한 것(uncertain)과 구분해, 충돌 항목은 번역문을 라벨에 적용하지 않고 원문을 보존한다.
@@ -218,7 +219,7 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
       }
     }
     if (!h.name_text.trim() || markup.test(h.name_text)) { complete = false; problems.push(`구성품 ${c.name}: 이름 번역 문제`); }
-    const name_conflict = component_name_problem(c.name, h.name_text, c.ingredients.map(i => ({ source: i.name, text: ingredients.find(x => x.path === i.path)?.name_text ?? '' })));
+    const name_conflict = component_name_problem(c.name, h.name_text, c.ingredients.map(i => ({ source: i.name, text: ingredients.find(x => x.path === i.path)?.name_text ?? '' }))) ?? (term_problems(c.name, h.name_text, lang)[0] || undefined);
     if (name_conflict) problems.push(`구성품 ${c.name}: ${name_conflict}`);
     components.push({ ref: c.ref, source_name: c.name, name_text: h.name_text.trim(), name_back_ko: h.name_back_ko.trim(), ingredients, complete, cross, ...(name_conflict ? { name_conflict } : {}) });
   }

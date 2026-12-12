@@ -2319,3 +2319,12 @@
   - SG 라벨을 v7로 다시 열어 보기(SG는 번역 요청이 없어 이번 수정의 영향을 받지 않는다).
   - 외박스 라벨.
   - 의미 확인 엔진(meaning_server)도 같은 고정 문제가 있는지 실제 확인.
+
+## 2026-12-13 / 고정 용어(또떡 = Totteok, 떡 = rice cake)
+
+- 수행 방법: `term_problems`에 통과·차단 짝을 넣었다. 실제 응답에서 나온 구성품 이름 "tteokBokkiTteok s"와 "le tteok" 조리방법을 `validate_ai_response`로 확인했다. 라벨 시험 전체, tsc, eslint를 실행했다.
+- 관찰한 결과:
+  - 처음 구현은 "Ttotteok"을 통과시켰다. 낱말 앞 경계를 넣어 막았고, "CUP-TOTTEOK"은 계속 통과한다.
+  - §107에서 정상으로 둔 "le tteok" 기대값 1건이 새 규칙에 걸려, "gâteau de riz"로 바꿨다.
+  - 최종: 시험 937건 통과, tsc·eslint 오류 0.
+- 미검증: v8 지시문으로 실제 OpenAI 번역, 화면.

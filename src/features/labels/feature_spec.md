@@ -2353,3 +2353,25 @@ V3-E3 운영 정책(독립형 기본값):
 - **남은 것**:
   - AI 문장 품질: "le absorbeur"(→ l'absorbeur), 구성품 이름 "tteokBokkiTteok" 표기는 사람이 확인한다.
   - `meaning_server.ts`도 같은 방식(`__labels_meaning_core`)으로 고정돼 있다. 개발 서버에서 의미 확인 코드를 바꾸면 재시작해야 반영된다.
+
+## 108. 2026-12-13 — 고정 용어: 또떡 = Totteok, 떡 = rice cake(최유진)
+
+- **작업 지시**: "또떡파우더 등의 '또떡'은 totteok으로 번역하고, 조리 방법 등의 '떡'은 rice cake 라고 번역해."
+- **규칙**:
+  - 또떡: 브랜드 이름이라 모든 언어에서 "Totteok"으로 쓴다. 또떡파우더B 같은 이름 안에 있어도 같다. 예: Totteok Powder B.
+  - 떡(일반 명사): 영어는 "rice cake(s)", 프랑스어는 "gâteau(x) de riz"로 쓴다. "tteok"으로는 쓰지 않는다.
+    - 프랑스 라벨은 프랑스어로 써야 해서, 프랑스어에는 rice cake의 프랑스어를 쓴다(담당자 지시를 이렇게 해석함, 담당자 확인 필요).
+  - 떡볶이: 요리 이름이라 "tteokbokki"를 그대로 쓴다. 떡볶이떡은 영어 "tteokbokki rice cake", 프랑스어 "gâteau de riz pour tteokbokki"로 쓴다.
+- **바뀐 곳**:
+  - 번역 지시문에 고정 용어 줄을 더했다. `ai_prompt_version`은 v8이다.
+  - `services/ai_checks.ts` `term_problems`:
+    - 원문에 또떡이 있는데 번역문에 Totteok(낱말 앞 경계)이 없으면 확인 필요.
+    - 원문에 일반 명사 떡(또떡·떡볶이 제외)이 있는데 번역문에 tteok이 있거나, 언어에 맞는 rice cake·gâteau de riz가 없으면 확인 필요.
+  - `meaning_problems`에서 이 검사를 부르므로 조리방법·주의 문구·보관 방법·제품명·원재료·교차접촉에 모두 적용된다.
+  - 구성품 이름은 `name_conflict`로 처리한다(원재료 줄 원문 보존·확인 필요).
+- **검증 기준** (`tests/real_product_1213.test.mjs` +3건):
+  - 통과: Totteok Powder B, CUP-TOTTEOK, rice cakes, gâteaux de riz, tteokbokki rice cake, 떡볶이 소스.
+  - 막음: le tteok, "rice cakes (tteok)" 병기, 프랑스어 라벨의 rice cakes, Ttotteok.
+  - 번역 검사에서 조리방법과 구성품 이름("tteokBokkiTteok s")이 확인 필요로 바뀜.
+  - 지시문 v8.
+- **미검증**: v8 지시문으로 실제 OpenAI 번역(로그인 창을 닫아 다시 확인하지 않음).
