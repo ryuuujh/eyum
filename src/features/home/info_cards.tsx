@@ -1,6 +1,7 @@
 "use client";
 
 // ③ 환율, ④ 현지 시각.
+import { CloseGlyph } from "./glyph_icons";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import styles from "../../app/home.module.css";
 import { currencies, hq_timezone, strip_max } from "./home_constants";
@@ -10,6 +11,7 @@ import { useHomePrefs } from "./home_store";
 import { date_key_in_zone, diff_from_seoul, diff_short, format_clock, format_date_ko, format_date_time_ko, day_part, is_dst } from "./home_time";
 import { RateDialog, type RatesResponse } from "./rate_detail";
 import { StripFit } from "./strip_fit";
+import { diff_text, zone_code } from "./strip_settings";
 
 // ---------------- 띠 도구 버튼 아이콘 (선 아이콘, 글자색을 따름) ----------------
 
@@ -98,7 +100,7 @@ function AddButton({ label, full, on_click }: { label: string; full: boolean; on
   );
 }
 
-export function RatesCard({ selected: saved, on_change, save_error }: { selected: string[]; on_change: (next: string[]) => void; save_error: string }) {
+export function RatesCard({ selected: saved, on_change, save_error, on_settings }: { selected: string[]; on_change: (next: string[]) => void; save_error: string; on_settings?: () => void }) {
   // 최대 개수까지만 보인다 (예전에 더 넣어 둔 통화는 앞에서부터. 하나를 빼거나 넣으면 보이는 것만 저장)
   const selected = saved.slice(0, strip_max);
   const [editing, set_editing] = useState(false);
@@ -161,17 +163,20 @@ export function RatesCard({ selected: saved, on_change, save_error }: { selected
           {data?.stale && (
             <span className={styles.state_badge} data-state="warn" title={data.notice}>갱신 실패</span>
           )}
-          {editing && <AddButton label="통화 추가" full={selected.length >= strip_max} on_click={() => set_adding(true)} />}
-          <button
-            type="button"
-            className={styles.tool_button}
-            aria-pressed={editing}
-            aria-label={editing ? "환율 편집 완료" : "환율 편집"}
-            title={editing ? "편집 완료" : "통화 추가·삭제"}
-            onClick={() => set_editing((value) => !value)}
-          >
-            <StripIcon name={editing ? "check" : "settings"} />
-          </button>
+          {/* 설정 창을 쓰면(2026-12-12 채채 시안) 환율 쪽 버튼은 두지 않고 띠 오른쪽 끝(현지 시각) 버튼 하나로 연다 */}
+          {!on_settings && editing && <AddButton label="통화 추가" full={selected.length >= strip_max} on_click={() => set_adding(true)} />}
+          {!on_settings && (
+            <button
+              type="button"
+              className={styles.tool_button}
+              aria-pressed={editing}
+              aria-label={editing ? "환율 편집 완료" : "환율 편집"}
+              title={editing ? "편집 완료" : "통화 추가·삭제"}
+              onClick={() => set_editing((value) => !value)}
+            >
+              <StripIcon name={editing ? "check" : "settings"} />
+            </button>
+          )}
         </div>
       </div>
       <StripFit
@@ -193,7 +198,7 @@ export function RatesCard({ selected: saved, on_change, save_error }: { selected
                 <RateValue info={info} has_data={Boolean(data)} />
               </button>
               {editing && selected.length > 1 && (
-                <button type="button" className={styles.remove_button} onClick={() => remove(code)} aria-label={`${info.label} 삭제`}>×</button>
+                <button type="button" className={styles.remove_button} onClick={() => remove(code)} aria-label={`${info.label} 삭제`}><CloseGlyph size={10} /></button>
               )}
             </li>
           );
@@ -283,12 +288,12 @@ function RemoveCity({ zone, name, timezones, on_change }: { zone: string; name: 
       onClick={() => on_change(timezones.filter((item) => item !== zone))}
       aria-label={`${name} 삭제`}
     >
-      ×
+      <CloseGlyph size={10} />
     </button>
   );
 }
 
-export function ClockCard({ timezones: saved, on_change, save_error }: { timezones: string[]; on_change: (next: string[]) => void; save_error: string }) {
+export function ClockCard({ timezones: saved, on_change, save_error, on_settings }: { timezones: string[]; on_change: (next: string[]) => void; save_error: string; on_settings?: () => void }) {
   // 최대 개수(한국 포함)까지만 보인다
   const timezones = saved.slice(0, strip_max);
   const now = useNow();
@@ -399,14 +404,14 @@ export function ClockCard({ timezones: saved, on_change, save_error }: { timezon
           현지 시각
         </h2>
         <div className={styles.card_actions}>
-          {editing && <AddButton label="국가 추가" full={timezones.length >= strip_max} on_click={() => set_adding(true)} />}
+          {!on_settings && editing && <AddButton label="국가 추가" full={timezones.length >= strip_max} on_click={() => set_adding(true)} />}
           <button
             type="button"
             className={styles.tool_button}
-            aria-pressed={editing}
-            aria-label={editing ? "현지 시각 편집 완료" : "현지 시각 편집"}
-            title={editing ? "편집 완료" : "국가 추가·삭제"}
-            onClick={() => set_editing((value) => !value)}
+            aria-pressed={on_settings ? undefined : editing}
+            aria-label={on_settings ? "환율·현지 시각 설정" : editing ? "현지 시각 편집 완료" : "현지 시각 편집"}
+            title={on_settings ? "환율·현지 시각 설정" : editing ? "편집 완료" : "국가 추가·삭제"}
+            onClick={() => (on_settings ? on_settings() : set_editing((value) => !value))}
           >
             <StripIcon name={editing ? "check" : "settings"} />
           </button>
@@ -419,19 +424,21 @@ export function ClockCard({ timezones: saved, on_change, save_error }: { timezon
         more_label="국가"
         pinned={strip_max}
         render_item={(zone) => {
-          const city_name = city_label(zone, custom);
+          // 설정 창을 쓰는 한 줄 띠(2026-12-12 채채 시안): 이름 대신 나라 코드(KR·SG·FR), 시차는 '기준'·'−1시간' (이름은 마우스를 올리면)
+          const code = on_settings ? zone_code(zone, custom) : "";
+          const city_name = code || city_label(zone, custom);
           const is_seoul = zone === hq_timezone;
           const local_day = now ? date_key_in_zone(now, zone) : "";
           const diff = now && !is_seoul ? diff_from_seoul(zone, now).replace("한국보다 ", "") : "";
           // 한국 칸은 시차 자리에 '기준' (다른 칸의 '1시간 느림'이 한국 기준이라는 표시, 칸이 비어 보이지 않게)
           // 한국과 시각이 같은 곳(일본 등)은 '같음' — 비워 두면 그 칸만 시차 자리가 비어 어색했음 (2026-12-10 담당자). 마우스를 올리면 '한국과 같음'
-          const short_diff = now ? (is_seoul ? "기준" : diff_short(zone, now) || "같음") : "";
+          const short_diff = now ? (is_seoul ? "기준" : code ? diff_text(zone, now) : diff_short(zone, now) || "같음") : "";
           const part = now ? day_part(now, zone) : null;
           return (
             <li key={zone} className={`${styles.strip_item} ${styles.clock_item}`} data-tone={part?.tone} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}${part ? ` · ${part.label}` : ""}` : undefined}>
               {/* 넓은 화면은 한 줄: 이름 · 시차(칸이 좁으면 시차 숨김, 마우스를 올리면 보임) | 시각 + 하루 중 언제인지(낮·밤·주말 등) */}
               <span className={styles.strip_label}>
-                <span className={styles.city_name}>{city_name}</span>
+                <span className={styles.city_name} data-code={code ? "" : undefined} title={code ? city_label(zone, custom) : undefined}>{city_name}</span>
                 {now && <span className={styles.clock_diff}> · {is_seoul ? "기준" : diff}</span>}
                 {/* 넓은 화면의 한 줄 칸에서는 위 문구 대신 짧은 시차(−1h)를 보인다 (home.module.css) */}
                 {short_diff && <span className={styles.clock_short}>{short_diff}</span>}

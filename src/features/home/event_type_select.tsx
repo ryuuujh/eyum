@@ -2,7 +2,7 @@
 
 // HOME 선택 칸 중 목록을 직접 고칠 수 있는 것: 일정 유형, 메모의 관련 업무.
 // 줄의 ×·[+ 추가] 창 동작은 editable_list_select.tsx 하나를 같이 쓰고, 여기서는 각 목록의 기본 항목과 저장 위치만 정한다.
-import { EditableListSelect, type EditableList } from "./editable_list_select";
+import { EditableListSelect, ListEditButton, type EditableList } from "./editable_list_select";
 import { event_type_keys, event_types, note_categories, note_category_keys, types_with_remaining_events, type EventType, type EventTypeId, type NoteCategory, type NoteCategoryId } from "./home_constants";
 import { add_custom_type, save_prefs, set_custom_type_deleted, set_event_type_color, set_event_type_hidden, set_event_type_order, team_mode, useEventTypeColors, useHomeEvents, useHomePrefs } from "./home_store";
 import { today_key } from "./home_time";
@@ -18,38 +18,44 @@ const note_team = team_ops("note");
 const event_builtins = event_type_keys.map((key) => ({ key, label: event_types[key] as string }));
 const note_builtins = note_category_keys.map((key) => ({ key, label: note_categories[key] as string }));
 
-/** 일정 유형 (HOME 화면 설정의 hidden_event_types·deleted_event_types·custom_event_types) */
-export function EventTypeSelect({ id, value, on_change, className }: { id?: string; value: EventTypeId; on_change: (value: EventTypeId) => void; className?: string }) {
+/** 일정 유형 목록과 편집 설정 (선택 칸·등록 창의 ⋯ 편집 목록이 같이 쓴다) */
+function useEventTypeEditor(value: EventTypeId, on_change: (value: EventTypeId) => void) {
   const prefs = useHomePrefs().value;
   const list: EditableList = { hidden: prefs.hidden_event_types, deleted: prefs.deleted_event_types, custom: prefs.custom_event_types, order: prefs.event_type_order };
   // 유형 색 (2026-12-11): 목록 줄 앞 색 점, [+ 유형 추가] 창에서 새 유형 색·[색 바꾸기] (팀 DB 연결 시 팀 공용)
   const type_colors = useEventTypeColors();
   // 목록에서 뺀 유형이라도 아직 안 끝난 일정이 남아 있으면 그 색은 새 유형에 주지 않는다 (2026-12-11 담당자 요청)
   const keep = types_with_remaining_events(useHomeEvents().value, today_key());
-  return (
-    <EditableListSelect
-      id={id}
-      className={className}
-      value={value}
-      on_change={(next) => on_change(next as EventTypeId)}
-      builtins={event_builtins}
-      other_key="other"
-      list={list}
-      save_list={(patch) =>
-        save_prefs({
-          ...(patch.hidden ? { hidden_event_types: patch.hidden as EventType[] } : {}),
-          ...(patch.deleted ? { deleted_event_types: patch.deleted as EventType[] } : {}),
-          ...(patch.custom ? { custom_event_types: patch.custom } : {}),
-        })
-      }
-      team={event_team}
-      reorder={{ save: set_event_type_order, can: type_colors.can_pick, why: type_colors.why }}
-      colors={{ of: type_colors.color_of, set: set_event_type_color, can_pick: type_colors.can_pick, why: type_colors.why, keep }}
-      title="일정 유형 추가"
-      noun="유형"
-      placeholder="새 유형 (예: 샘플 발송)"
-    />
-  );
+  return {
+    value,
+    on_change: (next: string) => on_change(next as EventTypeId),
+    builtins: event_builtins,
+    other_key: "other",
+    list,
+    save_list: (patch: Partial<EditableList>) =>
+      save_prefs({
+        ...(patch.hidden ? { hidden_event_types: patch.hidden as EventType[] } : {}),
+        ...(patch.deleted ? { deleted_event_types: patch.deleted as EventType[] } : {}),
+        ...(patch.custom ? { custom_event_types: patch.custom } : {}),
+      }),
+    team: event_team,
+    reorder: { save: set_event_type_order, can: type_colors.can_pick, why: type_colors.why },
+    colors: { of: type_colors.color_of, set: set_event_type_color, can_pick: type_colors.can_pick, why: type_colors.why, keep },
+    title: "일정 유형 추가",
+    noun: "유형",
+    placeholder: "새 유형 (예: 샘플 발송)",
+  };
+}
+
+/** 일정 유형 (HOME 화면 설정의 hidden_event_types·deleted_event_types·custom_event_types) */
+export function EventTypeSelect({ id, value, on_change, className }: { id?: string; value: EventTypeId; on_change: (value: EventTypeId) => void; className?: string }) {
+  return <EditableListSelect id={id} className={className} {...useEventTypeEditor(value, on_change)} />;
+}
+
+/** 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯: 유형 편집 목록 (빼기·다시 넣기·순서·추가, 2026-12-12 채채 시안) */
+export function EventTypeEditButton({ value, on_change }: { value: EventTypeId; on_change: (value: EventTypeId) => void }) {
+  const removed = useHomePrefs().value.removed_custom_types;
+  return <ListEditButton label="업무 유형 편집" removed={removed} on_remove={(id) => save_prefs({ removed_custom_types: [...new Set([...removed, id])] })} {...useEventTypeEditor(value, on_change)} />;
 }
 
 /** 메모의 관련 업무 (HOME 화면 설정의 hidden_note_categories·deleted_note_categories·custom_note_categories) */

@@ -188,7 +188,7 @@ export function event_type_label(type: string, custom: CustomEventType[]) {
  * bg 막대 바탕 / hover 마우스 올림 바탕 / fg 막대 글자 / dot 시간 일정 점·색 고르기 점
  */
 export const type_colors = {
-  // 초록 바탕은 화면 공용 옅은 초록과 같은 계열 (그 전 막대 색)
+  // 2026-12-12 채채: 한때 갈색으로 바꿨다가 다시 대시보드 초록으로 되돌림 (전시회·상담회 기본 색)
   green: { name: "초록", bg: "#e6efe7", hover: "#d6e4d8", fg: "#2f5b3a", dot: "#38643f" },
   blue: { name: "파랑", bg: "#e6eefb", hover: "#d5e2f7", fg: "#24569e", dot: "#4a7fd0" },
   purple: { name: "보라", bg: "#efeafb", hover: "#e2d9f6", fg: "#6b3aa6", dot: "#8466cf" },

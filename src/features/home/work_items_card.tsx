@@ -114,24 +114,22 @@ export function coa_target_language(item: Pick<WorkItem, "work_type" | "resume_u
   return lang ? language_label(lang) : null;
 }
 
+/**
+ * 한 줄 (2026-12-12 채채 시안 HomeV2·PopWorkAll): 탭 이름 · 제목(제품명) · 나라 코드(CoA는 번역 언어) · 저장한 날 · ›, 줄 전체를 누르면 그 탭의 작성 화면.
+ * 상태 칩은 두지 않는다 (HOME에는 '작성 중'만 와서 줄마다 같은 말, 2026-12-11 담당자 결정)
+ */
 function WorkRow({ item }: { item: WorkItem }) {
-  // 맨 앞 칩에 서류 종류, 제목은 제품명, 제목 오른쪽에 나라.
-  // CoA 번역은 나라 대신 번역 언어만 (2026-12-11 담당자 요청 — '프랑스어 · 프랑스'처럼 겹쳐 보임)
-  // 마지막 작업 내용(last_action)은 탭마다 적는 방식이 달라 작업을 구분하는 데 도움이 안 돼 보이지 않는다 (담당자 결정)
   const language = coa_target_language(item);
-  const meta = language ?? country_name(item.country_code);
+  const meta = language ?? item.country_code ?? "";
   return (
-    <li className={styles.work_row}>
-      <span className={styles.status_chip}>{work_types[item.work_type]}</span>
-      <span className={styles.row_text}>
-        {/* 제목 오른쪽에 나라 (한 줄). 제목이 길면 제목만 말줄임 */}
-        <span className={styles.work_title_line}>
-          <span className={styles.list_title}>{work_display_title(item)}</span>
-          {meta && <span className={styles.work_country}>{meta}</span>}
-        </span>
-      </span>
-      <span className={styles.row_time} title={`마지막 저장 ${format_date_time_ko(item.last_saved_at)}`}>{stamp(item.last_saved_at)}</span>
-      <Link href={item.resume_url} prefetch={false} className={styles.button_small}>이어서</Link>
+    <li>
+      <Link href={item.resume_url} prefetch={false} className={styles.work_link}>
+        <span className={styles.work_tab}>{work_types[item.work_type]}</span>
+        <span className={styles.work_link_title}>{work_display_title(item)}</span>
+        {meta && <span className={styles.work_code} title={language ?? country_name(item.country_code)}>{meta}</span>}
+        <span className={styles.work_time} title={`마지막 저장 ${format_date_time_ko(item.last_saved_at)}`}>{stamp(item.last_saved_at)}</span>
+        <span className={styles.work_chev} aria-hidden="true">›</span>
+      </Link>
     </li>
   );
 }
@@ -139,6 +137,8 @@ function WorkRow({ item }: { item: WorkItem }) {
 export function WorkItemsCard() {
   // 시연용 예시 작업은 없앰 (2026-12-10 담당자 요청 — 연결된 탭(CoA)의 실제 작업만 보인다)
   const [show_all, set_show_all] = useState(false);
+  // 전체 보기 창의 탭 칩 거르기 (2026-12-12 채채 시안 PopWorkAll). 빈 값 = 전체
+  const [tab_filter, set_tab_filter] = useState<WorkType | "">("");
   // 실제 공급자 목록: 화면이 뜬 뒤 읽는다 (null = 확인 중)
   const [loaded, set_loaded] = useState<WorkLoad | null>(null);
   const [retry, set_retry] = useState(0);
@@ -193,7 +193,7 @@ export function WorkItemsCard() {
         {/* 작업이 있으면 항상 오른쪽 위에 [전체 보기] (카드에는 일부만 보일 수 있어서) */}
         {items.length > 0 && (
           <div className={styles.card_actions}>
-            <button type="button" className={styles.link_button} onClick={() => set_show_all(true)}>전체 보기</button>
+            <button type="button" className={styles.link_button} onClick={() => { set_tab_filter(""); set_show_all(true); }}>전체 보기</button>
           </div>
         )}
       </div>
@@ -222,11 +222,35 @@ export function WorkItemsCard() {
         </p>
       )}
       {show_all && (
-        <HomeDialog title={`이어서 할 작업 전체 (${items.length}건)`} on_close={() => set_show_all(false)}>
+        <HomeDialog
+          title={`이어서 할 작업 전체 (${items.length}건)`}
+          on_close={() => set_show_all(false)}
+          // 메모 [전체 보기] 창과 같은 크기 (2026-12-12 채채)
+          wide
+          class_name={styles.full_list_dialog}
+          footer={
+            <>
+              <span className={styles.foot_hint}>한 줄을 누르면 그 탭의 작성 화면으로 이동</span>
+              <button type="button" className={styles.button_secondary} onClick={() => set_show_all(false)}>닫기</button>
+            </>
+          }
+        >
           {/* 다가오는 일정 전체 창과 같은 기본 폭(480px) 창 (2026-12-07 담당자 요청) */}
           {/* 8건이 넘으면 목록 안에서 스크롤 (팝업이 화면 밖으로 길어지지 않게) */}
+          {new Set(items.map((item) => item.work_type)).size > 1 && (
+            <div className={`${styles.filter_chips} ${styles.work_filter}`}>
+              <button type="button" className={styles.filter_chip} aria-pressed={!tab_filter} onClick={() => set_tab_filter("")}>전체 {items.length}</button>
+              {(Object.keys(work_types) as WorkType[])
+                .filter((type) => items.some((item) => item.work_type === type))
+                .map((type) => (
+                  <button key={type} type="button" className={styles.filter_chip} aria-pressed={tab_filter === type} onClick={() => set_tab_filter(tab_filter === type ? "" : type)}>
+                    {work_types[type]} {items.filter((item) => item.work_type === type).length}
+                  </button>
+                ))}
+            </div>
+          )}
           <ul className={`${styles.plain_list} ${styles.work_dialog_list}`}>
-            {items.map((item) => (
+            {items.filter((item) => !tab_filter || item.work_type === tab_filter).map((item) => (
               <WorkRow key={`${item.work_type}:${item.work_id}`} item={item} />
             ))}
           </ul>

@@ -97,6 +97,10 @@ export type HomePrefs = {
   hide_foreign_holidays: boolean;
   /** [해외 공휴일] 창에서 고른 국가 (한국 제외, 최대 3곳). null = 아직 고른 적 없음 → 일정에 쓰인 국가를 자동으로 (calendar_card.tsx) */
   holiday_countries: string[] | null;
+  /** 휴일 국가 창에서 넣은 국가 (일정에 안 쓰는 국가도 칩 줄에 남게, 꺼 둔 것 포함, 2026-12-12 채채) */
+  holiday_chip_extra: string[];
+  /** 휴일 국가 창에서 ×로 칩 줄에서 뺀 국가 (일정에 쓰여도 칩에 안 나옴, 다시 넣으면 되살림) */
+  holiday_chip_hidden: string[];
   /** 일정 등록 창 [관련 국가] 목록에서 ×로 뺀 국가 (2026-12-10 담당자 요청). 그 창 목록에서만 빠지고 캘린더 [국가] 필터에는 그대로 남는다.
    *  [+ 국가 추가]에서 그 국가를 다시 고르면 되살린다 */
   hidden_event_countries: string[];
@@ -107,6 +111,8 @@ export type HomePrefs = {
   event_type_colors: Record<string, TypeColor>;
   /** 일정 유형 목록 순서 (앞부터 유형 ID, 기타 제외). 팀 DB 연결 시 팀 공용 (home_event_type_colors.sort_order), 2026-12-11 */
   event_type_order: string[];
+  /** 유형 편집 목록에서 [삭제]한 직접 만든 유형 (팀 DB에는 지우는 권한이 없어 이 브라우저 목록에서만 안 보임, 2026-12-12 채채 요청). 같은 이름으로 다시 추가하면 되살아남 */
+  removed_custom_types: string[];
 };
 
 /** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
@@ -348,12 +354,20 @@ function parse_prefs(raw: unknown): HomePrefs {
     holiday_countries: Array.isArray(row.holiday_countries)
       ? [...new Set(row.holiday_countries.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))].slice(0, 3)
       : null,
+    holiday_chip_extra: codes_list(row.holiday_chip_extra),
+    holiday_chip_hidden: codes_list(row.holiday_chip_hidden),
+    removed_custom_types: Array.isArray(row.removed_custom_types) ? [...new Set(row.removed_custom_types.filter((id): id is string => typeof id === "string" && is_custom_type(id)))] : [],
     hidden_event_countries: Array.isArray(row.hidden_event_countries) ? [...new Set(row.hidden_event_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
     hidden_note_countries: Array.isArray(row.hidden_note_countries) ? [...new Set(row.hidden_note_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
     event_type_colors: parse_type_colors(row.event_type_colors),
     event_type_order: Array.isArray(row.event_type_order) ? [...new Set(row.event_type_order.filter((type): type is string => is_event_type(type) && type !== "other"))] : [],
     hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
+}
+
+/** 나라 코드 목록 (한국 제외, 겹침 제거) */
+function codes_list(raw: unknown): string[] {
+  return Array.isArray(raw) ? [...new Set(raw.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))] : [];
 }
 
 /** 기본 유형과 이름이 같은 직접 만든 유형은 목록·편집 창에서 뺀다 (기본 유형 하나만 보이게, 2026-12-11) */

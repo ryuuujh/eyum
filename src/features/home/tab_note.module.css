@@ -820,3 +820,103 @@
 .panel .input {
   min-height: 4.375rem;
 }
+
+/* ================= 2026-12-12 채채 시안(PopDetailMemo): 머리 = 제목 + 탭 칩 …… [국가 ▾] (×)
+   '관련 국가' 글자는 화면에서 빼고(읽기 도구용으로만), 국가 칸은 테두리 칸, ×는 회색 동그라미 ================= */
+.head_title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: .4375rem;
+}
+
+.panel .head .head_title h2 {
+  font-size: .9375rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tab_chip {
+  flex: none;
+  padding: .125rem .5rem;
+  border-radius: 999px;
+  background: #e6efe7;
+  color: #38643f;
+  font-size: .6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.panel .head_country .select.select {
+  min-height: 1.875rem;
+  padding: 0 .375rem 0 .625rem;
+  border: 1px solid #dfe3df;
+  border-radius: .625rem;
+  background-color: #fff;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.panel .head .close.close {
+  border-radius: 999px;
+  width: 1.875rem;
+  height: 1.875rem;
+  background: #f1f2f1;
+  color: #5d6461;
+}
+
+.panel .head .close.close:hover {
+  background: #e6e8e6;
+}
+
+.panel .input.input:focus-visible {
+  border-color: #38643f;
+  outline: 0;
+  box-shadow: 0 0 0 3px #e6efe7;
+}
+
+/* ================= 메모 버튼 C안 (2026-12-12 채채, 캔버스 PopFab): 흰 알약 [✎ 메모 N] =================
+   높이 40 고정(tab_note_button.tsx fab_height), 폭은 글자에 맞춰 양쪽 여백 16px, N = 이 탭에서 해결 안 된 메모 수 */
+.root .fab.fab {
+  gap: .375rem;
+  width: auto;
+  padding: 0 1rem;
+  height: 2.5rem;
+  border: 1px solid #dfe3df;
+  background: #fff;
+  box-shadow: 0 6px 16px rgb(28 33 31 / 16%), 0 1px 3px rgb(28 33 31 / 10%);
+  color: #38643f;
+  opacity: 1;
+}
+
+.root .fab.fab:hover,
+.root .fab.fab[aria-expanded="true"] {
+  border-color: #b9cdbc;
+  background: #f8faf8;
+}
+
+.root .fab.fab[data-tucked] {
+  transform: translateX(92px);
+  opacity: .85;
+}
+
+.fab_label {
+  color: #1c211f;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.fab_count {
+  display: inline-flex;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 .3125rem;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #e6efe7;
+  color: #38643f;
+  font-size: .6875rem;
+  font-weight: 700;
+}
