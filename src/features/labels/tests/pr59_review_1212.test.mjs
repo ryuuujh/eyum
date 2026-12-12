@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {output_checks,output_check_problems,fr_date_prefix,sg_nip_duty_none_only,sg_nip_omit} from '../services/output_checks.ts';
+import {output_checks,output_check_problems,fr_date_prefix,sg_nip_duty_none_only,sg_nip_omit,pick_output_check} from '../services/output_checks.ts';
 import {validate_product} from '../adapters/product_validator.ts';
 import {map_product} from '../adapters/product_mapper.ts';
 import {empty_production,empty_local_party,product_date_type} from '../services/workspace_state.ts';
@@ -56,4 +56,42 @@ test('화면 연결: 패널 제외·빼기 확인 표시는 sg_nip_omit·sg_nip_
   assert.match(ws,/const sg_nip_omitted=country_code==='sg'&&sg_nip_omit\(context\?\.output_checks\)/);
   assert.match(ws,/sg_nip_duty_none:sg_nip_duty_none_only\(context\?\.output_checks\)/);
   assert.ok(!/output_checks\?\.sg_nip_(duty_none|duty_yes|not_required)===true/.test(ws));
+});
+
+// 2026-12-12 PR #59 재검토 ①(유정현): 표시 의무 없음 → 빼기 → 있음 → 다시 없음으로 바꾸면 예전 빼기가 남아 패널이 저절로 사라짐 → 표시 의무가 바뀌면 빼기를 지운다.
+const sg_checks=(state)=>output_checks('sg','unit',{sg_nutrition_held:false,sg_nip_duty_none:sg_nip_duty_none_only(state)});
+const pick=(state,id,on=true)=>pick_output_check(sg_checks(state),state,id,on);
+
+test('SG: 표시 의무 없음 → 빼기 → 있음 → 다시 없음 → 빼기 풀림 · 패널 유지(빼기 다시 체크해야 제외)',()=>{
+  let s={};
+  s=pick(s,'sg_nip_duty_none');
+  s=pick(s,'sg_nip_not_required');
+  assert.equal(sg_nip_omit(s),true,'없음 + 빼기 → 패널 제외');
+  s=pick(s,'sg_nip_duty_yes');
+  assert.equal(s.sg_nip_not_required,false,'의무 있음으로 바꾸면 빼기 지움');
+  assert.equal(sg_nip_omit(s),false);
+  s=pick(s,'sg_nip_duty_none');
+  assert.equal(s.sg_nip_duty_none,true);
+  assert.equal(s.sg_nip_duty_yes,false);
+  assert.equal(s.sg_nip_not_required,false,'다시 의무 없음을 골라도 예전 빼기는 되살아나지 않음');
+  assert.equal(sg_nip_omit(s),false,'빼기를 새로 체크하기 전에는 패널 유지');
+  s=pick(s,'sg_nip_not_required');
+  assert.equal(sg_nip_omit(s),true,'빼기를 다시 체크하면 제외');
+});
+
+test('SG: 같은 표시 의무를 다시 눌러도 빼기 유지 · 빼기 체크는 의무 선택을 바꾸지 않음 · FR 기한 종류 선택은 다른 확인을 건드리지 않음',()=>{
+  const s={sg_nip_duty_none:true,sg_nip_not_required:true};
+  assert.equal(pick(s,'sg_nip_duty_none').sg_nip_not_required,true,'선택이 그대로면 빼기 유지');
+  assert.deepEqual(pick({sg_nip_duty_none:true},'sg_nip_not_required'),{sg_nip_duty_none:true,sg_nip_not_required:true});
+  const fr=output_checks('fr','unit',{});
+  const st={fr_date_ddm:true,sg_nip_not_required:true};
+  const n=pick_output_check(fr,st,'fr_date_dlc',true);
+  assert.equal(n.fr_date_dlc,true); assert.equal(n.fr_date_ddm,false);
+  assert.equal(n.sg_nip_not_required,true,'딸린 확인이 없는 묶음은 다른 값 그대로');
+});
+
+test('화면 확인 체크는 pick_output_check 한 곳으로만 바뀜(표시 의무 변경 시 빼기 초기화가 빠지지 않음)',()=>{
+  const src=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
+  assert.match(src,/output_checks:pick_output_check\(/);
+  assert.equal((src.match(/output_checks:\s*\{/g)??[]).length,0,'확인 상태를 직접 덮어쓰는 곳 없음');
 });

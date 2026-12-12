@@ -94,6 +94,10 @@
 .sheet_nutrition th, .sheet_nutrition td { padding: 2px 0; border-bottom: 1px solid #ccc; text-align: left; font-weight: 400; }
 .sheet_nutrition td { text-align: right; }
 .sheet_basis { font-size: var(--text_label); }
+/* 2026-12-12(담당자 요청 "1 고 2 같이 3 ㄱㄱ", HPB 영양표시 가이드 그림 1): 숫자 열 머리글 "Per 100 g"(오른쪽 정렬·굵게), 하위 항목(포화지방·당류)은 들여쓰기. */
+.sheet_nutrition thead th { text-align: right; font-weight: 700; border-bottom: 1px solid #222; }
+.sheet_nutrition thead td { border-bottom: 1px solid #222; }
+.sheet_nutrition th.nut_sub { padding-left: 1em; }
 .sheet_review_tag { margin-left: var(--space_1); padding: 0 .4rem; border-radius: 999px; background: #fdf3dc; color: #8a5a00; font-size: .75rem; }
 .sheet_pending { color: #8a5a00; }
 /* 2026-12-12(담당자 요청 "커서 갖다댔을 때 ? 표시 뜨게 하는 거 하지 말라고"): 점선 밑줄 낱말·ⓘ에 쓰던 도움말 커서(물음표 모양)를 모두 뺐다(설명은 그대로 뜬다) */

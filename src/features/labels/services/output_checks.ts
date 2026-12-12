@@ -208,10 +208,14 @@ export function output_check_problems(checks: OutputCheck[], state: Partial<Reco
 export const sg_nip_duty_none_only = (state: CheckState): boolean => state?.sg_nip_duty_none === true && state?.sg_nip_duty_yes !== true;
 export const sg_nip_omit = (state: CheckState): boolean => sg_nip_duty_none_only(state) && state?.sg_nip_not_required === true;
 // 묶음에서 하나를 고르면 같은 묶음의 다른 항목은 끈다(화면 라디오).
+// 2026-12-12(최유진, PR #59 재검토 유정현 "표시 의무 없음 → 빼기 체크 → 표시 의무 있음 → 다시 표시 의무 없음 … 다시 체크하지 않아도 영양정보 패널이 자동으로 사라집니다"):
+// 묶음 선택이 바뀌면 그 선택에 딸린 확인을 지운다 → 다시 "의무 없음"을 골라도 [빼기]는 새로 체크해야 패널이 빠진다.
+export const group_dependent_checks: Partial<Record<string, OutputCheckId[]>> = { sg_nip_duty: ['sg_nip_not_required'] };
 export function pick_output_check(checks: OutputCheck[], state: CheckState, id: OutputCheckId, on: boolean): Partial<Record<OutputCheckId, boolean>> {
   const c = checks.find(x => x.id === id);
   const next: Partial<Record<OutputCheckId, boolean>> = { ...state, [id]: on };
   if (c?.group && on) for (const o of checks) if (o.group === c.group && o.id !== id) next[o.id] = false;
+  if (c?.group && (state?.[id] === true) !== on) for (const d of group_dependent_checks[c.group] ?? []) next[d] = false;
   return next;
 }
 // 2026-12-11(최유진, 담당자 요청 "출력 전 확인이 너무 길다, 미리보기에 녹여"): 특정 라벨 줄의 문구를 보고 판단하는 확인은
