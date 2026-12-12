@@ -12,10 +12,23 @@ const extra_labels: Record<string, string> = {
   amount: '구성품 양', quantity: '개수', material: '재질', separable: '분리 여부',
   kcal: '열량', sodium_mg: '나트륨', carb_g: '탄수화물', sugar_g: '당류', fat_g: '지방',
   sat_fat_g: '포화지방', trans_fat_g: '트랜스지방', cholesterol_mg: '콜레스테롤', protein_g: '단백질', fiber_g: '식이섬유',
+  // 12/12: 충돌 안내에 칸 이름 대신 영문 키(pallet_kg)가 보이던 것. 묶어서 보여 주는 칸의 낱칸 이름
+  name_ko: '제품명', net_content_unit: '내용량 단위', net_content_note: '내용량 설명', serving_desc: '1회 제공량', servings_per_pack: '포장당 제공 횟수', claims: '강조 표시',
+  pack_w_mm: '포장 가로', pack_d_mm: '포장 세로', pack_h_mm: '포장 높이', label_w_mm: '라벨 가로', label_h_mm: '라벨 세로', outer_label_w_mm: '외박스 라벨 가로', outer_label_h_mm: '외박스 라벨 세로',
+  unit_price: '단가', currency: '통화', ctn_l_cm: 'CTN 가로', ctn_w_cm: 'CTN 세로', ctn_h_cm: 'CTN 높이',
+  pallet_l_cm: '팔레트 가로', pallet_w_cm: '팔레트 세로', pallet_layers: '팔레트 단수', pallet_h_cm: '팔레트 자체 높이', pallet_kg: '팔레트 자체 무게',
+  name: '이름', unit: '단위', extra_nutrition: '추가 영양성분', manufacturer_public: '제조원 공개', animal_ingredient_detail: '동물성 원료 내용', allergen_checks: '원재료별 알레르기',
 };
 
-export function merge_product_edits(base: ProductForm, edited: ProductForm, latest: ProductForm) {
+/**
+ * on_conflict: 같은 칸을 둘 다 바꿨을 때 합친 폼에 넣을 값. 'latest'(기본)는 최신 저장값, 'mine'은 내 입력 (12/12 충돌 안내의 [내 값으로 저장]).
+ * 어느 쪽이든 충돌 목록은 똑같이 돌려준다.
+ */
+export function merge_product_edits(base: ProductForm, edited: ProductForm, latest: ProductForm, on_conflict: 'latest' | 'mine' = 'latest') {
   const conflicts: string[] = [];
+  // 칸 값이 아닌 충돌(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값)은 내 값으로 덮어쓸 수 없다
+  let overridable = true;
+  const stale_confirms: string[] = [];
   const conflict_details: string[] = [];
   const pick = <T>(before: T, after: T, current: T, label: string, matches = equal): T => {
     if (matches(before, after)) return current;
@@ -25,7 +38,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     conflict_details.push(scalar(after) && scalar(current)
       ? `${label} · 내 입력 ‘${describe(after)}’ · 최신 저장값 ‘${describe(current)}’`
       : label);
-    return current;
+    return on_conflict === 'mine' ? after : current;
   };
   const fields = <T extends object>(before: T, after: T, current: T, label: string, is_number?: (key: string) => boolean): T => {
     const merged = { ...current };
@@ -71,16 +84,18 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
   const dropped = (id: string) => {
     const before = base_by.get(id)!;
     if (!mine_by.has(id) && latest_by.has(id) && !equal(before, latest_by.get(id))) {
+      overridable = false;
       conflicts.push(`${label_of(before)} 삭제`); conflict_details.push(`${label_of(before)} · 내가 삭제한 구성품을 다른 담당자가 수정함`);
     }
     if (!latest_by.has(id) && mine_by.has(id) && !equal(before, mine_by.get(id))) {
+      overridable = false;
       conflicts.push(`${label_of(before)} 삭제`); conflict_details.push(`${label_of(before)} · 다른 담당자가 삭제한 구성품을 내가 수정함`);
     }
   };
   base.comps.forEach(({ id }) => dropped(id));
   for (const mine of added_by_me) {
     const clash = added_by_other.find((other) => other.name.trim() && other.name.trim() === mine.name.trim());
-    if (clash) { conflicts.push(`${label_of(mine)} 추가`); conflict_details.push(`${label_of(mine)} · 같은 이름의 구성품을 다른 담당자도 추가함`); }
+    if (clash) { overridable = false; conflicts.push(`${label_of(mine)} 추가`); conflict_details.push(`${label_of(mine)} · 같은 이름의 구성품을 다른 담당자도 추가함`); }
   }
   const latest_kept_order = equal(ids(latest.comps.filter(({ id }) => base_by.has(id))), ids(base.comps.filter(({ id }) => latest_by.has(id))));
   const order = (latest_kept_order
@@ -136,6 +151,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     const numeric = Object.hasOwn(PRODUCT_NUMBER_LABELS, field) || EXPORT_NUM.has(field as keyof ProductForm['exp']);
     if (!(numeric ? same_number(seen, now) : equal(seen, now))) {
       const label = confirmed_label(key);
+      overridable = false; stale_confirms.push(key);
       conflicts.push(`${label} 확인`);
       conflict_details.push(`${label} · 확인하려던 값 ‘${describe(seen)}’ · 최신 저장값 ‘${describe(now)}’ (확인하는 사이 값이 바뀜)`);
     }
@@ -167,5 +183,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
     } satisfies ProductForm,
     conflicts: [...new Set(conflicts)],
     conflict_details: [...new Set(conflict_details)],
+    overridable,
+    stale_confirms,
   };
 }

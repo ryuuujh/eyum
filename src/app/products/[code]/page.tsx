@@ -8,6 +8,7 @@ import { basis_mismatch, calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals } from '@/features/products/extra_nutrition';
 import { TodoBox } from './todo_box';
 import { ProductInfo } from './product_info';
+import { pallet_rows } from '@/features/products/pallet_rows';
 import { cx, Table, ui } from '@/components/ui';
 import { PageHead, kit_button_class } from '@/components/ui/kit';
 import { ProductsScreen } from '@/components/ui/products_screen';
@@ -63,6 +64,7 @@ export default async function ProductDetailPage({ params, searchParams }: { para
       <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링과 CI/PL에서 고를 수 있음' : '라벨링과 CI/PL에 쓰려면 이름 왼쪽 체크'}</p>
       <TodoBox code={code} view={view} />
       <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, extra_nutrition: c.component.extra_nutrition, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
+        exportExtra={pallet_rows(d.exportInfo)}
         labelExtra={d.labelTexts.length > 0 && (
           // 기존 라벨 문구(원문 그대로, 표시 정보)는 라벨 탭이 다시 쓰거나 비교하는 용도라 접어 둔다. 언어별로 묶음.
           <details className={cx("rounded-lg bg-white px-5 py-4 text-sm ring-1 ring-slate-200")}>

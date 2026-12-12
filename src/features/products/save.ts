@@ -28,7 +28,9 @@ const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장
 import { scope_changes } from './scope';
 import type { FormTab } from './fields';
 
-export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string } };
+/** 충돌 안내에서 고를 수 있는 두 길 (12/12). latest = 새 기준, use_latest = 충돌 칸만 최신 값, use_mine = 충돌 칸만 내 값(덮어쓸 수 없는 충돌이면 null) */
+export type SaveConflict = { latest: ProductForm; use_latest: ProductForm; use_mine: ProductForm | null };
+export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string }; conflict?: SaveConflict };
 
 /** 제품명 비교용: 띄어쓰기 · 대소문자 차이는 같은 이름으로 본다 */
 const name_key = (name: string | null | undefined) => (name ?? '').replace(/\s+/g, '').toLowerCase();
@@ -58,9 +60,16 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     if (!baseline || baseline.id !== before.product.id || baseline.code !== before.product.code || baseline.isNew) {
       return { ok: false, errors: ['이 편집의 시작 정보 확인 불가. 입력 내용 확인 후 최신 제품을 다시 열어 수정'] };
     }
-    const { form, conflict_details } = merge_product_edits(baseline, f, to_form(before));
-    if (conflict_details.length) return { ok: false, errors: conflict_details.map((detail) =>
-      `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요`) };
+    const latest = to_form(before);
+    const { form, conflict_details, overridable, stale_confirms } = merge_product_edits(baseline, f, latest);
+    if (conflict_details.length) {
+      // 확인하는 사이 값이 바뀐 칸은 최신 값을 다시 보고 확인하도록 내 '확인' 표시를 뺀다
+      const answers = { ...form.answers };
+      for (const key of stale_confirms) { if (key in latest.answers) answers[key] = latest.answers[key]; else delete answers[key]; }
+      return { ok: false, errors: conflict_details.map((detail) =>
+        `${detail}. 다른 담당자가 같은 항목을 변경함. 입력은 유지됨. 최신 값 확인 필요`),
+        conflict: { latest, use_latest: { ...form, answers }, use_mine: overridable ? merge_product_edits(baseline, f, latest, 'mine').form : null } };
+    }
     f = form;
   }
   const errors = validate(f);

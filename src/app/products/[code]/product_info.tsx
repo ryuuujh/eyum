@@ -8,8 +8,10 @@ import { form_tab_of, type FormTab } from '@/features/products/fields';
 import type { Nutrition } from '@/features/products/types';
 import type { DetailView, TodoItem } from '@/features/products/view';
 import type { NutritionResult } from '@/features/products/nutrition';
+import type { ExtraRow } from '@/features/products/pallet_rows';
 import { KoreanText } from '@/features/products/components/korean_meaning';
 import type { ExtraNutrient, extra_nutrition_totals } from '@/features/products/extra_nutrition';
+import { split_steps } from '@/features/products/step_lines';
 
 type Comp = { name: string; amount: number; unit: string; quantity: number; no_nutrition?: boolean; extra_nutrition?: ExtraNutrient[] };
 type ProductNutrition = NutritionResult & { extra: ReturnType<typeof extra_nutrition_totals> };
@@ -27,17 +29,9 @@ export function InfoSection({ title, count, edit, children }: { title: ReactNode
   );
 }
 
-/** 12/11 채채: 조리방법 · 주의 문구는 '1. … 2. …'처럼 한 줄에 하나씩.
- * 줄바꿈이 있으면 그 줄대로, 한 줄이면 적힌 번호(1. 2) ①)로, 번호도 없으면 문장 끝(. ! ? 다.)으로 나눈다. 앞 번호는 떼고 다시 붙인다. */
 const STEP_KEYS = new Set(['cooking_en', 'caution_en']);
-function split_steps(text: string): string[] {
-  const t = text.replace(/\r/g, '').trim();
-  let parts = t.split(/\n+/);
-  if (parts.length < 2) parts = t.split(/\s+(?=(?:\d{1,2}[.)](?!\d)|[①-⑳])\s*)/);
-  if (parts.length < 2) parts = t.split(/(?<=[.!?。]|다\.)\s+(?=\S)/);
-  return parts.map((x) => x.replace(/^\s*(?:\d{1,2}[.)](?!\d)|[①-⑳]|[-•·])\s*/, '').trim()).filter(Boolean);
-}
-
+// 12/12: 상세 화면 숫자에 단위 (통로 값은 그대로, 화면에서만 붙임)
+const VALUE_UNITS: Record<string, string> = { units_per_ctn: '개', ctn_net_kg: 'kg', ctn_gross_kg: 'kg', unit_gross_g: 'g', pallet_ctn_count: '상자' };
 function Value({ t, names = [] }: { t: TodoItem; names?: string[] }) {
   if (t.status === 'not_applicable') return <span className={cx("text-slate-400")}>해당 없음</span>;
   // 선택 칸은 비어 있어도 경고하지 않는다 (회색 — 만)
@@ -56,14 +50,14 @@ function Value({ t, names = [] }: { t: TodoItem; names?: string[] }) {
   }
   return (
     <span>
-      {t.value ?? <span className={cx("text-slate-400")}>—</span>}
+      {t.value != null ? `${t.value}${VALUE_UNITS[t.def.key] ? ` ${VALUE_UNITS[t.def.key]}` : ''}` : <span className={cx("text-slate-400")}>—</span>}
       {t.status !== 'confirmed' && <span className={cx("ml-2 text-xs")}><StatusText status={t.status} /></span>}
     </span>
   );
 }
 
 /** wide: 넓은 칸(구성품 펼침)에서는 한 줄에 두 쌍, 반쪽 구역에서는 한 줄에 한 쌍 */
-function KeyValues({ items, wide = false, cols = 3, names }: { items: TodoItem[]; wide?: boolean; cols?: number; names?: string[] }) {
+function KeyValues({ items, wide = false, cols = 3, names, extra = [] }: { items: TodoItem[]; wide?: boolean; cols?: number; names?: string[]; extra?: ExtraRow[] }) {
   // '소비기한' 칸 이름은 고른 기한 종류를 따른다 (안 골랐으면 '기한')
   const date_type = items.find((t) => t.def.key === 'date_type')?.value;
   // 12/11 채채: 상세 화면은 한국어로 보여 주므로 칸 이름의 ' (영문)'은 뺀다
@@ -76,6 +70,12 @@ function KeyValues({ items, wide = false, cols = 3, names }: { items: TodoItem[]
         <div key={t.key} style={{ display: 'grid', gridTemplateColumns: '120px minmax(0,1fr)', columnGap: 12, breakInside: 'avoid', paddingBottom: 12 }}>
           <dt className={cx("text-slate-500")}>{label(t)}</dt>
           <dd className={cx("m-0")}><Value t={t} names={names} /></dd>
+        </div>
+      ))}
+      {extra.map((row) => (
+        <div key={row.label} style={{ display: 'grid', gridTemplateColumns: '120px minmax(0,1fr)', columnGap: 12, breakInside: 'avoid', paddingBottom: 12 }}>
+          <dt className={cx("text-slate-500")}>{row.label}</dt>
+          <dd className={cx("m-0")}>{row.value ?? <span className={cx("text-slate-400")}>—</span>}</dd>
         </div>
       ))}
     </dl>
@@ -92,7 +92,7 @@ function KeyValues({ items, wide = false, cols = 3, names }: { items: TodoItem[]
   );
 }
 
-export function ProductInfo({ code, view, nutrition, components, labelExtra }: { code: string; view: DetailView; nutrition: ProductNutrition; components: Comp[]; labelExtra?: ReactNode }) {
+export function ProductInfo({ code, view, nutrition, components, labelExtra, exportExtra }: { code: string; view: DetailView; nutrition: ProductNutrition; components: Comp[]; labelExtra?: ReactNode; exportExtra?: ExtraRow[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [product, ...comp_secs] = view.info;
   const by_tab = (tab: FormTab) => (product?.items ?? []).filter((t) => { const [entity, , key] = t.key.split(':'); return form_tab_of(entity, key) === tab; });
@@ -138,7 +138,7 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra }: {
       {/* 12/9 채채: 반쪽 2열이면 표시 정보 글이 자주 줄바뀜 · 수출 · 물류 쪽은 비어 보임 → 둘 다 한 줄 전체 폭, 한 줄에 두 쌍 */}
       {/* 12/11 채채: 표시 정보는 긴 문구(조리방법 · 주의 문구)가 있어 2단 */}
       <InfoSection title="표시 정보" edit={edit('label')}><KeyValues wide cols={2} names={[product?.scope ?? '', ...components.map((c) => c.name)]} items={by_tab('label')} /></InfoSection>
-      <InfoSection title="수출 · 물류" edit={edit('export')}><KeyValues wide items={by_tab('export')} /></InfoSection>
+      <InfoSection title="수출 · 물류" edit={edit('export')}><KeyValues wide items={by_tab('export')} extra={exportExtra} /></InfoSection>
       {labelExtra}
     </div>
   );

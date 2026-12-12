@@ -53,6 +53,7 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     if (error) throw error;
   }
   await check_pallet_columns(r, client);
+  const pallet_with_product = await pallet_saved_with_product(r, client);
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
   const steamed_status = (id: string) => r.statuses.some((x) => x.entity_id === id && x.field_key === 'steamed' && (x.status !== 'missing' || x.wait_reason));
   const lost = has_col ? [] : r.components.filter((c) => (c.steamed && c.steamed !== '미확인') || steamed_status(c.id)).map((c) => c.name);
@@ -69,10 +70,23 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions })
     : await client.rpc('save_product', { payload });
   if (error) throw error;
-  await save_pallet_extra(r, product_id, client);
+  if (!pallet_with_product) await save_pallet_extra(r, product_id, client);
 }
 
-/** 12/11 팔레트 높이 · 무게: 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없는데 값을 넣었으면 저장 전에 막고 알림(아무것도 저장하지 않음) */
+/** 12/12 PR #60 리뷰(정현님): 팔레트 높이 · 무게를 제품 저장 뒤에 따로 고치면, 그 사이에 화면을 연 다른 사람의 저장이 옛 값으로 되돌린다.
+ *  마이그레이션 20261212000500부터는 저장 함수(save_product)가 같은 트랜잭션에서 함께 쓰고 수정 시각 확인도 같이 받는다.
+ *  DB가 그 마이그레이션 전이면(product_save_features 함수 없음) 전처럼 따로 고친다. 적용된 것을 한 번 확인하면 다시 묻지 않는다 */
+let pallet_in_save = false;
+async function pallet_saved_with_product(r: SaveRows, client: NonNullable<ReturnType<typeof write_db>>): Promise<boolean> {
+  const e = r.exportInfo as Record<string, unknown> | null;
+  if (!e || !('pallet_h_cm' in e || 'pallet_kg' in e)) return true;   // 보낼 팔레트 값이 없으면 따로 고칠 것도 없다
+  if (pallet_in_save) return true;
+  const { data, error } = await client.rpc('product_save_features');
+  pallet_in_save = !error && Array.isArray(data) && data.includes('pallet');
+  return pallet_in_save;
+}
+
+/** 12/11 팔레트 높이 · 무게: (마이그레이션 20261212000500 전 DB에서만) 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없는데 값을 넣었으면 저장 전에 막고 알림(아무것도 저장하지 않음) */
 export class PalletColumnMissing extends Error {
   constructor() { super('DB에 팔레트 높이 · 무게 칸이 아직 없어 저장 못 함 (DB 담당자에게 마이그레이션 20261211000900 적용 요청). 입력값은 유지됨'); }
 }

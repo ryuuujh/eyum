@@ -12,7 +12,7 @@ import { EXPORT_FIELDS, PRODUCT_FIELDS, FORM_TAB_LABEL, form_tab_of, is_rice_cak
 import { calc_nutrition } from '@/features/products/nutrition';
 import { extra_nutrition_totals, type ExtraNutrient } from '@/features/products/extra_nutrition';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
-import { product_write_access, save_product } from '@/features/products/save';
+import { product_write_access, save_product, type SaveConflict } from '@/features/products/save';
 import { suggest_allergens } from '@/features/products/allergen_suggest';
 import { apply_all } from '@/features/products/apply_changes';
 import type { Change } from '@/features/products/change';
@@ -318,6 +318,8 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const [sources, setSources] = useState<string[]>([]);   // 읽은 자료 이름
   const [baseline, setBaseline] = useState<Form | null>(initial);
   const [errors, setErrors] = useState<FormIssue[]>([]);
+  // 12/12: 다른 담당자와 같은 칸을 바꿨을 때 고를 두 길 (최신 값 쓰기 / 내 값으로 저장)
+  const [conflict, setConflict] = useState<SaveConflict | null>(null);
   const [duplicate, setDuplicate] = useState<{ code: string; name: string } | null>(null);   // 같은 제품명이 이미 있을 때 그 제품으로 가는 링크
   const [focus_issue, setFocusIssue] = useState<FormIssue | null>(null);
   const go_to_issue = (issue: FormIssue) => {
@@ -402,19 +404,20 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const nutrition_issues = new Map(f.comps.map((c) => [c.id, nutrition_value_issues(c)]));
   const has_nutrition_issues = [...nutrition_issues.values()].some((issues) => Object.keys(issues).length > 0);
   const export_issue_count = Object.keys(exportIssues).length;
-  const submit = () => start(async () => {
-    setErrors([]);
+  const submit = (chosen?: { form: Form; baseline: Form }) => start(async () => {
+    setErrors([]); setConflict(null);
+    const sf = chosen?.form ?? f, sb = chosen?.baseline ?? baseline;
     if (export_issue_count) { setTab('export'); return; }
     if (has_nutrition_issues) { setTab('nutrition'); return; }
-    const validation = form_issues(f);
+    const validation = form_issues(sf);
     if (validation.length) { setErrors(validation); return; }
-    const moved = f.comps.filter((c) => unit_moved(c) && Object.values(c.nutrition).some(Boolean) && !c.nutrition_source.trim());
+    const moved = sf.comps.filter((c) => unit_moved(c) && Object.values(c.nutrition).some(Boolean) && !c.nutrition_source.trim());
     if (moved.length) { setErrors([{ tab: 'nutrition', message: `${moved.map((c) => c.name || '구성품').join(', ')}: 단위가 바뀌어 영양값 기준 재확인 필요. 영양성분 탭에서 값과 영양성분 자료 확인` }]); return; }
-    const r = await account_access_token().then((token) => save_product(f, token, baseline)).catch(() => null);
+    const r = await account_access_token().then((token) => save_product(sf, token, sb)).catch(() => null);
     if (!r) { setErrors([{ message: '저장 결과 확인 실패. 입력값은 유지됨. 제품 목록에서 저장 여부 확인' }]); return; }
     setDuplicate(null);
     if (!r.ok && r.duplicate) { setErrors(r.errors.filter((m) => !m.startsWith('같은 이름의 제품')).map((message) => ({ message }))); setDuplicate(r.duplicate); go_to_issue({ tab: 'basic', field: 'name_ko', message: '' }); return; }
-    if (!r.ok) { setErrors(r.errors.map((message) => ({ message }))); return; }
+    if (!r.ok) { setErrors(r.errors.map((message) => ({ message }))); setConflict(r.conflict ?? null); return; }
     saved_draft.clear();
     router.push(`/products/${r.code}`);
     router.refresh();
@@ -794,9 +797,19 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
             : issue.message}</li>
         ))}</ul>
       )}
+      {conflict && (
+        <div className={cx("mt-2 flex items-center justify-end gap-2")}>
+          <button type="button" disabled={pending} className={cx("rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-60")}
+            onClick={() => { setF(conflict.use_latest); setBaseline(conflict.latest); setErrors([]); setConflict(null); }}>최신 값 쓰기</button>
+          {conflict.use_mine && (
+            <button type="button" disabled={pending} className={cx("rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-60")}
+              onClick={() => { const next = { form: conflict.use_mine!, baseline: conflict.latest }; setF(next.form); setBaseline(next.baseline); submit(next); }}>내 값으로 저장</button>
+          )}
+        </div>
+      )}
       <div className={cx("mt-4 flex items-center justify-end gap-3")}>
         <span className={cx("text-xs text-slate-500")}>필수 항목 확인 후 저장</span>
-        <button onClick={submit} disabled={pending} className={cx("rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60")}>
+        <button onClick={() => submit()} disabled={pending} className={cx("rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60")}>
           {pending ? '저장 중…' : '저장하고 상세 보기'}
         </button>
       </div>
