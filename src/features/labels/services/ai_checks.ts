@@ -171,6 +171,13 @@ const action_groups: [string, RegExp][] = [
   ['freeze', /냉동|얼리|\bfreez|cong[ée]l/i],
   ['wash', /씻|세척|\bwash|\blav(?:er|ez)/i],
 ];
+// 2026-12-13(실제 제품 FR 주의 문구 확인): 번역이 "먹지 말고 / 제거하십시오"를 "Ne mangez pas … et retirez-le"처럼 접속사로 이은 한 절로 쓰면,
+// 절 전체에서 동작을 찾아 금지되지 않은 동작(retirez = 제거)까지 금지 동작으로 셌다. 번역문의 부정 절은 et·puis·and·then에서 나눠 부정이 있는 조각만 동작 비교에 쓴다.
+const target_conj = /\s+(?:et|puis|and|then)\s+/iu;
+function negated_part(clause: string): string[] {
+  const parts = clause.split(target_conj).map(x => x.trim()).filter(Boolean), neg = parts.filter(p => target_negative(p));
+  return neg.length ? neg : [clause];
+}
 function negated_actions(clauses: string[]): Set<string> {
   return new Set(clauses.flatMap(c => action_groups.filter(([, re]) => re.test(c)).map(([g]) => g)));
 }
@@ -190,7 +197,7 @@ export function negation_clause_problems(source: string, target: string): string
       // 부정이 같은 절 위치에 그대로 있으면 통과. 절 순서가 바뀌어 위치가 달라졌으면 "금지된 동작"이 같은 동작인지(먹다·제거하다·열다·가열하다 등)를 확인하고,
       // 동작을 특정할 수 없거나 다르면 차단한다(부정 표현 개수가 같다는 것만으로 통과시키지 않음 — "Do not eat; remove it" ↔ "Mangez ; ne le retirez pas"는 금지 동작이 뒤바뀐 것).
       if (sc.length === tc.length && sc.every((c, k) => negation_in_source.test(c) === target_negative(tc[k]))) continue;
-      const as = negated_actions(sneg), at = negated_actions(tneg);
+      const as = negated_actions(sneg), at = negated_actions(tneg.flatMap(negated_part));
       if (!as.size || !at.size || [...as].some(x => !at.has(x)) || [...at].some(x => !as.has(x))) return bad;
     }
     return [];

@@ -20,7 +20,7 @@ import { temperature_problems, cross_problems, origin_problems, canonical_origin
 
 // v2(12/7): 직접 입력한 주의 문구(precaution) 번역 규칙 추가. 프롬프트가 바뀌면 캐시 키가 달라져 이전 번역을 재사용하지 않는다.
 // 2026-12-11: v3 — 제품명 약어·브랜드 유지(GF를 Sans Gluten으로 풀지 않음), 글루텐 프리·주정·탈산소제 번역어 지정. 버전이 바뀌면 서버 캐시의 예전 번역을 쓰지 않는다.
-export const ai_prompt_version = 'labels-ai-prompt-v6';   // 2026-12-11 v4: 자동 재번역(review_findings) 지시 추가 · 2026-12-12 v5: 구성품 이름 규칙(원재료 이름으로 바꾸지 않음) · 2026-12-13 v6: 이하·이상·미만·초과 경계값 규칙
+export const ai_prompt_version = 'labels-ai-prompt-v7';   // 2026-12-11 v4: 자동 재번역(review_findings) 지시 추가 · 2026-12-12 v5: 구성품 이름 규칙(원재료 이름으로 바꾸지 않음) · 2026-12-13 v6: 이하·이상·미만·초과 경계값 규칙 · v7: 번역문에 한글 남기지 않음(떡 = tteok), 고친 지적을 note에 옮겨 적지 않음
 export const ai_schema_version = 'labels-ai-schema-v1';
 export const ai_max_request_chars = 8000;
 
@@ -176,6 +176,8 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
     const p = meaning_problems(t.source, h.text, lang);
     // 12/7: 직접 입력한 주의 문구는 알레르기 누락·추가, 직접 함유↔교차접촉, 안전 표현 누락도 따로 본다(자동 검사는 안전성 보증이 아님).
     if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang, h.back_ko));
+    // 2026-12-13(실제 제품 FR 조리방법 확인): "Mettez le 떡 … poudre de 또떡"처럼 한글이 남은 번역이 uncertain=false로 통과했다. 주의 문구 말고 다른 문구(조리방법·보관 방법·제품명)도 한글이 남으면 확인 필요.
+    else if (has_hangul(h.text)) p.push('번역문에 한글이 남아 있음');
     if (p.length) problems.push(`${t.id}: ${p.join(', ')}`);
     texts.push({ id: t.id, source: t.source, source_lang: t.source_lang, text: h.text.trim(), back_ko: h.back_ko.trim(), uncertain: h.uncertain || p.length > 0, conflict: p.length > 0, note: [h.note.trim(), ...p].filter(Boolean).join(' · ') });
   }
