@@ -42,7 +42,7 @@ test('뺀 줄은 실제 부착용 빈 줄 판정에서 사라진다(체크 전�
 test('화면 연결: 숨김 줄(hidden_rows)·검토 결과·출력 전 확인에 같은 값을 쓴다', ()=>{
   const ws=src('components/label_workspace.tsx');
   assert.match(ws,/omitted_conditional_keys\(country_code,pack,draft_rows,context\?\.output_checks\)/);
-  assert.match(ws,/\.\.\.conditional_omitted\]\);/);
+  assert.match(ws,/\.\.\.conditional_omitted,\.\.\.sg_optional_hidden\]\);/);   // 2026-12-12: SG 제조원·알레르기 줄 선택 숨김도 같은 집합
   assert.match(ws,/!conditional_omitted\.includes\(r\.key\)/);
   assert.match(ws,/empty_conditional,frozen:/);
 });

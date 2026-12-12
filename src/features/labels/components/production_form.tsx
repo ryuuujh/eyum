@@ -8,19 +8,21 @@ import styles from '../../../app/labels/labels.module.css';
 // 칸 폭은 내용 길이에 맞춘 고정 폭 클래스(w_*)로 정한다. 12/3 PM 요청: 가로폭이 과하게 길지 않게.
 type Width = 'w_date'|'w_short'|'w_mid'|'w_name'|'w_addr';
 // 12/3 화면 정리(PM): "자료 확인" 체크를 모두 없앴다. 모든 칸은 값을 입력하면 확인한 값으로 본다(빈 칸은 미확인). 날짜·사업자 검증은 review_production이 그대로 한다.
-// required: 비어 있으면 입력칸 외곽을 빨간색으로 표시한다(12/3 PM).
-function EntryInput({title,entry,onChange,width,date=false,required=false}:{title:string;entry:Entry;onChange:(v:Entry)=>void;width:Width;date?:boolean;required?:boolean}) {
- const empty=!entry.value.trim();
- return <div className={`${styles.field} ${styles[width]}`}><label>{title}<input className={`${cx(ui.input)} ${required&&empty?styles.missing_input:''}`} aria-invalid={required&&empty?true:undefined} type={date?'date':'text'} value={entry.value} onChange={e=>onChange({value:e.target.value,confirmed:e.target.value.trim()!==''})}/></label></div>;
-}
-// 12/6(E14): 소재국은 ISO 3166-1 두 글자 코드. 입력하면 목록(datalist)에서 고를 수 있고, 맞는 코드면 국가 이름을 작게 보여 준다. 목록에 없는 코드는 빨간 칸 + "목록에 없는 코드"로 알린다.
-// required: 선택 항목이라도 한 칸을 입력하기 시작하면 나머지 칸을 빨간 테두리로 요구한다(수출자).
-// default_country: 아직 입력이 없는(party=null) 새 입력칸에만 보여 주는 소재국 기본값(수출자 KR). 이미 있는 값은 바꾸지 않는다.
-// with_contact: 연락처(선택) 칸을 함께 보인다(수출자만, 12/7). 연락처는 필수가 아니며 비워 두면 라벨에 넣지 않는다.
-function PartyInput({title,party,required=false,default_country='',with_contact=false,onChange}:{title:string;party:Party|null;required?:boolean;default_country?:string;with_contact?:boolean;onChange:(p:Party)=>void}) {
- const p=party??{...empty_party(),country:default_country};
- return <fieldset className={styles.party}><legend>{title}</legend><div className={styles.row_fields}><EntryInput title="사업자명" width="w_name" required={required} entry={p.name} onChange={name=>onChange({...p,name})}/><EntryInput title="주소" width="w_addr" required={required} entry={p.address} onChange={address=>onChange({...p,address})}/>
-  {with_contact&&<label className={`${styles.field} ${styles.w_addr}`}>연락처 (선택)<input className={cx(ui.input)} value={p.contact??''} maxLength={60} placeholder="전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></label>}</div></fieldset>;
+// 12/6(E14)~12/7: 수출자는 상자(fieldset) 안 사업자명·주소·연락처(선택) 칸이었고, 12/3 PM 결정으로 접어 두었다(details).
+// 2026-12-12(최유진, 담당자 요청 "토글 말고 그냥 체크박스로 두고 체크하면 입력하게", "수출자도 현지 사업자 수정한 것처럼 칸 안에 넣지 말고 그냥 밖으로 빼"):
+//  수출자는 FR·SG 모두 법정 필수 표시가 아니다(라벨 필수는 현지 사업자). 접기·상자를 없애고 [수출자 (선택)] 체크 상자를 두며,
+//  체크하면 현지 사업자처럼 제목 아래 한 줄(사업자명·주소·연락처)이 나온다. 체크를 풀면 입력값을 지우고 라벨에서 뺀다(exporter = null).
+//  빨간 칸 기준은 그대로: 한 칸이라도 입력하면 사업자명·주소를 요구한다(workspace_state.exporter_missing). 소재국은 화면에 없고 기본값 KR.
+function ExporterInput({party,onChange}:{party:Party|null;onChange:(p:Party|null)=>void}) {
+ const on=party!==null;
+ const p=party??{...empty_party(),country:exporter_default_country};
+ const gap=exporter_missing(party);
+ const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],red=gap.includes(`수출자 ${label}`);return <input className={`${cx(ui.input)} ${styles[width]} ${red?styles.missing_input:''}`} aria-label={`수출자 ${label}`} aria-invalid={red?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange({...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}})}/>;};
+ return <div className={styles.local_parties}>
+  <label className={styles.opt_check}><input type="checkbox" checked={on} onChange={e=>onChange(e.target.checked?p:null)}/>수출자 (선택)</label>
+  {on&&<div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}
+   <input className={`${cx(ui.input)} ${styles.w_addr}`} aria-label="수출자 연락처 (선택)" value={p.contact??''} maxLength={60} placeholder="연락처 (선택) · 전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></div>}
+ </div>;
 }
 // 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통)이었다.
 // 2026-12-11(최유진, 담당자 요청 "직접 입력 버튼 다 빼고 회색으로 채우지도 말고"): 체크·잠금(회색)을 없앴다. 칸은 항상 입력할 수 있고,
@@ -60,14 +62,13 @@ const Info=({text}:{text:string})=><span className={`${styles.hint} ${styles.inf
 //  미충족이면 로트 칸 빨간 테두리로만 보인다(최종 저장·출력 차단은 그대로).
 export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{value:ProductionInput;lot_problem?:string|null;date_period?:unknown;extra?:ReactNode;onChange:(v:ProductionInput)=>void}) {
  const set=(v:Partial<ProductionInput>)=>onChange({...value,...v});
- const exporter_gap=exporter_missing(value.exporter);
  const date_on=value.manufactured_at.value.trim()!=='';
  const auto=Boolean(parse_period(date_period))&&date_on;
  const expiry_missing=expiry_is_manual(value,date_period)&&!value.expiry_at.value.trim();
  const lot_empty=!value.lot.value.trim();
  const lot_info=value.country==='fr'
   ?'생략 조건(프랑스): 일·월이 명확히 표시된 기한(DDM·DLC 선택)이 라벨에 있을 때만 가능 · 근거: Directive 2011/91/EU 제5조 · 소비자법 R412-4'
-  :'생략 조건(싱가포르): 제조 공장·생산 로트를 식별하는 표시(배치 번호·생산 코드·추적 가능한 날짜 표시 등)가 포장에 이미 인쇄되어 있을 때만 가능(칸 아래 확인 체크) · 근거: 식품규정 5(4)(da), 2026-01-30부터 의무';
+  :'생략 조건(싱가포르): 제조 공장·생산 로트를 식별하는 표시(배치 번호·생산 코드·추적 가능한 날짜 표시 등)가 포장에 이미 인쇄되어 있을 때만 가능(칸 아래 확인 체크) · 근거: 식품규정 5(4)(da)';
  return <div className={styles.production_form}>
  <div className={styles.row_fields}>
  {/* 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크 삭제. 제조일·로트 번호는 비워 두면 라벨에서 빠지고(값 유무로 판단), 기한은 제조일 + 제품 관리 기간으로 자동 계산한다.
@@ -83,6 +84,5 @@ export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{v
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
  {/* 2026-12-10(2단계)~2026-12-11: 여기 있던 "출력 전 확인" 상자는 담당자 요청("출력 전 확인 저거 그냥 빼 어차피 확인이라고 라벨 미리보기에 있잖아")으로 없앴다.
      모든 확인은 미리보기 줄 옆 [확인](output_checks.split_output_checks)에서 하고, 체크 값·최종 저장 차단 사유는 그대로다. */}
- {/* 12/3 PM: 수출자는 선택 항목이라 접어 둔다. */}
- <details><summary>수출자 (선택){value.exporter&&(value.exporter.name.value||value.exporter.address.value)?` · ${value.exporter.name.value||'입력됨'}`:''}{exporter_gap.length>0&&<span className={styles.warn}> · {exporter_gap.map(g=>g.replace('수출자 ','')).join('·')} 필요</span>}</summary><PartyInput title="수출자" party={value.exporter} default_country={exporter_default_country} with_contact required={exporter_gap.length>0} onChange={exporter=>set({exporter})}/></details></div>;
+ <ExporterInput party={value.exporter} onChange={exporter=>set({exporter})}/></div>;
 }

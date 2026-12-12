@@ -60,7 +60,7 @@ test('화면: 빨간 칸은 CI/PL 화면 .missing과 같음(테두리 #c62f2f·�
 
 test('화면: 분리 출력 면적은 접힘 없이 라벨 부착 면적 다음(오른쪽), "라벨 필수 사항" 제목 삭제·[입력 초기화]는 카드 아래',()=>{
  const ws=src('components/label_workspace.tsx');
- const a=ws.indexOf('<span>라벨 부착 면적 (mm)</span>'),b=ws.indexOf('<span>분리 출력 면적 (mm)</span>');
+ const a=ws.indexOf('>라벨 부착 면적 (mm)</span>'),b=ws.indexOf('<span>분리 출력 면적 (mm)</span>');
  assert.ok(a>0&&b>a&&!ws.includes('<details className={styles.area_parts}>'));
  assert.ok(!ws.includes('section_title}>라벨 필수 사항</h2>')&&ws.includes('className={styles.visually_hidden}>라벨 입력</h2>'));
  const foot=ws.indexOf('<div className={styles.card_foot}>'),form=ws.indexOf('<ProductionForm value={context}');
@@ -168,9 +168,11 @@ test('처음 들어오면 첫 제품을 바로 연다(HOME 이어서 링크는 �
 
 // 2026-12-11(담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄.
 test('상단 줄: 포장 구분은 회색 바탕 위 흰 선택, 내보내기는 같은 높이 버튼(화살표 아이콘), 탭 밑줄은 줄 아래 선에',()=>{
- assert.ok(css.includes('.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e6ebf3; }'));
- assert.ok(css.includes('.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_primary);'));
- assert.ok(css.includes('.export_btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.4375rem;'));
+ // 2026-12-12(담당자 요청 "UI 좀 깔끔하고 예쁘게"): 포장 구분 30px 버튼 + 바탕 여백 2px×2 = 34px, 내보내기 34px(채운 기본 버튼)
+ assert.ok(css.includes('.segment { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px;'));
+ assert.ok(css.includes('.segment button { height: 1.875rem;'));
+ assert.ok(css.includes('.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_text);'));
+ assert.ok(css.includes('.export_btn { display: inline-flex; align-items: center; gap: .3rem; height: 2.125rem;')&&css.includes('border: 0; border-radius: 8px; background: var(--color_primary); color: #fff;'));
  assert.ok(css.includes('.top_row > .tabs { flex: 1 1 auto; align-self: stretch;'));
  const header=src('components/label_header.tsx');
  assert.ok(header.includes('className={styles.export_btn} aria-haspopup="menu"')&&!header.includes('>내보내기 ▾<'));

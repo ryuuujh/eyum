@@ -25,7 +25,7 @@ for(const k of ['unit','outer']){
  test(`SG ${k}: LOT 끄고 대체 표시 확인이 없으면 라벨 검토 결과(조치 필요)에 뜨고 최종 저장을 막는다 · 확인하면 사라진다`,()=>{
   const bad=screen('sg',k);
   assert.ok(bad.errors.some(x=>x.includes('LOT 번호 미입력')),bad.errors.join('|'));
-  const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('2026-01-30')),JSON.stringify(item));
+  const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('제4항(da)')),JSON.stringify(item));
   assert.ok(final_save_blockers({missing_inputs:bad.missing,result:bad.result}).some(b=>b.id==='input_errors'));
   const ok=screen('sg',k,{lot_alternative:true});
   assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));assert.ok(!ok.result.action.some(a=>a.lines.some(x=>x.includes('LOT 번호 미입력'))));

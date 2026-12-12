@@ -116,7 +116,7 @@ test('화면 연결: 제조일·기한·로트 공통 입력칸(2026-12-11 [직�
  assert.ok(!form.includes('function CheckedField')&&!form.includes('직접 입력</label>')&&!form.includes('disabled={!checked}'),'체크·잠금(회색) 없음');
  assert.ok(form.includes("set({lot,lot_enabled:lot.value.trim()!==''})")&&form.includes("set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})")&&form.includes("set({expiry_at,expiry_manual:auto&&expiry_at.value.trim()!==''})"),'값으로 표시 여부·직접 정정 판단');
  assert.ok(form.includes('info={lot_info}')&&form.includes('생략 조건(프랑스)')&&form.includes('생략 조건(싱가포르)'),'로트 번호 생략 조건은 제목 옆 ⓘ');
- assert.ok(form.includes('with_contact')&&form.includes('연락처 (선택)'));
+ assert.ok(form.includes('aria-label="수출자 연락처 (선택)"')&&form.includes('maxLength={60}'),'수출자 연락처(선택) 칸 — 2026-12-12부터 체크하면 나오는 한 줄 안');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("context?.lot_enabled===false?['lot']:[]")&&ws.includes('hidden_rows.has(r.key)'));
 });

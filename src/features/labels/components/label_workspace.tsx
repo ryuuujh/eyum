@@ -19,7 +19,7 @@ import { untranslated_row_keys, make_guard, apply_selective_translation, sync_or
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
 import { final_save_blockers, final_blocker_message, allergen_omission_lines, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
-import { output_checks, output_check_problems, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, type OutputCheckId } from '../services/output_checks';
+import { output_checks, output_check_problems, gluten_free_claim, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, type OutputCheckId } from '../services/output_checks';
 import { actual_print_gate, actual_print_preview, placeholder_rows, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
@@ -129,6 +129,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const [areas,set_areas]=useState<Record<string,{w:string;h:string;parts?:{info:{w:string;h:string};nutrition:{w:string;h:string}}}>>({});
   // 2026-12-11(최유진, 담당자 요청 "분리 출력 면적 토글로 해서 선택할 수 있게"): 포장별 분리 출력 켜짐 여부. 값이 없으면 A·B 면적이 하나라도 있을 때 켜진 것으로 본다.
   const [split_open,set_split_open]=useState<Record<string,boolean>>({});
+  // 2026-12-12(담당자 요청 "체크박스로 두고 체크하면 입력"): 주의 문구 [체크]를 켰는지(라벨·포장 구분별). 값이 없으면 문구가 있을 때 켜진 것으로 본다.
+  const [note_open,set_note_open]=useState<Record<string,boolean>>({});
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -281,7 +283,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const draft_rows=(output?.draft??live_draft??draft)?.rows;
   const empty_conditional=conditional_row_keys(pack).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동')}):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),sg_allergen_line:Boolean(draft_rows?.find(r=>r.key==='allergens')?.text.trim())}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -327,7 +329,9 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
   // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
   const sg_nip_omitted=country_code==='sg'&&Boolean(nutrition?.label_held_reasons.length)&&context?.output_checks?.sg_nip_not_required===true;
-  const hidden_rows=new Set<string>([...(context?.manufactured_enabled===false?['production_date']:[]),...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
+  // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
+  const sg_optional_hidden=country_code==='sg'?[...(draft_rows?.some(r=>r.key==='manufacturer'&&!r.text.trim())?['manufacturer']:[]),...(context?.output_checks?.sg_allergen_line_omit===true?['allergens']:[])]:[];
+  const hidden_rows=new Set<string>([...(context?.manufactured_enabled===false?['production_date']:[]),...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted,...sg_optional_hidden]);
   const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
   const export_rows=without_date((output?.draft??live_draft)?.rows);
   // 2026-12-11(최유진): 출력 전 확인을 미리보기 줄([확인] 표시)과 왼쪽 목록으로 나눈다. 미리보기가 저장 당시 화면(stale)이거나 조작이 막혔으면 모두 왼쪽에 둔다.
@@ -627,6 +631,9 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const precaution_row=(output?.draft??live_draft??draft)?.rows.find(r=>r.key==='precaution');
   // 12/7: 직접 입력한 주의 문구 번역. 입력창에는 원문, 미리보기에는 검증된 번역문. 입력할 때마다가 아니라 입력창을 벗어날 때(onBlur) 한 번만 요청한다.
   const note_text=note_source_text(precaution_row);
+  // 2026-12-12: 주의 문구 체크. 직접 켜고 끈 적이 없으면 문구가 있을 때 켜진 것으로 본다. 끄면 문구를 지워 라벨에서 뺀다.
+  const note_on=note_open[key??'']??note_text.trim()!=='';
+  function toggle_note(next:boolean){set_note_open(old=>({...old,[key??'']:next}));if(!next&&note_text.trim())apply_preview_edit('precaution','');}
   // 12/7: 제품 관리 주의 문구(product.caution_en)가 있는데 확인 전이면 라벨에 넣지 않고 검토 결과 참고로만 알린다(필드가 없는 제품 관리 응답이면 null).
   const caution_field=selected?.source.fields.find(f=>f.key==='product.caution_en');
   const caution_unconfirmed:string|null=Boolean(caution_field&&typeof caution_field.raw==='string'&&caution_field.raw.trim()&&!(caution_field.status==='confirmed'&&caution_field.usable))?String(caution_field?.status_label??'미확인'):null;
@@ -729,7 +736,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
           {(carried||inherited[key])&&<p className={styles.muted}>{pack_names[other_pack]} 입력값을 이어받았습니다. 이후 이 포장의 입력은 따로 관리되어 고쳐도 {pack_names[other_pack]}에는 영향이 없습니다.</p>}
           <ProductionForm value={context} lot_problem={lot_problem} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={styles.area_group}>{/* 2026-12-11(담당자 요청 "밑으로 빠지게 하지 말고 나란히"): 라벨 부착 면적·분리 출력 면적을 한 묶음으로 — 좁은 화면에서도 둘이 함께 줄을 바꾼다. */}<div className={`${styles.field} ${styles.area_field}`}>
             {/* 12/3 PM: 포장 이름은 위 포장 버튼으로 알 수 있어 빼고, 제조일·로트 번호와 한 줄에 들어가게 칸을 줄였다. */}
-            <span>라벨 부착 면적 (mm)</span>
+            {/* 2026-12-12(담당자 요청 "이 둘 칸 높이 나란히 맞춰"): 제목 줄 높이를 옆 [분리 출력 면적] 스위치 줄과 같게(area_title) → 입력칸이 같은 높이에 */}
+            <span className={styles.area_title}>라벨 부착 면적 (mm)</span>
             <span className={styles.area_inputs}>
               <input className={`${styles.area_input} ${area_input.w.trim()?'':styles.missing_input}`} inputMode="decimal" aria-label="부착 면적 가로 mm" placeholder="가로" value={area_input.w} onChange={e=>{const w=e.target.value;set_areas(old=>({...old,[area_key]:{...area_input,w}}));mark_dirty();}}/>
               ×
@@ -761,10 +769,14 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
           {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
               국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. 
               12/7(채주현 피드백 6번): 입력 안내(placeholder)를 한국어 예시로 바꿨다. 안내용 글자일 뿐 라벨 내용으로 자동 입력하지 않는다(두 나라 동일). */}
-          {precaution_row&&<label className={`${styles.field} ${styles.precaution_field}`}>주의 문구 (선택)
-            <textarea className={styles.phrase_input} lang={country_code==='fr'?'fr':'en'} value={note_text} disabled={blocked||stale} onFocus={()=>set_note_focus(true)} onBlur={()=>{set_note_focus(false);request_note();}}
-              placeholder="예: 개봉 후 즉시 섭취, 가열 시 화상 주의 등" onChange={e=>apply_preview_edit('precaution',e.target.value)}/>
-          </label>}
+          {/* 2026-12-12(최유진, 담당자 요청 "주의 문구는 왜 선택?" 확인 뒤 "토글 말고 그냥 체크박스로 두고 체크하면 입력하게"): FR·SG 모두 일반 주의 문구는
+              법정 필수가 아니다(조건부 경고는 출력 전 확인 "첨가물 추가 표시 문구"에서 따로 확인). 입력칸을 늘 펼치지 않고 [주의 문구 (선택)] 체크를 켜면 나온다.
+              체크를 풀면 문구를 지워 라벨에서 뺀다(미리보기 주의 문구 줄도 비어 숨겨짐). */}
+          {precaution_row&&<div className={`${styles.local_parties} ${styles.precaution_field}`}>
+            <label className={styles.opt_check}><input type="checkbox" checked={note_on} disabled={blocked||stale} onChange={e=>toggle_note(e.target.checked)}/>주의 문구 (선택)</label>
+            {note_on&&<textarea className={styles.phrase_input} aria-label="주의 문구" lang={country_code==='fr'?'fr':'en'} value={note_text} disabled={blocked||stale} onFocus={()=>set_note_focus(true)} onBlur={()=>{set_note_focus(false);request_note();}}
+              placeholder="예: 개봉 후 즉시 섭취, 가열 시 화상 주의 등" onChange={e=>apply_preview_edit('precaution',e.target.value)}/>}
+          </div>}
           <div className={styles.card_foot}><button type="button" className={styles.btn_small} disabled={!contexts[key]} onClick={reset_production}>입력 초기화</button></div>
         </section>}
         {/* 12/3 박진혁: "필수 문구" 카드 제거. 문구 수정은 라벨 미리보기 직접 수정(편집 팝업)으로, 수치·단위는 제품 관리에서 고친다.

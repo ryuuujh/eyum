@@ -14,6 +14,8 @@ import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, type RowClause } from '../services/label_clauses';
 import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
 import { fit_tip_at } from './fit_tip';
+import { basis_links } from '../services/basis_links';
+import { popup_reason } from '../services/popup_reason';
 import styles from '../../../app/labels/labels.module.css';
 
 type Nutrition = ReturnType<typeof review_nutrition_label>;
@@ -79,7 +81,7 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
     lang="ko" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
     <p className={styles.edit_popup_title}><strong>{row.label_ko}</strong> <span className={styles.muted}>{row.title}</span></p>
     <p className={styles.edit_popup_ref}><span className={styles.muted}>{ref_label}</span><br />{ref_text ?? <span className={styles.muted}>확인 필요</span>}</p>
-    {ai && <p className={styles.edit_popup_ref}><span className={styles.muted}>AI 역번역 ({ai.uncertain ? '확인 필요' : '법령 적합성 미확인'})</span><br />{ai.back_ko || <span className={styles.muted}>없음</span>}</p>}
+    {ai && <p className={styles.edit_popup_ref}><span className={styles.muted}>AI 재번역 (검토용)</span><br />{ai.back_ko || <span className={styles.muted}>없음</span>}</p>}
     {row.status === 'edited' && original && <p className={styles.edit_popup_ref}><span className={styles.muted}>자동 생성 문구</span><br />{original.text || <span className={styles.muted}>미입력</span>}</p>}
     {/* 카드 i 설명에서 옮김: 비교 근거(등록 원문·확인값), 모의 번역 원문, 검토 사유 */}
     {references.length > 0 && <details className={styles.edit_popup_more}><summary>비교 근거 {references.length}건</summary>
@@ -87,7 +89,7 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
     </details>}
     {row.mock_translation && <p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}
     {row.key === 'manufacturer' && <p className={styles.muted}>제품 관리의 제조원 원본은 바뀌지 않아요. 라벨에 쓸 외국어 명칭은 공식 명칭을 확인해 직접 입력하세요(AI가 만들지 않음 · 입력해도 공식 명칭 확인·법령 검증 완료가 아님).</p>}
-    <p className={styles.muted}>{row.reason}</p>
+    {popup_reason(row.reason) && <p className={styles.muted}>{popup_reason(row.reason)}</p>}
     <label className={styles.edit_popup_label}>라벨 문구 ({row.title})
       <textarea autoFocus className={styles.edit_popup_input} rows={3} value={open.text} lang={lang} onChange={event => on_text(event.target.value)} />
     </label>
@@ -132,6 +134,20 @@ function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[];
   return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : optional ? styles.check_badge_optional : styles.check_badge_done}`}
     aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : optional ? `선택 ${optional}` : '확인됨'}</button>;
 }
+// 2026-12-12(담당자 요청 "근거를 조금 더 연하게 하고 근거 클릭하면 바로 그 링크의 그 부분으로"): 근거 조각마다 공식 원문(확인한 조항 위치) 링크, 새 탭으로 연다.
+// 2026-12-12(담당자 요청 "근거 … 그냥 주의사항 옆에 출처↗ 하고 그거 누르면 리스트 뜨게 하고 그거 누르면 이동하게"): 근거를 처음부터 늘어놓지 않고
+// 항목 제목 옆 [출처↗]를 누르면 출처 목록이 펼쳐지고, 목록의 링크는 공식 원문(확인한 조항 위치)을 새 탭으로 연다(basis_links.ts).
+// 라벨(체크 상자) 안에 있어 버튼 기본 동작을 막아 체크가 바뀌지 않게 한다.
+function Basis({ text }: { text: string }) {
+  const [open, set_open] = useState(false);
+  return <span className={styles.basis_wrap}>
+    <button type="button" className={styles.basis_btn} aria-expanded={open} aria-label={`출처 ${open ? '닫기' : '보기'}`}
+      onClick={event => { event.preventDefault(); event.stopPropagation(); set_open(v => !v); }}>출처↗</button>
+    {open && <span className={styles.basis_menu} role="list">{basis_links(text).map((b, i) => b.href
+      ? <a key={i} role="listitem" href={b.href} target="_blank" rel="noopener noreferrer" title="공식 원문 열기(새 탭)">{b.text}</a>
+      : <span key={i} role="listitem">{b.text}</span>)}</span>}
+  </span>;
+}
 function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpen; checks: OutputCheck[]; state: SheetChecks['state']; on_pick: SheetChecks['on_pick']; on_close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
@@ -144,10 +160,10 @@ function CheckPopup({ open, checks, state, on_pick, on_close }: { open: CheckOpe
   return <div ref={ref} role="dialog" aria-label="라벨 확인" tabIndex={-1} className={styles.check_popup} style={{ top: open.top, left: open.left }} lang="ko"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
     {checks.map((c, i) => <Fragment key={c.id}>
-      {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><strong>{c.title}</strong><span className={styles.muted}>근거: {c.basis}</span></p>}
+      {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span></p>}
       <label className={styles.check_popup_item}>
         <input type={c.group ? 'radio' : 'checkbox'} name={c.group ? `sheet_${c.group}` : undefined} checked={state?.[c.id] === true} onChange={event => on_pick(c.id, event.target.checked)} />
-        <span>{!c.group && <strong>{c.title}</strong>}<span className={styles.check_popup_desc}>{c.label}</span>{!c.group && <span className={styles.muted}>근거: {c.basis}</span>}</span>
+        <span>{!c.group && <span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span>}<span className={styles.check_popup_desc}>{c.label.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)}</span>{c.note && <span className={styles.check_basis}>{c.note.split(' · ').map((line, i) => <span key={i} className={styles.check_line}>{line}</span>)}</span>}</span>
       </label>
     </Fragment>)}
     <div className={styles.edit_popup_actions}><button type="button" className={styles.btn_small} onClick={on_close}>닫기</button></div>

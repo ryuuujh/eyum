@@ -24,7 +24,8 @@ export function draft_key(product: MappedProduct, country: LabelCountry, pack: L
 export function source_signature(product: MappedProduct): string { return JSON.stringify(product.source); }
 const names = {
   product_name: ['Dénomination', 'Product name', '제품명'],
-  net_weight: ['Quantité nette', 'Net quantity', '내용량'],
+  // 2026-12-12(담당자 요청 "싱가포르 라벨에서 순중량 표기 Net weight: 로 바꿔"): SG 줄 제목 Net quantity → Net weight. 액체(mL·L)는 아래에서 Net volume.
+  net_weight: ['Quantité nette', 'Net weight', '내용량'],
   count: ['Nombre d’unités', 'Units per carton', '입수량'],
   unit_quantity: ['Quantité par unité', 'Net quantity per unit', '개별 내용량'],
   gross: ['Poids brut', 'Gross weight', '총중량'],
@@ -64,6 +65,8 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
     add('net_weight', '', null, '외박스 순중량 및 입수량 확인 필요');
     add('gross', '', null, '외박스 총중량 확인 필요');
   } else add('net_weight', quantity, quantity || null, quantity ? '등록 내용량 후보 · 표시 기준 확인 필요' : '총 내용량 미확정 또는 등록값 불일치');
+  // 액체 내용량(mL·L)에 "Net weight"를 붙이면 단위와 맞지 않아 SG는 "Net volume"으로 둔다.
+  if (country === 'sg' && valid_amount && (amount.unit === 'mL' || amount.unit === 'L')) for (const r of rows) if (r.key === 'net_weight') r.title = 'Net volume';
   // 원재료 순서, 하위 구조, 첨가물 및 알레르기 법적 표기는 STEP 5에서 검증한다.
   add('ingredients', '', null, pack === 'outer' ? '외박스 전용 문안 및 표시 조건 확인 필요' : product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length) || !product.components.length ? '원재료 확인 필요 — 전체 목록 출력 보류' : '원재료 순서·현지어·첨가물 검토 후 표시');
   add('allergens', '', null, '등록 후보와 교차접촉 및 완전성 별도 확인');

@@ -112,7 +112,7 @@ const party_text=(p:Party|null)=>p&&text(p.name)&&text(p.address)&&is_iso_countr
 export const sg_lot_mandatory_from = '2026-01-30';
 const lot_omit_reason = (country: LabelCountry): string => country === 'fr'
   ? 'LOT 번호 미입력: 일·월 포함 기한 입력 또는 로트 번호 직접 입력 · 근거: 프랑스 Directive 2011/91/EU 제5조 · 소비자법 R412-4'
-  : 'LOT 번호 미입력: 포장 인쇄 LOT 식별 표시 확인 또는 로트 번호 직접 입력 · 근거: 싱가포르 식품규정 제5조 제4항(da), 2026-01-30부터 의무';
+  : 'LOT 번호 미입력: 포장 인쇄 LOT 식별 표시 확인 또는 로트 번호 직접 입력 · 근거: 싱가포르 식품규정 제5조 제4항(da)';
 const lot_omit_note = (country: LabelCountry): string => country === 'fr'
   ? '로트 번호 생략 · 일·월이 표시된 기한으로 생략 조건 충족(Directive 2011/91/EU 제5조) · 포장별 예외·표기 확인 필요'
   : '로트 번호 생략 · 제품 포장에 LOT 식별 표시가 인쇄되어 있다는 사용자 확인을 전제로 처리 · 실제 포장 표시의 유효성 확인 필요';
@@ -168,7 +168,11 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const master=product.fields.find(f=>f.key==='product.manufacturer_name');
  const master_name=master?.status==='confirmed'&&master.usable&&typeof master.raw==='string'?master.raw.trim():null;
  const mf=snapshot.manufacturer;
- put('manufacturer',mf&&master_name&&text(mf.name)===master_name?party_text(mf):'',master_name?'제조원 주소·소재국 확인 필요 (이름은 제품 관리 확인값)':'제품 관리의 완제품 제조원 확인 필요');
+ const mf_text=mf&&master_name&&text(mf.name)===master_name?party_text(mf):'';
+ // 2026-12-12(담당자 결정): SG 수입 식품의 법정 표시는 현지 수입자·유통업자·대리인과 원산지다(식품규정 5(4)(e) 원문 확인 — 제조원은 국내 생산 식품일 때만).
+ // SG 제조원은 선택 표시: 비어 있으면 사유를 만들지 않고 라벨에서 줄을 뺀다(label_workspace hidden_rows). FR은 그대로.
+ if(country==='sg'&&!mf_text)values.manufacturer='';
+ else put('manufacturer',mf_text,master_name?'제조원 주소·소재국 확인 필요 (이름은 제품 관리 확인값)':'제품 관리의 완제품 제조원 확인 필요');
  // 12/7: 수출자 연락처(선택)는 이름·주소가 라벨에 쓰일 때만 한 줄 덧붙인다(연락처만으로 수출자 줄을 만들지 않음).
  const exporter_base=party_text(snapshot.exporter),contact=snapshot.exporter?.contact?.trim()??'';
  put('exporter',exporter_base&&contact?`${exporter_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:exporter_base,'수출자 이름·주소 확인 필요');

@@ -42,7 +42,7 @@ test('프랑스 LOT: 끄면 일·월이 있는 유효한 기한일 때만 생략
 });
 test('싱가포르 LOT: 2026-01-30부터 의무 — 끄면 대체 표시 확인이 있을 때만 생략 가능, 시행일 전에는 의무 사유 없음',()=>{
  assert.equal(sg_lot_mandatory_from,'2026-01-30');
- assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('LOT 번호 미입력')&&x.includes('2026-01-30')&&x.includes('LOT 식별 표시')));
+ assert.ok(lot_reasons('sg',{lot_enabled:false},TODAY).some(x=>x.includes('LOT 번호 미입력')&&x.includes('제4항(da)')&&!x.includes('부터')&&x.includes('LOT 식별 표시')));
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false,lot_alternative:true},TODAY),[],'대체 표시 확인 → 생략 가능');
  assert.ok(lot_reasons('sg',{lot_enabled:false,lot_alternative:false},TODAY).length>0);
  assert.deepEqual(lot_reasons('sg',{lot_enabled:false},'2026-01-29'),[],'시행일 전');

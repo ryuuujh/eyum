@@ -10,10 +10,12 @@ const find=(country,pack,id,ctx={sg_nutrition_held:true,empty_conditional:['stor
 
 test('FR 복합 원재료: 2% 생략은 부속서 VII Part E 2 (a)·(b)·(c)일 때만', ()=>{
   const c=find('fr','unit','compound_ingredients');
-  assert.doesNotMatch(c.label,/2% 미만인 복합 원재료는 첨가물·알레르기 외 생략 가능/);
-  assert.match(c.label,/\(a\) EU 법령이 구성을 정한/);
-  assert.match(c.label,/\(b\) 향신료·허브 혼합물/);
-  assert.match(c.label,/\(c\) 원재료 목록이 필요 없는 식품/);
+  // 2026-12-12(개조식 정리): 생략 조건 (a)~(c)는 note(근거 아래 작은 글씨)로
+  assert.doesNotMatch(c.label+c.note,/2% 미만인 복합 원재료는 첨가물·알레르기 외 생략 가능/);
+  assert.match(c.note,/\(a\) EU 법령이 구성을 정한/);
+  assert.match(c.note,/\(b\) 향신료·허브 혼합물/);
+  assert.match(c.note,/\(c\) 원재료 목록이 필요 없는 식품/);
+  assert.match(c.note,/첨가물·알레르기는 생략 불가/);
   assert.match(c.label,/고추장·간장 등은 생략 대상 아님/);
 });
 
@@ -39,7 +41,7 @@ test('알레르기 이름: 스펠트·호라산은 밀(blé·wheat)을 앞에 �
 test('근거 표기: SG 외박스 보관 10(3)·10A(c), SG 영양정보 패널 79(2)·SFA (C)5', ()=>{
   const s=find('sg','outer','na_storage');
   assert.match(s.basis,/5\(4\)\(fa\) · 10\(3\) · 10A\(c\)/);
-  assert.match(s.label,/기한이 보관 조건에 달려 있으면 체크하지 말고 입력/);
+  assert.match(s.label,/기한이 보관 조건에 좌우되면 체크 대신 직접 입력/);
   assert.match(find('sg','unit','sg_nip_not_required').basis,/8A · 79\(2\) · 184C · SFA 라벨 가이드 \(C\)5/);
 });
 
@@ -50,7 +52,9 @@ test('SG 넣은 물: 개별포장·외박스 모두 필수 확인, 예외는 5(4
     const c=find('sg',pack,'sg_added_water');
     assert.ok(c&&c.required,pack);
     assert.match(c.basis,/5\(4\)\(b\)·\(b\)\(iv\)/);
-    for(const w of ['(A) 물이 소금물·시럽·육수','(B) 제조 중 물이 증발','(C) 물이 완제품의 5% 미만','(D) 건조 원재료']) assert.ok(c.label.includes(w),w);
+    // 2026-12-12: 설명은 한 줄, 생략 예외 (A)~(D)는 note(근거 아래 작은 글씨)로
+    for(const w of ['(A) 물이 소금물·시럽·육수','(B) 제조 중 물 증발','(C) 물이 완제품의 5% 미만','(D) 건조 원재료']) assert.ok(c.note.includes(w)&&!c.label.includes(w),w);
+    assert.ok(c.label.includes('제조 중 넣은 물')&&c.label.includes('확인 후 체크'));
     assert.ok(output_check_problems([c],{}).some(x=>x.includes('넣은 물')),'체크 전에는 출력 전 확인 필요');
   }
   assert.equal(find('fr','unit','sg_added_water'),undefined);

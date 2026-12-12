@@ -3,15 +3,16 @@
 .workspace { display: grid; gap: var(--space_4); min-width: 0; margin-top: calc(var(--space_6) * -1); }
 .card { min-width: 0; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: var(--space_4) var(--space_5); box-shadow: var(--shadow_card); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
-.segment { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: #e6ebf3; }
-.segment button { min-height: 2rem; padding: .3rem .9rem; border: 0; border-radius: 7px; background: transparent; color: var(--color_muted); font: inherit; font-size: .9rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, box-shadow .12s; }
+/* 2026-12-12(담당자 요청 "UI 좀 깔끔하고 예쁘게"): 포장 구분·내보내기를 같은 높이(34px)의 작은 컨트롤로 낮추고, 내보내기는 채운 기본 버튼 하나로 */
+.segment { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(15 23 42 / .055); }
+.segment button { height: 1.875rem; padding: 0 .8rem; border: 0; border-radius: 6px; background: transparent; color: var(--color_muted); font: inherit; font-size: .8125rem; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, box-shadow .12s; }
 .segment button:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); }
-.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_primary); box-shadow: 0 1px 2px rgb(15 23 42 / .08), 0 0 0 1px rgb(15 23 42 / .04); }
+.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_text); box-shadow: 0 1px 2px rgb(15 23 42 / .1), 0 0 0 .5px rgb(15 23 42 / .06); }
 .segment button:focus-visible, .export_btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 2px; }
 /* 2026-12-11(최유진, 담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄. 포장 구분은 회색 바탕 위 흰 알약(선택), [내보내기]는 포장 구분과 같은 높이(2.4375rem)의 얇은 테두리 버튼, 제품 탭은 줄 아래 선에 밑줄이 붙는다. */
-.export_btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.4375rem; padding: .3rem .85rem; border: 1px solid var(--color_border); border-radius: 10px; background: var(--color_surface); color: var(--color_text); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; }
-.export_btn:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
-.export_btn:disabled { opacity: .5; cursor: not-allowed; }
+.export_btn { display: inline-flex; align-items: center; gap: .3rem; height: 2.125rem; padding: 0 .7rem 0 .85rem; border: 0; border-radius: 8px; background: var(--color_primary); color: #fff; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; transition: background .12s; }
+.export_btn:hover:not(:disabled) { background: #134b3b; }
+.export_btn:disabled { background: rgb(15 23 42 / .07); color: var(--color_muted); cursor: not-allowed; }
 .export_btn svg { transition: transform .15s; }
 .export_btn[aria-expanded="true"] svg { transform: rotate(180deg); }
 .menu_wrap { position: relative; margin-left: auto; }
@@ -25,15 +26,15 @@
 .btn_outline:hover:not(:disabled), .btn_small:hover:not(:disabled) { border-color: var(--color_primary); color: var(--color_primary); }
 :is(.btn_fill, .btn_outline, .btn_small, .segment button):disabled { opacity: .55; cursor: not-allowed; }
 /* 2026-12-11: 제품 탭(왼쪽)과 포장 구분·[내보내기](오른쪽)를 한 줄에 둔다. 아래 구분선은 줄 전체에 긋고, 좁으면 헤더가 다음 줄로 내려간다. */
-.top_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2) var(--space_4); min-height: 3.5rem; box-shadow: inset 0 -1px var(--color_border); }
+.top_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2) var(--space_4); min-height: 3.25rem; box-shadow: inset 0 -1px var(--color_border); }
 .top_row > .tabs { flex: 1 1 auto; align-self: stretch; min-width: 0; box-shadow: none; }
-.top_row > .toolbar { flex-wrap: nowrap; gap: var(--space_3); margin: 0 0 0 auto; padding-block: var(--space_2); }
-.tabs { display: flex; gap: var(--space_5); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
-.tab { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .15rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: 0; background: none; color: var(--color_muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .12s, border-color .12s; }
+.top_row > .toolbar { flex-wrap: nowrap; gap: var(--space_2); margin: 0 0 0 auto; padding-block: .5rem; }
+.tabs { display: flex; gap: var(--space_4); overflow-x: auto; overflow-y: hidden; box-shadow: inset 0 -1px var(--color_border); }
+.tab { display: inline-flex; align-items: center; gap: .375rem; padding: .5rem .125rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: 0; background: none; color: var(--color_muted); font: inherit; font-size: .9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color .12s, border-color .12s; }
 .tab:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); border-bottom-color: var(--color_border); }
 .tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_text); font-weight: 700; }
 .tab:disabled { cursor: progress; }
-.tab_badge { min-width: 1.25rem; padding: 0 .35rem; border-radius: 999px; background: #fde8e8; color: #b42318; font-size: .72rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
+.tab_badge { display: inline-grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding: 0 .3rem; border-radius: 999px; background: #fdecec; color: #c0362c; font-size: .6875rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .reg_box { padding: var(--space_4) var(--space_5); border-radius: var(--radius_card); background: #fdf3dc; }
 .workspace .reg_box details { margin-top: var(--space_2); padding-top: var(--space_2); border-top-color: #f0dfb4; }
 .workspace .reg_box summary { margin-bottom: 0; font-size: var(--text_label); }
@@ -85,7 +86,7 @@
 .precaution_field { margin-top: var(--space_3); max-width: 32rem; }
 .phrase_input:focus { border-color: var(--color_primary); outline: none; }
 .phrase_input::placeholder { color: var(--color_muted); }
-.sheet { display: grid; gap: var(--space_2); margin-top: var(--space_3); padding: var(--space_5); border: 2px solid #222; border-radius: 4px; background: #fffdf8; color: #111; line-height: 1.6; overflow-wrap: anywhere; }
+.sheet { display: grid; gap: var(--space_2); margin-top: var(--space_3); padding: var(--space_5); border: 2px solid #222; border-radius: 4px; background: #fff; color: #111; line-height: 1.6; overflow-wrap: anywhere; }
 .sheet_name { margin-bottom: var(--space_1); padding-bottom: var(--space_2); border-bottom: 1px solid #222; font-size: 1.35rem; font-weight: 800; }
 .sheet_line { white-space: pre-wrap; }
 .sheet_nutrition { border-top: 1px solid #222; padding-top: var(--space_2); }
@@ -95,16 +96,17 @@
 .sheet_basis { font-size: var(--text_label); }
 .sheet_review_tag { margin-left: var(--space_1); padding: 0 .4rem; border-radius: 999px; background: #fdf3dc; color: #8a5a00; font-size: .75rem; }
 .sheet_pending { color: #8a5a00; }
-.term { position: relative; border-bottom: 1px dotted #555; cursor: help; }
+/* 2026-12-12(담당자 요청 "커서 갖다댔을 때 ? 표시 뜨게 하는 거 하지 말라고"): 점선 밑줄 낱말·ⓘ에 쓰던 도움말 커서(물음표 모양)를 모두 뺐다(설명은 그대로 뜬다) */
+.term { position: relative; border-bottom: 1px dotted #555; }
 .term:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
 .tip { visibility: hidden; opacity: 0; display: none; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: pre-line; }
 /* 12/3 박진혁: 툴팁은 마우스를 올린 뒤 약 400ms 후 표시(키보드 초점도 같음). 편집 팝업이 열린 문구(data-editing)는 툴팁을 바로 숨긴다. */
 .term:hover .tip, .term:focus-visible .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
 /* 12/8: 항목명·영양성분명 한국어 뜻(.hint). 툴팁(.tip)은 기본 숨김이라 인쇄되지 않고, 인쇄·PDF 복사본에서는 role=tooltip 요소를 제거한다. */
-.part { position: relative; border-bottom: 1px dotted #555; cursor: help; }
+.part { position: relative; border-bottom: 1px dotted #555; }
 .part:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
 .part:hover > .tip, .part:focus-visible > .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
-.hint { position: relative; cursor: help; }
+.hint { position: relative; }
 .hint:hover .tip, .hint:focus-within .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
 .term[data-editing] .tip { visibility: hidden; opacity: 0; display: none; animation: none; }
 /* 2026-12-11(최유진, 담당자 요청 "국산 툴팁 가로 스크롤도 고쳐"): 숨은 툴팁도 visibility만 숨기면 자리를 차지해, 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 페이지를 가로로 넓혔다.
@@ -147,6 +149,11 @@
 .works_open:hover:not(:disabled) { border-color: var(--color_primary); }
 .visually_hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .right > .sheet, .right > .empty_sheet { margin-top: 0; }
+/* 2026-12-12(담당자 요청 "이 칸들의 높이를 맞춰 … 일직선 안에"): 라벨 미리보기 테두리 윗선을 왼쪽 입력 카드 윗선과 같은 높이에.
+   미리보기는 #label_print_source > .sheet_wrap > .sheet 안에 있어 위 규칙이 닿지 않았다(margin-top 12px만큼 내려가 있었음).
+   위에 안내 문단(p)이 있을 때만 그 아래 간격을 둔다. */
+.right .sheet_wrap > .sheet { margin-top: 0; }
+.right > p + div { margin-top: var(--space_3); }
 .right > .card { margin-top: var(--space_2); }
 .empty_sheet { margin-top: var(--space_3); padding: var(--space_6); border: 1px dashed var(--color_border); border-radius: var(--radius_control); color: var(--color_muted); text-align: center; }
 .field { display: grid; min-width: 0; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
@@ -174,6 +181,7 @@
 .area_group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3) var(--space_6); }
 .area_parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_1) var(--space_3); }
 .split_switch { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; cursor: pointer; }
+.area_title { display: flex; align-items: center; min-height: 1.5rem; }
 .split_switch input { appearance: none; position: relative; width: 2rem; height: 1.125rem; margin: 0; border-radius: 999px; background: var(--color_border); cursor: pointer; transition: background .15s; flex: none; }
 .split_switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.125rem - 4px); height: calc(1.125rem - 4px); border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
 .split_switch input:checked { background: var(--color_primary); }
@@ -202,9 +210,7 @@
 .workspace .missing_group { border-color: #c62f2f; }
 /* 2026-12-11(최유진, 담당자 요청 "라벨 부착 면적에 숫자 입력창 가로폭 조금만 줄여"): 면적 칸(라벨 부착·A·B)은 폭 3.25rem·좌우 여백 8px(숫자 4자리까지 보임). 위 공통 여백(10px)보다 뒤에 둔다. */
 .workspace input.area_input { padding-left: 8px; padding-right: 8px; }
-.party { min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: var(--space_3); display: grid; gap: var(--space_2); align-content: start; }
-.party legend { font-weight: 650; }
-.party button, .detail > button { justify-self: start; }
+.detail > button { justify-self: start; }
 /* 12/3 PM: PDF 내보내기(인쇄)에서는 화면용 한국어 뜻 점선 밑줄을 뺀다. */
 /* 12/4 항목명 법령 팝업: 조항 번호(굵게)와 한국어 요약만. 문단 사이 빈 줄 없이 행간만, 한국어는 단어 단위로 줄바꿈하고 너비는 시트 안으로 제한한다. */
 .law_term { cursor: pointer; border-radius: 2px; }
@@ -229,7 +235,24 @@
 .check_popup_item { display: flex; align-items: flex-start; gap: var(--space_2); cursor: pointer; }
 .check_popup_item input { margin-top: .2rem; flex: none; }
 .check_popup_item > span { display: grid; gap: 2px; }
+/* 2026-12-12: 제목과 [출처↗]를 한 줄에(그리드 칸 하나로 묶음) */
+.check_popup_head { display: block; }
 .check_popup_desc { display: block; }
+/* 2026-12-12: 설명은 " · " 조각마다 한 줄씩 */
+.check_line { display: block; }
+/* 2026-12-12: 근거는 제목 옆 [출처↗] → 누르면 아래에 출처 목록(누르면 공식 원문 새 탭) */
+.basis_wrap { display: inline; }
+.basis_btn { border: 0; background: none; padding: 0 2px; margin-left: 2px; font: inherit; font-size: .75rem; font-weight: 500; color: #98a2b3; cursor: pointer; vertical-align: baseline; }
+.basis_btn:hover, .basis_btn[aria-expanded="true"] { color: var(--color_primary); }
+.basis_menu { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 6px; padding: 4px; border: 1px solid rgb(15 23 42 / .08); border-radius: 8px; background: #f8fafc; }
+.basis_menu > a, .basis_menu > span { padding: 4px 8px; border-radius: 6px; font-size: .8125rem; font-weight: 400; line-height: 1.4; color: var(--color_text); text-decoration: none; }
+.basis_menu > a:hover { background: rgb(15 23 42 / .05); color: var(--color_primary); }
+.basis_menu > a::after { content: " ↗"; color: #98a2b3; }
+.basis_menu > span { color: #98a2b3; }
+/* 2026-12-12: 근거·예외는 설명보다 연하게. 근거 조각은 공식 원문 링크(밑줄은 올렸을 때만) */
+.check_basis { color: #98a2b3; font-size: .8125rem; line-height: 1.45; }
+.check_basis a { color: inherit; text-decoration: underline dotted; text-decoration-color: rgb(152 162 179 / .5); text-underline-offset: 2px; }
+.check_basis a:hover, .check_basis a:focus-visible { color: var(--color_primary); text-decoration-style: solid; text-decoration-color: currentColor; }
 /* 왼쪽 출력 전 확인: 한 줄 = 짧은 제목 + ⓘ(설명·근거) */
 .check_row { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
 /* 2026-12-11(최유진, 담당자 요청 "가독성 좋게 가로로 길게 바꿔. 그리고 정보 탭 커서 올릴 때 커서 모양 바꾸지마"):
@@ -242,6 +265,10 @@
 .local_title { font-size: var(--text_label); font-weight: 600; }
 .local_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2); min-width: 0; }
 .local_row > input { box-sizing: border-box; }
+/* 2026-12-12(담당자 요청): 수출자·주의 문구 선택 체크. 체크하면 아래에 입력칸이 나온다(토글 스위치·접기 대신) */
+.opt_check { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; font-size: var(--text_label); font-weight: 600; cursor: pointer; }
+.opt_check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color_primary); cursor: pointer; }
+.opt_check:has(input:disabled) { cursor: default; color: var(--color_muted); }
 
 /* 2026-12-11(최유진): [입력 초기화]는 입력 카드 맨 아래 오른쪽. */
 .card_foot { display: flex; justify-content: flex-end; margin-top: var(--space_3); }
