@@ -15,7 +15,7 @@ export type MeaningDeps = {
   now?: () => number;
   limits?: Partial<typeof meaning_limits>;
 };
-export const meaning_limits = { per_client_per_min: 4, global_per_min: 10, global_per_day: 100, timeout_ms: 45000, max_chars: 4000 };
+export const meaning_limits = { per_client_per_min: 4, global_per_min: 10, global_per_day: 100, timeout_ms: 45000, max_chars: 8000 };   // 2026-12-13: AI 번역 줄도 독립 재번역 대상이 되어 4000 → 8000
 
 export function create_meaning_core(deps: MeaningDeps) {
   const limits = { ...meaning_limits, ...(deps.limits ?? {}) };

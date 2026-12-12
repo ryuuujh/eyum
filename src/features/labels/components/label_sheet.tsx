@@ -12,7 +12,7 @@ import { optional_row_keys, local_rows_merged } from '../services/review_display
 import { storage_after_date } from '../services/label_output';
 import { text_segments } from '../services/text_segments';
 import { clauses_for_rows, sheet_clauses, sheet_clause_basis, type RowClause } from '../services/label_clauses';
-import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip } from '../services/meaning_display';
+import { row_untranslated, row_tip, row_parts, heading_tip, nutrition_title_tip, nutrition_name_tip, back_ok } from '../services/meaning_display';
 import { fit_tip_at } from './fit_tip';
 import { basis_links } from '../services/basis_links';
 import { popup_reason } from '../services/popup_reason';
@@ -80,7 +80,10 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
     lang="ko" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
     <p className={styles.edit_popup_title}><strong>{row.label_ko}</strong> <span className={styles.muted}>{shown_title(row)}</span></p>
     <p className={styles.edit_popup_ref}><span className={styles.muted}>{ref_label}</span><br />{ref_text ?? <span className={styles.muted}>확인 필요</span>}</p>
-    {ai && <p className={styles.edit_popup_ref}><span className={styles.muted}>AI 재번역 (검토용)</span><br />{ai.back_ko || <span className={styles.muted}>없음</span>}</p>}
+    {/* 2026-12-13: 번역과 같은 호출의 back_ko는 원문을 베끼는 경우가 많아, 번역문만 보낸 별도 호출의 직역(back)을 보여 준다. */}
+    {ai && <p className={styles.edit_popup_ref}><span className={styles.muted}>AI 재번역 (번역문만 보고 직역 · 검토용)</span><br />{back_ok(row)
+      ? <>{row.back!.ko}{row.back!.uncertain && <><br /><span className={styles.muted}>확인 필요{row.back!.note ? ` · ${row.back!.note}` : ''}</span></>}</>
+      : <span className={styles.muted}>아직 없음 · 받는 중이거나 받지 못함</span>}</p>}
     {row.status === 'edited' && original && <p className={styles.edit_popup_ref}><span className={styles.muted}>자동 생성 문구</span><br />{original.text || <span className={styles.muted}>미입력</span>}</p>}
     {/* 카드 i 설명에서 옮김: 비교 근거(등록 원문·확인값), 모의 번역 원문, 검토 사유 */}
     {references.length > 0 && <details className={styles.edit_popup_more}><summary>비교 근거 {references.length}건</summary>

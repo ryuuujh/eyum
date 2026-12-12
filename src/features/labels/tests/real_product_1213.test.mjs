@@ -17,7 +17,7 @@ test('조리방법·보관 방법·제품명 번역문에 한글이 남으면 �
   const bad = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le 떡 dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
   assert.equal(bad.texts[0].conflict, true);
   assert.match(bad.texts[0].note, /한글이 남아/);
-  const ok = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez les bâtonnets de riz coréens dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
+  const ok = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez les gâteaux de riz coréens dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
   assert.equal(ok.texts[0].conflict, false, ok.texts[0].note);
   const st = validate_ai_response(req('storage', '직사광선을 피하고 서늘한 곳에 보관'), answer('storage', 'Conserver dans un endroit 서늘한.', ''), 'm');
   assert.match(st.texts[0].note, /한글이 남아/);
@@ -42,7 +42,7 @@ test('번역 지시문 v7: 한글을 남기지 않음(떡 = tteok), 고친 지�
   const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
   assert.ok(server.includes('Never leave Korean (Hangul) characters in any translated text'));
   assert.ok(server.includes('Do not copy findings you have fixed into note'));
-  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v13'"));
+  assert.ok(readFileSync(new URL('../services/ai_translation.ts', import.meta.url), 'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v14'"));
 });
 
 test('개발 서버: 지시문·응답 형식 버전이 바뀌면 globalThis에 고정한 번역 엔진을 새로 만든다(예전 지시문 응답 방지)', () => {
@@ -52,28 +52,29 @@ test('개발 서버: 지시문·응답 형식 버전이 바뀌면 globalThis에 
   assert.ok(!/__labels_ai_core\s*\?\?=/.test(server), '버전 없이 한 번만 만드는 고정은 없어야 함');
 });
 
-test('고정 용어(담당자 결정): 또떡 = Totteok, 떡 = rice cake(영어)·coréen을 붙인 설명형 이름(프랑스어), 떡볶이 = tteokbokki', () => {
+test('고정 용어(담당자 결정): 또떡 = Totteok, 떡 = rice cake(영어)·gâteaux de riz coréens(프랑스어, A안), 떡볶이 = tteokbokki', () => {
   // 통과
   assert.deepEqual(term_problems('또떡 분말을 넣고 떡과 잘 섞어 주세요.', 'Add the Totteok powder and mix well with the rice cakes.', 'en'), []);
-  assert.deepEqual(term_problems('또떡 분말을 넣고 떡과 잘 섞어 주세요.', 'Ajouter la poudre de Totteok et bien mélanger avec les bâtonnets de riz coréens.', 'fr'), []);
+  assert.deepEqual(term_problems('또떡 분말을 넣고 떡과 잘 섞어 주세요.', 'Ajouter la poudre de Totteok et bien mélanger avec les gâteaux de riz coréens.', 'fr'), []);
   assert.deepEqual(term_problems('떡과 잘 섞어 주세요.', 'Bien mélanger avec les gâteaux de riz coréens.', 'fr'), []);
-  assert.deepEqual(term_problems('떡과 함께 들어 있는 산소흡수제', "l'absorbeur d'oxygène contenu avec les bâtonnets de riz", 'fr'), [], '다시 나올 때 coréen 생략');
-  assert.deepEqual(term_problems('찹쌀떡', 'Tteok – gâteau de riz gluant coréen fourré à la pâte de haricots rouges', 'fr'), [], '이름 앞 Tteok – 허용');
-  assert.deepEqual(term_problems('떡국떡', 'Tteok – tranches de riz coréennes pour soupe', 'fr'), []);
+  assert.deepEqual(term_problems('떡을 넣고 떡과 섞어 주세요.', 'Mettez les gâteaux de riz coréens et mélangez avec les gâteaux de riz.', 'fr'), [], 'A안: 같은 문구에서 반복될 때 gâteaux de riz로 줄임');
+  assert.deepEqual(term_problems('찹쌀떡', 'gâteau de riz gluant coréen fourré à la pâte de haricots rouges', 'fr'), []);
+  assert.deepEqual(term_problems('떡국떡', 'gâteaux de riz coréens en tranches', 'fr'), []);
   assert.deepEqual(term_problems('또떡파우더B', 'Totteok Powder B', 'fr'), []);
   assert.deepEqual(term_problems('떡볶이떡 s', 'Tteokbokki rice cake s', 'en'), []);
-  assert.deepEqual(term_problems('떡볶이떡 s', 'Tteok – bâtonnets de riz coréens s', 'fr'), []);
+  assert.deepEqual(term_problems('떡볶이떡 s', 'Gâteaux de riz coréens en bâtonnets s', 'fr'), []);
   assert.deepEqual(term_problems('떡볶이 소스', 'Tteokbokki sauce', 'en'), [], '떡볶이만 있으면 떡 규칙 없음');
   // 막음
-  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec le tteok.', 'fr').join(), /gâteau de riz/);
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec le tteok.', 'fr').join(), /gâteaux de riz coréens/);
   assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mix well with the rice cakes (tteok).', 'en').join(), /rice cake/, 'tteok 병기도 막음');
-  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec les rice cakes.', 'fr').join(), /gâteau de riz/, '프랑스어 라벨에 영어 rice cake');
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger avec les rice cakes.', 'fr').join(), /gâteaux de riz coréens/, '프랑스어 라벨에 영어 rice cake');
   // 프랑스어 gâteau de riz 단독은 쌀푸딩 디저트로 읽혀 막는다
-  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Bien mélanger avec les gâteaux de riz.', 'fr').join(), /coréen/);
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Bien mélanger avec les gâteaux de riz.', 'fr').join(), /처음 나올 때 coréens/);
   assert.match(term_problems('떡볶이떡 s', 'Gâteau de riz pour tteokbokki s', 'fr').join(), /coréen/);
-  assert.match(term_problems('떡을 넣고 떡과 섞어 주세요.', 'Mettez les bâtonnets de riz coréens et mélangez avec les gâteaux de riz.', 'fr').join(), /gâteau de riz 단독/, '한 번이라도 gâteau de riz 단독');
-  assert.match(term_problems('떡을 넣고 떡과 섞어 주세요.', 'Mettez les bâtonnets de riz coréens et mélangez avec les rice cakes.', 'fr').join(), /rice cake/, '프랑스어 문장 안 영어 rice cake');
-  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mélanger le tteok avec les bâtonnets de riz coréens.', 'fr').join(), /tteok 단독/, '이름 앞이 아닌 tteok');
+  assert.match(term_problems('떡을 넣고 떡과 섞어 주세요.', 'Mettez les gâteaux de riz et mélangez avec les gâteaux de riz coréens.', 'fr').join(), /처음 나올 때 coréens/, '첫 언급에 coréens 없음');
+  assert.match(term_problems('떡을 넣고 떡과 섞어 주세요.', 'Mettez les gâteaux de riz coréens et mélangez avec les rice cakes.', 'fr').join(), /rice cake/, '프랑스어 문장 안 영어 rice cake');
+  assert.match(term_problems('떡과 잘 섞어 주세요.', 'Mettez les bâtonnets de riz coréens.', 'fr').join(), /bâtonnets de riz/, 'A안이 아닌 bâtonnets de riz');
+  assert.match(term_problems('떡볶이떡 s', 'Tteok – gâteaux de riz coréens en bâtonnets s', 'fr').join(), /tteok/, 'A안은 Tteok – 접두 없음');
   assert.match(term_problems('또떡 분말', 'Ttotteok powder', 'en').join(), /Totteok/);
   assert.deepEqual(term_problems('컵또떡', 'CUP-TOTTEOK', 'fr'), [], '제품명 대문자·붙임표');
 });
@@ -81,7 +82,7 @@ test('고정 용어(담당자 결정): 또떡 = Totteok, 떡 = rice cake(영어)
 test('고정 용어는 번역 검사(validate_ai_response)에서 조리방법·구성품 이름 모두 확인 필요로 바뀜', () => {
   const t = validate_ai_response(req('instructions', COOK_KO), answer('instructions', "1. Mettez le tteok dans une tasse et ajoutez 50 ml d'eau bouillante jusqu'à la ligne indiquée. 2. Mélangez bien. 3. Couvrez et faites cuire au micro-ondes à 700W pendant 1 minute.", COOK_KO), 'm');
   assert.equal(t.texts[0].conflict, true);
-  assert.match(t.texts[0].note, /gâteau de riz/);
+  assert.match(t.texts[0].note, /gâteaux de riz coréens/);
   const creq = { country: 'en', target_lang: 'en', texts: [], components: [{ ref: 'c1', name: '떡볶이떡 s', ingredients: [], cross_contact: null }] };
   const bad = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'tteokBokkiTteok s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
   assert.match(bad.components[0].name_conflict ?? '', /rice cake/);
@@ -93,11 +94,11 @@ test('번역 지시문 v9: 고정 용어 규칙(프랑스어 떡은 coréen을 �
   const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
   assert.ok(server.includes('또떡 is a brand (also inside names such as 또떡파우더B) = "Totteok" in every language'));
   assert.ok(server.includes('떡 (generic) in English = "rice cake(s)"; never write "tteok" in English'));
-  assert.ok(server.includes('In French never write the English words "rice cake", never write "gâteau de riz" alone'));
-  assert.ok(server.includes('if any component name in the input contains 떡볶이, every 떡 in that input means tteokbokki sticks'));
-  assert.ok(server.includes('Example: 컵에 떡을 넣고 → "Mettez les bâtonnets de riz coréens dans le gobelet"'));
+  assert.ok(server.includes('떡 (generic) in French = "gâteaux de riz coréens" (singular "gâteau de riz coréen"). In each text, the first mention must include "coréens"; later mentions in the same text may be shortened to "gâteaux de riz".'));
+  assert.ok(server.includes('In French never write "bâtonnets de riz", the English words "rice cake", or "tteok".'));
+  assert.ok(server.includes('Example: 컵에 떡을 넣고 → "Mettez les gâteaux de riz coréens dans le gobelet"'));
   assert.ok(!server.includes('gâteau(x)'), '괄호 표기(gâteau(x))를 AI가 그대로 베껴 써서 쓰지 않음');
-  assert.ok(server.includes('떡볶이떡 = "tteokbokki rice cake" in English, "Tteok – bâtonnets de riz coréens" in French'));
+  assert.ok(server.includes('떡볶이떡 = "tteokbokki rice cake" in English, "gâteaux de riz coréens en bâtonnets" in French'));
 });
 
 test('개발 서버: 의미 확인 엔진도 지시문·모델이 바뀌면 globalThis에 고정한 엔진을 새로 만든다', () => {
@@ -125,13 +126,24 @@ test('자동 재번역: 구성품 이름 충돌(name_conflict)도 확인 필요 
   const bad = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'Tteokbokki Rice Cake s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
   assert.ok(bad.components[0].name_conflict);
   assert.ok(ai_findings(bad).some(f => f.startsWith('component name 떡볶이떡 s (Tteokbokki Rice Cake s)')));
-  const ok = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'Tteok – bâtonnets de riz coréens s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
+  const ok = validate_ai_response(creq, { texts: [], components: [{ ref: 'c1', name_text: 'Gâteaux de riz coréens en bâtonnets s', name_back_ko: '떡볶이떡 s', ingredients: [], cross_contact: null }] }, 'm');
   assert.equal(ok.components[0].name_conflict, undefined);
   assert.deepEqual(ai_findings(ok).filter(f => f.startsWith('component name')), []);
 });
 
-test('번역 지시문 v13: 프랑스 라벨 구성품 이름도 프랑스어, 모음 앞 축약, 고정 용어 언어별, 떡볶이 구성품이 있으면 떡 = bâtonnets de riz, 괄호 표기 없음·예문', () => {
+test('번역 지시문 v14: 프랑스 라벨 구성품 이름도 프랑스어, 모음 앞 축약, 고정 용어 언어별, 프랑스어 떡 = gâteaux de riz coréens(A안), 괄호 표기 없음·예문', () => {
   const server = readFileSync(new URL('../server/ai_translate_server.ts', import.meta.url), 'utf8');
   assert.ok(server.includes('Component names are written in the target language like every other text (French on a French label, never English there)'));
   assert.ok(server.includes("In French, always use elision before a word starting with a vowel or a mute h: l'absorbeur"));
+});
+
+test('독립 재번역(meaning-2): 원문 없이 번역문만 직역, 설명을 한국 음식 이름으로 바꾸지 않음, 문법 오류는 확인 필요로', () => {
+  const server = readFileSync(new URL('../server/meaning_server.ts', import.meta.url), 'utf8');
+  assert.ok(server.includes('A Korean reviewer compares your Korean with the original Korean text, which you are not shown.'));
+  assert.ok(server.includes('translate the given text into Korean as literally as Korean grammar allows'));
+  assert.ok(server.includes('translate "gâteaux de riz coréens en bâtonnets" as "막대 모양의 한국식 쌀 케이크", never as "떡"'));
+  assert.ok(server.includes('a missing elision such as "le absorbeur"'));
+  const req = readFileSync(new URL('../services/meaning_request.ts', import.meta.url), 'utf8');
+  assert.ok(req.includes("meaning_prompt_version = 'meaning-3'"));
+  assert.ok(!req.includes('ai_meaning_valid'), 'AI 번역 줄을 독립 재번역에서 빼는 조건 없음');
 });

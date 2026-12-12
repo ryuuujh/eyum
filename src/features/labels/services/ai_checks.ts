@@ -236,28 +236,29 @@ export function target_language_problems(source: string, target: string, lang: '
 //  - 또떡(브랜드, 또떡파우더B 같은 이름 안도 포함) → 모든 언어에서 Totteok.
 //  - 떡(일반 명사) → 영어 rice cake(s). "tteok"으로 쓰지 않는다.
 //  - 떡볶이는 요리 이름이라 tteokbokki 그대로(떡볶이떡 = tteokbokki rice cake).
-// 2026-12-13 프랑스어 보완(담당자 결정):
-//  - 프랑스에서 "gâteau de riz"만 쓰면 쌀푸딩 디저트로 읽혀 오인 표시가 될 수 있다(EU 1169/2011 제7조, 제17조 설명형 명칭).
+// 2026-12-13 프랑스어 보완(담당자 결정, A안):
+//  - 검토 의견: 프랑스에서 "gâteau de riz"만 쓰면 쌀푸딩 디저트로 읽혀 오인 표시가 될 수 있다(EU 1169/2011 제7조, 제17조 설명형 명칭).
 //    근거는 담당자가 받은 검토 의견이며, 조항 원문 대조는 담당자 확인 전이다.
-//  - 그래서 설명형 이름을 쓴다:
-//    떡볶이떡 = bâtonnets de riz coréens, 떡국떡 = tranches de riz coréennes, 그 밖의 떡 = gâteau(x) de riz coréen(s).
-//  - 검사: bâtonnets·tranches de riz는 다시 나올 때 coréen을 줄여 써도 통과한다(쌀푸딩으로 읽히지 않음).
-//    gâteau de riz는 coréen이 붙을 때만 통과하고, 단독으로 한 번이라도 나오면 확인 필요다. 프랑스어 문장 안의 영어 rice cake도 확인 필요다.
-//  - 이름 맨 앞에 "Tteok – 설명형 이름"으로 쓰는 것은 허용한다. 그 밖의 tteok 단독 표기는 막는다.
+//  - 프랑스 판매처 표기 조사(대형마트 법정 판매명 "Gâteaux de riz avec une sauce pimentée", "Gâteaux de riz en bâtonnets" 등)에서
+//    중심 낱말은 gâteaux de riz였고 "bâtonnets de riz" 단독은 드물었다 → 담당자가 A안으로 결정.
+//  - A안: 떡 = gâteaux de riz coréens(단수 gâteau de riz coréen). 한 문구에서 처음 나올 때 coréen을 붙이고, 같은 문구에서 반복될 때는 gâteaux de riz로 줄여 쓸 수 있다.
+//    떡볶이떡 = gâteaux de riz coréens en bâtonnets, 떡국떡 = gâteaux de riz coréens en tranches.
+//  - 검사(FR): 첫 gâteau de riz에 coréen이 없거나, bâtonnets de riz·영어 rice cake·tteok 단독이 있으면 확인 필요.
 const generic_tteok = /(?<!또)떡(?!볶이)/u;
 const tteok_word = /(?<![\p{L}])tteoks?(?![\p{L}])/iu;
-const fr_rice_name = String.raw`(?:(?:b[âa]tonnets?|tranches?) de riz|g[âa]teaux? de riz(?: gluant)? cor[ée]en)`;
-const rice_cake: Record<'fr' | 'en', RegExp> = { en: /rice[\s-]?cakes?/i, fr: new RegExp(fr_rice_name, 'iu') };
-const fr_plain_gateau = /g[âa]teaux? de riz(?!(?: gluant)? cor[ée]en)/iu;   // coréen 없는 gâteau de riz(쌀푸딩으로 읽힘)
-const fr_tteok_prefix = new RegExp(String.raw`(?<![\p{L}])tteoks?\s*[–—-]\s*(?=${fr_rice_name})`, 'giu');
+const fr_gateau = /g[âa]teaux? de riz((?: gluant)? cor[ée]en)?/iu;   // 첫 번째 gâteau de riz와 그 뒤 coréen 여부
+const fr_wrong_name = /b[âa]tonnets? de riz|rice[\s-]?cakes?/iu;   // A안이 아닌 이름(bâtonnets de riz 단독, 영어)
 export function term_problems(source: string, target: string, lang: 'fr' | 'en'): string[] {
   const out: string[] = [];
   if (source.includes('또떡') && !/(?<![\p{L}])totteok/iu.test(target)) out.push('또떡은 Totteok으로 번역(브랜드 이름)');
-  const rest = lang === 'fr' ? target.replace(fr_tteok_prefix, '') : target;
-  const fr_bad = lang === 'fr' && (fr_plain_gateau.test(target) || rice_cake.en.test(target));
-  if (generic_tteok.test(source) && (tteok_word.test(rest) || !rice_cake[lang].test(target) || fr_bad)) out.push(lang === 'fr'
-    ? '떡은 프랑스어 설명형 이름으로 번역(떡볶이떡은 bâtonnets de riz coréens, 그 밖은 gâteau de riz coréen 등 · gâteau de riz 단독·rice cake·tteok 단독 금지)'
-    : '떡은 rice cake로 번역(tteok으로 쓰지 않음)');
+  if (!generic_tteok.test(source)) return out;
+  if (lang === 'en') {
+    if (tteok_word.test(target) || !/rice[\s-]?cakes?/i.test(target)) out.push('떡은 rice cake로 번역(tteok으로 쓰지 않음)');
+    return out;
+  }
+  const first = fr_gateau.exec(target);
+  if (!first || !first[1] || fr_wrong_name.test(target) || tteok_word.test(target))
+    out.push('떡은 gâteaux de riz coréens로 번역(처음 나올 때 coréens, 반복은 gâteaux de riz · 떡볶이떡은 gâteaux de riz coréens en bâtonnets · bâtonnets de riz·rice cake·tteok 금지)');
   return out;
 }
 // 2026-12-13(실제 FR 번역 확인): "le absorbeur"처럼 모음 앞 축약(l'·d'·n'·qu' 등)이 빠진 번역이 확인 필요 없이 통과했다.

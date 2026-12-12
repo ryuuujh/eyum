@@ -16,11 +16,13 @@ test('할 일이 담긴 사유 조각은 남긴다', () => {
   assert.equal(popup_reason('보관 조건 또는 현지어 문구 확인 필요 · 영양정보 검토 사항 참조'), '보관 조건 또는 현지어 문구 확인 필요');
 });
 
-test('팝업은 걸러진 사유만 그리고, AI 재번역 제목은 "AI 재번역 (검토용)"', () => {
+test('팝업은 걸러진 사유만 그리고, AI 재번역 칸은 번역문만 보고 직역한 독립 재번역(back)을 보여 줌', () => {
   const sheet = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
   assert.ok(sheet.includes('{popup_reason(row.reason) && <p className={styles.muted}>{popup_reason(row.reason)}</p>}'));
   assert.ok(!sheet.includes('<p className={styles.muted}>{row.reason}</p>'));
-  assert.ok(sheet.includes('>AI 재번역 (검토용)</span>'));
+  assert.ok(sheet.includes('>AI 재번역 (번역문만 보고 직역 · 검토용)</span>'));
+  assert.ok(sheet.includes('{back_ok(row)'));
+  assert.ok(!sheet.includes('{ai.back_ko ||'), '같은 호출의 back_ko는 보여 주지 않음');
   assert.ok(!sheet.includes('AI 역번역 ({ai.uncertain'));
 });
 

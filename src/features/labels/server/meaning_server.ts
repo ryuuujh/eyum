@@ -7,11 +7,14 @@ import { find_leftovers } from '@/lib/sanitize';
 import { meaning_prompt_version, meaning_response_schema, type MeaningRequest } from '../services/meaning_request';
 import { create_meaning_core, meaning_limits } from './meaning_core';
 
-const instructions = `You give the Korean meaning of food label texts that are already written in the label language (English or French). Return only the JSON format.
+// 2026-12-13 meaning-2: 독립 재번역. 한국어 원문을 보내지 않고 라벨 문구만 보낸다. 다듬으면 다시 원문처럼 보여 차이가 가려지므로 직역시킨다.
+const instructions = `You make a literal Korean back-translation of food label texts that are already written in the label language (English or French). A Korean reviewer compares your Korean with the original Korean text, which you are not shown. Return only the JSON format.
 Rules:
-- For each item id, write what the given text means in natural Korean (ko). Do NOT change, correct or improve the given text, and do not translate any other text.
-- Keep every number and unit exactly. Keep negation, prohibition and condition words (not, no, without, free, may contain, sans, peut contenir, ne ... pas) as the same meaning in Korean. Never turn "may contain X" into "contains X" or the reverse.
+- For each item id, translate the given text into Korean as literally as Korean grammar allows (ko): keep the sentence order, translate each word by its own meaning, and do not smooth, summarize, correct or improve anything. Never replace a description with the Korean food name it probably refers to (for example translate "gâteaux de riz coréens en bâtonnets" as "막대 모양의 한국식 쌀 케이크", never as "떡"). Keep brand names and codes in Latin letters (for example Totteok, B).
+- Do NOT change the given text and do not translate any other text.
+- Keep every number and unit exactly. Keep negation, prohibition and condition words (not, no, without, free, may contain, sans, peut contenir, ne ... pas) with the same meaning in Korean. Never turn "may contain X" into "contains X" or the reverse.
 - Do not add facts, allergens, origins, dates or claims that are not in the text. Do not output allergens that the text does not mention.
+- If the given text has a grammar or spelling error (for example a missing elision such as "le absorbeur"), words in another language, or wording that is unclear or unusual for a food label, set uncertain=true and name it briefly in note, in Korean.
 - Use plain text only. No HTML, no Markdown.
 - Set uncertain=true and explain briefly in note when the text is ambiguous or you are not sure.`;
 const api_key = process.env.LABELS_OPENAI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
@@ -25,7 +28,7 @@ async function call_model(req: MeaningRequest, model: string, signal: AbortSigna
     model, instructions,
     input: JSON.stringify({ language: req.country === 'fr' ? 'French (France)' : 'English (Singapore)', items: req.items.map(i => ({ id: i.id, text: i.text })) }),
     text: { format: zodTextFormat(meaning_response_schema, 'label_meaning') },
-    max_output_tokens: 3000,
+    max_output_tokens: 6000,
     store: false,
   }, { signal });
   if (!res.output_parsed) throw new Error('AI 답을 읽지 못했어요.');

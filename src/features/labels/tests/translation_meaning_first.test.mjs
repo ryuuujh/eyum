@@ -24,16 +24,21 @@ const ai_for=(p,c)=>{const q=build_ai_request(p,c);return {country:c,model:'mock
  components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:`Comp-${x.ref}`,name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:`AI-${i.path}`,origin_text:i.origin?`O${i.path}`:null,back_ko:i.name,groups:[],uncertain:false,conflict:false,note:''}))}))};};
 const full=(p,c,k='unit')=>{const d=fill_from_product(p,generate_draft(p,c,k));return apply_ai_result(p,d,ai_for(p,c));};
 
-test('A 한국어 뜻: AI 역번역이 줄에 붙어 있으면 edited 상태(직접 입력 주의 문구를 AI가 번역한 줄)여도 실제 역번역을 보여 주고, 역번역이 비면 임의로 만들지 않는다',()=>{
+test('A 한국어 뜻(2026-12-13): AI 번역 줄은 번역문만 보낸 독립 재번역(back)을 보여 주고, 아직 없으면 한국어 원문임을 밝혀 보여 준다(같은 호출의 back_ko는 쓰지 않음)',()=>{
  const base=generate_draft(sample(),'fr','unit'),pr=row(base,'precaution');
  const translated={...pr,text:'Ne pas consommer si l’emballage est endommagé.',status:'edited',source_fill:undefined,meaning:null,ai:{source_text:'포장이 훼손되면 드시지 마세요.',source_lang:'ko',back_ko:'포장이 손상되었으면 섭취하지 마세요.',model:'m',uncertain:false,note:'',checks:2}};
- const tip=row_tip(translated);assert.equal(tip,'포장이 손상되었으면 섭취하지 마세요.','12/8 자동 번역: 내부 처리 설명 없이 자연스러운 한국어 뜻만');assert.ok(!tip.includes('확인 필요'.concat('(이전')));
- assert.ok(row_tip({...translated,ai:{...translated.ai,back_ko:''}}).includes('한국어 뜻 확보 실패 · 검토 필요'));
+ const tip=row_tip(translated);assert.equal(tip,'포장이 훼손되면 드시지 마세요.\n(한국어 원문 · 번역문의 독립 재번역 없음)','독립 재번역 전: 원문임을 밝힘');assert.ok(!tip.includes('포장이 손상되었으면'),'같은 호출의 back_ko는 쓰지 않음');
+ const with_back={...translated,back:{for_text:translated.text,ko:'포장이 손상되었으면 소비하지 마시오.',model:'m',uncertain:false,note:''}};
+ assert.equal(row_tip(with_back),'포장이 손상되었으면 소비하지 마시오.');
+ assert.ok(row_tip({...with_back,back:{...with_back.back,uncertain:true,note:'축약 누락'}}).includes('재번역 확인 필요 · 축약 누락'));
+ assert.equal(row_tip({...with_back,back:{...with_back.back,for_text:'다른 문구'}}),tip,'다른 문구의 재번역은 쓰지 않음');
+ assert.ok(row_tip({...translated,ai:{...translated.ai,source_text:''}}).includes('한국어 뜻 확보 실패 · 검토 필요'));
  assert.ok(row_tip({...translated,ai:{...translated.ai,uncertain:true}}).includes('번역 확인 필요'));
- assert.equal(row_meaning_plain(translated),'포장이 손상되었으면 섭취하지 마세요.');
+ assert.equal(row_meaning_plain(with_back),'포장이 손상되었으면 소비하지 마시오.');
+ assert.equal(row_meaning_plain(translated),'포장이 훼손되면 드시지 마세요. (한국어 원문 · 번역문의 독립 재번역 없음)');
 });
 test('A 직접 편집하면 과거 한국어 뜻·AI 역번역을 현재 문구에 재사용하지 않는다(edit_draft가 뜻·AI를 지우고 tip은 "확인 필요")',()=>{
- const p=sample(r=>setf(r,'product.storage_text','서늘한 곳에 보관')),d=full(p,'fr'),before=row(d,'storage');assert.ok(before.ai&&row_tip(before)===before.ai.back_ko);
+ const p=sample(r=>setf(r,'product.storage_text','서늘한 곳에 보관')),d=full(p,'fr'),before=row(d,'storage');assert.ok(before.ai&&row_tip(before).includes('독립 재번역 없음'));
  const edited=row(edit_draft(d,'storage','Conserver au frais.'),'storage');
  assert.equal(edited.ai,undefined);assert.equal(edited.meaning,null);const tip=row_tip(edited);
  assert.ok(tip.includes('한국어 뜻 확보 실패 · 검토 필요')&&!tip.includes('AI 역번역'),'편집 뒤에는 이전 뜻을 쓰지 않고 검토 필요');assert.ok(!tip.includes(before.ai.back_ko||'\u0000'));assert.equal(row_meaning_plain(edited),null);

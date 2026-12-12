@@ -2477,3 +2477,78 @@ V3-E3 운영 정책(독립형 기본값):
   - 복합 원재료(구성품) 이름: "Totteok – poudre B"는 내부·상표 이름이다. 대조할 조항은 부속서 VII Part E다.
   - "Sans gluten": 완제품 글루텐 20 mg/kg 이하 근거(시험 성적서)가 필요하다. 대조할 규칙은 828/2014다.
   - 번역 검사와 시험 통과는 정확성의 근거가 아니다(코드 대조와 AI 응답 기준).
+
+## 112. 2026-12-13 — AI 재번역을 독립 재번역(번역문만 보고 직역)으로 교체(최유진)
+
+- **작업 지시**: 한국어 원문 → 프랑스어 번역 → 한국어 재번역 단계가 실제 검토에 쓸모 있도록 개선. 화면 구성은 그대로 둔다.
+- **문제** (코드로 확인):
+  - 편집 창의 'AI 재번역(검토용)'은 번역과 같은 호출에서 받은 `back_ko`였다. AI가 한국어 원문을 보면서 써서 원문을 그대로 베끼는 경우가 많았다.
+    - 예: 프랑스어는 "bâtonnets de riz coréens"인데 재번역은 원문 그대로 "떡".
+  - 원문 없이 번역문만 보내는 의미 확인 엔진은 있었지만, AI 번역 줄은 `back_ko`가 있다는 이유로 그 대상에서 빠져 있었다.
+- **바뀐 점**:
+  - `services/meaning_request.ts`:
+    - AI 번역 줄도 독립 재번역 요청·적용·저장본 병합 대상에 넣었다(`ai_meaning_valid` 조건 삭제).
+    - 문구 한도를 600자에서 1200자로 올렸다. `meaning_prompt_version`은 meaning-2다.
+  - `server/meaning_server.ts` 지시문(meaning-2):
+    - 원문을 보여 주지 않는다는 것을 밝힌다.
+    - 한국어 문법이 허용하는 만큼 직역한다. 다듬기·요약·교정은 금지한다.
+    - 설명을 한국 음식 이름으로 바꾸지 않는다(bâtonnets de riz coréens = 한국식 쌀 막대, 떡 아님).
+    - 문법·철자 오류(예: le absorbeur), 다른 언어 낱말, 어색한 표현은 확인 필요와 사유로 낸다.
+    - 출력 한도를 3000에서 6000으로 올렸다.
+  - `server/meaning_core.ts`: 요청 전체 한도를 4000자에서 8000자로 올렸다.
+  - 화면(칸 수는 그대로):
+    - 편집 창 'AI 재번역 (번역문만 보고 직역 · 검토용)': 독립 재번역(`back`)과 확인 필요 사유를 보여 준다. 아직 없으면 "아직 없음"이라고 쓴다.
+    - 마우스 오버 한국어 뜻, 검토 PDF·엑셀: 독립 재번역을 쓴다. 없으면 "한국어 원문 · 번역문의 독립 재번역 없음"으로 밝혀 원문을 보여 준다.
+  - 같은 호출의 `back_ko`는 화면에 쓰지 않고, 주의 문구 자동 검사의 보조로만 남겼다.
+- **영향**: 라벨을 열면 의미 확인 호출에 AI 번역 줄이 더해진다(호출량·비용 증가). 재번역이 원문과 일부러 다르게 보일 수 있다.
+- **검증 기준**:
+  - `tests/auto_translation.test.mjs`: AI 번역 줄도 요청 대상이 되고, 독립 재번역을 붙인다.
+  - `tests/translation_meaning_first.test.mjs`: 표시 우선순위(독립 재번역 → 원문 표시), 다른 문구의 재번역은 쓰지 않음.
+  - `tests/popup_reason_1212.test.mjs`: 편집 창 칸.
+  - `tests/real_product_1213.test.mjs`: meaning-2 지시문.
+- **실제 확인** (같은 날, 격리 로그인 창, 컵또떡·또떡GF FR):
+  - 의미 확인 요청에 AI 번역 줄(조리방법·주의 문구·원재료·보관 방법 등)이 들어갔고, 응답은 ok였다. 편집 창 'AI 재번역' 칸에 직역이 나왔다.
+  - 원문과 다르게 나온 예: 떡 → "한국식 쌀 막대", 탈산소제 → "산소 흡수제".
+  - 직역에서 확인 필요로 나온 것:
+    - 제품명 "CUP-TOTTEOK"·"TOTTEOK GF": 프랑스어가 아니다. GF는 풀어 쓰지 않은 약어다.
+    - 구성품 이름 "Totteok – 분말 B"·"Tteok – 한국식 쌀 막대 s": 프랑스어가 아닌 표기이고, B·s의 의미가 불분명하다. 등록 구성품 이름의 내부 표기가 라벨에 나온 것이다.
+    - 또떡GF 주의 문구의 "contenu avec": 표현이 어색하다.
+  - 알레르기 줄 "Peut contenir : blé.":
+    - 등록 교차접촉 알레르기는 "대두, 밀"이다. 대두는 직접 함유라 코드가 뺀다(`allergen_meaning_ko`·`build_allergen_line`).
+    - 문장은 AI 번역이 아니라 코드의 고정 문안이다.
+  - 페이지 오류 0건.
+- **미검증**: 같은 지시문으로 여러 번 했을 때의 결과. SG 라벨.
+
+## 113. 2026-12-13 — 프랑스어 떡 표기 A안: gâteaux de riz coréens(최유진)
+
+- **작업 지시**: 독립 재번역에서 "한국식 쌀 막대"가 어색해, 프랑스어로 "bâtonnets de riz coréens"가 적절한지 확인. 확인 결과를 보고 담당자가 A안으로 결정했다.
+- **확인한 자료** (판매처 상품 페이지, 규정 판단 아님):
+  - Auchan·Houra의 컵떡볶이 법정 판매명은 "Gâteaux de riz avec une sauce pimentée"다.
+  - 그 밖의 판매 표기: "Gâteaux de riz en bâtonnets", "Gâteau(x) de riz pour Tteokbokki", "Bâtonnets de gâteau de riz", "Pâte de riz Tteok".
+  - 중심 낱말은 gâteaux de riz였고, "bâtonnets de riz"만 쓴 표기는 드물었다.
+  - 이 자료는 §109 검토 의견(gâteau de riz 단독은 쌀푸딩으로 오인)과 어긋나는 사례(coréen 없는 법정 판매명)를 포함한다.
+- **A안** (§109~§110의 bâtonnets de riz coréens·"Tteok – " 규칙을 대체):
+  - 떡 = "gâteaux de riz coréens"(단수 "gâteau de riz coréen"). 한 문구에서 처음 나올 때는 coréens를 붙이고, 같은 문구에서 반복될 때는 "gâteaux de riz"로 줄일 수 있다.
+  - 떡볶이떡 = "gâteaux de riz coréens en bâtonnets". 떡국떡 = "gâteaux de riz coréens en tranches".
+  - 금지: bâtonnets de riz, 영어 rice cake, tteok(접두 "Tteok – " 포함).
+  - 영어(SG)는 그대로 rice cake다.
+- **바뀐 곳**:
+  - 번역 지시문 v14.
+  - `term_problems` FR 검사: 첫 gâteau de riz에 coréen이 없거나, bâtonnets de riz·rice cake·tteok가 있으면 확인 필요.
+  - 의미 확인 직역 예시를 meaning-3으로 바꿨다.
+  - 확인 안내 표기 예(`output_checks.ts`)를 "Gâteaux de riz coréens …"로 바꿨다.
+  - 시험 자료.
+- **실제 확인** (같은 날, 격리 로그인 창, 컵또떡·또떡GF FR):
+  - 번역(v14), 두 제품 모두 확인 필요 0건, 페이지 오류 0건:
+    - 조리방법: "Mettez les gâteaux de riz coréens dans le gobelet … mélangez-la bien avec les gâteaux de riz".
+    - 주의 문구: "l'absorbeur d'oxygène fourni avec les gâteaux de riz coréens".
+    - 구성품 이름: "Poudre Totteok B", "Gâteaux de riz coréens en bâtonnets"(또떡GF는 끝에 " s").
+  - 독립 재번역(meaning-3):
+    - 결과: "막대 모양의 한국식 쌀 케이크", "한국식 쌀 케이크와 함께 들어 있는 산소 흡수제".
+    - 또떡GF 구성품 이름 끝의 "s"는 의미가 불분명하다고 확인 필요로 냈다.
+  - 처음 열었을 때 컵또떡은 독립 재번역을 받지 못했다.
+    - 번역이 붙기 전에 의미 확인이 한 번 나갔고(AI 줄 없음), 이어진 요청이 1분 호출 한도(rate_limited)에 걸렸다.
+    - 1분 뒤 다시 열자 붙었다. 그동안 편집 창에는 "아직 없음"이 표시된다.
+- **남은 점**:
+  - 한도에 걸렸을 때 자동으로 다시 요청하는지는 확인하지 않았다.
+  - 등록 구성품 이름의 내부 표기("B", " s")가 라벨에 그대로 나온다. 담당자의 원문 대조 항목(부속서 VII Part E)이다.

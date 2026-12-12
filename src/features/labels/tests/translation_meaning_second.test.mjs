@@ -93,7 +93,7 @@ test('2 요청 정리(서버): 형식·개수·길이·한국어 포함·중복�
  const bad=b=>prepare_meaning_request(b).ok;
  assert.equal(bad(null),false);assert.equal(bad({code:'p',country:'kr',items:[]}),false);assert.equal(bad({code:'p',country:'sg',items:[]}),false);
  assert.equal(bad({code:'p',country:'sg',items:[{id:'lot',text:'ABC'}]}),false,'식별 정보 줄');assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'냉장 보관'}]}),false,'한국어');
- assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'a'},{id:'storage',text:'b'}]}),false,'중복 id');assert.equal(prepare_meaning_request({code:'p',country:'sg',items:[{id:'storage',text:'x'.repeat(700)}]}).status,'too_large');
+ assert.equal(bad({code:'p',country:'sg',items:[{id:'storage',text:'a'},{id:'storage',text:'b'}]}),false,'중복 id');assert.equal(prepare_meaning_request({code:'p',country:'sg',items:[{id:'storage',text:'x'.repeat(1300)}]}).status,'too_large');
  assert.equal(prepare_meaning_request({code:'p',country:'sg',items:Array.from({length:meaning_max_items+1},(_,i)=>({id:`k${i}`,text:'a'}))}).status,'too_large');
 });
 test('2 응답 검증: id가 요청과 정확히 일치해야 하고, 한국어 아님·숫자·부정·알레르기 분류가 어긋나면 불확실로 표시한다(번역문은 바꾸지 않음)',()=>{
