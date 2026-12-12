@@ -6,6 +6,8 @@ import type { LabelCountry, LabelPack } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { conditional_row_keys } from './review_display.ts';
 
+// 2026-12-13(담당자 결정): 확인 설명에는 표시 조건만 적는다. "확인 후 체크"·"미리보기에서 직접 추가"·"제품 관리에 등록"·"체크 대신 직접 입력" 같은 진행 안내는 쓰지 않는다.
+//  "해당 없음" 확인의 "체크 시 … 라벨에서 제외"는 체크하면 줄이 빠진다는 동작 설명이라 남긴다.
 // 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
 //  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
 export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage' | 'sg_allergen_list' | 'fr_allergen_emphasis' | 'fr_primary_origin'
@@ -52,16 +54,16 @@ const na_checks = (country: LabelCountry, pack: LabelPack, storage_conditional =
     basis: country === 'fr' ? 'EU 1169/2011 제9조 제1항 (j) · 제27조' : '싱가포르 식품규정 5(4)(fa)' } },
   ...(pack === 'unit' && storage_conditional ? [{ key: 'storage', check: { id: 'na_storage' as const, title: '보관 방법 표시 해당 없음', required: false,
     label: country === 'fr'
-      ? '상온 보관 가능한 식품(특별한 보관 조건 없음) · 기한 종류 DDM · 체크 시 빈 보관 방법 줄 라벨에서 제외 · 냉동·냉장 등 특별한 보관 조건이 있거나 DLC면 체크 대신 직접 입력'
-      : '냉장 보관 식품 아님(기한 표시 의무 대상 아님) · 보관·취급을 잘못해도 안전성·적합성 문제 없음 · 체크 시 빈 보관 방법 줄 라벨에서 제외 · 보관 조건이 있으면 체크 대신 직접 입력',
+      ? '상온 보관 가능한 식품(특별한 보관 조건 없음) · 기한 종류 DDM · 체크 시 빈 보관 방법 줄 라벨에서 제외'
+      : '냉장 보관 식품 아님(기한 표시 의무 대상 아님) · 보관·취급을 잘못해도 안전성·적합성 문제 없음 · 체크 시 빈 보관 방법 줄 라벨에서 제외',
     note: country === 'fr'
       ? '해당 없음 예: 상온 과자 · 입력 필요 예: 상온 떡이라도 "À conserver dans un endroit frais et sec, à l’abri de la lumière." 같은 조건이 있으면 기재'
       : '해당 없음 예: 상온 과자 · 입력 필요 예: "Store in a cool, dry place away from direct sunlight."',
     basis: country === 'fr' ? 'EU 1169/2011 제9조 제1항 (g) · 제25조 · 부속서 X 2(b)' : '싱가포르 식품규정 10(1)·(3) · Second Schedule 8 · 5(4)(fa)' } }] : []),
   ...(pack === 'outer' ? [{ key: 'storage', check: { id: 'na_storage' as const, title: '외박스 보관 방법 표시 해당 없음', required: false,
     label: country === 'fr'
-      ? '외박스 라벨에 특별한 보관 조건 표시 불필요 · 체크 시 빈 보관 방법 줄 라벨에서 제외 · 냉동·냉장 등 특별한 보관 조건이 있으면 체크 대신 직접 입력'
-      : '보관·취급을 잘못해도 안전성·적합성 문제 없음 · 기한이 특정 보관 조건에 좌우되지 않음 · 체크 시 빈 보관 방법 줄 라벨에서 제외 · 냉동·냉장 등 보관 조건이 있거나 기한이 보관 조건에 좌우되면 체크 대신 직접 입력',
+      ? '외박스 라벨에 특별한 보관 조건 표시 불필요 · 체크 시 빈 보관 방법 줄 라벨에서 제외'
+      : '보관·취급을 잘못해도 안전성·적합성 문제 없음 · 기한이 특정 보관 조건에 좌우되지 않음 · 체크 시 빈 보관 방법 줄 라벨에서 제외',
     note: country === 'fr'
       ? '해당 없음 예: 상온 과자·건면 외박스 · 입력 필요 예: 냉동 떡볶이 외박스("À conserver à -18 °C ou moins.")'
       : '해당 없음 예: 상온 과자·건면 외박스 · 입력 필요 예: 냉동 떡볶이 외박스("Keep frozen at -18°C or below.")',
@@ -104,8 +106,8 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
   const out: OutputCheck[] = [ingredient_names_check(country)];
   out.push({ id: 'compound_ingredients', title: '복합 원재료의 하위 원재료 표시', required: true,
     label: country === 'fr'
-      ? '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료를 제품 관리에 등록해 원재료 줄에 표시 · 고추장·간장 등은 생략 대상 아님'
-      : '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료를 제품 관리에 등록해 원재료 줄에 표시',
+      ? '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료를 원재료 줄에 표시'
+      : '복합 원재료(고추장·간장 등 2가지 이상으로 만든 원재료)의 하위 원재료를 원재료 줄에 표시',
     note: country === 'fr'
       ? '표기 예: "Gochujang (sirop de glucose, piment rouge en poudre, riz, sel)" · 하위 원재료 생략 가능: (a) EU 법령이 구성을 정한 복합 원재료로 완제품의 2% 미만 · (b) 향신료·허브 혼합물로 완제품의 2% 미만 · (c) 원재료 목록이 필요 없는 식품 · 첨가물·알레르기는 생략 불가'
       : '표기 예: "Gochujang (glucose syrup, red pepper powder, rice, salt)"',
@@ -135,7 +137,7 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
   // 2026-12-12(SFA 라벨 가이드 체크리스트 Step 2 3(ii) Drained weight): 식품규정 5(4)(d)(iv) 원문 확인 — 액체(물·설탕/소금 수용액·통조림 과일·채소 주스·식초)에 담긴 식품은
   // 액체 포함 순중량과 고형물 중량을 함께 적는다. 얼음막 입힌 냉동식품은 얼음막 제외. 담긴 방식은 자료로 알 수 없어 담당자가 확인한다.
   if (country === 'sg') out.push({ id: 'sg_drained_weight', title: '고형물 중량(drained weight) 표시', required: true,
-    label: '액체(물·설탕물·소금물·식초 등)에 담긴 식품: 액체 포함 순중량과 고형물 중량(Drained weight) 모두 기재 · 얼음막(글레이징) 입힌 냉동식품: 얼음막 제외 중량 기재 · 해당 없으면 확인 후 체크',
+    label: '액체(물·설탕물·소금물·식초 등)에 담긴 식품: 액체 포함 순중량과 고형물 중량(Drained weight) 모두 기재 · 얼음막(글레이징) 입힌 냉동식품: 얼음막 제외 중량 기재',
     note: '표기 예(물에 담긴 떡): "Net weight: 500 g", "Drained weight: 350 g" · 액체 범위: 물, 설탕·소금 수용액, 과일·채소 통조림의 주스, 식초 · 떡볶이 소스처럼 함께 먹는 소스는 해당 없음',
     basis: '싱가포르 식품규정 5(4)(d)' });
   out.push(...reference_checks(country, ctx));
@@ -207,11 +209,11 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       note: '예: 냉장 생면, 냉장 즉석섭취 식품(김밥·샐러드 등) · 표기 예: "À consommer jusqu’au 12/03/2027. À conserver entre 0 °C et 4 °C."' });
     // QUID: Tang Frères 라벨 "Farine de blé tendre 88,5%"(명칭에 blé tendre), Maggi "Nouilles rissolées 73,3%".
     out.push({ id: 'fr_quid', title: '원재료 함량(%) 표시(QUID)', required: true,
-      label: '제품명에 나오거나 그림·문구로 강조한 원재료(예: 명칭의 "riz")의 함량(%)을 원재료 줄에 기재 · 없으면 미리보기에서 직접 추가 · 해당 원재료 없으면 해당 없음 확인 후 체크',
+      label: '제품명에 나오거나 그림·문구로 강조한 원재료(예: 명칭의 "riz")의 함량(%)을 원재료 줄에 기재',
       note: '표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "gâteaux de riz coréens 65 %"',
       basis: 'EU 1169/2011 제22조 · 부속서 VIII · 집행위 QUID 고시' });
     if (ctx.frozen) out.push({ id: 'fr_quick_frozen', title: '급속냉동(surgelé) 표시', required: true,
-      label: '급속냉동 제품: 명칭에 "surgelé" 기재 · 소비자 보관 기간·보관 온도(또는 냉동고 등급) 기재 · "Ne pas recongeler après décongélation" 기재 · 해동 판매 시 "décongelé" 기재 · 급속냉동 아니면 확인 후 체크',
+      label: '급속냉동 제품: 명칭에 "surgelé" 기재 · 소비자 보관 기간·보관 온도(또는 냉동고 등급) 기재 · "Ne pas recongeler après décongélation" 기재',
       note: '표기 예: "Gâteaux de riz coréens surgelés" · "À conserver à -18 °C ou moins." · "Ne pas recongeler après décongélation."',
       basis: '지침 89/108/EEC 제8조 · EU 1169/2011 부속서 VI Part A 1·2' });
   }
@@ -219,7 +221,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 넣은 물은 제품 관리 원재료 등록에 달려 있어 자료로 판정할 수 없으므로 담당자가 확인한다.
   if (country === 'sg') out.push({ id: 'sg_added_water', title: '넣은 물(added water) 표시', required: true,
   // 2026-12-12(담당자 선택: 안내안 2): 원재료에 물이 없어도 항상 띄우되(앱은 제조 중 넣은 물을 자료로 알 수 없음) 설명은 한 줄로 줄이고, 생략 예외 (A)~(D)는 note로 옮겼다.
-    label: '제조 중 넣은 물: 원재료 줄에 물(water)을 투입 무게 순서로 기재 · 원재료 줄에 없으면 제품 관리 원재료에 등록 · 물을 넣지 않았거나 아래 생략 예외 해당 시 확인 후 체크',
+    label: '제조 중 넣은 물: 원재료 줄에 물(water)을 투입 무게 순서로 기재(생략 예외는 +)',
     note: '생략 예외: (A) 물이 소금물·시럽·육수 등의 일부이고 그 원재료를 하위 원재료와 함께 기재 · (B) 제조 중 물 증발 · (C) 물이 완제품의 5% 미만(액체는 부피, 점성 식품은 무게) · (D) 건조 원재료를 말릴 때 뺀 만큼만 물로 복원 · 표기 예(쌀가루에 물을 넣어 찐 떡): "Rice flour, water, salt"',
     basis: '싱가포르 식품규정 5(4)(b)·(b)(iv) · SFA 개정 브리핑 자료 · SFA 라벨 가이드 (A)2(d)' });
   // 2026-12-13(담당자 요청): SG 알레르기 줄 [확인] — 식품규정 5(4)(ea) 8개 항목에 포함되는 원재료가 있으면 별도 기재.
@@ -255,13 +257,13 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 주원료 원산지가 한국과 다르면 주원료 원산지도 밝혀야 한다. 주원료 판단(50% 초과·제품명과 연결)과 실제 원산지는 담당자가 확인한다.
   if (country === 'fr') out.push({ id: 'fr_primary_origin', title: '주원료 원산지 표시', required: true,
     // 2026-12-13(담당자 결정): 주원료 판단과 문구는 담당자가 원산지 줄을 눌러 직접 넣는다(자동으로 붙이지 않음).
-    label: '제품이 한국에서 가공돼 원산지가 한국이어도, 주원료(완제품의 50% 초과 또는 제품명에 나오는 원재료, 예: 떡의 쌀)가 다른 나라 것이면 그 원산지도 함께 기재 · 원산지 줄을 눌러 직접 추가 · 같은 줄에 같은 크기로 쓰면 크기 요건(원산지 글자 x-height의 75% 이상) 충족 · 주원료 원산지를 추가했거나 주원료가 한국산이면 체크',
+    label: '제품이 한국에서 가공돼 원산지가 한국이어도, 주원료(완제품의 50% 초과 또는 제품명에 나오는 원재료, 예: 떡의 쌀)가 다른 나라 것이면 그 원산지도 함께 기재 · 같은 줄에 같은 크기로 쓰면 크기 요건(원산지 글자 x-height의 75% 이상) 충족',
     note: '표기 예(원산지 줄): "Corée du Sud. Riz : États-Unis" · "Corée du Sud. Riz : hors UE" · "Corée du Sud. Le riz ne provient pas de Corée du Sud" · 주원료 원산지는 원재료 줄의 등록 원산지(예: Riz (États-Unis))로 확인',
     basis: 'EU 1169/2011 제26조 제3항 · 제2조 제2항 (q) · 시행규칙 2018/775 제2·3조' });
   out.push({ id: 'additive_statements', title: '첨가물 추가 표시 문구', required: true,
     label: country === 'fr'
-      ? '감미료: 제품명에 "avec édulcorant(s)" 기재(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐: E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" 기재 · 폴리올 10% 초과: "Une consommation excessive peut avoir des effets laxatifs." 기재 · 보호 가스 포장: "conditionné sous atmosphère protectrice" 기재 · 색소 E110·E104·E122·E129·E102·E124: "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" 기재 · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III 다른 항목: 해당 원문 문구 기재 · 모두 해당 없으면 확인 후 체크'
-      : '타르트라진: 원재료 줄에 "tartrazine" 또는 "colour (102)"로 기재 · 아스파탐: "Phenylketonurics: Contains phenylalanine" 기재 · 로열젤리: 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS." 기재 · 지정 감미료 음료·과일 통조림: 어린이 섭취 권고 문구 기재 · 모두 해당 없으면 확인 후 체크',
+      ? '감미료: 제품명에 "avec édulcorant(s)" 기재(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐: E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" 기재 · 폴리올 10% 초과: "Une consommation excessive peut avoir des effets laxatifs." 기재 · 보호 가스 포장: "conditionné sous atmosphère protectrice" 기재 · 색소 E110·E104·E122·E129·E102·E124: "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" 기재 · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III 다른 항목: 해당 원문 문구 기재'
+      : '타르트라진: 원재료 줄에 "tartrazine" 또는 "colour (102)"로 기재 · 아스파탐: "Phenylketonurics: Contains phenylalanine" 기재 · 로열젤리: 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS." 기재 · 지정 감미료 음료·과일 통조림: 어린이 섭취 권고 문구 기재',
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
   return out;
 }

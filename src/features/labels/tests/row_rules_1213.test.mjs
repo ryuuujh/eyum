@@ -65,11 +65,12 @@ test('FR 원산지 줄 [확인]: 주원료 원산지가 한국과 다르면 함�
  assert.ok(!output_checks('sg','unit',{sg_nutrition_held:false}).some(x=>x.id==='fr_primary_origin'),'SG에는 없음');
 });
 
-test('FR 원산지 줄은 미리보기에서 직접 고칠 수 있고(SG는 아님), 확인 안내가 직접 추가 방법을 알려 준다',async()=>{
+test('FR 원산지 줄은 미리보기에서 직접 고칠 수 있고(SG는 아님), 확인 안내는 표시 조건만 적는다',async()=>{
  const {readFileSync}=await import('node:fs');
  const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
  assert.ok(ws.includes("'manufacturer',...(country_code==='fr'?['origin']:[])]"),'FR만 원산지 줄 편집 허용');
  const c=output_checks('fr','unit',{sg_nutrition_held:false}).find(x=>x.id==='fr_primary_origin');
- assert.ok(c.label.includes('원산지 줄을 눌러 직접 추가')&&c.label.includes('원산지가 한국이어도')&&c.label.endsWith('주원료 원산지를 추가했거나 주원료가 한국산이면 체크'));
+ // 2026-12-13(담당자 결정): "원산지 줄을 눌러 직접 추가"·"… 체크" 같은 진행 안내는 뺐다.
+ assert.ok(c.label.includes('원산지가 한국이어도')&&c.label.endsWith('원산지 글자 x-height의 75% 이상) 충족')&&!/직접 추가|체크/.test(c.label));
  assert.ok(c.note.includes('"Corée du Sud. Riz : États-Unis"'));
 });
