@@ -55,8 +55,9 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
   assert.match(shown, /data-sg-hs-close/);
   assert.match(shown, /data-hs-view="all" aria-pressed="true"/);
   assert.match(shown, /data-hs-view="ai" aria-pressed="false" disabled=""/, '로그인 전 비교 불가');
-  assert.equal(shown.split('data-sg-hs-row=').length - 1, 5);
-  assert.match(shown, /1 \/ 2/);
+  assert.doesNotMatch(shown, /<select|data-hs-page-size|HS 후보 표시 개수/);
+  assert.equal(shown.split('data-sg-hs-row=').length - 1, 10);
+  assert.doesNotMatch(shown, /data-hs-next|data-hs-prev/);
   assert.match(shown, /<th scope="col">HS 코드<\/th><th scope="col">영문 원문<\/th><th scope="col">단위<\/th>/, '번역이 없는 목록은 3열 머리 줄');
   assert.match(shown, /data-sg-hs-columns="3"/);
   assert.doesNotMatch(shown, /한국어 번역|data-sg-hs-ko/, '번역 열·안내 없음');
@@ -64,9 +65,7 @@ test('후보 10개: 요약 칸에는 표가 없고 펼치기 토글만, 패널 �
 
 test('패널 표는 조회 결과의 수·순서·코드·품명(긴 품명 전체)·단위·출처를 그대로 보인다', () => {
   const view = sg_hs_view('190190', ok(virtual_rows));
-  const pages = [0, 1].map(page => decode(renderToStaticMarkup(createElement(SgHsListPanel, { view, page }))));
-  for (const html of pages) assert.equal(html.split('data-sg-hs-row=').length - 1, 5);
-  const html = pages.join('');
+  const html = decode(renderToStaticMarkup(createElement(SgHsListPanel, { view })));
   const rows = [...html.matchAll(/<tr data-sg-hs-row="(\d{8})"><th[^>]*>([^<]+)<\/th><td[^>]*><span lang="en"[^>]*>([^<]+)<\/span><\/td><td[^>]*><span[^>]*>단위 <\/span>([^<]+)<\/td><\/tr>/g)];
   assert.equal(rows.length, 10, '후보 10행');
   rows.forEach((row, i) => {

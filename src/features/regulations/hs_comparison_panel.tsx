@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Comparison, ComparisonRow } from "./hs_comparison";
-import { CandidateChoice, CandidatePager, candidate_page, type CandidateSelection, type HsListIds } from "./hs_candidate_controls";
+import { CandidateChoice, type CandidateSelection, type HsListIds } from "./hs_candidate_controls";
 import type { FrCnRow } from "./fr_cn_candidates";
 import { FrCnPanel } from "./fr_cn_panel";
 import { SgHsListPanel } from "./sg_hs_candidates";
@@ -69,8 +69,8 @@ function first_candidate(row: ComparisonRow) {
   return !!row.first_reason || row.status === "우선 검토";
 }
 
-export function ComparisonResult({ result, selection, page = 0, remaining_open = false, on_remaining }: {
-  result: Comparison; selection?: CandidateSelection; page?: number;
+export function ComparisonResult({ result, selection, remaining_open = false, on_remaining }: {
+  result: Comparison; selection?: CandidateSelection;
   remaining_open?: boolean; on_remaining?: (open: boolean) => void;
 }) {
   const first: ComparisonRow[] = [];
@@ -79,15 +79,10 @@ export function ComparisonResult({ result, selection, page = 0, remaining_open =
     if (first_candidate(row)) first.push(row);
     else rest.push(row);
   }
-  // 우선 후보와 나머지를 합쳐서 쪽을 나눈다. 두 목록을 함께 펼쳐도 한 쪽에 최대 5개다.
-  const visible = candidate_page([...first, ...rest], page);
-  const priority = visible.filter(first_candidate);
-  const others = visible.slice(priority.length);
-  const rest_only = page > 0 && !priority.length;
   const other_title = first.length ? "나머지 후보" : "전체 후보";
   return <div data-hs-result>
     <div className={styles.hs_result_head}>
-      <h4>{rest_only ? other_title : "먼저 대조할 후보"} {rest_only ? rest.length : first.length}개</h4>
+      <h4>먼저 대조할 후보 {first.length}개</h4>
       <p role="status"><span>최종 코드 미확정</span></p>
     </div>
     {result.unavailable && <p role="status">AI 비교를 완료하지 못한 후보가 있어요.</p>}
@@ -96,13 +91,12 @@ export function ComparisonResult({ result, selection, page = 0, remaining_open =
     {result.imports_unavailable && <p>이 제품의 과거 수입 신고·통관 기록을 불러오지 못했어요.</p>}
     {!result.imports_unavailable && result.rows.length > 0 && !result.rows.some(row => row.customs_cases?.length) &&
       <p className={styles.note}>이 후보에 연결된 세관 결정이나 실제 수입 기록은 아직 없어요.</p>}
-    {priority.length > 0 && <CandidateList rows={priority} selection={selection} priority />}
-    {!first.length && !page && <p>{rest.length ? "현재 정보로는 먼저 대조할 후보를 좁히기 어려워요." : "비교할 후보가 없어요."}</p>}
-    {rest_only ? <CandidateList rows={others} selection={selection} />
-      : others.length > 0 && <details className={styles.hs_remaining} open={remaining_open}
-          onToggle={event => on_remaining?.(event.currentTarget.open)}>
-      <summary data-hs-remaining>{other_title} {rest.length}개{others.length < rest.length ? ` 중 ${others.length}개` : ""} {remaining_open ? "접기" : "보기"}</summary>
-      <CandidateList rows={others} selection={selection} />
+    {first.length > 0 && <CandidateList rows={first} selection={selection} priority />}
+    {!first.length && <p>{rest.length ? "현재 정보로는 먼저 대조할 후보를 좁히기 어려워요." : "비교할 후보가 없어요."}</p>}
+    {rest.length > 0 && <details className={styles.hs_remaining} open={remaining_open}
+      onToggle={event => on_remaining?.(event.currentTarget.open)}>
+      <summary data-hs-remaining>{other_title} {rest.length}개 {remaining_open ? "접기" : "보기"}</summary>
+      <CandidateList rows={rest} selection={selection} />
     </details>}
   </div>;
 }
@@ -119,7 +113,6 @@ export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, o
   const source_url = catalog.country === "sg" ? catalog.view.source.url : "https://www.dst.dk/ext/udroko/CNsetE_2026--xlsx";
   // 패널을 접어도 이 컴포넌트는 유지한다. 응답은 선택한 보기나 패널의 열림 상태를 바꾸지 않는다.
   const [view, set_view] = useState<"all" | "ai">("all");
-  const [pages, set_pages] = useState({ all: 0, ai: 0 });
   const [remaining_open, set_remaining_open] = useState(false);
   const [result, set_result] = useState<Comparison | null>(null);
   const [loading, set_loading] = useState(false);
@@ -151,7 +144,6 @@ export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, o
       const value: Comparison = await response.json();
       if (!controller.signal.aborted) {
         set_result(value);
-        set_pages(old => ({ ...old, ai: 0 }));
         set_remaining_open(false);
       }
     } catch {
@@ -165,13 +157,6 @@ export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, o
   function show_comparison() {
     set_view("ai");
     if (!loading && !result && !error) void compare();
-  }
-
-  function change_page(page: number) {
-    set_pages(old => ({ ...old, [view]: page }));
-    const title = document.getElementById(ids.title);
-    title?.focus({ preventScroll: true });
-    title?.scrollIntoView({ block: "start" });
   }
 
   return <section id={ids.panel} className={styles.hs_comparison} aria-labelledby={ids.title} hidden={!open} data-sg-hs-panel>
@@ -192,20 +177,19 @@ export function HsCandidatePanel({ catalog, product_code, hs6, selection, ids, o
       {!selection && <p className={styles.note}>로그인하면 확인된 제품 정보로 후보를 비교할 수 있어요.</p>}
       {view === "all" ? (
         catalog.country === "fr"
-          ? <FrCnPanel rows={catalog.rows} page={pages.all} selection={selection} />
-          : <SgHsListPanel view={catalog.view} page={pages.all} selection={selection} />
+          ? <FrCnPanel rows={catalog.rows} selection={selection} />
+          : <SgHsListPanel view={catalog.view} selection={selection} />
       ) : <>
         {loading && <p role="status">확인된 완제품 정보와 공식 품명을 비교하고 있어요.</p>}
         {error && <p role="alert">{error}</p>}
         {!loading && (error || result?.unavailable || result?.imports_unavailable) &&
           <button type="button" className={styles.evidence_toggle} onClick={compare} data-hs-retry>다시 시도</button>}
         {result && <>
-          <ComparisonResult result={result} selection={selection} page={pages.ai}
+          <ComparisonResult result={result} selection={selection}
             remaining_open={remaining_open} on_remaining={set_remaining_open} />
           <a href={source_url} target="_blank" rel="noreferrer">{country === "fr" ? "2026 EU CN 세부 설명" : "싱가포르 세관 공식 품목표"} ↗</a>
         </>}
       </>}
-      <CandidatePager total={view === "all" ? count : result?.rows.length ?? 0} page={pages[view]} change={change_page} />
     </>}
   </section>;
 }

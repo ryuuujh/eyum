@@ -32,7 +32,7 @@ export function CandidateChoice({ code, name, selection }: {
   </label>;
 }
 
-// 예전 초안에는 지금의 품목표에서 빠진 코드도 있을 수 있다. 다른 쪽의 후보와 혼동하지 않게 전체 목록으로 검사한다.
+// 예전 초안에는 지금의 품목표에서 빠진 코드도 있을 수 있다.
 export function MissingCandidates({ rows, selection }: { rows: { code: string }[]; selection?: CandidateSelection }) {
   if (!selection) return null;
   const missing = selection.notes.filter(note => !rows.some(row => row.code === note.code));
@@ -43,22 +43,4 @@ export function MissingCandidates({ rows, selection }: { rows: { code: string }[
       <CandidateChoice code={note.code} name={note.name} selection={selection} /> {note.name}
     </li>)}</ul>
   </details>;
-}
-
-const page_size = 5;
-
-export function candidate_page<T>(rows: T[], page: number) {
-  return rows.slice(page * page_size, (page + 1) * page_size);
-}
-
-export function CandidatePager({ total, page, change }: {
-  total: number; page: number; change: (page: number) => void;
-}) {
-  const pages = Math.ceil(total / page_size);
-  if (pages < 2) return null;
-  return <nav className={styles.hs_pager} aria-label="HS 후보 페이지">
-    <button type="button" data-hs-prev disabled={page === 0} onClick={() => change(page - 1)}>이전</button>
-    <span aria-live="polite" aria-atomic="true">{page + 1} / {pages}</span>
-    <button type="button" data-hs-next disabled={page + 1 >= pages} onClick={() => change(page + 1)}>다음</button>
-  </nav>;
 }

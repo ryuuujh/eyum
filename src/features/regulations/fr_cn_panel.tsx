@@ -1,5 +1,5 @@
 import type { FrCnRow } from "./fr_cn_candidates";
-import { CandidateChoice, candidate_page, HsPanelToggle, type CandidateSelection, type HsToggleProps } from "./hs_candidate_controls";
+import { CandidateChoice, HsPanelToggle, type CandidateSelection, type HsToggleProps } from "./hs_candidate_controls";
 import styles from "./regulations.module.css";
 
 export async function request_fr_cn(hs6: string, signal: AbortSignal): Promise<FrCnRow[]> {
@@ -23,10 +23,9 @@ export function FrCnSummary({ rows, hs6, failed, retry, ...toggle }: {
   </div>;
 }
 
-export function FrCnPanel({ rows: candidates, page, selection }: {
-  rows: FrCnRow[]; page: number; selection?: CandidateSelection;
+export function FrCnPanel({ rows, selection }: {
+  rows: FrCnRow[]; selection?: CandidateSelection;
 }) {
-  const rows = candidate_page(candidates, page);
   const has_ko = rows.some(row => row.ko);
   return <>
       {has_ko && <p className={styles.sg_hs_ko_note}><strong>한국어 참고 번역</strong> · 품목을 확인할 때는 영문 원문을 기준으로 보세요.</p>}

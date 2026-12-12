@@ -43,7 +43,7 @@ export function GET(request: Request) {
   });
   const hs6 = searchParams.get('hs6');
   const fr = pathname.endsWith('/fr_cn_candidates');
-  const rows = Array.from({ length: hs6 === '190191' ? 11 : fr ? 5 : 10 }, (_, i) => ({
+  const rows = Array.from({ length: hs6 === '190191' ? 23 : fr ? 5 : 10 }, (_, i) => ({
     code: hs6 + String(i + 1).padStart(2, '0'), unit: 'KGM',
     description: 'Test food preparation No. ' + (i + 1),
     ko: '시험용 조제 식료품 ' + (i + 1), short_name: '시험 조제품 ' + String(i + 1).padStart(2, '0'),

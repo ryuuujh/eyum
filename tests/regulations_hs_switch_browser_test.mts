@@ -13,6 +13,7 @@ const toggle = '#sg_hs_list_toggle';
 const all = '[data-hs-view="all"]';
 const ai = '[data-hs-view="ai"]';
 const result = '[data-hs-result]';
+const remaining = '[data-hs-remaining]';
 const choice = 'input[type="checkbox"][aria-label$="검토 후보로 선택"]';
 type Browser = Awaited<ReturnType<typeof launch_browser>>;
 
@@ -63,26 +64,41 @@ async function resolve_ai(b: Browser, ordered: string[], priority = ordered.leng
   const rows = ordered.map((code, index) => ({
     code, status: index < priority ? '우선 검토' : '추가 확인 필요', official: 'Test preparation ' + code,
     short_name: '시험 조제품 ' + code.slice(6), reason: '품목표 대조 ' + code,
-    ingredient: null, evidence: null, composition_check: '안내된 제품 규격과 구성 조건을 확인하세요.',
+    ingredient: null, evidence: null, composition_check: code + '의 제품 규격과 구성 조건을 확인하세요.',
   }));
   await b.evaluate(`hs_resolve.shift()(${JSON.stringify({ rows, unavailable: false })}, ${status});
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));`);
 }
-async function check_page(b: Browser, mode: 'all' | 'ai', expected: string[], checked: string[]) {
+async function check_rows(b: Browser, mode: 'all' | 'ai', expected: string[], checked: string[], expanded?: boolean) {
   const section = mode === 'all' ? 'table' : result;
-  const state = await b.evaluate<{ labels: string[]; checked: string[]; tables: number; results: number; overflow: number }>(`
+  const state = await b.evaluate<{
+    labels: string[]; checked: string[]; comparison: string[][];
+    tables: number; results: number; overflow: number; paging: number; expanded?: boolean;
+  }>(`
     const panel = document.querySelector('${panel}');
     const choices = [...panel.querySelectorAll('${section} ${choice}')].filter(e => e.checkVisibility());
     const labels = inputs => inputs.map(e => e.getAttribute('aria-label').split(' ')[0]);
-    return { labels: labels(choices), checked: labels(choices.filter(e => e.checked)),
+    const comparison = '${mode}' === 'ai' ? choices.map(e => {
+      const row = e.closest('li');
+      return [...row.querySelectorAll('p, ul > li')].filter(el => el.checkVisibility()).map(el => el.innerText);
+    }) : [];
+    return { labels: labels(choices), checked: labels(choices.filter(e => e.checked)), comparison,
+      paging: panel.querySelectorAll('select, [data-hs-page-size], [data-hs-next], [data-hs-prev], [aria-label="HS 후보 페이지"]').length,
+      expanded: panel.querySelector('${remaining}')?.closest('details')?.open,
       tables: panel.querySelectorAll('table').length, results: panel.querySelectorAll('${result}').length,
       overflow: Math.max(panel.scrollWidth - panel.clientWidth, document.documentElement.scrollWidth - innerWidth) };`);
   assert.deepEqual(state.labels, expected.map(displayed));
+  if (mode === 'ai') {
+    assert.deepEqual(state.comparison, expected.map(code => ['품목표 대조 ' + code, code + '의 제품 규격과 구성 조건을 확인하세요.']));
+  }
+  assert.equal(state.paging, 0, '표시 개수와 쪽 이동 조작이 없다');
+  assert.equal(state.expanded, expanded, '나머지 후보 접힘·펼침');
   assert.deepEqual(state.checked, expected.filter(c => checked.includes(c)).map(displayed));
   assert.equal(state.tables, mode === 'all' ? 1 : 0);
   assert.equal(state.results, mode === 'ai' ? 1 : 0);
   assert.ok(state.overflow <= 1, `${mode} 가로 넘침 ${state.overflow}px`);
 }
+
 async function capture(b: Browser, name: string) {
   const dir = process.env.REG_HS_SCREENSHOTS;
   if (!dir) return;
@@ -104,75 +120,81 @@ async function capture(b: Browser, name: string) {
 const pick = (b: Browser, code: string) => click(b, `${panel} input[aria-label="${displayed(code)} 검토 후보로 선택"]`);
 
 for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [390, 'sg', 9693], [390, 'fr', 9694]] as const) {
-  test(`${country} ${width} ● 조회·AI 전환, 비교 중 이동, 5행씩 선택·접기·재열기에도 POST 한 번`, { skip, timeout: 120000 }, async () => {
-    const b = await launch_browser(port);
-    try {
-      await open(b, country, width);
-      const list = codes(country === 'sg' ? 10 : 5);
-      const priority = country === 'sg' ? 1 : 2;
-      const reversed = list.toReversed();
-      const selected = [list[0], reversed[priority]];
-      await click(b, toggle);
-      await check_page(b, 'all', list.slice(0, 5), []);
-      await pick(b, list[0]);
-      if (list.length > 5) await click(b, '[data-hs-next]');
-      const last = list.slice(-5);
-      await check_page(b, 'all', last, selected.slice(0, 1));
-      assert.equal(await b.evaluate('return hs_calls.length;'), 0);
-      await view(b, ai);
-      await b.until('hs_calls.length > 0');
-      await view(b, all);
-      await view(b, ai);
-      await reopen(b);
-      await view(b, all);
-      await resolve_ai(b, reversed, priority);
-      await check_page(b, 'all', last, selected.slice(0, 1));
-      await view(b, ai);
-      await b.until(`document.querySelector('${result}')`, 5000);
-      await check_page(b, 'ai', reversed.slice(0, priority), []);
-      await capture(b, country + '-' + width + '-ai');
-      await click(b, '[data-hs-remaining]');
-      await pick(b, selected[1]);
-      await view(b, all);
-      await view(b, ai);
-      await reopen(b);
-      assert.equal(await b.evaluate("return document.querySelector('[data-hs-remaining]').closest('details').open;"), true);
-      await check_page(b, 'ai', reversed.slice(0, 5), selected);
-      if (list.length > 5) await click(b, '[data-hs-next]');
-      await reopen(b);
-      await check_page(b, 'ai', reversed.slice(-5), selected);
-      await view(b, all);
-      await check_page(b, 'all', last, selected);
-      await capture(b, country + '-' + width + '-all');
-      await reopen(b);
-      await check_page(b, 'all', last, selected);
-      if (list.length > 5) await click(b, '[data-hs-prev]');
-      await check_page(b, 'all', list.slice(0, 5), selected);
-      await view(b, ai);
-      await check_page(b, 'ai', reversed.slice(-5), selected);
-      if (list.length > 5) await click(b, '[data-hs-prev]');
-      await check_page(b, 'ai', reversed.slice(0, 5), selected);
-      assert.deepEqual(await b.evaluate('return hs_calls;'), [{ method: 'POST', country, product_code: 'demo-tteokbokki', hs6: '190190' }]);
-      // 전체 후보에서 고른 코드와 AI에서 고른 코드가 모두 동일한 품명 기준(short_name)으로 보인다.
-      await click(b, '#step_tab_result');
-      await b.until("document.querySelector('#step_tab_result').getAttribute('aria-selected') === 'true'");
-      const saved = await b.evaluate(`const header = [...document.querySelectorAll('details summary')].find(el => el.innerText.includes('검토 중인 HS 후보'));
-        return [...header.closest('details').querySelectorAll('li')].map(li => li.textContent.trim());`);
-      assert.deepEqual(saved, selected.map(code => displayed(code) + ' 시험 조제품 ' + code.slice(6)));
-    } finally { b.close(); }
-  });
+  for (const many of [false, true]) {
+    const hs6 = many ? '190191' : '190190';
+    const list = codes(many ? 23 : country === 'sg' ? 10 : 5, hs6);
+    // 23개인 경우 우선·나머지 각각 10개를 넘어도 어느 쪽도 잘리지 않아야 한다.
+    const priority = many ? 12 : country === 'sg' ? 1 : 2;
+    const reversed = list.toReversed();
+    const first = reversed.slice(0, priority);
+    const selected = [many ? reversed[0] : list[0], reversed[priority]];
+    const name = country + '-' + width + (many ? '-23' : '');
+
+    test(`${country} ${width} ● ${list.length}개 전량 조회·AI 우선 ${priority}개, 전환·재열기·③ 선택 유지와 POST 한 번`, { skip, timeout: 120000 }, async () => {
+      const b = await launch_browser(many ? port - 10 : port);
+      try {
+        await open(b, country, width);
+        if (many) await switch_product(b);
+        else await click(b, toggle);
+        await check_rows(b, 'all', list, []);
+        await pick(b, selected[0]);
+        assert.equal(await b.evaluate('return hs_calls.length;'), 0);
+
+        // 응답 대기 중 보기를 바꾸고 접었다가 열어도 새 요청을 보내거나 결과가 보기를 바꾸지 않는다.
+        await view(b, ai);
+        await b.until('hs_calls.length > 0');
+        await view(b, all);
+        await view(b, ai);
+        await reopen(b);
+        await view(b, all);
+        await check_rows(b, 'all', list, [selected[0]]);
+        assert.equal(await b.evaluate('return hs_calls.length;'), 1);
+        await resolve_ai(b, reversed, priority);
+        await check_rows(b, 'all', list, [selected[0]]);
+        await view(b, ai);
+        await b.until(`document.querySelector('${result}')`, 5000);
+        await check_rows(b, 'ai', first, [selected[0]], false);
+        await capture(b, name + '-ai');
+        await click(b, remaining);
+        await check_rows(b, 'ai', reversed, [selected[0]], true);
+        await pick(b, selected[1]);
+        await view(b, all);
+        await reopen(b);
+        await check_rows(b, 'all', list, selected);
+        await capture(b, name + '-all');
+        await view(b, ai);
+        await reopen(b);
+        await check_rows(b, 'ai', reversed, selected, true);
+        await capture(b, name + '-expanded');
+        await click(b, remaining);
+        await check_rows(b, 'ai', first, selected, false);
+        await view(b, all);
+        await check_rows(b, 'all', list, selected);
+        await view(b, ai);
+        await reopen(b);
+        await check_rows(b, 'ai', first, selected, false);
+        assert.deepEqual(await b.evaluate('return hs_calls;'), [
+          { method: 'POST', country, product_code: many ? 'hs-many' : 'demo-tteokbokki', hs6 },
+        ]);
+
+        // 나머지가 닫혀 있어도 조회·AI에서 각각 고른 코드와 짧은 품명이 ③에 함께 표시된다.
+        await click(b, '#step_tab_result');
+        await b.until("document.querySelector('#step_tab_result').getAttribute('aria-selected') === 'true'");
+        const saved = await b.evaluate(`const header = [...document.querySelectorAll('details summary')].find(el => el.innerText.includes('검토 중인 HS 후보'));
+          return [...header.closest('details').querySelectorAll('li')].map(li => li.textContent.trim());`);
+        assert.deepEqual(saved, selected.map(code => displayed(code) + ' 시험 조제품 ' + code.slice(6)));
+      } finally { b.close(); }
+    });
+  }
 }
-test('프랑스 ● 오류로 끝난 요청은 재시도로만 갱신, 우선 후보와 나머지 합쳐 5·5·1행', { skip, timeout: 120000 }, async () => {
+
+test('프랑스 ● 오류는 직접 재시도로만 갱신, 우선 후보 0개여도 23개는 기본 접힘', { skip, timeout: 120000 }, async () => {
   const b = await launch_browser(9695);
   try {
     await open(b, 'fr', 1280);
     await switch_product(b);
-    const list = codes(11, '190191');
-    await check_page(b, 'all', list.slice(0, 5), []);
-    await click(b, '[data-hs-next]');
-    await click(b, '[data-hs-next]');
-    await check_page(b, 'all', list.slice(10), []);
-    await pick(b, list[10]);
+    const list = codes(23, '190191');
+    await pick(b, list[0]);
     await view(b, ai);
     await resolve_ai(b, [], 0, 503);
     await b.until("document.querySelector('[data-hs-retry]')");
@@ -181,16 +203,14 @@ test('프랑스 ● 오류로 끝난 요청은 재시도로만 갱신, 우선 �
     await reopen(b);
     assert.equal(await b.evaluate('return hs_calls.length;'), 1);
     await click(b, '[data-hs-retry]');
-    await resolve_ai(b, list, 2);
-    await check_page(b, 'ai', list.slice(0, 2), []);
-    await click(b, '[data-hs-remaining]');
-    await check_page(b, 'ai', list.slice(0, 5), []);
-    await click(b, '[data-hs-next]');
-    await check_page(b, 'ai', list.slice(5, 10), []);
-    await click(b, '[data-hs-next]');
-    await check_page(b, 'ai', list.slice(10), [list[10]]);
     await view(b, all);
-    await check_page(b, 'all', list.slice(10), [list[10]]);
+    await view(b, ai);
+    await resolve_ai(b, list, 0);
+    await check_rows(b, 'ai', [], [], false);
+    await click(b, remaining);
+    await check_rows(b, 'ai', list, [list[0]], true);
+    await view(b, all);
+    await check_rows(b, 'all', list, [list[0]]);
     assert.equal(await b.evaluate('return hs_calls.length;'), 2);
   } finally { b.close(); }
 });
@@ -203,13 +223,13 @@ test('싱가포르 ● A 선택 및 응답 대기 중 B로 바꾸면 늦은 A �
     await pick(b, '19019001');
     await view(b, ai);
     await switch_product(b);
-    const list = codes(11, '190191');
-    await check_page(b, 'all', list.slice(0, 5), []);
+    const list = codes(23, '190191');
+    await check_rows(b, 'all', list, []);
     await view(b, ai);
     await resolve_ai(b, codes(10)); // A의 응답을 먼저 풀어도 B에는 표시되지 않는다.
     assert.equal(await b.evaluate(`return document.querySelector('${result}') === null;`), true);
     await resolve_ai(b, list);
-    await check_page(b, 'ai', list.slice(0, 5), []);
+    await check_rows(b, 'ai', list, []);
     assert.deepEqual(await b.evaluate('return hs_calls.map(c => c.product_code);'), ['demo-tteokbokki', 'hs-many']);
   } finally { b.close(); }
 });

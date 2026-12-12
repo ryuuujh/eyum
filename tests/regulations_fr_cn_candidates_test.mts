@@ -43,7 +43,7 @@ test('190190의 다섯 코드와 공식 품명, 서로 다른 Other의 설명이
   const html = render(true);
   assert.match(html, /공식 영문 품명/);
   assert.equal((html.match(/scope="row"/g) ?? []).length, 5);
-  assert.doesNotMatch(html, /data-hs-next|data-hs-prev/);
+  assert.doesNotMatch(html, /data-hs-next|data-hs-prev|data-hs-page-size|HS 후보 표시 개수/);
   for (const row of rows) assert.ok(html.includes(row.code.replace(/^(....)(..)(..)$/, '$1.$2.$3')));
 });
 
@@ -62,7 +62,7 @@ test('미등록·매칭 없음·자료 오류를 구분하고 재시도와 펼�
 
 test('190190 다섯 행의 한국어와 영문을 같은 행에 표시하고 Other 두 품목군을 구분', async () => {
   const rows = await lookup_fr_cn('190190', read);
-  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows, page: 0 }));
+  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows }));
   const cells = [...html.matchAll(/<tr><th scope="row"[^>]*>(.*?)<\/th><td[^>]*><div lang="ko"[^>]*><span>(.*?)<\/span><div[^>]*>세부 설명 · (.*?)<\/div><\/div><\/td><td[^>]*><span lang="en">(.*?)<\/span>/g)];
   assert.deepEqual(cells.map(cell => cell[1].replaceAll('.', '')), rows.map(row => row.code));
   assert.match(cells[0][2], /90% 이상/);
@@ -87,7 +87,7 @@ test('품명이나 세부 설명이 달라진 행은 번역을 숨기고 대조�
     assert.equal(rows.filter(row => row.ko).length, 4);
   }
   const rows = await lookup_fr_cn('010121', read);
-  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows, page: 0 }));
+  const html = renderToStaticMarkup(createElement(FrCnPanel, { rows }));
   assert.match(html, /공식 영문 품명/);
   assert.doesNotMatch(html, /한국어 번역|한국어 참고 번역/);
 });

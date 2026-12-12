@@ -1,7 +1,7 @@
 "use client";
 
 import type { SgHsRow } from "./sg_hs_lookup";
-import { CandidateChoice, candidate_page, HsPanelToggle, type CandidateSelection, type HsToggleProps } from "./hs_candidate_controls";
+import { CandidateChoice, HsPanelToggle, type CandidateSelection, type HsToggleProps } from "./hs_candidate_controls";
 import { format_sg_code, type SgHsView } from "./sg_hs_view";
 import styles from "./regulations.module.css";
 
@@ -55,11 +55,11 @@ export function SgHsSummary({ view, retry, has_panel, ...toggle }: {
   </div>;
 }
 
-export function SgHsListPanel({ view, page, selection }: {
-  view: SgHsView; page: number; selection?: CandidateSelection;
+export function SgHsListPanel({ view, selection }: {
+  view: SgHsView; selection?: CandidateSelection;
 }) {
   if (view.kind !== "list") return null;
-  const rows = candidate_page(view.candidates, page);
+  const rows = view.candidates;
   const has_ko = rows.some((row) => row.ko);
   return <>
       {has_ko && <KoNote />}
