@@ -20,26 +20,33 @@ export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signat
 /** page: 원본 PDF의 몇 쪽에 있던 블록인지 (AI가 원본 파일을 직접 읽어 번역할 때만 채움). 번역본 화면에 '2쪽' 구분선을 그리는 데 쓴다
  *  (2026-12-05 담당자 요청: 그림으로 된 쪽이 번역본 어디서부터인지 보이게). 내보낸 Word·PDF에는 넣지 않는다 */
 /** space_before: 이 칸 위에 띄운 빈 줄 수 (칸 사이를 눌러 Enter로 늘리고 Backspace로 줄인다, 2026-12-10 담당자 요청). 번역문 글자와 따로 저장해 대조·재번역에 섞이지 않는다
- *  page_break_before: 이 칸부터 다음 쪽 (2026-12-10 칸 사이 Ctrl+Enter → 2026-12-11 Ctrl+Enter는 빼고 원본 쪽이 바뀌는 곳에 자동, 칸 사이 Backspace로 뺌). Word는 쪽 나누기, PDF는 다음 쪽에서 시작. 새 쪽 맨 위라 띄운 빈 줄은 내보낼 때 넣지 않는다 */
+ *  page_break_before: 이 칸부터 다음 쪽 (2026-12-10 칸 사이 Ctrl+Enter → 2026-12-11 Ctrl+Enter는 빼고 원본 쪽이 바뀌는 곳에 자동 → 2026-12-12 자동도 뺌: 빈 줄이 쪽 끝을 넘을 때만 생김, 칸 사이 Backspace로 뺌). Word는 쪽 나누기, PDF는 다음 쪽에서 시작. 새 쪽 맨 위라 띄운 빈 줄은 내보낼 때 넣지 않는다 */
 /** frame: 원본에서 테두리 상자로 둘러싸인 칸 묶음 번호 (이어진 칸이 같은 번호면 한 상자, 2026-12-11 담당자 요청). frame_fill: 그 상자 바탕이 회색 */
 export type DocBlock =
-  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; space_before?: number; page_break_before?: boolean; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
-  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
+  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
+  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
 
 /**
- * 원본 쪽이 바뀌는 칸에 쪽 나누기를 넣는다 (2026-12-11 담당자 요청 — 번역본도 원본과 같은 자리에서 쪽이 바뀌게).
- * 쪽 번호(page)가 있는 칸만 보고, 앞에서 본 가장 큰 쪽보다 큰 쪽이 처음 나오는 칸에만 넣는다 (AI가 쪽 번호를 오락가락 줘도 쪽 나누기가 줄줄이 생기지 않게).
- * 첫 칸은 이미 첫 쪽 맨 위라 넣지 않는다. 쪽 번호가 없는 번역(읽어 낸 글자로 번역·사진)은 그대로. 담당자는 칸 사이 Backspace로 뺄 수 있다
+ * 원본 쪽에 맞춰 자동으로 넣었던 쪽 나누기를 뺀다 (2026-12-12 담당자 요청 — 번역문은 이어지게, 원본이 쪽을 바꾼 자리에서 번역문도 쪽을 바꿀 필요 없음.
+ * 2026-12-11에는 원본 쪽이 바뀌는 첫 칸에 자동으로 넣었으나, 번역문이 원본 한 쪽보다 길면 넘친 몇 줄 뒤가 빈 채로 다음 쪽이 됐다).
+ * 자동으로 넣던 자리(쪽 번호가 앞에서 본 가장 큰 쪽보다 큰 첫 칸)의 쪽 나누기만 빼고, 담당자가 넣은 것(break_by_hand, 또는 선 위에 빈 줄을 남긴 것)과
+ * 다른 자리의 쪽 나누기는 그대로 둔다. 바뀐 것이 없으면 받은 배열을 그대로 돌려준다
  */
-export function break_at_source_pages(blocks: DocBlock[]): DocBlock[] {
+export function drop_source_page_breaks(blocks: DocBlock[]): DocBlock[] {
   let top = 0;
-  return blocks.map((block, index) => {
+  let changed = false;
+  const out = blocks.map((block, index) => {
     const page = block.page;
     if (!page) return block;
     const starts = index > 0 && top > 0 && page > top;
     top = Math.max(top, page);
-    return starts && !block.page_break_before ? { ...block, page_break_before: true } : block;
+    if (!starts || !block.page_break_before || block.break_by_hand || block.space_above_break) return block;
+    changed = true;
+    const rest = { ...block };
+    delete rest.page_break_before;
+    return rest;
   });
+  return changed ? out : blocks;
 }
 
 /**
@@ -132,11 +139,41 @@ export function pick_fill_scale(fits: (scale: number) => boolean, max: number) {
   return Math.floor(low * 100) / 100;
 }
 
+/**
+ * 두 언어로 나란히 찍힌 같은 줄을 한 칸으로 합친다 (2026-12-12 담당자 지적 — 베트남어 제목 'PHIẾU KẾT QUẢ KIỂM NGHIỆM' 아래 영어 'TEST REPORT'가 있는 원본에서
+ * 번역문에 'TEST REPORT'가 두 번 나옴). AI는 두 줄에 같은 번역을 주므로, 이어진 글 줄(제목·소제목·문단) 둘의 번역이 같고 원문은 다르면 앞 칸만 남기고
+ * 원문은 두 줄로 이어 붙인다 — 원문 대조에는 두 줄이 모두 남는다. 긴 문장(80자 초과)·글자가 없는 값·그림이 붙은 칸·쪽이나 상자가 갈리는 칸은 그대로 둔다
+ */
+export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
+  const key = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const text_kind = (block: DocBlock) => block.kind === "title" || block.kind === "heading" || block.kind === "paragraph";
+  const out: DocBlock[] = [];
+  for (const block of blocks) {
+    const before = out[out.length - 1];
+    if (
+      before && before.kind !== "table" && block.kind !== "table" && text_kind(before) && text_kind(block) &&
+      key(block.target).length > 0 && key(block.target).length <= 80 && /\p{L}/u.test(block.target) &&
+      key(before.target) === key(block.target) && key(before.source) !== key(block.source) &&
+      !block.image && !before.image && !block.page_break_before && before.frame === block.frame && before.page === block.page
+    ) {
+      out[out.length - 1] = { ...before, source: `${before.source}\n${block.source}` };
+      continue;
+    }
+    out.push(block);
+  }
+  return out.length === blocks.length ? blocks : out;
+}
+
 /** 칸 위 빈 줄 수 (0~space_lines_max, 이상한 값은 0) */
 export const space_lines_max = 30;
 /** 이 칸 앞에서 쪽을 나누는지 (첫 칸은 이미 첫 쪽 맨 위라 나누지 않는다) */
 export function breaks_before(blocks: DocBlock[], index: number) {
   return index > 0 && blocks[index]?.page_break_before === true;
+}
+/** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (쪽 나누기가 없으면 0) */
+export function lines_above_break(block: DocBlock) {
+  const value = block.space_above_break;
+  return block.page_break_before === true && typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(space_lines_max, Math.round(value))) : 0;
 }
 export function space_lines(block: DocBlock) {
   const value = block.space_before;
@@ -281,14 +318,15 @@ export function text_align_of(block: DocBlock): "left" | "center" | "right" | nu
 export const title_pt_max = 20;
 export const heading_pt_max = 14;
 
-/** 저장된 글자 크기(pt). 이상한 값은 없는 것으로. 제목·소제목은 상한까지 */
+/** 저장된 글자 크기(pt). 이상한 값은 없는 것으로. 제목은 20pt, 그 밖의 줄은 14pt까지 */
 export function font_pt_of(block: DocBlock): number | null {
   if (block.kind === "signature") return null;
   const pt = block.font_pt;
   if (!(typeof pt === "number" && Number.isFinite(pt) && pt >= 6 && pt <= 30)) return null;
   if (block.kind === "title") return Math.min(pt, title_pt_max);
-  if (block.kind === "heading") return Math.min(pt, heading_pt_max);
-  return pt;
+  // 소제목과 그 밖의 줄(문단·글머리표 등)도 같은 상한: 원본 머리글(기관 이름 등)이 본문의 두세 배 크기면 문단으로 읽힌 줄이 30pt 가까이 커졌다
+  // (2026-12-12 담당자 지적 — 'NATIONAL INSTITUTE FOR FOOD CONTROL'이 제목보다 크게 두 줄로 나옴). 제목(20pt)보다 큰 줄이 없게
+  return Math.min(pt, heading_pt_max);
 }
 /** 번역문 본문 글자 크기(pt) — 편집 화면 A4 종이·PDF 본문과 같다. font_pt는 이 크기에 대한 비율로 화면에 그린다 */
 export const body_pt = 9.5;
@@ -433,6 +471,33 @@ const print_gap_mm = 1.41;
  * (2026-12-10 담당자 지적 — 편집 화면은 칸 사이가 넓어 그림이 줄 사이에 들어갔는데 PDF는 좁아 글자에 겹쳤다).
  * 빈 줄은 보통 빈 줄과 같아 화면·PDF·Word에 똑같이 나오고, 그림을 옮겨도 글이 따라 움직이지 않는다(그림이 자리를 차지하면 옮길 때 글이 같이 움직였음)
  */
+/**
+ * 이 칸의 떠 있는 그림(서명·직인)이 칸 위로 올라간 높이를 빈 줄 수로 (없으면 0).
+ * 칸 앞에 쪽 나누기가 생길 때 새 쪽 맨 위에 이만큼 빈 줄을 둔다 — 안 그러면 그림 윗부분이 쪽 위로 넘어가 앞쪽 끝에 잘려 보였다 (2026-12-12 담당자 지적)
+ */
+export function image_lines_above(block: DocBlock): number {
+  const image = block_image_of(block);
+  if (!image || image.position !== "free") return 0;
+  const above = -image_offset(image).y;
+  return above > 0.5 ? Math.min(space_lines_max, Math.ceil(above / print_line_mm)) : 0;
+}
+
+/**
+ * 쪽 나누기 바로 아래 칸의 떠 있는 그림이 칸 위로 올라가 있으면, 새 쪽 맨 위 빈 줄을 그 높이 이상으로 맞춘 칸 목록 (바뀔 것이 없으면 그대로).
+ * PDF·Word·미리보기·쪽 계산이 모두 이 목록으로 그려, 그림이 쪽 위로 넘어가 앞쪽 끝에 잘려 보이지 않게 한다 (2026-12-12 담당자 지적). 저장된 값은 바꾸지 않는다
+ */
+export function with_break_image_room(blocks: DocBlock[]): DocBlock[] {
+  let changed = false;
+  const next = blocks.map((block, index) => {
+    if (!breaks_before(blocks, index)) return block;
+    const room = image_lines_above(block);
+    if (room <= space_lines(block)) return block;
+    changed = true;
+    return { ...block, space_before: room };
+  });
+  return changed ? next : blocks;
+}
+
 export function with_free_image_space(blocks: DocBlock[], ids: Set<string>): DocBlock[] {
   const need = new Map<number, number>();
   blocks.forEach((block, index) => {
@@ -1412,7 +1477,12 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
   if (target.includes(unclear_mark) || source.includes(unclear_mark)) issues.push({ kind: "unclear", message: "원문 확인 필요 표시가 있습니다", key: "unclear" });
   const aside = set_aside_unsure(ordered_tokens(source, true), ordered_tokens(target, true));
   const s_all = aside.source;
-  const t_all = aside.target;
+  // 베트남어 줄임말 KPH(Không phát hiện = 불검출)를 번역에서 ND로 옮긴 것은 맞는 번역이다 (2026-12-12 담당자 지적 — 'Ghi chú: KPH - Không phát hiện' →
+  // 'Note: ND - Not detected'가 'ND → (지우기)' 빨강으로 떴음: KPH는 검출 표기 목록에 없어 번역의 ND가 원문에 없는 것으로 보였다).
+  // 원문의 KPH 수만큼, 원문보다 많은 번역의 ND·N.D.는 세지 않는다. KPH를 그대로 두거나 'Not detected'로 푼 번역은 전처럼 경고 없음
+  const nd_like = (token: Token) => token.kind === "detection" && (token.value === "ND" || token.value === "N.D.");
+  let kph_room = Math.min((source.match(/(?<![\p{L}\p{N}])KPH(?![\p{L}\p{N}])/gu) ?? []).length, Math.max(0, aside.target.filter(nd_like).length - s_all.filter(nd_like).length));
+  const t_all = aside.target.filter((token) => !(kph_room > 0 && nd_like(token) && kph_room-- > 0));
   // 시험명을 결과로 옮긴 것만이면 '시험명 직접 확인', 그 밖은 '부정 범위 직접 확인'
   const name_only = aside.unsure.length > 0 && aside.unsure.every((item) => item.reason === "test_name");
   if (aside.unsure.length) issues.push({ kind: "pair_check", message: name_only ? "시험명 직접 확인" : "부정 범위 직접 확인", key: `${name_only ? "name_check" : "neg_check"}:${aside.unsure.map((item) => `${item.side}:${item.token.value}`).join(",")}` });

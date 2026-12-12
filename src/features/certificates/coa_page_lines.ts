@@ -109,7 +109,11 @@ async function measure(blocks: DocBlock[], lang: string): Promise<PageCut[]> {
     const space = wrap.element.querySelector(":scope > .space_lines");
     const in_space = !!space && cut.y < space.getBoundingClientRect().bottom - origin - 0.5;
     const base = { id: wrap.id, forced: cut.forced, page: index + 2, in_space };
-    if (cut.forced || cut.y <= wrap.top + 1) return [{ ...base, at_start: true, row: null, frac: 0 }];
+    // 칸 글이 시작하는 자리: 칸 위 빈 줄(.space_lines)은 편집창에서 칸 밖(칸 사이)에 있으므로 뺀다.
+    // 빈 줄 안에서 쪽이 넘어가면 그 칸은 통째로 다음 쪽 — 선은 칸 앞에 (2026-12-12 담당자 지적: 빈 줄 높이까지 칸 높이로 쳐서 선이 글 아래에 그려졌고,
+    // 편집창에서는 서명 줄이 1쪽 끝에 있는 것처럼 보였는데 PDF에서는 2쪽이었다)
+    const text_top = space ? Math.max(wrap.top, space.getBoundingClientRect().bottom - origin) : wrap.top;
+    if (cut.forced || cut.y <= text_top + 1) return [{ ...base, at_start: true, row: null, frac: 0 }];
     const table = wrap.element.querySelector("table");
     if (table) {
       const rows = Array.from(table.rows);
@@ -117,8 +121,8 @@ async function measure(blocks: DocBlock[], lang: string): Promise<PageCut[]> {
       if (row === 0) return [{ ...base, at_start: true, row: null, frac: 0 }];
       if (row > 0) return [{ ...base, at_start: false, row, frac: 0 }];
     }
-    const height = Math.max(1, wrap.bottom - wrap.top);
-    return [{ ...base, at_start: false, row: null, frac: (cut.y - wrap.top) / height }];
+    const height = Math.max(1, wrap.bottom - text_top);
+    return [{ ...base, at_start: false, row: null, frac: (cut.y - text_top) / height }];
   });
 }
 

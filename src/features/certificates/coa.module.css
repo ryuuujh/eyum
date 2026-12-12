@@ -1305,13 +1305,14 @@
 
 /* 쪽 나누기가 있는 칸 사이: 표시 줄은 아래에 두고, 그 위에 커서가 서는 한 줄 자리(+ 빈 줄)를 둔다
    (2026-12-10 담당자 요청 — 앞 문장과 쪽 나누기 선 사이가 좁아 눌러도 커서가 안 섰음) */
+/* 선 위의 빈 줄(--space_above): Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때 앞 줄들을 그대로 둔 것 — 앞쪽의 남은 빈자리 (2026-12-12) */
 .space_gap[data-break] {
-  height: calc(var(--space_lines, 0) * 1.5em + 2.9em);
+  height: calc((var(--space_lines, 0) + var(--space_above, 0)) * 1.5em + 2.9em);
 }
 
 /* 쪽 나누기 선은 칸 사이 위쪽에, 커서와 빈 줄은 선 아래(새 쪽 맨 위)에 (2026-12-11 담당자 요청 — 선 아래를 눌러 Enter로 내리기) */
 .space_gap[data-break] .page_break_mark {
-  top: .8em;
+  top: calc(var(--space_above, 0) * 1.5em + .8em);
   bottom: auto;
 }
 
@@ -1321,7 +1322,7 @@
 }
 
 .space_gap[data-rule][data-break] {
-  height: calc(var(--space_lines, 0) * 1.5em + 3.9em);
+  height: calc((var(--space_lines, 0) + var(--space_above, 0)) * 1.5em + 3.9em);
 }
 
 .rule_mark {
@@ -1343,7 +1344,7 @@
 }
 
 .space_gap[data-rule][data-break] .page_break_mark {
-  top: .8em;
+  top: calc(var(--space_above, 0) * 1.5em + .8em);
   bottom: auto;
 }
 
@@ -1415,16 +1416,31 @@
 
 /* 바탕·테두리 색은 넣지 않는다 (2026-12-10 담당자 요청 — 초록 띠가 보였음). 누르면 커서만 */
 
+/* 커서는 위·아래 글 칸의 한가운데에, 글 칸 사이 틈(1em)보다 조금 짧게 — 전에는 위 칸 쪽으로 올라가 위 칸 테두리에 걸쳤다 (2026-12-12 담당자 요청).
+   가운데 = 칸 사이 여백(.35em)의 절반만큼 위. 왼쪽은 글 칸의 글 시작 자리(칸 여백 .4em + 글 칸 여백 .25em + 테두리 2px) */
 .space_caret {
   display: none;
   position: absolute;
-  bottom: -.1em;
-  left: .55em;
+  bottom: -.275em;
+  left: calc(.65em + 2px);
   z-index: 1;
   width: 1px;
-  height: 1.15em;
+  height: .9em;
   background: var(--color_text);
   animation: space_blink 1s steps(1) infinite;
+}
+
+/* 맨 아래 빈 곳: 한 줄 높이의 누를 자리, 커서는 그 줄 가운데 (2026-12-12) */
+.space_tail {
+  height: 1.5em;
+}
+
+.space_tail::after {
+  inset: -.3em 0 -1.5em;
+}
+
+.space_tail .space_caret {
+  bottom: .3em;
 }
 
 .space_gap:focus .space_caret {
@@ -1577,7 +1593,8 @@
   cursor: pointer;
 }
 
-/* [자세히]·[닫기]는 표시 색(빨강·주황)과 상관없이 진한 회색 하나로 (2026-12-09 담당자 요청): 색은 상태, 회색 밑줄은 누르는 곳 */
+/* [자세히]·[닫기]는 표시 색(빨강·주황)과 상관없이 진한 회색 하나로 (2026-12-09 담당자 요청): 색은 상태, 회색 밑줄은 누르는 곳.
+   칸 아래 표시의 [자세히]도 같은 회색 (2026-12-12 담당자 요청 — 위 대조 줄은 회색, 칸 아래는 주황·빨강으로 달랐음) */
 .issue_more {
   margin-left: .25em;
   color: #475569;
@@ -3373,11 +3390,6 @@
   color: #b45309;
 }
 
-/* 칸 아래 표시의 [자세히]·[닫기]는 그 표시 색(빨강·주황) 그대로, 위 대조 줄만 진한 회색 (2026-12-09 담당자 요청) */
-.issue_list .issue_more {
-  color: inherit;
-}
-
 /* 사람이 확인할 것만 있는 칸·자세히 창은 주황 테두리 (고칠 것이 있으면 빨강 그대로) */
 .edit_block[data-issue="amber"] {
   border-color: #f6d29a;
@@ -4105,10 +4117,7 @@
   background: #f6f9fc;
 }
 
-/* 지금 작업 중인 성적서: 왼쪽 초록 줄 + 아주 옅은 초록 바탕 */
-.archive .tb_group[data-current] > .tb_row:first-child {
-  background: color-mix(in srgb, var(--color_primary_tint) 45%, var(--color_surface));
-}
+/* 지금 작업 중인 성적서: 왼쪽 초록 줄과 '작업 중' 이름표만 (2026-12-12 담당자 요청 — 줄 바탕·'N건' 단추까지 초록이 네 군데라 과했음. 바탕은 다른 줄과 같게) */
 
 .archive .tb_name strong {
   font-size: .84375rem;
@@ -4678,7 +4687,7 @@ html:has(.dialog[open]) {
   font-weight: 500;
 }
 
-/* 번역본 'N건': 초록 알약 → 회색 테두리 단추 (펼쳤을 때만 초록) */
+/* 번역본 'N건': 초록 알약 → 회색 테두리 단추 */
 .archive .tb_count {
   padding: .1875rem .5rem;
   border-color: var(--color_border);
@@ -4696,10 +4705,11 @@ html:has(.dialog[open]) {
   border-color: var(--color_primary);
 }
 
+/* 펼친 'N건'도 초록 대신 조금 진한 회색 (2026-12-12 담당자 요청) */
 .archive .tb_count[aria-expanded="true"] {
-  border-color: var(--color_primary_border);
-  background: var(--color_primary_tint);
-  color: var(--color_primary);
+  border-color: #c5cfdc;
+  background: #eef2f6;
+  color: var(--color_text);
 }
 
 .archive .tb_none {
@@ -4864,6 +4874,13 @@ html:has(.dialog[open]) {
 .page .pane_head .preview_toggle,
 .page .pane_head .check_label {
   font-size: .75rem;
+}
+
+/* 미리보기의 [편집 화면]·[+ 서명·직인] (2026-12-12 담당자 요청): 두 단추 폭을 같게. [← 편집으로]는 옆 단추와 같은 흰 바탕 (같은 날 옅은 초록을 넣었다가 담당자 요청으로 뺌) */
+.page .pane_head .preview_toggle[data-back],
+.page .pane_head .preview_toggle[data-pair] {
+  min-width: 5.75rem;
+  justify-content: center;
 }
 
 /* ---------------- 2026-12-10 담당자: 번역본 칸 위 '고칠 곳·직접 확인' 줄 정돈 ----------------
@@ -5538,6 +5555,15 @@ html:has(.dialog[open]) {
   font-size: 9.5pt;
 }
 
+/* 크게 보기: 종이(.source_paper)가 이미 한 장 모양이므로, 안쪽 문서에는 크게 보기용 '가운데 종이' 규칙(폭·여백·그림자)을 다시 입히지 않는다
+   (2026-12-12 담당자 화면 — Word 원본을 크게 보면 종이 안에 좁은 종이가 하나 더 떠 보였음) */
+.pane[data-expanded] .doc.source_paper_doc {
+  width: auto;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* 이미지 창 미리보기: 올린 그림에서 서명·직인 부분만 끌어 고르기 (2026-12-11 담당자 요청) */
 .seal_crop {
   display: grid;
@@ -5658,19 +5684,23 @@ html:has(.dialog[open]) {
 
 .preview_grip {
   position: absolute;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--color_primary);
-  border-radius: 2px;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--color_primary);
+  border-radius: 1.5px;
   background: #fff;
 }
 
-.preview_grip[data-grip="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
-.preview_grip[data-grip="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
-.preview_grip[data-grip="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
-.preview_grip[data-grip="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
-.preview_grip[data-grip="e"] { top: calc(50% - 5px); right: -5px; cursor: ew-resize; }
-.preview_grip[data-grip="s"] { bottom: -5px; left: calc(50% - 5px); cursor: ns-resize; }
+/* 모서리 넷 + 변 가운데 넷, 테두리 선 위에 가운데가 오게 (2026-12-12 담당자 요청 — 더 작게, 치우치지 않게) */
+.preview_grip[data-grip="nw"] { top: -4px; left: -4px; cursor: nwse-resize; }
+.preview_grip[data-grip="ne"] { top: -4px; right: -4px; cursor: nesw-resize; }
+.preview_grip[data-grip="sw"] { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.preview_grip[data-grip="se"] { bottom: -4px; right: -4px; cursor: nwse-resize; }
+.preview_grip[data-grip="n"] { top: -4px; left: calc(50% - 3.5px); cursor: ns-resize; }
+.preview_grip[data-grip="s"] { bottom: -4px; left: calc(50% - 3.5px); cursor: ns-resize; }
+.preview_grip[data-grip="w"] { top: calc(50% - 3.5px); left: -4px; cursor: ew-resize; }
+.preview_grip[data-grip="e"] { top: calc(50% - 3.5px); right: -4px; cursor: ew-resize; }
 
 /* 편집 화면의 떠 있는 이미지는 보이기만 (옮기기는 PDF 미리보기에서). 아래 글을 누를 수 있게 통과 */
 .free_layer[data-static] {
@@ -5693,4 +5723,9 @@ html:has(.dialog[open]) {
   color: #1e7a3c;
   font-size: .75rem;
   font-weight: 700;
+}
+
+/* 이름표가 단추 맨 앞에 올 때(2026-12-12 — '✓ 서명·직인 N · PDF 미리보기')는 왼쪽 틈 없이 */
+.preview_toggle_more[data-has]:first-child {
+  margin-left: 0;
 }

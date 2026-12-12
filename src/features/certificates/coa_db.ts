@@ -81,6 +81,11 @@ function error_text(error: unknown, fallback: string) {
   if (/mime|not supported|invalid_mime_type/i.test(message)) return "이 파일 형식은 팀 보관함에 올릴 수 없습니다.";
   if (/exceeded the maximum|too large|payload too large/i.test(message) || String(db.statusCode ?? db.status ?? "") === "413") return "파일이 너무 큽니다. 20MB 이하 파일만 올릴 수 있습니다.";
   if (error instanceof TypeError || /failed to fetch|network|load failed/i.test(message)) return "팀 DB에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+  // 팀 DB에 이 코드가 쓰는 칸·함수가 없다 = 마이그레이션이 덜 적용됨 (2026-12-12 — coa_translations.shared 칸이 없어 보관함이 비어 보였음)
+  if (db.code === "42703" || db.code === "42883" || db.code === "PGRST202" || db.code === "PGRST204") return "팀 DB가 최신이 아니어서 보관함을 읽거나 쓸 수 없습니다. DB 담당자에게 CoA 마이그레이션 적용을 요청해 주세요.";
+  // 안내로 바꾸지 못한 오류는 원인을 찾을 수 있게 브라우저 콘솔에 남긴다 (2026-12-12 — '보관함을 불러오지 못했습니다'만 떠서 어느 조회가 왜 실패했는지 알 수 없었음).
+  // DB가 돌려준 오류 코드·문구뿐이고 키·자료 내용은 들어 있지 않다
+  console.error("[coa_db]", fallback, { code: db.code, message, details: text(db.details), hint: text((db as { hint?: unknown }).hint) });
   return fallback;
 }
 

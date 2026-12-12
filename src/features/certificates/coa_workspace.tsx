@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -395,7 +395,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_target_lang(chosen);
       set_saved(record);
       // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
-      set_work(record ? { blocks: with_label_tabs(with_signature_lines(with_saved_baseline(without_signature_kind(record.status === "approved" ? record.blocks : strip_approved_baseline(record.blocks), chosen)), item.source_text)), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      set_work(record ? { blocks: with_label_tabs(with_signature_lines(with_saved_baseline(without_signature_kind(record.status === "approved" ? record.blocks : drop_source_page_breaks(strip_approved_baseline(record.blocks)), chosen)), item.source_text)), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
       set_doc_gen((n) => n + 1);
       set_dirty(false);
       set_message(null);
@@ -628,7 +628,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     if (next) set_saved(next);
     // 적용 전 번역문으로 Ctrl+Z 되돌리기 가능
     remember(work_ref.current.blocks);
-    set_work((current) => ({ ...current, blocks: pending.blocks, ai_model: pending.model }));
+    set_work((current) => ({ ...current, blocks: drop_source_page_breaks(pending.blocks), ai_model: pending.model }));
     set_dirty(true);
     // 적용 알림은 띄우지 않는다 (2026-12-10 담당자 요청 — '끝난 AI 번역' 줄이 사라지고 번역문이 바뀌는 것으로 보임). 남아 있던 안내 줄만 지운다
     set_message(null);
@@ -1234,7 +1234,6 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <TranslationPane
               key={`${original.id}:${target_lang}`}
               target_lang={target_lang}
-              source_lang={original.source_lang}
               blocks={work.blocks}
               can_undo={can_undo}
               on_undo={() => step_history(true)}
