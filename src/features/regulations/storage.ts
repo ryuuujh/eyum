@@ -44,6 +44,8 @@ export type ReviewStore = {
   get_result: (id: string) => Promise<SavedResult | null>;
   // 현재 사용자가 보낸 저장 요청만 확인한다. 조회 실패와 저장된 건이 없는 경우(null)를 구분한다.
   find_saved_result: (request_id: string) => Promise<ResultSummary | null>;
+  // 보관함 사본 전용. DB가 원본 버전 확인과 새 행 생성을 같은 트랜잭션에서 처리한다.
+  copy_archive_result: (id: string, request_id: string, expected_version: string, changes: Record<string, boolean>, title: string) => Promise<ResultSummary | null>;
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
   // 전달한 제목은 화면과 같은 기준으로 검사한다. 생략한 예전 호출은 제목 없이 저장한다.
   save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
@@ -188,6 +190,21 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
         archive_version: typeof data?.archive_version === "string" ? data.archive_version : null } : null);
     },
     find_saved_result,
+    async copy_archive_result(id, request_id, expected_version, changes, title) {
+      const clean = clean_result_title(title);
+      if (!clean) throw new Error("invalid_result_title");
+      if (!expected_version) throw new Error("missing_archive_version");
+      await ensure();
+      const { data, error } = await client.rpc("copy_regulation_archive_result", {
+        source_key: id, actor: user_id, request_key: request_id, expected_version,
+        ready_changes: changes, copy_title: clean,
+      });
+      if (error) throw await account_or(error);
+      if (data === null) return after(null);
+      const summary = data ? to_summary(data as ResultRow) : null;
+      if (!summary?.id || summary.owner_id !== user_id || summary.id === id) throw new Error("invalid_archive_copy");
+      return after(summary);
+    },
     async save_result(request_id, snapshot, title) {
       if (title !== undefined) {
         const clean = clean_result_title(title);

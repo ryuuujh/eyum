@@ -7,8 +7,9 @@ import type { ReviewProduct } from '../src/features/regulations/screening.ts';
 import { apply_choice, apply_text, empty_input, type ReviewInput } from '../src/features/regulations/review_input.ts';
 import { start_flow, type ReviewFlow } from '../src/features/regulations/review_flow.ts';
 import { changed_drafts, remember_loaded, restore_drafts, type CountryCode, type ReadyByCountry } from '../src/features/regulations/review_draft.ts';
-import { no_ready, prune_for, toggle_ready, type ReadyKeys } from '../src/features/regulations/ready_checks.ts';
-import { build_snapshot } from '../src/features/regulations/review_snapshot.ts';
+import { no_ready, prune_for, ready_items, toggle_ready, type ReadyKeys } from '../src/features/regulations/ready_checks.ts';
+import { build_snapshot, type ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
+import { archive_item } from '../src/features/regulations/archive_preparation.ts';
 import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
 import { supabase_review_store, type ReviewStore } from '../src/features/regulations/storage.ts';
 import { ChecklistView } from '../src/features/regulations/checklist_result.tsx';
@@ -148,7 +149,26 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
         },
       }),
     };
-    const rpc = async (name: string, args: Record<string, string>) => {
+    const rpc = async (name: string, args: Record<string, any>) => {
+      if (name === 'copy_regulation_archive_result') {
+        if (args.actor !== user) return { error: { code: '42501' } };
+        const mine = tables.regulation_review_results.filter(row => row.owner_id === user);
+        const saved = mine.find(row => row.request_id === args.request_key);
+        if (saved) return { data: structuredClone(saved), error: null };
+        const source = mine.find(row => row.id === args.source_key);
+        if (!source) return { data: null, error: null };
+        if (source.archive_version !== args.expected_version) return { error: { code: '40001', message: 'archive_source_changed' } };
+        const snapshot: ReviewSnapshot = structuredClone(source.snapshot);
+        const items = snapshot.groups.flatMap(group => group.rows.flatMap(row => ready_items(row)));
+        for (const [key, ready] of Object.entries(args.ready_changes ?? {})) {
+          const targets = items.filter(item => item.key === key);
+          if (targets.length !== 1 || typeof ready !== 'boolean') return { error: { code: '22023' } };
+          archive_item(snapshot, targets[0].entry)!.target.ready = ready;
+        }
+        return query('regulation_review_results').insert({
+          ...source, request_id: args.request_key, title: args.copy_title, snapshot,
+        }).select().single();
+      }
       if (name === 'delete_regulation_archive_result') {
         if (args.actor !== user) return { error: { code: '42501' } };
         log.result_deletes.push(args.result_key);

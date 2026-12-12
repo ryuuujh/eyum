@@ -476,7 +476,12 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
           set_error("원본 이력이 삭제됐거나 열람 권한이 없어요. 목록에서 다시 확인해 주세요.");
           return;
         }
-        const conflict = (err as { code?: string })?.code === "40001";
+        const failure = err as { code?: string; message?: string } | null;
+        const conflict = failure?.code === "40001";
+        if (conflict && failure.message === "archive_source_changed") {
+          set_error("저장 중 원본이 다시 바뀌어 새 이력을 만들지 않았어요. 최신 이력을 열어 확인해 주세요.");
+          return;
+        }
         const cleanup = err instanceof ArchiveCleanupError ? " 미연결 파일의 정리 여부를 확인하지 못했어요." : "";
         set_error(conflict ? `다른 팀원이 이 서류를 먼저 바꿨어요.${cleanup} 최신 이력을 열어 확인해 주세요.` : "저장을 확인하지 못했어요.");
         if (!conflict) set_retry(() => action);

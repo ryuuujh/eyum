@@ -13,18 +13,21 @@ for (const country of Object.values(countries)) test(country.name + " · 여러 
   // 메모 입력을 지원하던 버전에서 저장한 이력.
   built.hs_notes = [{ code: "19019099", memo: "검토 메모" }];
   const original = await store.save_result("first", built, "검토");
-  const before = (await store.get_result(original.id))!.snapshot as typeof built;
+  const saved = (await store.get_result(original.id))!;
+  const before = saved.snapshot as typeof built;
   assert.deepEqual(before.hs_notes, [{ code: "19019099", memo: "검토 메모" }]);
   const changes = new Map([["ci", true], ["pl", false]]);
   const changed = await prepare_archive_copy(store, original.id, before, changes);
+  assert.deepEqual(changed, { version: saved.archive_version, changes: { ci: true, pl: false } });
   const teammate = { ...store, user_id: "another-user" };
   await assert.rejects(prepare_archive_copy(teammate, original.id, before, changes), /unavailable/);
   const edited = structuredClone(before);
   archive_item(edited, "ci")!.target.evidence = { id: "new", name: "팀원 첨부.pdf", archive: true };
-  const concurrent = { ...store, get_result: async () => ({ ...original, snapshot: edited }) };
+  const concurrent = { ...store, get_result: async () => ({ ...saved, snapshot: edited, archive_version: "v2" }) };
   const after_other_attachment = await prepare_archive_copy(concurrent, original.id, before, changes);
-  assert.deepEqual(archive_item(after_other_attachment, "ci")?.target.evidence, archive_item(edited, "ci")?.target.evidence);
-  const copy = await store.save_result("next", changed, "검토");
+  assert.deepEqual(after_other_attachment, { version: "v2", changes: changed.changes });
+  const copy = await store.copy_archive_result(original.id, "next", changed.version, changed.changes, "검토");
+  assert.ok(copy);
   assert.notEqual(copy.id, original.id);
   assert.deepEqual((await store.get_result(original.id))?.snapshot, before);
   const expected = structuredClone(before);

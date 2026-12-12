@@ -1,6 +1,6 @@
 import type { EvidenceRef } from "./evidence";
 import { ready_items, ready_key } from "./ready_checks";
-import type { ReviewSnapshot } from "./review_snapshot";
+import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
 import type { ReviewStore } from "./storage";
 
 export function archive_item(snapshot: ReviewSnapshot, entry: string) {
@@ -12,7 +12,7 @@ export function archive_item(snapshot: ReviewSnapshot, entry: string) {
   }
 }
 
-// 복사할 때 저장된 모든 필드를 보존하고 편집한 준비 체크만 덮어쓴다.
+// 편집 중인 화면의 미리보기. 실제 사본은 DB에서 잠근 원본으로 만든다.
 export function with_archive_checks(snapshot: ReviewSnapshot, edits: ReadonlyMap<string, boolean>): ReviewSnapshot {
   if (!edits.size) return snapshot;
   const next = structuredClone(snapshot);
@@ -28,18 +28,23 @@ export class ArchiveSourceUnavailable extends Error {
   constructor() { super("archive_source_unavailable"); }
 }
 
-// 팀원이 그사이 붙인 증빙과 다른 서류의 상태까지 새 이력에서 이어간다.
+// 화면의 대상 범위까지 확인한 뒤 서버에 전달할 서류 키와 체크 값만 추린다.
 export async function prepare_archive_copy(store: ReviewStore, id: string, opened: ReviewSnapshot, edits: ReadonlyMap<string, boolean>) {
   const saved = await store.get_result(id);
-  if (!saved || saved.owner_id !== store.user_id) throw new ArchiveSourceUnavailable();
-  const latest = saved.snapshot as ReviewSnapshot;
+  if (!saved || saved.id !== id || saved.owner_id !== store.user_id) throw new ArchiveSourceUnavailable();
+  if (!saved.archive_version) throw new Error("missing_archive_version");
+  const latest = parse_snapshot(saved.snapshot);
+  if (!latest) throw new Error("invalid_snapshot");
+  const changes = new Map<string, boolean>();
   for (const [entry, value] of edits) {
-    const target = archive_item(latest, entry)?.target;
-    if (!target || (target.ready !== archive_item(opened, entry)?.target.ready && target.ready !== value)) {
+    const before = archive_item(opened, entry);
+    const current = archive_item(latest, entry);
+    if (!before || !current || (current.target.ready !== before.target.ready && current.target.ready !== value)) {
       throw Object.assign(new Error("archive_item_changed"), { code: "40001" });
     }
+    changes.set(current.item.key, value);
   }
-  return with_archive_checks(latest, edits);
+  return { version: saved.archive_version, changes: Object.fromEntries(changes) };
 }
 
 // 재시도 때는 요청 ID만 재사용한다. 이미 저장됐다면 그 이력을 열고,
@@ -54,9 +59,19 @@ export function archive_copy_request(
       const saved = await store.find_saved_result(request_id);
       if (saved) return saved;
     }
-    const snapshot = await prepare_archive_copy(store, id, opened, edits);
-    sent = true;
-    return store.save_result(request_id, snapshot, title);
+    // 조회와 잠금 사이에 원본이 바뀌면 DB가 삽입 전에 거절한다. 이 경우에만 한 번 다시 대조한다.
+    for (let attempt = 0; ; attempt++) {
+      const { version, changes } = await prepare_archive_copy(store, id, opened, edits);
+      sent = true;
+      try {
+        const saved = await store.copy_archive_result(id, request_id, version, changes, title);
+        if (!saved) throw new ArchiveSourceUnavailable();
+        return saved;
+      } catch (error) {
+        const failure = error as { code?: string; message?: string } | null;
+        if (attempt || failure?.code !== "40001" || failure.message !== "archive_source_changed") throw error;
+      }
+    }
   };
 }
 
