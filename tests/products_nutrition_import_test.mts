@@ -546,8 +546,9 @@ test('구성품 단위와 양을 서로 다른 편집에서 변경하면 기준�
   const b = structuredClone(base);
   a.comps[0].unit = 'mL';
   b.comps[0].amount = '20';
-  const { conflicts } = merge_product_edits(base, a, b);
-  assert.ok(conflicts.some((label) => label.endsWith('양·영양 기준')));
+  const { conflicts, conflict_details } = merge_product_edits(base, a, b);
+  assert.deepEqual(conflicts, [`unit:${base.comps[0].id}`]);
+  assert.ok(conflict_details.some((label) => label.includes('양·영양 기준')));
 });
 
 test('시료명이 있는 성적서의 제품명이 현재 제품과 다르면 구성품 이름이 같아도 영양값을 적용하지 않는다', async () => {

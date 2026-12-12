@@ -1,0 +1,81 @@
+/* ---- 12/11 제품 관리 화면 규격 (Claude, UI 통일 규격 문서 https://claude.ai/artifact/AicdEjSjZkgE9boDkDjSAv). 손으로 쓴 부분: build_products_ui_css.py가 그대로 뒤에 붙인다.
+   .scope(ProductsScreen 안)에서만 켜져서 같은 부품을 쓰는 다른 탭 화면은 바뀌지 않는다. 값은 src/components/ui/kit/tokens.ts와 같다. ---- */
+.scope{--color_primary:#38643f;--color_primary_tint:#e6efe7;--color_primary_border:#c9dccb;--color_border:#eceeed;--color_text:#1c211f;--color_muted:#5d6461;--radius_control:10px;font-family:"Noto Sans KR",var(--font_body);font-size:14px}
+/* 색: 파란 기운 회색을 홈과 같은 중립 회색으로 */
+.scope .bg-slate-50,.scope .hover__bg-slate-50:hover{background-color:#f7f8f7}
+.scope .bg-slate-100,.scope .hover__bg-slate-100:hover{background-color:#f1f2f1}
+.scope .border-slate-100{border-color:#eceeed}
+.scope .border-slate-200{border-color:#eceeed}
+.scope .border-slate-300,.scope .hover__border-slate-300:hover{border-color:#dcdedc}
+.scope .border-slate-400{border-color:#bfc3c0}
+.scope .text-slate-400{color:#9aa09c}
+.scope .text-slate-500{color:#5d6461}
+.scope .text-slate-600{color:#3d4440}
+.scope .text-slate-700,.scope .hover__text-slate-700:hover{color:#2c332d}
+.scope .bg-emerald-50{background-color:#e6efe7}
+.scope .hover__bg-primary_dark:hover{background-color:#2f5636}
+/* 상태 색 4개: 주의(노랑)와 오류(빨강)를 탭 공통 값으로 */
+.scope .bg-amber-50{background-color:#fbf5e8}
+.scope .bg-amber-200{background-color:#f6ead0}
+.scope .border-amber-200{border-color:#efe1c0}
+.scope .text-amber-700,.scope .text-amber-800,.scope .text-amber-900{color:#7a5a12}
+.scope .bg-rose-50{background-color:#fcecec}
+.scope .text-rose-600,.scope .text-rose-700{color:#a3382c}
+/* 제목: 화면 22, 구역 16 */
+.scope h1{font-size:22px;line-height:1.35;font-weight:800;letter-spacing:-.3px;color:#1c211f}
+.scope h2{font-size:16px;font-weight:800}
+/* 흰 카드: 테두리 없이 둥글게 */
+.scope .k_card{background:#fff;border:0;box-shadow:none;border-radius:24px;padding:18px 20px}
+.scope .k_card + .k_card{margin-top:18px}
+/* 12/11 채채: 남은 할 일은 다른 카드와 헷갈리지 않게 연한 노랑 바탕(주의 색 계열), 칩은 흰 바탕 */
+.scope .k_card_todo{background:#fbf6e9;box-shadow:inset 0 0 0 1px #efdfb6}
+.scope .k_card_todo .k_chip{background:#fff}
+.scope .k_card_todo .border-slate-100{border-color:#efe3c4}
+.scope .rounded-lg{border-radius:14px}
+.scope .ring-1{box-shadow:none;border:1px solid var(--ring_color,#eceeed)}
+/* 화면 안 큰 구역(제품 정보 구역, 입력 판, 접는 기록)은 카드와 같게: 테두리 없이 모서리 24 */
+.scope :is(section,details,#product-form-panel).rounded-lg.bg-white.ring-1{border:0;border-radius:24px;padding:18px 20px}
+/* 버튼: 한 줄 버튼만 알약. 보통 40, 작은 버튼 32 (여러 줄 링크 · 상자는 알약으로 만들지 않음) */
+.scope .k_btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;line-height:1}
+.scope .k_btn_pri{background:var(--color_primary);color:#fff;border:1px solid var(--color_primary);font-weight:700}
+.scope .k_btn_pri:hover{background:#2f5636}
+.scope .k_btn_sec{background:#fff;color:#1c211f;border:1px solid #dcdedc}
+.scope .k_btn_sec:hover{background:#f7f8f7}
+.scope .k_btn_sm{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;line-height:1;background:#fff}
+.scope .k_btn_sm.border-slate-300,.scope .k_btn_sm:not(.border-primary){border-color:#dcdedc}
+/* 입력 칸: 높이 38, 모서리 10, 누르면 강조 테두리 + 연초록 3px 링, 비어 있는 칸은 옅은 빨강 */
+.scope .k_input{min-height:38px;border-radius:10px;border-color:#dcdedc;font-size:14px}
+.scope .k_input:focus,.scope .k_input:focus-within{border-color:var(--color_primary);box-shadow:0 0 0 3px #e6efe7}
+.scope .k_input.bg-amber-50,.scope .bg-amber-50.border-amber-300{background-color:#fdf6f5;border-color:#e3b7b1}
+.scope input[type=checkbox]{width:16px;height:16px;accent-color:var(--color_primary)}
+/* 표: 줄 56, 표 글자 13, 머리 12/600 바탕 없음, 마우스 올리면 #f7f8f7 */
+.scope table{font-size:13px}
+.scope thead,.scope thead[class]{background:transparent}
+.scope th{vertical-align:middle;padding:0 12px 10px;font-size:12px;font-weight:600;color:#5d6461;text-align:left;background:transparent}
+.scope th.text-right,.scope td.text-right{text-align:right;font-variant-numeric:tabular-nums}
+.scope td:not([colspan]){height:56px;padding:8px 12px;vertical-align:middle}
+.scope tbody tr{border-color:#eceeed}
+.scope tbody tr:hover{background:#f7f8f7}
+/* 밑줄 탭: 고른 탭은 진한 글자 + 강조 밑줄, 개수는 흐린 숫자 */
+.scope .border-b-2.border-primary.text-primary{color:#1c211f}
+.scope .border-b-2.border-primary{box-shadow:inset 0 -2px 0 var(--color_primary)}
+.scope .overflow-x-auto.border-b.border-slate-200{box-shadow:inset 0 -1px 0 #eceeed}
+.scope .border-b-2 .rounded-full{background:transparent;color:#9aa09c;padding:0;margin-left:6px}
+/* 개수 알약 · 상태 칩 (모서리 6, 12/600) */
+.scope .k_tag{display:inline-block;font-size:12px;font-weight:600;color:#5d6461;background:#f1f2f1;border-radius:99px;padding:2px 9px;margin-left:8px;line-height:1.5}
+.scope .k_chip{display:inline-flex;align-items:center;justify-content:center;height:22px;line-height:1;vertical-align:middle;box-sizing:border-box;font-size:12px;font-weight:600;border-radius:6px;padding:0 8px;white-space:nowrap}
+.scope .k_table{border:0;border-radius:24px;background:#fff;padding:8px 8px 4px}
+.scope .k_s_confirmed{background:#e6efe7;color:#2f5b3a}
+.scope .k_s_needs_check,.scope .k_s_missing,.scope .k_s_on_hold,.scope .k_s_needs_review{background:#f6ead0;color:#7a5a12}
+.scope .k_s_not_applicable{background:#f1f2f1;color:#5d6461}
+/* 팝업: 작은 팝업 440 / 큰 팝업 720, 모서리 24, 제목 18, 닫기는 32 동그라미, 삭제 확인은 #a3382c */
+.scope .k_modal{border-radius:24px;padding:22px 24px}
+.scope .k_modal.max-w-_480px{max-width:440px}
+.scope .k_modal h2{font-size:18px;font-weight:800}
+.scope .k_modal button[aria-label="닫기"]{width:32px;height:32px;margin:0;border-radius:999px;background:#f1f2f1;color:#5d6461;font-size:18px}
+.scope .k_modal .bg-rose-600{background-color:#a3382c}
+.scope .k_modal .hover__bg-rose-700:hover{background-color:#8e3b31}
+/* 12/10: 제품 관리 화면에서만 바탕을 홈과 같은 연회색으로, 위 여백을 줄이고 100%에서 90% 크기로 보이게 */
+:global(.app_shell):has(.scope){background:#f1f2f1}
+:global(.main_content):has(.scope){padding:20px 28px 32px}
+.scope{zoom:.9}

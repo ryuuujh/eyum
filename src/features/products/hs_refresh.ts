@@ -5,7 +5,7 @@ import 'server-only';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { local_only_db } from '@/features/accessories/data';
+import { hs_db } from './hs_data';
 
 export type HsDiffRow = { code: string; kind: 'added' | 'removed' | 'changed' };
 export type HsDifferences = {
@@ -27,7 +27,8 @@ export type HsApprovalRow = { version_id: string; previous_version_id: string; n
 export type HsHistory = { checks: HsCheckRow[]; approvals: HsApprovalRow[] };
 
 export function hs_refresh_enabled() {
-  return Boolean(local_only_db() && process.env.HS_REFRESH_DATABASE_URL);
+  // 12/12: 팀 DB에서도 HS_REFRESH_DATABASE_URL이 있으면 켜짐 (부르는 쪽이 hs_write_blocked로 담당자 확인)
+  return Boolean(hs_db() && process.env.HS_REFRESH_DATABASE_URL);
 }
 
 // 작업자에게는 실행에 필요한 환경 변수만 넘긴다 (AI 키 등은 넘기지 않음)
