@@ -11,11 +11,12 @@ import { build_snapshot, parse_snapshot } from '../src/features/regulations/revi
 import { supabase_review_store, AccountChangedError } from '../src/features/regulations/storage.ts';
 import { check_evidence_file, current_evidence } from '../src/features/regulations/evidence.ts';
 import { delete_and_reload, delete_texts, delete_view, list_sync } from '../src/features/regulations/history_delete.ts';
+import { get_history_print_source } from '../src/features/regulations/history_print.ts';
 import { announce_result_deleted, apply_result_state, forget_deleted, on_result_deleted, send_result_save, was_deleted,
   type ResultSave, type ResultSaves } from '../src/features/regulations/result_save.ts';
 import type { ResultSummary } from '../src/features/regulations/storage.ts';
 import { virtual_product } from './screen_sim_helpers.mts';
-import { countries, memory_server } from './ready_sim_helpers.mts';
+import { countries, initial_version, memory_server } from './ready_sim_helpers.mts';
 
 const product = () => virtual_product('test-delete', '시험 삭제 떡', [{ name: '떡', animal: '없음', id: 'rice' }]);
 
@@ -43,7 +44,7 @@ async function setup() {
 test('본인 이력 한 건 삭제: 그 건만 사라지고 진행 초안·준비 완료 체크·증빙 연결 정보·원본 파일은 그대로. 같은 파일을 가리키는 다른 이력의 증빙이 열린다', async () => {
   const { server, a, item, ci, first, second, other } = await setup();
   const draft_before = JSON.stringify(server.draft_of(item.code, 'SG'));
-  assert.equal(await a.delete_result(first.id), true);
+  assert.equal(await a.delete_result(first.id, initial_version(first.id)), true);
   assert.deepEqual((await a.list_results()).map((row) => row.id), [second.id]);
   assert.equal(await a.get_result(first.id), null);
   assert.equal(JSON.stringify(server.draft_of(item.code, 'SG')), draft_before, '진행 초안(준비 완료 체크 포함) 그대로');
@@ -57,33 +58,76 @@ test('본인 이력 한 건 삭제: 그 건만 사라지고 진행 초안·준�
   const url = await a.open_evidence(ci.id, { product_code: item.code, country: 'sg' });
   assert.equal(server.read_signed(url!), '가상 CI 원본');
   // 마지막 건까지 지우면 빈 목록
-  assert.equal(await a.delete_result(second.id), true);
+  assert.equal(await a.delete_result(second.id, initial_version(second.id)), true);
   assert.deepEqual(await a.list_results(), []);
   assert.equal(server.objects.size, 1);
 });
 
-test('다른 계정의 이력은 ID를 알아도 지우지 못한다(0건 → false). 요청에 소유자 조건을 함께 건다', async () => {
+test('팀원이 아닌 계정은 다른 계정 이력의 ID를 알아도 삭제할 수 없다', async () => {
   const { server, a, b, first, other } = await setup();
-  assert.equal(await b.delete_result(first.id), false);
-  assert.equal(await a.delete_result(other.id), false);
+  assert.equal(await b.delete_result(first.id, initial_version(first.id)), false);
+  assert.equal(await a.delete_result(other.id, initial_version(other.id)), false);
   assert.equal(server.tables.regulation_review_results.length, 3);
   assert.deepEqual(server.log.result_deletes, [first.id, other.id]);
   // 이미 지운 이력을 다시 지우면 false
-  assert.equal(await a.delete_result(first.id), true);
-  assert.equal(await a.delete_result(first.id), false);
+  assert.equal(await a.delete_result(first.id, initial_version(first.id)), true);
+  assert.equal(await a.delete_result(first.id, initial_version(first.id)), false);
 });
 
 test('삭제 실패는 오류로 알리고 이력은 그대로, 다시 시도하면 지운다. 계정이 바뀐 저장소는 요청하지 않는다', async () => {
   const { server, a, first } = await setup();
   server.faults.result_delete = 1;
-  await assert.rejects(a.delete_result(first.id));
+  await assert.rejects(a.delete_result(first.id, initial_version(first.id)));
   assert.ok(server.tables.regulation_review_results.some((row) => row.id === first.id));
-  assert.equal(await a.delete_result(first.id), true);
+  assert.equal(await a.delete_result(first.id, initial_version(first.id)), true);
   // 세션 사용자가 다른 저장소(계정 전환 뒤 남은 화면)
   const stale = supabase_review_store(server.client_for('user-b'), 'user-a');
   const before = server.log.result_deletes.length;
-  await assert.rejects(stale.delete_result('any'), AccountChangedError);
+  await assert.rejects(stale.delete_result('any', initial_version('any')), AccountChangedError);
   assert.equal(server.log.result_deletes.length, before, '요청 0건');
+});
+
+test('다른 팀원의 변경 후에는 이전 삭제 확인을 거절하고 다시 읽은 버전으로만 삭제한다', async () => {
+  const { server, a, first } = await setup();
+  const opened = await a.get_result(first.id);
+  assert.ok(opened?.archive_version);
+  const row = server.tables.regulation_review_results.find(item => item.id === first.id)!;
+  row.archive_version = crypto.randomUUID();
+  assert.deepEqual(await delete_and_reload(a, first.id, opened.archive_version), { status: 'changed' });
+  assert.deepEqual(server.log.result_deletes, [first.id], '자동으로 새 버전을 넣어 재시도하지 않는다');
+  const latest = await a.get_result(first.id);
+  assert.ok(latest?.archive_version && latest.archive_version !== opened.archive_version);
+  assert.equal((await delete_and_reload(a, first.id, latest.archive_version)).status, 'deleted');
+  assert.equal(await a.get_result(first.id), null);
+});
+
+test('버전이 없으면 삭제 요청을 보내지 않고 삭제 실패 후 다른 버전을 읽었을 때도 재확인한다', async () => {
+  const { server, a, first } = await setup();
+  const row = server.tables.regulation_review_results.find(item => item.id === first.id)!;
+  delete row.archive_version;
+  assert.equal((await a.get_result(first.id))?.archive_version, null);
+  await assert.rejects(a.delete_result(first.id, ''), /missing_archive_version/);
+  assert.deepEqual(server.log.result_deletes, []);
+  row.archive_version = crypto.randomUUID();
+  server.faults.result_delete = 1;
+  assert.deepEqual(await delete_and_reload(a, first.id, initial_version(first.id)), { status: 'changed' });
+  assert.ok(await a.get_result(first.id));
+});
+
+test('PDF 직전 현재 계정으로 새로 읽은 이력만 사용한다. 삭제·열람 불가·조회 실패·잘못된 저장본은 차단한다', async () => {
+  const { server, a, b, first } = await setup();
+  const opened = await a.get_result(first.id);
+  assert.ok(opened);
+  const row = server.tables.regulation_review_results.find(item => item.id === first.id)!;
+  row.title = '최신 이력';
+  assert.equal((await get_history_print_source(a, first.id))?.summary.title, '최신 이력');
+  assert.equal(await get_history_print_source(b, first.id), null);
+  server.faults.result_get = 1;
+  await assert.rejects(get_history_print_source(a, first.id));
+  await assert.rejects(get_history_print_source({ get_result: async () => ({ ...opened, snapshot: null }) }, first.id), /invalid_print_source/);
+  await assert.rejects(get_history_print_source({ get_result: async () => opened }, '다른 ID'), /invalid_print_source/);
+  await a.delete_result(first.id, initial_version(first.id));
+  assert.equal(await get_history_print_source(a, first.id), null);
 });
 
 test('확인 문구: “이력 ‘제목’을 삭제할까요?”, 삭제 범위·완료 문구', () => {
@@ -97,7 +141,7 @@ test('확인 문구: “이력 ‘제목’을 삭제할까요?”, 삭제 범�
 test('삭제 응답 유실 1: DB에서는 지워졌고 응답만 잃음 → 그 ID를 다시 조회해 없으면 삭제로 보고 목록으로(최신 목록에 없음)', async () => {
   const { server, a, first, second } = await setup();
   server.faults.result_delete_lost = 1;
-  const outcome = await delete_and_reload(a, first.id);
+  const outcome = await delete_and_reload(a, first.id, initial_version(first.id));
   assert.equal(outcome.status, 'deleted');
   assert.equal(outcome.status === 'deleted' && outcome.already, false, '이 요청이 지운 것(“삭제했어요”)');
   assert.deepEqual(outcome.status === 'deleted' && outcome.items?.map((row) => row.id), [second.id]);
@@ -107,9 +151,9 @@ test('삭제 응답 유실 1: DB에서는 지워졌고 응답만 잃음 → 그 
 test('삭제 응답 유실 2: 삭제 요청이 실패했고 다시 조회하니 아직 있음 → 그대로(상세에서 다시 시도), 다시 시도하면 지운다', async () => {
   const { server, a, first } = await setup();
   server.faults.result_delete = 1;
-  assert.deepEqual(await delete_and_reload(a, first.id), { status: 'kept' });
+  assert.deepEqual(await delete_and_reload(a, first.id, initial_version(first.id)), { status: 'kept' });
   assert.ok(server.tables.regulation_review_results.some((row) => row.id === first.id), '이력 그대로');
-  const retried = await delete_and_reload(a, first.id);
+  const retried = await delete_and_reload(a, first.id, initial_version(first.id));
   assert.equal(retried.status, 'deleted');
   assert.equal(server.tables.regulation_review_results.some((row) => row.id === first.id), false);
 });
@@ -118,19 +162,19 @@ test('삭제 응답 유실 3: 삭제 요청도 다시 조회도 실패 → 확�
   const { server, a, first } = await setup();
   server.faults.result_delete_lost = 1;
   server.faults.result_get = 1;
-  assert.deepEqual(await delete_and_reload(a, first.id), { status: 'unknown' });
+  assert.deepEqual(await delete_and_reload(a, first.id, initial_version(first.id)), { status: 'unknown' });
   assert.match(delete_texts.unknown, /^삭제 결과를 확인하지 못했어요/);
   // 실제로는 지워졌다 → 다시 시도: 0건(이미 없음)으로 목록으로
-  const retried = await delete_and_reload(a, first.id);
+  const retried = await delete_and_reload(a, first.id, initial_version(first.id));
   assert.equal(retried.status, 'deleted');
   assert.equal(retried.status === 'deleted' && retried.already, true);
   // 지우지 못한 채 확인도 실패한 경우: 다시 시도하면 실제로 지운다
   const again = await setup();
   again.server.faults.result_delete = 1;
   again.server.faults.result_get = 1;
-  assert.deepEqual(await delete_and_reload(again.a, again.first.id), { status: 'unknown' });
+  assert.deepEqual(await delete_and_reload(again.a, again.first.id, initial_version(again.first.id)), { status: 'unknown' });
   assert.ok(again.server.tables.regulation_review_results.some((row) => row.id === again.first.id));
-  const done = await delete_and_reload(again.a, again.first.id);
+  const done = await delete_and_reload(again.a, again.first.id, initial_version(again.first.id));
   assert.equal(done.status === 'deleted' && done.already, false);
 });
 
@@ -144,7 +188,7 @@ test('삭제 뒤 서버에서 최신 목록 재조회: 이력 201건 중 하나�
   const shown = await a.list_results();
   assert.equal(shown.length, 200);
   assert.equal(shown.some((row) => row.id === saved[0].id), false, '처음 목록에는 가장 오래된 1건이 없다');
-  const outcome = await delete_and_reload(a, shown[10].id);
+  const outcome = await delete_and_reload(a, shown[10].id, initial_version(shown[10].id));
   assert.equal(outcome.status, 'deleted');
   const items = outcome.status === 'deleted' ? outcome.items! : [];
   assert.equal(items.length, 200, '지운 뒤에도 200건');
@@ -163,7 +207,7 @@ test('A 상세를 연 사이 다른 창에서 B를 저장한 뒤 A를 지우면 
   const a_item = await here.save_result(crypto.randomUUID(), snapshot, 'A');
   assert.deepEqual((await here.list_results()).map((row) => row.title), ['A']);
   const b_item = await other_window.save_result(crypto.randomUUID(), snapshot, 'B');
-  const outcome = await delete_and_reload(here, a_item.id);
+  const outcome = await delete_and_reload(here, a_item.id, initial_version(a_item.id));
   assert.deepEqual(outcome.status === 'deleted' && outcome.items?.map((row) => row.id), [b_item.id]);
 });
 
@@ -171,7 +215,7 @@ test('목록 재조회가 실패해도 삭제는 성공으로 보고 목록 실�
   const { server, a, first } = await setup();
   const list = a.list_results;
   a.list_results = async () => { throw new Error('network'); };
-  const outcome = await delete_and_reload(a, first.id);
+  const outcome = await delete_and_reload(a, first.id, initial_version(first.id));
   a.list_results = list;
   assert.deepEqual(outcome, { status: 'deleted', already: false, items: null });
   assert.equal(server.tables.regulation_review_results.some((row) => row.id === first.id), false);
@@ -221,7 +265,7 @@ test('늦은 저장 응답(3차): DB에 들어간 A를 지운 뒤 A의 저장 �
   while (!server.tables.regulation_review_results.length) await new Promise((resolve) => setTimeout(resolve, 1));
   assert.equal(saves.sg?.status, 'saving');
   const a_id = server.tables.regulation_review_results[0].id;
-  const deleted = await delete_and_reload(store, a_id);
+  const deleted = await delete_and_reload(store, a_id, initial_version(a_id));
   assert.equal(deleted.status, 'deleted');
   announce_result_deleted(a_id);
   assert.equal(was_deleted(a_id), true);
@@ -254,10 +298,10 @@ test('apply_result_state: 지운 결과의 ‘저장됨’만 idle, 다른 결�
 test('삭제 뒤 목록 안내(3차): 이미 삭제됐고 재조회 실패 → ‘새로 불러왔어요’ 없이, 재조회에 성공하면 그때 ‘새로 불러왔어요’', async () => {
   const { server, a, b, first } = await setup();
   // 다른 창에서 이미 지움
-  assert.equal(await a.delete_result(first.id), true);
+  assert.equal(await a.delete_result(first.id, initial_version(first.id)), true);
   const list = a.list_results;
   a.list_results = async () => { throw new Error('network'); };
-  const outcome = await delete_and_reload(a, first.id);
+  const outcome = await delete_and_reload(a, first.id, initial_version(first.id));
   a.list_results = list;
   assert.deepEqual(outcome, { status: 'deleted', already: true, items: null });
   const view = delete_view(outcome as any, '제목');
@@ -301,10 +345,10 @@ test('목록 응답 순서(4차) 재현: 202건에서 A·B를 연달아 지우�
   const deleted = new Set<string>();
   let shown = shown0;
   const arrive = (items: ResultSummary[] | null) => { if (items) shown = items.filter((row) => !deleted.has(row.id)); };
-  const pa = delete_and_reload(store, a_id).then((out) => { deleted.add(a_id); return out; });
+  const pa = delete_and_reload(store, a_id, initial_version(a_id)).then((out) => { deleted.add(a_id); return out; });
   while (!(await list()).every((row) => row.id !== a_id)) await new Promise((resolve) => setTimeout(resolve, 1));
   await new Promise((resolve) => setTimeout(resolve, 5));
-  const out_b = await delete_and_reload(store, b_id); deleted.add(b_id);
+  const out_b = await delete_and_reload(store, b_id, initial_version(b_id)); deleted.add(b_id);
   arrive(out_b.status === 'deleted' ? out_b.items : null);
   late.open();
   const out_a = await pa;
@@ -323,20 +367,24 @@ test('목록 응답 순서(4차) 수정: 같은 순서에서 list_sync를 따르
   // 화면(review_history.tsx remove)과 같은 순서: 삭제 시작 때 표를 받고, 끝나면 apply / filter / refresh
   async function finish(ticket: ReturnType<typeof sync.begin_delete>, id: string, out: Awaited<ReturnType<typeof delete_and_reload>>) {
     if (out.status === 'deleted') deleted.add(id);
-    const next = sync.end_delete(ticket);
+    let refresh: Promise<void> | undefined;
+    const next = sync.end_delete(ticket, () => {
+      const seq = sync.begin_read();
+      refresh = store.list_results().then(items => { if (sync.accept(seq)) shown = live(items); });
+    });
     if (next === 'apply' && out.status === 'deleted' && out.items) { if (sync.accept(out.seq!)) shown = live(out.items); }
-    else if (next === 'refresh') { shown = live(shown); const seq = sync.begin_read(); const items = await store.list_results(); if (sync.accept(seq)) shown = live(items); }
     else shown = live(shown);
+    await refresh;
     return next;
   }
   const late = deferred();
   gates[1] = late.promise;
   const ta = sync.begin_delete();
-  const pa = delete_and_reload(store, a_id, sync.begin_read);
+  const pa = delete_and_reload(store, a_id, initial_version(a_id), sync.begin_read);
   while (!(await list()).every((row) => row.id !== a_id)) await new Promise((resolve) => setTimeout(resolve, 1));
   await new Promise((resolve) => setTimeout(resolve, 5));
   const tb = sync.begin_delete();
-  assert.equal(await finish(tb, b_id, await delete_and_reload(store, b_id, sync.begin_read)), 'filter', 'A가 아직 진행 중 → B는 지운 항목만 뺌');
+  assert.equal(await finish(tb, b_id, await delete_and_reload(store, b_id, initial_version(b_id), sync.begin_read)), 'filter', 'A가 아직 진행 중 → B는 지운 항목만 뺌');
   late.open();
   assert.equal(await finish(ta, a_id, await pa), 'refresh', '겹친 삭제 중 마지막 → 서버에서 새로 읽음');
   const server_now = await list();
@@ -345,14 +393,40 @@ test('목록 응답 순서(4차) 수정: 같은 순서에서 list_sync를 따르
   assert.ok(!ids(shown).includes(a_id) && !ids(shown).includes(b_id));
 });
 
+test('202건에서 두 삭제가 겹쳐 첫 건만 삭제되고 마지막 건이 버전 충돌이면 최신 200건을 순서대로 다시 읽는다', async () => {
+  const { server, store, list } = await ordered_store(202);
+  const sync = list_sync();
+  const visible = await list();
+  const [a, b] = visible;
+  const first = sync.begin_delete();
+  const second = sync.begin_delete();
+  const removed = await delete_and_reload(store, a.id, initial_version(a.id), sync.begin_read);
+  assert.equal(removed.status, 'deleted');
+  assert.equal(sync.end_delete(first, () => assert.fail('다른 삭제가 대기 중이다')), 'filter');
+  let shown = visible.filter(item => item.id !== a.id);
+  assert.equal(shown.length, 199);
+  server.tables.regulation_review_results.find(row => row.id === b.id)!.archive_version = crypto.randomUUID();
+  const conflict = await delete_and_reload(store, b.id, initial_version(b.id), sync.begin_read);
+  assert.equal(conflict.status, 'changed');
+  let refresh: Promise<void> | undefined;
+  sync.end_delete(second, () => {
+    const seq = sync.begin_read();
+    refresh = store.list_results().then(items => { if (sync.accept(seq)) shown = items; });
+  });
+  await refresh;
+  assert.equal(shown.length, 200);
+  assert.equal(shown[0].id, b.id);
+  assert.deepEqual(ids(shown), ids(await list()));
+});
+
 test('list_sync: 혼자 진행한 삭제는 apply, 삭제 뒤 조회가 먼저 보이면 삭제 중에 시작한 조회(창을 다시 열어 시작)의 늦은 응답은 버린다', async () => {
   const sync = list_sync();
   const { store, list } = await ordered_store(3);
   const target = (await list())[0].id;
   const ticket = sync.begin_delete();
   const reopened = sync.begin_read(); // 삭제 중 창을 다시 열어 시작한 목록 조회
-  const out = await delete_and_reload(store, target, sync.begin_read);
-  assert.equal(sync.end_delete(ticket), 'apply');
+  const out = await delete_and_reload(store, target, initial_version(target), sync.begin_read);
+  assert.equal(sync.end_delete(ticket, () => assert.fail('단독 삭제는 재조회하지 않는다')), 'apply');
   assert.ok(out.status === 'deleted' && out.seq! > reopened, '삭제 뒤 조회가 나중 순번');
   assert.equal(sync.accept(out.status === 'deleted' ? out.seq! : 0), true);
   assert.equal(sync.accept(reopened), false, '다시 열 때 시작한 조회의 늦은 응답은 버림');
@@ -362,11 +436,15 @@ test('list_sync: 혼자 진행한 삭제는 apply, 삭제 뒤 조회가 먼저 �
   assert.equal(sync2.accept(r), true);
   assert.equal(sync2.accept(d), true);
   // 차례로(겹치지 않게) 두 번 지우면 둘 다 apply
-  const t1 = sync.begin_delete(); assert.equal(sync.end_delete(t1), 'apply');
-  const t2 = sync.begin_delete(); assert.equal(sync.end_delete(t2), 'apply');
+  let reads = 0;
+  const refresh = () => { reads++; };
+  const t1 = sync.begin_delete(); assert.equal(sync.end_delete(t1, refresh), 'apply');
+  const t2 = sync.begin_delete(); assert.equal(sync.end_delete(t2, refresh), 'apply');
   // A 시작 → B 시작·끝 → A 끝: B는 filter, A는 refresh. B 시작 → A 끝(먼저 시작) 순서도 마지막만 refresh
   const a = sync.begin_delete(), b = sync.begin_delete();
-  assert.equal(sync.end_delete(a), 'filter');
-  assert.equal(sync.end_delete(b), 'refresh');
+  assert.equal(sync.end_delete(a, refresh), 'filter');
+  assert.equal(reads, 0);
+  assert.equal(sync.end_delete(b, refresh), 'refresh');
+  assert.equal(reads, 1);
 });
 

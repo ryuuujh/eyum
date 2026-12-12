@@ -1,6 +1,6 @@
 // 저장한 검토 이력 → 공유용 ‘수출 준비 서류 목록’ PDF(2026-12-09 5차).
 //   혜윰이 제조사·공급처·수입자에게 보내는 제품별 목록이다. 대시보드의 준비 상태 관리(체크·진행 수·증빙)는 화면에만 둔다.
-//   - 데이터: 이력에 저장된 스냅샷만(다시 판정·조회하지 않는다). 화면 필터·행 펼침과 무관하게 같은 이력이면 같은 목록.
+//   - 데이터: 출력 직전 다시 읽은 저장 스냅샷만 사용한다. 현재 제품·규칙으로 다시 판정하지 않는다.
 //   - 본문 ‘준비할 서류 | 담당자 | 준비 시점’: 저장 당시 ‘필수’ 항목을 준비 완료 여부와 관계없이 한 번씩.
 //     SFA처럼 하위 자료가 있는 묶음은 묶음명을 소제목으로, 요청할 자료를 한 줄씩. 서류 제출과 성격이 다른 일은 묶음 안 ‘확인할 업무’로.
 //     싱가포르·프랑스 ‘기본 선적서류’ 앞 그룹은 서류와 담당자를 나란히, 나머지 그룹은 준비 시점을 포함한 세 열로 표시한다.
@@ -11,10 +11,11 @@
 //   - 인쇄는 이력 창(dialog) 안의 보이지 않는 틀(iframe)에 문서를 넣고 그 틀만 인쇄한다. 저장 요청은 보내지 않는다.
 import { local_date, normalize_result_title, title_of } from "./result_title";
 import { snapshot_rule_checked_on } from "./snapshot_rule_dates";
+import { format_sg_code } from "./sg_hs_view";
 import { official_labels, official_note, type ChecklistRow } from "./checklist";
 import { comp_owner_list } from "./eu_composite";
-import type { ReviewSnapshot, SnapshotDocument, SnapshotRow } from "./review_snapshot";
-import type { ResultSummary } from "./storage";
+import { parse_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
+import type { ResultSummary, ReviewStore } from "./storage";
 import { countries } from "@/lib/workspace_navigation";
 
 export const print_label = "수출 준비 체크리스트";
@@ -203,6 +204,10 @@ h1 { margin: 9.5mm 0 4.6mm; font-size: 25pt; font-weight: 420; letter-spacing: n
 .facts dd { font-size: 9.1pt; }
 .sheet { counter-reset: section; }
 .note { margin: 1.5mm 0 0; font-size: 8.4pt; color: #52645b; }
+.hs_candidates { margin: 3mm 0; }
+.hs_candidates h2 { margin: 0; padding: 1mm 2.2mm; background: #e9f5ee; color: #21684f; font-size: 10pt; break-after: avoid; }
+.hs_candidates ul { margin: 0; padding: 0; list-style: none; }
+.hs_candidates li { display: grid; grid-template-columns: 25mm 1fr; gap: 2mm; padding: 1mm 2.2mm; border-bottom: .5pt solid #d5e0d9; break-inside: avoid; }
 .group_title { display: flex; align-items: baseline; gap: 2mm; margin: 3.4mm 0 1.6mm; font-size: 14pt; line-height: 1.15; font-weight: 550; break-after: avoid; counter-increment: section; }
 .group_title::before { content: counter(section, decimal-leading-zero); background: #367e60; color: white; min-width: 6mm; border-radius: 1.6mm; padding: .3mm 1mm; text-align: center; font: 600 8.6pt/1.15 ${print_font}; }
 .official { display: inline-block; margin-left: 1.4mm; padding: .12mm 1.4mm; border-radius: 3mm; color: #17553d; background: #d7ebdc; font-size: 8.1pt; font-weight: 600; white-space: nowrap; }
@@ -266,6 +271,10 @@ export const print_heading = (summary: Pick<ResultSummary, "country">, snapshot?
 // 인쇄 문서(순수 함수, 시험 가능). font.css: 규제 탭의 Pretendard 글꼴 선언(@font-face), base_href: 글꼴 주소 기준(화면 페이지 주소).
 export function history_print_html(summary: ResultSummary, snapshot: ReviewSnapshot, font: { css?: string; base_href?: string } = {}) {
   const list = export_list(snapshot);
+  const candidates = snapshot.hs_notes?.length ? `<section class="hs_candidates" data-print-hs-candidates>
+<h2>검토 중인 후보</h2>
+<ul>${snapshot.hs_notes.map(({ code, name }) => `<li><strong>${esc(format_sg_code(code))}</strong>${name ? `<span>${esc(name)}</span>` : ""}</li>`).join("")}</ul>
+</section>` : "";
   const { upper, table } = split_sections(snapshot.country.code, list.sections);
   const upper_html = upper.map((section) => `<section class="upper" data-export-upper>
 <h2 class="group_title">${esc(section.title)}</h2>
@@ -307,6 +316,7 @@ ${font.css ? `<style>${font.css.replace(/<\/style/gi, "<\\/style")}</style>` : "
 </header>
 <div class="sheet" data-print-sheet>
 <p class="note" data-print-official>${esc(list.official_note)}</p>
+${candidates}
 ${upper_html}
 ${body}
 ${timing_note}
@@ -347,9 +357,18 @@ function page_font(doc: Document) {
 }
 
 export const history_print_frame_id = "regulation_history_print_frame";
+
+// 상세를 연 뒤 권한이 회수되거나 이력이 지워질 수 있다. 조회 실패 시 화면에 남은 내용으로 출력하지 않는다.
+export async function get_history_print_source(store: Pick<ReviewStore, "get_result">, id: string) {
+  const saved = await store.get_result(id);
+  if (!saved) return null;
+  const snapshot = parse_snapshot(saved.snapshot);
+  if (saved.id !== id || !snapshot) throw new Error("invalid_print_source");
+  return { summary: saved, snapshot };
+}
 // 인쇄 창 열기. host: 틀을 넣을 곳(모달 이력 창 밖은 비활성이라 창 안).
 // 인쇄가 끝나거나 인쇄 창이 없는 환경이면 탭 제목을 되돌리고 틀을 지운다. 실패하면 틀을 지우고 오류를 다시 던진다. 저장 요청은 보내지 않는다.
-export async function open_history_print(summary: ResultSummary, snapshot: ReviewSnapshot, host: HTMLElement | null = null) {
+export async function open_history_print(summary: ResultSummary, snapshot: ReviewSnapshot, host: HTMLElement | null = null, still_open = () => true) {
   document.getElementById(history_print_frame_id)?.remove();
   const frame = document.createElement("iframe");
   frame.id = history_print_frame_id;
@@ -370,6 +389,7 @@ export async function open_history_print(summary: ResultSummary, snapshot: Revie
     // Pretendard(본문·반굵게·굵게)를 불러온 뒤 인쇄(늦게 오면 대체 글꼴로 찍히는 것을 막는다). 글꼴을 못 불러와도 인쇄는 한다.
     await Promise.all([400, 500, 600, 700].map((weight) => view.document.fonts?.load(`${weight} 10pt Pretendard`, "가나다").catch(() => [])));
     await view.document.fonts?.ready;
+    if (!still_open()) { frame.remove(); return; }
     document.title = print_file_base(summary);
     view.focus();
     view.print();

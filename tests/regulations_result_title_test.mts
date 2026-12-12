@@ -189,7 +189,7 @@ test('7. 시연 계정 두 개: 같은 기능으로 각자 저장·조회하고 
   assert.equal(await b.store.get_result(list_a[0].id), null, 'B는 A의 이력을 열 수 없다');
   // 저장한 행: CI·PL 수출 건 번호 등 다른 탭 값 없이 규제 탭 칸만
   for (const row of server.tables.regulation_review_results) {
-    assert.deepEqual(Object.keys(row).sort(), ['country_code', 'id', 'owner_id', 'pending_count', 'product_code', 'product_name', 'request_id', 'saved_at', 'snapshot', 'snapshot_version', 'title']);
+    assert.deepEqual(Object.keys(row).sort(), ['archive_version', 'country_code', 'id', 'owner_id', 'pending_count', 'product_code', 'product_name', 'request_id', 'saved_at', 'snapshot', 'snapshot_version', 'title']);
   }
   a.saver.dispose(); b.saver.dispose();
 });

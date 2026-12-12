@@ -18,6 +18,7 @@ export type FollowUp = { owner: string; action: string };
 // 질문 ID(animal_<ID> …)와 규제 검토 초안의 답(review_draft.ts)을 그 ID에 연결한다. ID가 없는 예전 응답은 이름·순서로 찾는다.
 // ingredients(원재료 트리)는 검토 초안이 저장 당시와 원재료가 바뀌었는지 비교하는 데만 쓴다(해시로만 저장).
 type ProductInput = Pick<SharedProduct, "code" | "name_ko" | "fields"> & {
+  updated_at?: string | null;
   components: (Pick<SharedProduct["components"][number], "id" | "name" | "amount" | "unit" | "quantity"> & { ingredients?: unknown })[];
 };
 
@@ -137,7 +138,7 @@ export function read_product(product: ProductInput) {
   const steam_part = steam_parts[0] ?? null;
 
   return {
-    code: product.code, name: product.name_ko, hs, hs6: hs.code, parts,
+    code: product.code, name: product.name_ko, updated_at: product.updated_at, hs, hs6: hs.code, parts,
     storage: field("product.storage_condition"), made_in: field("product.finished_country"),
     cooking_en: field("product.cooking_en"),
     process_example, steam_part, steam_parts,

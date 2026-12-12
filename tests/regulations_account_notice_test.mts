@@ -72,6 +72,17 @@ test('로그인 전(signed_out): 상단 줄에 로그인 안내·링크 유지, 
   assert.ok(!html.includes('data-account-notice="unconfigured"'));
 });
 
+test('다른 창이 먼저 저장하면 상단에 최신 초안 불러오기만 보이고 저장됨·다시 시도는 숨긴다', () => {
+  const account = ready(create_draft_saver());
+  const state = { status: 'conflict' } as const;
+  const html = renderToStaticMarkup(bar({ account, load: loaded(), state }));
+  assert.match(html, /role="alert" data-save-conflict/);
+  assert.match(html, /다른 창에서 먼저 저장/);
+  assert.equal(count(html, '최신 초안 불러오기'), 1);
+  assert.doesNotMatch(html, /다시 시도|임시 저장됨/);
+  assert.equal(save_status(account, loaded(), state, '2026-12-12T10:00:00Z').kind, null);
+});
+
 test('임시 저장 실패: 상단 줄에 실패 안내와 ‘다시 시도’, 누르면 같은 초안을 다시 보내 저장됨 → 상단 줄은 사라지고 저장됨은 제목 줄 상태', async () => {
   const saver = create_draft_saver<any>({ choice_delay: 0, text_delay: 0 });
   saver.start();

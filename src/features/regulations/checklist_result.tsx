@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { format_sg_code } from "./sg_hs_view";
 import type { Country } from "@/lib/workspace_navigation";
 import { checklist_split, official_note, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
@@ -30,14 +31,15 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 // 답하기 전에도 그린다. 미답 질문에 의존하는 행은 ‘답이 필요한 질문’과 그 질문으로 가는 버튼을 보인다(go_question, question_title).
 // ready·set_ready: 이 국가 검토의 ‘준비 완료’ 체크(ready_checks.ts). 체크해도 판정(필수 등)은 그대로다.
 // evidence: 이 제품·국가의 지금 증빙(기록 → 파일)과 첨부·열기 동작(evidence.ts). 첨부해도 체크·판정은 바뀌지 않는다.
-export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, children }: {
+export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, hs_notes, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
   actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string;
   ready: ReadyKeys; set_ready: (entry: string, value: boolean) => void;
-  evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children: ReactNode;
+  hs_notes?: ReviewSnapshot["hs_notes"];
+  evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children?: ReactNode;
 }) {
-  const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current);
+  const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current, hs_notes);
   return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question} set_ready={set_ready}
     evidence={evidence}>{children}</ChecklistView>;
 }
@@ -148,10 +150,10 @@ function SfaPreparationList({ docs, row, items, shared_timing, set_ready, eviden
 // 체크리스트 스냅샷을 그린다. 지금 검토와 저장한 검토 결과(내 검토 이력)가 같은 화면을 쓴다.
 // go_question이 없으면(저장한 결과) ‘답이 필요한 질문’은 버튼 대신 글로만 보인다.
 // set_ready가 있으면(지금 검토) ‘준비 완료’를 체크 칸으로, 없으면(저장한 결과) 저장 당시 상태를 읽기 전용으로 보인다.
-export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, set_ready, evidence, children }: {
+export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, set_ready, evidence, children, archived }: {
   snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
   actions?: ReactNode; go_question?: (id: string) => void; set_ready?: (entry: string, value: boolean) => void;
-  evidence?: EvidenceActions; children?: ReactNode;
+  evidence?: EvidenceActions; children?: ReactNode; archived?: boolean;
 }) {
   const { groups, tasks, basis, reasons, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
@@ -181,6 +183,12 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           <dl className={styles.facts}>
             {basis.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
           </dl>
+          {!!snapshot.hs_notes?.length && <details className={styles.evidence} open>
+            <summary>검토 중인 HS 후보 {snapshot.hs_notes.length}개</summary>
+            <ul className={styles.hs_saved}>{snapshot.hs_notes.map(note => <li key={note.code}>
+              <strong>{format_sg_code(note.code)}</strong> {note.name}
+            </li>)}</ul>
+          </details>}
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
             {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
             <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
@@ -205,7 +213,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
       <p className={styles.note}>{official_note(rows, official_label)}</p>
-      {set_ready && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
+      {set_ready && !archived && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
       {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
       {split && <div className={result.group} data-checklist-split>
@@ -232,7 +240,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
             const item_of = new Map(items.map((item) => [item.key, item]));
             const by_doc = items.length > 0 && !!row.documents?.length;
-            const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready;
+            const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready && !archived;
             const first_timing = row.documents?.[0]?.timing;
             const shared_timing = compact_sfa && first_timing && row.documents?.every((doc) => doc.timing === first_timing) ? first_timing : undefined;
             return <div key={row.id} className={result.row_line} data-row-line={row.id}>
@@ -266,7 +274,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
               </div>}
               {!shared_timing && <p><b>준비 시점</b> {row.timing}</p>}
               <p>{row.reason}</p>
-              {set_ready && row.id === "sg_retail_label" && snapshot.country.code === "sg" &&
+              {set_ready && !archived && row.id === "sg_retail_label" && snapshot.country.code === "sg" &&
                 <p><a href={`/labels?country=sg&product=${encodeURIComponent(snapshot.product.code)}`} target="_blank" rel="noreferrer">
                   라벨링에서 이 제품의 저장된 영문 라벨 확인 (새 탭) ↗
                 </a></p>}

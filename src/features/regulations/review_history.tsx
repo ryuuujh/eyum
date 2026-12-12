@@ -9,11 +9,9 @@
 //   - 제목은 저장할 때 정한 값이고, 제목 칸 이전 이력은 ‘제품명 · 수출국명 · 저장일’ 형식으로 보인다(result_title.ts title_of, 2026-12-09).
 //     같은 제품·국가를 여러 번 저장하면 각각 따로 보인다. 열면 저장한 스냅샷을 그대로 그린다(지금 제품·규칙으로 다시 계산하지 않음).
 //   - 계정이 바뀌면 화면이 이 창을 새로 만든다(selected_products.tsx의 key). 늦게 도착한 응답은 요청 번호로 버린다.
-//   - PDF 출력(2026-12-09, 5차 / 목록 행 2026-12-10): 상세의 ‘PDF 출력’ 또는 목록 행의 ‘PDF 출력’을 누르면 바로 인쇄 창. 저장 스냅샷으로
-//     공유용 ‘수출 준비 서류 목록’을 만든다(history_print.ts, 화면 필터·펼침과 무관). 목록 행은 그 행의 결과를 읽어 같은 인쇄를 한다(상세를 거치지 않음).
-//     저장 요청은 없고, 인쇄 창을 닫으면 같은 자리(상세 또는 같은 조건의 목록)의 ‘PDF 출력’ 버튼에 초점을 둔다.
+//   - 상세의 ‘PDF 출력’은 현재 계정으로 다시 조회한 이력만 인쇄한다. 같은 상세에 머물러 있으면 버튼으로 초점을 돌린다.
 //   - 증빙(2026-12-07): 저장 당시 서류에 연결된 파일을 그 자리에서 연다(파일 ID로, 이후 교체와 무관). 그 결과의 제품·국가 파일일 때만 열린다.
-//   - 이력 삭제(2026-12-10): 상세의 ‘이력 삭제’ 또는 목록 행의 ‘삭제’ → 그 자리에 “이력 ‘제목’을 삭제할까요?”와 ‘취소’·‘삭제’.
+//   - 상세에서 ‘이력 삭제’를 누른 시점의 버전으로 삭제를 요청한다. 변경됐으면 최신 상세를 열고 다시 확인받는다.
 //     취소(또는 Esc)는 같은 자리에 머문다. 삭제에 성공하면 목록(같은 조건)에서 그 건만 빠지고 건수가 바뀐다. 실패하면 그 자리에 ‘다시 시도’.
 //     저장한 결과 한 건만 지운다. 진행 초안·준비 완료 체크·증빙 파일은 그대로라 같은 파일을 가리키는 다른 이력의 증빙도 계속 열린다.
 import Link from "next/link";
@@ -23,9 +21,11 @@ import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./che
 import { useEvidenceOpen } from "./use_evidence_open";
 import { format_time } from "./regulation_review";
 import { parse_snapshot, type ReviewSnapshot } from "./review_snapshot";
-import { AccountChangedError, type ResultSummary } from "./storage";
+import { AccountChangedError, ArchiveCleanupError, type ResultSummary, type ReviewStore } from "./storage";
+import { archive_copy_request, archive_item, archive_value, ArchiveSourceUnavailable, with_archive_checks, type ArchiveChange } from "./archive_preparation";
+import { check_evidence_file } from "./evidence";
 import { title_of } from "./result_title";
-import { open_history_print } from "./history_print";
+import { get_history_print_source, open_history_print } from "./history_print";
 import { delete_and_reload, delete_texts, delete_view, list_sync, type DeleteOutcome } from "./history_delete";
 import { box_default, box_empty, box_filtered, box_items, box_texts, type BoxFilter } from "./history_box";
 import { announce_result_deleted, was_deleted } from "./result_save";
@@ -38,15 +38,17 @@ const country_name = (code: string) => countries.find((item) => item.code === co
 type ListState = { status: "loading" } | { status: "failed"; after_delete?: boolean } | { status: "ready"; items: ResultSummary[] };
 // 지운 결과는 목록에서 뺀다(지우기 전에 보낸 목록 조회의 응답이 늦게 와도)
 const live = (items: ResultSummary[]) => items.filter((item) => !was_deleted(item.id));
-type DetailState = { status: "loading" | "failed" | "missing"; summary: ResultSummary }
-  | { status: "ready"; summary: ResultSummary; snapshot: ReviewSnapshot };
+type DetailState = { status: "loading" | "failed" | "missing"; summary: ResultSummary; version?: string | null }
+  | { status: "ready"; summary: ResultSummary; snapshot: ReviewSnapshot; version: string | null };
 // 이력별 삭제 흐름: 확인 묻기 → 지우는 중 → (실패) 다시 시도. 확인은 한 번에 한 건만 묻는다.
 // 실패: 이력이 아직 있음(다시 시도) · 확인 못함: 삭제 요청이 실패했고 다시 조회도 실패(다시 시도하면 지우거나 지워졌음을 확인한다)
-type RemovalStatus = "confirm" | "deleting" | "failed" | "unknown";
-// 인쇄 안내: 그 이력(상세 또는 목록 행)에 붙여 보인다
+type RemovalStatus = "confirm" | "deleting" | "failed" | "unknown" | "changed";
+// 인쇄 안내는 요청한 이력의 상세에만 보인다.
 type PrintIssue = { id: string; text: string } | null;
 const print_texts = {
   failed: "인쇄 창을 열지 못했습니다. ‘PDF 출력’을 다시 눌러 주세요.",
+  missing: "이력이 삭제됐거나 열람 권한이 없어 출력할 수 없어요.",
+  unavailable: "최신 이력을 확인할 수 없어 출력하지 않았어요. 다시 시도해 주세요.",
 };
 
 // 삭제 확인(이력 상세). 제목·설명 id와 초점 대상은 이력 ID로 나눈다(data-history-delete-for: 어느 이력의 확인인지 화면과 시험이 같이 본다).
@@ -84,6 +86,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   const printing = useRef(false);
   const [print_issue, set_print_issue] = useState<PrintIssue>(null);
   const [removals, set_removals] = useState<Record<string, RemovalStatus>>({});
+  // 확인 중 상세가 갱신돼도 처음 확인한 버전만 삭제한다. 실패 후 재시도도 동일하다.
+  const [delete_target, set_delete_target] = useState<{ id: string; version: string } | null>(null);
   // 목록 위 한 줄 안내(삭제 결과). n은 같은 글이 다시 와도 초점을 옮기기 위한 번호.
   const [list_notice, set_list_notice_state] = useState<{ text: string; n: number } | null>(null);
   const notice_count = useRef(0);
@@ -157,34 +161,44 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     waiting.current.clear();
     dialog.current?.close();
   }
-  function show(summary: ResultSummary) {
+  function show(summary: ResultSummary, changed = false) {
     if (account.mode !== "ready") return;
     const id = ++request.current;
     waiting.current.clear();
     set_filter("전체");
     set_print_issue(null);
-    set_removals({});
+    set_delete_target(null);
+    set_removals(changed ? { [summary.id]: "changed" } : {});
     set_list_notice(null);
     set_detail({ status: "loading", summary });
     account.store.get_result(summary.id).then((saved) => {
       if (id !== request.current) return;
       const snapshot = saved ? parse_snapshot(saved.snapshot) : null;
-      set_detail(snapshot && saved ? { status: "ready", summary: saved, snapshot } : { status: "missing", summary });
+      set_detail(snapshot && saved ? { status: "ready", summary: saved, snapshot, version: saved.archive_version }
+        : { status: "missing", summary, version: saved?.archive_version });
     }, (error) => {
       if (id === request.current && !(error instanceof AccountChangedError)) set_detail({ status: "failed", summary });
     });
   }
-  // PDF 출력(이력 상세): 읽어 둔 저장 스냅샷으로 인쇄(history_print.ts). 목록 행에는 없다(2026-12-11).
-  async function print(summary: ResultSummary, snapshot: ReviewSnapshot) {
+  // 인쇄 직전 열람 권한과 저장본을 다시 확인한다. 닫았다가 같은 이력을 연 경우도 이전 요청은 무시한다.
+  async function print(summary: ResultSummary) {
     if (account.mode !== "ready" || printing.current) return;
     printing.current = true;
     set_print_issue(null);
-    const here = () => !!dialog.current?.open && detail_id.current === summary.id;
+    const visit = request.current;
+    const here = () => !!dialog.current?.open && request.current === visit && detail_id.current === summary.id;
+    let issue = print_texts.unavailable;
     try {
-      // 저장 스냅샷으로 만든 ‘수출 준비 서류 목록’(화면 필터·펼침과 무관)
-      await open_history_print(summary, snapshot, dialog.current);
+      const source = await get_history_print_source(account.store, summary.id);
+      if (!here()) return;
+      if (!source) {
+        set_print_issue({ id: summary.id, text: print_texts.missing });
+        return;
+      }
+      issue = print_texts.failed;
+      await open_history_print(source.summary, source.snapshot, dialog.current, here);
     } catch (error) {
-      if (here() && !(error instanceof AccountChangedError)) set_print_issue({ id: summary.id, text: print_texts.failed });
+      if (here() && !(error instanceof AccountChangedError)) set_print_issue({ id: summary.id, text: issue });
     } finally {
       printing.current = false;
       if (here()) button_of(summary.id, "print")?.focus({ preventScroll: true });
@@ -198,11 +212,14 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     set_print_issue(null);
     load_list();
   }
-  function ask_delete(id: string) {
+  function ask_delete(id: string, version: string | null | undefined) {
+    if (!version) return;
+    set_delete_target({ id, version });
     set_print_issue(null);
     set_removal(id, "confirm");
   }
   function cancel_delete(id: string) {
+    set_delete_target(null);
     set_removal(id, null);
     button_of(id, "delete")?.focus({ preventScroll: true });
   }
@@ -218,7 +235,9 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     }
     if (next === "apply" && failed_view) { set_list({ status: "failed", after_delete: true }); return; }
     set_list((old) => (old.status === "ready" ? { status: "ready", items: live(old.items) } : old));
-    if (next !== "refresh" || account.mode !== "ready") return;
+  }
+  function refresh_items(failed_view: boolean) {
+    if (account.mode !== "ready") return;
     const seq = sync.current.begin_read();
     account.store.list_results().then(
       (fresh) => {
@@ -231,10 +250,10 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       },
     );
   }
-  // 상세·목록 행 공통 삭제(본인 이력만: storage.ts delete_result + DB 권한·RLS)
+  // 삭제 시점의 본인·팀 권한은 DB에서 다시 확인한다.
   function remove(summary: ResultSummary) {
     const id = summary.id;
-    if (account.mode !== "ready" || summary.owner_id !== account.user_id || removals[id] === "deleting") return;
+    if (account.mode !== "ready" || removals[id] === "deleting" || delete_target?.id !== id) return;
     waiting.current.add(id);
     set_removal(id, "deleting");
     const ticket = sync.current.begin_delete();
@@ -242,11 +261,15 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     const on_detail = () => !!dialog.current?.open && detail_id.current === id;
     const on_list = () => !!dialog.current?.open && detail_id.current === null;
     const done = (outcome: DeleteOutcome) => {
-      const next = sync.current.end_delete(ticket);
       // 지워졌으면(이 요청이 지웠거나 이미 없음) 기억해 두고 ③의 ‘저장됨’ 안내가 이 결과를 가리킬 때 거둔다. 화면을 떠났어도 알린다.
       if (outcome.status === "deleted") announce_result_deleted(id);
       // 같은 자리에서 기다렸는지(창을 닫거나, 다른 상세를 열거나, 목록으로 돌아가면 기다림이 끝난다)
       const waited = waiting.current.delete(id) && (on_detail() || on_list());
+      const next = sync.current.end_delete(ticket, () => refresh_items(outcome.status === "deleted" && (waited || on_detail())));
+      if (outcome.status === "changed") {
+        if (waited && on_detail()) show(summary, true);
+        return;
+      }
       if (outcome.status !== "deleted") {
         // 실패·확인 못함은 같은 자리에서 기다린 경우에만 보인다(떠났다 돌아왔으면 삭제 버튼을 다시 누를 수 있다)
         set_removal(id, waited ? (outcome.status === "kept" ? "failed" : "unknown") : null);
@@ -275,8 +298,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       // 창을 닫았거나 다른 상세: 보이는 상세와 초점은 건드리지 않는다.
       place_items(next, outcome, false);
     };
-    delete_and_reload(account.store, id, sync.current.begin_read).then(done, (error) => {
-      sync.current.end_delete(ticket);
+    delete_and_reload(account.store, id, delete_target.version, sync.current.begin_read).then(done, (error) => {
+      sync.current.end_delete(ticket, () => { if (!(error instanceof AccountChangedError)) refresh_items(false); });
       const waited = waiting.current.delete(id) && (on_detail() || on_list());
       set_removal(id, waited && !(error instanceof AccountChangedError) ? "unknown" : null);
     });
@@ -312,10 +335,13 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <div className={styles.history_title_row}>
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
-            onClick={() => print(detail.summary, detail.snapshot)}>PDF 출력</button>}
-          {detail.status !== "loading" && detail.summary.owner_id === account.user_id && <button type="button" className={styles.history_delete} data-history-delete
-            disabled={removal === "deleting"} onClick={() => ask_delete(detail.summary.id)}>{delete_texts.button}</button>}
+            onClick={() => print(detail.summary)}>PDF 출력</button>}
+          {detail.version && (detail.status === "ready" || detail.summary.owner_id === account.user_id) && <button type="button" className={styles.history_delete} data-history-delete
+            disabled={removal === "deleting"} onClick={() => ask_delete(detail.summary.id, detail.version)}>{delete_texts.button}</button>}
         </div>
+        {removal === "changed" && <p role="alert" data-history-delete-changed>{delete_texts.changed}</p>}
+        {detail.status === "ready" && !detail.version && <p role="status">{delete_texts.no_version}{" "}
+          <button type="button" onClick={() => show(detail.summary)}>이력 다시 열기</button></p>}
         {(removal === "confirm" || removal === "deleting") && <DeleteConfirm id={detail.summary.id} title={title_of(detail.summary)} status={removal}
           on_cancel={() => cancel_delete(detail.summary.id)} on_go={() => remove(detail.summary)} />}
         {(removal === "failed" || removal === "unknown") && <DeleteFailed status={removal} on_retry={() => remove(detail.summary)} />}
@@ -323,13 +349,16 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <p className={styles.history_meta}>
           {detail.summary.owner_id !== account.user_id && <>팀원이 저장한 결과 · </>}
           <strong>{detail.summary.product_name}</strong> · {country_name(detail.summary.country)} · 저장 {format_time(detail.summary.saved_at)}
-          {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시 내용이에요. 이후 제품 정보·규칙·답이 바뀌어도 이 결과는 바뀌지 않아요.</small>
+          {" · "}판정 대기 {detail.summary.pending_count}건 · <small>저장 당시의 제품 정보와 규제 판정이에요.</small>
         </p>
         {detail.status === "loading" && <p role="status">결과를 불러오는 중이에요.</p>}
         {detail.status === "failed" && <p role="alert">결과를 불러오지 못했어요. <button type="button" onClick={() => show(detail.summary)}>다시 시도</button></p>}
         {detail.status === "missing" && <p role="alert">이 결과가 삭제됐거나 열람 권한이 없어요.</p>}
-        {detail.status === "ready" && <SavedResult snapshot={detail.snapshot} filter={filter} set_filter={set_filter}
-          evidence={{ open: evidence_open.open, opening: evidence_open.opening }} />}
+        {detail.status === "ready" && <ArchivePreparation key={detail.summary.id} snapshot={detail.snapshot} summary={detail.summary}
+          store={account.store} filter={filter} set_filter={set_filter} evidence={evidence_open}
+          on_copy={(saved) => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(saved); }}
+          on_change={(snapshot, version) => set_detail(current => current?.status === "ready" && current.summary.id === detail.summary.id ? { ...current, snapshot, version } : current)}
+          reload={() => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(detail.summary); }} />}
       </div> : <div className={`${styles.history_body} ${styles.box_view}`} data-history-box>
         {list.status === "ready" && list.items.length > 0 && <div className={styles.box_bar}>
           <div className={styles.box_filters} role="search">
@@ -397,10 +426,141 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
 // 검토에 사용한 답변(2026-12-06): 질문 원문(답변 당시)·질문 분류·문구 출처·‘결과 저장 시점 구성품’·답을 한 행에 둔다. 구성품 표시는 저장한 스냅샷 값이라
 // 이후 제품 순서가 바뀌어도 그대로다. 구성품 표시가 없는 행(완제품 질문, 예전 이력)은 라벨을 예전처럼 보인다.
 // evidence: 저장 당시 증빙 파일 열기(없으면 파일명만 보인다).
-export function SavedResult({ snapshot, filter, set_filter, evidence }: {
-  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void; evidence?: EvidenceActions;
+function ChangeLog({ store, id, evidence }: { store: ReviewStore; id: string; evidence: EvidenceActions }) {
+  const [changes, set_changes] = useState<ArchiveChange[] | null>(null);
+  const [failed, set_failed] = useState(false);
+  function load() {
+    set_failed(false);
+    store.list_archive_changes(id).then(set_changes, () => set_failed(true));
+  }
+  const value = (v: ArchiveChange["previous_value"], field: ArchiveChange["field"]) =>
+    v && typeof v === "object" && evidence.open
+      ? <button type="button" onClick={() => evidence.open?.(v)}>{v.name}</button> : archive_value(v, field);
+  return <details className={styles.evidence} onToggle={e => { if (e.currentTarget.open) load(); }}>
+    <summary>준비 상태·증빙 변경 이력</summary>
+    {failed ? <p role="alert">변경 이력을 불러오지 못했어요. <button type="button" onClick={load}>다시 시도</button></p>
+      : changes === null ? <p role="status">불러오는 중…</p> : changes.length ? <ul>{changes.map(c => <li key={c.id}>
+        <strong>{c.item_name}</strong> · {value(c.previous_value, c.field)} → {value(c.next_value, c.field)}
+        <small> · {c.actor_name} · {format_time(c.changed_at)}</small>
+      </li>)}</ul> : <p>기록된 변경이 없어요.</p>}
+  </details>;
+}
+
+function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evidence, on_copy, on_change, reload }: {
+  store: ReviewStore; summary: ResultSummary; snapshot: ReviewSnapshot; filter: ChecklistFilter;
+  set_filter: (value: ChecklistFilter) => void; evidence: EvidenceActions;
+  on_copy: (summary: ResultSummary) => void; on_change: (snapshot: ReviewSnapshot, version: string | null) => void; reload: () => void;
 }) {
-  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence}>
+  const mine = summary.owner_id === store.user_id;
+  const [editing, set_editing] = useState(false);
+  const [edits, set_edits] = useState(new Map<string, boolean>());
+  const [busy, set_busy] = useState(false);
+  const [message, set_message] = useState("");
+  const [error, set_error] = useState("");
+  const [revision, set_revision] = useState(0);
+  const lock = useRef(false);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const [retry, set_retry] = useState<(() => Promise<void>) | null>(null);
+  const copy_request = useRef<ReturnType<typeof archive_copy_request> | null>(null);
+  const preview = with_archive_checks(snapshot, edits);
+
+  async function run(action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    set_busy(true); set_error(""); set_message(""); set_retry(null);
+    try { await action(); }
+    catch (err) {
+      if (active.current && !(err instanceof AccountChangedError)) {
+        if (err instanceof ArchiveSourceUnavailable) {
+          set_error("원본 이력이 삭제됐거나 열람 권한이 없어요. 목록에서 다시 확인해 주세요.");
+          return;
+        }
+        const failure = err as { code?: string; message?: string } | null;
+        const conflict = failure?.code === "40001";
+        if (conflict && failure.message === "archive_source_changed") {
+          set_error("저장 중 원본이 다시 바뀌어 새 이력을 만들지 않았어요. 최신 이력을 열어 확인해 주세요.");
+          return;
+        }
+        const cleanup = err instanceof ArchiveCleanupError ? " 미연결 파일의 정리 여부를 확인하지 못했어요." : "";
+        set_error(conflict ? `다른 팀원이 이 서류를 먼저 바꿨어요.${cleanup} 최신 이력을 열어 확인해 주세요.` : "저장을 확인하지 못했어요.");
+        if (!conflict) set_retry(() => action);
+      }
+    } finally { lock.current = false; if (active.current) set_busy(false); }
+  }
+  function team_change(entry: string, change: boolean | File) {
+    const found = archive_item(snapshot, entry);
+    if (!found || mine) return;
+    if (typeof change !== "boolean") {
+      const checked = check_evidence_file(change);
+      if (!checked.ok) { set_retry(null); set_error(checked.message); return; }
+    }
+    const id = crypto.randomUUID();
+    const field = typeof change === "boolean" ? "ready" : "evidence";
+    const previous = found.target[field] ?? null;
+    void run(async () => {
+      const next = typeof change === "boolean" ? change : await store.upload_archive_file(id, change);
+      const saved = parse_snapshot(await store.edit_archive_item(summary.id, id, found.item.key, field, previous, next));
+      if (!saved) throw new Error("invalid_snapshot");
+      if (!active.current) return;
+      // 편집 RPC는 스냅샷만 돌려준다. 이후 삭제에 쓸 버전은 동일한 조회에서 읽은 내용과만 짝지어 쓴다.
+      let latest;
+      try { latest = await store.get_result(summary.id); }
+      catch (err) {
+        if (active.current && !(err instanceof AccountChangedError)) {
+          on_change(saved, null);
+          set_error("변경은 저장됐지만 최신 이력을 불러오지 못했어요.");
+        }
+        return;
+      }
+      if (!active.current) return;
+      const updated = latest && parse_snapshot(latest.snapshot);
+      if (!updated || !latest) { reload(); return; }
+      on_change(updated, latest.archive_version);
+      set_revision(v => v + 1);
+      set_message(`${found.item.name} · ${archive_value(next, field)} 저장됨`);
+    });
+  }
+  function change_ready(entry: string, value: boolean) {
+    if (!mine) return team_change(entry, value);
+    copy_request.current = null; set_retry(null); set_error("");
+    const next = new Map(edits);
+    if (value === !!archive_item(snapshot, entry)?.target.ready) next.delete(entry); else next.set(entry, value);
+    set_edits(next);
+  }
+  function copy() {
+    if (!mine || !edits.size) return;
+    const request = copy_request.current ?? archive_copy_request(store, summary.id, snapshot, edits, title_of(summary));
+    copy_request.current = request;
+    void run(async () => {
+      const saved = await request();
+      if (active.current) on_copy(saved);
+    });
+  }
+  return <>
+    {mine ? <div className={styles.actions}>{editing ? <>
+      <button type="button" disabled={busy || !edits.size} onClick={copy}>새 이력으로 저장</button>
+      <button type="button" disabled={busy} onClick={() => { copy_request.current = null; set_edits(new Map()); set_editing(false); set_error(""); set_retry(null); }}>취소</button>
+      <small>변경한 서류 {edits.size}건</small>
+    </> : <button type="button" onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
+      : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
+    {busy && <p role="status">저장 중…</p>}
+    {message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error} {retry && <button type="button" onClick={() => void run(retry)}>다시 시도</button>}
+      <button type="button" onClick={reload}>이력 다시 열기</button></p>}
+    <ChangeLog key={revision} store={store} id={summary.id} evidence={evidence} />
+    <fieldset className={styles.archive_checklist} disabled={busy} aria-label="저장된 검토 결과">
+      <SavedResult snapshot={preview} filter={filter} set_filter={set_filter} set_ready={editing || !mine ? change_ready : undefined}
+        evidence={mine ? evidence : { ...evidence, attach: (item, file) => team_change(item.entry, file) }} />
+    </fieldset>
+  </>;
+}
+
+export function SavedResult({ snapshot, filter, set_filter, evidence, set_ready }: {
+  snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (value: ChecklistFilter) => void; evidence?: EvidenceActions;
+  set_ready?: (entry: string, value: boolean) => void;
+}) {
+  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence} set_ready={set_ready} archived>
     <details className={styles.evidence} open>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>

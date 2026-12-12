@@ -37,6 +37,7 @@ import { sg_facts, sg_heating_purpose } from "./sg_rules";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
 import { parse_ready, prune_for, type ReadyKeys } from "./ready_checks";
 import { canonical, hash, heating_basis, part_basis, part_refs, steam_basis } from "./part_identity";
+import { draft_hs_candidates, read_hs_notes, type HsReviewNote } from "./hs_review_notes";
 
 export { part_basis, part_refs, steam_basis };
 
@@ -65,22 +66,45 @@ export type DraftPayload = {
   flow: { reached: FlowStage; view: FlowStage; current: DraftKey | null; index: number; trail?: DraftKey[] };
   // ③ ‘준비 완료’로 체크한 서류 키(2026-12-07 보완, 정렬). 없으면 미체크(예전 초안 포함).
   ready?: string[];
+  hs_notes?: HsReviewNote[];
   // 구성품을 구별할 수 없어 저장하지 못한 답의 수(같은 이름 구성품 · ID 없음)
   skipped: number;
   // 저장 순서(화면이 보낼 때 붙인다): 같은 페이지(client)에서 더 예전 순번의 초안은 DB가 무시한다.
   seq?: number;
   client?: string;
+  // 이 창이 읽은 초안의 버전. 처음 만드는 경우에만 null이다.
+  base_revision?: string | null;
 };
-export type StoredDraft = { country: CountryCode; draft: unknown; updated_at: string };
+export type StoredDraft = { country: CountryCode; draft: unknown; updated_at: string; revision?: string | null };
+
+// 미전송 입력은 처음 읽었던 버전과 함께 복원한다. 새로 조회한 버전만 붙이면 다른 창의 편집을 덮게 된다.
+export function draft_sources(loaded: StoredDraft[], unsent: (country: CountryCode) => DraftPayload | undefined) {
+  const rows: StoredDraft[] = [];
+  const bases = new Map<CountryCode, string | null>();
+  for (const country of draft_countries) {
+    const pending = unsent(country);
+    const saved = loaded.find(row => row.country === country);
+    if (pending) {
+      rows.push({ country, draft: pending, updated_at: new Date().toISOString() });
+      bases.set(country, pending.base_revision ?? null);
+    } else if (saved) {
+      rows.push(saved);
+      bases.set(country, saved.revision ?? null);
+    }
+  }
+  return { rows, bases };
+}
 // 복원 결과. resumed: 진행한 흔적(답·단계)이 있는 국가 초안과 저장 시각.
 // recheck: 다시 확인할 답 수. changed는 제품 정보(구성품 근거·배합)가 바뀌어, unmatched는 어느 구성품의 답인지 확신할 수 없어 비운 답(질문마다 한 번).
 export type Recheck = { changed: number; unmatched: number };
 export type ReadyByCountry = Partial<Record<CountryCode, ReadyKeys>>;
+export type NotesByCountry = Partial<Record<CountryCode, HsReviewNote[]>>;
 export type RestoredReview = {
   input: ReviewInput;
   flows: Partial<Record<CountryCode, ReviewFlow>>;
   // 국가별 ‘준비 완료’ 체크(지금 답으로 대상이 바뀐 서류의 기록을 뺀 값)
   ready: ReadyByCountry;
+  hs_notes?: NotesByCountry;
   // 위 정리로 기록이 빠진 국가의 초안 값(DB에 있던 그대로). remember_loaded가 이 값을 ‘알고 있는 초안’으로 둬,
   // 다음 자동 임시 저장이 사용자 입력 없이 정리된 초안을 그 국가에만 한 번 보낸다. 빠진 기록이 없는 국가는 넣지 않는다.
   ready_loaded?: ReadyByCountry;
@@ -157,7 +181,7 @@ function to_key(id: string, table: ReturnType<typeof id_table>, refs: (string | 
 }
 
 // 지금 화면의 입력에서 한 국가의 초안을 만든다. 공통 답 + 그 국가의 답·글자 입력 + 그 국가의 진행 위치.
-export function encode_draft(product: ReviewProduct, country: CountryCode, input: ReviewInput, flow: ReviewFlow = start_flow, ready?: ReadyKeys): DraftPayload {
+export function encode_draft(product: ReviewProduct, country: CountryCode, input: ReviewInput, flow: ReviewFlow = start_flow, ready?: ReadyKeys, hs_notes?: HsReviewNote[]): DraftPayload {
   const refs = part_refs(product);
   const table = id_table(product);
   let skipped = 0;
@@ -188,6 +212,7 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
     return key ? [{ ...key, ...recorded_wording(wording) }] : [];
   });
   const trail = (flow.trail ?? []).flatMap((id) => { const key = to_key(id, table, refs); return key ? [key] : []; });
+  const notes = draft_hs_candidates(hs_notes, product.hs6 ?? null);
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), ...(shown.length ? { shown } : {}), parts,
     steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product), amounts,
@@ -195,6 +220,7 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
     flow: { reached: flow.reached, view: flow.view, current: flow.current ? to_key(flow.current, table, refs) ?? null : null, index: flow.index,
       ...(trail.length ? { trail } : {}) },
     ...(ready?.length ? { ready: [...new Set(ready)].sort() } : {}),
+    ...(notes.length ? { hs_notes: notes } : {}),
     skipped,
   };
 }
@@ -213,8 +239,10 @@ export function parse_draft(value: unknown): DraftPayload | null {
   const flow = draft.flow;
   if (!flow || !stages.includes(flow.reached) || !stages.includes(flow.view) || typeof flow.index !== "number") return null;
   const ready = parse_ready(draft.ready);
+  const notes = read_hs_notes(draft.hs_notes);
   return {
     v: 2,
+    ...(notes.length ? { hs_notes: notes } : {}),
     answers: draft.answers.filter((item) => is_key(item) && answer_values.includes(item.value)),
     texts: draft.texts.filter((item) => is_key(item) && typeof item.value === "string"),
     ...(Array.isArray(draft.shown) ? { shown: draft.shown.filter((item) => is_key(item) && typeof item.text === "string" && item.text.length <= 300
@@ -255,7 +283,7 @@ export function migrate_legacy_route(draft: DraftPayload): { draft: DraftPayload
 
 // 진행한 흔적이 있는 초안인지(① 첫 화면 그대로면 ‘이어서 검토’ 안내를 하지 않는다).
 export function has_progress(draft: DraftPayload) {
-  return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs" || (draft.ready?.length ?? 0) > 0;
+  return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs" || !!draft.ready?.length || !!draft.hs_notes?.length;
 }
 
 // 한 답의 의존 답을 비운다(그 답은 그대로 둔다). 답 변경 함수(apply_choice)가 비우는 범위와 같다.
@@ -465,6 +493,8 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
     restored.flows[country] = { reached: draft.flow.reached, view: draft.flow.view, current: read.current, index: draft.flow.index,
       ...(read.trail.length ? { trail: read.trail } : {}) };
     if (draft.ready?.length) restored.ready[country] = draft.ready;
+    const notes = draft_hs_candidates(draft.hs_notes, product.hs6 ?? null);
+    if (notes.length) (restored.hs_notes ??= {})[country] = notes;
     if (has_progress(draft)) restored.resumed[country] = updated_at;
     reviews.push({ country, draft, current: read.current, dropped, unmatched });
   }
@@ -526,11 +556,11 @@ export function restart_country(input: ReviewInput, country: CountryCode, other_
 // 다른 초안만 고르고 known을 그 값으로 바꾼다. 같은 값이면 보내지 않는다. 화면과 시험이 같은 함수를 거친다(2026-12-06 분리).
 // ready: 국가별 ‘준비 완료’ 체크. 답을 바꾸지 않고 체크만 바꿔도 그 국가 초안이 달라져 저장된다.
 export function changed_drafts(product: ReviewProduct, input: ReviewInput, flows: Partial<Record<CountryCode, ReviewFlow>>,
-  known: Map<CountryCode, string>, ready: ReadyByCountry = {}): { country: CountryCode; payload: DraftPayload }[] {
+  known: Map<CountryCode, string>, ready: ReadyByCountry = {}, hs_notes: NotesByCountry = {}): { country: CountryCode; payload: DraftPayload }[] {
   const out: { country: CountryCode; payload: DraftPayload }[] = [];
   for (const country of draft_countries) {
-    if (!flows[country] && !known.has(country) && !ready[country]?.length) continue;
-    const payload = encode_draft(product, country, input, flows[country], ready[country]);
+    if (!flows[country] && !known.has(country) && !ready[country]?.length && !hs_notes[country]?.length) continue;
+    const payload = encode_draft(product, country, input, flows[country], ready[country], hs_notes[country]);
     const json = JSON.stringify(payload);
     if (known.get(country) === json) continue;
     known.set(country, json);
@@ -543,6 +573,10 @@ export function changed_drafts(product: ReviewProduct, input: ReviewInput, flows
 export function remember_loaded(product: ReviewProduct, rows: StoredDraft[], restored: RestoredReview, known: Map<CountryCode, string>) {
   for (const row of rows) {
     const ready = restored.ready_loaded?.[row.country] ?? restored.ready[row.country];
-    known.set(row.country, JSON.stringify(encode_draft(product, row.country, restored.input, restored.flows[row.country], ready)));
+    const payload = encode_draft(product, row.country, restored.input, restored.flows[row.country], ready, restored.hs_notes?.[row.country]);
+    // HS 변경으로 제외된 후보도 DB에서 정리하도록 이전 코드와 메모를 비교에 포함한다.
+    const saved_notes = parse_draft(row.draft)?.hs_notes;
+    if (saved_notes?.length) payload.hs_notes = saved_notes;
+    known.set(row.country, JSON.stringify(payload));
   }
 }

@@ -16,13 +16,13 @@ import { SgHsListPanel, SgHsSummary } from '../src/features/regulations/sg_hs_ca
 
 const codes_190190 = ['19019011', '19019019', '19019020', '19019031', '19019032', '19019039', '19019041', '19019049', '19019091', '19019099'];
 const ko = (code: string) => sg_hs_ko.find((item) => item.code === code)!.ko;
-const ids = { toggle: 't', panel: 'p', title: 'pt' };
+const ids = { ai: 'ai', toggle: 't', panel: 'p', title: 'pt' };
 const noop = () => {};
 const meta = { source_name: '시험 자료', source_url: 'https://example.invalid/sg-hs', file_name: 'virtual.xls', sha256: 'x', checked_on: '2026-12-01' };
 const decode = (html: string) => html.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
 const count = (html: string, text: string) => html.split(text).length - 1;
-const panel_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsListPanel, { view, open: true, close: noop, ids })));
-const summary_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel: false, open: false, toggle: noop, ids })));
+const panel_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsListPanel, { view })));
+const summary_html = (view: ReturnType<typeof sg_hs_view>) => decode(renderToStaticMarkup(createElement(SgHsSummary, { view, retry: noop, has_panel: false, active_view: null, ai_status: 'idle', toggle: noop, ids })));
 
 test('번역 표: 190190 10개 코드, 코드 중복 없음, 해시 64자리', () => {
   assert.deepEqual(sg_hs_ko.map((item) => item.code), codes_190190, '코드·순서');
@@ -89,7 +89,7 @@ test('로컬 자료 190190: 실제 영문과 해시가 모두 맞아 10개 모�
     assert.equal(/NOT CONTAINING/.test(row.description), row.ko!.includes('함유하지 않'), `${row.code} 함유하지 않음`);
   }
   const html = panel_html(sg_hs_view('190190', lookup));
-  assert.equal(count(html, 'data-sg-hs-ko-note'), 1, '표 위 안내 한 번');
+  assert.equal(count(html, 'data-sg-hs-ko-note'), 1, '10개를 담은 표 위 안내 한 번');
   assert.equal(count(html, 'data-sg-hs-ko='), 10);
   // 각 후보의 한국어 번역과 영문 원문이 같은 행에서 이 순서로 이어진다.
   for (const [i, row] of lookup.candidates.entries()) {
@@ -155,5 +155,5 @@ test('후보 1개: 요약 칸에서 한국어 번역 다음 영문 원문과 안
   const zero = sg_hs_view('888888', find_sg_candidates({ ...meta, row_count: 1, rows: [rows[0]] }, '888888', table));
   assert.equal(zero.kind, 'empty');
   assert.equal(count(summary_html(zero), 'data-sg-hs-ko'), 0);
-  assert.equal(renderToStaticMarkup(createElement(SgHsListPanel, { view: zero, open: true, close: noop, ids })), '');
+  assert.equal(panel_html(zero), '');
 });

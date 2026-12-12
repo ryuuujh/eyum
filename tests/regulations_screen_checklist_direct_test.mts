@@ -59,6 +59,7 @@ test('③의 미답 질문 버튼은 ②의 정확한 질문으로 가고, ‘�
     Object.assign(q, {
       select: () => q, eq: (key: string, value: unknown) => { q.filters.push([key, value]); return q; }, order: () => q, limit: () => q,
       insert: (payload: any) => { q.op = 'insert'; q.payload = payload; return q; },
+      maybeSingle: () => { q.one = true; return run(); },
       single: () => { q.one = true; return run(); }, then: (resolve: any, reject: any) => run().then(resolve, reject),
     });
     return q;

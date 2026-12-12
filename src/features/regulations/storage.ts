@@ -10,7 +10,7 @@
 //   - 서류별 증빙(2026-12-07, evidence.ts): 파일은 비공개 버킷 regulation_evidence의 ‘<사용자 ID>/<파일 ID>’에, 연결 정보는
 //     regulation_evidence_files에 둔다(마이그레이션 20261207000300). 파일 ID는 화면이 고른 파일 한 개마다 만들고 다시 시도해도 같다.
 //     그래서 올리기가 중간에 실패해 다시 보내도 파일·연결 정보가 한 건씩만 생긴다(이미 있는 파일·이미 있는 행은 성공으로 본다).
-//     파일은 고치거나 지우지 않는다(버킷·테이블 모두 추가·읽기 권한만). 열 때는 60초짜리 서명 주소를 만든다.
+//     연결된 파일은 고치거나 지우지 않는다. 보관함 첨부 충돌로 연결되지 않은 업로드만 정리한다. 열 때는 60초짜리 서명 주소를 만든다.
 //     목록은 최신 순으로 페이지를 끝까지 읽는다(교체가 500건을 넘어도 서류마다 최신 파일과 오래전 한 번만 올린 서류가 모두 온다).
 //     올릴 때는 앱이 확인한 형식(확장자로 정한 경우 포함)을 파일 자체에 붙여 보낸다. 설치된 SDK는 Blob을 multipart로 보내며
 //     contentType 옵션 대신 파일의 type을 쓰므로, type이 빈 파일은 application/octet-stream으로 가 버킷에서 거절된다.
@@ -19,6 +19,8 @@ import { draft_countries, draft_version, type CountryCode, type DraftPayload, ty
 import { snapshot_version, type ReviewSnapshot } from "./review_snapshot";
 import { evidence_types, type EvidenceFile } from "./evidence";
 import { clean_result_title } from "./result_title";
+import type { ArchiveValue, ArchiveChange } from "./archive_preparation";
+import { check_evidence_file, type EvidenceRef } from "./evidence";
 
 export const evidence_bucket = "regulation_evidence";
 // 올릴 증빙 한 건. id는 화면이 만든 파일 ID(UUID), 다시 시도할 때도 같은 값이다.
@@ -29,7 +31,7 @@ export type EvidenceUpload = {
 
 // title: 사용자가 저장할 때 정한 이력 제목(2026-12-09). 제목 칸 이전 이력은 null(화면이 result_title.ts title_of로 기본 형식을 보인다).
 export type ResultSummary = { id: string; owner_id: string; product_code: string; product_name: string; country: CountryCode; pending_count: number; saved_at: string; title: string | null };
-export type SavedResult = ResultSummary & { snapshot: unknown };
+export type SavedResult = ResultSummary & { snapshot: unknown; archive_version: string | null };
 export type EvidenceScope = { product_code: string; country: CountryCode; owner_id?: string };
 export type ReviewStore = {
   user_id: string;
@@ -40,21 +42,32 @@ export type ReviewStore = {
   save_draft_on_exit: (product_code: string, country: CountryCode, draft: DraftPayload) => boolean;
   list_results: () => Promise<ResultSummary[]>;
   get_result: (id: string) => Promise<SavedResult | null>;
+  // 현재 사용자가 보낸 저장 요청만 확인한다. 조회 실패와 저장된 건이 없는 경우(null)를 구분한다.
+  find_saved_result: (request_id: string) => Promise<ResultSummary | null>;
+  // 보관함 사본 전용. DB가 원본 버전 확인과 새 행 생성을 같은 트랜잭션에서 처리한다.
+  copy_archive_result: (id: string, request_id: string, expected_version: string, changes: Record<string, boolean>, title: string) => Promise<ResultSummary | null>;
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
   // 전달한 제목은 화면과 같은 기준으로 검사한다. 생략한 예전 호출은 제목 없이 저장한다.
   save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
-  // 내 검토 이력 한 건 삭제(2026-12-10). 저장한 결과 행 하나만 지운다(진행 초안·준비 완료 체크·증빙 연결 정보·원본 파일은 그대로).
-  // true: 이 계정의 그 결과를 지웠다. false: 지운 행 없음(이미 삭제됐거나 이 계정의 결과가 아님, RLS가 다른 계정 행을 숨긴다).
-  delete_result: (id: string) => Promise<boolean>;
+  // 본인 또는 팀원 이력 한 건 삭제. 이미 삭제됐거나 권한이 없으면 false.
+  delete_result: (id: string, expected_version: string) => Promise<boolean>;
   // 진행 중인 검토는 본인 증빙만 쓴다. 보관함에서는 결과 작성자·제품·국가와 일치하는 파일을 연다.
   list_evidence: (product_code: string) => Promise<EvidenceFile[]>;
   upload_evidence: (upload: EvidenceUpload) => Promise<EvidenceFile>;
   detach_evidence: (id: string) => Promise<void>;
-  open_evidence: (id: string, expect: EvidenceScope) => Promise<string | null>;
+  open_evidence: (id: string, expect: EvidenceScope, archive_file?: boolean) => Promise<string | null>;
+  list_archive_changes: (id: string) => Promise<ArchiveChange[]>;
+  upload_archive_file: (id: string, file: File) => Promise<EvidenceRef>;
+  edit_archive_item: (id: string, request_id: string, key: string, field: ArchiveChange["field"], previous: ArchiveValue, next: ArchiveValue) => Promise<unknown>;
 };
 
 export class AccountChangedError extends Error {
   constructor() { super("account_changed"); }
+}
+
+export class ArchiveCleanupError extends Error {
+  readonly code = "40001";
+  constructor() { super("archive_cleanup_unconfirmed"); }
 }
 
 const db_country = (code: CountryCode) => code.toUpperCase();
@@ -116,15 +129,26 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
   const evidence = () => client.from("regulation_evidence_files");
   const bucket = () => client.storage.from(evidence_bucket);
 
+  async function find_saved_result(request_id: string) {
+    await ensure();
+    const { data, error } = await results().select(summary_columns).eq("owner_id", user_id).eq("request_id", request_id).maybeSingle();
+    if (error) throw await account_or(error);
+    if (data === null) return after(null);
+    const summary = data ? to_summary(data as ResultRow) : null;
+    if (!summary?.id || summary.owner_id !== user_id) throw new Error("result_lookup_failed");
+    return after(summary);
+  }
+
   return {
     user_id,
     async load_drafts(product_code) {
       await ensure();
-      const { data, error } = await drafts().select("country_code, draft, updated_at").eq("product_code", product_code);
+      // revision 열이 없는 이전 DB에서도 읽을 수 있도록, 본인 초안 행에서 버전을 함께 가져온다.
+      const { data, error } = await drafts().select("*").eq("product_code", product_code);
       if (error) throw error;
       return after((data ?? []).flatMap((row): StoredDraft[] => {
         const country = app_country(row.country_code);
-        return country ? [{ country, draft: row.draft, updated_at: row.updated_at }] : [];
+        return country ? [{ country, draft: row.draft, updated_at: row.updated_at, revision: row.revision ?? null }] : [];
       }));
     },
     async save_draft(product_code, country, draft) {
@@ -158,10 +182,28 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
     },
     async get_result(id) {
       await ensure();
-      const { data, error } = await archive().select(`${summary_columns}, snapshot`).eq("id", id).maybeSingle();
+      // 보관함 뷰의 스냅샷과 삭제 버전을 한 번에 읽는다. 이전 뷰에서도 열람은 허용하되 삭제는 막는다.
+      const { data, error } = await archive().select("*").eq("id", id).maybeSingle();
       if (error) throw error;
       const summary = data ? to_summary(data as ResultRow) : null;
-      return after(summary ? { ...summary, snapshot: (data as ResultRow).snapshot } : null);
+      return after(summary ? { ...summary, snapshot: (data as ResultRow).snapshot,
+        archive_version: typeof data?.archive_version === "string" ? data.archive_version : null } : null);
+    },
+    find_saved_result,
+    async copy_archive_result(id, request_id, expected_version, changes, title) {
+      const clean = clean_result_title(title);
+      if (!clean) throw new Error("invalid_result_title");
+      if (!expected_version) throw new Error("missing_archive_version");
+      await ensure();
+      const { data, error } = await client.rpc("copy_regulation_archive_result", {
+        source_key: id, actor: user_id, request_key: request_id, expected_version,
+        ready_changes: changes, copy_title: clean,
+      });
+      if (error) throw await account_or(error);
+      if (data === null) return after(null);
+      const summary = data ? to_summary(data as ResultRow) : null;
+      if (!summary?.id || summary.owner_id !== user_id || summary.id === id) throw new Error("invalid_archive_copy");
+      return after(summary);
     },
     async save_result(request_id, snapshot, title) {
       if (title !== undefined) {
@@ -175,24 +217,26 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
         pending_count: snapshot.pending_count, snapshot, snapshot_version, ...(title ? { title } : {}),
       };
       const inserted = await results().insert(row).select(summary_columns).single();
-      let data = inserted.data as ResultRow | null;
       if (inserted.error) {
         // 같은 요청이 이미 저장됐다(응답만 못 받은 재시도 등): 그 결과를 쓴다.
         if (inserted.error.code !== "23505") throw await account_or(inserted.error);
-        const existing = await results().select(summary_columns).eq("owner_id", user_id).eq("request_id", request_id).single();
-        if (existing.error) throw existing.error;
-        data = existing.data as ResultRow;
+        const existing = await find_saved_result(request_id);
+        if (!existing) throw new Error("result_save_failed");
+        return existing;
       }
+      const data = inserted.data as ResultRow | null;
       const summary = data ? to_summary(data) : null;
       if (!summary) throw new Error("result_save_failed");
       return after(summary);
     },
-    async delete_result(id) {
+    async delete_result(id, expected_version) {
       await ensure();
-      // id와 소유자를 함께 건다(RLS가 본인 행만 허용하고, 화면 쪽에서도 다른 계정 행을 고르지 않게). 지운 행을 돌려받아 0건을 구분한다.
-      const { data, error } = await results().delete().eq("id", id).eq("owner_id", user_id).select("id");
+      if (!expected_version) throw new Error("missing_archive_version");
+      const { data, error } = await client.rpc("delete_regulation_archive_result", {
+        result_key: id, actor: user_id, expected_version,
+      });
       if (error) throw await account_or(error);
-      return after((data ?? []).length > 0);
+      return after(data === true);
     },
     async list_evidence(product_code) {
       await ensure();
@@ -244,11 +288,52 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       if (error) throw await account_or(error);
       await ensure();
     },
-    async open_evidence(id, expect) {
+    async list_archive_changes(id) {
+      await ensure();
+      const changes: ArchiveChange[] = [];
+      for (;;) {
+        const { data, error } = await client.from("regulation_archive_changes")
+          .select("id,actor_name,changed_at,item_name,field,previous_value,next_value").eq("result_id", id)
+          .order("id", { ascending: true }).gt("id", changes.at(-1)?.id ?? 0).limit(200);
+        if (error) throw error;
+        if (!data?.length) return after(changes.reverse());
+        changes.push(...data as ArchiveChange[]);
+      }
+    },
+    async upload_archive_file(id, file) {
+      const checked = check_evidence_file(file);
+      if (!checked.ok) throw new Error(checked.message);
+      await ensure();
+      const put = await bucket().upload(`${user_id}/${id}`, evidence_body(file, checked.type), { upsert: false });
+      if (put.error && !already_uploaded(put.error as never)) throw await account_or(put.error);
+      return after({ id, name: checked.name, archive: true });
+    },
+    async edit_archive_item(id, request_id, key, field, previous, next) {
+      await ensure();
+      const { data, error } = await client.rpc("edit_regulation_archive_item", {
+        result_key: id, actor: user_id, request_key: request_id, item_key: key, field_name: field, expected: previous, replacement: next,
+      });
+      // 보관함 첨부 요청은 새 파일 ID가 요청 ID다. 서버가 필드 충돌을 확정했을 때만
+      // 그 파일 한 개를 정리한다. 응답 유실·일반 오류는 같은 ID로 재시도할 수 있게 둔다.
+      if (error?.code === "40001" && error.message === "archive_item_changed" &&
+          field === "evidence" && next && typeof next === "object" && next.archive && next.id === request_id) {
+        await ensure();
+        const path = `${user_id}/${request_id}`;
+        try {
+          const removed = await bucket().remove([path]);
+          if (!removed.data?.some(file => file.name === path)) throw new ArchiveCleanupError();
+        } catch {
+          throw await account_or(new ArchiveCleanupError());
+        }
+      }
+      if (error) throw await account_or(error);
+      return after(data);
+    },
+    async open_evidence(id, expect, archive_file) {
       await ensure();
       let object_path: string | null;
-      if (expect.owner_id && expect.owner_id !== user_id) {
-        const { data, error } = await client.rpc("regulation_archive_evidence_path", {
+      if (archive_file || (expect.owner_id && expect.owner_id !== user_id)) {
+        const { data, error } = await client.rpc(archive_file ? "regulation_collaboration_file_path" : "regulation_archive_evidence_path", {
           file_id: id, author_id: expect.owner_id, product: expect.product_code, country: db_country(expect.country),
         });
         if (error) throw error;
