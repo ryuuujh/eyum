@@ -23,7 +23,7 @@ test('EU 1169/2011: 조는 #art_N, 부속서는 #anx_N, 뒤 조각은 앞 법령
 test('싱가포르 식품규정: Part별 ProvIds + 규정 위치(SSO는 규정 단위로만 스크롤 — 세부 항도 규정 위치)', () => {
   assert.deepEqual(href('싱가포르 식품규정 5(4)(b)·(b)(iv) · SFA 개정 브리핑 자료 · SFA 라벨 가이드 (A)2(d)'), [
     `${SSO}?ProvIds=P1III-#pr5-`,
-    'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-amendments-to-the-food-regulations',
+    'https://www.sfa.gov.sg/api/assets/6a989757-2d83-4ba9-8fac-9e0e543beffe',
     'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food']);
   assert.equal(href('싱가포르 식품규정 5(4)(b)(v)')[0], `${SSO}?ProvIds=P1III-#pr5-`);
   assert.deepEqual(href('싱가포르 식품규정 5(4)(fa) · 10(3) · 10A(c)'), [`${SSO}?ProvIds=P1III-#pr5-`, `${SSO}?ProvIds=P1III-#pr10-`, `${SSO}?ProvIds=P1III-#pr10A-`]);

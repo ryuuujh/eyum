@@ -1,0 +1,50 @@
+// 2026-12-12 최유진: 라벨 근거 자료 월 1회 자동 확인의 실행 부분(services/law_watch.ts의 계산을 실제 문서에 적용).
+// 내려받기·PDF 글자 추출·지문 계산은 밖에서 넣는다(deps) — 시험은 가짜 문서로, 서버는 law_watch_server.ts가 실제 요청·unpdf·SHA-256을 넣는다.
+// - 출처 하나가 실패해도 나머지는 계속 본다. 실패한 출처는 이전 기록을 그대로 두고 'unreadable' 알림을 낸다(다음 실행에 다시 본다).
+// - 같은 페이지(SFA 표시 요건 페이지: 안내서·브리핑 PDF 링크가 함께 있음)는 한 번만 받는다.
+// - 저장·월 1회 실행·알림 전달은 하지 않는다(DB·개발환경 담당 협의 후, 미정). 결과(snapshots·changes)를 돌려줄 뿐이다.
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시(ai_translate_core.ts와 같은 방식)
+import { compare_snapshot, consultation_items, contents_sections, find_pdf_link, latest_amendment, law_watch_sources, page_last_updated } from '../services/law_watch.ts';
+import type { LawWatchChange, LawWatchSnapshot, LawWatchSource, LawWatchSourceId } from '../services/law_watch';
+
+export type LawWatchDeps = {
+  fetch_text: (url: string) => Promise<string>;
+  fetch_bytes: (url: string) => Promise<Uint8Array>;
+  extract_pages: (bytes: Uint8Array) => Promise<string[]>;
+  hash: (text: string) => string;
+  now?: () => Date;
+};
+export type LawWatchRun = { snapshots: Partial<Record<LawWatchSourceId, LawWatchSnapshot>>; changes: LawWatchChange[] };
+
+const page_key = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+async function read_source(source: LawWatchSource, deps: LawWatchDeps, html_of: (url: string) => Promise<string>, at: string): Promise<LawWatchSnapshot> {
+  const html = await html_of(source.page_url);
+  const base: LawWatchSnapshot = { source_id: source.id, checked_at: at, page_updated: page_last_updated(html), pdf_url: null, amendment: null, page_hashes: [], sections: [], items: [] };
+  if (source.kind === 'page') return { ...base, items: consultation_items(html) };
+  const pdf_url = find_pdf_link(html, source.page_url, source.link_label ?? /$^/);
+  if (!pdf_url) throw new Error('페이지에서 PDF 링크를 찾지 못함(링크 이름·페이지 구성 변경 가능)');
+  const pages = await deps.extract_pages(await deps.fetch_bytes(pdf_url));
+  if (!pages.length || pages.every(p => !p.trim())) throw new Error('PDF에서 글자를 읽지 못함');
+  const contents = pages.slice(0, 4).find(p => /\bCONTENTS\b/i.test(p));
+  return { ...base, pdf_url, amendment: latest_amendment(pages[0] ?? ''), page_hashes: pages.map(p => deps.hash(page_key(p))), sections: contents ? contents_sections(contents) : [] };
+}
+
+export async function run_law_watch(prev: Partial<Record<LawWatchSourceId, LawWatchSnapshot>>, deps: LawWatchDeps, sources: LawWatchSource[] = law_watch_sources): Promise<LawWatchRun> {
+  const at = (deps.now?.() ?? new Date()).toISOString();
+  const pages = new Map<string, Promise<string>>();
+  const html_of = (url: string) => { if (!pages.has(url)) pages.set(url, deps.fetch_text(url)); return pages.get(url)!; };
+  const snapshots: LawWatchRun['snapshots'] = { ...prev };
+  const changes: LawWatchChange[] = [];
+  for (const source of sources) {
+    try {
+      const next = await read_source(source, deps, html_of, at);
+      changes.push(...compare_snapshot(source, prev[source.id] ?? null, next));
+      snapshots[source.id] = next;
+    } catch (error) {
+      changes.push({ source_id: source.id, label: source.label, kind: 'unreadable', sections: [], url: source.page_url,
+        summary: `자동 확인 실패: ${error instanceof Error ? error.message : '알 수 없는 오류'} · 링크를 직접 열어 확인` });
+    }
+  }
+  return { snapshots, changes };
+}

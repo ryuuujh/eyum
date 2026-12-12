@@ -64,5 +64,6 @@ test('법령 확인 패널 SG 출처에 SFA 개정 브리핑 자료', async ()=>
   const {law_confirm_sources}=await import('../services/law_confirm.ts');
   const s=law_confirm_sources.sg.find(x=>x.label.startsWith('SFA 표시 개정 브리핑 자료'));
   assert.ok(s);
-  assert.match(s.url,/^https:\/\/www\.sfa\.gov\.sg\/.*labelling-amendments-to-the-food-regulations$/);
+  // 2026-12-12: 예전 안내 페이지가 404 → SFA 표시 요건 페이지에 걸린 브리핑 PDF 주소.
+  assert.match(s.url,/^https:\/\/www\.sfa\.gov\.sg\/api\/assets\/6a989757-2d83-4ba9-8fac-9e0e543beffe$/);
 });

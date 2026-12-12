@@ -7,7 +7,7 @@
 //    세부 항 id(예: 5(4)(b)(iv) = pr5-ps4-p1b-p2iv-)도 있지만 SSO가 열 때 규정 단위(pr{번호}-)로만 스크롤해 줘서(직접 확인: #pr10-·#pr151A-는 그 위치로,
 //    #pr5-ps4-p1b-p2iv-는 맨 위에 머묾) 모두 규정 위치까지 연결한다. 5(4)(b)(iv)처럼 세부 항은 규정 5에서 조금 내려 읽는다.
 //  - Légifrance는 자동 열람을 막아 조항 id를 확인하지 못했다 → 법령 확인 기록에 쓰는 R412 절(section) 주소로.
-//  - SFA 라벨 가이드·개정 브리핑, HPB 영양표시 가이드는 안내 페이지(문서 안 위치 없음).
+//  - SFA 라벨 가이드, HPB 영양표시 가이드는 안내 페이지, SFA 개정 브리핑은 PDF(문서 안 위치 없음).
 export type BasisPart = { text: string; href: string | null };
 
 const EU1169 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02011R1169-20250401';
@@ -20,7 +20,9 @@ const R1924 = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32
 const SSO = 'https://sso.agc.gov.sg/SL/SFA1973-RG1';
 const LEGIFRANCE_R412 = 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032807810/';
 const SFA_GUIDE = 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-requirements-for-food';
-const SFA_AMEND = 'https://www.sfa.gov.sg/regulatory-standards-frameworks-guidelines/food-labelling-packaging-guidelines/labelling-amendments-to-the-food-regulations';
+// 2026-12-12: 예전 안내 페이지 주소가 404가 됐다. SFA 표시 요건 페이지(SFA_GUIDE)에 "Briefing Deck for Amendments to Labelling Requirements for Prepacked Food" PDF로 옮겨져 있어 그 PDF 주소로 바꿨다.
+// SFA가 PDF를 새로 올리면 주소(asset id)가 바뀔 수 있다 → 월 1회 자동 확인(law_watch.ts)이 페이지의 PDF 주소 변경도 알린다.
+const SFA_AMEND = 'https://www.sfa.gov.sg/api/assets/6a989757-2d83-4ba9-8fac-9e0e543beffe';
 const HPB = 'https://www.hpb.gov.sg/healthy-living/food-and-beverage/nutrition-labelling-and-claims/';
 
 // 확인한 규정 → SSO Part. 목록에 없는 규정은 위치 없이 규정 전체 주소.
