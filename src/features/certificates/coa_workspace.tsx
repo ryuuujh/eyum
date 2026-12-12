@@ -220,6 +220,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const doc_token = useRef(0);
   // 진행 중인 저장. 저장이 끝나기 전에는 다른 저장을 받지 않고, 문서를 바꾸는 일(열기·언어 바꾸기·닫기·지우기)은 저장이 끝나기를 기다린다
   const saving = useRef<Promise<unknown> | null>(null);
+  // 지금까지 시작한 저장의 수 — 목록을 읽는 사이 저장이 있었는지 가린다
+  const save_seq = useRef(0);
   const dirty_ref = useRef(dirty);
   useEffect(() => {
     dirty_ref.current = dirty;
@@ -513,6 +515,20 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     while (saving.current) await saving.current.catch(() => null);
   }
 
+  /**
+   * 마지막 저장까지 담긴 목록을 읽는다: 진행 중인 저장이 끝난 뒤에 읽고, 읽는 사이 저장이 시작됐으면 다시 읽는다.
+   * 문서를 여는 곳(보관함 열기·언어 바꾸기·새 CoA)은 이 목록으로 연다 — 저장이 끝나기 전에 읽은 목록으로 열면 화면에 이전 값이 뜨고,
+   * 거기서 다른 칸만 고쳐 저장해도 방금 저장한 값까지 이전 값으로 되돌아갔다 (PR #61 5차 리뷰 2026-12-12)
+   */
+  async function fresh_lists() {
+    for (;;) {
+      await wait_save();
+      const seq = save_seq.current;
+      const lists = await refresh();
+      if (!saving.current && save_seq.current === seq) return lists;
+    }
+  }
+
   async function leave_ok() {
     // 저장이 끝난 뒤의 상태로 묻는다 (저장 중에 누르면 방금 저장한 수정을 '저장하지 않은 수정'으로 묻지 않게)
     await wait_save();
@@ -525,7 +541,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   async function open(original_id: string, lang?: string | null) {
     // 목록을 먼저 읽고, 떠나도 되는지는 문서를 바꾸기 바로 앞에서 묻는다 — 묻고 나서 목록을 기다리면 그 사이 고친 글이 경고 없이 사라진다
     // (PR #61 4차 리뷰 2026-12-12). leave_ok와 load 사이에는 기다림을 두지 않는다
-    const lists = await refresh();
+    const lists = await fresh_lists();
     if (!(await leave_ok())) return;
     const item = lists?.next_originals.find((entry) => entry.id === original_id);
     if (item && lists) {
@@ -792,7 +808,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     // 목록을 읽은 뒤에 묻는다: 목록을 기다리는 사이 고친 글이 있으면 '저장하지 않은 수정'을 묻고, 답을 들은 바로 그 자리에서 언어를 바꾼다
     // (PR #61 4차 리뷰 2026-12-12 — 묻고 나서 목록을 기다려, 그 사이 고친 글이 경고 없이 사라졌음)
     const token = doc_token.current;
-    const lists = await refresh();
+    const lists = await fresh_lists();
     if (!(await leave_ok())) return;
     // 기다리는 사이 다른 성적서를 열었거나 화면을 비웠으면 그만둔다 (옛 성적서로 되돌아가지 않게)
     if (doc_token.current !== token) return;
@@ -806,6 +822,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_message({ kind: "error", text: "저장하는 중입니다. 저장이 끝난 뒤 다시 눌러 주세요." });
       return null;
     }
+    save_seq.current += 1;
     const run = save_now(status, action, extra);
     saving.current = run;
     try {
@@ -1438,7 +1455,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           }}
           on_created={async (item) => {
             // 등록 창은 목록을 읽은 뒤에 닫는다 (창이 닫힌 뒤 목록을 기다리는 사이 고친 글이 사라지지 않게)
-            const lists = await refresh();
+            const lists = await fresh_lists();
             set_show_new(false);
             set_new_file(null);
             load(item, undefined, lists?.next_translations ?? []);
