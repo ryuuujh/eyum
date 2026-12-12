@@ -65,8 +65,6 @@ const wrong: Case[] = [
   { name: "단위 바뀜 (mg/kg → g/kg)", source: "Lead 0.05 mg/kg", target: "Plomb 0.05 g/kg", kinds: ["unit"], fix: "g/kg → mg/kg" },
   { name: "단위 번역함 (cfu/g → ufc/g)", source: "E. coli < 10 cfu/g", target: "E. coli < 10 ufc/g", kinds: ["unit"], fix: "(빠짐) → cfu/g" },
   { name: "단위 빠짐", source: "Lead 0.05 mg/kg", target: "Plomb 0.05", kinds: ["unit"], fix: "(빠짐) → mg/kg" },
-  { name: "N.D. 빠짐", source: "Salmonella N.D./25g", target: "Salmonella /25g", kinds: ["detection"], fix: "(빠짐) → N.D." },
-  { name: "N.D.를 '불검출'로 바꿈", source: "Salmonella N.D.", target: "살모넬라 불검출", kinds: ["detection"] },
   { name: "LOT 번호 바뀜", source: "LOT No. AB-2412-07", target: "N° de lot AB-2412-01", kinds: ["code"], fix: "AB-2412-01 → AB-2412-07" },
   { name: "날짜 바뀜", source: "Date of analysis 2026-11-03", target: "Date d'analyse 2026-11-08", kinds: ["date"], fix: "2026-11-08 → 2026-11-03" },
   { name: "시험법 코드 숫자 바뀜", source: "Method (AOAC 990.12)", target: "Méthode (AOAC 990.21)", kinds: ["number"], fix: "990.21 → 990.12" },
@@ -368,4 +366,17 @@ test("원본 전체: 칸에서 무시한 고칠 곳은 원본 대조에서도 �
   const keys = before.fixes.map((fix) => file_fix_key(fix.text));
   assert.equal(check_against_source(source, block("Plomb (Pb) ≤ 0,2 mg/kg", keys)).count, 0);
   assert.equal(check_against_source(source, block("Plomb (Pb) ≤ 0,3 mg/kg", keys)).count, 1);
+});
+
+// 2026-12-12 담당자 결정: 불검출 기호(ND·N.D.)는 원문·번역 대조에서 뺐다 (나라마다 줄임말이 달라 규칙으로 가릴 수 없음 — 검수자가 원본과 대조)
+test("불검출 기호(N.D.)는 대조하지 않는다: 빠지거나 낱말로 바뀌어도 검출 표기 경고가 없다", () => {
+  const kinds = (source: string, target: string) => verify_pair(source, target).map((issue) => issue.kind);
+  assert.ok(!kinds("Salmonella N.D./25g", "Salmonella /25g").includes("detection"));
+  assert.ok(!kinds("Salmonella N.D.", "살모넬라 불검출").includes("detection"));
+  // 검출한계 표기(LOD·낱말)도 대조하지 않는다 — 언어마다 줄임말·표현이 다르다. 숫자는 전처럼 본다
+  assert.deepEqual(kinds("LOD 0.01 mg/kg", "0.01 mg/kg"), []);
+  assert.deepEqual(kinds("ขีดจำกัดการตรวจวัด 0.01 mg/kg", "Limit of detection 0.01 mg/kg"), []);
+  assert.deepEqual(kinds("LOD 0.01 mg/kg", "LD 0.01 mg/kg"), []);
+  assert.ok(kinds("LOD 0.01 mg/kg", "LOD 0.1 mg/kg").includes("number"));
+  assert.ok(kinds("Lead 0.5 mg/kg", "Lead ND").includes("number"));
 });

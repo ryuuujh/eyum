@@ -148,7 +148,7 @@ function nudge_of(host: HTMLElement, id: string) {
 }
 
 /**
- * 떠 있는 그림을 PDF와 같은 줄 위에 (2026-12-11 담당자 지적 — 편집창과 PDF 미리보기의 서명 자리가 달랐음).
+ * 떠 있는 그림을 PDF와 같은 줄 위에 (2026-12-11 담당자 지적 — 편집창과 문서 미리보기의 서명 자리가 달랐음).
  * 편집창은 칸 사이·줄 간격·글자 크기가 PDF와 조금 달라, 같은 mm에 그리면 줄과의 관계가 어긋났다.
  * PDF 칸 자리(coa_page_lines의 pdf_geometry: 칸마다 글 시작·끝 높이)와 편집창 칸 자리(글 시작·끝)를 마디로 짝지어,
  * 그림 가운데 높이를 마디 사이에서 비례로 옮긴다(칸 안은 칸 안끼리, 칸 사이는 칸 사이끼리 — 한국어 뜻·원문 줄도 칸 사이에 들어감).
@@ -473,13 +473,12 @@ export function DocImage({ image, signature = false, extra, style, on_resize, on
       onPointerDown={on_move ? start_move : undefined}
       onKeyDown={on_move ? keys : undefined}
       tabIndex={on_move ? 0 : undefined}
-      title={on_move ? "누르면 선택, 끌어서 옮기기 · 모서리로 크기 · 화살표 키로 1mm씩 · Delete로 빼기" : undefined}
     >
       {picture}
-      <span className={styles.resize_edge_left} onPointerDown={(event) => start_drag("left", event)} aria-hidden="true" title="테두리를 끌어서 가로만 바꾸기" />
-      <span className={styles.resize_edge_top} onPointerDown={(event) => start_drag("top", event)} aria-hidden="true" title="테두리를 끌어서 세로만 바꾸기" />
-      <span className={styles.resize_edge_right} onPointerDown={(event) => start_drag("right", event)} aria-hidden="true" title="테두리를 끌어서 가로만 바꾸기" />
-      <span className={styles.resize_edge_bottom} onPointerDown={(event) => start_drag("bottom", event)} aria-hidden="true" title="테두리를 끌어서 세로만 바꾸기" />
+      <span className={styles.resize_edge_left} onPointerDown={(event) => start_drag("left", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_top} onPointerDown={(event) => start_drag("top", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_right} onPointerDown={(event) => start_drag("right", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_bottom} onPointerDown={(event) => start_drag("bottom", event)} aria-hidden="true" />
       {corners.map((corner) => (
         <span
           key={corner}
@@ -492,7 +491,6 @@ export function DocImage({ image, signature = false, extra, style, on_resize, on
           aria-valuemax={signature_width_range.max}
           aria-valuenow={Math.round(shown.width)}
           tabIndex={-1}
-          title="끌어서 크기 바꾸기 (비율 그대로)"
         />
       ))}
       {/* 끄는 동안 위에 뜨던 검정 수치 표시('N × Nmm'·'→ Nmm · ↓ Nmm')는 뺐다 (2026-12-08 담당자 요청) */}
@@ -660,7 +658,7 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
     observer.observe(host);
     return () => observer.disconnect();
   });
-  // 떠 있는 이미지는 편집 화면에서 보이기만 한다 (2026-12-11 담당자 요청 — 옮기기·크기·빼기는 PDF 미리보기에서만: 편집 화면은 줄바꿈이 PDF와 달라
+  // 떠 있는 이미지는 편집 화면에서 보이기만 한다 (2026-12-11 담당자 요청 — 옮기기·크기·빼기는 문서 미리보기에서만: 편집 화면은 줄바꿈이 PDF와 달라
   // 여기서 놓은 자리가 PDF에서 어긋났음). 자리는 PDF 칸 자리에 맞춘 대략의 자리이고, 아래 글을 고칠 수 있게 누르기는 통과시킨다
   const picture =
     image &&
@@ -689,7 +687,7 @@ export function BlockImageEditor({ image, place, signature, text = "", ink_id, i
       )}
       {image && place === "below" && picture}
       {/* 떠 있는 이미지(서명·직인)는 편집 화면에 그리지 않는다 (2026-12-11 담당자 요청 — 편집 화면은 줄바꿈이 PDF와 달라 어디에 그려도 자리가 애매함).
-          들어가 있다는 것은 머리줄 [PDF 미리보기 · 서명·직인 N개]로 알리고, 보기·옮기기·빼기는 PDF 미리보기에서 */}
+          들어가 있다는 것은 머리줄 [문서 미리보기 · 서명·직인 N개]로 알리고, 보기·옮기기·빼기는 문서 미리보기에서 */}
       {/* 이미지 도구 줄([이미지 바꾸기]·[이미지 빼기]·[원래대로])은 뺐다 (2026-12-10 담당자 요청 — 옮길 때 남아 거슬림).
           빼기는 이미지를 누르고 Delete·Backspace, 바꾸기는 빼고 맨 위 [+ 이미지]로 다시 넣는다 */}
     </div>
@@ -871,7 +869,6 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
                   }
                 }}
                 aria-label={`${seal.name || "이미지"} 등록 지우기`}
-                title="등록 지우기 (이미 넣은 번역본의 이미지는 그대로)"
               >
                 ×
               </button>
@@ -909,7 +906,7 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
                 원본으로
               </button>
             ) : (
-              <button type="button" className={styles.seal_crop_auto} disabled={busy} onClick={() => void keep_only()} title="배경과 서명이 아닌 것(볼펜·그림자 등)을 지우고 서명·직인만 남깁니다. 결과를 보고 넣을 수 있습니다. 이 브라우저 안에서만 처리합니다.">
+              <button type="button" className={styles.seal_crop_auto} disabled={busy} onClick={() => void keep_only()}>
                 {busy ? "찾는 중…" : "서명만 남기기"}
               </button>
             )}

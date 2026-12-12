@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { is_image_holder, layout_key, type ImageFix, lines_above_break, image_lines_above, with_break_image_room, column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SealDialog, SignatureLine, pdf_spot, remember_view_nudge, text_origin, view_only_plain, type ImageSize } from "./coa_seal_picker";
 import { fill_scale, page_cuts, preview_pages, type PageCut } from "./coa_page_lines";
 import { image_file_of, read_seal_image, SealError } from "./coa_seal";
@@ -100,8 +100,28 @@ function Pane({
     if (!box) return;
     let total = 0;
     let last = 0;
+    // 칸을 끝까지 내린(올린) 뒤에도 휠을 계속 굴리면 바깥 화면이 이어서 움직이게 한다 (2026-12-12 담당자 요청 — 브라우저는 굴리던 동안에는
+    // 그 칸에 붙잡혀 있어, 끝에 닿아도 잠깐 멈췄다 다시 굴려야 바깥이 움직였다). 크게 보기(창)에서는 뒤 화면을 움직이지 않는다
+    const pass_on = (event: WheelEvent) => {
+      if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY) || box.closest("[data-expanded]")) return false;
+      const down = event.deltaY > 0;
+      const stuck = (element: HTMLElement) => (down ? element.scrollTop + element.clientHeight >= element.scrollHeight - 1 : element.scrollTop <= 0);
+      const scrolls = (element: HTMLElement) => element.scrollHeight > element.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(element).overflowY);
+      // 휠 아래에 더 굴릴 수 있는 안쪽 칸이 있으면 그 칸이 먼저
+      for (let inner = event.target as HTMLElement | null; inner && inner !== box; inner = inner.parentElement) if (scrolls(inner) && !stuck(inner)) return false;
+      if (!stuck(box)) return false;
+      let outer: HTMLElement | null = box.parentElement;
+      while (outer && !(scrolls(outer) && !stuck(outer))) outer = outer.parentElement;
+      const target = outer ?? (document.scrollingElement as HTMLElement | null);
+      if (!target || stuck(target)) return false;
+      const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? target.clientHeight : 1;
+      event.preventDefault();
+      target.scrollBy({ top: event.deltaY * unit });
+      return true;
+    };
     const on_wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey || !wheel_zoom.current) return;
+      if (!event.ctrlKey) return void pass_on(event);
+      if (!wheel_zoom.current) return;
       event.preventDefault();
       if (event.timeStamp - last > 300) total = 0;
       last = event.timeStamp;
@@ -145,7 +165,6 @@ function Pane({
             <button
               type="button"
               className={styles.expand_button}
-              title={expanded ? "작게 보기 (Esc)" : "크게 보기"}
               aria-label={expanded ? "작게 보기" : "크게 보기"}
               aria-pressed={expanded}
               onClick={() => set_expanded(!expanded)}
@@ -171,16 +190,16 @@ function Pane({
 function ZoomTools({ zoom }: { zoom: ReturnType<typeof useZoom> }) {
   return (
     <span className={styles.zoom_group}>
-      <button type="button" className={styles.zoom_button} onClick={zoom.out} aria-label="축소" title="축소">
+      <button type="button" className={styles.zoom_button} onClick={zoom.out} aria-label="축소">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5M8 11h6" />
         </svg>
       </button>
-      <button type="button" className={styles.zoom_value} onClick={zoom.reset} title="100%로">
+      <button type="button" className={styles.zoom_value} onClick={zoom.reset}>
         {Math.round(zoom.zoom * 100)}%
       </button>
-      <button type="button" className={styles.zoom_button} onClick={zoom.in} aria-label="확대" title="확대">
+      <button type="button" className={styles.zoom_button} onClick={zoom.in} aria-label="확대">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5M8 11h6M11 8v6" />
@@ -315,7 +334,7 @@ const page_ratio = 1.415; // A4 세로/가로 (어림값)
 const page_gap = 12;
 const max_sheet = 832; // 폭 맞춤 최대 폭 (글자 원본 .doc 최대 폭 52rem과 같게)
 
-// PDF 미리보기: 칸 폭에 맞춰(번역본과 나란히 읽기) 쪽수만큼 높이를 잡고, 칸 안에서 스크롤한다. 확대하면 커진다.
+// 문서 미리보기: 칸 폭에 맞춰(번역본과 나란히 읽기) 쪽수만큼 높이를 잡고, 칸 안에서 스크롤한다. 확대하면 커진다.
 // 크게 보기에서는 100%일 때 한 쪽이 화면(칸 높이)에 다 들어오는 폭으로 맞춘다.
 function PdfFrame({ url, pages, title, zoom }: { url: string; pages: number; title: string; zoom: number }) {
   const { ref, width, height: box_height } = useBoxSize<HTMLDivElement>();
@@ -455,7 +474,7 @@ function FitImage({ url, title, zoom }: { url: string; title: string; zoom: numb
   );
 }
 
-// PDF 미리보기 (2026-12-08 담당자 요청): 번역본을 내려받을 PDF와 같은 모양으로 본다.
+// 문서 미리보기 (2026-12-08 담당자 요청): 번역본을 내려받을 PDF와 같은 모양으로 본다.
 // PDF 내보내기가 쓰는 인쇄용 문서(print_html)를 그대로 A4 폭(210mm) 틀에 넣고 칸 폭에 맞춰 줄인다 — 화면과 PDF가 따로 놀지 않게.
 // 원문·한국어 줄, 대조 표시는 PDF처럼 빠진다. 읽기 전용(누르기·휠은 칸이 받음).
 // 쪽 나눔 (2026-12-11 담당자 지적 — 한 장으로 이어 보여 쪽 나누기가 안 보였음): 편집창 쪽 표시와 같은 규칙으로 쪽이 넘어가는 자리를 찾아
@@ -487,22 +506,23 @@ function SourcePaper({ zoom, children }: { zoom: number; children: ReactNode }) 
 /** 미리보기 안 칸 자리 (인쇄용 문서 px, 96dpi): 떠 있는 이미지의 기준점 = 칸 글이 시작하는 왼쪽 위 (print_html의 .ink_host와 같은 자리) */
 type PreviewHost = { id: string; left: number; top: number; bottom: number };
 type PreviewRect = { left: number; top: number; width: number; height: number };
-type PreviewGrip = "move" | "nw" | "ne" | "sw" | "se" | "e" | "s";
-const preview_grips: Exclude<PreviewGrip, "move">[] = ["nw", "ne", "sw", "se", "e", "s"];
+// 손잡이는 모서리 넷 + 변 넷 (2026-12-12 담당자 요청 — 오른쪽·아래 변에만 있어 한쪽으로 치우쳐 보였음. 왼쪽·위 변을 더해 대칭)
+type PreviewGrip = "move" | "nw" | "ne" | "sw" | "se" | "e" | "s" | "w" | "n";
+const preview_grips: Exclude<PreviewGrip, "move">[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const preview_px_per_mm = 96 / 25.4;
 const free_image_of = (block: DocBlock) => {
   const image = block_image_of(block);
   return image && image_place(block, image) === "free" ? image : null;
 };
 
-// 떠 있는 이미지는 PDF 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청 — 편집 화면은 글 폭·줄바꿈이 PDF와 달라, 거기서 놓은 자리를
+// 떠 있는 이미지는 문서 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청 — 편집 화면은 글 폭·줄바꿈이 PDF와 달라, 거기서 놓은 자리를
 // 계산으로 PDF에 옮기면 문서에 따라 서명 줄에서 벗어났음. 미리보기는 내려받을 PDF 그대로라 보이는 자리가 곧 결과).
 // - 인쇄용 문서는 떠 있는 이미지를 빼고 그리고(이미지는 칸 자리를 차지하지 않아 글 자리는 같다), 이미지는 그 위 층에 같은 계산
 //   (칸 글 시작점 + 옮긴 mm × 쪽 채우기 배율)으로 그린다 — 옮겨도 문서를 다시 읽지 않아 깜빡이지 않는다
 // - 누르면 선택, 끌어 옮기기, 모서리(비율 그대로)·오른쪽 변(가로)·아래 변(세로)으로 크기, Delete로 빼기, 화살표 1mm(Shift 5mm)
 // - 놓으면 그림과 세로로 가장 많이 겹치는 칸(이미지가 없는 칸)에 다시 붙인다 — 글을 고쳐 줄이 밀려도 그 줄을 따라가게
 // pending: 이미지 창·붙여넣기로 받은 이미지 → 보이는 쪽 가운데에 넣는다
-function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_note }: { blocks: DocBlock[]; lang: string; zoom: number; on_change?: (blocks: DocBlock[]) => void; pending?: SignatureImage | null; on_placed?: () => void; on_note?: (note: string) => void }) {
+function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_note, on_output_fix }: { blocks: DocBlock[]; lang: string; zoom: number; on_change?: (blocks: DocBlock[]) => void; pending?: SignatureImage | null; on_placed?: () => void; on_note?: (note: string) => void; on_output_fix?: (fix: ImageFix) => void }) {
   const { ref, width } = useBoxSize<HTMLDivElement>();
   const frame = useRef<HTMLIFrameElement>(null);
   // 원본 쪽 채우기 배율 (2026-12-11 담당자 요청): 내려받을 PDF와 같게 미리보기에도. 재는 동안은 앞 배율로
@@ -521,13 +541,14 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     () =>
       print_html(
         {
-          blocks: blocks.map((block) => {
+          // 쪽 나누기 아래 칸의 그림 자리(새 쪽 맨 위 빈 줄)는 그림을 떼기 전에 맞춘다
+          blocks: with_break_image_room(blocks).map((block) => {
             if (!free_image_of(block)) return block;
             const rest = { ...block };
             delete rest.image;
             return rest;
           }),
-          file_base: "PDF 미리보기",
+          file_base: "문서 미리보기",
           target_lang: lang,
           size_scale,
         },
@@ -566,13 +587,47 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
 
   // ---- 떠 있는 이미지 층 ----
   const unit = preview_px_per_mm * (layout?.s ?? 1);
+  /**
+   * 그림은 한 쪽(종이 한 장) 안에만 둔다 (2026-12-12 담당자 지적 — 쪽 경계에 걸친 그림이 윗부분은 앞쪽 끝, 아랫부분은 다음 쪽 맨 위에 나뉘어 보였고,
+   * 쪽 나누기 아래 빈자리에 놓은 그림은 잘려 보였음). 그림의 쪽 = 붙은 칸이 있는 쪽. 자리는 그 쪽 종이의 본문 높이(위 여백 아래 267mm) 안 —
+   * 쪽 나누기 뒤의 빈자리에도 놓을 수 있다(문서 높이로는 다음 쪽 범위지만 붙은 칸의 쪽에 그린다)
+   */
+  const page_edge = 6;
+  /** 문서 높이 y가 있는 쪽 (몇째 종이) */
+  const sheet_at = (y: number) => (paged ? Math.max(0, paged.pages.findLastIndex((page) => page.from <= y + 0.5)) : 0);
+  /** sheet쪽 종이 안으로 위아래만 옮긴 자리. 끝에서 조금 안쪽: 고른 그림의 테두리·손잡이(상자 밖 4px)가 잘리지 않게. 쪽보다 큰 그림은 맨 위에 */
+  const on_page = (rect: PreviewRect, sheet: number): PreviewRect => {
+    const page = paged?.pages[Math.min(sheet, paged.pages.length - 1)];
+    if (!page) return rect;
+    const top = Math.max(page.from + page_edge, Math.min(rect.top, page.from + print_body_px - page_edge - rect.height));
+    // 좌우도 종이 폭 안으로 (2026-12-12 담당자 지적 — 종이 오른쪽 끝에서 그림이 잘렸음)
+    const left = Math.max(page_edge, Math.min(rect.left, a4_px - page_edge - rect.width));
+    return Math.abs(top - rect.top) < 0.5 && Math.abs(left - rect.left) < 0.5 ? rect : { ...rect, top, left };
+  };
+  /**
+   * 끌거나 옮긴 자리(sheet쪽 기준 문서 높이)가 실제로 어느 쪽 종이 위인지와 그 쪽 기준 자리 (2026-12-12 담당자 요청 — 여러 쪽일 때 그림을 다음 쪽으로 끌어 넘기기).
+   * 종이들이 화면에 세로로 쌓인 간격(종이 높이 + 쪽 사이 틈)으로 따져, 그림 가운데가 가장 가까운 종이를 고른다
+   */
+  const across = (rect: PreviewRect, sheet: number): { sheet: number; rect: PreviewRect } => {
+    if (!paged || !scale) return { sheet, rect };
+    const last = paged.pages.length - 1;
+    const start = Math.min(sheet, last);
+    const pitch = a4_height_px + print_page_gap / scale;
+    const stacked = start * pitch + (rect.top - paged.pages[start].from);
+    const at = Math.max(0, Math.min(last, Math.round((stacked + rect.height / 2 - print_body_px / 2) / pitch)));
+    return { sheet: at, rect: on_page({ ...rect, top: paged.pages[at].from + stacked - at * pitch }, at) };
+  };
   const images = blocks.flatMap((block) => {
     const image = free_image_of(block);
     const host = image && layout?.hosts.find((item) => item.id === block.id);
     if (!image || !host) return [];
     const mm = signature_image_mm(image);
     const offset = image_offset(image);
-    return [{ id: block.id, image, rect: { left: host.left + offset.x * unit, top: host.top + offset.y * unit, width: mm.width * unit, height: mm.height * unit } as PreviewRect }];
+    const raw = { left: host.left + offset.x * unit, top: host.top + offset.y * unit, width: mm.width * unit, height: mm.height * unit } as PreviewRect;
+    // 그림의 쪽: 붙은 칸이 걸쳐 있는 쪽들 가운데 그림 가운데가 있는 쪽. 칸이 한 쪽에서 끝나면 그 쪽(쪽 나누기 뒤 빈자리 포함),
+    // 칸 하나가 여러 쪽에 걸치면(칸 안에서 Enter로 길게 띄운 글·긴 표) 그림이 놓인 쪽 — 전에는 늘 칸이 시작하는 쪽이라 2쪽에 놓은 그림이 1쪽 끝으로 갔다 (2026-12-12 담당자 지적)
+    const sheet = Math.max(sheet_at(host.top), Math.min(sheet_at(host.bottom - 1), sheet_at(raw.top + raw.height / 2)));
+    return [{ id: block.id, image, raw, sheet, rect: on_page(raw, sheet) }];
   });
   const [selected, set_selected] = useState<string | null>(null);
   const [live, set_live] = useState<{ id: string; rect: PreviewRect } | null>(null);
@@ -599,11 +654,14 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     set_selected(id);
   };
   /** 그림 자리(문서 px)가 붙을 칸과 그 칸에서 옮긴 mm. own = 지금 붙어 있는 칸(그 칸에는 다시 붙을 수 있다) */
-  const spot_of = (rect: PreviewRect, own: string | null) => {
+  const spot_of = (rect: PreviewRect, own: string | null, sheet: number) => {
     if (!layout) return null;
+    // 그 쪽에 걸쳐 있는 칸에만 붙인다 (그 쪽에서 시작하거나, 앞쪽에서 시작해 그 쪽까지 이어진 칸). 없으면 전처럼 모든 칸
+    const on_sheet = layout.hosts.filter((host) => sheet_at(host.top) <= sheet && sheet <= sheet_at(host.bottom - 1));
+    const hosts = on_sheet.length ? on_sheet : layout.hosts;
     const bottom = rect.top + rect.height;
     const middle = rect.top + rect.height / 2;
-    const free = layout.hosts
+    const free = hosts
       .filter((host) => host.id === own || !block_image_of(blocks.find((block) => block.id === host.id) ?? { id: "", kind: "paragraph", source: "", target: "" }))
       .map((host) => ({ host, overlap: Math.max(0, Math.min(bottom, host.bottom) - Math.max(rect.top, host.top)), gap: middle < host.top ? host.top - middle : middle > host.bottom ? middle - host.bottom : 0 }))
       .sort((a, b) => b.overlap - a.overlap || a.gap - b.gap);
@@ -614,9 +672,33 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     }
     return null;
   };
-  /** 그림을 rect 자리·크기로 (from = 지금 붙은 칸, 새 이미지면 null). sized = 크기도 바꿈(free = 가로·세로 따로) */
-  const put = (from: string | null, image: SignatureImage, rect: PreviewRect, sized: "ratio" | "free" | null) => {
-    const spot = spot_of(rect, from);
+  /** 그림을 넘길 쪽에 붙일 칸이 없어 put이 만든 빈 칸 (담당자가 만든 빈 단락은 아님) */
+  const image_only = (block: DocBlock) => is_image_holder(blocks, block);
+  /** 그림을 rect 자리·크기로 (from = 지금 붙은 칸, 새 이미지면 null). sized = 크기도 바꿈(free = 가로·세로 따로). to_sheet = 넘길 쪽을 정해 줌(키보드) */
+  const put = (from: string | null, image: SignatureImage, placed: PreviewRect, sized: "ratio" | "free" | null, sheet: number, to_sheet?: number) => {
+    // 종이 밖으로 옮겼으면 그 자리의 종이로 넘긴다
+    const over = to_sheet === undefined ? across(placed, sheet) : { sheet: to_sheet, rect: on_page(placed, to_sheet) };
+    let rect = over.rect;
+    let spot = spot_of(rect, from, over.sheet);
+    // 넘기려는 쪽의 칸마다 이미 그림이 있으면(한 칸에 그림 하나) 그 쪽 마지막 칸 아래에 글 없는 빈 칸을 하나 만들어 거기에 붙인다
+    // (2026-12-12 담당자 화면 — 서명 줄 하나뿐인 2쪽에 이미 서명 그림이 있어, 1쪽의 서명·직인 그림을 2쪽으로 끌어도 넘어가지 않았음).
+    // 빈 단락은 높이가 0이라 미리보기·PDF의 글 자리는 그대로다. 그 쪽에서 끝나는 칸이 없으면 지금 쪽 끝에 둔다
+    let fresh: { after: string; id: string } | null = null;
+    if (!spot && layout && on_change && over.sheet !== sheet) {
+      const ends = layout.hosts.filter((host) => sheet_at(host.top) <= over.sheet && sheet_at(host.bottom - 1) === over.sheet);
+      const last = ends.length ? ends.reduce((a, b) => (b.bottom > a.bottom ? b : a)) : null;
+      const x_mm = last ? round((rect.left - Math.min(...layout.hosts.map((host) => host.left))) / unit) : 0;
+      // 새 칸은 마지막 칸의 아래 여백(단락 4pt) 다음에서 시작한다
+      const y_mm = last ? round((rect.top - last.bottom - (4 * 96 / 72) * (layout.s || 1)) / unit) : 0;
+      if (last && Math.abs(x_mm) <= image_offset_limit_mm && Math.abs(y_mm) <= image_offset_limit_mm) {
+        fresh = { after: last.id, id: new_block_id(blocks) };
+        spot = { id: fresh.id, x_mm, y_mm };
+      } else if (from) {
+        rect = on_page(placed, sheet);
+        spot = spot_of(rect, from, sheet);
+        if (spot) on_note?.("그 쪽에는 이미지를 붙일 자리가 없어 지금 쪽 끝에 두었습니다");
+      }
+    }
     if (!spot || !on_change) return null;
     const next: SignatureImage = { ...image, position: "free" };
     delete next.align;
@@ -628,24 +710,47 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       next.width_mm = round(rect.width / unit);
       if (sized === "free" || image.height_mm !== undefined) next.height_mm = round(rect.height / unit);
     }
-    on_change(
-      blocks.map((block) => {
-        if (block.id === spot.id) return { ...block, image: next };
-        if (block.id !== from) return block;
-        const rest = { ...block };
-        delete rest.image;
-        return rest;
-      }),
-    );
+    const moved = blocks.flatMap((block) => {
+      if (block.id === spot.id) return [{ ...block, image: next }];
+      if (block.id !== from) return [block];
+      // 그림만 들고 있던 빈 칸(위에서 만든 것)은 그림이 떠나면 같이 없앤다
+      if (image_only(block)) return [];
+      const rest = { ...block };
+      delete rest.image;
+      return [rest];
+    });
+    if (fresh) moved.splice(moved.findIndex((block) => block.id === fresh.after) + 1, 0, { id: fresh.id, kind: "paragraph", source: "", target: "", image: next, image_holder: true });
+    on_change(moved);
     return spot.id;
   };
+  // 쪽 경계에 걸쳐 저장돼 있던 그림(글이 바뀌어 쪽이 밀린 경우 등)은 한 쪽 안으로 옮긴 자리에 보여 준다.
+  // 문서는 고치지 않는다 (2026-12-12 리뷰 6 — 열기만 해도 '저장 필요'·'재검수 필요'가 될 수 있었음). 옮긴 자리는 내보낼 때만 쓰도록 작업 화면에 알린다
+  const fix_text = JSON.stringify(
+    Object.fromEntries(
+      images.flatMap((item) => {
+        const host = item.rect !== item.raw && layout?.hosts.find((entry) => entry.id === item.id);
+        if (!host) return [];
+        const x = round((item.rect.left - host.left) / unit);
+        const y = round((item.rect.top - host.top) / unit);
+        return Math.abs(x) <= image_offset_limit_mm && Math.abs(y) <= image_offset_limit_mm ? [[item.id, { x, y }]] : [];
+      }),
+    ),
+  );
+  const fix_out = useRef(on_output_fix);
+  useEffect(() => {
+    fix_out.current = on_output_fix;
+  });
+  useEffect(() => {
+    fix_out.current?.({ key: layout_key(blocks), spots: JSON.parse(fix_text) as ImageFix["spots"] });
+  }, [fix_text, blocks]);
   const remove = (id: string) => {
     on_change?.(
-      blocks.map((block) => {
-        if (block.id !== id) return block;
+      blocks.flatMap((block) => {
+        if (block.id !== id) return [block];
+        if (image_only(block)) return [];
         const rest = { ...block };
         delete rest.image;
-        return rest;
+        return [rest];
       }),
     );
     set_selected(null);
@@ -659,6 +764,15 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
     if (grip === "e") return { ...from, width: clamp(from.width + dx, min_w, max_w) };
     if (grip === "s") return { ...from, height: clamp(from.height + dy, min_h, max_h) };
+    // 왼쪽·위 변: 반대쪽 변은 제자리
+    if (grip === "w") {
+      const width = clamp(from.width - dx, min_w, max_w);
+      return { ...from, left: from.left + from.width - width, width };
+    }
+    if (grip === "n") {
+      const height = clamp(from.height - dy, min_h, max_h);
+      return { ...from, top: from.top + from.height - height, height };
+    }
     // 모서리: 비율 그대로, 누른 모서리의 반대쪽 모서리는 제자리
     const ratio = from.height / from.width;
     const wide = clamp(from.width + (grip === "nw" || grip === "sw" ? -dx : dx), Math.max(min_w, min_h / ratio), Math.min(max_w, max_h / ratio));
@@ -670,11 +784,21 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     event.preventDefault();
     event.stopPropagation();
     (event.currentTarget.closest<HTMLElement>("[data-preview-image]") ?? event.currentTarget).focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
     set_selected(id);
     drag.current = { id, grip, x: event.clientX, y: event.clientY, from, moved: false, rect: from };
+    // 움직임·놓기는 창 전체에서 받는다: 다른 쪽 종이로 넘어가면 그림이 그 종이에 새로 그려져, 그림에 붙인 처리는 끊긴다 (2026-12-12)
+    const on_move = (next: PointerEvent) => drag_handlers.current.move(next);
+    const on_up = () => {
+      window.removeEventListener("pointermove", on_move);
+      window.removeEventListener("pointerup", on_up);
+      window.removeEventListener("pointercancel", on_up);
+      drag_handlers.current.up();
+    };
+    window.addEventListener("pointermove", on_move);
+    window.addEventListener("pointerup", on_up);
+    window.addEventListener("pointercancel", on_up);
   };
-  const move = (event: ReactPointerEvent<HTMLElement>) => {
+  const move = (event: { clientX: number; clientY: number }) => {
     const now = drag.current;
     if (!now || !scale) return;
     const dx = (event.clientX - now.x) / scale;
@@ -691,11 +815,16 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     if (!now || !now.moved) return;
     const item = images.find((entry) => entry.id === now.id);
     if (!item) return;
-    const id = put(now.id, item.image, now.rect, now.grip === "move" ? null : now.grip === "e" || now.grip === "s" ? "free" : "ratio");
+    const id = put(now.id, item.image, now.rect, now.grip === "move" ? null : now.grip.length === 1 ? "free" : "ratio", item.sheet);
     if (id) select(id);
     else on_note?.("이미지를 놓을 자리가 없습니다 — 다른 이미지가 없는 줄 근처에 놓아 주세요");
   };
-  const key = (event: ReactKeyboardEvent<HTMLElement>, id: string, image: SignatureImage, rect: PreviewRect) => {
+  // 창에 건 처리가 늘 지금 그려진 값(칸·쪽·배율)으로 돌게
+  const drag_handlers = useRef({ move, up });
+  useEffect(() => {
+    drag_handlers.current = { move, up };
+  });
+  const key = (event: ReactKeyboardEvent<HTMLElement>, id: string, image: SignatureImage, rect: PreviewRect, sheet: number) => {
     if (event.key === "Escape") return set_selected(null);
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
@@ -705,8 +834,13 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     const by = event.key === "ArrowLeft" ? [-step, 0] : event.key === "ArrowRight" ? [step, 0] : event.key === "ArrowUp" ? [0, -step] : event.key === "ArrowDown" ? [0, step] : null;
     if (!by) return;
     event.preventDefault();
-    const next = put(id, image, { ...rect, left: rect.left + by[0], top: rect.top + by[1] }, null);
+    const moved = { ...rect, left: rect.left + by[0], top: rect.top + by[1] };
+    // 쪽 끝에서 더 누르면 다음(앞) 쪽으로 넘긴다 (2026-12-12 리뷰 8 — 화살표로는 쪽 끝에 머물기만 했음). 넘긴 쪽의 맨 위(맨 아래)에 놓인다
+    const to = by[1] && paged && Math.abs(on_page(moved, sheet).top - rect.top) < 0.5 ? sheet + Math.sign(by[1]) : -1;
+    const page = paged?.pages[to];
+    const next = page ? put(id, image, { ...rect, top: by[1] > 0 ? page.from : page.from + print_body_px - rect.height }, null, sheet, to) : put(id, image, moved, null, sheet);
     if (next) select(next);
+    else if (page) on_note?.("그 쪽에는 이미지를 붙일 자리가 없습니다");
   };
   // 다른 곳을 누르면 선택 풀림
   useEffect(() => {
@@ -736,7 +870,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       const base = { ...pending };
       delete base.offset_x_mm;
       delete base.offset_y_mm;
-      const id = put(null, base, rect, null);
+      const id = put(null, base, rect, null, sheet_at(sheet.from));
       if (id) {
         select(id);
         on_note?.("");
@@ -748,9 +882,12 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
   }, [pending, layout, scale]);
 
   /** 한 쪽(문서 높이 from부터 보이는 창) 위의 이미지 층 */
-  const layer = (from: number) =>
-    images.map(({ id, image, rect }) => {
-      const shown = live?.id === id ? live.rect : rect;
+  // 그림은 한 종이에만 그린다: 평소에는 붙은 칸의 쪽, 끄는 중에는 지금 끌려가 있는 쪽 (다음 쪽으로 끌어 넘길 수 있다)
+  const layer = (from: number, at = 0) =>
+    images.map(({ id, image, rect, sheet }) => {
+      const place = live?.id === id ? across(live.rect, sheet) : { sheet, rect };
+      if (place.sheet !== at) return null;
+      const shown = place.rect;
       const on = selected === id;
       return (
         <div
@@ -764,14 +901,11 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
           aria-label={on_change ? `이미지${image.name ? `: ${image.name}` : ""} — 끌어서 옮기기, 모서리로 크기, Delete로 빼기` : undefined}
           style={{ left: `${shown.left * scale}px`, top: `${(shown.top - from) * scale}px`, width: `${shown.width * scale}px`, height: `${shown.height * scale}px` }}
           onPointerDown={(event) => down(event, id, "move", rect)}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={up}
-          onKeyDown={(event) => key(event, id, image, rect)}
+          onKeyDown={(event) => key(event, id, image, rect, sheet)}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- 번역본에 넣은 data URL 이미지 */}
           <img src={image.data_url} alt="" draggable={false} />
-          {on && on_change && preview_grips.map((grip) => <span key={grip} className={styles.preview_grip} data-grip={grip} onPointerDown={(event) => down(event, id, grip, rect)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />)}
+          {on && on_change && preview_grips.map((grip) => <span key={grip} className={styles.preview_grip} data-grip={grip} onPointerDown={(event) => down(event, id, grip, rect)} />)}
         </div>
       );
     });
@@ -783,7 +917,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
             ref={frame}
             srcDoc={html}
             onLoad={measure}
-            title="PDF 미리보기"
+            title="문서 미리보기"
             tabIndex={-1}
             style={{ width: `${a4_px}px`, height: `${content_height}px`, transform: `scale(${scale})` }}
           />
@@ -795,16 +929,19 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
         paged &&
         pages.map((page, index) => (
           <div key={index} className={styles.print_sheet} style={{ width: `${sheet_width}px`, height: `${Math.round(a4_height_px * scale)}px`, marginBottom: index < pages.length - 1 ? `${print_page_gap}px` : undefined }} aria-label={`${index + 1}쪽`}>
-            <div className={styles.print_clip} data-preview-from={page.from} style={{ top: `${paged.top * scale}px`, height: `${(index === pages.length - 1 ? print_body_px : Math.max(0, page.to - page.from)) * scale}px` }}>
+            {/* 바깥 창 = 종이 본문 전체(그림 층), 안쪽 창 = 그 쪽 글이 보이는 높이. 쪽 나누기 뒤 빈자리에 놓은 그림이 잘리지 않게 나눴다 (2026-12-12) */}
+            <div className={styles.print_clip} data-preview-from={page.from} style={{ top: `${paged.top * scale}px`, height: `${print_body_px * scale}px` }}>
+              <div className={styles.print_clip} style={{ top: 0, height: `${(index === pages.length - 1 ? print_body_px : Math.max(0, page.to - page.from)) * scale}px` }}>
               <iframe
                 ref={index === 0 ? frame : undefined}
                 srcDoc={html}
                 onLoad={index === 0 ? measure : undefined}
-                title={`PDF 미리보기 ${index + 1}쪽`}
+                title={`문서 미리보기 ${index + 1}쪽`}
                 tabIndex={-1}
                 style={{ width: `${a4_px}px`, height: `${content_height}px`, transform: `scale(${scale}) translateY(${-page.from}px)` }}
               />
-              {layer(page.from)}
+              </div>
+              {layer(page.from, index)}
             </div>
           </div>
         ))}
@@ -830,7 +967,7 @@ export function OriginalPane({
   const zoom = useZoom();
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   // 미리보기 주소 해제는 잠깐 미룬다. 개발 모드처럼 효과가 정리 후 곧바로 다시 실행되면 해제를 취소해,
-  // 칸 크기를 잰 뒤 늦게 열리는 PDF 미리보기가 이미 해제된 주소를 받지 않게 한다.
+  // 칸 크기를 잰 뒤 늦게 열리는 문서 미리보기가 이미 해제된 주소를 받지 않게 한다.
   const revoke_timers = useRef(new Map<string, number>());
   useEffect(() => {
     if (!url) return;
@@ -882,7 +1019,7 @@ export function OriginalPane({
               <path d="M9 13h6M9 17h4" />
             </svg>
           </span>
-          <span title={title}>원본</span>
+          <span>원본</span>
         </>
       }
       tools={<ZoomTools zoom={zoom} />}
@@ -1198,8 +1335,8 @@ function IssueNotes({
       ? [
           {
             id: "fix",
-            label: `고칠 곳 ${fix_count}`,
-            title: "고칠 곳",
+            label: `불일치 ${fix_count}`,
+            title: "불일치",
             // 바뀐 낱말이 값 고침과 겹쳐 따로 남지 않았으면(같은 고침) 그 경고도 여기서 함께 무시한다
             keys: [...(with_unclear ? [] : value_issues), ...(word_items.length ? [] : edited_issues)].map((issue) => issue.key),
             fixes: fix_items,
@@ -1250,7 +1387,6 @@ function IssueNotes({
                 set_open(is_open ? null : group.id);
                 set_full(false);
               }}
-              title="눌러서 자세히 보기"
             >
               {group.label} <span className={styles.issue_more}>{is_open ? "닫기" : "자세히"}</span>
             </button>
@@ -1306,7 +1442,7 @@ function IssueNotes({
                   {/* 내가 고친 곳(주황)도 목록을 두지 않는다: 위 처음 번역·지금 번역의 색칠이 같은 것을 보여 준다 (2026-12-09 담당자 요청) */}
                   {group.fixes.length > 0 && !group.manual && !group.edited && (
                     <>
-                      <dt>고칠 곳</dt>
+                      <dt>불일치</dt>
                       <dd className={styles.issue_values}>
                         {group.fixes.some((fix) => fix.why) || group.fixes.length > 1 ? (
                           // 줄마다 한 고침. 빨강(고칠 곳)은 이유(원문과 다름 / 처음 번역과 다름)를 붙이지 않는다: 어느 쪽이든 할 일은 원문과 같게 고치기라
@@ -1368,7 +1504,7 @@ function IssueNotes({
                     </p>
                   ) : from_file ? (
                     <p>
-                      <b>‘고칠 곳’의 화살표(→) 오른쪽 값으로 수정</b>
+                      <b>‘불일치’의 화살표(→) 오른쪽 값으로 수정</b>
                       <span>오른쪽 값이 등록한 원본 파일(왼쪽 화면)에 적힌 값</span>
                       <span>AI가 원문을 옮겨 적을 때부터 틀려 번역도 같이 틀린 칸</span>
                     </p>
@@ -1427,29 +1563,37 @@ let measure_context: CanvasRenderingContext2D | null = null;
  * 번역본 PDF 쪽 경계 표시 (2026-12-10 담당자 요청): 내보낸 PDF에서 쪽이 넘어가는 자리에 회색 점선과 'PDF 2쪽'.
  * 글을 고치면 0.5초 뒤 다시 계산(coa_page_lines.ts), 화면 크기·배율이 바뀌면 선 자리만 다시 잰다. 손으로 넣은 쪽 나누기는 칸 사이 표시가 따로 있어 선을 긋지 않는다
  */
-function PageLines({ blocks, lang, pane, on_space_cut }: { blocks: DocBlock[]; lang: string; pane: Element | null; /** 칸 위 빈 줄 안에서 쪽이 넘어가는 칸 id들 */ on_space_cut?: (ids: string[]) => void }) {
+function PageLines({ blocks, lang, pane, on_space_cut, on_break_pages }: { blocks: DocBlock[]; lang: string; pane: Element | null; /** 칸 위 빈 줄 안에서 쪽이 넘어가는 칸 id들 */ on_space_cut?: (ids: string[]) => void; /** 손으로 넣은 쪽 나누기 아래가 PDF 몇 쪽인지 (칸 id → 쪽) */ on_break_pages?: (pages: Record<string, number>) => void }) {
   const [cuts, set_cuts] = useState<PageCut[]>([]);
   const [lines, set_lines] = useState<{ y: number; page: number }[]>([]);
   const space_cut = useRef(on_space_cut);
+  const break_pages = useRef(on_break_pages);
   useEffect(() => {
     space_cut.current = on_space_cut;
+    break_pages.current = on_break_pages;
   });
+  // 줄 수가 바뀌는 고침(칸 사이 빈 줄·쪽 나누기, 글 칸 안의 Enter·줄 지우기, 칸 넣고 빼기)은 바로 다시 재서 쪽 선이 줄과 함께 움직이게 하고
+  // (2026-12-12 담당자 요청 — 0.5초 늦게 따라와 줄과 선이 따로 놀았음), 글자만 고칠 때는 전처럼 0.5초 쉬었다가 잰다
+  const shape = blocks.map((block) => `${block.id}:${block.space_before ?? 0}:${block.page_break_before ? 1 : 0}:${block.kind === "table" ? block.rows.length : block.target.split("\n").length}`).join("|");
+  const last_shape = useRef(shape);
   useEffect(() => {
     let live = true;
-    // Enter로 빈 줄을 띄운 직후에는 빨리 다시 재서 쪽 나누기로 바로 바꾼다
+    const quick = last_shape.current !== shape;
+    last_shape.current = shape;
     const timer = window.setTimeout(() => {
       void page_cuts(blocks, lang).then((next) => {
         if (!live) return;
         set_cuts(next);
+        break_pages.current?.(Object.fromEntries(next.filter((cut) => cut.forced).map((cut) => [cut.id, cut.page])));
         const ids = next.filter((cut) => cut.in_space && !cut.forced).map((cut) => cut.id);
         if (ids.length) space_cut.current?.(ids);
       });
-    }, 500);
+    }, quick ? 30 : 500);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [blocks, lang]);
+  }, [blocks, lang, shape]);
   useEffect(() => {
     const doc = pane?.querySelector<HTMLElement>("[data-doc]");
     if (!doc) return;
@@ -1489,7 +1633,7 @@ function PageLines({ blocks, lang, pane, on_space_cut }: { blocks: DocBlock[]; l
  * 칸 사이를 누르면 깜빡이는 커서가 뜨고, Enter = 한 줄 띄우기, Backspace·Delete = 한 줄 줄이기, ↑·↓ = 위·아래 칸 글로, Esc = 나가기.
  * 띄운 줄은 아래 칸의 space_before로 저장해 Word(빈 단락)·PDF(같은 높이)에 똑같이 나온다
  */
-function SpaceGap({ lines, on_lines, page_break, on_break, rule, on_rule }: { lines: number; on_lines: (next: number) => void; page_break: boolean; on_break: (on: boolean) => void; /** 원본의 가로 구분선 (2026-12-10) */ rule: boolean; on_rule: (on: boolean) => void }) {
+function SpaceGap({ lines, shown_lines, above = 0, break_text, on_lines, page_break, on_break, rule, on_rule }: { lines: number; /** 화면에 띄울 줄 수 (쪽 나누기 아래 칸의 서명 그림 자리 때문에 저장된 줄 수보다 클 수 있다) */ shown_lines?: number; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 */ above?: number; /** 쪽 나누기 선의 글 ('쪽 나누기 · 아래부터 3쪽') */ break_text?: string; on_lines: (next: number) => void; page_break: boolean; on_break: (on: boolean) => void; /** 원본의 가로 구분선 (2026-12-10) */ rule: boolean; on_rule: (on: boolean) => void }) {
   const move = (gap: HTMLElement, up: boolean) => {
     // 쪽 구분선·다른 빈 줄은 건너뛰고 글 칸이 있는 이웃까지
     let block = up ? gap.previousElementSibling : gap.nextElementSibling;
@@ -1501,17 +1645,28 @@ function SpaceGap({ lines, on_lines, page_break, on_break, rule, on_rule }: { li
     const at = up ? area.value.length : 0;
     area.setSelectionRange(at, at);
   };
+  // Enter·Backspace로 줄이 바뀌면 화면이 아래 칸(밀려 내려간 문장)을 따라간다 (2026-12-12 담당자 요청 — 아래 문장이 화면 밖으로 나가 안 보였음).
+  // 이 칸 사이에 커서가 있을 때만, 이미 보이면 움직이지 않는다
+  const gap_ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const gap = gap_ref.current;
+    if (!gap || document.activeElement !== gap) return;
+    let below = gap.nextElementSibling;
+    while (below && !below.querySelector("textarea")) below = below.nextElementSibling;
+    (below ?? gap).scrollIntoView({ block: "nearest" });
+  }, [lines, above, page_break]);
   return (
     <div
+      ref={gap_ref}
       className={styles.space_gap}
       data-lines={lines || undefined}
       data-break={page_break || undefined}
       data-rule={rule || undefined}
-      style={{ ["--space_lines" as string]: lines }}
+      // 선 위 빈 줄은 한 줄 덜 그린다: 쪽 나누기 표시 줄(2.9em ≈ 두 줄)이 넘친 한 줄과 그 앞 한 줄 자리를 대신해, 쪽 나누기로 바뀔 때 아래 칸이 제자리에 있게
+      style={{ ["--space_lines" as string]: shown_lines ?? lines, ["--space_above" as string]: Math.max(0, above - 1) }}
       tabIndex={0}
       role="button"
       aria-label={`칸 사이 빈 줄 ${lines}줄${page_break ? " · 쪽 나누기" : ""}${rule ? " · 가로선" : ""} — Enter 늘리기, Backspace 줄이기, - 가로선`}
-      title={page_break ? "쪽 나누기 · 아래 칸부터 다음 쪽 (Backspace로 빼기)" : lines ? `빈 줄 ${lines}줄 · Enter 늘리기, Backspace 줄이기` : "눌러서 Enter로 칸 사이 띄우기"}
       onMouseDown={(event) => {
         event.preventDefault();
         event.currentTarget.focus();
@@ -1545,7 +1700,7 @@ function SpaceGap({ lines, on_lines, page_break, on_break, rule, on_rule }: { li
     >
       {page_break && (
         <span className={styles.page_break_mark} aria-hidden="true">
-          <span>쪽 나누기 · 아래부터 다음 쪽</span>
+          <span>{break_text ?? "쪽 나누기 · 아래부터 다음 쪽"}</span>
         </span>
       )}
       {rule && <span className={styles.rule_mark} aria-hidden="true" />}
@@ -1653,6 +1808,9 @@ function PlainEditText({ value, on_change, label, align, on_unalign, style, on_r
       onChange={(event) => {
         // 사람이 쳐 넣거나 끌어다 놓아 '[원문 확인 필요]'가 늘면 늘어난 표시를 뺀다 (2026-12-08 담당자 요청) — 이 표시는 AI가 못 읽은 자리에만
         const area = event.currentTarget;
+        // 가운데·오른쪽 정렬 줄의 글을 다 지우면 정렬을 풀어 커서가 왼쪽에 오게 한다 (2026-12-12 담당자 지적 — 오른쪽 정렬 줄을 다 지운 뒤
+        // 왼쪽을 눌러도 커서가 오른쪽 끝에 그대로 있었음: 빈 줄의 커서는 정렬 자리에만 선다)
+        if (!area.value && align && on_unalign) return on_unalign("");
         const kept = without_added_marks(value, area.value);
         if (!kept) return on_change(area.value);
         on_change(kept.value);
@@ -1776,24 +1934,6 @@ function place_of(blocks: DocBlock[], at: string | null, line: string, max = 18)
   return short_text(first.split(/[:：]/)[0], max);
 }
 
-/** 마우스 설명: 그 자리의 원문 줄과 번역본 줄을 함께 (2026-12-05 담당자 요청). 자리를 모르면 대조에서 받은 줄 그대로 */
-function lines_of(blocks: DocBlock[], at: string | null, line: string) {
-  if (at) {
-    const [id, row] = at.split(":");
-    const block = blocks.find((item) => item.id === id);
-    const cells = block?.kind === "table" && row !== undefined ? block.rows[Number(row)]?.cells : undefined;
-    if (cells) {
-      const show = (side: "source" | "target") => short_text(cells.map((cell) => cell[side].trim() || "(빈칸)").join(" | "), 200);
-      return `원문: ${show("source")}
-번역본: ${show("target")}`;
-    }
-    if (block && block.kind !== "table" && block.kind !== "signature") return `원문: ${short_text(block.source, 200)}
-번역본: ${short_text(block.target, 200) || "(빈칸)"}`;
-  }
-  return line;
-}
-
-
 /** 쪽이 바뀌는 블록 → 그 쪽 번호 (AI가 원본 PDF를 읽어 쪽 번호를 준 번역본만). 첫 블록 앞에는 구분선을 두지 않는다 */
 function page_starts(blocks: DocBlock[]) {
   const out = new Map<string, number>();
@@ -1812,7 +1952,6 @@ function SourceCheckLine({
   blocks,
   checks,
   missing_pages,
-  unconfirmed_pages,
   strict_columns,
   other_issues = 0,
   cell_rows = [],
@@ -1911,9 +2050,9 @@ function SourceCheckLine({
     <ul className={styles.fix_rows}>
       {items.slice(0, 10).map((item, index) => (
         <li key={index}>
-          <span className={styles.fix_where} title={lines_of(blocks, item.at, item.full)}>{item.where || "-"}</span>
+          <span className={styles.fix_where}>{item.where || "-"}</span>
           {/* 한 칸에 고칠 곳이 여럿이면 한 줄에 하나씩 (2026-12-09 담당자 요청: '고칠 곳 2'인데 쉼표로 이은 한 줄이라 몇 곳인지 헷갈림) */}
-          <strong className={styles.fix_what} title={lines_of(blocks, item.at, item.full)}>
+          <strong className={styles.fix_what}>
             {item.what.includes("\n") ? item.what.split("\n").map((line, at) => <span key={at} className={styles.fix_line}>{line}</span>) : item.what}
           </strong>
           <span className={styles.fix_go}>{go(item.at)}</span>
@@ -1932,7 +2071,7 @@ function SourceCheckLine({
   const mine_group =
     edit_rows.length > 0 ? (
       // 읽는 법 줄은 두지 않는다('chimique → chimiq4ue'만으로 읽힘). 자리 이름은 잘리지 않게 길게 (2026-12-09 담당자 요청)
-      <span className={styles.source_amber} data-mine="" title="처음(또는 저장된) 번역을 고친 곳입니다. 화살표(→) 왼쪽은 고치기 전, 오른쪽은 지금 번역입니다. 실수라면 칸의 [자세히]에서 되돌리고, 일부러 고쳤다면 [이 변경 맞음]을 누르세요.">
+      <span className={styles.source_amber} data-mine="">
         <b>내가 고친 곳 — 실수인지 확인</b>
         {rows(edit_rows.map((row) => ({ where: place_of(blocks, row.at, row.line, 60), what: row.lines.join("\n"), full: row.line, at: row.at })), "칸")}
       </span>
@@ -1991,11 +2130,10 @@ function SourceCheckLine({
   // 2026-12-08 담당자 요청: 전체가 이미지인 원본(회색 '이미지 원본: …')과 같게 회색 한 줄로 통일. 주황 '직접 확인' 수에는 세지 않는다
   // (주황은 프로그램이 칸을 보고 확인이 필요하다고 짚은 곳만, 회색은 자동 대조 범위 밖이라 직접 보는 곳)
   const pages = missing_pages ?? [];
-  const pages_note = `결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`;
   // 초록 '모두 일치'·빨강·주황 어느 줄과도 함께 보인다 (초록만 보고 이 쪽을 놓치지 않게)
   const pages_scope = pages.length ? (
-    <span className={styles.check_scope} title={pages_note}>
-      {pages.join("·")}쪽 이미지: 숫자·결과는 원본과 직접 확인
+    <span className={styles.check_scope}>
+      {pages.join("·")}쪽 이미지: 숫자·결과는 원본과 직접 대조
     </span>
   ) : null;
   // 판정 낱말을 대조하지 못하는 언어(폴란드어 등): 판정은 자동 대조 범위 밖이라는 것을 회색 한 줄로 알린다.
@@ -2004,9 +2142,8 @@ function SourceCheckLine({
   const lang_scope = word_checks_enabled && unjudged_langs.length ? (
     <span
       className={styles.check_scope}
-      title={`${unjudged_langs.join("·")}는 음성·검출·불검출·적합 같은 판정 낱말을 프로그램이 읽지 못해, 판정이 원문과 바뀌어도 자동으로 잡지 못합니다. 결과 칸과 결론의 판정이 원본과 같은지 직접 확인해 주세요. 숫자·단위·기호·LOT·날짜는 자동으로 대조합니다.`}
     >
-      {unjudged_langs.join("·")}: 판정(음성·적합 등)은 원본과 직접 확인
+      {unjudged_langs.join("·")}: 판정(음성·적합 등)은 원본과 직접 대조
     </span>
   ) : null;
   const partial =
@@ -2038,8 +2175,8 @@ function SourceCheckLine({
     const cell_amber = check_cells.reduce((sum, cell) => sum + cell.count, 0) + word_total + mine_total + soft_total;
     // 원본 파일과 비교하지 못했다는 것을 회색 한 줄로 늘 알린다: 표시가 없으면 '문제 없음'으로 오해할 수 있어서 (빨강·주황이 아니라 오류로 보이지 않게)
     const scope = (
-      <span className={styles.check_scope} title="사진·스캔 PDF(또는 보안이 걸린 PDF)라 원본 글자를 읽지 못해 원본 파일과는 비교하지 않았습니다. 숫자·단위·LOT·결과는 원본을 보고 직접 확인해 주세요.">
-        이미지 원본: 숫자·결과는 원본과 직접 확인
+      <span className={styles.check_scope}>
+        이미지 원본: 숫자·결과는 원본과 직접 대조
       </span>
     );
     if (!cell_red && !cell_amber)
@@ -2055,7 +2192,7 @@ function SourceCheckLine({
         {/* 표시 줄: '고칠 곳 N · 직접 확인 N [자세히]' 바로 옆에 회색 범위 안내 (자리가 모자라면 아랫줄로) */}
         <span className={styles.source_head}>
         <button type="button" className={styles.issue_text} data-tone={cell_red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
-          {cell_red > 0 && <span className={styles.check_bad}>고칠 곳 {cell_red}</span>}
+          {cell_red > 0 && <span className={styles.check_bad}>불일치 {cell_red}</span>}
           {cell_red > 0 && cell_amber > 0 && " · "}
           {cell_amber > 0 && <span className={styles.check_warn}>직접 확인 {cell_amber}</span>}{" "}
           <span className={styles.issue_more}>{open ? "접기" : "자세히"}</span>
@@ -2068,7 +2205,7 @@ function SourceCheckLine({
             {no_pages_section}
             {red_rows.length > 0 && (
               <span>
-                <b>고칠 곳</b>
+                <b>불일치</b>
                 {rows(red_rows.map((row) => ({ where: place_of(blocks, row.at, row.line), what: row.diff.join("\n"), full: row.line, at: row.at })))}
               </span>
             )}
@@ -2149,14 +2286,14 @@ function SourceCheckLine({
     if (other_issues > 0) {
       return (
         <>
-          <span className={styles.check_scope} title="숫자·단위·날짜·부등호·LOT, 시험 결과(검출·불검출·적합·음성 등), 칸 위치, 시험명–결과 짝은 업로드한 원본 파일과 같습니다. 낱말·철자는 원본 대조로 가릴 수 없어, 앞의 빨강·주황 표시를 따로 확인해 주세요.">숫자·결과(검출·적합 등)는 원본과 일치</span>
+          <span className={styles.check_scope}>숫자·결과(검출·적합 등)는 원본과 일치</span>
           {partial}
         </>
       );
     }
     return (
       <>
-        <span className={styles.check_ok} title="숫자·단위·날짜·부등호·판정·LOT, 칸 위치, 시험명–결과 짝이 모두 업로드한 원본 파일과 같습니다.">모두 일치</span>
+        <span className={styles.check_ok}>모두 일치</span>
         {partial}
       </>
     );
@@ -2168,7 +2305,7 @@ function SourceCheckLine({
         {/* 한 줄에 묶여도 문구마다 제 색: 빨강은 '원문과 다른 곳'만, 나머지는 주황 */}
         {[
           // 빨강은 '고칠 곳' 하나 (원문과 다른 값 + 처음 번역에서 바뀐 낱말). 칸 아래 '고칠 곳 N'과 같은 말
-          red ? { text: `고칠 곳 ${file_red + word_count + added + lost + no_pages.length + (file_red ? 0 : check.ai_source.length)}`, red: true } : null,
+          red ? { text: `불일치 ${file_red + word_count + added + lost + no_pages.length + (file_red ? 0 : check.ai_source.length)}`, red: true } : null,
           // 주황은 '직접 확인' 하나 (AI가 못 읽음·판정·빈 칸·그림 쪽). 무엇을 볼지는 [자세히]에 이유별로
           amber ? { text: `직접 확인 ${amber}`, red: false } : null,
         ]
@@ -2189,15 +2326,15 @@ function SourceCheckLine({
         <span className={styles.source_detail}>
           {all_items.length > 0 && (
             // 읽는 법 줄은 두지 않는다 (2026-12-11 담당자 요청 — 'a → b'만으로 읽힘, 내가 고친 곳과 같게). 설명은 마우스를 올리면
-            <span title="화살표(→) 왼쪽은 지금 번역, 오른쪽은 맞는 값입니다. [바로 가기]로 칸에 가서 오른쪽 값으로 고치세요.">
-              <b>고칠 곳</b>
+            <span>
+              <b>불일치</b>
               {fix_rows(all_items)}
             </span>
           )}
           {no_pages_section}
           {/* 줄이 번역본에서 통째로 빠짐: 갈 칸이 없어 '(빠짐) → 값' 대신 줄을 그대로 보여 준다 (2026-12-09 담당자 요청) */}
           {lost_all.length > 0 && (
-            <span title="왼쪽 원본 파일에는 있는 줄인데 번역본에서 같은 줄을 찾지 못했습니다. [줄 넣기]를 누르면 원본과 같은 자리에 빈 칸이 생깁니다. 그 칸에 번역을 적으세요.">
+            <span>
               <b>{on_insert ? "번역본에 빠진 줄 — [줄 넣기]를 누르고 번역을 적으세요" : "번역본에 빠진 줄 — 줄을 새로 넣으세요"}</b>
               <ul className={styles.fix_rows}>
                 {lost_all.slice(0, 10).map((line) => (
@@ -2230,7 +2367,7 @@ function SourceCheckLine({
           )}
           {/* 빨강(고칠 곳) 묶음을 먼저, 주황(직접 확인) 묶음을 그 아래에 */}
           {unread + cleared.length > 0 && (
-            <span className={styles.source_amber} title="AI가 원본의 이 부분을 읽지 못해 [원문 확인 필요]로 남긴 곳입니다. 원본 파일을 보고 채울 값을 적어 넣으세요.">
+            <span className={styles.source_amber}>
               <b>AI가 못 읽음 — 원본을 보고 값 채우기</b>
               {unread_rows}
               {cleared.length > 0 && rows(cleared.map((cell) => ({ where: place_of(blocks, cell.at, cell.line), what: "[원문 확인 필요]만 지움", full: cell.line, at: cell.at })), "칸")}
@@ -2239,7 +2376,7 @@ function SourceCheckLine({
           {/* 판정 직접 확인: 이유(시험명·부정 범위·판정 짝)마다 묶고, 제목에 무엇을 볼지, 줄에는 그 칸의 번역 글만 (2026-12-09 담당자 요청 —
               전에는 '판정' 제목 아래 그 행 전체 번역을 ' | '로 이어 보여, 어디의 무엇을 보라는 것인지 알기 어려웠음) */}
           {manual_groups.map((group) => (
-            <span key={group.title} className={styles.source_amber} title={group.help} data-soft={soft_rows.length ? "" : undefined}>
+            <span key={group.title} className={styles.source_amber} data-soft={soft_rows.length ? "" : undefined}>
               <b>{group.title}</b>
               {rows(group.items, "개")}
             </span>
@@ -2270,13 +2407,13 @@ export function TranslationPane({
   unconfirmed_pages,
   strict_columns,
   unjudged_langs,
+  on_output_fix,
   on_change,
   header,
   bar,
   empty,
   working,
   target_lang,
-  source_lang,
   can_undo = false,
   on_undo,
   total_pages,
@@ -2293,6 +2430,8 @@ export function TranslationPane({
   strict_columns?: boolean;
   /** 판정 낱말을 자동 대조하지 못하는 원본·번역 언어 이름 */
   unjudged_langs?: string[];
+  /** 미리보기가 계산한 '출력에만 쓰는 그림 자리' (문서는 그대로) */
+  on_output_fix?: (fix: ImageFix) => void;
   /** merge: 같은 칸 글을 이어 치는 것처럼 되돌리기 한 번에 묶을 변경의 이름 (글 칸 id 등). 없으면 변경마다 되돌리기 한 단계 */
   on_change: (blocks: DocBlock[], merge?: string) => void;
   header: ReactNode;
@@ -2306,24 +2445,24 @@ export function TranslationPane({
   working?: ReactNode;
   /** 번역 언어 (서명 칸 글을 그 언어로) */
   target_lang: string;
-  /** 원본 언어 (한국어 원본이면 [한국어 뜻 표시]를 숨긴다 — 원문이 이미 한국어) */
-  source_lang?: string;
 }) {
   const zoom = useZoom();
   // 칸 폭에 맞춘 배율 (2026-12-10 담당자: 사이드바를 접으면 원본은 칸 폭만큼 커지는데 번역본 글자는 그대로였음).
   // 원본(칸 폭에 맞춰 그림)처럼 번역본도 칸 폭에 비례해 커지고 작아진다. 기준 폭 596px = 100%. 크게 보기에서는 쓰지 않는다
   const [pane_el, set_pane_el] = useState<Element | null>(null);
   const doc_ref = useCallback((node: HTMLDivElement | null) => set_pane_el(node?.closest("section") ?? null), []);
-  // 번역문은 칸 폭을 채우는 보통 글자 크기 (2026-12-11 담당자 요청 — A4 종이 모양은 너무 작아 고치고 대조하기 어려워 되돌림. 정확한 쪽 모양은 [PDF 미리보기])
+  // 번역문은 칸 폭을 채우는 보통 글자 크기 (2026-12-11 담당자 요청 — A4 종이 모양은 너무 작아 고치고 대조하기 어려워 되돌림. 정확한 쪽 모양은 [문서 미리보기])
   const doc_zoom = zoom.zoom;
-  const [show_source, set_show_source] = useState(true);
-  // [PDF 미리보기]: 켜면 편집 화면 대신 내려받을 PDF 모양 (펜은 끔)
+  // 원문 줄은 처음에 꺼 둔다 (2026-12-12 담당자 요청 — 번역하면 번역문만 먼저 보이게. 대조할 때 [원문]을 켬)
+  const [show_source, set_show_source] = useState(false);
+  // [문서 미리보기]: 켜면 편집 화면 대신 내려받을 PDF 모양 (펜은 끔)
   const [preview, set_preview] = useState(false);
   // [한국어 뜻 표시] (2026-12-08 담당자 요청): 번역문 아래에 한국어 뜻(AI, 참고용). 번역본·내보낸 파일에는 넣지 않는다
-  const gloss_ok = target_lang !== "ko" && source_lang !== "ko";
+  // 번역 언어가 한국어가 아니면 원본이 한국어여도 보인다 (2026-12-12 담당자 요청 — 한국어 원본을 영어로 옮긴 번역본에서 체크가 없었음)
+  const gloss_ok = target_lang !== "ko";
   const [show_gloss, set_show_gloss] = useState(false);
-  // 크게 보기에서는 한국어 뜻 줄·[한국어 뜻 표시]를 숨긴다 (2026-12-08 담당자 요청). 체크 상태는 그대로라 작게 보면 다시 보임
-  const gloss_on = gloss_ok && show_gloss && !zoom.expanded;
+  // 크게 보기에서도 [한국어 뜻]을 켜고 끌 수 있다 (2026-12-12 담당자 요청 — 12-08에는 크게 보기에서 숨겼으나 볼 단추가 없어 불편)
+  const gloss_on = gloss_ok && show_gloss;
   const [gloss, set_gloss] = useState<GlossMap>({});
   const [gloss_busy, set_gloss_busy] = useState(false);
   const [gloss_error, set_gloss_error] = useState("");
@@ -2542,7 +2681,21 @@ export function TranslationPane({
     return out;
   }, [blocks, checks]);
 
-  const set_text = (id: string, value: string) => on_change(blocks.map((block) => (block.id === id && block.kind !== "table" ? { ...block, target: value } : block)), `text:${id}`);
+  // 가운데·오른쪽 정렬 줄(원본 모양)의 글을 다 지우면 정렬도 풀어 커서가 왼쪽에 오게 한다 (2026-12-12 담당자 지적 — 오른쪽 정렬 'Page 2/2' 줄을 다 지운 뒤
+  // 왼쪽을 눌러도 커서가 오른쪽 끝에 그대로 있었음: 빈 줄의 커서는 정렬 자리에만 선다). 제목의 기본 가운데 정렬은 그대로
+  const set_text = (id: string, value: string) =>
+    on_change(
+      blocks.map((block) => {
+        if (block.id !== id || block.kind === "table") return block;
+        const next = { ...block, target: value };
+        if (!value && text_align_of(block)) {
+          delete next.align;
+          delete next.tab_right;
+        }
+        return next;
+      }),
+      `text:${id}`,
+    );
   // 칸 이미지 넣기·빼기 (빼면 image 항목을 없앤다)
   // 펜으로 직접 그리기 (2026-12-08): null이면 꺼짐. 되돌리기는 이번에 그리고 지운 것만
   const [pen, set_pen] = useState<PenState | null>(null);
@@ -2564,7 +2717,7 @@ export function TranslationPane({
   // 펜·이미지를 시작할 곳이 없었다. 맨 위에서 켜고, 이미지는 마지막으로 누른 칸(표는 그 표)에 넣는다 — 넣은 뒤 끌어서 옮긴다
   const last_at = useRef<string | null>(null);
   // 이미지를 넣을 칸과 그 칸 왼쪽 위에서 잰 화면 가운데 자리(mm) — 칸은 담당자가 고르지 않고 화면 가운데 칸
-  // 이미지는 PDF 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청): [+ 이미지]·붙여넣기·끌어 놓기 모두 미리보기 안에서만, 보이는 쪽 가운데에.
+  // 이미지는 문서 미리보기에서만 넣고 옮긴다 (2026-12-11 담당자 요청): [+ 이미지]·붙여넣기·끌어 놓기 모두 미리보기 안에서만, 보이는 쪽 가운데에.
   // 편집 화면에는 [+ 이미지]가 없고 붙여넣기·끌어 놓기는 안내만 한다
   const [image_dialog, set_image_dialog] = useState(false);
   const [pending_image, set_pending_image] = useState<SignatureImage | null>(null);
@@ -2576,7 +2729,7 @@ export function TranslationPane({
   }, [tool_note]);
   // 맨 위 [굵게] 단추는 2026-12-11 담당자 요청으로 뺌 (같은 날 넣었던 것). AI가 정한 줄 굵기 표시·Word·PDF 출력은 그대로
   // 맨 위 [+ 이미지] (2026-12-10 담당자 요청 — 칸을 고르지 않고): 번역본 화면 가운데에 떠 있는 이미지로 넣고, 끌어서 아무 데나 옮긴다
-  const image_in_preview_note = "서명·직인은 [PDF 미리보기]에서 넣을 수 있습니다";
+  const image_in_preview_note = "서명·직인은 [문서 미리보기]에서 넣을 수 있습니다";
   // 들어가 있는 서명·직인(떠 있는 이미지) 수 — 편집 화면에는 그리지 않고 머리줄 단추에 수로 알린다
   const seal_count = blocks.filter((block) => free_image_of(block)).length;
   const top_image = () => {
@@ -2749,33 +2902,47 @@ export function TranslationPane({
   };
   // 칸 위 빈 줄 (0이면 기록에서 뺀다)
   // 칸 위 빈 줄·쪽 나누기 (쪽 나누기 = 이 칸부터 다음 쪽). 0줄·끔은 기록에서 지운다
-  const set_gap = (id: string, next: { lines?: number; page_break?: boolean; rule?: boolean }, from = blocks) =>
+  const set_gap = (id: string, next: { lines?: number; page_break?: boolean; rule?: boolean; /** 쪽 나누기 선 위에 남길 빈 줄 (쪽 나누기를 넣을 때만) */ above?: number }, from = blocks) =>
     on_change(
       from.map((block) => {
         if (block.id !== id) return block;
         const rest = { ...block };
         // 쪽 나누기를 넣거나 뺄 때는 그 칸 위 빈 줄도 지운다 (2026-12-11 — 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때 새 쪽 맨 위에 빈 줄이 남지 않게)
         if (next.lines !== undefined || next.page_break !== undefined) delete rest.space_before;
-        if (next.page_break !== undefined) delete rest.page_break_before;
+        if (next.page_break !== undefined) {
+          delete rest.page_break_before;
+          delete rest.break_by_hand;
+          delete rest.space_above_break;
+        }
         if (next.rule !== undefined) delete rest.rule_above;
         return {
           ...rest,
           ...(next.rule ?? block.rule_above ? { rule_above: true } : {}),
           ...(next.lines ? { space_before: next.lines } : {}),
-          ...(next.page_break ? { page_break_before: true } : {}),
+          ...(next.page_break ? { page_break_before: true, break_by_hand: true } : {}),
+          ...(next.page_break && next.above ? { space_above_break: next.above } : {}),
         };
       }),
     );
   // Enter로 띄운 빈 줄이 쪽 끝을 넘으면(아래 칸이 다음 쪽으로 밀리면) 빈 줄 대신 쪽 나누기로 바꾼다
   // (2026-12-10 담당자 요청 — 1쪽 끝에서 Enter가 더 안 내려가는 것 같았음. 빈 줄은 최대 30줄이고, PDF에선 다음 쪽 맨 위에 빈자리가 남았다)
   const space_typed = useRef<{ id: string; lines: number } | null>(null);
+  // 손으로 넣은 쪽 나누기 선에 '아래부터 N쪽'을 적는다 (2026-12-12 담당자 질문 — 저절로 넘어가는 선 'PDF 2쪽'과 쪽 나누기 선이 함께 보일 때 둘 다 1쪽 끝처럼 보였음)
+  const [break_pages, set_break_pages] = useState<Record<string, number>>({});
+  const break_text = (id: string) => `쪽 나누기 · 아래부터 ${break_pages[id] ? `${break_pages[id]}쪽` : "다음 쪽"}`;
   const set_space = (id: string, lines: number) => {
     const before = space_lines(blocks.find((block) => block.id === id) ?? ({} as DocBlock));
     space_typed.current = lines > before ? { id, lines } : null;
-    if (lines > space_lines_max) return set_gap(id, { lines: 0, page_break: true });
+    if (lines > space_lines_max) return set_gap(id, { lines: image_lines_above(blocks.find((block) => block.id === id) ?? ({} as DocBlock)), page_break: true, above: space_lines_max });
     set_gap(id, { lines });
   };
-  const set_break = (id: string, on: boolean) => set_gap(id, { page_break: on });
+  // 쪽 나누기를 빼면 선 위에 남겨 둔 빈 줄(쪽 끝까지 띄운 줄)로 돌아간다 — Enter 한 번 ↔ Backspace 한 번 (2026-12-12 담당자 요청:
+  // Backspace 한 번에 아래 칸이 맨 위까지 올라가 한 칸 지운 느낌이 없었음)
+  const set_break = (id: string, on: boolean) => {
+    const above = on ? 0 : lines_above_break(blocks.find((block) => block.id === id) ?? ({} as DocBlock));
+    space_typed.current = null;
+    set_gap(id, above ? { page_break: false, lines: above } : { page_break: on });
+  };
   const blocks_now = useRef(blocks);
   useEffect(() => {
     blocks_now.current = blocks;
@@ -2788,7 +2955,9 @@ export function TranslationPane({
     const index = from.findIndex((block) => block.id === typed.id);
     // 그 뒤 빈 줄을 다시 줄였거나 이미 쪽 나누기면 그대로
     if (index <= 0 || breaks_before(from, index) || space_lines(from[index]) !== typed.lines) return;
-    set_gap(typed.id, { lines: 0, page_break: true }, from);
+    // 넘친 한 줄만 쪽 나누기로 바꾸고, 그 앞 줄들은 선 위에 그대로 둔다 (아래 칸이 한 줄만큼만 내려가 보이게)
+    // 그 칸의 서명 그림이 칸 위로 올라가 있으면 새 쪽 맨 위에 그 높이만큼 빈 줄을 둔다 (그림이 쪽 위로 넘어가지 않게)
+    set_gap(typed.id, { lines: image_lines_above(from[index]), page_break: true, above: typed.lines - 1 }, from);
   };
   const add_row_below = (id: string, r: number, count: number) => {
     on_change(insert_row(blocks, id, r + 1, Array.from({ length: count }, () => ({ source: "", target: "" })), true));
@@ -2818,35 +2987,34 @@ export function TranslationPane({
   // 위 '고칠 곳 N' = 칸 [자세히] '고칠 곳'의 합. 원본 파일 대조에 걸린 값이 있으면 칸 단위 값은 그쪽과 겹치므로 빼고, 바뀐 낱말은 늘 센다
   const cell_rows: CellRow[] = cell_list.map((row) => ({ ...row, diff: source_red ? [] : row.diff }));
 
-  // 색 뜻(원본 글자를 읽지 못했으면 자동 비교를 하지 않은 이유)은 '번역본' 제목 오른쪽 ⓘ에 마우스를 올리거나 초점을 두면 보인다.
+  // 색 뜻은 '번역본' 제목 오른쪽 ⓘ에 마우스를 올리거나 초점을 두면 보인다.
   // 2026-12-11 담당자 요청 — 브라우저 기본 말풍선(긴 글 10줄)이 복잡해 보임: 화면과 같은 색 이름표 + 짧은 한 줄('프로그램' 같은 말 없이)
+  // 2026-12-12 담당자 요청 — 사진·스캔 원본도 같은 모양으로("자동 비교를 못 했어요"는 번역이 잘못된 것처럼 읽힘),
+  // 글자 원본에서는 회색 줄을 뺀다(회색 안내가 뜨지 않음). 일부 쪽만 그림인 원본은 회색 'N쪽 이미지' 안내가 뜨므로 그때만 남긴다
   const has_source = Boolean(source_text?.trim());
+  const gray_help = !has_source ? "사진·스캔 원본 — 직접 대조" : missing_pages?.length ? "원본이 그림·스캔인 쪽 (직접 대조)" : "";
   const info = (
-    <span className={styles.check_help} tabIndex={0} aria-label={has_source ? "표시 색의 뜻" : "자동 비교를 하지 않은 이유"} aria-describedby="coa_check_help">
+    <span className={styles.check_help} tabIndex={0} aria-label="표시 색의 뜻" aria-describedby="coa_check_help">
       ⓘ
       <span className={styles.check_help_pop} role="tooltip" id="coa_check_help">
+        <span className={styles.check_help_row}>
+          <b data-tone="red">불일치</b>AI가 잘못 번역한 곳
+        </span>
+        <span className={styles.check_help_row}>
+          <b data-tone="amber">직접 확인</b>원본을 보고 확인할 곳
+        </span>
         {has_source ? (
-          <>
-            <span className={styles.check_help_row}>
-              <b data-tone="red">고칠 곳</b>AI가 잘못 번역한 곳
-            </span>
-            <span className={styles.check_help_row}>
-              <b data-tone="amber">직접 확인</b>원본을 보고 확인할 곳
-            </span>
-            <span className={styles.check_help_row}>
-              <b data-tone="green">모두 일치</b>원본과 값이 모두 같음
-            </span>
-            <span className={styles.check_help_row}>
-              <b data-tone="gray">회색 글</b>원본이 그림·스캔인 곳 (직접 확인)
-            </span>
-            <span className={styles.check_help_foot}>판정(음성·적합 등)은 [한국어 뜻]으로 직접 확인</span>
-          </>
-        ) : (
-          <>
-            <span className={styles.check_help_row}>사진·스캔 원본이라 자동 비교를 못 했어요.</span>
-            <span className={styles.check_help_foot}>숫자·단위·LOT·결과는 원본을 보고 직접 확인</span>
-          </>
-        )}
+          <span className={styles.check_help_row}>
+            <b data-tone="green">모두 일치</b>원본과 값이 모두 같음
+          </span>
+        ) : null}
+        {gray_help ? (
+          <span className={styles.check_help_row}>
+            <b data-tone="gray">대조 불가</b>
+            {gray_help}
+          </span>
+        ) : null}
+        <span className={styles.check_help_foot}>판정(음성·적합 등)은 [한국어 뜻]으로 직접 확인</span>
       </span>
     </span>
   );
@@ -2907,18 +3075,18 @@ export function TranslationPane({
                       {last && !pen && (
                         <span className={styles.row_tools}>
                           {row_empty && (
-                            <button type="button" className={styles.row_tool} data-remove="" onMouseDown={(event) => event.preventDefault()} onClick={() => drop_row(block.id, r)} aria-label="빈 행 지우기" title="빈 행 지우기">
+                            <button type="button" className={styles.row_tool} data-remove="" onMouseDown={(event) => event.preventDefault()} onClick={() => drop_row(block.id, r)} aria-label="빈 행 지우기">
                               ✕
                             </button>
                           )}
-                          <button type="button" className={styles.row_tool} onMouseDown={(event) => event.preventDefault()} onClick={() => add_row_below(block.id, r, row.cells.length)} aria-label="아래에 행 추가" title="아래에 행 추가">
+                          <button type="button" className={styles.row_tool} onMouseDown={(event) => event.preventDefault()} onClick={() => add_row_below(block.id, r, row.cells.length)} aria-label="아래에 행 추가">
                             ＋
                           </button>
                         </span>
                       )}
                       {show_source && row.added && c === 0 && <div className={styles.source_hint}>직접 넣은 줄 · 원본과 비교하지 않음</div>}
                       {show_source && cell.source && (
-                        <div className={styles.source_hint} style={column_align ? { textAlign: column_align } : undefined} data-wrong={top_notes.has(cell_key(block.id, r, c)) || undefined} title={top_notes.has(cell_key(block.id, r, c)) ? "AI가 옮겨 적은 이 원문은 등록한 원본 파일과 다릅니다. 아래 [자세히]에서 고칠 값을 확인하세요." : undefined}>
+                        <div className={styles.source_hint} style={column_align ? { textAlign: column_align } : undefined} data-wrong={top_notes.has(cell_key(block.id, r, c)) || undefined}>
                           {cell.source}
                         </div>
                       )}
@@ -2954,17 +3122,31 @@ export function TranslationPane({
     // 빈 문단 지우기: 이미지·펜 획이 없는 빈 문단(서명 칸 제외)만. 누르면 오른쪽에 [✕], 키로는 Backspace·Delete (2026-12-08 담당자 요청)
     const removable = block.kind !== "signature" && !block.target && !image && !block_ink_of(block).length;
     const remove = () => on_change(blocks.filter((item) => item.id !== block.id));
+    // 문서 미리보기에서 띄워 둔 이미지만 붙은 빈 칸(이미지를 다른 쪽으로 넘길 때 생기는 칸 등)도 [✕]로 지울 수 있다 — 편집 화면에서는 그 이미지가 보이지 않아
+    // 빈 칸인데 [✕]가 뜨지 않았음 (2026-12-12 담당자 화면). 이미지도 함께 지워지므로 알린다. 키(Backspace·Delete)로는 전처럼 지우지 않는다
+    const holds_free_image = block.kind !== "signature" && !block.target.trim() && image?.position === "free" && !block_ink_of(block).length;
+    // Enter로 줄만 띄운 칸(글자가 없음)과 담당자가 [+]로 넣은 줄(원문 없음)에도 [✕] (2026-12-12 담당자 화면 — Enter를 누르면 [✕]가 사라졌음).
+    // 넣은 줄에 글이 있으면 지우기 전에 한 번 묻는다 (지운 칸은 되살리지 못함). 키로 지우는 것은 전처럼 글자가 하나도 없는 칸만
+    const plain_block = block.kind !== "signature" && !image && !block_ink_of(block).length;
+    const blank_lines = plain_block && !!block.target && !block.target.trim();
+    const own_line = plain_block && block.added === true && !block.source.trim() && !!block.target.trim();
+    const remove_own = () => {
+      if (window.confirm("직접 넣은 이 줄을 글과 함께 지울까요?")) remove();
+    };
+    const remove_with_image = () => {
+      remove();
+    };
     const kind_class = block.kind === "title" ? styles.edit_title : block.kind === "heading" ? styles.edit_heading : "";
     return (
       <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
         {/* 빈 칸을 누르면 오른쪽에 ✕ (누를 때 글 칸 선택이 풀리지 않게 mousedown은 막는다) */}
-        {removable && !pen && (
-          <button type="button" className={styles.block_remove} onMouseDown={(event) => event.preventDefault()} onClick={remove} aria-label="빈 칸 지우기" title="빈 칸 지우기">
+        {(removable || blank_lines || own_line || holds_free_image) && !pen && (
+          <button type="button" className={styles.block_remove} onMouseDown={(event) => event.preventDefault()} onClick={removable || blank_lines ? remove : own_line ? remove_own : remove_with_image} aria-label={own_line ? "넣은 줄 지우기" : "빈 칸 지우기"}>
             ✕
           </button>
         )}
         {!pen && (
-          <button type="button" className={styles.block_add} onMouseDown={(event) => event.preventDefault()} onClick={() => add_below(block.id)} aria-label="아래에 줄 추가" title="아래에 줄 추가">
+          <button type="button" className={styles.block_add} onMouseDown={(event) => event.preventDefault()} onClick={() => add_below(block.id)} aria-label="아래에 줄 추가">
             ＋
           </button>
         )}
@@ -3031,13 +3213,13 @@ export function TranslationPane({
       extra={
         blocks.length ? (
           <>
-            {/* 편집 화면에는 [PDF 미리보기]만, [+ 이미지]는 미리보기 안에서만 (2026-12-11 담당자 요청 — 편집 화면에서는 이미지를 못 넣게) */}
+            {/* 편집 화면에는 [문서 미리보기]만, [+ 이미지]는 미리보기 안에서만 (2026-12-11 담당자 요청 — 편집 화면에서는 이미지를 못 넣게) */}
             {/* 안내는 버튼 아래에 띄운다: 머리줄 안에 글로 넣으면 줄이 넘쳐 [원문 표시] 등이 세로로 꺾였다 (2026-12-09 담당자 요청) */}
             <span className={styles.tool_anchor}>
               <button
                 type="button"
                 className={styles.preview_toggle}
-                aria-pressed={preview}
+                data-back={preview ? "" : undefined}
                 onClick={() => {
                   set_pen(null);
                   set_tool_note("");
@@ -3045,19 +3227,21 @@ export function TranslationPane({
                   set_pending_image(null);
                   set_preview((value) => !value);
                 }}
-                title={preview ? "PDF 미리보기 중 — 다시 누르면 편집 화면으로 돌아갑니다" : "내려받을 PDF와 같은 모양으로 봅니다 (원문·한국어 줄과 대조 표시는 빠짐). 서명·직인 이미지는 여기서 넣고 옮기며, 편집 화면에는 보이지 않습니다"}
               >
-                {/* 켜져 있어도 이름은 'PDF 미리보기'(눌린 모양으로 켜짐 표시), 아래 안내 띠는 없앰 (2026-12-10 담당자 요청) */}
+                {/* 이름은 누르면 가는 곳: 편집 화면에서는 '문서 미리보기', 미리보기에서는 '← 편집으로' (2026-12-12 담당자 요청 — 미리보기에서 돌아가는 단추임이 보이게.
+                    전에는 켜져 있어도 '문서 미리보기'에 눌린 모양이었음). 아래 안내 띠는 없음 (2026-12-10) */}
                 {/* 편집 화면에서는 뒤에 '· 서명·직인 넣기'(회색 글), 들어가 있으면 초록 이름표 '✓ 서명·직인 N'을 붙인다 (세로선으로 나누면 탭 두 개처럼 보여 뺌) (2026-12-11 담당자 요청 — 어디서 넣는지,
                     들어가 있는지가 이름만으로 보이게. 편집 화면에는 서명·직인 이미지를 그리지 않음). 미리보기에서는 옆에 [+ 서명·직인]이 있어 붙이지 않는다 */}
-                PDF 미리보기
-                {!preview && <span className={styles.preview_toggle_more} data-has={seal_count ? "" : undefined}>{seal_count ? `✓ 서명·직인 ${seal_count}` : "· 서명·직인 넣기"}</span>}
+                {/* 편집 화면의 이름은 할 일을 앞에: '서명·직인 넣기 · 문서 미리보기' (2026-12-12 담당자 요청 — '문서 미리보기'가 앞이면 구경만 하는 화면처럼 읽혀
+                    서명을 넣는 곳임이 약했음). 들어가 있으면 앞이 초록 이름표 '✓ 서명·직인 N' */}
+                {preview ? "← 편집으로" : seal_count ? <span className={styles.preview_toggle_more} data-has="">{`✓ 서명·직인 ${seal_count}`}</span> : "서명·직인 넣기"}
+                {!preview && <span className={styles.preview_toggle_more}>· 문서 미리보기</span>}
               </button>
               {!preview && tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
             </span>
             {preview && (
               <span className={styles.tool_anchor}>
-                <button type="button" className={styles.preview_toggle} onClick={top_image} title="서명·직인 넣기 — 로고·인증 마크도 됩니다. 보이는 쪽 가운데에 들어갑니다. 끌어서 옮기고 모서리로 크기를 바꿉니다 (PDF에 보이는 그대로 나옴)">
+                <button type="button" className={styles.preview_toggle} data-pair="" onClick={top_image}>
                   + 서명·직인
                 </button>
                 {tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
@@ -3074,12 +3258,12 @@ export function TranslationPane({
               />
             )}
             {!preview && (<>
-            <label className={styles.check_label} title="번역문 위에 원문을 작게 보여 줍니다">
+            <label className={styles.check_label}>
               <input type="checkbox" checked={show_source} onChange={(event) => set_show_source(event.target.checked)} />
               원문
             </label>
-            {gloss_ok && !zoom.expanded && (
-              <label className={styles.check_label} title={"번역문 아래에 한국어 뜻을 작게 보여 줍니다 (AI가 옮긴 참고용).\n처음 켤 때 AI를 한 번 부르고, 뜻은 이 브라우저에만 저장됩니다. 번역본·내보낸 파일에는 들어가지 않습니다."}>
+            {gloss_ok && (
+              <label className={styles.check_label}>
                 <input type="checkbox" checked={show_gloss} onChange={(event) => toggle_gloss(event.target.checked)} />
                 한국어 뜻
               </label>
@@ -3123,6 +3307,7 @@ export function TranslationPane({
             pending={image_dialog ? null : pending_image}
             on_placed={() => set_pending_image(null)}
             on_note={set_tool_note}
+            on_output_fix={on_output_fix}
           />
         </div>
       ) : (
@@ -3156,12 +3341,12 @@ export function TranslationPane({
                 <span className={styles.gloss_side}>
                   {gloss_busy && <span className={styles.gloss_status}>한국어 뜻 생성 중…</span>}
                   {!gloss_busy && gloss_error && (
-                    <span className={`${styles.gloss_status} ${styles.gloss_error}`} title={gloss_error} role="alert">
+                    <span className={`${styles.gloss_status} ${styles.gloss_error}`} role="alert">
                       한국어 뜻 실패
                     </span>
                   )}
                   {!gloss_busy && gloss_missing.length > 0 && (
-                    <button type="button" className={styles.gloss_make} onClick={() => void make_gloss(gloss)} title={gloss_error || "뜻이 없는 칸(고친 글 등)만 AI로 한국어 뜻을 만듭니다"}>
+                    <button type="button" className={styles.gloss_make} onClick={() => void make_gloss(gloss)}>
                       {gloss_error ? "다시 시도" : `한국어 뜻 만들기 (${gloss_missing.length})`}
                     </button>
                   )}
@@ -3204,7 +3389,7 @@ export function TranslationPane({
               if (loc && !loc.startsWith("page:")) last_at.current = loc.split(":")[0];
             }}
           >
-            {blocks.length > 0 && <PageLines blocks={blocks} lang={target_lang} pane={pane_el} on_space_cut={space_cut} />}
+            {blocks.length > 0 && <PageLines blocks={blocks} lang={target_lang} pane={pane_el} on_space_cut={space_cut} on_break_pages={(pages) => set_break_pages((now) => (JSON.stringify(now) === JSON.stringify(pages) ? now : pages))} />}
             {pen && (
               <PenOverlay
                 pen={pen}
@@ -3215,14 +3400,15 @@ export function TranslationPane({
             {(() => {
             // 칸 하나 앞에 붙는 것: 원본 쪽 표시와 칸 사이(빈 줄·쪽 나누기·구분선)
             const pre = (block: DocBlock, index: number) => {
-              // 원본 쪽이 바뀌는 곳에 '2쪽' 구분선. 그림으로 된 쪽(missing_pages)이면 회색 '이미지 쪽: 숫자·결과는 원본과 직접 확인' (내보낸 파일에는 넣지 않음, 2026-12-08 주황 → 회색)
+              // 원본이 그림으로 된 쪽(missing_pages)이 시작하는 곳에만 회색 구분선 '이미지 쪽: 숫자·결과는 원본과 직접 대조'.
+              // 보통 쪽의 '2쪽' 표시는 뺌 (2026-12-12 담당자 결정 — 원본이 몇 쪽인지는 몰라도 되고 'PDF 2쪽' 선과 헷갈림. 중요한 것은 내보내는 쪽) (내보낸 파일에는 넣지 않음, 2026-12-08 주황 → 회색)
               const page = starts.get(block.id);
               // 쪽 나누기 칸의 빈 줄은 쪽 나누기 선 아래(새 쪽 맨 위)에 보이고 PDF·Word에도 새 쪽 맨 위에 들어간다 (2026-12-11 담당자 요청)
               const gap_lines = space_lines(block);
               const image_page = page !== undefined && (missing_pages ?? []).includes(page);
-              const mark = page !== undefined && (
-                <div className={styles.page_mark} data-loc={page_loc(page)} data-image={image_page ? "" : undefined} title={image_page ? "원본에서 결과표가 그림으로 된 쪽입니다. 이 쪽 값은 자동 대조에서 빠지니 원본과 눈으로 비교해 주세요." : undefined}>
-                  <span>{page}쪽{image_page ? " · 이미지 쪽: 숫자·결과는 원본과 직접 확인" : ""}</span>
+              const mark = page !== undefined && image_page && (
+                <div className={styles.page_mark} data-loc={page_loc(page)} data-image="">
+                  <span>이미지 쪽: 숫자·결과는 원본과 직접 대조</span>
                 </div>
               );
               return (
@@ -3232,17 +3418,17 @@ export function TranslationPane({
                   {index > 0 &&
                     (pen ? (
                       (gap_lines > 0 || breaks_before(blocks, index) || block.rule_above) && (
-                        <div className={styles.space_gap} data-break={breaks_before(blocks, index) || undefined} data-rule={block.rule_above || undefined} style={{ ["--space_lines" as string]: gap_lines }} aria-hidden="true">
+                        <div className={styles.space_gap} data-break={breaks_before(blocks, index) || undefined} data-rule={block.rule_above || undefined} style={{ ["--space_lines" as string]: gap_lines, ["--space_above" as string]: Math.max(0, lines_above_break(block) - 1) }} aria-hidden="true">
                           {breaks_before(blocks, index) && (
                             <span className={styles.page_break_mark}>
-                              <span>쪽 나누기 · 아래부터 다음 쪽</span>
+                              <span>{break_text(block.id)}</span>
                             </span>
                           )}
                           {block.rule_above && <span className={styles.rule_mark} />}
                         </div>
                       )
                     ) : (
-                      <SpaceGap lines={gap_lines} on_lines={(next) => set_space(block.id, next)} page_break={breaks_before(blocks, index)} on_break={(on) => set_break(block.id, on)} rule={block.rule_above === true} on_rule={(on) => set_gap(block.id, { rule: on })} />
+                      <SpaceGap lines={gap_lines} shown_lines={breaks_before(blocks, index) ? Math.max(gap_lines, image_lines_above(block)) : gap_lines} above={lines_above_break(block)} break_text={break_text(block.id)} on_lines={(next) => set_space(block.id, next)} page_break={breaks_before(blocks, index)} on_break={(on) => set_break(block.id, on)} rule={block.rule_above === true} on_rule={(on) => set_gap(block.id, { rule: on })} />
                     ))}
                 </>
               );
@@ -3271,7 +3457,6 @@ export function TranslationPane({
                       <button
                         type="button"
                         className={styles.frame_remove}
-                        title="상자 빼기 (테두리만 없애고 글은 그대로)"
                         aria-label="상자 빼기"
                         onClick={() => {
                           const latest = latest_blocks.current;
@@ -3297,6 +3482,35 @@ export function TranslationPane({
             }
             return out;
             })()}
+            {/* 맨 아래 빈 곳 (2026-12-12 담당자 요청 — 마지막 칸 아래도 눌러서 Enter): 누르면 커서, Enter = 맨 아래에 새 빈 줄(칸)을 넣고 그 칸으로.
+                ↑ = 마지막 칸 글 끝으로, Esc = 나가기. 펜을 쓰는 동안은 없음 */}
+            {!pen && blocks.length > 0 && (
+              <div
+                className={`${styles.space_gap} ${styles.space_tail}`}
+                tabIndex={0}
+                role="button"
+                aria-label="맨 아래 — Enter로 새 줄 넣기"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  event.currentTarget.focus();
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    add_below(blocks[blocks.length - 1].id);
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    const areas = event.currentTarget.closest("[data-doc]")?.querySelectorAll<HTMLTextAreaElement>("textarea");
+                    const area = areas?.[areas.length - 1];
+                    area?.focus();
+                    area?.setSelectionRange(area.value.length, area.value.length);
+                  } else if (event.key === "Escape") event.currentTarget.blur();
+                }}
+              >
+                <span className={styles.space_caret} aria-hidden="true" />
+              </div>
+            )}
           </div>
         </>
       )}

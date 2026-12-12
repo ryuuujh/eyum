@@ -109,7 +109,11 @@ async function measure(blocks: DocBlock[], lang: string): Promise<PageCut[]> {
     const space = wrap.element.querySelector(":scope > .space_lines");
     const in_space = !!space && cut.y < space.getBoundingClientRect().bottom - origin - 0.5;
     const base = { id: wrap.id, forced: cut.forced, page: index + 2, in_space };
-    if (cut.forced || cut.y <= wrap.top + 1) return [{ ...base, at_start: true, row: null, frac: 0 }];
+    // 칸 글이 시작하는 자리: 칸 위 빈 줄(.space_lines)은 편집창에서 칸 밖(칸 사이)에 있으므로 뺀다.
+    // 빈 줄 안에서 쪽이 넘어가면 그 칸은 통째로 다음 쪽 — 선은 칸 앞에 (2026-12-12 담당자 지적: 빈 줄 높이까지 칸 높이로 쳐서 선이 글 아래에 그려졌고,
+    // 편집창에서는 서명 줄이 1쪽 끝에 있는 것처럼 보였는데 PDF에서는 2쪽이었다)
+    const text_top = space ? Math.max(wrap.top, space.getBoundingClientRect().bottom - origin) : wrap.top;
+    if (cut.forced || cut.y <= text_top + 1) return [{ ...base, at_start: true, row: null, frac: 0 }];
     const table = wrap.element.querySelector("table");
     if (table) {
       const rows = Array.from(table.rows);
@@ -117,8 +121,8 @@ async function measure(blocks: DocBlock[], lang: string): Promise<PageCut[]> {
       if (row === 0) return [{ ...base, at_start: true, row: null, frac: 0 }];
       if (row > 0) return [{ ...base, at_start: false, row, frac: 0 }];
     }
-    const height = Math.max(1, wrap.bottom - wrap.top);
-    return [{ ...base, at_start: false, row: null, frac: (cut.y - wrap.top) / height }];
+    const height = Math.max(1, wrap.bottom - text_top);
+    return [{ ...base, at_start: false, row: null, frac: (cut.y - text_top) / height }];
   });
 }
 
@@ -158,7 +162,7 @@ export function page_cuts(blocks: DocBlock[], lang: string): Promise<PageCut[]> 
 }
 
 /**
- * 원본 쪽 채우기 배율 (2026-12-11 담당자 요청 — PDF 미리보기·저장, Word에만. 편집 화면은 그대로).
+ * 원본 쪽 채우기 배율 (2026-12-11 담당자 요청 — 문서 미리보기·저장, Word에만. 편집 화면은 그대로).
  * PDF와 같은 인쇄용 문서를 화면 밖에 그려, 원본 쪽(쪽 나누기 사이 묶음)마다 번역문 높이를 잰다.
  * 모든 묶음이 쪽 높이의 fill_target 안에 드는 가장 큰 배율(1~1.3)을 고른다 — 한 쪽이던 원본은 한 쪽 그대로 남고, 쪽이 더 생기지 않는다.
  * 원본 쪽을 모르는 번역(글만 붙여 넣은 원본)이나 이미 쪽을 넘치는 묶음이 있으면 1
@@ -206,7 +210,7 @@ async function measure_fill(blocks: DocBlock[], lang: string): Promise<number> {
 }
 
 /**
- * PDF 미리보기를 쪽마다 나눠 보이기 (2026-12-11 담당자 지적 — 편집창에는 쪽 나누기가 있는데 미리보기는 한 장으로 이어져 쪽이 바뀌는 것이 안 보였음).
+ * 문서 미리보기를 쪽마다 나눠 보이기 (2026-12-11 담당자 지적 — 편집창에는 쪽 나누기가 있는데 미리보기는 한 장으로 이어져 쪽이 바뀌는 것이 안 보였음).
  * 미리보기 틀에 그린 인쇄용 문서에서 쪽이 넘어가는 자리(쪽 나누기·쪽 끝)를 편집창 쪽 표시와 같은 규칙으로 찾아,
  * 쪽마다 문서의 어느 높이(px, 문서 맨 위 기준)부터 어디까지 보일지 돌려준다. top = 위 여백(15mm) 높이
  */
