@@ -953,3 +953,9 @@
 - 지시: 'HS 코드표 변경 감지' 알림이 제품 관리 화면에 안 나옴 (로컬 DB에서만 나오던 것) → 이어서 팀 DB에서도.
 - 바뀐 점: hs_data.ts hs_db()(로컬 DB, 아니면 서버 키 팀 DB), hs_write_blocked()(팀 DB는 제품 담당자만 알림 처리 · 지금 확인 · 올리기 · 적용). hs_refresh_enabled도 hs_db 기준. 마이그레이션 20261212000400: hs_data_action · hs_review_items를 service_role만 실행 가능하게.
 - 남은 점: 새 버전 알림은 '지금 확인'(갱신 작업자, HS_REFRESH_DATABASE_URL 필요)이나 정기 확인이 돌아야 생김. 정기 실행은 배포 서버가 정해진 뒤.
+
+## 2026-12-12 HS 코드표 자동 확인 GitHub Actions
+
+- 지시: 자동 확인을 GitHub Actions 예약 실행으로 (채채 1번 선택).
+- 바뀐 점: .github/workflows/hs_metadata_check.yml — 매일 09:17(한국) scripts/hs_metadata_check.py, 수동 실행(지금 확인 선택). 비밀값 HS_REFRESH_DATABASE_URL(Session pooler 주소)은 저장소 관리자가 넣음.
+- 남은 점: 정현님 동의 · 비밀값 등록, 팀 DB에 hs_data_checks(20261127000300) 있는지 확인, 공공데이터포털이 해외(GitHub) 접속을 받는지 첫 수동 실행으로 확인.
