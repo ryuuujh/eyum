@@ -457,7 +457,7 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
 
 /**
  * 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯ 단추와 그 편집 목록 (2026-12-12 채채 시안 PopEventNew).
- * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제](팀 DB 미연결 때만, 연결 시엔 빼기가 곧 삭제).
+ * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제](팀 DB 미연결) 또는 [내 목록에서 지우기](팀 DB, 이 브라우저에서만 숨김).
  * 손잡이(⋮⋮)를 끌어 순서를 바꾼다(순서 저장이 되는 때만). 맨 아래 [+ 유형 추가] 이름 칸.
  * 빼기·다시 넣기·추가는 선택 칸의 ×·추가 창과 같은 함수(useListOps)를 쓴다.
  */
@@ -635,8 +635,14 @@ export function ListEditButton({ label, removed = [], on_remove, ...editor }: Ed
                       다시 넣기
                     </button>
                     {custom && (!team || on_remove) && (
-                      <button type="button" className={styles.list_edit_delete} onClick={() => remove_forever(key)}>
-                        삭제
+                      <button
+                        type="button"
+                        className={styles.list_edit_delete}
+                        title={team ? "이 브라우저 목록에서만 지움 · 팀원 목록은 그대로" : undefined}
+                        onClick={() => remove_forever(key)}
+                      >
+                        {/* 팀 DB: 지우는 권한이 없어 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 (2026-12-12 PR 전 점검) */}
+                        {team ? "내 목록에서 지우기" : "삭제"}
                       </button>
                     )}
                   </li>

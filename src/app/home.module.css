@@ -7688,7 +7688,7 @@ span.day_number:hover {
   --radius_card: 1.5rem;
   --shadow_card: none;
   color: var(--color_text);
-  font-family: var(--font_home_noto), "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  font-family: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
 }
 
 /* HOME에서만 화면 바탕을 규격 회색으로 (제품 관리 탭과 같은 방식) */
@@ -9800,7 +9800,7 @@ li:last-child > .work_link {
 
 /* 환율 상세 B안 3차 (2026-12-12 채채: 캔버스의 글씨체 · 여유로운 크기 · 추이 아래 실선 · 계산기와 추이 높이 맞춤) */
 .dialog.dialog.dialog.dialog.dialog.rate_dialog {
-  font-family: var(--font_home_noto), "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  font-family: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
 }
 
 .rate_dialog .dialog_body {
@@ -10365,4 +10365,12 @@ li:last-child > .work_link {
   align-items: center;
   justify-content: center;
   line-height: 1.2;
+}
+
+/* 끝 시간 목록이 빌 때 안내 한 줄 (시작 23:59, 2026-12-12 PR 전 점검) */
+.time_pick_empty {
+  margin: .25rem .625rem .375rem;
+  font-size: .75rem;
+  line-height: 1.4;
+  color: var(--color_muted);
 }

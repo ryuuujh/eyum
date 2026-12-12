@@ -131,7 +131,8 @@ export function TimeSelect({
   // 종료 시간은 시작 시간보다 뒤만 (같은 날 안에서)
   const allowed = (minutes: number) => start_minutes === null || minutes > start_minutes;
   // 30분 단위 목록 (끝 칸은 시작 뒤만). 30분 단위가 아닌 지금 값(10:07 등)은 제자리에 끼워 보인다
-  const grid = Array.from({ length: day_minutes / list_step }, (_, index) => index * list_step);
+  // 끝 칸엔 하루 마지막 23:59도 둔다 (시작 23:30~23:58이면 고를 칸이 없던 것, 2026-12-12 PR 전 점검)
+  const grid = [...Array.from({ length: day_minutes / list_step }, (_, index) => index * list_step), ...(start_minutes !== null ? [day_minutes - 1] : [])];
   const slots = [...new Set([...grid, ...(current !== null ? [current] : [])])].filter(allowed).sort((a, b) => a - b);
   // 값이 없을 때 처음 보이는 자리: 끝 칸은 시작 바로 뒤, 시작 칸은 오전 9시
   const near = current !== null ? null : (slots.find((minutes) => minutes >= (start_minutes !== null ? start_minutes + 60 : 9 * 60)) ?? slots[0] ?? null);
@@ -148,7 +149,8 @@ export function TimeSelect({
     const rect = input.getBoundingClientRect();
     // 폭은 입력 칸과 같게 (2026-12-11 담당자 요청 — 날짜 달력 등 다른 목록처럼). 칸이 좁으면 최소 200px
     const width = Math.max(rect.width, panel_width);
-    const height = list_rows * list_row + half_row + 12 + 2;
+    // 고를 시간이 없으면(시작 23:59) 안내 한 줄 높이만
+    const height = slots.length ? list_rows * list_row + half_row + 12 + 2 : 56;
     const spot = place_popup(input, { width, height }, rect.left, true);
     panel.style.height = `${height}px`;
     panel.style.left = `${spot.left}px`;
@@ -328,23 +330,27 @@ export function TimeSelect({
         }}
       />
       <div ref={panel_ref} id={`${id}_list`} popover="manual" role="listbox" className={`${styles.time_list} ${styles.time_pick_list}`} onMouseDown={(e) => e.preventDefault()}>
-        <div className={styles.time_half} role="group" aria-label="오전·오후">
-          {(["am", "pm"] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              tabIndex={-1}
-              aria-pressed={half === key}
-              disabled={!has_half(key)}
-              onClick={() => {
-                set_half_pick(key);
-                if (panel_ref.current) panel_ref.current.scrollTop = 0;
-              }}
-            >
-              {key === "am" ? "오전" : "오후"}
-            </button>
-          ))}
-        </div>
+        {slots.length > 0 && (
+          <div className={styles.time_half} role="group" aria-label="오전·오후">
+            {(["am", "pm"] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                tabIndex={-1}
+                aria-pressed={half === key}
+                disabled={!has_half(key)}
+                onClick={() => {
+                  set_half_pick(key);
+                  if (panel_ref.current) panel_ref.current.scrollTop = 0;
+                }}
+              >
+                {key === "am" ? "오전" : "오후"}
+              </button>
+            ))}
+          </div>
+        )}
+        {/* 시작이 23:59이면 같은 날 안에서 고를 끝 시간이 없다 → 빈 목록 대신 한 줄 안내 */}
+        {slots.length === 0 && <p className={styles.time_pick_empty}>시작 뒤 시간 없음 · 끝 날짜를 다음 날로</p>}
         {half_slots.map((minutes) => (
           <button
             key={minutes}
