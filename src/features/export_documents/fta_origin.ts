@@ -1,5 +1,6 @@
 // CI 원산지신고 문안 (Claude, 12/08). 한-EU FTA처럼 원산지증명서를 따로 발급하지 않고 송장(CI)에 문안을 적어 대신하는 협정.
-// 혜윰은 인증수출자가 아니라는 전제(12/08 담당자):
+// 혜윰은 이 협정들의 인증수출자가 아니라는 전제(12/08 담당자). 12/09 기업 확인: 인증수출자는 한-중 FTA 품목별만 받았고
+// (인증수출자는 협정별로 지정), 한-중 FTA는 기관 발급 원산지증명서 방식이라 CI 문안·이 파일과 상관없다:
 //  - EU·영국·튀르키예: CI 합계가 6,000유로 이하일 때만 문안을 넣는다. 넘으면 넣지 않는다 (인증수출자가 아니면 효력 없음)
 //  - EFTA(스위스·리히텐슈타인·노르웨이·아이슬란드): 금액과 상관없이 넣는다
 //  - 그 밖의 나라: 넣지 않는다
@@ -84,10 +85,10 @@ export function fta_decision(country: CountryCode | null | undefined, total: num
       note: `${base.rule.fta}: 모든 품목의 원산지가 한국이 아니라(비원산지) 원산지신고 문안을 넣지 않았습니다.` };
   }
   // 금액 기준은 같은 탁송 원산지 물품의 가액이다. 청구액 0(F.O.C)인 원산지 품목은 물품가액을 몰라 기준 이하인지 판단할 수 없으므로
-  // 회사 인증수출자 여부·무상 품목 가액을 확인하기 전에는 문안만 보류한다. CI·PL 작성은 막지 않음 (#39 61b0e0a 재확인 ③)
+  // 무상 품목 가액을 확인하기 전에는 문안만 보류한다 (이 협정들의 인증수출자가 아님은 12/09 기업 확인). CI·PL 작성은 막지 않음 (#39 61b0e0a 재확인 ③)
   if (base.rule.limit_eur != null && opt.free_origin?.length) {
     return { ...base, add: false, check: true, can_on: false,
-      note: `${base.rule.fta}: 무상(F.O.C) 원산지 품목(${names(opt.free_origin)})의 물품가액을 알 수 없어, 원산지 물품 가액이 6,000유로 이하인지 판단하지 못했습니다. 원산지신고 문안은 넣지 않았습니다 (CI·PL은 그대로 작성 가능). 무상 품목 가액과 회사 인증수출자 여부를 확인한 뒤 다시 판단해야 합니다.` };
+      note: `${base.rule.fta}: 무상(F.O.C) 원산지 품목(${names(opt.free_origin)})의 물품가액을 알 수 없어, 원산지 물품 가액이 6,000유로 이하인지 판단하지 못했습니다. 원산지신고 문안은 넣지 않았습니다 (CI·PL은 그대로 작성 가능). 무상 품목의 물품가액을 확인한 뒤 다시 판단해야 합니다.` };
   }
   // 제조국이 확인됐다고 협정 원산지 기준을 충족한 것은 아니므로 기본은 끄고, 담당자가 확인한 뒤 켤 때만 넣는다 (#39 6차 리뷰 C2)
   // 켠 협정(on_for)과 지금 협정이 다르면 끈 것으로 본다 — 협정마다 원산지 기준이 달라 다시 확인해야 함 (#39 7차 리뷰 ②)
@@ -131,11 +132,21 @@ function amount_decision(country: CountryCode | null | undefined, total: number,
 
 /** 제품 관리 원산지 값이 한국인지. 비어 있으면 true지만, 빈 품목이 있으면 fta_decision이 문안을 넣지 않는다 (#39 4차 리뷰) */
 export function is_korea_origin(v: string | null | undefined): boolean {
-  const s = String(v ?? "").trim().toLowerCase().replace(/^made\s+in\s+/, "").replace(/[\s.,()\-_]/g, "");
-  if (!s) return true;
+  // 전각 괄호·문자("Korea（KR）")도 반각으로 맞춘다 (#48 75a6202 재검토 2)
+  const raw = String(v ?? "").normalize("NFKC").trim().toLowerCase().replace(/^made\s+in\s+/, "");
+  const s = raw.replace(/[\s.,()\-_/]/g, "");
+  // 정말 빈 값만 true. "/"·"-"처럼 기호만 있으면 어느 나라인지 알 수 없다 (#48 415ee43 검토 ②: KOREA로 찍힘)
+  if (!s) return !raw;
   // "국산"·"한국산"·"Korea, Republic of"도 한국 (#39 5차 리뷰: 비원산지로 찍힘)
-  return ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"].includes(s);
+  if (KOREA_WORDS.includes(s)) return true;
+  // "Korea (KR)"·"대한민국(KR)"·"KR - Korea"·"Republic of Korea (KOR)"처럼 한국 이름·코드만으로 된 표기도 한국 (#39 5029ef8 후속 ①: 비원산지로 처리됨).
+  // 한국 말고 다른 말이 섞이면(North Korea 등) 한국으로 보지 않는다
+  const tokens = raw.split(/[\s.,()\-_/]+/).filter(Boolean);
+  return tokens.length > 0 && tokens.some((t) => KOREA_WORDS.includes(t)) && tokens.every((t) => KOREA_WORDS.includes(t) || KOREA_EXTRA.includes(t));
 }
+const KOREA_WORDS = ["대한민국", "한국", "남한", "국산", "한국산", "대한민국산", "국내산", "korea", "republicofkorea", "southkorea", "korearepublicof", "kr", "kor", "rok", "rokorea"];
+// "Rep. of Korea"·"Korea, Rep."(세계은행 표기)·"KOREA (REP.)"의 rep도 Republic 줄임말로 본다 (#48 11ad282 이후 점검: 국가 확인 불가로 저장이 막힘)
+const KOREA_EXTRA = ["republic", "rep", "of", "south", "the", "r", "o"];
 
 export const NON_ORIGIN_MARK = " (Non-originating)";
 

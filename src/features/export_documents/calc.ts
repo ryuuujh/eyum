@@ -3,7 +3,7 @@
 import { format_hs_code } from "@/features/products/hs_format";
 import { addr_country } from "./address";
 import { NON_ORIGIN_MARK, is_korea_origin, type FtaDecision } from "./fta_origin";
-import { all_countries } from "./countries";
+import { all_countries, country_info } from "./countries";
 import { MONTHS, ORIGIN, address_format, country_name, dest_options, incoterm_code, terms_place_of } from "./defaults";
 import type { AccessoryEntry, Buyer, CiplDoc, CountryCode, SourceAccessory, SourceProduct } from "./types";
 
@@ -87,6 +87,21 @@ export type ProductLine = {
   pi_price_check: boolean;  // PI로 수량만 채우고 PI 단가는 반영하지 못함 → 단가 확인 전까지 저장 막음
 };
 
+/**
+ * 저장 문서 이름 기본값 (12/11 요청): "날짜 - 국가 - 제품" 영어로. 예: "2026-12-11 - FRANCE - TOTTEOK GF, CUP-TOTTEOK" (국가는 서류와 같은 대문자 영문).
+ * 날짜는 Invoice Date, 없으면 오늘. 제품은 수량이 있는 것만 영문 품명(없으면 한글), 셋 넘으면 "외 N"을 "+N"으로
+ */
+export function doc_title(doc: CiplDoc, country: CountryCode, lines: ProductLine[], today = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(doc.inv_date) ? doc.inv_date : `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const nation = country_info(country)?.en ?? country.toUpperCase();
+  const names = lines.filter((l) => l.qty > 0 || l.ctn > 0).map((l) => l.p.name_en?.trim() || l.p.name_ko);
+  const items = names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
+  // 12/11 요청: 국가 뒤에 바이어 회사명 (비어 있으면 생략)
+  const buyer = doc.buyer?.company?.replace(/\s+/g, " ").trim() ?? "";
+  return [date, nation, buyer, items].filter(Boolean).join(" - ");
+}
+
 export function product_desc(p: SourceProduct) {
   const name = p.name_en?.trim() || p.name_ko;
   const net = p.net_content ? ` ${p.net_content}${p.net_unit ?? "g"}` : "";
@@ -115,6 +130,146 @@ export function product_lines(products: SourceProduct[], doc: CiplDoc): ProductL
   });
 }
 
+// ---------- 팔레트 (12/11 요청) ----------
+/**
+ * 팔레트에 박스를 채운다: 수출 제품 표 순서대로 #1부터 이어서 채운다 (12/11 후속: 위 제품이 앞 번호, 아래 제품이 뒤 번호 — 표를 위에서 아래로 읽으면 번호가 이어짐).
+ * 한 제품의 남은 박스가 든 팔레트에 다음 제품을 이어 담는다 (제품끼리 섞어도 됨). 제품마다 적재 수가 달라 박스 1개 = 팔레트의 1/적재 수 자리로 본다.
+ * 덜 찬 박스(입수보다 적게 든 박스)는 그 제품의 마지막 박스로 보고, 그 박스가 든 칸의 개 수만 줄인다.
+ * 부속물품 혼합 박스는 팔레트에 넣지 않는다 (미정). 적재 박스 수가 없는 제품은 건너뛰고 missing에 이름만 남긴다
+ */
+// item: 팔레트 1개에 든 그 제품의 박스·개 수 (입수 없으면 pack_each null)
+export type PalletItem = { code: string; name: string; ctn_each: number; pack_each: number | null };
+// from–to: 같은 구성의 팔레트 번호 범위. mixed: 여러 제품이 섞인 팔레트. partial: 자리가 남았거나 덜 찬 박스가 든 팔레트. fill: 적재율(0–1, 박스 자리 기준)
+export type PalletGroup = { from: number; to: number; count: number; items: PalletItem[]; mixed: boolean; partial: boolean; fill: number };
+export type PalletPlan = { groups: PalletGroup[]; total: number; missing: { name: string; why: string }[] };
+const EPS = 1e-9;
+export function pallet_plan(lines: ProductLine[]): PalletPlan {
+  const missing: PalletPlan["missing"] = [];
+  // 팔레트 1개씩 채운다
+  type Pal = { items: PalletItem[]; space: number; cut: boolean };
+  const pals: Pal[] = [];
+  let cur: Pal | null = null;
+  for (const l of lines) {
+    if (l.ctn <= 0) continue;
+    const per = num(l.p.pallet_ctn);
+    if (!(per > 0)) { missing.push({ name: l.p.name_ko, why: "팔레트 적재 미등록" }); continue; }
+    const upc = num(l.p.units_per_ctn);
+    const short = upc > 0 && l.part > 0 ? upc - l.part : 0;   // 덜 찬 박스에서 모자란 개 수
+    let left = l.ctn;
+    while (left > 0) {
+      const fit = cur ? Math.floor((cur.space + EPS) * per) : 0;
+      if (!cur || fit <= 0) { cur = { items: [], space: 1, cut: false }; pals.push(cur); continue; }
+      const take = Math.min(fit, left);
+      left -= take;
+      const cut = left === 0 ? short : 0;   // 마지막 묶음에 덜 찬 박스가 들어감
+      if (cut) cur.cut = true;
+      cur.items.push({ code: l.p.code, name: l.p.name_ko, ctn_each: take, pack_each: upc > 0 ? take * upc - cut : null });
+      cur.space -= take / per;
+    }
+  }
+  // 같은 제품 · 같은 박스 수로 꽉 찬 팔레트가 이어지면 한 묶음 (#1–#4)
+  const groups: PalletGroup[] = [];
+  pals.forEach((p, i) => {
+    const partial = p.space > EPS || p.cut;
+    const fill = Math.min(1, Math.max(0, 1 - p.space));
+    const prev = groups.at(-1);
+    const one = p.items.length === 1 ? p.items[0] : null;
+    const same = prev && !prev.mixed && !prev.partial && !partial && one
+      && prev.items[0].code === one.code && prev.items[0].ctn_each === one.ctn_each && prev.items[0].pack_each === one.pack_each;
+    if (same) { prev.to = i + 1; prev.count++; return; }
+    groups.push({ from: i + 1, to: i + 1, count: 1, items: p.items, mixed: p.items.length > 1, partial, fill });
+  });
+  return { groups, total: pals.length, missing };
+}
+/**
+ * 팔레트 부피·무게 (12/11 요청: CI/PL 탭에서 팔레트 정보를 넣고 "팔레트로 선적"을 켜면 PL CBM을 팔레트 기준으로).
+ * 크기 = 입력값, 비우면 제품 관리 팔레트 크기. 적재 높이 = 빈 팔레트 높이 + 그 팔레트에 든 제품별 (단 수 × 박스 높이).
+ * 한 단 박스 수: 제품 관리 단 수가 있으면 올림(적재 수 ÷ 단 수), 없으면 팔레트 바닥에 박스를 가로·세로(90° 돌린 것 포함) 놓아 들어가는 수.
+ * 섞인 팔레트는 제품마다 단을 따로 쌓는다고 보고 올림한다 (반 단이 남아도 한 단 높이).
+ */
+// stack: 적재 높이 설명 ("박스 30cm × 4단(28박스, 한 단 7박스)", 박스 크기별로 + 로 이음, PL 계산 설명용)
+export type PalletGeo = { l: number; w: number; base_h: number; kg: number; groups: { h: number; cbm_each: number; stack: string }[] };
+/**
+ * 팔레트 크기·빈 팔레트 높이·무게: CI/PL 팔레트 칸에 넣은 값이 먼저, 비우면 제품 관리 값(팔레트 적재가 등록된 첫 제품).
+ * from: 제품 관리 값을 쓴 항목, differ: 팔레트에 실리는 제품끼리 제품 관리 값이 다른 항목 (송장 칸에 넣으면 안 따짐) (12/11)
+ */
+export type PalletKey = "l" | "w" | "h" | "kg";
+export const PALLET_KEY_NAME: Record<PalletKey, string> = { l: "가로", w: "세로", h: "빈 팔레트 높이", kg: "팔레트 1개 무게" };
+export function pallet_size_of(doc: CiplDoc, lines: ProductLine[]): Record<PalletKey, number | null> & { from: PalletKey[]; differ: PalletKey[] } {
+  const ps = lines.filter((l) => (l.qty > 0 || l.ctn > 0) && l.p.pallet_ctn).map((l) => l.p);
+  const all = ps.length ? ps : lines.map((l) => l.p);
+  const sized = all.filter((p) => p.pallet_size_cm?.l && p.pallet_size_cm.w);
+  const of: Record<PalletKey, (p: SourceProduct) => number | null | undefined> = {
+    l: (p) => p.pallet_size_cm?.l, w: (p) => p.pallet_size_cm?.w, h: (p) => p.pallet_h_cm, kg: (p) => p.pallet_kg };
+  const out = { l: null, w: null, h: null, kg: null, from: [] as PalletKey[], differ: [] as PalletKey[] } as Record<PalletKey, number | null> & { from: PalletKey[]; differ: PalletKey[] };
+  for (const k of ["l", "w", "h", "kg"] as const) {
+    const own = doc.pallet?.[k];
+    if (own != null && own > 0) { out[k] = own; continue; }
+    // 가로·세로는 둘 다 있는 제품에서 같이 가져온다
+    const vals = (k === "l" || k === "w" ? sized : all).map(of[k]).filter((v): v is number => v != null && v > 0);
+    if (!vals.length) continue;
+    out[k] = vals[0];
+    out.from.push(k);
+    if (vals.some((v) => v !== vals[0])) out.differ.push(k);
+  }
+  return out;
+}
+export function pallet_geometry(doc: CiplDoc, lines: ProductLine[], plan: PalletPlan): { geo: PalletGeo | null; missing: string[] } {
+  const pal = doc.pallet, missing: string[] = [];
+  if (!pal?.on || !plan.total) return { geo: null, missing };
+  const { l: L, w: W, h: H, kg: KG } = pallet_size_of(doc, lines);
+  const need = ([["팔레트 가로", L], ["팔레트 세로", W], ["빈 팔레트 높이", H], ["팔레트 1개 무게", KG]] as const).filter(([, v]) => !(num(v) > 0)).map(([n]) => n);
+  if (need.length) missing.push(`팔레트 정보 미입력: ${need.join(", ")}`);
+  // 가로·세로만 있으면 Dimension·CBM은 바로 팔레트 기준으로 보인다 (12/11 요청: 체크하면 바로 팔레트 크기). 높이·무게가 비면 저장은 막힘
+  if (!(num(L) > 0 && num(W) > 0)) return { geo: null, missing };
+  const by = new Map(lines.map((x) => [x.p.code, x.p]));
+  const bad = new Set<string>();
+  const per_layer = (p: SourceProduct) => {
+    const layers = num(p.pallet_layers), per = num(p.pallet_ctn);
+    if (layers > 0 && per > 0) return Math.ceil(per / layers);
+    const bl = num(p.ctn_size_cm?.l), bw = num(p.ctn_size_cm?.w);
+    if (!(bl > 0 && bw > 0)) return 0;
+    return Math.max(Math.floor(L! / bl) * Math.floor(W! / bw), Math.floor(L! / bw) * Math.floor(W! / bl));
+  };
+  const groups = plan.groups.map((g) => {
+    let h = num(H);
+    // 박스 크기(가로×세로×높이)가 같은 품목은 한 층에 섞어 쌓을 수 있어 박스 수를 합쳐 층수를 센다 (12/11 검토: 9+1+18=28박스면 7박스×4단)
+    const stacks = new Map<string, { bh: number; n: number; ctn: number }>();
+    for (const it of g.items) {
+      const p = by.get(it.code);
+      const bh = num(p?.ctn_size_cm?.h), n = p ? per_layer(p) : 0;
+      if (!p || !(bh > 0) || !(n > 0)) { bad.add(it.name); continue; }
+      const key = [num(p.ctn_size_cm?.l), num(p.ctn_size_cm?.w), bh].sort((a, b) => a - b).join("x");
+      const st = stacks.get(key);
+      if (st) { st.ctn += it.ctn_each; st.n = Math.min(st.n, n); } else stacks.set(key, { bh, n, ctn: it.ctn_each });
+    }
+    const parts: string[] = [];
+    for (const st of stacks.values()) {
+      const layers = Math.ceil(st.ctn / st.n);
+      h += layers * st.bh;
+      parts.push(`박스 ${st.bh}cm × ${layers}단(${st.ctn}박스, 한 단 ${st.n}박스)`);
+    }
+    h = round_to(h, 1);
+    return { h, cbm_each: (L! * W! * h) / 1e6, stack: parts.join(" + ") };
+  });
+  if (bad.size) return { geo: null, missing: [...missing, `팔레트 적재 높이 계산 불가: ${[...bad].join(", ")} (제품 관리 박스 크기 미등록이거나 박스가 팔레트보다 큼)`] };
+  return { geo: { l: L!, w: W!, base_h: num(H), kg: num(KG), groups }, missing };
+}
+/** 그 제품이 들어간 팔레트 번호 (예: [1, 2, 5]) */
+export const pallet_nos = (plan: PalletPlan, code: string) =>
+  plan.groups.filter((g) => g.items.some((i) => i.code === code)).flatMap((g) => Array.from({ length: g.count }, (_, k) => g.from + k));
+/** 번호 목록을 짧게: [1,2,3,5] → "#1–#3, #5" */
+export function pallet_range_text(nos: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < nos.length; ) {
+    let j = i;
+    while (j + 1 < nos.length && nos[j + 1] === nos[j] + 1) j++;
+    out.push(i === j ? `#${nos[i]}` : `#${nos[i]}–#${nos[j]}`);
+    i = j + 1;
+  }
+  return out.join(", ");
+}
+
 // ---------- 부속물품 · 박스 ----------
 export const accessory_label = (a: SourceAccessory) => (a.option_name ? `${a.name_ko} · ${a.option_name}` : a.name_ko);
 
@@ -129,6 +284,16 @@ export function accessory_entry(doc: CiplDoc, a: SourceAccessory): AccessoryEntr
 export const ACC_BOX_CM = { l: 45, w: 30, h: 30 } as const;
 export const ACC_BOX_DIM = `${ACC_BOX_CM.l}×${ACC_BOX_CM.w}×${ACC_BOX_CM.h}`;
 export const acc_box_cbm = (boxes: number) => round_to((ACC_BOX_CM.l * ACC_BOX_CM.w * ACC_BOX_CM.h / 1e6) * num(boxes), 3);
+/** 부속물품 줄 계산 설명 (12/11 요청, PL 미리보기에서 칸을 누르면). boxes: 혼합 박스 수(첫 줄만, 나머지 0) */
+function acc_how(l: AccessoryLine, boxes: number): PlHow {
+  const upc = num(l.a.units_per_ctn), unit_g = num(l.a.unit_gross_g);
+  const one = round_to(ACC_BOX_CM.l * ACC_BOX_CM.w * ACC_BOX_CM.h / 1e6, 4);
+  return {
+    ...(boxes ? { dim: `부속물품 혼합 박스 규격 ${ACC_BOX_DIM}cm`, cbm: `${ACC_BOX_DIM}cm = ${one} CBM/박스 × ${boxes}박스 = ${acc_box_cbm(boxes).toFixed(3)} CBM` } : {}),
+    nw: `CTN N.W. ${num(l.a.ctn_net_kg)}kg × ${l.qty}개/${upc}개 = ${l.nw.toFixed(2)}kg`,
+    gw: unit_g > 0 ? `${l.qty}개 × ${unit_g}g = ${l.gw.toFixed(2)}kg` : `CTN G.W. ${num(l.a.ctn_gross_kg)}kg × ${l.qty}개/${upc}개 = ${l.gw.toFixed(2)}kg`,
+  };
+}
 
 /**
  * 부속물품 줄: 수량(PCS)·단가와 품목별 중량. N.W = CTN 순중량 × 수량/CTN 입수, G.W = 개당 포장 포함 중량 × 수량 (없으면 CTN 총중량 × 수량/입수).
@@ -236,7 +401,39 @@ export function buyer_check(doc: Pick<CiplDoc, "addr_raw" | "addr_split_from" | 
 export const weight_mismatch = (l: { nw: number; gw: number; part_nw?: number; part_gw?: number }) =>
   (l.nw > 0 && l.gw < l.nw) || (!!l.part_nw && l.part_nw > 0 && (l.part_gw ?? 0) < l.part_nw);
 const product_gross_known = (l: ProductLine) => l.p.ctn_gross_kg != null;
+/**
+ * 제품 관리 박스 값끼리 앞뒤가 안 맞는 경우 (12/11 외부 검토: 또떡GF 220g × 24개인데 박스 순중량·총중량·개당 총중량이
+ * 컵또떡(110g × 16) 값 그대로라 PL 순중량이 1/3로 나가고 총중량 < 실제 순중량).
+ * ① 박스 순중량 ≠ 입수 × 내용량(g·kg만, ml 등은 비중을 몰라 건너뜀, 5% 넘게 차이): 많은 쪽은 안내만 (표시 내용량과 실제 순중량이 다를 수 있음),
+ *    20% 넘게 적으면 내용물이 표시량보다 적다는 뜻이라 저장을 막는다 (12/11 검토: 220g × 16 = 3.52kg인데 1.76kg — 다른 제품 값을 복사한 경우)
+ * ② 개당 총중량 < 내용량  ③ 개당 총중량 × 입수 > 박스 총중량 (빈 상자 무게가 음수 → 덜 찬 박스가 가득 찬 박스보다 무거워짐):
+ *    물리적으로 불가능해 저장을 막는다 (hard = true)
+ */
+const kg_txt = (v: number) => `${round_to(v, 3)}kg`;
+export function product_weight_conflicts(p: SourceProduct, hard = false): string[] {
+  const out: string[] = [];
+  const upc = num(p.units_per_ctn), unit = (p.net_unit ?? "g").trim().toLowerCase();
+  const net_g = p.net_content && (unit === "g" || unit === "kg") ? p.net_content * (unit === "kg" ? 1000 : 1) : 0;
+  const unit_g = num(p.unit_gross_g), box_nw = p.ctn_net_kg, box_gw = p.ctn_gross_kg;
+  if (upc > 0 && net_g > 0 && box_nw != null && box_nw > 0) {
+    const want = (upc * net_g) / 1000;
+    if (hard ? box_nw < want * 0.8 : Math.abs(box_nw - want) > want * 0.05) out.push(`박스 순중량 ${kg_txt(box_nw)} ≠ 입수 ${upc} × 내용량 ${p.net_content}${p.net_unit ?? "g"} = ${kg_txt(want)}`);
+  }
+  if (unit_g > 0 && net_g > 0 && unit_g < net_g) out.push(`개당 총중량 ${unit_g}g < 내용량 ${net_g}g`);
+  if (unit_g > 0 && upc > 0 && box_gw != null && box_gw > 0 && (unit_g * upc) / 1000 > box_gw + 1e-9) out.push(`개당 총중량 ${unit_g}g × 입수 ${upc} = ${kg_txt((unit_g * upc) / 1000)} > 박스 총중량 ${kg_txt(box_gw)}`);
+  return out;
+}
+const weight_conflict_msg = (n: string, p: SourceProduct, hard = false) => {
+  const c = product_weight_conflicts(p, hard);
+  return c.length ? `${n}: 제품 관리 박스 값이 서로 안 맞음 (${c.join(" · ")}) — 제품 관리에서 실측값 확인` : null;
+};
 const acc_gross_known = (l: AccessoryLine) => !!l.a.unit_gross_g || l.a.ctn_gross_kg != null;
+const ORIGIN_NOTICE = "Country of Origin: 제품 관리 원산지에 따라 ";
+/**
+ * 누락·불일치 목록 중 화면에서 고칠 수 없는 안내 (외국산 품목이 있어 Country of Origin을 품목 원산지로 적었다는 알림).
+ * [저장]을 막지 않는다 — 막으면 외국산 품목이 있는 송장은 엑셀·PDF는 나가는데 저장(완료)만 영영 못 함 (2026-12-10 CI/PL 실행 점검)
+ */
+export const is_notice = (issue: string) => issue.startsWith(ORIGIN_NOTICE);
 export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLine[], acc: AccessoryLine[]): string[] {
   const out: string[] = [];
   const bc = buyer_check(doc, country);
@@ -258,9 +455,20 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
   ] as [string, string][]).filter(([, v]) => !v).map(([label]) => label);
   if (ship_empty.length) out.push(`선적 정보 미입력: ${ship_empty.join(", ")}`);
   const org = doc_origin(doc, lines, acc);
-  if (org !== doc.origin) out.push(`Country of Origin: 제품 관리 원산지에 따라 "${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
+  if (org !== doc.origin) out.push(`${ORIGIN_NOTICE}"${org}"로 적었습니다 (외국산 품목 표기 방식은 팀·기업과 확인 필요)`);
   const no_origin = origin_undecided(lines, acc).missing;
   if (no_origin.length) out.push(`Country of Origin: 원산지가 입력되지 않은 품목(${no_origin.join(", ")})은 넣지 않았습니다 (제품 관리에서 원산지 입력)`);
+  // 팔레트로 선적 (12/11): 팔레트 정보가 비었거나 높이를 못 구하면 PL CBM·G.W가 박스 기준으로 나간다
+  if (doc.pallet?.on) {
+    const plan = pallet_plan(lines);
+    if (!plan.total) out.push("팔레트 적재: 팔레트 적재가 등록된 제품이 없어 팔레트 CBM·무게를 넣지 못함 (제품 관리 › 팔레트 적재)");
+    else {
+      out.push(...pallet_geometry(doc, lines, plan).missing);
+      // 제품 관리 팔레트 값이 제품마다 다르면 첫 제품 값을 썼다고 알림 (저장은 막지 않음, 팔레트 칸에 넣으면 사라짐)
+      const z = pallet_size_of(doc, lines);
+      if (z.differ.length) out.push(`팔레트 정보: 제품 관리 ${z.differ.map((k) => PALLET_KEY_NAME[k]).join(", ")}이(가) 제품마다 달라 첫 제품 값을 씀 — 실제 쓰는 팔레트 값을 팔레트 칸에 넣어 주세요`);
+    }
+  }
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0`);
@@ -272,6 +480,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록 (제품 관리)`);
     if (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null) out.push(`${n}: 박스 순중량·총중량 미등록 (제품 관리)`);
     if (product_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    const wc = weight_conflict_msg(n, l.p);
+    if (wc) out.push(wc);
   });
   // 부속물품도 제품과 같은 기준 (12/07): 값은 제품 관리에서 확인된 것만 들어온다. 단가는 이 탭에서 직접 입력
   acc.forEach((l) => {
@@ -314,6 +524,11 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   if (ph.length) out.push(`수출자 정보 미입력: ${ph.join(", ")}`);
   const undecided = origin_undecided(lines, acc).pending;
   if (undecided.length) out.push(`Country of Origin 결정 불가: 한국 외 원산지 품목과 원산지 확인 전 품목(${undecided.join(", ")})이 함께 있음 (제품 관리에서 원산지 확인)`);
+  // 어느 나라인지 정할 수 없는 원산지 값("/"·"Vietnam (KR)" 등)은 Country of Origin에 그대로 찍히지 않게 막는다 (#48 415ee43 검토 ②)
+  // 팔레트로 선적을 켰는데 팔레트 정보가 없으면 팔레트 무게가 빠진 G.W · 박스 CBM이 나가므로 저장을 막는다 (12/11)
+  if (doc.pallet?.on) { const plan = pallet_plan(lines); if (plan.total) out.push(...pallet_geometry(doc, lines, plan).missing); }
+  const unclear = origin_unclear(lines, acc);
+  if (unclear.length) out.push(`원산지 국가 확인 필요: ${unclear.join(", ")} (제품 관리에서 국가명으로 입력)`);
   lines.forEach((l) => {
     const n = l.p.name_ko;
     if (!l.qty && !l.ctn) out.push(`${n}: 수량 0 (미선적 시 제품 관리에서 선택 해제)`);
@@ -322,6 +537,8 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
     if ((l.qty || l.ctn) && product_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
+    const wc = (l.qty || l.ctn) ? weight_conflict_msg(n, l.p, true) : null;
+    if (wc) out.push(wc);
   });
   acc.forEach((l) => {
     const n = `부속물품 "${accessory_label(l.a)}"`;
@@ -458,7 +675,9 @@ export function consignee_addr(doc: CiplDoc, country: CountryCode) {
 
 type Pair = [string, string];
 // dim: 박스 크기 "L×W×H"(cm, 모르면 "") · cbm: 이 줄 박스들의 부피 합 (소수 셋째 자리)
-export type PlPart = { pks: number; box: number; pack: number; nw: number; gw: number; dim: string; cbm: number };
+// how: PL 미리보기에서 칸을 누르면 보여 줄 계산 설명 (12/11 요청, 엑셀·서류에는 안 들어감)
+export type PlHow = { dim?: string; cbm?: string; nw?: string; gw?: string };
+export type PlPart = { pks: number; box: number; pack: number; nw: number; gw: number; dim: string; cbm: number; how?: PlHow };
 export type DocData = {
   shipper: Pair[]; pl_shipper: Pair[]; consignee: Pair[]; bank: Pair[];
   inv_no: string; inv_date: string; pl_no: string; pl_date: string;
@@ -476,8 +695,68 @@ export type DocData = {
     parts?: PlPart[];   // 덜 찬 박스가 있으면 PL에 나눠 적을 줄 (가득 찬 박스 줄 + 덜 찬 박스 줄). 위 값은 그 합계
     // 부속물품 혼합 박스 (12/08): 첫 부속물품 줄에 box_span(병합할 줄 수)과 박스 수·크기·부피, 나머지 부속물품 줄은 box_merged (Box·Dimension·CBM 칸을 세로로 병합)
     box_span?: number; box_merged?: boolean;
+    // 팔레트별 PL (12/11 요청): 맨 왼쪽 Pallet No. 칸. 그 팔레트의 첫 줄에 pallet_no와 pallet_rows(세로로 합칠 줄 수), 나머지 줄은 pallet_merged
+    pallet_no?: string; pallet_rows?: number; pallet_merged?: boolean;
+    // 팔레트로 선적 (12/11): 그 팔레트 묶음 첫 줄에 dim_span(Dimension·CBM을 세로로 합칠 줄 수)과 팔레트 크기·부피, 나머지 줄은 dim_merged.
+    dim_span?: number; dim_merged?: boolean;
+    // 같은 구성 팔레트를 묶은 줄(#1–#4)의 팔레트 수 (12/11 요청): Box 칸은 팔레트 1개당 박스 수(box ÷ pallet_count)로 적고,
+    // Pack·중량·CBM과 box 값은 묶음 전체. 엑셀 Pack = 팔레트 수 × Box/PLT × Pks/box
+    pallet_count?: number;
+    how?: PlHow;   // 계산 설명 (12/11 요청, 화면 미리보기만)
+    item_no?: number;   // 팔레트별 PL의 품목 번호 = CI 품목 번호 (12/11 요청, 한 제품이 여러 팔레트에 나뉘면 같은 번호가 반복)
   }[];
+  // 팔레트별 PL (12/11 요청): 팔레트 적재가 있는 제품이 하나라도 있으면 줄을 팔레트 순서로 놓고 맨 왼쪽 No. 칸을 Pallet No.로.
+  // 없거나 예전 저장본이면 지금 형식(품목 순서 · No.)
+  pl_by_pallet?: boolean;
+  pallet_total?: number;   // TOTAL 줄 Pallet No. 칸 "7 PLT"
+  // 팔레트별 PL일 때 지금 형식(품목 순서, CI 줄과 같은 순서) PL 줄. 업로드 양식 채우기는 CI 줄과 PL 줄을 같은 번호로 짝지어 이것을 쓴다 (12/11)
+  pl_plain?: DocData["pl"];
+  pallet_kg?: number;   // 빈 팔레트 무게 합 (팔레트 1개 무게 × 팔레트 수). 품목 줄에는 없고 TOTAL G.W에만 더함 (12/11)
 };
+
+/**
+ * 팔레트별 PL 줄 (12/11 요청): 팔레트(같은 구성 묶음 #1–#4) 순서대로, 그 팔레트에 든 제품마다 한 줄(덜 찬 박스가 있으면 두 줄).
+ * 수량 · 박스 · 중량 · CBM은 그 묶음 전체(팔레트 수 × 팔레트당). 팔레트에 안 든 제품(적재 미등록 · 수량 0)은 뒤에 Pallet No. "-"
+ */
+function pl_pallet_rows(lines: ProductLine[], plan: PalletPlan, geo: PalletGeo | null = null): DocData["pl"] {
+  const by = new Map(lines.map((l) => [l.p.code, l]));
+  const no_of = new Map(lines.map((l, i) => [l.p.code, i + 1]));
+  const out: DocData["pl"] = [];
+  const rows_of = (x: DocData["pl"][number]) => x.parts?.length ?? 1;
+  for (const g of plan.groups) {
+    const block = g.items.flatMap((it) => {
+      const l = by.get(it.code);
+      if (!l) return [];
+      const pack = it.pack_each != null ? it.pack_each * g.count : 0;
+      const split = it.pack_each != null ? split_boxes(pack, l.p) : box_weights(it.ctn_each * g.count, 0, l.p);
+      return [{ ...pl_line(false, l.desc, l.hs, "", l.p, split, pack), item_no: no_of.get(it.code) }];
+    });
+    if (!block.length) continue;
+    const no = g.from === g.to ? `#${g.from}` : `#${g.from}–#${g.to}\n(${g.count} PLT)`;
+    const span = block.reduce((a, y) => a + rows_of(y), 0);
+    block.forEach((x, i) => Object.assign(x, i === 0 ? { pallet_no: no, pallet_rows: span } : { pallet_merged: true }, g.count > 1 ? { pallet_count: g.count } : {}));
+    // 팔레트로 선적: Dimension·CBM은 박스가 아니라 팔레트 (가로 × 세로 × 적재 높이, 묶음 팔레트 수만큼)
+    const gg = geo?.groups[plan.groups.indexOf(g)];
+    if (gg) block.forEach((x, i) => {
+      x.parts?.forEach((q) => { q.dim = ""; q.cbm = 0; if (q.how) { delete q.how.dim; delete q.how.cbm; } });
+      const cbm = round_to(gg.cbm_each * g.count, 3);
+      const m = (v: number) => round_to(v / 100, 3);
+      const how = i === 0 ? {
+        dim: `팔레트 ${geo!.l}×${geo!.w}cm, 높이 ${gg.h}cm = 빈 팔레트 ${geo!.base_h}cm + ${gg.stack}`,
+        cbm: `${m(geo!.l)} × ${m(geo!.w)} × ${m(gg.h)} m = ${round_to(gg.cbm_each, 3).toFixed(3)} CBM/팔레트${g.count > 1 ? ` × ${g.count}팔레트 = ${cbm.toFixed(3)} CBM` : ""}`,
+      } : {};
+      Object.assign(x, i === 0 ? { dim: `${geo!.l}×${geo!.w}×${gg.h}`, cbm, dim_span: span } : { dim: "", cbm: 0, dim_merged: true });
+      x.how = { ...x.how, dim: undefined, cbm: undefined, ...how };
+    });
+    out.push(...block);
+  }
+  const placed = new Set(plan.groups.flatMap((g) => g.items.map((i) => i.code)));
+  for (const l of lines) if (!placed.has(l.p.code)) {
+    const x = pl_line(false, l.desc, l.hs, "", l.p, l, l.qty);
+    out.push({ ...x, item_no: no_of.get(l.p.code), pallet_no: "-", pallet_rows: rows_of(x) });
+  }
+  return out;
+}
 
 const FOC_NOTE = " (F.O.C · No Commercial Value)";
 /** 무상: 단가를 0으로 정한 경우만 (단가 미정·원화 단가 입력 전은 무상이 아님, PR #11 리뷰) */
@@ -495,23 +774,49 @@ function pl_line(acc: boolean, desc: string, hs: string, unit: string, x: Parame
     { pks: l.part, box: 1, pack: l.part, nw: l.part_nw, gw: l.part_gw, dim, cbm: cbm3(1) },
   ] : undefined;
   const cbm = parts ? round_to(parts.reduce((a, p) => a + p.cbm, 0), 3) : cbm3(l.ctn);
-  return { acc, hs: hs_display(hs), desc, pks: upc, box: l.ctn, pack, unit, nw: l.nw, gw: l.gw, dim, cbm, ...(parts ? { parts } : {}) };
+  // 계산 설명 (12/11 요청): 박스 크기 · 부피 · 순중량 · 총중량을 어떻게 구했는지
+  const box_nw = num(x.ctn_net_kg), box_gw = num(x.ctn_gross_kg), unit_g = num(x.unit_gross_g);
+  const how_full = (n: number, nw: number, gw: number, c: number): PlHow => ({
+    dim: dim ? `제품 관리 외박스 크기 (가로×세로×높이 cm)` : undefined,
+    cbm: box_cbm ? `${dim}cm = ${round_to(box_cbm, 4)} CBM/박스 × ${n}박스 = ${c.toFixed(3)} CBM` : undefined,
+    nw: `박스 N.W. ${box_nw}kg × ${n}박스 = ${nw.toFixed(2)}kg`,
+    gw: `박스 G.W. ${box_gw}kg × ${n}박스 = ${gw.toFixed(2)}kg`,
+  });
+  const empty_box = unit_g > 0 && box_gw > 0 ? round_to(Math.max(0, box_gw - (upc * unit_g) / 1000), 3) : null;
+  const how_part = (q: PlPart): PlHow => ({
+    dim: dim ? `제품 관리 외박스 크기 (가로×세로×높이 cm)` : undefined,
+    cbm: box_cbm ? `${dim}cm = ${round_to(box_cbm, 4)} CBM/박스 × 1박스 = ${q.cbm.toFixed(3)} CBM` : undefined,
+    nw: `박스 N.W. ${box_nw}kg × ${q.pks}개/${upc}개 = ${q.nw.toFixed(2)}kg (덜 찬 박스)`,
+    gw: empty_box != null
+      ? `${q.pks}개 × ${unit_g}g + 빈 상자 ${empty_box}kg = ${q.gw.toFixed(2)}kg (빈 상자 = 박스 G.W. ${box_gw}kg − ${upc}개 × ${unit_g}g)`
+      : `N.W. ${q.nw.toFixed(2)}kg + 포장 무게 (박스 G.W. ${box_gw} − 박스 N.W. ${box_nw})kg = ${q.gw.toFixed(2)}kg`,
+  });
+  parts?.forEach((q) => { q.how = q.box === 1 && q.pks !== upc ? how_part(q) : how_full(q.box, q.nw, q.gw, q.cbm); });
+  const how = acc ? undefined : parts ? undefined : how_full(l.ctn, l.nw, l.gw, cbm);
+  return { acc, hs: hs_display(hs), desc, pks: upc, box: l.ctn, pack, unit, nw: l.nw, gw: l.gw, dim, cbm, ...(parts ? { parts } : {}), ...(how ? { how } : {}) };
 }
 
 /**
  * 제품 관리 원산지가 비었거나 확인 전인 품목 이름 (FTA 원산지신고 문안 판단, 수량 0 품목은 뺌). 확인 전이면 "이름(확인 전)"
  * (#39 5차 리뷰: 원산지 판정을 확인했을 때만 문안을 넣는다)
  */
-const origin_gap = (o: { origin_country?: string | null; origin_pending?: string | null }, name: string) =>
-  String(o.origin_country ?? "").trim() ? null : o.origin_pending ? `${name}(${o.origin_pending})` : `${name}(미입력)`;
+const origin_gap = (o: { origin_country?: string | null; origin_pending?: string | null }, name: string) => {
+  const kind = origin_kind(o.origin_country);
+  // 국가를 정할 수 없는 원산지 값도 한국산인지 몰라 문안을 넣지 않는다 (#39 5029ef8 후속 ①)
+  if (kind === "unclear") return `${name}(국가 확인 불가: "${String(o.origin_country).trim()}")`;
+  return kind !== "none" ? null : o.origin_pending ? `${name}(${o.origin_pending})` : `${name}(미입력)`;
+};
 export const origin_unknown = (lines: ProductLine[], acc: AccessoryLine[]) => [
   ...lines.filter((l) => l.qty || l.ctn).map((l) => origin_gap(l.p, l.p.name_ko)),
   ...acc.filter((l) => l.qty).map((l) => origin_gap(l.a, accessory_label(l.a))),
 ].filter((x): x is string => !!x);
+/** 수량 있는 품목 중 원산지 값은 있는데 어느 나라인지 정할 수 없는 품목: 이름("값") */
+export const origin_unclear = (lines: ProductLine[], acc: AccessoryLine[]) =>
+  shipped_origins(lines, acc).filter((x) => x.origin && origin_kind(x.origin) === "unclear").map((x) => `${x.name}("${x.origin}")`);
 /** 서류에 들어가는 품목이 모두 한국 외 원산지(확인된 값)인지. 품목이 없거나 원산지를 모르는 품목이 있으면 false (#39 6차 리뷰 C2) */
 export function origin_all_foreign(lines: ProductLine[], acc: AccessoryLine[]) {
   const origins = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)];
-  return origins.length > 0 && origins.every((o) => String(o ?? "").trim() && !is_korea_origin(o));
+  return origins.length > 0 && origins.every((o) => origin_kind(o) === "foreign");
 }
 
 /**
@@ -539,13 +844,38 @@ export function origin_en(v: string): string {
   if (is_korea_origin(raw)) return ORIGIN;
   return origin_country(raw)?.en ?? raw.toUpperCase();
 }
-/** 제품 관리 원산지 값 → 국가 (코드·한국어·영문 이름). 한국은 목록에 없어 따로, 모르는 값은 null */
+/**
+ * 제품 관리 원산지 값 → 국가 (코드·한국어·영문 이름). 한국은 목록에 없어 따로, 모르는 값은 null.
+ * "Vietnam (VN)"·"중국(CN)"처럼 괄호 안 코드가 붙어도 찾고, 이름과 괄호 코드가 서로 다른 나라면 null (#39 5029ef8 후속 ①)
+ */
 export function origin_country(v: string | null | undefined): { code: string; ko: string; en: string } | null {
-  const raw = String(v ?? "").trim().replace(/^made\s+in\s+/i, "");
+  const raw = String(v ?? "").normalize("NFKC").trim().replace(/^made\s+in\s+/i, "");
   if (!raw) return null;
   if (is_korea_origin(raw)) return { code: "kr", ko: "대한민국", en: ORIGIN };
-  const ko = raw.replace(/산$/, ""), low = raw.toLowerCase();
-  return all_countries().find((c) => c.ko === ko || c.ko === raw || c.en.toLowerCase() === low || c.code === low) ?? null;
+  const find = (x: string) => {
+    const t = x.trim(), ko = t.replace(/산$/, ""), low = t.toLowerCase();
+    return t ? all_countries().find((c) => c.ko === ko || c.ko === t || c.en.toLowerCase() === low || c.code === low) ?? null : null;
+  };
+  const direct = find(raw);
+  if (direct) return direct;
+  const m = raw.match(/^(.*?)\s*[(（]\s*([^()（）]+?)\s*[)）]\s*$/);
+  if (!m) return null;
+  // 괄호 안 코드도 한국 표기를 알아본다. 이름·코드가 서로 다른 나라거나 한쪽을 알 수 없으면 정하지 않는다
+  // (#48 415ee43 검토 ②: "Vietnam (KR)"이 VIETNAM으로 확정됨)
+  const KOREA_C = { code: "kr", ko: "대한민국", en: ORIGIN };
+  const pick = (x: string) => (x.trim() && is_korea_origin(x) ? KOREA_C : find(x));
+  const name = pick(m[1]), code = pick(m[2]);
+  if (!m[1].trim()) return code;
+  return name && code && name.code === code.code ? name : null;
+}
+/**
+ * 원산지 값의 종류: korea 한국 · foreign 확인된 한국 외 국가 · unclear 값은 있는데 어느 나라인지 정할 수 없음 · none 비었음.
+ * unclear는 한국산인지 판단할 수 없어 비원산지로 자동 처리하지 않고 확인을 요청한다 (#39 5029ef8 후속 ①)
+ */
+export function origin_kind(v: string | null | undefined): "korea" | "foreign" | "unclear" | "none" {
+  if (!String(v ?? "").trim()) return "none";
+  if (is_korea_origin(v)) return "korea";
+  return origin_country(v) ? "foreign" : "unclear";
 }
 /** 수량 있는 품목의 (이름, 확인된 원산지). 확인 전·빈 값은 null */
 const shipped_origins = (lines: ProductLine[], acc: AccessoryLine[]) => [
@@ -575,7 +905,8 @@ export function doc_origin(doc: Pick<CiplDoc, "origin">, lines: ProductLine[], a
   const origins = shipped_origins(lines, acc).map((x) => x.origin);
   if (!origins.some((o) => o && !is_korea_origin(o))) return doc.origin;
   // 확인 전 품목은 한국으로 채우지 않는다 — 그런 송장은 origin_undecided로 출력이 막힌다 (#39 61b0e0a 재확인 ①)
-  return [...new Set(origins.filter((o): o is string => !!o).map(origin_en))].join(", ");
+  // 국가를 정할 수 없는 값은 적지 않는다(출력은 origin_unclear로 막힘)
+  return [...new Set(origins.filter((o): o is string => !!o && origin_kind(o) !== "unclear").map(origin_en))].join(", ");
 }
 
 /**
@@ -604,6 +935,31 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
   const tel = phone_info(b.phone, country).intl;
   const mf = doc.manufacturer.split("\n").map((x) => x.trim()).filter(Boolean).map((m, i) => `${i + 1}. ${m}`).join("\n");
   const acc_desc = (l: AccessoryLine) => l.en || l.a.name_ko;
+  // 팔레트별 PL은 [팔레트 적재]를 켠 송장만 (12/11 요청: 끄면 지금 형식, 팔레트 관련 표시 없음)
+  const plan = doc.pallet?.on ? pallet_plan(lines) : { groups: [], total: 0, missing: [] };
+  // 부속물품 줄 (pal: 팔레트별 PL이면 Pallet No. "-"와 품목 No.)
+  const acc_rows = (pal: boolean): DocData["pl"] => [
+    // 부속물품은 섞어 담은 혼합 박스 (12/08): 품목마다 수량·중량, Pks/box는 "-", Box·Dimension·CBM은 첫 줄에 모아 적고 아래 줄과 병합
+    ...acc.map((l, i): DocData["pl"][number] => {
+      const boxes = acc.reduce((a, x) => a + x.ctn, 0);
+      const head = i === 0;
+      return {
+        acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: head ? boxes : "", pack: l.qty, unit: "EA", nw: l.nw, gw: l.gw,
+        dim: head && boxes ? ACC_BOX_DIM : "", cbm: head ? acc_box_cbm(boxes) : 0,
+        how: acc_how(l, head ? boxes : 0),
+        ...(head ? { box_span: acc.length } : { box_merged: true }),
+        // 팔레트별 PL이면 부속물품 혼합 박스는 팔레트에 없음 → Pallet No. "-" 한 칸으로 합침
+        ...(pal ? { item_no: lines.length + i + 1, ...(head ? { pallet_no: "-", pallet_rows: acc.length } : { pallet_merged: true }) } : {}),
+      };
+    }),
+  ];
+  const plain = [...lines.map((l) => pl_line(false, l.desc, l.hs, "", l.p, l, l.qty)), ...acc_rows(false)];
+  const geo = plan.total ? pallet_geometry(doc, lines, plan).geo : null;
+  const by_pallet = plan.total ? pl_pallet_rows(lines, plan, geo) : null;
+  const pl_rows = by_pallet ? [...by_pallet, ...acc_rows(true)] : plain;
+  const pl_plain = by_pallet ? plain : null;
+  // 빈 팔레트 무게 (12/11 요청): PL에 팔레트 줄을 적지 않고 품목 G.W도 그대로, TOTAL G.W(와 수출신고서 총중량·업로드 양식 합계)에만 더한다
+  const pallet_kg = geo && geo.kg > 0 ? kg2(geo.kg * plan.total) : 0;
   return {
     shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
     pl_shipper: [["SHIPPER: ", co.name], ["Registration No: ", co.reg], ["Address: ", co.addr], ["Attn: ", co.attn], ["Tel: ", co.tel], ["E-mail: ", co.email]],
@@ -623,22 +979,13 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     footer: `${co.name} / ${co.addr}\nTel: ${co.tel} / E-mail: ${co.email}`,
     ci: [
       // 무상 샘플(단가 0으로 정한 제품)도 부속물품처럼 F.O.C 표기 (단가 미정은 저장이 막혀 여기 오지 않음)
-      ...lines.map((l) => ({ desc: l.desc + non_origin(l.p.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "Ea", qty: l.qty, price: l.price, amt: l.amt })),
+      ...lines.map((l) => ({ desc: l.desc + non_origin(l.p.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "EA", qty: l.qty, price: l.price, amt: l.amt })),
       // 무상 표기는 단가가 0으로 정해졌을 때만 (CI 통화 단가 입력 전인 다른 통화 단가 물품은 무상이 아님, PR #11 리뷰)
-      ...acc.map((l) => ({ desc: acc_desc(l) + non_origin(l.a.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "PCS", qty: l.qty, price: l.price, amt: l.amt })),
+      ...acc.map((l) => ({ desc: acc_desc(l) + non_origin(l.a.origin_country) + (is_foc(l) ? FOC_NOTE : ""), hs: hs_display(l.hs), unit: "EA", qty: l.qty, price: l.price, amt: l.amt })),
     ],
-    pl: [
-      ...lines.map((l) => pl_line(false, l.desc, l.hs, "", l.p, l, l.qty)),
-      // 부속물품은 섞어 담은 혼합 박스 (12/08): 품목마다 수량·중량, Pks/box는 "-", Box·Dimension·CBM은 첫 줄에 모아 적고 아래 줄과 병합
-      ...acc.map((l, i): DocData["pl"][number] => {
-        const boxes = acc.reduce((a, x) => a + x.ctn, 0);
-        const head = i === 0;
-        return {
-          acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: head ? boxes : "", pack: l.qty, unit: "PCS", nw: l.nw, gw: l.gw,
-          dim: head && boxes ? ACC_BOX_DIM : "", cbm: head ? acc_box_cbm(boxes) : 0,
-          ...(head ? { box_span: acc.length } : { box_merged: true }),
-        };
-      }),
-    ],
+    pl: pl_rows,
+    ...(pl_plain ? { pl_plain } : {}),
+    ...(pallet_kg ? { pallet_kg } : {}),
+    ...(plan.total ? { pl_by_pallet: true, pallet_total: plan.total } : {}),
   };
 }

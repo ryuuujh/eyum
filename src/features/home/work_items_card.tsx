@@ -59,6 +59,8 @@ const providers: WorkProvider[] = [
 const cipl_provider = (email: string | null | undefined): WorkProvider => ({
   label: "CI/PL",
   list_incomplete: () => cipl_work.list_incomplete_work(cipl_work.draft_owner(email)),
+  // 로그인하면 임시 저장이 계정 DB에 있어, 먼저 DB에서 받아 둬야 목록에 나온다 (PR #48 리뷰 2026-12-11)
+  refresh: cipl_work.refresh_incomplete_work,
 });
 const preview_count = 4;
 /** HOME 창으로 돌아오면 바로 다시 받는다. 창을 바꿀 때 신호(focus·visibilitychange)가 연달아 오는 것만 거르는 간격 */
