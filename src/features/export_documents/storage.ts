@@ -51,6 +51,10 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   // 부속물품 혼합 박스 수: 예전 저장값(품목별 박스)에는 없음 → 1 (12/08)
   const ab = raw?.acc_boxes;
   doc.acc_boxes = typeof ab === "number" && Number.isInteger(ab) && ab >= 1 ? ab : 1;
+  // 팔레트 선적 (12/11): 예전 저장값에는 없음 → 끔. 숫자는 0보다 큰 값만
+  const pr = (raw?.pallet ?? {}) as Partial<Record<string, unknown>>;
+  const pos = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+  doc.pallet = { on: pr.on === true, l: pos(pr.l), w: pos(pr.w), h: pos(pr.h), kg: pos(pr.kg) };
   // FTA 문안: 협정 이름과 켤 때의 품목·원산지 범위가 함께 있어야 켠 것으로 본다 (범위가 없는 저장본은 다시 확인, #39 7차 재확인 2)
   doc.fta_decl_for = typeof raw?.fta_decl_for === "string" && raw.fta_decl_for ? raw.fta_decl_for : null;
   doc.fta_decl_scope = doc.fta_decl_for && typeof raw?.fta_decl_scope === "string" ? raw.fta_decl_scope : null;
@@ -88,11 +92,44 @@ function keep_company_only(doc: CiplDoc): CiplDoc {
   return { ...fresh_doc(), shipper: { ...doc.shipper }, bank: { ...doc.bank }, bank_id: doc.bank_id };
 }
 
-export function load_store(): CiplStore {
+/**
+ * 작업 중 값(자동 저장)의 주인 (2026-12-10 저장 권한 공지: 자동 저장·임시 저장은 로그인한 본인만 이어서 작업).
+ * 로그인 확인 중이면 null(아직 읽지 않는다). 연결 설정이 없는 개발 환경은 "local", 로그아웃·확인 오류는 "guest", 로그인하면 사용자 ID
+ */
+export function store_owner_of(status: "unconfigured" | "loading" | "ready" | "error", user_id: string | null): string | null {
+  if (status === "loading") return null;
+  if (status === "unconfigured") return "local";
+  return user_id ?? "guest";
+}
+
+/** 저장값의 주인. 주인 표시가 없는 예전 저장값은 연결 설정이 없던 때의 값("local")으로 본다 */
+const owner_of_saved = (saved: { owner?: unknown }) => (typeof saved.owner === "string" && saved.owner ? saved.owner : "local");
+
+/**
+ * 계정별 작업 값 자리 (#48 415ee43 검토 5: 같은 탭에서 A → B → A로 바꾸면 A의 바이어가 빈칸).
+ * STORE_KEY에는 이 브라우저에서 마지막으로 작업한 값(수출자·은행 공통 정보의 출처, 다른 탭·수출신고서 탭 알림용)을,
+ * 이 자리에는 계정마다 자기 작업 값을 따로 둔다
+ */
+export const owner_store_key = (owner: string) => `${STORE_KEY}:${owner}`;
+
+type SavedStore = Partial<CiplStore> & { drafts?: Draft[]; owner?: string; saved_ms?: number };
+
+export function load_store(owner = "local"): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
-  const saved = read_json<Partial<CiplStore> & { drafts?: Draft[] }>(STORE_KEY);
+  const latest = read_json<SavedStore>(STORE_KEY);
   const first = first_open_in_tab();
+  let saved = latest;
+  // 다른 계정이 마지막으로 작업했으면 이 계정 자리의 값을 이어 쓰고, 수출자·은행 정보만 마지막 작업 값(공통)으로 맞춘다
+  if (latest && owner_of_saved(latest) !== owner) {
+    const mine = read_json<SavedStore>(owner_store_key(owner));
+    const company = normalize_doc(latest.doc);
+    saved = mine && owner_of_saved(mine) === owner
+      ? { ...mine, doc: { ...normalize_doc(mine.doc), shipper: company.shipper, bank: company.bank, bank_id: company.bank_id } }
+      : null;
+    // 이 계정 값이 없으면: 바이어·품목·기록은 보이지 않고 수출자·은행 정보만 이어 쓴다 (저장은 담당자가 고칠 때 이 계정 이름으로)
+    if (!saved) return { ...base, doc: with_default_bank(keep_company_only(company)) };
+  }
   if (!saved) return { ...base, doc: with_default_bank(base.doc) };
   // 예전 형식(초안이 같은 저장값 안에 있던 것)은 초안 저장소로 옮긴다. 옮기지 못하면(저장 공간 부족) 예전 자리에 그대로 둔다
   if (Array.isArray(saved.drafts) && saved.drafts.length && read_json<Draft[]>(DRAFTS_KEY) == null) {
@@ -108,21 +145,44 @@ export function load_store(): CiplStore {
   if (!first) return store;
   // 비운 값을 바로 저장해 둔다. 같은 탭에서 수출신고서 탭으로 가도 예전 바이어·품목이 다시 보이지 않게
   const cleared = { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
-  save_store(cleared);
+  save_store(cleared, owner);
   return cleared;
 }
 
-/** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림 */
-export function save_store(store: CiplStore): boolean {
+/** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림. owner = store_owner_of(…) */
+export function save_store(store: CiplStore, owner = "local"): boolean {
+  // saved_ms: 저장 순서. 계정 자리와 공통 자리 중 어느 쪽이 더 새 값인지 가린다 (둘 중 한쪽 쓰기만 실패할 수 있음)
+  const saved_ms = Math.max(Date.now(), (read_json<SavedStore>(STORE_KEY)?.saved_ms ?? 0) + 1);
+  const own = { ...store, owner, log: store.log.slice(0, LOG_LIMIT), saved_ms };
+  // 1) 계정별 자리 먼저 (다른 계정이 이 브라우저를 쓴 뒤 돌아와도 이어 쓰게). 실패하면 false → 화면이 알린다 (#48 75a6202 재검토 6: 실패해도 true였음)
+  let ok = true;
+  try { window.localStorage.setItem(owner_store_key(owner), JSON.stringify(own)); } catch { ok = false; }
+  let moved = true;
   try {
-    // 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
+    // 2) 공통 자리를 다른 계정 값 위에 덮기 전에, 그 값이 그 계정 자리보다 새 값이면 그 계정 자리로 옮겨 둔다
+    //    - 그 계정 자리가 없음: 계정별 자리가 생기기 전 판이 공통 자리에만 남긴 값 (#48 75a6202 재검토 6)
+    //    - 공통 자리가 더 새 값(saved_ms): 계정 자리 쓰기만 실패해 옛 값이 남은 경우 (#48 11ad282 이후 점검: A가 옛 바이어로 돌아감)
+    //    반대로 공통 자리 쓰기만 실패했으면 계정 자리가 더 새 값이라 옮기지 않는다 (옛 공통 값으로 덮지 않게)
+    const latest = read_json<SavedStore>(STORE_KEY);
+    if (latest && owner_of_saved(latest) !== owner) {
+      const key = owner_store_key(owner_of_saved(latest));
+      const slot = read_json<SavedStore>(key);
+      const newer = !slot || (typeof latest.saved_ms === "number" && latest.saved_ms > (typeof slot.saved_ms === "number" ? slot.saved_ms : 0));
+      if (newer) {
+        const { drafts: _legacy, ...prev } = latest;
+        void _legacy;
+        window.localStorage.setItem(key, JSON.stringify({ ...prev, owner: owner_of_saved(latest) }));
+      }
+    }
+  } catch { ok = false; moved = false; }
+  // 다른 계정 값을 옮기지 못했으면(저장 공간 부족 등) 공통 자리를 덮지 않는다. 덮으면 그 계정 값이 사라진다 (#48 11ad282 재확인 2)
+  if (!moved) return false;
+  try {
+    // 3) 공통 자리(마지막 작업 값). 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;
-    const body = { ...store, log: store.log.slice(0, LOG_LIMIT), ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) };
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(body));
-    return true;
-  } catch {
-    return false;
-  }
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ ...own, ...(Array.isArray(legacy) && legacy.length ? { drafts: legacy } : {}) }));
+  } catch { ok = false; }
+  return ok;
 }
 
 // ---------- 등록 계좌 ----------

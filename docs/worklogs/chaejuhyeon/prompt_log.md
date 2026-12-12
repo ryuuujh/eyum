@@ -850,3 +850,24 @@
   · 담당자가 직접 고르는 동작(칸 체크 · 모두 선택 · 값 고르기 · 제품 고르기 · 포장값 사용 · 영양표 선택)은 그 칸의 해제 기억을 지움.
   · holds.ts enforce_product_name: 값 고르기 보류를 정리할 때도 읽을 때 붙은 보류는 남기고, 해제 기억 칸은 체크에서 뺌.
 - 남은 점: 화면(브라우저) · 팀 DB 미검증.
+
+## 12/11 로그인 화면 · 계정 메뉴 (feature/login_account)
+- 요청: 로그인 화면은 캔버스 H-3b(왼쪽 소개 판 · 오른쪽 로그인, 오른쪽 아래 문구는 'HYEYUM 팀 전용'만). 내 계정은 페이지 대신 사이드바 계정을 누르면 뜨는 작은 메뉴. 메뉴에서 '제품 작성 권한' 알약과 '이름 바꾸기'는 빼고, '혜윰 팀원' 알약 대신 직급(대리 · 사원)을 이름 옆에 이름보다 작게. 비밀번호 바꾸기는 넣음. 개발 모드(팀 DB 설정 없음)에서는 로그인 없이 열려야 함.
+- 바뀐 점
+  · login_gate.tsx(새 파일) · app/layout.tsx: 팀 DB 연결 설정이 있고 로그인하지 않았으면 어느 주소에서도 탭 화면 대신 로그인 화면. 주소는 그대로 두어 로그인하면 열려던 탭이 나옴. 서버가 로그인 쿠키 없이 그린 화면이면 로그인 확인 뒤 한 번 다시 불러옴. 설정이 없으면 막지 않음.
+  · login_screen.tsx · login_screen.module.css(새 파일): H-3b 화면. 이 브라우저에서 로그인한 적이 있으면 마지막 계정(이름 · 이메일)을 보여 주고 비밀번호만 물음, [다른 계정]으로 지움. 비밀번호 보기 단추, 틀린 로그인 · 네트워크 실패 문구 구분, 좁은 화면은 로그인 칸만.
+  · sidebar_account.tsx · sidebar_account.module.css: 계정 줄(아바타 · 이름 · 작은 직급)을 누르면 메뉴(이름 · 직급 · 이메일, 비밀번호 바꾸기, 로그아웃). 펼친 사이드바는 위, 접힌 사이드바는 오른쪽 옆, 좁은 화면은 자리가 있는 쪽. Esc · 바깥 누르기 · 화살표 키. 개발 모드는 누를 수 없는 '개발 모드' 줄.
+  · password_dialog.tsx · password_rules.ts(새 파일): 지금 비밀번호 · 새 비밀번호(8자 이상) · 다시 입력. 화면에서 먼저 거르고, 지금 비밀번호로 다시 로그인해 본인 확인 뒤 Supabase Auth에 저장. 성공하면 로그인 유지.
+  · account_session.tsx: 계정 정보에 직급(position: app_metadata 먼저, 없으면 user_metadata) 추가, change_password · 마지막 계정 기억(eyum_last_account: 이름 · 이메일만) · has_access_cookie 추가. 다른 탭이 쓰는 useAccount의 기존 값(profile.name · team · email, user_id, status, sign_in, sign_out)은 그대로.
+  · app/login_management/page.tsx: 내 계정 페이지를 없애고 홈으로 보냄(다른 탭의 '로그인' 링크가 이 주소를 쓰므로 주소는 남김). components/dashboard_frame.tsx: 계정 줄에 넘기던 주소 · 현재 탭 값을 뺌. app/globals.css: 예전 계정 줄 규칙을 지우고 모듈 CSS로 옮김.
+  · feature_spec.md 다시 적음. README.md · docs/development.md의 내 계정 설명을 고침.
+- 남은 점: 실제 팀 계정 로그인 · 비밀번호 바꾸기 · 직급 표시는 미검증(가짜 로그인 서버로만 확인). 직급은 관리자가 Supabase 계정 정보에 position 값을 넣어야 보임. 쓰지 않게 된 account_panel.tsx · account_panel.module.css는 지우지 않고 남겨 둠(삭제는 담당자 확인 뒤). 로그인한 사람도 새로고침할 때 로그인 확인 동안 로고 화면이 잠깐 보임. 로그인 화면은 화면만 가리며 데이터 보호는 각 탭의 서버 확인에 맡김. login_management는 정현님이 만든 공통 기능이라 팀 공지 필요.
+- 12/11 추가(채채 화면 확인): 계정 메뉴가 사이드바보다 넓게 나옴(시안의 사이드바가 실제보다 넓게 그려져 있었음) → 펼친 사이드바에서는 메뉴 너비를 계정 줄 너비에 맞추고, 접힌 사이드바 옆 메뉴는 기본 너비를 줄임(sidebar_account.tsx · sidebar_account.module.css).
+- 12/11 추가(채채 요청: 로그인 화면을 캔버스 '로그인 H 색 1' 시안으로): login_screen.tsx · login_screen.module.css를 그 시안으로 바꿈. 왼쪽은 문구 한 줄과 번호 세 단계(01 제품 등록 · 02 규제와 라벨 검토 · 03 서류와 CoA 작성), 로고는 시안의 E:YUM 글자 그림(public/images/eyum_wordmark.png), 오른쪽은 이메일 · 비밀번호 · '이메일 저장' 체크 · '계정이 없나요? 관리자에게 요청'. '저장된 계정으로 이어서 로그인' 화면과 [다른 계정]은 없앰. 이메일은 체크하고 로그인했을 때만 저장(account_session.tsx remember_last_account, 이름은 저장하지 않음). 오른쪽 아래 문구는 앞서 정한 대로 'HYEYUM 팀 전용'만. feature_spec.md도 맞춰 고침.
+- 12/11 추가(채채 화면 확인): 회색 바깥 바탕을 없앴더니 전 버전이 더 깔끔하고 화면이 넙데데하다는 의견 → 회색 바탕 위 둥근 흰 판으로 되돌리고, 넓은 화면에서 옆으로 퍼지지 않게 판 크기를 제한해 가운데에 둠(너비 최대 80rem · 높이에 맞춘 비율, 높이 최대 56.25rem). login_screen.module.css.
+- 12/11 추가(채채 확정): 왼쪽 소개 판은 H-3b 모양(설명 두 줄, 아래 카드 세 장 01 · PRODUCT / 02 · COMPLIANCE / 03 · DOCUMENTS)으로, 로고는 E:YUM 글자 그림 그대로. 오른쪽 로그인 칸(이메일 저장)은 그대로. login_screen.tsx · login_screen.module.css · feature_spec.md.
+- 12/11 PR #58 리뷰 반영: ① 로그아웃 화면을 거치지 않고 계정이 바뀌어도(다른 창에서 다른 계정으로 로그인 등) 탭 화면을 새로 만들고 서버 화면(제품 목록 · 상세)을 다시 불러옴. 다시 불러오는 동안은 확인 중 화면. ② 로그인 재확인 중 · 실패 동안 탭 화면을 없애지 않고 가려만 두고, [다시 시도]는 페이지 새로고침 대신 다시 확인(useAccount().recheck 추가) → 같은 계정이면 작성 중이던 내용이 남음. 로그아웃하면 탭 화면은 없앰. 바뀐 파일: login_gate.tsx, login_gate_rules.ts(새 파일), account_session.tsx, login_screen.tsx, feature_spec.md, tests/login_gate_rules_test.mts(새 파일).
+- 12/11 PR #58 다시 검토(채채 요청) 뒤 고친 점: (1) 탭 화면을 가려진 채 처음 만들지 않게 함. 계정이 바뀌면 서버 화면을 다시 불러온 뒤에 새 계정의 탭 화면을 만든다(가려진 채 만들면 HOME 달력 등 크기를 재는 화면이 0으로 잴 수 있음). 첫 로그인은 전처럼 화면을 바로 보이고 뒤에서 다시 불러옴. (2) 이미 확인된 계정의 재확인이 한 번 실패하면 1.5초 뒤 조용히 한 번 더 확인하고, 그래도 실패할 때만 확인 실패 화면. login_gate.tsx, account_session.tsx.
+- 12/11 PR #58 리뷰 3차(라벨링 · 식품 규제 탭은 재확인 실패 → 다시 시도 때 안쪽 편집 화면이 새로 만들어져 입력이 비는 문제): 두 탭은 계정 상태(확인 중 · 오류)가 바뀌면 편집 화면을 새로 만들도록 되어 있어서, 탭 코드를 고치지 않고 login_management 쪽에서 막음. 같은 계정을 재확인하는 중 · 실패 동안 가려진 탭에는 마지막으로 확인된 계정 정보를 그대로 준다(account_session.tsx KeptAccountScope, useAccount().kept_user_id 추가). 그동안 탭 화면은 가려지고 조작할 수 없어(inert) 손으로 하는 저장은 잠긴다. 다른 계정의 로그인 · 로그아웃 · 인증 만료가 들어오면 kept_user_id를 바로 비워 탭 화면을 없앤다. 라벨링 · 식품 규제 탭 파일은 고치지 않음. 남은 점: 재확인이 시작되기 직전에 이미 예약된 식품 규제 자동 임시 저장 1건은 같은 계정으로 나갈 수 있음.
+- 12/11 PR #58 리뷰 4차(비밀번호 바꾸기 팝업을 연 채 재확인이 실패하면 팝업 때문에 [다시 시도]를 누를 수 없음): 열린 팝업(dialog showModal)은 화면 맨 위 층을 잡고 그 밖을 누르지 못하게 함. 탭 화면을 가려 둔 동안의 화면(확인 중 · 확인 실패)을 맨 위 층에 더 늦게 올리는 틀(login_screen.tsx LoginCover)에 넣음. 이 틀이 사라지면 앞 팝업은 입력한 내용 그대로 다시 쓰임. 다른 탭의 팝업에도 같이 적용됨. login_gate.tsx, login_screen.tsx, login_screen.module.css, feature_spec.md.
+- 12/11 다시 검토(채채 요청) 뒤 고친 점: 확인 실패 화면에서 Esc를 연달아 누르면 브라우저가 그 화면을 억지로 닫고 아래 탭의 팝업까지 닫아 입력이 사라지던 문제. 그 화면이 떠 있는 동안 Esc를 막고(closedby="none" + 키 입력 차단) 닫히면 다시 띄움. login_screen.tsx LoginCover.

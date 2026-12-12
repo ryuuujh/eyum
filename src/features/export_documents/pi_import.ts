@@ -414,16 +414,35 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
   }
 
   // 품목 표 (머리글: 영어·한국어·프랑스어, 12/07 요청으로 단가 머리글을 넓힘)
-  for (let r = 0; r < R; r++) {
-    const l = (g[r] ?? []).map((t) => String(t || "").toLowerCase());
-    // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
-    const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
+  // 품명 칸: 번호·코드 칸(Product No.·Article Code·Réf·품목번호)은 빼고, 분명한 이름을 먼저 찾는다
+  // 주문표 아래에 붙는 다른 표·구역의 제목 줄 (포장명세·송장·선적 표시·비고·은행 등). 그 줄의 첫 글 칸이 제목으로 시작하고 수량이 없으면 표가 끝난 것으로 본다.
+  // 제목 뒤 번호·괄호·날짜("Packing List No. PL-001"·"PACKING LIST (포장명세)"·옆 칸 "Date: …")가 있어도 같다 (#48 11ad282 이후 점검)
+  const OTHER_TABLE_TITLE = /^(packing\s*(list|details?|specifications?)|p\s*\/\s*l|weight\s*(list|details?|note)|shipping\s*marks?|(commercial|proforma|pro\s*-?\s*forma)?\s*invoice|certificate\s*of\s*origin|remarks?|notes?|bank\s*(details?|information|info)?|beneficiary|terms\s*(and|&)\s*conditions|포장\s*명세(서)?|포장\s*내역|패킹\s*리스트|상업\s*송장|원산지\s*증명(서)?|비\s*고|특기\s*사항|은행\s*(정보)?|liste\s*de\s*colisage|colisage|remarques?|observations?|banque|coordonn[ée]es\s*bancaires)(?=$|[\s(（:：#.,/\-]|\d)/i;
+  const first_text = (row: unknown[] | undefined) => (row ?? []).map((c) => String(c ?? "").trim()).find(Boolean) ?? "";
+  const is_other_table_title = (row: unknown[] | undefined) => OTHER_TABLE_TITLE.test(first_text(row).normalize("NFKC"));
+  // 합계 줄 (Total·Sub-total·Grand Total·Sous-total·Total général·합계·총계·소계·Montant total). 품목으로 읽지 않고 표를 끝낸다 (Grand Total·총계가 품목으로 들어가던 문제)
+  const TOTAL_WORD = /^((grand|sub|sous)[\s-]*)?total\b|^montant\s+total|^총\s*(계|합계|액|금액)|^합\s*계|^소\s*계/i;
+  const is_total_row = (d: string, row: unknown[] | undefined) => TOTAL_WORD.test(d.normalize("NFKC")) || TOTAL_WORD.test(first_text(row).normalize("NFKC"));
+  // 중량·부피·포장 수 요약 줄 (Net Weight·G.W.·CBM·Total Cartons·순중량·Poids net). 품목이 아니라 표 아래 요약이라 여기서 끝낸다. "Boxes of …" 같은 품명은 끊지 않게 포장 수는 Total이 붙을 때만
+  const SUMMARY_ROW = /^(total\s*)?((net|gross)\s*(weight|wt\.?)|(cbm|measurement)\b)|^total\s*(cartons?|ctns?|packages?|boxes|pkgs?)\b|^[ng]\.\s*w\.?(?=$|[\s(:：])|^(순|총)\s*중량|^poids\s*(net|brut)/i;
+  const NOT_NAME = /code|\bno\.?$|n°|#|\bref|r[ée]f[ée]rence|번호|코드/;
+  const head_cols = (row: unknown[] | undefined) => {
+    const l = (row ?? []).map((t) => String(t || "").toLowerCase());
     let di = l.findIndex((t) => /descr|product|goods|commodity|품명|품목명|상품명|제품명|d[ée]signation|libell[ée]/.test(t) && !NOT_NAME.test(t));
     if (di < 0) di = l.findIndex((t) => /article|품목/.test(t) && !NOT_NAME.test(t));
     if (di < 0) di = l.findIndex((t) => /item/.test(t) && !/no\.?$|code|#/.test(t) && t.trim() !== "item");
     if (di < 0) di = l.findIndex((t) => t.trim() === "item");
     const qi = l.findIndex((t) => /q'?ty|quantit|수량|qt[ée]/.test(t));
+    return { l, di, qi };
+  };
+  /** 다른 표의 열 머리글 줄(품명·수량 머리글이 다시 나옴) */
+  const is_head_row = (row: unknown[] | undefined) => { const h = head_cols(row); return h.di >= 0 && h.qi >= 0; };
+  for (let r = 0; r < R; r++) {
+    const { l, di, qi } = head_cols(g[r]);
     if (di < 0 || qi < 0) continue;
+    const head_sig = l.map((t) => t.replace(/\s+/g, " ").trim()).join("|").replace(/\|+$/, "");
+    /** 처음 머리글과 같은 열 제목 줄 (같은 표가 이어짐). 다른 열(Cartons 등)이면 다른 표 */
+    const same_head = (row: unknown[] | undefined) => (row ?? []).map((t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim()).join("|").replace(/\|+$/, "") === head_sig;
     const ui = l.findIndex((t) => /^(units?|uom|u\/m|단위|unit[ée])$/.test(t.trim()));
     const pr = price_column(l, [di, qi, ui]);
     // 금액 칸 (박스 수·중량 합계 칸은 제외)
@@ -441,24 +460,51 @@ export function parse_pi(g: PiGrid, country: CountryCode): PiResult {
     // 같은 표의 숫자들로 소수점 기호를 정한다 (단가·금액·수량 칸)
     const body_rows: string[][] = [];
     for (let k = r + 1; k < R; k++) {
-      const d = at(k, di), row = (g[k] ?? []).join(" ");
-      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) break;
+      const d = at(k, di);
+      if (is_total_row(d, g[k])) break;
+      if (parse_qty(at(k, qi)) == null && is_other_table_title(g[k])) break;
+      if (body_rows.length && SUMMARY_ROW.test(d.normalize("NFKC"))) break;
+      if (is_head_row(g[k])) { if (same_head(g[k])) continue; break; }
       body_rows.push(g[k] ?? []);
     }
     const style = detect_number_style(body_rows.flatMap((row) => [pr, am].filter((i) => i >= 0).map((i) => String(row[i] ?? ""))));
+    let blank_run = 0;   // 연달아 나온 완전히 빈 줄 수
     for (let k = r + 1; k < R; k++) {
-      const d = at(k, di), row = (g[k] ?? []).join(" ");
-      if (/^(sub\s?)?total|합계/i.test(d) || /^\s*(sub\s?)?total\b/i.test(row)) {
-        // Total 줄의 금액 (금액 칸 → 없으면 줄의 마지막 숫자)
+      const d = at(k, di);
+      if (is_total_row(d, g[k])) {
+        // Total 줄의 금액 (금액 칸 → 없으면 품명·수량 칸을 뺀 줄의 마지막 숫자). 수량 합계를 금액 합계로 읽지 않는다
         const cells = (g[k] ?? []).map((c) => String(c ?? ""));
-        const text = (am >= 0 && cells[am]?.trim()) || [...cells].reverse().find((c) => /\d/.test(c) && !/^(sub\s?)?total|합계/i.test(c.trim())) || "";
+        const text = (am >= 0 && cells[am]?.trim()) || [...cells.entries()].reverse().find(([i, c]) => i !== qi && i !== di && /\d/.test(c) && !TOTAL_WORD.test(c.trim()))?.[1] || "";
         if (text) x.total = { amount: parse_num(text, style), text: text.trim(), currency: resolve_currency([detect_currency(text), ...head_currencies, doc_currency]).code };
         break;
       }
       // 계산값 없는 수식("=B2*600")은 숫자로 읽지 않는다 (수식 글자에서 숫자만 뽑으면 2600 같은 틀린 값이 됨)
       const is_formula_text = (s: string) => s.trim().startsWith("=");
       const q = is_formula_text(at(k, qi)) ? null : parse_qty(at(k, qi), style);
-      if (!d && q == null) { if (x.items.length) break; continue; }
+      // 품목 사이의 완전히 빈 줄(띄어 쓴 줄)은 건너뛴다 (2026-12-10 CI/PL 실행 점검: 빈 줄 1개 뒤 품목이 말없이 빠짐).
+      // 품명·수량 없이 다른 글이 있는 줄(은행·비고 등 다음 구역)이나 빈 줄 3개가 이어지면 표가 끝난 것으로 본다
+      // "Packing List"·"포장명세" 같은 다른 표 제목을 만나면 앞 빈 줄·뒤 머리글 모양과 관계없이 주문 집계를 끝낸다
+      // (#48 11ad282 재확인 1: 바로 아래 같은 열 제목의 Packing List 수량이 더해져 10개가 20개)
+      if (q == null && is_other_table_title(g[k])) break;
+      if (!d && q == null) {
+        if ((g[k] ?? []).every((c) => !String(c ?? "").trim())) { if (x.items.length && ++blank_run >= 3) break; continue; }
+        if (x.items.length) break;
+        continue;
+      }
+      // 아래에 이어지는 다른 표(포장명세 Packing List 등)는 품목으로 더하지 않는다 (#48 415ee43 검토 ①: 10개가 20개로 합산).
+      // 열 머리글이 다시 나오거나, 빈 줄 뒤에 수량 없는 제목 줄이 나오면 표가 끝난 것으로 본다. 같은 표의 빈 줄 뒤 품목은 계속 읽는다
+      // 같은 주문표의 열 제목이 되풀이된 줄(페이지 나눔 등)은 건너뛰고 다음 품목·합계를 계속 읽는다 (#48 75a6202 재검토 1)
+      // 단, 되풀이된 머리글 바로 다음 품목이 이 표의 첫 품목과 품명·수량까지 같으면 같은 품목을 다시 적은 다른 표(제목 없는 포장명세 등)로 보고 끝낸다
+      if (is_head_row(g[k])) {
+        if (!same_head(g[k])) break;
+        const next = g.findIndex((_, j) => j > k && !!at(j, di) && parse_qty(at(j, qi), style) != null);
+        const first = x.items[0];
+        if (first && next > 0 && at(next, di) === first.name && parse_qty(at(next, qi), style) === first.qty) break;
+        blank_run = 0; continue;
+      }
+      if (x.items.length && blank_run > 0 && d && q == null) break;
+      if (x.items.length && SUMMARY_ROW.test(d.normalize("NFKC"))) break;
+      blank_run = 0;
       if (!d || q == null) continue;
       // 단위: 단위 칸 → 수량 칸의 글자("30 CTN", "30박스", "30개") → 수량 머리글. 한글 단위도 읽는다
       const unit = (ui >= 0 ? at(k, ui) : (at(k, qi).match(/[a-z가-힣]+/i) ?? [""])[0] || qty_head_unit) || "EA";
@@ -492,8 +538,37 @@ const norm = (t: string | null | undefined) =>
  * 담당자가 확인 창에서 직접 체크하면 반영된다
  */
 const company_key = (v: unknown) => String(v ?? "").toLowerCase().replace(/\b(co|ltd|inc|corp|corporation|company|llc|limited)\b|주식회사|\(주\)|㈜/g, "").replace(/[^a-z0-9가-힣]/g, "");
-export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown): boolean {
-  if (!new_value || new_value === old_value) return false;
+/**
+ * PI 값이 지금 값과 같은지. 전화번호는 띄어쓰기·하이픈·국가번호 표기만 다른 같은 번호면 같다고 본다
+ * (2026-12-10 CI/PL 실행 점검: 지금 "1 23 45 67 89"와 PI "+33 1 23 45 67 89"가 다른 값으로 보이고 숫자만 남긴 값으로 덮어쓰기가 기본 체크됨)
+ */
+/** country: 이 서류의 수출국. 주면 한쪽만 국가번호가 있는 전화를 그 나라 번호인지까지 본다 */
+export function pi_same_value(path: string, old_value: unknown, new_value: unknown, country?: CountryCode): boolean {
+  const a = String(old_value ?? ""), b = String(new_value ?? "");
+  if (a === b) return true;
+  if (!/(^|\.)(phone|tel)$/.test(path)) return false;
+  // "+33 (0)1 …"의 (0)은 국제 표기에서 쓰지 않는 국내 0
+  const digits = (t: string) => t.replace(/\(\s*0\s*\)/g, "").replace(/\D/g, "");
+  const intl = (t: string) => /^\s*(\+|00)/.test(t);
+  const da = intl(a) ? digits(a).replace(/^00/, "") : digits(a), db = intl(b) ? digits(b).replace(/^00/, "") : digits(b);
+  if (!da || !db) return false;
+  // 둘 다 국가번호(+ 또는 00)로 시작하면 전체 번호가 같아야 같다 (#48 415ee43 검토: +1 917 555 0100 ↔ +91 91755 50100)
+  if (intl(a) && intl(b)) return da === db;
+  // 한쪽만 국제 표기면 국가번호가 이 칸의 나라(바이어 = 수출국, 수출자 = 한국)와 같고 나머지가 국내 번호(앞 0 뺌)와 같을 때만 같다
+  // (#48 75a6202 재검토 5: 스위스 +41 22 555 01 20 ↔ 프랑스 PI 2 25 55 01 20이 뒷자리만 맞아 '동일')
+  if (country !== undefined && intl(a) !== intl(b)) {
+    const code = path.startsWith("shipper.") ? "82" : address_format(country).calling_code.replace("+", "");
+    const [i, n] = intl(a) ? [da, db] : [db, da];
+    return i.startsWith(code) && i.slice(code.length).replace(/^0/, "") === n.replace(/^0/, "");
+  }
+  const [long, short] = da.length >= db.length ? [da, db] : [db, da];
+  if (long === short) return true;
+  // 국가번호가 붙은 쪽은 국내 번호 앞의 0이 빠진다 (+82-2-… ↔ 02-…, +33 1 … ↔ 01 …)
+  return [short, short.replace(/^0/, "")].some((s) => s.length >= 6 && long.endsWith(s) && long.length - s.length <= 3);
+}
+
+export function pi_row_default_on(path: string, old_value: unknown, new_value: unknown, old_company: unknown, new_company: unknown, country?: CountryCode): boolean {
+  if (!new_value || pi_same_value(path, old_value, new_value, country)) return false;
   if (!path.startsWith("shipper.")) return true;
   if (String(old_value ?? "").trim()) return false;
   const oc = company_key(old_company), nc = company_key(new_company);

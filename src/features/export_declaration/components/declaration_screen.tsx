@@ -6,7 +6,8 @@ import Link from "next/link";
 import { accessory_lines, cipl_blockers, product_lines } from "@/features/export_documents/calc";
 import { country_name } from "@/features/export_documents/defaults";
 import { load_source, type SourceData } from "@/features/export_documents/source";
-import { STORE_KEY, load_store } from "@/features/export_documents/storage";
+import { STORE_KEY, load_store, store_owner_of } from "@/features/export_documents/storage";
+import { useAccount } from "@/features/login_management/account_session";
 import type { CiplStore, CountryCode } from "@/features/export_documents/types";
 import { build_declaration, cipl_written, lane_fields, price_text, type Cell, type Field, type Section } from "../rules";
 import s from "../declaration.module.css";
@@ -52,6 +53,10 @@ async function write_clipboard(text: string) {
 }
 
 export function DeclarationScreen({ country }: { country: CountryCode | null }) {
+  // CI/PL 작업 값은 계정별로 읽는다 (2026-12-10 저장 권한 공지: 다른 계정이 이 브라우저에서 작업하던 바이어·품목은 보이지 않게)
+  const { status: account_status, user_id } = useAccount();
+  const owner = store_owner_of(account_status, user_id);
+  const owner_ref = useRef<string | null>(owner);
   const [store, set_store] = useState<CiplStore | null>(null);
   const [source, set_source] = useState<SourceData | null>(null);
   const [source_error, set_source_error] = useState("");
@@ -71,18 +76,18 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   };
   const reload_source = () => fetch_source(false);
   useEffect(() => {
-    queueMicrotask(() => { set_store(load_store()); set_ui(load_ui()); fetch_source(true); });
+    queueMicrotask(() => { set_ui(load_ui()); fetch_source(true); });
     // CI/PL 탭에서 고치면 CI/PL 값과 제품 정보(입수·중량·HS)를 함께 다시 읽는다.
     // 수량 = 박스 수 × 제품 관리 입수라서, CI/PL만 다시 읽으면 입수가 바뀐 것이 수량·금액에 반영되지 않는다 (이 탭은 읽기만 하므로 덮어쓸 걱정이 없음)
     const on_storage = (e: StorageEvent) => {
       if (e.key !== STORE_KEY) return;
-      set_store(load_store());
+      if (owner_ref.current) set_store(load_store(owner_ref.current));
       fetch_source(true);
     };
     // 제품 관리는 서버에 저장돼 저장소 알림이 오지 않으므로, 이 탭으로 돌아올 때마다 다시 읽는다
     const on_visible = () => {
       if (document.visibilityState !== "visible") return;
-      set_store(load_store());
+      if (owner_ref.current) set_store(load_store(owner_ref.current));
       fetch_source(true);
     };
     window.addEventListener("storage", on_storage);
@@ -94,6 +99,11 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
       window.removeEventListener("focus", on_visible);
     };
   }, []);
+  // 로그인 계정이 정해지면(바뀌면) 그 계정의 CI/PL 작업 값을 읽는다
+  useEffect(() => {
+    owner_ref.current = owner;
+    queueMicrotask(() => set_store(owner ? load_store(owner) : null));
+  }, [owner]);
   useEffect(() => {
     if (!ui) return;
     try { window.localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* 저장 못 해도 화면은 그대로 */ }
