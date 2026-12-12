@@ -51,7 +51,8 @@ test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 
   const ws=src('components/label_workspace.tsx');
   assert.ok(ws.includes("frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동')"));
   const out=src('services/label_output.ts');
-  assert.ok(out.includes("snapshot.output_checks?.fr_date_dlc===true?'À consommer jusqu’au : ':snapshot.output_checks?.fr_date_ddm===true?'À consommer de préférence avant le : ':null"));
+  // 2026-12-12(PR #59 리뷰 ①): 둘 다 선택된 모순 상태는 보류(pr59_review_1212 시험).
+  assert.ok(out.includes("const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au : ':fr_ddm?'À consommer de préférence avant le : ':null;"));
   assert.ok(!out.includes("country==='fr'?(snapshot.date_type==='use_by'"),'한국 기한 종류로 FR 문구를 정하지 않는다');
 });
 

@@ -188,17 +188,25 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
   return out;
 }
-// 필수 확인 중 체크되지 않은 것 → "라벨 필수 사항 확인 필요"(최종 저장 차단) 사유. 묶음(group)은 하나라도 고르면 통과.
+// 필수 확인 중 체크되지 않은 것 → "라벨 필수 사항 확인 필요"(최종 저장·실제 부착용 출력 차단) 사유.
+// 2026-12-12(PR #59 리뷰 ①): 묶음(group)은 정확히 하나를 골라야 통과한다. 저장 데이터에 둘 이상 켜져 있으면(화면 라디오로는 생기지 않지만 예전 저장본·직접 수정 등)
+// 다시 고를 때까지 막는다. 모순 상태에서 라벨 문구도 정하지 않는다(SG 영양정보 패널 유지 `sg_nip_omitted`, FR 기한 줄 보류 `fr_date_prefix`·label_output).
 export function output_check_problems(checks: OutputCheck[], state: Partial<Record<OutputCheckId, boolean>> | undefined): string[] {
   const out: string[] = [], seen = new Set<string>();
   for (const c of checks.filter(c => c.required)) {
     if (c.group) {
       if (seen.has(c.group)) continue; seen.add(c.group);
-      if (!checks.some(o => o.group === c.group && state?.[o.id] === true)) out.push(`미리보기 [확인] 필요: ${c.title} · 근거: ${c.basis}`);
+      const on = checks.filter(o => o.group === c.group && state?.[o.id] === true).length;
+      if (on === 0) out.push(`미리보기 [확인] 필요: ${c.title} · 근거: ${c.basis}`);
+      else if (on > 1) out.push(`미리보기 [확인] 다시 선택 필요: ${c.title} · 하나만 골라야 하는데 ${on}개가 선택됨 · 근거: ${c.basis}`);
     } else if (state?.[c.id] !== true) out.push(`미리보기 [확인] 필요: ${c.title} · 근거: ${c.basis}`);
   }
   return out;
 }
+// SG 영양정보 패널(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때(있음과 동시 선택 아님)만 의무 없음으로 보고, 그때 [빼기]도 체크해야 패널을 뺀다.
+// 모순 상태(둘 다 선택)는 의무 없음이 아니다 → 빼기 확인을 보이지 않고 패널을 유지한다(사유는 output_check_problems).
+export const sg_nip_duty_none_only = (state: CheckState): boolean => state?.sg_nip_duty_none === true && state?.sg_nip_duty_yes !== true;
+export const sg_nip_omit = (state: CheckState): boolean => sg_nip_duty_none_only(state) && state?.sg_nip_not_required === true;
 // 묶음에서 하나를 고르면 같은 묶음의 다른 항목은 끈다(화면 라디오).
 export function pick_output_check(checks: OutputCheck[], state: CheckState, id: OutputCheckId, on: boolean): Partial<Record<OutputCheckId, boolean>> {
   const c = checks.find(x => x.id === id);
@@ -232,6 +240,7 @@ export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] 
 }
 // FR 기한 문구: 담당자가 고른 EU 기한 종류. 고르기 전이면 null(기한 줄을 만들지 않음).
 export function fr_date_prefix(state: CheckState): string | null {
+  if (state?.fr_date_dlc === true && state?.fr_date_ddm === true) return null;   // 2026-12-12(PR #59 리뷰 ①): 둘 다 선택된 모순 상태는 고르기 전처럼 보류
   return state?.fr_date_dlc === true ? 'À consommer jusqu’au : ' : state?.fr_date_ddm === true ? 'À consommer de préférence avant le : ' : null;
 }
 // EU 1169/2011 제13조 제2항: 필수 표시 글자의 x-height 1.2 mm 이상. SG는 일반 최소 크기가 없다(2026-01-30 삭제).

@@ -127,7 +127,7 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===input.date_type;
  // 2026-12-10(레퍼런스 대조): FR 기한 줄은 EU 기한 종류를 고른 뒤에만 나오므로(review_production) LOT 생략도 그때만 허용한다(R412-4·2011/91/EU 제5조).
- const fr_kind=input.output_checks?.fr_date_ddm===true||input.output_checks?.fr_date_dlc===true;
+ const fr_kind=(input.output_checks?.fr_date_ddm===true)!==(input.output_checks?.fr_date_dlc===true);   // 2026-12-12(PR #59 리뷰 ①): 정확히 하나를 골랐을 때만
  const fr_ok=country==='fr'&&fr_kind&&valid_date(e)&&order_ok&&type_ok&&type_matches;
  const sg_ok=country==='sg'&&(today<sg_lot_mandatory_from||input.lot_alternative===true);
  return fr_ok||sg_ok?null:lot_omit_reason(country);
@@ -153,7 +153,9 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  // FR은 부속서 X "À consommer de préférence avant le …"(일 포함)·"À consommer jusqu’au …".
  // 2026-12-10(최유진, 레퍼런스 대조): 한국 소비기한은 EU "use by"(DLC)와 같은 개념이 아니라 한국 기한 종류로 FR 문구를 정하지 않는다.
  // 담당자가 출력 전 확인에서 고른 EU 기한 종류(output_checks.fr_date_ddm·fr_date_dlc, EU 1169/2011 제24조 제1항)로 정하고, 고르기 전에는 기한 줄을 비워 보류한다.
- const fr_prefix=snapshot.output_checks?.fr_date_dlc===true?'À consommer jusqu’au : ':snapshot.output_checks?.fr_date_ddm===true?'À consommer de préférence avant le : ':null;
+ // 2026-12-12(PR #59 리뷰 ①): DDM·DLC가 둘 다 선택된 모순 상태(예전 저장본 등)는 고르기 전처럼 기한 줄을 보류한다(output_checks.fr_date_prefix와 같은 규칙).
+ const fr_dlc=snapshot.output_checks?.fr_date_dlc===true, fr_ddm=snapshot.output_checks?.fr_date_ddm===true;
+ const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au : ':fr_ddm?'À consommer de préférence avant le : ':null;
  const prefix=country==='fr'?fr_prefix:(snapshot.date_type==='use_by'?'USE BY ':'BEST BEFORE ');
  put('expiry_date',prefix&&valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'',country==='fr'&&!prefix?'프랑스 기한 종류(DDM·DLC) 선택 필요(미리보기 기한 줄 [확인])':'실제 기한·유형·날짜 순서 확인 필요');
  let lot_rule_ok=true;

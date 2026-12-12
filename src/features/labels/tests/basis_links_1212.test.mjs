@@ -211,7 +211,7 @@ test('확인 항목 설명 줄마다 글머리표(•), note에는 없음', () =
 test('SG 영양정보 패널: 수치가 있어도 [확인]에서 빼기 가능(선택), 체크하면 라벨에서 패널 숨김 · 보류 조건 없음(2026-12-12)',()=>{
   const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
   const line=ws.split('\n').find(l=>l.includes('const sg_nip_omitted='));
-  assert.ok(line&&line.includes("sg_nip_not_required===true"),line);
+  assert.ok(line&&line.includes("sg_nip_omit(context?.output_checks)"),line);   // 2026-12-12(PR #59 리뷰 ①): 판정은 sg_nip_omit(pr59_review_1212 시험)
   assert.ok(!line.includes('label_held_reasons'),'보류일 때만 빼던 조건 삭제');
   assert.match(ws,/\.\.\.\(sg_nip_omitted\?\['nutrition'\]:\[\]\)/);
 });
@@ -231,6 +231,6 @@ test('SG 영양정보 패널: 표시 의무 묶음(필수 [확인]) + "의무 �
   const sheet=readFileSync(new URL('../components/label_sheet.tsx',import.meta.url),'utf8');
   assert.match(sheet,/!c\.required && !c\.quiet && state\?\.\[c\.id\] !== true/);
   const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
-  assert.match(ws,/sg_nip_duty_none:context\?\.output_checks\?\.sg_nip_duty_none===true/);
-  assert.match(ws,/const sg_nip_omitted=country_code==='sg'&&context\?\.output_checks\?\.sg_nip_duty_none===true&&context\?\.output_checks\?\.sg_nip_not_required===true/);
+  assert.match(ws,/sg_nip_duty_none:sg_nip_duty_none_only\(context\?\.output_checks\)/);
+  assert.match(ws,/const sg_nip_omitted=country_code==='sg'&&sg_nip_omit\(context\?\.output_checks\)/);
 });

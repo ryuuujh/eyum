@@ -19,7 +19,7 @@ import { untranslated_row_keys, make_guard, apply_selective_translation, sync_or
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
 import { final_save_blockers, final_blocker_message, allergen_omission_lines, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
-import { output_checks, output_check_problems, gluten_free_claim, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, type OutputCheckId } from '../services/output_checks';
+import { output_checks, output_check_problems, gluten_free_claim, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
 import { actual_print_gate, actual_print_preview, placeholder_rows, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
@@ -283,7 +283,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const draft_rows=(output?.draft??live_draft??draft)?.rows;
   const empty_conditional=conditional_row_keys(pack).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:context?.output_checks?.sg_nip_duty_none===true,empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -328,7 +328,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
   // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
   // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
-  const sg_nip_omitted=country_code==='sg'&&context?.output_checks?.sg_nip_duty_none===true&&context?.output_checks?.sg_nip_not_required===true;   /* 2026-12-12: "표시 의무 없음"을 고르고 [영양정보 패널 빼기]도 체크했을 때만 뺀다(의무 없음만 고르면 그대로 표시) */
+  const sg_nip_omitted=country_code==='sg'&&sg_nip_omit(context?.output_checks);   /* 2026-12-12(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때 + [빼기] — 있음·없음 동시 선택이면 패널 유지 */
   // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
   // 2026-12-12(담당자 결정 "알레르기는 원재료 줄에 있어도 따로 빼야되는게 맞음"): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
   // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
