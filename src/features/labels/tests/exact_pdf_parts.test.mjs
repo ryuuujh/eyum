@@ -74,7 +74,7 @@ test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑�
  const ws=src('components/label_workspace.tsx');
  for(const l of ['A 부착 면적 가로 mm','A 부착 면적 세로 mm','B 부착 면적 가로 mm','B 부착 면적 세로 mm'].map(x=>x.replace(/^(\w) /,'${tag} ')))assert.ok(ws.includes('`${tag} 부착 면적'),l);
  assert.ok(ws.includes('<span>분리 출력 면적 (mm)</span>')&&ws.indexOf('>라벨 부착 면적 (mm)</span>')<ws.indexOf('<span>분리 출력 면적 (mm)</span>'),'부착 면적 다음(오른쪽)');
- // 2026-12-11(담당자 요청 "분리 출력 면적 토글로 … AB를 나란히"): 제목 옆 스위치로 켜고 끄며, 켜면 A·B 칸이 한 줄(area_parts, flex)에 나란히. 끄면 A·B 값을 지운다.
+ // 2026-12-11(담당자 요청): 제목 옆 스위치로 켜고 끄며, 켜면 A·B 칸이 한 줄(area_parts, flex)에 나란히. 끄면 A·B 값을 지운다.
  assert.ok(ws.includes('role="switch"')&&ws.includes('{on&&<div className={styles.area_parts}>')&&ws.includes('if(!next&&area_input.parts)'),'분리 출력 스위치');
  assert.ok(!ws.includes('print_label(source,{...meta,part})'),'12/9: A4 검토용 출력 제거');
 });

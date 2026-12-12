@@ -33,7 +33,7 @@ function target_direction(s: string): 'down' | 'up' | null {
   const up = /\b(?:or above|or higher|or more|and above|above|over|at least|minimum|not (?:less|lower|colder) than)\b|ou plus|ou supérieure?|supérieure?|au moins|minimum|au-dessus|≥/i.test(t);
   return down && !up ? 'down' : up && !down ? 'up' : null;
 }
-// 2026-12-13(담당자 "응 추가해"): 방향이 같아도 경계값 포함 여부가 바뀌면 뜻이 달라진다 — 실제 OpenAI가 "-18℃ 이하"를 "below -18℃"(-18℃ 제외, 미만)로 옮긴 사례.
+// 2026-12-13(담당자): 방향이 같아도 경계값 포함 여부가 바뀌면 뜻이 달라진다 — 실제 OpenAI가 "-18℃ 이하"를 "below -18℃"(-18℃ 제외, 미만)로 옮긴 사례.
 // 원문: 이하·이상 = 경계값 포함, 미만·초과 = 경계값 제외. 번역문: or below·or less·at most·≤·ou moins·au plus·inférieure ou égale 등 = 포함,
 // below·under·less than·above·over·more than·<·>·en dessous de·au-dessous de·inférieure à·moins de 등 = 제외.
 // 원문이 모두 포함(또는 모두 제외)인데 번역문에 반대 쪽 표현이 있으면 확인 필요로 둔다. 원문에 두 종류가 섞여 있으면 판정하지 않는다.
@@ -139,7 +139,7 @@ export function storage_condition_problems(source: string, target: string): stri
 }
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────
-// 2026-12-11(최유진, 담당자 "번역 자체를 제대로 해"): "글루텐 프리·글루텐프리"(…프리, 뒤에 한글이 붙는 프리미엄·프리믹스 제외)·무글루텐·논알코올·"gluten free"도 원문의 '없음' 표현으로 본다.
+// 2026-12-11(최유진, 담당자): "글루텐 프리·글루텐프리"(…프리, 뒤에 한글이 붙는 프리미엄·프리믹스 제외)·무글루텐·논알코올·"gluten free"도 원문의 '없음' 표현으로 본다.
 //  이전에는 이를 몰라 정상 번역 "Sans gluten"을 "원문에 없는 부정 의미 추가"로 막았다. 번역문 쪽도 "gluten free"(붙임표 없음)를 '없음'으로 본다.
 //  연결형 금지(먹지 마시고·먹지 말고·먹지 마라)도 부정으로 본다(이전에는 문장 끝 '마세요·마십시오'만 알아 "Ne pas manger"를 막았음).
 // 부정 표현이 "없던" 원문에 번역문이 부정을 넣으면(예: 밀을 사용하는 시설 → 밀을 사용하지 않는 시설) 의미가 정반대가 된다.
@@ -232,7 +232,7 @@ export function target_language_problems(source: string, target: string, lang: '
   if (same_text(source, target) && guess !== lang) return [`번역문이 원문과 같고 ${lang_name[lang]}인지 확실하지 않음 · 확인 필요`];
   return [];
 }
-// 2026-12-13(담당자 결정 "또떡파우더 등의 '또떡'은 totteok으로 번역하고, 조리 방법 등의 '떡'은 rice cake 라고 번역해"):
+// 2026-12-13(담당자 결정):
 //  - 또떡(브랜드, 또떡파우더B 같은 이름 안도 포함) → 모든 언어에서 Totteok.
 //  - 떡(일반 명사) → 영어 rice cake(s), 프랑스어 gâteau(x) de riz(프랑스 라벨은 프랑스어여야 해서 rice cake의 프랑스어). "tteok"으로 쓰지 않는다.
 //  - 떡볶이는 요리 이름이라 tteokbokki 그대로(떡볶이떡 = tteokbokki rice cake). 

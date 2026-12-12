@@ -139,7 +139,7 @@ test('7 meaning·translate_note API: 제품 조회 실패(로그인 필요·팀�
  }
 });
 
-// 2026-12-12(담당자 지적 "번역이 너무 잘못됐잖아" — "Contains: soybean. / May contain: soybean.", 뜻 "대두 / 교차접촉: 대두, 토마토")
+// 2026-12-12(담당자 지적, 뜻 "대두 / 교차접촉: 대두, 토마토")
 test('직접 함유와 겹치는 혼입 가능은 라벨에서 빼고, 한국어 뜻은 라벨에 나오는 내용만',()=>{
  const blank={key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''};
  const only=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 토마토'));

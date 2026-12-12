@@ -52,6 +52,6 @@ test('저장 조건 완화·우회 없음: 버튼 활성 조건과 최종 저장
   const src = fs.readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
   assert.ok(src.includes('const can_save = Boolean(work_repo) && (works_view?.save ?? true);'));
   assert.ok(src.includes('disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked}'));
-  assert.ok(!src.includes('save_hint('),'2026-12-11(담당자 요청 "라벨 밑에 … 이런 거 다 빼"): 라벨 밑 저장 안내 삭제(빨간 칸·[저장] 버튼 설명으로 대신)');
+  assert.ok(!src.includes('save_hint('),'2026-12-11(담당자 요청): 라벨 밑 저장 안내 삭제(빨간 칸·[저장] 버튼 설명으로 대신)');
   assert.ok(!src.includes('입력 시 저장 가능`:selected&&input_errors'), '이전 조합 문구가 남아 있지 않음');
 });

@@ -96,7 +96,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const [actual_by,set_actual_by]=useState('');
   const [actual_checks,set_actual_checks]=useState({content:false,same_pack:false,covers_all:false,same_view:false});
   const [actual_problem,set_actual_problem]=useState<string[]>([]);
-  // 2026-12-11(최유진, 담당자 요청 "법령 확인 기록은 일단 빼"): 법령 확인 기록의 불러오기·기록·화면·출력 조건을 뺐다. 기록 서비스(law_confirm.ts·supabase_law_confirm_repository.ts)와 DB 이관 파일은 다시 켤 때를 위해 남긴다.
+  // 2026-12-11(최유진, 담당자 요청): 법령 확인 기록의 불러오기·기록·화면·출력 조건을 뺐다. 기록 서비스(law_confirm.ts·supabase_law_confirm_repository.ts)와 DB 이관 파일은 다시 켤 때를 위해 남긴다.
   const [messages,set_messages]=useState<Record<string,string>>({});
   // 12/4 박진혁: AI 번역 결과(제품·수출국별). asked = 이 화면이 요청할 때의 원문, got = 서버가 실제로 번역한 원문. 둘이 같을 때만 적용한다.
   const [ai_store,set_ai_store]=useState<Record<string,AiEntry>>({});
@@ -127,9 +127,9 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const [pinned,set_pinned]=useState<Record<string,boolean>>({});
   // 12/3 PM 결정: 부착 면적은 라벨 탭에서 입력한다(제품·포장별, 현재 페이지 메모리). 처음 값은 제품 관리 확인값.
   const [areas,set_areas]=useState<Record<string,{w:string;h:string;parts?:{info:{w:string;h:string};nutrition:{w:string;h:string}}}>>({});
-  // 2026-12-11(최유진, 담당자 요청 "분리 출력 면적 토글로 해서 선택할 수 있게"): 포장별 분리 출력 켜짐 여부. 값이 없으면 A·B 면적이 하나라도 있을 때 켜진 것으로 본다.
+  // 2026-12-11(최유진, 담당자 요청): 포장별 분리 출력 켜짐 여부. 값이 없으면 A·B 면적이 하나라도 있을 때 켜진 것으로 본다.
   const [split_open,set_split_open]=useState<Record<string,boolean>>({});
-  // 2026-12-12(담당자 요청 "체크박스로 두고 체크하면 입력"): 주의 문구 [체크]를 켰는지(라벨·포장 구분별). 값이 없으면 문구가 있을 때 켜진 것으로 본다.
+  // 2026-12-12(담당자 요청): 주의 문구 [체크]를 켰는지(라벨·포장 구분별). 값이 없으면 문구가 있을 때 켜진 것으로 본다.
   const [note_open,set_note_open]=useState<Record<string,boolean>>({});
   const request = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -330,7 +330,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
   const sg_nip_omitted=country_code==='sg'&&sg_nip_omit(context?.output_checks);   /* 2026-12-12(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때 + [빼기] — 있음·없음 동시 선택이면 패널 유지 */
   // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
-  // 2026-12-12(담당자 결정 "알레르기는 원재료 줄에 있어도 따로 빼야되는게 맞음"): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
+  // 2026-12-12(담당자 결정): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
   // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
   // 2026-12-12: 제조원은 두 나라 모두 선택 표시·입력 칸 없음 → 라벨에서 항상 뺀다(제품 관리에서 미리 채운 이름 포함).
   const hidden_rows=new Set<string>(['production_date','manufacturer',...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
@@ -617,7 +617,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   }
   // 수출 대상 제품이 1개면 제품 탭을 보여 주지 않는다(자동 조회).
   const single_product=options?.length===1&&!list_error;
-  // 2026-12-11(최유진, 담당자 요청 "제품 두개 이상이면 그냥 그중에 처음거 라벨 생성 첫 화면 뜨게"): 제품을 아직 고르지 않았으면 목록의 첫 제품을 연다(빈 "제품 선택" 화면 없음).
+  // 2026-12-11(최유진, 담당자 요청): 제품을 아직 고르지 않았으면 목록의 첫 제품을 연다(빈 "제품 선택" 화면 없음).
   // HOME [이어서] 링크(work_key)로 들어왔으면 그 작업 불러오기가 제품을 고르므로 기다리고, 불러오지 못해 안내(resume_notice)가 뜬 뒤나 저장소가 없을 때만 첫 제품을 연다.
   const resume_pending=Boolean(work_key)&&!resume_notice&&(account.mode==='checking'||Boolean(work_repo));
   useEffect(()=>{
@@ -704,7 +704,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const ai_note=!selected||!ai_has_work?'':ai_result?'':ai_disabled?'':ai_entry&&ai_entry.asked===ai_request_json?(ai_entry.status==='ok'?'AI 번역 결과가 현재 원문과 달라 적용하지 않음':ai_entry.status==='disabled'||ai_entry.status==='empty'?'':`AI 번역 미적용 · ${ai_entry.message??'실패'}`):'';
   // 12/4: 제조원은 제품 관리 원본(읽기 전용)을 건드리지 않고 라벨용 외국어 명칭만 미리보기에서 직접 입력·수정·복원할 수 있게 한다(AI는 제조원을 만들지 않음).
   const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),'manufacturer']);
-  // 2026-12-11(최유진, 담당자 요청 "출력 전 확인이 너무 길다, 미리보기에 녹여"): 나눈 목록(split_checks, 위)을 폼·미리보기에 연결. 체크 값·차단 사유(check_problems)는 그대로.
+  // 2026-12-11(최유진, 담당자 요청): 나눈 목록(split_checks, 위)을 폼·미리보기에 연결. 체크 값·차단 사유(check_problems)는 그대로.
   const change_production=(value:ProductionInput)=>{if(!context||!key)return;try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=changed.input;set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}};
   const pick_sheet_check=(id:OutputCheckId,on:boolean)=>{if(context)change_production({...context,output_checks:pick_output_check(out_checks,context.output_checks,id,on)});};
   const status_text=[message,resume_notice,account.mode==='checking'||account.mode==='signed_out'||account.mode==='error'?account_notice[account.mode]:'',store_notices,key?auto_note[key]??'':'',ai_note,note_issue?`주의 문구: ${note_issue}`:''].filter(Boolean).join(' · ');
@@ -731,14 +731,14 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       <div className={styles.left}>
         {context&&key&&<section className={styles.card} aria-labelledby="label_production_title">
           {/* 12/3 화면 정리(PM): 요약 줄·입력 접힘·생산분 전환·생산분 입력 검토(검토 사항의 "생산분·책임사업자"와 중복)를 없애고 입력칸을 바로 보여 준다. */}
-          {/* 2026-12-11(최유진, 담당자 요청 "라벨 필수 사항이랑 입력 초기화도 빼, 입력 초기화는 맨 위 말고 다른 쪽으로"): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),
+          {/* 2026-12-11(최유진, 담당자 요청): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),
               [입력 초기화]는 카드 맨 아래 오른쪽으로 옮겼다. */}
           <h2 id="label_production_title" className={styles.visually_hidden}>라벨 입력</h2>
           {incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}
           {(carried||inherited[key])&&<p className={styles.muted}>{pack_names[other_pack]} 입력값을 이어받았습니다. 이후 이 포장의 입력은 따로 관리되어 고쳐도 {pack_names[other_pack]}에는 영향이 없습니다.</p>}
-          <ProductionForm value={context} lot_problem={lot_problem} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={styles.area_group}>{/* 2026-12-11(담당자 요청 "밑으로 빠지게 하지 말고 나란히"): 라벨 부착 면적·분리 출력 면적을 한 묶음으로 — 좁은 화면에서도 둘이 함께 줄을 바꾼다. */}<div className={`${styles.field} ${styles.area_field}`}>
+          <ProductionForm value={context} lot_problem={lot_problem} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={styles.area_group}>{/* 2026-12-11(담당자 요청): 라벨 부착 면적·분리 출력 면적을 한 묶음으로 — 좁은 화면에서도 둘이 함께 줄을 바꾼다. */}<div className={`${styles.field} ${styles.area_field}`}>
             {/* 12/3 PM: 포장 이름은 위 포장 버튼으로 알 수 있어 빼고, 제조일·로트 번호와 한 줄에 들어가게 칸을 줄였다. */}
-            {/* 2026-12-12(담당자 요청 "이 둘 칸 높이 나란히 맞춰"): 제목 줄 높이를 옆 [분리 출력 면적] 스위치 줄과 같게(area_title) → 입력칸이 같은 높이에 */}
+            {/* 2026-12-12(담당자 요청): 제목 줄 높이를 옆 [분리 출력 면적] 스위치 줄과 같게(area_title) → 입력칸이 같은 높이에 */}
             <span className={styles.area_title}>라벨 부착 면적 (mm)</span>
             <span className={styles.area_inputs}>
               <input className={`${styles.area_input} ${area_input.w.trim()?'':styles.missing_input}`} inputMode="decimal" aria-label="부착 면적 가로 mm" placeholder="가로" value={area_input.w} onChange={e=>{const w=e.target.value;set_areas(old=>({...old,[area_key]:{...area_input,w}}));mark_dirty();}}/>
@@ -771,7 +771,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
           {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
               국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. 
               12/7(채주현 피드백 6번): 입력 안내(placeholder)를 한국어 예시로 바꿨다. 안내용 글자일 뿐 라벨 내용으로 자동 입력하지 않는다(두 나라 동일). */}
-          {/* 2026-12-12(최유진, 담당자 요청 "주의 문구는 왜 선택?" 확인 뒤 "토글 말고 그냥 체크박스로 두고 체크하면 입력하게"): FR·SG 모두 일반 주의 문구는
+          {/* 2026-12-12(최유진, 담당자 요청: 토글 대신 체크박스, 체크하면 입력): FR·SG 모두 일반 주의 문구는
               법정 필수가 아니다(조건부 경고는 출력 전 확인 "첨가물 추가 표시 문구"에서 따로 확인). 입력칸을 늘 펼치지 않고 [주의 문구 (선택)] 체크를 켜면 나온다.
               체크를 풀면 문구를 지워 라벨에서 뺀다(미리보기 주의 문구 줄도 비어 숨겨짐). */}
           {precaution_row&&<div className={`${styles.local_parties} ${styles.precaution_field}`}>

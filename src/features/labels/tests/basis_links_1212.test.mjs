@@ -1,4 +1,4 @@
-// 2026-12-12(담당자 요청 "근거를 조금 더 연하게 하고 근거 클릭하면 바로 그 링크의 그 부분으로"): 확인 창 근거 조각 → 공식 원문(확인한 조항 위치) 링크.
+// 2026-12-12(담당자 요청): 확인 창 근거 조각 → 공식 원문(확인한 조항 위치) 링크.
 // 위치(id)는 2026-12-12 공식 페이지를 브라우저로 열어 확인한 것만 쓴다(basis_links.ts 머리 주석).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -58,7 +58,7 @@ test('화면: 근거는 연한 글씨(check_basis)·새 탭 링크, 라벨 배�
   assert.ok(ws.includes('<span className={styles.area_title}>라벨 부착 면적 (mm)</span>'));
 });
 
-// 2026-12-12(담당자 요청 "근거 … 그냥 주의사항 옆에 출처↗ 하고 그거 누르면 리스트 뜨게 하고 그거 누르면 이동하게 하면 안되나 지금 너무 긺")
+// 2026-12-12(담당자 요청)
 test('근거는 처음부터 늘어놓지 않고 제목 옆 [출처↗] → 목록 → 공식 원문 새 탭', () => {
   const sheet = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
   const basis = sheet.slice(sheet.indexOf('function Basis('), sheet.indexOf('function CheckPopup('));
@@ -73,14 +73,14 @@ test('근거는 처음부터 늘어놓지 않고 제목 옆 [출처↗] → 목�
   for (const k of ['.basis_btn {', '.basis_menu {', '.basis_menu > a:hover']) assert.ok(css.includes(k), k);
 });
 
-// 2026-12-12(담당자 요청 "기한 표시 대상 식품이 예시가 뭔지도 좀 알려줘"): SSO 식품규정 Second Schedule 원문 확인(19종)
+// 2026-12-12(담당자 요청): SSO 식품규정 Second Schedule 원문 확인(19종)
 test('SG 기한 표시 확인에 Second Schedule 대상 예시(note)와 부칙 링크', () => {
   const c = output_checks('sg', 'unit', { sg_nutrition_held: false }).find(x => x.id === 'sg_date_mark');
   for (const w of ['냉장 보관이 필요한 식품', '냉장 유통 떡·소스', '두부류', '요구르트', '밀가루', '식용유', '영유아 식품', '냉동식품·상온 떡 등)은 대상 아님']) assert.ok(c.note.includes(w), w);
   assert.deepEqual(href(c.basis), [`${SSO}?ProvIds=P1III-#pr10-`, `${SSO}?ProvIds=Sc2-`]);
 });
 
-// 2026-12-12(담당자 질문 "또떡GF가 글루텐 프리인데 주의사항으로 넣어야하는거 아니야?"): SSO 250B·EUR-Lex 828/2014 원문 확인
+// 2026-12-12(담당자 질문): SSO 250B·EUR-Lex 828/2014 원문 확인
 import { gluten_free_claim } from '../services/output_checks.ts';
 test('제품명에 글루텐 프리 표시(gluten·글루텐·GF)가 있을 때만 글루텐 프리 표시 요건 확인(제품명 줄)', () => {
   assert.equal(gluten_free_claim(['TOTTEOK GF']), true);
@@ -140,7 +140,7 @@ test('제조원은 FR·SG 모두 라벨에서 뺌(2026-12-12 담당자 결정), 
   assert.ok(!ws.includes('sg_allergen_line'), '알레르기 줄은 숨김 대상 아님');
 });
 
-// 2026-12-12(담당자 결정 "기한은 모든 제품에 표시 · 이거는 빼자"): 기한 줄은 항상 표시, 확인은 글자 높이 대상 여부만
+// 2026-12-12(담당자 결정): 기한 줄은 항상 표시, 확인은 글자 높이 대상 여부만
 test('SG 기한 확인은 글자 높이 3 mm 대상 여부만 묻는다(기한 줄을 빼는 확인이 아님)', () => {
   const c = output_checks('sg', 'unit', { sg_nutrition_held: false }).find(x => x.id === 'sg_date_mark');
   assert.equal(c.title, '기한 글자 높이 3 mm 대상 여부');
@@ -163,7 +163,7 @@ test('알레르기 줄은 Contains·May contain·Contient·Peut contenir로 시�
   for (const [k, t] of [['allergens', 'Fabriqué dans un atelier utilisant du blé.'], ['allergens', ''], ['ingredients', 'Contains: x']]) assert.equal(self_titled({ key: k, text: t }), false, t);
 });
 
-// 2026-12-12(담당자 요청 "Contains: 이거 다른 항목명이랑 똑같이 굵게 처리해야지" · "밑줄하고 링크 지워야지")
+// 2026-12-12(담당자 요청)
 test('항목명을 뺀 알레르기 줄은 줄마다 머리말(Contains: 등)을 굵은 글자로만, 이름만 문구(밑줄·클릭)로', () => {
   const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
   const body = s.match(/export function allergen_line_heads\(text: string\): \{ head: string \| null; rest: string \}\[\] \{\n([\s\S]*?)\n\}/)[1];
@@ -177,7 +177,7 @@ test('항목명을 뺀 알레르기 줄은 줄마다 머리말(Contains: 등)을
   assert.ok(!ws.includes("r.key==='manufacturer'||r.key==='origin'"), '제조원은 번역 확인 대상 아님');
 });
 
-// 2026-12-12(담당자 요청 "라벨 문구 (Allergens) 이 아니라 라벨 문구 (Contains) 겠지")
+// 2026-12-12(담당자 요청)
 test('항목명을 뺀 알레르기 줄의 편집 창 제목은 머리말', () => {
   const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
   const heads = s.match(/export function allergen_line_heads\(text: string\): \{ head: string \| null; rest: string \}\[\] \{\n([\s\S]*?)\n\}/)[1];
@@ -191,7 +191,7 @@ test('항목명을 뺀 알레르기 줄의 편집 창 제목은 머리말', () =
   assert.equal(f({ key: 'storage', text: 'Keep frozen.', title: 'Storage' }), 'Storage');
 });
 
-// 2026-12-12(담당자 요청 "회색 추가 표시들 … + 기호 누르면 밑에 예시나 추가 설명 나오게 해봐 지금 너무 길어")
+// 2026-12-12(담당자 요청)
 test('확인 창 예시·추가 설명은 접어 두고 설명 끝 [+]로 펼침(체크는 바뀌지 않음)', () => {
   const s = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');
   assert.ok(s.includes('const [open, set_open] = useState(false);') && s.includes("{note && open && <span className={styles.check_basis}>"), '기본 접힘');
@@ -200,7 +200,7 @@ test('확인 창 예시·추가 설명은 접어 두고 설명 끝 [+]로 펼침
   assert.match(readFileSync(new URL('../../../app/labels/labels.module.css', import.meta.url), 'utf8'), /\.note_toggle \{/);
 });
 
-// 2026-12-12(담당자 요청 "제목과 구분되게 설명에는 • 이런 표시를 붙여줘")
+// 2026-12-12(담당자 요청)
 test('확인 항목 설명 줄마다 글머리표(•), note에는 없음', () => {
   const css = readFileSync(new URL('../../../app/labels/labels.module.css', import.meta.url), 'utf8');
   assert.match(css, /\.check_popup_desc > \.check_line::before \{ content: '•';/);

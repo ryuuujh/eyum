@@ -78,7 +78,7 @@ test('제조원 이름은 제품 관리 확인값만 사용',()=>{
 });
 
 // 2026-12-11(담당자 결정): 역할 선택 삭제 — 역할과 관계없이 현지 사업자 모두를 수입자·책임사업자 두 줄에 같게 넣는다(미리보기·출력은 한 줄로 합침).
-// 2026-12-11(담당자 결정 "한줄로 고정"): 현지 사업자는 한 곳만. 예전 저장본에 여러 명이 있어도 화면에 보이는 첫 한 곳만 두 줄에 같게 넣는다.
+// 2026-12-11(담당자 결정): 현지 사업자는 한 곳만. 예전 저장본에 여러 명이 있어도 화면에 보이는 첫 한 곳만 두 줄에 같게 넣는다.
 test('FR 현지 사업자: 역할과 관계없이 첫 한 곳을 두 줄에 같게 표기(나머지는 표시 안 함)',()=>{
  const p=product(),i={...base(p),local_parties:[local('importer','FR','Importer FR'),local('food_business_operator','DE','Operator DE')]},v=review_production(p,'fr','unit',i).values;
  assert.match(v.importer,/Importer FR/);assert.match(v.operator,/Importer FR/);

@@ -144,7 +144,7 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const type_ok= snapshot.date_type==='best_before'||snapshot.date_type==='use_by';
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===snapshot.date_type;
- // 2026-12-12(담당자 결정 "제조일이 필수가 아니면 제조일을 입력해도 라벨에는 넣지 마. 그냥 기한 자동계산용이지."): FR(EU 1169/2011 제9조)·SG(식품규정 5(4)) 모두 제조일은 표시 의무가 아니다.
+ // 2026-12-12(담당자 결정): FR(EU 1169/2011 제9조)·SG(식품규정 5(4)) 모두 제조일은 표시 의무가 아니다.
  // 제조일은 기한 자동 계산(workspace_state.with_auto_expiry)과 날짜 순서 검사(order_ok → 기한 줄)에만 쓰고, 라벨 값·검토 사유는 만들지 않는다.
  values.production_date='';
  // 기간에서 날짜를 계산하거나 미확정 기한 유형을 추정하지 않는다.
@@ -168,7 +168,7 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
   lot_rule_ok=!lot_problem;if(lot_problem)reasons.push(lot_problem);
  }
  // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
- // 2026-12-12(담당자 결정 "Manufacturer: HYEYUM 이건 필수도 아니고 입력창도 없는데 왜나오는겨"): 제조원은 두 나라 모두 법정 필수가 아니다
+ // 2026-12-12(담당자 결정): 제조원은 두 나라 모두 법정 필수가 아니다
  // (SG 식품규정 5(4)(e) — 수입 식품은 현지 수입자·유통업자·대리인과 원산지, 제조원은 국내 생산 식품만 / FR EU 1169/2011 제9조 제1항 (h)·제8조 — 책임사업자).
  // 입력 칸도 없으므로 라벨에 넣지 않는다: 값·검토 사유를 만들지 않고, 미리보기·출력에서 줄을 뺀다(label_workspace hidden_rows, saved_retail_labels).
  values.manufacturer='';

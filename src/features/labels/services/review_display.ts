@@ -55,7 +55,7 @@ export const form_row_keys = ['production_date', 'expiry_date', 'lot', 'origin',
 // 2026-12-10 최유진(3단계): 수출자도 입력 화면에서 "(선택)"이고 두 나라 모두 필수 표시 항목이 아니다(FR 제9조 제1항 (h)·SG 5(4)(e)는 식품사업자·현지 수입자) → 비어 있으면 라벨에서 줄을 뺀다(자리표시로 인쇄하지 않음).
 export const optional_row_keys = ['precaution', 'exporter'];
 // 미리보기에서 수입자·책임사업자를 한 줄로 합치는지. 같은 사업자면 합친다(12/3 PM).
-// 2026-12-11(최유진, 담당자 결정 "한 줄로 합쳐줘"): 둘 다 비어 있을 때도 "Importateur / Opérateur responsable: [À vérifier]" 한 줄.
+// 2026-12-11(최유진, 담당자 결정): 둘 다 비어 있을 때도 "Importateur / Opérateur responsable: [À vérifier]" 한 줄.
 // 법정 표시는 책임 식품사업자 한 곳(EU 1169/2011 제8조 제1항·제9조 제1항 (h): EU 밖 제조면 EU 수입자 / SG 식품규정 5(4)(e): 현지 수입자·유통업자·대리인)이라 빈 자리표시 두 줄은 불필요.
 // 자리표시는 그대로 남아 실제 부착용 출력을 막는다(필수 항목, 숨기지 않음). 초안·저장 데이터는 두 줄 그대로.
 export const local_rows_merged = (importer?: { text: string }, operator?: { text: string }): boolean => Boolean(importer && operator && importer.text.trim() === operator.text.trim());
@@ -89,7 +89,7 @@ export function label_review_result(input: {
   caution_unconfirmed?: string | null;
   // 12/9(59 보완): 생산분 검토가 아직 돌지 않는 기본 상태에서도 보여야 하는 입력 오류(LOT 생략 조건 미충족). 생산분 검토 사유와 같으면 한 번만 보인다.
   extra_input_errors?: string[];
-  // 2026-12-11(최유진, 담당자 요청 "입력창에 녹여줘"): 입력칸·미리보기에 이미 빨갛게 보이는 사유(place = 보이는 곳). 검토 결과에서는 긴 문장 대신 "어디에 몇 건"만 보인다.
+  // 2026-12-11(최유진, 담당자 요청): 입력칸·미리보기에 이미 빨갛게 보이는 사유(place = 보이는 곳). 검토 결과에서는 긴 문장 대신 "어디에 몇 건"만 보인다.
   inline_input_errors?: { text: string; place: string }[];
 }) {
   const checks = input.evidence ? summarize_checks(input.evidence).sorted : [];

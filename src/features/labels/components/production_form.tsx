@@ -9,7 +9,7 @@ import styles from '../../../app/labels/labels.module.css';
 type Width = 'w_date'|'w_short'|'w_mid'|'w_name'|'w_addr';
 // 12/3 화면 정리(PM): "자료 확인" 체크를 모두 없앴다. 모든 칸은 값을 입력하면 확인한 값으로 본다(빈 칸은 미확인). 날짜·사업자 검증은 review_production이 그대로 한다.
 // 12/6(E14)~12/7: 수출자는 상자(fieldset) 안 사업자명·주소·연락처(선택) 칸이었고, 12/3 PM 결정으로 접어 두었다(details).
-// 2026-12-12(최유진, 담당자 요청 "토글 말고 그냥 체크박스로 두고 체크하면 입력하게", "수출자도 현지 사업자 수정한 것처럼 칸 안에 넣지 말고 그냥 밖으로 빼"):
+// 2026-12-12(최유진, 담당자 요청):
 //  수출자는 FR·SG 모두 법정 필수 표시가 아니다(라벨 필수는 현지 사업자). 접기·상자를 없애고 [수출자 (선택)] 체크 상자를 두며,
 //  체크하면 현지 사업자처럼 제목 아래 한 줄(사업자명·주소·연락처)이 나온다. 체크를 풀면 입력값을 지우고 라벨에서 뺀다(exporter = null).
 //  빨간 칸 기준은 그대로: 한 칸이라도 입력하면 사업자명·주소를 요구한다(workspace_state.exporter_missing). 소재국은 화면에 없고 기본값 KR.
@@ -25,7 +25,7 @@ function ExporterInput({party,onChange}:{party:Party|null;onChange:(p:Party|null
  </div>;
 }
 // 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통)이었다.
-// 2026-12-11(최유진, 담당자 요청 "직접 입력 버튼 다 빼고 회색으로 채우지도 말고"): 체크·잠금(회색)을 없앴다. 칸은 항상 입력할 수 있고,
+// 2026-12-11(최유진, 담당자 요청): 체크·잠금(회색)을 없앴다. 칸은 항상 입력할 수 있고,
 //  값이 있으면 라벨에 표시, 비워 두면 표시하지 않는다(workspace_state.with_entry_flags). 필수인데 비어 있으면 CI/PL 탭과 같은 빨간 칸(missing).
 //  설명은 제목 옆 ⓘ(info)에 둔다.
 function DateLotField({title,type='text',missing=false,info,entry,onChange}:{title:string;type?:'text'|'date';missing?:boolean;info?:string;entry:Entry;onChange:(v:Entry)=>void}) {
@@ -37,9 +37,9 @@ function DateLotField({title,type='text',missing=false,info,entry,onChange}:{tit
 // S2-B: 수입자와 현지 책임사업자를 한 목록으로 입력한다. 사업자마다 역할을 고르며 여러 명을 추가할 수 있다.
 // 2026-12-10(최유진, 담당자 결정): 현지 사업자는 라벨마다 직접 입력한다. 저장된 사업자 목록(재사용)은 두지 않는다 — 수입자 정보는 따로 저장하지 않는다.
 // 2026-12-11(최유진, 담당자 결정): 역할 선택을 없애고(라벨에는 사업자 이름·주소만 필요 — label_output 참고), 상자(fieldset) 대신 제조일 칸처럼 제목 + 입력칸으로 둔다.
-// 제목은 두 나라 공통 "현지 사업자 (수입자·유통업자·대리인)". 2026-12-11(담당자 요청 "현지사업자 저거 왜 빨간색으로"): 제목은 빨갛게 하지 않고,
+// 제목은 두 나라 공통 "현지 사업자 (수입자·유통업자·대리인)". 2026-12-11(담당자 요청): 제목은 빨갛게 하지 않고,
 //  CI/PL 탭처럼 빈 칸 테두리만 빨갛게 표시한다.
-// 2026-12-11(최유진, 담당자 결정 "한줄로 고정하고 추가 빼기 버튼 다 빼"): 법정 표시는 현지 책임 사업자 한 곳의 이름·주소다
+// 2026-12-11(최유진, 담당자 결정): 법정 표시는 현지 책임 사업자 한 곳의 이름·주소다
 //  (EU 1169/2011 제8조 제1항·제9조 제1항 (h), 싱가포르 식품규정 5(4)(e)). 사업자명·주소 한 줄로 고정하고 [현지 사업자 추가]·[빼기]를 없앴다.
 //  저장 형식(local_parties 배열)은 그대로 두고 첫 한 곳만 쓴다 — 예전에 여러 명이 저장됐어도 화면·라벨(label_output)·필수 검사(workspace_state) 모두 첫 한 곳.
 function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['country'];parties:LocalParty[];onChange:(list:LocalParty[])=>void}) {
@@ -55,7 +55,7 @@ function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['
 // 완제품 제조원은 PM 결정으로 입력받지 않는다(항상 혜윰). 라벨의 제조원 줄은 필수 문구에서 직접 수정한다.
 // extra: 첫 줄(제조일·기한·로트) 끝에 붙일 칸. 라벨 탭 부착 면적 입력에 쓴다.
 // 2026-12-11(최유진): 출력 전 확인 설명·근거는 ⓘ에 마우스를 올리거나 초점을 주면 보인다(항목은 짧은 제목 한 줄).
-// 2026-12-11(담당자 요청 "가독성 좋게 가로로 길게"): 안내 상자를 넓게 펴고, 화면 오른쪽 밖으로 넘치면 넘친 만큼 왼쪽으로 당긴다.
+// 2026-12-11(담당자 요청): 안내 상자를 넓게 펴고, 화면 오른쪽 밖으로 넘치면 넘친 만큼 왼쪽으로 당긴다.
 // 넘침 보정(fit_tip)은 라벨 미리보기 툴팁과 함께 쓰려고 components/fit_tip.ts로 옮겼다.
 const Info=({text}:{text:string})=><span className={`${styles.hint} ${styles.info_mark}`} tabIndex={0} aria-label={text} onMouseEnter={e=>fit_tip(e.currentTarget)} onFocus={e=>fit_tip(e.currentTarget)}>ⓘ<span role="tooltip" lang="ko" className={styles.tip}>{text}</span></span>;
 // lot_problem: LOT 생략 조건 미충족 사유(label_output.lot_omission_problem). 2026-12-11(담당자 요청): 칸 아래 문장은 빼고, 생략 조건·근거는 로트 번호 ⓘ에만 두며
@@ -82,7 +82,7 @@ export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{v
  {/* 2026-12-11: 기한 자동 계산 불가 사유는 기한 제목 옆 ⓘ로 옮겼다. 기한 종류(소비기한·품질유지기한)가 비어 있으면 제품 관리에서 확인 필요. */}
  {!value.date_type&&<p className={styles.expiry_hint}>기한 종류는 제품 관리에서 확인 필요</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>
- {/* 2026-12-10(2단계)~2026-12-11: 여기 있던 "출력 전 확인" 상자는 담당자 요청("출력 전 확인 저거 그냥 빼 어차피 확인이라고 라벨 미리보기에 있잖아")으로 없앴다.
+ {/* 2026-12-10(2단계)~2026-12-11: 여기 있던 "출력 전 확인" 상자는 담당자 요청으로 없앴다(라벨 미리보기의 [확인]과 중복).
      모든 확인은 미리보기 줄 옆 [확인](output_checks.split_output_checks)에서 하고, 체크 값·최종 저장 차단 사유는 그대로다. */}
  <ExporterInput party={value.exporter} onChange={exporter=>set({exporter})}/></div>;
 }

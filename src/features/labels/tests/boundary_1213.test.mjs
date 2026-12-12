@@ -1,4 +1,4 @@
-// 2026-12-13 최유진(담당자 "응 추가해"): 번역문에서 이하·이상(경계값 포함)이 below·above(경계값 제외)처럼 바뀌면 확인 필요.
+// 2026-12-13 최유진(담당자): 번역문에서 이하·이상(경계값 포함)이 below·above(경계값 제외)처럼 바뀌면 확인 필요.
 // 실제 OpenAI(gpt-4o-mini)가 value_ko "-18℃ 이하에서 냉동 보관하세요."를 "Store in the freezer below -18℃."로 옮긴 사례(validation.md 2026-12-13).
 import test from 'node:test';
 import assert from 'node:assert/strict';

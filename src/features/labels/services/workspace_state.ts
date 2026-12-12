@@ -22,7 +22,7 @@ export function initial_production(product:MappedProduct,country:LabelCountry,pa
  return {...empty_production(product,country,pack),manufactured_enabled:false,lot_enabled:false};
 }
 
-// 2026-12-11(최유진, 담당자 요청 "제조일 로트 번호에서 직접 입력 버튼 다 빼고 회색으로 채우지도 말고"): [직접 입력] 체크를 없앴다.
+// 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크를 없앴다.
 // 표시 여부(manufactured_enabled·lot_enabled)는 값으로 정한다 — 값이 있으면 라벨에 표시, 비워 두면 표시하지 않음(로트는 생략 조건 확인, label_output.lot_omission_problem).
 // 예전 저장본의 "체크 켬 + 빈 값"·"체크 끔 + 값 남음"도 화면에 보이는 값 기준으로 맞춘다(화면에 없는 값이 인쇄되거나, 끌 수 없는 빈 필수 칸이 남지 않게).
 export function with_entry_flags(input:ProductionInput):ProductionInput {

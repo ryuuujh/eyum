@@ -24,7 +24,7 @@ test('팝업은 걸러진 사유만 그리고, AI 재번역 제목은 "AI 재번
   assert.ok(!sheet.includes('AI 역번역 ({ai.uncertain'));
 });
 
-// 2026-12-12(담당자 질문 "원재료 확인 필요사항에 이것도 들어가야 하는 것 아니야?" — SFA 라벨 가이드 원재료 표시 단계별 안내)
+// 2026-12-12(담당자 질문 — SFA 라벨 가이드 원재료 표시 단계별 안내)
 import { output_checks } from '../services/output_checks.ts';
 import { basis_links } from '../services/basis_links.ts';
 test('SG 원재료 확인에 무게 순서·이름(첨가물 화학명/INS·First Schedule 일반 명칭) 확인이 있고 FR에는 없다', () => {
@@ -44,7 +44,7 @@ test('SG 원재료 확인에 무게 순서·이름(첨가물 화학명/INS·Firs
   ]);
 });
 
-// 2026-12-12(담당자 결정 "ㅇㅇ 추가해. 그리고 싱가포르 라벨에서 순중량 표기 Net weight: 로 바꿔")
+// 2026-12-12(담당자 결정)
 import { generate_draft } from '../services/label_generator.ts';
 test('FR 원재료 확인에도 무게 순서·첨가물 기능명+이름/E 번호 확인이 있다(SG와 같은 취지)', () => {
   const fr = output_checks('fr', 'unit', { sg_nutrition_held: false });
@@ -78,7 +78,7 @@ test('SG 내용량 줄 제목은 "Net weight"(액체 mL·L는 "Net volume"), FR�
   assert.equal(title(liquid, 'fr', 'unit'), 'Quantité nette');
 });
 
-// 2026-12-12(담당자 요청 "설명이 조금 이상하지 않아? … 근거에 2026-1-30부터 이런건 안적어도 될듯")
+// 2026-12-12(담당자 요청)
 test('제품명 확인은 개조식(~기재)으로, 설명·note는 " · "마다 줄바꿈, 근거·LOT 안내에 시행일 문구 없음', () => {
   const by = (c) => output_checks(c, 'unit', { sg_nutrition_held: false }).find(x => x.id === 'food_name').label;
   assert.equal(by('sg'), '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재');
@@ -96,7 +96,7 @@ test('제품명 확인은 개조식(~기재)으로, 설명·note는 " · "마다
   assert.ok(!form.includes('2026-01-30부터 의무'));
 });
 
-// 2026-12-12(담당자 요청 "최대한 뭐뭐임. 이렇게 말고 개조식 보고체로 깔끔하게. 업무용 대시보드"): 모든 확인 설명·note에 서술형 어미("~임·~함·~음", "→", "—" 이음) 없음
+// 2026-12-12(담당자 요청): 모든 확인 설명·note에 서술형 어미("~임·~함·~음", "→", "—" 이음) 없음
 test('모든 확인 설명·note는 개조식(서술형 어미·화살표 이음 없음)', () => {
   const all = [];
   for (const c of ['fr', 'sg']) for (const k of ['unit', 'outer']) all.push(...output_checks(c, k, { sg_nutrition_held: true, empty_conditional: ['instructions', 'storage'], frozen: true }));

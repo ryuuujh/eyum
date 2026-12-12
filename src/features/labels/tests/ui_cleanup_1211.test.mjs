@@ -126,7 +126,7 @@ test('ⓘ 안내: 커서 모양 그대로(기본 화살표), 안내 상자는 �
  assert.ok(src('components/fit_tip.ts').includes('over = r.right - (document.documentElement.clientWidth - 8)'));
 });
 
-// 2026-12-11(담당자 요청 "국산 툴팁 가로 스크롤도 고쳐"): 숨은 툴팁은 자리를 차지하지 않고(display: none), 보일 때 화면 밖이면 왼쪽으로 당김.
+// 2026-12-11(담당자 요청): 숨은 툴팁은 자리를 차지하지 않고(display: none), 보일 때 화면 밖이면 왼쪽으로 당김.
 test('미리보기 툴팁: 숨김은 display: none(가로 스크롤 없음), 400ms 지연은 animation, 미리보기에도 넘침 보정',()=>{
  assert.ok(/\.tip \{ visibility: hidden; opacity: 0; display: none;/.test(css),'숨은 툴팁은 자리를 차지하지 않음');
  for (const sel of ['.term:hover .tip, .term:focus-visible .tip','.part:hover > .tip, .part:focus-visible > .tip','.hint:hover .tip, .hint:focus-within .tip'])
@@ -148,7 +148,7 @@ test('로트 ⓘ 문구 정리 · Triman·스티커·80 cm² 확인 삭제', ()=
   assert.ok(!law.includes("label: '프랑스 환경법"),'법령 목록에서 Triman 뺌');
 });
 
-// 2026-12-11(담당자 요청 "분리 출력 면적 클릭했을 때 밑으로 빠지게 하지 말고 나란히 … A B 라고만 … 라벨 부착 면적 숫자 입력창 가로폭 조금만 줄여").
+// 2026-12-11(담당자 요청).
 test('분리 출력 이름은 A·B만 · 면적 칸 폭 3.25rem(좌우 여백 8px)', ()=>{
   const ws=src('components/label_workspace.tsx'),css=readFileSync(new URL('../../../app/labels/labels.module.css',import.meta.url),'utf8');
   assert.ok(ws.includes("<span title={part==='info'?'A 제품 정보':'B 영양정보'}>{tag}</span>")&&!ws.includes("name=part==='info'?'A 제품 정보'"));
@@ -156,7 +156,7 @@ test('분리 출력 이름은 A·B만 · 면적 칸 폭 3.25rem(좌우 여백 8p
   assert.ok(css.includes('.area_input { width: 3.25rem;')&&css.includes('.workspace input.area_input { padding-left: 8px; padding-right: 8px; }'));
 });
 
-// 2026-12-11(담당자 요청 "제품 한개 선택하면 그 제품의 라벨 첫 화면 그리고 제품 두개 이상이면 그냥 그중에 처음거"): 제품 미선택 화면 없이 첫 제품을 바로 연다.
+// 2026-12-11(담당자 요청): 제품 미선택 화면 없이 첫 제품을 바로 연다.
 test('처음 들어오면 첫 제품을 바로 연다(HOME 이어서 링크는 그 작업을 기다림), 시작 카드 없음',()=>{
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("const resume_pending=Boolean(work_key)&&!resume_notice&&(account.mode==='checking'||Boolean(work_repo));"));
@@ -166,9 +166,9 @@ test('처음 들어오면 첫 제품을 바로 연다(HOME 이어서 링크는 �
  assert.ok(ws.includes('<span role="status" className={styles.muted}>{status_text}</span>'));
 });
 
-// 2026-12-11(담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄.
+// 2026-12-11(담당자 요청): 제품 탭·포장 구분·[내보내기] 줄.
 test('상단 줄: 포장 구분은 회색 바탕 위 흰 선택, 내보내기는 같은 높이 버튼(화살표 아이콘), 탭 밑줄은 줄 아래 선에',()=>{
- // 2026-12-12(담당자 요청 "UI 좀 깔끔하고 예쁘게"): 포장 구분 30px 버튼 + 바탕 여백 2px×2 = 34px, 내보내기 34px(채운 기본 버튼)
+ // 2026-12-12(담당자 요청): 포장 구분 30px 버튼 + 바탕 여백 2px×2 = 34px, 내보내기 34px(채운 기본 버튼)
  assert.ok(css.includes('.segment { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px;'));
  assert.ok(css.includes('.segment button { height: 1.875rem;'));
  assert.ok(css.includes('.segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_text);'));

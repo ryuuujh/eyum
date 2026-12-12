@@ -39,7 +39,7 @@ test('체크 끔: 직접 입력한 기한을 자동 계산·다시 채우기가 
  // 다시 체크하면 자동 계산으로 돌아간다
  assert.deepEqual(with_auto_expiry({...off,manufactured_enabled:true},'12개월').expiry_at,{value:'2026-12-31',confirmed:true});
 });
-// 2026-12-12(담당자 결정 "제조일을 입력해도 라벨에는 넣지 마. 그냥 기한 자동계산용"): 제조일 값·사유는 항상 없음, 날짜 순서 검사는 기한 줄에 남음
+// 2026-12-12(담당자 결정): 제조일 값·사유는 항상 없음, 날짜 순서 검사는 기한 줄에 남음
 test('출력 검토: 제조일은 입력 여부와 관계없이 라벨 값·사유가 없고, 기한은 정상 표시, 제조일 > 기한이면 기한 보류',()=>{
  const p=product();
  const off=review_production(p,'fr','unit',base({manufactured_enabled:false,manufactured_at:entry('2026-01-01'),expiry_at:entry('2027-03-15')}));

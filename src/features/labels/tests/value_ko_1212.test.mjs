@@ -1,6 +1,6 @@
 // 2026-12-12 유정현 안내(제품 관리 PR #60): /api/products/[code]?for=라벨 의 cooking_en·caution_en 줄에 value_ko(한국어 값)가 생김.
 //  - 원문이 한국어면 원문 그대로, 영어면 제품 담당자 확인 뒤 만든 한국어 번역, 번역 전이면 null. 원문을 영어로 가정하지 않음.
-//  - 담당자 결정 "value_ko 기준": 영어 원문을 번역해야 할 때(FR 등)는 value_ko를 번역 원문으로 보낸다. SG 영어 원문은 그대로 쓰고 value_ko는 한국어 뜻으로만.
+//  - 담당자 결정: 영어 원문을 번역해야 할 때(FR 등)는 value_ko를 번역 원문으로 보낸다. SG 영어 원문은 그대로 쓰고 value_ko는 한국어 뜻으로만.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';

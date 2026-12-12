@@ -3,13 +3,13 @@
 .workspace { display: grid; gap: var(--space_4); min-width: 0; margin-top: calc(var(--space_6) * -1); }
 .card { min-width: 0; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: var(--space_4) var(--space_5); box-shadow: var(--shadow_card); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_2); margin-bottom: var(--space_3); }
-/* 2026-12-12(담당자 요청 "UI 좀 깔끔하고 예쁘게"): 포장 구분·내보내기를 같은 높이(34px)의 작은 컨트롤로 낮추고, 내보내기는 채운 기본 버튼 하나로 */
+/* 2026-12-12(담당자 요청): 포장 구분·내보내기를 같은 높이(34px)의 작은 컨트롤로 낮추고, 내보내기는 채운 기본 버튼 하나로 */
 .segment { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgb(15 23 42 / .055); }
 .segment button { height: 1.875rem; padding: 0 .8rem; border: 0; border-radius: 6px; background: transparent; color: var(--color_muted); font: inherit; font-size: .8125rem; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, box-shadow .12s; }
 .segment button:hover:not([aria-pressed="true"]):not(:disabled) { color: var(--color_text); }
 .segment button[aria-pressed="true"] { background: var(--color_surface); color: var(--color_text); box-shadow: 0 1px 2px rgb(15 23 42 / .1), 0 0 0 .5px rgb(15 23 42 / .06); }
 .segment button:focus-visible, .export_btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--color_primary); outline-offset: 2px; }
-/* 2026-12-11(최유진, 담당자 요청 "이거 UI 좀 깔끔하게"): 제품 탭·포장 구분·[내보내기] 줄. 포장 구분은 회색 바탕 위 흰 알약(선택), [내보내기]는 포장 구분과 같은 높이(2.4375rem)의 얇은 테두리 버튼, 제품 탭은 줄 아래 선에 밑줄이 붙는다. */
+/* 2026-12-11(최유진, 담당자 요청): 제품 탭·포장 구분·[내보내기] 줄. 포장 구분은 회색 바탕 위 흰 알약(선택), [내보내기]는 포장 구분과 같은 높이(2.4375rem)의 얇은 테두리 버튼, 제품 탭은 줄 아래 선에 밑줄이 붙는다. */
 .export_btn { display: inline-flex; align-items: center; gap: .3rem; height: 2.125rem; padding: 0 .7rem 0 .85rem; border: 0; border-radius: 8px; background: var(--color_primary); color: #fff; font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; transition: background .12s; }
 .export_btn:hover:not(:disabled) { background: #134b3b; }
 .export_btn:disabled { background: rgb(15 23 42 / .07); color: var(--color_muted); cursor: not-allowed; }
@@ -64,7 +64,7 @@
 .workspace .reg_box .checked_fold > summary { font-weight: 700; }
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space_4); align-items: start; }
 .left { display: grid; gap: var(--space_4); min-width: 0; }
-/* 2026-12-11(최유진, 담당자 요청 "미리보기 안에서 스크롤되는 거 다 고쳐, 그냥 쭉 나오게"): 오른쪽 칸을 화면 높이로 자르고 안에서 스크롤하던 sticky·max-height·overflow를 없앴다. 페이지 스크롤 하나로 끝까지 본다. */
+/* 2026-12-11(최유진, 담당자 요청): 오른쪽 칸을 화면 높이로 자르고 안에서 스크롤하던 sticky·max-height·overflow를 없앴다. 페이지 스크롤 하나로 끝까지 본다. */
 .right { min-width: 0; }
 @media (max-width: 1100px) {
   .split { grid-template-columns: minmax(0, 1fr); }
@@ -94,13 +94,13 @@
 .sheet_nutrition th, .sheet_nutrition td { padding: 2px 0; border-bottom: 1px solid #ccc; text-align: left; font-weight: 400; }
 .sheet_nutrition td { text-align: right; }
 .sheet_basis { font-size: var(--text_label); }
-/* 2026-12-12(담당자 요청 "1 고 2 같이 3 ㄱㄱ", HPB 영양표시 가이드 그림 1): 숫자 열 머리글 "Per 100 g"(오른쪽 정렬·굵게), 하위 항목(포화지방·당류)은 들여쓰기. */
+/* 2026-12-12(담당자 요청, HPB 영양표시 가이드 그림 1): 숫자 열 머리글 "Per 100 g"(오른쪽 정렬·굵게), 하위 항목(포화지방·당류)은 들여쓰기. */
 .sheet_nutrition thead th { text-align: right; font-weight: 700; border-bottom: 1px solid #222; }
 .sheet_nutrition thead td { border-bottom: 1px solid #222; }
 .sheet_nutrition th.nut_sub { padding-left: 1em; }
 .sheet_review_tag { margin-left: var(--space_1); padding: 0 .4rem; border-radius: 999px; background: #fdf3dc; color: #8a5a00; font-size: .75rem; }
 .sheet_pending { color: #8a5a00; }
-/* 2026-12-12(담당자 요청 "커서 갖다댔을 때 ? 표시 뜨게 하는 거 하지 말라고"): 점선 밑줄 낱말·ⓘ에 쓰던 도움말 커서(물음표 모양)를 모두 뺐다(설명은 그대로 뜬다) */
+/* 2026-12-12(담당자 요청): 점선 밑줄 낱말·ⓘ에 쓰던 도움말 커서(물음표 모양)를 모두 뺐다(설명은 그대로 뜬다) */
 .term { position: relative; border-bottom: 1px dotted #555; }
 .term:focus { outline: 2px solid var(--color_primary); outline-offset: 1px; }
 .tip { visibility: hidden; opacity: 0; display: none; position: absolute; top: 100%; left: 0; z-index: 5; min-width: 10rem; max-width: min(22rem, 80vw); margin-top: 4px; padding: .4rem .6rem; border-radius: 6px; background: #1f2937; color: #fff; font-size: var(--text_label); font-weight: 400; line-height: 1.4; white-space: pre-line; }
@@ -113,7 +113,7 @@
 .hint { position: relative; }
 .hint:hover .tip, .hint:focus-within .tip { display: block; visibility: visible; opacity: 1; animation: tip_in .12s ease 400ms backwards; }
 .term[data-editing] .tip { visibility: hidden; opacity: 0; display: none; animation: none; }
-/* 2026-12-11(최유진, 담당자 요청 "국산 툴팁 가로 스크롤도 고쳐"): 숨은 툴팁도 visibility만 숨기면 자리를 차지해, 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 페이지를 가로로 넓혔다.
+/* 2026-12-11(최유진, 담당자 요청): 숨은 툴팁도 visibility만 숨기면 자리를 차지해, 미리보기 오른쪽 끝 툴팁(원재료 "국산" 등)이 페이지를 가로로 넓혔다.
    숨김은 display: none으로 바꾸고, 400ms 뒤 나타나는 효과는 transition 대신 animation(지연 동안 from 상태 유지)으로 둔다. 보일 때 화면 밖으로 넘치면 fit_tip.ts가 왼쪽으로 당긴다. */
 @keyframes tip_in { from { visibility: hidden; opacity: 0; } }
 .term_editable { cursor: pointer; border-radius: 2px; }
@@ -153,7 +153,7 @@
 .works_open:hover:not(:disabled) { border-color: var(--color_primary); }
 .visually_hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .right > .sheet, .right > .empty_sheet { margin-top: 0; }
-/* 2026-12-12(담당자 요청 "이 칸들의 높이를 맞춰 … 일직선 안에"): 라벨 미리보기 테두리 윗선을 왼쪽 입력 카드 윗선과 같은 높이에.
+/* 2026-12-12(담당자 요청): 라벨 미리보기 테두리 윗선을 왼쪽 입력 카드 윗선과 같은 높이에.
    미리보기는 #label_print_source > .sheet_wrap > .sheet 안에 있어 위 규칙이 닿지 않았다(margin-top 12px만큼 내려가 있었음).
    위에 안내 문단(p)이 있을 때만 그 아래 간격을 둔다. */
 .right .sheet_wrap > .sheet { margin-top: 0; }
@@ -180,8 +180,8 @@
 .checked_field { width: 9.5rem; align-content: start; }
 /* 12/9: 제조일·로트는 기본이 "입력 안 함"이라 체크 전에는 회색으로 잠근다. */
 .area_part_row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 400; font-size: var(--text_label); }
-/* 2026-12-11(최유진, 담당자 요청 "분리 출력 면적 토글로 … AB를 위아래로 두지 말고 나란히"): A·B 면적 칸을 한 줄에 나란히(좁으면 줄바꿈), 제목 옆 켜고 끄는 스위치. */
-/* 2026-12-11(담당자 요청 "라벨 부착 면적이랑 분리 출력 면적 사이 여백 늘려"): 두 칸 사이 가로 여백 .75rem → 1.5rem(줄 사이는 그대로). */
+/* 2026-12-11(최유진, 담당자 요청): A·B 면적 칸을 한 줄에 나란히(좁으면 줄바꿈), 제목 옆 켜고 끄는 스위치. */
+/* 2026-12-11(담당자 요청): 두 칸 사이 가로 여백 .75rem → 1.5rem(줄 사이는 그대로). */
 .area_group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3) var(--space_6); }
 .area_parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_1) var(--space_3); }
 .split_switch { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; cursor: pointer; }
@@ -200,7 +200,7 @@
 .area_inputs { display: inline-flex; align-items: center; gap: var(--space_1); }
 .area_input { width: 3.25rem; min-height: 2.375rem; padding: 0 .6rem; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); font: inherit; font-weight: 400; }
 .area_input:focus { border-color: var(--color_primary); outline: none; }
-/* 2026-12-11(최유진, 담당자 요청 "이런 입력창 UI를 다른 탭이랑 똑같이 통일"): 라벨 탭은 공통 모양(ui.module.css의 .scope) 밖이라
+/* 2026-12-11(최유진, 담당자 요청): 라벨 탭은 공통 모양(ui.module.css의 .scope) 밖이라
    ui.input의 테두리 종류가 브라우저 기본(inset)으로 남아 위·왼쪽은 어둡고 아래·오른쪽은 밝은 입체 테두리로 보였다.
    CI/PL 화면 입력칸(cipl.module.css .input·.missing, 읽기만 함)과 같은 값으로 라벨 탭 글 입력칸·글 상자를 맞춘다(체크박스·라디오 제외). */
 .workspace :is(input:not([type=checkbox],[type=radio],[type=file]),textarea) { box-sizing: border-box; border: 1px solid var(--color_border); border-radius: var(--radius_control); padding: 7px 10px; background: #fff; font: inherit; font-size: 14px; font-weight: 400; color: var(--color_text); box-shadow: none; }
@@ -212,7 +212,7 @@
 /* 빈 필수 칸 = CI/PL .missing과 같은 빨간 테두리·연한 빨간 바탕 */
 .workspace .missing_input { border-color: #c62f2f !important; background: #fdeaea !important; }
 .workspace .missing_group { border-color: #c62f2f; }
-/* 2026-12-11(최유진, 담당자 요청 "라벨 부착 면적에 숫자 입력창 가로폭 조금만 줄여"): 면적 칸(라벨 부착·A·B)은 폭 3.25rem·좌우 여백 8px(숫자 4자리까지 보임). 위 공통 여백(10px)보다 뒤에 둔다. */
+/* 2026-12-11(최유진, 담당자 요청): 면적 칸(라벨 부착·A·B)은 폭 3.25rem·좌우 여백 8px(숫자 4자리까지 보임). 위 공통 여백(10px)보다 뒤에 둔다. */
 .workspace input.area_input { padding-left: 8px; padding-right: 8px; }
 .detail > button { justify-self: start; }
 /* 12/3 PM: PDF 내보내기(인쇄)에서는 화면용 한국어 뜻 점선 밑줄을 뺀다. */
@@ -246,7 +246,7 @@
 .check_popup_desc { display: block; }
 /* 2026-12-12: 설명은 " · " 조각마다 한 줄씩 */
 .check_line { display: block; }
-/* 2026-12-12(담당자 요청 "제목과 구분되게 설명에는 • 이런 표시를 붙여줘"): 확인 항목 설명 줄마다 글머리표, 줄이 넘어가면 글머리표 뒤에 맞춰 들여쓰기. 회색 note에는 붙이지 않는다. */
+/* 2026-12-12(담당자 요청): 확인 항목 설명 줄마다 글머리표, 줄이 넘어가면 글머리표 뒤에 맞춰 들여쓰기. 회색 note에는 붙이지 않는다. */
 .check_popup_desc > .check_line { position: relative; padding-left: .9em; }
 .check_popup_desc > .check_line::before { content: '•'; position: absolute; left: .1em; }
 /* 2026-12-12: 근거는 제목 옆 [출처↗] → 누르면 아래에 출처 목록(누르면 공식 원문 새 탭) */
@@ -267,7 +267,7 @@
 .check_basis a:hover, .check_basis a:focus-visible { color: var(--color_primary); text-decoration-style: solid; text-decoration-color: currentColor; }
 /* 왼쪽 출력 전 확인: 한 줄 = 짧은 제목 + ⓘ(설명·근거) */
 .check_row { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
-/* 2026-12-11(최유진, 담당자 요청 "가독성 좋게 가로로 길게 바꿔. 그리고 정보 탭 커서 올릴 때 커서 모양 바꾸지마"):
+/* 2026-12-11(최유진, 담당자 요청):
    ⓘ 위에서도 기본 화살표 커서(물음표 커서 없음), 안내 상자는 글 길이만큼 가로로 넓게(최대 34rem·화면 폭 안). */
 .workspace .info_mark { color: var(--color_muted); font-size: var(--text_label); cursor: default; }
 .info_mark .tip { left: 0; right: auto; width: max-content; min-width: 0; max-width: min(34rem, calc(100vw - 2rem)); white-space: pre-line; }
@@ -284,7 +284,7 @@
 
 /* 2026-12-11(최유진): [입력 초기화]는 입력 카드 맨 아래 오른쪽. */
 .card_foot { display: flex; justify-content: flex-end; margin-top: var(--space_3); }
-/* 2026-12-11(최유진, 담당자 요청 "저장할 때 확인 담당자 창이 뜨게"): [저장] → 확인 담당자 창(모달 dialog). */
+/* 2026-12-11(최유진, 담당자 요청): [저장] → 확인 담당자 창(모달 dialog). */
 .reviewer_dialog { width: min(22rem, calc(100vw - 2rem)); padding: var(--space_4, 1.25rem); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); color: var(--color_text); box-shadow: 0 10px 28px rgb(0 0 0 / .18); }
 .reviewer_dialog::backdrop { background: rgb(0 0 0 / .35); }
 .reviewer_dialog form { display: grid; gap: var(--space_3); }

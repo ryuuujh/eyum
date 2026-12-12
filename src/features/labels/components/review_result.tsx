@@ -10,7 +10,7 @@ import styles from '../../../app/labels/labels.module.css';
 type Result = ReturnType<typeof label_review_result>;
 
 // 2026-12-10 최유진(3단계): 담당자 공식 원문 확인 기록(LawConfirmPanel)이 여기 있었다.
-// 2026-12-11(최유진, 담당자 요청 "법령 확인 기록은 일단 빼"): 화면에서 뺐다(law_confirm.ts 서비스·DB 이관 파일은 남김, actual_print_gate 조건에서도 뺌).
+// 2026-12-11(최유진, 담당자 요청): 화면에서 뺐다(law_confirm.ts 서비스·DB 이관 파일은 남김, actual_print_gate 조건에서도 뺌).
 
 // 12/4 박진혁: 알레르기·교차접촉 상세. 제품 관리 등록값 + AI 후보를 원재료 경로·근거·확인 상태와 함께 보여 준다(allergen_summary).
 // 직접 함유와 교차접촉을 나누고, 원재료 미확인·AI 불확실·미등록은 '확인 필요'로 둔다. AI 미발견은 없음이 아니다. 국가 목록은 잠정 분류.

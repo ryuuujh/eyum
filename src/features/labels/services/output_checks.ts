@@ -19,7 +19,7 @@ export type OutputCheck = { id: OutputCheckId; title: string; label: string; bas
 // gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(gluten·글루텐·"GF")가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
 // sg_nip_duty_none = 담당자가 SG 영양정보 패널 "표시 의무 없음"을 골랐음 → 이때만 "영양정보 패널 빼기" 확인을 보인다.
 export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean };
-// 2026-12-12(담당자 질문 "또떡GF가 글루텐 프리인데 주의사항으로 넣어야하는거 아니야?"): "GF" 같은 약어도 글루텐 프리 표시로 본다.
+// 2026-12-12(담당자 질문): "GF" 같은 약어도 글루텐 프리 표시로 본다.
 export function gluten_free_claim(names: unknown[]): boolean {
   return names.some(n => typeof n === 'string' && /gluten|글루텐|\bGF\b/i.test(n));
 }
@@ -35,7 +35,7 @@ const na_checks = (country: LabelCountry, pack: LabelPack): { key: string; check
     label: country === 'fr'
       ? '조리·사용 방법 없이도 적절히 사용 가능한 식품 · 체크 시 빈 조리 방법 줄 라벨에서 제외'
       : '잘못 조리·사용·취급해도 안전성·적합성 문제 없는 식품 · 체크 시 빈 조리 방법 줄 라벨에서 제외',
-    // 2026-12-12(담당자 요청 "다른 확인 항목도 예시 넣어줘"): 예시는 note(근거 아래 작은 글씨)에 둔다.
+    // 2026-12-12(담당자 요청): 예시는 note(근거 아래 작은 글씨)에 둔다.
     note: country === 'fr'
       ? '해당 없음 예: 바로 먹는 과자·음료 · 조리 방법 필요 예: 떡볶이 떡·냉동 떡볶이("Faire cuire 5 minutes dans l’eau bouillante.")'
       : '해당 없음 예: 바로 먹는 과자·음료 · 조리 방법 필요 예: 떡볶이 떡·냉동 떡볶이("Boil for 5 minutes before serving.")',
@@ -55,10 +55,10 @@ export function omitted_conditional_keys(country: LabelCountry, pack: LabelPack,
   return na_checks(country, pack).filter(n => keys.includes(n.key) && state?.[n.check.id] === true && (rows ?? []).some(r => r.key === n.key && !r.text.trim())).map(n => n.key);
 }
 
-// 원재료 순서·이름 확인. 2026-12-12(담당자 요청 "체크리스트 참고해서 배치 … 수정"): SFA 라벨 가이드 체크리스트 Step 2 순서(2(i) 원재료 순서 → 복합 원재료·넣은 물 → 첨가물)에 맞춰
+// 원재료 순서·이름 확인. 2026-12-12(담당자 요청): SFA 라벨 가이드 체크리스트 Step 2 순서(2(i) 원재료 순서 → 복합 원재료·넣은 물 → 첨가물)에 맞춰
 // 원재료 줄 [확인]의 맨 앞에 둔다(FR도 같은 순서).
-// 2026-12-12(담당자 결정 "ㅇㅇ 추가해" — SG 원재료 순서·이름 확인과 같은 취지의 FR 확인): 제18조(무게 순서), 부속서 VII Part A(넣은 물·5% 이하 생략)·B(범주명)·C(첨가물 기능명 + 이름 또는 E 번호).
-// 2026-12-12(담당자 질문 "원재료 확인 필요사항에 이것도 들어가야 하는 것 아니야?" — SFA 라벨 가이드 원재료 표시 단계별 안내):
+// 2026-12-12(담당자 결정 — SG 원재료 순서·이름 확인과 같은 취지의 FR 확인): 제18조(무게 순서), 부속서 VII Part A(넣은 물·5% 이하 생략)·B(범주명)·C(첨가물 기능명 + 이름 또는 E 번호).
+// 2026-12-12(담당자 질문 — SFA 라벨 가이드 원재료 표시 단계별 안내):
 // ① 물·첨가물 포함 무게 많은 순서 ② 복합 원재료 하위 원재료(compound_ingredients) ③ 실제 이름·허용 일반 명칭(First Schedule)·첨가물 화학명/INS ④ 알레르기(알레르기 줄).
 // ②·④와 넣은 물은 이미 있어 ①·③만 더했다. 등록 순서가 실제 투입 무게 순서인지, 첨가물을 어떤 이름으로 적었는지는 자료로 판정할 수 없어 담당자가 확인한다.
 function ingredient_names_check(country: LabelCountry): OutputCheck {
@@ -82,8 +82,7 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
       ? '표기 예: "Gochujang (sirop de glucose, piment rouge en poudre, riz, sel)" · 하위 원재료 생략 가능: (a) EU 법령이 구성을 정한 복합 원재료로 완제품의 2% 미만 · (b) 향신료·허브 혼합물로 완제품의 2% 미만 · (c) 원재료 목록이 필요 없는 식품 · 첨가물·알레르기는 생략 불가'
       : '표기 예: "Gochujang (glucose syrup, red pepper powder, rice, salt)"',
     basis: country === 'fr' ? 'EU 1169/2011 제18조 · 부속서 VII Part E' : '싱가포르 식품규정 5(4)(b)(v)' });
-  // 2026-12-12(담당자 질문 "NUTRITION INFORMATION 100 g 이거 이제 필수야? 왜 빼는거 없어" → "의무 대상이 아니더라도 안뺼수있잖아" →
-  // "선택이 아니라 그냥 확인?으로 두고 표시 의무 없음 하고 빼기는 다른 체크 넣어"): SG 패널은 강조 표시 등이 있을 때만 의무(8A·184C).
+  // 2026-12-12(담당자 결정: 표시 의무 여부는 확인 항목으로 두고, 패널 빼기는 별도 체크): SG 패널은 강조 표시 등이 있을 때만 의무(8A·184C).
   //  ① 표시 의무 여부(필수 묶음, 줄 옆 [확인]): "표시 의무 없음" / "표시 의무 있음" 중 하나를 고른다.
   //  ② 영양정보 패널 빼기(별도 체크): "표시 의무 없음"을 골랐을 때만 보인다. 의무가 없어도 넣어 둘 수 있어 체크하지 않아도 끝난 상태(quiet).
   //     수치를 낼 수 없으면(보류) 넣을 수 없으므로 필수 — 제품 관리 영양 자료를 보완하면 보류가 풀려 선택으로 돌아간다.
@@ -101,7 +100,7 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
   // 2026-12-12(담당자 확인): 기한 줄은 대상 여부와 관계없이 항상 표시(필수 입력)한다. 이 확인은 글자 높이 3 mm 대상인지만 본다 — 체크해도 기한 줄은 빠지지 않는다.
   if (country === 'sg') out.push({ id: 'sg_date_mark', title: '기한 글자 높이 3 mm 대상 여부', required: true,
     label: 'Second Schedule 대상 식품이면 글자 높이 3 mm 이상',
-    // 2026-12-12(담당자 요청 "기한 표시 대상 식품이 예시가 뭔지도 좀 알려줘"): SSO 식품규정 Second Schedule(19종, 2026-12-12 원문 확인)의 주요 항목.
+    // 2026-12-12(담당자 요청): SSO 식품규정 Second Schedule(19종, 2026-12-12 원문 확인)의 주요 항목.
     // 8번 "냉장 온도로 보관해야 내구 기간이 유지되는 식품"에 냉장 유통 떡·소스가 들어간다(냉동·상온 식품은 목록에 없음).
     note: '대상 예: 냉장 보관이 필요한 식품(손질 과일·채소, 냉장 유통 떡·소스 등) · 두부류(유부 주머니·건두부 막대 제외) · 살균 우유·발효유·요구르트·크림·액상 유제품 · 살균·비타민 첨가 과일·채소 주스 · 밀가루·식용유·마요네즈·샐러드드레싱 · 초콜릿류·시리얼(캔 제외)·건포도·영유아 식품 · 목록에 없는 식품(냉동식품·상온 떡 등)은 대상 아님',
     basis: '싱가포르 식품규정 10(4) · Second Schedule' });
@@ -125,7 +124,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 제품명: 실제 프랑스 수입 라벨은 상표·고유 이름 옆에 설명형 명칭("Préparation alimentaire à base de blé tendre")을 둔다.
   out.push({ id: 'food_name', title: '제품명 = 식품의 실체를 알 수 있는 명칭', required: true,
     label: country === 'fr'
-      // 2026-12-12(담당자 요청 "최대한 뭐뭐임. 이렇게 말고 개조식 보고체로 깔끔하게. 업무용 대시보드"): 모든 확인 설명을 개조식(~기재·~확인·~제외)으로. 화면은 " · "마다 줄을 바꾼다(label_sheet CheckPopup).
+      // 2026-12-12(담당자 요청): 모든 확인 설명을 개조식(~기재·~확인·~제외)으로. 화면은 " · "마다 줄을 바꾼다(label_sheet CheckPopup).
       ? '법정·관용 명칭 또는 설명형 명칭으로 기재(예: "Gâteaux de riz à la sauce pimentée") · 상표·브랜드·고유 이름(예: Tteokbokki)만 있으면 설명형 명칭 추가 기재 · 냉동·건조 등 상태 누락 시 오해 소지가 있으면 명칭에 상태 기재'
       : '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재',
     note: country === 'fr'
@@ -137,12 +136,12 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
     label: '라벨·포장에 금지 표현 없음 확인 · 질병 예방·완화·치료, 치료·예방 효과 암시 표현 불가 · 먹으면 건강·체력이 좋아진다는 암시 표현 불가 · 다른 식품·허가 원료가 위험하다는 암시 표현 불가 · 허가되지 않은 첨가물·금지 물질 무첨가 강조 불가 · 의학적 조언으로 읽힐 표현 불가',
     note: '금지 예: "Boosts immunity", "Good for diabetes", "Detox", "No borax" · 예외: Fourteenth Schedule 허용 강조 표시, 식물 스테롤·베타글루칸 지정 문구(규정 9A·9B)',
     basis: '싱가포르 식품규정 9 · 9A · 9B' });
-  // 2026-12-12(담당자 결정 "넣기" — SG 금지 표현 확인과 같은 취지): EU 1169/2011 제7조 제1·3항 원문 확인(EUR-Lex art_7). 영양·건강 강조는 규칙 1924/2006.
+  // 2026-12-12(담당자 결정 — SG 금지 표현 확인과 같은 취지): EU 1169/2011 제7조 제1·3항 원문 확인(EUR-Lex art_7). 영양·건강 강조는 규칙 1924/2006.
   if (country === 'fr') out.push({ id: 'fr_prohibited_claims', title: '금지 표현 없음', required: true,
     label: '라벨·포장에 금지 표현 없음 확인 · 질병 예방·치료·완화 효과 표현 불가 · 식품의 특성·성분·원산지·효과를 오인시키는 표현 불가 · 같은 종류 식품이 모두 가진 특성을 이 제품만의 특징처럼 강조 불가',
     note: '금지 예: "Prévient le diabète", "Guérit la fatigue", "Détox" · 영양·건강 강조 표시: 규칙 1924/2006 허가 문구만 사용 가능',
     basis: 'EU 1169/2011 제7조 제1·3항 · 규칙 1924/2006' });
-  // 2026-12-12(담당자 질문 "또떡GF가 글루텐 프리인데 주의사항으로 넣어야하는거 아니야?"): 제품명에 글루텐 프리 표시가 있을 때만.
+  // 2026-12-12(담당자 질문): 제품명에 글루텐 프리 표시가 있을 때만.
   // 원문 확인(2026-12-12): SSO 식품규정 250B(Part IV) · SFA 라벨 가이드 글루텐 프리·글루텐 저감 식품 / EUR-Lex 828/2014 부속서(영·불).
   // 글루텐 함량(20 mg/kg 이하)은 시험 성적서로만 알 수 있어 담당자가 확인한다.
   if (ctx.gluten_free_claim) out.push({ id: 'gluten_free_claim', title: '글루텐 프리 표시 요건', required: true,
@@ -151,7 +150,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       : '완제품 글루텐 20 mg/kg 이하 확인(시험 성적서 등) · 밀·보리·귀리·호밀 원료를 가공해 글루텐을 낮췄어도 원재료 줄에 해당 곡물 기재 · 본래 글루텐 없는 식품(쌀떡 등): "special dietary" 등 특수 식이 표현 사용 불가 · 다른 식품과 함께 포장 시 "gluten-free"를 해당 식품 이름 바로 앞이나 뒤에 기재',
     note: country === 'fr'
       ? '허용 문구는 "sans gluten"(20 mg/kg 이하)·"très faible teneur en gluten"(특수 가공 곡물 원료, 100 mg/kg 이하)뿐 · 표기 예: "Tteokbokki sans gluten – Gâteaux de riz à la sauce pimentée"'
-      // 2026-12-12(담당자 요청 "이것도" — 식품규정 250B(1) "gluten-free food" 정의 (a)·(b)): 정의를 note 맨 앞에.
+      // 2026-12-12(담당자 요청 — 식품규정 250B(1) "gluten-free food" 정의 (a)·(b)): 정의를 note 맨 앞에.
       : '글루텐 프리 정의: (a) 특정 곡물이 없고 글루텐 20 mg/kg 이하 · (b) 특정 곡물이 있으나 가공으로 글루텐 20 mg/kg 이하 · 제품명 "GF" 등 약어도 글루텐 프리 표시로 보고 같은 요건 확인 · 본래 글루텐 없는 식품 가능 문구: "this food is by its nature gluten-free" · 20 초과 100 mg/kg 이하(특정 곡물 가공품): "reduced gluten"만 가능 · 특정 곡물: 밀(듀럼·호라산·스펠트 등)·보리·귀리·호밀과 그 교배종·가공품',
     basis: country === 'fr' ? '규칙 828/2014 부속서' : '싱가포르 식품규정 250B · SFA 라벨 가이드(글루텐 프리·글루텐 저감 식품)' });
   if (country === 'fr') {
@@ -177,7 +176,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 2026-12-10(최유진, SFA 개정 브리핑 대조): SG는 2026-01-30부터 넣은 물도 원재료 목록에 적는다. 예외는 식품규정 5(4)(b)(iv) (A)~(D)뿐(SSO 현행본 원문 확인).
   // 넣은 물은 제품 관리 원재료 등록에 달려 있어 자료로 판정할 수 없으므로 담당자가 확인한다.
   if (country === 'sg') out.push({ id: 'sg_added_water', title: '넣은 물(added water) 표시', required: true,
-  // 2026-12-12(담당자 선택 "2로 해봐"): 원재료에 물이 없어도 항상 띄우되(앱은 제조 중 넣은 물을 자료로 알 수 없음) 설명은 한 줄로 줄이고, 생략 예외 (A)~(D)는 note로 옮겼다.
+  // 2026-12-12(담당자 선택: 안내안 2): 원재료에 물이 없어도 항상 띄우되(앱은 제조 중 넣은 물을 자료로 알 수 없음) 설명은 한 줄로 줄이고, 생략 예외 (A)~(D)는 note로 옮겼다.
     label: '제조 중 넣은 물: 원재료 줄에 물(water)을 투입 무게 순서로 기재 · 원재료 줄에 없으면 제품 관리 원재료에 등록 · 물을 넣지 않았거나 아래 생략 예외 해당 시 확인 후 체크',
     note: '생략 예외: (A) 물이 소금물·시럽·육수 등의 일부이고 그 원재료를 하위 원재료와 함께 기재 · (B) 제조 중 물 증발 · (C) 물이 완제품의 5% 미만(액체는 부피, 점성 식품은 무게) · (D) 건조 원재료를 말릴 때 뺀 만큼만 물로 복원 · 표기 예(쌀가루에 물을 넣어 찐 떡): "Rice flour, water, salt"',
     basis: '싱가포르 식품규정 5(4)(b)·(b)(iv) · SFA 개정 브리핑 자료 · SFA 라벨 가이드 (A)2(d)' });
@@ -208,7 +207,7 @@ export function output_check_problems(checks: OutputCheck[], state: Partial<Reco
 export const sg_nip_duty_none_only = (state: CheckState): boolean => state?.sg_nip_duty_none === true && state?.sg_nip_duty_yes !== true;
 export const sg_nip_omit = (state: CheckState): boolean => sg_nip_duty_none_only(state) && state?.sg_nip_not_required === true;
 // 묶음에서 하나를 고르면 같은 묶음의 다른 항목은 끈다(화면 라디오).
-// 2026-12-12(최유진, PR #59 재검토 유정현 "표시 의무 없음 → 빼기 체크 → 표시 의무 있음 → 다시 표시 의무 없음 … 다시 체크하지 않아도 영양정보 패널이 자동으로 사라집니다"):
+// 2026-12-12(최유진, PR #59 재검토 유정현):
 // 묶음 선택이 바뀌면 그 선택에 딸린 확인을 지운다 → 다시 "의무 없음"을 골라도 [빼기]는 새로 체크해야 패널이 빠진다.
 export const group_dependent_checks: Partial<Record<string, OutputCheckId[]>> = { sg_nip_duty: ['sg_nip_not_required'] };
 export function pick_output_check(checks: OutputCheck[], state: CheckState, id: OutputCheckId, on: boolean): Partial<Record<OutputCheckId, boolean>> {
@@ -218,9 +217,9 @@ export function pick_output_check(checks: OutputCheck[], state: CheckState, id: 
   if (c?.group && (state?.[id] === true) !== on) for (const d of group_dependent_checks[c.group] ?? []) next[d] = false;
   return next;
 }
-// 2026-12-11(최유진, 담당자 요청 "출력 전 확인이 너무 길다, 미리보기에 녹여"): 특정 라벨 줄의 문구를 보고 판단하는 확인은
+// 2026-12-11(최유진, 담당자 요청): 특정 라벨 줄의 문구를 보고 판단하는 확인은
 // 미리보기 그 줄 옆 [확인] 표시에서 체크한다.
-// 같은 날 담당자 요청("출력 전 확인 저거 그냥 빼 어차피 확인이라고 라벨 미리보기에 있잖아"): 왼쪽 "출력 전 확인" 목록을 없앴다 → 모든 확인이 미리보기 [확인]으로 간다.
+// 같은 날 담당자 요청: 왼쪽 "출력 전 확인" 목록을 없앴다 → 모든 확인이 미리보기 [확인]으로 간다.
 //  - "해당 없음"(조리·보관 방법)·SG 영양정보 패널 생략도 그 줄(패널) 옆 [확인]에 붙는다.
 //  - 체크해서 그 줄이 라벨에서 빠지면(또는 대상 줄이 아직 없으면) 제품명 줄 [확인]으로 옮겨 붙는다 → 다시 끌 수 있고 어느 확인도 화면에서 사라지지 않는다.
 //  - 미리보기를 쓸 수 없으면(sheet_keys = null: 저장 당시 화면·입력 상태 확인 불가) panel로 돌려준다. 이때 저장·출력은 다른 사유로 막혀 있고, 남은 필수 확인은 최종 저장 차단 사유로 보인다.

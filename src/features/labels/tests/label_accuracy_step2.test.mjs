@@ -37,7 +37,7 @@ test('출력 전 확인 목록: 두 나라 복합 원재료, SG 기한 글자 �
  const ids=(c,p,h=false)=>output_checks(c,p,{sg_nutrition_held:h}).filter(x=>!ref.has(x.id)).map(x=>`${x.id}${x.required?'':'?'}`);
  assert.deepEqual(ids('fr','unit'),['compound_ingredients']);
  assert.deepEqual(ids('fr','outer'),['compound_ingredients']);
- // 2026-12-12(담당자 요청 "선택이 아니라 그냥 확인?으로 두고 표시 의무 없음 하고 빼기는 다른 체크 넣어"): SG는 표시 의무 묶음(필수)이 늘 있고, 빼기는 "의무 없음"을 고른 뒤에만.
+ // 2026-12-12(담당자 요청): SG는 표시 의무 묶음(필수)이 늘 있고, 빼기는 "의무 없음"을 고른 뒤에만.
  assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark']);
  assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark']);
  for(const c of ['fr','sg'])for(const p of ['unit','outer']){const all=output_checks(c,p,{sg_nutrition_held:true,frozen:true}).map(x=>x.id);for(const gone of ['fr_triman','fr_small_pack','sticker_no_cover'])assert.ok(!all.includes(gone),`${c} ${p} ${gone}`);}

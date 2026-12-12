@@ -248,7 +248,7 @@ test('같은 사이트 확인: Origin 호스트와 요청 Host 비교(127.0.0.1�
  assert.equal(is_same_origin('null','127.0.0.1:3100'),false);
 });
 
-// 2026-12-11(최유진, 담당자 요청 "AI 번역 확인 필요는 발견되면 자동으로 번역에 반영돼 재번역"): 모의 응답으로만 검증(실제 OpenAI 호출 없음).
+// 2026-12-11(최유진, 담당자 요청): 모의 응답으로만 검증(실제 OpenAI 호출 없음).
 test('자동 재번역: 확인 필요 사항이 있으면 그 내용을 붙여 1회 다시 번역하고, 줄었을 때만 쓴다',async()=>{
  const {ai_findings,ai_retranslate_max}=await import('../server/ai_translate_core.ts');
  const p=demo(),req=build_ai_request(p,'fr');
@@ -285,7 +285,7 @@ test('자동 재번역 연결(소스 검사): 서버는 review_findings로만 �
  assert.ok(readFileSync(new URL('../services/ai_translation.ts',import.meta.url),'utf8').includes("ai_prompt_version = 'labels-ai-prompt-v8'"));
 });
 
-// 2026-12-12(담당자 지적 "또떡파우더가 tomato powder로 번역되면 어떡하냐"): 구성품 이름이 그 구성품의 원재료 이름으로 바뀌면 잡아서 원문 보존·확인 필요·자동 재번역 사유로 남긴다.
+// 2026-12-12(담당자 지적): 구성품 이름이 그 구성품의 원재료 이름으로 바뀌면 잡아서 원문 보존·확인 필요·자동 재번역 사유로 남긴다.
 test('구성품 이름을 원재료 이름으로 바꾼 AI 번역은 쓰지 않는다',()=>{
  const p=demo(),req=build_ai_request(p,'sg');
  const res=mock(req);const sauce=res.components.find(c=>c.ingredients.some(i=>i.name_text==='tomato powder'));

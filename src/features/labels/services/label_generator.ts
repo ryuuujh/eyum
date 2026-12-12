@@ -24,7 +24,7 @@ export function draft_key(product: MappedProduct, country: LabelCountry, pack: L
 export function source_signature(product: MappedProduct): string { return JSON.stringify(product.source); }
 const names = {
   product_name: ['Dénomination', 'Product name', '제품명'],
-  // 2026-12-12(담당자 요청 "싱가포르 라벨에서 순중량 표기 Net weight: 로 바꿔"): SG 줄 제목 Net quantity → Net weight. 액체(mL·L)는 아래에서 Net volume.
+  // 2026-12-12(담당자 요청): SG 줄 제목 Net quantity → Net weight. 액체(mL·L)는 아래에서 Net volume.
   net_weight: ['Quantité nette', 'Net weight', '내용량'],
   count: ['Nombre d’unités', 'Units per carton', '입수량'],
   unit_quantity: ['Quantité par unité', 'Net quantity per unit', '개별 내용량'],
@@ -82,7 +82,7 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
   const country_made = typeof product.manufacturing_country === 'string' && product.manufacturing_country.trim() ? product.manufacturing_country : null;
   const origin_reason = country_made ? `제품 관리 완제품 제조국(확인됨): ${country_made} · 제조국은 법적 원산지와 별개 · 원산지 확인 후 입력 필요` : '법적 원산지 확인 필요 · 제품 관리 제조국 미확인';
   for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) {
-    // 2026-12-12(담당자 결정 "ㅇㅇ" — 외박스에도 개별포장 조리 방법 자동 적용): 조리 방법은 제품(내용물)에 대한 문구라 외박스에도 같은 제품 관리 값을 채운다(source_fill). 보관 방법은 그대로 외박스 직접 입력.
+    // 2026-12-12(담당자 결정 — 외박스에도 개별포장 조리 방법 자동 적용): 조리 방법은 제품(내용물)에 대한 문구라 외박스에도 같은 제품 관리 값을 채운다(source_fill). 보관 방법은 그대로 외박스 직접 입력.
     if (key === 'origin') add(key, '', null, origin_reason); else add(key);
   }
   add('nutrition', '', null, pack === 'outer' ? '외박스 영양표 적용 조건 확인 필요' : '국가별 영양표 및 기준량 검증 전 출력 보류');

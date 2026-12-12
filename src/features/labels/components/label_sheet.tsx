@@ -133,8 +133,8 @@ function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[];
   return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : optional ? styles.check_badge_optional : styles.check_badge_done}`}
     aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : optional ? `선택 ${optional}` : '확인됨'}</button>;
 }
-// 2026-12-12(담당자 요청 "근거를 조금 더 연하게 하고 근거 클릭하면 바로 그 링크의 그 부분으로"): 근거 조각마다 공식 원문(확인한 조항 위치) 링크, 새 탭으로 연다.
-// 2026-12-12(담당자 요청 "근거 … 그냥 주의사항 옆에 출처↗ 하고 그거 누르면 리스트 뜨게 하고 그거 누르면 이동하게"): 근거를 처음부터 늘어놓지 않고
+// 2026-12-12(담당자 요청): 근거 조각마다 공식 원문(확인한 조항 위치) 링크, 새 탭으로 연다.
+// 2026-12-12(담당자 요청): 근거를 처음부터 늘어놓지 않고
 // 항목 제목 옆 [출처↗]를 누르면 출처 목록이 펼쳐지고, 목록의 링크는 공식 원문(확인한 조항 위치)을 새 탭으로 연다(basis_links.ts).
 // 라벨(체크 상자) 안에 있어 버튼 기본 동작을 막아 체크가 바뀌지 않게 한다.
 function Basis({ text }: { text: string }) {
@@ -147,7 +147,7 @@ function Basis({ text }: { text: string }) {
       : <span key={i} role="listitem">{b.text}</span>)}</span>}
   </span>;
 }
-// 2026-12-12(담당자 요청 "회색 추가 표시들 … 처음부터 표시하지 말고 … 토글 기호라든가 + 기호 누르면 밑에 예시나 추가 설명 나오게 해봐 지금 너무 길어"):
+// 2026-12-12(담당자 요청):
 // 예시·추가 설명(note)은 접어 두고, 설명 마지막 줄 끝 [+]를 누르면 아래에 펼친다(다시 누르면 [−]로 접힘). 체크 상자 라벨 안이라 눌러도 체크는 바뀌지 않는다.
 function CheckDesc({ label, note }: { label: string; note?: string }) {
   const [open, set_open] = useState(false);
@@ -183,15 +183,15 @@ function CheckPopup({ open, checks, state, on_pick, on_close, law }: { open: Che
   </div>;
 }
 
-// 2026-12-12(담당자 요청 "Allergens: Contains: soybean. 이걸 그냥 Contains: soybean. 으로 쓰면 안되나"): 알레르기 줄 문구가 이미 "Contains:"·"May contain:"·"Contient"·"Peut contenir"로
+// 2026-12-12(담당자 요청): 알레르기 줄 문구가 이미 "Contains:"·"May contain:"·"Contient"·"Peut contenir"로
 // 시작하면 항목명("Allergens:"·"Allergènes :")을 붙이지 않는다(미리보기·PDF 같음 — PDF는 이 화면을 복사). 시설 문구처럼 그 말로 시작하지 않으면 항목명을 그대로 둔다.
 export const self_titled = (row: { key: string; text: string }): boolean => row.key === 'allergens' && /^(contains|may contain|contient|peut contenir)\b/i.test(row.text.trim());
-// 같은 날 담당자 요청 "Contains: 이거 다른 항목명이랑 똑같이 굵게 처리해야지" · "밑줄하고 링크 지워야지": 항목명을 뺀 알레르기 줄은 줄마다 머리말("Contains:"·"May contain:" 등)을
+// 같은 날 담당자 요청: 항목명을 뺀 알레르기 줄은 줄마다 머리말("Contains:"·"May contain:" 등)을
 // 다른 항목명처럼 굵은 글자로만 두고(밑줄·클릭 편집·툴팁 없음), 뒤의 알레르기 이름만 문구(밑줄·클릭 편집·한국어 뜻)로 그린다.
 export function allergen_line_heads(text: string): { head: string | null; rest: string }[] {
   return text.split('\n').map(line => { const m = line.match(/^((?:contains|may contain|contient|peut contenir)\s*:)\s*(.*)$/i); return m ? { head: m[1], rest: m[2] } : { head: null, rest: line }; });
 }
-// 같은 날 담당자 요청 "라벨 문구 (Allergens) 이 아니라 라벨 문구 (Contains) 겠지": 항목명을 뺀 줄은 편집 창 제목도 라벨에 보이는 머리말("Contains"·"Contains / May contain")로.
+// 같은 날 담당자 요청: 항목명을 뺀 줄은 편집 창 제목도 라벨에 보이는 머리말("Contains"·"Contains / May contain")로.
 export const shown_title = (row: { key: string; text: string; title: string }): string => self_titled(row) ? [...new Set(allergen_line_heads(row.text).map(l => l.head?.replace(/\s*:$/, '')).filter((h): h is string => Boolean(h)))].join(' / ') : row.title;
 function AllergenLines({ row, editing, on_open, untranslated }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated: boolean }) {
   return <>{allergen_line_heads(row.text).map((l, i) => <Fragment key={i}>{i > 0 && '\n'}{l.head && <><strong>{l.head}</strong> </>}<Term row={{ ...row, text: l.rest, emphasis: undefined }} tip_id={`label_tip_${row.key}_${i}`} editing={editing} on_open={on_open} untranslated={untranslated} /></Fragment>)}</>;

@@ -147,7 +147,7 @@ test('수출자 소재국 KR 기본값 연결: 입력이 없을 때만 보여 �
  const form=src('components/production_form.tsx');
  assert.ok(form.includes('party??{...empty_party(),country:exporter_default_country}'));
 });
-// 2026-12-12(담당자 요청 "토글 말고 체크박스로 두고 체크하면 입력", "수출자도 현지 사업자처럼 칸 안에 넣지 말고 밖으로")
+// 2026-12-12(담당자 요청)
 test('수출자·주의 문구: 접기·상자·스위치 없이 체크 상자, 체크하면 입력칸, 풀면 값을 지움',()=>{
  const form=src('components/production_form.tsx');
  const fn=form.slice(form.indexOf('function ExporterInput'),form.indexOf('\n}\n',form.indexOf('function ExporterInput')));

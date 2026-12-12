@@ -1,4 +1,4 @@
-// 2026-12-11 최유진: 출력 전 확인을 미리보기 줄 옆 [확인] 표시로 옮김(담당자 요청 "너무 길다, 미리보기에 녹여").
+// 2026-12-11 최유진: 출력 전 확인을 미리보기 줄 옆 [확인] 표시로 옮김(담당자 요청).
 // 줄 문구를 보고 판단하는 확인은 그 줄로, 포장 실물·해당 없음·영양정보 패널 생략은 왼쪽 목록에 남는다. 대상 줄이 없으면 왼쪽으로 돌아간다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,7 +67,7 @@ test('화면 연결: 줄 옆 표시는 인쇄·PDF 복사본에서 지워지는 
   assert.ok(ws.includes('const check_problems=output_check_problems(out_checks,context?.output_checks)'),'최종 저장 차단은 전체 확인 기준 그대로');
 });
 
-// 2026-12-11(담당자 요청 "이건 입력창에 녹여줘"): LOT·출력 전 확인 사유는 입력칸·미리보기에 빨갛게 보이고, 라벨 검토 결과에는 "어디에 몇 건"만.
+// 2026-12-11(담당자 요청): LOT·출력 전 확인 사유는 입력칸·미리보기에 빨갛게 보이고, 라벨 검토 결과에는 "어디에 몇 건"만.
 test('라벨 검토 결과: 입력칸에 보이는 사유는 요약 한 줄, 다른 입력 오류는 그대로, 최종 저장 차단 사유는 바뀌지 않음', async ()=>{
   const {label_review_result}=await import('../services/review_display.ts');
   const {final_save_blockers}=await import('../services/final_save_gate.ts');
@@ -93,7 +93,7 @@ test('화면 연결: LOT 사유는 로트 번호 ⓘ·빨간 테두리로(칸 �
   assert.ok(rr.includes('(item.display ?? item.lines).join'));
 });
 
-// 2026-12-11(담당자 "한 줄로 합쳐줘"): 수입자·책임사업자가 둘 다 비어 있으면 자리표시 두 줄 대신 한 줄. 필수 항목이라 숨기지는 않는다.
+// 2026-12-11(담당자): 수입자·책임사업자가 둘 다 비어 있으면 자리표시 두 줄 대신 한 줄. 필수 항목이라 숨기지는 않는다.
 test('수입자·책임사업자 한 줄: 같은 사업자이거나 둘 다 비어 있으면 합치고, 다르면 두 줄', async ()=>{
   const {local_rows_merged,optional_row_keys}=await import('../services/review_display.ts');
   assert.equal(local_rows_merged({text:''},{text:''}),true,'둘 다 빈칸 → 한 줄');
@@ -106,7 +106,7 @@ test('수입자·책임사업자 한 줄: 같은 사업자이거나 둘 다 비�
   assert.ok(sheet.includes('const merged = local_rows_merged(importer, operator);')&&sheet.includes("!(merged && row.key === 'operator')"));
 });
 
-// 2026-12-11(담당자 "현지 사업자 (수입자·유통업자·대리인) 로 ㄱㄱ, 칸 안에 두지 말고 제조일처럼 밖으로"): 역할 선택 삭제·상자 없는 입력칸.
+// 2026-12-11(담당자): 역할 선택 삭제·상자 없는 입력칸.
 test('현지 사업자 입력: 공통 제목, 역할 선택 없음, 상자(fieldset) 없음, 사업자명·주소 필수 표시', ()=>{
   const form=src('components/production_form.tsx');
   const block=form.slice(form.indexOf('function LocalPartiesInput'),form.indexOf('// 12/3 화면 정리(PM): 안내 문단'));

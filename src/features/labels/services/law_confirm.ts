@@ -10,10 +10,10 @@ import { eu_doc, eurlex_all, eurlex_txt, source_urls } from './source_urls.ts';
 
 export const rules_baseline = { id: 'labels-rules-20261210', date: '2026-12-10' } as const;
 export const law_confirm_valid_days = 30;
-// 2026-12-12(최유진, 담당자 지적 "이 자료에서 찔끔 저 자료에서 찔끔 … 이걸 좀 집합시킨 곳은 없나?" · "ㅇㅇ"): FR 출처를 SG(법령 1 + SFA 가이드·브리핑 + HPB)처럼
+// 2026-12-12(최유진, 담당자 지적): FR 출처를 SG(법령 1 + SFA 가이드·브리핑 + HPB)처럼
 // 핵심 묶음(core)과 조건부(conditional)로 나눴다(feature_spec §101).
 //  - core: 법령(EU 1169/2011 · 소비법 제2절 · R412-18) + 공식 해설(집행위 고시 4개 · 영양 허용오차 지침) + 프랑스 감독기관(DGCCRF) 요약.
-//    2026-12-12("ㅇㅇ"): 소비법 두 줄을 조건부에서 핵심으로 옮기고 허용오차 지침을 더했다(feature_spec §102).
+//    2026-12-12(담당자 확인): 소비법 두 줄을 조건부에서 핵심으로 옮기고 허용오차 지침을 더했다(feature_spec §102).
 //  - conditional: 해당 제품일 때만 보는 규정(when). 출력 전 확인([확인])도 같은 조건에서만 나온다.
 //  - 뺀 것: Triman·Info-tri(포장 인쇄물, 2026-12-11), GMO 표시 규칙 1829/2003·1830/2003(혜윰 제품에 GM 원료 없음 — 2026-12-12 담당자 확인).
 //    프랑스어 사용법(Loi 94-665)은 Légifrance가 자동·브라우저 열람 모두 보안 확인으로 막아 주소를 확인하지 못해 목록에 넣지 않았다(프랑스어 표시는 1169 제15조·소비법 R412 줄로 확인).
@@ -93,7 +93,7 @@ export function write_law_confirm(storage: Storage | null, record: LawConfirm): 
   try { storage?.setItem(store_key, JSON.stringify(next)); } catch { /* 저장 실패 시 이 화면에서만 유지 */ }
   return next;
 }
-// 2026-12-10(최유진, 담당자 결정 "법령 확인 기록 팀이 볼 수 있게"): 기록 저장소를 둘로 나눈다.
+// 2026-12-10(최유진, 담당자 결정): 기록 저장소를 둘로 나눈다.
 //  - 팀 공유(supabase_law_confirm_repository): 로그인한 혜윰 팀원 모두가 같은 기록을 본다. 확인 시각은 서버가 정한다.
 //  - 이 브라우저(storage_law_repository): 계정 연결이 없는 개발 환경(mock)과, 팀 공유 DB가 아직 적용되지 않았을 때만 쓴다(화면에 그 사실을 표시).
 export type LawConfirmLoad = { records: Partial<Record<LabelCountry, LawConfirm>>; where: 'team' | 'browser'; note: string | null };

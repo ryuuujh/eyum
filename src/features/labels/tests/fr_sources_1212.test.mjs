@@ -1,4 +1,4 @@
-// 2026-12-12 담당자 지적 "이 자료에서 찔끔 저 자료에서 찔끔 … 이걸 좀 집합시킨 곳은 없나?" → FR 출처를 핵심 묶음(법령 · 집행위 해설 · DGCCRF 요약)과 조건부로 정리(§101).
+// 2026-12-12 담당자 지적 → FR 출처를 핵심 묶음(법령 · 집행위 해설 · DGCCRF 요약)과 조건부로 정리(§101).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {law_confirm_sources} from '../services/law_confirm.ts';

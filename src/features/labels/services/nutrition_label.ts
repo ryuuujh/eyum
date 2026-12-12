@@ -17,7 +17,7 @@ export function eu_format(key: string, v: number | null): string | null {
 //    에너지는 제31조·부속서 XIV 환산계수로 다시 계산한다(지방 37/9, 탄수화물 17/4, 단백질 17/4, 식이섬유 8/2 kJ/kcal per g). 한국 라벨의 kcal·kcal×4.184는 쓰지 않는다.
 //    식이섬유 값이 없거나 폴리올·알코올 원재료가 있으면(양을 모름) 계산하지 않고 보류한다. 표시 순서는 부속서 XV(식이섬유는 자발 표시, 단백질 앞).
 //  SG(HPB "A guide to nutrition labelling for food products", 2024-08): 기본 목록 9종·탄수화물은 식이섬유 제외(부록 I)·열량·콜레스테롤·나트륨은 정수, 나머지는 소수 첫째 자리.
-//    2026-12-12(담당자 요청 "영양정보 그러면 기준량 국가별 기준 검증을 거쳐", SSO 식품규정 8A·Twelfth Schedule 원문 확인): 패널 형식은 "Per Serving 또는 Per 100 g (or 100 ml)"이고
+//    2026-12-12(담당자 요청, SSO 식품규정 8A·Twelfth Schedule 원문 확인): 패널 형식은 "Per Serving 또는 Per 100 g (or 100 ml)"이고
 //    포장당 제공 횟수·1회 제공량에는 "* Applicable only if the nutrients are declared on a per serving basis." 주석이 붙어 있다 → 100 g(100 mL) 기준만 표시하면 1회 제공량이 필요 없다.
 //    예전 "1회 제공량 필요" 보류를 없앴다(라벨 API에 제공량이 없어 1회 제공량 열은 만들지 않는다). 필수 항목: 열량(kcal·kJ·둘 다)·단백질·지방·탄수화물 + 강조 표시 영양소·그 밖에 표시하는 영양소(8A(1)).
 //  FR 반올림(eu_format)은 EU 집행위 허용오차 지침(2012-12) Table 4와 같다: 열량 1 kJ/kcal, 지방·탄수화물·당류·단백질·식이섬유 10 g 이상 1 g·0.5 g 초과 0.1 g·0.5 g 이하 "<0,5 g",
@@ -53,7 +53,7 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   if (fr) {
     const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber }) : null;
     energy_value = e ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : null;
-  // 2026-12-12(담당자 요청 "1 고 2 같이 3 ㄱㄱ", HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
+  // 2026-12-12(담당자 요청, HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
   // HPB 가이드·식품규정에 kJ 환산 계수가 따로 없어 칼로리 정의값 1 kcal = 4.184 kJ로 환산하고 정수로 반올림한다.
   } else energy_value = ok(v.kcal) ? `${fmt(v.kcal, 0)} kcal (${fmt(v.kcal * sg_kj_per_kcal, 0)} kJ)` : null;
   const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: energy_value };

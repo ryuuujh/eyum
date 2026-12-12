@@ -1,4 +1,4 @@
-// 2026-12-12 최유진(담당자 질문 "왜 코드에 링크가 있어?" → "ㅇㅇ"): 공식 자료 주소는 services/source_urls.ts 한 곳에만 둔다.
+// 2026-12-12 최유진(담당자 질문): 공식 자료 주소는 services/source_urls.ts 한 곳에만 둔다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

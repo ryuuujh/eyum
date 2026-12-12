@@ -1,6 +1,6 @@
 // 실제 부착용 PDF 출력 판정(actual_print_gate)과 인쇄 연결 순서. 12/10 박진혁 작성(law_monitor_print_gate.test.mjs)에서 옮김.
 // 2026-12-10 최유진(4단계): 자동 법령 조회(law_monitor) 삭제에 따라 법령 상태는 담당자 공식 원문 확인 기록(law_confirm)으로 만든다.
-// 2026-12-11(최유진, 담당자 요청 "법령 확인 기록은 일단 빼"): 출력 조건에서 법령 확인 기록을 뺐다(입력 항목 law 없음).
+// 2026-12-11(최유진, 담당자 요청): 출력 조건에서 법령 확인 기록을 뺐다(입력 항목 law 없음).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

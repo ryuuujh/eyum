@@ -94,7 +94,7 @@ test('화면 연결: 팀 공유 저장소·로그인 조건·FR 보관 조건 �
  assert.ok(acc.includes('supabase_law_confirm_repository(client, ready, storage_law_repository(browser_backend()))'));
  assert.ok(acc.includes('laws: storage_law_repository(backend)'),'개발 환경(mock)은 이 브라우저');
  assert.ok(ws.includes("signed_in:account.mode==='db'||account.mode==='mock'"));
- assert.ok(!ws.includes('account.laws'),'2026-12-11(담당자 요청 "법령 확인 기록은 일단 빼"): 화면에서 기록을 불러오거나 쓰지 않는다');
+ assert.ok(!ws.includes('account.laws'),'2026-12-11(담당자 요청): 화면에서 기록을 불러오거나 쓰지 않는다');
  assert.ok(!/load_law_confirms|save_law_confirm\b/.test(ws),'브라우저 직접 기록 제거');
  assert.ok(!rr.includes("law.where ?? '로그인 후 기록'")&&!rr.includes('팀 공유는 DB 담당 협의 후'));
  assert.ok(sheet.includes('storage_after_date(rows, country_code)'));
