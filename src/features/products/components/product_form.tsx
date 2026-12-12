@@ -211,7 +211,7 @@ function PText({ k, label, area, full }: { k: keyof Form['p']; label: string; ar
       {(k === 'caution_en' || k === 'cooking_en')
         ? <div className={cx(c)} style={{ padding: 0, display: 'flex', flexDirection: 'column' }}>
             <textarea id={`product-field-${k}`} aria-label={label} style={{ minHeight: k === 'cooking_en' ? '12rem' : '6.5rem', fieldSizing: 'content', minWidth: 0, resize: 'none', border: 0, outline: 'none', background: 'transparent', padding: '0.5rem 0.75rem', font: 'inherit', fontSize: '0.875rem' }} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />
-            {!(k === 'caution_en' && /[가-힣]/.test(f.p[k])) && <KoreanMeaning text={f.p[k]} names={[f.p.name_ko, f.p.name_en && f.p.name_ko ? `${f.p.name_en} = ${f.p.name_ko}` : '', ...f.comps.map((x) => x.name)]} />}
+            {!/[가-힣]/.test(f.p[k]) && <KoreanMeaning text={f.p[k]} names={[f.p.name_ko, f.p.name_en && f.p.name_ko ? `${f.p.name_en} = ${f.p.name_ko}` : '', ...f.comps.map((x) => x.name)]} />}
           </div>
         : area
         ? <textarea id={`product-field-${k}`} aria-label={label} className={cx(c)} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={f.p[k]} placeholder={ph(k)} onChange={(e) => setP(k, e.target.value)} />

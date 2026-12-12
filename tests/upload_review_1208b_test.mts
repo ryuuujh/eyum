@@ -10,9 +10,12 @@ import type { Change } from '@/features/products/change';
 
 const c = (field: string, value: string) => ({ key: `product:p:${field}`, value, label: field, scope: '' }) as unknown as Change;
 
-test('주의 문구 · 조리방법 · 영문 제품명 칸에 한글 문구는 적용 제외', () => {
-  assert.ok(import_value_issue(c('caution_en', '직사광선을 피하세요')));
-  assert.ok(import_value_issue(c('cooking_en', '물을 붓고 끓이세요')));
+// 12/11 채채 결정으로 규칙이 바뀜: 주의 문구 · 조리방법은 한국어로도 받는다(라벨 탭이 한국어에서 바로 번역). 영문 제품명만 영문 칸
+test('영문 제품명 칸에 한글 문구는 적용 제외, 주의 문구 · 조리방법은 한국어 · 영어 모두 받음', () => {
+  assert.ok(import_value_issue(c('name_en', '테스트 떡볶이')));
+  assert.equal(import_value_issue(c('caution_en', '직사광선을 피하세요')), undefined);
+  assert.equal(import_value_issue(c('cooking_en', '물을 붓고 끓이세요')), undefined);
+  assert.equal(import_value_issue(c('cooking_en', 'Add water and boil')), undefined);
   assert.equal(import_value_issue(c('caution_en', 'Keep away from direct sunlight')), undefined);
 });
 

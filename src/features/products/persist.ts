@@ -72,9 +72,9 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
   await save_pallet_extra(r, product_id, client);
 }
 
-/** 12/11 팔레트 높이 · 무게: 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없으면(마이그레이션 전) 값이 있을 때만 알림 */
+/** 12/11 팔레트 높이 · 무게: 저장 함수가 고칠 때는 이 두 칸을 덮지 않아 따로 고친다. DB에 칸이 없는데 값을 넣었으면 저장 전에 막고 알림(아무것도 저장하지 않음) */
 export class PalletColumnMissing extends Error {
-  constructor() { super('DB에 팔레트 높이 · 무게 칸이 아직 없어 그 두 값은 저장 안 됨 (DB 담당자에게 마이그레이션 20261211000900 적용 요청). 나머지는 저장됨'); }
+  constructor() { super('DB에 팔레트 높이 · 무게 칸이 아직 없어 저장 못 함 (DB 담당자에게 마이그레이션 20261211000900 적용 요청). 입력값은 유지됨'); }
 }
 async function save_pallet_extra(r: SaveRows, product_id: string, client: NonNullable<ReturnType<typeof write_db>>) {
   const e = r.exportInfo as (SaveRows['exportInfo'] & { pallet_h_cm?: number | null; pallet_kg?: number | null }) | null;

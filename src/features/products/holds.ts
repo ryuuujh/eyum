@@ -174,7 +174,9 @@ export function hold_unclear_ingredients(changes: Change[]): Change[] {
 export const BLURRY_PIECE_MIN = 3;
 export function hold_blurry_piece_values(changes: Change[], text: string): Change[] {
   const k = (v: string) => strip_unclear(v, ' ').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const pieces = piece_bodies(text).map((p) => ({ ...p, key: k(p.body) }));
+  // 조각으로 자르지 않은 통사진(조각 머리 없음)은 사진 전체를 조각 하나로 본다 (자른 사진만 보류하면 같은 흐린 사진을 통째로 올렸을 때 새어 나감)
+  const bodies = piece_bodies(text);
+  const pieces = (bodies.length ? bodies : [{ piece: 1, count: text.split('[판독 불가]').length - 1, body: text }]).map((p) => ({ ...p, key: k(p.body) }));
   const blurry = pieces.filter((p) => p.count >= BLURRY_PIECE_MIN);
   if (!blurry.length) return changes;
   return changes.map((c) => {
@@ -183,6 +185,6 @@ export function hold_blurry_piece_values(changes: Change[], text: string): Chang
     if (ev.length < 4) return c;
     const from = blurry.filter((p) => p.key.includes(ev));
     if (!from.length || pieces.some((p) => p.count < BLURRY_PIECE_MIN && p.key.includes(ev))) return c;
-    return { ...c, hold: `흐린 글자가 ${from[0].count}곳인 조각(조각 ${from[0].piece})에서 읽은 값. 사진을 보고 맞으면 체크` };
+    return { ...c, hold: bodies.length ? `흐린 글자가 ${from[0].count}곳인 조각(조각 ${from[0].piece})에서 읽은 값. 사진을 보고 맞으면 체크` : `흐린 글자가 ${from[0].count}곳인 사진에서 읽은 값. 사진을 보고 맞으면 체크` };
   });
 }

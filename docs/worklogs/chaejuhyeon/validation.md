@@ -831,3 +831,12 @@
 ## 2026-12-12 HS 자동 확인 작업 파일
 
 - YAML 문법만 확인. 실제 실행 미검증(비밀값 · 팀 DB · 해외 접속).
+
+## 2026-12-12 PR #60 올리기 전 점검
+
+- 범위: develop...feature/products 72개 파일(+1717/−269). develop 가상 머지 충돌 0, 마이그레이션 번호 겹침 0.
+- 빈 DB(Postgres 16 + auth · storage 대역)에 합친 마이그레이션 60개 순서대로 적용: 오류 0. hs_data_action · hs_review_items 실행 권한 service_role만(anon · authenticated 불가) 확인.
+- 재현: 고치기 전 코드로 tests/pr60_hs_reader_1212_test.mts 4개 중 2개 실패(로그인 없이 상태가 읽힘) → 고친 뒤 4개 통과. 넓힌 입력 470개: 고치기 전 LEAK 17(통사진 3, 다른 모양 표시 14) · FALSE HOLD 0 → 고친 뒤 LEAK 0 · FALSE HOLD 0.
+- 고친 뒤: tsc 오류 0, eslint 오류 0(경고 2: korean_meaning.tsx 의존성, excel.ts 안 쓰는 이름), 제품 쪽 시험 47개 파일 329개 모두 통과, next build(PRODUCT_SAMPLE_MODE=1) 성공.
+- 제외한 시험 3개(이 PR과 무관하게 원래 실패): demo_reader_basis_check.mts(가져오기 경로), ocr_eval.mts(private_data 파일 필요), places_1211_test.mts(수출 서류 시험).
+- 미검증: 브라우저 화면(두 창 동시 수정, 팀 DB 로그인 전후 코드표 상자), 실제 팀 DB에서 팔레트 · ko_texts 저장, 실제 AI 번역 호출, GitHub Actions 실제 실행, 공공데이터포털의 해외 접속 허용, 자동 확인용 DB 계정 권한(권한 목록은 빈 DB에서 함수 본문으로만 확인).

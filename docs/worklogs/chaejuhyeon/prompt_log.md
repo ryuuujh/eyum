@@ -959,3 +959,15 @@
 - 지시: 자동 확인을 GitHub Actions 예약 실행으로 (채채 1번 선택).
 - 바뀐 점: .github/workflows/hs_metadata_check.yml — 매일 09:17(한국) scripts/hs_metadata_check.py, 수동 실행(지금 확인 선택). 비밀값 HS_REFRESH_DATABASE_URL(Session pooler 주소)은 저장소 관리자가 넣음.
 - 남은 점: 정현님 동의 · 비밀값 등록, 팀 DB에 hs_data_checks(20261127000300) 있는지 확인, 공공데이터포털이 해외(GitHub) 접속을 받는지 첫 수동 실행으로 확인.
+
+## 2026-12-12 PR #60 올리기 전 점검 (올린 뒤 수행)
+
+- 지시: PR #60을 점검 없이 올림 → 0~9단계 점검표대로 검토 (사례가 아니라 규칙, 넓힌 입력, 권한, DB · 브랜치, 시험 전부).
+- 찾은 것과 바뀐 점:
+  - 팀 DB에서 HS 코드표 상태를 로그인 없이 읽을 수 있었음(서버 키로 읽는데 팀원 확인 없음) → hs_data.ts get_hs_data_status · get_hs_review_items가 require_product_reader를 먼저 부름, hs_data 화면의 확인 기록도 상태를 읽은 사람에게만.
+  - tests/upload_review_1208b_test.mts 1건 실패(주의 문구를 영문 칸에서 뺀 뒤 시험을 안 고침) → 새 규칙(조리방법 · 주의 문구는 한국어 · 영어 모두)으로 시험 고침, import_validation.ts 영문 칸은 name_en만.
+  - 흐린 조각 보류가 조각 표시 없는 통사진에서는 안 걸림 → holds.ts가 통사진을 한 조각으로 봄.
+  - 못 읽은 자리 표시를 [판독 불가] 모양만 막음 → import_validation.ts UNREADABLE(읽을 수 없음 · unreadable · [?] · ??? · ■■ 등).
+  - 팔레트 칸 없음 안내가 '나머지는 저장됨'이라고 잘못 말함(실제로는 저장 전 막음) → 문구 고침. 한글 조리방법 · 주의 문구에는 '한국어 뜻' 상자 숨김.
+  - 시험 추가: tests/pr60_selfcheck_1212_test.mts(규칙 5개, 넓힌 입력 470개), tests/pr60_hs_reader_1212_test.mts(팀 DB 로그인 확인 4개). 명세 3장 · 규칙 문단 갱신.
+- 남은 점: 모르는 모양의 표시는 목록에 있는 것만 막음(목록 밖 새 모양은 통과 가능). 자동 확인용 DB 계정 · 비밀값 · 팀 DB 마이그레이션은 정현님.

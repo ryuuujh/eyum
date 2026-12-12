@@ -3,7 +3,7 @@
 // 알림 처리 · 갱신은 제품 담당자만 (hs_write_blocked). 로컬 DB는 전처럼 그대로.
 import 'server-only';
 import { accessory_db, local_only_db } from '@/features/accessories/data';
-import { product_write_restricted, product_writer_now } from './data';
+import { product_write_restricted, product_writer_now, require_product_reader } from './data';
 
 /** 코드표 화면이 쓰는 DB: 로컬 DB, 아니면 팀 DB(서버 키). 둘 다 없으면 null */
 export function hs_db() {
@@ -55,6 +55,8 @@ export async function hs_data_action<T = { id: string }>(action: string, values:
 /** 로컬 DB가 없으면 null */
 export async function get_hs_data_status(): Promise<HsDataStatus | null> {
   if (!hs_db()) return null;
+  // 팀 DB는 서버 키로 읽으므로 먼저 로그인한 팀원인지 확인한다 (아니면 ProductReadBlocked → 부르는 쪽이 상자 · 화면을 숨김)
+  await require_product_reader();
   return hs_data_action<HsDataStatus>('status');
 }
 
@@ -64,6 +66,7 @@ export type HsReviewItem = { item_type: 'food' | 'accessory'; item_id: string; i
 export async function get_hs_review_items(): Promise<HsReviewItem[]> {
   const client = hs_db();
   if (!client) return [];
+  await require_product_reader();
   const { data, error } = await client.rpc('hs_review_items');
   if (error) throw new Error(error.message);
   return (data ?? []) as HsReviewItem[];

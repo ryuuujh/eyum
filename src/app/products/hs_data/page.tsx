@@ -31,7 +31,7 @@ type Search = Promise<{ msg?: string; error?: string; candidate?: string; count?
 export default async function HsDataPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const s = await get_hs_data_status().catch(() => null);
-  const worker = hs_refresh_enabled();
+  const worker = !!s && hs_refresh_enabled();   // 코드표 상태를 못 읽는 사람(로그인 전 · 팀원 아님)에게는 확인 기록도 보이지 않게
   const history = worker ? await run_hs_worker<HsHistory>({ action: 'history' }).catch(() => null) : null;
   let cmp: HsCompare | null = null;
   let cmp_error: string | null = null;
