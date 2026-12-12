@@ -1,5 +1,6 @@
 // HOME 전용 상수. cursor_test HOME(constants.ts)의 도시·통화·일정 유형·메모 업무 구분을 옮겨 왔다.
 import type { Country } from "../../lib/workspace_navigation";
+import { is_note_tab, note_tabs } from "./note_tabs";
 
 export const hq_timezone = "Asia/Seoul";
 
@@ -150,7 +151,8 @@ export const all_event_type_keys = Object.keys(event_types) as EventType[];
 export type CustomTypeId = `custom:${string}`;
 export type EventTypeId = EventType | CustomTypeId;
 /** hidden: 목록에서 뺌(되돌리기 가능) / deleted: 삭제(편집 창에서도 사라짐, 같은 이름으로 다시 추가하면 되살아남). 이름은 예전 일정 표시에 계속 쓴다 */
-export type CustomListItem = { id: CustomTypeId; label: string; hidden: boolean; deleted: boolean };
+/** purged: 팀 목록에서 완전히 지운 유형 (편집 목록에서도 빠짐, 이름은 예전 일정·메모 표시에만, 마이그레이션 20261212000900) */
+export type CustomListItem = { id: CustomTypeId; label: string; hidden: boolean; deleted: boolean; purged?: boolean };
 export type CustomEventType = CustomListItem;
 export const custom_type_max = 30;
 export const custom_label_max = 20;
@@ -188,8 +190,8 @@ export function event_type_label(type: string, custom: CustomEventType[]) {
  * bg 막대 바탕 / hover 마우스 올림 바탕 / fg 막대 글자 / dot 시간 일정 점·색 고르기 점
  */
 export const type_colors = {
-  // 초록 바탕은 화면 공용 옅은 초록과 같은 계열 (그 전 막대 색)
-  green: { name: "초록", bg: "#e6f4ed", hover: "#d5ebdf", fg: "#1f6a35", dot: "#46a05c" },
+  // 2026-12-12 채채: 한때 갈색으로 바꿨다가 다시 대시보드 초록으로 되돌림 (전시회·상담회 기본 색)
+  green: { name: "초록", bg: "#e6efe7", hover: "#d6e4d8", fg: "#2f5b3a", dot: "#38643f" },
   blue: { name: "파랑", bg: "#e6eefb", hover: "#d5e2f7", fg: "#24569e", dot: "#4a7fd0" },
   purple: { name: "보라", bg: "#efeafb", hover: "#e2d9f6", fg: "#6b3aa6", dot: "#8466cf" },
   orange: { name: "주황", bg: "#fdefdf", hover: "#f9e0c4", fg: "#94470b", dot: "#e08a2e" },
@@ -274,11 +276,18 @@ export const note_categories = {
 export type NoteCategory = keyof typeof note_categories;
 export const note_category_keys = Object.keys(note_categories) as NoteCategory[];
 /** 관련 업무도 일정 유형처럼 목록을 고칠 수 있다: 직접 만든 업무는 'custom:<id>' */
-export type NoteCategoryId = NoteCategory | CustomTypeId;
-export const is_note_category = (value: unknown): value is NoteCategoryId => (typeof value === "string" && (note_category_keys as string[]).includes(value)) || is_custom_type(value);
+/** HOME에서 고른 관련 탭 (2026-12-12 채채: 관련 업무 '탭' 묶음). 값 'tab:<사이드바 slug>' (예: tab:labels) */
+export type NoteTabCategory = `tab:${string}`;
+export type NoteCategoryId = NoteCategory | CustomTypeId | NoteTabCategory;
+export const is_note_tab_category = (value: unknown): value is NoteTabCategory => typeof value === "string" && value.startsWith("tab:") && is_note_tab(value.slice(4));
+export const is_note_category = (value: unknown): value is NoteCategoryId =>
+  (typeof value === "string" && (note_category_keys as string[]).includes(value)) || is_custom_type(value) || is_note_tab_category(value);
+/** 관련 업무 '탭' 묶음 항목 (사이드바 순서) */
+export const note_tab_categories = Object.entries(note_tabs).map(([slug, label]) => ({ key: `tab:${slug}` as NoteTabCategory, label }));
 
 /** 관련 업무 이름 (직접 만든 업무는 이름을, 찾을 수 없으면 '기타') */
 export function note_category_label(type: string, custom: CustomListItem[]) {
   if ((note_category_keys as string[]).includes(type)) return note_categories[type as NoteCategory];
+  if (is_note_tab_category(type)) return note_tabs[type.slice(4)];
   return custom.find((item) => item.id === type)?.label ?? note_categories.other;
 }

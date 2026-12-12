@@ -1,7 +1,7 @@
 "use client";
 
 // ② 다가오는 일정. 캘린더와 같은 저장 데이터를 쓰고(중복 저장 없음), 보고 있는 달과 상관없이 오늘(한국 시간) 기준으로 계산한다.
-// 카드에는 남은 일정 앞 20건(+ 오늘 끝난 일정), 제목 줄 오른쪽 [전체 보기] 창에는 남은 일정 전부.
+// 카드에 남은 일정 전부(+ 오늘 끝난 일정), '앞으로' 칸 안에서 스크롤 (2026-12-12 채채: 전체 보기 창 없앰).
 // 날짜별 묶음(2026-12-09 담당자 요청): 오늘 / 내일 / 요일별(모레~6일 뒤) / 이후. 줄마다 '오늘' 배지와 날짜를 되풀이하지 않고 묶음 제목에 한 번만.
 import { Fragment, useState } from "react";
 import styles from "../../app/home.module.css";
@@ -9,20 +9,21 @@ import { country_name, event_type_label, hq_timezone, type_color_vars } from "./
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { useEventTypeColors, useHomePrefs, type StoredEvent } from "./home_store";
-import { add_days, d_day_label, diff_days, format_date_ko, multiday_day_time, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
+import { d_day_label, diff_days, parse_date_key, weekday_of, type UpcomingItem } from "./home_time";
 
 type Item = UpcomingItem<StoredEvent>;
-/** 0 = 오늘(진행 중·오늘 끝난 일정 포함), 1 = 내일, 2~6 = 그 요일(하루씩), 7 = 다음 주, 8 = 이후 */
-type GroupId = number;
-const next_week_group = 7;
-const later_group = 8;
 
 const weekday_names = ["일", "월", "화", "수", "목", "금", "토"];
 
-/** "12/16 수" */
-function short_date(key: string) {
+/** "12/14 (월)" */
+function day_label(key: string) {
   const { m, d } = parse_date_key(key);
-  return `${m}/${d} ${weekday_names[weekday_of(key)]}`;
+  return `${m}/${d} (${weekday_names[weekday_of(key)]})`;
+}
+
+/** 지금 한국 시각 "13:20" */
+function now_clock() {
+  return new Intl.DateTimeFormat("ko-KR", { timeZone: hq_timezone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
 }
 
 /** "12/24" */
@@ -31,96 +32,19 @@ function month_day(key: string) {
   return `${m}/${d}`;
 }
 
-/** 오늘 / 내일 / 모레~6일 뒤는 하루씩(제목은 요일: 일주일 안이라 같은 요일이 겹치지 않음) / 다음 주 / 이후.
- *  '다음 주' = 7일 뒤부터 다음 주 토요일까지(요일 묶음에 이미 들어간 날은 빼고). 그 뒤는 '이후' (2026-12-09 담당자 제안: '이후' 하나로는 너무 길어짐).
- *  유형과 상관없이 같은 기준 (서류 일정을 따로 구분하지 않음) */
-function group_of(item: Item, today: string): GroupId {
-  if (item.status !== "upcoming" || item.days_until_start <= 0) return 0;
-  if (item.days_until_start < next_week_group) return item.days_until_start;
-  // 다음 주 토요일까지 남은 날 수: 이번 주 토요일(6 - 요일) + 7
-  return item.days_until_start <= 13 - weekday_of(today) ? next_week_group : later_group;
-}
-
-/** 카드 한 줄: 여러 날 일정은 하루짜리 묶음(오늘~6일 뒤)마다 그날 줄로 되풀이한다 (2026-12-10 담당자 요청 — 12/10~12/12 일정이 12/10에만 보였음).
- *  part: 그날이 일정의 첫날·가운데 날·마지막 날 중 어디인지 (하루짜리 일정·다음 주·이후 묶음은 single) */
-type Row = { item: Item; group: GroupId; part: "single" | "first" | "middle" | "last" };
-
-function rows_of(list: Item[], today: string): Row[] {
-  return list.flatMap((item): Row[] => {
-    const group = group_of(item, today);
-    const event = item.event;
-    if (item.status === "ended" || event.start_date === event.end_date || group >= next_week_group) return [{ item, group, part: "single" }];
-    const first = diff_days(today, event.start_date);
-    const last = Math.min(diff_days(today, event.end_date), next_week_group - 1);
-    const out: Row[] = [];
-    for (let day = group; day <= last; day++) out.push({ item, group: day, part: day === first ? "first" : day === diff_days(today, event.end_date) ? "last" : "middle" });
-    return out.length ? out : [{ item, group, part: "single" }];
-  });
-}
-
-function group_items(list: Item[], today: string) {
-  const rows = rows_of(list, today);
-  return Array.from({ length: later_group + 1 }, (_, id) => ({ id, rows: rows.filter((row) => row.group === id) })).filter((group) => group.rows.length > 0);
-}
-
-/** 묶음 구분 (home.module.css의 data-tone). 2026-12-11부터 묶음 제목은 모두 진한 글자, '오늘'만 초록 글자 */
-function tone_of(group: GroupId) {
-  return group === 0 ? "today" : group < next_week_group ? "week" : "later";
-}
-
-/** 날짜가 줄마다 다른 묶음(다음 주·이후): 줄 오른쪽에 날짜와 D-n */
-function is_dated(group: GroupId) {
-  return group >= next_week_group;
-}
-
-/** 제목 줄 오른쪽 끝(회색): 하루짜리 묶음(오늘·내일·요일)은 시작 시각, 다음 주·이후 묶음은 날짜. 종일 일정은 비움('종일' 글자 없음, 2026-12-09 담당자 요청).
- *  2026-12-11: 시각을 제목 앞에 두었다가 제목 시작 자리가 줄마다 어긋나 다시 오른쪽으로(담당자 결정). 같은 날 담당자 요청으로 끝 시간까지('10:00~11:00') */
-function side_of(item: Item, group: GroupId, part: Row["part"] = "single") {
-  const event = item.event;
-  const until = event.start_date !== event.end_date ? `~${month_day(event.end_date)}` : "";
-  if (!is_dated(group)) {
-    // 여러 날 일정을 날마다 보일 때: '12:00~13:00'처럼 시작~끝, 끝 시간이 시작보다 이르면 첫날 '14:00~' · 마지막 날 '~11:00' (PR #51 3차 검토, home_time.ts)
-    if (part !== "single") return multiday_day_time(event, part);
-    const start = !event.all_day && event.start_time ? event.start_time : "";
-    // 하루 안에 끝나는 일정은 '10:00~11:00'처럼 끝 시간까지 (2026-12-11 담당자 요청). 끝 시간이 없거나 시작과 같으면 시작만
-    const time = start && !until && event.end_time && event.end_time !== start ? `${start}~${event.end_time}` : start;
-    return [time, until].filter(Boolean).join(" ");
-  }
-  // 다음 주·이후 묶음은 날짜만(여러 날이면 ~끝나는 날) — 날짜·시간·D-n이 한 줄에 몰려 제목이 잘렸음 (2026-12-10 담당자 요청). 시간은 눌러서 여는 상세와 [전체 보기]에서
-  return [short_date(event.start_date), until].filter(Boolean).join(" ");
-}
-
-/** [전체 보기] 창의 줄 맨 앞 칩: 오늘 / D-n / 종료 */
-function chip_of(item: Item) {
-  if (item.status === "ended") return { text: "종료", tone: "ended" };
-  // 전날부터 이어지는 일정도 '오늘' (카드와 같이 '진행 중'이라는 말은 쓰지 않음, 2026-12-10)
-  if (item.status === "ongoing" || item.days_until_start <= 0) return { text: "오늘", tone: "today" };
-  return { text: d_day_label(item.days_until_start), tone: item.days_until_start < next_week_group ? "week" : "later" };
-}
-
-/** [전체 보기] 창의 줄 오른쪽: 날짜 칸("12/16 수 ~12/18")과 시간 칸("10:00~11:00", 없으면 "종일")을 나눠 세로로 맞춘다.
- *  현지 시간 일정은 날짜가 현지 기준이라 한국 날짜의 '오늘'·D-n과 하루 어긋나 보일 수 있어 '현지'를 붙인다 (2026-12-10 담당자 요청) */
-function when_of(event: StoredEvent) {
-  const multi_day = event.start_date !== event.end_date;
-  const start = !event.all_day && event.start_time ? event.start_time : "";
-  const time = start && !multi_day && event.end_time && event.end_time !== start ? `${start}~${event.end_time}` : start;
-  return {
-    date: [short_date(event.start_date), multi_day ? `~${month_day(event.end_date)}` : ""].filter(Boolean).join(" "),
-    time: time || "종일",
-    local: event.timezone !== hq_timezone,
-  };
-}
-
-/** 카드에 보이는 남은 일정 수 (오늘 끝난 일정은 따로 맨 끝에) */
-const card_limit = 20;
-
 export function UpcomingCard({
   items,
   today,
   status_text,
   on_open,
+  all_events = [],
+  originals = [],
 }: {
+  /** 현지 시각 표시용: 한국 시간으로 바꾸기 전 일정 (같은 id) */
+  originals?: StoredEvent[];
   items: UpcomingItem<StoredEvent>[];
+  /** 전체 보기 창의 '지난 일정'용: 한국 시간으로 바꾼 일정 전체 */
+  all_events?: StoredEvent[];
   /** 한국 날짜 기준 오늘 (묶음 제목의 날짜·이번 주 경계) */
   today: string;
   status_text: string | null;
@@ -132,107 +56,202 @@ export function UpcomingCard({
   // 줄 앞 점은 캘린더와 같은 일정 유형 색 (2026-12-11 담당자 요청)
   const { color_of } = useEventTypeColors();
   const [show_all, set_show_all] = useState(false);
-  const card_items = [...items.filter((item) => item.status !== "ended").slice(0, card_limit), ...items.filter((item) => item.status === "ended")];
+  // 전체 보기 창 (2026-12-12 채채 시안 PopUpcomingAll): 앞으로 / 지난 일정 전환, 유형·국가 칩으로 거르기
+  const [view, set_view] = useState<"next" | "past">("next");
+  const [type_filter, set_type_filter] = useState<string>("");
+  const [country_filter, set_country_filter] = useState<string>("");
+  const past_events = all_events.filter((event) => event.end_date < today).sort((a, b) => (a.start_date === b.start_date ? ((a.start_time ?? "") < (b.start_time ?? "") ? 1 : -1) : a.start_date < b.start_date ? 1 : -1));
+  const pool = view === "next" ? items.map((item) => item.event) : past_events;
+  const type_options = [...new Set(pool.map((event) => event.event_type as string))];
+  const country_options = [...new Set(pool.map((event) => event.country_code).filter((code): code is string => Boolean(code)))].sort();
+  const pass = (event: StoredEvent) => (!type_filter || event.event_type === type_filter) && (!country_filter || event.country_code === country_filter);
+  const card_items = items;
 
-  function group_head(id: GroupId) {
-    if (id === later_group) return { label: "이후", date: "", d_day: "" };
-    if (id === next_week_group) return { label: "다음 주", date: "", d_day: "" };
-    const day = add_days(today, id);
-    if (id === 0) return { label: "오늘", date: format_date_ko(day), d_day: "" };
-    // 내일에도 D-1 (2026-12-09 담당자 확인: 금요일 D-2부터만 있으면 내일 줄만 오른쪽이 비어 보임)
-    if (id === 1) return { label: "내일", date: format_date_ko(day), d_day: d_day_label(1) };
-    const { m, d } = parse_date_key(day);
-    return { label: `${weekday_names[weekday_of(day)]}요일`, date: `${m}월 ${d}일`, d_day: d_day_label(id) };
-  }
-
-  function render_list(list: Item[], full: boolean) {
+  /** 2026-12-12 채채 시안(HomeV2): 진행 중(여러 날 일정) → 오늘(시각 순, 끝난 일정 흐리게·줄 긋기, '지금' 선, 현지 시각) → 앞으로(날짜 묶음, 여러 날은 시작 날짜에 한 번 'N일')  */
+  function render_v2(list: Item[], full: boolean) {
+    const by_id = new Map(originals.map((event) => [event.id, event]));
+    const now_time = now_clock();
+    const multi = (event: StoredEvent) => event.start_date !== event.end_date;
+    const ongoing = list.filter((item) => multi(item.event) && item.event.start_date <= today && item.event.end_date >= today);
+    const today_items = list
+      .filter((item) => !multi(item.event) && item.event.start_date === today)
+      .sort((a, b) => ((a.event.all_day ? "" : a.event.start_time ?? "") < (b.event.all_day ? "" : b.event.start_time ?? "") ? -1 : 1));
+    const later = list.filter((item) => item.event.start_date > today);
+    const days = [...new Set(later.map((item) => item.event.start_date))].sort();
+    const done = today_items.filter((item) => item.status === "ended").length;
+    const now_index = done > 0 && done < today_items.length ? done : -1;
+    const local_of = (event: StoredEvent) => {
+      const original = by_id.get(event.id);
+      if (!original || original.timezone === hq_timezone || original.all_day || !original.start_time) return "";
+      return `${original.country_code ?? ""} ${original.start_time}`.trim();
+    };
+    const open = (event: StoredEvent) => {
+      if (full) set_show_all(false);
+      on_open(event);
+    };
+    const which_day = (event: StoredEvent) => {
+      const total = diff_days(event.start_date, event.end_date) + 1;
+      const nth = diff_days(event.start_date, today) + 1;
+      return nth === 1 ? "첫날" : nth === total ? "마지막 날" : `${nth}일째`;
+    };
     return (
-      <ul className={`${styles.plain_list} ${styles.up_list} ${full ? "" : styles.scroll_list}`}>
-        {group_items(list, today).map((group) => {
-          const head = group_head(group.id);
-          return (
-            <Fragment key={group.id}>
-              <li className={styles.up_group} data-today={group.id === 0 || undefined} data-tone={tone_of(group.id)}>
-                <span className={styles.up_group_label}>{head.label}</span>
-                {head.date && <span className={styles.up_group_date}><span aria-hidden="true">· </span>{head.date}</span>}
-                {head.d_day && <span className={styles.up_group_dday}>{head.d_day}</span>}
-              </li>
-              {group.rows.map(({ item, part }) => {
-                const event = item.event;
-                const dated = is_dated(group.id);
-                const side = side_of(item, group.id, part);
-                // 국가·유형은 줄에 보이지 않고(2026-12-09 담당자: 아랫줄 상세는 없어도 됨) 마우스를 올리거나 눌러서 상세로 확인
-                const detail = [event.country_code ? country_name(event.country_code) : "", event_type_label(event.event_type, custom_types), item.status === "ended" ? "종료" : ""].filter(Boolean).join(" · ");
+      <div className={`${styles.up2} ${full ? "" : styles.up2_card}`}>
+        {ongoing.length > 0 && (
+          <>
+            <p className={styles.up2_head}>진행 중</p>
+            {ongoing.map(({ event }) => (
+              <button key={event.id} type="button" className={styles.up2_ongoing} style={type_color_vars(color_of(event.event_type))} onClick={() => open(event)}>
+                <span className={styles.up2_bar} aria-hidden="true" />
+                <span className={styles.up2_title}>{event.title}</span>
+                <span className={styles.up2_side}>{month_day(event.start_date)}~{month_day(event.end_date)} · {which_day(event)}</span>
+              </button>
+            ))}
+          </>
+        )}
+        {today_items.length > 0 && (
+          <>
+            <p className={styles.up2_head}>
+              <span>오늘 {day_label(today)}</span>
+              <span className={styles.up2_head_side}>{today_items.length}개 중 {today_items.length - done}개 남음</span>
+            </p>
+            <div className={styles.up2_box}>
+              {today_items.map(({ event, status }, index) => (
+                <Fragment key={event.id}>
+                  {index === now_index && (
+                    <div className={styles.up2_now} aria-label={`지금 ${now_time}`}>
+                      지금 {now_time}
+                      <span aria-hidden="true" />
+                    </div>
+                  )}
+                  <button type="button" className={styles.up2_row} data-ended={status === "ended" || undefined} onClick={() => open(event)}>
+                    <span className={styles.up2_time}>{event.all_day || !event.start_time ? "종일" : event.start_time}</span>
+                    <span className={styles.up2_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
+                    <span className={styles.up2_text}>
+                      <span className={styles.up2_title}>{event.title}</span>
+                      {/* 등록할 때 적은 메모는 제목 아래 연한 한 줄 (2026-12-12 채채) */}
+                      {event.memo?.trim() && <span className={styles.up2_memo}>{event.memo.trim()}</span>}
+                    </span>
+                    <span className={styles.up2_side}>{local_of(event)}</span>
+                  </button>
+                </Fragment>
+              ))}
+            </div>
+          </>
+        )}
+        {days.length > 0 && (
+          <>
+            <p className={styles.up2_head}>앞으로</p>
+            {/* 2026-12-12 채채: 전체 보기 창 대신 카드의 '앞으로' 칸 안에서만 스크롤 */}
+            <div className={`${styles.up2_box} ${full ? "" : `${styles.up2_future} ${styles.scroll_list}`}`}>
+              {days.map((day) => {
+                const rows = later
+                  .filter((item) => item.event.start_date === day)
+                  .sort((a, b) => (multi(a.event) !== multi(b.event) ? (multi(a.event) ? -1 : 1) : (a.event.start_time ?? "") < (b.event.start_time ?? "") ? -1 : 1));
                 return (
-                  <li key={`${event.id}:${group.id}`} data-tone={tone_of(group.id)}>
-                    <button
-                      type="button"
-                      className={styles.upcoming_row}
-                      data-ended={item.status === "ended" || undefined}
-                      title={`${event.title} — ${detail}`}
-                      onClick={() => {
-                        // 전체 보기 창에서 누르면 창을 닫고 일정 상세를 연다
-                        if (full) set_show_all(false);
-                        on_open(event);
-                      }}
-                    >
-                      {/* 점 = 일정 유형 색 (2026-12-11 담당자 요청: 묶음 색 띠 대신 캘린더와 같은 유형 색 점) */}
-                      <span className={styles.up_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
-                      {/* 국가 코드(SG·VN)는 줄에서 뺌 (2026-12-10 담당자 요청: 국가 없는 일정의 줄표(–)가 많고 제목에 나라가 들어 있는 경우가 많음).
-                          국가는 마우스 올림·상세에서 확인(이 목록은 캘린더 국가 필터와 상관없이 전체 국가) */}
-                      <span className={styles.up_line}>
-                        <span className={styles.list_title}>{event.title}</span>
-                        {side && <span className={styles.up_side}>{side}</span>}
-                        {dated && <span className={styles.up_dday}>{d_day_label(item.days_until_start)}</span>}
-                      </span>
-                      <span className={styles.sr_only}>{detail}</span>
-                    </button>
-                  </li>
+                  <div key={day} className={styles.up2_day}>
+                    <div className={styles.up2_day_head}>
+                      <span>{day_label(day)}</span>
+                      <span>{d_day_label(diff_days(today, day))}</span>
+                    </div>
+                    {rows.map(({ event }) => {
+                      const span = multi(event);
+                      return (
+                        <button key={event.id} type="button" className={styles.up2_row} data-later="" onClick={() => open(event)}>
+                          <span className={styles.up2_time}>{span ? `${diff_days(event.start_date, event.end_date) + 1}일` : event.all_day || !event.start_time ? "종일" : event.start_time}</span>
+                          <span className={span ? styles.up2_bar : styles.up2_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
+                          <span className={styles.up2_text}>
+                            <span className={styles.up2_title}>{event.title}</span>
+                            {event.memo?.trim() && <span className={styles.up2_memo}>{event.memo.trim()}</span>}
+                          </span>
+                          <span className={styles.up2_side}>{span ? `~${month_day(event.end_date)}` : local_of(event)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
-            </Fragment>
-          );
-        })}
-      </ul>
+            </div>
+          </>
+        )}
+      </div>
     );
   }
 
-  // [전체 보기] 창: 카드와 달리 묶음 없이 D-n 순서로 한 줄씩 쭉 (2026-12-09 담당자 제안). 줄은 칩 · 국가 코드 · 제목 ……… 날짜
-  function render_flat(list: Item[]) {
+  /** 전체 보기 창 '앞으로' (2026-12-12 채채 시안 PopUpcomingAll): 날짜 머리 '12/14 (월) · D-3' 아래 한 줄씩 (시각 · 색 점 · 제목 · 국가 코드).
+   *  여러 날 일정은 시작 날짜 묶음에 한 번만('2일' · 색 막대), 머리는 '12/16 (수) ~ 12/17 (목) · D-5'. 진행 중인 여러 날 일정은 맨 위 '진행 중' 묶음 */
+  function render_all(list: Item[]) {
+    const multi = (event: StoredEvent) => event.start_date !== event.end_date;
+    const ongoing = list.filter((item) => multi(item.event) && item.event.start_date < today && item.event.end_date >= today);
+    const rest = list.filter((item) => !ongoing.includes(item));
+    const days = [...new Set(rest.map((item) => item.event.start_date))].sort();
+    const open = (event: StoredEvent) => {
+      set_show_all(false);
+      on_open(event);
+    };
+    const row = ({ event, status }: Item) => {
+      const span = multi(event);
+      return (
+        <button key={event.id} type="button" className={styles.all_row} data-ended={status === "ended" || undefined} onClick={() => open(event)}>
+          <span className={styles.all_time}>{span ? `${diff_days(event.start_date, event.end_date) + 1}일` : event.all_day || !event.start_time ? "종일" : event.start_time}</span>
+          <span className={span ? styles.up2_bar : styles.up2_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
+          <span className={styles.all_title}>{event.title}</span>
+          <span className={styles.all_code} title={event.country_code ? country_name(event.country_code) : undefined}>{event.country_code ?? ""}</span>
+        </button>
+      );
+    };
     return (
-      <ul className={`${styles.plain_list} ${styles.up_flat}`}>
-        {list.map((item) => {
-          const event = item.event;
-          const chip = chip_of(item);
-          const when = when_of(event);
-          const detail = [event.country_code ? country_name(event.country_code) : "", event_type_label(event.event_type, custom_types)].filter(Boolean).join(" · ");
+      <div className={styles.all_list}>
+        {ongoing.length > 0 && (
+          <div className={styles.all_group}>
+            <p className={styles.all_head}>진행 중</p>
+            {ongoing.map(row)}
+          </div>
+        )}
+        {days.map((day) => {
+          const rows = rest
+            .filter((item) => item.event.start_date === day)
+            .sort((a, b) => (multi(a.event) !== multi(b.event) ? (multi(a.event) ? -1 : 1) : (a.event.start_time ?? "") < (b.event.start_time ?? "") ? -1 : 1));
+          // 그날 시작하는 일정이 여러 날 하나뿐이면 머리에 끝 날짜까지
+          const only_span = rows.length === 1 && multi(rows[0].event) ? rows[0].event.end_date : "";
+          const gap = diff_days(today, day);
           return (
-            <li key={event.id}>
-              <button
-                type="button"
-                className={styles.upcoming_row}
-                data-ended={item.status === "ended" || undefined}
-                title={`${event.title} — ${detail}`}
-                onClick={() => {
-                  // 창을 닫고 일정 상세를 연다
-                  set_show_all(false);
-                  on_open(event);
-                }}
-              >
-                <span className={styles.up_chip} data-tone={chip.tone}>{chip.text}</span>
-                {/* 국가·유형 글자는 뺌 (2026-12-10 담당자 요청). 국가 코드도 카드와 같게 뺌 — 국가·유형은 마우스 올림·상세에서 */}
-                <span className={styles.list_title}>{event.title}</span>
-                <span className={styles.sr_only}>{detail}</span>
-                <span className={styles.up_flat_when}>
-                  {when.date}
-                  {when.local && <span className={styles.up_flat_local}>현지</span>}
-                </span>
-                <span className={styles.up_flat_time} data-all_day={when.time === "종일" || undefined}>{when.time}</span>
-              </button>
-            </li>
+            <div key={day} className={styles.all_group}>
+              <p className={styles.all_head}>
+                {day_label(day)}
+                {only_span && ` ~ ${day_label(only_span)}`} · {gap === 0 ? "오늘" : d_day_label(gap)}
+              </p>
+              {rows.map(row)}
+            </div>
           );
         })}
-      </ul>
+      </div>
+    );
+  }
+
+  /** 지난 일정: '앞으로'와 같은 모양, 날짜 묶음은 최근 날짜부터 */
+  function render_past(list: StoredEvent[]) {
+    const days = [...new Set(list.map((event) => event.start_date))];
+    return (
+      <div className={styles.all_list}>
+        {days.map((day) => (
+          <div key={day} className={styles.all_group}>
+            <p className={styles.all_head}>{day_label(day)}</p>
+            {list
+              .filter((event) => event.start_date === day)
+              .map((event) => {
+                const span = event.start_date !== event.end_date;
+                return (
+                  <button key={event.id} type="button" className={styles.all_row} data-ended="" onClick={() => { set_show_all(false); on_open(event); }}>
+                    <span className={styles.all_time}>{span ? `${diff_days(event.start_date, event.end_date) + 1}일` : event.all_day || !event.start_time ? "종일" : event.start_time}</span>
+                    <span className={span ? styles.up2_bar : styles.up2_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
+                    <span className={styles.all_title}>{event.title}</span>
+                    <span className={styles.all_code}>{event.country_code ?? ""}</span>
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+      </div>
     );
   }
 
@@ -244,14 +263,7 @@ export function UpcomingCard({
           {/* 건수는 아직 남은 일정만 센다 (오늘 끝난 일정은 목록 맨 끝에 '종료'로만 보인다) */}
           {remaining > 0 && <span className={styles.count}> {remaining}건</span>}
         </h2>
-        {/* 일정이 있으면 오른쪽 위에 [전체 보기] (확인할 알림·이어서 할 작업 카드와 같은 모양) */}
-        {!status_text && items.length > 0 && (
-          <div className={styles.card_actions}>
-            {!status_text && items.length > 0 && (
-              <button type="button" className={styles.link_button} onClick={() => set_show_all(true)}>전체 보기</button>
-            )}
-          </div>
-        )}
+        {/* 2026-12-12 채채: [전체 보기] 없앰 — 남은 일정은 카드 '앞으로' 칸에서 스크롤해서 본다 */}
       </div>
       {status_text ? (
         <EmptyState title={status_text.split(" · ")[0]} sub={status_text.split(" · ")[1]} />
@@ -261,15 +273,56 @@ export function UpcomingCard({
           sub="캘린더에 등록하면 여기에 표시"
         />
       ) : (
-        render_list(card_items, false)
+        render_v2(card_items, false)
       )}
       {show_all && (
         <HomeDialog
-          // 기본 폭(480px) 창. 카드(날짜별 묶음)와 달리 D-n 순서의 한 줄 목록
-          title={`다가오는 일정 전체${remaining > 0 ? ` (${remaining}건)` : ""}`}
+          title="다가오는 일정 전체"
           on_close={() => set_show_all(false)}
+          footer={
+            <>
+              <span className={styles.foot_hint}>{view === "next" ? "여러 날 일정은 시작 날짜 묶음에 한 번만" : "최근 날짜부터"}</span>
+              <button type="button" className={styles.button_secondary} onClick={() => set_show_all(false)}>닫기</button>
+            </>
+          }
         >
-          {render_flat(items)}
+          <div className={styles.up_all_tools}>
+            <div className={styles.seg} role="tablist" aria-label="보기">
+              <button type="button" role="tab" aria-selected={view === "next"} className={styles.seg_item} onClick={() => { set_view("next"); set_type_filter(""); set_country_filter(""); }}>
+                앞으로 <span className={styles.seg_count}>{items.filter((item) => item.status !== "ended").length}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={view === "past"} className={styles.seg_item} onClick={() => { set_view("past"); set_type_filter(""); set_country_filter(""); }}>지난 일정</button>
+            </div>
+            <span className={styles.up_all_space} />
+            {type_options.length > 1 && (
+              <label className={styles.filter_chip} data-select="" aria-pressed={!type_filter}>
+                {!type_filter ? (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                ) : (
+                  <span className={styles.type_square} style={type_color_vars(color_of(type_filter as StoredEvent["event_type"]))} aria-hidden="true" />
+                )}
+                {type_filter ? event_type_label(type_filter as StoredEvent["event_type"], custom_types) : "전체 유형"}
+                <select value={type_filter} onChange={(e) => set_type_filter(e.target.value)} aria-label="유형으로 거르기">
+                  <option value="">전체 유형</option>
+                  {type_options.map((key) => (
+                    <option key={key} value={key}>{event_type_label(key as StoredEvent["event_type"], custom_types)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {country_options.map((code) => (
+              <button key={code} type="button" className={styles.filter_chip} aria-pressed={country_filter === code} onClick={() => set_country_filter(country_filter === code ? "" : code)} title={country_name(code)}>
+                {code}
+              </button>
+            ))}
+          </div>
+          {view === "next" ? (
+            items.filter((item) => pass(item.event)).length === 0 ? <EmptyState title="조건에 맞는 일정 없음" /> : render_all(items.filter((item) => pass(item.event)))
+          ) : past_events.filter(pass).length === 0 ? (
+            <EmptyState title="지난 일정 없음" />
+          ) : (
+            render_past(past_events.filter(pass))
+          )}
         </HomeDialog>
       )}
     </section>

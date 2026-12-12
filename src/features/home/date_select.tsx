@@ -50,8 +50,11 @@ export function DateSelect({
   min,
   invalid,
   on_bad_input,
+  short = false,
 }: {
   id: string;
+  /** 올해 날짜는 연도 없이 '12월 7일 (월)' (일정 등록의 날짜 한 줄, 2026-12-12 채채 시안) */
+  short?: boolean;
   /** "YYYY-MM-DD" 또는 빈 값 */
   value: string;
   on_change: (value: string) => void;
@@ -198,7 +201,8 @@ export function DateSelect({
     return () => window.removeEventListener("focus", on_window_focus);
   }, []);
 
-  const shown = draft ?? (date_re.test(value) ? format_date_ko(value, true) : "");
+  // short: 올해 날짜는 '12/16 (수)' (2026-12-12 채채 시안), 다른 해는 연도까지
+  const shown = draft ?? (date_re.test(value) ? (short && value.slice(0, 4) === today_key().slice(0, 4) ? short_date(value) : format_date_ko(value, true)) : "");
   // 종료 날짜 칸: 시작 ~ 고른 날(또는 키보드로 가리킨 날)을 옅게 잇는다
   const range_end = valid_min ? (date_re.test(value) && value >= valid_min ? value : null) : null;
 
@@ -329,4 +333,11 @@ export function DateSelect({
       </div>
     </div>
   );
+}
+
+/** '12/16 (수)' */
+function short_date(key: string) {
+  const [y, m, d] = key.split("-").map(Number);
+  const weekday = "일월화수목금토"[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${m}/${d} (${weekday})`;
 }

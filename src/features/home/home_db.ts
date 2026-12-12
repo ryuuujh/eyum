@@ -68,6 +68,11 @@ export type TeamData = {
   hidden_types: string[];
   /** 팀이 정한 목록 순서 (유형 ID, 앞부터). 없는 유형은 정한 유형 뒤에 기본 순서로 (2026-12-11) */
   type_order: string[];
+  /**
+   * 마이그레이션 20261212000900(메모 관련 업무 '탭' 묶음·직접 만든 유형 완전히 지우기)을 읽었는지.
+   * false면 적용 전이라 '탭' 묶음을 감추고, 유형 지우기는 전처럼 이 브라우저에서만 숨긴다
+   */
+  purge_ready: boolean;
 };
 
 type Row = Record<string, unknown>;
@@ -134,6 +139,8 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   let types: Row[] = [];
   let colors: Row[] = [];
   let colors_ready = false;
+  // 완전히 지운 직접 만든 유형 ID (20261212000900). null = 칸이 없음(적용 전)
+  let purged: Set<string> | null = null;
   let names: Record<string, string> = {};
   /** 저장이 끝날 때마다 올린다: 그 전에 시작한 읽기 결과는 버리고 다시 읽는다 (옛 목록으로 덮어쓰지 않게) */
   let version = 0;
@@ -142,7 +149,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
-  const empty = (next_status: TeamStatus, next_message = ""): TeamData => ({ status: next_status, message: next_message, events: [], notes: [], event_types: [], note_types: [], type_colors: {}, type_colors_ready: false, hidden_types: [], type_order: [] });
+  const empty = (next_status: TeamStatus, next_message = ""): TeamData => ({ status: next_status, message: next_message, events: [], notes: [], event_types: [], note_types: [], type_colors: {}, type_colors_ready: false, hidden_types: [], type_order: [], purge_ready: false });
   const server_data = empty("loading");
   let data: TeamData = server_data;
   let data_key = "";
@@ -201,7 +208,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
       const label = text(row.label).trim();
       if (row.kind !== kind || !is_custom_type(row.id) || !label) return [];
       const deleted = Boolean(row.deleted_at);
-      return [{ id: row.id, label, hidden: deleted, deleted }];
+      return [{ id: row.id, label, hidden: deleted, deleted, ...(purged?.has(row.id) ? { purged: true } : {}) }];
     });
 
   const to_order = () =>
@@ -220,7 +227,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   function publish() {
     const next: TeamData =
       status === "ready"
-        ? { status, message, events: events.flatMap(to_event), notes: notes.flatMap(to_note), event_types: to_types("event"), note_types: to_types("note"), type_colors: to_colors(), type_colors_ready: colors_ready, hidden_types: colors.filter((row) => row.hidden === true && is_event_type(row.type_id)).map((row) => String(row.type_id)), type_order: to_order() }
+        ? { status, message, events: events.flatMap(to_event), notes: notes.flatMap(to_note), event_types: to_types("event"), note_types: to_types("note"), type_colors: to_colors(), type_colors_ready: colors_ready, hidden_types: colors.filter((row) => row.hidden === true && is_event_type(row.type_id)).map((row) => String(row.type_id)), type_order: to_order(), purge_ready: purged !== null }
         : empty(status, message);
     const key = JSON.stringify(next);
     if (key === data_key) return;
@@ -266,6 +273,16 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     }
   }
 
+  /** 완전히 지운 직접 만든 유형 (purged_at, 20261212000900). 칸이 아직 없거나 읽지 못하면 null → 전처럼 */
+  async function read_purged(db: SupabaseClient): Promise<Set<string> | null> {
+    try {
+      const { data: rows, error } = await db.from("home_custom_types").select("id").not("purged_at", "is", null).limit(page_size);
+      return error || !Array.isArray(rows) ? null : new Set((rows as Row[]).map((row) => text(row.id)));
+    } catch {
+      return null;
+    }
+  }
+
   async function load() {
     const db = client;
     const who = user?.id;
@@ -273,12 +290,13 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     const token = ++load_token;
     const from_version = version;
     try {
-      const [next_events, next_notes, next_types, next_names, next_colors] = await Promise.all([
+      const [next_events, next_notes, next_types, next_names, next_colors, next_purged] = await Promise.all([
         read_all((from, to) => db.from("home_events").select(event_columns).is("deleted_at", null).order("start_date").order("id").range(from, to)),
         read_all((from, to) => db.from("home_notes").select(note_columns).is("deleted_at", null).order("created_at", { ascending: false }).order("id").range(from, to)),
         read_all((from, to) => db.from("home_custom_types").select(type_columns).order("created_at").order("id").range(from, to)),
         read_names(db),
         read_colors(db),
+        read_purged(db),
       ]);
       // 그 사이 계정이 바뀌었거나 더 새 읽기가 시작됐으면 버린다
       if (token !== load_token || who !== user?.id) return;
@@ -290,6 +308,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
       if (next_names) names = next_names;
       if (next_colors) colors = next_colors;
       colors_ready = next_colors !== null || colors_ready;
+      if (next_purged) purged = next_purged;
       status = "ready";
       message = "";
       loaded_at = Date.now();
@@ -314,6 +333,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     types = [];
     colors = [];
     colors_ready = false;
+    purged = null;
     names = {};
     not_member = false;
     if (!session) {
@@ -548,7 +568,8 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
       if (!is_custom_type(id)) throw new HomeStoreError(fallback);
       // 새로 만들었는지·복구했는지에 따라 이름·삭제 표시가 다르므로 그 행을 다시 읽는다
       const row = (await send(db.from("home_custom_types").select(type_columns).eq("id", id).maybeSingle(), fallback)) as Row | null;
-      apply(() => { types = replaced(types, row ?? { id, kind, label: label.trim(), deleted_at: null }); });
+      // 같은 이름의 지운 유형이면 DB가 되살리며 완전 삭제 표시도 지운다
+      apply(() => { types = replaced(types, row ?? { id, kind, label: label.trim(), deleted_at: null }); purged?.delete(id); });
       return id;
     },
 
@@ -580,11 +601,22 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
       apply(() => { colors = [...colors.filter((row) => row.type_id !== type_id), { ...colors.find((row) => row.type_id === type_id), type_id, hidden }]; });
     },
 
+    /**
+     * 뺀 직접 만든 유형을 팀 목록에서 완전히 지운다 (편집 목록의 뺀 유형에서도 빠짐, 2026-12-12 채채).
+     * 이미 그 유형을 쓴 일정·메모 이름은 그대로. 같은 이름으로 다시 추가하면 되살아난다. DB 함수 home_purge_custom_type
+     */
+    async purge_custom_type(id: string) {
+      const db = await writer();
+      if (purged === null) throw new HomeStoreError("팀 DB에 유형 지우기 기능이 아직 없습니다 (마이그레이션 20261212000900 적용 전).");
+      await send(db.rpc("home_purge_custom_type", { p_type_id: id }), "유형을 지우지 못했습니다. 다시 시도해 주세요.");
+      apply(() => { purged = new Set([...(purged ?? []), id]); });
+    },
+
     /** 직접 만든 유형 지우기(팀 전체 목록에서 빠짐)·복구. 이미 그 유형을 쓴 일정·메모의 이름은 그대로 보인다 */
     async set_custom_type_deleted(id: string, deleted: boolean) {
       const db = await writer();
       const row = (await send(db.from("home_custom_types").update(deleted ? deleted_stamp() : { deleted_at: null }).eq("id", id).select(type_columns).maybeSingle(), "목록을 저장하지 못했습니다. 다시 시도해 주세요.")) as Row | null;
-      if (row) apply(() => { types = replaced(types, row); });
+      if (row) apply(() => { types = replaced(types, row); if (!deleted) purged?.delete(id); });
     },
   };
 }

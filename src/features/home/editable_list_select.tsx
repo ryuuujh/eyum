@@ -12,7 +12,7 @@
 // 목록은 HOME 화면 설정(브라우저 저장)에 남고, 빼거나 삭제해도 그 항목으로 저장된 예전 일정·메모의 이름은 그대로 보인다.
 // 팀 DB 연결 시(team 속성, 2026-12-10): 직접 만든 항목은 팀 공용 목록이라 추가·×가 팀원 모두에게 반영된다(저장이 끝난 뒤 목록이 바뀜).
 // 창은 브라우저 popover(맨 위 층)로 띄워 등록 창 안에서도 잘리지 않는다. 등록 창의 form 안에 있으므로 form을 겹쳐 쓰지 않는다.
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import styles from "../../app/home.module.css";
 import { custom_label_max, custom_type_max, dedupe_type_colors, free_type_color, type_color_vars, type CustomListItem, type CustomTypeId, type TypeColor } from "./home_constants";
 import { HomeStoreError } from "./home_store";
@@ -372,7 +372,10 @@ function ListAddPanel({
   );
 }
 
-export function EditableListSelect({ id, className, aria_label, ...editor }: EditorProps & { id?: string; className?: string; aria_label?: string }) {
+/** 고칠 수 없는 둘째 묶음 (메모 관련 업무의 '탭', 2026-12-12 채채). 있으면 목록을 '일'·'탭' 두 묶음(optgroup)으로 나눈다 */
+type ExtraGroup = { main_label: string; label: string; items: { key: string; label: string }[] };
+
+export function EditableListSelect({ id, className, aria_label, extra, ...editor }: EditorProps & { id?: string; className?: string; aria_label?: string; extra?: ExtraGroup }) {
   const select_ref = useRef<HTMLSelectElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
   const { value, on_change, other_key, empty_label, colors, noun } = editor;
@@ -381,7 +384,8 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
   // 줄의 ×를 보일 수 있는 브라우저인지 (꾸밀 수 있는 선택 칸). 서버 그림에는 없음(false)으로 그리고 브라우저에서 확인한다
   const can_remove = useSyncExternalStore(no_subscribe, () => CSS.supports("appearance", "base-select"), () => false);
   // 지금 고른 항목이 빠져 있으면(예전에 저장된 일정·메모를 고칠 때) 그 항목도 목록에 남긴다
-  const options = value === "" || ops.visible.includes(value) ? ops.visible : [value, ...ops.visible];
+  const extra_keys = new Set(extra?.items.map((item) => item.key) ?? []);
+  const options = value === "" || ops.visible.includes(value) || extra_keys.has(value) ? ops.visible : [value, ...ops.visible];
 
   // 색이 겹치는 유형이 있으면 한 번 정리한다 (위쪽 유형은 그대로, 뒤쪽 유형에 안 쓰는 색). 같은 목록·색으로는 다시 하지 않는다
   const color_sign = colors ? ops.visible.map((key) => `${key}=${colors.of(key)}`).join(",") : "";
@@ -419,6 +423,20 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
     };
   }, [can_remove]);
 
+  const main_options = options.map((key) => (
+      <option key={key} value={key}>
+        {/* 일정 유형은 이름 앞에 색 점 (캘린더 막대 색, 2026-12-11). label을 붙이면 Chrome이 줄 안 내용 대신 label만 그리므로 두지 않는다 */}
+        {colors && <span className={styles.type_dot} style={type_color_vars(colors.of(key))} aria-hidden="true" />}
+        {ops.label_of(key)}
+        {/* 고른 줄·기타에는 ×가 없어 선택 칸 글에 ×가 섞이지 않는다 */}
+        {can_remove && key !== value && key !== other_key && ops.visible.includes(key) && (
+          <span className={styles.option_remove} data-hide={key} title="목록에서 빼기 (저장된 일정·메모는 그대로)" aria-hidden="true">
+            ×
+          </span>
+        )}
+      </option>
+  ));
+
   return (
     <>
       <select
@@ -433,24 +451,278 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
         }}
       >
         {empty_label !== undefined && <option value="">{empty_label}</option>}
-        {options.map((key) => (
-          <option key={key} value={key}>
-            {/* 일정 유형은 이름 앞에 색 점 (캘린더 막대 색, 2026-12-11). label을 붙이면 Chrome이 줄 안 내용 대신 label만 그리므로 두지 않는다 */}
-            {colors && <span className={styles.type_dot} style={type_color_vars(colors.of(key))} aria-hidden="true" />}
-            {ops.label_of(key)}
-            {/* 고른 줄·기타에는 ×가 없어 선택 칸 글에 ×가 섞이지 않는다 */}
-            {can_remove && key !== value && key !== other_key && ops.visible.includes(key) && (
-              <span className={styles.option_remove} data-hide={key} title="목록에서 빼기 (저장된 일정·메모는 그대로)" aria-hidden="true">
-                ×
-              </span>
-            )}
-          </option>
-        ))}
-        <option value={add_value}>{`+ ${noun} 추가`}</option>
+        {extra ? (
+          <>
+            <optgroup label={extra.main_label}>
+              {main_options}
+              <option value={add_value}>{`+ ${noun} 추가`}</option>
+            </optgroup>
+            <optgroup label={extra.label}>
+              {extra.items.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </optgroup>
+          </>
+        ) : (
+          <>
+            {main_options}
+            <option value={add_value}>{`+ ${noun} 추가`}</option>
+          </>
+        )}
       </select>
       {/* 줄의 ×로 빼다가 저장하지 못했으면 칸 아래에 안내 (추가 창이 열려 있으면 창 안에 보인다) */}
       {ops.error && !panel_open && <p className={styles.field_error} role="alert">{ops.error}</p>}
       <ListAddPanel panel_ref={panel_ref} select_ref={select_ref} props={editor} ops={ops} can_remove={can_remove} on_open_change={set_panel_open} />
+    </>
+  );
+}
+
+/**
+ * 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯ 단추와 그 편집 목록 (2026-12-12 채채 시안 PopEventNew).
+ * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제]
+ * (브라우저 저장 모드는 목록에서 지움, 팀 DB는 팀 목록에서 완전히 지움 — 20261212000900 적용 전이면 [내 목록에서 지우기]로 이 브라우저에서만 숨김).
+ * 손잡이(⋮⋮)를 끌어 순서를 바꾼다(순서 저장이 되는 때만). 맨 아래 [+ 유형 추가] 이름 칸.
+ * 빼기·다시 넣기·추가는 선택 칸의 ×·추가 창과 같은 함수(useListOps)를 쓴다.
+ */
+export function ListEditButton({
+  label,
+  removed = [],
+  on_remove,
+  local_only = false,
+  ...editor
+}: EditorProps & {
+  label: string;
+  /** 이 브라우저에서만 숨긴 직접 만든 유형 (팀 DB에 완전 삭제가 없던 때) */
+  removed?: string[];
+  /** 팀 DB의 [삭제] (완전히 지우기, 또는 적용 전이면 이 브라우저에서만 숨기기). 오류는 던진다 */
+  on_remove?: (id: string) => void | Promise<void>;
+  /** true면 [삭제]가 이 브라우저에서만 숨김이라 글자를 '내 목록에서 지우기'로 */
+  local_only?: boolean;
+}) {
+  const { other_key, builtins, list, colors, reorder, noun, placeholder, team, save_list } = editor;
+  // 다시 넣기는 목록에만 넣고 등록 창에서 고른 유형은 바꾸지 않는다 (추가·빼기는 선택 칸과 같이 바꿈)
+  const quiet_ref = useRef(false);
+  const ops = useListOps({ ...editor, on_change: (value) => { if (!quiet_ref.current) editor.on_change(value); } });
+  const button_ref = useRef<HTMLButtonElement>(null);
+  const panel_ref = useRef<HTMLDivElement>(null);
+  const list_ref = useRef<HTMLUListElement>(null);
+  const [open, set_open] = useState(false);
+  const [adding, set_adding] = useState(false);
+  const [draft, set_draft] = useState("");
+  const [drag_order, set_drag_order] = useState<string[] | null>(null);
+  const [dragging, set_dragging] = useState<string | null>(null);
+
+  const listed = ops.visible.filter((key) => key !== other_key);
+  const order = drag_order ?? listed;
+  const hidden_rows = [
+    ...builtins.map((item) => item.key).filter((key) => key !== other_key && list.hidden.includes(key)),
+    // 직접 만든 유형 중 뺀 것: [삭제]한 것과, 기본·쓰는 유형과 이름이 같은 옛 항목(같은 이름이 두 줄로 보이지 않게)은 빼고
+    ...list.custom
+      .filter((item) => (item.hidden || item.deleted) && !item.purged && !removed.includes(item.id))
+      .filter((item) => !builtins.some((builtin) => name_key(builtin.label) === name_key(item.label)) && !listed.some((key) => name_key(ops.label_of(key)) === name_key(item.label)))
+      .map((item) => item.id as string),
+  ];
+  const can_order = Boolean(reorder?.can);
+
+  useEffect(() => {
+    const panel = panel_ref.current;
+    if (!panel) return;
+    const on_toggle = (event: Event) => {
+      const now_open = (event as ToggleEvent).newState === "open";
+      set_open(now_open);
+      if (!now_open) {
+        set_adding(false);
+        set_draft("");
+        ops.set_error("");
+      }
+    };
+    panel.addEventListener("toggle", on_toggle);
+    return () => panel.removeEventListener("toggle", on_toggle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toggle_panel() {
+    const panel = panel_ref.current;
+    const button = button_ref.current;
+    if (!panel || !button) return;
+    if (open) return panel.hidePopover();
+    const rect = button.getBoundingClientRect();
+    const dialog = button.closest("dialog")?.getBoundingClientRect();
+    const width = 240;
+    // 등록 창 오른쪽에 자리가 있으면 창 옆(⋯ 높이), 없으면 ⋯ 아래
+    if (dialog && dialog.right + 12 + width <= window.innerWidth - 8) {
+      panel.style.left = `${dialog.right + 12}px`;
+      panel.style.top = `${Math.max(8, Math.min(rect.top - 8, window.innerHeight - 420))}px`;
+    } else {
+      panel.style.left = `${Math.max(8, rect.right - width)}px`;
+      panel.style.top = `${rect.bottom + 6}px`;
+    }
+    panel.style.width = `${width}px`;
+    panel.showPopover();
+  }
+
+  async function submit() {
+    if (await ops.add(draft)) {
+      set_draft("");
+      set_adding(false);
+    }
+  }
+
+  async function remove_forever(key: string) {
+    // 팀 DB: 팀 목록에서 완전히 지운다(20261212000900). 그 전이면 이 브라우저 목록에서만 뺀다. 같은 이름으로 추가하면 되살아남
+    try {
+      if (team) return await on_remove?.(key);
+      save_list({ custom: list.custom.filter((item) => item.id !== key) });
+    } catch (caught) {
+      ops.set_error(caught instanceof HomeStoreError ? caught.message : `${noun} 목록을 저장하지 못했습니다.`);
+    }
+  }
+
+  function drag_start(event: ReactPointerEvent<HTMLElement>, key: string) {
+    if (!can_order || event.button !== 0) return;
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 포인터를 잡지 못해도 줄 위에서 움직이면 옮겨진다
+    }
+    set_dragging(key);
+    set_drag_order(listed);
+  }
+
+  function drag_move(event: ReactPointerEvent<HTMLElement>) {
+    if (!dragging || !drag_order || !list_ref.current) return;
+    const items = [...list_ref.current.querySelectorAll<HTMLElement>("[data-listed]")];
+    const from = drag_order.indexOf(dragging);
+    let to = items.findIndex((item) => {
+      const box = item.getBoundingClientRect();
+      return event.clientY < box.top + box.height / 2;
+    });
+    if (to === -1) to = items.length - 1;
+    else if (to > from) to -= 1;
+    if (to === from || from === -1) return;
+    const next = [...drag_order];
+    next.splice(from, 1);
+    next.splice(to, 0, dragging);
+    set_drag_order(next);
+  }
+
+  async function drag_end() {
+    const next = drag_order;
+    set_dragging(null);
+    if (next && reorder?.can && next.join() !== listed.join()) {
+      try {
+        await reorder.save(next);
+      } catch (caught) {
+        ops.set_error(caught instanceof HomeStoreError ? caught.message : "순서를 저장하지 못했습니다.");
+      }
+    }
+    set_drag_order(null);
+  }
+
+  const dot = (key: string) => (colors ? <span className={styles.list_edit_dot} style={type_color_vars(colors.of(key))} aria-hidden="true" /> : null);
+
+  return (
+    <>
+      <button ref={button_ref} type="button" className={styles.list_edit_button} aria-label={label} title={label} aria-expanded={open} onClick={toggle_panel}>
+        ⋯
+      </button>
+      <div ref={panel_ref} popover="auto" className={styles.list_edit_panel} role="dialog" aria-label={label}>
+        {open && (
+          <>
+            <ul className={styles.list_edit_rows} ref={list_ref}>
+              {order.map((key) => (
+                <li key={key} className={styles.list_edit_row} data-listed="" data-dragging={dragging === key || undefined}>
+                  <span
+                    className={styles.list_edit_handle}
+                    data-off={!can_order || undefined}
+                    title={can_order ? "끌어서 순서 변경" : reorder?.why || undefined}
+                    onPointerDown={(event) => drag_start(event, key)}
+                    onPointerMove={drag_move}
+                    onPointerUp={() => void drag_end()}
+                    onPointerCancel={() => void drag_end()}
+                    aria-hidden="true"
+                  >
+                    ⋮⋮
+                  </span>
+                  {dot(key)}
+                  <span className={styles.list_edit_label}>{ops.label_of(key)}</span>
+                  <button type="button" className={styles.list_edit_action} onClick={() => void ops.hide(key)} disabled={ops.busy}>
+                    빼기
+                  </button>
+                </li>
+              ))}
+              {hidden_rows.map((key) => {
+                const custom = !builtins.some((item) => item.key === key);
+                return (
+                  <li key={key} className={styles.list_edit_row} data-hidden="">
+                    <span className={styles.list_edit_handle} data-off="" aria-hidden="true" />
+                    {dot(key)}
+                    <span className={styles.list_edit_label}>{ops.label_of(key)}</span>
+                    <button type="button" className={styles.list_edit_action} onClick={async () => {
+                        quiet_ref.current = true;
+                        try {
+                          await ops.add(ops.label_of(key));
+                        } finally {
+                          quiet_ref.current = false;
+                        }
+                      }}
+                      disabled={ops.busy}
+                    >
+                      다시 넣기
+                    </button>
+                    {custom && (!team || on_remove) && (
+                      <button
+                        type="button"
+                        className={styles.list_edit_delete}
+                        title={local_only ? "이 브라우저 목록에서만 지움 · 팀원 목록은 그대로" : team ? "팀 목록에서 지움 · 이미 쓴 일정·메모 이름은 그대로" : undefined}
+                        onClick={() => void remove_forever(key)}
+                        disabled={ops.busy}
+                      >
+                        {/* 팀 DB에 완전 삭제가 없으면(20261212000900 적용 전) 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 */}
+                        {local_only ? "내 목록에서 지우기" : "삭제"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {adding ? (
+              <div className={styles.list_edit_add_row}>
+                <input
+                  className={styles.list_edit_input}
+                  value={draft}
+                  maxLength={custom_label_max}
+                  autoFocus
+                  placeholder={placeholder}
+                  aria-label={`새 ${noun} 이름`}
+                  onChange={(e) => set_draft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void submit();
+                    }
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      set_adding(false);
+                    }
+                  }}
+                />
+                <button type="button" className={styles.list_edit_add_ok} onClick={() => void submit()} disabled={ops.busy}>
+                  추가
+                </button>
+              </div>
+            ) : (
+              <button type="button" className={styles.list_edit_add} onClick={() => set_adding(true)}>
+                + {noun} 추가
+              </button>
+            )}
+            {ops.error && <p className={styles.field_error} role="alert">{ops.error}</p>}
+          </>
+        )}
+      </div>
     </>
   );
 }

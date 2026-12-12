@@ -21,7 +21,7 @@ import { find_country } from "../../lib/workspace_navigation";
 import { useAccount } from "../login_management/account_session";
 import { country_name, export_country_code, note_category_label } from "./home_constants";
 import { keys, parse_json, read_raw, store_notice, useHomePrefs, write } from "./home_store";
-import { note_tab_of, note_tabs } from "./note_tabs";
+import { note_tab_of, note_tab_of_note, note_tabs } from "./note_tabs";
 import { NoteIcon as ActionIcon } from "./note_icons";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
 import { CountrySelect } from "./country_select";
@@ -30,7 +30,9 @@ import home_styles from "../../app/home.module.css";
 import styles from "./tab_note.module.css";
 
 const base_gap = 16; // 원래 자리: 화면 오른쪽·아래에서 16px
-const fab_size = 44;
+// 2026-12-12 채채 C안(캔버스 PopFab): 흰 알약 [✎ 메모 N]. 폭은 글자에 맞춰(양쪽 여백 같게) 계산 때 실제 폭을 잰다
+const fab_width = 78; // 재기 전(서버 그림) 기본 폭
+const fab_height = 40;
 const edge_min = 8; // 끌어 옮길 때 화면 가장자리에서 최소 거리
 const drag_start = 5; // 이만큼(px) 움직여야 끌기로 본다 (그보다 적으면 클릭)
 type Spot = { right: number; bottom: number };
@@ -39,10 +41,10 @@ type Spot = { right: number; bottom: number };
 const view = () => ({ width: document.documentElement.clientWidth, height: document.documentElement.clientHeight });
 
 /** 화면 안에 들어오게 자리를 맞춘다 */
-function clamp_spot(spot: Spot): Spot {
+function clamp_spot(spot: Spot, fab_w = fab_width): Spot {
   const { width, height } = view();
-  const max_right = Math.max(edge_min, width - fab_size - edge_min);
-  const max_bottom = Math.max(edge_min, height - fab_size - edge_min);
+  const max_right = Math.max(edge_min, width - fab_w - edge_min);
+  const max_bottom = Math.max(edge_min, height - fab_height - edge_min);
   return {
     right: Math.round(Math.min(Math.max(spot.right, edge_min), max_right)),
     bottom: Math.round(Math.min(Math.max(spot.bottom, edge_min), max_bottom)),
@@ -62,8 +64,8 @@ function save_spot(spot: Spot | null) {
   }
 }
 
-/** 접힐 때 오른쪽으로 옮기는 거리(px): 화면 가장자리 여백 16 + 아이콘 44 - 보이는 끝 12 */
-const tucked_shift = 48;
+/** 접힐 때 오른쪽으로 옮기는 거리(px): 화면 가장자리 여백 16 + 알약 96 - 보이는 끝 20 */
+const tucked_shift = 92;
 const interactive = "button, a[href], input, select, textarea, summary, [role='button'], [tabindex]:not([tabindex='-1'])";
 
 /** 아이콘이 펼쳐진 자리(오른쪽 아래)에 탭의 누를 수 있는 요소가 겹치는지 */
@@ -96,9 +98,9 @@ function short_time(iso: string) {
 
 function NoteIcon() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 4h10l4 4v12H5z" />
-      <path d="M15 4v4h4M8.5 12h7M8.5 16h5" />
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.5 2.5l3 3-7.5 7.5H3v-3z" />
+      <path d="M9 4l3 3" />
     </svg>
   );
 }
@@ -154,12 +156,24 @@ function TabNoteWidget({ tab }: { tab: string }) {
   const all_notes = [...notes].sort((a, b) => (a.status !== b.status ? (a.status === "open" ? -1 : 1) : b.created_at.localeCompare(a.created_at)));
   // HOME 카드처럼 해결 안 된 메모만 (해결된 메모·되돌리기는 HOME 전체 보기에서)
   const shown_notes = all_notes.filter((note) => note.status === "open");
+  // 버튼 옆 숫자: 이 탭에서 쓴 메모 중 해결 안 된 것 (0이면 숫자 없음)
+  // HOME에서 관련 업무로 이 탭을 고른 메모도 센다 (2026-12-12)
+  const tab_open_count = shown_notes.filter((note) => note_tab_of_note(note) === tab).length;
+  // 버튼 폭은 글자(숫자)에 따라 달라 그린 뒤 잰다 (왼쪽 절반에 둔 버튼의 자리 계산용)
+  const [fab_w, set_fab_w] = useState(fab_width);
+  useEffect(() => {
+    const element = fab.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => set_fab_w(element.offsetWidth || fab_width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   // 기억한 자리 불러오기 (화면 크기가 바뀌면 화면 안으로 맞춤)
   useEffect(() => {
     const load = () => {
       const stored = read_spot();
-      set_spot(stored ? clamp_spot(stored) : null);
+      set_spot(stored ? clamp_spot(stored, fab.current?.offsetWidth) : null);
     };
     load();
     window.addEventListener("resize", load);
@@ -333,7 +347,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
       set_dragging(true);
       set_open(false);
     }
-    set_spot(clamp_spot({ right: state.from.right - dx, bottom: state.from.bottom - dy }));
+    set_spot(clamp_spot({ right: state.from.right - dx, bottom: state.from.bottom - dy }, fab.current?.offsetWidth));
   }
   function on_pointer_up(event: ReactPointerEvent<HTMLButtonElement>) {
     const state = drag.current;
@@ -348,7 +362,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
       return;
     }
     set_dragging(false);
-    const next = clamp_spot({ right: state.from.right - (event.clientX - state.x), bottom: state.from.bottom - (event.clientY - state.y) });
+    const next = clamp_spot({ right: state.from.right - (event.clientX - state.x), bottom: state.from.bottom - (event.clientY - state.y) }, fab.current?.offsetWidth);
     set_spot(next);
     save_spot(next);
   }
@@ -382,11 +396,11 @@ function TabNoteWidget({ tab }: { tab: string }) {
   // 그때는 아이콘이 움직이지 않도록 위·왼쪽을 기준으로 붙인다
   const at = spot ?? { right: base_gap, bottom: base_gap };
   const size = spot ? view() : null; // 원래 자리면 계산 필요 없음 (서버 그림과 같게)
-  const below = !!size && at.bottom + fab_size / 2 > size.height / 2;
-  const left_side = !!size && at.right + fab_size / 2 > size.width / 2;
+  const below = !!size && at.bottom + fab_height / 2 > size.height / 2;
+  const left_side = !!size && at.right + fab_w / 2 > size.width / 2;
   const anchor = {
-    ...(left_side && size ? { left: size.width - at.right - fab_size, right: "auto" } : { right: at.right }),
-    ...(below && size ? { top: size.height - at.bottom - fab_size, bottom: "auto" } : { bottom: at.bottom }),
+    ...(left_side && size ? { left: size.width - at.right - fab_w, right: "auto" } : { right: at.right }),
+    ...(below && size ? { top: size.height - at.bottom - fab_height, bottom: "auto" } : { bottom: at.bottom }),
   };
 
   // 창이 열리면 화면 가로 안에 들어오는지 재서 밀어 넣는다
@@ -413,14 +427,18 @@ function TabNoteWidget({ tab }: { tab: string }) {
       {open && (
         <section ref={panel} className={styles.panel} data-pane={pane} role="dialog" aria-labelledby={`${id}_title`} style={panel_shift ? { transform: `translateX(${panel_shift}px)` } : undefined}>
           <div className={styles.head}>
-            <h2 id={`${id}_title`}>{pane === "list" ? "특이사항 메모" : editing ? "메모 수정" : "메모 남기기"}</h2>
+            {/* 2026-12-12 채채 시안(PopDetailMemo): 제목 옆에 어느 탭에서 쓰는 메모인지 칩 */}
+            <span className={styles.head_title}>
+              <h2 id={`${id}_title`}>{pane === "list" ? "메모" : editing ? "메모 수정" : "메모 남기기"}</h2>
+              {pane === "write" && <span className={styles.tab_chip}>{tab_name} 탭</span>}
+            </span>
             <div className={styles.head_tools}>
               {/* 오른쪽 위: 관련 국가 (2026-12-10 담당자: [전체 보기]는 왼쪽 아래로, 관련 국가는 오른쪽 위로).
                   목록은 아래로, 창 안에서 열린다. HOME 메모 작성 창과 같은 선택 칸·같은 국가 목록(메모에 쓰인 국가 + [+ 국가 추가]) */}
               {pane === "write" && (
                 <span className={styles.head_country}>
-                  <label className={styles.label} htmlFor={`${id}_country`}>관련 국가</label>
-                  <CountrySelect id={`${id}_country`} className={`${home_styles.select_small} ${styles.select}`} value={form.country} on_change={(code) => set_form({ country: code })} empty_label="공통" from="notes" />
+                  <label className={`${styles.label} ${home_styles.sr_only}`} htmlFor={`${id}_country`}>관련 국가</label>
+                  <CountrySelect id={`${id}_country`} className={`${home_styles.select_small} ${styles.select}`} value={form.country} on_change={(code) => set_form({ country: code })} empty_label="공통" from="notes" removable />
                 </span>
               )}
               <button type="button" className={styles.close} onClick={close_pane} aria-label={pane === "list" ? "메모 쓰기로 돌아가기" : "메모 창 닫기"} title={pane === "list" ? "메모 쓰기로" : "닫기"}>
@@ -434,13 +452,13 @@ function TabNoteWidget({ tab }: { tab: string }) {
             <div className={styles.form}>
               {list_error && <p className={styles.error} role="alert">{list_error}</p>}
               {shown_notes.length > 0 ? (
-                <ul className={styles.list} aria-label="특이사항 메모 전체">
+                <ul className={styles.list} aria-label="메모 전체">
                   {shown_notes.map((note) => (
                     <li key={note.id} className={styles.item}>
                       <p className={styles.meta}>
                         {/* HOME 메모 [전체 보기]와 같은 줄 구성 (2026-12-10 담당자): [국가 칩][업무·탭 칩] 12/10 (· 작성자). 시각은 마우스를 올리면 */}
                         <span className={styles.badge_country}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
-                        <span className={styles.badge_src} data-tab={note.source_tab ? "" : undefined}>{note.source_tab ? note_tabs[note.source_tab] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
+                        <span className={styles.badge_src} data-tab={note_tab_of_note(note) ? "" : undefined}>{note_tab_of_note(note) ? note_tabs[note_tab_of_note(note)!] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
                         {/* 자리가 모자라면 이 글자만 '…'로 줄여 아이콘이 다음 줄로 밀리지 않게 */}
                         <span className={styles.meta_info} title={[short_time(note.created_at), note.created_by].filter(Boolean).join(" · ") || undefined}>
                           {short_time(note.created_at).slice(0, 5)}
@@ -500,7 +518,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
                 {editing ? (
                   <button type="button" className={styles.secondary} onClick={cancel_edit}>취소</button>
                 ) : (
-                  <button type="button" className={styles.view_button} onClick={() => set_pane("list")} title="HOME 특이사항 메모 전체 보기">
+                  <button type="button" className={styles.view_button} onClick={() => set_pane("list")} title="HOME 메모 전체 보기">
                     전체 보기
                   </button>
                 )}
@@ -531,9 +549,11 @@ function TabNoteWidget({ tab }: { tab: string }) {
         aria-expanded={open}
         aria-disabled={blocked || undefined}
         aria-label={blocked ? "메모 남기기 (다른 창이 열려 있어 쓸 수 없음)" : open ? "메모 창 닫기" : `메모 남기기 (${tab_name})`}
-        title={blocked ? "열려 있는 창을 닫은 뒤 메모를 남길 수 있습니다" : `메모 남기기 — HOME 특이사항 메모에 표시. 끌어서 옮길 수 있음${moved ? " (두 번 누르면 원래 자리로)" : ""}`}
+        title={blocked ? "열려 있는 창을 닫은 뒤 메모를 남길 수 있습니다" : `메모 남기기 — HOME 메모에 표시. 끌어서 옮길 수 있음${moved ? " (두 번 누르면 원래 자리로)" : ""}`}
       >
         <NoteIcon />
+        <span className={styles.fab_label}>메모</span>
+        {tab_open_count > 0 && <span className={styles.fab_count} aria-label={`이 탭에서 해결 안 된 메모 ${tab_open_count}개`}>{tab_open_count > 99 ? "99+" : tab_open_count}</span>}
       </button>
     </div>
   );

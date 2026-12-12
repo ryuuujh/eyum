@@ -14,7 +14,7 @@ import { store_notice, useHomePrefs } from "./home_store";
 import { HomeDialog } from "./home_dialog";
 import { DeleteConfirmDialog } from "./delete_confirm";
 import { NoteIcon } from "./note_icons";
-import { note_tab_href, note_tabs } from "./note_tabs";
+import { note_tab_href, note_tab_of_note, note_tabs } from "./note_tabs";
 import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
@@ -208,47 +208,52 @@ export function NotesCard({ default_country, author }: { default_country: string
           {(full ? full_list : card_list).map((note) => {
             const resolved = note.status === "resolved";
             return (
-              <li key={note.id} className={styles.note_item} data-resolved={resolved || undefined} data-confirming={confirm_id === note.id || undefined}>
-                <div className={styles.note_meta}>
-                  <span className={styles.source_chip}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
-                  {note.source_tab ? (
-                    <Link href={note_tab_href(note.source_tab, note.source_country, note.country_code)} prefetch={false} className={styles.category_chip} title={`${note_tabs[note.source_tab]} 탭에서 작성 — 눌러서 이동`}>
-                      {note_tabs[note.source_tab]}
-                    </Link>
-                  ) : (
-                    <span className={styles.category_chip}>{note_category_label(note.work_category, custom_categories)}</span>
-                  )}
-                  <span className={styles.row_time} title={[note.created_at ? format_date_time_ko(note.created_at) : "", note.created_by].filter(Boolean).join(" · ") || undefined}>
-                    {mmdd(note.created_at)}
-                    {note.created_by && ` · ${note.created_by}`}
-                  </span>
-                  {resolved && (
-                    <span className={styles.resolved_chip} title={note.resolved_at ? format_date_time_ko(note.resolved_at) : undefined}>
-                      해결{note.resolved_by && ` · ${note.resolved_by}`}
-                    </span>
-                  )}
-                  <span className={styles.note_actions}>
-                    {/* 삭제 확인은 줄 안이 좁아 아래 확인 창으로 ('모든 팀원의 목록에서 사라집니다' 문구, 2026-12-10 PM 기준) */}
-                    {(
-                      <>
-                        <button type="button" className={styles.note_icon} data-tone="resolve" onClick={() => run(() => set_note_resolved(note.id, !resolved, author))} aria-label={resolved ? "미해결로 되돌리기" : "해결 완료"} title={resolved ? "미해결로 되돌리기" : "해결 완료"}>
-                          <NoteIcon name={resolved ? "reopen" : "resolve"} />
-                        </button>
-                        <button type="button" className={styles.note_icon} onClick={() => set_form({ note })} aria-label="수정" title="수정">
-                          <NoteIcon name="edit" />
-                        </button>
-                        <button type="button" className={styles.note_icon} data-tone="danger" onClick={() => set_confirm_id(note.id)} aria-label="삭제" title="삭제">
-                          <NoteIcon name="remove" />
-                        </button>
-                      </>
-                    )}
-                  </span>
-                </div>
-                <NoteContent
-                  content={note.content}
-                  expanded={full || expanded === note.id}
-                  on_toggle={full ? undefined : () => set_expanded((current) => (current === note.id ? null : note.id))}
+              // 2026-12-12 채채 시안(HomeV2): 줄 앞 체크 상자 = 해결(지금의 해결 단추와 같은 동작), 국가 코드 칩, 내용 아래 작은 줄(업무 · 날짜 · 쓴 사람)
+              <li key={note.id} className={styles.note_v2} data-resolved={resolved || undefined} data-confirming={confirm_id === note.id || undefined}>
+                <input
+                  type="checkbox"
+                  className={styles.note_check}
+                  checked={resolved}
+                  onChange={() => run(() => set_note_resolved(note.id, !resolved, author))}
+                  aria-label={resolved ? "미해결로 되돌리기" : "해결 완료"}
+                  title={resolved ? "미해결로 되돌리기" : "해결 완료"}
                 />
+                <span className={styles.note_code} title={note.country_code ? country_name(note.country_code) : undefined}>{note.country_code ?? "공통"}</span>
+                <div className={styles.note_body}>
+                  <NoteContent
+                    content={note.content}
+                    expanded={full || expanded === note.id}
+                    on_toggle={full ? undefined : () => set_expanded((current) => (current === note.id ? null : note.id))}
+                  />
+                  <p className={styles.note_sub}>
+                    {/* 탭 메모(그 탭에서 쓴 메모, 또는 HOME에서 관련 업무로 탭을 고른 메모)는 탭 이름을 누르면 그 탭으로 */}
+                    {note_tab_of_note(note) ? (
+                      <Link href={note_tab_href(note_tab_of_note(note)!, note.source_country, note.country_code)} prefetch={false} className={styles.note_sub_link} title={`${note_tabs[note_tab_of_note(note)!]} ${note.source_tab ? "탭에서 작성" : "관련 탭"} — 눌러서 이동`}>
+                        {note_tabs[note_tab_of_note(note)!]}
+                      </Link>
+                    ) : (
+                      <span>{note_category_label(note.work_category, custom_categories)}</span>
+                    )}
+                    <span title={[note.created_at ? format_date_time_ko(note.created_at) : "", note.created_by].filter(Boolean).join(" · ") || undefined}>
+                      {" · "}
+                      {mmdd(note.created_at)}
+                      {note.created_by && ` · ${note.created_by}`}
+                    </span>
+                    {resolved && (
+                      <span className={styles.note_resolved} title={note.resolved_at ? format_date_time_ko(note.resolved_at) : undefined}>
+                        {" · "}해결{note.resolved_by && ` ${note.resolved_by}`}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <span className={styles.note_actions}>
+                  <button type="button" className={styles.note_icon} onClick={() => set_form({ note })} aria-label="수정" title="수정">
+                    <NoteIcon name="edit" />
+                  </button>
+                  <button type="button" className={styles.note_icon} data-tone="danger" onClick={() => set_confirm_id(note.id)} aria-label="삭제" title="삭제">
+                    <NoteIcon name="remove" />
+                  </button>
+                </span>
               </li>
             );
           })}
@@ -264,7 +269,7 @@ export function NotesCard({ default_country, author }: { default_country: string
     <section className={`${styles.card} ${styles.notes_card}`} aria-labelledby="home_notes_heading">
       <div className={styles.card_head}>
         <h2 id="home_notes_heading">
-          특이사항 메모
+          메모
         </h2>
         <div className={styles.card_actions}>
           {notes.value.length > 0 && (
@@ -278,7 +283,7 @@ export function NotesCard({ default_country, author }: { default_country: string
       {/* 카드에는 필터 없이 미해결 메모만. 국가·업무 필터와 해결된 메모 보기는 '전체 보기' 창에 있다 */}
       {render_body(false)}
       {show_all && (
-        <HomeDialog title="특이사항 메모 전체" on_close={() => set_show_all(false)} wide class_name={styles.notes_full_dialog}>
+        <HomeDialog title="메모 전체" on_close={() => set_show_all(false)} wide class_name={`${styles.notes_full_dialog} ${styles.full_list_dialog}`}>
           <div className={styles.dialog_stack}>
             {filters}
             {render_body(true)}

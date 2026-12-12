@@ -5,11 +5,12 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { delete_shared_text } from "./delete_confirm";
 import styles from "../../app/home.module.css";
 import { EmptyState } from "./empty_state";
-import { CountrySelect } from "./country_select";
 import { DateSelect } from "./date_select";
-import { format_time_ko, TimeSelect } from "./time_select";
+import { close_time_lists, format_time_ko, TimeSelect } from "./time_select";
 import { city_of, country_name, event_type_keys, event_type_label, hq_timezone, type_color_vars, type EventTypeId } from "./home_constants";
-import { EventTypeSelect } from "./event_type_select";
+import { EventTypeEditButton } from "./event_type_select";
+import { CountryChips } from "./country_chips";
+import { visible_items } from "./editable_list_select";
 import { HomeDialog } from "./home_dialog";
 import { RegionPicker } from "./region_picker";
 import { LocalNow } from "./local_now";
@@ -17,9 +18,12 @@ import { single_zone_of, zone_place } from "./zone_regions";
 import { create_event, delete_event, update_event, useEventTypeColors, useHomePrefs, type StoredEvent } from "./home_store";
 import {
   events_on,
+  format_clock,
+  today_key,
   format_date_ko,
   is_daily_time,
   time_range_text,
+  diff_days,
   format_range,
   to_korea_view,
   validate_event,
@@ -134,6 +138,12 @@ export function EventFormDialog({
   // 새 일정의 기본 유형: 목록에 보이는 첫 유형 (전시회·상담회를 숨겼으면 그다음 유형)
   const default_type: EventTypeId = event_type_keys.find((key) => !prefs.hidden_event_types.includes(key)) ?? "other";
   const [form, set_form] = useState<EventInput>(() => initial_input(event, default_date, default_country, default_type));
+  const type_colors = useEventTypeColors();
+  const type_keys = visible_items(
+    event_type_keys.map((key) => ({ key })),
+    "other",
+    { hidden: prefs.hidden_event_types, deleted: prefs.deleted_event_types, custom: prefs.custom_event_types, order: prefs.event_type_order },
+  );
   const [errors, set_errors] = useState<EventErrors>({});
   // 시간 기준: 한국 시간 / 관련 국가 현지 시간. 이용자가 직접 고른다 (자동으로 바꾸지 않음)
   const [basis, set_basis] = useState<"kr" | "local">(() => (event && event.timezone !== hq_timezone ? "local" : "kr"));
@@ -184,6 +194,8 @@ export function EventFormDialog({
    * 잘못 친 시간 칸은 Esc처럼 마지막으로 올바르던 값으로 되돌리고 그 안내를 지운다 (빈 칸에 '알 수 없는 시간' 안내가 남지 않게)
    */
   function change_all_day(all_day: boolean) {
+    // 종일을 켜면 열려 있던 시간 목록은 닫는다 (흐린 칸 위에 목록만 남던 것, 2026-12-12 채채)
+    if (all_day) close_time_lists();
     const restore: Partial<Pick<EventInput, "start_time" | "end_time">> = {};
     if (bad_inputs.start_time && last_start_ref.current) restore.start_time = last_start_ref.current;
     if (bad_inputs.end_time && last_end_ref.current) restore.end_time = last_end_ref.current;
@@ -275,6 +287,7 @@ export function EventFormDialog({
     const end = `${korea.end_date !== korea.start_date ? `${format_date_ko(korea.end_date)} ` : ""}${format_time_ko(korea.end_time)}`;
     return `${start} ~ ${end}`;
   })();
+  const span_days = /^\d{4}-\d{2}-\d{2}$/.test(form.start_date) && /^\d{4}-\d{2}-\d{2}$/.test(form.end_date) && form.end_date >= form.start_date ? days_between(form.start_date, form.end_date) + 1 : 0;
 
   return (
     <HomeDialog
@@ -282,6 +295,7 @@ export function EventFormDialog({
       on_close={on_close}
       footer={
         <>
+          {span_days > 1 && <span className={styles.foot_hint}>캘린더에 {span_days}일 막대로 표시</span>}
           <button type="button" className={styles.button_secondary} onClick={on_close}>취소</button>
           <button type="submit" form="home_event_form" className={styles.button_primary} disabled={saving}>{saving ? "저장 중…" : "저장"}</button>
         </>
@@ -291,38 +305,101 @@ export function EventFormDialog({
         <Field label="일정 제목" html_for="event_title" required error={errors.title}>
           <input id="event_title" className={styles.input} value={form.title} maxLength={200} placeholder="예: 싱가포르 식품 박람회" onChange={(e) => set("title", e.target.value)} data-autofocus />
         </Field>
-        <div className={styles.form_row}>
-          <Field label="일정 유형" html_for="event_type" error={errors.event_type}>
-            <EventTypeSelect id="event_type" className={styles.input} value={form.event_type} on_change={change_type} />
-          </Field>
-          <Field label="관련 국가" html_for="event_country">
-            <CountrySelect id="event_country" className={styles.input} value={form.country_code ?? ""} on_change={(code) => change_country(code || null)} empty_label="공통" from="events" removable />
-          </Field>
+        {/* 2026-12-12 채채 시안(PopEventNew): 업무 유형은 3칸씩 나열한 선택 상자(색 네모 = 캘린더 색).
+            오른쪽 ⋯는 지금의 유형 목록 칸 그대로(빼기·다시 넣기·순서·추가·색), 모양만 작은 버튼 */}
+        <div className={styles.field}>
+          <div className={styles.type_head}>
+            <span className={styles.type_head_label} id="event_type_label">업무 유형</span>
+            <EventTypeEditButton value={form.event_type} on_change={change_type} />
+          </div>
+          <div className={styles.type_grid} role="radiogroup" aria-labelledby="event_type_label">
+            {(type_keys.includes(form.event_type) ? type_keys : [form.event_type, ...type_keys]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={form.event_type === key}
+                className={styles.type_pick}
+                data-on={form.event_type === key || undefined}
+                onClick={() => change_type(key as EventTypeId)}
+              >
+                <span className={styles.type_square} style={type_color_vars(type_colors.color_of(key as EventTypeId))} aria-hidden="true" />
+                <span className={styles.type_pick_text}>{event_type_label(key as EventTypeId, prefs.custom_event_types)}</span>
+              </button>
+            ))}
+          </div>
+          {errors.event_type && <p className={styles.field_error} role="alert">{errors.event_type}</p>}
         </div>
-        <div className={styles.form_row}>
-          <Field label="시작 날짜" html_for="event_start" required error={errors.start_date}>
-            <DateSelect id="event_start" value={form.start_date} on_change={(value) => set("start_date", value)} invalid={Boolean(errors.start_date)} on_bad_input={(bad) => mark_bad("start_date", bad)} />
-          </Field>
-          <Field label="종료 날짜" html_for="event_end" required error={errors.end_date}>
-            <DateSelect id="event_end" value={form.end_date} min={form.start_date} on_change={(value) => set("end_date", value)} invalid={Boolean(errors.end_date)} on_bad_input={(bad) => mark_bad("end_date", bad)} />
-          </Field>
+        <div className={styles.field}>
+          <span className={styles.type_head_label}>국가</span>
+          <CountryChips value={form.country_code ?? ""} on_change={(code) => change_country(code || null)} />
         </div>
-        {/* 기본은 한국 시간. 현지 시간은 관련 국가를 골랐을 때만 옆에 따로 켜는 선택 (종일·시간 일정 모두).
-            켜면 체크 바로 아래 한 줄로 기준과 지금 그곳 시각을 보여 주고, 지역을 골라야 하는 나라는 그 자리에 지역 칸 */}
-        <div className={styles.check_block}>
-          <div className={styles.check_row}>
+        {/* 날짜는 한 줄: 시작 → 끝 · N일 (여러 날 일정이 바로 보이게) */}
+        <div className={styles.field}>
+          <label htmlFor="event_start">
+            날짜<span className={styles.required}> *</span>
+          </label>
+          <div className={styles.date_line}>
+            <DateSelect short id="event_start" value={form.start_date} on_change={(value) => set("start_date", value)} invalid={Boolean(errors.start_date)} on_bad_input={(bad) => mark_bad("start_date", bad)} />
+            <span className={styles.date_arrow} aria-hidden="true">→</span>
+            <DateSelect short id="event_end" value={form.end_date} min={form.start_date} on_change={(value) => set("end_date", value)} invalid={Boolean(errors.end_date)} on_bad_input={(bad) => mark_bad("end_date", bad)} />
+            <span className={styles.date_days}>{span_days > 0 ? `${span_days}일` : ""}</span>
+          </div>
+          {(errors.start_date || errors.end_date) && <p className={styles.field_error} role="alert">{errors.start_date || errors.end_date}</p>}
+        </div>
+        {/* 시간 (2026-12-12 채채 시안): 머리 줄 오른쪽에 '종일', 아래 한 줄에 시작 ~ 끝 + 오른쪽 '한국 | 현지 FR' 기준 (관련 국가를 골랐을 때만).
+            종일이면 시간 칸은 흐리게 두고 누를 수 없다. 현지 기준이면 아래에 그곳 지금 시각·한국 시간으로 바꾼 값 */}
+        <div className={styles.field}>
+          <div className={styles.time_head}>
+            <span className={styles.type_head_label}>시간</span>
             <label className={styles.check_label}>
               <input type="checkbox" checked={form.all_day} onChange={(e) => change_all_day(e.target.checked)} />
-              종일 일정
+              종일
             </label>
+          </div>
+          {/* 종일일 때 흐린 시간 칸을 누르면 종일을 끄고 시작 칸을 연다 */}
+          <div
+            className={styles.time_line}
+            data-off={form.all_day || undefined}
+            onClick={(e) => {
+              if (!form.all_day || (e.target as Element).closest("[role=radiogroup]")) return;
+              change_all_day(false);
+              window.setTimeout(() => document.getElementById("event_start_time")?.focus(), 0);
+            }}
+          >
+            <div className={styles.time_cell}>
+              <TimeSelect id="event_start_time" value={form.all_day ? "" : (form.start_time ?? "")} on_change={change_start_time} invalid={!form.all_day && Boolean(errors.start_time)} on_bad_input={(bad) => mark_bad("start_time", bad)} />
+            </div>
+            <span className={styles.time_tilde} aria-hidden="true">~</span>
+            <div className={styles.time_cell}>
+              <TimeSelect
+                id="event_end_time"
+                value={form.all_day ? "" : (form.end_time ?? "")}
+                on_change={change_end_time}
+                start_from={form.start_date === form.end_date ? form.start_time : null}
+                invalid={!form.all_day && Boolean(errors.end_time)}
+                on_bad_input={(bad) => mark_bad("end_time", bad)}
+              />
+            </div>
             {local_country && (
-              <label className={styles.check_label}>
-                <input type="checkbox" checked={basis === "local"} onChange={(e) => choose_basis(e.target.checked ? "local" : "kr")} />
-                {country_name(local_country)} 현지 시간으로 입력
-              </label>
+              <div className={styles.basis_seg} role="radiogroup" aria-label="시간 기준">
+                <button type="button" role="radio" aria-checked={basis === "kr"} data-on={basis === "kr" || undefined} onClick={() => choose_basis("kr")}>
+                  한국
+                </button>
+                <button type="button" role="radio" aria-checked={basis === "local"} data-on={basis === "local" || undefined} onClick={() => choose_basis("local")} title={`${country_name(local_country)} 현지 시간으로 입력`}>
+                  현지 {local_country}
+                </button>
+              </div>
             )}
           </div>
+          {!form.all_day && (errors.start_time || errors.end_time) && <p className={styles.field_error} role="alert">{errors.start_time || errors.end_time}</p>}
           {local_place && <LocalNow zone={form.timezone} place={local_place} />}
+          {korea_time && (
+            <p className={styles.korea_time}>
+              <span>한국 시간(캘린더 표시)</span>
+              <strong>{korea_time}</strong>
+            </p>
+          )}
         </div>
         {basis === "local" && local_country && !local_single && (
           <Field label={`${country_name(local_country)} 지역`} html_for="event_region" required error={errors.timezone}>
@@ -340,34 +417,7 @@ export function EventFormDialog({
             {!form.timezone && !errors.timezone && <p className={styles.field_hint}>{country_name(local_country)} 안에서도 지역마다 시각 다름 · 일정 장소의 지역·도시·주 선택</p>}
           </Field>
         )}
-        {/* 시간 칸 상자는 시간 일정일 때만 */}
-        {!form.all_day && (
-          <div className={styles.time_box}>
-            <div className={styles.form_row}>
-              <Field label={basis === "local" && local_name ? `시작 시간 · ${local_name}` : "시작 시간"} html_for="event_start_time" required error={errors.start_time}>
-                <TimeSelect id="event_start_time" value={form.start_time ?? ""} on_change={change_start_time} invalid={Boolean(errors.start_time)} on_bad_input={(bad) => mark_bad("start_time", bad)} />
-              </Field>
-              <Field label={basis === "local" && local_name ? `종료 시간 · ${local_name}` : "종료 시간"} html_for="event_end_time" required error={errors.end_time}>
-                <TimeSelect
-                  id="event_end_time"
-                  value={form.end_time ?? ""}
-                  on_change={change_end_time}
-                  start_from={form.start_date === form.end_date ? form.start_time : null}
-                  invalid={Boolean(errors.end_time)}
-                  on_bad_input={(bad) => mark_bad("end_time", bad)}
-                />
-              </Field>
-            </div>
-            {korea_time && (
-              <p className={styles.korea_time}>
-                {/* 캘린더에 들어갈 시간이라는 것을 이름에 함께 (따로 문장을 붙이면 날짜가 바뀌는 일정에서 두 줄로 접힘) */}
-                <span>한국 시간(캘린더 표시)</span>
-                <strong>{korea_time}</strong>
-              </p>
-            )}
-          </div>
-        )}
-        <Field label="상세 메모" html_for="event_memo" error={errors.memo}>
+        <Field label="메모" html_for="event_memo" error={errors.memo}>
           <textarea id="event_memo" rows={1} className={`${styles.input} ${styles.auto_grow}`} value={form.memo} maxLength={5000} placeholder="부스 번호, 담당 바이어, 준비물 등" onChange={(e) => set("memo", e.target.value)} />
         </Field>
         {submit_error && <p className={styles.alert_error} role="alert">{submit_error}</p>}
@@ -423,6 +473,7 @@ export function EventDetailDialog({
     <HomeDialog
       title="일정 상세"
       on_close={on_close}
+      class_name={styles.detail_b_dialog}
       footer={
         confirming ? (
           <>
@@ -432,88 +483,153 @@ export function EventDetailDialog({
           </>
         ) : (
           <>
-            <button type="button" className={styles.button_danger_outline} onClick={() => set_confirming(true)}>삭제</button>
+            {/* 등록한 사람·날짜는 아래 줄 왼쪽에 작은 글자로 (2026-12-12 채채 B안) */}
+            {(event.created_by || event.created_at) && (
+              <span className={styles.detail_b_meta}>{[event.created_by, event.created_at ? `${format_md(event.created_at)} 등록` : ""].filter(Boolean).join(" · ")}</span>
+            )}
+            <button type="button" className={styles.detail_b_delete} onClick={() => set_confirming(true)}>삭제</button>
             <button type="button" className={styles.button_primary} onClick={() => on_edit(event)}>수정</button>
           </>
         )
       }
     >
-      {/* 모양 다듬기 (2026-12-10 담당자 요청): 유형·국가는 제목 위 칩 한 줄, 날짜·시간은 옅은 상자 안에 */}
-      <p className={styles.detail_chips}>
-        {/* 유형 칩은 캘린더 막대와 같은 유형 색 (2026-12-11) */}
-        <span className={styles.type_chip} style={type_color_vars(color_of(event.event_type))}>{event_type_label(event.event_type, custom_types)}</span>
-        {/* 관련 국가는 늘 보여 준다. 고르지 않은 일정은 '공통' (업무 메모의 국가 표시와 같은 말) */}
-        <span className={styles.detail_country}><span className={styles.sr_only}>관련 국가 </span>{event.country_code ? country_name(event.country_code) : "공통"}</span>
-      </p>
-      <h3 className={styles.detail_title}>{event.title}</h3>
-      <dl className={styles.detail_list}>
-        <dt>날짜</dt>
-        <dd>{format_range(shown.start_date, shown.end_date)}</dd>
-        <dt>시간</dt>
-        <dd>
-          {rows ? (
-            // 한국 / 현지 두 줄, 이름 칸을 맞춰 시각이 세로로 줄 맞게. 현지 줄은 한 단계 옅게
-            <span className={styles.zone_rows}>
-              {rows.map((row, index) => (
-                <span key={row.label} className={styles.zone_row} data-local={index === 1 || undefined}>
-                  <span className={styles.zone_label}>{row.label}</span>
-                  <span>{row.text}</span>
-                </span>
-              ))}
-            </span>
-          ) : (
-            event_time_text(shown)
-          )}
-          {/* 현지 종일 일정만: 그곳 지금 날짜·시각과 시차 (현지가 아직 그날인지, 연락해도 되는 시간인지).
-              시간 일정은 위에 한국·현지 시간이 다 있어 넣지 않음 */}
-          {event.all_day && event.timezone !== hq_timezone && <LocalNow zone={event.timezone} />}
-        </dd>
-      </dl>
-      {event.memo && <p className={styles.detail_memo}>{event.memo}</p>}
+      {/* 2026-12-12 채채 B안(캔버스 PopDetailMemo): 제목 왼쪽에 캘린더 막대와 같은 유형 색 선, 제목 아래 '유형 · 국가' 한 줄,
+          칸 이름(날짜·시간) 대신 아이콘 줄, 메모는 회색 상자. '일정 상세' 제목 글자는 읽기 도구용으로만 */}
+      <div className={styles.detail_b_head} style={type_color_vars(color_of(event.event_type))}>
+        <span className={styles.detail_b_bar} aria-hidden="true" />
+        <div className={styles.detail_b_heading}>
+          <h3 className={styles.detail_b_title}>{event.title}</h3>
+          <p className={styles.detail_b_sub}>
+            {event_type_label(event.event_type, custom_types)}
+            <span aria-hidden="true"> · </span>
+            <span className={styles.sr_only}>관련 국가 </span>
+            {event.country_code ? `${event.country_code} ${country_name(event.country_code)}` : "공통"}
+          </p>
+        </div>
+      </div>
+      <div className={styles.detail_b_rows}>
+        <div className={styles.detail_b_row}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></svg>
+          <span className={styles.sr_only}>날짜 </span>
+          <span>
+            {format_range(shown.start_date, shown.end_date)}
+            {shown.end_date && shown.end_date !== shown.start_date && <span className={styles.detail_b_days}> · {diff_days(shown.start_date, shown.end_date) + 1}일</span>}
+          </span>
+        </div>
+        <div className={styles.detail_b_row}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75" /><path d="M8 5v3.2l2 1.3" /></svg>
+          <span className={styles.sr_only}>시간 </span>
+          <span>
+            {rows ? `${rows[0].label} ${rows[0].text}` : event_time_text(shown)}
+            {rows && <span className={styles.detail_b_note}>{rows[1].label} {rows[1].text}</span>}
+            {event.all_day && event.timezone !== hq_timezone && <span className={styles.detail_b_note}><LocalNow zone={event.timezone} /></span>}
+          </span>
+        </div>
+        {event.memo && <p className={styles.detail_b_memo}><span className={styles.sr_only}>메모 </span>{event.memo}</p>}
+      </div>
       {error && <p className={styles.alert_error} role="alert">{error}</p>}
     </HomeDialog>
   );
 }
 
-/** 날짜를 누르면 그 날짜에 걸친 일정 전체 (+N건 포함) */
+/** 날짜를 누르면 그 날짜에 걸친 일정 전체 (+N건 포함).
+ *  2026-12-12 채채 시안(PopDay): 여러 날·종일 일정이 맨 위 '종일' 줄(기간·몇째 날), 그다음 한국 시각 순 한 줄씩
+ *  (시각 · 유형 색 점 · 제목 · 현지 시각). 이미 끝난 일정은 흐리게. 창 아래 '+ 이 날 일정 등록' */
 export function DayDialog({
   day,
   events,
+  originals,
   on_close,
   on_open,
+  on_create,
 }: {
   day: string;
   events: StoredEvent[];
+  // 현지 시각을 보여 주려고 한국 시간으로 바꾸기 전 일정 (같은 id)
+  originals?: StoredEvent[];
   on_close: () => void;
   on_open: (event: StoredEvent) => void;
+  on_create?: (day: string) => void;
 }) {
   const list = events_on(events, day);
-  const custom_types = useHomePrefs().value.custom_event_types;
   const color_of = useEventTypeColors().color_of;
+  const by_id = new Map((originals ?? []).map((event) => [event.id, event]));
+  const now_day = today_key();
+  const now_time = format_clock(new Date(), hq_timezone);
+  const whole = (event: StoredEvent) => event.all_day || !event.start_time || event.start_date !== event.end_date;
+  const rows = [...list.filter(whole), ...list.filter((event) => !whole(event)).sort((x, y) => ((x.start_time ?? "") < (y.start_time ?? "") ? -1 : 1))];
+  const is_past = (event: StoredEvent) => {
+    if (event.end_date < now_day) return true;
+    if (event.end_date > now_day) return false;
+    if (event.all_day || !event.end_time) return false;
+    return event.end_time <= now_time;
+  };
+  const past_count = rows.filter(is_past).length;
+  const span_text = (event: StoredEvent) => {
+    if (event.start_date === event.end_date) return "";
+    const short = (key: string) => key.slice(5).replace(/^0/, "").replace("-0", "/").replace("-", "/");
+    const total = days_between(event.start_date, event.end_date) + 1;
+    const nth = days_between(event.start_date, day) + 1;
+    const which = nth === 1 ? "첫날" : nth === total ? "마지막 날" : `${nth}일째`;
+    return `${short(event.start_date)}~${short(event.end_date)} · ${which}`;
+  };
+  const local_text = (event: StoredEvent) => {
+    const original = by_id.get(event.id);
+    if (!original || original.timezone === hq_timezone || original.all_day || !original.start_time) return "";
+    return `${original.country_code ?? local_place_label(original)} ${original.start_time}`;
+  };
   return (
     <HomeDialog
-      title={format_date_ko(day, true)}
+      title={format_date_ko(day)}
       on_close={on_close}
+      footer={
+        <>
+          {on_create && (
+            <button type="button" className={styles.day_add_link} onClick={() => on_create(day)}>+ 이 날 일정 등록</button>
+          )}
+          <button type="button" className={styles.button_secondary} onClick={on_close}>닫기</button>
+        </>
+      }
     >
-      {list.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState title="등록된 일정 없음" />
       ) : (
-        <ul className={styles.plain_list}>
-          {list.map((event) => (
-            <li key={event.id}>
-              <button type="button" className={styles.list_button} onClick={() => on_open(event)}>
-                <span className={styles.list_title}>{event.title}</span>
-                <span className={styles.list_meta}>
-                  <span className={styles.type_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
-                  {event_type_label(event.event_type, custom_types)} · {event_time_text(event)}
-                  {event.start_date !== event.end_date && ` · ${format_range(event.start_date, event.end_date)}`}
-                  {event.country_code && ` · ${country_name(event.country_code)}`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className={styles.day_count}>
+            <strong>일정 {rows.length}개</strong>
+            {past_count > 0 && ` · ${past_count}개 지남`}
+          </p>
+          <ul className={styles.day_rows}>
+            {rows.map((event) => {
+              const all = whole(event);
+              return (
+                <li key={event.id}>
+                  <button type="button" className={styles.day_row} data-past={is_past(event) || undefined} onClick={() => on_open(event)}>
+                    <span className={styles.day_time}>{all ? "종일" : event.start_time}</span>
+                    <span className={all ? styles.day_bar : styles.day_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
+                    <span className={styles.day_title}>{event.title}</span>
+                    <span className={styles.day_side}>{all ? span_text(event) : local_text(event)}</span>
+                    <span className={styles.day_chev} aria-hidden="true">›</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </HomeDialog>
   );
+}
+
+function days_between(from: string, to: string) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
+// 등록한 날: '12/05' (한국 시간)
+function format_md(iso: string) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("ko-KR", { timeZone: hq_timezone, month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("month")}/${get("day")}`;
 }
