@@ -1,4 +1,5 @@
-// 2026-12-13: FR 제품명 확인 — 원문(EU 1169/2011 제2·7·13·15·17·22조, 부속서 VI Part A) 대조 결과를 한 확인에 모두 보인다.
+// 2026-12-13: FR 제품명 확인 — 원문(EU 1169/2011 제2·7·13·15·17·22조, 부속서 VI Part A) 대조 결과 중
+// 혜윰 제품에 꼭 필요한 조건은 본문에, 다른 확인과 겹치거나 드문 조건은 note(+)에 둔다(담당자 결정).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { output_checks, check_row_keys } from '../services/output_checks.ts';
@@ -12,32 +13,23 @@ test('FR 제품명 확인: 제품명 줄에 붙고 필수', () => {
   assert.equal(check_row_keys.food_name, 'product_name');
 });
 
-test('FR 제품명 확인: 원문에서 나온 조건을 빠짐없이 보인다', () => {
+test('FR 제품명 확인: 본문은 꼭 필요한 조건만("모두 맞으면 체크" 줄 없음)', () => {
   const lines = fr_name().label.split(' · ');
-  const must = [
-    /^프랑스어로 기재$/,                                   // 제15조
-    /법정 명칭.*관용 명칭.*설명형 명칭/,                     // 제17조 제1항
-    /비슷한 다른 식품과 구별/,                               // 제2조 제2항 (p)
-    /상표·브랜드·고유 이름.*대신할 수 없음/,                  // 제17조 제4항
-    /상태·처리.*surgelé/,                                   // 부속서 VI A 1
-    /"décongelé"/,                                         // 부속서 VI A 2
-    /"irradié" 또는 "traité par rayonnements ionisants"/,  // 부속서 VI A 3
-    /바꾼 원재료.*75% 이상\(1\.2 mm 이상\)/,                 // 부속서 VI A 4
-    /암시하지 않음/,                                        // 제7조 제1항 (d)
-    /함량\(%\)/,                                            // 제22조 제1항 (a)
-    /나라 이름.*원산지 줄/,                                  // 제7조 제1항 (a) · 제26조 제3항
-    /"GF"만으로는 표시 불가/,                                // 규칙 828/2014
-    /순중량.*같은 면/,                                      // 제13조 제5항
-    /x-height\) 1\.2 mm 이상/,                              // 제13조 제2항
-  ];
-  for (const re of must) assert.ok(lines.some(l => re.test(l)), String(re));
-  assert.equal(lines.at(-1), '모두 맞으면 체크');
+  assert.deepEqual(lines.map(l => l.slice(0, 12)), [
+    '프랑스어로 기재',                // 제15조
+    '명칭은 법정 명칭, 없으면',          // 제17조 제1항 · 제2조 제2항 (p)
+    '상표·브랜드·고유 이름',            // 제17조 제4항
+    '빼면 오해할 수 있는 상',           // 부속서 VI A 1
+    '제품명과 순중량은 한 번',          // 제13조 제5항
+  ].map(l => l.slice(0, 12)));
 });
 
-test('FR 제품명 확인: 근거에 대조한 조항, note에 육류·수산 가공품 조건', () => {
+test('FR 제품명 확인: 겹치는 조건·드문 조건은 note에', () => {
+  const n = fr_name().note;
+  for (const re of [/원재료의 함량\(%\)은 원재료 줄/, /주원료 원산지는 원산지 줄/, /글루텐 프리 표시 요건/, /금지 표현 확인/, /1\.2 mm 이상은 출력 때 앱이 측정/,
+    /"décongelé"/, /"irradié" 또는 "traité par rayonnements ionisants"/, /75% 이상/, /"viande reconstituée"·"poisson reconstitué"/]) assert.match(n, re);
   const c = fr_name();
-  for (const re of [/제17조 제1·4항/, /제2조 제2항 \(n\)\(o\)\(p\)/, /제7조 제1항 \(a\)\(d\)/, /제13조 제2·5항/, /제15조/, /제22조 제1항 \(a\)/, /부속서 VI Part A/]) assert.match(c.basis, re);
-  assert.match(c.note, /"viande reconstituée"·"poisson reconstitué"/);
+  for (const re of [/제17조 제1·4항/, /제2조 제2항 \(n\)\(o\)\(p\)/, /제13조 제2·5항/, /제15조/, /부속서 VI Part A/]) assert.match(c.basis, re);
 });
 
 test('SG 제품명 확인은 그대로', () => {

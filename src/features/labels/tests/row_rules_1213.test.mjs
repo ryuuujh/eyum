@@ -49,7 +49,7 @@ test('SG 알레르기 줄 [확인]: 5(4)(ea) 8개 항목 해당 원재료의 이
  assert.ok(c.label.startsWith('원재료 중 아래 8개 항목'));
  // 8개 항목은 접힌 note가 아니라 본문(label)에 늘 보인다(2026-12-13 담당자 요청).
  for(const w of ['(i) 글루텐 함유 곡류','(ii) 갑각류','(iii) 알류','(iv) 어류','연체동물 포함','(v) 땅콩·대두','(vi) 우유·유제품(유당 포함)','(vii) 견과류','(viii) 아황산류','10 mg/kg'])assert.ok(c.label.includes(w),w);
- assert.equal(c.label.split(' · ').length,13,'설명 5줄 + 8개 항목');
+ assert.equal(c.label.split(' · ').length,12,'설명 4줄 + 8개 항목');   // 2026-12-13: "모두 맞으면 체크" 줄을 뺐다(담당자 결정)
  assert.ok(c.basis.includes('5(4)(ea)'));
  assert.deepEqual(split_output_checks(checks,['product_name','ingredients','allergens']).rows.allergens.map(x=>x.id),['sg_allergen_list']);
  assert.ok(output_check_problems([c],undefined)[0].includes('과민반응 식품 표시 확인'),'체크 전에는 최종 저장 차단 사유');

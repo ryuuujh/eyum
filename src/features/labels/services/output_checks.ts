@@ -8,7 +8,7 @@ import { conditional_row_keys } from './review_display.ts';
 
 // 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
 //  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
-export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage' | 'sg_allergen_list' | 'fr_primary_origin'
+export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage' | 'sg_allergen_list' | 'fr_allergen_emphasis' | 'fr_primary_origin'
   | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 // note: 설명(label)을 짧게 두고 세부 예외는 근거 아래 작은 글씨로 보인다(2026-12-12, SG 넣은 물).
@@ -81,30 +81,22 @@ export function omitted_conditional_keys(country: LabelCountry, pack: LabelPack,
 // ②·④와 넣은 물은 이미 있어 ①·③만 더했다. 등록 순서가 실제 투입 무게 순서인지, 첨가물을 어떤 이름으로 적었는지는 자료로 판정할 수 없어 담당자가 확인한다.
 function ingredient_names_check(country: LabelCountry): OutputCheck {
   return country === 'fr'
-    // 2026-12-13(담당자 요청 — 원재료 줄 원문 대조): 원재료 줄을 쓸 때 알아야 할 조건을 이 확인에 모두 보인다.
+    // 2026-12-13(담당자 요청 — 원재료 줄 원문 대조): 원재료 줄을 쓸 때 꼭 알아야 할 조건만 보인다.
     //  원문 확인(EUR-Lex 1169/2011 통합본 2025-04-01, 영·불): 제18조 제1~4항, 제20조, 제21조 제1항, 부속서 II, 부속서 VII Part A·B·C·D.
+    //  같은 날 담당자 결정: 혜윰 제품(쌀떡·떡볶이 소스)에 해당하지 않는 조건(식물성 기름 묶음, 향료, 가공보조제·이월 첨가물, 경화유·나노 등)과
+    //  앱이 자동으로 하는 것("Ingrédients" 제목)은 넣지 않는다. 알레르기 표시는 알레르기 줄 확인(fr_allergen_emphasis)으로 옮겼다.
     //  복합 원재료(Part E)·함량(제22조·부속서 VIII)·첨가물 추가 문구(부속서 III)는 원재료 줄의 다른 확인에 있다.
     ? { id: 'fr_ingredient_names', title: '원재료 표시 확인', required: true,
       label: [
-        '"Ingrédients" 제목으로 시작',
-        '모든 원재료를 제조에 넣을 때의 무게가 많은 순서로 기재',
+        '모든 원재료를 제조에 넣을 때의 무게가 많은 순서로 기재(완제품의 2% 미만 원재료는 맨 뒤에 순서 없이 기재 가능)',
         '넣은 물: 완제품에 남은 무게 기준으로 순서를 정해 기재, 완제품의 5% 이하면 생략 가능',
-        '완제품의 2% 미만 원재료는 순서와 관계없이 다른 원재료 뒤에 기재 가능',
         '원재료는 구체적인 이름으로 기재, 범주명(sucre·sirop de glucose·amidon·épices 등)은 부속서 VII Part B 범주만 사용 가능',
-        '정제 식물성 기름·지방을 묶어 적으면 바로 뒤에 식물 이름 기재(예: huiles végétales (colza, tournesol)), 경화유는 "totalement hydrogénée"·"partiellement hydrogénée" 기재',
-        '첨가물: 기능명 + 이름 또는 E 번호로 기재(예: "acidifiant : acide citrique", "acidifiant : E330"), 여러 기능이면 이 식품에서의 주된 기능',
-        '향료: "arôme(s)" 또는 더 구체적인 이름, 훈연 향은 "arôme de fumée", "naturel"은 규칙 1334/2008 제16조 요건을 갖출 때만 사용',
-        '나노 원재료: 이름 뒤에 "[nano]" 기재',
-        '알레르기 원재료(부속서 II 14종): 부속서 II 이름과 분명히 연결되게 기재(예: "sauce soja (soja, blé)"), 그 이름을 굵게 등으로 강조(앱이 굵게 표시한 이름이 맞는지 확인)',
-        '같은 알레르기 원료에서 나온 원재료·가공보조제가 여럿이면 각각 표시',
-        '생략 가능: 완제품에서 기능이 없는 이월 첨가물, 가공보조제, 건조 원재료 복원용 물(단, 알레르기 원료에서 나온 것은 생략 불가)',
-        '다르면 제품 관리 원재료 또는 미리보기에서 수정',
-        '모두 맞으면 체크',
+        '첨가물: 기능명 + 이름 또는 E 번호로 기재(예: "acidifiant : acide citrique", "acidifiant : E330")',
       ].join(' · '),
-      note: '넣은 물 무게 = 완제품 무게 - 다른 원재료 무게 합계 · 5% 이하 생략 예외: 고기·고기 조제품·비가공 수산물·비가공 쌍각류 조개 · 농축·건조 원재료를 제조 중 복원: 농축·건조 전 무게 순서 가능 · 물을 넣어 먹는 농축·건조 식품: 복원한 제품 기준 순서 가능("ingrédients du produit reconstitué" 등 문구 함께) · 향신료·허브 혼합물이나 과일·채소 혼합물은 "en proportion variable" 조건으로 순서 예외 · 부속서 II 제외 예: 밀 원료 포도당 시럽(덱스트로스 포함)·말토덱스트린, 보리 원료 포도당 시럽, 증류주(에틸알코올 포함) 제조용 곡물, 완전 정제 대두유·대두 지방 · 표기 예: "Ingrédients : gâteaux de riz coréens 65 % (riz, eau, sel), sauce pimentée (gochujang (sirop de glucose, piment rouge en poudre, riz, sel), sucre, sauce soja (eau, soja, blé, sel)), acidifiant : E330."',
-      basis: 'EU 1169/2011 제18조 · 제20조 · 제21조 · 부속서 II · 부속서 VII Part A·B·C·D · DGCCRF 표시 안내' }
+      note: '넣은 물 무게 = 완제품 무게 - 다른 원재료 무게 합계 · 표기 예: "Ingrédients : gâteaux de riz coréens 65 % (riz, eau, sel), sauce pimentée (gochujang (sirop de glucose, piment rouge en poudre, riz, sel), sucre, sauce soja (eau, soja, blé, sel)), acidifiant : E330."',
+      basis: 'EU 1169/2011 제18조 · 부속서 VII Part A·B·C · DGCCRF 표시 안내' }
     : { id: 'sg_ingredient_names', title: '원재료 순서·이름', required: true,
-    label: '원재료: 제조 시 투입 무게가 많은 순서로, 실제 이름으로 기재 · 첨가물: 화학명(예: citric acid) 또는 INS 번호(예: INS 330)로 기재 · 다르면 제품 관리 원재료 또는 미리보기에서 수정',
+    label: '원재료: 제조 시 투입 무게가 많은 순서로, 실제 이름으로 기재 · 첨가물: 화학명(예: citric acid) 또는 INS 번호(예: INS 330)로 기재',
     note: '일반 명칭(vegetable oil·sugar·emulsifier·colouring 등): 식품규정 First Schedule 명칭만 실제 이름·번호 대신 사용 가능 · 예: "emulsifier (INS 322(i)), citric acid (INS 330)" 또는 "emulsifier, INS 330"',
     basis: '싱가포르 식품규정 5(4)(b) · First Schedule · SFA 라벨 가이드 (A)2(h)' };
 }
@@ -158,33 +150,25 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
 function reference_checks(country: LabelCountry, ctx: OutputCheckContext): OutputCheck[] {
   const out: OutputCheck[] = [];
   // 제품명: 실제 프랑스 수입 라벨은 상표·고유 이름 옆에 설명형 명칭("Préparation alimentaire à base de blé tendre")을 둔다.
-  // 2026-12-13(담당자 요청 — 제품명 원문 대조): FR은 제품명을 쓸 때 알아야 할 조건을 한 확인에 모두 보인다(SG 과민반응 식품 확인과 같은 방식).
+  // 2026-12-13(담당자 요청 — 제품명 원문 대조): FR은 제품명을 쓸 때 꼭 알아야 할 조건을 이 확인에 보인다.
   //  원문 확인(EUR-Lex 1169/2011 통합본 2025-04-01, 영·불): 제2조 제2항 (n)(o)(p), 제7조 제1항 (a)(d), 제9조 제1항 (a), 제13조 제2·5항, 제15조, 제17조 제1~5항,
   //  제22조 제1항 (a), 제26조 제3항, 부속서 VI Part A 1~7. 프랑스가 자국어 표시를 정한 국내법(Loi Toubon 제2조)은 Légifrance 접속 차단으로 원문 미확인.
-  //  제17조 제2·3항(생산 회원국 명칭)은 EU 회원국 사이 거래에만 해당해 넣지 않았다. 부속서 VI A 5~7은 육류·수산 가공품에만 해당해 note에 둔다.
+  //  제17조 제2·3항(생산 회원국 명칭)은 EU 회원국 사이 거래에만 해당해 넣지 않았다.
+  //  같은 날 담당자 결정: 다른 확인과 겹치는 것(명칭의 원재료 함량·나라 이름·GF, 오인 표현)과 혜윰 제품에 드문 것(해동 판매·방사선 조사·대체 원재료·육류·수산 가공품),
+  //  앱이 출력 때 재는 글자 높이는 note로 옮겼다.
   out.push({ id: 'food_name', title: country === 'fr' ? '제품명(식품 명칭) 확인' : '제품명 = 식품의 실체를 알 수 있는 명칭', required: true,
     label: country === 'fr'
       // 2026-12-12(담당자 요청): 모든 확인 설명을 개조식(~기재·~확인·~제외)으로. 화면은 " · "마다 줄을 바꾼다(label_sheet CheckPopup).
       ? [
         '프랑스어로 기재',
-        '명칭 순서: 법정 명칭(법령이 정한 이름)이 있으면 그 이름, 없으면 관용 명칭(프랑스 소비자가 통상 아는 이름), 둘 다 없으면 설명형 명칭으로 기재',
-        '설명형 명칭은 무엇인지 알 수 있고 비슷한 다른 식품과 구별될 만큼 구체적으로 기재(예: "Gâteaux de riz coréens à la sauce pimentée")',
+        '명칭은 법정 명칭, 없으면 관용 명칭, 둘 다 없으면 무엇인지 알 수 있고 비슷한 식품과 구별되는 설명형 명칭으로 기재(예: "Gâteaux de riz coréens à la sauce pimentée")',
         '상표·브랜드·고유 이름(예: TOTTEOK, Tteokbokki)은 명칭을 대신할 수 없음, 함께 쓰더라도 설명형 명칭 별도 기재',
-        '빼면 오해할 수 있는 상태·처리는 명칭에 함께 기재(예: surgelé·en poudre·fumé·lyophilisé)',
-        '냉동했다가 해동해 판매하면 "décongelé" 기재(냉동이 제조에 꼭 필요한 공정이거나 해동해도 안전·품질에 영향이 없으면 제외)',
-        '방사선 조사 식품이면 "irradié" 또는 "traité par rayonnements ionisants" 기재',
-        '소비자가 기대하는 원재료를 다른 것으로 바꿨으면(예: 치즈 대신 식물성 유지 가공품) 바꾼 원재료를 제품명 바로 옆에 제품명 글자 높이의 75% 이상(1.2 mm 이상)으로 기재',
-        '명칭·그림이 들어 있지 않은 원재료를 암시하지 않음',
-        '명칭에 원재료 이름(예: riz·fromage)이 들어가면 원재료 줄에 그 함량(%) 기재(원재료 줄 [확인] 원재료 함량 표시)',
-        '명칭에 나라 이름(예: coréens)이 들어가면 실제 원산지와 맞는지 확인, 주원료가 다른 나라 것이면 원산지 줄에 주원료 원산지 기재(원산지 줄 [확인])',
-        '명칭에 "GF"·"sans gluten" 등 글루텐 프리 표시를 넣으면 글루텐 프리 표시 요건 충족 필요("GF"만으로는 표시 불가)',
+        '빼면 오해할 수 있는 상태·처리는 명칭에 함께 기재(예: surgelé)',
         '제품명과 순중량은 한 번에 보이는 같은 면에 기재',
-        '글자 높이(x-height) 1.2 mm 이상',
-        '모두 맞으면 체크',
       ].join(' · ')
       : '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재',
     note: country === 'fr'
-      ? '표기 예: "TOTTEOK – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée" · 원재료 대체 예: 제품명 옆 "Préparation à base de matière grasse végétale" · 육류·수산 가공품(어묵 등)이 제품 자체이면 추가 조건: 다른 동물 단백질을 넣으면 명칭에 그 단백질과 동물 종 기재, 조각을 붙여 만든 제품은 "viande reconstituée"·"poisson reconstitué" 기재'
+      ? '표기 예: "TOTTEOK – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée" · 다른 확인에서 함께 확인: 명칭에 나온 원재료의 함량(%)은 원재료 줄, 명칭의 나라 이름(coréens)과 주원료 원산지는 원산지 줄, "GF"·"sans gluten"은 글루텐 프리 표시 요건, 오인 표현은 금지 표현 확인 · 글자 높이(x-height) 1.2 mm 이상은 출력 때 앱이 측정 · 드문 경우: 냉동했다가 해동해 판매하면 "décongelé", 방사선 조사 식품은 "irradié" 또는 "traité par rayonnements ionisants", 기대 원재료를 다른 것으로 바꿨으면(예: 치즈 대신 식물성 유지 가공품) 제품명 바로 옆에 제품명 글자 높이의 75% 이상으로 표시, 제품 자체가 육류·수산 가공품이면 다른 동물 단백질·"viande reconstituée"·"poisson reconstitué" 표시'
       : '표기 예: "Tteokbokki – Rice cake in spicy sauce" · "Cheese Tteokbokki – Rice cake with cheese in spicy sauce"',
     basis: country === 'fr'
       ? 'EU 1169/2011 제17조 제1·4항 · 제2조 제2항 (n)(o)(p) · 제7조 제1항 (a)(d) · 제13조 제2·5항 · 제15조 · 제22조 제1항 (a) · 부속서 VI Part A'
@@ -246,7 +230,6 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       + ' · 원재료 줄: 무엇인지 알 수 있는 이름으로 적혀 있는지 확인(예: 땅콩기름은 "vegetable oil"이 아니라 "peanut oil", 대두 추출물은 "seasoning"이 아니라 "soybean extract")'
       + ' · Contains 줄: 그 알레르기 이름이 원재료 줄 바로 뒤에 적혀 있는지 확인(예: "Contains: soybean.")'
       + ' · 교차오염(같은 시설 등)은 Contains가 아니라 "May contain"으로만 표시'
-      + ' · 모두 맞으면 체크'
       + ' · (i) 글루텐 함유 곡류: 밀·호밀·보리·귀리·스펠트와 그 교배종·가공품'
       + ' · (ii) 갑각류·그 가공품: 가재·새우·바닷가재·게'
       + ' · (iii) 알류·그 가공품: 닭·오리·칠면조·메추리·거위 등의 알'
@@ -257,6 +240,17 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       + ' · (viii) 아황산류: 총 이산화황 10 mg/kg 이상',
     note: '묶음 이름 금지 근거: 식품규정 First Schedule의 묶음 이름(vegetable oil·emulsifier 등)은 알레르기 원재료에 쓸 수 없음 · 안내서 예: "peanut oil" 또는 "vegetable oil (from peanut)", "egg lecithin" 또는 "lecithin (from eggs)"',
     basis: '싱가포르 식품규정 5(4)(ea)·(b)(vii) · SFA 라벨 가이드 (A)3 Table 2' });
+  // 2026-12-13(담당자 결정 — 원재료 확인에서 옮김): FR 알레르기 표시. 원문 확인(EUR-Lex 1169/2011 통합본, 영·불): 제21조 제1항, 부속서 II.
+  //  원재료 목록이 있으면 별도 "Contient" 줄은 필요 없고, 원재료 줄에서 부속서 II 이름을 강조한다. 알레르기 줄에는 자발적 "Peut contenir"만 남는다.
+  if (country === 'fr') out.push({ id: 'fr_allergen_emphasis', title: '알레르기 표시 확인', required: true,
+    label: [
+      '아래 14종에서 나온 원재료는 원재료 줄에 부속서 II 이름과 분명히 연결되게 기재(예: "sauce soja (soja, blé)")',
+      '그 이름을 원재료 줄에서 굵게 등으로 강조(앱이 굵게 표시한 이름이 맞는지 확인)',
+      '같은 알레르기 원료에서 나온 원재료가 여럿이면 각각 표시',
+      '14종: 글루텐 함유 곡류(밀·호밀·보리·귀리·스펠트 등)·갑각류·알·어류·땅콩·대두·우유(유당 포함)·견과류 8종·셀러리·겨자·참깨·아황산류(10 mg/kg 초과)·루핀·연체동물',
+    ].join(' · '),
+    note: '부속서 II 제외 예: 밀 원료 포도당 시럽(덱스트로스 포함)·말토덱스트린, 보리 원료 포도당 시럽, 증류주(에틸알코올 포함) 제조용 곡물, 완전 정제 대두유·대두 지방 · 견과류 8종: 아몬드·헤이즐넛·호두·캐슈·피칸·브라질너트·피스타치오·마카다미아',
+    basis: 'EU 1169/2011 제21조 제1항 · 부속서 II' });
   // 2026-12-13(원문 확인: EU 1169/2011 제26조 제3항·제2조 제2항 (q), 시행규칙 2018/775 제2·3조): FR 원산지 줄(Origine : Corée)을 표시하므로
   // 주원료 원산지가 한국과 다르면 주원료 원산지도 밝혀야 한다. 주원료 판단(50% 초과·제품명과 연결)과 실제 원산지는 담당자가 확인한다.
   if (country === 'fr') out.push({ id: 'fr_primary_origin', title: '주원료 원산지 표시', required: true,
@@ -312,7 +306,7 @@ export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
   sg_drained_weight: 'net_weight',
   compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients', sg_ingredient_names: 'ingredients', fr_ingredient_names: 'ingredients',
   fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
-  sg_allergen_list: 'allergens', fr_primary_origin: 'origin',
+  sg_allergen_list: 'allergens', fr_allergen_emphasis: 'allergens', fr_primary_origin: 'origin',
   na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition', sg_nip_duty_none: 'nutrition', sg_nip_duty_yes: 'nutrition',
 };
 export const check_fallback_row = 'product_name';

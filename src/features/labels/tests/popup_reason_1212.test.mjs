@@ -54,12 +54,12 @@ test('FR 원재료 확인에도 무게 순서·첨가물 기능명+이름/E 번�
   assert.ok(c && c.required);
   assert.match(c.label, /무게가 많은 순서/);
   assert.match(c.label, /E 번호/);
-  assert.match(c.note, /5% 이하/);
+  assert.match(c.label, /5% 이하/);   // 2026-12-13: 넣은 물 5% 이하 생략은 본문으로 옮겼다
   assert.ok(fr.findIndex(x => x.id === 'fr_ingredient_names') < fr.findIndex(x => x.id === 'compound_ingredients') && fr.findIndex(x => x.id === 'compound_ingredients') < fr.findIndex(x => x.id === 'fr_quid'), '원재료 줄 맨 앞');
   assert.ok(!output_checks('sg', 'unit', { sg_nutrition_held: false }).some(x => x.id === 'fr_ingredient_names'));
   const eu = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02011R1169-20250401';
-  // 2026-12-12(FR 출처 정리 §101): DGCCRF 표시 안내가 붙는다. 2026-12-13(§118): 제20·21조·부속서 II 원문 대조로 근거를 더했다.
-  assert.deepEqual(basis_links(c.basis).map(b => b.href), [`${eu}#art_18`, `${eu}#art_20`, `${eu}#art_21`, `${eu}#anx_II`, `${eu}#anx_VII`, 'https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/etiquetage-des-denrees-alimentaires-les-regles-connaitre']);
+  // 2026-12-12(FR 출처 정리 §101): DGCCRF 표시 안내가 붙는다. 2026-12-13(§118·§121): 원재료 확인에 남은 조건의 근거만 둔다(알레르기 제21조·부속서 II는 알레르기 줄 확인으로).
+  assert.deepEqual(basis_links(c.basis).map(b => b.href), [`${eu}#art_18`, `${eu}#anx_VII`, 'https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/etiquetage-des-denrees-alimentaires-les-regles-connaitre']);
 });
 
 import { validate_product } from '../adapters/product_validator.ts';
@@ -84,7 +84,7 @@ test('SG 내용량 줄 제목은 "Net weight"(액체 mL·L는 "Net volume"), FR�
 test('제품명 확인은 개조식(~기재)으로, 설명·note는 " · "마다 줄바꿈, 근거·LOT 안내에 시행일 문구 없음', () => {
   const by = (c) => output_checks(c, 'unit', { sg_nutrition_held: false }).find(x => x.id === 'food_name').label;
   assert.equal(by('sg'), '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재');
-  assert.match(by('fr'), /^프랑스어로 기재 · 명칭 순서: 법정 명칭/);
+  assert.match(by('fr'), /^프랑스어로 기재 · 명칭은 법정 명칭/);
   for (const c of ['fr', 'sg']) for (const k of ['unit', 'outer']) for (const x of output_checks(c, k, { sg_nutrition_held: true, empty_conditional: ['instructions', 'storage'], frozen: true }))
     assert.ok(!/부터/.test(x.basis), `${x.id} 근거에 시행일 문구 없음`);
   const sheet = readFileSync(new URL('../components/label_sheet.tsx', import.meta.url), 'utf8');

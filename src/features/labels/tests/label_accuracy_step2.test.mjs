@@ -36,8 +36,9 @@ test('출력 전 확인 목록: 두 나라 복합 원재료, SG 기한 글자 �
  const ref=new Set(['food_name','fr_date_ddm','fr_date_dlc','fr_quid','fr_quick_frozen','additive_statements','sg_added_water','sg_ingredient_names','fr_ingredient_names','sg_drained_weight','sg_prohibited_claims','fr_prohibited_claims']);
  const ids=(c,p,h=false)=>output_checks(c,p,{sg_nutrition_held:h}).filter(x=>!ref.has(x.id)).map(x=>`${x.id}${x.required?'':'?'}`);
  // 2026-12-13: FR 주원료 원산지(제26조 제3항)·SG 과민반응 식품 표시 확인(5(4)(ea))을 더했다.
- assert.deepEqual(ids('fr','unit'),['compound_ingredients','fr_primary_origin']);
- assert.deepEqual(ids('fr','outer'),['compound_ingredients','fr_primary_origin']);
+ // 2026-12-13: FR 알레르기 표시 확인(제21조)을 원재료 확인에서 알레르기 줄로 옮겼다.
+ assert.deepEqual(ids('fr','unit'),['compound_ingredients','fr_allergen_emphasis','fr_primary_origin']);
+ assert.deepEqual(ids('fr','outer'),['compound_ingredients','fr_allergen_emphasis','fr_primary_origin']);
  // 2026-12-12(담당자 요청): SG는 표시 의무 묶음(필수)이 늘 있고, 빼기는 "의무 없음"을 고른 뒤에만.
  assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_allergen_list']);
  assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_allergen_list']);
