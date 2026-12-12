@@ -31,7 +31,7 @@ import { SgHsListPanel, SgHsSummary, type SgHsListIds } from "./sg_hs_candidates
 import { FrCnPanel, FrCnSummary, request_fr_cn } from "./fr_cn_panel";
 import { HsComparison } from "./hs_comparison_panel";
 import type { NotesByCountry } from "./review_draft";
-import { update_hs_notes } from "./hs_review_notes";
+import { select_hs_candidate } from "./hs_review_notes";
 import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
@@ -1094,9 +1094,9 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     user_edit();
   }
 
-  function change_candidate(code: string, memo: string | null) {
-    change_kind.current = memo !== null && notes_now.some(item => item.code === code) ? "text" : "choice";
-    set_hs_notes(old => ({ ...old, [country.code]: update_hs_notes(old[country.code] ?? [], code, memo) }));
+  function change_candidate(code: string, checked: boolean, name?: string) {
+    change_kind.current = "choice";
+    set_hs_notes(old => ({ ...old, [country.code]: select_hs_candidate(old[country.code] ?? [], code, checked, name) }));
     user_edit();
   }
 

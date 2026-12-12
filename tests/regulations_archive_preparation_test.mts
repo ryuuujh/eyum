@@ -9,7 +9,9 @@ for (const country of Object.values(countries)) test(country.name + " · 여러 
   const { store } = setup();
   const product = { ...virtual_product("archive-ready", "가상 제품", []), hs6: "190190" };
   const built = build_snapshot(country, product, {}, {}, undefined, undefined, ["pl"],
-    new Map([["ci", { id: "file-a", name: "CI.pdf" }]]), [{ code: "19019099", memo: "검토 메모" }]);
+    new Map([["ci", { id: "file-a", name: "CI.pdf" }]]));
+  // 메모 입력을 지원하던 버전에서 저장한 이력.
+  built.hs_notes = [{ code: "19019099", memo: "검토 메모" }];
   const original = await store.save_result("first", built, "검토");
   const before = (await store.get_result(original.id))!.snapshot as typeof built;
   assert.deepEqual(before.hs_notes, [{ code: "19019099", memo: "검토 메모" }]);

@@ -185,9 +185,9 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           </dl>
           {!!snapshot.hs_notes?.length && <details className={styles.evidence} open>
             <summary>검토 중인 HS 후보 {snapshot.hs_notes.length}개</summary>
-            <dl className={styles.facts}>{snapshot.hs_notes.map(note => <div key={note.code}>
-              <dt>{format_sg_code(note.code)}</dt><dd className={styles.hs_saved_memo}>{note.memo || "메모 없음"}</dd>
-            </div>)}</dl>
+            <ul className={styles.hs_saved}>{snapshot.hs_notes.map(note => <li key={note.code}>
+              <strong>{format_sg_code(note.code)}</strong> {note.name}
+            </li>)}</ul>
           </details>}
           <details className={styles.evidence}><summary>판단 근거 보기</summary>
             {reasons.map((reason, index) => <p key={index}>{reason}</p>)}

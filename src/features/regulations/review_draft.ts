@@ -37,7 +37,7 @@ import { sg_facts, sg_heating_purpose } from "./sg_rules";
 import { start_flow, type FlowStage, type ReviewFlow } from "./review_flow";
 import { parse_ready, prune_for, type ReadyKeys } from "./ready_checks";
 import { canonical, hash, heating_basis, part_basis, part_refs, steam_basis } from "./part_identity";
-import { read_hs_notes, type HsReviewNote } from "./hs_review_notes";
+import { draft_hs_candidates, read_hs_notes, type HsReviewNote } from "./hs_review_notes";
 
 export { part_basis, part_refs, steam_basis };
 
@@ -192,7 +192,7 @@ export function encode_draft(product: ReviewProduct, country: CountryCode, input
     return key ? [{ ...key, ...recorded_wording(wording) }] : [];
   });
   const trail = (flow.trail ?? []).flatMap((id) => { const key = to_key(id, table, refs); return key ? [key] : []; });
-  const notes = read_hs_notes(hs_notes, product.hs6 ?? null);
+  const notes = draft_hs_candidates(hs_notes, product.hs6 ?? null);
   return {
     v: 2, answers: pick(input.answers), texts: pick(input.texts), ...(shown.length ? { shown } : {}), parts,
     steam: product.steam_part ? steam_basis(product.steam_part) : null, steams, composition: composition_basis(product), amounts,
@@ -473,7 +473,7 @@ export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): R
     restored.flows[country] = { reached: draft.flow.reached, view: draft.flow.view, current: read.current, index: draft.flow.index,
       ...(read.trail.length ? { trail: read.trail } : {}) };
     if (draft.ready?.length) restored.ready[country] = draft.ready;
-    const notes = read_hs_notes(draft.hs_notes, product.hs6 ?? null);
+    const notes = draft_hs_candidates(draft.hs_notes, product.hs6 ?? null);
     if (notes.length) (restored.hs_notes ??= {})[country] = notes;
     if (has_progress(draft)) restored.resumed[country] = updated_at;
     reviews.push({ country, draft, current: read.current, dropped, unmatched });

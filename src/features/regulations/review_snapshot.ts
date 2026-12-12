@@ -11,7 +11,7 @@ import type { Country } from "@/lib/workspace_navigation";
 import type { SharedField } from "@/features/products/share";
 import { build_checklist, classification_source, row_matches, row_waiting_questions, type ChecklistRow, type Source } from "./checklist";
 import { hs6_state_label } from "./hs6";
-import { read_hs_notes, type HsReviewNote } from "./hs_review_notes";
+import { draft_hs_candidates, read_hs_notes, type HsReviewNote } from "./hs_review_notes";
 import {
   animal_finding, classification, input_value_label, field_note, hs_stage, steam_answer, steam_label, steam_question_id, steam_question_needed,
   type Answers, type FollowUp, type HsStage, type Question, type ReviewProduct, type Texts,
@@ -173,7 +173,7 @@ export function build_snapshot(country: Country, product: ReviewProduct, answers
     product: { code: product.code, name: product.name },
     country: { code: country.code, name: country.name },
     hs: { stage: hs_stage(product), text: hs_text(product) },
-    ...(hs_notes?.length ? { hs_notes: read_hs_notes(hs_notes, product.hs6 ?? null) } : {}),
+    ...(hs_notes?.length ? { hs_notes: draft_hs_candidates(hs_notes, product.hs6 ?? null) } : {}),
     basis,
     reasons: [code.reason, animal.reason, ...(sfa ? [sfa.reason] : []), ...(egg ? [egg.reason] : []), ...(heating ? [heating.reason] : []), ...(comp ? [comp.reason] : [])],
     classification_source: classification_source(country, product),
