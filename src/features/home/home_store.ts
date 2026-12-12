@@ -412,6 +412,16 @@ export function save_prefs(patch: Partial<HomePrefs>) {
 export const add_custom_type = (kind: CustomKind, label: string, wanted_id: CustomTypeId) => team.add_custom_type(kind, label, wanted_id);
 /** 직접 만든 유형 지우기·복구 (팀 DB, 팀 전체 목록에 반영) */
 export const set_custom_type_deleted = (id: string, deleted: boolean) => team.set_custom_type_deleted(id, deleted);
+/** 뺀 직접 만든 유형을 팀 목록에서 완전히 지우기 (팀 DB, 마이그레이션 20261212000900) */
+export const purge_custom_type = (id: string) => team.purge_custom_type(id);
+/**
+ * 마이그레이션 20261212000900(메모 관련 업무 '탭' 묶음·유형 완전히 지우기)을 쓸 수 있는지.
+ * 브라우저 저장 모드는 늘 true, 팀 DB는 그 칸을 읽었을 때만
+ */
+export function usePurgeReady(): boolean {
+  const data = useTeamData();
+  return !team_mode || data.purge_ready;
+}
 /** 기본 일정 유형 빼기·되살리기 (팀 DB, 팀 전체 목록에 반영 — 직접 만든 유형과 같게, 2026-12-11) */
 export const set_event_type_hidden = (id: string, hidden: boolean) => team.set_event_type_hidden(id, hidden);
 

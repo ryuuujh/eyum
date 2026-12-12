@@ -10374,3 +10374,31 @@ li:last-child > .work_link {
   line-height: 1.4;
   color: var(--color_muted);
 }
+
+/* 알림 전체 보기: [지우기] 없앰(2026-12-12 채채 "처리해야만 사라지게") → 오른쪽 칸은 [확인] 또는 '처리 전' 하나 */
+.notice_dialog_item .notice_actions {
+  grid-template-columns: 1fr;
+}
+
+.notice_pending {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.625rem;
+  border-radius: 999px;
+  background: #f6ead0;
+  color: #7a5a12;
+  font-size: .6875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notice_hint {
+  margin: 0 0 .5rem;
+  font-size: .75rem;
+  color: var(--color_muted);
+}
+
+.notice_dialog_item.notice_dialog_item {
+  grid-template-columns: minmax(0, 1fr) 4.5rem;
+}

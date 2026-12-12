@@ -1075,3 +1075,11 @@
 - HOME 글씨체를 next/font/google 대신 저장소 안 파일로: public/fonts/noto_sans_kr(가변 굵기, 글자 범위별 122개, SIL OFL 1.1, 출처 @fontsource-variable/noto-sans-kr 5.3.2) + src/app/home_fonts.css(@font-face, 이름 eyum_noto_sans_kr). 빌드 때 외부 접속이 필요 없음. 패키지 추가 없음.
 - 휴일 국가 창 맨 위 설명의 옛 동작 '(✓)'을 지금 동작으로.
 - 끝 시간 목록에 23:59 칸 추가(시작 23:30~23:58이면 고를 칸이 없었음), 시작이 23:59라 고를 시간이 없으면 오전·오후 줄 없이 '시작 뒤 시간 없음 · 끝 날짜를 다음 날로' 한 줄.
+
+## 2026-12-12 HOME 메모 '일·탭' 묶음 · 알림 처리 방식 · 직접 만든 유형 완전히 지우기 (feature/ui_overhaul)
+- 요청: 원래 담당(상준님)에게 넘기려던 세 가지를 이어서 하기. 마이그레이션 번호는 정현님이 쓴 0800 다음부터.
+- 마이그레이션 20261212000900_home_note_tabs_type_purge.sql: home_notes.work_category에 'tab:<사이드바 slug>' 허용, home_custom_types에 purged_at·purged_by + home_purge_custom_type(팀원만, 뺀 유형만, 두 번 불러도 그대로). 같은 이름으로 다시 추가하거나 되살리면 완전 삭제 표시를 지움(트리거). 이미 쓴 일정·메모 이름은 그대로.
+- 메모 작성 '관련 업무' 칸을 '일'·'탭' 두 묶음으로(값 tab:labels 등). 탭을 고른 메모는 탭 칩·링크, 탭 메모 버튼 숫자, [탭 메모 ›] 거르기에 들어감(note_tabs.ts note_tab_of_note).
+- 일정 유형 편집의 [삭제]: 팀 DB는 팀 목록에서 완전히 지움(home_purge_custom_type). 팀 DB에 0900이 없으면 전처럼 [내 목록에서 지우기]와 '일' 묶음만(home_db.ts purge_ready).
+- 알림: 채채 결정 "처리해야만 사라지게" — [지우기]·지운 알림·[완전 삭제] 없앰, 읽은 줄은 '처리 전', 종 숫자 = 처리 전 알림 수, 전체 보기 맨 위 '처리는 각 탭에서 · 처리하면 목록에서 빠짐'. 전에 숨긴 기록은 읽지 않음. 알림은 DB 변경 없음.
+- 명세(src/features/home/feature_spec.md) F8·관련 업무·DB 문단 갱신. 새 시험 tests/home_note_tabs_purge_1212_test.mts.

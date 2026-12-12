@@ -14,7 +14,7 @@ import { store_notice, useHomePrefs } from "./home_store";
 import { HomeDialog } from "./home_dialog";
 import { DeleteConfirmDialog } from "./delete_confirm";
 import { NoteIcon } from "./note_icons";
-import { note_tab_href, note_tabs } from "./note_tabs";
+import { note_tab_href, note_tab_of_note, note_tabs } from "./note_tabs";
 import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
@@ -226,9 +226,10 @@ export function NotesCard({ default_country, author }: { default_country: string
                     on_toggle={full ? undefined : () => set_expanded((current) => (current === note.id ? null : note.id))}
                   />
                   <p className={styles.note_sub}>
-                    {note.source_tab ? (
-                      <Link href={note_tab_href(note.source_tab, note.source_country, note.country_code)} prefetch={false} className={styles.note_sub_link} title={`${note_tabs[note.source_tab]} 탭에서 작성 — 눌러서 이동`}>
-                        {note_tabs[note.source_tab]}
+                    {/* 탭 메모(그 탭에서 쓴 메모, 또는 HOME에서 관련 업무로 탭을 고른 메모)는 탭 이름을 누르면 그 탭으로 */}
+                    {note_tab_of_note(note) ? (
+                      <Link href={note_tab_href(note_tab_of_note(note)!, note.source_country, note.country_code)} prefetch={false} className={styles.note_sub_link} title={`${note_tabs[note_tab_of_note(note)!]} ${note.source_tab ? "탭에서 작성" : "관련 탭"} — 눌러서 이동`}>
+                        {note_tabs[note_tab_of_note(note)!]}
                       </Link>
                     ) : (
                       <span>{note_category_label(note.work_category, custom_categories)}</span>

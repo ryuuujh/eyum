@@ -21,7 +21,7 @@ import { find_country } from "../../lib/workspace_navigation";
 import { useAccount } from "../login_management/account_session";
 import { country_name, export_country_code, note_category_label } from "./home_constants";
 import { keys, parse_json, read_raw, store_notice, useHomePrefs, write } from "./home_store";
-import { note_tab_of, note_tabs } from "./note_tabs";
+import { note_tab_of, note_tab_of_note, note_tabs } from "./note_tabs";
 import { NoteIcon as ActionIcon } from "./note_icons";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type StoredNote } from "./notes_store";
 import { CountrySelect } from "./country_select";
@@ -157,7 +157,8 @@ function TabNoteWidget({ tab }: { tab: string }) {
   // HOME 카드처럼 해결 안 된 메모만 (해결된 메모·되돌리기는 HOME 전체 보기에서)
   const shown_notes = all_notes.filter((note) => note.status === "open");
   // 버튼 옆 숫자: 이 탭에서 쓴 메모 중 해결 안 된 것 (0이면 숫자 없음)
-  const tab_open_count = shown_notes.filter((note) => note.source_tab === tab).length;
+  // HOME에서 관련 업무로 이 탭을 고른 메모도 센다 (2026-12-12)
+  const tab_open_count = shown_notes.filter((note) => note_tab_of_note(note) === tab).length;
   // 버튼 폭은 글자(숫자)에 따라 달라 그린 뒤 잰다 (왼쪽 절반에 둔 버튼의 자리 계산용)
   const [fab_w, set_fab_w] = useState(fab_width);
   useEffect(() => {
@@ -457,7 +458,7 @@ function TabNoteWidget({ tab }: { tab: string }) {
                       <p className={styles.meta}>
                         {/* HOME 메모 [전체 보기]와 같은 줄 구성 (2026-12-10 담당자): [국가 칩][업무·탭 칩] 12/10 (· 작성자). 시각은 마우스를 올리면 */}
                         <span className={styles.badge_country}>{note.country_code ? country_name(note.country_code) : "공통"}</span>
-                        <span className={styles.badge_src} data-tab={note.source_tab ? "" : undefined}>{note.source_tab ? note_tabs[note.source_tab] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
+                        <span className={styles.badge_src} data-tab={note_tab_of_note(note) ? "" : undefined}>{note_tab_of_note(note) ? note_tabs[note_tab_of_note(note)!] : note_category_label(note.work_category, prefs.custom_note_categories)}</span>
                         {/* 자리가 모자라면 이 글자만 '…'로 줄여 아이콘이 다음 줄로 밀리지 않게 */}
                         <span className={styles.meta_info} title={[short_time(note.created_at), note.created_by].filter(Boolean).join(" · ") || undefined}>
                           {short_time(note.created_at).slice(0, 5)}

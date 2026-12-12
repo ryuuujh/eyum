@@ -372,7 +372,10 @@ function ListAddPanel({
   );
 }
 
-export function EditableListSelect({ id, className, aria_label, ...editor }: EditorProps & { id?: string; className?: string; aria_label?: string }) {
+/** 고칠 수 없는 둘째 묶음 (메모 관련 업무의 '탭', 2026-12-12 채채). 있으면 목록을 '일'·'탭' 두 묶음(optgroup)으로 나눈다 */
+type ExtraGroup = { main_label: string; label: string; items: { key: string; label: string }[] };
+
+export function EditableListSelect({ id, className, aria_label, extra, ...editor }: EditorProps & { id?: string; className?: string; aria_label?: string; extra?: ExtraGroup }) {
   const select_ref = useRef<HTMLSelectElement>(null);
   const panel_ref = useRef<HTMLDivElement>(null);
   const { value, on_change, other_key, empty_label, colors, noun } = editor;
@@ -381,7 +384,8 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
   // 줄의 ×를 보일 수 있는 브라우저인지 (꾸밀 수 있는 선택 칸). 서버 그림에는 없음(false)으로 그리고 브라우저에서 확인한다
   const can_remove = useSyncExternalStore(no_subscribe, () => CSS.supports("appearance", "base-select"), () => false);
   // 지금 고른 항목이 빠져 있으면(예전에 저장된 일정·메모를 고칠 때) 그 항목도 목록에 남긴다
-  const options = value === "" || ops.visible.includes(value) ? ops.visible : [value, ...ops.visible];
+  const extra_keys = new Set(extra?.items.map((item) => item.key) ?? []);
+  const options = value === "" || ops.visible.includes(value) || extra_keys.has(value) ? ops.visible : [value, ...ops.visible];
 
   // 색이 겹치는 유형이 있으면 한 번 정리한다 (위쪽 유형은 그대로, 뒤쪽 유형에 안 쓰는 색). 같은 목록·색으로는 다시 하지 않는다
   const color_sign = colors ? ops.visible.map((key) => `${key}=${colors.of(key)}`).join(",") : "";
@@ -419,6 +423,20 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
     };
   }, [can_remove]);
 
+  const main_options = options.map((key) => (
+      <option key={key} value={key}>
+        {/* 일정 유형은 이름 앞에 색 점 (캘린더 막대 색, 2026-12-11). label을 붙이면 Chrome이 줄 안 내용 대신 label만 그리므로 두지 않는다 */}
+        {colors && <span className={styles.type_dot} style={type_color_vars(colors.of(key))} aria-hidden="true" />}
+        {ops.label_of(key)}
+        {/* 고른 줄·기타에는 ×가 없어 선택 칸 글에 ×가 섞이지 않는다 */}
+        {can_remove && key !== value && key !== other_key && ops.visible.includes(key) && (
+          <span className={styles.option_remove} data-hide={key} title="목록에서 빼기 (저장된 일정·메모는 그대로)" aria-hidden="true">
+            ×
+          </span>
+        )}
+      </option>
+  ));
+
   return (
     <>
       <select
@@ -433,20 +451,26 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
         }}
       >
         {empty_label !== undefined && <option value="">{empty_label}</option>}
-        {options.map((key) => (
-          <option key={key} value={key}>
-            {/* 일정 유형은 이름 앞에 색 점 (캘린더 막대 색, 2026-12-11). label을 붙이면 Chrome이 줄 안 내용 대신 label만 그리므로 두지 않는다 */}
-            {colors && <span className={styles.type_dot} style={type_color_vars(colors.of(key))} aria-hidden="true" />}
-            {ops.label_of(key)}
-            {/* 고른 줄·기타에는 ×가 없어 선택 칸 글에 ×가 섞이지 않는다 */}
-            {can_remove && key !== value && key !== other_key && ops.visible.includes(key) && (
-              <span className={styles.option_remove} data-hide={key} title="목록에서 빼기 (저장된 일정·메모는 그대로)" aria-hidden="true">
-                ×
-              </span>
-            )}
-          </option>
-        ))}
-        <option value={add_value}>{`+ ${noun} 추가`}</option>
+        {extra ? (
+          <>
+            <optgroup label={extra.main_label}>
+              {main_options}
+              <option value={add_value}>{`+ ${noun} 추가`}</option>
+            </optgroup>
+            <optgroup label={extra.label}>
+              {extra.items.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </optgroup>
+          </>
+        ) : (
+          <>
+            {main_options}
+            <option value={add_value}>{`+ ${noun} 추가`}</option>
+          </>
+        )}
       </select>
       {/* 줄의 ×로 빼다가 저장하지 못했으면 칸 아래에 안내 (추가 창이 열려 있으면 창 안에 보인다) */}
       {ops.error && !panel_open && <p className={styles.field_error} role="alert">{ops.error}</p>}
@@ -457,11 +481,26 @@ export function EditableListSelect({ id, className, aria_label, ...editor }: Edi
 
 /**
  * 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯ 단추와 그 편집 목록 (2026-12-12 채채 시안 PopEventNew).
- * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제](팀 DB 미연결) 또는 [내 목록에서 지우기](팀 DB, 이 브라우저에서만 숨김).
+ * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제]
+ * (브라우저 저장 모드는 목록에서 지움, 팀 DB는 팀 목록에서 완전히 지움 — 20261212000900 적용 전이면 [내 목록에서 지우기]로 이 브라우저에서만 숨김).
  * 손잡이(⋮⋮)를 끌어 순서를 바꾼다(순서 저장이 되는 때만). 맨 아래 [+ 유형 추가] 이름 칸.
  * 빼기·다시 넣기·추가는 선택 칸의 ×·추가 창과 같은 함수(useListOps)를 쓴다.
  */
-export function ListEditButton({ label, removed = [], on_remove, ...editor }: EditorProps & { label: string; removed?: string[]; on_remove?: (id: string) => void }) {
+export function ListEditButton({
+  label,
+  removed = [],
+  on_remove,
+  local_only = false,
+  ...editor
+}: EditorProps & {
+  label: string;
+  /** 이 브라우저에서만 숨긴 직접 만든 유형 (팀 DB에 완전 삭제가 없던 때) */
+  removed?: string[];
+  /** 팀 DB의 [삭제] (완전히 지우기, 또는 적용 전이면 이 브라우저에서만 숨기기). 오류는 던진다 */
+  on_remove?: (id: string) => void | Promise<void>;
+  /** true면 [삭제]가 이 브라우저에서만 숨김이라 글자를 '내 목록에서 지우기'로 */
+  local_only?: boolean;
+}) {
   const { other_key, builtins, list, colors, reorder, noun, placeholder, team, save_list } = editor;
   // 다시 넣기는 목록에만 넣고 등록 창에서 고른 유형은 바꾸지 않는다 (추가·빼기는 선택 칸과 같이 바꿈)
   const quiet_ref = useRef(false);
@@ -481,7 +520,7 @@ export function ListEditButton({ label, removed = [], on_remove, ...editor }: Ed
     ...builtins.map((item) => item.key).filter((key) => key !== other_key && list.hidden.includes(key)),
     // 직접 만든 유형 중 뺀 것: [삭제]한 것과, 기본·쓰는 유형과 이름이 같은 옛 항목(같은 이름이 두 줄로 보이지 않게)은 빼고
     ...list.custom
-      .filter((item) => (item.hidden || item.deleted) && !removed.includes(item.id))
+      .filter((item) => (item.hidden || item.deleted) && !item.purged && !removed.includes(item.id))
       .filter((item) => !builtins.some((builtin) => name_key(builtin.label) === name_key(item.label)) && !listed.some((key) => name_key(ops.label_of(key)) === name_key(item.label)))
       .map((item) => item.id as string),
   ];
@@ -531,10 +570,10 @@ export function ListEditButton({ label, removed = [], on_remove, ...editor }: Ed
     }
   }
 
-  function remove_forever(key: string) {
-    // 팀 DB: 지우는 권한이 없어 이 브라우저 목록에서만 뺀다 (같은 이름으로 추가하면 되살아남)
+  async function remove_forever(key: string) {
+    // 팀 DB: 팀 목록에서 완전히 지운다(20261212000900). 그 전이면 이 브라우저 목록에서만 뺀다. 같은 이름으로 추가하면 되살아남
     try {
-      if (team) return on_remove?.(key);
+      if (team) return await on_remove?.(key);
       save_list({ custom: list.custom.filter((item) => item.id !== key) });
     } catch (caught) {
       ops.set_error(caught instanceof HomeStoreError ? caught.message : `${noun} 목록을 저장하지 못했습니다.`);
@@ -638,11 +677,12 @@ export function ListEditButton({ label, removed = [], on_remove, ...editor }: Ed
                       <button
                         type="button"
                         className={styles.list_edit_delete}
-                        title={team ? "이 브라우저 목록에서만 지움 · 팀원 목록은 그대로" : undefined}
-                        onClick={() => remove_forever(key)}
+                        title={local_only ? "이 브라우저 목록에서만 지움 · 팀원 목록은 그대로" : team ? "팀 목록에서 지움 · 이미 쓴 일정·메모 이름은 그대로" : undefined}
+                        onClick={() => void remove_forever(key)}
+                        disabled={ops.busy}
                       >
-                        {/* 팀 DB: 지우는 권한이 없어 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 (2026-12-12 PR 전 점검) */}
-                        {team ? "내 목록에서 지우기" : "삭제"}
+                        {/* 팀 DB에 완전 삭제가 없으면(20261212000900 적용 전) 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 */}
+                        {local_only ? "내 목록에서 지우기" : "삭제"}
                       </button>
                     )}
                   </li>

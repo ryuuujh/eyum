@@ -9,7 +9,17 @@ export const note_tabs: Record<string, string> = Object.fromEntries(
   features.filter((feature) => !excluded.has(feature.slug)).map((feature) => [feature.slug, feature.title]),
 );
 
-export const is_note_tab = (value: unknown): value is string => typeof value === "string" && value in note_tabs;
+export const is_note_tab = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(note_tabs, value);
+
+/**
+ * 메모가 속한 탭: 그 탭의 메모 버튼으로 쓴 메모(source_tab) 또는 HOME에서 관련 업무로 탭을 고른 메모(work_category 'tab:…', 2026-12-12).
+ * 탭 칩·탭 링크·탭 메모 버튼 숫자·[탭 메모] 거르기가 같이 쓴다. 없으면 null
+ */
+export function note_tab_of_note(note: { source_tab: string | null; work_category: string }): string | null {
+  if (note.source_tab) return note.source_tab;
+  const picked = note.work_category.startsWith("tab:") ? note.work_category.slice(4) : "";
+  return is_note_tab(picked) ? picked : null;
+}
 
 /** 화면 주소(/products/hs_data 등)의 첫 칸으로 탭을 찾는다. HOME(/)·내 계정·모르는 주소면 null */
 export function note_tab_of(pathname: string | null): string | null {
