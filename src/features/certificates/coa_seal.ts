@@ -749,6 +749,42 @@ export function keep_main_ink(rgba: Uint8ClampedArray, width: number, height: nu
   for (let p = 0; p < total; p += 1) if (ink[p] && !tint[p]) plain[p] = 1;
   const rule = long_rules(plain, width, height, Math.max(40, Math.round(width * 0.45)), rule_thick, Math.max(3, Math.round(width * 0.015)));
   const upright = turned(long_rules(turned(plain, width, height), height, width, Math.max(40, Math.round(height * 0.45)), rule_thick, Math.max(3, Math.round(height * 0.015))), height, width);
+  // 닫힌 네모 틀(검은 네모 직인의 테두리)은 표 줄이 아니다 (PR 리뷰 2026-12-12 — 검은 네모 직인의 네 변이 긴 줄로 지워졌음).
+  // 가로줄 둘·세로줄 둘이 네 모서리에서 만나고(모서리 밖으로 같은 줄이 이어지지 않음), 가로세로 비가 정사각형에 가깝고(0.6~1.67), 그림 가장자리에 닿지 않으면 남긴다.
+  // 표 칸은 보통 옆 칸으로 줄이 이어지거나 가로로 길어 여기에 들지 않는다 (한계: 오려 낸 그림 안에 정사각형에 가까운 표 칸 하나가 통째로 있으면 그 칸 선은 남는다)
+  {
+    const rows = ink_parts(rule, width, height);
+    const cols = ink_parts(upright, width, height);
+    const near = Math.max(4, Math.round(long_side * 0.03));
+    const long_h = rows.parts.map((part, at) => ({ part, at })).filter(({ part }) => part.x1 - part.x0 >= 20);
+    const long_v = cols.parts.map((part, at) => ({ part, at })).filter(({ part }) => part.y1 - part.y0 >= 20);
+    const keep_h = new Set<number>();
+    const keep_v = new Set<number>();
+    if (long_h.length <= 12 && long_v.length <= 12) {
+      for (const top of long_h) for (const bottom of long_h) {
+        if (bottom.part.y0 <= top.part.y1 + 20) continue;
+        if (Math.abs(top.part.x0 - bottom.part.x0) > near || Math.abs(top.part.x1 - bottom.part.x1) > near) continue;
+        for (const left of long_v) for (const right of long_v) {
+          if (right.part.x0 <= left.part.x1 + 20) continue;
+          const box = { x0: left.part.x0, x1: right.part.x1, y0: top.part.y0, y1: bottom.part.y1 };
+          const shape = (box.x1 - box.x0 + 1) / (box.y1 - box.y0 + 1);
+          if (shape < 0.6 || shape > 1.67) continue;
+          if (box.x0 < 2 || box.y0 < 2 || box.x1 > width - 3 || box.y1 > height - 3) continue;
+          const side_h = (line: InkPart) => Math.abs(line.x0 - box.x0) <= near && Math.abs(line.x1 - box.x1) <= near;
+          const side_v = (line: InkPart) => Math.abs(line.y0 - box.y0) <= near && Math.abs(line.y1 - box.y1) <= near;
+          if (!side_h(top.part) || !side_h(bottom.part) || !side_v(left.part) || !side_v(right.part)) continue;
+          // 모서리 밖으로 같은 줄이 이어지면 표의 한 칸이다 (칸막이 세로줄과 만나는 곳에서 가로줄 토막이 나뉜다)
+          const goes_on_h = (line: InkPart) => rows.parts.some((other) => other !== line && Math.abs(other.y0 - line.y0) <= 3 && ((other.x0 > line.x1 && other.x0 - line.x1 <= near * 2) || (other.x1 < line.x0 && line.x0 - other.x1 <= near * 2)));
+          const goes_on_v = (line: InkPart) => cols.parts.some((other) => other !== line && Math.abs(other.x0 - line.x0) <= 3 && ((other.y0 > line.y1 && other.y0 - line.y1 <= near * 2) || (other.y1 < line.y0 && line.y0 - other.y1 <= near * 2)));
+          if (goes_on_h(top.part) || goes_on_h(bottom.part) || goes_on_v(left.part) || goes_on_v(right.part)) continue;
+          keep_h.add(top.at).add(bottom.at);
+          keep_v.add(left.at).add(right.at);
+        }
+      }
+    }
+    if (keep_h.size) for (let p = 0; p < total; p += 1) if (rule[p] && keep_h.has(rows.label[p] - 1)) rule[p] = 0;
+    if (keep_v.size) for (let p = 0; p < total; p += 1) if (upright[p] && keep_v.has(cols.label[p] - 1)) upright[p] = 0;
+  }
   const dark = new Uint8Array(total);
   for (let p = 0; p < total; p += 1) {
     if (rule[p] || upright[p]) {

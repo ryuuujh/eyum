@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
+import { drop_source_page_breaks, with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
 import { original_file, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 import { label_tab_stops, text_em } from "./coa_label_tabs";
@@ -27,7 +27,8 @@ export function clean_file_base(name: string) {
 
 export function export_data(original: CoaOriginal, translation: CoaTranslation): ExportData {
   return {
-    blocks: translation.blocks,
+    // 승인 전 문서는 옛 자동 쪽 나누기(원본 쪽 시작)를 빼고 내보낸다 — 열지 않고 바로 내보내도 화면과 같게 (2026-12-12 리뷰 7). 승인본과 담당자가 넣은 쪽 나누기는 그대로
+    blocks: translation.status === "approved" ? translation.blocks : drop_source_page_breaks(translation.blocks),
     // 기본 이름: 보관함에서 바꾼 성적서 이름·번역본 이름이 들어간다. 내보내기 창에서 그때그때 바꿀 수 있다
     file_base: clean_file_base(`${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`),
     target_lang: translation.target_lang,
@@ -235,8 +236,8 @@ const word_column_mm = 180;
 const word_column_twips = 11906 - word_margin_twips * 2;
 
 /** 떠 있는 그림(글 앞, 글 밀어내지 않음) */
-function anchor_run(n: number, cx: number, cy: number, graphic: string, h: { from: string; mm: number }, v: { from: string; mm: number }, wrap: "none" | "topAndBottom" = "none") {
-  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="0" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${h.from}"><wp:posOffset>${Math.round(h.mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${v.from}"><wp:posOffset>${Math.round(v.mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>${wrap === "topAndBottom" ? "<wp:wrapTopAndBottom/>" : "<wp:wrapNone/>"}${graphic}</wp:anchor></w:drawing></w:r>`;
+function anchor_run(n: number, cx: number, cy: number, graphic: string, h: { from: string; mm: number }, v: { from: string; mm: number }, wrap: "none" | "topAndBottom" = "none", in_cell = false) {
+  return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + n}" behindDoc="0" locked="0" layoutInCell="${in_cell ? 1 : 0}" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${h.from}"><wp:posOffset>${Math.round(h.mm * 36000)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="${v.from}"><wp:posOffset>${Math.round(v.mm * 36000)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>${wrap === "topAndBottom" ? "<wp:wrapTopAndBottom/>" : "<wp:wrapNone/>"}${graphic}</wp:anchor></w:drawing></w:r>`;
 }
 
 /** 칸 위·아래에 따로 두는 그림 단락 (정렬 반영). 칸 위에 둘 때는 다음 단락(그 칸 글)과 같은 쪽에 붙인다.
@@ -345,6 +346,52 @@ function free_image_line(target: string, y_mm: number, line_twips: number) {
   return Math.min(lines - 1, Math.floor((y_mm * word_scale * 56.7) / line_twips));
 }
 
+/**
+ * 표 행마다 위 끝 높이(pt) = grow × 배율 + fixed. PDF 인쇄용 문서와 같은 계산: 줄 수 × 글자 크기 × 1.5 + 칸 위아래 여백(배율을 따름) + 선(화면 1점 = 0.75pt, 고정 — 실제 PDF에서 잰 행 간격 21pt).
+ * 칸 글이 저절로 줄바꿈된 행은 한 줄로 세어 실제보다 낮게 본다
+ */
+function table_row_tops(block: Extract<DocBlock, { kind: "table" }>) {
+  const plain = table_look_of(block) === "plain";
+  const pt = font_pt_of(block);
+  const tops: { grow: number; fixed: number }[] = [];
+  let grow = 0;
+  let fixed = 0;
+  for (const row of block.rows) {
+    tops.push({ grow, fixed });
+    const lines = Math.max(1, ...row.cells.map((cell) => (cell.target ?? "").split("\n").length));
+    const font = pt ? (plain && row.header ? pt * 0.85 : pt) : plain ? (row.header ? 8.5 : 10.5) : 9.5;
+    grow += lines * font * 1.5 + (plain && row.header ? 3 : 6);
+    fixed += plain && row.header ? 0 : 0.75;
+  }
+  return { plain, tops };
+}
+/** 그림 위 끝(칸 위에서 y mm, 배율 1 기준)이 걸친 행 */
+const table_row_at = (tops: { grow: number; fixed: number }[], y_mm: number) => Math.max(0, tops.findLastIndex((top) => ((top.grow + top.fixed) * 25.4) / 72 <= y_mm));
+
+/**
+ * 표에 붙은 떠 있는 그림: 그림 위 끝이 걸친 행의 첫 칸 단락에 붙인다 (PR 리뷰 2026-12-12 — 표 앞 단락에만 붙여, 표가 다음 쪽으로 이어지면
+ * Word가 앞쪽 종이에서 자리를 재 그림이 사라졌음). 행 높이는 PDF와 같은 계산(줄 수 × 글자 크기 × 1.5 + 칸 위아래 여백 + 선)으로 어림한다 —
+ * 칸 글이 저절로 줄바꿈된 행은 실제보다 낮게 보아 그림이 한두 행 아래에 붙을 수 있다(그래도 같은 쪽 근처에 보인다). 붙일 단락을 못 찾으면 ""
+ */
+function table_free_image_xml(block: Extract<DocBlock, { kind: "table" }>, xml: string, image: SignatureImage, media: WordMedia[]) {
+  const { plain, tops } = table_row_tops(block);
+  const { x, y } = image_offset(image);
+  const at = table_row_at(tops, y);
+  if (!at) return "";
+  const rows = [...xml.matchAll(/<w:tr>/g)];
+  const from = rows[at]?.index;
+  if (from === undefined) return "";
+  const spot = xml.indexOf("</w:pPr>", from);
+  const end = xml.indexOf("</w:tr>", from);
+  if (spot < 0 || spot > end) return "";
+  const mm = signature_image_mm(image);
+  const { n, cx, cy, graphic } = register_image(image, media, { width: mm.width * word_scale, height: mm.height * word_scale });
+  const pt_mm = 25.4 / 72;
+  // 칸 안 기준: 가로는 칸 글 왼쪽 끝(표 왼쪽 + 칸 왼쪽 여백 5pt·선)에서, 세로는 그 행 첫 칸 단락(칸 위 여백 3pt 아래)에서
+  const anchor = anchor_run(n, cx, cy, graphic, { from: "column", mm: x * word_scale - (plain ? 0 : 5.3 * pt_mm) }, { from: "paragraph", mm: y * word_scale - (tops[at].grow * word_scale + tops[at].fixed + 3 * word_scale) * pt_mm }, "none", true);
+  return xml.slice(0, spot + 8) + anchor + xml.slice(spot + 8);
+}
+
 /** 칸 Word XML의 첫 단락 머리에 떠 있는 그림을 붙인다 */
 function with_anchor_xml(xml: string, anchor: string) {
   // 표로 시작하는 칸: 표 바로 앞 높이 1pt 단락에 붙인다 (2026-12-11 — 표 첫 칸 단락에 붙이면 Word가 세로 자리를 따르지 않아 그림이 표 맨 위로 갔음)
@@ -425,9 +472,12 @@ export function blocks_xml(stored: DocBlock[], lang: string, media: WordMedia[])
       // 떠 있는 이미지: 칸은 이미지 없이, 그림은 그 칸 첫 단락에 붙여 띄운다
       if (image && image_place(block, image) === "free") {
         const xml = one({ ...block, image: undefined });
-        // 여러 줄 단락(문단·글머리표·서명 줄, 글자 크기를 따로 정하지 않은 것): 그림이 놓인 줄에 붙인다
-        const line_twips = word_line(word_body_half_pt);
-        const at = block.kind !== "table" && block.kind !== "title" && block.kind !== "heading" && !font_pt_of(block) && !block.size ? free_image_line(block.kind === "signature" ? signature_text(block.target, lang) : block.target, image_offset(image).y, line_twips) : 0;
+        if (block.kind === "table") return table_free_image_xml(block, xml, image, media) || with_anchor_xml(xml, free_image_xml(image, media));
+        // 여러 줄 단락(제목·문단·글머리표·서명 줄): 그림이 놓인 줄에 붙인다. 줄 높이는 그 단락에 적힌 고정 줄 높이 —
+        // 글자 크기를 따로 정한 단락도 같은 방식 (PR 리뷰 2026-12-12 — 크기를 정한 단락은 맨 위에 붙여, 다음 쪽으로 이어지면 Word에서 그림이 사라졌음)
+        const own_line = /^<w:p><w:pPr>(?:(?!<\/w:pPr>).)*w:line="(\d+)" w:lineRule="exact"/.exec(xml);
+        const line_twips = own_line ? Number(own_line[1]) : word_line(word_body_half_pt);
+        const at = own_line ? free_image_line(block.kind === "signature" ? signature_text(block.target, lang) : block.target, image_offset(image).y, line_twips) : 0;
         const breaks = at ? [...xml.matchAll(/<w:r><w:br\/><\/w:r>/g)] : [];
         const spot = breaks[at - 1];
         if (!spot || spot.index === undefined || !xml.startsWith("<w:p>") || xml.indexOf("</w:p>") !== xml.length - 6) return with_anchor_xml(xml, free_image_xml(image, media));
@@ -646,6 +696,9 @@ function on_line_html(tag: string, class_name: string, text: string, image: Sign
   return `<${tag} class="${class_name}" style="padding-top:${signature_room_mm(image)}mm">${html_escape(before)}<span class="signature_blank">${html_escape(blank)}<img class="signature_overlay" src="${image.data_url}" alt="" style="width:${mm.width}mm;height:${mm.height}mm;bottom:-${signature_line_drop_mm - 0.9}mm${offset_css(image)}"></span>${html_escape(after)}</${tag}>`;
 }
 
+/** 인쇄용 문서 본문 한 줄 높이 (본문은 쪽 틀 표 칸 안이라 9.5pt × 1.5, mm — 배율 --s는 CSS에서 곱한다) */
+const print_body_line_mm = (9.5 * 1.5 * 25.4) / 72;
+
 /** 번역 문서 블록 → HTML (인쇄용, 화면 미리보기와 같은 순서·구조) */
 export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
   const blocks = with_break_image_room(stored);
@@ -713,7 +766,30 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
         const mm = signature_image_mm(image);
         const { x, y } = image_offset(image);
         // 원본 쪽 채우기 배율(--s)로 글이 커지면 그림 크기·자리도 같이 (2026-12-11 담당자 지적 — 글만 커져 서명이 서명 줄에서 벗어났음)
-        return `<div class="ink_host">${one({ ...block, image: undefined })}<img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s));top:calc(${y}mm * var(--s))"></div>`;
+        const img = (top: number) => `<img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s));top:calc(${Math.round(top * 1000) / 1000}mm * var(--s))">`;
+        const inner = one({ ...block, image: undefined });
+        // 표: 그림 위 끝이 걸친 행의 첫 칸에 붙인다 (PR 리뷰 2026-12-12 — 표가 다음 쪽으로 이어질 때 미리보기·Word와 같은 행에 오게)
+        if (block.kind === "table") {
+          const { plain, tops } = table_row_tops(block);
+          const at = table_row_at(tops, y);
+          const rows = at ? [...inner.matchAll(/<tr>/g)] : [];
+          const open = rows[at]?.index === undefined ? -1 : inner.indexOf(">", rows[at].index + 4);
+          if (open > 0) {
+            const pin = `<div class="free_host"><img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s) - ${plain ? 0 : 6.1}pt);top:calc(${y}mm * var(--s) - ${Math.round((tops[at].grow + 3) * 1000) / 1000}pt * var(--s) - ${Math.round(tops[at].fixed * 1000) / 1000}pt)"></div>`;
+            return `<div class="ink_host">${inner.slice(0, open + 1)}${pin}${inner.slice(open + 1)}</div>`;
+          }
+        }
+        // 여러 줄 문단: 그림 위 끝이 걸친 줄에 붙인다 (2026-12-12 담당자 지적 — 칸이 다음 쪽으로 이어지면 인쇄는 앞쪽 끝에 남는 자투리 높이만큼
+        // 그림을 위에 그려, 미리보기와 서명 줄 대비 그림 자리가 달랐음). 미리보기·Word와 같은 기준 (Word는 free_image_line)
+        // 글자 크기를 따로 정한 문단은 그 크기의 줄 높이로 (PR 리뷰 2026-12-12)
+        const plain = block.kind === "paragraph" && !text_align_of(block) && !block.tab_right && !print_stops.get(block.id);
+        const line_mm = font_pt_of(block) ? (font_pt_of(block)! * 1.5 * 25.4) / 72 : print_body_line_mm * (block.kind !== "table" && block.size ? text_size_scale[block.size] : 1);
+        const at = plain && y > 0 ? Math.min(block.target.split("\n").length - 1, Math.floor(y / line_mm)) : 0;
+        const parts = at ? inner.split("<br>") : [];
+        if (at && parts.length > at) {
+          return `<div class="ink_host">${parts.slice(0, at).join("<br>")}<br><span class="free_anchor">${img(y - at * line_mm)}</span>${parts.slice(at).join("<br>")}</div>`;
+        }
+        return `<div class="ink_host">${inner}${img(y)}</div>`;
       }
       if (block.kind === "signature") {
         const text = signature_text(block.target, lang);
@@ -728,7 +804,8 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
         // 밑줄 위에 겹쳐(기본): 밑줄 첫 글자 자리에서 아래 끝이 줄에 걸치게, 위로 올라간 만큼 단락 위를 비운다
         return on_line_html("p", "signature on_line", text, image);
       }
-      if (!image) return body(block);
+      // 글 없는 문단은 그림이 붙었을 때와 같은 상자로 감싼다 (2026-12-12 — 미리보기는 그림을 떼고 그리는데, 상자가 없으면 빈 문단 자리가 인쇄와 1.4mm 달랐음)
+      if (!image) return block.kind === "paragraph" && !block.target ? `<div class="ink_host">${body(block)}</div>` : body(block);
       const place = image_place(block, image);
       if (place === "line" && block.kind !== "table") {
         if (block.kind === "title") return on_line_html("h1", "on_line", block.target, image);
@@ -746,7 +823,7 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
   // measure: 쪽 경계 계산용 — 칸마다 data-b로 감싼다 (감싼 div는 여백·테두리가 없어 자리는 같다)
   const parts = blocks.map((block, index) => {
     // 쪽 나누기 뒤 빈 줄은 새 쪽 맨 위에 (2026-12-11 담당자 요청)
-    const lead = (breaks_before(blocks, index) ? '<div class="page_break"></div>' : "") + (space_lines(block) ? `<div class="space_lines" style="height:${space_lines(block) * 1.5}em"></div>` : "");
+    const lead = (breaks_before(blocks, index) ? '<div class="page_break"></div>' : "") + (space_lines(block) ? `<div class="space_lines">${"<div></div>".repeat(space_lines(block))}</div>` : "");
     // 원본의 가로 구분선 (2026-12-10 담당자 요청)
     const html = (block.rule_above ? '<hr class="rule">' : "") + with_ink_html(block, one(block));
     return { lead, html, id: block.id };
@@ -800,7 +877,12 @@ p { margin: 0 0 calc(4pt * var(--s)); white-space: normal; }
 .signature_blank { position: relative; white-space: pre; }
 .signature_overlay { position: absolute; left: 0; max-width: none; }
 .ink_host { position: relative; }
+/* 쪽 넘김을 미리보기·편집 화면의 쪽 계산(coa_page_lines)과 같게 (2026-12-12 담당자 지적 — 미리보기와 인쇄에서 서명 줄 자리가 한 줄 달랐음):
+   브라우저 인쇄는 문단의 한 줄만 쪽 끝·쪽 처음에 남지 않게 줄을 더 넘기고(orphans·widows 2), 빈 줄 묶음은 줄 중간에서 자른다.
+   쪽 계산은 들어가는 줄까지 두고 나머지 줄을 넘기므로, 인쇄도 한 줄 단위로 넘기게 한다 */
+p, h1, h2 { orphans: 1; widows: 1; }
 .space_lines { margin: 0; }
+.space_lines > div { height: 1.5em; break-inside: avoid; page-break-inside: avoid; }
 .label_line { white-space: pre-wrap; }
 .right_line { display: flex; justify-content: space-between; gap: 1em; white-space: pre-wrap; }
 .page_break { height: 0; margin: 0; break-before: page; page-break-before: always; }
@@ -818,6 +900,8 @@ table.lines_outer th, table.lines_outer td { border: 0; }
 table.lines_none th, table.lines_none td { border: 0; background: none; }
 table.sized th, table.sized td { font-size: var(--cell_pt); }
 table.plain.sized th { font-size: calc(var(--cell_pt) * .85); }
+.free_host { position: relative; height: 0; text-align: left; }
+.free_anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: top; }
 .free_image { position: absolute; z-index: 1; max-width: none; margin: 0; }
 .ink { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .inline_image { display: inline-block; vertical-align: baseline; max-width: 100%; }

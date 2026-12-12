@@ -21,6 +21,8 @@ test("합치지 않는 경우: 원문까지 같음, 번역이 다름, 글자 없
   assert.equal(merge_twin_lines(other), other);
   const digits = [line("b1", "paragraph", "1 234", "1234"), line("b2", "paragraph", "1234", "1234")];
   assert.equal(merge_twin_lines(digits), digits);
+  const valued = [line("b1", "paragraph", "Số: 12", "No: 12"), line("b2", "paragraph", "No: 12", "No: 12")];
+  assert.equal(merge_twin_lines(valued), valued);
   const pages = [line("b1", "title", "시험성적서", "Test Report", { page: 1 }), line("b2", "title", "Test Report", "Test Report", { page: 2 })];
   assert.equal(merge_twin_lines(pages), pages);
   const with_table: DocBlock[] = [line("b1", "title", "시험성적서", "Test Report"), { id: "b2", kind: "table", rows: [] }];

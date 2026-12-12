@@ -51,12 +51,12 @@ test("쪽 나누기에서 상자를 나누고, 상자 빼기는 그 상자만", 
 
 test("PDF: 상자 칸을 frame으로 감싸고 첫 칸 위 빈 줄은 상자 밖", () => {
   const html = blocks_html([p("a"), p("b", { frame: 1, frame_fill: true, space_before: 1 }), p("c", { frame: 1 }), p("d")], "ko");
-  assert.match(html, /<div class="space_lines"[^>]*><\/div><div class="frame frame_fill"><p>b<\/p><p>c<\/p><\/div><p>d<\/p>/);
+  assert.match(html, /<div class="space_lines"><div><\/div><\/div><div class="frame frame_fill"><p>b<\/p><p>c<\/p><\/div><p>d<\/p>/);
 });
 
 test("쪽 나누기 뒤 빈 줄은 새 쪽 맨 위에 (PDF·Word, 2026-12-11)", () => {
   const html = blocks_html([p("a"), p("b", { page_break_before: true, space_before: 2 })], "ko");
-  assert.match(html, /<div class="page_break"><\/div><div class="space_lines" style="height:3em"><\/div>/);
+  assert.match(html, /<div class="page_break"><\/div><div class="space_lines"><div><\/div><div><\/div><\/div>/);
   const xml = blocks_xml([p("a"), p("b", { page_break_before: true, space_before: 2 })], "ko", []);
   const page = xml.indexOf('<w:br w:type="page"/>');
   assert.ok(page > 0 && page < xml.indexOf(">b<"));
@@ -128,4 +128,16 @@ test("Word 칸 사이 간격은 PDF와 같게: 큰 쪽 여백 하나만, 글 없
   const table_xml = blocks_xml([table], "ko", []);
   assert.doesNotMatch(table_xml, /tblHeader/);
   assert.match(table_xml, /<w:insideH w:val="single" w:sz="6"/);
+});
+
+test("PDF 쪽 넘김을 미리보기 쪽 계산과 같게: 빈 줄은 한 줄씩, 여러 줄 칸의 떠 있는 그림은 걸친 줄에 (2026-12-12)", () => {
+  const image = { data_url: "data:image/png;base64,AAAA", width: 200, height: 100, name: "s", width_mm: 20, position: "free" as const, offset_x_mm: 30, offset_y_mm: 12 };
+  // 본문 한 줄 5.03mm: 12mm 아래 = 셋째 줄(둘째 줄바꿈 뒤)에 붙고, 그 줄에서 남은 1.946mm만 내린다
+  const html = blocks_html([p("a"), { ...p("x"), target: "\n\n\nSignature: ____", image } as DocBlock], "en");
+  assert.match(html, /<div class="ink_host"><p><br><br><span class="free_anchor"><img class="free_image"[^>]*top:calc\(1\.94[0-9]mm \* var\(--s\)\)"><\/span><br>Signature: ____<\/p><\/div>/);
+  // 한 줄 칸은 전처럼 칸 왼쪽 위에서
+  const single = blocks_html([{ ...p("y"), image } as DocBlock], "en");
+  assert.match(single, /<div class="ink_host"><p>y<\/p><img class="free_image"[^>]*top:calc\(12mm \* var\(--s\)\)"><\/div>/);
+  // 글 없는 문단은 그림이 없어도 같은 상자로 (미리보기는 그림을 떼고 그린다)
+  assert.match(blocks_html([{ ...p("e"), target: "" } as DocBlock], "en"), /<div class="ink_host"><p><\/p><\/div>/);
 });

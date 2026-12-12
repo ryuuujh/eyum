@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, drop_source_page_breaks, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -213,6 +213,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const history = useRef<{ gen: number; past: HistoryStep[]; future: HistoryStep[] }>({ gen: 0, past: [], future: [] });
   const [history_size, set_history_size] = useState({ gen: 0, past: 0, future: 0 });
   const work_ref = useRef(work);
+  const image_fix = useRef<ImageFix | null>(null);
   useEffect(() => {
     work_ref.current = work;
   }, [work]);
@@ -904,7 +905,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       // 저장했으므로 앞의 안내(원본 언어 판단 등)를 그대로 두지 않는다. 저장 알림은 띄우지 않음 (2026-12-10 담당자 요청 — 바로 앞 '저장하고 내보내기'를 직접 골랐고 곧 내보내기가 열림)
       set_message(null);
     }
-    export_as(kind, export_data(original, record));
+    const data = export_data(original, record);
+    // 쪽 경계에 걸친 그림은 미리보기가 계산한 자리로 — 출력에만 쓰고 문서는 그대로 (리뷰 6)
+    export_as(kind, { ...data, blocks: with_image_fix(data.blocks, image_fix.current) });
   }
 
   /** 지금 작업 중인 CoA를 닫고 초기 화면으로 (원본·번역본은 보관함에 그대로 남는다) */
@@ -1243,6 +1246,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               total_pages={original.pages}
               strict_columns={strict_columns_of(original)}
               unjudged_langs={unjudged_languages([original.source_lang, target_lang])}
+              on_output_fix={(fix) => {
+                image_fix.current = fix;
+              }}
               on_change={(blocks, merge) => {
                 remember(work_ref.current.blocks, merge);
                 work_ref.current = { ...work_ref.current, blocks };

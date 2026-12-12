@@ -23,7 +23,7 @@ export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signat
  *  page_break_before: 이 칸부터 다음 쪽 (2026-12-10 칸 사이 Ctrl+Enter → 2026-12-11 Ctrl+Enter는 빼고 원본 쪽이 바뀌는 곳에 자동 → 2026-12-12 자동도 뺌: 빈 줄이 쪽 끝을 넘을 때만 생김, 칸 사이 Backspace로 뺌). Word는 쪽 나누기, PDF는 다음 쪽에서 시작. 새 쪽 맨 위라 띄운 빈 줄은 내보낼 때 넣지 않는다 */
 /** frame: 원본에서 테두리 상자로 둘러싸인 칸 묶음 번호 (이어진 칸이 같은 번호면 한 상자, 2026-12-11 담당자 요청). frame_fill: 그 상자 바탕이 회색 */
 export type DocBlock =
-  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
+  | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; /** 미리보기에서 그림을 다른 쪽으로 넘길 때 그 쪽에 붙일 칸이 없어 프로그램이 만든 빈 칸 (그림이 떠나면 같이 없앤다 — 담당자가 만든 빈 칸은 남긴다) */ image_holder?: boolean; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
   | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
 
 /**
@@ -154,6 +154,8 @@ export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
       before && before.kind !== "table" && block.kind !== "table" && text_kind(before) && text_kind(block) &&
       key(block.target).length > 0 && key(block.target).length <= 80 && /\p{L}/u.test(block.target) &&
       key(before.target) === key(block.target) && key(before.source) !== key(block.source) &&
+      // 수치가 든 줄은 합치지 않는다 (PR 리뷰 2026-12-12 — 'Số: 12'·'No: 12'를 합치면 원문에는 12가 두 번, 번역에는 한 번이라 '(빠짐) → 12'가 떴음)
+      !/\p{N}/u.test(`${before.source}${block.source}${block.target}`) &&
       !block.image && !before.image && !block.page_break_before && before.frame === block.frame && before.page === block.page
     ) {
       out[out.length - 1] = { ...before, source: `${before.source}\n${block.source}` };
@@ -167,6 +169,40 @@ export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
 /** 칸 위 빈 줄 수 (0~space_lines_max, 이상한 값은 0) */
 export const space_lines_max = 30;
 /** 이 칸 앞에서 쪽을 나누는지 (첫 칸은 이미 첫 쪽 맨 위라 나누지 않는다) */
+/**
+ * 그림이 떠나면 같이 없애도 되는 칸: 프로그램이 그림을 붙이려고 만든 빈 칸뿐 (2026-12-12 리뷰 5 — 담당자가 만든 구분선 있는 빈 단락까지 지워졌음).
+ * 담당자가 그 칸에 글·구분선·빈 줄·쪽 나누기를 넣었으면 남긴다
+ */
+export function is_image_holder(blocks: DocBlock[], block: DocBlock) {
+  return block.kind === "paragraph" && block.image_holder === true && !block.rule_above && !block.source.trim() && !block.target.trim() && !space_lines(block) && !breaks_before(blocks, blocks.indexOf(block));
+}
+
+/** 미리보기가 계산한 '출력에만 쓰는 그림 자리' (쪽 경계에 걸친 그림을 한 쪽 안으로). key = 계산할 때의 문서 모양 */
+export type ImageFix = { key: string; spots: Record<string, { x: number; y: number }> };
+
+/** 문서 모양을 가르는 글 (비교용 기록 ai_target·saved_target·approved_target·ignored는 빼고) — 저장만 해도 바뀌는 값은 넣지 않는다 */
+export function layout_key(blocks: DocBlock[]) {
+  return JSON.stringify(blocks, (name, value) => (/^(?:ai|saved|approved)_target$|^ignored$/.test(name) ? undefined : value));
+}
+
+/**
+ * 내보낼 때만 그림 자리를 미리보기와 같게 (2026-12-12 리뷰 6 — 전에는 미리보기를 열기만 해도 문서를 고쳐 '저장 필요'·'재검수 필요'가 될 수 있었음).
+ * 미리보기가 본 문서와 지금 내보내는 문서의 모양이 같을 때만 쓴다. 저장된 문서는 바꾸지 않는다
+ */
+export function with_image_fix(blocks: DocBlock[], fix: ImageFix | null | undefined) {
+  if (!fix || !Object.keys(fix.spots).length || layout_key(blocks) !== fix.key) return blocks;
+  return blocks.map((block) => {
+    const spot = fix.spots[block.id];
+    if (!spot || !block.image) return block;
+    const image = { ...block.image };
+    delete image.offset_x_mm;
+    delete image.offset_y_mm;
+    if (spot.x) image.offset_x_mm = spot.x;
+    if (spot.y) image.offset_y_mm = spot.y;
+    return { ...block, image };
+  });
+}
+
 export function breaks_before(blocks: DocBlock[], index: number) {
   return index > 0 && blocks[index]?.page_break_before === true;
 }
@@ -1479,10 +1515,37 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
   const s_all = aside.source;
   // 베트남어 줄임말 KPH(Không phát hiện = 불검출)를 번역에서 ND로 옮긴 것은 맞는 번역이다 (2026-12-12 담당자 지적 — 'Ghi chú: KPH - Không phát hiện' →
   // 'Note: ND - Not detected'가 'ND → (지우기)' 빨강으로 떴음: KPH는 검출 표기 목록에 없어 번역의 ND가 원문에 없는 것으로 보였다).
-  // 원문의 KPH 수만큼, 원문보다 많은 번역의 ND·N.D.는 세지 않는다. KPH를 그대로 두거나 'Not detected'로 푼 번역은 전처럼 경고 없음
+  // 같은 항목 안에서만: 원문 항목의 KPH 수만큼, 그 항목에서 원문보다 많은 번역의 ND·N.D.는 세지 않는다. KPH를 그대로 두거나 'Not detected'로 푼 번역은 전처럼 경고 없음.
+  // 항목 = ';'·줄바꿈으로 나눈 조각이고 원문·번역의 조각 수가 같을 때 n번째끼리 짝짓는다 (PR 리뷰 2026-12-12 — 칸 전체의 KPH 수로 세어
+  // 'Salmonella: KPH ; E. coli: -' → 'Salmonella: - ; E. coli: ND'처럼 다른 시험에 생긴 ND까지 통과했음). 조각 수가 달라 짝을 알 수 없으면 예외 없이 경고한다.
+  // 시료번호 같은 코드 속 KPH(KPH-01)는 결과 표기가 아니므로 세지 않는다
   const nd_like = (token: Token) => token.kind === "detection" && (token.value === "ND" || token.value === "N.D.");
-  let kph_room = Math.min((source.match(/(?<![\p{L}\p{N}])KPH(?![\p{L}\p{N}])/gu) ?? []).length, Math.max(0, aside.target.filter(nd_like).length - s_all.filter(nd_like).length));
-  const t_all = aside.target.filter((token) => !(kph_room > 0 && nd_like(token) && kph_room-- > 0));
+  const kph_spared = new Set<Token>();
+  const kph_word = /(?<![\p{L}\p{N}]|[\p{L}\p{N}][-_/.])KPH(?![\p{L}\p{N}]|[-_/.][\p{L}\p{N}])/gu;
+  if (kph_word.test(source)) {
+    const parts_of = (text: string, cut: RegExp) => {
+      const out: { from: number; to: number; text: string }[] = [];
+      let from = 0;
+      for (const hit of text.matchAll(cut)) {
+        out.push({ from, to: hit.index, text: text.slice(from, hit.index) });
+        from = hit.index + hit[0].length;
+      }
+      out.push({ from, to: text.length, text: text.slice(from) });
+      return out;
+    };
+    // 항목 경계: 세미콜론·줄바꿈 (쉼표로도 양쪽 수가 같으면 더 잘게). 양쪽 항목 수가 다르면 짝을 알 수 없어 봐주지 않는다 — 더 굵게 나눠 다시 맞추면 다른 항목의 ND까지 봐주게 된다
+    const cut = [/[;\n]|,(?=\s)/g, /[;\n]/g].find((re) => parts_of(source, re).length === parts_of(target, re).length);
+    if (cut) {
+      const s_parts = parts_of(source, cut);
+      const inside = (part: { from: number; to: number }) => (token: Token) => token.index >= part.from && token.index < part.to;
+      parts_of(target, cut).forEach((part, at) => {
+        const nd = aside.target.filter(nd_like).filter(inside(part));
+        const room = Math.min((s_parts[at].text.match(kph_word) ?? []).length, Math.max(0, nd.length - s_all.filter(nd_like).filter(inside(s_parts[at])).length));
+        nd.slice(0, room).forEach((token) => kph_spared.add(token));
+      });
+    }
+  }
+  const t_all = aside.target.filter((token) => !kph_spared.has(token));
   // 시험명을 결과로 옮긴 것만이면 '시험명 직접 확인', 그 밖은 '부정 범위 직접 확인'
   const name_only = aside.unsure.length > 0 && aside.unsure.every((item) => item.reason === "test_name");
   if (aside.unsure.length) issues.push({ kind: "pair_check", message: name_only ? "시험명 직접 확인" : "부정 범위 직접 확인", key: `${name_only ? "name_check" : "neg_check"}:${aside.unsure.map((item) => `${item.side}:${item.token.value}`).join(",")}` });
