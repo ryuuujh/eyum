@@ -100,7 +100,7 @@ export function HsFinder({ target }: { target?: Target }) {
       if (!result.ok) { setMessage(result.message); return; }
       // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
-    } catch { setMessage('저장 결과를 확인하지 못함. 입력은 유지됨. 부속물품 목록에서 저장 여부를 확인 필요.'); }
+    } catch { setMessage('저장됐는지 확인 못 함, 부속물품 목록에서 확인 필요'); }
   });
 
   const cur: HsHit | undefined = sel >= 0 ? hits[sel] : undefined;
@@ -132,7 +132,6 @@ export function HsFinder({ target }: { target?: Target }) {
           </label>
           {!target && <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()} onClick={() => search(false)}>{pending && step === 'name' ? '찾는 중…' : 'HS 찾기'}</button>}
         </div>
-        {!target && step === 'name' && <p className={cx(ui.hint)}>이름만 넣으면 공식 코드표에서 HS 후보를 찾음. 영문 이름과 설명은 등록한 뒤 상세에서 넣어도 됨.</p>}
       </div>
 
       {step === 'attr' && (
@@ -151,7 +150,7 @@ export function HsFinder({ target }: { target?: Target }) {
       {step === 'ai' && (
         <div className={cx(`mt-4 ${ui.card}`)}>
           <h2 className={cx("text-base font-bold")}>재질과 용도로도 맞는 후보가 없음</h2>
-          <p className={cx("mt-1 text-sm text-slate-600")}>코드표 낱말로는 찾기 어려운 물품. 아래 내용을 AI에게 보내 후보를 받을 수 있음. 보내기 전에 고쳐도 됨.</p>
+          <p className={cx("mt-1 text-sm text-slate-600")}>아래 내용을 AI에게 보내 후보 받기 (보내기 전에 고쳐도 됨)</p>
           <div className={cx("mt-4 grid gap-x-6 gap-y-3 lg:grid-cols-2")}>
             {([['물품 이름', name, setName], ['재질', material, setMaterial], ['용도', purpose, setPurpose]] as const).map(([l, v, set]) => (
               <label key={l} className={cx("block")}><span className={cx(`block ${ui.label}`)}>{l}</span><input className={cx(ui.input)} value={v} onChange={(e) => set(e.target.value)} /></label>
@@ -161,7 +160,6 @@ export function HsFinder({ target }: { target?: Target }) {
             <label className={cx("block lg:col-span-2")}><span className={cx(`block ${ui.label}`)}>더 알릴 것 <span className={cx("font-normal text-slate-400")}>(선택)</span></span>
               <textarea rows={2} className={cx(ui.input)} value={ai.description} placeholder="예: 제품 로고 인쇄, 판매하지 않고 무료로 나눠 줌" onChange={(e) => setAi({ ...ai, description: e.target.value })} /></label>
           </div>
-          <p className={cx(ui.hint)}>단가, 공급처, 주소는 적어도 AI로 보내지 않음.</p>
           <div className={cx("mt-4 flex justify-end gap-2")}>
             <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
             <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()}
@@ -268,12 +266,11 @@ export function HsFinder({ target }: { target?: Target }) {
               })}
             </ul>
             {Math.min(hits.length, 8) > 3 && (
-              <button type="button" className={cx("mt-2 text-sm font-semibold text-primary hover:underline")} onClick={() => setAllHits(!all_hits)}>
+              <button type="button" style={{ display: 'block', marginTop: 8 }} className={cx("mt-2 text-sm font-semibold text-primary hover:underline")} onClick={() => setAllHits(!all_hits)}>
                 {all_hits ? '위 3개만 보기' : `다른 후보 ${Math.min(hits.length, 8) - 3}개 더 보기`}
               </button>
             )}
             {hits.length === 0 && <p className={cx("mt-3 text-sm text-slate-600")}>아직 후보가 없음. 위 질문에 답하면 다시 찾음.</p>}
-            {hits.length > 0 && !cur && <p className={cx(ui.hint)}>{question?.required ? '위 질문에 답하면 적용할 후보를 고를 수 있음.' : '후보 하나 고르기.'}</p>}
             {can_extra && show_extra && (
               <div className={cx("mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600")}>
                 <input className={cx(ui.input)} style={{ flex: '1 1 16rem', maxWidth: '26rem' }} value={extra} maxLength={200} placeholder="AI에게 더 알려 줄 특징 (예: 뚜껑 있음, 손잡이 달림)" aria-label="AI에게 더 알려 줄 특징"
@@ -282,9 +279,10 @@ export function HsFinder({ target }: { target?: Target }) {
                 <span style={{ flexBasis: '100%' }}>{opinion_msg || '특징을 적으면 AI 의견만 다시 받음. 후보 순서는 바뀌지 않음.'}</span>
               </div>
             )}
-            {can_extra && !show_extra
+            {/* 12/10 채채: '다른 후보 더 보기'와 붙어 보여 줄을 나눈다 (cx는 팀 css에 없는 여백 이름을 무시해 인라인으로) */}
+            <div style={{ marginTop: 12 }}>{can_extra && !show_extra
               ? <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setShowExtra(true)}>맞는 후보가 없음 →</button>
-              : <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>{can_extra ? '그래도 없으면 재질·용도로 다시 찾기 →' : '맞는 후보가 없음 →'}</button>}
+              : <button type="button" className={cx("mt-3 text-sm text-slate-500 hover:underline")} onClick={() => setStep(by_attr ? 'ai' : 'attr')}>{can_extra ? '그래도 없으면 재질·용도로 다시 찾기 →' : '맞는 후보가 없음 →'}</button>}</div>
             {broker && !trusted && (
               <p className={cx("mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200")}>
                 <b>한 번 더 확인 권장</b> · {broker.reason} 수출신고를 맡기는 포워더나 관세사, 관세청 고객지원센터(125)에 이 코드가 맞는지 문의 권장.
@@ -301,7 +299,7 @@ export function HsFinder({ target }: { target?: Target }) {
                 {pending ? '저장 중…' : target ? '이 HS로 확정' : '이 HS로 등록'}
               </button>
             </div>
-            <p className={cx(ui.hint)}>이 코드: 한국 수출신고용 10자리. 앞 6자리는 세계 공통이지만 수입국의 뒷자리와 관세율은 다를 수 있으니 현지 바이어나 통관사에 확인 필요. 박람회에서 나눠 주거나 다시 가져올 물품은 무상 반출이나 일시 수출입(ATA 까르네) 대상인지도 포워더나 관세사에게 문의 권장.</p>
+            <p className={cx(ui.hint)}>한국 수출신고용 10자리라 수입국 코드와 관세율은 현지 바이어나 통관사에 확인 필요</p>
           </div>
           {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
@@ -323,7 +321,6 @@ export function HsFinder({ target }: { target?: Target }) {
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}
-            <p className={cx("text-xs text-slate-500")}>누르면 {format_hs_code(cur.hsk10 ?? cur.hs6)} 결과가 새 창에서 바로 열림.</p>
           </aside>}
         </div>
       )}

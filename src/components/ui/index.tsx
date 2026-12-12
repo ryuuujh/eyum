@@ -20,14 +20,14 @@ export const ui = {
   h1: 'text-xl font-bold',                                      // 화면 제목 (팀 틀 제목 카드 아래)
   sub: 'mt-1 text-sm text-slate-500',                           // 제목 아래 한 줄 요약
   back: 'text-sm text-slate-500 hover:underline',               // ← 돌아가기 링크
-  card: 'rounded-lg bg-white p-5 ring-1 ring-slate-200',        // 입력 칸을 담는 흰 상자
+  card: 'k_card rounded-lg bg-white p-5 ring-1 ring-slate-200',        // 입력 칸을 담는 흰 상자
   note: 'rounded-lg bg-white px-4 py-3 text-sm ring-1 ring-slate-200',  // 한 줄 요약 상자
-  btnPrimary: 'rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary_dark disabled:opacity-60',
-  btnSecondary: 'rounded-md border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-50',
-  btnSmall: 'whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium',   // 표 안 버튼 (테두리 색은 따로)
-  btnSmallPrimary: 'whitespace-nowrap rounded-md border border-primary px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary_tint',
-  btnSmallSecondary: 'whitespace-nowrap rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50',
-  input: 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary',
+  btnPrimary: 'k_btn k_btn_pri rounded-md bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary_dark disabled:opacity-60',
+  btnSecondary: 'k_btn k_btn_sec rounded-md border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-50',
+  btnSmall: 'k_btn_sm whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium',   // 표 안 버튼 (테두리 색은 따로)
+  btnSmallPrimary: 'k_btn_sm whitespace-nowrap rounded-md border border-primary px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary_tint',
+  btnSmallSecondary: 'k_btn_sm whitespace-nowrap rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50',
+  input: 'k_input w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary',
   label: 'mb-1 text-sm font-medium text-slate-700',
   hint: 'mt-1.5 text-xs text-slate-500',
   error: 'rounded-md bg-rose-50 px-4 py-3 text-sm text-rose-700',
@@ -83,7 +83,7 @@ export function Section({ step, title, count, children }: { step?: string; title
     <section className={cx("mt-8")}>
       <h2 className={cx("mb-3 flex items-center gap-2 text-base font-bold")}>
         {step && <span className={cx('rounded bg-primary_tint px-1.5 py-0.5 text-xs font-semibold text-primary')}>{step}</span>}
-        <span>{title}</span>{count != null && <span className={cx('ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600')}>{count}개</span>}
+        <span>{title}</span>{count != null && <span className={cx('k_tag ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600')}>{count}개</span>}
       </h2>
       {children}
     </section>
@@ -93,7 +93,7 @@ export function Section({ step, title, count, children }: { step?: string; title
 // ---- 표: 흰 바탕 · 회색 머리 · 줄 사이 옅은 선 ----
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
+    <div className={cx("k_table overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
       <table className={cx("w-full min-w-[560px] text-sm")}>
         <thead className={cx("bg-slate-50")}><tr>{head.map((h, i) => <th key={h + i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
@@ -118,7 +118,7 @@ export const STATUS_COLOR: Record<FieldStatusValue, string> = {
   confirmed: 'text-emerald-700', needs_check: 'text-amber-700', missing: 'text-amber-700', on_hold: 'text-amber-700', not_applicable: 'text-slate-400',
 };
 export function StatusText({ status }: { status: FieldStatusValue }) {
-  return <span className={cx(`whitespace-nowrap ${STATUS_COLOR[status]}`)}>{STATUS_LABEL[status]}</span>;
+  return <span className={cx(`k_chip k_s_${status} whitespace-nowrap ${STATUS_COLOR[status]}`)}>{STATUS_LABEL[status]}</span>;
 }
 
 // ---- 필요한 탭 표시: 규제 · 라벨 · 서류 (글자색만) ----

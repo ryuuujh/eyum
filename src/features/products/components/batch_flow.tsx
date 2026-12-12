@@ -607,7 +607,7 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
   const review_index = active_file;
   return (
     <div>
-      <p className={cx("text-sm text-slate-600")}>파일별 가림 결과. <b>상세 보기</b>에서 원문과 AI 전송 글 비교. 확인한 파일만 읽음.</p>
+      <p className={cx("text-sm text-slate-600")}>파일마다 <b>상세 보기</b>를 눌러 원래 글과 AI로 보낼 글을 비교. 확인한 파일만 AI로 읽음.</p>
       <div className={cx(review_index !== null && styles.preview, "mt-3")}>
       <ul className={cx(styles.file_list, "divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white")}>
         {items.map((it, i) => (

@@ -71,7 +71,7 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
   else if (h.source === 'engine') {
     const c = h.clip?.[0];
     if (c) lines.push(`관세청 사례: "${c.name}"${c.date ? ` (${c.date.slice(0, 4)})` : ''}${(h.clip?.length ?? 0) > 1 ? ` 외 ${(h.clip?.length ?? 1) - 1}건` : ''}`);
-    else lines.push('관세율표 품목명으로 찾음');
+    else lines.push(has(q.name) ? '이름이 관세율표 품목명과 일치' : '관세청 사례 없음, 재질과 종류로 고름');
     if (h.note) lines.push(h.note);
   }
   else if (h.source === 'clip_case') {
@@ -96,7 +96,7 @@ export function reasons_of(h: HsHit, q: HsQuery, by_attr = false): { chip: strin
     : h.source === 'similar_case' ? '비슷한 관세청 사례'
     : by_attr && (has(q.material) || has(q.purpose)) ? '재질·용도 일치'
     : norm(h.label) === norm(q.name) || norm(h.label) === norm(h.term) ? (h.source === 'standard_name' ? '표준품명 일치' : '품명 일치')
-    : '품명에 이름 포함';
+    : '이름이 품명에 있음';
   return { chip, lines: lines.slice(0, 2) };
 }
 

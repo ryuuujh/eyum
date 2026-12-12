@@ -319,27 +319,34 @@ export function relax_unclear(text: string): { text: string; relaxed: number } {
   return { text: out.join('\n'), relaxed };
 }
 
-/** [판독 불가]가 몰린 조각 기준 (12/9 채채 결정): 10곳 이상이거나, 그 조각 줄의 30% 이상에 [판독 불가]가 있으면
+/** [판독 불가]가 몰린 조각 기준 (12/9 채채 결정): 10곳 이상이거나, 그 조각 항목(12/10부터 줄이 아니라 쉼표 · 칸으로 나눈 항목)의 30% 이상에 [판독 불가]가 있으면
  *  그 조각은 칸 뽑기 AI로 보내지 않고 "직접 입력" 안내만 띄운다. 한두 곳만 있는 조각은 그 자리만 [판독 불가]로 둔다 */
 export const HEAVY_UNCLEAR = { count: 10, ratio: 0.3 };
 
-type PieceSection = { piece: number; start: number; end: number; count: number; lines: number; unclear_lines: number };
+type PieceSection = { piece: number; start: number; end: number; count: number; items: number; unclear_items: number };
 
 function piece_sections(text: string): PieceSection[] {
   const heads = [...text.matchAll(/^\[조각 (\d+)\][ \t]*$/gm)];
   return heads.map((m, i) => {
     const start = m.index!, end = heads[i + 1]?.index ?? text.length;
     const body = text.slice(start + m[0].length, end);
-    const lines = body.split(/\r?\n/).filter((l) => l.trim());
-    return { piece: Number(m[1]), start, end, count: body.split(MARK).length - 1, lines: lines.length, unclear_lines: lines.filter((l) => l.includes(MARK)).length };
+    // 12/10 채채(Open Food Facts 측정): 원재료처럼 한 줄에 수십 개를 이어 적은 글은 [판독 불가] 서너 곳만 있어도 '줄의 30%'가 넘어 조각째 비워졌다
+    // (된장 원재료 줄 4개 중 2줄 → 0/35). 줄 대신 쉼표 · 칸(|) · 줄로 나눈 항목으로 센다. '(보이는 글자: …)' 후보는 항목으로 세지 않는다
+    const items = body.replace(/\(보이는 글자:[^)\r\n]*\)/g, '').split(/[,，|\r\n]/).filter((l) => l.trim());
+    return { piece: Number(m[1]), start, end, count: body.split(MARK).length - 1, items: items.length, unclear_items: items.filter((l) => l.includes(MARK)).length };
   });
+}
+
+/** 조각마다 본문과 [판독 불가] 수 (흐린 조각에서 읽은 값을 보류할 때 씀) */
+export function piece_bodies(text: string): { piece: number; count: number; body: string }[] {
+  return piece_sections(text).map((s) => ({ piece: s.piece, count: s.count, body: text.slice(s.start, s.end) }));
 }
 
 /** [판독 불가]가 몰린 조각들 (사람이 고쳐 쓰면 줄어들어 다시 쓰인다) */
 export function heavy_unclear_pieces(text: string): { piece: number; count: number }[] {
   // 줄이 몇 개 안 되는 조각에서 한두 곳으로 30%가 넘는 것은 빼지 않도록 3곳 이상일 때만 비율을 본다
   return piece_sections(text).filter((s) => s.count >= HEAVY_UNCLEAR.count
-    || (s.lines > 0 && s.count >= 3 && s.unclear_lines / s.lines >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
+    || (s.items > 0 && s.count >= 3 && s.unclear_items / s.items >= HEAVY_UNCLEAR.ratio)).map(({ piece, count }) => ({ piece, count }));
 }
 
 /** 12/9 채채: 조각을 비워도 끝자리 검증이 맞는 13자리 바코드 줄은 남긴다 (컵또떡 조각 4: 바코드는 또렷한데 조각째 빠져 매번 직접 입력).

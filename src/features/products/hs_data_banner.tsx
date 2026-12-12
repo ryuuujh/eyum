@@ -6,7 +6,7 @@ import { get_hs_data_status, hs_version_label } from './hs_data';
 
 export async function HsVersionBox() {
   const status = await get_hs_data_status().catch(() => null);
-  if (!status) return null;   // 로컬 DB가 아닐 때(안전장치)는 상자를 숨긴다
+  if (!status) return null;   // 코드표를 읽지 못하면(DB 없음 · 팀 DB 마이그레이션 전) 상자를 숨긴다
   const open = status.notices.filter((n) => !n.resolution);
   const has_new = open.some((n) => n.kind === 'metadata_changed');
   const failed = !has_new && open.length > 0;

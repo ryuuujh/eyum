@@ -20,8 +20,8 @@ import { ANSWER_LABEL, type Answer } from '@/features/products/form';
 
 const SHOWN = 3;
 const tab_of = (t: TodoItem) => { const [entity, , key] = t.key.split(':'); return form_tab_of(entity, key); };
-const row_cls = 'grid gap-3 border-t border-amber-200 py-2.5 text-sm sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center';
-const kind_cls = 'inline-block w-max rounded-full px-2.5 py-0.5 text-xs font-semibold';
+const row_cls = 'grid gap-3 border-t border-slate-100 py-2.5 text-sm sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center';
+const kind_cls = 'k_chip w-max';   // 12/11 화면 규격: 상태 칩 모서리 6, 12/600
 
 function Upload({ code }: { code: string }) {
   return <Link href={`/products/${code}/edit?upload=1`} className={cx(ui.btnSmallPrimary)}>자료 올리기</Link>;
@@ -101,7 +101,7 @@ function SourceReview({ code, file, items }: { code: string; file: string; items
   });
 
   return (
-    <div className={cx("border-t border-amber-200 py-2.5 text-sm")}>
+    <div className={cx("border-t border-slate-100 py-2.5 text-sm")}>
       <div className={cx("flex flex-wrap items-center justify-between gap-2")}>
         <div><b>{file}</b> <span className={cx("ml-1 text-slate-600")}>· 확인 필요 {items.length}개</span></div>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cx(ui.btnSmallSecondary)}>{open ? '접기' : '값과 근거 비교'}</button>
@@ -231,7 +231,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
   const hidden = rows.length - SHOWN;
 
   return (
-    <section className={cx("mb-6 rounded-lg border border-amber-200 bg-amber-50 px-5 py-4")} data-testid="todo-box">
+    <section className={cx("k_card k_card_todo mb-6")} data-testid="todo-box">
       <div className={cx("flex flex-wrap items-baseline justify-between gap-2 pb-2")}>
         <h2 className={cx("text-base font-bold")}>남은 할 일 {view.total}개</h2>
         <span className={cx("text-sm text-slate-600")}>{parts.map(([k, n]) => `${k} ${n}`).join(' · ')}</span>
@@ -239,11 +239,11 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
 
       {more ? rows : rows.slice(0, SHOWN)}
       {hidden > 0 && (
-        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={cx("w-full border-t border-amber-200 pt-3 text-center text-sm font-semibold text-amber-800 hover:underline")}>
+        <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={cx("w-full border-t border-slate-100 pt-3 text-center text-sm font-semibold text-primary hover:underline")}>
           {more ? '접기' : `나머지 ${hidden}줄 더 보기`}
         </button>
       )}
-      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-amber-200 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라옴.</p>}
+      {view.waiting.length > 0 && (more || hidden <= 0) && <p className={cx("border-t border-slate-100 pt-2 text-xs text-slate-500")}>기다리는 중인 칸은 요청한 지 7일이 지나면 &ldquo;모아야 할 자료&rdquo;로 다시 올라옴.</p>}
     </section>
   );
 }

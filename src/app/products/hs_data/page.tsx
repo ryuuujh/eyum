@@ -31,7 +31,7 @@ type Search = Promise<{ msg?: string; error?: string; candidate?: string; count?
 export default async function HsDataPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const s = await get_hs_data_status().catch(() => null);
-  const worker = hs_refresh_enabled();
+  const worker = !!s && hs_refresh_enabled();   // 코드표 상태를 못 읽는 사람(로그인 전 · 팀원 아님)에게는 확인 기록도 보이지 않게
   const history = worker ? await run_hs_worker<HsHistory>({ action: 'history' }).catch(() => null) : null;
   let cmp: HsCompare | null = null;
   let cmp_error: string | null = null;
@@ -49,7 +49,7 @@ export default async function HsDataPage({ searchParams }: { searchParams: Searc
     <ProductsScreen searchParams={searchParams}>
       <PageHeader back={{ href: '/products', label: '제품 관리' }} title="공식 HS 코드표" sub={sub} />
       {!s ? (
-        <p className={cx(ui.note)}>로컬 Supabase에 연결했을 때만 표시됨. (로그인 기능이 생기기 전 안전장치)</p>
+        <p className={cx(ui.note)}>코드표 정보를 읽지 못함 (팀 DB면 서버 키와 마이그레이션 20261212000400 필요)</p>
       ) : !s.active ? (
         <p className={cx(ui.warn)}>아직 공식 코드표가 없음. HS 찾기를 쓰려면 먼저 넣어야 함. (scripts/build_hs_official_sql.py)</p>
       ) : (
@@ -62,7 +62,7 @@ export default async function HsDataPage({ searchParams }: { searchParams: Searc
             : step === 0 ? <Latest s={s} worker={worker} history={history} />
             : <>
                 <StepStrip cur={step} />
-                {!worker ? <p className={cx(ui.note)}>갱신 작업자가 꺼져 있음. 로컬 점검 때 .env.local에 HS_REFRESH_DATABASE_URL을 넣으면 켜짐. (적용 기능은 권한이 정해진 뒤 공개)</p>
+                {!worker ? <p className={cx(ui.note)}>갱신 작업자가 꺼져 있음 (.env.local에 HS_REFRESH_DATABASE_URL 필요)</p>
                   : step === 2 ? <UploadCard notice={open_notices[0]?.id} datasets={open_notices.map((n) => HS_DATASET_LABEL[n.dataset])} />
                   : cmp && q.candidate && <Compare cmp={cmp} s={s} expected={s.active.id} candidate={q.candidate} notice={open_notices[0]?.id} />}
               </>}

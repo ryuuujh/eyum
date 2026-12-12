@@ -2,6 +2,7 @@
 // 제품 상세 내려받기 메뉴 (Claude): 파일 종류 → 넣을 항목 선택 → 외부 공유용 → 내려받기
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '@/components/ui';
+import { Caret, kit_button_class } from '@/components/ui/kit';
 
 export type Part = { key: string; label: string; count?: number };
 
@@ -23,50 +24,50 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
 
   return (
     <div ref={ref} className={cx("relative")}>
-      <button onClick={() => setOpen((x) => !x)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm")}>내려받기 ▾</button>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} className={kit_button_class('secondary')}>내려받기<Caret /></button>
       {open && (
-        <div className={cx("absolute right-0 z-10 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg")}>
-          <p className={cx("text-xs text-slate-500")}>사내 보관용 정리본. 모은 값만 담고 확인 상태와 메모는 뺌.</p>
-
-          <div className={cx("mt-3 border-t border-slate-100 pt-3")}>
-            <div className={cx("mb-2 flex items-center justify-between")}>
-              <span className={cx("font-medium")}>넣을 항목</span>
-              <button className={cx("text-xs text-primary")} onClick={() => setSel(all ? [] : parts.map((p) => p.key))}>
-                {all ? '모두 해제' : '모두 선택'}
-              </button>
-            </div>
-            {/* 11/29 채채: 체크 목록이 투박해서 → 칩(누르면 켜고 끔) */}
-              <div className={cx("grid grid-cols-2 gap-1.5")}>
-                {parts.map((p) => {
-                  const on = sel.includes(p.key);
-                  return (
-                    <label key={p.key} className={cx(`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm ${on ? 'border-primary bg-primary_tint text-primary' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`)}>
-                      <input type="checkbox" className={cx("hidden")} checked={on} onChange={() => toggle(p.key)} />
-                      <span className={cx(`flex h-4 w-4 flex-none items-center justify-center rounded text-[10px] font-bold ${on ? 'bg-primary text-white' : 'border border-slate-300'}`)}>{on ? '✓' : ''}</span>
-                      <span className={cx("min-w-0 flex-1 truncate")}>{p.label}</span>
-                      {p.count != null && <span className={cx("text-xs opacity-70")}>{p.count}칸</span>}
-                    </label>
-                  );
-                })}
-              </div>
+        // 12/11 채채 '구려요' → 화면 규격의 목록 상자 모양: 모서리 14, 항목 36 높이 · 모서리 8, 고른 항목은 연초록 + 체크, 테두리 상자 없음
+        <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 20, width: 320, maxWidth: 'calc(100vw - 2rem)', background: '#fff', borderRadius: 14, boxShadow: '0 8px 28px rgba(28,33,31,.14), 0 0 0 1px #e6e8e6', padding: 8, fontSize: 14, color: '#1c211f', textAlign: 'left' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px 4px' }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: '#5d6461' }}>넣을 항목</span>
+            <button type="button" onClick={() => setSel(all ? [] : parts.map((p) => p.key))} style={{ background: 'none', border: 0, padding: 0, fontSize: 12, fontWeight: 600, color: 'var(--color_primary)', cursor: 'pointer' }}>
+              {all ? '모두 해제' : '모두 선택'}
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+            {parts.map((p) => {
+              const on = sel.includes(p.key);
+              return (
+                <button key={p.key} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => toggle(p.key)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, height: 36, padding: '0 10px', borderRadius: 8, border: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 14,
+                    background: on ? '#e6efe7' : 'transparent', color: on ? '#1c211f' : '#8a908d' }}>
+                  <span aria-hidden style={{ width: 14, flex: 'none', color: 'var(--color_primary)', fontWeight: 700 }}>{on ? '✓' : ''}</span>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.label}</span>
+                  {p.count != null && <span style={{ fontSize: 12, color: '#8a908d' }}>{p.count}칸</span>}
+                </button>
+              );
+            })}
           </div>
 
-          <label className={cx("mt-4 flex cursor-pointer gap-2 border-t border-slate-100 pt-3")}>
-            <input type="checkbox" className={cx("mt-0.5")} checked={external} onChange={(e) => setExternal(e.target.checked)} />
+          <div style={{ height: 1, background: '#eef0ee', margin: '8px 4px' }} />
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '6px 8px', borderRadius: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--color_primary)' }} />
             <span>
-              <span className={cx("font-medium")}>외부 공유용으로 내려받기</span>
-              <span className={cx("mt-0.5 block text-xs text-slate-500")}>단가와 라벨에 없는 위탁 제조사 이름은 뺌. 바이어나 인증기관에 보낼 때 사용.</span>
+              <span style={{ display: 'block', fontWeight: 600 }}>외부 공유용</span>
+              <span style={{ display: 'block', marginTop: 2, fontSize: 12, color: '#5d6461', lineHeight: 1.5 }}>단가와 라벨에 없는 위탁 제조사 이름을 뺌. 바이어 · 인증기관에 보낼 때.</span>
             </span>
           </label>
 
-          {sel.length === 0 ? (
-            <div className={cx("mt-4 rounded-md bg-slate-100 py-2.5 text-center text-sm text-slate-400")}>항목을 하나 이상 선택</div>
-          ) : (
-            <a download href={href} onClick={() => setOpen(false)}
-              className={cx("mt-4 block rounded-md bg-primary py-2.5 text-center text-sm font-semibold text-white")}>
-              {all ? '내려받기' : `${sel.length}개 항목만 내려받기`}
-            </a>
-          )}
+          <div style={{ padding: '8px 4px 4px' }}>
+            {sel.length === 0 ? (
+              <div className={kit_button_class('primary')} aria-disabled style={{ width: '100%', opacity: 0.45, cursor: 'not-allowed' }}>항목을 하나 이상 선택</div>
+            ) : (
+              <a download href={href} onClick={() => setOpen(false)} className={kit_button_class('primary')} style={{ width: '100%' }}>
+                {all ? '엑셀 내려받기' : `${sel.length}개 항목만 엑셀 내려받기`}
+              </a>
+            )}
+            <p style={{ margin: '8px 4px 0', fontSize: 12, color: '#8a908d' }}>사내 보관용 정리본. 값만 담고 확인 상태 · 메모는 뺌.</p>
+          </div>
         </div>
       )}
     </div>

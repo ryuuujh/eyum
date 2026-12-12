@@ -23,7 +23,7 @@ export function Modal({ title, onClose, children, wide, expanded }: { title: str
     <div className={cx("fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4")} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={title}
         style={{ overscrollBehavior: 'contain', ...(expanded ? { width: 'min(1040px, calc(100vw - 32px))', maxWidth: 'none' } : {}) }}
-        className={cx(`max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
+        className={cx(`k_modal max-h-[85vh] w-full overflow-y-auto rounded-lg bg-white p-6 text-left shadow-xl ${wide ? 'max-w-[720px]' : 'max-w-[480px]'}`)}>
         <div className={cx("mb-4 flex items-start justify-between gap-3")}>
           <h2 className={cx("text-base font-bold")}>{title}</h2>
           <button type="button" onClick={onClose} aria-label="닫기" className={cx("-mr-2 -mt-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700")}>×</button>
@@ -44,7 +44,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after, no
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}
-        className={cx("whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600")}>{label}</button>
+        className={cx("k_btn_sm whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600")}>{label}</button>
       {open && (
         <Modal title={title} onClose={() => !pending && setOpen(false)}>
           <ul className={cx("list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
@@ -53,7 +53,7 @@ export function DeleteButton({ title, lines, action, label = '삭제', after, no
           <div className={cx("mt-5 flex justify-end gap-2")}>
             <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => setOpen(false)}>취소</button>
             <button type="button" disabled={pending}
-              className={cx("rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
+              className={cx("k_btn rounded-md bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60")}
               onClick={() => start(async () => {
                 try {
                   // 12/8: 팀 DB에서는 담당자 확인에 로그인 토큰이 필요해 같이 넘긴다

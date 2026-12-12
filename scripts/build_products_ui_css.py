@@ -119,5 +119,7 @@ for t in toks:
     m=re.fullmatch(r'space-y-(.+)',t)
     if m and sp(m[1]): base.append(f'.{key(t)}>:not([hidden])~:not([hidden]){{margin-top:{sp(m[1])}}}'); miss.remove(t)
 out+=base+later+states+['@media (min-width:640px){']+['  '+r for r in media]+['}']+['@media (min-width:1024px){']+['  '+r for r in media_lg]+['}']
+# 12/10: 손으로 쓴 8번 화면 규칙(.scope 안에서만)을 뒤에 붙인다
+out.append(open(os.path.join(root,'scripts/products_ui_skin.css')).read().rstrip('\n'))
 open(os.path.join(root,'src/components/ui/ui.module.css'),'w').write('\n'.join(out)+'\n')
 print('miss:',miss)

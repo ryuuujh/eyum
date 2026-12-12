@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { SidebarAccount } from "../features/login_management/sidebar_account";
@@ -25,15 +26,7 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
       <aside className="sidebar" aria-label="사이드바">
         <div className="sidebar_header">
           <Link className="wordmark" href={workspace_href("/", country)} aria-label={`${dashboard_name} 홈`}>
-            <svg className="brand_mark" viewBox="0 0 32 32" aria-hidden="true">
-              <rect width="32" height="32" rx="10" fill="currentColor" />
-              <path d="M8 9h4v6h8v4h-8v5H8z M20 16h4v8h-4z" fill="white" />
-              <path d="M16 13c0-5 3.4-7 8.5-7-.5 4.7-3.3 7.5-8.5 7Z" fill="#b9efd7" />
-            </svg>
-            <span className="wordmark_text">
-              {brand_name}
-              <span className="wordmark_byline">{brand_byline}</span>
-            </span>
+            <Image className="brand_logo" src="/images/eyum_wordmark.png" alt="" width={94} height={24} priority style={{ display: "block" }} />
           </Link>
           <SidebarToggle />
         </div>

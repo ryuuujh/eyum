@@ -7,7 +7,9 @@ import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count, weight_value } from './packaging_values';
 
 const field_of = (change: Change) => change.key.split(':')[2];
-const ENGLISH_FIELDS = new Set(['name_en', 'cooking_en', 'caution_en']);
+/** 못 읽은 자리 표시. 우리 판독기는 [판독 불가]만 쓰지만, 붙여 넣은 글 · 다른 도구의 표시도 값이 되지 않게 막는다 (12/12 PR #60 점검) */
+export const UNREADABLE = /판독\s*(?:불가|불능|안\s*됨)|읽을\s*수\s*없|unreadable|illegible|\[\s*\?+\s*\]|[■□▯]{2,}|\?{3,}/i;
+const ENGLISH_FIELDS = new Set(['name_en']);   // 12/11 채채: 주의 문구 · 조리방법은 한국어로도 받음 (칸 이름만 옛 이름 _en). 영문 제품명만 영문 칸
 export type ImportExclusion = { key: string; reason: string };
 /** 같은 칸에 다른 값이 둘 다 체크된 경우. 이때만 체크를 남겨 둬서 사람이 하나를 풀 수 있게 한다 */
 export const PICK_ONE = '서로 다른 값이 함께 선택됨. 적용할 자료 하나만 선택';
@@ -253,7 +255,7 @@ export function far_tolerance_warning(changes: Change[], materials: string[]): s
 
 export function import_value_issue(change: Change): string | undefined {
   // 사진에서 못 읽은 글자 표시가 값에 들어가면 그 값은 쓸 수 없다 (12/8 PR #42 리뷰: '[판독 불가]'가 제조원으로 선택됨)
-  if (change.value != null && /판독\s*불가/.test(change.value)) return '사진에서 읽지 못한 글자 포함. 원본 확인 후 직접 입력.';
+  if (change.value != null && UNREADABLE.test(change.value)) return '사진에서 읽지 못한 글자 포함. 원본 확인 후 직접 입력.';
   // 12/8 2차 리뷰: '토핑 [판독 불가]'가 새 구성품 이름으로 만들어짐 → 이름(칸 키 · 묶음 이름)에 있어도 막는다
   if (/판독\s*불가/.test(change.key) || /판독\s*불가/.test(change.scope)) return '구성품 이름에 사진에서 읽지 못한 글자 포함. 원본 확인 후 구성품 탭에서 직접 입력.';
   if (change.material_nutrition_bases?.length === 0) return '자료 원문에서 100g당 · 100mL당 기준 확인 불가.';

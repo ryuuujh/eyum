@@ -384,7 +384,14 @@ export function section_tools(lines: string[], components: (string | null | unde
     if (SECTION_HEAD.test(line) || line.match(ANY_NUTRIENT) || pure_basis(line)) return null;
     const inner = line.replace(/^\s*\d{1,2}\s*[.)]\s*(?=[^\d\s])/, '■ ').replace(SYMBOL_EDGE, '').replace(SYMBOL_EDGE, '');
     if (!inner || /[:：]/.test(inner)) return null;
-    const decorated = heading_name(line) != null || inner.length < line.trim().length;
+    // 12/11 채채(OFF 측정): 원재료 목록이 줄바꿈으로 잘린 조각('료(크랙카향)' · '캐슈넛(인도산), 해바라기씨(미국산), 호두분태')과
+    // 누리집 주소 줄('홈페이지 www.…')을 제목으로 잡아 맞는 영양값까지 보류했다 → 괄호가 짝이 안 맞거나, 괄호 밖에 쉼표가 있거나, 주소가 든 줄은 제목이 아니다.
+    // 괄호만으로는 꾸민 줄로 보지 않는다(줄 끝 ')'는 원료 괄호인 경우가 많음). 줄 전체를 괄호로 감싼 줄은 그대로 꾸민 줄
+    const opens = (line.match(/[(（]/g) ?? []).length, closes = (line.match(/[)）]/g) ?? []).length;
+    if (opens !== closes || /[,，]/.test(line.replace(/[(（][^()（）]*[)）]/g, '')) || /www\.|https?:|\.(?:com|co\.kr|kr|net)\b/i.test(line)) return null;
+    const plain_edge = line.replace(/^[\s(（]+|[\s)）]+$/g, '').trim();
+    const wrapped = /^\s*[(（].*[)）]\s*$/.test(line);
+    const decorated = heading_name(line) != null || (inner.length < line.trim().length && (wrapped || inner.length < plain_edge.length));
     if (decorated) return inner;
     // 꾸미지 않은 줄: 빈 줄(또는 글의 처음) 뒤에 혼자 서 있고 바로 아래에 글이 이어지는 짧은 줄만 제목 자리로 본다
     if (/[,，]/.test(line) || SENTENCE_END.test(line) || /[.。]\s*$/.test(line)) return null;

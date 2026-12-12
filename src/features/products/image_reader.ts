@@ -7,7 +7,7 @@ import 'server-only';
 import { normalize_unclear } from './word_check';
 import OpenAI from 'openai';
 import { MaterialReadError } from './extract';
-import { merge_reads, relax_unclear } from './read_compare';
+import { heavy_unclear_pieces, merge_reads, relax_unclear } from './read_compare';
 
 export const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
@@ -46,6 +46,28 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
   // AI가 자신 있게 틀린 숫자 · 이름은 읽을 때마다 달라지는 일이 많다 (실제 전개도: 지방 6g ⇄ 0.5g). 비용은 받아 적기 2배.
   // 둘째가 실패하면 첫째만 쓴다. OCR_DOUBLE_READ=0이면 한 번만 읽는다.
   // 12/9 채채 화면(조각 4에 [판독 불가] 26곳): 조리법 · 주의 문구처럼 등록 칸과 상관없는 문장의 표시는 보이는 글자로 되돌린다 (relax_unclear)
+  const text = await read_twice(ai, pdf, data_url);
+  return pdf ? text : reread_heavy(ai, buf, text);
+}
+
+/** 12/11 채채(OFF 측정): [판독 불가]가 몰려 조각째 비울 사진(번쩍임 · 빨간 바탕의 빨간 글씨 · 흐림)은 대비를 높이고 키운 사진으로 한 번 더 두 번 읽어
+ *  [판독 불가]가 줄어든 쪽을 쓴다. 비울 조각에만 하므로 보통 사진은 비용이 그대로다. OCR_ENHANCE=0이면 하지 않는다 */
+export async function reread_heavy(ai: OpenAI | null, buf: ArrayBuffer | Buffer, text: string): Promise<string> {
+  if (process.env.OCR_ENHANCE === '0' || !is_heavy(text)) return text;
+  const better = await enhance_image(buf);
+  if (!better) return text;
+  try {
+    const again = await read_twice(ai ?? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }), false, `data:image/jpeg;base64,${better.toString('base64')}`);
+    return unclear_count(again) < unclear_count(text) ? again : text;
+  } catch { return text; }
+}
+
+const unclear_count = (text: string) => text.split(UNCLEAR_MARK).length - 1;
+/** 조각째 비울 만큼 [판독 불가]가 몰렸는지 (read_compare.ts 기준과 같음) */
+const is_heavy = (text: string) => heavy_unclear_pieces(`[조각 1]\n${text}`).length > 0;
+
+/** 같은 사진을 두 번 받아 적어 서로 다른 곳을 [판독 불가]로 (OCR_DOUBLE_READ=0이면 한 번) */
+async function read_twice(ai: OpenAI, pdf: boolean, data_url: string): Promise<string> {
   const once = () => read_once(ai, pdf, data_url);
   if (process.env.OCR_DOUBLE_READ === '0') return relax_unclear(await once()).text;
   const [first, second] = await Promise.allSettled([once(), once()]);
@@ -55,6 +77,22 @@ export async function transcribe_material(name: string, buf: ArrayBuffer): Promi
   return relax_unclear(merge_reads(first.value, second.value).text).text;
 }
 
+/** 흐린 사진 손질: 회색조 → 국소 대비(CLAHE) → 밝기 범위 펴기 → 긴 변 4000px까지 최대 2배 확대 → 선명하게.
+ *  sharp는 Next가 함께 설치하는 모듈이라 없으면(설치 환경 차이) 손질 없이 원래 결과를 쓴다 */
+export async function enhance_image(buf: ArrayBuffer | Buffer): Promise<Buffer | null> {
+  try {
+    const sharp = (await import('sharp')).default;
+    const input = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+    const meta = await sharp(input).rotate().metadata();
+    const w = meta.autoOrient?.width ?? meta.width ?? 0, h = meta.autoOrient?.height ?? meta.height ?? 0;
+    if (!w || !h) return null;
+    const scale = Math.min(2, 4000 / Math.max(w, h));
+    let img = sharp(input).rotate().greyscale();
+    if (scale > 1.05) img = img.resize(Math.round(w * scale), Math.round(h * scale), { kernel: 'lanczos3' });
+    return await img.clahe({ width: 48, height: 48, maxSlope: 3 }).normalise().sharpen().jpeg({ quality: 92 }).toBuffer();
+  } catch { return null; }
+}
+
 /** 한 번 받아 적기 */
 async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<string> {
   let text: string;
@@ -62,7 +100,8 @@ async function read_once(ai: OpenAI, pdf: boolean, data_url: string): Promise<st
     // 12/7: detail 'high'는 gpt-5.5 기준 2,500조각(최대 2048px)으로 줄여 작은 글씨가 [판독 불가]가 됨 →
     // 'original'(gpt-5.4 · 5.5: 10,000조각 · 최대 6000px)로 원래 해상도를 쓴다. 지원 안 하는 모델이면 'high'로 다시 시도
     const ask = (detail: 'original' | 'high') => ai.responses.create({
-      model: process.env.OPENAI_MODEL!,
+      // 12/11: OCR_MODEL이 있으면 받아 적기만 그 모델로 (측정용. 없으면 OPENAI_MODEL)
+      model: process.env.OCR_MODEL || process.env.OPENAI_MODEL!,
       store: false,                       // 보낸 사진 · 받아 적은 글을 OpenAI 쪽에 저장하지 않음 (12/8 PR #42 리뷰)
       max_output_tokens: 8000,
       input: [{

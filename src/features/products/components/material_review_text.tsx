@@ -289,7 +289,7 @@ export function MaterialReviewText({ original, clean, area, onEdit, onMask, sour
       : <pre className={`${styles.text} ${styles.original}`}>{original}</pre>}
     <div className={styles.edit_heading}>
       <span className={styles.heading_name}>AI로 보낼 글</span>
-      <span className={styles.heading_note}>{has_hint ? '고친 그대로 보냄. (보이는 글자: …)는 참고용이라 보내지 않음' : '고친 그대로 보냄'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
+      <span className={styles.heading_note} title={`${has_hint ? '고친 그대로 보냄. (보이는 글자: …)는 참고용이라 보내지 않음' : '고친 그대로 보냄'}${edited.length > 0 ? ' · 보라색은 원본과 다른 곳' : ''}`}>{has_hint ? '고친 그대로 보냄. (보이는 글자: …)는 참고용이라 보내지 않음' : '고친 그대로 보냄'}{edited.length > 0 && <> · <mark className={styles.edited_mark}>보라색</mark>은 원본과 다른 곳</>}</span>
       {/* 사진에서 받아 적은 글은 공개 포장 정보라 가리지 않는다 (12/7 채채 결정) → 가리기 단추는 글 · 파일 자료에만 */}
       {check_leftovers && <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onMask} className={cx(ui.btnSmallSecondary)}>선택한 글 가리기</button>}
     </div>

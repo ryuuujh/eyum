@@ -21,7 +21,7 @@ const LABEL: Record<State, [string, string]> = {
   needs_review: [REVIEW_LABEL, 'text-amber-700'], missing: ['HS 찾기 전', 'text-amber-700'], on_hold: ['HS 보류', 'text-amber-700'],
   needs_check: ['확인 필요', 'text-amber-700'], confirmed: ['확인됨', 'text-emerald-700'], not_applicable: ['해당 없음', 'text-slate-400'],
 };
-const StateText = ({ s, why }: { s: State; why?: string | null }) => <span className={cx(`whitespace-nowrap ${LABEL[s][1]}`)}>{LABEL[s][0]}{why && <span className={cx("text-slate-500")}> ({why})</span>}</span>;
+const StateText = ({ s, why }: { s: State; why?: string | null }) => <span className={cx(`k_chip k_s_${s} whitespace-nowrap ${LABEL[s][1]}`)}>{LABEL[s][0]}{why && <span className={cx("text-slate-500")}> ({why})</span>}</span>;
 const current_hs = (o: AccessoryOption) => o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : null;
 const hs_of = (o: AccessoryOption) => <span className={cx("font-mono")}>{current_hs(o) ?? '—'}</span>;
 const hs_link = (id: string, o: AccessoryOption) => !current_hs(o) || o.state === 'needs_review'
@@ -33,9 +33,9 @@ export function AccessoryList({ stamp }: { stamp: string }) {
   const read = useAccessories(stamp);
   const items = read?.ok ? read.list.filter((a) => !a.archived).map((a) => ({ ...a, options: a.options.filter((o) => !o.archived) })).filter((a) => a.options.length) : null;
   return (
-    <section id="accessories">
+    <section id="accessories" className={cx("k_card")}>
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
-        <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
+        <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("k_tag ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
         {items && <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
           <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>
         </div>}
@@ -43,7 +43,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       {!items ? (
         <AccessoryReadNote read={read && !read.ok ? read : null} />
       ) : (
-        <div className={cx("overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
+        <div className={cx("overflow-x-auto")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="서류" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
