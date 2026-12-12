@@ -2167,3 +2167,9 @@
 - 수행 방법: 회귀 시험 3건 추가, 라벨 시험 전체, `tsc --noEmit`, eslint. 격리 브라우저(사본 개발 모드 3100·가상 제품 QA-STEP1·API 모의·supabase 차단, `.env` 미복사)로 SG 개별포장에서 리뷰와 같은 순서로 클릭(확인 뒤 사본·서버 삭제)
 - 관찰한 결과: 시험 878건 통과, tsc·eslint 오류 0. 화면: 의무 없음 → 빼기 체크(패널 사라짐) → 제품명 [확인]에서 의무 있음(패널 돌아옴) → 패널 [확인]에서 다시 의무 없음 → [빼기] 체크 풀린 상태·패널 유지 → [빼기] 다시 체크하면 패널 사라짐, 페이지 오류 0
 - 미검증: 로그인 상태 저장 후 다시 열기, 예전 저장본(의무 있음 + 빼기 켜짐) 화면
+
+## 2026-12-12 / 유정현 안내 반영(value_ko, -18℃, 알림 주소, 탭 주소 국가)
+
+- 수행 방법: PR #60 차이(`gh pr diff 60`)에서 value_ko 위치·규칙 확인, HOME `notices_card.tsx`의 404·available=false 처리 확인. 새 시험 9건, 라벨 시험 전체, `tsc --noEmit`, eslint(`src/features/labels`, `src/app/labels`, `src/app/api/labels`). 로컬 개발 서버(3000)에 `GET /api/labels/notices` 1회
+- 관찰한 결과: 시험 887건 통과, tsc·eslint 오류 0. value_ko 없는 기존 응답은 요청·줄 채우기가 이전과 같음(기존 878건 그대로 통과). 주소 응답 HTTP 200 `{"available":false,"unresolved":0,"notices":[]}`
+- 미검증: PR #60 머지 뒤 실제 제품 응답의 value_ko, 실제 FR 번역 품질(한국어 원문 경유), HOME 화면에서 라벨링 '연결 전' 표시·콘솔 404 사라짐(브라우저 미확인)

@@ -35,6 +35,23 @@ function confirmed_text(product: MappedProduct, key: string): string | null {
   // 12/10: '모름'·'미확인' 같은 값은 확인된 문구가 아니다(번역 요청·라벨 문구에서 제외).
   return f?.status === 'confirmed' && f.usable && typeof f.raw === 'string' && f.raw.trim() && !is_unknown_value(f.raw) ? f.raw.trim() : null;
 }
+// 2026-12-12(최유진, 유정현 안내 "cooking_en·caution_en 줄에 value_ko가 생겨요 … 영어라고 가정하지 마시고, 현지어 번역은 value_ko를 기준으로" · 담당자 결정 "value_ko 기준"):
+// 조리방법·주의 문구의 번역 원문을 고른다(제품 관리 PR #60). value_ko = 원문이 한국어면 원문, 영어면 제품 담당자 확인 뒤 만든 한국어 번역, 번역 전이면 null.
+//  - SG + 영어 원문: 번역 없이 그대로(value_ko는 한국어 뜻으로만).
+//  - 한국어 원문: 그 한국어를 번역.
+//  - 그 밖(FR의 영어 원문, SG에서 영어로 확신 못 하는 원문): value_ko가 있으면 value_ko를 번역, 없으면(번역 전·예전 응답) 지금처럼 원문을 영어로 보고 번역.
+export type FreeTextSource = { text: string; language: 'ko' | 'en'; ko: string | null; translate: boolean; from_value_ko: boolean };
+export function free_text_source(product: MappedProduct, key: 'product.cooking_en' | 'product.caution_en', country: 'fr' | 'sg'): FreeTextSource | null {
+  const raw = confirmed_text(product, key);
+  if (!raw) return null;
+  const value_ko = product.source.fields.find(x => x.key === key)?.value_ko;
+  const ko = typeof value_ko === 'string' && value_ko.trim() && !is_unknown_value(value_ko) ? value_ko.trim() : null;
+  if (has_hangul(raw)) return { text: raw, language: 'ko', ko: raw, translate: true, from_value_ko: false };
+  const english = key === 'product.caution_en' ? language_guess(raw) === 'en' : true;
+  if (country === 'sg' && english) return { text: raw, language: 'en', ko, translate: false, from_value_ko: false };
+  if (ko) return { text: ko, language: 'ko', ko, translate: true, from_value_ko: true };
+  return { text: raw, language: 'en', ko: null, translate: true, from_value_ko: false };
+}
 function flatten(items: Ingredient[], parent: string, out: AiIngredient[]) {
   items.forEach((item, i) => {
     const path = parent ? `${parent}.${i + 1}` : String(i + 1);
@@ -51,13 +68,14 @@ export function build_ai_request(product: MappedProduct, country: 'fr' | 'sg'): 
   const storage = confirmed_text(product, 'product.storage_text');
   // 12/8(38): 이미 영어로 쓰인 보관 문구는 싱가포르 라벨에 그대로 쓰므로 번역 요청에 넣지 않는다(최소 전송). 프랑스 라벨은 영어 원문도 번역 대상(원문 언어를 영어로 표시).
   if (storage && !(country === 'sg' && english_storage_text(storage))) texts.push({ id: 'storage', source: storage, source_lang: has_hangul(storage) ? 'ko' : english_storage_text(storage) ? 'en' : 'ko' });
-  const cooking = confirmed_text(product, 'product.cooking_en');
   // cooking_en: 프랑스 라벨은 번역 대상. 싱가포르는 영어 그대로 쓰지만 한글이 섞여 있으면(영어로 쓸 수 없음) 한국어 원문으로 번역 요청한다.
-  if (cooking && (country === 'fr' || has_hangul(cooking))) texts.push({ id: 'instructions', source: cooking, source_lang: has_hangul(cooking) ? 'ko' : 'en' });
+  // 2026-12-12: 영어 원문을 번역할 때 value_ko가 있으면 value_ko를 보낸다(free_text_source).
+  const cooking = free_text_source(product, 'product.cooking_en', country);
+  if (cooking?.translate) texts.push({ id: 'instructions', source: cooking.text, source_lang: cooking.language });
   // 12/7: 제품 관리 "주의 문구"(product.caution_en, 확인됨 값만). 입력 언어는 강제하지 않으므로 SG에서 이미 영어로 보이는 값은 번역 없이 쓰고 보내지 않는다(제품명 영문과 같은 최소 전송).
   // 이 필드가 응답에 없거나 확인 전이면 요청이 이전과 완전히 같아 기존 승인 해시도 그대로다. 확인된 값이 생기면 요청 내용이 달라져 해시가 달라지므로 다시 승인해야 전송된다.
-  const caution = confirmed_text(product, 'product.caution_en');
-  if (caution && !(country === 'sg' && language_guess(caution) === 'en')) texts.push({ id: 'precaution', source: caution, source_lang: has_hangul(caution) ? 'ko' : 'en' });
+  const caution = free_text_source(product, 'product.caution_en', country);
+  if (caution?.translate) texts.push({ id: 'precaution', source: caution.text, source_lang: caution.language });
   const refs = component_refs(product.components);
   const components = product.components.map((c, i) => {
     const ingredients: AiIngredient[] = [];
