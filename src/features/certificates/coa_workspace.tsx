@@ -153,7 +153,7 @@ function MessageBox({ message, on_close }: { message: NonNullable<Message>; on_c
   return (
     <div className={`${message.kind === "error" ? styles.alert : styles.alert_info} ${styles.message_box}`} role={message.kind === "error" ? "alert" : "status"}>
       <span>{message.text}</span>
-      <button type="button" className={styles.message_close} onClick={on_close} aria-label="안내 닫기" title="닫기">
+      <button type="button" className={styles.message_close} onClick={on_close} aria-label="안내 닫기">
         ×
       </button>
     </div>
@@ -173,7 +173,7 @@ function DeleteMessage({ name, detail, warn }: { name: string; detail: string; w
           <path d="M14 3v5h5" />
         </svg>
         <span>
-          <b title={name}>{name}</b>
+          <b>{name}</b>
           <small>{detail}</small>
         </span>
       </div>
@@ -1108,7 +1108,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   // — 공통 틀에 `.top_bar`가 없으면 버튼이 나오지 않으므로 틀이 바뀌면 함께 확인할 것
   const archive_button = top_bar
     ? createPortal(
-        <button type="button" className={styles.top_archive} onClick={() => set_show_archive(true)} title="CoA 보관함 열기">
+        <button type="button" className={styles.top_archive} onClick={() => set_show_archive(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l1.8 2h9A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
           </svg>
@@ -1217,10 +1217,10 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               </span>
               <div className={styles.work_file_text}>
                 <span className={styles.file_line}>
-                  <span className={styles.file_name} title={`${original.title} (${original.file_name}) · ${original.product_name}`}>{original.file_name}</span>
-                  <button type="button" className={styles.change_link} onClick={() => void change_file()} title="새 CoA 등록 (다른 원본 파일 올리기)">변경</button>
+                  <span className={styles.file_name}>{original.file_name}</span>
+                  <button type="button" className={styles.change_link} onClick={() => void change_file()}>변경</button>
                 </span>
-                <span className={styles.field_note} title={`${original.product_name} · ${original.read_note}`}>
+                <span className={styles.field_note}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
                   {/* 이미지 쪽 표시는 뺐다 (2026-12-08 담당자 요청): 번역본 대조 줄의 회색 안내·쪽 구분선과 겹침 */}
                 </span>
@@ -1237,13 +1237,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 className={`${styles.select} ${styles.source_box}`}
                 role="note"
                 aria-label="원본 언어"
-                title={original.lang_by === "ai" || original.lang_by === "person" ? `원문 언어: ${language_label(original.source_lang)} (${original.lang_by === "ai" ? "AI 번역 때 AI가 판단" : "담당자가 지정"})` : "원문 언어는 [AI 번역] 때 AI가 판단합니다"}
               >
                 {(original.lang_by === "ai" || original.lang_by === "person") && original.source_lang !== "unknown" ? language_label(original.source_lang) : "원문"}
               </span>
               </span>
               <span className={styles.lang_arrow} aria-hidden="true">→</span>
-              <label className={styles.lang_field} title="번역 언어 — 언어마다 번역본이 따로 저장됩니다">
+              <label className={styles.lang_field}>
                 <LanguageSelect
                   className={styles.select}
                   aria_label="번역 언어"
@@ -1253,7 +1252,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                   on_change={(code) => change_target(code)}
                 />
               </label>
-              <button type="button" className={`${styles.button_ai} ${styles.top_ai}`} onClick={() => run_ai_translate()} disabled={Boolean(busy) || !ai?.enabled || (!original.source_text && !ai_readable_mimes.includes(original.mime))} title={ai?.enabled ? `${language_label(original.source_lang)} → ${language_label(target_lang)}${original.source_text ? "" : " · 스캔본이라 AI가 원본 파일을 직접 읽어 번역합니다"} · AI 모델: ${ai.model}` : ai?.reason ?? "AI 상태 확인 중"}>
+              <button type="button" className={`${styles.button_ai} ${styles.top_ai}`} onClick={() => run_ai_translate()} disabled={Boolean(busy) || !ai?.enabled || (!original.source_text && !ai_readable_mimes.includes(original.mime))}>
                 <span aria-hidden="true">✦</span> AI 번역
               </button>
             </div>
@@ -1261,7 +1260,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <span className={styles.top_sep} aria-hidden="true" />
 
             <div className={styles.top_actions_line}>
-              <button type="button" className={styles.button_clear} onClick={close_work} disabled={Boolean(busy)} aria-label="작업 화면 비우기" title="작업 화면 비우기 — 처음 화면으로 돌아갑니다 (보관함의 원본·번역본은 그대로 남습니다)">
+              <button type="button" className={styles.button_clear} onClick={close_work} disabled={Boolean(busy)} aria-label="작업 화면 비우기">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
                 </svg>
@@ -1276,14 +1275,14 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 {show_export && (
                   <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
                     {/* 번역본 내보내기 (원본 파일 내려받기는 보관함에서) */}
-                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")} title="인쇄 창에서 'PDF로 저장'을 고르세요">PDF 내보내기</button>
+                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")}>PDF 내보내기</button>
                     <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("docx")}>Word(.docx) 내보내기</button>
                   </span>
                 )}
               </span>
               <span className={styles.top_sep} aria-hidden="true" />
               <button type="button" className={styles.button} onClick={save_draft} disabled={Boolean(busy) || !has_blocks || (!dirty && Boolean(saved))}>임시저장</button>
-              <button type="button" className={styles.button_primary} onClick={approve} disabled={Boolean(busy) || !has_any_target(work.blocks) || (saved?.status === "approved" && !dirty && !unconfirmed_pages.length)} title="원본과 대조해 확인한 뒤 검수 완료로 저장합니다">
+              <button type="button" className={styles.button_primary} onClick={approve} disabled={Boolean(busy) || !has_any_target(work.blocks) || (saved?.status === "approved" && !dirty && !unconfirmed_pages.length)}>
                 저장
               </button>
             </div>
@@ -1417,7 +1416,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 ) : (
                   <>
                     {ai_readable_mimes.includes(original.mime) && ai?.enabled ? (
-                      <div className={styles.no_text} title={original.read_note}>
+                      <div className={styles.no_text}>
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4" />
                           <path d="M14 3v5h5v3" />

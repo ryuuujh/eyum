@@ -473,13 +473,12 @@ export function DocImage({ image, signature = false, extra, style, on_resize, on
       onPointerDown={on_move ? start_move : undefined}
       onKeyDown={on_move ? keys : undefined}
       tabIndex={on_move ? 0 : undefined}
-      title={on_move ? "누르면 선택, 끌어서 옮기기 · 모서리로 크기 · 화살표 키로 1mm씩 · Delete로 빼기" : undefined}
     >
       {picture}
-      <span className={styles.resize_edge_left} onPointerDown={(event) => start_drag("left", event)} aria-hidden="true" title="테두리를 끌어서 가로만 바꾸기" />
-      <span className={styles.resize_edge_top} onPointerDown={(event) => start_drag("top", event)} aria-hidden="true" title="테두리를 끌어서 세로만 바꾸기" />
-      <span className={styles.resize_edge_right} onPointerDown={(event) => start_drag("right", event)} aria-hidden="true" title="테두리를 끌어서 가로만 바꾸기" />
-      <span className={styles.resize_edge_bottom} onPointerDown={(event) => start_drag("bottom", event)} aria-hidden="true" title="테두리를 끌어서 세로만 바꾸기" />
+      <span className={styles.resize_edge_left} onPointerDown={(event) => start_drag("left", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_top} onPointerDown={(event) => start_drag("top", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_right} onPointerDown={(event) => start_drag("right", event)} aria-hidden="true" />
+      <span className={styles.resize_edge_bottom} onPointerDown={(event) => start_drag("bottom", event)} aria-hidden="true" />
       {corners.map((corner) => (
         <span
           key={corner}
@@ -492,7 +491,6 @@ export function DocImage({ image, signature = false, extra, style, on_resize, on
           aria-valuemax={signature_width_range.max}
           aria-valuenow={Math.round(shown.width)}
           tabIndex={-1}
-          title="끌어서 크기 바꾸기 (비율 그대로)"
         />
       ))}
       {/* 끄는 동안 위에 뜨던 검정 수치 표시('N × Nmm'·'→ Nmm · ↓ Nmm')는 뺐다 (2026-12-08 담당자 요청) */}
@@ -871,7 +869,6 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
                   }
                 }}
                 aria-label={`${seal.name || "이미지"} 등록 지우기`}
-                title="등록 지우기 (이미 넣은 번역본의 이미지는 그대로)"
               >
                 ×
               </button>
@@ -909,7 +906,7 @@ export function SealDialog({ signature, on_close, on_pick }: { signature: boolea
                 원본으로
               </button>
             ) : (
-              <button type="button" className={styles.seal_crop_auto} disabled={busy} onClick={() => void keep_only()} title="배경과 서명이 아닌 것(볼펜·그림자 등)을 지우고 서명·직인만 남깁니다. 결과를 보고 넣을 수 있습니다. 이 브라우저 안에서만 처리합니다.">
+              <button type="button" className={styles.seal_crop_auto} disabled={busy} onClick={() => void keep_only()}>
                 {busy ? "찾는 중…" : "서명만 남기기"}
               </button>
             )}

@@ -165,7 +165,6 @@ function Pane({
             <button
               type="button"
               className={styles.expand_button}
-              title={expanded ? "작게 보기 (Esc)" : "크게 보기"}
               aria-label={expanded ? "작게 보기" : "크게 보기"}
               aria-pressed={expanded}
               onClick={() => set_expanded(!expanded)}
@@ -191,16 +190,16 @@ function Pane({
 function ZoomTools({ zoom }: { zoom: ReturnType<typeof useZoom> }) {
   return (
     <span className={styles.zoom_group}>
-      <button type="button" className={styles.zoom_button} onClick={zoom.out} aria-label="축소" title="축소">
+      <button type="button" className={styles.zoom_button} onClick={zoom.out} aria-label="축소">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5M8 11h6" />
         </svg>
       </button>
-      <button type="button" className={styles.zoom_value} onClick={zoom.reset} title="100%로">
+      <button type="button" className={styles.zoom_value} onClick={zoom.reset}>
         {Math.round(zoom.zoom * 100)}%
       </button>
-      <button type="button" className={styles.zoom_button} onClick={zoom.in} aria-label="확대" title="확대">
+      <button type="button" className={styles.zoom_button} onClick={zoom.in} aria-label="확대">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5M8 11h6M11 8v6" />
@@ -1020,7 +1019,7 @@ export function OriginalPane({
               <path d="M9 13h6M9 17h4" />
             </svg>
           </span>
-          <span title={title}>원본</span>
+          <span>원본</span>
         </>
       }
       tools={<ZoomTools zoom={zoom} />}
@@ -1336,8 +1335,8 @@ function IssueNotes({
       ? [
           {
             id: "fix",
-            label: `고칠 곳 ${fix_count}`,
-            title: "고칠 곳",
+            label: `불일치 ${fix_count}`,
+            title: "불일치",
             // 바뀐 낱말이 값 고침과 겹쳐 따로 남지 않았으면(같은 고침) 그 경고도 여기서 함께 무시한다
             keys: [...(with_unclear ? [] : value_issues), ...(word_items.length ? [] : edited_issues)].map((issue) => issue.key),
             fixes: fix_items,
@@ -1388,7 +1387,6 @@ function IssueNotes({
                 set_open(is_open ? null : group.id);
                 set_full(false);
               }}
-              title="눌러서 자세히 보기"
             >
               {group.label} <span className={styles.issue_more}>{is_open ? "닫기" : "자세히"}</span>
             </button>
@@ -1444,7 +1442,7 @@ function IssueNotes({
                   {/* 내가 고친 곳(주황)도 목록을 두지 않는다: 위 처음 번역·지금 번역의 색칠이 같은 것을 보여 준다 (2026-12-09 담당자 요청) */}
                   {group.fixes.length > 0 && !group.manual && !group.edited && (
                     <>
-                      <dt>고칠 곳</dt>
+                      <dt>불일치</dt>
                       <dd className={styles.issue_values}>
                         {group.fixes.some((fix) => fix.why) || group.fixes.length > 1 ? (
                           // 줄마다 한 고침. 빨강(고칠 곳)은 이유(원문과 다름 / 처음 번역과 다름)를 붙이지 않는다: 어느 쪽이든 할 일은 원문과 같게 고치기라
@@ -1506,7 +1504,7 @@ function IssueNotes({
                     </p>
                   ) : from_file ? (
                     <p>
-                      <b>‘고칠 곳’의 화살표(→) 오른쪽 값으로 수정</b>
+                      <b>‘불일치’의 화살표(→) 오른쪽 값으로 수정</b>
                       <span>오른쪽 값이 등록한 원본 파일(왼쪽 화면)에 적힌 값</span>
                       <span>AI가 원문을 옮겨 적을 때부터 틀려 번역도 같이 틀린 칸</span>
                     </p>
@@ -1669,7 +1667,6 @@ function SpaceGap({ lines, shown_lines, above = 0, break_text, on_lines, page_br
       tabIndex={0}
       role="button"
       aria-label={`칸 사이 빈 줄 ${lines}줄${page_break ? " · 쪽 나누기" : ""}${rule ? " · 가로선" : ""} — Enter 늘리기, Backspace 줄이기, - 가로선`}
-      title={page_break ? (lines ? `쪽 나누기 · 새 쪽 맨 위 빈 줄 ${lines}줄 (Backspace로 한 줄씩 줄이기)` : "쪽 나누기 · 아래 칸부터 다음 쪽 (Backspace 한 번 = 앞쪽 마지막 줄로)") : lines ? `빈 줄 ${lines}줄 · Enter 늘리기, Backspace 줄이기` : "눌러서 Enter로 칸 사이 띄우기"}
       onMouseDown={(event) => {
         event.preventDefault();
         event.currentTarget.focus();
@@ -1937,24 +1934,6 @@ function place_of(blocks: DocBlock[], at: string | null, line: string, max = 18)
   return short_text(first.split(/[:：]/)[0], max);
 }
 
-/** 마우스 설명: 그 자리의 원문 줄과 번역본 줄을 함께 (2026-12-05 담당자 요청). 자리를 모르면 대조에서 받은 줄 그대로 */
-function lines_of(blocks: DocBlock[], at: string | null, line: string) {
-  if (at) {
-    const [id, row] = at.split(":");
-    const block = blocks.find((item) => item.id === id);
-    const cells = block?.kind === "table" && row !== undefined ? block.rows[Number(row)]?.cells : undefined;
-    if (cells) {
-      const show = (side: "source" | "target") => short_text(cells.map((cell) => cell[side].trim() || "(빈칸)").join(" | "), 200);
-      return `원문: ${show("source")}
-번역본: ${show("target")}`;
-    }
-    if (block && block.kind !== "table" && block.kind !== "signature") return `원문: ${short_text(block.source, 200)}
-번역본: ${short_text(block.target, 200) || "(빈칸)"}`;
-  }
-  return line;
-}
-
-
 /** 쪽이 바뀌는 블록 → 그 쪽 번호 (AI가 원본 PDF를 읽어 쪽 번호를 준 번역본만). 첫 블록 앞에는 구분선을 두지 않는다 */
 function page_starts(blocks: DocBlock[]) {
   const out = new Map<string, number>();
@@ -1973,7 +1952,6 @@ function SourceCheckLine({
   blocks,
   checks,
   missing_pages,
-  unconfirmed_pages,
   strict_columns,
   other_issues = 0,
   cell_rows = [],
@@ -2072,9 +2050,9 @@ function SourceCheckLine({
     <ul className={styles.fix_rows}>
       {items.slice(0, 10).map((item, index) => (
         <li key={index}>
-          <span className={styles.fix_where} title={lines_of(blocks, item.at, item.full)}>{item.where || "-"}</span>
+          <span className={styles.fix_where}>{item.where || "-"}</span>
           {/* 한 칸에 고칠 곳이 여럿이면 한 줄에 하나씩 (2026-12-09 담당자 요청: '고칠 곳 2'인데 쉼표로 이은 한 줄이라 몇 곳인지 헷갈림) */}
-          <strong className={styles.fix_what} title={lines_of(blocks, item.at, item.full)}>
+          <strong className={styles.fix_what}>
             {item.what.includes("\n") ? item.what.split("\n").map((line, at) => <span key={at} className={styles.fix_line}>{line}</span>) : item.what}
           </strong>
           <span className={styles.fix_go}>{go(item.at)}</span>
@@ -2093,7 +2071,7 @@ function SourceCheckLine({
   const mine_group =
     edit_rows.length > 0 ? (
       // 읽는 법 줄은 두지 않는다('chimique → chimiq4ue'만으로 읽힘). 자리 이름은 잘리지 않게 길게 (2026-12-09 담당자 요청)
-      <span className={styles.source_amber} data-mine="" title="처음(또는 저장된) 번역을 고친 곳입니다. 화살표(→) 왼쪽은 고치기 전, 오른쪽은 지금 번역입니다. 실수라면 칸의 [자세히]에서 되돌리고, 일부러 고쳤다면 [이 변경 맞음]을 누르세요.">
+      <span className={styles.source_amber} data-mine="">
         <b>내가 고친 곳 — 실수인지 확인</b>
         {rows(edit_rows.map((row) => ({ where: place_of(blocks, row.at, row.line, 60), what: row.lines.join("\n"), full: row.line, at: row.at })), "칸")}
       </span>
@@ -2152,10 +2130,9 @@ function SourceCheckLine({
   // 2026-12-08 담당자 요청: 전체가 이미지인 원본(회색 '이미지 원본: …')과 같게 회색 한 줄로 통일. 주황 '직접 확인' 수에는 세지 않는다
   // (주황은 프로그램이 칸을 보고 확인이 필요하다고 짚은 곳만, 회색은 자동 대조 범위 밖이라 직접 보는 곳)
   const pages = missing_pages ?? [];
-  const pages_note = `결과표가 그림이라 글자로 읽지 못했을 수 있어, 그 쪽 값은 자동 대조에서 빠집니다. 원본과 직접 비교해 주세요.${unconfirmed_pages?.length ? " 검수 완료 때 이 쪽을 원본과 대조했다고 확인하기 전까지 Word·PDF에 경고가 남습니다." : ""}`;
   // 초록 '모두 일치'·빨강·주황 어느 줄과도 함께 보인다 (초록만 보고 이 쪽을 놓치지 않게)
   const pages_scope = pages.length ? (
-    <span className={styles.check_scope} title={pages_note}>
+    <span className={styles.check_scope}>
       {pages.join("·")}쪽 이미지: 숫자·결과는 원본과 직접 대조
     </span>
   ) : null;
@@ -2165,7 +2142,6 @@ function SourceCheckLine({
   const lang_scope = word_checks_enabled && unjudged_langs.length ? (
     <span
       className={styles.check_scope}
-      title={`${unjudged_langs.join("·")}는 음성·검출·불검출·적합 같은 판정 낱말을 프로그램이 읽지 못해, 판정이 원문과 바뀌어도 자동으로 잡지 못합니다. 결과 칸과 결론의 판정이 원본과 같은지 직접 확인해 주세요. 숫자·단위·기호·LOT·날짜는 자동으로 대조합니다.`}
     >
       {unjudged_langs.join("·")}: 판정(음성·적합 등)은 원본과 직접 대조
     </span>
@@ -2199,7 +2175,7 @@ function SourceCheckLine({
     const cell_amber = check_cells.reduce((sum, cell) => sum + cell.count, 0) + word_total + mine_total + soft_total;
     // 원본 파일과 비교하지 못했다는 것을 회색 한 줄로 늘 알린다: 표시가 없으면 '문제 없음'으로 오해할 수 있어서 (빨강·주황이 아니라 오류로 보이지 않게)
     const scope = (
-      <span className={styles.check_scope} title="사진·스캔 PDF(또는 보안이 걸린 PDF)라 원본 글자를 읽지 못해 원본 파일과는 비교하지 않았습니다. 숫자·단위·LOT·결과는 원본을 보고 직접 확인해 주세요.">
+      <span className={styles.check_scope}>
         이미지 원본: 숫자·결과는 원본과 직접 대조
       </span>
     );
@@ -2216,7 +2192,7 @@ function SourceCheckLine({
         {/* 표시 줄: '고칠 곳 N · 직접 확인 N [자세히]' 바로 옆에 회색 범위 안내 (자리가 모자라면 아랫줄로) */}
         <span className={styles.source_head}>
         <button type="button" className={styles.issue_text} data-tone={cell_red ? undefined : "amber"} aria-expanded={open} onClick={() => set_open((value) => !value)}>
-          {cell_red > 0 && <span className={styles.check_bad}>고칠 곳 {cell_red}</span>}
+          {cell_red > 0 && <span className={styles.check_bad}>불일치 {cell_red}</span>}
           {cell_red > 0 && cell_amber > 0 && " · "}
           {cell_amber > 0 && <span className={styles.check_warn}>직접 확인 {cell_amber}</span>}{" "}
           <span className={styles.issue_more}>{open ? "접기" : "자세히"}</span>
@@ -2229,7 +2205,7 @@ function SourceCheckLine({
             {no_pages_section}
             {red_rows.length > 0 && (
               <span>
-                <b>고칠 곳</b>
+                <b>불일치</b>
                 {rows(red_rows.map((row) => ({ where: place_of(blocks, row.at, row.line), what: row.diff.join("\n"), full: row.line, at: row.at })))}
               </span>
             )}
@@ -2310,14 +2286,14 @@ function SourceCheckLine({
     if (other_issues > 0) {
       return (
         <>
-          <span className={styles.check_scope} title="숫자·단위·날짜·부등호·LOT, 시험 결과(검출·불검출·적합·음성 등), 칸 위치, 시험명–결과 짝은 업로드한 원본 파일과 같습니다. 낱말·철자는 원본 대조로 가릴 수 없어, 앞의 빨강·주황 표시를 따로 확인해 주세요. 판정(음성·적합 등)과 검출 표기(ND·LOD 등)는 언어마다 표현이 달라 자동으로 대조하지 않으니 [한국어 뜻]으로 직접 확인해 주세요.">숫자·결과(검출·적합 등)는 원본과 일치</span>
+          <span className={styles.check_scope}>숫자·결과(검출·적합 등)는 원본과 일치</span>
           {partial}
         </>
       );
     }
     return (
       <>
-        <span className={styles.check_ok} title="숫자·단위·날짜·부등호·판정·LOT, 칸 위치, 시험명–결과 짝이 모두 업로드한 원본 파일과 같습니다.">모두 일치</span>
+        <span className={styles.check_ok}>모두 일치</span>
         {partial}
       </>
     );
@@ -2329,7 +2305,7 @@ function SourceCheckLine({
         {/* 한 줄에 묶여도 문구마다 제 색: 빨강은 '원문과 다른 곳'만, 나머지는 주황 */}
         {[
           // 빨강은 '고칠 곳' 하나 (원문과 다른 값 + 처음 번역에서 바뀐 낱말). 칸 아래 '고칠 곳 N'과 같은 말
-          red ? { text: `고칠 곳 ${file_red + word_count + added + lost + no_pages.length + (file_red ? 0 : check.ai_source.length)}`, red: true } : null,
+          red ? { text: `불일치 ${file_red + word_count + added + lost + no_pages.length + (file_red ? 0 : check.ai_source.length)}`, red: true } : null,
           // 주황은 '직접 확인' 하나 (AI가 못 읽음·판정·빈 칸·그림 쪽). 무엇을 볼지는 [자세히]에 이유별로
           amber ? { text: `직접 확인 ${amber}`, red: false } : null,
         ]
@@ -2350,15 +2326,15 @@ function SourceCheckLine({
         <span className={styles.source_detail}>
           {all_items.length > 0 && (
             // 읽는 법 줄은 두지 않는다 (2026-12-11 담당자 요청 — 'a → b'만으로 읽힘, 내가 고친 곳과 같게). 설명은 마우스를 올리면
-            <span title="화살표(→) 왼쪽은 지금 번역, 오른쪽은 맞는 값입니다. [바로 가기]로 칸에 가서 오른쪽 값으로 고치세요.">
-              <b>고칠 곳</b>
+            <span>
+              <b>불일치</b>
               {fix_rows(all_items)}
             </span>
           )}
           {no_pages_section}
           {/* 줄이 번역본에서 통째로 빠짐: 갈 칸이 없어 '(빠짐) → 값' 대신 줄을 그대로 보여 준다 (2026-12-09 담당자 요청) */}
           {lost_all.length > 0 && (
-            <span title="왼쪽 원본 파일에는 있는 줄인데 번역본에서 같은 줄을 찾지 못했습니다. [줄 넣기]를 누르면 원본과 같은 자리에 빈 칸이 생깁니다. 그 칸에 번역을 적으세요.">
+            <span>
               <b>{on_insert ? "번역본에 빠진 줄 — [줄 넣기]를 누르고 번역을 적으세요" : "번역본에 빠진 줄 — 줄을 새로 넣으세요"}</b>
               <ul className={styles.fix_rows}>
                 {lost_all.slice(0, 10).map((line) => (
@@ -2391,7 +2367,7 @@ function SourceCheckLine({
           )}
           {/* 빨강(고칠 곳) 묶음을 먼저, 주황(직접 확인) 묶음을 그 아래에 */}
           {unread + cleared.length > 0 && (
-            <span className={styles.source_amber} title="AI가 원본의 이 부분을 읽지 못해 [원문 확인 필요]로 남긴 곳입니다. 원본 파일을 보고 채울 값을 적어 넣으세요.">
+            <span className={styles.source_amber}>
               <b>AI가 못 읽음 — 원본을 보고 값 채우기</b>
               {unread_rows}
               {cleared.length > 0 && rows(cleared.map((cell) => ({ where: place_of(blocks, cell.at, cell.line), what: "[원문 확인 필요]만 지움", full: cell.line, at: cell.at })), "칸")}
@@ -2400,7 +2376,7 @@ function SourceCheckLine({
           {/* 판정 직접 확인: 이유(시험명·부정 범위·판정 짝)마다 묶고, 제목에 무엇을 볼지, 줄에는 그 칸의 번역 글만 (2026-12-09 담당자 요청 —
               전에는 '판정' 제목 아래 그 행 전체 번역을 ' | '로 이어 보여, 어디의 무엇을 보라는 것인지 알기 어려웠음) */}
           {manual_groups.map((group) => (
-            <span key={group.title} className={styles.source_amber} title={group.help} data-soft={soft_rows.length ? "" : undefined}>
+            <span key={group.title} className={styles.source_amber} data-soft={soft_rows.length ? "" : undefined}>
               <b>{group.title}</b>
               {rows(group.items, "개")}
             </span>
@@ -3022,7 +2998,7 @@ export function TranslationPane({
       ⓘ
       <span className={styles.check_help_pop} role="tooltip" id="coa_check_help">
         <span className={styles.check_help_row}>
-          <b data-tone="red">고칠 곳</b>AI가 잘못 번역한 곳
+          <b data-tone="red">불일치</b>AI가 잘못 번역한 곳
         </span>
         <span className={styles.check_help_row}>
           <b data-tone="amber">직접 확인</b>원본을 보고 확인할 곳
@@ -3034,7 +3010,7 @@ export function TranslationPane({
         ) : null}
         {gray_help ? (
           <span className={styles.check_help_row}>
-            <b data-tone="gray">회색 글</b>
+            <b data-tone="gray">대조 불가</b>
             {gray_help}
           </span>
         ) : null}
@@ -3099,18 +3075,18 @@ export function TranslationPane({
                       {last && !pen && (
                         <span className={styles.row_tools}>
                           {row_empty && (
-                            <button type="button" className={styles.row_tool} data-remove="" onMouseDown={(event) => event.preventDefault()} onClick={() => drop_row(block.id, r)} aria-label="빈 행 지우기" title="빈 행 지우기">
+                            <button type="button" className={styles.row_tool} data-remove="" onMouseDown={(event) => event.preventDefault()} onClick={() => drop_row(block.id, r)} aria-label="빈 행 지우기">
                               ✕
                             </button>
                           )}
-                          <button type="button" className={styles.row_tool} onMouseDown={(event) => event.preventDefault()} onClick={() => add_row_below(block.id, r, row.cells.length)} aria-label="아래에 행 추가" title="아래에 행 추가">
+                          <button type="button" className={styles.row_tool} onMouseDown={(event) => event.preventDefault()} onClick={() => add_row_below(block.id, r, row.cells.length)} aria-label="아래에 행 추가">
                             ＋
                           </button>
                         </span>
                       )}
                       {show_source && row.added && c === 0 && <div className={styles.source_hint}>직접 넣은 줄 · 원본과 비교하지 않음</div>}
                       {show_source && cell.source && (
-                        <div className={styles.source_hint} style={column_align ? { textAlign: column_align } : undefined} data-wrong={top_notes.has(cell_key(block.id, r, c)) || undefined} title={top_notes.has(cell_key(block.id, r, c)) ? "AI가 옮겨 적은 이 원문은 등록한 원본 파일과 다릅니다. 아래 [자세히]에서 고칠 값을 확인하세요." : undefined}>
+                        <div className={styles.source_hint} style={column_align ? { textAlign: column_align } : undefined} data-wrong={top_notes.has(cell_key(block.id, r, c)) || undefined}>
                           {cell.source}
                         </div>
                       )}
@@ -3165,12 +3141,12 @@ export function TranslationPane({
       <div key={block.id} className={`${styles.edit_block} ${kind_class}`} data-loc={block.id} data-issue={issues.length ? issue_tone(issues) : undefined}>
         {/* 빈 칸을 누르면 오른쪽에 ✕ (누를 때 글 칸 선택이 풀리지 않게 mousedown은 막는다) */}
         {(removable || blank_lines || own_line || holds_free_image) && !pen && (
-          <button type="button" className={styles.block_remove} onMouseDown={(event) => event.preventDefault()} onClick={removable || blank_lines ? remove : own_line ? remove_own : remove_with_image} aria-label={own_line ? "넣은 줄 지우기" : "빈 칸 지우기"} title={own_line ? "넣은 줄 지우기" : holds_free_image ? "빈 칸 지우기 (문서 미리보기에서 이 칸에 놓은 이미지도 함께 지워집니다)" : "빈 칸 지우기"}>
+          <button type="button" className={styles.block_remove} onMouseDown={(event) => event.preventDefault()} onClick={removable || blank_lines ? remove : own_line ? remove_own : remove_with_image} aria-label={own_line ? "넣은 줄 지우기" : "빈 칸 지우기"}>
             ✕
           </button>
         )}
         {!pen && (
-          <button type="button" className={styles.block_add} onMouseDown={(event) => event.preventDefault()} onClick={() => add_below(block.id)} aria-label="아래에 줄 추가" title="아래에 줄 추가">
+          <button type="button" className={styles.block_add} onMouseDown={(event) => event.preventDefault()} onClick={() => add_below(block.id)} aria-label="아래에 줄 추가">
             ＋
           </button>
         )}
@@ -3251,7 +3227,6 @@ export function TranslationPane({
                   set_pending_image(null);
                   set_preview((value) => !value);
                 }}
-                title={preview ? "번역문을 고치는 편집 화면으로 돌아갑니다" : "내려받을 PDF와 같은 모양으로 봅니다 (원문·한국어 줄과 대조 표시는 빠짐). 서명·직인 이미지는 여기서 넣고 옮기며, 편집 화면에는 보이지 않습니다"}
               >
                 {/* 이름은 누르면 가는 곳: 편집 화면에서는 '문서 미리보기', 미리보기에서는 '← 편집으로' (2026-12-12 담당자 요청 — 미리보기에서 돌아가는 단추임이 보이게.
                     전에는 켜져 있어도 '문서 미리보기'에 눌린 모양이었음). 아래 안내 띠는 없음 (2026-12-10) */}
@@ -3266,7 +3241,7 @@ export function TranslationPane({
             </span>
             {preview && (
               <span className={styles.tool_anchor}>
-                <button type="button" className={styles.preview_toggle} data-pair="" onClick={top_image} title="서명·직인 넣기 — 로고·인증 마크도 됩니다. 보이는 쪽 가운데에 들어갑니다. 끌어서 옮기고 모서리로 크기를 바꿉니다 (PDF에 보이는 그대로 나옴)">
+                <button type="button" className={styles.preview_toggle} data-pair="" onClick={top_image}>
                   + 서명·직인
                 </button>
                 {tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
@@ -3283,12 +3258,12 @@ export function TranslationPane({
               />
             )}
             {!preview && (<>
-            <label className={styles.check_label} title="번역문 위에 원문을 작게 보여 줍니다">
+            <label className={styles.check_label}>
               <input type="checkbox" checked={show_source} onChange={(event) => set_show_source(event.target.checked)} />
               원문
             </label>
             {gloss_ok && (
-              <label className={styles.check_label} title={"번역문 아래에 한국어 뜻을 작게 보여 줍니다 (AI가 옮긴 참고용).\n처음 켤 때 AI를 한 번 부르고, 뜻은 이 브라우저에만 저장됩니다. 번역본·내보낸 파일에는 들어가지 않습니다."}>
+              <label className={styles.check_label}>
                 <input type="checkbox" checked={show_gloss} onChange={(event) => toggle_gloss(event.target.checked)} />
                 한국어 뜻
               </label>
@@ -3366,12 +3341,12 @@ export function TranslationPane({
                 <span className={styles.gloss_side}>
                   {gloss_busy && <span className={styles.gloss_status}>한국어 뜻 생성 중…</span>}
                   {!gloss_busy && gloss_error && (
-                    <span className={`${styles.gloss_status} ${styles.gloss_error}`} title={gloss_error} role="alert">
+                    <span className={`${styles.gloss_status} ${styles.gloss_error}`} role="alert">
                       한국어 뜻 실패
                     </span>
                   )}
                   {!gloss_busy && gloss_missing.length > 0 && (
-                    <button type="button" className={styles.gloss_make} onClick={() => void make_gloss(gloss)} title={gloss_error || "뜻이 없는 칸(고친 글 등)만 AI로 한국어 뜻을 만듭니다"}>
+                    <button type="button" className={styles.gloss_make} onClick={() => void make_gloss(gloss)}>
                       {gloss_error ? "다시 시도" : `한국어 뜻 만들기 (${gloss_missing.length})`}
                     </button>
                   )}
@@ -3432,7 +3407,7 @@ export function TranslationPane({
               const gap_lines = space_lines(block);
               const image_page = page !== undefined && (missing_pages ?? []).includes(page);
               const mark = page !== undefined && image_page && (
-                <div className={styles.page_mark} data-loc={page_loc(page)} data-image="" title="원본에서 결과표가 그림으로 된 쪽입니다. 이 쪽 값은 자동 대조에서 빠지니 원본과 눈으로 비교해 주세요.">
+                <div className={styles.page_mark} data-loc={page_loc(page)} data-image="">
                   <span>이미지 쪽: 숫자·결과는 원본과 직접 대조</span>
                 </div>
               );
@@ -3482,7 +3457,6 @@ export function TranslationPane({
                       <button
                         type="button"
                         className={styles.frame_remove}
-                        title="상자 빼기 (테두리만 없애고 글은 그대로)"
                         aria-label="상자 빼기"
                         onClick={() => {
                           const latest = latest_blocks.current;
@@ -3516,7 +3490,6 @@ export function TranslationPane({
                 tabIndex={0}
                 role="button"
                 aria-label="맨 아래 — Enter로 새 줄 넣기"
-                title="눌러서 Enter로 맨 아래에 새 줄 넣기"
                 onMouseDown={(event) => {
                   event.preventDefault();
                   event.currentTarget.focus();

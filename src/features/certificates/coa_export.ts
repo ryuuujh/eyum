@@ -932,21 +932,27 @@ export function open_print(data: ExportData) {
   frame.srcdoc = print_html(data);
   const old_title = document.title;
   let done = false;
-  const cleanup = () => {
+  // 인쇄가 끝나면 탭 제목만 되돌린다. 틀은 치우지 않고 다음 내보내기 때(위 첫 줄) 치운다 (2026-12-13 담당자 지적 — 인쇄 창에서 [저장]을 누르면
+  // '저장 중…'에서 창이 멈춤). 전에는 print()가 돌아오거나 afterprint가 오면 1초 뒤 틀을 지웠는데, 브라우저에 따라 그때가 저장 위치를 고르거나
+  // PDF를 만드는 도중일 수 있고, 그 사이 인쇄하던 문서가 사라지면 인쇄 창이 끝나지 못한다. 크기 0인 숨은 틀은 남아 있어도 화면에 영향이 없다
+  const restore = () => {
     if (done) return;
     done = true;
     document.title = old_title;
-    window.setTimeout(() => frame.remove(), 1000);
   };
   frame.addEventListener("load", () => {
     const view = frame.contentWindow;
-    if (!view) return cleanup();
-    view.addEventListener("afterprint", cleanup, { once: true });
+    if (!view) return restore();
+    view.addEventListener("afterprint", restore, { once: true });
     document.title = data.file_base;
     view.focus();
+    const started = performance.now();
     view.print();
-    // Chrome·Edge는 인쇄 창을 닫을 때까지 print()가 돌아오지 않는다. 인쇄 창이 없는 환경에서도 제목을 되돌리도록 한 번 더
-    cleanup();
+    // 인쇄 창을 닫을 때까지 print()가 돌아오지 않는 브라우저(Chrome)는 여기서 제목을 되돌린다. 바로 돌아오는 브라우저는 아직 인쇄 창이
+    // 떠 있을 수 있으므로(제목 = 'PDF로 저장' 파일 이름) afterprint나 이 탭으로 돌아올 때 되돌리고, 그것도 없으면 10분 뒤에 되돌린다
+    if (performance.now() - started > 500) return restore();
+    window.addEventListener("focus", restore, { once: true });
+    window.setTimeout(restore, 600000);
   }, { once: true });
   document.body.appendChild(frame);
 }
