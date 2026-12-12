@@ -2343,3 +2343,24 @@
     - 세 번째: 하위 항목의 들여쓰기 공백이 줄었다. 들여쓰기를 보존하도록 고쳐 다시 적용했다.
   - 최종 검색: 라벨 코드·명세·prompt_log에 대화체 인용 0건. 남은 2건은 라벨 문구 예시와 선택지 문구다.
   - 라벨 시험 937건 통과, tsc·eslint 오류 0.
+
+## 2026-12-13 / v8 지시문 실제 OpenAI 번역 확인
+
+- 수행 방법:
+  - 포트 3000 개발 서버에서 격리 Playwright 창을 열었다. 로그인은 담당자가 그 창에 직접 했다.
+  - 컵또떡·또떡GF를 FR·SG로 열었다. 번역 응답(/api/labels/translate)과 미리보기 문구를 수집하고 화면을 캡처했다.
+- 관찰한 결과:
+  - 네 번 모두 응답 상태 ok, 지시문 버전 labels-ai-prompt-v8이었다. 확인 필요(uncertain·conflict·name_conflict)는 0건, 페이지 오류도 0건이었다.
+  - FR 컵또떡:
+    - 조리방법: "Mettez les gâteaux de riz dans le gobelet …", "Ajoutez la poudre Totteok …".
+    - 구성품 이름: "Totteok Powder B", "gâteaux de riz pour tteokbokki".
+  - FR 또떡GF:
+    - 조리방법: "le gâteau de riz", "la poudre Totteok".
+    - 구성품 이름: "Gâteau de Riz pour Tteokbokki s".
+  - SG 두 제품:
+    - 영어 원문이 그대로 쓰였다("rice cakes", "Totteok powder").
+    - 구성품 이름: "tteokbokki rice cake", "Tteokbokki Rice Cake s".
+  - 조리방법·주의 문구·보관 방법 줄에 한글이 없었다.
+  - 원재료 줄의 한글은 화면 배지 "확인 4"뿐이고, 라벨 문구가 아니다.
+  - 또떡GF FR 주의 문구에 "le absorbeur"가 있다. 맞는 표기는 "l'absorbeur"이고, 검사는 이를 잡지 않는다.
+- 미검증: 외박스 라벨, 의미 확인 엔진(meaning_server)의 버전 고정.

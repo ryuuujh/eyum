@@ -2374,4 +2374,12 @@ V3-E3 운영 정책(독립형 기본값):
   - 막음: le tteok, "rice cakes (tteok)" 병기, 프랑스어 라벨의 rice cakes, Ttotteok.
   - 번역 검사에서 조리방법과 구성품 이름("tteokBokkiTteok s")이 확인 필요로 바뀜.
   - 지시문 v8.
-- **미검증**: v8 지시문으로 실제 OpenAI 번역(로그인 창을 닫아 다시 확인하지 않음).
+- **실제 OpenAI 확인** (같은 날, 개발 서버, 격리 로그인 창, 컵또떡·또떡GF, FR·SG):
+  - 응답이 모두 v8 지시문으로 왔고, 확인 필요 표시와 페이지 오류는 0건이었다.
+  - FR 조리방법·주의 문구: "gâteau(x) de riz", "la poudre Totteok"으로 나왔고 tteok과 한글은 없었다.
+  - FR 구성품 이름: "Totteok Powder B", "gâteaux de riz pour tteokbokki"로 나왔다.
+  - SG는 영어 원문을 그대로 쓴다("rice cakes", "Totteok powder"). 구성품 이름은 "tteokbokki rice cake"로 나왔다.
+  - 남은 점:
+    - 또떡GF FR 주의 문구에 "le absorbeur"(맞는 표기는 "l'absorbeur")가 나왔다. AI 문법 오류이고 검사 대상은 아니다.
+    - 구성품 이름의 대소문자가 제품마다 다르다(예: "Gâteau de Riz pour Tteokbokki s").
+    - 프랑스어 "gâteau de riz" 해석은 담당자 확인이 필요하다.
