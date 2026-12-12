@@ -144,6 +144,22 @@ export function pick_fill_scale(fits: (scale: number) => boolean, max: number) {
  * 번역문에 'TEST REPORT'가 두 번 나옴). AI는 두 줄에 같은 번역을 주므로, 이어진 글 줄(제목·소제목·문단) 둘의 번역이 같고 원문은 다르면 앞 칸만 남기고
  * 원문은 두 줄로 이어 붙인다 — 원문 대조에는 두 줄이 모두 남는다. 긴 문장(80자 초과)·글자가 없는 값·그림이 붙은 칸·쪽이나 상자가 갈리는 칸은 그대로 둔다
  */
+/** 글에 쓰인 글자 체계 (로마자 / 부호 붙은 로마자 / 한글 / 한자 / 가나 / 키릴 / 태국 / 아랍 / 그 밖) — 두 줄이 서로 다른 언어인지 어림하는 데 쓴다 */
+function letter_kinds(text: string) {
+  const kinds: [string, RegExp][] = [
+    ["a", /[A-Za-z]/u],
+    ["x", /(?![A-Za-z])\p{Script=Latin}/u],
+    ["k", /\p{Script=Hangul}/u],
+    ["h", /\p{Script=Han}/u],
+    ["j", /[\p{Script=Hiragana}\p{Script=Katakana}]/u],
+    ["c", /\p{Script=Cyrillic}/u],
+    ["t", /\p{Script=Thai}/u],
+    ["r", /\p{Script=Arabic}/u],
+    ["o", /(?![\p{Script=Latin}\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Arabic}])\p{L}/u],
+  ];
+  return kinds.filter(([, re]) => re.test(text.normalize("NFC"))).map(([name]) => name).join("");
+}
+
 export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
   const key = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
   const text_kind = (block: DocBlock) => block.kind === "title" || block.kind === "heading" || block.kind === "paragraph";
@@ -157,6 +173,9 @@ export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
       // 병기 줄로 볼 수 있는 것만: 한 줄이 이미 번역 언어로 쓰여 있거나(원문 = 번역문), 둘 다 제목·소제목일 때.
       // 원문이 다른 두 문단이 같은 번역을 받은 것만으로는 합치지 않는다 ('Đạt'·'Không đạt'가 둘 다 'Passed'면 둘째 결과가 사라진다)
       (key(before.source) === key(block.target) || key(block.source) === key(block.target) || (before.kind !== "paragraph" && block.kind !== "paragraph")) &&
+      // 두 원문이 서로 다른 언어로 보일 때만 병기다 (2026-12-12 재검토 3 — 'Salmonella〈탭〉ND'·'E. coli〈탭〉KPH', 'Salmonella Pass'·'E. coli Fail'처럼
+      // 같은 글자 체계로 쓴 서로 다른 결과 줄이 같은 번역을 받으면 합쳐져 둘째 시험이 번역에서 사라졌음). 글자 체계가 같으면 병기인지 알 수 없어 그대로 둔다
+      letter_kinds(before.source) !== letter_kinds(block.source) &&
       // 수치가 든 줄은 합치지 않는다 (PR 리뷰 2026-12-12 — 'Số: 12'·'No: 12'를 합치면 원문에는 12가 두 번, 번역에는 한 번이라 '(빠짐) → 12'가 떴음)
       !/\p{N}/u.test(`${before.source}${block.source}${block.target}`) &&
       // 시험 결과가 있는 줄('이름: 값')이나 원문과 번역이 맞지 않는 줄은 합치지 않는다 (2026-12-12 재검토 B — 'Salmonella: ND'와 'E. coli: -'가 같은 번역을 받으면
@@ -1560,7 +1579,8 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
     };
     // 항목 경계: 세미콜론·줄바꿈·쉼표(숫자 사이 소수점 쉼표는 아님 — 쉼표 뒤 공백이 한쪽에만 없어도 같은 경계).
     // 양쪽 항목 수가 다르면 짝을 알 수 없어 봐주지 않는다 (2026-12-12 재검토 A)
-    const cut = /[;\n]|,(?!\d)/g;
+    // 슬래시(양쪽 공백)·세로줄도 항목 경계 (2026-12-12 재검토 2 — 'A: KPH / B: -'·'A: KPH | B: 10'의 순서가 바뀐 번역을 놓쳤음). 'CFU/g'처럼 붙은 슬래시는 아님
+    const cut = /[;\n|]|,(?!\d)|\s\/\s/g;
     const s_parts = parts_of(source, cut);
     const t_parts = parts_of(target, cut);
     if (s_parts.length === t_parts.length) {
@@ -1571,6 +1591,13 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
       // 항목 이름(첫 ':' 앞, 없으면 전체)의 낱말: 양쪽에 그대로 남은 낱말(학명·약어 등)로 같은 항목인지 본다
       const result_words = new Set(["kph", "not", "detected", "non"]);
       const name_words = (text: string) => new Set((text.split(/[:：]/u)[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((word) => !result_words.has(word)));
+      // 번역해도 그대로 남는 이름(학명·영문 시험명: 'Salmonella'·'Coliforms' — 로마자만으로 된 4자 이상 낱말)이 번역의 같은 항목에 없으면 다른 시험으로 바뀐 것이다
+      // ('Salmonella: KPH' → 'E. coli: ND'). 앞 5자가 같으면 같은 이름으로 본다('Coliforms'·'Coliformes'). 로마자만으로 쓰이는 흔한 베트남어 낱말은 뺀다
+      const plain_vi = new Set(["trong", "theo", "sinh", "chung", "cung", "thanh", "khoang", "nhanh", "hoac", "khong", "phat", "hien", "nghia", "duoi", "phuong", "phap"]);
+      const kept_word = (word: string) => word.length >= 4 && /^[a-z]+$/.test(word) && !plain_vi.has(word) && !result_words.has(word);
+      const kept_names = (text: string) => [...name_words(text)].filter(kept_word);
+      const kept_names_in = (text: string) => (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter(kept_word);
+      const has_name = (text: string, word: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((other) => other.slice(0, 5) === word.slice(0, 5));
       const picked = s_parts.map((s_part, at) => {
         const t_part = t_parts[at];
         const kph = [...s_part.text.matchAll(new RegExp(kph_word.source, kph_word.flags))];
@@ -1579,16 +1606,28 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
         const spared = nd.slice(0, room);
         // 한 항목 안에서 KPH와 ND의 자리가 같아야 한다 ('A KPH B -' → 'A - B ND'는 다른 시험에 붙은 것)
         const same_slot = spared.every((token, nth) => dashes_before(s_part.text, kph[nth].index) === dashes_before(t_part.text, token.index - t_part.from));
+        // KPH 바로 앞의 '그대로 남는 이름'이 ND 앞에도 있어야 한다 — 구분 기호를 몰라 한 항목으로 본 글에서도 다른 시험에 붙은 ND를 가린다
+        // ('Salmonella: KPH/E. coli: -' → 'E. coli: ND/Salmonella: -'). 모든 항목이 KPH뿐이면(아래 only_kph) 어느 ND든 맞으므로 보지 않는다
+        const same_lead = spared.every((token, nth) => {
+          const last = kept_names_in(s_part.text.slice(0, kph[nth].index)).pop();
+          return !last || has_name(t_part.text.slice(0, token.index - t_part.from), last);
+        });
         const s_names = name_words(s_part.text);
         const t_names = name_words(t_part.text);
-        return { spared: same_slot ? spared : [], broken: !same_slot, named: [...s_names].some((word) => t_names.has(word)), s_names, t_names, shape: `${kph.length}/${dashes_before(s_part.text, s_part.text.length)}` };
+        return { s_text: s_part.text, t_text: t_part.text, same_lead, spared: same_slot ? spared : [], broken: !same_slot, named: [...s_names].some((word) => t_names.has(word)), s_names, t_names, shape: `${kph.length}/${dashes_before(s_part.text, s_part.text.length)}` };
       });
       // 항목이 여럿이고 결과가 서로 다르면(일부만 KPH) 순서가 바뀐 번역일 수 있다: 봐주는 항목마다 이름이 양쪽에 그대로 있어야 하고,
       // 한쪽 항목의 이름이 다른 자리의 항목에 가 있으면(순서 바뀜) 칸 전체를 봐주지 않는다. 결과가 모두 같으면 순서와 상관없다
       const mixed = new Set(picked.map((part) => part.shape)).size > 1;
       const moved = picked.some((part, at) => picked.some((other, to) => to !== at && [...part.s_names].some((word) => other.t_names.has(word) && !part.t_names.has(word))));
+      // 항목 결과가 서로 다르면 같은 자리의 항목에서, 모두 같으면(순서 무관) 번역 어디에서든 그 이름이 남아 있어야 한다
+      const renamed = (part: (typeof picked)[number]) => kept_names(part.s_text).some((word) => !has_name(mixed ? part.t_text : target, word));
       if (!picked.some((part) => part.broken) && !(mixed && moved))
-        for (const part of picked) if (!mixed || part.named) part.spared.forEach((token) => kph_spared.add(token));
+      {
+        // 모든 항목의 결과가 KPH 하나뿐(다른 결과 값 없음)이면 순서가 달라도 ND가 맞다
+        const only_kph = picked.length > 1 && picked.every((part) => /^[1-9]\d*\/0$/.test(part.shape));
+        for (const part of picked) if ((!mixed || part.named) && !renamed(part) && (only_kph || part.same_lead)) part.spared.forEach((token) => kph_spared.add(token));
+      }
     }
   }
   const t_all = aside.target.filter((token) => !kph_spared.has(token));

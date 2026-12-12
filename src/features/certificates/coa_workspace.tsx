@@ -214,6 +214,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const [history_size, set_history_size] = useState({ gen: 0, past: 0, future: 0 });
   const work_ref = useRef(work);
   const image_fix = useRef<ImageFix | null>(null);
+  const exporting = useRef(false);
   useEffect(() => {
     work_ref.current = work;
   }, [work]);
@@ -768,7 +769,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   /** 번역본 저장. status를 주지 않으면 지금 상태 유지 (처음이면 '임시 저장', 검수 완료본을 고쳐 저장하면 '재검수 필요' — PR #44 리뷰) */
   async function save(status?: CoaStatus, action = "임시 저장", extra: Partial<CoaTranslation> = {}) {
-    if (!original || !work.blocks.length) return null;
+    if (!original || !work_ref.current.blocks.length) return null;
     // 그사이 원본이 지워졌으면 저장하지 않는다 (지운 원본의 번역본이 남지 않게)
     if (!(await get_original(original.id))) {
       set_message({ kind: "error", text: "원본이 삭제되어 저장할 수 없습니다." });
@@ -780,6 +781,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const next_status: CoaStatus = status ?? (!saved ? "draft" : saved.status === "approved" ? "needs_rereview" : saved.status);
     // 검수 완료로 저장하면 칸마다 지금 글을 검수 완료 글로 적는다 (다시 열 때 그대로인 칸의 경고는 숨김)
     // 검수 완료가 아니면(임시 저장 등) 검수 완료 글 기준을 빼서, 검수 때 넘긴 경고도 다시 보이게 한다 (2026-12-08 담당자 요청)
+    // 저장할 문서는 지금 이 순간 화면의 것 (앞의 확인을 기다리는 사이 고친 것도 들어가게). 저장을 기다리는 동안 더 고치면 아래에서 '저장 필요'로 남긴다
+    const work = work_ref.current;
     const blocks = strip_saved_baseline(next_status === "approved" ? with_approved_baseline(work.blocks) : strip_approved_baseline(work.blocks));
     // 이미 저장된 번역본의 내용을 바꿔 저장할 때만 '수정' 시각을 남긴다 (처음 저장·상태만 바꾼 저장은 그대로). 검수 완료 글 기록은 내용 수정으로 치지 않는다
     const edited_at = stored && targets_of(stored.blocks) !== targets_of(blocks) ? now : stored?.edited_at;
@@ -812,9 +815,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       const stored_record = await save_translation(record, original.file_id ?? null);
       await update_original(original.id, () => ({ updated_at: now })).catch(() => null);
       set_saved(stored_record);
-      set_dirty(false);
+      // 저장을 기다리는 사이 더 고쳤으면 그 글은 아직 저장되지 않았다 — '저장 필요'로 남긴다 (2026-12-12 재검토 1 — 전에는 임시저장이 꺼져 나중 입력이 저장된 것처럼 보였음)
+      const now_work = work_ref.current;
+      set_dirty(now_work.blocks !== work.blocks || now_work.country !== work.country || now_work.label !== work.label || now_work.ai_model !== work.ai_model);
       // 화면에도 바로 반영해 검수 완료 직후 경고가 사라지게 한다
-      if (next_status === "approved") set_work((current) => ({ ...current, blocks: with_approved_baseline(current.blocks) }));
+      // (저장을 기다리는 사이 더 고쳤으면 검수 완료 글로 적지 않는다 — 고친 글은 검수 받은 글이 아니다)
+      if (next_status === "approved") set_work((current) => (current.blocks === work.blocks ? { ...current, blocks: with_approved_baseline(current.blocks) } : current));
       else set_work((current) => ({ ...current, blocks: strip_approved_baseline(current.blocks) }));
       // 되돌리기 기록의 앞 번역문에는 검수 완료 표시(경고 숨김)를 남기지 않는다 — 되돌린 글은 검수 받은 글이 아니므로 경고를 다시 보인다
       const kept = history_now();
@@ -895,8 +901,22 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
 
   async function do_export(kind: "docx" | "pdf") {
     set_show_export(false);
-    if (!original) return;
+    // 저장을 기다리는 사이 다시 누른 내보내기는 받지 않는다 (같은 문서를 두 번 저장하지 않게)
+    if (!original || exporting.current) return;
+    exporting.current = true;
+    try {
+      await export_now(kind, original);
+    } finally {
+      exporting.current = false;
+    }
+  }
+
+  async function export_now(kind: "docx" | "pdf", original: CoaOriginal) {
     let record = saved;
+    // 방금 저장한 문서인지 (그러면 저장본이 곧 저장한 순간의 화면이다)
+    const just_saved = dirty || !record;
+    // 저장하는 순간의 미리보기가 계산한 그림 자리 — 저장을 기다리는 사이 화면이 바뀌어도 저장한 문서에 맞는 것을 쓴다
+    const fix_then = image_fix.current;
     if (dirty || !record) {
       const ok = await ask({ title: "저장 후 내보내기", message: "화면의 번역본을 임시 저장한 뒤 내보내기 진행", confirm: "내보내기" });
       if (!ok) return;
@@ -907,8 +927,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     }
     const data = export_data(original, record);
     // 쪽 경계에 걸친 그림은 미리보기가 계산한 자리로 — 출력에만 쓰고 문서는 그대로 (리뷰 6)
-    // 화면(편집·미리보기)에 떠 있는 문서를 그대로 내보낸다 — 방금 저장했거나 고치지 않은 문서라 저장본과 내용이 같고, 미리보기가 본 문서와 글자 하나까지 같다 (재검토 C)
-    export_as(kind, { ...data, blocks: with_image_fix(work_ref.current.blocks, image_fix.current) });
+    // 내보내는 것은 언제나 저장본이다 (2026-12-12 재검토 1 — 화면의 글을 내보내면, 저장을 기다리는 사이 고친 글이 저장본과 다르게 나갔음).
+    // 방금 저장한 문서는 저장본 그대로(저장한 순간의 화면과 글자 하나까지 같다), 고치지 않은 문서는 화면에 올릴 때와 같은 정리를 거친 것(data.blocks).
+    // 그림 자리 보정은 문서 모양이 저장본과 같은 계산만 쓴다 (with_image_fix가 가린다)
+    const blocks = just_saved ? record.blocks : data.blocks;
+    const fixed = with_image_fix(blocks, fix_then);
+    export_as(kind, { ...data, blocks: fixed === blocks ? with_image_fix(blocks, image_fix.current) : fixed });
   }
 
   /** 지금 작업 중인 CoA를 닫고 초기 화면으로 (원본·번역본은 보관함에 그대로 남는다) */

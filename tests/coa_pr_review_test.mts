@@ -213,3 +213,46 @@ test("재검토 C: 화면에 올리는 정리는 두 번 해도 같다 (저장 �
   const once = opened_blocks(draft("Total:  12"), false, "en", null);
   assert.equal(layout_key(opened_blocks(once, false, "en", null)), layout_key(once));
 });
+
+// ══ PR #61 2차 재검토(2026-12-12, 4c2556e 대상)
+
+// ── 2. KPH → ND 예외: 시험명이 바뀌었거나, 세미콜론이 아닌 구분(슬래시·세로줄·가운뎃점·탭·공백·괄호)에서 순서가 바뀐 것도 봐주지 않는다
+for (const [name, source, target, expect] of [
+  ["시험명만 바뀜", "Salmonella: KPH", "E. coli: ND", true],
+  ["슬래시 구분에서 순서 바뀜", "Salmonella: KPH / E. coli: -", "E. coli: ND / Salmonella: -", true],
+  ["세로줄 구분에서 순서 바뀜", "Salmonella: KPH | E. coli: 10", "E. coli: ND | Salmonella: 10", true],
+  ["붙은 슬래시에서 순서 바뀜", "Salmonella: KPH/E. coli: -", "E. coli: ND/Salmonella: -", true],
+  ["가운뎃점 구분에서 순서 바뀜", "Salmonella: KPH · E. coli: -", "E. coli: ND · Salmonella: -", true],
+  ["탭 구분에서 순서 바뀜", "Salmonella\tKPH\tE. coli\t-", "E. coli\tND\tSalmonella\t-", true],
+  ["공백 구분에서 순서 바뀜", "Salmonella KPH E. coli 10", "E. coli ND Salmonella 10", true],
+  ["괄호 속 다른 시험으로 옮김", "Salmonella: KPH (E. coli: -)", "Salmonella: - (E. coli: ND)", true],
+  ["여러 항목 중 하나의 이름만 바뀜", "Listeria: KPH ; Salmonella: KPH", "Listeria: ND ; E. coli: ND", true],
+  ["슬래시 구분 정상 번역", "Salmonella: KPH / E. coli: -", "Salmonella: ND / E. coli: -", false],
+  ["세로줄 구분 정상 번역", "Salmonella: KPH | E. coli: 10", "Salmonella: ND | E. coli: 10", false],
+  ["탭 구분 정상 번역", "Salmonella\tKPH", "Salmonella\tND", false],
+  ["번역되는 베트남어 시험명", "Tổng số vi sinh vật hiếu khí: KPH", "Total aerobic count: ND", false],
+  ["로마자만으로 된 베트남어 낱말이 든 시험명", "Hàm lượng chì trong mẫu: KPH", "Lead content in sample: ND", false],
+  ["철자가 조금 다른 같은 이름", "Coliforms: KPH", "Coliformes : ND", false],
+  ["단위가 붙은 결과", "Aflatoxin B1: KPH (µg/kg)", "Aflatoxin B1: ND (µg/kg)", false],
+] as const) {
+  test(`2차 재검토 2: ${name}`, () => {
+    assert.equal(warned(source, [para(source, target)]) > 0, expect);
+  });
+}
+
+// ── 3. 같은 글자 체계로 쓴 서로 다른 결과 줄은 같은 번역을 받아도 합치지 않는다
+for (const [name, first, second, target] of [
+  ["탭으로 구분한 두 결과", "Salmonella\tND", "E. coli\tKPH", "Salmonella\tND"],
+  ["공백으로 구분한 두 결과", "Salmonella ND", "E. coli KPH", "Salmonella ND"],
+  ["결과 낱말이 다른 두 문단", "Salmonella Pass", "E. coli Fail", "Salmonella Pass"],
+  ["앞뒤가 바뀐 두 문단", "E. coli Fail", "Salmonella Pass", "Salmonella Pass"],
+  ["베트남어 결과와 다른 영어 결과", "Salmonella âm tính", "E. coli negative", "Salmonella negative"],
+] as const) {
+  test(`2차 재검토 3: ${name} — 두 줄이 남는다`, () => {
+    assert.equal(merge_twin_lines([para(first, target), para(second, target, "b")]).length, 2);
+  });
+}
+test("2차 재검토 3: 제목으로 분류돼도 같은 언어의 서로 다른 줄은 합치지 않는다", () => {
+  const head = { kind: "heading" } as Partial<DocBlock>;
+  assert.equal(merge_twin_lines([para("Salmonella Pass", "Salmonella Pass", "a", head), para("E. coli Fail", "Salmonella Pass", "b", head)]).length, 2);
+});
