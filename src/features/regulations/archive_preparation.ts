@@ -24,10 +24,14 @@ export function with_archive_checks(snapshot: ReviewSnapshot, edits: ReadonlyMap
   return next;
 }
 
+export class ArchiveSourceUnavailable extends Error {
+  constructor() { super("archive_source_unavailable"); }
+}
+
 // 팀원이 그사이 붙인 증빙과 다른 서류의 상태까지 새 이력에서 이어간다.
 export async function prepare_archive_copy(store: ReviewStore, id: string, opened: ReviewSnapshot, edits: ReadonlyMap<string, boolean>) {
   const saved = await store.get_result(id);
-  if (!saved || saved.owner_id !== store.user_id) throw new Error("archive_source_unavailable");
+  if (!saved || saved.owner_id !== store.user_id) throw new ArchiveSourceUnavailable();
   const latest = saved.snapshot as ReviewSnapshot;
   for (const [entry, value] of edits) {
     const target = archive_item(latest, entry)?.target;
@@ -36,6 +40,24 @@ export async function prepare_archive_copy(store: ReviewStore, id: string, opene
     }
   }
   return with_archive_checks(latest, edits);
+}
+
+// 재시도 때는 요청 ID만 재사용한다. 이미 저장됐다면 그 이력을 열고,
+// 미저장임을 확인한 경우에만 최신 원본에 사용자가 바꾼 체크를 다시 반영한다.
+export function archive_copy_request(
+  store: ReviewStore, id: string, opened: ReviewSnapshot, edits: ReadonlyMap<string, boolean>, title: string
+) {
+  const request_id = crypto.randomUUID();
+  let sent = false;
+  return async () => {
+    if (sent) {
+      const saved = await store.find_saved_result(request_id);
+      if (saved) return saved;
+    }
+    const snapshot = await prepare_archive_copy(store, id, opened, edits);
+    sent = true;
+    return store.save_result(request_id, snapshot, title);
+  };
 }
 
 export type ArchiveValue = boolean | EvidenceRef | null;

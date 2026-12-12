@@ -21,7 +21,7 @@ import { history_print_html } from '../src/features/regulations/history_print.ts
 import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
 import type { CountryCode } from '../src/features/regulations/review_draft.ts';
 import { virtual_product } from './screen_sim_helpers.mts';
-import { countries, memory_server, Review } from './ready_sim_helpers.mts';
+import { countries, initial_version, memory_server, Review } from './ready_sim_helpers.mts';
 import { fr_mixed_snapshot, sg_ready_snapshot } from './history_print_fixtures.mts';
 
 const product_a = () => virtual_product('test-evidence-a', '시험 증빙 떡 A', [{ name: '떡', animal: '없음', id: 'rice' }, { name: '시험 소스', animal: '없음', id: 'sauce' }]);
@@ -153,10 +153,10 @@ test('팀원 이력 한 건을 삭제해도 증빙과 다른 이력은 보존되
   assert.equal(await b.open_evidence(ref.id, scope), null);
   assert.equal(await b.open_evidence(ref.id, { ...saved_scope, country: 'fr' }), null);
   assert.equal(await b.open_evidence(ref.id, { ...saved_scope, product_code: 'other' }), null);
-  assert.equal(await guest.delete_result(first.id), false);
-  assert.equal(await b.delete_result(external.id), false);
-  assert.equal(await b.delete_result(first.id), true);
-  assert.equal(await b.delete_result(first.id), false);
+  assert.equal(await guest.delete_result(first.id, initial_version(first.id)), false);
+  assert.equal(await b.delete_result(external.id, initial_version(external.id)), false);
+  assert.equal(await b.delete_result(first.id, initial_version(first.id)), true);
+  assert.equal(await b.delete_result(first.id, initial_version(first.id)), false);
   assert.equal(await a.get_result(first.id), null);
   assert.equal((await b.get_result(second.id))?.title, 'B의 저장본');
   assert.equal(server.read_signed((await a.open_evidence(ref.id, scope))!), 'A 원본');

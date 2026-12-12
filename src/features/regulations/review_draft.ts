@@ -72,8 +72,28 @@ export type DraftPayload = {
   // 저장 순서(화면이 보낼 때 붙인다): 같은 페이지(client)에서 더 예전 순번의 초안은 DB가 무시한다.
   seq?: number;
   client?: string;
+  // 이 창이 읽은 초안의 버전. 처음 만드는 경우에만 null이다.
+  base_revision?: string | null;
 };
-export type StoredDraft = { country: CountryCode; draft: unknown; updated_at: string };
+export type StoredDraft = { country: CountryCode; draft: unknown; updated_at: string; revision?: string | null };
+
+// 미전송 입력은 처음 읽었던 버전과 함께 복원한다. 새로 조회한 버전만 붙이면 다른 창의 편집을 덮게 된다.
+export function draft_sources(loaded: StoredDraft[], unsent: (country: CountryCode) => DraftPayload | undefined) {
+  const rows: StoredDraft[] = [];
+  const bases = new Map<CountryCode, string | null>();
+  for (const country of draft_countries) {
+    const pending = unsent(country);
+    const saved = loaded.find(row => row.country === country);
+    if (pending) {
+      rows.push({ country, draft: pending, updated_at: new Date().toISOString() });
+      bases.set(country, pending.base_revision ?? null);
+    } else if (saved) {
+      rows.push(saved);
+      bases.set(country, saved.revision ?? null);
+    }
+  }
+  return { rows, bases };
+}
 // 복원 결과. resumed: 진행한 흔적(답·단계)이 있는 국가 초안과 저장 시각.
 // recheck: 다시 확인할 답 수. changed는 제품 정보(구성품 근거·배합)가 바뀌어, unmatched는 어느 구성품의 답인지 확신할 수 없어 비운 답(질문마다 한 번).
 export type Recheck = { changed: number; unmatched: number };

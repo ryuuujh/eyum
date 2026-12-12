@@ -51,7 +51,8 @@ type View = { titles: string[]; count: string; empty: string; empty_text: string
 type Seed = { id: string; title: string | null; product: string; saved_at: string; snapshot: ReviewSnapshot };
 async function seed(b: Browser, list: Seed[] = mine) {
   const rows = list.map((item) => ({
-    owner_id: 'demo-a', id: item.id, request_id: item.id, product_code: item.snapshot.product.code, product_name: item.product,
+    owner_id: 'demo-a', id: item.id, request_id: item.id, archive_version: crypto.randomUUID(),
+    product_code: item.snapshot.product.code, product_name: item.product,
     country_code: item.snapshot.country.code.toUpperCase(), pending_count: item.snapshot.pending_count,
     saved_at: item.saved_at, snapshot: named(item.snapshot, item.product), snapshot_version: 1, title: item.title,
   }));

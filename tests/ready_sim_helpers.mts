@@ -25,6 +25,7 @@ export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code:
 //     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
 //     result_delete: 결과 삭제 실패(지우지 않음), result_delete_lost: 지우고 응답만 잃음, result_get: 결과 한 건 조회 실패.
 //     result_reply_gate: 결과 저장을 DB에 넣은 뒤 응답만 지연.
+export const initial_version = (id: string) => `initial-${id}`;
 export function memory_server(options: { max_rows?: number; team_members?: string[] } = {}) {
   const max_rows = options.max_rows ?? 1000;
   const members = new Set(options.team_members);
@@ -89,7 +90,8 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           if (table === 'regulation_review_results') { log.result_inserts.push(payload.request_id); if (faults.result_gate) await faults.result_gate; }
           if (tables[table].some((row) => row.owner_id === user && row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
           // 추가한 순번(삭제 뒤에도 겹치지 않음. 삭제가 없으면 예전과 같은 r1, r2 …)
-          const row = { ...payload, id: `r${++inserted[table]}`, saved_at: at_time };
+          const id = `r${++inserted[table]}`;
+          const row = { ...payload, id, saved_at: at_time, archive_version: initial_version(id) };
           tables[table].push(row);
           // result_reply_gate: DB에는 넣고 응답만 그 약속이 끝날 때까지 늦춘다
           if (table === 'regulation_review_results' && faults.result_reply_gate) await faults.result_reply_gate;
@@ -97,15 +99,8 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           return { data: JSON.parse(JSON.stringify(row)), error: null };
         }
         if (q.op === 'delete') {
-          // RLS 흉내: 이 계정의 행 중 조건에 맞는 것만 지운다(다른 계정 행은 보이지 않아 0건). 결과 테이블에만 삭제 권한이 있다(나머지 42501).
-          if (table !== 'regulation_review_results') return { data: null, error: { code: '42501', message: 'permission denied' } };
-          log.result_deletes.push(q.filters.find(([key]: any) => key === 'id')?.[1] as string);
-          if (faults.result_delete > 0) { faults.result_delete -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
-          const gone = rows();
-          tables[table] = tables[table].filter((row) => !gone.some((item) => item.id === row.id && item.owner_id === row.owner_id));
-          // result_delete_lost: DB에서는 지우고 응답만 잃는다
-          if (faults.result_delete_lost > 0) { faults.result_delete_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
-          return { data: gone, error: null };
+          // 작성자도 버전을 대조하는 RPC로만 삭제한다.
+          return { data: null, error: { code: '42501', message: 'permission denied' } };
         }
         // result_get: 결과 한 건 조회(id 지정) 실패
         if (table === 'regulation_review_results' && q.filters.some(([key]: any) => key === 'id') && faults.result_get > 0) {
@@ -160,6 +155,9 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
         if (faults.result_delete > 0) { faults.result_delete--; return { error: { code: '08006' } }; }
         const list = tables.regulation_review_results;
         const at = list.findIndex(row => row.id === args.result_key && (row.owner_id === user || teammate(row.owner_id)));
+        if (at >= 0 && args.expected_version !== list[at].archive_version) {
+          return { error: { code: '40001', message: 'archive_result_changed' } };
+        }
         if (at >= 0) list.splice(at, 1);
         if (faults.result_delete_lost > 0) { faults.result_delete_lost--; return { error: { code: '08006' } }; }
         return { data: at >= 0, error: null };

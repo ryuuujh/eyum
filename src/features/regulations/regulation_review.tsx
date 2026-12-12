@@ -37,7 +37,7 @@ import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
-import { changed_drafts, draft_countries, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
+import { changed_drafts, draft_countries, draft_sources, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
 import { no_ready, prune_countries, toggle_ready, type ReadyItem } from "./ready_checks";
 import { build_snapshot, numbered_name } from "./review_snapshot";
 import { AccountChangedError } from "./storage";
@@ -190,6 +190,10 @@ function SaveAlert({ account, load, state, country, retry }: {
     {account.mode === "signed_out" && <> <Link href={workspace_href("/login_management", country)}>로그인</Link></>}
   </span>;
   if (load.status === "skipped") return <span role="status">진행 상태를 불러오지 못해 이 제품은 이번에 계정에 저장하지 않아요. 새로고침하면 다시 불러와요.</span>;
+  if (state.status === "conflict") return <span role="alert" data-save-conflict>
+    다른 창에서 먼저 저장해 자동 저장을 멈췄어요. 이 창의 입력은 아직 저장되지 않았어요.{" "}
+    <button type="button" className={styles.link_button} onClick={retry}>최신 초안 불러오기</button>
+  </span>;
   if (state.status === "failed") return <span role="alert" data-save-failed>
     임시 저장하지 못했어요. 입력은 이 화면에 그대로 있어요. <button type="button" className={styles.link_button} onClick={retry}>다시 시도</button>
   </span>;
@@ -197,7 +201,7 @@ function SaveAlert({ account, load, state, country, retry }: {
 }
 function has_alert(account: ReviewAccount, load: DraftLoad, state: SaveState) {
   if (account.mode === "unconfigured") return false;
-  return account.mode !== "ready" || load.status === "skipped" || state.status === "failed";
+  return account.mode !== "ready" || load.status === "skipped" || state.status === "failed" || state.status === "conflict";
 }
 
 // 단계 탭 바로 아래(본문 맨 위)의 조치 안내 줄: 재확인할 답(제품 정보 변경·동명 구성품), 임시 저장 실패·다시 시도, 초안 불러오기 건너뜀, 로그인 안내.
@@ -228,7 +232,7 @@ export const save_texts = {
 const saved_samples = [save_texts.saved(new Date(2026, 11, 28, 22, 58).toISOString()), save_texts.saved(new Date(2026, 11, 28, 10, 58).toISOString())];
 export type StatusKind = "short" | "hint";
 export function save_status(account: ReviewAccount, load: DraftLoad, state: SaveState, resumed_at?: string) {
-  if (account.mode !== "ready" || load.status !== "ready" || state.status === "failed") {
+  if (account.mode !== "ready" || load.status !== "ready" || state.status === "failed" || state.status === "conflict") {
     return { kind: null, status: null, resumed: null };
   }
   const kind: StatusKind | null = state.status === "waiting" || state.status === "saving" || (state.status === "saved" && state.saved_at)
@@ -802,23 +806,23 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const [load, set_load] = useState<DraftLoad>(() => (store ? { status: "loading" } : { status: "off" }));
   // 국가별로 마지막에 불러오거나 저장을 맡긴 초안(JSON). 같으면 다시 보내지 않는다.
   const known = useRef(new Map<CountryCode, string>());
+  const draft_bases = useRef(new Map<CountryCode, string | null>());
+  const replace_after_load = useRef<CountryCode | null>(null);
   const change_kind = useRef<"choice" | "text">("choice");
   useEffect(() => {
     if (!store || load.status !== "loading") return;
     let live = true;
     store.saver.settle(`${product.code}:`).then(() => (live ? store.store.load_drafts(product.code) : [])).then((loaded) => {
       if (!live) return;
-      // 저장에 실패해 아직 DB에 없는 값(예: ‘새 검토 시작’ 저장 실패 뒤 제품 정보를 다시 불러옴)이 있으면 그 값이 DB보다 새 값이다.
-      // DB의 예전 답을 화면에 되살리지 않고, ‘다시 시도’가 같은 값을 보내 화면과 DB가 같아지게 한다.
-      const rows = [...loaded];
-      for (const code of draft_countries) {
-        const unsent = store.saver.unsent(`${product.code}:${code}`);
-        if (!unsent) continue;
-        const at = rows.findIndex((row) => row.country === code);
-        const row = { country: code, draft: unsent, updated_at: new Date().toISOString() };
-        if (at >= 0) rows[at] = row; else rows.push(row);
-      }
+      // 명시적으로 다시 불러온 국가만 교체한다. 조회가 실패하면 미저장 값과 버전도 그대로 남긴다.
+      const replace = replace_after_load.current;
+      const { rows, bases } = draft_sources(loaded, code =>
+        code === replace ? undefined : store.saver.unsent(`${product.code}:${code}`));
       const restored = restore_drafts(product, rows);
+      if (replace) store.saver.discard_conflict(`${product.code}:${replace}`);
+      replace_after_load.current = null;
+      draft_bases.current = bases;
+      known.current.clear();
       remember_loaded(product, rows, restored, known.current);
       // 불러오는 동안 이 제품으로 전환했으면 불러온 진행 상태 위에서 진입 단계를 정한다(빈 ① 상태로 정하지 않는다).
       // 단, 그 명령이 생긴 제품·국가가 지금도 열려 있고 그 뒤 새 전환이 없을 때만(review_nav.ts entry_applies). 그사이 국가나 제품을 바꿨으면
@@ -844,7 +848,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     if (!store) return;
     for (const { country: code, payload } of changed_drafts(product, next_input, next_flows, known.current, next_ready, notes)) {
       // 순번(seq)과 이 페이지의 ID(client): 페이지를 떠날 때의 요청과 보내던 요청이 뒤바뀌어 도착해도 DB가 예전 값으로 덮지 않는다(마이그레이션 트리거).
-      const ordered = { ...payload, seq: next_seq(), client: page_id };
+      const ordered = { ...payload, seq: next_seq(), client: page_id, base_revision: draft_bases.current.get(code) ?? null };
       store.saver.schedule(`${product.code}:${code}`, (draft) => store.store.save_draft(product.code, code, draft), ordered, kind,
         (draft) => store.store.save_draft_on_exit(product.code, code, draft));
     }
@@ -1254,7 +1258,13 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   }
   const recheck = load.status === "ready" ? load.recheck[country.code] : undefined;
   // 조치할 안내(재확인·저장 실패·다시 시도·불러오기 건너뜀·로그인)는 단계 탭 바로 아래 한 줄. 없으면 줄을 그리지 않는다.
-  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={() => store?.saver.retry(save_key)} recheck={recheck} />;
+  function resolve_save() {
+    if (save_state.status !== "conflict") return store?.saver.retry(save_key);
+    if (!window.confirm("최신 초안을 불러올까요? 이 창에서 아직 저장하지 않은 해당 국가의 입력은 사라져요.")) return;
+    replace_after_load.current = country.code;
+    set_load({ status: "loading" });
+  }
+  const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={resolve_save} recheck={recheck} />;
   // 임시 저장 상태·첫 입력 전 안내·이어서 검토: 제목 줄(head_status) 또는 카드 맨 아래(foot_status)에 한 번.
   const head_items = <>{status_place.resumed && inline_status.resumed}{status_place.status && inline_status.status}</>;
   const foot_items = <>{!status_place.resumed && inline_status.resumed}{!status_place.status && inline_status.status}</>;
