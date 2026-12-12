@@ -4467,3 +4467,6 @@
 - 배율 1.2에서 '그림 28mm'가 다른 쪽으로 나온 줄은 비교 도구가 폭이 같은 그림 둘 중 첫째만 짝지은 것(전체 목록에서 두 그림 모두 0.1mm 이내 확인).
 - `tests/coa_*_test.mts` 169개 통과, `npx tsc --noEmit -p .`·`npx eslint src/features/certificates` 통과.
 - 미검증: 담당자 번역본 그대로의 Word 파일, 다른 PC·Word 판. 단위 테스트는 넣지 않음.
+
+## 2026-12-12 / ⓘ 색 뜻 풍선: 회색 글 설명 짧게
+- 문구 한 줄 변경. `npx tsc --noEmit -p .`·`npx eslint src/features/certificates` 통과. 화면 미검증.

@@ -2998,7 +2998,7 @@ export function TranslationPane({
   // 2026-12-12 담당자 요청 — 사진·스캔 원본도 같은 모양으로("자동 비교를 못 했어요"는 번역이 잘못된 것처럼 읽힘),
   // 글자 원본에서는 회색 줄을 뺀다(회색 안내가 뜨지 않음). 일부 쪽만 그림인 원본은 회색 'N쪽 이미지' 안내가 뜨므로 그때만 남긴다
   const has_source = Boolean(source_text?.trim());
-  const gray_help = !has_source ? "사진·스캔 원본 — 숫자·단위·LOT·결과는 원본과 직접 확인" : missing_pages?.length ? "원본이 그림·스캔인 쪽 (직접 확인)" : "";
+  const gray_help = !has_source ? "사진·스캔 원본 — 원본과 직접 확인" : missing_pages?.length ? "원본이 그림·스캔인 쪽 (직접 확인)" : "";
   const info = (
     <span className={styles.check_help} tabIndex={0} aria-label="표시 색의 뜻" aria-describedby="coa_check_help">
       ⓘ
