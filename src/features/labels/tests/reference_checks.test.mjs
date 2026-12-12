@@ -40,8 +40,8 @@ test('FR 기한 종류는 하나만 고른다 · 고르기 전에는 사유 1건
   const s2=pick_output_check(fr,s1,'fr_date_ddm',true);
   assert.deepEqual([s2.fr_date_dlc,s2.fr_date_ddm],[false,true],'다른 쪽을 고르면 앞의 선택은 꺼진다');
   assert.equal(fr_date_prefix({}),null);
-  assert.equal(fr_date_prefix({fr_date_ddm:true}),'À consommer de préférence avant le : ');
-  assert.equal(fr_date_prefix({fr_date_dlc:true}),'À consommer jusqu’au : ');
+  assert.equal(fr_date_prefix({fr_date_ddm:true}),'À consommer de préférence avant le ');
+  assert.equal(fr_date_prefix({fr_date_dlc:true}),'À consommer jusqu’au ');
 });
 
 test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 조건, FR 기한 문구는 담당자 선택', ()=>{
@@ -52,7 +52,7 @@ test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 
   assert.ok(ws.includes("frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동')"));
   const out=src('services/label_output.ts');
   // 2026-12-12(PR #59 리뷰 ①): 둘 다 선택된 모순 상태는 보류(pr59_review_1212 시험).
-  assert.ok(out.includes("const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au : ':fr_ddm?'À consommer de préférence avant le : ':null;"));
+  assert.ok(out.includes("const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au ':fr_ddm?'À consommer de préférence avant le ':null;"));
   assert.ok(!out.includes("country==='fr'?(snapshot.date_type==='use_by'"),'한국 기한 종류로 FR 문구를 정하지 않는다');
 });
 

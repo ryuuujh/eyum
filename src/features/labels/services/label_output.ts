@@ -155,7 +155,8 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  // 담당자가 출력 전 확인에서 고른 EU 기한 종류(output_checks.fr_date_ddm·fr_date_dlc, EU 1169/2011 제24조 제1항)로 정하고, 고르기 전에는 기한 줄을 비워 보류한다.
  // 2026-12-12(PR #59 리뷰 ①): DDM·DLC가 둘 다 선택된 모순 상태(예전 저장본 등)는 고르기 전처럼 기한 줄을 보류한다(output_checks.fr_date_prefix와 같은 규칙).
  const fr_dlc=snapshot.output_checks?.fr_date_dlc===true, fr_ddm=snapshot.output_checks?.fr_date_ddm===true;
- const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au : ':fr_ddm?'À consommer de préférence avant le : ':null;
+ // 2026-12-13: 부속서 X 프랑스어판 문구 바로 뒤에 날짜(콜론 없음).
+ const fr_prefix=fr_dlc&&fr_ddm?null:fr_dlc?'À consommer jusqu’au ':fr_ddm?'À consommer de préférence avant le ':null;
  const prefix=country==='fr'?fr_prefix:(snapshot.date_type==='use_by'?'USE BY ':'BEST BEFORE ');
  put('expiry_date',prefix&&valid_date(e)&&order_ok&&type_ok&&type_matches?prefix+format(e):'',country==='fr'&&!prefix?'프랑스 기한 종류(DDM·DLC) 선택 필요(미리보기 기한 줄 [확인])':'실제 기한·유형·날짜 순서 확인 필요');
  let lot_rule_ok=true;

@@ -7,7 +7,7 @@ import {output_checks,split_output_checks,output_check_problems} from '../servic
 
 const src=p=>readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
 const ids=list=>list.map(c=>c.id);
-const all_keys=['product_name','ingredients','allergens','expiry_date','storage','nutrition'];
+const all_keys=['product_name','ingredients','allergens','expiry_date','storage','origin','nutrition'];   // 2026-12-13: 원산지 줄 [확인](FR 주원료 원산지)
 
 test('FR 개별포장: 제품명·원재료·기한 줄 확인은 미리보기로, 왼쪽에 남는 확인 없음(2026-12-11 Triman·80 cm²·스티커 확인 뺌)', ()=>{
   const checks=output_checks('fr','unit',{sg_nutrition_held:false,frozen:true});

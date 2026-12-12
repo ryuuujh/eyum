@@ -48,7 +48,7 @@ test('FR: 기한 종류 DDM·DLC 동시 선택 → 다시 선택(차단) · 기�
   assert.equal(r.values.expiry_date,'','모순 상태에서는 기한 줄을 만들지 않음');
   assert.ok(r.reasons.some(x=>x.includes('프랑스 기한 종류(DDM·DLC) 선택 필요')),r.reasons.join('|'));
   const one=review_production(product(),'fr','unit',base('fr',{fr_date_dlc:true}),'2026-12-09');
-  assert.match(one.values.expiry_date,/^À consommer jusqu’au : 31\/12\/2026/);
+  assert.match(one.values.expiry_date,/^À consommer jusqu’au 31\/12\/2026/);
 });
 
 test('화면 연결: 패널 제외·빼기 확인 표시는 sg_nip_omit·sg_nip_duty_none_only를 쓴다(저장값을 직접 읽지 않음)',()=>{

@@ -49,9 +49,9 @@ test('수동 정정한 기한이 라벨 문구가 된다: FR "À consommer jusqu
  const p=product();
  // 2026-12-10(레퍼런스 대조): FR 문구는 한국 기한 종류가 아니라 담당자가 고른 EU 기한 종류(DLC·DDM)로 정한다.
  const fr=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{fr_date_dlc:true}}));
- assert.equal(fr.values.expiry_date,'À consommer jusqu’au : 15/03/2027');
+ assert.equal(fr.values.expiry_date,'À consommer jusqu’au 15/03/2027');
  const fr_ddm=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{fr_date_ddm:true}}));
- assert.equal(fr_ddm.values.expiry_date,'À consommer de préférence avant le : 15/03/2027','한국 소비기한이어도 DDM을 고르면 DDM');
+ assert.equal(fr_ddm.values.expiry_date,'À consommer de préférence avant le 15/03/2027','한국 소비기한이어도 DDM을 고르면 DDM');
  const fr_none=review_production(p,'fr','unit',base('fr',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15'),output_checks:{}}));
  assert.equal(fr_none.values.expiry_date,'');assert.ok(fr_none.reasons.some(r=>r.includes('프랑스 기한 종류(DDM·DLC) 선택 필요')));
  const sg=review_production(p,'sg','unit',base('sg',{date_type:'use_by',expiry_manual:true,expiry_at:entry('2027-03-15')}));

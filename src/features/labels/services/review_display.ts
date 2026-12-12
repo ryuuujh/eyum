@@ -46,7 +46,9 @@ export type ActionItem = { id: string; title: string; lines: string[]; count: nu
 // 12/4: 조치가 아닌 안내. notes = 일반 확인 권고·조건부 항목(조건이 확인될 때만 입력), linkage = 제품 관리 API 미연동(사용자가 입력할 것이 아님).
 export type NoteItem = { id: string; title: string; lines: string[] };
 // 조건이 확인되지 않은 항목은 비어 있어도 필수 조치로 세지 않는다. 조리 방법은 제품에 따라 다르고, 외박스의 보관·조리는 개별포장 기준 값이라 외박스 표시 조건이 확인될 때만 필요하다.
-export const conditional_row_keys = (pack?: 'unit' | 'outer') => pack === 'outer' ? ['storage', 'instructions'] : ['instructions'];
+// 2026-12-13(담당자 결정): 개별포장 보관 방법도 조건부가 될 수 있다 — storage_conditional(output_checks.storage_is_conditional)이 true일 때.
+//  FR: DLC를 골랐거나 냉동·냉장이면 필수(부속서 X 2(b)·제25조), 아니면 조건부. SG: 냉장 식품이면 필수(Second Schedule 8·10(3)), 아니면 조건부.
+export const conditional_row_keys = (pack?: 'unit' | 'outer', storage_conditional?: boolean) => pack === 'outer' || storage_conditional ? ['storage', 'instructions'] : ['instructions'];
 // 제품 자체의 수치·단위 줄. 제품 관리에서 고치는 것이 원칙이라 미리보기 직접 수정 대상에서 뺀다.
 export const product_value_keys = ['net_weight', 'count', 'unit_quantity', 'gross'];
 // 라벨 필수 사항(생산분·사업자)·제품 관리에서 채우는 줄. 빨간 칸·제품 관리 항목으로 드러나므로 문구 확인 목록에서 뺀다.
@@ -82,7 +84,7 @@ export function label_review_result(input: {
   evidence: Evidence | null; review: DraftReview | null; missing_inputs: string[]; missing_fields: ReviewField[];
   rows: DraftRow[]; held_reasons: string[]; exporter_entered?: boolean;
   // 12/4: all_rows = 생산분 줄까지 포함한 전체 줄(한글로 남은 제조원·제조국의 번역 필요 표시용), allergen_issues·ai_issues = 알레르기·AI 확인 필요 사유.
-  all_rows?: DraftRow[]; allergen_issues?: string[]; ai_issues?: string[]; pack?: 'unit' | 'outer';
+  all_rows?: DraftRow[]; allergen_issues?: string[]; ai_issues?: string[]; pack?: 'unit' | 'outer'; storage_conditional?: boolean;
   // 12/7: 직접 입력한 주의 문구의 번역 상태 사유(번역 중·미적용·미승인·검증 실패 등). 번역이 필요한 줄이 아니면 null.
   note_issue?: string | null;
   // 12/7: 제품 관리 "주의 문구"가 있으나 확인 전이라 라벨에 넣지 않은 경우의 확인 상태 문구(없으면 null).
@@ -104,7 +106,7 @@ export function label_review_result(input: {
   const note_pending = (input.all_rows ?? input.rows).filter((r: DraftRow) => note_needs_translation(r));
   const translate_lines = [...translate.map(r => `${r.label_ko} (제품 관리 ${r.source_fill?.language === 'ko' ? '한국어' : '영문'} 원문)`), ...note_pending.map((r: DraftRow) => `${r.label_ko} (직접 입력한 원문 · ${input.note_issue ?? '번역 필요'})`)];
   if (translate_lines.length) action.push({ id: 'translate', title: `현지어 번역 필요 ${translate_lines.length}개`, lines: translate_lines, count: translate_lines.length });
-  const conditional = conditional_row_keys(input.pack);
+  const conditional = conditional_row_keys(input.pack, input.storage_conditional);
   const pending_all = rows.filter(r => r.status === 'pending' && !r.source_fill?.translate && !product_value_keys.includes(r.key) && !optional_row_keys.includes(r.key));
   const allergen_issues = [...new Set(input.allergen_issues ?? [])];
   // 12/10(6): 알레르기 줄이 보류인 이유는 "알레르기 확인 필요"가 이미 사유와 함께 보여 주므로 "라벨 문구 확인 필요"에서는 뺀다(같은 원인을 두 번 세지 않음). 최종 저장 차단은 allergen_held로 그대로 유지한다.

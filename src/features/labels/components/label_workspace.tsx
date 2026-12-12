@@ -19,7 +19,7 @@ import { untranslated_row_keys, make_guard, apply_selective_translation, sync_or
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
 import { final_save_blockers, final_blocker_message, allergen_omission_lines, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
-import { output_checks, output_check_problems, gluten_free_claim, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
+import { output_checks, output_check_problems, gluten_free_claim, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
 import { actual_print_gate, actual_print_preview, placeholder_rows, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
@@ -281,9 +281,11 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 2026-12-10(최유진, 2단계): 출력 전 사람이 확인해야 하는 항목(복합 원재료·SG 영양정보 패널 의무 여부·SG 기한 글자 크기 등). 체크 전에는 라벨 필수 사항 확인 필요(최종 저장 차단).
   // 2026-12-10(최유진, 4단계 후속): 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)은 "해당 없음" 확인을 보이고, 체크하면 라벨에서 줄을 뺀다(hidden_rows).
   const draft_rows=(output?.draft??live_draft??draft)?.rows;
-  const empty_conditional=conditional_row_keys(pack).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
-  const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
+  // 2026-12-13: 개별포장 보관 방법의 조건부 여부(FR DLC·냉동·냉장, SG 냉장이면 필수) — output_checks.storage_is_conditional.
+  const storage_conditional=country_code?storage_is_conditional(country_code,pack,context?.output_checks,selected?.fields.find(f=>f.key==='product.storage_condition'&&f.status==='confirmed'&&f.usable)?.raw):pack==='outer';
+  const empty_conditional=conditional_row_keys(pack,storage_conditional).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
+  const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks,storage_conditional):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -669,7 +671,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       .catch(()=>set_note_store(old=>({...old,[entry_key]:{status:'failed',message:'AI 번역 요청 실패',asked,got:null,at:now_ms()}})))
       .finally(()=>note_inflight.current.delete(entry_key));
   }
-  const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,exporter_entered,extra_input_errors:extra_errors,inline_input_errors:inline_errors,
+  const review_result=selected&&active_review?label_review_result({evidence:active_evidence,review:active_review,missing_inputs:missing,storage_conditional,exporter_entered,extra_input_errors:extra_errors,inline_input_errors:inline_errors,
     missing_fields:missing_fields.map(f=>({key:f.key,label:f.label,component:f.component,status_label:status_labels[f.status]})),rows:review_rows,all_rows:(output?.draft??live_draft??draft)?.rows,held_reasons:sg_nip_omitted?[]:[...new Set([...selected.nutrition.held_reasons,...(nutrition?.label_held_reasons??[])])],   /* 2026-12-10(2단계): SG 패널 의무 대상 아님 확인 → 패널을 빼므로 영양 계산 보류는 조치 항목 아님 */
     allergen_issues:country_code?(()=>{const s=allergen_summary(selected,country_code,ai_result);return [...s.issues,...s.suspicions];})():[],ai_issues:[...ai_issues(ai_result),...(key&&pinned[key]&&draft?saved_ai_issues(draft):[])],note_issue,caution_unconfirmed,pack}):null;
   // 12/8(35): 최종 저장 차단 사유(번역 미완료·필수 문구 미확인·번역 의미 불확실·필수 입력 등). 임시저장·미리보기·검토용 출력은 이 값과 무관하다.

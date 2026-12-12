@@ -41,8 +41,8 @@ test('뺀 줄은 실제 부착용 빈 줄 판정에서 사라진다(체크 전�
 
 test('화면 연결: 숨김 줄(hidden_rows)·검토 결과·출력 전 확인에 같은 값을 쓴다', ()=>{
   const ws=src('components/label_workspace.tsx');
-  assert.match(ws,/omitted_conditional_keys\(country_code,pack,draft_rows,context\?\.output_checks\)/);
+  assert.match(ws,/omitted_conditional_keys\(country_code,pack,draft_rows,context\?\.output_checks,storage_conditional\)/);   // 2026-12-13: 개별포장 보관 방법 조건부 여부를 같이 넘김
   assert.match(ws,/\.\.\.conditional_omitted\]\);/);   // 2026-12-12: 제조원은 hidden_rows 앞부분에 항상 포함
   assert.match(ws,/!conditional_omitted\.includes\(r\.key\)/);
-  assert.match(ws,/empty_conditional,frozen:/);
+  assert.match(ws,/empty_conditional,storage_conditional,frozen:/);
 });
